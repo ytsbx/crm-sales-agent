@@ -20,6 +20,8 @@ const user={id:1,name:'隔离测试用户',username:'isolated',roles:['admin'],p
 const task={id:7,customer_id:2,customer_name:'隔离任务客户',title:'确认保护测试任务',status:'pending',status_label:'待处理',owner_id:1,priority:'normal',due_at:new Date().toISOString(),updated_at:new Date().toISOString()}
 let completed=0, redispatched=0, markedRead=0, restored=0, browser, socket
 const completedBodies=[], batchBodies=[]
+const reviewedTask = { ...task, id:17, title:'同事更新后的任务', owner_name:'最新负责人', status_label:'待处理', priority_label:'普通', updated_at:'2026-11-28T10:00:01.123456Z' }
+let batchReviewReads=0
 const handoverBodies=[]
 const inquiryVersions=[
   {id:401,title:'隔离询价旧版',version:1,is_superseded:true,status:'open',status_label:'待评估'},
@@ -198,10 +200,28 @@ const server=createServer(async (req,res)=>{
           {id:2,plan_name:'第二期',due_date:'2026-11-20',amount_exact:'980.00',remaining_amount_exact:'980.00'},
         ],
       }]
-      data={items:rows,total:rows.length,page:1,page_size:20}
+      const taskPage=Number(url.searchParams.get('page') ?? 1)
+      const items=taskPage===2 ? rows.map(row=>({...row,id:408,title:'第二页交接任务'})) : rows
+      data={items,total:rows.length ? 21 : 0,page:taskPage,page_size:20}
     }
-    else if(path.endsWith('/tasks')) data={items:[task],total:1,page:1,page_size:20}
-    else if(path.endsWith('/tasks/batch-complete') && req.method==='POST') { batchBodies.push(body); data={completed:[7],skipped:[]} }
+    else if(path.endsWith('/tasks')) {
+      const taskPage=Number(url.searchParams.get('page') ?? 1)
+      const secondPage=[{...task,id:17,title:'第二页完成任务'}]
+      if(batchBodies.length) secondPage.push({...task,id:18,title:'同事已取消的任务'})
+      data={items:taskPage===2 ? secondPage : [task],total:22,page:taskPage,page_size:20}
+    }
+    else if(path.endsWith('/tasks/17')) {
+      if(++batchReviewReads===1) {
+        res.writeHead(500,{'Content-Type':'application/json'});res.end(JSON.stringify({code:50001,message:'test error'}));return
+      }
+      data=reviewedTask
+    }
+    else if(path.endsWith('/tasks/batch-complete') && req.method==='POST') {
+      batchBodies.push(body)
+      data=batchBodies.length===2
+        ? {completed:[7],skipped:[{task_id:17,reason:'任务已变动，请核对最新内容',retryable:true},{task_id:18,reason:'任务已取消'}]}
+        : {completed:body.task_ids,skipped:[]}
+    }
     else if(path.endsWith('/custom-inquiries')) data={items:inquiryVersions,total:inquiryVersions.length}
     else if(path.endsWith('/custom-inquiries/401/history')) data=inquiryVersions.slice(0,2)
     else if(path.endsWith('/inquiries/oa-submission-options')) data={configured:false,enabled:false,fields:[],quote_owners:[]}
@@ -354,7 +374,12 @@ try {
     await clickText('summary', '查看 2 期应收')
     await waitFor(`document.body.innerText.includes('第二期 · 2026-11-20') && document.body.innerText.includes('未收 ¥980.00')`)
     await evaluate(`document.querySelector('.tasks-table input[type="checkbox"]').click()`)
-    await clickText('button', '批量交接（已选 1）')
+    await evaluate(`document.querySelector('.semi-page-next').click()`)
+    await waitFor(`document.querySelector('.tasks-table').innerText.includes('第二页交接任务')`)
+    await evaluate(`document.querySelector('.tasks-table input[type="checkbox"]').click()`)
+    await clickText('button', '批量交接（已选 2）')
+    await waitFor(`document.querySelector('.semi-modal-content')?.innerText.includes('隔离待交接任务')`)
+    await evaluate(`document.querySelector('button[aria-label="取消勾选任务 第二页交接任务"]').click()`)
     await evaluate(`document.querySelector('.semi-modal-content .semi-select').click()`)
     await clickText('.semi-select-option', '隔离接手同事（successor）')
     assert.deepEqual(handoverBodies, [])
@@ -510,24 +535,77 @@ try {
   assert.equal(completedBodies.at(-1).expected_updated_at,task.updated_at)
   console.log('BROWSER_TASK_CONFIRM_CORRECT_VERSION=true')
   await sleep(250)
-  const selection=`document.querySelector('.semi-table-tbody .semi-checkbox input')`
+  const selection=`document.querySelector('.tasks-table input[type="checkbox"]')`
+  const modalButtons=`Array.from(document.querySelectorAll('.semi-modal-content button'))`
+  const batchButton=`Array.from(document.querySelectorAll('button')).find(b=>b.innerText.startsWith('批量完成') && !b.disabled)`
   await waitFor(selection)
   await evaluate(`${selection}.click()`)
-  const batchButton=`Array.from(document.querySelectorAll('button')).find(b=>b.innerText.includes('批量完成') && !b.disabled)`
-  await waitFor(batchButton)
+  await evaluate(`document.querySelector('.semi-page-next').click()`)
+  await waitFor(`document.querySelector('.tasks-table').innerText.includes('第二页完成任务')`)
+  await evaluate(`${selection}.click()`)
   await evaluate(`${batchButton}.click()`)
-  await waitFor(`document.body.innerText.includes('确认完成选中的 1 条任务')`)
+  await waitFor(`document.body.innerText.includes('确认完成选中的 2 条任务')`)
+  const picked=`document.querySelector('section[aria-label="本次选中的任务"]')`
+  assert.ok(await evaluate(`${picked}.innerText.includes('确认保护测试任务') && ${picked}.innerText.includes('第二页完成任务')`))
   assert.equal(batchBodies.length,0)
-  await evaluate(`Array.from(${popup}.querySelectorAll('button')).find(b=>b.innerText.includes('取消')).click()`)
-  await sleep(250)
+  await evaluate(`${modalButtons}.find(b=>b.innerText.trim()==='取消').click()`)
+  await waitFor(`!${picked}`)
   assert.equal(batchBodies.length,0)
   await evaluate(`${batchButton}.click()`)
+  await waitFor(`${picked}?.innerText.includes('已选 2 条任务')`)
+  await evaluate(`${modalButtons}.find(b=>b.innerText.trim()==='清空已选').click()`)
+  await waitFor(`${modalButtons}.find(b=>b.innerText.trim()==='确认完成')?.disabled`)
+  await evaluate(`${modalButtons}.find(b=>b.innerText.trim()==='取消').click()`)
+  await waitFor(`!${picked} && !${selection}.checked`)
+  assert.equal(batchBodies.length,0)
+
+  await evaluate(`document.querySelector('.semi-page-prev').click()`)
+  await waitFor(`document.querySelector('.tasks-table').innerText.includes('确认保护测试任务')`)
+  await evaluate(`${selection}.click()`)
+  await evaluate(`document.querySelector('.semi-page-next').click()`)
+  await waitFor(`document.querySelector('.tasks-table').innerText.includes('第二页完成任务')`)
+  await evaluate(`${selection}.click()`)
+  await evaluate(`${batchButton}.click()`)
+  await waitFor(`document.querySelector('button[aria-label="取消勾选任务 第二页完成任务"]')`)
+  await evaluate(`document.querySelector('button[aria-label="取消勾选任务 第二页完成任务"]').click()`)
   await waitFor(`document.body.innerText.includes('确认完成选中的 1 条任务')`)
-  await evaluate(`Array.from(${popup}.querySelectorAll('button')).find(b=>b.innerText.trim()==='确定').click()`)
-  for(let i=0;batchBodies.length===0 && i<30;i++)await sleep(100)
+  await evaluate(`${modalButtons}.find(b=>b.innerText.trim()==='确认完成').click()`)
+  await waitFor(`!${picked}`)
   assert.equal(batchBodies.length,1)
   assert.deepEqual(batchBodies[0].task_ids,[7])
+  assert.deepEqual(batchBodies[0].expected_versions,{7:task.updated_at})
   console.log('BROWSER_BATCH_CANCEL_NO_WRITE_CONFIRM_EXACT_IDS=true')
+
+  await evaluate(`document.querySelector('.semi-page-prev').click()`)
+  await waitFor(`document.querySelector('.tasks-table').innerText.includes('确认保护测试任务')`)
+  await evaluate(`${selection}.click()`)
+  await evaluate(`document.querySelector('.semi-page-next').click()`)
+  await waitFor(`document.querySelector('.tasks-table').innerText.includes('同事已取消的任务')`)
+  await evaluate(`document.querySelectorAll('.tasks-table input[type="checkbox"]').forEach(input=>input.click())`)
+  await evaluate(`${batchButton}.click()`)
+  const modalButton=(text)=>`${modalButtons}.find(b=>b.innerText.trim()===${JSON.stringify(text)})`
+  await waitFor(`${picked}?.innerText.includes('已选 3 条任务')`)
+  await evaluate(`${modalButton('确认完成')}.click()`)
+  await waitFor(`document.body.innerText.includes('已完成 1 条，跳过 2 条')`)
+  assert.deepEqual(batchBodies[1].task_ids,[7,17,18])
+  assert.ok(await evaluate(`${picked}.innerText.includes('已选 1 条任务') && ${picked}.innerText.includes('第二页完成任务')`))
+  assert.ok(await evaluate(`document.querySelector('section[aria-label="本次完成结果"]').innerText.includes('任务已取消')`))
+  assert.equal(await evaluate(`${modalButton('确认完成 1 条')}.disabled`),true)
+  await evaluate(`${modalButton('关闭')}.click()`)
+  await waitFor(`!${picked}`)
+  await evaluate(`${batchButton}.click()`)
+  await waitFor(`${modalButton('查看最新任务')}`)
+  await evaluate(`${modalButton('查看最新任务')}.click()`)
+  await waitFor(`document.body.innerText.includes('最新任务加载失败')`)
+  assert.equal(await evaluate(`${modalButton('确认完成 1 条')}.disabled`),true)
+  await evaluate(`${modalButton('查看最新任务')}.click()`)
+  await waitFor(`${picked}.innerText.includes('同事更新后的任务') && ${picked}.innerText.includes('最新负责人')`)
+  assert.equal(batchBodies.length,2)
+  await evaluate(`${modalButton('确认完成 1 条')}.click()`)
+  await waitFor(`!${picked}`)
+  assert.deepEqual(batchBodies[2].task_ids,[17])
+  assert.deepEqual(batchBodies[2].expected_versions,{17:reviewedTask.updated_at})
+  console.log('BROWSER_PARTIAL_BATCH_REQUIRES_FRESH_REVIEW_AND_EXPLICIT_RETRY=true')
   await send('Page.navigate',{url:`http://127.0.0.1:${port}/leads`})
   const claimLead=`Array.from(document.querySelectorAll('.semi-table-tbody tr')).find(r=>r.innerText.includes('线索乙'))?.querySelector('button')`
   await waitFor(claimLead)
@@ -1377,7 +1455,8 @@ try {
   await waitFor(open);await evaluate(`${open}.click()`);await waitFor(input)
   const fill=async()=>evaluate(`{const i=${input};Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,'4');i.dispatchEvent(new Event('input',{bubbles:true}))}`)
   await fill();await sleep(200);await evaluate(`${save}.click()`)
-  await waitFor(`document.body.innerText.includes('隔离模拟：批次已保存但回执异常')`)
+  await waitFor(`document.body.innerText.includes('服务暂时不可用（错误码 50001）')`)
+  assert.equal(await evaluate(`document.body.innerText.includes('隔离模拟：批次已保存但回执异常')`),false)
   assert.equal(shipmentBodies.length,1);assert.ok(shipmentBodies[0].request_key)
   assert.equal(await evaluate(`${input}.value`),'4')
   await sleep(200);await evaluate(`${save}.click()`)

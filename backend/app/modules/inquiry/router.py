@@ -1,14 +1,18 @@
 """定制询价库接口（领导模块③：产品知识库 · 定制询价类）。"""
 
+from datetime import UTC, datetime
+
 from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import idempotency
 from app.core.audit import write_audit
 from app.core.database import get_db
 from app.core.deps import CurrentUser, client_ip, require_permission
 from app.core.errors import AppError, ErrorCode
 from app.core.response import ok, page_data, paginate
+from app.core.timebase import to_business
 from app.modules.customer.model import Customer
 from app.modules.inquiry import service as svc
 from app.modules.inquiry.model import CustomInquiry
@@ -117,6 +121,16 @@ async def create_inquiry(
     user: CurrentUser = Depends(require_permission("quote:manage")),
     session: AsyncSession = Depends(get_db),
 ):
+    request_key = idempotency.request_key_from(request, payload.request_key)
+    reservation = None
+    if request_key:
+        reservation = await idempotency.reserve(
+            session, user_id=user.id, action="inquiry:create", request_key=request_key,
+            payload=payload.model_dump(exclude={"request_key"}), result_type="inquiry",
+        )
+        if reservation.should_replay:
+            await svc.get_visible_or_404(session, user, reservation.replay_id)
+            return reservation.replay_payload
     customer_id = await svc.validate_links(session, user, customer_id=payload.customer_id,
                                            opportunity_id=payload.opportunity_id,
                                            contact_id=payload.contact_id)
@@ -147,8 +161,11 @@ async def create_inquiry(
         after=svc.serialize(inquiry),
         ip=client_ip(request),
     )
+    result = ok(svc.serialize(inquiry), "定制询价已记录")
+    if reservation is not None:
+        await idempotency.complete(session, reservation, result_payload=result, result_id=inquiry.id)
     await session.commit()
-    return ok(svc.serialize(inquiry), "定制询价已记录")
+    return result
 
 
 @router.post("/custom-inquiries/{inquiry_id}/create-quote")
@@ -237,7 +254,11 @@ async def update_inquiry(
     if inquiry.deleted_at is not None:
         raise AppError(ErrorCode.NOT_FOUND, "这一版已被删除", 404)
     await svc.get_visible_or_404(session, user, inquiry_id)
-    data = payload.model_dump(exclude_unset=True)
+    if payload.expected_updated_at is not None and to_business(payload.expected_updated_at) != to_business(
+        inquiry.updated_at or inquiry.created_at
+    ):
+        raise AppError(ErrorCode.VERSION_CONFLICT, "同事已修改这份草稿。请核对最新内容后再保存。", 409)
+    data = payload.model_dump(exclude_unset=True, exclude={"expected_updated_at"})
     if "status" in data and data["status"] is not None:
         svc.ensure_status(data["status"])
     # 改归属同样要过数据范围：不然先把需求建在自己客户上、再 PATCH 客户/商机编号，
@@ -289,6 +310,7 @@ async def update_inquiry(
             "或对最新版发起修订",
             409,
         )
+    updated_at = datetime.now(UTC)
     if chain_data:
         root_id = inquiry.root_id or inquiry.id
         chain_rows = (
@@ -301,10 +323,13 @@ async def update_inquiry(
         for row in chain_rows:
             for field, value in chain_data.items():
                 setattr(row, field, value)
+            row.updated_at = updated_at
     for field, value in version_data.items():
         setattr(inquiry, field, value)
+    if version_data:
+        inquiry.updated_at = updated_at
     await session.flush()
-    await session.refresh(inquiry)  # updated_at 是 onupdate 服务端值，flush 后已过期，先刷新再序列化
+    await session.refresh(inquiry)
     await write_audit(
         session,
         operator_id=user.id,

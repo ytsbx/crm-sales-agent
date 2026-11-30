@@ -1,3 +1,4 @@
+import { ApiError } from '../../shared/api/client'
 import { formatBeijingDate, formatBeijingTime } from '../../shared/beijing-time'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -227,6 +228,12 @@ export default function CasesPage() {
     enabled: Boolean(evidenceCustomerId),
   })
 
+  const evidenceSources = [
+    { kind: 'quote', label: '报价单', query: quotesQuery },
+    { kind: 'order', label: '订单', query: ordersQuery },
+    { kind: 'sample', label: '打样单', query: samplesQuery },
+  ]
+
   /** 把 `kind:id` 加进证据列表（已加过的忽略，后端也有唯一约束兜底）。 */
   const addEvidence = (token: string) => {
     const [kind, rawId] = token.split(':')
@@ -263,6 +270,7 @@ export default function CasesPage() {
   }
 
   const openCreate = () => {
+    saveMutation.reset()
     setEditId(null)
     // 关键：不清的话，新建弹窗左下会挂着上一条案例的「删除这份案例」——
     // 点下去删的是别人那条，比没有入口严重得多。
@@ -271,6 +279,7 @@ export default function CasesPage() {
     setEditVisible(true)
   }
   const openEdit = (row: CaseRow) => {
+    saveMutation.reset()
     setEditId(row.id)
     setEditMeta(row)
     setForm({
@@ -333,7 +342,10 @@ export default function CasesPage() {
           note: item.note || null,
         })),
       }
-      return editId ? updateCase(editId, payload) : createCase(payload)
+      return editId ? updateCase(editId, {
+        ...payload,
+        expected_updated_at: editMeta?.updated_at ?? editMeta?.created_at,
+      }) : createCase(payload)
     },
     onSuccess: () => {
       Toast.success('案例已保存')
@@ -805,6 +817,13 @@ export default function CasesPage() {
         }
       >
         <div style={{ display: 'grid', gap: 10 }}>
+          {saveMutation.error instanceof ApiError && saveMutation.error.code === 40902 && (
+            <Banner type="warning" closeIcon={null} description={(
+              <>同事已修改这份草稿，当前输入已保留。请在新标签页找到同一份案例，把你的改动合并到最新版后保存。
+                {' '}<Link to="/cases" target="_blank" rel="noreferrer">打开案例库核对</Link>
+              </>
+            )} />
+          )}
           <div>
             <FormLabel required>标题</FormLabel>
             <Input placeholder="一句话说清这个案例做成了什么" value={form.title} onChange={(v) => setForm({ ...form, title: v })} />
@@ -935,24 +954,27 @@ export default function CasesPage() {
                     placeholder="选择这个客户的报价单 / 订单 / 打样单"
                     value={evidencePick}
                     filter={optionMatcher}
+                    loading={evidenceSources.some(({ query }) => query.isFetching)}
                     onChange={(v) => setEvidencePick(v as string)}
                     optionList={[
-                      ...(quotesQuery.data?.items ?? []).map((q) => ({
+                      ...(quotesQuery.isError ? [] : quotesQuery.data?.items ?? []).map((q) => ({
                         value: `quote:${q.id}`,
                         label: `报价 ${q.quote_no} · ${q.status_label ?? q.status}`,
                       })),
-                      ...(ordersQuery.data?.items ?? []).map((o) => ({
+                      ...(ordersQuery.isError ? [] : ordersQuery.data?.items ?? []).map((o) => ({
                         value: `order:${o.id}`,
                         label: `订单 ${o.order_no} · ¥${o.total_amount ?? 0}`,
                       })),
-                      ...(samplesQuery.data?.items ?? []).map((sp) => ({
+                      ...(samplesQuery.isError ? [] : samplesQuery.data?.items ?? []).map((sp) => ({
                         value: `sample:${sp.id}`,
                         label: `打样单编号 ${sp.id} · ${sp.status_label ?? sp.status}`,
                       })),
                     ]}
                   />
                   <Button
-                    disabled={!evidencePick}
+                    disabled={!evidencePick || evidenceSources.some(({ kind, query }) =>
+                      query.isError && evidencePick.startsWith(`${kind}:`),
+                    )}
                     onClick={() => {
                       if (!evidencePick) return
                       addEvidence(evidencePick)
@@ -962,6 +984,14 @@ export default function CasesPage() {
                     添加
                   </Button>
                 </div>
+                {evidenceSources.map(({ label, query }) => query.isError && (
+                  <div key={label} role="alert">
+                    {label}加载失败。
+                    <Button size="small" theme="borderless" loading={query.isFetching} onClick={() => void query.refetch()}>
+                      重试读取{label}
+                    </Button>
+                  </div>
+                ))}
               </div>
 
               {/* 添加入口二：**从时间线挑**（§3.7 的原话就是"从已有时间线和单据选证据"）。
@@ -969,7 +999,7 @@ export default function CasesPage() {
                   比在几十张单里翻编号直观得多。没有 source 的事件（纯跟进记录）
                   不给按钮：它不是单据，挂不上。 */}
               <div>
-                <FormLabel hint={`共 ${formTimelineQuery.data?.length ?? 0} 条事件`}>
+                <FormLabel hint={formTimelineQuery.isSuccess ? `共 ${formTimelineQuery.data.length} 条事件` : undefined}>
                   从时间线挑
                 </FormLabel>
                 <div
@@ -981,7 +1011,16 @@ export default function CasesPage() {
                     fontSize: 12.5,
                   }}
                 >
-                  {(formTimelineQuery.data ?? []).map((event, index) => {
+                  {formTimelineQuery.isError && (
+                    <div role="alert">
+                      客户时间线加载失败。
+                      <Button size="small" theme="borderless" loading={formTimelineQuery.isFetching} onClick={() => void formTimelineQuery.refetch()}>
+                        重试读取时间线
+                      </Button>
+                    </div>
+                  )}
+                  {formTimelineQuery.isLoading && <div role="status">正在读取客户时间线…</div>}
+                  {!formTimelineQuery.isError && (formTimelineQuery.data ?? []).map((event, index) => {
                     /* 原来一行只有「日期 + 类型」：连着十条「2026-11-14 业务进展」，
                        根本分不清哪条能证明这次的做法（2026-11-17 视觉审视 V2-10）。
                        改成三段：日期降为小字，中间放事件摘要（没有摘要退回标题），
@@ -1037,7 +1076,7 @@ export default function CasesPage() {
                       </div>
                     )
                   })}
-                  {(formTimelineQuery.data ?? []).length === 0 && (
+                  {formTimelineQuery.isSuccess && formTimelineQuery.data.length === 0 && (
                     <div style={{ color: 'var(--crm-text-3)' }}>这个客户还没有时间线事件</div>
                   )}
                 </div>

@@ -5,11 +5,13 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import idempotency
 from app.core.audit import write_audit
 from app.core.database import get_db
 from app.core.deps import CurrentUser, client_ip, require_permission
 from app.core.errors import AppError, ErrorCode
 from app.core.response import ok, page_data
+from app.core.timebase import to_business
 from app.modules.cases import service as svc
 from app.modules.cases.model import (
     CASE_STATUS_LABEL,
@@ -81,6 +83,19 @@ async def create_case(
     user: CurrentUser = Depends(require_permission("quote:view")),
     session: AsyncSession = Depends(get_db),
 ):
+    request_key = idempotency.request_key_from(request, payload.request_key)
+    reservation = None
+    if request_key:
+        reservation = await idempotency.reserve(
+            session, user_id=user.id, action="case:create", request_key=request_key,
+            payload=payload.model_dump(exclude={"request_key"}), result_type="case",
+        )
+        if reservation.should_replay:
+            case = await svc.get_case_or_404(session, reservation.replay_id)
+            svc.ensure_case_draft_access(case, user)
+            if case.customer_id:
+                await customer_service.get_visible_customer(session, user, case.customer_id)
+            return reservation.replay_payload
     if payload.customer_id:
         await customer_service.get_visible_customer(session, user, payload.customer_id)
     # 证据单据必须**存在、同客户、在数据范围内**（§5.1.3）：
@@ -106,7 +121,7 @@ async def create_case(
     await svc.validate_evidences(
         session, user=user, customer_id=payload.customer_id, evidences=evidence_items
     )
-    fields = payload.model_dump()
+    fields = payload.model_dump(exclude={"request_key"})
     tags = fields.pop("problem_tags") or []
     # 证据不进案例表（那是独立的表），从构造参数里摘掉
     fields.pop("evidences", None)
@@ -139,8 +154,11 @@ async def create_case(
         },
         ip=client_ip(request),
     )
+    result = ok(svc.serialize_case(case, author_name=user.name, reveal_customer=True), "案例草稿已保存")
+    if reservation is not None:
+        await idempotency.complete(session, reservation, result_payload=result, result_id=case.id)
     await session.commit()
-    return ok(svc.serialize_case(case, author_name=user.name, reveal_customer=True), "案例草稿已保存")
+    return result
 
 
 @router.patch("/cases/{case_id}")
@@ -180,6 +198,10 @@ async def update_case(
     # 否则作者可以把别人的客户挂上来，再借详情页读到客户名（场景15 脱敏漏口）
     if payload.customer_id is not None and payload.customer_id != case.customer_id:
         await customer_service.get_visible_customer(session, user, payload.customer_id)
+    if payload.expected_updated_at is not None and to_business(payload.expected_updated_at) != to_business(
+        case.updated_at or case.created_at
+    ):
+        raise AppError(ErrorCode.VERSION_CONFLICT, "同事已修改这份草稿。请核对最新内容后再保存。", 409)
     changed_fields = payload.model_dump(exclude_unset=True)
     before = svc.serialize_case(case, reveal_customer=True)  # B18-08：改前快照
     svc._apply_update(case, payload)

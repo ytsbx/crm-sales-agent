@@ -77,6 +77,7 @@ def _strip_title(value: str | None) -> str | None:
 
 
 class InsightCreate(BaseModel):
+    request_key: str | None = Field(default=None, max_length=128)
     model_config = ConfigDict(extra="forbid")
 
     title: str = Field(max_length=200)

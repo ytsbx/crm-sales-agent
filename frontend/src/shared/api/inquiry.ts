@@ -1,4 +1,5 @@
 import { api } from './client'
+import { createWithRetry } from './create-with-retry'
 import type { PageResult } from '../types'
 
 export interface InquiryOaDraft {
@@ -47,6 +48,7 @@ export interface CustomInquiryRow {
   created_by?: number | null
   creator_name?: string | null
   created_at: string
+  updated_at?: string | null
 }
 
 export interface CustomInquiryPayload {
@@ -84,10 +86,10 @@ export function customInquiryStatusSummary() {
 }
 
 export function createCustomInquiry(payload: CustomInquiryPayload) {
-  return api.post<CustomInquiryRow>('/custom-inquiries', payload)
+  return createWithRetry<CustomInquiryRow>('/custom-inquiries', payload)
 }
 
-export function updateCustomInquiry(id: number, payload: Partial<CustomInquiryPayload>) {
+export function updateCustomInquiry(id: number, payload: Partial<CustomInquiryPayload> & { expected_updated_at?: string }) {
   return api.patch<CustomInquiryRow>(`/custom-inquiries/${id}`, payload)
 }
 

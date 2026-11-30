@@ -1,4 +1,5 @@
 import { api } from './client'
+import { createWithRetry } from './create-with-retry'
 import type { PageResult } from '../types'
 
 export interface ProductInsightRow {
@@ -80,7 +81,7 @@ export function listProductInsights(query: {
 }
 
 export function createProductInsight(payload: Record<string, unknown>) {
-  return api.post<ProductInsightRow>('/product-insights', payload)
+  return createWithRetry<ProductInsightRow>('/product-insights', payload)
 }
 
 export function updateProductInsight(id: number, payload: Record<string, unknown>) {

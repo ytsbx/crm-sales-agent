@@ -15,6 +15,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import idempotency
 from app.core.audit import write_audit
 from app.core.database import get_db
 from app.core.deps import CurrentUser, client_ip, require_permission
@@ -80,7 +81,17 @@ async def create_product(
     user: CurrentUser = Depends(require_permission("product:manage")),
     session: AsyncSession = Depends(get_db),
 ):
-    product = Product(**payload.model_dump(), created_by=user.id)
+    request_key = idempotency.request_key_from(request, payload.request_key)
+    reservation = None
+    if request_key:
+        reservation = await idempotency.reserve(
+            session, user_id=user.id, action="product:create", request_key=request_key,
+            payload=payload.model_dump(exclude={"request_key"}), result_type="product",
+        )
+        if reservation.should_replay:
+            await svc.get_product_or_404(session, reservation.replay_id)
+            return reservation.replay_payload
+    product = Product(**payload.model_dump(exclude={"request_key"}), created_by=user.id)
     session.add(product)
     await session.flush()
     await write_audit(
@@ -92,8 +103,11 @@ async def create_product(
         after=svc.serialize_product(product),
         ip=client_ip(request),
     )
+    result = ok(svc.serialize_product(product), "产品已创建")
+    if reservation is not None:
+        await idempotency.complete(session, reservation, result_payload=result, result_id=product.id)
     await session.commit()
-    return ok(svc.serialize_product(product), "产品已创建")
+    return result
 
 
 @router.get("/products/{product_id}")
@@ -291,10 +305,21 @@ async def create_sku(
     之间隔着一段时间 —— 期间产品可能正好被删掉（连它名下 SKU 一起软删），
     插入就会落成挂在已删产品下的孤儿。锁住产品行，这两步就与产品删除串起来了。
     """
+    request_key = idempotency.request_key_from(request, payload.request_key)
+    reservation = None
+    if request_key:
+        reservation = await idempotency.reserve(
+            session, user_id=user.id, action="sku:create", request_key=request_key,
+            payload={**payload.model_dump(exclude={"request_key"}), "product_id": product_id}, result_type="sku",
+        )
+        if reservation.should_replay:
+            replayed_sku = await svc.get_sku_or_404(session, reservation.replay_id)
+            await svc.get_product_or_404(session, replayed_sku.product_id)
+            return reservation.replay_payload
     product = await svc.lock_product(session, product_id)
     if product is None or product.deleted_at is not None:
         raise AppError(ErrorCode.NOT_FOUND, "产品不存在", 404)
-    data = payload.model_dump()
+    data = payload.model_dump(exclude={"request_key"})
     data["sku_code"] = await svc.resolve_new_sku_code(session, payload.sku_code)
     sku = Sku(**data, product_id=product.id)
     session.add(sku)
@@ -312,8 +337,11 @@ async def create_sku(
         after=svc.serialize_sku(sku, product_name=product.name),
         ip=client_ip(request),
     )
+    result = ok(svc.serialize_sku(sku, product_name=product.name), "SKU 已创建")
+    if reservation is not None:
+        await idempotency.complete(session, reservation, result_payload=result, result_id=sku.id)
     await session.commit()
-    return ok(svc.serialize_sku(sku, product_name=product.name), "SKU 已创建")
+    return result
 
 
 @router.get("/skus")
@@ -542,10 +570,21 @@ async def create_standalone_sku(
     这里原先走的是**不带锁**的 `get_product_or_404`：同一个规矩、两个入口两套写法，
     等于把漏洞留在了没跟着改的那扇门上（并发下表现为"产品已删、SKU 还在"）。
     """
+    request_key = idempotency.request_key_from(request, payload.request_key)
+    reservation = None
+    if request_key:
+        reservation = await idempotency.reserve(
+            session, user_id=user.id, action="sku:create", request_key=request_key,
+            payload=payload.model_dump(exclude={"request_key"}), result_type="sku",
+        )
+        if reservation.should_replay:
+            replayed_sku = await svc.get_sku_or_404(session, reservation.replay_id)
+            await svc.get_product_or_404(session, replayed_sku.product_id)
+            return reservation.replay_payload
     product = await svc.lock_product(session, payload.product_id)
     if product is None or product.deleted_at is not None:
         raise AppError(ErrorCode.NOT_FOUND, "产品不存在", 404)
-    data = payload.model_dump(exclude={"product_id"})
+    data = payload.model_dump(exclude={"product_id", "request_key"})
     data["sku_code"] = await svc.resolve_new_sku_code(session, payload.sku_code)
     sku = Sku(**data, product_id=product.id)
     session.add(sku)
@@ -563,8 +602,11 @@ async def create_standalone_sku(
         after=svc.serialize_sku(sku, product_name=product.name),
         ip=client_ip(request),
     )
+    result = ok(svc.serialize_sku(sku, product_name=product.name), "SKU 已创建")
+    if reservation is not None:
+        await idempotency.complete(session, reservation, result_payload=result, result_id=sku.id)
     await session.commit()
-    return ok(svc.serialize_sku(sku, product_name=product.name), "SKU 已创建")
+    return result
 
 
 @router.get("/products/{product_id}/files")

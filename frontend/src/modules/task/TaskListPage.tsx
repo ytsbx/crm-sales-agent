@@ -13,12 +13,15 @@ import {
   batchHandoverTasks,
   completeTask,
   createTask,
+  getTask,
   listHandoverCandidates,
   listTasks,
   postponeTask,
   transferTask,
+  type BatchCompleteResult,
   type Task,
 } from '../../shared/api/task'
+import { ApiError } from '../../shared/api/client'
 import UserSearchSelect from '../../shared/components/UserSearchSelect'
 import type { TagTone } from '../../shared/types'
 import SectionCard from '../../shared/components/SectionCard'
@@ -28,6 +31,11 @@ import { formatMoney } from '../../shared/components/money'
 import { usePermissions } from '../../shared/hooks/permissions'
 
 const PRIORITY_COLOR: Record<string, TagTone> = { high: 'red', normal: 'blue', low: 'grey' }
+
+type SelectedTask = Pick<Task, 'id' | 'title' | 'customer_name' | 'updated_at'> & {
+  needsReview?: boolean
+  latest?: Task
+}
 
 /**
  * 任务的「关联」列显示哪一个：按「**最具体的那个**」排。
@@ -104,9 +112,20 @@ export default function TaskListPage() {
   const [transferTarget, setTransferTarget] = useState<Task | null>(null)
   const [transferOwner, setTransferOwner] = useState<number | null>(null)
   // 批量完成（审查 B2-06）：勾选 + 批量操作入口
-  const [selectedVersions, setSelectedVersions] = useState<Record<number, string>>({})
-  const selectedIds = Object.keys(selectedVersions).map(Number)
-  const clearSelection = () => setSelectedVersions({})
+  const [selected, setSelected] = useState<Record<number, SelectedTask>>({})
+  const selectedTasks = Object.values(selected)
+  const selectedIds = selectedTasks.map((task) => task.id)
+  const clearSelection = () => setSelected({})
+  const removeSelected = (id: number) => setSelected((previous) => {
+    const next = { ...previous }
+    delete next[id]
+    return next
+  })
+  const [batchCompleteVisible, setBatchCompleteVisible] = useState(false)
+  const [batchOutcome, setBatchOutcome] = useState<{
+    done: number
+    skipped: (BatchCompleteResult['skipped'][number] & { title?: string })[]
+  } | null>(null)
   const [handoverVisible, setHandoverVisible] = useState(false)
   const [candidateKeyword, setCandidateKeyword] = useState('')
 
@@ -162,26 +181,58 @@ export default function TaskListPage() {
   })
 
   const batchCompleteMutation = useMutation({
-    mutationFn: () => batchCompleteTasks(selectedIds, undefined, selectedVersions),
-    onSuccess: (result) => {
-      // 成功 / 跳过 / 原因都要说清，否则操作的人不知道哪几条没成（审查 B2-06 的要求）
-      const done = result.completed?.length ?? 0
-      const skipped = result.skipped ?? []
-      if (skipped.length === 0) {
+    mutationFn: (tasks: SelectedTask[]) => batchCompleteTasks(
+      tasks.map((task) => task.id),
+      undefined,
+      Object.fromEntries(tasks.map((task) => [task.id, task.updated_at])),
+    ),
+    onSuccess: ({ completed, skipped }, tasks) => {
+      const done = completed.length
+      if (!skipped.length) {
         Toast.success(`已完成 ${done} 条`)
+        setBatchCompleteVisible(false)
+        setBatchOutcome(null)
+        clearSelection()
       } else {
-        const detail = skipped
-          .map((row) => `编号 ${row.task_id} ${row.reason}`)
-          .slice(0, 3)
-          .join('；')
-        Toast.warning(
-          `已完成 ${done} 条，跳过 ${skipped.length} 条：${detail}${skipped.length > 3 ? ' …' : ''}`,
-        )
+        const submitted = new Map(tasks.map((task) => [task.id, task]))
+        setBatchOutcome({ done, skipped: skipped.map((row) => ({ ...row, title: submitted.get(row.task_id)?.title })) })
+        setSelected(Object.fromEntries(skipped.flatMap(({ task_id, retryable }) => {
+          const task = submitted.get(task_id)
+          return retryable && task ? [[task_id, { ...task, needsReview: true, latest: undefined }]] : []
+        })))
       }
-      clearSelection()
       void refresh()
     },
-    onError: (error: Error) => Toast.error(error.message),
+  })
+
+  const reviewMutation = useMutation({
+    mutationFn: (id: number) => getTask(id),
+    onSuccess: (task) => {
+      const reason = task.status === 'done' || task.status === 'cancelled'
+        ? `任务${task.status_label}`
+        : task.task_type === 'contract_signed_upload' ? '请在合同台账上传回签件归档' : null
+      if (reason) {
+        removeSelected(task.id)
+        setBatchOutcome((outcome) => outcome && ({
+          ...outcome,
+          skipped: outcome.skipped.map((row) => row.task_id === task.id ? { ...row, reason } : row),
+        }))
+        return
+      }
+      setSelected((previous) => previous[task.id] ? {
+        ...previous,
+        [task.id]: { id: task.id, title: task.title, updated_at: task.updated_at, latest: task },
+      } : previous)
+    },
+    onError: (error, id) => {
+      if (error instanceof ApiError && (error.status === 403 || error.status === 404)) {
+        removeSelected(id)
+        setBatchOutcome((outcome) => outcome && ({
+          ...outcome,
+          skipped: outcome.skipped.map((row) => row.task_id === id ? { ...row, reason: '这条任务已无法查看或处理' } : row),
+        }))
+      }
+    },
   })
 
   const handoverMutation = useMutation({
@@ -228,6 +279,51 @@ export default function TaskListPage() {
     return () => window.removeEventListener('resize', onResize)
   }, [])
 
+  const batchPending = batchCompleteMutation.isPending || handoverMutation.isPending || reviewMutation.isPending
+  const batchNeedsReview = selectedTasks.some((task) => task.needsReview)
+  const batchConfirmDisabled = batchNeedsReview || selectedIds.length === 0 || selectedIds.length > 200
+  const selectedTaskList = (
+    <section aria-label="本次选中的任务">
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+        <strong>已选 {selectedIds.length} 条任务</strong>
+        {selectedIds.length > 0 && (
+          <Button size="small" theme="borderless" disabled={batchPending} onClick={clearSelection}>清空已选</Button>
+        )}
+      </div>
+      {selectedIds.length === 0 ? (
+        <p className="workflow-guide">{batchCompleteVisible && batchOutcome ? '当前没有选中可继续完成的任务。' : '已取消所有勾选，返回列表可重新选择。'}</p>
+      ) : (
+        <ul style={{ listStyle: 'none', margin: '8px 0 12px', padding: 0, maxHeight: '32vh', overflowY: 'auto' }}>
+          {selectedTasks.map((task) => (
+            <li key={task.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12,
+              padding: '8px 0', borderBottom: '1px solid var(--crm-border)' }}>
+              <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+                <div>{task.title}</div>
+                {task.latest ? (
+                  <div style={{ color: 'var(--crm-text-3)', fontSize: 12 }}>
+                    {task.latest.status_label} · 负责人 {task.latest.owner_name || '未分配'} · 截止 {task.latest.due_at ? formatBeijingTime(task.latest.due_at) : '未设置'} · {task.latest.priority_label}
+                  </div>
+                ) : (
+                  <div style={{ color: 'var(--crm-text-3)', fontSize: 12 }}>
+                    {task.customer_name ? `${task.customer_name} · ` : ''}任务编号 {task.id}
+                  </div>
+                )}
+              </div>
+              <div style={{ display: 'flex', flexShrink: 0, flexWrap: 'wrap' }}>
+                {task.needsReview && (
+                  <Button size="small" theme="borderless" disabled={batchPending}
+                    onClick={() => reviewMutation.mutate(task.id)}>查看最新任务</Button>
+                )}
+                <Button size="small" theme="borderless" disabled={batchPending}
+                  aria-label={`取消勾选任务 ${task.title}`} onClick={() => removeSelected(task.id)}>取消勾选</Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+
   const columns = [
     {
       title: '',
@@ -235,18 +331,15 @@ export default function TaskListPage() {
       // 终态任务不能再批量完成，勾选框直接禁用（后端也会跳过并给原因）
       render: (_: unknown, record: Task) => (
         <Checkbox
-          checked={selectedIds.includes(record.id)}
+          checked={Boolean(selected[record.id])}
           aria-label={`选择任务 ${record.title}`}
           disabled={record.status === 'done' || record.status === 'cancelled' || (!handover && record.task_type === 'contract_signed_upload')}
           title={!handover && record.task_type === 'contract_signed_upload' ? '上传回签件归档后自动完成' : undefined}
           onChange={(e) => {
-            const on = (e.target as HTMLInputElement).checked
-            setSelectedVersions((prev) => {
-              if (on) return { ...prev, [record.id]: record.updated_at }
-              const next = { ...prev }
-              delete next[record.id]
-              return next
-            })
+            if (e.target.checked) {
+              const { id, title, customer_name, updated_at } = record
+              setSelected((previous) => ({ ...previous, [id]: { id, title, customer_name, updated_at } }))
+            } else removeSelected(record.id)
           }}
         />
       ),
@@ -448,6 +541,8 @@ export default function TaskListPage() {
               style={handover ? { color: 'var(--crm-primary)', fontWeight: 600 } : undefined}
               onClick={() => {
               clearSelection()
+              setBatchCompleteVisible(false)
+              setHandoverVisible(false)
               setFilter('handover', String(!handover))
             }}>
               {handover ? '返回任务列表' : '待办交接'}
@@ -510,18 +605,17 @@ export default function TaskListPage() {
           {selectedIds.length === 0 && (
             <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>先勾选任务才能批量完成。</span>
           )}
-          <Popconfirm
-            title={`确认完成选中的 ${selectedIds.length} 条任务？`}
-            onConfirm={() => batchCompleteMutation.mutate()}
+          <Button
             disabled={selectedIds.length === 0 || batchCompleteMutation.isPending}
+            onClick={() => {
+              batchCompleteMutation.reset()
+              reviewMutation.reset()
+              if (!batchNeedsReview) setBatchOutcome(null)
+              setBatchCompleteVisible(true)
+            }}
           >
-            <Button
-              disabled={selectedIds.length === 0 || batchCompleteMutation.isPending}
-              loading={batchCompleteMutation.isPending}
-            >
-              批量完成{selectedIds.length ? `（已选 ${selectedIds.length}）` : ''}
-            </Button>
-          </Popconfirm>
+            批量完成{selectedIds.length ? `（已选 ${selectedIds.length}）` : ''}
+          </Button>
           <Button type="primary" theme="outline" onClick={() => setCreateVisible(true)}>
             新建任务
           </Button>
@@ -568,12 +662,8 @@ export default function TaskListPage() {
             pageSize,
             total: query.data?.total ?? 0,
             showSizeChanger: true,
-            onPageChange: (next: number) => {
-              if (handover) clearSelection()
-              setPage(next)
-            },
+            onPageChange: setPage,
             onPageSizeChange: (size: number) => {
-              if (handover) clearSelection()
               setPageSize(size)
               setPage(1)
             },
@@ -587,15 +677,59 @@ export default function TaskListPage() {
       </SectionCard>
 
       <Modal
+        width={560}
+        title={batchOutcome ? '批量完成结果' : `确认完成选中的 ${selectedIds.length} 条任务？`}
+        visible={batchCompleteVisible && !handover}
+        onCancel={() => { if (!batchPending) setBatchCompleteVisible(false) }}
+        onOk={() => {
+          if (!batchPending && !batchConfirmDisabled) batchCompleteMutation.mutate(selectedTasks)
+        }}
+        okButtonProps={{ disabled: batchPending || batchConfirmDisabled }}
+        cancelButtonProps={{ disabled: batchPending }}
+        cancelText={batchOutcome ? '关闭' : '取消'}
+        confirmLoading={batchCompleteMutation.isPending}
+        okText={batchOutcome && selectedIds.length > 0 ? `确认完成 ${selectedIds.length} 条` : '确认完成'}
+      >
+        {batchOutcome && (
+          <section aria-label="本次完成结果" style={{ marginBottom: 12 }}>
+            <Banner type="warning" closeIcon={null} description={
+              `已完成 ${batchOutcome.done} 条，跳过 ${batchOutcome.skipped.length} 条${batchNeedsReview ? '。请查看最新任务，再确认完成。' : '。'}`
+            } />
+            <ul style={{ listStyle: 'none', padding: 0, margin: '8px 0', maxHeight: '24vh', overflow: 'auto' }}>
+              {batchOutcome.skipped.map((row) => (
+                <li key={row.task_id} style={{ padding: '6px 0', overflowWrap: 'anywhere' }}>
+                  <strong>{row.title || `任务编号 ${row.task_id}`}</strong>
+                  <span style={{ marginLeft: 10, color: 'var(--crm-text-3)' }}>{row.reason}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {selectedTaskList}
+        {reviewMutation.isError && selected[reviewMutation.variables ?? -1]?.needsReview && (
+          <Banner type="danger" closeIcon={null} description="最新任务加载失败，请再次点击「查看最新任务」。" />
+        )}
+        {selectedIds.length > 200 && <p role="alert">每次最多完成 200 条，请取消勾选部分任务。</p>}
+        {batchCompleteMutation.isError && (
+          <Banner type="danger" closeIcon={null} description={batchCompleteMutation.error.message} />
+        )}
+      </Modal>
+
+      <Modal
         width={520}
         title={`交接 ${selectedIds.length} 条待办`}
-        visible={handoverVisible}
-        onCancel={() => setHandoverVisible(false)}
-        onOk={() => handoverMutation.mutate()}
-        okButtonProps={{ disabled: !transferOwner }}
+        visible={handoverVisible && handover}
+        onCancel={() => { if (!batchPending) setHandoverVisible(false) }}
+        onOk={() => {
+          if (!batchPending && transferOwner && selectedIds.length > 0 && selectedIds.length <= 100) handoverMutation.mutate()
+        }}
+        okButtonProps={{ disabled: !transferOwner || selectedIds.length === 0 || selectedIds.length > 100 }}
+        cancelButtonProps={{ disabled: batchPending }}
         confirmLoading={handoverMutation.isPending}
         okText="确认交接"
       >
+        {selectedTaskList}
+        {selectedIds.length > 100 && <p role="alert">每次最多交接 100 条，请取消勾选部分任务。</p>}
         <FormLabel required>接手人</FormLabel>
         <Select
           placeholder="输入姓名搜索在职同事"

@@ -1,4 +1,5 @@
 import { api } from './client'
+import { createWithRetry } from './create-with-retry'
 import type { PageResult, Product, Sku } from '../types'
 
 export interface ProductQuery {
@@ -44,7 +45,7 @@ export function getProduct(id: number) {
 }
 
 export function createProduct(payload: ProductPayload) {
-  return api.post<Product>('/products', payload)
+  return createWithRetry<Product>('/products', payload)
 }
 
 interface EditExpectation {
@@ -64,7 +65,7 @@ export function listProductSkus(productId: number) {
 }
 
 export function createSku(productId: number, payload: SkuPayload) {
-  return api.post<Sku>(`/products/${productId}/skus`, payload)
+  return createWithRetry<Sku>(`/products/${productId}/skus`, payload)
 }
 
 export function updateSku(skuId: number, payload: Partial<SkuPayload> & EditExpectation & { status?: string }) {

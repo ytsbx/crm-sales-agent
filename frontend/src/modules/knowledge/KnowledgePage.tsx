@@ -1,3 +1,4 @@
+import { ApiError } from '../../shared/api/client'
 import AutoOaSync from '../../shared/components/AutoOaSync'
 import ApplicantIdentity from '../../shared/components/ApplicantIdentity'
 import { formatBeijingDate, formatBeijingTime } from '../../shared/beijing-time'
@@ -278,7 +279,10 @@ export default function KnowledgePage() {
       const existing = editing ?? savedInquiry.current
       const draft = { fields: submitFields, quote_owner_user_id: selectedAllowedQuoteOwner ?? null, attachment_file_ids: submitAttachments }
       const data = { ...payload, oa_draft: draft }
-      const row = existing ? await updateCustomInquiry(existing.id, data) : await createCustomInquiry(data)
+      let row = existing ? await updateCustomInquiry(existing.id, {
+        ...data,
+        expected_updated_at: existing.updated_at ?? existing.created_at,
+      }) : await createCustomInquiry(data)
       // 创建成功即记住真实 ID；照片失败后重试只能更新这条需求，不能再创建一条。
       savedInquiry.current = row
       setEditing(row)
@@ -304,7 +308,14 @@ export default function KnowledgePage() {
         setPendingAttachments((current) => current.filter((item) => item.uid !== file.uid))
         void queryClient.invalidateQueries({ queryKey: ['business-files', 'inquiry', row.id] })
       }
-      await updateCustomInquiry(row.id, { oa_draft: { ...draft, attachment_file_ids: ids } })
+      if (ids.length !== draft.attachment_file_ids.length) {
+        row = await updateCustomInquiry(row.id, {
+          oa_draft: { ...draft, attachment_file_ids: ids },
+          expected_updated_at: row.updated_at ?? row.created_at,
+        })
+        savedInquiry.current = row
+        setEditing(row)
+      }
       if (saveIntent.current) {
         const result = await startInquiryApproval(row.id, false, draft.quote_owner_user_id || undefined, submitFields, ids)
         if (result.status !== 'pending' || !result.instance_id) {
@@ -371,6 +382,7 @@ export default function KnowledgePage() {
   })
 
   const openCreate = () => {
+    saveMutation.reset()
     savedInquiry.current = null
     setPendingPhotos([])
     setPendingAttachments([])
@@ -385,6 +397,7 @@ export default function KnowledgePage() {
   }
 
   const openEdit = (row: CustomInquiryRow) => {
+    saveMutation.reset()
     savedInquiry.current = null
     setPendingPhotos([])
     setPendingAttachments([])
@@ -1113,6 +1126,12 @@ export default function KnowledgePage() {
         bodyStyle={{ maxHeight: '65vh', overflowY: 'auto' }}
       >
         <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 12 }}>
+          {saveMutation.error instanceof ApiError && saveMutation.error.code === 40902 && editing && (
+            <div className="inline-note" role="alert">
+              同事已修改这份草稿，当前输入已保留。请在新标签页把你的改动合并到最新版后保存。
+              {' '}<a href={`/inquiries?inquiry_id=${editing.id}`} target="_blank" rel="noreferrer">打开最新版核对</a>
+            </div>
+          )}
           {nativeFields && submissionOptions.data?.message && (
             <div className="inline-note" role="status">{submissionOptions.data.message}</div>
           )}

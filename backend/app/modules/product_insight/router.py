@@ -25,6 +25,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import idempotency
 from app.core.audit import write_audit
 from app.core.data_scope import scoped_owner_ids
 from app.core.database import get_db
@@ -441,7 +442,17 @@ async def create_insight(
     user: CurrentUser = Depends(require_permission("product:manage")),
     session: AsyncSession = Depends(get_db),
 ):
-    data = payload.model_dump()
+    request_key = idempotency.request_key_from(request, payload.request_key)
+    reservation = None
+    if request_key:
+        reservation = await idempotency.reserve(
+            session, user_id=user.id, action="insight:create", request_key=request_key,
+            payload=payload.model_dump(exclude={"request_key"}), result_type="insight",
+        )
+        if reservation.should_replay:
+            await _get_visible(session, user, reservation.replay_id)
+            return reservation.replay_payload
+    data = payload.model_dump(exclude={"request_key"})
     # 默认负责人 = 创建人。**必须用 `if not data.get(...)` 而不是 setdefault**：
     # model_dump() 会把 owner_id=None 这个键也带出来，setdefault 永远不生效
     # （客户模块踩过同一个坑：所有人新建的客户都掉进公海）。
@@ -471,8 +482,11 @@ async def create_insight(
         after={"title": row.title},
         ip=client_ip(request),
     )
+    result = ok(_serialize(row), "洞察已记录")
+    if reservation is not None:
+        await idempotency.complete(session, reservation, result_payload=result, result_id=row.id)
     await session.commit()
-    return ok(_serialize(row), "洞察已记录")
+    return result
 
 
 @router.patch("/product-insights/{insight_id}")

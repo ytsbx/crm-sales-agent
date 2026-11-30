@@ -210,6 +210,7 @@ def serialize_case(
         "reviewed_at": case.reviewed_at,
         "review_note": review_note,
         "created_at": case.created_at,
+        "updated_at": case.updated_at,
         # 脱敏可解释（§3.7）：抹了哪几类、各几处；以及哪些单据引用对读者不可见
         "redaction_summary": redaction.summarize(counters),
         "hidden_evidence": hidden_evidence,
@@ -228,7 +229,7 @@ def _apply_update(case: SalesCase, payload) -> None:
     传 `null` 表达"解除关联"被当成"没改"，换客户时旧客户的证据会一直残留、
     越挂越多。用 `exclude_unset=True` 才能区分"没传"和"传了 null"。
     """
-    data = payload.model_dump(exclude_unset=True)
+    data = payload.model_dump(exclude_unset=True, exclude={"expected_updated_at"})
     for field, value in data.items():
         if field == "evidences":
             # 证据走 `case_evidences` 表（一个案例可以挂多条），

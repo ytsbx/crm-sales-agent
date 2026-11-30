@@ -529,9 +529,21 @@ export default function ProductDetailPage() {
 
   const product = productQuery.data
   if (productQuery.isLoading) return <div className="page-container">加载中…</div>
+  const productMissing = productQuery.error instanceof ApiError && productQuery.error.status === 404
+  if (productQuery.isError && !productMissing) {
+    return (
+      <div className="page-container">
+        <EmptyState
+          title="产品详情加载失败"
+          hint={productQuery.error.message}
+          action={<Button loading={productQuery.isFetching} onClick={() => void productQuery.refetch()}>重新加载</Button>}
+        />
+      </div>
+    )
+  }
   /* 原来这里是一行裸字「产品不存在」，占着整页白底 —— 链接失效/产品被删时
      用户会以为页面崩了（2026-11-20 巡检）。改成统一空态：图标 + 说清原因 + 回列表。 */
-  if (!product) {
+  if (productMissing || !product) {
     return (
       <div className="page-container">
         <EmptyState
@@ -931,11 +943,11 @@ export default function ProductDetailPage() {
         <Table<Sku>
           className="product-sku-table"
           columns={skuColumns}
-          dataSource={skuQuery.data ?? []}
+          dataSource={skuQuery.isError ? [] : skuQuery.data ?? []}
           loading={skuQuery.isLoading}
           rowKey="id"
           pagination={false}
-          empty="还没有 SKU，先加一个"
+          empty={emptyTextNode(skuQuery, '还没有 SKU，先加一个')}
           // 与上面各列 width **之和一致**（1123）。写大了会在 1440 窗口下多出 6px 横向滚动条
           // ——列宽总和才是真实内容宽度，`scroll.x` 必须对齐它。
           // 用数字：字符串 max(100%, Npx) 在容器比 N 小时不会真的撑开，列会被压窄

@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import case, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import idempotency
 from app.core.audit import write_audit
 from app.core.data_scope import ensure_in_scope, scoped_owner_ids
 from app.core.database import get_db
@@ -500,7 +501,17 @@ async def create_task(
     user: CurrentUser = Depends(require_permission("task:manage")),
     session: AsyncSession = Depends(get_db),
 ):
-    data = payload.model_dump()
+    request_key = idempotency.request_key_from(request, payload.request_key)
+    reservation = None
+    if request_key:
+        reservation = await idempotency.reserve(
+            session, user_id=user.id, action="task:create", request_key=request_key,
+            payload=payload.model_dump(exclude={"request_key"}), result_type="task",
+        )
+        if reservation.should_replay:
+            await _visible_task(session, user, reservation.replay_id)
+            return reservation.replay_payload
+    data = payload.model_dump(exclude={"request_key"})
     data["owner_id"] = data.get("owner_id") or user.id
 
     # 负责人必须存在且**在职**（第九批 §9.2）。
@@ -560,6 +571,9 @@ async def create_task(
         after=serialize(task),
         ip=client_ip(request),
     )
+    result = ok(serialize(task, task_owner.name), "任务已创建")
+    if reservation is not None:
+        await idempotency.complete(session, reservation, result_payload=result, result_id=task.id)
     await session.commit()
     # 业务已经落库，再投企微：投递失败不影响任务创建，失败原因记在通知行上
     await notification_service.dispatch_after_commit(session)
@@ -567,7 +581,7 @@ async def create_task(
     # 代建场景（管理员给张三建任务）下 `user.name` 是"系统管理员"、负责人是"张三"，
     # 于是**新建响应**显示错误负责人，而详情却是对的 —— 同一张任务两个说法，
     # 调用方拿新建响应渲染时会直接显示错人。
-    return ok(serialize(task, task_owner.name), "任务已创建")
+    return result
 
 
 @router.patch("/tasks/{task_id}")
@@ -962,7 +976,11 @@ async def batch_complete_tasks(
             if task.customer_id != parents.get(task_id):
                 raise AppError(ErrorCode.VERSION_CONFLICT, "任务关联客户刚被改变，请刷新后重试", 409)
         except AppError as error:
-            skipped.append({"task_id": task_id, "reason": error.message})
+            skipped.append({
+                "task_id": task_id,
+                "reason": error.message,
+                "retryable": error.code == ErrorCode.VERSION_CONFLICT,
+            })
             continue
         if task.status in FINAL_TASK_STATUSES:
             skipped.append(
@@ -975,7 +993,7 @@ async def batch_complete_tasks(
         if payload.expected_versions is not None:
             expected = payload.expected_versions.get(task_id)
             if expected is None or task.updated_at is None or _as_utc(expected) != _as_utc(task.updated_at):
-                skipped.append({"task_id": task_id, "reason": "任务已变动，请刷新后重新选择"})
+                skipped.append({"task_id": task_id, "reason": "任务已变动，请核对最新内容", "retryable": True})
                 continue
         # B22-09：批量完成也要逐条留痕（原状态/原截止日）；聚合审计另有一条
         old_status, old_due_at = task.status, task.due_at

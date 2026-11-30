@@ -41,6 +41,51 @@ async def test_list_task_doc_numbers_respect_data_scope(scope, quote_expected, o
     finally:
         engine.dispose()
 
+
+@pytest.mark.anyio
+async def test_batch_complete_only_marks_changed_tasks_for_review():
+    from starlette.requests import Request
+
+    from app.core.audit import AuditLog
+    from app.modules.task.router import batch_complete_tasks
+    from app.modules.task.schema import TaskBatchComplete
+
+    engine = make_engine()
+    Task.__table__.create(engine)
+    AuditLog.__table__.create(engine)
+    seen = datetime(2026, 11, 28, 10, tzinfo=UTC)
+    changed = seen.replace(minute=1)
+    try:
+        with Session(engine) as raw:
+            raw.add_all([
+                Task(id=1, title='可完成', owner_id=1, updated_at=seen),
+                Task(id=2, title='刚更新', owner_id=1, updated_at=changed),
+                Task(id=3, title='已取消', owner_id=1, status='cancelled', updated_at=seen),
+                Task(id=4, title='已转出范围', owner_id=2, updated_at=seen),
+                Task(id=5, title='合同回签', owner_id=1, task_type='contract_signed_upload', updated_at=seen),
+            ])
+            raw.commit()
+            ids = [1, 2, 3, 4, 5, 6]
+            request = Request({'type': 'http', 'headers': []})
+            user = make_user(1, permissions=('task:manage',), data_scope='self')
+            session = SyncSessionAsAsync(raw)
+            result = await batch_complete_tasks(
+                TaskBatchComplete(task_ids=ids, expected_versions=dict.fromkeys(ids, seen)),
+                request, user, session,
+            )
+            assert result['data']['completed'] == [1]
+            skipped = {row['task_id']: row for row in result['data']['skipped']}
+            assert set(skipped) == {2, 3, 4, 5, 6}
+            assert [task_id for task_id, row in skipped.items() if row.get('retryable')] == [2]
+            assert raw.get(Task, 2).status == 'pending'
+            retry = await batch_complete_tasks(
+                TaskBatchComplete(task_ids=[2], expected_versions={2: changed}),
+                request, user, session,
+            )
+            assert retry['data'] == {'completed': [2], 'skipped': []}
+    finally:
+        engine.dispose()
+
 @pytest.mark.anyio
 @pytest.mark.parametrize('permissions,scope,owner,deleted,expected', [
     (['customer:view'], 'self', 1, False, '名称测试客户'),

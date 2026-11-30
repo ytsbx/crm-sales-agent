@@ -26,6 +26,7 @@ def _non_blank_title(value: str | None) -> str | None:
 
 
 class TaskCreate(CreateModel):
+    request_key: str | None = Field(default=None, max_length=128)
     title: str = Field(min_length=1, max_length=200)
     task_type: str | None = None
     customer_id: int | None = None

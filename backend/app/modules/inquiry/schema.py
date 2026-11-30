@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt
@@ -15,6 +15,7 @@ class InquiryOaDraft(BaseModel):
 
 
 class CustomInquiryCreate(BaseModel):
+    request_key: str | None = Field(default=None, max_length=128)
     oa_draft: InquiryOaDraft | None = None
     title: str = Field(min_length=1, max_length=200)
     description: str | None = None
@@ -38,6 +39,7 @@ class CustomInquiryUpdate(PatchModel):
     oa_draft: InquiryOaDraft | None = None
     model_config = ConfigDict(extra="ignore")
 
+    expected_updated_at: datetime | None = None
     title: str | None = Field(default=None, min_length=1, max_length=200)
     description: str | None = None
     customer_id: int | None = None

@@ -1,4 +1,5 @@
 import { api } from './client'
+import { createWithRetry } from './create-with-retry'
 import type { PageResult } from '../types'
 
 export interface Task {
@@ -71,6 +72,10 @@ export function listHandoverCandidates(keyword: string) {
   )
 }
 
+export function getTask(id: number) {
+  return api.get<Task>(`/tasks/${id}`)
+}
+
 export function batchHandoverTasks(taskIds: number[], ownerId: number) {
   return api.post<{ task_ids: number[] }>('/tasks/batch-handover', {
     task_ids: taskIds,
@@ -79,7 +84,7 @@ export function batchHandoverTasks(taskIds: number[], ownerId: number) {
 }
 
 export function createTask(payload: Record<string, unknown>) {
-  return api.post<Task>('/tasks', payload)
+  return createWithRetry<Task>('/tasks', payload)
 }
 
 /**
@@ -123,7 +128,7 @@ export function transferTask(id: number, ownerId: number, expectedVersion?: stri
 /** 批量完成的返回：成功与跳过的**清单**（含原因），与线索批量分配同一口径。 */
 export interface BatchCompleteResult {
   completed: number[]
-  skipped: { task_id: number; reason: string }[]
+  skipped: { task_id: number; reason: string; retryable?: boolean }[]
 }
 
 /**

@@ -1,4 +1,5 @@
 import type { PageResult } from '../types'
+import { createWithRetry } from './create-with-retry'
 import { api } from './client'
 
 /** 案例的一条证据。`kind` 取值与后端 `cases/model.CASE_EVIDENCE_KINDS` 一致。 */
@@ -58,6 +59,7 @@ export interface CaseRow {
   reviewer_name: string | null
   review_note: string | null
   created_at: string
+  updated_at?: string | null
   /**
    * 分享版脱敏（§3.7）：抹掉了哪几类敏感片段、各几处。
    * 作者/主管视角也会返回——发布前据此自查正文，别等读者看到一堆〔金额〕。
@@ -118,7 +120,7 @@ export function getCase(id: number) {
 }
 
 export function createCase(payload: Record<string, unknown>) {
-  return api.post<CaseRow>('/cases', payload)
+  return createWithRetry<CaseRow>('/cases', payload)
 }
 
 export function updateCase(id: number, payload: Record<string, unknown>) {

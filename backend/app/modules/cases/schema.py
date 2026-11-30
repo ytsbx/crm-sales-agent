@@ -1,5 +1,7 @@
 """案例接口请求体。"""
 
+from datetime import datetime
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.core.patch_schema import PatchModel
 
@@ -21,6 +23,7 @@ class CaseEvidenceItem(BaseModel):
 
 
 class CaseCreate(BaseModel):
+    request_key: str | None = Field(default=None, max_length=128)
     title: str = Field(min_length=1, max_length=200)
     customer_id: int | None = Field(default=None, gt=0, le=2**63 - 1)
     customer_label: str | None = Field(None, max_length=128)
@@ -73,6 +76,7 @@ def _clean_tags(value: list[str] | None) -> list[str] | None:
 class CaseUpdate(PatchModel):
     """作者在 draft/rejected 状态下修改；字段全可选，传了才改。"""
 
+    expected_updated_at: datetime | None = None
     title: str | None = Field(None, max_length=200)
     customer_id: int | None = Field(default=None, gt=0, le=2**63 - 1)
     customer_label: str | None = Field(None, max_length=128)

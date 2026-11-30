@@ -1,6 +1,6 @@
 import { formatBeijingTime, formatBeijingDate } from '../../shared/beijing-time'
 import { humanizeBackendText } from '../../shared/humanize-text'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Banner, Button, Dropdown, Empty, Input, Modal, Popconfirm, Select, Table, Tag, Toast } from '@douyinfe/semi-ui'
@@ -193,7 +193,7 @@ export default function WeComPage() {
     queryFn: () => listUnboundContacts({ keyword, page, page_size: 20 }),
   })
 
-  const rows = listQuery.data?.items ?? []
+  const rows = useMemo(() => listQuery.isError ? [] : listQuery.data?.items ?? [], [listQuery.isError, listQuery.data])
   // 默认选中第一条；列表变了以后如果当前选中项已不在列表里，回落到第一条
   useEffect(() => {
     if (rows.length === 0) {
@@ -664,7 +664,7 @@ export default function WeComPage() {
           <div className="crm-help-label" style={{ fontWeight: 600, marginBottom: 10 }}>
             待确认联系人
             <HelpTip forLabel="待确认联系人" text="这些是已同步的企微联系人。确认后可以关联到已有客户，也可以新建客户档案。" />
-            {listQuery.data && (
+            {listQuery.isSuccess && (
               <span style={{ marginLeft: 8, fontSize: 12, fontWeight: 400, color: 'var(--crm-text-3)' }}>
                 共 {listQuery.data.total.toLocaleString()} 位
               </span>
@@ -686,8 +686,15 @@ export default function WeComPage() {
             showClear
             style={{ marginBottom: 10 }}
           />
-          {rows.length === 0 ? (
-            <Empty description={listQuery.isLoading ? '加载中…' : '没有待确认客户'} />
+          {listQuery.isError ? (
+            <div role="alert">
+              待确认联系人加载失败。
+              <Button size="small" theme="borderless" loading={listQuery.isFetching} onClick={() => void listQuery.refetch()}>
+                重试
+              </Button>
+            </div>
+          ) : rows.length === 0 ? (
+            <Empty description={listQuery.isLoading ? '加载中…' : '没有待确认联系人'} />
           ) : (
             // 列表自己滚，不把整页往下拉：这一栏原来有多少人就有多长，
             // 一页 20 条会把三栏卡片撑到视口外面，中右两栏跟着变成一整块空白。
