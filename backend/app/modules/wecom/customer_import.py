@@ -1,6 +1,7 @@
 """企微镜像 → 客户中心。先预览后确认；来源关联是重试幂等依据。"""
 from collections import Counter, defaultdict
 from datetime import UTC, datetime
+import difflib
 import hashlib
 import json
 
@@ -18,6 +19,36 @@ from app.modules.wecom.service import finish_job, start_job
 HOLD_UNMAPPED_FOLLOWER = '有跟进员工没有对应的 CRM 账号'
 HOLD_NO_FOLLOWER = '没有跟进员工，无法确定归属'
 HOLD_CUSTOMER_IN_POOL = '客户在公海，请先领取后再导入'
+HOLD_SIMILAR_COMPANY = '公司名称疑似重复，需人工确认'
+HOLD_SHORT_COMPANY_MATCH = '只有公司简称且存在同名记录，需人工确认'
+
+_COMPANY_SUFFIXES = (
+    '股份有限公司', '有限责任公司', '有限公司', '集团', '工厂', '工作室', '商行', '经营部',
+)
+
+
+def _company_norm(name: str) -> str:
+    """公司名归一：去空白和常见企业后缀，用于判断“疑似同一家”。"""
+    text = (name or '').replace(' ', '').replace('　', '')
+    for suffix in _COMPANY_SUFFIXES:
+        if text.endswith(suffix) and len(text) > len(suffix):
+            text = text[: -len(suffix)]
+            break
+    return text.casefold()
+
+
+def _similar_company(a: str, b: str) -> bool:
+    """模糊判断两个公司名是否可能是同一家；只用于提示，不自动合并。"""
+    na, nb = _company_norm(a), _company_norm(b)
+    if not na or not nb or (na == nb and a.strip() == b.strip()):
+        return False
+    if na == nb:
+        return True
+    if len(na) >= 3 and na in nb:
+        return True
+    if len(nb) >= 3 and nb in na:
+        return True
+    return difflib.SequenceMatcher(None, na, nb).ratio() >= 0.8
 
 
 def _name(value) -> str:
@@ -72,25 +103,35 @@ def _plan(snapshot, policy):
     for c in customers:
         existing[_key(c.name)].append(c)
     linked = {c.external_userid for c in contacts}  # 包括已删除联系人，不能悄悄重建关联。
+    company_names = {}
+    contacts_by_company_name = defaultdict(list)
+    for contact in rows:
+        raw = contact.raw_data if isinstance(contact.raw_data, dict) else {}
+        full = _name(raw.get('corp_full_name'))
+        short = _name(contact.corp_name)
+        company_names[contact.id] = (full, short)
+        for key in {_key(full), _key(short)} - {''}:
+            contacts_by_company_name[key].append(contact)
+
     groups = {}
     held = []
     # 同公司多联系人一起判定归属；名单上要能告诉用户「这条自己是单人跟进，
     # 是同公司的其它联系人由别人跟进」，否则共用一个原因会看起来自相矛盾。
     peer_map: dict[int, list[str]] = {}
     for r in rows:
-        raw = r.raw_data if isinstance(r.raw_data, dict) else {}
-        full = _name(raw.get('corp_full_name'))
-        short = _name(r.corp_name)
+        full, short = company_names[r.id]
         personal = _name(r.name)
         reason = None
         if not personal or len(personal) > 64:
             reason = '联系人姓名为空或超长'
         elif r.external_userid in linked:
             reason = '已有同来源联系人，请核对关联'
-        elif not full and short:
+        elif not full and short == '未命名企业':
+            # 企微资料里的占位公司名，不能拿来建企业客户。
             reason = '只有公司简称，需确认公司全称'
-        kind = '企业' if full else '个人'
-        name = full or personal
+        # 全称优先；只有简称时，同名联系人或已有客户需要确认。
+        kind = '企业' if (full or short) else '个人'
+        name = full or short or personal
         if len(name) > 200:
             reason = '客户名称超长'
         matches = existing.get(_key(name), [])
@@ -100,10 +141,18 @@ def _plan(snapshot, policy):
                 target = matches[0]
             else:
                 reason = '存在同名或不可用客户，需人工确认'
+        if not reason and not full and short:
+            same_name = contacts_by_company_name[_key(short)]
+            if target is not None or len(same_name) > 1:
+                reason = HOLD_SHORT_COMPANY_MATCH
+                peers = [f'已有客户：{target.name}'] if target is not None else []
+                peers.extend(f'同简称联系人：{_name(peer.name) or "未命名"}'
+                             for peer in same_name if peer.id != r.id)
+                peer_map[r.id] = peers
         if reason:
             held.append((r.id, reason))
             continue
-        group_key = ('企业', _key(full)) if full else ('个人', r.external_userid)
+        group_key = ('企业', _key(full or short)) if (full or short) else ('个人', r.external_userid)
         group = groups.setdefault(group_key, {
             'name': name, 'kind': kind, 'target': target, 'rows': [],
             'follower_ids': set(), 'follower_times': {},
@@ -129,8 +178,37 @@ def _plan(snapshot, policy):
                 group['follower_times'][crm_user_id] = add_time
         group['rows'].append((r, row_followers, row_times))
 
+    # 公司名模糊查重（2026-11-30 主人确认）：只把疑似同公司的组合标出来让人确认，
+    # 不自动合并。比对两类：已有企业客户、本批待建的其它公司组。
+    similar: dict[int, set[str]] = {}
+    new_company_groups = [
+        g for g in groups.values() if g['kind'] == '企业' and g['target'] is None
+    ]
+    existing_company_names = [
+        c.name for c in customers
+        if c.deleted_at is None and c.status == 'active' and c.customer_type == '企业'
+    ]
+    for group in new_company_groups:
+        candidates: set[str] = set()
+        for name in existing_company_names:
+            if _similar_company(group['name'], name):
+                candidates.add(f'已有客户：{name}')
+        similar[id(group)] = candidates
+    for index, first in enumerate(new_company_groups):
+        for second in new_company_groups[index + 1:]:
+            if _similar_company(first['name'], second['name']):
+                similar[id(first)].add(f'待确认：{second["name"]}')
+                similar[id(second)].add(f'待确认：{first["name"]}')
+
     ready = []
     for group in groups.values():
+        related = similar.get(id(group))
+        if related:
+            related_names = sorted(related)
+            for rr, _, _ in group['rows']:
+                peer_map[rr.id] = related_names
+            held.extend((r.id, HOLD_SIMILAR_COMPANY) for r, _, _ in group['rows'])
+            continue
         follower_ids = group['follower_ids']
         if not follower_ids:
             reason = HOLD_UNMAPPED_FOLLOWER if group['has_followers'] else HOLD_NO_FOLLOWER
@@ -152,6 +230,7 @@ def _plan(snapshot, policy):
     # 绑定、公司名、负责人、关联及跟进关系变化都会让旧预览失效。
     signature = {
         'policy': policy,
+        'review_short_company_matches': True,
         'rows': [[r.id, r.external_userid, r.name, r.corp_name, r.raw_data, r.last_sync_at.isoformat() if r.last_sync_at else None] for r in rows],
         'users': [[u.id, u.wecom_userid, u.status] for u in users],
         'customers': [[c.id, c.name, c.customer_type, c.status, c.pool_status, bool(c.deleted_at)] for c in customers],

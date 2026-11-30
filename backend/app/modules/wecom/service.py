@@ -605,6 +605,7 @@ async def unbound_contacts(
             or_(
                 WeComExternalContact.name.ilike(like),
                 WeComExternalContact.corp_name.ilike(like),
+                WeComExternalContact.raw_data['corp_full_name'].as_string().ilike(like),
             )
         )
     ids = list((await session.execute(stmt)).scalars().all())
