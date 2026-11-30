@@ -1044,7 +1044,21 @@ export default function ProductDetailPage() {
       </Modal>
 
       <Modal
-        title={editingSku ? `编辑 SKU：${editingSku.sku_code}` : '新建 SKU'}
+        title={
+          <div className="modal-head">
+            <span className="modal-head-icon" aria-hidden>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M4 5v14M8 5v14M12 5v10M16 5v14M20 5v14" />
+              </svg>
+            </span>
+            <div>
+              {editingSku ? `编辑 SKU：${editingSku.sku_code}` : '新建 SKU'}
+              <div className="modal-subtitle">
+                {editingSku ? '只保存改动过的字段，已有编码不能清空' : '编码、规格和包装分开填，尺寸统一按毫米'}
+              </div>
+            </div>
+          </div>
+        }
         visible={skuVisible}
         width={680}
         okButtonProps={{ disabled: !!skuConflict || reviewMutation.isPending }}
@@ -1071,8 +1085,11 @@ export default function ProductDetailPage() {
         okText={editingSku ? '保存修改' : '创建'}
       >
         {editConflictNotice('sku', skuConflict)}
-        <div style={{ display: 'grid', gap: 12 }}>
-          <div style={{ display: 'flex', gap: 12 }}>
+        <div className="form-cards">
+          <section className="form-card">
+            <div className="form-card-title">基本信息</div>
+            <div className="form-card-grid">
+          <div className="full" style={{ display: 'flex', gap: 12 }}>
             <div style={{ flex: 1 }}>
               {/* 编辑态编码是已有值，不该再挂「新建可不填」这句新建规则 */}
               <FormLabel required={Boolean(editingSku)}>
@@ -1085,7 +1102,7 @@ export default function ProductDetailPage() {
               />
             </div>
             <div style={{ flex: 1 }}>
-              <div style={{ marginBottom: 4 }}>规格</div>
+              <div className="form-field-label">规格</div>
               <Input
                 value={skuForm.specification}
                 onChange={(v) => setSkuForm({ ...skuForm, specification: v })}
@@ -1093,13 +1110,13 @@ export default function ProductDetailPage() {
               />
             </div>
           </div>
-          <div>
+          <div className="full">
             {/* SKU 名称：**选填**（主人 2026-10-10）。后端与 CSV 一直支持它
                 （模型有 `name`、`SkuCreate`/`SkuUpdate` 都有），但界面从前没有输入框
                 —— 于是种子数据里 `LL-100L-WH` 的名字被错写成"60L"也没人发现。
                 它和「规格」不是一回事：规格是参数（60L 600×400×400mm），
                 名称是给人看的一句话（冷链保温箱 60L 白色）。 */}
-            <div style={{ marginBottom: 4 }}>规格名称（选填，未填时显示产品名称）</div>
+            <div className="form-field-label">规格名称（选填，未填时显示产品名称）</div>
             <Input
               value={skuForm.name}
               onChange={(v) => setSkuForm({ ...skuForm, name: v })}
@@ -1107,13 +1124,13 @@ export default function ProductDetailPage() {
               maxLength={200}
             />
           </div>
-          <div style={{ display: 'flex', gap: 12 }}>
+          <div className="full" style={{ display: 'flex', gap: 12 }}>
             <div style={{ flex: 1 }}>
-              <div style={{ marginBottom: 4 }}>颜色</div>
+              <div className="form-field-label">颜色</div>
               <Input value={skuForm.color} onChange={(v) => setSkuForm({ ...skuForm, color: v })} />
             </div>
             <div style={{ flex: 1 }}>
-              <div style={{ marginBottom: 4 }}>材质</div>
+              <div className="form-field-label">材质</div>
               <Input
                 value={skuForm.material}
                 onChange={(v) => setSkuForm({ ...skuForm, material: v })}
@@ -1125,8 +1142,8 @@ export default function ProductDetailPage() {
               点列表里的图片格直接传更直接，不必在这绕一层暂存。
               这里只把 File 留在内存里，点保存时先建 SKU、拿到 id 再逐张上传。 */}
           {!editingSku && (
-            <div>
-              <div style={{ marginBottom: 4 }}>图片（可选，保存时一并上传）</div>
+            <div className="full">
+              <div className="form-field-label">图片（可选，保存时一并上传）</div>
               <PendingImagePicker
                 files={pendingImages}
                 onChange={setPendingImages}
@@ -1138,7 +1155,13 @@ export default function ProductDetailPage() {
               一行只有三格时右边还空一格，看着像漏填了什么。
               统一成四列两行，纵向一条线；单位从包装方式那行提上来，
               包装方式单独通栏（它的例子是三个词，短了放不下）。 */}
-          <div style={{ display: 'flex', gap: 12 }}>
+            </div>
+          </section>
+
+          <section className="form-card">
+            <div className="form-card-title">尺寸与包装</div>
+            <div className="form-card-grid">
+          <div className="full" style={{ display: 'flex', gap: 12 }}>
             {(
               [
                 ['length', '长 (mm)'],
@@ -1148,7 +1171,7 @@ export default function ProductDetailPage() {
               ] as const
             ).map(([field, label]) => (
               <div style={{ flex: 1 }} key={field}>
-                <div style={{ marginBottom: 4 }}>{label}</div>
+                <div className="form-field-label">{label}</div>
                 <Input
                   value={skuForm[field]}
                   onChange={(v) => setSkuForm({ ...skuForm, [field]: v })}
@@ -1157,7 +1180,7 @@ export default function ProductDetailPage() {
               </div>
             ))}
           </div>
-          <div style={{ display: 'flex', gap: 12 }}>
+          <div className="full" style={{ display: 'flex', gap: 12 }}>
             {(
               [
                 ['carton_qty', '装箱数'],
@@ -1167,7 +1190,7 @@ export default function ProductDetailPage() {
               ] as const
             ).map(([field, label]) => (
               <div style={{ flex: 1 }} key={field}>
-                <div style={{ marginBottom: 4 }}>{label}</div>
+                <div className="form-field-label">{label}</div>
                 <Input
                   value={skuForm[field]}
                   onChange={(v) => setSkuForm({ ...skuForm, [field]: v })}
@@ -1176,14 +1199,16 @@ export default function ProductDetailPage() {
               </div>
             ))}
           </div>
-          <div>
-            <div style={{ marginBottom: 4 }}>包装方式</div>
+          <div className="full">
+            <div className="form-field-label">包装方式</div>
             <Input
               value={skuForm.package_type}
               onChange={(v) => setSkuForm({ ...skuForm, package_type: v })}
               placeholder="编织袋 / 托盘 / 纸箱"
             />
           </div>
+            </div>
+          </section>
         </div>
       </Modal>
 
