@@ -1266,7 +1266,21 @@ export default function SampleListPage() {
 
       {/* 新建申请 */}
       <Modal
-        title="新建样品申请"
+        title={
+          <div className="modal-head">
+            <span className="modal-head-icon" aria-hidden>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M9 3h6" />
+                <path d="M10 3v5l-5 9a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-9V3" />
+                <path d="M7.5 14h9" />
+              </svg>
+            </span>
+            <div>
+              新建样品申请
+              <div className="modal-subtitle">先选商机或客户，再填要打样的产品和数量</div>
+            </div>
+          </div>
+        }
         visible={createVisible}
         onCancel={() => setCreateVisible(false)}
         onOk={() => createMutation.mutate()}
@@ -1274,9 +1288,12 @@ export default function SampleListPage() {
         okText="保存草稿并填写同序 OA 申请"
         width={560}
       >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div>
-            <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 4 }}>关联商机</div>
+        <div className="form-cards">
+          <section className="form-card">
+            <div className="form-card-title">给谁打样</div>
+            <div className="form-card-grid is-single">
+          <div className="full">
+            <div className="form-field-label">关联商机</div>
             <RecordSearchSelect
               key={String(createVisible)}
               scope="sample-opportunity"
@@ -1294,9 +1311,7 @@ export default function SampleListPage() {
             />
           </div>
           <div>
-            <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 4 }}>
-              客户（不选商机时必填）
-            </div>
+            <div className="form-field-label">客户（不选商机时必填）</div>
             <RecordSearchSelect
               key={String(createVisible)}
               scope="sample-customer"
@@ -1313,7 +1328,7 @@ export default function SampleListPage() {
             />
           </div>
           <div>
-            <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 4 }}>负责人</div>
+            <div className="form-field-label">负责人</div>
             <UserSearchSelect
               queryScope="sample-owner"
               enabled={createVisible}
@@ -1323,9 +1338,14 @@ export default function SampleListPage() {
               style={{ width: '100%' }}
             />
           </div>
+            </div>
+          </section>
 
-          <div>
-            <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 4 }}>样品明细（产品名称 *，打样数量 *）</div>
+          <section className="form-card">
+            <div className="form-card-title">打什么</div>
+            <div className="form-card-grid is-single">
+          <div className="full">
+            <div className="form-field-label">样品明细（产品名称 *，打样数量 *）</div>
             {form.items.map((item, index) => (
               <div key={index} style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
                 {/* **一个框**（2026-10-16 主人：「我不明白为什么还要选择这个」）：
@@ -1376,14 +1396,16 @@ export default function SampleListPage() {
             </Button>
           </div>
 
-          <div>
-            <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 4 }}>备注</div>
+          <div className="full">
+            <div className="form-field-label">备注</div>
             <TextArea
               value={form.remark}
               onChange={(value) => setForm({ ...form, remark: value })}
               rows={2}
             />
           </div>
+            </div>
+          </section>
         </div>
       </Modal>
 

@@ -7826,6 +7826,7 @@ table:not(.semi-table) td.cell-right {
 .form-card-grid .full {
   grid-column: 1 / -1;
 }
+.form-card-grid.is-single { grid-template-columns: 1fr; }
 .form-field-label {
   font-size: 12.5px;
   color: var(--crm-text-1, #1d2129);
@@ -8979,3 +8980,100 @@ table:not(.semi-table) td.cell-right {
   overflow-wrap: anywhere;
   white-space: normal;
 }
+
+/* ══════════════════════════════════════════════════════════════════════
+   全站弹窗收口（2026-11-30）：向「批量完成结果」那套语言看齐
+   —— 不再用顶部三色细带、浅蓝渐变头、灰底页脚和整块浅蓝表单卡。
+   统一成：白底、细描边、留白分区；颜色只留给主操作与真正的状态。
+   这一段放在文件最后，压过 2026-11-19 那套旧装饰。
+   ══════════════════════════════════════════════════════════════════════ */
+.semi-modal-header {
+  background: none;
+  border-bottom: 0;
+  padding: 22px 26px 6px;
+}
+.semi-modal-header::before { display: none; }
+.semi-modal-title {
+  font-size: 17px !important;
+  font-weight: 650 !important;
+  line-height: 1.35;
+  letter-spacing: .1px;
+}
+.semi-modal-content .modal-subtitle {
+  margin-top: 4px;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.semi-modal-body { padding: 8px 26px 20px; }
+.semi-modal-footer {
+  background: #fff;
+  padding: 14px 26px 18px;
+}
+
+/* 输入控件统一白底 + 细描边；聚焦才亮主色，不再用整块浅灰“凹槽” */
+.semi-modal .semi-input-wrapper,
+.semi-modal .semi-input-textarea-wrapper,
+.semi-modal .semi-select,
+.semi-modal .semi-datepicker {
+  background: #fff;
+  border: 1px solid #dfe3ea;
+}
+.semi-modal .semi-input-wrapper:hover,
+.semi-modal .semi-input-textarea-wrapper:hover,
+.semi-modal .semi-select:hover,
+.semi-modal .semi-datepicker:hover {
+  background: #fff;
+  border-color: rgba(47, 109, 246, .45);
+}
+.semi-modal .semi-input-wrapper-focus,
+.semi-modal .semi-input-textarea-wrapper-focus,
+.semi-modal .semi-select-focus,
+.semi-modal .semi-select-open,
+.semi-modal .semi-datepicker-focus {
+  background: #fff !important;
+  border-color: var(--crm-primary) !important;
+  box-shadow: 0 0 0 3px rgba(47, 109, 246, .12) !important;
+}
+
+/* 分段卡片：浅蓝底改成白底细框，和批量完成弹窗的列表面板同一套 */
+.semi-modal .form-card {
+  background: #fff;
+  border: 1px solid var(--crm-border);
+  border-radius: 12px;
+  padding: 14px 16px 16px;
+}
+.semi-modal .form-card-title {
+  font-size: 13px;
+  margin-bottom: 12px;
+}
+.semi-modal .form-card-title::before {
+  background: var(--crm-primary);
+  height: 13px;
+}
+.semi-modal .form-card .semi-input-wrapper,
+.semi-modal .form-card .semi-input-textarea-wrapper,
+.semi-modal .form-card .semi-select,
+.semi-modal .form-card .semi-datepicker {
+  background: #fff;
+  border: 1px solid #dfe3ea;
+}
+
+/* 行式分段标题不再做成蓝色胶囊，回到“小标题 + 一条淡线” */
+.semi-modal .form-block-title > span {
+  background: none;
+  color: var(--crm-text-2);
+  padding: 0;
+  border-radius: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .2px;
+}
+.semi-modal .form-tip,
+.form-tip {
+  background: #f7f9fc;
+  color: var(--crm-text-2);
+  border: 1px solid #e8ecf2;
+}
+/* 关闭按钮也退成灰色：批量完成弹窗里它是灰的，其他弹窗不该是抢眼的蓝叉 */
+.semi-modal-close.semi-button-tertiary.semi-button-borderless { color: var(--crm-text-3) !important; }
+.semi-modal-close.semi-button-tertiary.semi-button-borderless:hover { color: var(--crm-text) !important; }

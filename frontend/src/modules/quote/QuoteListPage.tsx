@@ -356,9 +356,23 @@ export default function QuoteListPage() {
       </SectionCard>
 
       <Modal
-        title="新建报价"
+        title={
+          <div className="modal-head">
+            <span className="modal-head-icon" aria-hidden>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M6 3h9l4 4v14H6z" />
+                <path d="M14 3v5h5" />
+                <path d="M9 13h6M9 17h4" />
+              </svg>
+            </span>
+            <div>
+              新建报价
+              <div className="modal-subtitle">选一个商机，先生成内部报价草稿</div>
+            </div>
+          </div>
+        }
         // 不写 width 时 Semi 用 448（比全站小表单还窄 72）
-        width={520}
+        width={560}
         visible={createVisible}
         onCancel={() => setCreateVisible(false)}
         onOk={() => {
@@ -374,15 +388,20 @@ export default function QuoteListPage() {
         okButtonProps={{ disabled: !canViewOpportunities || !selectedOpportunity }}
         okText="生成报价单"
       >
-        <div style={{ marginBottom: 8 }}>选择商机（明细取自该商机的需求商品）</div>
-        {/* 原来写「去「查价」页」—— 左侧菜单里没有叫「查价」的页，
-            那个入口其实叫「价格中心」（2026-11-20 截图）。按菜单名写。 */}
-        <div style={{ marginBottom: 12, fontSize: 12, color: 'var(--crm-text-3)' }}>
-          报价必须关联商机。还没有合适商机？去
-          <Link to="/prices?tab=lookup" style={{ margin: '0 4px' }}>「价格中心」</Link>
-          搜 SKU 选品，那里能一键新建快捷商机。
-        </div>
-        {canViewOpportunities ? <Select
+        <div className="form-cards">
+          <section className="form-card">
+            <div className="form-card-title">报价依据</div>
+            <div className="form-card-grid is-single">
+              <div className="full">
+                <div className="form-field-label">选择商机（明细取自该商机的需求商品）</div>
+                {/* 原来写「去「查价」页」—— 左侧菜单里没有叫「查价」的页，
+                    那个入口其实叫「价格中心」（2026-11-20 截图）。按菜单名写。 */}
+                <p className="workflow-guide" style={{ marginBottom: 10 }}>
+                  报价必须关联商机。还没有合适商机？去
+                  <Link to="/prices?tab=lookup" style={{ margin: '0 4px' }}>「价格中心」</Link>
+                  搜 SKU 选品，那里能一键新建快捷商机。
+                </p>
+                {canViewOpportunities ? <Select
           placeholder="按商机或客户名称搜索"
           value={selectedOpportunity?.value}
           onChange={(value) => setSelectedOpportunity(opportunityOptions.find((option) => option.value === value) ?? null)}
@@ -404,21 +423,29 @@ export default function QuoteListPage() {
             }}>加载更多商机</Button>
           ) : undefined}
           style={{ width: '100%' }}
-        /> : <p className="workflow-guide">当前账号没有查看商机的权限。请联系管理员开通，再新建报价。</p>}
-        <div style={{ marginTop: 12, marginBottom: 4 }}>负责人</div>
-        <UserSearchSelect
-          queryScope="quote-owner"
-          enabled={createVisible}
-          placeholder="默认自己，可搜索同事"
-          value={quoteOwnerId}
-          onChange={(value) => setQuoteOwnerId(value)}
-          style={{ width: '100%' }}
-        />
-        {canViewOpportunities && !selectedOpportunity && (
-          <p className="workflow-guide" style={{ marginTop: 8 }}>
-            先在上面选一个商机，「生成报价单」才可用。
-          </p>
-        )}
+                /> : <p className="workflow-guide">当前账号没有查看商机的权限。请联系管理员开通，再新建报价。</p>}
+              </div>
+              <div className="full">
+                <div className="form-field-label">负责人</div>
+                <UserSearchSelect
+                  queryScope="quote-owner"
+                  enabled={createVisible}
+                  placeholder="默认自己，可搜索同事"
+                  value={quoteOwnerId}
+                  onChange={(value) => setQuoteOwnerId(value)}
+                  style={{ width: '100%' }}
+                />
+              </div>
+              {canViewOpportunities && !selectedOpportunity && (
+                <div className="full">
+                  <p className="workflow-guide" style={{ margin: 0 }}>
+                    先在上面选一个商机，「生成报价单」才可用。
+                  </p>
+                </div>
+              )}
+            </div>
+          </section>
+        </div>
       </Modal>
     </div>
   )
