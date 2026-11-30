@@ -726,7 +726,9 @@ export default function TaskListPage() {
         header={
           <div className="crm-batch-head">
             <div className="crm-batch-head-text">
-              <div className="crm-batch-head-title">{batchOutcome ? '批量完成结果' : `确认完成选中的 ${selectedIds.length} 条任务？`}</div>
+              <div className="crm-batch-head-title">
+                {batchOutcome ? '批量完成结果' : <>确认完成选中的 <span className="crm-batch-head-count">{selectedIds.length}</span> 条任务？</>}
+              </div>
               <div className="crm-batch-head-sub">{batchOutcome ? '成功的已生效，被跳过的不受影响' : '确认后立即生效，不能撤回'}</div>
             </div>
             <div className="crm-batch-head-right">

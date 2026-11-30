@@ -4675,6 +4675,10 @@ table:not(.semi-table) td {
   padding: 26px 0 0;
 }
 .crm-batch-head-text { min-width: 0; }
+.crm-batch-head-count {
+  color: var(--crm-primary);
+  font-variant-numeric: tabular-nums;
+}
 .crm-batch-head-title {
   font-size: 17px;
   font-weight: 650;
