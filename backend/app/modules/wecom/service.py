@@ -25,7 +25,7 @@ from app.core.errors import AppError, ErrorCode
 from app.modules.contact_util import create_contact_for_customer, find_duplicate_customers
 from app.modules.customer import duplicates as duplicate_service
 from app.modules.customer import service as customer_service
-from app.modules.customer.model import Contact, Customer
+from app.modules.customer.model import Contact, Customer, CustomerFollower
 from app.modules.opportunity.model import Opportunity
 from app.modules.sample.model import SAMPLE_OPEN_STATUSES, SAMPLE_STATUS_LABEL, SampleRequest
 from app.modules.task.model import Task
@@ -323,6 +323,82 @@ async def sync_external_contacts(
     return job
 
 
+async def _auto_follow_linked_customers(
+    session: AsyncSession, pairs: set[tuple[int, str]]
+) -> int:
+    """企微同事加了**已归一客户**的联系人时，自动补成该客户的跟进人（2026-11-30 主人确认）。
+
+    只补**从来没有过跟进关系**的人：
+    - 私海、未删除客户才补（公海客户按定义没有跟进人）；
+    - 企微成员必须唯一对应一名在职 CRM 用户（与客户导入同一口径）；
+    - 被主管手工移除过的人（留有软删记录）不会因为企微关系还在被自动加回。
+    """
+    if not pairs:
+        return 0
+    wecom_ids = {wecom_userid for _, wecom_userid in pairs if wecom_userid}
+    if not wecom_ids:
+        return 0
+    accounts = (
+        await session.execute(
+            select(User.wecom_userid, User.id).where(
+                User.wecom_userid.in_(wecom_ids), User.status == "active"
+            )
+        )
+    ).all()
+    by_wecom: dict[str, list[int]] = {}
+    for wecom_userid, user_id in accounts:
+        by_wecom.setdefault(wecom_userid, []).append(user_id)
+    targets: dict[int, set[int]] = {}
+    for customer_id, wecom_userid in pairs:
+        user_ids = by_wecom.get(wecom_userid, [])
+        if len(user_ids) == 1:
+            targets.setdefault(customer_id, set()).add(user_ids[0])
+    if not targets:
+        return 0
+    visible = set(
+        (
+            await session.execute(
+                select(Customer.id).where(
+                    Customer.id.in_(targets),
+                    Customer.deleted_at.is_(None),
+                    Customer.pool_status != "public",
+                )
+            )
+        ).scalars().all()
+    )
+    if not visible:
+        return 0
+    existing = {
+        (customer_id, user_id)
+        for customer_id, user_id in (
+            await session.execute(
+                select(CustomerFollower.customer_id, CustomerFollower.user_id).where(
+                    CustomerFollower.customer_id.in_(visible)
+                )
+            )
+        ).all()
+    }
+    added = 0
+    for customer_id, user_ids in targets.items():
+        if customer_id not in visible:
+            continue
+        for user_id in user_ids:
+            if (customer_id, user_id) in existing:
+                continue
+            session.add(
+                CustomerFollower(
+                    customer_id=customer_id,
+                    user_id=user_id,
+                    source="wecom_follow",
+                    created_by=None,
+                )
+            )
+            added += 1
+    if added:
+        await session.flush()
+    return added
+
+
 async def sync_follow_relations(
     session: AsyncSession, *, user: CurrentUser, job: WeComSyncJob | None = None
 ) -> WeComSyncJob:
@@ -354,6 +430,8 @@ async def sync_follow_relations(
     #: （2026-10-14 审查）。`model.py` 的注释早就写了 `deleted 已删除`，但全模块
     #: 从未写入过它。
     seen: set[tuple[int, str]] = set()
+    #: 已归一客户的联系人，本轮拉到的所有跟进成员；交给 `_auto_follow_linked_customers` 补成跟进人。
+    linked_pairs: set[tuple[int, str]] = set()
     #: 有拉取失败的成员，本轮**不能**据此判"谁被删了"（失败≠不存在）。
     contacts_failed: set[int] = set()
     for contact in contacts:
@@ -369,6 +447,8 @@ async def sync_follow_relations(
             if not wecom_userid:
                 continue
             seen.add((contact.id, wecom_userid))
+            if contact.crm_customer_id is not None:
+                linked_pairs.add((contact.crm_customer_id, wecom_userid))
             row = existing.get((contact.id, wecom_userid))
             if row is None:
                 row = WeComFollowRelationship(
@@ -377,6 +457,8 @@ async def sync_follow_relations(
                 session.add(row)
             _apply_follow_snapshot(row, item, now)
             success += 1
+
+    auto_followers = await _auto_follow_linked_customers(session, linked_pairs)
 
     # 只核对本轮拉取成功的联系人，包括确实没有跟进人的联系人。
     stale = 0
@@ -390,7 +472,7 @@ async def sync_follow_relations(
         success=success,
         fail=fail,
         error="；".join(errors[:5]) if errors else None,
-        detail={"total": len(contacts), "marked_deleted": stale},
+        detail={"total": len(contacts), "marked_deleted": stale, "auto_followers": auto_followers},
     )
     if 0 < fail < len(contacts):
         job.status = "partial"
@@ -454,6 +536,11 @@ async def _sync_contact_change(session: AsyncSession, event: dict, external_id: 
         if row.status == "active":
             row.status = "deleted"
             row.last_sync_at = now
+    if contact.crm_customer_id is not None:
+        await _auto_follow_linked_customers(
+            session,
+            {(contact.crm_customer_id, str(follower["userid"])) for follower in followers},
+        )
 
 
 async def sync_contact_events(session: AsyncSession) -> None:
@@ -615,6 +702,44 @@ async def unbound_candidates(session: AsyncSession, contact_id: int, *, user: Cu
         },
         "candidates": matches,
     }
+
+
+async def linked_contacts(session: AsyncSession, user: CurrentUser, customer_id: int) -> list[dict]:
+    await customer_service.get_visible_customer(session, user, customer_id)
+    rows = await session.execute(
+        select(WeComExternalContact.id, WeComExternalContact.name, WeComExternalContact.crm_contact_id)
+        .where(
+            WeComExternalContact.crm_customer_id == customer_id,
+            WeComExternalContact.crm_contact_id.is_not(None),
+        )
+        .order_by(WeComExternalContact.id)
+    )
+    return [{"id": row.id, "name": row.name, "crm_contact_id": row.crm_contact_id} for row in rows]
+
+
+async def unlink_customer(
+    session: AsyncSession, user: CurrentUser, customer_id: int, contact_id: int, expected_crm_contact_id: int,
+) -> dict:
+    # 与关联、客户合并采用同一加锁顺序。
+    await customer_service.get_visible_customer(session, user, customer_id, for_update=True)
+    row = (await session.execute(
+        select(WeComExternalContact)
+        .where(WeComExternalContact.id == contact_id, WeComExternalContact.crm_customer_id == customer_id)
+        .with_for_update().execution_options(populate_existing=True)
+    )).scalar_one_or_none()
+    if row is None or row.crm_contact_id != expected_crm_contact_id:
+        raise AppError(ErrorCode.VERSION_CONFLICT, "企微关联已变化，请刷新后核对。", 409)
+    before = {
+        "crm_customer_id": row.crm_customer_id,
+        "crm_contact_id": row.crm_contact_id,
+        "normalize_status": row.normalize_status,
+    }
+    row.crm_customer_id = None
+    row.crm_contact_id = None
+    row.normalize_status = "pending"
+    row.normalized_by = None
+    row.normalized_at = None
+    return before
 
 
 async def bind_customer(
