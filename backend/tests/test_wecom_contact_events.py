@@ -14,7 +14,8 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.errors import register_exception_handlers
-from app.modules.customer.model import Customer
+from app.modules.customer.model import Customer, CustomerFollower
+from app.modules.user.model import User
 from app.modules.wecom import callback, router, service
 from app.modules.wecom.client import WeComClient, WeComError
 from app.modules.wecom.model import WeComExternalContact, WeComFollowRelationship, WeComSyncJob
@@ -141,3 +142,32 @@ async def test_explicit_removal_only_retires_named_relation_when_contact_is_gone
     assert job.status == "success"
     states = {row.wecom_userid: row.status for row in raw.scalars(select(WeComFollowRelationship))}
     assert states == {"a": "deleted", "b": "active"}
+
+
+@pytest.mark.anyio
+async def test_contact_change_adds_new_colleague_to_linked_customer(event_db, monkeypatch):
+    """企微回调发现同事新加了已归一客户 → 自动成为该客户的跟进人。"""
+    raw, db = event_db
+    raw.add_all([
+        User(id=1, username="a", name="甲", password_hash="!", wecom_userid="a"),
+        User(id=2, username="b", name="乙", password_hash="!", wecom_userid="b"),
+        Customer(id=1, name="客户A"),
+        WeComExternalContact(id=1, external_userid="customer-event", crm_customer_id=1,
+                             normalize_status="bound"),
+        WeComFollowRelationship(external_contact_id=1, wecom_userid="a", status="active"),
+    ])
+    raw.flush()
+
+    class API:
+        async def get_external_contact(self, external_id):
+            return {"external_userid": external_id, "name": "已归一客户联系人"}
+
+        async def get_follow_users(self, external_id):
+            return [{"userid": "a"}, {"userid": "b"}]
+
+    monkeypatch.setattr(service.wecom_client, "get_client", API)
+    await service._sync_contact_change(
+        db, {"ChangeType": "add_external_contact", "UserID": "b"}, "customer-event",
+    )
+    followers = {(row.customer_id, row.user_id) for row in raw.query(CustomerFollower)}
+    assert followers == {(1, 1), (1, 2)}

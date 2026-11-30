@@ -1,4 +1,5 @@
 """客户导入适配契约：HTTP 替身及隔离内存库，不读取真实企微客户。"""
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import httpx
@@ -6,7 +7,7 @@ import pytest
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.modules.customer.model import Contact, Customer
+from app.modules.customer.model import Contact, Customer, CustomerFollower
 from app.modules.settings.model import SystemSetting
 from app.modules.user.model import User
 from app.modules.wecom.client import ExternalContactBatch, WeComClient, WeComError
@@ -158,6 +159,58 @@ async def test_successful_empty_followers_expire_only_that_contacts_old_relation
         }
         assert (job.status, job.success_count, job.fail_count) == ("partial", 0, 1)
         assert job.detail["marked_deleted"] == 1
+    engine.dispose()
+
+
+@pytest.mark.anyio
+async def test_follow_sync_adds_new_colleague_to_linked_customer(monkeypatch):
+    """已归一客户后来有同事加了同一个企微联系人 → 自动补成跟进人，只补一次。"""
+    engine = make_engine()
+    for model in (WeComSyncJob, WeComExternalContact, WeComFollowRelationship):
+        model.__table__.create(engine)
+
+    class API:
+        async def get_follow_users(self, external_userid):
+            return [
+                {"userid": "first"}, {"userid": "second"}, {"userid": "removed"},
+                {"userid": "disabled"}, {"userid": "ghost"},
+            ]
+
+    monkeypatch.setattr(service.wecom_client, "get_client", API)
+    with Session(engine) as raw:
+        raw.add_all([
+            User(id=1, username="first", name="首位", password_hash="!", wecom_userid="first"),
+            User(id=2, username="second", name="同事", password_hash="!", wecom_userid="second"),
+            User(id=3, username="removed", name="已移除", password_hash="!", wecom_userid="removed"),
+            User(id=4, username="disabled", name="停用", password_hash="!",
+                 status="disabled", wecom_userid="disabled"),
+            Customer(id=1, name="客户A"),
+            Customer(id=2, name="公海客户", pool_status="public"),
+            WeComExternalContact(id=1, external_userid="ext", crm_customer_id=1,
+                                 normalize_status="bound"),
+            WeComExternalContact(id=2, external_userid="pool", crm_customer_id=2,
+                                 normalize_status="bound"),
+            CustomerFollower(customer_id=1, user_id=1, source="wecom_import"),
+            CustomerFollower(customer_id=1, user_id=3, source="manual",
+                             deleted_at=datetime.now(UTC)),
+        ])
+        raw.flush()
+        session = SyncSessionAsAsync(raw)
+        job = await service.sync_follow_relations(session, user=SimpleNamespace(id=1))
+        active = {(row.customer_id, row.user_id) for row in raw.query(CustomerFollower)
+                  if row.deleted_at is None}
+        assert active == {(1, 1), (1, 2)}
+        assert job.detail["auto_followers"] == 1
+        # 被主管手工移除过的人、停用账号、没有 CRM 账号的成员都不补
+        assert (1, 3) not in active and (1, 4) not in active
+        # 公海客户按定义没有跟进人，不补
+        assert raw.query(CustomerFollower).filter_by(customer_id=2).count() == 0
+        assert raw.query(CustomerFollower).filter_by(source="wecom_follow").count() == 1
+
+        # 再同步一次：不重复补，也不会把软删过的人加回来
+        second = await service.sync_follow_relations(session, user=SimpleNamespace(id=1))
+        assert second.detail["auto_followers"] == 0
+        assert raw.query(CustomerFollower).filter_by(customer_id=1).count() == 3
     engine.dispose()
 
 
