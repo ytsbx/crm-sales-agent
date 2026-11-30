@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>同序 OA × 天初 CRM 三条链路本机联调（2026-11-30）</title>
+<style>
+  :root { --blue:#2f6bff; --ink:#1a1d24; --muted:#6b7280; --line:#e6e9f0; --bg:#f6f8fc; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+         font-family:-apple-system,"PingFang SC","Helvetica Neue",Arial,sans-serif; line-height:1.7; }
+  .wrap { max-width:1120px; margin:0 auto; padding:48px 28px 80px; }
+  header { background:#fff; border:1px solid var(--line); border-radius:16px; padding:32px 36px; }
+  h1 { font-size:26px; margin:0 0 10px; letter-spacing:.5px; }
+  .sub { color:var(--muted); font-size:14px; }
+  .meta { display:grid; grid-template-columns:repeat(4,1fr); gap:14px; margin-top:22px; }
+  .meta div { background:var(--bg); border-radius:10px; padding:12px 14px; }
+  .meta b { display:block; font-size:12px; color:var(--muted); font-weight:500; margin-bottom:4px; }
+  .meta span { font-size:14px; }
+  h2 { font-size:20px; margin:52px 0 6px; }
+  h2 .tag { font-size:12px; color:#fff; background:var(--blue); border-radius:999px; padding:3px 10px; margin-left:10px; vertical-align:3px; }
+  .path { color:var(--muted); font-size:13px; margin-bottom:18px; }
+  .stage { background:#fff; border:1px solid var(--line); border-radius:14px; padding:20px 22px 22px; margin-bottom:18px; }
+  .stage h3 { font-size:15px; margin:0 0 4px; }
+  .stage p { margin:0 0 14px; font-size:13.5px; color:#374151; }
+  .stage img { width:100%; border:1px solid var(--line); border-radius:10px; display:block; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  .grid2 img { width:100%; border:1px solid var(--line); border-radius:10px; }
+  table { width:100%; border-collapse:collapse; background:#fff; border:1px solid var(--line);
+          border-radius:12px; overflow:hidden; font-size:13.5px; }
+  th,td { text-align:left; padding:11px 14px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { background:#f9fafd; font-weight:600; color:#374151; font-size:12.5px; }
+  tr:last-child td { border-bottom:none; }
+  code { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px; color:#334155;
+         background:#f1f4f9; border-radius:4px; padding:1px 5px; }
+  .note { border-left:3px solid var(--blue); background:#fff; padding:14px 18px; border-radius:0 10px 10px 0;
+          font-size:13.5px; color:#374151; }
+  footer { margin-top:44px; color:var(--muted); font-size:12.5px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>同序 OA × 天初 CRM：合同 / 打样 / 询价 三条链路本机跑通</h1>
+  <div class="sub">2026-11-30 · CRM <code>127.0.0.1:8009</code> / <code>:5275</code> · 同序 OA <code>127.0.0.1:8791</code> / <code>:8790</code> · 隔离库 <code>crm_oa_local_copy_20261116_134521</code></div>
+  <div class="meta">
+    <div><b>申请人</b><span>刘涛（CRM liutao / OA 同人）</span></div>
+    <div><b>审批人</b><span>田小秘（直属上级）、刘帅帅（合同复审 / 报价）、周星聿（打样初审）</span></div>
+    <div><b>链路</b><span>CRM 发起 → 同序 OA 审批 → 结果回写 CRM</span></div>
+    <div><b>结果</b><span>3 条链路全部 已通过（approved）</span></div>
+  </div>
+</header>
+
+<h2>一、合同审批<span class="tag">CT202611300002</span></h2>
+<div class="path">上传原件建单 → 发起同序审批 → 田小秘初审 → 刘帅帅合同复审 → CRM 回写「已通过」</div>
+
+<div class="stage">
+  <h3>1. CRM 合同台账（新单已建，待签草稿）</h3>
+  <p>上传 PDF 原件后生成合同编号 <code>CT202611300002</code>，状态「待签草稿」，操作列出现「发起审批」。</p>
+  <img src="images/01-合同-CRM台账.png" alt="合同台账">
+</div>
+
+<div class="stage">
+  <h3>2. 发起后 CRM 侧：等 OA 审批</h3>
+  <p>点击「看审批」打开详情：提示「等待同序 OA 审批。通过后，再把双方签好的合同登记回签。」底部「同序 OA 合同审批 / 审批中 · 最近同步 10:54」。</p>
+  <img src="images/02-合同-CRM审批中.png" alt="合同审批中">
+</div>
+
+<div class="stage">
+  <h3>3. 同序 OA：审批人待办</h3>
+  <p>以刘帅帅登录 OA 工作台，待办任务中心出现「合同审批（审批不盖章） / 刘涛 / 待审批」。</p>
+  <img src="images/03-合同-OA待办.png" alt="OA 待办">
+</div>
+
+<div class="stage">
+  <h3>4. 同序 OA：审批详情与流程</h3>
+  <p>审批流程三步可见：发起申请（刘涛 已完成）→ 初审（田小秘 已完成）→ 合同复审（刘帅帅 进行中）；含 1 个 PDF 附件。</p>
+  <img src="images/04-合同-OA详情.png" alt="OA 合同详情">
+</div>
+
+<div class="grid2">
+  <div class="stage">
+    <h3>5. 填写审批意见并同意</h3>
+    <p>「同意审批」弹窗，审批意见：主体与编号已核对，合同条款无异议，同意推进签署。</p>
+    <img src="images/05-合同-OA同意弹窗.png" alt="同意弹窗">
+  </div>
+  <div class="stage">
+    <h3>6. OA 结果：已通过</h3>
+    <p>处理结果「操作已完成 · 合同审批（审批不盖章）· 已通过」，待办数从 3 降到 2。</p>
+    <img src="images/06-合同-OA已通过.png" alt="OA 已通过">
+  </div>
+</div>
+
+<div class="stage">
+  <h3>7. 结果回到 CRM</h3>
+  <p>CRM 点「立即同步」：提示变为「先补上正式订单或已发出的报价，再登记回签」，底部「已通过 · 最近同步 2026-11-30 10:57」。</p>
+  <img src="images/07-合同-CRM已回写.png" alt="CRM 回写">
+</div>
+
+<h2>二、打样审批<span class="tag">样品单 #96</span></h2>
+<div class="path">CRM 建打样单（明细 ZKB-A02 × 2）→ 上传「样品明细明细表」附件 → 同序「定制打样审批」→ 周星聿初审通过 → CRM 已批准</div>
+
+<div class="stage">
+  <h3>1. CRM 样品详情（提交后）</h3>
+  <p>样品申请编号 96，客户郑州中原粮油贸易有限公司，明细 2 件 800×500 加厚，车间依据 PP 中空板 5mm / 热压成型 + 丝印；页面下方「查看同序 OA 记录」入口。</p>
+  <img src="images/08-打样-CRM新建.png" alt="打样详情">
+</div>
+
+<div class="stage">
+  <h3>2. 同序 OA：初审人待办</h3>
+  <p>以周星聿登录，待办任务中心出现「定制打样审批 / 刘涛 / 待审批 12/1 10:58」。</p>
+  <img src="images/09-打样-OA待办.png" alt="OA 打样待办">
+</div>
+
+<div class="stage">
+  <h3>3. 同序 OA：打样审批详情</h3>
+  <p>审批流程：发起申请（刘涛）→ 初审（周星聿、刘帅帅 进行中）；申请内容可见「本次打样积分（元）：20」，1 个 PDF 附件（样品明细明细表）。</p>
+  <img src="images/10-打样-OA详情.png" alt="OA 打样详情">
+</div>
+
+<div class="stage">
+  <h3>4. 同序 OA：已通过</h3>
+  <p>审批意见「明细与交付日期已核对，同意按 20 积分安排打样。」处理结果「操作已完成 · 定制打样审批 · 已通过」。</p>
+  <img src="images/11-打样-OA已通过.png" alt="OA 打样已通过">
+</div>
+
+<div class="stage">
+  <h3>5. 结果回到 CRM</h3>
+  <p>打开「同序 OA 打样流程」：顶部「审批已通过。返回样品详情，在车间实际做完后登记制作完成。」，表单回显提交时的字段值，并提供「登记制作完成」下一步。</p>
+  <img src="images/12-打样-CRM回写.png" alt="打样回写">
+</div>
+
+<h2>三、产品询价审批<span class="tag">XQ202611300001</span></h2>
+<div class="path">CRM 记录定制需求（含产品参考图片）→ 发起同序「产品询价申请（大客户部专用）」→ 田小秘初审 → 刘帅帅报价审批 → CRM 审批记录「已通过」</div>
+
+<div class="stage">
+  <h3>1. CRM 定制需求列表</h3>
+  <p>新询价 XQ202611300001「E2E 询价-1130 周转箱加印批次号」，客户郑州中原粮油，数量 1,200、目标价 ¥38.5。</p>
+  <img src="images/13-询价-CRM列表.png" alt="询价列表">
+</div>
+
+<div class="stage">
+  <h3>2. CRM 审批记录：审批中</h3>
+  <p>「更多 → 审批记录」：第 1 轮 · 审批中 · 已创建审批，可「立即同步」或「撤回审批」。</p>
+  <img src="images/14-询价-CRM审批中.png" alt="询价审批中">
+</div>
+
+<div class="stage">
+  <h3>3. 同序 OA：直属上级初审待办</h3>
+  <p>以田小秘登录，工作台 1 项待办：「产品询价申请（大客户部专用）/ 刘涛 / 待审批 12/1 11:02」。</p>
+  <img src="images/15-询价-OA初审待办.png" alt="OA 初审待办">
+</div>
+
+<div class="stage">
+  <h3>4. 同序 OA：初审详情</h3>
+  <p>审批流程：发起申请（刘涛 已完成）→ 初审（田小秘 进行中）；申请内容含特别说明「客户要求 12/10 前大货交付，先按 1200 只报价。」</p>
+  <img src="images/16-询价-OA初审详情.png" alt="OA 初审详情">
+</div>
+
+<div class="stage">
+  <h3>5. 初审通过，转报价审批</h3>
+  <p>审批意见「询价信息完整，转报价员核算。」处理结果提示「当前处理人：刘帅帅、周星聿」。</p>
+  <img src="images/17-询价-OA初审通过.png" alt="OA 初审通过">
+</div>
+
+<div class="grid2">
+  <div class="stage">
+    <h3>6. 报价审批节点</h3>
+    <p>刘帅帅待办中打开：流程变为 初审（田小秘 已完成）→ 报价审批（周星聿、刘帅帅 进行中）。</p>
+    <img src="images/18-询价-OA报价审批详情.png" alt="报价审批详情">
+  </div>
+  <div class="stage">
+    <h3>7. OA 结果：已通过</h3>
+    <p>「操作已完成 · 产品询价申请（大客户部专用）· 已通过」，头部徽标同步变「已通过」。</p>
+    <img src="images/19-询价-OA已通过.png" alt="询价已通过">
+  </div>
+</div>
+
+<div class="stage">
+  <h3>8. 结果回到 CRM</h3>
+  <p>CRM 点「立即同步」，审批记录状态由「审批中」变「已通过」。</p>
+  <img src="images/20-询价-CRM已通过.png" alt="询价回写">
+</div>
+
+<h2>四、对账清单</h2>
+<table>
+  <tr><th>链路</th><th>CRM 单据</th><th>同序实例 ID</th><th>审批路径（真实动作人）</th><th>CRM 回写</th></tr>
+  <tr>
+    <td>合同</td>
+    <td>CT202611300002<br>E2E 联调合同 1130</td>
+    <td><code>172b5e6f-727f-4219-ac2e-ccb23b49d7ec</code></td>
+    <td>刘涛 提交 → 田小秘 初审 → 刘帅帅 合同复审</td>
+    <td>approved · 10:57</td>
+  </tr>
+  <tr>
+    <td>打样</td>
+    <td>样品单 #96<br>ZKB-A02 × 2</td>
+    <td><code>8a7adfe2-5606-4b30-a34c-a806286cc805</code></td>
+    <td>刘涛 提交 → 周星聿 初审（周星聿 / 刘帅帅 任一）</td>
+    <td>approved · 11:00</td>
+  </tr>
+  <tr>
+    <td>询价</td>
+    <td>XQ202611300001<br>E2E 询价-1130</td>
+    <td><code>3279a3d9-bcfe-4f83-a773-2427bee5be88</code></td>
+    <td>刘涛 提交 → 田小秘 初审 → 刘帅帅 报价审批</td>
+    <td>approved · 11:08</td>
+  </tr>
+</table>
+
+<div class="note" style="margin-top:22px">
+  <b>执行口径说明：</b>三条链路的单据创建与「发起审批」均调 CRM 真实接口（等价于页面操作）；OA 侧审批动作中，合同的田小秘初审通过 OA 审批动作接口触发，其余四个节点（合同复审、打样初审、询价初审、询价报价审批）全部在 OA Web 页面点击「同意 → 填写意见 → 确认同意审批」完成。CRM 回写分别由「立即同步」与打样弹窗自动拉取完成，截图即当时页面真实状态。
+</div>
+
+<footer>
+  证据目录：<code>docs/oa-e2e-1130/images/</code>（共 20 张，按上文顺序编号）· 生成时间 2026-11-30
+</footer>
+
+</div>
+</body>
+</html>
