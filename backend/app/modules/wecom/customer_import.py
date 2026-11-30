@@ -104,14 +104,15 @@ def _plan(snapshot, policy):
         existing[_key(c.name)].append(c)
     linked = {c.external_userid for c in contacts}  # 包括已删除联系人，不能悄悄重建关联。
     company_names = {}
-    contacts_by_company_name = defaultdict(list)
+    company_labels: dict[str, tuple[str, list]] = {}
     for contact in rows:
         raw = contact.raw_data if isinstance(contact.raw_data, dict) else {}
         full = _name(raw.get('corp_full_name'))
         short = _name(contact.corp_name)
         company_names[contact.id] = (full, short)
-        for key in {_key(full), _key(short)} - {''}:
-            contacts_by_company_name[key].append(contact)
+        label = full or short
+        if label:
+            company_labels.setdefault(_key(label), (label, []))[1].append(contact)
 
     groups = {}
     held = []
@@ -142,12 +143,23 @@ def _plan(snapshot, policy):
             else:
                 reason = '存在同名或不可用客户，需人工确认'
         if not reason and not full and short:
-            same_name = contacts_by_company_name[_key(short)]
-            if target is not None or len(same_name) > 1:
+            # 不只提示“同简称”的人：像“臣烨泰”和“臣烨泰科技”这种相似写法，
+            # 也要出现在相关项里，否则人工处理时看不出可能是同一家。
+            related: dict[int, str] = {}
+            for other_key, (other_label, others) in company_labels.items():
+                for peer in others:
+                    if peer.id == r.id:
+                        continue
+                    if other_key == _key(short):
+                        related[peer.id] = f'同简称联系人：{_name(peer.name) or "未命名"}'
+                    elif _similar_company(short, other_label):
+                        related[peer.id] = (
+                            f'相似简称联系人：{_name(peer.name) or "未命名"}（{other_label}）'
+                        )
+            if target is not None or related:
                 reason = HOLD_SHORT_COMPANY_MATCH
                 peers = [f'已有客户：{target.name}'] if target is not None else []
-                peers.extend(f'同简称联系人：{_name(peer.name) or "未命名"}'
-                             for peer in same_name if peer.id != r.id)
+                peers.extend(related[peer_id] for peer_id in sorted(related))
                 peer_map[r.id] = peers
         if reason:
             held.append((r.id, reason))

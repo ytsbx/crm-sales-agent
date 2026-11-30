@@ -25,6 +25,7 @@ import {
 } from '../../shared/api/customer'
 import UserSearchSelect from '../../shared/components/UserSearchSelect'
 import { newRequestKey } from '../../shared/api/requestKey'
+import { listUnboundContacts } from '../../shared/api/wecom'
 import { useAuthStore } from '../../shared/store/auth'
 import { usePermissions } from '../../shared/hooks/permissions'
 import type { Customer } from '../../shared/types'
@@ -242,6 +243,11 @@ export default function CustomerListPage() {
 
   // ---- 新建时的查重提示（PRD §6.3） ----
   const [dupMatches, setDupMatches] = useState<DuplicateMatch[]>([])
+  /** 已查过重的客户名；提交时名称变了要重查。 */
+  const [dupCheckedName, setDupCheckedName] = useState('')
+  const [dupConfirmVisible, setDupConfirmVisible] = useState(false)
+  /** 企业微信里同名/相似的待确认联系人数（仅管理员/主管有 wecom:view 时查）。 */
+  const [wecomPendingCount, setWecomPendingCount] = useState(0)
 
   const tagsQuery = useQuery({
     queryKey: ['tags'],
@@ -299,12 +305,62 @@ export default function CustomerListPage() {
   })
 
   const dedupMutation = useMutation({
-    mutationFn: () => deduplicateCustomers({
-      name: form.name, address: form.address || undefined, tax_no: form.tax_no || undefined,
+    mutationFn: (name: string) => deduplicateCustomers({
+      name, address: form.address || undefined, tax_no: form.tax_no || undefined,
     }),
-    onSuccess: (result) => setDupMatches(result.matches ?? []),
+    onSuccess: (result, name) => {
+      setDupMatches(result.matches ?? [])
+      setDupCheckedName(name)
+    },
     onError: () => setDupMatches([]),
   })
+
+  const createPayload = (): CustomerPayload => ({
+    ...form,
+    source: form.source === '其他' ? otherSource.trim() : form.source,
+  })
+
+  /** 提交新建前查重：有疑似客户就先列出来让人选，而不是直接建。 */
+  const submitCreate = async () => {
+    if (!form.name.trim()) {
+      Toast.warning('客户名称必填')
+      return
+    }
+    if (form.source === '其他' && !otherSource.trim()) {
+      Toast.warning('选择「其他」时请填写具体来源')
+      return
+    }
+    const name = form.name.trim()
+    let matches = dupMatches
+    if (dupCheckedName !== name) {
+      try {
+        const result = await dedupMutation.mutateAsync(name)
+        matches = result.matches ?? []
+      } catch (error) {
+        Toast.error(error instanceof Error ? error.message : '查重失败，请重试')
+        return
+      }
+    }
+    let pending = 0
+    if (can('wecom:view')) {
+      try {
+        pending = (await listUnboundContacts({ keyword: name, page: 1, page_size: 1 })).total
+      } catch {
+        pending = 0
+      }
+      setWecomPendingCount(pending)
+    }
+    if (matches.length || pending > 0) {
+      setDupConfirmVisible(true)
+      return
+    }
+    createMutation.mutate(createPayload())
+  }
+
+  const createAnyway = () => {
+    setDupConfirmVisible(false)
+    createMutation.mutate(createPayload())
+  }
 
   const downloadCsv = async (url: string, filename: string) => {
     const { default: axios } = await import('axios')
@@ -420,6 +476,10 @@ export default function CustomerListPage() {
       setModalVisible(false)
       setForm(EMPTY_FORM)
       setOtherSource('')
+      setDupMatches([])
+      setDupCheckedName('')
+      setDupConfirmVisible(false)
+      setWecomPendingCount(0)
       // 这次表单已经用掉了这把键，下一次新建要换新的
       createRequestKeyRef.current = ''
       void queryClient.invalidateQueries({ queryKey: ['customers'] })
@@ -807,6 +867,10 @@ export default function CustomerListPage() {
               createRequestKeyRef.current = newRequestKey()
               setForm(EMPTY_FORM)
               setOtherSource('')
+              setDupMatches([])
+              setDupCheckedName('')
+              setDupConfirmVisible(false)
+              setWecomPendingCount(0)
               setModalVisible(true)
             }}
           >
@@ -1325,22 +1389,13 @@ export default function CustomerListPage() {
           setModalVisible(false)
           setForm(EMPTY_FORM)
           setOtherSource('')
+          setDupMatches([])
+          setDupCheckedName('')
+          setDupConfirmVisible(false)
+          setWecomPendingCount(0)
         }}
-        onOk={() => {
-          if (!form.name.trim()) {
-            Toast.warning('客户名称必填')
-            return
-          }
-          if (form.source === '其他' && !otherSource.trim()) {
-            Toast.warning('选择「其他」时请填写具体来源')
-            return
-          }
-          createMutation.mutate({
-            ...form,
-            source: form.source === '其他' ? otherSource.trim() : form.source,
-          })
-        }}
-        confirmLoading={createMutation.isPending}
+        onOk={submitCreate}
+        confirmLoading={createMutation.isPending || dedupMutation.isPending}
         okText="创建"
         cancelText="取消"
       >
@@ -1356,9 +1411,11 @@ export default function CustomerListPage() {
                     setForm({ ...form, name: value })
                     // 名称改了，旧的查重结果就失效了
                     if (dupMatches.length) setDupMatches([])
+                    setDupCheckedName('')
+                    setWecomPendingCount(0)
                   }}
                   onBlur={() => {
-                    if (form.name.trim().length >= 2) dedupMutation.mutate()
+                    if (form.name.trim().length >= 2) dedupMutation.mutate(form.name.trim())
                   }}
                   placeholder="公司全称，例如：宁波宏远包装制品有限公司"
                 />
@@ -1448,6 +1505,65 @@ export default function CustomerListPage() {
             </div>
           </section>
 
+        </div>
+      </Modal>
+
+      <Modal
+        title={dupMatches.length ? '发现疑似重复客户' : '企业微信里有同名待确认联系人'}
+        visible={dupConfirmVisible}
+        onCancel={() => setDupConfirmVisible(false)}
+        footer={
+          <div className="workflow-modal-actions">
+            <Button onClick={() => setDupConfirmVisible(false)}>返回修改</Button>
+            <Button theme="outline" type="primary" loading={createMutation.isPending} onClick={createAnyway}>
+              仍然新建
+            </Button>
+          </div>
+        }
+      >
+        <div className="receivable-picker">
+          {dupMatches.length > 0 && (
+            <>
+              <p className="receivable-picker-guide">
+                输入的名称与以下 {dupMatches.length} 个客户相似，建议先确认是不是同一家：
+              </p>
+              {dupMatches.map((match) => (
+                <div key={match.id} style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 8 }}>
+                  <div style={{ flex: 1 }}>
+                    <strong>{match.name}</strong>
+                    <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
+                      相似度 {match.score}%{match.reasons.length ? ` · ${match.reasons.join('、')}` : ''}
+                    </div>
+                  </div>
+                  <Button size="small" theme="borderless" onClick={() => {
+                    setDupConfirmVisible(false)
+                    setModalVisible(false)
+                    navigate(`/customers/${match.id}`)
+                  }}>
+                    打开这个客户
+                  </Button>
+                </div>
+              ))}
+            </>
+          )}
+          {wecomPendingCount > 0 && (
+            <Banner
+              type="info"
+              fullMode={false}
+              closeIcon={null}
+              title={`企业微信里还有 ${wecomPendingCount} 条同名/相似待确认联系人`}
+              description="可以先到企业微信待确认页关联到这个客户；如果确定是新的，也可以先新建，之后再关联。"
+            >
+              <Button size="small" theme="outline" onClick={() => {
+                setDupConfirmVisible(false)
+                setModalVisible(false)
+                navigate(`/wecom?keyword=${encodeURIComponent(form.name.trim())}`)
+              }}>
+                去企业微信处理
+              </Button>
+            </Banner>
+          )}
+          <p className="receivable-picker-guide">确认不是同一家、也没有要合并的企微联系人，再点「仍然新建」。</p>
         </div>
       </Modal>
     </div>

@@ -1,7 +1,7 @@
 import { formatBeijingTime, formatBeijingDate } from '../../shared/beijing-time'
 import { humanizeBackendText } from '../../shared/humanize-text'
-import { useEffect, useRef, useState } from 'react'
-import { Link, useLocation } from 'react-router-dom'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Banner, Button, Dropdown, Empty, Input, Modal, Popconfirm, Select, Table, Tag, Toast } from '@douyinfe/semi-ui'
 
@@ -9,7 +9,7 @@ import KpiStrip from '../../shared/components/KpiStrip'
 import PageHeader from '../../shared/components/PageHeader'
 import { usePermissions } from '../../shared/hooks/permissions'
 import { listDictionaries } from '../../shared/api/settings'
-import { listCustomers } from '../../shared/api/customer'
+import { listCustomers, deduplicateCustomers, type DuplicateMatch } from '../../shared/api/customer'
 import {
   bindUnboundContact,
   previewWeComCustomerImport,
@@ -111,10 +111,10 @@ const IMPORT_REVIEW_GUIDANCE: Record<string, string> = {
   '没有跟进员工，无法确定归属': 'CRM 里没同步到这条客户的跟进员工，可能是跟进关系还没同步。先在「更新企微数据」里同步跟进关系；仍然没有的话，用「创建新客户」手工建档。',
   '客户在公海，请先领取后再导入': '同名客户目前在公海、没有跟进人。请先到客户中心领取或指派跟进人，再回来导入。',
   '只有公司简称且存在同名记录，需人工确认': '先核对公司全称。确认是同一家就关联同一个客户，确认是不同公司就分别建档。',
-  '公司名称疑似重复，需人工确认': '核对下面的相关客户/联系人，确认是同一家就关联已有客户，不是同一家再创建新客户。',
   '只有公司简称，需确认公司全称': '在待确认联系人里按简称查找，核实全称后再关联已有客户或新建档案。',
   '联系人姓名为空或超长': '核对联系人姓名，修正企微资料后重新同步。',
   '客户名称超长': '核对企微公司全称，修正资料后重新同步。',
+  '公司名称疑似重复，需人工确认': '核对下面的相关客户/联系人，确认是同一家就关联已有客户，不是同一家再创建新客户。',
   '已有同来源联系人，请核对关联': '到客户中心核对已有联系人和所属客户。',
   '存在同名或不可用客户，需人工确认': '先到客户中心核对同名档案及其状态，再决定关联哪家客户。',
 }
@@ -132,7 +132,7 @@ function followerSummary(followers: WeComFollower[]) {
 function holdReasonLabel(row: WeComUnboundContact) {
   const reason = row.import_hold_reason ?? ''
   const peers = row.import_hold_peers ?? []
-  return peers.length ? `${reason}（同公司：${peers.join('、')}）` : reason
+  return peers.length ? `${reason}（相关：${peers.join('、')}）` : reason
 }
 
 export default function WeComPage() {
@@ -154,13 +154,16 @@ export default function WeComPage() {
   const canPreviewTransfer = canExecuteTransfer || can('wecom:transfer_preview')
   const canViewDisputes = can('customer:view')
   const location = useLocation()
+  const [searchParams] = useSearchParams()
+  // 从客户中心「去企业微信处理」跳过来时带上客户名，直接过滤待确认列表。
+  const linkedKeyword = searchParams.get('keyword')?.trim() ?? ''
   const transferToResume = location.state?.resumeWeComTransfer as Partial<WeComTransferPeopleSelection> | undefined
   const canPreviewImport = can('wecom:import_preview') || can('wecom:import')
   const canImport = can('wecom:import') && can('customer:create') && can('customer:assign')
 
   const [importPreview, setImportPreview] = useState<WeComCustomerImportPreview | null>(null)
-  const [keywordInput, setKeywordInput] = useState('')
-  const [keyword, setKeyword] = useState('')
+  const [keywordInput, setKeywordInput] = useState(linkedKeyword)
+  const [keyword, setKeyword] = useState(linkedKeyword)
   const [page, setPage] = useState(1)
   const [activeId, setActiveId] = useState<number | null>(null)
   const [manualBindContact, setManualBindContact] = useState<WeComUnboundContact | null>(null)
@@ -171,6 +174,9 @@ export default function WeComPage() {
   const [createContact, setCreateContact] = useState<WeComUnboundContact | null>(null)
   const [createdCustomer, setCreatedCustomer] = useState<{ customer_id: number; customer_name: string } | null>(null)
   const [createForm, setCreateForm] = useState({ name: '', region: '', level: '' })
+  /** 手动建客户前查到的同名/疑似客户：先让人选“关联已有”还是“仍然新建”。 */
+  const [createMatches, setCreateMatches] = useState<DuplicateMatch[]>([])
+  const [createChecking, setCreateChecking] = useState(false)
   const [transferVisible, setTransferVisible] = useState(Boolean(transferToResume))
   const [transferResultPage, setTransferResultPage] = useState(1)
   const [transferResultFilter, setTransferResultFilter] = useState<'all' | 'pending' | 'frozen'>('all')
@@ -195,7 +201,7 @@ export default function WeComPage() {
     queryFn: () => listUnboundContacts({ keyword, page, page_size: 20 }),
   })
 
-  const rows = listQuery.data?.items ?? []
+  const rows = useMemo(() => listQuery.isError ? [] : listQuery.data?.items ?? [], [listQuery.isError, listQuery.data])
   // 默认选中第一条；列表变了以后如果当前选中项已不在列表里，回落到第一条
   useEffect(() => {
     if (rows.length === 0) {
@@ -382,9 +388,27 @@ export default function WeComPage() {
       setCreateContact(null)
       setCreatedCustomer(result)
       setCreateForm({ name: '', region: '', level: '' })
+      setCreateMatches([])
       refresh()
     },
   })
+
+  const submitCreateWithCheck = async () => {
+    if (!createContact || !createForm.name.trim() || createChecking) return
+    setCreateChecking(true)
+    try {
+      const result = await deduplicateCustomers({ name: createForm.name.trim() })
+      if (result.matches?.length) {
+        setCreateMatches(result.matches)
+        return
+      }
+      createMutation.mutate(createContact.id)
+    } catch (error) {
+      Toast.error(error instanceof Error ? error.message : '查重失败，请重试')
+    } finally {
+      setCreateChecking(false)
+    }
+  }
 
   const ignoreMutation = useMutation({
     mutationFn: (contact: WeComUnboundContact) => ignoreUnboundContact(contact.id, '界面标记暂不处理'),
@@ -666,7 +690,7 @@ export default function WeComPage() {
           <div className="crm-help-label" style={{ fontWeight: 600, marginBottom: 10 }}>
             待确认联系人
             <HelpTip forLabel="待确认联系人" text="这些是已同步的企微联系人。确认后可以关联到已有客户，也可以新建客户档案。" />
-            {listQuery.data && (
+            {listQuery.isSuccess && (
               <span style={{ marginLeft: 8, fontSize: 12, fontWeight: 400, color: 'var(--crm-text-3)' }}>
                 共 {listQuery.data.total.toLocaleString()} 位
               </span>
@@ -688,8 +712,15 @@ export default function WeComPage() {
             showClear
             style={{ marginBottom: 10 }}
           />
-          {rows.length === 0 ? (
-            <Empty description={listQuery.isLoading ? '加载中…' : '没有待确认客户'} />
+          {listQuery.isError ? (
+            <div role="alert">
+              待确认联系人加载失败。
+              <Button size="small" theme="borderless" loading={listQuery.isFetching} onClick={() => void listQuery.refetch()}>
+                重试
+              </Button>
+            </div>
+          ) : rows.length === 0 ? (
+            <Empty description={listQuery.isLoading ? '加载中…' : '没有待确认联系人'} />
           ) : (
             // 列表自己滚，不把整页往下拉：这一栏原来有多少人就有多长，
             // 一页 20 条会把三栏卡片撑到视口外面，中右两栏跟着变成一整块空白。
@@ -935,6 +966,7 @@ export default function WeComPage() {
                   {canCreateCustomers && <Button
                     onClick={() => {
                       createMutation.reset()
+                      setCreateMatches([])
                       setCreateForm({
                         name: active.corp_name || active.name || '',
                         region: '',
@@ -1040,13 +1072,27 @@ export default function WeComPage() {
         title="创建新客户"
         className="wecom-import-modal"
         visible={Boolean(createContact)}
-        onCancel={() => { if (!createMutation.isPending) setCreateContact(null) }}
+        onCancel={() => {
+          if (!createMutation.isPending) {
+            setCreateContact(null)
+            setCreateMatches([])
+          }
+        }}
         footer={
           <div className="workflow-modal-actions">
-            <Button disabled={createMutation.isPending} onClick={() => setCreateContact(null)}>取消</Button>
-            <GuardedButton theme="outline" action="创建客户" disabled={!createForm.name.trim()}
-              blockedReasons={['请填写客户名称。']} hintBelow loading={createMutation.isPending}
-              onClick={() => { if (createContact && createForm.name.trim()) createMutation.mutate(createContact.id) }}>
+            <Button disabled={createMutation.isPending} onClick={() => { setCreateContact(null); setCreateMatches([]) }}>取消</Button>
+            <GuardedButton theme="outline" action="创建客户"
+              disabled={!createForm.name.trim() || createChecking || createMatches.length > 0}
+              blockedReasons={
+                !createForm.name.trim()
+                  ? ['请填写客户名称。']
+                  : createMatches.length > 0
+                    ? ['请先选择关联已有客户，或点「仍然新建」。']
+                    : []
+              }
+              hintBelow
+              loading={createChecking || createMutation.isPending}
+              onClick={submitCreateWithCheck}>
               创建并关联
             </GuardedButton>
           </div>
@@ -1060,9 +1106,53 @@ export default function WeComPage() {
               aria-label="客户名称"
               value={createForm.name}
               disabled={createMutation.isPending}
-              onChange={(value) => setCreateForm({ ...createForm, name: value })}
+              onChange={(value) => {
+                setCreateForm({ ...createForm, name: value })
+                if (createMatches.length) setCreateMatches([])
+              }}
             />
           </div>
+          {createMatches.length > 0 && (
+            <div style={{
+              background: 'var(--crm-warning-soft)', color: 'var(--crm-warning)',
+              padding: 12, borderRadius: 8, fontSize: 13,
+            }}>
+              <div style={{ fontWeight: 600, marginBottom: 6 }}>
+                已有 {createMatches.length} 个同名/疑似客户，请先选择
+              </div>
+              {createMatches.map((match) => (
+                <div key={match.id} style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 6 }}>
+                  <span style={{ flex: 1 }}>
+                    {match.name}
+                    {match.region ? ` · ${match.region}` : ''}
+                    {match.owner_name ? ` · 跟进人 ${match.owner_name}` : ''}
+                  </span>
+                  <Button size="small" theme="borderless"
+                    onClick={() => window.open(`/customers/${match.id}`, '_blank', 'noopener')}>
+                    查看
+                  </Button>
+                  <Button size="small" theme="outline" disabled={bindMutation.isPending}
+                    onClick={() => {
+                      if (!createContact) return
+                      const contactId = createContact.id
+                      setCreateContact(null)
+                      setCreateMatches([])
+                      bindMutation.mutate({ contactId, customerId: match.id })
+                    }}>
+                    关联这个客户
+                  </Button>
+                </div>
+              ))}
+              <div style={{ marginTop: 4 }}>确认不是同一家，再继续新建。</div>
+              <Button size="small" theme="borderless" disabled={createMutation.isPending}
+                onClick={() => {
+                  setCreateMatches([])
+                  if (createContact) createMutation.mutate(createContact.id)
+                }}>
+                仍然新建
+              </Button>
+            </div>
+          )}
           <div>
             <div style={{ marginBottom: 4 }}>地区</div>
             <Input
