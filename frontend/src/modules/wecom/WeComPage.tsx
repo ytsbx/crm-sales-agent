@@ -164,6 +164,7 @@ export default function WeComPage() {
   const [importPreview, setImportPreview] = useState<WeComCustomerImportPreview | null>(null)
   const [keywordInput, setKeywordInput] = useState(linkedKeyword)
   const [keyword, setKeyword] = useState(linkedKeyword)
+  const [holdReason, setHoldReason] = useState<string>()
   const [page, setPage] = useState(1)
   const [activeId, setActiveId] = useState<number | null>(null)
   const [manualBindContact, setManualBindContact] = useState<WeComUnboundContact | null>(null)
@@ -181,6 +182,7 @@ export default function WeComPage() {
   const [transferResultPage, setTransferResultPage] = useState(1)
   const [transferResultFilter, setTransferResultFilter] = useState<'all' | 'pending' | 'frozen'>('all')
   const [jobsPage, setJobsPage] = useState(1)
+  const [jobType, setJobType] = useState<string>()
   const [transferForm, setTransferForm] = useState<Partial<WeComTransferPeopleSelection>>(transferToResume ?? {})
   //: 交接走三步：填人 → **先看清单** → 执行后看逐项结果。
   //: 中间那步是必须的：合并/交接这类不可逆动作，不能点一下才发现
@@ -197,8 +199,8 @@ export default function WeComPage() {
   })
 
   const listQuery = useQuery({
-    queryKey: ['wecom-unbound', { keyword, page }],
-    queryFn: () => listUnboundContacts({ keyword, page, page_size: 20 }),
+    queryKey: ['wecom-unbound', { keyword, holdReason, page }],
+    queryFn: () => listUnboundContacts({ keyword, hold_reason: holdReason, page, page_size: 20 }),
   })
 
   const rows = useMemo(() => listQuery.isError ? [] : listQuery.data?.items ?? [], [listQuery.isError, listQuery.data])
@@ -252,10 +254,20 @@ export default function WeComPage() {
   }
 
   const jobsQuery = useQuery({
-    queryKey: ['wecom-jobs', jobsPage],
-    queryFn: () => listWeComSyncJobs({ page: jobsPage, page_size: 10 }),
+    queryKey: ['wecom-jobs', jobsPage, jobType],
+    queryFn: () => listWeComSyncJobs({ page: jobsPage, page_size: 10, job_type: jobType }),
   })
 
+  const memberJobQuery = useQuery({
+    queryKey: ['wecom-jobs', 'last-member-sync'],
+    queryFn: () => listWeComSyncJobs({ job_type: 'user', page_size: 1 }),
+  })
+  const externalJobQuery = useQuery({
+    queryKey: ['wecom-jobs', 'last-external-sync'],
+    queryFn: () => listWeComSyncJobs({ job_type: 'external_contact', page_size: 1 }),
+    refetchInterval: (query) => query.state.data?.items[0]?.status === 'running' ? 3000 : false,
+    refetchIntervalInBackground: true,
+  })
   const followJobQuery = useQuery({
     queryKey: ['wecom-jobs', 'last-follow-sync'],
     queryFn: () => listWeComSyncJobs({ job_type: 'follow_relation', page_size: 1 }),
@@ -543,18 +555,28 @@ export default function WeComPage() {
   const readiness = readinessQuery.data
   const counts = readiness?.counts
   const lastFollowSync = followJobQuery.data?.items[0]
-  const followRunning = lastFollowSync?.status === 'running'
+  const syncRunning = lastFollowSync?.status === 'running' || externalJobQuery.data?.items[0]?.status === 'running'
   const busy = syncMutation.isPending || importPreviewMutation.isPending
-    || importCustomersMutation.isPending || followRunning
-  // 后台同步从「进行中」变为完成/失败时，刷新页面上的统计与清单
-  const followStatusRef = useRef<string | undefined>(undefined)
+    || importCustomersMutation.isPending || syncRunning
+  const syncWasRunning = useRef(false)
   useEffect(() => {
-    const status = lastFollowSync?.status
-    if (followStatusRef.current === 'running' && status && status !== 'running') refresh()
-    followStatusRef.current = status
-    // refresh 每次渲染都是新函数，放进依赖会重复触发
+    if (syncWasRunning.current && !syncRunning) refresh()
+    syncWasRunning.current = syncRunning
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lastFollowSync?.status])
+  }, [syncRunning])
+  const recentSyncs = [
+    { kind: 'user', label: '企微成员', query: memberJobQuery },
+    { kind: 'external_contact', label: '外部联系人', query: externalJobQuery },
+    { kind: 'follow_relation', label: '跟进关系', query: followJobQuery },
+  ]
+  const openImportReview = (reason?: string) => {
+    setImportPreview(null)
+    setHoldReason(reason)
+    setKeyword('')
+    setKeywordInput('')
+    setPage(1)
+    document.getElementById('wecom-contact-review')?.scrollIntoView({ block: 'start' })
+  }
   const nextSync = counts && readiness && (
     !counts.wecom_users && canSyncDirectory && readiness.can_sync_contact ? SYNC_ACTIONS.users
       : !counts.external_contacts && canSyncContacts && readiness.can_sync_external ? SYNC_ACTIONS.external
@@ -610,11 +632,31 @@ export default function WeComPage() {
               })}
             </Dropdown.Menu>
           }>
-            <Button theme="borderless" loading={syncMutation.isPending || followRunning}>更新企微数据 ▾</Button>
+            <Button theme="borderless" loading={syncMutation.isPending || syncRunning}>更新企微数据 ▾</Button>
           </Dropdown>}
           {canPreviewTransfer && <Button type="tertiary" theme="borderless" onClick={() => setTransferVisible(true)}>离职交接</Button>}
         </>}
       />
+
+      <div aria-label="最近同步结果" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 20px', marginBottom: 12 }}>
+        {recentSyncs.map(({ kind, label, query }) => {
+          const job = query.data?.items[0]
+          return <div key={kind} style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, fontSize: 12 }}>
+            <strong>{label}</strong>
+            {query.isError ? <Button size="small" theme="borderless" onClick={() => void query.refetch()}>读取失败，重试</Button>
+              : job ? <>
+                <span>{formatBeijingTime(job.finished_at ?? job.started_at)}</span>
+                <Tag size="small" color={JOB_STATUS_TONE[job.status] ?? 'grey'}>{job.status_label}</Tag>
+                {job.fail_count > 0 && <span>失败 {job.fail_count.toLocaleString()} 项</span>}
+                <Button size="small" theme="borderless" onClick={() => {
+                  setJobType(kind)
+                  setJobsPage(1)
+                  document.getElementById('wecom-sync-jobs')?.scrollIntoView({ block: 'start' })
+                }}>查看记录</Button>
+              </> : <span>{query.isPending ? '读取中…' : '暂无同步记录'}</span>}
+          </div>
+        })}
+      </div>
 
       {/* 只保留一条紧凑提示，不再用整块白卡重复一次「同步成员」按钮（右侧菜单里已有）。 */}
       {(readinessQuery.isError || (counts && nextSync) || (counts && counts.unbound_contacts > 0 && canPreviewImport)
@@ -704,13 +746,31 @@ export default function WeComPage() {
           <Input
             placeholder="搜索昵称或企业名"
             value={keywordInput}
-            onChange={setKeywordInput}
+            onChange={(value) => {
+              setKeywordInput(value)
+              if (!value.trim()) {
+                setKeyword('')
+                setPage(1)
+              }
+            }}
             onEnterPress={() => {
               setKeyword(keywordInput.trim())
               setPage(1)
             }}
             showClear
             style={{ marginBottom: 10 }}
+          />
+          <Select
+            aria-label="待确认原因"
+            placeholder="全部待确认原因"
+            value={holdReason}
+            showClear
+            style={{ marginBottom: 10, width: '100%' }}
+            optionList={Object.keys(IMPORT_REVIEW_GUIDANCE).map(reason => ({ label: reason, value: reason }))}
+            onChange={(value) => {
+              setHoldReason(typeof value === 'string' && value ? value : undefined)
+              setPage(1)
+            }}
           />
           {listQuery.isError ? (
             <div role="alert">
@@ -720,7 +780,7 @@ export default function WeComPage() {
               </Button>
             </div>
           ) : rows.length === 0 ? (
-            <Empty description={listQuery.isLoading ? '加载中…' : '没有待确认联系人'} />
+            <Empty description={listQuery.isLoading ? '加载中…' : holdReason || keyword ? '没有符合条件的联系人' : '没有待确认联系人'} />
           ) : (
             // 列表自己滚，不把整页往下拉：这一栏原来有多少人就有多长，
             // 一页 20 条会把三栏卡片撑到视口外面，中右两栏跟着变成一整块空白。
@@ -741,7 +801,7 @@ export default function WeComPage() {
                     {row.name ?? '未命名'}
                   </div>
                   <div
-                    title={`${row.corp_name ?? '个人微信'} · 跟进人：${followerSummary(row.followers)}`}
+                    title={`${row.corp_full_name || row.corp_name || '个人微信'} · 跟进人：${followerSummary(row.followers)}`}
                     style={{
                       fontSize: 12,
                       color: 'var(--crm-text-3)',
@@ -750,7 +810,7 @@ export default function WeComPage() {
                       whiteSpace: 'nowrap',
                     }}
                   >
-                    {row.corp_name ?? '个人微信'} · 跟进人：{followerSummary(row.followers)}
+                    {row.corp_full_name || row.corp_name || '个人微信'} · 跟进人：{followerSummary(row.followers)}
                   </div>
                   {row.import_hold_reason && (
                     <div
@@ -786,7 +846,7 @@ export default function WeComPage() {
               type="tertiary"
               theme="borderless"
               style={{ marginLeft: 6 }}
-              disabled={rows.length < 20}
+              disabled={!listQuery.isSuccess || page * 20 >= (listQuery.data?.total ?? 0)}
               onClick={() => setPage((current) => current + 1)}
             >
               下一页
@@ -830,7 +890,10 @@ export default function WeComPage() {
                 <div>
                   <div style={{ fontSize: 16, fontWeight: 600 }}>{active.name ?? '未命名'}</div>
                   <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-                    {active.corp_name ?? '个人微信'}
+                    {active.corp_full_name || active.corp_name || '个人微信'}
+                    {active.corp_full_name && active.corp_name && active.corp_name !== active.corp_full_name
+                      ? <div>简称 {active.corp_name}</div>
+                      : !active.corp_full_name && active.corp_name && <div>企微只提供了简称</div>}
                   </div>
                 </div>
               </div>
@@ -992,8 +1055,11 @@ export default function WeComPage() {
         </div>
       </div>
 
-      <SectionCard style={{ marginTop: 16 }}>
-        <div style={{ fontWeight: 600, marginBottom: 12 }}>同步任务</div>
+      <SectionCard id="wecom-sync-jobs" style={{ marginTop: 16 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+          <strong>同步任务{jobType && ` · ${recentSyncs.find(sync => sync.kind === jobType)?.label ?? ''}`}</strong>
+          {jobType && <Button size="small" theme="borderless" onClick={() => { setJobType(undefined); setJobsPage(1) }}>查看全部</Button>}
+        </div>
         <Table<WeComSyncJob>
           columns={[
             {
@@ -1321,15 +1387,18 @@ export default function WeComPage() {
                 <dl className="wecom-import-reasons">
                   {Object.entries(importPreview.held_reasons).sort(([, a], [, b]) => b - a).map(([reason, count]) => (
                     <div key={reason}>
-                      <dt>{reason}<strong>{count.toLocaleString()} 位</strong></dt>
+                      <dt>
+                        <Button size="small" type="primary" theme="borderless" style={{ paddingLeft: 0 }}
+                          disabled={importCustomersMutation.isPending} onClick={() => openImportReview(reason)}>
+                          {reason}
+                        </Button>
+                        <strong>{count.toLocaleString()} 位</strong>
+                      </dt>
                       <dd>{IMPORT_REVIEW_GUIDANCE[reason] ?? '请逐条核对联系人资料，再重新预览。'}</dd>
                     </div>
                   ))}
                 </dl>
-                <Button size="small" theme="borderless" style={{ justifySelf: 'start' }} disabled={importCustomersMutation.isPending} onClick={() => {
-                  setImportPreview(null)
-                  document.getElementById('wecom-contact-review')?.scrollIntoView({ block: 'start' })
-                }}>打开待确认联系人</Button>
+                <Button size="small" theme="borderless" style={{ justifySelf: 'start' }} disabled={importCustomersMutation.isPending} onClick={() => openImportReview()}>打开全部待确认联系人</Button>
               </>
             )}
           </div>
