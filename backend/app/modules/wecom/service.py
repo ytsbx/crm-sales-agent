@@ -26,6 +26,7 @@ from app.modules.contact_util import create_contact_for_customer, find_duplicate
 from app.modules.customer import duplicates as duplicate_service
 from app.modules.customer import service as customer_service
 from app.modules.customer.model import Contact, Customer, CustomerFollower
+from app.modules.customer.visibility import customer_scope_clause_from
 from app.modules.opportunity.model import Opportunity
 from app.modules.sample.model import SAMPLE_OPEN_STATUSES, SAMPLE_STATUS_LABEL, SampleRequest
 from app.modules.task.model import Task
@@ -605,6 +606,7 @@ async def unbound_contacts(
             or_(
                 WeComExternalContact.name.ilike(like),
                 WeComExternalContact.corp_name.ilike(like),
+                WeComExternalContact.raw_data['corp_full_name'].as_string().ilike(like),
             )
         )
     ids = list((await session.execute(stmt)).scalars().all())
@@ -715,6 +717,60 @@ async def linked_contacts(session: AsyncSession, user: CurrentUser, customer_id:
         .order_by(WeComExternalContact.id)
     )
     return [{"id": row.id, "name": row.name, "crm_contact_id": row.crm_contact_id} for row in rows]
+
+
+async def company_contacts(session: AsyncSession, user: CurrentUser, customer_id: int) -> list[dict]:
+    """同公司联系人（2026-11-30 主人确认）：按企微资料里的公司简称，列出同一公司下
+    挂在**其他客户档案**上的联系人，供客户详情「联系人」区域一并展示。
+
+    只覆盖「只有公司简称、没有企业全称」的联系人：这类客户按人建了个人客户，
+    彼此不会自动归到一个客户；有企业全称的导入时已经合成一个客户，不需要跨档案列。
+    结果按客户数据范围过滤，看不到的客户不会出现。
+    """
+    await customer_service.get_visible_customer(session, user, customer_id)
+    own_rows = (
+        await session.execute(
+            select(WeComExternalContact).where(
+                WeComExternalContact.crm_customer_id == customer_id,
+                WeComExternalContact.crm_contact_id.is_not(None),
+            )
+        )
+    ).scalars().all()
+    keys: set[str] = set()
+    for row in own_rows:
+        raw = row.raw_data if isinstance(row.raw_data, dict) else {}
+        if str(raw.get("corp_full_name") or "").strip():
+            return []
+        short = (row.corp_name or "").strip()
+        if short:
+            keys.add(short.casefold())
+    if not keys:
+        return []
+    stmt = (
+        select(WeComExternalContact, Customer)
+        .join(Customer, Customer.id == WeComExternalContact.crm_customer_id)
+        .where(
+            WeComExternalContact.crm_customer_id.is_not(None),
+            WeComExternalContact.crm_customer_id != customer_id,
+            WeComExternalContact.crm_contact_id.is_not(None),
+            Customer.deleted_at.is_(None),
+            func.lower(func.trim(WeComExternalContact.corp_name)).in_(keys),
+        )
+    )
+    scope = customer_scope_clause_from(await scoped_owner_ids(session, user))
+    if scope is not None:
+        stmt = stmt.where(scope)
+    rows = (await session.execute(stmt.order_by(WeComExternalContact.id))).all()
+    return [
+        {
+            "id": contact.id,
+            "name": contact.name,
+            "company": contact.corp_name,
+            "customer_id": customer.id,
+            "customer_name": customer.name,
+        }
+        for contact, customer in rows
+    ]
 
 
 async def unlink_customer(

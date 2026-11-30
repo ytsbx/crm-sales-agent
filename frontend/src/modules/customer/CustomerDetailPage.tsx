@@ -33,7 +33,7 @@ import {
   type CustomerPayload,
   type DocumentTransfer,
 } from '../../shared/api/customer'
-import { listWeComLinkedContacts, unlinkWeComCustomer, type WeComLinkedContact } from '../../shared/api/wecom'
+import { listWeComCompanyContacts, listWeComLinkedContacts, unlinkWeComCustomer, type WeComLinkedContact } from '../../shared/api/wecom'
 import { listUsers, type SystemUser } from '../../shared/api/system'
 import { ApiError } from '../../shared/api/client'
 import { listDictionaries } from '../../shared/api/settings'
@@ -233,6 +233,11 @@ export default function CustomerDetailPage() {
     queryKey: ['wecom-linked-contacts', customerId],
     queryFn: () => listWeComLinkedContacts(customerId),
     enabled: canUnlinkWeCom && Number.isFinite(customerId) && activeKey === 'contacts',
+  })
+  const companyContacts = useQuery({
+    queryKey: ['wecom-company-contacts', customerId],
+    queryFn: () => listWeComCompanyContacts(customerId),
+    enabled: can('wecom:view') && Number.isFinite(customerId) && activeKey === 'contacts',
   })
   const unlinkWeComMutation = useMutation({
     mutationFn: (contact: WeComLinkedContact) => unlinkWeComCustomer(customerId, contact),
@@ -1120,6 +1125,29 @@ export default function CustomerDetailPage() {
                         </Popconfirm>
                       </div>
                     ))}
+                  </section>
+                )}
+                {can('wecom:view') && companyContacts.isError && (
+                  <Button size="small" theme="borderless" onClick={() => void companyContacts.refetch()}>
+                    同公司联系人加载失败，点击重试
+                  </Button>
+                )}
+                {can('wecom:view') && Boolean(companyContacts.data?.length) && (
+                  <section style={{ marginTop: 16, paddingTop: 12, borderTop: '1px solid var(--crm-border)' }}>
+                    <div style={{ fontWeight: 600, marginBottom: 8 }}>
+                      同公司的其他联系人{companyContacts.data?.[0]?.company ? `（${companyContacts.data[0].company}）` : ''}
+                    </div>
+                    {companyContacts.data?.map((contact) => (
+                      <div key={contact.id} style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 6 }}>
+                        <span>{contact.name || '未命名企微联系人'}</span>
+                        <Link to={`/customers/${contact.customer_id}`} style={{ color: 'var(--crm-primary)' }}>
+                          {contact.customer_name}
+                        </Link>
+                      </div>
+                    ))}
+                    <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
+                      按企微资料里的公司简称相同匹配，仅供参考；确认是同一家公司时，可把这些客户合并。
+                    </div>
                   </section>
                 )}
               </div>

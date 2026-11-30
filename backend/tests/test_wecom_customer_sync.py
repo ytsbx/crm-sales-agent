@@ -311,6 +311,27 @@ async def test_partial_results_recorded_and_failed_followers_preserved(monkeypat
 
 
 @pytest.mark.anyio
+async def test_unbound_search_includes_full_company_name():
+    from app.modules.wecom.model import WeComUser
+
+    engine = make_engine()
+    for model in (WeComExternalContact, WeComFollowRelationship, WeComUser):
+        model.__table__.create(engine)
+    with Session(engine) as raw:
+        raw.add(WeComExternalContact(
+            external_userid='external-full-name-search', name='联系人',
+            corp_name='华兴', raw_data={'corp_full_name': '杭州华兴包装有限公司'},
+            normalize_status='pending',
+        ))
+        raw.flush()
+        rows, total = await service.unbound_contacts(
+            SyncSessionAsAsync(raw), keyword='杭州华兴包装', page=1, page_size=20,
+        )
+        assert total == 1 and rows[0]['corp_name'] == '华兴'
+    engine.dispose()
+
+
+@pytest.mark.anyio
 async def test_follower_names_resolve_without_creating_or_binding_accounts():
     from app.modules.wecom.model import WeComUser
     from app.modules.user.model import User
@@ -389,4 +410,41 @@ async def test_unbound_list_keeps_id_order_and_no_multi_owner_reason():
         assert rows[2]['import_hold_reason']=='有跟进员工没有对应的 CRM 账号'
         first,_=await service.unbound_contacts(SyncSessionAsAsync(raw),keyword=None,page=1,page_size=1)
         assert [row['id'] for row in first]==[3]
+    engine.dispose()
+
+
+@pytest.mark.anyio
+async def test_company_contacts_lists_same_short_name_within_data_scope():
+    from conftest import follow_customer, make_user
+
+    engine = make_engine()
+    WeComExternalContact.__table__.create(engine)
+    with Session(engine) as raw:
+        raw.add_all([
+            User(id=1, username="viewer", name="查看人", password_hash="!"),
+            Customer(id=1, name="何海堂"),
+            Customer(id=2, name="刁军"),
+            Customer(id=3, name="范围外客户"),
+            Contact(id=1, customer_id=1, name="何海堂"),
+            Contact(id=2, customer_id=2, name="刁军"),
+            Contact(id=3, customer_id=3, name="范围外联系人"),
+            WeComExternalContact(id=1, external_userid="e1", name="何海堂", corp_name="臣烨泰",
+                                 crm_customer_id=1, crm_contact_id=1, raw_data={}),
+            WeComExternalContact(id=2, external_userid="e2", name="刁军", corp_name="臣烨泰",
+                                 crm_customer_id=2, crm_contact_id=2, raw_data={}),
+            WeComExternalContact(id=3, external_userid="e3", name="范围外", corp_name="臣烨泰",
+                                 crm_customer_id=3, crm_contact_id=3, raw_data={}),
+        ])
+        raw.flush()
+        follow_customer(raw, 1, 1)
+        follow_customer(raw, 2, 1)
+        viewer = make_user(1, permissions=("customer:view",))
+        rows = await service.company_contacts(SyncSessionAsAsync(raw), viewer, 1)
+        assert [(row["id"], row["customer_id"]) for row in rows] == [(2, 2)]
+        assert rows[0]["company"] == "臣烨泰"
+
+        # 有企业全称的客户导入时已按公司归到一个客户，不再跨档案列
+        raw.get(WeComExternalContact, 1).raw_data = {"corp_full_name": "臣烨泰有限公司"}
+        raw.flush()
+        assert await service.company_contacts(SyncSessionAsAsync(raw), viewer, 1) == []
     engine.dispose()

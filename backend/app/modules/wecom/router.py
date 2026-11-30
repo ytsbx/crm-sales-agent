@@ -417,6 +417,17 @@ async def list_linked_contacts(
     return ok(await svc.linked_contacts(session, user, customer_id))
 
 
+@router.get("/integrations/wecom/customers/{customer_id}/company-contacts")
+async def list_company_contacts(
+    customer_id: int,
+    user: CurrentUser = Depends(require_permission("wecom:view")),
+    session: AsyncSession = Depends(get_db),
+):
+    """客户详情「联系人」区域的同公司联系人（只读，按客户数据范围过滤）。"""
+    ensure_permission(user, "customer:view")
+    return ok(await svc.company_contacts(session, user, customer_id))
+
+
 @router.delete("/integrations/wecom/customers/{customer_id}/linked-contacts/{contact_id}")
 async def unlink_customer(
     customer_id: int,

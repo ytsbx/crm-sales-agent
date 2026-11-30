@@ -58,10 +58,53 @@ def test_explicit_company_groups_contacts_but_personal_names_are_not_identity():
     assert len(groups)==3
 
 
-@pytest.mark.parametrize('kwargs', [{'short':'甲公司'}, {'name':''}, {'name':'字'*65}, {'full':'字'*201}])
+@pytest.mark.parametrize('kwargs', [{'name':''}, {'name':'字'*65}, {'full':'字'*201}])
 def test_uncertain_names_stay_pending(kwargs):
     result,_,_,_=_plan(snapshot([row(**kwargs)]),'hold')
     assert result['held_contacts']==1 and result['import_contacts']==0
+
+
+def test_same_short_company_names_require_manual_review():
+    from app.modules.wecom.customer_import import HOLD_SHORT_COMPANY_MATCH
+
+    result, groups, held, peers = _plan(snapshot(
+        [row(1, name='联系人甲', short='华兴'), row(2, name='联系人乙', short='华兴')],
+        users=[user(), user(2, 'staff-2')],
+        followers=[relation(1, 1), relation(2, 2, 'staff-2')]), 'hold')
+    assert result['import_contacts'] == 0 and groups == []
+    assert held == {1: HOLD_SHORT_COMPANY_MATCH, 2: HOLD_SHORT_COMPANY_MATCH}
+    assert peers == {1: ['同简称联系人：联系人乙'], 2: ['同简称联系人：联系人甲']}
+
+
+def test_single_short_company_creates_company_unless_existing_customer_matches():
+    from app.modules.wecom.customer_import import HOLD_SHORT_COMPANY_MATCH
+
+    pending = [row(short='华兴')]
+    result, groups, held, _ = _plan(snapshot(pending), 'hold')
+    assert not held and result['new_company_customers'] == 1
+    assert groups[0]['name'] == '华兴'
+    result, groups, held, peers = _plan(snapshot(pending, customers=[company(name='华兴')]), 'hold')
+    assert result['existing_customer_contacts'] == 0 and not groups
+    assert held == {1: HOLD_SHORT_COMPANY_MATCH}
+    assert peers[1] == ['已有客户：华兴']
+
+
+def test_short_only_contact_does_not_join_full_company_group():
+    from app.modules.wecom.customer_import import HOLD_SHORT_COMPANY_MATCH
+
+    pending = [row(1, full='华兴有限公司', short='华兴'),
+               row(2, full='华兴有限公司', short='华兴'),
+               row(3, short='华兴')]
+    result, groups, held, _ = _plan(snapshot(pending), 'hold')
+    assert result['import_contacts'] == 2
+    assert len(groups) == 1 and groups[0]['name'] == '华兴有限公司'
+    assert held == {3: HOLD_SHORT_COMPANY_MATCH}
+
+
+def test_placeholder_company_name_stays_pending():
+    result,_,held,_=_plan(snapshot([row(name='徐蓉菲',short='未命名企业')]),'hold')
+    assert result['held_contacts']==1 and result['import_contacts']==0
+    assert held=={1: '只有公司简称，需确认公司全称'}
 
 
 @pytest.mark.parametrize('users,followers,reason', [
@@ -291,3 +334,40 @@ async def test_http_preview_confirm_and_payload_rejection(db):
         result=await client.post('/integrations/wecom/customer-import',json={'digest':digest})
         assert result.status_code==200 and result.json()['data']['import_contacts']==2
     assert raw.scalar(select(func.count()).select_from(Customer))==1
+
+
+def test_similar_company_names_are_held_for_manual_confirmation():
+    from app.modules.wecom.customer_import import HOLD_SHORT_COMPANY_MATCH
+
+    rows = [row(1, name='张三', short='臣烨泰'), row(2, name='李四', short='臣烨泰科技')]
+    result, groups, held, peers = _plan(
+        snapshot(rows, followers=[relation(1, 1), relation(2, 2)]), 'hold')
+    assert result['import_contacts'] == 0 and result['held_contacts'] == 2
+    assert groups == []
+    assert held == {1: HOLD_SHORT_COMPANY_MATCH, 2: HOLD_SHORT_COMPANY_MATCH}
+    assert '相似简称联系人：李四（臣烨泰科技）' in peers[1]
+    assert '相似简称联系人：张三（臣烨泰）' in peers[2]
+
+
+def test_similar_name_to_existing_customer_is_held():
+    from app.modules.wecom.customer_import import HOLD_SIMILAR_COMPANY
+
+    result, _, held, peers = _plan(
+        snapshot([row(name='张三', short='臣烨泰科技')],
+                 customers=[company(name='臣烨泰有限公司')],
+                 followers=[relation()]), 'hold')
+    assert result['import_contacts'] == 0
+    assert held == {1: HOLD_SIMILAR_COMPANY}
+    assert peers[1] == ['已有客户：臣烨泰有限公司']
+
+
+def test_similar_short_names_show_each_other_as_related():
+    from app.modules.wecom.customer_import import HOLD_SHORT_COMPANY_MATCH
+
+    rows = [row(1, name='甲', short='臣烨泰'), row(2, name='乙', short='臣烨泰科技')]
+    result, groups, held, peers = _plan(
+        snapshot(rows, followers=[relation(1, 1), relation(2, 2)]), 'hold')
+    assert result['import_contacts'] == 0 and groups == []
+    assert held == {1: HOLD_SHORT_COMPANY_MATCH, 2: HOLD_SHORT_COMPANY_MATCH}
+    assert peers[1] == ['相似简称联系人：乙（臣烨泰科技）']
+    assert peers[2] == ['相似简称联系人：甲（臣烨泰）']
