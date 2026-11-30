@@ -322,6 +322,14 @@ export default function TaskListPage() {
         <ul className="crm-batch-rows">
           {selectedTasks.map((task) => (
             <li key={task.id} className={`crm-batch-row${task.needsReview ? ' is-review' : ''}${task.latest ? ' is-checked' : ''}`}>
+              {/* 勾选状态用勾选框本身表达：取消就点它，不再在行尾放"取消勾选"四个字 */}
+              <Checkbox
+                className="crm-batch-row-check"
+                checked
+                disabled={batchPending}
+                aria-label={`取消勾选任务 ${task.title}`}
+                onChange={() => removeSelected(task.id)}
+              />
               <div className="crm-batch-row-main">
                 <div className="crm-batch-row-title">
                   {/* 优先级小圆点是这里唯一的"彩色锚点"：红/蓝/灰分别对应高/中/低，
@@ -351,8 +359,6 @@ export default function TaskListPage() {
                   <Button size="small" theme="borderless" type="primary" disabled={batchPending}
                     onClick={() => reviewMutation.mutate(task.id)}>查看最新任务</Button>
                 )}
-                <Button size="small" type="tertiary" className="crm-batch-quiet" disabled={batchPending}
-                  aria-label={`取消勾选任务 ${task.title}`} onClick={() => removeSelected(task.id)}>取消勾选</Button>
               </div>
             </li>
           ))}

@@ -4835,11 +4835,12 @@ table:not(.semi-table) td {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  gap: 10px;
   padding: 11px 0;
   border-bottom: 1px solid var(--crm-border);
 }
 .crm-batch-row:last-child { border-bottom: none; }
+.crm-batch-row-check { flex: none; align-self: flex-start; margin-top: 2px; }
 .crm-batch-row-main { flex: 1; min-width: 0; }
 .crm-batch-row-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
 /* 优先级小圆点：红/蓝/灰对应高/中/低，是清单里唯一的彩色锚点 */
