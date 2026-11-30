@@ -4729,6 +4729,7 @@ table:not(.semi-table) td {
   color: var(--crm-text);
 }
 .crm-batch-metric-label { font-size: 13px; color: var(--crm-text-2); }
+.crm-batch-metric.is-done .crm-batch-metric-num { color: #0e8f37; }
 .crm-batch-metric.is-attention .crm-batch-metric-num { color: #b45309; }
 .crm-batch-summary-divider { width: 1px; height: 24px; background: var(--crm-border); }
 
@@ -4787,11 +4788,22 @@ table:not(.semi-table) td {
 .crm-batch-skip-reason { margin-top: 2px; font-size: 12.5px; color: var(--crm-text-3); }
 
 .crm-batch-picked { margin-top: 16px; }
-.crm-batch-picked-head {
+/* 清单外面只留一个面板；面板头做一层很淡的蓝灰，和下面的白行形成分区，
+   不再是一整块白底黑字 */
+.crm-batch-panel {
+  border: 1px solid var(--crm-border);
+  border-radius: 12px;
+  background: #fff;
+  overflow: hidden;
+}
+.crm-batch-panel-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  padding: 9px 14px;
+  background: var(--crm-primary-soft);
+  border-bottom: 1px solid #dbe5f7;
 }
 .crm-batch-picked-title {
   display: flex;
@@ -4803,18 +4815,15 @@ table:not(.semi-table) td {
 }
 .crm-batch-picked-title strong {
   font-size: 15px;
-  color: var(--crm-text);
+  color: var(--crm-primary);
   font-variant-numeric: tabular-nums;
 }
 
-/* 逐条任务合成一张清单：一个外框、行间一条细线，不再每条一个卡片 */
+/* 逐条任务：面板内的一张扁平清单，行与行之间一根细线 */
 .crm-batch-rows {
   list-style: none;
-  margin: 8px 0 0;
-  padding: 4px 14px;
-  border: 1px solid var(--crm-border);
-  border-radius: 12px;
-  background: #fff;
+  margin: 0;
+  padding: 2px 14px;
   max-height: min(46vh, 460px);
   overflow-y: auto;
 }
@@ -4829,10 +4838,21 @@ table:not(.semi-table) td {
 .crm-batch-row:last-child { border-bottom: none; }
 .crm-batch-row-main { flex: 1; min-width: 0; }
 .crm-batch-row-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+/* 优先级小圆点：红/蓝/灰对应高/中/低，是清单里唯一的彩色锚点 */
+.crm-batch-priority {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #94a3b8;
+}
+.crm-batch-priority.is-high { background: #e5484d; }
+.crm-batch-priority.is-normal { background: #2f6df6; }
+.crm-batch-priority.is-low { background: #cbd5e1; }
 .crm-batch-row-name {
   font-size: 13.5px;
   font-weight: 600;
-  color: var(--crm-text);
+  color: #223047;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -4867,7 +4887,7 @@ table:not(.semi-table) td {
 /* 次要动作（清空、取消勾选）压成灰字：弹窗里只让"查看最新任务"和主按钮带蓝 */
 .semi-button.crm-batch-quiet.semi-button-tertiary { color: var(--crm-text-2) !important; }
 .semi-button.crm-batch-quiet.semi-button-tertiary:hover { color: var(--crm-text) !important; }
-.crm-batch-empty { margin: 10px 0 0; font-size: 13px; color: var(--crm-text-3); }
+.crm-batch-empty { margin: 0; padding: 14px; font-size: 13px; color: var(--crm-text-3); }
 
 /* 页脚：左边一句"还差什么"，右边按钮；提示保持灰色，不再和上面的状态抢颜色 */
 .crm-batch-foot { display: flex; align-items: center; gap: 12px; width: 100%; }

@@ -46,6 +46,7 @@ type SelectedTask = Pick<Task, 'id' | 'title' | 'customer_name' | 'updated_at'> 
   // 太干，五条并排时分不清哪条是哪条，还得回列表对。
   due_at?: string | null
   status_label?: string
+  priority?: string
   priority_label?: string
   needsReview?: boolean
   latest?: Task
@@ -304,24 +305,28 @@ export default function TaskListPage() {
   // 文案只描述状态，不重复后端给的跳过原因（原因在上面的明细里逐条列）。
   const selectedTaskList = (
     <section aria-label="本次选中的任务" className="crm-batch-picked">
-      <div className="crm-batch-picked-head">
-        <div className="crm-batch-picked-title">
-          {/* 数字包在自己的 span 里，整句仍然是连续文本（innerText 不会在 flex 子项之间插换行），
-              冒烟测试和读屏都按"已选 2 条任务"这一句来认。 */}
-          <span>已选 <strong>{selectedIds.length}</strong> 条任务</span>
+      <div className="crm-batch-panel">
+        <div className="crm-batch-panel-head">
+          <div className="crm-batch-picked-title">
+            {/* 数字包在自己的 span 里，整句仍然是连续文本（innerText 不会在 flex 子项之间插换行），
+                冒烟测试和读屏都按"已选 2 条任务"这一句来认。 */}
+            <span>已选 <strong>{selectedIds.length}</strong> 条任务</span>
+          </div>
+          {selectedIds.length > 0 && (
+            <Button size="small" type="tertiary" className="crm-batch-quiet" disabled={batchPending} onClick={clearSelection}>清空已选</Button>
+          )}
         </div>
-        {selectedIds.length > 0 && (
-          <Button size="small" type="tertiary" className="crm-batch-quiet" disabled={batchPending} onClick={clearSelection}>清空已选</Button>
-        )}
-      </div>
-      {selectedIds.length === 0 ? (
-        <p className="crm-batch-empty">{batchCompleteVisible && batchOutcome ? '当前没有选中可继续完成的任务。' : '已取消所有勾选，返回列表可重新选择。'}</p>
-      ) : (
+        {selectedIds.length === 0 ? (
+          <p className="crm-batch-empty">{batchCompleteVisible && batchOutcome ? '当前没有选中可继续完成的任务。' : '已取消所有勾选，返回列表可重新选择。'}</p>
+        ) : (
         <ul className="crm-batch-rows">
           {selectedTasks.map((task) => (
             <li key={task.id} className={`crm-batch-row${task.needsReview ? ' is-review' : ''}${task.latest ? ' is-checked' : ''}`}>
               <div className="crm-batch-row-main">
                 <div className="crm-batch-row-title">
+                  {/* 优先级小圆点是这里唯一的"彩色锚点"：红/蓝/灰分别对应高/中/低，
+                      既打破整片黑字，又只表达已有信息，不做装饰。 */}
+                  <span className={`crm-batch-priority is-${task.priority ?? 'normal'}`} aria-hidden />
                   <span className="crm-batch-row-name" title={task.title}>{task.title}</span>
                   {task.needsReview && <span className="crm-batch-flag is-warn">待核对</span>}
                   {task.latest && <span className="crm-batch-flag is-ok">已核对最新</span>}
@@ -352,7 +357,8 @@ export default function TaskListPage() {
             </li>
           ))}
         </ul>
-      )}
+        )}
+      </div>
     </section>
   )
 
@@ -369,10 +375,10 @@ export default function TaskListPage() {
           title={!handover && record.task_type === 'contract_signed_upload' ? '上传回签件归档后自动完成' : undefined}
           onChange={(e) => {
             if (e.target.checked) {
-              const { id, title, customer_name, updated_at, due_at, status_label, priority_label } = record
+              const { id, title, customer_name, updated_at, due_at, status_label, priority, priority_label } = record
               setSelected((previous) => ({
                 ...previous,
-                [id]: { id, title, customer_name, updated_at, due_at, status_label, priority_label },
+                [id]: { id, title, customer_name, updated_at, due_at, status_label, priority, priority_label },
               }))
             } else removeSelected(record.id)
           }}
@@ -761,10 +767,10 @@ export default function TaskListPage() {
         <div className="crm-batch-body">
           {batchOutcome && (
             <section aria-label="本次完成结果" className="crm-batch-result">
-              {/* 只留两个数字，不铺色块：完成数保持正文色，跳过的数字用琥珀色点一下，
+              {/* 只留两个数字，不铺色块：完成数用成功绿，跳过的数字用琥珀色点一下，
                   剩下的注意力全部交给下面"待核对"的那几条任务。 */}
               <div className="crm-batch-summary">
-                <div className="crm-batch-metric">
+                <div className="crm-batch-metric is-done">
                   <span className="crm-batch-metric-num">{batchOutcome.done}</span>
                   <span className="crm-batch-metric-label">条已完成</span>
                 </div>
