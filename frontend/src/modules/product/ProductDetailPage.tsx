@@ -967,8 +967,22 @@ export default function ProductDetailPage() {
       </SectionCard>
 
       <Modal
-        width={520}
-        title="编辑产品资料"
+        width={560}
+        title={
+          <div className="modal-head">
+            <span className="modal-head-icon" aria-hidden>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M21 8l-9-5-9 5 9 5 9-5z" />
+                <path d="M3 8v8l9 5 9-5V8" />
+                <path d="M12 13v8" />
+              </svg>
+            </span>
+            <div>
+              编辑产品资料
+              <div className="modal-subtitle">只保存改动过的字段，冲突时会先提示</div>
+            </div>
+          </div>
+        }
         visible={editVisible}
         onCancel={() => { if (!reviewMutation.isPending && !updateMutation.isPending) setEditVisible(false) }}
         okButtonProps={{ disabled: !!productConflict || reviewMutation.isPending }}
@@ -986,43 +1000,46 @@ export default function ProductDetailPage() {
         okText="保存"
       >
         {editConflictNotice('product', productConflict)}
-        <div style={{ display: 'grid', gap: 12 }}>
-          <div>
-            <FormLabel required>产品名称</FormLabel>
-            <Input value={productForm.name} onChange={(v) => setProductForm({ ...productForm, name: v })} />
-          </div>
-          <div style={{ display: 'flex', gap: 12 }}>
-            <div style={{ flex: 1 }}>
-              <div style={{ marginBottom: 4 }}>产品线</div>
-              <Input
-                value={productForm.product_line ?? ''}
-                onChange={(v) => setProductForm({ ...productForm, product_line: v })}
-              />
+        <div className="form-cards">
+          <section className="form-card">
+            <div className="form-card-title">产品资料</div>
+            <div className="form-card-grid">
+              <div className="full">
+                <FormLabel required>产品名称</FormLabel>
+                <Input value={productForm.name} onChange={(v) => setProductForm({ ...productForm, name: v })} />
+              </div>
+              <div>
+                <div className="form-field-label">产品线</div>
+                <Input
+                  value={productForm.product_line ?? ''}
+                  onChange={(v) => setProductForm({ ...productForm, product_line: v })}
+                />
+              </div>
+              <div>
+                <div className="form-field-label">分类</div>
+                <Input
+                  value={productForm.category ?? ''}
+                  onChange={(v) => setProductForm({ ...productForm, category: v })}
+                  placeholder="自行填写产品分类"
+                  maxLength={64}
+                />
+              </div>
+              <div className="full">
+                <div className="form-field-label">品牌</div>
+                <Input value={productForm.brand ?? ''} onChange={(v) => setProductForm({ ...productForm, brand: v })} />
+              </div>
+              <div className="full">
+                <div className="form-field-label">销售说明</div>
+                {/* 销售说明是给客户看的整句话，原来挤在单行输入框里 ——
+                    写两句就看不见开头。换成两行文本域。 */}
+                <TextArea
+                  rows={2}
+                  value={productForm.description ?? ''}
+                  onChange={(v) => setProductForm({ ...productForm, description: v })}
+                />
+              </div>
             </div>
-            <div style={{ flex: 1 }}>
-              <div style={{ marginBottom: 4 }}>分类</div>
-              <Input
-                value={productForm.category ?? ''}
-                onChange={(v) => setProductForm({ ...productForm, category: v })}
-                placeholder="自行填写产品分类"
-                maxLength={64}
-              />
-            </div>
-          </div>
-          <div>
-            <div style={{ marginBottom: 4 }}>品牌</div>
-            <Input value={productForm.brand ?? ''} onChange={(v) => setProductForm({ ...productForm, brand: v })} />
-          </div>
-          <div>
-            <div style={{ marginBottom: 4 }}>销售说明</div>
-            {/* 销售说明是给客户看的整句话，原来挤在单行输入框里 ——
-                写两句就看不见开头。换成两行文本域。 */}
-            <TextArea
-              rows={2}
-              value={productForm.description ?? ''}
-              onChange={(v) => setProductForm({ ...productForm, description: v })}
-            />
-          </div>
+          </section>
         </div>
       </Modal>
 

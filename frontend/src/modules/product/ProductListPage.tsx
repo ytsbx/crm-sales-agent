@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { emptyText } from '../../shared/hooks/emptyText'
-import { Button, Dropdown, Input, Modal, Table, Toast } from '@douyinfe/semi-ui'
+import { Button, Dropdown, Input, Modal, Table, TextArea, Toast } from '@douyinfe/semi-ui'
 
 import { createProduct, listProducts, type ProductPayload } from '../../shared/api/product'
 import PageHeader from '../../shared/components/PageHeader'
@@ -271,8 +271,22 @@ export default function ProductListPage() {
       </SectionCard>
 
       <Modal
-        width={520}
-        title="新建产品"
+        width={560}
+        title={
+          <div className="modal-head">
+            <span className="modal-head-icon" aria-hidden>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M21 8l-9-5-9 5 9 5 9-5z" />
+                <path d="M3 8v8l9 5 9-5V8" />
+                <path d="M12 13v8" />
+              </svg>
+            </span>
+            <div>
+              新建产品
+              <div className="modal-subtitle">先把产品资料建起来，SKU 在详情里单独维护</div>
+            </div>
+          </div>
+        }
         visible={modalVisible}
         onCancel={() => setModalVisible(false)}
         onOk={() => {
@@ -285,41 +299,45 @@ export default function ProductListPage() {
         confirmLoading={createMutation.isPending}
         okText="创建"
       >
-        <div style={{ display: 'grid', gap: 12 }}>
-          <div>
-            <FormLabel required>产品名称</FormLabel>
-            <Input value={form.name} onChange={(v) => setForm({ ...form, name: v })} />
-          </div>
-          <div style={{ display: 'flex', gap: 12 }}>
-            <div style={{ flex: 1 }}>
-              <div style={{ marginBottom: 4 }}>产品线</div>
-              <Input
-                value={form.product_line ?? ''}
-                onChange={(v) => setForm({ ...form, product_line: v })}
-                placeholder="塑料制品"
-              />
+        <div className="form-cards">
+          <section className="form-card">
+            <div className="form-card-title">产品资料</div>
+            <div className="form-card-grid">
+              <div className="full">
+                <FormLabel required>产品名称</FormLabel>
+                <Input value={form.name} onChange={(v) => setForm({ ...form, name: v })} />
+              </div>
+              <div>
+                <div className="form-field-label">产品线</div>
+                <Input
+                  value={form.product_line ?? ''}
+                  onChange={(v) => setForm({ ...form, product_line: v })}
+                  placeholder="塑料制品"
+                />
+              </div>
+              <div>
+                <div className="form-field-label">分类</div>
+                <Input
+                  value={form.category ?? ''}
+                  onChange={(v) => setForm({ ...form, category: v })}
+                  placeholder="自行填写产品分类"
+                  maxLength={64}
+                />
+              </div>
+              <div className="full">
+                <div className="form-field-label">品牌</div>
+                <Input value={form.brand ?? ''} onChange={(v) => setForm({ ...form, brand: v })} />
+              </div>
+              <div className="full">
+                <div className="form-field-label">销售说明</div>
+                <TextArea
+                  rows={2}
+                  value={form.description ?? ''}
+                  onChange={(v) => setForm({ ...form, description: v })}
+                />
+              </div>
             </div>
-            <div style={{ flex: 1 }}>
-              <div style={{ marginBottom: 4 }}>分类</div>
-              <Input
-                value={form.category ?? ''}
-                onChange={(v) => setForm({ ...form, category: v })}
-                placeholder="自行填写产品分类"
-                maxLength={64}
-              />
-            </div>
-          </div>
-          <div>
-            <div style={{ marginBottom: 4 }}>品牌</div>
-            <Input value={form.brand ?? ''} onChange={(v) => setForm({ ...form, brand: v })} />
-          </div>
-          <div>
-            <div style={{ marginBottom: 4 }}>销售说明</div>
-            <Input
-              value={form.description ?? ''}
-              onChange={(v) => setForm({ ...form, description: v })}
-            />
-          </div>
+          </section>
         </div>
       </Modal>
 
