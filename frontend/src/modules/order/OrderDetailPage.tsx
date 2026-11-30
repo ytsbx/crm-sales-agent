@@ -367,7 +367,7 @@ export default function OrderDetailPage() {
   })
   // 同一标签页内按账号、订单、应收期恢复未确认的提交。
   const paymentStorageKey = (planId: number) => currentUser
-    ? `crm-payment-attempt:${currentUser.id}:${orderId}:${planId}`
+    ? `crm-payment-attempt:${currentUser?.id}:${orderId}:${planId}`
     : null
   const [paymentRetryRequired, setPaymentRetryRequired] = useState(false)
   // 跟单里程碑（模块⑤）：编辑弹窗状态

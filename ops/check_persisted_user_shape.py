@@ -110,10 +110,18 @@ def offender_lines(path: Path, changed: set[int] | None = None) -> list[tuple[in
         return []
 
     fields = "|".join(FIELDS)
+    user_root = r"(?:user|currentUser|authUser|me)"
     unsafe_vars: set[str] = set()
     for line in lines:
         code = line.split("//")[0]
-        m = re.search(rf"\b(?:const|let|var)\s+(\w+)\s*=\s*\w+\??\.({fields})\b", code)
+        # 只跟踪**从登录态对象本身**取出来的变量。
+        # 不能写成 `\w+\.name`：`const name = form.name.trim()` 是表单字段，
+        # 不是登录态字段；旧写法会把它当 unsafe 变量，进而把同文件所有
+        # `form.name.trim()` 都误报成用户对象字段。
+        m = re.search(
+            rf"\b(?:const|let|var)\s+(\w+)\s*=\s*{user_root}\??\.({fields})\b",
+            code,
+        )
         if m and not _safe_assignment(code, m.group(2)):
             unsafe_vars.add(m.group(1))
 
@@ -141,8 +149,10 @@ def offender_lines(path: Path, changed: set[int] | None = None) -> list[tuple[in
             continue
         # ② 没兜底的派生变量被调用（或当数组用）
         for name in sorted(unsafe_vars):
-            if re.search(rf"\b{re.escape(name)}\??\.\w+\(", code) or re.search(
-                rf"\b{re.escape(name)}\??\.length\b", code
+            # `(?<![\w.$])`：变量名前面不能是属性访问的 `.`，否则
+            # `form.name.trim()` 会命中派生变量 `name`。
+            if re.search(rf"(?<![\w.$]){re.escape(name)}\??\.\w+\(", code) or re.search(
+                rf"(?<![\w.$]){re.escape(name)}\??\.length\b", code
             ):
                 found.append((index, stripped))
                 break

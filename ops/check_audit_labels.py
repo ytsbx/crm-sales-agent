@@ -121,8 +121,12 @@ def backend_values(field: str) -> set[str]:
             call_name = func.id if isinstance(func, ast.Name) else (
                 func.attr if isinstance(func, ast.Attribute) else None
             )
+            call_path = ast.unparse(func)
             # 采集运行记录由集成日志接口读取，不进入审计页。
-            if call_name == 'IntegrationLog':
+            # `idempotency.reserve(... action=...)` 里的 action 是幂等键命名空间，
+            # 不是审计动作；否则 `AGENT_TURN_ACTION = "agent:stream-turn"`
+            # 会被当成「未译审计动作」误报。
+            if call_name == 'IntegrationLog' or call_path == 'idempotency.reserve':
                 continue
             if isinstance(value, ast.Constant) and isinstance(value.value, str):
                 pattern = r'[a-z_]+(?::[a-z_]+)?' if call_name == 'write_audit' else r'[a-z_]+'
