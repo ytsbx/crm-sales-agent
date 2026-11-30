@@ -837,8 +837,7 @@ export default function KnowledgePage() {
       {field.help_text && <small>{field.help_text}</small>}
       {field.id === 'customer_contact' && (
         <div style={{ marginTop: 4, fontSize: 12, color: 'var(--crm-text-3)' }}>
-          这里填写的真实名称只用于本次审批。询价仍关联到所选的 CRM 客户。
-          要修改档案名称，请到客户中心打开该客户，点「编辑客户」。
+          {editVisible && '在下方关联 CRM 客户可带入客户名称。'}这里的修改只用于本次审批。
         </div>
       )}
     </div>)}
@@ -886,8 +885,6 @@ export default function KnowledgePage() {
       customer: 'customer_contact', specification: 'product_model', delivery_time: 'delivery_date', notes: 'special_note',
     }
     switch (key) {
-      case 'customer':
-        return editable ? null : <div key={key}>{renderSubmissionFields(target, 'customer_contact')}</div>
       case 'instructions':
         return <div key={key}>{label}<div style={{ color: 'var(--crm-text-3)', whiteSpace: 'pre-line' }}>{field.hint}</div></div>
       case 'reporter':
@@ -1116,6 +1113,7 @@ export default function KnowledgePage() {
           {nativeFields && submissionOptions.data?.message && (
             <div className="inline-note" role="status">{submissionOptions.data.message}</div>
           )}
+          <div style={{ fontWeight: 600 }}>同序审批资料</div>
           {nativeFields ? renderNativeFields(editing, true) : <>
             <ApplicantIdentity prefill={submissionOptions.data?.prefill} />
             {renderEditPhotos()}
@@ -1135,8 +1133,14 @@ export default function KnowledgePage() {
                 placeholder="材质、工艺、尺寸、使用场景……"
               />
             </div>
+            <div>
+              <FormLabel required>预估订购数量</FormLabel>
+              <Input value={form.quantity} onChange={(value) => setForm({ ...form, quantity: value })} />
+            </div>
+            {renderSubmissionFields(editing, 'customer_contact')}
+            {renderSubmissionFields(editing)}
           </>}
-          {nativeFields && <div style={{ borderTop: '1px solid var(--crm-border)', paddingTop: 12, fontWeight: 600 }}>CRM 关联资料</div>}
+          <div style={{ borderTop: '1px solid var(--crm-border)', paddingTop: 12, fontWeight: 600 }}>CRM 补充资料（选填）</div>
           <div>
             <div style={{ marginBottom: 4 }}>CRM 关联客户（可选）</div>
             <RecordSearchSelect
@@ -1162,13 +1166,12 @@ export default function KnowledgePage() {
             />
             {!form.customer_id && !form.opportunity_id && (
               <div className="inline-note" style={{ margin: '8px 0 0' }}>
-                可以先送审。审批只挂在这条询价上，填写同序表单里的客户名称不会自动关联 CRM 客户档案。
+                关联后可从客户档案查看这条询价。留空也可以送审。
               </div>
             )}
           </div>
-          {renderSubmissionFields(editing, 'customer_contact')}
           <div>
-            <div style={{ marginBottom: 4 }}>关联商机（本次采购需求）</div>
+            <div style={{ marginBottom: 4 }}>关联商机（可选）</div>
             {/* 客户没选时这个框是灰的（判据没动）。灰着的时候外面包一层接点击：
                 点它就弹一句「先选客户，才能关联该客户的商机」，而不是毫无反应。 */}
             <div className="blocked-hint-click" onClick={notifyOpportunityBlocked} style={{ display: 'block' }}>
@@ -1201,24 +1204,14 @@ export default function KnowledgePage() {
               </div>
             )}
           </div>
-          <div style={{ display: 'flex', gap: 12 }}>
-            {!nativeFields && <div style={{ flex: 1 }}>
-              <FormLabel required>预估订购数量</FormLabel>
-              <Input value={form.quantity} onChange={(value) => setForm({ ...form, quantity: value })} />
-            </div>}
-            <div style={{ flex: 1 }}>
-              <div style={{ marginBottom: 4 }}>客户目标价（元/件）</div>
-              <Input
-                value={form.target_price}
-                onChange={(value) => setForm({ ...form, target_price: value })}
-              />
-            </div>
+          <div>
+            <div style={{ marginBottom: 4 }}>客户目标价（元/件，可选）</div>
+            <Input value={form.target_price} onChange={(value) => setForm({ ...form, target_price: value })} />
           </div>
           <div>
-            <div style={{ marginBottom: 4 }}>备注</div>
+            <div style={{ marginBottom: 4 }}>CRM 备注（可选）</div>
             <Input value={form.remark} onChange={(value) => setForm({ ...form, remark: value })} />
           </div>
-          {!nativeFields && renderSubmissionFields(editing)}
         </div>
       </Modal>
 
