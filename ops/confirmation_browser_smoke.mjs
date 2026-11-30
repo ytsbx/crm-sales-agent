@@ -586,7 +586,7 @@ try {
   const modalButton=(text)=>`${modalButtons}.find(b=>b.innerText.trim()===${JSON.stringify(text)})`
   await waitFor(`${picked}?.innerText.includes('已选 3 条任务')`)
   await evaluate(`${modalButton('确认完成')}.click()`)
-  await waitFor(`document.querySelector('.crm-batch-stat.is-done')?.innerText.includes('1') && document.querySelector('.crm-batch-stat.is-skip')?.innerText.includes('2')`)
+  await waitFor(`document.querySelector('.crm-batch-metric')?.innerText.includes('1') && document.querySelector('.crm-batch-metric.is-attention')?.innerText.includes('2')`)
   assert.deepEqual(batchBodies[1].task_ids,[7,17,18])
   assert.ok(await evaluate(`${picked}.innerText.includes('已选 1 条任务') && ${picked}.innerText.includes('第二页完成任务')`))
   assert.ok(await evaluate(`document.querySelector('section[aria-label="本次完成结果"]').innerText.includes('任务已取消')`))

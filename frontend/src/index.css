@@ -4645,48 +4645,32 @@ table:not(.semi-table) td {
 }
 
 
-/* ===== 批量完成弹窗：把"结果"排成一张结算单 =====
-   原来的样子：一条黄色 Banner、一串 13px 灰字、底下两个默认按钮 ——
-   信息都在，但"成了几条 / 卡住几条"要靠读句子才知道。现在先摆两个大数字，
-   再给一句为什么，最后才是逐条明细；按钮左边常驻一句"还差什么"，
-   没有"灰着但不说为什么"的按钮。 */
+/* ===== 批量完成弹窗：一条主线，最多两种强调色 =====
+   上一版把"数字卡、提示条、任务卡"都做成带底色的块，颜色一多就没有重点。
+   现在只留两层：顶部两个数字（跳过数用琥珀色点一下），下面一张扁平清单；
+   除了"待核对"的琥珀和主按钮的蓝，其余全部走中性色。 */
 .semi-modal-content:has(.crm-batch-head) {
   border-radius: 16px;
 }
 .semi-modal-header:has(.crm-batch-head) {
-  padding: 22px 24px 0;
+  padding: 22px 26px 0;
 }
 .semi-modal-body:has(.crm-batch-body) {
-  padding: 18px 24px 6px;
+  padding: 16px 26px 8px;
 }
 /* 自定义 footer 后 Semi 的默认下边距还在，会把按钮顶得离底边很远 */
 .semi-modal-content:has(.crm-batch-body) .semi-modal-footer {
   margin: 0 !important;
-  padding: 12px 24px 16px;
+  padding: 12px 26px 16px;
   border-top: 1px solid var(--crm-border);
 }
 
 .crm-batch-head {
   display: flex;
   align-items: center;
-  gap: 12px;
   width: 100%;
   min-width: 0;
 }
-.crm-batch-head-icon {
-  width: 36px;
-  height: 36px;
-  flex: none;
-  border-radius: 12px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--crm-primary-soft);
-  color: var(--crm-primary);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .9);
-}
-.crm-batch-head-icon.is-warn { background: #fff1e7; color: #c2410c; }
-.crm-batch-head-icon.is-done { background: #e9f9ee; color: #0e9f3c; }
 .crm-batch-head-text { min-width: 0; }
 .crm-batch-head-title {
   font-size: 17px;
@@ -4699,22 +4683,11 @@ table:not(.semi-table) td {
   font-size: 12.5px;
   color: var(--crm-text-3);
 }
-.crm-batch-head-pill {
-  flex: none;
-  padding: 4px 10px;
-  border-radius: var(--crm-radius-pill);
-  background: var(--crm-surface-low);
-  color: var(--crm-text-3);
-  font-size: 12px;
-  letter-spacing: .2px;
-}
-/* header 右侧：条数胶囊 + 自己补的关闭按钮（Semi 的关闭键会被自定义 header 顶掉） */
 .crm-batch-head-right {
   margin-left: auto;
   flex: none;
   display: flex;
   align-items: center;
-  gap: 8px;
 }
 .crm-batch-close {
   width: 28px;
@@ -4735,120 +4708,73 @@ table:not(.semi-table) td {
 
 .crm-batch-body { display: flex; flex-direction: column; }
 
-/* 两个大数字并排：绿=完成，橙=卡住。数字用等宽数字，位数变化时不抖 */
-.crm-batch-stats {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-.crm-batch-stat {
+/* 数字只占一行，不加边框和底色；跳过数用琥珀色把视线引到待处理的那几条 */
+.crm-batch-summary {
   display: flex;
-  align-items: baseline;
-  gap: 7px;
-  padding: 12px 14px;
-  border-radius: 12px;
-  border: 1px solid var(--crm-border);
-  background: var(--crm-surface-low);
+  align-items: center;
+  gap: 18px;
+  padding: 2px 0 14px;
+  border-bottom: 1px solid var(--crm-border);
 }
-.crm-batch-stat.is-done { background: #f2fbf5; border-color: #cbedd7; }
-.crm-batch-stat.is-skip { background: #fff8f2; border-color: #f8dcc6; }
-.crm-batch-stat-num {
+.crm-batch-metric { display: flex; align-items: baseline; gap: 7px; }
+.crm-batch-metric-num {
   font-size: 26px;
-  font-weight: 700;
+  font-weight: 650;
   line-height: 1;
   letter-spacing: -.02em;
   font-variant-numeric: tabular-nums;
   color: var(--crm-text);
 }
-.crm-batch-stat.is-done .crm-batch-stat-num { color: #0b8a33; }
-.crm-batch-stat.is-skip .crm-batch-stat-num { color: #b45309; }
-.crm-batch-stat-label { font-size: 13px; color: var(--crm-text-2); }
-.crm-batch-stat.is-done .crm-batch-stat-label { color: #18794e; }
-.crm-batch-stat.is-skip .crm-batch-stat-label { color: #9a4a0b; }
+.crm-batch-metric-label { font-size: 13px; color: var(--crm-text-2); }
+.crm-batch-metric.is-attention .crm-batch-metric-num { color: #b45309; }
+.crm-batch-summary-divider { width: 1px; height: 24px; background: var(--crm-border); }
 
-/* 为什么被跳过：一句人话，不用系统口吻；信息语气平和时退回蓝灰 */
-.crm-batch-note {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  margin-top: 10px;
-  padding: 9px 12px;
-  border-radius: 10px;
-  background: #fff8f2;
-  border: 1px solid #f8dcc6;
-  color: #8a3e0b;
+/* 为什么被跳过：只留一句正文，不再套一层黄色提示条 */
+.crm-batch-guide {
+  margin: 11px 0 0;
   font-size: 13px;
-  line-height: 1.7;
-}
-.crm-batch-note.is-calm {
-  background: #f5f8ff;
-  border-color: #dce7fb;
+  line-height: 1.75;
   color: var(--crm-text-2);
 }
-.crm-batch-note.is-ok {
-  background: #f2fbf5;
-  border-color: #cbedd7;
-  color: #18794e;
-}
-.crm-batch-note-icon {
-  flex: none;
-  width: 16px;
-  height: 16px;
-  margin-top: 2px;
-  border-radius: 50%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: #f59e0b;
-  color: #fff;
-  font-size: 11px;
-  font-weight: 800;
-  line-height: 1;
-}
-.crm-batch-note-icon.is-ok { background: #16a34a; font-size: 10px; }
 
 .crm-batch-section-title {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin: 16px 0 8px;
-  font-size: 13px;
+  margin: 16px 0 7px;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--crm-text-2);
 }
 .crm-batch-section-title span { color: var(--crm-text-3); font-weight: 500; }
 
-/* 跳过明细：一条一张小卡，橙色圆点代替项目符号，长标题单行省略 */
+/* 另有被跳过、但没保留勾选的任务：扁平列表 + 分隔线，不另起卡片 */
 .crm-batch-skips {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
   max-height: 22vh;
   overflow: auto;
 }
 .crm-batch-skip {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  border: 1px solid var(--crm-border);
-  background: #fff;
+  gap: 9px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--crm-border);
 }
+.crm-batch-skip:last-child { border-bottom: none; }
 .crm-batch-skip-dot {
   flex: none;
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
   margin-top: 7px;
   border-radius: 50%;
-  background: #f59e0b;
+  background: #b45309;
 }
 .crm-batch-skip-main { min-width: 0; }
 .crm-batch-skip-title {
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--crm-text);
   overflow: hidden;
@@ -4877,20 +4803,16 @@ table:not(.semi-table) td {
   color: var(--crm-text);
   font-variant-numeric: tabular-nums;
 }
-.crm-batch-picked-hint { font-weight: 400; color: #b45309; }
 
-/* 逐条任务：白卡 + 细边，待核对描橙边、核对过描绿边，
-   边框颜色就是"这条还能不能直接确认"的状态，不用另起一列 */
+/* 逐条任务合成一张清单：一个外框、行间一条细线，不再每条一个卡片 */
 .crm-batch-rows {
   list-style: none;
   margin: 8px 0 0;
-  padding: 0 2px 0 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  /* 5 条左右别出滚动条：原来 32vh 只够 4 行半，第 5 条被页脚切掉半截，
-     看着像"没加载完"。真正的大批量（几十上百条）再在这里滚。 */
-  max-height: min(48vh, 480px);
+  padding: 0 14px;
+  border: 1px solid var(--crm-border);
+  border-radius: 12px;
+  background: #fff;
+  max-height: min(46vh, 460px);
   overflow-y: auto;
 }
 .crm-batch-row {
@@ -4898,15 +4820,12 @@ table:not(.semi-table) td {
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  border: 1px solid var(--crm-border);
-  background: #fff;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--crm-border);
 }
-.crm-batch-row.is-review { border-color: #f6d9c2; background: #fffcf9; }
-.crm-batch-row.is-checked { border-color: #cfebd9; background: #fafefb; }
+.crm-batch-row:last-child { border-bottom: none; }
 .crm-batch-row-main { flex: 1; min-width: 0; }
-.crm-batch-row-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.crm-batch-row-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .crm-batch-row-name {
   font-size: 13.5px;
   font-weight: 600;
@@ -4915,15 +4834,24 @@ table:not(.semi-table) td {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.crm-batch-badge {
+/* 状态只用一枚小圆点 + 一行字，不做彩色胶囊 */
+.crm-batch-flag {
   flex: none;
-  padding: 1px 7px;
-  border-radius: var(--crm-radius-pill);
-  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
   font-weight: 600;
 }
-.crm-batch-badge.is-warn { background: #fff1e6; color: #b45309; }
-.crm-batch-badge.is-ok { background: #e9f9ee; color: #0e8f37; }
+.crm-batch-flag::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.crm-batch-flag.is-warn { color: #b45309; }
+.crm-batch-flag.is-ok { color: #0e8f37; }
 .crm-batch-row-meta {
   margin-top: 3px;
   font-size: 12px;
@@ -4932,15 +4860,15 @@ table:not(.semi-table) td {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* 跳过原因直接写在这条任务下面：不再上面列一遍"跳过明细"、下面再列一遍同样的两条 */
-.crm-batch-row-reason { margin-top: 3px; font-size: 12px; color: #b45309; }
 .crm-batch-row-actions { flex: none; display: flex; align-items: center; gap: 2px; }
+/* 次要动作（清空、取消勾选）压成灰字：弹窗里只让"查看最新任务"和主按钮带蓝 */
+.semi-button.crm-batch-quiet.semi-button-tertiary { color: var(--crm-text-2) !important; }
+.semi-button.crm-batch-quiet.semi-button-tertiary:hover { color: var(--crm-text) !important; }
 .crm-batch-empty { margin: 10px 0 0; font-size: 13px; color: var(--crm-text-3); }
 
-/* 页脚：左边一句"还差什么"，右边按钮。提示用橙色只在真的挡路时出现 */
+/* 页脚：左边一句"还差什么"，右边按钮；提示保持灰色，不再和上面的状态抢颜色 */
 .crm-batch-foot { display: flex; align-items: center; gap: 12px; width: 100%; }
 .crm-batch-foot-hint { font-size: 12.5px; color: var(--crm-text-3); }
-.crm-batch-foot-hint.is-warn { color: #b45309; }
 .crm-batch-foot-actions { margin-left: auto; display: flex; gap: 8px; }
 
 .crm-batch-alert { margin: 10px 0 0; font-size: 13px; color: var(--crm-error); }

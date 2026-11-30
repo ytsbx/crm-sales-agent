@@ -299,7 +299,6 @@ export default function TaskListPage() {
   // 被跳过但**没有保留勾选**的（已终结、没权限等）：这些人不在下面的待核对列表里，
   // 得单独列一下，否则用户只知道"跳过 2 条"却不知道另外几条去哪了。
   const otherSkipped = batchOutcome?.skipped.filter((row) => !selected[row.task_id]) ?? []
-  const skippedReasonOf = (id: number) => batchOutcome?.skipped.find((row) => row.task_id === id)?.reason
   const batchConfirmDisabled = batchNeedsReview || selectedIds.length === 0 || selectedIds.length > 200
   // 待核对/已核对：结果弹窗里一眼看清哪几条卡住、哪几条已经看过最新内容。
   // 文案只描述状态，不重复后端给的跳过原因（原因在上面的明细里逐条列）。
@@ -310,10 +309,9 @@ export default function TaskListPage() {
           {/* 数字包在自己的 span 里，整句仍然是连续文本（innerText 不会在 flex 子项之间插换行），
               冒烟测试和读屏都按"已选 2 条任务"这一句来认。 */}
           <span>已选 <strong>{selectedIds.length}</strong> 条任务</span>
-          {batchNeedsReview && <span className="crm-batch-picked-hint">逐条核对后再确认</span>}
         </div>
         {selectedIds.length > 0 && (
-          <Button size="small" theme="borderless" disabled={batchPending} onClick={clearSelection}>清空已选</Button>
+          <Button size="small" type="tertiary" className="crm-batch-quiet" disabled={batchPending} onClick={clearSelection}>清空已选</Button>
         )}
       </div>
       {selectedIds.length === 0 ? (
@@ -325,26 +323,22 @@ export default function TaskListPage() {
               <div className="crm-batch-row-main">
                 <div className="crm-batch-row-title">
                   <span className="crm-batch-row-name" title={task.title}>{task.title}</span>
-                  {task.needsReview && <span className="crm-batch-badge is-warn">待核对</span>}
-                  {task.latest && <span className="crm-batch-badge is-ok">已核对最新</span>}
+                  {task.needsReview && <span className="crm-batch-flag is-warn">待核对</span>}
+                  {task.latest && <span className="crm-batch-flag is-ok">已核对最新</span>}
                 </div>
                 {task.latest ? (
                   <div className="crm-batch-row-meta" title={`负责人 ${task.latest.owner_name || '未分配'} · 截止 ${task.latest.due_at ? formatBeijingTime(task.latest.due_at) : '未设置'}`}>
-                    {task.latest.status_label} · 负责人 {task.latest.owner_name || '未分配'} · 截止 {task.latest.due_at ? formatBeijingTime(task.latest.due_at) : '未设置'} · {task.latest.priority_label}
+                    任务编号 {task.id} · {task.latest.status_label} · 负责人 {task.latest.owner_name || '未分配'} · 截止 {task.latest.due_at ? compactDue(task.latest.due_at) : '未设置'} · {task.latest.priority_label}
                   </div>
                 ) : (
                   <div className="crm-batch-row-meta">
                     {[
                       task.customer_name,
                       `任务编号 ${task.id}`,
-                      task.status_label,
                       task.due_at ? `截止 ${compactDue(task.due_at)}` : '未设截止',
                       task.priority_label,
                     ].filter(Boolean).join(' · ')}
                   </div>
-                )}
-                {task.needsReview && skippedReasonOf(task.id) && (
-                  <div className="crm-batch-row-reason">{skippedReasonOf(task.id)}</div>
                 )}
               </div>
               <div className="crm-batch-row-actions">
@@ -352,7 +346,7 @@ export default function TaskListPage() {
                   <Button size="small" theme="borderless" type="primary" disabled={batchPending}
                     onClick={() => reviewMutation.mutate(task.id)}>查看最新任务</Button>
                 )}
-                <Button size="small" theme="borderless" disabled={batchPending}
+                <Button size="small" type="tertiary" className="crm-batch-quiet" disabled={batchPending}
                   aria-label={`取消勾选任务 ${task.title}`} onClick={() => removeSelected(task.id)}>取消勾选</Button>
               </div>
             </li>
@@ -718,31 +712,18 @@ export default function TaskListPage() {
       </SectionCard>
 
       <Modal
-        width={600}
+        width={620}
         style={{ maxWidth: 'calc(100vw - 48px)' }}
         className="crm-batch-modal"
         visible={batchCompleteVisible && !handover}
         onCancel={() => { if (!batchPending) setBatchCompleteVisible(false) }}
         header={
           <div className="crm-batch-head">
-            <span className={`crm-batch-head-icon${batchOutcome ? (batchNeedsReview ? ' is-warn' : ' is-done') : ''}`} aria-hidden>
-              {batchOutcome && batchNeedsReview ? (
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M12 8.2v4.6" /><circle cx="12" cy="16.4" r=".7" fill="currentColor" stroke="none" />
-                  <path d="M10.3 3.9 2.7 17.2a2 2 0 0 0 1.7 3h15.2a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
-                </svg>
-              ) : (
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="m5 12.5 4.5 4.5L19 7" />
-                </svg>
-              )}
-            </span>
             <div className="crm-batch-head-text">
               <div className="crm-batch-head-title">{batchOutcome ? '批量完成结果' : `确认完成选中的 ${selectedIds.length} 条任务？`}</div>
               <div className="crm-batch-head-sub">{batchOutcome ? '成功的已生效，被跳过的不受影响' : '确认后立即生效，不能撤回'}</div>
             </div>
             <div className="crm-batch-head-right">
-              {batchOutcome && <span className="crm-batch-head-pill">本次 {batchOutcome.done + batchOutcome.skipped.length} 条</span>}
               {/* 自定义 header 会顶掉 Semi 自带的关闭按钮，这里补一个；
                   忙的时候（正在提交/核对）不给关，避免请求飞出去窗口没了 */}
               <button type="button" className="crm-batch-close" aria-label="关闭"
@@ -756,7 +737,7 @@ export default function TaskListPage() {
         }
         footer={
           <div className="crm-batch-foot">
-            <span className={`crm-batch-foot-hint${needsReviewCount > 0 ? ' is-warn' : ''}`}>
+            <span className="crm-batch-foot-hint">
               {needsReviewCount > 0
                 ? `还有 ${needsReviewCount} 条待核对：查看最新任务后才能确认`
                 : batchOutcome
@@ -780,29 +761,26 @@ export default function TaskListPage() {
         <div className="crm-batch-body">
           {batchOutcome && (
             <section aria-label="本次完成结果" className="crm-batch-result">
-              <div className="crm-batch-stats">
-                <div className="crm-batch-stat is-done">
-                  <span className="crm-batch-stat-num">{batchOutcome.done}</span>
-                  <span className="crm-batch-stat-label">条已完成</span>
+              {/* 只留两个数字，不铺色块：完成数保持正文色，跳过的数字用琥珀色点一下，
+                  剩下的注意力全部交给下面"待核对"的那几条任务。 */}
+              <div className="crm-batch-summary">
+                <div className="crm-batch-metric">
+                  <span className="crm-batch-metric-num">{batchOutcome.done}</span>
+                  <span className="crm-batch-metric-label">条已完成</span>
                 </div>
-                <div className="crm-batch-stat is-skip">
-                  <span className="crm-batch-stat-num">{batchOutcome.skipped.length}</span>
-                  <span className="crm-batch-stat-label">{batchNeedsReview ? '条被跳过，待核对' : '条被跳过'}</span>
+                <span className="crm-batch-summary-divider" aria-hidden />
+                <div className={`crm-batch-metric${batchNeedsReview ? ' is-attention' : ''}`}>
+                  <span className="crm-batch-metric-num">{batchOutcome.skipped.length}</span>
+                  <span className="crm-batch-metric-label">条被跳过</span>
                 </div>
               </div>
-              {batchNeedsReview ? (
-                <div className="crm-batch-note">
-                  <span className="crm-batch-note-icon" aria-hidden>!</span>
-                  <span>{needsReviewCount === batchOutcome.skipped.length ? '被跳过的任务' : `还有 ${needsReviewCount} 条`}在你勾选后又被改过，已经不是刚才看到的那一版。先点「查看最新任务」核对，再决定要不要完成。</span>
-                </div>
-              ) : selectedIds.length > 0 ? (
-                <div className="crm-batch-note is-ok">
-                  <span className="crm-batch-note-icon is-ok" aria-hidden>✓</span>
-                  <span>最新内容已核对完，确认后会按现在这一版完成。</span>
-                </div>
-              ) : (
-                <div className="crm-batch-note is-calm">本次没有需要继续处理的任务，可以关闭这个窗口。</div>
-              )}
+              <p className="crm-batch-guide">
+                {batchNeedsReview
+                  ? `${needsReviewCount === batchOutcome.skipped.length ? '被跳过的任务' : `还有 ${needsReviewCount} 条任务`}在你勾选后被改过，先核对最新内容，再决定是否完成。`
+                  : selectedIds.length > 0
+                    ? '最新内容已核对完，确认后按现在这一版完成。'
+                    : '本次没有需要继续处理的任务。'}
+              </p>
               {otherSkipped.length > 0 && (
                 <>
                   <div className="crm-batch-section-title">另有 {otherSkipped.length} 条被跳过<span>未保留勾选</span></div>
