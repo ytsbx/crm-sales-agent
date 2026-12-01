@@ -1,3 +1,14 @@
+## 2026-12-01 权限内报价的确认状态
+
+- 权限内报价确认后，后端使用 approved 状态且不创建审批实例。此前详情版本标签和锁定提示都写成「审批通过」。
+- 根据版本的 approval_required 区分「已确认（无需审批）」与「审批通过」，同步调整确认反馈、PDF 下载提示和补运费提示。业务状态与权限判据沿用原逻辑。
+- TypeScript 检查、26 项报价待办单测和待办源码检查通过。尚未部署。
+
+## 2026-12-01 报价发送提示
+
+- 报价详情和登记弹窗统一引导「将本版报价发给客户后，登记已发送」。登记弹窗将 PDF 下载说明为按需使用，审批中和审批通过提示同步调整。
+- 报价待办单测 26 项通过，页面待办源码检查通过。尚未部署。
+
 ## 2026-12-01 生产 logo 破图（已恢复）
 
 - 主人截图反馈生产页面左上角 logo 变成浏览器破图占位。确认资源地址是 `/tianchu-logo.svg`，被侧栏 `AppLayout.tsx` 与登录页 `LoginPage.tsx` 共用。
@@ -7735,3 +7746,10 @@
 - 提交与发布：分支 `release/quote-items-design-20261201`，最终提交 `cec019f57493098410dcebb0ab953c1db47c4c95`，已推 GitHub。发布包 `/tmp/crm-release-quote-cec019f5.tar.gz`，SHA256 `bbc3bb34ac693c000ae9fb1e030691252d034236ec844297fc578f5ccbd7f25b`，`migration_change=false`。生产发布返回 `status=verified`，回滚备份 `/opt/crm-sales-agent/backup/unified-cec019f57493-j41egrhu`。
 - 生产核对：`DEPLOYED_COMMIT`、`WEB_DEPLOYED_COMMIT` 均为 `cec019f5…`，`/health` 数据库 ok，入口 `assets/index-CgIpeoF1.js` / `assets/index-BZoftSN8.css`，CSS 已包含 `.qie-add-button`。生产源码已同步为 `cec019f5`，同步前备份 `/opt/crm-sales-agent/backup/frontend-src-before-quote-cec019f5-20261201-145635`。
 - 残余验证：后台内置浏览器的弹窗过渡会停在透明初始态，浮层内的下拉切换未完成端到端点击；本次只改样式和 JSX 结构，Select/Input 的 onChange 逻辑未动，桌面与窄屏布局已用静态预览核对。
+
+## 2026-12-01 报价操作排视觉整理（本地工作区，未部署）
+
+- 反馈截图里「提交审批 / 新建版本 / 下载报价 PDF」三种操作高度、底色和基线不一致：主操作是描边按钮，次操作是浅色块，下载按钮是文字但下面挂一行审批提示，整排被提示词撑歪。
+- 处理：`GuardedButton` 的 `hintBelow` 让下载按钮留在操作排内、禁用原因落到整行下面；`.quote-actions` 统一按钮高度 34px、圆角和垂直对齐；次操作保持无底文字；禁用下载改灰字，不再用主色伪装成可点。
+- 文件：`frontend/src/modules/quote/QuoteDetailPage.tsx`（PDF 按钮 `hintBelow`）、`frontend/src/index.css`（`.quote-actions` 对齐、禁用态、提示落行）。`pnpm exec tsc -b` 和 `pnpm run build` 通过；桌面预览归档为 `docs/screenshots/20261201-报价操作排-桌面.png`。
+- 未部署：生产当前报价页仍是旧版「下载 PDF」按钮，截图对应的「下载报价 PDF + GuardedButton」结构只存在于本地最新报价页；该文件同时混有其他会话未提交改动，因此没有把整文件打进生产发布，避免夹带无关业务改动。
