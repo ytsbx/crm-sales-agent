@@ -340,7 +340,7 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
         const hasUnreceived = Number(unpaid) > 0
         const deliveryCompleted = record.status === 'completed'
         return (
-          <div style={{ display: 'grid', gap: 2, justifyItems: 'start' }}>
+          <div style={{ display: 'grid', gap: 2, justifyItems: 'center', textAlign: 'center' }}>
             <StatusDot label={deliveryCompleted ? '交付已完成' : value} tone={ORDER_TONE[record.status] ?? 'grey'} />
             {deliveryCompleted && (
               <span
