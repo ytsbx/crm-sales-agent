@@ -88,11 +88,22 @@ _token_locks: dict[str, asyncio.Lock] = {}
 
 
 class ExternalContactBatch(list[dict[str, Any]]):
-    """兼容列表调用方，并携带未能完整拉取的成员错误。"""
+    """兼容列表调用方，并携带未能完整拉取的成员错误。
 
-    def __init__(self, rows: list[dict[str, Any]], errors: list[str]) -> None:
+    `empty_members` 是企微明确返回“没有外部联系人”的成员，不是失败；
+    单独记录，避免把正常的空成员算成同步失败。
+    """
+
+    def __init__(
+        self,
+        rows: list[dict[str, Any]],
+        errors: list[str],
+        *,
+        empty_members: list[str] | None = None,
+    ) -> None:
         super().__init__(rows)
         self.errors = errors
+        self.empty_members = empty_members or []
 
 
 class WeComClient:
@@ -355,6 +366,7 @@ class WeComClient:
         results: list[dict[str, Any]] = []
         seen: set[str] = set()
         member_errors: list[str] = []
+        empty_members: list[str] = []
         last_error: WeComError | None = None
         for userid in await self.get_follow_user_ids():
             cursor = ""
@@ -368,15 +380,15 @@ class WeComClient:
                     if rows:
                         for row in rows:
                             contact = row.get("external_contact", {}) or {}
-                            external_userid = contact.get("external_userid")
-                            if not external_userid or str(external_userid) in seen:
+                            external_userid = str(contact.get("external_userid") or "")
+                            if not external_userid or external_userid in seen:
                                 continue
                             # list 接口只给 external_userid 和少量字段，详情要单独拉
-                            detail = await self.get_external_contact(str(external_userid))
+                            detail = await self.get_external_contact(external_userid)
                             merged = {**contact, **detail}
                             merged.setdefault("follow_user", row.get("follow_info") or {})
                             results.append(merged)
-                            seen.add(str(external_userid))
+                            seen.add(external_userid)
                     else:
                         for raw_id in payload.get("external_userid") or []:
                             external_userid = str(raw_id or "")
@@ -392,14 +404,24 @@ class WeComClient:
                 else:
                     raise WeComError(-1, "客户列表分页超过安全上限", "externalcontact/list")
             except WeComError as error:
-                # 84061（成员未开通客户联系）等单个成员的配置问题：跳过该成员
-                # 继续同步其他人，不让一个人把整轮同步炸掉
+                # externalcontact/list 的 84061 不是“没权限”，而是这个成员名下
+                # 没有外部联系人。企微对空列表返回错误码而不是空数组；把它当失败
+                # 会让每个没有客户的同事都变成一条失败记录（生产曾一次报 82 条）。
+                if error.errcode == 84061 and error.api == "externalcontact/list":
+                    empty_members.append(userid)
+                    continue
+                # 其他错误（60020 IP 白名单、60011 权限、限流等）仍如实记录，
+                # 跳过该成员继续同步其他人，不让一个人把整轮同步炸掉。
                 member_errors.append(f"{userid}: {error.errcode}"[:120])
                 last_error = error
         if not results and member_errors:
             # 一个成员都没拉到时把失败原因抛出去，让同步任务如实记录"为什么是 0"
             raise last_error  # type: ignore[misc]
-        return ExternalContactBatch(results, member_errors)
+        return ExternalContactBatch(
+            results,
+            member_errors,
+            empty_members=empty_members,
+        )
 
     # ---- 离职继承（PRD §8.4）---------------------------------------------
 
