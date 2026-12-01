@@ -73,10 +73,20 @@ def _decimal(value: Any) -> Decimal:
     return Decimal(str(value))
 
 
+def _group_number_text(text: str) -> str:
+    """给整数部分加千分位，小数部分原样保留（不四舍五入单价精度）。"""
+    sign = ""
+    if text.startswith("-"):
+        sign, text = "-", text[1:]
+    integer, dot, fraction = text.partition(".")
+    grouped = f"{int(integer or '0'):,}"
+    return f"{sign}{grouped}{dot}{fraction}"
+
+
 def _money(value: Any) -> str:
     amount = _decimal(value)
     sign = "-" if amount < 0 else ""
-    return f"{sign}¥{abs(amount):.2f}"
+    return f"{sign}¥{abs(amount):,.2f}"
 
 
 def _html(value: Any) -> str:
@@ -89,6 +99,7 @@ def _quantity_text(item: dict[str, Any]) -> str:
     text = format(quantity, "f")
     if "." in text:
         text = text.rstrip("0").rstrip(".")
+    text = _group_number_text(text)
     unit = str(item.get("unit") or "").strip()
     return f"{text} {unit}" if unit else text
 
@@ -284,7 +295,7 @@ def render_quote_pdf(data: dict[str, Any]) -> bytes:
                 # 单价保留实际成交精度、末尾不补零（第二轮审查 P2，2026-10-12）：
                 # 截成两位会让“单价 × 数量”对不上金额那一栏。
                 format_unit_price(item.get("quoted_price", 0)),
-                f"{_decimal(item.get('amount', 0)):.2f}",
+                f"{_decimal(item.get('amount', 0)):,.2f}",
             ]
         )
     item_widths = [10 * mm, 55 * mm, 43 * mm, 18 * mm, 24 * mm, 24 * mm]
