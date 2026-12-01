@@ -7714,3 +7714,8 @@
 - 浏览器验收：左侧出现「资料库」，资料库页面显示空态；`/api/v1/library/materials` 请求成功、无控制台错误；工作台新版结构正常；AI 页面实际提问「我有哪些客户需要尽快跟进？」返回完整结论、加粗分组、编号列表，`/api/v1/agent/sessions` 与 SSE 请求均成功，控制台无错误。
 - 测试：发布工具 26 项单元测试通过；资料库与 AI 安全定向 42 项通过；后端全量 `pytest -q` 退出码 0（输出仅有既有 SQLAlchemy 异步告警）。前端 TypeScript + Vite 构建随发布包通过。
 - 边界：本次没有新增数据库迁移，数据库仍停在 `6e92ad1c7b45`；资料库复用 `contract_templates`，所以无需建表。若后续新增迁移，仍须走 `--allow-migration-change` 并另行提供数据库备份。
+
+## 2026-12-01 完整发布后的生产前端源码同步
+
+- 完整发布只替换 `web-dist`，不会自动更新服务器残留的 `frontend/src`。为避免以后在服务器重建时又回到 10 月旧源码，已将 `7c3dada7` 的 `frontend` 源码、`package.json`、`pnpm-lock.yaml` 同步到 `/opt/crm-sales-agent/app/frontend`；保留 `node_modules` 和 `dist`。
+- 同步前备份：`/opt/crm-sales-agent/backup/frontend-src-before-full-7c3dada7-20261201-144144`。同步后 `src` 与 `public` 共 188 个文件，`LibraryPage.tsx`、`app/router.tsx` 和 `package.json` 已与发布提交一致；`node_modules` 存在。该操作不改变正在运行的前端 `web-dist`，也不重启服务。
