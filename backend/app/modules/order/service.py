@@ -308,6 +308,7 @@ async def create_order_from_quote(
                 select(OpportunityItem.delivery_date)
                 .where(
                     OpportunityItem.opportunity_id == quote.opportunity_id,
+                    OpportunityItem.archived_at.is_(None),
                     OpportunityItem.delivery_date.is_not(None),
                 )
                 .order_by(OpportunityItem.delivery_date.asc())

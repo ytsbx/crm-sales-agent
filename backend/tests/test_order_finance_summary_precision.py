@@ -17,7 +17,7 @@ def test_summary_exact_amounts_from_decimal(monkeypatch, text):
         amount = Decimal(text)
         plans = [] if not amount else [SimpleNamespace(id=1,amount=amount,status='paid',due_date=today_business()+timedelta(days=1))]
         session = AsyncMock()
-        session.get.return_value = SimpleNamespace(total_amount=amount)
+        session.get.return_value = SimpleNamespace(total_amount=amount, status="pending")
         plan_result = Mock()
         plan_result.scalars.return_value.all.return_value = plans
         received_result, pending_result = Mock(), Mock()

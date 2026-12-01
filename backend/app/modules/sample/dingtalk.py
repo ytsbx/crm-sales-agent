@@ -1,9 +1,9 @@
-"""打样两条钉钉路径：独立发单 / 关联原询价；外部实例统一复用 OA 防重状态机。"""
+"""打样同序审批表单、提交和历史记录。"""
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field, PositiveInt
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -82,17 +82,22 @@ async def template(session, *, for_display=False, self_oa_only=False):
 
 
 async def inquiry_candidates(session,user,sample):
-    from app.modules.inquiry.service import get_visible_or_404
-    if not user.has('quote:view'):return []
     ids=set((await session.scalars(select(SampleItem.inquiry_id).where(SampleItem.sample_request_id==sample.id,
                                                                                SampleItem.inquiry_id.is_not(None)))).all())
     context=sample.source_context or {}
     if context.get('type')=='inquiry' and context.get('id'):ids.add(context['id'])
+    return await selected_inquiry_candidates(session,user,ids,sample.customer_id)
+
+
+async def selected_inquiry_candidates(session, user, ids, customer_id):
+    from app.modules.inquiry.service import get_visible_or_404
+    if not user.has('quote:view'):
+        return []
     result=[]
     for inquiry_id in sorted(ids):
         try:inquiry=await get_visible_or_404(session,user,inquiry_id)
         except AppError:continue
-        if inquiry.customer_id not in (None,sample.customer_id):continue
+        if inquiry.customer_id not in (None,customer_id):continue
         rows=(await session.scalars(select(OaInstance).where(OaInstance.inquiry_id==inquiry_id,
                  OaInstance.inquiry_version==inquiry.version,OaInstance.oa_type=='inquiry',
                  OaInstance.instance_id.is_not(None),
@@ -174,12 +179,7 @@ def _serialize_linked_inquiry_status(row: OaInstance) -> dict:
     }
 
 
-@router.get('/samples/{sample_id}/dingtalk')
-async def detail(sample_id:int,user:CurrentUser=Depends(require_permission('sample:manage')),session:AsyncSession=Depends(get_db)):
-    sample=await service.get_visible_or_404(session,user,sample_id)
-    item_count=len((await session.scalars(select(SampleItem.id).where(SampleItem.sample_request_id==sample.id))).all())
-    meta=metadata(sample)
-    self_oa_only=bool(meta.get('requires_self_oa'))
+async def display_options(session, user, *, self_oa_only=False):
     try:
         if self_oa_available() and settings.oa_sample_template_code.strip() == oa_sample.SOURCE_CODE:
             from app.modules.user.model import User
@@ -198,13 +198,48 @@ async def detail(sample_id:int,user:CurrentUser=Depends(require_permission('samp
                              'department': await _department_name(session, account)
                              if getattr(account, 'department_id', None) else ''},
                  'template_error':error.message}
+    return options
+
+
+@router.get('/sample-oa/new-form')
+async def new_sample_oa_form(
+    user: CurrentUser = Depends(require_permission('sample:manage')),
+    session: AsyncSession = Depends(get_db),
+):
+    return ok({**(await display_options(session, user)), 'draft': {}, 'detail_files': [],
+               'candidates': [], 'records': [], 'item_count': 0})
+
+
+@router.get('/sample-oa/inquiry-candidates')
+async def new_sample_inquiry_candidates(
+    customer_id: PositiveInt,
+    inquiry_ids: list[PositiveInt] = Query(max_length=200),
+    user: CurrentUser = Depends(require_permission('sample:manage')),
+    session: AsyncSession = Depends(get_db),
+):
+    from app.modules.customer.service import get_visible_customer
+
+    await get_visible_customer(session, user, customer_id)
+    return ok(await selected_inquiry_candidates(session,user,set(inquiry_ids),customer_id))
+
+
+@router.get('/samples/{sample_id}/dingtalk')
+async def detail(sample_id:int,user:CurrentUser=Depends(require_permission('sample:manage')),session:AsyncSession=Depends(get_db)):
+    sample=await service.get_visible_or_404(session,user,sample_id)
+    item_count=len((await session.scalars(select(SampleItem.id).where(SampleItem.sample_request_id==sample.id))).all())
+    meta=metadata(sample)
+    self_oa_only=bool(meta.get('requires_self_oa'))
+    options = await display_options(session, user, self_oa_only=self_oa_only)
     records=[]
+    snapshot_row = None
     if meta.get('source_oa_id') and meta.get('submitted'):
         # 关联记录必须仍通过原询价的数据范围，不能用 sample:view 绕过 quote:view。
         candidates=await inquiry_candidates(session,user,sample)
         if meta['source_oa_id'] in {r['id'] for r in candidates}:
             row=await session.get(OaInstance,meta['source_oa_id'])
-            if row:records=[oa.serialize(row)]
+            if row is not None:
+                records = [oa.serialize(row)]
+                snapshot_row = row
         elif not user.has('quote:view'):
             # 转交后接手人只有打样权限：允许看原审批**状态**（否则样品卡在哪一步都不知道），
             # 但只给状态，不给询价明细/金额/操作。
@@ -215,8 +250,13 @@ async def detail(sample_id:int,user:CurrentUser=Depends(require_permission('samp
                 if inquiry is None or inquiry.customer_id in (None,sample.customer_id):
                     records=[_serialize_linked_inquiry_status(row)]
     else:
-        records=[oa.serialize(row) for row in (await session.scalars(select(OaInstance).where(
-            OaInstance.inquiry_id==sample.id,OaInstance.inquiry_version==int(sample.version or 1),OaInstance.oa_type=='sample').order_by(OaInstance.id.desc()))).all()]
+        rows = (await session.scalars(select(OaInstance).where(
+            OaInstance.inquiry_id == sample.id,
+            OaInstance.inquiry_version == int(sample.version or 1),
+            OaInstance.oa_type == 'sample',
+        ).order_by(OaInstance.id.desc()))).all()
+        records = [oa.serialize(row) for row in rows]
+        snapshot_row = rows[0] if rows else None
     # ⚠️ 回填的字段表要**跟 save() 里落库的那批一致**（2026-10-16 补全）：
     # 原来只回填那 7 项，于是"打样目的 / 紧急程度 / 样品情况 / 打样费用"
     # 在**重新打开**弹窗时是空的 —— 库里明明存着，界面上却看不见，
@@ -251,40 +291,25 @@ async def detail(sample_id:int,user:CurrentUser=Depends(require_permission('samp
         if (draft_fields.get('maker_unit') == '外协厂' and not meta.get('submitted')
                 and '外协厂打样' in ((_maker or {}).get('options') or [])):
             draft_fields['maker_unit'] = '外协厂打样'
-    if options.get('provider') == 'self_oa':
-        from app.modules.user.model import User
-        from app.modules.oa.inquiry import _department_name
-
-        # 申请人/部门是**同序系统字段**：提交时不随表单发送，由同序按登录人带出。
-        # 页面上不能空着让人以为漏填：已提交的单从发起快照里读实际值，
-        # 未提交的按 CRM 账号/部门兜底；同序返回的预填优先。
-        account = await session.get(User, user.id)
-        applicant = {
-            'applicant_name': getattr(account, 'name', '') or '',
-            'department': await _department_name(session, account) if getattr(account, 'department_id', None) else '',
-        }
-        meta = metadata(sample)
-        snapshot_row = None
-        if meta.get('mode') == 'inquiry' and meta.get('source_oa_id'):
-            # 沿用原询价：申请人/部门在**原询价审批**上，读那张单的快照
-            snapshot_row = await session.get(OaInstance, meta['source_oa_id'])
-        elif meta.get('submitted'):
-            snapshot_row = (await session.execute(
-                select(OaInstance).where(
-                    OaInstance.inquiry_id == sample.id,
-                    OaInstance.inquiry_version == int(sample.version or 1),
-                    OaInstance.oa_type == 'sample',
-                ).order_by(OaInstance.id.desc()).limit(1)
-            )).scalars().first()
-        if snapshot_row is not None:
-            snapshot = snapshot_row.form_snapshot
+    if options.get('provider') == 'self_oa' or options.get('native_form'):
+        if meta.get('submitted'):
+            # 已提交单的身份随发起快照。受限的来源审批仅返回状态。
+            snapshot = snapshot_row.form_snapshot if snapshot_row is not None else None
+            snapshot = snapshot if isinstance(snapshot, dict) else {}
+            options['prefill'] = {
+                key: snapshot.get(key) or '' for key in ('applicant_name', 'department')
+            }
         else:
-            snapshot = None
-            if isinstance(snapshot, dict):
-                applicant['applicant_name'] = snapshot.get('applicant_name') or applicant['applicant_name']
-                applicant['department'] = snapshot.get('department') or applicant['department']
-        current_prefill = options.get('prefill') or {}
-        options['prefill'] = {**applicant, **{k: v for k, v in current_prefill.items() if v}}
+            from app.modules.user.model import User
+            from app.modules.oa.inquiry import _department_name
+
+            account = await session.get(User, user.id)
+            applicant = {
+                'applicant_name': getattr(account, 'name', '') or '',
+                'department': await _department_name(session, account) if getattr(account, 'department_id', None) else '',
+            }
+            current_prefill = options.get('prefill') or {}
+            options['prefill'] = {**applicant, **{k: v for k, v in current_prefill.items() if v}}
     candidates=[] if self_oa_only else await inquiry_candidates(session,user,sample)
     from app.modules.file.model import BusinessFile, FileRecord
     detail_files = (await session.execute(
@@ -385,8 +410,6 @@ async def remember_retry_fields(session, sample, payload, options=None):
 
 async def save(session,user,sample,payload,options=None):
     self_oa_only=bool(metadata(sample).get('requires_self_oa'))
-    if self_oa_only and (payload.mode != 'standalone' or payload.source_oa_id is not None):
-        raise AppError(ErrorCode.STATUS_NOT_ALLOWED,'此打样修订版须单独提交同序 OA 审批',409)
     if metadata(sample).get('submitted') and payload.resubmit:
         previous=await oa.get_by_business_key(session,inquiry_id=sample.id,inquiry_version=int(sample.version or 1),oa_type='sample')
         if metadata(sample).get('mode')!='standalone' or payload.mode!='standalone' or previous is None or previous.status not in ('rejected','withdrawn'):
@@ -394,9 +417,6 @@ async def save(session,user,sample,payload,options=None):
     else:ensure_editable(sample)
     if sample.status not in ('pending','rejected') or sample.made_at:
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED,'只有尚未进入制作的待审或驳回申请能配置审批流程',409)
-    if payload.mode=='inquiry' and payload.source_oa_id is not None:
-        if payload.source_oa_id not in {r['id'] for r in await inquiry_candidates(session,user,sample)}:
-            raise AppError(ErrorCode.PARAM_ERROR,'请选择这张样品真实来源询价的同序 OA 审批，不能关联其他客户或其他来源',422)
     draft=payload.model_dump()
     if self_oa_only:
         draft['requires_self_oa']=True
@@ -418,6 +438,8 @@ async def save(session,user,sample,payload,options=None):
 
 @router.put('/samples/{sample_id}/dingtalk-draft')
 async def save_draft(sample_id:int,payload:Draft,request:Request,user:CurrentUser=Depends(require_permission('sample:manage')),session:AsyncSession=Depends(get_db)):
+    if payload.mode != 'standalone' or payload.source_oa_id is not None:
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, '打样须单独提交同序 OA 审批', 409)
     sample=await service.get_visible_or_404(session,user,sample_id,for_update=True,allow_external_flow=True)
     # 取模板是为了知道**「要求完成日期」那个控件的 id**（按标签找，不写死 id）——
     # `save()` 要靠它把那个日期落进 `target_completion_date` 列。取不到就给空表，
@@ -435,20 +457,19 @@ async def save_draft(sample_id:int,payload:Draft,request:Request,user:CurrentUse
 
 @router.post('/samples/{sample_id}/dingtalk-submit')
 async def submit(sample_id:int,payload:Draft,request:Request,user:CurrentUser=Depends(require_permission('sample:manage')),session:AsyncSession=Depends(get_db)):
+    if payload.mode != 'standalone' or payload.source_oa_id is not None:
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, '打样须单独提交同序 OA 审批', 409)
     sample=await service.get_visible_or_404(session,user,sample_id,for_update=True,allow_external_flow=True)
     meta=metadata(sample)
-    self_oa_enabled = self_oa_available()
-    if (meta.get('requires_self_oa') or payload.mode == 'standalone') and not self_oa_enabled:
+    if not self_oa_available():
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED,'尚未配置同序 OA 打样审批，暂不能提交审批，可先保存草稿',409)
-    previous=await oa.get_by_business_key(session,inquiry_id=sample.id,inquiry_version=int(sample.version or 1),oa_type='sample') if payload.mode=='standalone' or self_oa_enabled else None
+    previous=await oa.get_by_business_key(session,inquiry_id=sample.id,inquiry_version=int(sample.version or 1),oa_type='sample')
     if previous is not None and getattr(previous, 'provider', None) == 'self_oa' and previous.status in ('submitting','needs_review'):
         from app.modules.oa.service import review_stuck_submission
 
         await review_stuck_submission(session, previous)
         if previous.status == 'needs_review':
             raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "上一次 OA 发起结果待核对，请先到 OA 核对", 409)
-        if payload.mode != 'standalone':
-            raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "独立打样审批正在发起，请稍后查看进度", 409)
         return ok(oa.serialize(previous), "这张打样单正在发起 OA 审批，请稍后查看进度")
     open_new_round=bool(payload.resubmit and previous is not None and previous.status in ('rejected','withdrawn'))
     retry=False
@@ -470,54 +491,17 @@ async def submit(sample_id:int,payload:Draft,request:Request,user:CurrentUser=De
         # 由后端现算、根本不在快照里，把它们算进来会让"什么都没改"也被当成改写。
         if retry and not open_new_round:
             retry_edits = snapshot_edit_detail(meta.get("fields") or {}, payload.fields)
-    # 模板**只在独立发起时取**：`save()` 要靠它知道「要求完成日期」那个控件的 id。
-    # 「沿用原询价」那条路不发新的钉钉单，不需要模板 —— 而且那条路在集成测试里
-    # 用的是假 session（读设置要连库），不去取也避免把测试弄红。
-    options=None
-    if payload.mode=='standalone':
-        options,code=await template(session)
+    options, _ = await template(session)
     if retry and not open_new_round:
         # 快照跟着这次真正提交的内容走；外部事实（provider/instance_id）不动。
         await remember_retry_fields(session,sample,payload,options)
     if not retry:await save(session,user,sample,payload,options)
-    if payload.mode=='inquiry':
-        if not payload.source_oa_id:raise AppError(ErrorCode.REQUIRED_FIELD_MISSING,'请选择原询价审批单',422)
-        linked = await session.get(OaInstance, payload.source_oa_id)
-        if linked is None or linked.oa_type != 'inquiry':
-            raise AppError(ErrorCode.PARAM_ERROR, '原询价审批不存在，请重新选择', 422)
-        if linked.status in ('rejected', 'withdrawn', 'cancelled'):
-            # 关联一张没通过的审批，样品单会被永远挡在寄样/制作前，等于死单
-            raise AppError(ErrorCode.STATUS_NOT_ALLOWED,
-                           '选中的原询价审批未通过，请选择已通过或在审的审批单', 422)
-        before_status = sample.status
-        sample.source_context={**sample.source_context,META_KEY:{**metadata(sample),'submitted':True}}
-        if linked.status == 'approved':
-            # 原询价已经通过：样品单应立即批准，否则它会一直卡在「待审批」，
-            # 既不能登记制作也不能删除（2026-11-26 主会话 P1 修复）
-            if sample.status in ('pending', 'rejected'):
-                sample.status = 'approved'
-                sample.approved_at = sample.approved_at or service.now()
-                sample.reject_reason = None
-        elif sample.status == 'rejected':
-            # 驳回过、现在关联的是在审的原询价：重新进入待审批
-            sample.status = 'pending'
-            sample.reject_reason = None
-        await service.record_opportunity_touch(session, sample, '已关联原询价审批')
-        await write_audit(session,operator_id=user.id,action='update',business_type='sample',business_id=sample.id,
-                         before={'status': before_status},
-                         after={'linked_inquiry_oa':payload.source_oa_id,'status':sample.status},
-                         ip=client_ip(request))
-        await session.commit()
-        return ok(None,'已关联原询价审批；打样步骤请在原同序 OA 单继续处理，本次没有新发审批')
-    if self_oa_enabled:
-        row,message=await oa_sample.start_sample_approval(
-            session,user,sample,payload.fields,
-            sample_detail_file_ids=payload.sample_detail_file_ids,
-        )
-        await write_audit(session,operator_id=user.id,action='update',business_type='sample',business_id=sample.id,
-                         after={'oa_provider':'self_oa','oa_status':row.status,'instance_id':row.instance_id,
-                                **({'retry_edits':retry_edits} if retry_edits else {})},ip=client_ip(request))
-        await session.commit()
-        return ok(oa.serialize(row),message)
-    raise AppError(ErrorCode.STATUS_NOT_ALLOWED,
-                   '独立打样审批尚未配置同序 OA 模板，暂不能提交；可先保存草稿', 409)
+    row,message=await oa_sample.start_sample_approval(
+        session,user,sample,payload.fields,
+        sample_detail_file_ids=payload.sample_detail_file_ids,
+    )
+    await write_audit(session,operator_id=user.id,action='update',business_type='sample',business_id=sample.id,
+                     after={'oa_provider':'self_oa','oa_status':row.status,'instance_id':row.instance_id,
+                            **({'retry_edits':retry_edits} if retry_edits else {})},ip=client_ip(request))
+    await session.commit()
+    return ok(oa.serialize(row),message)

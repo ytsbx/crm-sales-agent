@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -288,6 +289,31 @@ async def _build_payload(
     customer = await session.get(Customer, doc.customer_id)
     if customer is None or customer.deleted_at is not None:
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "合同所属客户不存在或已删除", 422)
+    amount = await _contract_amount(session, doc)
+    effective_extra = {
+        **((doc.filled_data or {}).get("_oa_fields") or {}),
+        **(extra_fields or {}),
+    }
+    amount_type = effective_extra.pop("amount_type", effective_extra.pop("contract_amount_type", None))
+    manual_amount = effective_extra.pop("contract_amount", None)
+    from app.modules.contract.amounts import SOURCE_KEY
+    if amount is not None and (amount_type is not None or manual_amount is not None):
+        if (doc.filled_data or {}).get(SOURCE_KEY) != "oa_manual":
+            raise AppError(ErrorCode.PARAM_ERROR, "合同已有关联金额，请按业务依据送审", 422)
+        amount = None
+    if amount_type is not None:
+        if amount_type not in ("收入", "支出", "无金额"):
+            raise AppError(ErrorCode.PARAM_ERROR, "请选择合同金额类型", 422)
+        if amount_type == "无金额":
+            if manual_amount not in (None, ""):
+                raise AppError(ErrorCode.PARAM_ERROR, "无金额合同不需要填写合同总额", 422)
+        else:
+            value = str(manual_amount).strip()
+            if not re.fullmatch(r"[0-9]{1,12}(?:\.[0-9]{1,2})?", value):
+                raise AppError(ErrorCode.PARAM_ERROR, "请输入有效的人民币合同总额，最多两位小数", 422)
+            amount = Decimal(value)
+    elif manual_amount is not None:
+        raise AppError(ErrorCode.PARAM_ERROR, "请先选择合同金额类型", 422)
     record, data = await _load_contract_file(session, doc)
     upload = uploads.stage if uploads is not None else client.upload_file
     attachment = await upload(
@@ -297,7 +323,6 @@ async def _build_payload(
         record.mime_type,
     )
     attachment_id = str(attachment["id"])
-    amount = await _contract_amount(session, doc)
     header = (doc.filled_data or {}).get("_header") or {}
     # 主体由经办人在 CRM 弹窗里填写，这里只做非空校验和写值；不再从
     # `our_company`/客户名自动推断（2026-11-13 用户明确要求“由人填”）。
@@ -311,7 +336,7 @@ async def _build_payload(
             f"对方主体：{counterparty_name}",
             f"合同编号：{doc.doc_no}",
             "合同来源：" + {"company": "我方合同", "customer": "客户合同"}.get(
-                (doc.filled_data or {}).get("_contract_origin"), "历史未标注"
+                (doc.filled_data or {}).get("_contract_origin"), "来源未标注"
             ),
             f"订单：{header.get('order_no')}" if header.get("order_no") else "",
             f"报价：{header.get('quote_no')}" if header.get("quote_no") else "",
@@ -340,7 +365,7 @@ async def _build_payload(
         "start_type": "上传文件发起",
         "contract_number_rule_type": ("选择已有合同编号规则"
             if (doc.filled_data or {}).get("_contract_number_rule_type") == "rule" else "手动填写"),
-        "contract_amount_type": "无金额" if amount is None else "收入",
+        "contract_amount_type": amount_type or ("无金额" if amount is None else "收入"),
         "contract_term_type": "固定期限" if doc.expiry_date else "无固定期限",
         "contract_description": description,
         "contract_classify_cascade": "月结协议" if doc.doc_type == "monthly" else "销售合同",
@@ -376,10 +401,6 @@ async def _build_payload(
         "amount": f"{amount:.2f}" if amount is not None else "0",
         "fields": fields,
         "attachment_ids": [attachment_id],
-    }
-    effective_extra = {
-        **((doc.filled_data or {}).get("_oa_fields") or {}),
-        **(extra_fields or {}),
     }
     if effective_extra:
         from app.modules.oa.contract_form import apply_extra_fields
@@ -474,9 +495,17 @@ async def start_contract_approval(
     row.synced_at = datetime.now(UTC)
     row.updated_at = row.synced_at
     if doc is not None and doc.deleted_at is None:
+        from app.modules.contract.amounts import AMOUNT_KEY, SOURCE_KEY
+
+        filled = dict(doc.filled_data or {})
+        values = {**filled.get("_oa_fields", {}), **(extra_fields or {})}
+        amount_type = values.get("amount_type", values.get("contract_amount_type"))
+        if amount_type in ("收入", "支出", "无金额"):
+            filled[AMOUNT_KEY] = None if amount_type == "无金额" else payload["amount"]
+            filled[SOURCE_KEY] = "oa_manual"
         doc.filled_data = {
-            **(doc.filled_data or {}),
-            "_oa_fields": {**(doc.filled_data or {}).get("_oa_fields", {}), **(extra_fields or {})},
+            **filled,
+            "_oa_fields": values,
             "_dingtalk_oa": {
                 "provider": PROVIDER,
                 "oa_instance_id": row.id,

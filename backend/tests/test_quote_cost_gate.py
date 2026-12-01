@@ -652,6 +652,31 @@ async def test_accepted_historical_foreign_quote_cannot_create_order(case):
 
 
 @pytest.mark.anyio
+async def test_pending_quote_can_confirm_freight_without_reopening_approval(case):
+    from app.modules.quote.model import QuoteCharge
+    from app.modules.quote.schema import QuoteChargeInput
+
+    raw, session, _, version = case
+    raw.query(QuoteCharge).filter_by(quote_version_id=version.id).delete()
+    version.approval_status = "pending"
+    version.submitted_at = NOW
+    raw.commit()
+    raw.refresh(version)
+    submitted_at = version.submitted_at
+
+    await quote_router.add_charge(
+        version.id, QuoteChargeInput(charge_type="logistics", amount=Decimal("25.50")),
+        REQUEST, USER, session,
+    )
+
+    freight = raw.query(QuoteCharge).filter_by(quote_version_id=version.id).one()
+    assert freight.amount == version.logistics_amount == Decimal("25.50")
+    assert quotes.quote_freight_unconfirmed_reason([freight]) is None
+    assert version.approval_status == "pending"
+    assert version.submitted_at == submitted_at
+
+
+@pytest.mark.anyio
 async def test_accepted_quote_keeps_freight_and_sent_status_frozen(case):
     _, _, _, version = case
     version.approval_status = "approved"

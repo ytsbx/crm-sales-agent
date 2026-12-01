@@ -96,6 +96,7 @@ async def _ensure_inquiry_visible(
 
 async def _ensure_opportunity_item_same_customer(
     session: AsyncSession, opportunity_item_id: int | None, *, quote: Quote,
+    existing_refs: frozenset[int] = frozenset(),
 ) -> None:
     """商机需求只能挂进同一客户的报价。
 
@@ -105,19 +106,22 @@ async def _ensure_opportunity_item_same_customer(
     """
     if opportunity_item_id is None:
         return
-    customer_id = await session.scalar(
-        select(Opportunity.customer_id)
+    row = (await session.execute(
+        select(Opportunity.customer_id, OpportunityItem.archived_at)
         .join(OpportunityItem, OpportunityItem.opportunity_id == Opportunity.id)
         .where(
             OpportunityItem.id == opportunity_item_id,
             Opportunity.deleted_at.is_(None),
-        )
-    )
-    if customer_id is None:
+        ).with_for_update(of=OpportunityItem)
+    )).one_or_none()
+    if row is None and opportunity_item_id in existing_refs:
+        # 某些旧报价的原需求在启用归档前已删除，允许继续保留旧引用。
+        return
+    if row is None or (row.archived_at is not None and opportunity_item_id not in existing_refs):
         raise AppError(
             ErrorCode.NOT_FOUND, f"商机需求 id={opportunity_item_id} 不存在", 404
         )
-    if customer_id != quote.customer_id:
+    if row.customer_id != quote.customer_id:
         raise AppError(
             ErrorCode.PARAM_ERROR,
             "该商机需求属于别的客户，不能挂进这张报价。请选择本客户的商机需求。",
@@ -1322,10 +1326,10 @@ async def set_items(
     quote = await svc.get_visible_quote(session, user, version.quote_id)
 
     # 先把归属校验完，再删旧明细：被拒的整版替换不能把原明细清掉。
-    for item in items:
-        await _ensure_opportunity_item_same_customer(session, item.opportunity_item_id, quote=quote)
-
     existing = await svc.version_items(session, version_id)
+    existing_refs = frozenset(item.opportunity_item_id for item in existing if item.opportunity_item_id is not None)
+    for source_id in sorted({item.opportunity_item_id for item in items if item.opportunity_item_id is not None}):
+        await _ensure_opportunity_item_same_customer(session, source_id, quote=quote, existing_refs=existing_refs)
     inquiry_ids = {item.inquiry_id for item in items if item.inquiry_id is not None}
     if inquiry_ids:
         from app.modules.inquiry.model import CustomInquiry
@@ -1390,6 +1394,41 @@ async def set_items(
     return ok(
         _with_master_warnings(svc.serialize_version(version), unconfirmed_master), message
     )
+
+
+@router.get("/quote-items/{item_id}/opportunity-source")
+async def get_item_opportunity_source(
+    item_id: int,
+    user: CurrentUser = Depends(require_permission("quote:view")),
+    session: AsyncSession = Depends(get_db),
+):
+    from app.modules.opportunity import service as opportunity_service
+
+    if "admin" not in user.roles and not user.has("opportunity:view"):
+        raise AppError(ErrorCode.FORBIDDEN, "需要商机查看权限", 403)
+    item = await session.get(QuoteItem, item_id)
+    if item is None:
+        raise AppError(ErrorCode.NOT_FOUND, "报价明细不存在", 404)
+    version = await svc.get_visible_version(session, user, item.quote_version_id)
+    quote = await svc.get_visible_quote(session, user, version.quote_id)
+    source = await session.get(OpportunityItem, item.opportunity_item_id) if item.opportunity_item_id else None
+    if source is None:
+        raise AppError(ErrorCode.NOT_FOUND, "原商机需求已无法查到", 404)
+    opportunity = await opportunity_service.get_visible_opportunity(session, user, source.opportunity_id)
+    if opportunity.customer_id != quote.customer_id:
+        raise AppError(ErrorCode.NOT_FOUND, "原商机需求已无法查到", 404)
+    return ok({
+        "opportunity_title": opportunity.title,
+        "archived": source.archived_at is not None,
+        "specification": source.specification,
+        "quantity": format(source.quantity, "f"),
+        "target_price": format(source.target_price, "f") if source.target_price is not None else None,
+        "delivery_date": source.delivery_date,
+        "package_requirement": source.package_requirement,
+        "color": source.color,
+        "destination": source.destination,
+        "remark": source.remark,
+    })
 
 
 @router.patch("/quote-items/{item_id}")

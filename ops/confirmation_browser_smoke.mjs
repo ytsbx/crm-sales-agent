@@ -41,12 +41,17 @@ const failedWecomJobs=[]
 const wecomBindings=[]
 const recycleRequests=[]
 const quoteWithdrawals=[]
+let checkPendingFreight = false
+const pendingFreightCharges = []
 const quoteDeletions=[]
 let rejectQuoteDeletion=false
 let quoteCostProblems=[]
 let costDraft=false
 let quoteItems=[]
+const quoteItemSaves=[]
 let exactQuote=false
+let quoteAlreadyConverted=false
+const quoteConvertAttempts=[]
 let failReceivables=false
 let financialRows=false
 let financialPlansEmpty=false
@@ -250,7 +255,19 @@ const server=createServer(async (req,res)=>{
       data=null
     }
     else if(path.endsWith('/quotes/121/versions')) data=[quoteVersion(131),quoteVersion(130)]
-    else if(/\/quote-versions\/(130|131)$/.test(path)) data={version:quoteVersion(Number(path.split('/').at(-1))),quote:{id:121,quote_no:'ISO-QUOTE-121',customer_id:9,customer_name:'隔离报价客户',status:exactQuote?'accepted':'pending',status_label:exactQuote?'已接受':'审批中',current_version_id:131},items:quoteItems,charges:[],approval:null,cost_problems:quoteCostProblems}
+    else if(/\/quote-versions\/(130|131)$/.test(path)) data={version:quoteVersion(Number(path.split('/').at(-1))),quote:{id:121,quote_no:'ISO-QUOTE-121',customer_id:9,customer_name:'隔离报价客户',status:exactQuote?'accepted':'pending',status_label:exactQuote?'已接受':'审批中',current_version_id:131},items:quoteItems,charges:checkPendingFreight ? pendingFreightCharges : [],freight_unconfirmed_reason:checkPendingFreight && pendingFreightCharges.length===0 ? '尚未填写运费' : null,approval:null,cost_problems:quoteCostProblems,...(quoteAlreadyConverted?{has_active_order:true,active_order:{id:994,order_no:'SO-ORIGINAL'}}:{})}
+    else if(path.endsWith('/quote-versions/131/charges') && req.method==='POST') {
+      data={id:807,...body,is_logistics:true,logistics_confirmed_at:new Date().toISOString()}
+      pendingFreightCharges.push(data)
+    }
+    else if(path.endsWith('/quote-versions/131/convert-to-order')) {
+      quoteConvertAttempts.push(body)
+      quoteAlreadyConverted=true
+      res.writeHead(409,{'Content-Type':'application/json'})
+      res.end(JSON.stringify({code:40903,message:'这张报价已生成有效订单（SO-ORIGINAL），请在原订单中处理',data:null}));return
+    }
+    else if(path.endsWith('/quote-items/401/opportunity-source')) data={opportunity_title:'隔离原商机',archived:true,quantity:'3.125',specification:'原需求规格'}
+    else if(path.endsWith('/quote-versions/131/items/batch')) {quoteItemSaves.push(body);data=quoteVersion(131)}
     else if(path.endsWith('/quote-versions/131/cost-refresh') && req.method==='POST') {costRefreshes.push(131);quoteCostProblems=[];data={refreshed:1}}
     else if(path.endsWith('/products/201')) data={id:201,name:'隔离成本产品',status:'active',sku_count:1}
     else if(path.endsWith('/products/201/skus') && req.method==='POST') {skuCreates.push(body);data={id:202,product_id:201,sku_code:body.sku_code||'SKU-AUTO-202',...body}}
@@ -359,6 +376,24 @@ try {
   await evaluate(`document.body.remove();setTimeout(()=>{const body=document.createElement('body');body.textContent='navigation-body-ready';document.documentElement.appendChild(body)},200)`)
   await waitFor(`document.body.innerText.includes('navigation-body-ready')`)
   console.log('BROWSER_NAVIGATION_BODY_WAIT=true')
+  await send('Page.navigate',{url:`http://127.0.0.1:${port}/agent`})
+  await waitFor(`document.querySelector('.agent-examples')?.innerText.includes('我有哪些客户需要尽快跟进？')`)
+  assert.ok(await evaluate(`document.querySelector('.agent-examples').innerText.includes('帮我核价，我需要提供哪些信息？')`))
+  assert.equal(await evaluate(`/宏远包装|ZX-6040-B/.test(document.querySelector('.agent-examples').innerText)`),false)
+  await send('Page.navigate',{url:`http://127.0.0.1:${port}/agent?context=customer&id=9`})
+  await waitFor(`document.querySelector('.agent-examples')?.innerText.includes(${JSON.stringify(publicCustomer.name)} + ' 现在跟进到什么阶段？')`)
+  for(const [path,question] of [
+    ['/customers','怎么查一个客户的跟进记录和待办？'],
+    ['/prices','帮我核价，我需要提供哪些信息？'],
+  ]) {
+    await send('Page.navigate',{url:`http://127.0.0.1:${port}${path}`})
+    await waitFor(`document.querySelector('.copilot-trigger')`)
+    await evaluate(`document.querySelector('.copilot-trigger').click()`)
+    const drawer=`Array.from(document.querySelectorAll('aside')).find(el=>el.innerText.includes('Sales Copilot'))`
+    await waitFor(`${drawer}?.innerText.includes(${JSON.stringify(question)})`)
+    assert.equal(await evaluate(`/宏远包装|ZX-6040-B/.test(${drawer}.innerText)`),false)
+  }
+  console.log('BROWSER_AI_SUGGESTIONS_USE_GENERIC_OR_CURRENT_CUSTOMER_QUESTIONS=true')
   {
     const navigate = (route) => send('Page.navigate', {url:`http://127.0.0.1:${port}/${route}`})
     const matchText = (selector, label) =>
@@ -771,8 +806,19 @@ try {
   }
   rejectWecomSync=true
   await chooseWecomSync('同步成员')
-  await waitFor(`document.body.innerText.includes('隔离失败任务')`)
   assert.equal(failedWecomJobs.length,1)
+  assert.equal(await evaluate(`document.body.innerText.includes('隔离失败任务')`),false)
+  const openSyncHistory = `Array.from(document.querySelectorAll('button')).find(b=>b.innerText.trim()==='同步记录')`
+  await evaluate(`${openSyncHistory}.click()`)
+  const jobExplanation = `Array.from(document.querySelectorAll('.semi-modal-content summary')).find(el=>el.innerText.trim()==='查看详细说明')`
+  await waitFor(jobExplanation)
+  const technicalDetail = `document.querySelector('.semi-modal-content')?.innerText.includes('连接企业微信失败，请检查网络后重试')`
+  assert.equal(await evaluate(technicalDetail),false)
+  await evaluate(`${jobExplanation}.click()`)
+  await waitFor(technicalDetail)
+  const closeSyncHistory = `document.querySelector('.semi-modal-content .semi-modal-close')`
+  await evaluate(`${closeSyncHistory}.click()`)
+  await waitFor(`!document.body.innerText.includes('隔离失败任务')`)
   rejectWecomSync=false
   await chooseWecomSync('同步成员')
   assert.equal(wecomRequests.at(-1),'sync-users')
@@ -791,6 +837,28 @@ try {
   for(let i=0;wecomBindings.length===0 && i<30;i++)await sleep(100)
   assert.deepEqual(wecomBindings,[{contact_id:92,customer_id:94}])
   console.log('BROWSER_WECOM_BIND_CANCEL_NO_WRITE_CONFIRM_SECOND_CANDIDATE_ID=true')
+  checkPendingFreight = true
+  await send('Page.navigate',{url:`http://127.0.0.1:${port}/quotes/121?version=131`})
+  const fillFreight = `Array.from(document.querySelectorAll('button')).find(b=>b.innerText.trim()==='去补填 →')`
+  await waitFor(fillFreight)
+  await evaluate(`${fillFreight}.click()`)
+  const freightInput = `document.querySelector('.semi-modal-content input[placeholder^="确属零运费"]')`
+  await waitFor(freightInput)
+  assert.ok(await evaluate(`document.querySelector('.semi-modal-content').innerText.includes('正在审批')`))
+  await evaluate(`(() => {
+    const input = ${freightInput}
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '25.50')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })()`)
+  const saveFreight = `Array.from(document.querySelectorAll('.semi-modal-content button')).find(b=>b.innerText.trim()==='保存运费')`
+  await evaluate(`${saveFreight}.click()`)
+  await waitFor(`!document.querySelector('.semi-modal-content') && !(${fillFreight})`)
+  assert.equal(pendingFreightCharges.length, 1)
+  assert.equal(pendingFreightCharges[0].charge_type, 'logistics')
+  assert.equal(Number(pendingFreightCharges[0].amount), 25.5)
+  assert.ok(await evaluate(`document.body.innerText.includes('正在审批') || document.body.innerText.includes('审批中')`))
+  console.log('BROWSER_PENDING_QUOTE_FREIGHT_SAVE=true')
+  checkPendingFreight = false
   await send('Page.navigate',{url:`http://127.0.0.1:${port}/quotes/121?version=9999`})
   const withdraw=`Array.from(document.querySelectorAll('button')).find(b=>b.innerText.trim()==='撤回审批')`
   await waitFor(withdraw)
@@ -1113,6 +1181,25 @@ try {
   const redactedRow=await evaluate(`Array.from(document.querySelectorAll('.semi-table-tbody tr')).find(r=>r.innerText.includes('REDACTED-COST-SKU')).innerText`)
   assert.ok(!redactedRow.includes('0.0%'),'redacted profit must not become zero margin')
   console.log('BROWSER_QUOTE_REDACTED_COST_NULL_RENDERS_WITHOUT_CRASH=true')
+  user.roles=['admin'];user.permissions=[]
+  const sourceAuth=JSON.stringify({state:{token:'isolated-local-only',user},version:0})
+  await send('Page.addScriptToEvaluateOnNewDocument',{source:`localStorage.setItem('crm-auth',${JSON.stringify(sourceAuth)})`})
+  quoteItems[0].opportunity_item_id=803
+  await send('Page.navigate',{url:`http://127.0.0.1:${port}/quotes/121?version=131`})
+  const expandSource=`Array.from(document.querySelectorAll('.quote-items-table button')).find(b=>b.innerText.trim()==='展开')`
+  await waitFor(expandSource)
+  await evaluate(`${expandSource}.click()`)
+  await waitFor(`document.body.innerText.includes('已归档的商机需求') && document.body.innerText.includes('原需求规格')`)
+  const editQuoteItems=`Array.from(document.querySelectorAll('button')).find(b=>b.innerText.trim()==='批量录入')`
+  await waitFor(editQuoteItems)
+  await evaluate(`${editQuoteItems}.click()`)
+  const saveQuoteItems=`Array.from(document.querySelectorAll('.semi-modal-content button')).find(b=>b.innerText.trim()==='保存整版明细')`
+  await waitFor(saveQuoteItems)
+  await evaluate(`${saveQuoteItems}.click()`)
+  for(let i=0;quoteItemSaves.length===0 && i<30;i++)await sleep(100)
+  assert.equal(quoteItemSaves[0][0].opportunity_item_id,803)
+  await waitFor(`!${saveQuoteItems}`)
+  console.log('BROWSER_QUOTE_ARCHIVED_SOURCE_VISIBLE_AND_PRESERVED_ON_SAVE=true')
   quoteItems=[]
   // 普通业务员的个人页不依赖管理权限，管理深链也只能回到个人页。
   user.roles=['salesperson'];user.permissions=['customer:view']
@@ -1297,6 +1384,14 @@ try {
   await waitFor(`document.querySelector('.semi-modal-content')?.innerText.includes('30,000,000,000,000.00')`)
   assert.ok(await evaluate(`document.querySelector('.semi-modal-content').innerText.includes('69,999,999,999,999.99')`))
   console.log('BROWSER_QUOTE_CONVERT_PICKER_USES_EXACT_TOTAL_AND_INSTALLMENTS=true')
+  const confirmConversion=`Array.from(document.querySelectorAll('.semi-modal-content button')).find(b=>b.innerText.trim()==='生成订单'&&!b.disabled)`
+  await waitFor(confirmConversion)
+  await evaluate(`${confirmConversion}.click()`)
+  await waitFor(`Array.from(document.querySelectorAll('a')).some(link=>link.innerText.includes('查看订单 SO-ORIGINAL') && link.getAttribute('href')==='/orders/994')`)
+  assert.equal(quoteConvertAttempts.length,1)
+  assert.equal(await evaluate(`location.pathname`),'/quotes/121')
+  await waitFor(`!${confirmConversion}`)
+  console.log('BROWSER_QUOTE_CONVERT_CONFLICT_REVEALS_EXISTING_ORDER_LINK=true')
   await send('Page.navigate',{url:`http://127.0.0.1:${port}/orders/994`})
   await waitFor(`document.querySelector('.semi-table-tbody')?.innerText.includes('FOUR-DECIMAL-ITEM')`)
   const exactItemRow=await evaluate(`document.querySelector('.semi-table-tbody').innerText`)

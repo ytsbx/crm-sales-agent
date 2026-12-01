@@ -360,7 +360,7 @@ async def enrichment(
         rows = (
             await session.execute(
                 select(OpportunityItem.opportunity_id, func.count(OpportunityItem.id))
-                .where(OpportunityItem.opportunity_id.in_(opp_ids))
+                .where(OpportunityItem.opportunity_id.in_(opp_ids), OpportunityItem.archived_at.is_(None))
                 .group_by(OpportunityItem.opportunity_id)
             )
         ).all()
@@ -468,7 +468,7 @@ async def list_items(session: AsyncSession, opportunity_id: int) -> list[dict]:
     stmt = (
         select(OpportunityItem, Sku)
         .join(Sku, Sku.id == OpportunityItem.sku_id)
-        .where(OpportunityItem.opportunity_id == opportunity_id)
+        .where(OpportunityItem.opportunity_id == opportunity_id, OpportunityItem.archived_at.is_(None))
         .order_by(OpportunityItem.id.asc())
     )
     rows = (await session.execute(stmt)).all()
@@ -476,10 +476,32 @@ async def list_items(session: AsyncSession, opportunity_id: int) -> list[dict]:
 
 
 async def get_item_or_404(session: AsyncSession, item_id: int) -> OpportunityItem:
-    item = await session.get(OpportunityItem, item_id)
+    item = (await session.execute(
+        select(OpportunityItem).where(
+            OpportunityItem.id == item_id, OpportunityItem.archived_at.is_(None),
+        ).with_for_update().execution_options(populate_existing=True)
+    )).scalar_one_or_none()
     if item is None:
         raise AppError(ErrorCode.NOT_FOUND, "需求明细不存在", 404)
     return item
+
+
+async def remove_items(session: AsyncSession, items: list[OpportunityItem]) -> None:
+    if not items:
+        return
+    from app.modules.quote.model import QuoteItem
+
+    linked = set((await session.execute(
+        select(QuoteItem.opportunity_item_id).where(
+            QuoteItem.opportunity_item_id.in_([item.id for item in items])
+        ).distinct()
+    )).scalars().all())
+    archived_at = datetime.now(UTC)
+    for item in items:
+        if item.id in linked:
+            item.archived_at = archived_at
+        else:
+            await session.delete(item)
 
 
 async def list_loss_reasons(session: AsyncSession) -> list[dict]:
@@ -568,7 +590,8 @@ async def clone_opportunity(
             (
                 await session.execute(
                     select(OpportunityItem).where(
-                        OpportunityItem.opportunity_id == source.id
+                        OpportunityItem.opportunity_id == source.id,
+                        OpportunityItem.archived_at.is_(None),
                     )
                 )
             ).scalars().all()
@@ -664,7 +687,10 @@ async def replace_items(
     """
     existing = (
         await session.execute(
-            select(OpportunityItem).where(OpportunityItem.opportunity_id == opportunity_id)
+            select(OpportunityItem).where(
+                OpportunityItem.opportunity_id == opportunity_id,
+                OpportunityItem.archived_at.is_(None),
+            ).order_by(OpportunityItem.id).with_for_update().execution_options(populate_existing=True)
         )
     ).scalars().all()
     from app.modules.product.service import ensure_skus_for_new_business
@@ -673,8 +699,7 @@ async def replace_items(
     sku_ids = {item.get("sku_id") for item in items}
     await ensure_skus_exist(session, list(sku_ids & existing_sku_ids))
     await ensure_skus_for_new_business(session, list(sku_ids - existing_sku_ids))
-    for row in existing:
-        await session.delete(row)
+    await remove_items(session, existing)
     await session.flush()
 
     created: list[OpportunityItem] = []
@@ -709,7 +734,8 @@ async def copy_items_from(
     source_rows = (
         await session.execute(
             select(OpportunityItem).where(
-                OpportunityItem.opportunity_id == source_opportunity_id
+                OpportunityItem.opportunity_id == source_opportunity_id,
+                OpportunityItem.archived_at.is_(None),
             )
         )
     ).scalars().all()
@@ -722,8 +748,9 @@ async def copy_items_from(
         for row in (
             await session.execute(
                 select(OpportunityItem).where(
-                    OpportunityItem.opportunity_id == target_opportunity_id
-                )
+                    OpportunityItem.opportunity_id == target_opportunity_id,
+                    OpportunityItem.archived_at.is_(None),
+                ).order_by(OpportunityItem.id).with_for_update().execution_options(populate_existing=True)
             )
         ).scalars().all()
     }

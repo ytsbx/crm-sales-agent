@@ -328,6 +328,35 @@ async def test_unbound_search_includes_full_company_name():
             SyncSessionAsAsync(raw), keyword='杭州华兴包装', page=1, page_size=20,
         )
         assert total == 1 and rows[0]['corp_name'] == '华兴'
+        assert rows[0]['corp_full_name'] == '杭州华兴包装有限公司'
+    engine.dispose()
+
+
+@pytest.mark.anyio
+async def test_unbound_reason_filter_applies_before_pagination_and_combines_with_keyword():
+    from app.modules.wecom.customer_import import HOLD_NO_FOLLOWER, HOLD_SHORT_COMPANY_MATCH
+    from app.modules.wecom.model import WeComUser
+
+    engine = make_engine()
+    for model in (WeComExternalContact, WeComFollowRelationship, WeComUser):
+        model.__table__.create(engine)
+    with Session(engine) as raw:
+        for identifier, name, short in [(1, '甲', '华兴'), (2, '乙', '华兴'), (3, '丙', None)]:
+            raw.add(WeComExternalContact(
+                id=identifier, external_userid=f'reason-{identifier}', name=name,
+                corp_name=short, normalize_status='pending',
+            ))
+        raw.flush()
+        session = SyncSessionAsAsync(raw)
+        rows, total = await service.unbound_contacts(
+            session, keyword=None, hold_reason=HOLD_SHORT_COMPANY_MATCH, page=2, page_size=1,
+        )
+        assert total == 2
+        assert [row['id'] for row in rows] == [1]
+        rows, total = await service.unbound_contacts(
+            session, keyword='华兴', hold_reason=HOLD_NO_FOLLOWER, page=1, page_size=20,
+        )
+        assert total == 0 and rows == []
     engine.dispose()
 
 

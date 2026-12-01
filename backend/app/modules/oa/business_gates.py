@@ -73,9 +73,4 @@ async def require_sample_approved(session, sample):
         if not (client.configured() and (settings.oa_sample_template_id or settings.oa_sample_template_code)):
             return
         return await require_latest_approved(session, kind='sample', business_id=sample.id, version=int(sample.version or 1), release_stage='sample')
-    if meta.get('mode') == 'inquiry':
-        row = await session.get(OaInstance, meta.get('source_oa_id')) if meta.get('source_oa_id') else None
-        if row is None or row.oa_type != 'inquiry':
-            raise AppError(ErrorCode.STATUS_NOT_ALLOWED, '关联询价审批不存在，请核对原审批', 422)
-        return await require_latest_approved(session, kind='inquiry', business_id=row.inquiry_id)
     return await require_latest_approved(session, kind='sample', business_id=sample.id, version=int(sample.version or 1), release_stage='sample')

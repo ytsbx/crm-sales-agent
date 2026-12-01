@@ -45,6 +45,7 @@ import {
   deleteQuoteCharge,
   downloadQuotePdf,
   getPriceDrift,
+  getQuoteItemOpportunitySource,
   getQuoteVersion,
   listQuoteVersions,
   markSent,
@@ -62,6 +63,7 @@ import {
   type QuoteItemRow,
 } from '../../shared/api/quote'
 import { listContacts } from '../../shared/api/customer'
+import { ApiError } from '../../shared/api/client'
 import { useAuthStore } from '../../shared/store/auth'
 import { listCustomInquiries, type CustomInquiryRow } from '../../shared/api/inquiry'
 import { listInquiryApprovals } from '../../shared/api/dingtalk'
@@ -149,11 +151,37 @@ function parseChargeAmount(raw: string, isDiscount: boolean): string {
 type ItemDraftRow = {
   mode: 'sku' | 'custom'
   sku_id?: number
+  opportunity_item_id?: number
   inquiry_id?: number
   quantity: string
   quoted_price: string
   unit_cost: string
   remark: string
+}
+
+function QuoteOpportunitySource({ itemId }: { itemId: number }) {
+  const source = useQuery({
+    queryKey: ['quote-opportunity-source', itemId],
+    queryFn: () => getQuoteItemOpportunitySource(itemId),
+    staleTime: 0,
+    retry: false,
+  })
+  if (source.isPending) return <span>正在读取商机需求…</span>
+  if (source.isError) return <span>{source.error.message}{' '}
+    <Button size="small" theme="borderless" onClick={() => void source.refetch()}>重试</Button>
+  </span>
+  const row = source.data
+  const details = [
+    `需求数量 ${row.quantity}`,
+    row.target_price != null ? `客户目标价 ${formatUnitPrice(row.target_price, 'CNY')}` : null,
+    row.specification, row.color, row.package_requirement,
+    row.delivery_date ? `交期 ${formatBeijingDate(row.delivery_date)}` : null,
+    row.destination, row.remark,
+  ].filter(Boolean)
+  return <div style={{ flexBasis: '100%', overflowWrap: 'anywhere' }}>
+    <strong>{row.archived ? '已归档的商机需求' : '关联商机需求'}</strong>
+    {' · '}{row.opportunity_title}{' · '}{details.join(' · ')}
+  </div>
 }
 
 export default function QuoteDetailPage() {
@@ -337,6 +365,7 @@ export default function QuoteDetailPage() {
     const rows = (detail?.items ?? []).map<ItemDraftRow>((item) => ({
       mode: item.is_custom ? 'custom' : 'sku',
       sku_id: item.sku_id ?? undefined,
+      opportunity_item_id: item.opportunity_item_id ?? undefined,
       inquiry_id: item.inquiry_id ?? undefined,
       quantity: item.quantity_exact ?? String(item.quantity ?? ''),
       quoted_price: item.quoted_price_exact ?? String(item.quoted_price ?? ''),
@@ -358,6 +387,7 @@ export default function QuoteDetailPage() {
           if (row.mode === 'custom') {
             return {
               inquiry_id: row.inquiry_id,
+              opportunity_item_id: row.opportunity_item_id,
               quantity,
               quoted_price: price,
               unit_cost: row.unit_cost.trim() === '' ? null : row.unit_cost.trim(),
@@ -366,6 +396,7 @@ export default function QuoteDetailPage() {
           }
           return {
             sku_id: row.sku_id,
+            opportunity_item_id: row.opportunity_item_id,
             quantity,
             quoted_price: price,
             remark: row.remark.trim() || null,
@@ -421,6 +452,12 @@ export default function QuoteDetailPage() {
       navigate(`/orders/${data.order_id}`)
     },
     onError: (error: Error) => {
+      if (error instanceof ApiError && error.code === 40903) {
+        setConvertVisible(false)
+        void queryClient.invalidateQueries({ queryKey: ['quote-version'] })
+        Toast.info(error.message)
+        return
+      }
       if (!gate(error, () => convertMutation.mutate(true))) Toast.error(error.message)
     },
   })
@@ -534,7 +571,13 @@ export default function QuoteDetailPage() {
   const rejectionRecord = rejection
     ? detail?.approval?.records.findLast((record) => record.action === 'reject')
     : undefined
-  const approvalAssignee = detail?.approval?.summary?.current_assignee_name
+  const approvalSummary = detail?.approval?.summary
+  const approvalReason = approvalSummary?.reason?.trim()
+  const approvalTriggers = (approvalSummary?.offending ?? []).filter(
+    item => item.sku_code !== '整单（优惠后）' || item.reason?.trim() !== approvalReason,
+  )
+  const missingApprovalReason = detail?.approval?.status === 'pending' && !approvalReason && approvalTriggers.length === 0
+  const approvalAssignee = approvalSummary?.current_assignee_name
   const awaitingFinance = detail?.approval?.current_node === 'co_sign'
   const assignedApprover = typeof approvalAssignee === 'string' ? approvalAssignee.trim() : ''
   const editable = isCurrentVersion && version?.approval_status === 'not_submitted' && !version?.sent_at
@@ -545,8 +588,8 @@ export default function QuoteDetailPage() {
    * 前端这里只是把入口露出来 —— 真正的拒绝在后端。
    */
   const canEditFreightOnly = Boolean(
-    canManage && isCurrentVersion && version
-    && (version.approval_status === 'approved' || version.sent_at),
+    canManage && isCurrentVersion && version && !version.accepted_at
+    && (version.approval_status === 'pending' || version.approval_status === 'approved' || version.sent_at),
   )
   const canRespond = isCurrentVersion && quote?.status === 'sent' && Boolean(version?.sent_at)
     && version?.approval_status === 'approved' && !version.accepted_at && !version.declined_at
@@ -1506,6 +1549,31 @@ export default function QuoteDetailPage() {
           </div>
         </div>
 
+        {(approvalReason || approvalTriggers.length > 0 || missingApprovalReason) && (
+          <section className="quote-approval-trigger" aria-label="审批原因">
+            <strong>审批原因</strong>
+            {approvalReason && <p>{approvalReason}</p>}
+            {missingApprovalReason && <p>未记录审批原因</p>}
+            {approvalTriggers.length > 0 && (
+              <ul>
+                {approvalTriggers.map((item, index) => {
+                  const facts = [
+                    item.quoted_price != null && `报价 ${formatUnitPrice(item.quoted_price, 'CNY')}`,
+                    item.minimum_price != null && `最低允许价 ${formatUnitPrice(item.minimum_price, 'CNY')}`,
+                    item.profit_rate != null && `利润率 ${(item.profit_rate * 100).toFixed(2)}%`,
+                  ].filter(Boolean)
+                  return (
+                    <li key={`${item.sku_code}-${index}`}>
+                      <strong>{item.sku_code || '商品明细'}</strong>
+                      <span>{item.reason || facts.join(' · ') || '触发人工审批'}</span>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </section>
+        )}
+
         {isCurrentVersion && detail.version_order_cancelled && (
           <p className="workflow-guide">此版的订单已取消。请新建报价版本，等客户重新确认后再下单。</p>
         )}
@@ -1972,8 +2040,13 @@ export default function QuoteDetailPage() {
               type="tertiary"
               theme="borderless"
               onClick={() => {
-                if (!editable) setChargeForm((form) => ({ ...form, charge_type: 'logistics' }))
-                setChargeVisible(true)
+                const unconfirmedFreight = detail.charges.find((item) => item.is_logistics && !item.logistics_confirmed_at)
+                if (unconfirmedFreight) {
+                  openChargeEditor(unconfirmedFreight)
+                } else {
+                  setChargeForm((form) => ({ ...form, charge_type: 'logistics' }))
+                  setChargeVisible(true)
+                }
                 document.getElementById('quote-charges')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
               }}
             >
@@ -2093,6 +2166,9 @@ export default function QuoteDetailPage() {
                     <span style={{ color: 'var(--crm-text-3)' }}>成本问题 </span>
                     {problem.reason}
                   </span>
+                )}
+                {record.opportunity_item_id != null && can('opportunity:view') && expandedItemIds.includes(record.id) && (
+                  <QuoteOpportunitySource itemId={record.id} />
                 )}
               </div>
             )
@@ -2690,6 +2766,7 @@ export default function QuoteDetailPage() {
                     mode: value as ItemDraftRow['mode'],
                     sku_id: undefined,
                     inquiry_id: undefined,
+                    opportunity_item_id: undefined,
                   })
                 }
                 optionList={[
@@ -2711,7 +2788,9 @@ export default function QuoteDetailPage() {
                     list={(input) => listCustomInquiries({ ...input, customer_id: quoteCustomerId })}
                     labelOf={(item) => `${item.inquiry_no ?? `编号 ${item.id}`} · ${item.title}`}
                     accept={inquiryAccepted}
-                    onChange={(item) => patchRow(index, { inquiry_id: item?.id })}
+                    onChange={(item) => {
+                      if (item?.id !== row.inquiry_id) patchRow(index, { inquiry_id: item?.id, opportunity_item_id: undefined })
+                    }}
                     style={{ width: 240 }}
                   />
                   </ItemField>
@@ -2732,7 +2811,9 @@ export default function QuoteDetailPage() {
                   placeholder="选择 SKU"
                   filter={optionMatcher}
                   value={row.sku_id}
-                  onChange={(value) => patchRow(index, { sku_id: value as number })}
+                  onChange={(value) => {
+                    if (value !== row.sku_id) patchRow(index, { sku_id: value as number, opportunity_item_id: undefined })
+                  }}
                   optionList={skuOptions}
                 />
                 </ItemField>
@@ -2849,7 +2930,7 @@ export default function QuoteDetailPage() {
           ) : (
             <div className="send-context">
               <div className="send-context-line">
-                这一版已经{version?.sent_at ? '发送给客户' : '审批通过'}，只有「物流」类费用还能补填。
+                这一版{version?.sent_at ? '已经发送给客户' : version?.approval_status === 'pending' ? '正在审批' : '已经审批通过'}，只有「物流」类费用还能补填。
               </div>
               <div className="send-context-hint">
                 运费是代收代付、不进产品价，补它不用重走审批；其他费用和折扣要改，请新建版本。

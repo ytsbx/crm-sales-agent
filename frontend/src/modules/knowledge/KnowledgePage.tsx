@@ -787,15 +787,10 @@ export default function KnowledgePage() {
     {submissionOptions.data?.fields.filter((field) => only
       ? field.id === only
       : !editVisible || field.id !== 'customer_contact').map((field) => <div key={field.id}>
-      <FormLabel required={field.required}>
-        {field.id === 'customer_contact' ? '同序审批用的客户名称、联系人、联系方式' : field.label}
-      </FormLabel>
+      <FormLabel required={field.required}>{field.label}</FormLabel>
       {field.type === 'DDAttachment' ? (
-        <section style={{ display: 'grid', gap: 18, padding: 18, border: '1px solid var(--crm-border)', borderRadius: 10, background: 'var(--crm-surface-low)', minWidth: 0 }}>
-          <div style={{ color: 'var(--crm-text-3)', fontSize: 12, lineHeight: 1.7 }}>
-            图纸、PDF、表格等补充资料 · 单个文件不超过 20 MB<br />
-            与上方产品参考照片分开提交，最多 10 个附件。
-          </div>
+        <section className="oa-form-upload">
+          <p className="oa-form-hint">图纸、PDF、表格等补充资料，最多 10 个，每个不超过 20 MB。</p>
           {editVisible ? <div>
             <Upload action="" uploadTrigger="custom" multiple fileList={pendingAttachments}
               disabled={saveMutation.isPending || !can('file:manage')} maxSize={20 * 1024}
@@ -803,9 +798,7 @@ export default function KnowledgePage() {
               onChange={({ fileList }) => setPendingAttachments(fileList)}>
               <Button disabled={saveMutation.isPending || !can('file:manage')}>＋ 选择附件</Button>
             </Upload>
-            <div style={{ marginTop: 8, fontSize: 12, color: 'var(--crm-text-3)', lineHeight: 1.7 }}>
-              {can('file:manage') ? '所选文件会在保存草稿或提交时上传，并随本次申请提交。' : '暂无上传权限，请联系管理员开通文件管理权限。'}
-            </div>
+            {!can('file:manage') && <p className="oa-form-hint">暂无上传权限，请联系管理员开通文件管理权限。</p>}
           </div> : target && <AttachmentPanel businessType={submissionOptions.data!.file_business_type} businessId={target.id}
             category="oa_attachment" onlyCategory="oa_attachment" writePermission="quote:manage"
             compact hint="先上传文件，再选择本次随申请提交的附件。" />}
@@ -850,8 +843,7 @@ export default function KnowledgePage() {
       {field.help_text && <small>{field.help_text}</small>}
       {field.id === 'customer_contact' && (
         <div style={{ marginTop: 4, fontSize: 12, color: 'var(--crm-text-3)' }}>
-          这里填写的真实名称只用于本次审批。询价仍关联到所选的 CRM 客户。
-          要修改档案名称，请到客户中心打开该客户，点「编辑客户」。
+          {editVisible && '在下方关联 CRM 客户可带入客户名称。'}这里的修改只用于本次审批。
         </div>
       )}
     </div>)}
@@ -899,14 +891,14 @@ export default function KnowledgePage() {
       customer: 'customer_contact', specification: 'product_model', delivery_time: 'delivery_date', notes: 'special_note',
     }
     switch (key) {
-      case 'customer':
-        return editable ? null : <div key={key}>{renderSubmissionFields(target, 'customer_contact')}</div>
       case 'instructions':
         return <div key={key}>{label}<div style={{ color: 'var(--crm-text-3)', whiteSpace: 'pre-line' }}>{field.hint}</div></div>
       case 'reporter':
       case 'report_department': {
         const identity = submissionOptions.data?.prefill
-        return <div key={key}>{label}<Input readOnly value={(key === 'reporter' ? identity?.applicant_name : identity?.department) ?? ''}/></div>
+        return <div key={key}>{label}<Input readOnly aria-label={field.label}
+          value={(key === 'reporter' ? identity?.applicant_name : identity?.department) ?? ''}
+          placeholder="暂未读取到提报资料" /></div>
       }
       case 'product_name':
       case 'quantity':
@@ -915,8 +907,9 @@ export default function KnowledgePage() {
         const value = String((editable ? form[index] : target?.[index]) ?? '')
         const change = (next: string) => setForm(current => ({ ...current, [index]: next }))
         return <div key={key}>{label}{index === 'description'
-          ? <TextArea rows={3} value={value} readOnly={!editable} placeholder={field.hint} onChange={change} />
-          : <Input value={value} readOnly={!editable} onChange={change} />}</div>
+          ? <TextArea rows={3} aria-label={field.label} value={value} readOnly={!editable} placeholder={field.hint} onChange={change} />
+          : <Input aria-label={field.label} inputMode={key === 'quantity' ? 'decimal' : undefined}
+              value={value} readOnly={!editable} placeholder={field.hint} onChange={change} />}</div>
       }
       case 'reference_images':
         return <div key={key}>{editable
@@ -1067,11 +1060,11 @@ export default function KnowledgePage() {
         title="提交询价到同序 OA"
         visible={Boolean(submitTarget)}
         width={720}
-        bodyStyle={{ maxHeight: '65vh', overflowY: 'auto' }}
+        className="oa-form-modal" centered
         onCancel={() => { if (!submitMutation.isPending) setSubmitTarget(null) }}
         okText="确认提交到同序 OA"
         confirmLoading={submitMutation.isPending}
-        okButtonProps={{ disabled: submissionOptions.isPending || submissionOptions.isError || !submissionOptions.data?.configured || !submissionOptions.data?.enabled }}
+        okButtonProps={{ className: "oa-form-primary", disabled: submissionOptions.isPending || submissionOptions.isError || !submissionOptions.data?.configured || !submissionOptions.data?.enabled }}
         onOk={() => {
           if (!submitTarget || !submissionOptions.data) return
           const quoteOwner = selectedAllowedQuoteOwner
@@ -1081,7 +1074,7 @@ export default function KnowledgePage() {
           submitMutation.mutate({ inquiryId: submitTarget.id, quoteOwner, resubmit: submitResubmit, fields: submitFields })
         }}
       >
-        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 12 }}>
+        <div className="oa-form-stack">
           {submitTarget && <div className="inline-note" style={{ margin: 0, overflowWrap: 'anywhere' }}>
             {submitTarget.customer_id
               ? <>CRM 关联客户 <strong>{submitTarget.customer_name || '客户名称暂不可显示'}</strong></>
@@ -1116,16 +1109,16 @@ export default function KnowledgePage() {
         visible={editVisible}
         onCancel={() => { if (!saveMutation.isPending) setEditVisible(false) }}
         cancelButtonProps={{ disabled: saveMutation.isPending }}
-        footer={<div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-          <Button disabled={saveMutation.isPending} onClick={() => setEditVisible(false)}>取消</Button>
+        footer={<div className="oa-form-actions">
+          <Button className="oa-form-cancel" disabled={saveMutation.isPending} onClick={() => setEditVisible(false)}>取消</Button>
           <Button loading={saveMutation.isPending && !saveIntentState} disabled={saveMutation.isPending} onClick={() => saveForm(false)}>保存草稿</Button>
-          <Button theme="solid" loading={saveMutation.isPending && saveIntentState}
+          <Button theme="solid" className="oa-form-primary" loading={saveMutation.isPending && saveIntentState}
             disabled={saveMutation.isPending || submissionOptions.isPending || submissionOptions.isError} onClick={() => saveForm(true)}>提交到同序 OA</Button>
         </div>}
-        width={760}
-        bodyStyle={{ maxHeight: '65vh', overflowY: 'auto' }}
+        width={720}
+        className="oa-form-modal" centered
       >
-        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 12 }}>
+        <div className="oa-form-stack">
           {saveMutation.error instanceof ApiError && saveMutation.error.code === 40902 && editing && (
             <div className="inline-note" role="alert">
               同事已修改这份草稿，当前输入已保留。请在新标签页把你的改动合并到最新版后保存。
@@ -1135,6 +1128,7 @@ export default function KnowledgePage() {
           {nativeFields && submissionOptions.data?.message && (
             <div className="inline-note" role="status">{submissionOptions.data.message}</div>
           )}
+          <h3 className="oa-form-section-title">同序审批资料</h3>
           {nativeFields ? renderNativeFields(editing, true) : <>
             <ApplicantIdentity prefill={submissionOptions.data?.prefill} />
             {renderEditPhotos()}
@@ -1154,10 +1148,16 @@ export default function KnowledgePage() {
                 placeholder="材质、工艺、尺寸、使用场景……"
               />
             </div>
+            <div>
+              <FormLabel required>预估订购数量</FormLabel>
+              <Input value={form.quantity} onChange={(value) => setForm({ ...form, quantity: value })} />
+            </div>
+            {renderSubmissionFields(editing, 'customer_contact')}
+            {renderSubmissionFields(editing)}
           </>}
-          {nativeFields && <div style={{ borderTop: '1px solid var(--crm-border)', paddingTop: 12, fontWeight: 600 }}>CRM 关联资料</div>}
+          <h3 className="oa-form-section-title oa-form-divider">CRM 补充资料（选填）</h3>
           <div>
-            <div style={{ marginBottom: 4 }}>CRM 关联客户（可选）</div>
+            <div style={{ marginBottom: 4 }}>CRM 关联客户</div>
             <RecordSearchSelect
               key={`inquiry-customer-${editVisible}`}
               scope="inquiry-customer"
@@ -1181,13 +1181,12 @@ export default function KnowledgePage() {
             />
             {!form.customer_id && !form.opportunity_id && (
               <div className="inline-note" style={{ margin: '8px 0 0' }}>
-                可以先送审。审批只挂在这条询价上，填写同序表单里的客户名称不会自动关联 CRM 客户档案。
+                关联后可从客户档案查看这条询价。
               </div>
             )}
           </div>
-          {renderSubmissionFields(editing, 'customer_contact')}
           <div>
-            <div style={{ marginBottom: 4 }}>关联商机（本次采购需求）</div>
+            <div style={{ marginBottom: 4 }}>关联商机</div>
             {/* 客户没选时这个框是灰的（判据没动）。灰着的时候外面包一层接点击：
                 点它就弹一句「先选客户，才能关联该客户的商机」，而不是毫无反应。 */}
             <div className="blocked-hint-click" onClick={notifyOpportunityBlocked} style={{ display: 'block' }}>
@@ -1220,24 +1219,14 @@ export default function KnowledgePage() {
               </div>
             )}
           </div>
-          <div style={{ display: 'flex', gap: 12 }}>
-            {!nativeFields && <div style={{ flex: 1 }}>
-              <FormLabel required>预估订购数量</FormLabel>
-              <Input value={form.quantity} onChange={(value) => setForm({ ...form, quantity: value })} />
-            </div>}
-            <div style={{ flex: 1 }}>
-              <div style={{ marginBottom: 4 }}>客户目标价（元/件）</div>
-              <Input
-                value={form.target_price}
-                onChange={(value) => setForm({ ...form, target_price: value })}
-              />
-            </div>
+          <div>
+            <div style={{ marginBottom: 4 }}>客户目标价（元/件）</div>
+            <Input value={form.target_price} onChange={(value) => setForm({ ...form, target_price: value })} />
           </div>
           <div>
-            <div style={{ marginBottom: 4 }}>备注</div>
+            <div style={{ marginBottom: 4 }}>CRM 备注</div>
             <Input value={form.remark} onChange={(value) => setForm({ ...form, remark: value })} />
           </div>
-          {!nativeFields && renderSubmissionFields(editing)}
         </div>
       </Modal>
 

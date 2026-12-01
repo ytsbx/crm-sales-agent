@@ -1727,7 +1727,9 @@ export default function AnalyticsPage() {
             style={{ width: 220 }}
           />
           {!readIssue(drilldownQuery) && <span style={{ fontSize: 13 }}>
-            合计 ¥{Math.round(drilldownQuery.data?.total ?? 0).toLocaleString('zh-CN')} ·{' '}
+            合计 {drilldown.metric === 'new_customer'
+              ? `${new Intl.NumberFormat('zh-CN').format(drilldownQuery.data?.total ?? 0)} 家`
+              : formatMoney(toTwoDecimals(drilldownQuery.data?.total_exact ?? drilldownQuery.data?.total), 'CNY')} ·{' '}
             {drilldownQuery.data?.count ?? 0} 条
           </span>}
           {!readIssue(drilldownQuery) && <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
@@ -1750,12 +1752,13 @@ export default function AnalyticsPage() {
               render: (v: string) => DRILLDOWN_TYPE_LABEL[v] ?? v,
             },
             {
-              title: '金额',
+              title: drilldown.metric === 'new_customer' ? '客户数' : '金额',
               dataIndex: 'amount',
               width: 130,
               className: 'cell-right',
-              // 下钻出来的是**具体单据**的金额，不是概览统计，按单据口径两位小数。
-              render: (v?: number) => formatMoney(toTwoDecimals(v ?? 0), 'CNY'),
+              render: (value: number | undefined, row) => drilldown.metric === 'new_customer'
+                ? `${value ?? 0} 家`
+                : formatMoney(toTwoDecimals(row?.amount_exact ?? value), 'CNY'),
             },
             {
               title: '单据日期',
@@ -1770,7 +1773,7 @@ export default function AnalyticsPage() {
           ]}
           dataSource={drilldownQuery.data?.items ?? []}
           loading={drilldownQuery.isLoading}
-          rowKey={(r?: { record_type: string; id: number }) => `${r?.record_type}-${r?.id}`}
+          rowKey={r => `${r?.record_type}-${r?.id}`}
           pagination={false}
           scroll={{ y: 360 }}
           empty="这一期该指标没有明细"

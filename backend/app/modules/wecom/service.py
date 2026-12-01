@@ -584,7 +584,7 @@ async def sync_contact_events(session: AsyncSession) -> None:
 
 
 async def unbound_contacts(
-    session: AsyncSession, *, keyword: str | None, page: int, page_size: int
+    session: AsyncSession, *, keyword: str | None, page: int, page_size: int, hold_reason: str | None = None
 ) -> tuple[list[dict], int]:
     """待归一列表：归一状态仍为 pending 的外部联系人，按 id 倒序。
 
@@ -610,6 +610,8 @@ async def unbound_contacts(
             )
         )
     ids = list((await session.execute(stmt)).scalars().all())
+    if hold_reason:
+        ids = [contact_id for contact_id in ids if hold_reasons.get(contact_id) == hold_reason]
     total = len(ids)
     ids.sort(key=lambda cid: -cid)
     page_ids = ids[(page - 1) * page_size : page * page_size]
@@ -667,6 +669,10 @@ async def unbound_contacts(
             "external_userid": row.external_userid,
             "name": row.name,
             "corp_name": row.corp_name,
+            "corp_full_name": (
+                str(row.raw_data.get("corp_full_name") or "").strip() or None
+                if isinstance(row.raw_data, dict) else None
+            ),
             "avatar": row.avatar,
             "type": row.type,
             "normalize_status": row.normalize_status,

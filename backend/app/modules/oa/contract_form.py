@@ -29,6 +29,25 @@ SOURCE_FIELDS = {
 }
 
 
+def contract_party_rows(value, primary_name, *, require_names=False):
+    """Keep the CRM contract's primary party and preserve additional OA rows."""
+    if not isinstance(value, list) or not 1 <= len(value) <= 100:
+        raise AppError(ErrorCode.PARAM_ERROR, '每方合同主体须有 1 至 100 条信息', 422)
+    result = []
+    for index, row in enumerate(value):
+        if not isinstance(row, dict):
+            raise AppError(ErrorCode.PARAM_ERROR, '合同主体信息格式无效', 422)
+        name = primary_name if index == 0 else row.get('name', '')
+        contact = row.get('contact', '')
+        if (not isinstance(name, str) or not isinstance(contact, str)
+                or len(name) > 10000 or len(contact) > 10000):
+            raise AppError(ErrorCode.PARAM_ERROR, '合同主体或联系人格式无效', 422)
+        if require_names and not name.strip():
+            raise AppError(ErrorCode.REQUIRED_FIELD_MISSING, f'请填写第 {index + 1} 条签约主体名称', 422)
+        result.append({'name': name.strip(), 'contact': contact.strip()})
+    return result
+
+
 def locked_fields(template):
     return ({SOURCE_FIELDS.get(key, key) for key in LOCKED}
             if template.get('code') == SOURCE_CODE else LOCKED)
@@ -63,6 +82,15 @@ async def active_template(user):
     return max(matches, key=lambda t: t['version'])
 
 
+def form_fields(template, *, has_amount=False):
+    locked = locked_fields(template)
+    if not has_amount:
+        locked = locked - {'amount_type', 'contract_amount_type', 'contract_amount'}
+    return [{**field, 'locked': field['id'] in locked,
+             'editable_contact': template.get('code') == SOURCE_CODE and field['id'] in PARTIES}
+            for field in template['fields']]
+
+
 async def submission_form(session, actor, doc):
     from app.modules.user.model import User
     from app.modules.oa.inquiry import _department_name
@@ -81,31 +109,28 @@ async def submission_form(session, actor, doc):
         'contract_number': filled.get('_contract_number') or doc.doc_no,
         'contract_number_rule_type': '选择已有合同编号规则' if filled.get('_contract_number_rule_type') == 'rule' else '手动填写',
         'contract_number_rule_fix': filled.get('_contract_number_rule_fix') or '系统默认规则',
-        'contract_amount_type': '无金额' if amount is None else '收入',
-        'contract_amount': str(amount or 0),
-        'contract_term_type': '固定期限' if doc.expiry_date else '无固定期限',
+        'contract_amount_type': '' if amount is None else '收入',
+        'contract_amount': '' if amount is None else str(amount),
+        'contract_term_type': '固定期限' if doc.expiry_date else '',
         'contract_period_start_date': str(doc.effective_date or ''),
         'contract_period_end_date': str(doc.expiry_date or ''),
         'contract_mine_info': [{'mine_company_name': filled.get('_our_company') or ''}],
         'contract_opposite_info': [{'opposite_company_name': filled.get('_counterparty_name') or ''}],
         'contract_classify_cascade': '月结协议' if doc.doc_type == 'monthly' else '销售合同',
-        'contract_sign_mode': '纸质签署',
         'contract_biz_id': '审批生成后自动带入', 'contract_operation_status': '待审批',
         'contract_performance_status': '尚未履约',
     })
-    locked = locked_fields(template)
+    from app.modules.contract.amounts import SOURCE_KEY
+    fields = form_fields(template, has_amount=amount is not None and filled.get(SOURCE_KEY) != 'oa_manual')
+    locked = {field['id'] for field in fields if field['locked']}
     defaults = source_defaults(template, defaults)
     saved_fields = filled.get('_oa_fields') or {}
     defaults.update({k: v for k, v in saved_fields.items() if k not in locked})
     if template.get('code') == SOURCE_CODE:
         for key in PARTIES:
-            saved_parties = saved_fields.get(key) or []
-            for index, party in enumerate(defaults.get(key, [])):
-                if index < len(saved_parties) and isinstance(saved_parties[index], dict):
-                    party['contact'] = saved_parties[index].get('contact') or ''
-    return {'fields': [{**f, 'locked': f['id'] in locked,
-                        'editable_contact': template.get('code') == SOURCE_CODE and f['id'] in PARTIES} for f in template['fields']],
-            'defaults': defaults, 'people': template.get('people', [])}
+            if key in saved_fields and defaults.get(key):
+                defaults[key] = contract_party_rows(saved_fields[key], defaults[key][0]['name'])
+    return {'fields': fields, 'defaults': defaults, 'people': template.get('people', [])}
 
 
 async def apply_extra_fields(session, user, doc, payload, extras, *, uploads=None, template=None):
@@ -118,12 +143,8 @@ async def apply_extra_fields(session, user, doc, payload, extras, *, uploads=Non
     for key, value in extras.items():
         if key in editable_parties:
             source_key, name_key = PARTIES[key]
-            parties = payload['fields'][source_key]
-            if (not isinstance(value, list) or len(value) != len(parties)
-                    or any(not isinstance(item, dict) or not isinstance(item.get('contact'), str) for item in value)):
-                raise AppError(ErrorCode.PARAM_ERROR, '合同联系人格式无效', 422)
-            payload['fields'][key] = [{'name': party[name_key], 'contact': entry['contact'].strip()}
-                                      for party, entry in zip(parties, value)]
+            primary = payload['fields'][source_key][0][name_key]
+            payload['fields'][key] = contract_party_rows(value, primary, require_names=True)
             continue
         if definitions[key]['type'] == 'attachment':
             if not isinstance(value, list) or any(type(v) is not int for v in value) or len(value) > 30:

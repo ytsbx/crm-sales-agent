@@ -384,6 +384,7 @@ async def sync_follow_relations(
 @router.get("/integrations/wecom/unbound-contacts")
 async def list_unbound_contacts(
     keyword: str | None = None,
+    hold_reason: str | None = Query(None, max_length=100),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=200),
     _: CurrentUser = Depends(require_permission("wecom:view")),
@@ -391,7 +392,7 @@ async def list_unbound_contacts(
 ):
     """待归一列表（PRD §8.3 的第 1 步：待处理联系人）。"""
     items, total = await svc.unbound_contacts(
-        session, keyword=keyword, page=page, page_size=page_size
+        session, keyword=keyword, page=page, page_size=page_size, hold_reason=hold_reason
     )
     return ok(page_data(items, total, page, page_size))
 

@@ -42,6 +42,7 @@ export interface WeComUnboundContact {
   external_userid: string
   name?: string | null
   corp_name?: string | null
+  corp_full_name?: string | null
   avatar?: string | null
   type?: string | null
   normalize_status: string
@@ -116,7 +117,7 @@ export function syncWeComFollowRelations() {
   return api.post<WeComSyncJob>('/integrations/wecom/sync-follow-relations')
 }
 
-export function listUnboundContacts(query: { keyword?: string; page?: number; page_size?: number }) {
+export function listUnboundContacts(query: { keyword?: string; hold_reason?: string; page?: number; page_size?: number }) {
   return api.get<PageResult<WeComUnboundContact>>('/integrations/wecom/unbound-contacts', query)
 }
 

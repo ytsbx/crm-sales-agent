@@ -106,7 +106,8 @@ async def test_original_contract_has_no_generated_template_or_content(sql_sessio
 
 
 @pytest.mark.anyio
-async def test_upload_creates_original_link_task_and_audit(sql_session,monkeypatch):
+@pytest.mark.parametrize('origin', [None, 'company'])
+async def test_upload_creates_original_link_task_and_audit(sql_session,monkeypatch,origin):
     """删掉模板生成后，上传原文件这条主路径仍要完整：合同 + 原件关联 + 回签待办 + 审计。"""
     from app.modules.contract import router as contract_router
     from app.modules.customer.model import Customer
@@ -126,15 +127,16 @@ async def test_upload_creates_original_link_task_and_audit(sql_session,monkeypat
     monkeypatch.setattr(contract_support,'verify_original',AsyncMock())
     monkeypatch.setattr('app.modules.customer.service.get_visible_customer',AsyncMock(return_value=customer))
     p=DocumentCreate(customer_id=9,source_type='customer_drafted',original_file_id=88,
-                     contract_origin='company',title='上传合同')
+                     contract_origin=origin,title='上传合同')
     request=Obj(headers={},client=Obj(host='127.0.0.1'))
-    doc=await contract_router.create_document_record(p,request,Obj(id=1),sql_session)
+    doc=await contract_router.generate_document(p,request,Obj(id=1),sql_session)
     # 返回的是 FastAPI 的 ok(...) 响应；业务行已落库，直接查库断言
     files=(await sql_session.execute(__import__('sqlalchemy').select(BusinessFile))).scalars().all()
     tasks=(await sql_session.execute(__import__('sqlalchemy').select(Task))).scalars().all()
     assert len(files)==1 and files[0].category=='contract_original' and files[0].file_id==88
     assert len(tasks)==1 and tasks[0].task_type=='contract_signed_upload'
     assert doc['data']['id'] and doc['data']['original_file_id']==88
+    assert doc['data']['contract_origin'] == origin
 
 
 @pytest.mark.anyio
@@ -314,14 +316,6 @@ def test_template_entry_only_accepts_an_uploaded_file():
 
 
 @pytest.mark.anyio
-async def test_upload_requires_explicit_contract_origin():
-    from app.modules.contract import router
-    p=DocumentCreate(customer_id=1,source_type='customer_drafted',original_file_id=5)
-    with pytest.raises(AppError,match='请选择合同来源'):
-        await router.generate_document(p,Obj(),Obj(),Obj())
-
-
-@pytest.mark.anyio
 @pytest.mark.parametrize('origin,label',[('company','我方合同'),('customer','客户合同')])
 async def test_uploaded_contract_origin_is_frozen_and_displayed(sql_session,monkeypatch,origin,label):
     from app.modules.customer.model import Customer
@@ -342,7 +336,7 @@ def test_unknown_history_is_not_reclassified_as_customer():
     from app.modules.contract.model import ContractDocument
     doc=ContractDocument(id=99,doc_no='CT-OLD',doc_type='contract',title='旧合同',customer_id=1,status='draft',content_snapshot='',filled_data={'_source_type':'customer_drafted'},created_at=datetime.now(UTC))
     result=service.serialize_document(doc)
-    assert result['contract_origin'] is None and result['contract_origin_label']=='历史未标注'
+    assert result['contract_origin'] is None and result['contract_origin_label']=='来源未标注'
 
 
 def test_origin_is_part_of_idempotency_and_unknown_values_are_rejected():

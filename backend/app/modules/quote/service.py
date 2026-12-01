@@ -2908,8 +2908,9 @@ async def opportunity_items(session: AsyncSession, opportunity_id: int) -> list[
         (
             await session.execute(
                 select(OpportunityItem)
-                .where(OpportunityItem.opportunity_id == opportunity_id)
+                .where(OpportunityItem.opportunity_id == opportunity_id, OpportunityItem.archived_at.is_(None))
                 .order_by(OpportunityItem.id.asc())
+                .with_for_update()
             )
         ).scalars().all()
     )

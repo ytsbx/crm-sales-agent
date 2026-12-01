@@ -207,8 +207,6 @@ async def generate_document(
 ):
     if payload.source_type != "customer_drafted" or not payload.original_file_id or payload.template_id is not None:
         raise AppError(ErrorCode.PARAM_ERROR, "系统模板生成已停用，请上传合同 Word 或 PDF 原文件", 422)
-    if not payload.contract_origin:
-        raise AppError(ErrorCode.PARAM_ERROR, "请选择合同来源：我方合同或客户合同", 422)
     if not (payload.title or "").strip():
         raise AppError(ErrorCode.PARAM_ERROR, "请填写合同名称", 422)
     if payload.parent_id is not None or payload.supersede_parent:
@@ -253,6 +251,17 @@ async def create_document_record(payload: DocumentCreate, request: Request, user
     if payload.original_file_id:
         from app.modules.contract.support import verify_original
         await verify_original(session, user, payload.original_file_id)
+    from app.modules.file.service import lock_file_row
+    attachment_ids = set()
+    for key in ("additional_files", "contract_attachments"):
+        value = payload.extra_fields.get(key, [])
+        if not isinstance(value, list) or len(value) > 30 or any(type(item) is not int for item in value):
+            raise AppError(ErrorCode.PARAM_ERROR, "合同附属文件选择无效，最多 30 个", 422)
+        attachment_ids.update(value)
+    for file_id in sorted(attachment_ids - {payload.original_file_id}):
+        record = await lock_file_row(session, file_id)
+        if record is None or record.uploaded_by != user.id:
+            raise AppError(ErrorCode.FORBIDDEN, "无权使用该合同附属文件", 403)
     doc, replayed = await svc.generate_document(session, payload=payload, user_id=user.id)
     if replayed:
         # 重复请求（重试 / 连点两次）：既不建新单，也不再写一条审计 ——
@@ -283,6 +292,9 @@ async def create_document_record(payload: DocumentCreate, request: Request, user
     from app.modules.file.model import BusinessFile
     session.add(BusinessFile(business_type="contract", business_id=doc.id,
                              file_id=payload.original_file_id, category="contract_original"))
+    for file_id in sorted(attachment_ids - {payload.original_file_id}):
+        session.add(BusinessFile(business_type="contract", business_id=doc.id,
+                                 file_id=file_id, category="additional_files"))
     await write_audit(
         session,
         operator_id=user.id,
@@ -311,7 +323,7 @@ async def contract_oa_field_options(
     读不到模板时返回空字段和原因，不挡上传：文件分类等字段可以在发起审批时再补。
     """
     from app.modules.oa import client as oa_client
-    from app.modules.oa.contract_form import active_template
+    from app.modules.oa.contract_form import active_template, form_fields
     from app.modules.user.model import User
 
     account = await session.get(User, user.id)
@@ -321,14 +333,8 @@ async def contract_oa_field_options(
         template = await active_template(account)
     except AppError as exc:
         return ok({"fields": [], "message": exc.message})
-    return ok({"fields": [{
-        "id": field["id"], "label": field.get("label", field["id"]),
-        "type": field.get("type", "text"), "required": bool(field.get("required")),
-        "options": field.get("options") or [],
-        "presentation": field.get("presentation"),
-        "multiline": field.get("multiline"),
-        "help_text": field.get("help_text"),
-    } for field in template.get("fields") or []]})
+    return ok({"fields": form_fields(template), "people": template.get("people", []),
+               "defaults": {f["id"]: f["default"] for f in template["fields"] if "default" in f}})
 
 
 @router.get("/contract-documents/{doc_id}")

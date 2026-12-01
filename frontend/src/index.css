@@ -3992,6 +3992,49 @@ table:not(.semi-table) td {
   font-size: 12px;
   overflow-wrap: anywhere;
 }
+.approval-trigger-label {
+  color: var(--crm-text-2);
+  font-size: 12px;
+  white-space: normal;
+  line-height: 1.4;
+}
+.approval-shipment-details {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px 16px;
+  margin: 0;
+}
+.approval-shipment-details dt { color: var(--crm-text-2); }
+.approval-shipment-details dd {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.quote-approval-trigger {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border-inline-start: 3px solid var(--crm-primary);
+  background: var(--crm-primary-soft);
+  border-radius: var(--crm-radius-sm);
+  overflow-wrap: anywhere;
+}
+.quote-approval-trigger p {
+  margin: 6px 0 0;
+  color: var(--crm-text-2);
+}
+.quote-approval-trigger ul {
+  display: grid;
+  gap: 5px;
+  margin: 8px 0 0;
+  padding: 8px 0 0;
+  border-top: 1px solid var(--crm-border);
+  list-style: none;
+}
+.quote-approval-trigger li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+}
 .quote-approval-rejection {
   margin-top: 12px;
   border-inline-start-color: var(--crm-error);
@@ -9077,3 +9120,143 @@ table:not(.semi-table) td.cell-right {
 /* 关闭按钮也退成灰色：批量完成弹窗里它是灰的，其他弹窗不该是抢眼的蓝叉 */
 .semi-modal-close.semi-button-tertiary.semi-button-borderless { color: var(--crm-text-3) !important; }
 .semi-modal-close.semi-button-tertiary.semi-button-borderless:hover { color: var(--crm-text) !important; }
+
+/* CRM ↔ 同序的长表单共用同一组边距、滚动区和操作样式。 */
+.oa-form-modal {
+  --oa-form-gutter: clamp(18px, 4vw, 32px);
+  --oa-field-gap: 16px;
+}
+
+.oa-form-modal .semi-modal {
+  max-width: calc(100vw - 24px);
+  margin-block: 12px;
+}
+
+.oa-form-modal .semi-modal-content {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 24px);
+  border-radius: 12px;
+}
+
+.oa-form-modal .semi-modal-header,
+.oa-form-modal .semi-modal-footer {
+  flex-shrink: 0;
+}
+
+.oa-form-modal .semi-modal-header {
+  padding: 20px var(--oa-form-gutter) 16px;
+  border-bottom: 1px solid var(--crm-border);
+}
+
+.oa-form-modal .semi-modal-title {
+  font-size: 19px !important;
+}
+
+.oa-form-modal .semi-modal-body {
+  min-height: 0;
+  padding: 20px var(--oa-form-gutter) 24px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.oa-form-modal .semi-modal-footer {
+  padding: 12px var(--oa-form-gutter);
+  border-top: 1px solid var(--crm-border);
+}
+
+.oa-form-modal .semi-modal-footer .semi-button {
+  min-height: 34px;
+}
+
+.oa-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+}
+
+.oa-form-modal .semi-modal-footer .oa-form-cancel:not([disabled]) {
+  background: transparent !important;
+  border-color: transparent !important;
+  color: var(--crm-text-2) !important;
+  box-shadow: none !important;
+}
+
+.oa-form-modal .semi-modal-footer .oa-form-primary:not([disabled]) {
+  color: var(--crm-primary) !important;
+  background: var(--crm-primary-soft) !important;
+  border-color: var(--crm-primary) !important;
+  box-shadow: none !important;
+}
+
+.oa-form-modal .semi-modal-footer .oa-form-primary:not([disabled]):hover {
+  background: color-mix(in srgb, var(--crm-primary) 13%, var(--crm-surface)) !important;
+}
+
+.oa-form-stack,
+.oa-form-upload {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--oa-field-gap, 16px);
+}
+
+.oa-form-upload {
+  gap: 8px;
+}
+
+.oa-form-section-title {
+  margin: 0;
+  color: var(--crm-text);
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.oa-form-divider {
+  margin: 8px 0 12px;
+  padding-top: 18px;
+  border-top: 1px solid var(--crm-border);
+}
+
+.oa-form-hint,
+.oa-form-error {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.oa-form-hint {
+  color: var(--crm-text-3);
+}
+
+.oa-form-error {
+  margin-bottom: 8px;
+  color: var(--crm-error);
+  text-align: left;
+}
+
+.oa-form-modal .semi-cascader:not(.semi-cascader-disabled) {
+  min-height: 34px;
+  border: 1px solid var(--crm-border);
+  border-radius: 8px;
+  background: var(--crm-surface);
+}
+
+.oa-form-modal .semi-cascader.semi-cascader-focus {
+  border-color: var(--crm-primary);
+}
+
+.oa-form-modal .semi-input-wrapper:has(input[readonly]) {
+  background: var(--crm-surface-low);
+}
+
+@media (max-width: 540px), (max-height: 650px) {
+  .oa-form-modal .semi-modal-header,
+  .oa-form-modal .semi-modal-body {
+    padding-block: 14px;
+  }
+}

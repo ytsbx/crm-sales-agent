@@ -683,6 +683,7 @@ export interface DrilldownItem {
   label?: string | null
   owner_id?: number | null
   amount: number
+  amount_exact?: string | null
   /** 已格式化的可读时间（后端统一格式化，前端直接显示） */
   date?: string | null
 }
@@ -695,6 +696,7 @@ export interface DrilldownResult {
   scope_user_ids?: number[] | null
   count: number
   total: number
+  total_exact?: string | null
   items: DrilldownItem[]
   truncated: boolean
   /** snapshot = 读的结账存档（不会变）；live = 实时算的 */

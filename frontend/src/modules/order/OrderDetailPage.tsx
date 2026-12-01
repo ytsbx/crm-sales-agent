@@ -1,6 +1,6 @@
 import { formatBeijingTime } from '../../shared/beijing-time'
 import { useTabLabel } from '../../shared/hooks/useTabLabel'
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -92,6 +92,7 @@ import BizDocPanel from '../../shared/components/BizDocPanel'
 import { agentRiskAnalysis, type AnalysisEnvelope } from '../../shared/api/agent'
 import { otherOption } from '../../shared/components/otherOption'
 import { formatMoney, formatUnitPrice, toTwoDecimals } from '../../shared/components/money'
+import { paymentCents, paymentMoney } from '../../shared/payment-allocation'
 
 /** 收款方式。值是中文本身（后端 `payment_method` 是自由文本），
  *  选中「其他」后写的内容可以直接存回该字段。 */
@@ -267,6 +268,40 @@ function formatAttachmentSize(bytes?: number | null) {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
   return `${(bytes / 1024 / 1024).toFixed(2)} MB`
+}
+
+function refundTotalCents(goods: string, freight: string, adjustment: string): bigint {
+  const adjustmentText = adjustment.trim() || '0'
+  const signedAdjustment = adjustmentText.startsWith('-')
+    ? -paymentCents(adjustmentText.slice(1))
+    : paymentCents(adjustmentText)
+  return paymentCents(goods) + paymentCents(freight.trim() || '0') + signedAdjustment
+}
+
+function refundTotalText(total: bigint): string {
+  return total < 0n ? `-${paymentMoney(-total)}` : paymentMoney(total)
+}
+
+function ReturnAmountField({ label, value, valid, onChange, required, signed }: {
+  label: string
+  value: string
+  valid: boolean
+  onChange: (value: string) => void
+  required?: boolean
+  signed?: boolean
+}) {
+  const id = useId()
+  const error = value.trim() && !valid
+    ? (signed ? '请输入正数、负数或 0，最多两位小数。' : '请输入大于或等于 0 的金额，最多两位小数。')
+    : ''
+  return <div>
+    <FormLabel required={required}>{label}</FormLabel>
+    <Input aria-label={label} inputMode="decimal" value={value} onChange={onChange} suffix="元"
+      placeholder={signed ? '留空按 0，可填负数' : required ? '无货款退款填 0' : '留空按 0'}
+      validateStatus={error ? 'error' : 'default'} aria-invalid={Boolean(error)}
+      aria-describedby={error ? `${id}-error` : undefined} />
+    {error && <div id={`${id}-error`} style={{ fontSize: 12, color: 'var(--crm-error)', marginTop: 4 }}>{error}</div>}
+  </div>
 }
 
 export default function OrderDetailPage() {
@@ -721,9 +756,9 @@ export default function OrderDetailPage() {
   const reviseReturnAmountMutation = useMutation({
     mutationFn: (payload: {
       id: number
-      goods: number
-      freight: number
-      adjustment: number
+      goods: string
+      freight: string
+      adjustment: string
       adjustmentNote?: string
       note?: string
     }) => reviseReturnAmount(payload.id, {
@@ -1215,14 +1250,12 @@ export default function OrderDetailPage() {
     (row) => Number(returnQty[row.order_item_id] || 0) > Number(row.remaining_quantity_exact),
   )
   const returnGoodsValid = /^\d+(?:\.\d{1,2})?$/.test(returnGoodsAmount.trim())
-    && Number(returnGoodsAmount) >= 0
-  const returnFreightValid = /^\d+(?:\.\d{1,2})?$/.test(returnFreightAmount.trim())
-    && Number(returnFreightAmount) >= 0
-  const returnAdjustmentValid = /^-?\d+(?:\.\d{1,2})?$/.test(returnAdjustmentAmount.trim())
-  const returnTotal = (Number(returnGoodsAmount || 0) || 0)
-    + (Number(returnFreightAmount || 0) || 0)
-    + (Number(returnAdjustmentAmount || 0) || 0)
-  const returnTotalValid = Number.isFinite(returnTotal) && returnTotal > 0
+  const returnFreightValid = /^\d+(?:\.\d{1,2})?$/.test(returnFreightAmount.trim() || '0')
+  const returnAdjustmentValid = /^-?\d+(?:\.\d{1,2})?$/.test(returnAdjustmentAmount.trim() || '0')
+  const returnTotal = returnGoodsValid && returnFreightValid && returnAdjustmentValid
+    ? refundTotalCents(returnGoodsAmount, returnFreightAmount, returnAdjustmentAmount)
+    : null
+  const returnTotalValid = returnTotal !== null && returnTotal > 0n
   const returnSubmitBlocked = returnReason.trim().length < 2
     ? '请填写售后原因（至少 2 个字）'
     : !returnGoodsValid || !returnFreightValid || !returnAdjustmentValid
@@ -1239,14 +1272,12 @@ export default function OrderDetailPage() {
   const amountDraftValid = /^\d+(?:\.\d{1,2})?$/.test(amountDraft.trim())
     && Number(amountDraft) > 0
   const revisionGoodsValid = /^\d+(?:\.\d{1,2})?$/.test(revisionGoodsAmount.trim())
-    && Number(revisionGoodsAmount) >= 0
-  const revisionFreightValid = /^\d+(?:\.\d{1,2})?$/.test(revisionFreightAmount.trim())
-    && Number(revisionFreightAmount) >= 0
-  const revisionAdjustmentValid = /^-?\d+(?:\.\d{1,2})?$/.test(revisionAdjustmentAmount.trim())
-  const revisionTotal = (Number(revisionGoodsAmount || 0) || 0)
-    + (Number(revisionFreightAmount || 0) || 0)
-    + (Number(revisionAdjustmentAmount || 0) || 0)
-  const revisionTotalValid = Number.isFinite(revisionTotal) && revisionTotal > 0
+  const revisionFreightValid = /^\d+(?:\.\d{1,2})?$/.test(revisionFreightAmount.trim() || '0')
+  const revisionAdjustmentValid = /^-?\d+(?:\.\d{1,2})?$/.test(revisionAdjustmentAmount.trim() || '0')
+  const revisionTotal = revisionGoodsValid && revisionFreightValid && revisionAdjustmentValid
+    ? refundTotalCents(revisionGoodsAmount, revisionFreightAmount, revisionAdjustmentAmount)
+    : null
+  const revisionTotalValid = revisionTotal !== null && revisionTotal > 0n
   const revisionBlockedReason = !revisionGoodsValid || !revisionFreightValid || !revisionAdjustmentValid
     ? '退款金额只能填数字，货款/运费不能为负，调整可正可负，最多两位小数'
     : !revisionTotalValid
@@ -3828,9 +3859,9 @@ export default function OrderDetailPage() {
               onClick={() => createReturnMutation.mutate({
                 reason_code: returnReasonCode,
                 reason: returnReason.trim(),
-                goods_refund_amount: Number(returnGoodsAmount),
-                freight_refund_amount: Number(returnFreightAmount),
-                adjustment_amount: Number(returnAdjustmentAmount),
+                goods_refund_amount: returnGoodsAmount.trim(),
+                freight_refund_amount: returnFreightAmount.trim() || '0',
+                adjustment_amount: returnAdjustmentAmount.trim() || '0',
                 adjustment_note: returnAdjustmentNote.trim() || undefined,
                 application_attachment_file_id: returnApplicationFile?.id as number,
                 return_tracking_no: returnTrackingNo.trim() || undefined,
@@ -3886,18 +3917,12 @@ export default function OrderDetailPage() {
           <div style={{ border: '1px solid var(--crm-border)', borderRadius: 8, padding: 12, display: 'grid', gap: 10 }}>
             <div style={{ fontWeight: 600 }}>退款金额构成</div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: 12 }}>
-              <div>
-                <FormLabel required>货款退款</FormLabel>
-                <Input inputMode="decimal" value={returnGoodsAmount} onChange={setReturnGoodsAmount} suffix="元" placeholder="0.00" />
-              </div>
-              <div>
-                <FormLabel>运费退款</FormLabel>
-                <Input inputMode="decimal" value={returnFreightAmount} onChange={setReturnFreightAmount} suffix="元" placeholder="0.00" />
-              </div>
-              <div>
-                <FormLabel>改价 / 其他调整</FormLabel>
-                <Input inputMode="decimal" value={returnAdjustmentAmount} onChange={setReturnAdjustmentAmount} suffix="元" placeholder="可正可负，例如 -20" />
-              </div>
+              <ReturnAmountField label="货款退款" value={returnGoodsAmount} onChange={setReturnGoodsAmount}
+                valid={returnGoodsValid} required />
+              <ReturnAmountField label="运费退款" value={returnFreightAmount} onChange={setReturnFreightAmount}
+                valid={returnFreightValid} />
+              <ReturnAmountField label="改价 / 其他调整" value={returnAdjustmentAmount} onChange={setReturnAdjustmentAmount}
+                valid={returnAdjustmentValid} signed />
             </div>
             <div>
               <FormLabel>调整说明（调整不为 0 时建议填写）</FormLabel>
@@ -3908,7 +3933,11 @@ export default function OrderDetailPage() {
                 按当前退货数量折算的参考金额：{formatMoney(returnReferenceTotal.toFixed(2), order.currency)}
               </span>
               <span>
-                退款总额：<strong style={{ fontSize: 18 }}>{formatMoney(returnTotal.toFixed(2), order.currency)}</strong>
+                退款总额：<strong style={{ fontSize: 18 }}>
+                  {returnTotal !== null
+                    ? formatMoney(refundTotalText(returnTotal), order.currency)
+                    : '待核对金额'}
+                </strong>
               </span>
             </div>
           </div>
@@ -4298,9 +4327,9 @@ export default function OrderDetailPage() {
                 if (!revisionTarget) return
                 reviseReturnAmountMutation.mutate({
                   id: revisionTarget.id,
-                  goods: Number(revisionGoodsAmount),
-                  freight: Number(revisionFreightAmount),
-                  adjustment: Number(revisionAdjustmentAmount),
+                  goods: revisionGoodsAmount.trim(),
+                  freight: revisionFreightAmount.trim() || '0',
+                  adjustment: revisionAdjustmentAmount.trim() || '0',
                   adjustmentNote: revisionAdjustmentNote.trim() || undefined,
                   note: revisionNote.trim() || undefined,
                 })
@@ -4330,18 +4359,12 @@ export default function OrderDetailPage() {
               修改金额后状态回到“待主管审核”；复审通过会直接回到“待财务退款”，不再重复点收。
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 190px), 1fr))', gap: 12 }}>
-              <div>
-                <FormLabel required>货款退款</FormLabel>
-                <Input inputMode="decimal" value={revisionGoodsAmount} onChange={setRevisionGoodsAmount} suffix="元" placeholder="0.00" />
-              </div>
-              <div>
-                <FormLabel>运费退款</FormLabel>
-                <Input inputMode="decimal" value={revisionFreightAmount} onChange={setRevisionFreightAmount} suffix="元" placeholder="0.00" />
-              </div>
-              <div>
-                <FormLabel>改价 / 其他调整</FormLabel>
-                <Input inputMode="decimal" value={revisionAdjustmentAmount} onChange={setRevisionAdjustmentAmount} suffix="元" placeholder="可正可负，例如 -20" />
-              </div>
+              <ReturnAmountField label="货款退款" value={revisionGoodsAmount} onChange={setRevisionGoodsAmount}
+                valid={revisionGoodsValid} required />
+              <ReturnAmountField label="运费退款" value={revisionFreightAmount} onChange={setRevisionFreightAmount}
+                valid={revisionFreightValid} />
+              <ReturnAmountField label="改价 / 其他调整" value={revisionAdjustmentAmount} onChange={setRevisionAdjustmentAmount}
+                valid={revisionAdjustmentValid} signed />
             </div>
             <div>
               <FormLabel>调整说明</FormLabel>
@@ -4352,7 +4375,11 @@ export default function OrderDetailPage() {
                 原审核金额：{formatMoney(revisionTarget.total_amount_exact, revisionTarget.currency)}
               </span>
               <span>
-                修改后总额：<strong style={{ fontSize: 18 }}>{formatMoney(revisionTotal.toFixed(2), revisionTarget.currency)}</strong>
+                修改后总额：<strong style={{ fontSize: 18 }}>
+                  {revisionTotal !== null
+                    ? formatMoney(refundTotalText(revisionTotal), revisionTarget.currency)
+                    : '待核对金额'}
+                </strong>
               </span>
             </div>
             <p className="workflow-guide" style={{ margin: 0 }}>

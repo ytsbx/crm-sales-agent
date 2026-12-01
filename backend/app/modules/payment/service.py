@@ -1134,7 +1134,7 @@ async def order_finance_summary(session: AsyncSession, order_id: int) -> dict:
     net_received = Decimal(received) - return_refunded
     # 未收 = 原订单额 - 已冲应收 - 已确认回款。退现部分不改变“还欠多少”：
     # 订单额和到手现金同时减，抵消后只剩 offset 影响应收。
-    unreceived = (total or ZERO) - return_offset - Decimal(received)
+    unreceived = ZERO if order and order.status == "cancelled" else (total or ZERO) - return_offset - Decimal(received)
     amounts = {
         "order_amount": total,
         "net_order_amount": net_order,

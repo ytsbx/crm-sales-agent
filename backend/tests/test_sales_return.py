@@ -341,6 +341,18 @@ def test_create_records_refund_amount_and_no_offset(db):
     assert audit.after_data["refund_amount"] == "30.00"
 
 
+def test_return_amount_survives_http_json_as_exact_number(db):
+    from app.core.jsonio import DecimalJSONResponse
+
+    session, order, *_ = db
+    row = run(svc.create_return(session, USER, order, _payload("3", "30")))
+    row.total_amount = D("99999999999999.99")
+    data = run(svc.serialize_return(session, row))
+    assert data["total_amount"] == D("99999999999999.99")
+    assert data["total_amount_exact"] == "99999999999999.99"
+    assert b'"total_amount":99999999999999.99' in DecimalJSONResponse(data).body
+
+
 def test_multi_item_return_sums_goods_amount(db):
     s, order, item, batch_item, plans = db
     second_item = SalesOrderItem(

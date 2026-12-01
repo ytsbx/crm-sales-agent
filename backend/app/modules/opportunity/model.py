@@ -81,6 +81,7 @@ class OpportunityItem(Base, IdMixin, TimestampMixin):
     delivery_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     destination: Mapped[str | None] = mapped_column(String(128), nullable=True)
     remark: Mapped[str | None] = mapped_column(Text, nullable=True)
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class LossReason(Base, IdMixin):

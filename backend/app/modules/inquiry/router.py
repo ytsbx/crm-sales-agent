@@ -310,6 +310,11 @@ async def update_inquiry(
             "或对最新版发起修订",
             409,
         )
+    before = {
+        field: getattr(inquiry, field)
+        for field in ("target_price", "quantity")
+        if field in version_data and version_data[field] != getattr(inquiry, field)
+    }
     updated_at = datetime.now(UTC)
     if chain_data:
         root_id = inquiry.root_id or inquiry.id
@@ -336,6 +341,7 @@ async def update_inquiry(
         action="update",
         business_type="custom_inquiry",
         business_id=inquiry.id,
+        before=before or None,
         after=svc.serialize(inquiry),
         ip=client_ip(request),
     )

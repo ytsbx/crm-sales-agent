@@ -36,6 +36,7 @@ from app.modules.agent.tools import (
     get_product,
     get_receivables_summary,
     missing_permissions,
+    search_customers,
 )
 from app.modules.customer.model import Contact, Customer
 from app.modules.order.model import SalesOrder
@@ -200,6 +201,26 @@ def test_gateway_denies_tool_without_module_permission():
 
 
 # ---------------------------------------------------------------- 8.3 客户全貌分块
+
+
+@pytest.mark.anyio
+async def test_customer_search_separates_visible_results_from_my_following(db_session):
+    mine = {_customer(db_session, owner_id=101, name=f"本人客户 {i}").id for i in range(3)}
+    for index in range(11):
+        _customer(db_session, owner_id=None, name=f"公海客户 {index}")
+    deleted = _customer(db_session, owner_id=101, name="已删除客户")
+    deleted.deleted_at = NOW
+    _customer(db_session, owner_id=102, name="同事的客户")
+    db_session.commit()
+
+    ctx = _ctx(db_session, make_user(101, permissions={"customer:view"}))
+    visible = await search_customers(ctx)
+    assert (visible["count"], visible["total"], visible["has_more"]) == (10, 14, True)
+    assert not mine.intersection(row["id"] for row in visible["customers"])
+    own = await search_customers(ctx, mine=True)
+    assert (own["scope"], own["count"], own["total"], own["has_more"]) == ("我跟进的客户", 3, 3, False)
+    assert {row["id"] for row in own["customers"]} == mine
+    assert (await search_customers(ctx, keyword="公海", mine=True))["total"] == 0
 
 
 @pytest.mark.anyio

@@ -1,9 +1,11 @@
 """新建入口的请求回放和旧表单编辑校验，使用隔离 SQLite。"""
+from decimal import Decimal
 from unittest.mock import AsyncMock
 
 import pytest
 from starlette.requests import Request
 
+from app.core.audit import AuditLog
 from app.core.errors import AppError, ErrorCode
 from app.modules.cases import router as cases
 from app.modules.cases.model import SalesCase
@@ -83,3 +85,30 @@ async def test_stale_draft_editor_cannot_overwrite_newer_content(accounts, kind)
         await edit(record_id, edit_schema(title="旧表单", expected_updated_at=version), REQUEST, ACTOR, session)
     assert error.value.code == ErrorCode.VERSION_CONFLICT
     assert raw.get(model, record_id).title == "同事已保存"
+
+
+@pytest.mark.anyio
+async def test_inquiry_update_audits_changed_price_and_quantity(accounts):
+    raw, session = accounts
+    created = await inquiry.create_inquiry(
+        CustomInquiryCreate(title="询价", target_price="12.34", quantity="2.125"),
+        REQUEST, ACTOR, session,
+    )
+    record_id = created["data"]["id"]
+    await inquiry.update_inquiry(
+        record_id, CustomInquiryUpdate(target_price="15.67", quantity=None),
+        REQUEST, ACTOR, session,
+    )
+    await inquiry.update_inquiry(
+        record_id, CustomInquiryUpdate(title="改标题", target_price="15.67"),
+        REQUEST, ACTOR, session,
+    )
+    changed, unchanged = raw.query(AuditLog).filter_by(
+        business_type="custom_inquiry", business_id=record_id, action="update",
+    ).order_by(AuditLog.id).all()
+    assert {name: Decimal(value) for name, value in changed.before_data.items()} == {
+        "target_price": Decimal("12.34"), "quantity": Decimal("2.125"),
+    }
+    assert Decimal(changed.after_data["target_price"]) == Decimal("15.67")
+    assert changed.after_data["quantity"] is None
+    assert unchanged.before_data is None

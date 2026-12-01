@@ -46,7 +46,7 @@ class DocumentCreate(BaseModel):
     contract_number_rule_type: str | None = Field(default=None, max_length=32)
     #: 「选择已有规则」时的规则名（智能合同目前只提供“系统默认规则”）
     contract_number_rule_fix: str | None = Field(default=None, max_length=64)
-    extra_fields: dict[str, str] = Field(default_factory=dict)
+    extra_fields: dict[str, Any] = Field(default_factory=dict)
     expiry_date: date | None = None
     # 协议生效日。续签时必填（业务口径 2026-10-05）：只记到期日处理不了
     # 「提前签、未来才生效」——那种情况下旧协议还得继续适用一段。

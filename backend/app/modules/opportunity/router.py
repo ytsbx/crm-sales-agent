@@ -1346,7 +1346,7 @@ async def delete_item(
 ):
     item = await svc.get_visible_item(session, user, item_id)
     before = svc.serialize_item(item)
-    await session.delete(item)
+    await svc.remove_items(session, [item])
     await write_audit(
         session,
         operator_id=user.id,

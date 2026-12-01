@@ -139,9 +139,9 @@ export interface ReturnCreatePayload {
   reason_code: 'customer_rejected' | 'quality_issue' | 'wrong_item' | 'other'
   reason: string
   /** 业务员填的退款金额构成，服务端合计总额。 */
-  goods_refund_amount: number
-  freight_refund_amount: number
-  adjustment_amount: number
+  goods_refund_amount: number | string
+  freight_refund_amount: number | string
+  adjustment_amount: number | string
   adjustment_note?: string
   /** 先走 `/files/upload` 上传退款登记表，再带 file_id 提交；收款信息由财务确认退款时填写。 */
   application_attachment_file_id: number
@@ -196,9 +196,9 @@ export function updateReturnAmount(
 }
 
 export interface ReturnAmountRevisionPayload {
-  goods_refund_amount: number
-  freight_refund_amount: number
-  adjustment_amount: number
+  goods_refund_amount: number | string
+  freight_refund_amount: number | string
+  adjustment_amount: number | string
   adjustment_note?: string
   note?: string
 }

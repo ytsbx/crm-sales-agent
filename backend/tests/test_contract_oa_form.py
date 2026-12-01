@@ -100,3 +100,79 @@ def test_saved_upload_fields_are_sent_even_without_extra_argument(monkeypatch):
     payload = asyncio.run(form.service._build_payload(
         session, doc, user, 'ref', our_company='我方', counterparty_name='对方'))
     assert payload['fields']['contract_sign_mode'] == '电子签署'
+
+
+@pytest.mark.parametrize(
+    ('basis', 'fields', 'expected'),
+    [
+        (None, {'amount_type': '支出', 'contract_amount': '123.45'}, '123.45'),
+        (None, {'amount_type': '无金额'}, '0.00'),
+        (None, {'amount_type': '收入', 'contract_amount': '1.234'}, None),
+        ('100.00', {'amount_type': '无金额'}, None),
+    ],
+)
+def test_contract_approval_amount_from_unified_form(monkeypatch, basis, fields, expected):
+    from decimal import Decimal
+
+    doc = SimpleNamespace(id=2, customer_id=3, filled_data={'_oa_fields': fields},
+                          title='合同', doc_no='CT-2', doc_type='contract',
+                          content_snapshot='', effective_date=None, expiry_date=None)
+    user = SimpleNamespace(id=1, name='申请人', department_id=None, dingtalk_userid='bound')
+    session = SimpleNamespace(get=AsyncMock(return_value=SimpleNamespace(deleted_at=None)))
+    record = SimpleNamespace(file_name='contract.pdf', mime_type='application/pdf')
+    template = {'code': form.SOURCE_CODE, 'fields': [], 'applicant': {'department_name': '销售部'}}
+    monkeypatch.setattr(form.service, '_template_config', lambda: ('template', ''))
+    monkeypatch.setattr(form.service, '_contract_amount', AsyncMock(return_value=None if basis is None else Decimal(basis)))
+    monkeypatch.setattr(form.service, '_load_contract_file', AsyncMock(return_value=(record, b'%PDF')))
+    upload = AsyncMock(return_value={'id': 'oa-file'})
+    monkeypatch.setattr(form.client, 'upload_file', upload)
+    submit = form.service._build_payload(
+        session, doc, user, 'ref', our_company='我方', counterparty_name='对方',
+        prepared_template=template,
+    )
+    if expected is None:
+        with pytest.raises(AppError):
+            asyncio.run(submit)
+        upload.assert_not_awaited()
+    else:
+        payload = asyncio.run(submit)
+        assert payload['fields']['contract_amount_type'] == fields['amount_type']
+        assert payload['fields']['contract_amount'] == expected
+        assert Decimal(payload['amount']) == Decimal(expected)
+
+
+def test_native_contract_restores_and_submits_all_saved_parties(monkeypatch):
+    user = SimpleNamespace(id=1, name='申请人', department_id=None, dingtalk_userid='bound')
+    fields = {
+        'our_parties': [{'name': '原主体', 'contact': '联系人甲'}, {'name': '我方第二主体', 'contact': '联系人乙'}],
+        'other_parties': [{'contact': '联系人丙'}, {'name': '对方第二主体', 'contact': ''}],
+    }
+    doc = SimpleNamespace(id=2, customer_id=3, title='合同', doc_no='CT-2', doc_type='contract',
+                          content_snapshot='', effective_date=None, expiry_date=None, filled_data={
+                              '_our_company': '我方首个主体', '_counterparty_name': '对方首个主体', '_oa_fields': fields,
+                          })
+    template = {'code': form.SOURCE_CODE, 'applicant': {'department_name': '销售部'},
+                'fields': [{'id': key, 'type': 'table'} for key in fields]}
+    monkeypatch.setattr(form, 'active_template', AsyncMock(return_value=template))
+    monkeypatch.setattr(form.service, '_contract_amount', AsyncMock(return_value=None))
+    session = SimpleNamespace(get=AsyncMock(return_value=user))
+    saved = asyncio.run(form.submission_form(session, user, doc))
+    expected = {
+        'our_parties': [{'name': '我方首个主体', 'contact': '联系人甲'}, fields['our_parties'][1]],
+        'other_parties': [{'name': '对方首个主体', 'contact': '联系人丙'}, fields['other_parties'][1]],
+    }
+    assert saved['defaults'] == expected
+
+    payload = {'fields': {
+        'contract_mine_info': [{'mine_company_name': '我方首个主体'}],
+        'contract_opposite_info': [{'opposite_company_name': '对方首个主体'}],
+    }}
+    asyncio.run(form.apply_extra_fields(session, user, doc, payload, fields, template=template))
+    assert {key: payload['fields'][key] for key in expected} == expected
+
+
+def test_native_contract_allows_incomplete_additional_party_in_draft_but_not_for_submission():
+    rows = [{'contact': '原联系人'}, {'name': '  ', 'contact': '新联系人'}]
+    assert form.contract_party_rows(rows, '首个主体')[1] == {'name': '', 'contact': '新联系人'}
+    with pytest.raises(AppError, match='第 2 条签约主体名称'):
+        form.contract_party_rows(rows, '首个主体', require_names=True)

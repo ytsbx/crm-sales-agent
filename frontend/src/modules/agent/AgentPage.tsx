@@ -39,9 +39,9 @@ function readTurnAttempt(key: string): TurnAttempt | null {
 const RISK_TONE: Record<string, TagTone> = { L1: 'green', L2: 'orange', L3: 'red' }
 
 const EXAMPLES = [
-  '宏远包装这个客户现在什么情况？',
+  '我有哪些客户需要尽快跟进？',
   '我手上最该先跟的商机是哪个？',
-  '帮我算一下 ZX-6040-B 报 3000 件、客户宏远包装的建议价和最低价',
+  '帮我核价，我需要提供哪些信息？',
   '这个月还有多少应收没回来？',
 ]
 
@@ -103,9 +103,7 @@ export default function AgentPage() {
   const changingEntry = entry.key !== location.key
 
   /* 从客户详情「跳到 AI」带过来的上下文（/agent?context=customer&id=270）。
-     以前 URL 上有参数、页面上却什么标识都没有：用户看到的还是「宏远包装」的示例，
-     根本不知道自己问的是哪个客户（2026-11-17 视觉审视 V2-05）。
-     这里把来源客户读出来，顶部亮明「当前客户」，示例也换成围绕这家客户的。 */
+     把来源客户读出来，顶部亮明「当前客户」，建议也围绕这家客户。 */
   const navigate = useNavigate()
 
   // 会话列表按 id 游标加载更早的：默认最近 30 条，点「加载更早的会话」继续取。
@@ -582,8 +580,7 @@ export default function AgentPage() {
               <p>直接描述你想查询或处理的业务，也可以试试下面的问题。</p>
               <div className="agent-examples">
                 {(() => {
-                  /* 有客户上下文时，绝不摆「宏远包装」这类跟来源无关的示例：
-                     知道名字就用名字，名字没拿到就用「这个客户」，语义照样指着它。 */
+                  /* 有客户上下文时优先使用已读取的客户名称。 */
                   if (contextType === 'customer' && contextId) {
                     const who = contextCustomerName ?? '这个客户'
                     return [
