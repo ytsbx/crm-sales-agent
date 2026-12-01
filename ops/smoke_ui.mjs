@@ -1234,7 +1234,7 @@ async function main() {
     { path: `/orders/${orderId ?? 1}`, name: '16-order-detail', expectText: '未推送 ERP/MES' },
     { path: '/order-drafts', name: '16b-order-drafts', expectText: '订单准备' },
     { path: '/receivables', name: '16c-receivables', expectText: '应收计划' },
-    { path: '/documents', name: '16d-documents', expectText: '文档管理' },
+    { path: '/documents', name: '16d-documents', expectText: '合同管理' },
     { path: '/tasks', name: '17-tasks', expectText: '销售任务' },
     { path: '/settings', name: '18-settings', expectText: '系统设置' },
     { path: '/settings?tab=rules', name: '19-settings-rules', expectText: '业务规则' },
