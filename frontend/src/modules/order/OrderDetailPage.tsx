@@ -1483,8 +1483,8 @@ export default function OrderDetailPage() {
           return '请由订单负责人或财务登记'
         }
         return (
-          <div style={{ display: 'grid', gap: 4, justifyItems: 'start', textAlign: 'left' }}>
-            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-start', flexWrap: 'wrap' }}>
+          <div style={{ display: 'grid', gap: 4, justifyItems: 'center', textAlign: 'center' }}>
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
               {canRegister && (
                 <Button size="small" theme="borderless"
                   onClick={() => {
@@ -1520,7 +1520,7 @@ export default function OrderDetailPage() {
                 fontSize: 11,
                 color: 'var(--crm-text-3)',
                 lineHeight: 1.5,
-                textAlign: 'left',
+                textAlign: 'center',
                 whiteSpace: 'normal',
               }}>
                 该期已有回款，不能删除；
