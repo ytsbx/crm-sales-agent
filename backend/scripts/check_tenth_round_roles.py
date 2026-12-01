@@ -365,12 +365,17 @@ def main():
     check('此刻有效管理员恰好是 A、B 两位', left, 2)
 
     async def reset_pair():
+        nonlocal token_a, token_b
         await _exec(
             ("update users set status = 'active' where id in (:a, :b)", {'a': uid_a, 'b': uid_b}),
             ('delete from user_roles where user_id in (:a, :b)', {'a': uid_a, 'b': uid_b}),
             ('insert into user_roles (user_id, role_id) values (:a, :r), (:b, :r)',
              {'a': uid_a, 'b': uid_b, 'r': admin_role_id}),
         )
+        # 停用即踢下线（后端会直接把会话行标 revoked）：重置成 active 之后，
+        # A/B 手上的旧 token 已经作废，必须重新登录，否则后面全是 40101。
+        token_a = login(f'chkrol{RUN}a', 'chk-123456')
+        token_b = login(f'chkrol{RUN}b', 'chk-123456')
 
     # 5.1 / 5.2 / 5.3 三种并发形态
     #

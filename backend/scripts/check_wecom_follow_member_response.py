@@ -15,6 +15,7 @@ os.environ.update(WECOM_PUSH_OFF="1",DINGTALK_PUSH_OFF="1",SCHEDULER_ENABLED="fa
                   DINGTALK_OA_STREAM_ENABLED="false",SCHEDULER_OA_SYNC_ENABLED="false")
 
 import asyncio
+import json
 from copy import deepcopy
 from uuid import uuid4
 
@@ -33,26 +34,36 @@ async def main():
     adapter._token_cache={}
     mode={};calls=[];stamp=uuid4().hex[:12]
     extids=['iso-follow-'+stamp+'-a','iso-follow-'+stamp+'-b']
+    def row(extid,member):
+        # 批量接口每行 = 一个客户的详情 + 当前成员的跟进快照
+        return {'external_contact':{'external_userid':extid,'name':'隔离成员响应验证'+extid[-1]},
+                'follow_info':{'userid':member,'remark':'','description':''}}
     def respond(request):
-        calls.append((request.url.path,request.url.params.get('userid'),request.url.params.get('cursor')))
+        # 批量接口把成员列表与游标放在 **POST body**（旧接口在 query 上），
+        # 记录时统一取出来，断言才能区分“第几页/哪些成员”。
+        body={}
+        if request.content:
+            try:body=json.loads(request.content)
+            except ValueError:body={}
+        calls.append((request.url.path,tuple(body.get('userid_list') or []),body.get('cursor') or ''))
         path=request.url.path
         if path.endswith('/gettoken'):return httpx.Response(200,json={'access_token':'isolated-token'})
         if path.endswith('/get_follow_user_list'):return httpx.Response(200,json=mode['payload'])
         assert mode.get('normal') or 'page_payload' in mode,('unexpected downstream request',path)
-        if path.endswith('/list'):
+        if path.endswith('/batch/get_by_user'):
             if 'page_payload' in mode:
-                if not mode.get('after_first') or request.url.params.get('cursor'):
+                if not mode.get('after_first') or body.get('cursor'):
                     return httpx.Response(200,json=mode['page_payload'])
-                return httpx.Response(200,json={'external_userid':[extids[0]],'next_cursor':'second'})
-            if request.url.params.get('userid')=='member-b':data={'external_userid':[extids[0]]}
-            elif request.url.params.get('cursor')=='second':data={'external_userid':[extids[1]]}
-            else:data={'external_userid':[extids[0]],'next_cursor':'second'}
-        else:
-            assert path.endswith('/get'),path
-            extid=request.url.params['external_userid']
-            assert extid in extids
-            data={'external_contact':{'external_userid':extid,'name':'隔离成员响应验证'+extid[-1]}}
-        return httpx.Response(200,json=data)
+                return httpx.Response(200,json={'external_contact_list':[row(extids[0],'member-a')],'next_cursor':'second'})
+            members=list(body.get('userid_list') or [])
+            if body.get('cursor')=='second':
+                # 第二页故意再给一遍第一个客户：验证按 external_userid 去重
+                return httpx.Response(200,json={'external_contact_list':[row(extids[0],members[0])]})
+            return httpx.Response(200,json={'external_contact_list':[row(e,m) for e,m in zip(extids,members)],'next_cursor':'second'})
+        assert path.endswith('/get'),path
+        extid=request.url.params['external_userid']
+        assert extid in extids
+        return httpx.Response(200,json={'external_contact':{'external_userid':extid,'name':'隔离成员响应验证'+extid[-1]}})
     async def facts():
         async with SessionLocal() as s:
             return {table:(await s.execute(text(f'SELECT to_jsonb(t) FROM {table} t ORDER BY id'))).scalars().all()
@@ -95,7 +106,7 @@ async def main():
                 after=await jobs();assert len(after)==len(oldjobs)+1
                 job=await wait_job(after[-1]['id']);assert job['status']=='success' and job['success_count']==0,job
                 print('PASS explicit empty member list remains successful zero with unchanged facts',flush=True)
-                for empty_page in [{'external_userid':[]}, {'external_contact_list':[]}]:
+                for empty_page in [{'external_contact_list':[]}]:
                     mode.clear();mode.update(payload={'follow_user':['member-a']},page_payload=empty_page,after_first=False)
                     before=await facts();oldjobs=await jobs()
                     r=await c.post('/api/v1/integrations/wecom/sync-external-contacts')
@@ -105,7 +116,7 @@ async def main():
                     assert job['status']=='success' and job['success_count']==0,job
                     assert await facts()==before
                 print('PASS both explicit empty customer page formats remain successful zero with unchanged facts',flush=True)
-                for page_payload in [{}, {'external_userid':'not-a-list'}, {'external_contact_list':[{}]}]:
+                for page_payload in [{}, {'external_userid':[]}, {'external_contact_list':'not-a-list'}, {'external_contact_list':[{}]}]:
                     for after_first in [False,True]:
                         mode.clear();mode.update(payload={'follow_user':['member-a']},page_payload=page_payload,after_first=after_first)
                         before=await facts();oldjobs=await jobs();calls.clear()
@@ -116,7 +127,7 @@ async def main():
                         assert job['status']=='failed' and job['success_count']==0 and job['fail_count']==1,job
                         assert '响应格式异常' in (job['error_message'] or ''),job
                         assert await facts()==before
-                        if after_first:assert ('/cgi-bin/externalcontact/list','member-a','second') in calls
+                        if after_first:assert ('/cgi-bin/externalcontact/batch/get_by_user',('member-a',),'second') in calls
                 print('PASS malformed first/second pages retain one failure and no partial contacts or CRM mutations',flush=True)
                 mode.clear();mode.update(payload={'follow_user':['member-a','member-b']},normal=True)
                 before=await facts()
@@ -129,8 +140,8 @@ async def main():
                     for table in ['customers','contacts','wecom_follow_relationships']:assert current[table]==before[table],table
                     matching=[row for row in current['wecom_external_contacts'] if row['external_userid'] in extids]
                     assert len(matching)==2 and {r['external_userid'] for r in matching}==set(extids)
-                    assert len([p for p,_,_ in calls if p.endswith('/get')])==2,calls
-                    assert ('/cgi-bin/externalcontact/list','member-a','second') in calls,calls
+                    assert [members for path,members,cursor in calls if path.endswith('/batch/get_by_user')]==[('member-a','member-b'),('member-a','member-b')],calls
+                    assert [cursor for path,_,cursor in calls if path.endswith('/batch/get_by_user')]==['','second'],calls
                 print('PASS two members/two pages deduplicate same customer and repeat updates only; CRM facts unchanged',flush=True)
     finally:
         adapter._client=original_client;adapter._token_cache=original_cache
