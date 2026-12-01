@@ -5,7 +5,7 @@
 - 数据/接口：培训资料复用现有 `contract_templates` 资料文件表，新增 `doc_type='training'`，独立走 `/library/materials`；合同资料库默认列表排除 `training`，培训资料列表只查 `training`。不新增表、不做迁移，避免与当前未提交的迁移链混在一起；后续若培训资料要独立分类再拆表。
 - 新增：`backend/app/modules/library/{schema,service,router}.py`、`frontend/src/modules/library/LibraryPage.tsx`、`frontend/src/shared/api/library.ts`。培训资料支持 PDF/Word/PPT/Excel/图片/文本/ZIP；合同模板仍只收 PDF/Word，合同接口显式拒绝 `training`，防止两边串数据。
 - 权限：查看 `order:view`，上传/删除/恢复 `order:manage`；资料文件与合同模板都只允许**上传本人或管理员**删除/恢复，避免有订单维护权的人互删课件。原文件类别为 `training`，纳入原件保护，文件中心不能无痕删除。
-- 回收站：`GET /recycle-bin/templates` 统一列合同模板、月结协议、培训资料；回收站新增「资料文件」分区，按类型显示并在 `can_restore` 条件下恢复。合同模板/月结协议走 `DELETE /contract-templates/{id}` + `/restore`；培训资料走 `DELETE /library/materials/{id}` + `/restore`。合同文档原本已有回收站分区，不动。
+- 回收站：`GET /recycle-bin/templates` 统一列合同模板、月结协议、培训资料；回收站新增「资料文件」分区，按类型显示并按上传人/管理员判断是否可恢复。合同模板/月结协议走 `DELETE /contract-templates/{id}` + `/restore`；培训资料走 `DELETE /library/materials/{id}` + `/restore`。合同文档原本已有回收站分区，不动。
 - 验证：新增 `backend/tests/test_library_materials.py` 3 项（培训资料与合同模板隔离、培训软删/恢复、合同模板同回收站软删/恢复）；`test_library_materials.py` + `test_contract_template_files.py` 7 项通过；前端 `npm run build`（含 tsc）通过；`npm run lint` 0 error（42 个既有 warning）。后端全量测试仅 `test_inquiry_oa_prefill.py::test_unavailable_oa_still_shows_the_same_sales_fields` 失败，属工作区既存未提交的询价 OA 字段改动，与本次无关，未改动。
 - 发布状态：仅本地代码与测试，**未部署生产**。培训资料/合同模板删除后是软删，原文件保留；生产发布前需确认是否要重跑正式发布包。
 
