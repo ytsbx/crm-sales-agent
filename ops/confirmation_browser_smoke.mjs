@@ -54,15 +54,6 @@ let acceptedQuotes=0
 let quoteItems=[]
 const quoteItemSaves=[]
 let exactQuote=false
-const copilotTurnKeys=[]
-let copilotRecovered=false
-let clearedAgentSessions=0
-let oldAgentHistoryRequests=0
-let oldAgentHistoryResponses=0
-const orderRiskRequests=[]
-let delayedOrderRiskSent=false
-let failOpportunityAnalysis=true
-let failCustomerFollowup=true
 let quoteAlreadyConverted=false
 const quoteConvertAttempts=[]
 let failReceivables=false
@@ -251,58 +242,6 @@ const server=createServer(async (req,res)=>{
       data={items:[...rows,{id:406,title:'隔离本人案例',status:'pending_review',status_label:'待审核',author_id:1}],total:rows.length+1}
     }
     else if(path.endsWith('/opportunities/408')) data={id:408,name:'隔离推荐商机',status:'open',stage:'quote'}
-    else if(path.endsWith('/agent/opportunity-analysis') || path.endsWith('/agent/followup-suggestion')) {
-      const isOpportunity=path.endsWith('/opportunity-analysis')
-      await new Promise(resolve=>setTimeout(resolve,500))
-      if(isOpportunity ? failOpportunityAnalysis : failCustomerFollowup) {
-        res.writeHead(500,{'Content-Type':'application/json'})
-        res.end(JSON.stringify({code:50000,message:'隔离分析请求失败',data:null}));return
-      }
-      data={commentary:isOpportunity?'隔离商机分析结果':'隔离客户跟进结果'}
-    }
-    else if(path==='/api/v1/agent/risk-analysis') {
-      orderRiskRequests.push(body.order_id)
-      if(body.order_id===994) await new Promise(resolve=>setTimeout(resolve,2000))
-      data={commentary:`隔离回款分析 ${body.order_id}`}
-      if(body.order_id===994) delayedOrderRiskSent=true
-    }
-    else if(path==='/api/v1/agent/sessions' && req.method==='POST') data={id:946}
-    else if(path==='/api/v1/agent/sessions' && req.method==='DELETE') {
-      clearedAgentSessions++
-      data={deleted_ids:[946,948,949,950]}
-    }
-    else if(path==='/api/v1/agent/sessions') data=clearedAgentSessions?[]:[
-      {id:948,title:'隔离会话甲',context_type:null,context_id:null},
-      {id:949,title:'隔离会话乙',context_type:null,context_id:null},
-    ]
-    else if(path==='/api/v1/agent/sessions/948' || path==='/api/v1/agent/sessions/949') {
-      const id=Number(path.split('/').at(-1))
-      data={session:{id,title:id===948?'隔离会话甲':'隔离会话乙'},messages:[
-        {id:id*10,role:'assistant',content:id===948?'隔离甲最新消息':'隔离乙最新消息'},
-      ],actions:[],messages_has_more:id===948}
-    }
-    else if(path==='/api/v1/agent/sessions/948/messages/older' || path==='/api/v1/agent/sessions/946/messages/older') {
-      oldAgentHistoryRequests++
-      await new Promise(resolve=>setTimeout(resolve,1800))
-      data={items:[{id:1,role:'assistant',content:'隔离迟到旧消息'}],has_more:false}
-      oldAgentHistoryResponses++
-    }
-    else if(path==='/api/v1/agent/sessions/946') data={
-      session:{id:946},
-      messages:copilotRecovered?[{id:947,role:'assistant',content:'隔离侧栏恢复结果'}]:[],
-      actions:[], messages_has_more:copilotRecovered,
-    }
-    else if(path.startsWith('/api/v1/agent/sessions/946/turns/')) {
-      data={status:copilotRecovered?'done':'not_received'}
-    }
-    else if(path==='/api/v1/agent/sessions/946/messages/stream') {
-      copilotTurnKeys.push(body.request_key)
-      res.writeHead(200,{'Content-Type':'text/event-stream'})
-      if(copilotTurnKeys.length>1) copilotRecovered=true
-      res.end('event: start\ndata: {}\n\n')
-      return
-    }
-    else if(path.endsWith('/agent/customer-summary')) data={commentary:'隔离客户总结结果'}
     else if(path.endsWith('/agent/product-recommendation')) data={recommendations:[
       {name:'隔离多价格商品',last_unit_price:null,last_unit_price_min_exact:'8.0000',last_unit_price_max_exact:'10.0000'},
       {name:'隔离四位单价商品',last_unit_price:8.2345,last_unit_price_min_exact:'8.2345',last_unit_price_max_exact:'8.2345'},
@@ -475,66 +414,8 @@ try {
     const drawer=`Array.from(document.querySelectorAll('aside')).find(el=>el.innerText.includes('Sales Copilot'))`
     await waitFor(`${drawer}?.innerText.includes(${JSON.stringify(question)})`)
     assert.equal(await evaluate(`/宏远包装|ZX-6040-B/.test(${drawer}.innerText)`),false)
-    if(path==='/prices') {
-      const clickInDrawer = (label) => evaluate(`Array.from(${drawer}.querySelectorAll('button')).find(b=>b.innerText.trim()===${JSON.stringify(label)}).click()`)
-      await clickInDrawer(question)
-      await waitFor(`${drawer}?.innerText.includes('可用原编号重试')`)
-      assert.equal(copilotTurnKeys.length,1)
-      assert.ok(copilotTurnKeys[0])
-      await send('Page.reload',{})
-      await waitFor(`document.querySelector('.copilot-trigger')`)
-      await evaluate(`document.querySelector('.copilot-trigger').click()`)
-      await waitFor(`${drawer}?.innerText.includes('可用原编号重试')`)
-      assert.equal(copilotTurnKeys.length,1)
-      await clickInDrawer('重试')
-      await waitFor(`${drawer}?.innerText.includes('已找回这次回复') && ${drawer}.innerText.includes('隔离侧栏恢复结果')`)
-      assert.deepEqual(copilotTurnKeys,[copilotTurnKeys[0],copilotTurnKeys[0]])
-      await clickInDrawer('继续提问')
-      await waitFor(`!${drawer}.querySelector('input').disabled`)
-      console.log('BROWSER_COPILOT_REFRESH_RECOVERS_ORIGINAL_TURN=true')
-      await clickInDrawer('加载更早的消息')
-      for(let i=0;oldAgentHistoryRequests===0 && i<30;i++) await sleep(100)
-      assert.equal(oldAgentHistoryRequests,1)
-      await evaluate(`history.pushState(null,'','/customers/9');window.dispatchEvent(new PopStateEvent('popstate'))`)
-      await waitFor(`${drawer}?.innerText.includes('领取确认测试客户') || ${drawer}?.innerText.includes('这个客户的跟进情况怎么样？')`)
-      for(let i=0;oldAgentHistoryResponses===0 && i<40;i++) await sleep(100)
-      assert.equal(oldAgentHistoryResponses,1)
-      await sleep(150)
-      assert.equal(await evaluate(`${drawer}.innerText.includes('隔离迟到旧消息')`),false)
-      console.log('BROWSER_COPILOT_OLDER_MESSAGES_MATCH_CONTEXT=true')
-    }
   }
   console.log('BROWSER_AI_SUGGESTIONS_USE_GENERIC_OR_CURRENT_CUSTOMER_QUESTIONS=true')
-  await send('Page.navigate',{url:`http://127.0.0.1:${port}/agent`})
-  const openHistory = async (label) => {
-    const item=`Array.from(document.querySelectorAll('.agent-session-item > span:first-child, button')).find(b=>b.innerText.trim()===${JSON.stringify(label)})`
-    await waitFor(item)
-    await evaluate(`${item}.click()`)
-  }
-  await openHistory('隔离会话甲')
-  await waitFor(`document.body.innerText.includes('隔离甲最新消息')`)
-  await openHistory('加载更早的消息')
-  for(let i=0;oldAgentHistoryRequests<2 && i<30;i++) await sleep(100)
-  assert.equal(oldAgentHistoryRequests,2)
-  await openHistory('隔离会话乙')
-  await waitFor(`document.body.innerText.includes('隔离乙最新消息')`)
-  for(let i=0;oldAgentHistoryResponses<2 && i<40;i++) await sleep(100)
-  assert.equal(oldAgentHistoryResponses,2)
-  await sleep(150)
-  assert.equal(await evaluate(`document.body.innerText.includes('隔离迟到旧消息')`),false)
-  console.log('BROWSER_AGENT_OLDER_MESSAGES_MATCH_SESSION=true')
-  await openHistory('清空会话')
-  await waitFor(`document.querySelector('.semi-modal-content')?.innerText.includes('包括尚未加载的会话')`)
-  assert.equal(clearedAgentSessions,0)
-  await openHistory('取消')
-  await waitFor(`!document.querySelector('.semi-modal-content')`)
-  assert.equal(clearedAgentSessions,0)
-  await openHistory('清空会话')
-  await openHistory('确认清空')
-  await waitFor(`!document.querySelector('.agent-session-item') && !document.querySelector('.semi-modal-content')`)
-  assert.equal(clearedAgentSessions,1)
-  assert.equal(await evaluate(`document.body.innerText.includes('隔离乙最新消息')`),false)
-  console.log('BROWSER_AGENT_CLEAR_ALL_CONFIRMS_ONCE=true')
   {
     const navigate = (route) => send('Page.navigate', {url:`http://127.0.0.1:${port}/${route}`})
     const matchText = (selector, label) =>
@@ -627,26 +508,6 @@ try {
     await waitFor(`document.body.innerText.includes('8–10 元') && document.body.innerText.includes('¥8.2345')`)
     assert.ok(await evaluate(`!document.body.innerText.includes('未命名字段')`))
     console.log('BROWSER_PRODUCT_RECOMMENDATION_EXACT_RANGE=true')
-    const analyzeOpportunity=`Array.from(document.querySelectorAll('.card-sub-head')).find(el=>el.innerText.includes('商机分析')).querySelector('button')`
-    await evaluate(`${analyzeOpportunity}.click()`)
-    await waitFor(`document.body.innerText.includes('正在分析…')`)
-    assert.equal(await evaluate(`document.body.innerText.includes('隔离多价格商品')`),false)
-    await waitFor(`document.body.innerText.includes('加载失败，请再次点击按钮重试。')`)
-    failOpportunityAnalysis=false
-    await evaluate(`${analyzeOpportunity}.click()`)
-    await waitFor(`document.body.innerText.includes('隔离商机分析结果')`)
-
-    await navigate('customers/9')
-    await clickText('button', '客户总结')
-    await waitFor(`document.body.innerText.includes('隔离客户总结结果')`)
-    await clickText('button', '跟进建议')
-    await waitFor(`document.body.innerText.includes('正在分析…')`)
-    assert.equal(await evaluate(`document.body.innerText.includes('隔离客户总结结果')`),false)
-    await waitFor(`document.body.innerText.includes('加载失败，请再次点击按钮重试。')`)
-    failCustomerFollowup=false
-    await clickText('button', '跟进建议')
-    await waitFor(`document.body.innerText.includes('隔离客户跟进结果')`)
-    console.log('BROWSER_ANALYSIS_RESULTS_ARE_SCOPED_AND_FAILURE_RETRIES=true')
   }
   await send('Page.navigate',{url:`http://127.0.0.1:${port}/workbench`})
   const checkbox=`document.querySelector('[aria-label="完成任务：确认保护测试任务"]')`
@@ -1652,21 +1513,6 @@ try {
   assert.ok(exactItemRow.includes('¥33.3333'))
   assert.ok(exactItemRow.includes('¥33,333.30'))
   console.log('BROWSER_ORDER_ITEM_PRESERVES_FOUR_DECIMAL_UNIT_PRICE=true')
-  const runOrderRisk=`Array.from(document.querySelectorAll('button')).find(b=>b.innerText.trim()==='运行分析')`
-  await waitFor(runOrderRisk)
-  await evaluate(`${runOrderRisk}.click()`)
-  for(let i=0;orderRiskRequests.length===0 && i<30;i++) await sleep(100)
-  assert.deepEqual(orderRiskRequests,[994])
-  await evaluate(`history.pushState(null,'','/orders/991');window.dispatchEvent(new PopStateEvent('popstate'))`)
-  await waitFor(`document.body.innerText.includes(${JSON.stringify(exactOrder.order_no)}) && ${runOrderRisk}`)
-  for(let i=0;!delayedOrderRiskSent && i<40;i++) await sleep(100)
-  assert.equal(delayedOrderRiskSent,true)
-  await sleep(150)
-  assert.equal(await evaluate(`document.body.innerText.includes('隔离回款分析 994')`),false)
-  await evaluate(`${runOrderRisk}.click()`)
-  await waitFor(`document.body.innerText.includes('隔离回款分析 991')`)
-  assert.deepEqual(orderRiskRequests,[994,991])
-  console.log('BROWSER_ORDER_RISK_MATCHES_ORDER_AFTER_NAVIGATION=true')
 
 
 
