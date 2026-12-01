@@ -445,7 +445,7 @@ async def sync_follow_relations(
     才成为跟进人的，这类关系不会出现在该同事的客户列表/批量客户接口里，
     只能对每个联系人调 `externalcontact/get` 取完整 `follow_user`。
     旧实现逐条串行调用 5,000 多次、约半小时；这里保持同样的完整性，
-    只把单条调用改成有上限的并发（默认 12 路），并上报进度。
+    只把单条调用改成有上限的并发（默认 30 路），并上报进度。
     """
     job = job or await start_job(session, job_type="follow_relation", operator_id=user.id)
     api = wecom_client.get_client()
@@ -510,8 +510,9 @@ async def sync_follow_relations(
     missing_relations = 0
 
     # 单条 get 并发跑，避免 5,000 次串行把一轮拖到半小时。
-    # 企微官方频率上限是每企业单接口 1 万次/分；12 路、单次约 0.35 秒，
-    # 约 2,000 次/分，留足余量。并发只用于网络请求，数据库仍由主协程顺序写。
+    # 企微官方频率上限是每企业单接口 1 万次/分；30 路、单次约 0.35 秒，
+    # 约 5,000 次/分，留一半余量；生产全量 5,094 个联系人实测 79 秒、无 45009。
+    # 并发只用于网络请求，数据库仍由主协程顺序写。
     progress_key = job.id
     total_contacts = len(contacts)
     _SYNC_PROGRESS[progress_key] = {
