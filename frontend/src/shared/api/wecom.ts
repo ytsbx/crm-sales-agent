@@ -78,6 +78,23 @@ export interface WeComCandidates {
   candidates: WeComCandidate[]
 }
 
+/** 未匹配账号对当前待确认客户的影响；只读，不触发账号或客户变更。 */
+export interface WeComUnmatchedUserImpact {
+  wecom_userid: string
+  name?: string | null
+  pending_contacts: number
+  crm_status_label: string
+}
+
+export interface WeComUnmatchedUserImpacts {
+  total_unmatched_users: number
+  blocking_users: number
+  blocked_contacts: number
+  blocked_relations: number
+  other_unmatched_users: number
+  items: WeComUnmatchedUserImpact[]
+}
+
 export interface WeComSyncJob {
   id: number
   job_type: string
@@ -109,6 +126,10 @@ export function listWeComTransferPeople() {
 
 export function getWeComReadiness() {
   return api.get<WeComReadiness>('/integrations/wecom/readiness')
+}
+
+export function getWeComUnmatchedUserImpacts() {
+  return api.get<WeComUnmatchedUserImpacts>('/integrations/wecom/unmatched-users')
 }
 
 export function syncWeComDepartments() {

@@ -18,6 +18,7 @@ import {
   createCustomerFromContact,
   getUnboundCandidates,
   getWeComReadiness,
+  getWeComUnmatchedUserImpacts,
   getWeComTransferPreview,
   ignoreUnboundContact,
   listUnboundContacts,
@@ -34,6 +35,7 @@ import {
   type WeComTransferPeopleSelection,
   type WeComTransferPreview,
   type WeComUnboundContact,
+  type WeComUnmatchedUserImpact,
   type WeComFollower,
 } from '../../shared/api/wecom'
 import { ApiError } from '../../shared/api/client'
@@ -222,6 +224,7 @@ export default function WeComPage() {
   const [transferResultPage, setTransferResultPage] = useState(1)
   const [transferResultFilter, setTransferResultFilter] = useState<'all' | 'pending' | 'frozen'>('all')
   const [jobsVisible, setJobsVisible] = useState(false)
+  const [unmatchedUsersVisible, setUnmatchedUsersVisible] = useState(false)
   const [selectedSyncJob, setSelectedSyncJob] = useState<WeComSyncJob | null>(null)
   const [jobsPage, setJobsPage] = useState(1)
   const [jobType, setJobType] = useState<string>()
@@ -238,6 +241,11 @@ export default function WeComPage() {
   const readinessQuery = useQuery({
     queryKey: ['wecom-readiness'],
     queryFn: getWeComReadiness,
+  })
+  const unmatchedUsersQuery = useQuery({
+    queryKey: ['wecom-unmatched-users'],
+    queryFn: getWeComUnmatchedUserImpacts,
+    enabled: unmatchedUsersVisible,
   })
 
   const listQuery = useQuery({
@@ -765,7 +773,16 @@ export default function WeComPage() {
           {
             label: '未匹配账号',
             value: readiness?.counts.unmatched_users ?? '-',
-            hint: '尚未对应 CRM 账号的企微成员',
+            hintVariant: 'link',
+            hint: (
+              <button
+                type="button"
+                className="crm-text-action"
+                onClick={() => setUnmatchedUsersVisible(true)}
+              >
+                查看谁影响待确认
+              </button>
+            ),
           },
         ]}
       />
@@ -1252,6 +1269,70 @@ export default function WeComPage() {
             </div>
           )}
         </>}
+      </Modal>
+
+      <Modal
+        width={720}
+        title="未匹配账号影响清单"
+        centered
+        style={{ maxWidth: 'calc(100vw - 32px)' }}
+        className="workflow-scroll-modal"
+        visible={unmatchedUsersVisible}
+        onCancel={() => setUnmatchedUsersVisible(false)}
+        footer={null}
+      >
+        {unmatchedUsersQuery.isLoading ? (
+          <p style={{ margin: 0 }}>读取中…</p>
+        ) : unmatchedUsersQuery.isError ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <span>暂时无法读取未匹配账号影响，请稍后重试。</span>
+            <Button size="small" onClick={() => void unmatchedUsersQuery.refetch()}>重试</Button>
+          </div>
+        ) : unmatchedUsersQuery.data && (
+          <div style={{ display: 'grid', gap: 14 }}>
+            <p style={{ margin: 0, lineHeight: 1.7 }}>
+              当前共 <b>{unmatchedUsersQuery.data.total_unmatched_users.toLocaleString()}</b> 个企微成员没有匹配到 CRM 账号，
+              其中 <b>{unmatchedUsersQuery.data.blocking_users.toLocaleString()}</b> 人仍影响{' '}
+              <b>{unmatchedUsersQuery.data.blocked_contacts.toLocaleString()}</b> 位待确认客户；
+              其余 {unmatchedUsersQuery.data.other_unmatched_users.toLocaleString()} 人当前不影响待确认。
+            </p>
+            <Table<WeComUnmatchedUserImpact>
+              columns={[
+                {
+                  title: '企微成员',
+                  dataIndex: 'name',
+                  render: (name: string | null | undefined, record: WeComUnmatchedUserImpact) => (
+                    <div>
+                      <div style={{ fontWeight: 600 }}>{name || '未命名成员'}</div>
+                      <div style={{ marginTop: 2, fontSize: 12, color: 'var(--crm-text-3)' }}>
+                        {record.crm_status_label}
+                      </div>
+                    </div>
+                  ),
+                },
+                {
+                  title: '影响待确认客户',
+                  dataIndex: 'pending_contacts',
+                  width: 180,
+                  align: 'right',
+                  render: (value: number) => `${value.toLocaleString()} 位`,
+                },
+              ]}
+              tableLayout="fixed"
+              dataSource={unmatchedUsersQuery.data.items}
+              rowKey="wecom_userid"
+              size="small"
+              pagination={false}
+              scroll={{ y: 360 }}
+              empty="当前没有因未匹配账号而被扣住的客户"
+            />
+            <p style={{ margin: 0, fontSize: 12, color: 'var(--crm-text-3)', lineHeight: 1.6 }}>
+              同一客户可能由多位成员跟进，按跟进关系合计{' '}
+              {unmatchedUsersQuery.data.blocked_relations.toLocaleString()} 条；
+              处理时以去重后的 {unmatchedUsersQuery.data.blocked_contacts.toLocaleString()} 位客户为准。
+            </p>
+          </div>
+        )}
       </Modal>
 
       <Modal
