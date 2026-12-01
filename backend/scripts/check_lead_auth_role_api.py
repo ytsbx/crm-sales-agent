@@ -376,9 +376,10 @@ def main():
     check('停用账号不能续期', res.get('code'), 40101)
     call('POST', f'/users/{zs_id}/enable', token=admin)
     status, res = call('POST', '/auth/refresh', token=make_token(zs_id, zs_sid, zs_jti))
-    check('重新启用后可续期', res.get('code'), 0)
-    if res.get('code') == 0:
-        zhangsan = res['data']['access_token']
+    # 停用会**吊销会话行**（auth/session.py：revoked），重新启用不会把旧令牌复活 ——
+    # 这是"停用即踢下线"的口径，旧 token 续期必须继续被拒，只能重新登录。
+    check('重新启用后旧会话仍不能续期', res.get('code'), 40101)
+    zhangsan = login('zhangsan', '123456')
 
     print()
     print('=== 9. 企微 SSO 回调（未配凭据必须明确报错）===')
