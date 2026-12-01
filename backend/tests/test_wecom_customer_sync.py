@@ -1,4 +1,5 @@
 """客户导入适配契约：HTTP 替身及隔离内存库，不读取真实企微客户。"""
+import asyncio
 import json
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -130,6 +131,47 @@ async def test_member_sync_marks_absence_only_after_success_and_keeps_binding(mo
         members = [{"userid": "staff", "name": "员工"}]
         await service.sync_users(session, user=SimpleNamespace(id=1))
         assert mapping.sync_status == "synced"
+    engine.dispose()
+
+
+@pytest.mark.anyio
+async def test_follow_sync_uses_bounded_concurrency_and_reports_progress(monkeypatch):
+    """跟进关系仍逐联系人取全量 follow_user，但并发跑，并在运行中上报进度。"""
+    engine = make_engine()
+    for model in (WeComSyncJob, WeComExternalContact, WeComFollowRelationship):
+        model.__table__.create(engine)
+
+    snapshots = []
+
+    class API:
+        active = 0
+        max_active = 0
+
+        async def get_follow_users(self, external_userid):
+            API.active += 1
+            API.max_active = max(API.max_active, API.active)
+            try:
+                await asyncio.sleep(0.01)
+                snapshots.append(dict(service._SYNC_PROGRESS[777]))
+                return [{"userid": "staff"}]
+            finally:
+                API.active -= 1
+
+    monkeypatch.setattr(service.wecom_client, "get_client", lambda: API())
+    monkeypatch.setattr(settings, "wecom_follow_lookup_concurrency", 12)
+    with Session(engine) as raw:
+        for index in range(20):
+            raw.add(WeComExternalContact(id=index + 1, external_userid=f"ext-{index}"))
+        raw.flush()
+        job = WeComSyncJob(id=777, job_type="follow_relation", status="running", operator_id=1)
+        finished = await service.sync_follow_relations(
+            SyncSessionAsAsync(raw), user=SimpleNamespace(id=1), job=job,
+        )
+        assert (finished.status, finished.success_count, finished.fail_count) == ("success", 20, 0)
+        assert 1 < API.max_active <= 12
+        assert snapshots and snapshots[-1]["contacts_total"] == 20
+        assert any(item["contacts_done"] > 0 for item in snapshots)
+        assert 777 not in service._SYNC_PROGRESS
     engine.dispose()
 
 
@@ -330,7 +372,7 @@ async def test_batch_external_contacts_records_unlicensed_members(configured):
 def test_running_external_sync_serializes_progress():
     """前端轮询任务时能拿到运行中进度；任务结束后不再返回旧进度。"""
     job = WeComSyncJob(id=991, job_type='external_contact', status='running')
-    service._EXTERNAL_SYNC_PROGRESS[991] = {
+    service._SYNC_PROGRESS[991] = {
         'members_total': 136,
         'members_done': 100,
         'members_started': 136,
@@ -345,7 +387,7 @@ def test_running_external_sync_serializes_progress():
         job.status = 'success'
         assert service.serialize_job(job)['progress'] is None
     finally:
-        service._EXTERNAL_SYNC_PROGRESS.pop(991, None)
+        service._SYNC_PROGRESS.pop(991, None)
 
 
 @pytest.mark.anyio

@@ -163,6 +163,9 @@ class Settings(BaseSettings):
     wecom_api_base: str = "https://qyapi.weixin.qq.com"
     # 单次同步最多拉多少页，防止配错时把对方接口打爆
     wecom_sync_max_pages: int = 50
+    # 跟进关系同步的并发数。企微单接口上限约 1 万次/分，默认 12 路留足余量；
+    # 调到 0/负数按 1 处理，上限 32，避免误配把对方接口打爆。
+    wecom_follow_lookup_concurrency: int = 12
     # 企微推送总闸：默认关闭。开发/回归数据不得触达真实用户；只有显式设置
     # WECOM_PUSH_OFF=0 才允许 dispatch_pending 投递外部消息。
     wecom_push_off: bool = True

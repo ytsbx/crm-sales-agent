@@ -109,9 +109,20 @@ function isWeComIpDenied(message?: string | null) {
 /** 运行中的外部联系人同步：给用户一个真实进度，不再一直显示 0 成功 / 0 失败。 */
 function syncProgressText(job: WeComSyncJob): string | null {
   if (job.status !== 'running' || !job.progress) return null
-  const { contacts_fetched: contacts, batch_index: batch, batch_total: total } = job.progress
+  const {
+    contacts_fetched: contacts,
+    contacts_total: totalContacts,
+    batch_index: batch,
+    batch_total: total,
+  } = job.progress
   const parts: string[] = []
-  if (typeof contacts === 'number') parts.push(`已拉取 ${contacts.toLocaleString()} 个联系人`)
+  if (typeof contacts === 'number') {
+    const verb = job.job_type === 'follow_relation' ? '已核对' : '已拉取'
+    const suffix = typeof totalContacts === 'number' && totalContacts > 0
+      ? ` / ${totalContacts.toLocaleString()}`
+      : ''
+    parts.push(`${verb} ${contacts.toLocaleString()}${suffix} 个联系人`)
+  }
   if (typeof batch === 'number' && typeof total === 'number' && total > 0) {
     parts.push(`成员批次 ${batch}/${total}`)
   }
