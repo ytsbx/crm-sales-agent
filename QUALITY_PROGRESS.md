@@ -7247,10 +7247,5 @@
 ## 2026-12-01 企微同步修复发布
 
 - 生产备份 `/opt/crm-sales-agent/backup/wecom-84061-20261201-1036`；只替换 `client.py`、`service.py`，重启 `crm-sales` 后 `/health` 返回 database ok，服务 active。
-- 未触发全量同步，也未改写历史 job 16/17；下一次手动同步会新建任务。历史失败记录仍会显示，属于旧结果。
-
-## 2026-12-01 企微同步修复发布
-
-- 生产备份 `/opt/crm-sales-agent/backup/wecom-84061-20261201-1036`；只替换 `client.py`、`service.py`，重启 `crm-sales` 后 `/health` 返回 database ok，服务 active。
 - 生产复核：用修复后的客户端逐个调用 job 16 的 82 个失败成员，结果 `contacts=0 / errors=0 / empty_members=82`；逐个调用 80 个陈旧联系人，80 个全部返回 84061，对应 80 条 active 跟进关系。
 - 未触发全量同步，也未改写历史 job 16/17；下一次手动同步会新建任务。历史失败记录仍会显示，属于旧结果。
