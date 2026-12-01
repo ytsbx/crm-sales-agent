@@ -15,6 +15,7 @@ import {
 } from '../../shared/api/agent'
 import { useCopilotStore } from '../../shared/store/copilot'
 import type { TagTone } from '../../shared/types'
+import MarkdownMessage from '../../shared/components/MarkdownMessage'
 
 /**
  * 全局右侧 Copilot 抽屉（UI 设计稿：详情页右侧常驻 AI 栏 / Sales Copilot）。
@@ -414,43 +415,37 @@ export default function CopilotDrawer() {
           )}
 
           {messages.map((message) => (
-            <div
-              key={message.id}
-              style={{
-                marginBottom: 12,
-                display: 'flex',
-                justifyContent: message.role === 'user' ? 'flex-end' : 'flex-start',
-              }}
-            >
-              <div
-                style={{
-                  maxWidth: '86%',
-                  padding: '8px 12px',
-                  borderRadius: 'var(--crm-radius)',
-                  fontSize: 13,
-                  lineHeight: 1.55,
-                  whiteSpace: 'pre-wrap',
-                  background:
-                    message.role === 'user' ? 'var(--crm-primary)' : 'var(--crm-surface-low)',
-                  color: message.role === 'user' ? '#fff' : 'var(--crm-text)',
-                }}
-              >
-                {message.content}
+            message.role === 'user' ? (
+              <div key={message.id} className="agent-message-row is-user">
+                <div className="agent-message-user">{message.content}</div>
               </div>
-            </div>
+            ) : (
+              <div key={message.id} className="agent-message-row">
+                <div className="agent-message-avatar" aria-hidden>AI</div>
+                <div className="agent-message-main">
+                  <div className="agent-message-card">
+                    <div className="agent-message-label">Copilot</div>
+                    <MarkdownMessage content={message.content ?? ''} />
+                  </div>
+                </div>
+              </div>
+            )
           ))}
 
           {sending && pendingContent && !messages.some((message) => message.role === 'user' && message.content === pendingContent) && (
-            <div style={{ marginBottom: 12, display: 'flex', justifyContent: 'flex-end' }}>
-              <div style={{ maxWidth: '86%', padding: '8px 12px', borderRadius: 'var(--crm-radius)',
-                fontSize: 13, lineHeight: 1.55, whiteSpace: 'pre-wrap', background: 'var(--crm-primary)', color: '#fff' }}>
-                {pendingContent}
-              </div>
+            <div className="agent-message-row is-user">
+              <div className="agent-message-user">{pendingContent}</div>
             </div>
           )}
           {sending && (
-            <div style={{ color: 'var(--crm-text-3)', fontSize: 12.5, marginBottom: 12 }}>
-              Copilot 正在查数据…
+            <div className="agent-message-row">
+              <div className="agent-message-avatar" aria-hidden>AI</div>
+              <div className="agent-message-main">
+                <div className="agent-message-card">
+                  <div className="agent-message-label">Copilot · 正在查数据</div>
+                  <div className="agent-message-thinking">稍等，我先把相关数据查出来…</div>
+                </div>
+              </div>
             </div>
           )}
 

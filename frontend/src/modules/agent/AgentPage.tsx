@@ -22,6 +22,7 @@ import {
 } from '../../shared/api/agent'
 import type { TagTone } from '../../shared/types'
 import SectionCard from '../../shared/components/SectionCard'
+import MarkdownMessage from '../../shared/components/MarkdownMessage'
 import { getCustomer } from '../../shared/api/customer'
 import { newRequestKey } from '../../shared/api/requestKey'
 import { useAuthStore } from '../../shared/store/auth'
@@ -599,29 +600,21 @@ export default function AgentPage() {
             </div>
           )}
           {messages.map((message) => (
-            <div
-              key={message.id}
-              style={{
-                display: 'flex',
-                justifyContent: message.role === 'user' ? 'flex-end' : 'flex-start',
-                marginBottom: 12,
-              }}
-            >
-              <div
-                style={{
-                  maxWidth: '78%',
-                  padding: '10px 12px',
-                  borderRadius: 8,
-                  fontSize: 13,
-                  lineHeight: 1.7,
-                  whiteSpace: 'pre-wrap',
-                  background: message.role === 'user' ? 'var(--crm-primary)' : 'var(--crm-surface-low)',
-                  color: message.role === 'user' ? '#fff' : 'var(--crm-text)',
-                }}
-              >
-                {message.content}
+            message.role === 'user' ? (
+              <div key={message.id} className="agent-message-row is-user">
+                <div className="agent-message-user">{message.content}</div>
               </div>
-            </div>
+            ) : (
+              <div key={message.id} className="agent-message-row">
+                <div className="agent-message-avatar" aria-hidden>AI</div>
+                <div className="agent-message-main">
+                  <div className="agent-message-card">
+                    <div className="agent-message-label">AI 助手</div>
+                    <MarkdownMessage content={message.content ?? ''} />
+                  </div>
+                </div>
+              </div>
+            )
           ))}
 
           {visibleTools.length > 0 && (
@@ -650,22 +643,18 @@ export default function AgentPage() {
           )}
 
           {streaming && (
-            <div style={{ display: 'flex', justifyContent: 'flex-start', marginBottom: 12 }}>
-              <div
-                style={{
-                  maxWidth: '78%',
-                  padding: '10px 12px',
-                  borderRadius: 8,
-                  fontSize: 13,
-                  lineHeight: 1.7,
-                  whiteSpace: 'pre-wrap',
-                  background: 'var(--crm-surface-low)',
-                  color: 'var(--crm-text)',
-                }}
-              >
-                <span className={streamText ? 'stream-cursor' : undefined}>
-                  {streamText || '思考中…'}
-                </span>
+            <div className="agent-message-row">
+              <div className="agent-message-avatar" aria-hidden>AI</div>
+              <div className="agent-message-main">
+                <div className="agent-message-card">
+                  <div className="agent-message-label">AI 助手 · 正在整理</div>
+                  {streamText ? (
+                    <MarkdownMessage content={streamText} />
+                  ) : (
+                    <div className="agent-message-thinking">思考中…</div>
+                  )}
+                  {streamText && <span className="stream-cursor" aria-hidden />}
+                </div>
               </div>
             </div>
           )}

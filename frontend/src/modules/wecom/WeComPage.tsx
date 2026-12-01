@@ -106,6 +106,29 @@ function isWeComIpDenied(message?: string | null) {
   return Boolean(message && /错误\s*60020\b|not allow to access from your ip/i.test(message))
 }
 
+/** 运行中的外部联系人同步：给用户一个真实进度，不再一直显示 0 成功 / 0 失败。 */
+function syncProgressText(job: WeComSyncJob): string | null {
+  if (job.status !== 'running' || !job.progress) return null
+  const {
+    contacts_fetched: contacts,
+    contacts_total: totalContacts,
+    batch_index: batch,
+    batch_total: total,
+  } = job.progress
+  const parts: string[] = []
+  if (typeof contacts === 'number') {
+    const verb = job.job_type === 'follow_relation' ? '已核对' : '已拉取'
+    const suffix = typeof totalContacts === 'number' && totalContacts > 0
+      ? ` / ${totalContacts.toLocaleString()}`
+      : ''
+    parts.push(`${verb} ${contacts.toLocaleString()}${suffix} 个联系人`)
+  }
+  if (typeof batch === 'number' && typeof total === 'number' && total > 0) {
+    parts.push(`成员批次 ${batch}/${total}`)
+  }
+  return parts.length ? parts.join('，') : null
+}
+
 const IMPORT_REVIEW_GUIDANCE: Record<string, string> = {
   '有跟进员工没有对应的 CRM 账号': '加这位客户的企微员工还没开通 CRM 账号（详情里显示「未开通 CRM」）。给 TA 开账号并绑定后可以批量导入；或由主管用「创建新客户」逐条确认归属。',
   '没有跟进员工，无法确定归属': 'CRM 里没同步到这条客户的跟进员工，可能是跟进关系还没同步。先在「更新企微数据」里同步跟进关系；仍然没有的话，用「创建新客户」手工建档。',
@@ -558,6 +581,10 @@ export default function WeComPage() {
   const counts = readiness?.counts
   const lastFollowSync = followJobQuery.data?.items[0]
   const syncRunning = lastFollowSync?.status === 'running' || externalJobQuery.data?.items[0]?.status === 'running'
+  const runningSync = lastFollowSync?.status === 'running'
+    ? lastFollowSync
+    : externalJobQuery.data?.items[0]?.status === 'running' ? externalJobQuery.data.items[0] : null
+  const runningProgress = runningSync ? syncProgressText(runningSync) : null
   const busy = syncMutation.isPending || importPreviewMutation.isPending
     || importCustomersMutation.isPending || syncRunning
   const syncWasRunning = useRef(false)
@@ -645,6 +672,13 @@ export default function WeComPage() {
           {canPreviewTransfer && <Button type="tertiary" theme="borderless" onClick={() => setTransferVisible(true)}>离职交接</Button>}
         </>}
       />
+
+      {runningProgress && (
+        <div role="status" aria-live="polite" style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12, padding: '8px 12px', borderRadius: 8, background: 'var(--crm-primary-soft)', color: 'var(--crm-primary)', fontSize: 13 }}>
+          <Tag size="small" color="blue">同步中</Tag>
+          <span>{runningProgress}</span>
+        </div>
+      )}
 
       <div aria-label="最近同步结果" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 20px', marginBottom: 12 }}>
         {recentSyncs.map(({ kind, label, query }) => {

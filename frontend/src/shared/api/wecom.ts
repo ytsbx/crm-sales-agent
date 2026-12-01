@@ -91,6 +91,16 @@ export interface WeComSyncJob {
   fail_count: number
   error_message?: string | null
   detail?: Record<string, unknown> | null
+  /** 运行中的外部联系人同步进度；其他任务为 null。 */
+  progress?: {
+    members_total?: number
+    members_done?: number
+    members_started?: number
+    contacts_fetched?: number
+    contacts_total?: number
+    batch_index?: number
+    batch_total?: number
+  } | null
 }
 
 export function listWeComTransferPeople() {

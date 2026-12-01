@@ -3718,6 +3718,200 @@ table:not(.semi-table) td {
   line-height: 1.6;
 }
 
+/* ------------------------------------------------------------
+   AI 回复统一排版
+   模型输出的是 Markdown（**加粗**、编号、表格），以前直接当纯文本
+   塞进 pre-wrap 气泡，星号和换行全裸露；这里统一交给 MarkdownMessage
+   渲染，再给一套偏“业务报告”的克制排版。
+   ------------------------------------------------------------ */
+.agent-markdown {
+  min-width: 0;
+  color: var(--crm-text);
+  overflow-wrap: anywhere;
+}
+.agent-markdown-chat { font-size: 13px; line-height: 1.78; }
+.agent-markdown-compact { font-size: 13px; line-height: 1.7; }
+.agent-markdown > :first-child { margin-top: 0 !important; }
+.agent-markdown > :last-child { margin-bottom: 0 !important; }
+
+.agent-markdown p {
+  margin: 0 0 10px;
+  /* 模型常把一段话用单换行拆开；pre-wrap 让单换行也能看见，
+     否则会被 Markdown 合并成一整段。 */
+  white-space: pre-wrap;
+}
+/* 模型习惯把分组名单独写一行 `**最紧急**`，ReactMarkdown 会渲染成
+   “只有一个 strong 的段落”。给它一点小标题的分量，分组一眼能扫出来。 */
+.agent-markdown p:has(> strong:only-child) {
+  margin: 15px 0 7px;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.agent-markdown h1,
+.agent-markdown h2,
+.agent-markdown h3,
+.agent-markdown h4 {
+  margin: 16px 0 8px;
+  color: var(--crm-text);
+  font-weight: 650;
+  line-height: 1.45;
+}
+.agent-markdown h1 { font-size: 17px; }
+.agent-markdown h2 { font-size: 15.5px; }
+.agent-markdown h3 { font-size: 14px; }
+.agent-markdown h4 { font-size: 13.5px; }
+.agent-markdown strong { font-weight: 650; color: var(--crm-text); }
+.agent-markdown em { font-style: normal; color: var(--crm-text-2); }
+
+.agent-markdown ul,
+.agent-markdown ol {
+  margin: 2px 0 12px;
+  padding-left: 22px;
+}
+.agent-markdown li { margin: 0 0 5px; padding-left: 2px; }
+.agent-markdown li::marker { color: var(--crm-primary); font-weight: 600; }
+.agent-markdown li > p { margin: 0; }
+.agent-markdown li > ul,
+.agent-markdown li > ol { margin-top: 5px; margin-bottom: 2px; }
+
+.agent-markdown blockquote {
+  margin: 10px 0;
+  padding: 8px 12px;
+  border-left: 3px solid var(--crm-primary);
+  border-radius: 0 8px 8px 0;
+  background: var(--crm-primary-soft);
+  color: var(--crm-text-2);
+}
+.agent-markdown hr {
+  margin: 14px 0;
+  border: 0;
+  border-top: 1px solid var(--crm-border);
+}
+
+.agent-markdown a {
+  color: var(--crm-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.agent-markdown code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--crm-surface-low);
+  font-size: 12px;
+}
+.agent-markdown pre {
+  margin: 10px 0;
+  padding: 10px 12px;
+  overflow-x: auto;
+  border-radius: 8px;
+  background: #111827;
+  color: #f9fafb;
+}
+.agent-markdown pre code {
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+}
+
+.agent-markdown-table-wrap {
+  margin: 10px 0 14px;
+  overflow-x: auto;
+  border: 1px solid var(--crm-border);
+  border-radius: 8px;
+}
+.agent-markdown table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  background: var(--crm-surface);
+}
+.agent-markdown th,
+.agent-markdown td {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--crm-border);
+  text-align: left;
+  vertical-align: top;
+}
+.agent-markdown th {
+  background: var(--crm-surface-low);
+  color: var(--crm-text-2);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.agent-markdown tr:last-child td { border-bottom: 0; }
+
+/* 对话行：助手是“带身份的白卡”，用户是右侧蓝色气泡，
+   让长回答不再是一整块灰底、也一眼能分出谁说的。 */
+.agent-message-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+.agent-message-row.is-user { justify-content: flex-end; }
+.agent-message-avatar {
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
+  margin-top: 2px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--crm-primary-soft);
+  color: var(--crm-primary);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+}
+.agent-message-main {
+  min-width: 0;
+  max-width: min(900px, 88%);
+}
+.agent-message-card {
+  padding: 13px 16px 14px;
+  border: 1px solid var(--crm-border);
+  border-radius: 12px;
+  background: var(--crm-surface);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+}
+.agent-message-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 7px;
+  color: var(--crm-text-3);
+  font-size: 11px;
+  line-height: 1;
+}
+.agent-message-label::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--crm-success, #22a06b);
+}
+.agent-message-user {
+  max-width: min(680px, 78%);
+  padding: 10px 14px;
+  border-radius: 12px 12px 3px 12px;
+  background: var(--crm-primary);
+  color: #fff;
+  font-size: 13px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+}
+.agent-message-card .agent-stream-cursor { margin-left: 1px; }
+.agent-message-thinking {
+  color: var(--crm-text-3);
+}
+
+@media (max-width: 768px) {
+  .agent-message-main { max-width: calc(100% - 40px); }
+  .agent-message-user { max-width: 86%; }
+}
+
 @media (max-width: 768px) {
   .agent-page { grid-template-columns: minmax(0, 1fr); }
   .agent-examples { grid-template-columns: minmax(0, 1fr); }
