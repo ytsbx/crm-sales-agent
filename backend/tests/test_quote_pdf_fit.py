@@ -30,7 +30,7 @@ def test_pdf_numeric_cells_fit_without_changing_content(monkeypatch, kind):
     for table, rows, widths in tables:
         if rows[0][0] == '序号':
             columns, start, baseline = [3, 4, 5], 1, 9
-            assert rows[1][5] == f'{goods:.2f}'
+            assert rows[1][5] == f'{goods:,.2f}'
             assert rows[1][4] == pdf.format_unit_price(price)
         elif rows[0][0] == '商品货款':
             columns, start, baseline = [1], 0, 10

@@ -59,10 +59,10 @@ async def test_pdf_tables_preserve_snapshot_cents(case, monkeypatch, kind):
     monkeypatch.setattr(pdf, 'Table', capture_table)
     response = await router.download_pdf(version.id, USER, session)
     assert response.body.startswith(b'%PDF')
-    assert '¥99999999999999.99' in cells, cells
+    assert '¥99,999,999,999,999.99' in cells, cells
     if kind == 'goods':
-        assert '99999999999999.99' in cells, cells
+        assert '99,999,999,999,999.99' in cells, cells
     else:
         # 新对客版不再单独印「附加费用」明细表，运费/其他费用直接进右对齐汇总，
         # 金额带人民币符号；这里只校验精确到分的数值没有被转成 float。
-        assert '¥99999999999998.99' in cells, cells
+        assert '¥99,999,999,999,998.99' in cells, cells
