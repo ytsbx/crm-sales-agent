@@ -1941,6 +1941,8 @@ async def download_pdf(
             {
                 **svc.serialize_item(item, can_see_cost=_can_see_cost(user)),
                 "quantity": item.quantity,
+                # 对客 PDF 的数量要带单位（个/箱/件）；单位已随版本快照冻结。
+                "unit": item.unit_snapshot,
                 "quoted_price": item.quoted_price,
                 "amount": line_amount(item.quantity, item.quoted_price),
             }

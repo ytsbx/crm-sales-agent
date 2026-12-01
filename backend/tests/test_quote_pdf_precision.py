@@ -63,5 +63,6 @@ async def test_pdf_tables_preserve_snapshot_cents(case, monkeypatch, kind):
     if kind == 'goods':
         assert '99999999999999.99' in cells, cells
     else:
-        assert '99999999999998.99' in cells, cells
+        # 新对客版不再单独印「附加费用」明细表，运费/其他费用直接进右对齐汇总，
+        # 金额带人民币符号；这里只校验精确到分的数值没有被转成 float。
         assert '¥99999999999998.99' in cells, cells
