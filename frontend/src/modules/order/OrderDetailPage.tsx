@@ -89,7 +89,7 @@ import { IconFile, IconAIEditLevel1 } from '@douyinfe/semi-icons'
 import ContractDocsPanel from '../../shared/components/ContractDocsPanel'
 import AgentInsight from '../../shared/components/AgentInsight'
 import BizDocPanel from '../../shared/components/BizDocPanel'
-import { agentRiskAnalysis, type AnalysisEnvelope } from '../../shared/api/agent'
+import { agentRiskAnalysis } from '../../shared/api/agent'
 import { otherOption } from '../../shared/components/otherOption'
 import { formatMoney, formatUnitPrice, toTwoDecimals } from '../../shared/components/money'
 import { paymentCents, paymentMoney } from '../../shared/payment-allocation'
@@ -433,12 +433,10 @@ export default function OrderDetailPage() {
   }>({ skipped: false, skip_reason: '', planned_date: null, actual_date: null, owner_id: null, evidence: '', overdue_reason: '', remark: '' })
 
   // AI 回款风险分析（API §37 专用接口，需 agent:use）
-  const [aiEnvelope, setAiEnvelope] = useState<AnalysisEnvelope | null>(null)
   const aiMutation = useMutation({
-    mutationFn: () => agentRiskAnalysis({ order_id: orderId }),
-    onSuccess: (data) => setAiEnvelope(data),
-    onError: (error: Error) => Toast.error(error.message),
+    mutationFn: (id: number) => agentRiskAnalysis({ order_id: id }),
   })
+  const aiMatchesOrder = aiMutation.variables === orderId
 
   const orderQuery = useQuery({
     queryKey: ['order', orderId],
@@ -1431,7 +1429,7 @@ export default function OrderDetailPage() {
     },
     {
       title: '操作',
-      width: 150,
+      width: 190,
       render: (_: unknown, record: Receivable) => {
         // ⚠️ 「登记回款」还要看**生命周期**（2026-10-14 审查修）：
         // 订单取消时后端只把**非 paid** 的节点置 `cancelled`
@@ -1485,8 +1483,8 @@ export default function OrderDetailPage() {
           return '请由订单负责人或财务登记'
         }
         return (
-          <div style={{ display: 'grid', gap: 4 }}>
-            <div style={{ display: 'flex', gap: 10 }}>
+          <div style={{ display: 'grid', gap: 4, justifyItems: 'start', textAlign: 'left' }}>
+            <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-start', flexWrap: 'wrap' }}>
               {canRegister && (
                 <Button size="small" theme="borderless"
                   onClick={() => {
@@ -1517,7 +1515,14 @@ export default function OrderDetailPage() {
               )}
             </div>
             {hasPayment && !canDelete && (
-              <span style={{ fontSize: 11, color: 'var(--crm-text-3)', lineHeight: 1.5 }}>
+              <span style={{
+                display: 'block',
+                fontSize: 11,
+                color: 'var(--crm-text-3)',
+                lineHeight: 1.5,
+                textAlign: 'left',
+                whiteSpace: 'normal',
+              }}>
                 该期已有回款，不能删除；
                 <button type="button" className="crm-text-action"
                   style={{ marginLeft: 2 }}
@@ -3353,16 +3358,18 @@ export default function OrderDetailPage() {
                     size="small"
                     theme="outline"
                     type="primary"
-                    loading={aiMutation.isPending}
-                    onClick={() => aiMutation.mutate()}
+                    loading={aiMatchesOrder && aiMutation.isPending}
+                    onClick={() => aiMutation.mutate(orderId)}
                   >
                     运行分析
                   </Button>
                 </span>
               </div>
               <AgentInsight
-                envelope={aiEnvelope}
-                empty="点右上角「运行分析」：统计逾期应收节点、金额与集中度，没配模型也能给出风险等级"
+                envelope={aiMatchesOrder ? aiMutation.data ?? null : null}
+                empty={aiMatchesOrder && aiMutation.isError ? '加载失败，请再次点击按钮重试。'
+                  : aiMatchesOrder && aiMutation.isPending ? '正在分析…'
+                  : '点「运行分析」查看逾期应收和回款风险。'}
               />
             </>
           )}
