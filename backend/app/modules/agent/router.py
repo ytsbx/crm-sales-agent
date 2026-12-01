@@ -580,8 +580,12 @@ async def stream_message(
 
 
 def _sse(event: str, data: dict) -> str:
-    """SSE 帧：`event:` + `data:`（JSON 单行，避免多行 data 被拆散）。"""
-    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+    """SSE 帧：`event:` + `data:`（JSON 单行，避免多行 data 被拆散）。
+
+    Decimal 不能直接被 json.dumps 序列化；工具结果里的金额可能是 Decimal，
+    default=str 让金额以精确字符串输出，避免流式回答在中途 500。
+    """
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False, default=str)}\n\n"
 
 
 @router.get("/agent/actions")

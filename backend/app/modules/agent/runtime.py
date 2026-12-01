@@ -5,8 +5,10 @@ import json
 import logging
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 
 import anyio
+from fastapi.encoders import jsonable_encoder
 from sqlalchemy import inspect, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -223,8 +225,13 @@ async def _record_execution(
             user_id=user.id if user else None,
             role_snapshot="、".join(user.roles) if user and user.roles else None,
             data_scope_snapshot=user.data_scope if user else None,
-            input_payload=payload,
-            output_payload=output,
+            input_payload=jsonable_encoder(
+                payload, custom_encoder={Decimal: lambda value: format(value, 'f')}
+            ),
+            output_payload=(
+                jsonable_encoder(output, custom_encoder={Decimal: lambda value: format(value, 'f')})
+                if output is not None else None
+            ),
             status=status,
             error_message=error,
             started_at=started_at or datetime.now(UTC),
