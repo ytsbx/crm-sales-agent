@@ -7690,3 +7690,27 @@
 - 源码同步：生产 `frontend/src`、`public`、`dist` 已同步为本次候选，旧源码备份在 `/opt/crm-sales-agent/backup/frontend-src-before-latest-20261201-142842`，避免下次重建再回到 10 月快照。
 - AI 验收修复：生产首次提问在「我先查一下」后中断，日志为 `Object of type Decimal is not JSON serializable`。`_sse()` 增加 `default=str`；`_record_execution()` 写入 JSON 列前用 `jsonable_encoder` 把 Decimal 转精确字符串。重启后 `/health` 正常，AI 已返回完整 Markdown 回答。
 - 提交：前端恢复补丁提交 `967a03be`，分支 `release/prod-frontend-20261201`，已推 GitHub；后端 Decimal 修复提交 `06e8b908`，已推 `feat/k2-sales-return-20261125`。
+
+## CRM AI 会话恢复与订单切换回归
+
+- 全屏助手与顶栏侧栏复用同一个历史消息分页实现。加载结果、错误和滚动位置按会话与账号校验；切换期间迟到的旧结果不会混进当前会话。
+- 侧栏将未确认提问按账号和业务页面保存在当前浏览器标签页。刷新后重新打开侧栏会先查询原请求；服务器未收到时才用原编号重试。会话结果仍由服务端提供。
+- TypeScript、Vite 构建和隔离 Chrome 回归通过。实测侧栏刷新复用原编号，两处会话切换均忽略延迟返回的历史消息，订单 994 的回款分析延迟返回时订单 991 未显示旧结果，订单 991 自己的分析正常。尚未部署。
+
+## AI 助手一键清空会话
+
+- 全屏 AI 助手的会话栏新增「清空会话」，二次确认后用单次请求清空当前账号的全部会话，包括未加载的页。沿用单条删除规则，清理消息和未执行提议，保留已执行的业务操作。
+- 后端在同一事务内锁定并处理会话，记录清空数量。前端按服务端返回的会话编号清理列表、会话缓存和原提问恢复记录。
+- 59 项隔离后端测试、最终 TypeScript 检查、构建和 Chrome 定向回归通过。验证了取消不发送请求、确认只发送一次、未加载的会话纳入范围以及其它账号保留。未部署。
+
+## 2026-12-01 完整发布（7c3dada7，含资料库）
+
+- 用户要求「完整发布」。按 `ops/deploy/release.py` 统一入口，把当前分支 HEAD `7c3dada7f365b403b55f7cfb94036cad8d66e900` 的前后端一起发布到生产，不再只做前端兼容版。
+- 生产实际基线不是 `dc3026b4` 原样：`backend/app` 有 6 个热修文件与 `dc3026b4` 不同。为避免 release 工具的「未知热修拒绝」误判，先用生产实际源码创建基线提交 `9e65df4af2f9c7ba3937a140a4fe8e973f610488`（分支 `release/live-baseline-20261201`），并与生产 `backend/app` 逐文件核对一致。生产 app 内的 `modules/wecom/service.py.orig` 已移到 `/opt/crm-sales-agent/backup/wecom-service.py.orig-20261201`，不删除。
+- 发布包：`/tmp/crm-release-7c3dada7.tar.gz`，SHA256 `e22119382cf4069e75a53c1195cbf2e642be91aa361ae675fe3362d0ccc3f3a9`，571 个文件；manifest schema 1，`migration_change=false`。前端 `pnpm run build` 通过；包内含 `backend/app/modules/library` 和 `web/assets/LibraryPage-DVHek_HW.js`。
+- 发布前预检通过：服务布局、nginx root、基线后端、迁移 head 和磁盘检查均通过。数据库发布前备份：`/opt/crm-sales-agent/backup/db-before-full-7c3dada7-20261201-143744.dump`，1.6 MB，`pg_restore --list` 可读，SHA256 `8dc580ef0d43e5b6e4ef5f1ec4dfc7b08fa87e5051e3ba06b7bff1884ce65371`。
+- 正式执行：`release.py deploy --apply` 返回 `status=verified`；发布备份 `/opt/crm-sales-agent/backup/unified-7c3dada7f365-kvkuh8mk`。`DEPLOYED_COMMIT`、`WEB_DEPLOYED_COMMIT`、`RELEASE.json` 均为 `7c3dada7…`。
+- 验收：`/health` 数据库 ok，`crm-sales` active，数据库迁移仍为 `6e92ad1c7b45 (head)`；OpenAPI 路由 525 条，包含 `/api/v1/library/materials`、`/{material_id}`、`/{material_id}/restore`。公网首页、工作台、AI、企微、资料库和 logo 均 HTTP 200；前端入口 `index-D2yTuSzC.js` / `index-D8YQTHsL.css`。
+- 浏览器验收：左侧出现「资料库」，资料库页面显示空态；`/api/v1/library/materials` 请求成功、无控制台错误；工作台新版结构正常；AI 页面实际提问「我有哪些客户需要尽快跟进？」返回完整结论、加粗分组、编号列表，`/api/v1/agent/sessions` 与 SSE 请求均成功，控制台无错误。
+- 测试：发布工具 26 项单元测试通过；资料库与 AI 安全定向 42 项通过；后端全量 `pytest -q` 退出码 0（输出仅有既有 SQLAlchemy 异步告警）。前端 TypeScript + Vite 构建随发布包通过。
+- 边界：本次没有新增数据库迁移，数据库仍停在 `6e92ad1c7b45`；资料库复用 `contract_templates`，所以无需建表。若后续新增迁移，仍须走 `--allow-migration-change` 并另行提供数据库备份。
