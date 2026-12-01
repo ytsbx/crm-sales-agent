@@ -15,6 +15,7 @@ import {
 } from '../../shared/api/agent'
 import { useCopilotStore } from '../../shared/store/copilot'
 import type { TagTone } from '../../shared/types'
+import MarkdownMessage from '../../shared/components/MarkdownMessage'
 
 /**
  * 全局右侧 Copilot 抽屉（UI 设计稿：详情页右侧常驻 AI 栏 / Sales Copilot）。
@@ -77,12 +78,12 @@ function resolveContext(pathname: string): PageContext {
 
   const byList: Array<[RegExp, PageContext]> = [
     [/^\/workbench/, { title: '工作台', questions: ['我手上最该先跟的商机是哪个？', '这个月还有多少应收没回来？'] }],
-    [/^\/customers/, { title: '客户中心', questions: ['我手上有哪些客户很久没跟进了？', '帮我查一下客户「宏远包装」'] }],
+    [/^\/customers/, { title: '客户中心', questions: ['我手上有哪些客户很久没跟进了？', '怎么查一个客户的跟进记录和待办？'] }],
     [/^\/leads/, { title: '线索中心', questions: ['有哪些新线索还没分配？'] }],
     [/^\/opportunities/, { title: '商机中心', questions: ['我手上最该先跟的商机是哪个？', '这个月能成几单？'] }],
     [/^\/quotes/, { title: '报价中心', questions: ['有哪些报价还在等审批？'] }],
     [/^\/orders/, { title: '订单中心', questions: ['这个月还有多少货要发？'] }],
-    [/^\/pricing/, { title: '核价', questions: ['帮我算一下 ZX-6040-B 报 3000 件、客户宏远包装的建议价'] }],
+    [/^\/(?:pricing|prices)(?:\/|$)/, { title: '核价', questions: ['帮我核价，我需要提供哪些信息？'] }],
     [/^\/analytics/, { title: '数据分析', questions: ['本月销售概况怎么样？', '团队里谁业绩最好？'] }],
   ]
   for (const [pattern, ctx] of byList) {
@@ -414,43 +415,37 @@ export default function CopilotDrawer() {
           )}
 
           {messages.map((message) => (
-            <div
-              key={message.id}
-              style={{
-                marginBottom: 12,
-                display: 'flex',
-                justifyContent: message.role === 'user' ? 'flex-end' : 'flex-start',
-              }}
-            >
-              <div
-                style={{
-                  maxWidth: '86%',
-                  padding: '8px 12px',
-                  borderRadius: 'var(--crm-radius)',
-                  fontSize: 13,
-                  lineHeight: 1.55,
-                  whiteSpace: 'pre-wrap',
-                  background:
-                    message.role === 'user' ? 'var(--crm-primary)' : 'var(--crm-surface-low)',
-                  color: message.role === 'user' ? '#fff' : 'var(--crm-text)',
-                }}
-              >
-                {message.content}
+            message.role === 'user' ? (
+              <div key={message.id} className="agent-message-row is-user">
+                <div className="agent-message-user">{message.content}</div>
               </div>
-            </div>
+            ) : (
+              <div key={message.id} className="agent-message-row">
+                <div className="agent-message-avatar" aria-hidden>AI</div>
+                <div className="agent-message-main">
+                  <div className="agent-message-card">
+                    <div className="agent-message-label">Copilot</div>
+                    <MarkdownMessage content={message.content ?? ''} />
+                  </div>
+                </div>
+              </div>
+            )
           ))}
 
           {sending && pendingContent && !messages.some((message) => message.role === 'user' && message.content === pendingContent) && (
-            <div style={{ marginBottom: 12, display: 'flex', justifyContent: 'flex-end' }}>
-              <div style={{ maxWidth: '86%', padding: '8px 12px', borderRadius: 'var(--crm-radius)',
-                fontSize: 13, lineHeight: 1.55, whiteSpace: 'pre-wrap', background: 'var(--crm-primary)', color: '#fff' }}>
-                {pendingContent}
-              </div>
+            <div className="agent-message-row is-user">
+              <div className="agent-message-user">{pendingContent}</div>
             </div>
           )}
           {sending && (
-            <div style={{ color: 'var(--crm-text-3)', fontSize: 12.5, marginBottom: 12 }}>
-              Copilot 正在查数据…
+            <div className="agent-message-row">
+              <div className="agent-message-avatar" aria-hidden>AI</div>
+              <div className="agent-message-main">
+                <div className="agent-message-card">
+                  <div className="agent-message-label">Copilot · 正在查数据</div>
+                  <div className="agent-message-thinking">稍等，我先把相关数据查出来…</div>
+                </div>
+              </div>
             </div>
           )}
 

@@ -274,10 +274,6 @@ async def main():
                 sku_code_snapshot=sku.sku_code,
                 sku_name_snapshot=sku.name,
                 spec_snapshot=sku.specification,
-                # §8.14 复审：明细要记"引用的那一版主数据快照"。不填的话，
-                # 生成对客文件会判成"没有可引用的已确认主数据版本"→ 落草稿，
-                # 而本套件测的是**正式件**的冻结行为。
-                master_version_no=1,
                 quantity=Decimal("7.500"),  # 小数数量
                 quoted_price=Decimal("113.3333"),
                 unit_snapshot="套",

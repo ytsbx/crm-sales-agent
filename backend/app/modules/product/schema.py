@@ -6,7 +6,7 @@ from typing import Literal
 from pydantic.fields import FieldInfo
 
 from app.modules.product.field_rules import NUMERIC_RULES
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.core.patch_schema import CreateModel, PatchModel
 
 
@@ -47,6 +47,12 @@ def _int_field(name: str) -> FieldInfo:
     rule = NUMERIC_RULES[name]
     return Field(default=None, ge=rule.minimum, le=10 ** rule.max_digits - 1)
 
+def _required_sku_unit(value: str | None) -> str:
+    if value is None or not value.strip():
+        raise ValueError("SKU 单位不能为空")
+    return value.strip()
+
+
 class SkuCreate(CreateModel):
     request_key: str | None = Field(default=None, max_length=128)
     sku_code: str | None = Field(default=None, max_length=64)
@@ -69,6 +75,8 @@ class SkuCreate(CreateModel):
     package_type: str | None = None
     unit: str | None = "件"
 
+    _validate_unit = field_validator("unit")(_required_sku_unit)
+
 
 class SkuUpdate(PatchModel):
     model_config = ConfigDict(extra="ignore")
@@ -90,6 +98,9 @@ class SkuUpdate(PatchModel):
     moq: int | None = _int_field("moq")
     package_type: str | None = None
     unit: str | None = None
+
+    _validate_unit = field_validator("unit")(_required_sku_unit)
+
     status: Literal["active", "disabled"] | None = None
 
 

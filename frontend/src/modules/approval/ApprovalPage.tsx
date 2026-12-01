@@ -45,9 +45,6 @@ export default function ApprovalPage() {
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(50)
   const [rejectTarget, setRejectTarget] = useState<ApprovalRow | null>(null)
-  // 展开行自己管：不再用 Semi 的 expandIcon（它会把按钮塞进首列、宽度不够时
-  // 两个字被压成一字一行）。这里把按钮放进单独的 72px 小列，点击切换 key。
-  const [expandedKeys, setExpandedKeys] = useState<number[]>([])
   const [rejectComment, setRejectComment] = useState('')
   const [transferTarget, setTransferTarget] = useState<ApprovalRow | null>(null)
   const [transferUserId, setTransferUserId] = useState<number | null>(null)
@@ -93,6 +90,7 @@ export default function ApprovalPage() {
     setPage(1)
     void queryClient.invalidateQueries({ queryKey: ['approvals'] })
     void queryClient.invalidateQueries({ queryKey: ['quotes'] })
+    void queryClient.invalidateQueries({ queryKey: ['quote-version'] })
   }
 
   const approveMutation = useMutation({
@@ -130,32 +128,6 @@ export default function ApprovalPage() {
   })
 
   const columns = [
-    /* 展开按钮单独占最前面一列（64px，表头留空）。
-       原来它挤在「报价单号」那一格的最前面：单号 + V1 已经把 190px 占满，
-       「展开」两个字被压成一行一个字、竖着摞起来（2026-11-18 主人：
-       "展开方式换一下，文字不要倒转"）。单独一列以后，文字永远横排。 */
-    {
-      title: '',
-      dataIndex: '_expand',
-      width: compact ? 72 : 72,
-      // 展开 / 收起做成文字按钮：横排、永远一行，点一下切换这一行的展开状态
-      render: (_: unknown, record: ApprovalRow) => {
-        const open = expandedKeys.includes(record.id)
-        return (
-          <span
-            className="expand-toggle"
-            style={{ color: 'var(--crm-primary)', cursor: 'pointer' }}
-            onClick={() => {
-              setExpandedKeys((keys) =>
-                open ? keys.filter((key) => key !== record.id) : [...keys, record.id],
-              )
-            }}
-          >
-            {open ? '收起' : '展开'}
-          </span>
-        )
-      },
-    },
     /* 「版本」原来单独一列只放一个「V1」。并进单号下面一行小字，
        九列变八列，表格才收得进内容区。 */
     {
@@ -235,10 +207,21 @@ export default function ApprovalPage() {
         </span>
       ),
       dataIndex: 'status_label',
-      width: compact ? 96 : 130,
+      width: compact ? 116 : 156,
       render: (value: string, record: ApprovalRow) => {
         // 规则加签的单子：本级通过后停在会签节点，要让人一眼看出现在轮到谁
         const coSign = record.current_node === 'co_sign' ? record.summary?.co_sign : null
+        const items = (record.summary?.offending ?? []).filter(item => item.sku_code !== '整单（优惠后）')
+        const reason = record.summary?.reason?.trim()
+        const belowMinimum = items.length > 0 && items.every(item =>
+          item.quoted_price != null && item.minimum_price != null && Number(item.quoted_price) < Number(item.minimum_price),
+        )
+        const itemCodes = new Set(items.map(item => item.sku_code).filter(Boolean))
+        const triggerLabel = itemCodes.size > 0
+          ? `${itemCodes.size} 款商品${belowMinimum ? '低于最低价' : '触发审批'}`
+          : reason || record.summary?.offending?.length
+            ? '有审批原因'
+            : record.status === 'pending' ? '未记录审批原因' : null
         return (
           // 单元格里是块级 grid：全站表头/内容居中，块级内容要显式居中，
           // 否则「状态」两个字在列中间、「● 待审批」贴着列左边起，上下错半格。
@@ -255,7 +238,28 @@ export default function ApprovalPage() {
             {record.status === 'pending' && record.summary?.current_assignee_name && (
               <span className="approval-assignee">由 {record.summary.current_assignee_name} 处理</span>
             )}
-            {record.summary?.auto_passed && <Tag color="green" size="small">规则免审</Tag>}
+            {record.summary?.auto_passed ? (
+              <Tag color="green" size="small">规则免审</Tag>
+            ) : record.business_type === 'sample_shipment' ? (
+              (record.recipient || record.note || record.comment) && (
+                <Button theme="borderless" size="small" onClick={() => Modal.info({
+                  title: '寄样申请说明',
+                  content: (
+                    <dl className="approval-shipment-details">
+                      <dt>收件信息</dt><dd>{record.recipient || '未填写'}</dd>
+                      <dt>付款方</dt><dd>{record.payer_label || '未填写'}</dd>
+                      <dt>承运商</dt><dd>{record.carrier || '待定'}</dd>
+                      <dt>运费</dt><dd>{record.shipping_fee ? formatMoney(toTwoDecimals(record.shipping_fee), 'CNY') : '-'}</dd>
+                      {record.note && <><dt>申请说明</dt><dd>{record.note}</dd></>}
+                      {record.comment && <><dt>处理意见</dt><dd>{record.comment}</dd></>}
+                    </dl>
+                  ),
+                  okText: '关闭',
+                })}>寄样说明</Button>
+              )
+            ) : triggerLabel && (
+              <span className="approval-trigger-label" title={triggerLabel}>{triggerLabel}</span>
+            )}
           </div>
         )
       },
@@ -387,76 +391,6 @@ export default function ApprovalPage() {
               tableLayout="fixed"
               className="approval-table"
               columns={columns}
-              /* 「申请说明 / 超权限」那一列原来把整张表顶到 1440，而内容区只有 1130，
-                 右边一直被裁。它本质是「一行一段说明」，不是能横向对照的字段，
-                 挪进点行展开：列表留六个对照列，想细看的点左边箭头。
-                 信息一点没丢。 */
-              /* 展开按钮已挪进最前面那一列（见 columns[0]），Semi 自带的
-                 expandIcon 关掉，避免同一行出现两个入口。 */
-              expandIcon={() => <span />}
-              expandedRowKeys={expandedKeys}
-              expandedRowRender={(record?: ApprovalRow) => {
-                if (!record) return null
-                if (record.business_type === 'sample_shipment') {
-                  return (
-                    <div style={{ display: 'grid', gap: 6, padding: '4px 10px', textAlign: 'left' }}>
-                      <div style={{ fontSize: 13, lineHeight: 1.7 }}>
-                        <span style={{ color: 'var(--crm-text-3)' }}>寄样信息：</span>
-                        收件 {record.recipient || '-'}；付款方 {record.payer_label || '-'}；
-                        承运商 {record.carrier || '待定'}；运费{' '}
-                        {record.shipping_fee
-                          ? formatMoney(toTwoDecimals(record.shipping_fee), 'CNY')
-                          : '-'}
-                      </div>
-                      {record.note && (
-                        <div style={{ fontSize: 13, lineHeight: 1.7 }}>
-                          <span style={{ color: 'var(--crm-text-3)' }}>申请说明：</span>
-                          {record.note}
-                        </div>
-                      )}
-                      {record.comment && (
-                        <div style={{ fontSize: 13, lineHeight: 1.7 }}>
-                          <span style={{ color: 'var(--crm-text-3)' }}>处理意见：</span>
-                          {record.comment}
-                        </div>
-                      )}
-                    </div>
-                  )
-                }
-                const reason = record.summary?.reason
-                /* 「整单（优惠后）」那条的说明跟申请说明是同一句话（同一个 reason 字段
-                   被复写了一份），展开后就是「申请说明：…-257.14%」下面再原样重复一遍，
-                   读起来像系统出了两次一样的错（2026-11-20 截图：三行里两行一模一样）。
-                   只留那些真正不一样的（明细级的超权限行），整单那句由申请说明表达。 */
-                const offending = (record.summary?.offending ?? []).filter(item => item.reason !== reason)
-                if (!reason && offending.length === 0) return null
-                return (
-                  <div style={{ display: 'grid', gap: 6, padding: '4px 10px', textAlign: 'left' }}>
-                    {reason && (
-                      <div style={{ fontSize: 13, lineHeight: 1.7 }}>
-                        <span style={{ color: 'var(--crm-text-3)' }}>申请说明：</span>
-                        {reason}
-                      </div>
-                    )}
-                    {offending.map((item) => (
-                      <div key={item.sku_code} style={{ fontSize: 13, lineHeight: 1.7 }}>
-                        <span style={{ color: 'var(--crm-text-3)' }}>超权限：</span>
-                        {item.sku_code}
-                        {' —— '}
-                        {item.reason ??
-                          `报 ¥${item.quoted_price ?? '-'}，最低 ¥${item.minimum_price ?? '-'}，利润率 ${
-                            item.profit_rate == null ? '未评估' : `${(item.profit_rate * 100).toFixed(2)}%`
-                          }`}
-                      </div>
-                    ))}
-                  </div>
-                )
-              }}
-              rowExpandable={(record?: ApprovalRow) =>
-                record?.business_type === 'sample_shipment'
-                  ? Boolean(record.note || record.comment || record.recipient)
-                  : Boolean(record?.summary?.reason) || (record?.summary?.offending ?? []).length > 0
-              }
               dataSource={query.data?.items ?? []}
               loading={query.isLoading}
               rowKey="id"

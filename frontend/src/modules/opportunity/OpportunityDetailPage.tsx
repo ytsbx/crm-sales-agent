@@ -491,13 +491,13 @@ export default function OpportunityDetailPage() {
       if (itemsQuery.data.length === 0 && canManage) {
         nextAction = {
           label: '添加需求商品',
-          text: '先记下客户要买什么和数量，生成报价草稿时会带入这些明细。',
+          text: '先记下客户要买什么和数量，新建报价时会带入这些明细。',
           run: () => { setActiveKey('items'); setItemVisible(true) },
         }
       } else if (itemsQuery.data.length > 0 && canStartQuote) {
         nextAction = {
           label: '去报价入口',
-          text: '需求商品已登记。需要报价时，到「关联单据」的报价区点「生成报价草稿」。',
+          text: '需求商品已登记。需要报价时，到「关联单据」的报价区点「新建报价」。',
           run: () => setActiveKey('records'),
         }
       }
@@ -892,7 +892,7 @@ export default function OpportunityDetailPage() {
             <span className="card-sub-icon" style={{ background: '#f1ecfe', color: '#7a4fd3' }}>
               <IconFile size="small" />
             </span>
-            报价草稿建议
+            报价建议
             <Button
               size="small"
               type="tertiary"
@@ -904,11 +904,11 @@ export default function OpportunityDetailPage() {
                 aiMutation.mutate('draft')
               }}
             >
-              运行
+              获取建议
             </Button>
           </div>
-          <div className="card-sub-desc">按需求商品给一份报价草稿，只给建议、不落库</div>
-          {aiKind === 'draft' && <AgentInsight envelope={aiEnvelope} empty="正在起草…" />}
+          <div className="card-sub-desc">根据需求商品提供建议，创建报价时可参考。</div>
+          {aiKind === 'draft' && <AgentInsight envelope={aiEnvelope} empty="正在获取报价建议…" />}
         </SectionCard>
       )}
 

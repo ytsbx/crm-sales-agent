@@ -6,7 +6,7 @@
 """
 import sys
 sys.path[:0] = ['.', 'scripts']
-from _test_support import force_sample_ship_approval, require_isolated_db, ISOLATED_DB_PREFIXES, ISOLATED_DB_SUFFIXES
+from _test_support import force_sample_review, require_isolated_db, ISOLATED_DB_PREFIXES, ISOLATED_DB_SUFFIXES
 db_name = require_isolated_db()
 if not (db_name.startswith(ISOLATED_DB_PREFIXES) or db_name.endswith(ISOLATED_DB_SUFFIXES)):
  raise SystemExit('本套件只允许隔离库，不接受业务库逃生开关')
@@ -24,6 +24,8 @@ from app.modules.inquiry.model import CustomInquiry
 from app.modules.inquiry import router as inquiry
 from app.modules.inquiry.schema import CustomInquiryQuoteRequest,CustomInquiryUpdate
 from app.modules.quote.model import QuoteItem
+from app.modules.approval.model import ApprovalDefinition, ApprovalInstance
+from app.modules.dingtalk.model import OaInstance
 from app.modules.sample.model import SampleRequest
 from app.modules.sample import router as samples
 from app.modules.sample.schema import SampleMade
@@ -85,8 +87,9 @@ async def wait_locked(pid,worker,*,strict=True):
  return False
 
 async def inquiry_race(actor,kind):
+ cid=await fresh_customer(actor.id,'INQUIRY' + '-' + kind)
  async with SessionLocal() as s:
-  row=CustomInquiry(inquiry_no=f'{MARK}-{kind}',title='删除交错测试',customer_id=1,created_by=actor.id,quantity=1,status='open')
+  row=CustomInquiry(inquiry_no=f'{MARK}-{kind}',title='删除交错测试',customer_id=cid,created_by=actor.id,quantity=1,status='open')
   s.add(row);await s.commit();iid=row.id
  async with SessionLocal() as b:
   await b.execute(select(CustomInquiry).where(CustomInquiry.id==iid).with_for_update())
@@ -117,13 +120,15 @@ async def fresh_customer(owner,name):
   s.add(c);await s.commit();return c.id
 
 async def attachment_final_gap(actor):
+ cid=await fresh_customer(actor.id,'DRAWINGS')
  async with SessionLocal() as s:
-  sample=SampleRequest(customer_id=1,owner_id=actor.id,status='approved')
+  sample=SampleRequest(customer_id=cid,owner_id=actor.id,status='pending')
   from app.modules.file import storage
   import hashlib
   body=b'drawing v1';path=storage.absolute_path(FILEKEY);path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(body)
   rec=FileRecord(object_key=FILEKEY,file_name='事后图纸.txt',uploaded_by=actor.id,size=len(body),mime_type='text/plain',checksum=hashlib.sha256(body).hexdigest())
   s.add_all([sample,rec]);await s.commit();sid,fid=sample.id,rec.id
+  await force_sample_review(s, sid, 'approved')
  reached,release=asyncio.Event(),asyncio.Event();original=files.write_audit
  async def paused(*args,**kwargs):
   if kwargs.get('business_type')=='sample' and kwargs.get('action')=='attach' and kwargs.get('business_id')==sid:
@@ -163,11 +168,17 @@ async def attachment_final_gap(actor):
   print('ATTACH positive supplement', (await files.attach_file('sample',sid,REQ,fid,'supplement',actor,s))['code'])
 
 async def sample_dates(actor):
+ cid=await fresh_customer(actor.id,'SAMPLE-DATES')
  now=datetime.now(UTC)
  for label,made_at in [('correct-before-shipping',now-timedelta(days=4)),('wrong-after-shipping',now-timedelta(days=2))]:
   async with SessionLocal() as s:
-   sample=SampleRequest(customer_id=1,owner_id=actor.id,status='shipped',shipped_at=now-timedelta(days=3))
+   sample=SampleRequest(customer_id=cid,owner_id=actor.id,status='pending')
    s.add(sample);await s.commit();sid=sample.id
+   await force_sample_review(s, sid, 'approved')
+   await s.refresh(sample)
+   sample.status = 'shipped'
+   sample.shipped_at = now-timedelta(days=3)
+   await s.commit()
    try:
     result=await samples.register_sample_made(sid,SampleMade(made_at=made_at),REQ,actor,s)
     assert label=='correct-before-shipping' and result['code']==0
@@ -176,10 +187,9 @@ async def sample_dates(actor):
     assert label=='wrong-after-shipping'
     print('PASS 制作在寄出后被拒');await s.rollback()
  async with SessionLocal() as s:
-  sample=SampleRequest(customer_id=1,owner_id=actor.id,status='approved');s.add(sample);await s.commit();sid=sample.id
-  # 2026-11-26 起现有产品寄样要先有 CRM 内寄样审批；本段只验日期，先补批准事实。
-  await force_sample_ship_approval(s, sid)
-  await s.commit()
+  sample=SampleRequest(customer_id=cid,owner_id=actor.id,status='pending');s.add(sample);await s.commit();sid=sample.id
+  # 附件并发和日期用例都依赖已通过的同序审批，寄样还需 CRM 寄样审批。
+  await force_sample_review(s, sid, 'approved')
   await samples.register_sample_made(sid,SampleMade(made_at=now-timedelta(days=2)),REQ,actor,s)
   try:
    await samples.ship_sample(sid,SampleShip(shipped_at=today_business()-timedelta(days=3)),REQ,actor,s)
@@ -370,7 +380,8 @@ async def batch_order(actor):
  finally:tasks.write_audit=original
 
 async def main():
- models=[BusinessFile,SampleShipment,SampleItem,Contact,Task,CustomerOwnerHistory,
+ models=[BusinessFile,SampleShipment,SampleItem,ApprovalInstance,ApprovalDefinition,OaInstance,
+         Contact,Task,CustomerOwnerHistory,
          Lead,CustomInquiry,SampleRequest,FileRecord,Customer,Notification,AuditLog]
  before={}
  async with SessionLocal() as s:

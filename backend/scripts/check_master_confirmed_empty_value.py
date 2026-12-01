@@ -378,7 +378,7 @@ async def main() -> None:
 
             # ==================================================================
             print()
-            print("=== ① 已确认为「规格为空」→ 本地后填新规格：明细不得自动采用 ===")
+            print("=== ① 新明细采用保存的规格 ===")
             sku_a = make_sku("A", "CHKEMPTY-A 产品", "")
             # 确认名称/规格/单位 —— **规格确认成空串**（"这个产品没有规格"是结论）
             await confirm(
@@ -398,8 +398,8 @@ async def main() -> None:
             vid_a = new_quote(new_customer("A"), "A")
             check("建明细（不人工填规格）", add_item(vid_a, sku_a).get("code"), 0)
             item_a = item_of(vid_a)
-            check("①明细采用**确认的空规格**，不是新本地值", item_a.get("specification"), "")
-            check("①明细仍引用那一版整版快照", item_a.get("master_version_no"), 1)
+            check("①明细采用本地已保存的新规格", item_a.get("specification"), "尚未确认的新本地规格")
+            check("①明细无需引用确认版本", item_a.get("master_version_no"), None)
             problems_a = await quote_service.master_confirmation_problems(s, version_id=vid_a)
             check("②合法空规格不算「未达标」（不误拦）", problems_a, [])
             sent_a = approve_and_send(vid_a)
@@ -407,7 +407,7 @@ async def main() -> None:
 
             # ==================================================================
             print()
-            print("=== ③ 已确认非空 → 本地改值：新明细仍用确认值 ===")
+            print("=== ③ 新报价使用现行资料，正式文件留档 ===")
             sku_b = make_sku("B", "CHKEMPTY-B 产品", "确认规格")
             await confirm(
                 sku_b,
@@ -419,8 +419,8 @@ async def main() -> None:
             vid_b = new_quote(new_customer("B"), "B")
             check("建明细", add_item(vid_b, sku_b).get("code"), 0)
             item_b = item_of(vid_b)
-            check("③明细仍用已确认的规格", item_b.get("specification"), "确认规格")
-            check("③引用的是 V1", item_b.get("master_version_no"), 1)
+            check("③明细使用当前已保存的规格", item_b.get("specification"), "本地改过的规格")
+            check("③无需依赖主数据版本", item_b.get("master_version_no"), None)
             # 先发送 + 出一份正式对客文件（第 ⑤ 条要拿它比对"内容不变"）
             sent_b = approve_and_send(vid_b)
             check("③能正式发送", sent_b.get("code"), 0)
@@ -430,7 +430,7 @@ async def main() -> None:
 
             # ==================================================================
             print()
-            print("=== ④ 明细实际值与引用快照不一致 → 拦发送、文件只出草稿 ===")
+            print("=== ④ 客户特定规格保留；缺单位仍拦正式发送 ===")
             sku_c = make_sku("C", "CHKEMPTY-C 产品", "确认规格")
             await confirm(
                 sku_c,
@@ -444,16 +444,14 @@ async def main() -> None:
             item_c = item_of(vid_c)
             check("明细印的是人工填的规格", item_c.get("specification"), "客户特殊规格")
             problems_c = await quote_service.master_confirmation_problems(s, version_id=vid_c)
-            check_true(
-                "④不一致被识别出来（提示里说明差在哪）",
-                bool(problems_c) and "不一致" in problems_c[0],
-                str(problems_c),
-            )
+            check("④客户特定规格可以保留", problems_c, [])
+            await s.execute(text("UPDATE quote_items SET unit_snapshot = NULL WHERE quote_version_id = :id"), {"id": vid_c})
+            await s.commit()
             sent_c = approve_and_send(vid_c)
             check("④正式发送被拦（40002 / 422）", sent_c.get("code"), 40002)
             check_true(
-                "④提示里写明了是不一致",
-                "不一致" in (sent_c.get("message") or ""),
+                "④提示里写明缺单位",
+                "缺单位" in (sent_c.get("message") or ""),
                 sent_c.get("message") or "",
             )
             doc_c = gen_doc(vid_c)
@@ -475,8 +473,7 @@ async def main() -> None:
                 f"{PREFIX} 再确认（新规格）",
             )
             item_b2 = item_of(vid_b)
-            check("⑤旧明细的规格还是当初确认的那一个", item_b2.get("specification"), "确认规格")
-            check("⑤旧明细仍引用 V1（没被今天的值顶掉）", item_b2.get("master_version_no"), 1)
+            check("⑤旧明细仍是报价发出时的规格", item_b2.get("specification"), "本地改过的规格")
             hash_after = await _doc_hash(doc_b.get("id"))
             check("⑤已归档的旧文件内容没被改动", hash_after, hash_before)
 

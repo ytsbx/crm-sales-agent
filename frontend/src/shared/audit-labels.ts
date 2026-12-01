@@ -67,6 +67,7 @@ export const AUDIT_TYPE_LABEL: Record<string, string> = {
   integration: '外部集成',
   integration_diff: '集成差异',
   lead: '线索',
+  library_material: '培训资料',
   logistics_quote: '物流试算',
   logistics_rate: '运费费率',
   loss_reason: '失单原因',
@@ -347,7 +348,7 @@ export function auditFieldValue(key: string, value: unknown): string {
     if (BOOL_FIELDS.has(key)) return value ? '是' : '否'
     return value.toLocaleString('zh-CN')
   }
-  if (key === 'contract_origin') return value === 'company' ? '我方合同' : value === 'customer' ? '客户合同' : '历史未标注'
+  if (key === 'contract_origin') return value === 'company' ? '我方合同' : value === 'customer' ? '客户合同' : '来源未标注'
   const text = String(value)
   // 英文枚举值 → 中文（状态类最常见）
   const mapped = ENUM_LABEL[text]

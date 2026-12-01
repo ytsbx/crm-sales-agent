@@ -588,7 +588,7 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
         title={initialTab === 'receivables' ? '回款中心' : '订单中心'}
         extra={
           initialTab === 'receivables' ? undefined : (
-            <Link to="/order-drafts"><Button>订单草稿</Button></Link>
+            <Link to="/order-drafts"><Button>订单准备</Button></Link>
           )
         }
         subtitle={

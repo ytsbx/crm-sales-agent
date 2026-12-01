@@ -160,7 +160,7 @@ export function listContractDocuments(
 /** 合同入口只接收用户上传的原文件，不提供系统模板生成。 */
 export function uploadContractDocument(payload: {
   original_file_id: number
-  contract_origin: 'company' | 'customer'
+  contract_origin?: 'company' | 'customer'
   customer_id: number
   order_id?: number | null
   quote_id?: number | null
@@ -173,26 +173,24 @@ export function uploadContractDocument(payload: {
   contract_number_rule_fix?: string | null
   expiry_date?: string | null
   effective_date?: string | null
-  extra_fields?: Record<string, string>
+  extra_fields?: Record<string, unknown>
   request_key?: string
 }) {
   return api.post<ContractDocument>('/contract-documents', { ...payload, source_type: 'customer_drafted' })
 }
 
 /** 上传合同弹窗用：同序合同模板字段定义（不需要合同 id）。 */
-export interface ContractOaFieldOption {
-  id: string
-  label: string
-  type: string
-  required: boolean
-  options: string[]
-  presentation?: string | null
-  multiline?: boolean | null
-  help_text?: string | null
+export interface ContractOaField {
+  id: string; label: string; type: string; required?: boolean; locked?: boolean; readonly?: boolean
+  options?: string[]; multiline?: boolean; help_text?: string; presentation?: string
+  visible_when?: { field: string; values: string[] }
+  editable_contact?: boolean
+  columns?: { id: string; label: string; required?: boolean }[]
 }
+export interface ContractOaDefinition { fields: ContractOaField[]; defaults: Record<string, unknown>; people: { id: string; name: string }[] }
 
 export function getContractOaFieldOptions() {
-  return api.get<{ fields: ContractOaFieldOption[]; message?: string }>(
+  return api.get<ContractOaDefinition & { message?: string }>(
     '/contract-documents/oa-field-options',
   )
 }

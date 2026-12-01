@@ -2,6 +2,7 @@ import { Table } from '@douyinfe/semi-ui'
 
 import type { AnalysisEnvelope } from '../api/agent'
 import { formatUnitPrice } from './money'
+import MarkdownMessage from './MarkdownMessage'
 
 /**
  * Agent 专用分析接口（03-API §37）结果的统一渲染。
@@ -194,7 +195,7 @@ export default function AgentInsight({
         </div>
       )}
       {envelope.commentary ? (
-        <div style={{ fontSize: 13, lineHeight: 1.7 }}>{envelope.commentary}</div>
+        <MarkdownMessage content={envelope.commentary} variant="compact" />
       ) : (
         <div style={{ color: 'var(--crm-text-3)', fontSize: 12 }}>{envelope.commentary_note}</div>
       )}

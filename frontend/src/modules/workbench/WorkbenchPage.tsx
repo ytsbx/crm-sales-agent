@@ -24,6 +24,7 @@ import {
 import { getFunnel, listOpportunities } from '../../shared/api/opportunity'
 import MaskedContact from '../../shared/components/MaskedContact'
 import PageHeader from '../../shared/components/PageHeader'
+import { formatMoney, toTwoDecimals } from '../../shared/components/money'
 import GroupHead from '../../shared/components/SectionGroupHead'
 import KpiStrip, { type KpiItem } from '../../shared/components/KpiStrip'
 import SectionCard from '../../shared/components/SectionCard'
@@ -40,7 +41,7 @@ import { usePermissions } from '../../shared/hooks/permissions'
 const PRIORITY_LABEL: Record<string, string> = { high: '高优先级', normal: '普通', low: '低' }
 
 const money = (value?: number) => `¥${Math.round(value ?? 0).toLocaleString('zh-CN')}`
-const exactMoney = (value?: number) => `¥${(value ?? 0).toLocaleString('zh-CN', { maximumFractionDigits: 2 })}`
+const exactMoney = (value?: number) => formatMoney(toTwoDecimals(value ?? 0), 'CNY')
 
 function orderAmountBreakdown(summary?: DashboardSummary) {
   if (!summary) return '货款与运费明细加载中'

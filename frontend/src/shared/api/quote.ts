@@ -84,6 +84,7 @@ export interface QuoteAmountSummary {
 
 export interface QuoteItemRow {
   id: number
+  opportunity_item_id?: number | null
   /** 定制项（场景09）没有 SKU，此时靠 inquiry_no 溯源 */
   sku_id: number | null
   sku_code?: string | null
@@ -120,7 +121,13 @@ export interface QuoteChargeRow {
   charge_type: string
   type_label?: string | null
   description?: string | null
-  amount: number
+  /**
+   * 费用金额。**后端是 Decimal，序列化后到手上是字符串**（如 `"30.00"`），
+   * 不是 number —— 之前这里标成 `number`，于是报价详情「补填运费」那一步
+   * 直接 `amount.toFixed(2)`，一打开就抛 `toFixed is not a function`。
+   * 展示一律走 `formatMoney(amount_exact ?? amount)`，不要对 amount 做算术或 .toFixed。
+   */
+  amount: number | string
   amount_exact?: string | null
   is_discount: boolean
   /** 后端判定：这条费用是不是"向客户收取的运费"（只认分类码物流，不看说明文字） */
@@ -176,7 +183,7 @@ export interface QuoteVersionDetail {
     status: string
     current_node?: string | null
     applicant_id?: number | null
-    summary?: Record<string, unknown> | null
+    summary?: (ApprovalSummary & Record<string, unknown>) | null
     created_at: string
     finished_at?: string | null
     records: ApprovalRecordRow[]
@@ -245,6 +252,17 @@ export interface VersionComparison {
   latest_version_id: number | null
 }
 
+interface ApprovalSummary {
+  quote_no?: string
+  version_no?: number
+  reason?: string
+  offending?: Array<{ sku_code: string; quoted_price?: string | number | null; minimum_price?: string | number | null; profit_rate?: number | null; reason?: string }>
+  authorized_min_margin?: number
+  current_assignee_name?: string | null
+  co_sign?: { label?: string; permission_code?: string; role_codes?: string[]; status?: string } | null
+  auto_passed?: boolean
+}
+
 export interface ApprovalRow {
   can_approve: boolean
   id: number
@@ -257,16 +275,7 @@ export interface ApprovalRow {
   current_node?: string | null
   applicant_id?: number | null
   applicant_name?: string | null
-  summary?: {
-    quote_no?: string
-    version_no?: number
-    reason?: string
-    offending?: Array<{ sku_code: string; quoted_price?: number | null; minimum_price?: number | null; profit_rate?: number | null; reason?: string }>
-    authorized_min_margin?: number
-    current_assignee_name?: string | null
-    co_sign?: { label?: string; permission_code?: string; role_codes?: string[]; status?: string } | null
-    auto_passed?: boolean
-  } | null
+  summary?: ApprovalSummary | null
   created_at: string
   finished_at?: string | null
   quote_id?: number | null
@@ -457,6 +466,21 @@ export function setQuoteVersionItems(versionId: number, items: Record<string, un
   // 返回的是**重算后的版本**（后端 ok(serialize_version(...))），不是明细数组，
   // 并附带 `master_warnings`（哪些明细的主数据还没确认）
   return api.post<WithMasterWarnings<QuoteVersion>>(`/quote-versions/${versionId}/items/batch`, items)
+}
+
+export function getQuoteItemOpportunitySource(itemId: number) {
+  return api.get<{
+    opportunity_title: string
+    archived: boolean
+    specification: string | null
+    quantity: string
+    target_price: string | null
+    delivery_date: string | null
+    package_requirement: string | null
+    color: string | null
+    destination: string | null
+    remark: string | null
+  }>(`/quote-items/${itemId}/opportunity-source`)
 }
 
 export function addQuoteCharge(versionId: number, payload: Record<string, unknown>) {

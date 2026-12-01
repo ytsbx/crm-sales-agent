@@ -162,7 +162,7 @@ function skuFormFrom(sku: Sku): SkuForm {
     carton_volume: String(sku.carton_volume ?? ''),
     moq: String(sku.moq ?? ''),
     package_type: sku.package_type ?? '',
-    unit: sku.unit ?? '件',
+    unit: sku.unit ?? '',
   }
 }
 
@@ -181,7 +181,7 @@ function skuPayload(form: SkuForm): SkuPayload {
     carton_volume: toExactNumeric(form.carton_volume),
     moq: toExactNumeric(form.moq),
     package_type: form.package_type || null,
-    unit: form.unit || null,
+    unit: form.unit.trim(),
   }
 }
 
@@ -1073,6 +1073,10 @@ export default function ProductDetailPage() {
             return
           }
           if (skuConflict || reviewMutation.isPending || skuMutation.isPending) return
+          if (!skuForm.unit.trim()) {
+            document.getElementById('sku-unit')?.focus()
+            return
+          }
           const payload = skuPayload(skuForm)
           if (!editingSku) { skuMutation.mutate(payload); return }
           const keys = editedFields(skuForm, skuFormFrom(editingSku))
@@ -1190,12 +1194,23 @@ export default function ProductDetailPage() {
               ] as const
             ).map(([field, label]) => (
               <div style={{ flex: 1 }} key={field}>
-                <div className="form-field-label">{label}</div>
+                {field === 'unit' ? (
+                  <FormLabel required><label htmlFor="sku-unit">单位</label></FormLabel>
+                ) : <div className="form-field-label">{label}</div>}
                 <Input
+                  id={field === 'unit' ? 'sku-unit' : undefined}
+                  aria-required={field === 'unit' || undefined}
+                  aria-describedby={field === 'unit' && !skuForm.unit.trim() ? 'sku-unit-error' : undefined}
+                  validateStatus={field === 'unit' && !skuForm.unit.trim() ? 'error' : undefined}
                   value={skuForm[field]}
                   onChange={(v) => setSkuForm({ ...skuForm, [field]: v })}
-                  placeholder={field === 'unit' ? '件' : '数字'}
+                  placeholder={field === 'unit' ? '件 / 箱 / 套' : '数字'}
                 />
+                {field === 'unit' && !skuForm.unit.trim() && (
+                  <div id="sku-unit-error" style={{ color: 'var(--crm-error)', fontSize: 12 }}>
+                    请填写计价单位
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -1233,11 +1248,11 @@ export default function ProductDetailPage() {
           <div className="sku-master-overview">
             <div className={`sku-master-status${!quoteFieldsConfirmed || changedSinceConfirm.length ? ' sku-master-status-attention' : ''}`}>
               <div>
-                <strong>{quoteFieldsConfirmed ? '报价资料已确认' : '报价资料待确认'}</strong>
+                <strong>{quoteFieldsConfirmed ? '已记录本地资料版本' : '本地资料尚未全部记档'}</strong>
                 <p className="workflow-guide">
                   {quoteFieldsConfirmed
-                    ? '名称、规格和单位已有确认版本。正式发送前，报价明细也要引用对应的确认资料。'
-                    : `${quoteFieldsMissingLabels.join('、') || '部分报价字段'}尚未确认。先补齐报价资料，再到报价页核对明细使用的版本。`}
+                    ? '可以在下方查看名称、规格和单位的历史记录。'
+                    : `${quoteFieldsMissingLabels.join('、') || '部分字段'}尚未单独记档。新报价直接使用产品中心已保存的资料。`}
                 </p>
                 {changedSinceConfirm.length > 0 && (
                   <p className="workflow-guide">这些本地字段已修改，等重新核对确认：{changedSinceConfirm.join('、')}。</p>

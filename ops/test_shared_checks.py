@@ -134,11 +134,12 @@ class QuoteTodoSourceTests(unittest.TestCase):
 
     def test_missing_anchor_link_is_rejected(self):
         self.assert_rejected(self.run_checker(page_change=(
-            '{todo.anchor && (', '{false && (')), '没有接入真实的点击跳转')
+            "{guideTodo.key !== 'freight_unconfirmed' && guideTodo.anchor && (", '{false && (')),
+            '没有接入真实的点击跳转')
 
     def test_broken_scroll_handler_is_rejected(self):
         self.assert_rejected(self.run_checker(page_change=(
-            'document.getElementById(todo.anchor as string)?.scrollIntoView(',
+            'document.getElementById(guideTodo.anchor!)?.scrollIntoView(',
             'document.getElementById("wrong-anchor")?.scrollIntoView(')), '没有接入真实的点击跳转')
 
     def test_wrong_cost_navigation_description_is_rejected(self):

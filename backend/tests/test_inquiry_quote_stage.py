@@ -81,7 +81,7 @@ async def test_unreviewed_quote_document_is_watermarked_draft(monkeypatch):
     from app.modules.bizdoc import service as docs
     from app.modules.quote import service as quotes
     from app.core.errors import ErrorCode
-    version=Obj(approval_status='approved')
+    version=Obj(approval_status='approved', sent_at=None)
     session=Obj(get=AsyncMock(return_value=version))
     monkeypatch.setattr(docs,'build_quote_doc',AsyncMock(return_value={'owner_id':1,'source':{}}))
     monkeypatch.setattr(docs,'ensure_in_scope',AsyncMock())

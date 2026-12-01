@@ -6,7 +6,7 @@ import { useAuthStore } from '../shared/store/auth'
 
 const DIRECT_ROUTES = [
   { path: '/pricing', label: '核价', permission: 'product:view' },
-  { path: '/order-drafts', label: '订单草稿', permission: 'order:view' },
+  { path: '/order-drafts', label: '订单准备', permission: 'order:view' },
   { path: '/pool-recycle', label: '公海回收', permission: 'customer:pool_review' },
 ]
 

@@ -35,7 +35,7 @@ export default function OrderDraftsPage() {
     staleTime: 60_000,
   })
   // 页签标题带草稿号，避免多个「订单草稿详情」分不清（编号写法照 2026-10-12 口径：不用 #）
-  useTabLabel(id && query.data ? `草稿编号 ${draftId}` : null)
+  useTabLabel(id && query.data ? `订单准备 ${draftId}` : null)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
   // 默认只看还在准备中的草稿；已转订单/已作废各自一个页签，不再混在一个列表里
@@ -141,7 +141,7 @@ export default function OrderDraftsPage() {
     onSuccess: () => { docRequestKey.current = null; void docs.refetch(); Toast.success('草稿需求单已生成') }, onError: error })
   const busy = save.isPending || confirm.isPending || generate.isPending
   function patch(index: number, change: Partial<OrderDraftLine>) { if (Object.entries(change).every(([key, value]) => rows[index]?.[key as keyof OrderDraftLine] === value)) return; markDirty(true); setRows(old => old.map((row, i) => i === index ? { ...row, ...change } : row)) }
-  if (!id) return <div className="page-container"><PageHeader title="订单草稿" subtitle="提前准备资料，不进入生产、应收或成交统计" extra={<Link to="/orders">返回订单中心</Link>} />
+  if (!id) return <div className="page-container"><PageHeader title="订单准备" subtitle="提前准备资料，不进入生产、应收或成交统计" extra={<Link to="/orders">返回订单中心</Link>} />
     {list.error && <p>{list.error.message}</p>}
     {/* auto-height：单卡列表页会被 .page-container 的 flex 规则拉满整屏，
         草稿只有一条时卡片下半截全是白，像没加载完。内容少就按内容高度收住。
@@ -152,7 +152,7 @@ export default function OrderDraftsPage() {
         activeKey={statusFilter}
         onChange={(key) => { setStatusFilter(key); setPage(1) }}
         tabList={[
-          { tab: '准备中', itemKey: 'draft' },
+          { tab: '草稿', itemKey: 'draft' },
           { tab: '已转正式订单', itemKey: 'converted' },
           { tab: '已作废', itemKey: 'cancelled' },
         ]}
@@ -165,7 +165,7 @@ export default function OrderDraftsPage() {
          一行数据被摊在四个 290 宽的格子里、彼此隔着大半屏，像没排版。
          现在按内容给宽度：草稿 / 状态 / 明细数窄，来源（报价号 + 版本）最宽，
          操作列放"继续填写"，最末一列不设宽吃掉剩余。 */
-      { title: '草稿', width: 150, render: (_: unknown, row: OrderDraft) => <Link to={`/order-drafts/${row.id}`}>草稿 #{row.id}</Link> },
+      { title: '编号', width: 150, render: (_: unknown, row: OrderDraft) => <Link to={`/order-drafts/${row.id}`}>#{row.id}</Link> },
       /* 来源字段可能缺（手工建的草稿、或历史草稿没挂报价版本）：
          直接拼模板会渲染成「undefined Vundefined」，这里缺字段就写人话。 */
       { title: '来源报价', width: 280, render: (_: unknown, row: OrderDraft) => {
@@ -181,7 +181,7 @@ export default function OrderDraftsPage() {
           ? <Tag color="green" size="small">已转正式订单</Tag>
           : row.status === 'cancelled'
             ? <Tag color="grey" size="small">已作废</Tag>
-            : <Tag color="orange" size="small">准备中</Tag>,
+            : <Tag color="orange" size="small">草稿</Tag>,
       },
       { title: '明细数', width: 130, render: (_: unknown, row: OrderDraft) => `${row.items.length} 项` },
       {
@@ -237,9 +237,9 @@ export default function OrderDraftsPage() {
                   ? '请等待当前操作完成。'
                   : ''
   return <div className="page-container"><PageHeader
-    title={`草稿 ${draftId} · ${customerQuery.data?.name ?? '客户读取中…'}`}
+    title={`订单准备 ${draftId} · ${customerQuery.data?.name ?? '客户读取中…'}`}
     subtitle={`来源 ${draft.source_context.no ?? '未挂报价'}${draft.source_context.version ? ` V${draft.source_context.version}` : ''} · 第 ${draft.revision} 版 · 币种 ${draft.currency} · 草稿不代表客户已下单`}
-    extra={<Link to="/order-drafts">全部草稿</Link>}
+    extra={<Link to="/order-drafts">返回订单准备</Link>}
   />
     <SectionCard id="order-draft-details" title="来源与本次明细">
       {rows.map((row, index) => <div key={row.id} style={{ borderTop: '1px solid var(--crm-border)', padding: '12px 0' }}>

@@ -22,8 +22,6 @@ import {
   currentStage,
   quoteActions,
   quoteTodos,
-  stageProgress,
-  type QuoteTodo,
 } from '../../shared/quote-todo'
 import ReceivablePlanPicker, {
   defaultPlanRows,
@@ -45,6 +43,7 @@ import {
   deleteQuoteCharge,
   downloadQuotePdf,
   getPriceDrift,
+  getQuoteItemOpportunitySource,
   getQuoteVersion,
   listQuoteVersions,
   markSent,
@@ -62,6 +61,7 @@ import {
   type QuoteItemRow,
 } from '../../shared/api/quote'
 import { listContacts } from '../../shared/api/customer'
+import { ApiError } from '../../shared/api/client'
 import { useAuthStore } from '../../shared/store/auth'
 import { listCustomInquiries, type CustomInquiryRow } from '../../shared/api/inquiry'
 import { listInquiryApprovals } from '../../shared/api/dingtalk'
@@ -149,11 +149,37 @@ function parseChargeAmount(raw: string, isDiscount: boolean): string {
 type ItemDraftRow = {
   mode: 'sku' | 'custom'
   sku_id?: number
+  opportunity_item_id?: number
   inquiry_id?: number
   quantity: string
   quoted_price: string
   unit_cost: string
   remark: string
+}
+
+function QuoteOpportunitySource({ itemId }: { itemId: number }) {
+  const source = useQuery({
+    queryKey: ['quote-opportunity-source', itemId],
+    queryFn: () => getQuoteItemOpportunitySource(itemId),
+    staleTime: 0,
+    retry: false,
+  })
+  if (source.isPending) return <span>正在读取商机需求…</span>
+  if (source.isError) return <span>{source.error.message}{' '}
+    <Button size="small" theme="borderless" onClick={() => void source.refetch()}>重试</Button>
+  </span>
+  const row = source.data
+  const details = [
+    `需求数量 ${row.quantity}`,
+    row.target_price != null ? `客户目标价 ${formatUnitPrice(row.target_price, 'CNY')}` : null,
+    row.specification, row.color, row.package_requirement,
+    row.delivery_date ? `交期 ${formatBeijingDate(row.delivery_date)}` : null,
+    row.destination, row.remark,
+  ].filter(Boolean)
+  return <div style={{ flexBasis: '100%', overflowWrap: 'anywhere' }}>
+    <strong>{row.archived ? '已归档的商机需求' : '关联商机需求'}</strong>
+    {' · '}{row.opportunity_title}{' · '}{details.join(' · ')}
+  </div>
 }
 
 export default function QuoteDetailPage() {
@@ -337,6 +363,7 @@ export default function QuoteDetailPage() {
     const rows = (detail?.items ?? []).map<ItemDraftRow>((item) => ({
       mode: item.is_custom ? 'custom' : 'sku',
       sku_id: item.sku_id ?? undefined,
+      opportunity_item_id: item.opportunity_item_id ?? undefined,
       inquiry_id: item.inquiry_id ?? undefined,
       quantity: item.quantity_exact ?? String(item.quantity ?? ''),
       quoted_price: item.quoted_price_exact ?? String(item.quoted_price ?? ''),
@@ -358,6 +385,7 @@ export default function QuoteDetailPage() {
           if (row.mode === 'custom') {
             return {
               inquiry_id: row.inquiry_id,
+              opportunity_item_id: row.opportunity_item_id,
               quantity,
               quoted_price: price,
               unit_cost: row.unit_cost.trim() === '' ? null : row.unit_cost.trim(),
@@ -366,6 +394,7 @@ export default function QuoteDetailPage() {
           }
           return {
             sku_id: row.sku_id,
+            opportunity_item_id: row.opportunity_item_id,
             quantity,
             quoted_price: price,
             remark: row.remark.trim() || null,
@@ -374,7 +403,7 @@ export default function QuoteDetailPage() {
       ),
     onSuccess: (updated) => {
       Toast.success('明细已保存（整版替换）')
-      // §8.14 复审：明细保存后如实提示"哪些 SKU 的主数据还没确认"
+      // 保存后提示哪些商品资料需要补齐。
       // （详情页另有一条常驻提示，刷新也在）
       for (const warning of updated?.master_warnings ?? []) {
         Toast.warning({ content: warning, duration: 8 })
@@ -421,6 +450,12 @@ export default function QuoteDetailPage() {
       navigate(`/orders/${data.order_id}`)
     },
     onError: (error: Error) => {
+      if (error instanceof ApiError && error.code === 40903) {
+        setConvertVisible(false)
+        void queryClient.invalidateQueries({ queryKey: ['quote-version'] })
+        Toast.info(error.message)
+        return
+      }
       if (!gate(error, () => convertMutation.mutate(true))) Toast.error(error.message)
     },
   })
@@ -534,7 +569,13 @@ export default function QuoteDetailPage() {
   const rejectionRecord = rejection
     ? detail?.approval?.records.findLast((record) => record.action === 'reject')
     : undefined
-  const approvalAssignee = detail?.approval?.summary?.current_assignee_name
+  const approvalSummary = detail?.approval?.summary
+  const approvalReason = approvalSummary?.reason?.trim()
+  const approvalTriggers = (approvalSummary?.offending ?? []).filter(
+    item => item.sku_code !== '整单（优惠后）' || item.reason?.trim() !== approvalReason,
+  )
+  const missingApprovalReason = detail?.approval?.status === 'pending' && !approvalReason && approvalTriggers.length === 0
+  const approvalAssignee = approvalSummary?.current_assignee_name
   const awaitingFinance = detail?.approval?.current_node === 'co_sign'
   const assignedApprover = typeof approvalAssignee === 'string' ? approvalAssignee.trim() : ''
   const editable = isCurrentVersion && version?.approval_status === 'not_submitted' && !version?.sent_at
@@ -545,8 +586,8 @@ export default function QuoteDetailPage() {
    * 前端这里只是把入口露出来 —— 真正的拒绝在后端。
    */
   const canEditFreightOnly = Boolean(
-    canManage && isCurrentVersion && version
-    && (version.approval_status === 'approved' || version.sent_at),
+    canManage && isCurrentVersion && version && !version.accepted_at
+    && (version.approval_status === 'pending' || version.approval_status === 'approved' || version.sent_at),
   )
   const canRespond = isCurrentVersion && quote?.status === 'sent' && Boolean(version?.sent_at)
     && version?.approval_status === 'approved' && !version.accepted_at && !version.declined_at
@@ -592,33 +633,23 @@ export default function QuoteDetailPage() {
   })
 
   const refreshMutation = useMutation({
-    // 方案二：一次动作做两件事 ——
-    //   ① 接主数据（**不依赖价格**，手工价/查不到价的明细也能接上）
-    //   ② 重新核价（把系统带价的明细刷到当前适用价）
-    // 顺序：先接主数据。它只动名称/规格/单位和版本号，不会因为查不到价而失败；
-    // 放在后面的话，②一旦抛错就会把①一起回滚，用户又回到"点了没反应"。
-    mutationFn: async () => {
-      const id = version!.id
-      const link = await linkMasterData(id)
-      try {
-        return { id, link, price: await refreshPrices(id) }
-      } catch (error) {
-        const reason = error instanceof Error ? error.message : '请稍后重试'
-        return { id, link, reason }
-      }
-    },
-    onSuccess: ({ id, link, price, reason }) => {
+    mutationFn: () => refreshPrices(version!.id),
+    onSuccess: (price) => {
       refresh()
-      void queryClient.invalidateQueries({ queryKey: ['price-drift', id] })
-      void queryClient.invalidateQueries({ queryKey: ['quote-master-preview', id] })
-      if (!price) {
-        Toast.warning({ content: `${link.message} 重新核价未完成：${reason}`, duration: 8 })
-        return
-      }
-      Toast.success(link.message)
-      if (price.refreshed || price.skipped) {
-        Toast.info(`重新核价：${price.refreshed} 条已刷新、${price.skipped} 条未动（手工价）`)
-      }
+      void queryClient.invalidateQueries({ queryKey: ['price-drift', version!.id] })
+      Toast.success(`重新核价：${price.refreshed} 条已刷新、${price.skipped} 条未动`)
+    },
+    onError: (error: Error) => Toast.error(error.message),
+  })
+
+  const refreshProductInfo = useMutation({
+    mutationFn: () => linkMasterData(version!.id),
+    onSuccess: (result) => {
+      refresh()
+      void queryClient.invalidateQueries({ queryKey: ['quote-master-preview', version!.id] })
+      setMasterPreviewOpen(false)
+      if (result.missing_count) Toast.warning(result.message)
+      else Toast.success(result.message)
     },
     onError: (error: Error) => Toast.error(error.message),
   })
@@ -635,7 +666,7 @@ export default function QuoteDetailPage() {
       Toast.success(
         item.approval_required ? '已改价：该明细超出你的价格权限，提交后会走审批' : '已改价',
       )
-      // §8.14 复审：改价会重算明细快照，主数据未确认的提醒要跟着出来
+      // 改价重算明细时，也提示缺少的商品资料。
       // （详情页另有一条常驻提示，不依赖这次 Toast）
       for (const warning of item.master_warnings ?? []) {
         Toast.warning({ content: warning, duration: 8 })
@@ -861,6 +892,7 @@ export default function QuoteDetailPage() {
 
   // 「这一步还差什么」的清单（判据在 shared/quote-todo.ts，单一真源）
   const quoteTodoList = quoteTodos({
+    itemCount: detail.items.length,
     costProblems: detail.cost_problems?.map((p) => `${p.label}：${p.reason}`),
     masterWarnings: detail?.master_warnings,
     freightUnconfirmedReason: freightUnconfirmed,
@@ -870,11 +902,20 @@ export default function QuoteDetailPage() {
     declinedAt: version?.declined_at,
     converted: hasActiveOrder,
   })
-  // 有没有"必须处理完才能往下走"的项（主数据/费用）——决定标签用橙色还是蓝色
-  const quoteTodosBlocked = quoteTodoList.some(
-    (todo) => todo.stage === 'master' || todo.stage === 'cost',
-  )
-
+  const needsQuoteItems = quoteTodoList[0]?.key === 'items_missing'
+  const hasQuoteItems = detail.items.length > 0
+  const guideTodo = quoteTodoList.find((todo) => todo.key === 'approval_pending') ?? quoteTodoList[0]
+  const canFillFreight = canManage && (editable || canEditFreightOnly)
+  const openFreightEditor = () => {
+    const unconfirmedFreight = detail.charges.find((item) => item.is_logistics && !item.logistics_confirmed_at)
+    if (unconfirmedFreight) {
+      openChargeEditor(unconfirmedFreight)
+    } else {
+      setChargeForm((form) => ({ ...form, charge_type: 'logistics' }))
+      setChargeVisible(true)
+    }
+    document.getElementById('quote-charges')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
 
   const itemColumns = [
     {
@@ -1506,6 +1547,31 @@ export default function QuoteDetailPage() {
           </div>
         </div>
 
+        {(approvalReason || approvalTriggers.length > 0 || missingApprovalReason) && (
+          <section className="quote-approval-trigger" aria-label="审批原因">
+            <strong>审批原因</strong>
+            {approvalReason && <p>{approvalReason}</p>}
+            {missingApprovalReason && <p>未记录审批原因</p>}
+            {approvalTriggers.length > 0 && (
+              <ul>
+                {approvalTriggers.map((item, index) => {
+                  const facts = [
+                    item.quoted_price != null && `报价 ${formatUnitPrice(item.quoted_price, 'CNY')}`,
+                    item.minimum_price != null && `最低允许价 ${formatUnitPrice(item.minimum_price, 'CNY')}`,
+                    item.profit_rate != null && `利润率 ${(item.profit_rate * 100).toFixed(2)}%`,
+                  ].filter(Boolean)
+                  return (
+                    <li key={`${item.sku_code}-${index}`}>
+                      <strong>{item.sku_code || '商品明细'}</strong>
+                      <span>{item.reason || facts.join(' · ') || '触发人工审批'}</span>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </section>
+        )}
+
         {isCurrentVersion && detail.version_order_cancelled && (
           <p className="workflow-guide">此版的订单已取消。请新建报价版本，等客户重新确认后再下单。</p>
         )}
@@ -1559,75 +1625,33 @@ export default function QuoteDetailPage() {
         判据全部来自 `shared/quote-todo.ts`（单一真源），页面只负责渲染与跳转 ——
         别在这里自己判一遍，否则两处会说法不一。
       */}
-      {!detail.version_order_cancelled && quoteTodoList.some((todo) => todo.key !== 'approval_rejected') && (
-        <div
-          style={{
-            marginTop: 16,
-            paddingTop: 14,
-            borderTop: '1px solid var(--crm-border, #E5E6EB)',
-            fontSize: 13,
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-            <span style={{ fontWeight: 600 }}>现在这一步</span>
-            <Tag color={quoteTodosBlocked ? 'orange' : 'blue'} size="small">
-              {awaitingFinance && currentStage(quoteTodoList) === 'approving'
-                ? '待财务会签'
-                : currentStage(quoteTodoList) ? STAGE_LABEL[currentStage(quoteTodoList)!] : ''}
-            </Tag>
-            {stageProgress(currentStage(quoteTodoList)) && (
-              <span style={{ color: 'var(--crm-text-3)' }}>
-                第 {stageProgress(currentStage(quoteTodoList))!.step} 步 / 共{' '}
-                {stageProgress(currentStage(quoteTodoList))!.total} 步
-              </span>
-            )}
+      {!detail.version_order_cancelled && guideTodo && guideTodo.key !== 'approval_rejected' && (
+        <div style={{ marginTop: 16, paddingTop: 12, borderTop: '1px solid var(--crm-border)', fontSize: 13 }}>
+          <Tag color={guideTodo.stage === 'master' || guideTodo.stage === 'cost' ? 'orange' : 'blue'} size="small">
+            {awaitingFinance && guideTodo.key === 'approval_pending' ? '待财务会签' : STAGE_LABEL[guideTodo.stage]}
+          </Tag>
+          <div className={guideTodo.key === 'approval_pending' ? 'quote-todo-row quote-approval-stage' : 'quote-todo-row'}>
+            <span className="quote-todo-reason">
+              {guideTodo.key === 'approval_pending' && assignedApprover
+                ? `当前由「${assignedApprover}」处理。`
+                : guideTodo.reason}
+            </span>
+            <span className="quote-todo-side">
+              {guideTodo.key === 'items_missing' && canManage && editable && (
+                <Button size="small" theme="solid" onClick={openItemsEditor}>添加明细</Button>
+              )}
+              {guideTodo.key === 'freight_unconfirmed' && canFillFreight && (
+                <Button size="small" theme="solid" onClick={openFreightEditor}>补填运费</Button>
+              )}
+              {guideTodo.key !== 'freight_unconfirmed' && guideTodo.anchor && (
+                <button type="button" className="crm-text-action qt-link" onClick={() => {
+                  document.getElementById(guideTodo.anchor!)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+                }}>
+                  {guideTodo.key === 'master_unconfirmed' ? '查看报价明细' : guideTodo.action}
+                </button>
+              )}
+            </span>
           </div>
-          {/* 运费那条从「现在这一步」里摘掉：页面下面紧跟着一条「待补运费 + 去补填 →」
-              （带动作按钮、滚到附加费用），这里再列一遍同一句「尚未填写运费…」，
-              两句话相隔 60px 说同一件事（2026-11-20 截图）。流程上与运费无关的
-              其它处置项照旧列。 */}
-          {quoteTodoList
-            .filter((todo: QuoteTodo) => todo.key !== 'approval_rejected' && !(freightUnconfirmed && todo.key === 'freight_unconfirmed'))
-            .map((todo: QuoteTodo, index: number) => (
-            <div
-              key={todo.key}
-              className={todo.key === 'approval_pending' ? 'quote-todo-row quote-approval-stage' : 'quote-todo-row'}
-              // 原来「去处理」「下一步：…」直接挂在长句末尾，句子一长就把两个标签
-              // 顶到最右边、和正文挤在同一条基线上。现在说明独占左侧、可换行，
-              // 两个标签收进右侧固定列，永远贴右边对齐。
-              style={{ color: index === 0 ? 'var(--crm-text-1)' : 'var(--crm-text-3)' }}
-            >
-              <span className="quote-todo-dot">·</span>
-              <span className="quote-todo-reason">
-                {todo.key === 'approval_pending' && (awaitingFinance || assignedApprover) ? (
-                  <>
-                    {awaitingFinance ? '业务审批已通过，等待财务会签。' : ''}
-                    {assignedApprover ? `当前由「${assignedApprover}」处理。` : ''}
-                    全部审批通过后才能发给客户。
-                  </>
-                ) : todo.reason}
-              </span>
-              <span className="quote-todo-side">
-                {todo.action && index === 0 && todo.key !== 'approval_pending' && (
-                  <span className="qt-next">下一步：{todo.action}</span>
-                )}
-                {/* 能点的必须给去处：只说明"差什么"而不给入口，等于把问题换个地方放着 */}
-                {todo.anchor && (
-                  <button type="button"
-                    className="crm-text-action qt-link"
-                    onClick={() => {
-                      document.getElementById(todo.anchor as string)?.scrollIntoView({
-                        behavior: 'smooth',
-                        block: 'center',
-                      })
-                    }}
-                  >
-                    去处理
-                  </button>
-                )}
-              </span>
-            </div>
-          ))}
         </div>
       )}
       </DetailHeader>
@@ -1707,26 +1731,22 @@ export default function QuoteDetailPage() {
         </div>
       )}
 
-      {/* §8.14 复审：主数据未确认要**常驻显示** —— 不是一闪而过的 Toast。
-          刷新页面、隔天再打开、换个人来看，都该看到"这几条不能用做正式报价"。
-          数据来自版本详情接口附带的 `master_warnings`（后端按"明细引用的那一版
-          快照里有没有名称/规格/单位"算出来的）。 */}
       {(detail.master_warnings ?? []).length > 0 && (
         <div className="quote-master-warning">
           <div className="qmw-main">
-            <div className="qmw-title">这几条明细的主数据还没确认，不能用来做正式报价</div>
-            {/* 每一条明细在这里原样复述一遍，和上方「现在这一步」第一条是一字不差的两段长句，
-                读完两遍才知道说的是同一件事（2026-11-20 截图）。这里只留处数和去哪看。 */}
-            <div className="qmw-item">
-              {(detail.master_warnings ?? []).length} 处不一致，逐条说明见上方「现在这一步」。
-            </div>
+            <div className="qmw-title">这几条明细缺少商品资料</div>
+            {detail.master_warnings!.map((warning, index) => (
+              <div className="qmw-item" key={index}>{warning}</div>
+            ))}
           </div>
           {/* 入口放到右侧垂直居中：原来按钮压在文案最后一行下面，整条看着又长又挤。
               现在"说明在左、动作在右"，一眼知道下一步点哪儿。 */}
           <div className="qmw-side">
-            <Button type="primary" size="small" theme="outline" onClick={() => setMasterPreviewOpen(true)}>
-              已确认？重新核价接入
-            </Button>
+            {canManage && editable && (
+              <Button type="primary" size="small" theme="outline" onClick={() => setMasterPreviewOpen(true)}>
+                刷新商品资料
+              </Button>
+            )}
           </div>
         </div>
       )}
@@ -1814,13 +1834,19 @@ export default function QuoteDetailPage() {
           <div className="crm-mp-header">
             <span className="crm-mp-icon" aria-hidden="true">⟳</span>
             <div>
-              <div className="crm-mp-title">接入主数据：会变什么</div>
-              <div className="crm-mp-sub">只换名称 / 规格 / 单位和引用的版本；手工价不动</div>
+              <div className="crm-mp-title">刷新商品资料</div>
+              <div className="crm-mp-sub">将产品中心已保存的名称、规格和单位同步到这版报价。</div>
             </div>
           </div>
         }
       >
         {masterPreviewQuery.isLoading && <div className="crm-mp-loading">正在比对…</div>}
+        {masterPreviewQuery.isError && (
+          <div role="alert">
+            商品资料预览加载失败。
+            <Button size="small" theme="borderless" onClick={() => void masterPreviewQuery.refetch()}>重试</Button>
+          </div>
+        )}
         {masterPreviewQuery.data && (
           <div className="crm-mp-body">
             <div className="crm-mp-summary">
@@ -1845,7 +1871,7 @@ export default function QuoteDetailPage() {
               </div>
             )}
             {masterPreviewQuery.data.items
-              .filter((it) => it.changes.length > 0 || it.never_referenced)
+              .filter((it) => it.changes.length > 0 || it.unconfirmed_labels.length > 0)
               .map((it, index) => (
                 <div
                   key={it.item_id}
@@ -1856,10 +1882,8 @@ export default function QuoteDetailPage() {
                     <span className="crm-mp-sku">{it.sku_code}</span>
                     <span className="crm-mp-item-tag">明细</span>
                   </div>
-                  {it.never_referenced && (
-                    <div className="crm-mp-note">
-                      这条明细还没有引用过任何已确认版本（刷新会引用最新已确认版本）
-                    </div>
+                  {it.unconfirmed_labels.length > 0 && (
+                    <div className="crm-mp-note">请到产品中心核对：{it.unconfirmed_labels.join('、')}。这条明细暂不更新。</div>
                   )}
                   {it.changes.length > 0 && (
                     <div className="crm-mp-rows">
@@ -1884,17 +1908,14 @@ export default function QuoteDetailPage() {
             <div className="crm-mp-footer">
               <Button onClick={() => setMasterPreviewOpen(false)}>取消</Button>
               <Popconfirm
-                title="确认接入？"
-                content="会把明细的名称/规格/单位换成上面显示的新值、引用最新的已确认主数据版本；系统带价的明细同时刷到当前适用价（手工价不动）。"
-                onConfirm={() => {
-                  refreshMutation.mutate()
-                  setMasterPreviewOpen(false)
-                }}
+                title="更新这版报价的商品资料？"
+                content="按预览更新名称、规格和单位，报价单价保持原值。"
+                onConfirm={() => refreshProductInfo.mutate()}
               >
                 <Button
                   type="primary"
-                  disabled={!masterPreviewQuery.data.refreshable}
-                  loading={refreshMutation.isPending}
+                  disabled={!masterPreviewQuery.data.refreshable || masterPreviewQuery.data.changed_count === 0}
+                  loading={refreshProductInfo.isPending}
                 >
                   确认刷新
                 </Button>
@@ -1939,46 +1960,16 @@ export default function QuoteDetailPage() {
           </Button>
         </div>
       )}
-      {/* 运费未确认要**持续显示**（与主数据未确认同一性质）：草稿允许没填运费，
-          但正式发送会被拦下 —— 等到点"标记已发送"才报错就太晚了。 */}
-      {/* 运费未确认要**持续显示**（与主数据未确认同一性质）：草稿允许没填运费，
-          但正式发送会被拦下 —— 等到点「标记已发送」才报错就太晚了。
-          2026-11-20：原来这里是一枚橙色 Tag，内容是后端给的那句
-          "尚未填写运费：请在「附加费用」里以「物流」类型填写…" ——
-          和页顶「现在这一步」的第二条**一字不差**，同一句话隔着 120px 出现两遍，
-          而且贴着明细区、挨着又没动作，看完还得自己往下找「附加费用」。
-          现在压成一条：短句说清后果 + 右边直接给「去补填」（滚到附加费用并开弹窗）。 */}
-      {freightUnconfirmed && (
-        <div
-          style={{
-            marginBottom: 16,
-            display: 'flex',
-            alignItems: 'center',
-            gap: 10,
-            padding: '10px 14px',
-            borderRadius: 10,
-            background: 'var(--crm-surface-low)',
-            borderLeft: '3px solid var(--crm-warning)',
-            fontSize: 12.5,
-            color: 'var(--crm-text-2)',
-          }}
-        >
-          <Tag size="small" type="light" color="orange">待补运费</Tag>
-          <span>这版还没填运费，正式发送前必须补上。</span>
-          <span style={{ flex: 1 }} />
-          {canManage && (editable || canEditFreightOnly) && (
-            <Button
-              size="small"
-              type="tertiary"
-              theme="borderless"
-              onClick={() => {
-                if (!editable) setChargeForm((form) => ({ ...form, charge_type: 'logistics' }))
-                setChargeVisible(true)
-                document.getElementById('quote-charges')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-              }}
-            >
-              去补填 →
-            </Button>
+      {!needsQuoteItems && freightUnconfirmed && (detail.version_order_cancelled || guideTodo?.key !== 'freight_unconfirmed') && (
+        <div className="quote-master-warning">
+          <div className="qmw-main">
+            <div className="qmw-title">待确认运费</div>
+            <div className="qmw-item">{freightUnconfirmed}</div>
+          </div>
+          {canFillFreight && (
+            <div className="qmw-side">
+              <Button size="small" theme="outline" onClick={openFreightEditor}>补填运费</Button>
+            </div>
           )}
         </div>
       )}
@@ -1989,22 +1980,25 @@ export default function QuoteDetailPage() {
         style={{ marginBottom: 16 }}
         extra={
           <div className="quote-actions" style={{ display: 'flex', gap: 8 }}>
-          {/* 明细这块的推进动作是「按此版本建订单草稿」，给它实心；
-              打样、批量录入是并列入口，收成文字按钮（2026-11-19）。 */}
-          {can('order:manage') && (
+          {hasQuoteItems && can('order:manage') && (
             <Button theme="solid" size="small" onClick={() => setDraftVisible(true)}>
-              按此版本建订单草稿
+              准备订单
             </Button>
           )}
-          {can('sample:manage') && (
+          {hasQuoteItems && can('sample:manage') && (
             <Button size="small" type="tertiary" onClick={() => setSampleVisible(true)}>
               按此版本申请打样
             </Button>
           )}
-          {canManage &&
-          editable && (
+          {canManage && editable && detail.items.some((item) => item.sku_id != null)
+            && !detail.master_warnings?.length && (
+            <Button size="small" type="tertiary" onClick={() => setMasterPreviewOpen(true)}>
+              刷新商品资料
+            </Button>
+          )}
+          {!needsQuoteItems && canManage && editable && (
             <Button size="small" type="tertiary" onClick={openItemsEditor}>
-              批量录入
+              编辑明细
             </Button>
           )}
           </div>
@@ -2093,6 +2087,9 @@ export default function QuoteDetailPage() {
                     <span style={{ color: 'var(--crm-text-3)' }}>成本问题 </span>
                     {problem.reason}
                   </span>
+                )}
+                {record.opportunity_item_id != null && can('opportunity:view') && expandedItemIds.includes(record.id) && (
+                  <QuoteOpportunitySource itemId={record.id} />
                 )}
               </div>
             )
@@ -2658,20 +2655,19 @@ export default function QuoteDetailPage() {
       </Modal>
 
       <Modal
-        title="批量录入明细"
+        title={hasQuoteItems ? '编辑报价明细' : '添加报价明细'}
         visible={itemsVisible}
         onCancel={() => setItemsVisible(false)}
         onOk={() => itemsMutation.mutate()}
         confirmLoading={itemsMutation.isPending}
-        okText="保存整版明细"
+        okText="保存明细"
         /* 固定 900 在 681px 视口下会顶出屏幕，改成跟着视口收窄 */
         width={Math.min(900, window.innerWidth - 24)}
       >
         <div style={{ display: 'grid', gap: 10 }}>
           <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-            保存会「整版替换」这张报价版本的明细（上面那张表会按下面这份重建）。
-            现货给 SKU 即可，系统用适用价；定制件必须填成本与报价——没成本算不出毛利，
-            也判断不了低价审批。
+            {hasQuoteItems && '保存后，以这里的清单为准。删除的明细也会从当前版本移除。'}
+            选商品后会带出适用价。定制件需要填写成本和报价。
           </div>
           {itemRows.map((row, index) => (
             <div
@@ -2690,6 +2686,7 @@ export default function QuoteDetailPage() {
                     mode: value as ItemDraftRow['mode'],
                     sku_id: undefined,
                     inquiry_id: undefined,
+                    opportunity_item_id: undefined,
                   })
                 }
                 optionList={[
@@ -2711,7 +2708,9 @@ export default function QuoteDetailPage() {
                     list={(input) => listCustomInquiries({ ...input, customer_id: quoteCustomerId })}
                     labelOf={(item) => `${item.inquiry_no ?? `编号 ${item.id}`} · ${item.title}`}
                     accept={inquiryAccepted}
-                    onChange={(item) => patchRow(index, { inquiry_id: item?.id })}
+                    onChange={(item) => {
+                      if (item?.id !== row.inquiry_id) patchRow(index, { inquiry_id: item?.id, opportunity_item_id: undefined })
+                    }}
                     style={{ width: 240 }}
                   />
                   </ItemField>
@@ -2732,7 +2731,9 @@ export default function QuoteDetailPage() {
                   placeholder="选择 SKU"
                   filter={optionMatcher}
                   value={row.sku_id}
-                  onChange={(value) => patchRow(index, { sku_id: value as number })}
+                  onChange={(value) => {
+                    if (value !== row.sku_id) patchRow(index, { sku_id: value as number, opportunity_item_id: undefined })
+                  }}
                   optionList={skuOptions}
                 />
                 </ItemField>
@@ -2838,7 +2839,7 @@ export default function QuoteDetailPage() {
             // 用户只能再加一条，两条被累加进总额。
             <div className="send-context">
               <div className="send-context-line">
-                这一版已经有一条运费 ¥{existingFreight.amount.toFixed(2)}
+                这一版已经有一条运费 {formatMoney(existingFreight.amount_exact ?? existingFreight.amount, 'CNY')}
                 {existingFreight.description ? `（${existingFreight.description}）` : '（没写说明）'}
                 ，不能再新增第二条。
               </div>
@@ -2849,7 +2850,7 @@ export default function QuoteDetailPage() {
           ) : (
             <div className="send-context">
               <div className="send-context-line">
-                这一版已经{version?.sent_at ? '发送给客户' : '审批通过'}，只有「物流」类费用还能补填。
+                这一版{version?.sent_at ? '已经发送给客户' : version?.approval_status === 'pending' ? '正在审批' : '已经审批通过'}，只有「物流」类费用还能补填。
               </div>
               <div className="send-context-hint">
                 运费是代收代付、不进产品价，补它不用重走审批；其他费用和折扣要改，请新建版本。

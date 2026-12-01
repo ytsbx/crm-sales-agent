@@ -44,6 +44,60 @@ def setup(monkeypatch):
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize(('mode', 'can_see_source'), [
+    ('standalone', True), ('inquiry', True), ('inquiry', False),
+])
+async def test_submitted_sample_prefill_uses_visible_oa_snapshot(setup, monkeypatch, mode, can_see_source):
+    sample, session, viewer = setup
+    sample.source_context = {'dingtalk_oa': {
+        'mode': mode, 'submitted': True, **({'source_oa_id': 8} if mode == 'inquiry' else {}),
+    }}
+    row = Obj(status='pending', instance_id='remote-8', form_snapshot={
+        'applicant_name': '实际提交人', 'department': '原申请部门',
+    })
+    session.get.side_effect = lambda model, _: row if model is routes.OaInstance else Obj(name='查看人')
+    session.scalars = AsyncMock(side_effect=[
+        Obj(all=lambda: []),
+        *([Obj(all=lambda: [row])] if mode == 'standalone' else []),
+    ])
+    if not can_see_source:
+        routes.inquiry_candidates.return_value = []
+    monkeypatch.setattr(routes, 'display_options', AsyncMock(return_value={
+        'provider': 'self_oa', 'fields': [],
+        'prefill': {'applicant_name': '查看人', 'department': '查看人部门'},
+    }))
+
+    result = await routes.detail(sample.id, viewer, session)
+
+    if can_see_source:
+        assert result['data']['prefill'] == {'applicant_name': '实际提交人', 'department': '原申请部门'}
+    else:
+        assert result['data']['prefill'] == {'applicant_name': '', 'department': ''}
+        assert result['data']['records'] == []
+        session.get.assert_not_awaited()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize('submitted', [False, True])
+async def test_sample_prefill_without_snapshot(setup, monkeypatch, submitted):
+    sample, session, viewer = setup
+    sample.source_context = {'dingtalk_oa': {'submitted': submitted}}
+    session.scalars = AsyncMock(return_value=Obj(all=lambda: []))
+    session.execute.return_value = Obj(all=lambda: [], scalars=lambda: Obj(first=lambda: None))
+    monkeypatch.setattr(routes, 'display_options', AsyncMock(return_value={
+        'provider': 'self_oa', 'fields': [],
+        'prefill': {'applicant_name': '当前账号', 'department': '当前部门'},
+    }))
+
+    result = await routes.detail(sample.id, viewer, session)
+
+    expected = {'applicant_name': '', 'department': ''} if submitted else {
+        'applicant_name': '当前账号', 'department': '当前部门',
+    }
+    assert result['data']['prefill'] == expected
+
+
+@pytest.mark.anyio
 async def test_draft_does_not_send(setup):
     sample, session, user = setup
     await routes.save_draft(7, routes.Draft(mode='standalone', fields={'note': '草稿'}), request(), user, session)

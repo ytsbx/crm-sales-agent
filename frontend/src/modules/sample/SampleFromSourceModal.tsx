@@ -57,7 +57,7 @@ export default function SampleFromSourceModal({ source, onClose, mode = 'sample'
     onSuccess: row => {
       void client.invalidateQueries({ queryKey: [mode === 'order' ? 'order-drafts' : 'samples'] })
       void client.invalidateQueries({ queryKey: ['opportunity-records'] })
-      Toast.success(mode === 'order' ? '订单草稿已创建' : '打样申请已创建')
+      Toast.success(mode === 'order' ? '订单资料已保存' : '打样申请已创建')
       onClose(); navigate(mode === 'order' ? `/order-drafts/${row.id}` : `/samples/${row.id}?oa=1`)
     },
     onError: error => Toast.error((error as Error).message),
@@ -80,11 +80,11 @@ export default function SampleFromSourceModal({ source, onClose, mode = 'sample'
   const selected = rowsWithDraft.filter(({ draft }) => draft.selected)
   /** 没填数量的行（来源没记数量时就是这种）。行内与页脚用的是**同一个判据**。 */
   const quantityMissing = selected.filter(({ draft }) => !Number.isFinite(Number(draft.quantity)) || !(Number(draft.quantity) > 0))
-  const actionText = mode === 'order' ? '建立订单草稿' : '建立打样申请'
+  const actionText = mode === 'order' ? '保存订单资料' : '建立打样申请'
   const quantityFieldText = mode === 'order' ? '本次下单数量' : '本次样品数量'
   // 两条「一条明细都没有」的说法分工不同，不要混：短句进页脚清单，长句在正文里。
   const noRowsShort = mode === 'order'
-    ? '这个来源版本一条明细都没有，没有可建草稿的明细。'
+    ? '这个版本没有可用于准备订单的明细。'
     : '这个来源版本一条明细都没有，没有可打样的明细。'
   const noRowsDetail = mode === 'order'
     ? '请回到报价详情补上明细，或用报价中心「从定制需求发起报价」生成带明细的版本；也可以换一个有明细的历史版本。'
@@ -129,7 +129,7 @@ export default function SampleFromSourceModal({ source, onClose, mode = 'sample'
   // 而「点那段说明有反应」已经实打实成立（浏览器实测见证据目录）。
   const notifyBlocked = useBlockedNotify(blockedReasons, actionText)
   const okBlocked = !query.data || blockedReasons.length > 0
-  return <Modal visible title={mode === 'order' ? '从来源建立订单草稿' : '从来源申请打样'} width={680} confirmLoading={mutation.isPending}
+  return <Modal visible title={mode === 'order' ? '准备订单' : '从来源申请打样'} width={680} confirmLoading={mutation.isPending}
     okText={actionText}
     okButtonProps={{ disabled: okBlocked }}
     cancelButtonProps={{ disabled: mutation.isPending }} maskClosable={!mutation.isPending}
@@ -140,7 +140,7 @@ export default function SampleFromSourceModal({ source, onClose, mode = 'sample'
     {query.error && <p role="alert">{query.error.message}</p>}
     {query.data && <>
       <p>来源：{query.data.source.no} V{query.data.source.version}{query.data.source.is_historical ? '（历史版本）' : ''} · 客户：{query.data.customer_name}</p>
-      <p>{mode === 'order' ? '草稿仅供提前准备，不进入生产、不生成应收、不计成交。正式下单前须核对客户确认报价；来源原数量不改。' : '原采购数量保留不变；本次样品数量默认 1 件，可单独修改。草稿与历史版本均可使用。'}</p>
+      <p>{mode === 'order' ? '保存后可继续核对订单资料。客户确认报价后，再转为正式订单。' : '原采购数量保留不变；本次样品数量默认 1 件，可单独修改。草稿与历史版本均可使用。'}</p>
       <div style={{ marginBottom: 8 }}>
         <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 4 }}>负责人</div>
         <UserSearchSelect
@@ -158,7 +158,7 @@ export default function SampleFromSourceModal({ source, onClose, mode = 'sample'
           用户会去点这段说明 —— 点它就弹一句同样的原因（`notifyBlocked`），
           而不是石沉大海。 */}
       {rows.length === 0 && <div className="blocked-hint" role="alert" onClick={notifyBlocked} style={{ cursor: 'pointer' }}>
-        <div className="blocked-hint-lead">这份来源里没有可{actionText === '建立订单草稿' ? '下单' : '打样'}的明细</div>
+        <div className="blocked-hint-lead">这份来源里没有可{mode === 'order' ? '下单' : '打样'}的明细</div>
         <div>{noRowsDetail}</div>
         {sourceLink && (
           <div style={{ marginTop: 8 }}>
@@ -178,8 +178,8 @@ export default function SampleFromSourceModal({ source, onClose, mode = 'sample'
         return <div key={row.source_item_id} style={{ borderTop: '1px solid var(--crm-border)', padding: '12px 0' }}>
           <Checkbox checked={draft.selected} disabled={mutation.isPending} onChange={e => change(row.source_item_id, { selected: Boolean(e.target.checked) })}>{row.name}</Checkbox>
           <p>原采购数量 {row.original_quantity == null ? '未记录' : formatQuantityText(row.original_quantity)}</p>
-          {/* 下单数量和草稿单价都是短数字框，竖着排白白多占一行。
-              这一排包在 flex 里（后面草稿单价那块一起进这个容器）。 */}
+          {/* 下单数量和订单单价都是短数字框，竖着排白白多占一行。
+              这一排包在 flex 里（后面订单单价那块一起进这个容器）。 */}
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
           <div style={{ flex: 1, minWidth: 190 }}>{quantityFieldText}<Input id={quantityId} inputMode="decimal" value={draft.quantity}
             placeholder={row.original_quantity == null ? '来源未记录，请填写' : undefined}
@@ -187,7 +187,7 @@ export default function SampleFromSourceModal({ source, onClose, mode = 'sample'
             disabled={mutation.isPending || !draft.selected} onChange={v => change(row.source_item_id, { quantity: v })} /></div>
           {/* 行内提示：数量为空时数字框就是一个空白框，只说「必填」不够 ——
               要说清为什么空（来源未记录），以及不填就走不下去。 */}
-          {mode === 'order' && <div style={{ flex: 1, minWidth: 190 }}>草稿单价<Input aria-label="草稿单价" inputMode="decimal" value={draft.unit_price ?? ''} placeholder="未核价" disabled={mutation.isPending || !draft.selected} onChange={v => change(row.source_item_id, { unit_price: v === '' ? null : v })} /></div>}
+          {mode === 'order' && <div style={{ flex: 1, minWidth: 190 }}>订单单价<Input aria-label="订单单价" inputMode="decimal" value={draft.unit_price ?? ''} placeholder="未核价" disabled={mutation.isPending || !draft.selected} onChange={v => change(row.source_item_id, { unit_price: v === '' ? null : v })} /></div>}
           </div>
           {/* 数量没填时的提示单独一行，不挤进上面并排的两个框之间 */}
           {missing && <p id={`${quantityId}-required`} className="blocked-hint" style={{ marginTop: 8 }}>

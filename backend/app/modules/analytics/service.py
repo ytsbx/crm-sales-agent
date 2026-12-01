@@ -1206,7 +1206,7 @@ async def product_stats(session: AsyncSession, user: CurrentUser, limit: int = 1
     inquiry_stmt = (
         select(OpportunityItem.sku_id, Opportunity.status, func.count(OpportunityItem.id))
         .join(Opportunity, Opportunity.id == OpportunityItem.opportunity_id)
-        .where(Opportunity.deleted_at.is_(None))
+        .where(Opportunity.deleted_at.is_(None), OpportunityItem.archived_at.is_(None))
         .group_by(OpportunityItem.sku_id, Opportunity.status)
     )
     inquiry_rows = (

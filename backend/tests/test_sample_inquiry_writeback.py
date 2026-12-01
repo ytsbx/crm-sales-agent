@@ -1,9 +1,4 @@
-"""P1：原询价审批结果必须回写到关联样品单；无 SKU 的新品必须按定制处理。
-
-1. 「沿用原询价流程」原先只记关联、不回写状态：原询价通过后样品单仍是 pending，
-   不能制作、不能编辑、不能删除。现在关联时已通过就直接批准，后续同步也会回写。
-2. 只填产品名称、没有 SKU 的新品原先被判成现有产品，绕过同序 OA 审批直接走寄样。
-"""
+"""询价审批与打样审批独立，保留打样来源和历史事实。"""
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -40,81 +35,56 @@ def _sample(status='pending', **meta):
 
 
 @pytest.mark.anyio
-async def test_inquiry_approved_writeback_approves_pending_sample(db_session):
+async def test_inquiry_approval_sync_keeps_linked_sample_pending(db_session):
+    from app.modules.dingtalk.model import OaInstance
+
     _tables(db_session)
     sample = _sample()
     db_session.add(sample)
     db_session.commit()
 
-    await inquiry_oa._sync_linked_samples(
-        SyncSessionAsAsync(db_session), SimpleNamespace(id=5, status='approved')
-    )
+    row = OaInstance(id=5, inquiry_id=5, oa_type='inquiry', provider='self_oa', status='pending')
+    await inquiry_oa.apply_inquiry_summary(SyncSessionAsAsync(db_session), row, {'status': 'approved'})
 
-    assert sample.status == 'approved'
-    assert sample.approved_at is not None
-    audit = db_session.query(AuditLog).filter_by(action='sample_oa_status', business_id=7).one()
-    assert audit.before_data == {'status': 'pending'}
-    assert audit.after_data['status'] == 'approved'
-
-
-@pytest.mark.anyio
-async def test_inquiry_rejected_writeback_reopens_sample(db_session):
-    _tables(db_session)
-    sample = _sample()
-    db_session.add(sample)
-    db_session.commit()
-
-    await inquiry_oa._sync_linked_samples(
-        SyncSessionAsAsync(db_session), SimpleNamespace(id=5, status='rejected')
-    )
-
-    assert sample.status == 'rejected'
-    assert '原询价审批已拒绝' in sample.reject_reason
-    # 清掉 submitted，才能修改资料或重新关联审批
-    assert sample.source_context['dingtalk_oa']['submitted'] is False
-
-
-@pytest.mark.anyio
-async def test_linked_approved_inquiry_approves_sample_immediately(monkeypatch):
-    sample = _sample(status='pending', submitted=False)
-    session = SimpleNamespace(
-        commit=AsyncMock(), flush=AsyncMock(),
-        get=AsyncMock(return_value=SimpleNamespace(id=5, oa_type='inquiry', status='approved')),
-    )
-    monkeypatch.setattr(sample_service, 'get_visible_or_404', AsyncMock(return_value=sample))
-    monkeypatch.setattr(sample_approval, 'inquiry_candidates', AsyncMock(return_value=[{'id': 5}]))
-    monkeypatch.setattr(sample_approval, 'self_oa_available', lambda: False)
-    monkeypatch.setattr(sample_approval, 'write_audit', AsyncMock())
-    monkeypatch.setattr(sample_service, 'record_opportunity_touch', AsyncMock())
-
-    await sample_approval.submit(
-        7, sample_approval.Draft(mode='inquiry', source_oa_id=5),
-        request(), make_user(1, permissions=('sample:manage',)), session,
-    )
-
-    assert sample.status == 'approved'
-    assert sample.approved_at is not None
-
-
-@pytest.mark.anyio
-async def test_cannot_link_a_rejected_inquiry(monkeypatch):
-    sample = _sample(status='pending', submitted=False)
-    session = SimpleNamespace(
-        commit=AsyncMock(), flush=AsyncMock(),
-        get=AsyncMock(return_value=SimpleNamespace(id=5, oa_type='inquiry', status='rejected')),
-    )
-    monkeypatch.setattr(sample_service, 'get_visible_or_404', AsyncMock(return_value=sample))
-    monkeypatch.setattr(sample_approval, 'inquiry_candidates', AsyncMock(return_value=[{'id': 5}]))
-    monkeypatch.setattr(sample_approval, 'self_oa_available', lambda: False)
-    monkeypatch.setattr(sample_approval, 'write_audit', AsyncMock())
-
-    with pytest.raises(AppError) as caught:
-        await sample_approval.submit(
-            7, sample_approval.Draft(mode='inquiry', source_oa_id=5),
-            request(), make_user(1, permissions=('sample:manage',)), session,
-        )
-    assert '未通过' in caught.value.message
+    assert row.status == 'approved'
     assert sample.status == 'pending'
+    assert sample.approved_at is None
+    assert sample.source_context['dingtalk_oa']['source_oa_id'] == 5
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize('handler', [sample_approval.submit, sample_approval.save_draft])
+@pytest.mark.parametrize('mode', ['inquiry', 'standalone'])
+async def test_sample_endpoints_reject_inquiry_approval(handler, mode, monkeypatch):
+    lookup = AsyncMock()
+    monkeypatch.setattr(sample_service, 'get_visible_or_404', lookup)
+    with pytest.raises(AppError, match='须单独提交'):
+        await handler(
+            7, sample_approval.Draft(mode=mode, source_oa_id=5),
+            request(), make_user(1, permissions=('sample:manage',)), SimpleNamespace(),
+        )
+    lookup.assert_not_awaited()
+
+
+@pytest.mark.anyio
+async def test_historical_link_requires_a_sample_approval(db_session):
+    from app.modules.dingtalk.model import OaInstance
+    from app.modules.oa.business_gates import require_sample_approved
+
+    _tables(db_session)
+    OaInstance.__table__.create(db_session.get_bind(), checkfirst=True)
+    sample = _sample(status='approved')
+    db_session.add_all([
+        sample,
+        OaInstance(id=5, inquiry_id=7, inquiry_version=1, oa_type='inquiry',
+                   provider='self_oa', instance_id='inquiry-7', status='approved',
+                   idempotency_key='inquiry-7', submit_round=1, created_at=datetime.now(UTC)),
+    ])
+    db_session.commit()
+    session = SyncSessionAsAsync(db_session)
+    with pytest.raises(AppError, match='打样审批尚未通过'):
+        await require_sample_approved(session, sample)
+    assert sample.status == 'approved'
 
 
 @pytest.mark.anyio

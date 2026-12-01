@@ -21,6 +21,7 @@ export default function OpportunityRecords({ opportunityId, customerId, title }:
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [inquiryVisible, setInquiryVisible] = useState(false)
+  const [confirmNewQuote, setConfirmNewQuote] = useState(false)
   const [inquiryForm, setInquiryForm] = useState({ title, description: '', quantity: '' })
   const [pages, setPages] = useState({ inquiries: 1, quotes: 1, samples: 1, orders: 1, drafts: 1 })
   const [pageSizes, setPageSizes] = useState({ inquiries: 10, quotes: 10, samples: 10, orders: 10, drafts: 10 })
@@ -92,6 +93,7 @@ export default function OpportunityRecords({ opportunityId, customerId, title }:
         request_key: quoteRequestKeyRef.current || undefined,
       }),
     onSuccess: (data) => {
+      setConfirmNewQuote(false)
       quoteRequestKeyRef.current = ''
       void queryClient.invalidateQueries({ queryKey: ['quotes'] })
       navigate(`/quotes/${data.quote_id}`)
@@ -99,6 +101,12 @@ export default function OpportunityRecords({ opportunityId, customerId, title }:
     // 失败不换键：用户改完重试时服务端已释放占位，同一把键可以继续用
     onError: (error: Error) => Toast.error(error.message),
   })
+  const quoteCount = quotes.data?.total ?? 0
+  const createNewQuote = () => {
+    quoteRequestKeyRef.current = quoteRequestKeyRef.current || newRequestKey()
+    quoteMutation.mutate()
+  }
+
   return <div style={{ display: 'grid', gap: 24 }}>
     <div style={{ color: 'var(--crm-text-3)', fontSize: 13 }}>
       当前商机对应本次采购需求。下面只展示关联这条商机的单据；客户的其他采购独立管理。
@@ -120,21 +128,26 @@ export default function OpportunityRecords({ opportunityId, customerId, title }:
           ]} />
       </div>
       <div>
-        <div className="toolbar"><strong>报价</strong>{count(quotes.data?.total ?? 0)}<div style={{ flex: 1 }} />
-          {can('quote:manage') && <Button loading={quoteMutation.isPending} onClick={() => {
-            // 一次点击 = 一次意图；只有成功后才换新键（见 onSuccess）
-            quoteRequestKeyRef.current = quoteRequestKeyRef.current || newRequestKey()
-            quoteMutation.mutate()
-          }}>生成报价草稿</Button>}
+        <div className="toolbar"><strong>报价</strong>{quotes.isSuccess && count(quoteCount)}<div style={{ flex: 1 }} />
+          {can('quote:manage') && quotes.isSuccess && (
+            <Button loading={quoteMutation.isPending} onClick={() => {
+              if (quoteCount > 0) setConfirmNewQuote(true)
+              else createNewQuote()
+            }}>新建报价</Button>
+          )}
         </div>
-        <div style={{ color: 'var(--crm-text-3)', fontSize: 12, marginBottom: 8 }}>
-          草稿带入需求商品；无 SKU 的定制件请从上方定制询价转报价。正式发送后才自动推进到“已报价”。
-        </div>
+        {quotes.isSuccess && (
+          <div style={{ color: 'var(--crm-text-3)', fontSize: 12, marginBottom: 8 }}>
+            {quoteCount > 0
+              ? '继续编辑或出新版，请打开下方的报价单。'
+              : '新建报价会带入已登记的商品。无 SKU 的定制件请从上方的定制询价转报价。'}
+          </div>
+        )}
         <Table<Quote> rowKey="id" loading={quotes.isLoading} dataSource={quotes.data?.items ?? []}
           empty={emptyText(quotes, '暂无关联报价')} pagination={pagination('quotes', quotes.data?.total ?? 0)} columns={[
             { title: '报价单号', render: (_: unknown, row: Quote) => <Link to={`/quotes/${row.id}`}>{row.quote_no}</Link> },
             { title: '当前版本', render: (_: unknown, row: Quote) => row.current_version_no ? `V${row.current_version_no}` : '-' },
-            { title: '状态', dataIndex: 'status_label' },
+            { title: '报价状态', dataIndex: 'status_label' },
           ]} />
       </div>
     </>}
@@ -157,7 +170,7 @@ export default function OpportunityRecords({ opportunityId, customerId, title }:
           },
         ]} />
     </div>}
-    {can('order:view') && <div><strong>订单草稿（准备资料）</strong>{count(drafts.data?.total ?? 0)}<Table<OrderDraft> rowKey="id" loading={drafts.isLoading} dataSource={drafts.data?.items ?? []} empty={emptyText(drafts, '暂无关联订单草稿')} pagination={pagination('drafts', drafts.data?.total ?? 0)} columns={[{ title: '草稿', render: (_: unknown, row: OrderDraft) => <Link to={`/order-drafts/${row.id}`}>草稿 #{row.id}</Link> }, { title: '状态', render: (_: unknown, row: OrderDraft) => row.status === 'converted' ? '已转正式订单' : '准备中' }]} /></div>}
+    {can('order:view') && <div><strong>订单准备</strong>{count(drafts.data?.total ?? 0)}<Table<OrderDraft> rowKey="id" loading={drafts.isLoading} dataSource={drafts.data?.items ?? []} empty={emptyText(drafts, '暂无订单准备记录')} pagination={pagination('drafts', drafts.data?.total ?? 0)} columns={[{ title: '编号', render: (_: unknown, row: OrderDraft) => <Link to={`/order-drafts/${row.id}`}>#{row.id}</Link> }, { title: '状态', render: (_: unknown, row: OrderDraft) => row.status === 'converted' ? '已转正式订单' : row.status === 'cancelled' ? '已作废' : '草稿' }]} /></div>}
     {can('order:view') && <div>
       <div className="toolbar"><strong>订单</strong>{count(orders.data?.total ?? 0)}</div>
       <Table<Order> rowKey="id" loading={orders.isLoading} dataSource={orders.data?.items ?? []}
@@ -167,6 +180,19 @@ export default function OpportunityRecords({ opportunityId, customerId, title }:
           { title: '金额', className: 'cell-money', render: (_: unknown, row: Order) => formatMoney(toTwoDecimals(row.total_amount), 'CNY') },
         ]} />
     </div>}
+    <Modal
+      title="另建一张报价单"
+      visible={confirmNewQuote}
+      confirmLoading={quoteMutation.isPending}
+      closable={!quoteMutation.isPending}
+      maskClosable={false}
+      onCancel={() => { if (!quoteMutation.isPending) setConfirmNewQuote(false) }}
+      onOk={createNewQuote}
+      okText="另建报价"
+      cancelText="返回报价列表"
+    >
+      这笔商机已有 {quoteCount} 张报价。继续编辑或出新版，请返回列表打开原报价单。另建会生成新的报价单号。
+    </Modal>
     <Modal
       width={520} title="记录本次需求的定制询价" visible={inquiryVisible} onCancel={() => setInquiryVisible(false)}
       confirmLoading={inquiryMutation.isPending} okText="保存" onOk={() => {

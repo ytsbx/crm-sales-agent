@@ -273,29 +273,19 @@ def main() -> int:
           db(f"select coalesce(sku_name_snapshot,'')||'|'||coalesce(spec_snapshot,'') "
              f"from quote_items where id={item_id}"), before_snapshot)
 
-    _, res = call("POST", f"/quote-versions/{vid}/price-refresh", admin, {})
+    _, res = call("POST", f"/quote-versions/{vid}/link-master", admin, {})
     check_true("刷新成功", res.get("code") == 0, f"code={res.get('code')}")
     after_spec = db(f"select spec_snapshot from quote_items where id={item_id}")
     check("刷新后明细引用新值", after_spec, "555×444")
-    check_true("刷新后明细钉上了主数据版本号",
-               db(f"select coalesce(master_version_no::text,'') from quote_items where id={item_id}") not in ("", "0"),
-               db(f"select coalesce(master_version_no::text,'') from quote_items where id={item_id}"))
+    check("刷新无需主数据版本", db(f"select coalesce(master_version_no::text,'') from quote_items where id={item_id}"), "")
 
     # 发送校验：三个字段都已确认 + 明细引用的快照与之一致 → 应当能通过
     from app.core.database import SessionLocal
-    from app.modules.product import master as M
+    from app.modules.quote import service as quote_service
 
     async def _gate():
         async with SessionLocal() as s:
-            return await M.quoted_snapshot_problems(
-                s, sku_id=sku,
-                version_no=int(db(f"select master_version_no from quote_items where id={item_id}")),
-                actual={
-                    "name": db(f"select sku_name_snapshot from quote_items where id={item_id}"),
-                    "specification": after_spec,
-                    "unit": db(f"select unit_snapshot from quote_items where id={item_id}"),
-                },
-            )
+            return await quote_service.master_confirmation_problems(s, version_id=vid)
 
     import asyncio
 

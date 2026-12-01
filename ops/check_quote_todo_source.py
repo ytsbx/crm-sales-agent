@@ -81,6 +81,7 @@ print(f"清单：解析出 {len(parsed)} 项待办")
 #: 每个 key 对应的"闸门"必须能在这些文件里找到。左边是 key，右边是
 #: (要在哪个文件里找, 要找的片段)。片段写得**足够具体**，避免"文件里恰好有这个词"。
 SOURCE_GATES: dict[str, tuple[Path, str]] = {
+    "items_missing": (QUOTE_PAGE, "itemCount: detail.items.length"),
     "cost_incomplete": (QUOTE_PAGE, "costProblems: detail.cost_problems"),
     "master_unconfirmed": (QUOTE_PAGE, "detail.master_warnings"),
     "freight_unconfirmed": (QUOTE_PAGE, "freightUnconfirmed"),
@@ -219,16 +220,16 @@ def _button_labels(text: str) -> set[str]:
 button_labels = _button_labels(page_text)
 for item in parsed:
     if item["key"] == "cost_incomplete":
-        # 这项action是现有“去处理”锚点链接的导航说明，不是独立按钮。
+        # 成本动作通过报价指引滚动到成本缺项。
         # 不泛化豁免其它action：成本项仍须绑定指定目标和真实点击跳转。
         if item["anchor"] != "quote-cost-status" or item["action"] != "查看成本缺项":
             fail("'cost_incomplete' 的成本导航说明或目标锚点与现有处理入口不一致")
         navigation = re.search(
             # 017d20ca a11y 把锚点导航从 <a> 改成了 <button type="button">，
             # 跳转本体（getElementById(...).scrollIntoView）没变——两种标签都认。
-            r"\{todo\.anchor\s*&&\s*\(\s*<(?:a|button)\b.*?"
+            r"guideTodo\.anchor\s*&&\s*\(\s*<button\b.*?"
             r"onClick=\{\(\)\s*=>\s*\{\s*"
-            r"document\.getElementById\(todo\.anchor as string\)\?\.scrollIntoView\(",
+            r"document\.getElementById\(guideTodo\.anchor!\)\?\.scrollIntoView\(",
             page_text,
             re.S,
         )
@@ -267,6 +268,7 @@ for label, path, needle in MUST_BE_COVERED:
 
 # 明确要求：上面每道闸都要有对应的清单项
 REQUIRED_KEYS = {
+    "items_missing",
     "cost_incomplete",
     "master_unconfirmed",
     "freight_unconfirmed",

@@ -6,7 +6,7 @@
 
   · 这个值是**谁给的**？那条来源**核实过**没有？
   · 它**什么时候**变的？跟外部来源对得上吗？
-  · 正式报价当时用的是**哪一版**经过人工确认的主数据？
+  · 历史上哪些主数据经过人工确认？
 
 所以这里的三张表（`sku_identity_sources` / `sku_field_authorities` /
 `sku_master_versions`）把"值的来历"独立记下来。**它们与当前值并存，不互相覆盖。**
@@ -80,7 +80,7 @@ from app.modules.integration.vocab import (
     RESOLUTION_RENAME_LOCAL,
     RESOLUTION_TAKE_EXTERNAL,
 )
-from app.modules.product.model import Sku, SkuFieldAuthority, SkuIdentitySource, SkuMasterVersion
+from app.modules.product.model import Product, Sku, SkuFieldAuthority, SkuIdentitySource, SkuMasterVersion
 
 #: SKU 的**关键字段**白名单。只有这里的字段允许被确认动作写回 `skus`。
 #: 为什么必须是白名单而不是"来什么写什么"：外部系统多给一个字段（比如 id、
@@ -2151,102 +2151,77 @@ def _norm_text(value: Any) -> str:
     return "" if value is None else str(value)
 
 
-async def quote_master_refresh_preview(
-    session: AsyncSession,
-    *,
-    version,  # QuoteVersion（不 import 以免循环依赖）
-    items: list,  # list[QuoteItem]
-) -> dict:
-    """报价草稿刷新主数据前**先给人看会变什么**（issue 建议第 5 条）。
+def saved_quote_fields(sku: Sku, product: Product | None) -> dict[str, str | None]:
+    return {
+        "name": _norm_text(sku.name).strip() or (_norm_text(product.name).strip() if product else None),
+        "specification": _norm_text(sku.specification) or None,
+        "unit": _norm_text(sku.unit) or None,
+    }
 
-    为什么要有预览：刷新会把明细上的名称/规格/单位换成最新已确认快照，
-    而这三个字段是**印给客户**的。让人先看清"从什么变成什么"再确认，
-    比刷完再发现印错了便宜得多。
 
-    返回每条明细的逐字段变化 + 一个总的 `changed_count`。
-    只做读，不写任何东西 —— 真正的刷新走既有的 `/quote-versions/{id}/price-refresh`
-    （它已经在同一个事务里按已确认主数据重建快照）。
+def missing_quote_fields(values: dict) -> list[str]:
+    # 部分商品没有规格；名称与单位必须足以识别正式报价中的商品。
+    return [MASTER_FIELDS[field] for field in ("name", "unit") if not _norm_text(values.get(field)).strip()]
 
-    已发送的版本不给刷：报价发出去之后内容就是**对客承诺**，
-    改它等于改承诺。这条路只能新建版本（由调用方判断并提示）。
-    """
-    rows: list[dict] = []
-    changed_total = 0
-    never_referenced = 0
+
+async def saved_quote_fields_by_sku(session: AsyncSession, sku_ids: set[int]) -> dict[int, dict]:
+    if not sku_ids:
+        return {}
+    rows = (await session.execute(
+        select(Sku, Product).join(Product, Product.id == Sku.product_id)
+        .where(Sku.id.in_(sku_ids), Sku.deleted_at.is_(None), Product.deleted_at.is_(None))
+    )).all()
+    return {sku.id: saved_quote_fields(sku, product) for sku, product in rows}
+
+
+def quote_item_display_fields(item) -> dict[str, str | None]:
+    return {
+        "name": item.sku_name_snapshot,
+        "specification": item.spec_snapshot,
+        "unit": item.unit_snapshot,
+    }
+
+
+async def quote_master_refresh_preview(session: AsyncSession, *, version, items: list) -> dict:
+    """Compare a quote's saved line values with the current product catalog."""
+    saved = await saved_quote_fields_by_sku(session, {item.sku_id for item in items if item.sku_id is not None})
+    rows = []
     for item in items:
-        code = item.sku_code_snapshot or f"SKU编号 {item.sku_id}"
         if item.sku_id is None:
-            # 定制项没有 SKU 主数据，跳过（它的名称是人工填的，不属于主数据口径）
             continue
-        # 与 `link_master_only` 同一份口径：报价只关心**对客三字段**，
-        # 不传会让"颜色/长宽高"这些无关字段也算成缺确认。
-        master = await resolve_confirmed_master(
-            session, item.sku_id, list(QUOTE_DISPLAY_FIELDS)
-        )
-        confirmed = master.get("values") or {}
-        # ⚠️ **从未引用过任何已确认版本**的明细（`master_version_no` 为空）必须说清楚。
-        # 它生成时还没有可引用的快照，所以"明细当前值"未必等于任何已确认值 ——
-        # 只按"明细值 vs 最新已确认值"比，会在两者恰好相同时报"无需刷新"，
-        # 而那正是最需要刷新的一条（刷新才会把版本号钉上去）。
-        # 实测踩到：明细的 name/spec/unit 快照全为空、master_version_no 为空，
-        # 预览却说"都引用最新、刷新不会改变内容" —— 误导。
-        if item.master_version_no is None:
-            never_referenced += 1
-        fields: list[dict] = []
-        for field in QUOTE_DISPLAY_FIELDS:
-            current = _norm_text(
-                {
-                    "name": item.sku_name_snapshot,
-                    "specification": item.spec_snapshot,
-                    "unit": getattr(item, "unit_snapshot", None),
-                }.get(field)
-            )
-            incoming = _norm_text(confirmed.get(field))
-            if current != incoming:
-                fields.append(
-                    {
-                        "field": field,
-                        "label": MASTER_FIELDS[field],
-                        "before": current or None,
-                        "after": incoming or None,
-                    }
-                )
-        if fields or item.master_version_no is None:
-            changed_total += 1
-        rows.append(
-            {
-                "item_id": item.id,
-                "sku_id": item.sku_id,
-                "sku_code": code,
-                # 明细当前引用的主数据版本（空 = 生成时还没有可引用的已确认版本）
-                "master_version_no": item.master_version_no,
-                "never_referenced": item.master_version_no is None,
-                "confirmed_version_no": master.get("version_no"),
-                "unconfirmed": master.get("unconfirmed") or [],
-                "unconfirmed_labels": master.get("unconfirmed_labels") or [],
-                "changes": fields,
-            }
-        )
-    if not rows:
-        # 空版本（一条明细都没有）：不能让文案说"都已引用最新" ——
-        # 那听起来像"检查过了、没问题"，实际是"没什么可检查的"。
-        _msg = (
-            "这一版没有明细（没有 SKU 行），刷新不会改变任何内容"
-            if not items
-            else "这一版只有定制项，没有引用 SKU 主数据的明细"
-        )
-    elif changed_total:
-        _msg = f"{changed_total} 条明细会因刷新而改变"
-        if never_referenced:
-            _msg += f"（其中 {never_referenced} 条还没有引用过任何已确认版本）"
+        values = saved.get(item.sku_id)
+        missing = missing_quote_fields(values) if values is not None else ["商品档案已不可用"]
+        changes = []
+        if not missing:
+            for field, current in quote_item_display_fields(item).items():
+                incoming = values[field]
+                if _norm_text(current) != _norm_text(incoming):
+                    changes.append({"field": field, "label": MASTER_FIELDS[field],
+                                    "before": current or None, "after": incoming})
+        rows.append({
+            "item_id": item.id,
+            "sku_id": item.sku_id,
+            "sku_code": item.sku_code_snapshot or f"SKU编号 {item.sku_id}",
+            "master_version_no": item.master_version_no,
+            "never_referenced": False,
+            "confirmed_version_no": None,
+            "unconfirmed": [],
+            "unconfirmed_labels": missing,
+            "changes": changes,
+        })
+    changed_total = sum(bool(row["changes"]) for row in rows)
+    if changed_total:
+        message = f"{changed_total} 条明细会因刷新而改变"
+    elif any(row["unconfirmed_labels"] for row in rows):
+        message = "请先补齐产品中心的资料，再刷新报价明细。"
     else:
-        _msg = "所有明细都已引用最新的已确认主数据，刷新不会改变内容"
+        message = "没有需要更新的商品资料。"
     return {
         "items": rows,
         "changed_count": changed_total,
-        "never_referenced_count": never_referenced,
+        "never_referenced_count": 0,
         "item_count": len(rows),
         "display_fields": list(QUOTE_DISPLAY_FIELDS),
         "display_field_labels": [MASTER_FIELDS[f] for f in QUOTE_DISPLAY_FIELDS],
-        "message": _msg,
+        "message": message,
     }

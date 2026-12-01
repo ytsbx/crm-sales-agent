@@ -115,9 +115,8 @@ class SampleCreate(BaseModel):
     # 申请表 H3「打样人」——谁动手打的样（没填则回落到申请人）。
     sample_maker: str | None = Field(default=None, max_length=64)
 
-    # 每张新建样品申请至少要有一条产品明细；产品名称在明细行填写，
-    # 钉钉申请表不再重复收集。
-    items: list[SampleItemInput] = Field(default_factory=list, min_length=1, max_length=200)
+    # CRM 明细可在新建时提供，也可在详情中补录。独立同序审批使用上传的明细表。
+    items: list[SampleItemInput] = Field(default_factory=list, max_length=200)
 
 
 class SampleItemAdd(SampleItemInput):

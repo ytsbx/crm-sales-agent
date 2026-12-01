@@ -278,28 +278,39 @@ async def _ensure_in_scope(
 
 @tool(
     "search_customers",
-    "按关键词搜索客户，返回客户 id、名称、等级、负责人、最近跟进时间。",
+    "搜索客户。问我负责、我名下或我跟进的客户时，必须传 mine=true。"
+    "total 是符合条件的总数，count 只是本次返回条数，最多 10 条。",
     {
         "type": "object",
-        "properties": {"keyword": {"type": "string", "description": "客户名称关键词，可留空"}},
+        "properties": {
+            "keyword": {"type": "string", "description": "客户名称关键词，可留空"},
+            "mine": {"type": "boolean", "description": "只查当前用户是有效跟进人的客户，默认 false"},
+        },
     },
     "L1",
     permissions=('customer:view',),
 )
-async def search_customers(ctx: ToolContext, keyword: str = "") -> dict:
-    stmt = select(Customer).where(Customer.deleted_at.is_(None))
+async def search_customers(ctx: ToolContext, keyword: str = "", mine: bool = False) -> dict:
+    from app.modules.customer.service import build_list_stmt
+    from app.modules.customer.visibility import customer_scope_clause_from
+
+    stmt = build_list_stmt(follower_id=ctx.user.id if mine else None).where(Customer.deleted_at.is_(None))
     if keyword:
         stmt = stmt.where(Customer.name.ilike(f"%{keyword}%"))
-    from app.modules.customer.visibility import customer_scope_clause_from
 
     owner_ids = await scoped_owner_ids(ctx.session, ctx.user)
     clause = customer_scope_clause_from(owner_ids)
     if clause is not None:
         stmt = stmt.where(clause)
-    stmt = stmt.order_by(Customer.id.desc()).limit(10)
-    rows = (await ctx.session.execute(stmt)).scalars().all()
+    result = (await ctx.session.execute(
+        stmt.add_columns(func.count().over()).limit(10)
+    )).all()
+    total = result[0][1] if result else 0
     return {
-        "count": len(rows),
+        "scope": "我跟进的客户" if mine else "当前可见的客户",
+        "count": len(result),
+        "total": total,
+        "has_more": total > len(result),
         "customers": [
             {
                 "id": c.id,
@@ -309,7 +320,7 @@ async def search_customers(ctx: ToolContext, keyword: str = "") -> dict:
                 "pool_status": c.pool_status,
                 "last_followup_at": c.last_followup_at.isoformat() if c.last_followup_at else None,
             }
-            for c in rows
+            for c, _ in result
         ],
     }
 
@@ -593,7 +604,7 @@ async def get_opportunity_detail(ctx: ToolContext, opportunity_id: int) -> dict:
         await ctx.session.execute(
             select(OpportunityItem, Sku.sku_code, Sku.specification)
             .join(Sku, Sku.id == OpportunityItem.sku_id)
-            .where(OpportunityItem.opportunity_id == opportunity_id)
+            .where(OpportunityItem.opportunity_id == opportunity_id, OpportunityItem.archived_at.is_(None))
         )
     ).all()
     can_quote = 'admin' in ctx.user.roles or ctx.user.has('quote:view')

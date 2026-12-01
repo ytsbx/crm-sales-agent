@@ -14,6 +14,70 @@ from app.modules.quote import service as quotes, router as quote_router, lifecyc
 from app.modules.quote.schema import QuoteUpdate, QuoteVersionUpdate
 from app.modules.pricing import service as pricing
 from app.modules.pricing.model import ProductCost
+from app.modules.product import master
+from app.modules.product.model import Sku
+
+
+@pytest.mark.anyio
+async def test_saved_product_data_is_ready_to_quote_without_master_confirmation(case, monkeypatch):
+    raw, session, _, version = case
+    sku = raw.get(Sku, 1)
+    sku.name = "产品中心名称"
+    sku.specification = "500×400"
+    sku.unit = "件"
+    raw.flush()
+    confirmed = AsyncMock(return_value={
+        "values": {"name": "旧确认名称", "specification": "400×300", "unit": "箱"},
+        "version_no": 1, "unconfirmed": [],
+    })
+    monkeypatch.setattr(master, "resolve_confirmed_master", confirmed)
+
+    item = await build(raw, session, version, cost="complete")
+    assert (item.sku_name_snapshot, item.spec_snapshot, item.unit_snapshot) == ("产品中心名称", "500×400", "件")
+    assert item.master_version_no is None
+    await quotes.ensure_items_master_confirmed(session, version_id=version.id)
+    confirmed.assert_not_awaited()
+
+    sku.specification = "600×400"
+    raw.flush()
+    preview = await master.quote_master_refresh_preview(session, version=version, items=[item])
+    assert preview["items"][0]["changes"] == [
+        {"field": "specification", "label": "规格", "before": "500×400", "after": "600×400"}
+    ]
+    assert item.spec_snapshot == "500×400"
+    price = item.quoted_price
+    assert (await quotes.link_master_only(session, version=version))["linked"] == 1
+    assert item.spec_snapshot == "600×400" and item.quoted_price == price
+
+    version.sent_at = NOW
+    sku.specification = "700×400"
+    raw.flush()
+    with pytest.raises(AppError, match="请新建版本"):
+        await quotes.link_master_only(session, version=version)
+    await quotes.ensure_items_master_confirmed(session, version_id=version.id)
+    assert item.spec_snapshot == "600×400"
+
+
+@pytest.mark.anyio
+async def test_missing_unit_is_reported_and_optional_specification_is_allowed(case):
+    raw, session, _, version = case
+    sku = raw.get(Sku, 1)
+    sku.unit = "  "
+    sku.specification = None
+    raw.flush()
+    item = await build(raw, session, version, cost="complete")
+    assert await quotes.master_confirmation_problems(session, version_id=version.id) == ["COST：缺单位"]
+    with pytest.raises(AppError, match="缺单位"):
+        await quotes.ensure_items_master_confirmed(session, version_id=version.id)
+    preview = await master.quote_master_refresh_preview(session, version=version, items=[item])
+    assert preview["items"][0]["unconfirmed_labels"] == ["单位"]
+    assert preview["items"][0]["changes"] == []
+
+    sku.unit = "件"
+    raw.flush()
+    assert (await quotes.link_master_only(session, version=version))["missing_count"] == 0
+    assert item.spec_snapshot is None
+    await quotes.ensure_items_master_confirmed(session, version_id=version.id)
 
 
 @pytest.mark.parametrize("schema", [QuoteUpdate, QuoteVersionUpdate])
@@ -649,6 +713,31 @@ async def test_accepted_historical_foreign_quote_cannot_create_order(case):
     with pytest.raises(AppError, match="人民币"):
         await orders.create_order_from_quote(session, version=version, user_id=USER.id, delivery_date=NOW.date())
     assert raw.query(SalesOrder).count() == 0
+
+
+@pytest.mark.anyio
+async def test_pending_quote_can_confirm_freight_without_reopening_approval(case):
+    from app.modules.quote.model import QuoteCharge
+    from app.modules.quote.schema import QuoteChargeInput
+
+    raw, session, _, version = case
+    raw.query(QuoteCharge).filter_by(quote_version_id=version.id).delete()
+    version.approval_status = "pending"
+    version.submitted_at = NOW
+    raw.commit()
+    raw.refresh(version)
+    submitted_at = version.submitted_at
+
+    await quote_router.add_charge(
+        version.id, QuoteChargeInput(charge_type="logistics", amount=Decimal("25.50")),
+        REQUEST, USER, session,
+    )
+
+    freight = raw.query(QuoteCharge).filter_by(quote_version_id=version.id).one()
+    assert freight.amount == version.logistics_amount == Decimal("25.50")
+    assert quotes.quote_freight_unconfirmed_reason([freight]) is None
+    assert version.approval_status == "pending"
+    assert version.submitted_at == submitted_at
 
 
 @pytest.mark.anyio

@@ -249,15 +249,17 @@ async def main() -> None:
             version_id = created["data"]["version_id"]
             ids["version_id"] = version_id
 
-            # ① 发送闸门：不能只看"有没有版本号"
+            # 发送只校验实际用于报价的商品资料；构造缺单位的草稿。
+            await s.execute(text("UPDATE quote_items SET unit_snapshot = NULL WHERE quote_version_id = :id AND sku_id IS NOT NULL"), {"id": version_id})
+            await s.commit()
             try:
                 from app.modules.quote import service as quote_service
 
                 await quote_service.ensure_items_master_confirmed(s, version_id=version_id)
-                check_true("③未确认的明细不能正式发送", False, "居然放行了")
+                check_true("③缺单位的明细不能正式发送", False, "居然放行了")
             except AppError as exc:
                 check(
-                    "③未确认的明细不能正式发送（STATUS_NOT_ALLOWED）",
+                    "③缺单位的明细不能正式发送（STATUS_NOT_ALLOWED）",
                     exc.code,
                     ErrorCode.STATUS_NOT_ALLOWED,
                 )
@@ -269,7 +271,7 @@ async def main() -> None:
             doc = await bizdoc_service.generate_quote_doc(
                 s, quote_version_id=version_id, user=ctx
             )
-            check("④未确认时生成的对客文件是草稿", doc.status, "draft")
+            check("④商品资料不完整时生成的对客文件是草稿", doc.status, "draft")
             check_true(
                 "④草稿的标题也标出来了",
                 (doc.title or "").startswith("【草稿】"),
@@ -281,7 +283,7 @@ async def main() -> None:
             _, detail = call("GET", f"/quote-versions/{version_id}", admin)
             warnings = detail["data"].get("master_warnings")
             check_true(
-                "⑤版本详情带着未确认清单（前端能看到、刷新还在）",
+                "⑤版本详情带着缺项清单（前端能看到、刷新还在）",
                 isinstance(warnings, list) and len(warnings) > 0,
                 str(warnings),
             )

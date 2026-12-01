@@ -174,7 +174,7 @@ def serialize_document(
         "contract_origin": filled.get("_contract_origin"),
         "our_company": filled.get("_our_company"),
         "counterparty_name": filled.get("_counterparty_name"),
-        "contract_origin_label": {"company": "我方合同", "customer": "客户合同"}.get(filled.get("_contract_origin"), "历史未标注"),
+        "contract_origin_label": {"company": "我方合同", "customer": "客户合同"}.get(filled.get("_contract_origin"), "来源未标注"),
         "dingtalk_oa": filled.get("_dingtalk_oa"),
         # 抬头快照（生成时的公司名/客户名/单号）：详情页据此说明"当时是以谁的名义出的"
         "header_snapshot": header or None,
@@ -633,8 +633,12 @@ async def generate_document(
         filled["_contract_number_rule_type"] = payload.contract_number_rule_type.strip()
     if (payload.contract_number_rule_fix or "").strip():
         filled["_contract_number_rule_fix"] = payload.contract_number_rule_fix.strip()
-    oa_fields = {str(k): str(v) for k, v in (payload.extra_fields or {}).items()
-                 if v not in (None, "")}
+    oa_fields = dict(payload.extra_fields)
+    if 'our_parties' in oa_fields or 'other_parties' in oa_fields:
+        from app.modules.oa.contract_form import contract_party_rows
+        for key, primary in (('our_parties', payload.our_company), ('other_parties', payload.counterparty_name)):
+            if key in oa_fields:
+                oa_fields[key] = contract_party_rows(oa_fields[key], primary or '')
     if oa_fields:
         filled["_oa_fields"] = oa_fields
     filled["_request_echo"] = _request_echo(payload)

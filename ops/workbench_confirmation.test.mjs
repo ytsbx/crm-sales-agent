@@ -43,6 +43,12 @@ function render({ fail = false } = {}) {
       formatBeijingDateTime: () => '2026-10-19 12:00',
       formatBeijingWeekdayCN: () => '周一',
     },
+    '../../shared/components/money': {
+      // 工作台卡片走 formatMoney(toTwoDecimals(...)) 两段；mock 只需形状对，
+      // 金额长相不在本用例的断言范围内。漏了这两项会 TypeError（2026-12-01 CI 红）。
+      toTwoDecimals: (value) => (typeof value === 'number' && Number.isFinite(value) ? value.toFixed(2) : value),
+      formatMoney: (value, currency) => (value === null || value === undefined ? '-' : `${currency ?? ''}${value}`),
+    },
     '../../shared/api/task': { completeTask: async id => {
       calls.completed.push(id)
       if (fail) throw new Error('完成失败')

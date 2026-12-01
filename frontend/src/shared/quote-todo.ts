@@ -38,6 +38,7 @@ export type QuoteStage =
   | 'converted'   // 已转订单（终态）
 
 export interface QuoteTodoInput {
+  itemCount: number
   costProblems?: readonly string[]
   /** 版本详情接口附带的 `master_warnings`（后端按快照算） */
   masterWarnings: readonly string[] | null | undefined
@@ -106,6 +107,18 @@ export function quoteTodos(input: QuoteTodoInput): QuoteTodo[] {
       action: null,
     }]
   }
+  const approval = input.approvalStatus ?? 'not_submitted'
+  if (approval === 'not_submitted' && input.itemCount === 0
+      && !input.sentAt && !input.acceptedAt && !input.declinedAt) {
+    return [{
+      key: 'items_missing',
+      stage: 'master',
+      reason: '请先添加商品和数量，再核对报价单价。',
+      source: 'detail.items.length',
+      anchor: null,
+      action: '添加明细',
+    }]
+  }
   const todos: QuoteTodo[] = []
   if (input.costProblems?.length) {
     todos.push({ key: 'cost_incomplete', stage: 'cost',
@@ -114,18 +127,16 @@ export function quoteTodos(input: QuoteTodoInput): QuoteTodo[] {
       anchor: 'quote-cost-status', action: '查看成本缺项' })
   }
   const master = (input.masterWarnings ?? []).filter((w) => Boolean(w && w.trim()))
-  const approval = input.approvalStatus ?? 'not_submitted'
-
   // ① 主数据未确认：后端按"明细引用的那一版快照里有没有名称/规格/单位"算出来。
   //    草稿仍可建，但**正式发送会被拦**，所以它是"准备阶段"的第一道门。
   if (master.length) {
     todos.push({
       key: 'master_unconfirmed',
       stage: 'master',
-      reason: `有 ${master.length} 条明细的主数据还没确认，正式发送前必须先处理：${master[0]}`,
+      reason: `有 ${master.length} 条明细缺少商品资料，正式发送前请补齐。`,
       source: 'detail.master_warnings（后端 §8.14 快照判据）',
       anchor: 'quote-items',
-      action: '已确认？重新核价接入',
+      action: '刷新商品资料',
     })
   }
 
@@ -217,7 +228,7 @@ export function quoteTodos(input: QuoteTodoInput): QuoteTodo[] {
     stage: 'draft',
     reason:
       todos.length > 0
-        ? '上面这些处理完就可以提交审批了。'
+        ? '处理完待办后，再提交审批。'
         : '这一版还没提交审批。提交后价格与明细会被锁定，审批通过才能发给客户。',
     source: 'version.approval_status = not_submitted',
     anchor: null,

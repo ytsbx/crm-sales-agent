@@ -176,11 +176,7 @@ class QuoteItem(Base, IdMixin):
     #: 旧版本再生成出来的表就会拿今天的单位冒充当时报的价，客户一比对就是口径不一致。
     #: 可空：历史版本行没有这个值，出图时明确写"待核实"，不静默补当前单位。
     unit_snapshot: Mapped[str | None] = mapped_column(String(16), nullable=True)
-    #: 这条明细按**哪一版 SKU 主数据**算的（第八批 §8.14）。
-    #: 为空表示生成这条明细时，这个 SKU 还没有任何"已确认"的主数据。
-    #: 存版本号而不是只存"确认过"这个布尔：确认值会随新的确认动作演进，
-    #: 只记"确认过"没法回答"当时用的是哪一版"。与旁边那排 *_snapshot 同一性质 ——
-    #: 事后能追溯，不靠回查当下的主数据。
+    #: 历史报价引用的主数据确认版本。新报价直接留存对客字段。
     master_version_no: Mapped[int | None] = mapped_column(Integer, nullable=True)
     quantity: Mapped[Decimal] = mapped_column(Numeric(16, 3), default=1)
     cost_snapshot: Mapped[Decimal] = mapped_column(Numeric(16, 4), default=0)

@@ -55,7 +55,7 @@ async def _opportunity_items(session: AsyncSession, opportunity_id: int):
         (
             await session.execute(
                 select(OpportunityItem)
-                .where(OpportunityItem.opportunity_id == opportunity_id)
+                .where(OpportunityItem.opportunity_id == opportunity_id, OpportunityItem.archived_at.is_(None))
                 .order_by(OpportunityItem.id.asc())
             )
         ).scalars().all()

@@ -3,13 +3,12 @@ import { formatBeijingDate, formatBeijingTime } from '../../shared/beijing-time'
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { ApprovalHistory, ContractBasis } from './CustomerApproval'
-import ContractOaForm from './ContractOaForm'
+import ContractOaForm, { ContractOaFields, missingContractOaField } from './ContractOaForm'
 import { approvalProgress, formatApprovalEventTime } from '../knowledge/approval-progress'
 import { ApiError } from '../../shared/api/client'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Button,
-  Cascader,
   DatePicker,
   Dropdown,
   Input,
@@ -65,24 +64,6 @@ const STATUS_TONE: Record<string, 'green' | 'grey' | 'red'> = {
 }
 
 /** 同序的「文件分类」是级联选择：「合同 / 销售合同」拆成二级。 */
-function categoryTree(options: string[]) {
-  const roots: { value: string; label: string; children?: { value: string; label: string }[] }[] = []
-  for (const option of options) {
-    const [group, name] = option.split(' / ')
-    if (!name) {
-      roots.push({ value: group, label: group })
-      continue
-    }
-    let parent = roots.find((root) => root.value === group)
-    if (!parent) {
-      parent = { value: group, label: group, children: [] }
-      roots.push(parent)
-    }
-    parent.children?.push({ value: name, label: name })
-  }
-  return roots
-}
-
 function contractStage(doc: ContractDocument) {
   const oaStatus = doc.dingtalk_oa_row?.status ?? doc.dingtalk_oa?.status
   const needsApproval = Boolean(doc.original_file_id || doc.dingtalk_oa || doc.dingtalk_oa_row)
@@ -151,7 +132,7 @@ export default function DocumentsPage() {
   }
 
   // 合同资料库（2026-11-25）：存公司标准合同/月结协议的原文件，不挂客户。
-  // 业务员从这里下载、按客户填写后，再走「上传合同」进审批。
+  // 业务员从这里下载、按客户填写后，再新建合同并发起审批。
   const [templatesVisible, setTemplatesVisible] = useState(false)
   const [templateName, setTemplateName] = useState('')
   // 名称被人工改过就不再被文件名覆盖；没改过时选文件自动带出文件名（去扩展名）
@@ -217,7 +198,13 @@ export default function DocumentsPage() {
   const [counterparty, setCounterparty] = useState('')
   const [contractOrigin, setContractOrigin] = useState<'company' | 'customer' | undefined>()
   // 同序合同模板的「文件分类」：上传时就填，发起审批时原样带回同序。
-  const [fileCategory, setFileCategory] = useState('')
+  const [newOaFields, setNewOaFields] = useState<Record<string, unknown>>({})
+  const [newOaUploading, setNewOaUploading] = useState(false)
+  const [newContractError, setNewContractError] = useState('')
+  const [savedNewContract, setSavedNewContract] = useState<ContractDocument | null>(null)
+  const newContractBusy = useRef(false)
+  const pendingContractCreate = useRef<Parameters<typeof uploadContractDocument>[0] | null>(null)
+  const [contractCreateUnconfirmed, setContractCreateUnconfirmed] = useState(false)
   const [uploadForm, setUploadForm] = useState({
     customer_id: undefined as number | undefined,
     // 正式依据（业务口径：条款可以先备，但登记签署前必须挂上订单或已发出的报价）
@@ -272,15 +259,52 @@ export default function DocumentsPage() {
     enabled: uploadVisible,
     staleTime: 60_000,
   })
-  const fileCategoryField = contractOaFieldsQuery.data?.fields.find((field) => field.id === 'file_category')
   const genOrders = genOrdersQuery.data?.items ?? []
   const genQuotes = genQuotesQuery.data?.items ?? []
   const genVersions = genVersionsQuery.data ?? []
   const selectedOrder = genOrders.find((o) => o.id === uploadForm.order_id)
+  const basisVersion = genVersions.find(version => version.id === uploadForm.quote_version_id)
+  const orderBasisAmount = selectedOrder?.total_amount_exact ?? selectedOrder?.total_amount
+  const quoteBasisAmount = basisVersion?.total_amount_exact ?? basisVersion?.total_amount
+  const basisAmount = quoteBasisAmount ?? orderBasisAmount
+  const newTemplate = contractOaFieldsQuery.data
+  const oaFieldId = (current: string, previous: string) =>
+    newTemplate?.fields.some(field => field.id === current) ? current : previous
+  const amountTypeId = oaFieldId('amount_type', 'contract_amount_type')
+  const startDateId = oaFieldId('start_date', 'contract_period_start_date')
+  const endDateId = oaFieldId('end_date', 'contract_period_end_date')
+  const nativeContract = Boolean(newTemplate?.fields.some(field => field.id === 'our_parties'))
+  const newOaDefinitions = (newTemplate?.fields ?? []).map(field =>
+    basisAmount != null && [amountTypeId, 'contract_amount'].includes(field.id) ? { ...field, locked: true } : field)
+  const newOaDefaults = {
+    ...newTemplate?.defaults,
+    [amountTypeId]: basisAmount == null ? '' : '收入',
+    contract_amount: basisAmount == null ? '' : String(basisAmount),
+    [oaFieldId('number_method', 'contract_number_rule_type')]:
+      numberRuleType === 'manual' ? '手动填写' : '选择已有合同编号规则',
+    [oaFieldId('number_rule', 'contract_number_rule_fix')]: numberRuleType === 'rule' ? '系统默认规则' : '',
+    [oaFieldId('our_parties', 'contract_mine_info')]: [{ name: ourCompany, mine_company_name: ourCompany, contact: '' }],
+    [oaFieldId('other_parties', 'contract_opposite_info')]: [{ name: counterparty, opposite_company_name: counterparty, contact: '' }],
+  }
   const uploadMutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (submit: boolean) => {
+      if (submit && !newTemplate?.fields.length) throw new Error('请先读取同序合同模板')
+      const extras = Object.fromEntries(newOaDefinitions
+        .filter(field => (!field.locked || field.editable_contact) && !field.readonly)
+        .map(field => [field.id, newOaFields[field.id] ?? (newOaDefaults as Record<string, unknown>)[field.id]])
+        .filter(([, value]) => value !== undefined && value !== ''))
+      const amountType = extras[amountTypeId]
+      if (amountType === '无金额') extras.contract_amount = ''
+      if (submit) {
+        const required = missingContractOaField(newOaDefinitions, { ...newOaDefaults, ...newOaFields })
+        if (required) throw new Error(`请填写${required.label}`)
+        if (basisAmount == null && ['收入', '支出'].includes(String(amountType)) &&
+            !/^[0-9]{1,12}(?:\.[0-9]{1,2})?$/.test(String(extras.contract_amount ?? '').trim())) {
+          throw new Error('请输入有效的人民币合同总额，最多两位小数')
+        }
+      }
+
       if (!uploadForm.customer_id) throw new Error('请选择合同所属客户')
-      if (!contractOrigin) throw new Error('请选择合同来源：我方合同或客户合同')
       if (!contractTitle.trim()) throw new Error('请填写合同名称')
       if (!ourCompany.trim()) throw new Error('请填写我方主体')
       if (!counterparty.trim()) throw new Error('请填写对方主体')
@@ -291,7 +315,7 @@ export default function DocumentsPage() {
         sourceId = row.id
         setOriginalFileId(row.id)
       }
-      return uploadContractDocument({
+      const createPayload: Parameters<typeof uploadContractDocument>[0] = {
         original_file_id: sourceId,
         contract_origin: contractOrigin,
         title: contractTitle.trim(),
@@ -304,20 +328,59 @@ export default function DocumentsPage() {
         order_id: uploadForm.order_id ?? null,
         quote_id: uploadForm.quote_id ?? null,
         quote_version_id: uploadForm.quote_version_id ?? null,
-        expiry_date: uploadForm.expiry_date || null,
-        effective_date: uploadForm.effective_date || null,
-        extra_fields: fileCategory ? { file_category: fileCategory } : undefined,
+        expiry_date: String(extras[endDateId] ?? uploadForm.expiry_date ?? '') || null,
+        effective_date: String(extras[startDateId] ?? uploadForm.effective_date ?? '') || null,
+        extra_fields: extras,
         request_key: uploadRequestKey || undefined,
+      }
+      let doc = savedNewContract
+      if (!doc) {
+        pendingContractCreate.current ??= createPayload
+        try {
+          doc = await uploadContractDocument(pendingContractCreate.current)
+          pendingContractCreate.current = null
+          setContractCreateUnconfirmed(false)
+        } catch (error) {
+          if (error instanceof ApiError && error.status && error.status < 500 && error.status !== 408) {
+            pendingContractCreate.current = null
+            setContractCreateUnconfirmed(false)
+            throw error
+          }
+          setContractCreateUnconfirmed(true)
+          throw new Error('合同保存结果尚未确认。请在当前窗口重试，系统会用原来的提交编号核对结果。')
+        }
+      }
+      setSavedNewContract(doc)
+      if (!submit) return { doc }
+      const approval = await startContractOaApproval(doc.id, {
+        our_company: ourCompany.trim(),
+        counterparty_name: counterparty.trim(),
+        extra_fields: extras,
       })
+      return { doc, approval }
     },
-    onSuccess: (doc) => {
-      Toast.success(`合同 ${doc.doc_no} 已上传，可在详情核对后发起审批。`)
+    onSuccess: ({ doc, approval }) => {
+      if (!approval) Toast.success(`合同 ${doc.doc_no} 已保存为草稿`)
+      else if (approval.status === 'approved') Toast.success('同序 OA 审批已通过')
+      else if (approval.status === 'pending' && approval.instance_id) Toast.success('已提交同序 OA 审批')
+      else Toast.warning('请在合同详情核对审批进度，确认结果前请勿重复提交。')
       setUploadVisible(false)
       setDetailTarget(doc)
       refresh()
     },
-    onError: (error: Error) => Toast.error(error.message),
+    onError: (error: Error) => {
+      setNewContractError(error.message)
+      refresh()
+    },
+    onSettled: () => { newContractBusy.current = false },
   })
+
+  const saveNewContract = (submit: boolean) => {
+    if (newContractBusy.current) return
+    newContractBusy.current = true
+    setNewContractError('')
+    uploadMutation.mutate(submit)
+  }
 
   const withdrawOaMutation = useMutation({
     mutationFn: (docId: number) => withdrawContractOaApproval(docId),
@@ -332,6 +395,7 @@ export default function DocumentsPage() {
   // 同序 OA 模板字段的当前值（打开弹窗时由 ContractOaForm 按后端默认值初始化）。
   const [oaFields, setOaFields] = useState<Record<string, unknown>>({})
   const [oaFormBusy, setOaFormBusy] = useState(true)
+  const [missingOaField, setMissingOaField] = useState('')
   const startOaMutation = useMutation({
     mutationFn: (vars: { id: number; our_company: string; counterparty_name: string; extra_fields: Record<string, unknown> }) =>
       startContractOaApproval(vars.id, {
@@ -366,6 +430,7 @@ export default function DocumentsPage() {
 
   const submitOaStart = () => {
     if (!oaStartTarget) return
+    if (missingOaField) { Toast.warning(`请填写${missingOaField}`); return }
     // 主体在上传合同时已填并落库，这里不再让用户确认/修改
     const our = (oaStartTarget.our_company ?? '').trim()
     const other = (oaStartTarget.counterparty_name ?? '').trim()
@@ -377,7 +442,9 @@ export default function DocumentsPage() {
       id: oaStartTarget.id,
       our_company: our,
       counterparty_name: other,
-      extra_fields: oaFields,
+      extra_fields: (oaFields.amount_type ?? oaFields.contract_amount_type) === '无金额'
+        ? { ...oaFields, contract_amount: '' }
+        : oaFields,
     })
   }
 
@@ -390,7 +457,11 @@ export default function DocumentsPage() {
     setOurCompany('')
     setCounterparty('')
     setContractOrigin(undefined)
-    setFileCategory('')
+    setNewOaFields({})
+    setNewContractError('')
+    setSavedNewContract(null)
+    pendingContractCreate.current = null
+    setContractCreateUnconfirmed(false)
     setUploadForm({ customer_id: undefined, order_id: undefined, quote_id: undefined,
       quote_version_id: undefined, expiry_date: '', effective_date: '' })
     setUploadRequestKey(newRequestKey())
@@ -571,6 +642,47 @@ export default function DocumentsPage() {
     '已签合同的作废需要复核人（主管）操作；请联系主管处理，或请管理员为你开通复核权限后重试。'
   const notifyVoidBlocked = useBlockedNotify([voidNeedsReviewerReason], '作废')
 
+  const contractFileControl = <>
+    {/* 原来直接摆一个浏览器原生「选择文件 / 未选择任何文件」，
+        和同页 Semi 控件不是一个物种（2026-11-17 视觉审视 V2-12）。
+        改成和「上传签署件」同一套：自定义按钮 + 隐藏输入框，
+        系统文件选择窗口仍然是浏览器原生的（这层该原生就原生）。 */}
+    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+      <Button onClick={() => originalFileInput.current?.click()}>选择文件</Button>
+      <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
+        {originalFile ? originalFile.name : '尚未选择文件（支持 .pdf / .doc / .docx）'}
+      </span>
+      {originalFile && (
+        <button type="button" className="crm-text-action"
+          onClick={() => {
+            setOriginalFile(null)
+            setOriginalFileId(null)
+            if (originalFileInput.current) originalFileInput.current.value = ''
+          }}
+        >
+          清除
+        </button>
+      )}
+    </div>
+    <input
+      ref={originalFileInput}
+      type="file"
+      accept=".pdf,.doc,.docx"
+      style={{ display: 'none' }}
+      onChange={(e) => {
+        const file = e.target.files?.[0] || null
+        setOriginalFile(file); setOriginalFileId(null)
+        if (file && !contractTitle) setContractTitle(file.name.replace(/\.[^.]+$/, ''))
+      }}
+    />
+  </>
+
+  const contractCoreDisabled = Boolean(savedNewContract) || uploadMutation.isPending
+  const numberMethods = [
+    { value: 'manual', label: '手动填写' },
+    { value: 'rule', label: '选择已有合同编号规则' },
+  ]
+
   return (
     <div className="page-container">
         {/* 原来直接从卡片开始，没有标题区；其他模块都有「XX 中心 + 一句说明」，
@@ -578,7 +690,7 @@ export default function DocumentsPage() {
         <PageHeader
           title={templatesVisible ? '合同资料库' : '合同管理'}
           subtitle={templatesVisible
-            ? '公司标准合同 / 月结协议等文件的存放处，不挂客户；业务员下载后按客户填写，再走「上传合同」进同序 OA 审批'
+            ? '公司标准合同 / 月结协议等文件的存放处，不挂客户；业务员下载后按客户填写，再新建合同并发起同序 OA 审批'
             : '我方合同、客户合同均上传原文件；审批在同序 OA 办理，CRM 同步进度并跟催回签归档'}
           /* 2026-11-20：原来「上传合同」单独占卡片内左上角一行，右边一整排空白，
              和其它列表页"新建类按钮在页头右上"（案例库「新建案例」）也不一致。
@@ -596,7 +708,7 @@ export default function DocumentsPage() {
                   </Button>
                   {canManage && (
                     <Button type="primary" theme="outline" onClick={() => openUploadModal()}>
-                      上传合同
+                      新建合同
                     </Button>
                   )}
                 </>
@@ -765,7 +877,7 @@ export default function DocumentsPage() {
                 },
               },
               // 「合同来源」从第 4 位挪到「依据」后面：它是"我方合同 / 客户合同"，
-              // 实际数据里满屏都是「历史未标注」，占着黄金位置却没信息；
+              // 实际数据里满屏都是「来源未标注」，占着黄金位置却没信息；
               // 让位给「依据」——那份合同到底照哪一版报价签的，才是要一眼看到的。
               // 到期日 / 签署时间是两个**经常为空**的列（草稿合同一律是横杠），
               // 却排在首屏位置上，把真正有内容的「依据」挤到了滚动区。
@@ -948,7 +1060,7 @@ export default function DocumentsPage() {
             }}
             empty={
               canManage
-                ? '还没有合同，点击「上传合同」添加原文件'
+                ? '还没有合同，点击「新建合同」填写信息并添加原文件'
                 : '还没有合同文档。上传合同需要「订单管理」权限，请联系管理员或合同负责人。'
             }
           />
@@ -961,21 +1073,54 @@ export default function DocumentsPage() {
         )}
 
       <Modal
-        title="上传合同"
+        title="新建合同"
         visible={uploadVisible}
+        className="oa-form-modal" centered
         onCancel={() => {
-          if (uploadMutation.isPending) { Toast.warning('合同正在保存，请稍候'); return }
+          if (uploadMutation.isPending || newOaUploading || contractCreateUnconfirmed) return
           setUploadVisible(false)
             }}
-        onOk={() => uploadMutation.mutate()}
-        confirmLoading={uploadMutation.isPending}
-        maskClosable={!uploadMutation.isPending}
-        okText="上传合同"
-        cancelText="取消"
-        okButtonProps={{ disabled: !contractTitle.trim() || !ourCompany.trim() || !counterparty.trim() }}
+        maskClosable={false}
+        footer={<div className="oa-form-actions">
+          <Button className="oa-form-cancel" disabled={uploadMutation.isPending || newOaUploading || contractCreateUnconfirmed} onClick={() => setUploadVisible(false)}>取消</Button>
+          {!savedNewContract && <Button disabled={uploadMutation.isPending || newOaUploading} onClick={() => saveNewContract(false)}>保存草稿</Button>}
+          <Button theme="solid" type="primary" className="oa-form-primary" loading={uploadMutation.isPending}
+            disabled={newOaUploading || !newTemplate?.fields.length}
+            onClick={() => saveNewContract(true)}>提交审批</Button>
+        </div>}
         width={720}
       >
-        <div style={{ display: 'grid', gap: 12 }}>
+        <fieldset disabled={uploadMutation.isPending || contractCreateUnconfirmed} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+          {newContractError && <p role="alert" className="oa-form-error">{newContractError}</p>}
+          {savedNewContract && <p role="status" className="workflow-guide">合同 {savedNewContract.doc_no} 已保存，可以核对审批字段后重试。</p>}
+          {nativeContract && newTemplate && <>
+            <ContractOaFields
+              data={{ ...newTemplate, fields: newOaDefinitions, defaults: newOaDefaults }}
+              docId={savedNewContract?.id}
+              values={newOaFields}
+              onChange={setNewOaFields}
+              onUploadBusy={setNewOaUploading}
+              templateLayout
+              controls={{
+                contract_files: <fieldset disabled={contractCoreDisabled} style={{ border: 0, padding: 0, margin: 0 }}>
+                  {contractFileControl}
+                </fieldset>,
+                contract_name: <Input aria-label="合同名称" value={contractTitle} onChange={setContractTitle} disabled={contractCoreDisabled} />,
+                number_method: <Select aria-label="合同编号生成方式" style={{ width: '100%' }}
+                  value={numberRuleType} onChange={(value) => setNumberRuleType(value as 'manual' | 'rule')}
+                  disabled={contractCoreDisabled} optionList={numberMethods} />,
+                manual_number: <Input aria-label="合同编号" value={contractNumber} onChange={setContractNumber}
+                  disabled={contractCoreDisabled} placeholder="留空时由 CRM 生成编号" />,
+                number_rule: <Input readOnly aria-label="合同编号规则" value="系统默认规则" />,
+              }}
+              partyNames={{
+                our_parties: { value: ourCompany, onChange: setOurCompany, disabled: contractCoreDisabled },
+                other_parties: { value: counterparty, onChange: setCounterparty, disabled: contractCoreDisabled },
+              }}
+            />
+            <h3 className="oa-form-section-title oa-form-divider">CRM 合同关联</h3>
+          </>}
+          <fieldset disabled={Boolean(savedNewContract) || uploadMutation.isPending} style={{ display: 'grid', gap: 12, padding: 0, margin: 0, minWidth: 0, border: 0 }}>
           <div>
             <div style={{ marginBottom: 4 }}>客户</div>
             <Select
@@ -1006,42 +1151,23 @@ export default function DocumentsPage() {
             />
           </div>
           <div>
-            <div style={{ marginBottom: 4 }}>合同来源（必选）</div>
+            <div style={{ marginBottom: 4 }}>合同来源（选填）</div>
             <Select
               style={{ width: '100%' }}
+              showClear
               placeholder="选择我方合同或客户合同"
               value={contractOrigin}
-              onChange={(v) => setContractOrigin(v as 'company' | 'customer')}
+              onChange={(v) => setContractOrigin(v === 'company' || v === 'customer' ? v : undefined)}
               optionList={[{ value: 'company', label: '我方合同' }, { value: 'customer', label: '客户合同' }]}
             />
             <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginTop: 4 }}>
               我方合同：使用我方提供的条款版本；客户合同：使用客户提供的条款版本。
             </div>
           </div>
+          {!nativeContract && <>
           <div>
             <div style={{ marginBottom: 4 }}>合同名称<span style={{ color: '#f56c6c', marginLeft: 2 }}>*</span></div>
             <Input value={contractTitle} onChange={setContractTitle} placeholder="填写合同名称，需与同序 OA 一致" />
-          </div>
-          <div>
-            <div style={{ marginBottom: 4 }}>文件分类</div>
-            {fileCategoryField && fileCategoryField.options.length > 0 ? (
-              <Cascader
-                style={{ width: '100%' }}
-                placeholder="按同序合同模板选择文件分类"
-                showClear
-                treeData={categoryTree(fileCategoryField.options)}
-                value={fileCategory ? fileCategory.split(' / ') : []}
-                onChange={(selected) => setFileCategory(
-                  Array.isArray(selected) ? selected.join(' / ') : (selected as string) || '',
-                )}
-              />
-            ) : (
-              <div style={{ fontSize: 12, color: 'var(--crm-text-3)', lineHeight: 1.7 }}>
-                {contractOaFieldsQuery.isPending
-                  ? '正在读取同序合同模板…'
-                  : contractOaFieldsQuery.data?.message || '同序合同模板里暂时没有可用的文件分类，可在发起审批时再补。'}
-              </div>
-            )}
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: 12 }}>
             <div>
@@ -1093,39 +1219,9 @@ export default function DocumentsPage() {
                 <HelpTip forLabel="合同原文件" text="我方准备、还没盖章签署的合同文本。客户签回来的那一份叫「签署原件」，两者分开保存。" />
               </span>
             </div>
-            {/* 原来直接摆一个浏览器原生「选择文件 / 未选择任何文件」，
-                和同页 Semi 控件不是一个物种（2026-11-17 视觉审视 V2-12）。
-                改成和「上传签署件」同一套：自定义按钮 + 隐藏输入框，
-                系统文件选择窗口仍然是浏览器原生的（这层该原生就原生）。 */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-              <Button onClick={() => originalFileInput.current?.click()}>选择文件</Button>
-              <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-                {originalFile ? originalFile.name : '尚未选择文件（支持 .pdf / .doc / .docx）'}
-              </span>
-              {originalFile && (
-                <button type="button" className="crm-text-action"
-                  onClick={() => {
-                    setOriginalFile(null)
-                    setOriginalFileId(null)
-                    if (originalFileInput.current) originalFileInput.current.value = ''
-                  }}
-                >
-                  清除
-                </button>
-              )}
-            </div>
-            <input
-              ref={originalFileInput}
-              type="file"
-              accept=".pdf,.doc,.docx"
-              style={{ display: 'none' }}
-              onChange={(e) => {
-                const file = e.target.files?.[0] || null
-                setOriginalFile(file); setOriginalFileId(null)
-                if (file && !contractTitle) setContractTitle(file.name.replace(/\.[^.]+$/, ''))
-              }}
-            />
+            {contractFileControl}
           </div>
+          </>}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: 12 }}>
             <div>
               <div style={{ marginBottom: 4 }}>关联订单（可选）</div>
@@ -1192,22 +1288,31 @@ export default function DocumentsPage() {
                 不选也能先备条款，但登记签署前必须补上正式依据。
               </div>
             </div>
-            <div>
+            {!newTemplate?.fields.length && <div>
               <div style={{ marginBottom: 4 }}>合同到期日（可选）</div>
-              <DatePicker
-                type="date"
-                format="yyyy-MM-dd"
-                showClear
-                style={{ width: '100%' }}
-                placeholder="选择到期日（可留空）"
+              <DatePicker type="date" format="yyyy-MM-dd" showClear style={{ width: '100%' }}
                 value={uploadForm.expiry_date ? new Date(uploadForm.expiry_date) : undefined}
-                onChange={(_, dateStr) =>
-                  setUploadForm({ ...uploadForm, expiry_date: (dateStr as string) || '' })
-                }
-              />
-            </div>
+                onChange={(_, dateStr) => setUploadForm({ ...uploadForm, expiry_date: (dateStr as string) || '' })} />
+            </div>}
           </div>
-        </div>
+          </fieldset>
+          {!nativeContract && <div style={{ marginTop: 16 }}>
+            {newTemplate?.fields.length ? <ContractOaFields
+              data={{ ...newTemplate, fields: newOaDefinitions, defaults: newOaDefaults }}
+              docId={savedNewContract?.id}
+              values={newOaFields}
+              onChange={setNewOaFields}
+              onUploadBusy={setNewOaUploading}
+              contactsOnly
+              omitted={['contract_name', 'contract_files', 'applicant_name', 'applicant', 'department', 'start_type',
+                'number_method', 'contract_number_rule_type', 'manual_number', 'contract_number', 'number_rule', 'contract_number_rule_fix']}
+            /> : <div role="status">
+              {contractOaFieldsQuery.isPending ? '正在读取同序合同模板…' :
+                newTemplate?.message || '暂时无法读取同序合同模板。可以先保存草稿。'}
+              {!contractOaFieldsQuery.isPending && <Button onClick={() => void contractOaFieldsQuery.refetch()}>重新读取</Button>}
+            </div>}
+          </div>}
+        </fieldset>
       </Modal>
 
       {templatesVisible && (
@@ -1217,7 +1322,7 @@ export default function DocumentsPage() {
             <span>同一份资料再存一次会自动成为新版本，旧版本保留可追溯；同一份文件重复保存不会建重复版本。</span>
             <HelpTip
               forLabel="合同资料库"
-              text="公司标准合同 / 月结协议等文件的存放处，不挂客户。业务员下载后按客户填写，再走「上传合同」进同序 OA 审批；这里只存档，不参与系统自动生成。"
+              text="公司标准合同 / 月结协议等文件的存放处，不挂客户。业务员下载后按客户填写，再新建合同并发起同序 OA 审批；这里只存档，不参与系统自动生成。"
             />
           </div>
           {canUploadTemplateFile ? (
@@ -1470,8 +1575,7 @@ export default function DocumentsPage() {
       <Modal
         width={900}
         title={`发起同序 OA 合同审批：${oaStartTarget?.doc_no ?? ''}`}
-        style={{ maxWidth: 'calc(100vw - 32px)' }}
-        bodyStyle={{ maxHeight: '70vh', overflowY: 'auto' }}
+        className="oa-form-modal" centered
         visible={Boolean(oaStartTarget)}
         onCancel={closeOaStart}
         onOk={submitOaStart}
@@ -1479,6 +1583,7 @@ export default function DocumentsPage() {
         maskClosable={!startOaMutation.isPending}
         okText="提交 OA 审批"
         okButtonProps={{
+          className: "oa-form-primary",
           disabled: oaFormBusy || !oaStartTarget?.our_company?.trim() || !oaStartTarget?.counterparty_name?.trim(),
         }}
         cancelText="取消"
@@ -1488,8 +1593,7 @@ export default function DocumentsPage() {
             CRM 关联客户 <strong>{oaStartTarget?.customer_name || '客户名称暂不可显示'}</strong>
           </div>
           <p className="workflow-guide">
-            表单按同序 OA 合同模板显示：CRM 里已有的合同名称、编号、主体、金额和期限已自动带入；
-            带 * 的是同序必填项，其余由经办人按同序的填法补齐。
+            下方列出同序合同审批字段。CRM 已有的信息会预填，带 * 的是本次必填项。
           </p>
           <div>我方主体：{oaStartTarget?.our_company || '未填写'}</div>
           <div>对方签约主体：{oaStartTarget?.counterparty_name || '未填写'}</div>
@@ -1502,6 +1606,7 @@ export default function DocumentsPage() {
               values={oaFields}
               onChange={setOaFields}
               onBusy={setOaFormBusy}
+              onMissing={setMissingOaField}
             />
           )}
         </div>
@@ -1575,7 +1680,7 @@ export default function DocumentsPage() {
             </div>
             <div>
               <div style={DETAIL_LABEL}>合同来源</div>
-              <div style={DETAIL_VALUE}>{detail.contract_origin_label || '历史未标注'}</div>
+              <div style={DETAIL_VALUE}>{detail.contract_origin_label || '来源未标注'}</div>
             </div>
             <div>
               <div style={DETAIL_LABEL}>依据</div>

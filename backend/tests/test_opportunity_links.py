@@ -118,10 +118,11 @@ async def test_disabled_product_blocks_new_items_without_removing_old_items(monk
     from app.modules.opportunity.model import OpportunityItem
     from app.modules.order import service as orders
     from app.modules.product.model import Product, Sku
+    from app.modules.quote.model import QuoteItem
 
     monkeypatch.setattr(orders, "ensure_currency_allowed", AsyncMock(return_value="CNY"))
     engine = make_engine()
-    for model in (Product, Sku, OpportunityItem):
+    for model in (Product, Sku, OpportunityItem, QuoteItem):
         model.__table__.create(engine)
     with Session(engine) as raw:
         raw.add(Product(id=1, name="停用产品", status="inactive"))

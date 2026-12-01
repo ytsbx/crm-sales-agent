@@ -534,6 +534,20 @@ async def test_two_confirms_on_same_plan_end_paid(pay_db, pay, quiet_notificatio
 
 
 @pytest.mark.anyio
+async def test_cancelled_order_finance_summary_has_no_outstanding_balance(pay_db, pay):
+    order = make_order(pay_db, total="100.50")
+    plan = make_plan(pay_db, order, amount="100.50")
+    order.status = "cancelled"
+    plan.status = "cancelled"
+    pay_db.commit()
+
+    summary = await payment_service.order_finance_summary(pay, order.id)
+    assert summary["order_amount_exact"] == "100.50"
+    assert summary["unreceived_amount_exact"] == "0.00"
+    assert summary["unsettled_plan_amount_exact"] == "0.00"
+
+
+@pytest.mark.anyio
 async def test_confirm_and_reject_race_leaves_one_terminal_state(pay_db, pay, quiet_notifications):
     """同一笔回款先确认再驳回：第二次必须被挡（终态不能被覆盖）。"""
     order = make_order(pay_db, total="100")

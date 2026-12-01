@@ -1422,26 +1422,6 @@ async def _build_custom_item_snapshot(
     )
 
 
-def _pick_confirmed(confirmed: dict[str, str], field: str, fallback):
-    """字段来源：**按"确认过没有"选，不按"值空不空"**。
-
-    已确认过（键存在）就用确认值 —— 哪怕确认的就是空串。例：某产品本来没有规格，
-    人工确认「规格 = 空」就是对公司认可结论的确认，明细必须原样印这个空值；
-    退回本地值等于替客户换了个口径。
-
-    原写法 `confirmed.get(field) or fallback` 把"确认为空"和"没确认过"混成一档
-    （空串是 falsy），于是：确认为空 → 本地 SKU 后填一个新规格 → 新明细悄悄用上
-    那个**未确认**的值，而 `master_version_no` 仍指着旧快照；正式发送的校验只查
-    "快照里有没有这个键"，看不出值已经被换过 → 一路放行到 `sent`
-    （§8.14 复审第四轮的反例）。
-
-    只有"从没确认过"（键都不存在）才退回本地值。
-    """
-    if field in confirmed:
-        return confirmed[field]
-    return fallback
-
-
 def version_logistics_in_base_cost(version: QuoteVersion) -> bool:
     """这一版的产品核价，运费要不要算进基础成本。
 
@@ -1764,10 +1744,7 @@ async def build_item_snapshot(
     汇率与退税：按报价版本上快照的币种/汇率核价，并把结果一并落成快照，
     否则外贸报价会静默按人民币口径算（此前汇率快照字段一直没被写入）。
 
-    §8.14（本轮接线）：报价明细的名称/规格/单位改从**已确认的主数据版本**取。
-    口径是"默认放行 + 如实提示"——字段权威表目前整表为空（业务未拍板），
-    所以有确认值就用确认值，没有的照常用本地 SKU 值，并把未确认的字段名
-    收进 `unconfirmed_out` 交给调用方如实提示，既不静默也不阻断报价。
+    对客商品资料取产品中心当前保存的值，随报价明细一起留档。
     """
     if sku_id is None:
         return await _build_custom_item_snapshot(
@@ -1791,18 +1768,12 @@ async def build_item_snapshot(
     sku = await require_available_sku(session, sku_id)
     product = await session.get(Product, sku.product_id)
 
-    # §8.14 接线点。`resolve_confirmed_master` 与闸门版同源，只差"缺确认不抛错"。
-    # ⚠️ **显式传对客三字段**：默认是全部 13 个，会让"颜色/长宽高/起订量…"
-    # 也被算成"尚未确认"，从而提示用户一堆与报价无关的字段。
-    # 快照真正用的也只有这三个（见下面的 `_pick_confirmed`）。
-    master = await master_service.resolve_confirmed_master(
-        session, sku_id, list(master_service.QUOTE_DISPLAY_FIELDS)
-    )
-    confirmed = master["values"]
-    if unconfirmed_out is not None and master["unconfirmed"]:
-        unconfirmed_out.add(
-            f"{sku.sku_code} 的「{'、'.join(master['unconfirmed_labels'])}」主数据尚未确认"
-        )
+    display = master_service.saved_quote_fields(sku, product)
+    if spec_snapshot:
+        display["specification"] = spec_snapshot
+    missing = master_service.missing_quote_fields(display)
+    if unconfirmed_out is not None and missing:
+        unconfirmed_out.add(f"{sku.sku_code}：缺{'、'.join(missing)}，请在产品中心补齐商品资料")
 
     snapshot_values: dict[str, Decimal | None] = {}
     result = await pricing_service.calculate_price(
@@ -1858,24 +1829,9 @@ async def build_item_snapshot(
         opportunity_item_id=opportunity_item_id,
         sku_id=sku_id,
         sku_code_snapshot=sku.sku_code,
-        # 名称/规格/单位用**已确认**的主数据值（§8.14）：确认过的口径才代表
-        # "公司认可的这条 SKU 叫什么、规格是什么、单位是什么"。
-        # 判据是"这个字段**确认过没有**"（见 `_pick_confirmed`），不是"值空不空" ——
-        # 已确认为空必须保留为空，只有从没确认过才退回本地值；否则一个未确认的
-        # 新本地值会被悄悄印给客户，而校验只看"快照里有没有这个键"，拦不住。
-        sku_name_snapshot=_pick_confirmed(
-            confirmed, "name", sku.name or (product.name if product else None)
-        ),
-        spec_snapshot=(
-            spec_snapshot
-            if spec_snapshot
-            else _pick_confirmed(confirmed, "specification", sku.specification)
-        ),
-        # 单位同样先看确认值（§8.7 的单位快照 + §8.14 的确认优先）：
-        # 之后 SKU 单位改了，旧版本的对客表也不会跟着变
-        unit_snapshot=_pick_confirmed(confirmed, "unit", sku.unit),
-        # §8.14：把"这条明细用的是哪一版主数据"一并落快照（0 → NULL＝当时还没确认过）
-        master_version_no=master["version_no"] or None,
+        sku_name_snapshot=display["name"],
+        spec_snapshot=display["specification"],
+        unit_snapshot=display["unit"],
         quantity=quantity,
         cost_snapshot=snapshot_values["goods_cost"],
         # 完整性随快照一起存（第七批 P1-1）：审批读的是快照，不是活成本行；
@@ -2023,55 +1979,18 @@ async def moq_warning(session: AsyncSession, sku_id: int | None, quantity: Decim
     return None
 
 
-async def master_confirmation_problems(
-    session: AsyncSession, *, version_id: int
-) -> list[str]:
-    """这版明细里"主数据还没达标"的清单（人话；空 = 全部合格）。
-
-    §8.14 复审（第三轮）修的第二个待办：原判据只看 `master_version_no is None`，
-    而**只确认了名称**也会拿到版本号 —— 于是"缺单位"的报价照样发出去（实测进到
-    `sent`）。改成回查**明细自己记的那一版快照**，检查印给客户的三个字段
-    （名称/规格/单位）在不在里面；判据落在 `master.quoted_snapshot_problems` 一份上。
-
-    §8.14 复审（第四轮）补的第三个待办：只查"字段在不在那一版"还不够 ——
-    **明细实际印出去的值还必须与那一版一致**。反例是"确认为空规格 → 本地后填新
-    规格 → 生成明细被 `or` 回退成新规格"，字段键在快照里、值却被换过了。所以这里
-    把明细的三个快照值一并读出来交给同一份判据做比对（见 `quoted_snapshot_problems`
-    的 `actual` 参数）。
-
-    **一份判据两处用**：正式发送（`ensure_items_master_confirmed` 据此抛错）与
-    业务文件生成（`bizdoc` 据此落成草稿），避免两边各写一套、迟早漂移。
-    """
-    rows = (
-        await session.execute(
-            select(
-                QuoteItem.sku_id,
-                QuoteItem.master_version_no,
-                QuoteItem.sku_code_snapshot,
-                QuoteItem.sku_name_snapshot,
-                QuoteItem.spec_snapshot,
-                QuoteItem.unit_snapshot,
-            )
-            .where(QuoteItem.quote_version_id == version_id, QuoteItem.sku_id.is_not(None))
-        )
-    ).all()
-    problems: list[str] = []
-    for sku_id, version_no, code, name, spec, unit in rows:
-        missing = await master_service.quoted_snapshot_problems(
-            session,
-            sku_id=int(sku_id),
-            version_no=version_no,
-            actual={"name": name, "specification": spec, "unit": unit},
-        )
-        if not missing:
-            continue
-        # 纯字段名 = 那一版压根没确认过这些字段（要先去确认）；带括号 = 确认过、
-        # 但明细印的值与那一版对不上（要重新生成这版明细）。两种整改动作不同，
-        # 所以分开措辞，别混成一句。
-        blank = [m for m in missing if "（" not in m]
-        drifted = [m for m in missing if "（" in m]
-        parts = ([f"缺 {'、'.join(blank)}"] if blank else []) + drifted
-        problems.append(f"{code or f'SKU编号 {sku_id}'}：" + "；".join(parts))
+async def master_confirmation_problems(session: AsyncSession, *, version_id: int) -> list[str]:
+    """Check saved quote-line contents without looking up the current catalog."""
+    rows = (await session.execute(
+        select(QuoteItem.sku_id, QuoteItem.sku_code_snapshot,
+               QuoteItem.sku_name_snapshot, QuoteItem.unit_snapshot)
+        .where(QuoteItem.quote_version_id == version_id, QuoteItem.sku_id.is_not(None))
+    )).all()
+    problems = []
+    for sku_id, code, name, unit in rows:
+        missing = master_service.missing_quote_fields({"name": name, "unit": unit})
+        if missing:
+            problems.append(f"{code or f'SKU编号 {sku_id}'}：缺{'、'.join(missing)}")
     return problems
 
 
@@ -2112,23 +2031,15 @@ async def ensure_items_cost_complete(session: AsyncSession, *, version_id: int, 
 
 
 async def ensure_items_master_confirmed(session: AsyncSession, *, version_id: int) -> None:
-    """正式发送前的**硬校验**：印给客户的三个字段必须来自已确认的主数据（§8.14）。
-
-    口径（2026-10-07 确认）：**草稿随便建、正式发送时必须过**。
-    生成明细那一步只提示不阻断 —— 字段权威表整表为空时硬拦会把所有报价堵死；
-    但对外那一步不行：印在客户文件上的名称/规格/单位必须是确认过的值。
-
-    判据落在 `master_confirmation_problems` 一份上（与业务文件生成共用）。
-    定制项（没有 SKU）不适用：它们是独立业务身份，不要求提前建 SKU。
-    """
+    """Require the customer-facing name and unit on saved SKU lines."""
     problems = await master_confirmation_problems(session, version_id=version_id)
     if not problems:
         return
     raise AppError(
         ErrorCode.STATUS_NOT_ALLOWED,
-        "以下明细的主数据尚未确认，不能正式发送："
+        "以下明细的商品资料不完整，不能正式报价："
         + "；".join(problems)
-        + "。请先在这些 SKU 上确认主数据，再重新生成这版明细。",
+        + "。请在产品中心补齐资料，再刷新报价明细。已锁定的报价请新建版本。",
         422,
     )
 
@@ -2320,16 +2231,6 @@ async def refresh_prices(
             quoted_price=new_price,
             logistics_cost=None,
             opportunity_item_id=item.opportunity_item_id,
-            # ⚠️ **传 None**：让 `build_item_snapshot` 走 `_pick_confirmed` 取
-            # **当前已确认的规格**。从前传的是 `item.spec_snapshot`，于是刷新把
-            # `master_version_no` 钉到新版本、**规格快照却还是旧值** ——
-            # 明细声称引用 v4、显示的还是 v3 的规格，发送校验照样拦（实测：
-            # 「规格（明细用的是「999×888」，与所引用确认版本的「555×444」不一致）」）。
-            # 传 None 而不是空串：函数里的判据是 `spec_snapshot if spec_snapshot else ...`，
-            # 空串会落到同一分支，但 None 才是"没有外部指定"的准确表达。
-            # 刷新这个动作的语义就是"按**当前已确认主数据**重建这一行"，
-            # 而且执行前会先给人看变化预览（`master-refresh-preview`），
-            # 所以不存在"悄悄改掉用户手填值"的问题。
             spec_snapshot=None,
             remark=item.remark,
             role_codes=user.roles,
@@ -2342,11 +2243,6 @@ async def refresh_prices(
             "standard_price_snapshot", "recommended_price_snapshot", "minimum_price_snapshot",
             "profit_snapshot", "profit_rate_snapshot", "price_source",
             "customer_level_snapshot", "approval_required", "approval_reason",
-            "unit_snapshot",
-            # 对客三字段：刷新按已确认主数据重建（issue 建议第 5 条）
-            "sku_name_snapshot", "spec_snapshot",
-            # §8.14：刷新会重新经过主数据解析，版本号也要跟着刷新后的口径走
-            "master_version_no",
         ):
             setattr(item, field, getattr(rebuilt, field))
         refreshed += 1
@@ -2908,8 +2804,9 @@ async def opportunity_items(session: AsyncSession, opportunity_id: int) -> list[
         (
             await session.execute(
                 select(OpportunityItem)
-                .where(OpportunityItem.opportunity_id == opportunity_id)
+                .where(OpportunityItem.opportunity_id == opportunity_id, OpportunityItem.archived_at.is_(None))
                 .order_by(OpportunityItem.id.asc())
+                .with_for_update()
             )
         ).scalars().all()
     )
@@ -3310,108 +3207,40 @@ async def notify_expired_quotes(session: AsyncSession) -> int:
     return created
 
 
-async def link_master_only(
-    session: AsyncSession, *, version: QuoteVersion
-) -> dict:
-    """只把明细**接到最新已确认主数据**上，**不碰价格**（方案二：一键修复）。
-
-    为什么必须有这条独立的路（2026-10-10 实测）：
-
-    黄条说的是"这条明细没有可引用的已确认主数据版本"，用户去产品中心确认完
-    回来点「刷新主数据」，**黄条还在** —— 因为刷新走的是 `refresh_prices`，
-    而它在下面两种情况直接跳过整条明细：
-
-        `item.price_source is None`        （手工定价的明细）
-        `lookup["status"] != "ok"`         （没有价格规则、规则被停用、查不到价）
-
-    于是**"接主数据"被"查不到价"挡住了**：明明确认了，却接不上。
-    这两件事本来就不该绑在一起 —— 主数据版本号回答的是"这一行对着哪一版
-    名称/规格/单位"，与"这一行卖多少钱"无关。
-
-    所以这里只做一件事：按**当前已确认主数据**重建对客三字段快照 + 钉上版本号，
-    价格、成本、利润快照**一个字不动**（不重算、不覆盖手工价）。
-
-    没有可引用的已确认版本时**明确报缺哪些字段**，而不是静默跳过 ——
-    静默跳过正是"点了没反应、黄条还在"的来源。
-    """
-    from app.modules.product import master as master_service
-
+async def link_master_only(session: AsyncSession, *, version: QuoteVersion) -> dict:
+    """Update editable quote lines from saved product data, without repricing."""
+    await ensure_version_editable(version)
     items = await version_items(session, version.id)
-    linked = 0
-    already = 0
-    missing: list[dict] = []
+    saved = await master_service.saved_quote_fields_by_sku(
+        session, {item.sku_id for item in items if item.sku_id is not None}
+    )
+    linked = already = 0
+    missing = []
     for item in items:
-        # 定制项没有 SKU 主数据（名称是人工填的），不属于这条路
         if item.sku_id is None:
             continue
-        # ⚠️ **必须显式传对客三字段**：`resolve_confirmed_master` 的默认是
-        # `MASTER_FIELDS`（全部 13 个）。不传就会把"颜色/材质/长宽高/起订量…"
-        # 也算成"缺确认"，报出"还缺 10 个字段"—— 而报价根本不用它们。
-        # 实测踩到：接主数据返回 linked=0、missing 列了 10 个无关字段。
-        master = await master_service.resolve_confirmed_master(
-            session, item.sku_id, list(master_service.QUOTE_DISPLAY_FIELDS)
-        )
-        values = master.get("values") or {}
-        unconfirmed = master.get("unconfirmed") or []
-        if unconfirmed:
-            missing.append(
-                {
-                    "item_id": item.id,
-                    "sku_code": item.sku_code_snapshot or f"SKU编号 {item.sku_id}",
-                    "missing_labels": master.get("unconfirmed_labels") or [],
-                }
-            )
+        values = saved.get(item.sku_id)
+        labels = master_service.missing_quote_fields(values) if values is not None else ["商品档案已不可用"]
+        if labels:
+            missing.append({"item_id": item.id, "sku_code": item.sku_code_snapshot or f"SKU编号 {item.sku_id}",
+                            "missing_labels": labels})
             continue
-        version_no = master.get("version_no")
-        if version_no is None:
-            missing.append(
-                {
-                    "item_id": item.id,
-                    "sku_code": item.sku_code_snapshot or f"SKU编号 {item.sku_id}",
-                    "missing_labels": ["（没有可引用的已确认主数据版本）"],
-                }
-            )
-            continue
-        if item.master_version_no == version_no and not _display_fields_drift(item, values):
+        before = master_service.quote_item_display_fields(item)
+        if all((value or "") == (values[key] or "") for key, value in before.items()):
             already += 1
             continue
-        # 只动这三列 + 版本号；价格/成本/利润一律不碰
-        for field in ("name", "specification", "unit"):
-            value = values.get(field)
-            if field == "name":
-                item.sku_name_snapshot = None if value is None else str(value)
-            elif field == "specification":
-                item.spec_snapshot = None if value is None else str(value)
-            else:
-                item.unit_snapshot = None if value is None else str(value)
-        item.master_version_no = version_no
+        item.sku_name_snapshot = values["name"]
+        item.spec_snapshot = values["specification"]
+        item.unit_snapshot = values["unit"]
+        item.master_version_no = None
         linked += 1
     await session.flush()
     return {
-        "linked": linked,
-        "already_linked": already,
-        "missing": missing,
-        "missing_count": len(missing),
-        "message": (
-            f"已把 {linked} 条明细接到最新已确认主数据"
-            + (f"（{already} 条本来就已接上）" if already else "")
-            + (f"；{len(missing)} 条还缺确认，请先去产品中心确认" if missing else "")
-            + "。价格与成本快照未改动。"
-        ),
+        "linked": linked, "already_linked": already, "missing": missing, "missing_count": len(missing),
+        "message": (f"已更新 {linked} 条明细的商品资料"
+                    + (f"，{len(missing)} 条需先到产品中心补齐资料" if missing else "")
+                    + "。报价单价保持原值。"),
     }
-
-
-def _display_fields_drift(item: QuoteItem, values: dict) -> bool:
-    """明细的对客三字段快照是否与目标已确认值不一致。"""
-    pairs = (
-        (item.sku_name_snapshot, values.get("name")),
-        (item.spec_snapshot, values.get("specification")),
-        (item.unit_snapshot, values.get("unit")),
-    )
-    return any(
-        ("" if cur is None else str(cur)) != ("" if want is None else str(want))
-        for cur, want in pairs
-    )
 
 
 async def latest_version(session: AsyncSession, *, quote_id: int) -> QuoteVersion | None:

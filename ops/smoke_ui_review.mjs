@@ -1220,7 +1220,7 @@ async function main() {
     { path: '/approvals', name: '14-approvals', expectText: '待我审批' },
     { path: '/orders', name: '15-orders', expectText: '订单中心' },
     { path: `/orders/${orderId ?? 1}`, name: '16-order-detail', expectText: '未推送 ERP/MES' },
-    { path: '/order-drafts', name: '16b-order-drafts', expectText: '订单草稿' },
+    { path: '/order-drafts', name: '16b-order-drafts', expectText: '订单准备' },
     { path: '/receivables', name: '16c-receivables', expectText: '应收计划' },
     { path: '/documents', name: '16d-documents', expectText: '文档管理' },
     { path: '/tasks', name: '17-tasks', expectText: '销售任务' },
@@ -1459,8 +1459,8 @@ async function main() {
       {
         name: '33-quote-batch-items',
         path: `/quotes/${batchQuoteId ?? 1}`,
-        clicks: ['批量录入'],
-        expect: ['批量录入明细', '整版替换'],
+        clicks: ['编辑明细'],
+        expect: ['编辑报价明细', '保存明细'],
         expectAll: true,
         optional: !FIXTURES_ENABLED,
         skip: !batchQuoteId,
@@ -1620,13 +1620,13 @@ async function main() {
       if (optionalSkip) continue
 
       if (item.orderDraft) {
-        if (!await waitForText(client, '按此版本建订单草稿')) throw new Error('报价缺少草稿入口')
-        await clickByText(client, '按此版本建订单草稿')
+        if (!await waitForText(client, '准备订单')) throw new Error('报价缺少草稿入口')
+        await clickByText(client, '准备订单')
         if (!await waitForText(client, '本次下单数量')) throw new Error('建草稿弹窗未打开')
         // 数量框 2026-11 起是精确输入（Input + id=source-quantity-*），不是 InputNumber 步进器
         const quantity = await client.send('Runtime.evaluate', { expression: `document.querySelector('.semi-modal-content input[id^="source-quantity-"]')?.value`, returnByValue: true })
         if (Number(quantity.result.value) !== 10000) throw new Error('订单草稿数量没有沿用来源')
-        await clickByText(client, '建立订单草稿')
+        await clickByText(client, '保存订单资料')
         if (!await waitForText(client, '确认正式下单')) throw new Error('订单草稿详情未打开')
         const drafts = await checkedJson(`/order-drafts?opportunity_id=${item.orderDraft.opportunity_id}`, auth.token)
         const draft = drafts.items.find(row => row.source_context.id === item.orderDraft.version_id)

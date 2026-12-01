@@ -75,9 +75,7 @@ async def mark_version_sent(
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "当前报价状态不能标记发送，请新建版本后重新审批", 422)
     if quote_is_expired(quote.valid_until):
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "报价已过有效期，请新建版本并更新有效期后发送", 422)
-    # §8.14 的出口硬校验：印给客户的名称/规格/单位必须来自**已确认**的主数据。
-    # 放在所有写操作之前 —— 拦下就不许写发送记录、不许推进商机。
-    # 草稿阶段不受影响（生成明细时只提示），所以这里才是真正的闸门。
+    # 发送只验证报价明细上已保存的对客资料。
     await ensure_items_cost_complete(session, version_id=version.id)
     await ensure_items_master_confirmed(session, version_id=version.id)
     # 运费闸门（2026-10-09 运费分离口径）：**草稿可以没填运费，正式发送必须已经

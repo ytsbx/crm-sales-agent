@@ -96,6 +96,7 @@ async def _ensure_inquiry_visible(
 
 async def _ensure_opportunity_item_same_customer(
     session: AsyncSession, opportunity_item_id: int | None, *, quote: Quote,
+    existing_refs: frozenset[int] = frozenset(),
 ) -> None:
     """商机需求只能挂进同一客户的报价。
 
@@ -105,19 +106,22 @@ async def _ensure_opportunity_item_same_customer(
     """
     if opportunity_item_id is None:
         return
-    customer_id = await session.scalar(
-        select(Opportunity.customer_id)
+    row = (await session.execute(
+        select(Opportunity.customer_id, OpportunityItem.archived_at)
         .join(OpportunityItem, OpportunityItem.opportunity_id == Opportunity.id)
         .where(
             OpportunityItem.id == opportunity_item_id,
             Opportunity.deleted_at.is_(None),
-        )
-    )
-    if customer_id is None:
+        ).with_for_update(of=OpportunityItem)
+    )).one_or_none()
+    if row is None and opportunity_item_id in existing_refs:
+        # 某些旧报价的原需求在启用归档前已删除，允许继续保留旧引用。
+        return
+    if row is None or (row.archived_at is not None and opportunity_item_id not in existing_refs):
         raise AppError(
             ErrorCode.NOT_FOUND, f"商机需求 id={opportunity_item_id} 不存在", 404
         )
-    if customer_id != quote.customer_id:
+    if row.customer_id != quote.customer_id:
         raise AppError(
             ErrorCode.PARAM_ERROR,
             "该商机需求属于别的客户，不能挂进这张报价。请选择本客户的商机需求。",
@@ -953,18 +957,7 @@ async def master_refresh_preview(
     user: CurrentUser = Depends(require_permission("quote:view")),
     session: AsyncSession = Depends(get_db),
 ):
-    """刷新主数据**之前**先看会变什么（issue 建议第 5 条）。
-
-    只读、不写。返回每条明细里名称/规格/单位的"从什么变成什么"，
-    由用户看过之后再决定是否真的刷新。
-
-    为什么先预览：这三个字段是**印给客户**的，刷新会直接改掉它们。
-    让人先看清再确认，比刷完发现印错了便宜得多。
-
-    ⚠️ **已发送的版本不给刷**：报价发出去之后内容就是对客承诺，
-    改它等于改承诺 —— 这条路只能新建版本。这里用一个显式字段
-    `refreshable` 告诉前端，而不是靠前端自己猜。
-    """
+    """Preview updates from the saved product catalog without changing the quote."""
     from app.modules.product import master as master_svc
 
     version = await svc.get_visible_version(session, user, version_id)
@@ -995,26 +988,14 @@ async def link_master(
     user: CurrentUser = Depends(require_permission("quote:manage")),
     session: AsyncSession = Depends(get_db),
 ):
-    """一键修复：把明细接到**最新已确认主数据**上，**不碰价格**。
-
-    为什么要有这条独立的路（2026-10-10 实测）：黄条说"这条明细没有可引用的
-    已确认主数据版本"，用户去产品中心确认完回来点「刷新主数据」，**黄条还在** ——
-    因为刷新复用的是 `refresh_prices`，而它在"手工定价"或"查不到价"时
-    直接跳过整条明细。于是**"接主数据"被"查不到价"挡住了**。
-
-    这两件事本来就不该绑在一起：主数据版本号回答的是"这一行对着哪一版
-    名称/规格/单位"，与"这一行卖多少钱"无关。所以这里只重建对客三字段快照
-    + 钉版本号，价格/成本/利润一个字不动。
-
-    缺确认时**明确报缺什么**，不静默跳过 —— 静默跳过正是"点了没反应"的来源。
-    """
+    """Update an editable quote from the saved product catalog."""
     version = await svc.get_visible_version(session, user, version_id, for_update=True)
     sent = version.sent_at is not None
     submitted = version.approval_status in ("pending", "approved")
     if sent or submitted:
         raise AppError(
             ErrorCode.STATUS_NOT_ALLOWED,
-            "这一版已经发给客户或已提交审批，内容不能改 —— 请「新建版本」后再接入主数据",
+            "这一版已经发给客户或已提交审批，内容不能改 —— 请「新建版本」后再刷新商品资料",
             422,
         )
     result = await svc.link_master_only(session, version=version)
@@ -1254,10 +1235,8 @@ async def get_version(
                 else None
             ),
     }
-    # §8.14 复审（第四项）：未确认清单要随**详情**一起给，页面才能"持续显示"。
-    # 只靠保存明细时闪一次 Toast 不够 —— 刷新页面、换个人打开、隔天再看，
-    # 都该看得到"这几条的主数据还没确认"，而不是等到发送被拒才知道。
-    master_problems = await svc.master_confirmation_problems(
+    # 详情持续提示报价明细缺少的商品字段。
+    master_problems = [] if version.sent_at is not None else await svc.master_confirmation_problems(
         session, version_id=version_id
     )
     # 运费未确认同样要**持续可见**（2026-10-09）：草稿允许没填运费，
@@ -1322,10 +1301,10 @@ async def set_items(
     quote = await svc.get_visible_quote(session, user, version.quote_id)
 
     # 先把归属校验完，再删旧明细：被拒的整版替换不能把原明细清掉。
-    for item in items:
-        await _ensure_opportunity_item_same_customer(session, item.opportunity_item_id, quote=quote)
-
     existing = await svc.version_items(session, version_id)
+    existing_refs = frozenset(item.opportunity_item_id for item in existing if item.opportunity_item_id is not None)
+    for source_id in sorted({item.opportunity_item_id for item in items if item.opportunity_item_id is not None}):
+        await _ensure_opportunity_item_same_customer(session, source_id, quote=quote, existing_refs=existing_refs)
     inquiry_ids = {item.inquiry_id for item in items if item.inquiry_id is not None}
     if inquiry_ids:
         from app.modules.inquiry.model import CustomInquiry
@@ -1390,6 +1369,41 @@ async def set_items(
     return ok(
         _with_master_warnings(svc.serialize_version(version), unconfirmed_master), message
     )
+
+
+@router.get("/quote-items/{item_id}/opportunity-source")
+async def get_item_opportunity_source(
+    item_id: int,
+    user: CurrentUser = Depends(require_permission("quote:view")),
+    session: AsyncSession = Depends(get_db),
+):
+    from app.modules.opportunity import service as opportunity_service
+
+    if "admin" not in user.roles and not user.has("opportunity:view"):
+        raise AppError(ErrorCode.FORBIDDEN, "需要商机查看权限", 403)
+    item = await session.get(QuoteItem, item_id)
+    if item is None:
+        raise AppError(ErrorCode.NOT_FOUND, "报价明细不存在", 404)
+    version = await svc.get_visible_version(session, user, item.quote_version_id)
+    quote = await svc.get_visible_quote(session, user, version.quote_id)
+    source = await session.get(OpportunityItem, item.opportunity_item_id) if item.opportunity_item_id else None
+    if source is None:
+        raise AppError(ErrorCode.NOT_FOUND, "原商机需求已无法查到", 404)
+    opportunity = await opportunity_service.get_visible_opportunity(session, user, source.opportunity_id)
+    if opportunity.customer_id != quote.customer_id:
+        raise AppError(ErrorCode.NOT_FOUND, "原商机需求已无法查到", 404)
+    return ok({
+        "opportunity_title": opportunity.title,
+        "archived": source.archived_at is not None,
+        "specification": source.specification,
+        "quantity": format(source.quantity, "f"),
+        "target_price": format(source.target_price, "f") if source.target_price is not None else None,
+        "delivery_date": source.delivery_date,
+        "package_requirement": source.package_requirement,
+        "color": source.color,
+        "destination": source.destination,
+        "remark": source.remark,
+    })
 
 
 @router.patch("/quote-items/{item_id}")
@@ -1462,7 +1476,7 @@ async def update_item(
         await session.commit()
         return ok(svc.serialize_item(item, can_see_cost=_can_see_cost(user)), "已保存（只改了备注，价格与成本快照未重算）")
 
-    # §8.14：主数据未确认只提示、不阻断（见 build_item_snapshot 的说明）
+    # 草稿允许商品资料缺项，保存后明确提示。
     unconfirmed_master: set[str] = set()
     rebuilt = await svc.build_item_snapshot(
         session,
@@ -1897,7 +1911,8 @@ async def download_pdf(
             422,
         )
     await svc.ensure_items_cost_complete(session, version_id=version_id)
-    await svc.ensure_items_master_confirmed(session, version_id=version_id)
+    if version.sent_at is None:
+        await svc.ensure_items_master_confirmed(session, version_id=version_id)
     await svc.ensure_freight_confirmed(session, version_id=version_id)
     quote = await svc.get_visible_quote(session, user, version.quote_id)
     ctx = await _quote_context(session, [quote])

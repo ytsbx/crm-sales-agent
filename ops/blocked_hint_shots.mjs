@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 定向交互截图：「从来源建立订单草稿 / 申请打样」的三种受阻形态。
+ * 定向交互截图：「准备订单 / 申请打样」的三种受阻形态。
  *
  * 主人 2026-10-12 反馈：「这种我点又点不了，又不给提示为什么点不了，这种体验很不好，
  * 类似的情况都要修」。这个脚本就为这句话取证：**每一种让确认键变灰的情形，
@@ -8,7 +8,7 @@
  *
  * 覆盖三种（`QUOTE_ID` / `INQUIRY_NO` 由调用方给）：
  *   A. 来源一条明细都没有（主人截图那一屏，`QUOTE_ID`）
- *   B. 来源没记原采购数量 → 本次数量为空、确认键灰（`INQUIRY_NO`，走需求页「更多 › 建订单草稿」）
+ *   B. 来源没记原采购数量 → 本次数量为空、确认键灰（`INQUIRY_NO`，走需求页「更多 › 准备订单」）
  *   C. 数量填回去之后，灰按钮自己恢复可用（不用刷新、不用重开弹窗）
  *
  * 用法（只读；确认键全程是灰的或只做「填回数量让按钮亮起来」这一个动作，
@@ -275,7 +275,7 @@ try {
   // ---------- A. 来源一条明细都没有（主人截图那一屏） ----------
   record(`\n=== A. 报价 Q${QUOTE_ID}：来源一条明细都没有 ===`)
   await goto(`/quotes/${QUOTE_ID}`)
-  record(`打开弹窗 → ${await clickByText('按此版本建订单草稿')}`)
+  record(`打开弹窗 → ${await clickByText('准备订单')}`)
   await sleep(1400)
   const a = await dialogState()
   record(`确认键「${a.okText}」disabled=${a.okDisabled}`)
@@ -303,7 +303,7 @@ try {
   `)
   record(`打开行内「更多」→ ${opened}`)
   await sleep(900)
-  record(`点「建订单草稿」→ ${await clickByText('建订单草稿')}`)
+  record(`点「准备订单」→ ${await clickByText('准备订单')}`)
   await sleep(1600)
   const b = await dialogState()
   record(`确认键「${b.okText}」disabled=${b.okDisabled}`)

@@ -21,7 +21,7 @@ import { readLocalStorage, writeLocalStorage } from '../../shared/browser-storag
    没登记名字时页签会退回上次的「工作台」，看着像点错了页面（2026-11-20 实拍）。 */
 const EXTRA_TABS: Record<string, string> = {
   '/pricing': '核价',
-  '/order-drafts': '订单草稿',
+  '/order-drafts': '订单准备',
   '/pool-recycle': '公海回收',
 }
 
@@ -83,7 +83,7 @@ export default function AppLayout() {
         opportunities: '商机详情',
         quotes: '报价详情',
         orders: '订单详情',
-        'order-drafts': '订单草稿详情',
+        'order-drafts': '订单准备详情',
         samples: '样品详情',
       }[detailMatch[1]]
     : null

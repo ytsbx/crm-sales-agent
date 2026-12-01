@@ -1,6 +1,7 @@
 import { formatBeijingTime } from '../../shared/beijing-time'
 import { Link } from 'react-router-dom'
 import { ApiError } from '../../shared/api/client'
+import { formatMoney, toTwoDecimals } from '../../shared/components/money'
 import { useState, type ComponentProps } from 'react'
 import {
   ConfirmRequiredModal,
@@ -886,7 +887,7 @@ function SandboxPanel({ fields: _fields }: { fields: ConditionFieldMeta[] }) {
           placeholder="选版本"
           optionList={(versionsQuery.data ?? []).map((v) => ({
             value: v.id,
-            label: `V${v.version_no}（¥${Number(v.total_amount).toLocaleString('zh-CN')}）`,
+            label: `V${v.version_no}（${formatMoney(toTwoDecimals(v.total_amount_exact ?? v.total_amount), 'CNY')}）`,
           }))}
         />
         {/* 灰按钮要能解释自己（见 BlockedHint.tsx）：禁用态给按钮加 pointerEvents:'none'，

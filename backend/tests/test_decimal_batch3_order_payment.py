@@ -86,7 +86,7 @@ async def test_finance_summary_big_amount_wire_exact(monkeypatch):
     plans = [SimpleNamespace(id=1, amount=BIG, status="paid",
                              due_date=today_business() + timedelta(days=1))]
     session = AsyncMock()
-    session.get.return_value = SimpleNamespace(total_amount=BIG)
+    session.get.return_value = SimpleNamespace(total_amount=BIG, status="pending")
     plan_result = Mock()
     plan_result.scalars.return_value.all.return_value = plans
     received_result, pending_result = Mock(), Mock()

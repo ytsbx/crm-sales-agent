@@ -55,7 +55,7 @@ def test_manual_sample_create_same_request_key_is_idempotent():
 
         async def _run():
             first = await sample_router.create_sample(
-                SampleCreate(customer_id=1, request_key="idem-key-1"), request, manager, session
+                SampleCreate(customer_id=1, request_key="idem-key-1", items=[]), request, manager, session
             )
             second = await sample_router.create_sample(
                 SampleCreate(customer_id=1, request_key="idem-key-1"), request, manager, session
@@ -63,6 +63,7 @@ def test_manual_sample_create_same_request_key_is_idempotent():
             return first, second
 
         first, second = asyncio.run(_run())
+        assert first["data"]["items"] == []
         assert first["data"]["id"] == second["data"]["id"]
         assert raw.scalar(select(func.count()).select_from(SampleRequest)) == 1
     engine.dispose()

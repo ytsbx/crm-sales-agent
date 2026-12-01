@@ -367,7 +367,7 @@ export default function QuoteListPage() {
             </span>
             <div>
               新建报价
-              <div className="modal-subtitle">选一个商机，先生成内部报价草稿</div>
+              <div className="modal-subtitle">选择商机，带入已登记的需求商品</div>
             </div>
           </div>
         }
@@ -386,7 +386,7 @@ export default function QuoteListPage() {
         /* 没选商机时按钮是灰的，并且把「缺什么」写在按钮上方常驻一行 ——
            原来只在点了以后弹 Toast，主人定的规矩是禁用控件要当场说明原因。 */
         okButtonProps={{ disabled: !canViewOpportunities || !selectedOpportunity }}
-        okText="生成报价单"
+        okText="新建报价"
       >
         <div className="form-cards">
           <section className="form-card">
@@ -439,7 +439,7 @@ export default function QuoteListPage() {
               {canViewOpportunities && !selectedOpportunity && (
                 <div className="full">
                   <p className="workflow-guide" style={{ margin: 0 }}>
-                    先在上面选一个商机，「生成报价单」才可用。
+                    先在上面选一个商机，「新建报价」才可用。
                   </p>
                 </div>
               )}

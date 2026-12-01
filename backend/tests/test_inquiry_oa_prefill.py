@@ -97,7 +97,10 @@ def test_unavailable_oa_still_shows_the_same_sales_fields(monkeypatch):
     data = asyncio.run(routes.inquiry_submission_options(7, user=Obj(id=1), session=session))['data']
     assert data['configured'] is False
     assert data['prefill']['applicant_name'] == '提报同事'
-    assert [field['id'] for field in data['template_fields']][:4] == [
+    # 同序模板开头有一条只读的「特别注意」说明（`description`，不给用户填），
+    # 比"字段顺序"要看的是**可填字段**的顺序，所以把说明条排除掉再比。
+    fillable_ids = [f['id'] for f in data['template_fields'] if f.get('type') != 'description']
+    assert fillable_ids[:4] == [
         'reporter', 'product_name', 'report_department', 'quoter',
     ]
     assert {field['id'] for field in data['fields']} >= {

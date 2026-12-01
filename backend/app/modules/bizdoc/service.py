@@ -1155,12 +1155,12 @@ async def generate_quote_doc(
 ) -> BizDoc:
     """从报价版本生成一份对客 Excel 报价单（不动报价单与版本）。
 
-    §8.14 复审（第三轮）修的"文件入口没接校验"：发送入口挡了主数据未确认，
+    §8.14 复审（第三轮）修的"文件入口没接校验"：发送入口拦截缺少商品资料的报价，
     文件入口没挡 —— 同一张发不出去的报价，却能生成并归档一份
     `status=active`/「有效」的对客 Excel，用户直接就能拿出去。
 
     现在生成前执行**同一份**判据（`quote_service.master_confirmation_problems`：
-    回查明细引用的那一版主数据快照里有没有名称/规格/单位）。不达标时：
+    检查报价明细快照上的名称和单位）。不达标时：
 
     - **不拒绝**（内部草稿准备本来就该允许）；
     - 落成**草稿**（`allow_draft=True` → `status=draft`、标题带【草稿】、
@@ -1207,11 +1207,11 @@ async def generate_quote_doc(
             }.get(version_row.approval_status or "", version_row.approval_status or "未知")
             + "）"
         )
-    master_problems = await quote_service.master_confirmation_problems(
+    master_problems = [] if version_row.sent_at is not None else await quote_service.master_confirmation_problems(
         session, version_id=quote_version_id
     )
     if master_problems:
-        reasons.append("主数据未确认：" + "；".join(master_problems))
+        reasons.append("商品资料不完整：" + "；".join(master_problems))
     charges = await quote_service.version_charges(session, quote_version_id)
     freight_reason = quote_service.quote_freight_unconfirmed_reason(charges)
     if freight_reason:

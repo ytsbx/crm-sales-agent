@@ -19,13 +19,10 @@ async def test_internal_legacy_fixture_does_not_reenable_public_template_generat
 
 
 @pytest.mark.anyio
-async def test_uploaded_contract_still_requires_origin_and_title(monkeypatch):
+async def test_uploaded_contract_requires_title_even_without_origin(monkeypatch):
     create = AsyncMock()
     monkeypatch.setattr(router, 'create_document_record', create)
     payload = DocumentCreate(customer_id=1, source_type='customer_drafted', original_file_id=2)
-    with pytest.raises(AppError, match='合同来源'):
-        await router.generate_document(payload, None, None, None)
-    payload.contract_origin = 'company'
     with pytest.raises(AppError, match='合同名称'):
         await router.generate_document(payload, None, None, None)
     create.assert_not_awaited()

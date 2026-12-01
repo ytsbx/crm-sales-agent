@@ -148,25 +148,23 @@ def main() -> int:
     check_true("夹具：报价明细建出来了", iid > 0, f"明细={iid}")
     check("生成时没有可引用的已确认版本（复现断层）",
           db(f"select coalesce(master_version_no::text,'NULL') from quote_items where id={iid}"), "NULL")
-    check_true("黄条出现", bool(_warnings(admin, vid)), str(_warnings(admin, vid))[:60])
+    check("已保存的商品资料可直接用于报价", _warnings(admin, vid), [])
 
-    print("\n=== ① 去产品中心确认后：能接上、黄条消失 ===")
-    call("POST", f"/sku-master/skus/{sku}/confirm-local", admin, {"sku_id": sku})
+    print("\n=== ① 更新已保存的商品资料 ===")
+    call("PATCH", f"/skus/{sku}", admin, {"specification": "300×400"})
     _, res = call("POST", f"/quote-versions/{vid}/link-master", admin, {})
     d = res.get("data") or {}
     check_true("接入成功", res.get("code") == 0, f"code={res.get('code')}")
     check("接上了 1 条", d.get("linked"), 1)
     check("没有缺确认的", d.get("missing_count"), 0)
-    check_true("明细钉上了版本号",
-               db(f"select coalesce(master_version_no::text,'NULL') from quote_items where id={iid}") != "NULL",
-               db(f"select coalesce(master_version_no::text,'NULL') from quote_items where id={iid}"))
+    check("刷新使用已保存的规格", db(f"select spec_snapshot from quote_items where id={iid}"), "300×400")
     check("黄条消失", _warnings(admin, vid), [])
 
     print("\n=== ② 关键：**查不到价**时也能接上（断层就在这里）===")
     # 停用价格规则 → 重新核价会跳过这条明细；接主数据不该被它挡住
     rid = db(f"select id from price_rules where sku_id={sku} order by id desc limit 1")
     call("PATCH", f"/price-rules/{rid}", admin, {"status": "disabled"})
-    db(f"update quote_items set master_version_no=null where id={iid}")
+    db(f"update quote_items set unit_snapshot=null where id={iid}")
     check_true("先把黄条造回来", bool(_warnings(admin, vid)), str(_warnings(admin, vid))[:50])
     _, res = call("POST", f"/quote-versions/{vid}/price-refresh", admin, {})
     d = res.get("data") or {}
@@ -183,7 +181,7 @@ def main() -> int:
         f"select coalesce(quoted_price::text,'-')||'|'||coalesce(cost_snapshot::text,'-')"
         f"||'|'||coalesce(profit_snapshot::text,'-') from quote_items where id={iid}"
     )
-    db(f"update quote_items set master_version_no=null where id={iid}")
+    db(f"update quote_items set unit_snapshot=null where id={iid}")
     _, res = call("POST", f"/quote-versions/{vid}/link-master", admin, {})
     after = db(
         f"select coalesce(quoted_price::text,'-')||'|'||coalesce(cost_snapshot::text,'-')"
@@ -197,13 +195,14 @@ def main() -> int:
          {"sku_id": sku2, "min_qty": 0, "standard_price": 120, "guide_price": 110,
           "minimum_price": 90, "effective_from": "2026-01-01"})
     _q2, vid2, iid2 = _make_quote(admin, sku2)
+    db(f"update skus set unit=null where id={sku2}")
     _, res = call("POST", f"/quote-versions/{vid2}/link-master", admin, {})
     d = res.get("data") or {}
     check("一条也没接上", d.get("linked"), 0)
     check("明确报了缺几条", d.get("missing_count"), 1)
     check_true("且列出缺哪些字段（**只有对客三字段**，不是全部 13 个）",
                sorted((d.get("missing") or [{}])[0].get("missing_labels") or [])
-               == ["单位", "名称", "规格"],
+               == ["单位"],
                str((d.get("missing") or [{}])[0].get("missing_labels")))
     check_true("文案指路去产品中心",
                "产品中心" in str(d.get("message")), str(d.get("message"))[:60])

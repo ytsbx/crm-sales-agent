@@ -78,6 +78,22 @@ async def test_edit_other_fields_keeps_existing_company_code(sku_db):
     assert stored.sku_code == "OLD" and stored.name == "新名称"
 
 
+@pytest.mark.parametrize("unit", [None, "", "   "])
+@pytest.mark.parametrize("schema", [SkuCreate, SkuStandaloneCreate, SkuUpdate])
+def test_sku_rejects_blank_unit(schema, unit):
+    extra = {"product_id": 1} if schema is SkuStandaloneCreate else {}
+    with pytest.raises(ValueError, match="SKU 单位不能为空"):
+        schema(unit=unit, **extra)
+
+
+def test_sku_unit_defaults_to_piece_but_patch_can_leave_it_unchanged():
+    new_sku = SkuCreate()
+    assert new_sku.unit == "件"
+    assert new_sku.name is None
+    assert SkuUpdate(name=None).model_dump(exclude_unset=True) == {"name": None}
+    assert SkuUpdate(unit=" 箱 ").model_dump(exclude_unset=True) == {"unit": "箱"}
+
+
 def test_auto_code_does_not_bypass_existing_field_validation():
     for data in ({"name": "x" * 201}, {"specification": "x" * 201}, {"weight": -1}, {"sku_code": "x" * 65}):
         with pytest.raises(ValueError): SkuCreate(**data)

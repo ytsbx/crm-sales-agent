@@ -12,7 +12,7 @@ from app.core.errors import AppError, ErrorCode
 from app.modules.customer import service as customer_service
 from app.modules.customer.model import Contact, Customer
 from app.modules.followup.model import FollowUp
-from app.modules.followup.schema import FollowUpCreate, EXEMPTION_LABELS
+from app.modules.followup.schema import FollowUpCreate
 from app.modules.followup.visibility import get_visible_followup
 from app.modules.lead.model import Lead
 from app.modules.opportunity.model import Opportunity

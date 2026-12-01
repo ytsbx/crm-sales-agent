@@ -39,7 +39,6 @@ import {
   addSampleItem,
   applySampleShipApproval,
   confirmSample,
-  createSample,
   deleteSample,
   feedbackSample,
   getSample,
@@ -194,9 +193,9 @@ function SampleProductName({ item, skuChoices, scope, enabled, onChange }: {
     onChange({ sku_id: undefined, inquiry_id: undefined, item_name: name })
   }
   return <AutoComplete
-    style={{ flex: 1 }}
+    style={{ flex: 1, width: '100%' }}
     aria-label="产品名称"
-    placeholder="产品名称：能搜到就选，搜不到就直接打字"
+    placeholder="搜索产品或定制需求，未建档可直接填写名称"
     value={text}
     data={choices}
     showClear
@@ -347,7 +346,7 @@ function sampleNextStep(row: SampleRequestRow) {
       ? { hint: '打开同序 OA 进度确认当前审批阶段。审批通过后，再登记制作完成。', action: 'oa', label: '查看 OA 进度' }
       : { hint: oa?.requires_self_oa
           ? '这个修订版需要单独审批。补齐本版打样资料后，提交同序 OA。'
-          : '还没提交审批。补齐资料后，单独发起审批，或选择本单的原询价审批继续办理。',
+          : '还没提交打样审批。请填写资料并提交同序 OA。',
         action: 'oa', label: '填写或提交 OA 申请' }
   }
   if (row.status === 'rejected') return {
@@ -408,8 +407,7 @@ export default function SampleListPage() {
     customer_id?: number
     owner_id?: number
     remark: string
-    items: ItemDraft[]
-  }>({ remark: '', items: [{ quantity: '1' }] })
+  }>({ remark: '' })
   const selectedOpportunityQuery = useQuery({
     queryKey: ['opportunity', form.opportunity_id],
     queryFn: () => getOpportunity(form.opportunity_id!),
@@ -419,7 +417,7 @@ export default function SampleListPage() {
   useEffect(() => {
     if (!createOpportunityId || !createOpportunityQuery.data || !canManage) return
     setForm({ opportunity_id: createOpportunityId, customer_id: createOpportunityQuery.data.customer_id,
-      remark: '', items: [{ quantity: '1' }] })
+      remark: '' })
     setCreateVisible(true)
     const next = new URLSearchParams(searchParams)
     next.delete('create_opportunity_id')
@@ -585,29 +583,22 @@ export default function SampleListPage() {
     onError,
   })
 
-  const createMutation = useMutation({
-    mutationFn: () => {
-      if (!form.items.length || form.items.some((item) => !draftReady(item))) {
-        throw new Error('请填写每一行的产品名称')
-      }
-      return createSample({
-        use_dingtalk: true,
-        opportunity_id: form.opportunity_id ?? null,
-        customer_id: form.customer_id ?? null,
-        owner_id: form.owner_id,
-        remark: form.remark.trim() || null,
-        items: form.items.map(draftPayload),
-      })
-    },
-    onSuccess: (created) => {
-      Toast.success('打样草稿已创建，请选择同序 OA 流程并补充申请资料')
-      setOaTarget(created)
-      setCreateVisible(false)
-      setForm({ remark: '', items: [{ quantity: '1' }] })
-      void refresh()
-    },
-    onError,
-  })
+  const closeCreateSample = () => {
+    setCreateVisible(false)
+    setForm({ remark: '' })
+    void refresh()
+  }
+
+  const buildSamplePayload = () => {
+    if (!form.opportunity_id && !form.customer_id) throw new Error('请选择商机或客户')
+    return {
+      use_dingtalk: true,
+      opportunity_id: form.opportunity_id ?? null,
+      customer_id: form.customer_id ?? null,
+      owner_id: form.owner_id,
+      remark: form.remark.trim() || null,
+    }
+  }
 
   const transferOptions = useQuery({
     queryKey: ['sample-transfer-options', detailId, transferKeyword],
@@ -1264,150 +1255,79 @@ export default function SampleListPage() {
         </div>
       </Modal>
 
-      {/* 新建申请 */}
-      <Modal
-        title={
-          <div className="modal-head">
-            <span className="modal-head-icon" aria-hidden>
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M9 3h6" />
-                <path d="M10 3v5l-5 9a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-9V3" />
-                <path d="M7.5 14h9" />
-              </svg>
-            </span>
-            <div>
-              新建样品申请
-              <div className="modal-subtitle">先选商机或客户，再填要打样的产品和数量</div>
-            </div>
-          </div>
-        }
-        visible={createVisible}
-        onCancel={() => setCreateVisible(false)}
-        onOk={() => createMutation.mutate()}
-        confirmLoading={createMutation.isPending}
-        okText="保存草稿并填写同序 OA 申请"
-        width={560}
-      >
-        <div className="form-cards">
-          <section className="form-card">
-            <div className="form-card-title">给谁打样</div>
-            <div className="form-card-grid is-single">
-          <div className="full">
-            <div className="form-field-label">关联商机</div>
-            <RecordSearchSelect
-              key={String(createVisible)}
-              scope="sample-opportunity"
-              enabled={createVisible}
-              placeholder="按商机名称、客户名称或商机编号搜索"
-              value={form.opportunity_id}
-              fallbackLabel={selectedOpportunityQuery.data?.title}
-              list={(input) => listOpportunities({ ...input, status: 'open', search_customer_name: true })}
-              lookup={async (id) => {
-                const row = await getOpportunity(id)
-                return row.status === 'open' ? row : undefined
-              }}
-              labelOf={(row) => row.customer_name ? `${row.title} · ${row.customer_name}` : row.title}
-              onChange={(row) => setForm({ ...form, opportunity_id: row?.id, customer_id: row?.customer_id ?? form.customer_id })}
-            />
-          </div>
-          <div>
-            <div className="form-field-label">客户（不选商机时必填）</div>
-            <RecordSearchSelect
-              key={String(createVisible)}
-              scope="sample-customer"
-              enabled={createVisible}
-              placeholder="按客户名称或编号搜索"
-              value={form.customer_id}
-              disabled={Boolean(form.opportunity_id)}
-              fallbackLabel={selectedOpportunityQuery.data?.customer_name ?? selectedCustomerQuery.data?.name
-                ?? (form.customer_id ? `客户编号 ${form.customer_id}` : undefined)}
-              list={listCustomers}
-              lookup={getCustomer}
-              labelOf={(customer) => customer.name}
-              onChange={(customer) => setForm({ ...form, customer_id: customer?.id })}
-            />
-          </div>
-          <div>
-            <div className="form-field-label">负责人</div>
-            <UserSearchSelect
-              queryScope="sample-owner"
-              enabled={createVisible}
-              placeholder="默认自己，可搜索同事"
-              value={form.owner_id}
-              onChange={(value) => setForm({ ...form, owner_id: value })}
-              style={{ width: '100%' }}
-            />
-          </div>
-            </div>
-          </section>
-
-          <section className="form-card">
-            <div className="form-card-title">打什么</div>
-            <div className="form-card-grid is-single">
-          <div className="full">
-            <div className="form-field-label">样品明细（产品名称 *，打样数量 *）</div>
-            {form.items.map((item, index) => (
-              <div key={index} style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
-                {/* **一个框**（2026-10-16 主人：「我不明白为什么还要选择这个」）：
-                    申请单原件上就一格「产品名称」，没有"现货还是定制"这个区分 ——
-                    那个模式下拉是我们在把自己的数据结构推给业务员。
-                    现在：能搜到产品库里的就选（仍关联 SKU）；搜不到就**直接打名字**
-                    （当新品，后端有一条"只有名字"的路径，打完样才可能建档）。 */}
-                <SampleProductName
-                  item={item}
-                  skuChoices={skuOptions}
-                  scope={`sample-create-${index}`}
+      {createVisible && <SampleDingTalkModal
+        onClose={closeCreateSample}
+        creation={{
+          title: '新建打样申请',
+          buildPayload: buildSamplePayload,
+          onSaved: closeCreateSample,
+          children: (
+        <>
+          <section className="sample-request-section" aria-labelledby="sample-request-customer">
+            <h3 id="sample-request-customer" className="oa-form-section-title">客户与商机</h3>
+            <div className="sample-request-grid">
+              <div className="sample-request-wide">
+                <FormLabel>关联商机</FormLabel>
+                <RecordSearchSelect
+                  key={String(createVisible)}
+                  scope="sample-opportunity"
                   enabled={createVisible}
-                  onChange={(fields) => setForm((current) => ({
-                    ...current,
-                    items: current.items.map((row, rowIndex) => rowIndex === index ? { ...row, ...fields } : row),
-                  }))}
-                />
-                <Input
-                  style={{ width: 96 }}
-                  placeholder="打样数量"
-                  value={item.quantity}
-                  onChange={(value) => {
-                    const items = [...form.items]
-                    items[index] = { ...items[index], quantity: value }
-                    setForm({ ...form, items })
+                  placeholder="按商机名称、客户名称或商机编号搜索"
+                  value={form.opportunity_id}
+                  fallbackLabel={selectedOpportunityQuery.data?.title}
+                  list={(input) => listOpportunities({ ...input, status: 'open', search_customer_name: true })}
+                  lookup={async (id) => {
+                    const row = await getOpportunity(id)
+                    return row.status === 'open' ? row : undefined
                   }}
+                  labelOf={(row) => row.customer_name ? `${row.title} · ${row.customer_name}` : row.title}
+                  onChange={(row) => setForm({ ...form, opportunity_id: row?.id, customer_id: row?.customer_id ?? form.customer_id })}
                 />
-                {form.items.length > 1 && (
-                  <Button
-                    theme="borderless"
-                    type="danger"
-                    onClick={() =>
-                      setForm({ ...form, items: form.items.filter((_, i) => i !== index) })
-                    }
-                  >
-                    删除
-                  </Button>
-                )}
               </div>
-            ))}
-            <Button
-              theme="borderless"
-              onClick={() =>
-                setForm({ ...form, items: [...form.items, { quantity: '1' }] })
-              }
-            >
-              + 添加一行
-            </Button>
-          </div>
-
-          <div className="full">
-            <div className="form-field-label">备注</div>
-            <TextArea
-              value={form.remark}
-              onChange={(value) => setForm({ ...form, remark: value })}
-              rows={2}
-            />
-          </div>
+              <div>
+                <FormLabel required={!form.opportunity_id}>客户</FormLabel>
+                <RecordSearchSelect
+                  key={String(createVisible)}
+                  scope="sample-customer"
+                  enabled={createVisible}
+                  placeholder="按客户名称或编号搜索"
+                  value={form.customer_id}
+                  disabled={Boolean(form.opportunity_id)}
+                  fallbackLabel={selectedOpportunityQuery.data?.customer_name ?? selectedCustomerQuery.data?.name
+                    ?? (form.customer_id ? `客户编号 ${form.customer_id}` : undefined)}
+                  list={listCustomers}
+                  lookup={getCustomer}
+                  labelOf={(customer) => customer.name}
+                  onChange={(customer) => setForm({ ...form, customer_id: customer?.id })}
+                />
+              </div>
+              <div>
+                <FormLabel>负责人</FormLabel>
+                <UserSearchSelect
+                  queryScope="sample-owner"
+                  enabled={createVisible}
+                  placeholder="默认自己，可搜索同事"
+                  value={form.owner_id}
+                  onChange={(value) => setForm({ ...form, owner_id: value })}
+                  style={{ width: '100%' }}
+                />
+              </div>
+              <div className="sample-request-wide">
+                <FormLabel>CRM 备注</FormLabel>
+                <TextArea
+                  aria-label="CRM 备注"
+                  placeholder="填写仅在 CRM 记录的补充信息"
+                  value={form.remark}
+                  onChange={(value) => setForm({ ...form, remark: value })}
+                  rows={2}
+                />
+              </div>
             </div>
           </section>
-        </div>
-      </Modal>
+        </>
+          ),
+        }}
+      />}
 
       {/* 详情与流转 */}
       <Modal
@@ -1654,8 +1574,6 @@ export default function SampleListPage() {
               )}
               {canUpdateSample && !['shipped', 'signed'].includes(detail.status) && (
                 <div className="sample-add-item">
-                  {/* 追加明细同样只用**一个框**（与上面新建时一致，
-                      2026-10-16 主人：「我不明白为什么还要选择这个」） */}
                   <SampleProductName
                     item={newItem}
                     skuChoices={skuOptions}
@@ -1675,7 +1593,7 @@ export default function SampleListPage() {
                     loading={addItemMutation.isPending}
                     onClick={() => addItemMutation.mutate()}
                   >
-                    添加
+                    添加样品
                   </GuardedButton>
                 </div>
               )}

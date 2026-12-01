@@ -5,6 +5,7 @@ import { Button, Input, Popconfirm, Table, Toast } from '@douyinfe/semi-ui'
 import PageHeader from '../../shared/components/PageHeader'
 import SectionCard from '../../shared/components/SectionCard'
 import HelpTip from '../../shared/components/HelpTip'
+import GuardedButton from '../../shared/components/GuardedButton'
 import { formatBeijingTime } from '../../shared/beijing-time'
 import { showDownloadResult } from '../../shared/download-feedback'
 import { downloadFile, uploadFile } from '../../shared/api/file'
@@ -124,14 +125,23 @@ export default function LibraryPage() {
                   }}
                 />
               </div>
-              <Button
+              <GuardedButton
                 type="primary"
+                action="上传资料"
                 loading={saveMutation.isPending}
                 disabled={!title.trim() || !file || saveMutation.isPending}
+                blockedReasons={
+                  !title.trim()
+                    ? ['请先填写资料名称（选文件后会自动带出，可再改）。']
+                    : !file
+                      ? ['请先点「选择文件」挑一份要上传的资料。']
+                      : []
+                }
+                hintBelow
                 onClick={() => saveMutation.mutate()}
               >
                 上传资料
-              </Button>
+              </GuardedButton>
             </div>
           ) : (
             <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
