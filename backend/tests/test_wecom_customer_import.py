@@ -120,6 +120,33 @@ def test_no_bound_follower_still_holds(users,followers,reason):
     assert held=={1: reason}
 
 
+def test_personal_same_name_existing_customer_gets_specific_reason():
+    from app.modules.wecom.customer_import import HOLD_SAME_NAME_PERSONAL
+
+    result, groups, held, _ = _plan(
+        snapshot([row(1, name='飞')], customers=[company(1, name='飞', kind='个人')]),
+        'hold',
+    )
+    assert result['held_contacts'] == 1 and result['import_contacts'] == 0
+    assert groups == []
+    assert held == {1: HOLD_SAME_NAME_PERSONAL}
+
+
+def test_multiple_personal_same_name_customers_are_not_called_duplicate():
+    from app.modules.wecom.customer_import import HOLD_SAME_NAME_MULTIPLE
+
+    result, groups, held, _ = _plan(
+        snapshot(
+            [row(1, name='飞')],
+            customers=[company(1, name='飞', kind='个人'), company(2, name='飞', kind='个人')],
+        ),
+        'hold',
+    )
+    assert result['held_contacts'] == 1 and result['import_contacts'] == 0
+    assert groups == []
+    assert held == {1: HOLD_SAME_NAME_MULTIPLE}
+
+
 def test_multiple_bound_followers_import_as_followers_not_held():
     result,groups,held,_=_plan(
         snapshot([row()], users=[user(),user(2,'staff-2')],

@@ -856,13 +856,44 @@ async def unbound_candidates(session: AsyncSession, contact_id: int, *, user: Cu
     if row is None:
         raise AppError(ErrorCode.NOT_FOUND, "企业微信联系人不存在", 404)
 
+    owner_ids = await scoped_owner_ids(session, user)
     matches = await find_duplicate_customers(
         session,
         company_name=row.corp_name or row.name,
         customer_type="企业" if row.corp_name else "个人",
         mobile=None,
-        owner_ids=await scoped_owner_ids(session, user),
+        owner_ids=owner_ids,
     )
+    # 个人微信只有昵称，姓名完全一致也不够自动判重（similarity_score 会把
+    # “只有姓名”的个人匹配压回 0）。但左侧已经提示“已有同名个人客户”，
+    # 右侧不能又说“没找到候选”——把精确同名的个人客户单独列出来，只作为
+    # 人工确认候选，不自动关联。
+    if not (row.corp_name or '').strip() and (row.name or '').strip():
+        name = row.name.strip()
+        stmt = select(Customer).where(
+            Customer.deleted_at.is_(None),
+            Customer.status == 'active',
+            Customer.pool_status != 'public',
+            Customer.customer_type == '个人',
+            func.lower(func.trim(Customer.name)) == name.casefold(),
+        )
+        if owner_ids is not None:
+            stmt = stmt.where(customer_scope_clause_from(owner_ids))
+        exact_rows = (await session.execute(stmt.order_by(Customer.id).limit(5))).scalars().all()
+        existing_ids = {item['id'] for item in matches}
+        for customer in exact_rows:
+            if customer.id in existing_ids:
+                continue
+            matches.append({
+                'id': customer.id,
+                'name': customer.name,
+                'level': customer.level,
+                'region': customer.region,
+                'owner_id': None,
+                'pool_status': customer.pool_status,
+                'score': 0,
+                'reasons': ['客户姓名一致，需人工确认'],
+            })
     return {
         "contact": {
             "id": row.id,
