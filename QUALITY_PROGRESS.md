@@ -1,3 +1,10 @@
+## 2026-12-01 生产 logo 破图（已恢复）
+
+- 主人截图反馈生产页面左上角 logo 变成浏览器破图占位。确认资源地址是 `/tianchu-logo.svg`，被侧栏 `AppLayout.tsx` 与登录页 `LoginPage.tsx` 共用。
+- 根因：生产源码 `frontend/public/` 只有 `favicon.svg`、`icons.svg`，缺 `tianchu-logo.svg`；AI 排版发布时用生产源码重新构建，`dist/` 自然没有 logo，随后 `rsync -a --delete dist/ web-dist/` 把旧 `web-dist/tianchu-logo.svg` 一并删掉。Nginx 对该路径走 SPA 回退，返回 `index.html`（HTTP 200、`content-type: text/html`），浏览器按图片解码失败，所以显示破图，不是 404。
+- 修复：把本地 `frontend/public/tianchu-logo.svg` 补回生产同路径，并同步一份到 `web-dist/tianchu-logo.svg`；`curl -I https://crm.mandla.cn/tianchu-logo.svg` 已返回 `200 image/svg+xml`、282 bytes，页面 `img.sider-logo` 的 `naturalWidth` 已正常。
+- 教训：生产前端源码缺 `public/` 资源时，构建不会报错，但 `rsync --delete` 会静默删掉线上旧静态文件。以后前端发布前必须核对 `public/` 与 `web-dist/` 的静态资源清单，不能只看 `dist/assets`。
+
 ## 2026-12-01 跟进关系同步并发从 12 调到 30（已生产实测 81.5 秒）
 
 - 主人问「为什么只 12 并发，20/30/100 行不行」。先在生产做只读压测，不写库：300 个联系人时 12 路 10.21 秒、16 路 7.04 秒、20 路 5.56 秒、30 路 4.74 秒、100 路 2.75 秒，均无 45009；100 路 p50 从 0.35 秒升到 0.62 秒，已出现明显排队。
