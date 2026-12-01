@@ -876,10 +876,11 @@ def main():
         # not_submitted 状态直接发送 → 业务码 40002（HTTP 422，A12 修复的核心场景）
         record('A12', '未通过审批的版本不能发送', res['code'] == 40002, res.get('message'))
 
-        # ---------------- A17 未确认的主数据不能正式发送（§8.14）----------------
-        # 口径（2026-10-07 确认）：草稿随便建、**正式发送时必须过**。
-        # 先把它测掉，再补确认 —— 后面的成交流程才发得出去。
-        print('== A17 未确认的主数据不能正式发送 ==')
+        # ---------------- A17 明细资料完整即可正式发送（口径 B 案）----------------
+        # 口径（2026-12-01 主人拍板 B 案）：不再要求"SKU 主数据经人工确认"，只要求
+        # **已存明细快照**的商品名/单位不为空。缺字段被拦的负向对照在
+        # backend/tests/test_quote_cost_gate.py 里覆盖；这里验正向：能发出去、能出 PDF。
+        print('== A17 未做人工确认也能正式发送（快照资料完整）==')
         _, res = call('POST', '/quotes', token=zhangsan, body={
             'customer_id': customers['A'], 'opportunity_id': opp_a05,
         })
@@ -889,9 +890,12 @@ def main():
              body=[{'sku_id': sku_id, 'quantity': 1, 'quoted_price': 85}])
         confirm_freight_before_submit(call, zhangsan, vid17)
         call('POST', f'/quote-versions/{vid17}/submit-approval', token=zhangsan, body={})
+        _, items17 = call('GET', f'/quote-versions/{vid17}/items', token=zhangsan)
+        first17 = (items17.get('data') or [{}])[0]
+        record('A17', '明细快照带出商品名（资料完整即可发）',
+               bool(first17.get('sku_name')), f"name={first17.get('sku_name')!r}")
         _, res = call('POST', f'/quote-versions/{vid17}/mark-sent', token=zhangsan, body={})
-        record('A17', '未确认主数据：草稿可建，正式发送被拦',
-               res.get('code') == 40002 and '主数据' in (res.get('message') or ''),
+        record('A17', '未做人工确认也能正式发送', res.get('code') == 0,
                f"code={res.get('code')} {res.get('message')}")
 
         # 补上确认（模拟产品岗做完主数据确认）：下面 A13 才能正常走完成交流程。

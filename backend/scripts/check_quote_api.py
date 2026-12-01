@@ -27,7 +27,6 @@
 import asyncio
 import json
 import sys
-import time
 import urllib.error
 import urllib.request
 from _test_support import confirm_freight_before_submit, require_api_base, require_isolated_db
@@ -179,58 +178,6 @@ async def clean():
         await s.commit()
 
 
-def assert_master_data_unconfirmed(sku_ids):
-    """前提自检：本套件要有**未确认主数据**的 SKU 才能验 §8.14 的提示（2026-10-09 补）。
-
-    这条断言从前**静默依赖库的初始状态**：它假设演示 SKU 的主数据还没确认过。
-    但 `scripts/confirm_sku_master.py` 与 `check_master_confirmed_empty_value.py`
-    都会确认它 —— 谁先跑，后面这个套件就失败，而报错只是"提示里没有'主数据提醒'"，
-    完全看不出是**库的状态被人改过**（我本人就在本会话踩了两次，排查了很久）。
-
-    所以把它变成**明确的前置条件**：一个未确认的 SKU 都没有时，直接说清原因与解法
-    （换一次性库），而不是让一条业务断言莫名其妙地红。
-    """
-    import threading
-
-    from app.core.config import settings
-
-    result: dict = {}
-
-    def _worker():
-        # 开**独立线程 + 独立事件循环**：`main()` 是同步的但外层已在事件循环里，
-        # 直接 asyncio.run 会报 "cannot be called from a running event loop"
-        # （本文件末尾的并发断言也是这么绕的）。
-        async def _inner():
-            import asyncpg
-
-            conn = await asyncpg.connect(settings.database_url.replace('+asyncpg', ''))
-            try:
-                result['fresh'] = await conn.fetchval(
-                    "select count(*) from skus s where s.id = any($1::bigint[]) "
-                    "and not exists (select 1 from sku_field_authorities a "
-                    "                where a.sku_id = s.id and a.status = 'confirmed')",
-                    list(sku_ids),
-                )
-            finally:
-                await conn.close()
-
-        asyncio.run(_inner())
-
-    t = threading.Thread(target=_worker)
-    t.start()
-    t.join()
-    fresh = result.get('fresh', 0)
-    if not fresh:
-        raise SystemExit(
-            "前提不满足：用来验 §8.14 的演示 SKU 主数据**全部已确认**，"
-            "「未确认时不阻断但提示」这条断言无从验证。\n"
-            "  原因通常是本库先跑过 confirm_sku_master.py / "
-            "check_master_confirmed_empty_value.py（它们会确认主数据）。\n"
-            "  解法：换一个全新的一次性库（migrate + seed）再跑本套件。"
-        )
-    return fresh
-
-
 def main():
     admin = login('admin', 'admin123')
     zhangsan = login('zhangsan', '123456')
@@ -239,8 +186,8 @@ def main():
 
     status, res = call('GET', '/pricing/sku-options', token=admin)
     skus = [row['id'] for row in res['data'][:3]]
-    # 前提自检：至少有一个未确认主数据的 SKU，否则下面 §8.14 那条断言必然假失败
-    assert_master_data_unconfirmed(skus)
+    # 口径（2026-12-01 主人拍板 B 案）：正式发送只要求**已存明细快照**的商品名/单位完整，
+    # 不再要求"主数据经人工确认"。原来那条"必须有未确认 SKU"的前提自检随之作废。
 
     def quick_opp(token, customer_id, title):
         """D8：报价必须挂商机——用例报价前先造一条快捷商机。"""
@@ -264,11 +211,13 @@ def main():
         body=[{'sku_id': skus[0], 'quantity': 100, 'quoted_price': 100}],
     )
     check('写明细', res.get('code'), 0)
-    # §8.14：字段权威还没拍板时**不阻断**报价，但要如实提示"这批明细的主数据未确认"
-    check_true(
-        '主数据未确认时明确提示（不阻断）',
-        '主数据提醒' in (res.get('message') or ''),
-    )
+    # 口径（B 案）：明细落库时把产品中心当前的商品名/单位写进快照，资料完整即可报价，
+    # 不再回一句"主数据未确认"的提醒。原来断言的是那句提醒，现在断言快照本身带得出字段。
+    status, items_now = call('GET', f'/quote-versions/{version_id}/items', token=admin)
+    first = (items_now.get('data') or [{}])[0]
+    # 明细接口只回 sku_name（单位没在响应里），所以这里验"商品名落进了快照"；
+    # 缺商品名/单位会被闸门拦下的负向用例在 backend/tests/test_quote_cost_gate.py。
+    check_true('明细快照带出商品名', bool(first.get('sku_name')), str(first)[:160])
 
     print()
     print('=== 1. 明细与费用列表 ===')
@@ -562,17 +511,18 @@ def main():
         '未审批版本 POST 没有返回 PDF', not res.get('_ctype', '').startswith('application/pdf'), str(res.get('_ctype'))
     )
 
-    # 审批不能代替主数据和实际运费确认；此夹具尚未确认，两个出口均须拒绝。
-    # 已确认版本的正向对照在 check_audit_risk_repairs 中覆盖。
+    # 口径（B 案，2026-12-01 主人拍板）：主数据不再要求"人工确认"，只看已存明细快照的
+    # 商品名/单位是否完整。此夹具审批通过、明细资料完整 → 两个出口都应放行并返回正式件。
+    # 缺字段被拦的负向对照在 backend/tests/test_quote_cost_gate.py（缺单位用例）里覆盖。
     status, res = call('GET', f'/quote-versions/{version_id}/pdf', token=admin)
-    check('已审批但未确认主数据 GET pdf 被拒', status, 422)
+    check('已审批且明细资料完整 GET pdf 放行', status, 200)
     check_true(
-        '未确认版本没有返回正式 PDF', not res.get('_ctype', '').startswith('application/pdf'), str(res.get('_ctype'))
+        '返回的是正式 PDF', str(res.get('_ctype', '')).startswith('application/pdf'), str(res.get('_ctype'))
     )
     status, res = call('POST', f'/quote-versions/{version_id}/generate-pdf', token=admin)
-    check('已审批但未确认主数据 POST generate-pdf 被拒', status, 422)
+    check('已审批且明细资料完整 POST generate-pdf 放行', status, 200)
     check_true(
-        '别名同样没有返回正式 PDF', not res.get('_ctype', '').startswith('application/pdf'), str(res.get('_ctype'))
+        '别名返回的也是正式 PDF', str(res.get('_ctype', '')).startswith('application/pdf'), str(res.get('_ctype'))
     )
 
     print()

@@ -429,17 +429,14 @@ async def probe_excel_gates(session, owner_id, roles, user):
     await session.flush()
     doc2 = await bizdocs.generate_quote_doc(session, quote_version_id=version.id, user=user)
     await session.flush()
-    check("② 已审批但主数据未确认 → 状态", doc2.status, "draft")
-    check_true("② 原因点名主数据",
-               "主数据未确认" in (doc2.input_snapshot or {}).get("draft_reason", ""),
-               (doc2.input_snapshot or {}).get("draft_reason", "")[:90])
+    # 口径 B 案（2026-12-01 主人拍板）：主数据未确认**不再单独拦**文档，此时只剩运费这道闸门。
+    check("② 已审批、主数据未确认不再单独拦 → 仍因运费落草稿", doc2.status, "draft")
+    reason2 = (doc2.input_snapshot or {}).get("draft_reason", "")
+    check_true("② 原因点名运费，且不再提主数据", "运费" in reason2 and "主数据" not in reason2, reason2[:90])
 
-    await confirm_master(session, sku_id=sku.id, version=version, user_id=user.id)
-    doc3 = await bizdocs.generate_quote_doc(session, quote_version_id=version.id, user=user)
-    await session.flush()
-    check("③ 主数据齐了但运费未确认 → 状态", doc3.status, "draft")
-    reason3 = (doc3.input_snapshot or {}).get("draft_reason", "")
-    check_true("③ 原因点名运费", "运费" in reason3, reason3[:90])
+    # ③ 口径 B 案后与 ② 是同一道闸门（主数据不再需要"确认"这一步，缺字段在明细落库时
+    # 就写不进快照）；这里不再走 `link_master_only` —— 已审批版本本来就不可再编辑，
+    # 也无需把明细"接到某一版主数据"上。直接进入运费确认。
 
     # 运费确认（0 元也要显式确认）
     charge = (await session.execute(
@@ -449,8 +446,8 @@ async def probe_excel_gates(session, owner_id, roles, user):
     await session.flush()
     doc4 = await bizdocs.generate_quote_doc(session, quote_version_id=version.id, user=user)
     await session.flush()
-    check("④ 三道闸门全过 → 状态", doc4.status, "active")
-    check_true("④ 正式件标题没有【草稿】", not doc4.title.startswith("【草稿】"), doc4.title[:40])
+    check("③ 审批与运费都过了 → 状态", doc4.status, "active")
+    check_true("③ 正式件标题没有【草稿】", not doc4.title.startswith("【草稿】"), doc4.title[:40])
 
     # ⑧⑨ 用**真实生成的那份文件**回读：单价精度 + 无公式
     record = await session.get(FileRecord, doc4.file_id)
