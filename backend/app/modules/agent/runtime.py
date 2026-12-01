@@ -3,10 +3,12 @@
 import asyncio
 import json
 import logging
+from decimal import Decimal
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
 import anyio
+from fastapi.encoders import jsonable_encoder
 from sqlalchemy import inspect, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -92,6 +94,16 @@ SYSTEM_PROMPT = """你是公司销售 CRM 里的销售助手，服务对象是�
 - 向用户说明你做了什么时用中文描述（例如"我查了客户档案""我算了一下成本"），
   **不要把工具函数名（如 search_customers）直接抛给用户**；
 - 回答用中文，简洁、直接、可执行，不要说套话。
+
+排版纪律（界面按 Markdown 渲染，请让回答本身就好读）：
+- 先用一句话给结论，再展开依据；简单问题一两句话即可，不要为了排版硬凑分组。
+- 内容多时按业务分组，例如「**最紧急**」「**其他逾期**」「**建议先做**」；
+  分组名单独占一行并用 **加粗**，不要写成「**最紧急（逾期最久，且是 A 级客户）**」这种长标题。
+- 多个客户或事项用编号列表，一条一行；客户名、关键日期、金额用 **加粗** 突出，不要把三四个字段挤成一段。
+- 需要横向比较多个对象时用 Markdown 表格，表头用中文短名，不要超过四列。
+- 不要输出一级标题、代码块、接口字段名或工具函数名；引用数据时用业务语言说明来源。
+- 不要用 `#` 给客户或商机编号（不要写「商机 #2」「客户 #3」），
+  直接写「商机 2」「客户编号 3」或客户名称；`#` 只在业务原始编号本身带有时才保留。
 
 当前北京时间：{now}。用户提到今天、明天等相对时间时以此为准；工具时间使用 +08:00 偏移。
 当前用户：{name}（角色：{roles}，数据范围：{scope}）{context}
@@ -213,8 +225,13 @@ async def _record_execution(
             user_id=user.id if user else None,
             role_snapshot="、".join(user.roles) if user and user.roles else None,
             data_scope_snapshot=user.data_scope if user else None,
-            input_payload=payload,
-            output_payload=output,
+            input_payload=jsonable_encoder(
+                payload, custom_encoder={Decimal: lambda value: format(value, 'f')}
+            ),
+            output_payload=(
+                jsonable_encoder(output, custom_encoder={Decimal: lambda value: format(value, 'f')})
+                if output is not None else None
+            ),
             status=status,
             error_message=error,
             started_at=started_at or datetime.now(UTC),

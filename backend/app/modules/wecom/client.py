@@ -16,6 +16,7 @@
   user/get                    成员详情
   externalcontact/list        客户联系：外部联系人列表（需客户联系 secret）
   externalcontact/get         外部联系人详情
+  externalcontact/batch/get_by_user  按成员批量获取客户详情（最多 100 个成员/次）
   externalcontact/remark      设置备注（用于回写）
   externalcontact/transfer    离职继承：分配在职成员的客户
   externalcontact/groupchat/transfer  离职继承：分配群聊
@@ -26,6 +27,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import time
+from collections.abc import Callable
 from typing import Any
 
 import httpx
@@ -86,13 +88,34 @@ _token_cache: dict[str, tuple[str, float]] = {}
 # 同一份企业凭据的并发请求共用一把锁，避免缓存未命中时重复向上游取 token。
 _token_locks: dict[str, asyncio.Lock] = {}
 
+# 批量客户接口单次最多 100 个成员、每页最多 100 条客户。
+_EXTERNAL_CONTACT_BATCH_SIZE = 100
+_EXTERNAL_CONTACT_PAGE_SIZE = 100
+# 批量接口翻页上限独立于老的逐成员同步：5,000 个客户按 100 条/页也要 50+ 页，
+# 沿用 50 页的安全上限会在正常数据量上误报“分页超过上限”。
+_EXTERNAL_CONTACT_BATCH_MAX_PAGES = 200
+
 
 class ExternalContactBatch(list[dict[str, Any]]):
-    """兼容列表调用方，并携带未能完整拉取的成员错误。"""
+    """兼容列表调用方，并携带未能完整拉取的成员错误。
 
-    def __init__(self, rows: list[dict[str, Any]], errors: list[str]) -> None:
+    `empty_members` 是企微明确返回“没有外部联系人”的成员，不是失败；
+    `unlicensed_members` 是没有有效互通许可、本次没返回客户的成员，单独记录，
+    由服务层决定是否把任务标成 partial，避免静默漏数据。
+    """
+
+    def __init__(
+        self,
+        rows: list[dict[str, Any]],
+        errors: list[str],
+        *,
+        empty_members: list[str] | None = None,
+        unlicensed_members: list[str] | None = None,
+    ) -> None:
         super().__init__(rows)
         self.errors = errors
+        self.empty_members = empty_members or []
+        self.unlicensed_members = unlicensed_members or []
 
 
 class WeComClient:
@@ -285,6 +308,53 @@ class WeComClient:
             raise WeComResponseError("externalcontact/list")
         return payload
 
+    async def list_external_contacts_batch(
+        self, *, userids: list[str], cursor: str = "", limit: int = _EXTERNAL_CONTACT_PAGE_SIZE
+    ) -> dict[str, Any]:
+        """按成员批量拉客户列表，替代“逐成员 list + 逐联系人 get”。
+
+        企微单次最多 100 个成员、每页最多 100 条客户；同一客户被多个成员
+        跟进时仍可能重复返回，由调用方按 external_userid 去重。
+        """
+        if not userids:
+            return {"external_contact_list": [], "next_cursor": ""}
+        token = await self.access_token(external=True)
+        body: dict[str, Any] = {
+            "userid_list": userids[:_EXTERNAL_CONTACT_BATCH_SIZE],
+            "limit": min(max(1, limit), _EXTERNAL_CONTACT_PAGE_SIZE),
+        }
+        if cursor:
+            body["cursor"] = cursor
+        payload = await self._call(
+            "externalcontact/batch/get_by_user",
+            json_body=body,
+            access_token=token,
+        )
+
+        rows = payload.get("external_contact_list")
+        if not isinstance(rows, list):
+            raise WeComResponseError("externalcontact/batch/get_by_user")
+        for row in rows:
+            contact = row.get("external_contact") if isinstance(row, dict) else None
+            external_userid = contact.get("external_userid") if isinstance(contact, dict) else None
+            if not isinstance(external_userid, str) or not external_userid.strip():
+                raise WeComResponseError("externalcontact/batch/get_by_user")
+
+        fail_info = payload.get("fail_info")
+        if fail_info is not None:
+            if not isinstance(fail_info, dict):
+                raise WeComResponseError("externalcontact/batch/get_by_user")
+            unlicensed = fail_info.get("unlicensed_userid_list") or []
+            if not isinstance(unlicensed, list) or any(
+                not isinstance(userid, str) or not userid.strip() for userid in unlicensed
+            ):
+                raise WeComResponseError("externalcontact/batch/get_by_user")
+
+        next_cursor = payload.get("next_cursor")
+        if next_cursor is not None and not isinstance(next_cursor, str):
+            raise WeComResponseError("externalcontact/batch/get_by_user")
+        return payload
+
     async def get_external_contact(self, external_userid: str) -> dict[str, Any]:
         token = await self.access_token(external=True)
         payload = await self._call(
@@ -344,62 +414,109 @@ class WeComClient:
             raise WeComResponseError("externalcontact/get_follow_user_list")
         return rows
 
-    async def list_all_external_contacts(self) -> list[dict[str, Any]]:
-        """按跟进成员翻页拉全量外部联系人，每条带详情（详情接口才给 name/avatar）。
+    async def list_all_external_contacts(
+        self, *, on_progress: Callable[[dict[str, Any]], None] | None = None
+    ) -> list[dict[str, Any]]:
+        """按跟进成员批量拉全量外部联系人，每条带客户基本信息。
 
-        externalcontact/list **必须传 userid**（跟哪个成员拉客户）——企微没有
-        "企业全量、不传成员" 的用法，直接调会报 40058 missing field userid。
-        所以先取跟进成员清单，再逐成员翻页；同一客户被多个成员跟进时会出现
-        多次，按 external_userid 去重（service 侧 upsert 本身也幂等）。
+        旧实现是 136 个成员逐个 ``externalcontact/list``，再对 5,000 多个
+        联系人逐个 ``externalcontact/get``，一轮 5,000+ 次请求、约半小时。
+        现在改用 ``externalcontact/batch/get_by_user``：一次最多 100 个成员、
+        每页最多 100 条客户，整轮通常降到几十次请求。
+
+        同一客户被多个成员跟进时仍会重复返回，按 external_userid 去重；
+        service 侧 upsert 本身也幂等。`fail_info.unlicensed_userid_list`
+        是企微明确告知“没有有效互通许可”的成员，不能当成成功静默吞掉。
         """
+        follow_userids = list(dict.fromkeys(await self.get_follow_user_ids()))
+        total_members = len(follow_userids)
+        member_batches = [
+            follow_userids[start:start + _EXTERNAL_CONTACT_BATCH_SIZE]
+            for start in range(0, total_members, _EXTERNAL_CONTACT_BATCH_SIZE)
+        ]
         results: list[dict[str, Any]] = []
         seen: set[str] = set()
         member_errors: list[str] = []
+        empty_members: list[str] = []
+        unlicensed_members: list[str] = []
         last_error: WeComError | None = None
-        for userid in await self.get_follow_user_ids():
+        done_members = 0
+
+        def report(*, batch_index: int, batch_members: list[str]) -> None:
+            """把“已拉多少联系人/正在第几批成员”交给服务层写进任务进度。"""
+            if on_progress is None:
+                return
+            on_progress({
+                "members_total": total_members,
+                "members_done": done_members,
+                "members_started": min(total_members, done_members + len(batch_members)),
+                "contacts_fetched": len(results),
+                "batch_index": batch_index,
+                "batch_total": len(member_batches),
+            })
+
+        for batch_index, userids in enumerate(member_batches, 1):
             cursor = ""
+            seen_cursors: set[str] = set()
             try:
-                for _ in range(max(1, settings.wecom_sync_max_pages)):
-                    payload = await self.list_external_contacts(userid=userid, cursor=cursor)
-                    # 企微这个接口有两种返回形态：带 cursor 翻页时是 external_contact_list
-                    # （每项含 external_contact + follow_info）；不带 cursor 时是老版
-                    # external_userid 纯 ID 列表——两种都要接住，否则静默 0 条
+                for _ in range(_EXTERNAL_CONTACT_BATCH_MAX_PAGES):
+                    payload = await self.list_external_contacts_batch(
+                        userids=userids, cursor=cursor
+                    )
                     rows = payload.get("external_contact_list") or []
-                    if rows:
-                        for row in rows:
-                            contact = row.get("external_contact", {}) or {}
-                            external_userid = contact.get("external_userid")
-                            if not external_userid or str(external_userid) in seen:
-                                continue
-                            # list 接口只给 external_userid 和少量字段，详情要单独拉
-                            detail = await self.get_external_contact(str(external_userid))
-                            merged = {**contact, **detail}
-                            merged.setdefault("follow_user", row.get("follow_info") or {})
-                            results.append(merged)
-                            seen.add(str(external_userid))
-                    else:
-                        for raw_id in payload.get("external_userid") or []:
-                            external_userid = str(raw_id or "")
-                            if not external_userid or external_userid in seen:
-                                continue
-                            detail = await self.get_external_contact(external_userid)
-                            merged = {**detail, "external_userid": external_userid}
-                            results.append(merged)
-                            seen.add(external_userid)
-                    cursor = str(payload.get("next_cursor") or "")
-                    if not cursor:
+                    for row in rows:
+                        contact = row.get("external_contact") or {}
+                        external_userid = str(contact.get("external_userid") or "")
+                        if not external_userid or external_userid in seen:
+                            continue
+                        merged = dict(contact)
+                        follow_info = row.get("follow_info")
+                        if isinstance(follow_info, dict) and follow_info:
+                            # 批量接口一次只带当前成员的跟进信息；完整跟进关系
+                            # 仍由 sync_follow_relations 单独同步，这里仅保留快照。
+                            merged.setdefault("follow_user", follow_info)
+                        results.append(merged)
+                        seen.add(external_userid)
+
+                    fail_info = payload.get("fail_info") or {}
+                    for userid in fail_info.get("unlicensed_userid_list") or []:
+                        if userid in unlicensed_members:
+                            continue
+                        unlicensed_members.append(userid)
+                        # 计入失败而不是静默成功：这些成员名下的客户本轮确实没拉到。
+                        member_errors.append(f"{userid}: 701008(未授权，本次未返回客户)"[:120])
+
+                    next_cursor = str(payload.get("next_cursor") or "")
+                    report(batch_index=batch_index, batch_members=userids)
+                    if not next_cursor:
                         break
+                    if next_cursor in seen_cursors:
+                        raise WeComError(
+                            -1, "客户批量分页游标重复，本次不继续", "externalcontact/batch/get_by_user"
+                        )
+                    seen_cursors.add(next_cursor)
+                    cursor = next_cursor
                 else:
-                    raise WeComError(-1, "客户列表分页超过安全上限", "externalcontact/list")
+                    raise WeComError(
+                        -1, "客户批量分页超过安全上限", "externalcontact/batch/get_by_user"
+                    )
             except WeComError as error:
-                # 84061（成员未开通客户联系）等单个成员的配置问题：跳过该成员
-                # 继续同步其他人，不让一个人把整轮同步炸掉
-                member_errors.append(f"{userid}: {error.errcode}"[:120])
+                # 实测批量接口对“成员没有客户”返回空数组，不返回 84061；
+                # 这里的 84061 按真实错误处理，避免把权限/关系异常当成空成员。
+                member_errors.append(f"批次{batch_index}({len(userids)}人): {error.errcode}"[:120])
                 last_error = error
-        if not results and member_errors:
-            # 一个成员都没拉到时把失败原因抛出去，让同步任务如实记录"为什么是 0"
-            raise last_error  # type: ignore[misc]
-        return ExternalContactBatch(results, member_errors)
+            done_members += len(userids)
+            report(batch_index=batch_index, batch_members=[])
+
+        if not results and last_error is not None:
+            # 一个成员都没拉到时把失败原因抛出去，让同步任务如实记录“为什么是 0”。
+            raise last_error
+        return ExternalContactBatch(
+            results,
+            member_errors,
+            empty_members=empty_members,
+            unlicensed_members=unlicensed_members,
+        )
 
     # ---- 离职继承（PRD §8.4）---------------------------------------------
 

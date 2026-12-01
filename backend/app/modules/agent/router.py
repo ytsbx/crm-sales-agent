@@ -581,7 +581,7 @@ async def stream_message(
 
 def _sse(event: str, data: dict) -> str:
     """SSE 帧：`event:` + `data:`（JSON 单行，避免多行 data 被拆散）。"""
-    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+    return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False, default=str)}\n\n"
 
 
 @router.get("/agent/actions")

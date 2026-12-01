@@ -12,12 +12,15 @@
    CRM 客户负责人、商机负责人、未完成任务；创建人与历史记录一律不动。
 """
 
+import asyncio
 import logging
 from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.data_scope import scoped_owner_ids
 from app.core.deps import CurrentUser
 from app.core.draft_visibility import private_draft
@@ -44,6 +47,10 @@ from app.modules.wecom.model import (
 )
 
 logger = logging.getLogger(__name__)
+
+# 同步任务的运行中进度。生产是单 worker（uvicorn --workers 1），
+# 用进程内字典即可让前端每 3 秒轮询到“已拉/已核对多少联系人”；不落库，任务结束即清理。
+_SYNC_PROGRESS: dict[int, dict] = {}
 
 # 任务里"还没做完"的状态，离职继承时要把这些任务的负责人换掉
 OPEN_TASK_STATUS = ("pending", "doing")
@@ -95,6 +102,7 @@ def finish_job(
         job.status = "partial"
     else:
         job.status = "success"
+    _SYNC_PROGRESS.pop(job.id, None)
 
 
 # ---- 通讯录同步（PRD §8.1）------------------------------------------------
@@ -290,14 +298,34 @@ async def sync_external_contacts(
 ) -> WeComSyncJob:
     """同步外部联系人。只落"企微侧事实"，不碰 CRM 客户与联系人。
 
-    逐个成员拉客户列表，员工多时要几十秒，不能占着网页请求（浏览器 30 秒就
-    超时取消）。路由会先建好任务行、立即返回，再在后台用独立会话调用这里；
-    `job` 由调用方传入时沿用那一行，避免重复建任务。
+    先按成员批量拉客户（一次最多 100 个成员），数据量大时仍不能占着网页
+    请求（浏览器 30 秒就超时取消）。路由会先建好任务行、立即返回，再在后台
+    用独立会话调用这里；`job` 由调用方传入时沿用那一行，避免重复建任务。
     """
     job = job or await start_job(session, job_type="external_contact", operator_id=user.id)
     api = wecom_client.get_client()
     await _lock_contact_sync(session)
-    contacts = await api.list_all_external_contacts()
+
+    # 运行中进度只放进程内，不写 job.detail：后台任务持有 job 行锁，
+    # 中途 commit 会把事务级 advisory lock 一起放掉，反而破坏同步互斥。
+    progress_key = job.id
+    _SYNC_PROGRESS[progress_key] = {
+        "members_total": 0,
+        "members_done": 0,
+        "members_started": 0,
+        "contacts_fetched": 0,
+        "batch_index": 0,
+        "batch_total": 0,
+    }
+
+    def update_progress(payload: dict) -> None:
+        _SYNC_PROGRESS[progress_key] = payload
+
+    try:
+        contacts = await api.list_all_external_contacts(on_progress=update_progress)
+    except Exception:
+        _SYNC_PROGRESS.pop(progress_key, None)
+        raise
 
     existing = {
         row.external_userid: row
@@ -317,9 +345,17 @@ async def sync_external_contacts(
         success += 1
 
     errors = getattr(contacts, "errors", [])
+    empty_members = getattr(contacts, "empty_members", [])
+    unlicensed_members = getattr(contacts, "unlicensed_members", [])
     finish_job(
         job, success=success, fail=len(errors),
-        detail={"total": len(contacts), "failed_members": len(errors), "errors": errors},
+        detail={
+            "total": len(contacts),
+            "failed_members": len(errors),
+            "empty_members": empty_members,
+            "unlicensed_members": unlicensed_members,
+            "errors": errors,
+        },
     )
     return job
 
@@ -405,22 +441,55 @@ async def sync_follow_relations(
 ) -> WeComSyncJob:
     """同步「谁加了谁」。同一个外部联系人可能有多个跟进成员，逐条 upsert。
 
-    数据量大时这一轮要逐条调 4,000+ 次企微接口，不能占着网页请求不放：
-    路由会先建好任务行、立即返回，再在后台用独立会话调用这里。
-    `job` 由调用方传入时沿用那一行，避免重复建任务。
+    企微没有“一次返回全公司所有跟进关系”的接口：客户可能是被同事共享后
+    才成为跟进人的，这类关系不会出现在该同事的客户列表/批量客户接口里，
+    只能对每个联系人调 `externalcontact/get` 取完整 `follow_user`。
+    旧实现逐条串行调用 5,000 多次、约半小时；这里保持同样的完整性，
+    只把单条调用改成有上限的并发（默认 30 路），并上报进度。
     """
     job = job or await start_job(session, job_type="follow_relation", operator_id=user.id)
     api = wecom_client.get_client()
     await _lock_contact_sync(session)
 
-    contacts = (
+    all_contacts = (
         await session.execute(select(WeComExternalContact))
     ).scalars().all()
+
+    # 只同步“最近一轮完整外部联系人同步确实拉到”的联系人。企微里已经删掉/
+    # 转走的客户，本地表还留着旧行，逐条调用只会永久返回 84061；生产曾因此
+    # 每轮都报 80 条失败。用最近一次 **success** 的 external_contact 任务开始
+    # 时间作为水位线：本轮被拉到的联系人会把 last_sync_at 刷到开始时间之后，
+    # 水位线之前的就是企微已不再返回的陈旧联系人。
+    #
+    # 不能用 partial 任务当水位线：partial 表示有成员没拉到，那些成员名下的
+    # 联系人也会停留在旧时间；若拿它当“已不存在”，会误删仍然有效的关系。
+    last_external_started_at = await session.scalar(
+        select(WeComSyncJob.started_at)
+        .where(
+            WeComSyncJob.job_type == "external_contact",
+            WeComSyncJob.status == "success",
+        )
+        .order_by(WeComSyncJob.id.desc())
+        .limit(1)
+    )
+    if last_external_started_at is None:
+        contacts = all_contacts
+        stale_contact_ids: set[int] = set()
+    else:
+        contacts = [
+            contact for contact in all_contacts
+            if contact.last_sync_at is None or contact.last_sync_at >= last_external_started_at
+        ]
+        current_ids = {contact.id for contact in contacts}
+        stale_contact_ids = {contact.id for contact in all_contacts} - current_ids
 
     existing = {
         (row.external_contact_id, row.wecom_userid): row
         for row in (await session.execute(select(WeComFollowRelationship))).scalars().all()
     }
+    relations_by_contact: dict[int, list[WeComFollowRelationship]] = {}
+    for (contact_id, _), row in existing.items():
+        relations_by_contact.setdefault(contact_id, []).append(row)
     now = datetime.now(UTC)
     success = 0
     fail = 0
@@ -435,15 +504,71 @@ async def sync_follow_relations(
     linked_pairs: set[tuple[int, str]] = set()
     #: 有拉取失败的成员，本轮**不能**据此判"谁被删了"（失败≠不存在）。
     contacts_failed: set[int] = set()
-    for contact in contacts:
-        try:
-            follow_users = await api.get_follow_users(contact.external_userid)
-        except Exception as error:  # 单条失败不影响整批
+    #: 企微明确返回 84061 的联系人：已不是外部联系人，关系可安全标删除。
+    contacts_missing: set[int] = set()
+    missing_contacts = 0
+    missing_relations = 0
+
+    # 单条 get 并发跑，避免 5,000 次串行把一轮拖到半小时。
+    # 企微官方频率上限是每企业单接口 1 万次/分；30 路、单次约 0.35 秒，
+    # 约 5,000 次/分，留一半余量；生产全量 5,094 个联系人实测 79 秒、无 45009。
+    # 并发只用于网络请求，数据库仍由主协程顺序写。
+    progress_key = job.id
+    total_contacts = len(contacts)
+    _SYNC_PROGRESS[progress_key] = {
+        "contacts_total": total_contacts,
+        "contacts_done": 0,
+        "contacts_fetched": 0,
+    }
+    completed = 0
+    concurrency = max(1, min(32, settings.wecom_follow_lookup_concurrency))
+    semaphore = asyncio.Semaphore(concurrency)
+
+    async def fetch_follow_users(
+        contact: WeComExternalContact,
+    ) -> tuple[WeComExternalContact, list[dict[str, Any]] | None, Exception | None]:
+        nonlocal completed
+        async with semaphore:
+            try:
+                follow_users = await api.get_follow_users(contact.external_userid)
+                error = None
+            except Exception as exc:  # 单条失败不影响整批
+                follow_users = None
+                error = exc
+            completed += 1
+            _SYNC_PROGRESS[progress_key] = {
+                "contacts_total": total_contacts,
+                "contacts_done": completed,
+                "contacts_fetched": completed,
+            }
+            return contact, follow_users, error
+
+    try:
+        results = await asyncio.gather(*(fetch_follow_users(contact) for contact in contacts))
+    except BaseException:
+        _SYNC_PROGRESS.pop(progress_key, None)
+        raise
+
+    for contact, follow_users, error in results:
+        if error is not None:
+            if (isinstance(error, wecom_client.WeComError)
+                    and error.errcode == 84061
+                    and error.api == "externalcontact/get"):
+                # 84061 = 这个 external_userid 已不是本企业的外部联系人。
+                # 不是接口故障，重试不会变好；把这个联系人的跟进关系标删除，
+                # 不再计入失败，否则旧客户会每轮都失败、永远清不掉。
+                missing_contacts += 1
+                contacts_missing.add(contact.id)
+                for row in relations_by_contact.get(contact.id, []):
+                    if row.status == "active":
+                        row.status = "deleted"
+                        missing_relations += 1
+                continue
             fail += 1
             contacts_failed.add(contact.id)
             errors.append(f"{contact.external_userid}: {wecom_client.safe_error_text(error)[:80]}")
             continue
-        for item in follow_users:
+        for item in follow_users or []:
             wecom_userid = str(item.get("userid") or "")
             if not wecom_userid:
                 continue
@@ -459,12 +584,24 @@ async def sync_follow_relations(
             _apply_follow_snapshot(row, item, now)
             success += 1
 
+    # 水位线之前、上一轮外部联系人同步没再返回的联系人：企微侧已经没有了，
+    # 直接标删除，不再调用接口，避免它们每轮都失败。
+    stale = 0
+    for contact_id in stale_contact_ids:
+        for row in relations_by_contact.get(contact_id, []):
+            if row.status == "active":
+                row.status = "deleted"
+                stale += 1
+
     auto_followers = await _auto_follow_linked_customers(session, linked_pairs)
 
     # 只核对本轮拉取成功的联系人，包括确实没有跟进人的联系人。
-    stale = 0
     for key, row in existing.items():
-        if key[0] not in contacts_failed and key not in seen and row.status == "active":
+        if (key[0] in contacts_failed
+                or key[0] in contacts_missing
+                or key[0] in stale_contact_ids):
+            continue
+        if key not in seen and row.status == "active":
             row.status = "deleted"
             stale += 1
 
@@ -473,7 +610,15 @@ async def sync_follow_relations(
         success=success,
         fail=fail,
         error="；".join(errors[:5]) if errors else None,
-        detail={"total": len(contacts), "marked_deleted": stale, "auto_followers": auto_followers},
+        detail={
+            "total": len(all_contacts),
+            "checked": len(contacts),
+            "skipped_stale_contacts": len(stale_contact_ids),
+            "missing_contacts": missing_contacts,
+            "missing_relations": missing_relations,
+            "marked_deleted": stale,
+            "auto_followers": auto_followers,
+        },
     )
     if 0 < fail < len(contacts):
         job.status = "partial"
@@ -2395,6 +2540,8 @@ def serialize_job(job: WeComSyncJob) -> dict:
         "fail_count": job.fail_count,
         "error_message": job.error_message,
         "detail": job.detail,
+        # 仅运行中的同步任务有；其他任务/已结束任务为 None。
+        "progress": _SYNC_PROGRESS.get(job.id) if job.status == "running" else None,
     }
 
 
