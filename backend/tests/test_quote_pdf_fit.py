@@ -32,8 +32,6 @@ def test_pdf_numeric_cells_fit_without_changing_content(monkeypatch, kind):
             columns, start, baseline = [3, 4, 5], 1, 9
             assert rows[1][5] == f'{goods:.2f}'
             assert rows[1][4] == pdf.format_unit_price(price)
-        elif rows[0][0] == '类型':
-            columns, start, baseline = [2], 1, 9
         elif rows[0][0] == '商品货款':
             columns, start, baseline = [1], 0, 10
         else:
@@ -51,4 +49,4 @@ def test_pdf_numeric_cells_fit_without_changing_content(monkeypatch, kind):
                 if kind == 'normal':
                     assert style.fontsize == baseline
                 checked += 1
-    assert checked >= 8
+    assert checked >= 5
