@@ -7690,3 +7690,9 @@
 - 源码同步：生产 `frontend/src`、`public`、`dist` 已同步为本次候选，旧源码备份在 `/opt/crm-sales-agent/backup/frontend-src-before-latest-20261201-142842`，避免下次重建再回到 10 月快照。
 - AI 验收修复：生产首次提问在「我先查一下」后中断，日志为 `Object of type Decimal is not JSON serializable`。`_sse()` 增加 `default=str`；`_record_execution()` 写入 JSON 列前用 `jsonable_encoder` 把 Decimal 转精确字符串。重启后 `/health` 正常，AI 已返回完整 Markdown 回答。
 - 提交：前端恢复补丁提交 `967a03be`，分支 `release/prod-frontend-20261201`，已推 GitHub；后端 Decimal 修复提交 `06e8b908`，已推 `feat/k2-sales-return-20261125`。
+
+## 2026-12-01 报价 What-if 滑杆行程收敛
+
+- 现象：当前成交均价 1.05、建议价/标准价约 90 时，滑杆上限仍按 `max(当前价×1.15, 建议价×1.1)` 取到约 99，1 元附近只占整条轨道不到 1%，拖动几乎无法微调。
+- 修复：滑杆上限最多收到当前价的 1.5 倍（仍保证至少当前价×1.15）；建议价/标准价继续完整显示在下方基准线，要输入更远价格直接改右侧数字框。滑杆标题补「拖动微调；远价直接改右侧数字」。
+- 验证：`node --test ops/what_if_precision.test.mjs` 4 项通过；新增当前价 1 元、建议价 90 元的回归，max ≤ 1.5、thumb 行程 > 20%；`pnpm exec tsc -b` 通过。未发布。

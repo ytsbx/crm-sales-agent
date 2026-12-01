@@ -254,7 +254,15 @@ export default function WhatIfPanel({ quoteId, versionId, items }: Props) {
 
   const startPrice = Number(baseline.unitPrice.toFixed(4))
   const minPrice = Math.max(0, Math.round(Math.min(startPrice * 0.7, (breakEven ?? startPrice) * 0.8) * 10000) / 10000)
-  const maxPrice = Math.round(Math.max(startPrice * 1.15, (recommended ?? startPrice) * 1.1) * 10000) / 10000
+  // 滑杆只负责当前价附近的微调。若把「建议价 / 标准价」直接当上限，
+  // 会出现当前价 1.05、建议价 90 的情况：滑杆范围 0.7–99，1 元附近只剩
+  // 不到 1% 的行程，手一抖就跳过几毛钱（2026-12-01 截图反馈「滑动范围太小」）。
+  // 因此上限最多收到当前价的 1.5 倍；建议价/标准价仍完整显示在下方基准线，
+  // 要输入更远的价格直接改右侧数字框。
+  const recommendedMax = Math.max(startPrice * 1.15, (recommended ?? startPrice) * 1.1)
+  const maxPrice = startPrice > 0
+    ? Math.max(startPrice * 1.15, Math.min(recommendedMax, startPrice * 1.5))
+    : Math.max(recommendedMax, 1)
 
   return (
     <>
@@ -363,7 +371,7 @@ export default function WhatIfPanel({ quoteId, versionId, items }: Props) {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: 20 }}>
             <div>
               <div style={{ color: 'var(--crm-text-3)', fontSize: 12, marginBottom: 6 }}>
-                成交均价（拖动调整整版价格，数量保持本版数量）
+                成交均价（拖动微调；远价直接改右侧数字，数量保持本版数量）
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                 <div style={{ flex: 1 }}>
