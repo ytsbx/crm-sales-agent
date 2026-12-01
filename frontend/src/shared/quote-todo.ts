@@ -38,6 +38,7 @@ export type QuoteStage =
   | 'converted'   // 已转订单（终态）
 
 export interface QuoteTodoInput {
+  itemCount: number
   costProblems?: readonly string[]
   /** 版本详情接口附带的 `master_warnings`（后端按快照算） */
   masterWarnings: readonly string[] | null | undefined
@@ -106,6 +107,18 @@ export function quoteTodos(input: QuoteTodoInput): QuoteTodo[] {
       action: null,
     }]
   }
+  const approval = input.approvalStatus ?? 'not_submitted'
+  if (approval === 'not_submitted' && input.itemCount === 0
+      && !input.sentAt && !input.acceptedAt && !input.declinedAt) {
+    return [{
+      key: 'items_missing',
+      stage: 'master',
+      reason: '还没有报价明细。请先录入产品、数量和报价单价。',
+      source: 'detail.items.length',
+      anchor: null,
+      action: '批量录入',
+    }]
+  }
   const todos: QuoteTodo[] = []
   if (input.costProblems?.length) {
     todos.push({ key: 'cost_incomplete', stage: 'cost',
@@ -114,8 +127,6 @@ export function quoteTodos(input: QuoteTodoInput): QuoteTodo[] {
       anchor: 'quote-cost-status', action: '查看成本缺项' })
   }
   const master = (input.masterWarnings ?? []).filter((w) => Boolean(w && w.trim()))
-  const approval = input.approvalStatus ?? 'not_submitted'
-
   // ① 主数据未确认：后端按"明细引用的那一版快照里有没有名称/规格/单位"算出来。
   //    草稿仍可建，但**正式发送会被拦**，所以它是"准备阶段"的第一道门。
   if (master.length) {

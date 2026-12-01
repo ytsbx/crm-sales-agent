@@ -904,6 +904,7 @@ export default function QuoteDetailPage() {
 
   // 「这一步还差什么」的清单（判据在 shared/quote-todo.ts，单一真源）
   const quoteTodoList = quoteTodos({
+    itemCount: detail.items.length,
     costProblems: detail.cost_problems?.map((p) => `${p.label}：${p.reason}`),
     masterWarnings: detail?.master_warnings,
     freightUnconfirmedReason: freightUnconfirmed,
@@ -913,6 +914,8 @@ export default function QuoteDetailPage() {
     declinedAt: version?.declined_at,
     converted: hasActiveOrder,
   })
+  const needsQuoteItems = quoteTodoList[0]?.key === 'items_missing'
+  const hasQuoteItems = detail.items.length > 0
   // 有没有"必须处理完才能往下走"的项（主数据/费用）——决定标签用橙色还是蓝色
   const quoteTodosBlocked = quoteTodoList.some(
     (todo) => todo.stage === 'master' || todo.stage === 'cost',
@@ -1676,7 +1679,11 @@ export default function QuoteDetailPage() {
                 ) : todo.reason}
               </span>
               <span className="quote-todo-side">
-                {todo.action && index === 0 && todo.key !== 'approval_pending' && (
+                {todo.key === 'items_missing' ? (
+                  canManage && editable && (
+                    <Button size="small" theme="solid" onClick={openItemsEditor}>批量录入</Button>
+                  )
+                ) : todo.action && index === 0 && todo.key !== 'approval_pending' && (
                   <span className="qt-next">下一步：{todo.action}</span>
                 )}
                 {/* 能点的必须给去处：只说明"差什么"而不给入口，等于把问题换个地方放着 */}
@@ -2016,7 +2023,7 @@ export default function QuoteDetailPage() {
           和页顶「现在这一步」的第二条**一字不差**，同一句话隔着 120px 出现两遍，
           而且贴着明细区、挨着又没动作，看完还得自己往下找「附加费用」。
           现在压成一条：短句说清后果 + 右边直接给「去补填」（滚到附加费用并开弹窗）。 */}
-      {freightUnconfirmed && (
+      {!needsQuoteItems && freightUnconfirmed && (
         <div
           style={{
             marginBottom: 16,
@@ -2064,18 +2071,17 @@ export default function QuoteDetailPage() {
           <div className="quote-actions" style={{ display: 'flex', gap: 8 }}>
           {/* 明细这块的推进动作是「按此版本建订单草稿」，给它实心；
               打样、批量录入是并列入口，收成文字按钮（2026-11-19）。 */}
-          {can('order:manage') && (
+          {hasQuoteItems && can('order:manage') && (
             <Button theme="solid" size="small" onClick={() => setDraftVisible(true)}>
               按此版本建订单草稿
             </Button>
           )}
-          {can('sample:manage') && (
+          {hasQuoteItems && can('sample:manage') && (
             <Button size="small" type="tertiary" onClick={() => setSampleVisible(true)}>
               按此版本申请打样
             </Button>
           )}
-          {canManage &&
-          editable && (
+          {!needsQuoteItems && canManage && editable && (
             <Button size="small" type="tertiary" onClick={openItemsEditor}>
               批量录入
             </Button>

@@ -81,6 +81,7 @@ print(f"清单：解析出 {len(parsed)} 项待办")
 #: 每个 key 对应的"闸门"必须能在这些文件里找到。左边是 key，右边是
 #: (要在哪个文件里找, 要找的片段)。片段写得**足够具体**，避免"文件里恰好有这个词"。
 SOURCE_GATES: dict[str, tuple[Path, str]] = {
+    "items_missing": (QUOTE_PAGE, "itemCount: detail.items.length"),
     "cost_incomplete": (QUOTE_PAGE, "costProblems: detail.cost_problems"),
     "master_unconfirmed": (QUOTE_PAGE, "detail.master_warnings"),
     "freight_unconfirmed": (QUOTE_PAGE, "freightUnconfirmed"),
@@ -267,6 +268,7 @@ for label, path, needle in MUST_BE_COVERED:
 
 # 明确要求：上面每道闸都要有对应的清单项
 REQUIRED_KEYS = {
+    "items_missing",
     "cost_incomplete",
     "master_unconfirmed",
     "freight_unconfirmed",

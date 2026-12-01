@@ -106,6 +106,20 @@ function isWeComIpDenied(message?: string | null) {
   return Boolean(message && /错误\s*60020\b|not allow to access from your ip/i.test(message))
 }
 
+function syncJobNotes(job: WeComSyncJob): string[] {
+  if (job.job_type !== 'user') return []
+  const { conflicts, not_returned: notReturned } = job.detail ?? {}
+  const notes = []
+  if (Array.isArray(conflicts) && conflicts.length) {
+    notes.push(`${conflicts.length} 人的账号绑定有冲突，待人工核对。`)
+  }
+  if (Array.isArray(notReturned) && notReturned.length) {
+    const names = notReturned.slice(0, 5).join('、')
+    notes.push(`本次未返回 ${notReturned.length} 人，原绑定保留（${names}${notReturned.length > 5 ? '等' : ''}）。`)
+  }
+  return notes
+}
+
 const IMPORT_REVIEW_GUIDANCE: Record<string, string> = {
   '有跟进员工没有对应的 CRM 账号': '加这位客户的企微员工还没开通 CRM 账号（详情里显示「未开通 CRM」）。给 TA 开账号并绑定后可以批量导入；或由主管用「创建新客户」逐条确认归属。',
   '没有跟进员工，无法确定归属': 'CRM 里没同步到这条客户的跟进员工，可能是跟进关系还没同步。先在「更新企微数据」里同步跟进关系；仍然没有的话，用「创建新客户」手工建档。',
@@ -182,6 +196,7 @@ export default function WeComPage() {
   const [transferResultPage, setTransferResultPage] = useState(1)
   const [transferResultFilter, setTransferResultFilter] = useState<'all' | 'pending' | 'frozen'>('all')
   const [jobsVisible, setJobsVisible] = useState(false)
+  const [selectedSyncJob, setSelectedSyncJob] = useState<WeComSyncJob | null>(null)
   const [jobsPage, setJobsPage] = useState(1)
   const [jobType, setJobType] = useState<string>()
   const [transferForm, setTransferForm] = useState<Partial<WeComTransferPeopleSelection>>(transferToResume ?? {})
@@ -572,6 +587,7 @@ export default function WeComPage() {
     { kind: 'follow_relation', label: '跟进关系', query: followJobQuery },
   ]
   const openSyncRecords = (kind?: string) => {
+    setSelectedSyncJob(null)
     setJobType(kind)
     setJobsPage(1)
     setJobsVisible(true)
@@ -1077,98 +1093,122 @@ export default function WeComPage() {
       </div>
 
       <Modal
-        title={jobType ? `${recentSyncs.find(sync => sync.kind === jobType)?.label ?? ''}同步记录` : '同步记录'}
+        title={selectedSyncJob ? '同步结果' : jobType ? `${recentSyncs.find(sync => sync.kind === jobType)?.label ?? ''}同步记录` : '同步记录'}
         width={900}
+        centered
         style={{ maxWidth: 'calc(100vw - 32px)' }}
         className="workflow-scroll-modal"
         visible={jobsVisible}
-        onCancel={() => setJobsVisible(false)}
+        onCancel={() => { setSelectedSyncJob(null); setJobsVisible(false) }}
         footer={null}
       >
-        {jobType && (
-          <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 8 }}>
-            <Button size="small" theme="borderless" onClick={() => openSyncRecords()}>查看全部</Button>
-          </div>
-        )}
-        <Table<WeComSyncJob>
-          columns={[
-            {
-              title: '类型', dataIndex: 'job_type_label', width: 145,
-              render: (label: string, job: WeComSyncJob) => (
-                <div>
-                  <div>{label}</div>
-                  {canExecuteTransfer && job.job_type === 'transfer' && (
-                    <Button size="small" theme="borderless" type="primary" onClick={() => {
-                      setJobsVisible(false)
-                      setTransferJob(job)
-                      setTransferResultPage(1)
-                      setTransferStage('result')
-                      setTransferVisible(true)
-                    }}>查看交接结果</Button>
-                  )}
+        {selectedSyncJob ? (
+          <div style={{ display: 'grid', gap: 14 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+              <strong>{selectedSyncJob.job_type_label}</strong>
+              <Button size="small" theme="borderless" onClick={() => setSelectedSyncJob(null)}>返回同步记录</Button>
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px 16px', color: 'var(--crm-text-2)' }}>
+              <Tag size="small" color={JOB_STATUS_TONE[selectedSyncJob.status] ?? 'grey'}>{selectedSyncJob.status_label}</Tag>
+              <span>{formatBeijingTime(selectedSyncJob.started_at)}</span>
+              <span>成功 {selectedSyncJob.success_count.toLocaleString()} 项</span>
+              <span>失败 {selectedSyncJob.fail_count.toLocaleString()} 项</span>
+            </div>
+            {syncJobNotes(selectedSyncJob).map(note => <p key={note} style={{ margin: 0 }}>{note}</p>)}
+            {isWeComIpDenied(selectedSyncJob.error_message) && (
+              <p style={{ margin: 0 }}>{WECOM_IP_DENIED_NOTICE}</p>
+            )}
+            {selectedSyncJob.error_message ? (
+              <section aria-labelledby="wecom-sync-message-title">
+                <h3 id="wecom-sync-message-title" style={{ margin: '0 0 8px', fontSize: 14 }}>返回信息</h3>
+                <div tabIndex={0} role="region" aria-labelledby="wecom-sync-message-title"
+                  style={{
+                    background: 'var(--crm-surface-low)', padding: '12px 16px', borderRadius: 'var(--crm-radius-sm)',
+                    lineHeight: 1.65, color: 'var(--crm-text-2)', whiteSpace: 'pre-wrap',
+                    overflowWrap: 'anywhere', maxHeight: 'min(380px, 48dvh)', overflow: 'auto',
+                  }}>
+                  {selectedSyncJob.error_message.replace(/；|;[ \t]+/g, '；\n')}
                 </div>
-              ),
-            },
-            {
-              title: '状态',
-              dataIndex: 'status',
-              width: 100,
-              render: (value: string, record: { status_label: string }) => (
-                <Tag color={JOB_STATUS_TONE[value] ?? 'grey'} size="small">
-                  {record.status_label}
-                </Tag>
-              ),
-            },
-            { title: '成功', dataIndex: 'success_count', width: 80 },
-            { title: '失败', dataIndex: 'fail_count', width: 80 },
-            {
-              title: '开始时间',
-              dataIndex: 'started_at',
-              width: 180,
-              render: (value: string) => formatBeijingTime(value),
-            },
-            {
-              title: '说明',
-              dataIndex: 'error_message',
-              render: (value: string | null, record: WeComSyncJob) => {
-                const conflicts = record.detail?.conflicts
-                const notReturned = record.detail?.not_returned
-                if (record.job_type === 'user') {
-                  const notes = []
-                  if (Array.isArray(conflicts) && conflicts.length) notes.push(`${conflicts.length} 人的账号绑定有冲突，待人工核对`)
-                  if (Array.isArray(notReturned) && notReturned.length) {
-                    const names = notReturned.slice(0, 5).join('、')
-                    notes.push(`本次未返回 ${notReturned.length} 人，原绑定保留（${names}${notReturned.length > 5 ? '等' : ''}）`)
-                  }
-                  if (notes.length) return notes.join('。')
-                }
-                if (isWeComIpDenied(value)) return WECOM_IP_DENIED_NOTICE
-                return value ? (
-                  <details style={{ textAlign: 'left', whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
-                    <summary style={{ cursor: 'pointer', color: 'var(--crm-primary)' }}>查看详细说明</summary>
-                    <p style={{ margin: '6px 0 0' }}>{value}</p>
-                  </details>
-                ) : '-'
-              },
-            },
-          ]}
-          tableLayout="fixed"
-          scroll={{ x: 720 }}
-          dataSource={jobsQuery.data?.items ?? []}
-          rowKey="id"
-          size="small"
-          pagination={false}
-          loading={jobsQuery.isLoading}
-          empty={jobsQuery.isError ? '暂时无法读取同步任务' : '还没有同步记录'}
-        />
-        {jobsQuery.isError && <Button size="small" onClick={() => void jobsQuery.refetch()}>重新读取同步任务</Button>}
-        {(jobsQuery.data?.total ?? 0) > 10 && (
-          <div className="wecom-transfer-pagination">
-            <Button size="small" disabled={jobsPage === 1} onClick={() => setJobsPage(jobsPage - 1)}>上一页同步任务</Button>
-            <span>第 {jobsPage} 页</span>
-            <Button size="small" disabled={jobsPage * 10 >= jobsQuery.data!.total} onClick={() => setJobsPage(jobsPage + 1)}>下一页同步任务</Button>
+              </section>
+            ) : !syncJobNotes(selectedSyncJob).length && (
+              <p style={{ margin: 0 }}>这次同步没有记录具体失败原因。</p>
+            )}
           </div>
-        )}
+        ) : <>
+          {jobType && (
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 8 }}>
+              <Button size="small" theme="borderless" onClick={() => openSyncRecords()}>查看全部</Button>
+            </div>
+          )}
+          <Table<WeComSyncJob>
+            columns={[
+              {
+                title: '类型', dataIndex: 'job_type_label', width: 145,
+                render: (label: string, job: WeComSyncJob) => (
+                  <div>
+                    <div>{label}</div>
+                    {canExecuteTransfer && job.job_type === 'transfer' && (
+                      <Button size="small" theme="borderless" type="primary" onClick={() => {
+                        setJobsVisible(false)
+                        setTransferJob(job)
+                        setTransferResultPage(1)
+                        setTransferStage('result')
+                        setTransferVisible(true)
+                      }}>查看交接结果</Button>
+                    )}
+                  </div>
+                ),
+              },
+              {
+                title: '状态',
+                dataIndex: 'status',
+                width: 100,
+                render: (value: string, record: { status_label: string }) => (
+                  <Tag color={JOB_STATUS_TONE[value] ?? 'grey'} size="small">
+                    {record.status_label}
+                  </Tag>
+                ),
+              },
+              { title: '成功', dataIndex: 'success_count', width: 80 },
+              { title: '失败', dataIndex: 'fail_count', width: 80 },
+              {
+                title: '开始时间',
+                dataIndex: 'started_at',
+                width: 180,
+                render: (value: string) => formatBeijingTime(value),
+              },
+              {
+                title: '操作',
+                dataIndex: 'error_message',
+                width: 140,
+                render: (value: string | null, record: WeComSyncJob) => {
+                  const failed = record.fail_count > 0 || ['failed', 'partial'].includes(record.status)
+                  return failed || value || syncJobNotes(record).length ? (
+                    <Button size="small" theme="borderless" onClick={() => setSelectedSyncJob(record)}>
+                      {failed ? '查看失败原因' : '查看说明'}
+                    </Button>
+                  ) : '—'
+                },
+              },
+            ]}
+            tableLayout="fixed"
+            scroll={{ x: "max(720px, 100%)" }}
+            dataSource={jobsQuery.data?.items ?? []}
+            rowKey="id"
+            size="small"
+            pagination={false}
+            loading={jobsQuery.isLoading}
+            empty={jobsQuery.isError ? '暂时无法读取同步任务' : '还没有同步记录'}
+          />
+          {jobsQuery.isError && <Button size="small" onClick={() => void jobsQuery.refetch()}>重新读取同步任务</Button>}
+          {(jobsQuery.data?.total ?? 0) > 10 && (
+            <div className="wecom-transfer-pagination">
+              <Button size="small" disabled={jobsPage === 1} onClick={() => setJobsPage(jobsPage - 1)}>上一页同步任务</Button>
+              <span>第 {jobsPage} 页</span>
+              <Button size="small" disabled={jobsPage * 10 >= jobsQuery.data!.total} onClick={() => setJobsPage(jobsPage + 1)}>下一页同步任务</Button>
+            </div>
+          )}
+        </>}
       </Modal>
 
       <Modal

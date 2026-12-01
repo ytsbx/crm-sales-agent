@@ -31,8 +31,9 @@ function load() {
   return exports
 }
 
-/** 一份"什么都还没做"的输入：草稿、无警告、无运费问题。 */
+/** 已有明细的草稿，费用和主数据均已确认。 */
 const base = {
+  itemCount: 1,
   masterWarnings: [],
   freightUnconfirmedReason: null,
   approvalStatus: 'not_submitted',
@@ -43,6 +44,17 @@ const base = {
 }
 
 const keys = (todos) => todos.map((t) => t.key)
+
+test('空草稿先录明细，录入后再提示确认运费', () => {
+  const { quoteTodos, currentStage } = load()
+  const empty = { ...base, itemCount: 0, freightUnconfirmedReason: '运费未确认' }
+  const todos = quoteTodos(empty)
+  assert.deepEqual(Array.from(keys(todos)), ['items_missing'])
+  assert.equal(currentStage(todos), 'master')
+  assert.equal(todos[0].action, '批量录入')
+  assert.equal(currentStage(quoteTodos({ ...empty, itemCount: 1 })), 'cost')
+  assert.equal(currentStage(quoteTodos({ ...empty, approvalStatus: 'pending', freightUnconfirmedReason: null })), 'approving')
+})
 
 test('成本缺项优先于已审批状态，并给出常驻提示的定位入口', () => {
   const { quoteTodos, currentStage, quoteActions } = load()
