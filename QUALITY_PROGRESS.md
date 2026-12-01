@@ -1,3 +1,14 @@
+## 2026-12-01 AI 回复统一 Markdown 排版（已发布生产 12:13）
+
+- 主人反馈生产 `/agent` 的 AI 回答「很粗糙」：模型输出的 `**最紧急**`、编号列表、长句全塞在灰底气泡里，星号原样露出。排查确认 `/agent`、右侧 Copilot、详情页 AI 分析三处都是 `white-space: pre-wrap` 直出纯文本。
+- 前端新增 `shared/components/MarkdownMessage.tsx`：`react-markdown + remark-gfm`，只渲染 Markdown，不开 raw HTML；支持粗体、标题、有序/无序列表、引用、分割线、表格、行内代码、代码块和链接，链接新窗口打开；表格窄屏横向滚动。新增 `@media` 与 `.agent-markdown` 排版，助手消息改为「AI 头像 + 白卡 + AI 助手标签」，用户消息改为右侧蓝气泡，流式回复也走同一套卡片。
+- 接入范围：`AgentPage.tsx`（历史消息 + 流式回复）、`CopilotDrawer.tsx`（历史消息 + 发送中占位）、`AgentInsight.tsx`（客户总结/跟进建议、商机分析/推荐、订单回款风险、核价解读的 `commentary`，用 compact 变体）。工作台 `AI Sales Agent` 是固定说明与链接，不含模型自由文本，不接 Markdown。
+- 后端 `runtime.py` 的 `SYSTEM_PROMPT` 增加排版纪律：先给结论；内容多时按「最紧急 / 其他 / 建议」业务分组，分组名单独一行加粗；多个客户用编号列表、一条一行、客户名/日期/金额加粗；横向比较用不超过四列的 Markdown 表格；不输出一级标题、代码块或接口字段名。
+- 验证：本地 `npm run build` 通过；`npm run lint` 0 error（42 个既有 warning）；`python -m py_compile app/modules/agent/runtime.py` 通过。生产按旧版源码做最小补丁，未整文件覆盖，避免带入本地其它未发布 AI 功能；生产构建通过，`/health` 数据库 ok。
+- 生产验收：`https://crm.mandla.cn/agent` 重新提问「我有哪些客户需要尽快跟进？」，回答出现「依据 / 问题在于数据本身 / 建议先做」加粗分组、编号列表和 AI 白卡；右侧 Copilot 提问「我手上最该先跟的商机是哪个？」同样按 Copilot 白卡渲染；客户详情「客户总结」的 `commentary` 正常成段，无裸 `**`。截图 `docs/screenshots/20261201-AI回复排版-生产.png`、`docs/screenshots/20261201-AI排版-Copilot.png`。
+- 发布与备份：生产备份 `/opt/crm-sales-agent/backup/ai-format-20261201-121155`（含旧前端源码、`web-dist`、`runtime.py`）；提交 `78ab150a`，已推 GitHub `feat/k2-sales-return-20261125`。
+- 未做：本次未跑后端全量 pytest（工作区无 pytest 环境），只做了语法编译；Markdown 表格在生产的真实模型回答尚未触发，表格渲染已在本地预览页验证。
+
 ## 2026-12-01 跟进关系同步改为有上限并发（已发布生产 11:46）
 
 - 先说结论：批量客户接口不能直接替代跟进关系 `get`。生产联系人 `wmLyA4CwAA-iNxZbHTVcK4hayXJ8BV3Q` 的 `get_follow_users` 返回 12 个跟进人；按这 12 个成员逐个查 `externalcontact/batch/get_by_user` 只返回 11 个，漏掉 `baronmummy`；再查 `externalcontact/list?userid=baronmummy` 返回 0 条。共享后才成为跟进人的关系不在该成员自己的客户列表里，用批量接口会漏关系，故保留逐联系人 `externalcontact/get`。
