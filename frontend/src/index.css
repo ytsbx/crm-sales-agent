@@ -9475,6 +9475,24 @@ table:not(.semi-table) td.cell-right {
   padding: 14px 26px 16px;
   background: #fff;
 }
+/* 弹窗里把主操作做成实心蓝：原来白底 + 蓝色描边 + 外层阴影叠在一起，
+   看起来像"双层边框"；实心按钮只保留一层柔和投影，主次更清楚。 */
+.semi-modal-content:has(.qie) .semi-modal-footer .semi-button-primary {
+  border-color: var(--crm-primary) !important;
+  background: var(--crm-primary) !important;
+  color: #fff !important;
+  box-shadow: 0 4px 10px rgba(47, 109, 246, .18);
+}
+.semi-modal-content:has(.qie) .semi-modal-footer .semi-button-primary:hover {
+  border-color: #1f5be0 !important;
+  background: #1f5be0 !important;
+}
+/* 弹窗打开时默认焦点落在“取消”上，浏览器原生 2px 亮蓝描边会像第二层边框。
+   保留键盘可见性，但把环收细、调淡。 */
+.semi-modal-content:has(.qie) .semi-modal-footer .semi-button:focus-visible {
+  outline: 2px solid rgba(47, 109, 246, .26);
+  outline-offset: 2px;
+}
 .qie { display: flex; flex-direction: column; gap: 12px; }
 .qie-note {
   display: flex;
@@ -9587,21 +9605,26 @@ table:not(.semi-table) td.cell-right {
 .qie-add-button.semi-button {
   height: 34px;
   padding: 0 12px;
-  border: 1px dashed rgba(47, 109, 246, .38);
+  /* 全局 borderless 按钮会把边框和底色清掉，这里必须用 !important 才留得住
+     "虚线添加块"的外观；否则它会退化成一行普通蓝字，和下面的提示混在一起。 */
+  border: 1px dashed rgba(47, 109, 246, .38) !important;
   border-radius: 8px;
-  background: rgba(47, 109, 246, .035);
+  background: rgba(47, 109, 246, .035) !important;
   color: var(--crm-primary) !important;
   font-weight: 600;
 }
 .qie-add-button.semi-button:hover {
-  border-color: rgba(47, 109, 246, .55);
+  border-color: rgba(47, 109, 246, .55) !important;
   background: rgba(47, 109, 246, .08) !important;
 }
 .qie-add-hint { color: var(--crm-text-3); font-size: 11.5px; }
 @media (max-width: 760px) {
   .qie-grid,
   .qie-grid.is-custom { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  /* 窄屏下模式选择独占一行：否则第二列会留一块空白，看起来像排版漏了一格。 */
+  .qie-field-mode,
   .qie-field-product,
+  .qie-field-cost,
   .qie-field-remark { grid-column: 1 / -1; }
   .qie-add { align-items: flex-start; flex-direction: column; gap: 6px; }
 }
