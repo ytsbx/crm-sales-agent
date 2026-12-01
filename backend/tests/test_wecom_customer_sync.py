@@ -584,3 +584,40 @@ async def test_company_contacts_lists_same_short_name_within_data_scope():
         raw.flush()
         assert await service.company_contacts(SyncSessionAsAsync(raw), viewer, 1) == []
     engine.dispose()
+
+
+@pytest.mark.anyio
+async def test_member_sync_binds_by_unique_name_when_mobile_missing(monkeypatch):
+    engine = make_engine()
+    for model in (WeComUser, WeComSyncJob):
+        model.__table__.create(engine)
+
+    class API:
+        async def list_departments(self):
+            return [{"id": 1, "parentid": 0}]
+
+        async def list_department_users(self, *_args, **_kwargs):
+            return [
+                {"userid": "darrenc", "name": "陈俊杰"},
+                {"userid": "zhang", "name": "张晟源"},
+                {"userid": "dup", "name": "同名"},
+            ]
+
+    monkeypatch.setattr(service.wecom_client, "get_client", API)
+    with Session(engine) as raw:
+        raw.add_all([
+            User(id=30, username="chen", name="陈俊杰", password_hash="!"),
+            User(id=31, username="zhang", name="张晟源", password_hash="!",
+                 wecom_userid="old-binding"),
+            User(id=32, username="dup1", name="同名", password_hash="!"),
+            User(id=33, username="dup2", name="同名", password_hash="!"),
+        ])
+        raw.flush()
+        await service.sync_users(SyncSessionAsAsync(raw), user=SimpleNamespace(id=1))
+        rows = {row.wecom_userid: (row.user_id, row.sync_status) for row in raw.query(WeComUser)}
+        assert rows["darrenc"] == (30, "synced")
+        assert rows["zhang"] == (None, "pending")
+        assert rows["dup"] == (None, "conflict")
+        assert raw.get(User, 30).wecom_userid == "darrenc"
+        assert raw.get(User, 31).wecom_userid == "old-binding"
+    engine.dispose()

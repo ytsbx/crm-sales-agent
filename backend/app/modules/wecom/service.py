@@ -217,6 +217,25 @@ async def sync_users(session: AsyncSession, *, user: CurrentUser) -> WeComSyncJo
                 crm_user = candidates[0]
             elif candidates:
                 conflict = True
+        if crm_user is None and not conflict:
+            # 企微成员不填手机号很常见；手机号匹配不到时按**姓名唯一匹配**兜底。
+            # 只在同名、在职、且还没绑定企微的 CRM 账号唯一时自动认领；
+            # 同名多人仍记为冲突，交人工处理。
+            member_name = str(item.get("name") or "").strip()
+            if member_name:
+                by_name = (
+                    await session.execute(
+                        select(User).where(
+                            User.name == member_name,
+                            User.status == "active",
+                            User.wecom_userid.is_(None),
+                        ).order_by(User.id).limit(2)
+                    )
+                ).scalars().all()
+                if len(by_name) == 1:
+                    crm_user = by_name[0]
+                elif by_name:
+                    conflict = True
 
         row.user_id = crm_user.id if crm_user else None
         row.name = item.get("name")
