@@ -11,6 +11,7 @@ import '@douyinfe/semi-ui/react19-adapter'
 // 用裸包名引 CSS 会被 Vite 拒绝，所以这里直接指到 node_modules 里的文件。
 import '../node_modules/@douyinfe/semi-ui/dist/css/semi.min.css'
 import './index.css'
+import './shared/styles/modal-controls.css'
 
 import { router } from './app/router'
 import { installToastGuard } from './shared/toast-guard'

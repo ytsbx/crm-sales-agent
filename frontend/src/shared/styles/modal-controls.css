@@ -1,0 +1,30 @@
+/* 弹窗里的单选下拉统一收口：选中值过长时换行完整显示，不再用省略号截断。
+   覆盖 RecordSearchSelect、普通 Select 以及人员选择等所有单选下拉；
+   多选下拉本身会按标签换行，不在这里处理。 */
+.semi-modal .semi-select.semi-select-single {
+  height: auto;
+  min-height: 36px;
+  overflow: visible;
+}
+
+.semi-modal .semi-select.semi-select-single .semi-select-selection {
+  height: auto;
+  min-height: 34px;
+  padding: 7px 0;
+  overflow: visible;
+}
+
+.semi-modal .semi-select.semi-select-single .semi-select-content-wrapper {
+  height: auto;
+  min-width: 0;
+  overflow: visible;
+  white-space: normal;
+}
+
+.semi-modal .semi-select.semi-select-single .semi-select-selection-text {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}

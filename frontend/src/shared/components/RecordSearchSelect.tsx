@@ -4,7 +4,6 @@ import { Button, Select } from '@douyinfe/semi-ui'
 import { ApiError } from '../api/client'
 import type { PageResult } from '../types'
 import { optionsWithCodeOnDuplicate } from './optionMatch'
-import './RecordSearchSelect.css'
 
 export default function RecordSearchSelect<T extends { id: number }>({
   scope, enabled, disabled, value, fallbackLabel, placeholder, list, lookup, labelOf, accept, style, onChange,
@@ -62,7 +61,7 @@ export default function RecordSearchSelect<T extends { id: number }>({
   if (value != null && fallbackLabel && !rows.has(value)) options.push({ value, label: fallbackLabel })
 
   return (
-    <Select aria-label={placeholder} className="record-search-select" placeholder={placeholder} style={{ width: '100%', ...style }}
+    <Select aria-label={placeholder} placeholder={placeholder} style={{ width: '100%', ...style }}
       value={value} disabled={disabled} optionList={options} filter remote showClear
       loading={query.isFetching || search.trim() !== keyword}
       onSearch={setSearch}
