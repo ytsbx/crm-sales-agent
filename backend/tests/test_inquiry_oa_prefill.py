@@ -97,9 +97,10 @@ def test_unavailable_oa_still_shows_the_same_sales_fields(monkeypatch):
     data = asyncio.run(routes.inquiry_submission_options(7, user=Obj(id=1), session=session))['data']
     assert data['configured'] is False
     assert data['prefill']['applicant_name'] == '提报同事'
-    assert [field['id'] for field in data['template_fields']][:4] == [
-        'reporter', 'product_name', 'report_department', 'quoter',
+    assert [field['id'] for field in data['template_fields']][:5] == [
+        'instructions', 'reporter', 'product_name', 'report_department', 'quoter',
     ]
+    assert data['template_fields'][0]['type'] == 'description'
     assert {field['id'] for field in data['fields']} >= {
         'quote_scope', 'reply_date', 'provide_sample', 'customer_contact',
         'product_reference', 'product_model', 'delivery_date', 'special_note', 'attachments',
