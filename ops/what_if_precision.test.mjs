@@ -64,8 +64,8 @@ test('four-decimal baseline and saved scenario keep amount and profit', () => {
   const render = setup()
   let view = render()
   assert.equal(view.input.value, '1.2345')
-  assert.equal(view.slider.step, 0.0001)
-  assert.equal(view.slider.tipFormatter(1.2345), '¥1.2345')
+  assert.equal(view.slider.step, 0.001)
+  assert.equal(view.slider.tipFormatter(view.slider.value), '¥1.2345')
   view.save(0)
   view = render()
   const row = view.scenarios().dataSource[0]
@@ -77,11 +77,15 @@ test('four-decimal baseline and saved scenario keep amount and profit', () => {
 
 test('slider, manual input, scenarios and reset use the same four-decimal price', () => {
   const render = setup()
-  render().slider.onChange(1.2346)
+  const first = render()
+  // 对数滑杆的 value 是 0–1 的行程位置，不是价格本身；推一格后读回价格。
+  render().slider.onChange(first.slider.value + first.slider.step)
   let view = render()
-  assert.equal(view.input.value, '1.2346')
+  assert.notEqual(view.input.value, '1.2345')
+  const movedPrice = Number(view.input.value)
+  assert.equal(movedPrice, Number(movedPrice.toFixed(4)))
   view.save(1)
-  assert.equal(render().scenarios().dataSource[1].price, 1.2346)
+  assert.equal(render().scenarios().dataSource[1].price, movedPrice)
   render().input.onChange('1.23456')
   view = render()
   assert.equal(view.input.value, '1.2346')
@@ -98,22 +102,36 @@ test('unknown cost remains unknown in saved four-decimal scenario', () => {
   assert.equal(row.margin, null)
 })
 
-test('slider range stays usable when suggested price is far above current price', () => {
-  // 当前价 1 元、建议价 90 元：旧实现把 max 拉到 99，1 元附近只剩不到 1% 行程。
-  // 现在滑杆上限最多收到当前价的 1.5 倍，基准线仍单独显示建议价。
+test('slider covers the suggested price while keeping low-price travel', () => {
+  // 截图场景：当前价 1 元、建议价 13.6143 元。分段对数刻度左半段
+  // 覆盖 0.70–1.50、右半段覆盖 1.50–14.9757；1 元 thumb 占 23.4%，
+  // 1.50 正好在中点，右侧还能拖到 14.9757，不再被 1.5 卡住。
   const version = {
     version_id: 1,
     version_no: 2,
     unit_cost: 9.53,
     unit_price: 1,
     unit_floor: 9.53,
-    unit_standard: 90,
-    unit_recommended: 90,
+    unit_standard: 13.6143,
+    unit_recommended: 13.6143,
   }
-  const view = setup(9.53, [version])()
+  const render = setup(9.53, [version])
+  let view = render()
   assert.equal(view.input.value, '1')
-  assert.ok(view.slider.max <= 1.5 + 1e-9, `max=${view.slider.max}`)
-  assert.ok(view.slider.max >= 1.15, `max=${view.slider.max}`)
-  const fraction = (1 - view.slider.min) / (view.slider.max - view.slider.min)
-  assert.ok(fraction > 0.2, `thumb at ${fraction}`)
+  assert.equal(view.slider.tipFormatter(view.slider.value), '¥1.00')
+  assert.ok(view.slider.value > 0.2, `thumb at ${view.slider.value}`)
+  assert.ok(view.slider.value < 0.3, `thumb at ${view.slider.value}`)
+  assert.equal(view.slider.tipFormatter(0), '¥0.70')
+  assert.equal(view.slider.tipFormatter(0.5), '¥1.50')
+
+  view.input.onChange('1.5')
+  view = render()
+  assert.ok(Math.abs(view.slider.value - 0.5) < 1e-9, `1.5 thumb at ${view.slider.value}`)
+
+  view.slider.onChange(1)
+  view = render()
+  const maxPrice = Number(view.input.value)
+  assert.ok(maxPrice > 1.5, `max=${maxPrice}`)
+  assert.ok(Math.abs(maxPrice - 14.9757) < 1e-4, `max=${maxPrice}`)
+  assert.equal(view.slider.value, 1)
 })

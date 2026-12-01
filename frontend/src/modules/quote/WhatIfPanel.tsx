@@ -78,6 +78,38 @@ interface Props {
   items: QuoteItemRow[]
 }
 
+/**
+ * 分段对数滑杆：左半段覆盖「成本线附近 → 当前价 1.5 倍」，用于近价微调；
+ * 右半段覆盖「当前价 1.5 倍 → 远价」，用于拖到建议价甚至更高。
+ * 这样 1.0 元不会被放到最左边，1.5 元也正好在轨道中点，右边仍有一半行程。
+ */
+export function priceToSliderRatio(price: number, min: number, mid: number, max: number): number {
+  const low = Math.max(min, 0.0001)
+  const high = Math.max(max, low * 1.01)
+  const middle = Math.min(Math.max(mid, low * 1.0001), high / 1.0001)
+  const value = Math.min(Math.max(price, low), high)
+  if (middle <= low || middle >= high) {
+    return (Math.log(value) - Math.log(low)) / (Math.log(high) - Math.log(low))
+  }
+  if (value <= middle) return 0.5 * (Math.log(value) - Math.log(low)) / (Math.log(middle) - Math.log(low))
+  return 0.5 + 0.5 * (Math.log(value) - Math.log(middle)) / (Math.log(high) - Math.log(middle))
+}
+
+/** 把 0–1 的分段对数滑杆位置还原为价格，保留报价使用的四位小数。 */
+export function sliderRatioToPrice(ratio: number, min: number, mid: number, max: number): number {
+  const low = Math.max(min, 0.0001)
+  const high = Math.max(max, low * 1.01)
+  const middle = Math.min(Math.max(mid, low * 1.0001), high / 1.0001)
+  const value = Math.min(Math.max(ratio, 0), 1)
+  if (middle <= low || middle >= high) {
+    return Math.round(Math.exp(Math.log(low) + (Math.log(high) - Math.log(low)) * value) * 10000) / 10000
+  }
+  const price = value <= 0.5
+    ? Math.exp(Math.log(low) + (Math.log(middle) - Math.log(low)) * (value * 2))
+    : Math.exp(Math.log(middle) + (Math.log(high) - Math.log(middle)) * ((value - 0.5) * 2))
+  return Math.round(price * 10000) / 10000
+}
+
 export default function WhatIfPanel({ quoteId, versionId, items }: Props) {
   const comparisonQuery = useQuery({
     queryKey: ['quote-version-comparison', quoteId],
@@ -254,15 +286,18 @@ export default function WhatIfPanel({ quoteId, versionId, items }: Props) {
 
   const startPrice = Number(baseline.unitPrice.toFixed(4))
   const minPrice = Math.max(0, Math.round(Math.min(startPrice * 0.7, (breakEven ?? startPrice) * 0.8) * 10000) / 10000)
-  // 滑杆只负责当前价附近的微调。若把「建议价 / 标准价」直接当上限，
-  // 会出现当前价 1.05、建议价 90 的情况：滑杆范围 0.7–99，1 元附近只剩
-  // 不到 1% 的行程，手一抖就跳过几毛钱（2026-12-01 截图反馈「滑动范围太小」）。
-  // 因此上限最多收到当前价的 1.5 倍；建议价/标准价仍完整显示在下方基准线，
-  // 要输入更远的价格直接改右侧数字框。
+  // 2026-12-01 第二次反馈：只把上限收到当前价 1.5 倍后，滑杆确实能微调了，
+  // 但可拖的价格区间也只剩 0.70–1.50，1.50 右边完全去不了。价格跨度从 1 元到
+  // 建议价十几元时，线性滑杆不可能同时兼顾「1 元附近微调」和「能拖到建议价」：
+  // 要么低端只有几个像素，要么上限被砍掉。这里改成**分段对数刻度**：
+  // 前半段 0–50% 覆盖成本线到当前价 1.5 倍，后半段 50–100% 覆盖 1.5 倍到远价。
+  // 当前价不再贴在最左边，1.5 倍在中点，右侧还有完整一半行程可拖到建议价；
+  // 右侧数字框仍可直接输入任意价格，不限制在滑杆范围内。
   const recommendedMax = Math.max(startPrice * 1.15, (recommended ?? startPrice) * 1.1)
-  const maxPrice = startPrice > 0
-    ? Math.max(startPrice * 1.15, Math.min(recommendedMax, startPrice * 1.5))
-    : Math.max(recommendedMax, 1)
+  const fullMaxPrice = Math.round(Math.max(startPrice * 3, recommendedMax, 1) * 10000) / 10000
+  const sliderMin = Math.max(minPrice, 0.0001)
+  const sliderMax = Math.max(fullMaxPrice, sliderMin * 1.01)
+  const sliderMid = Math.min(sliderMax, Math.max(startPrice * 1.5, sliderMin * 1.01))
 
   return (
     <>
@@ -371,21 +406,25 @@ export default function WhatIfPanel({ quoteId, versionId, items }: Props) {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: 20 }}>
             <div>
               <div style={{ color: 'var(--crm-text-3)', fontSize: 12, marginBottom: 6 }}>
-                成交均价（拖动微调；远价直接改右侧数字，数量保持本版数量）
+                成交均价（左半段近价微调，右半段拉到远价；也可直接改右侧数字，数量保持本版数量）
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
                 <div style={{ flex: 1 }}>
                   <Slider
-                    min={minPrice}
-                    max={maxPrice}
-                    step={0.0001}
-                    value={basePrice}
+                    min={0}
+                    max={1}
+                    step={0.001}
+                    value={priceToSliderRatio(basePrice, sliderMin, sliderMid, sliderMax)}
                     onChange={(value) => {
                       const next = Array.isArray(value) ? value[0] : value
-                      if (typeof next === 'number') setTargetPrice(next)
+                      if (typeof next === 'number') setTargetPrice(sliderRatioToPrice(next, sliderMin, sliderMid, sliderMax))
                     }}
-                    tipFormatter={(value) => money(Number(value), 4)}
+                    tipFormatter={(value) => money(sliderRatioToPrice(Number(value), sliderMin, sliderMid, sliderMax), 4)}
                   />
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--crm-text-3)', marginTop: 2 }}>
+                    <span>{money(sliderMin, 4)}</span>
+                    <span>{money(sliderMax, 4)}</span>
+                  </div>
                 </div>
                 <Input
                   style={{ width: 110 }}
