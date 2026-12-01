@@ -84,11 +84,16 @@ async def test_merge_preview_applies_price_visibility_and_resolution_permissions
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("owner_status,third_pair,keep_existing", [
-    ("active", None, False), ("disabled", None, False), ("archived", None, False), (None, None, False),
-    ("active", None, True), ("active", (41, 43), False), ("active", (43, 42), False),
+@pytest.mark.parametrize("owner_status,third_pair,keep_existing,case_mode", [
+    ("active", None, False, None), ("disabled", None, False, None),
+    ("archived", None, False, None), (None, None, False, None), ("active", None, True, None),
+    ("active", (41, 43), False, None), ("active", (43, 42), False, "pending"),
+    ("active", None, False, "pending"), ("active", None, False, "resolved"),
+    ("active", None, False, "forbidden"),
 ])
-async def test_customer_merge_closes_its_pair_and_checks_other_cases(db_session, owner_status, third_pair, keep_existing):
+async def test_customer_merge_closes_its_pair_and_checks_other_cases(
+    db_session, owner_status, third_pair, keep_existing, case_mode,
+):
     tables = [tags._load_model(path, model).__table__ for path, model, _ in tags.MERGE_TARGETS]
     tables.extend(model.__table__ for model in (
         AuditLog, CustomerMergeLog, CustomerOwnerHistory, Tag, FileRecord, BusinessFile,
@@ -102,7 +107,12 @@ async def test_customer_merge_closes_its_pair_and_checks_other_cases(db_session,
         Customer(id=41, name="并入档案", owner_id=202),
         Customer(id=42, name="保留档案", pool_status="public"),
         Customer(id=43, name="第三家"),
-        CustomerDuplicateCase(id=1, customer_id=42, candidate_id=41, status="pending", created_at=datetime.now(UTC)),
+        CustomerDuplicateCase(
+            id=1, customer_id=42, candidate_id=41,
+            status="resolved" if case_mode == "resolved" else "pending",
+            decision="keep_both" if case_mode == "resolved" else None,
+            created_at=datetime.now(UTC),
+        ),
     ])
     if third_pair:
         db_session.add(CustomerDuplicateCase(id=2, customer_id=third_pair[0], candidate_id=third_pair[1],
@@ -119,12 +129,22 @@ async def test_customer_merge_closes_its_pair_and_checks_other_cases(db_session,
         follow_customer(db_session, 41, 204)
     db_session.commit()
     session = SyncSessionAsAsync(db_session)
-    user = make_user(data_scope="all")
-    payload = CustomerMergeRequest(source_customer_id=41, target_customer_id=42)
+    permissions = ("customer:update",) if case_mode == "forbidden" else ("customer:update", "customer:assign")
+    user = make_user(data_scope="all", permissions=permissions)
+    payload = CustomerMergeRequest(
+        source_customer_id=41, target_customer_id=42, duplicate_case_id=1 if case_mode else None,
+    )
     request = Request({"type": "http", "headers": []})
 
     preview = await tags_router.merge_preview(41, 42, user, session)
     assert ("duplicate_case" in preview["data"]["blocking"]) == bool(third_pair)
+    if case_mode in ("resolved", "forbidden"):
+        with pytest.raises(AppError) as error:
+            await tags_router.merge_customers(payload, request, user, session)
+        assert error.value.http_status == (409 if case_mode == "resolved" else 403)
+        assert db_session.get(Customer, 41).deleted_at is None
+        assert db_session.query(CustomerMergeLog).count() == 0
+        return
     if third_pair:
         with pytest.raises(AppError, match="第三家客户"):
             await tags_router.merge_customers(payload, request, user, session)
@@ -136,6 +156,7 @@ async def test_customer_merge_closes_its_pair_and_checks_other_cases(db_session,
     await tags_router.merge_customers(payload, request, user, session)
     target = db_session.get(Customer, 42)
     # 来源没有在职跟进人，公海目标继续留在公海。
+    assert target.name == "保留档案"
     assert target.owner_id is None
     assert target.pool_status == ("private" if owner_status == "active" else "public")
     pending, total = await duplicates.list_cases(session, user=user)

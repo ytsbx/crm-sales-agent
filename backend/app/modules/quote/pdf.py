@@ -357,7 +357,7 @@ def render_quote_pdf(data: dict[str, Any]) -> bytes:
         if charge_amount != 0:
             total_rows.append(["附加费用", _money(charge_amount)])
     if discount_amount != 0:
-        total_rows.append(["折扣", _money(discount_amount)])
+        total_rows.append(["优惠", _money(discount_amount)])
     total_rows.append(["合计金额", _money(data.get("total_amount", 0))])
 
     total_index = len(total_rows) - 1

@@ -23,10 +23,10 @@ import {
   restoreOrder,
   cancelOrderShipment,
   changeOrderStatus,
-  confirmPayment,
   deleteReceivable,
   createOrderShipment,
   createPayment,
+  createReceivable,
   generateReceivables,
   updateReceivable,
   getOrder,
@@ -98,6 +98,7 @@ import { paymentCents, paymentMoney } from '../../shared/payment-allocation'
  *  选中「其他」后写的内容可以直接存回该字段。 */
 const PAYMENT_METHODS = ['银行转账', '承兑汇票', '现金', '支票', '其他']
 import PaymentVoucherControl from '../common/PaymentVoucherControl'
+import PaymentConfirmButton from '../common/PaymentConfirmButton'
 import { newRequestKey } from '../../shared/api/requestKey'
 import { calendarDay, calendarDayOrToday } from '../../shared/calendar-day'
 import { requiredQuantityText } from '../../shared/number-input'
@@ -339,6 +340,7 @@ export default function OrderDetailPage() {
   const [cancelVisible, setCancelVisible] = useState(false)
   //: 「已完成」订单取消属于纠错，后端要求写理由；普通订单选填。
   const [cancelReason, setCancelReason] = useState('')
+  const [newReceivable, setNewReceivable] = useState<{ name: string; amount: string; date: Date | null } | null>(null)
   const [generateVisible, setGenerateVisible] = useState(false)
   const [generateRows, setGenerateRows] = useState(defaultPlanRows)
   const [dueEdit, setDueEdit] = useState<{ plan: Receivable; date: Date | null } | null>(null)
@@ -884,6 +886,16 @@ export default function OrderDetailPage() {
     },
   })
 
+  const addReceivableMutation = useMutation({
+    mutationFn: (payload: { plan_name: string; due_date: string; amount: string }) => createReceivable(orderId, payload),
+    onSuccess: () => {
+      setNewReceivable(null)
+      Toast.success('已新增应收期')
+      refresh()
+      milestonesRefresh()
+    },
+  })
+
   const dueMutation = useMutation({
     mutationFn: ({ planId, day }: { planId: number; day: string }) =>
       updateReceivable(planId, { due_date: day }),
@@ -922,14 +934,6 @@ export default function OrderDetailPage() {
     },
   })
 
-  const confirmMutation = useMutation({
-    mutationFn: (id: number) => confirmPayment(id, '财务核对通过'),
-    onSuccess: () => {
-      Toast.success('回款已确认，已收金额和各期分配已更新。')
-      refresh()
-    },
-    onError: (error: Error) => Toast.error(error.message),
-  })
 
   // 作废已确认回款（2026-11-25 主人拍板 A 方案）：钱确实到过账，记录/分配/凭证
   // 全留；只是不再计入已收。作废后订单若已无已确认回款，就可以走取消。
@@ -1212,12 +1216,36 @@ export default function OrderDetailPage() {
   const cancelPlanCount = receivables?.filter((plan) => !['paid', 'cancelled'].includes(plan.status)).length
   const orderCancelled = order.status === 'cancelled'
   const unreceivedAmount = order.unreceived_amount_exact ?? order.unreceived_amount
+  const registrationExcess = (() => {
+    try {
+      const outstanding = unreceivedAmount.toString().startsWith('-') ? 0n : paymentCents(unreceivedAmount)
+      const amount = paymentCents(paymentForm.amount)
+      return amount > outstanding ? paymentMoney(amount - outstanding) : null
+    } catch {
+      return null
+    }
+  })()
   const hasUnreceived = Number(unreceivedAmount) > 0
   const waitingForPayment = `待收款 ${formatMoney(unreceivedAmount, order.currency)}`
   const canRegisterPayment = canManage || canPayment
   const receivableTotal = order.total_amount_exact ?? order.total_amount
   const generateBlocked = planBlockedReasons('installments', generateRows, receivableTotal)
   const canGenerateReceivables = canPayment && !orderCancelled && receivablesQuery.isSuccess && !receivables?.length
+  const unplannedReceivableCents = (() => {
+    try {
+      return paymentCents(receivableTotal) - (receivables ?? []).reduce(
+        (total, plan) => plan.status === 'cancelled' ? total : total + paymentCents(plan.amount_exact ?? plan.amount), 0n,
+      )
+    } catch {
+      return 0n
+    }
+  })()
+  const canAddReceivable = canPayment && !orderCancelled && receivablesQuery.isSuccess
+    && Boolean(receivables?.length) && unplannedReceivableCents > 0n
+  const newReceivableDay = calendarDay(newReceivable?.date)
+  const newReceivableAmount = newReceivable?.amount.trim() ?? ''
+  const validNewReceivableAmount = /^\d+(?:\.\d{1,2})?$/.test(newReceivableAmount)
+    && paymentCents(newReceivableAmount) > 0n && paymentCents(newReceivableAmount) <= unplannedReceivableCents
   const hasOpenReceivables = receivables?.some((plan) => !['paid', 'cancelled'].includes(plan.status))
   const showPaymentRetry = !orderCancelled && canRegisterPayment && pendingPayments === 0 &&
     payments?.some((payment) => payment.status === 'rejected' && receivables?.some((plan) =>
@@ -1354,11 +1382,14 @@ export default function OrderDetailPage() {
         ? { tab: 'receivables', label: '查看应收计划', hint: canPayment
             ? '还没有应收计划。先按约定的收款时间和比例生成各期应收。'
             : '还没有应收计划。请财务先按约定的收款时间建立应收计划。' }
-        : hasOpenReceivables
-          ? { tab: 'receivables', label: '查看应收计划', hint: canRegisterPayment
-              ? '客户实际打款后，到「应收计划」的对应期登记回款。'
-              : '可在「应收计划」查看各期金额、到期日和已收金额。' }
-          : null
+        : unplannedReceivableCents > 0n
+          ? { tab: 'receivables', label: '查看应收计划',
+              hint: `还有 ${formatMoney(paymentMoney(unplannedReceivableCents), order.currency)} 未安排应收期。` }
+          : hasOpenReceivables
+            ? { tab: 'receivables', label: '查看应收计划', hint: canRegisterPayment
+                ? '客户实际打款后，到「应收计划」的对应期登记回款。'
+                : '可在「应收计划」查看各期金额、到期日和已收金额。' }
+            : null
     : null
 
   // §9.9 复审：详情页原来只取"币种前缀"再自己拼，币种为空（历史订单）时就成了
@@ -1395,6 +1426,10 @@ export default function OrderDetailPage() {
 
   // 应收计划属于「要跟财务对账」的单据数据 → 金额一律两位小数（主人 2026-11-17 口径）。
   // formatMoney 只做千分位，不补位，所以先过 toTwoDecimals。
+  const pendingPaymentPlanIds = new Set(
+    (payments ?? []).filter((payment) => payment.status === 'pending').map((payment) => payment.receivable_plan_id),
+  )
+
   const receivableColumns = [
     { title: '节点', dataIndex: 'plan_name', width: 110 },
     {
@@ -1423,9 +1458,10 @@ export default function OrderDetailPage() {
       title: '状态',
       dataIndex: 'status_label',
       width: 110,
-      render: (value: string, record: Receivable) => (
-        <Tag color={PLAN_TONE[record.status] ?? 'grey'}>{value}</Tag>
-      ),
+      render: (value: string, record: Receivable) =>
+        record.status === 'pending' && pendingPaymentPlanIds.has(record.id)
+          ? <Tag color="orange">回款待确认</Tag>
+          : <Tag color={PLAN_TONE[record.status] ?? 'grey'}>{value}</Tag>,
     },
     {
       title: '操作',
@@ -1441,13 +1477,15 @@ export default function OrderDetailPage() {
         const planCancelled = record.status === 'cancelled' || order.status === 'cancelled'
         const pending = readPaymentAttempt(paymentStorageKey(record.id))
         const canRegister = canRegisterPayment && (Boolean(pending) || (record.status !== 'paid' && !planCancelled))
-        // ⚠️ 「删除」的判据必须是**后端的真实闸门**（2026-10-14 审查修）：
-        // 删除时后端判的是"该期下有没有**任何**回款行"（待确认/已驳回都算，
-        // 不带 status 过滤），而原来前端用的是 `received_amount > 0`
-        // —— 那只统计**已确认**的分配。于是"登记了一笔但财务还没确认"或
-        // "财务驳回了那笔"时，界面显示能删、点下去必然 422。
-        // 现在后端把真实判据作为 `has_payment_record` 返回，两边同一把尺子。
         const hasPayment = Boolean(record.has_payment_record)
+        const paymentRecordHint = (
+          <span style={{ fontSize: 12, color: 'var(--crm-text-3)', lineHeight: 1.5, whiteSpace: 'normal' }}>
+            {pendingPaymentPlanIds.has(record.id) ? '本期有回款待确认' : '本期有回款记录'}，不能删除。
+            <button type="button" className="crm-text-action" onClick={() => jumpToTab('payments')}>
+              查看回款记录
+            </button>
+          </span>
+        )
         const canDelete = canPayment && !hasPayment && !planCancelled
         // 点不了就得说清为什么（主人反复提过的口径）：一个都不给时不留空白，
         // 而是给出原因，别让用户对着空操作列猜。
@@ -1469,17 +1507,7 @@ export default function OrderDetailPage() {
               </span>
             )
           }
-          if (hasPayment) {
-            return (
-              <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-                该期已有回款记录（含待确认/已驳回），请先
-                <button type="button" className="crm-text-action" style={{ margin: '0 2px' }} onClick={() => jumpToTab('payments')}>
-                  去回款记录
-                </button>
-                处理
-              </span>
-            )
-          }
+          if (hasPayment) return paymentRecordHint
           return '请由订单负责人或财务登记'
         }
         return (
@@ -1507,35 +1535,14 @@ export default function OrderDetailPage() {
               {canDelete && (
                 <Popconfirm
                   title={`删除「${record.plan_name ?? '这一期'}」这个应收节点？`}
-                  content="删除后这期应收消失、订单应收合计随之变小，「收款」跟单节点会按剩余应收自动同步。已经收过款的节点不能删。"
+                  content="删除后这期应收消失、订单应收合计随之变小，「收款」跟单节点会按剩余应收自动同步。有关联回款记录的节点不能删。"
                   onConfirm={() => deleteReceivableMutation.mutate(record.id)}
                 >
                   <button type="button" className="crm-text-action" style={{ color: 'var(--crm-error, #ba1a1a)' }}>删除</button>
                 </Popconfirm>
               )}
             </div>
-            {hasPayment && !canDelete && (
-              <span style={{
-                display: 'block',
-                fontSize: 11,
-                color: 'var(--crm-text-3)',
-                lineHeight: 1.5,
-                textAlign: 'center',
-                whiteSpace: 'normal',
-              }}>
-                该期已有回款，不能删除；
-                <button type="button" className="crm-text-action"
-                  style={{ marginLeft: 2 }}
-                  onClick={() => {
-                    setActiveKey('payments')
-                    orderTabsRef.current?.scrollIntoView({ block: 'start' })
-                    orderTabsRef.current?.focus({ preventScroll: true })
-                  }}
-                >
-                  去「回款记录」调整分配
-                </button>
-              </span>
-            )}
+            {hasPayment && paymentRecordHint}
           </div>
         )
       },
@@ -1900,15 +1907,6 @@ export default function OrderDetailPage() {
       hintVariant: 'link' as const,
       hint: <button type="button" className="crm-text-action" onClick={() => jumpToTab('payments')}>去确认回款</button>,
     },
-    {
-      label: '已分配到应收期',
-      help: '到账的钱已经分配到具体应收期的金额。剩下的会留在「已到账待分配」里。',
-      value: formatMoney(toTwoDecimals(summary?.allocated_amount_exact ?? summary?.allocated_amount ?? 0), order.currency),
-      hintVariant: 'link' as const,
-      hint: <button type="button" className="crm-text-action" onClick={() => jumpToTab('receivables')}>查看应收计划</button>,
-    },
-    // 这两张也是「有异常才有意义」：钱都分配完、没有待确认的，
-    // 它们就是两个 ¥0.00 的空卡，把 4+2 的第二行撑出来。
     ...((summary?.returned_amount ?? 0) > 0
       ? [
           {
@@ -1924,7 +1922,7 @@ export default function OrderDetailPage() {
           },
         ]
       : []),
-    ...((summary?.unallocated_amount ?? 0) > 0
+    ...(Number(summary?.unallocated_amount_exact ?? summary?.unallocated_amount ?? 0) > 0
       ? [
           {
             label: '已到账待分配',
@@ -2207,8 +2205,6 @@ export default function OrderDetailPage() {
           </div>
         )}
         <KpiStrip
-          // 指标个数是浮动的：订单金额 / 实际到账 / 尚未到账 / 已分配到应收期 这 4 张常在，
-          // 再加上逾期、已到账待分配、待确认回款，最多 7 张。
           // kpi-grid 的最小卡宽是 240px，1130 可用宽度下只排得下 4 列 ——
           // 5 张时第 5 张被甩到第二行、右边空出四分之三（2026-11-17 巡检）。
           // 5 张走 kpi-cols-5、6 张走 kpi-cols-6；7 张仍按 4+3，再挤数字就认不出来了。
@@ -2320,6 +2316,14 @@ export default function OrderDetailPage() {
                         : '客户打款后，在对应期点「登记回款」。同一期可以分多次收，财务确认后才计入已收金额。'}
                 </p>
                 <div style={{ flex: 1 }} />
+                {canAddReceivable && (
+                  <Button type="primary" theme="outline" onClick={() => {
+                    addReceivableMutation.reset()
+                    setNewReceivable({ name: '', amount: paymentMoney(unplannedReceivableCents), date: null })
+                  }}>
+                    新增应收期
+                  </Button>
+                )}
                 {canGenerateReceivables && (
                   <Button type="primary"
                     theme="outline"
@@ -2426,13 +2430,7 @@ export default function OrderDetailPage() {
                   render: (_: unknown, record: Payment) => (
                     <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                       {record.status === 'pending' && canPayment && !orderCancelled && (
-                        <Popconfirm
-                          title="确认收到这笔回款？"
-                          content={`请核对到账日期和金额 ${formatMoney(record.received_amount_exact ?? record.received_amount, record.currency ?? order.currency)}。确认后会计入实收，并按规则分配到应收期。`}
-                          onConfirm={() => confirmMutation.mutate(record.id)}
-                        >
-                          <Button size="small" theme="borderless">确认回款</Button>
-                        </Popconfirm>
+                        <PaymentConfirmButton payment={record} label="确认回款" onChanged={refresh} />
                       )}
                       {record.status === 'confirmed' && canPayment && (
                         <>
@@ -3692,6 +3690,58 @@ export default function OrderDetailPage() {
         </div>
       </Modal>
 
+      {newReceivable && (
+        <Modal
+          width={460}
+          title="新增应收期"
+          style={{ maxWidth: 'calc(100vw - 32px)' }}
+          visible
+          onCancel={() => { if (!addReceivableMutation.isPending) setNewReceivable(null) }}
+          onOk={() => {
+            const name = newReceivable.name.trim()
+            if (name && newReceivableDay && validNewReceivableAmount && !orderCancelled) {
+              addReceivableMutation.mutate({
+                plan_name: name,
+                due_date: newReceivableDay,
+                amount: paymentMoney(paymentCents(newReceivableAmount)),
+              })
+            }
+          }}
+          okText="保存应收期"
+          cancelText="取消"
+          confirmLoading={addReceivableMutation.isPending}
+          okButtonProps={{ disabled: !newReceivable.name.trim() || !newReceivableDay || !validNewReceivableAmount || orderCancelled }}
+        >
+          <div className="receivable-picker">
+            <p className="receivable-picker-guide">
+              当前还有 <strong>{formatMoney(paymentMoney(unplannedReceivableCents > 0n ? unplannedReceivableCents : 0n), order.currency)}</strong> 未安排应收期。
+            </p>
+            <div>
+              <FormLabel required>期次名称</FormLabel>
+              <Input aria-label="期次名称" value={newReceivable.name} maxLength={64} placeholder="例如尾款"
+                disabled={addReceivableMutation.isPending} onChange={(name) => setNewReceivable({ ...newReceivable, name })} />
+            </div>
+            <div>
+              <FormLabel required>应收金额</FormLabel>
+              <Input aria-label="应收金额" inputMode="decimal" value={newReceivable.amount}
+                disabled={addReceivableMutation.isPending} onChange={(amount) => setNewReceivable({ ...newReceivable, amount })} />
+              {newReceivableAmount && !validNewReceivableAmount && (
+                <p role="alert" className="receivable-picker-guide">请填写大于 0 且不超过尚未安排金额的数值，最多两位小数。</p>
+              )}
+            </div>
+            <div>
+              <FormLabel required><span id="new-receivable-day">应收到期日</span></FormLabel>
+              <DatePicker aria-labelledby="new-receivable-day" style={{ width: '100%' }}
+                value={newReceivable.date ?? undefined} disabled={addReceivableMutation.isPending}
+                onChange={(date) => setNewReceivable({ ...newReceivable, date: date as Date | null })} />
+            </div>
+            {addReceivableMutation.error && (
+              <Banner type="warning" closeIcon={null} description={addReceivableMutation.error.message} />
+            )}
+          </div>
+        </Modal>
+      )}
+
       {dueEdit && (
         <Modal
           width={420}
@@ -3806,6 +3856,8 @@ export default function OrderDetailPage() {
         okText={paymentRetryRequired ? "重试本次登记" : "提交财务确认"}
       >
         <div style={{ display: 'grid', gap: 12 }}>
+          {!paymentRetryRequired && registrationExcess && <Banner type="warning" closeIcon={null}
+            description={`超过整单未收 ${formatMoney(registrationExcess, order.currency)}。请核对金额，超额到账须凭证和原因才能确认。`} />}
           {paymentRetryRequired && <Banner type="warning" closeIcon={null}
             description="上次登记的结果还未确认。重试会提交原来的金额、日期和方式，已经登记成功的回款只会返回原记录。" />}
           <div style={{ color: 'var(--crm-text-2)', fontSize: 13 }}>

@@ -1,4 +1,5 @@
 import { api } from './client'
+import { createWithRetry } from './create-with-retry'
 import type { PageResult } from '../types'
 
 export interface Order {
@@ -93,14 +94,7 @@ export interface Receivable {
   received_amount: number
   remaining_amount: number
   remaining_amount_exact?: string | null
-  /**
-   * 这一期**有没有任何回款行**（待确认 / 已确认 / 已驳回都算）。
-   *
-   * 与 `received_amount` 不是一回事：那个只统计**已确认**的分配。
-   * 后端删除这一期时判的是"有没有任何回款行"，所以前端判断「能不能删」
-   * 必须用这个字段，否则「登记了但没确认」或「被驳回」时会显示能删、
-   * 点下去必然 422（2026-10-14 审查修）。
-   */
+  /** 是否存在阻止删除应收期的待确认回款、已确认回款或收款分配。 */
   has_payment_record?: boolean
   status: string
   status_label: string
@@ -334,8 +328,8 @@ export function generateReceivables(orderId: number, payload: Record<string, unk
   return api.post<Receivable[]>(`/orders/${orderId}/receivables/generate`, payload)
 }
 
-export function createReceivable(orderId: number, payload: Record<string, unknown>) {
-  return api.post<Receivable>(`/orders/${orderId}/receivables`, payload)
+export function createReceivable(orderId: number, payload: { plan_name: string; due_date: string; amount: string }) {
+  return createWithRetry<Receivable>(`/orders/${orderId}/receivables`, payload)
 }
 
 /** 建应收节点（API §29 POST /receivables，order_id 放在 body 里）。 */
@@ -427,8 +421,17 @@ export function downloadPaymentVoucher(id: number, filename: string) {
   return api.download(`/payments/${id}/voucher`, filename)
 }
 
-export function confirmPayment(id: number, comment?: string) {
-  return api.post<Payment>(`/payments/${id}/confirm`, { comment })
+export function previewPaymentConfirmation(id: number) {
+  return api.get<{
+    received_amount_exact: string
+    outstanding_amount_exact: string
+    overpayment_amount_exact: string
+    voucher_file_id: number | null
+  }>(`/payments/${id}/confirm-preview`)
+}
+
+export function confirmPayment(id: number, overpayment?: { overpayment_amount: string; overpayment_reason: string }) {
+  return api.post<Payment>(`/payments/${id}/confirm`, { comment: '核对通过', ...overpayment })
 }
 
 export function rejectPayment(id: number, comment?: string) {

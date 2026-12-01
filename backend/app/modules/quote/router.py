@@ -133,7 +133,7 @@ CHARGE_LABEL = {
     "logistics": "物流",
     "packaging": "包装",
     "tax": "税费",
-    "discount": "折扣",
+    "discount": "优惠",
     "service": "服务费",
     "other": "其他",
 }

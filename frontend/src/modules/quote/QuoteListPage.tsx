@@ -28,12 +28,12 @@ const STATUS_OPTIONS = [
   { value: 'voided', label: '已作废' },
 ]
 
-/** 「报价中」不提供客户拒绝选项；客户拒绝只在「历史报价」标签出现。 */
+/** 「报价中」不提供客户拒绝选项；客户拒绝只在「客户已拒绝」标签出现。 */
 const ACTIVE_STATUS_OPTIONS = STATUS_OPTIONS.filter(({ value }) => value !== 'declined')
 
 const QUOTE_TABS = [
   { itemKey: 'active', tab: '报价中' },
-  { itemKey: 'history', tab: '历史报价' },
+  { itemKey: 'history', tab: '客户已拒绝' },
 ]
 
 const STATUS_TONE: Record<string, TagTone> = {
@@ -141,18 +141,6 @@ export default function QuoteListPage() {
     onError: (error: Error) => Toast.error(error.message),
   })
 
-  /* 审批状态点：宽屏单独一列，窄屏并进「状态」列第二行 */
-  const approvalDot = (value: string | null | undefined) =>
-    value === 'approved' ? (
-      <StatusDot label="已通过" tone="green" />
-    ) : value === 'pending' ? (
-      <StatusDot label="审批中" tone="orange" />
-    ) : value === 'rejected' ? (
-      <StatusDot label="被拒" tone="red" />
-    ) : (
-      <StatusDot label="未提交" tone="grey" />
-    )
-
   const columns = [
 
     {
@@ -217,28 +205,18 @@ export default function QuoteListPage() {
       ),
     },
     {
-      title: compact ? '状态 / 审批' : '报价状态',
+      title: '报价状态',
       dataIndex: 'status_label',
-      width: compact ? 92 : 100,
-      render: (value: string, record: Quote) =>
-        compact ? (
-          /* 窄屏把「审批状态」并进这一列的第二行，省掉一列宽度 */
-          <div style={{ display: 'grid', gap: 2, justifyItems: 'center' }}>
-            <StatusDot label={value} tone={(STATUS_TONE[record.status] ?? 'grey') as TagTone} />
-            {approvalDot(record.approval_status)}
-          </div>
-        ) : (
+      width: compact ? 92 : 112,
+      render: (value: string, record: Quote) => (
+        <div style={{ display: 'grid', gap: 2, justifyItems: 'center' }}>
           <StatusDot label={value} tone={(STATUS_TONE[record.status] ?? 'grey') as TagTone} />
-        ),
+          {record.approval_status === 'pending' && record.status !== 'pending_approval' && (
+            <span style={{ color: 'var(--crm-text-3)', fontSize: 12 }}>审批中</span>
+          )}
+        </div>
+      ),
     },
-    ...(compact
-      ? []
-      : [{
-          title: '审批',
-          dataIndex: 'approval_status',
-          width: 95,
-          render: (value: string | null) => approvalDot(value),
-        }]),
     /* 窄屏（640）不放有效期：五列挤在 590px 里，日期只露出「20」两个字符，
        还不如不给 —— 报价单号、客户、金额、状态四个才是列表里要扫的东西。 */
     ...(compact
@@ -258,7 +236,7 @@ export default function QuoteListPage() {
     <div className="page-container">
       <PageHeader
         title="报价中心"
-        subtitle="从商机生成报价，拟报价默认取系统适用价（客户目标价仅作参考）；整单优惠后超出权限必须审批。客户拒绝的报价保留在「历史报价」中，作为对客证据"
+        subtitle="查看报价进度，或从商机新建报价。"
       />
 
       <SectionCard>
@@ -340,7 +318,7 @@ export default function QuoteListPage() {
           loading={query.isLoading}
           rowKey="id"
           size="middle"
-          empty={emptyText(query, listScope === 'history' ? '还没有历史报价' : '还没有报价单')}
+          empty={emptyText(query, listScope === 'history' ? '还没有客户拒绝的报价' : '还没有报价单')}
           pagination={{
             currentPage: page,
             pageSize,

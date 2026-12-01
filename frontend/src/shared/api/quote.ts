@@ -505,7 +505,7 @@ export function deleteQuoteCharge(chargeId: number) {
 }
 
 export function submitApproval(versionId: number, reason?: string) {
-  return api.post<{ approval_required: boolean; approval_id: number | null }>(
+  return api.post<{ approval_required: boolean; approval_id: number | null; version: QuoteVersion }>(
     `/quote-versions/${versionId}/submit-approval`,
     { reason },
   )

@@ -458,6 +458,7 @@ export function getCustomerMergePreview(customerId: number, targetCustomerId: nu
 export function mergeCustomers(payload: {
   source_customer_id: number
   target_customer_id: number
+  duplicate_case_id?: number
   reason?: string
   /** 冲突处理口径：`{customer_price: 'keep_target'}`。不带就可能被 422 拒绝。 */
   resolutions?: Record<string, string>

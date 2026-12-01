@@ -1,6 +1,6 @@
 import { formatBeijingTime } from '../../shared/beijing-time'
 import { useQuery } from '@tanstack/react-query'
-import { Empty, Table, Tag } from '@douyinfe/semi-ui'
+import { Button, Table, Tag } from '@douyinfe/semi-ui'
 
 import { getSendLogs, type QuoteSendLogRow } from '../../shared/api/quote'
 import { sendLogsQueryKey } from './sendChannel'
@@ -45,10 +45,18 @@ export default function QuoteSendLogsPanel({
 
   const rows = queries.data ?? []
 
-  // 一条记录都没有时，原来还画三列表头 + 一大块空态图，占 ~90px 却没内容。
-  // 空就只说一句：这一块在「对外与归档」卡里只是三小段之一，
-  // 让一段空态把整张卡撑高，比不显示更糟。
-  if (!queries.isLoading && rows.length === 0) {
+  if (queries.isError) {
+    return (
+      <div style={style}>
+        <span role="alert">发送记录加载失败</span>
+        <Button size="small" theme="borderless" loading={queries.isFetching} onClick={() => void queries.refetch()}>
+          重试
+        </Button>
+      </div>
+    )
+  }
+
+  if (queries.isSuccess && rows.length === 0) {
     return (
       <div
         style={{
@@ -58,7 +66,7 @@ export default function QuoteSendLogsPanel({
           color: 'var(--crm-text-3)',
         }}
       >
-        还没有发送记录 —— 点上方「标记已发送」登记这次发给谁、走的什么渠道。
+        还没有发送记录
       </div>
     )
   }
@@ -71,12 +79,6 @@ export default function QuoteSendLogsPanel({
         dataSource={rows}
         loading={queries.isLoading}
         pagination={false}
-        empty={
-          <Empty
-            title="还没有发送记录"
-            description="点上面的「标记已发送」，登记这次是发给谁、走的什么渠道。"
-          />
-        }
         columns={[
           {
             title: '发送时间',

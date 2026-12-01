@@ -71,8 +71,15 @@ async def list_orders(
     stmt = select(SalesOrder)
     if opportunity_id is not None:
         stmt = stmt.where(SalesOrder.opportunity_id == opportunity_id)
-    if keyword:
-        stmt = stmt.where(SalesOrder.order_no.ilike(f"%{keyword.strip()}%"))
+    term = (keyword or "").strip()
+    if term:
+        pattern = f"%{term}%"
+        matching_customers = select(Customer.id).where(
+            Customer.name.ilike(pattern) | Customer.short_name.ilike(pattern)
+        )
+        stmt = stmt.where(
+            SalesOrder.order_no.ilike(pattern) | SalesOrder.customer_id.in_(matching_customers)
+        )
     if status:
         stmt = stmt.where(SalesOrder.status == status)
     if customer_id:

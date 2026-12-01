@@ -791,7 +791,7 @@ CHARGE_TYPE_LABEL = {
     "logistics": "运费",
     "packaging": "包装费",
     "tax": "税费",
-    "discount": "折扣",
+    "discount": "优惠",
     "service": "服务费",
     "other": "其他费用",
 }

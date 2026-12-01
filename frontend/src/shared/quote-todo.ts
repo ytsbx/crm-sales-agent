@@ -70,8 +70,8 @@ export interface QuoteTodo {
 export const STAGE_LABEL: Record<QuoteStage, string> = {
   master: '准备明细',
   cost: '确认费用',
-  draft: '待提交审批',
-  approving: '审批中',
+  draft: '待确认报价',
+  approving: '等待审批',
   rejected: '审批未通过',
   approved: '待发送客户',
   sent: '等客户答复',
@@ -181,10 +181,10 @@ export function quoteTodos(input: QuoteTodoInput): QuoteTodo[] {
     todos.push({
       key: 'await_customer',
       stage: 'sent',
-      reason: '已发给客户，等客户答复。客户接受后才能转订单；被拒绝要新建一版。',
+      reason: '已发给客户。收到答复后，记录客户接受或拒绝。',
       source: 'version.sent_at',
       anchor: null,
-      action: '客户接受',
+      action: '记录客户反馈',
     })
     return todos
   }
@@ -192,7 +192,7 @@ export function quoteTodos(input: QuoteTodoInput): QuoteTodo[] {
     todos.push({
       key: 'approval_pending',
       stage: 'approving',
-      reason: '这一版正在审批中。审批通过后才能发给客户；要改得先撤回审批。',
+      reason: '审批通过后，可将本版报价发给客户。',
       source: 'version.approval_status = pending',
       anchor: null,
       action: '撤回审批',
@@ -214,10 +214,10 @@ export function quoteTodos(input: QuoteTodoInput): QuoteTodo[] {
     todos.push({
       key: 'send_to_customer',
       stage: 'approved',
-      reason: '审批已通过，可以发给客户了。发送后这一版就锁定，不能再改。',
+      reason: '用企微、邮件等方式发出本版报价后，点「确认已发给客户」。',
       source: 'version.approval_status = approved',
       anchor: null,
-      action: '标记已发送',
+      action: '确认已发给客户',
     })
     return todos
   }
@@ -228,11 +228,11 @@ export function quoteTodos(input: QuoteTodoInput): QuoteTodo[] {
     stage: 'draft',
     reason:
       todos.length > 0
-        ? '处理完待办后，再提交审批。'
-        : '这一版还没提交审批。提交后价格与明细会被锁定，审批通过才能发给客户。',
+        ? '补齐资料后再确认报价。'
+        : '整单在权限内时直接通过，超出权限时才送审。',
     source: 'version.approval_status = not_submitted',
     anchor: null,
-    action: '提交审批',
+    action: '确认报价',
   })
   return todos
 }
@@ -283,14 +283,14 @@ export interface QuoteActions {
 const ACTIONS_BY_STAGE: Record<QuoteStage, QuoteActions> = {
   master: { primary: null, secondary: [] },
   cost: { primary: null, secondary: [] },
-  draft: { primary: { label: '提交审批', handler: 'submit' }, secondary: [] },
-  approving: { primary: { label: '撤回审批', handler: 'withdraw' }, secondary: [] },
+  draft: { primary: { label: '确认报价', handler: 'submit' }, secondary: [] },
+  approving: { primary: null, secondary: [{ label: '撤回审批', handler: 'withdraw' }] },
   rejected: { primary: { label: '新建版本', handler: 'newVersion' }, secondary: [] },
-  approved: { primary: { label: '标记已发送', handler: 'markSent' }, secondary: [] },
+  approved: { primary: { label: '确认已发给客户', handler: 'markSent' }, secondary: [] },
   // 已发送之后还能再发一次（补发/重发），这是同阶段里的第二次动作
   sent: {
-    primary: { label: '登记再次发送', handler: 'markSent' },
-    secondary: [{ label: '客户接受', handler: 'accept' }],
+    primary: { label: '记录客户反馈', handler: 'customerFeedback' },
+    secondary: [{ label: '登记再次发送', handler: 'markSent' }],
   },
   accepted: { primary: { label: '转销售订单', handler: 'convert' }, secondary: [] },
   declined: { primary: { label: '新建版本', handler: 'newVersion' }, secondary: [] },
@@ -311,7 +311,6 @@ export function quoteActions(stage: QuoteStage | null): QuoteActions {
  */
 export const SECONDARY_ACTIONS = [
   '新建版本',
-  '下载 PDF',
   '一键刷新到最新适用价',
 ] as const
 

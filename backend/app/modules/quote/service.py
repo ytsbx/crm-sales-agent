@@ -145,7 +145,7 @@ async def ensure_charge_change_allowed(
             ErrorCode.QUOTE_VERSION_LOCKED,
             "该版本已提交审批或已发送，只有「物流」类附加费用可以补填或修改"
             "（运费代收代付、不进产品价，补齐不需要重新审批）；"
-            "其他费用与折扣要改动请新建版本。",
+            "其他费用与优惠要改动请新建版本。",
             422,
         )
     if not (after is None or is_logistics_charge(after)):
@@ -1927,7 +1927,7 @@ async def recalc_version(session: AsyncSession, version: QuoteVersion) -> None:
         (charge_amount, "附加费用合计"),
         (logistics, "运费合计"),
         (other_charge, "其他费用合计"),
-        (discount, "折扣合计"),
+        (discount, "优惠合计"),
     ):
         _assert_money_in_range(amount, label=label)
     version.subtotal_amount = subtotal.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)

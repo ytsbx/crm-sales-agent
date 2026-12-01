@@ -1718,8 +1718,6 @@ button.notice-item-main:hover .notice-item-action {
   border: 1px solid var(--crm-border, #e6e8ee);
   border-radius: 12px;
   overflow: hidden;
-  /* 四个方向都写死 0：卡片之间的 16px 间距由上一张卡的 margin-bottom 提供，
-     这里再加一边就会叠成 32px，比其它卡片空一倍（2026-11-17 实测 gap=32）。 */
   margin: 0;
 }
 
@@ -1795,45 +1793,35 @@ button.notice-item-main:hover .notice-item-action {
 
 .quote-money-block {
   display: grid;
-  /* 左右各是一张**独立白卡**，不是一个白底里塞两段内容。
-     原来把两张卡降级成透明分区、共用一层底 —— 结果右栏标题紧贴左栏按钮，
-     左栏的"费用合计"落在公共底边线上，右边金额贴着公共右边：
-     所有"挤在框边"都是这层公共边框造成的。
-     现在各卡自带 padding 与阴影，中间 16px 间距，谁的边都只属于自己。 */
-  grid-template-columns: minmax(0, 1.35fr) minmax(320px, 1fr);
+  grid-template-columns: minmax(0, 1.5fr) minmax(320px, 1fr);
+  align-items: start;
   gap: 16px;
-  /* 上和下的留白必须一样：上面贴着 What-if 折叠块时原来间距是 0，
-     下面却是 16，读起来像被挤在折叠块屁股上（2026-11-18 主人圈的就是这段）。 */
-  margin-top: 16px;
-  /* 两卡等高（默认 stretch）：底边齐，下面的间距才是一条平整的白带；
-     align-items:start 时左卡按内容收高，比右卡矮三十来像素，
-    卡底下方就多出一块空白 —— 2026-11-18 主人圈的就是这一块。 */
-  background: none;
-  border: 0;
-  border-radius: 0;
-  padding: 0;
+  margin: 16px 0;
 }
 
-/* 窄屏塌成单列：两栏并排时各只剩约 180px，「应付合计」这类标签会被压成
-   逐字竖排（461px 实测）。上下叠不会更丑，只是要滚。 */
-/* 1200 以下就塌成单列：1024 实测内容区只有约 740px，两栏时左栏剩 424px，
-   附加费用表 475 放不下 → 表内横滚 + 操作列被切；右栏 250px →
-   「预计利润合计」和说明挤成两行互相压。上下叠之后两边都够宽。
-   461px 这类极窄屏同样走这一条。 */
 @media (max-width: 1200px) {
   .quote-money-block {
     grid-template-columns: minmax(0, 1fr);
-    gap: 20px;
   }
 }
 
-/* 两张卡各自恢复完整卡片：白底、圆角、阴影、内边距 20（与站内其它卡一致） */
 .quote-money-block > .card-block {
+  min-width: 0;
   background: var(--crm-surface);
   border: 1px solid transparent;
   border-radius: var(--crm-radius);
   padding: 20px 20px 22px;
   box-shadow: var(--crm-shadow);
+}
+
+.quote-charge-table {
+  min-width: 500px;
+}
+
+.quote-charge-table .semi-table-tbody .semi-table-row-cell.quote-charge-amount {
+  white-space: nowrap;
+  overflow-wrap: normal;
+  font-variant-numeric: tabular-nums;
 }
 
 /* ===== 业务规则页：把"平铺的小标题"收成一张张卡片 =====
@@ -8256,19 +8244,40 @@ table:not(.semi-table) td.cell-right {
   background: #f3f7ff !important;
   border-color: #2f6df6 !important;
 }
-.quote-actions .semi-button:not(.semi-button-solid):not(.semi-button-danger) {
+.quote-actions .semi-button:not(.semi-button-solid):not(.semi-button-danger):not(.semi-button-disabled) {
   background: transparent !important;
   border-color: transparent !important;
   color: #2f6df6;
   padding-left: 8px;
   padding-right: 8px;
 }
-.quote-actions .semi-button:not(.semi-button-solid):not(.semi-button-danger):hover {
+.quote-actions .semi-button:not(.semi-button-solid):not(.semi-button-danger):not(.semi-button-disabled):hover {
   background: rgba(47, 109, 246, .08) !important;
 }
 .quote-actions .semi-button-danger {
   background: transparent !important;
   border-color: transparent !important;
+}
+/* 操作排的按钮统一高度和圆角；否则主操作、文字操作、下载按钮三种高度会
+   在同一条线上高低错开，看起来像临时拼起来的。 */
+.quote-actions,
+.quote-actions .blocked-hint-click { align-items: center; }
+.quote-actions { min-height: 34px; }
+.quote-actions .semi-button { height: 34px; border-radius: 8px; }
+/* 「下载报价 PDF」被审批挡住时原来仍是主色文字，看起来像能点；改成灰字，
+   把原因交给下面整行的紧凑提示，按钮本身不再抢主操作的注意力。 */
+.quote-actions .semi-button:not(.semi-button-solid).semi-button-disabled {
+  color: var(--crm-text-3) !important;
+  opacity: .62;
+}
+/* GuardedButton 的 hintBelow：按钮留在操作排里，灰字落到整行下面。
+   不这样做时，提示只会跟在“下载”按钮下面，把那一格拉高，整排按钮的基线全歪。 */
+.quote-actions > .blocked-hint-compact {
+  flex: 0 0 100%;
+  order: 99;
+  max-width: none;
+  margin-top: -2px;
+  padding-left: 2px;
 }
 
 /* 订单详情页头的「更多操作 ▾」：原来是带浅底的 borderless，和旁边的主操作抢注意力。
@@ -9453,4 +9462,178 @@ table:not(.semi-table) td.cell-right {
   .oa-form-modal .semi-modal-body {
     padding-block: 14px;
   }
+}
+
+/* ===== 报价明细编辑弹窗（2026-12-01） =====
+   旧版把「录入方式 / SKU / 数量 / 单价 / 备注 / 删除」全塞在一行：
+   SKU 下拉被拉得很长、数量和单价被压窄，删除又悬在行尾，像一条被撑开的工具栏。
+   现在改成「一条明细一张卡」：卡片头部放序号、类型和删除，字段分两行排，
+   窄屏自动折成两列；删除从字段行里拿掉，不再和输入框抢位置。 */
+.semi-modal-content:has(.qie) {
+  overflow: hidden;
+}
+.semi-modal-content:has(.qie) .semi-modal-header {
+  padding: 20px 26px 6px;
+  background: linear-gradient(180deg, #f7faff 0%, #fff 100%);
+}
+.semi-modal-content:has(.qie) .semi-modal-body {
+  padding: 14px 22px 18px;
+  background: #f8fafc;
+}
+.semi-modal-content:has(.qie) .semi-modal-footer {
+  padding: 14px 26px 16px;
+  background: #fff;
+}
+/* 弹窗里把主操作做成实心蓝：原来白底 + 蓝色描边 + 外层阴影叠在一起，
+   看起来像"双层边框"；实心按钮只保留一层柔和投影，主次更清楚。 */
+.semi-modal-content:has(.qie) .semi-modal-footer .semi-button-primary {
+  border-color: var(--crm-primary) !important;
+  background: var(--crm-primary) !important;
+  color: #fff !important;
+  box-shadow: 0 4px 10px rgba(47, 109, 246, .18);
+}
+.semi-modal-content:has(.qie) .semi-modal-footer .semi-button-primary:hover {
+  border-color: #1f5be0 !important;
+  background: #1f5be0 !important;
+}
+/* 弹窗打开时默认焦点落在“取消”上，浏览器原生 2px 亮蓝描边会像第二层边框。
+   保留键盘可见性，但把环收细、调淡。 */
+.semi-modal-content:has(.qie) .semi-modal-footer .semi-button:focus-visible {
+  outline: 2px solid rgba(47, 109, 246, .26);
+  outline-offset: 2px;
+}
+.qie { display: flex; flex-direction: column; gap: 12px; }
+.qie-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px 12px;
+  border: 1px solid rgba(47, 109, 246, .12);
+  border-radius: 9px;
+  background: rgba(47, 109, 246, .045);
+  color: var(--crm-text-3);
+  font-size: 12px;
+  line-height: 1.65;
+}
+.qie-note-icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(47, 109, 246, .12);
+  color: var(--crm-primary);
+  font-size: 11px;
+  font-weight: 700;
+  font-style: normal;
+}
+.qie-note p { margin: 0; }
+.qie-note strong { color: var(--crm-text-2); font-weight: 600; }
+.qie-list { display: flex; flex-direction: column; gap: 10px; }
+.qie-row {
+  padding: 12px 14px 14px;
+  border: 1px solid rgba(15, 23, 42, .08);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .03);
+  transition: border-color .16s ease, box-shadow .16s ease;
+}
+.qie-row:focus-within {
+  border-color: rgba(47, 109, 246, .28);
+  box-shadow: 0 0 0 3px rgba(47, 109, 246, .06), 0 1px 2px rgba(15, 23, 42, .03);
+}
+.qie-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px dashed rgba(15, 23, 42, .08);
+}
+.qie-row-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.qie-row-index {
+  flex: none;
+  padding: 4px 6px;
+  border: 1px solid rgba(47, 109, 246, .12);
+  border-radius: 6px;
+  background: #edf4ff;
+  color: #2f6df6;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  line-height: 1;
+}
+.qie-row-label { font-size: 13px; font-weight: 600; color: var(--crm-text); }
+.qie-mode-pill {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #64748b;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.qie-mode-pill.is-custom { background: #fff7ed; color: #b45309; }
+.qie-remove.semi-button {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  color: #d92d20 !important;
+  font-size: 12px;
+}
+.qie-remove.semi-button:hover { background: #fff1f0 !important; }
+.qie-grid {
+  display: grid;
+  grid-template-columns: 112px minmax(240px, 1fr) 104px 132px;
+  gap: 12px;
+  align-items: start;
+}
+.qie-grid.is-custom {
+  grid-template-columns: 112px minmax(220px, 1fr) 92px 112px 112px;
+}
+.qie-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.qie-field-label {
+  font-size: 11.5px;
+  line-height: 1.2;
+  color: var(--crm-text-3);
+  letter-spacing: .1px;
+}
+.qie-field .semi-select,
+.qie-field .semi-input-wrapper { width: 100%; min-width: 0; }
+.qie-field-remark { grid-column: 1 / -1; }
+.qie-inline-hint {
+  margin-top: 2px;
+  color: var(--crm-text-3);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+.qie-inline-hint a { color: var(--crm-primary); }
+.qie-add { display: flex; align-items: center; gap: 12px; }
+.qie-add-button.semi-button {
+  height: 34px;
+  padding: 0 12px;
+  /* 全局 borderless 按钮会把边框和底色清掉，这里必须用 !important 才留得住
+     "虚线添加块"的外观；否则它会退化成一行普通蓝字，和下面的提示混在一起。 */
+  border: 1px dashed rgba(47, 109, 246, .38) !important;
+  border-radius: 8px;
+  background: rgba(47, 109, 246, .035) !important;
+  color: var(--crm-primary) !important;
+  font-weight: 600;
+}
+.qie-add-button.semi-button:hover {
+  border-color: rgba(47, 109, 246, .55) !important;
+  background: rgba(47, 109, 246, .08) !important;
+}
+.qie-add-hint { color: var(--crm-text-3); font-size: 11.5px; }
+@media (max-width: 760px) {
+  .qie-grid,
+  .qie-grid.is-custom { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  /* 窄屏下模式选择独占一行：否则第二列会留一块空白，看起来像排版漏了一格。 */
+  .qie-field-mode,
+  .qie-field-product,
+  .qie-field-cost,
+  .qie-field-remark { grid-column: 1 / -1; }
+  .qie-add { align-items: flex-start; flex-direction: column; gap: 6px; }
 }
