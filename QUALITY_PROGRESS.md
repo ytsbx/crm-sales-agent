@@ -7717,5 +7717,5 @@
 
 ## 2026-12-01 完整发布后的生产前端源码同步
 
-- 完整发布只替换 `web-dist`，不会自动更新服务器残留的 `frontend/src`。为避免以后在服务器重建时又回到 10 月旧源码，已将 `7c3dada7` 的 `frontend` 源码、`package.json`、`pnpm-lock.yaml` 同步到 `/opt/crm-sales-agent/app/frontend`；保留 `node_modules` 和 `dist`。
+- 完整发布只替换 `web-dist`，不会自动更新服务器残留的 `frontend/src`。为避免以后在服务器重建时又回到 10 月旧源码，已将 `7c3dada7` 的 `frontend` 源码、`package.json`、`pnpm-lock.yaml` 同步到 `/opt/crm-sales-agent/app/frontend`；保留 `node_modules`，并把 `frontend/dist` 同步为本次构建（入口 `index-D2yTuSzC.js` / `index-D8YQTHsL.css`）。
 - 同步前备份：`/opt/crm-sales-agent/backup/frontend-src-before-full-7c3dada7-20261201-144144`。同步后 `src` 与 `public` 共 188 个文件，`LibraryPage.tsx`、`app/router.tsx` 和 `package.json` 已与发布提交一致；`node_modules` 存在。该操作不改变正在运行的前端 `web-dist`，也不重启服务。
