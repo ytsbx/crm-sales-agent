@@ -9454,3 +9454,154 @@ table:not(.semi-table) td.cell-right {
     padding-block: 14px;
   }
 }
+
+/* ===== 报价明细编辑弹窗（2026-12-01） =====
+   旧版把「录入方式 / SKU / 数量 / 单价 / 备注 / 删除」全塞在一行：
+   SKU 下拉被拉得很长、数量和单价被压窄，删除又悬在行尾，像一条被撑开的工具栏。
+   现在改成「一条明细一张卡」：卡片头部放序号、类型和删除，字段分两行排，
+   窄屏自动折成两列；删除从字段行里拿掉，不再和输入框抢位置。 */
+.semi-modal-content:has(.qie) {
+  overflow: hidden;
+}
+.semi-modal-content:has(.qie) .semi-modal-header {
+  padding: 20px 26px 6px;
+  background: linear-gradient(180deg, #f7faff 0%, #fff 100%);
+}
+.semi-modal-content:has(.qie) .semi-modal-body {
+  padding: 14px 22px 18px;
+  background: #f8fafc;
+}
+.semi-modal-content:has(.qie) .semi-modal-footer {
+  padding: 14px 26px 16px;
+  background: #fff;
+}
+.qie { display: flex; flex-direction: column; gap: 12px; }
+.qie-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px 12px;
+  border: 1px solid rgba(47, 109, 246, .12);
+  border-radius: 9px;
+  background: rgba(47, 109, 246, .045);
+  color: var(--crm-text-3);
+  font-size: 12px;
+  line-height: 1.65;
+}
+.qie-note-icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(47, 109, 246, .12);
+  color: var(--crm-primary);
+  font-size: 11px;
+  font-weight: 700;
+  font-style: normal;
+}
+.qie-note p { margin: 0; }
+.qie-note strong { color: var(--crm-text-2); font-weight: 600; }
+.qie-list { display: flex; flex-direction: column; gap: 10px; }
+.qie-row {
+  padding: 12px 14px 14px;
+  border: 1px solid rgba(15, 23, 42, .08);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .03);
+  transition: border-color .16s ease, box-shadow .16s ease;
+}
+.qie-row:focus-within {
+  border-color: rgba(47, 109, 246, .28);
+  box-shadow: 0 0 0 3px rgba(47, 109, 246, .06), 0 1px 2px rgba(15, 23, 42, .03);
+}
+.qie-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px dashed rgba(15, 23, 42, .08);
+}
+.qie-row-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.qie-row-index {
+  flex: none;
+  padding: 4px 6px;
+  border: 1px solid rgba(47, 109, 246, .12);
+  border-radius: 6px;
+  background: #edf4ff;
+  color: #2f6df6;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  line-height: 1;
+}
+.qie-row-label { font-size: 13px; font-weight: 600; color: var(--crm-text); }
+.qie-mode-pill {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #64748b;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.qie-mode-pill.is-custom { background: #fff7ed; color: #b45309; }
+.qie-remove.semi-button {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  color: #d92d20 !important;
+  font-size: 12px;
+}
+.qie-remove.semi-button:hover { background: #fff1f0 !important; }
+.qie-grid {
+  display: grid;
+  grid-template-columns: 112px minmax(240px, 1fr) 104px 132px;
+  gap: 12px;
+  align-items: start;
+}
+.qie-grid.is-custom {
+  grid-template-columns: 112px minmax(220px, 1fr) 92px 112px 112px;
+}
+.qie-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.qie-field-label {
+  font-size: 11.5px;
+  line-height: 1.2;
+  color: var(--crm-text-3);
+  letter-spacing: .1px;
+}
+.qie-field .semi-select,
+.qie-field .semi-input-wrapper { width: 100%; min-width: 0; }
+.qie-field-remark { grid-column: 1 / -1; }
+.qie-inline-hint {
+  margin-top: 2px;
+  color: var(--crm-text-3);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+.qie-inline-hint a { color: var(--crm-primary); }
+.qie-add { display: flex; align-items: center; gap: 12px; }
+.qie-add-button.semi-button {
+  height: 34px;
+  padding: 0 12px;
+  border: 1px dashed rgba(47, 109, 246, .38);
+  border-radius: 8px;
+  background: rgba(47, 109, 246, .035);
+  color: var(--crm-primary) !important;
+  font-weight: 600;
+}
+.qie-add-button.semi-button:hover {
+  border-color: rgba(47, 109, 246, .55);
+  background: rgba(47, 109, 246, .08) !important;
+}
+.qie-add-hint { color: var(--crm-text-3); font-size: 11.5px; }
+@media (max-width: 760px) {
+  .qie-grid,
+  .qie-grid.is-custom { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .qie-field-product,
+  .qie-field-remark { grid-column: 1 / -1; }
+  .qie-add { align-items: flex-start; flex-direction: column; gap: 6px; }
+}

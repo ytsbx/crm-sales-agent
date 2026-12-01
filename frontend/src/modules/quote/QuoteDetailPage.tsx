@@ -2664,147 +2664,148 @@ export default function QuoteDetailPage() {
         /* 固定 900 在 681px 视口下会顶出屏幕，改成跟着视口收窄 */
         width={Math.min(900, window.innerWidth - 24)}
       >
-        <div style={{ display: 'grid', gap: 10 }}>
-          <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-            {hasQuoteItems && '保存后，以这里的清单为准。删除的明细也会从当前版本移除。'}
-            选商品后会带出适用价。定制件需要填写成本和报价。
-          </div>
-          {itemRows.map((row, index) => (
-            <div
-              key={index}
-              style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}
-            >
-              <ItemField label="录入方式">
-              <Select
-                /* 96 时「现货 SKU」被截成「现货 S…」—— 这一格的选择决定了
-                   后面那个下拉是选产品还是选定制需求，截断了就看不懂自己在选什么。
-                   110 刚好放下五个字 + 箭头 + 内边距。 */
-                style={{ width: 110 }}
-                value={row.mode}
-                onChange={(value) =>
-                  patchRow(index, {
-                    mode: value as ItemDraftRow['mode'],
-                    sku_id: undefined,
-                    inquiry_id: undefined,
-                    opportunity_item_id: undefined,
-                  })
-                }
-                optionList={[
-                  { value: 'sku', label: '现货 SKU' },
-                  { value: 'custom', label: '定制需求' },
-                ]}
-              />
-              </ItemField>
-              {row.mode === 'custom' ? (
-                <>
-                  <ItemField label="定制需求">
-                  <RecordSearchSelect<CustomInquiryRow>
-                    key={`quote-inquiry-${quoteId}-${index}-${quoteCustomerId}`}
-                    scope={`quote-inquiry-${quoteCustomerId}`}
-                    enabled={itemsVisible && Boolean(quoteCustomerId)}
-                    placeholder={customerHasInquiries ? '输入需求标题或编号搜索' : '本客户暂无可选定制需求'}
-                    value={row.inquiry_id}
-                    fallbackLabel={row.inquiry_id ? `原关联需求 编号 ${row.inquiry_id}` : undefined}
-                    list={(input) => listCustomInquiries({ ...input, customer_id: quoteCustomerId })}
-                    labelOf={(item) => `${item.inquiry_no ?? `编号 ${item.id}`} · ${item.title}`}
-                    accept={inquiryAccepted}
-                    onChange={(item) => {
-                      if (item?.id !== row.inquiry_id) patchRow(index, { inquiry_id: item?.id, opportunity_item_id: undefined })
-                    }}
-                    style={{ width: 240 }}
-                  />
-                  </ItemField>
-                  {/* 下拉只列**本客户**的需求（2026-10-12 主人提问核实）：空的时候要说清
-                      是"这个客户还没有需求"，而不是让用户以为系统里没数据、或者去别处找。
-                      改成服务端搜索后，依据总数判断空态，不再看"第一页有没有"。 */}
-                  {!inquiriesCountQuery.isLoading && !customerHasInquiries && !row.inquiry_id && (
-                    <span style={{ fontSize: 12, color: 'var(--crm-text-3)', alignSelf: 'center' }}>
-                      请到<Link to="/inquiries" style={{ margin: '0 4px' }}>「定制需求」</Link>
-                      选择客户的当前版本，或打开该需求已经关联的原报价。
-                    </span>
-                  )}
-                </>
+        <div className="qie">
+          <div className="qie-note">
+            <span className="qie-note-icon" aria-hidden>i</span>
+            <p>
+              {hasQuoteItems ? (
+                <>保存后以这里的清单为准，<strong>删除的明细会从当前版本移除</strong>。</>
               ) : (
-                <ItemField label="现货 SKU">
-                <Select
-                  style={{ width: 240 }}
-                  placeholder="选择 SKU"
-                  filter={optionMatcher}
-                  value={row.sku_id}
-                  onChange={(value) => {
-                    if (value !== row.sku_id) patchRow(index, { sku_id: value as number, opportunity_item_id: undefined })
-                  }}
-                  optionList={skuOptions}
-                />
-                </ItemField>
-              )}
-              <ItemField label="数量">
-              <Input
-                style={{ width: 84 }}
-                placeholder="数量"
-                value={row.quantity}
-                onChange={(value) => patchRow(index, { quantity: value })}
-              />
-              </ItemField>
-              <ItemField label="报价单价（元）">
-              <Input
-                style={{ width: 104 }}
-                placeholder="报价单价"
-                value={row.quoted_price}
-                onChange={(value) => patchRow(index, { quoted_price: value })}
-              />
-              </ItemField>
-              {row.mode === 'custom' && (
-                <ItemField label="成本（元，必填）">
-                <Input
-                  style={{ width: 104 }}
-                  placeholder="成本(必填)"
-                  value={row.unit_cost}
-                  onChange={(value) => patchRow(index, { unit_cost: value })}
-                />
-                </ItemField>
-              )}
-              <ItemField label="备注">
-              <Input
-                style={{ width: 160 }}
-                placeholder="备注"
-                value={row.remark}
-                onChange={(value) => patchRow(index, { remark: value })}
-              />
-              </ItemField>
-              <Button
-                theme="borderless"
-                type="danger"
-                onClick={() => setItemRows((rows) => rows.filter((_, i) => i !== index))}
-              >
-                删除
-              </Button>
-            </div>
-          ))}
-          {/* 「+ 添加一行」原来被撑成一条通栏白框，看着像又一行空记录。
-              收成一个靠左的小字按钮：它是"往列表里加东西"的动作，不是一行数据。 */}
-          <Button
-            theme="borderless"
-            /* 父容器是 display:grid —— 子项默认会被拉满整列，
-               alignSelf 管不了这种拉伸，必须用 justifySelf: 'start'。 */
-            style={{
-              justifySelf: 'start',
-              width: 'auto',
-              padding: '0 4px',
-              border: 'none',
-              background: 'transparent',
-              justifyContent: 'flex-start',
-              color: 'var(--crm-primary)',
-            }}
-            onClick={() =>
-              setItemRows((rows) => [
-                ...rows,
-                { mode: 'sku', quantity: '1', quoted_price: '', unit_cost: '', remark: '' },
-              ])
-            }
-          >
-            + 添加一行
-          </Button>
+                <>这里填写的明细会追加到当前报价。</>
+              )}{' '}
+              选商品后会带出适用价；定制件需要填写成本和报价。
+            </p>
+          </div>
+          <div className="qie-list">
+            {itemRows.map((row, index) => (
+              <div className="qie-row" key={index}>
+                <div className="qie-row-head">
+                  <div className="qie-row-title">
+                    <span className="qie-row-index">{String(index + 1).padStart(2, '0')}</span>
+                    <span className="qie-row-label">明细 {index + 1}</span>
+                    <span className={`qie-mode-pill ${row.mode === 'custom' ? 'is-custom' : ''}`}>
+                      {row.mode === 'custom' ? '定制' : '现货'}
+                    </span>
+                  </div>
+                  <Button
+                    theme="borderless"
+                    type="danger"
+                    size="small"
+                    className="qie-remove"
+                    onClick={() => setItemRows((rows) => rows.filter((_, i) => i !== index))}
+                  >
+                    删除
+                  </Button>
+                </div>
+                <div className={`qie-grid ${row.mode === 'custom' ? 'is-custom' : ''}`}>
+                  <ItemField label="录入方式" className="qie-field-mode">
+                    <Select
+                      style={{ width: '100%' }}
+                      value={row.mode}
+                      onChange={(value) =>
+                        patchRow(index, {
+                          mode: value as ItemDraftRow['mode'],
+                          sku_id: undefined,
+                          inquiry_id: undefined,
+                          opportunity_item_id: undefined,
+                        })
+                      }
+                      optionList={[
+                        { value: 'sku', label: '现货 SKU' },
+                        { value: 'custom', label: '定制需求' },
+                      ]}
+                    />
+                  </ItemField>
+                  {row.mode === 'custom' ? (
+                    <ItemField label="定制需求" className="qie-field-product">
+                      <RecordSearchSelect<CustomInquiryRow>
+                        key={`quote-inquiry-${quoteId}-${index}-${quoteCustomerId}`}
+                        scope={`quote-inquiry-${quoteCustomerId}`}
+                        enabled={itemsVisible && Boolean(quoteCustomerId)}
+                        placeholder={customerHasInquiries ? '输入需求标题或编号搜索' : '本客户暂无可选定制需求'}
+                        value={row.inquiry_id}
+                        fallbackLabel={row.inquiry_id ? `原关联需求 编号 ${row.inquiry_id}` : undefined}
+                        list={(input) => listCustomInquiries({ ...input, customer_id: quoteCustomerId })}
+                        labelOf={(item) => `${item.inquiry_no ?? `编号 ${item.id}`} · ${item.title}`}
+                        accept={inquiryAccepted}
+                        onChange={(item) => {
+                          if (item?.id !== row.inquiry_id) patchRow(index, { inquiry_id: item?.id, opportunity_item_id: undefined })
+                        }}
+                        style={{ width: '100%' }}
+                      />
+                      {/* 下拉只列**本客户**的需求（2026-10-12 主人提问核实）：空的时候要说清
+                          是"这个客户还没有需求"，而不是让用户以为系统里没数据、或者去别处找。
+                          改成服务端搜索后，依据总数判断空态，不再看"第一页有没有"。 */}
+                      {!inquiriesCountQuery.isLoading && !customerHasInquiries && !row.inquiry_id && (
+                        <span className="qie-inline-hint">
+                          请到<Link to="/inquiries" style={{ margin: '0 4px' }}>「定制需求」</Link>
+                          选择客户的当前版本，或打开该需求已经关联的原报价。
+                        </span>
+                      )}
+                    </ItemField>
+                  ) : (
+                    <ItemField label="现货 SKU" className="qie-field-product">
+                      <Select
+                        style={{ width: '100%' }}
+                        placeholder="选择 SKU"
+                        filter={optionMatcher}
+                        value={row.sku_id}
+                        onChange={(value) => {
+                          if (value !== row.sku_id) patchRow(index, { sku_id: value as number, opportunity_item_id: undefined })
+                        }}
+                        optionList={skuOptions}
+                      />
+                    </ItemField>
+                  )}
+                  <ItemField label="数量" className="qie-field-qty">
+                    <Input
+                      placeholder="数量"
+                      value={row.quantity}
+                      onChange={(value) => patchRow(index, { quantity: value })}
+                    />
+                  </ItemField>
+                  <ItemField label="报价单价（元）" className="qie-field-price">
+                    <Input
+                      placeholder="报价单价"
+                      value={row.quoted_price}
+                      onChange={(value) => patchRow(index, { quoted_price: value })}
+                    />
+                  </ItemField>
+                  {row.mode === 'custom' && (
+                    <ItemField label="成本（元，必填）" className="qie-field-cost">
+                      <Input
+                        placeholder="成本(必填)"
+                        value={row.unit_cost}
+                        onChange={(value) => patchRow(index, { unit_cost: value })}
+                      />
+                    </ItemField>
+                  )}
+                  <ItemField label="备注" className="qie-field-remark">
+                    <Input
+                      placeholder="可选，例如交期、包装要求"
+                      value={row.remark}
+                      onChange={(value) => patchRow(index, { remark: value })}
+                    />
+                  </ItemField>
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="qie-add">
+            <Button
+              className="qie-add-button"
+              theme="borderless"
+              onClick={() =>
+                setItemRows((rows) => [
+                  ...rows,
+                  { mode: 'sku', quantity: '1', quoted_price: '', unit_cost: '', remark: '' },
+                ])
+              }
+            >
+              + 添加一行
+            </Button>
+            <span className="qie-add-hint">可一次录入多条，保存时整版提交</span>
+          </div>
         </div>
       </Modal>
 
@@ -3228,10 +3229,18 @@ export default function QuoteDetailPage() {
  * placeholder 就消失，用户只能凭数字猜这是数量还是单价）。
  * 标签常驻在控件上方，窄屏换行、横向滚动都不影响「标签跟控件在一起」。
  */
-function ItemField({ label, children }: { label: string; children: React.ReactNode }) {
+function ItemField({
+  label,
+  children,
+  className,
+}: {
+  label: string
+  children: React.ReactNode
+  className?: string
+}) {
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-      <span style={{ fontSize: 11, color: 'var(--crm-text-3)', lineHeight: 1 }}>{label}</span>
+    <div className={`qie-field ${className ?? ''}`}>
+      <span className="qie-field-label">{label}</span>
       {children}
     </div>
   )
