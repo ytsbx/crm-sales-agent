@@ -7719,3 +7719,19 @@
 
 - 完整发布只替换 `web-dist`，不会自动更新服务器残留的 `frontend/src`。为避免以后在服务器重建时又回到 10 月旧源码，已将 `7c3dada7` 的 `frontend` 源码、`package.json`、`pnpm-lock.yaml` 同步到 `/opt/crm-sales-agent/app/frontend`；保留 `node_modules`，并把 `frontend/dist` 同步为本次构建（入口 `index-D2yTuSzC.js` / `index-D8YQTHsL.css`）。
 - 同步前备份：`/opt/crm-sales-agent/backup/frontend-src-before-full-7c3dada7-20261201-144144`。同步后 `src` 与 `public` 共 188 个文件，`LibraryPage.tsx`、`app/router.tsx` 和 `package.json` 已与发布提交一致；`node_modules` 存在。该操作不改变正在运行的前端 `web-dist`，也不重启服务。
+
+## 报价主操作与列表整理
+
+- 报价草稿用「确认报价」说明整单权限校验。审批中显示等待状态和当前处理人，撤回为次要操作。通过后突出 PDF 下载，发出后突出客户反馈，支持沿用接受与拒绝入口。现有审批、发送、回退和正式转单接口沿用。
+- 明细优先提供编辑，费用和合计紧跟明细，准备订单、打样与试算为后续操作。报价列表合并为一列状态，原仅筛客户拒绝的历史标签调整为「客户已拒绝」。
+- TypeScript、Vite 构建、26 项报价待办测试、待办代码核查和隔离 Chrome 定向回归通过。浏览器验证确认报价、直接通过后显示 PDF 下载、反馈选项及接受后显示转销售订单。未部署。
+
+## 2026-12-01 编辑报价明细弹窗视觉改版
+
+- 原弹窗把「录入方式 / 现货 SKU / 数量 / 单价 / 备注 / 删除」塞在同一行：SKU 下拉被拉长、数量和单价被压窄，删除悬在行尾，字段宽度没有节奏，弹窗显得空散。
+- 改为「一条明细一张卡」：卡片头放序号、明细编号、现货/定制胶囊和右上角删除；字段区第一行录入方式、商品/需求、数量、报价单价，定制时多一列成本，备注独占下一行。顶部增加整版替换说明条，底部「+ 添加一行」改为虚线添加块并保留整版提交提示。
+- 窄屏（≤760px）折成两列：录入方式、商品/需求、成本、备注占满整行，数量和单价并排；避免第二列空一格。宽屏现货 4 列、定制 5 列。主操作「保存明细」改为实心蓝，取消按钮保留淡化的键盘焦点环。
+- 代码：`frontend/src/modules/quote/QuoteDetailPage.tsx`（弹窗结构、`ItemField` 支持 className）、`frontend/src/index.css`（`.qie-*` 样式）。TypeScript `tsc -b` 与 `pnpm run build` 通过；用生产 CSS 在无头 Chrome 按 1100×760 核对现货和定制两套桌面布局，截图归档为 `docs/screenshots/20261201-报价明细弹窗-桌面.png` 和 `...-定制.png`。
+- 提交与发布：分支 `release/quote-items-design-20261201`，最终提交 `cec019f57493098410dcebb0ab953c1db47c4c95`，已推 GitHub。发布包 `/tmp/crm-release-quote-cec019f5.tar.gz`，SHA256 `bbc3bb34ac693c000ae9fb1e030691252d034236ec844297fc578f5ccbd7f25b`，`migration_change=false`。生产发布返回 `status=verified`，回滚备份 `/opt/crm-sales-agent/backup/unified-cec019f57493-j41egrhu`。
+- 生产核对：`DEPLOYED_COMMIT`、`WEB_DEPLOYED_COMMIT` 均为 `cec019f5…`，`/health` 数据库 ok，入口 `assets/index-CgIpeoF1.js` / `assets/index-BZoftSN8.css`，CSS 已包含 `.qie-add-button`。生产源码已同步为 `cec019f5`，同步前备份 `/opt/crm-sales-agent/backup/frontend-src-before-quote-cec019f5-20261201-145635`。
+- 残余验证：后台内置浏览器的弹窗过渡会停在透明初始态，浮层内的下拉切换未完成端到端点击；本次只改样式和 JSX 结构，Select/Input 的 onChange 逻辑未动，桌面与窄屏布局已用静态预览核对。
