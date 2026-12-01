@@ -34,6 +34,7 @@ const OrderDetailPage = lazyPage(() => import('../modules/order/OrderDetailPage'
 const OrderDraftsPage = lazyPage(() => import('../modules/order/OrderDraftsPage'))
 const KnowledgePage = lazyPage(() => import('../modules/knowledge/KnowledgePage'))
 const DocumentsPage = lazyPage(() => import('../modules/contract/DocumentsPage'))
+const LibraryPage = lazyPage(() => import('../modules/library/LibraryPage'))
 const CasesPage = lazyPage(() => import('../modules/cases/CasesPage'))
 const ProductInsightsPage = lazyPage(() => import('../modules/product/ProductInsightsPage'))
 const WeComPage = lazyPage(() => import('../modules/wecom/WeComPage'))
@@ -109,6 +110,7 @@ export const router = createBrowserRouter([
       { path: 'receivables', element: <OrderListPage initialTab="receivables" /> },
       { path: 'inquiries', element: <KnowledgePage /> },
       { path: 'documents', element: <DocumentsPage /> },
+      { path: 'library', element: <LibraryPage /> },
       { path: 'cases', element: <CasesPage /> },
       { path: 'insights', element: <ProductInsightsPage /> },
       {

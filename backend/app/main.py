@@ -34,6 +34,7 @@ from app.modules.inquiry.router import router as inquiry_router
 from app.modules.file.router import router as file_router
 from app.modules.lead.router import router as lead_router
 from app.modules.lead.io_router import router as lead_io_router
+from app.modules.library.router import router as library_router
 from app.modules.opportunity.router import router as opportunity_router
 from app.modules.order.router import router as order_router
 from app.modules.order.drafts_router import router as order_drafts_router
@@ -177,6 +178,7 @@ app.include_router(wecom_router, prefix=settings.api_prefix)
 app.include_router(erp_router, prefix=settings.api_prefix)
 app.include_router(contract_customer_router, prefix=settings.api_prefix)
 app.include_router(contract_router, prefix=settings.api_prefix)
+app.include_router(library_router, prefix=settings.api_prefix)
 app.include_router(bizdoc_router, prefix=settings.api_prefix)
 app.include_router(dingtalk_router, prefix=settings.api_prefix)
 app.include_router(cases_router, prefix=settings.api_prefix)

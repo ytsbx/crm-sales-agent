@@ -107,7 +107,10 @@ export const MENU_GROUPS: MenuGroup[] = [
       // 入口在价格中心的页头「核价试算」抽屉；深链 /pricing 仍然可用（报价单会带参跳过来）。
       { key: 'logistics', path: '/logistics', label: '物流试算', icon: IconSend, ready: true, permission: ['price:manage', 'product:view'] },
       { key: 'approvals', path: '/approvals', label: '审批中心', icon: IconTickCircle, ready: true, permission: 'quote:view' },
-      { key: 'documents', path: '/documents', label: '文档管理', icon: IconFolder, ready: true, permission: 'order:view' },
+      { key: 'documents', path: '/documents', label: '合同管理', icon: IconFolder, ready: true, permission: 'order:view' },
+      // 培训资料从合同资料库里拆出来，单独一个左侧入口；合同模板/月结协议仍归
+      // 「合同管理」里的「合同资料库」，两边不混。删除都进回收站。
+      { key: 'library', path: '/library', label: '资料库', icon: IconFile, ready: true, permission: 'order:view' },
       { key: 'cases', path: '/cases', label: '案例库', icon: IconStar, ready: true, permission: 'quote:view' },
       { key: 'insights', path: '/insights', label: '新品洞察', icon: IconBulb, ready: true, permission: 'product:view' },
       // 这条原来叫「知识库」，但「知识库」是文档里的伞概念（新品洞察 → 定制需求

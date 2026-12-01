@@ -131,6 +131,8 @@ def serialize_template(
         "enabled": template.enabled,
         "is_current": is_current,
         "created_at": template.created_at,
+        # 上传人：合同资料库/培训资料库据此决定“本人或管理员才能删/恢复”。
+        "created_by": template.created_by,
         # 模板库的原文件；历史"文本模板"没有文件，为 None。
         "file": None if file is None else {
             "file_id": file.id,
@@ -247,7 +249,20 @@ async def create_file_template(
             ErrorCode.FORBIDDEN, "只能把自己刚上传的文件存为资料", 403
         )
     suffix = file_row.file_name.rsplit(".", 1)[-1].lower() if "." in file_row.file_name else ""
-    if suffix not in {"pdf", "doc", "docx"}:
+    # 合同模板只收可打印、可归档的 PDF/Word；培训资料允许 PPT/Excel 等内部课件，
+    # 但仍拒绝 HTML/SVG 这类下载后可能被浏览器当网页执行的文件。
+    training_suffixes = {
+        "pdf", "doc", "docx", "ppt", "pptx", "xls", "xlsx",
+        "txt", "md", "csv", "png", "jpg", "jpeg", "webp", "zip",
+    }
+    allowed_suffixes = training_suffixes if doc_type == "training" else {"pdf", "doc", "docx"}
+    if suffix not in allowed_suffixes:
+        if doc_type == "training":
+            raise AppError(
+                ErrorCode.PARAM_ERROR,
+                "培训资料支持 PDF / Word / PPT / Excel / 图片 / 文本 / ZIP 文件",
+                422,
+            )
         raise AppError(ErrorCode.PARAM_ERROR, "资料只支持 PDF / Word 文件", 422)
     existing_links = (
         await session.execute(
@@ -267,6 +282,15 @@ async def create_file_template(
     existing_link = template_links[0] if template_links else None
     if existing_link is not None:
         template = await session.get(ContractTemplate, existing_link.business_id)
+        # 同一个文件不能既当培训资料又当合同模板：两种资料的可见范围、
+        # 生命周期和回收站入口都不同。发现类型不一致时要求重新上传，
+        # 而不是把培训资料原样返回成一份“合同模板”。
+        if template is not None and template.doc_type != doc_type:
+            raise AppError(
+                ErrorCode.PARAM_ERROR,
+                "这份文件已经存为其他类型的资料，请重新上传一份",
+                422,
+            )
         if template is not None and template.deleted_at is None:
             return template, file_row, False
     for _ in range(3):
@@ -290,7 +314,8 @@ async def create_file_template(
                         business_type=TEMPLATE_FILE_BUSINESS_TYPE,
                         business_id=template.id,
                         file_id=file_row.id,
-                        category=TEMPLATE_FILE_CATEGORY,
+                        # 培训资料单独一个类别：回收站、原件保护和审计都能按类别分开看。
+                        category="training" if doc_type == "training" else TEMPLATE_FILE_CATEGORY,
                     )
                 )
                 await session.flush()
@@ -304,16 +329,24 @@ async def create_file_template(
     )
 
 
-async def list_templates(session: AsyncSession) -> list[dict]:
-    rows = (
-        await session.execute(
-            select(ContractTemplate)
-            .where(ContractTemplate.deleted_at.is_(None))
-            .order_by(
-                ContractTemplate.doc_type, ContractTemplate.name, ContractTemplate.version.desc()
-            )
+async def list_templates(session: AsyncSession, doc_type: str | None = None) -> list[dict]:
+    """资料文件列表。
+
+    `doc_type=None` 是合同资料库的默认口径：**排除培训资料**，避免培训资料
+    出现在合同模板页。资料库页面显式传 `doc_type="training"`。
+    """
+    stmt = (
+        select(ContractTemplate)
+        .where(ContractTemplate.deleted_at.is_(None))
+        .order_by(
+            ContractTemplate.doc_type, ContractTemplate.name, ContractTemplate.version.desc()
         )
-    ).scalars().all()
+    )
+    if doc_type is None:
+        stmt = stmt.where(ContractTemplate.doc_type != "training")
+    else:
+        stmt = stmt.where(ContractTemplate.doc_type == doc_type)
+    rows = (await session.execute(stmt)).scalars().all()
     current_keys = {
         (t.doc_type, t.name): max(
             x.version for x in rows if x.doc_type == t.doc_type and x.name == t.name
@@ -345,6 +378,64 @@ async def list_templates(session: AsyncSession) -> list[dict]:
         )
         for t in rows
     ]
+
+
+async def soft_delete_template(
+    session: AsyncSession,
+    template_id: int,
+    *,
+    user_id: int,
+    is_admin: bool,
+    doc_types: set[str],
+) -> ContractTemplate:
+    """把一份资料文件移入回收站（软删，不动物理文件）。
+
+    资料文件对全公司可见，删除权不能只按模块写权限放开：有订单维护权的人很多，
+    随手删掉别人整理的培训课件是不可逆的协作破坏。这里只允许**上传本人**或管理员
+    删除；其他人要删，先找管理员。删除后文件仍留在磁盘上，回收站恢复时直接用原文件，
+    不会出现“恢复了但文件已经没了”的空记录。
+    """
+    template = (
+        await session.execute(
+            select(ContractTemplate)
+            .where(ContractTemplate.id == template_id)
+            .with_for_update()
+        )
+    ).scalars().first()
+    if template is None or template.deleted_at is not None or template.doc_type not in doc_types:
+        raise AppError(ErrorCode.NOT_FOUND, "资料不存在或已经删除", 404)
+    if template.created_by != user_id and not is_admin:
+        raise AppError(ErrorCode.FORBIDDEN, "只能删除自己上传的资料；其他人的资料请联系管理员", 403)
+    template.deleted_at = datetime.now(UTC)
+    await session.flush()
+    return template
+
+
+async def restore_template(
+    session: AsyncSession,
+    template_id: int,
+    *,
+    user_id: int,
+    is_admin: bool,
+    doc_types: set[str],
+) -> ContractTemplate:
+    """从回收站恢复一份资料文件。权限与删除同一档：本人或管理员。"""
+    template = (
+        await session.execute(
+            select(ContractTemplate)
+            .where(ContractTemplate.id == template_id)
+            .with_for_update()
+        )
+    ).scalars().first()
+    if template is None or template.doc_type not in doc_types:
+        raise AppError(ErrorCode.NOT_FOUND, "资料不存在", 404)
+    if template.deleted_at is None:
+        return template
+    if template.created_by != user_id and not is_admin:
+        raise AppError(ErrorCode.FORBIDDEN, "只能恢复自己上传的资料；其他人的资料请联系管理员", 403)
+    template.deleted_at = None
+    await session.flush()
+    return template
 
 
 async def generate_document(

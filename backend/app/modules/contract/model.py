@@ -19,6 +19,9 @@ from app.core.base import Base, IdMixin, JSONType
 DOC_TYPE_LABEL = {
     "contract": "销售合同",
     "monthly": "月结协议",
+    # 培训资料复用同一张「资料文件」表，但走独立的 /library/materials 接口和页面；
+    # 合同资料库的列表默认排除这个类型，两边不混在一起。
+    "training": "培训资料",
 }
 
 DOC_STATUS_LABEL = {

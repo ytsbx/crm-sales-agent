@@ -143,6 +143,8 @@ async def save_template_file(
     系统模板生成已删除：这里不收正文，落库的模板 `enabled=False`，
     生成入口仍然只接受上传的合同原文件。
     """
+    if payload.doc_type not in {"contract", "monthly"}:
+        raise AppError(ErrorCode.PARAM_ERROR, "合同资料库只接受销售合同或月结协议", 422)
     template, file_row, created = await svc.create_file_template(
         session, payload=payload, user_id=user.id
     )
@@ -166,6 +168,66 @@ async def save_template_file(
         svc.serialize_template(template, file=file_row),
         "资料已保存" if created else "这份文件已经在资料库里，未重复建版本",
     )
+
+
+@router.delete("/contract-templates/{template_id}")
+async def delete_template(
+    template_id: int,
+    request: Request,
+    user: CurrentUser = Depends(require_permission("order:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    """把合同模板/月结协议移入回收站；不物理删除原文件。"""
+    template = await svc.soft_delete_template(
+        session,
+        template_id,
+        user_id=user.id,
+        is_admin="admin" in user.roles,
+        doc_types={"contract", "monthly"},
+    )
+    await write_audit(
+        session,
+        operator_id=user.id,
+        action="delete",
+        business_type="contract_template",
+        business_id=template.id,
+        after={
+            "doc_type": template.doc_type,
+            "name": template.name,
+            "deleted_at": template.deleted_at.isoformat() if template.deleted_at else None,
+        },
+        ip=client_ip(request),
+    )
+    await session.commit()
+    return ok(None, "已移入回收站")
+
+
+@router.post("/contract-templates/{template_id}/restore")
+async def restore_template(
+    template_id: int,
+    request: Request,
+    user: CurrentUser = Depends(require_permission("order:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    """从回收站恢复合同模板/月结协议。"""
+    template = await svc.restore_template(
+        session,
+        template_id,
+        user_id=user.id,
+        is_admin="admin" in user.roles,
+        doc_types={"contract", "monthly"},
+    )
+    await write_audit(
+        session,
+        operator_id=user.id,
+        action="restore",
+        business_type="contract_template",
+        business_id=template.id,
+        after={"doc_type": template.doc_type, "name": template.name},
+        ip=client_ip(request),
+    )
+    await session.commit()
+    return ok(svc.serialize_template(template), "资料已恢复")
 
 
 @router.get("/contract-documents")

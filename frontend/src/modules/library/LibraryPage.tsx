@@ -1,0 +1,234 @@
+import { useRef, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Button, Input, Popconfirm, Table, Toast } from '@douyinfe/semi-ui'
+
+import PageHeader from '../../shared/components/PageHeader'
+import SectionCard from '../../shared/components/SectionCard'
+import HelpTip from '../../shared/components/HelpTip'
+import { formatBeijingTime } from '../../shared/beijing-time'
+import { showDownloadResult } from '../../shared/download-feedback'
+import { downloadFile, uploadFile } from '../../shared/api/file'
+import {
+  createLibraryMaterial,
+  deleteLibraryMaterial,
+  listLibraryMaterials,
+  type LibraryMaterial,
+} from '../../shared/api/library'
+import { usePermissions } from '../../shared/hooks/permissions'
+import { useAuthStore } from '../../shared/store/auth'
+
+export default function LibraryPage() {
+  const queryClient = useQueryClient()
+  const { can, isAdmin } = usePermissions()
+  const userId = useAuthStore((state) => state.user?.id)
+  const canUpload = can('order:manage') && can('file:manage')
+
+  const [title, setTitle] = useState('')
+  const [file, setFile] = useState<File | null>(null)
+  const [fileId, setFileId] = useState<number | null>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
+
+  const materialsQuery = useQuery({
+    queryKey: ['library-materials'],
+    queryFn: listLibraryMaterials,
+  })
+
+  const saveMutation = useMutation({
+    mutationFn: async () => {
+      if (!title.trim()) throw new Error('请填写资料名称')
+      if (!file) throw new Error('请选择要上传的资料文件')
+      let uploadedId = fileId
+      if (uploadedId == null) {
+        const row = await uploadFile(file)
+        uploadedId = row.id
+        setFileId(uploadedId)
+      }
+      return createLibraryMaterial({ title: title.trim(), file_id: uploadedId })
+    },
+    onSuccess: (row) => {
+      Toast.success(`资料「${row.title}」已上传`)
+      setTitle('')
+      setFile(null)
+      setFileId(null)
+      if (fileInput.current) fileInput.current.value = ''
+      void queryClient.invalidateQueries({ queryKey: ['library-materials'] })
+    },
+    onError: (error: Error) => Toast.error(error.message),
+  })
+
+  const deleteMutation = useMutation({
+    mutationFn: deleteLibraryMaterial,
+    onSuccess: () => {
+      Toast.success('已移入回收站，可在回收站恢复')
+      void queryClient.invalidateQueries({ queryKey: ['library-materials'] })
+      void queryClient.invalidateQueries({ queryKey: ['recycle', 'templates'] })
+    },
+    onError: (error: Error) => Toast.error(error.message),
+  })
+
+  const canDelete = (row: LibraryMaterial) => isAdmin || row.uploaded_by === userId
+
+  return (
+    <div className="page-container">
+      <PageHeader
+        title="资料库"
+        subtitle="培训资料集中存放；上传后全公司有资料查看权限的同事都能下载。删除的资料会进回收站，可恢复。"
+      />
+
+      <SectionCard className="auto-height">
+        <div style={{ display: 'grid', gap: 14 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--crm-text-3)' }}>
+            <span>支持 PDF / Word / PPT / Excel / 图片 / 文本 / ZIP，单个文件不超过系统上传上限。</span>
+            <HelpTip
+              forLabel="资料库"
+              text="这里放培训课件、产品资料、流程说明等内部资料；合同模板和月结协议在「合同管理 → 合同资料库」里，不混在一起。删除只移入回收站，原文件会保留。"
+            />
+          </div>
+
+          {canUpload ? (
+            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr) auto', gap: 8, alignItems: 'center' }}>
+              <Input
+                value={title}
+                onChange={setTitle}
+                maxLength={128}
+                placeholder="资料名称，例如：新品销售话术培训"
+              />
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                <Button disabled={saveMutation.isPending} onClick={() => fileInput.current?.click()}>
+                  选择文件
+                </Button>
+                <span
+                  title={file?.name}
+                  style={{
+                    fontSize: 12,
+                    color: 'var(--crm-text-3)',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {file ? file.name : '未选择文件'}
+                </span>
+                <input
+                  ref={fileInput}
+                  type="file"
+                  accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.md,.csv,.png,.jpg,.jpeg,.webp,.zip"
+                  style={{ display: 'none' }}
+                  onChange={(e) => {
+                    const selected = e.target.files?.[0] || null
+                    setFile(selected)
+                    setFileId(null)
+                    if (selected && !title.trim()) {
+                      setTitle(selected.name.replace(/\.[^.]+$/, ''))
+                    }
+                  }}
+                />
+              </div>
+              <Button
+                type="primary"
+                loading={saveMutation.isPending}
+                disabled={!title.trim() || !file || saveMutation.isPending}
+                onClick={() => saveMutation.mutate()}
+              >
+                上传资料
+              </Button>
+            </div>
+          ) : (
+            <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
+              上传资料需要「订单管理」和「文件管理」权限；没有权限时只能查看和下载已有资料。
+            </div>
+          )}
+
+          <div className="list-search-row" style={{ marginBottom: 0 }}>
+            <span className="list-search-note">共 {materialsQuery.data?.length ?? 0} 份培训资料</span>
+          </div>
+
+          <Table<LibraryMaterial>
+            rowKey="id"
+            size="small"
+            loading={materialsQuery.isFetching}
+            dataSource={materialsQuery.data ?? []}
+            empty={materialsQuery.isPending ? '正在读取资料库…' : '资料库还是空的——点「选择文件」上传第一份培训资料'}
+            pagination={(materialsQuery.data?.length ?? 0) > 20 ? { pageSize: 20 } : false}
+            columns={[
+              {
+                title: '资料名称',
+                dataIndex: 'title',
+                width: '36%',
+                ellipsis: true,
+                render: (value: string, record: LibraryMaterial) => (
+                  <div style={{ minWidth: 0 }}>
+                    <span className="cell-strong" title={value}>{value}</span>
+                    <div style={{ marginTop: 2, fontSize: 11, color: 'var(--crm-text-3)' }}>
+                      v{record.version}{record.is_current ? ' · 当前' : ''}
+                    </div>
+                  </div>
+                ),
+              },
+              {
+                title: '原文件',
+                dataIndex: 'file',
+                width: '30%',
+                ellipsis: true,
+                render: (value: LibraryMaterial['file']) => {
+                  if (!value) return <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>—</span>
+                  return (
+                    <button
+                      type="button"
+                      className="crm-text-action"
+                      title={value.file_name}
+                      onClick={() => void showDownloadResult(downloadFile(value.file_id, value.file_name))}
+                    >
+                      {value.file_name}
+                    </button>
+                  )
+                },
+              },
+              {
+                title: '上传人',
+                dataIndex: 'uploader_name',
+                width: '14%',
+                render: (value: string | null) => value ?? '—',
+              },
+              {
+                title: '上传时间',
+                dataIndex: 'created_at',
+                width: '16%',
+                render: (value: string) => formatBeijingTime(value),
+              },
+              {
+                title: '操作',
+                width: '8%',
+                render: (_: unknown, record: LibraryMaterial) => {
+                  if (!record.file) return <span style={{ color: 'var(--crm-text-3)' }}>—</span>
+                  return (
+                    <div style={{ display: 'flex', gap: 10 }}>
+                      <button
+                        type="button"
+                        className="crm-text-action"
+                        onClick={() => void showDownloadResult(downloadFile(record.file!.file_id, record.file!.file_name))}
+                      >
+                        下载
+                      </button>
+                      {canDelete(record) && (
+                        <Popconfirm
+                          title="把这份资料移入回收站？"
+                          content="原文件会保留，可在回收站恢复。"
+                          onConfirm={() => deleteMutation.mutate(record.id)}
+                        >
+                          <button type="button" className="crm-text-action" style={{ color: 'var(--crm-danger)' }}>
+                            删除
+                          </button>
+                        </Popconfirm>
+                      )}
+                    </div>
+                  )
+                },
+              },
+            ]}
+          />
+        </div>
+      </SectionCard>
+    </div>
+  )
+}

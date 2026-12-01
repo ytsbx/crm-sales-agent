@@ -20,6 +20,8 @@ export interface ContractTemplate {
   enabled: boolean
   is_current: boolean
   created_at: string
+  /** 上传人 id：资料文件只有上传本人或管理员能删除/恢复。 */
+  created_by?: number | null
   /** 模板库的原文件；历史"文本模板"没有文件，为 null。 */
   file?: ContractTemplateFile | null
 }
@@ -129,6 +131,16 @@ export function createContractTemplate(payload: {
   file_id: number
 }) {
   return api.post<ContractTemplate>('/contract-templates', payload)
+}
+
+/** 软删除合同模板/月结协议：移入回收站，原文件保留。 */
+export function deleteContractTemplate(templateId: number) {
+  return api.delete<null>(`/contract-templates/${templateId}`)
+}
+
+/** 从回收站恢复合同模板/月结协议。 */
+export function restoreContractTemplate(templateId: number) {
+  return api.post<ContractTemplate>(`/contract-templates/${templateId}/restore`, {})
 }
 
 export function listContractDocuments(

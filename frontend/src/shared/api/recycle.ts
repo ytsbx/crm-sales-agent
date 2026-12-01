@@ -1,5 +1,6 @@
 import { api } from './client'
 import type { PageResult } from '../types'
+import type { LibraryMaterial } from './library'
 
 /**
  * 一条记录「是怎么没掉的」。
@@ -159,6 +160,11 @@ export function listRecycleSkus(query: RecycleQuery) {
 
 export function listRecycleCustomers(query: RecycleQuery) {
   return api.get<PageResult<RecycleCustomer>>('/recycle-bin/customers', query)
+}
+
+/** 回收站里的资料文件：合同模板、月结协议、培训资料。 */
+export function listRecycleTemplates(query: RecycleQuery) {
+  return api.get<PageResult<LibraryMaterial>>('/recycle-bin/templates', query)
 }
 
 /** 恢复线索（复用线索模块现成的入口）。 */

@@ -14,12 +14,14 @@ import {
   Dropdown,
   Input,
   Modal,
+  Popconfirm,
   Select,
   Table,
   Toast,
   TextArea,
 } from '@douyinfe/semi-ui'
 import { usePermissions } from '../../shared/hooks/permissions'
+import { useAuthStore } from '../../shared/store/auth'
 import PageHeader from '../../shared/components/PageHeader'
 import HelpTip from '../../shared/components/HelpTip'
 import SectionCard from '../../shared/components/SectionCard'
@@ -40,6 +42,7 @@ import {
   listContractDocuments,
   listContractTemplates,
   createContractTemplate,
+  deleteContractTemplate,
   signContractDocument,
   startContractOaApproval,
   withdrawContractOaApproval,
@@ -123,7 +126,8 @@ export default function DocumentsPage() {
   }, [])
 
   const queryClient = useQueryClient()
-  const { can, isReviewer } = usePermissions()
+  const { can, isReviewer, isAdmin } = usePermissions()
+  const currentUserId = useAuthStore((state) => state.user?.id)
   const canManage = can('order:manage')
   // 资料库上传要两道权限：文件中心（file:manage）+ 合同模块（order:manage）
   const canUploadTemplateFile = canManage && can('file:manage')
@@ -179,13 +183,22 @@ export default function DocumentsPage() {
       })
     },
     onSuccess: (row) => {
-      Toast.success(`资料「${row.name}」已存入资料库（v${row.version}）`)
+      Toast.success(`资料「${row.name}」已存入合同资料库（v${row.version}）`)
       setTemplateName('')
       setTemplateNameTouched(false)
       setTemplateFile(null)
       setTemplateFileId(null)
       if (templateFileInput.current) templateFileInput.current.value = ''
       void queryClient.invalidateQueries({ queryKey: ['contract-templates'] })
+    },
+    onError: (error: Error) => Toast.error(error.message),
+  })
+  const deleteTemplateMutation = useMutation({
+    mutationFn: deleteContractTemplate,
+    onSuccess: () => {
+      Toast.success('已移入回收站，可在回收站恢复')
+      void queryClient.invalidateQueries({ queryKey: ['contract-templates'] })
+      void queryClient.invalidateQueries({ queryKey: ['recycle', 'templates'] })
     },
     onError: (error: Error) => Toast.error(error.message),
   })
@@ -563,7 +576,7 @@ export default function DocumentsPage() {
         {/* 原来直接从卡片开始，没有标题区；其他模块都有「XX 中心 + 一句说明」，
             切过来会觉得少了一块（2026-11-16 巡检）。 */}
         <PageHeader
-          title={templatesVisible ? '资料库' : '文档管理'}
+          title={templatesVisible ? '合同资料库' : '合同管理'}
           subtitle={templatesVisible
             ? '公司标准合同 / 月结协议等文件的存放处，不挂客户；业务员下载后按客户填写，再走「上传合同」进同序 OA 审批'
             : '我方合同、客户合同均上传原文件；审批在同序 OA 办理，CRM 同步进度并跟催回签归档'}
@@ -579,7 +592,7 @@ export default function DocumentsPage() {
               ) : (
                 <>
                   <Button theme="borderless" onClick={() => setTemplatesVisible(true)}>
-                    资料库
+                    合同资料库
                   </Button>
                   {canManage && (
                     <Button type="primary" theme="outline" onClick={() => openUploadModal()}>
@@ -1203,7 +1216,7 @@ export default function DocumentsPage() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--crm-text-3)' }}>
             <span>同一份资料再存一次会自动成为新版本，旧版本保留可追溯；同一份文件重复保存不会建重复版本。</span>
             <HelpTip
-              forLabel="资料库"
+              forLabel="合同资料库"
               text="公司标准合同 / 月结协议等文件的存放处，不挂客户。业务员下载后按客户填写，再走「上传合同」进同序 OA 审批；这里只存档，不参与系统自动生成。"
             />
           </div>
@@ -1275,22 +1288,22 @@ export default function DocumentsPage() {
             loading={templatesQuery.isFetching}
             dataSource={(templatesQuery.data ?? []).filter((row) => Boolean(row.file))}
             pagination={false}
-            empty={templatesQuery.isPending ? '正在读取资料库…' : '资料库还是空的——点「选择文件」上传一份标准合同文件'}
+            empty={templatesQuery.isPending ? '正在读取合同资料库…' : '合同资料库还是空的——点「选择文件」上传一份标准合同文件'}
             columns={[
               {
                 title: '资料名称',
                 dataIndex: 'name',
-                width: '28%',
+                width: '24%',
                 ellipsis: true,
                 render: (v: string) => (
                   <span className="cell-strong" title={v} style={{ display: 'inline-block', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', verticalAlign: 'bottom' }}>{v}</span>
                 ),
               },
-              { title: '类型', dataIndex: 'doc_type_label', width: '12%' },
+              { title: '类型', dataIndex: 'doc_type_label', width: '10%' },
               {
                 title: '版本',
                 dataIndex: 'version',
-                width: '10%',
+                width: '8%',
                 render: (v: number, record) => (
                   <span>
                     v{v}
@@ -1301,7 +1314,7 @@ export default function DocumentsPage() {
               {
                 title: '原文件',
                 dataIndex: 'file',
-                width: '34%',
+                width: '30%',
                 ellipsis: true,
                 render: (file: ContractTemplate['file']) => {
                   if (!file) {
@@ -1333,9 +1346,32 @@ export default function DocumentsPage() {
               {
                 title: '保存时间',
                 dataIndex: 'created_at',
-                width: '16%',
+                width: '14%',
                 render: (v: string) => formatBeijingDate(v),
               },
+              ...(canManage
+                ? [{
+                    title: '操作',
+                    width: '14%',
+                    render: (_: unknown, record: ContractTemplate) => {
+                      if (!record.file) return <span style={{ color: 'var(--crm-text-3)' }}>—</span>
+                      if (!isAdmin && record.created_by !== currentUserId) {
+                        return <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>仅上传人可删</span>
+                      }
+                      return (
+                        <Popconfirm
+                          title="把这份合同资料移入回收站？"
+                          content="原文件会保留，可在回收站恢复。"
+                          onConfirm={() => deleteTemplateMutation.mutate(record.id)}
+                        >
+                          <button type="button" className="crm-text-action" style={{ color: 'var(--crm-danger)' }}>
+                            删除
+                          </button>
+                        </Popconfirm>
+                      )
+                    },
+                  }]
+                : []),
             ]}
           />
         </div>

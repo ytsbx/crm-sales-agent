@@ -23,6 +23,7 @@ import { Button, Input, Modal, Popconfirm, Select, Table, Tabs, Tag, Toast } fro
 import { emptyText } from '../../shared/hooks/emptyText'
 import { api } from '../../shared/api/client'
 import { listSamples, restoreSample, type SampleRequestRow } from '../../shared/api/sample'
+import type { LibraryMaterial } from '../../shared/api/library'
 import type { PageResult } from '../../shared/types'
 import MaskedContact from '../../shared/components/MaskedContact'
 import FormLabel from '../../shared/components/FormLabel'
@@ -38,6 +39,7 @@ import {
   listRecycleLeads,
   listRecycleProducts,
   listRecycleSkus,
+  listRecycleTemplates,
   restoreCustomer,
   restoreLead,
   restoreProduct,
@@ -881,6 +883,81 @@ function ContractsPanel() {
     ]} pagination={((query.data?.total ?? 0) <= pager.pageSize) ? false : { currentPage: pager.page, pageSize: pager.pageSize, total: query.data?.total ?? 0, showSizeChanger: true, onPageChange: pager.setPage, onPageSizeChange: pager.changePageSize }} /></SectionCard>
 }
 
+function TemplatesPanel() {
+  const { can, isAdmin } = usePermissions()
+  const currentUserId = useAuthStore((state) => state.user?.id)
+  const cache = useQueryClient()
+  const pager = usePageSize()
+  const query = useQuery({
+    queryKey: ['recycle', 'templates', pager.page, pager.pageSize, pager.keyword],
+    queryFn: () => listRecycleTemplates({ page: pager.page, page_size: pager.pageSize, keyword: pager.keyword }),
+  })
+  useClampPage(query.data?.total, pager.page, pager.pageSize, pager.setPage)
+
+  const restore = useMutation({
+    mutationFn: (row: LibraryMaterial) =>
+      row.doc_type === 'training'
+        ? api.post(`/library/materials/${row.id}/restore`)
+        : api.post(`/contract-templates/${row.id}/restore`),
+    onSuccess: () => {
+      Toast.success('资料已恢复')
+      void cache.invalidateQueries({ queryKey: ['recycle', 'templates'] })
+      void cache.invalidateQueries({ queryKey: ['library-materials'] })
+      void cache.invalidateQueries({ queryKey: ['contract-templates'] })
+    },
+    onError: (error: Error) => Toast.error(error.message),
+  })
+
+  return (
+    <SectionCard style={HUG}>
+      <div className="list-search-row">
+        <Input showClear value={pager.keyword} onChange={pager.search} placeholder="搜索资料名称" style={{ width: 380 }} />
+        <span className="list-search-note">共 {query.data?.total ?? 0} 条 · 仅上传人或管理员可恢复</span>
+      </div>
+      <Table<LibraryMaterial>
+        className="recycle-table"
+        rowKey="id"
+        dataSource={query.data?.items ?? []}
+        loading={query.isLoading}
+        empty={emptyText(query, '回收站里没有资料文件')}
+        columns={[
+          { title: '资料名称', dataIndex: 'title', ellipsis: true },
+          { title: '类型', dataIndex: 'doc_type_label', width: 100 },
+          {
+            title: '原文件',
+            dataIndex: 'file',
+            ellipsis: true,
+            render: (file: LibraryMaterial['file']) => file?.file_name ?? '—',
+          },
+          { title: '上传人', dataIndex: 'uploader_name', width: 110, render: (value: string | null) => value ?? '—' },
+          { title: '删除时间', dataIndex: 'deleted_at', width: 160, render: fmt },
+          {
+            title: '操作',
+            width: 90,
+            render: (_: unknown, row: LibraryMaterial) => {
+              if (!can('order:manage')) return <span style={HINT}>无维护权限</span>
+              if (!isAdmin && row.created_by !== currentUserId) return <span style={HINT}>仅上传人可恢复</span>
+              return (
+                <Popconfirm title="确认恢复这份资料？" onConfirm={() => restore.mutate(row)}>
+                  <button type="button" className="crm-text-action">恢复</button>
+                </Popconfirm>
+              )
+            },
+          },
+        ]}
+        pagination={((query.data?.total ?? 0) <= pager.pageSize) ? false : {
+          currentPage: pager.page,
+          pageSize: pager.pageSize,
+          total: query.data?.total ?? 0,
+          showSizeChanger: true,
+          onPageChange: pager.setPage,
+          onPageSizeChange: pager.changePageSize,
+        }}
+      />
+    </SectionCard>
+  )
+}
+
 export default function RecycleBinPage() {
   const { can } = usePermissions()
 
@@ -892,6 +969,7 @@ export default function RecycleBinPage() {
         can('product:view') ? { tab: '产品', itemKey: 'products' } : null,
         can('customer:view') ? { tab: '客户', itemKey: 'customers' } : null,
         can('order:view') ? { tab: '合同', itemKey: 'contracts' } : null,
+        can('order:view') ? { tab: '资料文件', itemKey: 'templates' } : null,
         can('sample:view') ? { tab: '样品', itemKey: 'samples' } : null,
       ].filter((item): item is { itemKey: string; tab: string } => item !== null),
     [can],
@@ -921,6 +999,7 @@ export default function RecycleBinPage() {
       {activeKey === 'products' && <ProductsPanel />}
       {activeKey === 'customers' && <CustomersPanel />}
       {activeKey === 'contracts' && <ContractsPanel />}
+      {activeKey === 'templates' && <TemplatesPanel />}
       {activeKey === 'samples' && <SamplesPanel />}
     </div>
   )
