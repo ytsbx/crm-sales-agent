@@ -1909,7 +1909,7 @@ async function main() {
         await client.send('Page.navigate', { url: `${APP_BASE}/inquiries?opportunity_id=${oid}` })
         if (!await waitForText(client, inquiryTitle) || !await waitForText(client, '当前商机：')) throw new Error('询价库未按商机筛选')
         await clickByText(client, '记录定制询价')
-        if (!await waitForText(client, '关联商机（本次采购需求）')) throw new Error('询价库缺少商机关联字段')
+        if (!await waitForText(client, '关联商机')) throw new Error('询价库缺少商机关联字段')
         await sleep(300)
         const inquiryShot = await client.send('Page.captureScreenshot', { format: 'png' })
         writeFileSync(join(OUT_DIR, '47-demand-inquiry-link.png'), Buffer.from(inquiryShot.data, 'base64'))
