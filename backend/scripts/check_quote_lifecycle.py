@@ -171,16 +171,16 @@ async def main():
             result = await parallel(vid, ['mark-sent', 'mark-sent'], body)
             assert all(status == 200 for status, _ in result), result
             first = await snapshot(qid)
-            assert first[-1][:4] == [1, 1, 1, 1], first
+            assert first[-1][:4] == [1, 1, 1, 0], first
             request('POST', f'/quote-versions/{vid}/mark-sent', body)
             assert await snapshot(qid) == first
             await blocked(qid, vid, 'mark-sent', {**body, 'receiver':'另一个虚构收件人'})
             request('POST', f'/quote-versions/{vid}/mark-sent', {**body, 'request_key':str(uuid4())})
-            assert (await snapshot(qid))[-1][:4] == [2, 2, 2, 2]
+            assert (await snapshot(qid))[-1][:4] == [2, 2, 2, 0]
             result = await parallel(vid, ['accept', 'accept'])
             assert all(status == 200 for status, _ in result), result
             accepted = await snapshot(qid)
-            assert accepted[-1][:4] == [3, 3, 2, 3], accepted
+            assert accepted[-1][:4] == [3, 3, 2, 0], accepted
             await blocked(qid, vid, 'reject', {})
             await blocked(qid, vid, 'mark-sent', {**body, 'request_key':str(uuid4())})
             # 旧请求在客户已接受后重放，也不能把状态退回 sent。
@@ -210,7 +210,7 @@ async def main():
             result = await parallel(vid, ['reject', 'reject'], {'reason':'交期不符合客户要求'})
             assert all(status == 200 for status, _ in result), result
             declined = await snapshot(qid)
-            assert declined[-1][:4] == [2, 2, 1, 2], declined
+            assert declined[-1][:4] == [2, 2, 1, 0], declined
             await blocked(qid, vid, 'accept')
             await blocked(qid, vid, 'convert-to-order', {})
             request('POST', f'/quote-versions/{vid}/mark-sent', {})
@@ -225,7 +225,7 @@ async def main():
             result = await parallel(vid, ['accept', 'reject'], {})
             assert sorted(status for status, _ in result) == [200, 422], result
             state = await snapshot(qid)
-            assert state[-1][:4] == [2, 2, 1, 2] and bool(state[2][0][2]) != bool(state[2][0][3]), state
+            assert state[-1][:4] == [2, 2, 1, 0] and bool(state[2][0][2]) != bool(state[2][0][3]), state
 
             # 同一客户确认入口也写接受事实；重复确认不能改成交版本或重复建单。
             qid, vid, _, oppid = facts['win']
@@ -240,7 +240,9 @@ async def main():
                 event = list((await s.execute(select(BusinessEvent).where(BusinessEvent.event_key == f'quote:accept:{vid}'))).scalars())
                 assert len(event) == 1
 
-            # 通知生成失败保留事实和待办；恢复只补通知。回滚不留下半条事实。
+            # 2A 口径（2026-12-01 主人拍板）：通知不再发，所以"通知写失败 → 事后补发"
+            # 这条路已经不存在。这里保留同一夹具，改为验：通知函数被打成必失败时，
+            # 正式发送的事实、留痕与状态照样推进（留痕不依赖通知）。
             qid, vid, _, _ = facts['retry']
             viewer = CurrentUser(user=actor, roles=['admin'], permissions=set(), data_scope='all')
             async with SessionLocal() as s:
@@ -256,8 +258,8 @@ async def main():
             async with SessionLocal() as s:
                 result = await ns.materialize_business_notifications(s)
                 await s.commit()
-            assert result['processed'] >= 1
-            assert (await snapshot(qid))[-1][:4] == [1, 1, 1, 1]
+            # 不消费待办、也不补出通知：没有 notification_payload 的事件不会被生成通知。
+            assert (await snapshot(qid))[-1][:4] == [1, 1, 1, 0]
             before = await snapshot(qid)
             async with SessionLocal() as s:
                 v = await qs.get_visible_version(s, viewer, vid, for_update=True)

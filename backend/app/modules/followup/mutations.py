@@ -128,4 +128,17 @@ async def create_manual_followup(session: AsyncSession, user: CurrentUser, paylo
     await customer_service.refresh_next_followup_at(session, customer_id)
     await write_audit(session, operator_id=user.id, action="create", business_type="followup",
                       business_id=followup.id, after=serialize(followup), source=source, ip=ip)
+    # 业务事件留痕（2026-12-01 主人拍板 2A）：手工跟进也落一条 business_events，
+    # 日后能查"谁在什么时候跟了这单"；**不推主管**（11-28 口径保持不变）。
+    # 事件键取 followup.id —— 并发/重放拿到的是同一条跟进，键相同就只有一行。
+    from app.modules.followup.service import record_event_only
+
+    await record_event_only(
+        session,
+        event_key=f"followup:create:{followup.id}",
+        business_type="followup",
+        business_id=followup.id,
+        customer_id=customer_id,
+        title=f"新增跟进：{(payload.next_action or payload.content)[:60]}",
+    )
     return followup, False

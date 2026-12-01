@@ -69,6 +69,29 @@ async def record_system_event(
     return row
 
 
+async def record_event_only(
+    session: AsyncSession,
+    *,
+    event_key: str,
+    business_type: str | None,
+    business_id: int | None,
+    customer_id: int | None,
+    title: str,
+) -> bool:
+    """只落一条业务事件（business_events），**不写客户时间线、不推主管**。
+
+    2026-12-01 主人拍板 2A：手工跟进这类"过程记录"要留下审计链（日后能查
+    "谁在什么时候跟了这单"），但通知继续不发。与 `record_progress_event` 的区别
+    就在这里 —— 那个会顺手写一条系统跟进并刷新进展时钟，这里只管事件本身。
+    重放/重试由 `event_key` 唯一约束兜底，同一 key 只落一行。
+    """
+    event = await _insert_business_event_once(
+        session, event_key=event_key, business_type=business_type,
+        business_id=business_id, customer_id=customer_id, title=title,
+    )
+    return event is not None
+
+
 async def record_progress_event(
     session: AsyncSession,
     *,

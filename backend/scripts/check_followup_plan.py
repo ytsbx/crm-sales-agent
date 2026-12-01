@@ -110,7 +110,9 @@ async def main():
         assert sum(not r['replayed'] for r in replies) == 1
         followup_id, task_id = replies[0]['followup']['id'], replies[0]['task_id']
         saved = await state()
-        assert saved[:3] == (1, 1, 1) and saved[3] == 1, saved
+        # 口径（2026-12-01 主人拍板 2A）：手工跟进要留业务事件（第 3 项 = 1），
+        # 但通知继续不发（第 4 项 = 0，11-28 "不再逐条推主管"保持）。
+        assert saved[:3] == (1, 1, 1) and saved[3] == 0, saved
         request('POST', '/followups', {**base, 'content': prefix+'不同内容'}, expected=409)
         assert await state() == saved
         assert await next_time(cid) == due
