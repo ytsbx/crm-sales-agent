@@ -1933,7 +1933,7 @@ async function main() {
         await client.send('Runtime.evaluate', {
           expression: `(() => { const button = [...document.querySelectorAll('aside button')].find((el) => el.innerText.includes('我手上最该先跟的商机是哪个？')); button.click(); button.click(); })()`,
         })
-        if (!await waitForText(client, 'Copilot 正在查数据', 5000)
+        if (!await waitForText(client, 'Copilot · 正在查数据', 5000)
             || !await waitForText(client, '我手上最该先跟的商机是哪个？', 2000)) {
           problems.push('工作台 AI 提问：创建会话阶段没有显示问题或等待状态')
         }
@@ -1949,7 +1949,9 @@ async function main() {
         }
         intercept = false
         await client.send('Fetch.disable')
-        if (!await waitForText(client, '本地模拟创建会话失败', 5000)) problems.push('工作台分析：创建失败没有可读提示')
+        // 5xx 会统一被 readableMessage 折成「服务暂时不可用（错误码 xxx）」——
+        // 后端原文不放给用户看（可能带内部信息），所以断言的是这句兜底文案。
+        if (!await waitForText(client, '服务暂时不可用（错误码 50300）', 5000)) problems.push('工作台分析：创建失败没有可读提示')
         const restored = await client.send('Runtime.evaluate', {
           expression: "document.querySelector('aside input')?.value ?? ''", returnByValue: true,
         })
