@@ -421,9 +421,10 @@ export default function WhatIfPanel({ quoteId, versionId, items }: Props) {
                     }}
                     tipFormatter={(value) => money(sliderRatioToPrice(Number(value), sliderMin, sliderMid, sliderMax), 4)}
                   />
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, color: 'var(--crm-text-3)', marginTop: 2 }}>
-                    <span>{money(sliderMin, 4)}</span>
-                    <span>{money(sliderMax, 4)}</span>
+                  <div style={{ position: 'relative', height: 16, fontSize: 11, color: 'var(--crm-text-3)', marginTop: 2 }}>
+                    <span style={{ position: 'absolute', left: 0, whiteSpace: 'nowrap' }}>{money(sliderMin, 4)}</span>
+                    <span style={{ position: 'absolute', left: '50%', transform: 'translateX(-50%)', whiteSpace: 'nowrap' }}>{money(sliderMid, 4)}</span>
+                    <span style={{ position: 'absolute', right: 0, whiteSpace: 'nowrap' }}>{money(sliderMax, 4)}</span>
                   </div>
                 </div>
                 <Input
