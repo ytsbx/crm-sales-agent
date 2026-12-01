@@ -1,11 +1,14 @@
-## 2026-12-01 企微外部联系人同步改为批量接口（未发布生产）
+## 2026-12-01 企微外部联系人同步改为批量接口（已发布生产 11:29）
 
-- 主人反馈「更新一次这么久，像卡死」：生产 `job 16` 外部联系人同步 10:26–10:58，约 32 分钟；`job 18` 到 11:24 已跑约 29 分钟仍 `running`、成功/失败均为 0，界面看起来像卡死。
+- 主人反馈「更新一次这么久，像卡死」：生产 `job 16` 外部联系人同步 10:26–10:58，约 32 分钟；`job 18` 11:24 时已跑约 29 分钟仍 `running`、成功/失败均为 0，界面看起来像卡死，最终 11:27:14 完成，耗时 32 分 15 秒、成功 5,014、失败 0。
 - 已确认根因：旧代码先按 136 个跟进成员逐个调 `externalcontact/list`，再对去重后的 5,092 个联系人逐个调 `externalcontact/get` 补详情，全串行约 5,200 次请求；每次约 0.35 秒，合计约 30 分钟。`success_count` 只在全部结束后写一次，所以中途一直 0/0。
 - 改动：新增 `WeComClient.list_external_contacts_batch()` 调 `externalcontact/batch/get_by_user`（单次最多 100 个成员、每页最多 100 条客户），`list_all_external_contacts()` 改为成员分批 + 游标翻页，按 `external_userid` 去重；不再逐联系人调 `get`。批量接口返回的 `fail_info.unlicensed_userid_list` 记入 `unlicensed_members`/失败明细，不静默当成功。
 - 进度：外部联系人同步运行中在进程内记录 `members_total/members_done/members_started/contacts_fetched/batch_index/batch_total`，`serialize_job` 下发 `progress`；企微页面轮询任务并在标题/同步任务表显示「已拉取 N 个联系人，成员批次 x/y」。生产单 worker（`uvicorn --workers 1`），进程内进度够用，不写库、不改变任务锁。
 - 生产只读探测（未写库）：用生产凭据直接调批量接口，`["HanXiuZhi","baronmummy"]` 混合空成员与有客户成员返回 1 条、`next_cursor` 有值；只用两个空成员返回 0 条、`errcode=0`，确认空成员不会像旧 `list` 那样返回 84061。
-- 验证：`pytest -q` 全量 2,414 项通过；新增/更新批量分片、翻页、去重、未授权成员、空批次、运行中进度序列化测试；前端 `npm run build`（tsc + vite）通过，`npm run lint` 0 error（40 个既有 warning）。未部署生产。
+- 验证：`pytest -q` 全量 2,414 项通过；新增/更新批量分片、翻页、去重、未授权成员、空批次、运行中进度序列化测试；前端 `npm run build`（tsc + vite）通过，`npm run lint` 0 error（40 个既有 warning）。
+- 生产发布：2026-12-01 11:29 CST 更新 `client.py`/`service.py`/`router.py` 与 `web-dist`，服务重启后 `/health` 正常；备份在 `/opt/crm-sales-agent/backup/wecom-batch-20261201-112914` 和 `backup/web-dist-wecom-batch-20261201-113046`。
+- 生产实测：`job 19` 从点击到完成 48.5 秒，成功 5,014、失败 0；轮询每 2 秒能看到 `contacts_fetched` 从 95 涨到 5,014、`batch_index/batch_total` 从 1/2 到 2/2，结束时自动变 `success`。相比 `job 18` 的 32 分 15 秒，耗时降到约 1/40。
+- 未做：生产页面登录需人工接管，本次未截登录后的视觉验收图；接口返回和任务轮询已实测，页面样式仍建议主人登录后扫一眼。
 - 仍未改：跟进关系同步仍按联系人逐个 `externalcontact/get`，5,000 多个联系人仍要约 30 分钟；本次只解决外部联系人同步。要不要继续把跟进关系也改成批量，另行确认。
 
 ## 2026-12-01 资料库拆分与资料文件回收站（未发布生产）
