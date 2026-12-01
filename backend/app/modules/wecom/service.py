@@ -12,12 +12,15 @@
    CRM 客户负责人、商机负责人、未完成任务；创建人与历史记录一律不动。
 """
 
+import asyncio
 import logging
 from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.data_scope import scoped_owner_ids
 from app.core.deps import CurrentUser
 from app.core.draft_visibility import private_draft
@@ -45,9 +48,9 @@ from app.modules.wecom.model import (
 
 logger = logging.getLogger(__name__)
 
-# 外部联系人同步的运行中进度。生产是单 worker（uvicorn --workers 1），
-# 用进程内字典即可让前端每 3 秒轮询到“已拉多少联系人”；不落库，任务结束即清理。
-_EXTERNAL_SYNC_PROGRESS: dict[int, dict] = {}
+# 同步任务的运行中进度。生产是单 worker（uvicorn --workers 1），
+# 用进程内字典即可让前端每 3 秒轮询到“已拉/已核对多少联系人”；不落库，任务结束即清理。
+_SYNC_PROGRESS: dict[int, dict] = {}
 
 # 任务里"还没做完"的状态，离职继承时要把这些任务的负责人换掉
 OPEN_TASK_STATUS = ("pending", "doing")
@@ -99,7 +102,7 @@ def finish_job(
         job.status = "partial"
     else:
         job.status = "success"
-    _EXTERNAL_SYNC_PROGRESS.pop(job.id, None)
+    _SYNC_PROGRESS.pop(job.id, None)
 
 
 # ---- 通讯录同步（PRD §8.1）------------------------------------------------
@@ -306,7 +309,7 @@ async def sync_external_contacts(
     # 运行中进度只放进程内，不写 job.detail：后台任务持有 job 行锁，
     # 中途 commit 会把事务级 advisory lock 一起放掉，反而破坏同步互斥。
     progress_key = job.id
-    _EXTERNAL_SYNC_PROGRESS[progress_key] = {
+    _SYNC_PROGRESS[progress_key] = {
         "members_total": 0,
         "members_done": 0,
         "members_started": 0,
@@ -316,12 +319,12 @@ async def sync_external_contacts(
     }
 
     def update_progress(payload: dict) -> None:
-        _EXTERNAL_SYNC_PROGRESS[progress_key] = payload
+        _SYNC_PROGRESS[progress_key] = payload
 
     try:
         contacts = await api.list_all_external_contacts(on_progress=update_progress)
     except Exception:
-        _EXTERNAL_SYNC_PROGRESS.pop(progress_key, None)
+        _SYNC_PROGRESS.pop(progress_key, None)
         raise
 
     existing = {
@@ -438,9 +441,11 @@ async def sync_follow_relations(
 ) -> WeComSyncJob:
     """同步「谁加了谁」。同一个外部联系人可能有多个跟进成员，逐条 upsert。
 
-    数据量大时这一轮要逐条调 4,000+ 次企微接口，不能占着网页请求不放：
-    路由会先建好任务行、立即返回，再在后台用独立会话调用这里。
-    `job` 由调用方传入时沿用那一行，避免重复建任务。
+    企微没有“一次返回全公司所有跟进关系”的接口：客户可能是被同事共享后
+    才成为跟进人的，这类关系不会出现在该同事的客户列表/批量客户接口里，
+    只能对每个联系人调 `externalcontact/get` 取完整 `follow_user`。
+    旧实现逐条串行调用 5,000 多次、约半小时；这里保持同样的完整性，
+    只把单条调用改成有上限的并发（默认 12 路），并上报进度。
     """
     job = job or await start_job(session, job_type="follow_relation", operator_id=user.id)
     api = wecom_client.get_client()
@@ -503,10 +508,48 @@ async def sync_follow_relations(
     contacts_missing: set[int] = set()
     missing_contacts = 0
     missing_relations = 0
-    for contact in contacts:
-        try:
-            follow_users = await api.get_follow_users(contact.external_userid)
-        except Exception as error:  # 单条失败不影响整批
+
+    # 单条 get 并发跑，避免 5,000 次串行把一轮拖到半小时。
+    # 企微官方频率上限是每企业单接口 1 万次/分；12 路、单次约 0.35 秒，
+    # 约 2,000 次/分，留足余量。并发只用于网络请求，数据库仍由主协程顺序写。
+    progress_key = job.id
+    total_contacts = len(contacts)
+    _SYNC_PROGRESS[progress_key] = {
+        "contacts_total": total_contacts,
+        "contacts_done": 0,
+        "contacts_fetched": 0,
+    }
+    completed = 0
+    concurrency = max(1, min(32, settings.wecom_follow_lookup_concurrency))
+    semaphore = asyncio.Semaphore(concurrency)
+
+    async def fetch_follow_users(
+        contact: WeComExternalContact,
+    ) -> tuple[WeComExternalContact, list[dict[str, Any]] | None, Exception | None]:
+        nonlocal completed
+        async with semaphore:
+            try:
+                follow_users = await api.get_follow_users(contact.external_userid)
+                error = None
+            except Exception as exc:  # 单条失败不影响整批
+                follow_users = None
+                error = exc
+            completed += 1
+            _SYNC_PROGRESS[progress_key] = {
+                "contacts_total": total_contacts,
+                "contacts_done": completed,
+                "contacts_fetched": completed,
+            }
+            return contact, follow_users, error
+
+    try:
+        results = await asyncio.gather(*(fetch_follow_users(contact) for contact in contacts))
+    except BaseException:
+        _SYNC_PROGRESS.pop(progress_key, None)
+        raise
+
+    for contact, follow_users, error in results:
+        if error is not None:
             if (isinstance(error, wecom_client.WeComError)
                     and error.errcode == 84061
                     and error.api == "externalcontact/get"):
@@ -524,7 +567,7 @@ async def sync_follow_relations(
             contacts_failed.add(contact.id)
             errors.append(f"{contact.external_userid}: {wecom_client.safe_error_text(error)[:80]}")
             continue
-        for item in follow_users:
+        for item in follow_users or []:
             wecom_userid = str(item.get("userid") or "")
             if not wecom_userid:
                 continue
@@ -2490,8 +2533,8 @@ def serialize_job(job: WeComSyncJob) -> dict:
         "fail_count": job.fail_count,
         "error_message": job.error_message,
         "detail": job.detail,
-        # 仅运行中的外部联系人任务有；其他任务/已结束任务为 None。
-        "progress": _EXTERNAL_SYNC_PROGRESS.get(job.id) if job.status == "running" else None,
+        # 仅运行中的同步任务有；其他任务/已结束任务为 None。
+        "progress": _SYNC_PROGRESS.get(job.id) if job.status == "running" else None,
     }
 
 

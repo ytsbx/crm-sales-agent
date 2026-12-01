@@ -96,6 +96,7 @@ export interface WeComSyncJob {
     members_done?: number
     members_started?: number
     contacts_fetched?: number
+    contacts_total?: number
     batch_index?: number
     batch_total?: number
   } | null
