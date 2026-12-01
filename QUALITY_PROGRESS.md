@@ -8,6 +8,7 @@
 - 生产验收：`https://crm.mandla.cn/agent` 重新提问「我有哪些客户需要尽快跟进？」，回答出现「依据 / 问题在于数据本身 / 建议先做」加粗分组、编号列表和 AI 白卡；右侧 Copilot 提问「我手上最该先跟的商机是哪个？」同样按 Copilot 白卡渲染；客户详情「客户总结」的 `commentary` 正常成段，无裸 `**`。截图 `docs/screenshots/20261201-AI回复排版-生产.png`、`docs/screenshots/20261201-AI排版-Copilot.png`。
 - 发布与备份：生产备份 `/opt/crm-sales-agent/backup/ai-format-20261201-121155`（含旧前端源码、`web-dist`、`runtime.py`）；提交 `78ab150a`，已推 GitHub `feat/k2-sales-return-20261125`。
 - 未做：本次未跑后端全量 pytest（工作区无 pytest 环境），只做了语法编译；Markdown 表格在生产的真实模型回答尚未触发，表格渲染已在本地预览页验证。
+- 追加修正（12:24）：主人指出 Copilot 回答里的「商机 #2」不自然。`#` 不是 Markdown 漏渲染，是模型把业务 id 写成了口语编号；提示词已补「不要用 # 给客户/商机编号，直接写商机 2 / 客户编号 3 或客户名称」，生产已重启，`/health` 数据库 ok。
 
 ## 2026-12-01 跟进关系同步改为有上限并发（已发布生产 11:46）
 
