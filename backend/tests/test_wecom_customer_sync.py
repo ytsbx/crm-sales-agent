@@ -1,4 +1,5 @@
 """客户导入适配契约：HTTP 替身及隔离内存库，不读取真实企微客户。"""
+import json
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
@@ -260,27 +261,91 @@ async def test_invalid_or_incomplete_followers_never_return_empty_success(config
 
 
 @pytest.mark.anyio
-async def test_partial_customer_list_reports_failures_and_retries_failed_detail(configured):
-    attempts = 0
+async def test_batch_external_contacts_chunks_members_pages_and_dedupes(configured):
+    """批量接口按 100 个成员分批、按 next_cursor 翻页，并按客户去重。"""
+    calls = []
+
+    def contact(external_userid: str) -> dict:
+        return {
+            "external_contact": {"external_userid": external_userid, "name": external_userid},
+            "follow_info": {"userid": "member"},
+        }
+
     def handle(request):
-        nonlocal attempts
         path = request.url.path
         if path.endswith('/gettoken'):
-            data = {'access_token': 'test-token', 'expires_in': 7200}
-        elif path.endswith('/get_follow_user_list'):
-            data = {'follow_user': ['a', 'b']}
-        elif path.endswith('/list'):
-            data = {'external_userid': ['customer-1']}
-        else:
-            attempts += 1
-            data = ({'errcode': 84061, 'errmsg': 'no permission'} if attempts == 1 else
-                    {'external_contact': {'external_userid': 'customer-1', 'name': 'test'}})
-        return httpx.Response(200, json=data)
+            return httpx.Response(200, json={'access_token': 'test-token', 'expires_in': 7200})
+        if path.endswith('/get_follow_user_list'):
+            return httpx.Response(200, json={'follow_user': [f'member-{i}' for i in range(101)]})
+        assert path.endswith('/externalcontact/batch/get_by_user')
+        body = json.loads(request.content)
+        calls.append(body)
+        if len(calls) == 1:
+            # 同一客户出现两次：批量接口按“成员-客户”关系返回，必须去重。
+            return httpx.Response(200, json={
+                'external_contact_list': [contact('customer-1'), contact('customer-1')],
+                'next_cursor': 'page-2',
+            })
+        if len(calls) == 2:
+            return httpx.Response(200, json={
+                'external_contact_list': [contact('customer-2')],
+                'next_cursor': '',
+            })
+        return httpx.Response(200, json={'external_contact_list': [], 'next_cursor': ''})
+
     async with httpx.AsyncClient(transport=httpx.MockTransport(handle), base_url='https://mock.invalid') as http:
         rows = await WeComClient(http=http).list_all_external_contacts()
-    assert attempts == 2
-    assert len(rows) == 1
-    assert len(rows.errors) == 1
+    assert [len(call['userid_list']) for call in calls] == [100, 100, 1]
+    assert all(call['limit'] == 100 for call in calls)
+    assert [row['external_userid'] for row in rows] == ['customer-1', 'customer-2']
+
+
+@pytest.mark.anyio
+async def test_batch_external_contacts_records_unlicensed_members(configured):
+    """批量接口部分成员无互通许可时，不能静默当成成功。"""
+
+    def handle(request):
+        path = request.url.path
+        if path.endswith('/gettoken'):
+            return httpx.Response(200, json={'access_token': 'test-token', 'expires_in': 7200})
+        if path.endswith('/get_follow_user_list'):
+            return httpx.Response(200, json={'follow_user': ['a', 'b']})
+        assert path.endswith('/externalcontact/batch/get_by_user')
+        return httpx.Response(200, json={
+            'external_contact_list': [{
+                'external_contact': {'external_userid': 'customer-1', 'name': '客户一'},
+                'follow_info': {'userid': 'a'},
+            }],
+            'next_cursor': '',
+            'fail_info': {'unlicensed_userid_list': ['b']},
+        })
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle), base_url='https://mock.invalid') as http:
+        rows = await WeComClient(http=http).list_all_external_contacts()
+    assert [row['external_userid'] for row in rows] == ['customer-1']
+    assert rows.unlicensed_members == ['b']
+    assert rows.errors == ['b: 701008(未授权，本次未返回客户)']
+
+
+def test_running_external_sync_serializes_progress():
+    """前端轮询任务时能拿到运行中进度；任务结束后不再返回旧进度。"""
+    job = WeComSyncJob(id=991, job_type='external_contact', status='running')
+    service._EXTERNAL_SYNC_PROGRESS[991] = {
+        'members_total': 136,
+        'members_done': 100,
+        'members_started': 136,
+        'contacts_fetched': 4800,
+        'batch_index': 2,
+        'batch_total': 2,
+    }
+    try:
+        progress = service.serialize_job(job)['progress']
+        assert progress['contacts_fetched'] == 4800
+        assert progress['batch_index'] == 2
+        job.status = 'success'
+        assert service.serialize_job(job)['progress'] is None
+    finally:
+        service._EXTERNAL_SYNC_PROGRESS.pop(991, None)
 
 
 @pytest.mark.anyio
@@ -289,7 +354,7 @@ async def test_partial_results_recorded_and_failed_followers_preserved(monkeypat
     for model in (WeComSyncJob, WeComExternalContact, WeComFollowRelationship):
         model.__table__.create(engine)
     class API:
-        async def list_all_external_contacts(self):
+        async def list_all_external_contacts(self, **_kwargs):
             return ExternalContactBatch([{'external_userid': 'customer-1', 'name': 'test'}], ['b: 84061'])
         async def get_follow_users(self, external_userid):
             raise WeComError(-1, 'second page failed', 'externalcontact/get')

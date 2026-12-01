@@ -106,6 +106,18 @@ function isWeComIpDenied(message?: string | null) {
   return Boolean(message && /错误\s*60020\b|not allow to access from your ip/i.test(message))
 }
 
+/** 运行中的外部联系人同步：给用户一个真实进度，不再一直显示 0 成功 / 0 失败。 */
+function syncProgressText(job: WeComSyncJob): string | null {
+  if (job.status !== 'running' || !job.progress) return null
+  const { contacts_fetched: contacts, batch_index: batch, batch_total: total } = job.progress
+  const parts: string[] = []
+  if (typeof contacts === 'number') parts.push(`已拉取 ${contacts.toLocaleString()} 个联系人`)
+  if (typeof batch === 'number' && typeof total === 'number' && total > 0) {
+    parts.push(`成员批次 ${batch}/${total}`)
+  }
+  return parts.length ? parts.join('，') : null
+}
+
 const IMPORT_REVIEW_GUIDANCE: Record<string, string> = {
   '有跟进员工没有对应的 CRM 账号': '加这位客户的企微员工还没开通 CRM 账号（详情里显示「未开通 CRM」）。给 TA 开账号并绑定后可以批量导入；或由主管用「创建新客户」逐条确认归属。',
   '没有跟进员工，无法确定归属': 'CRM 里没同步到这条客户的跟进员工，可能是跟进关系还没同步。先在「更新企微数据」里同步跟进关系；仍然没有的话，用「创建新客户」手工建档。',
@@ -254,6 +266,9 @@ export default function WeComPage() {
   const jobsQuery = useQuery({
     queryKey: ['wecom-jobs', jobsPage],
     queryFn: () => listWeComSyncJobs({ page: jobsPage, page_size: 10 }),
+    // 任一同步任务在跑就每 3 秒刷新，进度/成功失败数不用手动刷新。
+    refetchInterval: (query) => query.state.data?.items?.some(job => job.status === 'running') ? 3000 : false,
+    refetchIntervalInBackground: true,
   })
 
   const followJobQuery = useQuery({
@@ -310,7 +325,7 @@ export default function WeComPage() {
       if (job.status === 'running') {
         Toast.info(
           job.job_type === 'external_contact'
-            ? '外部联系人同步已开始，员工较多时需要一两分钟，完成后会自动刷新'
+            ? '外部联系人同步已开始，通常几十秒完成，完成后会自动刷新'
             : '跟进关系同步已开始，联系人较多时需要几分钟，完成后会自动刷新',
         )
         refresh()
@@ -543,9 +558,14 @@ export default function WeComPage() {
   const readiness = readinessQuery.data
   const counts = readiness?.counts
   const lastFollowSync = followJobQuery.data?.items[0]
+  const runningExternalJob = jobsQuery.data?.items?.find(
+    job => job.job_type === 'external_contact' && job.status === 'running',
+  )
+  const externalRunning = Boolean(runningExternalJob)
+  const externalProgress = runningExternalJob ? syncProgressText(runningExternalJob) : null
   const followRunning = lastFollowSync?.status === 'running'
   const busy = syncMutation.isPending || importPreviewMutation.isPending
-    || importCustomersMutation.isPending || followRunning
+    || importCustomersMutation.isPending || followRunning || externalRunning
   // 后台同步从「进行中」变为完成/失败时，刷新页面上的统计与清单
   const followStatusRef = useRef<string | undefined>(undefined)
   useEffect(() => {
@@ -593,7 +613,10 @@ export default function WeComPage() {
         className="wecom-header"
         title="企业微信"
         subtitle="将企微联系人整理到客户中心"
-        extra={(canSync || canPreviewTransfer) && <>
+        extra={(canSync || canPreviewTransfer || externalRunning) && <>
+          {externalRunning && externalProgress && (
+            <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>{externalProgress}</span>
+          )}
           {canSync && <Dropdown trigger="click" position="bottomRight" clickToHide render={
             <Dropdown.Menu>
               {Object.values(SYNC_ACTIONS).filter(action => action.scope === 'contact' ? canSyncDirectory : canSyncContacts).map(action => {
@@ -610,7 +633,7 @@ export default function WeComPage() {
               })}
             </Dropdown.Menu>
           }>
-            <Button theme="borderless" loading={syncMutation.isPending || followRunning}>更新企微数据 ▾</Button>
+            <Button theme="borderless" loading={syncMutation.isPending || followRunning || externalRunning}>更新企微数据 ▾</Button>
           </Dropdown>}
           {canPreviewTransfer && <Button type="tertiary" theme="borderless" onClick={() => setTransferVisible(true)}>离职交接</Button>}
         </>}
@@ -1015,12 +1038,22 @@ export default function WeComPage() {
             {
               title: '状态',
               dataIndex: 'status',
-              width: 100,
-              render: (value: string, record: { status_label: string }) => (
-                <Tag color={JOB_STATUS_TONE[value] ?? 'grey'} size="small">
-                  {record.status_label}
-                </Tag>
-              ),
+              width: 130,
+              render: (value: string, record: WeComSyncJob) => {
+                const progress = syncProgressText(record)
+                return (
+                  <div>
+                    <Tag color={JOB_STATUS_TONE[value] ?? 'grey'} size="small">
+                      {record.status_label}
+                    </Tag>
+                    {progress && (
+                      <div style={{ marginTop: 4, fontSize: 11, color: 'var(--crm-text-3)' }}>
+                        {progress}
+                      </div>
+                    )}
+                  </div>
+                )
+              },
             },
             { title: '成功', dataIndex: 'success_count', width: 80 },
             { title: '失败', dataIndex: 'fail_count', width: 80 },

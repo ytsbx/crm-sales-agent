@@ -25,8 +25,8 @@ def configured(monkeypatch):
 
 
 @pytest.mark.anyio
-async def test_member_without_contacts_84061_is_empty_not_failure(configured):
-    """成员没客户时企微返回 84061；应记为空成员，不记失败。"""
+async def test_empty_batch_is_not_failure(configured):
+    """批量接口对没有客户的成员返回空数组，不记失败。"""
 
     def handle(request):
         path = request.url.path
@@ -35,23 +35,10 @@ async def test_member_without_contacts_84061_is_empty_not_failure(configured):
                 200, json={"access_token": "test-token", "expires_in": 7200}
             )
         if path.endswith("/get_follow_user_list"):
-            return httpx.Response(200, json={"follow_user": ["empty", "has-contact"]})
-        if path.endswith("/externalcontact/list"):
-            userid = request.url.params["userid"]
-            if userid == "empty":
-                return httpx.Response(
-                    200, json={"errcode": 84061, "errmsg": "not external contact"}
-                )
-            return httpx.Response(200, json={"external_userid": ["customer-1"]})
-        if path.endswith("/externalcontact/get"):
+            return httpx.Response(200, json={"follow_user": ["empty"]})
+        if path.endswith("/externalcontact/batch/get_by_user"):
             return httpx.Response(
-                200,
-                json={
-                    "external_contact": {
-                        "external_userid": "customer-1",
-                        "name": "客户一",
-                    }
-                },
+                200, json={"external_contact_list": [], "next_cursor": ""}
             )
         raise AssertionError(path)
 
@@ -60,15 +47,27 @@ async def test_member_without_contacts_84061_is_empty_not_failure(configured):
     ) as http:
         rows = await WeComClient(http=http).list_all_external_contacts()
 
-    assert [row["external_userid"] for row in rows] == ["customer-1"]
+    assert list(rows) == []
     assert rows.errors == []
-    assert rows.empty_members == ["empty"]
+    assert rows.empty_members == []
 
 
 @pytest.mark.anyio
 async def test_external_sync_records_empty_members_without_failing(monkeypatch):
+    progress_seen = []
+
     class API:
-        async def list_all_external_contacts(self):
+        async def list_all_external_contacts(self, *, on_progress=None):
+            assert on_progress is not None
+            on_progress({
+                "members_total": 2,
+                "members_done": 0,
+                "members_started": 2,
+                "contacts_fetched": 1,
+                "batch_index": 1,
+                "batch_total": 1,
+            })
+            progress_seen.append(True)
             return ExternalContactBatch(
                 [{"external_userid": "customer-1", "name": "客户一"}],
                 [],
@@ -86,6 +85,7 @@ async def test_external_sync_records_empty_members_without_failing(monkeypatch):
         assert (job.status, job.success_count, job.fail_count) == ("success", 1, 0)
         assert job.detail["empty_members"] == ["empty-a", "empty-b"]
         assert job.detail["failed_members"] == 0
+        assert progress_seen == [True]
     engine.dispose()
 
 

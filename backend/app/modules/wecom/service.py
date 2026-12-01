@@ -45,6 +45,10 @@ from app.modules.wecom.model import (
 
 logger = logging.getLogger(__name__)
 
+# 外部联系人同步的运行中进度。生产是单 worker（uvicorn --workers 1），
+# 用进程内字典即可让前端每 3 秒轮询到“已拉多少联系人”；不落库，任务结束即清理。
+_EXTERNAL_SYNC_PROGRESS: dict[int, dict] = {}
+
 # 任务里"还没做完"的状态，离职继承时要把这些任务的负责人换掉
 OPEN_TASK_STATUS = ("pending", "doing")
 
@@ -95,6 +99,7 @@ def finish_job(
         job.status = "partial"
     else:
         job.status = "success"
+    _EXTERNAL_SYNC_PROGRESS.pop(job.id, None)
 
 
 # ---- 通讯录同步（PRD §8.1）------------------------------------------------
@@ -290,14 +295,34 @@ async def sync_external_contacts(
 ) -> WeComSyncJob:
     """同步外部联系人。只落"企微侧事实"，不碰 CRM 客户与联系人。
 
-    逐个成员拉客户列表，员工多时要几十秒，不能占着网页请求（浏览器 30 秒就
-    超时取消）。路由会先建好任务行、立即返回，再在后台用独立会话调用这里；
-    `job` 由调用方传入时沿用那一行，避免重复建任务。
+    先按成员批量拉客户（一次最多 100 个成员），数据量大时仍不能占着网页
+    请求（浏览器 30 秒就超时取消）。路由会先建好任务行、立即返回，再在后台
+    用独立会话调用这里；`job` 由调用方传入时沿用那一行，避免重复建任务。
     """
     job = job or await start_job(session, job_type="external_contact", operator_id=user.id)
     api = wecom_client.get_client()
     await _lock_contact_sync(session)
-    contacts = await api.list_all_external_contacts()
+
+    # 运行中进度只放进程内，不写 job.detail：后台任务持有 job 行锁，
+    # 中途 commit 会把事务级 advisory lock 一起放掉，反而破坏同步互斥。
+    progress_key = job.id
+    _EXTERNAL_SYNC_PROGRESS[progress_key] = {
+        "members_total": 0,
+        "members_done": 0,
+        "members_started": 0,
+        "contacts_fetched": 0,
+        "batch_index": 0,
+        "batch_total": 0,
+    }
+
+    def update_progress(payload: dict) -> None:
+        _EXTERNAL_SYNC_PROGRESS[progress_key] = payload
+
+    try:
+        contacts = await api.list_all_external_contacts(on_progress=update_progress)
+    except Exception:
+        _EXTERNAL_SYNC_PROGRESS.pop(progress_key, None)
+        raise
 
     existing = {
         row.external_userid: row
@@ -318,12 +343,14 @@ async def sync_external_contacts(
 
     errors = getattr(contacts, "errors", [])
     empty_members = getattr(contacts, "empty_members", [])
+    unlicensed_members = getattr(contacts, "unlicensed_members", [])
     finish_job(
         job, success=success, fail=len(errors),
         detail={
             "total": len(contacts),
             "failed_members": len(errors),
             "empty_members": empty_members,
+            "unlicensed_members": unlicensed_members,
             "errors": errors,
         },
     )
@@ -2463,6 +2490,8 @@ def serialize_job(job: WeComSyncJob) -> dict:
         "fail_count": job.fail_count,
         "error_message": job.error_message,
         "detail": job.detail,
+        # 仅运行中的外部联系人任务有；其他任务/已结束任务为 None。
+        "progress": _EXTERNAL_SYNC_PROGRESS.get(job.id) if job.status == "running" else None,
     }
 
 

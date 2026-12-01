@@ -196,8 +196,8 @@ async def sync_external_contacts(
 ):
     """拉取企微外部联系人（只落企微事实）。
 
-    逐个成员拉客户列表，员工多时一轮要几十秒——网页请求只能等 30 秒，
-    客户端先断开，后端跟着被取消，用户看到「网络异常」而实际没同步。
+    先按成员批量拉客户（一次最多 100 个成员），比旧的逐联系人详情快一个
+    数量级；但数据量大时仍可能超过网页 30 秒，客户端先断开、后端跟着被取消。
     与跟进关系同步一样改成后台任务：先落任务行、立即返回，页面轮询任务状态。
     """
     global _external_sync_task
@@ -234,7 +234,7 @@ async def sync_external_contacts(
     )
     return ok(
         svc.serialize_job(job),
-        "外部联系人同步已开始；联系人较多时需要一两分钟，完成后页面会自动刷新",
+        "外部联系人同步已开始；已改用批量接口，通常几十秒完成，页面会自动刷新",
     )
 
 
@@ -294,7 +294,7 @@ _external_sync_task: asyncio.Task | None = None
 
 
 async def _run_external_contacts_background(job_id: int, user_id: int) -> None:
-    """后台跑外部联系人同步：逐个成员拉列表，几十秒起步，不能占着网页请求。"""
+    """后台跑外部联系人同步：批量接口通常几十秒，但不能占着网页请求。"""
     from types import SimpleNamespace
 
     from app.core.database import SessionLocal
