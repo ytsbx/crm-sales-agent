@@ -17,7 +17,7 @@ runInNewContext(ts.transpileModule(moneySource, {
 }).outputText, { exports: money })
 
 // Run the actual component and its event handlers; replace only hooks, API and UI dependencies.
-function setup(unitCost = 1) {
+function setup(unitCost = 1, versions = []) {
   const state = []
   let cursor = 0
   const exports = {}
@@ -32,7 +32,7 @@ function setup(unitCost = 1) {
           return [state[index], (value) => { state[index] = value }]
         },
       }
-      if (id === '@tanstack/react-query') return { useQuery: () => ({ data: { versions: [] } }) }
+      if (id === '@tanstack/react-query') return { useQuery: () => ({ data: { versions } }) }
       if (id === '@douyinfe/semi-ui') return Object.fromEntries(['Button', 'Input', 'Slider', 'Table', 'Tag', 'Toast'].map((name) => [name, name]))
       if (id.endsWith('/SectionCard')) return { default: 'SectionCard' }
       if (id.endsWith('/HelpTip')) return { default: 'HelpTip' }
@@ -96,4 +96,24 @@ test('unknown cost remains unknown in saved four-decimal scenario', () => {
   assert.equal(row.price, 1.2345)
   assert.equal(row.profit, null)
   assert.equal(row.margin, null)
+})
+
+test('slider range stays usable when suggested price is far above current price', () => {
+  // 当前价 1 元、建议价 90 元：旧实现把 max 拉到 99，1 元附近只剩不到 1% 行程。
+  // 现在滑杆上限最多收到当前价的 1.5 倍，基准线仍单独显示建议价。
+  const version = {
+    version_id: 1,
+    version_no: 2,
+    unit_cost: 9.53,
+    unit_price: 1,
+    unit_floor: 9.53,
+    unit_standard: 90,
+    unit_recommended: 90,
+  }
+  const view = setup(9.53, [version])()
+  assert.equal(view.input.value, '1')
+  assert.ok(view.slider.max <= 1.5 + 1e-9, `max=${view.slider.max}`)
+  assert.ok(view.slider.max >= 1.15, `max=${view.slider.max}`)
+  const fraction = (1 - view.slider.min) / (view.slider.max - view.slider.min)
+  assert.ok(fraction > 0.2, `thumb at ${fraction}`)
 })
