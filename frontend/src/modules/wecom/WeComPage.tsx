@@ -154,6 +154,9 @@ const IMPORT_REVIEW_GUIDANCE: Record<string, string> = {
   '公司名称疑似重复，需人工确认': '核对下面的相关客户/联系人，确认是同一家就关联已有客户，不是同一家再创建新客户。',
   '已有同来源联系人，请核对关联': '到客户中心核对已有联系人和所属客户。',
   '存在同名或不可用客户，需人工确认': '先到客户中心核对同名档案及其状态，再决定关联哪家客户。',
+  '已有同名个人客户，需确认是否同一人': '核对已有客户的联系人和企微身份，确认是同一人再关联已有客户；不是同一人则创建新客户。',
+  '存在多条同名客户，需人工确认': '先核对多条同名档案的联系人、负责人和企微来源，选定正确客户后再关联。',
+  '存在同名但不可用的客户，需人工确认': '同名客户可能已删除或停用，先到客户中心核对状态，再决定关联或新建。',
 }
 
 /** 名单上一行放下「谁加了这个客户」：未开通 CRM 的直接标出来，方便判断归谁。 */
@@ -1062,7 +1065,7 @@ export default function WeComPage() {
                           </span>
                           <span style={{ fontWeight: 600, fontSize: 13 }}>{candidate.name}</span>
                           <Tag size="small" color={candidate.score >= 80 ? 'green' : 'orange'}>
-                            {candidate.score}%
+                            {candidate.score > 0 ? `${candidate.score}%` : '同名'}
                           </Tag>
                         </div>
                         <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginTop: 4 }}>

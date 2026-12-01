@@ -21,6 +21,10 @@ HOLD_NO_FOLLOWER = '没有跟进员工，无法确定归属'
 HOLD_CUSTOMER_IN_POOL = '客户在公海，请先领取后再导入'
 HOLD_SIMILAR_COMPANY = '公司名称疑似重复，需人工确认'
 HOLD_SHORT_COMPANY_MATCH = '只有公司简称且存在同名记录，需人工确认'
+# 同名不等于重复：这里拆开说清楚，避免“明明只有一个客户却提示重名”。
+HOLD_SAME_NAME_PERSONAL = '已有同名个人客户，需确认是否同一人'
+HOLD_SAME_NAME_MULTIPLE = '存在多条同名客户，需人工确认'
+HOLD_SAME_NAME_UNAVAILABLE = '存在同名但不可用的客户，需人工确认'
 
 _COMPANY_SUFFIXES = (
     '股份有限公司', '有限责任公司', '有限公司', '集团', '工厂', '工作室', '商行', '经营部',
@@ -140,8 +144,12 @@ def _plan(snapshot, policy):
         if not reason and matches:
             if kind == '企业' and len(matches) == 1 and matches[0].deleted_at is None and matches[0].status == 'active' and matches[0].customer_type == '企业':
                 target = matches[0]
+            elif kind == '个人':
+                reason = HOLD_SAME_NAME_PERSONAL if len(matches) == 1 else HOLD_SAME_NAME_MULTIPLE
+            elif len(matches) > 1:
+                reason = HOLD_SAME_NAME_MULTIPLE
             else:
-                reason = '存在同名或不可用客户，需人工确认'
+                reason = HOLD_SAME_NAME_UNAVAILABLE
         if not reason and not full and short:
             # 不只提示“同简称”的人：像“臣烨泰”和“臣烨泰科技”这种相似写法，
             # 也要出现在相关项里，否则人工处理时看不出可能是同一家。

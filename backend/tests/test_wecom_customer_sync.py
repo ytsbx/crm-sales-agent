@@ -54,6 +54,34 @@ async def test_customer_candidates_do_not_use_the_following_employees_mobile():
 
 
 @pytest.mark.anyio
+async def test_personal_exact_name_customer_is_listed_as_manual_candidate():
+    engine = make_engine()
+    for model in (WeComExternalContact, SystemSetting):
+        model.__table__.create(engine)
+    with Session(engine) as raw:
+        raw.add_all([
+            Customer(
+                id=1, name='飞', customer_type='个人', status='active',
+                pool_status='private', owner_id=7,
+            ),
+            WeComExternalContact(id=8, external_userid='CONTACT', name='飞', type='1'),
+            SystemSetting(key='dedup_scoring', value={'threshold': 50}),
+        ])
+        raw.flush()
+        from tests.conftest import follow_customer
+        follow_customer(raw, 1, 7)
+        session = SyncSessionAsAsync(raw)
+        viewer = make_user(7, permissions=('customer:view',))
+        result = await service.unbound_candidates(session, 8, user=viewer)
+        assert len(result['candidates']) == 1
+        candidate = result['candidates'][0]
+        assert candidate['id'] == 1
+        assert candidate['score'] == 0
+        assert candidate['reasons'] == ['客户姓名一致，需人工确认']
+    engine.dispose()
+
+
+@pytest.mark.anyio
 async def test_member_sync_only_auto_binds_an_unambiguous_unbound_account(monkeypatch):
     engine = make_engine()
     for model in (WeComUser, WeComSyncJob):
