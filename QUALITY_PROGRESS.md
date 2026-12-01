@@ -7673,3 +7673,20 @@
 - 业务事件留痕按 2A 确认：手工跟进恢复写 `business_events`（事件键 `followup:create:{id}`，重放/并发只落一行），通知继续不发。`check_followup_plan`、`check_quote_lifecycle` 的通知计数期望改为 0，原先“通知写失败后补发”的用例改为“通知必失败时留痕与状态照样推进”。
 - 同步修好的过期断言：企微 `batch/get_by_user` 批量接口的假服务与分页断言；角色套件在“停用即踢下线”后重新登录；`/documents` 页标题改为「合同管理」；AI 抽屉标签「Copilot · 正在查数据」与 5xx 兜底文案。
 - 证据：本地隔离库逐套件通过，后端全量 2452 项通过，后端静态检查通过；GitHub Actions run 46588511236 两个 job 全绿。
+
+## CRM AI 核价与侧栏修复
+
+- 核价解读将建议区间明确标为试算参考。填写拟报价时按既有核价规则说明需审批、不能提交或未触发审批。保留小数数量和运费、利润目标参数的精度及权限口径。
+- 顶栏侧栏走既有流式请求编号与状态接口。连接中断时先核对原会话，未接收才用原编号重试；确认操作后与全屏助手共用业务查询刷新。侧栏恢复覆盖当前打开的页面，整页刷新后的恢复仍由全屏助手提供。
+- 订单回款分析按发起时的订单编号显示结果、加载和失败状态。页面布局沿用现状。
+- 58 项隔离后端测试、TypeScript 检查、Vite 构建和隔离 Chrome 回归通过。浏览器验证侧栏重用原编号并找回原会话回复。订单之间切换尚未单独用浏览器实测。未部署。
+
+## 2026-12-01 生产前端回退恢复与 AI Decimal 修复
+
+- 现象核实：生产 `frontend/src/modules/customer/CustomerListPage.tsx` 与提交 `1005329a` 一致，`CustomerDetailPage.tsx` 与 `7610d2d5` 一致，均为 2026-10-15 快照。从 `1005329a` 到当前 HEAD，本地 `frontend/src` 有 507 个提交未进入生产源码。旧构建 CSS 5,460 个选择器，10 月 18 日已验证包 6,496 个，界面确实整体回退。
+- 根因：10:18 上线的是完整发布包 `unified-5e110c6da73d-a6rb9g14`；11:29、11:46、12:11 企微同步发布改为在服务器旧 `frontend/src` 上重建，并用 `rsync --delete` 覆盖 `web-dist`，新版界面和 `public/tianchu-logo.svg` 一起被旧产物替换。
+- 恢复基线：`5e110c6d`（10 月 18 日已验证，不含生产后端没有的「资料库」）。补丁为 AI Markdown 排版（`MarkdownMessage.tsx` 等）和企微跟进关系同步进度文案。没有部署当前 HEAD，因为生产 OpenAPI 只有 519 条路由，没有 `/api/v1/library`。
+- 构建与部署：候选在 `/tmp/crm-build-5e110` 构建，CSS 6,638 个选择器，含 `agent-markdown` 和 logo，不含 `LibraryPage`。部署前备份 `web-dist` 到 `/opt/crm-sales-agent/backup/web-dist-before-latest-20261201-142210`；生产入口恢复为 `index-_I2BgAPS.js` / `index-B6NxMGQw.css`，logo 返回 200 `image/svg+xml`。
+- 源码同步：生产 `frontend/src`、`public`、`dist` 已同步为本次候选，旧源码备份在 `/opt/crm-sales-agent/backup/frontend-src-before-latest-20261201-142842`，避免下次重建再回到 10 月快照。
+- AI 验收修复：生产首次提问在「我先查一下」后中断，日志为 `Object of type Decimal is not JSON serializable`。`_sse()` 增加 `default=str`；`_record_execution()` 写入 JSON 列前用 `jsonable_encoder` 把 Decimal 转精确字符串。重启后 `/health` 正常，AI 已返回完整 Markdown 回答。
+- 提交：前端恢复补丁提交 `967a03be`，分支 `release/prod-frontend-20261201`，已推 GitHub；后端 Decimal 修复提交 `06e8b908`，已推 `feat/k2-sales-return-20261125`。
