@@ -510,7 +510,7 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
       title: '回款凭证',
       width: compact ? 120 : 170,
       render: (_: unknown, record: Payment) => (
-        <div style={{ display: 'grid', gap: 2, justifyItems: 'end', minWidth: 0 }}>
+        <div style={{ display: 'grid', gap: 2, justifyItems: 'center', minWidth: 0 }}>
           <PaymentVoucherControl
             payment={record}
             onChanged={() => void queryClient.invalidateQueries({ queryKey: ['payments'] })}
@@ -531,7 +531,7 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
         )
         if (!compact) return dot
         return (
-          <div style={{ display: 'grid', gap: 2, justifyItems: 'end' }}>
+          <div style={{ display: 'grid', gap: 2, justifyItems: 'center' }}>
             {dot}
             <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
               {record.status === 'voided'
