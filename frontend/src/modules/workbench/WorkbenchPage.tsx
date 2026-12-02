@@ -6,18 +6,21 @@ import {
   IconComment,
   IconRefresh,
 } from '@douyinfe/semi-icons'
-import { Banner, Button, Checkbox, Pagination, Popconfirm, SideSheet, Tag, Toast } from '@douyinfe/semi-ui'
+import { Banner, Button, Checkbox, Pagination, Popconfirm, SideSheet, Table, Tag, Toast } from '@douyinfe/semi-ui'
 import { Link, useNavigate } from 'react-router-dom'
 
 import {
   getStaleCustomers,
   getDashboardActivities,
+  getDashboardFreightDetails,
   getDashboardRisks,
   getDashboardSummary,
   getDashboardTasks,
   getDashboardTrend,
   getTeamSummary,
+  type DashboardFreightRow,
   type DashboardSummary,
+  type FreightDetailKind,
   type DashboardTask,
   type TrendRow,
 } from '../../shared/api/analytics'
@@ -25,9 +28,11 @@ import { getFunnel, listOpportunities } from '../../shared/api/opportunity'
 import MaskedContact from '../../shared/components/MaskedContact'
 import PageHeader from '../../shared/components/PageHeader'
 import { formatMoney, toTwoDecimals } from '../../shared/components/money'
+import './workbench-summary.css'
 import GroupHead from '../../shared/components/SectionGroupHead'
 import KpiStrip, { type KpiItem } from '../../shared/components/KpiStrip'
 import SectionCard from '../../shared/components/SectionCard'
+import HelpTip from '../../shared/components/HelpTip'
 import { AUDIT_ACTION_LABEL } from '../../shared/audit-labels'
 import EChart from '../../shared/components/charts/EChart'
 import {
@@ -40,11 +45,10 @@ import { usePermissions } from '../../shared/hooks/permissions'
 
 const PRIORITY_LABEL: Record<string, string> = { high: '高优先级', normal: '普通', low: '低' }
 
-const money = (value?: number) => `¥${Math.round(value ?? 0).toLocaleString('zh-CN')}`
+const money = (value?: number) => value === undefined ? '—' : `¥${Math.round(value).toLocaleString('zh-CN')}`
 const exactMoney = (value?: number) => formatMoney(toTwoDecimals(value ?? 0), 'CNY')
 
-function orderAmountBreakdown(summary?: DashboardSummary) {
-  if (!summary) return '货款与运费明细加载中'
+function orderAmountBreakdown(summary: DashboardSummary) {
   if (summary.month_order_unverified_count > 0) {
     return `${summary.month_order_unverified_count} 笔订单金额组成待核实`
   }
@@ -91,6 +95,73 @@ function TrendChart({ data }: { data: TrendRow[] }) {
         axisFormat: compactMoney,
       })}
     />
+  )
+}
+
+const FREIGHT_DETAILS: Record<FreightDetailKind, { title: string; date: string; part: string }> = {
+  order_customer: { title: '订单运费 · 客户承担', date: '发货日期', part: '发货批次' },
+  order_company: { title: '订单运费 · 公司承担', date: '发货日期', part: '发货批次' },
+  order_unrecorded: { title: '订单运费 · 未登记', date: '发货日期', part: '发货批次' },
+  sample_customer: { title: '寄样运费 · 客户承担', date: '寄出日期', part: '快递单号' },
+  sample_company: { title: '寄样运费 · 公司承担', date: '寄出日期', part: '快递单号' },
+  sample_unknown: { title: '寄样运费 · 承担方待确认', date: '寄出日期', part: '快递单号' },
+}
+
+function FreightDetails({ kind, onClose }: { kind: FreightDetailKind; onClose: () => void }) {
+  const [page, setPage] = useState(1)
+  const query = useQuery({
+    queryKey: ['dashboard-freight-details', kind, page],
+    queryFn: () => getDashboardFreightDetails(kind, page),
+  })
+  const meta = FREIGHT_DETAILS[kind]
+  const isSample = kind.startsWith('sample_')
+  return (
+    <SideSheet title={`本月${meta.title}`} visible onCancel={onClose} width="min(720px, 100vw)">
+      {kind === 'sample_unknown' && <p>承担方待确认，以下金额暂未计入客户或公司合计。</p>}
+      {query.isError ? (
+        <Banner type="warning" title="运费明细加载失败" closeIcon={null}
+          description={<Button size="small" theme="borderless" loading={query.isFetching}
+            onClick={() => void query.refetch()}>重试</Button>} />
+      ) : (
+        <Table<DashboardFreightRow>
+          size="small"
+          loading={query.isPending}
+          dataSource={query.data?.items.map((row, index) => ({ ...row, key: index }))}
+          empty="本月暂无此类运费记录"
+          pagination={query.data && {
+            currentPage: page,
+            pageSize: query.data.page_size,
+            total: query.data.total,
+            hideOnSinglePage: true,
+            onChange: setPage,
+          }}
+          columns={[
+            {
+              title: isSample ? '寄样来源' : '订单号',
+              render: (_, row) => row.href ? (
+                <Link to={row.href} onClick={onClose}>{row.document || '查看寄样记录'}</Link>
+              ) : '来源单据不在查看范围',
+            },
+            {
+              title: meta.part,
+              render: (_, row) => {
+                if (!row.href) return '—'
+                if (!isSample) return `第 ${row.part} 批`
+                return row.part || '—'
+              },
+            },
+            { title: meta.date, dataIndex: 'date', render: (value: string) => isSample ? formatBeijingDateTime(value) : formatBeijingDate(value) },
+            {
+              title: '金额',
+              align: 'right',
+              render: (_, row) => row.amount === null
+                ? '未登记'
+                : formatMoney(row.amount, row.currency),
+            },
+          ]}
+        />
+      )}
+    </SideSheet>
   )
 }
 
@@ -154,6 +225,7 @@ export default function WorkbenchPage() {
 
   // 待跟进客户清单抽屉（审查指出：卡片只报数、看不到是哪几个）
   const [staleOpen, setStaleOpen] = useState(false)
+  const [freightKind, setFreightKind] = useState<FreightDetailKind | null>(null)
   const [stalePage, setStalePage] = useState(1)
   const [stalePageSize, setStalePageSize] = useState(100)
   const staleQuery = useQuery({
@@ -193,6 +265,16 @@ export default function WorkbenchPage() {
      （2026-11-19 巡检，主人确认按这个改） */
   const myRow = (team?.members ?? []).find((m) => m.user_id === user?.id)
 
+  const salesAndFreight = summary?.month_sales_and_freight
+  const sampleFreight = summary?.month_sample_freight
+  const reportedMoney = (value: string | null) => value === null ? '待核实' : formatMoney(value, 'CNY')
+  const freightLink = (kind: FreightDetailKind, value: string | null, missingLabel = '待核实') => (
+    <button type="button" className="workbench-month-summary__value-link"
+      aria-label={`查看${FREIGHT_DETAILS[kind].title}明细`}
+      onClick={() => setFreightKind(kind)}>
+      {value === null ? missingLabel : reportedMoney(value)}
+    </button>
+  )
   const cards: KpiItem[] = [
     {
       label: '我的待办',
@@ -237,7 +319,7 @@ export default function WorkbenchPage() {
       // 加 .00 只会让六张卡显得啰嗦；带小数的账在单据页看。`money` 就是整数写法。
       value: money(summary?.month_won_amount),
       help: '本月创建的订单金额，按签约口径统计；不是商机的预估金额。',
-      hint: `订单签约额 · ${orderAmountBreakdown(summary)}`,
+      hint: summary ? `订单签约额 · ${orderAmountBreakdown(summary)}` : '订单签约额 · —',
       tone: 'default',
       onClick: () => navigate('/orders'),
     },
@@ -327,13 +409,77 @@ export default function WorkbenchPage() {
         note="先看要处理的数，再看下面的走势和安排"
         primary
       />
+      {summaryQuery.isError && (
+        <Banner type="warning" fullMode={false} closeIcon={null} title="工作台概览加载失败"
+          description={<Button size="small" theme="borderless" loading={summaryQuery.isFetching}
+            onClick={() => void summaryQuery.refetch()}>重试</Button>} />
+      )}
       {/* 6 张 KPI 卡：与列表页/分析页共用一套；数值保持黑色，颜色只给状态标签（主人选甲） */}
       <KpiStrip
         items={cards}
         className="kpi-grid kpi-cols-6"
         tintValues={false}
         style={{ marginTop: 'var(--crm-space-2)' }}
-      /></>}
+      />
+      {(salesAndFreight || sampleFreight) && (
+        <div className="workbench-month-summary" role="group" aria-label="本月货款和运费">
+          {salesAndFreight && (
+            <>
+              <section className="workbench-month-summary__group workbench-month-summary__group--sales">
+                <h3 className="crm-help-label">
+                  本月货款
+                  <HelpTip forLabel="净货款" text="本月订单货款扣除整单优惠，再减本月已结算的货款退款。按原签单人统计。" />
+                </h3>
+                <dl>
+                  <div><dt>净货款</dt><dd>{reportedMoney(salesAndFreight.net_goods)}</dd></div>
+                  <div><dt>货款退款</dt><dd>{reportedMoney(salesAndFreight.goods_refunded)}</dd></div>
+                </dl>
+                {salesAndFreight.net_goods === null && <p className="workbench-month-summary__hint">有订单金额组成待核实</p>}
+              </section>
+              <section className="workbench-month-summary__group workbench-month-summary__group--orders">
+                <h3 className="crm-help-label">
+                  订单运费
+                  <HelpTip forLabel="订单运费" text="按实际发货月统计已登记的运费。每个批次只记录一个承担方。" />
+                </h3>
+                <dl>
+                  <div><dt>客户承担</dt><dd>{salesAndFreight.customer_freight === null
+                    ? (salesAndFreight.unrecorded_shipments > 0
+                      ? <span className="workbench-month-summary__status workbench-month-summary__status--warn">未登记</span>
+                      : <span className="workbench-month-summary__status">暂无发货</span>)
+                    : freightLink('order_customer', salesAndFreight.customer_freight)}</dd></div>
+                  <div><dt>公司承担</dt><dd>{salesAndFreight.company_freight === null
+                    ? (salesAndFreight.unrecorded_shipments > 0
+                      ? <span className="workbench-month-summary__status workbench-month-summary__status--warn">未登记</span>
+                      : <span className="workbench-month-summary__status">暂无发货</span>)
+                    : freightLink('order_company', salesAndFreight.company_freight)}</dd></div>
+                </dl>
+                {salesAndFreight.unrecorded_shipments > 0 && (
+                  <p><button type="button" className="workbench-month-summary__notice" onClick={() => setFreightKind('order_unrecorded')}>
+                    {salesAndFreight.unrecorded_shipments} 个发货批次未登记运费
+                  </button></p>
+                )}
+              </section>
+            </>
+          )}
+          {sampleFreight && (
+            <section className="workbench-month-summary__group workbench-month-summary__group--samples">
+              <h3 className="crm-help-label">
+                寄样运费
+                <HelpTip forLabel="寄样运费" text="按实际寄出月统计寄样快递的运费，客户承担与公司承担分开汇总。" />
+              </h3>
+              <dl>
+                <div><dt>客户承担</dt><dd>{freightLink('sample_customer', sampleFreight.customer)}</dd></div>
+                <div><dt>公司承担</dt><dd>{freightLink('sample_company', sampleFreight.company)}</dd></div>
+              </dl>
+              {sampleFreight.unknown_count > 0 && (
+                <p><button type="button" className="workbench-month-summary__notice" onClick={() => setFreightKind('sample_unknown')}>
+                  {sampleFreight.unknown_count} 笔寄样缺少承担方，金额暂未计入
+                </button></p>
+              )}
+            </section>
+          )}
+        </div>
+      )}</>}
 
       {/* PRD §4.2 主管视图：只有数据范围 ≥ 部门的人才会拿到 is_team_view */}
       {isTeamView && team && (
@@ -568,7 +714,14 @@ export default function WorkbenchPage() {
                 </div>
               </div>
             ))}
-            {activities.length === 0 && <div style={{ color: 'var(--crm-text-3)' }}>暂无动态</div>}
+            {activitiesQuery.isError && (
+              <div role="alert">
+                业务动态加载失败。
+                <Button size="small" theme="borderless" loading={activitiesQuery.isFetching}
+                  onClick={() => void activitiesQuery.refetch()}>重试</Button>
+              </div>
+            )}
+            {activitiesQuery.isSuccess && activities.length === 0 && <div style={{ color: 'var(--crm-text-3)' }}>暂无动态</div>}
           </div>
         </SectionCard></>}
       </div></>}
@@ -777,6 +930,8 @@ export default function WorkbenchPage() {
           </SectionCard>}
         </div>}
       </div></>}
+
+      {freightKind && <FreightDetails key={freightKind} kind={freightKind} onClose={() => setFreightKind(null)} />}
 
       {/* 待跟进客户清单（审查指出：卡片只报数、点进去看不到是哪几个）。
           口径与卡片数字**同源**（同一个 `/dashboard/stale-customers` 背后的条件），
