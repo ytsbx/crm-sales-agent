@@ -189,6 +189,7 @@ export const SHARED_ACTION_LABELS: Record<string, string> = {
   'update_allocations': '调整回款分配',
   'update_charge': '改附加费用',
   'update_item': '修改明细',
+  'update_milestone_scope': '调整跟单节点范围',
   'update_notification_levels': '改通知级别',
   'update_notification_settings': '改通知设置',
   'update_return_amount': '修改退货总额',
