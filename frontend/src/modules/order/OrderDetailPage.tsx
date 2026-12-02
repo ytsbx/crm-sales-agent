@@ -226,6 +226,12 @@ const TABS = [
   { tab: '对外单据', itemKey: 'bizdocs' },
 ]
 
+function scheduleActorLabel(name: string | null, id: number | null) {
+  const value = name?.trim()
+  if (value && !/^\d+$/.test(value)) return value
+  return id ? `用户 #${id}` : '系统'
+}
+
 // 跟单里程碑状态（模块⑤）：完成/逾期/待办，逾期由计划日期与当天比较自动判定
 const MILESTONE_TONE: Record<string, TagTone> = {
   done: 'green',
@@ -2539,88 +2545,171 @@ export default function OrderDetailPage() {
                 )}
               </div>
               {/* 交期变更历史（方案 :105「展示受影响节点及批次」「保留修改前后版本」）：
-                  待确认的单要能在这里确认，已确认的单留着当时的前后对比 */}
+                  原来把审计快照直接铺成几行文字，提交/确认两份重复、账号名也裸露。
+                  现在默认只留摘要，展开后按“节点 / 原计划 / 新计划”看差异。 */}
               {(scheduleChangesQuery.data?.length ?? 0) > 0 && (
-                <div style={{ marginBottom: 12 }}>
-                  <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 6 }}>
-                    交期变更记录（最新在上）
+                <div className="order-schedule-history">
+                  <div className="order-schedule-history-title">
+                    交期变更记录 <span>最新在上</span>
                   </div>
-                  {scheduleChangesQuery.data!.map((row) => (
-                    <div
-                      key={row.id}
-                      style={{
-                        border: '1px solid var(--crm-border, #e5e5e5)',
-                        borderRadius: 6,
-                        padding: '8px 10px',
-                        marginBottom: 6,
-                        fontSize: 12,
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <Tag color={row.status === 'confirmed' ? 'green' : 'orange'}>
-                          {row.status_label}
-                        </Tag>
-                        <span>
-                          客户要求日期 {row.old_delivery_date ?? '未设'} → <b>{row.new_delivery_date}</b>
-                        </span>
-                        <span style={{ color: 'var(--crm-text-3)' }}>
-                          受影响：节点 {row.affected?.nodes?.length ?? 0} 个、批次{' '}
-                          {row.affected?.batches?.length ?? 0} 个
-                        </span>
-                        <div style={{ flex: 1 }} />
-                        {row.status === 'pending' && can('order:manage') && (
-                          <>
-                            {/* 重排会真的改计划交期，同排的「作废」早有确认，这个也该有 */}
-                            <Popconfirm
-                              title="确认并重排交期？"
-                              content="确认后这张变更单会生效，相关批次的计划日期会被改写。"
-                              onConfirm={() => confirmScheduleMutation.mutate(row.id)}
-                            >
-                              <Button type="primary"
-                                size="small"
-                                theme="outline"
-                                loading={confirmScheduleMutation.isPending}
-                              >
-                                确认并重排
-                              </Button>
-                            </Popconfirm>
-                            {/* 作废出口：库上"一单只允许一张待确认"，
-                                没有它这张单会永久堵死该订单之后的交期变更 */}
-                            <Popconfirm
-                              title="作废这张交期变更单？"
-                              content="不会改动任何计划日期，之后可以重新发起。"
-                              onConfirm={() => cancelScheduleMutation.mutate(row.id)}
-                            >
-                              <button type="button" className="crm-text-action" style={{ marginLeft: 8, color: 'var(--crm-text-3)' }}>作废</button>
-                            </Popconfirm>
-                          </>
-                        )}
-                      </div>
-                      {row.affected?.planning && <div style={{ marginTop: 4 }}>
-                        {row.affected.planning.after.delivery_kind === 'arrival' ? '到货日' : '发货日'}；运输 {row.affected.planning.after.transit_days} 天；
-                        建议发货日 {row.affected.new_shipment_date}（自然日）
-                      </div>}
-                      <details style={{ marginTop: 6 }}><summary>查看计划前后及实际生效记录</summary>
-                        {[['提交时建议', row.affected], ['确认时生效', row.affected?.applied]].map(([label, value]) => {
-                          const snapshot = value as typeof row.affected
-                          if (!snapshot) return null
-                          return <div key={String(label)} style={{ marginTop: 6 }}><b>{String(label)}</b>
-                            {snapshot.nodes.map(n => <div key={n.node}>{n.label}：{n.before ?? '未排期'} → {n.after ?? '未排期'}</div>)}
-                            {snapshot.batches.map(b => <div key={b.batch_id}>第 {b.batch_no} 批：{b.before ?? '未排期'} → {b.after ?? '未排期'}</div>)}
-                            {snapshot.batches_to_confirm?.map(b => <div key={`confirm-${b.batch_id}`} style={{ color: 'var(--crm-text-3)' }}>第 {b.batch_no} 批：计划 {b.planned_date}，系统未自动调整，需人工改计划日</div>)}
+                  {scheduleChangesQuery.data!.map((row) => {
+                    const affected = row.affected
+                    const applied = affected?.applied
+                    const nodes = (affected?.nodes ?? []).map((node) => {
+                      const appliedNode = applied?.nodes?.find((item) => item.node === node.node)
+                      return { ...node, appliedAfter: appliedNode?.after ?? node.after }
+                    })
+                    const batches = (affected?.batches ?? []).map((batch) => {
+                      const appliedBatch = applied?.batches?.find((item) => item.batch_id === batch.batch_id)
+                      return { ...batch, appliedAfter: appliedBatch?.after ?? batch.after }
+                    })
+                    const appliedDiff =
+                      nodes.some((node) => node.appliedAfter !== node.after) ||
+                      batches.some((batch) => batch.appliedAfter !== batch.after)
+                    const statusColor =
+                      row.status === 'confirmed' ? 'green' : row.status === 'cancelled' ? 'grey' : 'orange'
+                    const confirmer = scheduleActorLabel(row.confirmed_by_name, row.confirmed_by)
+                    return (
+                      <div
+                        key={row.id}
+                        className={`order-schedule-change${row.status === 'pending' ? ' is-pending' : ''}`}
+                      >
+                        <div className="order-schedule-change-head">
+                          <div className="order-schedule-change-title">
+                            <Tag color={statusColor}>{row.status_label}</Tag>
+                            <span className="order-schedule-change-date">
+                              客户交期 <span>{row.old_delivery_date ?? '未设'}</span>
+                              <span className="order-schedule-change-arrow">→</span>
+                              <strong>{row.new_delivery_date ?? '未设'}</strong>
+                            </span>
                           </div>
-                        })}
-                      </details>
-                      {row.reason && <div style={{ marginTop: 4 }}>原因：{row.reason}</div>}
-                      {row.confirmed_at && (
-                        <div style={{ marginTop: 2, color: 'var(--crm-text-3)' }}>
-                          由 {row.confirmed_by_name ?? row.confirmed_by} 于{' '}
-                          {formatBeijingTime(row.confirmed_at)} 确认
-                          {row.confirm_remark ? `（${row.confirm_remark}）` : ''}
+                          {row.status === 'pending' && can('order:manage') && (
+                            <div className="order-schedule-change-actions">
+                              {/* 重排会真的改计划交期，同排的「作废」早有确认，这个也该有 */}
+                              <Popconfirm
+                                title="确认并重排交期？"
+                                content="确认后这张变更单会生效，相关批次的计划日期会被改写。"
+                                onConfirm={() => confirmScheduleMutation.mutate(row.id)}
+                              >
+                                <Button
+                                  type="primary"
+                                  size="small"
+                                  theme="outline"
+                                  loading={confirmScheduleMutation.isPending}
+                                >
+                                  确认并重排
+                                </Button>
+                              </Popconfirm>
+                              {/* 作废出口：库上"一单只允许一张待确认"，
+                                  没有它这张单会永久堵死该订单之后的交期变更 */}
+                              <Popconfirm
+                                title="作废这张交期变更单？"
+                                content="不会改动任何计划日期，之后可以重新发起。"
+                                onConfirm={() => cancelScheduleMutation.mutate(row.id)}
+                              >
+                                <button type="button" className="crm-text-action">作废</button>
+                              </Popconfirm>
+                            </div>
+                          )}
                         </div>
-                      )}
-                    </div>
-                  ))}
+
+                        <div className="order-schedule-change-meta">
+                          <span>
+                            影响 <b>{affected?.nodes?.length ?? 0}</b> 个节点
+                            <i>·</i>
+                            <b>{affected?.batches?.length ?? 0}</b> 个批次
+                          </span>
+                          {affected?.planning && (
+                            <span>
+                              {affected.planning.after.delivery_kind === 'arrival' ? '到货日' : '发货日'}
+                              <i>·</i>
+                              运输 <b>{affected.planning.after.transit_days}</b> 天
+                              <i>·</i>
+                              建议发货 <b>{affected.new_shipment_date}</b>
+                            </span>
+                          )}
+                          {row.confirmed_at && (
+                            <span>
+                              确认人 {confirmer}
+                              <i>·</i>
+                              {formatBeijingTime(row.confirmed_at)}
+                            </span>
+                          )}
+                        </div>
+
+                        {row.reason && <div className="order-schedule-change-reason">原因：{row.reason}</div>}
+                        {row.confirm_remark && (
+                          <div className="order-schedule-change-reason">确认备注：{row.confirm_remark}</div>
+                        )}
+
+                        <details className="order-schedule-change-detail">
+                          <summary>查看计划变更（{nodes.length} 个节点）</summary>
+                          {nodes.length > 0 && (
+                            <div className="order-schedule-change-table">
+                              <table>
+                                <thead>
+                                  <tr>
+                                    <th>节点</th>
+                                    <th>原计划</th>
+                                    <th>新计划</th>
+                                    {appliedDiff && <th>实际生效</th>}
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {nodes.map((node) => (
+                                    <tr key={node.node}>
+                                      <td>{node.label}</td>
+                                      <td className="is-muted">{node.before ?? '未排期'}</td>
+                                      <td>{node.after ?? '未排期'}</td>
+                                      {appliedDiff && <td>{node.appliedAfter ?? '未排期'}</td>}
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
+                          {batches.length > 0 && (
+                            <div className="order-schedule-change-table">
+                              <table>
+                                <thead>
+                                  <tr>
+                                    <th>发货批次</th>
+                                    <th>原计划</th>
+                                    <th>新计划</th>
+                                    {appliedDiff && <th>实际生效</th>}
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {batches.map((batch) => (
+                                    <tr key={batch.batch_id}>
+                                      <td>第 {batch.batch_no} 批</td>
+                                      <td className="is-muted">{batch.before ?? '未排期'}</td>
+                                      <td>{batch.after ?? '未排期'}</td>
+                                      {appliedDiff && <td>{batch.appliedAfter ?? '未排期'}</td>}
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
+                          {(affected?.batches_to_confirm?.length ?? 0) > 0 && (
+                            <div className="order-schedule-change-note">
+                              {affected!.batches_to_confirm!.map((batch) => (
+                                <div key={`confirm-${batch.batch_id}`}>
+                                  第 {batch.batch_no} 批：计划 {batch.planned_date}，系统未自动调整，需要人工改计划日。
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                          {appliedDiff && (
+                            <div className="order-schedule-change-note">
+                              确认时计划被调整过，实际生效日期以上表为准。
+                            </div>
+                          )}
+                        </details>
+                      </div>
+                    )
+                  })}
                 </div>
               )}
               <Table<OrderMilestoneRow>
