@@ -172,6 +172,7 @@
   "update_allocations": "调整回款分配",
   "update_charge": "改附加费用",
   "update_item": "修改明细",
+  "update_milestone_scope": "调整跟单节点范围",
   "update_notification_levels": "改通知级别",
   "update_notification_settings": "改通知设置",
   "update_version": "改版本信息",
