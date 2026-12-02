@@ -3440,6 +3440,7 @@ export default function OrderDetailPage() {
               <span>正数 = 发货前，负数 = 发货后；改完数字，右边会直接算出计划日。</span>
             </div>
             <Button
+              className="order-plan-reset"
               size="small"
               theme="borderless"
               disabled={schedulePreviewMutation.isPending || createScheduleMutation.isPending}

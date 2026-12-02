@@ -2888,6 +2888,25 @@ button.notice-item-main:hover .notice-item-action {
   font-size: 11px;
   line-height: 1.5;
 }
+/* 「恢复建议值」是按钮，不是可选中的文字。
+   标题区默认 cursor:auto，鼠标停在按钮边缘或旁边说明上会变成 I 字竖线；
+   这里整块禁用文本选择，并把按钮本体、文字和悬停态都锁成手型。 */
+.order-plan-section-head {
+  user-select: none;
+  cursor: default;
+}
+.order-plan-reset.semi-button,
+.order-plan-reset.semi-button:hover,
+.order-plan-reset.semi-button .semi-button-content {
+  cursor: pointer !important;
+}
+.order-plan-reset.semi-button.semi-button-disabled,
+.order-plan-reset.semi-button.semi-button-disabled:hover,
+.order-plan-reset.semi-button.semi-button-disabled .semi-button-content,
+.order-plan-reset.semi-button.semi-button-loading,
+.order-plan-reset.semi-button.semi-button-loading .semi-button-content {
+  cursor: not-allowed !important;
+}
 .order-plan-list {
   overflow: hidden;
   border: 1px solid var(--crm-card-border);
