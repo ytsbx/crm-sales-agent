@@ -16,7 +16,7 @@
 }
 
 .workbench-month-summary__group--sales {
-  background: linear-gradient(180deg, rgba(47, 109, 246, 0.045), transparent 68%);
+  background: linear-gradient(180deg, rgba(0, 180, 42, 0.04), transparent 68%);
 }
 
 .workbench-month-summary__group--orders {
@@ -24,7 +24,7 @@
 }
 
 .workbench-month-summary__group--samples {
-  background: linear-gradient(180deg, rgba(0, 180, 42, 0.04), transparent 68%);
+  background: linear-gradient(180deg, rgba(47, 109, 246, 0.045), transparent 68%);
 }
 
 .workbench-month-summary__group + .workbench-month-summary__group {
@@ -52,14 +52,19 @@
   box-shadow: 0 0 0 3px rgba(47, 109, 246, 0.1);
 }
 
+.workbench-month-summary__group--sales h3::before {
+  background: var(--crm-success);
+  box-shadow: 0 0 0 3px rgba(0, 180, 42, 0.1);
+}
+
 .workbench-month-summary__group--orders h3::before {
   background: var(--crm-warning);
   box-shadow: 0 0 0 3px rgba(179, 60, 25, 0.1);
 }
 
 .workbench-month-summary__group--samples h3::before {
-  background: var(--crm-success);
-  box-shadow: 0 0 0 3px rgba(0, 180, 42, 0.1);
+  background: var(--crm-primary);
+  box-shadow: 0 0 0 3px rgba(47, 109, 246, 0.1);
 }
 
 .workbench-month-summary dl {
