@@ -9,6 +9,13 @@
    不做循环呼吸灯、不做全屏粒子，也不给每一行表格加错峰动画。
    ============================================================ */
 
+/* 页面整体只做 7px 的横向位移，但 .content-area 是滚动容器；不裁掉
+   这一瞬间的横向溢出，Windows 上会闪一条横向滚动条。表格自己的
+   横向滚动仍由 .semi-table-wrapper 负责。 */
+.content-area {
+  overflow-x: clip;
+}
+
 /* ---------- 1. 页面切换：前进向右、返回向左 ---------- */
 .content-area[data-nav='forward'] .page-container {
   animation: crm-page-forward 260ms var(--crm-ease) both;
