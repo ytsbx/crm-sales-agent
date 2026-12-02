@@ -229,7 +229,7 @@ const TABS = [
 function scheduleActorLabel(name: string | null, id: number | null) {
   const value = name?.trim()
   if (value && !/^\d+$/.test(value)) return value
-  return id ? `用户 #${id}` : '系统'
+  return id ? '未知用户' : '系统'
 }
 
 // 跟单里程碑状态（模块⑤）：完成/逾期/待办，逾期由计划日期与当天比较自动判定
