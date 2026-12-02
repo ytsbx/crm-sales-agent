@@ -325,7 +325,7 @@ export function listOrderReceivables(orderId: number) {
 }
 
 export function generateReceivables(orderId: number, payload: Record<string, unknown>) {
-  return api.post<Receivable[]>(`/orders/${orderId}/receivables/generate`, payload)
+  return createWithRetry<Receivable[]>(`/orders/${orderId}/receivables/generate`, payload)
 }
 
 export function createReceivable(orderId: number, payload: { plan_name: string; due_date: string; amount: string }) {
