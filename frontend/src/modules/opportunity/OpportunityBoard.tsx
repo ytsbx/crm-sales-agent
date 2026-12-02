@@ -138,6 +138,7 @@ function BoardColumn({
           <div
             key={row.id}
             onClick={() => onOpen(row)}
+            className="opportunity-board-card"
             style={{
               background: 'var(--crm-surface)',
               border: '1px solid var(--crm-outline)',
@@ -208,7 +209,7 @@ function BoardColumn({
                   style={{ fontSize: 12, fontWeight: 500 }}
                   onClick={() => onMove(row, 1)}
                 >
-                  推进 →
+                  推进 <span className="board-forward-arrow" aria-hidden>→</span>
                 </button>
               </div>
             )}

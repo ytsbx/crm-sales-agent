@@ -1,6 +1,6 @@
 import { Button, Dropdown, Modal, Tooltip } from '@douyinfe/semi-ui'
-import { useEffect, useState } from 'react'
-import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Link, Outlet, useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 import { IconIndentLeft, IconIndentRight } from '@douyinfe/semi-icons'
 
 import TabBar from './TabBar'
@@ -36,6 +36,31 @@ const ROLE_LABEL: Record<string, string> = {
 export default function AppLayout() {
   const navigate = useNavigate()
   const location = useLocation()
+  const navigationType = useNavigationType()
+  /*
+   * 页面切换的方向：列表 → 详情向右，详情 → 列表向左，同级模块之间只淡入。
+   * 这不是装饰——眼睛先看到「往里进」还是「往外退」，比所有页面都做同一种
+   * 淡入更容易建立空间感。首屏不做方向动画，避免一打开就先滑一下。
+   */
+  const [navDirection, setNavDirection] = useState<'forward' | 'back' | 'none'>('none')
+  const previousPathRef = useRef(location.pathname)
+  useLayoutEffect(() => {
+    const previousPath = previousPathRef.current
+    if (previousPath === location.pathname) return
+    const depth = (path: string) => path.split('/').filter(Boolean).length
+    const previousDepth = depth(previousPath)
+    const nextDepth = depth(location.pathname)
+    if (previousPath === '/' || location.pathname === '/') {
+      setNavDirection('none')
+    } else if (nextDepth > previousDepth) {
+      setNavDirection('forward')
+    } else if (nextDepth < previousDepth || navigationType === 'POP') {
+      setNavDirection('back')
+    } else {
+      setNavDirection('none')
+    }
+    previousPathRef.current = location.pathname
+  }, [location.pathname, navigationType])
   const user = useAuthStore((state) => state.user)
   const clear = useAuthStore((state) => state.clear)
   // 弹窗在改成密码之前一直有效；「我知道了」按用户记住，刷新后不再重复弹。
@@ -294,7 +319,7 @@ export default function AppLayout() {
         </header>
 
         <TabBar />
-        <div className="content-area">
+        <div className="content-area" data-nav={navDirection}>
           <Outlet />
         </div>
       </div>

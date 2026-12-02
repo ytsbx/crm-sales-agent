@@ -753,6 +753,7 @@ export default function WorkbenchPage() {
                 <Link
                   key={risk.id}
                   to={`/opportunities/${risk.id}`}
+                  className="crm-jump-row"
                   style={{
                     display: 'flex',
                     justifyContent: 'space-between',
@@ -766,7 +767,7 @@ export default function WorkbenchPage() {
                   <span style={{ color: 'var(--crm-text-2)' }}>
                     查看「{risk.title}」进展
                   </span>
-                  <span style={{ color: 'var(--crm-text-3)' }}>›</span>
+                  <span style={{ color: 'var(--crm-text-3)' }} className="crm-jump-chevron" aria-hidden>›</span>
                 </Link>
               ))}
             </div>
