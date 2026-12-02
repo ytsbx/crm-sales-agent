@@ -10602,6 +10602,12 @@ table:not(.semi-table) td.cell-right {
   transform: none;
 }
 
+/* 页内目录 / 跳转胶囊：悬停轻抬，像一颗可以按下去的小按钮。 */
+.detail-jump a:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 10px -7px rgba(47, 109, 246, 0.55);
+}
+
 /* 表格行：沿用已有的淡灰底，悬停时在首列加一条 2px 主色短线，视线更容易落行。 */
 .semi-table-tbody > .semi-table-row > .semi-table-row-cell:first-child {
   transition:
@@ -10634,6 +10640,7 @@ table:not(.semi-table) td.cell-right {
   .semi-button:hover,
   .semi-button:active,
   .tab-chip:hover,
+  .detail-jump a:hover,
   .nav-link:hover .nav-icon {
     transform: none !important;
   }
