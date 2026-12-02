@@ -97,9 +97,44 @@ import { paymentCents, paymentMoney } from '../../shared/payment-allocation'
 /** 收款方式。值是中文本身（后端 `payment_method` 是自由文本），
  *  选中「其他」后写的内容可以直接存回该字段。 */
 const PAYMENT_METHODS = ['银行转账', '承兑汇票', '现金', '支票', '其他']
+
+/** 交期倒排固定六节点。顺序就是业务顺序，界面不能按对象键顺序碰运气。 */
+const SCHEDULE_NODE_DEFS = [
+  { key: 'contract', label: '签订合同' },
+  { key: 'deposit', label: '付定金' },
+  { key: 'pre_sample_sent', label: '产前样发出' },
+  { key: 'pre_sample_confirmed', label: '产前样确认' },
+  { key: 'first_shipment', label: '首批发货' },
+  { key: 'payment', label: '收款' },
+] as const
+
+const DEFAULT_PLAN_OFFSETS: Record<string, number> = {
+  contract: 30,
+  deposit: 28,
+  pre_sample_sent: 20,
+  pre_sample_confirmed: 15,
+  first_shipment: 0,
+  payment: -15,
+}
+
+/** 把“提前天数”说成人话；负数不是错误，是发货后的节点。 */
+function scheduleTimingText(offset: number): string {
+  if (!Number.isFinite(offset)) return '天数待填写'
+  if (offset > 0) return `发货前 ${offset} 天`
+  if (offset < 0) return `发货后 ${Math.abs(offset)} 天`
+  return '发货当天'
+}
+
+const SCHEDULE_STATE_LABELS = {
+  new: '新增',
+  change: '调整',
+  same: '不变',
+  locked: '已发生',
+  waiting: '待填写',
+} as const
 import PaymentVoucherControl from '../common/PaymentVoucherControl'
 import { newRequestKey } from '../../shared/api/requestKey'
-import { calendarDay, calendarDayOrToday } from '../../shared/calendar-day'
+import { calendarDay, calendarDayOrToday, shiftCalendarDay } from '../../shared/calendar-day'
 import { requiredQuantityText } from '../../shared/number-input'
 import ReceivablePlanPicker, { defaultPlanRows, planBlockedReasons } from '../../shared/components/ReceivablePlanPicker'
 import EmptyState from '../../shared/components/EmptyState'
@@ -417,7 +452,7 @@ export default function OrderDetailPage() {
   const [scheduleVisible, setScheduleVisible] = useState(false)
   const [scheduleForm, setScheduleForm] = useState({
     new_delivery_date: '', reason: '', delivery_kind: 'shipping' as 'shipping' | 'arrival', transit_days: 0,
-    plan_offsets: { contract: 30, deposit: 28, pre_sample_sent: 20, pre_sample_confirmed: 15, first_shipment: 0, payment: -15 } as Record<string, number>,
+    plan_offsets: { ...DEFAULT_PLAN_OFFSETS } as Record<string, number>,
   })
   const [schedulePreview, setSchedulePreview] = useState<{
     new_shipment_date: string
@@ -427,6 +462,35 @@ export default function OrderDetailPage() {
     /** 旧交期没有可换算的发货日时，这几批要人工改计划日（系统不猜） */
     batches_to_confirm?: { batch_id: number; batch_no: number; planned_date: string }[]
   } | null>(null)
+  // 预览结果在六行节点下面；点完页脚的「预览受影响面」如果不滚过去，
+  // 用户会觉得“点了没反应”。这里只滚弹窗内部，不动整页。
+  const schedulePreviewRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    if (!schedulePreview) return
+    const frame = requestAnimationFrame(() => {
+      const preview = schedulePreviewRef.current
+      const body = preview?.closest('.semi-modal-body')
+      if (!preview || !body) return
+      // 只滚弹窗正文，不能 scrollIntoView —— 那会把整个页面/遮罩一起推上去，
+      // 弹窗标题被顶出屏幕。这里算预览卡相对正文的偏移，直接设 scrollTop。
+      const bodyRect = body.getBoundingClientRect()
+      const previewRect = preview.getBoundingClientRect()
+      body.scrollTo({
+        top: body.scrollTop + previewRect.top - bodyRect.top - 8,
+        behavior: 'smooth',
+      })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [schedulePreview])
+  useEffect(() => {
+    if (!scheduleVisible) return
+    // 上次看完预览关掉弹窗，正文可能停在底部；重新打开要先回到顶部。
+    const frame = requestAnimationFrame(() => {
+      const body = schedulePreviewRef.current?.closest('.semi-modal-body')
+      body?.scrollTo({ top: 0 })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [scheduleVisible])
   const [milestoneForm, setMilestoneForm] = useState<{
     skipped: boolean
     skip_reason: string
@@ -1180,7 +1244,7 @@ export default function OrderDetailPage() {
    */
   const planOffsetLabels: Record<string, string> = { contract: '签订合同', deposit: '付定金', pre_sample_sent: '产前样发出', pre_sample_confirmed: '产前样确认', first_shipment: '首批发货', payment: '收款' }
   const scheduleBlocked = [
-    { ok: Boolean(scheduleForm.new_delivery_date), reason: '请先填「客户要求日期」（本单原来没有计划交期，所以这里是空的）。' },
+    { ok: Boolean(scheduleForm.new_delivery_date), reason: '请先填「客户要求日期」，这是倒排 6 个节点的基准。' },
     { ok: scheduleForm.delivery_kind !== 'arrival' || Number.isFinite(scheduleForm.transit_days), reason: '请填「预计运输天数」（客户要求的是到货日，必须知道路上几天）。' },
     { ok: Object.values(scheduleForm.plan_offsets).every((v) => Number.isFinite(v)), reason: '下面这些「提前天数」不能空着：' + Object.entries(scheduleForm.plan_offsets).filter(([, v]) => !Number.isFinite(v)).map(([key]) => planOffsetLabels[key] ?? key).join('、') + '（可以填 0，但不能空）。' },
   ]
@@ -1193,6 +1257,72 @@ export default function OrderDetailPage() {
   const submitBlockedReasons = schedulePreview
     ? []
     : ['顺序要求：先点上一步的「预览受影响面」，看到影响面之后才能提交。']
+  // footer 只留一句“现在该做什么”。按钮自己的灰字提示会挤在按钮下面，
+  // 三个按钮横排时把页脚撑成两行，反而看不出主次。
+  const scheduleFooterHint = scheduleBlockedReasons.length > 0
+    ? `还不能预览：${scheduleBlockedReasons[0]}`
+    : submitBlockedReasons.length > 0
+      ? '表格填完了。第 1 步先点「预览受影响面」，看到影响面后第 2 步才能提交。'
+      : '预览已生成，确认影响面后再提交。'
+
+  // 交期倒排的“实时算账”视图：六个节点始终显示，每个数字旁边直接出日期。
+  // 这样用户不用先点预览、再对照一张只有“受影响节点”的表格去猜 36 天是什么。
+  const scheduleBaseDate = scheduleForm.new_delivery_date
+    ? scheduleForm.delivery_kind === 'arrival'
+      ? (Number.isFinite(scheduleForm.transit_days)
+        ? shiftCalendarDay(scheduleForm.new_delivery_date, -scheduleForm.transit_days)
+        : null)
+      : scheduleForm.new_delivery_date
+    : null
+  const milestoneByNode = new Map((milestonesQuery.data ?? []).map((row) => [row.node, row]))
+  const previewNodeByNode = new Map((schedulePreview?.nodes ?? []).map((row) => [row.node, row]))
+  const scheduleRows = SCHEDULE_NODE_DEFS.map(({ key, label }) => {
+    const existing = milestoneByNode.get(key)
+    const current = existing?.planned_date ?? null
+    const offset = scheduleForm.plan_offsets[key]
+    const computed = Number.isFinite(offset) && scheduleBaseDate
+      ? shiftCalendarDay(scheduleBaseDate, -offset)
+      : null
+    // 预览结果优先；还没预览时按当前参数实时算，用户改天数就能立刻看到日期。
+    const after = previewNodeByNode.get(key)?.after ?? computed
+    const actual = existing?.actual_date ?? null
+    const skipped = existing?.status === 'skipped'
+    const locked = Boolean(actual) || skipped
+    const state: 'new' | 'change' | 'same' | 'locked' | 'waiting' = locked
+      ? 'locked'
+      : !scheduleBaseDate || !Number.isFinite(offset)
+        ? 'waiting'
+        : !current
+          ? 'new'
+          : after === current
+            ? 'same'
+            : 'change'
+    return {
+      key,
+      label,
+      offset,
+      current,
+      actual,
+      skipped,
+      after: locked ? current : after,
+      locked,
+      state,
+    }
+  })
+  const hasExistingPlan = scheduleRows.some((row) => Boolean(row.current))
+  const scheduleChangedCount = schedulePreview
+    ? schedulePreview.nodes.length
+    : scheduleRows.filter((row) => row.state === 'new' || row.state === 'change').length
+  const extraPreviewNodes = (schedulePreview?.nodes ?? []).filter(
+    (node) => !SCHEDULE_NODE_DEFS.some((def) => def.key === node.node),
+  )
+  const shiftCopy = !schedulePreview
+    ? null
+    : schedulePreview.shift_days == null
+      ? '原交期没有可换算的发货日，相关批次需要人工改计划日。'
+      : schedulePreview.shift_days === 0
+        ? '客户交期没有变化，本次只调整节点提前天数。'
+        : `客户交期整体${schedulePreview.shift_days > 0 ? '顺延' : '提前'} ${Math.abs(schedulePreview.shift_days)} 天。`
 
   if (orderQuery.isLoading) return <PageLoading />
   if (!order) {
@@ -2534,7 +2664,7 @@ export default function OrderDetailPage() {
                       setScheduleForm({
                         new_delivery_date: order?.delivery_date ?? '', reason: '',
                         delivery_kind: order.delivery_kind ?? 'shipping', transit_days: order.transit_days ?? 0,
-                        plan_offsets: order.plan_offsets ?? { contract: 30, deposit: 28, pre_sample_sent: 20, pre_sample_confirmed: 15, first_shipment: 0, payment: -15 },
+                        plan_offsets: order.plan_offsets ?? { ...DEFAULT_PLAN_OFFSETS },
                       })
                       setSchedulePreview(null)
                       setScheduleVisible(true)
@@ -3180,158 +3310,283 @@ export default function OrderDetailPage() {
 
       <Modal
         title="交期与跟单计划"
+        className="order-plan-modal-shell"
         visible={scheduleVisible}
         onCancel={() => setScheduleVisible(false)}
-        width={680}
+        width={720}
         footer={
-          <div>
-            {/* 页脚正上方写清「预览受影响面」为什么点不动（7 个数字框 + 客户要求
-                日期，逐项点名）——不写的话用户只看到一个灰按钮，不知道差在哪。 */}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 12 }}>
+          <div className="order-plan-footer">
+            <div className="order-plan-footer-hint">
+              {scheduleFooterHint}
+            </div>
+            <div className="order-plan-footer-actions">
               <Button onClick={() => setScheduleVisible(false)}>取消</Button>
               <GuardedButton
-                  loading={schedulePreviewMutation.isPending}
-                  disabled={scheduleBlockedReasons.length > 0}
-                  blockedReasons={scheduleBlockedReasons}
-                  action="预览受影响面"
-                  onClick={() => schedulePreviewMutation.mutate()}
-                >
-                  预览受影响面
-                </GuardedButton>
+                loading={schedulePreviewMutation.isPending}
+                disabled={scheduleBlockedReasons.length > 0}
+                blockedReasons={scheduleBlockedReasons}
+                action="预览受影响面"
+                onClick={() => schedulePreviewMutation.mutate()}
+              >
+                {schedulePreview ? '刷新预览' : '预览受影响面'}
+              </GuardedButton>
               <GuardedButton
-                  theme="solid"
-                  loading={createScheduleMutation.isPending}
-                  disabled={submitBlockedReasons.length > 0}
-                  blockedReasons={submitBlockedReasons}
-                  action="提交待确认计划"
-                  onClick={() => createScheduleMutation.mutate()}
-                >
-                  提交待确认计划
-                </GuardedButton>
+                theme="solid"
+                loading={createScheduleMutation.isPending}
+                disabled={submitBlockedReasons.length > 0}
+                blockedReasons={submitBlockedReasons}
+                action="提交待确认计划"
+                onClick={() => createScheduleMutation.mutate()}
+              >
+                提交待确认计划
+              </GuardedButton>
             </div>
           </div>
         }
       >
-        <div style={{ display: 'grid', gap: 10 }}>
-          <div>
-            <div style={{ marginBottom: 4 }}>客户要求日期</div>
-            <DatePicker
-              type="date"
-              format="yyyy-MM-dd"
-              showClear
-              style={{ width: '100%' }}
+        <div className="order-plan-modal">
+          <div className="order-plan-intro">
+            <div>
+              <div className="order-plan-kicker">
+                {hasExistingPlan ? '调整已有节点计划' : '首次排计划'}
+              </div>
+              <p>
+                {hasExistingPlan
+                  ? '这单已有节点计划。下面按客户新日期重算 6 个节点，先看影响面，提交后还要责任人确认才生效。'
+                  : '这单还没有节点计划。下面按客户要求日期倒排 6 个节点，提交后由责任人确认，不会直接改对客承诺。'}
+              </p>
+            </div>
+            <span className={`order-plan-mode ${hasExistingPlan ? 'is-edit' : 'is-new'}`}>
+              {hasExistingPlan ? '调整' : '新排'}
+            </span>
+          </div>
+
+          <div
+            className="order-plan-basics"
+            style={{
+              gridTemplateColumns: scheduleForm.delivery_kind === 'arrival'
+                ? 'minmax(0, 1.4fr) minmax(160px, .7fr) minmax(140px, .6fr)'
+                : 'minmax(0, 1.4fr) minmax(180px, .7fr)',
+            }}
+          >
+            <div className="order-plan-field">
+              <label>客户要求日期</label>
+              <DatePicker
+                type="date"
+                format="yyyy-MM-dd"
+                showClear
+                aria-label="客户要求日期"
+                style={{ width: '100%' }}
+                disabled={schedulePreviewMutation.isPending || createScheduleMutation.isPending}
+                value={scheduleForm.new_delivery_date ? new Date(scheduleForm.new_delivery_date) : undefined}
+                placeholder={order?.delivery_date ?? '选择日期'}
+                onChange={(_, dateStr) => {
+                  setScheduleForm({ ...scheduleForm, new_delivery_date: (dateStr as string) || '' })
+                  // 改了交期，之前的预览就过期了——必须重新预览，不能拿旧结果去生成单子
+                  setSchedulePreview(null)
+                }}
+              />
+            </div>
+            <div className="order-plan-field">
+              <label>客户要求的是</label>
+              <Select
+                aria-label="交期类型"
+                disabled={schedulePreviewMutation.isPending || createScheduleMutation.isPending}
+                value={scheduleForm.delivery_kind}
+                style={{ width: '100%' }}
+                optionList={[{ value: 'shipping', label: '发货日' }, { value: 'arrival', label: '到货日' }]}
+                onChange={(v) => {
+                  setScheduleForm({ ...scheduleForm, delivery_kind: v as 'shipping' | 'arrival', transit_days: 0 })
+                  setSchedulePreview(null)
+                }}
+              />
+            </div>
+            {scheduleForm.delivery_kind === 'arrival' && (
+              <div className="order-plan-field">
+                <label>预计运输天数（自然日）</label>
+                <InputNumber
+                  aria-label="预计运输天数"
+                  disabled={schedulePreviewMutation.isPending || createScheduleMutation.isPending}
+                  min={0}
+                  max={365}
+                  precision={0}
+                  style={{ width: '100%' }}
+                  value={scheduleForm.transit_days}
+                  onChange={(v) => {
+                    setScheduleForm({ ...scheduleForm, transit_days: typeof v === 'number' ? v : NaN })
+                    setSchedulePreview(null)
+                  }}
+                />
+              </div>
+            )}
+          </div>
+
+          <div className="order-plan-section-head">
+            <div>
+              <strong>节点倒排</strong>
+              <span>正数 = 发货前，负数 = 发货后；改完数字，右边会直接算出计划日。</span>
+            </div>
+            <Button
+              size="small"
+              theme="borderless"
               disabled={schedulePreviewMutation.isPending || createScheduleMutation.isPending}
-              value={scheduleForm.new_delivery_date ? new Date(scheduleForm.new_delivery_date) : undefined}
-              placeholder={order?.delivery_date ?? '选择日期'}
-              onChange={(_, dateStr) => {
-                setScheduleForm({ ...scheduleForm, new_delivery_date: (dateStr as string) || '' })
-                // 改了交期，之前的预览就过期了——必须重新预览，不能拿旧结果去生成单子
+              onClick={() => {
+                setScheduleForm({ ...scheduleForm, plan_offsets: { ...DEFAULT_PLAN_OFFSETS } })
                 setSchedulePreview(null)
               }}
-            />
+            >
+              恢复建议值
+            </Button>
           </div>
-          <div style={{ display: 'flex', gap: 16 }}>
-            <div><div>客户要求的是</div><Select aria-label="交期类型" disabled={schedulePreviewMutation.isPending || createScheduleMutation.isPending} value={scheduleForm.delivery_kind} style={{ width: 180 }}
-              optionList={[{ value: 'shipping', label: '发货日' }, { value: 'arrival', label: '到货日' }]}
-              onChange={(v) => { setScheduleForm({ ...scheduleForm, delivery_kind: v as 'shipping' | 'arrival', transit_days: 0 }); setSchedulePreview(null) }} /></div>
-            {scheduleForm.delivery_kind === 'arrival' && <div><div>预计运输天数（自然日）</div>
-              <InputNumber aria-label="预计运输天数" disabled={schedulePreviewMutation.isPending || createScheduleMutation.isPending} min={0} max={365} precision={0} value={scheduleForm.transit_days}
-                onChange={(v) => { setScheduleForm({ ...scheduleForm, transit_days: typeof v === 'number' ? v : NaN }); setSchedulePreview(null) }} /></div>}
+
+          <div className="order-plan-list">
+            {scheduleRows.map((row, index) => (
+              <div key={row.key} className={`order-plan-row is-${row.state}`}>
+                <span className="order-plan-step">{index + 1}</span>
+                <div className="order-plan-node">
+                  <strong>{row.label}</strong>
+                  <span>{scheduleTimingText(row.offset)}</span>
+                </div>
+                <div className="order-plan-offset">
+                  <InputNumber
+                    aria-label={`${row.label}相对发货日天数`}
+                    disabled={schedulePreviewMutation.isPending || createScheduleMutation.isPending}
+                    min={-365}
+                    max={365}
+                    precision={0}
+                    value={Number.isFinite(row.offset) ? row.offset : undefined}
+                    onChange={(v) => {
+                      setScheduleForm({
+                        ...scheduleForm,
+                        plan_offsets: {
+                          ...scheduleForm.plan_offsets,
+                          [row.key]: typeof v === 'number' ? v : NaN,
+                        },
+                      })
+                      setSchedulePreview(null)
+                    }}
+                  />
+                  <span>天</span>
+                </div>
+                <div className="order-plan-date">
+                  <span className="order-plan-date-label">计划日</span>
+                  <strong>{row.after ?? (row.locked ? '未排' : '待定')}</strong>
+                  <em>
+                    {row.locked
+                      ? (row.actual
+                        ? `实际 ${row.actual}`
+                        : row.skipped ? '已跳过，不改' : '已发生，不改')
+                      : row.current
+                        ? (row.current === row.after ? '与原计划一致' : `原 ${row.current}`)
+                        : '原未排'}
+                  </em>
+                </div>
+                <span className={`order-plan-state is-${row.state}`}>
+                  {row.skipped ? '已跳过' : SCHEDULE_STATE_LABELS[row.state]}
+                </span>
+              </div>
+            ))}
           </div>
-          <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>按自然日倒排。以下为建议参数，需责任人核对；正数表示发货前，负数表示发货后。</div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: 10 }}>
-            {Object.entries({ contract: '签订合同', deposit: '付定金', pre_sample_sent: '产前样发出', pre_sample_confirmed: '产前样确认', first_shipment: '首批发货', payment: '收款' }).map(([key, label]) =>
-              <div key={key}><div>{label}提前天数</div><InputNumber aria-label={`${label}提前天数`} disabled={schedulePreviewMutation.isPending || createScheduleMutation.isPending} min={-365} max={365} precision={0}
-                value={scheduleForm.plan_offsets[key]} onChange={(v) => {
-                  setScheduleForm({ ...scheduleForm, plan_offsets: { ...scheduleForm.plan_offsets, [key]: typeof v === 'number' ? v : NaN } }); setSchedulePreview(null)
-                }} /></div>)}
-          </div>
-          <div>
-            <div style={{ marginBottom: 4 }}>变更原因（客户改期 / 样品未通过 / 生产延期…）</div>
+
+          <div className="order-plan-reason">
+            <label>
+              变更原因 <span>首次排计划可留空；改交期建议写明</span>
+            </label>
             <Input
               value={scheduleForm.reason}
+              placeholder={hasExistingPlan ? '例如：客户要求推迟一周 / 样品未通过 / 生产延期' : '可留空'}
               onChange={(value) => setScheduleForm({ ...scheduleForm, reason: value })}
             />
           </div>
-          <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
+
+          <div className="order-plan-note">
             提交后仍是待确认计划，责任人确认后才生效；计划不代表实际完成或对客承诺。
           </div>
-          {schedulePreview && (
-            <>
-              <div style={{ fontSize: 12 }}>
-                建议发货日：{schedulePreview.new_shipment_date}；受影响：节点 {schedulePreview.nodes.length} 个、批次{' '}
-                {schedulePreview.batches.length} 个
-                {schedulePreview.shift_days != null && `（整体平移 ${schedulePreview.shift_days} 天）`}
+
+          <div className="order-plan-preview" ref={schedulePreviewRef}>
+            <div className="order-plan-preview-head">
+              <div>
+                <strong>影响预览</strong>
+                <span>{schedulePreview ? '只列会变化的节点和批次' : '改完参数后点「预览受影响面」'}</span>
               </div>
-              {(schedulePreview.batches_to_confirm?.length ?? 0) > 0 && (
-                <div
-                  style={{
-                    marginTop: 4,
-                    padding: '8px 10px',
-                    borderRadius: 6,
-                    background: 'var(--crm-warning-light, #FFF7E6)',
-                    fontSize: 12,
-                    lineHeight: 1.6,
-                  }}
-                >
-                  这单原来没有可换算的交期基准，系统<strong>不猜</strong>批次该挪几天：
-                  {schedulePreview.batches_to_confirm!.map((b) => `第 ${b.batch_no} 批（现计划 ${b.planned_date}）`).join('、')}
-                  需要人工改计划日。
-                  <button
-                    type="button"
-                    className="crm-text-action"
-                    style={{ marginLeft: 8 }}
-                    onClick={() => {
-                      setScheduleVisible(false)
-                      setActiveKey('shipments')
-                    }}
-                  >
-                    去调整
-                  </button>
+              {schedulePreview && (
+                <Tag size="small" color="blue">{scheduleChangedCount} 个节点会调整</Tag>
+              )}
+            </div>
+            {!schedulePreview ? (
+              <div className="order-plan-preview-empty">
+                预览不会改数据，只告诉你哪些节点、批次会被这次计划影响。
+              </div>
+            ) : (
+              <>
+                <div className="order-plan-summary">
+                  <div><span>倒排基准</span><strong>{schedulePreview.new_shipment_date}（发货日）</strong></div>
+                  <div><span>节点</span><strong>{scheduleChangedCount} 个会调整</strong></div>
+                  <div><span>批次</span><strong>{schedulePreview.batches.length} 个会调整</strong></div>
                 </div>
-              )}
-              {schedulePreview.nodes.length > 0 && (
-                <Table
-                  size="small"
-                  pagination={false}
-                  rowKey="node"
-                  dataSource={schedulePreview.nodes}
-                  columns={[
-                    { title: '节点', dataIndex: 'label', width: 160 },
-                    { title: '原计划日', dataIndex: 'before', width: 140 },
-                    {
-                      title: '调整后',
-                      dataIndex: 'after',
-                      width: 140,
-                      render: (v: string | null, r: { before: string | null }) => (
-                        <span style={{ color: v !== r.before ? 'var(--crm-primary)' : undefined }}>
-                          {v ?? '-'}
-                        </span>
-                      ),
-                    },
-                  ]}
-                />
-              )}
-              {schedulePreview.batches.length > 0 && (
-                <Table
-                  size="small"
-                  pagination={false}
-                  rowKey="batch_id"
-                  dataSource={schedulePreview.batches}
-                  columns={[
-                    {
-                      title: '批次',
-                      dataIndex: 'batch_no',
-                      width: 160,
-                      render: (v: number) => `第 ${v} 批`,
-                    },
-                    { title: '原计划发货', dataIndex: 'before', width: 140 },
-                    { title: '调整后', dataIndex: 'after', width: 140 },
-                  ]}
-                />
-              )}
-            </>
-          )}
+                {shiftCopy && (
+                  <div className={`order-plan-shift ${schedulePreview.shift_days === 0 ? 'is-neutral' : 'is-change'}`}>
+                    {shiftCopy}
+                  </div>
+                )}
+                {(schedulePreview.batches_to_confirm?.length ?? 0) > 0 && (
+                  <div className="order-plan-warning">
+                    这单原来没有可换算的交期基准，系统<strong>不猜</strong>批次该挪几天：
+                    {schedulePreview.batches_to_confirm!.map((b) => `第 ${b.batch_no} 批（现计划 ${b.planned_date}）`).join('、')}
+                    需要人工改计划日。
+                    <button
+                      type="button"
+                      className="crm-text-action"
+                      style={{ marginLeft: 8 }}
+                      onClick={() => {
+                        setScheduleVisible(false)
+                        setActiveKey('shipments')
+                      }}
+                    >
+                      去调整
+                    </button>
+                  </div>
+                )}
+                {extraPreviewNodes.length > 0 && (
+                  <div className="order-plan-extra">
+                    <div className="order-plan-extra-title">其他受影响节点</div>
+                    <Table
+                      size="small"
+                      pagination={false}
+                      rowKey="node"
+                      dataSource={extraPreviewNodes}
+                      columns={[
+                        { title: '节点', dataIndex: 'label', width: 160 },
+                        { title: '原计划日', dataIndex: 'before', width: 140, render: (v: string | null) => v ?? '未排' },
+                        { title: '调整后', dataIndex: 'after', width: 140 },
+                      ]}
+                    />
+                  </div>
+                )}
+                {schedulePreview.batches.length > 0 && (
+                  <div className="order-plan-extra">
+                    <div className="order-plan-extra-title">受影响批次</div>
+                    <Table
+                      size="small"
+                      pagination={false}
+                      rowKey="batch_id"
+                      dataSource={schedulePreview.batches}
+                      columns={[
+                        {
+                          title: '批次',
+                          dataIndex: 'batch_no',
+                          width: 160,
+                          render: (v: number) => `第 ${v} 批`,
+                        },
+                        { title: '原计划发货', dataIndex: 'before', width: 140 },
+                        { title: '调整后', dataIndex: 'after', width: 140 },
+                      ]}
+                    />
+                  </div>
+                )}
+              </>
+            )}
+          </div>
         </div>
       </Modal>
 

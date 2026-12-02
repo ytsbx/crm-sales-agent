@@ -38,3 +38,26 @@ export function calendarDay(value: Date | null | undefined): string | null {
 export function calendarDayOrToday(value: Date | null | undefined): string {
   return calendarDay(value) ?? calendarDay(new Date())!
 }
+
+/**
+ * 在日历日上加减自然日，返回 `YYYY-MM-DD`。
+ *
+ * 交期倒排要按“日历上的第 N 天”算，不能用 `Date` 的毫秒加减再取 UTC
+ * —— 夏令时/时区边界会把日期推早或推晚一天。这里先取当地年月日，
+ * 再用当地 `Date` 做日期运算，最后仍走 `calendarDay()`。
+ */
+export function shiftCalendarDay(
+  value: Date | string | null | undefined,
+  days: number,
+): string | null {
+  // `calendarDay` 只接受 Date；字符串日期在这里必须先按 `YYYY-MM-DD`
+  // 校验，不能直接交给 `new Date('2026-12-16')`（那是 UTC 零点）。
+  const day = typeof value === 'string'
+    ? (/^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null)
+    : calendarDay(value)
+  if (!day || !Number.isFinite(days)) return null
+  const [year, month, date] = day.split('-').map(Number)
+  const shifted = new Date(year, month - 1, date)
+  shifted.setDate(shifted.getDate() + days)
+  return calendarDay(shifted)
+}

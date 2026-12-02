@@ -2798,6 +2798,366 @@ button.notice-item-main:hover .notice-item-action {
   line-height: 1.6;
 }
 
+/* 交期与跟单计划弹窗：把“六个裸天数”改成一条能直接读出日期的倒排清单。
+   目标不是塞更多字段，而是让用户一眼知道每个数字相对发货日是什么时候。 */
+.order-plan-modal {
+  display: grid;
+  gap: 10px;
+}
+/* 弹窗内容比一屏高时，让中段自己滚，标题和底部按钮始终留在视口里。
+   否则 720px 宽、六行节点加上预览，在 900 高的笔记本上底部按钮会被推到屏幕外。 */
+.order-plan-modal-shell .semi-modal-content {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 80px);
+}
+.order-plan-modal-shell .semi-modal-header,
+.order-plan-modal-shell .semi-modal-footer {
+  flex-shrink: 0;
+}
+.order-plan-modal-shell .semi-modal-body {
+  min-height: 0;
+  overflow-y: auto;
+}
+.order-plan-intro {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 11px 15px;
+  border: 1px solid var(--crm-primary-soft);
+  border-radius: 10px;
+  background: linear-gradient(135deg, var(--crm-primary-soft), var(--crm-surface) 72%);
+}
+.order-plan-kicker {
+  color: var(--crm-primary);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+}
+.order-plan-intro p {
+  margin: 4px 0 0;
+  color: var(--crm-text-2);
+  font-size: 12px;
+  line-height: 1.65;
+}
+.order-plan-mode {
+  flex: none;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 18px;
+}
+.order-plan-mode.is-new {
+  color: var(--crm-primary);
+  background: var(--crm-surface);
+  border: 1px solid var(--crm-primary-soft);
+}
+.order-plan-mode.is-edit {
+  color: var(--crm-warning);
+  background: var(--crm-warning-bg);
+  border: 1px solid var(--crm-warning-border);
+}
+.order-plan-basics {
+  display: grid;
+  gap: 12px;
+}
+.order-plan-field > label {
+  display: block;
+  margin-bottom: 5px;
+  color: var(--crm-text-2);
+  font-size: 12px;
+}
+.order-plan-section-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+.order-plan-section-head > div {
+  display: grid;
+  gap: 3px;
+}
+.order-plan-section-head strong {
+  color: var(--crm-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+.order-plan-section-head span {
+  color: var(--crm-text-3);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.order-plan-list {
+  overflow: hidden;
+  border: 1px solid var(--crm-card-border);
+  border-radius: 10px;
+  background: var(--crm-surface);
+}
+.order-plan-row {
+  display: grid;
+  grid-template-columns: 24px minmax(140px, 1fr) 88px minmax(128px, .9fr) 56px;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--crm-card-border);
+}
+.order-plan-row:first-child {
+  border-top: 0;
+}
+.order-plan-row.is-same {
+  background: var(--crm-surface-low);
+}
+.order-plan-row.is-change {
+  box-shadow: inset 3px 0 0 var(--crm-caution);
+}
+.order-plan-step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  color: var(--crm-text-3);
+  background: var(--crm-surface-low);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.order-plan-row.is-change .order-plan-step,
+.order-plan-row.is-new .order-plan-step {
+  color: var(--crm-primary);
+  background: var(--crm-primary-soft);
+}
+.order-plan-node {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.order-plan-node strong {
+  color: var(--crm-text);
+  font-size: 13px;
+  font-weight: 500;
+}
+.order-plan-node span {
+  color: var(--crm-text-3);
+  font-size: 11px;
+}
+.order-plan-offset {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.order-plan-offset .semi-input-number {
+  width: 100%;
+}
+.order-plan-offset > span {
+  flex: none;
+  color: var(--crm-text-3);
+  font-size: 11px;
+}
+.order-plan-date {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+.order-plan-date-label {
+  color: var(--crm-text-3);
+  font-size: 10px;
+}
+.order-plan-date strong {
+  color: var(--crm-text);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.order-plan-date em {
+  overflow: hidden;
+  color: var(--crm-text-3);
+  font-size: 10px;
+  font-style: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.order-plan-state {
+  justify-self: end;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.order-plan-state.is-new,
+.order-plan-state.is-change {
+  color: var(--crm-primary);
+  background: var(--crm-primary-soft);
+}
+.order-plan-state.is-same {
+  color: var(--crm-text-3);
+  background: var(--crm-surface-mid);
+}
+.order-plan-state.is-locked {
+  color: var(--crm-text-3);
+  background: var(--crm-surface-low);
+}
+.order-plan-state.is-waiting {
+  color: var(--crm-text-3);
+  background: var(--crm-warning-bg);
+}
+.order-plan-reason > label {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-bottom: 5px;
+  color: var(--crm-text-2);
+  font-size: 12px;
+}
+.order-plan-reason > label span {
+  color: var(--crm-text-3);
+  font-size: 11px;
+}
+.order-plan-note {
+  color: var(--crm-text-3);
+  font-size: 11px;
+  line-height: 1.6;
+}
+.order-plan-preview {
+  padding: 10px 14px;
+  border: 1px solid var(--crm-card-border);
+  border-radius: 10px;
+  background: var(--crm-surface);
+}
+.order-plan-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.order-plan-preview-head > div {
+  display: grid;
+  gap: 2px;
+}
+.order-plan-preview-head strong {
+  color: var(--crm-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+.order-plan-preview-head span {
+  color: var(--crm-text-3);
+  font-size: 11px;
+}
+.order-plan-preview-empty {
+  margin-top: 8px;
+  color: var(--crm-text-3);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.order-plan-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 28px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--crm-card-border);
+}
+.order-plan-summary > div {
+  display: grid;
+  gap: 2px;
+}
+.order-plan-summary span {
+  color: var(--crm-text-3);
+  font-size: 10px;
+}
+.order-plan-summary strong {
+  color: var(--crm-text);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.order-plan-shift {
+  margin-top: 8px;
+  padding: 6px 9px;
+  border-radius: 6px;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.order-plan-shift.is-neutral {
+  color: var(--crm-text-2);
+  background: var(--crm-surface-low);
+}
+.order-plan-shift.is-change {
+  color: var(--crm-primary);
+  background: var(--crm-primary-soft);
+}
+.order-plan-warning {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  color: var(--crm-warning);
+  background: var(--crm-warning-bg);
+  font-size: 11px;
+  line-height: 1.6;
+}
+.order-plan-extra {
+  margin-top: 10px;
+}
+.order-plan-extra-title {
+  margin-bottom: 5px;
+  color: var(--crm-text-2);
+  font-size: 11px;
+  font-weight: 500;
+}
+.order-plan-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+}
+.order-plan-footer-hint {
+  flex: 1;
+  color: var(--crm-text-3);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.order-plan-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+/* 页脚已经有一句完整说明，不再让 GuardedButton 把灰字重复塞在按钮下面。 */
+.order-plan-footer-actions .blocked-hint-compact {
+  display: none;
+}
+@media (max-width: 720px) {
+  .order-plan-modal-shell .semi-modal {
+    margin-block: 16px;
+  }
+  .order-plan-modal-shell .semi-modal-content {
+    max-height: calc(100dvh - 32px);
+  }
+  /* 窄屏三列会把这几个输入框压到只剩半截日期，改成竖排一次一个。 */
+  .order-plan-basics {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .order-plan-row {
+    grid-template-columns: 22px minmax(120px, 1fr) 78px minmax(112px, .9fr) 48px;
+    gap: 7px;
+    padding: 8px 9px;
+  }
+  .order-plan-node strong {
+    font-size: 12px;
+  }
+  .order-plan-footer {
+    align-items: flex-end;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .order-plan-footer-hint {
+    width: 100%;
+  }
+}
+
 /* 描边款标签：白底 + 一圈细线。用在「标签」这种会并列出现好几个的地方，
    比一排灰底色块安静得多（客户详情、设置页都在用）。 */
 .tag-plain.semi-tag {
