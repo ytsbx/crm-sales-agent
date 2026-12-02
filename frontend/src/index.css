@@ -2930,6 +2930,15 @@ button.notice-item-main:hover .notice-item-action {
 .order-plan-row.is-change {
   box-shadow: inset 3px 0 0 var(--crm-caution);
 }
+.order-plan-row.is-locked {
+  background: var(--crm-surface-low);
+}
+.order-plan-row.is-locked .order-plan-node strong {
+  color: var(--crm-text-2);
+}
+.order-plan-row.is-locked .order-plan-offset {
+  opacity: .55;
+}
 .order-plan-step {
   display: inline-flex;
   align-items: center;
@@ -3021,6 +3030,12 @@ button.notice-item-main:hover .notice-item-action {
 .order-plan-state.is-waiting {
   color: var(--crm-text-3);
   background: var(--crm-warning-bg);
+}
+.order-plan-lock-note {
+  margin: 6px 2px 0;
+  color: var(--crm-text-3);
+  font-size: 11px;
+  line-height: 1.5;
 }
 .order-plan-reason > label {
   display: flex;

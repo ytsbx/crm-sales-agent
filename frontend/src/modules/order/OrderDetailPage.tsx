@@ -3452,12 +3452,16 @@ export default function OrderDetailPage() {
                 <span className="order-plan-step">{index + 1}</span>
                 <div className="order-plan-node">
                   <strong>{row.label}</strong>
-                  <span>{scheduleTimingText(row.offset)}</span>
+                  <span>
+                    {row.locked
+                      ? (row.actual ? '已发生，保留实际日期' : '已跳过，不参与计划')
+                      : scheduleTimingText(row.offset)}
+                  </span>
                 </div>
                 <div className="order-plan-offset">
                   <InputNumber
-                    aria-label={`${row.label}相对发货日天数`}
-                    disabled={schedulePreviewMutation.isPending || createScheduleMutation.isPending}
+                    aria-label={`${row.label}相对发货日天数${row.locked ? '（已发生，只读）' : ''}`}
+                    disabled={row.locked || schedulePreviewMutation.isPending || createScheduleMutation.isPending}
                     min={-365}
                     max={365}
                     precision={0}
@@ -3476,13 +3480,17 @@ export default function OrderDetailPage() {
                   <span>天</span>
                 </div>
                 <div className="order-plan-date">
-                  <span className="order-plan-date-label">计划日</span>
-                  <strong>{row.after ?? (row.locked ? '未排' : '待定')}</strong>
+                  <span className="order-plan-date-label">
+                    {row.locked && row.actual ? '实际日' : '计划日'}
+                  </span>
+                  <strong>
+                    {row.locked
+                      ? (row.actual ?? '—')
+                      : (row.after ?? '待定')}
+                  </strong>
                   <em>
                     {row.locked
-                      ? (row.actual
-                        ? `实际 ${row.actual}`
-                        : row.skipped ? '已跳过，不改' : '已发生，不改')
+                      ? (row.actual ? '已发生，不改' : '已跳过，不改')
                       : row.current
                         ? (row.current === row.after ? '与原计划一致' : `原 ${row.current}`)
                         : '原未排'}
@@ -3494,6 +3502,11 @@ export default function OrderDetailPage() {
               </div>
             ))}
           </div>
+          {scheduleRows.some((row) => row.locked) && (
+            <p className="order-plan-lock-note">
+              已发生或已跳过的节点只读：实际日期保留，这次计划只重算还没发生的节点。
+            </p>
+          )}
 
           <div className="order-plan-reason">
             <label>
