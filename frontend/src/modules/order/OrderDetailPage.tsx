@@ -1706,9 +1706,12 @@ export default function OrderDetailPage() {
       width: 190,
       render: (_: unknown, row: SalesReturn) => (
         <div>
-          <strong>{row.return_no}</strong>
-          <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-            {row.application_date || row.return_date} · {row.applicant_name || '—'} · 共 {row.items.length} 项
+          <div className="order-return-heading">
+            <strong>{row.return_no}</strong>
+            <span className="order-return-count">共 {row.items.length} 项</span>
+          </div>
+          <div className="order-return-meta">
+            <span>{row.application_date || row.return_date} · {row.applicant_name || '—'}</span>
           </div>
           {row.application_attachment_file_id && (
             <Button
@@ -1734,19 +1737,28 @@ export default function OrderDetailPage() {
       className: 'cell-right',
       render: (_: unknown, row: SalesReturn) => {
         return (
-          <div>
-            <div>
+          <div className="order-return-amount">
+            <div className="order-return-amount-total">
               {row.total_amount_exact
                 ? formatMoney(row.total_amount_exact, row.currency)
                 : '待填'}
             </div>
-            <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-              货款 {formatMoney(row.goods_refund_amount_exact, row.currency)}
-              · 运费 {formatMoney(row.freight_refund_amount_exact, row.currency)}
-              · 调整 {formatMoney(row.adjustment_amount_exact, row.currency)}
+            {/* 金额构成逐行摊开：原来用「·」串成一行，列宽只有 190px，
+                正好在「运费」后面断行，看起来像数字被截断了。 */}
+            <div className="order-return-amount-part">
+              <span>货款</span>
+              <b>{formatMoney(row.goods_refund_amount_exact, row.currency)}</b>
+            </div>
+            <div className="order-return-amount-part">
+              <span>运费</span>
+              <b>{formatMoney(row.freight_refund_amount_exact, row.currency)}</b>
+            </div>
+            <div className="order-return-amount-part">
+              <span>调整</span>
+              <b>{formatMoney(row.adjustment_amount_exact, row.currency)}</b>
             </div>
             {row.adjustment_note && (
-              <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>{row.adjustment_note}</div>
+              <div className="order-return-amount-note">{row.adjustment_note}</div>
             )}
           </div>
         )
@@ -3129,6 +3141,7 @@ export default function OrderDetailPage() {
                 </p>
               )}
               <Table<SalesReturn>
+                className="order-returns-table"
                 columns={returnColumns}
                 dataSource={returns}
                 loading={returnsQuery.isLoading}

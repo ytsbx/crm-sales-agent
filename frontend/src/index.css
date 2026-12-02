@@ -10083,3 +10083,301 @@ table:not(.semi-table) td.cell-right {
     padding-block: 14px;
   }
 }
+
+/* ============================================================
+   订单详情「退货记录」
+   ------------------------------------------------------------
+   这张表不是列表页的扫读表：金额构成、结算说明、退回原因都是
+   多段文字。全站表格的「单行 + 省略号」放在这里，1280/1366 的
+   笔记本上会直接裁掉最右边的「操作」列，看起来就是整张表被截断。
+   这里单独给退货表放行换行，并在窄屏把六列改成两列卡片。
+   ============================================================ */
+.order-returns-table .order-return-amount {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 单号下面的「日期 · 申请人 · 共 N 项」允许折行，
+   但「共 N 项」必须作为一个整体换行，不能把「共」和「2 项」拆到两行。 */
+.order-returns-table .order-return-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 6px;
+}
+
+.order-returns-table .order-return-count {
+  color: var(--crm-text-3);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.order-returns-table .order-return-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 6px;
+  color: var(--crm-text-3);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.order-returns-table .order-return-amount-total {
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.order-returns-table .order-return-amount-part {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 6px;
+  max-width: 100%;
+  color: var(--crm-text-3);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.order-returns-table .order-return-amount-part span {
+  flex: none;
+}
+
+.order-returns-table .order-return-amount-part b {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.order-returns-table .order-return-amount-note {
+  max-width: 100%;
+  color: var(--crm-text-3);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* 退货表允许换行，不跟列表页的省略号规则走 */
+.order-returns-table .semi-table-tbody .semi-table-row-cell {
+  white-space: normal !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+  overflow-wrap: anywhere;
+}
+
+.order-returns-table .semi-table-tbody .semi-table-row-cell > div {
+  max-width: 100%;
+}
+
+@media (max-width: 1520px) {
+  .order-returns-table .semi-table-wrapper,
+  .order-returns-table .semi-table-body {
+    overflow: visible !important;
+  }
+
+  .order-returns-table .semi-table {
+    width: 100% !important;
+    min-width: 0 !important;
+    table-layout: auto !important;
+  }
+
+  .order-returns-table .semi-table-thead,
+  .order-returns-table .semi-table-colgroup {
+    display: none !important;
+  }
+
+  .order-returns-table .semi-table-tbody {
+    display: block !important;
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.9fr) minmax(0, 0.9fr);
+    grid-template-areas:
+      "no no status"
+      "amount settlement reason"
+      "actions actions actions";
+    column-gap: 24px;
+    width: 100% !important;
+    margin-bottom: 10px;
+    padding: 13px 16px 10px;
+    border: 1px solid #e6eaf1;
+    border-radius: 10px;
+    background: var(--crm-surface, #fff);
+    box-shadow: 0 1px 2px rgb(20 32 54 / 2%);
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row:last-child {
+    margin-bottom: 0;
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell {
+    display: block !important;
+    width: auto !important;
+    max-width: none !important;
+    padding: 7px 0 8px !important;
+    border-bottom: 1px dashed #edf0f4 !important;
+    background: transparent !important;
+    text-align: left !important;
+    white-space: normal !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row:hover > .semi-table-row-cell {
+    background: transparent !important;
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell::before {
+    display: block;
+    margin-bottom: 3px;
+    color: var(--crm-text-3);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.4;
+    letter-spacing: 0.4px;
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(1) {
+    grid-area: no;
+    padding-top: 0 !important;
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(1)::before {
+    content: "退货单";
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(1) .order-return-heading,
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(1) .order-return-meta {
+    justify-content: flex-start;
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(2) {
+    grid-area: amount;
+    padding-bottom: 8px !important;
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(2)::before {
+    content: "退货金额";
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(2) .order-return-amount {
+    align-items: flex-start;
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(2) .order-return-amount-part {
+    justify-content: flex-start;
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(3) {
+    grid-area: settlement;
+    padding-bottom: 8px !important;
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(3)::before {
+    content: "结算";
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(4) {
+    grid-area: status;
+    padding-top: 0 !important;
+    text-align: right !important;
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(4)::before {
+    content: "状态";
+    text-align: right;
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(4) > div {
+    justify-content: flex-end;
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(5) {
+    grid-area: reason;
+    padding-bottom: 8px !important;
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(5)::before {
+    content: "原因";
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(6) {
+    grid-area: actions;
+    padding: 8px 0 0 !important;
+    border-bottom: 0 !important;
+    text-align: right !important;
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(6)::before {
+    content: "操作";
+    text-align: right;
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(6) > div {
+    justify-content: flex-end;
+  }
+}
+
+/* 1000 以下三列会挤，回到两列；原因和操作并排，避免多出一整行空白 */
+@media (max-width: 1000px) {
+  .order-returns-table .semi-table-tbody > .semi-table-row {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    grid-template-areas:
+      "no status"
+      "amount settlement"
+      "reason actions";
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(5) {
+    padding-bottom: 0 !important;
+    border-bottom: 0 !important;
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(6) {
+    padding: 7px 0 0 !important;
+  }
+}
+
+@media (max-width: 760px) {
+  .order-returns-table .semi-table-tbody > .semi-table-row {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "no"
+      "status"
+      "amount"
+      "settlement"
+      "reason"
+      "actions";
+    padding: 12px 14px 10px;
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(4),
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(4)::before,
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(6),
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(6)::before {
+    text-align: left !important;
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(4) > div,
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(6) > div {
+    justify-content: flex-start;
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(5) {
+    padding-bottom: 8px !important;
+    border-bottom: 1px dashed #edf0f4 !important;
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(2) {
+    padding-bottom: 6px !important;
+  }
+
+  /* 单列时操作区贴左，按钮换行也不会挤到卡片外 */
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(6) {
+    padding-top: 10px !important;
+  }
+}
