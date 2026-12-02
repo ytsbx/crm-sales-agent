@@ -7829,3 +7829,9 @@
 - 根因：通用 `RecordSearchSelect` 在输入法组合期间每次 `onSearch` 都写入 React state，250ms 后触发客户查询并重渲染；Semi Select 的受控输入在拼音尚未落字时被打断，半成品字符被重复追加。
 - 修复：`RecordSearchSelect` 增加 `composingRef` 和 `inputProps.onCompositionStart/onCompositionEnd`；组合期间不更新搜索词、不触发查询，`compositionend` 后按最终文本同步，再走原有 250ms 防抖查询。所有使用该组件的客户/商机/报价/订单等搜索框一并生效；负责人搜索 `UserSearchSelect` 同步加上同样保护。
 - 验证：5275、5277 均用拼音组合输入「qingdao」→「青岛」复现；修复前组合期间会连续请求 `keyword=q/qi/qin/.../qingdao`，修复后只有落字后的 `keyword=青岛` 请求；客户下拉返回青岛海润等 8 条，点选客户成功；`pnpm exec tsc -b` 通过。截图 `docs/screenshots/20261202-新建商机-客户搜索.png`。
+
+## 2026-12-02 报价附加费用弹窗排版
+
+- 现象：运费标签「客户承担运费（元）」比 88px 标签列宽，且整行用 `align-items:center`，标签被垂直居中到说明文字旁，看起来掉到输入框下面。
+- 修复：`form-row` 标签列改为 116px，所有行改为顶部对齐，标签加 7px 顶部内边距与输入框首行对齐；说明文字仍在输入框下方。
+- 验证：5275 报价 `Q202612020001` 的「补填运费」弹窗实测；标签完整、输入框与标签同一行，说明文字在下方换行；截图 `docs/screenshots/20261202-报价附加费用-排版.png`。

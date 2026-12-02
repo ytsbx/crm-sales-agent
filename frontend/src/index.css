@@ -8647,9 +8647,11 @@ table:not(.semi-table) td.cell-right {
 }
 .form-row {
   display: grid;
-  grid-template-columns: 88px 1fr;
+  /* 「客户承担运费（元）」这类长标签要完整放得下，不能挤进输入框。 */
+  grid-template-columns: 116px 1fr;
   gap: 14px;
-  align-items: center;
+  /* 控件下面带说明时，标签要和输入框顶部对齐，不能垂直居中到说明文字旁边。 */
+  align-items: start;
   padding: 7px 0;
   border-bottom: 1px solid rgba(17, 24, 39, .045);
 }
@@ -8667,6 +8669,7 @@ table:not(.semi-table) td.cell-right {
   color: var(--crm-text-2);
   line-height: 1.5;
   white-space: nowrap;
+  padding-top: 7px;
 }
 .form-row-label .req {
   color: #f53f3f;
