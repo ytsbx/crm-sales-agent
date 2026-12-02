@@ -689,7 +689,14 @@ async def build_sample_request_doc(
 
 
 async def build_order_sheet_doc(session: AsyncSession, order_id: int) -> dict:
-    """组装下单文件的快照（含来源报价与差异）。只读，不落库。"""
+    """组装下单文件的快照（含来源报价与差异）。只读，不落库。
+
+    订单明细在正常业务里没有编辑入口，转单后应当与来源快照一致。
+    因此这里把两类情况分开：
+    1. 没有来源快照的手工单/历史单：无从比较，直接跳过，不能把整单明细误报成“新增”；
+    2. 有来源快照但对不上：只可能是数据修复/迁移遗留，归入 ``data_issues``，
+       不写进对客 PDF 的“与来源单据的差异”。
+    """
     from app.modules.customer.model import Customer
     from app.modules.order.model import SalesOrder, SalesOrderItem
     from app.modules.quote.model import Quote, QuoteItem, QuoteVersion
@@ -754,6 +761,16 @@ async def build_order_sheet_doc(session: AsyncSession, order_id: int) -> dict:
     exact_current = [row for row in current if row["quote_item_id"]]
     legacy_current = [row for row in current if not row["quote_item_id"]]
     differences = _diff_lines(exact_current, exact_sources, "quote_item_id") + _diff_lines(legacy_current, quote_items, ("sku_id", "inquiry_id"))
+    # 手工单、历史导入单没有来源快照，不是“明细全部新增”，只是没有比较基准。
+    # 有快照却对不上，则说明订单明细被后台修复/迁移改过；这类差异只做内部
+    # 数据异常记录，不能印到给客户的 PDF 上。当前订单明细没有业务编辑入口，
+    # 所以这里不会把正常转单误判成数据异常。
+    if not any(i.source_snapshot for i in items):
+        differences = []
+        data_issues = []
+    else:
+        data_issues = differences
+        differences = []
     customer = await session.get(Customer, order.customer_id) if order.customer_id else None
     return {
         "customer": customer,
@@ -764,6 +781,7 @@ async def build_order_sheet_doc(session: AsyncSession, order_id: int) -> dict:
         "quote_id": order.quote_id,
         "items": current,
         "diffs": differences,
+        "data_issues": data_issues,
         "source": (
             {
                 "type": "quote",
@@ -1278,6 +1296,9 @@ def _snapshot_for_storage(built: dict, body: str, template: BizDocTemplate) -> d
             ),
             "items": built.get("items") or [],
             "diffs": built.get("diffs") or [],
+            # 订单明细与来源快照对不上的内部异常记录：不进入对客 PDF，
+            # 但留在快照里供列表/详情/排查使用。
+            "data_issues": built.get("data_issues") or [],
             "sections": built.get("sections") or [],
             # 按报价版本冻结的币种/条款/单位/抬头（打样单与下单文件没有这一块）
             "frozen": frozen,
@@ -1843,6 +1864,9 @@ def serialize_doc(doc: BizDoc) -> dict:
         },
         "item_count": len(snapshot.get("items") or []),
         "diff_count": len(snapshot.get("diffs") or []),
+        # 对客差异恒为 0；这里单独给出内部数据异常条数，便于列表/排查区分
+        # “客户可见差异”和“后台修数据留下的脏快照”。
+        "data_issue_count": len(snapshot.get("data_issues") or []),
         # 草稿与"哪些变量没解析"要能被列表/详情直接读到：用户得知道该改什么
         "is_draft": doc.status == "draft",
         #: 草稿的**真实原因**（2026-10-14 审查补）。快照里本来就存了它
@@ -1968,6 +1992,8 @@ async def doc_pdf_data(
         "template_version": doc.template_version,
         "items": snapshot.get("items") or [],
         "diffs": snapshot.get("diffs") or [],
+        # 仅内部详情可见；PDF 渲染只读 diffs，不读 data_issues。
+        "data_issues": snapshot.get("data_issues") or [],
         "sections": snapshot.get("sections") or [],
         "frozen": frozen,
         # 草稿标记：草稿文件必须在纸面上就写明"不是正式对外文件"
