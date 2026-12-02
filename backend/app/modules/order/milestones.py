@@ -1,6 +1,6 @@
 """跟单里程碑（领导模块⑤）：从客户最终交期倒推关键节点，用跟单检验生产端。
 
-节点清单领导已点名：签订合同 → 付定金 → 产前样发出 → 产前样确认 →
+节点清单领导已点名：签订合同 → 付定金 → 样品寄出 → 客户确认样品 →
 首批发货（分批在备注说明）→ 收款。
 
 - MILESTONE_NODES 仅提供建议参数；每张订单的提前天数经责任人确认后保存。
@@ -32,8 +32,8 @@ logger = logging.getLogger("crm.milestones")
 MILESTONE_NODES: list[tuple[str, str, int]] = [
     ("contract", "签订合同", 30),
     ("deposit", "付定金", 28),
-    ("pre_sample_sent", "产前样发出", 20),
-    ("pre_sample_confirmed", "产前样确认", 15),
+    ("pre_sample_sent", "样品寄出", 20),
+    ("pre_sample_confirmed", "客户确认样品", 15),
     ("first_shipment", "首批发货", 0),
     ("payment", "收款", -15),
 ]

@@ -102,8 +102,8 @@ const PAYMENT_METHODS = ['银行转账', '承兑汇票', '现金', '支票', '�
 const SCHEDULE_NODE_DEFS = [
   { key: 'contract', label: '签订合同' },
   { key: 'deposit', label: '付定金' },
-  { key: 'pre_sample_sent', label: '产前样发出' },
-  { key: 'pre_sample_confirmed', label: '产前样确认' },
+  { key: 'pre_sample_sent', label: '样品寄出' },
+  { key: 'pre_sample_confirmed', label: '客户确认样品' },
   { key: 'first_shipment', label: '首批发货' },
   { key: 'payment', label: '收款' },
 ] as const
@@ -1251,7 +1251,11 @@ export default function OrderDetailPage() {
    * 而按钮在 720px 弹窗的页脚、出问题的字段在正文里，视线根本扫不到。
    * 所以这里逐项点名，写完贴在页脚正上方。
    */
-  const planOffsetLabels: Record<string, string> = { contract: '签订合同', deposit: '付定金', pre_sample_sent: '产前样发出', pre_sample_confirmed: '产前样确认', first_shipment: '首批发货', payment: '收款' }
+  // 历史变更单里可能存着旧节点名，展示时优先用当前节点表，避免新旧文案混用。
+  const scheduleNodeLabel = (key: string, fallback?: string) =>
+    SCHEDULE_NODE_DEFS.find((node) => node.key === key)?.label ?? fallback ?? key
+
+  const planOffsetLabels: Record<string, string> = { contract: '签订合同', deposit: '付定金', pre_sample_sent: '样品寄出', pre_sample_confirmed: '客户确认样品', first_shipment: '首批发货', payment: '收款' }
   const scheduleBlocked = [
     { ok: Boolean(scheduleForm.new_delivery_date), reason: '请先填「客户要求日期」，这是倒排 6 个节点的基准。' },
     { ok: scheduleForm.delivery_kind !== 'arrival' || Number.isFinite(scheduleForm.transit_days), reason: '请填「预计运输天数」（客户要求的是到货日，必须知道路上几天）。' },
@@ -2802,7 +2806,7 @@ export default function OrderDetailPage() {
                                 <tbody>
                                   {nodes.map((node) => (
                                     <tr key={node.node}>
-                                      <td>{node.label}</td>
+                                      <td>{scheduleNodeLabel(node.node, node.label)}</td>
                                       <td className="is-muted">{node.before ?? '未排期'}</td>
                                       <td>{node.after ?? '未排期'}</td>
                                       {appliedDiff && <td>{node.appliedAfter ?? '未排期'}</td>}
