@@ -79,6 +79,12 @@ class MilestoneUpdate(CreateModel):
     remark: str | None = None
 
 
+class MilestoneScopeUpdate(CreateModel):
+    """本单适用哪些固定跟单节点。节点 key 来自 MILESTONE_NODES。"""
+
+    nodes: list[str] = Field(min_length=1, max_length=6)
+
+
 class ScheduleChangeCreate(BaseModel):
     """交期变更（方案 :105）：先预览受影响面，责任人确认后才生效。"""
 

@@ -7812,3 +7812,12 @@
 - 处理：界面和接口统一改名：「产前样发出」改为「样品寄出」，「产前样确认」改为「客户确认样品」。只改展示文案，节点 key 不变，不动数据库和已有计划；历史交期变更单里存量的旧节点名也在前端按 key 映射成新名，避免新旧混用。
 - 验证：订单 18 的交期弹窗实拍显示「样品寄出」「客户确认样品」；`GET /orders/18/milestones` 返回同名标签；`tsc -b`、前端构建和 `tests/test_order_milestones.py` 均通过。
 - 状态：UI worktree 提交后推 GitHub，主工作区按补丁同步；未部署生产。
+
+## 2026-12-02 交期跟单节点改为按单选择适用节点
+
+- 反馈与口径：主人确认「有没有样品、是不是现成货」由业务员按单判断，不再让六节点对所有订单强制显示；默认全选，已发生/已跳过节点强制保留，未勾选节点不显示、不参与倒排、影响面和逾期提醒。
+- 后端：不新增表或迁移，复用 `sales_orders.plan_offsets` 的键集合表示适用范围；`NULL`/空对象仍按历史口径视为六节点全选。新增 `effective_scope` / `scope_payload` / `set_scope` / `clear_excluded_plans`，`set_scope` 校验节点 key、至少保留一个节点、`first_shipment` 必选，并强制并回已发生/已跳过节点；取消勾选且未发生的节点清空计划日和提醒凭证。`GET /orders/{id}/milestones` 按范围过滤固定节点但保留实际/跳过历史；新增 `PATCH /orders/{id}/milestone-scope`（`order:manage`，审计 `update_milestone_scope`）；逾期扫描跳过未勾选固定节点。交期预览/创建/确认接受子集 `plan_offsets`，只追加已勾选且缺失的固定节点，确认后把子集写回订单并清理未选节点计划日。
+- 前端：交期弹窗新增「适用节点」勾选区，默认按订单范围或全选；`first_shipment` 必选、已发生/已跳过节点锁定；有变化时「保存节点选择」可点并调用新接口，保存成功后刷新订单和跟单列表、清空旧预览。`scheduleRequest()` 只发已勾选节点；节点表、实时倒排、受阻原因和影响面都按勾选范围计算。适用节点在桌面三列、≤620px 两列，避免四项挤成一行、两项孤零零挂第二行。
+- 验证：UI worktree 后端 `compileall` 通过；`pytest -q tests/test_delivery_planning.py tests/test_order_milestones.py tests/test_batch14_order_safety.py` 共 39 项通过，新增范围子集、全选兼容、清空未选计划、强制保留实际/跳过、预览只追加已选节点等用例；`pnpm exec tsc -b` 和 `pnpm run build` 通过。隔离后端 8010 实测 `PATCH milestone-scope` 返回子集、订单 `plan_offsets` 回写正确、跟单列表只剩四个节点、预览只出三个未发生节点；5278 实点订单 19 取消「样品寄出/客户确认样品」后保存，出现「节点范围已保存」提示，节点表由 6 行变 4 行；订单 18 默认全选、订单 19 已保存态和 560 宽窄屏已归档为 `docs/screenshots/20261202-交期计划-可选节点默认全选.png`、`...-可选节点已保存.png`、`...-可选节点窄屏.png`。
+- 状态：UI worktree 待提交并推 GitHub；主工作区按补丁同步；未部署生产，未新增数据库迁移。
+- 残余问题：勾选后不点「保存节点选择」、也不提交计划时不会持久化；待确认变更单期间 `PATCH milestone-scope` 会立即生效，而变更单里的范围要确认后才写回；取消勾选后再勾选不会自动补计划日，要等下一次预览/计划。三项均按现有口径保留，后续由主人决定是否改成即时保存或重算。

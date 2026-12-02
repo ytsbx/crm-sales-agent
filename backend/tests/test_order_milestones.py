@@ -1,6 +1,7 @@
 """跟单里程碑（order/milestones.py）纯函数测试：倒推计划与状态判定。"""
 
-from datetime import date
+import asyncio
+from datetime import UTC, date, datetime
 
 from app.modules.order.milestones import (
     MILESTONE_NODES,
@@ -9,7 +10,9 @@ from app.modules.order.milestones import (
     STATUS_PENDING,
     default_plan,
     node_status,
+    set_scope,
 )
+from app.modules.order.model import OrderMilestone, SalesOrder
 
 DELIVERY = date(2026, 10, 20)
 
@@ -57,3 +60,52 @@ class TestNodeStatus:
 
     def test_no_planned_no_actual_is_pending(self):
         assert node_status(None, None, date(2026, 10, 10)) == STATUS_PENDING
+
+class _ScalarRows:
+    def __init__(self, rows):
+        self._rows = rows
+
+    def scalars(self):
+        return self
+
+    def all(self):
+        return self._rows
+
+
+class _ScopeSession:
+    def __init__(self, rows):
+        self.rows = rows
+        self.flushed = False
+
+    async def execute(self, _stmt):
+        return _ScalarRows(self.rows)
+
+    async def flush(self):
+        self.flushed = True
+
+
+def test_set_scope_keeps_actual_and_skipped_nodes_and_clears_excluded_plan():
+    order = SalesOrder(
+        id=1, delivery_date=DELIVERY, delivery_kind='shipping', transit_days=0,
+        plan_offsets={'contract': 10, 'payment': -20},
+    )
+    rows = [
+        OrderMilestone(node='contract', planned_date=date(2026, 9, 20)),
+        OrderMilestone(node='deposit', planned_date=date(2026, 9, 22),
+                       actual_date=date(2026, 9, 21)),
+        OrderMilestone(node='pre_sample_sent', planned_date=date(2026, 9, 25), skipped_at=datetime.now(UTC)),
+        OrderMilestone(node='payment', planned_date=date(2026, 11, 1)),
+    ]
+    session = _ScopeSession(rows)
+    nodes = asyncio.run(set_scope(
+        session, order, ['contract', 'first_shipment'], operator_id=1,
+    ))
+    assert nodes == ['contract', 'deposit', 'pre_sample_sent', 'first_shipment']
+    assert set(order.plan_offsets) == {'contract', 'deposit', 'pre_sample_sent', 'first_shipment'}
+    assert order.plan_offsets['contract'] == 10
+    assert order.plan_offsets['deposit'] == 28
+    assert session.flushed
+    # 已发生/已跳过的节点保留历史计划日；未选且未发生的节点清空计划日。
+    assert rows[1].planned_date == date(2026, 9, 22)
+    assert rows[2].planned_date == date(2026, 9, 25)
+    assert rows[3].planned_date is None

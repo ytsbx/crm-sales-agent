@@ -2907,6 +2907,25 @@ button.notice-item-main:hover .notice-item-action {
 .order-plan-reset.semi-button.semi-button-loading .semi-button-content {
   cursor: not-allowed !important;
 }
+.order-plan-scope {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--crm-card-border);
+  border-radius: 10px;
+  background: var(--crm-surface-low);
+}
+.order-plan-scope-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px 12px;
+}
+.order-plan-scope-options .semi-checkbox {
+  margin-right: 0;
+}
+.order-plan-scope-options .semi-checkbox-disabled .semi-checkbox-addon {
+  color: var(--crm-text-3);
+}
 .order-plan-list {
   overflow: hidden;
   border: 1px solid var(--crm-card-border);
@@ -3162,6 +3181,11 @@ button.notice-item-main:hover .notice-item-action {
 /* 页脚已经有一句完整说明，不再让 GuardedButton 把灰字重复塞在按钮下面。 */
 .order-plan-footer-actions .blocked-hint-compact {
   display: none;
+}
+@media (max-width: 620px) {
+  .order-plan-scope-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 @media (max-width: 720px) {
   .order-plan-modal-shell .semi-modal {

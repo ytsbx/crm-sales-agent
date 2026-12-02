@@ -472,6 +472,11 @@ export function listOrderMilestones(orderId: number) {
   return api.get<OrderMilestoneRow[]>(`/orders/${orderId}/milestones`)
 }
 
+/** 保存本单适用的固定节点；未勾选节点从倒排、影响面和提醒里退出。 */
+export function updateOrderMilestoneScope(orderId: number, nodes: string[]) {
+  return api.patch<{ nodes: string[] }>(`/orders/${orderId}/milestone-scope`, { nodes })
+}
+
 export function updateOrderMilestone(
   orderId: number,
   milestoneId: number,

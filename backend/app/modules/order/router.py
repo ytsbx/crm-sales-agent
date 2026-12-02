@@ -36,6 +36,7 @@ from app.modules.order.model import (
     SalesOrderItem,
 )
 from app.modules.order.schema import (
+    MilestoneScopeUpdate,
     MilestoneUpdate,
     OrderCancel,
     OrderCreate,
@@ -508,6 +509,7 @@ async def list_milestones(
                 await session.execute(select(User.id, User.name).where(User.id.in_(owner_ids)))
             ).all()
         }
+    scope = milestones_svc.effective_scope(order)
     items = [
         {
             "id": r.id,
@@ -528,8 +530,42 @@ async def list_milestones(
             "skip_reason": r.skip_reason, "skipped_by": r.skipped_by, "skipped_at": r.skipped_at,
         }
         for r in rows
+        if (
+            r.node not in milestones_svc.NODE_LABELS
+            or r.node in scope
+            or r.actual_date is not None
+            or r.skipped_at is not None
+        )
     ]
     return ok(items)
+
+
+@router.patch("/orders/{order_id}/milestone-scope")
+async def update_milestone_scope(
+    order_id: int,
+    payload: MilestoneScopeUpdate,
+    request: Request,
+    user: CurrentUser = Depends(require_permission("order:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    """保存本单适用的跟单节点；未勾选节点退出倒排、影响面和提醒。"""
+    order = await svc.get_visible_order(session, user, order_id, for_update=True)
+    before = milestones_svc.scope_payload(order)
+    nodes = await milestones_svc.set_scope(
+        session, order, payload.nodes, operator_id=user.id
+    )
+    await write_audit(
+        session,
+        operator_id=user.id,
+        action="update_milestone_scope",
+        business_type="order",
+        business_id=order.id,
+        before={"nodes": before},
+        after={"nodes": nodes},
+        ip=client_ip(request),
+    )
+    await session.commit()
+    return ok({"nodes": nodes}, "节点范围已保存")
 
 
 @router.patch("/orders/{order_id}/milestones/{milestone_id}")

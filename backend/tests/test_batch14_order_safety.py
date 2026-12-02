@@ -66,3 +66,11 @@ def test_default_node_plan_has_same_date_guard():
     with pytest.raises(AppError,match='日期超出有效范围'):
         milestones.default_plan(date.min)
     assert milestones.default_plan(date(2026,10,20))['contract']==date(2026,9,20)
+
+def test_preview_only_appends_selected_scope_nodes():
+    order=SimpleNamespace(id=1,order_no='SUBSET',delivery_date=None,
+        delivery_kind='shipping',transit_days=0,plan_offsets=None)
+    result=asyncio.run(schedule.preview(EmptyPlanningSession(),order,date(2026,10,20),
+        delivery_kind='shipping',transit_days=0,
+        plan_offsets={'contract':30,'first_shipment':0}))
+    assert {row['node'] for row in result['nodes']} == {'contract','first_shipment'}

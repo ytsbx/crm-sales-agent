@@ -9,7 +9,7 @@ import {
   confirmMessageOf,
 } from '../../shared/components/ConfirmRequiredModal'
 import type { ReactNode } from 'react'
-import { Banner, Button, DatePicker, Dropdown, Input, InputNumber, Modal, Popconfirm, Select, Table, Tabs, Tag, TextArea, Toast } from '@douyinfe/semi-ui'
+import { Banner, Button, Checkbox, DatePicker, Dropdown, Input, InputNumber, Modal, Popconfirm, Select, Table, Tabs, Tag, TextArea, Toast } from '@douyinfe/semi-ui'
 import AllocationAdjustModal from './AllocationAdjustModal'
 import { ApiError } from '../../shared/api/client'
 import FormLabel from '../../shared/components/FormLabel'
@@ -49,6 +49,7 @@ import {
   syncErp,
   getErpReadiness,
   updateOrderMilestone,
+  updateOrderMilestoneScope,
   type OrderItem,
   type OrderMilestoneRow,
   type OrderStatusRow,
@@ -107,6 +108,14 @@ const SCHEDULE_NODE_DEFS = [
   { key: 'first_shipment', label: '首批发货' },
   { key: 'payment', label: '收款' },
 ] as const
+
+const ALL_SCHEDULE_NODE_KEYS: readonly string[] = SCHEDULE_NODE_DEFS.map(({ key }) => key)
+
+/** 订单当前适用节点：老订单 plan_offsets 为空 = 六个全选；有子集就只认子集。 */
+function scheduleScopeFromOffsets(offsets?: Record<string, number> | null): string[] {
+  const configured = offsets ? ALL_SCHEDULE_NODE_KEYS.filter((key) => key in offsets) : []
+  return configured.length > 0 ? configured : [...ALL_SCHEDULE_NODE_KEYS]
+}
 
 const DEFAULT_PLAN_OFFSETS: Record<string, number> = {
   contract: 30,
@@ -453,7 +462,21 @@ export default function OrderDetailPage() {
   const [scheduleForm, setScheduleForm] = useState({
     new_delivery_date: '', reason: '', delivery_kind: 'shipping' as 'shipping' | 'arrival', transit_days: 0,
     plan_offsets: { ...DEFAULT_PLAN_OFFSETS } as Record<string, number>,
+    //: 本单适用的固定节点；空计划的老订单默认全选，保存过子集后按子集渲染。
+    included_nodes: [...ALL_SCHEDULE_NODE_KEYS] as string[],
   })
+  // 提交给后端的 plan_offsets 只包含已勾选节点：键集合就是本单的适用范围，
+  // 不再额外传一个 scope 字段，后端确认计划时把子集写回订单。
+  const scheduleRequest = () => ({
+    new_delivery_date: scheduleForm.new_delivery_date,
+    delivery_kind: scheduleForm.delivery_kind,
+    transit_days: scheduleForm.transit_days,
+    plan_offsets: Object.fromEntries(
+      scheduleForm.included_nodes.map((key) => [key, scheduleForm.plan_offsets[key]]),
+    ) as Record<string, number>,
+    reason: scheduleForm.reason || null,
+  })
+
   const [schedulePreview, setSchedulePreview] = useState<{
     new_shipment_date: string
     shift_days: number | null
@@ -571,6 +594,20 @@ export default function OrderDetailPage() {
     void queryClient.invalidateQueries({ queryKey: ['order-milestones', orderId] })
   }
   // 交期变更（方案 :105）：入口在「跟单节点」页，确认后才重排
+  // 保存节点范围独立于交期预览：没有交期日期时也能先告诉系统“这单不做样品”。
+  const saveScopeMutation = useMutation({
+    mutationFn: () => updateOrderMilestoneScope(orderId, scheduleForm.included_nodes),
+    onSuccess: (data) => {
+      Toast.success('节点范围已保存')
+      // 后端会把已发生/已跳过节点强制并回范围；表单以后端返回为准，
+      // 避免这些历史节点因为一次保存从当前表里被前端自己藏掉。
+      setScheduleForm((form) => ({ ...form, included_nodes: data.nodes }))
+      setSchedulePreview(null)
+      void queryClient.invalidateQueries({ queryKey: ['order', orderId] })
+      milestonesRefresh()
+    },
+    onError: (error: Error) => Toast.error(error.message),
+  })
   const scheduleChangesQuery = useQuery({
     queryKey: ['order-schedule-changes', orderId],
     queryFn: () => listScheduleChanges(orderId),
@@ -579,16 +616,12 @@ export default function OrderDetailPage() {
   // 节点责任人按需搜索（姓名 / 登录账号），不再只取前 100 个用户：
   // 人员多时，第 101 位以后的人既不进下拉、也反查不到姓名。
   const schedulePreviewMutation = useMutation({
-    mutationFn: () => previewScheduleChange(orderId, scheduleForm),
+    mutationFn: () => previewScheduleChange(orderId, scheduleRequest()),
     onSuccess: (data) => setSchedulePreview(data),
     onError: (error: Error) => Toast.error(error.message),
   })
   const createScheduleMutation = useMutation({
-    mutationFn: () =>
-      createScheduleChange(orderId, {
-        ...scheduleForm,
-        reason: scheduleForm.reason || null,
-      }),
+    mutationFn: () => createScheduleChange(orderId, scheduleRequest()),
     onSuccess: () => {
       Toast.success('已生成交期变更单，确认后才重排计划')
       setScheduleVisible(false)
@@ -1235,6 +1268,12 @@ export default function OrderDetailPage() {
   const erpUnavailable = erpReadiness.data?.configured === false
   const erpUnavailableHint = '当前还未接入 ERP/MES。请联系管理员确认接入状态。'
 
+  // 节点范围是否被改过：保存按钮只在有变化时可用；已发生节点由后端强制保留。
+  const orderScopeKeys = scheduleScopeFromOffsets(order?.plan_offsets)
+  const scheduleScopeDirty =
+    orderScopeKeys.length !== scheduleForm.included_nodes.length
+    || orderScopeKeys.some((key) => !scheduleForm.included_nodes.includes(key))
+
   // 同步失败前先说明缺接入还是缺单号，按钮使用同一个判据。
   const statusSyncReasons = erpUnavailable
     ? [erpUnavailableHint]
@@ -1256,10 +1295,11 @@ export default function OrderDetailPage() {
     SCHEDULE_NODE_DEFS.find((node) => node.key === key)?.label ?? fallback ?? key
 
   const planOffsetLabels: Record<string, string> = { contract: '签订合同', deposit: '付定金', pre_sample_sent: '样品寄出', pre_sample_confirmed: '客户确认样品', first_shipment: '首批发货', payment: '收款' }
+  const selectedOffsetEntries = scheduleForm.included_nodes.map((key) => [key, scheduleForm.plan_offsets[key]] as const)
   const scheduleBlocked = [
-    { ok: Boolean(scheduleForm.new_delivery_date), reason: '请先填「客户要求日期」，这是倒排 6 个节点的基准。' },
+    { ok: Boolean(scheduleForm.new_delivery_date), reason: '请先填「客户要求日期」，这是倒排已勾选节点的基准。' },
     { ok: scheduleForm.delivery_kind !== 'arrival' || Number.isFinite(scheduleForm.transit_days), reason: '请填「预计运输天数」（客户要求的是到货日，必须知道路上几天）。' },
-    { ok: Object.values(scheduleForm.plan_offsets).every((v) => Number.isFinite(v)), reason: '下面这些「提前天数」不能空着：' + Object.entries(scheduleForm.plan_offsets).filter(([, v]) => !Number.isFinite(v)).map(([key]) => planOffsetLabels[key] ?? key).join('、') + '（可以填 0，但不能空）。' },
+    { ok: selectedOffsetEntries.every(([, v]) => Number.isFinite(v)), reason: '下面这些「提前天数」不能空着：' + selectedOffsetEntries.filter(([, v]) => !Number.isFinite(v)).map(([key]) => planOffsetLabels[key] ?? key).join('、') + '（可以填 0，但不能空）。' },
   ]
   const scheduleBlockedReasons = blockedReasons(scheduleBlocked)
   // 不再要求用户先点一个独立的「预览受影响面」：点「提交待确认计划」时
@@ -1271,7 +1311,7 @@ export default function OrderDetailPage() {
       ? '预览已生成，确认影响面后点「确认提交」。'
       : '点「提交待确认计划」会先算出影响面；确认无误后再提交。'
 
-  // 交期倒排的“实时算账”视图：六个节点始终显示，每个数字旁边直接出日期。
+  // 交期倒排的“实时算账”视图：只显示本单勾选的节点，每个数字旁边直接出日期。
   // 这样用户不用先点预览、再对照一张只有“受影响节点”的表格去猜 36 天是什么。
   const scheduleBaseDate = scheduleForm.new_delivery_date
     ? scheduleForm.delivery_kind === 'arrival'
@@ -1282,7 +1322,9 @@ export default function OrderDetailPage() {
     : null
   const milestoneByNode = new Map((milestonesQuery.data ?? []).map((row) => [row.node, row]))
   const previewNodeByNode = new Map((schedulePreview?.nodes ?? []).map((row) => [row.node, row]))
-  const scheduleRows = SCHEDULE_NODE_DEFS.map(({ key, label }) => {
+  const scheduleRows = SCHEDULE_NODE_DEFS.filter(
+    ({ key }) => key === 'first_shipment' || scheduleForm.included_nodes.includes(key),
+  ).map(({ key, label }) => {
     const existing = milestoneByNode.get(key)
     const current = existing?.planned_date ?? null
     const offset = scheduleForm.plan_offsets[key]
@@ -1320,7 +1362,7 @@ export default function OrderDetailPage() {
     ? schedulePreview.nodes.length
     : scheduleRows.filter((row) => row.state === 'new' || row.state === 'change').length
   const extraPreviewNodes = (schedulePreview?.nodes ?? []).filter(
-    (node) => !SCHEDULE_NODE_DEFS.some((def) => def.key === node.node),
+    (node) => !scheduleRows.some((row) => row.key === node.node),
   )
   const shiftCopy = !schedulePreview
     ? null
@@ -2679,10 +2721,18 @@ export default function OrderDetailPage() {
                     theme="outline"
                     style={{ marginLeft: 8 }}
                     onClick={() => {
+                      // 已发生/已跳过的节点不能被“取消勾选”抹掉：它们是历史事实，
+                      // 打开弹窗时先并回范围，后端保存时也会再强制并一次。
+                      const configured = scheduleScopeFromOffsets(order?.plan_offsets)
+                      const locked = (milestonesQuery.data ?? [])
+                        .filter((row) => ALL_SCHEDULE_NODE_KEYS.includes(row.node)
+                          && (Boolean(row.actual_date) || row.status === 'skipped'))
+                        .map((row) => row.node)
                       setScheduleForm({
                         new_delivery_date: order?.delivery_date ?? '', reason: '',
                         delivery_kind: order.delivery_kind ?? 'shipping', transit_days: order.transit_days ?? 0,
-                        plan_offsets: order.plan_offsets ?? { ...DEFAULT_PLAN_OFFSETS },
+                        plan_offsets: { ...DEFAULT_PLAN_OFFSETS, ...(order?.plan_offsets ?? {}) },
+                        included_nodes: Array.from(new Set([...configured, ...locked])),
                       })
                       setSchedulePreview(null)
                       setScheduleVisible(true)
@@ -3362,8 +3412,8 @@ export default function OrderDetailPage() {
               </div>
               <p>
                 {hasExistingPlan
-                  ? '这单已有节点计划。下面按客户新日期重算 6 个节点，先看影响面，提交后还要责任人确认才生效。'
-                  : '这单还没有节点计划。下面按客户要求日期倒排 6 个节点，提交后由责任人确认，不会直接改对客承诺。'}
+                  ? '这单已有节点计划。下面按客户新日期重算已勾选节点，先看影响面，提交后还要责任人确认才生效。'
+                  : '这单还没有节点计划。下面按客户要求日期倒排已勾选节点，提交后由责任人确认，不会直接改对客承诺。'}
               </p>
             </div>
             <span className={`order-plan-mode ${hasExistingPlan ? 'is-edit' : 'is-new'}`}>
@@ -3429,6 +3479,60 @@ export default function OrderDetailPage() {
                 />
               </div>
             )}
+          </div>
+
+          <div className="order-plan-scope">
+            <div className="order-plan-section-head">
+              <div>
+                <strong>适用节点</strong>
+                <span>不勾选的不显示、不参与倒排和提醒；已发生/已跳过的节点会保留。</span>
+              </div>
+              <Button
+                size="small"
+                theme="borderless"
+                loading={saveScopeMutation.isPending}
+                disabled={!scheduleScopeDirty || schedulePreviewMutation.isPending || createScheduleMutation.isPending}
+                onClick={() => saveScopeMutation.mutate()}
+              >
+                保存节点选择
+              </Button>
+            </div>
+            <div className="order-plan-scope-options">
+              {SCHEDULE_NODE_DEFS.map(({ key, label }) => {
+                const existing = milestoneByNode.get(key)
+                const locked = Boolean(existing?.actual_date) || existing?.status === 'skipped'
+                const required = key === 'first_shipment'
+                const checked = required || locked || scheduleForm.included_nodes.includes(key)
+                const suffix = required
+                  ? '（必选）'
+                  : existing?.actual_date
+                    ? '（已发生）'
+                    : existing?.status === 'skipped'
+                      ? '（已跳过）'
+                      : ''
+                return (
+                  <Checkbox
+                    key={key}
+                    checked={checked}
+                    disabled={required || locked || saveScopeMutation.isPending
+                      || schedulePreviewMutation.isPending || createScheduleMutation.isPending}
+                    onChange={(event) => {
+                      const next = Boolean(event.target.checked)
+                      setScheduleForm((form) => ({
+                        ...form,
+                        included_nodes: next
+                          ? Array.from(new Set([...form.included_nodes, key]))
+                          : form.included_nodes.filter((item) => item !== key),
+                      }))
+                      // 范围变化会让旧影响面失真，必须重新预览。
+                      setSchedulePreview(null)
+                    }}
+                  >
+                    {label}{suffix}
+                  </Checkbox>
+                )
+              })}
+            </div>
           </div>
 
           <div className="order-plan-section-head">
