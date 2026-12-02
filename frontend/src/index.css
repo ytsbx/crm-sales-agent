@@ -10645,3 +10645,105 @@ table:not(.semi-table) td.cell-right {
     transform: none !important;
   }
 }
+
+/* ============================================================
+   报价总额组成浮层（2026-12-02）
+   ------------------------------------------------------------
+   页头只展示一个总数；「组成」按钮把后端 summary 的四个分项摊开，
+   让报价总额从「一个数」变成「能解释的数」。
+   ============================================================ */
+.qhk-label-with-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.qhk-breakdown-trigger {
+  appearance: none;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 0 6px;
+  background: var(--crm-primary-soft);
+  color: var(--crm-primary);
+  font: inherit;
+  font-size: 10px;
+  line-height: 16px;
+  letter-spacing: 0;
+  cursor: pointer;
+  transition:
+    background-color var(--crm-dur-fast) var(--crm-ease),
+    color var(--crm-dur-fast) var(--crm-ease),
+    border-color var(--crm-dur-fast) var(--crm-ease),
+    transform var(--crm-dur-fast) var(--crm-ease);
+}
+.qhk-breakdown-trigger:hover {
+  background: var(--crm-primary);
+  border-color: var(--crm-primary);
+  color: #fff;
+  transform: translateY(-1px);
+}
+.qhk-breakdown-trigger:focus-visible {
+  outline: 2px solid var(--crm-primary);
+  outline-offset: 2px;
+}
+.quote-total-breakdown {
+  width: 252px;
+  padding: 13px 15px 12px;
+  color: var(--crm-text-2);
+  font-size: 12.5px;
+}
+.qtb-title {
+  margin-bottom: 7px;
+  color: var(--crm-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+.qtb-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 18px;
+  padding: 3px 0;
+}
+.qtb-row > span:first-child {
+  color: var(--crm-text-3);
+}
+.qtb-row > span:last-child {
+  color: var(--crm-text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.qtb-discount > span:last-child {
+  color: var(--crm-warning);
+}
+.qtb-total {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 18px;
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--crm-border);
+  color: var(--crm-text);
+  font-weight: 600;
+}
+.qtb-total > span:last-child {
+  color: var(--crm-primary);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.qtb-note {
+  margin-top: 7px;
+  color: var(--crm-text-3);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .qhk-breakdown-trigger {
+    transition: none !important;
+  }
+  .qhk-breakdown-trigger:hover {
+    transform: none !important;
+  }
+}

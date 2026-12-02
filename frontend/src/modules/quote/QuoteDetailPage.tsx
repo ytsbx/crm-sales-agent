@@ -29,7 +29,7 @@ import ReceivablePlanPicker, {
   toPlanPayload,
   type ReceivablePlanRow,
 } from '../../shared/components/ReceivablePlanPicker'
-import { Button, Collapse, Dropdown, Input, Modal, Popconfirm, Select, Table, Tag, TextArea, Toast } from '@douyinfe/semi-ui'
+import { Button, Collapse, Dropdown, Input, Modal, Popover, Popconfirm, Select, Table, Tag, TextArea, Toast } from '@douyinfe/semi-ui'
 
 import {
   linkMasterData,
@@ -886,6 +886,41 @@ export default function QuoteDetailPage() {
   }
   const cny = (value: number | string) => formatMoney(toTwoDecimals(value), 'CNY')
 
+  /**
+   * 页头「报价总额」的组成浮层。
+   *
+   * 页头只放得下一个总数，但客户和老板最先问的往往是「这一千一是怎么来的」。
+   * 这里不重复计算，只把后端 summary 的四个分项按同一份口径摊开：
+   * 产品货款 + 客户承担运费 + 其他费用 + 优惠（负数）= 报价总额。
+   * 下方「金额汇总」仍是完整明细；这个浮层负责让页头的数字可解释。
+   */
+  const quoteTotalBreakdown = (
+    <div className="quote-total-breakdown">
+      <div className="qtb-title">报价总额组成</div>
+      <div className="qtb-row">
+        <span>产品货款</span>
+        <span>{cny(detail.summary?.goods_amount_exact ?? summary.goods_amount)}</span>
+      </div>
+      <div className="qtb-row">
+        <span>客户承担运费</span>
+        <span>{cny(detail.summary?.logistics_amount_exact ?? summary.logistics_amount)}</span>
+      </div>
+      <div className="qtb-row">
+        <span>其他费用</span>
+        <span>{cny(detail.summary?.other_charge_amount_exact ?? summary.other_charge_amount)}</span>
+      </div>
+      <div className="qtb-row qtb-discount">
+        <span>优惠</span>
+        <span>{cny(detail.summary?.discount_amount_exact ?? summary.discount_amount)}</span>
+      </div>
+      <div className="qtb-total">
+        <span>报价总额</span>
+        <span>{cny(version.total_amount_exact ?? summary.total_amount)}</span>
+      </div>
+      <div className="qtb-note">分项均已含在总额里，仅拆分展示，不重复相加。</div>
+    </div>
+  )
+
   /** 运费未确认的人话原因（后端给）；有值就要一直显示 */
   const freightUnconfirmed = detail.freight_unconfirmed_reason ?? null
 
@@ -1119,7 +1154,23 @@ export default function QuoteDetailPage() {
           <div className="quote-head-aside">
             <div className="quote-head-kpi">
               <div className="qhk-item">
-                <span className="qhk-label">报价总额</span>
+                <span className="qhk-label qhk-label-with-action">
+                  报价总额
+                  <Popover
+                    trigger="hover"
+                    position="bottomRight"
+                    showArrow
+                    content={quoteTotalBreakdown}
+                  >
+                    <button
+                      type="button"
+                      className="qhk-breakdown-trigger"
+                      aria-label="查看报价总额组成"
+                    >
+                      组成
+                    </button>
+                  </Popover>
+                </span>
                 <span className="qhk-value">
                   {formatMoney(version?.total_amount_exact ?? version?.total_amount ?? 0, 'CNY')}
                 </span>
