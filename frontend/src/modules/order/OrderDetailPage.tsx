@@ -1981,6 +1981,35 @@ export default function OrderDetailPage() {
       : []),
   ]
 
+  // 页签角标只报“数量”，不抢主标题；加载完成前不占位，避免先闪一个 0。
+  const tabCounts: Record<string, number | undefined> = {
+    items: itemsQuery.data?.length,
+    shipments: shipmentsQuery.data?.batches?.length,
+    returns: returnsQuery.data?.length,
+    receivables: receivablesQuery.data?.length,
+    payments: paymentsQuery.data?.length,
+  }
+  const hasOverdueReceivable = Boolean(
+    receivablesQuery.data?.some((plan) => plan.status === 'overdue'),
+  )
+  const orderTabList = TABS.map(({ tab, itemKey }) => {
+    const count = tabCounts[itemKey]
+    return {
+      itemKey,
+      tab: (
+        <span className="order-tab-label">
+          <span>{tab}</span>
+          {count !== undefined && (
+            <span className={`order-tab-count${count === 0 ? ' is-zero' : ''}`}>{count}</span>
+          )}
+          {itemKey === 'receivables' && hasOverdueReceivable && (
+            <span className="order-tab-alert" title="有逾期应收" />
+          )}
+        </span>
+      ),
+    }
+  })
+
   return (
     <div className="page-container">
       <ConfirmRequiredModal
@@ -2272,11 +2301,11 @@ export default function OrderDetailPage() {
       </DetailHeader>
 
       <SectionCard>
-        <div ref={orderTabsRef} tabIndex={-1}>
-          <Tabs type="line" activeKey={activeKey} onChange={setActiveKey} tabList={TABS} />
+        <div ref={orderTabsRef} tabIndex={-1} className="order-detail-tabs">
+          <Tabs type="line" activeKey={activeKey} onChange={setActiveKey} tabList={orderTabList} />
         </div>
 
-        <div style={{ marginTop: 16 }}>
+        <div style={{ marginTop: 18 }}>
           {activeKey === 'items' && (
             <Table<OrderItem>
               columns={itemColumns}
