@@ -43,7 +43,7 @@ ACCENT = colors.HexColor("#2F5D8A")
 #: 出图程序版本（第八批 §8.10）。改渲染逻辑时**必须**动这个字符串：
 #: 它落进 `biz_docs.renderer_version`，用来解释"同一份快照为什么两次出图不同"。
 #: 旧原件不会因此改变——它存的是字节，不是"再渲染一遍的承诺"。
-RENDERER_VERSION = "bizdoc-pdf/2"
+RENDERER_VERSION = "bizdoc-pdf/3"
 
 
 def _register_font() -> None:
@@ -212,6 +212,17 @@ def _list_line(value: Any) -> str:
     return _LIST_PREFIX.sub(r"\1. ", line, count=1)
 
 
+_ORDER_DRAFT_TITLE_SUFFIX = re.compile(r"[-—]?\s*编号\s*\d+\s*$")
+
+
+def _display_title(data: dict[str, Any]) -> str:
+    """订单草稿需求单的纸面标题去掉内部「编号 13」；其他单据原样。"""
+    title = _text(data.get("title")).strip()
+    if data.get("is_order_draft"):
+        title = _ORDER_DRAFT_TITLE_SUFFIX.sub("", title).rstrip("-— ")
+    return title or "订单草稿需求单"
+
+
 def _part_spec(row: dict[str, Any]) -> str:
     """明细行的「车间依据」：材质 / 工艺 / 图纸版本，拼成一格。
 
@@ -276,35 +287,43 @@ def _items_table(rows: list[list[str]], headers: list[str], widths: list[float])
 
 
 def _meta_table(rows: list[list[str]]) -> Table:
-    """单据抬头：四列两对「标签 / 值」，不要重复的「项目 / 内容」表头。"""
+    """单据抬头：支持四列两对「标签 / 值」或两列单行。
+
+    订单草稿需求单不需要内部编号/版本/模板号，抬头只剩客户、联系人、日期，
+    用两列表更干净；其他单据仍用四列两对。
+    """
     style = _styles()
+    two_col = bool(rows) and len(rows[0]) == 2
     body = []
-    for row in rows:
-        body.append(
-            [
-                _p(row[0], style["meta_label"]),
-                _p(row[1], style["meta_value"]),
-                _p(row[2], style["meta_label"]),
-                _p(row[3], style["meta_value"]),
-            ]
-        )
-    table = Table(body, colWidths=[27 * mm, 60 * mm, 27 * mm, 60 * mm], hAlign="LEFT")
-    table.setStyle(
-        TableStyle(
-            [
-                ("FONTNAME", (0, 0), (-1, -1), CN_FONT),
-                ("FONTSIZE", (0, 0), (-1, -1), 9),
-                ("BACKGROUND", (0, 0), (0, -1), LABEL_BG),
-                ("BACKGROUND", (2, 0), (2, -1), LABEL_BG),
-                ("GRID", (0, 0), (-1, -1), 0.4, BORDER),
-                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                ("LEFTPADDING", (0, 0), (-1, -1), 7),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 7),
-                ("TOPPADDING", (0, 0), (-1, -1), 6),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
-            ]
-        )
-    )
+    if two_col:
+        for label, value in rows:
+            body.append([_p(label, style["meta_label"]), _p(value, style["meta_value"])])
+    else:
+        for row in rows:
+            body.append(
+                [
+                    _p(row[0], style["meta_label"]),
+                    _p(row[1], style["meta_value"]),
+                    _p(row[2], style["meta_label"]),
+                    _p(row[3], style["meta_value"]),
+                ]
+            )
+    widths = [30 * mm, 144 * mm] if two_col else [27 * mm, 60 * mm, 27 * mm, 60 * mm]
+    table = Table(body, colWidths=widths, hAlign="LEFT")
+    rules = [
+        ("FONTNAME", (0, 0), (-1, -1), CN_FONT),
+        ("FONTSIZE", (0, 0), (-1, -1), 9),
+        ("BACKGROUND", (0, 0), (0, -1), LABEL_BG),
+        ("GRID", (0, 0), (-1, -1), 0.4, BORDER),
+        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+        ("LEFTPADDING", (0, 0), (-1, -1), 7),
+        ("RIGHTPADDING", (0, 0), (-1, -1), 7),
+        ("TOPPADDING", (0, 0), (-1, -1), 6),
+        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
+    ]
+    if not two_col:
+        rules.append(("BACKGROUND", (2, 0), (2, -1), LABEL_BG))
+    table.setStyle(TableStyle(rules))
     return table
 
 
@@ -378,6 +397,9 @@ def render_biz_doc_pdf(data: dict[str, Any]) -> bytes:
     """
     _register_font()
     style = _styles()
+    # `doc_pdf_data` 新增标记之前生成的历史快照没有 `is_order_draft`，
+    # 用标题兜底：草稿需求单的标题固定以「订单草稿需求单」开头。
+    is_order_draft = bool(data.get("is_order_draft")) or _text(data.get("title")).startswith("订单草稿需求单")
     buffer = BytesIO()
     doc = SimpleDocTemplate(
         buffer,
@@ -388,14 +410,16 @@ def render_biz_doc_pdf(data: dict[str, Any]) -> bytes:
         rightMargin=18 * mm - 6,
         topMargin=16 * mm - 6,
         bottomMargin=18 * mm - 6,
-        title=_text(data.get("title")),
+        title=_display_title(data),
     )
 
     flow: list[Any] = []
-    company = _text(data.get("company_name")) or "本公司"
-    flow.append(Paragraph(_inline(company), style["brand"]))
-    flow.append(Spacer(1, 2))
-    flow.append(Paragraph(_inline(data.get("title")), style["title"]))
+    company = _text(data.get("company_name")).strip()
+    # 草稿需求单的公司名为空时不再印占位的「本公司」；生产环境配了公司名才显示。
+    if company or not is_order_draft:
+        flow.append(Paragraph(_inline(company or "本公司"), style["brand"]))
+        flow.append(Spacer(1, 2))
+    flow.append(Paragraph(_inline(_display_title(data)), style["title"]))
     flow.append(
         HRFlowable(
             width=CONTENT_WIDTH,
@@ -432,22 +456,31 @@ def render_biz_doc_pdf(data: dict[str, Any]) -> bytes:
         flow.append(_notice_table(notices))
         flow.append(Spacer(1, 8))
 
-    meta_rows = [
-        ["单据编号", _text(data.get("doc_no")), "单据版本", f"V{_text(data.get('version'))}"],
-        ["生成日期", _text(data.get("created_date")), "单据状态", _text(data.get("status_label"))],
-        ["客户", _text(data.get("customer_name")) or "-", "联系人", _text(data.get("contact_name")) or "-"],
-    ]
-    source = data.get("source") or {}
-    if source.get("no"):
-        meta_rows.append(
-            [
-                "来源单据",
-                f"{_text(source.get('label'))} {_text(source.get('no'))}"
-                + (f"（第 {source['version']} 版）" if source.get("version") else ""),
-                "模板版本",
-                f"V{_text(data.get('template_version'))}",
-            ]
-        )
+    if is_order_draft:
+        # 订单草稿需求单不印内部编号、版本、模板号和来源报价号，只留核对需要的
+        # 客户、联系人、生成日期；内部编号仍完整保存在数据库和下载文件名里。
+        meta_rows = [["客户", _text(data.get("customer_name")) or "-"]]
+        contact = _text(data.get("contact_name")).strip()
+        if contact:
+            meta_rows.append(["联系人", contact])
+        meta_rows.append(["生成日期", _text(data.get("created_date"))])
+    else:
+        meta_rows = [
+            ["单据编号", _text(data.get("doc_no")), "单据版本", f"V{_text(data.get('version'))}"],
+            ["生成日期", _text(data.get("created_date")), "单据状态", _text(data.get("status_label"))],
+            ["客户", _text(data.get("customer_name")) or "-", "联系人", _text(data.get("contact_name")) or "-"],
+        ]
+        source = data.get("source") or {}
+        if source.get("no"):
+            meta_rows.append(
+                [
+                    "来源单据",
+                    f"{_text(source.get('label'))} {_text(source.get('no'))}"
+                    + (f"（第 {source['version']} 版）" if source.get("version") else ""),
+                    "模板版本",
+                    f"V{_text(data.get('template_version'))}",
+                ]
+            )
     flow.append(_meta_table(meta_rows))
 
     items = data.get("items") or []
@@ -504,16 +537,22 @@ def render_biz_doc_pdf(data: dict[str, Any]) -> bytes:
         )
 
     section_rows: list[tuple[str, str]] = []
+    # 草稿需求单不印币种和「草稿修订」这种内部计数；其余交付/付款条款保留。
+    hidden_labels = {"币种", "草稿修订"} if is_order_draft else set()
     for section in data.get("sections") or []:
+        label = _text(section.get("label"))
         value = _text(section.get("value")).strip()
-        if not value:
+        if not value or label in hidden_labels:
             continue
+        if is_order_draft and label == "单据性质":
+            # 标题已经写了「订单草稿需求单」，正文不再重复「订单草稿」四个字。
+            value = value.removeprefix("订单草稿，")
         # label 也必须转义（2026-10-14 审查修）：reportlab 的 Paragraph 按 XML
         # 解析，而 label 里可能拼了样品明细的自由文本（String(200)、无字符过滤）；
         # 含 </b>/<b> 这类标签形状的串会让渲染抛 ValueError，生成接口 500。
-        section_rows.append((_text(section.get("label")), value))
+        section_rows.append((label, value))
     if section_rows:
-        flow.append(Paragraph("单据信息", style["section"]))
+        flow.append(Paragraph("订单信息" if is_order_draft else "单据信息", style["section"]))
         flow.append(_section_table(section_rows))
 
     body = _text(data.get("body")).strip()
@@ -523,37 +562,39 @@ def render_biz_doc_pdf(data: dict[str, Any]) -> bytes:
             if line.strip():
                 flow.append(Paragraph(_inline(_list_line(line)), style["list"]))
 
-    # 页脚和正文之间用细分隔线收口；SHA 仍然保留，但不再像正文。
-    flow.append(Spacer(1, 18))
-    flow.append(HRFlowable(width=CONTENT_WIDTH, thickness=0.5, color=BORDER, spaceAfter=5))
-    flow.append(
-        Paragraph(
-            f"内容校验值（SHA-256，按本文的快照与模板版本计算）："
-            f"{_inline(data.get('content_sha256'))}",
-            style["footer"],
-        )
-    )
-    flow.append(
-        Paragraph(
-            "本文件由系统按生成时的快照出图；之后改动业务资料不会改变本文内容，"
-            "需要更新请重新生成一份（旧文件保留）。",
-            style["footer"],
-        )
-    )
-    # 按版本冻结时确实没记录的栏位（历史文件）：在纸面上说明"这些不是当时的空白，
-    # 是系统没留存"，免得客户以为业务当时就是这么定的
-    gaps = (data.get("frozen") or {}).get("gaps") or []
-    if gaps:
+    # 页脚：普通单据保留校验值与存档说明；订单草稿需求单是给核对/车间看的，
+    # 不再印 SHA 和系统说明，只留页码（由 onPage 绘制）。
+    if not is_order_draft:
+        flow.append(Spacer(1, 18))
+        flow.append(HRFlowable(width=CONTENT_WIDTH, thickness=0.5, color=BORDER, spaceAfter=5))
         flow.append(
             Paragraph(
-                "未留存项（生成时未记录，待核实）："
-                + "；".join(
-                    f"{_inline(gap.get('label'))}（{_inline(gap.get('display'))}）"
-                    for gap in gaps[:8]
-                ),
+                f"内容校验值（SHA-256，按本文的快照与模板版本计算）："
+                f"{_inline(data.get('content_sha256'))}",
                 style["footer"],
             )
         )
+        flow.append(
+            Paragraph(
+                "本文件由系统按生成时的快照出图；之后改动业务资料不会改变本文内容，"
+                "需要更新请重新生成一份（旧文件保留）。",
+                style["footer"],
+            )
+        )
+        # 按版本冻结时确实没记录的栏位（历史文件）：在纸面上说明"这些不是当时的空白，
+        # 是系统没留存"，免得客户以为业务当时就是这么定的
+        gaps = (data.get("frozen") or {}).get("gaps") or []
+        if gaps:
+            flow.append(
+                Paragraph(
+                    "未留存项（生成时未记录，待核实）："
+                    + "；".join(
+                        f"{_inline(gap.get('label'))}（{_inline(gap.get('display'))}）"
+                        for gap in gaps[:8]
+                    ),
+                    style["footer"],
+                )
+            )
 
     doc.build(flow, onFirstPage=_draw_page_number, onLaterPages=_draw_page_number)
     return buffer.getvalue()
