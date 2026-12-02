@@ -710,7 +710,7 @@ async def create_schedule_change(
     )
     await session.commit()
     return ok(
-        schedule_svc.serialize_change(row),
+        schedule_svc.serialize_change(row, names={user.id: user.name}),
         "已生成交期变更单，待责任人确认后才重排计划",
     )
 
@@ -735,7 +735,17 @@ async def list_schedule_changes(
             )
         ).scalars().all()
     )
-    return ok([schedule_svc.serialize_change(r) for r in rows])
+    # 交期记录要显示"谁确认的"，不能把用户表主键直接端给前端。
+    user_ids = {r.owner_id for r in rows if r.owner_id} | {
+        r.confirmed_by for r in rows if r.confirmed_by
+    }
+    names: dict[int, str] = {}
+    if user_ids:
+        name_rows = await session.execute(
+            select(User.id, User.name).where(User.id.in_(user_ids))
+        )
+        names = dict(name_rows.all())
+    return ok([schedule_svc.serialize_change(r, names=names) for r in rows])
 
 
 @router.post("/orders/{order_id}/schedule-changes/{change_id}/confirm")
@@ -805,7 +815,10 @@ async def confirm_schedule_change(
     )
     await session.commit()
     await notification_service.dispatch_after_commit(session)
-    return ok(schedule_svc.serialize_change(row), "已确认，节点与批次计划日已重排")
+    return ok(
+        schedule_svc.serialize_change(row, names={user.id: user.name}),
+        "已确认，节点与批次计划日已重排",
+    )
 
 
 @router.post("/orders/{order_id}/schedule-changes/{change_id}/cancel")
@@ -845,7 +858,10 @@ async def cancel_schedule_change(
         ip=client_ip(request),
     )
     await session.commit()
-    return ok(schedule_svc.serialize_change(row), "已作废，该订单可以重新发起交期变更")
+    return ok(
+        schedule_svc.serialize_change(row, names={user.id: user.name}),
+        "已作废，该订单可以重新发起交期变更",
+    )
 
 
 @router.post("/orders/{order_id}/milestones/replan")
