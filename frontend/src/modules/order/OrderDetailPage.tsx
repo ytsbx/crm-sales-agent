@@ -448,7 +448,7 @@ export default function OrderDetailPage() {
   const [paymentRetryRequired, setPaymentRetryRequired] = useState(false)
   // 跟单里程碑（模块⑤）：编辑弹窗状态
   const [milestoneEdit, setMilestoneEdit] = useState<OrderMilestoneRow | null>(null)
-  //: 交期变更弹窗（方案 :105）：先预览受影响面，再生成变更单
+  //: 交期变更弹窗（方案 :105）：提交时先预览受影响面，确认后再生成变更单
   const [scheduleVisible, setScheduleVisible] = useState(false)
   const [scheduleForm, setScheduleForm] = useState({
     new_delivery_date: '', reason: '', delivery_kind: 'shipping' as 'shipping' | 'arrival', transit_days: 0,
@@ -462,7 +462,7 @@ export default function OrderDetailPage() {
     /** 旧交期没有可换算的发货日时，这几批要人工改计划日（系统不猜） */
     batches_to_confirm?: { batch_id: number; batch_no: number; planned_date: string }[]
   } | null>(null)
-  // 预览结果在六行节点下面；点完页脚的「预览受影响面」如果不滚过去，
+  // 预览结果在六行节点下面；点页脚的「提交待确认计划」后如果不滚过去，
   // 用户会觉得“点了没反应”。这里只滚弹窗内部，不动整页。
   const schedulePreviewRef = useRef<HTMLDivElement | null>(null)
   useEffect(() => {
@@ -597,6 +597,15 @@ export default function OrderDetailPage() {
     },
     onError: (error: Error) => Toast.error(error.message),
   })
+  // 一个按钮承担两步：还没有预览时先算影响面，预览出现后再点才真正提交。
+  // 放在 mutation 后面是为了拿到最新的 schedulePreview，而不是闭包里初值。
+  const submitSchedulePlan = () => {
+    if (!schedulePreview) {
+      schedulePreviewMutation.mutate()
+      return
+    }
+    createScheduleMutation.mutate()
+  }
   const confirmScheduleMutation = useMutation({
     mutationFn: (changeId: number) => confirmScheduleChange(orderId, changeId),
     onSuccess: () => {
@@ -1234,7 +1243,7 @@ export default function OrderDetailPage() {
     : ['要先有 ERP/MES 单号：点「推送 ERP/MES」等对方回单号']
 
   /**
-   * 「交期与跟单计划」里「预览受影响面」的受阻原因。
+   * 「交期与跟单计划」里「提交待确认计划」的受阻原因。
    *
    * 与「从来源建立订单草稿」完全同型：7 个数字框（运输天数 + 6 个节点提前天数）
    * 只要有一个被清空就变成 NaN → 按钮直接灰掉，而**不说是哪一个**；客户要求日期
@@ -1249,21 +1258,14 @@ export default function OrderDetailPage() {
     { ok: Object.values(scheduleForm.plan_offsets).every((v) => Number.isFinite(v)), reason: '下面这些「提前天数」不能空着：' + Object.entries(scheduleForm.plan_offsets).filter(([, v]) => !Number.isFinite(v)).map(([key]) => planOffsetLabels[key] ?? key).join('、') + '（可以填 0，但不能空）。' },
   ]
   const scheduleBlockedReasons = blockedReasons(scheduleBlocked)
-  // ⚠️ 「提交待确认计划」的禁用**不是"填错了"**，而是"还没走完上一步"：
-  // 提交前必须先生成预览（`disabled={!schedulePreview}`），否则用户只看到一个
-  // 灰按钮、不知道卡在哪（主人 2026-10-13 就是卡在这里："不知道怎么进行下去"）。
-  // 所以这条与 `scheduleBlocked` 分开写 —— 两者的"下一步该做什么"完全不同：
-  // 一个是"把表填完整"，一个是"先点旁边的预览"。
-  const submitBlockedReasons = schedulePreview
-    ? []
-    : ['顺序要求：先点上一步的「预览受影响面」，看到影响面之后才能提交。']
-  // footer 只留一句“现在该做什么”。按钮自己的灰字提示会挤在按钮下面，
-  // 三个按钮横排时把页脚撑成两行，反而看不出主次。
+  // 不再要求用户先点一个独立的「预览受影响面」：点「提交待确认计划」时
+  // 第一次只做预览，预览出现后同一个按钮变成「确认提交」，第二次才落库。
+  // 这样按钮只有一个，且不会跳过影响面直接提交。
   const scheduleFooterHint = scheduleBlockedReasons.length > 0
-    ? `还不能预览：${scheduleBlockedReasons[0]}`
-    : submitBlockedReasons.length > 0
-      ? '表格填完了。第 1 步先点「预览受影响面」，看到影响面后第 2 步才能提交。'
-      : '预览已生成，确认影响面后再提交。'
+    ? `还不能继续：${scheduleBlockedReasons[0]}`
+    : schedulePreview
+      ? '预览已生成，确认影响面后点「确认提交」。'
+      : '点「提交待确认计划」会先算出影响面；确认无误后再提交。'
 
   // 交期倒排的“实时算账”视图：六个节点始终显示，每个数字旁边直接出日期。
   // 这样用户不用先点预览、再对照一张只有“受影响节点”的表格去猜 36 天是什么。
@@ -3335,23 +3337,14 @@ export default function OrderDetailPage() {
             <div className="order-plan-footer-actions">
               <Button onClick={() => setScheduleVisible(false)}>取消</Button>
               <GuardedButton
-                loading={schedulePreviewMutation.isPending}
+                theme="solid"
+                loading={schedulePreviewMutation.isPending || createScheduleMutation.isPending}
                 disabled={scheduleBlockedReasons.length > 0}
                 blockedReasons={scheduleBlockedReasons}
-                action="预览受影响面"
-                onClick={() => schedulePreviewMutation.mutate()}
+                action={schedulePreview ? '确认提交' : '提交待确认计划'}
+                onClick={submitSchedulePlan}
               >
-                {schedulePreview ? '刷新预览' : '预览受影响面'}
-              </GuardedButton>
-              <GuardedButton
-                theme="solid"
-                loading={createScheduleMutation.isPending}
-                disabled={submitBlockedReasons.length > 0}
-                blockedReasons={submitBlockedReasons}
-                action="提交待确认计划"
-                onClick={() => createScheduleMutation.mutate()}
-              >
-                提交待确认计划
+                {schedulePreview ? '确认提交' : '提交待确认计划'}
               </GuardedButton>
             </div>
           </div>
@@ -3521,7 +3514,7 @@ export default function OrderDetailPage() {
             <div className="order-plan-preview-head">
               <div>
                 <strong>影响预览</strong>
-                <span>{schedulePreview ? '只列会变化的节点和批次' : '改完参数后点「预览受影响面」'}</span>
+                <span>{schedulePreview ? '只列会变化的节点和批次' : '点「提交待确认计划」时先算影响面'}</span>
               </div>
               {schedulePreview && (
                 <Tag size="small" color="blue">{scheduleChangedCount} 个节点会调整</Tag>
@@ -3529,7 +3522,7 @@ export default function OrderDetailPage() {
             </div>
             {!schedulePreview ? (
               <div className="order-plan-preview-empty">
-                预览不会改数据，只告诉你哪些节点、批次会被这次计划影响。
+                这一步不会改数据：点「提交待确认计划」后先列出哪些节点、批次会受影响，确认后再点「确认提交」。
               </div>
             ) : (
               <>
