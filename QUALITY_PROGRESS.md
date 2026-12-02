@@ -7827,5 +7827,5 @@
 
 - 现象：新建商机弹窗的客户搜索框在中文/日文输入法拼音输入过程中出现候选字重复追加（如「实际十想想想想」），下拉一直「暂无数据」。
 - 根因：通用 `RecordSearchSelect` 在输入法组合期间每次 `onSearch` 都写入 React state，250ms 后触发客户查询并重渲染；Semi Select 的受控输入在拼音尚未落字时被打断，半成品字符被重复追加。
-- 修复：`RecordSearchSelect` 增加 `composingRef` 和 `inputProps.onCompositionStart/onCompositionEnd`；组合期间不更新搜索词、不触发查询，`compositionend` 后按最终文本同步，再走原有 250ms 防抖查询。所有使用该组件的客户/商机/报价/订单等搜索框一并生效。
+- 修复：`RecordSearchSelect` 增加 `composingRef` 和 `inputProps.onCompositionStart/onCompositionEnd`；组合期间不更新搜索词、不触发查询，`compositionend` 后按最终文本同步，再走原有 250ms 防抖查询。所有使用该组件的客户/商机/报价/订单等搜索框一并生效；负责人搜索 `UserSearchSelect` 同步加上同样保护。
 - 验证：5275、5277 均用拼音组合输入「qingdao」→「青岛」复现；修复前组合期间会连续请求 `keyword=q/qi/qin/.../qingdao`，修复后只有落字后的 `keyword=青岛` 请求；客户下拉返回青岛海润等 8 条，点选客户成功；`pnpm exec tsc -b` 通过。截图 `docs/screenshots/20261202-新建商机-客户搜索.png`。
