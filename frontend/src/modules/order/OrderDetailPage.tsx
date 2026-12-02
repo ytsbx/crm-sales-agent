@@ -856,7 +856,8 @@ export default function OrderDetailPage() {
     },
   })
 
-  const generateMutation = useMutation({    mutationFn: async () => {
+  const generateMutation = useMutation({
+    mutationFn: async () => {
       const dueOf = (row: { due: Date | null }) => calendarDayOrToday(row.due)
       // **整份计划一次提交**（第九批问题 ⑥）。
       //
@@ -873,7 +874,6 @@ export default function OrderDetailPage() {
         first_due_date: dueOf(generateRows[0]),
         names: generateRows.map((row, index) => row.name.trim() || `第 ${index + 1} 期`),
         due_dates: generateRows.map((row) => dueOf(row)),
-        request_key: newRequestKey(),
       })
       return { count: created.length }
     },
@@ -881,6 +881,13 @@ export default function OrderDetailPage() {
       Toast.success(`已生成 ${count} 期应收计划。客户实际打款后，在对应期登记回款。`)
       setGenerateVisible(false)
       refresh()
+      milestonesRefresh()
+    },
+    onError: () => {
+      void queryClient.invalidateQueries({ queryKey: ['order-receivables', orderId] })
+      void queryClient.invalidateQueries({ queryKey: ['order', orderId] })
+      void queryClient.invalidateQueries({ queryKey: ['order-finance', orderId] })
+      milestonesRefresh()
     },
   })
 
@@ -1217,6 +1224,11 @@ export default function OrderDetailPage() {
   const canRegisterPayment = canManage || canPayment
   const receivableTotal = order.total_amount_exact ?? order.total_amount
   const generateBlocked = planBlockedReasons('installments', generateRows, receivableTotal)
+  const generationError = generateMutation.error
+  const generationRejected = generationError instanceof ApiError
+    && (generationError.status === 400 || generationError.status === 422)
+  const generationUnconfirmed = generationError?.message.startsWith('暂未确认这次保存的结果。')
+  const hasReceivablePlan = Boolean(receivables?.length)
   const canGenerateReceivables = canPayment && !orderCancelled && receivablesQuery.isSuccess && !receivables?.length
   const hasOpenReceivables = receivables?.some((plan) => !['paid', 'cancelled'].includes(plan.status))
   const showPaymentRetry = !orderCancelled && canRegisterPayment && pendingPayments === 0 &&
@@ -3659,8 +3671,10 @@ export default function OrderDetailPage() {
         onCancel={() => { if (!generateMutation.isPending) setGenerateVisible(false) }}
         footer={
           <div className="workflow-modal-actions">
-            <Button disabled={generateMutation.isPending} onClick={() => setGenerateVisible(false)}>取消</Button>
-            <GuardedButton
+            <Button disabled={generateMutation.isPending} onClick={() => setGenerateVisible(false)}>
+              {generationError && hasReceivablePlan ? '查看应收计划' : '取消'}
+            </Button>
+            {!(generationRejected && hasReceivablePlan) && <GuardedButton
               theme="outline"
               action="生成应收计划"
               disabled={generateBlocked.length > 0}
@@ -3669,8 +3683,8 @@ export default function OrderDetailPage() {
               hintBelow
               onClick={() => generateMutation.mutate()}
             >
-              生成应收计划
-            </GuardedButton>
+              {generationUnconfirmed ? '核对本次生成' : '生成应收计划'}
+            </GuardedButton>}
           </div>
         }
       >
@@ -3679,8 +3693,20 @@ export default function OrderDetailPage() {
             按订单总额 <strong>{formatMoney(receivableTotal, order.currency)}</strong> 划分各期应收。
             请核对每期名称、比例和到期日，确认后一次保存全部期次。
           </p>
-          {generateMutation.error && (
-            <Banner type="danger" fullMode={false} closeIcon={null} title="应收计划未生成" description={generateMutation.error.message} />
+          {generationError && (
+            <Banner
+              type={generationRejected ? 'danger' : 'warning'}
+              fullMode={false}
+              closeIcon={null}
+              title={generationUnconfirmed ? '生成结果未确认' : generationRejected ? '应收计划未生成' : '请核对应收计划'}
+              description={generationUnconfirmed
+                ? receivablesQuery.isFetching
+                  ? '正在刷新应收列表，请稍候。'
+                  : receivablesQuery.isError
+                    ? '应收列表刷新失败。可以用原提交编号再次核对。'
+                    : '已刷新应收列表，请先确认是否已生成。再次核对会沿用原提交编号。'
+                : generationError.message}
+            />
           )}
           <ReceivablePlanPicker
             mode="installments"

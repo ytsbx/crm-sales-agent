@@ -1,4 +1,5 @@
 import { api } from './client'
+import { createWithRetry } from './create-with-retry'
 import type { PageResult } from '../types'
 
 export interface Order {
@@ -331,7 +332,7 @@ export function listOrderReceivables(orderId: number) {
 }
 
 export function generateReceivables(orderId: number, payload: Record<string, unknown>) {
-  return api.post<Receivable[]>(`/orders/${orderId}/receivables/generate`, payload)
+  return createWithRetry<Receivable[]>(`/orders/${orderId}/receivables/generate`, payload)
 }
 
 export function createReceivable(orderId: number, payload: Record<string, unknown>) {
