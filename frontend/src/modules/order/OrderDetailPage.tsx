@@ -3659,7 +3659,7 @@ export default function OrderDetailPage() {
             <Input
               value={milestoneForm.remark}
               onChange={(value) => setMilestoneForm({ ...milestoneForm, remark: value })}
-              placeholder="分批发货、延期原因等"
+              placeholder="例：分批交付、延期说明"
             />
           </div>
           <div>
@@ -3667,7 +3667,7 @@ export default function OrderDetailPage() {
             <UserSearchSelect
               queryScope="order-milestone-owner"
               enabled={Boolean(milestoneEdit)}
-              placeholder="按姓名或登录账号搜索（逾期时催他）"
+              placeholder="按姓名或登录账号搜索"
               value={milestoneForm.owner_id ?? undefined}
               fallbackLabel={milestoneEdit?.owner_name ?? undefined}
               onChange={(value) =>
@@ -3677,18 +3677,18 @@ export default function OrderDetailPage() {
             />
           </div>
           <div>
-            <div style={{ marginBottom: 4 }}>来源证据（当初凭什么这么排）</div>
+            <div style={{ marginBottom: 4 }}>计划依据</div>
             <Input
               value={milestoneForm.evidence}
-              placeholder="例：客户 9/20 邮件确认 10/12 交货"
+              placeholder="例：客户邮件确认 2026-10-12 交货"
               onChange={(value) => setMilestoneForm({ ...milestoneForm, evidence: value })}
             />
           </div>
           <div>
-            <div style={{ marginBottom: 4 }}>逾期原因（晚了才填）</div>
+            <div style={{ marginBottom: 4 }}>逾期原因（实际晚于计划时填写）</div>
             <Input
               value={milestoneForm.overdue_reason}
-              placeholder="例：客户改期 / 生产排产冲突 / 分批导致"
+              placeholder="例：客户改期、生产排产冲突或分批交付"
               onChange={(value) => setMilestoneForm({ ...milestoneForm, overdue_reason: value })}
             />
           </div>
