@@ -1016,25 +1016,8 @@ async def refund_return(
     return row
 
 
-async def settle_return(
-    session: AsyncSession,
-    user,
-    row: SalesReturn,
-    *,
-    refund_reference: str | None = None,
-    payment_method: str | None = None,
-    receiving_account: str | None = None,
-    note: str | None = None,
-    ip: str | None = None,
-) -> SalesReturn:
-    """财务确认退款：系统自动先冲客户未付款，剩余才现金退。
-
-    2026-11-26 按 OA 表单拍板：
-    - 财务不改金额，也不手填抵扣；只确认“这笔退款已经按申请金额处理”；
-    - 系统先按订单当前欠款自动抵扣，抵不完的部分才现金退；
-    - 有现金退还时，财务必须填退款流水/凭证说明、打款方式和收款账户；
-    - 抵扣逐期写快照，作废时能精确还原。
-    """
+async def settlement_plan(session: AsyncSession, user, row: SalesReturn, *, for_update: bool = False):
+    """计算本次应抵扣和现金金额，供预览与正式结算共用。"""
     if not user.has("payment:manage"):
         raise AppError(
             ErrorCode.FORBIDDEN,
@@ -1073,23 +1056,14 @@ async def settle_return(
         raise AppError(
             ErrorCode.STATUS_NOT_ALLOWED, "退款总额必须大于 0", 422
         )
-    reference = (refund_reference or "").strip() or None
-    # 收款信息由财务在确认退款时填；申请阶段不再接收业务员填的账号。
-    payment_method_text = (payment_method or "").strip()
-    receiving_account_text = (receiving_account or "").strip()
-
     order = await get_order_or_404(session, row.order_id)
-    plans = (
-        await session.execute(
-            select(ReceivablePlan)
-            .where(
-                ReceivablePlan.order_id == row.order_id,
-                ReceivablePlan.status != "cancelled",
-            )
-            .with_for_update()
-            .execution_options(populate_existing=True)
-        )
-    ).scalars().all()
+    plans_query = select(ReceivablePlan).where(
+        ReceivablePlan.order_id == row.order_id,
+        ReceivablePlan.status != "cancelled",
+    )
+    if for_update:
+        plans_query = plans_query.with_for_update().execution_options(populate_existing=True)
+    plans = (await session.execute(plans_query)).scalars().all()
     balances = await payment_svc.confirmed_amounts(session, [p.id for p in plans])
     plan_outstanding = sum(
         (max(_money(plan.amount) - balances.get(plan.id, ZERO), ZERO) for plan in plans),
@@ -1114,10 +1088,48 @@ async def settle_return(
     unreceived = _money(
         _money(order.total_amount) - _money(prior_offsets) - _money(received_total)
     )
-    max_offset = min(max(unreceived, ZERO), max(plan_outstanding, ZERO))
-    # 系统自动先冲客户未付款，最多冲到本次退款总额；剩余才现金退。
-    offset = min(total, max_offset)
+    unreceived = max(unreceived, ZERO)
+    offset = min(total, unreceived)
     cash = _money(total - offset)
+    gap = max(offset - plan_outstanding, ZERO)
+    return order, plans, balances, {
+        "total": total, "unreceived": unreceived, "offset": offset, "cash": cash, "receivable_gap": gap,
+    }
+
+
+async def settle_return(
+    session: AsyncSession,
+    user,
+    row: SalesReturn,
+    *,
+    refund_reference: str | None = None,
+    payment_method: str | None = None,
+    receiving_account: str | None = None,
+    note: str | None = None,
+    expected_offset: Decimal | None = None,
+    expected_cash: Decimal | None = None,
+    ip: str | None = None,
+) -> SalesReturn:
+    """财务确认退款：系统自动先冲客户未付款，剩余才现金退。
+
+    2026-11-26 按 OA 表单拍板：
+    - 财务不改金额，也不手填抵扣；只确认“这笔退款已经按申请金额处理”；
+    - 系统先按订单当前欠款自动抵扣，抵不完的部分才现金退；
+    - 有现金退还时，财务必须填退款流水/凭证说明、打款方式和收款账户；
+    - 抵扣逐期写快照，作废时能精确还原。
+    """
+    order, plans, balances, preview = await settlement_plan(session, user, row, for_update=True)
+    total, offset, cash = preview["total"], preview["offset"], preview["cash"]
+    if preview["receivable_gap"] > 0:
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "应收计划不足以抵扣，请先到应收计划补齐本次抵扣所需金额。", 422)
+    if (expected_offset is not None and expected_offset != offset) or (expected_cash is not None and expected_cash != cash):
+        raise AppError(ErrorCode.VERSION_CONFLICT, "退款结算金额已变化，请重新核对抵扣和现金金额。", 409)
+
+    reference = (refund_reference or "").strip() or None
+    # 收款信息由财务在确认退款时填；申请阶段不再接收业务员填的账号。
+    payment_method_text = (payment_method or "").strip()
+    receiving_account_text = (receiving_account or "").strip()
+
     if cash > 0 and (not reference or len(reference) < 2):
         raise AppError(
             ErrorCode.STATUS_NOT_ALLOWED,

@@ -118,13 +118,15 @@ def manual_overdue_action(plan_id):
     )
 
 
-async def confirmed_amounts(session, plan_ids):
+async def confirmed_amounts(session, plan_ids, *, excluding_payment_id: int | None = None):
     ids = list(plan_ids)
     if not ids:
         return {}
-    totals = plan_received_totals()
-    rows = (await session.execute(select(totals.c.plan_id, totals.c.paid)
-                                  .where(totals.c.plan_id.in_(ids)))).all()
+    effective = effective_allocations()
+    stmt = select(effective.c.plan_id, func.sum(effective.c.amount)).where(effective.c.plan_id.in_(ids))
+    if excluding_payment_id is not None:
+        stmt = stmt.where(effective.c.payment_id != excluding_payment_id)
+    rows = (await session.execute(stmt.group_by(effective.c.plan_id))).all()
     return {pid: Decimal(amount) for pid, amount in rows}
 
 
@@ -1139,7 +1141,7 @@ async def order_finance_summary(session: AsyncSession, order_id: int) -> dict:
     net_received = Decimal(received) - return_refunded
     # 未收 = 原订单额 - 已冲应收 - 已确认回款。退现部分不改变“还欠多少”：
     # 订单额和到手现金同时减，抵消后只剩 offset 影响应收。
-    unreceived = ZERO if order and order.status == "cancelled" else (total or ZERO) - return_offset - Decimal(received)
+    balance = ZERO if order and order.status == "cancelled" else (total or ZERO) - return_offset - Decimal(received)
     amounts = {
         "order_amount": total,
         "net_order_amount": net_order,
@@ -1156,7 +1158,8 @@ async def order_finance_summary(session: AsyncSession, order_id: int) -> dict:
         "received_amount": Decimal(received),
         "net_received_amount": net_received,
         "pending_confirm_amount": Decimal(pending_confirm),
-        "unreceived_amount": unreceived,
+        "unreceived_amount": max(ZERO, balance),
+        "overpayment_amount": max(ZERO, -balance),
     }
     return {
         **{key: _f(value) for key, value in amounts.items()},

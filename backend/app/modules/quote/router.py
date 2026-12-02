@@ -1141,6 +1141,22 @@ async def create_version(
             422,
         )
 
+    from app.core import idempotency
+
+    request_key = idempotency.request_key_from(request)
+    reservation = None
+    if request_key:
+        reservation = await idempotency.reserve(
+            session,
+            user_id=user.id,
+            action="quote:create_version",
+            request_key=request_key,
+            payload={"quote_id": quote_id},
+            result_type="quote_version",
+        )
+        if reservation.should_replay:
+            return ok(reservation.replay_payload, "已找回上次创建的报价版本")
+
     version = await svc.create_version(session, quote=quote, user=user)
 
     await write_audit(
@@ -1152,8 +1168,11 @@ async def create_version(
         after={"version_no": version.version_no},
         ip=client_ip(request),
     )
+    body = svc.serialize_version(version)
+    if reservation is not None:
+        await idempotency.complete(session, reservation, result_payload=body, result_id=version.id)
     await session.commit()
-    return ok(svc.serialize_version(version), f"已创建 V{version.version_no}")
+    return ok(body, f"已创建 V{version.version_no}")
 
 
 @router.get("/quote-versions/{version_id}")

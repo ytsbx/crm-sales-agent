@@ -1,10 +1,11 @@
-import { useRef, useState } from 'react'
+import { formatBeijingDateTime } from '../../shared/beijing-time'
+import { orderDraftSourceLabel } from '../order/order-draft-labels'
+import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button, Input, Modal, Table, TextArea, Toast } from '@douyinfe/semi-ui'
 import { createCustomInquiry, listCustomInquiries, type CustomInquiryRow } from '../../shared/api/inquiry'
 import { createQuote, listQuotes, type Quote } from '../../shared/api/quote'
-import { newRequestKey } from '../../shared/api/requestKey'
 import { listSamples, type SampleRequestRow } from '../../shared/api/sample'
 import { listOrders, listOrderDrafts, type OrderDraft, type Order } from '../../shared/api/order'
 import { usePermissions } from '../../shared/hooks/permissions'
@@ -27,7 +28,6 @@ export default function OpportunityRecords({ opportunityId, customerId, title }:
   const [pageSizes, setPageSizes] = useState({ inquiries: 10, quotes: 10, samples: 10, orders: 10, drafts: 10 })
   // 一次"生成报价"意图一把键（第八批 8.15）：在 mutationFn 里现生成的话，
   // 弱网重试会换新键、服务端仍会建第二条报价。
-  const quoteRequestKeyRef = useRef('')
   const inquiries = useQuery({
     queryKey: ['custom-inquiries', { opportunityId, page: pages.inquiries, pageSize: pageSizes.inquiries }],
     queryFn: () => listCustomInquiries({ opportunity_id: opportunityId, page: pages.inquiries, page_size: pageSizes.inquiries }),
@@ -90,21 +90,20 @@ export default function OpportunityRecords({ opportunityId, customerId, title }:
     mutationFn: () =>
       createQuote({
         opportunity_id: opportunityId,
-        request_key: quoteRequestKeyRef.current || undefined,
       }),
     onSuccess: (data) => {
       setConfirmNewQuote(false)
-      quoteRequestKeyRef.current = ''
       void queryClient.invalidateQueries({ queryKey: ['quotes'] })
       navigate(`/quotes/${data.quote_id}`)
     },
-    // 失败不换键：用户改完重试时服务端已释放占位，同一把键可以继续用
-    onError: (error: Error) => Toast.error(error.message),
+    onError: (error: Error) => {
+      void queryClient.invalidateQueries({ queryKey: ['quotes'] })
+      Toast.error(error.message)
+    },
   })
   const quoteCount = quotes.data?.total ?? 0
   const createNewQuote = () => {
-    quoteRequestKeyRef.current = quoteRequestKeyRef.current || newRequestKey()
-    quoteMutation.mutate()
+    if (!quoteMutation.isPending) quoteMutation.mutate()
   }
 
   return <div style={{ display: 'grid', gap: 24 }}>
@@ -170,7 +169,32 @@ export default function OpportunityRecords({ opportunityId, customerId, title }:
           },
         ]} />
     </div>}
-    {can('order:view') && <div><strong>订单准备</strong>{count(drafts.data?.total ?? 0)}<Table<OrderDraft> rowKey="id" loading={drafts.isLoading} dataSource={drafts.data?.items ?? []} empty={emptyText(drafts, '暂无订单准备记录')} pagination={pagination('drafts', drafts.data?.total ?? 0)} columns={[{ title: '编号', render: (_: unknown, row: OrderDraft) => <Link to={`/order-drafts/${row.id}`}>#{row.id}</Link> }, { title: '状态', render: (_: unknown, row: OrderDraft) => row.status === 'converted' ? '已转正式订单' : row.status === 'cancelled' ? '已作废' : '草稿' }]} /></div>}
+    {can('order:view') && (
+      <div>
+        <strong>订单准备</strong>{count(drafts.data?.total ?? 0)}
+        <Table<OrderDraft>
+          rowKey="id"
+          loading={drafts.isLoading}
+          dataSource={drafts.data?.items ?? []}
+          empty={emptyText(drafts, '暂无订单准备记录')}
+          pagination={pagination('drafts', drafts.data?.total ?? 0)}
+          columns={[
+            {
+              title: '来源单据',
+              render: (_: unknown, row: OrderDraft) => (
+                <Link to={`/order-drafts/${row.id}`}>{orderDraftSourceLabel(row.source_context)}</Link>
+              ),
+            },
+            { title: '创建时间', render: (_: unknown, row: OrderDraft) => formatBeijingDateTime(row.created_at) },
+            {
+              title: '状态',
+              render: (_: unknown, row: OrderDraft) =>
+                row.status === 'converted' ? '已转正式订单' : row.status === 'cancelled' ? '已作废' : '草稿',
+            },
+          ]}
+        />
+      </div>
+    )}
     {can('order:view') && <div>
       <div className="toolbar"><strong>订单</strong>{count(orders.data?.total ?? 0)}</div>
       <Table<Order> rowKey="id" loading={orders.isLoading} dataSource={orders.data?.items ?? []}

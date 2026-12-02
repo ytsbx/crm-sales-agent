@@ -45,6 +45,8 @@ export interface QuoteTodoInput {
   /** 版本详情接口附带的 `freight_unconfirmed_reason`；有值 = 运费没确认 */
   freightUnconfirmedReason: string | null | undefined
   approvalStatus: string | null | undefined
+  approvalRequired?: boolean
+  approvalItemCount?: number
   sentAt: string | null | undefined
   acceptedAt: string | null | undefined
   declinedAt: string | null | undefined
@@ -223,15 +225,19 @@ export function quoteTodos(input: QuoteTodoInput): QuoteTodo[] {
   }
   // not_submitted（或未知）：提交审批是下一步。前面若还有主数据/运费未处理，
   // 页面会把它们排在这个前面（数组顺序即优先级）。
+  const approvalItemCount = input.approvalItemCount ?? 0
+  let reason = '核对商品、单价和费用后，点上方「确认报价」。系统会按整单价格判断是否需要审批。'
+  if (approvalItemCount > 0) {
+    reason = `有 ${approvalItemCount} 条明细标记为需审批。需要调整时，去明细点「改价」。如保留当前价格，点上方「确认报价」，由系统校验能否送审。`
+  } else if (input.approvalRequired) {
+    reason = '这版报价标记为需审批。请核对单价和优惠，再点上方「确认报价」，由系统校验能否送审。'
+  }
   todos.push({
     key: 'submit_approval',
     stage: 'draft',
-    reason:
-      todos.length > 0
-        ? '补齐资料后再确认报价。'
-        : '整单在权限内时直接通过，超出权限时才送审。',
+    reason: todos.length > 0 ? '补齐资料后再确认报价。' : reason,
     source: 'version.approval_status = not_submitted',
-    anchor: null,
+    anchor: 'quote-items',
     action: '确认报价',
   })
   return todos

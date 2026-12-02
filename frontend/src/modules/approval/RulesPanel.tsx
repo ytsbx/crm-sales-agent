@@ -144,8 +144,8 @@ export default function RulesPanel() {
       refresh()
     },
     onError: (error: Error) => {
-      // 保留 editing / 表单输入，只在弹窗顶部回显后端原文
       setEditorError(error.message)
+      refresh()
     },
   })
 
@@ -385,13 +385,20 @@ export default function RulesPanel() {
             新建规则
           </Button>
         </div>
+        {rulesQuery.isError && (
+          <div role="alert">
+            审批规则加载失败。
+            <Button size="small" theme="borderless" loading={rulesQuery.isFetching}
+              onClick={() => void rulesQuery.refetch()}>重试</Button>
+          </div>
+        )}
         <Table<ApprovalRuleRow>
           columns={columns}
           dataSource={rulesQuery.data ?? []}
           loading={rulesQuery.isLoading}
           rowKey="id"
           pagination={false}
-          empty="还没有规则"
+          empty={rulesQuery.isSuccess ? '还没有规则' : null}
           // 默认是 auto 布局：写死的列宽只是"起步宽度"，长文案会把列顶开，
           // 「操作」整列被推到卡片外、只剩横向滚动条（2026-11-18）。
           // 固定布局让表格按卡片宽度摊平；不要再挂 scroll.x，
@@ -412,9 +419,9 @@ export default function RulesPanel() {
       <Modal
         title={editing?.id ? '编辑规则（草稿，发布后生效）' : '新建规则'}
         visible={Boolean(editing)}
-        onCancel={() => setEditing(null)}
+        onCancel={() => { if (!saveMutation.isPending) setEditing(null) }}
         onOk={() => {
-          if (!editing) return
+          if (!editing || saveMutation.isPending) return
           if (!editing.name.trim()) {
             Toast.warning('请填写规则名称')
             return
@@ -438,13 +445,13 @@ export default function RulesPanel() {
                 }}
               >
                 <div style={{ fontSize: 13, fontWeight: 600, color: '#cf1322', marginBottom: 2 }}>
-                  保存失败，未写入
+                  保存提示
                 </div>
                 <div style={{ fontSize: 13, lineHeight: 1.7, color: '#a8071a', whiteSpace: 'pre-wrap' }}>
                   {editorError}
                 </div>
                 <div style={{ fontSize: 12, color: '#a8071a', marginTop: 4, opacity: 0.85 }}>
-                  表单内容已保留，按上面提示改完再保存。
+                  表单内容已保留。
                 </div>
               </div>
             )}
@@ -679,6 +686,14 @@ function VersionDrawer({
           2026-11-18："这弹窗太丑了"）。现在改成：版本号做徽标、公布时间靠右、
           中间一条极淡的分隔线，下面四行按「标签列 + 值列」两栏对齐。 */}
       <div style={{ display: 'grid', gap: 12, maxHeight: 440, overflow: 'auto', paddingRight: 2 }}>
+        {versionsQuery.isError && (
+          <div role="alert">
+            规则版本历史加载失败。
+            <Button size="small" theme="borderless" loading={versionsQuery.isFetching}
+              onClick={() => void versionsQuery.refetch()}>重试</Button>
+          </div>
+        )}
+        {versionsQuery.isLoading && <div role="status">正在读取规则版本历史…</div>}
         {(versionsQuery.data ?? []).map((version) => (
           <div
             key={version.id}
@@ -779,7 +794,7 @@ function VersionDrawer({
             </div>
           </div>
         ))}
-        {(versionsQuery.data ?? []).length === 0 && (
+        {versionsQuery.isSuccess && versionsQuery.data.length === 0 && (
           <div style={{ color: 'var(--crm-text-3)', fontSize: 13 }}>还没有发布过版本</div>
         )}
       </div>
@@ -823,7 +838,10 @@ function SandboxPanel({ fields: _fields }: { fields: ConditionFieldMeta[] }) {
   const sandboxBlocked = !versionId
   const sandboxBlockedReasons = blockedReasons([
     // 顺序就是用户的操作顺序：先选报价单 → 等版本读出来 → 再挑一个版本
-    { ok: Boolean(quoteId), reason: '请先选择报价单，再选版本试算。' },
+    {
+      ok: Boolean(quoteId),
+      reason: quotesQuery.isError ? '报价列表加载失败，请重试。' : '请先选择报价单，再选版本试算。',
+    },
     { ok: !versionsLoading, reason: '正在读取这张报价的版本，请稍候…' },
     // 读失败不能算成「还没有版本」：那会让人白跑一趟去建一版，问题却还在
     {
@@ -905,6 +923,14 @@ function SandboxPanel({ fields: _fields }: { fields: ConditionFieldMeta[] }) {
           试算
         </GuardedButton>
       </div>
+
+      {quotesQuery.isError && (
+        <div role="alert">
+          试算报价列表加载失败。
+          <Button size="small" theme="borderless" loading={quotesQuery.isFetching}
+            onClick={() => void quotesQuery.refetch()}>重试报价列表</Button>
+        </div>
+      )}
 
       {versionsEmpty && quoteId && (
         <div style={{ marginTop: 8, marginBottom: 12, fontSize: 12 }}>

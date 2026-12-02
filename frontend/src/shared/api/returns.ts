@@ -1,4 +1,5 @@
 import { api } from './client'
+import { createWithRetry, hasPendingCreate } from './create-with-retry'
 
 export type SalesReturnStatus =
   | 'reviewing'
@@ -159,8 +160,12 @@ export function getReturnable(orderId: number) {
   return api.get<ReturnableOverview>(`/orders/${orderId}/returnable`)
 }
 
-export function createReturn(orderId: number, payload: ReturnCreatePayload) {
-  return api.post<SalesReturn>(`/orders/${orderId}/returns`, payload)
+export function hasPendingReturnCreate(orderId: number) {
+  return hasPendingCreate(`/orders/${orderId}/returns`)
+}
+
+export function createReturn(orderId: number, payload: ReturnCreatePayload | null) {
+  return createWithRetry<SalesReturn>(`/orders/${orderId}/returns`, payload)
 }
 
 export function cancelReturn(returnId: number, reason: string) {
@@ -213,7 +218,19 @@ export function reviseReturnAmount(returnId: number, payload: ReturnAmountRevisi
   return api.post<SalesReturn>(`/returns/${returnId}/revise-amount`, payload)
 }
 
+export function getReturnSettlementPreview(returnId: number) {
+  return api.get<{
+    total_exact: string
+    unreceived_exact: string
+    offset_exact: string
+    cash_exact: string
+    receivable_gap_exact: string
+  }>(`/returns/${returnId}/settlement-preview`)
+}
+
 export interface ReturnSettlePayload {
+  expected_offset?: string
+  expected_cash?: string
   /** 有现金退还时必填（至少 2 个字）；全额抵扣可不填。 */
   refund_reference?: string
   /** 财务实际打款方式；有现金退还时必填。 */

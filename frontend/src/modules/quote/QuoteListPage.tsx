@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import PageHeader from '../../shared/components/PageHeader'
 import { formatMoney } from '../../shared/components/money'
 import SectionCard from '../../shared/components/SectionCard'
@@ -10,7 +10,6 @@ import { Button, Input, Modal, Select, Table, Tabs, Toast } from '@douyinfe/semi
 
 import { listOpportunities } from '../../shared/api/opportunity'
 import { createQuote, listQuotes, type Quote } from '../../shared/api/quote'
-import { newRequestKey } from '../../shared/api/requestKey'
 import { usePermissions } from '../../shared/hooks/permissions'
 import type { TagTone } from '../../shared/types'
 import { optionsWithCodeOnDuplicate } from '../../shared/components/optionMatch'
@@ -64,9 +63,6 @@ export default function QuoteListPage() {
   const [quoteOwnerId, setQuoteOwnerId] = useState<number | undefined>(undefined)
   const [opportunitySearch, setOpportunitySearch] = useState('')
   const [opportunityKeyword, setOpportunityKeyword] = useState('')
-  // 一次"新建报价"意图一把键（第八批 8.15）：在 mutationFn 里现生成的话，
-  // 弱网重试会换一把新键，服务端仍会建出第二条报价 —— 幂等就白做了。
-  const createRequestKeyRef = useRef('')
 
   /* 1024 宽时内容区约 704px，七列固定宽度合计 825px，「有效期 / 负责人」
      两列被裁到卡片外（2026-11-18）。窄屏切紧凑档：列宽收紧，负责人并进
@@ -116,7 +112,6 @@ export default function QuoteListPage() {
       createQuote({
         opportunity_id: selectedOpportunity!.value,
         owner_id: quoteOwnerId,
-        request_key: createRequestKeyRef.current,
       }),
     onSuccess: (data) => {
       // 缺少已维护售价的需求行不会自动写入报价；服务端会在 warnings 中提示人工定价。
@@ -130,15 +125,15 @@ export default function QuoteListPage() {
       for (const warning of data.master_warnings ?? []) {
         Toast.warning({ content: warning, duration: 8 })
       }
-      // 这一把键已用完：再开一次表单会换成新键（两次真实报价必须是两条）
-      createRequestKeyRef.current = ''
       setCreateVisible(false)
       setSelectedOpportunity(null)
       void queryClient.invalidateQueries({ queryKey: ['quotes'] })
       navigate(`/quotes/${data.quote_id}`)
     },
-    // 失败**不换键**：用户改完重提时服务端会释放占位，同一把键仍可重试
-    onError: (error: Error) => Toast.error(error.message),
+    onError: (error: Error) => {
+      void queryClient.invalidateQueries({ queryKey: ['quotes'] })
+      Toast.error(error.message)
+    },
   })
 
   const columns = [
@@ -296,8 +291,6 @@ export default function QuoteListPage() {
             <Button type="primary"
               theme="outline"
               onClick={() => {
-                // 每次打开"新建报价"都是一次新意图 → 换一把新的幂等键
-                createRequestKeyRef.current = newRequestKey()
                 setOpportunitySearch('')
                 setOpportunityKeyword('')
                 setCreateVisible(true)
@@ -352,8 +345,9 @@ export default function QuoteListPage() {
         // 不写 width 时 Semi 用 448（比全站小表单还窄 72）
         width={560}
         visible={createVisible}
-        onCancel={() => setCreateVisible(false)}
+        onCancel={() => { if (!createMutation.isPending) setCreateVisible(false) }}
         onOk={() => {
+          if (createMutation.isPending) return
           if (!selectedOpportunity) {
             Toast.warning('请选择商机')
             return

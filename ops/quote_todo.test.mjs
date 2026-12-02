@@ -117,13 +117,13 @@ test('审批被拒：引导新建版本（这一版已经不可改）', () => {
   assert.equal(todos[0].action, '新建版本')
 })
 
-test('审批已通过：提示发出报价后确认', () => {
+test('审批已通过：下一步是发客户，并提醒发送后锁定', () => {
   const { quoteTodos, currentStage } = load()
   const todos = quoteTodos({ ...base, approvalStatus: 'approved' })
   assert.deepEqual(keys(todos), ['send_to_customer'])
   assert.equal(currentStage(todos), 'approved')
-  assert.equal(todos[0].action, '确认已发给客户')
-  assert.equal(todos[0].reason, '用企微、邮件等方式发出本版报价后，点「确认已发给客户」。')
+  assert.equal(todos[0].action, '标记已发送')
+  assert.ok(todos[0].reason.includes('锁定'), '发送后不可改，这件事要在点之前说')
 })
 
 test('已发送未答复：等客户，不再提示发送', () => {
@@ -227,10 +227,11 @@ test('按钮分层：每个阶段的主动作唯一，且与"下一步"一致', 
   const { quoteActions } = load()
   // 推进阶段的主动作：由阶段推出，页面只消费，不自己判
   const expected = {
-    draft: '确认报价',
+    draft: '提交审批',
+    approving: '撤回审批',
     rejected: '新建版本',
-    approved: '确认已发给客户',
-    sent: '记录客户反馈',
+    approved: '标记已发送',
+    sent: '登记再次发送',
     accepted: '转销售订单',
   }
   for (const [stage, label] of Object.entries(expected)) {
@@ -256,22 +257,22 @@ test('按钮分层：终态不再突出任何推动作', () => {
   assert.equal(quoteActions('converted').primary, null, '已转订单不该还劝用户点下一步')
 })
 
-test('审批中等待，撤回和再次发送都作为次要操作', () => {
+test('按钮分层：已发送阶段的次要动作保留"客户接受"（同一阶段两件事都要看得见）', () => {
   const { quoteActions } = load()
-  assert.equal(quoteActions('approving').primary, null)
-  assert.deepEqual(Array.from(quoteActions('approving').secondary, action => action.label), ['撤回审批'])
-  assert.deepEqual(Array.from(quoteActions('sent').secondary, action => action.label), ['登记再次发送'])
+  const secondary = quoteActions('sent').secondary.map((a) => a.label)
+  assert.ok(secondary.includes('客户接受'), `实际：${secondary}`)
 })
 
 test('按钮分层：收起的是低频入口，且不含任何推进动作', () => {
   const { SECONDARY_ACTIONS } = load()
-  const pushing = ['确认报价', '确认已发给客户', '转销售订单', '记录客户反馈']
+  const pushing = ['提交审批', '撤回审批', '标记已发送', '转销售订单', '客户接受']
   for (const label of pushing) {
     assert.ok(
       !SECONDARY_ACTIONS.includes(label),
       `「${label}」是推进动作，不能收进"更多操作"，否则用户又找不到下一步`,
     )
   }
+  assert.ok(SECONDARY_ACTIONS.includes('下载 PDF'), '下载属于低频，应该收起来')
   assert.ok(SECONDARY_ACTIONS.includes('新建版本'), '新建版本属于低频，应该收起来')
 })
 

@@ -82,6 +82,45 @@ async def test_personal_exact_name_customer_is_listed_as_manual_candidate():
 
 
 @pytest.mark.anyio
+async def test_unmatched_user_impacts_count_only_contacts_this_member_blocks():
+    """影响清单必须和导入判定同口径：已有有效跟进人的客户不能算到未匹配成员头上。"""
+    engine = make_engine()
+    for model in (WeComExternalContact, WeComFollowRelationship, WeComUser):
+        model.__table__.create(engine)
+    with Session(engine) as raw:
+        raw.add_all([
+            User(
+                id=7, username='mapped', name='已绑定员工', password_hash='fixture',
+                status='active', wecom_userid='MAPPED',
+            ),
+            WeComUser(id=1, wecom_userid='UNBOUND', name='王丽斯', user_id=None, status='1'),
+            WeComUser(id=2, wecom_userid='IDLE', name='空闲成员', user_id=None, status='1'),
+            WeComUser(id=3, wecom_userid='MAPPED', name='已绑定员工', user_id=7, status='1'),
+            WeComExternalContact(id=8, external_userid='C8', name='客户甲', normalize_status='pending'),
+            WeComExternalContact(id=9, external_userid='C9', name='客户乙', normalize_status='pending'),
+            WeComExternalContact(id=10, external_userid='C10', name='客户丙', normalize_status='pending'),
+            WeComFollowRelationship(external_contact_id=8, wecom_userid='UNBOUND', status='active'),
+            WeComFollowRelationship(external_contact_id=9, wecom_userid='UNBOUND', status='active'),
+            WeComFollowRelationship(external_contact_id=9, wecom_userid='MAPPED', status='active'),
+            WeComFollowRelationship(external_contact_id=10, wecom_userid='UNBOUND', status='deleted'),
+        ])
+        raw.flush()
+        result = await service.unmatched_user_impacts(SyncSessionAsAsync(raw))
+        assert result['total_unmatched_users'] == 2
+        assert result['blocking_users'] == 1
+        assert result['blocked_contacts'] == 1
+        assert result['blocked_relations'] == 1
+        assert result['other_unmatched_users'] == 1
+        assert result['items'] == [{
+            'wecom_userid': 'UNBOUND',
+            'name': '王丽斯',
+            'pending_contacts': 1,
+            'crm_status_label': '未开通 CRM',
+        }]
+    engine.dispose()
+
+
+@pytest.mark.anyio
 async def test_member_sync_only_auto_binds_an_unambiguous_unbound_account(monkeypatch):
     engine = make_engine()
     for model in (WeComUser, WeComSyncJob):

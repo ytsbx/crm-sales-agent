@@ -1,4 +1,5 @@
 import { api } from './client'
+import { createWithRetry } from './create-with-retry'
 
 // ---------------------------------------------------------------- 审批流转规则（设计稿 `_6` 的国内业务版）
 //
@@ -99,7 +100,7 @@ export function createApprovalRule(payload: {
   action?: Record<string, unknown>
   description?: string | null
 }) {
-  return api.post<ApprovalRuleRow>('/approval-rules', payload)
+  return createWithRetry<ApprovalRuleRow>('/approval-rules', payload)
 }
 
 export function updateApprovalRule(

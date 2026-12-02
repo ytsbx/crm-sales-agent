@@ -18,6 +18,7 @@
 """
 
 from fastapi import APIRouter, Depends, Query, Request
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import write_audit
@@ -200,6 +201,19 @@ async def merge_preview(
         if conflict["key"] == "customer_price":
             if not (is_admin or user.has("product:view")):
                 conflict["items"] = []
+            elif conflict["items"]:
+                from app.modules.product.model import Sku
+
+                items = conflict["items"]
+                sku_ids = {item["sku_id"] for item in items}
+                sku_labels = {
+                    row.id: f"{row.name} · {row.sku_code}" if row.name else row.sku_code
+                    for row in (await session.execute(
+                        select(Sku.id, Sku.name, Sku.sku_code).where(Sku.id.in_(sku_ids))
+                    )).all()
+                }
+                for item in items:
+                    item["sku_label"] = sku_labels.get(item["sku_id"])
             if not (is_admin or user.has("price:manage")):
                 conflict["options"] = []
                 conflict["detail"] += "。请联系有价格维护权限的同事处理"

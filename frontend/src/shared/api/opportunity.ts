@@ -1,4 +1,5 @@
 import { api } from './client'
+import { createWithRetry } from './create-with-retry'
 import type { PageResult } from '../types'
 
 export interface Opportunity {
@@ -40,7 +41,9 @@ export interface OpportunityItem {
   specification?: string | null
   color?: string | null
   quantity: number
+  quantity_exact?: string
   target_price?: number | null
+  target_price_exact?: string | null
   currency: string
   package_requirement?: string | null
   delivery_date?: string | null
@@ -98,7 +101,7 @@ export function getOpportunity(id: number) {
 }
 
 export function createOpportunity(payload: Record<string, unknown>) {
-  return api.post<Opportunity>('/opportunities', payload)
+  return createWithRetry<Opportunity>('/opportunities', payload)
 }
 
 export function updateOpportunity(id: number, payload: Record<string, unknown>) {
@@ -149,7 +152,7 @@ export function listItems(opportunityId: number) {
 }
 
 export function createItem(opportunityId: number, payload: Record<string, unknown>) {
-  return api.post<OpportunityItem>(`/opportunities/${opportunityId}/items`, payload)
+  return createWithRetry<OpportunityItem>(`/opportunities/${opportunityId}/items`, payload)
 }
 
 export function updateItem(itemId: number, payload: Record<string, unknown>) {

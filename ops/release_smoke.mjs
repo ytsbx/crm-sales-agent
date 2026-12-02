@@ -35,7 +35,8 @@ const PAGES = [
   { path: '/customers', name: '客户中心', expect: ['客户中心'] },
   { path: '/quotes', name: '报价中心', expect: ['报价中心'] },
   { path: '/orders', name: '订单中心', expect: ['订单中心'] },
-  { path: '/documents', name: '文档管理', expect: ['文档管理'] },
+  // 页标题 2026-12-01 已改「合同管理」（原「文档管理」），发布冒烟跟上
+  { path: '/documents', name: '合同管理', expect: ['合同管理'] },
   { path: '/tasks', name: '销售任务', expect: ['销售任务'] },
   { path: '/settings', name: '系统设置', expect: ['系统设置'] },
 ]

@@ -1,0 +1,93 @@
+.workbench-month-summary {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  margin: 16px 0 24px;
+  padding-block: 14px;
+  border: 1px solid var(--crm-border);
+  border-radius: var(--crm-radius);
+  background: var(--crm-surface);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.workbench-month-summary__group {
+  min-width: 0;
+  padding-inline: 20px;
+}
+
+.workbench-month-summary__group--orders {
+  grid-column: span 2;
+}
+
+.workbench-month-summary__group + .workbench-month-summary__group {
+  border-inline-start: 1px solid var(--crm-border);
+}
+
+.workbench-month-summary h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--crm-text);
+}
+
+.workbench-month-summary dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+}
+
+.workbench-month-summary dl > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  min-width: 0;
+}
+
+.workbench-month-summary dt,
+.workbench-month-summary p {
+  color: var(--crm-text-3);
+}
+
+.workbench-month-summary dd {
+  margin: 0;
+  color: var(--crm-text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.workbench-month-summary p {
+  margin: 6px 0 0;
+}
+
+.workbench-month-summary__link {
+  border: 0;
+  padding: 0;
+  color: var(--semi-color-link);
+  background: transparent;
+  font: inherit;
+  text-align: start;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+@media (max-width: 1050px) {
+  .workbench-month-summary {
+    grid-auto-flow: row;
+    padding: 0 14px;
+  }
+
+  .workbench-month-summary__group,
+  .workbench-month-summary__group--orders {
+    grid-column: auto;
+    padding: 10px 0;
+  }
+
+  .workbench-month-summary__group + .workbench-month-summary__group {
+    border-inline-start: 0;
+    border-block-start: 1px solid var(--crm-border);
+  }
+}

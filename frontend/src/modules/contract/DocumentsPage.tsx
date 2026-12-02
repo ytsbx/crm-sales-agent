@@ -8,6 +8,7 @@ import { approvalProgress, formatApprovalEventTime } from '../knowledge/approval
 import { ApiError } from '../../shared/api/client'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  Banner,
   Button,
   DatePicker,
   Dropdown,
@@ -720,7 +721,12 @@ export default function DocumentsPage() {
         <SectionCard
           className={(documents?.length ?? 0) <= 8 ? 'auto-height' : undefined}
         >
-          <Table<ContractDocument> className="table-center documents-table"
+          {documentsQuery.isError && (
+            <Banner type="warning" fullMode={false} closeIcon={null} title="合同列表加载失败"
+              description={<Button size="small" theme="borderless" loading={documentsQuery.isFetching}
+                onClick={() => void documentsQuery.refetch()}>重试</Button>} />
+          )}
+          {(!documentsQuery.isError || documents.length > 0) && <Table<ContractDocument> className="table-center documents-table"
             columns={[
               // 140 放不下 12 位的合同编号（实测被截成「CT202610140…」）。
               // 156 是刚好够 + 又不把表格撑出横向滚动条的宽度。
@@ -1059,14 +1065,16 @@ export default function DocumentsPage() {
               onPageSizeChange: (size: number) => { setDocPageSize(size); setDocPage(1) },
             }}
             empty={
-              canManage
-                ? '还没有合同，点击「新建合同」填写信息并添加原文件'
-                : '还没有合同文档。上传合同需要「订单管理」权限，请联系管理员或合同负责人。'
+              documentsQuery.isSuccess
+                ? canManage
+                  ? '还没有合同，点击「新建合同」填写信息并添加原文件'
+                  : '还没有合同文档。上传合同需要「订单管理」权限，请联系管理员或合同负责人。'
+                : ''
             }
-          />
-          {((documentsQuery.data?.total ?? 0) <= docPageSize) && (
+          />}
+          {documentsQuery.isSuccess && documentsQuery.data.total <= docPageSize && (
             <div style={{ marginTop: 10, textAlign: 'right', fontSize: 12, color: 'var(--crm-text-3)' }}>
-              共 {documentsQuery.data?.total ?? 0} 条
+              共 {documentsQuery.data.total} 条
             </div>
           )}
         </SectionCard>

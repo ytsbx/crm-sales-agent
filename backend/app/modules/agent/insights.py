@@ -645,7 +645,11 @@ async def opportunity_analysis(session: AsyncSession, user, *, opportunity_id: i
 # ---------------------------------------------------------------------------
 
 async def pricing_analysis(
-    session: AsyncSession, user, *, sku_id: int, quantity, customer_id: int | None = None
+    session: AsyncSession, user, *, sku_id: int, quantity, customer_id: int | None = None,
+    quoted_price: Decimal | None = None,
+    logistics_cost: Decimal | None = None,
+    target_margin: Decimal | None = None,
+    target_profit_amount: Decimal | None = None,
 ) -> dict:
     """核价分析：把核价结果翻译成"能不能成交、底线在哪"的判断。
 
@@ -672,37 +676,39 @@ async def pricing_analysis(
         sku_id=sku_id,
         quantity=quantity,
         customer_id=customer_id,
-        quoted_price=None,
+        quoted_price=quoted_price,
+        logistics_cost=logistics_cost,
+        target_margin=target_margin,
+        target_profit_amount=target_profit_amount if user.has("price:manage") else None,
         role_codes=user.roles,
     )
     result = _sanitize_pricing_result(result, user)
 
     recommended = result["recommended_price"]
-    low = result["recommended_range"][0] if result["recommended_range"] else None
     floor_price = result["minimum_price"]
     protection = result["protection_price"]
     triggers = result["approval_triggers"]
 
     insights: list[str] = []
-    if recommended is None:
-        insights.append("缺少成本或价格规则，算不出建议价 —— 先去价格中心补成本")
-    else:
-        insights.append(f"建议报价 {recommended:.2f} {result['currency']}")
-        if low is not None:
-            insights.append(f"可让到 {low:.2f} 仍在你角色的授权区间内")
-        if floor_price is not None:
-            insights.append(f"低于 {floor_price:.2f} 需要审批")
-        if protection is not None:
-            insights.append(f"公司保护价 {protection:.2f}，任何情况下不应低于它")
-        rate = result["profit_rate"]
-        if rate is not None and rate < 0:
-            insights.append("按建议价算是负利润，必须重新核价")
-        # D7：绝对底价不是"需审批"而是"不可批"，要说清后果与出路
+    if quoted_price is not None:
         if triggers.get("below_hard_floor"):
-            insights.append(
-                "低于公司绝对底价：提交会被直接拒绝，任何审批都无法通过——"
-                "联系价格管理员调整价格档位，或走样品/清库存特殊通道"
-            )
+            verdict = "低于公司绝对底价，不能提交"
+        elif result["approval_required"]:
+            verdict = "需要审批"
+        else:
+            verdict = "本次核价未触发价格审批"
+        insights.append(f"拟报价 ¥{quoted_price}：{verdict}。")
+    elif recommended is None:
+        insights.append("当前没有可展示的建议价，请核对价格规则或联系价格管理员。")
+    else:
+        insights.append(f"建议报价 ¥{recommended}。")
+    reference_range = result["recommended_range"]
+    if reference_range and all(price is not None for price in reference_range):
+        insights.append(f"参考区间 ¥{reference_range[0]}–¥{reference_range[1]}，仅供试算参考。")
+    if floor_price is not None:
+        insights.append(f"授权下限 ¥{floor_price}，实际审批结果按当前核价规则判断。")
+    if protection is not None:
+        insights.append(f"公司保护价 ¥{protection}。")
 
     return {
         "sku": result["sku"],
@@ -711,6 +717,7 @@ async def pricing_analysis(
         "currency": result["currency"],
         "cost": result["cost"],
         "standard_price": result["standard_price"],
+        "quoted_price": quoted_price,
         "recommended_price": recommended,
         "recommended_range": result["recommended_range"],
         "minimum_price": floor_price,
@@ -772,24 +779,16 @@ async def quote_draft(
             quoted_price=None,
             role_codes=user.roles,
         )
-        price = result["recommended_price"]
-        # ⚠️ **算钱用未脱敏的值，返回用脱敏后的值** —— 顺序不能反：
-        # `_sanitize_pricing_result` 在"没有价格规则来源"时会把 `recommended_price`
-        # 也置空（该函数自己的注释：无规则时 standard/recommended = cost/(1-margin)，
-        # 能反推成本）。所以先取出 price 算金额，再脱敏。
-        #
-        # 为什么这里必须脱敏（2026-10-14 审查）：本函数逐行返回
-        # standard_price / minimum_price / protection_price，而同文件的
-        # `pricing_analysis`（:643）已经调了 `_sanitize_pricing_result`，
-        # `/pricing/*` 四个出口也都调了 —— 只有这一处漏着，且这些数还会整份进
-        # commentary 提示词，等于再用自然语言把底价念一遍。
         from app.modules.pricing.router import _sanitize_pricing_result
 
         result = _sanitize_pricing_result(result, user)
-        # quantity 是 Decimal，recommended_price 经 _f 变成了 float ——
-        # 直接相乘会 TypeError，先统一成 Decimal 再算钱。
+        price = result["recommended_price"]
         quantity = item.quantity or Decimal(0)
-        unit_price = Decimal(str(price)) if price is not None else Decimal(0)
+        # 金额也必须从可见价格计算，避免用金额反推出已隐藏的单价。
+        amount = (
+            (quantity * Decimal(str(price))).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            if price is not None else None
+        )
         lines.append(
             {
                 "opportunity_item_id": item.id,
@@ -800,12 +799,13 @@ async def quote_draft(
                 "standard_price": result["standard_price"],
                 "minimum_price": result["minimum_price"],
                 "protection_price": result["protection_price"],
-                "amount": _f((quantity * unit_price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
+                "amount": amount,
                 "approval_required": result["approval_required"],
             }
         )
 
-    total = sum((line["amount"] or 0) for line in lines)
+    amounts = [line["amount"] for line in lines]
+    total = None if None in amounts else sum(amounts, Decimal("0.00"))
     if not lines:
         warnings.append("这张商机还没有可报价的明细")
 
@@ -817,7 +817,7 @@ async def quote_draft(
         },
         "items": lines,
         "item_count": len(lines),
-        "suggested_total": round(total, 2),
+        "suggested_total": total,
         "any_requires_approval": any(line["approval_required"] for line in lines),
         "warnings": warnings,
         # 这句是给界面看的操作提示，业务员会看到它（也会被模型复述），

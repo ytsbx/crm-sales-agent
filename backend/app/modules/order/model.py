@@ -151,6 +151,7 @@ class OrderShipmentBatch(Base, IdMixin):
     status: Mapped[str] = mapped_column(String(16), default="planned")  # planned/shipped/cancelled
     planned_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     actual_ship_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    company_freight_amount: Mapped[Decimal | None] = mapped_column(Numeric(16, 2), nullable=True)
     logistics_company: Mapped[str | None] = mapped_column(String(64), nullable=True)
     tracking_no: Mapped[str | None] = mapped_column(String(64), nullable=True)
     #: 逾期原因：把"第 2 批晚了几天"归因到"因为分批/因为生产/因为客户改期"。

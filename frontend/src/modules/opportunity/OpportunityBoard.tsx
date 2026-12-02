@@ -34,8 +34,7 @@ const RISK_TONE: Record<string, TagTone> = { high: 'red', medium: 'orange', low:
 const RISK_LABEL: Record<string, string> = { high: '高', medium: '中', low: '低' }
 const PAGE_SIZE = 20
 
-const money = (value?: number | null) =>
-  value ? formatMoney(toTwoDecimals(value), 'CNY') : '-'
+const money = (value: number | string) => formatMoney(toTwoDecimals(value), 'CNY')
 
 interface Props {
   /** 关键字/负责人等筛选由列表页统一控制，看板只负责按阶段分列展示。 */
@@ -138,6 +137,7 @@ function BoardColumn({
           <div
             key={row.id}
             onClick={() => onOpen(row)}
+            className="opportunity-board-card"
             style={{
               background: 'var(--crm-surface)',
               border: '1px solid var(--crm-outline)',
@@ -160,12 +160,9 @@ function BoardColumn({
               {row.customer_name ?? '-'}
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              {/* 没填预计金额时原来是「money() 的默认值 '-'」——
-                  一个蓝色粗体的破折号孤零零占一行，看着像个渲染错误。
-                  改成灰色小字「未填金额」：说的是一件事，不是一个符号。 */}
-              {row.expected_amount ? (
+              {row.expected_amount != null ? (
                 <span style={{ fontSize: 13, color: 'var(--crm-primary)', fontWeight: 600 }}>
-                  {money(row.expected_amount)}
+                  {money(row.expected_amount_exact ?? row.expected_amount)}
                 </span>
               ) : (
                 <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>未填金额</span>
@@ -208,7 +205,7 @@ function BoardColumn({
                   style={{ fontSize: 12, fontWeight: 500 }}
                   onClick={() => onMove(row, 1)}
                 >
-                  推进 →
+                  推进 <span className="board-forward-arrow" aria-hidden>→</span>
                 </button>
               </div>
             )}
@@ -314,11 +311,13 @@ export default function OpportunityBoard({ keyword, stageId, onChanged, canManag
     return <div style={{ color: 'var(--crm-text-3)', fontSize: 13 }}>看板加载中…</div>
   }
 
-  if (statsQuery.isError) {
+  if (statsQuery.isError || stagesQuery.isError) {
+    const failed = [stagesQuery, statsQuery].filter(query => query.isError)
     return (
-      <div style={{ color: 'var(--crm-text-3)', fontSize: 13, padding: '16px 0' }}>
-        看板统计加载失败。
-        <Button theme="borderless" size="small" onClick={() => void statsQuery.refetch()}>
+      <div role="alert" style={{ color: 'var(--crm-text-3)', fontSize: 13, padding: '16px 0' }}>
+        {stagesQuery.isError ? '商机阶段加载失败。' : '看板统计加载失败。'}
+        <Button theme="borderless" size="small" loading={failed.some(query => query.isFetching)}
+          onClick={() => failed.forEach(query => void query.refetch())}>
           重试
         </Button>
       </div>

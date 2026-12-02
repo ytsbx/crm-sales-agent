@@ -85,7 +85,7 @@ SOURCE_GATES: dict[str, tuple[Path, str]] = {
     "cost_incomplete": (QUOTE_PAGE, "costProblems: detail.cost_problems"),
     "master_unconfirmed": (QUOTE_PAGE, "detail.master_warnings"),
     "freight_unconfirmed": (QUOTE_PAGE, "freightUnconfirmed"),
-    "submit_approval": (QUOTE_PAGE, "确认报价"),
+    "submit_approval": (QUOTE_PAGE, "提交审批"),
     "approval_pending": (QUOTE_PAGE, "approval_status === 'pending'"),
     "approval_rejected": (QUOTE_PAGE, "approval_status === 'rejected'"),
     "send_to_customer": (QUOTE_PAGE, "approval_status === 'approved'"),
@@ -136,7 +136,6 @@ def _button_labels(text: str) -> set[str]:
     3. 现在：**逐字符扫描**，正确跳过引号字符串与 `{}` 表达式，
        再按标签配平取出这一对 `<Button>…</Button>`；有 `</Button>` 就截到它为止。
     """
-    text = text.replace("<GuardedButton", "<Button").replace("</GuardedButton>", "</Button>")
     labels: set[str] = set()
 
     def _skip_quoted(s: str, i: int) -> int:
@@ -329,10 +328,12 @@ for name, label in RENDERED_GATES:
 #: 它们必须在页面上**直接可见**，不能被塞进"更多操作"—— 那正是这次要修的毛病
 #: （"用户每一步都要自己判断现在该点哪个"）。
 PRIMARY_ACTIONS = (
-    '确认报价',
-    '确认已发给客户',
-    '记录客户反馈',
+    '提交审批',
+    '撤回审批',
+    '标记已发送',
+    '登记再次发送',
     '转销售订单',
+    '客户接受',
 )
 todo_text_for_actions = TODO_SRC.read_text(encoding="utf-8")
 # "更多操作"折叠区的内容：从 `SECONDARY_ACTIONS` 定义里取

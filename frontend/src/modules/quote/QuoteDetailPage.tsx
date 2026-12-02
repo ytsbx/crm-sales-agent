@@ -29,7 +29,7 @@ import ReceivablePlanPicker, {
   toPlanPayload,
   type ReceivablePlanRow,
 } from '../../shared/components/ReceivablePlanPicker'
-import { Button, Collapse, Dropdown, Input, Modal, Popconfirm, Select, Table, Tag, TextArea, Toast } from '@douyinfe/semi-ui'
+import { Button, Collapse, Dropdown, Input, Modal, Popover, Popconfirm, Select, Table, Tag, TextArea, Toast } from '@douyinfe/semi-ui'
 
 import {
   linkMasterData,
@@ -62,6 +62,7 @@ import {
 } from '../../shared/api/quote'
 import { listContacts } from '../../shared/api/customer'
 import { ApiError } from '../../shared/api/client'
+import { newRequestKey } from '../../shared/api/requestKey'
 import { useAuthStore } from '../../shared/store/auth'
 import { listCustomInquiries, type CustomInquiryRow } from '../../shared/api/inquiry'
 import { listInquiryApprovals } from '../../shared/api/dingtalk'
@@ -112,8 +113,11 @@ const PAYMENT_TERMS_MAX_LENGTH = 128
  */
 const MANUAL_RECEIVER = '\u0000manual'
 
+const CUSTOMER_FREIGHT_LABEL = '客户承担运费'
+const CUSTOMER_FREIGHT_HINT = '填向客户收取的运费。公司包邮时填 0。双方分摊时只填客户承担的部分。公司实际承担的金额在订单的发货批次登记。'
+
 const CHARGE_TYPES = [
-  { value: 'logistics', label: '物流' },
+  { value: 'logistics', label: CUSTOMER_FREIGHT_LABEL },
   { value: 'packaging', label: '包装' },
   { value: 'tax', label: '税费' },
   { value: 'service', label: '服务费' },
@@ -133,7 +137,7 @@ function parseChargeAmount(raw: string, isDiscount: boolean): string {
     throw new Error(
       isDiscount
         ? '请填写优惠金额（空输入不等于 0 元）'
-        : '请填写金额；确属零运费也要显式填 0，不能留空当作已确认',
+        : '请填写金额',
     )
   }
   if (!/^\d+(\.\d{1,2})?$/.test(raw)) {
@@ -680,17 +684,41 @@ export default function QuoteDetailPage() {
     onError: (error: Error) => Toast.error(error.message),
   })
 
-  const versionMutation = useMutation<QuoteVersion, Error, boolean>({
-    mutationFn: (confirm) => createQuoteVersion(quoteId, confirm),
+  const versionAttemptKey = `crm:quote-version:${currentUser?.id}:${quoteId}`
+  const versionMutation = useMutation<QuoteVersion, Error, string | undefined>({
+    mutationFn: (requestKey) => createQuoteVersion(quoteId, Boolean(requestKey), requestKey),
     onSuccess: (created) => {
+      sessionStorage.removeItem(versionAttemptKey)
       Toast.success(`已创建 V${created.version_no}`)
       setSearchParams({ version: String(created.id) })
       refresh()
     },
-    onError: (error: Error) => {
-      if (!gate(error, () => versionMutation.mutate(true))) Toast.error(error.message)
+    onError: (error, requestKey) => {
+      if (!requestKey && gate(error, () => submitVersion(true))) return
+      if (requestKey && error instanceof ApiError && (error.status === 400 || error.status === 422)) {
+        sessionStorage.removeItem(versionAttemptKey)
+      } else if (requestKey && (!(error instanceof ApiError) || !error.status || error.status >= 500 || error.status === 409)) {
+        Toast.error('暂未确认创建结果。请再点「新建版本」找回上次结果。')
+        return
+      }
+      Toast.error(error.message)
     },
   })
+
+  const submitVersion = (confirmed = false) => {
+    let requestKey: string | undefined
+    try {
+      requestKey = sessionStorage.getItem(versionAttemptKey) ?? undefined
+      if (!requestKey && confirmed) {
+        requestKey = newRequestKey()
+        sessionStorage.setItem(versionAttemptKey, requestKey)
+      }
+    } catch {
+      Toast.error('暂时无法保存提交编号，请刷新后重试。')
+      return
+    }
+    versionMutation.mutate(requestKey)
+  }
 
   const submitMutation = useMutation({
     mutationFn: () => submitApproval(versionId!, submitReason),
@@ -704,7 +732,6 @@ export default function QuoteDetailPage() {
       setSubmitReason('')
       refresh()
     },
-    onError: (error: Error) => Toast.error(error.message),
   })
 
   const withdrawMutation = useMutation({
@@ -855,15 +882,19 @@ export default function QuoteDetailPage() {
   if (versionsQuery.isLoading || detailQuery.isLoading) {
     return <PageLoading />
   }
+  const failedQuoteQuery = versionsQuery.isError ? versionsQuery : detailQuery
+  const quoteLoadFailed = failedQuoteQuery.isError
+    && !(failedQuoteQuery.error instanceof ApiError && [403, 404].includes(failedQuoteQuery.error.status ?? 0))
   if (!detail || !version || !quote) {
     return (
       <div className="page-container">
         <EmptyState
-          title="报价单不存在或无权查看"
-          hint="可能链接里的编号有误，或这条报价属于你数据范围之外的人；回报价中心重新选择即可。"
+          title={quoteLoadFailed ? '报价加载失败' : '报价单不存在或无权查看'}
+          hint={quoteLoadFailed ? '请重试加载这张报价。' : '请核对报价链接，或回报价中心重新选择。'}
         />
         <div style={{ display: 'flex', justifyContent: 'center', paddingBottom: 24 }}>
-          <Button type="primary" theme="solid" onClick={() => navigate('/quotes')}>返回报价中心</Button>
+          {quoteLoadFailed && <Button type="primary" theme="solid" onClick={() => void failedQuoteQuery.refetch()}>重试</Button>}
+          <Button theme={quoteLoadFailed ? 'borderless' : 'solid'} type="primary" onClick={() => navigate('/quotes')}>返回报价中心</Button>
         </div>
       </div>
     )
@@ -892,6 +923,41 @@ export default function QuoteDetailPage() {
   }
   const cny = (value: number | string) => formatMoney(toTwoDecimals(value), 'CNY')
 
+  /**
+   * 页头「报价总额」的组成浮层。
+   *
+   * 页头只放得下一个总数，但客户和老板最先问的往往是「这一千一是怎么来的」。
+   * 这里不重复计算，只把后端 summary 的四个分项按同一份口径摊开：
+   * 产品货款 + 客户承担运费 + 其他费用 + 优惠（负数）= 报价总额。
+   * 下方「金额汇总」仍是完整明细；这个浮层负责让页头的数字可解释。
+   */
+  const quoteTotalBreakdown = (
+    <div className="quote-total-breakdown">
+      <div className="qtb-title">报价总额组成</div>
+      <div className="qtb-row">
+        <span>产品货款</span>
+        <span>{cny(detail.summary?.goods_amount_exact ?? summary.goods_amount)}</span>
+      </div>
+      <div className="qtb-row">
+        <span>客户承担运费</span>
+        <span>{cny(detail.summary?.logistics_amount_exact ?? summary.logistics_amount)}</span>
+      </div>
+      <div className="qtb-row">
+        <span>其他费用</span>
+        <span>{cny(detail.summary?.other_charge_amount_exact ?? summary.other_charge_amount)}</span>
+      </div>
+      <div className="qtb-row qtb-discount">
+        <span>优惠</span>
+        <span>{cny(detail.summary?.discount_amount_exact ?? summary.discount_amount)}</span>
+      </div>
+      <div className="qtb-total">
+        <span>报价总额</span>
+        <span>{cny(version.total_amount_exact ?? summary.total_amount)}</span>
+      </div>
+      <div className="qtb-note">分项均已含在总额里，仅拆分展示，不重复相加。</div>
+    </div>
+  )
+
   /** 运费未确认的人话原因（后端给）；有值就要一直显示 */
   const freightUnconfirmed = detail.freight_unconfirmed_reason ?? null
   const pdfBlockedReasons = version.approval_status !== 'approved'
@@ -913,6 +979,8 @@ export default function QuoteDetailPage() {
     masterWarnings: detail?.master_warnings,
     freightUnconfirmedReason: freightUnconfirmed,
     approvalStatus: version?.approval_status,
+    approvalRequired: version?.approval_required,
+    approvalItemCount: detail.items.filter((item) => item.approval_required).length,
     sentAt: version?.sent_at,
     acceptedAt: version?.accepted_at,
     declinedAt: version?.declined_at,
@@ -1138,7 +1206,23 @@ export default function QuoteDetailPage() {
           <div className="quote-head-aside">
             <div className="quote-head-kpi">
               <div className="qhk-item">
-                <span className="qhk-label">报价总额</span>
+                <span className="qhk-label qhk-label-with-action">
+                  报价总额
+                  <Popover
+                    trigger="hover"
+                    position="bottomRight"
+                    showArrow
+                    content={quoteTotalBreakdown}
+                  >
+                    <button
+                      type="button"
+                      className="qhk-breakdown-trigger"
+                      aria-label="查看报价总额组成"
+                    >
+                      组成
+                    </button>
+                  </Popover>
+                </span>
                 <span className="qhk-value">
                   {formatMoney(version?.total_amount_exact ?? version?.total_amount ?? 0, 'CNY')}
                 </span>
@@ -1280,7 +1364,7 @@ export default function QuoteDetailPage() {
             {
               label: '新建版本',
               element: (
-                <Button onClick={() => versionMutation.mutate(false)} loading={versionMutation.isPending}>
+                <Button onClick={() => submitVersion()} loading={versionMutation.isPending}>
                   新建版本
                 </Button>
               ),
@@ -1288,7 +1372,10 @@ export default function QuoteDetailPage() {
             {
               label: '确认报价',
               element: (
-                <Button type="primary" theme="outline" onClick={() => setSubmitVisible(true)}>
+                <Button type="primary" theme="outline" onClick={() => {
+                  submitMutation.reset()
+                  setSubmitVisible(true)
+                }}>
                   确认报价
                 </Button>
               ),
@@ -1378,6 +1465,7 @@ export default function QuoteDetailPage() {
                   disabled={pdfBlockedReasons.length > 0}
                   blockedReasons={pdfBlockedReasons}
                   hintBelow
+                  showHint={version.approval_status === 'pending' || version.approval_status === 'approved'}
                   onClick={downloadCurrentPdf}
                 >
                   下载报价 PDF
@@ -1587,7 +1675,7 @@ export default function QuoteDetailPage() {
             </div>
             {isCurrentVersion && canManage && !hasActiveOrder && (
               <Button type="primary" theme="outline" loading={versionMutation.isPending}
-                onClick={() => versionMutation.mutate(false)}>新建版本</Button>
+                onClick={() => submitVersion()}>新建版本</Button>
             )}
             {!isCurrentVersion && quote.current_version_id && allVersionIds.includes(quote.current_version_id) && (
               <Button theme="outline"
@@ -1630,9 +1718,11 @@ export default function QuoteDetailPage() {
           </Tag>
           <div className={guideTodo.key === 'approval_pending' ? 'quote-todo-row quote-approval-stage' : 'quote-todo-row'}>
             <span className="quote-todo-reason">
-              {guideTodo.key === 'approval_pending' && assignedApprover
-                ? `当前由「${assignedApprover}」处理。`
-                : guideTodo.reason}
+              {guideTodo.key === 'submit_approval' && (!canManage || !editable)
+                ? '这一版报价尚未确认。'
+                : guideTodo.key === 'approval_pending' && assignedApprover
+                  ? `当前由「${assignedApprover}」处理。`
+                  : guideTodo.reason}
             </span>
             <span className="quote-todo-side">
               {guideTodo.key === 'items_missing' && canManage && editable && (
@@ -1645,7 +1735,7 @@ export default function QuoteDetailPage() {
                 <button type="button" className="crm-text-action qt-link" onClick={() => {
                   document.getElementById(guideTodo.anchor!)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
                 }}>
-                  {guideTodo.key === 'master_unconfirmed' ? '查看报价明细' : guideTodo.action}
+                  {guideTodo.anchor === 'quote-items' ? '查看报价明细' : guideTodo.action}
                 </button>
               )}
             </span>
@@ -1847,21 +1937,21 @@ export default function QuoteDetailPage() {
         )}
         {masterPreviewQuery.data && (
           <div className="crm-mp-body">
-            <div className="crm-mp-summary">
-              <span className="crm-mp-count">
-                {masterPreviewQuery.data.changed_count > 0
-                  ? `${masterPreviewQuery.data.changed_count} 条明细会因刷新而改变`
-                  : '没有需要变化的明细'}
-              </span>
-              {/* 后端 message 和上面这条胶囊是同一句话（"1 条明细会因刷新而改变"），
-                  两遍并排出现，看起来像重复渲染。只有 message 说了别的事才显示，
-                  口径不变、只是不重复。 */}
-              {masterPreviewQuery.data.message
-                && !masterPreviewQuery.data.message.includes('会因刷新而改变')
-                && (
-                  <span className="crm-mp-summary-hint">{masterPreviewQuery.data.message}</span>
-                )}
-            </div>
+            {/* 有变化才显示条数胶囊；没有变化时下面单独给一个完整的空状态，
+                不再让"没有需要变化的明细"出现两遍。 */}
+            {masterPreviewQuery.data.changed_count > 0 && (
+              <div className="crm-mp-summary">
+                <span className="crm-mp-count">{masterPreviewQuery.data.changed_count} 条明细会因刷新而改变</span>
+                {/* 后端 message 和上面这条胶囊是同一句话（"1 条明细会因刷新而改变"），
+                    两遍并排出现，看起来像重复渲染。只有 message 说了别的事才显示，
+                    口径不变、只是不重复。 */}
+                {masterPreviewQuery.data.message
+                  && !masterPreviewQuery.data.message.includes('会因刷新而改变')
+                  && (
+                    <span className="crm-mp-summary-hint">{masterPreviewQuery.data.message}</span>
+                  )}
+              </div>
+            )}
             {!masterPreviewQuery.data.refreshable && (
               <div className="crm-mp-blocked">
                 <span className="crm-mp-blocked-icon" aria-hidden="true">!</span>
@@ -1901,23 +1991,33 @@ export default function QuoteDetailPage() {
                 </div>
               ))}
             {masterPreviewQuery.data.changed_count === 0 && (
-              <div className="crm-mp-empty">没有需要变化的明细。</div>
+              <div className="crm-mp-empty">
+                <span className="crm-mp-empty-icon" aria-hidden="true">✓</span>
+                <div>
+                  <div className="crm-mp-empty-title">商品资料已是最新</div>
+                  <div className="crm-mp-empty-hint">产品中心保存的名称、规格和单位与这版报价一致，无需刷新。</div>
+                </div>
+              </div>
             )}
             <div className="crm-mp-footer">
-              <Button onClick={() => setMasterPreviewOpen(false)}>取消</Button>
-              <Popconfirm
-                title="更新这版报价的商品资料？"
-                content="按预览更新名称、规格和单位，报价单价保持原值。"
-                onConfirm={() => refreshProductInfo.mutate()}
-              >
-                <Button
-                  type="primary"
-                  disabled={!masterPreviewQuery.data.refreshable || masterPreviewQuery.data.changed_count === 0}
-                  loading={refreshProductInfo.isPending}
+              <Button onClick={() => setMasterPreviewOpen(false)}>
+                {masterPreviewQuery.data.changed_count === 0 ? '关闭' : '取消'}
+              </Button>
+              {masterPreviewQuery.data.changed_count > 0 && (
+                <Popconfirm
+                  title="更新这版报价的商品资料？"
+                  content="按预览更新名称、规格和单位，报价单价保持原值。"
+                  onConfirm={() => refreshProductInfo.mutate()}
                 >
-                  确认刷新
-                </Button>
-              </Popconfirm>
+                  <Button
+                    type="primary"
+                    disabled={!masterPreviewQuery.data.refreshable}
+                    loading={refreshProductInfo.isPending}
+                  >
+                    确认刷新
+                  </Button>
+                </Popconfirm>
+              )}
             </div>
           </div>
         )}
@@ -1978,14 +2078,14 @@ export default function QuoteDetailPage() {
         style={{ marginBottom: 16 }}
         extra={
           <div className="quote-actions" style={{ display: 'flex', gap: 8 }}>
-          {!needsQuoteItems && canManage && editable && (
-            <Button size="small" theme="outline" onClick={openItemsEditor}>
-              编辑明细
-            </Button>
-          )}
           {hasQuoteItems && can('order:manage') && (
             <Button theme="borderless" type="tertiary" size="small" onClick={() => setDraftVisible(true)}>
               准备订单
+            </Button>
+          )}
+          {!needsQuoteItems && canManage && editable && (
+            <Button size="small" theme="borderless" type="tertiary" onClick={openItemsEditor}>
+              编辑明细
             </Button>
           )}
           {(canRequestSample || canRefreshItemDetails) && (
@@ -2140,7 +2240,12 @@ export default function QuoteDetailPage() {
             <Table<QuoteChargeRow>
               className="quote-charge-table"
               columns={[
-                { title: '类型', dataIndex: 'type_label', width: 90 },
+                {
+                  title: '类型',
+                  dataIndex: 'type_label',
+                  width: 110,
+                  render: (label: string, record: QuoteChargeRow) => record.is_logistics ? CUSTOMER_FREIGHT_LABEL : label,
+                },
                 {
                   // 运费要能一眼看出"确认了没有"：金额 0 不等于已确认零运费，
                   // 空输入与明确零运费必须分得开（正式发送要求后者）。
@@ -2168,15 +2273,7 @@ export default function QuoteDetailPage() {
                   width: 184,
                   align: 'right' as const,
                   className: 'cell-right quote-charge-amount',
-                  render: (v: number, record: QuoteChargeRow) =>
-                    record.is_logistics ? (
-                      <div style={{ lineHeight: 1.35 }}>
-                        <div>{cny(record.amount_exact ?? v)}</div>
-                        <div style={{ fontSize: 11, color: 'var(--crm-text-3)' }}>代收代付</div>
-                      </div>
-                    ) : (
-                      cny(record.amount_exact ?? v)
-                    ),
+                  render: (v: number, record: QuoteChargeRow) => cny(record.amount_exact ?? v),
                 },
                 {
                   // 锁版之后这一列**照旧露出运费的那两个动作**（2026-10-14 修）。
@@ -2199,7 +2296,14 @@ export default function QuoteDetailPage() {
                         <button type="button" className="crm-text-action" onClick={() => openChargeEditor(record)}>改</button>
                         <Popconfirm
                           title="删除这条费用？"
-                          onConfirm={() => deleteQuoteCharge(record.id).then(refresh)}
+                          onConfirm={async () => {
+                            try {
+                              await deleteQuoteCharge(record.id)
+                              refresh()
+                            } catch (error) {
+                              Toast.error(`费用删除失败：${error instanceof Error ? error.message : '请重试'}`)
+                            }
+                          }}
                         >
                           <button type="button" className="crm-text-action" style={{ color: 'var(--crm-error)' }}>删除</button>
                         </Popconfirm>
@@ -2224,8 +2328,7 @@ export default function QuoteDetailPage() {
                 marginTop: 10,
               }}
             >
-              产品单价不含运费。运费单列，按已确认的实际金额由本公司代收代付
-              （公司不赚不赔，产品利润不受运费影响）。
+              客户承担的运费单列计入应付合计，产品单价和产品毛利按货款计算。
             </div>
           )}
           {detail.charges.length > 0 && (
@@ -2260,8 +2363,8 @@ export default function QuoteDetailPage() {
                   注意：下面这几行都**已经含在**应付合计里，只是拆分展示，不再相加。 */}
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span className="crm-help-label" style={{ color: 'var(--crm-text-3)' }}>
-                  运费（代收代付）
-                  <HelpTip forLabel="运费" text="客户承担、公司代收代付的运费。按行单列给客户看，已计入下面的应付合计，不计入利润。" />
+                  {CUSTOMER_FREIGHT_LABEL}
+                  <HelpTip forLabel={CUSTOMER_FREIGHT_LABEL} text="客户需支付的运费，已计入应付合计。公司实际承担的金额在订单的发货批次登记。" />
                 </span>
                 <span>{cny(detail.summary?.logistics_amount_exact ?? summary.logistics_amount)}</span>
               </div>
@@ -2410,7 +2513,7 @@ export default function QuoteDetailPage() {
             </div>
           }
         >
-          <WhatIfPanel quoteId={quoteId} versionId={version.id} items={detail.items} />
+          <WhatIfPanel key={version.id} quoteId={quoteId} versionId={version.id} items={detail.items} />
         </Collapse.Panel>
       </Collapse>
 
@@ -2803,10 +2906,10 @@ export default function QuoteDetailPage() {
           ) : (
             <div className="send-context">
               <div className="send-context-line">
-                这一版{version?.sent_at ? '已经发送给客户' : version?.approval_status === 'pending' ? '正在审批' : confirmedVersionLabel}，只有「物流」类费用还能补填。
+                这一版{version?.sent_at ? '已经发送给客户' : version?.approval_status === 'pending' ? '正在审批' : confirmedVersionLabel}，还可以补填客户承担的运费。
               </div>
               <div className="send-context-hint">
-                运费是代收代付、不进产品价，补它不用重走审批；其他费用和优惠要改，请新建版本。
+                补填客户承担运费无需重走审批。修改其他费用和优惠请新建版本。
                 {version?.sent_at ? '补完运费后，这一版的「已发送」会被清掉，需要重新登记发送。' : ''}
               </div>
             </div>
@@ -2840,22 +2943,26 @@ export default function QuoteDetailPage() {
               </div>
             </div>
             <div className="form-row">
-              <label className="form-row-label">金额</label>
+              <label htmlFor="quote-charge-amount" className="form-row-label">
+                {chargeForm.charge_type === 'logistics' ? CUSTOMER_FREIGHT_LABEL + '（元）' : '金额'}
+              </label>
               <div className="form-row-control">
                 <Input
+                  id="quote-charge-amount"
                   value={chargeForm.amount}
                   onChange={(value) => setChargeForm({ ...chargeForm, amount: value })}
                   placeholder={
                     chargeForm.charge_type === 'discount'
                       ? '填正数，系统自动扣减'
-                      : '确属零运费请显式填 0，不要留空'
+                      : chargeForm.charge_type === 'logistics'
+                        ? '客户无需付运费时填 0'
+                        : '填写金额'
                   }
                   disabled={!editable && Boolean(existingFreight)}
                 />
                 {chargeForm.charge_type === 'logistics' && (
                   <div className="form-row-hint" style={{ lineHeight: 1.6 }}>
-                    运费的支出与向客户收取<b>共用这一份数据</b>：客户全额承担、公司原额代收代付，
-                    <b>留空不等于零运费</b> —— 确实没有运费请显式填 0。
+                    {CUSTOMER_FREIGHT_HINT}
                   </div>
                 )}
               </div>
@@ -2871,7 +2978,7 @@ export default function QuoteDetailPage() {
           直接删了重加更直白，给它一个下拉反而像支持切换分类。 */}
       <Modal
         width={520}
-        title={editCharge?.is_logistics ? '改这条运费' : '改这条费用'}
+        title={editCharge?.is_logistics ? '修改客户承担运费' : '改这条费用'}
         visible={Boolean(editCharge)}
         onCancel={() => setEditCharge(null)}
         onOk={() => updateChargeMutation.mutate()}
@@ -2881,13 +2988,10 @@ export default function QuoteDetailPage() {
         <div style={{ display: 'grid', gap: 12 }}>
           {editCharge?.is_logistics && (
             <div className="send-context">
-              <div className="send-context-line">
-                运费的支出与向客户收取的金额<b>共用这一份数据</b>：客户全额承担、公司原额代收代付。
-              </div>
-              <div className="send-context-hint">
-                保存即视为「已确认的实际运费」；金额留空不等于零运费，确实没有请显式填 0。
-                {version?.sent_at ? '另外：改完这一版的「已发送」会被清掉，需要重新登记一次发送。' : ''}
-              </div>
+              <div className="send-context-line">{CUSTOMER_FREIGHT_HINT}</div>
+              {version?.sent_at && (
+                <div className="send-context-hint">保存后，这一版需要重新登记发送。</div>
+              )}
             </div>
           )}
           <Input
@@ -2895,13 +2999,17 @@ export default function QuoteDetailPage() {
             onChange={(value) => setEditChargeForm({ ...editChargeForm, description: value })}
             placeholder="说明，例如：宁波到苏州运费"
           />
+          <label htmlFor="quote-edit-charge-amount">
+            {editCharge?.is_logistics ? CUSTOMER_FREIGHT_LABEL + '（元）' : editCharge?.is_discount ? '优惠金额' : '金额'}
+          </label>
           <Input
+            id="quote-edit-charge-amount"
             value={editChargeForm.amount}
             onChange={(value) => setEditChargeForm({ ...editChargeForm, amount: value })}
             placeholder={
               editCharge?.is_discount
                 ? '优惠金额（填正数，系统自动扣减）'
-                : '金额；确属零运费请显式填 0，不要留空'
+                : editCharge?.is_logistics ? '客户无需付运费时填 0' : '填写金额'
             }
           />
         </div>
@@ -2910,7 +3018,7 @@ export default function QuoteDetailPage() {
       <Modal
         title="确认报价"
         visible={submitVisible}
-        onCancel={() => setSubmitVisible(false)}
+        onCancel={() => { if (!submitMutation.isPending) setSubmitVisible(false) }}
         onOk={() => {
           // 运费没确认时**不让提交**（后端也会拒，这里先说清为什么）。
           // 判据与后端同一份：`freightUnconfirmed` 来自 detail.freight_unconfirmed_reason。
@@ -2938,8 +3046,13 @@ export default function QuoteDetailPage() {
               </div>
             </div>
           )}
+          {submitMutation.error && (
+            <div className="send-context" role="alert" style={{ borderLeft: '3px solid var(--crm-error)' }}>
+              {submitMutation.error.message}
+            </div>
+          )}
           <div style={{ color: 'var(--crm-text-2)', fontSize: 13 }}>
-            系统会校验整张报价。整单在权限内时直接通过，超出权限时按规则送审。确认成功后，本版价格和明细会锁定。
+            系统会先校验价格。通过校验后，权限内的报价直接确认，需要审批的报价按规则送审。
           </div>
           <Input
             value={submitReason}

@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import idempotency
 from app.core.audit import write_audit
 from app.core.database import get_db
 from app.core.deps import CurrentUser, client_ip, require_permission
@@ -56,6 +57,10 @@ class RulePayload(BaseModel):
     conditions: list[RuleCondition] = Field(default_factory=list, min_length=1)
     action: dict = Field(default_factory=dict)
     description: str | None = Field(default=None, max_length=255)
+
+
+class RuleCreate(RulePayload):
+    request_key: str | None = Field(default=None, max_length=idempotency.MAX_KEY_LENGTH)
 
 
 class RuleToggle(BaseModel):
@@ -197,12 +202,23 @@ async def list_rules(
 
 @router.post("/approval-rules")
 async def create_rule(
-    payload: RulePayload,
+    payload: RuleCreate,
     request: Request,
     user: CurrentUser = Depends(require_permission("settings:manage")),
     session: AsyncSession = Depends(get_db),
 ):
     _validate_payload(payload)
+    request_key = idempotency.request_key_from(request, payload.request_key)
+    reservation = None
+    if request_key:
+        reservation = await idempotency.reserve(
+            session, user_id=user.id, action="approval_rule:create",
+            request_key=request_key, payload=payload.model_dump(exclude={"request_key"}),
+            result_type="approval_rule",
+        )
+        if reservation.should_replay:
+            return ok(reservation.replay_payload, "草稿此前已保存，已返回原规则")
+
     rule = ApprovalRule(
         name=payload.name,
         kind=payload.kind,
@@ -216,17 +232,20 @@ async def create_rule(
     await _reject_rule_conflicts(session, None, _snapshot(rule), operation="创建")
     session.add(rule)
     await session.flush()
+    result = rules_engine.serialize_rule(rule)
     await write_audit(
         session,
         operator_id=user.id,
         action="create",
         business_type="approval_rule",
         business_id=rule.id,
-        after=rules_engine.serialize_rule(rule),
+        after=result,
         ip=client_ip(request),
     )
+    if reservation is not None:
+        await idempotency.complete(session, reservation, result_payload=result, result_id=rule.id)
     await session.commit()
-    return ok(rules_engine.serialize_rule(rule), "规则已创建（草稿），发布后生效")
+    return ok(result, "规则已创建（草稿），发布后生效")
 
 
 @router.post("/approval-rules/sandbox")

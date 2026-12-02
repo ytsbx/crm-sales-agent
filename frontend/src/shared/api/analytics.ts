@@ -27,6 +27,19 @@ export interface DashboardSummary extends WithCurrencyWarnings {
   month_order_other_charge_amount: number
   month_order_discount_amount: number
   month_order_unverified_count: number
+  month_sales_and_freight?: {
+    net_goods: string | null
+    goods_refunded: string
+    customer_freight: string | null
+    freight_refunded: string
+    company_freight: string | null
+    unrecorded_shipments: number
+  } | null
+  month_sample_freight?: {
+    company: string
+    customer: string
+    unknown_count: number
+  } | null
   month_received_amount: number
   /** 同一口径下按「实际到账日」统计的本月回款，与按确认时间的主数字并列展示 */
   month_received_by_arrival_amount: number
@@ -235,6 +248,23 @@ export interface AuditLogRow {
   after_data?: Record<string, unknown> | null
   ip?: string | null
   created_at: string
+}
+
+export type FreightDetailKind =
+  | 'order_customer' | 'order_company' | 'order_refund'
+  | 'sample_customer' | 'sample_company' | 'sample_unknown'
+
+export interface DashboardFreightRow {
+  date: string
+  amount: string | null
+  currency: string
+  document: string | null
+  part: string | number | null
+  href: string | null
+}
+
+export function getDashboardFreightDetails(kind: FreightDetailKind, page: number) {
+  return api.get<PageResult<DashboardFreightRow>>('/dashboard/freight-details', { kind, page })
 }
 
 export function getDashboardSummary() {

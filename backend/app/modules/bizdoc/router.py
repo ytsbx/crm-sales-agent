@@ -207,20 +207,7 @@ async def generate_sample_request_doc(
     要再出一份（哪怕内容一模一样）就换一把新键 —— 不能按内容去重，
     那会把"同一批货再出一份给工厂"这种合法需求永久挡掉。
     """
-    # ⚠️ 从「落盘原件」到「提交」这一整段必须包起来（2026-10-14 审查修）。
-    #
-    # `_archive_original` 在事务内就把 PDF/xlsx **写盘**了，而删除补偿原来只在
-    # `commit_doc_generation` 的 commit 失败分支里 —— 可这之后还有
-    # `idempotency.complete(...)` 的 flush 与这里的 `write_audit`：
-    # 连接抖动、客户端断开导致的取消、优雅停机都会让事务回滚，
-    # 而**盘上那份对象没人删**（盘上有、库里没有）。
-    # `get_db` 只捕 `Exception`，取消（`CancelledError` 继承 `BaseException`）
-    # 连回滚都不走它的分支 —— 所以这里必须自己兜到 `BaseException`。
-    #
-    # 清理走 `cleanup_pending_objects`：**先 rollback、再按 object_key 查库**，
-    # 查得到就说明其实已提交（提交成功但回执丢了），**保留不删** ——
-    # 直接删会把用户的原件弄丢（`contract/service.py` 记着这次教训）。
-    # 再用 `_cancel_safe` 的 shield 手法保证「被取消也清得完」。
+    # 审计或提交前的其他步骤也可能失败，落盘原件统一按文件登记核查。
     try:
         key = request_key_from(request, payload.request_key)
         doc, replayed = await svc.run_idempotent_generation(
@@ -262,7 +249,7 @@ async def generate_sample_request_doc(
             },
             ip=client_ip(request),
         )
-        await svc.commit_doc_generation(session, doc)
+        await svc.commit_doc_generation(session)
         return ok(
             _generate_payload(doc, key),
             _generate_message("打样需求单", doc, replayed, key),
@@ -285,20 +272,7 @@ async def generate_order_sheet_doc(
     幂等口径同打样单（§8.9）；`allow_draft` 是 §8.8 的草稿闸门，与幂等互不影响
     （是否允许草稿也进请求指纹：同一把键不能一次要正式件、一次要草稿）。
     """
-    # ⚠️ 从「落盘原件」到「提交」这一整段必须包起来（2026-10-14 审查修）。
-    #
-    # `_archive_original` 在事务内就把 PDF/xlsx **写盘**了，而删除补偿原来只在
-    # `commit_doc_generation` 的 commit 失败分支里 —— 可这之后还有
-    # `idempotency.complete(...)` 的 flush 与这里的 `write_audit`：
-    # 连接抖动、客户端断开导致的取消、优雅停机都会让事务回滚，
-    # 而**盘上那份对象没人删**（盘上有、库里没有）。
-    # `get_db` 只捕 `Exception`，取消（`CancelledError` 继承 `BaseException`）
-    # 连回滚都不走它的分支 —— 所以这里必须自己兜到 `BaseException`。
-    #
-    # 清理走 `cleanup_pending_objects`：**先 rollback、再按 object_key 查库**，
-    # 查得到就说明其实已提交（提交成功但回执丢了），**保留不删** ——
-    # 直接删会把用户的原件弄丢（`contract/service.py` 记着这次教训）。
-    # 再用 `_cancel_safe` 的 shield 手法保证「被取消也清得完」。
+    # 审计或提交前的其他步骤也可能失败，落盘原件统一按文件登记核查。
     try:
         key = request_key_from(request, payload.request_key)
         doc, replayed = await svc.run_idempotent_generation(
@@ -343,7 +317,7 @@ async def generate_order_sheet_doc(
             },
             ip=client_ip(request),
         )
-        await svc.commit_doc_generation(session, doc)
+        await svc.commit_doc_generation(session)
         if replayed:
             message = _generate_message("下单文件", doc, True, key)
         elif doc.status == "draft":
@@ -369,20 +343,7 @@ async def generate_quote_doc(
     幂等口径同打样单（§8.9）：报价单最容易双击——生成失败提示与网络超时后
     用户会再点一次，没有幂等键就会多出一份 V2，客户手里两张表还长得一样。
     """
-    # ⚠️ 从「落盘原件」到「提交」这一整段必须包起来（2026-10-14 审查修）。
-    #
-    # `_archive_original` 在事务内就把 PDF/xlsx **写盘**了，而删除补偿原来只在
-    # `commit_doc_generation` 的 commit 失败分支里 —— 可这之后还有
-    # `idempotency.complete(...)` 的 flush 与这里的 `write_audit`：
-    # 连接抖动、客户端断开导致的取消、优雅停机都会让事务回滚，
-    # 而**盘上那份对象没人删**（盘上有、库里没有）。
-    # `get_db` 只捕 `Exception`，取消（`CancelledError` 继承 `BaseException`）
-    # 连回滚都不走它的分支 —— 所以这里必须自己兜到 `BaseException`。
-    #
-    # 清理走 `cleanup_pending_objects`：**先 rollback、再按 object_key 查库**，
-    # 查得到就说明其实已提交（提交成功但回执丢了），**保留不删** ——
-    # 直接删会把用户的原件弄丢（`contract/service.py` 记着这次教训）。
-    # 再用 `_cancel_safe` 的 shield 手法保证「被取消也清得完」。
+    # 审计或提交前的其他步骤也可能失败，落盘原件统一按文件登记核查。
     try:
         key = request_key_from(request, payload.request_key)
         doc, replayed = await svc.run_idempotent_generation(
@@ -424,7 +385,7 @@ async def generate_quote_doc(
             },
             ip=client_ip(request),
         )
-        await svc.commit_doc_generation(session, doc)
+        await svc.commit_doc_generation(session)
         return ok(
             _generate_payload(doc, key),
             _generate_message("对客报价单", doc, replayed, key),

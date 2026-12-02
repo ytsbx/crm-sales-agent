@@ -644,6 +644,7 @@ export default function SampleListPage() {
       })()),
     onSuccess: () => {
       Toast.success('已登记寄样，客户收到后可登记签收。')
+      void queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] })
       setShipForm({ carrier: '', tracking_no: '', shipping_fee: '' })
       void refresh()
     },
@@ -2244,7 +2245,14 @@ export default function SampleListPage() {
             {madeFilesQuery.isLoading && (
               <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>正在读附件…</div>
             )}
-            {!madeFilesQuery.isLoading && (madeFilesQuery.data ?? []).length === 0 && (
+            {madeFilesQuery.isError && (
+              <div role="alert">
+                制作依据附件加载失败。
+                <Button size="small" theme="borderless" loading={madeFilesQuery.isFetching}
+                  onClick={() => void madeFilesQuery.refetch()}>重试</Button>
+              </div>
+            )}
+            {madeFilesQuery.isSuccess && madeFilesQuery.data.length === 0 && (
               <div style={{ display: 'grid', gap: 6, justifyItems: 'start', fontSize: 12, color: 'var(--crm-warning)' }}>
                 <span>这张单子上还没有附件。请先在上面的「附件」区上传图纸/确认件，再回来登记依据。</span>
                 <Button

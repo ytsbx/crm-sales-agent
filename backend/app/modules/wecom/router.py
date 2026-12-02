@@ -5,6 +5,7 @@
   POST /integrations/wecom/sync-external-contacts    外部联系人同步
   POST /integrations/wecom/sync-follow-relations     跟进关系同步
   GET  /integrations/wecom/unbound-contacts          待归一列表
+  GET  /integrations/wecom/unmatched-users           未匹配账号影响清单
   GET  /integrations/wecom/unbound-contacts/{id}/candidates   候选客户
   POST /integrations/wecom/unbound-contacts/{id}/bind-customer 关联已有客户
   POST /integrations/wecom/unbound-contacts/{id}/create-customer 建新客户
@@ -135,6 +136,15 @@ async def wecom_readiness(
 ):
     """企微就绪度：凭据缺哪些 + 本地已同步多少数据。"""
     return ok(await svc.readiness(session))
+
+
+@router.get("/integrations/wecom/unmatched-users")
+async def wecom_unmatched_users(
+    _: CurrentUser = Depends(require_permission("wecom:view")),
+    session: AsyncSession = Depends(get_db),
+):
+    """未匹配账号影响清单：只读，帮助判断先给谁开 CRM 账号。"""
+    return ok(await svc.unmatched_user_impacts(session))
 
 
 @router.post("/integrations/wecom/sync-departments")

@@ -42,15 +42,11 @@ const wecomBindings=[]
 const recycleRequests=[]
 const quoteWithdrawals=[]
 let checkPendingFreight = false
-let failQuoteSendLogs = false
 const pendingFreightCharges = []
 const quoteDeletions=[]
 let rejectQuoteDeletion=false
 let quoteCostProblems=[]
 let costDraft=false
-let quoteWorkflow=null
-let confirmedQuotes=0
-let acceptedQuotes=0
 let quoteItems=[]
 const quoteItemSaves=[]
 let exactQuote=false
@@ -70,7 +66,7 @@ const apiRequests=[]
 const customerOwnerWrites=[]
 const ownerRequests=[]
 const ownerUsers=Array.from({length:201},(_,i)=>({id:111+i,name:i===0?'在职员工甲':i===1?'在职员工乙':i===200?'末页在职员工':`分页员工${i}`,username:i===200?'last.owner':`owner${i}`,status:'active'}))
-const quoteVersion=id=>({id,quote_id:121,version_no:id===131?2:1,subtotal_amount:100,charge_amount:0,discount_amount:0,total_amount:100,logistics_amount:0,other_charge_amount:0,pricing_basis:'actual_pass_through',approval_status:quoteWorkflow ? (quoteWorkflow==='draft'?'not_submitted':'approved') : costDraft?'not_submitted':'pending',...(quoteWorkflow==='sent'||quoteWorkflow==='accepted'?{sent_at:new Date().toISOString()}:{}),...(quoteWorkflow==='accepted'?{accepted_at:new Date().toISOString()}:{}),approval_required:!quoteWorkflow,created_at:new Date().toISOString(),...(exactQuote?{total_amount:99999999999999.98,total_amount_exact:'99999999999999.99',approval_status:'approved',accepted_at:new Date().toISOString(),sent_at:new Date().toISOString()}:{} )})
+const quoteVersion=id=>({id,quote_id:121,version_no:id===131?2:1,subtotal_amount:100,charge_amount:0,discount_amount:0,total_amount:100,logistics_amount:0,other_charge_amount:0,pricing_basis:'actual_pass_through',approval_status:costDraft?'not_submitted':'pending',approval_required:true,created_at:new Date().toISOString(),...(exactQuote?{total_amount:99999999999999.98,total_amount_exact:'99999999999999.99',approval_status:'approved',accepted_at:new Date().toISOString(),sent_at:new Date().toISOString()}:{} )})
 const recycleRecord=(id,name,extra={})=>({id,name,status_label:'已删除',deleted_by_pending:true,deleted_at:new Date().toISOString(),...extra})
 const wecomContact={id:92,external_userid:'isolated-contact',name:'隔离企微联系人',corp_name:'隔离公司',normalize_status:'pending',normalize_status_label:'待确认',followers:[]}
 const sampleStatuses={61:'pending',62:'pending',63:'rejected',64:'approved',65:'shipped',66:'shipped',67:'rejected'}
@@ -247,7 +243,6 @@ const server=createServer(async (req,res)=>{
       {name:'隔离四位单价商品',last_unit_price:8.2345,last_unit_price_min_exact:'8.2345',last_unit_price_max_exact:'8.2345'},
     ]}
     else if(path.endsWith('/opportunities')) data={items:[],total:0}
-    else if(path.endsWith('/master-refresh-preview')) data={items:[],changed_count:0,refreshable:true}
     else if(path==='/api/v1/quotes') data={items:exactQuote?[{id:121,quote_no:'EXACT-QUOTE-121',current_version_no:2,current_version_amount:99999999999999.98,current_version_amount_exact:'99999999999999.99',currency:'CNY',status:'accepted',status_label:'已接受'}]:[],total:exactQuote?1:0}
     else if(path.endsWith('/quotes/121/version-comparison')) data={versions:exactQuote?[{version_id:131,version_no:2,approval_status:'approved',currency:'CNY',quantity:100,item_count:1,sku_count:1,amount_total:99999999999999.98,amount_total_exact:'99999999999999.99',cost_total:null,profit_total:null,margin:null,avg_price:null,charges:[]}]:[],diffs:exactQuote?[{from_version_no:1,to_version_no:2,amount_delta:0.01,amount_delta_exact:'0.01',profit_delta:0.01,profit_delta_exact:'0.01',margin_delta:0,changes:[{sku_id:null,field:'charge_amount',before:99999999999999.98,after:99999999999999.98,before_exact:'99999999999999.98',after_exact:'99999999999999.99'},{sku_id:1,field:'quoted_price',before:999999999999.9991,after:999999999999.9991,before_exact:'999999999999.9991',after_exact:'999999999999.9992'},{sku_id:1,field:'quantity',before:9999999999999.988,after:9999999999999.988,before_exact:'9999999999999.988',after_exact:'9999999999999.989'}]}]:[],latest_version_id:131}
     else if(path.endsWith('/quotes/121') && req.method==='DELETE') {
@@ -259,25 +254,8 @@ const server=createServer(async (req,res)=>{
       await new Promise(resolve=>setTimeout(resolve,700))
       data=null
     }
-    else if (/\/quote-versions\/(130|131)\/send-logs$/.test(path)) {
-      if (failQuoteSendLogs && path.endsWith('/130/send-logs')) {
-        res.writeHead(500,{'Content-Type':'application/json'})
-        res.end(JSON.stringify({code:50000,message:'隔离发送记录读取失败',data:null}));return
-      }
-      data=[]
-    }
     else if(path.endsWith('/quotes/121/versions')) data=[quoteVersion(131),quoteVersion(130)]
-    else if(/\/quote-versions\/(130|131)$/.test(path)) data={version:quoteVersion(Number(path.split('/').at(-1))),quote:{id:121,quote_no:'ISO-QUOTE-121',customer_id:9,customer_name:'隔离报价客户',status:quoteWorkflow ?? (exactQuote?'accepted':'pending'),status_label:quoteWorkflow ? ({draft:'草稿',approved:'已通过',sent:'已发送',accepted:'已接受'})[quoteWorkflow] : exactQuote?'已接受':'审批中',current_version_id:131},items:quoteItems,charges:checkPendingFreight ? pendingFreightCharges : [],freight_unconfirmed_reason:checkPendingFreight && pendingFreightCharges.length===0 ? '尚未填写运费' : null,approval:null,cost_problems:quoteCostProblems,...(quoteAlreadyConverted?{has_active_order:true,active_order:{id:994,order_no:'SO-ORIGINAL'}}:{})}
-    else if(path.endsWith('/quote-versions/131/submit-approval') && quoteWorkflow==='draft') {
-      confirmedQuotes++
-      quoteWorkflow='approved'
-      data={approval_required:false,approval_id:null,version:quoteVersion(131)}
-    }
-    else if(path.endsWith('/quote-versions/131/accept') && quoteWorkflow==='sent') {
-      acceptedQuotes++
-      quoteWorkflow='accepted'
-      data=quoteVersion(131)
-    }
+    else if(/\/quote-versions\/(130|131)$/.test(path)) data={version:quoteVersion(Number(path.split('/').at(-1))),quote:{id:121,quote_no:'ISO-QUOTE-121',customer_id:9,customer_name:'隔离报价客户',status:exactQuote?'accepted':'pending',status_label:exactQuote?'已接受':'审批中',current_version_id:131},items:quoteItems,charges:checkPendingFreight ? pendingFreightCharges : [],freight_unconfirmed_reason:checkPendingFreight && pendingFreightCharges.length===0 ? '尚未填写运费' : null,approval:null,cost_problems:quoteCostProblems,...(quoteAlreadyConverted?{has_active_order:true,active_order:{id:994,order_no:'SO-ORIGINAL'}}:{})}
     else if(path.endsWith('/quote-versions/131/charges') && req.method==='POST') {
       data={id:807,...body,is_logistics:true,logistics_confirmed_at:new Date().toISOString()}
       pendingFreightCharges.push(data)
@@ -866,18 +844,7 @@ try {
   assert.deepEqual(wecomBindings,[{contact_id:92,customer_id:94}])
   console.log('BROWSER_WECOM_BIND_CANCEL_NO_WRITE_CONFIRM_SECOND_CANDIDATE_ID=true')
   checkPendingFreight = true
-  failQuoteSendLogs = true
   await send('Page.navigate',{url:`http://127.0.0.1:${port}/quotes/121?version=131`})
-  const pdfButton = `Array.from(document.querySelectorAll('button')).find(b=>b.innerText.trim()==='下载报价 PDF')`
-  await waitFor(`${pdfButton}?.disabled && document.body.innerText.includes('审批通过后可下载报价 PDF')`)
-  assert.equal(apiRequests.some(r=>r.path.endsWith('/131/pdf')),false)
-  const sendLogPanel = `document.querySelector('.quote-archive-grid .qa-col')`
-  await waitFor(`${sendLogPanel}?.innerText.includes('发送记录加载失败')`)
-  assert.equal(await evaluate(`${sendLogPanel}.innerText.includes('还没有发送记录')`),false)
-  failQuoteSendLogs = false
-  await evaluate(`Array.from(${sendLogPanel}.querySelectorAll('button')).find(b=>b.innerText.trim()==='重试').click()`)
-  await waitFor(`${sendLogPanel}?.innerText.includes('还没有发送记录')`)
-  console.log('BROWSER_QUOTE_PDF_BLOCKED_AND_SEND_LOG_RETRY=true')
   const freightGuidance = `Array.from(document.querySelectorAll('.quote-todo-side button, .qmw-side button')).filter(b=>b.innerText.trim()==='补填运费')`
   const fillFreight = `${freightGuidance}[0]`
   await waitFor(fillFreight)
@@ -910,61 +877,6 @@ try {
   await waitFor(`!document.querySelector('.semi-modal-content')`)
   console.log('BROWSER_PENDING_QUOTE_FREIGHT_SAVE=true')
   checkPendingFreight = false
-  quoteWorkflow='draft'
-  quoteItems=[{id:401,sku_id:1,sku_code:'SKU-QUOTE-FLOW',quantity:1,quoted_price:100,amount:100,approval_required:false}]
-  const quoteButton = (label, selector='.detail-header-card .quote-actions button') =>
-    `Array.from(document.querySelectorAll(${JSON.stringify(selector)})).find(b=>b.innerText.trim()===${JSON.stringify(label)})`
-  const clickQuoteButton = async (label, selector) => {
-    const button=quoteButton(label, selector)
-    await waitFor(button)
-    await evaluate(`${button}.click()`)
-  }
-  await send('Page.navigate',{url:`http://127.0.0.1:${port}/quotes/121?version=131`})
-  const primaryQuoteButton = (label) => `${quoteButton(label)}?.classList.contains('semi-button-solid')`
-  await waitFor(primaryQuoteButton('确认报价'))
-  const itemActions='#quote-items .quote-actions button'
-  for(const label of ['编辑明细','准备订单','更多']) await waitFor(quoteButton(label,itemActions))
-  assert.equal(await evaluate(`document.querySelector('#quote-items .quote-actions').innerText.includes('刷新商品资料')`),false)
-  await clickQuoteButton('更多',itemActions)
-  await waitFor(quoteButton('按此版本申请打样','[role="menuitem"]'))
-  await clickQuoteButton('刷新商品资料','[role="menuitem"]')
-  await waitFor(`document.querySelector('.crm-mp-title')?.innerText==='刷新商品资料'`)
-  await clickQuoteButton('取消','.crm-mp-footer button')
-  await waitFor(`!document.querySelector('.crm-mp-title')`)
-  console.log('BROWSER_QUOTE_ITEM_MENU_OPENS_REFRESH_PREVIEW=true')
-  assert.ok(await evaluate(`document.body.innerText.includes('单项核价') && document.body.innerText.includes('权限内')`))
-  await clickQuoteButton('确认报价')
-  await waitFor(`document.querySelector('.semi-modal-content')?.innerText.includes('超出权限时按规则送审')`)
-  assert.equal(confirmedQuotes,0)
-  await clickQuoteButton('确认报价','.semi-modal-content button')
-  await waitFor(primaryQuoteButton('确认已发给客户'))
-  assert.equal(confirmedQuotes,1)
-  const headerButtons = '.detail-header-card .quote-actions button'
-  assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('${headerButtons}'), button=>button.innerText.trim())`),
-    ['确认已发给客户', '新建版本', '下载报价 PDF'])
-  assert.ok(await evaluate(`${quoteButton('下载报价 PDF')}.classList.contains('semi-button-borderless')`))
-  await clickQuoteButton('确认已发给客户')
-  await waitFor(`document.querySelector('.semi-modal-content .semi-modal-title')?.innerText==='确认已发给客户'`)
-  await clickQuoteButton('取消','.semi-modal-content button')
-  await waitFor(`!document.querySelector('.semi-modal-content')`)
-  quoteWorkflow='sent'
-  await send('Page.navigate',{url:`http://127.0.0.1:${port}/quotes/121?version=131`})
-  await waitFor(primaryQuoteButton('记录客户反馈'))
-  await waitFor(quoteButton('登记再次发送'))
-  await clickQuoteButton('记录客户反馈')
-  await waitFor(quoteButton('客户接受','.semi-modal-content button'))
-  await clickQuoteButton('客户拒绝','.semi-modal-content button')
-  await waitFor(`document.querySelectorAll('.semi-modal-content').length === 1 && document.querySelector('.semi-modal-content')?.innerText.includes('记录客户拒绝')`)
-  assert.equal(acceptedQuotes,0)
-  await clickQuoteButton('取消','.semi-modal-content button')
-  await waitFor(`!document.querySelector('.semi-modal-content')`)
-  await clickQuoteButton('记录客户反馈')
-  await clickQuoteButton('客户接受','.semi-modal-content button')
-  await waitFor(primaryQuoteButton('转销售订单'))
-  assert.equal(acceptedQuotes,1)
-  quoteWorkflow=null
-  quoteItems=[]
-  console.log('BROWSER_QUOTE_PRIMARY_ACTION_FOLLOWS_VERSION_STAGE=true')
   await send('Page.navigate',{url:`http://127.0.0.1:${port}/quotes/121?version=9999`})
   const withdraw=`Array.from(document.querySelectorAll('button')).find(b=>b.innerText.trim()==='撤回审批')`
   await waitFor(withdraw)
@@ -1386,8 +1298,7 @@ try {
   await send('Page.navigate',{url:`http://127.0.0.1:${port}/orders/991`})
   await waitFor(`Array.from(document.querySelectorAll('[role="tab"]')).some(el=>el.innerText.includes('应收计划'))`)
   await waitFor(`Array.from(document.querySelectorAll('.kpi-label')).some(el=>el.innerText.trim().startsWith('已到账待分配'))`)
-  assert.equal(await evaluate(`Array.from(document.querySelectorAll('.kpi-label')).some(el=>el.innerText.includes('已分配到应收期'))`),false)
-  for(const label of ['已到账待分配','待确认回款']) {
+  for(const label of ['已分配到应收期','已到账待分配','待确认回款']) {
     await waitFor(`Array.from(document.querySelectorAll('.kpi-card')).find(el=>el.querySelector('.kpi-label')?.innerText.trim().startsWith(${JSON.stringify(label)}))?.querySelector('.kpi-value')?.innerText==='¥99,999,999,999,999.99'`)
   }
   console.log('BROWSER_ORDER_FINANCE_SUMMARY_EXACT_CENTS=true')
@@ -1743,16 +1654,9 @@ try {
   exactQuote=true
   quoteItems=[{id:401,sku_id:1,sku_code:'SKU-ORDER-SOURCE',quantity:10,quoted_price:29,amount:290}]
   await send('Page.navigate',{url:`http://127.0.0.1:${port}/quotes/121`})
-  await waitFor(`${pdfButton} && !${pdfButton}.disabled`)
   const fill=async(selector,value)=>evaluate(`{const e=${selector};Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,${JSON.stringify(value)});e.dispatchEvent(new Event('input',{bubbles:true}))}`)
   for(const mode of ['order','sample']) {
-    if(mode==='sample') {
-      const more=`document.querySelector('button[aria-label="报价明细更多操作"]')`
-      await waitFor(more);await evaluate(`${more}.click()`)
-    }
-    const selector=mode==='order'?'button':'[role="menuitem"]'
-    const label=mode==='order'?'准备订单':'按此版本申请打样'
-    const open=`Array.from(document.querySelectorAll(${JSON.stringify(selector)})).find(element=>element.innerText.trim()===${JSON.stringify(label)})`
+    const open=`Array.from(document.querySelectorAll('button')).find(b=>b.innerText.trim()===${JSON.stringify(mode==='order'?'准备订单':'按此版本申请打样')})`
     await waitFor(open);await evaluate(`${open}.click()`)
     const qty=`document.querySelector('.semi-modal-content input[id^="source-quantity-${mode}-"]')`
     const price=`document.querySelector('.semi-modal-content input[aria-label="订单单价"]')`

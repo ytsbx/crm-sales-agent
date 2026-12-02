@@ -39,6 +39,8 @@ export interface Order {
   received_amount_exact?: string | null
   unreceived_amount: number
   unreceived_amount_exact?: string | null
+  overpayment_amount?: number
+  overpayment_amount_exact?: string | null
   status: string
   status_label: string
   erp_order_id?: string | null
@@ -188,6 +190,8 @@ export interface FinanceSummary {
   pending_confirm_amount_exact?: string | null
   unreceived_amount: number
   unreceived_amount_exact?: string | null
+  overpayment_amount?: number
+  overpayment_amount_exact?: string | null
   plan_count: number
   overdue_count: number
 }
@@ -474,6 +478,11 @@ export function listOrderMilestones(orderId: number) {
   return api.get<OrderMilestoneRow[]>(`/orders/${orderId}/milestones`)
 }
 
+/** 保存本单适用的固定节点；未勾选节点从倒排、影响面和提醒里退出。 */
+export function updateOrderMilestoneScope(orderId: number, nodes: string[]) {
+  return api.patch<{ nodes: string[] }>(`/orders/${orderId}/milestone-scope`, { nodes })
+}
+
 export function updateOrderMilestone(
   orderId: number,
   milestoneId: number,
@@ -506,6 +515,7 @@ export interface ShipmentBatchRow {
   actual_ship_date?: string | null
   logistics_company?: string | null
   tracking_no?: string | null
+  company_freight_amount?: string | null
   /** 这一批自己的偏差天数（§9.8）：已发的＝实际−计划，未发的＝今天−计划（已拖几天） */
   deviation_days?: number | null
   /** 这一批是不是真的晚了（已发晚于计划 / 未发且已过期） */
@@ -567,9 +577,9 @@ export function listOrderShipments(orderId: number) {
 
 export function createOrderShipment(
   orderId: number,
-  payload: { request_key?: string; planned_date?: string | null; remark?: string | null; items: Array<{ order_item_id: number; planned_qty: number | string }> },
+  payload: { planned_date?: string | null; remark?: string | null; items: Array<{ order_item_id: number; planned_qty: number | string }> },
 ) {
-  return api.post<{ batch_id: number; batch_no: number }>(`/orders/${orderId}/shipments`, payload)
+  return createWithRetry<{ batch_id: number; batch_no: number }>(`/orders/${orderId}/shipments`, payload)
 }
 
 export function shipOrderShipment(
@@ -577,6 +587,7 @@ export function shipOrderShipment(
   batchId: number,
   payload: {
     actual_ship_date?: string | null
+    company_freight_amount?: string | null
     logistics_company?: string | null
     tracking_no?: string | null
     remark?: string | null
@@ -594,6 +605,13 @@ export function cancelOrderShipment(orderId: number, batchId: number) {
 }
 
 /** 改「计划中」批次的计划发货日：必须填原因（写审计）；已发货/已取消的批次会被拒绝。 */
+export function recordShipmentFreight(orderId: number, batchId: number, amount: string) {
+  return api.patch<{ company_freight_amount: string }>(
+    `/orders/${orderId}/shipments/${batchId}/freight`,
+    { company_freight_amount: amount },
+  )
+}
+
 export function rescheduleOrderShipment(
   orderId: number,
   batchId: number,
@@ -701,6 +719,7 @@ export interface OrderDraft {
   source_context: { type: string; id: number; no: string; version: number; quote_id?: number }
   currency: string; delivery_date?: string | null; payment_terms?: string | null; remark?: string | null
   order_id?: number | null; items: OrderDraftLine[]
+  created_at?: string | null
   /** 作废信息（原因/操作人/时间）；未作废时为 null */
   cancel?: { reason: string; by: number; at: string } | null
 }
@@ -715,14 +734,6 @@ export function cancelOrderDraft(id: number, reason: string) {
 }
 
 export function confirmOrderDraft(id: number, revision: number, versionId: number) { return api.post<{ order_id: number; order_no: string }>(`/order-drafts/${id}/confirm`, { revision, quote_version_id: versionId }) }
-/**
- * 订单草稿出一份下单文件。
- *
- * `requestKey`（§8.9）：同一把键重试只出一份（返回原来那份），成功后换新键
- * 才是"明确再出一版"——不能按内容去重，那会挡掉合法的新版。
- */
-export function generateOrderDraftDocument(id: number, requestKey?: string) {
-  return api.post<import('./bizdoc').BizDocRow>(`/order-drafts/${id}/documents`, {
-    request_key: requestKey,
-  })
+export function generateOrderDraftDocument(id: number) {
+  return createWithRetry<import('./bizdoc').BizDocRow>(`/order-drafts/${id}/documents`, {})
 }

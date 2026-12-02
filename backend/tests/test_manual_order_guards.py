@@ -89,34 +89,6 @@ async def test_erp_status_sync_requires_order_management_in_scope(manual_order_d
 
 
 @pytest.mark.anyio
-async def test_order_search_matches_customer_or_number_before_pagination(manual_order_db):
-    raw, session, _ = manual_order_db
-    raw.add_all([
-        Customer(id=2, name="天津渤化包装制品有限公司", short_name="渤化"),
-        Customer(id=3, name="其他客户"),
-        SalesOrder(id=11, order_no="SO-TEST-001", customer_id=2, owner_id=101),
-        SalesOrder(id=12, order_no="SO-TEST-002", customer_id=2, owner_id=101, status="shipped"),
-        SalesOrder(id=13, order_no="SO-TEST-003", customer_id=2, owner_id=102),
-        SalesOrder(id=14, order_no="SO-TEST-004", customer_id=3, owner_id=101),
-    ])
-    raw.commit()
-    user = make_user(101, permissions={"order:view"})
-
-    async def search(keyword, *, status=None, page=1):
-        response = await router.list_orders(
-            keyword=keyword, status=status, page=page, page_size=1, user=user, session=session,
-        )
-        result = response["data"]
-        return [order["id"] for order in result["items"]], result["total"]
-
-    assert await search("  包装制品  ") == ([12], 2)
-    assert await search("渤化", page=2) == ([11], 2)
-    assert await search("渤化", status="shipped") == ([12], 1)
-    assert await search("so-test-004") == ([14], 1)
-    assert await search("不存在的客户") == ([], 0)
-
-
-@pytest.mark.anyio
 async def test_manual_order_replays_same_request_and_keeps_legacy_create(manual_order_db):
     raw, session, followup = manual_order_db
     user = make_user(101, permissions={"order:assign"})

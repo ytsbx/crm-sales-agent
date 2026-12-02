@@ -1956,15 +1956,15 @@ def quote_freight_unconfirmed_reason(charges: list[QuoteCharge]) -> str | None:
     """
     logistics = [c for c in charges if is_logistics_charge(c)]
     if not logistics:
-        return "尚未填写运费：请在「附加费用」里以「物流」类型填写已确认的实际运费金额"
+        return "请在「附加费用」填写客户承担运费。客户无需付运费时填 0"
     unconfirmed = [c for c in logistics if c.logistics_confirmed_at is None]
     if unconfirmed:
         names = "、".join(
             (c.description or f"物流费用编号 {c.id}") for c in unconfirmed
         )
         return (
-            f"以下运费尚未确认具体金额：{names}。"
-            "请确认后再正式发送；确属零运费也要显式确认（不能把空输入当作已确认的 0 元）"
+            f"以下客户承担运费尚未确认：{names}。"
+            "请确认金额后再正式发送。客户无需付运费时填 0"
         )
     return None
 

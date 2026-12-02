@@ -1,4 +1,5 @@
 import { api } from './client'
+import { createWithRetry, hasPendingCreate } from './create-with-retry'
 import type { Contact, Customer, PageResult } from '../types'
 
 export interface CustomerQuery {
@@ -20,6 +21,7 @@ export interface CustomerQuery {
 
 export interface CustomerPayload {
   name: string
+  customer_type?: '企业' | '个人'
   short_name?: string | null
   region?: string | null
   address?: string | null
@@ -35,8 +37,6 @@ export interface CustomerPayload {
    * 客户没有默认负责人（2026-11-27）：创建人自动成为跟进人，
    * 其他人通过「跟进人」入口添加，不再在创建时指定。
    */
-  /** 请求幂等键（第八批 8.15）：同一份表单的多次提交必须用同一把键 */
-  request_key?: string
 }
 
 // ---------------------------------------------------------------- 子资源响应
@@ -178,8 +178,12 @@ export function getCustomer(id: number) {
   return api.get<Customer>(`/customers/${id}`)
 }
 
+export function hasPendingCustomerCreate() {
+  return hasPendingCreate('/customers')
+}
+
 export function createCustomer(payload: CustomerPayload) {
-  return api.post<Customer>('/customers', payload)
+  return createWithRetry<Customer>('/customers', payload)
 }
 
 export function updateCustomer(id: number, payload: Partial<CustomerPayload>) {
@@ -202,7 +206,7 @@ export function listContacts(customerId: number) {
 }
 
 export function createContact(customerId: number, payload: Partial<Contact>) {
-  return api.post<Contact>(`/customers/${customerId}/contacts`, payload)
+  return createWithRetry<Contact>(`/customers/${customerId}/contacts`, payload)
 }
 
 /**

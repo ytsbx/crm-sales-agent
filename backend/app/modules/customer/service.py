@@ -398,7 +398,7 @@ async def customer_overview(
         order_total = await count_of(order_base)
         # 金额**按币种分组**（第九批 §9.9）：100 CNY + 100 USD 直接相加没有意义，
         # 而"统一折算规则"还没拍板，代码不该替业务选一个汇率。
-        order_sub = order_base.order_by(None).subquery()
+        order_sub = order_base.where(SalesOrder.status != "cancelled").order_by(None).subquery()
         amount_rows = (
             await session.execute(
                 select(order_sub.c.currency, func.sum(order_sub.c.total_amount))

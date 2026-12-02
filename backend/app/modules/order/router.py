@@ -36,6 +36,7 @@ from app.modules.order.model import (
     SalesOrderItem,
 )
 from app.modules.order.schema import (
+    MilestoneScopeUpdate,
     MilestoneUpdate,
     OrderCancel,
     OrderCreate,
@@ -46,6 +47,7 @@ from app.modules.order.schema import (
     ScheduleChangeConfirm,
     ScheduleChangeCreate,
     ShipmentBatchCreate,
+    ShipmentBatchFreight,
     ShipmentBatchReschedule,
     ShipmentBatchShip,
 )
@@ -515,6 +517,7 @@ async def list_milestones(
                 await session.execute(select(User.id, User.name).where(User.id.in_(owner_ids)))
             ).all()
         }
+    scope = milestones_svc.effective_scope(order)
     items = [
         {
             "id": r.id,
@@ -535,8 +538,42 @@ async def list_milestones(
             "skip_reason": r.skip_reason, "skipped_by": r.skipped_by, "skipped_at": r.skipped_at,
         }
         for r in rows
+        if (
+            r.node not in milestones_svc.NODE_LABELS
+            or r.node in scope
+            or r.actual_date is not None
+            or r.skipped_at is not None
+        )
     ]
     return ok(items)
+
+
+@router.patch("/orders/{order_id}/milestone-scope")
+async def update_milestone_scope(
+    order_id: int,
+    payload: MilestoneScopeUpdate,
+    request: Request,
+    user: CurrentUser = Depends(require_permission("order:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    """保存本单适用的跟单节点；未勾选节点退出倒排、影响面和提醒。"""
+    order = await svc.get_visible_order(session, user, order_id, for_update=True)
+    before = milestones_svc.scope_payload(order)
+    nodes = await milestones_svc.set_scope(
+        session, order, payload.nodes, operator_id=user.id
+    )
+    await write_audit(
+        session,
+        operator_id=user.id,
+        action="update_milestone_scope",
+        business_type="order",
+        business_id=order.id,
+        before={"nodes": before},
+        after={"nodes": nodes},
+        ip=client_ip(request),
+    )
+    await session.commit()
+    return ok({"nodes": nodes}, "节点范围已保存")
 
 
 @router.patch("/orders/{order_id}/milestones/{milestone_id}")
@@ -717,7 +754,7 @@ async def create_schedule_change(
     )
     await session.commit()
     return ok(
-        schedule_svc.serialize_change(row),
+        schedule_svc.serialize_change(row, names={user.id: user.name}),
         "已生成交期变更单，待责任人确认后才重排计划",
     )
 
@@ -742,7 +779,17 @@ async def list_schedule_changes(
             )
         ).scalars().all()
     )
-    return ok([schedule_svc.serialize_change(r) for r in rows])
+    # 交期记录要显示"谁确认的"，不能把用户表主键直接端给前端。
+    user_ids = {r.owner_id for r in rows if r.owner_id} | {
+        r.confirmed_by for r in rows if r.confirmed_by
+    }
+    names: dict[int, str] = {}
+    if user_ids:
+        name_rows = await session.execute(
+            select(User.id, User.name).where(User.id.in_(user_ids))
+        )
+        names = dict(name_rows.all())
+    return ok([schedule_svc.serialize_change(r, names=names) for r in rows])
 
 
 @router.post("/orders/{order_id}/schedule-changes/{change_id}/confirm")
@@ -812,7 +859,10 @@ async def confirm_schedule_change(
     )
     await session.commit()
     await notification_service.dispatch_after_commit(session)
-    return ok(schedule_svc.serialize_change(row), "已确认，节点与批次计划日已重排")
+    return ok(
+        schedule_svc.serialize_change(row, names={user.id: user.name}),
+        "已确认，节点与批次计划日已重排",
+    )
 
 
 @router.post("/orders/{order_id}/schedule-changes/{change_id}/cancel")
@@ -852,7 +902,10 @@ async def cancel_schedule_change(
         ip=client_ip(request),
     )
     await session.commit()
-    return ok(schedule_svc.serialize_change(row), "已作废，该订单可以重新发起交期变更")
+    return ok(
+        schedule_svc.serialize_change(row, names={user.id: user.name}),
+        "已作废，该订单可以重新发起交期变更",
+    )
 
 
 @router.post("/orders/{order_id}/milestones/replan")
@@ -1508,7 +1561,8 @@ async def ship_batch(
         business_id=order.id,
         after={"batch_id": batch.id, "batch_no": batch.batch_no,
                "actual_ship_date": str(batch.actual_ship_date),
-               "tracking_no": batch.tracking_no},
+               "tracking_no": batch.tracking_no,
+               "company_freight_amount": str(batch.company_freight_amount) if batch.company_freight_amount is not None else None},
         ip=client_ip(request),
     )
     await session.commit()
@@ -1518,6 +1572,52 @@ async def ship_batch(
         {"order_status": order.status, "summary": overview["summary"]},
         f"第 {batch.batch_no} 批已登记发货",
     )
+
+
+@router.patch("/orders/{order_id}/shipments/{batch_id}/freight")
+async def record_shipment_freight(
+    order_id: int,
+    batch_id: int,
+    payload: ShipmentBatchFreight,
+    request: Request,
+    user: CurrentUser = Depends(require_permission("order:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    """首次填写已发货批次的公司承担运费。同金额重试沿用原记录。"""
+    order = await svc.get_visible_order(session, user, order_id, for_update=True)
+    batch = (
+        await session.execute(
+            select(OrderShipmentBatch)
+            .where(OrderShipmentBatch.order_id == order.id, OrderShipmentBatch.id == batch_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if batch is None:
+        raise AppError(ErrorCode.NOT_FOUND, "发货批次不存在", 404)
+    if batch.status != "shipped" or order.status == "cancelled":
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "只有有效订单的已发货批次可以填写运费", 422)
+
+    amount = payload.company_freight_amount
+    result = {"company_freight_amount": format(amount, ".2f")}
+    if batch.company_freight_amount is not None:
+        if batch.company_freight_amount == amount:
+            return ok(result, "该批次运费已登记")
+        raise AppError(ErrorCode.VERSION_CONFLICT, "该批次运费已登记，请刷新查看已登记金额", 409)
+
+    batch.company_freight_amount = amount
+    await write_audit(
+        session,
+        operator_id=user.id,
+        action="record_shipment_freight",
+        business_type="order",
+        business_id=order.id,
+        before={"batch_id": batch.id, "batch_no": batch.batch_no, "company_freight_amount": None},
+        after={"batch_id": batch.id, "batch_no": batch.batch_no, **result},
+        ip=client_ip(request),
+    )
+    await session.commit()
+    return ok(result, "公司承担运费已登记")
 
 
 @router.patch("/orders/{order_id}/shipments/{batch_id}")

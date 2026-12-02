@@ -2595,6 +2595,72 @@ def serialize_job(job: WeComSyncJob) -> dict:
     }
 
 
+async def unmatched_user_impacts(session: AsyncSession) -> dict:
+    """未匹配账号对当前待确认客户的影响（只读，供页面解释 129 与 35 的差别）。"""
+    from app.modules.wecom.customer_import import (
+        HOLD_UNMAPPED_FOLLOWER,
+        _plan,
+        _snapshot,
+    )
+
+    snapshot = await _snapshot(session)
+    _rows, users, _customers, _contacts, followers, _customer_followers = snapshot
+    _summary, _ready, held_map, _peer_map = _plan(snapshot, 'hold')
+    blocked_ids = {
+        contact_id for contact_id, reason in held_map.items()
+        if reason == HOLD_UNMAPPED_FOLLOWER
+    }
+    contacts_by_member: dict[str, set[int]] = {}
+    for relation in followers:
+        if relation.external_contact_id in blocked_ids:
+            contacts_by_member.setdefault(relation.wecom_userid, set()).add(
+                relation.external_contact_id
+            )
+
+    member_ids = list(contacts_by_member)
+    member_rows = (await session.execute(
+        select(WeComUser).where(WeComUser.wecom_userid.in_(member_ids))
+    )).scalars().all() if member_ids else []
+    member_map = {member.wecom_userid: member for member in member_rows}
+    user_map = {user.id: user for user in users}
+    all_members = (await session.execute(select(WeComUser))).scalars().all()
+    # 与首页「未匹配账号」指标同口径：只按 WeComUser.user_id 是否为空统计。
+    total_unmatched = sum(1 for member in all_members if member.user_id is None)
+
+    items = []
+    for wecom_userid, contact_ids in contacts_by_member.items():
+        member = member_map.get(wecom_userid)
+        crm_user = user_map.get(member.user_id) if member and member.user_id else None
+        if crm_user is not None and crm_user.status == 'active':
+            crm_status_label = 'CRM 账号未匹配此企微'
+        elif member is not None and member.user_id is not None:
+            crm_status_label = 'CRM 账号不可用'
+        else:
+            crm_status_label = '未开通 CRM'
+        items.append({
+            'wecom_userid': wecom_userid,
+            'name': member.name if member else None,
+            'pending_contacts': len(contact_ids),
+            'crm_status_label': crm_status_label,
+        })
+    items.sort(
+        key=lambda item: (
+            -item['pending_contacts'],
+            (item['name'] or '').casefold(),
+            item['wecom_userid'],
+        )
+    )
+    blocking_users = len(items)
+    return {
+        'total_unmatched_users': total_unmatched,
+        'blocking_users': blocking_users,
+        'blocked_contacts': len(blocked_ids),
+        'blocked_relations': sum(len(ids) for ids in contacts_by_member.values()),
+        'other_unmatched_users': max(total_unmatched - blocking_users, 0),
+        'items': items,
+    }
+
+
 async def readiness(session: AsyncSession) -> dict:
     """企微配置与数据就绪度：界面据此显示"还差什么"，不用瞎猜。"""
     counts = {
@@ -2659,4 +2725,5 @@ __all__ = [
     "transfer_relations",
     "unbound_candidates",
     "unbound_contacts",
+    "unmatched_user_impacts",
 ]

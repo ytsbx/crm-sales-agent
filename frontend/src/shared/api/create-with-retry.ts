@@ -22,22 +22,42 @@ function confirmOriginal(): Promise<boolean> {
   })
 }
 
-export async function createWithRetry<T>(url: string, payload: object): Promise<T> {
+function attemptStorageKey(userId: number, url: string, sourceId?: number) {
+  return `crm-create-attempt:${userId}:${url}${sourceId === undefined ? '' : `:${sourceId}`}`
+}
+
+export function hasPendingCreate(url: string): boolean {
+  const user = useAuthStore.getState().user
+  try {
+    return Boolean(user && sessionStorage.getItem(attemptStorageKey(user.id, url)))
+  } catch {
+    return false
+  }
+}
+
+export async function createWithRetry<T>(url: string, payload: object | null, sourceId?: number): Promise<T> {
   const user = useAuthStore.getState().user
   if (!user) throw new Error('登录信息尚未加载，请稍后再试。')
   const epoch = currentAuthEpoch()
-  const storageKey = `crm-create-attempt:${user.id}:${url}`
-  const body = JSON.stringify(payload)
-  let attempt: Attempt
+  const storageKey = attemptStorageKey(user.id, url, sourceId)
+  const body = payload === null ? null : JSON.stringify(payload)
+  let attempt: Attempt | null
   let recovering: boolean
   try {
     const raw = sessionStorage.getItem(storageKey)
     recovering = raw !== null
-    attempt = raw ? JSON.parse(raw) : { requestKey: newRequestKey(), body }
-    if (!recovering) sessionStorage.setItem(storageKey, JSON.stringify(attempt))
+    if (raw) {
+      attempt = JSON.parse(raw)
+    } else if (body !== null) {
+      attempt = { requestKey: newRequestKey(), body }
+      sessionStorage.setItem(storageKey, JSON.stringify(attempt))
+    } else {
+      attempt = null
+    }
   } catch {
     throw new Error('浏览器无法保存防重复编号，本次未提交。')
   }
+  if (!attempt) throw new Error('没有待核对的提交，请刷新列表。')
   const clear = () => {
     try {
       const raw = sessionStorage.getItem(storageKey)
@@ -48,7 +68,7 @@ export async function createWithRetry<T>(url: string, payload: object): Promise<
       // 清除失败时保留原编号，下次仍可核对。
     }
   }
-  const changed = attempt.body !== body
+  const changed = body !== null && attempt.body !== body
   if (changed && !(await confirmOriginal())) throw new Error('已返回编辑，上一次提交仍待核对。')
   if (currentAuthEpoch() !== epoch) throw new Error('登录状态已变化，请重新打开表单。')
   const record = JSON.parse(attempt.body)

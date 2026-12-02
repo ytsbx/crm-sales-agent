@@ -6,6 +6,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.core.idempotency import MAX_KEY_LENGTH
+
 RETURN_REASON_CODES = Literal[
     "customer_rejected", "quality_issue", "wrong_item", "other"
 ]
@@ -20,6 +22,7 @@ class ReturnItemInput(BaseModel):
 class ReturnCreate(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
+    request_key: str | None = Field(default=None, max_length=MAX_KEY_LENGTH)
     reason_code: RETURN_REASON_CODES = "other"
     #: 至少 2 个字：售后申请要进客户时间线和审计，不能只写一个“退”。
     reason: str = Field(min_length=2, max_length=255)
@@ -145,6 +148,8 @@ class ReturnSettle(BaseModel):
     #: 财务实际打款的收款账户：户名/开户行/账号。
     receiving_account: str | None = Field(default=None, min_length=2, max_length=128)
     note: str | None = Field(default=None, max_length=255)
+    expected_offset: Decimal | None = Field(default=None, ge=0, decimal_places=2)
+    expected_cash: Decimal | None = Field(default=None, ge=0, decimal_places=2)
 
 
 class ReturnReceiveConfirm(BaseModel):

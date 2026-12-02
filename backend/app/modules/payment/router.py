@@ -877,6 +877,7 @@ async def update_payment_allocations(
             )
         ).scalars().all()
         plans = {row.id: row for row in rows}
+        received_by_others = await svc.confirmed_amounts(session, plans, excluding_payment_id=record.id)
         for item in payload.allocations:
             plan = plans.get(item.plan_id)
             if plan is None:
@@ -891,6 +892,13 @@ async def update_payment_allocations(
             if plan.status == "cancelled":
                 raise AppError(
                     ErrorCode.PARAM_ERROR, f"应收节点「{plan.plan_name}」已取消，不能分配", 422
+                )
+            available = max(Decimal(0), plan.amount - received_by_others.get(plan.id, Decimal(0)))
+            if item.amount > available:
+                raise AppError(
+                    ErrorCode.PARAM_ERROR,
+                    f"「{plan.plan_name}」本笔最多可分配 ¥{available:,.2f}，余额可分到其他期或留待分配。",
+                    422,
                 )
 
     before = await svc.serialize_allocations(session, record.id)

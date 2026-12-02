@@ -1,0 +1,196 @@
+/* ============================================================
+   动效补充（2026-12-02）
+   ------------------------------------------------------------
+   这一层只补「动作本身能说明什么」的地方：
+   - 前进 / 返回的页面方向（不是所有切页都用同一种淡入）；
+   - 新建页签的出现；
+   - 进度条和图表的「从零长出来」；
+   - 看板和跳转行的可点击感。
+   不做循环呼吸灯、不做全屏粒子，也不给每一行表格加错峰动画。
+   ============================================================ */
+
+/* 页面整体只做 7px 的横向位移，但 .content-area 是滚动容器；不裁掉
+   这一瞬间的横向溢出，Windows 上会闪一条横向滚动条。表格自己的
+   横向滚动仍由 .semi-table-wrapper 负责。 */
+.content-area {
+  overflow-x: clip;
+}
+
+/* ---------- 1. 页面切换：前进向右、返回向左 ---------- */
+.content-area[data-nav='forward'] .page-container {
+  animation: crm-page-forward 260ms var(--crm-ease) both;
+}
+.content-area[data-nav='back'] .page-container {
+  animation: crm-page-back 240ms var(--crm-ease) both;
+}
+
+@keyframes crm-page-forward {
+  from {
+    opacity: 0;
+    transform: translateX(7px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes crm-page-back {
+  from {
+    opacity: 0;
+    transform: translateX(-7px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* 页头比正文晚 30ms：先看到这是哪一页，再看到内容铺开。 */
+.content-area[data-nav='forward'] .page-header,
+.content-area[data-nav='back'] .page-header {
+  animation: crm-header-soft 260ms var(--crm-ease) 30ms both;
+}
+@keyframes crm-header-soft {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ---------- 2. 页签：新开的那一条轻轻落下来 ---------- */
+.tab-chip {
+  animation: crm-tab-enter 180ms var(--crm-ease) both;
+}
+@keyframes crm-tab-enter {
+  from {
+    opacity: 0;
+    transform: translateY(3px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ---------- 3. 进度条：进入页面时从左边长到实际宽度 ---------- */
+.progress-fill {
+  transform-origin: left center;
+  animation: crm-progress-grow 420ms var(--crm-ease) both;
+}
+@keyframes crm-progress-grow {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+/* ---------- 4. 骨架屏：流光比整块忽闪更像「正在加载」 ---------- */
+.skeleton-block,
+.skeleton-card {
+  background-color: var(--crm-surface-low);
+  background-image: linear-gradient(
+    100deg,
+    transparent 20%,
+    color-mix(in srgb, #fff 72%, transparent) 38%,
+    transparent 56%
+  );
+  background-size: 220% 100%;
+  animation: crm-skeleton-shimmer 1.35s linear infinite;
+}
+@keyframes crm-skeleton-shimmer {
+  from { background-position: 130% 0; }
+  to { background-position: -110% 0; }
+}
+
+/* ---------- 5. 空态图标：出现时轻轻落位 ---------- */
+.empty-state-icon {
+  animation: crm-empty-pop 320ms var(--crm-ease) both;
+}
+@keyframes crm-empty-pop {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ---------- 6. 商机看板卡片：可点的地方要像可点的 ---------- */
+.opportunity-board-card {
+  transition:
+    transform var(--crm-dur-base) var(--crm-ease),
+    box-shadow var(--crm-dur-base) var(--crm-ease);
+}
+.opportunity-board-card:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    0 10px 24px -18px rgba(15, 23, 42, 0.3),
+    0 2px 5px rgba(15, 23, 42, 0.04),
+    inset 0 0 0 1px color-mix(in srgb, var(--crm-primary) 22%, transparent);
+}
+.opportunity-board-card:active {
+  transform: translateY(0) scale(0.995);
+}
+.opportunity-board-card .board-forward-arrow {
+  display: inline-block;
+  transition: transform var(--crm-dur-fast) var(--crm-ease);
+}
+.opportunity-board-card:hover .board-forward-arrow {
+  transform: translateX(2px);
+}
+
+/* ---------- 7. 跳转行：鼠标经过时整行前移，箭头跟着走 ---------- */
+.crm-jump-row {
+  transition:
+    background-color var(--crm-dur-fast) var(--crm-ease),
+    box-shadow var(--crm-dur-base) var(--crm-ease),
+    transform var(--crm-dur-fast) var(--crm-ease);
+}
+.crm-jump-row:hover {
+  background: color-mix(in srgb, var(--crm-primary) 4%, #fff);
+  box-shadow: 0 6px 16px -14px rgba(47, 109, 246, 0.45);
+  transform: translateX(2px);
+}
+.crm-jump-row .crm-jump-chevron {
+  display: inline-block;
+  transition: transform var(--crm-dur-fast) var(--crm-ease);
+}
+.crm-jump-row:hover .crm-jump-chevron {
+  transform: translateX(3px);
+}
+
+/* 触屏没有 hover：只保留按下的反馈，不保留悬停位移。 */
+@media (hover: none) {
+  .opportunity-board-card:hover,
+  .crm-jump-row:hover {
+    transform: none;
+    box-shadow: none;
+  }
+}
+
+/* 系统开启「减少动效」时，方向动画和循环流光都停下来。 */
+@media (prefers-reduced-motion: reduce) {
+  .content-area[data-nav] .page-container,
+  .content-area[data-nav] .page-header,
+  .tab-chip,
+  .progress-fill,
+  .skeleton-block,
+  .skeleton-card,
+  .empty-state-icon {
+    animation: none !important;
+  }
+  .opportunity-board-card,
+  .opportunity-board-card:hover,
+  .opportunity-board-card:active,
+  .board-forward-arrow,
+  .crm-jump-row,
+  .crm-jump-row:hover,
+  .crm-jump-chevron {
+    transition: none !important;
+    transform: none !important;
+  }
+}
