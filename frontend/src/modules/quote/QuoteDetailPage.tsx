@@ -1900,21 +1900,21 @@ export default function QuoteDetailPage() {
         )}
         {masterPreviewQuery.data && (
           <div className="crm-mp-body">
-            <div className="crm-mp-summary">
-              <span className="crm-mp-count">
-                {masterPreviewQuery.data.changed_count > 0
-                  ? `${masterPreviewQuery.data.changed_count} 条明细会因刷新而改变`
-                  : '没有需要变化的明细'}
-              </span>
-              {/* 后端 message 和上面这条胶囊是同一句话（"1 条明细会因刷新而改变"），
-                  两遍并排出现，看起来像重复渲染。只有 message 说了别的事才显示，
-                  口径不变、只是不重复。 */}
-              {masterPreviewQuery.data.message
-                && !masterPreviewQuery.data.message.includes('会因刷新而改变')
-                && (
-                  <span className="crm-mp-summary-hint">{masterPreviewQuery.data.message}</span>
-                )}
-            </div>
+            {/* 有变化才显示条数胶囊；没有变化时下面单独给一个完整的空状态，
+                不再让"没有需要变化的明细"出现两遍。 */}
+            {masterPreviewQuery.data.changed_count > 0 && (
+              <div className="crm-mp-summary">
+                <span className="crm-mp-count">{masterPreviewQuery.data.changed_count} 条明细会因刷新而改变</span>
+                {/* 后端 message 和上面这条胶囊是同一句话（"1 条明细会因刷新而改变"），
+                    两遍并排出现，看起来像重复渲染。只有 message 说了别的事才显示，
+                    口径不变、只是不重复。 */}
+                {masterPreviewQuery.data.message
+                  && !masterPreviewQuery.data.message.includes('会因刷新而改变')
+                  && (
+                    <span className="crm-mp-summary-hint">{masterPreviewQuery.data.message}</span>
+                  )}
+              </div>
+            )}
             {!masterPreviewQuery.data.refreshable && (
               <div className="crm-mp-blocked">
                 <span className="crm-mp-blocked-icon" aria-hidden="true">!</span>
@@ -1954,23 +1954,33 @@ export default function QuoteDetailPage() {
                 </div>
               ))}
             {masterPreviewQuery.data.changed_count === 0 && (
-              <div className="crm-mp-empty">没有需要变化的明细。</div>
+              <div className="crm-mp-empty">
+                <span className="crm-mp-empty-icon" aria-hidden="true">✓</span>
+                <div>
+                  <div className="crm-mp-empty-title">商品资料已是最新</div>
+                  <div className="crm-mp-empty-hint">产品中心保存的名称、规格和单位与这版报价一致，无需刷新。</div>
+                </div>
+              </div>
             )}
             <div className="crm-mp-footer">
-              <Button onClick={() => setMasterPreviewOpen(false)}>取消</Button>
-              <Popconfirm
-                title="更新这版报价的商品资料？"
-                content="按预览更新名称、规格和单位，报价单价保持原值。"
-                onConfirm={() => refreshProductInfo.mutate()}
-              >
-                <Button
-                  type="primary"
-                  disabled={!masterPreviewQuery.data.refreshable || masterPreviewQuery.data.changed_count === 0}
-                  loading={refreshProductInfo.isPending}
+              <Button onClick={() => setMasterPreviewOpen(false)}>
+                {masterPreviewQuery.data.changed_count === 0 ? '关闭' : '取消'}
+              </Button>
+              {masterPreviewQuery.data.changed_count > 0 && (
+                <Popconfirm
+                  title="更新这版报价的商品资料？"
+                  content="按预览更新名称、规格和单位，报价单价保持原值。"
+                  onConfirm={() => refreshProductInfo.mutate()}
                 >
-                  确认刷新
-                </Button>
-              </Popconfirm>
+                  <Button
+                    type="primary"
+                    disabled={!masterPreviewQuery.data.refreshable}
+                    loading={refreshProductInfo.isPending}
+                  >
+                    确认刷新
+                  </Button>
+                </Popconfirm>
+              )}
             </div>
           </div>
         )}

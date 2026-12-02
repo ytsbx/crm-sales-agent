@@ -6029,7 +6029,40 @@ table:not(.semi-table) td {
   border-radius: 4px;
   animation: crm-mp-highlight 1.1s ease .18s both;
 }
-.crm-mp-empty { font-size: 13px; color: var(--crm-text-2); }
+.crm-mp-empty {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 18px;
+  border: 1px solid var(--crm-border);
+  border-radius: 12px;
+  background: var(--crm-surface-low);
+}
+.crm-mp-empty-icon {
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #e8f8ec;
+  color: var(--crm-success);
+  font-size: 15px;
+  font-weight: 700;
+}
+.crm-mp-empty-title {
+  color: var(--crm-text);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.crm-mp-empty-hint {
+  margin-top: 2px;
+  color: var(--crm-text-3);
+  font-size: 12px;
+  line-height: 1.6;
+}
 .crm-mp-loading { font-size: 13px; color: var(--crm-text-3); padding: 8px 0; }
 .crm-mp-footer {
   display: flex;
