@@ -761,6 +761,27 @@ async def build_order_sheet_doc(session: AsyncSession, order_id: int) -> dict:
     exact_current = [row for row in current if row["quote_item_id"]]
     legacy_current = [row for row in current if not row["quote_item_id"]]
     differences = _diff_lines(exact_current, exact_sources, "quote_item_id") + _diff_lines(legacy_current, quote_items, ("sku_id", "inquiry_id"))
+    # 差异比较只按字段比，快照里的来源明细/产品编号被覆盖后就看不出身份错位。
+    # 这里补一层身份核对：来源快照和当前订单行指向不同明细/产品时，同样属于
+    # 后台修数据或迁移遗留，不能当成正常业务差异。
+    identity_issues = []
+    for order_item in items:
+        snapshot = order_item.source_snapshot or {}
+        if not snapshot:
+            continue
+        for label, source_key, current_value in (
+            ("来源明细编号", "quote_item_id", order_item.quote_item_id),
+            ("来源产品编号", "sku_id", order_item.sku_id),
+            ("来源需求编号", "inquiry_id", order_item.inquiry_id),
+        ):
+            source_value = snapshot.get(source_key)
+            if source_value is not None and current_value is not None and source_value != current_value:
+                identity_issues.append({
+                    "item": order_item.sku_snapshot or "（未命名）",
+                    "field": label,
+                    "before": source_value,
+                    "after": current_value,
+                })
     # 手工单、历史导入单没有来源快照，不是“明细全部新增”，只是没有比较基准。
     # 有快照却对不上，则说明订单明细被后台修复/迁移改过；这类差异只做内部
     # 数据异常记录，不能印到给客户的 PDF 上。当前订单明细没有业务编辑入口，
@@ -769,7 +790,7 @@ async def build_order_sheet_doc(session: AsyncSession, order_id: int) -> dict:
         differences = []
         data_issues = []
     else:
-        data_issues = differences
+        data_issues = identity_issues + differences
         differences = []
     customer = await session.get(Customer, order.customer_id) if order.customer_id else None
     return {

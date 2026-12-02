@@ -75,6 +75,33 @@ def test_quote_order_without_source_snapshot_also_skips_diff_comparison():
     assert built['data_issues'] == []
 
 
+def test_snapshot_identity_mismatch_is_data_issue_not_customer_diff():
+    """快照里的来源明细/产品编号与当前订单行不同，也要归为数据异常。"""
+    order = SalesOrder(id=1, customer_id=2, quote_id=3, quote_version_id=4)
+    quote = Quote(id=3, customer_id=2, quote_no='虚构报价')
+    version = QuoteVersion(id=4, quote_id=3, version_no=1)
+    source_snapshot = {
+        'name': '原产品', 'spec': '原规格', 'quantity': '10.000',
+        'unit_price': '100.0000', 'remark': None,
+        'sku_id': 11, 'quote_item_id': 15,
+    }
+    item = SalesOrderItem(
+        quote_item_id=91, sku_id=102, sku_snapshot='原产品', specification='原规格',
+        quantity=Decimal(10), unit_price=Decimal('100.0000'), remark=None,
+        source_snapshot=source_snapshot,
+    )
+    session = _session(order, [item], quote=quote, version=version,
+                       quote_items=[], customer=Customer(id=2, name='虚构客户'))
+
+    built = asyncio.run(build_order_sheet_doc(session, 1))
+
+    assert built['diffs'] == []
+    assert [(issue['field'], issue['before'], issue['after']) for issue in built['data_issues']] == [
+        ('来源明细编号', 15, 91),
+        ('来源产品编号', 11, 102),
+    ]
+
+
 def test_snapshot_mismatch_is_data_issue_not_customer_diff():
     """有来源快照但字段对不上：归为数据异常，不进入对客差异。"""
     order = SalesOrder(id=1, customer_id=2, quote_id=3, quote_version_id=4)

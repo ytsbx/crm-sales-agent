@@ -7776,7 +7776,7 @@
 - 口径（主人确认）：当前订单、客户、金额、差异都是模拟假数据，不做历史数据修复；只改代码行为，避免以后真实数据或演示数据把假差异印到客户 PDF。
 - 证据：订单 `SO202610130001`（order 1）的订单行来源快照仍是 `quote_item_id=15`、`sku_id=11`、名称 `A`，当前行为 `quote_item_id=91`、`sku_id=102`、名称/规格已修正；旧逻辑把订单当前行与订单自己的旧来源快照比较，生成 2 条名称/规格差异。
 - 根因：`build_order_sheet_doc` 对没有来源快照的手工/历史单走 `legacy_current` 与空 `quote_items` 比较，整单明细被误报为“新增（数量）”；有快照但字段/身份对不上的，也只是普通 `diffs`，会进入客户 PDF。
-- 修复：`build_order_sheet_doc` 先判断订单是否至少有一条来源快照。完全没有快照时跳过差异比较，`diffs=[]`、`data_issues=[]`；有快照但对不上时，把原差异转入内部 `data_issues`，对客 `diffs` 置空。`_snapshot_for_storage` 保留 `data_issues`，`serialize_doc` 增加 `data_issue_count`，详情接口可读取 `data_issues`；PDF 仍只渲染 `diffs`。
-- 验证：`test_bizdoc_differences.py` 新增手工单跳过、挂报价但无快照跳过、快照字段不一致归数据异常 3 组用例；单据生成、幂等归档、手工单守卫回归通过。用本地库只读构建 order 1、12、13、19：order 1 为 `diffs=[]`、`data_issues=2`；order 12/13/19 均为空。
+- 修复：`build_order_sheet_doc` 先判断订单是否至少有一条来源快照。完全没有快照时跳过差异比较，`diffs=[]`、`data_issues=[]`；有快照但对不上时，把原差异转入内部 `data_issues`，对客 `diffs` 置空。另补身份核对：快照里的 `quote_item_id/sku_id/inquiry_id` 与当前订单行不同也记入 `data_issues`，避免字段比较把身份错位掩盖掉。`_snapshot_for_storage` 保留 `data_issues`，`serialize_doc` 增加 `data_issue_count`，详情接口可读取 `data_issues`；PDF 仍只渲染 `diffs`。
+- 验证：`test_bizdoc_differences.py` 新增手工单跳过、挂报价但无快照跳过、快照身份错位、快照字段不一致归数据异常 4 组用例；单据生成、幂等归档、手工单守卫及后端全量测试通过。用本地库只读构建 order 1、12、13、19：order 1 为 `diffs=[]`、`data_issues=4`（2 条身份 + 2 条名称/规格）；order 12/13/19 均为空。
 - 残余：旧单据的历史快照不改；只有重新生成的新版本才会应用新逻辑。`data_issues` 暂无前端展示，只保留在后端快照/详情，避免本轮扩大界面改动。
 - 状态：本地修复与全量测试完成；提交后只推 GitHub，未部署。
