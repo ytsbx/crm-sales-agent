@@ -10442,3 +10442,199 @@ table:not(.semi-table) td.cell-right {
     padding-top: 10px !important;
   }
 }
+
+/* ============================================================
+   全站动效增强（2026-12-02）
+   ------------------------------------------------------------
+   目标不是让每个元素都动，而是让「切换 / 指向 / 点击」有连续感：
+   1) 页面切换和页头入场；
+   2) 卡片、按钮、菜单、页签的悬浮反馈；
+   3) 输入框的轻微聚光；
+   4) 表格行悬停的左侧标记。
+   所有位移都很小，且不改变布局尺寸；系统开启「减少动效」时统一关闭。
+   ============================================================ */
+
+/* 页面切换：比原来的 4px 多抬一点，页头稍晚出现，先看到标题再看到内容。 */
+@keyframes crm-page-in-soft {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes crm-header-in-soft {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.page-container {
+  animation: crm-page-in-soft 260ms var(--crm-ease) both;
+}
+.page-header {
+  animation: crm-header-in-soft 300ms var(--crm-ease) both;
+}
+
+/* 卡片：不整块位移（里面有输入框，移动会让正在输入的内容跟着晃），
+   只用阴影和顶部一条极淡的蓝线提示「光标在这张卡上」。 */
+.card-block {
+  position: relative;
+  border-color: transparent;
+  transition:
+    box-shadow var(--crm-dur-base) var(--crm-ease),
+    border-color var(--crm-dur-fast) var(--crm-ease);
+}
+.page-container > .card-block:hover {
+  border-color: color-mix(in srgb, var(--crm-primary) 10%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--crm-primary) 18%, transparent),
+    0 2px 4px rgba(16, 24, 40, 0.05),
+    0 22px 42px -24px rgba(16, 24, 40, 0.24);
+}
+/* 详情页头卡本身已经有 3px 渐变线，不再叠第二道顶部高光。 */
+.card-block.detail-header-card:hover {
+  box-shadow: var(--crm-shadow-lg);
+}
+
+/* 指标卡已有上抬；悬停时把顶部色带提亮一档，颜色比阴影更早被眼睛看到。 */
+.kpi-card {
+  transition:
+    box-shadow var(--crm-dur-base) var(--crm-ease),
+    transform var(--crm-dur-base) var(--crm-ease),
+    border-top-color var(--crm-dur-fast) var(--crm-ease);
+}
+.kpi-card:hover {
+  border-top-color: color-mix(in srgb, var(--kpi-accent) 68%, #fff);
+}
+
+/* 按钮：悬停抬起 1px，按下回弹并轻微收一下。
+   这是「按得到」的反馈，不是装饰；禁用态、加载态不参与。 */
+.semi-button:not(.semi-button-disabled):not(.semi-button-loading) {
+  transition:
+    background-color var(--crm-dur-fast) var(--crm-ease),
+    border-color var(--crm-dur-fast) var(--crm-ease),
+    color var(--crm-dur-fast) var(--crm-ease),
+    box-shadow var(--crm-dur-base) var(--crm-ease),
+    transform var(--crm-dur-fast) var(--crm-ease);
+}
+.semi-button:not(.semi-button-disabled):not(.semi-button-loading):hover {
+  transform: translateY(-1px);
+}
+.semi-button:not(.semi-button-disabled):not(.semi-button-loading):active {
+  transform: translateY(0) scale(0.985);
+}
+
+/* 输入框 / 下拉：悬停时边框偏蓝一点，外圈一层很淡的聚光。
+   焦点态仍由 Semi 自己处理，不抢焦点样式。 */
+.semi-input-wrapper,
+.semi-select {
+  transition:
+    border-color var(--crm-dur-fast) var(--crm-ease),
+    box-shadow var(--crm-dur-base) var(--crm-ease),
+    background-color var(--crm-dur-fast) var(--crm-ease);
+}
+.semi-input-wrapper:hover:not(.semi-input-wrapper-disabled),
+.semi-select:hover:not(.semi-select-disabled) {
+  border-color: color-mix(in srgb, var(--crm-primary) 32%, var(--crm-border));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--crm-primary) 6%, transparent);
+}
+
+/* 左侧菜单：当前项的 3px 主色条从中间展开，而不是突然出现；
+   鼠标经过时图标轻微前移，文字条保持不动。 */
+.nav-link {
+  position: relative;
+}
+.nav-link::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 7px;
+  bottom: 7px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--crm-primary);
+  opacity: 0;
+  transform: scaleY(0.35);
+  transform-origin: center;
+  transition:
+    opacity var(--crm-dur-fast) var(--crm-ease),
+    transform var(--crm-dur-base) var(--crm-ease);
+}
+.nav-link.active {
+  box-shadow: none;
+}
+.nav-link.active::before {
+  opacity: 1;
+  transform: scaleY(1);
+}
+.nav-link .nav-icon {
+  transition:
+    color var(--crm-dur-fast) var(--crm-ease),
+    transform var(--crm-dur-base) var(--crm-ease);
+}
+.nav-link:hover .nav-icon {
+  transform: translateX(1px) scale(1.05);
+}
+.nav-link.active:hover .nav-icon {
+  transform: none;
+}
+
+/* 页签：悬停时轻微上浮，当前页签保持落地感。 */
+.tab-chip {
+  transition:
+    background-color var(--crm-dur-fast) var(--crm-ease),
+    color var(--crm-dur-fast) var(--crm-ease),
+    box-shadow var(--crm-dur-base) var(--crm-ease),
+    transform var(--crm-dur-fast) var(--crm-ease);
+}
+.tab-chip:not(.active):hover {
+  background: color-mix(in srgb, var(--crm-primary) 5%, #ffffff);
+  transform: translateY(-1px);
+}
+.tab-chip.active:hover {
+  transform: none;
+}
+
+/* 表格行：沿用已有的淡灰底，悬停时在首列加一条 2px 主色短线，视线更容易落行。 */
+.semi-table-tbody > .semi-table-row > .semi-table-row-cell:first-child {
+  transition:
+    background-color 150ms ease,
+    box-shadow 150ms ease;
+}
+.semi-table-tbody > .semi-table-row:hover > .semi-table-row-cell:first-child {
+  box-shadow: inset 2px 0 0 color-mix(in srgb, var(--crm-primary) 45%, transparent);
+}
+
+/* 无障碍兜底：系统的「减少动态效果」优先级最高。 */
+@media (prefers-reduced-motion: reduce) {
+  .page-container,
+  .page-header,
+  .card-block,
+  .tab-chip {
+    animation: none !important;
+  }
+  .semi-button,
+  .semi-input-wrapper,
+  .semi-select,
+  .nav-link,
+  .nav-link::before,
+  .nav-link .nav-icon,
+  .tab-chip,
+  .tab-chip:hover,
+  .semi-table-tbody > .semi-table-row > .semi-table-row-cell:first-child {
+    transition: none !important;
+  }
+  .semi-button:hover,
+  .semi-button:active,
+  .tab-chip:hover,
+  .nav-link:hover .nav-icon {
+    transform: none !important;
+  }
+}
