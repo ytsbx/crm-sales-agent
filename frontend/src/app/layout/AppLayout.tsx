@@ -20,7 +20,7 @@ import { readLocalStorage, writeLocalStorage } from '../../shared/browser-storag
    `/pool-recycle` 是公海回收复核的老链接（菜单已收进「客户中心 › 回收复核」），
    没登记名字时页签会退回上次的「工作台」，看着像点错了页面（2026-11-20 实拍）。 */
 const EXTRA_TABS: Record<string, string> = {
-  '/pricing': '核价',
+  '/pricing': '算价',
   '/order-drafts': '订单准备',
   '/pool-recycle': '公海回收',
 }

@@ -552,7 +552,7 @@ export default function OpportunityDetailPage() {
             <Button
               type="tertiary"
               onClick={() => {
-                // 深链预填核价页：带上客户；有需求明细时带首条 SKU 与数量
+                // 深链预填算价页：带上客户；有需求明细时带首条 SKU 与数量
                 const query = new URLSearchParams({ customer_id: String(opportunity.customer_id) })
                 const firstItem = (itemsQuery.data ?? [])[0]
                 if (firstItem?.sku_id) {
@@ -562,7 +562,7 @@ export default function OpportunityDetailPage() {
                 navigate(`/pricing?${query.toString()}`)
               }}
             >
-              去核价
+              去算价
             </Button>
             {canManage && (
               <>

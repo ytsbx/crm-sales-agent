@@ -81,7 +81,7 @@ const TABS = [
   { tab: '客户特殊价', itemKey: 'customer-prices' },
   { tab: '价格权限', itemKey: 'permissions' },
   { tab: '运费费率', itemKey: 'logistics' },
-  { tab: '核价历史', itemKey: 'history' },
+  { tab: '算价历史', itemKey: 'history' },
 ]
 
 /** 空值/次要信息统一用三级文字色（与项目其它页面一致）。 */
@@ -1062,10 +1062,10 @@ export default function PriceCenterPage() {
     <div className="page-container">
       <PageHeader
         title="价格中心"
-        subtitle="核价引擎的全部依据都在这一页：成本、标准价与最低保护价、客户特殊价、各角色的让价权限、运费费率"
+        subtitle="算价的全部依据都在这一页：成本、标准价与最低保护价、客户特殊价、各角色的让价权限、运费费率"
         extra={
           <Button type="primary" theme="outline" onClick={() => setPricingVisible(true)}>
-            核价试算
+            算价
           </Button>
         }
       />
@@ -1073,7 +1073,7 @@ export default function PriceCenterPage() {
       {/* 核价试算抽屉：宽 860，内容区自己滚。嵌进去的是同一个 PricingTool，
           和 /pricing 页是同一段代码，不存在两份实现各自跑偏的可能。 */}
       <SideSheet
-        title="核价试算"
+        title="算价"
         visible={pricingVisible}
         onCancel={() => setPricingVisible(false)}
         width={780}

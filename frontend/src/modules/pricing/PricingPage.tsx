@@ -506,7 +506,7 @@ export default function PricingPage() {
   return (
     <div className="page-container">
       <PageHeader
-        title="核价"
+        title="算价"
         subtitle="填客户、产品、数量，系统按价格中心的成本和价格规则算出建议价与最低允许价"
       />
       <PricingTool />
