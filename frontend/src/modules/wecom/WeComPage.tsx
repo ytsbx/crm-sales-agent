@@ -315,6 +315,18 @@ function CompanyGroupPanel({
         {importReviewLabel(group.hold_reason)}。{IMPORT_REVIEW_GUIDANCE[group.hold_reason] ?? '核对公司信息后，整组关联已有客户或整组建档。'}
       </ReviewHoldNotice>
 
+      <div style={{
+        display: 'flex',
+        flexWrap: 'wrap',
+        gap: 8,
+        marginBottom: 14,
+        justifyContent: 'flex-end',
+      }}>
+        <Button theme="borderless" onClick={onSplit}>拆开逐条处理</Button>
+        {canSearchCustomers && <Button theme="outline" onClick={onOpenSearch}>整组关联已有客户</Button>}
+        {canCreateCustomers && <Button type="primary" onClick={onCreate}>整组建新客户</Button>}
+      </div>
+
       <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>
         组内联系人
         <span style={{ marginLeft: 6, fontWeight: 400, color: 'var(--crm-text-3)' }}>{group.contact_count} 位</span>
@@ -400,20 +412,6 @@ function CompanyGroupPanel({
             ))}
           </div>
         )}
-      </div>
-
-      <div style={{
-        display: 'flex',
-        flexWrap: 'wrap',
-        gap: 8,
-        paddingTop: 12,
-        marginTop: 'auto',
-        borderTop: '1px solid var(--crm-border)',
-        justifyContent: 'flex-end',
-      }}>
-        <Button theme="borderless" onClick={onSplit}>拆开逐条处理</Button>
-        {canSearchCustomers && <Button theme="outline" onClick={onOpenSearch}>整组关联已有客户</Button>}
-        {canCreateCustomers && <Button type="primary" onClick={onCreate}>整组建新客户</Button>}
       </div>
     </>
   )
