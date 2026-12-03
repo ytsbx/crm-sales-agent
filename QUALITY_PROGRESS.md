@@ -8416,3 +8416,38 @@
 - 前端：`TaskListPage` 对这类角色把「只看我的」锁定勾选并置灰，否则取消勾选后列表毫无变化，会被当成筛选坏了。
 - 验证（本地 5275 实测）：财务取消勾选（`?mine=false`）仍只有 1 条（负责人王倩）；销售主管 23 条（本部门）；管理员 59 条（全部）。工作台「我的待办 1 / 逾期 1 项」与任务列表一致。后端任务相关 `pytest` 通过、前端 `tsc -b` 通过。截图 `docs/screenshots/20261203-财务-销售任务只看自己.png`、`docs/screenshots/20261203-财务-工作量与待审批.png`。
 - 未做：仍允许把任务手工指派给财务（例如催款类）；新建任务时限制"负责人必须是销售角色"这件事尚未做，等主人拍板。
+
+## 2026-12-03 CRM 最新代码发布预检
+
+- 生产前后端均为 `fa50cba1e04e88c3984214aff8d4368ae0b9f64c`，服务健康，数据库修订为 `e8c4d2f9a6b1`。
+- 从当前工作区应用代码制作隔离快照 `775f61f0f0d208c4ca590c567f49afb135de5d2e`，未改工作区索引。发布包已上传至服务器临时目录，SHA256 `64981bf4044b58346ba8af9db60ad638d42334ccfb1e82e212c77dba04cb7d6f`，生产预检通过。
+- 发布工具 26 项自测、后端 2509 项测试和前端 `tsc -b` / `vite build` 通过；在隔离 PostgreSQL 验证 `e8c4d2f9a6b1 → c9b641ae3d7f`，报价及订单的运费承担方字段均已生成。
+- 正式发布等待本次数据库迁移确认。生产版本保持原状。
+
+## 2026-12-03 商机中心阶段配色
+
+- 按阶段编码给顶部汇总、表格标签和看板列头配色，保留阶段名称及现有布局。没有阶段编码的记录用中性底色。
+- 已通过 `pnpm tsc -b` 和相关文件 lint。隔离 Chrome 使用模拟财务账号验证 1600px 下三处的八种阶段色一致，1024px 下汇总正常排为两行。本轮未部署。
+
+## 2026-12-03 CRM 迁移上线
+
+- 用户确认生产迁移。最终快照 `cac2376a25a2499b10ea3b9fed3b95dccf36df86` 在已预检的 `775f61f0` 上加入商机中心配色。发布分支仅推 GitHub，发布冒烟 [47052613988](https://github.com/ytsbx/crm-sales-agent/actions/runs/47052613988) 通过。
+- 发布包 SHA256 `9a9c6b72343361d3af79dfdd4607695dc3d7ab80eced64a57232a618223631b9`，最终生产预检通过。生产数据库备份 `/opt/crm-sales-agent/backup/db-cac2376a-20261203.dump`，`pg_restore --list` 和全量数据流解码通过。
+- 正式发布 `status=verified`，数据库 `e8c4d2f9a6b1 → c9b641ae3d7f`。前后端版本均为 `cac2376a…`，服务 active，数据库健康，公网首页 HTTP 200。商机中心页面公网 CSS 和 JS 与发布包逐字节一致。
+- 应用备份 `/opt/crm-sales-agent/backup/unified-cac2376a25a2-dkkh35rw`。服务器前端源码已同步并核对，旧源码备份 `/opt/crm-sales-agent/backup/frontend-src-before-cac2376a-20261203`。
+
+## 2026-12-03 AI 助手新对话被旧请求锁住
+
+- 已确认：AI 回复中及中断后核对原提问状态时，「新对话」一并置灰，导致用户无法离开这段会话继续提问。
+- 新对话可以结束当前页面对旧请求的等待，并保留原会话及其恢复记录。迟到的旧请求只刷新原会话数据，不会修改新会话的显示状态。
+- `pnpm tsc -b`、相关文件 lint 及隔离 Chrome 场景通过，覆盖流式回复挂起、停止生成、断线后的核对状态、创建会话挂起时重新开聊。本次未发布。
+
+## 2026-12-03 新品洞察参考图别人打不开（转圈不出图）
+
+- 现象：财务（王倩）在新品洞察点「参考图」，弹窗只有加载转圈，永远不出图；列表缩略图直接显示"无法加载"。
+- 根因两层：
+  1. 洞察参考图只把 `file:<id>` 写进 `product_insights.images`，**从不写 `business_files`**。文件接口的可见性判据是"这个文件挂在哪 个业务对象上"（`file/access.py::can_access_file`），查不到关联就只剩"上传者本人可读"一条路——本例上传者是管理员，所以王倩拿到 403「该文件所在的业务对象不在你的数据范围内」。财务此前也没有 `file:view`，先报的是「无操作权限：需要 file:view」。
+  2. 前端 `InsightImages.tsx` 的 `ImagePreview` 只解构 `{ url }`、忽略 `failed`，失败也永远画转圈，看起来像卡死。
+- 修复：`product_insight/router.py` 新增 `_sync_reference_links`，创建/修改洞察时把 `images` 里的 `file:<id>`（只认真实存在的文件）写入 `business_files(business_type='product_insight', category='reference_image')`，清空图片时同步解绑；`file/access.py` 登记 `product_insight`——读 `product:view`、写 `product:review`，并放进 `NO_OWNER_MODELS`（洞察全公司共享，不按负责人过滤，只查存在与未软删）。前端 `ImagePreview` 改为 `{ url, failed }`，失败显示"无法加载这张参考图"。
+- 数据：本地回填 1 条（insight 267 → file 66）；生产 `product_insights` 为 0 条，无需回填。财务补 `file:view` 已在本地与生产各加 1 行。
+- 验证：王倩 `GET /api/v1/files/66/preview` → 200 `image/png` 5074 字节；本地 5275 用王倩身份点开参考图正常显示（`naturalWidth 900×600`，非占位）；PATCH 设 `images` → 新增关联、清空 → 删除关联，双向都验过。`tests/test_file_access_authorization.py`、`test_archive_file_access.py`、`test_decimal_batch7_sample_insight.py` 通过，`tsc -b` 通过。截图 `docs/screenshots/20261203-财务-参考图可看.png`。

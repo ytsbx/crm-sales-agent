@@ -29,6 +29,7 @@ from app.modules.lead.model import Lead
 from app.modules.opportunity.model import Opportunity
 from app.modules.order.model import SalesOrder
 from app.modules.product.model import Product, Sku
+from app.modules.product_insight.model import ProductInsight
 from app.modules.quote.model import Quote
 
 # business_type -> (模型, 用于数据范围过滤的负责人字段名)
@@ -78,6 +79,11 @@ BUSINESS_PERMISSIONS: dict[str, tuple[str, str | None]] = {
     # 合同模板库（2026-11-25）：标准合同/月结协议原文件，全公司共享，
     # 归属不看负责人，所以模型登记在 NO_OWNER_MODELS，这里只放权限码。
     "contract_template": ("order:view", "order:manage"),
+    # 新品洞察的参考图（2026-12-03 加）：此前洞察只把 `file:<id>` 写进 `images`，
+    # 从不写 `business_files`，于是文件可见性查不到任何业务对象、退化成
+    # "只有上传者本人能读"——别人点开参考图全是 403。读跟随产品模块（谁看得到
+    # 价格中心/新品洞察谁就能看图），写跟随评审档（改图 = 改选品判断）。
+    "product_insight": ("product:view", "product:review"),
     "followup": ("followup:view", "followup:create"),
 }
 
@@ -103,6 +109,9 @@ BUSINESS_PERMISSIONS: dict[str, tuple[str, str | None]] = {
 NO_OWNER_MODELS: dict[str, type] = {
     "product": Product,
     "sku": Sku,
+    # 洞察是全公司共享的选品记录，没有"负责人范围"这回事；
+    # 这里只做"存在且未软删"检查。
+    "product_insight": ProductInsight,
     # 模板是全公司共用的标准文件，没有负责人；这里只做"存在且未软删"检查。
     "contract_template": ContractTemplate,
 }

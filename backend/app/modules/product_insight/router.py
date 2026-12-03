@@ -136,6 +136,61 @@ async def _owner_names(session: AsyncSession, rows: list[ProductInsight]) -> dic
     }
 
 
+async def _sync_reference_links(
+    session: AsyncSession, insight_id: int, images: list[str] | None,
+) -> None:
+    """把 `images` 里的 `file:<id>` 登记成业务附件（`business_files`）。
+
+    为什么必须有这一步：参考图只把 `file:<id>` 写进 `images` 列的话，**谁都取不到图**。
+    文件接口的可见性判据是"这个文件挂在哪个业务对象上"（`file/access.py`），
+    查不到任何关联时就只剩"上传者本人可读"这一条路 —— 于是别人（尤其财务、
+    其他业务员）点开参考图一律 403，前端又只画了个转圈，看起来像卡死。
+
+    口径：读 = `product:view`，写 = `product:review`（见 `file/access.py`
+    的 `BUSINESS_PERMISSIONS`），对象本身是全公司可见、没有负责人范围。
+    """
+    from app.modules.file.model import BusinessFile, FileRecord
+
+    wanted: list[int] = []
+    for src in images or []:
+        if isinstance(src, str) and src.startswith("file:"):
+            suffix = src[5:].strip()
+            if suffix.isdigit():
+                wanted.append(int(suffix))
+    wanted = sorted(set(wanted))
+
+    existing = (
+        await session.execute(
+            select(BusinessFile).where(
+                BusinessFile.business_type == "product_insight",
+                BusinessFile.business_id == insight_id,
+            )
+        )
+    ).scalars().all()
+    for link in existing:
+        if link.file_id not in wanted:
+            await session.delete(link)
+    kept = {link.file_id for link in existing}
+    if wanted:
+        # 只给真实存在的文件建关联：`file:` 后面可能是个已删/伪造的 id
+        known = set(
+            (
+                await session.execute(select(FileRecord.id).where(FileRecord.id.in_(wanted)))
+            ).scalars().all()
+        )
+        for file_id in wanted:
+            if file_id in known and file_id not in kept:
+                session.add(
+                    BusinessFile(
+                        business_type="product_insight",
+                        business_id=insight_id,
+                        file_id=file_id,
+                        category="reference_image",
+                    )
+                )
+    await session.flush()
+
+
 def _content_snapshot(row: ProductInsight) -> dict:
     """这一轮"报的是什么"：只取受评审约束的那几项（返工单 P1-4）。
 
@@ -473,6 +528,7 @@ async def create_insight(
     )
     session.add(row)
     await session.flush()
+    await _sync_reference_links(session, row.id, row.images)
     await write_audit(
         session,
         operator_id=user.id,
@@ -545,6 +601,8 @@ async def update_insight(
     before = {"status": row.status, "review_round": row.review_round}
     for field, value in changes.items():
         setattr(row, field, value)
+    if "images" in changes:
+        await _sync_reference_links(session, row.id, row.images)
 
     reopened = False
     if row.status == "approved" and touched:

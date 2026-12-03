@@ -133,7 +133,9 @@ export function InsightImageThumbs({
 }
 
 function ImagePreview({ src, onClose }: { src: string | null; onClose: () => void }) {
-  const { url } = useImageUrl(src ?? '')
+  // ⚠️ `failed` 必须处理：取不到图（没有 file:view、文件丢了）时不能一直转圈，
+  // 那样用户只会以为页面卡死。缩略图那边早就区分了"加载中/无法加载"，大图漏了。
+  const { url, failed } = useImageUrl(src ?? '')
   return (
     <Modal
       visible={Boolean(src)}
@@ -146,6 +148,8 @@ function ImagePreview({ src, onClose }: { src: string | null; onClose: () => voi
       <div style={{ display: 'grid', placeItems: 'center', minHeight: 200 }}>
         {url ? (
           <img src={url} alt="参考图" style={{ maxWidth: '100%', maxHeight: '72vh', borderRadius: 10 }} />
+        ) : failed ? (
+          <span style={{ color: 'var(--crm-text-3)', fontSize: 13 }}>无法加载这张参考图</span>
         ) : (
           <Spin />
         )}
