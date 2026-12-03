@@ -51,6 +51,7 @@ import FormLabel from '../../shared/components/FormLabel'
 import HelpTip from '../../shared/components/HelpTip'
 import { optionMatcher } from '../../shared/components/optionMatch'
 import { UNRATED_OPTION, customerLevelPayload, customerLevelValue } from '../../shared/customer-level'
+import './wecom-review.css'
 
 /**
  * 企业微信待确认客户页面（04-UI §5，布局照设计稿：左待处理 / 中企微详情 / 右候选客户）。
@@ -235,11 +236,55 @@ function followerSummary(followers: WeComFollower[]) {
     .join('、')
 }
 
-/** 同公司还有别的待确认联系人时补一句，避免「我自己只有一个跟进人」的误解。 */
-function holdReasonLabel(row: WeComUnboundContact) {
-  const reason = importReviewLabel(row.import_hold_reason ?? '')
-  const peers = row.import_hold_peers ?? []
-  return peers.length ? `${reason}（相关：${peers.join('、')}）` : reason
+const REVIEW_PEER_LABELS = new Map([
+  ['同简称联系人', '同简称联系人'],
+  ['相似简称联系人', '相似简称联系人'],
+  ['已有客户', '已有客户'],
+  ['待确认', '待确认公司'],
+])
+
+function ReviewPeers({ peers }: { peers: string[] }) {
+  const groups = new Map<string, string[]>()
+  for (const peer of peers) {
+    const separator = peer.indexOf('：')
+    const group = separator < 0 ? undefined : REVIEW_PEER_LABELS.get(peer.slice(0, separator))
+    const label = group ?? '相关联系人'
+    const name = group ? peer.slice(separator + 1).trim() : peer
+    const names = groups.get(label) ?? []
+    names.push(name)
+    groups.set(label, names)
+  }
+
+  return (
+    <dl aria-label="核对线索" style={{ display: 'grid', gap: 8, margin: '0 0 14px' }}>
+      {[...groups].map(([label, names]) => (
+        <div key={label} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '4px 12px' }}>
+          <dt style={{ fontWeight: 600, fontSize: 12, flex: '0 0 112px' }}>
+            {label} <span style={{ color: 'var(--crm-text-3)', fontWeight: 400 }}>{names.length}</span>
+          </dt>
+          <dd style={{ margin: 0, minWidth: 0, flex: '1 1 180px' }}>
+            <ul style={{ display: 'flex', flexWrap: 'wrap', gap: 6, margin: 0, padding: 0, listStyle: 'none' }}>
+              {names.map((name, index) => (
+                <li key={`${index}:${name}`} style={{
+                  background: 'var(--crm-surface-low)',
+                  color: 'var(--crm-text-2)',
+                  borderRadius: 'var(--crm-radius-sm)',
+                  padding: '2px 7px',
+                  fontSize: 12,
+                  lineHeight: 1.6,
+                  overflowWrap: 'anywhere',
+                  minWidth: 0,
+                  maxWidth: '100%',
+                }}>
+                  {name}
+                </li>
+              ))}
+            </ul>
+          </dd>
+        </div>
+      ))}
+    </dl>
+  )
 }
 
 /** 列表里不把同名联系人串成一长句，只提示“另相关 N 人”；全量名单放在详情。 */
@@ -496,82 +541,48 @@ export default function WeComPage() {
     enabled: unmatchedUsersVisible,
   })
 
-  const listQuery = useQuery({
+  const groupHoldReason = holdReason && COMPANY_REVIEW_REASONS.has(holdReason) ? holdReason : undefined
+  const listOptions = {
     queryKey: ['wecom-unbound', { keyword, holdReason, page }],
     queryFn: () => listUnboundContacts({ keyword, hold_reason: holdReason, page, page_size: 20 }),
-    enabled: reviewMode === 'contact',
-  })
+    staleTime: 30_000,
+  }
+  const groupOptions = {
+    queryKey: ['wecom-company-groups', { keyword, holdReason: groupHoldReason, groupPage }],
+    queryFn: () => listUnboundCompanyGroups({ keyword, hold_reason: groupHoldReason, page: groupPage, page_size: 20 }),
+    staleTime: 30_000,
+  }
+  const listQuery = useQuery({ ...listOptions, enabled: reviewMode === 'contact' })
+  const groupQuery = useQuery({ ...groupOptions, enabled: reviewMode === 'company' })
 
-  const groupQuery = useQuery({
-    queryKey: ['wecom-company-groups', { keyword, holdReason, groupPage }],
-    queryFn: () => listUnboundCompanyGroups({
-      keyword,
-      hold_reason: holdReason,
-      page: groupPage,
-      page_size: 20,
-    }),
-    enabled: reviewMode === 'company',
-  })
+  const warmReviewMode = (mode: typeof reviewMode) => {
+    if (mode === reviewMode) return
+    if (mode === 'company') void queryClient.prefetchQuery(groupOptions)
+    else void queryClient.prefetchQuery(listOptions)
+  }
 
   const groups = useMemo(
     () => (groupQuery.isError ? [] : groupQuery.data?.items ?? []),
     [groupQuery.isError, groupQuery.data],
   )
-  useEffect(() => {
-    if (groups.length === 0) {
-      setActiveGroupKey(null)
-      return
-    }
-    if (!groups.some((group) => group.key === activeGroupKey)) {
-      setActiveGroupKey(groups[0].key)
-    }
-  }, [groups, activeGroupKey])
-  const activeGroup: WeComCompanyGroup | undefined =
-    groups.find((group) => group.key === activeGroupKey) ?? groups[0]
-  const groupCandidateContact = activeGroup?.contacts[0]
-  const groupCandidatesQuery = useQuery({
-    queryKey: ['wecom-company-group-candidates', groupCandidateContact?.id],
-    queryFn: () => getUnboundCandidates(groupCandidateContact!.id),
-    enabled: canViewCustomers && Boolean(groupCandidateContact?.id),
-  })
-
+  const activeGroup = groups.find((group) => group.key === activeGroupKey) ?? groups[0]
   const rows = useMemo(() => listQuery.isError ? [] : listQuery.data?.items ?? [], [listQuery.isError, listQuery.data])
-  // 默认选中第一条；列表变了以后如果当前选中项已不在列表里，回落到第一条
-  useEffect(() => {
-    if (rows.length === 0) {
-      setActiveId(null)
-      return
-    }
-    if (!rows.some((row) => row.id === activeId)) {
-      setActiveId(rows[0].id)
-    }
-  }, [rows, activeId])
+  const active = rows.find((row) => row.id === activeId) ?? rows[0]
 
-  const active: WeComUnboundContact | undefined = rows.find((row) => row.id === activeId)
-  const candidatesQuery = useQuery({
-    queryKey: ['wecom-candidates', activeId],
-    queryFn: () => getUnboundCandidates(activeId!),
-    enabled: canViewCustomers && Boolean(activeId),
-  })
-  // 右卡不写死高度；量出它的实际高度同步给左卡，两栏底边对齐，
-  // 右卡里和页面下都不会留白。
-  const sideRef = useRef<HTMLDivElement | null>(null)
-  const [leftPaneHeight, setLeftPaneHeight] = useState<number | undefined>(undefined)
+  const detailScrollRef = useRef<HTMLDivElement>(null)
+  const reviewSubject = reviewMode === 'company' ? activeGroup?.key : active?.id
   useEffect(() => {
-    const element = sideRef.current
-    if (!element) return
-    const sync = () => {
-      setLeftPaneHeight(window.innerWidth > 900 ? Math.round(element.getBoundingClientRect().height) : undefined)
-    }
-    sync()
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(sync)
-    observer?.observe(element)
-    window.addEventListener('resize', sync)
-    return () => {
-      observer?.disconnect()
-      window.removeEventListener('resize', sync)
-    }
-  }, [activeId, candidatesQuery.data])
+    const panel = detailScrollRef.current
+    if (panel) panel.scrollTop = 0
+  }, [reviewMode, reviewSubject])
+
+  const candidateId = reviewMode === 'company' ? activeGroup?.contacts[0]?.id : active?.id
+  const candidatesQuery = useQuery({
+    queryKey: ['wecom-candidates', candidateId],
+    queryFn: () => getUnboundCandidates(candidateId!),
+    enabled: canViewCustomers && candidateId != null,
+    staleTime: 30_000,
+  })
   const matchingCustomersQuery = useQuery({
     queryKey: ['wecom-customer-search', customerKeyword],
     queryFn: () => listCustomers({ keyword: customerKeyword, status: 'active', page: 1, page_size: 20 }),
@@ -648,7 +659,6 @@ export default function WeComPage() {
     void queryClient.invalidateQueries({ queryKey: ['wecom-unbound'] })
     void queryClient.invalidateQueries({ queryKey: ['wecom-company-groups'] })
     void queryClient.invalidateQueries({ queryKey: ['wecom-candidates'] })
-    void queryClient.invalidateQueries({ queryKey: ['wecom-company-group-candidates'] })
     void queryClient.invalidateQueries({ queryKey: ['wecom-jobs'] })
     void queryClient.invalidateQueries({ queryKey: ['wecom-readiness'] })
     void queryClient.invalidateQueries({ queryKey: ['customers'] })
@@ -1035,6 +1045,8 @@ export default function WeComPage() {
     setKeyword('')
     setKeywordInput('')
     setPage(1)
+    setGroupPage(1)
+    if (reason && !COMPANY_REVIEW_REASONS.has(reason)) setReviewMode('contact')
     document.getElementById('wecom-contact-review')?.scrollIntoView({ block: 'start' })
   }
   const nextSync = counts && readiness && (
@@ -1201,58 +1213,32 @@ export default function WeComPage() {
           {can('customer:view') && <Link to={`/customers/${createdCustomer.customer_id}`}>查看新客户</Link>}
         </Banner>
       )}
-      <div className="split-multi wecom-split" style={{ gap: 16 }}>
-        {/* 左：待处理外部联系人 */}
-        <SectionCard id="wecom-contact-review" style={{
-          display: 'flex',
-          flexDirection: 'column',
-          height: (reviewMode === 'company' ? groups.length : rows.length) ? leftPaneHeight : undefined,
-          minHeight: (reviewMode === 'company' ? groups.length : rows.length) ? 290 : undefined,
-        }}>
-          <div style={{ flexShrink: 0 }}>
-            <div className="crm-help-label" style={{ fontWeight: 600, marginBottom: 10 }}>
-              待确认联系人
-              <HelpTip forLabel="待确认联系人" text="企业组把同一家公司的联系人合在一起，核对一次即可整组关联或建档；个人微信和缺跟进人的记录仍在「逐条处理」里。" />
+      <div className="wecom-review-grid">
+        <SectionCard id="wecom-contact-review" className="wecom-review-list">
+          <div className="wecom-review-toolbar">
+            <div className="wecom-review-heading">
+              <div className="crm-help-label">
+                待确认联系人
+                <HelpTip forLabel="待确认联系人" text="按公司分组可整组核对，逐条处理可查看和处理单个联系人。" />
+              </div>
               {(reviewMode === 'company' ? groupQuery.isSuccess : listQuery.isSuccess) && (
-                <span style={{ marginLeft: 8, fontSize: 12, fontWeight: 400, color: 'var(--crm-text-3)' }}>
-                  共 {reviewTotal.toLocaleString()} {reviewUnit}
-                </span>
+                <span className="wecom-review-total">{reviewTotal.toLocaleString()} {reviewUnit}</span>
               )}
             </div>
-            <div style={{
-              display: 'inline-flex',
-              gap: 2,
-              padding: 3,
-              marginBottom: 10,
-              borderRadius: 'var(--crm-radius-sm)',
-              background: 'var(--crm-surface-low)',
-            }}>
-              <Button
-                size="small"
-                type={reviewMode === 'company' ? 'primary' : 'tertiary'}
-                theme={reviewMode === 'company' ? 'solid' : 'borderless'}
-                onClick={() => setReviewMode('company')}
-              >
-                按公司分组
-              </Button>
-              <Button
-                size="small"
-                type={reviewMode === 'contact' ? 'primary' : 'tertiary'}
-                theme={reviewMode === 'contact' ? 'solid' : 'borderless'}
-                onClick={() => setReviewMode('contact')}
-              >
-                逐条处理
-              </Button>
+            <div className="wecom-review-modes" role="group" aria-label="核对方式" data-mode={reviewMode}>
+              {(['company', 'contact'] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  aria-pressed={reviewMode === mode}
+                  onPointerEnter={() => warmReviewMode(mode)}
+                  onFocus={() => warmReviewMode(mode)}
+                  onClick={() => setReviewMode(mode)}
+                >
+                  {mode === 'company' ? '按公司分组' : '逐条处理'}
+                </button>
+              ))}
             </div>
-            {reviewMode === 'company' ? (
-              <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 10, lineHeight: 1.6 }}>
-                同一公司的联系人已合成一组。确认是同一家后，整组一次关联或建档，不用逐个点开。
-              </div>
-            ) : rows.some((row) => row.import_hold_reason) && (
-              <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 10 }}>
-                标出原因的不会随「预览导入」批量进入客户中心，点开可看原因和处理办法。
-              </div>
-            )}
             <Input
               placeholder={reviewMode === 'company' ? '搜索公司名或联系人' : '搜索昵称或企业名'}
               value={keywordInput}
@@ -1275,7 +1261,7 @@ export default function WeComPage() {
             <Select
               aria-label="待确认原因"
               placeholder="全部待确认原因"
-              value={holdReason}
+              value={reviewMode === 'company' ? groupHoldReason : holdReason}
               showClear
               style={{ marginBottom: 10, width: '100%' }}
               optionList={Object.keys(IMPORT_REVIEW_GUIDANCE)
@@ -1288,7 +1274,9 @@ export default function WeComPage() {
               }}
             />
           </div>
-          {reviewIsError ? (
+          {reviewLoading ? (
+            <div className="wecom-review-loading" role="status">正在加载待确认名单…</div>
+          ) : reviewIsError ? (
             <div role="alert">
               待确认联系人加载失败。
               <Button
@@ -1302,8 +1290,8 @@ export default function WeComPage() {
             </div>
           ) : reviewMode === 'company' ? (
             groups.length === 0 ? (
-              <Empty description={reviewLoading ? '加载中…' : holdReason || keyword ? '没有符合条件的公司组' : '没有需要按公司确认的企业组'}>
-                {!reviewLoading && (holdReason || keyword) && (
+              <Empty description={groupHoldReason || keyword ? '没有符合条件的公司组' : '没有需要按公司确认的企业组'}>
+                {(groupHoldReason || keyword) && (
                   <Button type="tertiary" theme="borderless" onClick={() => {
                     setHoldReason(undefined)
                     setKeywordInput('')
@@ -1314,7 +1302,7 @@ export default function WeComPage() {
                 )}
               </Empty>
             ) : (
-              <div style={{ display: 'grid', gap: 6, flex: '1 1 auto', minHeight: 0, overflowY: 'auto', paddingRight: 2 }}>
+              <div className="wecom-review-rows" key={reviewMode}>
                 {groups.map((group) => (
                   <div
                     key={group.key}
@@ -1356,8 +1344,8 @@ export default function WeComPage() {
               </div>
             )
           ) : rows.length === 0 ? (
-            <Empty description={listQuery.isLoading ? '加载中…' : holdReason || keyword ? '没有符合条件的联系人' : '没有待确认联系人'}>
-              {!listQuery.isLoading && (holdReason || keyword) && (
+            <Empty description={holdReason || keyword ? '没有符合条件的联系人' : '没有待确认联系人'}>
+              {(holdReason || keyword) && (
                 <Button type="tertiary" theme="borderless" onClick={() => {
                   setHoldReason(undefined)
                   setKeywordInput('')
@@ -1370,7 +1358,7 @@ export default function WeComPage() {
           ) : (
             // 列表自己滚，不把整页往下拉：这一栏原来有多少人就有多长，
             // 一页 20 条会把三栏卡片撑到视口外面，中右两栏跟着变成一整块空白。
-            <div style={{ display: 'grid', gap: 6, flex: '1 1 auto', minHeight: 0, overflowY: 'auto', paddingRight: 2 }}>
+            <div className="wecom-review-rows" key={reviewMode}>
               {rows.map((row) => (
                 <div
                   key={row.id}
@@ -1379,8 +1367,8 @@ export default function WeComPage() {
                     padding: '8px 10px',
                     borderRadius: 'var(--crm-radius-sm)',
                     cursor: 'pointer',
-                    background: row.id === activeId ? 'var(--crm-primary-soft)' : 'transparent',
-                    border: `1px solid ${row.id === activeId ? 'var(--crm-primary)' : 'transparent'}`,
+                    background: row.id === active?.id ? 'var(--crm-primary-soft)' : 'transparent',
+                    border: `1px solid ${row.id === active?.id ? 'var(--crm-primary)' : 'transparent'}`,
                   }}
                 >
                   <div style={{ fontSize: 13, fontWeight: 600, lineHeight: 1.4, whiteSpace: 'normal', wordBreak: 'break-word' }}>
@@ -1400,7 +1388,7 @@ export default function WeComPage() {
                   </div>
                   {row.import_hold_reason && (
                     <div
-                      title={holdReasonLabel(row)}
+                      title={holdReasonSummary(row)}
                       style={{ display: 'flex', gap: 6, alignItems: 'flex-start', marginTop: 3 }}
                     >
                       <span
@@ -1454,22 +1442,17 @@ export default function WeComPage() {
           </div>}
         </SectionCard>
 
-        {/* 中栏 + 右栏收进同一个右半区，上下叠：详情在上、疑似客户在下。
-            原来三栏并排，中栏 220px、右栏 190px，左栏名单却有 570px ——
-            右边两栏底下拖出一大块灰底空白，三张卡底边也互相对不齐
-            （2026-11-18 主人："空的太多了，也没有对齐"）。叠起来以后右半区
-            自己成一块，左边名单多长都不会把右边撕成两截。 */}
-        <div className="wecom-side" ref={sideRef}>
-        {/* 中：企业微信详情。纵向弹性 + 底下那块 margin-top auto：
-            卡片被拉到与左栏等高后，内容不会全挤在上半截、下半截空一大片。 */}
-        <SectionCard style={{ display: 'flex', flexDirection: 'column' }}>
-          {reviewMode === 'company' ? (
+        <SectionCard className="wecom-review-detail">
+          <div className="wecom-review-detail-body" ref={detailScrollRef}>
+          {reviewLoading ? (
+            <div className="wecom-review-loading">正在加载核对详情…</div>
+          ) : reviewMode === 'company' ? (
             activeGroup ? (
               <CompanyGroupPanel
                 group={activeGroup}
-                candidates={groupCandidatesQuery.data}
-                candidatesLoading={groupCandidatesQuery.isLoading}
-                candidatesError={groupCandidatesQuery.error as Error | null}
+                candidates={candidatesQuery.data}
+                candidatesLoading={candidatesQuery.isLoading}
+                candidatesError={candidatesQuery.error as Error | null}
                 canSearchCustomers={canSearchCustomers}
                 canCreateCustomers={canCreateCustomers}
                 bindBusy={batchBindMutation.isPending}
@@ -1483,7 +1466,7 @@ export default function WeComPage() {
                 onOpenSearch={openGroupBind}
                 onCreate={openGroupCreate}
                 onSplit={splitActiveGroup}
-                onRetryCandidates={() => void groupCandidatesQuery.refetch()}
+                onRetryCandidates={() => void candidatesQuery.refetch()}
               />
             ) : (
               <Empty description="请先在左侧选择一个公司组" />
@@ -1542,15 +1525,12 @@ export default function WeComPage() {
 
               <div style={{ paddingTop: 14 }}>
                 {active.import_hold_reason && (
-                  <ReviewHoldNotice title="这条不会随「批量导入」进入客户中心" style={{ marginBottom: 12 }}>
-                    {importReviewLabel(active.import_hold_reason)}。{IMPORT_REVIEW_GUIDANCE[active.import_hold_reason] ?? '请核对后在右侧逐条确认。'}
-                    {active.import_hold_peers && active.import_hold_peers.length > 0 && (
-                      <div style={{ marginTop: 2 }}>
-                        相关客户/联系人：{active.import_hold_peers.join('、')}。请核对是否同一家。
-                      </div>
-                    )}
+                  <ReviewHoldNotice title={importReviewLabel(active.import_hold_reason)} style={{ marginBottom: 12 }}>
+                    {IMPORT_REVIEW_GUIDANCE[active.import_hold_reason] ?? '请先核对联系人资料。'}
+                    <div>核对前暂不批量导入</div>
                   </ReviewHoldNotice>
                 )}
+                {!!active.import_hold_peers?.length && <ReviewPeers peers={active.import_hold_peers} />}
                 <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>跟进员工</div>
                 {active.followers.length === 0 ? (
                   <div style={{ color: 'var(--crm-text-3)', fontSize: 13 }}>
@@ -1670,9 +1650,8 @@ export default function WeComPage() {
               </div>
             </>
           )}
+          </div>
         </SectionCard>
-
-        </div>
       </div>
 
       <Modal
