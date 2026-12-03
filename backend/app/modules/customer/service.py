@@ -655,6 +655,7 @@ async def serialize_contacts_masked(
     allowed = await full_contact_customer_ids(
         session, user, {contact.customer_id for contact in contacts}
     )
+    remarks = await visible_wecom_remarks(session, user, contacts)
     out: list[dict] = []
     for contact in contacts:
         payload = serialize_contact(contact)
@@ -662,7 +663,93 @@ async def serialize_contacts_masked(
             contact.customer_id is None or int(contact.customer_id) not in allowed
         ):
             payload = mask_contact_fields(payload)
+        # 企微备注按“本人可见、共享才可见”单独挂，和联系人主档 remark 无关：
+        # 姓名仍是企微昵称，备注只在有权限时展示（2026-12-03 主人确认）。
+        payload["wecom_remarks"] = remarks.get(contact.id, [])
         out.append(payload)
+    return out
+
+
+async def visible_wecom_remarks(
+    session: AsyncSession, user: CurrentUser, contacts: list[Contact]
+) -> dict[int, list[dict]]:
+    """每个联系人当前用户能看到的企微备注。
+
+    规则：备注是员工私产。只有备注人自己、或员工勾了「共享」之后，
+    同一客户的跟进人才看得到。管理员不例外——没有共享就只回状态，
+    不回文字（2026-12-03 主人确认的口径）。
+    """
+    from app.modules.wecom.model import (
+        WeComExternalContact,
+        WeComFollowRelationship,
+        WeComUser,
+    )
+
+    contact_ids = [contact.id for contact in contacts if contact.id]
+    if not contact_ids:
+        return {}
+    links = (
+        await session.execute(
+            select(WeComExternalContact.id, WeComExternalContact.crm_contact_id).where(
+                WeComExternalContact.crm_contact_id.in_(contact_ids)
+            )
+        )
+    ).all()
+    if not links:
+        return {}
+    external_to_contact = {external_id: contact_id for external_id, contact_id in links}
+    relations = (
+        await session.execute(
+            select(WeComFollowRelationship).where(
+                WeComFollowRelationship.external_contact_id.in_(external_to_contact),
+                WeComFollowRelationship.status == "active",
+            )
+        )
+    ).scalars().all()
+    if not relations:
+        return {}
+
+    me_wecom = (
+        await session.execute(select(User.wecom_userid).where(User.id == user.id))
+    ).scalar_one_or_none()
+    owner_ids = {relation.wecom_userid for relation in relations}
+    names = {
+        wecom_userid: name
+        for wecom_userid, name in (
+            await session.execute(
+                select(User.wecom_userid, User.name).where(User.wecom_userid.in_(owner_ids))
+            )
+        ).all()
+    }
+    directory = {
+        wecom_userid: name
+        for wecom_userid, name in (
+            await session.execute(
+                select(WeComUser.wecom_userid, WeComUser.name).where(
+                    WeComUser.wecom_userid.in_(owner_ids)
+                )
+            )
+        ).all()
+    }
+
+    out: dict[int, list[dict]] = {}
+    for relation in relations:
+        if not (relation.remark or "").strip():
+            continue
+        mine = bool(me_wecom) and relation.wecom_userid == me_wecom
+        if not mine and not relation.remark_shared:
+            continue
+        contact_id = external_to_contact[relation.external_contact_id]
+        out.setdefault(contact_id, []).append(
+            {
+                "wecom_userid": relation.wecom_userid,
+                "owner_name": names.get(relation.wecom_userid)
+                or directory.get(relation.wecom_userid),
+                "remark": relation.remark,
+                "mine": mine,
+                "shared": bool(relation.remark_shared),
+            }
+        )
     return out
 
 

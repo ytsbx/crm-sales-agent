@@ -311,6 +311,14 @@ export function getContactWecom(contactId: number) {
   return api.get<ContactWecom>(`/contacts/${contactId}/wecom`)
 }
 
+/** 共享/取消共享“我在企微给这个联系人写的备注”。只能改自己的那条。 */
+export function setContactWecomRemarkShared(contactId: number, shared: boolean) {
+  return api.patch<{ contact_id: number; shared: boolean }>(
+    `/contacts/${contactId}/wecom/remark-sharing`,
+    { shared },
+  )
+}
+
 /** 联系人查重（PRD §5.4 线索转化第 2 步）。 */
 export function deduplicateContacts(payload: {
   contact_id?: number

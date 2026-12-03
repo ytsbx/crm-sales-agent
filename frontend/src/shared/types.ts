@@ -156,4 +156,17 @@ export interface Contact {
    * 会把星号写回库里，真实号码就永久丢了（后端也会拒，但那属于兜底，不该走到）。
    */
   contact_masked?: boolean
+  /**
+   * 当前账号能看到的企微备注：自己的备注始终可见；别人的备注只有
+   * 对方在 CRM 里勾了「共享」才返回。姓名仍是企微昵称，备注不参与改名。
+   */
+  wecom_remarks?: ContactWecomRemark[]
+}
+
+export interface ContactWecomRemark {
+  wecom_userid: string
+  owner_name?: string | null
+  remark: string
+  mine: boolean
+  shared: boolean
 }

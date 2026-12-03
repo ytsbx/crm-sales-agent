@@ -149,6 +149,8 @@ async def contact_wecom(
         return ok({"bound": False, "contact_id": contact_id, "externals": []})
 
     # 每个外部联系人带上"谁加的、什么时候加的"
+    # 备注按“本人可见、共享才可见”过滤：这里以前把所有人的 remark 原样返回，
+    # 等于绕过企微的备注私密性（2026-12-03 主人确认）。
     external_ids = [item.id for item in externals]
     relations = (
         await session.execute(
@@ -157,14 +159,48 @@ async def contact_wecom(
             )
         )
     ).scalars().all()
+    from app.modules.user.model import User
+
+    me_wecom = (
+        await session.execute(select(User.wecom_userid).where(User.id == user.id))
+    ).scalar_one_or_none()
+    owner_ids = {relation.wecom_userid for relation in relations}
+    owner_names = {
+        wecom_userid: name
+        for wecom_userid, name in (
+            await session.execute(
+                select(User.wecom_userid, User.name).where(User.wecom_userid.in_(owner_ids))
+            )
+        ).all()
+    }
+    from app.modules.wecom.model import WeComUser
+
+    owner_names.update(
+        {
+            wecom_userid: name
+            for wecom_userid, name in (
+                await session.execute(
+                    select(WeComUser.wecom_userid, WeComUser.name).where(
+                        WeComUser.wecom_userid.in_(owner_ids)
+                    )
+                )
+            ).all()
+        }
+    )
     by_external: dict[int, list[dict]] = {}
     for relation in relations:
+        mine = bool(me_wecom) and relation.wecom_userid == me_wecom
+        visible = mine or relation.remark_shared
         by_external.setdefault(relation.external_contact_id, []).append(
             {
                 "wecom_userid": relation.wecom_userid,
+                "owner_name": owner_names.get(relation.wecom_userid),
                 "add_time": relation.add_time,
                 "add_way": relation.add_way,
-                "remark": relation.remark,
+                "remark": relation.remark if visible else None,
+                "mine": mine,
+                "shared": bool(relation.remark_shared),
+                "has_remark": bool((relation.remark or "").strip()),
                 "status": relation.status,
             }
         )
@@ -189,3 +225,51 @@ async def contact_wecom(
             ],
         }
     )
+
+
+@router.patch("/contacts/{contact_id}/wecom/remark-sharing")
+async def set_wecom_remark_sharing(
+    contact_id: int,
+    payload: dict,
+    user: CurrentUser = Depends(require_permission("customer:view")),
+    session: AsyncSession = Depends(get_db),
+):
+    """把自己的企微备注共享给同客户的跟进人，或取消共享。
+
+    只能改**自己**那条跟进关系：别人的备注在 CRM 里连看都看不到，
+    更不能替别人决定共享。企微侧没有对应接口，这个开关只在 CRM 内生效。
+    """
+    from app.modules.user.model import User
+    from app.modules.wecom.model import WeComExternalContact, WeComFollowRelationship
+
+    await svc.get_visible_contact(session, user, contact_id)
+    shared = payload.get("shared")
+    if not isinstance(shared, bool):
+        raise AppError(ErrorCode.PARAM_ERROR, "shared 必须是布尔值", 422)
+
+    me_wecom = (
+        await session.execute(select(User.wecom_userid).where(User.id == user.id))
+    ).scalar_one_or_none()
+    if not me_wecom:
+        raise AppError(ErrorCode.PARAM_ERROR, "当前账号还没有绑定企业微信身份", 422)
+
+    relation = (
+        await session.execute(
+            select(WeComFollowRelationship)
+            .join(
+                WeComExternalContact,
+                WeComExternalContact.id == WeComFollowRelationship.external_contact_id,
+            )
+            .where(
+                WeComExternalContact.crm_contact_id == contact_id,
+                WeComFollowRelationship.wecom_userid == me_wecom,
+                WeComFollowRelationship.status == "active",
+            )
+        )
+    ).scalars().first()
+    if relation is None:
+        raise AppError(ErrorCode.NOT_FOUND, "这个联系人没有你的企微跟进关系", 404)
+
+    relation.remark_shared = shared
+    await session.commit()
+    return ok({"contact_id": contact_id, "shared": shared})

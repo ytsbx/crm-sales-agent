@@ -15,7 +15,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, String, Text, func, text
+from sqlalchemy import BigInteger, Boolean, DateTime, ForeignKey, Index, String, Text, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.base import Base, IdMixin, JSONType
@@ -121,6 +121,12 @@ class WeComFollowRelationship(Base, IdMixin):
     add_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     add_way: Mapped[str | None] = mapped_column(String(32), nullable=True)
     remark: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # 企微备注默认只有备注人自己可见；员工在 CRM 里显式勾选后才对本客户的
+    # 其他跟进人展示。企微侧的“共享给同事”API 无法读取也无法设置，
+    # 所以这个开关只属于 CRM，不随同步覆盖（同步只更新 remark 内容）。
+    remark_shared: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
     description: Mapped[str | None] = mapped_column(String(255), nullable=True)
     state: Mapped[str | None] = mapped_column(String(128), nullable=True)
     tags_json: Mapped[list | None] = mapped_column(JSONType, nullable=True)

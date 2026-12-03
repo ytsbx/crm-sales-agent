@@ -24,6 +24,7 @@ import {
   openDuplicateCases,
   releaseCustomerToPool,
   setPrimaryContact,
+  setContactWecomRemarkShared,
   transferCustomer,
   addCustomerFollowers,
   removeCustomerFollower,
@@ -252,6 +253,17 @@ export default function CustomerDetailPage() {
       Toast.error(error.message)
       void wecomLinks.refetch()
     },
+  })
+
+  // 企微备注是员工私产：自己的始终可见，勾「共享」后同客户的跟进人才看得到。
+  const remarkShareMutation = useMutation({
+    mutationFn: ({ contactId, shared }: { contactId: number; shared: boolean }) =>
+      setContactWecomRemarkShared(contactId, shared),
+    onSuccess: () => {
+      Toast.success('已更新备注共享设置')
+      void queryClient.invalidateQueries({ queryKey: ['contacts', customerId] })
+    },
+    onError: (error: Error) => Toast.error(error.message),
   })
 
   const contactMutation = useMutation({
@@ -632,6 +644,39 @@ export default function CustomerDetailPage() {
       title: '邮箱',
       dataIndex: 'email',
       render: (v: string | null, row: Contact) => <MaskedContact value={v} kind="email" masked={row.contact_masked} />,
+    },
+    {
+      title: '企微备注',
+      dataIndex: 'wecom_remarks',
+      width: 210,
+      render: (_: unknown, row: Contact) => {
+        const remarks = row.wecom_remarks ?? []
+        if (!remarks.length) return <span style={{ color: 'var(--crm-text-3)' }}>-</span>
+        return (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            {remarks.map((item) => (
+              <div key={item.wecom_userid} style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                <span
+                  title={item.remark}
+                  style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 120 }}
+                >
+                  {item.remark}
+                </span>
+                {item.mine ? (
+                  <Checkbox
+                    checked={item.shared}
+                    onChange={(e) => remarkShareMutation.mutate({ contactId: row.id, shared: Boolean(e.target.checked) })}
+                  >
+                    <span style={{ fontSize: 12 }}>共享</span>
+                  </Checkbox>
+                ) : (
+                  <Tag size="small" color="blue">{item.owner_name || '同事'} 共享</Tag>
+                )}
+              </div>
+            ))}
+          </div>
+        )
+      },
     },
     {
       title: '操作',
