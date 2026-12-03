@@ -4,7 +4,6 @@ import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button, Input, Modal, Popconfirm, Select, Table, Tag, Toast, TextArea } from '@douyinfe/semi-ui'
 import { parseOptionalDecimal } from '../../shared/number-input'
-import { isSafeExternalUrl, safeExternalUrls } from '../../shared/safe-url'
 import { usePermissions } from '../../shared/hooks/permissions'
 import PageHeader from '../../shared/components/PageHeader'
 import HelpTip from '../../shared/components/HelpTip'
@@ -13,6 +12,7 @@ import { formatUnitPrice } from '../../shared/components/money'
 import StatusDot from '../../shared/components/StatusDot'
 import type { TagTone } from '../../shared/types'
 import FormLabel from '../../shared/components/FormLabel'
+import { InsightImageEditor, InsightImageThumbs } from './InsightImages'
 import { emptyNode } from '../../shared/components/EmptyState'
 import { listCustomers } from '../../shared/api/customer'
 import {
@@ -47,32 +47,8 @@ const EMPTY_FORM = {
   selling_points: '',
   price_assumption: '',
   conclusion: '',
-  // 参考图 URL，一行一个（§6.1(6)：这个字段一直有，但四个环节都没打通）
-  images: '',
-}
-
-/**
- * 参考图：一行一个 URL → 数组。空行去掉，避免存一堆空串。
- *
- * ⚠️ 顺带校验协议（2026-10-14 审查修）：只收 `http/https`。
- * 这里是**录入侧**的闸（给出可读提示），渲染侧还会再判一次
- * （`safeExternalUrls`）—— 两道都要，因为历史数据与导入数据绕不过录入侧。
- */
-function parseImages(text: string): string[] | null {
-  const list = text
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean)
-  return list.length ? list : null
-}
-
-/** 返回不合法的那些行（给用户点名），空数组 = 全合法。 */
-function invalidImageUrls(text: string): string[] {
-  return text
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .filter((line) => !isSafeExternalUrl(line))
+  // 参考图：`file:<文件id>`（上传的图）或历史的外部 http 链接，见 InsightImages.tsx
+  images: [] as string[],
 }
 
 /**
@@ -169,23 +145,13 @@ export default function ProductInsightsPage() {
       selling_points: row.selling_points ?? '',
       price_assumption: String(row.price_assumption_exact ?? row.price_assumption ?? ''),
       conclusion: row.conclusion ?? '',
-      images: (row.images ?? []).join('\n'),
+      images: row.images ?? [],
     })
     setEditVisible(true)
   }
 
   const saveMutation = useMutation({
     mutationFn: () => {
-      // ⚠️ 参考图先过协议闸（2026-10-14 审查修）：不合法的地址**不提交**，
-      // 并点名是哪几行 —— 存进去再靠渲染侧挡，等于把坏数据留在库里
-      // （历史数据/导入数据都绕不过渲染侧，但录入侧该拦的要拦）。
-      const badImages = invalidImageUrls(form.images)
-      if (badImages.length) {
-        throw new Error(
-          `参考图只能是 http/https 开头的地址，这几行不合法：${badImages.slice(0, 3).join('、')}` +
-            (badImages.length > 3 ? ` 等 ${badImages.length} 行` : ''),
-        )
-      }
       // 空字符串一律发 null：`''` 与"没填"在业务上是同一件事，
       // 存进去以后按空串渲染会出现"填过但看不出内容"的行。
       // **传 null 才能真正清空**（§6.2：更新里原来用 `if value is not None` 判断，
@@ -207,7 +173,7 @@ export default function ProductInsightsPage() {
           return v
         })(),
         conclusion: form.conclusion || null,
-        images: parseImages(form.images),
+        images: form.images.length ? form.images : null,
       }
       return editingId
         ? updateProductInsight(editingId, payload)
@@ -411,20 +377,10 @@ export default function ProductInsightsPage() {
                     </div>
                   )}
                   {record.images && record.images.length > 0 && (
-                    <div style={{ fontSize: 12, display: 'inline-flex', gap: 6 }}>
-                      参考图：
-                      {/* ⚠️ 必须过滤协议（2026-10-14 审查修）。
-                          `images` 的来源是自由文本 TextArea（一行一个地址），
-                          后端 `images: list[str]` 也不校验协议 —— 存进
-                          `javascript:…` 后，**React 不会拦 `href` 的协议**，
-                          任何人点一下「1」就在 CRM 同源下执行脚本。
-                          这里只把 http/https 渲染成链接；不合法的**不渲染成 <a>**
-                          （退化成纯文本标记），而不是"渲染了再拦点击"。 */}
-                      {safeExternalUrls(record.images).slice(0, 3).map((url, i) => (
-                        <a key={url} href={url} target="_blank" rel="noreferrer">
-                          {i + 1}
-                        </a>
-                      ))}
+                    /* 参考图从"1 2 3 三个链接"改成缩略图：评审的人在列表里
+                       就该看到图，而不是点开链接才知道要看什么。 */
+                    <div style={{ marginTop: 6 }}>
+                      <InsightImageThumbs images={record.images} max={3} size={34} />
                     </div>
                   )}
                 </div>
@@ -647,12 +603,10 @@ export default function ProductInsightsPage() {
             <TextArea rows={2} placeholder="能否开发、卡在哪" value={form.conclusion} onChange={(v) => setForm({ ...form, conclusion: v })} />
           </div>
           <div>
-            <FormLabel hint="可不填">参考图 URL</FormLabel>
-            <TextArea
-              rows={2}
-              placeholder="一行一个"
+            <FormLabel hint="可不填">参考图</FormLabel>
+            <InsightImageEditor
               value={form.images}
-              onChange={(v) => setForm({ ...form, images: v })}
+              onChange={(images) => setForm({ ...form, images })}
             />
           </div>
         </div>

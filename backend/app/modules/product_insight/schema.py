@@ -20,6 +20,7 @@
 跟第 1 条是同一类事故。
 """
 
+import re
 from decimal import Decimal
 from urllib.parse import urlsplit
 
@@ -38,6 +39,14 @@ from app.core.patch_schema import PatchModel
 #: 存储型注入（`faddf9c`），这是同一类：用户可控字符串进了 URL 位置。
 _SAFE_URL_SCHEMES = ("http", "https")
 
+#: 上传中心文件的引用形式（2026-12-03：参考图从"贴链接"改成"直接放图片"）。
+#:
+#: 为什么不是 http 地址：附件预览接口要 Authorization 头，`<img src>` 带不了，
+#: 所以图片只能以文件 id 的形式存下来，前端取 blob 再渲染。
+#: 这里**只放行 `file:<纯数字>`**，仍然不允许任意协议 —— 存进去的字符串
+#: 永远只有两种解释，`javascript:` / `data:` 依旧被拒。
+_FILE_TOKEN = re.compile(r"^file:[1-9]\d{0,18}$")
+
 
 def _reject_unsafe_urls(values: list[str] | None) -> list[str] | None:
     """参考图里的每一条都必须是 http/https 绝对地址，否则整体拒绝并点名。"""
@@ -54,12 +63,14 @@ def _reject_unsafe_urls(values: list[str] | None) -> list[str] | None:
         text = (raw or "").strip()
         if not text:
             continue
+        if _FILE_TOKEN.match(text):
+            continue
         parsed = urlsplit(text)
         if parsed.scheme.lower() not in _SAFE_URL_SCHEMES or not parsed.netloc:
             bad.append(text[:60])
     if bad:
         raise ValueError(
-            "参考图只能是 http:// 或 https:// 开头的完整地址，这几条不合法："
+            "参考图只能是上传的图片或 http(s) 地址，这几条不合法："
             + "、".join(bad[:3])
             + (f" 等 {len(bad)} 条" if len(bad) > 3 else "")
         )
