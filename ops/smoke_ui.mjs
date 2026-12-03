@@ -671,6 +671,8 @@ async function checkTwelfthRepairs(client, auth, problems) {
   if (disabledVisible.result.value) problems.push('12-R2 看板仍展示停用阶段')
   const negotiation = stages.find((stage) => stage.code === 'negotiation' && stage.status === 'active')
   if (!negotiation) throw new Error('12-R2 缺少可用的谈判中阶段')
+  // 看板每列是独立分页查询，切换后卡片要等列请求回来才挂上；立刻找按钮会扑空。
+  if (!await waitForText(client, '进入谈判', 15000)) throw new Error('12-R2 看板没有进入谈判入口')
   const moved = await client.send('Runtime.evaluate', {
     expression: `(() => {const title=Array.from(document.querySelectorAll('div')).find(el=>el.childElementCount===0 && el.innerText===${JSON.stringify(opportunity.title)}); const link=Array.from(title?.parentElement.querySelectorAll('a, button')??[]).find(el=>el.innerText.trim().startsWith('进入谈判')); if (!link) return false; link.click(); return true})()`, returnByValue: true,
   })
