@@ -6,8 +6,8 @@ from sqlalchemy import case, func, literal_column, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.similarity import (
-    CUSTOMER_SCORE_FALLBACKS, MOBILE_SEPARATORS, normalize_domain, normalize_mobile,
-    normalize_name_text, similarity_score,
+    CUSTOMER_SCORE_FALLBACKS, MOBILE_SEPARATORS, brand_prefix, normalize_domain,
+    normalize_mobile, normalize_name_text, similarity_score,
 )
 from app.core.tax_no import normalize_tax_no
 from app.modules.customer.model import Contact, Customer
@@ -411,6 +411,13 @@ async def find_duplicate_customers(
         head = _escape_like(name_key[:4])
         if len(name_key) >= 2:
             conditions.append(name_columns[0].ilike(f"%{head}%", escape="\\"))
+        # 商号前缀：去掉"深圳市/广东省"这类地域词之后的前 3 个字。
+        # 只按全名/前 4 字，会把「臣烨泰科技」和「臣烨泰有限公司」这种
+        # 简称对全称的情况漏掉；只按地域后的前缀，又会把同城公司捞进来，
+        # 所以仍由后面的打分决定，这里只负责别漏。
+        brand = _escape_like(brand_prefix(company_name))
+        if len(brand) >= 3:
+            conditions.extend(column.ilike(f"%{brand}%", escape="\\") for column in name_columns)
     mobile_key = normalize_mobile(mobile)
     if mobile_key:
         mobile_column = _replace_chars(_normalized_width(Contact.mobile, postgresql), MOBILE_SEPARATORS)

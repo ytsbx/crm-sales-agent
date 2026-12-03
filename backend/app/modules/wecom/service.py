@@ -2599,13 +2599,16 @@ async def unmatched_user_impacts(session: AsyncSession) -> dict:
     """未匹配账号对当前待确认客户的影响（只读，供页面解释 129 与 35 的差别）。"""
     from app.modules.wecom.customer_import import (
         HOLD_UNMAPPED_FOLLOWER,
+        _dedup_weights,
         _plan,
         _snapshot,
     )
 
     snapshot = await _snapshot(session)
     _rows, users, _customers, _contacts, followers, _customer_followers = snapshot
-    _summary, _ready, held_map, _peer_map = _plan(snapshot, 'hold')
+    _summary, _ready, held_map, _peer_map = _plan(
+        snapshot, 'hold', dedup=await _dedup_weights(session)
+    )
     blocked_ids = {
         contact_id for contact_id, reason in held_map.items()
         if reason == HOLD_UNMAPPED_FOLLOWER
@@ -2689,9 +2692,9 @@ async def readiness(session: AsyncSession) -> dict:
         ).scalar_one(),
     }
     # 「可导入联系人」：与预览导入同一套判定（只看数量，供首页卡片）。
-    from app.modules.wecom.customer_import import _plan, _snapshot
+    from app.modules.wecom.customer_import import _plan_from_db
 
-    summary, _, _, _ = _plan(await _snapshot(session), "hold")
+    summary, _, _, _ = await _plan_from_db(session, "hold")
     counts["importable_contacts"] = summary["import_contacts"]
     from app.core.config import settings
 

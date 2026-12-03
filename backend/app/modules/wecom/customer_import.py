@@ -9,6 +9,12 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import write_audit
+from app.core.similarity import (
+    brand_prefix,
+    name_prefilter_hit,
+    normalize_name_text,
+    similarity_score,
+)
 from app.core.errors import AppError, ErrorCode
 from app.modules.contact_util import create_contact_for_customer
 from app.modules.customer.model import Contact, Customer, CustomerFollower
@@ -90,7 +96,7 @@ async def _snapshot(session: AsyncSession, *, lock=False):
     return rows, users, customers, contacts, followers, customer_followers
 
 
-def _plan(snapshot, policy):
+def _plan(snapshot, policy, dedup: dict | None = None):
     if policy != 'hold':
         raise AppError(ErrorCode.PARAM_ERROR, '未匹配负责人策略无效', 422)
     rows, users, customers, contacts, followers, customer_followers = snapshot
@@ -200,23 +206,55 @@ def _plan(snapshot, policy):
 
     # 公司名模糊查重（2026-11-30 主人确认）：只把疑似同公司的组合标出来让人确认，
     # 不自动合并。比对两类：已有企业客户、本批待建的其它公司组。
+    # 「疑似同公司」的口径（2026-12-03 主人确认）：**与右侧候选完全同一套**——
+    # 先按名字粗筛（全名子串 / 前 4 字），再用 similarity_score 打分，够阈值才算。
+    # 原来这里单独用 difflib 0.8 相似度扫全库，于是出现过同一屏自相矛盾：
+    # 「深圳市佰森乐网络科技」和「深圳市易佰网络科技」整串像 84%（判疑似），
+    # 但粗筛里谁也不包含谁（右侧候选为空）。同一个概念必须只有一个判定。
+    from app.modules.settings.service import DEFAULT_SETTINGS
+
+    weights = dedup or DEFAULT_SETTINGS['dedup_scoring']
+    threshold = int(weights.get('threshold', DEFAULT_SETTINGS['dedup_scoring']['threshold']))
     similar: dict[int, set[str]] = {}
     new_company_groups = [
         g for g in groups.values() if g['kind'] == '企业' and g['target'] is None
     ]
-    existing_company_names = [
-        c.name for c in customers
+    existing_companies = [
+        (normalize_name_text(c.name), c.name)
+        for c in customers
         if c.deleted_at is None and c.status == 'active' and c.customer_type == '企业'
     ]
+
+    def _name_score(left_name: str, right_name: str) -> int:
+        score, _reasons = similarity_score(
+            left={'name': left_name, 'customer_type': '企业'},
+            right={'name': right_name, 'customer_type': '企业'},
+            weights=weights,
+        )
+        return score
+
     for group in new_company_groups:
-        candidates: set[str] = set()
-        for name in existing_company_names:
-            if _similar_company(group['name'], name):
-                candidates.add(f'已有客户：{name}')
-        similar[id(group)] = candidates
+        key = normalize_name_text(group['name'])
+        brand = brand_prefix(group['name'])
+        scored: list[tuple[int, str]] = []
+        for candidate_key, candidate_name in existing_companies:
+            if not (
+                name_prefilter_hit(key, candidate_key)
+                or (brand and brand in candidate_key)
+            ):
+                continue
+            score = _name_score(group['name'], candidate_name)
+            if score >= threshold:
+                scored.append((score, candidate_name))
+        scored.sort(reverse=True)
+        similar[id(group)] = {f'已有客户：{name}' for _score, name in scored[:5]}
     for index, first in enumerate(new_company_groups):
         for second in new_company_groups[index + 1:]:
-            if _similar_company(first['name'], second['name']):
+            first_key = normalize_name_text(first['name'])
+            second_key = normalize_name_text(second['name'])
+            if not (name_prefilter_hit(first_key, second_key) or name_prefilter_hit(second_key, first_key)):
+                continue
+            if _name_score(first['name'], second['name']) >= threshold:
                 similar[id(first)].add(f'待确认：{second["name"]}')
                 similar[id(second)].add(f'待确认：{first["name"]}')
 
@@ -274,21 +312,43 @@ def _plan(snapshot, policy):
     return summary, ready, held_map, peer_map
 
 
+async def _dedup_weights(session: AsyncSession) -> dict:
+    """查重打分权重/阈值（与客户查重共用一套配置，别在导入里另写一份）。
+
+    读不到配置就退回默认值：这是"锦上添花"的参数，不该让整个待确认列表 500。
+    """
+    from app.modules.settings import service as settings_service
+
+    try:
+        return await settings_service.get_setting(session, 'dedup_scoring') or {}
+    except Exception:  # noqa: BLE001 - 配置表缺失/未初始化时按默认口径跑
+        return dict(settings_service.DEFAULT_SETTINGS['dedup_scoring'])
+
+
+async def _plan_from_db(session: AsyncSession, policy='hold', *, lock=False):
+    """从库里取快照 + 查重配置，再算计划；预览、待确认列表、执行导入都走这里。"""
+    return _plan(
+        await _snapshot(session, lock=lock),
+        policy,
+        dedup=await _dedup_weights(session),
+    )
+
+
 async def preview_import(session: AsyncSession, *, policy='hold'):
-    summary, _, _, _ = _plan(await _snapshot(session), policy)
+    summary, _, _, _ = await _plan_from_db(session, policy)
     return summary
 
 
 async def import_hold_details(session: AsyncSession) -> tuple[dict[int, str], dict[int, list[str]]]:
     """待确认列表用：与「预览导入」同一套判定，给出每条不能自动导入的原因，
     以及同公司其它联系人的名字（个人客户没有同组）。"""
-    summary = _plan(await _snapshot(session), 'hold')
+    summary = await _plan_from_db(session, 'hold')
     return summary[2], summary[3]
 
 
 async def import_hold_reasons(session: AsyncSession) -> dict[int, str]:
     """只取扣住原因（预览/测试用）。"""
-    return _plan(await _snapshot(session), 'hold')[2]
+    return (await _plan_from_db(session, 'hold'))[2]
 
 
 async def execute_import(session: AsyncSession, *, digest: str, policy='hold', operator_id=None, source='WEB'):
@@ -299,7 +359,7 @@ async def execute_import(session: AsyncSession, *, digest: str, policy='hold', o
         dialect = 'sqlite'
     if dialect == 'postgresql':
         await session.execute(text("SELECT pg_advisory_xact_lock(hashtext('crm:wecom-customer-import'))"))
-    summary, groups, _, _ = _plan(await _snapshot(session, lock=True), policy)
+    summary, groups, _, _ = await _plan_from_db(session, policy, lock=True)
     if summary['digest'] != digest:
         raise AppError(ErrorCode.VERSION_CONFLICT, '客户或跟进人数据已变化，请重新预览后导入', 409)
     job = await start_job(session, job_type='customer_import', operator_id=operator_id)

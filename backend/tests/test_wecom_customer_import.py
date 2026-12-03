@@ -388,6 +388,22 @@ def test_similar_name_to_existing_customer_is_held():
     assert peers[1] == ['已有客户：臣烨泰有限公司']
 
 
+def test_city_and_industry_overlap_alone_is_not_duplicate():
+    """只有"深圳市…网络科技"这一层骨架相同，不算重复。
+
+    2026-12-03 服务器实测：「深圳市佰森乐网络科技有限公司」被判成疑似
+    「深圳市易佰网络科技有限公司」（整串像 84%），而右侧候选一个都没有，
+    同一屏自相矛盾。现在两边共用"粗筛 + 打分"，这类骨架重合不再触发。
+    """
+    result, _, held, peers = _plan(
+        snapshot([row(name='邓秀', short='深圳市佰森乐网络科技有限公司')],
+                 customers=[company(name='深圳市易佰网络科技有限公司')],
+                 followers=[relation()]), 'hold')
+    assert result['import_contacts'] == 1
+    assert held == {}
+    assert peers == {}
+
+
 def test_similar_short_names_show_each_other_as_related():
     from app.modules.wecom.customer_import import HOLD_SHORT_COMPANY_MATCH
 

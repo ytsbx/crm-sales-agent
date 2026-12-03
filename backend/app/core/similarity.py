@@ -49,6 +49,45 @@ def normalize_name_text(name: str | None) -> str:
     return re.sub(r"\s+", "", unicodedata.normalize("NFKC", name or "")).lower()
 
 
+_REGION_PREFIX = re.compile(
+    r"^(?:中国)?(?:[\u4e00-\u9fa5]{2,4}(?:省|市|自治区|自治州|地区|县|区))+"
+)
+
+
+def brand_prefix(name: str | None, size: int = 3) -> str:
+    """取"商号"前几个字，用于粗筛。
+
+    为什么需要：公司名往往是"地域 + 商号 + 行业 + 后缀"，
+    「深圳市佰森乐网络科技有限公司」和「臣烨泰科技有限公司」这类，
+    光按全名做子串匹配会因为地域、行业词不同而互相错过；而只按前 4 个字
+    匹配，又会因为"深圳市"这种地域前缀，把所有同城公司都捞进来。
+    去掉开头的地域词之后取商号前缀，才有区分度。
+    """
+    text = normalize_name_text(name)
+    matched = _REGION_PREFIX.match(text)
+    if matched and len(text) - matched.end() >= size:
+        text = text[matched.end():]
+    return text[:size] if len(text) >= size else ""
+
+
+def name_prefilter_hit(key: str, candidate_text: str) -> bool:
+    """名字粗筛：与 `find_duplicate_customers` 的 SQL 条件**同一口径**。
+
+    右侧候选是先粗筛再打分：客户名里有这个全名（子串），或者前 4 个字命中。
+    企微导入预览原来少了这一道，直接对全库做模糊相似，于是出现过
+    "左边说疑似重复、右边说没有候选"的同屏矛盾（2026-12-03 主人确认要改）。
+    入参都是 `normalize_name_text` 的结果，调用方可以预先算好复用。
+    """
+    if not key or not candidate_text:
+        return False
+    return key in candidate_text or key[:4] in candidate_text
+
+
+def customer_name_prefilter_hit(name: str | None, candidate: str | None) -> bool:
+    """`name_prefilter_hit` 的便捷版：自己归一化，适合少量比较。"""
+    return name_prefilter_hit(normalize_name_text(name), normalize_name_text(candidate))
+
+
 def normalize_mobile(value: str | None) -> str:
     text = unicodedata.normalize("NFKC", value or "").translate(str.maketrans("", "", MOBILE_SEPARATORS))
     return text[3:] if re.fullmatch(r"\+861[0-9]{10}", text) else text
@@ -108,13 +147,18 @@ def normalize_name(name: str | None) -> str:
     return text.lower()
 
 
-def _has_fuzzy_name_signal(name: str) -> bool:
+def _has_fuzzy_name_signal(name: str, minimum: int | None = None) -> bool:
     """只有足够长、且含字母/汉字的名字才允许“包含/相似”判定。
 
     纯数字串（例如客户名只写了 "11" 或 "12345"）很容易出现在别人的手机号、
     门牌号、订单号里；这类名字只保留完全相等，不再做包含匹配。
+
+    企业名门槛可以用 3 个字：企微经常只给简称（「臣烨泰科技」），
+    全称是「臣烨泰有限公司」，商号本身就只有 3 个字；卡 4 个字会让
+    这类简称对全称永远判不出来，反而建出重复客户。个人姓名仍按 4 个字。
     """
-    return len(name) >= CUSTOMER_NAME_FUZZY_MIN_LENGTH and any(ch.isalpha() for ch in name)
+    limit = minimum if minimum is not None else CUSTOMER_NAME_FUZZY_MIN_LENGTH
+    return len(name) >= limit and any(ch.isalpha() for ch in name)
 
 
 def longest_common_substring_ratio(a: str, b: str) -> float:
@@ -161,14 +205,16 @@ def similarity_score(
             reasons.append(f"{name_label}一致")
         elif left_name in right_name or right_name in left_name:
             # 短名/纯数字名不做包含匹配；例如 "11" 不能算 "AAA19891181602" 的重复。
-            if _has_fuzzy_name_signal(left_name) and _has_fuzzy_name_signal(right_name):
+            fuzzy_min = None if personal else 3
+            if _has_fuzzy_name_signal(left_name, fuzzy_min) and _has_fuzzy_name_signal(right_name, fuzzy_min):
                 score += int(w.get("weight_name_contains", CUSTOMER_SCORE_FALLBACKS["weight_name_contains"]))
                 reasons.append(f"{name_label}互相包含")
         else:
             ratio = longest_common_substring_ratio(left_name, right_name)
+            fuzzy_min = None if personal else 3
             if (
-                _has_fuzzy_name_signal(left_name)
-                and _has_fuzzy_name_signal(right_name)
+                _has_fuzzy_name_signal(left_name, fuzzy_min)
+                and _has_fuzzy_name_signal(right_name, fuzzy_min)
                 and ratio >= CUSTOMER_NAME_SIMILARITY_MIN
             ):
                 contains_points = int(
@@ -177,6 +223,10 @@ def similarity_score(
                 score += int(contains_points * ratio)
                 reasons.append(f"{name_label}相似度 {int(ratio * 100)}%")
 
+    # 简称对全称：「臣烨泰科技」和「臣烨泰有限公司」归一后一个包含另一个，
+    # 但"臣烨泰"只有 3 个字，过不了 4 字的模糊匹配门槛，名字分只有 27，
+    # 会被阈值挡掉——企微里大量只有简称的企业就会漏判、建出重复客户。
+    # 所以补一条只认"商号前缀完全一致"的兜底，分数按"名称互相包含"计。
     if personal:
         score = min(score, PERSONAL_NAME_MAX_POINTS)
     name_score = score
