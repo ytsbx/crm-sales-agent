@@ -46,11 +46,14 @@ from app.core.deps import CurrentUser, client_ip, require_permission, ensure_per
 from app.core.errors import AppError, ErrorCode
 from app.core.response import ok, page_data, paginate
 from app.modules.wecom import callback as wecom_callback, client as wecom_client
+from app.modules.wecom import grouping as group_svc
 from app.modules.wecom import service as svc
 from app.modules.wecom.client import WeComError, WeComNotConfigured, WeComResponseError
 from app.modules.user.model import User
 from app.modules.wecom.model import WeComSyncJob, WeComTransferItem
 from app.modules.wecom.schema import (
+    BatchBindCustomerRequest,
+    BatchCreateCustomerRequest,
     BindCustomerRequest,
     ImportCustomersRequest,
     CreateCustomerRequest,
@@ -405,6 +408,102 @@ async def list_unbound_contacts(
         session, keyword=keyword, page=page, page_size=page_size, hold_reason=hold_reason
     )
     return ok(page_data(items, total, page, page_size))
+
+
+@router.get("/integrations/wecom/unbound-company-groups")
+async def list_unbound_company_groups(
+    keyword: str | None = None,
+    hold_reason: str | None = Query(None, max_length=100),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    _: CurrentUser = Depends(require_permission("wecom:view")),
+    session: AsyncSession = Depends(get_db),
+):
+    """企业联系人按公司聚合，供「整组确认同一家」使用。
+
+    只汇总被公司简称/疑似重名规则扣住的企业联系人；个人微信、缺跟进人等
+    原因仍留在逐条列表，不能用整组动作绕过各自的人工规则。
+    """
+    items, total = await group_svc.company_groups(
+        session,
+        keyword=keyword,
+        hold_reason=hold_reason,
+        page=page,
+        page_size=page_size,
+    )
+    return ok(page_data(items, total, page, page_size))
+
+
+@router.post("/integrations/wecom/unbound-company-groups/bind-customer")
+async def batch_bind_company_group(
+    payload: BatchBindCustomerRequest,
+    request: Request,
+    user: CurrentUser = Depends(require_wecom_action("wecom:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    """把同一公司组整组关联到一个已有客户。"""
+    ensure_permission(user, "customer:update")
+    result = await group_svc.batch_bind_customer(
+        session,
+        user=user,
+        contact_ids=payload.contact_ids,
+        customer_id=payload.customer_id,
+        company_key=payload.company_key,
+    )
+    await write_audit(
+        session,
+        operator_id=user.id,
+        action="wecom_batch_bind_customer",
+        business_type="integration",
+        business_id=payload.contact_ids[0],
+        after={
+            "company_key": payload.company_key,
+            "contact_ids": payload.contact_ids,
+            **result,
+        },
+        ip=client_ip(request),
+    )
+    await session.commit()
+    return ok(result, f"已把 {result['contact_count']} 位联系人关联到「{result['customer_name']}」")
+
+
+@router.post("/integrations/wecom/unbound-company-groups/create-customer")
+async def batch_create_company_group(
+    payload: BatchCreateCustomerRequest,
+    request: Request,
+    user: CurrentUser = Depends(require_wecom_action("wecom:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    """同一公司组新建一个客户，并整组挂到该客户下。"""
+    ensure_permission(user, "customer:create")
+    if not payload.name.strip():
+        raise AppError(ErrorCode.REQUIRED_FIELD_MISSING, "客户名称必填", 422)
+    # 指定别人一起跟进是分配动作，和客户中心的创建接口同一道口子。
+    if payload.owner_id is not None:
+        ensure_permission(user, "customer:assign")
+    data = payload.model_dump(exclude={"contact_ids", "company_key"})
+    result = await group_svc.batch_create_customer(
+        session,
+        user=user,
+        contact_ids=payload.contact_ids,
+        company_key=payload.company_key,
+        payload=data,
+    )
+    await write_audit(
+        session,
+        operator_id=user.id,
+        action="wecom_batch_create_customer",
+        business_type="integration",
+        business_id=payload.contact_ids[0],
+        after={
+            "company_key": payload.company_key,
+            "contact_ids": payload.contact_ids,
+            **result,
+        },
+        ip=client_ip(request),
+    )
+    await session.commit()
+    return ok(result, f"已新建客户「{result['customer_name']}」并接入 {result['contact_count']} 位联系人")
 
 
 @router.get("/integrations/wecom/unbound-contacts/{contact_id}/candidates")

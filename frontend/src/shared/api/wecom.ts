@@ -55,6 +55,19 @@ export interface WeComUnboundContact {
   import_hold_peers?: string[]
 }
 
+/** 按公司聚合的一组待确认企业联系人。 */
+export interface WeComCompanyGroup {
+  key: string
+  label: string
+  short_name?: string | null
+  full_name?: string | null
+  contact_count: number
+  hold_reason: string
+  hold_reasons: string[]
+  follower_names: string[]
+  contacts: WeComUnboundContact[]
+}
+
 export interface WeComCandidate {
   id: number
   name: string
@@ -150,6 +163,36 @@ export function syncWeComFollowRelations() {
 
 export function listUnboundContacts(query: { keyword?: string; hold_reason?: string; page?: number; page_size?: number }) {
   return api.get<PageResult<WeComUnboundContact>>('/integrations/wecom/unbound-contacts', query)
+}
+
+export function listUnboundCompanyGroups(query: { keyword?: string; hold_reason?: string; page?: number; page_size?: number }) {
+  return api.get<PageResult<WeComCompanyGroup>>('/integrations/wecom/unbound-company-groups', query)
+}
+
+export function bindUnboundCompanyGroup(payload: {
+  contact_ids: number[]
+  company_key: string
+  customer_id: number
+}) {
+  return api.post<{ customer_id: number; customer_name: string; contact_count: number }>(
+    '/integrations/wecom/unbound-company-groups/bind-customer',
+    payload,
+  )
+}
+
+export function createCustomerFromCompanyGroup(payload: {
+  contact_ids: number[]
+  company_key: string
+  name: string
+  region?: string | null
+  level?: string | null
+  remark?: string | null
+  owner_id?: number | null
+}) {
+  return api.post<{ customer_id: number; customer_name: string; contact_count: number }>(
+    '/integrations/wecom/unbound-company-groups/create-customer',
+    payload,
+  )
 }
 
 export type WeComLinkedContact = { id: number; name: string | null; crm_contact_id: number }
