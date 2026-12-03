@@ -145,12 +145,18 @@ function syncProgressText(job: WeComSyncJob): string | null {
   return parts.length ? parts.join('，') : null
 }
 
+const UNNAMED_COMPANY_REASON = '只有公司简称，需确认公司全称'
+
+function importReviewLabel(reason: string) {
+  return reason === UNNAMED_COMPANY_REASON ? '企微未提供公司名称，待核对' : reason
+}
+
 const IMPORT_REVIEW_GUIDANCE: Record<string, string> = {
   '有跟进员工没有对应的 CRM 账号': '加这位客户的企微员工还没开通 CRM 账号（详情里显示「未开通 CRM」）。给 TA 开账号并绑定后可以批量导入；或由主管用「创建新客户」逐条确认归属。',
   '没有跟进员工，无法确定归属': 'CRM 里没同步到这条客户的跟进员工，可能是跟进关系还没同步。先在「更新企微数据」里同步跟进关系；仍然没有的话，用「创建新客户」手工建档。',
   '客户在公海，请先领取后再导入': '同名客户目前在公海、没有跟进人。请先到客户中心领取或指派跟进人，再回来导入。',
   '只有公司简称且存在同名记录，需人工确认': '先核对公司全称。确认是同一家就关联同一个客户，确认是不同公司就分别建档。',
-  '只有公司简称，需确认公司全称': '在待确认联系人里按简称查找，核实全称后再关联已有客户或新建档案。',
+  [UNNAMED_COMPANY_REASON]: '请向跟进员工核对客户是企业还是个人。企业客户请确认公司全称，再关联或建档。',
   '联系人姓名为空或超长': '核对联系人姓名，修正企微资料后重新同步。',
   '客户名称超长': '核对企微公司全称，修正资料后重新同步。',
   '公司名称疑似重复，需人工确认': '核对下面的相关客户/联系人，确认是同一家就关联已有客户，不是同一家再创建新客户。',
@@ -172,7 +178,7 @@ function followerSummary(followers: WeComFollower[]) {
 
 /** 同公司还有别的待确认联系人时补一句，避免「我自己只有一个跟进人」的误解。 */
 function holdReasonLabel(row: WeComUnboundContact) {
-  const reason = row.import_hold_reason ?? ''
+  const reason = importReviewLabel(row.import_hold_reason ?? '')
   const peers = row.import_hold_peers ?? []
   return peers.length ? `${reason}（相关：${peers.join('、')}）` : reason
 }
@@ -840,7 +846,7 @@ export default function WeComPage() {
               value={holdReason}
               showClear
               style={{ marginBottom: 10, width: '100%' }}
-              optionList={Object.keys(IMPORT_REVIEW_GUIDANCE).map(reason => ({ label: reason, value: reason }))}
+              optionList={Object.keys(IMPORT_REVIEW_GUIDANCE).map(reason => ({ label: importReviewLabel(reason), value: reason }))}
               onChange={(value) => {
                 setHoldReason(typeof value === 'string' && value ? value : undefined)
                 setPage(1)
@@ -977,7 +983,9 @@ export default function WeComPage() {
                     {active.corp_full_name || active.corp_name || '个人微信'}
                     {active.corp_full_name && active.corp_name && active.corp_name !== active.corp_full_name
                       ? <div>简称 {active.corp_name}</div>
-                      : !active.corp_full_name && active.corp_name && <div>企微只提供了简称</div>}
+                      : !active.corp_full_name && active.corp_name && active.corp_name.trim() !== '未命名企业' && (
+                        <div>企微只提供了简称</div>
+                      )}
                   </div>
                 </div>
               </div>
@@ -1010,7 +1018,7 @@ export default function WeComPage() {
                   }}>
                     <div style={{ fontWeight: 600 }}>这条不会随「批量导入」进入客户中心</div>
                     <div style={{ marginTop: 2 }}>
-                      {active.import_hold_reason}。{IMPORT_REVIEW_GUIDANCE[active.import_hold_reason] ?? '请核对后在右侧逐条确认。'}
+                      {importReviewLabel(active.import_hold_reason)}。{IMPORT_REVIEW_GUIDANCE[active.import_hold_reason] ?? '请核对后在右侧逐条确认。'}
                     </div>
                     {active.import_hold_peers && active.import_hold_peers.length > 0 && (
                       <div style={{ marginTop: 2 }}>
@@ -1595,7 +1603,7 @@ export default function WeComPage() {
                       <dt>
                         <Button size="small" type="primary" theme="borderless" style={{ paddingLeft: 0 }}
                           disabled={importCustomersMutation.isPending} onClick={() => openImportReview(reason)}>
-                          {reason}
+                          {importReviewLabel(reason)}
                         </Button>
                         <strong>{count.toLocaleString()} 位</strong>
                       </dt>
