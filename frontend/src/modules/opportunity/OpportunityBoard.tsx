@@ -52,7 +52,7 @@ function BoardColumn({
   stageId,
   stats,
   canManage,
-  onMove,
+  onEnterNegotiation,
   onOpen,
 }: {
   stage: Stage
@@ -60,7 +60,7 @@ function BoardColumn({
   stageId?: number
   stats?: FunnelRow
   canManage: boolean
-  onMove: (row: Opportunity, direction: 1 | -1) => void
+  onEnterNegotiation: (row: Opportunity) => void
   onOpen: (row: Opportunity) => void
 }) {
   const query = useInfiniteQuery({
@@ -190,26 +190,19 @@ function BoardColumn({
               <span>{row.owner_name ?? '未分配'}</span>
               <span style={{ marginLeft: 'auto' }}>{row.expected_close_date ?? ''}</span>
             </div>
-            {canManage && (
+            {canManage && !stage.is_win && stage.code !== 'negotiation' && (
               <div
                 style={{ display: 'flex', gap: 8, marginTop: 8 }}
                 onClick={(event) => event.stopPropagation()}
               >
-                {/* 两个动作原来都是默认链接色 —— 一样蓝、一样重，
-                    于是在卡片底部看不出"哪个是往前的"。
-                    退回是反向/低频动作，降到灰色；推进是这一列唯一该做的事，
-                    保留主色并加粗一点。 */}
-                <button type="button" className="crm-text-action"
-                  style={{ fontSize: 12, color: 'var(--crm-text-3)' }}
-                  onClick={() => onMove(row, -1)}
-                >
-                  ← 退回
-                </button>
+                {/* 2026-12-03 A 口径：新需求/需求确认/已报价/已寄样
+                    由系统事实推进，看板上不再给"随便推一格"的箭头；
+                    人工只留一个动作 —— 进入谈判。退回属于纠错，去详情页（管理员）。 */}
                 <button type="button" className="crm-text-action"
                   style={{ fontSize: 12, fontWeight: 500 }}
-                  onClick={() => onMove(row, 1)}
+                  onClick={() => onEnterNegotiation(row)}
                 >
-                  推进 <span className="board-forward-arrow" aria-hidden>→</span>
+                  进入谈判 <span className="board-forward-arrow" aria-hidden>→</span>
                 </button>
               </div>
             )}
@@ -258,7 +251,9 @@ export default function OpportunityBoard({ keyword, stageId, onChanged, canManag
   const stages = useMemo(
     () =>
       [...(stagesQuery.data ?? [])]
-        .filter((stage) => !stage.is_loss)
+        // 停用阶段不占列（2026-12-03 阶段合并）：合并掉的阶段只剩历史引用，
+        // 挂在它们上面的商机已经搬走了，再留一列空列只会让人以为"这列还有单"。
+        .filter((stage) => !stage.is_loss && stage.status === 'active')
         .sort((a, b) => a.sequence - b.sequence),
     [stagesQuery.data],
   )
@@ -293,21 +288,20 @@ export default function OpportunityBoard({ keyword, stageId, onChanged, canManag
     }
   }, [updateFade, stages, statsQuery.data])
 
-  const move = async (row: Opportunity, direction: 1 | -1) => {
-    const index = stages.findIndex((stage) => stage.id === row.stage_id)
-    // 保留停用阶段列以展示旧商机，推进目标只选择启用中的普通阶段。
-    const candidates = direction === 1 ? stages.slice(index + 1) : stages.slice(0, index).reverse()
-    const next = candidates.find((stage) => stage.status === 'active' && !stage.is_win && !stage.is_loss)
-    if (!next) {
-      Toast.warning('这个方向没有可用的普通阶段')
+  const enterNegotiation = async (row: Opportunity) => {
+    const target = stages.find(
+      (stage) => stage.code === 'negotiation' && stage.status === 'active',
+    )
+    if (!target) {
+      Toast.warning('没有可用的「谈判中」阶段')
       return
     }
     try {
-      await changeStage(row.id, { stage_id: next.id })
-      Toast.success(`「${row.title}」已推进到「${next.name}」`)
+      await changeStage(row.id, { stage_id: target.id, remark: '看板进入谈判' })
+      Toast.success(`「${row.title}」已进入「${target.name}」`)
       onChanged()
     } catch (error) {
-      Toast.error(error instanceof Error ? error.message : '推进失败')
+      Toast.error(error instanceof Error ? error.message : '进入谈判失败')
     }
   }
 
@@ -353,7 +347,7 @@ export default function OpportunityBoard({ keyword, stageId, onChanged, canManag
             stageId={stageId}
             stats={statsById.get(stage.id)}
             canManage={canManage}
-            onMove={(row, direction) => void move(row, direction)}
+            onEnterNegotiation={(row) => void enterNegotiation(row)}
             onOpen={(row) => navigate(`/opportunities/${row.id}`)}
           />
         ))}

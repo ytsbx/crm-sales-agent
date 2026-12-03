@@ -1058,6 +1058,16 @@ async def ship_sample(
         exclude_user_id=user.id,
         event_key=f"sample:ship:{sample.id}",
     )
+    # 阶段自动推进（2026-12-03 A 口径）：样品真的寄出去了，商机才进「已寄样」。
+    # 不在"申请打样"时就推：打样被驳回的情况不少，一建单就标阶段会让漏斗虚高。
+    await opportunity_service.advance_by_fact(
+        session,
+        opportunity_id=sample.opportunity_id,
+        code="sample",
+        operator_id=user.id,
+        remark=f"样品 {sample.id} 已寄出，自动推进",
+        ip=client_ip(request),
+    )
     await session.commit()
     await notification_service.dispatch_after_commit(session)
     return ok(after, "已登记寄样")

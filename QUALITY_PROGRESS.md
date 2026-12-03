@@ -8451,3 +8451,15 @@
 - 修复：`product_insight/router.py` 新增 `_sync_reference_links`，创建/修改洞察时把 `images` 里的 `file:<id>`（只认真实存在的文件）写入 `business_files(business_type='product_insight', category='reference_image')`，清空图片时同步解绑；`file/access.py` 登记 `product_insight`——读 `product:view`、写 `product:review`，并放进 `NO_OWNER_MODELS`（洞察全公司共享，不按负责人过滤，只查存在与未软删）。前端 `ImagePreview` 改为 `{ url, failed }`，失败显示"无法加载这张参考图"。
 - 数据：本地回填 1 条（insight 267 → file 66）；生产 `product_insights` 为 0 条，无需回填。财务补 `file:view` 已在本地与生产各加 1 行。
 - 验证：王倩 `GET /api/v1/files/66/preview` → 200 `image/png` 5074 字节；本地 5275 用王倩身份点开参考图正常显示（`naturalWidth 900×600`，非占位）；PATCH 设 `images` → 新增关联、清空 → 删除关联，双向都验过。`tests/test_file_access_authorization.py`、`test_archive_file_access.py`、`test_decimal_batch7_sample_insight.py` 通过，`tsc -b` 通过。截图 `docs/screenshots/20261203-财务-参考图可看.png`。
+
+## 2026-12-03 商机阶段合并为 6 段并改成系统自动推进
+
+- 口径（主人拍板 A）：原 8 个普通阶段里「产品推荐 / 核价 / 待下单」在系统里没有任何事件支撑，销售只能凭感觉贴标签，漏斗和停留时长都不可信。合并成 5 个普通阶段 + 成交，前四个由系统事实自动推进，人工只留「谈判中」（管理员可纠错）。
+- 新阶段：`new_inquiry 新需求`（建商机）→ `need_confirm 需求确认`（录入需求明细 / 复购带明细）→ `quoted 已报价`（报价正式发送，原有规则）→ `sample 已寄样`（样品登记寄出，本次新增）→ `negotiation 谈判中`（人工）→ `won 成交`（确认成交并建单出口）。
+- 数据：迁移 `f3a7c9d1e2b4`。产品推荐/核价 → 需求确认（27 条），待下单 → 谈判中（4 条），合计搬 18 条当前商机；被合并的三个阶段**停用不删**（`opportunity_stage_history` 与审计仍引用它们的名字）。同时关闭停在旧阶段的未结束停留记录（含 14 条历史残留的重复 open 行）并补一条"合并后进入新阶段"的记录，停留时长从合并日起算。
+- 后端：`opportunity/service.py` 新增 `advance_by_fact`——只按代码推进、只前进、不碰成交/失单/停用阶段、幂等；挂在需求明细新增 / 整批保存、复购商机、样品寄出（`sample/router.py`）三处，均写审计 `source=auto:<code>`。人工 `change-stage` 增加闸门：非管理员只能选「谈判中」，其余阶段提示"由系统自动推进"。
+- 漏斗与看板：`analytics.funnel`、`opportunities/board-stats` 只统计启用阶段，停用阶段不再占 0 柱 / 空列；列表筛选与看板列同步过滤。
+- 前端：详情页「推进阶段」改名「进入谈判」，非管理员下拉只剩谈判中；商机看板去掉"推进一格 / 退回"箭头，只在非谈判中卡片上给「进入谈判 →」。
+- 文档：`CRM-Sales-Agent-V1.1-开发总设计文档.md` §10、`01-PRD-V1.1-功能需求文档.md` §9.2 的阶段图同步为新口径。
+- 验证：王倩/管理员可见 6 个阶段（新需求 23 / 需求确认 25 / 已报价 16 / 已寄样 5 / 谈判中 7）；接口实测"加需求明细后商机自动从新需求→需求确认"（测试后已还原造数）；`tsc -b` 通过；quote/sample/opportunity/analytics 相关 pytest 通过；全量 pytest 另行记录。截图 `docs/screenshots/20261203-商机-六阶段列表.png`、`docs/screenshots/20261203-商机-看板进入谈判.png`。
+- 未做：生产迁移与发版未执行（生产仅 2 条商机，均在「新需求」，迁移安全）；老阶段名只存在于历史与审计，不再出现在任何可选列表。

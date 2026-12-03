@@ -558,15 +558,14 @@ async def seed() -> None:
                     session.add(Sku(**sku_item, product_id=product.id, status="active"))
 
         # 7. 商机阶段（总设计文档 §10 的 9 个阶段，按顺序固定下来）
+        # 2026-12-03：8 个普通阶段并成 5 个 + 成交。前四个由系统事实自动推进
+        # （建商机 / 录需求明细 / 报价发送 / 样品寄出），人工只留「谈判中」。
         stage_defs = [
-            ("new_inquiry", "新询盘"),
+            ("new_inquiry", "新需求"),
             ("need_confirm", "需求确认"),
-            ("product_recommend", "产品推荐"),
-            ("pricing", "核价"),
             ("quoted", "已报价"),
-            ("sample", "样品"),
-            ("negotiation", "商务谈判"),
-            ("pending_order", "待下单"),
+            ("sample", "已寄样"),
+            ("negotiation", "谈判中"),
             ("won", "成交"),
         ]
         stage_map: dict[str, OpportunityStage] = {}

@@ -297,10 +297,13 @@ export default function OpportunityListPage() {
               setStageId(value as number | undefined)
               setPage(1)
             }}
-            optionList={(stagesQuery.data ?? []).map((stage) => ({
-              value: stage.id,
-              label: stage.name,
-            }))}
+            optionList={(stagesQuery.data ?? [])
+              // 停用阶段不进筛选（2026-12-03 阶段合并）：搬空的列不该还能筛出 0 条
+              .filter((stage) => stage.status === 'active')
+              .map((stage) => ({
+                value: stage.id,
+                label: stage.name,
+              }))}
             style={{ width: 140 }}
             showClear
           />

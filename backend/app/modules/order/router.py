@@ -1367,6 +1367,15 @@ async def repurchase(
             )
         )
         copied_items += 1
+    if copied_items:
+        # 复购商机一建就带着明细，按"需求确认"起算；否则会停在「新需求」，
+        # 而它实际已经是老客户点名要同一批货了（2026-12-03 A 口径）。
+        from app.modules.opportunity import service as opportunity_service
+
+        await opportunity_service.advance_by_fact(
+            session, opportunity_id=opportunity.id, code="need_confirm",
+            operator_id=user.id, remark="复购带入需求明细，自动推进", ip=client_ip(request),
+        )
     await write_audit(
         session,
         operator_id=user.id,

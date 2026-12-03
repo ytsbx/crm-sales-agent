@@ -1186,7 +1186,14 @@ async def risk_opportunities(
 
 async def funnel(session: AsyncSession, user: CurrentUser) -> list[dict]:
     stages = (
-        await session.execute(select(OpportunityStage).order_by(OpportunityStage.sequence.asc()))
+        await session.execute(
+            # 只统计启用中的阶段：停用阶段（例如被合并掉的「核价」）留着行是为了
+            # 历史与审计能解析名称，但**不该再出现在漏斗里**占一根 0 柱
+            # （2026-12-03 阶段合并）。
+            select(OpportunityStage)
+            .where(OpportunityStage.status == "active")
+            .order_by(OpportunityStage.sequence.asc())
+        )
     ).scalars().all()
     stmt = await _scope_filter(
         select(

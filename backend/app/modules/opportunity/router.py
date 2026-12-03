@@ -397,7 +397,12 @@ async def board_stats(
     stages = (
         await session.execute(
             select(OpportunityStage)
-            .where(OpportunityStage.is_loss.is_(False))
+            .where(
+                OpportunityStage.is_loss.is_(False),
+                # 停用阶段不占列：合并掉的阶段保留行只为历史解析
+                # （2026-12-03 阶段合并）。
+                OpportunityStage.status == "active",
+            )
             .order_by(OpportunityStage.sequence.asc())
         )
     ).scalars().all()
@@ -821,6 +826,19 @@ async def change_stage(
         ).scalar_one_or_none()
     if stage is None:
         raise AppError(ErrorCode.REQUIRED_FIELD_MISSING, "请指定要推进到的阶段")
+
+    # 2026-12-03（主人拍板 A 口径）：自动阶段不给人工"随便挑"。
+    # 新需求 / 需求确认 / 已报价 / 已寄样 这四个阶段由系统事实推进，
+    # 人工只保留「谈判中」——它没有系统事件可依（客户口头答应、账期谈崩）。
+    # 管理员例外：后台纠正脏数据（历史造数、误点）要能直接改。
+    # 成交/失单不在此列：它们各有正式出口（确认成交 / 标记失单）。
+    if stage.code != "negotiation" and "admin" not in user.roles:
+        raise AppError(
+            ErrorCode.STATUS_NOT_ALLOWED,
+            f"「{stage.name}」由系统自动推进（录入需求明细、发送报价、寄出样品后自动进入），"
+            f"不能手工选；人工只保留「谈判中」这一档",
+            422,
+        )
 
     before_stage_id = opportunity.stage_id
     await svc.change_stage(
@@ -1297,6 +1315,11 @@ async def create_item(
     item = OpportunityItem(**payload.model_dump(), opportunity_id=opportunity_id)
     session.add(item)
     await session.flush()
+    # 阶段自动推进（2026-12-03 A 口径）：有了需求明细，商机才算"需求确认"。
+    await svc.advance_by_fact(
+        session, opportunity_id=opportunity_id, code="need_confirm",
+        operator_id=user.id, remark="录入需求明细，自动推进", ip=client_ip(request),
+    )
     await write_audit(
         session,
         operator_id=user.id,
@@ -1381,6 +1404,11 @@ async def replace_items_batch(
         opportunity_id=opportunity_id,
         items=[item.model_dump() for item in payload.items],
     )
+    if created:
+        await svc.advance_by_fact(
+            session, opportunity_id=opportunity_id, code="need_confirm",
+            operator_id=user.id, remark="整版保存需求明细，自动推进", ip=client_ip(request),
+        )
     await write_audit(
         session,
         operator_id=user.id,
@@ -1426,6 +1454,12 @@ async def copy_items(
         sku_ids=payload.sku_ids,
         on_conflict=payload.on_conflict,
     )
+    if result.get("added") or result.get("replaced"):
+        # 复制明细也是"需求确认"的事实依据（同客户重复采购最常见）。
+        await svc.advance_by_fact(
+            session, opportunity_id=opportunity_id, code="need_confirm",
+            operator_id=user.id, remark="复制需求明细，自动推进", ip=client_ip(request),
+        )
     await write_audit(
         session,
         operator_id=user.id,

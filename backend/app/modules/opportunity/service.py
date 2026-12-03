@@ -408,6 +408,72 @@ async def create_opportunity_from_lead(
     return opportunity
 
 
+async def advance_by_fact(
+    session: AsyncSession,
+    *,
+    opportunity_id: int | None,
+    code: str,
+    operator_id: int | None,
+    remark: str,
+    ip: str | None = None,
+) -> bool:
+    """按**系统事实**自动推进阶段（2026-12-03 主人拍板 A 口径）。
+
+    与「人工推进阶段」的区别只有一条：这里不接受任意目标，只能推进到调用方
+    声明的那一个阶段代码，而且**只前进不后退**、不碰成交/失单/停用阶段。
+    于是阶段从"销售自己贴的标签"变成"系统里真发生过什么"的镜像：
+      建商机 → 新需求；录需求明细/询价 → 需求确认；报价发送 → 已报价；
+      样品寄出 → 已寄样。剩下「谈判中」保留人工，因为它没有系统事件可依。
+
+    返回是否真的推进了（幂等：已在目标阶段或更靠后时返回 False，不报错）。
+    """
+    from app.core.audit import write_audit
+
+    if opportunity_id is None:
+        return False
+    opportunity = (
+        await session.execute(
+            select(Opportunity)
+            .where(Opportunity.id == opportunity_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if opportunity is None or opportunity.deleted_at is not None or opportunity.status != "open":
+        return False
+    target = (
+        await session.execute(
+            select(OpportunityStage).where(
+                OpportunityStage.code == code,
+                OpportunityStage.status == "active",
+                OpportunityStage.is_win.is_(False),
+                OpportunityStage.is_loss.is_(False),
+            )
+        )
+    ).scalar_one_or_none()
+    current = await session.get(OpportunityStage, opportunity.stage_id)
+    if target is None or current is None or current.is_win or current.is_loss:
+        return False
+    # 只前进：已经停在更靠后的阶段就不动，避免"寄个样把谈好的单打回样品"。
+    if current.id == target.id or current.sequence >= target.sequence:
+        return False
+    before = current.name
+    await change_stage(
+        session, opportunity, to_stage=target, operator_id=operator_id, remark=remark
+    )
+    await write_audit(
+        session,
+        operator_id=operator_id,
+        action="change_stage",
+        business_type="opportunity",
+        business_id=opportunity.id,
+        before={"stage": before},
+        after={"stage": target.name, "source": f"auto:{code}"},
+        ip=ip,
+    )
+    return True
+
+
 async def change_stage(
     session: AsyncSession,
     opportunity: Opportunity,

@@ -64,16 +64,13 @@ SPECS = ['标准', '加厚', '轻型']
 # 商机阶段按「越靠前越多」的权重抽：这样漏斗才是漏斗形，不是柱子
 # 权重必须**逐级递减**：随机均匀抽会让下游阶段比上游还多，
 # 漏斗图画出来会中途回升（实测「产品推荐 2 → 核价 1 → 已报价 2」）。
-# 没有独立的「失单」阶段：失单是商机的 status，不是阶段（库里只有 9 个阶段）。
+# 没有独立的「失单」阶段：失单是商机的 status，不是阶段（库里只有 6 个阶段）。
 STAGE_WEIGHTS = [
     ('new_inquiry', 24),
-    ('need_confirm', 18),
-    ('product_recommend', 13),
-    ('pricing', 9),
-    ('quoted', 7),
-    ('sample', 5),
-    ('negotiation', 4),
-    ('pending_order', 3),
+    ('need_confirm', 31),
+    ('quoted', 13),
+    ('sample', 8),
+    ('negotiation', 7),
     ('won', 6),
 ]
 

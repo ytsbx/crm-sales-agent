@@ -38,6 +38,7 @@ import {
 import { listSkus } from '../../shared/api/product'
 import { completeTask, createTask, listTasks, type Task } from '../../shared/api/task'
 import { usePermissions } from '../../shared/hooks/permissions'
+import { useAuthStore } from '../../shared/store/auth'
 import DetailHeader from '../../shared/components/DetailHeader'
 import HelpTip from '../../shared/components/HelpTip'
 import { calendarDay } from '../../shared/calendar-day'
@@ -91,6 +92,8 @@ export default function OpportunityDetailPage() {
   const navigate = useNavigate()
   const { can } = usePermissions()
   const canManage = can('opportunity:manage')
+  const currentUser = useAuthStore((state) => state.user)
+  const isAdmin = (currentUser?.roles ?? []).includes('admin')
 
   const [activeKey, setActiveKey] = useState('overview')
   // 跟进与任务改服务端分页：50 条一页；切换商机回到第 1 页。
@@ -563,15 +566,17 @@ export default function OpportunityDetailPage() {
             </Button>
             {canManage && (
               <>
-                <Button
-                  type="tertiary"
-                  onClick={() => {
-                    setTargetStage(null)
-                    setStageVisible(true)
-                  }}
-                >
-                  推进阶段
-                </Button>
+                {(isAdmin || opportunity.stage_code !== 'negotiation') && (
+                  <Button
+                    type="tertiary"
+                    onClick={() => {
+                      setTargetStage(null)
+                      setStageVisible(true)
+                    }}
+                  >
+                    进入谈判
+                  </Button>
+                )}
                 <Button type="tertiary" onClick={() => setTaskVisible(true)}>
                   新建任务
                 </Button>
@@ -946,11 +951,14 @@ export default function OpportunityDetailPage() {
             optionList={(stagesQuery.data ?? [])
               // 成交 / 失单不能从「推进阶段」走（第十二批 12.2）：那两条路各有正式
               // 入口 —— 确认成交要按报价版本校验并生成订单，标记失单要填失单原因。
-              // 这里**只是操作引导**，后端另有一道拦截，直接调接口同样过不去。
+              // 2026-12-03 A 口径：其余阶段里只有「谈判中」是人工，
+              // 新需求/需求确认/已报价/已寄样 都由系统事实推进，
+              // 不再让人自己挑（否则阶段又变回自我评估）。管理员例外。
               .filter(
                 (stage) =>
                   stage.status === 'active' && stage.id !== opportunity.stage_id &&
-                  !stage.is_win && !stage.is_loss,
+                  !stage.is_win && !stage.is_loss &&
+                  (isAdmin || stage.code === 'negotiation'),
               )
               .map((stage) => ({ value: stage.id, label: stage.name }))}
             style={{ width: '100%' }}
