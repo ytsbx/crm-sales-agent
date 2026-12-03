@@ -55,13 +55,14 @@
    有一整套可滚动布局，跳过，避免把它的 header 分割线和滚动区打架。
    ══════════════════════════════════════════════════════════════════════ */
 
-/* A1. 遮罩：从"盖一层黑布"改成"把页面推远"。
-   0.34 的冷灰比 0.6 纯黑通透，模糊负责把背景细节化掉，视线自然落到弹窗上。
-   旧 Safari 不认 backdrop-filter 时自动退回半透明底，不会变透明洞。 */
+/* A1. 遮罩：从"盖一层黑布"改成"压暗一档的冷灰"。
+   2026-12-03 主人说不做背景模糊 —— 去掉 backdrop-filter，纯色遮罩负责把
+   页面压下去。没有模糊兜底，透明度要比带模糊时更实一点（.42），
+   否则背景细节会穿过弹窗边缘，反而显得脏。 */
 .semi-modal-mask {
-  background: rgba(17, 22, 34, .34) !important;
-  -webkit-backdrop-filter: blur(10px) saturate(1.06);
-  backdrop-filter: blur(10px) saturate(1.06);
+  background: rgba(17, 22, 34, .42) !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
 }
 
 /* A2. 壳体：圆角 18、1px 描边、三层阴影。
