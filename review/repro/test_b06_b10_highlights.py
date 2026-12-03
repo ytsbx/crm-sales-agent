@@ -173,7 +173,7 @@ class _FakeSession:
         return _FakeResult(self._row)
 
 
-@pytest.mark.skip(reason="2026-11-25 实测推翻：现行同序模板无阶段节点且 OA 代码固定，stage 摘要不会产出；"
+@pytest.mark.skip(reason="2026-11-25 实测推翻：现行天初 OA 模板无阶段节点且 OA 代码固定，stage 摘要不会产出；"
                          "主人决定改为『无摘要按整单通过、有摘要但缺所需段拒收』，本条断言作废")
 def test_b09_01_missing_stage_snapshot_should_not_fall_back_to_overall_approved():
     """传了 release_stage，但 result 里没有该阶段 → 应拒绝，不能降级成整体通过。"""

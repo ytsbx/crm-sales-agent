@@ -78,4 +78,4 @@
 ✗ /logistics?sku_id=1&quantity=3000&destination=%E5%8D%8E%E4%B8%9C → /Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/review/smoke-shots/21-logistics.png
   页面主内容：
 ✗ 收尾清扫失败（本轮可能留下站内通知）：拒绝执行：库名 'crm_review_smoke_20261123' 不是一次性隔离库（须以 crm_iso/crm_check/crm_test 开头，或以 _test 结尾）
-✗ 冒烟测试失败：POST /samples/1/made: 打样审批尚未通过，不能执行此正式动作。请先在同序 OA 完成审批，并在 CRM 同步最新结果
+✗ 冒烟测试失败：POST /samples/1/made: 打样审批尚未通过，不能执行此正式动作。请先在天初 OA 完成审批，并在 CRM 同步最新结果

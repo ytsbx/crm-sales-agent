@@ -54,7 +54,7 @@
 | B16-01 | 证伪 | 补投不再把 `wecom_error` 原文写审计/回显 |
 | B17-01 | 证伪 | 无 `order:view` 时 AI 不给依赖订单额的待回款参考值 |
 | B22-01 | 确认 | `sample/router.py:1422 _assert_active_owner` 只判存在 + `active`，不判数据范围；`sample:manage` 可把负责人指到范围外用户 |
-| B22-02 | **证伪（本轮新）** | `POST /samples/{id}/approve` 在 `:701-707` 直接 409，统一走同序 OA；本地自批入口已关闭 |
+| B22-02 | **证伪（本轮新）** | `POST /samples/{id}/approve` 在 `:701-707` 直接 409，统一走天初 OA；本地自批入口已关闭 |
 | B22-03 | **证伪（本轮新）** | 已批准单改费用/工时/制作负责人进 `REVIEW_LOCK_FIELDS`，经 `_gate_part_lock` 退回待审批；车间依据字段也纳入重审 |
 | B23-01 | **降 P2（本轮调整）** | `settings/service.py:502` 用 `_strict_amount` 拒绝超大值，角色码校验存在；但 `role_codes=[]` 仍合法，运行时空角色集跳过角色限制，只剩 `quote:approve` 兜底 |
 
@@ -82,7 +82,7 @@
 
 ### B22-02 打样本地自建自批
 
-`POST /samples/{sample_id}/approve` 当前固定返回 409，提示统一在同序 OA 办理。本地审批入口已关闭，“非管理员自建自批”不再可达。
+`POST /samples/{sample_id}/approve` 当前固定返回 409，提示统一在天初 OA 办理。本地审批入口已关闭，“非管理员自建自批”不再可达。
 
 ### B22-03 已批准打样单改费用/工时
 

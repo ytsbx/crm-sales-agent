@@ -9,7 +9,7 @@
 | 文件 | 行数 | 我检查了什么 | 结果 |
 |---|---:|---|---|
 | `frontend/src/shared/components/ResolveOaActions.tsx` | 176 | 重发/作废的请求键、按钮 pending、Popconfirm、错误提示、认领入口 | 全文读完。认领走 `AdoptOaInstanceModal`，没有从页面伪造实例号；重发/作废每次点击重新生成请求键，失败重试不是同一次核定，且链接没有按 pending 禁用 → F06-10（P3）。未发现越权或金额问题。 |
-| `frontend/src/shared/components/OaFormSnapshot.tsx` | 15 | 是否把 OA 字段当 HTML 渲染、空值/复杂值如何展示 | 全文读完。只把字段值当纯文本节点渲染，未知复杂结构显示“复杂内容请在同序 OA 查看”，没有 `dangerouslySetInnerHTML`，未发现 XSS。 |
+| `frontend/src/shared/components/OaFormSnapshot.tsx` | 15 | 是否把 OA 字段当 HTML 渲染、空值/复杂值如何展示 | 全文读完。只把字段值当纯文本节点渲染，未知复杂结构显示“复杂内容请在天初 OA 查看”，没有 `dangerouslySetInnerHTML`，未发现 XSS。 |
 | `frontend/src/shared/components/oa-form-fields.ts` | 40 | 字段扁平化、循环/深度上限、是否拼 HTML | 全文读完。只做字段名/值提取，深度上限 10；不生成 HTML，不执行用户字符串。未发现注入或敏感字段泄露。 |
 | `frontend/src/shared/components/ApplicantIdentity.tsx` | 19 | 姓名/部门是否可编辑、是否把当前用户身份写进表单 | 全文读完。只读展示，值来自 `user` 或 OA prefill，没有可编辑身份字段。未发现冒用身份入口。 |
 | `frontend/src/shared/components/AutoOaSync.tsx` | 25 | 轮询方式、是否把 POST 当 query、后台轮询、错误提示 | 全文读完。`syncOaInstance` 是写/查询外部 OA 的 POST，被包在 `useQuery` 里每 10 秒执行一次，页面切后台仍轮询（`refetchIntervalInBackground: true`）；后端有 3 秒快照复用，但仍是持续外部请求 → F06-11（P3）。 |
@@ -411,5 +411,5 @@
 - `backend/app/modules/opportunity/{router,service,schema,model}.py`、`lead/{router,service}`、`inquiry/{router,service}`、`dingtalk/{router,service}`：只定向读创建/幂等/金额/状态相关段，用于证明 F06-01~18；不重审 B19/B20 全模块，也不替代后端全文审查结论。
 - `backend/tests` 全量：只读/检索上述相关段，未运行；没有构造并发、弱网、故障注入。
 - 浏览器/E2E：未执行；F06-01/02/04/05/06/10/12/14 的触发都需要弱网“已提交但响应丢失”或 16 位输入，未实机复现。
-- OA 真实外部系统：未连接同序 OA；F06-10/11 只按前端调用和后端路由/状态机判断，未验证外部单实际创建/回放。
+- OA 真实外部系统：未连接天初 OA；F06-10/11 只按前端调用和后端路由/状态机判断，未验证外部单实际创建/回放。
 - `OpportunityListPage`/`OpportunityBoard`/`OpportunityDetailPage` 的 CSS/响应式布局：本块只看逻辑与金额/错误态，未按视觉审查标准逐屏检查；属 UI 验收。

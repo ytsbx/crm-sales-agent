@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>同序 OA × 天初 CRM 三条链路本机联调（2026-11-30）</title>
+<title>天初 OA × 天初 CRM 三条链路本机联调（2026-11-30）</title>
 <style>
   :root { --blue:#2f6bff; --ink:#1a1d24; --muted:#6b7280; --line:#e6e9f0; --bg:#f6f8fc; }
   * { box-sizing:border-box; }
@@ -41,18 +41,18 @@
 <div class="wrap">
 
 <header>
-  <h1>同序 OA × 天初 CRM：合同 / 打样 / 询价 三条链路本机跑通</h1>
-  <div class="sub">2026-11-30 · CRM <code>127.0.0.1:8009</code> / <code>:5275</code> · 同序 OA <code>127.0.0.1:8791</code> / <code>:8790</code> · 隔离库 <code>crm_oa_local_copy_20261116_134521</code></div>
+  <h1>天初 OA × 天初 CRM：合同 / 打样 / 询价 三条链路本机跑通</h1>
+  <div class="sub">2026-11-30 · CRM <code>127.0.0.1:8009</code> / <code>:5275</code> · 天初 OA <code>127.0.0.1:8791</code> / <code>:8790</code> · 隔离库 <code>crm_oa_local_copy_20261116_134521</code></div>
   <div class="meta">
     <div><b>申请人</b><span>刘涛（CRM liutao / OA 同人）</span></div>
     <div><b>审批人</b><span>田小秘（直属上级）、刘帅帅（合同复审 / 报价）、周星聿（打样初审）</span></div>
-    <div><b>链路</b><span>CRM 发起 → 同序 OA 审批 → 结果回写 CRM</span></div>
+    <div><b>链路</b><span>CRM 发起 → 天初 OA 审批 → 结果回写 CRM</span></div>
     <div><b>结果</b><span>3 条链路全部 已通过（approved）</span></div>
   </div>
 </header>
 
 <h2>一、合同审批<span class="tag">CT202611300002</span></h2>
-<div class="path">上传原件建单 → 发起同序审批 → 田小秘初审 → 刘帅帅合同复审 → CRM 回写「已通过」</div>
+<div class="path">上传原件建单 → 发起天初 OA 审批 → 田小秘初审 → 刘帅帅合同复审 → CRM 回写「已通过」</div>
 
 <div class="stage">
   <h3>1. CRM 合同台账（新单已建，待签草稿）</h3>
@@ -62,18 +62,18 @@
 
 <div class="stage">
   <h3>2. 发起后 CRM 侧：等 OA 审批</h3>
-  <p>点击「看审批」打开详情：提示「等待同序 OA 审批。通过后，再把双方签好的合同登记回签。」底部「同序 OA 合同审批 / 审批中 · 最近同步 10:54」。</p>
+  <p>点击「看审批」打开详情：提示「等待天初 OA 审批。通过后，再把双方签好的合同登记回签。」底部「天初 OA 合同审批 / 审批中 · 最近同步 10:54」。</p>
   <img src="images/02-合同-CRM审批中.png" alt="合同审批中">
 </div>
 
 <div class="stage">
-  <h3>3. 同序 OA：审批人待办</h3>
+  <h3>3. 天初 OA：审批人待办</h3>
   <p>以刘帅帅登录 OA 工作台，待办任务中心出现「合同审批（审批不盖章） / 刘涛 / 待审批」。</p>
   <img src="images/03-合同-OA待办.png" alt="OA 待办">
 </div>
 
 <div class="stage">
-  <h3>4. 同序 OA：审批详情与流程</h3>
+  <h3>4. 天初 OA：审批详情与流程</h3>
   <p>审批流程三步可见：发起申请（刘涛 已完成）→ 初审（田小秘 已完成）→ 合同复审（刘帅帅 进行中）；含 1 个 PDF 附件。</p>
   <img src="images/04-合同-OA详情.png" alt="OA 合同详情">
 </div>
@@ -98,40 +98,40 @@
 </div>
 
 <h2>二、打样审批<span class="tag">样品单 #96</span></h2>
-<div class="path">CRM 建打样单（明细 ZKB-A02 × 2）→ 上传「样品明细明细表」附件 → 同序「定制打样审批」→ 周星聿初审通过 → CRM 已批准</div>
+<div class="path">CRM 建打样单（明细 ZKB-A02 × 2）→ 上传「样品明细明细表」附件 → 天初 OA「定制打样审批」→ 周星聿初审通过 → CRM 已批准</div>
 
 <div class="stage">
   <h3>1. CRM 样品详情（提交后）</h3>
-  <p>样品申请编号 96，客户郑州中原粮油贸易有限公司，明细 2 件 800×500 加厚，车间依据 PP 中空板 5mm / 热压成型 + 丝印；页面下方「查看同序 OA 记录」入口。</p>
+  <p>样品申请编号 96，客户郑州中原粮油贸易有限公司，明细 2 件 800×500 加厚，车间依据 PP 中空板 5mm / 热压成型 + 丝印；页面下方「查看天初 OA 记录」入口。</p>
   <img src="images/08-打样-CRM新建.png" alt="打样详情">
 </div>
 
 <div class="stage">
-  <h3>2. 同序 OA：初审人待办</h3>
+  <h3>2. 天初 OA：初审人待办</h3>
   <p>以周星聿登录，待办任务中心出现「定制打样审批 / 刘涛 / 待审批 12/1 10:58」。</p>
   <img src="images/09-打样-OA待办.png" alt="OA 打样待办">
 </div>
 
 <div class="stage">
-  <h3>3. 同序 OA：打样审批详情</h3>
+  <h3>3. 天初 OA：打样审批详情</h3>
   <p>审批流程：发起申请（刘涛）→ 初审（周星聿、刘帅帅 进行中）；申请内容可见「本次打样积分（元）：20」，1 个 PDF 附件（样品明细明细表）。</p>
   <img src="images/10-打样-OA详情.png" alt="OA 打样详情">
 </div>
 
 <div class="stage">
-  <h3>4. 同序 OA：已通过</h3>
+  <h3>4. 天初 OA：已通过</h3>
   <p>审批意见「明细与交付日期已核对，同意按 20 积分安排打样。」处理结果「操作已完成 · 定制打样审批 · 已通过」。</p>
   <img src="images/11-打样-OA已通过.png" alt="OA 打样已通过">
 </div>
 
 <div class="stage">
   <h3>5. 结果回到 CRM</h3>
-  <p>打开「同序 OA 打样流程」：顶部「审批已通过。返回样品详情，在车间实际做完后登记制作完成。」，表单回显提交时的字段值，并提供「登记制作完成」下一步。</p>
+  <p>打开「天初 OA 打样流程」：顶部「审批已通过。返回样品详情，在车间实际做完后登记制作完成。」，表单回显提交时的字段值，并提供「登记制作完成」下一步。</p>
   <img src="images/12-打样-CRM回写.png" alt="打样回写">
 </div>
 
 <h2>三、产品询价审批<span class="tag">XQ202611300001</span></h2>
-<div class="path">CRM 记录定制需求（含产品参考图片）→ 发起同序「产品询价申请（大客户部专用）」→ 田小秘初审 → 刘帅帅报价审批 → CRM 审批记录「已通过」</div>
+<div class="path">CRM 记录定制需求（含产品参考图片）→ 发起天初 OA「产品询价申请（大客户部专用）」→ 田小秘初审 → 刘帅帅报价审批 → CRM 审批记录「已通过」</div>
 
 <div class="stage">
   <h3>1. CRM 定制需求列表</h3>
@@ -146,13 +146,13 @@
 </div>
 
 <div class="stage">
-  <h3>3. 同序 OA：直属上级初审待办</h3>
+  <h3>3. 天初 OA：直属上级初审待办</h3>
   <p>以田小秘登录，工作台 1 项待办：「产品询价申请（大客户部专用）/ 刘涛 / 待审批 12/1 11:02」。</p>
   <img src="images/15-询价-OA初审待办.png" alt="OA 初审待办">
 </div>
 
 <div class="stage">
-  <h3>4. 同序 OA：初审详情</h3>
+  <h3>4. 天初 OA：初审详情</h3>
   <p>审批流程：发起申请（刘涛 已完成）→ 初审（田小秘 进行中）；申请内容含特别说明「客户要求 12/10 前大货交付，先按 1200 只报价。」</p>
   <img src="images/16-询价-OA初审详情.png" alt="OA 初审详情">
 </div>
@@ -184,7 +184,7 @@
 
 <h2>四、对账清单</h2>
 <table>
-  <tr><th>链路</th><th>CRM 单据</th><th>同序实例 ID</th><th>审批路径（真实动作人）</th><th>CRM 回写</th></tr>
+  <tr><th>链路</th><th>CRM 单据</th><th>天初 OA 实例 ID</th><th>审批路径（真实动作人）</th><th>CRM 回写</th></tr>
   <tr>
     <td>合同</td>
     <td>CT202611300002<br>E2E 联调合同 1130</td>

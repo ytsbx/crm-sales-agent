@@ -78,10 +78,10 @@
 
 ### 8. `backend/app/modules/oa/business_gates.py`（62 行，已读全文）
 
-**我检查了什么**：正式动作必须拿最新同序审批；询价报价阶段；打样阶段；合同阶段；`release_stage` 与整体状态的关系；无 OA 配置时的降级。
+**我检查了什么**：正式动作必须拿最新天初 OA 审批；询价报价阶段；打样阶段；合同阶段；`release_stage` 与整体状态的关系；无 OA 配置时的降级。
 
 **结果如何**：
-- `require_latest_approved` 先按 `submit_round desc, id desc` 取最新同序审批，再按 `inquiry_version`/provider 过滤，能挡住“旧版本审批解锁新版本”。
+- `require_latest_approved` 先按 `submit_round desc, id desc` 取最新天初 OA 审批，再按 `inquiry_version`/provider 过滤，能挡住“旧版本审批解锁新版本”。
 - **阶段缺失时降级为“整体 approved”**：`milestone` 不是 dict 时 `allowed = bool(row and row.status == 'approved')`；`require_inquiry_items_approved` 同样在 `quotation` 不是 dict 时回退到 `row.status == 'approved'`。这会让“整体已通过、但某阶段快照缺失/未同步”的单子通过该阶段闸门（B09-01）。
 - 无 OA 配置时，普通 SKU 报价直接放行；定制询价只有在“已有 OaInstance 或配置了模板”时才强制，口径与注释一致。
 
