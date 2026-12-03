@@ -1,0 +1,82 @@
+.stage-tile,
+.opportunity-stage-pill,
+.opportunity-stage-board-header {
+  --opportunity-stage-color: #526177;
+  --opportunity-stage-bg: #eef1f6;
+}
+
+[data-opportunity-stage='new_inquiry'] {
+  --opportunity-stage-color: #285aa9;
+  --opportunity-stage-bg: #eaf2ff;
+}
+
+[data-opportunity-stage='need_confirm'] {
+  --opportunity-stage-color: #08708c;
+  --opportunity-stage-bg: #e6f6fb;
+}
+
+[data-opportunity-stage='product_recommend'] {
+  --opportunity-stage-color: #0e7466;
+  --opportunity-stage-bg: #e4f6f2;
+}
+
+[data-opportunity-stage='pricing'] {
+  --opportunity-stage-color: #8b5716;
+  --opportunity-stage-bg: #fff3df;
+}
+
+[data-opportunity-stage='quoted'] {
+  --opportunity-stage-color: #5545ab;
+  --opportunity-stage-bg: #eeecff;
+}
+
+[data-opportunity-stage='sample'] {
+  --opportunity-stage-color: #874372;
+  --opportunity-stage-bg: #f9ecf5;
+}
+
+[data-opportunity-stage='negotiation'] {
+  --opportunity-stage-color: #9a472c;
+  --opportunity-stage-bg: #fff0e9;
+}
+
+[data-opportunity-stage='pending_order'],
+[data-opportunity-stage='won'] {
+  --opportunity-stage-color: #286743;
+  --opportunity-stage-bg: #e8f5ed;
+}
+
+.stage-strip .stage-tile {
+  background: linear-gradient(180deg, var(--opportunity-stage-bg), var(--crm-surface) 95%);
+}
+
+.stage-tile .stage-tile-label {
+  color: var(--opportunity-stage-color);
+  font-weight: 600;
+}
+
+.stage-tile .stage-tile-amount {
+  color: var(--crm-text-2);
+}
+
+.opportunity-stage-pill {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: var(--opportunity-stage-color);
+  background: var(--opportunity-stage-bg);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.opportunity-stage-board-header {
+  background: var(--opportunity-stage-bg);
+}
+
+.opportunity-stage-board-title {
+  color: var(--opportunity-stage-color);
+  font-size: 13px;
+  font-weight: 600;
+}

@@ -95,18 +95,19 @@ function BoardColumn({
       }}
     >
       <div
+        className="opportunity-stage-board-header"
+        data-opportunity-stage={stage.is_win ? 'won' : stage.code}
         style={{
           padding: '10px 12px',
           borderBottom: '1px solid var(--crm-surface-high)',
           position: 'sticky',
           top: 0,
-          background: 'var(--crm-surface-low)',
           borderTopLeftRadius: 'var(--crm-radius)',
           borderTopRightRadius: 'var(--crm-radius)',
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <span style={{ fontWeight: 600, fontSize: 13 }}>{stage.name}</span>
+          <span className="opportunity-stage-board-title">{stage.name}</span>
           {stage.status !== 'active' && <Tag color="grey" size="small">已停用</Tag>}
           {stage.is_win && (
             <Tag color="green" size="small">

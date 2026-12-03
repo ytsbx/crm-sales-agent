@@ -21,8 +21,8 @@ import { emptyNode } from '../../shared/components/EmptyState'
 import OpportunityBoard from './OpportunityBoard'
 import SectionCard from '../../shared/components/SectionCard'
 import RecordSearchSelect from '../../shared/components/RecordSearchSelect'
-import StatusDot from '../../shared/components/StatusDot'
 import { formatMoney, toTwoDecimals } from '../../shared/components/money'
+import './opportunity-stages.css'
 
 const STATUS_OPTIONS = [
   { value: 'open', label: '进行中' },
@@ -134,6 +134,7 @@ export default function OpportunityListPage() {
      有一条带值就照常显示 —— 不删信息，只删"一排空位"。
      （2026-11-19 巡检） */
   const rows = (query.data?.items ?? []) as Opportunity[]
+  const stageCodes = new Map(stagesQuery.data?.map((stage) => [stage.id, stage.code]))
   const hasAmountCol = rows.some((r) => r.expected_amount != null || Boolean(r.item_count))
   const hasCloseCol = rows.some((r) => Boolean(r.expected_close_date) || Boolean(r.risk_level))
 
@@ -183,10 +184,12 @@ export default function OpportunityListPage() {
       dataIndex: 'stage_name',
       width: compact ? 96 : 110,
       render: (value: string | null, record: Opportunity) => (
-        <StatusDot
-          label={value ?? '-'}
-          tone={record.status === 'win' ? 'green' : record.status === 'loss' ? 'grey' : 'blue'}
-        />
+        <span
+          className="opportunity-stage-pill"
+          data-opportunity-stage={record.status === 'win' ? 'won' : record.status === 'loss' ? 'lost' : record.stage_code ?? stageCodes.get(record.stage_id)}
+        >
+          {value ?? '-'}
+        </span>
       ),
     },
     // 原来这里是四列：预计金额 / 需求条数 / 预计成交日 / 风险。
@@ -265,7 +268,7 @@ export default function OpportunityListPage() {
         {(funnelQuery.data ?? [])
           .filter((row) => row.count > 0 || row.sequence <= 4)
           .map((row) => (
-            <div className="stage-tile" key={row.stage_id}>
+            <div className="stage-tile" data-opportunity-stage={stageCodes.get(row.stage_id)} key={row.stage_id}>
               <div className="stage-tile-label" title={row.stage_name}>
                 {row.stage_name}
               </div>
