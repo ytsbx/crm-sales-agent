@@ -197,16 +197,30 @@ function syncProgressText(job: WeComSyncJob): string | null {
 }
 
 const UNNAMED_COMPANY_REASON = '只有公司简称，需确认公司全称'
+const SHORT_COMPANY_REVIEW_REASON = '只有公司简称且存在同名记录，需人工确认'
 
-function importReviewLabel(reason: string) {
-  return reason === UNNAMED_COMPANY_REASON ? '企微未提供公司名称，待核对' : reason
+function importReviewLabel(reason: string, peers: readonly string[] = []) {
+  if (reason === UNNAMED_COMPANY_REASON) return '企微未提供公司名称，待核对'
+  if (reason !== SHORT_COMPANY_REVIEW_REASON) return reason
+
+  const sameShortName = peers.some(peer => peer.startsWith('同简称联系人：'))
+  const sameCrmName = peers.some(peer => peer.startsWith('已有客户：'))
+  if (sameShortName && sameCrmName) return '企微简称相同，CRM 有同名客户档案'
+  if (sameShortName) return '多位企微联系人使用相同公司简称'
+  if (sameCrmName) return '企微简称与已有 CRM 客户同名'
+  if (peers.some(peer => peer.startsWith('相似简称联系人：'))) return '企微联系人使用了相似的公司简称'
+  return '企微公司简称待核对'
+}
+
+function companyGroupReviewLabel(group: WeComCompanyGroup) {
+  return importReviewLabel(group.hold_reason, group.contacts.flatMap(contact => contact.import_hold_peers ?? []))
 }
 
 const IMPORT_REVIEW_GUIDANCE: Record<string, string> = {
   '有跟进员工没有对应的 CRM 账号': '加这位客户的企微员工还没开通 CRM 账号（详情里显示「未开通 CRM」）。给 TA 开账号并绑定后可以批量导入；或由主管用「创建新客户」逐条确认归属。',
   '没有跟进员工，无法确定归属': 'CRM 里没同步到这条客户的跟进员工，可能是跟进关系还没同步。先在「更新企微数据」里同步跟进关系；仍然没有的话，用「创建新客户」手工建档。',
   '客户在公海，请先领取后再导入': '同名客户目前在公海、没有跟进人。请先到客户中心领取或指派跟进人，再回来导入。',
-  '只有公司简称且存在同名记录，需人工确认': '先核对公司全称。确认是同一家就关联同一个客户，确认是不同公司就分别建档。',
+  [SHORT_COMPANY_REVIEW_REASON]: '先核对公司全称，确认联系人归属后再关联或建档。',
   [UNNAMED_COMPANY_REASON]: '请向跟进员工核对客户是企业还是个人。企业客户请确认公司全称，再关联或建档。',
   '联系人姓名为空或超长': '核对联系人姓名，修正企微资料后重新同步。',
   '客户名称超长': '核对企微公司全称，修正资料后重新同步。',
@@ -221,7 +235,7 @@ const IMPORT_REVIEW_GUIDANCE: Record<string, string> = {
 /** 与后端 `grouping.COMPANY_REVIEW_REASONS` 保持一致：只有这些原因能按公司整组处理。 */
 const COMPANY_REVIEW_REASONS = new Set([
   UNNAMED_COMPANY_REASON,
-  '只有公司简称且存在同名记录，需人工确认',
+  SHORT_COMPANY_REVIEW_REASON,
   '公司名称疑似重复，需人工确认',
   '存在多条同名客户，需人工确认',
   '存在同名但不可用的客户，需人工确认',
@@ -289,8 +303,8 @@ function ReviewPeers({ peers }: { peers: string[] }) {
 
 /** 列表里不把同名联系人串成一长句，只提示“另相关 N 人”；全量名单放在详情。 */
 function holdReasonSummary(row: WeComUnboundContact) {
-  const reason = importReviewLabel(row.import_hold_reason ?? '')
   const peers = row.import_hold_peers ?? []
+  const reason = importReviewLabel(row.import_hold_reason ?? '', peers)
   return peers.length ? `${reason} · 另相关 ${peers.length} 人` : reason
 }
 
@@ -299,6 +313,7 @@ function CompanyGroupPanel({
   candidates,
   candidatesLoading,
   candidatesError,
+  canViewCustomers,
   canSearchCustomers,
   canCreateCustomers,
   bindBusy,
@@ -312,6 +327,7 @@ function CompanyGroupPanel({
   candidates?: WeComCandidates
   candidatesLoading: boolean
   candidatesError: Error | null
+  canViewCustomers: boolean
   canSearchCustomers: boolean
   canCreateCustomers: boolean
   bindBusy: boolean
@@ -345,7 +361,7 @@ function CompanyGroupPanel({
         <div style={{ minWidth: 0 }}>
           <div style={{ fontSize: 16, fontWeight: 600 }}>{group.label}</div>
           <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginTop: 2 }}>
-            同一家公司 · {group.contact_count} 位待确认联系人
+            {group.contact_count} 位待确认联系人
             {group.follower_names.length > 0 && ` · 跟进人：${group.follower_names.join('、')}`}
           </div>
           {group.full_name && group.short_name && group.full_name !== group.short_name && (
@@ -356,8 +372,10 @@ function CompanyGroupPanel({
         </div>
       </div>
 
-      <ReviewHoldNotice title="这一组按同一家公司处理" style={{ marginBottom: 14 }}>
-        {importReviewLabel(group.hold_reason)}。{IMPORT_REVIEW_GUIDANCE[group.hold_reason] ?? '核对公司信息后，整组关联已有客户或整组建档。'}
+      <ReviewHoldNotice title={companyGroupReviewLabel(group)} style={{ marginBottom: 14 }}>
+        {group.hold_reason === SHORT_COMPANY_REVIEW_REASON
+          ? '先核对公司全称。确认这些联系人属于同一家后，再整组关联或建档。'
+          : IMPORT_REVIEW_GUIDANCE[group.hold_reason] ?? '确认这些联系人属于同一家后，再整组关联或建档。'}
       </ReviewHoldNotice>
 
       <div style={{
@@ -413,7 +431,9 @@ function CompanyGroupPanel({
 
       <div style={{ marginTop: 16 }}>
         <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>可能匹配的 CRM 客户</div>
-        {candidatesLoading ? (
+        {!canViewCustomers ? (
+          <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>需要客户查看权限才能查看匹配建议</div>
+        ) : candidatesLoading ? (
           <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>正在查找可能匹配的已有客户…</div>
         ) : candidatesError ? (
           <div style={{ fontSize: 12, color: 'var(--crm-danger)' }}>
@@ -422,7 +442,7 @@ function CompanyGroupPanel({
           </div>
         ) : candidateItems.length === 0 ? (
           <div style={{ fontSize: 12, color: 'var(--crm-text-3)', lineHeight: 1.6 }}>
-            没有找到可能匹配的已有客户。{canSearchCustomers ? '可按名称搜索，或整组建档。' : '请到客户中心核对已有档案。'}
+            暂未找到可建议关联的 CRM 客户。{canSearchCustomers ? '可按核实后的公司名称搜索。' : '请到客户中心核对已有档案。'}
           </div>
         ) : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 8 }}>
@@ -1328,7 +1348,7 @@ export default function WeComPage() {
                       {group.contact_count} 位联系人 · 跟进人：{group.follower_names.join('、') || '无'}
                     </div>
                     <div
-                      title={importReviewLabel(group.hold_reason)}
+                      title={companyGroupReviewLabel(group)}
                       style={{ display: 'flex', gap: 6, alignItems: 'flex-start', marginTop: 3 }}
                     >
                       <span
@@ -1336,7 +1356,7 @@ export default function WeComPage() {
                         style={{ width: 5, height: 5, borderRadius: '50%', background: '#D9A441', marginTop: 5, flex: '0 0 5px' }}
                       />
                       <span style={{ fontSize: 11.5, color: 'var(--crm-text-3)', whiteSpace: 'normal', wordBreak: 'break-word', lineHeight: 1.4 }}>
-                        {importReviewLabel(group.hold_reason)}
+                        {companyGroupReviewLabel(group)}
                       </span>
                     </div>
                   </div>
@@ -1453,6 +1473,7 @@ export default function WeComPage() {
                 candidates={candidatesQuery.data}
                 candidatesLoading={candidatesQuery.isLoading}
                 candidatesError={candidatesQuery.error as Error | null}
+                canViewCustomers={canViewCustomers}
                 canSearchCustomers={canSearchCustomers}
                 canCreateCustomers={canCreateCustomers}
                 bindBusy={batchBindMutation.isPending}
@@ -1525,7 +1546,7 @@ export default function WeComPage() {
 
               <div style={{ paddingTop: 14 }}>
                 {active.import_hold_reason && (
-                  <ReviewHoldNotice title={importReviewLabel(active.import_hold_reason)} style={{ marginBottom: 12 }}>
+                  <ReviewHoldNotice title={importReviewLabel(active.import_hold_reason, active.import_hold_peers)} style={{ marginBottom: 12 }}>
                     {IMPORT_REVIEW_GUIDANCE[active.import_hold_reason] ?? '请先核对联系人资料。'}
                     <div>核对前暂不批量导入</div>
                   </ReviewHoldNotice>
