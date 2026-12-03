@@ -97,6 +97,7 @@ EXEMPT: dict[str, str] = {
     "modules/order/OrderListPage.tsx": "只剩一行明细时不能删，行数就在旁边",
     # 产品详情：保存中的瞬时禁用
     "modules/product/ProductDetailPage.tsx": "只有保存中的瞬时禁用",
+    "modules/product/InsightImages.tsx": "只有图片上传中的瞬时禁用，按钮内显示 Spin",
     "modules/product/PendingImagePicker.tsx": "父级传入的保存中状态，按钮自带 loading",
     # 报价详情：本轮已补「历史版本/已发送」说明；其余是提交中的瞬时禁用
     "modules/quote/QuoteDetailPage.tsx": "非当前版本/已发送的说明已就地补上，其余为瞬时禁用",
