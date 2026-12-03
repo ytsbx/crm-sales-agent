@@ -209,12 +209,13 @@ export function InsightImageEditor({
     <div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
         {value.map((src) => (
-          <div key={src} style={{ position: 'relative' }}>
+          <div key={src} className="insight-thumb">
             <Thumb src={src} size={88} onClick={() => setPreview(src)} />
             {!disabled && (
               <button
                 type="button"
                 aria-label="移除这张图"
+                className="insight-thumb-del"
                 onClick={() => onChange(value.filter((item) => item !== src))}
                 style={{
                   position: 'absolute',

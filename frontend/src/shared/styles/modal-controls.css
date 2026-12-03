@@ -454,3 +454,10 @@
 .semi-modal:not(.oa-form-modal) .semi-input-wrapper .semi-input {
   height: 100%;
 }
+
+/* 参考图缩略图：删除钮平时藏起来，鼠标进来才出现——
+   一张图配一个常驻「×」，六张就是六个黑点，比图本身还抢眼。 */
+.insight-thumb { position: relative; line-height: 0; }
+.insight-thumb-del { opacity: 0; transition: opacity .15s ease; }
+.insight-thumb:hover .insight-thumb-del,
+.insight-thumb-del:focus-visible { opacity: 1; }
