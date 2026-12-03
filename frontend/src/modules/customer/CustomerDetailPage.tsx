@@ -1001,10 +1001,9 @@ export default function CustomerDetailPage() {
                     点数字直接跳到对应页签
                   </span>
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12 }}>
-                  {/* 四张数字卡各给一个色带（蓝=联系人 / 紫=商机 / 橙=报价 / 绿=订单）：
-                      以前四块全是灰底，主人说"全是蓝白，太单调"。颜色只落在左边缘
-                      一条细线 + 极淡底，不铺满整块（那种"彩色块"上一版被否过）。 */}
+                <div className="pano-strip" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
+                  {/* 四格并成一条数据条（2026-12-03）：蓝=联系人 / 紫=商机 / 橙=报价 / 绿=订单，
+                      颜色只留标签前一个圆点，不再整块铺色，避免抢掉客户名的注意力。 */}
                   {([
                     { key: 'contacts', label: '联系人', value: (contactsQuery.data ?? []).length, tone: 'tone-primary' },
                     { key: 'opportunities', label: '商机', value: opportunitiesQuery.data?.total, tone: 'tone-secondary' },

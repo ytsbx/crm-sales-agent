@@ -446,36 +446,98 @@ a {
    先在报价详情「对外与归档」用上，订单详情的「合同与 AI 回款风险」复用同一套。
    13px/600 比卡片标题小一档、比正文大一档，配一枚 22×22 圆角小图标，
    段落之间再拉一条 1px 分隔线 —— 不然两段文字会连成一片，分不清是两块内容。 */
-/* 客户详情的「业务全景」四格：轻底色 + 无边框，hover 才浮出一圈细边。
-   刻意不用深色块：这四格只是"有多少条"，颜色一重就抢掉上面客户名的注意力。
-   数字比标签大两档，扫一眼就能读出量级。 */
+/* 业务全景数字条（2026-12-03 重做，商机/客户/订单详情共用）：
+   上一版是"灰底 + 左侧 3px 色条"的五张卡，并排像一排彩色标签页，
+   底色发灰、色条抢眼，宽屏下每张又空得很。现在并成一条数据条：
+   格子之间一条 1px 分隔线，颜色只留标签前一个 6px 圆点，
+   数字用等宽数位，整格可点，hover 只换一层极淡底。 */
+.pano-strip {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  background: var(--crm-surface);
+  border: 1px solid var(--crm-border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.pano-strip .cust-pano-tile {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+  padding: 12px 12px 11px;
+  align-items: flex-start;
+  text-align: left;
+}
+
+@media (min-width: 1180px) {
+  .pano-strip .cust-pano-tile {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 14px 16px;
+  }
+}
+
+.pano-strip .cust-pano-tile + .cust-pano-tile {
+  border-left: 1px solid var(--crm-border);
+}
+
+.pano-strip .cust-pano-tile:hover {
+  transform: none;
+  box-shadow: none;
+  background: var(--crm-surface-subtle, #f8fafc);
+}
+
 .cust-pano-tile {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 2px;
-  padding: 12px 16px;
-  background: var(--crm-surface-low);
-  border: 1px solid transparent;
-  border-radius: 10px;
+  gap: 3px;
+  padding: 12px 12px 11px;
+  background: var(--crm-surface);
+  border: 1px solid var(--crm-border);
+  border-radius: 12px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
   cursor: pointer;
   font-family: inherit;
   text-align: left;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
 }
 .cust-pano-tile:hover {
-  background: var(--crm-surface-mid);
   border-color: var(--crm-outline);
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.08);
+  transform: translateY(-1px);
+}
+.cust-pano-tile:focus-visible {
+  outline: 2px solid var(--crm-primary);
+  outline-offset: 2px;
 }
 .cust-pano-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font-size: 12px;
   color: var(--crm-text-3);
 }
+.cust-pano-label::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--tile-accent, var(--crm-outline));
+  box-shadow: 0 0 0 3px var(--tile-wash, transparent);
+}
 .cust-pano-value {
-  font-size: 22px;
+  font-size: clamp(19px, 1.9vw, 24px);
   font-weight: 600;
-  line-height: 1.2;
+  line-height: 1.15;
+  letter-spacing: -0.2px;
   color: var(--crm-text);
+  font-variant-numeric: tabular-nums;
 }
 .cust-pano-unit {
   font-size: 12px;
@@ -5943,52 +6005,15 @@ table:not(.semi-table) td.cell-right {
   opacity: 0.55;
 }
 
-/* 业务全景数字卡：左边缘色线 + 极淡底（悬停时略加深） */
+/* 语义色只用于标签前的圆点与一圈很淡的光晕（2026-12-03 重做）：
+   同一排五个数字，颜色太多会互相抢；一个点足够"认得出这是哪一类"。 */
 .cust-pano-tile.tone-primary   { --tile-accent: #2f6df6; --tile-wash: #eaf1fe; }
 .cust-pano-tile.tone-secondary { --tile-accent: #7431d3; --tile-wash: #f1e9fd; }
 .cust-pano-tile.tone-caution   { --tile-accent: var(--crm-warning); --tile-wash: var(--crm-warning-bg); }
 .cust-pano-tile.tone-success   { --tile-accent: #00b42a; --tile-wash: #e9f9ed; }
 .cust-pano-tile.tone-teal      { --tile-accent: #0d9488; --tile-wash: #e6f6f2; }
-/* 中性：数量为 0 的卡退回灰线（2026-11-20）。四条语义色线同时亮着，
-   读起来像四个业务都"有事发生"，而实际是空单 —— 颜色不该替业务下判断。 */
+/* 数量为 0：退回灰点，颜色不替业务下判断 */
 .cust-pano-tile.tone-neutral   { --tile-accent: #c9cdd4; --tile-wash: transparent; }
-
-/* 2026-11-20：上一版整块浅色填充（wash），四/五张并排时像一排彩纸。
-   现在底色统一（不染色），颜色只留**左侧 3px 语义色线** ——
-   点得到是哪一类数，又不会把整块界面变成调色盘。 */
-.cust-pano-tile.tone-primary,
-.cust-pano-tile.tone-secondary,
-.cust-pano-tile.tone-caution,
-.cust-pano-tile.tone-success,
-.cust-pano-tile.tone-teal {
-  background: var(--crm-surface-low);
-  border-left: 3px solid var(--tile-accent);
-}
-.cust-pano-tile.tone-primary:hover,
-.cust-pano-tile.tone-secondary:hover,
-.cust-pano-tile.tone-caution:hover,
-.cust-pano-tile.tone-success:hover,
-.cust-pano-tile.tone-teal:hover {
-  background: var(--crm-surface);
-  border-color: var(--crm-outline);
-  border-left-color: var(--tile-accent);
-}
-.cust-pano-tile.tone-primary .cust-pano-label,
-.cust-pano-tile.tone-secondary .cust-pano-label,
-.cust-pano-tile.tone-caution .cust-pano-label,
-.cust-pano-tile.tone-success .cust-pano-label,
-.cust-pano-tile.tone-teal .cust-pano-label {
-  /* 标签统一灰：颜色的语义已经由左边那条线表达，文字再染色就是重复强调 */
-  color: var(--crm-text-3);
-}
-.cust-pano-tile.tone-primary .cust-pano-value,
-.cust-pano-tile.tone-secondary .cust-pano-value,
-.cust-pano-tile.tone-caution .cust-pano-value,
-.cust-pano-tile.tone-success .cust-pano-value,
-.cust-pano-tile.tone-teal .cust-pano-value {
-  /* 数字也回到正文色：一排数字都染成五种颜色时，读数字反而更费眼 */
-  color: var(--crm-text);
-}
 
 /* ============================================================
    联系方式打码：默认只露前 3 后 4，点一下展开（2026-11-19）

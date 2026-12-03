@@ -685,7 +685,7 @@ export default function OpportunityDetailPage() {
                   点数字直接跳到对应页签
                 </span>
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
+              <div className="pano-strip">
                 {([
                   /* 色带：需求蓝 / 报价橙 / 订单绿 / 跟进紫 / 任务青 */
                   { key: 'items', label: '需求商品', value: itemsQuery.data?.length, tone: 'tone-primary' },

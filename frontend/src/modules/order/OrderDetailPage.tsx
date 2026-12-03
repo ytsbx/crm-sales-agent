@@ -3312,7 +3312,7 @@ export default function OrderDetailPage() {
           而"这单几行明细、排了几期应收、收了几笔、发了几批"散在五个页签里。
           四个数字摆一条，点一下跳过去 —— 和客户/商机详情同一套做法。 */}
       <SectionCard title="订单全景" style={{ marginTop: 16 }}>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
+        <div className="pano-strip" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
           {([
             /* 色带：明细蓝 / 应收橙 / 回款绿 / 发货紫 —— 和业务口径对齐（钱进来了是绿） */
             { key: 'items', label: '订单明细', value: itemsQuery.data?.length, tone: 'tone-primary' },
