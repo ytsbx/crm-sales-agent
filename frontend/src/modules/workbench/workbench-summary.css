@@ -113,6 +113,18 @@
   color: var(--crm-primary);
 }
 
+.workbench-month-summary__value-link::after {
+  content: '›';
+  margin-left: 3px;
+  color: var(--crm-text-3);
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.workbench-month-summary__value-link:hover::after {
+  color: var(--crm-primary);
+}
+
 .workbench-month-summary__value-link:focus-visible {
   outline: 2px solid var(--crm-primary);
   outline-offset: 2px;

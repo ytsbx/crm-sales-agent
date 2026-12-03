@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { Button, Select } from '@douyinfe/semi-ui'
 import { listUsers } from '../api/system'
@@ -19,6 +19,8 @@ export default function UserSearchSelect({ queryScope, activeOnly, enabled, valu
   const [search, setSearch] = useState('')
   const [keyword, setKeyword] = useState('')
   const [selected, setSelected] = useState<{ label: string; value: number; name: string } | null>(null)
+  // 与 RecordSearchSelect 同一处理：输入法组合拼音时不触发搜索重渲染。
+  const composingRef = useRef(false)
   useEffect(() => {
     const timer = setTimeout(() => {
       if (!enabled) setSearch('')
@@ -53,7 +55,17 @@ export default function UserSearchSelect({ queryScope, activeOnly, enabled, valu
     showClear
     filter
     remote
-    onSearch={setSearch}
+    onSearch={(next) => {
+      if (!composingRef.current) setSearch(next)
+    }}
+    inputProps={{
+      onCompositionStart: () => { composingRef.current = true },
+      onCompositionEnd: (event) => {
+        composingRef.current = false
+        const value = event.currentTarget.value
+        window.setTimeout(() => setSearch(value), 0)
+      },
+    }}
     loading={query.isFetching}
     optionList={options}
     onChange={(next) => {

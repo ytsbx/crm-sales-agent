@@ -6,6 +6,7 @@
  */
 
 import { api } from './client'
+import { createWithRetry } from './create-with-retry'
 
 export interface BizDocSource {
   type?: string | null
@@ -68,33 +69,29 @@ export function listBizDocs(query: {
 /**
  * 生成对客 Excel 报价单：金额取自**这一版**报价的快照，不按当前价现算。
  *
- * `requestKey`（§8.9）：同一把键重试返回**原来那一份**；要再出一版就换新键
- * ——所以内容完全一样也照出新版，不会被"内容查重"永久挡住。
+ * 按报价版本保留未确认的请求编号，重试找回原文件，确认成功后可再生成新版。
  */
-export function generateQuoteDoc(quoteVersionId: number, templateId?: number, requestKey?: string) {
-  return api.post<BizDocRow>('/biz-docs/quote', {
+export function generateQuoteDoc(quoteVersionId: number, templateId?: number) {
+  return createWithRetry<BizDocRow>('/biz-docs/quote', {
     quote_version_id: quoteVersionId,
     template_id: templateId ?? null,
-    request_key: requestKey,
-  })
+  }, quoteVersionId)
 }
 
 /** 生成打样需求单：来源询价与本次差异一起落快照，原单不变。 */
-export function generateSampleDoc(sampleRequestId: number, templateId?: number, requestKey?: string) {
-  return api.post<BizDocRow>('/biz-docs/sample-request', {
+export function generateSampleDoc(sampleRequestId: number, templateId?: number) {
+  return createWithRetry<BizDocRow>('/biz-docs/sample-request', {
     sample_request_id: sampleRequestId,
     template_id: templateId ?? null,
-    request_key: requestKey,
-  })
+  }, sampleRequestId)
 }
 
 /** 生成下单文件：来源报价与本次差异一起落快照，订单不变。 */
-export function generateOrderDoc(orderId: number, templateId?: number, requestKey?: string) {
-  return api.post<BizDocRow>('/biz-docs/order', {
+export function generateOrderDoc(orderId: number, templateId?: number) {
+  return createWithRetry<BizDocRow>('/biz-docs/order', {
     order_id: orderId,
     template_id: templateId ?? null,
-    request_key: requestKey,
-  })
+  }, orderId)
 }
 
 /**

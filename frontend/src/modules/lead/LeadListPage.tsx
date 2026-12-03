@@ -124,6 +124,8 @@ export default function LeadListPage() {
   } | null>(null)
   const [customerMode, setCustomerMode] = useState<'new' | 'existing'>('new')
   const [existingCustomer, setExistingCustomer] = useState<{ label: string; value: number } | null>(null)
+  const [customerType, setCustomerType] = useState<'企业' | '个人' | ''>('')
+  const [customerNames, setCustomerNames] = useState({ 企业: '', 个人: '' })
   const [customerSearch, setCustomerSearch] = useState('')
   const [customerKeyword, setCustomerKeyword] = useState('')
   const [createOpportunity, setCreateOpportunity] = useState(false)
@@ -133,7 +135,10 @@ export default function LeadListPage() {
   const opportunityAmount = createOpportunity ? parseOptionalDecimal(expectedAmount) : null
   const invalidOpportunityAmount = opportunityAmount !== null
     && (Number.isNaN(Number(opportunityAmount)) || Number(opportunityAmount) < 0)
-  const convertDisabled = invalidOpportunityAmount || (customerMode === 'existing' && !existingCustomer)
+  const customerName = customerType ? customerNames[customerType].trim() : ''
+  const convertDisabled = invalidOpportunityAmount || (
+    customerMode === 'existing' ? !existingCustomer : !customerType || !customerName
+  )
 
   const listStatus = onlyUnassigned ? 'pending' : status
   const requestedLeadId = Number(searchParams.get('lead'))
@@ -213,6 +218,8 @@ export default function LeadListPage() {
     convertMutation.reset()
     setCustomerMode('new')
     setExistingCustomer(null)
+    setCustomerType(lead.company_name?.trim() ? '企业' : '')
+    setCustomerNames({ 企业: lead.company_name?.trim() ?? '', 个人: lead.contact_name?.trim() ?? '' })
     setCustomerSearch('')
     setCustomerKeyword('')
     setCreateOpportunity(false)
@@ -292,7 +299,9 @@ export default function LeadListPage() {
     mutationFn: () =>
       convertLead(convertTarget!.id, {
         customer_mode: customerMode,
-        customer_id: customerMode === 'existing' ? existingCustomer?.value : null,
+        ...(customerMode === 'existing'
+          ? { customer_id: existingCustomer?.value }
+          : { customer_name: customerName, customer_type: customerType }),
         create_contact: true,
         create_opportunity: createOpportunity,
         opportunity_title: createOpportunity ? opportunityTitle || null : null,
@@ -871,7 +880,7 @@ export default function LeadListPage() {
       >
         <div style={{ display: 'grid', gap: 16 }}>
           <div>
-            <div style={{ marginBottom: 8 }}>这家公司在 CRM 里有档案吗？</div>
+            <div style={{ marginBottom: 8 }}>这个客户在 CRM 里有档案吗？</div>
             <RadioGroup
               value={customerMode}
               onChange={(event) => setCustomerMode(event.target.value as 'new' | 'existing')}
@@ -892,6 +901,31 @@ export default function LeadListPage() {
               </p>
             )}
           </div>
+
+          {customerMode === 'new' && (
+            <div style={{ display: 'grid', gap: 8 }}>
+              <FormLabel required>客户类型</FormLabel>
+              <RadioGroup
+                aria-label="客户类型"
+                value={customerType}
+                onChange={(event) => setCustomerType(event.target.value as '企业' | '个人')}
+              >
+                <Radio value="企业">企业客户</Radio>
+                <Radio value="个人">个人客户</Radio>
+              </RadioGroup>
+              {customerType && (
+                <div>
+                  <FormLabel required>{customerType === '企业' ? '企业名称' : '客户姓名'}</FormLabel>
+                  <Input
+                    aria-label={customerType === '企业' ? '企业名称' : '客户姓名'}
+                    value={customerNames[customerType]}
+                    maxLength={200}
+                    onChange={(value) => setCustomerNames((names) => ({ ...names, [customerType]: value }))}
+                  />
+                </div>
+              )}
+            </div>
+          )}
 
           {customerMode === 'existing' && (
             <div>

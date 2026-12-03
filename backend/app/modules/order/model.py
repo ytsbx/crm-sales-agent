@@ -9,6 +9,7 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import (
+    CheckConstraint,
     BigInteger,
     Date,
     DateTime,
@@ -139,6 +140,10 @@ class OrderShipmentBatch(Base, IdMixin):
     __tablename__ = "order_shipment_batches"
     __table_args__ = (
         Index("ix_order_shipment_batches_order", "order_id"),
+        CheckConstraint(
+            "company_freight_amount IS NULL OR customer_freight_amount IS NULL",
+            name="ck_shipment_one_freight_payer",
+        ),
         # 第九批 §9.6：同一订单的批次号必须唯一。
         # 应用层已经做了两件事（排批次与实发统一锁订单行；取号看全部批次、
         # 含已取消），这条约束是**兜底**：万一并发还是漏过应用层的锁，
@@ -151,6 +156,8 @@ class OrderShipmentBatch(Base, IdMixin):
     status: Mapped[str] = mapped_column(String(16), default="planned")  # planned/shipped/cancelled
     planned_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     actual_ship_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    company_freight_amount: Mapped[Decimal | None] = mapped_column(Numeric(16, 2), nullable=True)
+    customer_freight_amount: Mapped[Decimal | None] = mapped_column(Numeric(16, 2), nullable=True)
     logistics_company: Mapped[str | None] = mapped_column(String(64), nullable=True)
     tracking_no: Mapped[str | None] = mapped_column(String(64), nullable=True)
     #: 逾期原因：把"第 2 批晚了几天"归因到"因为分批/因为生产/因为客户改期"。

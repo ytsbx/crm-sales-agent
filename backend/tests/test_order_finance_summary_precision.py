@@ -30,7 +30,7 @@ def test_summary_exact_amounts_from_decimal(monkeypatch, text):
         monkeypatch.setattr(service,'allocation_totals',AsyncMock(return_value={1:{'allocated_amount':amount,'unallocated_amount':amount}}))
         result = await service.order_finance_summary(session,1)
         expected = {key:amount for key in ('order_amount','planned_amount','allocated_amount','unallocated_amount','pending_confirm_amount')}
-        expected.update(received_amount=amount*2,unreceived_amount=-amount,unsettled_plan_amount=Decimal(0))
+        expected.update(received_amount=amount*2,unreceived_amount=Decimal(0),overpayment_amount=amount,unsettled_plan_amount=Decimal(0))
         for key,value in expected.items():
             assert result[key+'_exact'] == format(value,'.2f')
             # 批3：数字字段保留 Decimal 原值，与期望逐位相等（不再经 float）

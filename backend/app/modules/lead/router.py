@@ -335,7 +335,7 @@ async def deduplicate_lead(
 
     candidates = await find_duplicate_customers(
         session,
-        company_name=lead.company_name or lead.name,
+        company_name=(lead.company_name or '').strip() or lead.contact_name,
         mobile=lead.mobile,
         owner_ids=await scoped_owner_ids(session, user),
     )
@@ -374,10 +374,15 @@ async def convert_lead(
         await assert_customer_in_scope(session, user, customer)
         await assert_customer_ready_for_business(session, customer, action="转化线索")
     else:
+        name = (payload.customer_name or "").strip()
+        if not name:
+            raise AppError(ErrorCode.REQUIRED_FIELD_MISSING, "请填写客户名称", 422)
+        if payload.customer_type is None:
+            raise AppError(ErrorCode.REQUIRED_FIELD_MISSING, "请选择企业或个人客户", 422)
         customer = Customer(
-            name=lead.company_name or lead.name,
-            short_name=lead.company_name or lead.name,
-            customer_type="企业",
+            name=name,
+            short_name=name if len(name) <= 100 else None,
+            customer_type=payload.customer_type,
             country=lead.country or "中国",
             region=lead.region,
             source=lead.source or "其他渠道",
@@ -426,6 +431,9 @@ async def convert_lead(
             )
         contact_id = contact.id
     elif payload.create_contact and (lead.contact_name or lead.mobile):
+        contact_name = (lead.contact_name or "").strip()
+        if not contact_name:
+            contact_name = customer.name[:64] if customer.customer_type == "个人" else "待补姓名"
         # 建之前先看这个客户下有没有**同号 / 同邮箱**的人，有就复用那一条。
         # 转化预览里查过一次，但预览到提交之间可能又有人录了一遍；提交时不再查，
         # 就会在同一个客户下留下两个"同一个手机号"的联系人。
@@ -441,7 +449,7 @@ async def convert_lead(
             contact = await create_contact_for_customer(
                 session,
                 customer_id=customer.id,
-                name=lead.contact_name or lead.name,
+                name=contact_name,
                 mobile=lead.mobile,
                 email=lead.email,
                 owner_id=None,

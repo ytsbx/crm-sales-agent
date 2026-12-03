@@ -1,7 +1,7 @@
 """销售退货：发货之后的退货登记、主管审核、确认收货与财务退款。
 
 业务口径（2026-11-26 主人按用户提供的售后 OA 表单重新拍板）：
-- 售后申请必须挂订单，业务员登记时填退款金额构成（货款 / 运费 / 改价或其他调整），
+- 售后申请必须挂订单，业务员登记时填退款金额构成（货款 / 改价或其他调整），
   系统只负责合计，不再让业务员只填一个说不清来源的总数；
 - 申请单必须附退款登记表，主管审核通过后进入待确认收到退货；
 - 业务员或主管确认货已退回后，财务才处理退款；
@@ -83,16 +83,16 @@ class SalesReturn(Base, IdMixin, TimestampMixin):
     goods_refund_amount: Mapped[Decimal] = mapped_column(
         Numeric(16, 2), default=0
     )
-    #: 本次退款总额（兼容历史字段，仍等于 goods_refund + freight_refund + adjustment）。
+    #: 本次退款总额（历史记录可能包含旧运费项）。
     settled_goods_amount: Mapped[Decimal | None] = mapped_column(
         Numeric(16, 2), nullable=True
     )
-    #: 运费退款：业务员填，0 表示不退运费。
+    #: 历史运费项，仅用于保留旧单的退款构成。
     freight_refund_amount: Mapped[Decimal] = mapped_column(Numeric(16, 2), default=0)
     #: 改价/其他调整：可正可负，用来解释“为什么和按单价算出来的不一样”。
     adjustment_amount: Mapped[Decimal] = mapped_column(Numeric(16, 2), default=0)
     adjustment_note: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    #: 本次退款总额 = goods_refund_amount + freight_refund_amount + adjustment_amount。
+    #: 新退款总额 = goods_refund_amount + adjustment_amount。
     total_amount: Mapped[Decimal] = mapped_column(Numeric(16, 2), default=0)
 
     #: 打款方式（线下转账/银行转账等）。财务确认退款时填，只按这个渠道退款，不在系统里选抵扣。

@@ -13,12 +13,18 @@ interface CopilotState {
   openWith: (seed?: string) => void
   close: () => void
   clearSeed: () => void
+  discardSessions: (ids: number[]) => void
+  discardedSessions: ReadonlySet<number>
 }
 
 export const useCopilotStore = create<CopilotState>((set) => ({
   open: false,
   seed: null,
+  discardedSessions: new Set(),
   openWith: (seed) => set({ open: true, seed: seed ?? null }),
   close: () => set({ open: false }),
   clearSeed: () => set({ seed: null }),
+  discardSessions: (ids) => set((state) => ({
+    discardedSessions: new Set([...state.discardedSessions, ...ids]),
+  })),
 }))

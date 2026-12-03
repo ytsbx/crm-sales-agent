@@ -12,18 +12,21 @@
 
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from typing import Literal
 
-from sqlalchemy import Select, and_, case, func, or_, select
+from sqlalchemy import Select, and_, case, func, literal, or_, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import AuditLog
 from app.core.draft_visibility import draft_scope, private_draft
 from app.core.data_scope import scoped_owner_ids
 from app.core.deps import CurrentUser
-from app.core.response import paginate
+from app.core.errors import AppError, ErrorCode
+from app.core.response import page_data, paginate
 # 人民币这个字面量全项目只留一处（`core/trade_mode.py`），别在这里再写一遍
 from app.core.trade_mode import CNY
 from app.modules.approval.model import ApprovalInstance
+from app.modules.approval.sample_ship import BUSINESS_TYPE as SAMPLE_SHIP_BUSINESS_TYPE
 from app.modules.customer.model import Customer, CustomerFollower
 from app.modules.customer import service as customer_service
 from app.modules.followup.model import FollowUp
@@ -57,6 +60,9 @@ from app.modules.payment.model import PLAN_STATUS_LABEL as PLAN_LABEL
 from app.modules.payment.model import PaymentRecord, ReceivablePlan
 from app.modules.product.model import Product, Sku
 from app.modules.quote.model import Quote, QuoteItem, QuoteVersion
+from app.modules.returns.model import SalesReturn
+from app.modules.sample import service as sample_service
+from app.modules.sample.model import SampleRequest, SampleShipment
 from app.modules.settings import service as settings_service
 from app.modules.task.model import Task
 from app.modules.user.model import User
@@ -284,6 +290,288 @@ async def stale_customers(
     return {"days": days, "total": total, "items": items, "page": page, "page_size": page_size}
 
 
+def _complete_order_amounts():
+    return and_(
+        SalesOrder.goods_amount.is_not(None),
+        SalesOrder.logistics_amount.is_not(None),
+        SalesOrder.other_charge_amount.is_not(None),
+        SalesOrder.discount_amount.is_not(None),
+        SalesOrder.goods_amount + SalesOrder.logistics_amount
+        + SalesOrder.other_charge_amount + SalesOrder.discount_amount
+        == SalesOrder.total_amount,
+    )
+
+
+def _month_order_terms(month_start: datetime):
+    return SalesOrder.status != "cancelled", SalesOrder.created_at >= month_start
+
+
+def _settled_returns(month_start: datetime):
+    settled_date = func.coalesce(SalesReturn.refunded_at, SalesReturn.settled_at)
+    return (
+        select().select_from(SalesReturn)
+        .join(SalesOrder, SalesOrder.id == SalesReturn.order_id)
+        .where(SalesReturn.status.in_(("settled", "refunded")), settled_date >= month_start)
+    )
+
+
+def _goods_refund_expr():
+    """本月已结算退货里，真正冲减「货款」的那一部分。
+
+    新单直接取 `goods_refund_amount`；2026-11-26 前的老单没有拆货款字段
+    （`application_attachment_file_id` 为空且货款退款为 0），只能从退款总额
+    倒扣已知运费和手工调整。这个口径必须与工作台汇总、明细抽屉共用一份，
+    否则同一个「货款退款」会出现两个数。
+    """
+    return case(
+        (
+            and_(
+                SalesReturn.application_attachment_file_id.is_(None),
+                SalesReturn.goods_refund_amount == 0,
+            ),
+            SalesReturn.total_amount
+            - SalesReturn.freight_refund_amount
+            - SalesReturn.adjustment_amount,
+        ),
+        else_=SalesReturn.goods_refund_amount,
+    )
+
+
+def _monthly_shipments(first_of_month: date):
+    return (
+        select().select_from(OrderShipmentBatch)
+        .join(SalesOrder, SalesOrder.id == OrderShipmentBatch.order_id)
+        .where(
+            OrderShipmentBatch.status == "shipped",
+            OrderShipmentBatch.actual_ship_date >= first_of_month,
+        )
+    )
+
+
+def _unrecorded_shipment_freight():
+    return and_(
+        OrderShipmentBatch.company_freight_amount.is_(None),
+        OrderShipmentBatch.customer_freight_amount.is_(None),
+    )
+
+
+def _unknown_sample_payer(payer):
+    return or_(payer.is_(None), payer.not_in(("company", "customer")))
+
+
+def _sample_freight(month_start: datetime, now: datetime):
+    latest_approved = (
+        select(func.max(ApprovalInstance.id))
+        .where(
+            ApprovalInstance.business_type == SAMPLE_SHIP_BUSINESS_TYPE,
+            ApprovalInstance.business_id == SampleShipment.sample_request_id,
+            ApprovalInstance.status == "approved",
+        )
+        .correlate(SampleShipment)
+        .scalar_subquery()
+    )
+    payer = ApprovalInstance.summary["payer"].as_string()
+    return (
+        select().select_from(SampleShipment)
+        .join(SampleRequest, SampleRequest.id == SampleShipment.sample_request_id)
+        .outerjoin(ApprovalInstance, ApprovalInstance.id == latest_approved)
+        .where(
+            SampleRequest.deleted_at.is_(None),
+            SampleShipment.shipped_at >= month_start,
+            SampleShipment.shipped_at <= now,
+        )
+    ), payer
+
+
+FreightKind = Literal[
+    "order_collected", "order_customer", "order_company", "order_unrecorded",
+    "sample_customer", "sample_company", "sample_unknown",
+    "goods_net", "goods_refunded",
+]
+
+
+async def _dashboard_goods_details(
+    session: AsyncSession, user: CurrentUser, kind: str, page: int, page_size: int
+) -> dict:
+    """本月货款两个数字的来源清单。
+
+    `goods_net` 不是单一业务表上的一个字段，而是
+    「订单货款 + 整单优惠 − 已结算货款退款」三项相加。抽屉里按三项逐笔列，
+    行金额相加必须等于工作台上那个净货款；`goods_refunded` 只列退款这一项。
+
+    订单行按「签单人」走数据范围，与 summary 的 `_sales_owner_col()` 同口径；
+    退货行也 join 订单后按同一列过滤，避免「汇总看得见、明细看不见」。
+    """
+    today = today_business()
+    month_start = business_day_start(today.year, today.month, 1)
+    owners = await scoped_owner_ids(session, user)
+    refund_goods = _goods_refund_expr()
+    settled_date = func.coalesce(SalesReturn.refunded_at, SalesReturn.settled_at)
+
+    refund_amount = refund_goods if kind == "goods_refunded" else -refund_goods
+    refund_rows = (
+        select(
+            settled_date.label("date"),
+            refund_amount.label("amount"),
+            SalesReturn.return_no.label("document"),
+            SalesOrder.order_no.label("part"),
+            SalesOrder.id.label("source_id"),
+            SalesOrder.currency.label("currency"),
+            SalesOrder.owner_id.label("owner_id"),
+            literal("货款退款").label("category"),
+        )
+        .select_from(SalesReturn)
+        .join(SalesOrder, SalesOrder.id == SalesReturn.order_id)
+        .where(
+            SalesReturn.status.in_(("settled", "refunded")),
+            settled_date >= month_start,
+            refund_goods != 0,
+        )
+    )
+
+    parts = [refund_rows]
+    if kind == "goods_net":
+        def order_rows(amount_col, category: str):
+            return (
+                select(
+                    SalesOrder.created_at.label("date"),
+                    amount_col.label("amount"),
+                    SalesOrder.order_no.label("document"),
+                    literal("").label("part"),
+                    SalesOrder.id.label("source_id"),
+                    SalesOrder.currency.label("currency"),
+                    SalesOrder.owner_id.label("owner_id"),
+                    literal(category).label("category"),
+                )
+                .select_from(SalesOrder)
+                .where(
+                    *_month_order_terms(month_start),
+                    # 金额不完整的订单会让 net_goods 变成「待核实」；那种情况下
+                    # 前端也不会给净货款挂入口，这里只列能对账的完整订单。
+                    *_complete_order_amounts(),
+                )
+            )
+
+        parts = [
+            order_rows(SalesOrder.goods_amount, "订单货款").where(SalesOrder.goods_amount != 0),
+            order_rows(SalesOrder.discount_amount, "整单优惠").where(SalesOrder.discount_amount != 0),
+            refund_rows,
+        ]
+
+    if owners is not None:
+        parts = [part.where(_sales_owner_col().in_(owners)) for part in parts]
+
+    combined = union_all(*parts).subquery("goods_detail")
+    total = (
+        await session.execute(select(func.count()).select_from(combined))
+    ).scalar_one()
+    rows = (
+        await session.execute(
+            select(combined)
+            .order_by(
+                combined.c.date.desc(),
+                combined.c.source_id.desc(),
+                combined.c.category,
+            )
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
+    ).mappings()
+    return page_data(
+        [
+            {
+                "date": row["date"].isoformat(),
+                "amount": format(row["amount"], ".2f"),
+                "currency": row["currency"],
+                "document": row["document"],
+                "part": row["part"],
+                "category": row["category"],
+                "href": f"/orders/{row['source_id']}",
+            }
+            for row in rows
+        ],
+        total,
+        page,
+        page_size,
+    )
+
+
+async def dashboard_freight_details(
+    session: AsyncSession, user: CurrentUser, kind: FreightKind, page: int, page_size: int
+) -> dict:
+    today = today_business()
+    first_of_month = today.replace(day=1)
+    month_start = business_day_start(today.year, today.month, 1)
+    if kind.startswith("goods_"):
+        if not user.has("order:view"):
+            raise AppError(ErrorCode.FORBIDDEN, "没有查看货款明细的权限", 403)
+        return await _dashboard_goods_details(session, user, kind, page, page_size)
+    is_sample = kind.startswith("sample_")
+    if not user.has("sample:view" if is_sample else "order:view"):
+        raise AppError(ErrorCode.FORBIDDEN, "没有查看该类运费明细的权限", 403)
+
+    owners = None
+    if is_sample:
+        base, payer = _sample_freight(month_start, datetime.now(UTC))
+        party = kind.removeprefix("sample_")
+        base = base.where(_unknown_sample_payer(payer) if party == "unknown" else payer == party)
+        record_id, date_col = SampleShipment.id, SampleShipment.shipped_at
+        stmt = base.with_only_columns(
+            date_col.label("date"), SampleShipment.shipping_fee.label("amount"),
+            SampleRequest.id.label("source_id"), Customer.name.label("document"),
+            SampleShipment.tracking_no.label("part"),
+        ).outerjoin(Customer, Customer.id == SampleRequest.customer_id)
+        stmt = await sample_service.apply_data_scope(stmt, user, session)
+    else:
+        if kind == "order_collected":
+            amount = SalesOrder.logistics_amount
+            record_id, date_col = SalesOrder.id, SalesOrder.created_at
+            base = select().select_from(SalesOrder).where(
+                *_month_order_terms(month_start), _complete_order_amounts(), amount != 0,
+            )
+        else:
+            base = _monthly_shipments(first_of_month)
+            record_id, date_col = OrderShipmentBatch.id, OrderShipmentBatch.actual_ship_date
+            if kind == "order_unrecorded":
+                amount = OrderShipmentBatch.company_freight_amount
+                base = base.where(_unrecorded_shipment_freight())
+            else:
+                amount = (
+                    OrderShipmentBatch.customer_freight_amount
+                    if kind == "order_customer" else OrderShipmentBatch.company_freight_amount
+                )
+                base = base.where(amount.is_not(None))
+
+        stmt = base.with_only_columns(
+            date_col.label("date"), amount.label("amount"),
+            SalesOrder.id.label("source_id"), SalesOrder.order_no.label("document"),
+            SalesOrder.owner_id, SalesOrder.currency,
+        )
+        if kind != "order_collected":
+            stmt = stmt.add_columns(OrderShipmentBatch.batch_no.label("part"))
+        owners = await scoped_owner_ids(session, user)
+        if owners is not None:
+            stmt = stmt.where(_sales_owner_col().in_(owners))
+
+    total = (await session.execute(select(func.count()).select_from(stmt.subquery()))).scalar_one()
+    rows = (await session.execute(
+        stmt.order_by(date_col.desc(), record_id.desc()).offset((page - 1) * page_size).limit(page_size)
+    )).mappings()
+    items = []
+    for row in rows:
+        # 工作台按原签单人统计，订单详情按现负责人授权。转交后仍可对账，单据受现有权限约束。
+        visible = is_sample or owners is None or row["owner_id"] in owners
+        items.append({
+            "date": row["date"].isoformat(),
+            "amount": None if row["amount"] is None else format(row["amount"], ".2f"),
+            "currency": row.get("currency", CNY),
+            "document": row["document"] if visible else None,
+            "part": row.get("part") if visible else None,
+            "href": f"/{'samples' if is_sample else 'orders'}/{row['source_id']}" if visible else None,
+        })
+    return page_data(items, total, page, page_size)
+
+
 async def dashboard_summary(session: AsyncSession, user: CurrentUser) -> dict:
     now = datetime.now(UTC)
     # "本月"按**业务时区**取（§9.10 复审）：原来用 UTC 月初，北京时间凌晨那 8 小时
@@ -367,15 +655,7 @@ async def dashboard_summary(session: AsyncSession, user: CurrentUser) -> dict:
         )
     ).scalar_one()
 
-    complete_order_amounts = and_(
-        SalesOrder.goods_amount.is_not(None),
-        SalesOrder.logistics_amount.is_not(None),
-        SalesOrder.other_charge_amount.is_not(None),
-        SalesOrder.discount_amount.is_not(None),
-        SalesOrder.goods_amount + SalesOrder.logistics_amount
-        + SalesOrder.other_charge_amount + SalesOrder.discount_amount
-        == SalesOrder.total_amount,
-    )
+    complete_order_amounts = _complete_order_amounts()
     (
         month_won_amount,
         month_order_goods_amount,
@@ -393,15 +673,63 @@ async def dashboard_summary(session: AsyncSession, user: CurrentUser) -> dict:
                     func.coalesce(func.sum(case((complete_order_amounts, SalesOrder.other_charge_amount), else_=0)), 0),
                     func.coalesce(func.sum(case((complete_order_amounts, SalesOrder.discount_amount), else_=0)), 0),
                     func.coalesce(func.sum(case((complete_order_amounts, 0), else_=1)), 0),
-                ).where(
-                    SalesOrder.status != "cancelled", SalesOrder.created_at >= month_start
-                ),
+                ).where(*_month_order_terms(month_start)),
                 user,
                 _sales_owner_col(),
                 session,
             )
         )
     ).one()
+
+    month_sales_and_freight = None
+    if user.has("order:view"):
+        # 新单使用登记的货款退款；旧单没有拆分货款字段，从结算总额扣除已知运费。
+        refund_goods = _goods_refund_expr()
+        refund_query = _settled_returns(month_start).with_only_columns(
+            func.coalesce(func.sum(refund_goods), 0),
+        )
+        unrecorded = _unrecorded_shipment_freight()
+        shipment_query = _monthly_shipments(today.replace(day=1)).with_only_columns(
+            func.sum(case((~unrecorded, func.coalesce(OrderShipmentBatch.company_freight_amount, 0)))),
+            func.sum(case((~unrecorded, func.coalesce(OrderShipmentBatch.customer_freight_amount, 0)))),
+            func.count().filter(unrecorded),
+        )
+        sales_owner = _sales_owner_col()
+        goods_refunded = (
+            await session.execute(await _scope_filter(refund_query, user, sales_owner, session))
+        ).scalar_one()
+        company_freight, customer_freight, unrecorded_shipments = (
+            await session.execute(await _scope_filter(shipment_query, user, sales_owner, session))
+        ).one()
+        net_goods = month_order_goods_amount + month_order_discount_amount - goods_refunded
+        month_sales_and_freight = {
+            "net_goods": None if month_order_unverified_count else format(net_goods, ".2f"),
+            "goods_refunded": format(goods_refunded, ".2f"),
+            "collected_freight": (
+                None if month_order_unverified_count else format(month_order_logistics_amount, ".2f")
+            ),
+            "customer_freight": None if customer_freight is None else format(customer_freight, ".2f"),
+            "company_freight": None if company_freight is None else format(company_freight, ".2f"),
+            "unrecorded_shipments": unrecorded_shipments,
+        }
+
+    month_sample_freight = None
+    if user.has("sample:view"):
+        # 寄出记录提供实发日期与金额，审批提供承担方。每条寄出记录只关联一条通过的审批。
+        freight_base, payer = _sample_freight(month_start, now)
+        freight_query = freight_base.with_only_columns(
+            func.coalesce(func.sum(SampleShipment.shipping_fee).filter(payer == "company"), 0),
+            func.coalesce(func.sum(SampleShipment.shipping_fee).filter(payer == "customer"), 0),
+            func.count().filter(_unknown_sample_payer(payer)),
+        )
+        company, customer, unknown_count = (
+            await session.execute(await sample_service.apply_data_scope(freight_query, user, session))
+        ).one()
+        month_sample_freight = {
+            "company": format(company, ".2f"),
+            "customer": format(customer, ".2f"),
+            "unknown_count": unknown_count,
+        }
 
     # 待回款 = 未结清节点的（应收金额 − 财务已确认回款）
     paid_sub = payment_service.plan_received_totals()
@@ -540,6 +868,8 @@ async def dashboard_summary(session: AsyncSession, user: CurrentUser) -> dict:
         "month_order_other_charge_amount": _f(month_order_other_charge_amount),
         "month_order_discount_amount": _f(month_order_discount_amount),
         "month_order_unverified_count": int(month_order_unverified_count),
+        "month_sales_and_freight": month_sales_and_freight,
+        "month_sample_freight": month_sample_freight,
         "month_received_amount": _f(month_received),
         "month_received_by_arrival_amount": _f(month_received_by_arrival),
         "pending_receivable_amount": _f(pending_receivable),

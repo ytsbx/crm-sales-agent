@@ -27,6 +27,7 @@ import {
   changeStage,
   createItem,
   deleteItem,
+  updateItem,
   getOpportunity,
   listItems,
   listLossReasons,
@@ -56,7 +57,6 @@ import {
   agentOpportunityAnalysis,
   agentProductRecommendation,
   agentQuoteDraft,
-  type AnalysisEnvelope,
 } from '../../shared/api/agent'
 import DetailField from '../common/DetailField'
 import FollowUpModal from '../common/FollowUpModal'
@@ -103,21 +103,14 @@ export default function OpportunityDetailPage() {
   }, [opportunityId])
   const [followupVisible, setFollowupVisible] = useState(false)
 
-  // AI 分析（API §37 专用接口，需 agent:use）
-  const [aiEnvelope, setAiEnvelope] = useState<AnalysisEnvelope | null>(null)
-  // 记一下最近跑的是哪一项：三段各自只在自己的结果区里显示，避免
-  // "点了产品推荐，结果跑到商机分析下面去"这种张冠李戴。
-  const [aiKind, setAiKind] = useState<'analysis' | 'recommend' | 'draft' | null>(null)
   const aiMutation = useMutation({
-    mutationFn: (kind: 'analysis' | 'recommend' | 'draft') => {
-      if (kind === 'analysis') return agentOpportunityAnalysis({ opportunity_id: opportunityId })
-      if (kind === 'recommend')
-        return agentProductRecommendation({ opportunity_id: opportunityId })
-      return agentQuoteDraft({ opportunity_id: opportunityId })
+    mutationFn: ({ kind, id }: { kind: 'analysis' | 'recommend' | 'draft'; id: number }) => {
+      if (kind === 'analysis') return agentOpportunityAnalysis({ opportunity_id: id })
+      if (kind === 'recommend') return agentProductRecommendation({ opportunity_id: id })
+      return agentQuoteDraft({ opportunity_id: id })
     },
-    onSuccess: (data) => setAiEnvelope(data),
-    onError: (error: Error) => Toast.error(error.message),
   })
+  const aiKind = aiMutation.variables?.id === opportunityId ? aiMutation.variables.kind : null
 
   const [stageVisible, setStageVisible] = useState(false)
   const [targetStage, setTargetStage] = useState<number | null>(null)
@@ -128,6 +121,7 @@ export default function OpportunityDetailPage() {
   const [lossRemark, setLossRemark] = useState('')
 
   const [itemVisible, setItemVisible] = useState(false)
+  const [editItem, setEditItem] = useState<OpportunityItem | null>(null)
   const [itemForm, setItemForm] = useState({
     sku_id: null as number | null,
     quantity: '',
@@ -274,13 +268,30 @@ export default function OpportunityDetailPage() {
     onError: (error: Error) => Toast.error(error.message),
   })
 
+  const openItem = (item: OpportunityItem | null = null) => {
+    setEditItem(item)
+    setItemForm({
+      sku_id: item?.sku_id ?? null,
+      quantity: item?.quantity_exact ?? String(item?.quantity ?? ''),
+      target_price: item?.target_price_exact ?? String(item?.target_price ?? ''),
+      specification: item?.specification ?? '',
+      color: item?.color ?? '',
+      package_requirement: item?.package_requirement ?? '',
+      delivery_date: item?.delivery_date ? new Date(item.delivery_date + 'T00:00:00') : null,
+      destination: item?.destination ?? '',
+      remark: item?.remark ?? '',
+    })
+    setItemVisible(true)
+  }
+
   const itemMutation = useMutation({
     mutationFn: () => {
       const targetPrice = parseOptionalDecimal(itemForm.target_price)
       if (Number.isNaN(targetPrice)) throw new Error('客户目标价只能填数字，留空表示暂未确定')
-      return createItem(opportunityId, {
-        sku_id: itemForm.sku_id,
-        quantity: optionalQuantityText(itemForm.quantity) ?? 1,
+      const quantity = optionalQuantityText(itemForm.quantity)
+      if (editItem && quantity === null) throw new Error('请输入需求数量')
+      const values = {
+        quantity: quantity ?? 1,
         target_price: targetPrice,
         specification: itemForm.specification || null,
         color: itemForm.color || null,
@@ -290,22 +301,24 @@ export default function OpportunityDetailPage() {
           : null,
         destination: itemForm.destination || null,
         remark: itemForm.remark || null,
-      })
+      }
+      if (!editItem) return createItem(opportunityId, { ...values, sku_id: itemForm.sku_id })
+
+      const previous = {
+        ...editItem,
+        quantity: editItem.quantity_exact ?? editItem.quantity,
+        target_price: editItem.target_price_exact ?? editItem.target_price,
+      }
+      const updates = Object.fromEntries(
+        (Object.keys(values) as Array<keyof typeof values>).filter((field) =>
+          (previous[field] ?? null) !== values[field],
+        ).map((field) => [field, values[field]]),
+      )
+      return updateItem(editItem.id, updates)
     },
     onSuccess: () => {
-      Toast.success('需求明细已添加')
+      Toast.success(editItem ? '需求明细已保存' : '需求明细已添加')
       setItemVisible(false)
-      setItemForm({
-        sku_id: null,
-        quantity: '',
-        target_price: '',
-        specification: '',
-        color: '',
-        package_requirement: '',
-        delivery_date: null,
-        destination: '',
-        remark: '',
-      })
       refresh()
     },
     onError: (error: Error) => Toast.error(error.message),
@@ -406,12 +419,17 @@ export default function OpportunityDetailPage() {
     { title: '客户要求', dataIndex: 'package_requirement', render: (v: string | null) => v ?? '-' },
     {
       title: '操作',
-      width: 80,
+      width: 112,
       render: (_: unknown, record: OpportunityItem) =>
         canManage ? (
-          <Popconfirm title="删除这条需求？" onConfirm={() => deleteItemMutation.mutate(record.id)}>
-            <button type="button" className="crm-text-action" style={{ color: 'var(--crm-error)' }}>删除</button>
-          </Popconfirm>
+          <span style={{ display: 'inline-flex', gap: 12 }}>
+            <button type="button" className="crm-text-action" onClick={() => openItem(record)}>编辑</button>
+            <Popconfirm title="删除这条需求？"
+              content="删除后从当前需求清单移除，相关报价保留原来的需求记录。"
+              onConfirm={() => deleteItemMutation.mutate(record.id)}>
+              <button type="button" className="crm-text-action" style={{ color: 'var(--crm-error)' }}>删除</button>
+            </Popconfirm>
+          </span>
         ) : (
           '-'
         ),
@@ -427,6 +445,13 @@ export default function OpportunityDetailPage() {
       <div style={{ marginTop: 4, fontSize: 12, color: 'var(--crm-text-3)' }}>{hint}</div>
     </div>
   )
+
+  const listError = (label: string, query: { isError: boolean; isFetching: boolean; refetch: () => unknown }) =>
+    query.isError && (
+      <Banner type="warning" fullMode={false} closeIcon={null} title={`${label}加载失败`}
+        description={<Button size="small" theme="borderless" loading={query.isFetching}
+          onClick={() => void query.refetch()}>重试</Button>} />
+    )
 
   const taskColumns = [
     { title: '任务', dataIndex: 'title' },
@@ -492,7 +517,7 @@ export default function OpportunityDetailPage() {
         nextAction = {
           label: '添加需求商品',
           text: '先记下客户要买什么和数量，新建报价时会带入这些明细。',
-          run: () => { setActiveKey('items'); setItemVisible(true) },
+          run: () => { setActiveKey('items'); openItem() },
         }
       } else if (itemsQuery.data.length > 0 && canStartQuote) {
         nextAction = {
@@ -718,18 +743,19 @@ export default function OpportunityDetailPage() {
                 </div>
                 <div style={{ flex: 1 }} />
                 {canManage && (
-                  <Button type="primary" theme="outline" onClick={() => setItemVisible(true)}>
+                  <Button type="primary" theme="outline" onClick={() => openItem()}>
                     添加需求商品
                   </Button>
                 )}
               </div>
+              {listError('需求商品', itemsQuery)}
               <Table<OpportunityItem>
                 columns={itemColumns}
                 dataSource={itemsQuery.data ?? []}
                 loading={itemsQuery.isLoading}
                 rowKey="id"
                 pagination={false}
-                empty={emptyLine('还没有需求明细', '点右上「添加需求商品」，把品名、规格、数量、目标价记下来；后续核价按条算。')}
+                empty={itemsQuery.isSuccess ? emptyLine('还没有需求明细', '点右上「添加需求商品」，把品名、规格、数量、目标价记下来；后续核价按条算。') : ''}
                 scroll={{ x: '100%' }}
               />
             </>
@@ -753,6 +779,7 @@ export default function OpportunityDetailPage() {
                   onClick={() => setFollowupVisible(true)}
                 >记录跟进</GuardedButton>
               </div>
+              {can('followup:view') && listError('跟进记录', followupsQuery)}
               <Table<FollowUp>
                 columns={[
                   { title: '跟进时间', dataIndex: 'created_at', width: 180, render: (v: string) => formatBeijingTime(v) },
@@ -779,7 +806,7 @@ export default function OpportunityDetailPage() {
                   onPageChange: (nextPage: number) => setFollowupPage(nextPage),
                 } : false}
                 empty={can('followup:view')
-                  ? emptyLine('还没有跟进记录', '每记一条，时间线上就多一个节点。')
+                  ? (followupsQuery.isSuccess ? emptyLine('还没有跟进记录', '每记一条，时间线上就多一个节点。') : '')
                   : '需要「查看跟进」权限才能查看已有记录。'}
               />
             </>
@@ -798,6 +825,7 @@ export default function OpportunityDetailPage() {
                   onClick={() => setTaskVisible(true)}
                 >新建任务</GuardedButton>
               </div>
+              {can('task:view') && listError('任务', tasksQuery)}
               <Table<Task>
                 columns={taskColumns}
                 dataSource={can('task:view') ? tasksQuery.data?.items ?? [] : []}
@@ -811,7 +839,7 @@ export default function OpportunityDetailPage() {
                   onPageChange: (nextPage: number) => setTaskPage(nextPage),
                 } : false}
                 empty={can('task:view')
-                  ? emptyLine('还没有任务', '建好的任务会同时出现在「销售任务」里，那边能批量完成和交接。')
+                  ? (tasksQuery.isSuccess ? emptyLine('还没有任务', '建好的任务会同时出现在「销售任务」里，那边能批量完成和交接。') : '')
                   : '需要「查看任务」权限才能查看已有任务。'}
               />
             </>
@@ -851,16 +879,13 @@ export default function OpportunityDetailPage() {
               theme="borderless"
               style={{ marginLeft: 'auto' }}
               loading={aiMutation.isPending && aiKind === 'analysis'}
-              onClick={() => {
-                setAiKind('analysis')
-                aiMutation.mutate('analysis')
-              }}
+              onClick={() => aiMutation.mutate({ kind: 'analysis', id: opportunityId })}
             >
               运行
             </Button>
           </div>
           <div className="card-sub-desc">这单卡在哪个阶段、停了多久、有没有丢单的风险</div>
-          {aiKind === 'analysis' && <AgentInsight envelope={aiEnvelope} empty="正在分析…" />}
+          {aiKind === 'analysis' && <AgentInsight envelope={aiMutation.data ?? null} empty={aiMutation.isError ? "加载失败，请再次点击按钮重试。" : "正在分析…"} />}
 
           <div className="card-sub-divider" />
 
@@ -875,16 +900,13 @@ export default function OpportunityDetailPage() {
               theme="borderless"
               style={{ marginLeft: 'auto' }}
               loading={aiMutation.isPending && aiKind === 'recommend'}
-              onClick={() => {
-                setAiKind('recommend')
-                aiMutation.mutate('recommend')
-              }}
+              onClick={() => aiMutation.mutate({ kind: 'recommend', id: opportunityId })}
             >
               运行
             </Button>
           </div>
           <div className="card-sub-desc">按这家客户过去成交过什么，给这次该推的产品</div>
-          {aiKind === 'recommend' && <AgentInsight envelope={aiEnvelope} empty="正在推荐…" />}
+          {aiKind === 'recommend' && <AgentInsight envelope={aiMutation.data ?? null} empty={aiMutation.isError ? "加载失败，请再次点击按钮重试。" : "正在推荐…"} />}
 
           <div className="card-sub-divider" />
 
@@ -899,16 +921,13 @@ export default function OpportunityDetailPage() {
               theme="borderless"
               style={{ marginLeft: 'auto' }}
               loading={aiMutation.isPending && aiKind === 'draft'}
-              onClick={() => {
-                setAiKind('draft')
-                aiMutation.mutate('draft')
-              }}
+              onClick={() => aiMutation.mutate({ kind: 'draft', id: opportunityId })}
             >
               获取建议
             </Button>
           </div>
           <div className="card-sub-desc">根据需求商品提供建议，创建报价时可参考。</div>
-          {aiKind === 'draft' && <AgentInsight envelope={aiEnvelope} empty="正在获取报价建议…" />}
+          {aiKind === 'draft' && <AgentInsight envelope={aiMutation.data ?? null} empty={aiMutation.isError ? "加载失败，请再次点击按钮重试。" : "正在获取报价建议…"} />}
         </SectionCard>
       )}
 
@@ -1064,10 +1083,10 @@ export default function OpportunityDetailPage() {
       </Modal>
 
       <Modal
-        title="添加需求商品"
+        title={editItem ? '编辑需求商品' : '添加需求商品'}
         visible={itemVisible}
         width={680}
-        onCancel={() => setItemVisible(false)}
+        onCancel={() => { if (!itemMutation.isPending) setItemVisible(false) }}
         onOk={() => {
           if (!itemForm.sku_id) {
             Toast.warning('请选择 SKU')
@@ -1076,10 +1095,17 @@ export default function OpportunityDetailPage() {
           itemMutation.mutate()
         }}
         confirmLoading={itemMutation.isPending}
-        okText="添加"
+        okText={editItem ? '保存' : '添加'}
       >
         <div style={{ display: 'grid', gap: 12 }}>
-          <div>
+          {editItem ? (
+            <div>
+              <FormLabel>需求商品</FormLabel>
+              <strong>{editItem.sku_name || editItem.sku_code || '未命名产品'}</strong>
+              {editItem.sku_name && editItem.sku_code && <span> · {editItem.sku_code}</span>}
+              <p className="workflow-guide">编辑后的需求用于后续报价。需要换商品时，移除这条需求后添加正确的商品。</p>
+            </div>
+          ) : <div>
             <FormLabel required>SKU</FormLabel>
             <RecordSearchSelect
               key={`opportunity-sku-${itemVisible}`}
@@ -1098,7 +1124,7 @@ export default function OpportunityDetailPage() {
                 })
               }}
             />
-          </div>
+          </div>}
           <div style={{ display: 'flex', gap: 12 }}>
             <div style={{ flex: 1 }}>
               <div style={{ marginBottom: 4 }}>数量</div>

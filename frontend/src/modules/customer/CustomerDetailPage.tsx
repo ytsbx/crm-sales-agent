@@ -53,7 +53,7 @@ import HelpTip from '../../shared/components/HelpTip'
 import SectionCard from '../../shared/components/SectionCard'
 import ContractDocsPanel from '../../shared/components/ContractDocsPanel'
 import AgentInsight from '../../shared/components/AgentInsight'
-import { agentCustomerSummary, agentFollowupSuggestion, type AnalysisEnvelope } from '../../shared/api/agent'
+import { agentCustomerSummary, agentFollowupSuggestion } from '../../shared/api/agent'
 import FollowUpModal from '../common/FollowUpModal'
 import FollowUpAttachmentsButton from '../common/FollowUpAttachmentsButton'
 import Timeline from '../common/Timeline'
@@ -64,7 +64,7 @@ import BlockedHint from '../../shared/components/BlockedHint'
 import GuardedButton from '../../shared/components/GuardedButton'
 // 金额一律带**实际币种**（第九批 §9.9）：这几张表原来都写死 `¥`，
 // 同一客户同时有 CNY / USD 订单时，旁边那张表显示的就是错的。
-import { formatMoney } from '../../shared/components/money'
+import { formatMoney, formatUnitPrice } from '../../shared/components/money'
 import EmptyState from '../../shared/components/EmptyState'
 import PageLoading from '../../shared/components/PageLoading'
 
@@ -264,7 +264,11 @@ export default function CustomerDetailPage() {
       void queryClient.invalidateQueries({ queryKey: ['contacts', customerId] })
       void queryClient.invalidateQueries({ queryKey: ['customer', customerId] })
     },
-    onError: (error: Error) => Toast.error(error.message),
+    onError: (error: Error) => {
+      void queryClient.invalidateQueries({ queryKey: ['contacts', customerId] })
+      void queryClient.invalidateQueries({ queryKey: ['customer', customerId] })
+      Toast.error(error.message)
+    },
   })
 
   /**
@@ -320,20 +324,14 @@ export default function CustomerDetailPage() {
     onError: (error: Error) => Toast.error(error.message),
   })
 
-  // AI 分析（API §37 专用接口，需 agent:use）：概览页可一键运行
-  const [aiEnvelope, setAiEnvelope] = useState<AnalysisEnvelope | null>(null)
   const aiMutation = useMutation({
-    mutationFn: (kind: 'summary' | 'followup') =>
+    mutationFn: ({ kind, id }: { kind: 'summary' | 'followup'; id: number }) =>
       kind === 'summary'
-        ? agentCustomerSummary({ customer_id: customerId })
-        : agentFollowupSuggestion({ customer_id: customerId }),
-    onSuccess: (data) => setAiEnvelope(data),
-    onError: (error: Error) => Toast.error(error.message),
+        ? agentCustomerSummary({ customer_id: id })
+        : agentFollowupSuggestion({ customer_id: id }),
   })
-  // 两个按钮共用一个 mutation，但 loading 不能共用：否则点「客户总结」时
-  // 旁边的「跟进建议」也跟着转，看起来像两个请求都发出去了。这里只让
-  // 当前点击的那个按钮转；另一个置灰，避免同时发两份分析。
-  const aiPendingKind = aiMutation.isPending ? aiMutation.variables : null
+  const aiMatchesCustomer = aiMutation.variables?.id === customerId
+  const aiPendingKind = aiMatchesCustomer && aiMutation.isPending ? aiMutation.variables?.kind : null
 
   const invalidateCustomer = () => {
     void queryClient.invalidateQueries({ queryKey: ['customer', customerId] })
@@ -724,6 +722,9 @@ export default function CustomerDetailPage() {
                 onClick={() => {
                   setEditForm({
                     name: customer.name,
+                    customer_type: customer.customer_type === '企业' || customer.customer_type === '个人'
+                      ? customer.customer_type
+                      : undefined,
                     short_name: customer.short_name ?? '',
                     region: customer.region ?? '',
                     address: customer.address ?? '',
@@ -1006,7 +1007,7 @@ export default function CustomerDetailPage() {
                       以前四块全是灰底，主人说"全是蓝白，太单调"。颜色只落在左边缘
                       一条细线 + 极淡底，不铺满整块（那种"彩色块"上一版被否过）。 */}
                   {([
-                    { key: 'contacts', label: '联系人', value: (contactsQuery.data ?? []).length, tone: 'tone-primary' },
+                    { key: 'contacts', label: '联系人', value: contactsQuery.data?.length, tone: 'tone-primary' },
                     { key: 'opportunities', label: '商机', value: opportunitiesQuery.data?.total, tone: 'tone-secondary' },
                     { key: 'quotes', label: '报价', value: quotesQuery.data?.total, tone: 'tone-caution' },
                     { key: 'orders', label: '订单', value: ordersQuery.data?.total, tone: 'tone-success' },
@@ -1099,7 +1100,14 @@ export default function CustomerDetailPage() {
                   tableLayout="fixed"
                   /* 邮箱列没有固定宽 —— fixed 布局下它拿剩下的空间，长邮箱这里截断。 */
 
-                  empty="这家客户还没有登记联系人（加的是对方公司的人）"
+                  empty={contactsQuery.isError ? (
+                    <div role="alert">
+                      联系人加载失败。
+                      <Button size="small" theme="borderless" loading={contactsQuery.isFetching} onClick={() => void contactsQuery.refetch()}>
+                        重试
+                      </Button>
+                    </div>
+                  ) : '这家客户还没有登记联系人（加的是对方公司的人）'}
                   // 行上带出联系人 id：UI 取证脚本要能**精确定位某一行**去点
                   // 编辑/删除（按"第一条"或按姓名找会误伤别人的数据，实测踩过）
                   onRow={(row) => ({ 'data-contact-id': String((row as Contact).id) })}
@@ -1455,8 +1463,8 @@ export default function CustomerDetailPage() {
                 type="tertiary"
                 theme="borderless"
                 loading={aiPendingKind === 'summary'}
-                disabled={aiMutation.isPending && aiPendingKind !== 'summary'}
-                onClick={() => aiMutation.mutate('summary')}
+                disabled={Boolean(aiPendingKind && aiPendingKind !== 'summary')}
+                onClick={() => aiMutation.mutate({ kind: 'summary', id: customerId })}
               >
                 客户总结
               </Button>
@@ -1468,8 +1476,8 @@ export default function CustomerDetailPage() {
                 type="tertiary"
                 theme="borderless"
                 loading={aiPendingKind === 'followup'}
-                disabled={aiMutation.isPending && aiPendingKind !== 'followup'}
-                onClick={() => aiMutation.mutate('followup')}
+                disabled={Boolean(aiPendingKind && aiPendingKind !== 'followup')}
+                onClick={() => aiMutation.mutate({ kind: 'followup', id: customerId })}
               >
                 跟进建议
               </Button>
@@ -1477,8 +1485,10 @@ export default function CustomerDetailPage() {
           }
         >
           <AgentInsight
-            envelope={aiEnvelope}
-            empty="点右上角按钮运行：客户总结汇总商机、报价、订单与回款全貌；跟进建议按规则给出下一步动作"
+            envelope={aiMatchesCustomer ? aiMutation.data ?? null : null}
+            empty={aiPendingKind ? '正在分析…' : aiMatchesCustomer && aiMutation.isError
+              ? '加载失败，请再次点击按钮重试。'
+              : '点右上角按钮运行：客户总结汇总商机、报价、订单与回款全貌；跟进建议按规则给出下一步动作'}
           />
         </SectionCard>
       )}
@@ -1492,10 +1502,12 @@ export default function CustomerDetailPage() {
         }
         visible={contactModal}
         onCancel={() => {
+          if (contactMutation.isPending) return
           setContactModal(false)
           setContactEditing(null)
         }}
         onOk={() => {
+          if (contactMutation.isPending) return
           if (!contactForm.name?.trim()) {
             Toast.warning('联系人姓名必填')
             return
@@ -1694,7 +1706,22 @@ export default function CustomerDetailPage() {
       >
         <div style={{ display: 'grid', gap: 12 }}>
           <div>
-            <FormLabel required>客户名称</FormLabel>
+            <FormLabel>客户类型</FormLabel>
+            <Select
+              aria-label="客户类型"
+              value={editForm.customer_type}
+              placeholder="选择客户类型"
+              optionList={[{ value: '企业', label: '企业客户' }, { value: '个人', label: '个人客户' }]}
+              onChange={(value) => {
+                if (value === '企业' || value === '个人') {
+                  setEditForm((current) => ({ ...current, customer_type: value }))
+                }
+              }}
+              style={{ width: '100%' }}
+            />
+          </div>
+          <div>
+            <FormLabel required>{editForm.customer_type === '个人' ? '客户姓名' : editForm.customer_type === '企业' ? '企业名称' : '客户名称'}</FormLabel>
             <Input value={editForm.name} onChange={(v) => setEditForm({ ...editForm, name: v })} />
           </div>
           <div style={{ display: 'flex', gap: 12 }}>
@@ -1987,6 +2014,22 @@ export default function CustomerDetailPage() {
                         >
                           {conflict.detail}
                         </div>
+                        {conflict.key === 'customer_price' && conflict.items.length > 0 && (
+                          <div style={{ display: 'grid', gap: 6, marginBottom: 8 }}>
+                            {conflict.items.map((item) => (
+                              <div key={`${item.source_rule_id}:${item.target_rule_id}`} style={{ padding: '8px 10px', borderRadius: 6, background: 'var(--crm-bg-2)', fontSize: 12 }}>
+                                <strong>{String(item.sku_label ?? '商品资料缺失')}</strong>
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '4px 12px', marginTop: 4 }}>
+                                  <span>来源档案 · {String(item.source_range)} · {formatUnitPrice(String(item.source_price))}</span>
+                                  <span>保留档案 · {String(item.target_range)} · {formatUnitPrice(String(item.target_price))}</span>
+                                </div>
+                              </div>
+                            ))}
+                            {conflict.items.length < conflict.count && (
+                              <span>已列出前 {conflict.items.length} 对，共 {conflict.count} 对。所选处理方式适用于全部冲突。</span>
+                            )}
+                          </div>
+                        )}
                         {conflict.options.length > 0 && <Select
                           value={mergeResolutions[conflict.key]}
                           placeholder="请选择处理方式"

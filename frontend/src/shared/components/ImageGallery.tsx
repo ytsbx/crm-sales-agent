@@ -76,8 +76,8 @@ export default function ImageGallery({
   const [uploading, setUploading] = useState(false)
   //: 大图查看：{ 列表里的下标 }，null = 关闭。用下标而不是对象，方便左右翻。
   const [viewerIndex, setViewerIndex] = useState<number | null>(null)
-  const [viewerUrl, setViewerUrl] = useState<string | null>(null)
-  const [viewerLoading, setViewerLoading] = useState(false)
+  const [viewerResult, setViewerResult] = useState<{ fileId: number; url: string | null } | null>(null)
+  const [viewerRetry, setViewerRetry] = useState(0)
 
   const query = useQuery({
     queryKey: ['business-files', businessType, businessId],
@@ -87,16 +87,21 @@ export default function ImageGallery({
 
   const images = useMemo(() => (query.data ?? []).filter(isImage), [query.data])
   const imagesKey = useMemo(() => images.map((r) => r.id).join(','), [images])
+  const viewerTarget = viewerIndex === null ? undefined : images[viewerIndex]
+  const viewerFileId = viewerTarget?.id
+  const viewerPreview = viewerResult?.fileId === viewerFileId ? viewerResult : null
+
+  const openPreview = (index: number | null) => {
+    setViewerResult(null)
+    setViewerIndex(index)
+  }
 
   const refresh = useCallback(() => {
-    // 本组件自己的单条查询
-    void queryClient.invalidateQueries({ queryKey: ['business-files', businessType, businessId] })
-    // ⚠️ **还要失效批量查询**（2026-10-10 修）。
-    //    SKU 列表的缩略图走 `listBusinessFilesBatch`，它的 key 是
-    //    `['sku-images', "7,8"]` —— 与上面的 `['business-files','sku',7]` **完全不同的键**，
-    //    不失效它就会出现"传完图不刷新、要手动刷浏览器"（实测症状）。
-    //    这里按前缀失效，把当前业务类型下所有批量查询一起刷掉。
-    void queryClient.invalidateQueries({ queryKey: ['sku-images'] })
+    // 图库明细、SKU 列表的批量缩略图使用独立缓存。
+    return Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['business-files', businessType, businessId] }),
+      queryClient.invalidateQueries({ queryKey: ['sku-images'] }),
+    ])
   }, [queryClient, businessType, businessId])
 
   // 整批取缩略图。用 `cancelled` 挡住"取到一半列表变了"时把旧 url 写回去。
@@ -139,36 +144,24 @@ export default function ImageGallery({
 
   // 大图同样走 blob；切换/关闭时释放上一张
   useEffect(() => {
-    if (viewerIndex === null) {
-      setViewerUrl((old) => {
-        if (old) window.URL.revokeObjectURL(old)
-        return null
-      })
-      return
-    }
-    const target = images[viewerIndex]
-    if (!target) return
+    if (viewerFileId === undefined) return
     let cancelled = false
-    setViewerLoading(true)
+    let previewUrl: string | undefined
     void (async () => {
       try {
-        const { blob } = await fetchFilePreview(target.id)
+        const { blob } = await fetchFilePreview(viewerFileId)
         if (cancelled) return
-        const url = window.URL.createObjectURL(blob)
-        setViewerUrl((old) => {
-          if (old) window.URL.revokeObjectURL(old)
-          return url
-        })
-      } catch (error) {
-        Toast.error(error instanceof Error ? error.message : '图片加载失败')
-      } finally {
-        if (!cancelled) setViewerLoading(false)
+        previewUrl = window.URL.createObjectURL(blob)
+        setViewerResult({ fileId: viewerFileId, url: previewUrl })
+      } catch {
+        if (!cancelled) setViewerResult({ fileId: viewerFileId, url: null })
       }
     })()
     return () => {
       cancelled = true
+      if (previewUrl) window.URL.revokeObjectURL(previewUrl)
     }
-  }, [viewerIndex, images])
+  }, [viewerFileId, viewerRetry])
 
   const removeMutation = useMutation({
     mutationFn: (fileId: number) => deleteFile(fileId),
@@ -195,22 +188,31 @@ export default function ImageGallery({
       return
     }
     setUploading(true)
+    let uploaded = 0
     try {
       for (const file of list) {
         await uploadFile(file, { businessType, businessId })
+        uploaded += 1
       }
-      Toast.success(`已上传 ${list.length} 张图片`)
-      await refresh()
+      Toast.success(`已上传 ${uploaded} 张图片`)
     } catch (error) {
-      Toast.error(error instanceof Error ? error.message : '上传失败')
+      if (uploaded > 0) {
+        Toast.warning(`已上传 ${uploaded} 张，${list.length - uploaded} 张未确认。请核对列表后再补传。`)
+      } else {
+        Toast.error(error instanceof Error ? error.message : '上传失败')
+      }
     } finally {
-      setUploading(false)
+      try {
+        await refresh()
+      } finally {
+        setUploading(false)
+      }
     }
   }
 
   const step = (delta: number) => {
     if (viewerIndex === null || images.length === 0) return
-    setViewerIndex((viewerIndex + delta + images.length) % images.length)
+    openPreview((viewerIndex + delta + images.length) % images.length)
   }
 
   return (
@@ -254,7 +256,14 @@ export default function ImageGallery({
         )}
       </div>
 
-      {query.isLoading ? (
+      {query.isError && (
+        <div role="alert">
+          图片加载失败。
+          <Button size="small" theme="borderless" loading={query.isFetching}
+            onClick={() => void query.refetch()}>重试</Button>
+        </div>
+      )}
+      {query.isError && images.length === 0 ? null : query.isLoading ? (
         <div style={{ padding: 24, textAlign: 'center' }}>
           <Spin />
         </div>
@@ -288,9 +297,9 @@ export default function ImageGallery({
                 role="button"
                 tabIndex={0}
                 title={`${row.file_name}（${humanSize(row.size)}）`}
-                onClick={() => setViewerIndex(index)}
+                onClick={() => openPreview(index)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') setViewerIndex(index)
+                  if (e.key === 'Enter' || e.key === ' ') openPreview(index)
                 }}
                 style={{
                   height: 132,
@@ -360,12 +369,12 @@ export default function ImageGallery({
 
       <Modal
         title={
-          viewerIndex !== null && images[viewerIndex]
-            ? `${images[viewerIndex].file_name}（${viewerIndex + 1}/${images.length}）`
+          viewerTarget && viewerIndex !== null
+            ? `${viewerTarget.file_name}（${viewerIndex + 1}/${images.length}）`
             : '产品图片'
         }
-        visible={viewerIndex !== null}
-        onCancel={() => setViewerIndex(null)}
+        visible={Boolean(viewerTarget)}
+        onCancel={() => openPreview(null)}
         footer={
           images.length > 1 ? (
             <div style={{ display: 'flex', justifyContent: 'center', gap: 8 }}>
@@ -378,14 +387,21 @@ export default function ImageGallery({
         bodyStyle={{ padding: 12 }}
       >
         <div style={{ minHeight: 200, textAlign: 'center' }}>
-          {viewerLoading && <Spin />}
-          {viewerUrl && !viewerLoading && (
+          {viewerTarget && (viewerPreview === null ? <Spin /> : viewerPreview.url ? (
             <img
-              src={viewerUrl}
-              alt="产品图片"
+              src={viewerPreview.url}
+              alt={viewerTarget.file_name}
               style={{ maxWidth: '100%', maxHeight: '68vh', borderRadius: 4 }}
             />
-          )}
+          ) : (
+            <div role="alert">
+              图片加载失败。
+              <Button size="small" theme="borderless" onClick={() => {
+                setViewerResult(null)
+                setViewerRetry((retry) => retry + 1)
+              }}>重试</Button>
+            </div>
+          ))}
         </div>
       </Modal>
     </div>

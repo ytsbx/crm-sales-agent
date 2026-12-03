@@ -5,7 +5,7 @@ import { Checkbox, Input, Modal, TextArea, Toast } from '@douyinfe/semi-ui'
 import { createOrderDraft, getOrderDraftSource } from '../../shared/api/order'
 import { createSampleFromSource, getSampleSource, type SampleSourceRef } from '../../shared/api/sample'
 import { formatQuantityText } from '../../shared/number-input'
-import { newRequestKey } from '../../shared/api/requestKey'
+import { hasPendingCreate } from '../../shared/api/create-with-retry'
 import BlockedHint, { useBlockedNotify } from '../../shared/components/BlockedHint'
 import UserSearchSelect from '../../shared/components/UserSearchSelect'
 
@@ -34,8 +34,10 @@ export default function SampleFromSourceModal({ source, onClose, mode = 'sample'
   const client = useQueryClient()
   const [drafts, setDrafts] = useState<Record<number, Draft>>({})
   const [ownerId, setOwnerId] = useState<number | undefined>(undefined)
-  // 初始化时生成一次；重试时仍在事件处理器里换新键，避免渲染阶段读写 ref。
-  const requestKey = useRef(newRequestKey())
+  const sourceScope = source.quote_version_id === undefined
+    ? 'inquiry:' + source.inquiry_id : 'quote:' + source.quote_version_id
+  const attemptUrl = mode === 'order' ? '/order-drafts' : '/samples/from-source'
+  const hasPendingAttempt = () => hasPendingCreate(attemptUrl, sourceScope)
   const sending = useRef(false)
   const query = useQuery({ queryKey: ['source-preview', mode, source], queryFn: () => mode === 'order' ? getOrderDraftSource(source) : getSampleSource(source), retry: false, refetchOnWindowFocus: false })
   useEffect(() => {
@@ -44,7 +46,10 @@ export default function SampleFromSourceModal({ source, onClose, mode = 'sample'
     }])))
   }, [query.data, mode])
   const mutation = useMutation<{ id: number }, Error, void>({
-    mutationFn: () => (mode === 'order' ? createOrderDraft : createSampleFromSource)({ ...source, owner_id: ownerId, ...(mode === 'sample' ? { use_dingtalk: true } : {}), request_key: requestKey.current,
+    mutationFn: () => (mode === 'order' ? createOrderDraft : createSampleFromSource)(hasPendingAttempt() ? null : {
+      ...source,
+      owner_id: ownerId,
+      ...(mode === 'sample' ? { use_dingtalk: true } : {}),
       items: (query.data?.items ?? []).filter(row => drafts[row.source_item_id]?.selected).map(row => {
         const draft = drafts[row.source_item_id]
         return { source_item_id: row.source_item_id, quantity: draft.quantity,
@@ -53,7 +58,7 @@ export default function SampleFromSourceModal({ source, onClose, mode = 'sample'
           ...(draft.remark !== (row.remark ?? '') ? { remark: draft.remark } : {}),
         }
       }),
-    }),
+    }, sourceScope),
     onSuccess: row => {
       void client.invalidateQueries({ queryKey: [mode === 'order' ? 'order-drafts' : 'samples'] })
       void client.invalidateQueries({ queryKey: ['opportunity-records'] })
@@ -63,9 +68,9 @@ export default function SampleFromSourceModal({ source, onClose, mode = 'sample'
     onError: error => Toast.error((error as Error).message),
     onSettled: () => { sending.current = false },
   })
+  const recovering = hasPendingAttempt()
   function change(id: number, patch: Partial<Draft>) {
-    if (sending.current) return
-    requestKey.current = newRequestKey()
+    if (sending.current || hasPendingAttempt()) return
     setDrafts(old => ({ ...old, [id]: { ...old[id], ...patch } }))
   }
   const rows = query.data?.items ?? []
@@ -128,17 +133,24 @@ export default function SampleFromSourceModal({ source, onClose, mode = 'sample'
   // footer 在 portal 里，外面包一层收不到点击，硬做要改 footer 结构（风险大、收益小），
   // 而「点那段说明有反应」已经实打实成立（浏览器实测见证据目录）。
   const notifyBlocked = useBlockedNotify(blockedReasons, actionText)
-  const okBlocked = !query.data || blockedReasons.length > 0
+  const okBlocked = !recovering && (!query.data || blockedReasons.length > 0)
   return <Modal visible title={mode === 'order' ? '准备订单' : '从来源申请打样'} width={680} confirmLoading={mutation.isPending}
-    okText={actionText}
+    okText={recovering ? '核对上一次提交' : actionText}
     okButtonProps={{ disabled: okBlocked }}
     cancelButtonProps={{ disabled: mutation.isPending }} maskClosable={!mutation.isPending}
     onCancel={() => { if (!sending.current) onClose() }} onOk={() => {
-      if (!sending.current && blockedReasons.length === 0 && query.data) { sending.current = true; mutation.mutate() }
+      if (sending.current || (!hasPendingAttempt() && (!query.data || blockedReasons.length > 0))) return
+      sending.current = true
+      mutation.mutate()
     }}>
-    {query.isPending && <p>读取来源资料中…</p>}
-    {query.error && <p role="alert">{query.error.message}</p>}
-    {query.data && <>
+    {recovering && (
+      <p role="status" className="blocked-hint">
+        上一次提交的结果还未确认。核对时会用原来的内容找回已保存的记录，打开后可继续修改。
+      </p>
+    )}
+    {!recovering && query.isPending && <p>读取来源资料中…</p>}
+    {!recovering && query.error && <p role="alert">{query.error.message}</p>}
+    {!recovering && query.data && <>
       <p>来源：{query.data.source.no} V{query.data.source.version}{query.data.source.is_historical ? '（历史版本）' : ''} · 客户：{query.data.customer_name}</p>
       <p>{mode === 'order' ? '保存后可继续核对订单资料。客户确认报价后，再转为正式订单。' : '原采购数量保留不变；本次样品数量默认 1 件，可单独修改。草稿与历史版本均可使用。'}</p>
       <div style={{ marginBottom: 8 }}>

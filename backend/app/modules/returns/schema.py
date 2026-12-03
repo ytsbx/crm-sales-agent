@@ -2,13 +2,25 @@
 
 from datetime import date
 from decimal import Decimal
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
+
+from app.core.idempotency import MAX_KEY_LENGTH
 
 RETURN_REASON_CODES = Literal[
     "customer_rejected", "quality_issue", "wrong_item", "other"
 ]
+
+
+def _reject_freight_refund(value: Decimal) -> Decimal:
+    if value != 0:
+        raise ValueError("订单运费由原承担方支付，售后仅处理货款和价款调整")
+    # 保留旧客户端传 0 的兼容性及创建请求指纹。
+    return value
+
+
+LegacyFreightInput = Annotated[Decimal, AfterValidator(_reject_freight_refund)]
 
 
 class ReturnItemInput(BaseModel):
@@ -20,6 +32,7 @@ class ReturnItemInput(BaseModel):
 class ReturnCreate(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
+    request_key: str | None = Field(default=None, max_length=MAX_KEY_LENGTH)
     reason_code: RETURN_REASON_CODES = "other"
     #: 至少 2 个字：售后申请要进客户时间线和审计，不能只写一个“退”。
     reason: str = Field(min_length=2, max_length=255)
@@ -27,7 +40,7 @@ class ReturnCreate(BaseModel):
     goods_refund_amount: Decimal | None = Field(
         default=None, ge=0, max_digits=16, decimal_places=2
     )
-    freight_refund_amount: Decimal = Field(
+    freight_refund_amount: LegacyFreightInput = Field(
         default=0, ge=0, max_digits=16, decimal_places=2
     )
     #: 改价/其他调整，可正可负；合计后总额必须大于 0。
@@ -57,19 +70,15 @@ class ReturnCreate(BaseModel):
 
     @model_validator(mode="after")
     def _amount_breakdown(self):
-        # 老调用只传 refund_amount：把它当总额，货款 = 总额 - 运费 - 调整。
+        # 老调用只传 refund_amount：把它当总额，货款 = 总额 - 调整。
         if self.goods_refund_amount is None:
             if self.refund_amount is None:
                 raise ValueError("请填写货款退款金额")
-            goods = self.refund_amount - self.freight_refund_amount - self.adjustment_amount
+            goods = self.refund_amount - self.adjustment_amount
             if goods < 0:
-                raise ValueError("货款退款金额不能小于 0，请检查运费/调整金额")
+                raise ValueError("货款退款金额不能小于 0，请检查调整金额")
             self.goods_refund_amount = goods
-        total = (
-            self.goods_refund_amount
-            + self.freight_refund_amount
-            + self.adjustment_amount
-        )
+        total = self.goods_refund_amount + self.adjustment_amount
         if total <= 0:
             raise ValueError("退款总额必须大于 0")
         # 兼容字段：统一写成系统合计后的总额，后面 service 只认这个数。
@@ -100,7 +109,7 @@ class ReturnAmountRevision(BaseModel):
     goods_refund_amount: Decimal = Field(
         ge=0, max_digits=16, decimal_places=2
     )
-    freight_refund_amount: Decimal = Field(
+    freight_refund_amount: LegacyFreightInput = Field(
         default=0, ge=0, max_digits=16, decimal_places=2
     )
     adjustment_amount: Decimal = Field(
@@ -111,11 +120,7 @@ class ReturnAmountRevision(BaseModel):
 
     @model_validator(mode="after")
     def _total_must_be_positive(self):
-        total = (
-            self.goods_refund_amount
-            + self.freight_refund_amount
-            + self.adjustment_amount
-        )
+        total = self.goods_refund_amount + self.adjustment_amount
         if total <= 0:
             raise ValueError("退款总额必须大于 0")
         return self
@@ -145,6 +150,8 @@ class ReturnSettle(BaseModel):
     #: 财务实际打款的收款账户：户名/开户行/账号。
     receiving_account: str | None = Field(default=None, min_length=2, max_length=128)
     note: str | None = Field(default=None, max_length=255)
+    expected_offset: Decimal | None = Field(default=None, ge=0, decimal_places=2)
+    expected_cash: Decimal | None = Field(default=None, ge=0, decimal_places=2)
 
 
 class ReturnReceiveConfirm(BaseModel):

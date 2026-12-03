@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import idempotency
 from app.core.audit import write_audit
 from app.core.data_scope import scoped_owner_ids
 from app.core.database import get_db
@@ -20,7 +21,7 @@ from app.modules.customer import stage, tags as tag_svc
 from app.modules.customer.model import Contact, Customer
 from app.modules.customer.schema import (
     ContactBindCustomer,
-    ContactCreate,
+    ContactForCustomerCreate,
     ContactStandaloneCreate,
     ContactUpdate,
     CustomerCreate,
@@ -135,8 +136,6 @@ async def create_customer(
     同键同内容回放第一次的结果、同键不同内容报冲突、同键并发只允许一个成功。
     没带键就照旧创建，但响应里会说明**这次没有幂等保护**。
     """
-    from app.core import idempotency
-
     data = payload.model_dump()
     await settings_service.ensure_dictionary_value(
         session, type="customer_level", code=data.get("level"), field_label="客户等级"
@@ -1012,19 +1011,34 @@ async def list_contacts(
 @router.post("/customers/{customer_id}/contacts")
 async def create_contact(
     customer_id: int,
-    payload: ContactCreate,
+    payload: ContactForCustomerCreate,
     request: Request,
     user: CurrentUser = Depends(require_permission("customer:update")),
     session: AsyncSession = Depends(get_db),
 ):
     customer = await svc.get_visible_customer(session, user, customer_id)
+    data = payload.model_dump(exclude={"request_key"})
+    request_key = idempotency.request_key_from(request, payload.request_key)
+    reservation = None
+    if request_key:
+        reservation = await idempotency.reserve(
+            session, user_id=user.id, action="contact:create",
+            request_key=request_key, payload={"customer_id": customer_id, **data}, result_type="contact",
+        )
+        if reservation.should_replay:
+            # 联系方式按本次权限脱敏，回放记录只存联系人编号。
+            contact = await svc.get_contact_or_404(session, reservation.replay_payload["id"])
+            if contact.customer_id != customer_id:
+                raise AppError(ErrorCode.NOT_FOUND, "联系人已移出该客户", 404)
+            return ok(await svc.serialize_contact_masked(session, user, contact), "联系人已创建，已返回原记录")
+
     if payload.is_primary:
         # **先腾位再插**：占主位必须排在任何写入之前，否则这次 INSERT 自己就会
         # 撞上那条部分唯一索引（第十批 10.4）。腾位 = 锁客户行 + 取消同客户
         # 其它主联系人的标记。
         await take_primary_slot(session, customer.id)
     contact = Contact(
-        **payload.model_dump(),
+        **data,
         customer_id=customer.id,
         owner_id=None,
         source="手工录入",
@@ -1042,6 +1056,8 @@ async def create_contact(
         after=svc.serialize_contact(contact),
         ip=client_ip(request),
     )
+    if reservation is not None:
+        await idempotency.complete(session, reservation, result_payload={"id": contact.id}, result_id=contact.id)
     await session.commit()
     return ok(await svc.serialize_contact_masked(session, user, contact), "联系人已创建")
 

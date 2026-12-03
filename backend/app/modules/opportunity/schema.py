@@ -8,6 +8,7 @@ from app.modules.order.schema import ReceivablePlanIn
 
 
 class OpportunityCreate(CreateModel):
+    request_key: str | None = Field(default=None, max_length=128)
     customer_id: int
     title: str = Field(min_length=1, max_length=200)
     primary_contact_id: int | None = None
@@ -84,6 +85,7 @@ class OpportunityConfirmWin(BaseModel):
 
 
 class OpportunityItemCreate(CreateModel):
+    request_key: str | None = Field(default=None, max_length=128)
     sku_id: int
     # 数值的取值范围与小数位要**跟库列对齐**（第 12.5 条那半句）：数量是
     # `Numeric(16,3)`、目标价是 `Numeric(16,4)`，写法照抄订单明细

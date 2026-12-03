@@ -188,6 +188,11 @@ class PaymentAction(BaseModel):
     comment: str | None = None
 
 
+class PaymentConfirm(PaymentAction):
+    overpayment_amount: Decimal | None = Field(default=None, gt=0, decimal_places=2)
+    overpayment_reason: str | None = Field(default=None, max_length=255)
+
+
 class PaymentVoidRequest(BaseModel):
     """财务作废已确认回款。
 

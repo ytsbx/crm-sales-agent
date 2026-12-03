@@ -58,7 +58,9 @@ def serialize_order(
     # 之前只减已付，退货结算把 800 抵掉后订单详情仍显示 800，页面就像“永远悬浮”。
     # 取消是终态：应收计划已随单作废，不再按这个公式算。
     offset = return_offset_amount or Decimal(0)
-    unreceived = Decimal(0) if order.status == "cancelled" else total - received - offset
+    balance = Decimal(0) if order.status == "cancelled" else total - received - offset
+    unreceived = max(balance, Decimal("0.00"))
+    overpayment = max(Decimal("0.00"), -balance)
     return {
         "id": order.id,
         "order_no": order.order_no,
@@ -95,6 +97,8 @@ def serialize_order(
         # 继续按 `总额 - 已收` 算会让已取消订单在详情/列表里显示"还要收 17 万"。
         "unreceived_amount_exact": str(unreceived),
         "unreceived_amount": _f(unreceived),
+        "overpayment_amount": _f(overpayment),
+        "overpayment_amount_exact": str(overpayment),
         "currency": order.currency,
         "status": order.status,
         "status_label": ORDER_STATUS_LABEL.get(order.status, order.status),
@@ -904,6 +908,14 @@ async def order_shipments(session: AsyncSession, order: SalesOrder) -> dict:
             "actual_ship_date": batch.actual_ship_date,
             "logistics_company": batch.logistics_company,
             "tracking_no": batch.tracking_no,
+            "company_freight_amount": (
+                format(batch.company_freight_amount, ".2f")
+                if batch.company_freight_amount is not None else None
+            ),
+            "customer_freight_amount": (
+                format(batch.customer_freight_amount, ".2f")
+                if batch.customer_freight_amount is not None else None
+            ),
             "deviation_days": deviation_days,
             #: 已发且晚于计划 = 真的晚；未发且已过期 = 已经拖了几天
             "late": bool(deviation_days is not None and deviation_days > 0),
@@ -1257,6 +1269,8 @@ async def ship_shipment_batch(
     batch.actual_ship_date = ship_date
     batch.logistics_company = payload.logistics_company
     batch.tracking_no = payload.tracking_no
+    batch.company_freight_amount = payload.company_freight_amount
+    batch.customer_freight_amount = payload.customer_freight_amount
     # 逾期原因是"归因"，不是装饰：晚发了就把为什么晚记在这一批上，
     # 否则事后只能看到"晚了 5 天"，说不出是不是因为分批
     if payload.overdue_reason:

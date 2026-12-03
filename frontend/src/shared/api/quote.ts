@@ -1,4 +1,5 @@
 import { api } from './client'
+import { createWithRetry } from './create-with-retry'
 import type { PageResult } from '../types'
 
 export interface Quote {
@@ -70,7 +71,7 @@ export interface QuoteAmountSummary {
   discount_amount_exact?: string
   net_charge_amount_exact?: string
   goods_amount: number
-  /** 运费（代收代付）：向客户收取的金额，同时也是公司付给承运商的金额 */
+  /** 客户承担运费：报价中向客户收取的金额 */
   logistics_amount: number
   other_charge_amount: number
   charge_amount: number
@@ -139,6 +140,7 @@ export interface QuoteChargeRow {
    * 空输入与"明确是零运费"必须分得开，正式发送要求后者。
    */
   logistics_confirmed_at?: string | null
+  freight_payer?: string
 }
 
 export interface ApprovalRecordRow {
@@ -317,14 +319,10 @@ export function createQuote(payload: {
   /** 负责人：不填 = 当前用户自己 */
   owner_id?: number
   valid_until?: string
-  /**
-   * 请求幂等键（第八批 8.15）：同一份表单的多次提交必须带**同一把**键，
-   * 弱网重试才不会建出两条报价。键由调用方在"打开表单时"生成并持有，
-   * 成功后清空；不要在这里现生成 —— 那样每次重试都是新键，等于没有幂等。
-   */
-  request_key?: string
 }) {
-  return api.post<WithMasterWarnings<{ quote_id: number; version_id: number; warnings?: string[] }>>('/quotes', payload)
+  return createWithRetry<WithMasterWarnings<{ quote_id: number; version_id: number; warnings?: string[] }>>(
+    '/quotes', payload, payload.opportunity_id ?? payload.customer_id,
+  )
 }
 
 export function deleteQuote(quoteId: number) {
@@ -428,9 +426,11 @@ export function refreshPrices(versionId: number) {
  * 后端因此要求 `confirm=true`；不带会返回 42206 并给出「点了会怎样」的说明
  * （由 `ConfirmRequiredModal` 展示给用户确认）。
  */
-export function createQuoteVersion(quoteId: number, confirm = false) {
+export function createQuoteVersion(quoteId: number, confirm = false, requestKey?: string) {
   return api.post<QuoteVersion>(
     `/quotes/${quoteId}/versions${confirm ? '?confirm=true' : ''}`,
+    undefined,
+    requestKey ? { headers: { 'X-Request-Key': requestKey } } : undefined,
   )
 }
 
@@ -505,7 +505,7 @@ export function deleteQuoteCharge(chargeId: number) {
 }
 
 export function submitApproval(versionId: number, reason?: string) {
-  return api.post<{ approval_required: boolean; approval_id: number | null }>(
+  return api.post<{ approval_required: boolean; approval_id: number | null; version: QuoteVersion }>(
     `/quote-versions/${versionId}/submit-approval`,
     { reason },
   )

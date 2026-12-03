@@ -231,7 +231,9 @@ def serialize_item(item: OpportunityItem, sku: Sku | None = None) -> dict:
         "specification": item.specification or (sku.specification if sku else None),
         "color": item.color or (sku.color if sku else None),
         "quantity": _number(item.quantity),
+        "quantity_exact": format(item.quantity, "f"),
         "target_price": _number(item.target_price),
+        "target_price_exact": format(item.target_price, "f") if item.target_price is not None else None,
         "currency": item.currency,
         "package_requirement": item.package_requirement,
         "delivery_date": item.delivery_date,
@@ -486,16 +488,20 @@ async def get_item_or_404(session: AsyncSession, item_id: int) -> OpportunityIte
     return item
 
 
+async def quoted_item_ids(session: AsyncSession, item_ids: list[int]) -> set[int]:
+    from app.modules.quote.model import QuoteItem
+
+    return set((await session.execute(
+        select(QuoteItem.opportunity_item_id).where(
+            QuoteItem.opportunity_item_id.in_(item_ids)
+        ).distinct()
+    )).scalars().all())
+
+
 async def remove_items(session: AsyncSession, items: list[OpportunityItem]) -> None:
     if not items:
         return
-    from app.modules.quote.model import QuoteItem
-
-    linked = set((await session.execute(
-        select(QuoteItem.opportunity_item_id).where(
-            QuoteItem.opportunity_item_id.in_([item.id for item in items])
-        ).distinct()
-    )).scalars().all())
+    linked = await quoted_item_ids(session, [item.id for item in items])
     archived_at = datetime.now(UTC)
     for item in items:
         if item.id in linked:

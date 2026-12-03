@@ -197,6 +197,45 @@ async def get_session_detail(
     )
 
 
+async def _clear_session_contents(session: AsyncSession, session_ids: list[int]) -> None:
+    await session.execute(delete(AgentMessage).where(AgentMessage.session_id.in_(session_ids)))
+    await session.execute(delete(AgentAction).where(
+        AgentAction.session_id.in_(session_ids),
+        AgentAction.status.in_(("proposed", *runtime.PENDING_ACTION_STATUSES, "expired")),
+    ))
+    await session.execute(delete(AgentExecution).where(AgentExecution.session_id.in_(session_ids)))
+    await session.execute(update(AgentSession).where(AgentSession.id.in_(session_ids)).values(
+        deleted_at=datetime.now(UTC),
+        title="已删除的会话",
+        context_type=None,
+        context_id=None,
+    ))
+
+
+@router.delete("/agent/sessions")
+async def clear_sessions(
+    request: Request,
+    user: CurrentUser = Depends(require_permission("agent:use")),
+    session: AsyncSession = Depends(get_db),
+):
+    ids = list((await session.scalars(
+        select(AgentSession.id)
+        .where(AgentSession.user_id == user.id, AgentSession.deleted_at.is_(None))
+        .order_by(AgentSession.id)
+        .with_for_update()
+    )).all())
+    if ids:
+        # 分批限制 SQL 参数数量，整批共用一个事务。
+        for start in range(0, len(ids), 1000):
+            await _clear_session_contents(session, ids[start:start + 1000])
+        await write_audit(
+            session, operator_id=user.id, source="AGENT", action="delete",
+            business_type="agent_session", after={"deleted_count": len(ids)}, ip=client_ip(request),
+        )
+        await session.commit()
+    return ok({"deleted_ids": ids}, "会话已清空")
+
+
 @router.delete("/agent/sessions/{session_id}")
 async def delete_session(
     session_id: int,
@@ -204,18 +243,8 @@ async def delete_session(
     user: CurrentUser = Depends(require_permission("agent:use")),
     session: AsyncSession = Depends(get_db),
 ):
-    row = await runtime.get_active_session(session, session_id, user.id, for_update=True)
-    await session.execute(delete(AgentMessage).where(AgentMessage.session_id == session_id))
-    await session.execute(delete(AgentAction).where(
-        AgentAction.session_id == session_id,
-        AgentAction.status.in_(("proposed", *runtime.PENDING_ACTION_STATUSES, "expired")),
-    ))
-    # B16-05：会话删除连执行记录一起清，与消息同口径；下面查询再滤软删会话兜历史行
-    await session.execute(delete(AgentExecution).where(AgentExecution.session_id == session_id))
-    row.deleted_at = datetime.now(UTC)
-    row.title = "已删除的会话"
-    row.context_type = None
-    row.context_id = None
+    await runtime.get_active_session(session, session_id, user.id, for_update=True)
+    await _clear_session_contents(session, [session_id])
     await write_audit(
         session,
         operator_id=user.id,
@@ -833,6 +862,10 @@ async def pricing_analysis(
         sku_id=payload.sku_id,
         quantity=payload.quantity,
         customer_id=payload.customer_id,
+        quoted_price=payload.quoted_price,
+        logistics_cost=payload.logistics_cost,
+        target_margin=payload.target_margin,
+        target_profit_amount=payload.target_profit_amount,
     )
     return ok(await _with_commentary("pricing-analysis", result))
 

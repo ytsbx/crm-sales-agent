@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "projectId": "01a20606-72ea-7667-9773-e8887f1032f9",
+  "workspaceRef": "6b536adc-dd21-428d-9195-7afca661d600",
+  "automaticRecall": {
+    "connectionId": "6444af87-1e5d-4759-a37d-b995ea15ae88",
+    "bindingRevision": 1
+  },
+  "mcp": {
+    "connectionId": "7b24f8eb-e311-4e98-829f-8e6092d8e906",
+    "bindingRevision": 1
+  },
+  "automaticCapture": {
+    "connectionId": "27d95acf-179d-48c3-b0fd-cbfb0bc4b4af",
+    "bindingRevision": 1
+  }
+}

@@ -134,7 +134,7 @@ export default function OpportunityListPage() {
      有一条带值就照常显示 —— 不删信息，只删"一排空位"。
      （2026-11-19 巡检） */
   const rows = (query.data?.items ?? []) as Opportunity[]
-  const hasAmountCol = rows.some((r) => Boolean(r.expected_amount) || Boolean(r.item_count))
+  const hasAmountCol = rows.some((r) => r.expected_amount != null || Boolean(r.item_count))
   const hasCloseCol = rows.some((r) => Boolean(r.expected_close_date) || Boolean(r.risk_level))
 
   const columns = [
@@ -203,7 +203,7 @@ export default function OpportunityListPage() {
       width: compact ? 120 : 260,
       className: 'cell-money',
       render: (_: unknown, record: Opportunity) => {
-        const amount = record.expected_amount
+        const amount = record.expected_amount != null
           ? formatMoney(toTwoDecimals(record.expected_amount_exact ?? record.expected_amount), 'CNY')
           : null
         const items = record.item_count ? `${record.item_count} 条需求` : null

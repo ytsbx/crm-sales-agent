@@ -51,7 +51,17 @@ def draft_creator(model):
         handover_owner = model.source_context["handover_owner_id"].as_integer()
         return case((handover_owner == model.owner_id, model.owner_id),
                     else_=func.coalesce(model.created_by, model.owner_id))
-    if model.__tablename__ in {"quotes", "order_drafts", "biz_docs"}:
+    if model.__tablename__ == "quotes":
+        from app.modules.quote.model import QuoteVersion
+
+        current_creator = (
+            select(QuoteVersion.created_by)
+            .where(QuoteVersion.id == model.current_version_id, QuoteVersion.quote_id == model.id)
+            .correlate(model)
+            .scalar_subquery()
+        )
+        return func.coalesce(current_creator, model.created_by, model.owner_id)
+    if model.__tablename__ in {"order_drafts", "biz_docs"}:
         return func.coalesce(model.created_by, model.owner_id)
     return model.created_by
 
