@@ -1620,6 +1620,9 @@ try {
   assert.ok(await evaluate(`document.body.innerText.includes('9,999,999,999,999.999')`))
   const setValue=async (selector,value,type='HTMLInputElement')=>evaluate(`{const e=${selector};Object.getOwnPropertyDescriptor(${type}.prototype,'value').set.call(e,${JSON.stringify(value)});e.dispatchEvent(new Event('input',{bubbles:true}))}`)
   const saveDraft=`Array.from(document.querySelectorAll('button')).find(b=>b.innerText.trim()==='保存草稿'&&!b.disabled)`
+  // 保存请求发出去到回填表单之间有一段窗口；不等它结束就改下一笔，
+  // 响应回来会把新值冲回旧值，表现为保存按钮一直灰着（草稿没有改动）。
+  const settleDraftSave=async()=>{await sleep(150);await waitFor(`!document.querySelector('.semi-button-loading')`);await sleep(200)}
   // 「改完值站得住」才继续：保存的响应回填表单（setRows）可能落在下一笔编辑之后，
   // 把新值冲回旧值、第二笔按旧值提交（2026-11-16 两层偶发红的真根因）。
   // Semi 按钮的 loading 在 DOM 上毫无痕迹（类名被注释），区分不了「提交中」和「干净」，
@@ -1639,19 +1642,23 @@ try {
   // 断言请求体前先等记录落地，读到的才不是上一笔的旧值
   for(let i=0;draftPrecisionBodies.length<1 && i<30;i++)await sleep(100)
   assert.equal(draftPrecisionBodies.length,1)
+  await settleDraftSave()
   assert.equal(draftPrecisionBodies[0].items[0].quantity,'9999999999999.999')
   assert.equal(draftPrecisionBodies[0].items[0].unit_price,'0.0001')
   await setStable(qty,'0.001');await setStable(price,'999999999999.9999')
   await waitFor(saveDraft);await sleep(250);await evaluate(`${saveDraft}.click()`)
   for(let i=0;draftPrecisionBodies.length<2 && i<30;i++)await sleep(100)
   assert.equal(draftPrecisionBodies.at(-1).items[0].quantity,'0.001')
+  await settleDraftSave()
   assert.equal(draftPrecisionBodies.at(-1).items[0].unit_price,'999999999999.9999')
   await setStable(price,'');await waitFor(saveDraft);await sleep(250);await evaluate(`${saveDraft}.click()`)
   for(let i=0;draftPrecisionBodies.length<3 && i<30;i++)await sleep(100)
   assert.equal(draftPrecisionBodies.at(-1).items[0].unit_price,null)
+  await settleDraftSave()
   await setStable(price,'0');await waitFor(saveDraft);await sleep(250);await evaluate(`${saveDraft}.click()`)
   for(let i=0;draftPrecisionBodies.length<4 && i<30;i++)await sleep(100)
   assert.equal(draftPrecisionBodies.at(-1).items[0].unit_price,'0')
+  await settleDraftSave()
   assert.equal(draftPrecisionBodies.length,4)
   console.log('PASS order draft note-only save and edits preserve exact quantity/price; blank and zero distinct; no numeric steppers')
   }
