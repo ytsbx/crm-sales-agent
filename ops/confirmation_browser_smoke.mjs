@@ -777,6 +777,11 @@ try {
   await send('Page.navigate',{url:`http://127.0.0.1:${port}/wecom`})
   await waitFor(`document.body.innerText.includes('先同步企微成员')`)
   assert.deepEqual(wecomRequests, [], 'the next-step hint must not start a sync')
+  // 企业组是默认视图；本节验证的是逐条关联的确认守卫，先切回逐条处理。
+  const contactModeButton=`Array.from(document.querySelectorAll('button')).find(b=>b.innerText.trim()==='逐条处理')`
+  await waitFor(contactModeButton)
+  await evaluate(`${contactModeButton}.click()`)
+  await waitFor(`document.body.innerText.includes('隔离企微联系人')`)
   const syncMenuButton=`Array.from(document.querySelectorAll('button')).find(b=>b.innerText.trim().startsWith('更新企微数据') && !b.disabled)`
   const chooseWecomSync=async label=>{
     const before=wecomRequests.length
