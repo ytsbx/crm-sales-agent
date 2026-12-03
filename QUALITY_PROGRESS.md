@@ -8481,3 +8481,13 @@
 - 典型位置：用户管理「绑定天初 OA」「天初 OA 已绑定」「按天初 OA 对齐部门」「绑定天初 OA 人员」；合同、打样、询价、登录的报错与提示；审计「天初 OA 人员编号」「按天初 OA 同步员工部门」「设置天初 OA 人员绑定」。
 - 验证：`tsc -b` 在按本次提交内容检出的临时 worktree 里只报 HEAD 既有的 `WorkbenchPage` 未完成类型错误，无本次新增错误；`tests/test_native_oa_account_binding.py`、`tests/test_dingtalk_departments.py` 通过；界面截图 `docs/screenshots/20261203-用户管理-天初OA文案.png`。
 - 补记：`docs/` 与 `QUALITY_PROGRESS.md` 旧条目已一并改称「天初 OA」，部门对照文档更名为 `天初OA部门对照-20261123.md`。
+
+## 2026-12-03 企微备注：本人可见、共享开关、客户中心展示
+
+- 口径（主人确认）：企微备注是员工私产，默认只有备注人自己可见；只有本人在 CRM 勾「共享」后，同一客户的其他跟进人才看得到，管理员不例外。**联系人姓名始终是企微昵称，备注不参与改名**（`.`、`y`、`1` 这类原样保留）。
+- 数据：`wecom_follow_relationships` 新增 `remark_shared`（默认 false）。同步只覆盖 `remark` 内容，不覆盖共享意愿。迁移 `20261203_wecom_remark_share.py`；生产库已直接 `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`（alembic 多 head，未整体升级）。
+- 接口：`GET /contacts/{id}/wecom` 之前把所有人的 remark 原样返回（等于绕过私密性），现按「本人或已共享」过滤，并回 `mine/shared/owner_name/has_remark`；客户详情联系人列表新增 `wecom_remarks`；新增 `PATCH /contacts/{id}/wecom/remark-sharing`，只允许改自己那条跟进关系。
+- 前端：客户详情「联系人」表新增「企微备注」列。本人备注显示文字 + 「共享」勾选；他人共享的备注显示文字 + 「某某 共享」标签。没有备注显示 `-`。
+- 同步更新：`_apply_follow_snapshot` 每轮覆盖 `remark`；企微 `edit_external_contact` 回调会重拉该客户，员工在企微改备注后客户中心随下一轮同步更新。企微侧无「共享给同事」API，CRM 的共享开关只在 CRM 内生效，不回写企微。
+- 验证：生产环境用刘帅帅/刘涛两个账号实测——刘涛看不到刘帅帅的备注；刘帅帅本人可见；勾共享后刘涛看到「刘帅帅 共享」；取消后恢复隐藏。截图 `docs/screenshots/20261203-客户-企微备注-本人.png`、`...-同事共享.png`。`tsc -b` 与生产前端构建通过。
+- 边界：管理员目前看不到任何未共享备注；管理员是否需要「只看有无备注」的统计视图，未实现，等主人定。
