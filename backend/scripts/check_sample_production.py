@@ -182,7 +182,7 @@ async def main():
     check('未批准登记制作被拒', status, 422)
 
     print('=== 3. 客户收到 ≠ 客户接受 ===')
-    # 审批结果走直插（approve 已收口到同序 OA，bdd6efc9）；顺序守卫照旧断言
+    # 审批结果走直插（approve 已收口到天初 OA，bdd6efc9）；顺序守卫照旧断言
     async with SessionLocal() as s:
         await force_sample_review(s, sample_id, 'approved')
     status, res = call('POST', f'/samples/{sample_id}/made', token=token, body={})

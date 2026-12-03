@@ -179,7 +179,7 @@ export function uploadContractDocument(payload: {
   return api.post<ContractDocument>('/contract-documents', { ...payload, source_type: 'customer_drafted' })
 }
 
-/** 上传合同弹窗用：同序合同模板字段定义（不需要合同 id）。 */
+/** 上传合同弹窗用：天初 OA 合同模板字段定义（不需要合同 id）。 */
 export interface ContractOaField {
   id: string; label: string; type: string; required?: boolean; locked?: boolean; readonly?: boolean
   options?: string[]; multiline?: boolean; help_text?: string; presentation?: string

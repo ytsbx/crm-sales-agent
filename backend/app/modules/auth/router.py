@@ -155,20 +155,20 @@ async def oa_exchange(
     try:
         identity = await oa_client.exchange_sso_ticket(payload.ticket)
     except oa_client.OaNotConfigured as exc:
-        raise AppError(ErrorCode.EXTERNAL_ERROR, "同序 OA 对接尚未配置", 503) from exc
+        raise AppError(ErrorCode.EXTERNAL_ERROR, "天初 OA 对接尚未配置", 503) from exc
     except oa_client.OaUnknownOutcome as exc:
-        raise AppError(ErrorCode.EXTERNAL_ERROR, "同序 OA 暂未响应，请稍后重试", 502) from exc
+        raise AppError(ErrorCode.EXTERNAL_ERROR, "天初 OA 暂未响应，请稍后重试", 502) from exc
     except oa_client.OaError as exc:
-        raise AppError(ErrorCode.UNAUTHORIZED, "同序登录票据无效或已过期，请重新打开", 401) from exc
+        raise AppError(ErrorCode.UNAUTHORIZED, "天初 OA 登录票据无效或已过期，请重新打开", 401) from exc
 
     oa_user_id = str(identity.get("oa_user_id") or "")
     if not oa_user_id:
-        raise AppError(ErrorCode.UNAUTHORIZED, "同序登录票据无效", 401)
+        raise AppError(ErrorCode.UNAUTHORIZED, "天初 OA 登录票据无效", 401)
     user = (await session.execute(
         select(User).where(User.oa_user_id == oa_user_id)
     )).scalar_one_or_none()
     if user is None:
-        raise AppError(ErrorCode.FORBIDDEN, "当前同序人员还没有绑定 CRM 账号，请联系管理员绑定", 403)
+        raise AppError(ErrorCode.FORBIDDEN, "当前天初 OA 人员还没有绑定 CRM 账号，请联系管理员绑定", 403)
     if user.status != "active":
         raise AppError(ErrorCode.FORBIDDEN, "账号已停用", 403)
 

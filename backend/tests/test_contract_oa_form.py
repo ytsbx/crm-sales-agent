@@ -71,13 +71,13 @@ def test_complete_contract_payload_keeps_identity_and_extra_fields(monkeypatch):
     monkeypatch.setattr(form, 'active_template', AsyncMock(return_value={
         'fields': [{'id':'contract_sign_mode','type':'choice'}, {'id':'contract_sign_note','type':'text'},
                    {'id':'applicant_name','type':'text'}, {'id':'department','type':'text'}],
-        'applicant': {'department_name': '同序销售部'},
+        'applicant': {'department_name': '天初 OA 销售部'},
     }))
     payload = asyncio.run(form.service._build_payload(session,doc,user,'ref',our_company='我方',counterparty_name='对方',
         extra_fields={'contract_sign_mode':'电子签署','contract_sign_note':'核对签署要求'}))
     assert payload['fields']['applicant_name']=='提报同事'
-    # 归属部门取同序申请人资料：CRM 这边 department_id 为空也不影响。
-    assert payload['fields']['department']=='同序销售部'
+    # 归属部门取天初 OA 申请人资料：CRM 这边 department_id 为空也不影响。
+    assert payload['fields']['department']=='天初 OA 销售部'
     assert payload['fields']['contract_sign_mode']=='电子签署'
     assert payload['fields']['contract_sign_note']=='核对签署要求'
     assert payload['fields']['contract_files']==['oa-file']

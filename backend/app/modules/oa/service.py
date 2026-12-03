@@ -161,14 +161,14 @@ async def find_receipt_for_adoption(row: OaInstance, instance_id: str | None) ->
     try:
         instance = str(UUID((instance_id or "").strip()))
     except ValueError as exc:
-        raise AppError(ErrorCode.PARAM_ERROR, "请填写同序 OA 审批编号", 422) from exc
+        raise AppError(ErrorCode.PARAM_ERROR, "请填写天初 OA 审批编号", 422) from exc
     try:
         summary = await client.get_approval(instance)
     except client.OaError as exc:
-        raise AppError(ErrorCode.EXTERNAL_ERROR, "暂时无法核对同序 OA 审批，请稍后重试", 502) from exc
+        raise AppError(ErrorCode.EXTERNAL_ERROR, "暂时无法核对天初 OA 审批，请稍后重试", 502) from exc
     if (not isinstance(summary, dict) or summary.get("external_ref") != row.idempotency_key
             or str(summary.get("id")) != instance):
-        raise AppError(ErrorCode.PARAM_ERROR, "该同序 OA 审批与这轮发起记录不匹配", 422)
+        raise AppError(ErrorCode.PARAM_ERROR, "该天初 OA 审批与这轮发起记录不匹配", 422)
     return summary
 
 
@@ -356,7 +356,7 @@ async def _build_payload(
     applicant = (template or {}).get("applicant") or {}
     fields: dict = {
         "applicant_name": applicant.get("name") or user.name,
-        # 归属部门以同序申请人资料为准，CRM 部门表缺项时不再把空值发过去。
+        # 归属部门以天初 OA 申请人资料为准，CRM 部门表缺项时不再把空值发过去。
         "department": applicant.get("department_name") or await _department_name(session, user),
         "contract_name": doc.title,
         # 合同编号：手动模式用经办人填的（没填用 CRM 编号）；规则模式由 OA 按规则生成，不回传编号
@@ -429,11 +429,11 @@ async def start_contract_approval(
 
     if not client.configured():
         raise AppError(ErrorCode.PARAM_ERROR, "还没配置自研 OA 对接，请联系管理员", 422)
-    # 回表读取当前账号保存的同序身份。
+    # 回表读取当前账号保存的天初 OA 身份。
     user = await session.get(User, current_user.id)
     identity = client.applicant_identity(user)
     if not identity:
-        raise AppError(ErrorCode.PARAM_ERROR, "请联系管理员为当前账号绑定同序人员后再提交", 422)
+        raise AppError(ErrorCode.PARAM_ERROR, "请联系管理员为当前账号绑定天初 OA 人员后再提交", 422)
     _template_config()
 
     latest = await latest_contract_row(session, doc.id, for_update=True)
@@ -584,7 +584,7 @@ async def withdraw_self_oa_row(session: AsyncSession, row: OaInstance, note: str
     async def send(instance_id):
         summary = await client.withdraw_approval(instance_id, note)
         if not isinstance(summary, dict) or _map_status(summary.get("status")) != "withdrawn":
-            raise client.OaUnknownOutcome("同序 OA 未确认撤回")
+            raise client.OaUnknownOutcome("天初 OA 未确认撤回")
         return summary
 
     current, summary = await withdraw_oa_without_locks(session, row, send, reload_business=reload_business)

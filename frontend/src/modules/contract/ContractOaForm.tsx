@@ -62,7 +62,7 @@ export default function ContractOaForm({ docId, values, onChange, onBusy, onMiss
   useEffect(() => { onBusy(query.isPending || query.isError || uploading) }, [query.isPending, query.isError, uploading, onBusy])
   const missing = query.data && missingContractOaField(query.data.fields, { ...query.data.defaults, ...values })
   useEffect(() => { onMissing(missing?.label ?? '') }, [missing?.label, onMissing])
-  if (query.isPending) return <div>正在读取同序合同表单…</div>
+  if (query.isPending) return <div>正在读取天初 OA 合同表单…</div>
   if (query.isError) return <div role="alert">{query.error.message}</div>
   return <ContractOaFields data={query.data} docId={docId} values={values} onChange={onChange} onUploadBusy={setUploading}
     templateLayout={query.data.fields.some(field => field.id === 'our_parties')} />
@@ -131,7 +131,7 @@ export function ContractOaFields({ data, docId, values, onChange, onUploadBusy, 
               onClick={() => set(field.id, [...value, { name: '', contact: '' }])}>＋ 添加{field.label}</Button>
           </div>}
         </div>
-          : field.locked || field.readonly ? <Input readOnly value={display(value)} placeholder={field.type === 'serial' ? '提交后由同序自动生成' : '系统自动带入'} />
+          : field.locked || field.readonly ? <Input readOnly value={display(value)} placeholder={field.type === 'serial' ? '提交后由天初 OA 自动生成' : '系统自动带入'} />
           : field.type === 'attachment' ? <div>
               <input type="file" multiple disabled={uploading} onChange={async event => {
                 const files = Array.from(event.target.files ?? [])

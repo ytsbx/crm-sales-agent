@@ -1,4 +1,4 @@
-"""本机一次性PG：提醒与取消同序加锁，不在生产执行，不发送外部消息。"""
+"""本机一次性PG：提醒与取消天初 OA 加锁，不在生产执行，不发送外部消息。"""
 import os
 from urllib.parse import urlparse
 

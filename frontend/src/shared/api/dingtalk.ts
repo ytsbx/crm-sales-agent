@@ -1,9 +1,9 @@
 /**
- * 同序 OA 询价审批（文档 §11.3 :152 / 场景11）。
+ * 天初 OA 询价审批（文档 §11.3 :152 / 场景11）。
  *
  * 口径：**发起审批会通知到审批人**（真人），所以这不是"随便试试"的功能。
  * 后端有推送总闸（默认关）：关着时发起只会记一条"未发起"，
- * 不会向同序 OA 发任何请求，也不会打扰任何人。
+ * 不会向天初 OA 发任何请求，也不会打扰任何人。
  */
 
 import { api } from './client'
@@ -13,7 +13,7 @@ import { api } from './client'
  *
  * **按钮必须按它渲染，不要在前端再写一套 if 判断状态**：后端和前端各写一套
  * 必然分叉，分叉出去的那一侧就是"待审批/已通过还能再点一次重提"，
- * 而那会在同序 OA 里另建一张审批单（重复外部实例）。
+ * 而那会在天初 OA 里另建一张审批单（重复外部实例）。
  */
 export type OaAction =
   | 'sync'
@@ -28,15 +28,15 @@ export interface OaApprovalInstance {
   inquiry_id: number
   inquiry_version: number
   oa_type: string
-  /** dingtalk = 历史同序 OA 单；self_oa = 自研 OA 单 */
+  /** dingtalk = 历史天初 OA 单；self_oa = 自研 OA 单 */
   provider?: 'dingtalk' | 'self_oa'
   instance_id?: string | null
   status: string
   status_label: string
-  /** 请求号（幂等键）：出问题时拿它和同序 OA 那一次请求对账 */
+  /** 请求号（幂等键）：出问题时拿它和天初 OA 那一次请求对账 */
   request_no?: string | null
   submit_round?: number
-  /** 这一轮向同序 OA 发起过几次（重试会累加；轮次看 submit_round） */
+  /** 这一轮向天初 OA 发起过几次（重试会累加；轮次看 submit_round） */
   attempt_count?: number
   result?: Record<string, unknown> | null
   error?: string | null
@@ -71,7 +71,7 @@ export function listInquiryApprovals(inquiryId: number) {
 }
 
 /**
- * 发起同序 OA 询价审批。
+ * 发起天初 OA 询价审批。
  *
  * `resubmit=true` 用于**驳回后重提**（新建一轮）；默认同一轮重复点只会复用原记录，
  * 而 `failed` / `not_sent` / `skipped` 会**同轮重新发起**（外部确定没建单，重试安全）。
@@ -89,7 +89,7 @@ export function startInquiryApproval(inquiryId: number, resubmit = false, quoteO
 /**
  * 人工处理"结果不明"的发起（口径 2026-10-04：不自动重发，转人工）。
  *
- * - adopt：同序 OA 已建单 → 填实例号接过来（服务端会先核实模板/发起人/来源需求）；
+ * - adopt：天初 OA 已建单 → 填实例号接过来（服务端会先核实模板/发起人/来源需求）；
  * - resend：确认没建 → 复用同一轮重新发起；
  * - abandon：确认不发了 → 作废本轮。
  */
@@ -97,7 +97,7 @@ export function resolveOaInstance(oaId: number, payload: OaResolvePayload) {
   return api.post<OaApprovalInstance>(`/oa-instances/${oaId}/resolve`, payload)
 }
 
-/** 撤回仍在同序 OA 流转中的询价或独立打样审批。 */
+/** 撤回仍在天初 OA 流转中的询价或独立打样审批。 */
 export function withdrawOaInstance(oaId: number) {
   return api.post<OaApprovalInstance>(`/oa-instances/${oaId}/withdraw`, {})
 }
@@ -115,15 +115,15 @@ export function syncDingTalkUsers() {
 export interface DingTalkUnmatched {
   name: string
   mobile: string
-  /** 同序身份；管理员可以直接用它建 CRM 账号 */
+  /** 天初 OA 身份；管理员可以直接用它建 CRM 账号 */
   dingtalk_userid?: string
-  /** 同序里的部门名称 */
+  /** 天初 OA 里的部门名称 */
   department?: string
   reason: 'no_account' | 'ambiguous_mobile' | 'ambiguous_name'
   reason_label: string
 }
 
-/** 通讯录里还没绑定 CRM 的同序人员，给「新建用户」选身份用。 */
+/** 通讯录里还没绑定 CRM 的天初 OA 人员，给「新建用户」选身份用。 */
 export interface DingTalkMember {
   userid: string
   name: string
@@ -173,12 +173,12 @@ export interface DepartmentAlignResult {
   }[]
 }
 
-/** 按同序（OA 不可用时回退钉钉）目录覆盖已有账号的部门。 */
+/** 按天初 OA（ 不可用时回退钉钉）目录覆盖已有账号的部门。 */
 export function alignDingTalkDepartments() {
   return api.post<DepartmentAlignResult>('/dingtalk/align-departments')
 }
 
-/** 用同序身份建 CRM 账号：姓名/部门取通讯录，登录名/密码/角色由管理员定。 */
+/** 用天初 OA 身份建 CRM 账号：姓名/部门取通讯录，登录名/密码/角色由管理员定。 */
 export function provisionDingTalkUser(payload: {
   dingtalk_userid: string
   username: string
@@ -210,9 +210,9 @@ export interface DingTalkSyncResult {
   unmatched: DingTalkUnmatched[]
   /** CRM 中尚未绑定钉钉的在用账号 */
   unbound_crm: { id: number; name: string; username: string }[]
-  /** 本次按同序部门补建的 CRM 部门数（只建真实用到的，不导入整棵树） */
-  /** 本次给空白部门补上同序部门的账号数 */
-  /** 已有部门与同序不一致、但没有自动改的账号 */
+  /** 本次按天初 OA 部门补建的 CRM 部门数（只建真实用到的，不导入整棵树） */
+  /** 本次给空白部门补上天初 OA 部门的账号数 */
+  /** 已有部门与天初 OA 不一致、但没有自动改的账号 */
 }
 
 
@@ -222,7 +222,7 @@ export interface InquirySubmissionOptions {
    *
    * 它只是表单的初始值，真正写进审批的是后端读取的当前人员与部门，
    * 前端改不动身份（见 AGENTS.md：不得伪造提报人）。字段可选：
-   * 未配置同序/没有同序 OA 账号时后端整个字段不返回，界面就留空让人手填；
+   * 未配置天初 OA/没有天初 OA 账号时后端整个字段不返回，界面就留空让人手填；
    * 返回时两个键一定都在（部门可能为空串）。
    */
   prefill?: { applicant_name: string; department: string }

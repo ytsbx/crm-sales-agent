@@ -51,7 +51,7 @@ async def start_oa_contract_approval(
             raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "只有待签草稿合同可以发起审批", 422)
         account = await session.get(User, user.id)
         if not oa_client.applicant_identity(account):
-            raise AppError(ErrorCode.PARAM_ERROR, "请联系管理员为当前账号绑定同序人员后再提交", 422)
+            raise AppError(ErrorCode.PARAM_ERROR, "请联系管理员为当前账号绑定天初 OA 人员后再提交", 422)
         prepared_template = await active_template(account)
     doc = await svc.get_doc_or_404(session, doc_id, for_update=True, protect_transfer=True)
     await _ensure_doc_in_scope(session, user, doc)
@@ -84,7 +84,7 @@ async def withdraw_contract_oa_approval(
     user: CurrentUser = Depends(require_permission("order:manage")),
     session: AsyncSession = Depends(get_db),
 ):
-    """撤回仍在同序 OA 流转中的合同审批；已完成的审批不能从 CRM 撤回。"""
+    """撤回仍在天初 OA 流转中的合同审批；已完成的审批不能从 CRM 撤回。"""
     from app.modules.dingtalk.model import OaInstance
 
     doc = await svc.get_doc_or_404(session, doc_id, for_update=True)
@@ -380,7 +380,7 @@ async def contract_oa_field_options(
     user: CurrentUser = Depends(require_permission("order:manage")),
     session: AsyncSession = Depends(get_db),
 ):
-    """上传合同弹窗用的同序合同模板字段（只要定义，不需要合同 id）。
+    """上传合同弹窗用的天初 OA 合同模板字段（只要定义，不需要合同 id）。
 
     读不到模板时返回空字段和原因，不挡上传：文件分类等字段可以在发起审批时再补。
     """
@@ -390,7 +390,7 @@ async def contract_oa_field_options(
 
     account = await session.get(User, user.id)
     if not oa_client.applicant_identity(account):
-        return ok({"fields": [], "message": "当前账号还没绑定同序 OA，上传后可先保存，审批前再补字段"})
+        return ok({"fields": [], "message": "当前账号还没绑定天初 OA，上传后可先保存，审批前再补字段"})
     try:
         template = await active_template(account)
     except AppError as exc:

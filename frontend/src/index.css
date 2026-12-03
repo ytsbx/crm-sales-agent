@@ -7478,7 +7478,7 @@ table:not(.semi-table) td.cell-right {
 }
 
 /* ============================================================
-   同序 OA 模板编号：从"只读状态"变成能改（2026-11-19）
+   天初 OA 模板编号：从"只读状态"变成能改（2026-11-19）
    原来这里只有一个 Tag + "在下方对应区块填写后生效"，而
    那个区块根本不存在 —— 主人：显示在一起有什么意义。
    ============================================================ */
@@ -7811,7 +7811,7 @@ table:not(.semi-table) td.cell-right {
   background: rgba(47, 109, 246, .10);
 }
 
-/* 同序 OA 模板编号：只读展示，等宽小字，长码截断（全码在 title 里） */
+/* 天初 OA 模板编号：只读展示，等宽小字，长码截断（全码在 title 里） */
 .setting-code-mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11.5px;
@@ -9340,7 +9340,7 @@ table:not(.semi-table) td.cell-right {
 .semi-modal-close.semi-button-tertiary.semi-button-borderless { color: var(--crm-text-3) !important; }
 .semi-modal-close.semi-button-tertiary.semi-button-borderless:hover { color: var(--crm-text) !important; }
 
-/* CRM ↔ 同序的长表单共用同一组边距、滚动区和操作样式。 */
+/* CRM ↔ 天初 OA 的长表单共用同一组边距、滚动区和操作样式。 */
 .oa-form-modal {
   --oa-form-gutter: clamp(18px, 4vw, 32px);
   --oa-field-gap: 16px;

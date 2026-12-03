@@ -152,7 +152,7 @@ async def start_inquiry_approval(
 
     if app_settings.oa_inquiry_template_id or app_settings.oa_inquiry_template_code:
         if not oa_client.configured() or not oa_inquiry.uses_native_inquiry():
-            raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "请先连接同序已发布的产品询价模板，可先保存草稿", 422)
+            raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "请先连接天初 OA 已发布的产品询价模板，可先保存草稿", 422)
         row, message = await oa_inquiry.start_inquiry_approval(session, user, inquiry, payload)
         await write_audit(
             session, operator_id=user.id, action="update", business_type="custom_inquiry",
@@ -161,7 +161,7 @@ async def start_inquiry_approval(
         )
         await session.commit()
         return ok(svc.serialize(row), message)
-    raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "尚未配置同序 OA 询价审批，可先保存草稿", 422)
+    raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "尚未配置天初 OA 询价审批，可先保存草稿", 422)
 
 
 class ResolveOa(BaseModel):
@@ -305,40 +305,40 @@ async def resolve_oa_instance(
     # 少一处就等于给这些单据开了个跨人越权的后门。
     await ensure_oa_type_scope(session, user, row)
     if _legacy_contract_readonly(row):
-        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "历史钉钉合同审批仅供查看，新合同审批请使用同序 OA", 409)
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "历史钉钉合同审批仅供查看，新合同审批请使用天初 OA", 409)
     if app_settings.dingtalk_push_off and getattr(row, "provider", "dingtalk") != "self_oa":
-        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "历史审批仅供查看，新审批请使用同序 OA", 409)
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "历史审批仅供查看，新审批请使用天初 OA", 409)
 
     if getattr(row, "provider", None) == "self_oa" and payload.action == "resend":
-        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "请先到同序 OA 核对原发起结果", 409)
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "请先到天初 OA 核对原发起结果", 409)
     if getattr(row, "provider", None) == "self_oa" and payload.action == "adopt":
         from app.modules.oa import service as own
 
         if row.instance_id and row.instance_id == (payload.instance_id or "").strip():
-            return ok(svc.serialize(row), "已关联同序 OA 审批")
+            return ok(svc.serialize(row), "已关联天初 OA 审批")
         if row.status != "needs_review":
-            raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "只有结果待核对的同序审批可以认领", 409)
+            raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "只有结果待核对的天初 OA 审批可以认领", 409)
         summary = await own.find_receipt_for_adoption(row, payload.instance_id)
         row = await svc.lock_oa_business_then_instance(session, row)
         if row is None:
             raise AppError(ErrorCode.VERSION_CONFLICT, "审批记录正在处理，请稍后核对", 409)
         await ensure_oa_type_scope(session, user, row)
         if row.instance_id == str(summary["id"]):
-            return ok(svc.serialize(row), "已关联同序 OA 审批")
+            return ok(svc.serialize(row), "已关联天初 OA 审批")
         if row.status != "needs_review" or row.idempotency_key != summary["external_ref"]:
             raise AppError(ErrorCode.VERSION_CONFLICT, "审批记录已更新，请刷新后核对", 409)
         existing = await session.scalar(select(OaInstance.id).where(
             OaInstance.instance_id == str(summary["id"]), OaInstance.id != row.id,
         ))
         if existing is not None:
-            raise AppError(ErrorCode.VERSION_CONFLICT, "该同序 OA 审批已关联其他记录", 409)
+            raise AppError(ErrorCode.VERSION_CONFLICT, "该天初 OA 审批已关联其他记录", 409)
         row.instance_id = str(summary["id"])
         await own.apply_adopted_receipt(session, row, summary)
         await write_audit(session, operator_id=user.id, action="resolve_oa_adopt", business_type="oa_instance",
                           business_id=row.id, after={"status": row.status, "instance_id": row.instance_id},
                           ip=client_ip(request))
         await session.commit()
-        return ok(svc.serialize(row), "已关联同序 OA 审批")
+        return ok(svc.serialize(row), "已关联天初 OA 审批")
 
     # **同键回放排在状态闸门之前**（8.15 的约定：同键同内容必须回放原结果）。
     # 反过来写的话，`resend` 成功之后状态已经推进到"审批中"，客户端弱网重发
@@ -449,7 +449,7 @@ async def sync_oa_instance(
         raise AppError(ErrorCode.VERSION_CONFLICT, "审批记录正在处理，请稍后同步", 409)
     await ensure_oa_type_scope(session, user, row)
     if _legacy_contract_readonly(row):
-        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "历史钉钉合同审批仅供查看，新合同审批请使用同序 OA", 422)
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "历史钉钉合同审批仅供查看，新合同审批请使用天初 OA", 422)
     if getattr(row, 'provider', 'dingtalk') == 'self_oa':
         from app.modules.oa import service as oa_service
         # 手动同步必须真查：原来 3 秒内复用快照，用户刚在 OA 批完就点同步，
@@ -485,7 +485,7 @@ async def sync_oa_instance(
         await session.commit()
         return ok(oa_service.serialize(row), '已查询 OA 最新记录')
     if app_settings.dingtalk_push_off:
-        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, '历史审批仅供查看，新审批请使用同序 OA', 422)
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, '历史审批仅供查看，新审批请使用天初 OA', 422)
     if not row.instance_id:
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, '尚无钉钉审批单，请先核对提交状态', 422)
     # 同一条审批短时间重复点击复用快照；行锁串行化并发请求。
@@ -543,7 +543,7 @@ async def withdraw_oa_instance(
         raise AppError(ErrorCode.VERSION_CONFLICT, "审批记录正在处理，请稍后撤回", 409)
     await ensure_oa_type_scope(session, user, row)
     if _legacy_contract_readonly(row):
-        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "历史钉钉合同审批仅供查看，新合同审批请使用同序 OA", 422)
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "历史钉钉合同审批仅供查看，新合同审批请使用天初 OA", 422)
     if row.status != "pending" or not row.instance_id:
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, f"当前审批状态为「{row.status}」，不能撤回", 422)
     if getattr(row, "provider", "dingtalk") == "self_oa":
@@ -558,7 +558,7 @@ async def withdraw_oa_instance(
         await session.commit()
         return ok(svc.serialize(row), "已撤回 OA 审批")
     if app_settings.dingtalk_push_off:
-        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "历史审批仅供查看，新审批请使用同序 OA", 422)
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "历史审批仅供查看，新审批请使用天初 OA", 422)
     account = await session.get(User, user.id)
     bound_id = account.dingtalk_userid if account else None
 
@@ -664,7 +664,7 @@ async def align_departments(
     user: CurrentUser = Depends(require_permission("settings:manage")),
     session: AsyncSession = Depends(get_db),
 ):
-    """按同序目录覆盖已有账号的部门；返回逐人变更，管理员在界面核对。"""
+    """按天初 OA 目录覆盖已有账号的部门；返回逐人变更，管理员在界面核对。"""
     result = await svc.align_departments(session)
     await write_audit(
         session,
@@ -676,12 +676,12 @@ async def align_departments(
         ip=client_ip(request),
     )
     await session.commit()
-    return ok(result, "按同序部门对齐："
+    return ok(result, "按天初 OA 部门对齐："
                       f"匹配 {result['matched']} 人，变更 {len(result['changes'])} 人")
 
 
 class ProvisionDingTalkUser(BaseModel):
-    """从同序身份建 CRM 账号：姓名/部门取通讯录，登录名/密码/角色由管理员定。"""
+    """从天初 OA 身份建 CRM 账号：姓名/部门取通讯录，登录名/密码/角色由管理员定。"""
 
     dingtalk_userid: str = Field(min_length=1, max_length=128)
     username: str = Field(min_length=1, max_length=64)
@@ -690,11 +690,11 @@ class ProvisionDingTalkUser(BaseModel):
 
 
 async def _oa_directory():
-    """读取本企业的同序人员和部门目录。"""
+    """读取本企业的天初 OA 人员和部门目录。"""
     try:
         data = await oa_client.list_directory()
     except oa_client.OaError as exc:
-        raise AppError(ErrorCode.EXTERNAL_ERROR, "无法读取同序人员目录，请检查同序 OA 连接后重试", 502) from exc
+        raise AppError(ErrorCode.EXTERNAL_ERROR, "无法读取天初 OA 人员目录，请检查天初 OA 连接后重试", 502) from exc
     departments = {str(row["id"]): row for row in (data.get("departments") or [])}
     return list(data.get("users") or []), departments
 
@@ -712,14 +712,14 @@ class OaUserCreate(BaseModel):
 
 async def _require_oa_account_admin(user: CurrentUser = Depends(require_permission("user:manage"))) -> CurrentUser:
     if "admin" not in user.roles:
-        raise AppError(ErrorCode.FORBIDDEN, "只有系统管理员可以维护同序账号绑定", 403)
+        raise AppError(ErrorCode.FORBIDDEN, "只有系统管理员可以维护天初 OA 账号绑定", 403)
     return user
 
 
 def _oa_member(members: list[dict], identity: str) -> dict:
     member = next((row for row in members if str(row.get("id") or "") == identity), None)
     if member is None:
-        raise AppError(ErrorCode.PARAM_ERROR, "同序目录里没有这位在职人员，请刷新后再选择", 422)
+        raise AppError(ErrorCode.PARAM_ERROR, "天初 OA 目录里没有这位在职人员，请刷新后再选择", 422)
     return member
 
 
@@ -729,13 +729,13 @@ async def _save_oa_binding(session: AsyncSession, account, identity: str | None)
     if identity and (await session.execute(select(User.id).where(
         User.oa_user_id == identity, User.id != account.id
     ))).first() is not None:
-        raise AppError(ErrorCode.DUPLICATE, "这位同序人员已经绑定了另一个 CRM 账号", 409)
+        raise AppError(ErrorCode.DUPLICATE, "这位天初 OA 人员已经绑定了另一个 CRM 账号", 409)
     try:
         async with session.begin_nested():
             account.oa_user_id = identity
             await session.flush()
     except IntegrityError as exc:
-        raise AppError(ErrorCode.DUPLICATE, "这位同序人员已经绑定了另一个 CRM 账号", 409) from exc
+        raise AppError(ErrorCode.DUPLICATE, "这位天初 OA 人员已经绑定了另一个 CRM 账号", 409) from exc
 
 
 @router.get("/oa/members")
@@ -791,7 +791,7 @@ async def set_oa_binding(
         ip=client_ip(request),
     )
     await session.commit()
-    return ok({"id": user_id, "oa_user_id": identity, "department_synced": bool(oa_department_id)}, "同序人员绑定已保存")
+    return ok({"id": user_id, "oa_user_id": identity, "department_synced": bool(oa_department_id)}, "天初 OA 人员绑定已保存")
 
 
 @router.post("/oa/users")
@@ -822,7 +822,7 @@ async def provision_oa_user(
         ip=client_ip(request),
     )
     await session.commit()
-    return ok({"id": account.id, "oa_user_id": identity}, "已按同序人员创建 CRM 账号")
+    return ok({"id": account.id, "oa_user_id": identity}, "已按天初 OA 人员创建 CRM 账号")
 
 
 @router.get("/dingtalk/members")
@@ -830,7 +830,7 @@ async def list_dingtalk_members(
     user: CurrentUser = Depends(require_permission("settings:manage")),
     session: AsyncSession = Depends(get_db),
 ):
-    """给「新建用户」用的同序人员列表，只列尚未绑定 CRM 的人员。"""
+    """给「新建用户」用的天初 OA 人员列表，只列尚未绑定 CRM 的人员。"""
     from app.modules.user.model import User
 
     users, _departments = await _oa_directory()
@@ -856,20 +856,20 @@ async def provision_dingtalk_user(
     user: CurrentUser = Depends(require_permission("settings:manage")),
     session: AsyncSession = Depends(get_db),
 ):
-    """用同序身份建 CRM 账号：自动带姓名和所在部门，角色由管理员选。"""
+    """用天初 OA 身份建 CRM 账号：自动带姓名和所在部门，角色由管理员选。"""
     from app.modules.user import service as user_service
     from app.modules.user.model import User
 
     if (await session.execute(
         select(User.id).where(User.dingtalk_userid == payload.dingtalk_userid)
     )).first() is not None:
-        raise AppError(ErrorCode.DUPLICATE, "这个同序身份已经绑定过 CRM 账号", 409)
+        raise AppError(ErrorCode.DUPLICATE, "这个天初 OA 身份已经绑定过 CRM 账号", 409)
 
     users, departments = await _oa_directory()
     target = next((row for row in users
                    if str(row.get("dingtalk_user_id") or "") == payload.dingtalk_userid), None)
     if target is None:
-        raise AppError(ErrorCode.PARAM_ERROR, "同序目录里找不到这个身份，请刷新后重试", 422)
+        raise AppError(ErrorCode.PARAM_ERROR, "天初 OA 目录里找不到这个身份，请刷新后重试", 422)
     department, _created = await svc.ensure_oa_department(
         session, departments, str(target.get("department_id") or ""))
     name = str(target.get("name") or "").strip()
@@ -895,7 +895,7 @@ async def provision_dingtalk_user(
     return ok({
         "id": created.id, "name": created.name, "username": created.username,
         "department_id": department.id, "department": department.name,
-    }, "已按同序身份创建 CRM 账号")
+    }, "已按天初 OA 身份创建 CRM 账号")
 
 
 @router.get("/inquiries/{inquiry_id}/oa-submission")
@@ -923,10 +923,10 @@ async def new_inquiry_submission_options(
 
 
 async def _fallback_submission_options(session, applicant, inquiry, message):
-    """同序不可用时也要把销售段的字段完整展示出来，不能只剩 CRM 那几格。
+    """天初 OA 不可用时也要把销售段的字段完整展示出来，不能只剩 CRM 那几格。
 
-    字段顺序照同序《产品询价申请》；提报人/部门先用 CRM 账号资料顶上，
-    等 OA 恢复后提交时再以同序身份为准。
+    字段顺序照天初 OA《产品询价申请》；提报人/部门先用 CRM 账号资料顶上，
+    等 OA 恢复后提交时再以天初 OA 身份为准。
     """
     from app.modules.oa.inquiry import _department_name
     from app.modules.user.model import User
@@ -953,27 +953,27 @@ async def _submission_options(session, selected_quote_owner=None, *, applicant=N
     if app_settings.oa_inquiry_template_id or app_settings.oa_inquiry_template_code:
         if not oa_client.configured() or not oa_inquiry.uses_native_inquiry():
             return ok(await _fallback_submission_options(
-                session, applicant, inquiry, "同序 OA 对接还没完成，可先保存草稿；请联系管理员"))
+                session, applicant, inquiry, "天初 OA 对接还没完成，可先保存草稿；请联系管理员"))
         from app.modules.user.model import User
         account = await session.get(User, applicant.id) if applicant is not None else None
         identity = oa_client.applicant_identity(account)
         if not identity:
             return ok(await _fallback_submission_options(
                 session, applicant, inquiry,
-                "当前账号还没绑定同序 OA 登录身份，可先保存草稿；请联系管理员绑定后再提交"))
+                "当前账号还没绑定天初 OA 登录身份，可先保存草稿；请联系管理员绑定后再提交"))
         try:
             templates = await oa_client.list_templates(identity)
         except oa_client.OaError as exc:
             if exc.code in {'applicant_not_found', 'applicant_unmapped'}:
                 return ok(await _fallback_submission_options(
                     session, applicant, inquiry,
-                    "同序 OA 里找不到当前账号或所属部门，可先保存草稿；请联系管理员补齐"))
-            raise AppError(ErrorCode.EXTERNAL_ERROR, '无法读取同序询价模板，请稍后重试；仍可保存草稿', 502) from exc
+                    "天初 OA 里找不到当前账号或所属部门，可先保存草稿；请联系管理员补齐"))
+            raise AppError(ErrorCode.EXTERNAL_ERROR, '无法读取天初 OA 询价模板，请稍后重试；仍可保存草稿', 502) from exc
         template = max((t for t in templates if t['code'] == oa_inquiry.NATIVE_INQUIRY_CODE),
                        key=lambda t: t['version'], default=None)
         if not template:
             return ok(await _fallback_submission_options(
-                session, applicant, inquiry, "当前账号没有可用的同序产品询价模板，可先保存草稿；请联系管理员"))
+                session, applicant, inquiry, "当前账号没有可用的天初 OA 产品询价模板，可先保存草稿；请联系管理员"))
         identity = template.get('applicant') or {}
         quote_owners = [{'user_id': p['id'], 'name': p['name']} for p in oa_inquiry.native_quoters(template)]
         enabled = bool(quote_owners and identity.get("id") and identity.get("department_id"))
@@ -990,11 +990,11 @@ async def _submission_options(session, selected_quote_owner=None, *, applicant=N
             "file_business_type": "inquiry",
             "fields": oa_inquiry.native_entry_fields(template),
             "template_fields": template["fields"],
-            "message": "" if enabled else "同序模板缺少可选的对接报价员或申请人部门，请联系管理员",
+            "message": "" if enabled else "天初 OA 模板缺少可选的对接报价员或申请人部门，请联系管理员",
         })
     if app_settings.dingtalk_push_off:
         return ok(await _fallback_submission_options(
-            session, applicant, inquiry, "尚未配置同序 OA 询价审批，可先保存草稿"))
+            session, applicant, inquiry, "尚未配置天初 OA 询价审批，可先保存草稿"))
     from app.modules.settings.service import get_setting
     cfg = await get_setting(session, "dingtalk_oa") or {}
     owners = [{"user_id": str(item["user_id"]), "name": str(item.get("name") or "报价员")}

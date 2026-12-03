@@ -507,7 +507,7 @@ export default function QuoteDetailPage() {
   }))
 
   /**
-   * 关联询价的同序 OA 审批。
+   * 关联询价的天初 OA 审批。
    *
    * 定制明细上记着 `inquiry_id`，那层「核价 / 报价复核」是在询价单上走的。
    * 报价页只说自己这版"还没批"，用户会以为流程卡死；把询价那层的轮次和状态
@@ -534,7 +534,7 @@ export default function QuoteDetailPage() {
     // 同一条需求可能被驳回重提多次：最新一轮先看轮次号，再看记录 id
     const latest = [...instances].sort((a, b) => (b.submit_round ?? 0) - (a.submit_round ?? 0) || b.id - a.id)[0]
     /**
-     * 这一层到底走到哪个阶段：核价、报价复核是同序 OA 询价单里的**节点**，
+     * 这一层到底走到哪个阶段：核价、报价复核是天初 OA 询价单里的**节点**，
      * 不单独占一张审批实例。所以阶段名从同步回来的 tasks 里取，
      * 不去按模板猜顺序 —— 模板改了，猜的那套就错。
      *   · 待审：还没办完的节点（待处理/处理中）；
@@ -2511,7 +2511,7 @@ export default function QuoteDetailPage() {
           <HelpTip forLabel="关联询价的审批进度" text="正式发送前，关联询价须完成核价和报价复核。后续打样、采购、备货可以继续进行。" />
         </span>} className="oa-inquiry-card" style={{ marginTop: 16 }}>
           <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 12 }}>
-            「核价 / 报价复核」在同序 OA 的询价单上办理；这一层没通过时，正式对外发送仍会被拦。
+            「核价 / 报价复核」在天初 OA 的询价单上办理；这一层没通过时，正式对外发送仍会被拦。
           </div>
           {inquiryApprovalsQuery.isError && (
             <div className="inline-note" role="status" style={{ display: 'grid', gap: 6, justifyItems: 'start' }}>
@@ -2559,13 +2559,13 @@ export default function QuoteDetailPage() {
                         {` · 第 ${row.latest.submit_round ?? 1} 轮 · 最近同步 ${row.latest.synced_at ? formatBeijingTime(row.latest.synced_at) : '从未同步'}`}
                       </>
                     ) : (
-                      '还没有发起同序 OA 审批'
+                      '还没有发起天初 OA 审批'
                     )}
                   </span>
                   {row.quotation?.approved && (
                     <span className="oa-stage-approved crm-help-label">
                       ✓ 核价 / 报价复核已通过
-                      <HelpTip forLabel="核价与报价复核" text="同序 OA 里核价和报价复核两个节点都通过了；之后这份报价才能正式发给客户。" />
+                      <HelpTip forLabel="核价与报价复核" text="天初 OA 里核价和报价复核两个节点都通过了；之后这份报价才能正式发给客户。" />
                     </span>
                   )}
                 </div>

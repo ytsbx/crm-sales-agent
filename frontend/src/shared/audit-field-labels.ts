@@ -182,7 +182,7 @@ export const AUDIT_FIELD_LABEL: Record<string, string> = {
   note: '说明',
   oa_quote_user_id: '钉钉报价人',
   oa_quote_user_name: '钉钉报价人',
-  oa_user_id: '同序人员编号',
+  oa_user_id: '天初 OA 人员编号',
   objection_handling: '异议处理',
   offset_amount: '抵扣客户未付款',
   opportunity_id: '商机',

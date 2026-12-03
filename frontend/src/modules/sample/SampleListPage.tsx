@@ -343,14 +343,14 @@ function sampleNextStep(row: SampleRequestRow) {
       return { hint: '现有产品寄样需要主管批准：先提交寄样申请（承运商、运费），批准后登记寄样。', action: 'work', label: '提交寄样申请' }
     }
     return oa?.submitted
-      ? { hint: '打开同序 OA 进度确认当前审批阶段。审批通过后，再登记制作完成。', action: 'oa', label: '查看 OA 进度' }
+      ? { hint: '打开天初 OA 进度确认当前审批阶段。审批通过后，再登记制作完成。', action: 'oa', label: '查看 OA 进度' }
       : { hint: oa?.requires_self_oa
-          ? '这个修订版需要单独审批。补齐本版打样资料后，提交同序 OA。'
-          : '还没提交打样审批。请填写资料并提交同序 OA。',
+          ? '这个修订版需要单独审批。补齐本版打样资料后，提交天初 OA。'
+          : '还没提交打样审批。请填写资料并提交天初 OA。',
         action: 'oa', label: '填写或提交 OA 申请' }
   }
   if (row.status === 'rejected') return {
-    hint: '先查看同序 OA 的处理意见，再按页面提供的操作修改或重提。',
+    hint: '先查看天初 OA 的处理意见，再按页面提供的操作修改或重提。',
     action: 'oa',
     label: '查看 OA 审批意见',
   }
@@ -451,14 +451,14 @@ export default function SampleListPage() {
   // 生产打样资料（文档 §3.5）：跟单在这一栏把车间要的东西补全，
   // 打样需求单出图时逐项带给车间。
   // 材质 / 工艺 / 图纸版本**不在这里**：它们逐行不同，在明细行上改（见 itemEdit）。
-  // 打样积分＝预计工时 × 10（同序 OA 表上的口径），**不让手填** —— 手填必然出现
+  // 打样积分＝预计工时 × 10（天初 OA 表上的口径），**不让手填** —— 手填必然出现
   // 两个人填出两个数。这里只存工时，积分由后端算、只读显示。
   const [prodForm, setProdForm] = useState({
     purpose: '',
     target_completion_date: '',
     acceptance_criteria: '',
     sample_fee: '',
-    // ---- 同序 OA《打样申请单》上的格 ----
+    // ---- 天初 OA《打样申请单》上的格 ----
     sample_type: '',
     product_category: '',
     maker_unit: '',
@@ -533,7 +533,7 @@ export default function SampleListPage() {
       sample_fee: String(detail.sample_fee_exact ?? detail.sample_fee ?? ''),
       sample_type: detail.sample_type ?? '',
       product_category: detail.product_category ?? '',
-      // 历史钉钉单写的是「外协厂」，同序模板是「外协厂打样」；打开编辑时按同序写法显示。
+      // 历史钉钉单写的是「外协厂」，天初 OA 模板是「外协厂打样」；打开编辑时按天初 OA 写法显示。
       maker_unit: detail.maker_unit === '外协厂' ? '外协厂打样' : detail.maker_unit ?? '',
       sample_purpose: detail.sample_purpose ?? '',
       urgency: detail.urgency ?? '',
@@ -733,7 +733,7 @@ export default function SampleListPage() {
         target_completion_date: prodForm.target_completion_date || null,
         acceptance_criteria: prodForm.acceptance_criteria || null,
         sample_fee: raw || null,
-        // ---- 同序 OA《打样申请单》上的格 ----
+        // ---- 天初 OA《打样申请单》上的格 ----
         sample_type: blankToNull(prodForm.sample_type),
         product_category: blankToNull(prodForm.product_category),
         maker_unit: blankToNull(prodForm.maker_unit),
@@ -742,7 +742,7 @@ export default function SampleListPage() {
         sample_situation: blankToNull(prodForm.sample_situation),
         estimated_hours: rawHours || null,
         // ⚠️ `product_name` 与那 6 项「打样具体要求」**刻意不在这里发**：
-        // 它们已从本页表单移除（改到「同序 OA 打样申请」弹窗里填），若在这里发 null
+        // 它们已从本页表单移除（改到「天初 OA 打样申请」弹窗里填），若在这里发 null
         // 就会**把弹窗里填好的值擦掉**。PATCH 只改传了的字段，不发就保持原值。
       })
     },
@@ -1342,7 +1342,7 @@ export default function SampleListPage() {
         okText="确认转交"
         okButtonProps={{ disabled: !transferOwner, loading: transferMutation.isPending }}
       >
-        <p className="workflow-guide">接手人可查看和跟进这张打样单，客户归属和同序审批照常。</p>
+        <p className="workflow-guide">接手人可查看和跟进这张打样单，客户归属和天初 OA 审批照常。</p>
         <Select
           aria-label="接手人"
           placeholder="输入姓名查找接手人"
@@ -1629,7 +1629,7 @@ export default function SampleListPage() {
             {canManage && nextStep?.action !== 'oa' && (
               <div style={{ display: 'flex' }}>
                 <Button theme="borderless" size="small" style={{ alignSelf: 'flex-start' }}
-                  onClick={() => setOaTarget(detail)}>查看同序 OA 记录</Button>
+                  onClick={() => setOaTarget(detail)}>查看天初 OA 记录</Button>
               </div>
             )}
             {canManage && (
@@ -1664,7 +1664,7 @@ export default function SampleListPage() {
 
                 {canUpdateSample && detail.is_custom !== false && detail.status === 'pending' && (
                   <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-                    定制/新品：先在「查看同序 OA 记录」完成审批；通过后在下方提交寄样申请，由主管批准后再寄出。
+                    定制/新品：先在「查看天初 OA 记录」完成审批；通过后在下方提交寄样申请，由主管批准后再寄出。
                   </div>
                 )}
 
@@ -1902,10 +1902,10 @@ export default function SampleListPage() {
                         value={prodForm.acceptance_criteria}
                         onChange={(v) => setProdForm({ ...prodForm, acceptance_criteria: v })}
                       />
-                      {/* ---- 同序 OA《打样申请单》上的格（2026-10-15）----
-                          选项**照抄同序 OA 下拉**（同序 OA 那边是下拉，写错一个字导出的单子
-                          就和同序 OA 对不上，而人眼发现不了）。填好这几项之后，
-                          点下面的「导出打样申请单」就能拿到填好的 Excel，直接传同序 OA。 */}
+                      {/* ---- 天初 OA《打样申请单》上的格（2026-10-15）----
+                          选项**照抄天初 OA 下拉**（天初 OA 那边是下拉，写错一个字导出的单子
+                          就和天初 OA 对不上，而人眼发现不了）。填好这几项之后，
+                          点下面的「导出打样申请单」就能拿到填好的 Excel，直接传天初 OA。 */}
                       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                         <Select
                           style={{ width: 170 }}
@@ -1935,7 +1935,7 @@ export default function SampleListPage() {
                           optionList={[
                             { value: '义乌打样部', label: '义乌打样部' },
                             { value: '山东生产部', label: '山东生产部' },
-                            // 必须与同序 OA 模板选项逐字一致（OA 里是「外协厂打样」）。
+                            // 必须与天初 OA 模板选项逐字一致（OA 里是「外协厂打样」）。
                             { value: '外协厂打样', label: '外协厂打样' },
                           ]}
                         />
@@ -1997,12 +1997,12 @@ export default function SampleListPage() {
                         </span>
                       </div>
                       {/* 2026-10-16：申请单上的**产品名称 + 打样具体要求 6 项**在这里
-                          删掉了 —— 它们与「同序 OA 打样申请」弹窗里那一组是**同一批字段**
+                          删掉了 —— 它们与「天初 OA 打样申请」弹窗里那一组是**同一批字段**
                           （弹窗从库里回填，两处读写同源），两套输入框只会让人不知道该填哪、
                           或者以为要填两遍。现在只在弹窗那一处填。
                           下面「用途 / 目标完成日 / 费用 / 验收标准」以及
                           「打样类型 / 产品大类 / 制作单位 / 预计工时」是**这里独有**的
-                          （同序 OA 模板上没有对应格），所以留在本页。 */}
+                          （天初 OA 模板上没有对应格），所以留在本页。 */}
                       <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
                         材质、工艺、图纸版本在「样品明细」里逐行填——它们每个商品可能都不一样。
                         改这几项（或这里的交期、验收标准）会让已批准的单子退回「待审批」。
@@ -2170,7 +2170,7 @@ export default function SampleListPage() {
                     >
                       {/* 锁定原因由后端下发，原文里有「钉钉」这种旧平台名
                           （`file/access.py`：「打样申请已提交或关联钉钉，制作资料已经冻结」）。
-                          过一层 humanize：平台名按现在实际用的「同序 OA」显示，
+                          过一层 humanize：平台名按现在实际用的「天初 OA」显示，
                           冒号也换成句号，别让两句话粘成一句。 */}
                       {humanizeBackendText(detail.attachment_lock)}。新上传的附件自动归入「后续补充资料」，与制作依据分开记录。
                     </div>

@@ -480,7 +480,7 @@ FIELD_LABELS: dict[str, str] = {
     "initial_password_pending": "初始密码待修改",
     "wecom_userid": "企微账号",
     "department_id": "所属部门",
-    "oa_user_id": "同序人员编号",
+    "oa_user_id": "天初 OA 人员编号",
     "data_scope": "数据范围",
     "role_ids": "角色",
     "permission_codes": "权限",

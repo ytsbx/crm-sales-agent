@@ -13,7 +13,7 @@ async def require_latest_approved(session, *, kind, business_id, version=None, r
     row = (await session.execute(query.order_by(OaInstance.submit_round.desc(), OaInstance.id.desc()).limit(1))).scalars().first()
     label = {'inquiry': '定制询价', 'sample': '打样', 'contract': '合同'}[kind]
     if row and release_stage:
-        # 实测结论（2026-11-25）：现行同序模板是单节点/两节点流程，不产出
+        # 实测结论（2026-11-25）：现行天初 OA 模板是单节点/两节点流程，不产出
         # business_stages 摘要（无 sample_review 节点、"是否通过+报价方案"字段），
         # OA 侧代码固定。整单 approved 就是该阶段真实走完 → 无阶段摘要时按整单判断。
         stages = (row.result or {}).get('business_stages')
@@ -28,7 +28,7 @@ async def require_latest_approved(session, *, kind, business_id, version=None, r
         allowed = bool(row and row.status == 'approved')
     if not allowed:
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED,
-            f'{label}审批尚未通过，不能执行此正式动作。请先在同序 OA 完成审批，并在 CRM 同步最新结果', 422)
+            f'{label}审批尚未通过，不能执行此正式动作。请先在天初 OA 完成审批，并在 CRM 同步最新结果', 422)
     return row
 
 
@@ -57,7 +57,7 @@ async def require_inquiry_items_approved(session, items):
                             and isinstance(quotation, dict) and quotation.get('status') == 'approved')
             if not approved:
                 raise AppError(ErrorCode.STATUS_NOT_ALLOWED,
-                    '询价的核价/报价复核尚未通过，暂不能正式报价。可先保存内部草稿；请在同序完成报价阶段并在 CRM 同步结果，无需等待打样或备货结束', 422)
+                    '询价的核价/报价复核尚未通过，暂不能正式报价。可先保存内部草稿；请在天初 OA 完成报价阶段并在 CRM 同步结果，无需等待打样或备货结束', 422)
 
 
 async def require_sample_approved(session, sample):

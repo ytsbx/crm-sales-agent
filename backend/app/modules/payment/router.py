@@ -1159,7 +1159,7 @@ async def confirm_payment(
     if order is not None and order.status == "cancelled":
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "订单已取消，不能再确认回款", 422)
     # 订单/节点已取消就不该确认（C5-01）。放在这里而不是最后：被拒时**不能留下
-    # 半改的状态**。`get_visible_payment` 已按统一锁序拿到订单与节点锁，这一步与它同序。
+    # 半改的状态**。`get_visible_payment` 已按统一锁序拿到订单与节点锁，这一步与它天初 OA。
     # 没有节点（挂空）的回款不适用——那种本来就不参与节点重算。
     if record.receivable_plan_id:
         await svc.assert_plan_accepts_payment(

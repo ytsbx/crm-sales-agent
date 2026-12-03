@@ -106,7 +106,7 @@ def check_true(label, ok, detail=""):
 
 
 def mark_approved(sid) -> None:
-    """把打样置为「已批准」（本地 approve 已收口到同序 OA，bdd6efc9）。
+    """把打样置为「已批准」（本地 approve 已收口到天初 OA，bdd6efc9）。
 
     与 smoke_ui 的 mark_sample_approved 同口径：样品状态 + 一条 approved 的
     OA 审批记录**两条一起写** —— 顺序闸门（require_sample_approved）查的是

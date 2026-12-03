@@ -163,7 +163,7 @@ const SETTING_GROUPS: Array<{
     keys: ['customer_active_days', 'customer_stale_days', 'dedup_scoring', 'opportunity_risk_days', 'opportunity_stale_days'],
   },
   // 「审批与外部系统」这一组删掉了（2026-11-19 主人：「是根本就不需要显示呀，
-  // 显示这个给用户看做什么」）。组里只有同序 OA 三个模板编号（PROC-…），
+  // 显示这个给用户看做什么」）。组里只有天初 OA 三个模板编号（PROC-…），
   // 它们是接入后台的东西，业务管理员既看不懂也用不上；配错了反而会"看着配好了、
   // 实际发不出单"。报价审批分级在「报价与定价」单独编辑。
   {
@@ -296,10 +296,10 @@ type SettingSaveStatus = 'idle' | 'dirty' | 'saving' | 'saved' | 'error'
 /**
  * 「这一项到底配没配」的判据。
  *
- * 不能数对象里有几个 key：同序 OA 的配置对象里 `field_map`、`content_component`
+ * 不能数对象里有几个 key：天初 OA 的配置对象里 `field_map`、`content_component`
  * 这些空壳字段永远存在，数出来是"已配置 10 项"；反过来只挑一个标量看，
  * 又会把配好的项判成空。所以按业务上的"关键字段"逐项判：
- * 同序 OA 三件看审批模板编号（process_code），有编号才算接通。
+ * 天初 OA 三件看审批模板编号（process_code），有编号才算接通。
  */
 function objectConfigInfo(key: string, value: unknown): { configured: boolean; detail: string; detailFull?: string } {
   const raw = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
@@ -394,7 +394,7 @@ function SettingValueField({
 
   if (kind === 'object') {
     const info = objectConfigInfo(rowKey, value)
-    // "已配置 0 项"自相矛盾（同序 OA 这几项的字段映射就是空对象）：
+    // "已配置 0 项"自相矛盾（天初 OA 这几项的字段映射就是空对象）：
     // 没配就写"未配置"，并明确"在哪配"，别让人以为这行坏了。
     if (!info.configured) {
       return (
@@ -885,11 +885,11 @@ export default function SettingsPage() {
       )
     }
     // 一条配置的值可能是个对象（threshold + 若干权重、limit + 提醒阈值、
-    // 同序 OA 的模板号 + 字段映射）。取第一个标量来就地编辑，其余交给
-    // 专门的区块（「客户查重规则」「同序 OA 审批配置」）；
+    // 天初 OA 的模板号 + 字段映射）。取第一个标量来就地编辑，其余交给
+    // 专门的区块（「客户查重规则」「天初 OA 审批配置」）；
     // 整个都是对象的那几个（通知渠道 / 重试策略）则由组件渲染成"已配置 N 项"。
     // ⚠️ kind === 'object' 的项必须把**整个对象**传下去。
-    // 以前这里统一"取第一个标量字段"再传，而 object 那几项（同序 OA 三件）
+    // 以前这里统一"取第一个标量字段"再传，而 object 那几项（天初 OA 三件）
     // 传下去的其实是一串 process_code —— 组件拿字符串去数 key，永远是 0 项，
     // 于是明明配好了模板和字段映射，页面上却写「未配置」（2026-11-19 主人问：
     // "这个我没配置吗"，实测后端有 process_code + field_map + 发起人）。
@@ -953,7 +953,7 @@ export default function SettingsPage() {
   })
 
   // ---- 用户 / 角色 / 部门 的增删改（03-API §3 / §4 / §5） ----
-  // 同序 OA 同步的结果要**逐条看得见**（谁没对上、谁还没绑），所以用弹窗而不是一句话提示：
+  // 天初 OA 同步的结果要**逐条看得见**（谁没对上、谁还没绑），所以用弹窗而不是一句话提示：
   // 对不上的人是要管理员去处理的，一闪而过的提示等于没给。
   const [dtSyncVisible, setDtSyncVisible] = useState(false)
   const [dtSyncResult, setDtSyncResult] = useState<DingTalkSyncResult | null>(null)
@@ -967,9 +967,9 @@ export default function SettingsPage() {
     email: string
     department_id?: number
     role_ids: number[]
-    /** 选中的同序身份；有值时按同序通讯录建账号，姓名/部门由后端带入 */
+    /** 选中的天初 OA 身份；有值时按天初 OA 通讯录建账号，姓名/部门由后端带入 */
     oa_user_id?: string
-    /** 仅用于界面展示同序部门 */
+    /** 仅用于界面展示天初 OA 部门 */
     oa_department?: string
   }>({ name: '', username: '', password: '', mobile: '', email: '', role_ids: [] })
 
@@ -1002,7 +1002,7 @@ export default function SettingsPage() {
     enabled: roleModal,
   })
 
-  // 新建用户时可选同序身份：只在新建弹窗打开时读通讯录，避免每次进页面都拉。
+  // 新建用户时可选天初 OA 身份：只在新建弹窗打开时读通讯录，避免每次进页面都拉。
   const oaMembersQuery = useQuery({
     queryKey: ['settings-oa-members'],
     queryFn: listOaMembers,
@@ -1025,9 +1025,9 @@ export default function SettingsPage() {
     mutationFn: ({ userId, oaUserId }: { userId: number; oaUserId: string | null }) =>
       setOaBinding(userId, oaUserId),
     onSuccess: (result) => {
-      if (result.department_synced) Toast.success('同序绑定和部门已同步')
-      else if (result.oa_user_id) Toast.info('已绑定同序。同序未设置部门，CRM 部门保留原值')
-      else Toast.success('已解除同序绑定')
+      if (result.department_synced) Toast.success('天初 OA 绑定和部门已同步')
+      else if (result.oa_user_id) Toast.info('已绑定天初 OA。天初 OA 未设置部门，CRM 部门保留原值')
+      else Toast.success('已解除天初 OA 绑定')
       setOaBindingTarget(null)
       refreshUsers()
       refreshDepts()
@@ -1039,7 +1039,7 @@ export default function SettingsPage() {
   const userSaveMutation = useMutation<{ id: number }, Error, void>({
     mutationFn: () => {
       if (!userEditTarget && userForm.oa_user_id) {
-        // 选了同序身份：姓名和部门由通讯录决定，后端会在缺部门时按需补建。
+        // 选了天初 OA 身份：姓名和部门由通讯录决定，后端会在缺部门时按需补建。
         return provisionOaUser({
           oa_user_id: userForm.oa_user_id,
           username: userForm.username,
@@ -1066,7 +1066,7 @@ export default function SettingsPage() {
       })
     },
     onSuccess: () => {
-      Toast.success(userEditTarget ? '用户已保存' : userForm.oa_user_id ? '已按同序身份创建 CRM 账号' : '用户已创建')
+      Toast.success(userEditTarget ? '用户已保存' : userForm.oa_user_id ? '已按天初 OA 身份创建 CRM 账号' : '用户已创建')
       setUserModal(false)
       refreshUsers()
       void queryClient.invalidateQueries({ queryKey: ['settings-oa-members'] })
@@ -1294,7 +1294,7 @@ export default function SettingsPage() {
     // 「手机」列也摘掉了（2026-11-19 主人：「手机邮箱是根本就不用填呀」）。
     // 这套系统是账号密码登录，不发短信、不找回密码，手机号对管理员没有读的价值。
     // 「同步账号」（旧「钉钉」）这一列摘掉了（2026-11-19）。
-    // 主人问「同步账号是什么意思，同序 oa 那个吗」—— 它不是同序 OA 的模板编号，
+    // 主人问「同步账号是什么意思，天初 OA oa 那个吗」—— 它不是天初 OA 的模板编号，
     // 而是钉钉 / 企业微信里的 userid（决定这个人能不能扫码登录）。但这套登录
     // 没启用，列里 11 个人清一色"未绑定"，占 96px 却没有任何可操作信息；
     // 钉钉账号的匹配结果可在同步弹窗中查看。
@@ -1339,7 +1339,7 @@ export default function SettingsPage() {
               setOaBindingTarget(record)
               setSelectedOaMember(record.oa_user_id ?? null)
             }}>
-              {record.oa_user_id ? '同序已绑定' : '绑定同序'}
+              {record.oa_user_id ? '天初 OA 已绑定' : '绑定天初 OA'}
             </Button>
           )}
           <Popconfirm
@@ -1632,11 +1632,11 @@ export default function SettingsPage() {
                   <Button loading={dtSyncMutation.isPending}>同步钉钉账号</Button>
                 </Popconfirm>
                 <Popconfirm
-                  title="按同序部门覆盖现有账号归属？"
+                  title="按天初 OA 部门覆盖现有账号归属？"
                   content="只改部门，不改角色。数据范围是「本部门」的账号，可见数据会跟着部门变化，请核对结果。"
                   onConfirm={() => deptAlignMutation.mutate()}
                 >
-                  <Button loading={deptAlignMutation.isPending}>按同序对齐部门</Button>
+                  <Button loading={deptAlignMutation.isPending}>按天初 OA 对齐部门</Button>
                 </Popconfirm>
                 <Button type="primary"
                   theme="outline"
@@ -2244,7 +2244,7 @@ export default function SettingsPage() {
                         </header>
                         <div className="settings-group-body">
                           {rows.map((row) => {
-                            // 传上当前值：同序 OA 那三条"待配置"是写死的文案，
+                            // 传上当前值：天初 OA 那三条"待配置"是写死的文案，
                             // 实际配好了还挂着，等于给对的东西贴错标签。
                             const note = settingNote(row.key)
                             // 多行文本（交货条款）独占一整行：塞在 240 宽的列里会被挤成
@@ -2284,7 +2284,7 @@ export default function SettingsPage() {
                     它本来就是"一张会改的子表格"，跟上面那些"一行一个键值"的
                     配置项不是同一类东西，硬塞进一格只会把行高顶爆。
                     2026-11-19 挂在「报价与定价」页签下（原来那个「审批与外部」页签
-                    只装同序 OA 三个模板号，整页已经删了，这块得跟过去——
+                    只装天初 OA 三个模板号，整页已经删了，这块得跟过去——
                     它本来就是"按报价金额定谁能批"，放报价页更贴题）。 */}
                 {(() => {
                   const approvalRow = (settingsQuery.data ?? []).find((row) => row.key === 'approval_levels')
@@ -2390,7 +2390,7 @@ export default function SettingsPage() {
       </Modal>
 
       <Modal
-        title="部门已按同序对齐"
+        title="部门已按天初 OA 对齐"
         visible={Boolean(deptAlignResult)}
         onCancel={() => setDeptAlignResult(null)}
         footer={<Button theme="solid" onClick={() => setDeptAlignResult(null)}>知道了</Button>}
@@ -2398,17 +2398,17 @@ export default function SettingsPage() {
       >
         {deptAlignResult && <>
           <p>
-            数据来源：同序 OA 目录；
+            数据来源：天初 OA 目录；
             匹配 {deptAlignResult.matched} 人，本次变更 {deptAlignResult.changes.length} 人。
           </p>
           {deptAlignResult.changes.length === 0 ? (
-            <p style={{ color: 'var(--crm-text-3)' }}>所有已匹配账号的部门都已经和同序一致。</p>
+            <p style={{ color: 'var(--crm-text-3)' }}>所有已匹配账号的部门都已经和天初 OA 一致。</p>
           ) : (
             <Table
               columns={[
                 { title: '姓名', dataIndex: 'name', width: 110 },
                 { title: '原部门', dataIndex: 'current_department', render: (v: string) => v || '未设置' },
-                { title: '同序部门', dataIndex: 'dingtalk_department' },
+                { title: '天初 OA 部门', dataIndex: 'dingtalk_department' },
               ]}
               dataSource={deptAlignResult.changes}
               rowKey="id"
@@ -2420,7 +2420,7 @@ export default function SettingsPage() {
       </Modal>
 
       <Modal
-        title={`绑定同序人员 · ${oaBindingTarget?.name ?? ''}`}
+        title={`绑定天初 OA 人员 · ${oaBindingTarget?.name ?? ''}`}
         visible={Boolean(oaBindingTarget)}
         onCancel={() => setOaBindingTarget(null)}
         onOk={() => {
@@ -2432,11 +2432,11 @@ export default function SettingsPage() {
           : !oaBindingTarget?.oa_user_id }}
         confirmLoading={oaBindingMutation.isPending}
       >
-        <p>请核对姓名和工号。保存后会按同序更新该员工的 CRM 部门，并以所选人员的身份发起合同、打样和询价审批。按部门查看的数据会随归属变化。</p>
+        <p>请核对姓名和工号。保存后会按天初 OA 更新该员工的 CRM 部门，并以所选人员的身份发起合同、打样和询价审批。按部门查看的数据会随归属变化。</p>
         <Select
           style={{ width: '100%' }}
-          aria-label="同序人员"
-          placeholder="选择同序人员"
+          aria-label="天初 OA 人员"
+          placeholder="选择天初 OA 人员"
           filter
           showClear
           loading={oaMembersQuery.isFetching}
@@ -2448,20 +2448,20 @@ export default function SettingsPage() {
         />
         {oaMembersQuery.isError && (
           <div style={{ display: 'grid', gap: 6, justifyItems: 'start' }}>
-            <p style={{ color: 'var(--crm-error)', margin: 0 }}>暂时读不到同序人员列表。</p>
+            <p style={{ color: 'var(--crm-error)', margin: 0 }}>暂时读不到天初 OA 人员列表。</p>
             <Button
               size="small"
               theme="borderless"
               style={{ paddingLeft: 0 }}
               onClick={() => void oaMembersQuery.refetch()}
             >
-              重新读取同序人员
+              重新读取天初 OA 人员
             </Button>
           </div>
         )}
         {oaBindingTarget?.oa_user_id && !oaMembersQuery.isError && !oaMembersQuery.isPending
           && !oaMembersQuery.data?.some((member) => member.id === oaBindingTarget.oa_user_id)
-          && <p>原绑定的同序人员已不在在职名单。请选择新的同序人员。</p>}
+          && <p>原绑定的天初 OA 人员已不在在职名单。请选择新的天初 OA 人员。</p>}
       </Modal>
 
       {/* 用户新增/编辑 */}
@@ -2478,11 +2478,11 @@ export default function SettingsPage() {
           {isAdmin && !userEditTarget && (
             <div>
               <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 4 }}>
-                同序身份（可选）
+                天初 OA 身份（可选）
               </div>
               <Select
                 style={{ width: '100%' }}
-                placeholder={oaMembersQuery.isPending ? '正在读取同序通讯录…' : '先选人；姓名和部门按同序带入'}
+                placeholder={oaMembersQuery.isPending ? '正在读取天初 OA 通讯录…' : '先选人；姓名和部门按天初 OA 带入'}
                 filter
                 showClear
                 loading={oaMembersQuery.isPending}
@@ -2504,11 +2504,11 @@ export default function SettingsPage() {
               />
               {oaMembersQuery.isError && (
                 <div style={{ color: 'var(--crm-error)', fontSize: 12, marginTop: 4 }}>
-                  暂时读不到同序通讯录，仍可手动填写姓名和部门。
+                  暂时读不到天初 OA 通讯录，仍可手动填写姓名和部门。
                 </div>
               )}
               <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginTop: 4 }}>
-                选择后账号会绑定这个同序身份；所在部门按通讯录带入，CRM 没有时会按需补建，不导入整棵部门树。
+                选择后账号会绑定这个天初 OA 身份；所在部门按通讯录带入，CRM 没有时会按需补建，不导入整棵部门树。
               </div>
             </div>
           )}
@@ -2556,12 +2556,12 @@ export default function SettingsPage() {
               不会把库里已有的手机号顺手清空。 */}
           <div>
             <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 4 }}>
-              部门{userForm.oa_user_id || userEditTarget?.department_managed_by_oa ? '（以同序为准）' : ''}
+              部门{userForm.oa_user_id || userEditTarget?.department_managed_by_oa ? '（以天初 OA 为准）' : ''}
             </div>
             {userEditTarget?.department_managed_by_oa ? (
               <Input readOnly value={userEditTarget.department || '未设置部门'} />
             ) : userForm.oa_user_id ? (
-              <Input readOnly value={userForm.oa_department || '同序身份未设部门'} />
+              <Input readOnly value={userForm.oa_department || '天初 OA 身份未设部门'} />
             ) : (
               <Select
                 style={{ width: '100%' }}

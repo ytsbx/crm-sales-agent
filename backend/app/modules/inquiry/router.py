@@ -215,7 +215,7 @@ async def create_quote_from_inquiry(
             "quote_no": quote.quote_no,
             "quote_status": quote.status,
             "is_draft": quote.status == "draft",
-            "notice": "内部报价草稿已生成，原需求保留供追溯；正式对外报价前须完成同序核价/报价复核",
+            "notice": "内部报价草稿已生成，原需求保留供追溯；正式对外报价前须完成天初 OA 核价/报价复核",
             "version_id": version.id,
             "opportunity_id": created["opportunity"].id,
             "inquiry_no": inquiry.inquiry_no,

@@ -486,7 +486,7 @@ async def drop_batch_node(session: AsyncSession, order_id: int, batch_no: int) -
 
 
 async def _lock_reminder_orders(session: AsyncSession, overdue_order_ids: Select) -> dict[int, SalesOrder]:
-    """提醒与取消/发货同序：先订单、后节点；忙碌订单留待下轮扫描。"""
+    """提醒与取消/发货天初 OA：先订单、后节点；忙碌订单留待下轮扫描。"""
     rows = (await session.execute(
         select(SalesOrder).where(
             SalesOrder.id.in_(overdue_order_ids), SalesOrder.status != "cancelled"

@@ -65,7 +65,7 @@ async def test_missing_or_forged_quoter_never_submits(setup,owner):
 async def test_closed_gate_does_not_lookup_identity_or_send(setup,monkeypatch):
     inquiry,cfg,session,user,client,create=setup
     monkeypatch.setattr(routes.app_settings,'dingtalk_push_off',True)
-    with pytest.raises(AppError, match="尚未配置同序 OA 询价审批"):
+    with pytest.raises(AppError, match="尚未配置天初 OA 询价审批"):
         await routes.start_inquiry_approval(7,routes.StartApproval(quote_owner_user_id='ding-quoter'),request(),user,session)
     client.search_user_id_by_name.assert_not_awaited()
     session.get.assert_not_awaited()
@@ -89,7 +89,7 @@ async def test_oa_config_switches_options_and_start(setup, monkeypatch):
     monkeypatch.setattr(routes.oa_client, "configured", lambda: True)
     monkeypatch.setattr(routes.oa_client, "list_templates", AsyncMock(return_value=[{
         "id":"tpl-oa", "code":routes.oa_inquiry.NATIVE_INQUIRY_CODE, "version":1,
-        "applicant":{"id":"owner","name":"同序提报人","department_id":"dep","department_name":"同序部门"},
+        "applicant":{"id":"owner","name":"天初 OA 提报人","department_id":"dep","department_name":"天初 OA 部门"},
         "fields":[{"id":"quoter","user_scope":["a","b"]},
                   {"id":"quote_scope","type":"text","label":"原模板报价范围","required":False}],
         "people":[{"id":"a","name":"宋桂香"},{"id":"b","name":"子木"},{"id":"outside","name":"范围外"}]}]))
@@ -128,7 +128,7 @@ async def test_non_native_oa_inquiry_does_not_fall_back_to_crm_roster(setup, mon
     options = (await routes.inquiry_submission_options(7, user=user, session=session))["data"]
     assert options["quote_owners"] == []
     assert not options["enabled"]
-    with pytest.raises(AppError, match="同序已发布"):
+    with pytest.raises(AppError, match="天初 OA 已发布"):
         await routes.start_inquiry_approval(7, routes.StartApproval(), request(), user, session)
     read.assert_not_awaited()
     create.assert_not_awaited()

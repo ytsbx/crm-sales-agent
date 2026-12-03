@@ -63,7 +63,7 @@ const STATUS_TONE: Record<string, 'green' | 'grey' | 'red'> = {
   void: 'red',
 }
 
-/** 同序的「文件分类」是级联选择：「合同 / 销售合同」拆成二级。 */
+/** 天初 OA 的「文件分类」是级联选择：「合同 / 销售合同」拆成二级。 */
 function contractStage(doc: ContractDocument) {
   const oaStatus = doc.dingtalk_oa_row?.status ?? doc.dingtalk_oa?.status
   const needsApproval = Boolean(doc.original_file_id || doc.dingtalk_oa || doc.dingtalk_oa_row)
@@ -75,16 +75,16 @@ function contractStage(doc: ContractDocument) {
     return { action: 'review', hint: '这份合同的历史审批仅供查看。' }
   }
   if (oaStatus === 'pending' || oaStatus === 'submitting') {
-    return { action: 'review', hint: '等待同序 OA 审批。通过后，再把双方签好的合同登记回签。' }
+    return { action: 'review', hint: '等待天初 OA 审批。通过后，再把双方签好的合同登记回签。' }
   }
   if (oaStatus === 'needs_review') {
-    return { action: 'review', hint: '请按合同编号到同序 OA 核对上次是否发起成功，确认结果后再处理。' }
+    return { action: 'review', hint: '请按合同编号到天初 OA 核对上次是否发起成功，确认结果后再处理。' }
   }
   if (oaStatus === 'rejected') {
-    return { action: 'start', hint: '先查看同序 OA 的驳回意见，按意见处理合同后再发起审批。' }
+    return { action: 'start', hint: '先查看天初 OA 的驳回意见，按意见处理合同后再发起审批。' }
   }
   if (needsApproval && oaStatus !== 'approved') {
-    return { action: 'start', hint: '核对合同原件和双方主体后，发起同序 OA 审批。' }
+    return { action: 'start', hint: '核对合同原件和双方主体后，发起天初 OA 审批。' }
   }
   if (doc.original_file_id && doc.doc_type !== 'monthly' && !doc.order_id && !doc.quote_id) {
     return { action: 'basis', hint: '先补上正式订单或已发出的报价，再登记回签。' }
@@ -197,7 +197,7 @@ export default function DocumentsPage() {
   const [ourCompany, setOurCompany] = useState('')
   const [counterparty, setCounterparty] = useState('')
   const [contractOrigin, setContractOrigin] = useState<'company' | 'customer' | undefined>()
-  // 同序合同模板的「文件分类」：上传时就填，发起审批时原样带回同序。
+  // 天初 OA 合同模板的「文件分类」：上传时就填，发起审批时原样带回天初 OA。
   const [newOaFields, setNewOaFields] = useState<Record<string, unknown>>({})
   const [newOaUploading, setNewOaUploading] = useState(false)
   const [newContractError, setNewContractError] = useState('')
@@ -288,7 +288,7 @@ export default function DocumentsPage() {
   }
   const uploadMutation = useMutation({
     mutationFn: async (submit: boolean) => {
-      if (submit && !newTemplate?.fields.length) throw new Error('请先读取同序合同模板')
+      if (submit && !newTemplate?.fields.length) throw new Error('请先读取天初 OA 合同模板')
       const extras = Object.fromEntries(newOaDefinitions
         .filter(field => (!field.locked || field.editable_contact) && !field.readonly)
         .map(field => [field.id, newOaFields[field.id] ?? (newOaDefaults as Record<string, unknown>)[field.id]])
@@ -361,8 +361,8 @@ export default function DocumentsPage() {
     },
     onSuccess: ({ doc, approval }) => {
       if (!approval) Toast.success(`合同 ${doc.doc_no} 已保存为草稿`)
-      else if (approval.status === 'approved') Toast.success('同序 OA 审批已通过')
-      else if (approval.status === 'pending' && approval.instance_id) Toast.success('已提交同序 OA 审批')
+      else if (approval.status === 'approved') Toast.success('天初 OA 审批已通过')
+      else if (approval.status === 'pending' && approval.instance_id) Toast.success('已提交天初 OA 审批')
       else Toast.warning('请在合同详情核对审批进度，确认结果前请勿重复提交。')
       setUploadVisible(false)
       setDetailTarget(doc)
@@ -392,7 +392,7 @@ export default function DocumentsPage() {
   })
 
   const [oaStartTarget, setOaStartTarget] = useState<ContractDocument | null>(null)
-  // 同序 OA 模板字段的当前值（打开弹窗时由 ContractOaForm 按后端默认值初始化）。
+  // 天初 OA 模板字段的当前值（打开弹窗时由 ContractOaForm 按后端默认值初始化）。
   const [oaFields, setOaFields] = useState<Record<string, unknown>>({})
   const [oaFormBusy, setOaFormBusy] = useState(true)
   const [missingOaField, setMissingOaField] = useState('')
@@ -405,7 +405,7 @@ export default function DocumentsPage() {
       }),
     onSuccess: (row, { id }) => {
       if (row.status === 'approved') Toast.success('审批已通过，收到双方签署件后可登记回签。')
-      else if (row.status === 'pending' && row.instance_id) Toast.success('已进入同序 OA 审批，可在合同详情查看进度。')
+      else if (row.status === 'pending' && row.instance_id) Toast.success('已进入天初 OA 审批，可在合同详情查看进度。')
       else Toast.warning('请在合同详情核对审批进度，确认结果前请勿重复提交。')
       if (oaStartTarget?.id === id) setDetailTarget(oaStartTarget)
       setOaStartTarget(null)
@@ -585,7 +585,7 @@ export default function DocumentsPage() {
   const oaHistory = approvalProvider === 'self_oa'
     ? approvalProgress(detail?.dingtalk_oa_row?.result ?? approvalSnapshot?.result)
     : []
-  const oaLabel = approvalProvider === 'self_oa' ? '同序 OA' : '历史'
+  const oaLabel = approvalProvider === 'self_oa' ? '天初 OA' : '历史'
   const signedFiles: ContractSignedFile[] = detail?.signed_files ?? []
   const amendments: ContractAmendment[] = detail?.amendments ?? []
 
@@ -690,8 +690,8 @@ export default function DocumentsPage() {
         <PageHeader
           title={templatesVisible ? '合同资料库' : '合同管理'}
           subtitle={templatesVisible
-            ? '公司标准合同 / 月结协议等文件的存放处，不挂客户；业务员下载后按客户填写，再新建合同并发起同序 OA 审批'
-            : '我方合同、客户合同均上传原文件；审批在同序 OA 办理，CRM 同步进度并跟催回签归档'}
+            ? '公司标准合同 / 月结协议等文件的存放处，不挂客户；业务员下载后按客户填写，再新建合同并发起天初 OA 审批'
+            : '我方合同、客户合同均上传原文件；审批在天初 OA 办理，CRM 同步进度并跟催回签归档'}
           /* 2026-11-20：原来「上传合同」单独占卡片内左上角一行，右边一整排空白，
              和其它列表页"新建类按钮在页头右上"（案例库「新建案例」）也不一致。
              挪到页头 extra，卡片从表格直接开始。 */
@@ -962,7 +962,7 @@ export default function DocumentsPage() {
                           }),
                       })
                     } else if ((record.dingtalk_oa_row?.provider ?? record.dingtalk_oa?.provider) === 'dingtalk') {
-                      // 只读的历史同序 OA 审批：给一行说明，不占主位
+                      // 只读的历史天初 OA 审批：给一行说明，不占主位
                       more.push({ key: 'oa-readonly', label: '历史审批（只读）' })
                     }
                   }
@@ -1167,7 +1167,7 @@ export default function DocumentsPage() {
           {!nativeContract && <>
           <div>
             <div style={{ marginBottom: 4 }}>合同名称<span style={{ color: '#f56c6c', marginLeft: 2 }}>*</span></div>
-            <Input value={contractTitle} onChange={setContractTitle} placeholder="填写合同名称，需与同序 OA 一致" />
+            <Input value={contractTitle} onChange={setContractTitle} placeholder="填写合同名称，需与天初 OA 一致" />
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: 12 }}>
             <div>
@@ -1307,8 +1307,8 @@ export default function DocumentsPage() {
               omitted={['contract_name', 'contract_files', 'applicant_name', 'applicant', 'department', 'start_type',
                 'number_method', 'contract_number_rule_type', 'manual_number', 'contract_number', 'number_rule', 'contract_number_rule_fix']}
             /> : <div role="status">
-              {contractOaFieldsQuery.isPending ? '正在读取同序合同模板…' :
-                newTemplate?.message || '暂时无法读取同序合同模板。可以先保存草稿。'}
+              {contractOaFieldsQuery.isPending ? '正在读取天初 OA 合同模板…' :
+                newTemplate?.message || '暂时无法读取天初 OA 合同模板。可以先保存草稿。'}
               {!contractOaFieldsQuery.isPending && <Button onClick={() => void contractOaFieldsQuery.refetch()}>重新读取</Button>}
             </div>}
           </div>}
@@ -1322,7 +1322,7 @@ export default function DocumentsPage() {
             <span>同一份资料再存一次会自动成为新版本，旧版本保留可追溯；同一份文件重复保存不会建重复版本。</span>
             <HelpTip
               forLabel="合同资料库"
-              text="公司标准合同 / 月结协议等文件的存放处，不挂客户。业务员下载后按客户填写，再新建合同并发起同序 OA 审批；这里只存档，不参与系统自动生成。"
+              text="公司标准合同 / 月结协议等文件的存放处，不挂客户。业务员下载后按客户填写，再新建合同并发起天初 OA 审批；这里只存档，不参与系统自动生成。"
             />
           </div>
           {canUploadTemplateFile ? (
@@ -1574,7 +1574,7 @@ export default function DocumentsPage() {
 
       <Modal
         width={900}
-        title={`发起同序 OA 合同审批：${oaStartTarget?.doc_no ?? ''}`}
+        title={`发起天初 OA 合同审批：${oaStartTarget?.doc_no ?? ''}`}
         className="oa-form-modal" centered
         visible={Boolean(oaStartTarget)}
         onCancel={closeOaStart}
@@ -1593,7 +1593,7 @@ export default function DocumentsPage() {
             CRM 关联客户 <strong>{oaStartTarget?.customer_name || '客户名称暂不可显示'}</strong>
           </div>
           <p className="workflow-guide">
-            下方列出同序合同审批字段。CRM 已有的信息会预填，带 * 的是本次必填项。
+            下方列出天初 OA 合同审批字段。CRM 已有的信息会预填，带 * 的是本次必填项。
           </p>
           <div>我方主体：{oaStartTarget?.our_company || '未填写'}</div>
           <div>对方签约主体：{oaStartTarget?.counterparty_name || '未填写'}</div>
@@ -1663,7 +1663,7 @@ export default function DocumentsPage() {
               <strong>下一步</strong>
               <p className="workflow-guide">{detailStage.hint}</p>
               {canManage && detailStage.action === 'start' &&
-                <Button onClick={() => openOaStart(detail)}>发起同序 OA 审批</Button>}
+                <Button onClick={() => openOaStart(detail)}>发起天初 OA 审批</Button>}
               {canManage && detailStage.action === 'sign' &&
                 <Button onClick={() => openSignModal(detail)}>登记回签</Button>}
               {canManage && detailStage.action === 'basis' && <Button onClick={() => {
@@ -1761,7 +1761,7 @@ export default function DocumentsPage() {
                 </div>
                 {approvalProvider !== 'self_oa' && approvalSnapshot?.result && <ApprovalHistory result={approvalSnapshot.result} />}
                 {approvalProvider === 'self_oa' && (oaHistory.length > 0 ? (
-                  <ul className="contract-oa-history" aria-label="同序 OA 审批记录">
+                  <ul className="contract-oa-history" aria-label="天初 OA 审批记录">
                     {oaHistory.map((entry, index) => (
                       <li key={index}>
                         <div className="contract-oa-history-heading">
@@ -1773,7 +1773,7 @@ export default function DocumentsPage() {
                     ))}
                   </ul>
                 ) : (detail.dingtalk_oa_row?.status ?? approvalSnapshot?.status) === 'rejected' && (
-                  <p className="workflow-guide">CRM 还没有收到处理意见，可到同序 OA 查看。</p>
+                  <p className="workflow-guide">CRM 还没有收到处理意见，可到天初 OA 查看。</p>
                 ))}
               </div>
             )}

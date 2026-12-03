@@ -187,7 +187,7 @@ async def main():
     check('详情 404（已删的看不见）', status, 404)
     status, _ = call('PATCH', f'/samples/{pending_id}', token=token, body={'purpose': '偷改'})
     check('编辑入口 404（删掉的不能被改）', status, 404)
-    # 本地 approve 已收口到同序 OA（bdd6efc9）；「删掉的不能被审批」在新载体下
+    # 本地 approve 已收口到天初 OA（bdd6efc9）；「删掉的不能被审批」在新载体下
     # = 删掉的不能提交 OA（审批入口换到 dingtalk-submit，404 守卫照旧）。
     status, _ = call('POST', f'/samples/{pending_id}/dingtalk-submit', token=token,
                      body={'mode': 'standalone', 'fields': {}})
@@ -210,7 +210,7 @@ async def main():
     check('拒绝理由是人话', '没有被删除' in (res.get('message') or ''), True)
 
     print('=== 4. 走了流程的删不掉 ===')
-    # 审批结果走直插（approve 已收口到同序 OA，bdd6efc9）；「走了流程删不掉」照旧断言
+    # 审批结果走直插（approve 已收口到天初 OA，bdd6efc9）；「走了流程删不掉」照旧断言
     async with SessionLocal() as session:
         await force_sample_review(session, pending_id, 'approved')
     row = row_of(token, pending_id)
@@ -242,7 +242,7 @@ async def main():
 
     print('=== 5. 被驳回的能删（驳回不是终态，但可以就此作罢）===')
     rejected_id = await make_sample(token, customer_id, sku_id, 'CHKSD 会被驳回')
-    # 驳回结果走直插（approve/reject 已收口到同序 OA，bdd6efc9）
+    # 驳回结果走直插（approve/reject 已收口到天初 OA，bdd6efc9）
     async with SessionLocal() as session:
         await force_sample_review(session, rejected_id, 'rejected', reason='规格没写清')
     row = row_of(token, rejected_id)
