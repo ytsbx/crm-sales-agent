@@ -1267,7 +1267,11 @@ async def stage_conversion(session: AsyncSession, user: CurrentUser) -> list[dic
     """按阶段统计曾经到达过的商机数。允许跳阶段，每个阶段独立去重。"""
     stages = (
         await session.execute(
-            select(OpportunityStage).order_by(OpportunityStage.sequence.asc())
+            # 停用阶段不进"到达过各阶段"图：它们的名字已经不在任何可选列表里，
+            # 再画出来只会让人以为系统里还有这些阶段（2026-12-03 阶段合并）。
+            select(OpportunityStage)
+            .where(OpportunityStage.status == "active")
+            .order_by(OpportunityStage.sequence.asc())
         )
     ).scalars().all()
 
