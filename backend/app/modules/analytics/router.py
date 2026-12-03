@@ -1,7 +1,7 @@
 """工作台与数据分析接口。"""
 
 import re
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Request
@@ -508,6 +508,17 @@ async def dashboard_summary(
     return ok(await _with_fx_note(session, user, await svc.dashboard_summary(session, user)))
 
 
+@router.get("/dashboard/freight-details")
+async def dashboard_freight_details(
+    kind: svc.FreightKind,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    user: CurrentUser = Depends(require_permission("customer:view")),
+    session: AsyncSession = Depends(get_db),
+):
+    return ok(await svc.dashboard_freight_details(session, user, kind, page, page_size))
+
+
 @router.get("/dashboard/tasks")
 async def dashboard_tasks(
     user: CurrentUser = Depends(require_permission("customer:view")),
@@ -667,6 +678,19 @@ async def analytics_payments(
 ):
     """回款分析：按期状态、逾期账龄分布、回款方式分布。"""
     return ok(await _with_fx_note(session, user, await svc.payment_stats(session, user)))
+
+
+@router.get("/analytics/freight-details")
+async def analytics_freight_details(
+    kind: svc.FreightReportKind,
+    start: date,
+    end: date,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    user: CurrentUser = Depends(require_permission("order:view", "sample:view")),
+    session: AsyncSession = Depends(get_db),
+):
+    return ok(await svc.freight_details(session, user, kind, page, page_size, start, end))
 
 
 @router.get("/analytics/delivery")
