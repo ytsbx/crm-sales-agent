@@ -664,18 +664,22 @@ async function checkTwelfthRepairs(client, auth, problems) {
   })
   if (!row.result.value.includes(auth.user.name)) problems.push('12-R6 列表负责人展示错误')
   if (await clickByText(client, '看板') !== 'clicked') throw new Error('12-R2 无法打开看板')
-  if (!await waitForText(client, '已停用')) problems.push('12-R2 看板未保留停用阶段标识')
-  // 「推进 →」同被 a11y 改版换成 <button class="crm-text-action">（OpportunityBoard），
-  // 认死 a 标签就永远点不着——表现为 12-R2「未跳过停用阶段/没落到合法普通阶段」两条软红。
-  const moved = await client.send('Runtime.evaluate', {
-    expression: `(() => {const title=Array.from(document.querySelectorAll('div')).find(el=>el.childElementCount===0 && el.innerText===${JSON.stringify(opportunity.title)}); const link=Array.from(title?.parentElement.querySelectorAll('a, button')??[]).find(el=>el.innerText.trim()==='推进 →'); if (!link) return false; link.click(); return true})()`, returnByValue: true,
+  // 2026-12-03 A 口径：停用阶段不再占列，看板只保留 active 阶段。
+  const disabledVisible = await client.send('Runtime.evaluate', {
+    expression: `document.body.innerText.includes(${JSON.stringify(disabled.name)})`, returnByValue: true,
   })
-  if (!moved.result.value || !await waitForText(client, `已推进到「${target.name}」`)) problems.push('12-R2 看板推进未跳过停用阶段')
+  if (disabledVisible.result.value) problems.push('12-R2 看板仍展示停用阶段')
+  const negotiation = stages.find((stage) => stage.code === 'negotiation' && stage.status === 'active')
+  if (!negotiation) throw new Error('12-R2 缺少可用的谈判中阶段')
+  const moved = await client.send('Runtime.evaluate', {
+    expression: `(() => {const title=Array.from(document.querySelectorAll('div')).find(el=>el.childElementCount===0 && el.innerText===${JSON.stringify(opportunity.title)}); const link=Array.from(title?.parentElement.querySelectorAll('a, button')??[]).find(el=>el.innerText.trim().startsWith('进入谈判')); if (!link) return false; link.click(); return true})()`, returnByValue: true,
+  })
+  if (!moved.result.value || !await waitForText(client, `已进入「${negotiation.name}」`)) problems.push('12-R2 看板未能进入谈判')
   const saved = await checkedJson(`/opportunities/${opportunity.id}`, auth.token)
-  if (saved.stage_id !== target.id) problems.push('12-R2 看板推进没有落到合法普通阶段')
+  if (saved.stage_id !== negotiation.id) problems.push('12-R2 看板进入谈判没有落到谈判中')
   shot = await client.send('Page.captureScreenshot', {format: 'png'})
   writeFileSync(join(OUT_DIR, '47-twelfth-board-owner.png'), Buffer.from(shot.data, 'base64'))
-  console.log(`${problems.length === previousProblems ? '✓' : '✗'} 第十二批 UI：阶段下拉、看板跳过停用阶段、负责人展示已验证`)
+  console.log(`${problems.length === previousProblems ? '✓' : '✗'} 第十二批 UI：阶段下拉、看板进入谈判、负责人展示已验证`)
 }
 
 /** 往一个受控输入框里填值（Semi 受控组件：直接改 .value 不触发，得走原生 setter）。 */
