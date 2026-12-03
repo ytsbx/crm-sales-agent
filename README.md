@@ -4,9 +4,9 @@
 **客户 → 商机 → 选品 → 核价 → 报价（多版本 + 审批）→ 跟进 → 成交 → 订单 → 回款**
 这条链管住，上面再盖一层能查数据、算价、提议动作的 Sales Agent（DeepSeek）。
 
-**规模**：103 张 ORM 表、约 30 个后端业务模块、31 个前端页面组件；
+**规模**：107 张 ORM 表、36 个后端业务模块、33 个前端页面组件；
 回归清单见 `ops/check_suites.txt`，单元测试见 `backend/tests`，UI 冒烟见 `ops/smoke_ui.mjs`，另有 GitHub Actions CI
-（接口对账用 `ops/api_gap.py`，2026-09-29 复核"文档有、代码没有"0 条）。
+（接口对账用 `ops/api_gap.py`）。
 
 ## 先读哪份文档
 
@@ -18,7 +18,7 @@
 | 要用它 / 给别人演示的人 | 本 README 的「启动」「演示账号」；界面自查与验收见 [31-前端视觉优化-接手说明](./31-前端视觉优化-接手说明.md) |
 | **要写前端页面** | [30-前端约定-灰按钮要解释为什么](./30-前端约定-灰按钮要解释为什么.md)（禁用控件一律用 `GuardedButton`） |
 | 要知道报价 / 核价口径 | [CRM完整实现方案](./CRM完整实现方案.md)；接口细节见 [03-API](./03-API-V1.1-接口设计文档.md) |
-| OA、询价与打样的当前口径 | `docs/` 下的专项说明（如 `OA_QUOTATION_STAGE.md`、`恢复版OA联动-20261117.md`） |
+| OA、询价与打样的当前口径 | `docs/OA_QUOTATION_STAGE.md`、`docs/全流程走查与撤回点-20261125.md`；部门对照见 [天初OA部门对照](./天初OA部门对照-20261123.md) |
 | 需求 / 数据模型 / 接口 / UI / 架构基线 | 01–05 号文档（source of truth） |
 
 > 历史修复记录和交接快照不再单独保留在根目录；需要追溯时用
@@ -35,7 +35,7 @@ CRM-Sales-Agent-V1.1/
 ├── QUALITY_*          质量目标与逐轮审查记录
 ├── CRM完整实现方案.md  业务口径与实现方案（代码注释有引用）
 ├── CRM-Sales-Agent-V1.1-开发总设计文档.md  总体设计基线
-├── docs/              当前专项说明与交接（OA、报价精度、审批前端）
+├── docs/              当前专项说明、验收与截图证据（OA、报价精度、售后流程）
 ├── backend/            FastAPI + SQLAlchemy(async) + Alembic
 │   ├── app/core/       配置、数据库、统一响应、错误码、认证、审计、数据范围、
 │   │                   相似度打分、引用校验、取号、定时调度
@@ -53,13 +53,13 @@ CRM-Sales-Agent-V1.1/
 
 **只需要 PostgreSQL。** Redis 依赖已移除（零使用），单实例部署唯一真相源就是 PostgreSQL。
 
-| 服务 | 本机实际 | 说明 |
+| 服务 | 地址 | 说明 |
 |---|---|---|
 | PostgreSQL | **127.0.0.1:5432**，库 `crm_sales_agent`，账号 `crm / crm123456` | 这台 Mac 上是原生安装 |
-| 开发测试后端 | `127.0.0.1:8008` | FastAPI，使用独立开发数据库配置 `.env.development.local` |
-| 生产后端 | `127.0.0.1:8000` | 给领导使用，开发测试不重启此服务、不写其数据库 |
-| 开发前端 | `5274` | Vite，`/api` 代理到 8008；日常修改和界面检查使用此端口 |
-| 生产前端 | `5173` | 给领导使用的静态构建，`/api` 代理到 8000，按明确的发布指令更新 |
+| 开发测试后端 | `127.0.0.1:8009` | FastAPI，使用独立开发数据库配置 `.env.development.local` |
+| 生产后端 | 服务器 `crm-sales.service`，监听 `8010` | 通过 `https://crm.mandla.cn` 访问；开发测试不重启此服务、不写其数据库 |
+| 开发前端 | `5275` | Vite，`/api` 代理到 8009；日常修改和界面检查使用此端口 |
+| 生产前端 | `https://crm.mandla.cn` | nginx 托管发布构建；发布流程见 `ops/deploy/RELEASE.md` |
 
 `ops/docker-compose.yml` 提供一套**可选的**独立容器（PG 5433 + Redis 6381），
 用于"不想用本机数据库"或多人隔离的场景——**当前 .env 没用它**，要用的话把
@@ -81,11 +81,11 @@ set +a
 .venv/bin/python -m alembic upgrade head
 .venv/bin/python -m scripts.seed          # 角色权限、部门账号、示例客户/产品/价格
 .venv/bin/python -m scripts.seed_demo     # 可选：跑通报价→审批→订单→应收→回款，演示用
-PYTHONPATH=. .venv/bin/python -m uvicorn app.main:app --env-file .env.development.local --host 127.0.0.1 --port 8008
+PYTHONPATH=. .venv/bin/python -m uvicorn app.main:app --env-file .env.development.local --host 127.0.0.1 --port 8009
 ```
 
 `.env.development.local` 必须指定独立开发数据库；迁移、种子和接口回归也要显式指向开发库或一次性测试库。
-Windows 把 `.venv/bin/` 换成 `.venv\Scripts\`。开发接口文档：<http://127.0.0.1:8008/docs>（仅 `DEBUG=true`）。
+Windows 把 `.venv/bin/` 换成 `.venv\Scripts\`。开发接口文档：<http://127.0.0.1:8009/docs>（仅 `DEBUG=true`）。
 
 运行依赖以 Python 3.12 的 `backend/requirements.lock.txt` 为准。调整 `backend/requirements.txt` 后，在仓库根目录更新锁文件并提交两份文件。
 
@@ -99,19 +99,19 @@ uv pip compile backend/requirements.txt --python-version 3.12 --universal \
 ### 前端
 
 ```bash
-cd frontend && pnpm install && pnpm dev     # http://127.0.0.1:5274
+cd frontend && pnpm install && pnpm dev --port 5275     # http://127.0.0.1:5275
 ```
 
 ### 让局域网同事访问
 
 ```bash
 # 后端：--host 0.0.0.0
-PYTHONPATH=. .venv/bin/python -m uvicorn app.main:app --env-file .env.development.local --host 0.0.0.0 --port 8008
+PYTHONPATH=. .venv/bin/python -m uvicorn app.main:app --env-file .env.development.local --host 0.0.0.0 --port 8009
 ```
 
 `frontend/vite.config.ts` 已配 `host: true` + `allowedHosts: true`；
-开发联调打开 `http://<本机IP>:5274`（Vite 代理走服务端转发，后端不必暴露也能用界面）。
-给领导展示时使用生产端 `http://<本机IP>:5173`，该端口提供已经发布的静态构建。
+开发联调打开 `http://<本机IP>:5275`（Vite 代理走服务端转发，后端不必暴露也能用界面）。
+给领导展示时直接使用生产站点 `https://crm.mandla.cn`，不要在开发库上造演示数据。
 
 > ⚠️ 演示账号是弱口令（`admin123` / `123456`），局域网内任何人都能登进去改数据。
 > 只发必要账号，别发 admin。
@@ -129,7 +129,7 @@ PYTHONPATH=. .venv/bin/python -m uvicorn app.main:app --env-file .env.developmen
 
 ```bash
 # 必须显式指定「一次性隔离库的后端 + 一次性库」——不给就拒跑（2026-10-08 起）：
-API_BASE=http://127.0.0.1:8008/api/v1 \
+API_BASE=http://127.0.0.1:8009/api/v1 \
 DATABASE_URL=postgresql+asyncpg://crm:***@127.0.0.1:5432/crm_iso_test \
   bash ops/run_checks.sh        # 静态检查 + pytest + 全部回归套件（与 CI 同清单）
 node ops/smoke_ui.mjs           # 28 页 + 4 交互逐页截图、抓控制台报错（不依赖 Playwright）
@@ -141,7 +141,7 @@ node ops/smoke_ui.mjs           # 28 页 + 4 交互逐页截图、抓控制台�
 > **不要在验收/演示环境随手跑。**
 >
 > 2026-10-08 起，套件与 `run_checks.sh` 都**必须先过防呆**：`API_BASE` 不许指向
-> 8000（生产后端）或 8008（开发联调后端）、`DATABASE_URL` 必须是一次性库
+> 生产后端或开发联调后端（名单以 `backend/scripts/_test_support.py` 为准）、`DATABASE_URL` 必须是一次性库
 > （`crm_iso*` / `crm_check*` / `crm_test*` 开头，或 `_test` 结尾），否则直接退出。
 > 判据只有一处：`backend/scripts/_test_support.py`。真要在开发环境上临时跑一次，加
 > `ALLOW_DEV_TARGETS=1`（明知故犯，会大声提醒）。
