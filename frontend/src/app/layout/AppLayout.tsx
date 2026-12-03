@@ -211,7 +211,10 @@ export default function AppLayout() {
               // 没权限的入口**照常可点**（点进去由 RoutePermissionGuard 说明原因），
               // 只做一点视觉区分；`title` 让悬停时就知道是怎么回事 ——
               // 但不改变"点得动"这件事，否则又回到"点了没反应"。
-              const denied = !hasPermission(user, item.permission)
+              // ⚠️ 「系统设置/我的」是例外：守卫对 `settings` 直接放行（里面只给
+              // 普通成员看「我的」，能改密码），这里也必须跟着放行，否则菜单上
+              // 挂着"没有权限"、点进去却能打开，两个口径又打架。
+              const denied = item.key !== 'settings' && !hasPermission(user, item.permission)
               const hint = denied ? `${label}（当前角色没有权限，点开有说明）` : label
               const link = (
                 <Link

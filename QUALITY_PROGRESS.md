@@ -8399,3 +8399,11 @@
 - 修复：新增 `app/modules/approval/pending.py` 作为唯一口径——`visible_pending_stmt`（可见性：报价数据范围 + 当前版本 + 私有草稿；样品数据范围）、`iter_pending_for_me`（逐条走 `approval_denial` / `sample_ship.can_approve`）、`count_pending_for_me`。工作台数字与审批中心 `pending_for_me` 列表都调它，两边不再各写一份。
 - 验证（本地 5275，王倩实登）：工作台「待我审批 0」、审批中心 0 条，一致；管理员 3/3 一致；`sales_manager` 李振国只能看到 1 条（停在主管节点的那张）。后端全量 `pytest` 通过。截图 `docs/screenshots/20261203-财务-待我审批对齐.png`。
 - 残留：`approval_instances` id=7、8 两条 `current_node` 与 `summary` 均为空，只有管理员能在待我审批里看到，疑似早期/测试数据造成的脏实例；若生产也出现同类空快照，需要单独排查提交路径。
+
+## 2026-12-03 财务不再被销售任务/线索中心/AI 助手拦
+
+- 口径（主人）：这些模块没必要拦着财务。按此给 `finance` 补三项只读能力：`task:view`（销售任务）、`lead:view`（线索中心）、`agent:use`（AI 助手）。
+- 落库：本地 `crm_oa_local_copy_20261116_134521` 与生产 `crm_sales_agent` 各插 3 行，`finance` 由 10 项变 13 项；仍不给任何 `manage/create` 写权限。
+- 顺带修一处文案与守卫不一致：`frontend/src/app/layout/AppLayout.tsx` 的"（当前角色没有权限，点开有说明）"后缀把「我的」也算成无权限，但 `RoutePermissionGuard` 对 `settings` 是放行的（普通成员进去能改密码）。改成与守卫同口径：`settings` 不做无权限标记。
+- 验证（本地 5275，王倩实登）：侧边栏 13 个入口全部无"没有权限"后缀；销售任务可开（1 条待处理）、线索中心可开、AI 助手可开、我的可开。`tsc -b` 通过。截图 `docs/screenshots/20261203-财务-销售任务可进.png`。
+- 更正一条早前说法：权限改完**不需要重新登录**——`useCurrentUserSync` 启动即拉一次 `/auth/me`，且 60 秒轮询 + 窗口聚焦重拉，刷新或等一分钟即生效。
