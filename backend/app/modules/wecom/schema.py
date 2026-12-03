@@ -24,6 +24,21 @@ class CreateCustomerRequest(CreateModel):
     owner_id: int | None = None
 
 
+class BatchBindCustomerRequest(BaseModel):
+    """按公司整组关联到同一个已有客户。"""
+
+    contact_ids: list[int] = Field(min_length=1, max_length=100)
+    company_key: str = Field(min_length=1, max_length=200)
+    customer_id: int
+
+
+class BatchCreateCustomerRequest(CreateCustomerRequest):
+    """按公司整组新建一个客户。"""
+
+    contact_ids: list[int] = Field(min_length=1, max_length=100)
+    company_key: str = Field(min_length=1, max_length=200)
+
+
 class IgnoreContactRequest(BaseModel):
     reason: str | None = None
 

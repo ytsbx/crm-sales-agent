@@ -11,9 +11,13 @@ import { usePermissions } from '../../shared/hooks/permissions'
 import { listDictionaries } from '../../shared/api/settings'
 import { listCustomers, deduplicateCustomers, type DuplicateMatch } from '../../shared/api/customer'
 import {
+  bindUnboundCompanyGroup,
   bindUnboundContact,
+  createCustomerFromCompanyGroup,
   previewWeComCustomerImport,
   importWeComCustomers,
+  type WeComCompanyGroup,
+  type WeComCandidates,
   type WeComCustomerImportPreview,
   createCustomerFromContact,
   getUnboundCandidates,
@@ -21,6 +25,7 @@ import {
   getWeComUnmatchedUserImpacts,
   getWeComTransferPreview,
   ignoreUnboundContact,
+  listUnboundCompanyGroups,
   listUnboundContacts,
   listWeComSyncJobs,
   listWeComTransferItems,
@@ -63,6 +68,51 @@ const JOB_STATUS_TONE: Record<string, TagTone> = {
 }
 
 const TRANSFER_RESULT_PAGE_SIZE = 10
+
+/** 待确认说明用暖米色底 + 细琥珀色左边线，避免整块砖红/红棕文字压在白底上。 */
+function ReviewHoldNotice({
+  title,
+  children,
+  style,
+}: {
+  title: React.ReactNode
+  children: React.ReactNode
+  style?: React.CSSProperties
+}) {
+  return (
+    <div
+      style={{
+        padding: '9px 11px',
+        borderRadius: 'var(--crm-radius-sm)',
+        background: '#FCFAF5',
+        border: '1px solid #E8DFCF',
+        borderLeft: '3px solid #D9A441',
+        color: 'var(--crm-text-1)',
+        ...style,
+      }}
+    >
+      <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+        <span
+          aria-hidden
+          style={{
+            width: 6,
+            height: 6,
+            borderRadius: '50%',
+            background: '#D9A441',
+            marginTop: 7,
+            flex: '0 0 6px',
+          }}
+        />
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontWeight: 600, fontSize: 12.5 }}>{title}</div>
+          <div style={{ marginTop: 2, fontSize: 12.5, lineHeight: 1.65, color: 'var(--crm-text-2)' }}>
+            {children}
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
 
 function TransferResultItem({ item, reviewLink }: { item: WeComTransferItem; reviewLink?: React.ReactNode }) {
   return (
@@ -167,6 +217,15 @@ const IMPORT_REVIEW_GUIDANCE: Record<string, string> = {
   '存在同名但不可用的客户，需人工确认': '同名客户可能已删除或停用，先到客户中心核对状态，再决定关联或新建。',
 }
 
+/** 与后端 `grouping.COMPANY_REVIEW_REASONS` 保持一致：只有这些原因能按公司整组处理。 */
+const COMPANY_REVIEW_REASONS = new Set([
+  UNNAMED_COMPANY_REASON,
+  '只有公司简称且存在同名记录，需人工确认',
+  '公司名称疑似重复，需人工确认',
+  '存在多条同名客户，需人工确认',
+  '存在同名但不可用的客户，需人工确认',
+])
+
 /** 名单上一行放下「谁加了这个客户」：未开通 CRM 的直接标出来，方便判断归谁。 */
 function followerSummary(followers: WeComFollower[]) {
   const active = followers.filter((follower) => follower.status === 'active')
@@ -181,6 +240,183 @@ function holdReasonLabel(row: WeComUnboundContact) {
   const reason = importReviewLabel(row.import_hold_reason ?? '')
   const peers = row.import_hold_peers ?? []
   return peers.length ? `${reason}（相关：${peers.join('、')}）` : reason
+}
+
+/** 列表里不把同名联系人串成一长句，只提示“另相关 N 人”；全量名单放在详情。 */
+function holdReasonSummary(row: WeComUnboundContact) {
+  const reason = importReviewLabel(row.import_hold_reason ?? '')
+  const peers = row.import_hold_peers ?? []
+  return peers.length ? `${reason} · 另相关 ${peers.length} 人` : reason
+}
+
+function CompanyGroupPanel({
+  group,
+  candidates,
+  candidatesLoading,
+  candidatesError,
+  canSearchCustomers,
+  canCreateCustomers,
+  bindBusy,
+  onBindCustomer,
+  onOpenSearch,
+  onCreate,
+  onSplit,
+  onRetryCandidates,
+}: {
+  group: WeComCompanyGroup
+  candidates?: WeComCandidates
+  candidatesLoading: boolean
+  candidatesError: Error | null
+  canSearchCustomers: boolean
+  canCreateCustomers: boolean
+  bindBusy: boolean
+  onBindCustomer: (customerId: number) => void
+  onOpenSearch: () => void
+  onCreate: () => void
+  onSplit: () => void
+  onRetryCandidates: () => void
+}) {
+  const first = group.contacts[0]
+  const candidateItems = candidates?.candidates ?? []
+
+  return (
+    <>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14 }}>
+        <div style={{
+          width: 44,
+          height: 44,
+          borderRadius: '50%',
+          background: 'var(--crm-surface-low)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          overflow: 'hidden',
+          flex: '0 0 44px',
+        }}>
+          {first?.avatar
+            ? <img src={first.avatar} alt="" style={{ width: '100%', height: '100%' }} />
+            : (group.label || '?').slice(0, 1)}
+        </div>
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontSize: 16, fontWeight: 600 }}>{group.label}</div>
+          <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginTop: 2 }}>
+            同一家公司 · {group.contact_count} 位待确认联系人
+            {group.follower_names.length > 0 && ` · 跟进人：${group.follower_names.join('、')}`}
+          </div>
+          {group.full_name && group.short_name && group.full_name !== group.short_name && (
+            <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginTop: 2 }}>
+              简称 {group.short_name}，全称 {group.full_name}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <ReviewHoldNotice title="这一组按同一家公司处理" style={{ marginBottom: 14 }}>
+        {importReviewLabel(group.hold_reason)}。{IMPORT_REVIEW_GUIDANCE[group.hold_reason] ?? '核对公司信息后，整组关联已有客户或整组建档。'}
+      </ReviewHoldNotice>
+
+      <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>
+        组内联系人
+        <span style={{ marginLeft: 6, fontWeight: 400, color: 'var(--crm-text-3)' }}>{group.contact_count} 位</span>
+        <Tag size="small" color="grey" style={{ marginLeft: 8 }}>全部待确认</Tag>
+      </div>
+      <Table<WeComUnboundContact>
+        columns={[
+          {
+            title: '联系人',
+            dataIndex: 'name',
+            width: 240,
+            render: (_value, record) => (
+              <div
+                title={record.name || '未命名'}
+                style={{ fontWeight: 600, whiteSpace: 'normal', wordBreak: 'break-word', lineHeight: 1.4 }}
+              >
+                {record.name || '未命名'}
+              </div>
+            ),
+          },
+          {
+            title: '跟进员工',
+            dataIndex: 'followers',
+            render: (_value, record) => (
+              <span style={{ color: 'var(--crm-text-2)', fontSize: 12.5 }}>
+                {followerSummary(record.followers)}
+              </span>
+            ),
+          },
+        ]}
+        dataSource={group.contacts}
+        rowKey="id"
+        size="small"
+        pagination={false}
+        tableLayout="fixed"
+        scroll={{ y: 360 }}
+        empty="这一组没有联系人"
+      />
+
+      <div style={{ marginTop: 16 }}>
+        <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>可能匹配的 CRM 客户</div>
+        {candidatesLoading ? (
+          <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>正在查找可能匹配的已有客户…</div>
+        ) : candidatesError ? (
+          <div style={{ fontSize: 12, color: 'var(--crm-danger)' }}>
+            暂时无法查询已有客户。
+            <Button size="small" theme="borderless" onClick={onRetryCandidates}>重试</Button>
+          </div>
+        ) : candidateItems.length === 0 ? (
+          <div style={{ fontSize: 12, color: 'var(--crm-text-3)', lineHeight: 1.6 }}>
+            没有找到可能匹配的已有客户。{canSearchCustomers ? '可按名称搜索，或整组建档。' : '请到客户中心核对已有档案。'}
+          </div>
+        ) : (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 8 }}>
+            {candidateItems.map((candidate) => (
+              <div key={candidate.id} style={{
+                padding: 10,
+                borderRadius: 'var(--crm-radius-sm)',
+                border: '1px solid var(--crm-surface-high)',
+              }}>
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6 }}>
+                  <span style={{ flex: 1, minWidth: 0, fontWeight: 600, fontSize: 13, whiteSpace: 'normal', wordBreak: 'break-word', lineHeight: 1.4 }}>
+                    {candidate.name}
+                  </span>
+                  <Tag size="small" color={candidate.score >= 80 ? 'green' : 'orange'}>
+                    {candidate.score > 0 ? `${candidate.score}%` : '同名'}
+                  </Tag>
+                </div>
+                <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginTop: 4, lineHeight: 1.5 }}>
+                  {candidate.reasons.slice(0, 2).join('；')}
+                </div>
+                <Popconfirm
+                  title={`把这一组 ${group.contact_count} 位联系人关联到「${candidate.name}」？`}
+                  content="确认这些联系人属于同一家客户后再关联。"
+                  disabled={bindBusy}
+                  onConfirm={() => onBindCustomer(candidate.id)}
+                >
+                  <Button size="small" theme="outline" type="primary" style={{ marginTop: 8 }} loading={bindBusy}>
+                    整组关联
+                  </Button>
+                </Popconfirm>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div style={{
+        display: 'flex',
+        flexWrap: 'wrap',
+        gap: 8,
+        paddingTop: 12,
+        marginTop: 'auto',
+        borderTop: '1px solid var(--crm-border)',
+        justifyContent: 'flex-end',
+      }}>
+        <Button theme="borderless" onClick={onSplit}>拆开逐条处理</Button>
+        {canSearchCustomers && <Button theme="outline" onClick={onOpenSearch}>整组关联已有客户</Button>}
+        {canCreateCustomers && <Button type="primary" onClick={onCreate}>整组建新客户</Button>}
+      </div>
+    </>
+  )
 }
 
 export default function WeComPage() {
@@ -215,6 +451,14 @@ export default function WeComPage() {
   const [holdReason, setHoldReason] = useState<string>()
   const [page, setPage] = useState(1)
   const [activeId, setActiveId] = useState<number | null>(null)
+  /** 企业组批量确认 / 逐条联系人。默认先看企业组，避免几千条时只会逐条点。 */
+  const [reviewMode, setReviewMode] = useState<'company' | 'contact'>(linkedKeyword ? 'contact' : 'company')
+  const [groupPage, setGroupPage] = useState(1)
+  const [activeGroupKey, setActiveGroupKey] = useState<string | null>(null)
+  /** 组级操作时暂存整组联系人；为空表示当前弹窗走单条动作。 */
+  const [batchBindContacts, setBatchBindContacts] = useState<WeComUnboundContact[] | null>(null)
+  const [batchCreateContacts, setBatchCreateContacts] = useState<WeComUnboundContact[] | null>(null)
+  const [batchCompanyKey, setBatchCompanyKey] = useState('')
   const [manualBindContact, setManualBindContact] = useState<WeComUnboundContact | null>(null)
   const [customerSearch, setCustomerSearch] = useState('')
   const [customerKeyword, setCustomerKeyword] = useState('')
@@ -257,6 +501,40 @@ export default function WeComPage() {
   const listQuery = useQuery({
     queryKey: ['wecom-unbound', { keyword, holdReason, page }],
     queryFn: () => listUnboundContacts({ keyword, hold_reason: holdReason, page, page_size: 20 }),
+    enabled: reviewMode === 'contact',
+  })
+
+  const groupQuery = useQuery({
+    queryKey: ['wecom-company-groups', { keyword, holdReason, groupPage }],
+    queryFn: () => listUnboundCompanyGroups({
+      keyword,
+      hold_reason: holdReason,
+      page: groupPage,
+      page_size: 20,
+    }),
+    enabled: reviewMode === 'company',
+  })
+
+  const groups = useMemo(
+    () => (groupQuery.isError ? [] : groupQuery.data?.items ?? []),
+    [groupQuery.isError, groupQuery.data],
+  )
+  useEffect(() => {
+    if (groups.length === 0) {
+      setActiveGroupKey(null)
+      return
+    }
+    if (!groups.some((group) => group.key === activeGroupKey)) {
+      setActiveGroupKey(groups[0].key)
+    }
+  }, [groups, activeGroupKey])
+  const activeGroup: WeComCompanyGroup | undefined =
+    groups.find((group) => group.key === activeGroupKey) ?? groups[0]
+  const groupCandidateContact = activeGroup?.contacts[0]
+  const groupCandidatesQuery = useQuery({
+    queryKey: ['wecom-company-group-candidates', groupCandidateContact?.id],
+    queryFn: () => getUnboundCandidates(groupCandidateContact!.id),
+    enabled: canViewCustomers && Boolean(groupCandidateContact?.id),
   })
 
   const rows = useMemo(() => listQuery.isError ? [] : listQuery.data?.items ?? [], [listQuery.isError, listQuery.data])
@@ -370,7 +648,9 @@ export default function WeComPage() {
 
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ['wecom-unbound'] })
+    void queryClient.invalidateQueries({ queryKey: ['wecom-company-groups'] })
     void queryClient.invalidateQueries({ queryKey: ['wecom-candidates'] })
+    void queryClient.invalidateQueries({ queryKey: ['wecom-company-group-candidates'] })
     void queryClient.invalidateQueries({ queryKey: ['wecom-jobs'] })
     void queryClient.invalidateQueries({ queryKey: ['wecom-readiness'] })
     void queryClient.invalidateQueries({ queryKey: ['customers'] })
@@ -458,11 +738,53 @@ export default function WeComPage() {
     onSuccess: (result) => {
       Toast.success(`已创建客户「${result.customer_name}」`)
       setCreateContact(null)
-      setCreatedCustomer(result)
+      setBatchCreateContacts(null)
+      setCreatedCustomer({ customer_id: result.customer_id, customer_name: result.customer_name })
       setCreateForm({ name: '', region: '', level: '' })
       setCreateMatches([])
       refresh()
     },
+  })
+
+  const batchBindMutation = useMutation({
+    mutationFn: ({ contactIds, companyKey, customerId }: {
+      contactIds: number[]
+      companyKey: string
+      customerId: number
+    }) => bindUnboundCompanyGroup({ contact_ids: contactIds, company_key: companyKey, customer_id: customerId }),
+    onSuccess: (result) => {
+      Toast.success(`已把 ${result.contact_count} 位联系人关联到「${result.customer_name}」`)
+      setManualBindContact(null)
+      setBatchBindContacts(null)
+      setCreateContact(null)
+      setBatchCreateContacts(null)
+      setCreateMatches([])
+      setBatchCompanyKey('')
+      refresh()
+    },
+    onError: (error: Error) => Toast.error(error.message),
+  })
+
+  const batchCreateMutation = useMutation({
+    mutationFn: ({ contactIds, companyKey }: { contactIds: number[]; companyKey: string }) =>
+      createCustomerFromCompanyGroup({
+        contact_ids: contactIds,
+        company_key: companyKey,
+        name: createForm.name.trim(),
+        region: createForm.region || null,
+        level: customerLevelPayload(createForm.level),
+      }),
+    onSuccess: (result) => {
+      Toast.success(`已新建客户「${result.customer_name}」并接入 ${result.contact_count} 位联系人`)
+      setCreateContact(null)
+      setBatchCreateContacts(null)
+      setBatchCompanyKey('')
+      setCreatedCustomer({ customer_id: result.customer_id, customer_name: result.customer_name })
+      setCreateForm({ name: '', region: '', level: '' })
+      setCreateMatches([])
+      refresh()
+    },
+    onError: (error: Error) => Toast.error(error.message),
   })
 
   const submitCreateWithCheck = async () => {
@@ -474,12 +796,86 @@ export default function WeComPage() {
         setCreateMatches(result.matches)
         return
       }
-      createMutation.mutate(createContact.id)
+      if (batchCreateContacts?.length) {
+        batchCreateMutation.mutate({
+          contactIds: batchCreateContacts.map((contact) => contact.id),
+          companyKey: batchCompanyKey,
+        })
+      } else {
+        createMutation.mutate(createContact.id)
+      }
     } catch (error) {
       Toast.error(error instanceof Error ? error.message : '查重失败，请重试')
     } finally {
       setCreateChecking(false)
     }
+  }
+
+  /** 当前弹窗要处理的联系人：组级优先，否则单条。 */
+  const modalContacts = batchBindContacts ?? batchCreateContacts
+
+  /** 关联动作统一入口：组级走批量接口，单条仍走原接口。 */
+  const bindSelectedCustomer = (customerId: number) => {
+    if (modalContacts?.length) {
+      batchBindMutation.mutate({
+        contactIds: modalContacts.map((contact) => contact.id),
+        companyKey: batchCompanyKey,
+        customerId,
+      })
+    } else if (manualBindContact) {
+      bindMutation.mutate({ contactId: manualBindContact.id, customerId })
+    } else if (createContact) {
+      bindMutation.mutate({ contactId: createContact.id, customerId })
+    }
+  }
+
+  const createSelected = () => {
+    if (batchCreateContacts?.length) {
+      batchCreateMutation.mutate({
+        contactIds: batchCreateContacts.map((contact) => contact.id),
+        companyKey: batchCompanyKey,
+      })
+    } else if (createContact) {
+      createMutation.mutate(createContact.id)
+    }
+  }
+
+  const bindBusy = bindMutation.isPending || batchBindMutation.isPending
+  const createBusy = createMutation.isPending || batchCreateMutation.isPending
+
+  const openGroupBind = () => {
+    if (!activeGroup?.contacts.length) return
+    setBatchBindContacts(activeGroup.contacts)
+    setBatchCreateContacts(null)
+    setBatchCompanyKey(activeGroup.key)
+    setManualBindContact(activeGroup.contacts[0])
+    setCustomerSearch('')
+    setCustomerKeyword('')
+    setBindTarget(null)
+    bindMutation.reset()
+    batchBindMutation.reset()
+  }
+
+  const openGroupCreate = () => {
+    if (!activeGroup?.contacts.length) return
+    setBatchCreateContacts(activeGroup.contacts)
+    setBatchBindContacts(null)
+    setBatchCompanyKey(activeGroup.key)
+    setCreateContact(activeGroup.contacts[0])
+    setCreateForm({ name: activeGroup.full_name || activeGroup.label, region: '', level: '' })
+    setCreateMatches([])
+    setCreatedCustomer(null)
+    createMutation.reset()
+    batchCreateMutation.reset()
+  }
+
+  const splitActiveGroup = () => {
+    if (!activeGroup) return
+    setReviewMode('contact')
+    setKeywordInput(activeGroup.label)
+    setKeyword(activeGroup.label)
+    setPage(1)
+    setActiveId(activeGroup.contacts[0]?.id ?? null)
   }
 
   const ignoreMutation = useMutation({
@@ -675,6 +1071,13 @@ export default function WeComPage() {
     }
   }
 
+  const reviewTotal = reviewMode === 'company'
+    ? groupQuery.data?.total ?? 0
+    : listQuery.data?.total ?? 0
+  const reviewUnit = reviewMode === 'company' ? '组' : '位'
+  const reviewLoading = reviewMode === 'company' ? groupQuery.isLoading : listQuery.isLoading
+  const reviewIsError = reviewMode === 'company' ? groupQuery.isError : listQuery.isError
+
   return (
     <div className="page-container">
       <PageHeader
@@ -805,37 +1208,68 @@ export default function WeComPage() {
         <SectionCard id="wecom-contact-review" style={{
           display: 'flex',
           flexDirection: 'column',
-          height: rows.length ? leftPaneHeight : undefined,
-          minHeight: rows.length ? 290 : undefined,
+          height: (reviewMode === 'company' ? groups.length : rows.length) ? leftPaneHeight : undefined,
+          minHeight: (reviewMode === 'company' ? groups.length : rows.length) ? 290 : undefined,
         }}>
           <div style={{ flexShrink: 0 }}>
             <div className="crm-help-label" style={{ fontWeight: 600, marginBottom: 10 }}>
               待确认联系人
-              <HelpTip forLabel="待确认联系人" text="这些是已同步的企微联系人。确认后可以关联到已有客户，也可以新建客户档案。" />
-              {listQuery.isSuccess && (
+              <HelpTip forLabel="待确认联系人" text="企业组把同一家公司的联系人合在一起，核对一次即可整组关联或建档；个人微信和缺跟进人的记录仍在「逐条处理」里。" />
+              {(reviewMode === 'company' ? groupQuery.isSuccess : listQuery.isSuccess) && (
                 <span style={{ marginLeft: 8, fontSize: 12, fontWeight: 400, color: 'var(--crm-text-3)' }}>
-                  共 {listQuery.data.total.toLocaleString()} 位
+                  共 {reviewTotal.toLocaleString()} {reviewUnit}
                 </span>
               )}
             </div>
-            {rows.some((row) => row.import_hold_reason) && (
+            <div style={{
+              display: 'inline-flex',
+              gap: 2,
+              padding: 3,
+              marginBottom: 10,
+              borderRadius: 'var(--crm-radius-sm)',
+              background: 'var(--crm-surface-low)',
+            }}>
+              <Button
+                size="small"
+                type={reviewMode === 'company' ? 'primary' : 'tertiary'}
+                theme={reviewMode === 'company' ? 'solid' : 'borderless'}
+                onClick={() => setReviewMode('company')}
+              >
+                按公司分组
+              </Button>
+              <Button
+                size="small"
+                type={reviewMode === 'contact' ? 'primary' : 'tertiary'}
+                theme={reviewMode === 'contact' ? 'solid' : 'borderless'}
+                onClick={() => setReviewMode('contact')}
+              >
+                逐条处理
+              </Button>
+            </div>
+            {reviewMode === 'company' ? (
+              <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 10, lineHeight: 1.6 }}>
+                同一公司的联系人已合成一组。确认是同一家后，整组一次关联或建档，不用逐个点开。
+              </div>
+            ) : rows.some((row) => row.import_hold_reason) && (
               <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 10 }}>
                 标出原因的不会随「预览导入」批量进入客户中心，点开可看原因和处理办法。
               </div>
             )}
             <Input
-              placeholder="搜索昵称或企业名"
+              placeholder={reviewMode === 'company' ? '搜索公司名或联系人' : '搜索昵称或企业名'}
               value={keywordInput}
               onChange={(value) => {
                 setKeywordInput(value)
                 if (!value.trim()) {
                   setKeyword('')
                   setPage(1)
+                  setGroupPage(1)
                 }
               }}
               onEnterPress={() => {
                 setKeyword(keywordInput.trim())
                 setPage(1)
+                setGroupPage(1)
               }}
               showClear
               style={{ marginBottom: 10 }}
@@ -846,20 +1280,83 @@ export default function WeComPage() {
               value={holdReason}
               showClear
               style={{ marginBottom: 10, width: '100%' }}
-              optionList={Object.keys(IMPORT_REVIEW_GUIDANCE).map(reason => ({ label: importReviewLabel(reason), value: reason }))}
+              optionList={Object.keys(IMPORT_REVIEW_GUIDANCE)
+                .filter(reason => reviewMode === 'contact' || COMPANY_REVIEW_REASONS.has(reason))
+                .map(reason => ({ label: importReviewLabel(reason), value: reason }))}
               onChange={(value) => {
                 setHoldReason(typeof value === 'string' && value ? value : undefined)
                 setPage(1)
+                setGroupPage(1)
               }}
             />
           </div>
-          {listQuery.isError ? (
+          {reviewIsError ? (
             <div role="alert">
               待确认联系人加载失败。
-              <Button size="small" theme="borderless" loading={listQuery.isFetching} onClick={() => void listQuery.refetch()}>
+              <Button
+                size="small"
+                theme="borderless"
+                loading={reviewMode === 'company' ? groupQuery.isFetching : listQuery.isFetching}
+                onClick={() => void (reviewMode === 'company' ? groupQuery.refetch() : listQuery.refetch())}
+              >
                 重试
               </Button>
             </div>
+          ) : reviewMode === 'company' ? (
+            groups.length === 0 ? (
+              <Empty description={reviewLoading ? '加载中…' : holdReason || keyword ? '没有符合条件的公司组' : '没有需要按公司确认的企业组'}>
+                {!reviewLoading && (holdReason || keyword) && (
+                  <Button type="tertiary" theme="borderless" onClick={() => {
+                    setHoldReason(undefined)
+                    setKeywordInput('')
+                    setKeyword('')
+                    setPage(1)
+                    setGroupPage(1)
+                  }}>清除筛选</Button>
+                )}
+              </Empty>
+            ) : (
+              <div style={{ display: 'grid', gap: 6, flex: '1 1 auto', minHeight: 0, overflowY: 'auto', paddingRight: 2 }}>
+                {groups.map((group) => (
+                  <div
+                    key={group.key}
+                    onClick={() => setActiveGroupKey(group.key)}
+                    style={{
+                      padding: '9px 10px',
+                      borderRadius: 'var(--crm-radius-sm)',
+                      cursor: 'pointer',
+                      background: group.key === activeGroup?.key ? 'var(--crm-primary-soft)' : 'transparent',
+                      border: `1px solid ${group.key === activeGroup?.key ? 'var(--crm-primary)' : 'transparent'}`,
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+                      <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 600, lineHeight: 1.4, whiteSpace: 'normal', wordBreak: 'break-word' }}>
+                        {group.label}
+                      </span>
+                      <Tag size="small" color="grey">{group.contact_count} 人</Tag>
+                    </div>
+                    <div
+                      title={`跟进人：${group.follower_names.join('、') || '无'}`}
+                      style={{ marginTop: 2, fontSize: 12, color: 'var(--crm-text-3)', whiteSpace: 'normal', wordBreak: 'break-word', lineHeight: 1.4 }}
+                    >
+                      {group.contact_count} 位联系人 · 跟进人：{group.follower_names.join('、') || '无'}
+                    </div>
+                    <div
+                      title={importReviewLabel(group.hold_reason)}
+                      style={{ display: 'flex', gap: 6, alignItems: 'flex-start', marginTop: 3 }}
+                    >
+                      <span
+                        aria-hidden
+                        style={{ width: 5, height: 5, borderRadius: '50%', background: '#D9A441', marginTop: 5, flex: '0 0 5px' }}
+                      />
+                      <span style={{ fontSize: 11.5, color: 'var(--crm-text-3)', whiteSpace: 'normal', wordBreak: 'break-word', lineHeight: 1.4 }}>
+                        {importReviewLabel(group.hold_reason)}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )
           ) : rows.length === 0 ? (
             <Empty description={listQuery.isLoading ? '加载中…' : holdReason || keyword ? '没有符合条件的联系人' : '没有待确认联系人'}>
               {!listQuery.isLoading && (holdReason || keyword) && (
@@ -868,6 +1365,7 @@ export default function WeComPage() {
                   setKeywordInput('')
                   setKeyword('')
                   setPage(1)
+                  setGroupPage(1)
                 }}>清除筛选</Button>
               )}
             </Empty>
@@ -887,7 +1385,7 @@ export default function WeComPage() {
                     border: `1px solid ${row.id === activeId ? 'var(--crm-primary)' : 'transparent'}`,
                   }}
                 >
-                  <div style={{ fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  <div style={{ fontSize: 13, fontWeight: 600, lineHeight: 1.4, whiteSpace: 'normal', wordBreak: 'break-word' }}>
                     {row.name ?? '未命名'}
                   </div>
                   <div
@@ -895,9 +1393,9 @@ export default function WeComPage() {
                     style={{
                       fontSize: 12,
                       color: 'var(--crm-text-3)',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
+                      lineHeight: 1.4,
+                      whiteSpace: 'normal',
+                      wordBreak: 'break-word',
                     }}
                   >
                     {row.corp_full_name || row.corp_name || '个人微信'} · 跟进人：{followerSummary(row.followers)}
@@ -905,29 +1403,39 @@ export default function WeComPage() {
                   {row.import_hold_reason && (
                     <div
                       title={holdReasonLabel(row)}
-                      style={{
-                        fontSize: 11.5,
-                        color: 'var(--crm-warning)',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
+                      style={{ display: 'flex', gap: 6, alignItems: 'flex-start', marginTop: 3 }}
                     >
-                      {holdReasonLabel(row)}
+                      <span
+                        aria-hidden
+                        style={{ width: 5, height: 5, borderRadius: '50%', background: '#D9A441', marginTop: 5, flex: '0 0 5px' }}
+                      />
+                      <span
+                        style={{
+                          fontSize: 11.5,
+                          color: 'var(--crm-text-3)',
+                          lineHeight: 1.4,
+                          whiteSpace: 'normal',
+                          wordBreak: 'break-word',
+                        }}
+                      >
+                        {holdReasonSummary(row)}
+                      </span>
                     </div>
                   )}
                 </div>
               ))}
             </div>
           )}
-          {(page > 1 || (listQuery.data?.total ?? 0) > 20) && <div style={{ marginTop: 10, textAlign: 'right', flexShrink: 0 }}>
+          {((reviewMode === 'company' ? groupPage : page) > 1 || reviewTotal > 20) && <div style={{ marginTop: 10, textAlign: 'right', flexShrink: 0 }}>
             {/* 列表底下翻页的两个小按钮也带描边，像两个胶囊并排（2026-11-20）→ 文字按钮 */}
             <Button
               size="small"
               type="tertiary"
               theme="borderless"
-              disabled={page <= 1}
-              onClick={() => setPage((current) => Math.max(1, current - 1))}
+              disabled={(reviewMode === 'company' ? groupPage : page) <= 1}
+              onClick={() => reviewMode === 'company'
+                ? setGroupPage((current) => Math.max(1, current - 1))
+                : setPage((current) => Math.max(1, current - 1))}
             >
               上一页
             </Button>
@@ -936,8 +1444,12 @@ export default function WeComPage() {
               type="tertiary"
               theme="borderless"
               style={{ marginLeft: 6 }}
-              disabled={!listQuery.isSuccess || page * 20 >= (listQuery.data?.total ?? 0)}
-              onClick={() => setPage((current) => current + 1)}
+              disabled={reviewMode === 'company'
+                ? !groupQuery.isSuccess || groupPage * 20 >= reviewTotal
+                : !listQuery.isSuccess || page * 20 >= reviewTotal}
+              onClick={() => reviewMode === 'company'
+                ? setGroupPage((current) => current + 1)
+                : setPage((current) => current + 1)}
             >
               下一页
             </Button>
@@ -953,7 +1465,32 @@ export default function WeComPage() {
         {/* 中：企业微信详情。纵向弹性 + 底下那块 margin-top auto：
             卡片被拉到与左栏等高后，内容不会全挤在上半截、下半截空一大片。 */}
         <SectionCard style={{ display: 'flex', flexDirection: 'column' }}>
-          {!active ? (
+          {reviewMode === 'company' ? (
+            activeGroup ? (
+              <CompanyGroupPanel
+                group={activeGroup}
+                candidates={groupCandidatesQuery.data}
+                candidatesLoading={groupCandidatesQuery.isLoading}
+                candidatesError={groupCandidatesQuery.error as Error | null}
+                canSearchCustomers={canSearchCustomers}
+                canCreateCustomers={canCreateCustomers}
+                bindBusy={batchBindMutation.isPending}
+                onBindCustomer={(customerId) => {
+                  batchBindMutation.mutate({
+                    contactIds: activeGroup.contacts.map((contact) => contact.id),
+                    companyKey: activeGroup.key,
+                    customerId,
+                  })
+                }}
+                onOpenSearch={openGroupBind}
+                onCreate={openGroupCreate}
+                onSplit={splitActiveGroup}
+                onRetryCandidates={() => void groupCandidatesQuery.refetch()}
+              />
+            ) : (
+              <Empty description="请先在左侧选择一个公司组" />
+            )
+          ) : !active ? (
             <Empty description="请先在待确认列表选择联系人" />
           ) : (
             <>
@@ -1007,25 +1544,14 @@ export default function WeComPage() {
 
               <div style={{ paddingTop: 14 }}>
                 {active.import_hold_reason && (
-                  <div style={{
-                    marginBottom: 12,
-                    padding: '8px 10px',
-                    borderRadius: 'var(--crm-radius-sm)',
-                    background: 'var(--crm-warning-bg)',
-                    border: '1px solid var(--crm-warning-border)',
-                    color: 'var(--crm-warning)',
-                    fontSize: 12.5,
-                  }}>
-                    <div style={{ fontWeight: 600 }}>这条不会随「批量导入」进入客户中心</div>
-                    <div style={{ marginTop: 2 }}>
-                      {importReviewLabel(active.import_hold_reason)}。{IMPORT_REVIEW_GUIDANCE[active.import_hold_reason] ?? '请核对后在右侧逐条确认。'}
-                    </div>
+                  <ReviewHoldNotice title="这条不会随「批量导入」进入客户中心" style={{ marginBottom: 12 }}>
+                    {importReviewLabel(active.import_hold_reason)}。{IMPORT_REVIEW_GUIDANCE[active.import_hold_reason] ?? '请核对后在右侧逐条确认。'}
                     {active.import_hold_peers && active.import_hold_peers.length > 0 && (
                       <div style={{ marginTop: 2 }}>
                         相关客户/联系人：{active.import_hold_peers.join('、')}。请核对是否同一家。
                       </div>
                     )}
-                  </div>
+                  </ReviewHoldNotice>
                 )}
                 <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>跟进员工</div>
                 {active.followers.length === 0 ? (
@@ -1115,6 +1641,8 @@ export default function WeComPage() {
                       setCustomerSearch('')
                       setCustomerKeyword('')
                       setBindTarget(null)
+                      setBatchBindContacts(null)
+                      setBatchCompanyKey('')
                       setManualBindContact(active)
                     }}>搜索已有客户</Button>
                   )}
@@ -1122,6 +1650,8 @@ export default function WeComPage() {
                     onClick={() => {
                       createMutation.reset()
                       setCreateMatches([])
+                      setBatchCreateContacts(null)
+                      setBatchCompanyKey('')
                       setCreateForm({
                         name: active.corp_name || active.name || '',
                         region: '',
@@ -1349,14 +1879,19 @@ export default function WeComPage() {
         className="wecom-import-modal"
         visible={Boolean(createContact)}
         onCancel={() => {
-          if (!createMutation.isPending) {
+          if (!createBusy) {
             setCreateContact(null)
+            setBatchCreateContacts(null)
             setCreateMatches([])
           }
         }}
         footer={
           <div className="workflow-modal-actions">
-            <Button disabled={createMutation.isPending} onClick={() => { setCreateContact(null); setCreateMatches([]) }}>取消</Button>
+            <Button disabled={createBusy} onClick={() => {
+              setCreateContact(null)
+              setBatchCreateContacts(null)
+              setCreateMatches([])
+            }}>取消</Button>
             <GuardedButton theme="outline" action="创建客户"
               disabled={!createForm.name.trim() || createChecking || createMatches.length > 0}
               blockedReasons={
@@ -1366,7 +1901,7 @@ export default function WeComPage() {
                     ? ['请先选择关联已有客户，或点「仍然新建」。']
                     : []
               }
-              loading={createChecking || createMutation.isPending}
+              loading={createChecking || createBusy}
               onClick={submitCreateWithCheck}>
               创建并关联
             </GuardedButton>
@@ -1374,13 +1909,19 @@ export default function WeComPage() {
         }
       >
         <div className="receivable-picker">
-          <p className="receivable-picker-guide">将建档并关联企微联系人 <strong>{createContact?.name || '未命名联系人'}</strong>。</p>
+          <p className="receivable-picker-guide">
+            将建档并关联
+            {batchCreateContacts?.length
+              ? <> 本组 <strong>{batchCreateContacts.length} 位联系人</strong></>
+              : <> 企微联系人 <strong>{createContact?.name || '未命名联系人'}</strong></>}
+            。
+          </p>
           <div>
             <FormLabel required>客户名称</FormLabel>
             <Input
               aria-label="客户名称"
               value={createForm.name}
-              disabled={createMutation.isPending}
+              disabled={createBusy}
               onChange={(value) => {
                 setCreateForm({ ...createForm, name: value })
                 if (createMatches.length) setCreateMatches([])
@@ -1410,25 +1951,24 @@ export default function WeComPage() {
                       与上方候选卡同一口径，必须过确认气泡。 */}
                   <Popconfirm
                     title={`确认关联客户「${match.name}」？`}
-                    content="请核对匹配信息，确认是同一位客户。"
-                    disabled={bindMutation.isPending}
+                    content={batchCreateContacts?.length
+                      ? `请核对匹配信息，确认这一组 ${batchCreateContacts.length} 位联系人都属于同一家客户。`
+                      : '请核对匹配信息，确认是同一位客户。'}
+                    disabled={bindBusy}
                     onConfirm={() => {
-                      if (!createContact) return
-                      const contactId = createContact.id
-                      setCreateContact(null)
                       setCreateMatches([])
-                      bindMutation.mutate({ contactId, customerId: match.id })
+                      bindSelectedCustomer(match.id)
                     }}
                   >
-                    <Button size="small" theme="outline" loading={bindMutation.isPending}>关联这个客户</Button>
+                    <Button size="small" theme="outline" loading={bindBusy}>关联这个客户</Button>
                   </Popconfirm>
                 </div>
               ))}
               <div style={{ marginTop: 4 }}>确认不是同一家，再继续新建。</div>
-              <Button size="small" theme="borderless" disabled={createMutation.isPending}
+              <Button size="small" theme="borderless" disabled={createBusy}
                 onClick={() => {
                   setCreateMatches([])
-                  if (createContact) createMutation.mutate(createContact.id)
+                  createSelected()
                 }}>
                 仍然新建
               </Button>
@@ -1438,7 +1978,7 @@ export default function WeComPage() {
             <div style={{ marginBottom: 4 }}>地区</div>
             <Input
               value={createForm.region}
-              disabled={createMutation.isPending}
+              disabled={createBusy}
               onChange={(value) => setCreateForm({ ...createForm, region: value })}
               placeholder="例如：华东"
             />
@@ -1447,7 +1987,7 @@ export default function WeComPage() {
             <div style={{ marginBottom: 4 }}>客户等级</div>
             <Select
               value={customerLevelValue(createForm.level)}
-              disabled={createMutation.isPending}
+              disabled={createBusy}
               onChange={(value) => setCreateForm({ ...createForm, level: (customerLevelPayload(value) ?? '') })}
               optionList={[
                 UNRATED_OPTION,
@@ -1457,8 +1997,9 @@ export default function WeComPage() {
             />
           </div>
           <p className="receivable-picker-guide">新档案的来源记为「企业微信」。</p>
-          {createMutation.error && (
-            <Banner type="danger" fullMode={false} closeIcon={null} description={createMutation.error.message} />
+          {(createMutation.error || batchCreateMutation.error) && (
+            <Banner type="danger" fullMode={false} closeIcon={null}
+              description={(createMutation.error ?? batchCreateMutation.error)!.message} />
           )}
         </div>
       </Modal>
@@ -1468,18 +2009,26 @@ export default function WeComPage() {
         width={620}
         className="wecom-import-modal"
         visible={Boolean(manualBindContact)}
-        onCancel={() => { if (!bindMutation.isPending) setManualBindContact(null) }}
+        onCancel={() => {
+          if (!bindBusy) {
+            setManualBindContact(null)
+            setBatchBindContacts(null)
+          }
+        }}
         footer={
           <div className="workflow-modal-actions">
-            <Button disabled={bindMutation.isPending} onClick={() => setManualBindContact(null)}>取消</Button>
+            <Button disabled={bindBusy} onClick={() => {
+              setManualBindContact(null)
+              setBatchBindContacts(null)
+            }}>取消</Button>
             <GuardedButton
               theme="outline"
               action="确认关联"
               disabled={!bindTarget}
               blockedReasons={['请选择要关联的客户。']}
-              loading={bindMutation.isPending}
+              loading={bindBusy}
               onClick={() => {
-                if (manualBindContact && bindTarget) bindMutation.mutate({ contactId: manualBindContact.id, customerId: bindTarget.id })
+                if (bindTarget) bindSelectedCustomer(bindTarget.id)
               }}
             >
               确认关联
@@ -1489,7 +2038,12 @@ export default function WeComPage() {
       >
         {manualBindContact && (
           <div className="receivable-picker">
-            <p className="receivable-picker-guide">正在核对企微联系人 <strong>{manualBindContact.name || '未命名联系人'}</strong></p>
+            <p className="receivable-picker-guide">
+              正在核对
+              {batchBindContacts?.length
+                ? <> 本组 <strong>{batchBindContacts.length} 位联系人</strong></>
+                : <> 企微联系人 <strong>{manualBindContact.name || '未命名联系人'}</strong></>}
+            </p>
             <div>
               <FormLabel>客户名称</FormLabel>
               <div className="wecom-customer-search">
@@ -1497,11 +2051,11 @@ export default function WeComPage() {
                   aria-label="客户名称"
                   placeholder="输入客户全称或简称"
                   value={customerSearch}
-                  disabled={bindMutation.isPending}
-                  onChange={value => { setCustomerSearch(value); setBindTarget(null); bindMutation.reset() }}
+                  disabled={bindBusy}
+                  onChange={value => { setCustomerSearch(value); setBindTarget(null); bindMutation.reset(); batchBindMutation.reset() }}
                   onEnterPress={searchForCustomer}
                 />
-                <Button loading={matchingCustomersQuery.isFetching} disabled={!customerSearch.trim() || bindMutation.isPending}
+                <Button loading={matchingCustomersQuery.isFetching} disabled={!customerSearch.trim() || bindBusy}
                   onClick={searchForCustomer}>查询客户</Button>
               </div>
             </div>
@@ -1523,8 +2077,8 @@ export default function WeComPage() {
                         {[customer.region].filter(Boolean).join(' · ')}
                       </p>
                     </div>
-                    <Button size="small" theme="outline" aria-pressed={bindTarget?.id === customer.id} disabled={bindMutation.isPending}
-                      onClick={() => { setBindTarget(customer); bindMutation.reset() }}>
+                    <Button size="small" theme="outline" aria-pressed={bindTarget?.id === customer.id} disabled={bindBusy}
+                      onClick={() => { setBindTarget(customer); bindMutation.reset(); batchBindMutation.reset() }}>
                       {bindTarget?.id === customer.id ? '已选择' : '选择此客户'}
                     </Button>
                   </div>
@@ -1535,10 +2089,13 @@ export default function WeComPage() {
             )}
             {bindTarget && (
               <Banner type="info" fullMode={false} closeIcon={null}
-                description={`${manualBindContact.name || '未命名联系人'} 将关联到 ${bindTarget.name}`} />
+                description={batchBindContacts?.length
+                  ? `本组 ${batchBindContacts.length} 位联系人将关联到 ${bindTarget.name}`
+                  : `${manualBindContact.name || '未命名联系人'} 将关联到 ${bindTarget.name}`} />
             )}
-            {bindMutation.error && (
-              <Banner type="danger" fullMode={false} closeIcon={null} description={bindMutation.error.message} />
+            {(bindMutation.error || batchBindMutation.error) && (
+              <Banner type="danger" fullMode={false} closeIcon={null}
+                description={(bindMutation.error ?? batchBindMutation.error)!.message} />
             )}
           </div>
         )}
