@@ -2,6 +2,7 @@ import { formatBeijingDate, formatBeijingTime } from '../../shared/beijing-time'
 import { useEffect, useState } from 'react'
 import PageHeader from '../../shared/components/PageHeader'
 import HelpTip from '../../shared/components/HelpTip'
+import GuardedButton from '../../shared/components/GuardedButton'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
@@ -29,6 +30,7 @@ import FormLabel from '../../shared/components/FormLabel'
 import StatusDot from '../../shared/components/StatusDot'
 import { formatMoney } from '../../shared/components/money'
 import { usePermissions } from '../../shared/hooks/permissions'
+import { useAuthStore } from '../../shared/store/auth'
 
 const PRIORITY_COLOR: Record<string, TagTone> = { high: 'red', normal: 'blue', low: 'grey' }
 
@@ -102,8 +104,15 @@ export default function TaskListPage() {
   const canManage = can('task:manage')
   const canHandover = isReviewer && canManage
   const [searchParams, setSearchParams] = useSearchParams()
+  /* 非销售角色（财务、产品/开发评审人）只能看自己的任务 —— 后端已按同一口径
+     强制过滤（`backend/app/modules/task/router.py::_task_scope_is_self_only`），
+     这里把"只看我的"锁上：否则取消勾选后列表毫无变化，用户会以为筛选坏了。 */
+  const roles = useAuthStore((state) => state.user?.roles ?? [])
+  const mineLocked = !(
+    roles.includes('admin') || roles.includes('salesperson') || roles.includes('sales_manager')
+  )
   const handover = canHandover && searchParams.get('handover') === 'true'
-  const mine = searchParams.get('mine') !== 'false'
+  const mine = mineLocked || searchParams.get('mine') !== 'false'
   const status = searchParams.has('status') ? searchParams.get('status') || undefined : 'pending'
   const overdue = searchParams.get('overdue') === 'true'
   const setFilter = (name: string, value: string) => {
@@ -615,6 +624,7 @@ export default function TaskListPage() {
           <>
           <Checkbox
             checked={mine}
+            disabled={mineLocked}
             onChange={(event) => {
               setFilter('mine', String(Boolean(event.target.checked)))
             }}
@@ -646,14 +656,10 @@ export default function TaskListPage() {
             只看逾期
           </Checkbox>
           <div style={{ flex: 1 }} />
-          {/* 批量完成（审查 B2-06）：勾选后一次性完成，成功/跳过与原因都要说清。
-              没勾任何任务时按钮是灰的 —— 按规矩得说明缺什么，不能只给一个点不动的灰块。 */}
           {canManage && <>
-          {selectedIds.length === 0 && (
-            <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>先勾选任务才能批量完成。</span>
-          )}
-          <Button
+          <GuardedButton
             disabled={selectedIds.length === 0 || batchCompleteMutation.isPending}
+            blockedReasons={selectedIds.length === 0 ? ['先勾选任务才能批量完成'] : []}
             onClick={() => {
               batchCompleteMutation.reset()
               reviewMutation.reset()
@@ -662,7 +668,7 @@ export default function TaskListPage() {
             }}
           >
             批量完成{selectedIds.length ? `（已选 ${selectedIds.length}）` : ''}
-          </Button>
+          </GuardedButton>
           <Button type="primary" theme="outline" onClick={() => setCreateVisible(true)}>
             新建任务
           </Button>

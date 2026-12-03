@@ -32,6 +32,25 @@ router = APIRouter(tags=["Task"])
 PRIORITY_LABEL = {"high": "高", "normal": "中", "low": "低"}
 STATUS_LABEL = {"pending": "待处理", "doing": "处理中", "done": "已完成", "cancelled": "已取消"}
 
+#: 只有这两个角色"做销售"，其余角色（财务、产品/开发评审人）即便
+#: `data_scope=all` 也不该看全公司的销售任务安排（主人 2026-12-03 拍板）。
+#: 注意：这**只**收窄任务模块；报价、订单、回款仍按原数据范围，
+#: 否则财务审全公司单据就废了。
+SALES_TASK_ROLES = ("salesperson", "sales_manager")
+
+
+def _task_scope_is_self_only(user: CurrentUser) -> bool:
+    """任务是否只能看本人：非销售角色一律只看自己。
+
+    `admin` 例外（要能排障）；`data_scope=self` 的人本来就只看自己，
+    走同一条过滤即可，不必再区分。
+    """
+    if "admin" in user.roles:
+        return False
+    if user.data_scope == "self":
+        return True
+    return not (set(user.roles) & set(SALES_TASK_ROLES))
+
 
 def _require_handover_manager(user: CurrentUser) -> None:
     if "admin" not in user.roles and ("sales_manager" not in user.roles or not user.has("task:manage")):
@@ -83,6 +102,10 @@ async def _visible_task(
     if task is None:
         raise AppError(ErrorCode.NOT_FOUND, "任务不存在", 404)
     await ensure_in_scope(session, user, owner_id=task.owner_id, label="任务")
+    # 与列表同一口径：非销售角色（财务等）只看自己的任务，
+    # 否则"列表里看不到、详情却能打开"又成了两套规则。
+    if _task_scope_is_self_only(user) and task.owner_id != user.id:
+        raise AppError(ErrorCode.NOT_FOUND, "任务不存在", 404)
     return task
 
 
@@ -351,7 +374,7 @@ async def list_tasks(
         if owner_id is not None:
             stmt = stmt.where(subject == owner_id)
         stmt = stmt.order_by(subject)
-    elif mine or user.data_scope == "self":
+    elif mine or _task_scope_is_self_only(user):
         stmt = stmt.where(Task.owner_id == user.id)
     else:
         # 原先这里对 department / department_and_sub 完全不施加部门条件
