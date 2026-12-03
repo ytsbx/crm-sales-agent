@@ -405,3 +405,52 @@
   font-weight: 600;
   box-shadow: 0 1px 2px rgba(47, 109, 246, .14), 0 8px 16px -12px rgba(47, 109, 246, .4) !important;
 }
+
+/* ══════════════════════════════════════════════════════════════════════
+   弹窗里的「分区」与「栅格」（2026-12-03 第二轮：主人说还不够好看）
+
+   问题不在单个控件，而在**整张表单没有段落感**：九个字段平铺成一条竖线，
+   每块之间只差 10px，看的人不知道哪几项是一组、哪里该停一下。
+   这一组样式给长表单提供三段式骨架：
+      小标题 + 一条淡线（负责分段，不抢内容）
+      2/3 列栅格（横向铺开，减少弹窗高度）
+   ══════════════════════════════════════════════════════════════════════ */
+.modal-section + .modal-section { margin-top: 26px; }
+.modal-section-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .4px;
+  color: var(--crm-text-3);
+}
+.modal-section-title::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: rgba(17, 24, 39, .055);
+}
+.modal-section-hint {
+  font-size: 11.5px;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--crm-text-3);
+}
+.modal-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.modal-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+@media (max-width: 620px) {
+  .modal-grid-2, .modal-grid-3 { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* 输入控件统一 36 高：Semi 出厂 32，配 13.5 号字会显得"按钮比字还小"，
+   也让同一行里 输入框 / 下拉 / 日期 三种控件高度不一。只改高度不动宽度。 */
+.semi-modal:not(.oa-form-modal) .semi-input-wrapper,
+.semi-modal:not(.oa-form-modal) .semi-select,
+.semi-modal:not(.oa-form-modal) .semi-datepicker {
+  min-height: 36px;
+}
+.semi-modal:not(.oa-form-modal) .semi-input-wrapper .semi-input {
+  height: 100%;
+}

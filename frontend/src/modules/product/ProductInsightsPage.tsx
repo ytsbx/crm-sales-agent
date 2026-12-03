@@ -535,80 +535,114 @@ export default function ProductInsightsPage() {
       </SectionCard>
 
       <Modal
-        title={editingId ? '编辑新品洞察' : '记录新品洞察'}
+        title={
+          <div className="modal-head">
+            <span className="modal-head-icon" aria-hidden>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M9 18h6" />
+                <path d="M10 21h4" />
+                <path d="M12 3a6 6 0 0 0-3.5 10.9c.6.5.9 1.1.9 1.8V16h5.2v-.3c0-.7.3-1.3.9-1.8A6 6 0 0 0 12 3Z" />
+              </svg>
+            </span>
+            <div>
+              {editingId ? '编辑新品洞察' : '记录新品洞察'}
+              <div className="modal-subtitle">记录一个值得评估的产品方向；评审通过后可转成定制需求</div>
+            </div>
+          </div>
+        }
         visible={editVisible}
         onCancel={() => setEditVisible(false)}
         onOk={() => saveMutation.mutate()}
         confirmLoading={saveMutation.isPending}
         okText="保存"
         cancelText="取消"
-        width={680}
+        width={700}
       >
-        <div style={{ display: 'grid', gap: 10 }}>
-          <div>
-            <FormLabel required>产品方向标题</FormLabel>
-            <Input
-              placeholder="一句话说清这个方向是什么"
-              value={form.title}
-              onChange={(v) => setForm({ ...form, title: v })}
-            />
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 160px), 1fr))', gap: 10 }}>
-            <div>
-              <FormLabel>市场来源</FormLabel>
-              <Select
-                style={{ width: '100%' }}
-                placeholder="选择来源"
-                showClear
-                value={sourceOption.selectValue}
-                onChange={sourceOption.onSelect}
-                optionList={SOURCES.map((s) => ({ value: s, label: s }))}
-              />
-              {sourceOption.showInput && (
+        {/* 三段式：基本信息 / 方向与判断 / 参考图。
+            原来是九个字段平铺成一条竖线，弹窗拉到 720 高、每块之间只有 10px，
+            看的人分不清"哪些是一组、哪里该停"。 */}
+        <div className="insight-form">
+          <section className="modal-section">
+            <div className="modal-section-title">基本信息</div>
+            <div style={{ display: 'grid', gap: 14 }}>
+              <div>
+                <FormLabel required>产品方向标题</FormLabel>
                 <Input
-                  style={{ marginTop: 8 }}
-                  placeholder="请说明具体来源（可不填）"
-                  value={sourceOption.inputValue}
-                  onChange={sourceOption.onInput}
+                  placeholder="一句话说清这个方向是什么"
+                  value={form.title}
+                  onChange={(v) => setForm({ ...form, title: v })}
                 />
-              )}
+              </div>
+              <div className="modal-grid-3">
+                <div>
+                  <FormLabel>市场来源</FormLabel>
+                  <Select
+                    style={{ width: '100%' }}
+                    placeholder="选择来源"
+                    showClear
+                    value={sourceOption.selectValue}
+                    onChange={sourceOption.onSelect}
+                    optionList={SOURCES.map((s) => ({ value: s, label: s }))}
+                  />
+                  {sourceOption.showInput && (
+                    <Input
+                      style={{ marginTop: 8 }}
+                      placeholder="请说明具体来源（可不填）"
+                      value={sourceOption.inputValue}
+                      onChange={sourceOption.onInput}
+                    />
+                  )}
+                </div>
+                <div>
+                  <FormLabel>目标客户</FormLabel>
+                  <Input
+                    placeholder="面向哪类客户"
+                    value={form.target_customer}
+                    onChange={(v) => setForm({ ...form, target_customer: v })}
+                  />
+                </div>
+                <div>
+                  <FormLabel hint="仅内部参考">价格假设</FormLabel>
+                  <Input
+                    placeholder="如：8.5"
+                    value={form.price_assumption}
+                    onChange={(v) => setForm({ ...form, price_assumption: v })}
+                  />
+                </div>
+              </div>
             </div>
-            <div>
-              <FormLabel>目标客户</FormLabel>
-              <Input
-                placeholder="面向哪类客户"
-                value={form.target_customer}
-                onChange={(v) => setForm({ ...form, target_customer: v })}
-              />
+          </section>
+
+          <section className="modal-section">
+            <div className="modal-section-title">方向与判断</div>
+            <div style={{ display: 'grid', gap: 14 }}>
+              <div className="modal-grid-2">
+                <div>
+                  <FormLabel>产品方向</FormLabel>
+                  <TextArea rows={2} placeholder="做给谁、解决什么" value={form.direction} onChange={(v) => setForm({ ...form, direction: v })} />
+                </div>
+                <div>
+                  <FormLabel>假设卖点</FormLabel>
+                  <TextArea rows={2} placeholder="凭什么让人买它" value={form.selling_points} onChange={(v) => setForm({ ...form, selling_points: v })} />
+                </div>
+              </div>
+              <div>
+                <FormLabel>评估结论</FormLabel>
+                <TextArea rows={2} placeholder="能否开发、卡在哪" value={form.conclusion} onChange={(v) => setForm({ ...form, conclusion: v })} />
+              </div>
             </div>
-            <div>
-              <FormLabel hint="仅内部参考">价格假设</FormLabel>
-              <Input
-                placeholder="如：8.5"
-                value={form.price_assumption}
-                onChange={(v) => setForm({ ...form, price_assumption: v })}
-              />
+          </section>
+
+          <section className="modal-section">
+            <div className="modal-section-title">
+              参考图
+              <span className="modal-section-hint">可不填</span>
             </div>
-          </div>
-          <div>
-            <FormLabel>产品方向</FormLabel>
-            <TextArea rows={2} placeholder="做给谁、解决什么" value={form.direction} onChange={(v) => setForm({ ...form, direction: v })} />
-          </div>
-          <div>
-            <FormLabel>假设卖点</FormLabel>
-            <TextArea rows={2} value={form.selling_points} onChange={(v) => setForm({ ...form, selling_points: v })} />
-          </div>
-          <div>
-            <FormLabel>评估结论</FormLabel>
-            <TextArea rows={2} placeholder="能否开发、卡在哪" value={form.conclusion} onChange={(v) => setForm({ ...form, conclusion: v })} />
-          </div>
-          <div>
-            <FormLabel hint="可不填">参考图</FormLabel>
             <InsightImageEditor
               value={form.images}
               onChange={(images) => setForm({ ...form, images })}
             />
-          </div>
+          </section>
         </div>
       </Modal>
 
