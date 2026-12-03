@@ -347,7 +347,12 @@ async def funnel(
     stages = (
         await session.execute(
             select(OpportunityStage)
-            .where(OpportunityStage.is_win.is_(False))
+            .where(
+                OpportunityStage.is_win.is_(False),
+                # 停用阶段不进在谈分布：合并掉的旧阶段已经没有商机，
+                # 却会在工作台排出 6./7./8. 三个 0%（2026-12-03 阶段合并）。
+                OpportunityStage.status == "active",
+            )
             .order_by(OpportunityStage.sequence.asc())
         )
     ).scalars().all()
