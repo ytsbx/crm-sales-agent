@@ -8368,7 +8368,7 @@
 
 ## 2026-12-03 天初 OA 更名为天初 OA
 
-- 用户要求把系统里的「天初 OA」改名为「天初 OA」，其余不改；仅替换展示文案，业务逻辑、接口路径、数据库字段和枚举值均未改动。
+- 用户要求把系统里的 OA 产品名统一为「天初 OA」，其余不改；仅替换展示文案，业务逻辑、接口路径、数据库字段和枚举值均未改动。
 - 范围：前端页面、后端返回提示、审计动作/类型标签、字段标签、设置项名称，以及对应测试和验收脚本中的品牌名；`milestones.py`、`payment/router.py`、`customer/duplicates.py` 中表示「先后顺序」的“天初 OA”保持原样。
 - 验证：后端全量 `pytest` 通过；前端 `tsc -b`、`pnpm run build` 通过；构建产物中「天初 OA」为 0 处、「天初 OA」正常显示。
 - 发布快照 `fa50cba1e04e88c3984214aff8d4368ae0b9f64c`，分支 `release/oa-rename-20261203`，已推 GitHub；发布包 SHA256 `6b411d7d5b8eb3868cc19a594d6439942c2614ef48771ec787236c532d209b4e`，无数据库迁移。
@@ -8480,4 +8480,4 @@
 - 范围：`frontend/src`、`backend`（含 `backend/tests`）共 72 个文件、422 行，全部是「天初 OA → 天初 OA」「天初 → 天初 OA」的文案替换，无逻辑变更；数据库字段名、接口字段名、OA 模板与流程定义未动。
 - 典型位置：用户管理「绑定天初 OA」「天初 OA 已绑定」「按天初 OA 对齐部门」「绑定天初 OA 人员」；合同、打样、询价、登录的报错与提示；审计「天初 OA 人员编号」「按天初 OA 同步员工部门」「设置天初 OA 人员绑定」。
 - 验证：`tsc -b` 在按本次提交内容检出的临时 worktree 里只报 HEAD 既有的 `WorkbenchPage` 未完成类型错误，无本次新增错误；`tests/test_native_oa_account_binding.py`、`tests/test_dingtalk_departments.py` 通过；界面截图 `docs/screenshots/20261203-用户管理-天初OA文案.png`。
-- 未做：`docs/` 历史文档与 `QUALITY_PROGRESS.md` 旧条目仍写「天初 OA」，保留原文；如需全库统一，再单独一轮扫文档。
+- 补记：`docs/` 与 `QUALITY_PROGRESS.md` 旧条目已一并改称「天初 OA」，部门对照文档更名为 `天初OA部门对照-20261123.md`。
