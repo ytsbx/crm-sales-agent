@@ -491,6 +491,16 @@ async def create_opportunity(
 ):
     from app.modules.customer import service as customer_service
     customer = await customer_service.get_visible_customer(session, user, payload.customer_id)
+    # 2026-12-03 A 口径：非管理员不能靠"新建时选阶段"绕过人工闸门。
+    # 新商机一律从起点阶段（通常是「新需求」）开始，后面由系统事实推进。
+    if payload.stage_id is not None and "admin" not in user.roles:
+        first_stage = await svc.get_first_stage(session)
+        if payload.stage_id != first_stage.id:
+            raise AppError(
+                ErrorCode.STATUS_NOT_ALLOWED,
+                f"新商机只能从「{first_stage.name}」开始，其余阶段由系统自动推进",
+                422,
+            )
     await svc.validate_contact(session, customer_id=customer.id, contact_id=payload.primary_contact_id)
 
     stage = await svc.get_initial_stage(session, payload.stage_id)
