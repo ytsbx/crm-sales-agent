@@ -100,6 +100,10 @@ OWNER_IN = re.compile(r"\.in_\(\s*\w*owner", re.I)
 
 #: 已核实的例外：这些统计**故意**是全公司口径（或不按负责人划分）。
 EXCEPTIONS: dict[tuple[str, str], str] = {
+    ("app/modules/analytics/service.py", "_sample_freight"): (
+        "只构建寄样运费的基础语句；两个调用方 `freight_details` 与 `dashboard_summary` "
+        "都再用 `sample_service.apply_data_scope` 收窄到当前用户，范围在调用方套好。"
+    ),
     ("app/modules/opportunity/service.py", "recommend_products"): (
         "商品推荐里的「公司整体成交频次」是**产品维度**聚合（SKU/次数/价格区间），"
         "不返回客户或负责人明细；客户自身历史那一段已按 `opportunity.customer_id` 收窄，"
@@ -109,6 +113,10 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
         "它把**明细的 base 语句**折成计数（`select(func.count()).select_from(base...)`）——"
         "范围由调用方在建 base 时套好（`scoped(select(Opportunity...), Opportunity)`）。"
         "这个写法本身正是为了「计数与明细同一份 where，口径不可能再漂」，不该再自己判范围。"
+    ),
+    ("app/modules/payment/service.py", "payment_confirmation_amounts"): (
+        "接收**单个** `SalesOrder` 对象，只汇总该订单的回款/退货抵扣；"
+        "两个调用方都先走 `get_visible_payment`（内部校验订单可见）再传入。"
     ),
     ("app/modules/payment/service.py", "order_finance_summary"): (
         "接收单个 `order_id`；调用方 `payment/router.py` 先 `get_order_or_404` + "

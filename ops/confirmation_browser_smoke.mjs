@@ -713,8 +713,8 @@ try {
     await waitFor(`${match} && !${match}.disabled`)
     await evaluate(`${match}.click()`)
   }
-  // 61/62/63/67：批准/拒绝/重提/改判四按钮已随 bdd6efc9 收进「同序 OA 打样流程」弹窗（产品有意改版，
-  // 本地 /approve /resubmit 收口成 409「打样审批统一在同序 OA 办理」）。测试跟上新载体：
+  // 61/62/63/67：批准/拒绝/重提/改判四按钮已随 bdd6efc9 收进「天初 OA 打样流程」弹窗（产品有意改版，
+  // 本地 /approve /resubmit 收口成 409「打样审批统一在天初 OA 办理」）。测试跟上新载体：
   // 开/关弹窗不写库，写库只发生在点提交，且钉正确单据 id。62 是已送审在审态（弹窗只读，无提交按钮）。
   for(const [id,openLabel,writePath] of [
     [61,'填写或提交 OA 申请','submit'],
@@ -727,23 +727,23 @@ try {
     await waitFor(button)
     const before=sampleRequests.length
     await evaluate(`${button}.click()`)
-    await waitFor(`document.body.innerText.includes('同序 OA 打样流程')`)
+    await waitFor(`document.body.innerText.includes('天初 OA 打样流程')`)
     assert.equal(sampleRequests.length,before,'opening the OA dialog must not write')
     await clickModalButton('关闭')
-    await waitFor(`!document.body.innerText.includes('同序 OA 打样流程')`)
+    await waitFor(`!document.body.innerText.includes('天初 OA 打样流程')`)
     assert.equal(sampleRequests.length,before,'closing the OA dialog must not write')
     if(!writePath) {
       console.log(`BROWSER_SAMPLE_${id}_OA_OPEN_CLOSE_NO_WRITE=true`)
       continue
     }
     await evaluate(`${button}.click()`)
-    await waitFor(`document.body.innerText.includes('同序 OA 打样流程')`)
+    await waitFor(`document.body.innerText.includes('天初 OA 打样流程')`)
     if(writePath==='resubmit') {
       // 「修改后重新提交」只把表单切回可编辑态（本地 state），不发请求
       await clickModalButton('修改后重新提交')
       assert.equal(sampleRequests.length,before,'resubmit edit state must not write')
     }
-    await clickModalButton('提交打样到同序 OA')
+    await clickModalButton('提交打样到天初 OA')
     for(let i=0;sampleRequests.length===before && i<30;i++)await sleep(100)
     assert.equal(sampleRequests.length,before+1)
     assert.equal(sampleRequests.at(-1).id,id)
@@ -795,7 +795,7 @@ try {
     }
     throw Error('企微同步菜单没有提交：'+label)
   }
-  // 部门已改为以同序 OA 为准，企微页面不再提供「同步部门」入口。
+  // 部门已改为以天初 OA 为准，企微页面不再提供「同步部门」入口。
   for(const [label,endpoint] of [
     ['同步成员','sync-users'],
     ['同步外部联系人','sync-external-contacts'],['同步跟进关系','sync-follow-relations'],
