@@ -28,3 +28,379 @@
   line-height: 1.45;
   overflow-wrap: anywhere;
 }
+
+/* ══════════════════════════════════════════════════════════════════════
+   全站弹窗质感统一 · 第三版（2026-12-03）
+
+   为什么又改一版：前两版（11-19 加彩色头带、11-30 去掉头带回到白底）
+   都只调了颜色和字号。实拍看下来，弹窗"廉价"的根子不在配色，在三件
+   更底层的东西：
+
+   ① 没有材质。白卡片贴在 60% 纯黑遮罩上，四周一圈 14px 圆角、一道硬阴影，
+      像网页里弹出来的一个 div，而不是浮在界面之上的一层纸。
+   ② 没有节奏。头 100px、身 300px、脚 50px，中间全靠一条 1px 灰线切，
+      所有字都在 12–17px 之间挤着，主次分不出来。
+   ③ 没有层级。取消和确定是同一个蓝、同一种描边，用户第一眼找不到"该点哪个"。
+
+   这一版只做三件事，不加任何新装饰：
+   A. 材质：半透明冷灰遮罩 + 12px 背景模糊；壳体三层阴影（贴地一道 + 中层一道
+      + 远处一大片柔光），18px 圆角、1px 极浅描边。
+   B. 节奏：头部 22/28/18 且底边一条极淡分割线；正文 22/28/24；页脚 14/24/16
+      且换浅灰底 —— 头、身、脚三段各自成块，不再是一整块白。
+   C. 层级：页脚次要按钮收成中性灰文字按钮，主按钮保留"白底蓝框"（2026-11-19
+      主人明确不要蓝色整块填充，这条不改），但补一层同色柔光 + 微渐变，
+      让它是唯一"立起来"的按钮。
+
+   作用域：.semi-modal:not(.oa-form-modal)。OA 长表单（合同/知识库/打样）自己
+   有一整套可滚动布局，跳过，避免把它的 header 分割线和滚动区打架。
+   ══════════════════════════════════════════════════════════════════════ */
+
+/* A1. 遮罩：从"盖一层黑布"改成"把页面推远"。
+   0.34 的冷灰比 0.6 纯黑通透，模糊负责把背景细节化掉，视线自然落到弹窗上。
+   旧 Safari 不认 backdrop-filter 时自动退回半透明底，不会变透明洞。 */
+.semi-modal-mask {
+  background: rgba(17, 22, 34, .34) !important;
+  -webkit-backdrop-filter: blur(10px) saturate(1.06);
+  backdrop-filter: blur(10px) saturate(1.06);
+}
+
+/* A2. 壳体：圆角 18、1px 描边、三层阴影。
+   三层分别是：0/1/2 贴地（让卡片"坐"在遮罩上）、12/24 中层（交代离地高度）、
+   48/100 远景柔光（大屏上卡片边不再是一道生硬的暗边）。 */
+.semi-modal:not(.oa-form-modal) .semi-modal-content {
+  border-radius: 18px;
+  border: 1px solid rgba(15, 23, 42, .07);
+  box-shadow:
+    0 1px 1px rgba(15, 23, 42, .04),
+    0 12px 24px -10px rgba(15, 23, 42, .12),
+    0 48px 100px -32px rgba(15, 23, 42, .26);
+  overflow: hidden;                 /* 让头部/页脚的底色贴着圆角裁切 */
+  max-height: calc(100vh - 88px);
+  animation: crm-modal-rise .26s cubic-bezier(.16, 1, .3, 1) both;
+}
+
+@keyframes crm-modal-rise {
+  from { opacity: 0; transform: translateY(12px) scale(.982); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* B1. 头部：22/28/18，标题 18px、副标题 12.5px，底边一条 #f0f2f6 细线。
+   细线不是为了"分隔"，是为了让头和身各自有边界 —— 没有它，标题下面那 18px
+   会读成"正文的空白"，而不是"头部的收尾"。 */
+.semi-modal:not(.oa-form-modal) .semi-modal-header {
+  /* content 自带 0 24px 内衬（早先为确认弹窗的通栏头留的），头脚要通栏就得先
+     把这 24 抵消掉，再把边距补回来：28 + 24 = 52，与正文内容（24 + 28）对齐。 */
+  margin: 0 -24px;
+  padding: 22px 52px 18px;
+  border-bottom: 1px solid #f0f2f6;
+  background: #fff;
+  align-items: flex-start;
+}
+
+.semi-modal:not(.oa-form-modal) .semi-modal-title {
+  font-size: 18px !important;
+  font-weight: 600 !important;
+  line-height: 26px;
+  letter-spacing: -.15px;
+  color: var(--crm-text);
+}
+
+.semi-modal:not(.oa-form-modal) .semi-modal-content .modal-subtitle,
+.semi-modal:not(.oa-form-modal) .modal-subtitle {
+  margin-top: 5px;
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.55;
+  color: #71778a;
+}
+
+/* 头部身份块：40×40、圆角 12。图标底从"两块半透明色硬拼"改成同色系渐变，
+   内圈加一道 8% 主色描边，避免边缘糊在白色上。 */
+.semi-modal:not(.oa-form-modal) .modal-head { gap: 14px; }
+.semi-modal:not(.oa-form-modal) .modal-head-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  color: #2f6df6;
+  background: linear-gradient(145deg, rgba(47, 109, 246, .14), rgba(47, 109, 246, .05));
+  box-shadow: inset 0 0 0 1px rgba(47, 109, 246, .10);
+}
+
+/* 关闭按钮：28×28 的方形热区 + 8px 圆角，悬停才浮一层浅灰。
+   原来是一个 16px 的裸叉、距右 26px，看起来像忘了收尾。 */
+.semi-modal:not(.oa-form-modal) .semi-modal-close.semi-button {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  border-radius: 8px;
+  margin-top: 0;
+  color: #8a90a0 !important;
+  transition: background-color .14s ease, color .14s ease;
+}
+.semi-modal:not(.oa-form-modal) .semi-modal-close.semi-button:hover {
+  background: #f2f4f8;
+  color: #1f2430 !important;
+}
+
+/* B2. 正文：22/28/24，行高 1.7。超长内容改成内部滚动（头脚固定），
+   不让整张卡顶出屏幕后再靠浏览器滚动条。 */
+.semi-modal:not(.oa-form-modal) .semi-modal-body {
+  margin: 0;
+  padding: 22px 28px 24px;
+  font-size: 13.5px;
+  line-height: 1.7;
+  color: var(--crm-text-2);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* B3. 页脚：浅灰底 + 上边细线，与白色正文拉开一层。
+   底色只用 #fbfcfe，比正文低 1% 亮度，够区分但不脏。 */
+.semi-modal:not(.oa-form-modal) .semi-modal-footer {
+  margin: 0 -24px !important;
+  padding: 14px 52px 16px;
+  background: #fbfcfe;
+  border-top: 1px solid #eef1f6;
+  gap: 10px;
+}
+.semi-modal:not(.oa-form-modal) .semi-modal-footer .semi-button {
+  height: 36px;
+  border-radius: 9px;
+  padding: 0 18px;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+/* C1. 次要按钮（取消/关闭）：中性灰文字，悬停一层浅灰。
+   原来"取消"是主色蓝字，和"保存"同色，两个按钮一样重 —— 页脚最关键的一处廉价感。 */
+.semi-modal:not(.oa-form-modal) .semi-modal-footer .semi-button:not(.semi-button-primary):not(.semi-button-danger):not(.semi-button-warning):not(.semi-button-disabled):not(.semi-button-primary-disabled) {
+  background: transparent !important;
+  border-color: transparent !important;
+  color: #565d70 !important;
+}
+.semi-modal:not(.oa-form-modal) .semi-modal-footer .semi-button:not(.semi-button-primary):not(.semi-button-danger):not(.semi-button-warning):not(.semi-button-disabled):not(.semi-button-primary-disabled):hover {
+  background: #eef1f6 !important;
+  color: #1f2430 !important;
+}
+
+/* C2. 主按钮：保持"白底 + 蓝框 + 蓝字"（主人 11-19 定的，不做蓝色整块），
+   补三样东西让它"立起来"：顶部一层几乎看不见的白高光渐变、1px 同色描边、
+   一道 16px 的柔光投影。禁用态同时退边框、退字色、去掉投影。 */
+.semi-modal:not(.oa-form-modal) .semi-modal-footer .semi-button-primary.semi-button-solid:not(.semi-button-disabled) {
+  background: linear-gradient(180deg, #ffffff 0%, #f7faff 100%) !important;
+  border: 1px solid rgba(47, 109, 246, .55) !important;
+  color: #2f6df6 !important;
+  font-weight: 600;
+  box-shadow:
+    0 1px 2px rgba(47, 109, 246, .16),
+    0 10px 20px -12px rgba(47, 109, 246, .45) !important;
+}
+.semi-modal:not(.oa-form-modal) .semi-modal-footer .semi-button-primary.semi-button-solid:not(.semi-button-disabled):hover {
+  background: linear-gradient(180deg, #f8fbff 0%, #eef5ff 100%) !important;
+  border-color: #2f6df6 !important;
+  box-shadow:
+    0 1px 2px rgba(47, 109, 246, .2),
+    0 12px 24px -12px rgba(47, 109, 246, .5) !important;
+}
+.semi-modal:not(.oa-form-modal) .semi-modal-footer .semi-button-primary.semi-button-solid.semi-button-disabled,
+.semi-modal:not(.oa-form-modal) .semi-modal-footer .semi-button-primary-disabled.semi-button-solid {
+  background: #f6f7fa !important;
+  border: 1px solid #e8eaf0 !important;
+  color: #b0b5c2 !important;
+  font-weight: 500;
+  box-shadow: none !important;
+}
+
+/* D1. 表单标签与说明：标签 12.5/500 中性灰，说明 12/灰 3。
+   原来标签是 13px 纯灰，和输入框里的值一样重，整张表像"占位符堆"。 */
+.semi-modal:not(.oa-form-modal) .semi-form-field-label {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #5b6170;
+  line-height: 20px;
+  padding-bottom: 6px;
+}
+.semi-modal:not(.oa-form-modal) .semi-form-field-label .semi-form-field-label-text { color: inherit; }
+.semi-modal:not(.oa-form-modal) .semi-form-field-extra,
+.semi-modal:not(.oa-form-modal) .form-tip {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--crm-text-3);
+}
+
+/* D2. 输入控件：38 高、8 圆角、#e1e5ec 描边。6px 圆角是 2018 年的后台味，
+   8px 和按钮、标签块同一档，视觉上才是"一套"。 */
+.semi-modal:not(.oa-form-modal) .semi-input-wrapper,
+.semi-modal:not(.oa-form-modal) .semi-select,
+.semi-modal:not(.oa-form-modal) .semi-datepicker {
+  border-radius: 8px;
+  border: 1px solid #e1e5ec;
+  background: #fff;
+  transition: border-color .14s ease, box-shadow .14s ease, background-color .14s ease;
+}
+.semi-modal:not(.oa-form-modal) .semi-input-wrapper:hover,
+.semi-modal:not(.oa-form-modal) .semi-select:hover,
+.semi-modal:not(.oa-form-modal) .semi-datepicker:hover {
+  border-color: rgba(47, 109, 246, .4);
+}
+.semi-modal:not(.oa-form-modal) .semi-input-wrapper-focus,
+.semi-modal:not(.oa-form-modal) .semi-input-textarea-wrapper-focus,
+.semi-modal:not(.oa-form-modal) .semi-select-focus,
+.semi-modal:not(.oa-form-modal) .semi-select-open,
+.semi-modal:not(.oa-form-modal) .semi-datepicker-focus {
+  border-color: var(--crm-primary) !important;
+  box-shadow: 0 0 0 3px rgba(47, 109, 246, .12) !important;
+}
+
+/* D3. 分段卡片：去掉"框中框"的 1px 边框，只留 12px 圆角和一层极浅底。
+   弹窗本身已经有一圈描边，里面再套一圈同色描边，两层线挨着看就是廉价感来源。
+   浅底负责分区，线交给分段标题下面那条。 */
+.semi-modal:not(.oa-form-modal) .form-card {
+  background: #fafbfd;
+  border: 1px solid rgba(15, 23, 42, .035);
+  border-radius: 14px;
+  padding: 18px 20px 20px;
+}
+.semi-modal:not(.oa-form-modal) .form-card + .form-card { margin-top: 18px; }
+.semi-modal:not(.oa-form-modal) .form-card-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: .3px;
+  color: var(--crm-text-2);
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid rgba(15, 23, 42, .05);
+}
+.semi-modal:not(.oa-form-modal) .form-card-title::before {
+  width: 3px;
+  height: 13px;
+  border-radius: 2px;
+  background: rgba(47, 109, 246, .55);
+}
+
+/* E1. 确认类小弹窗：壳体和页脚跟着走，正文留白单独收一档，
+   避免 420 宽的卡里出现 28px 的大边距显得空。 */
+.semi-modal-content:has(.crm-confirm-body) {
+  border-radius: 16px;
+}
+.semi-modal-content:has(.crm-confirm-body) .semi-modal-footer {
+  background: #fbfcfe;
+}
+
+/* E2. 窄屏：左右边距降到 20，页脚按钮等宽铺满，避免 375 宽手机上按钮被挤成两截。 */
+@media (max-width: 560px) {
+  .semi-modal:not(.oa-form-modal) .semi-modal-header { padding: 18px 44px 14px; }
+  .semi-modal:not(.oa-form-modal) .semi-modal-body { padding: 18px 20px 20px; }
+  .semi-modal:not(.oa-form-modal) .semi-modal-footer { padding: 12px 20px 14px; }
+  .semi-modal:not(.oa-form-modal) .semi-modal-footer .semi-button { flex: 1 1 0; }
+}
+
+/* F. 动效降级：系统开了"减弱动态效果"就直上直下，不做位移和缩放。 */
+@media (prefers-reduced-motion: reduce) {
+  .semi-modal:not(.oa-form-modal) .semi-modal-content { animation: none; }
+}
+
+/* ── 2026-12-03 补：头部细线在纯白上几乎看不见，加深一档才有"收尾" ── */
+.semi-modal:not(.oa-form-modal) .semi-modal-header {
+  border-bottom-color: #edeff4;
+}
+
+/* ── 2026-12-03 补：多行输入与单行同档圆角（6px 的直角感是廉价感的重灾区）── */
+.semi-modal:not(.oa-form-modal) .semi-input-textarea-wrapper,
+.semi-modal:not(.oa-form-modal) .semi-input-textarea {
+  border-radius: 10px;
+}
+
+/* ══════════════════════════════════════════════════════════════════════
+   气泡确认（Popconfirm）：318 宽、6px 圆角、无阴影、标题 16px、正文 14px，
+   页脚还要往上顶 25px —— "删除/停用/撤回"这类二次确认全站有十来处，
+   每一处都是这张小卡片，是这个系统最常被点到、也最显廉价的一层浮层。
+   这一版把它做成一张"小卡片"：14 圆角、细描边、远而软的阴影，
+   标题 13.5、正文 12.5，页脚浅底 + 细线，按钮跟弹窗同档。
+   ══════════════════════════════════════════════════════════════════════ */
+.semi-popconfirm-popover {
+  border-radius: 14px !important;
+  border: 1px solid rgba(15, 23, 42, .07) !important;
+  box-shadow:
+    0 2px 6px rgba(15, 23, 42, .06),
+    0 16px 40px -16px rgba(15, 23, 42, .22) !important;
+  overflow: hidden;
+  background: #fff;
+}
+.semi-popconfirm-inner { padding: 16px 18px 0; }
+
+/* 图标缩小到 18 并上提 2px：原来是 24 的整块告警三角，抢在标题前面先喊一声，
+   而这件事（停用一个账号）要的是"确认"，不是"报警"。 */
+.semi-popconfirm-header { align-items: flex-start; gap: 10px; }
+.semi-popconfirm-header-icon {
+  width: 18px;
+  flex: none;
+  margin-top: 3px;
+  color: #e08a2e;
+}
+.semi-popconfirm-header-icon .semi-icon { font-size: 18px; }
+/* 正文与标题左缘对齐：Semi 给 body 留了 36 的图标缩进，这里改回 28（图标 18 + 间距 10）。 */
+.semi-popconfirm-body {
+  margin-left: 28px !important;
+  padding-left: 0 !important;
+}
+/* 右上角那个关闭叉：原来是主色小按钮，最抢眼。收成 24 的浅灰热区。 */
+.semi-popconfirm-btn-close.semi-button {
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  border-radius: 6px;
+  color: #9aa0ae !important;
+  background: transparent !important;
+  border-color: transparent !important;
+}
+.semi-popconfirm-btn-close.semi-button:hover {
+  background: #f2f4f8 !important;
+  color: #1f2430 !important;
+}
+.semi-popconfirm-header-title {
+  font-size: 13.5px !important;
+  font-weight: 600;
+  line-height: 1.5;
+  color: #1f2430;
+  letter-spacing: -.1px;
+}
+.semi-popconfirm-body {
+  font-size: 12.5px !important;
+  line-height: 1.65;
+  color: #6b7280 !important;
+  margin-top: 6px;
+  padding-left: 28px;              /* 与标题左缘对齐（图标 18 + 间距 10） */
+}
+.semi-popconfirm-footer {
+  margin: 14px -18px 0 !important;
+  padding: 12px 18px !important;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  background: #fbfcfe;
+  border-top: 1px solid #eef1f6;
+}
+.semi-popconfirm-footer .semi-button {
+  height: 32px;
+  border-radius: 8px;
+  padding: 0 14px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.semi-popconfirm-footer .semi-button:not(.semi-button-primary):not(.semi-button-danger) {
+  background: transparent !important;
+  border-color: transparent !important;
+  color: #565d70 !important;
+}
+.semi-popconfirm-footer .semi-button:not(.semi-button-primary):not(.semi-button-danger):hover {
+  background: #eef1f6 !important;
+  color: #1f2430 !important;
+}
+.semi-popconfirm-footer .semi-button-primary.semi-button-solid {
+  background: linear-gradient(180deg, #ffffff 0%, #f7faff 100%) !important;
+  border: 1px solid rgba(47, 109, 246, .55) !important;
+  color: #2f6df6 !important;
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(47, 109, 246, .14), 0 8px 16px -12px rgba(47, 109, 246, .4) !important;
+}
