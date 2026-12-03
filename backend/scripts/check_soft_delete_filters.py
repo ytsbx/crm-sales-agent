@@ -69,6 +69,10 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
         "指标（准时率/延迟天数/风险单）全部基于 `SalesOrder`（**无 deleted_at**）；"
         "`Customer` 只用于取显示名。"
     ),
+    ("app/modules/analytics/service.py", "freight_details"): (
+        "聚合的是 `OrderShipmentBatch` / `SalesOrder`（均无 deleted_at）；"
+        "`Customer` 只在寄样明细里用于取显示名，不参与计数或金额。"
+    ),
     ("app/modules/opportunity/service.py", "enrichment"): (
         "聚合的是 `OpportunityItem`（无软删），且上层已对商机做过软删过滤；"
         "`Customer` 只用于取显示名。"

@@ -812,20 +812,8 @@ export default function WeComPage() {
   /** 当前弹窗要处理的联系人：组级优先，否则单条。 */
   const modalContacts = batchBindContacts ?? batchCreateContacts
 
-  /** 关联动作统一入口：组级走批量接口，单条仍走原接口。 */
-  const bindSelectedCustomer = (customerId: number) => {
-    if (modalContacts?.length) {
-      batchBindMutation.mutate({
-        contactIds: modalContacts.map((contact) => contact.id),
-        companyKey: batchCompanyKey,
-        customerId,
-      })
-    } else if (manualBindContact) {
-      bindMutation.mutate({ contactId: manualBindContact.id, customerId })
-    } else if (createContact) {
-      bindMutation.mutate({ contactId: createContact.id, customerId })
-    }
-  }
+  /** 单条关联只在确认动作里触发；批量动作仍走组级接口。 */
+  const bindContactId = manualBindContact?.id ?? createContact?.id
 
   const createSelected = () => {
     if (batchCreateContacts?.length) {
@@ -1955,7 +1943,15 @@ export default function WeComPage() {
                     disabled={bindBusy}
                     onConfirm={() => {
                       setCreateMatches([])
-                      bindSelectedCustomer(match.id)
+                      if (modalContacts?.length) {
+                        batchBindMutation.mutate({
+                          contactIds: modalContacts.map((contact) => contact.id),
+                          companyKey: batchCompanyKey,
+                          customerId: match.id,
+                        })
+                      } else if (bindContactId) {
+                        bindMutation.mutate({ contactId: bindContactId, customerId: match.id })
+                      }
                     }}
                   >
                     <Button size="small" theme="outline" loading={bindBusy}>关联这个客户</Button>
@@ -2026,7 +2022,16 @@ export default function WeComPage() {
               blockedReasons={['请选择要关联的客户。']}
               loading={bindBusy}
               onClick={() => {
-                if (bindTarget) bindSelectedCustomer(bindTarget.id)
+                if (!bindTarget) return
+                if (modalContacts?.length) {
+                  batchBindMutation.mutate({
+                    contactIds: modalContacts.map((contact) => contact.id),
+                    companyKey: batchCompanyKey,
+                    customerId: bindTarget.id,
+                  })
+                } else if (bindContactId) {
+                  bindMutation.mutate({ contactId: bindContactId, customerId: bindTarget.id })
+                }
               }}
             >
               确认关联
