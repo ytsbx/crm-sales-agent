@@ -45,7 +45,7 @@ async function consumeOaTicket() {
   } catch (error) {
     sessionStorage.setItem(
       'crm-oa-sso-error',
-      error instanceof ApiError ? error.message : '同序登录失败，请重新打开',
+      error instanceof ApiError ? error.message : '天初登录失败，请重新打开',
     )
   }
 }

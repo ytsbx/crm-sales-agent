@@ -563,22 +563,41 @@ def test_failed_archive_registration_leaves_no_doc_and_no_orphan_file(
     run_case(_case, with_files=False)
 
 
-def test_commit_failure_deletes_the_archived_object(isolated_file_root):
-    """§8.10：提交失败时把这次落盘的原件删掉（否则盘上留下无记录的文件）。"""
+@pytest.mark.parametrize("scenario", ["rolled_back", "committed", "lookup_failed"])
+def test_commit_error_only_removes_archive_after_confirmed_rollback(isolated_file_root, scenario):
+    from app.modules.file.model import FileRecord
 
     async def _case(session, raw, current_user, version, **_):
         doc = await bizdoc.generate_quote_doc(
             session, quote_version_id=version.id, user=current_user
         )
-        assert len(_stored_files(isolated_file_root)) == 1
+        doc_id, file_id = doc.id, doc.file_id
+        (original,) = _stored_files(isolated_file_root)
+        content = original.read_bytes()
 
-        async def _boom():
-            raise RuntimeError("提交失败")
+        async def lose_commit_response():
+            if scenario == "committed":
+                raw.commit()
+            raise ConnectionError("未收到提交回执")
 
-        with patch.object(session, "commit", _boom):
-            with pytest.raises(RuntimeError):
-                await bizdoc.commit_doc_generation(session, doc)
-        assert _stored_files(isolated_file_root) == []
+        async def fail_lookup(*args, **kwargs):
+            raise ConnectionError("无法读取文件登记")
+
+        with patch.object(session, "commit", lose_commit_response):
+            if scenario == "lookup_failed":
+                with patch.object(session, "execute", fail_lookup):
+                    with pytest.raises(ConnectionError, match="未收到提交回执"):
+                        await bizdoc.commit_doc_generation(session)
+            else:
+                with pytest.raises(ConnectionError, match="未收到提交回执"):
+                    await bizdoc.commit_doc_generation(session)
+
+        assert (raw.get(BizDoc, doc_id) is not None) == (scenario == "committed")
+        assert (raw.get(FileRecord, file_id) is not None) == (scenario == "committed")
+        if scenario == "rolled_back":
+            assert _stored_files(isolated_file_root) == []
+        else:
+            assert original.read_bytes() == content
 
     run_case(_case)
 

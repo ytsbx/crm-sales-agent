@@ -304,7 +304,7 @@ async def main():
         check("0 元与未填是两个状态", zero["sample_fee"] == 0, zero["sample_fee"])
 
         print("=== 5. 制作完成重试去重 ===")
-        # 审批结果走直插（approve 已收口到同序 OA，bdd6efc9）
+        # 审批结果走直插（approve 已收口到天初 OA，bdd6efc9）
         async with SessionLocal() as session:
             await force_sample_review(session, sid, "approved")
         _, first = call("POST", f"/samples/{sid}/made", token=zhangsan, body={"remark": "车间已完成"})
@@ -430,7 +430,7 @@ async def main():
         # 之前状态机里 rejected 是个空集 —— 驳回过的单子既改不了也重报不了，
         # 只能重开一张，中间的沟通痕迹全断。业务方 2026-10-05 定：驳回可重提。
         print("=== 7.5 驳回可重提：改完资料自动回到「待审批」 ===")
-        # 驳回结果走直插（本地 approve 已收口到同序 OA，bdd6efc9）；
+        # 驳回结果走直插（本地 approve 已收口到天初 OA，bdd6efc9）；
         # 「改资料自动回待审批」的产品逻辑在 _reopen（router.py），照旧断言。
         async with SessionLocal() as session:
             await force_sample_review(session, fresh_id, "rejected", reason="费用超预算")
@@ -463,19 +463,19 @@ async def main():
               same["status"] == "rejected", same["status"])
 
         # === 7.6 已驳回的两个出口：跟单原样重提 / 主管改判 ===
-        # 「原样重提/改判」入口自 bdd6efc9 起统一走同序 OA（本地 resubmit/approve 收口 409）。
+        # 「原样重提/改判」入口自 bdd6efc9 起统一走天初 OA（本地 resubmit/approve 收口 409）。
         # CI 无外部 OA，这里守住：收口提示是人话、OA 提交明确拒绝而不是 500；
         # 「驳回后重提」的完整链路在有 OA 的环境走通（QUALITY_PROGRESS 打样 84 单）。
-        print("=== 7.6 已驳回的出口：本地端点已收口，重提走同序 OA ===")
+        print("=== 7.6 已驳回的出口：本地端点已收口，重提走天初 OA ===")
         before_resubmit = api("GET", f"/samples/{fresh_id}", token=zhangsan)
         check("准备条件：该单此刻是「已拒绝」",
               before_resubmit["status"] == "rejected", before_resubmit["status"])
         status, result = call("POST", f"/samples/{fresh_id}/resubmit", token=zhangsan)
-        check("本地 resubmit 已收口 409（重提统一走同序 OA）", status == 409, f"HTTP {status}")
-        check("收口提示是人话", "同序 OA" in (result.get("message") or ""), result.get("message"))
+        check("本地 resubmit 已收口 409（重提统一走天初 OA）", status == 409, f"HTTP {status}")
+        check("收口提示是人话", "天初 OA" in (result.get("message") or ""), result.get("message"))
         status, result = call("POST", f"/samples/{fresh_id}/dingtalk-submit", token=zhangsan,
                               body={"mode": "standalone", "fields": {}, "resubmit": True})
-        check("OA 提交在未配置同序时明确拒绝（409，不是 500）",
+        check("OA 提交在未配置天初时明确拒绝（409，不是 500）",
               status == 409, f"HTTP {status} {result}")
 
         # === 7.7 审批轮次：改资料重提开新一轮（router._reopen 自增，第一批返修 §3.2）===
@@ -495,7 +495,7 @@ async def main():
               api("PATCH", f"/samples/{fresh_id}", token=zhangsan,
                   body={"remark": f"{MARKER} 轮次重提二"}).get("review_round") == round_before + 1)
 
-        # 主管改判：上一次驳错了，直接批回来（改判入口在同序 OA；
+        # 主管改判：上一次驳错了，直接批回来（改判入口在天初 OA；
         # 本地直插等价于改判后的同步结果）
         async with SessionLocal() as session:
             await force_sample_review(session, fresh_id, "approved")

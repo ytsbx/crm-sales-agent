@@ -619,6 +619,7 @@ async def merge_customers(
     user: CurrentUser,
     reason: str | None = None,
     resolutions: dict[str, str] | None = None,
+    duplicate_case_id: int | None = None,
 ) -> dict:
     """把 source 合并进 target，返回迁移统计。
 
@@ -699,6 +700,11 @@ async def merge_customers(
     pending_cases = (await session.scalars(
         _pending_merge_cases(source.id, target.id).with_for_update().execution_options(populate_existing=True)
     )).all()
+    if duplicate_case_id is not None and not any(
+        case.id == duplicate_case_id and not _has_third_customer(case, source.id, target.id)
+        for case in pending_cases
+    ):
+        raise AppError(ErrorCode.VERSION_CONFLICT, "这条撞单已处理或档案已变动，请重新查看裁定记录", 409)
     if any(_has_third_customer(case, source.id, target.id) for case in pending_cases):
         raise AppError(ErrorCode.VERSION_CONFLICT, _THIRD_CUSTOMER_CASE_MESSAGE, 409)
 

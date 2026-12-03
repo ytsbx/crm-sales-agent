@@ -26,6 +26,7 @@ from app.modules.order.model import (
 # 交期换算只有一份：`schedule.suggested_ship_date`（第九批 §9.8）。
 # 订单详情、批次指标、交期分析三处共用它，避免同一个指标算出两个符号。
 from app.modules.order.schedule import suggested_ship_date
+from app.modules.order.schema import ShipmentFreightAmounts
 # 业务时区的"今天"（第九批 §9.10）：批次逾期、报价有效性这些判断统一用它，
 # 不再混用 `date.today()`（跟宿主机走）与 `now(UTC).date()`。
 from app.core.timebase import today_business
@@ -58,7 +59,9 @@ def serialize_order(
     # 之前只减已付，退货结算把 800 抵掉后订单详情仍显示 800，页面就像“永远悬浮”。
     # 取消是终态：应收计划已随单作废，不再按这个公式算。
     offset = return_offset_amount or Decimal(0)
-    unreceived = Decimal(0) if order.status == "cancelled" else total - received - offset
+    balance = Decimal(0) if order.status == "cancelled" else total - received - offset
+    unreceived = max(balance, Decimal("0.00"))
+    overpayment = max(Decimal("0.00"), -balance)
     return {
         "id": order.id,
         "order_no": order.order_no,
@@ -89,12 +92,15 @@ def serialize_order(
             _f(order.discount_amount) if order.discount_amount is not None else None
         ),
         "pricing_basis": order.pricing_basis,
+        "freight_payer": order.freight_payer,
         "received_amount": _f(received),
         "received_amount_exact": str(received),
         # 取消是终态：应收计划已随单作废，订单不再有待收金额。
         # 继续按 `总额 - 已收` 算会让已取消订单在详情/列表里显示"还要收 17 万"。
         "unreceived_amount_exact": str(unreceived),
         "unreceived_amount": _f(unreceived),
+        "overpayment_amount": _f(overpayment),
+        "overpayment_amount_exact": str(overpayment),
         "currency": order.currency,
         "status": order.status,
         "status_label": ORDER_STATUS_LABEL.get(order.status, order.status),
@@ -281,7 +287,9 @@ async def create_order_from_quote(
         raise AppError(ErrorCode.NOT_FOUND, "报价关联客户不存在或已删除，不能正式下单", 404)
     if version.approval_status != "approved":
         raise AppError(ErrorCode.APPROVAL_PENDING, "报价未通过审批，不能转订单", 422)
-    from app.modules.quote.service import ensure_items_cost_complete
+    from app.modules.quote.service import (
+        ensure_items_cost_complete, is_logistics_charge, quote_charge_freight_payer, version_charges,
+    )
     await ensure_items_cost_complete(session, version_id=version.id)
     if quote.status != "accepted" or version.accepted_at is None or version.sent_at is None or version.declined_at is not None:
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "只有客户已接受的当前报价版本才能正式下单", 422)
@@ -329,6 +337,12 @@ async def create_order_from_quote(
             422,
         )
 
+    freight_charges = [charge for charge in await version_charges(session, version.id) if is_logistics_charge(charge)]
+    freight_payer = (
+        quote_charge_freight_payer(freight_charges[0])
+        if len(freight_charges) == 1 and freight_charges[0].amount == version.logistics_amount
+        else None
+    )
     order = SalesOrder(
         order_no=await generate_order_no(session),
         customer_id=quote.customer_id,
@@ -344,6 +358,7 @@ async def create_order_from_quote(
         # 这四个值都已含在 total_amount 里（拆分展示用，不再相加）。
         goods_amount=version.subtotal_amount,
         logistics_amount=version.logistics_amount,
+        freight_payer=freight_payer,
         other_charge_amount=version.other_charge_amount,
         discount_amount=version.discount_amount,
         #: 口径随单冻结：历史订单为 NULL（当时是旧口径）。
@@ -507,13 +522,14 @@ async def create_order(
     user=None,
     owner_id: int | None = None,
     currency: str = "CNY",
+    customer_freight_amount: Decimal = Decimal("0"),
     delivery_date: date | None = None,
     payment_terms: str | None = None,
     remark: str | None = None,
 ) -> SalesOrder:
     """手工建销售订单（03-API §27 POST /orders）。
 
-    总金额由明细算出来，不接受前端传 —— 两个来源必然漂移。
+    总金额等于明细货款加向客户代收的运费。
     明细的 `unit_price` 直接落库（不比价、不套价格规则）：
     线下签约的成交价就是谈定的数字，系统不该替业务改。
     """
@@ -534,7 +550,7 @@ async def create_order(
                                   .limit(1))).scalar_one_or_none() is not None:
             raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "原订单已取消，请在报价中新建版本并让客户重新确认后再下单", 422)
 
-    total = Decimal(0)
+    goods_amount = Decimal(0)
     rows: list[SalesOrderItem] = []
     from app.modules.product.service import require_sku_for_new_business
 
@@ -550,17 +566,7 @@ async def create_order(
         # 复用报价侧那一个助手（它连报错文案都已经写好），别在这里再手写一份 ——
         # 两份判据必然漂移，而"同一判据铺 N 处只改 M 处"正是本项目最高频的病程。
         _assert_money_in_range(amount, label=f"明细 {sku.sku_code or sku.name} 的金额")
-        total += amount
-        # ⚠️ **整单合计也要查**（2026-10-14 审查修）。原来只查逐行：
-        # `quantity`（`max_digits=16, decimal_places=3`）与 `unit_price`
-        # （`decimal_places=4`）各自合法时，单行可以到 5e13 —— 单行不越界，
-        # 但**两行合计 1e14 就超过 `Numeric(16,2)` 的上限**（99999999999999.99），
-        # INSERT 抛 `numeric field overflow`，用户只看到"服务器内部错误"。
-        # 实测（两个明细各 1e7 × 5e6）：HTTP 500 + NumericValueOutOfRangeError。
-        # 报价侧对"逐行 + 整单合计"都查（`quote/service.py` 里那句
-        # `_assert_money_in_range(subtotal + charge_amount + discount, label="订单总额")`），
-        # 订单这条路漏了合计这道 —— 现在补上，`items` 也没有条数上限，合计是唯一能兜住的地方。
-        _assert_money_in_range(total, label="订单总额")
+        goods_amount += amount
         rows.append(
             SalesOrderItem(
                 order_id=0,  # flush 后回填
@@ -574,6 +580,8 @@ async def create_order(
             )
         )
 
+    total = goods_amount + customer_freight_amount
+    _assert_money_in_range(total, label="订单总额")
     order = SalesOrder(
         order_no=await generate_order_no(session),
         customer_id=customer_id,
@@ -584,11 +592,9 @@ async def create_order(
         # 签单归属此刻写死（文档 :61）：往后交接或手工改负责人，业绩都算这一个人
         sales_owner_id=owner_id or user_id,
         total_amount=total,
-        # 手工创建的订单没有报价来源，全部金额就是产品货款本身 ——
-        # 拆分列如实填满（货款=总额、其余为 0），而不是留 NULL：
-        # 留空会让订单页把"手工单"显示成"金额组成待核实"，那是另一回事。
-        goods_amount=total,
-        logistics_amount=Decimal(0),
+        goods_amount=goods_amount,
+        logistics_amount=customer_freight_amount,
+        freight_payer="customer" if customer_freight_amount > 0 else None,
         other_charge_amount=Decimal(0),
         discount_amount=Decimal(0),
         currency=currency,
@@ -904,6 +910,14 @@ async def order_shipments(session: AsyncSession, order: SalesOrder) -> dict:
             "actual_ship_date": batch.actual_ship_date,
             "logistics_company": batch.logistics_company,
             "tracking_no": batch.tracking_no,
+            "company_freight_amount": (
+                format(batch.company_freight_amount, ".2f")
+                if batch.company_freight_amount is not None else None
+            ),
+            "customer_freight_amount": (
+                format(batch.customer_freight_amount, ".2f")
+                if batch.customer_freight_amount is not None else None
+            ),
             "deviation_days": deviation_days,
             #: 已发且晚于计划 = 真的晚；未发且已过期 = 已经拖了几天
             "late": bool(deviation_days is not None and deviation_days > 0),
@@ -1140,6 +1154,19 @@ async def reschedule_shipment_batch(
     return batch
 
 
+def record_order_freight_payer(order: SalesOrder, freight: ShipmentFreightAmounts) -> None:
+    if freight.company_freight_amount is not None:
+        payer = "company"
+    elif freight.customer_freight_amount is not None:
+        payer = "customer"
+    else:
+        return
+    if order.freight_payer and order.freight_payer != payer:
+        label = "公司承担" if order.freight_payer == "company" else "客户承担"
+        raise AppError(ErrorCode.PARAM_ERROR, f"这笔订单已登记为{label}运费，请按订单承担方登记实际金额", 422)
+    order.freight_payer = payer
+
+
 async def ship_shipment_batch(
     session: AsyncSession,
     order: SalesOrder,
@@ -1249,6 +1276,7 @@ async def ship_shipment_batch(
     if not any(qty > 0 for qty in resolved.values()):
         raise AppError(ErrorCode.PARAM_ERROR, "整批实发量不能为 0，请填写实际发货数量", 422)
 
+    record_order_freight_payer(order, payload)
     for row in batch_items:
         row.shipped_qty = resolved[row.order_item_id]
 
@@ -1257,6 +1285,8 @@ async def ship_shipment_batch(
     batch.actual_ship_date = ship_date
     batch.logistics_company = payload.logistics_company
     batch.tracking_no = payload.tracking_no
+    batch.company_freight_amount = payload.company_freight_amount
+    batch.customer_freight_amount = payload.customer_freight_amount
     # 逾期原因是"归因"，不是装饰：晚发了就把为什么晚记在这一批上，
     # 否则事后只能看到"晚了 5 天"，说不出是不是因为分批
     if payload.overdue_reason:

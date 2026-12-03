@@ -145,7 +145,7 @@ async def ensure_charge_change_allowed(
             ErrorCode.QUOTE_VERSION_LOCKED,
             "该版本已提交审批或已发送，只有「物流」类附加费用可以补填或修改"
             "（运费代收代付、不进产品价，补齐不需要重新审批）；"
-            "其他费用与折扣要改动请新建版本。",
+            "其他费用与优惠要改动请新建版本。",
             422,
         )
     if not (after is None or is_logistics_charge(after)):
@@ -229,8 +229,13 @@ def mark_logistics_confirmed(charge: QuoteCharge, *, at: datetime | None = None)
       会让一条**已经不是运费**的费用继续被当成"已确认的运费"，进而把正式发送放过去。
     """
     if is_logistics_charge(charge):
+        if charge.freight_payer == "company" and charge.amount != ZERO:
+            raise AppError(ErrorCode.PARAM_ERROR, "公司承担运费时，向客户计收运费应为 0", 422)
+        if charge.freight_payer == "customer" and not (charge.amount and charge.amount > ZERO):
+            raise AppError(ErrorCode.PARAM_ERROR, "客户承担运费时，请填写向客户代收的金额", 422)
         charge.logistics_confirmed_at = at or datetime.now(UTC)
     else:
+        charge.freight_payer = None
         charge.logistics_confirmed_at = None
 
 
@@ -377,8 +382,20 @@ def serialize_item(item: QuoteItem, *, can_see_cost: bool = True) -> dict:
     return data
 
 
+def quote_charge_freight_payer(charge: QuoteCharge) -> str | None:
+    if not is_logistics_charge(charge) or charge.logistics_confirmed_at is None:
+        return None
+    if charge.freight_payer:
+        return charge.freight_payer
+    # 沿用旧报价表单的口径：已确认零运费代表公司承担。
+    if charge.amount is None or charge.amount < ZERO:
+        return None
+    return "customer" if charge.amount > ZERO else "company"
+
+
 def serialize_charge(charge: QuoteCharge) -> dict:
-    return {
+    is_logistics = is_logistics_charge(charge)
+    data = {
         "id": charge.id,
         "charge_type": charge.charge_type,
         "description": charge.description,
@@ -386,7 +403,7 @@ def serialize_charge(charge: QuoteCharge) -> dict:
         "amount_exact": str(charge.amount) if charge.amount is not None else None,
         "is_discount": charge.is_discount,
         "sort_no": charge.sort_no,
-        "is_logistics": is_logistics_charge(charge),
+        "is_logistics": is_logistics,
         # 运费是否已被业务确认（金额为 0 不等于"已确认零运费"）：
         # 前端据此把"未填写"和"确认零运费"显示成两种状态。
         "logistics_confirmed_at": (
@@ -395,6 +412,11 @@ def serialize_charge(charge: QuoteCharge) -> dict:
             else None
         ),
     }
+    payer = quote_charge_freight_payer(charge)
+    if payer:
+        data["freight_payer_code"] = payer
+        data["freight_payer"] = "客户承担" if payer == "customer" else "公司承担"
+    return data
 
 
 def amount_summary(version: QuoteVersion) -> dict:
@@ -1927,7 +1949,7 @@ async def recalc_version(session: AsyncSession, version: QuoteVersion) -> None:
         (charge_amount, "附加费用合计"),
         (logistics, "运费合计"),
         (other_charge, "其他费用合计"),
-        (discount, "折扣合计"),
+        (discount, "优惠合计"),
     ):
         _assert_money_in_range(amount, label=label)
     version.subtotal_amount = subtotal.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
@@ -1956,15 +1978,15 @@ def quote_freight_unconfirmed_reason(charges: list[QuoteCharge]) -> str | None:
     """
     logistics = [c for c in charges if is_logistics_charge(c)]
     if not logistics:
-        return "尚未填写运费：请在「附加费用」里以「物流」类型填写已确认的实际运费金额"
+        return "请在「附加费用」填写客户承担运费。客户无需付运费时填 0"
     unconfirmed = [c for c in logistics if c.logistics_confirmed_at is None]
     if unconfirmed:
         names = "、".join(
             (c.description or f"物流费用编号 {c.id}") for c in unconfirmed
         )
         return (
-            f"以下运费尚未确认具体金额：{names}。"
-            "请确认后再正式发送；确属零运费也要显式确认（不能把空输入当作已确认的 0 元）"
+            f"以下客户承担运费尚未确认：{names}。"
+            "请确认金额后再正式发送。客户无需付运费时填 0"
         )
     return None
 
@@ -2107,6 +2129,7 @@ async def copy_version_charges(
                 is_discount=charge.is_discount,
                 sort_no=charge.sort_no,
                 logistics_confirmed_at=charge.logistics_confirmed_at,
+                freight_payer=charge.freight_payer,
             )
         )
         copied += 1

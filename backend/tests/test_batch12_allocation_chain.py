@@ -9,9 +9,12 @@ from starlette.requests import Request
 from conftest import make_engine, make_user, SyncSessionAsAsync
 from app.core.audit import AuditLog
 from app.core.errors import AppError
-from app.core.timebase import today_business
+from app.core.timebase import business_day_start, today_business
 from app.modules.customer.model import Customer
-from app.modules.order.model import SalesOrder, OrderMilestone
+from app.modules.order.model import SalesOrder, OrderMilestone, OrderShipmentBatch
+from app.modules.order.schema import ShipmentBatchShip
+from app.modules.returns.model import SalesReturn
+from app.modules.sample.model import SampleRequest, SampleShipment
 from app.modules.order import milestones
 from app.modules.payment.model import ReceivablePlan, PaymentRecord, PaymentAllocation
 from app.modules.payment import service as svc, router
@@ -173,6 +176,200 @@ async def test_dashboard_order_total_keeps_separate_amounts(case):
     assert summary['month_won_amount'] == 0
     assert summary['month_order_unverified_count'] == 0
 
+
+@pytest.mark.anyio
+async def test_dashboard_separates_net_goods_and_freight_by_business_month(case):
+    raw, session, _, _ = case
+    today = today_business()
+    month_start = business_day_start(today.year, today.month, 1).astimezone(UTC)
+    last_month = month_start - timedelta(days=1)
+    order = raw.get(SalesOrder, 1)
+    order.created_at = month_start
+    order.sales_owner_id = 1
+    order.owner_id = 9
+    order.goods_amount = D("1000")
+    order.logistics_amount = D("100")
+    order.other_charge_amount = D("7")
+    order.discount_amount = D("-10")
+    order.total_amount = D("1097")
+    raw.add(SalesOrder(
+        id=2, customer_id=1, owner_id=1, order_no="OLDER", total_amount=D("1100"),
+        created_at=last_month,
+    ))
+    raw.add(SalesOrder(
+        id=3, customer_id=1, owner_id=3, order_no="OTHER", total_amount=D("1100"),
+        created_at=last_month,
+    ))
+    OrderShipmentBatch.__table__.create(raw.bind, checkfirst=True)
+    raw.add_all([
+        OrderShipmentBatch(order_id=1, batch_no=1, status="shipped", actual_ship_date=today,
+                           company_freight_amount=ShipmentBatchShip(company_freight_amount="80.13").company_freight_amount,
+                           created_at=last_month),
+        OrderShipmentBatch(order_id=1, batch_no=2, status="shipped", actual_ship_date=today,
+                           company_freight_amount=D("0"), created_at=month_start),
+        OrderShipmentBatch(order_id=1, batch_no=3, status="shipped", actual_ship_date=today,
+                           created_at=month_start),
+        OrderShipmentBatch(order_id=1, batch_no=5, status="shipped", actual_ship_date=today,
+                           customer_freight_amount=D("18"), created_at=month_start),
+        OrderShipmentBatch(order_id=1, batch_no=4, status="shipped", actual_ship_date=today.replace(day=1) - timedelta(days=1),
+                           company_freight_amount=D("500"), created_at=last_month),
+    ])
+    for i, order_id, status, date, goods, freight in (
+        (1, 2, "settled", month_start, "100", "10"),
+        (2, 2, "refunded", month_start, "100", "10"),
+        (3, 2, "completed", month_start, "300", "30"),
+        (4, 2, "voided", month_start, "300", "30"),
+        (5, 2, "settled", last_month, "300", "30"),
+        (6, 3, "settled", month_start, "300", "30"),
+    ):
+        raw.add(SalesReturn(
+            return_no=f"RET-{i}", order_id=order_id, status=status, reason="隔离回归",
+            return_date=last_month.date(), settled_at=date,
+            goods_refund_amount=D(goods), freight_refund_amount=D(freight),
+            total_amount=D(goods) + D(freight), application_attachment_file_id=1,
+        ))
+    raw.commit()
+
+    user = make_user(1, permissions=("order:view",))
+    summary = await analytics.dashboard_summary(session, user)
+    assert summary["month_won_amount"] == D("1097")
+    assert summary["month_sales_and_freight"] == {
+        "net_goods": "790.00",
+        "goods_refunded": "200.00",
+        "collected_freight": "100.00",
+        "customer_freight": "18.00",
+        "company_freight": "80.13",
+        "unrecorded_shipments": 1,
+    }
+    assert (await analytics.dashboard_summary(session, USER))["month_sales_and_freight"] is None
+
+    charged = await analytics.dashboard_freight_details(session, user, "order_customer", 1, 20)
+    assert charged["total"] == 1
+    assert charged["items"][0]["amount"] == "18.00"
+    assert charged["items"][0]["document"] is None
+    assert charged["items"][0]["href"] is None
+
+    collected = await analytics.dashboard_freight_details(session, user, "order_collected", 1, 20)
+    assert collected["total"] == 1
+    assert collected["items"][0]["amount"] == summary["month_sales_and_freight"]["collected_freight"]
+    assert collected["items"][0]["href"] is None
+
+    order.owner_id = user.id
+    raw.commit()
+    collected = await analytics.dashboard_freight_details(session, user, "order_collected", 1, 20)
+    assert [(r["document"], r["href"], r["part"], r["amount"]) for r in collected["items"]] == [
+        ("B12", "/orders/1", None, "100.00"),
+    ]
+    batches = await analytics.dashboard_freight_details(session, user, "order_company", 1, 20)
+    assert [(r["href"], r["part"], r["amount"]) for r in batches["items"]] == [
+        ("/orders/1", 2, "0.00"), ("/orders/1", 1, "80.13"),
+    ]
+    customer = await analytics.dashboard_freight_details(session, user, "order_customer", 1, 20)
+    assert [(r["part"], r["amount"]) for r in customer["items"]] == [(5, "18.00")]
+    missing = await analytics.dashboard_freight_details(session, user, "order_unrecorded", 1, 20)
+    assert [(r["part"], r["amount"]) for r in missing["items"]] == [(3, None)]
+
+    previous_day = today.replace(day=1) - timedelta(days=1)
+    prior = await analytics.freight_details(session, user, "order_company", 1, 20, previous_day, previous_day)
+    assert [(r["part"], r["amount"]) for r in prior["items"]] == [(4, "500.00")]
+    assert prior["totals"] == [{"currency": "CNY", "amount": "500.00"}]
+    combined = await analytics.freight_details(session, user, "order_company", 2, 1, previous_day, today)
+    assert combined["total"] == 3
+    assert [(r["part"], r["amount"]) for r in combined["items"]] == [(1, "80.13")]
+    assert combined["totals"] == [{"currency": "CNY", "amount": "580.13"}]
+    missing_report = await analytics.freight_details(session, user, "order_unrecorded", 1, 20, previous_day, today)
+    assert missing_report["total"] == 1 and missing_report["totals"] == []
+
+    # 上月最后一笔订单仍在范围内，UTC 上还属于上月的本月首笔订单不得混入。
+    older = raw.get(SalesOrder, 2)
+    older.created_at = month_start - timedelta(microseconds=1)
+    older.goods_amount = D("1080")
+    older.logistics_amount = D("20")
+    older.other_charge_amount = older.discount_amount = D("0")
+    raw.commit()
+    charges = await analytics.freight_details(session, user, "order_collected", 1, 20, previous_day, previous_day)
+    assert [(r["document"], r["amount"]) for r in charges["items"]] == [("OLDER", "20.00")]
+    assert charges["totals"] == [{"currency": "CNY", "amount": "20.00"}]
+
+    net = await analytics.dashboard_freight_details(session, user, "goods_net", 1, 20)
+    assert net["total"] == 4
+    assert sorted((r["category"], r["amount"], r["document"]) for r in net["items"]) == [
+        ("整单优惠", "-10.00", "B12"),
+        ("订单货款", "1000.00", "B12"),
+        ("货款退款", "-100.00", "RET-1"),
+        ("货款退款", "-100.00", "RET-2"),
+    ]
+    assert sum(D(r["amount"]) for r in net["items"]) == D("790.00")
+    refunded = await analytics.dashboard_freight_details(session, user, "goods_refunded", 1, 20)
+    assert refunded["total"] == 2
+    assert sum(D(r["amount"]) for r in refunded["items"]) == D("200.00")
+    with pytest.raises(AppError):
+        await analytics.dashboard_freight_details(session, USER, "goods_net", 1, 20)
+
+
+@pytest.mark.anyio
+async def test_dashboard_sample_freight_uses_actual_shipment_and_scoped_approved_payer(case):
+    raw, session, _, _ = case
+    today = today_business()
+    month_start = business_day_start(today.year, today.month, 1).astimezone(UTC)
+    last_month = month_start - timedelta(days=1)
+    SampleShipment.__table__.create(raw.bind, checkfirst=True)
+    raw.add_all([
+        SampleRequest(id=i, owner_id=2 if i == 7 else 1, status="shipped" if i != 6 else "approved",
+                      deleted_at=month_start if i == 8 else None)
+        for i in range(1, 9)
+    ])
+    raw.add_all([
+        SampleShipment(sample_request_id=i, shipping_fee=D(fee), shipped_at=date)
+        for i, fee, date in (
+            (1, "80.13", month_start), (2, "25.50", month_start),
+            (3, "12.10", month_start), (4, "15.20", month_start),
+            (5, "999", last_month), (7, "999", month_start), (8, "999", month_start),
+        )
+    ])
+    raw.add_all([
+        ApprovalInstance(
+            id=i, definition_id=1, business_id=sample_id, business_type="sample_shipment",
+            status=status, summary={"payer": payer, "shipping_fee": "900"}, created_at=last_month,
+        )
+        for i, sample_id, payer, status in (
+            (1, 1, "customer", "approved"), (2, 1, "company", "approved"),
+            (3, 2, "customer", "approved"), (4, 4, "company", "rejected"),
+            (5, 5, "company", "approved"), (6, 6, "company", "approved"),
+            (7, 7, "company", "approved"), (8, 8, "company", "approved"),
+        )
+    ])
+    raw.commit()
+
+    user = make_user(1, permissions=("sample:view",))
+    summary = await analytics.dashboard_summary(session, user)
+    assert summary["month_sales_and_freight"] is None
+    assert summary["month_sample_freight"] == {
+        "company": "80.13", "customer": "25.50", "unknown_count": 2,
+    }
+    assert (await analytics.dashboard_summary(session, USER))["month_sample_freight"] is None
+
+    for kind, expected in (
+        ("sample_company", [("/samples/1", "80.13")]),
+        ("sample_customer", [("/samples/2", "25.50")]),
+        ("sample_unknown", [("/samples/4", "15.20"), ("/samples/3", "12.10")]),
+    ):
+        details = await analytics.dashboard_freight_details(session, user, kind, 1, 20)
+        assert details["total"] == len(expected)
+        assert [(r["href"], r["amount"]) for r in details["items"]] == expected
+
+    previous_day = today.replace(day=1) - timedelta(days=1)
+    prior = await analytics.freight_details(session, user, "sample_company", 1, 20, previous_day, previous_day)
+    assert [(r["href"], r["amount"]) for r in prior["items"]] == [("/samples/5", "999.00")]
+    assert prior["totals"] == [{"currency": "CNY", "amount": "999.00"}]
+    with pytest.raises(AppError) as error:
+        await analytics.freight_details(session, user, "order_company", 1, 20, previous_day, today)
+    assert error.value.http_status == 403
+    with pytest.raises(AppError) as error:
+        await analytics.freight_details(session, user, "sample_company", 1, 20, today, previous_day)
+    assert error.value.http_status == 422
+
+
 @pytest.mark.anyio
 @pytest.mark.parametrize('amounts',[[],[{'plan_id':1,'amount':'50'}]])
 async def test_manual_intent_survives_every_sync_and_rebalance(case,amounts):
@@ -208,15 +405,15 @@ async def test_manual_intent_survives_every_sync_and_rebalance(case,amounts):
 @pytest.mark.anyio
 async def test_moved_receipt_overdue_refresh_and_details(case):
     raw,s,q,v=case;p=receipt(raw);await allocate(raw,s,p)
-    await change(s,p,[{'plan_id':2,'amount':'200'}])
-    assert await svc.confirmed_amount(s,1)==0 and await svc.confirmed_amount(s,2)==200
+    await change(s,p,[{'plan_id':2,'amount':'100'}])
+    assert await svc.confirmed_amount(s,1)==0 and await svc.confirmed_amount(s,2)==100
     risk=await insights.receivable_risk(s,USER,order_id=1)
     assert [x['plan_id'] for x in risk['overdue']]==[1]
     raw.get(ReceivablePlan,1).status='pending';raw.flush()
     assert await svc.refresh_overdue_plans(s)==1
     assert raw.get(ReceivablePlan,1).status=='overdue'
     details=(await router.plan_payments(2,USER,s))['data']
-    assert len(details)==1 and details[0]['received_amount']==200 and details[0]['plan_allocated_amount']==200
+    assert len(details)==1 and details[0]['received_amount']==200 and details[0]['plan_allocated_amount']==100
     assert (await rules_engine.build_context(s,quote=q,version=v,items=[]))['customer_has_overdue']
 
 
@@ -254,7 +451,7 @@ async def test_delete_allocated_target_refused_and_empty_plan_allowed(case):
     raw,s,q,v=case;p=receipt(raw);await allocate(raw,s,p)
     with pytest.raises(AppError) as err: await router.delete_receivable(2,REQ,USER,s)
     assert err.value.http_status==422
-    await change(s,p,[{'plan_id':1,'amount':'200'}])
+    await change(s,p,[{'plan_id':1,'amount':'100'}])
     assert (await router.delete_receivable(2,REQ,USER,s))['code']==0
     assert raw.get(ReceivablePlan,2) is None
 
@@ -316,7 +513,10 @@ async def test_maximum_amount_round_trip_is_exact(case):
     # SQLite stores Numeric as binary float; test edits/JSON/SQL Decimal at a representable sum instead.
     # Real Numeric(16,2) persistence and full large-value roundtrip are guarded by the PostgreSQL suite.
     assert PaymentAllocationUpdate(allocations=[{'plan_id':1,'amount':str(maximum)}],reason='金额边界').allocations[0].amount==maximum
-    amount=D('100.01');p.received_amount=amount;raw.flush()
+    amount=D('100.01')
+    p.received_amount=amount
+    raw.get(ReceivablePlan,1).amount=amount
+    raw.flush()
     await change(s,p,[{'plan_id':1,'amount':'100.01'}])
     item=await svc.serialize_payment(s,p)
     assert item['received_amount_exact']=='100.01'

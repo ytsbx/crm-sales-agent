@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock
 import httpx
 import pytest
 from fastapi import FastAPI
+from pydantic import ValidationError
 
 from app.core.jsonio import DecimalJSONResponse
 from starlette.requests import Request
@@ -25,6 +26,8 @@ from app.modules.order.model import (
 )
 from app.modules.order.schema import OrderCreate, OrderStatusChange, ShipmentBatchShip
 from app.modules.product.model import Product, Sku
+from app.modules.payment.router import preview_receivables
+from app.modules.payment.schema import ReceivableGenerate
 from conftest import SyncSessionAsAsync, make_user
 
 
@@ -89,19 +92,68 @@ async def test_erp_status_sync_requires_order_management_in_scope(manual_order_d
 
 
 @pytest.mark.anyio
-async def test_manual_order_replays_same_request_and_keeps_legacy_create(manual_order_db):
+async def test_order_search_matches_customer_or_number_before_pagination(manual_order_db):
+    raw, session, _ = manual_order_db
+    raw.add_all([
+        Customer(id=2, name="天津渤化包装制品有限公司", short_name="渤化"),
+        Customer(id=3, name="其他客户"),
+        SalesOrder(id=11, order_no="SO-TEST-001", customer_id=2, owner_id=101),
+        SalesOrder(id=12, order_no="SO-TEST-002", customer_id=2, owner_id=101, status="shipped"),
+        SalesOrder(id=13, order_no="SO-TEST-003", customer_id=2, owner_id=102),
+        SalesOrder(id=14, order_no="SO-TEST-004", customer_id=3, owner_id=101),
+    ])
+    raw.commit()
+    user = make_user(101, permissions={"order:view"})
+
+    async def search(keyword, *, status=None, page=1):
+        response = await router.list_orders(
+            keyword=keyword, status=status, page=page, page_size=1, user=user, session=session,
+        )
+        result = response["data"]
+        return [order["id"] for order in result["items"]], result["total"]
+
+    assert await search("  包装制品  ") == ([12], 2)
+    assert await search("渤化", page=2) == ([11], 2)
+    assert await search("渤化", status="shipped") == ([12], 1)
+    assert await search("so-test-004") == ([14], 1)
+    assert await search("不存在的客户") == ([], 0)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("freight", [None, "17.50"])
+async def test_manual_order_replays_same_request_and_keeps_legacy_create(manual_order_db, freight):
     raw, session, followup = manual_order_db
     user = make_user(101, permissions={"order:assign"})
     request = Request({"type": "http", "headers": [(b"x-request-key", b"manual-1")]})
-    payload = OrderCreate(customer_id=1, items=[{"sku_id": 1, "quantity": 2, "unit_price": "1.25"}])
+    payload = OrderCreate(
+        customer_id=1, items=[{"sku_id": 1, "quantity": 2, "unit_price": "1.25"}],
+        **({"customer_freight_amount": freight} if freight else {}),
+    )
     first = await router.create_order(payload, request, user, session)
-    retry = await router.create_order(payload.model_copy(update={"request_key": "manual-1"}), request, user, session)
+    retry = await router.create_order(payload.model_copy(update={
+        "request_key": "manual-1",
+        "customer_freight_amount": Decimal("17.5" if freight else "0.00"),
+    }), request, user, session)
     assert retry["data"] == first["data"]
     assert raw.query(SalesOrder).count() == raw.query(SalesOrderItem).count() == 1
     assert raw.query(AuditLog).count() == followup.await_count == 1
+    order = raw.get(SalesOrder, first["data"]["order_id"])
+    amount = Decimal(freight or "0")
+    assert order.goods_amount == Decimal("2.50")
+    assert order.logistics_amount == amount
+    assert order.total_amount == first["data"]["total_amount"] == Decimal("2.50") + amount
+    assert order.freight_payer == ("customer" if freight else None)
+    assert raw.query(SalesOrderItem).one().amount == Decimal("2.50")
+    assert Decimal(raw.query(AuditLog).one().after_data["logistics_amount_exact"]) == amount
+    preview = await preview_receivables(order.id, ReceivableGenerate(
+        ratios=["0.3", "0.7"], first_due_date=datetime.now(UTC).date(),
+    ), user, session)
+    assert sum(Decimal(str(part)) for part in preview["data"]["amounts"]) == order.total_amount
 
     with pytest.raises(AppError, match="内容不一致"):
-        await router.create_order(payload.model_copy(update={"remark": "另一个请求"}), request, user, session)
+        await router.create_order(
+            payload.model_copy(update={"customer_freight_amount": Decimal("18.00")}), request, user, session,
+        )
     await session.rollback()
     assert raw.query(SalesOrder).count() == 1
 
@@ -116,6 +168,21 @@ async def test_manual_order_replays_same_request_and_keeps_legacy_create(manual_
         await router.create_order(payload, request, user, session)
     assert denied.value.http_status == 403
     assert raw.query(SalesOrder).count() == 2
+
+
+@pytest.mark.anyio
+async def test_manual_order_checks_freight_precision_and_total_limit(manual_order_db):
+    raw, session, _ = manual_order_db
+    items = [{"sku_id": 1, "quantity": 1, "unit_price": "1.00"}]
+    for invalid in ("-1", "0.001", "100000000000000.00"):
+        with pytest.raises(ValidationError, match="customer_freight_amount"):
+            OrderCreate(customer_id=1, items=items, customer_freight_amount=invalid)
+
+    payload = OrderCreate(customer_id=1, items=items, customer_freight_amount="99999999999999.99")
+    request = Request({"type": "http", "headers": []})
+    with pytest.raises(AppError, match="订单总额"):
+        await router.create_order(payload, request, make_user(101, permissions={"order:assign"}), session)
+    assert raw.query(SalesOrder).count() == 0
 
 
 @pytest.mark.anyio
@@ -216,7 +283,7 @@ async def test_ship_batch_requires_complete_actuals_when_items_are_supplied(manu
         assert raw.query(AuditLog).count() == 0
         mark_milestone.assert_not_awaited()
         followup.assert_not_awaited()
-        payload = ShipmentBatchShip(items=[
+        payload = ShipmentBatchShip(company_freight_amount="80.13", items=[
             {"order_item_id": 1, "shipped_qty": 3}, {"order_item_id": 2, "shipped_qty": 0},
         ])
         expected = [3, 0]
@@ -228,6 +295,75 @@ async def test_ship_batch_requires_complete_actuals_when_items_are_supplied(manu
     assert batch.status == "shipped"
     assert [line.shipped_qty for line in lines] == expected
     assert Decimal(response["data"]["summary"]["remaining_exact"]) == 10 - sum(expected)
-    assert raw.query(AuditLog).count() == 1
+    log = raw.query(AuditLog).one()
+    shipment = (await service.order_shipments(session, order))["batches"][0]
+    expected_freight = None if items is None else "80.13"
+    assert shipment["company_freight_amount"] == log.after_data.get("company_freight_amount") == expected_freight
     mark_milestone.assert_awaited_once()
     followup.assert_awaited_once()
+
+
+@pytest.mark.anyio
+async def test_record_freight_only_once_on_visible_shipped_batch(manual_order_db):
+    raw, session, _ = manual_order_db
+    now = datetime.now(UTC)
+    order = SalesOrder(id=1, order_no="SO-FREIGHT", customer_id=1, owner_id=101, status="completed")
+    raw.add_all([
+        order,
+        SalesOrder(id=2, order_no="SO-OTHER", customer_id=1, owner_id=102),
+        OrderShipmentBatch(id=1, order_id=1, batch_no=1, status="shipped", actual_ship_date=now.date(), created_at=now),
+        OrderShipmentBatch(id=2, order_id=1, batch_no=2, status="planned", created_at=now),
+        OrderShipmentBatch(id=3, order_id=1, batch_no=3, status="shipped", actual_ship_date=now.date(), created_at=now),
+        OrderShipmentBatch(id=4, order_id=2, batch_no=1, status="shipped", actual_ship_date=now.date(), created_at=now),
+    ])
+    raw.commit()
+
+    actor = make_user(101, permissions={"order:view"})
+    app = FastAPI(default_response_class=DecimalJSONResponse)
+    register_exception_handlers(app)
+    app.include_router(router.router)
+    app.dependency_overrides[get_current_user] = lambda: actor
+    app.dependency_overrides[get_db] = lambda: session
+    path = "/orders/1/shipments/1/freight"
+    body = {"company_freight_amount": "80.13"}
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        assert (await client.patch(path, json=body)).status_code == 403
+        actor.permissions.add("order:manage")
+        assert (await client.patch("/orders/2/shipments/4/freight", json=body)).status_code == 403
+        assert (await client.patch("/orders/1/shipments/4/freight", json=body)).status_code == 404
+        assert (await client.patch("/orders/1/shipments/2/freight", json=body)).status_code == 422
+        for invalid in (None, "-1", "1.001"):
+            assert (await client.patch(path, json={"company_freight_amount": invalid})).status_code == 400
+
+        assert (await client.patch(path, json={**body, "customer_freight_amount": "1"})).status_code == 400
+        for _ in range(2):
+            saved = await client.patch(path, json=body)
+            assert saved.status_code == 200
+            assert saved.json()["data"] == body
+        assert (await client.patch(path, json={"company_freight_amount": "81"})).status_code == 409
+        assert (await client.patch(path, json={"customer_freight_amount": "80.13"})).status_code == 409
+        assert order.freight_payer == "company"
+        next_batch = "/orders/1/shipments/3/freight"
+        assert (await client.patch(next_batch, json={"customer_freight_amount": "12.50"})).status_code == 422
+        for _ in range(2):
+            saved = await client.patch(next_batch, json={"company_freight_amount": "12.50"})
+            assert saved.status_code == 200
+            assert saved.json()["data"] == {"company_freight_amount": "12.50"}
+
+        overview = await client.get("/orders/1/shipments")
+        assert overview.status_code == 200
+        by_id = {row["id"]: row for row in overview.json()["data"]["batches"]}
+        assert by_id[1]["company_freight_amount"] == "80.13"
+        assert by_id[2]["company_freight_amount"] is None
+        assert by_id[3]["company_freight_amount"] == "12.50"
+        assert by_id[3]["customer_freight_amount"] is None
+
+    logs = raw.query(AuditLog).filter_by(action="record_shipment_freight").order_by(AuditLog.id).all()
+    assert len(logs) == 2
+    assert logs[0].after_data["company_freight_amount"] == "80.13"
+    assert logs[1].after_data["company_freight_amount"] == "12.50"
+    assert "customer_freight_amount" not in logs[1].after_data
+    assert logs[0].before_data["company_freight_amount"] is None
+    assert raw.get(SalesOrder, 1).status == "completed"
+    assert raw.get(OrderShipmentBatch, 1).actual_ship_date == now.date()

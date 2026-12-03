@@ -1,15 +1,16 @@
+import { useAgentOlderMessages } from '../../shared/hooks/useAgentOlderMessages'
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query'
 import { Button, Card, Modal, Popconfirm, Tag, Toast, Tooltip } from '@douyinfe/semi-ui'
 
 import {
+  clearAgentSessions,
   confirmAgentAction,
   createAgentSession,
   deleteAgentSession,
   getAgentSession,
   getAgentTurnStatus,
-  getAgentOlderMessages,
   listAgentSessions,
   listAgentTools,
   rejectAgentAction,
@@ -24,8 +25,10 @@ import type { TagTone } from '../../shared/types'
 import SectionCard from '../../shared/components/SectionCard'
 import MarkdownMessage from '../../shared/components/MarkdownMessage'
 import { getCustomer } from '../../shared/api/customer'
+import { refreshAgentActionQueries } from '../../shared/agent-action-refresh'
 import { newRequestKey } from '../../shared/api/requestKey'
 import { useAuthStore } from '../../shared/store/auth'
+import { useCopilotStore } from '../../shared/store/copilot'
 
 type TurnAttempt = { requestKey: string; content: string }
 
@@ -54,6 +57,8 @@ export default function AgentPage() {
   const sessionId = selectedSession?.id ?? null
   const [input, setInput] = useState('')
   const [toolsOpen, setToolsOpen] = useState(false)
+  const [clearVisible, setClearVisible] = useState(false)
+  const clearingRef = useRef(false)
   const [lastTools, setLastTools] = useState<AgentToolCall[]>([])
   const bottomRef = useRef<HTMLDivElement>(null)
 
@@ -123,47 +128,8 @@ export default function AgentPage() {
     queryFn: () => getAgentSession(sessionId!),
     enabled: Boolean(sessionId),
   })
-  // 单会话默认只给最新 200 条；更早的按消息 id 游标往「上」补。
-  // 加载时保持当前阅读位置，不要把视口拉回顶部/底部。
-  const [olderMessages, setOlderMessages] = useState<AgentMessageRow[]>([])
-  const [olderHasMore, setOlderHasMore] = useState(false)
-  const [olderLoading, setOlderLoading] = useState(false)
-  const [olderError, setOlderError] = useState<string | null>(null)
-  const chatScrollRef = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    setOlderMessages([])
-    setOlderHasMore(false)
-    setOlderError(null)
-  }, [sessionId])
-  useEffect(() => {
-    if (olderMessages.length === 0 && detailQuery.data?.session.id === sessionId) {
-      setOlderHasMore(Boolean(detailQuery.data.messages_has_more))
-    }
-  }, [detailQuery.data, olderMessages.length, sessionId])
-  const loadOlderMessages = async () => {
-    if (!sessionId || olderLoading) return
-    const oldest = olderMessages[0] ?? detailQuery.data?.messages?.[0]
-    if (!oldest) return
-    const scroller = chatScrollRef.current
-    const distanceFromBottom = scroller ? scroller.scrollHeight - scroller.scrollTop : 0
-    setOlderLoading(true)
-    setOlderError(null)
-    try {
-      const page = await getAgentOlderMessages(sessionId, { before_id: oldest.id, limit: 100 })
-      setOlderMessages((current) => {
-        const known = new Set(current.map((message) => message.id))
-        return [...page.items.filter((message) => !known.has(message.id)), ...current]
-      })
-      setOlderHasMore(page.has_more)
-      requestAnimationFrame(() => requestAnimationFrame(() => {
-        if (scroller) scroller.scrollTop = scroller.scrollHeight - distanceFromBottom
-      }))
-    } catch (error) {
-      setOlderError(error instanceof Error ? error.message : '加载失败')
-    } finally {
-      setOlderLoading(false)
-    }
-  }
+  const { scrollRef: chatScrollRef, olderMessages, olderHasMore, olderLoading, olderError, loadOlderMessages } =
+    useAgentOlderMessages(userId, sessionId, detailQuery.data?.messages[0]?.id, Boolean(detailQuery.data?.messages_has_more))
   const activeSession = detailQuery.data?.session ?? selectedSession
   const contextType = activeSession ? activeSession.context_type : entry.type
   const contextId = activeSession ? activeSession.context_id : entry.id
@@ -252,7 +218,7 @@ export default function AgentPage() {
 
   const handleSend = (text: string) => {
     const content = text.trim()
-    if (!content || busyRef.current || changingEntry || attempt) return
+    if (!content || busyRef.current || clearingRef.current || changingEntry || attempt) return
     setInput('')
     if (!sessionId) {
       busyRef.current = true
@@ -282,14 +248,7 @@ export default function AgentPage() {
     onSuccess: ({ action }) => {
       Toast.success('动作已执行')
       void queryClient.invalidateQueries({ queryKey: ['agent-session', sessionId] })
-      void queryClient.invalidateQueries({ queryKey: ['customers'] })
-      void queryClient.invalidateQueries({ queryKey: ['tasks'] })
-      void queryClient.invalidateQueries({ queryKey: ['followups'] })
-      if (['create_quote_draft', 'create_quote_version'].includes(action?.tool_name)) {
-        const keys = ['quotes', 'quote-versions', 'quote-version', 'quote-version-comparison',
-          'customer-quotes', 'opportunity-quote-count', 'opportunity', 'opportunities', 'timeline']
-        for (const key of keys) void queryClient.invalidateQueries({ queryKey: [key] })
-      }
+      refreshAgentActionQueries(queryClient, action?.tool_name)
     },
     onError: (error: Error) => Toast.error(error.message),
   })
@@ -303,22 +262,66 @@ export default function AgentPage() {
     onError: (error: Error) => Toast.error(error.message),
   })
 
+  const forgetSessions = (ids: number[]) => {
+    const deleted = new Set(ids)
+    useCopilotStore.getState().discardSessions(ids)
+    try {
+      const prefix = `crm-copilot-turn:${userId}:`
+      for (const id of ids) sessionStorage.removeItem(attemptKey(id))
+      for (const key of Object.keys(sessionStorage)) {
+        if (!key.startsWith(prefix)) continue
+        try {
+          const turn = JSON.parse(sessionStorage.getItem(key) ?? 'null')
+          if (deleted.has(turn?.sessionId)) sessionStorage.removeItem(key)
+        } catch {
+          sessionStorage.removeItem(key)
+        }
+      }
+    } catch {
+      // Storage may be unavailable; in-memory session access is already cleared.
+    }
+    setAttempts((current) => {
+      const remaining = { ...current }
+      for (const id of ids) remaining[attemptKey(id)] = null
+      return remaining
+    })
+    if (sessionId && deleted.has(sessionId)) {
+      setSelectedSession(null)
+      setInput('')
+      setLastTools([])
+    }
+    queryClient.setQueryData<InfiniteData<AgentSessionRow[]>>(
+      ['agent-sessions'],
+      (previous) => previous && { ...previous, pages: previous.pages.map((page) => page.filter((item) => !deleted.has(item.id))) },
+    )
+    queryClient.removeQueries({
+      predicate: ({ queryKey }) =>
+        (queryKey[0] === 'agent-session' || queryKey[0] === 'agent-turn') && deleted.has(Number(queryKey[1])),
+    })
+    void queryClient.invalidateQueries({ queryKey: ['agent-sessions'] })
+  }
+
   const deleteMutation = useMutation({
     mutationFn: (id: number) => {
       if (id === sessionId && busyRef.current) throw new Error('等这轮回复结束后再删除会话')
       return deleteAgentSession(id)
     },
-    onSuccess: (_data, deletedId) => {
-      saveAttempt(deletedId, null)
-      if (sessionId === deletedId) {
-        setSelectedSession(null)
-        setInput('')
-        setLastTools([])
-      }
-      queryClient.removeQueries({ queryKey: ['agent-session', deletedId] })
-      void queryClient.invalidateQueries({ queryKey: ['agent-sessions'] })
+    onSuccess: (_data, deletedId) => forgetSessions([deletedId]),
+    onError: (error: Error) => Toast.error(error.message),
+  })
+
+  const clearMutation = useMutation({
+    mutationFn: clearAgentSessions,
+    onSuccess: ({ deleted_ids }) => {
+      forgetSessions(deleted_ids)
+      setSelectedSession(null)
+      setInput('')
+      setLastTools([])
+      setClearVisible(false)
+      Toast.success('会话已清空')
     },
     onError: (error: Error) => Toast.error(error.message),
+    onSettled: () => { clearingRef.current = false },
   })
 
   const messages = (() => {
@@ -402,27 +405,56 @@ export default function AgentPage() {
             换成浅色描边按钮：位置不变、还能点，但不再当色块用。 */}
         {/* 通栏按钮在这栏里像一根长条，跟下面的会话列表分不出主次 ——
             收成靠左的小按钮，位置不变、一眼能点。 */}
-        <Button
-          size="small"
-          theme="outline"
-          type="primary"
-          style={{ marginBottom: 12, flexShrink: 0, alignSelf: 'flex-start' }}
-          disabled={streaming || changingEntry || Boolean(attempt)}
-          onClick={() => {
-            if (busyRef.current) return
-            setSelectedSession(null)
-            setInput('')
-            setLastTools([])
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginBottom: 12 }}>
+          <Button
+            size="small"
+            theme="outline"
+            type="primary"
+            disabled={streaming || changingEntry || Boolean(attempt) || clearMutation.isPending}
+            onClick={() => {
+              if (busyRef.current) return
+              setSelectedSession(null)
+              setInput('')
+              setLastTools([])
+            }}
+          >
+            新对话
+          </Button>
+          {sessions.length > 0 && (
+            <Button
+              size="small" theme="borderless" type="tertiary"
+              disabled={streaming || clearMutation.isPending || deleteMutation.isPending}
+              onClick={() => setClearVisible(true)}
+            >
+              清空会话
+            </Button>
+          )}
+        </div>
+        <Modal
+          title="清空所有 AI 会话？"
+          visible={clearVisible}
+          okText="确认清空"
+          okButtonProps={{ type: 'danger' }}
+          confirmLoading={clearMutation.isPending}
+          closable={!clearMutation.isPending}
+          maskClosable={false}
+          cancelButtonProps={{ disabled: clearMutation.isPending }}
+          onCancel={() => { if (!clearingRef.current) setClearVisible(false) }}
+          onOk={() => {
+            if (busyRef.current || clearingRef.current) return
+            clearingRef.current = true
+            clearMutation.mutate()
           }}
         >
-          新对话
-        </Button>
+          将删除你账号下的全部 AI 会话、消息和待确认操作，包括尚未加载的会话。已执行的业务操作照常保留。清空后无法恢复。
+        </Modal>
         {/* 会话列表自己滚，把卡片中间那块空间占住；列表短的时候也不至于空一片。 */}
         <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', marginBottom: 4 }}>
         {(sessions ?? []).map((item) => (
           <div
             key={item.id}
             onClick={() => {
+              if (clearingRef.current) return
               if (busyRef.current || changingEntry) {
                 Toast.warning('正在回复中，等这轮结束再切换会话')
                 return
@@ -739,7 +771,7 @@ export default function AgentPage() {
           ) : <Button type="primary"
             className="agent-send"
             loading={streaming}
-            disabled={!input.trim() || changingEntry || Boolean(attempt)}
+            disabled={!input.trim() || changingEntry || Boolean(attempt) || clearMutation.isPending}
             onClick={() => handleSend(input)}
           >
             {streaming ? '回复中…' : '发送'}

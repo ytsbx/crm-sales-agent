@@ -71,14 +71,14 @@ async def active_template(user):
     identity, code = service._template_config()
     applicant = client.applicant_identity(user)
     if not applicant:
-        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "请联系管理员为当前账号绑定同序人员", 422)
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "请联系管理员为当前账号绑定天初人员", 422)
     try:
         templates = await client.list_templates(applicant)
     except (client.OaError, client.OaNotConfigured, client.OaUnknownOutcome) as exc:
-        raise AppError(ErrorCode.EXTERNAL_ERROR, '同序合同表单暂时无法读取，请稍后重试', 502) from exc
+        raise AppError(ErrorCode.EXTERNAL_ERROR, '天初合同表单暂时无法读取，请稍后重试', 502) from exc
     matches = [t for t in templates if (t['id'] == identity if identity else t['code'] == code)]
     if not matches:
-        raise AppError(ErrorCode.NOT_FOUND, '同序合同模板不存在或无发起权限', 422)
+        raise AppError(ErrorCode.NOT_FOUND, '天初合同模板不存在或无发起权限', 422)
     return max(matches, key=lambda t: t['version'])
 
 
@@ -96,7 +96,7 @@ async def submission_form(session, actor, doc):
     from app.modules.oa.inquiry import _department_name
     user = await session.get(User, actor.id)
     template = await active_template(user)
-    # 归属部门以同序为准：同序里每位申请人都有完整部门，CRM 的部门表可能没有对应项。
+    # 归属部门以天初为准：天初里每位申请人都有完整部门，CRM 的部门表可能没有对应项。
     identity = template.get('applicant') or {}
     department = identity.get('department_name') or await _department_name(session, user)
     filled = doc.filled_data or {}

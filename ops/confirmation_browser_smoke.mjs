@@ -42,18 +42,35 @@ const wecomBindings=[]
 const recycleRequests=[]
 const quoteWithdrawals=[]
 let checkPendingFreight = false
+let failQuoteSendLogs = false
 const pendingFreightCharges = []
 const quoteDeletions=[]
 let rejectQuoteDeletion=false
 let quoteCostProblems=[]
 let costDraft=false
+let quoteWorkflow=null
+let confirmedQuotes=0
+let acceptedQuotes=0
 let quoteItems=[]
 const quoteItemSaves=[]
 let exactQuote=false
+const copilotTurnKeys=[]
+let copilotRecovered=false
+let clearedAgentSessions=0
+let oldAgentHistoryRequests=0
+let oldAgentHistoryResponses=0
+const orderRiskRequests=[]
+let delayedOrderRiskSent=false
+let failOpportunityAnalysis=true
+let failCustomerFollowup=true
 let quoteAlreadyConverted=false
 const quoteConvertAttempts=[]
 let failReceivables=false
 let financialRows=false
+let paymentConfirmationFixture=null
+let paymentRecoveryScenario=null
+let paymentConfirmWrites=0
+let paymentStatusReads=0
 let financialPlansEmpty=false
 const financialPayments=[]
 const exactOrder={id:991,order_no:'EXACT-MONEY-991',customer_id:9,currency:'CNY',total_amount:99999999999999.98,total_amount_exact:'99999999999999.99',received_amount:99999999999999.98,received_amount_exact:'99999999999999.98',unreceived_amount:0.01,unreceived_amount_exact:'0.01',status:'pending',status_label:'待生产'}
@@ -66,7 +83,7 @@ const apiRequests=[]
 const customerOwnerWrites=[]
 const ownerRequests=[]
 const ownerUsers=Array.from({length:201},(_,i)=>({id:111+i,name:i===0?'在职员工甲':i===1?'在职员工乙':i===200?'末页在职员工':`分页员工${i}`,username:i===200?'last.owner':`owner${i}`,status:'active'}))
-const quoteVersion=id=>({id,quote_id:121,version_no:id===131?2:1,subtotal_amount:100,charge_amount:0,discount_amount:0,total_amount:100,logistics_amount:0,other_charge_amount:0,pricing_basis:'actual_pass_through',approval_status:costDraft?'not_submitted':'pending',approval_required:true,created_at:new Date().toISOString(),...(exactQuote?{total_amount:99999999999999.98,total_amount_exact:'99999999999999.99',approval_status:'approved',accepted_at:new Date().toISOString(),sent_at:new Date().toISOString()}:{} )})
+const quoteVersion=id=>({id,quote_id:121,version_no:id===131?2:1,subtotal_amount:100,charge_amount:0,discount_amount:0,total_amount:100,logistics_amount:0,other_charge_amount:0,pricing_basis:'actual_pass_through',approval_status:quoteWorkflow ? (quoteWorkflow==='draft'?'not_submitted':'approved') : costDraft?'not_submitted':'pending',...(quoteWorkflow==='sent'||quoteWorkflow==='accepted'?{sent_at:new Date().toISOString()}:{}),...(quoteWorkflow==='accepted'?{accepted_at:new Date().toISOString()}:{}),approval_required:!quoteWorkflow,created_at:new Date().toISOString(),...(exactQuote?{total_amount:99999999999999.98,total_amount_exact:'99999999999999.99',approval_status:'approved',accepted_at:new Date().toISOString(),sent_at:new Date().toISOString()}:{} )})
 const recycleRecord=(id,name,extra={})=>({id,name,status_label:'已删除',deleted_by_pending:true,deleted_at:new Date().toISOString(),...extra})
 const wecomContact={id:92,external_userid:'isolated-contact',name:'隔离企微联系人',corp_name:'隔离公司',normalize_status:'pending',normalize_status_label:'待确认',followers:[]}
 const sampleStatuses={61:'pending',62:'pending',63:'rejected',64:'approved',65:'shipped',66:'shipped',67:'rejected'}
@@ -92,6 +109,7 @@ const sampleOaFixture=id=>({
 })
 const publicCustomer={id:9,name:'领取确认测试客户',pool_status:'public',status:'active',tags:[],owner_id:null}
 let analyticsExact=false
+const freightReportRequests=[]
 const analyticsTargetWrites=[]
 let rejectStaleTarget=false
 const analyticsFixture=JSON.parse(readFileSync(new URL('./fixtures/analytics-whole-yuan.json',import.meta.url),'utf8'))
@@ -100,6 +118,8 @@ const shipmentBodies=[];const savedShipments=new Map();let firstShipmentFail=tru
 const draftPrecisionBodies=[]
 let draftPrecision={id:993,customer_id:2,status:'draft',revision:1,currency:'CNY',source_context:{type:'inquiry',id:1,no:'ISO-DRAFT-PRECISION',version:1},items:[{id:501,source_item_id:1,name:'隔离草稿精确明细',quantity:9999999999999.998,quantity_exact:'9999999999999.999',unit_price:0.0001,unit_price_exact:'0.0001',source_snapshot:{source_item_id:1,original_quantity:'9999999999999.999',specification:null,remark:null},specification:null,remark:null}],remark:null,delivery_date:null,payment_terms:null}
 const sourceCreateBodies={order:[],sample:[]}
+let recoverSourceCreate=false
+const sourceSaved=new Map()
 const sourcePrecision={source:{type:'quote_version',id:121,quote_id:121,no:'ISO-SOURCE-PRECISION',version:1,is_historical:false},customer_id:2,customer_name:'隔离来源客户',currency:'CNY',items:[{source_item_id:23,name:'隔离来源精确明细',original_quantity:'9999999999999.999',unit_price:'0.0001',specification:null,remark:null}]}
 const server=createServer(async (req,res)=>{
   const url=new URL(req.url,'http://localhost')
@@ -109,8 +129,21 @@ const server=createServer(async (req,res)=>{
   }
   if((path==='/api/v1/order-drafts'||path==='/api/v1/samples/from-source')&&req.method==='POST') {
     const mode=path.endsWith('from-source')?'sample':'order'
-    let raw='';for await(const chunk of req)raw+=chunk;sourceCreateBodies[mode].push(JSON.parse(raw))
-    res.writeHead(500,{'Content-Type':'application/json'});res.end(JSON.stringify({code:50001,message:'隔离模拟来源创建失败',data:null}));return
+    let raw='';for await(const chunk of req)raw+=chunk
+    const body=JSON.parse(raw)
+    sourceCreateBodies[mode].push(body)
+    if(recoverSourceCreate) {
+      const key=mode+':'+body.request_key
+      if(sourceSaved.has(key)) {
+        assert.deepEqual(body,sourceSaved.get(key))
+        res.writeHead(200,{'Content-Type':'application/json'})
+        res.end(JSON.stringify({code:0,message:'已返回原记录',data:{id:993}}));return
+      }
+      sourceSaved.set(key,body)
+      res.writeHead(504,{'Content-Type':'application/json'})
+      res.end(JSON.stringify({code:50001,message:'隔离模拟保存后回执超时',data:null}));return
+    }
+    res.writeHead(400,{'Content-Type':'application/json'});res.end(JSON.stringify({code:40001,message:'隔离模拟来源表单校验失败',data:null}));return
   }
   if(path==='/api/v1/order-drafts/993') {
     if(req.method==='PATCH') {
@@ -181,6 +214,35 @@ const server=createServer(async (req,res)=>{
     else if(path==='/api/v1/orders/994/shipments') data={items:[],batches:[],summary:{ordered:1000,planned:0,shipped:0,remaining:1000,all_shipped:false,ordered_exact:'1000.000',planned_exact:'0.000',shipped_exact:'0.000',remaining_exact:'1000.000',unplanned_exact:'1000.000'}}
     else if(path==='/api/v1/orders/994') data={...exactOrder,id:994,order_no:'FOUR-DECIMAL-994',total_amount:33333.3,total_amount_exact:'33333.30',received_amount:0,received_amount_exact:'0.00',unreceived_amount:33333.3,unreceived_amount_exact:'33333.30'}
     else if(path==='/api/v1/orders/994/items') data=[{id:995,order_id:994,sku_id:1,sku_code:'FOUR-DECIMAL-ITEM',quantity:1000,unit_price:33.3333,unit_price_exact:'33.3333',amount:33333.3,amount_exact:'33333.30'}]
+    else if(path==='/api/v1/payments/993/confirm' && req.method==='POST' && paymentRecoveryScenario) {
+      paymentConfirmWrites++
+      if(paymentRecoveryScenario!=='pending' || paymentConfirmWrites>1) {
+        exactPayment.status='confirmed';exactPayment.status_label='已确认'
+      }
+      if(paymentConfirmWrites===1) {
+        res.writeHead(504,{'Content-Type':'application/json'})
+        res.end(JSON.stringify({code:50001,message:'隔离模拟网关超时',data:null}));return
+      }
+      data=exactPayment
+    }
+    else if(path==='/api/v1/payments/993' && paymentRecoveryScenario) {
+      paymentStatusReads++
+      if(paymentRecoveryScenario==='read-fails' && paymentStatusReads===1) {
+        res.writeHead(503,{'Content-Type':'application/json'})
+        res.end(JSON.stringify({code:50001,message:'隔离模拟暂不能读取回款',data:null}));return
+      }
+      data=exactPayment
+    }
+    else if(path==='/api/v1/payments/993/confirm-preview' && paymentConfirmationFixture) data=paymentConfirmationFixture
+    else if(path==='/api/v1/analytics/freight-details') {
+      const kind=url.searchParams.get('kind')
+      const date=url.searchParams.get('start')
+      freightReportRequests.push({kind,start:date,end:url.searchParams.get('end')})
+      const sample=kind.startsWith('sample_')
+      const amount=sample?'15.25':'85.00'
+      data={items:[{date,amount,currency:'CNY',document:sample?'寄样客户':'隔离运费订单',part:sample?'TRACK-15':null,href:sample?'/samples/91':'/orders/991'}],
+        total:1,page:1,page_size:20,totals:[{currency:'CNY',amount}]}
+    }
     else if(path==='/api/v1/orders/991/finance-summary') data=financeSummaryFixture
     else if(path==='/api/v1/orders/991') data=exactOrder
     else if(path==='/api/v1/orders/991/receivables') data=financialPlansEmpty?[]:[exactPlan]
@@ -238,11 +300,64 @@ const server=createServer(async (req,res)=>{
       data={items:[...rows,{id:406,title:'隔离本人案例',status:'pending_review',status_label:'待审核',author_id:1}],total:rows.length+1}
     }
     else if(path.endsWith('/opportunities/408')) data={id:408,name:'隔离推荐商机',status:'open',stage:'quote'}
+    else if(path.endsWith('/agent/opportunity-analysis') || path.endsWith('/agent/followup-suggestion')) {
+      const isOpportunity=path.endsWith('/opportunity-analysis')
+      await new Promise(resolve=>setTimeout(resolve,500))
+      if(isOpportunity ? failOpportunityAnalysis : failCustomerFollowup) {
+        res.writeHead(500,{'Content-Type':'application/json'})
+        res.end(JSON.stringify({code:50000,message:'隔离分析请求失败',data:null}));return
+      }
+      data={commentary:isOpportunity?'隔离商机分析结果':'隔离客户跟进结果'}
+    }
+    else if(path==='/api/v1/agent/risk-analysis') {
+      orderRiskRequests.push(body.order_id)
+      if(body.order_id===994) await new Promise(resolve=>setTimeout(resolve,2000))
+      data={commentary:`隔离回款分析 ${body.order_id}`}
+      if(body.order_id===994) delayedOrderRiskSent=true
+    }
+    else if(path==='/api/v1/agent/sessions' && req.method==='POST') data={id:946}
+    else if(path==='/api/v1/agent/sessions' && req.method==='DELETE') {
+      clearedAgentSessions++
+      data={deleted_ids:[946,948,949,950]}
+    }
+    else if(path==='/api/v1/agent/sessions') data=clearedAgentSessions?[]:[
+      {id:948,title:'隔离会话甲',context_type:null,context_id:null},
+      {id:949,title:'隔离会话乙',context_type:null,context_id:null},
+    ]
+    else if(path==='/api/v1/agent/sessions/948' || path==='/api/v1/agent/sessions/949') {
+      const id=Number(path.split('/').at(-1))
+      data={session:{id,title:id===948?'隔离会话甲':'隔离会话乙'},messages:[
+        {id:id*10,role:'assistant',content:id===948?'隔离甲最新消息':'隔离乙最新消息'},
+      ],actions:[],messages_has_more:id===948}
+    }
+    else if(path==='/api/v1/agent/sessions/948/messages/older' || path==='/api/v1/agent/sessions/946/messages/older') {
+      oldAgentHistoryRequests++
+      await new Promise(resolve=>setTimeout(resolve,1800))
+      data={items:[{id:1,role:'assistant',content:'隔离迟到旧消息'}],has_more:false}
+      oldAgentHistoryResponses++
+    }
+    else if(path==='/api/v1/agent/sessions/946') data={
+      session:{id:946},
+      messages:copilotRecovered?[{id:947,role:'assistant',content:'隔离侧栏恢复结果'}]:[],
+      actions:[], messages_has_more:copilotRecovered,
+    }
+    else if(path.startsWith('/api/v1/agent/sessions/946/turns/')) {
+      data={status:copilotRecovered?'done':'not_received'}
+    }
+    else if(path==='/api/v1/agent/sessions/946/messages/stream') {
+      copilotTurnKeys.push(body.request_key)
+      res.writeHead(200,{'Content-Type':'text/event-stream'})
+      if(copilotTurnKeys.length>1) copilotRecovered=true
+      res.end('event: start\ndata: {}\n\n')
+      return
+    }
+    else if(path.endsWith('/agent/customer-summary')) data={commentary:'隔离客户总结结果'}
     else if(path.endsWith('/agent/product-recommendation')) data={recommendations:[
       {name:'隔离多价格商品',last_unit_price:null,last_unit_price_min_exact:'8.0000',last_unit_price_max_exact:'10.0000'},
       {name:'隔离四位单价商品',last_unit_price:8.2345,last_unit_price_min_exact:'8.2345',last_unit_price_max_exact:'8.2345'},
     ]}
     else if(path.endsWith('/opportunities')) data={items:[],total:0}
+    else if(path.endsWith('/master-refresh-preview')) data={items:[],changed_count:0,refreshable:true}
     else if(path==='/api/v1/quotes') data={items:exactQuote?[{id:121,quote_no:'EXACT-QUOTE-121',current_version_no:2,current_version_amount:99999999999999.98,current_version_amount_exact:'99999999999999.99',currency:'CNY',status:'accepted',status_label:'已接受'}]:[],total:exactQuote?1:0}
     else if(path.endsWith('/quotes/121/version-comparison')) data={versions:exactQuote?[{version_id:131,version_no:2,approval_status:'approved',currency:'CNY',quantity:100,item_count:1,sku_count:1,amount_total:99999999999999.98,amount_total_exact:'99999999999999.99',cost_total:null,profit_total:null,margin:null,avg_price:null,charges:[]}]:[],diffs:exactQuote?[{from_version_no:1,to_version_no:2,amount_delta:0.01,amount_delta_exact:'0.01',profit_delta:0.01,profit_delta_exact:'0.01',margin_delta:0,changes:[{sku_id:null,field:'charge_amount',before:99999999999999.98,after:99999999999999.98,before_exact:'99999999999999.98',after_exact:'99999999999999.99'},{sku_id:1,field:'quoted_price',before:999999999999.9991,after:999999999999.9991,before_exact:'999999999999.9991',after_exact:'999999999999.9992'},{sku_id:1,field:'quantity',before:9999999999999.988,after:9999999999999.988,before_exact:'9999999999999.988',after_exact:'9999999999999.989'}]}]:[],latest_version_id:131}
     else if(path.endsWith('/quotes/121') && req.method==='DELETE') {
@@ -254,8 +369,25 @@ const server=createServer(async (req,res)=>{
       await new Promise(resolve=>setTimeout(resolve,700))
       data=null
     }
+    else if (/\/quote-versions\/(130|131)\/send-logs$/.test(path)) {
+      if (failQuoteSendLogs && path.endsWith('/130/send-logs')) {
+        res.writeHead(500,{'Content-Type':'application/json'})
+        res.end(JSON.stringify({code:50000,message:'隔离发送记录读取失败',data:null}));return
+      }
+      data=[]
+    }
     else if(path.endsWith('/quotes/121/versions')) data=[quoteVersion(131),quoteVersion(130)]
-    else if(/\/quote-versions\/(130|131)$/.test(path)) data={version:quoteVersion(Number(path.split('/').at(-1))),quote:{id:121,quote_no:'ISO-QUOTE-121',customer_id:9,customer_name:'隔离报价客户',status:exactQuote?'accepted':'pending',status_label:exactQuote?'已接受':'审批中',current_version_id:131},items:quoteItems,charges:checkPendingFreight ? pendingFreightCharges : [],freight_unconfirmed_reason:checkPendingFreight && pendingFreightCharges.length===0 ? '尚未填写运费' : null,approval:null,cost_problems:quoteCostProblems,...(quoteAlreadyConverted?{has_active_order:true,active_order:{id:994,order_no:'SO-ORIGINAL'}}:{})}
+    else if(/\/quote-versions\/(130|131)$/.test(path)) data={version:quoteVersion(Number(path.split('/').at(-1))),quote:{id:121,quote_no:'ISO-QUOTE-121',customer_id:9,customer_name:'隔离报价客户',status:quoteWorkflow ?? (exactQuote?'accepted':'pending'),status_label:quoteWorkflow ? ({draft:'草稿',approved:'已通过',sent:'已发送',accepted:'已接受'})[quoteWorkflow] : exactQuote?'已接受':'审批中',current_version_id:131},items:quoteItems,charges:checkPendingFreight ? pendingFreightCharges : [],freight_unconfirmed_reason:checkPendingFreight && pendingFreightCharges.length===0 ? '尚未填写运费' : null,approval:null,cost_problems:quoteCostProblems,...(quoteAlreadyConverted?{has_active_order:true,active_order:{id:994,order_no:'SO-ORIGINAL'}}:{})}
+    else if(path.endsWith('/quote-versions/131/submit-approval') && quoteWorkflow==='draft') {
+      confirmedQuotes++
+      quoteWorkflow='approved'
+      data={approval_required:false,approval_id:null,version:quoteVersion(131)}
+    }
+    else if(path.endsWith('/quote-versions/131/accept') && quoteWorkflow==='sent') {
+      acceptedQuotes++
+      quoteWorkflow='accepted'
+      data=quoteVersion(131)
+    }
     else if(path.endsWith('/quote-versions/131/charges') && req.method==='POST') {
       data={id:807,...body,is_logistics:true,logistics_confirmed_at:new Date().toISOString()}
       pendingFreightCharges.push(data)
@@ -392,8 +524,66 @@ try {
     const drawer=`Array.from(document.querySelectorAll('aside')).find(el=>el.innerText.includes('Sales Copilot'))`
     await waitFor(`${drawer}?.innerText.includes(${JSON.stringify(question)})`)
     assert.equal(await evaluate(`/宏远包装|ZX-6040-B/.test(${drawer}.innerText)`),false)
+    if(path==='/prices') {
+      const clickInDrawer = (label) => evaluate(`Array.from(${drawer}.querySelectorAll('button')).find(b=>b.innerText.trim()===${JSON.stringify(label)}).click()`)
+      await clickInDrawer(question)
+      await waitFor(`${drawer}?.innerText.includes('可用原编号重试')`)
+      assert.equal(copilotTurnKeys.length,1)
+      assert.ok(copilotTurnKeys[0])
+      await send('Page.reload',{})
+      await waitFor(`document.querySelector('.copilot-trigger')`)
+      await evaluate(`document.querySelector('.copilot-trigger').click()`)
+      await waitFor(`${drawer}?.innerText.includes('可用原编号重试')`)
+      assert.equal(copilotTurnKeys.length,1)
+      await clickInDrawer('重试')
+      await waitFor(`${drawer}?.innerText.includes('已找回这次回复') && ${drawer}.innerText.includes('隔离侧栏恢复结果')`)
+      assert.deepEqual(copilotTurnKeys,[copilotTurnKeys[0],copilotTurnKeys[0]])
+      await clickInDrawer('继续提问')
+      await waitFor(`!${drawer}.querySelector('input').disabled`)
+      console.log('BROWSER_COPILOT_REFRESH_RECOVERS_ORIGINAL_TURN=true')
+      await clickInDrawer('加载更早的消息')
+      for(let i=0;oldAgentHistoryRequests===0 && i<30;i++) await sleep(100)
+      assert.equal(oldAgentHistoryRequests,1)
+      await evaluate(`history.pushState(null,'','/customers/9');window.dispatchEvent(new PopStateEvent('popstate'))`)
+      await waitFor(`${drawer}?.innerText.includes('领取确认测试客户') || ${drawer}?.innerText.includes('这个客户的跟进情况怎么样？')`)
+      for(let i=0;oldAgentHistoryResponses===0 && i<40;i++) await sleep(100)
+      assert.equal(oldAgentHistoryResponses,1)
+      await sleep(150)
+      assert.equal(await evaluate(`${drawer}.innerText.includes('隔离迟到旧消息')`),false)
+      console.log('BROWSER_COPILOT_OLDER_MESSAGES_MATCH_CONTEXT=true')
+    }
   }
   console.log('BROWSER_AI_SUGGESTIONS_USE_GENERIC_OR_CURRENT_CUSTOMER_QUESTIONS=true')
+  await send('Page.navigate',{url:`http://127.0.0.1:${port}/agent`})
+  const openHistory = async (label) => {
+    const item=`Array.from(document.querySelectorAll('.agent-session-item > span:first-child, button')).find(b=>b.innerText.trim()===${JSON.stringify(label)})`
+    await waitFor(item)
+    await evaluate(`${item}.click()`)
+  }
+  await openHistory('隔离会话甲')
+  await waitFor(`document.body.innerText.includes('隔离甲最新消息')`)
+  await openHistory('加载更早的消息')
+  for(let i=0;oldAgentHistoryRequests<2 && i<30;i++) await sleep(100)
+  assert.equal(oldAgentHistoryRequests,2)
+  await openHistory('隔离会话乙')
+  await waitFor(`document.body.innerText.includes('隔离乙最新消息')`)
+  for(let i=0;oldAgentHistoryResponses<2 && i<40;i++) await sleep(100)
+  assert.equal(oldAgentHistoryResponses,2)
+  await sleep(150)
+  assert.equal(await evaluate(`document.body.innerText.includes('隔离迟到旧消息')`),false)
+  console.log('BROWSER_AGENT_OLDER_MESSAGES_MATCH_SESSION=true')
+  await openHistory('清空会话')
+  await waitFor(`document.querySelector('.semi-modal-content')?.innerText.includes('包括尚未加载的会话')`)
+  assert.equal(clearedAgentSessions,0)
+  await openHistory('取消')
+  await waitFor(`!document.querySelector('.semi-modal-content')`)
+  assert.equal(clearedAgentSessions,0)
+  await openHistory('清空会话')
+  await openHistory('确认清空')
+  await waitFor(`!document.querySelector('.agent-session-item') && !document.querySelector('.semi-modal-content')`)
+  assert.equal(clearedAgentSessions,1)
+  assert.equal(await evaluate(`document.body.innerText.includes('隔离乙最新消息')`),false)
+  console.log('BROWSER_AGENT_CLEAR_ALL_CONFIRMS_ONCE=true')
   {
     const navigate = (route) => send('Page.navigate', {url:`http://127.0.0.1:${port}/${route}`})
     const matchText = (selector, label) =>
@@ -486,6 +676,26 @@ try {
     await waitFor(`document.body.innerText.includes('8–10 元') && document.body.innerText.includes('¥8.2345')`)
     assert.ok(await evaluate(`!document.body.innerText.includes('未命名字段')`))
     console.log('BROWSER_PRODUCT_RECOMMENDATION_EXACT_RANGE=true')
+    const analyzeOpportunity=`Array.from(document.querySelectorAll('.card-sub-head')).find(el=>el.innerText.includes('商机分析')).querySelector('button')`
+    await evaluate(`${analyzeOpportunity}.click()`)
+    await waitFor(`document.body.innerText.includes('正在分析…')`)
+    assert.equal(await evaluate(`document.body.innerText.includes('隔离多价格商品')`),false)
+    await waitFor(`document.body.innerText.includes('加载失败，请再次点击按钮重试。')`)
+    failOpportunityAnalysis=false
+    await evaluate(`${analyzeOpportunity}.click()`)
+    await waitFor(`document.body.innerText.includes('隔离商机分析结果')`)
+
+    await navigate('customers/9')
+    await clickText('button', '客户总结')
+    await waitFor(`document.body.innerText.includes('隔离客户总结结果')`)
+    await clickText('button', '跟进建议')
+    await waitFor(`document.body.innerText.includes('正在分析…')`)
+    assert.equal(await evaluate(`document.body.innerText.includes('隔离客户总结结果')`),false)
+    await waitFor(`document.body.innerText.includes('加载失败，请再次点击按钮重试。')`)
+    failCustomerFollowup=false
+    await clickText('button', '跟进建议')
+    await waitFor(`document.body.innerText.includes('隔离客户跟进结果')`)
+    console.log('BROWSER_ANALYSIS_RESULTS_ARE_SCOPED_AND_FAILURE_RETRIES=true')
   }
   await send('Page.navigate',{url:`http://127.0.0.1:${port}/workbench`})
   const checkbox=`document.querySelector('[aria-label="完成任务：确认保护测试任务"]')`
@@ -555,6 +765,15 @@ try {
   assert.equal(await evaluate(`Array.from(document.querySelectorAll('.semi-table-tbody a')).find(a=>a.innerText.trim()==='隔离任务客户')?.getAttribute('href')`),'/customers/2')
   assert.equal(await evaluate(`document.querySelector('.semi-table-tbody').innerText.includes('客户编号')`),false)
   console.log('BROWSER_TASK_CUSTOMER_NAME_AND_EXACT_DETAIL_LINK=true')
+  const batchFinishDisabled = `Array.from(document.querySelectorAll('button')).find(b=>b.innerText.trim()==='批量完成')`
+  const batchFinishTip = `${batchFinishDisabled}.parentElement`
+  assert.equal(await evaluate(`${batchFinishDisabled}.disabled`),true)
+  assert.equal(await evaluate(`document.body.innerText.includes('先勾选任务才能批量完成')`),false)
+  await evaluate(`${batchFinishTip}.focus()`)
+  await waitFor(`document.querySelector('[role="tooltip"]')?.innerText === '先勾选任务才能批量完成'`)
+  await evaluate(`${batchFinishTip}.blur()`)
+  await waitFor(`!document.querySelector('[role="tooltip"]')`)
+  console.log('BROWSER_BATCH_COMPLETE_DISABLED_REASON_FOLLOWS_BUTTON_FOCUS=true')
   const completedBefore=completed
   await evaluate(`${finishLink}.click()`)
   await waitFor(`document.body.innerText.includes('确认完成这条任务')`)
@@ -844,14 +1063,25 @@ try {
   assert.deepEqual(wecomBindings,[{contact_id:92,customer_id:94}])
   console.log('BROWSER_WECOM_BIND_CANCEL_NO_WRITE_CONFIRM_SECOND_CANDIDATE_ID=true')
   checkPendingFreight = true
+  failQuoteSendLogs = true
   await send('Page.navigate',{url:`http://127.0.0.1:${port}/quotes/121?version=131`})
+  const pdfButton = `Array.from(document.querySelectorAll('button')).find(b=>b.innerText.trim()==='下载报价 PDF')`
+  await waitFor(`${pdfButton}?.disabled && document.body.innerText.includes('审批通过后可下载报价 PDF')`)
+  assert.equal(apiRequests.some(r=>r.path.endsWith('/131/pdf')),false)
+  const sendLogPanel = `document.querySelector('.quote-archive-grid .qa-col')`
+  await waitFor(`${sendLogPanel}?.innerText.includes('发送记录加载失败')`)
+  assert.equal(await evaluate(`${sendLogPanel}.innerText.includes('还没有发送记录')`),false)
+  failQuoteSendLogs = false
+  await evaluate(`Array.from(${sendLogPanel}.querySelectorAll('button')).find(b=>b.innerText.trim()==='重试').click()`)
+  await waitFor(`${sendLogPanel}?.innerText.includes('还没有发送记录')`)
+  console.log('BROWSER_QUOTE_PDF_BLOCKED_AND_SEND_LOG_RETRY=true')
   const freightGuidance = `Array.from(document.querySelectorAll('.quote-todo-side button, .qmw-side button')).filter(b=>b.innerText.trim()==='补填运费')`
   const fillFreight = `${freightGuidance}[0]`
   await waitFor(fillFreight)
   assert.equal(await evaluate(`${freightGuidance}.length`),1)
   assert.ok(await evaluate(`document.body.innerText.includes('审批中') && !document.body.innerText.includes('共 7 步')`))
   await evaluate(`${fillFreight}.click()`)
-  const freightInput = `document.querySelector('.semi-modal-content input[placeholder^="确属零运费"]')`
+  const freightInput = `document.querySelector('.semi-modal-content input#quote-charge-amount')`
   await waitFor(freightInput)
   assert.ok(await evaluate(`document.querySelector('.semi-modal-content').innerText.includes('正在审批')`))
   await evaluate(`(() => {
@@ -877,6 +1107,63 @@ try {
   await waitFor(`!document.querySelector('.semi-modal-content')`)
   console.log('BROWSER_PENDING_QUOTE_FREIGHT_SAVE=true')
   checkPendingFreight = false
+  quoteWorkflow='draft'
+  quoteItems=[{id:401,sku_id:1,sku_code:'SKU-QUOTE-FLOW',quantity:1,quoted_price:100,amount:100,approval_required:false}]
+  const quoteButton = (label, selector='.detail-header-card .quote-actions button') =>
+    `Array.from(document.querySelectorAll(${JSON.stringify(selector)})).find(b=>b.innerText.trim()===${JSON.stringify(label)})`
+  const clickQuoteButton = async (label, selector) => {
+    const button=quoteButton(label, selector)
+    await waitFor(button)
+    await evaluate(`${button}.click()`)
+  }
+  await send('Page.navigate',{url:`http://127.0.0.1:${port}/quotes/121?version=131`})
+  const primaryQuoteButton = (label) => `${quoteButton(label)}?.classList.contains('semi-button-solid')`
+  await waitFor(primaryQuoteButton('确认报价'))
+  const itemActions='#quote-items .quote-actions button'
+  for(const label of ['准备订单','编辑明细','更多']) await waitFor(quoteButton(label,itemActions))
+  assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('${itemActions}'), b=>b.innerText.trim())`), ['准备订单','编辑明细','更多'])
+  assert.ok(await evaluate(`${quoteButton('编辑明细',itemActions)}.classList.contains('semi-button-borderless')`))
+  assert.equal(await evaluate(`document.querySelector('#quote-items .quote-actions').innerText.includes('刷新商品资料')`),false)
+  await clickQuoteButton('更多',itemActions)
+  await waitFor(quoteButton('按此版本申请打样','[role="menuitem"]'))
+  await clickQuoteButton('刷新商品资料','[role="menuitem"]')
+  await waitFor(`document.querySelector('.crm-mp-title')?.innerText==='刷新商品资料'`)
+  await clickQuoteButton('关闭','.crm-mp-footer button')
+  await waitFor(`!document.querySelector('.crm-mp-title')`)
+  console.log('BROWSER_QUOTE_ITEM_MENU_OPENS_REFRESH_PREVIEW=true')
+  assert.ok(await evaluate(`document.body.innerText.includes('单项核价') && document.body.innerText.includes('权限内')`))
+  await clickQuoteButton('确认报价')
+  await waitFor(`document.querySelector('.semi-modal-content')?.innerText.includes('需要审批的报价按规则送审')`)
+  assert.equal(confirmedQuotes,0)
+  await clickQuoteButton('确认报价','.semi-modal-content button')
+  await waitFor(primaryQuoteButton('确认已发给客户'))
+  assert.equal(confirmedQuotes,1)
+  const headerButtons = '.detail-header-card .quote-actions button'
+  assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('${headerButtons}'), button=>button.innerText.trim())`),
+    ['确认已发给客户', '新建版本', '下载报价 PDF'])
+  assert.ok(await evaluate(`${quoteButton('下载报价 PDF')}.classList.contains('semi-button-borderless')`))
+  await clickQuoteButton('确认已发给客户')
+  await waitFor(`document.querySelector('.semi-modal-content .semi-modal-title')?.innerText==='确认已发给客户'`)
+  await clickQuoteButton('取消','.semi-modal-content button')
+  await waitFor(`!document.querySelector('.semi-modal-content')`)
+  quoteWorkflow='sent'
+  await send('Page.navigate',{url:`http://127.0.0.1:${port}/quotes/121?version=131`})
+  await waitFor(primaryQuoteButton('记录客户反馈'))
+  await waitFor(quoteButton('登记再次发送'))
+  await clickQuoteButton('记录客户反馈')
+  await waitFor(quoteButton('客户接受','.semi-modal-content button'))
+  await clickQuoteButton('客户拒绝','.semi-modal-content button')
+  await waitFor(`document.querySelectorAll('.semi-modal-content').length === 1 && document.querySelector('.semi-modal-content')?.innerText.includes('记录客户拒绝')`)
+  assert.equal(acceptedQuotes,0)
+  await clickQuoteButton('取消','.semi-modal-content button')
+  await waitFor(`!document.querySelector('.semi-modal-content')`)
+  await clickQuoteButton('记录客户反馈')
+  await clickQuoteButton('客户接受','.semi-modal-content button')
+  await waitFor(primaryQuoteButton('转销售订单'))
+  assert.equal(acceptedQuotes,1)
+  quoteWorkflow=null
+  quoteItems=[]
+  console.log('BROWSER_QUOTE_PRIMARY_ACTION_FOLLOWS_VERSION_STAGE=true')
   await send('Page.navigate',{url:`http://127.0.0.1:${port}/quotes/121?version=9999`})
   const withdraw=`Array.from(document.querySelectorAll('button')).find(b=>b.innerText.trim()==='撤回审批')`
   await waitFor(withdraw)
@@ -1249,15 +1536,18 @@ try {
     const layout=await evaluate(`(()=>{
       const toolbar=document.querySelector('.page-container .toolbar');
       const button=text=>Array.from(toolbar.querySelectorAll('button')).find(b=>b.innerText.trim()===text);
-      const rect=el=>{const r=el.getBoundingClientRect();return {top:r.top,bottom:r.bottom}};
-      return {export:rect(button('导出')),import:rect(button('批量导入')),hint:rect(toolbar.querySelector('[data-blocked-hint]')),count:toolbar.innerText.split('导出需要单独授权').length-1,disabled:button('导出').disabled};
+      return {hint:toolbar.querySelector('[data-blocked-hint]'),disabled:button('导出').disabled};
     })()`)
-    assert.equal(layout.count,1,'export permission reason must appear once')
+    assert.equal(layout.hint,null,'the hint must not take up toolbar space')
     assert.equal(layout.disabled,true,'missing export permission stays disabled')
-    assert.ok(layout.hint.top>=layout.export.bottom && layout.hint.top>=layout.import.bottom,'hint follows all action buttons')
   }
-  await evaluate(`Array.from(document.querySelectorAll('button')).find(b=>b.innerText.trim()==='导出').parentElement.click()`)
-  await waitFor(`document.querySelector('.semi-toast-content')?.innerText.includes('客户导出')`)
+  const exportAnchor=`Array.from(document.querySelectorAll('button')).find(b=>b.innerText.trim()==='导出').parentElement`
+  await evaluate(`${exportAnchor}.focus()`)
+  await waitFor(`document.querySelector('[role="tooltip"]')?.innerText.includes('导出需要单独授权')`)
+  await evaluate(`${exportAnchor}.blur()`)
+  await waitFor(`!document.querySelector('[role="tooltip"]')`)
+  await evaluate(`${exportAnchor}.click()`)
+  await waitFor(`document.querySelector('[role="tooltip"]')?.innerText.includes('导出需要单独授权')`)
   assert.equal(await evaluate(`document.querySelectorAll('.semi-modal-content').length`),0)
   assert.equal(apiRequests.slice(exportStart).some(r=>r.path.endsWith('/customers/export')),false)
   console.log('BROWSER_CUSTOMER_EXPORT_SINGLE_HINT_LAYOUT_AND_NO_UNAUTHORIZED_EXPORT=true')
@@ -1295,10 +1585,94 @@ try {
   await evaluate(`Array.from(document.querySelectorAll('[role="tab"]')).find(el=>el.innerText.includes('回款记录')).click()`)
   await waitFor(`document.querySelector('.semi-table-tbody')?.innerText.includes('99,999,999,999,999.99')`)
   console.log('BROWSER_ORDER_RECEIVABLE_PAYMENT_PRESERVE_EXACT_CENTS=true')
+  const paymentModalRows='.payment-confirm__amounts > div'
+  const confirmationCases=[
+    {before:'911.02',amount:'911.02',over:'0.00',after:'¥0.00'},
+    {before:'99999999999999.99',amount:'99999999999999.98',over:'0.00',after:'¥0.01'},
+    {before:'911.02',amount:'911.03',over:'0.01',after:'¥0.00'},
+  ]
+  for(const entry of confirmationCases) {
+    paymentConfirmationFixture={
+      received_amount_exact:entry.amount,
+      outstanding_amount_exact:entry.before,
+      overpayment_amount_exact:entry.over,
+      voucher_file_id:null,
+    }
+    await send('Page.navigate',{url:`http://127.0.0.1:${port}/receivables?tab=payments`})
+    const confirm=`Array.from(document.querySelectorAll('.semi-table-tbody button')).find(el=>el.innerText.trim()==='确认')`
+    await waitFor(confirm);await evaluate(`${confirm}.click()`)
+    await waitFor(`document.querySelectorAll(${JSON.stringify(paymentModalRows)}).length===3`)
+    const rows=await evaluate(`Array.from(document.querySelectorAll(${JSON.stringify(paymentModalRows)}), row=>[row.querySelector('dt').innerText,row.querySelector('dd').innerText])`)
+    assert.deepEqual(rows.map(row=>row[0]),['本次到账','确认前订单未收','确认后预计未收'])
+    assert.equal(rows[2][1],entry.after)
+    assert.equal(await evaluate("document.querySelector('.payment-confirm__date').innerText"),'到账日期 2026-10-27')
+    if(entry.over!=='0.00') {
+      assert.ok(await evaluate("document.querySelector('.payment-confirm').innerText.includes('本笔超出确认前订单未收 ¥0.01')"))
+      assert.ok(await evaluate("Array.from(document.querySelectorAll('.semi-modal-footer button')).find(el=>el.innerText.trim()==='确认超额到账')?.disabled"))
+    }
+    await evaluate("Array.from(document.querySelectorAll('.semi-modal-footer button')).find(el=>el.innerText.trim()==='取消').click()")
+    await waitFor("!document.querySelector('.payment-confirm')")
+  }
+  console.log('BROWSER_PAYMENT_CONFIRM_BALANCE_EXACT_AND_NONNEGATIVE=true')
+  await send('Emulation.setDeviceMetricsOverride',{width:360,height:720,deviceScaleFactor:1,mobile:false})
+  paymentConfirmationFixture={
+    received_amount_exact:'99999999999999.98',
+    outstanding_amount_exact:'99999999999999.99',
+    overpayment_amount_exact:'0.00',
+    voucher_file_id:null,
+  }
+  await send('Page.navigate',{url:`http://127.0.0.1:${port}/receivables?tab=payments`})
+  const narrowConfirm=`Array.from(document.querySelectorAll('.semi-table-tbody button')).find(el=>el.innerText.trim()==='确认')`
+  await waitFor(narrowConfirm);await evaluate(`${narrowConfirm}.click()`)
+  await waitFor("document.querySelector('.payment-confirm__remaining dd')?.innerText==='¥0.01'")
+  assert.ok(await evaluate(`(() => {
+    const [, before, after] = document.querySelectorAll('.payment-confirm__amounts > div')
+    const modal = document.querySelector('.semi-modal-content')
+    const amounts = [...document.querySelectorAll('.payment-confirm__amounts dd')]
+    const fontSizes = new Set(amounts.map(el => getComputedStyle(el).fontSize))
+    return fontSizes.size === 1 && before.offsetLeft === after.offsetLeft && before.offsetTop < after.offsetTop
+      && modal.getBoundingClientRect().width <= innerWidth
+      && Array.from(document.querySelectorAll('.payment-confirm__amounts dd')).every(el => el.scrollWidth <= el.clientWidth)
+  })()`))
+  await evaluate("Array.from(document.querySelectorAll('.semi-modal-footer button')).find(el=>el.innerText.trim()==='取消').click()")
+  await waitFor("!document.querySelector('.payment-confirm')")
+  await send('Emulation.clearDeviceMetricsOverride')
+  console.log('BROWSER_PAYMENT_CONFIRM_NARROW_LAYOUT=true')
+  paymentConfirmationFixture={
+    received_amount_exact:'911.02',outstanding_amount_exact:'911.02',overpayment_amount_exact:'0.00',voucher_file_id:null,
+  }
+  const openConfirm=`Array.from(document.querySelectorAll('.semi-table-tbody button')).find(el=>el.innerText.trim()==='确认')`
+  const submitConfirm=`Array.from(document.querySelectorAll('.semi-modal-footer button')).find(el=>el.innerText.trim()==='确认回款'&&!el.disabled)`
+  for (const scenario of ['committed','read-fails','pending']) {
+    paymentRecoveryScenario=scenario
+    paymentConfirmWrites=0; paymentStatusReads=0
+    exactPayment.status='pending'; exactPayment.status_label='待确认'
+    await send('Page.navigate',{url:`http://127.0.0.1:${port}/receivables?tab=payments`})
+    await waitFor(openConfirm); await evaluate(`${openConfirm}.click()`)
+    await waitFor(submitConfirm); await evaluate(`${submitConfirm}.click()`)
+    if(scenario==='read-fails') {
+      const check=`Array.from(document.querySelectorAll('.semi-modal-footer button')).find(el=>el.innerText.trim()==='核对回款状态'&&!el.disabled)`
+      await waitFor(`${check} && document.querySelector('.payment-confirm')?.innerText.includes('暂时无法确认处理结果')`)
+      assert.equal(await evaluate(`Boolean(${submitConfirm})`),false)
+      assert.equal(paymentConfirmWrites,1)
+      await evaluate(`${check}.click()`)
+    } else if(scenario==='pending') {
+      await waitFor("document.querySelector('.payment-confirm')?.innerText.includes('这笔回款仍待确认')")
+      assert.equal(paymentConfirmWrites,1)
+      await waitFor(submitConfirm); await evaluate(`${submitConfirm}.click()`)
+    }
+    await waitFor("!document.querySelector('.payment-confirm') && document.querySelector('.semi-table-tbody')?.innerText.includes('已确认')")
+    assert.equal(paymentConfirmWrites,scenario==='pending'?2:1)
+    assert.equal(paymentStatusReads,scenario==='read-fails'?2:1)
+  }
+  paymentRecoveryScenario=null
+  exactPayment.status='pending'; exactPayment.status_label='待确认'
+  console.log('BROWSER_PAYMENT_CONFIRM_UNKNOWN_RESULT_RECOVERS_BEFORE_RETRY=true')
   await send('Page.navigate',{url:`http://127.0.0.1:${port}/orders/991`})
   await waitFor(`Array.from(document.querySelectorAll('[role="tab"]')).some(el=>el.innerText.includes('应收计划'))`)
   await waitFor(`Array.from(document.querySelectorAll('.kpi-label')).some(el=>el.innerText.trim().startsWith('已到账待分配'))`)
-  for(const label of ['已分配到应收期','已到账待分配','待确认回款']) {
+  assert.equal(await evaluate(`Array.from(document.querySelectorAll('.kpi-label')).some(el=>el.innerText.includes('已分配到应收期'))`),false)
+  for(const label of ['已到账待分配','待确认回款']) {
     await waitFor(`Array.from(document.querySelectorAll('.kpi-card')).find(el=>el.querySelector('.kpi-label')?.innerText.trim().startsWith(${JSON.stringify(label)}))?.querySelector('.kpi-value')?.innerText==='¥99,999,999,999,999.99'`)
   }
   console.log('BROWSER_ORDER_FINANCE_SUMMARY_EXACT_CENTS=true')
@@ -1424,6 +1798,21 @@ try {
   assert.ok(exactItemRow.includes('¥33.3333'))
   assert.ok(exactItemRow.includes('¥33,333.30'))
   console.log('BROWSER_ORDER_ITEM_PRESERVES_FOUR_DECIMAL_UNIT_PRICE=true')
+  const runOrderRisk=`Array.from(document.querySelectorAll('button')).find(b=>b.innerText.trim()==='运行分析')`
+  await waitFor(runOrderRisk)
+  await evaluate(`${runOrderRisk}.click()`)
+  for(let i=0;orderRiskRequests.length===0 && i<30;i++) await sleep(100)
+  assert.deepEqual(orderRiskRequests,[994])
+  await evaluate(`history.pushState(null,'','/orders/991');window.dispatchEvent(new PopStateEvent('popstate'))`)
+  await waitFor(`document.body.innerText.includes(${JSON.stringify(exactOrder.order_no)}) && ${runOrderRisk}`)
+  for(let i=0;!delayedOrderRiskSent && i<40;i++) await sleep(100)
+  assert.equal(delayedOrderRiskSent,true)
+  await sleep(150)
+  assert.equal(await evaluate(`document.body.innerText.includes('隔离回款分析 994')`),false)
+  await evaluate(`${runOrderRisk}.click()`)
+  await waitFor(`document.body.innerText.includes('隔离回款分析 991')`)
+  assert.deepEqual(orderRiskRequests,[994,991])
+  console.log('BROWSER_ORDER_RISK_MATCHES_ORDER_AFTER_NAVIGATION=true')
 
 
 
@@ -1654,10 +2043,20 @@ try {
   exactQuote=true
   quoteItems=[{id:401,sku_id:1,sku_code:'SKU-ORDER-SOURCE',quantity:10,quoted_price:29,amount:290}]
   await send('Page.navigate',{url:`http://127.0.0.1:${port}/quotes/121`})
+  await waitFor(`${pdfButton} && !${pdfButton}.disabled`)
   const fill=async(selector,value)=>evaluate(`{const e=${selector};Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,${JSON.stringify(value)});e.dispatchEvent(new Event('input',{bubbles:true}))}`)
   for(const mode of ['order','sample']) {
-    const open=`Array.from(document.querySelectorAll('button')).find(b=>b.innerText.trim()===${JSON.stringify(mode==='order'?'准备订单':'按此版本申请打样')})`
-    await waitFor(open);await evaluate(`${open}.click()`)
+    const openSource=async()=>{
+      if(mode==='sample') {
+        const more=`document.querySelector('button[aria-label="报价明细更多操作"]')`
+        await waitFor(more);await evaluate(`${more}.click()`)
+      }
+      const selector=mode==='order'?'button':'[role="menuitem"]'
+      const label=mode==='order'?'准备订单':'按此版本申请打样'
+      const open=`Array.from(document.querySelectorAll(${JSON.stringify(selector)})).find(element=>element.innerText.trim()===${JSON.stringify(label)})`
+      await waitFor(open);await evaluate(`${open}.click()`)
+    }
+    await openSource()
     const qty=`document.querySelector('.semi-modal-content input[id^="source-quantity-${mode}-"]')`
     const price=`document.querySelector('.semi-modal-content input[aria-label="订单单价"]')`
     const save=`Array.from(document.querySelectorAll('.semi-modal-content button')).find(b=>b.innerText.trim()===${JSON.stringify(mode==='order'?'保存订单资料':'建立打样申请')}&&!b.disabled)`
@@ -1667,8 +2066,8 @@ try {
     assert.ok(await evaluate(`document.querySelector('.semi-modal-content').innerText.includes('9,999,999,999,999.999')`))
     assert.equal(await evaluate(`Boolean(${price})`),mode==='order')
     const submit=async()=>{const n=sourceCreateBodies[mode].length;await waitFor(save);await sleep(250);await evaluate(`${save}.click()`);for(let i=0;i<50&&sourceCreateBodies[mode].length===n;i++)await sleep(100);assert.equal(sourceCreateBodies[mode].length,n+1);await waitFor(`!document.querySelector('.semi-modal-content .semi-button-loading')`);await sleep(250)}
-    await submit();await submit()
-    assert.deepEqual(sourceCreateBodies[mode][0],sourceCreateBodies[mode][1])
+    await submit()
+    assert.equal(await evaluate('document.querySelector(".semi-modal-content").innerText.includes("核对上一次提交")'),false)
     assert.equal(sourceCreateBodies[mode][0].items[0].quantity,mode==='order'?'9999999999999.999':'1')
     if(mode==='order') {
       assert.equal(sourceCreateBodies.order[0].items[0].unit_price,'0.0001')
@@ -1684,11 +2083,35 @@ try {
       assert.equal(sourceCreateBodies.sample.at(-1).items[0].quantity,'9999999999999.999')
       await fill(qty,'1.250');await submit();assert.equal(sourceCreateBodies.sample.at(-1).items[0].quantity,'1.250')
     }
-    assert.notEqual(sourceCreateBodies[mode][1].request_key,sourceCreateBodies[mode][2].request_key)
+    assert.notEqual(sourceCreateBodies[mode][0].request_key,sourceCreateBodies[mode][1].request_key)
     for(const invalid of ['', 'abc', '0', '-1']) {await fill(qty,invalid);await sleep(250);assert.equal(await evaluate(`Boolean(${save})`),false);assert.ok(await evaluate(`document.querySelector('.semi-modal-content').innerText.includes('必须大于 0')`))}
     const cancel=`Array.from(document.querySelectorAll('.semi-modal-content button')).find(b=>b.innerText.trim()==='取消')`
     await evaluate(`${cancel}.click()`);await waitFor(`!document.querySelector('.semi-modal-content')`)
-    console.log('PASS source '+mode+' exact quantities, default, no steppers, stable failure retry and invalid quantity hints')
+    recoverSourceCreate=true
+    await openSource()
+    await waitFor(qty)
+    await fill(qty,'2.750')
+    await submit()
+    const first=sourceCreateBodies[mode].at(-1)
+    assert.equal(first.items[0].quantity,'2.750')
+    const retry=`Array.from(document.querySelectorAll('.semi-modal-content button')).find(b=>b.innerText.trim()==='核对上一次提交'&&!b.disabled)`
+    await waitFor(retry)
+    assert.equal(await evaluate(`Boolean(${qty})`),false)
+    await evaluate(`${cancel}.click()`);await waitFor(`!document.querySelector('.semi-modal-content')`)
+    await send('Page.reload')
+    await openSource()
+    await waitFor(retry)
+    await evaluate(`${retry}.click()`)
+    const path=mode==='order'?'/order-drafts/993':'/samples/993'
+    await waitFor(`location.pathname===${JSON.stringify(path)}`)
+    assert.deepEqual(sourceCreateBodies[mode].at(-1),first)
+    assert.equal([...sourceSaved.keys()].filter(key=>key.startsWith(mode+':')).length,1)
+    recoverSourceCreate=false
+    await send('Page.navigate',{url:`http://127.0.0.1:${port}/quotes/121`})
+    await openSource();await waitFor(qty);await submit()
+    assert.notEqual(sourceCreateBodies[mode].at(-1).request_key,first.request_key)
+    await evaluate(`${cancel}.click()`);await waitFor(`!document.querySelector('.semi-modal-content')`)
+    console.log('PASS source '+mode+' 504 close/reload recovery, replayed original content, explicit new submission and exact fields')
   }
   }
   analyticsExact=false
@@ -1702,6 +2125,25 @@ try {
   await evaluate(`${receivableKpi}.querySelector('.kpi-hint button, .chip button').click()`)
   await waitFor(`${receivableKpi}?.querySelector('.kpi-value').innerText==='¥0'`)
   console.log('BROWSER_ANALYTICS_FAILED_KPI_NEVER_REPORTS_ZERO_AND_RETRIES=true')
+  await send('Page.navigate',{url:`http://127.0.0.1:${port}/analytics?view=reports`})
+  const freightTab=`Array.from(document.querySelectorAll('.analytics-report-picker button')).find(el=>el.innerText.trim()==='运费明细')`
+  await waitFor(freightTab);await evaluate(`${freightTab}.click()`)
+  await waitFor("document.querySelector('a[href=\"/orders/991\"]')?.innerText==='隔离运费订单'")
+  assert.equal(freightReportRequests.at(-1).kind,'order_collected')
+  const currentStart=freightReportRequests.at(-1).start
+  const lastMonth=`Array.from(document.querySelectorAll('.analytics-report-filters button')).find(el=>el.innerText.trim()==='上月')`
+  await evaluate(`${lastMonth}.click()`)
+  for(let i=0;i<40 && freightReportRequests.at(-1).start===currentStart;i++) await sleep(50)
+  const lastRange=freightReportRequests.at(-1)
+  assert.ok(lastRange.start<lastRange.end && lastRange.end<currentStart)
+  const typePicker=`document.querySelector('[aria-labelledby="analytics-freight-kind"]')`
+  await waitFor(typePicker);await evaluate(`${typePicker}.click()`)
+  const sampleOption=`Array.from(document.querySelectorAll('[role="option"]')).find(el=>el.innerText.trim()==='寄样 · 公司承担')`
+  await waitFor(sampleOption);await evaluate(`${sampleOption}.click()`)
+  await waitFor("document.querySelector('a[href=\"/samples/91\"]')?.innerText==='寄样客户'")
+  assert.deepEqual(freightReportRequests.at(-1),{kind:'sample_company',start:lastRange.start,end:lastRange.end})
+  assert.ok(await evaluate("document.querySelector('#analytics-reports').innerText.includes('记录金额合计 ¥15.25')"))
+  console.log('BROWSER_ANALYTICS_FREIGHT_HISTORY_DATE_FILTER_PAYER_TOTAL_AND_SOURCE_LINK=true')
 } finally {
   // 先让浏览器真的退出再删档案目录：没退干净就删会撞 ENOTEMPTY（它还在往里写），
   // 2026-11-16 就因此假红过一次（断言全过、收尾炸了）。清理失败**不能算测试失败**，

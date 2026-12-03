@@ -54,6 +54,23 @@ async def test_overview_exact_amounts_keep_order_permission_and_scope(customer_d
 
 
 @pytest.mark.anyio
+async def test_customer_summary_excludes_cancelled_order_amount(customer_db):
+    raw, session = customer_db
+    raw.add_all([
+        SalesOrder(id=1, order_no="DELIVERED", customer_id=1, owner_id=101,
+                   status="delivered", currency="CNY", total_amount=Decimal("100")),
+        SalesOrder(id=2, order_no="CANCELLED", customer_id=1, owner_id=101,
+                   status="cancelled", currency="CNY", total_amount=Decimal("900")),
+    ])
+    raw.flush()
+    user = make_user(101, permissions=["customer:view", "order:view"])
+    overview = await service.customer_overview(session, user, 1)
+    assert {order["order_no"] for order in overview["orders"]} == {"DELIVERED", "CANCELLED"}
+    summary = await insights.customer_summary(session, user, customer_id=1)
+    assert "累计成交 100.00 CNY" in summary["insights"]
+
+
+@pytest.mark.anyio
 async def test_recent_order_keeps_large_decimal(customer_db):
     raw, session = customer_db
     # SQLite SUM 自身使用二进制，聚合大额精度另由真实PG接口验证。

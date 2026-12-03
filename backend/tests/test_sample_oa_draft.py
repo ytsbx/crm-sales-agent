@@ -139,7 +139,7 @@ async def test_submit_without_self_oa_template_returns_config_error(monkeypatch)
     result, code = await routes.template(Obj())
     assert result['configured'] is False
     assert result['enabled'] is False
-    assert '同序 OA' in result['template_error']
+    assert '天初 OA' in result['template_error']
     assert code is None
 
 

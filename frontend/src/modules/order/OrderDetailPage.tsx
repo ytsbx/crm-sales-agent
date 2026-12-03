@@ -9,7 +9,7 @@ import {
   confirmMessageOf,
 } from '../../shared/components/ConfirmRequiredModal'
 import type { ReactNode } from 'react'
-import { Banner, Button, DatePicker, Dropdown, Input, InputNumber, Modal, Popconfirm, Select, Table, Tabs, Tag, TextArea, Toast } from '@douyinfe/semi-ui'
+import { Banner, Button, Checkbox, DatePicker, Dropdown, Input, InputNumber, Modal, Popconfirm, Select, Table, Tabs, Tag, TextArea, Toast } from '@douyinfe/semi-ui'
 import AllocationAdjustModal from './AllocationAdjustModal'
 import { ApiError } from '../../shared/api/client'
 import FormLabel from '../../shared/components/FormLabel'
@@ -23,10 +23,10 @@ import {
   restoreOrder,
   cancelOrderShipment,
   changeOrderStatus,
-  confirmPayment,
   deleteReceivable,
   createOrderShipment,
   createPayment,
+  createReceivable,
   generateReceivables,
   updateReceivable,
   getOrder,
@@ -44,11 +44,13 @@ import {
   listScheduleChanges,
   previewScheduleChange,
   repurchase,
+  recordShipmentFreight,
   rescheduleOrderShipment,
   shipOrderShipment,
   syncErp,
   getErpReadiness,
   updateOrderMilestone,
+  updateOrderMilestoneScope,
   type OrderItem,
   type OrderMilestoneRow,
   type OrderStatusRow,
@@ -67,6 +69,8 @@ import {
   financeReturn,
   getOrderReturns,
   getReturnable,
+  getReturnSettlementPreview,
+  hasPendingReturnCreate,
   refundReturn,
   reviseReturnAmount,
   reviewReturn,
@@ -97,9 +101,53 @@ import { paymentCents, paymentMoney } from '../../shared/payment-allocation'
 /** 收款方式。值是中文本身（后端 `payment_method` 是自由文本），
  *  选中「其他」后写的内容可以直接存回该字段。 */
 const PAYMENT_METHODS = ['银行转账', '承兑汇票', '现金', '支票', '其他']
+
+/** 交期倒排固定六节点。顺序就是业务顺序，界面不能按对象键顺序碰运气。 */
+const SCHEDULE_NODE_DEFS = [
+  { key: 'contract', label: '签订合同' },
+  { key: 'deposit', label: '付定金' },
+  { key: 'pre_sample_sent', label: '样品寄出' },
+  { key: 'pre_sample_confirmed', label: '客户确认样品' },
+  { key: 'first_shipment', label: '首批发货' },
+  { key: 'payment', label: '收款' },
+] as const
+
+const ALL_SCHEDULE_NODE_KEYS: readonly string[] = SCHEDULE_NODE_DEFS.map(({ key }) => key)
+
+/** 订单当前适用节点：老订单 plan_offsets 为空 = 六个全选；有子集就只认子集。 */
+function scheduleScopeFromOffsets(offsets?: Record<string, number> | null): string[] {
+  const configured = offsets ? ALL_SCHEDULE_NODE_KEYS.filter((key) => key in offsets) : []
+  return configured.length > 0 ? configured : [...ALL_SCHEDULE_NODE_KEYS]
+}
+
+const DEFAULT_PLAN_OFFSETS: Record<string, number> = {
+  contract: 30,
+  deposit: 28,
+  pre_sample_sent: 20,
+  pre_sample_confirmed: 15,
+  first_shipment: 0,
+  payment: -15,
+}
+
+/** 把“提前天数”说成人话；负数不是错误，是发货后的节点。 */
+function scheduleTimingText(offset: number): string {
+  if (!Number.isFinite(offset)) return '天数待填写'
+  if (offset > 0) return `发货前 ${offset} 天`
+  if (offset < 0) return `发货后 ${Math.abs(offset)} 天`
+  return '发货当天'
+}
+
+const SCHEDULE_STATE_LABELS = {
+  new: '新增',
+  change: '调整',
+  same: '不变',
+  locked: '已发生',
+  waiting: '待填写',
+} as const
 import PaymentVoucherControl from '../common/PaymentVoucherControl'
+import PaymentConfirmButton from '../common/PaymentConfirmButton'
 import { newRequestKey } from '../../shared/api/requestKey'
-import { calendarDay, calendarDayOrToday } from '../../shared/calendar-day'
+import { calendarDay, calendarDayOrToday, shiftCalendarDay } from '../../shared/calendar-day'
 import { requiredQuantityText } from '../../shared/number-input'
 import ReceivablePlanPicker, { defaultPlanRows, planBlockedReasons } from '../../shared/components/ReceivablePlanPicker'
 import EmptyState from '../../shared/components/EmptyState'
@@ -226,6 +274,12 @@ const TABS = [
   { tab: '对外单据', itemKey: 'bizdocs' },
 ]
 
+function scheduleActorLabel(name: string | null, id: number | null) {
+  const value = name?.trim()
+  if (value && !/^\d+$/.test(value)) return value
+  return id ? '未知用户' : '系统'
+}
+
 // 跟单里程碑状态（模块⑤）：完成/逾期/待办，逾期由计划日期与当天比较自动判定
 const MILESTONE_TONE: Record<string, TagTone> = {
   done: 'green',
@@ -270,12 +324,18 @@ function formatAttachmentSize(bytes?: number | null) {
   return `${(bytes / 1024 / 1024).toFixed(2)} MB`
 }
 
-function refundTotalCents(goods: string, freight: string, adjustment: string): bigint {
+type ShipmentFreightPayer = 'company' | 'customer'
+const SHIPMENT_FREIGHT_PAYERS = [
+  { label: '客户承担', value: 'customer' },
+  { label: '公司承担', value: 'company' },
+]
+
+function refundTotalCents(goods: string, adjustment: string): bigint {
   const adjustmentText = adjustment.trim() || '0'
   const signedAdjustment = adjustmentText.startsWith('-')
     ? -paymentCents(adjustmentText.slice(1))
     : paymentCents(adjustmentText)
-  return paymentCents(goods) + paymentCents(freight.trim() || '0') + signedAdjustment
+  return paymentCents(goods) + signedAdjustment
 }
 
 function refundTotalText(total: bigint): string {
@@ -339,6 +399,7 @@ export default function OrderDetailPage() {
   const [cancelVisible, setCancelVisible] = useState(false)
   //: 「已完成」订单取消属于纠错，后端要求写理由；普通订单选填。
   const [cancelReason, setCancelReason] = useState('')
+  const [newReceivable, setNewReceivable] = useState<{ name: string; amount: string; date: Date | null } | null>(null)
   const [generateVisible, setGenerateVisible] = useState(false)
   const [generateRows, setGenerateRows] = useState(defaultPlanRows)
   const [dueEdit, setDueEdit] = useState<{ plan: Receivable; date: Date | null } | null>(null)
@@ -356,7 +417,6 @@ export default function OrderDetailPage() {
   const [returnDate, setReturnDate] = useState<Date | null>(new Date())
   const [returnQty, setReturnQty] = useState<Record<number, string>>({})
   const [returnGoodsAmount, setReturnGoodsAmount] = useState('')
-  const [returnFreightAmount, setReturnFreightAmount] = useState('0')
   const [returnAdjustmentAmount, setReturnAdjustmentAmount] = useState('0')
   const [returnAdjustmentNote, setReturnAdjustmentNote] = useState('')
   const [returnTrackingNo, setReturnTrackingNo] = useState('')
@@ -386,7 +446,6 @@ export default function OrderDetailPage() {
   const [financeReturnReason, setFinanceReturnReason] = useState('')
   const [revisionTarget, setRevisionTarget] = useState<SalesReturn | null>(null)
   const [revisionGoodsAmount, setRevisionGoodsAmount] = useState('')
-  const [revisionFreightAmount, setRevisionFreightAmount] = useState('0')
   const [revisionAdjustmentAmount, setRevisionAdjustmentAmount] = useState('0')
   const [revisionAdjustmentNote, setRevisionAdjustmentNote] = useState('')
   const [revisionNote, setRevisionNote] = useState('')
@@ -407,12 +466,26 @@ export default function OrderDetailPage() {
   const [paymentRetryRequired, setPaymentRetryRequired] = useState(false)
   // 跟单里程碑（模块⑤）：编辑弹窗状态
   const [milestoneEdit, setMilestoneEdit] = useState<OrderMilestoneRow | null>(null)
-  //: 交期变更弹窗（方案 :105）：先预览受影响面，再生成变更单
+  //: 交期变更弹窗（方案 :105）：提交时先预览受影响面，确认后再生成变更单
   const [scheduleVisible, setScheduleVisible] = useState(false)
   const [scheduleForm, setScheduleForm] = useState({
     new_delivery_date: '', reason: '', delivery_kind: 'shipping' as 'shipping' | 'arrival', transit_days: 0,
-    plan_offsets: { contract: 30, deposit: 28, pre_sample_sent: 20, pre_sample_confirmed: 15, first_shipment: 0, payment: -15 } as Record<string, number>,
+    plan_offsets: { ...DEFAULT_PLAN_OFFSETS } as Record<string, number>,
+    //: 本单适用的固定节点；空计划的老订单默认全选，保存过子集后按子集渲染。
+    included_nodes: [...ALL_SCHEDULE_NODE_KEYS] as string[],
   })
+  // 提交给后端的 plan_offsets 只包含已勾选节点：键集合就是本单的适用范围，
+  // 不再额外传一个 scope 字段，后端确认计划时把子集写回订单。
+  const scheduleRequest = () => ({
+    new_delivery_date: scheduleForm.new_delivery_date,
+    delivery_kind: scheduleForm.delivery_kind,
+    transit_days: scheduleForm.transit_days,
+    plan_offsets: Object.fromEntries(
+      scheduleForm.included_nodes.map((key) => [key, scheduleForm.plan_offsets[key]]),
+    ) as Record<string, number>,
+    reason: scheduleForm.reason || null,
+  })
+
   const [schedulePreview, setSchedulePreview] = useState<{
     new_shipment_date: string
     shift_days: number | null
@@ -421,6 +494,35 @@ export default function OrderDetailPage() {
     /** 旧交期没有可换算的发货日时，这几批要人工改计划日（系统不猜） */
     batches_to_confirm?: { batch_id: number; batch_no: number; planned_date: string }[]
   } | null>(null)
+  // 预览结果在六行节点下面；点页脚的「提交待确认计划」后如果不滚过去，
+  // 用户会觉得“点了没反应”。这里只滚弹窗内部，不动整页。
+  const schedulePreviewRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    if (!schedulePreview) return
+    const frame = requestAnimationFrame(() => {
+      const preview = schedulePreviewRef.current
+      const body = preview?.closest('.semi-modal-body')
+      if (!preview || !body) return
+      // 只滚弹窗正文，不能 scrollIntoView —— 那会把整个页面/遮罩一起推上去，
+      // 弹窗标题被顶出屏幕。这里算预览卡相对正文的偏移，直接设 scrollTop。
+      const bodyRect = body.getBoundingClientRect()
+      const previewRect = preview.getBoundingClientRect()
+      body.scrollTo({
+        top: body.scrollTop + previewRect.top - bodyRect.top - 8,
+        behavior: 'smooth',
+      })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [schedulePreview])
+  useEffect(() => {
+    if (!scheduleVisible) return
+    // 上次看完预览关掉弹窗，正文可能停在底部；重新打开要先回到顶部。
+    const frame = requestAnimationFrame(() => {
+      const body = schedulePreviewRef.current?.closest('.semi-modal-body')
+      body?.scrollTo({ top: 0 })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [scheduleVisible])
   const [milestoneForm, setMilestoneForm] = useState<{
     skipped: boolean
     skip_reason: string
@@ -496,11 +598,32 @@ export default function OrderDetailPage() {
     enabled: Number.isFinite(orderId) && (activeKey === 'returns' || returnVisible),
   })
 
+  const settlementPreviewQuery = useQuery({
+    queryKey: ['return-settlement-preview', refundTarget?.id],
+    queryFn: () => getReturnSettlementPreview(refundTarget!.id),
+    enabled: Boolean(refundTarget) && Number(refundTarget?.offset_amount_exact) === 0,
+    staleTime: 0,
+  })
+
   const milestonesRefresh = () => {
     void queryClient.invalidateQueries({ queryKey: ['timeline', 'customer'] })
     void queryClient.invalidateQueries({ queryKey: ['order-milestones', orderId] })
   }
   // 交期变更（方案 :105）：入口在「跟单节点」页，确认后才重排
+  // 保存节点范围独立于交期预览：没有交期日期时也能先告诉系统“这单不做样品”。
+  const saveScopeMutation = useMutation({
+    mutationFn: () => updateOrderMilestoneScope(orderId, scheduleForm.included_nodes),
+    onSuccess: (data) => {
+      Toast.success('节点范围已保存')
+      // 后端会把已发生/已跳过节点强制并回范围；表单以后端返回为准，
+      // 避免这些历史节点因为一次保存从当前表里被前端自己藏掉。
+      setScheduleForm((form) => ({ ...form, included_nodes: data.nodes }))
+      setSchedulePreview(null)
+      void queryClient.invalidateQueries({ queryKey: ['order', orderId] })
+      milestonesRefresh()
+    },
+    onError: (error: Error) => Toast.error(error.message),
+  })
   const scheduleChangesQuery = useQuery({
     queryKey: ['order-schedule-changes', orderId],
     queryFn: () => listScheduleChanges(orderId),
@@ -509,16 +632,12 @@ export default function OrderDetailPage() {
   // 节点责任人按需搜索（姓名 / 登录账号），不再只取前 100 个用户：
   // 人员多时，第 101 位以后的人既不进下拉、也反查不到姓名。
   const schedulePreviewMutation = useMutation({
-    mutationFn: () => previewScheduleChange(orderId, scheduleForm),
+    mutationFn: () => previewScheduleChange(orderId, scheduleRequest()),
     onSuccess: (data) => setSchedulePreview(data),
     onError: (error: Error) => Toast.error(error.message),
   })
   const createScheduleMutation = useMutation({
-    mutationFn: () =>
-      createScheduleChange(orderId, {
-        ...scheduleForm,
-        reason: scheduleForm.reason || null,
-      }),
+    mutationFn: () => createScheduleChange(orderId, scheduleRequest()),
     onSuccess: () => {
       Toast.success('已生成交期变更单，确认后才重排计划')
       setScheduleVisible(false)
@@ -527,6 +646,15 @@ export default function OrderDetailPage() {
     },
     onError: (error: Error) => Toast.error(error.message),
   })
+  // 一个按钮承担两步：还没有预览时先算影响面，预览出现后再点才真正提交。
+  // 放在 mutation 后面是为了拿到最新的 schedulePreview，而不是闭包里初值。
+  const submitSchedulePlan = () => {
+    if (!schedulePreview) {
+      schedulePreviewMutation.mutate()
+      return
+    }
+    createScheduleMutation.mutate()
+  }
   const confirmScheduleMutation = useMutation({
     mutationFn: (changeId: number) => confirmScheduleChange(orderId, changeId),
     onSuccess: () => {
@@ -580,6 +708,7 @@ export default function OrderDetailPage() {
   }
 
   const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] })
     void queryClient.invalidateQueries({ queryKey: ['timeline', 'customer'] })
     void queryClient.invalidateQueries({ queryKey: ['order', orderId] })
     void queryClient.invalidateQueries({ queryKey: ['order-receivables', orderId] })
@@ -662,13 +791,14 @@ export default function OrderDetailPage() {
 
   // ---- 销售售后：申请（金额构成） → 主管审核 → 业务员/主管确认收货 → 财务自动抵扣/退现 ----
   const createReturnMutation = useMutation({
-    mutationFn: (payload: ReturnCreatePayload) => createReturn(orderId, payload),
-    onSuccess: (row) => {
-      Toast.success(`售后单 ${row.return_no} 已提交，退款总额 ${formatMoney(row.total_amount_exact, row.currency)}，等主管审核`)
+    mutationFn: (payload: ReturnCreatePayload | null) => createReturn(orderId, payload),
+    onSuccess: (row, payload) => {
+      Toast.success(payload === null || row.status !== 'reviewing'
+        ? `已核对售后单 ${row.return_no}（${row.status_label}）`
+        : `售后单 ${row.return_no} 已提交，退款总额 ${formatMoney(row.total_amount_exact, row.currency)}，等主管审核`)
       setReturnVisible(false)
       setReturnQty({})
       setReturnGoodsAmount('')
-      setReturnFreightAmount('0')
       setReturnAdjustmentAmount('0')
       setReturnAdjustmentNote('')
       setReturnTrackingNo('')
@@ -676,6 +806,11 @@ export default function OrderDetailPage() {
       setReturnReason('')
       setReturnRemark('')
       refresh()
+    },
+    onError: (error) => {
+      Toast.error(error.message)
+      void returnsQuery.refetch()
+      if (returnableQuery.isEnabled) void returnableQuery.refetch()
     },
   })
   const uploadReturnApplicationMutation = useMutation({
@@ -755,13 +890,11 @@ export default function OrderDetailPage() {
     mutationFn: (payload: {
       id: number
       goods: string
-      freight: string
       adjustment: string
       adjustmentNote?: string
       note?: string
     }) => reviseReturnAmount(payload.id, {
       goods_refund_amount: payload.goods,
-      freight_refund_amount: payload.freight,
       adjustment_amount: payload.adjustment,
       adjustment_note: payload.adjustmentNote,
       note: payload.note,
@@ -770,7 +903,6 @@ export default function OrderDetailPage() {
       Toast.success(`售后单 ${row.return_no} 已修改为 ${formatMoney(row.total_amount_exact, row.currency)}，待主管复审`)
       setRevisionTarget(null)
       setRevisionGoodsAmount('')
-      setRevisionFreightAmount('0')
       setRevisionAdjustmentAmount('0')
       setRevisionAdjustmentNote('')
       setRevisionNote('')
@@ -793,8 +925,12 @@ export default function OrderDetailPage() {
       paymentMethod?: string
       receivingAccount?: string
       note?: string
+      expectedOffset: string
+      expectedCash: string
     }) =>
       settleReturn(payload.id, {
+        expected_offset: payload.expectedOffset,
+        expected_cash: payload.expectedCash,
         refund_reference: payload.reference,
         payment_method: payload.paymentMethod,
         receiving_account: payload.receivingAccount,
@@ -817,6 +953,7 @@ export default function OrderDetailPage() {
       setSettleNote('')
       refresh()
     },
+    onError: () => void settlementPreviewQuery.refetch(),
   })
   const uploadRefundAttachmentMutation = useMutation({
     mutationFn: (payload: { id: number; file: File }) =>
@@ -891,6 +1028,16 @@ export default function OrderDetailPage() {
     },
   })
 
+  const addReceivableMutation = useMutation({
+    mutationFn: (payload: { plan_name: string; due_date: string; amount: string }) => createReceivable(orderId, payload),
+    onSuccess: () => {
+      setNewReceivable(null)
+      Toast.success('已新增应收期')
+      refresh()
+      milestonesRefresh()
+    },
+  })
+
   const dueMutation = useMutation({
     mutationFn: ({ planId, day }: { planId: number; day: string }) =>
       updateReceivable(planId, { due_date: day }),
@@ -929,14 +1076,6 @@ export default function OrderDetailPage() {
     },
   })
 
-  const confirmMutation = useMutation({
-    mutationFn: (id: number) => confirmPayment(id, '财务核对通过'),
-    onSuccess: () => {
-      Toast.success('回款已确认，已收金额和各期分配已更新。')
-      refresh()
-    },
-    onError: (error: Error) => Toast.error(error.message),
-  })
 
   // 作废已确认回款（2026-11-25 主人拍板 A 方案）：钱确实到过账，记录/分配/凭证
   // 全留；只是不再计入已收。作废后订单若已无已确认回款，就可以走取消。
@@ -966,7 +1105,6 @@ export default function OrderDetailPage() {
 
   // ---- 发货批次（§3.5/场景13）----
   const [createShipmentVisible, setCreateShipmentVisible] = useState(false)
-  const shipmentKeyRef = useRef('')
   const [shipmentPlanDate, setShipmentPlanDate] = useState<string | null>(null)
   const [plannedQtys, setPlannedQtys] = useState<Record<number, string>>({})
   const plannedShipmentRows = (shipmentsQuery.data?.items ?? []).flatMap((item) => {
@@ -986,12 +1124,26 @@ export default function OrderDetailPage() {
     date: null,
     reason: '',
   })
-  const [shipForm, setShipForm] = useState<{ date: string | null; company: string; tracking: string; quantities: Record<number, string> }>({
+  const [shipForm, setShipForm] = useState<{ date: string | null; company: string; tracking: string; freightPayer: ShipmentFreightPayer | null; freightAmount: string; quantities: Record<number, string> }>({
     date: null,
     company: '',
     tracking: '',
+    freightPayer: null, freightAmount: '',
     quantities: {},
   })
+  const [freightTarget, setFreightTarget] = useState<ShipmentBatchRow | null>(null)
+  const [freightInput, setFreightInput] = useState('')
+  const [selectedFreightPayer, setFreightPayer] = useState<ShipmentFreightPayer | null>(null)
+  const orderFreightPayer = orderQuery.data?.freight_payer
+  const orderFreightPayerLabel = SHIPMENT_FREIGHT_PAYERS.find(({ value }) => value === orderFreightPayer)?.label
+  const freightPayer = orderFreightPayer ?? selectedFreightPayer
+  const freightAmount = freightInput.trim()
+  const freightAmountPattern = /^\d{1,14}(?:\.\d{1,2})?$/
+  const freightInputInvalid = freightAmount !== '' && !freightAmountPattern.test(freightAmount)
+  const shipFreightAmount = shipForm.freightAmount.trim()
+  const shipFreightPayer = orderFreightPayer ?? shipForm.freightPayer
+  const shipFreightInvalid = (Boolean(shipFreightAmount) || (!orderFreightPayer && Boolean(shipFreightPayer)))
+    && !freightAmountPattern.test(shipFreightAmount)
   const actualShipmentRows = (shipTarget?.items ?? []).map((item) => {
     const planned = shipmentQuantity(item.planned_qty_exact ?? item.planned_qty)
     const raw = shipForm.quantities[item.order_item_id] ?? ''
@@ -1007,12 +1159,12 @@ export default function OrderDetailPage() {
       item.order_item_id,
       shipmentQuantity(item.planned_qty_exact ?? item.planned_qty),
     ]))
-    setShipForm({ date: calendarDay(new Date()), company: '', tracking: '', quantities })
+    setShipForm({ date: calendarDay(new Date()), company: '', tracking: '', freightPayer: null, freightAmount: '', quantities })
     setShipTarget(batch)
   }
   const closeShipment = () => {
     setShipTarget(null)
-    setShipForm({ date: null, company: '', tracking: '', quantities: {} })
+    setShipForm({ date: null, company: '', tracking: '', freightPayer: null, freightAmount: '', quantities: {} })
   }
 
   const shipmentsRefresh = () => {
@@ -1026,7 +1178,6 @@ export default function OrderDetailPage() {
       if (invalidPlannedRow) throw new Error('请先改正标红的发货数量')
       if (!plannedShipmentRows.length) throw new Error('请至少填写一项本批发货数量')
       return createOrderShipment(orderId, {
-        request_key: shipmentKeyRef.current || (shipmentKeyRef.current = newRequestKey()),
         planned_date: shipmentPlanDate,
         items: plannedShipmentRows.map(({ order_item_id, planned_qty }) => ({ order_item_id, planned_qty })),
       })
@@ -1036,10 +1187,9 @@ export default function OrderDetailPage() {
       setCreateShipmentVisible(false)
       setPlannedQtys({})
       setShipmentPlanDate(null)
-      shipmentKeyRef.current = ''
-      shipmentsRefresh()
     },
     onError: (error: Error) => Toast.error(error.message),
+    onSettled: shipmentsRefresh,
   })
   const shipShipmentMutation = useMutation({
     mutationFn: (batchId: number) => {
@@ -1051,6 +1201,8 @@ export default function OrderDetailPage() {
         actual_ship_date: shipForm.date,
         logistics_company: shipForm.company || null,
         tracking_no: shipForm.tracking || null,
+        company_freight_amount: shipFreightPayer === 'company' ? shipFreightAmount || null : null,
+        customer_freight_amount: shipFreightPayer === 'customer' ? shipFreightAmount || null : null,
         items: actualShipmentRows.map(({ item, quantity }) => ({
           order_item_id: item.order_item_id,
           shipped_qty: quantity,
@@ -1065,6 +1217,9 @@ export default function OrderDetailPage() {
       )
       closeShipment()
       shipmentsRefresh()
+      void queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] })
+      void queryClient.invalidateQueries({ queryKey: ['dashboard-freight-details'] })
+      void queryClient.invalidateQueries({ queryKey: ['analytics-freight-details'] })
     },
     onError: (error: Error) => Toast.error(error.message),
   })
@@ -1075,6 +1230,28 @@ export default function OrderDetailPage() {
       shipmentsRefresh()
     },
     onError: (error: Error) => Toast.error(error.message),
+  })
+  const recordFreightMutation = useMutation({
+    mutationFn: ({ batchId, payer, amount }: { batchId: number; payer: ShipmentFreightPayer; amount: string }) =>
+      recordShipmentFreight(orderId, batchId, payer, amount),
+    onSuccess: () => {
+      Toast.success('运费已登记')
+      setFreightTarget(null)
+      void queryClient.invalidateQueries({ queryKey: ['order', orderId] })
+      void queryClient.invalidateQueries({ queryKey: ['order-shipments', orderId] })
+      void queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] })
+      void queryClient.invalidateQueries({ queryKey: ['dashboard-freight-details'] })
+      void queryClient.invalidateQueries({ queryKey: ['analytics-freight-details'] })
+    },
+    onError: (error: Error) => {
+      if (error instanceof ApiError && error.status === 409) {
+        setFreightTarget(null)
+        void queryClient.invalidateQueries({ queryKey: ['order-shipments', orderId] })
+        void queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] })
+        void queryClient.invalidateQueries({ queryKey: ['dashboard-freight-details'] })
+      }
+      Toast.error(error.message)
+    },
   })
   const rescheduleShipmentMutation = useMutation({
     mutationFn: () => {
@@ -1156,6 +1333,12 @@ export default function OrderDetailPage() {
   const erpUnavailable = erpReadiness.data?.configured === false
   const erpUnavailableHint = '当前还未接入 ERP/MES。请联系管理员确认接入状态。'
 
+  // 节点范围是否被改过：保存按钮只在有变化时可用；已发生节点由后端强制保留。
+  const orderScopeKeys = scheduleScopeFromOffsets(order?.plan_offsets)
+  const scheduleScopeDirty =
+    orderScopeKeys.length !== scheduleForm.included_nodes.length
+    || orderScopeKeys.some((key) => !scheduleForm.included_nodes.includes(key))
+
   // 同步失败前先说明缺接入还是缺单号，按钮使用同一个判据。
   const statusSyncReasons = erpUnavailable
     ? [erpUnavailableHint]
@@ -1164,7 +1347,7 @@ export default function OrderDetailPage() {
     : ['要先有 ERP/MES 单号：点「推送 ERP/MES」等对方回单号']
 
   /**
-   * 「交期与跟单计划」里「预览受影响面」的受阻原因。
+   * 「交期与跟单计划」里「提交待确认计划」的受阻原因。
    *
    * 与「从来源建立订单草稿」完全同型：7 个数字框（运输天数 + 6 个节点提前天数）
    * 只要有一个被清空就变成 NaN → 按钮直接灰掉，而**不说是哪一个**；客户要求日期
@@ -1172,34 +1355,101 @@ export default function OrderDetailPage() {
    * 而按钮在 720px 弹窗的页脚、出问题的字段在正文里，视线根本扫不到。
    * 所以这里逐项点名，写完贴在页脚正上方。
    */
-  const planOffsetLabels: Record<string, string> = { contract: '签订合同', deposit: '付定金', pre_sample_sent: '产前样发出', pre_sample_confirmed: '产前样确认', first_shipment: '首批发货', payment: '收款' }
+  // 历史变更单里可能存着旧节点名，展示时优先用当前节点表，避免新旧文案混用。
+  const scheduleNodeLabel = (key: string, fallback?: string) =>
+    SCHEDULE_NODE_DEFS.find((node) => node.key === key)?.label ?? fallback ?? key
+
+  const planOffsetLabels: Record<string, string> = { contract: '签订合同', deposit: '付定金', pre_sample_sent: '样品寄出', pre_sample_confirmed: '客户确认样品', first_shipment: '首批发货', payment: '收款' }
+  const selectedOffsetEntries = scheduleForm.included_nodes.map((key) => [key, scheduleForm.plan_offsets[key]] as const)
   const scheduleBlocked = [
-    { ok: Boolean(scheduleForm.new_delivery_date), reason: '请先填「客户要求日期」（本单原来没有计划交期，所以这里是空的）。' },
+    { ok: Boolean(scheduleForm.new_delivery_date), reason: '请先填「客户要求日期」，这是倒排已勾选节点的基准。' },
     { ok: scheduleForm.delivery_kind !== 'arrival' || Number.isFinite(scheduleForm.transit_days), reason: '请填「预计运输天数」（客户要求的是到货日，必须知道路上几天）。' },
-    { ok: Object.values(scheduleForm.plan_offsets).every((v) => Number.isFinite(v)), reason: '下面这些「提前天数」不能空着：' + Object.entries(scheduleForm.plan_offsets).filter(([, v]) => !Number.isFinite(v)).map(([key]) => planOffsetLabels[key] ?? key).join('、') + '（可以填 0，但不能空）。' },
+    { ok: selectedOffsetEntries.every(([, v]) => Number.isFinite(v)), reason: '下面这些「提前天数」不能空着：' + selectedOffsetEntries.filter(([, v]) => !Number.isFinite(v)).map(([key]) => planOffsetLabels[key] ?? key).join('、') + '（可以填 0，但不能空）。' },
   ]
   const scheduleBlockedReasons = blockedReasons(scheduleBlocked)
-  // ⚠️ 「提交待确认计划」的禁用**不是"填错了"**，而是"还没走完上一步"：
-  // 提交前必须先生成预览（`disabled={!schedulePreview}`），否则用户只看到一个
-  // 灰按钮、不知道卡在哪（主人 2026-10-13 就是卡在这里："不知道怎么进行下去"）。
-  // 所以这条与 `scheduleBlocked` 分开写 —— 两者的"下一步该做什么"完全不同：
-  // 一个是"把表填完整"，一个是"先点旁边的预览"。
-  const submitBlockedReasons = schedulePreview
-    ? []
-    : ['顺序要求：先点上一步的「预览受影响面」，看到影响面之后才能提交。']
+  // 不再要求用户先点一个独立的「预览受影响面」：点「提交待确认计划」时
+  // 第一次只做预览，预览出现后同一个按钮变成「确认提交」，第二次才落库。
+  // 这样按钮只有一个，且不会跳过影响面直接提交。
+  const scheduleFooterHint = schedulePreview
+    ? '预览已生成，确认影响面后点「确认提交」'
+    : '提交前会先预览受影响的节点'
+
+  // 交期倒排的“实时算账”视图：只显示本单勾选的节点，每个数字旁边直接出日期。
+  // 这样用户不用先点预览、再对照一张只有“受影响节点”的表格去猜 36 天是什么。
+  const scheduleBaseDate = scheduleForm.new_delivery_date
+    ? scheduleForm.delivery_kind === 'arrival'
+      ? (Number.isFinite(scheduleForm.transit_days)
+        ? shiftCalendarDay(scheduleForm.new_delivery_date, -scheduleForm.transit_days)
+        : null)
+      : scheduleForm.new_delivery_date
+    : null
+  const milestoneByNode = new Map((milestonesQuery.data ?? []).map((row) => [row.node, row]))
+  const previewNodeByNode = new Map((schedulePreview?.nodes ?? []).map((row) => [row.node, row]))
+  const scheduleRows = SCHEDULE_NODE_DEFS.filter(
+    ({ key }) => key === 'first_shipment' || scheduleForm.included_nodes.includes(key),
+  ).map(({ key, label }) => {
+    const existing = milestoneByNode.get(key)
+    const current = existing?.planned_date ?? null
+    const offset = scheduleForm.plan_offsets[key]
+    const computed = Number.isFinite(offset) && scheduleBaseDate
+      ? shiftCalendarDay(scheduleBaseDate, -offset)
+      : null
+    // 预览结果优先；还没预览时按当前参数实时算，用户改天数就能立刻看到日期。
+    const after = previewNodeByNode.get(key)?.after ?? computed
+    const actual = existing?.actual_date ?? null
+    const skipped = existing?.status === 'skipped'
+    const locked = Boolean(actual) || skipped
+    const state: 'new' | 'change' | 'same' | 'locked' | 'waiting' = locked
+      ? 'locked'
+      : !scheduleBaseDate || !Number.isFinite(offset)
+        ? 'waiting'
+        : !current
+          ? 'new'
+          : after === current
+            ? 'same'
+            : 'change'
+    return {
+      key,
+      label,
+      offset,
+      current,
+      actual,
+      skipped,
+      after: locked ? current : after,
+      locked,
+      state,
+    }
+  })
+  const hasExistingPlan = scheduleRows.some((row) => Boolean(row.current))
+  const scheduleChangedCount = schedulePreview
+    ? schedulePreview.nodes.length
+    : scheduleRows.filter((row) => row.state === 'new' || row.state === 'change').length
+  const extraPreviewNodes = (schedulePreview?.nodes ?? []).filter(
+    (node) => !scheduleRows.some((row) => row.key === node.node),
+  )
+  const shiftCopy = !schedulePreview
+    ? null
+    : schedulePreview.shift_days == null
+      ? '原交期没有可换算的发货日，相关批次需要人工改计划日。'
+      : schedulePreview.shift_days === 0
+        ? '客户交期没有变化，本次只调整节点提前天数。'
+        : `客户交期整体${schedulePreview.shift_days > 0 ? '顺延' : '提前'} ${Math.abs(schedulePreview.shift_days)} 天。`
 
   if (orderQuery.isLoading) return <PageLoading />
   if (!order) {
-    /* 原来是一行裸字挂在整页白底（2026-11-20 巡检）：链接错了或没权限时像页面崩了。
-       统一成空态 + 返回列表。 */
+    const status = orderQuery.error instanceof ApiError ? orderQuery.error.status : undefined
+    const unavailable = status === 403 || status === 404
     return (
       <div className="page-container">
         <EmptyState
-          title="订单不存在或无权查看"
-          hint="可能链接里的编号有误，或这条记录属于你数据范围之外的人；回订单列表重新选择即可。"
+          title={unavailable ? '订单不存在或无权查看' : '订单加载失败'}
+          hint={unavailable ? '请返回订单列表重新选择。' : '请重试加载这张订单。'}
         />
-        <div style={{ display: 'flex', justifyContent: 'center', paddingBottom: 24 }}>
-          <Button type="primary" theme="solid" onClick={() => navigate('/orders')}>返回订单列表</Button>
+        <div style={{ display: 'flex', justifyContent: 'center', gap: 8, paddingBottom: 24 }}>
+          {!unavailable && (
+            <Button type="primary" theme="solid" loading={orderQuery.isFetching} onClick={() => void orderQuery.refetch()}>重试</Button>
+          )}
+          <Button type="primary" theme={unavailable ? 'solid' : 'borderless'} onClick={() => navigate('/orders')}>返回订单列表</Button>
         </div>
       </div>
     )
@@ -1219,6 +1469,15 @@ export default function OrderDetailPage() {
   const cancelPlanCount = receivables?.filter((plan) => !['paid', 'cancelled'].includes(plan.status)).length
   const orderCancelled = order.status === 'cancelled'
   const unreceivedAmount = order.unreceived_amount_exact ?? order.unreceived_amount
+  const registrationExcess = (() => {
+    try {
+      const outstanding = unreceivedAmount.toString().startsWith('-') ? 0n : paymentCents(unreceivedAmount)
+      const amount = paymentCents(paymentForm.amount)
+      return amount > outstanding ? paymentMoney(amount - outstanding) : null
+    } catch {
+      return null
+    }
+  })()
   const hasUnreceived = Number(unreceivedAmount) > 0
   const waitingForPayment = `待收款 ${formatMoney(unreceivedAmount, order.currency)}`
   const canRegisterPayment = canManage || canPayment
@@ -1230,6 +1489,21 @@ export default function OrderDetailPage() {
   const generationUnconfirmed = generationError?.message.startsWith('暂未确认这次保存的结果。')
   const hasReceivablePlan = Boolean(receivables?.length)
   const canGenerateReceivables = canPayment && !orderCancelled && receivablesQuery.isSuccess && !receivables?.length
+  const unplannedReceivableCents = (() => {
+    try {
+      return paymentCents(receivableTotal) - (receivables ?? []).reduce(
+        (total, plan) => plan.status === 'cancelled' ? total : total + paymentCents(plan.amount_exact ?? plan.amount), 0n,
+      )
+    } catch {
+      return 0n
+    }
+  })()
+  const canAddReceivable = canPayment && !orderCancelled && receivablesQuery.isSuccess
+    && Boolean(receivables?.length) && unplannedReceivableCents > 0n
+  const newReceivableDay = calendarDay(newReceivable?.date)
+  const newReceivableAmount = newReceivable?.amount.trim() ?? ''
+  const validNewReceivableAmount = /^\d+(?:\.\d{1,2})?$/.test(newReceivableAmount)
+    && paymentCents(newReceivableAmount) > 0n && paymentCents(newReceivableAmount) <= unplannedReceivableCents
   const hasOpenReceivables = receivables?.some((plan) => !['paid', 'cancelled'].includes(plan.status))
   const showPaymentRetry = !orderCancelled && canRegisterPayment && pendingPayments === 0 &&
     payments?.some((payment) => payment.status === 'rejected' && receivables?.some((plan) =>
@@ -1260,18 +1534,17 @@ export default function OrderDetailPage() {
     (row) => Number(returnQty[row.order_item_id] || 0) > Number(row.remaining_quantity_exact),
   )
   const returnGoodsValid = /^\d+(?:\.\d{1,2})?$/.test(returnGoodsAmount.trim())
-  const returnFreightValid = /^\d+(?:\.\d{1,2})?$/.test(returnFreightAmount.trim() || '0')
   const returnAdjustmentValid = /^-?\d+(?:\.\d{1,2})?$/.test(returnAdjustmentAmount.trim() || '0')
-  const returnTotal = returnGoodsValid && returnFreightValid && returnAdjustmentValid
-    ? refundTotalCents(returnGoodsAmount, returnFreightAmount, returnAdjustmentAmount)
+  const returnTotal = returnGoodsValid && returnAdjustmentValid
+    ? refundTotalCents(returnGoodsAmount, returnAdjustmentAmount)
     : null
   const returnTotalValid = returnTotal !== null && returnTotal > 0n
   const returnSubmitBlocked = returnReason.trim().length < 2
     ? '请填写售后原因（至少 2 个字）'
-    : !returnGoodsValid || !returnFreightValid || !returnAdjustmentValid
-      ? '退款金额只能填数字，货款/运费不能为负，调整可正可负，最多两位小数'
+    : !returnGoodsValid || !returnAdjustmentValid
+      ? '退款金额只能填数字，货款不能为负，调整可正可负，最多两位小数'
       : !returnTotalValid
-        ? '退款总额必须大于 0（货款 + 运费 + 调整）'
+        ? '退款总额必须大于 0（货款 + 调整）'
         : !returnApplicationFile
             ? '请上传退款登记表'
             : overReturnRow
@@ -1282,16 +1555,15 @@ export default function OrderDetailPage() {
   const amountDraftValid = /^\d+(?:\.\d{1,2})?$/.test(amountDraft.trim())
     && Number(amountDraft) > 0
   const revisionGoodsValid = /^\d+(?:\.\d{1,2})?$/.test(revisionGoodsAmount.trim())
-  const revisionFreightValid = /^\d+(?:\.\d{1,2})?$/.test(revisionFreightAmount.trim() || '0')
   const revisionAdjustmentValid = /^-?\d+(?:\.\d{1,2})?$/.test(revisionAdjustmentAmount.trim() || '0')
-  const revisionTotal = revisionGoodsValid && revisionFreightValid && revisionAdjustmentValid
-    ? refundTotalCents(revisionGoodsAmount, revisionFreightAmount, revisionAdjustmentAmount)
+  const revisionTotal = revisionGoodsValid && revisionAdjustmentValid
+    ? refundTotalCents(revisionGoodsAmount, revisionAdjustmentAmount)
     : null
   const revisionTotalValid = revisionTotal !== null && revisionTotal > 0n
-  const revisionBlockedReason = !revisionGoodsValid || !revisionFreightValid || !revisionAdjustmentValid
-    ? '退款金额只能填数字，货款/运费不能为负，调整可正可负，最多两位小数'
+  const revisionBlockedReason = !revisionGoodsValid || !revisionAdjustmentValid
+    ? '退款金额只能填数字，货款不能为负，调整可正可负，最多两位小数'
     : !revisionTotalValid
-      ? '退款总额必须大于 0（货款 + 运费 + 调整）'
+      ? '退款总额必须大于 0（货款 + 调整）'
       : ''
   const financeReturnReasonValid = financeReturnReason.trim().length >= 2
   const reviewNoteValid = reviewDecision === 'approve' || reviewNote.trim().length >= 2
@@ -1301,22 +1573,28 @@ export default function OrderDetailPage() {
   const settleReceivingAccountValid = settleReceivingAccount.trim().length >= 2
   // 财务确认：金额、抵扣都由系统按审核后的售后单和订单欠款自动算；收款信息由财务填写。
   const refundIsLegacyOffset = Boolean(refundTarget && Number(refundTarget.offset_amount_exact) > 0)
-  const settleTotal = Number(refundTarget?.total_amount_exact ?? 0)
-  const settleExpectedOffset = Math.max(0, Math.min(settleTotal, Number(unreceivedAmount || 0)))
-  const settleExpectedCash = Math.max(0, settleTotal - settleExpectedOffset)
+  const settlementPreview = settlementPreviewQuery.isError ? undefined : settlementPreviewQuery.data
+  const settleExpectedCash = Number(settlementPreview?.cash_exact ?? 0)
+  const settlementHasGap = Number(settlementPreview?.receivable_gap_exact ?? 0) > 0
   const settleBlockedReason = !refundTarget
     ? ''
     : refundIsLegacyOffset
       ? (Number(refundTarget.refund_amount_exact) > 0 && !refundReferenceValid
           ? '请填写退款流水/凭证说明（至少 2 个字）'
           : '')
-      : settleExpectedCash > 0 && !refundReferenceValid
-        ? '有现金退还时，请填写退款流水/凭证说明（至少 2 个字）'
-        : settleExpectedCash > 0 && !settlePaymentMethodValid
-          ? '有现金退还时，请选择打款方式'
-          : settleExpectedCash > 0 && !settleReceivingAccountValid
-            ? '有现金退还时，请填写收款账户（客户收款用的账号）'
-            : ''
+      : settlementPreviewQuery.isFetching
+        ? '正在读取退款结算金额'
+        : settlementPreviewQuery.isError || !settlementPreview
+          ? '请先读取退款结算金额'
+          : settlementHasGap
+            ? '应收计划金额不足，请先补齐抵扣所需金额'
+            : settleExpectedCash > 0 && !refundReferenceValid
+              ? '有现金退还时，请填写退款流水/凭证说明（至少 2 个字）'
+              : settleExpectedCash > 0 && !settlePaymentMethodValid
+                ? '有现金退还时，请选择打款方式'
+                : settleExpectedCash > 0 && !settleReceivingAccountValid
+                  ? '有现金退还时，请填写收款账户（客户收款用的账号）'
+                  : ''
   const refundAttachmentBusy = uploadRefundAttachmentMutation.isPending
     || deleteRefundAttachmentMutation.isPending
   const cancelReturnReasonValid = cancelReturnReason.trim().length >= 2
@@ -1366,11 +1644,14 @@ export default function OrderDetailPage() {
         ? { tab: 'receivables', label: '查看应收计划', hint: canPayment
             ? '还没有应收计划。先按约定的收款时间和比例生成各期应收。'
             : '还没有应收计划。请财务先按约定的收款时间建立应收计划。' }
-        : hasOpenReceivables
-          ? { tab: 'receivables', label: '查看应收计划', hint: canRegisterPayment
-              ? '客户实际打款后，到「应收计划」的对应期登记回款。'
-              : '可在「应收计划」查看各期金额、到期日和已收金额。' }
-          : null
+        : unplannedReceivableCents > 0n
+          ? { tab: 'receivables', label: '查看应收计划',
+              hint: `还有 ${formatMoney(paymentMoney(unplannedReceivableCents), order.currency)} 未安排应收期。` }
+          : hasOpenReceivables
+            ? { tab: 'receivables', label: '查看应收计划', hint: canRegisterPayment
+                ? '客户实际打款后，到「应收计划」的对应期登记回款。'
+                : '可在「应收计划」查看各期金额、到期日和已收金额。' }
+            : null
     : null
 
   // §9.9 复审：详情页原来只取"币种前缀"再自己拼，币种为空（历史订单）时就成了
@@ -1407,6 +1688,10 @@ export default function OrderDetailPage() {
 
   // 应收计划属于「要跟财务对账」的单据数据 → 金额一律两位小数（主人 2026-11-17 口径）。
   // formatMoney 只做千分位，不补位，所以先过 toTwoDecimals。
+  const pendingPaymentPlanIds = new Set(
+    (payments ?? []).filter((payment) => payment.status === 'pending').map((payment) => payment.receivable_plan_id),
+  )
+
   const receivableColumns = [
     { title: '节点', dataIndex: 'plan_name', width: 110 },
     {
@@ -1435,9 +1720,10 @@ export default function OrderDetailPage() {
       title: '状态',
       dataIndex: 'status_label',
       width: 110,
-      render: (value: string, record: Receivable) => (
-        <Tag color={PLAN_TONE[record.status] ?? 'grey'}>{value}</Tag>
-      ),
+      render: (value: string, record: Receivable) =>
+        record.status === 'pending' && pendingPaymentPlanIds.has(record.id)
+          ? <Tag color="orange">回款待确认</Tag>
+          : <Tag color={PLAN_TONE[record.status] ?? 'grey'}>{value}</Tag>,
     },
     {
       title: '操作',
@@ -1453,13 +1739,15 @@ export default function OrderDetailPage() {
         const planCancelled = record.status === 'cancelled' || order.status === 'cancelled'
         const pending = readPaymentAttempt(paymentStorageKey(record.id))
         const canRegister = canRegisterPayment && (Boolean(pending) || (record.status !== 'paid' && !planCancelled))
-        // ⚠️ 「删除」的判据必须是**后端的真实闸门**（2026-10-14 审查修）：
-        // 删除时后端判的是"该期下有没有**任何**回款行"（待确认/已驳回都算，
-        // 不带 status 过滤），而原来前端用的是 `received_amount > 0`
-        // —— 那只统计**已确认**的分配。于是"登记了一笔但财务还没确认"或
-        // "财务驳回了那笔"时，界面显示能删、点下去必然 422。
-        // 现在后端把真实判据作为 `has_payment_record` 返回，两边同一把尺子。
         const hasPayment = Boolean(record.has_payment_record)
+        const paymentRecordHint = (
+          <span style={{ fontSize: 12, color: 'var(--crm-text-3)', lineHeight: 1.5, whiteSpace: 'normal' }}>
+            {pendingPaymentPlanIds.has(record.id) ? '本期有回款待确认' : '本期有回款记录'}，不能删除。
+            <button type="button" className="crm-text-action" onClick={() => jumpToTab('payments')}>
+              查看回款记录
+            </button>
+          </span>
+        )
         const canDelete = canPayment && !hasPayment && !planCancelled
         // 点不了就得说清为什么（主人反复提过的口径）：一个都不给时不留空白，
         // 而是给出原因，别让用户对着空操作列猜。
@@ -1481,17 +1769,7 @@ export default function OrderDetailPage() {
               </span>
             )
           }
-          if (hasPayment) {
-            return (
-              <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-                该期已有回款记录（含待确认/已驳回），请先
-                <button type="button" className="crm-text-action" style={{ margin: '0 2px' }} onClick={() => jumpToTab('payments')}>
-                  去回款记录
-                </button>
-                处理
-              </span>
-            )
-          }
+          if (hasPayment) return paymentRecordHint
           return '请由订单负责人或财务登记'
         }
         return (
@@ -1519,35 +1797,14 @@ export default function OrderDetailPage() {
               {canDelete && (
                 <Popconfirm
                   title={`删除「${record.plan_name ?? '这一期'}」这个应收节点？`}
-                  content="删除后这期应收消失、订单应收合计随之变小，「收款」跟单节点会按剩余应收自动同步。已经收过款的节点不能删。"
+                  content="删除后这期应收消失、订单应收合计随之变小，「收款」跟单节点会按剩余应收自动同步。有关联回款记录的节点不能删。"
                   onConfirm={() => deleteReceivableMutation.mutate(record.id)}
                 >
                   <button type="button" className="crm-text-action" style={{ color: 'var(--crm-error, #ba1a1a)' }}>删除</button>
                 </Popconfirm>
               )}
             </div>
-            {hasPayment && !canDelete && (
-              <span style={{
-                display: 'block',
-                fontSize: 11,
-                color: 'var(--crm-text-3)',
-                lineHeight: 1.5,
-                textAlign: 'center',
-                whiteSpace: 'normal',
-              }}>
-                该期已有回款，不能删除；
-                <button type="button" className="crm-text-action"
-                  style={{ marginLeft: 2 }}
-                  onClick={() => {
-                    setActiveKey('payments')
-                    orderTabsRef.current?.scrollIntoView({ block: 'start' })
-                    orderTabsRef.current?.focus({ preventScroll: true })
-                  }}
-                >
-                  去「回款记录」调整分配
-                </button>
-              </span>
-            )}
+            {hasPayment && paymentRecordHint}
           </div>
         )
       },
@@ -1570,9 +1827,12 @@ export default function OrderDetailPage() {
       width: 190,
       render: (_: unknown, row: SalesReturn) => (
         <div>
-          <strong>{row.return_no}</strong>
-          <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-            {row.application_date || row.return_date} · {row.applicant_name || '—'} · 共 {row.items.length} 项
+          <div className="order-return-heading">
+            <strong>{row.return_no}</strong>
+            <span className="order-return-count">共 {row.items.length} 项</span>
+          </div>
+          <div className="order-return-meta">
+            <span>{row.application_date || row.return_date} · {row.applicant_name || '—'}</span>
           </div>
           {row.application_attachment_file_id && (
             <Button
@@ -1598,19 +1858,28 @@ export default function OrderDetailPage() {
       className: 'cell-right',
       render: (_: unknown, row: SalesReturn) => {
         return (
-          <div>
-            <div>
+          <div className="order-return-amount">
+            <div className="order-return-amount-total">
               {row.total_amount_exact
                 ? formatMoney(row.total_amount_exact, row.currency)
                 : '待填'}
             </div>
-            <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-              货款 {formatMoney(row.goods_refund_amount_exact, row.currency)}
-              · 运费 {formatMoney(row.freight_refund_amount_exact, row.currency)}
-              · 调整 {formatMoney(row.adjustment_amount_exact, row.currency)}
+            <div className="order-return-amount-part">
+              <span>货款</span>
+              <b>{formatMoney(row.goods_refund_amount_exact, row.currency)}</b>
+            </div>
+            {Number(row.freight_refund_amount_exact) !== 0 && (
+              <div className="order-return-amount-part">
+                <span>历史运费项</span>
+                <b>{formatMoney(row.freight_refund_amount_exact, row.currency)}</b>
+              </div>
+            )}
+            <div className="order-return-amount-part">
+              <span>调整</span>
+              <b>{formatMoney(row.adjustment_amount_exact, row.currency)}</b>
             </div>
             {row.adjustment_note && (
-              <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>{row.adjustment_note}</div>
+              <div className="order-return-amount-note">{row.adjustment_note}</div>
             )}
           </div>
         )
@@ -1622,9 +1891,6 @@ export default function OrderDetailPage() {
       render: (_: unknown, row: SalesReturn) => {
         const offset = Number(row.offset_amount_exact)
         const cash = Number(row.refund_amount_exact)
-        const total = Number(row.total_amount_exact)
-        const plannedOffset = Math.max(0, Math.min(total, Number(unreceivedAmount || 0)))
-        const plannedCash = Math.max(0, total - plannedOffset)
         let main = '—'
         if (row.status === 'settled') {
           main = `已抵扣未付款 ${formatMoney(row.offset_amount_exact, row.currency)}`
@@ -1635,7 +1901,7 @@ export default function OrderDetailPage() {
         } else if (row.status === 'completed') {
           main = offset > 0
             ? `已抵扣 ${formatMoney(row.offset_amount_exact, row.currency)} · 待登记现金退款 ${formatMoney(row.refund_amount_exact, row.currency)}`
-            : `待财务确认：先抵 ${formatMoney(plannedOffset, row.currency)}，现金退 ${formatMoney(plannedCash, row.currency)}`
+            : '待财务确认，打开后查看结算金额'
         } else if (row.status === 'receiving_pending') {
           main = '待确认收到退货'
         } else if (row.status === 'finance_returned') {
@@ -1810,6 +2076,8 @@ export default function OrderDetailPage() {
                 登记退款
               </Button>,
             )
+          } else if (Number(row.freight_refund_amount_exact) !== 0) {
+            actions.push(<span key="legacy-freight">含历史运费，请退回修改</span>)
           } else {
             actions.push(
               <Button key="settle" size="small" onClick={() => openSettlementModal(row)}>
@@ -1844,7 +2112,6 @@ export default function OrderDetailPage() {
               <Button key="revise" size="small" onClick={() => {
                 reviseReturnAmountMutation.reset()
                 setRevisionGoodsAmount(row.goods_refund_amount_exact)
-                setRevisionFreightAmount(row.freight_refund_amount_exact)
                 setRevisionAdjustmentAmount(row.adjustment_amount_exact)
                 setRevisionAdjustmentNote(row.adjustment_note ?? '')
                 setRevisionNote('')
@@ -1912,20 +2179,18 @@ export default function OrderDetailPage() {
       hintVariant: 'link' as const,
       hint: <button type="button" className="crm-text-action" onClick={() => jumpToTab('payments')}>去确认回款</button>,
     },
-    {
-      label: '已分配到应收期',
-      help: '到账的钱已经分配到具体应收期的金额。剩下的会留在「已到账待分配」里。',
-      value: formatMoney(toTwoDecimals(summary?.allocated_amount_exact ?? summary?.allocated_amount ?? 0), order.currency),
-      hintVariant: 'link' as const,
-      hint: <button type="button" className="crm-text-action" onClick={() => jumpToTab('receivables')}>查看应收计划</button>,
-    },
-    // 这两张也是「有异常才有意义」：钱都分配完、没有待确认的，
-    // 它们就是两个 ¥0.00 的空卡，把 4+2 的第二行撑出来。
+    ...(Number(order.overpayment_amount_exact ?? order.overpayment_amount ?? 0) > 0
+      ? [{
+          label: '超额到账',
+          value: formatMoney(toTwoDecimals(order.overpayment_amount_exact ?? order.overpayment_amount ?? 0), order.currency),
+          tone: 'warning' as const,
+        }]
+      : []),
     ...((summary?.returned_amount ?? 0) > 0
       ? [
           {
             label: '已退货金额',
-            help: '已审核的退款总额（货款+运费+改价调整）；财务确认时系统自动先冲客户未付款，剩余才现金退。明细见「退货记录」。',
+            help: '已审核的退款总额（货款和价款调整）；财务确认时系统自动先冲客户未付款，剩余才现金退。明细见「退货记录」。',
             value: formatMoney(
               toTwoDecimals(summary?.returned_amount_exact ?? summary?.returned_amount ?? 0),
               order.currency,
@@ -1936,7 +2201,7 @@ export default function OrderDetailPage() {
           },
         ]
       : []),
-    ...((summary?.unallocated_amount ?? 0) > 0
+    ...(Number(summary?.unallocated_amount_exact ?? summary?.unallocated_amount ?? 0) > 0
       ? [
           {
             label: '已到账待分配',
@@ -1980,6 +2245,35 @@ export default function OrderDetailPage() {
         ]
       : []),
   ]
+
+  // 页签角标只报“数量”，不抢主标题；加载完成前不占位，避免先闪一个 0。
+  const tabCounts: Record<string, number | undefined> = {
+    items: itemsQuery.data?.length,
+    shipments: shipmentsQuery.data?.batches?.length,
+    returns: returnsQuery.data?.length,
+    receivables: receivablesQuery.data?.length,
+    payments: paymentsQuery.data?.length,
+  }
+  const hasOverdueReceivable = Boolean(
+    receivablesQuery.data?.some((plan) => plan.status === 'overdue'),
+  )
+  const orderTabList = TABS.map(({ tab, itemKey }) => {
+    const count = tabCounts[itemKey]
+    return {
+      itemKey,
+      tab: (
+        <span className="order-tab-label">
+          <span>{tab}</span>
+          {count !== undefined && (
+            <span className={`order-tab-count${count === 0 ? ' is-zero' : ''}`}>{count}</span>
+          )}
+          {itemKey === 'receivables' && hasOverdueReceivable && (
+            <span className="order-tab-alert" title="有逾期应收" />
+          )}
+        </span>
+      ),
+    }
+  })
 
   return (
     <div className="page-container">
@@ -2219,8 +2513,6 @@ export default function OrderDetailPage() {
           </div>
         )}
         <KpiStrip
-          // 指标个数是浮动的：订单金额 / 实际到账 / 尚未到账 / 已分配到应收期 这 4 张常在，
-          // 再加上逾期、已到账待分配、待确认回款，最多 7 张。
           // kpi-grid 的最小卡宽是 240px，1130 可用宽度下只排得下 4 列 ——
           // 5 张时第 5 张被甩到第二行、右边空出四分之三（2026-11-17 巡检）。
           // 5 张走 kpi-cols-5、6 张走 kpi-cols-6；7 张仍按 4+3，再挤数字就认不出来了。
@@ -2239,10 +2531,7 @@ export default function OrderDetailPage() {
             <Button size="small" type="primary" theme="outline" onClick={() => jumpToTab(financeNext.tab)}>{financeNext.label}</Button>
           </div>
         )}
-        {/* 订单金额组成（2026-10-09「产品价格与运费分离」）：订单页要能解释
-            "这个总额是怎么来的"，不能只给一个数。运费是代收代付的钱 ——
-            客户全额承担、公司原额付给承运商，所以它既不是收入也不是成本。
-            ⚠️ 这几行都已含在订单金额里，只是拆分展示，不再相加。 */}
+        {/* 订单应付包括向客户代收的运费，实际运费在发货批次登记。 */}
         {order.goods_amount != null ? (
           <div
             style={{
@@ -2256,7 +2545,7 @@ export default function OrderDetailPage() {
           >
             <span>金额组成：</span>
             <span>产品货款 {formatMoney(order.goods_amount_exact ?? order.goods_amount, order.currency)}</span>
-            <span>+ 运费（代收代付） {formatMoney(order.logistics_amount_exact ?? order.logistics_amount ?? 0, order.currency)}</span>
+            <span>+ 向客户代收运费 {formatMoney(order.logistics_amount_exact ?? order.logistics_amount ?? 0, order.currency)}</span>
             <span>+ 其他费用 {formatMoney(order.other_charge_amount_exact ?? order.other_charge_amount ?? 0, order.currency)}</span>
             <span>+ 优惠 {formatMoney(order.discount_amount_exact ?? order.discount_amount ?? 0, order.currency)}</span>
             <span style={{ color: 'var(--crm-text)' }}>
@@ -2272,11 +2561,11 @@ export default function OrderDetailPage() {
       </DetailHeader>
 
       <SectionCard>
-        <div ref={orderTabsRef} tabIndex={-1}>
-          <Tabs type="line" activeKey={activeKey} onChange={setActiveKey} tabList={TABS} />
+        <div ref={orderTabsRef} tabIndex={-1} className="order-detail-tabs">
+          <Tabs type="line" activeKey={activeKey} onChange={setActiveKey} tabList={orderTabList} />
         </div>
 
-        <div style={{ marginTop: 16 }}>
+        <div style={{ marginTop: 18 }}>
           {activeKey === 'items' && (
             <Table<OrderItem>
               columns={itemColumns}
@@ -2332,6 +2621,14 @@ export default function OrderDetailPage() {
                         : '客户打款后，在对应期点「登记回款」。同一期可以分多次收，财务确认后才计入已收金额。'}
                 </p>
                 <div style={{ flex: 1 }} />
+                {canAddReceivable && (
+                  <Button type="primary" theme="outline" onClick={() => {
+                    addReceivableMutation.reset()
+                    setNewReceivable({ name: '', amount: paymentMoney(unplannedReceivableCents), date: null })
+                  }}>
+                    新增应收期
+                  </Button>
+                )}
                 {canGenerateReceivables && (
                   <Button type="primary"
                     theme="outline"
@@ -2438,13 +2735,7 @@ export default function OrderDetailPage() {
                   render: (_: unknown, record: Payment) => (
                     <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                       {record.status === 'pending' && canPayment && !orderCancelled && (
-                        <Popconfirm
-                          title="确认收到这笔回款？"
-                          content={`请核对到账日期和金额 ${formatMoney(record.received_amount_exact ?? record.received_amount, record.currency ?? order.currency)}。确认后会计入实收，并按规则分配到应收期。`}
-                          onConfirm={() => confirmMutation.mutate(record.id)}
-                        >
-                          <Button size="small" theme="borderless">确认回款</Button>
-                        </Popconfirm>
+                        <PaymentConfirmButton payment={record} label="确认回款" onChanged={refresh} />
                       )}
                       {record.status === 'confirmed' && canPayment && (
                         <>
@@ -2496,10 +2787,18 @@ export default function OrderDetailPage() {
                     theme="outline"
                     style={{ marginLeft: 8 }}
                     onClick={() => {
+                      // 已发生/已跳过的节点不能被“取消勾选”抹掉：它们是历史事实，
+                      // 打开弹窗时先并回范围，后端保存时也会再强制并一次。
+                      const configured = scheduleScopeFromOffsets(order?.plan_offsets)
+                      const locked = (milestonesQuery.data ?? [])
+                        .filter((row) => ALL_SCHEDULE_NODE_KEYS.includes(row.node)
+                          && (Boolean(row.actual_date) || row.status === 'skipped'))
+                        .map((row) => row.node)
                       setScheduleForm({
                         new_delivery_date: order?.delivery_date ?? '', reason: '',
                         delivery_kind: order.delivery_kind ?? 'shipping', transit_days: order.transit_days ?? 0,
-                        plan_offsets: order.plan_offsets ?? { contract: 30, deposit: 28, pre_sample_sent: 20, pre_sample_confirmed: 15, first_shipment: 0, payment: -15 },
+                        plan_offsets: { ...DEFAULT_PLAN_OFFSETS, ...(order?.plan_offsets ?? {}) },
+                        included_nodes: Array.from(new Set([...configured, ...locked])),
                       })
                       setSchedulePreview(null)
                       setScheduleVisible(true)
@@ -2510,88 +2809,171 @@ export default function OrderDetailPage() {
                 )}
               </div>
               {/* 交期变更历史（方案 :105「展示受影响节点及批次」「保留修改前后版本」）：
-                  待确认的单要能在这里确认，已确认的单留着当时的前后对比 */}
+                  原来把审计快照直接铺成几行文字，提交/确认两份重复、账号名也裸露。
+                  现在默认只留摘要，展开后按“节点 / 原计划 / 新计划”看差异。 */}
               {(scheduleChangesQuery.data?.length ?? 0) > 0 && (
-                <div style={{ marginBottom: 12 }}>
-                  <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 6 }}>
-                    交期变更记录（最新在上）
+                <div className="order-schedule-history">
+                  <div className="order-schedule-history-title">
+                    交期变更记录 <span>最新在上</span>
                   </div>
-                  {scheduleChangesQuery.data!.map((row) => (
-                    <div
-                      key={row.id}
-                      style={{
-                        border: '1px solid var(--crm-border, #e5e5e5)',
-                        borderRadius: 6,
-                        padding: '8px 10px',
-                        marginBottom: 6,
-                        fontSize: 12,
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <Tag color={row.status === 'confirmed' ? 'green' : 'orange'}>
-                          {row.status_label}
-                        </Tag>
-                        <span>
-                          客户要求日期 {row.old_delivery_date ?? '未设'} → <b>{row.new_delivery_date}</b>
-                        </span>
-                        <span style={{ color: 'var(--crm-text-3)' }}>
-                          受影响：节点 {row.affected?.nodes?.length ?? 0} 个、批次{' '}
-                          {row.affected?.batches?.length ?? 0} 个
-                        </span>
-                        <div style={{ flex: 1 }} />
-                        {row.status === 'pending' && can('order:manage') && (
-                          <>
-                            {/* 重排会真的改计划交期，同排的「作废」早有确认，这个也该有 */}
-                            <Popconfirm
-                              title="确认并重排交期？"
-                              content="确认后这张变更单会生效，相关批次的计划日期会被改写。"
-                              onConfirm={() => confirmScheduleMutation.mutate(row.id)}
-                            >
-                              <Button type="primary"
-                                size="small"
-                                theme="outline"
-                                loading={confirmScheduleMutation.isPending}
-                              >
-                                确认并重排
-                              </Button>
-                            </Popconfirm>
-                            {/* 作废出口：库上"一单只允许一张待确认"，
-                                没有它这张单会永久堵死该订单之后的交期变更 */}
-                            <Popconfirm
-                              title="作废这张交期变更单？"
-                              content="不会改动任何计划日期，之后可以重新发起。"
-                              onConfirm={() => cancelScheduleMutation.mutate(row.id)}
-                            >
-                              <button type="button" className="crm-text-action" style={{ marginLeft: 8, color: 'var(--crm-text-3)' }}>作废</button>
-                            </Popconfirm>
-                          </>
-                        )}
-                      </div>
-                      {row.affected?.planning && <div style={{ marginTop: 4 }}>
-                        {row.affected.planning.after.delivery_kind === 'arrival' ? '到货日' : '发货日'}；运输 {row.affected.planning.after.transit_days} 天；
-                        建议发货日 {row.affected.new_shipment_date}（自然日）
-                      </div>}
-                      <details style={{ marginTop: 6 }}><summary>查看计划前后及实际生效记录</summary>
-                        {[['提交时建议', row.affected], ['确认时生效', row.affected?.applied]].map(([label, value]) => {
-                          const snapshot = value as typeof row.affected
-                          if (!snapshot) return null
-                          return <div key={String(label)} style={{ marginTop: 6 }}><b>{String(label)}</b>
-                            {snapshot.nodes.map(n => <div key={n.node}>{n.label}：{n.before ?? '未排期'} → {n.after ?? '未排期'}</div>)}
-                            {snapshot.batches.map(b => <div key={b.batch_id}>第 {b.batch_no} 批：{b.before ?? '未排期'} → {b.after ?? '未排期'}</div>)}
-                            {snapshot.batches_to_confirm?.map(b => <div key={`confirm-${b.batch_id}`} style={{ color: 'var(--crm-text-3)' }}>第 {b.batch_no} 批：计划 {b.planned_date}，系统未自动调整，需人工改计划日</div>)}
+                  {scheduleChangesQuery.data!.map((row) => {
+                    const affected = row.affected
+                    const applied = affected?.applied
+                    const nodes = (affected?.nodes ?? []).map((node) => {
+                      const appliedNode = applied?.nodes?.find((item) => item.node === node.node)
+                      return { ...node, appliedAfter: appliedNode?.after ?? node.after }
+                    })
+                    const batches = (affected?.batches ?? []).map((batch) => {
+                      const appliedBatch = applied?.batches?.find((item) => item.batch_id === batch.batch_id)
+                      return { ...batch, appliedAfter: appliedBatch?.after ?? batch.after }
+                    })
+                    const appliedDiff =
+                      nodes.some((node) => node.appliedAfter !== node.after) ||
+                      batches.some((batch) => batch.appliedAfter !== batch.after)
+                    const statusColor =
+                      row.status === 'confirmed' ? 'green' : row.status === 'cancelled' ? 'grey' : 'orange'
+                    const confirmer = scheduleActorLabel(row.confirmed_by_name, row.confirmed_by)
+                    return (
+                      <div
+                        key={row.id}
+                        className={`order-schedule-change${row.status === 'pending' ? ' is-pending' : ''}`}
+                      >
+                        <div className="order-schedule-change-head">
+                          <div className="order-schedule-change-title">
+                            <Tag color={statusColor}>{row.status_label}</Tag>
+                            <span className="order-schedule-change-date">
+                              客户交期 <span>{row.old_delivery_date ?? '未设'}</span>
+                              <span className="order-schedule-change-arrow">→</span>
+                              <strong>{row.new_delivery_date ?? '未设'}</strong>
+                            </span>
                           </div>
-                        })}
-                      </details>
-                      {row.reason && <div style={{ marginTop: 4 }}>原因：{row.reason}</div>}
-                      {row.confirmed_at && (
-                        <div style={{ marginTop: 2, color: 'var(--crm-text-3)' }}>
-                          由 {row.confirmed_by_name ?? row.confirmed_by} 于{' '}
-                          {formatBeijingTime(row.confirmed_at)} 确认
-                          {row.confirm_remark ? `（${row.confirm_remark}）` : ''}
+                          {row.status === 'pending' && can('order:manage') && (
+                            <div className="order-schedule-change-actions">
+                              {/* 重排会真的改计划交期，同排的「作废」早有确认，这个也该有 */}
+                              <Popconfirm
+                                title="确认并重排交期？"
+                                content="确认后这张变更单会生效，相关批次的计划日期会被改写。"
+                                onConfirm={() => confirmScheduleMutation.mutate(row.id)}
+                              >
+                                <Button
+                                  type="primary"
+                                  size="small"
+                                  theme="outline"
+                                  loading={confirmScheduleMutation.isPending}
+                                >
+                                  确认并重排
+                                </Button>
+                              </Popconfirm>
+                              {/* 作废出口：库上"一单只允许一张待确认"，
+                                  没有它这张单会永久堵死该订单之后的交期变更 */}
+                              <Popconfirm
+                                title="作废这张交期变更单？"
+                                content="不会改动任何计划日期，之后可以重新发起。"
+                                onConfirm={() => cancelScheduleMutation.mutate(row.id)}
+                              >
+                                <button type="button" className="crm-text-action">作废</button>
+                              </Popconfirm>
+                            </div>
+                          )}
                         </div>
-                      )}
-                    </div>
-                  ))}
+
+                        <div className="order-schedule-change-meta">
+                          <span>
+                            影响 <b>{affected?.nodes?.length ?? 0}</b> 个节点
+                            <i>·</i>
+                            <b>{affected?.batches?.length ?? 0}</b> 个批次
+                          </span>
+                          {affected?.planning && (
+                            <span>
+                              {affected.planning.after.delivery_kind === 'arrival' ? '到货日' : '发货日'}
+                              <i>·</i>
+                              运输 <b>{affected.planning.after.transit_days}</b> 天
+                              <i>·</i>
+                              建议发货 <b>{affected.new_shipment_date}</b>
+                            </span>
+                          )}
+                          {row.confirmed_at && (
+                            <span>
+                              确认人 {confirmer}
+                              <i>·</i>
+                              {formatBeijingTime(row.confirmed_at)}
+                            </span>
+                          )}
+                        </div>
+
+                        {row.reason && <div className="order-schedule-change-reason">原因：{row.reason}</div>}
+                        {row.confirm_remark && (
+                          <div className="order-schedule-change-reason">确认备注：{row.confirm_remark}</div>
+                        )}
+
+                        <details className="order-schedule-change-detail">
+                          <summary>查看计划变更（{nodes.length} 个节点）</summary>
+                          {nodes.length > 0 && (
+                            <div className="order-schedule-change-table">
+                              <table>
+                                <thead>
+                                  <tr>
+                                    <th>节点</th>
+                                    <th>原计划</th>
+                                    <th>新计划</th>
+                                    {appliedDiff && <th>实际生效</th>}
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {nodes.map((node) => (
+                                    <tr key={node.node}>
+                                      <td>{scheduleNodeLabel(node.node, node.label)}</td>
+                                      <td className="is-muted">{node.before ?? '未排期'}</td>
+                                      <td>{node.after ?? '未排期'}</td>
+                                      {appliedDiff && <td>{node.appliedAfter ?? '未排期'}</td>}
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
+                          {batches.length > 0 && (
+                            <div className="order-schedule-change-table">
+                              <table>
+                                <thead>
+                                  <tr>
+                                    <th>发货批次</th>
+                                    <th>原计划</th>
+                                    <th>新计划</th>
+                                    {appliedDiff && <th>实际生效</th>}
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {batches.map((batch) => (
+                                    <tr key={batch.batch_id}>
+                                      <td>第 {batch.batch_no} 批</td>
+                                      <td className="is-muted">{batch.before ?? '未排期'}</td>
+                                      <td>{batch.after ?? '未排期'}</td>
+                                      {appliedDiff && <td>{batch.appliedAfter ?? '未排期'}</td>}
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
+                          {(affected?.batches_to_confirm?.length ?? 0) > 0 && (
+                            <div className="order-schedule-change-note">
+                              {affected!.batches_to_confirm!.map((batch) => (
+                                <div key={`confirm-${batch.batch_id}`}>
+                                  第 {batch.batch_no} 批：计划 {batch.planned_date}，系统未自动调整，需要人工改计划日。
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                          {appliedDiff && (
+                            <div className="order-schedule-change-note">
+                              确认时计划被调整过，实际生效日期以上表为准。
+                            </div>
+                          )}
+                        </details>
+                      </div>
+                    )
+                  })}
                 </div>
               )}
               <Table<OrderMilestoneRow>
@@ -2679,7 +3061,6 @@ export default function OrderDetailPage() {
                 </span>
                 {canManage && (
                   <Button type="primary" size="small" theme="outline" disabled={Boolean(shipmentPlanBlocked)} onClick={() => {
-                    shipmentKeyRef.current = newRequestKey()
                     setPlannedQtys({})
                     setShipmentPlanDate(null)
                     setCreateShipmentVisible(true)
@@ -2733,6 +3114,40 @@ export default function OrderDetailPage() {
                     onHeaderCell: () => ({ className: 'col-hide-narrow' }),
                     render: (_: unknown, record: ShipmentBatchRow) =>
                       record.tracking_no ? `${record.logistics_company ?? ''} ${record.tracking_no}` : '-',
+                  },
+                  {
+                    title: '实际运费',
+                    width: 124,
+                    className: 'order-shipment-freight-cell',
+                    render: (_: unknown, record: ShipmentBatchRow) => {
+                      if (record.status !== 'shipped') return '—'
+                      if (record.customer_freight_amount != null) {
+                        const amount = formatMoney(record.customer_freight_amount, order.currency)
+                        return (
+                          <span className="order-shipment-freight" title={`客户承担 ${amount}`}>
+                            <span className="order-shipment-freight__payer">客户承担</span>
+                            <span className="order-shipment-freight__amount">{amount}</span>
+                          </span>
+                        )
+                      }
+                      if (record.company_freight_amount != null) {
+                        const amount = formatMoney(record.company_freight_amount, order.currency)
+                        return (
+                          <span className="order-shipment-freight" title={`公司承担 ${amount}`}>
+                            <span className="order-shipment-freight__payer">公司承担</span>
+                            <span className="order-shipment-freight__amount">{amount}</span>
+                          </span>
+                        )
+                      }
+                      if (!can('order:manage') || order.status === 'cancelled') return '未登记'
+                      return (
+                        <button type="button" className="crm-text-action" onClick={() => {
+                          setFreightInput('')
+                          setFreightPayer(null)
+                          setFreightTarget(record)
+                        }}>填写运费</button>
+                      )
+                    },
                   },
                   {
                     title: '本批偏差',
@@ -2838,7 +3253,7 @@ export default function OrderDetailPage() {
             <>
               <div className="toolbar">
                 <p className="workflow-guide">
-                  售后必须挂订单：业务员填退款金额构成（货款、运费、改价/其他调整）和退款登记表，
+                  售后必须挂订单：业务员填退款金额构成（货款、改价/其他调整）和退款登记表，
                   主管审核 → 业务员或主管确认收到货 → 财务按审核后的总额退款，并由财务填写收款账户和打款方式。
                   财务不改金额，系统自动先冲客户未付款，剩余才现金退。
                   {returnReviewingCount > 0 ? ` 当前有 ${returnReviewingCount} 张待主管审核。` : ''}
@@ -2848,18 +3263,21 @@ export default function OrderDetailPage() {
                   {returnFinanceReturnedCount > 0 ? ` 当前有 ${returnFinanceReturnedCount} 张被财务退回修改。` : ''}
                 </p>
                 <div style={{ flex: 1 }} />
+                {canManage && hasPendingReturnCreate(orderId) && (
+                  <Button theme="outline" loading={createReturnMutation.isPending}
+                    onClick={() => createReturnMutation.mutate(null)}>核对上次售后申请</Button>
+                )}
                 {canManage && (
                   <Button
                     type="primary"
                     theme="outline"
-                    disabled={returnableRows.length === 0}
+                    disabled={returnableRows.length === 0 || createReturnMutation.isPending}
                     onClick={() => {
                       createReturnMutation.reset()
                       setReturnReasonCode('customer_rejected')
                       setReturnReason('')
                       setReturnRemark('')
                       setReturnGoodsAmount('')
-                      setReturnFreightAmount('0')
                       setReturnAdjustmentAmount('0')
                       setReturnAdjustmentNote('')
                       setReturnTrackingNo('')
@@ -2881,6 +3299,7 @@ export default function OrderDetailPage() {
                 </p>
               )}
               <Table<SalesReturn>
+                className="order-returns-table"
                 columns={returnColumns}
                 dataSource={returns}
                 loading={returnsQuery.isLoading}
@@ -2944,7 +3363,7 @@ export default function OrderDetailPage() {
         style={{ maxWidth: 'calc(100vw - 32px)' }}
         title="排发货批次"
         visible={createShipmentVisible}
-        onCancel={() => setCreateShipmentVisible(false)}
+        onCancel={() => { if (!createShipmentMutation.isPending) setCreateShipmentVisible(false) }}
         onOk={() => createShipmentMutation.mutate()}
         confirmLoading={createShipmentMutation.isPending}
         okText="保存批次"
@@ -2998,9 +3417,10 @@ export default function OrderDetailPage() {
         visible={Boolean(shipTarget)}
         onCancel={() => { if (!shipShipmentMutation.isPending) closeShipment() }}
         onOk={() => {
-          if (shipTarget) shipShipmentMutation.mutate(shipTarget.id)
+          if (shipTarget && !shipFreightInvalid) shipShipmentMutation.mutate(shipTarget.id)
         }}
         confirmLoading={shipShipmentMutation.isPending}
+        okButtonProps={{ disabled: shipFreightInvalid }}
         okText="确认发货"
         cancelText="取消"
       >
@@ -3057,163 +3477,406 @@ export default function OrderDetailPage() {
             <label htmlFor="shipment-tracking" style={{ display: 'block', marginBottom: 4 }}>运单号</label>
             <Input id="shipment-tracking" value={shipForm.tracking} onChange={(v) => setShipForm({ ...shipForm, tracking: v })} />
           </div>
+          <div>
+            <FormLabel>运费承担方</FormLabel>
+            {orderFreightPayer ? <div>{orderFreightPayerLabel}</div> : (
+              <Select aria-label="发货运费承担方" placeholder="选承担方" showClear
+                value={shipForm.freightPayer ?? undefined} optionList={SHIPMENT_FREIGHT_PAYERS}
+                onChange={(value) => setShipForm({ ...shipForm, freightPayer: (value as ShipmentFreightPayer | undefined) ?? null })}
+                style={{ width: '100%' }} />
+            )}
+            {shipFreightPayer && (
+              <>
+                <label htmlFor="shipment-freight-amount">实际运费（元）</label>
+                <Input id="shipment-freight-amount" inputMode="decimal" value={shipForm.freightAmount}
+                  validateStatus={shipFreightAmount && shipFreightInvalid ? 'error' : 'default'}
+                  aria-describedby="shipment-freight-hint"
+                  onChange={(value) => setShipForm({ ...shipForm, freightAmount: value })} />
+              </>
+            )}
+            <div id="shipment-freight-hint" className="workflow-guide">
+              {shipFreightPayer && !orderFreightPayer ? '填写实际支付给物流的金额，最多两位小数。' : '运费待核实时可以先登记发货，核实后从批次填写。'}
+            </div>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
+        width={440}
+        style={{ maxWidth: 'calc(100vw - 32px)' }}
+        title={`第 ${freightTarget?.batch_no ?? ''} 批 · 填写运费`}
+        visible={freightTarget !== null}
+        onCancel={() => { if (!recordFreightMutation.isPending) setFreightTarget(null) }}
+        onOk={() => {
+          if (freightTarget && freightPayer && freightAmount && !freightInputInvalid) {
+            recordFreightMutation.mutate({ batchId: freightTarget.id, payer: freightPayer, amount: freightAmount })
+          }
+        }}
+        confirmLoading={recordFreightMutation.isPending}
+        okButtonProps={{ disabled: !freightPayer || !freightAmount || freightInputInvalid }}
+        okText="保存运费"
+        cancelText="取消"
+      >
+        <FormLabel required={!orderFreightPayer}>运费承担方</FormLabel>
+        {orderFreightPayer ? <div>{orderFreightPayerLabel}</div> : (
+          <Select aria-label="补登记运费承担方" placeholder="请选择" value={freightPayer ?? undefined}
+            optionList={SHIPMENT_FREIGHT_PAYERS} disabled={recordFreightMutation.isPending}
+            onChange={(value) => setFreightPayer(value as ShipmentFreightPayer)} style={{ width: '100%' }} />
+        )}
+        <label htmlFor="record-shipment-freight">实际运费（元）</label>
+        <Input
+          id="record-shipment-freight"
+          inputMode="decimal"
+          value={freightInput}
+          disabled={recordFreightMutation.isPending}
+          validateStatus={freightInputInvalid ? 'error' : 'default'}
+          aria-invalid={freightInputInvalid}
+          aria-describedby="record-shipment-freight-hint"
+          onChange={setFreightInput}
+        />
+        <div id="record-shipment-freight-hint" className="workflow-guide">
+          {freightInputInvalid ? '请输入非负金额，最多两位小数。' : '填写已核实的金额，由所选一方承担。'}
         </div>
       </Modal>
 
       <Modal
         title="交期与跟单计划"
+        className="order-plan-modal-shell"
         visible={scheduleVisible}
         onCancel={() => setScheduleVisible(false)}
-        width={680}
+        width={720}
         footer={
-          <div>
-            {/* 页脚正上方写清「预览受影响面」为什么点不动（7 个数字框 + 客户要求
-                日期，逐项点名）——不写的话用户只看到一个灰按钮，不知道差在哪。 */}
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 12 }}>
+          <div className="order-plan-footer">
+            <div className="order-plan-footer-hint">
+              {scheduleBlockedReasons.length === 0 && scheduleFooterHint}
+            </div>
+            <div className="order-plan-footer-actions">
               <Button onClick={() => setScheduleVisible(false)}>取消</Button>
               <GuardedButton
-                  loading={schedulePreviewMutation.isPending}
-                  disabled={scheduleBlockedReasons.length > 0}
-                  blockedReasons={scheduleBlockedReasons}
-                  action="预览受影响面"
-                  onClick={() => schedulePreviewMutation.mutate()}
-                >
-                  预览受影响面
-                </GuardedButton>
-              <GuardedButton
-                  theme="solid"
-                  loading={createScheduleMutation.isPending}
-                  disabled={submitBlockedReasons.length > 0}
-                  blockedReasons={submitBlockedReasons}
-                  action="提交待确认计划"
-                  onClick={() => createScheduleMutation.mutate()}
-                >
-                  提交待确认计划
-                </GuardedButton>
+                theme="solid"
+                loading={schedulePreviewMutation.isPending || createScheduleMutation.isPending}
+                disabled={scheduleBlockedReasons.length > 0}
+                blockedReasons={scheduleBlockedReasons}
+                action={schedulePreview ? '确认提交' : '提交待确认计划'}
+                onClick={submitSchedulePlan}
+              >
+                {schedulePreview ? '确认提交' : '提交待确认计划'}
+              </GuardedButton>
             </div>
           </div>
         }
       >
-        <div style={{ display: 'grid', gap: 10 }}>
-          <div>
-            <div style={{ marginBottom: 4 }}>客户要求日期</div>
-            <DatePicker
-              type="date"
-              format="yyyy-MM-dd"
-              showClear
-              style={{ width: '100%' }}
+        <div className="order-plan-modal">
+          <div className="order-plan-intro">
+            <div>
+              <div className="order-plan-kicker">
+                {hasExistingPlan ? '调整已有节点计划' : '首次排计划'}
+              </div>
+              <p>
+                {hasExistingPlan
+                  ? '这单已有节点计划。下面按客户新日期重算已勾选节点，先看影响面，提交后还要责任人确认才生效。'
+                  : '这单还没有节点计划。下面按客户要求日期倒排已勾选节点，提交后由责任人确认，不会直接改对客承诺。'}
+              </p>
+            </div>
+            <span className={`order-plan-mode ${hasExistingPlan ? 'is-edit' : 'is-new'}`}>
+              {hasExistingPlan ? '调整' : '新排'}
+            </span>
+          </div>
+
+          <div
+            className="order-plan-basics"
+            style={{
+              gridTemplateColumns: scheduleForm.delivery_kind === 'arrival'
+                ? 'minmax(0, 1.4fr) minmax(160px, .7fr) minmax(140px, .6fr)'
+                : 'minmax(0, 1.4fr) minmax(180px, .7fr)',
+            }}
+          >
+            <div className="order-plan-field">
+              <label>客户要求日期</label>
+              <DatePicker
+                type="date"
+                format="yyyy-MM-dd"
+                showClear
+                aria-label="客户要求日期"
+                style={{ width: '100%' }}
+                disabled={schedulePreviewMutation.isPending || createScheduleMutation.isPending}
+                value={scheduleForm.new_delivery_date ? new Date(scheduleForm.new_delivery_date) : undefined}
+                placeholder={order?.delivery_date ?? '选择日期'}
+                onChange={(_, dateStr) => {
+                  setScheduleForm({ ...scheduleForm, new_delivery_date: (dateStr as string) || '' })
+                  // 改了交期，之前的预览就过期了——必须重新预览，不能拿旧结果去生成单子
+                  setSchedulePreview(null)
+                }}
+              />
+            </div>
+            <div className="order-plan-field">
+              <label>客户要求的是</label>
+              <Select
+                aria-label="交期类型"
+                disabled={schedulePreviewMutation.isPending || createScheduleMutation.isPending}
+                value={scheduleForm.delivery_kind}
+                style={{ width: '100%' }}
+                optionList={[{ value: 'shipping', label: '发货日' }, { value: 'arrival', label: '到货日' }]}
+                onChange={(v) => {
+                  setScheduleForm({ ...scheduleForm, delivery_kind: v as 'shipping' | 'arrival', transit_days: 0 })
+                  setSchedulePreview(null)
+                }}
+              />
+            </div>
+            {scheduleForm.delivery_kind === 'arrival' && (
+              <div className="order-plan-field">
+                <label>预计运输天数（自然日）</label>
+                <InputNumber
+                  aria-label="预计运输天数"
+                  disabled={schedulePreviewMutation.isPending || createScheduleMutation.isPending}
+                  min={0}
+                  max={365}
+                  precision={0}
+                  style={{ width: '100%' }}
+                  value={scheduleForm.transit_days}
+                  onChange={(v) => {
+                    setScheduleForm({ ...scheduleForm, transit_days: typeof v === 'number' ? v : NaN })
+                    setSchedulePreview(null)
+                  }}
+                />
+              </div>
+            )}
+          </div>
+
+          <div className="order-plan-scope">
+            <div className="order-plan-section-head">
+              <div>
+                <strong>适用节点</strong>
+                <span>不勾选的不显示、不参与倒排和提醒；已发生/已跳过的节点会保留。</span>
+              </div>
+              <Button
+                size="small"
+                theme="borderless"
+                loading={saveScopeMutation.isPending}
+                disabled={!scheduleScopeDirty || schedulePreviewMutation.isPending || createScheduleMutation.isPending}
+                onClick={() => saveScopeMutation.mutate()}
+              >
+                保存节点选择
+              </Button>
+            </div>
+            <div className="order-plan-scope-options">
+              {SCHEDULE_NODE_DEFS.map(({ key, label }) => {
+                const existing = milestoneByNode.get(key)
+                const locked = Boolean(existing?.actual_date) || existing?.status === 'skipped'
+                const required = key === 'first_shipment'
+                const checked = required || locked || scheduleForm.included_nodes.includes(key)
+                const suffix = required
+                  ? '（必选）'
+                  : existing?.actual_date
+                    ? '（已发生）'
+                    : existing?.status === 'skipped'
+                      ? '（已跳过）'
+                      : ''
+                return (
+                  <Checkbox
+                    key={key}
+                    checked={checked}
+                    disabled={required || locked || saveScopeMutation.isPending
+                      || schedulePreviewMutation.isPending || createScheduleMutation.isPending}
+                    onChange={(event) => {
+                      const next = Boolean(event.target.checked)
+                      setScheduleForm((form) => ({
+                        ...form,
+                        included_nodes: next
+                          ? Array.from(new Set([...form.included_nodes, key]))
+                          : form.included_nodes.filter((item) => item !== key),
+                      }))
+                      // 范围变化会让旧影响面失真，必须重新预览。
+                      setSchedulePreview(null)
+                    }}
+                  >
+                    {label}{suffix}
+                  </Checkbox>
+                )
+              })}
+            </div>
+          </div>
+
+          <div className="order-plan-section-head">
+            <div>
+              <strong>节点倒排</strong>
+              <span>正数 = 发货前，负数 = 发货后；改完数字，右边会直接算出计划日。</span>
+            </div>
+            <Button
+              className="order-plan-reset"
+              size="small"
+              theme="borderless"
               disabled={schedulePreviewMutation.isPending || createScheduleMutation.isPending}
-              value={scheduleForm.new_delivery_date ? new Date(scheduleForm.new_delivery_date) : undefined}
-              placeholder={order?.delivery_date ?? '选择日期'}
-              onChange={(_, dateStr) => {
-                setScheduleForm({ ...scheduleForm, new_delivery_date: (dateStr as string) || '' })
-                // 改了交期，之前的预览就过期了——必须重新预览，不能拿旧结果去生成单子
+              onClick={() => {
+                setScheduleForm({ ...scheduleForm, plan_offsets: { ...DEFAULT_PLAN_OFFSETS } })
                 setSchedulePreview(null)
               }}
-            />
+            >
+              恢复建议值
+            </Button>
           </div>
-          <div style={{ display: 'flex', gap: 16 }}>
-            <div><div>客户要求的是</div><Select aria-label="交期类型" disabled={schedulePreviewMutation.isPending || createScheduleMutation.isPending} value={scheduleForm.delivery_kind} style={{ width: 180 }}
-              optionList={[{ value: 'shipping', label: '发货日' }, { value: 'arrival', label: '到货日' }]}
-              onChange={(v) => { setScheduleForm({ ...scheduleForm, delivery_kind: v as 'shipping' | 'arrival', transit_days: 0 }); setSchedulePreview(null) }} /></div>
-            {scheduleForm.delivery_kind === 'arrival' && <div><div>预计运输天数（自然日）</div>
-              <InputNumber aria-label="预计运输天数" disabled={schedulePreviewMutation.isPending || createScheduleMutation.isPending} min={0} max={365} precision={0} value={scheduleForm.transit_days}
-                onChange={(v) => { setScheduleForm({ ...scheduleForm, transit_days: typeof v === 'number' ? v : NaN }); setSchedulePreview(null) }} /></div>}
+
+          <div className="order-plan-list">
+            {scheduleRows.map((row, index) => (
+              <div key={row.key} className={`order-plan-row is-${row.state}`}>
+                <span className="order-plan-step">{index + 1}</span>
+                <div className="order-plan-node">
+                  <strong>{row.label}</strong>
+                  <span>
+                    {row.locked
+                      ? (row.actual ? '已发生，保留实际日期' : '已跳过，不参与计划')
+                      : scheduleTimingText(row.offset)}
+                  </span>
+                </div>
+                <div className="order-plan-offset">
+                  <InputNumber
+                    aria-label={`${row.label}相对发货日天数${row.locked ? '（已发生，只读）' : ''}`}
+                    disabled={row.locked || schedulePreviewMutation.isPending || createScheduleMutation.isPending}
+                    min={-365}
+                    max={365}
+                    precision={0}
+                    value={Number.isFinite(row.offset) ? row.offset : undefined}
+                    onChange={(v) => {
+                      setScheduleForm({
+                        ...scheduleForm,
+                        plan_offsets: {
+                          ...scheduleForm.plan_offsets,
+                          [row.key]: typeof v === 'number' ? v : NaN,
+                        },
+                      })
+                      setSchedulePreview(null)
+                    }}
+                  />
+                  <span>天</span>
+                </div>
+                <div className="order-plan-date">
+                  <span className="order-plan-date-label">
+                    {row.locked && row.actual ? '实际日' : '计划日'}
+                  </span>
+                  <strong>
+                    {row.locked
+                      ? (row.actual ?? '—')
+                      : (row.after ?? '待定')}
+                  </strong>
+                  <em>
+                    {row.locked
+                      ? (row.actual ? '已发生，不改' : '已跳过，不改')
+                      : row.current
+                        ? (row.current === row.after ? '与原计划一致' : `原 ${row.current}`)
+                        : '原未排'}
+                  </em>
+                </div>
+                <span className={`order-plan-state is-${row.state}`}>
+                  {row.skipped ? '已跳过' : SCHEDULE_STATE_LABELS[row.state]}
+                </span>
+              </div>
+            ))}
           </div>
-          <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>按自然日倒排。以下为建议参数，需责任人核对；正数表示发货前，负数表示发货后。</div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: 10 }}>
-            {Object.entries({ contract: '签订合同', deposit: '付定金', pre_sample_sent: '产前样发出', pre_sample_confirmed: '产前样确认', first_shipment: '首批发货', payment: '收款' }).map(([key, label]) =>
-              <div key={key}><div>{label}提前天数</div><InputNumber aria-label={`${label}提前天数`} disabled={schedulePreviewMutation.isPending || createScheduleMutation.isPending} min={-365} max={365} precision={0}
-                value={scheduleForm.plan_offsets[key]} onChange={(v) => {
-                  setScheduleForm({ ...scheduleForm, plan_offsets: { ...scheduleForm.plan_offsets, [key]: typeof v === 'number' ? v : NaN } }); setSchedulePreview(null)
-                }} /></div>)}
-          </div>
-          <div>
-            <div style={{ marginBottom: 4 }}>变更原因（客户改期 / 样品未通过 / 生产延期…）</div>
+          {scheduleRows.some((row) => row.locked) && (
+            <p className="order-plan-lock-note">
+              已发生或已跳过的节点只读：实际日期保留，这次计划只重算还没发生的节点。
+            </p>
+          )}
+
+          <div className="order-plan-reason">
+            <label>
+              变更原因 <span>首次排计划可留空；改交期建议写明</span>
+            </label>
             <Input
               value={scheduleForm.reason}
+              placeholder={hasExistingPlan ? '例如：客户要求推迟一周 / 样品未通过 / 生产延期' : '可留空'}
               onChange={(value) => setScheduleForm({ ...scheduleForm, reason: value })}
             />
           </div>
-          <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
+
+          <div className="order-plan-note">
             提交后仍是待确认计划，责任人确认后才生效；计划不代表实际完成或对客承诺。
           </div>
-          {schedulePreview && (
-            <>
-              <div style={{ fontSize: 12 }}>
-                建议发货日：{schedulePreview.new_shipment_date}；受影响：节点 {schedulePreview.nodes.length} 个、批次{' '}
-                {schedulePreview.batches.length} 个
-                {schedulePreview.shift_days != null && `（整体平移 ${schedulePreview.shift_days} 天）`}
+
+          <div className="order-plan-preview" ref={schedulePreviewRef}>
+            <div className="order-plan-preview-head">
+              <div>
+                <strong>影响预览</strong>
+                <span>{schedulePreview ? '只列会变化的节点和批次' : '点「提交待确认计划」时先算影响面'}</span>
               </div>
-              {(schedulePreview.batches_to_confirm?.length ?? 0) > 0 && (
-                <div
-                  style={{
-                    marginTop: 4,
-                    padding: '8px 10px',
-                    borderRadius: 6,
-                    background: 'var(--crm-warning-light, #FFF7E6)',
-                    fontSize: 12,
-                    lineHeight: 1.6,
-                  }}
-                >
-                  这单原来没有可换算的交期基准，系统<strong>不猜</strong>批次该挪几天：
-                  {schedulePreview.batches_to_confirm!.map((b) => `第 ${b.batch_no} 批（现计划 ${b.planned_date}）`).join('、')}
-                  需要人工改计划日。
-                  <button
-                    type="button"
-                    className="crm-text-action"
-                    style={{ marginLeft: 8 }}
-                    onClick={() => {
-                      setScheduleVisible(false)
-                      setActiveKey('shipments')
-                    }}
-                  >
-                    去调整
-                  </button>
+              {schedulePreview && (
+                <Tag size="small" color="blue">{scheduleChangedCount} 个节点会调整</Tag>
+              )}
+            </div>
+            {!schedulePreview ? (
+              <div className="order-plan-preview-empty">
+                这一步不会改数据：点「提交待确认计划」后先列出哪些节点、批次会受影响，确认后再点「确认提交」。
+              </div>
+            ) : (
+              <>
+                <div className="order-plan-summary">
+                  <div><span>倒排基准</span><strong>{schedulePreview.new_shipment_date}（发货日）</strong></div>
+                  <div><span>节点</span><strong>{scheduleChangedCount} 个会调整</strong></div>
+                  <div><span>批次</span><strong>{schedulePreview.batches.length} 个会调整</strong></div>
                 </div>
-              )}
-              {schedulePreview.nodes.length > 0 && (
-                <Table
-                  size="small"
-                  pagination={false}
-                  rowKey="node"
-                  dataSource={schedulePreview.nodes}
-                  columns={[
-                    { title: '节点', dataIndex: 'label', width: 160 },
-                    { title: '原计划日', dataIndex: 'before', width: 140 },
-                    {
-                      title: '调整后',
-                      dataIndex: 'after',
-                      width: 140,
-                      render: (v: string | null, r: { before: string | null }) => (
-                        <span style={{ color: v !== r.before ? 'var(--crm-primary)' : undefined }}>
-                          {v ?? '-'}
-                        </span>
-                      ),
-                    },
-                  ]}
-                />
-              )}
-              {schedulePreview.batches.length > 0 && (
-                <Table
-                  size="small"
-                  pagination={false}
-                  rowKey="batch_id"
-                  dataSource={schedulePreview.batches}
-                  columns={[
-                    {
-                      title: '批次',
-                      dataIndex: 'batch_no',
-                      width: 160,
-                      render: (v: number) => `第 ${v} 批`,
-                    },
-                    { title: '原计划发货', dataIndex: 'before', width: 140 },
-                    { title: '调整后', dataIndex: 'after', width: 140 },
-                  ]}
-                />
-              )}
-            </>
-          )}
+                {shiftCopy && (
+                  <div className={`order-plan-shift ${schedulePreview.shift_days === 0 ? 'is-neutral' : 'is-change'}`}>
+                    {shiftCopy}
+                  </div>
+                )}
+                {(schedulePreview.batches_to_confirm?.length ?? 0) > 0 && (
+                  <div className="order-plan-warning">
+                    这单原来没有可换算的交期基准，系统<strong>不猜</strong>批次该挪几天：
+                    {schedulePreview.batches_to_confirm!.map((b) => `第 ${b.batch_no} 批（现计划 ${b.planned_date}）`).join('、')}
+                    需要人工改计划日。
+                    <button
+                      type="button"
+                      className="crm-text-action"
+                      style={{ marginLeft: 8 }}
+                      onClick={() => {
+                        setScheduleVisible(false)
+                        setActiveKey('shipments')
+                      }}
+                    >
+                      去调整
+                    </button>
+                  </div>
+                )}
+                {extraPreviewNodes.length > 0 && (
+                  <div className="order-plan-extra">
+                    <div className="order-plan-extra-title">其他受影响节点</div>
+                    <Table
+                      size="small"
+                      pagination={false}
+                      rowKey="node"
+                      dataSource={extraPreviewNodes}
+                      columns={[
+                        { title: '节点', dataIndex: 'label', width: 160 },
+                        { title: '原计划日', dataIndex: 'before', width: 140, render: (v: string | null) => v ?? '未排' },
+                        { title: '调整后', dataIndex: 'after', width: 140 },
+                      ]}
+                    />
+                  </div>
+                )}
+                {schedulePreview.batches.length > 0 && (
+                  <div className="order-plan-extra">
+                    <div className="order-plan-extra-title">受影响批次</div>
+                    <Table
+                      size="small"
+                      pagination={false}
+                      rowKey="batch_id"
+                      dataSource={schedulePreview.batches}
+                      columns={[
+                        {
+                          title: '批次',
+                          dataIndex: 'batch_no',
+                          width: 160,
+                          render: (v: number) => `第 ${v} 批`,
+                        },
+                        { title: '原计划发货', dataIndex: 'before', width: 140 },
+                        { title: '调整后', dataIndex: 'after', width: 140 },
+                      ]}
+                    />
+                  </div>
+                )}
+              </>
+            )}
+          </div>
         </div>
       </Modal>
 
@@ -3266,7 +3929,7 @@ export default function OrderDetailPage() {
             <Input
               value={milestoneForm.remark}
               onChange={(value) => setMilestoneForm({ ...milestoneForm, remark: value })}
-              placeholder="分批发货、延期原因等"
+              placeholder="例：分批交付、延期说明"
             />
           </div>
           <div>
@@ -3274,7 +3937,7 @@ export default function OrderDetailPage() {
             <UserSearchSelect
               queryScope="order-milestone-owner"
               enabled={Boolean(milestoneEdit)}
-              placeholder="按姓名或登录账号搜索（逾期时催他）"
+              placeholder="按姓名或登录账号搜索"
               value={milestoneForm.owner_id ?? undefined}
               fallbackLabel={milestoneEdit?.owner_name ?? undefined}
               onChange={(value) =>
@@ -3284,18 +3947,18 @@ export default function OrderDetailPage() {
             />
           </div>
           <div>
-            <div style={{ marginBottom: 4 }}>来源证据（当初凭什么这么排）</div>
+            <div style={{ marginBottom: 4 }}>计划依据</div>
             <Input
               value={milestoneForm.evidence}
-              placeholder="例：客户 9/20 邮件确认 10/12 交货"
+              placeholder="例：客户邮件确认 2026-10-12 交货"
               onChange={(value) => setMilestoneForm({ ...milestoneForm, evidence: value })}
             />
           </div>
           <div>
-            <div style={{ marginBottom: 4 }}>逾期原因（晚了才填）</div>
+            <div style={{ marginBottom: 4 }}>逾期原因（实际晚于计划时填写）</div>
             <Input
               value={milestoneForm.overdue_reason}
-              placeholder="例：客户改期 / 生产排产冲突 / 分批导致"
+              placeholder="例：客户改期、生产排产冲突或分批交付"
               onChange={(value) => setMilestoneForm({ ...milestoneForm, overdue_reason: value })}
             />
           </div>
@@ -3402,7 +4065,6 @@ export default function OrderDetailPage() {
               disabled={Boolean(statusBlocked)}
               blockedReasons={statusBlocked ? [statusBlocked] : []}
               loading={statusMutation.isPending}
-              hintBelow
               onClick={() => statusMutation.mutate()}
             >
               {completingDelivery ? '确认完成订单' : confirmingReceipt ? '确认整单签收' : '更新'}
@@ -3520,7 +4182,6 @@ export default function OrderDetailPage() {
                     : []
               }
               loading={cancelMutation.isPending}
-              hintBelow
               onClick={() => cancelMutation.mutate(cancelReason.trim())}
             >
               确认取消订单
@@ -3615,7 +4276,6 @@ export default function OrderDetailPage() {
               disabled={voidReason.trim().length < 2}
               blockedReasons={voidReason.trim().length < 2 ? ['请填写作废原因（至少 2 个字）'] : []}
               loading={voidMutation.isPending}
-              hintBelow
               onClick={() => {
                 if (voidTarget) voidMutation.mutate({ id: voidTarget.id, reason: voidReason.trim() })
               }}
@@ -3680,7 +4340,6 @@ export default function OrderDetailPage() {
               disabled={generateBlocked.length > 0}
               blockedReasons={generateBlocked}
               loading={generateMutation.isPending}
-              hintBelow
               onClick={() => generateMutation.mutate()}
             >
               {generationUnconfirmed ? '核对本次生成' : '生成应收计划'}
@@ -3718,6 +4377,58 @@ export default function OrderDetailPage() {
         </div>
       </Modal>
 
+      {newReceivable && (
+        <Modal
+          width={460}
+          title="新增应收期"
+          style={{ maxWidth: 'calc(100vw - 32px)' }}
+          visible
+          onCancel={() => { if (!addReceivableMutation.isPending) setNewReceivable(null) }}
+          onOk={() => {
+            const name = newReceivable.name.trim()
+            if (name && newReceivableDay && validNewReceivableAmount && !orderCancelled) {
+              addReceivableMutation.mutate({
+                plan_name: name,
+                due_date: newReceivableDay,
+                amount: paymentMoney(paymentCents(newReceivableAmount)),
+              })
+            }
+          }}
+          okText="保存应收期"
+          cancelText="取消"
+          confirmLoading={addReceivableMutation.isPending}
+          okButtonProps={{ disabled: !newReceivable.name.trim() || !newReceivableDay || !validNewReceivableAmount || orderCancelled }}
+        >
+          <div className="receivable-picker">
+            <p className="receivable-picker-guide">
+              当前还有 <strong>{formatMoney(paymentMoney(unplannedReceivableCents > 0n ? unplannedReceivableCents : 0n), order.currency)}</strong> 未安排应收期。
+            </p>
+            <div>
+              <FormLabel required>期次名称</FormLabel>
+              <Input aria-label="期次名称" value={newReceivable.name} maxLength={64} placeholder="例如尾款"
+                disabled={addReceivableMutation.isPending} onChange={(name) => setNewReceivable({ ...newReceivable, name })} />
+            </div>
+            <div>
+              <FormLabel required>应收金额</FormLabel>
+              <Input aria-label="应收金额" inputMode="decimal" value={newReceivable.amount}
+                disabled={addReceivableMutation.isPending} onChange={(amount) => setNewReceivable({ ...newReceivable, amount })} />
+              {newReceivableAmount && !validNewReceivableAmount && (
+                <p role="alert" className="receivable-picker-guide">请填写大于 0 且不超过尚未安排金额的数值，最多两位小数。</p>
+              )}
+            </div>
+            <div>
+              <FormLabel required><span id="new-receivable-day">应收到期日</span></FormLabel>
+              <DatePicker aria-labelledby="new-receivable-day" style={{ width: '100%' }}
+                value={newReceivable.date ?? undefined} disabled={addReceivableMutation.isPending}
+                onChange={(date) => setNewReceivable({ ...newReceivable, date: date as Date | null })} />
+            </div>
+            {addReceivableMutation.error && (
+              <Banner type="warning" closeIcon={null} description={addReceivableMutation.error.message} />
+            )}
+          </div>
+        </Modal>
+      )}
+
       {dueEdit && (
         <Modal
           width={420}
@@ -3733,7 +4444,6 @@ export default function OrderDetailPage() {
                 disabled={!newDueDay || newDueDay === dueEdit.plan.due_date}
                 blockedReasons={[newDueDay ? '请选择不同的到期日。' : '请选择新的到期日。']}
                 loading={dueMutation.isPending}
-                hintBelow
                 onClick={() => { if (newDueDay) dueMutation.mutate({ planId: dueEdit.plan.id, day: newDueDay }) }}
               >
                 保存到期日
@@ -3832,6 +4542,8 @@ export default function OrderDetailPage() {
         okText={paymentRetryRequired ? "重试本次登记" : "提交财务确认"}
       >
         <div style={{ display: 'grid', gap: 12 }}>
+          {!paymentRetryRequired && registrationExcess && <Banner type="warning" closeIcon={null}
+            description={`超过整单未收 ${formatMoney(registrationExcess, order.currency)}。请核对金额，超额到账须凭证和原因才能确认。`} />}
           {paymentRetryRequired && <Banner type="warning" closeIcon={null}
             description="上次登记的结果还未确认。重试会提交原来的金额、日期和方式，已经登记成功的回款只会返回原记录。" />}
           <div style={{ color: 'var(--crm-text-2)', fontSize: 13 }}>
@@ -3888,12 +4600,10 @@ export default function OrderDetailPage() {
               disabled={Boolean(returnSubmitBlocked) || uploadReturnApplicationMutation.isPending}
               blockedReasons={returnSubmitBlocked ? [returnSubmitBlocked] : []}
               loading={createReturnMutation.isPending}
-              hintBelow
               onClick={() => createReturnMutation.mutate({
                 reason_code: returnReasonCode,
                 reason: returnReason.trim(),
                 goods_refund_amount: returnGoodsAmount.trim(),
-                freight_refund_amount: returnFreightAmount.trim() || '0',
                 adjustment_amount: returnAdjustmentAmount.trim() || '0',
                 adjustment_note: returnAdjustmentNote.trim() || undefined,
                 application_attachment_file_id: returnApplicationFile?.id as number,
@@ -3952,14 +4662,12 @@ export default function OrderDetailPage() {
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: 12 }}>
               <ReturnAmountField label="货款退款" value={returnGoodsAmount} onChange={setReturnGoodsAmount}
                 valid={returnGoodsValid} required />
-              <ReturnAmountField label="运费退款" value={returnFreightAmount} onChange={setReturnFreightAmount}
-                valid={returnFreightValid} />
               <ReturnAmountField label="改价 / 其他调整" value={returnAdjustmentAmount} onChange={setReturnAdjustmentAmount}
                 valid={returnAdjustmentValid} signed />
             </div>
             <div>
               <FormLabel>调整说明（调整不为 0 时建议填写）</FormLabel>
-              <Input value={returnAdjustmentNote} onChange={setReturnAdjustmentNote} placeholder="例如：按售价减包装费改价 / 补客户运费" />
+              <Input value={returnAdjustmentNote} onChange={setReturnAdjustmentNote} placeholder="例如：按双方确认的新单价调整货款" />
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 12, flexWrap: 'wrap', paddingTop: 4 }}>
               <span style={{ color: 'var(--crm-text-3)', fontSize: 12 }}>
@@ -4041,7 +4749,7 @@ export default function OrderDetailPage() {
           <div>
             <FormLabel required>本次退货数量</FormLabel>
             <p className="workflow-guide" style={{ marginBottom: 6 }}>
-              填退哪个产品、几件；金额在上方按构成填。系统按订单明细汇总已发/已退数量，不拆发货批次。
+              按实际收到的产品和数量填写本次申请。后续收到的退货可以另提申请。
               提交后先交主管审核，通过后等业务员/主管确认收到退货，最后财务按总额退款。
             </p>
             <Table<ReturnableItem>
@@ -4103,7 +4811,6 @@ export default function OrderDetailPage() {
               disabled={!reviewNoteValid}
               blockedReasons={reviewNoteValid ? [] : ['驳回必须写原因（至少 2 个字）']}
               loading={reviewReturnMutation.isPending}
-              hintBelow
               onClick={() => {
                 if (!reviewTarget) return
                 reviewReturnMutation.mutate({
@@ -4136,7 +4843,8 @@ export default function OrderDetailPage() {
               这张售后单有 <strong>{reviewTarget.items.length}</strong> 项退货，
               退款总额 <strong>{formatMoney(reviewTarget.total_amount_exact, reviewTarget.currency)}</strong>
               （货款 {formatMoney(reviewTarget.goods_refund_amount_exact, reviewTarget.currency)}
-              · 运费 {formatMoney(reviewTarget.freight_refund_amount_exact, reviewTarget.currency)}
+              {Number(reviewTarget.freight_refund_amount_exact) !== 0
+                && ` · 历史运费项 ${formatMoney(reviewTarget.freight_refund_amount_exact, reviewTarget.currency)}`}
               · 调整 {formatMoney(reviewTarget.adjustment_amount_exact, reviewTarget.currency)}）。
               收款账户和打款方式由财务在确认退款时填写。
             </div>
@@ -4183,7 +4891,6 @@ export default function OrderDetailPage() {
               disabled={false}
               blockedReasons={[]}
               loading={confirmReceiveMutation.isPending}
-              hintBelow
               onClick={() => {
                 if (!receiveTarget) return
                 confirmReceiveMutation.mutate({
@@ -4204,10 +4911,23 @@ export default function OrderDetailPage() {
               <Banner type="danger" fullMode={false} closeIcon={null} title="确认收货失败" description={confirmReceiveMutation.error.message} />
             )}
             <div className="workflow-guide">
-              售后单 {receiveTarget.return_no}，共 {receiveTarget.items.length} 项，退款总额
-              <strong>{formatMoney(receiveTarget.total_amount_exact, receiveTarget.currency)}</strong>。
-              确认前请点清实际收到的数量；确认后财务才能退款，系统会自动先冲客户未付款。
+              请核对以下产品和数量。确认后，这张售后单交财务结算。
             </div>
+            <Table
+              size="small"
+              rowKey="id"
+              pagination={false}
+              dataSource={receiveTarget.items}
+              columns={[
+                {
+                  title: '产品 / 规格',
+                  render: (_, item) => (
+                    <div>{item.sku || '定制件'}{item.specification && <div>{item.specification}</div>}</div>
+                  ),
+                },
+                { title: '本次退货数量', dataIndex: 'quantity_exact', width: 130 },
+              ]}
+            />
             <div>
               <FormLabel>退回物流单号</FormLabel>
               <Input value={receiveTrackingNo} onChange={setReceiveTrackingNo} placeholder="客户寄回货物的快递单号" />
@@ -4241,7 +4961,6 @@ export default function OrderDetailPage() {
                   : []
               }
               loading={updateReturnAmountMutation.isPending}
-              hintBelow
               onClick={() => {
                 if (!amountTarget) return
                 updateReturnAmountMutation.mutate({
@@ -4303,7 +5022,6 @@ export default function OrderDetailPage() {
               disabled={!financeReturnReasonValid}
               blockedReasons={!financeReturnReasonValid ? ['请填写打回原因（至少 2 个字）'] : []}
               loading={financeReturnMutation.isPending}
-              hintBelow
               onClick={() => {
                 if (!financeReturnTarget) return
                 financeReturnMutation.mutate({
@@ -4355,13 +5073,11 @@ export default function OrderDetailPage() {
               disabled={Boolean(revisionBlockedReason)}
               blockedReasons={revisionBlockedReason ? [revisionBlockedReason] : []}
               loading={reviseReturnAmountMutation.isPending}
-              hintBelow
               onClick={() => {
                 if (!revisionTarget) return
                 reviseReturnAmountMutation.mutate({
                   id: revisionTarget.id,
                   goods: revisionGoodsAmount.trim(),
-                  freight: revisionFreightAmount.trim() || '0',
                   adjustment: revisionAdjustmentAmount.trim() || '0',
                   adjustmentNote: revisionAdjustmentNote.trim() || undefined,
                   note: revisionNote.trim() || undefined,
@@ -4377,6 +5093,11 @@ export default function OrderDetailPage() {
           <div style={{ display: 'grid', gap: 12 }}>
             {reviseReturnAmountMutation.error && (
               <Banner type="danger" fullMode={false} closeIcon={null} title="修改未完成" description={reviseReturnAmountMutation.error.message} />
+            )}
+            {Number(revisionTarget.freight_refund_amount_exact) !== 0 && (
+              <Banner type="info" fullMode={false} closeIcon={null}
+                title="本次重新核算退款金额"
+                description={`旧申请里的历史运费项 ${formatMoney(revisionTarget.freight_refund_amount_exact, revisionTarget.currency)} 将从本次退款中剔除。`} />
             )}
             {revisionTarget.finance_return_reason && (
               <Banner
@@ -4394,8 +5115,6 @@ export default function OrderDetailPage() {
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 190px), 1fr))', gap: 12 }}>
               <ReturnAmountField label="货款退款" value={revisionGoodsAmount} onChange={setRevisionGoodsAmount}
                 valid={revisionGoodsValid} required />
-              <ReturnAmountField label="运费退款" value={revisionFreightAmount} onChange={setRevisionFreightAmount}
-                valid={revisionFreightValid} />
               <ReturnAmountField label="改价 / 其他调整" value={revisionAdjustmentAmount} onChange={setRevisionAdjustmentAmount}
                 valid={revisionAdjustmentValid} signed />
             </div>
@@ -4463,7 +5182,6 @@ export default function OrderDetailPage() {
                       : []
                 }
                 loading={refundReturnMutation.isPending}
-                hintBelow
                 onClick={() => {
                   if (refundTarget) {
                     refundReturnMutation.mutate({
@@ -4487,11 +5205,12 @@ export default function OrderDetailPage() {
                       : []
                 }
                 loading={settleReturnMutation.isPending}
-                hintBelow
                 onClick={() => {
-                  if (!refundTarget) return
+                  if (!refundTarget || !settlementPreview || settleBlockedReason) return
                   settleReturnMutation.mutate({
                     id: refundTarget.id,
+                    expectedOffset: settlementPreview.offset_exact,
+                    expectedCash: settlementPreview.cash_exact,
                     reference: settleExpectedCash > 0 ? refundReference.trim() : undefined,
                     paymentMethod: settlePaymentMethod.trim() || undefined,
                     receivingAccount: settleReceivingAccount.trim() || undefined,
@@ -4524,6 +5243,22 @@ export default function OrderDetailPage() {
               </div>
             ) : (
               <>
+                {settlementPreviewQuery.isError && (
+                  <div role="alert">
+                    {settlementPreviewQuery.error.message}
+                    <Button size="small" theme="borderless" loading={settlementPreviewQuery.isFetching}
+                      onClick={() => void settlementPreviewQuery.refetch()}>重试</Button>
+                  </div>
+                )}
+                {settlementHasGap && (
+                  <div role="alert">
+                    应收计划还差 {formatMoney(settlementPreview?.receivable_gap_exact, refundTarget.currency)} 才能完成本次抵扣。
+                    <Button size="small" theme="borderless" onClick={() => {
+                      setRefundTarget(null)
+                      jumpToTab('receivables')
+                    }}>查看应收计划</Button>
+                  </div>
+                )}
                 <div style={{
                   display: 'grid',
                   gap: 8,
@@ -4534,27 +5269,26 @@ export default function OrderDetailPage() {
                 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
                     <span>退款总额（已审核）</span>
-                    <strong>{formatMoney(settleTotal, refundTarget.currency)}</strong>
+                    <strong>{formatMoney(settlementPreview?.total_exact ?? refundTarget.total_amount_exact, refundTarget.currency)}</strong>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 12, color: 'var(--crm-text-3)' }}>
                     <span>
                       货款 {formatMoney(refundTarget.goods_refund_amount_exact, refundTarget.currency)}
-                      · 运费 {formatMoney(refundTarget.freight_refund_amount_exact, refundTarget.currency)}
                       · 调整 {formatMoney(refundTarget.adjustment_amount_exact, refundTarget.currency)}
                     </span>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
                     <span>客户当前未付款</span>
-                    <span>{formatMoney(Math.max(0, Number(unreceivedAmount)), refundTarget.currency)}</span>
+                    <span>{formatMoney(settlementPreview?.unreceived_exact, refundTarget.currency)}</span>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
                     <span>系统自动抵扣未付款</span>
-                    <strong>{formatMoney(settleExpectedOffset, refundTarget.currency)}</strong>
+                    <strong>{formatMoney(settlementHasGap ? null : settlementPreview?.offset_exact, refundTarget.currency)}</strong>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
                     <span>剩余现金退给客户</span>
                     <strong style={{ color: settleExpectedCash > 0 ? 'var(--crm-error)' : undefined }}>
-                      {formatMoney(settleExpectedCash, refundTarget.currency)}
+                      {formatMoney(settlementHasGap ? null : settlementPreview?.cash_exact, refundTarget.currency)}
                     </strong>
                   </div>
                 </div>
@@ -4708,7 +5442,6 @@ export default function OrderDetailPage() {
               disabled={!cancelReturnReasonValid}
               blockedReasons={cancelReturnReasonValid ? [] : ['请填写取消原因（至少 2 个字）']}
               loading={cancelReturnMutation.isPending}
-              hintBelow
               onClick={() => {
                 if (cancelReturnTarget) cancelReturnMutation.mutate({ id: cancelReturnTarget.id, reason: cancelReturnReason.trim() })
               }}
@@ -4750,7 +5483,6 @@ export default function OrderDetailPage() {
               disabled={!voidReturnReasonValid}
               blockedReasons={voidReturnReasonValid ? [] : ['请填写作废原因（至少 2 个字）']}
               loading={voidReturnMutation.isPending}
-              hintBelow
               onClick={() => {
                 if (voidReturnTarget) voidReturnMutation.mutate({ id: voidReturnTarget.id, reason: voidReturnReason.trim() })
               }}

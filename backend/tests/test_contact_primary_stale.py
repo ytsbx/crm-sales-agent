@@ -70,3 +70,48 @@ def test_changed_or_deleted_contact_is_rejected_before_clearing_primaries(delete
                 raw.rollback()
         finally:engine.dispose()
     asyncio.run(run())
+
+
+def test_create_contact_retry_keeps_current_primary_and_respects_current_access(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from app.core.idempotency import RequestKey
+    from app.modules.customer import router
+    from app.modules.customer.schema import ContactForCustomerCreate
+    from conftest import make_user
+
+    engine = make_engine()
+    audit = AsyncMock()
+    monkeypatch.setattr(router, 'write_audit', audit)
+    monkeypatch.setattr(router, 'client_ip', lambda _: None)
+    try:
+        with engine.begin() as connection:
+            connection.execute(text('DROP INDEX uq_contacts_primary_per_customer'))
+            connection.execute(text('CREATE UNIQUE INDEX uq_contacts_primary_per_customer ON contacts(customer_id) WHERE is_primary=1 AND deleted_at IS NULL'))
+        with Session(engine) as raw:
+            raw.add(Customer(id=1, name='隔离客户', pool_status='public'))
+            raw.commit()
+
+        admin = make_user(101, roles=('admin',), data_scope='all')
+        salesperson = make_user(101, permissions=('customer:update',))
+        payload = ContactForCustomerCreate(name='最初联系人', phone='13812348000', is_primary=True, request_key='contact-1')
+
+        def create(data, user):
+            with Session(engine) as raw:
+                return asyncio.run(router.create_contact(1, data, None, user, SyncSessionAsAsync(raw)))['data']
+
+        first = create(payload, admin)
+        assert first['phone'] == '13812348000'
+        second = create(payload.model_copy(update={'name': '新主联系人', 'request_key': 'contact-2'}), admin)
+        replay = create(payload, salesperson)
+        assert replay['id'] == first['id']
+        assert replay['phone'] == '138****8000'
+        assert not replay['is_primary']
+        with Session(engine) as raw:
+            rows = raw.execute(select(Contact.id, Contact.is_primary).order_by(Contact.id)).all()
+            assert rows == [(first['id'], False), (second['id'], True)]
+            response = raw.scalar(select(RequestKey.result_payload).where(RequestKey.request_key == 'contact-1'))
+            assert response == f'{{"id":{first["id"]}}}'
+        assert audit.await_count == 2
+    finally:
+        engine.dispose()

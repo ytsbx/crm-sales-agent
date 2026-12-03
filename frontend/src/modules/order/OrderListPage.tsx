@@ -12,7 +12,6 @@ import { emptyTextNode } from '../../shared/components/EmptyState'
 import { Button, DatePicker, Input, Modal, Popconfirm, Select, Table, Tabs, Toast } from '@douyinfe/semi-ui'
 
 import {
-  confirmPayment,
   createOrder,
   listOrders,
   listPayments,
@@ -30,6 +29,7 @@ import type { TagTone } from '../../shared/types'
 import StatusDot from '../../shared/components/StatusDot'
 import SectionCard from '../../shared/components/SectionCard'
 import PaymentVoucherControl from '../common/PaymentVoucherControl'
+import PaymentConfirmButton from '../common/PaymentConfirmButton'
 import FormLabel from '../../shared/components/FormLabel'
 import { optionMatcher } from '../../shared/components/optionMatch'
 import RecordSearchSelect from '../../shared/components/RecordSearchSelect'
@@ -100,6 +100,7 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
     owner_id: null as number | null,
     delivery_date: '',
     payment_terms: '',
+    customer_freight_amount: '',
     remark: '',
     items: [{ ...EMPTY_ITEM }],
   })
@@ -132,19 +133,15 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
     void queryClient.invalidateQueries({ queryKey: ['payments'] })
   }
 
-  const confirmMutation = useMutation({
-    mutationFn: (id: number) => confirmPayment(id, '财务核对通过'),
-    onSuccess: () => {
-      Toast.success('回款已确认。打开订单详情可核对各期已收金额。')
-      refresh()
-    },
-    onError: (error: Error) => Toast.error(error.message),
-  })
   const rejectMutation = useMutation({
     mutationFn: (id: number) => rejectPayment(id, '金额或凭证有误'),
     onSuccess: () => {
       Toast.success('回款已驳回。核对金额和凭证后，可从订单对应期重新登记。')
       refresh()
+      void queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] })
+      void queryClient.invalidateQueries({ queryKey: ['dashboard-team'] })
+      void queryClient.invalidateQueries({ queryKey: ['dashboard-freight-details'] })
+      void queryClient.invalidateQueries({ queryKey: ['analytics-freight-details'] })
     },
     onError: (error: Error) => Toast.error(error.message),
   })
@@ -184,8 +181,13 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
     return BigInt((whole || '0') + fraction.padEnd(places, '0').slice(0, places))
   }
   // Match the server: round each positive line to cents before summing.
-  const createTotal = itemIssues.length ? 0n : enteredItems.reduce((sum, { item }) =>
+  const createGoods = itemIssues.length ? 0n : enteredItems.reduce((sum, { item }) =>
     sum + (coefficient(item.quantity, 3) * coefficient(item.unit_price, 4) + 50000n) / 100000n, 0n)
+  const freightInput = createForm.customer_freight_amount.trim()
+  const invalidFreight = freightInput !== '' && !/^\d{1,14}(?:\.\d{1,2})?$/.test(freightInput)
+  const freightCents = freightInput && !invalidFreight ? coefficient(freightInput, 2) : 0n
+  const createTotal = createGoods + freightCents
+  const totalOverflow = createTotal > 9999999999999999n
   const createMutation = useMutation({
     mutationFn: createOrder,
     onSuccess: (data) => {
@@ -197,6 +199,7 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
         owner_id: null,
         delivery_date: '',
         payment_terms: '',
+        customer_freight_amount: '',
         remark: '',
         items: [{ ...EMPTY_ITEM }],
       })
@@ -205,7 +208,7 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
     onError: (error: Error) => Toast.error(error.message),
   })
   const submitCreate = () => {
-    if (createMutation.isPending) return
+    if (createMutation.isPending || invalidFreight || totalOverflow) return
     if (!createForm.customer_id) {
       Toast.warning('请选择客户')
       return
@@ -226,6 +229,7 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
       owner_id: createForm.owner_id ?? undefined,
       delivery_date: createForm.delivery_date.trim() || undefined,
       payment_terms: createForm.payment_terms.trim() || undefined,
+      customer_freight_amount: freightCents > 0n ? paymentMoney(freightCents) : undefined,
       remark: createForm.remark.trim() || undefined,
     })
   }
@@ -558,13 +562,7 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
             {/* 回款确认/驳回是财务动作、点一下立即生效，必须二次确认
                 （主人 2026-10-06：表格里的动作「点一下就转换成功了，有点儿戏」）。 */}
-            <Popconfirm
-              title="确认收到这笔回款？"
-              content={`请核对到账日期、凭证和金额 ${formatMoney(record.received_amount_exact ?? record.received_amount, record.currency)}。确认后会计入实收。`}
-              onConfirm={() => confirmMutation.mutate(record.id)}
-            >
-              <Button size="small" theme="borderless">确认</Button>
-            </Popconfirm>
+            <PaymentConfirmButton payment={record} label="确认" onChanged={refresh} />
             <Popconfirm
               title="驳回这笔回款？"
               content="驳回后，这笔记录不计入实收。请告知登记人核对金额和凭证，再从订单对应期重新登记。"
@@ -609,7 +607,8 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
             <>
               <div className="toolbar">
                 <Input
-                  placeholder="搜索订单号"
+                  aria-label="搜索订单号或客户名称"
+                  placeholder="搜索订单号或客户名称"
                   value={keywordInput}
                   onChange={setKeywordInput}
                   onEnterPress={() => {
@@ -740,6 +739,7 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
         onCancel={() => { if (!createMutation.isPending) setCreateVisible(false) }}
         onOk={submitCreate}
         confirmLoading={createMutation.isPending}
+        okButtonProps={{ disabled: invalidFreight || totalOverflow }}
         okText="创建订单"
         width={680}
       >
@@ -894,19 +894,31 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
               onChange={(value) => setCreateForm({ ...createForm, remark: value })}
             />
           </div>
-          <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
-            <span style={{ color: 'var(--crm-text-3)', fontSize: 12 }}>
-              金额由明细自动算出，不需要手填；创建后可在订单详情里生成应收计划。
-            </span>
-            {createTotal > 0n && (
-              <span style={{ marginLeft: 'auto', fontSize: 13 }}>
-                明细合计 <strong>{formatMoney(paymentMoney(createTotal), 'CNY')}</strong>
-                <span style={{ color: 'var(--crm-text-3)', marginLeft: 6 }}>
-                  {enteredItems.length} 行
-                </span>
-              </span>
-            )}
+          <div>
+            <label htmlFor="manual-order-customer-freight">向客户代收运费（元）</label>
+            <Input
+              id="manual-order-customer-freight"
+              inputMode="decimal"
+              placeholder="无需代收可留空"
+              value={createForm.customer_freight_amount}
+              onChange={(value) => setCreateForm({ ...createForm, customer_freight_amount: value })}
+              validateStatus={invalidFreight ? 'error' : 'default'}
+              aria-invalid={invalidFreight}
+              aria-describedby="manual-order-freight-hint"
+              style={{ marginTop: 4, maxWidth: 240 }}
+            />
+            <div id="manual-order-freight-hint" style={{ marginTop: 4, fontSize: 12, color: invalidFreight ? 'var(--crm-error)' : 'var(--crm-text-3)' }}>
+              {invalidFreight ? '请输入非负金额，整数最多 14 位，小数最多两位。' : '仅填写随货款一起向客户收取的运费。'}
+            </div>
           </div>
+          {totalOverflow && <div role="alert" style={{ color: 'var(--crm-error)' }}>订单应付合计超出可保存范围，请核对金额。</div>}
+          {enteredItems.length > 0 && itemIssues.length === 0 && !invalidFreight && (
+            <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
+              <span>货款 {formatMoney(paymentMoney(createGoods), 'CNY')}</span>
+              <span>+ 代收运费 {formatMoney(paymentMoney(freightCents), 'CNY')}</span>
+              <span>应付合计 <strong>{formatMoney(paymentMoney(createTotal), 'CNY')}</strong></span>
+            </div>
+          )}
         </div>
       </Modal>
     </div>

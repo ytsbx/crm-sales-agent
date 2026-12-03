@@ -89,7 +89,7 @@ export default function ContractDocsPanel({
   let body: ReactNode
   if (query.isLoading) {
     body = <div style={{ color: 'var(--crm-text-3)', fontSize: 13 }}>读取中…</div>
-  } else if (rows.length === 0) {
+  } else if (query.isSuccess && rows.length === 0) {
     body = (
       // 原来是两行灰字 + 卡片底部一大片空白，整张卡看着像「半截」
       // （2026-11-16 客户详情巡检）。合成一行，右侧给一个明确的去处。
@@ -164,11 +164,19 @@ export default function ContractDocsPanel({
 
   // boxed=false：调用方要把这块塞进它自己的卡片里（比如报价详情的「对外与归档」），
   // 再包一层 SectionCard 就成了卡片套卡片。
-  if (!boxed) return <>{body}</>
-
-  return (
-    <SectionCard title={title} style={style}>
+  const content = (
+    <>
+      {query.isError && (
+        <div role="alert">
+          关联合同加载失败。
+          <Button size="small" theme="borderless" loading={query.isFetching}
+            onClick={() => void query.refetch()}>重试</Button>
+        </div>
+      )}
       {body}
-    </SectionCard>
+    </>
   )
+
+  if (!boxed) return content
+  return <SectionCard title={title} style={style}>{content}</SectionCard>
 }

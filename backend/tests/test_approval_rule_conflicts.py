@@ -9,6 +9,7 @@ from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
+from app.core.idempotency import RequestKey
 from app.modules.approval import rules_engine, rules_router
 from app.modules.approval.model import ApprovalRule, ApprovalRuleVersion
 from app.modules.approval.schema import ApprovalDefinitionCreate, ApprovalDefinitionUpdate
@@ -145,14 +146,14 @@ def test_conflicting_draft_cannot_be_created_or_saved(monkeypatch):
         raw.flush()
         raw.add(ApprovalRuleVersion(rule_id=active.id, version_no=1, payload=rules_router._snapshot(active)))
         raw.commit()
-        candidate = rules_router.RulePayload(name='11', kind='express', conditions=[condition('gross_margin', 'gte', 25)])
+        candidate = rules_router.RuleCreate(name='11', kind='express', conditions=[condition('gross_margin', 'gte', 25)])
         with pytest.raises(AppError, match='11.*高毛利小额自动免审.*不能创建') as error:
             asyncio.run(rules_router.create_rule(candidate, None, user, session))
         assert error.value.http_status == 409
         assert raw.scalar(select(func.count()).select_from(ApprovalRule)) == 1
         audit.assert_not_awaited()
 
-        corrected = rules_router.RulePayload(name='11', kind='express', conditions=[condition('gross_margin', 'lt', 25)])
+        corrected = rules_router.RuleCreate(name='11', kind='express', conditions=[condition('gross_margin', 'lt', 25)])
         asyncio.run(rules_router.create_rule(corrected, None, user, session))
         draft = raw.scalar(select(ApprovalRule).where(ApprovalRule.name == '11'))
         assert not draft.enabled and draft.published_version_no == 0
@@ -167,4 +168,40 @@ def test_conflicting_draft_cannot_be_created_or_saved(monkeypatch):
         asyncio.run(rules_router.update_rule(active.id, candidate, None, user, session))
         assert active.kind == 'express'
         assert asyncio.run(rules_engine.load_active_rules(session))[0][1]['kind'] == 'auto_pass'
+    engine.dispose()
+
+
+def test_rule_create_replays_original_draft_by_request_key(monkeypatch):
+    _register_sqlite_bigint_as_integer()
+    engine = create_engine('sqlite://')
+    for model in (ApprovalRule, ApprovalRuleVersion, RequestKey):
+        model.__table__.create(engine)
+    audit = AsyncMock()
+    monkeypatch.setattr(rules_router, 'write_audit', audit)
+    monkeypatch.setattr(rules_router, 'client_ip', lambda _: None)
+    payload = rules_router.RuleCreate(
+        name='审批草稿',
+        kind='auto_pass',
+        conditions=[condition('gross_margin', 'gte', 25)],
+        request_key='create-draft',
+    )
+    user = SimpleNamespace(id=1)
+
+    def create(data):
+        with Session(engine) as raw:
+            return asyncio.run(rules_router.create_rule(data, None, user, SyncSessionAsAsync(raw)))['data']
+
+    first = create(payload)
+    assert create(payload)['id'] == first['id']
+    audit.assert_awaited_once()
+    with pytest.raises(AppError) as conflict:
+        create(payload.model_copy(update={'name': '改过的草稿'}))
+    assert conflict.value.http_status == 409
+    second = create(payload.model_copy(update={'request_key': 'another-draft'}))
+    assert second['id'] != first['id']
+    with Session(engine) as raw:
+        rows = list(raw.scalars(select(ApprovalRule)))
+        assert len(rows) == 2
+        assert all(not row.enabled and row.published_version_no == 0 for row in rows)
+    assert audit.await_count == 2
     engine.dispose()

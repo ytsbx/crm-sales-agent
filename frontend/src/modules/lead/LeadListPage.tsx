@@ -38,6 +38,7 @@ import {
 import { listCustomers } from '../../shared/api/customer'
 import { listUsers } from '../../shared/api/system'
 import { optionMatcher } from '../../shared/components/optionMatch'
+import { IconSearch } from '@douyinfe/semi-icons'
 import FollowUpModal from '../common/FollowUpModal'
 import { usePermissions } from '../../shared/hooks/permissions'
 import type { TagTone } from '../../shared/types'
@@ -45,6 +46,7 @@ import SectionCard from '../../shared/components/SectionCard'
 import StatusDot from '../../shared/components/StatusDot'
 import FormLabel from '../../shared/components/FormLabel'
 import GuardedButton from '../../shared/components/GuardedButton'
+import './lead-toolbar.css'
 
 const STATUS_OPTIONS = [
   { value: 'pending', label: '待分配' },
@@ -124,6 +126,8 @@ export default function LeadListPage() {
   } | null>(null)
   const [customerMode, setCustomerMode] = useState<'new' | 'existing'>('new')
   const [existingCustomer, setExistingCustomer] = useState<{ label: string; value: number } | null>(null)
+  const [customerType, setCustomerType] = useState<'企业' | '个人' | ''>('')
+  const [customerNames, setCustomerNames] = useState({ 企业: '', 个人: '' })
   const [customerSearch, setCustomerSearch] = useState('')
   const [customerKeyword, setCustomerKeyword] = useState('')
   const [createOpportunity, setCreateOpportunity] = useState(false)
@@ -133,7 +137,15 @@ export default function LeadListPage() {
   const opportunityAmount = createOpportunity ? parseOptionalDecimal(expectedAmount) : null
   const invalidOpportunityAmount = opportunityAmount !== null
     && (Number.isNaN(Number(opportunityAmount)) || Number(opportunityAmount) < 0)
-  const convertDisabled = invalidOpportunityAmount || (customerMode === 'existing' && !existingCustomer)
+  const customerName = customerType ? customerNames[customerType].trim() : ''
+  const convertDisabled = invalidOpportunityAmount || (
+    customerMode === 'existing' ? !existingCustomer : !customerType || !customerName
+  )
+
+  const applySearch = () => {
+    setKeyword(keywordInput.trim())
+    setPage(1)
+  }
 
   const listStatus = onlyUnassigned ? 'pending' : status
   const requestedLeadId = Number(searchParams.get('lead'))
@@ -213,6 +225,8 @@ export default function LeadListPage() {
     convertMutation.reset()
     setCustomerMode('new')
     setExistingCustomer(null)
+    setCustomerType(lead.company_name?.trim() ? '企业' : '')
+    setCustomerNames({ 企业: lead.company_name?.trim() ?? '', 个人: lead.contact_name?.trim() ?? '' })
     setCustomerSearch('')
     setCustomerKeyword('')
     setCreateOpportunity(false)
@@ -292,7 +306,9 @@ export default function LeadListPage() {
     mutationFn: () =>
       convertLead(convertTarget!.id, {
         customer_mode: customerMode,
-        customer_id: customerMode === 'existing' ? existingCustomer?.value : null,
+        ...(customerMode === 'existing'
+          ? { customer_id: existingCustomer?.value }
+          : { customer_name: customerName, customer_type: customerType }),
         create_contact: true,
         create_opportunity: createOpportunity,
         opportunity_title: createOpportunity ? opportunityTitle || null : null,
@@ -463,7 +479,7 @@ export default function LeadListPage() {
     },
     ...(compact
       ? []
-      : [{ title: '联系人', dataIndex: 'contact_name', width: 80, render: (v: string | null) => v ?? '-' }]),
+      : [{ title: '姓名 / 联系人', dataIndex: 'contact_name', width: 96, render: (v: string | null) => v ?? '-' }]),
     // 手机号 11 位：130（2026-11-19 复测）—— 118 时公司列刚加到 150、操作列加到 240，
     // 整表被压，11 位数字又截成「138269363…」。130 减掉单元格左右 32 的内边距，
     // 剩 98 刚好装下 11 位等宽数字。
@@ -547,52 +563,57 @@ export default function LeadListPage() {
               return next
             })}>查看全部线索</Button>
           </div>
-        ) : <div className="toolbar">
-          <Input
-            placeholder="搜索线索 / 公司 / 联系人 / 手机"
-            value={keywordInput}
-            onChange={setKeywordInput}
-            onEnterPress={() => {
-              setKeyword(keywordInput.trim())
-              setPage(1)
-            }}
-            style={{ width: 260 }}
-            showClear
-          />
-          <Select
-            placeholder="状态"
-            value={listStatus}
-            disabled={onlyUnassigned}
-            onChange={(value) => {
-              setStatus(value as string | undefined)
-              setPage(1)
-            }}
-            optionList={STATUS_OPTIONS}
-            style={{ width: 130 }}
-            showClear
-          />
-          <Checkbox
-            checked={onlyUnassigned}
-            onChange={(event) => {
-              setOnlyUnassigned(Boolean(event.target.checked))
-              setPage(1)
+        ) : <div className="toolbar lead-toolbar">
+          <form
+            className="lead-toolbar-search"
+            role="search"
+            aria-label="查询线索"
+            onSubmit={(event) => {
+              event.preventDefault()
+              applySearch()
             }}
           >
-            只看线索池
-          </Checkbox>
-          <Button
-            type="tertiary"
-            theme="borderless"
-            onClick={() => {
-              setKeyword(keywordInput.trim())
-              setPage(1)
-            }}
-          >
-            查询
-          </Button>
-          <div style={{ flex: 1 }} />
+            <Input
+              aria-label="搜索线索、公司、姓名或手机号"
+              placeholder="搜索线索 / 公司 / 姓名 / 手机"
+              prefix={<IconSearch aria-hidden />}
+              value={keywordInput}
+              onChange={setKeywordInput}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                  event.preventDefault()
+                  applySearch()
+                }
+              }}
+              showClear
+            />
+            <Button type="primary" theme="outline" htmlType="submit">查询</Button>
+          </form>
+          <div className="lead-toolbar-filters">
+            <Select
+              placeholder="状态"
+              value={listStatus}
+              disabled={onlyUnassigned}
+              onChange={(value) => {
+                setStatus(value as string | undefined)
+                setPage(1)
+              }}
+              optionList={STATUS_OPTIONS}
+              style={{ width: 128 }}
+              showClear
+            />
+            <Checkbox
+              checked={onlyUnassigned}
+              onChange={(event) => {
+                setOnlyUnassigned(Boolean(event.target.checked))
+                setPage(1)
+              }}
+            >
+              只看线索池
+            </Checkbox>
+          </div>
           {can('lead:create') && (
-            <Button type="primary" theme="outline" onClick={() => setCreateVisible(true)}>
+            <Button className="lead-toolbar-create" type="primary" theme="outline" onClick={() => setCreateVisible(true)}>
               新建线索
             </Button>
           )}
@@ -634,7 +655,7 @@ export default function LeadListPage() {
                       <dl className="lead-mobile-details">
                         <div><dt>负责人</dt><dd>{record.owner_name ?? (record.owner_id ? '姓名暂不可用' : '未分配')}</dd></div>
                         {record.company_name && <div><dt>公司</dt><dd>{record.company_name}</dd></div>}
-                        {record.contact_name && <div><dt>联系人</dt><dd>{record.contact_name}</dd></div>}
+                        {record.contact_name && <div><dt>姓名 / 联系人</dt><dd>{record.contact_name}</dd></div>}
                         {record.mobile && <div><dt>手机</dt><dd><MaskedContact value={record.mobile} /></dd></div>}
                         {(record.source || record.region) && (
                           <div><dt>来源</dt><dd>{[record.source, record.region].filter(Boolean).join(' · ')}</dd></div>
@@ -672,7 +693,7 @@ export default function LeadListPage() {
             </span>
             <div>
               新建线索
-              <div className="modal-subtitle">名称必填；公司、联系人可以后补</div>
+              <div className="modal-subtitle">个人客户填姓名，企业客户可填公司和联系人</div>
             </div>
           </div>
         }
@@ -693,9 +714,9 @@ export default function LeadListPage() {
         confirmLoading={createMutation.isPending}
         okText="创建"
       >
-                <div className="form-cards">
+        <div className="form-cards">
           <section className="form-card">
-            <div className="form-card-title">这条线索</div>
+            <div className="form-card-title">线索内容</div>
             <div className="form-card-grid">
               <div className="full">
                 <div className="form-field-label">线索名称<span className="req">*</span></div>
@@ -703,14 +724,6 @@ export default function LeadListPage() {
                   value={form.name}
                   onChange={(v) => setForm({ ...form, name: v })}
                   placeholder="客户要什么，例如：杭州电商仓周转箱需求"
-                />
-              </div>
-              <div className="full">
-                <div className="form-field-label">公司名称</div>
-                <Input
-                  value={form.company_name}
-                  onChange={(v) => setForm({ ...form, company_name: v })}
-                  placeholder="还没问到就先空着"
                 />
               </div>
               <div className="full">
@@ -726,8 +739,31 @@ export default function LeadListPage() {
           </section>
 
           <section className="form-card">
-            <div className="form-card-title">从哪来、找谁</div>
+            <div className="form-card-title">客户与来源</div>
             <div className="form-card-grid">
+              <div>
+                <label className="form-field-label" htmlFor="lead-contact-name">客户姓名 / 联系人</label>
+                <Input
+                  id="lead-contact-name"
+                  value={form.contact_name}
+                  onChange={(v) => setForm({ ...form, contact_name: v })}
+                  maxLength={64}
+                  placeholder="填写本人或企业联系人的姓名"
+                />
+              </div>
+              <div>
+                <label className="form-field-label" htmlFor="lead-contact-mobile">手机</label>
+                <Input id="lead-contact-mobile" value={form.mobile} onChange={(v) => setForm({ ...form, mobile: v })} />
+              </div>
+              <div className="full">
+                <label className="form-field-label" htmlFor="lead-company-name">公司名称（企业客户填写）</label>
+                <Input
+                  id="lead-company-name"
+                  value={form.company_name}
+                  onChange={(v) => setForm({ ...form, company_name: v })}
+                  placeholder="个人客户可留空"
+                />
+              </div>
               <div>
                 <div className="form-field-label">来源</div>
                 <Select
@@ -755,17 +791,6 @@ export default function LeadListPage() {
                   />
                 </div>
               )}
-              <div>
-                <div className="form-field-label">联系人</div>
-                <Input value={form.contact_name} onChange={(v) => setForm({ ...form, contact_name: v })} />
-              </div>
-              <div>
-                <div className="form-field-label">手机</div>
-                <Input value={form.mobile} onChange={(v) => setForm({ ...form, mobile: v })} />
-              </div>
-              <div className="full form-tip">
-                联系人和手机可以先记个大概，后面进到客户中心再补全。
-              </div>
             </div>
           </section>
         </div>
@@ -784,7 +809,6 @@ export default function LeadListPage() {
               disabled={Boolean(assignBlocked)}
               blockedReasons={assignBlocked ? [assignBlocked] : []}
               action="确认分配"
-              hintBelow
               loading={assignMutation.isPending}
               onClick={() => {
                 if (assignTarget && selectedAssignee && !assignBlocked) {
@@ -871,7 +895,7 @@ export default function LeadListPage() {
       >
         <div style={{ display: 'grid', gap: 16 }}>
           <div>
-            <div style={{ marginBottom: 8 }}>这家公司在 CRM 里有档案吗？</div>
+            <div style={{ marginBottom: 8 }}>这个客户在 CRM 里有档案吗？</div>
             <RadioGroup
               value={customerMode}
               onChange={(event) => setCustomerMode(event.target.value as 'new' | 'existing')}
@@ -892,6 +916,31 @@ export default function LeadListPage() {
               </p>
             )}
           </div>
+
+          {customerMode === 'new' && (
+            <div style={{ display: 'grid', gap: 8 }}>
+              <FormLabel required>客户类型</FormLabel>
+              <RadioGroup
+                aria-label="客户类型"
+                value={customerType}
+                onChange={(event) => setCustomerType(event.target.value as '企业' | '个人')}
+              >
+                <Radio value="企业">企业客户</Radio>
+                <Radio value="个人">个人客户</Radio>
+              </RadioGroup>
+              {customerType && (
+                <div>
+                  <FormLabel required>{customerType === '企业' ? '企业名称' : '客户姓名'}</FormLabel>
+                  <Input
+                    aria-label={customerType === '企业' ? '企业名称' : '客户姓名'}
+                    value={customerNames[customerType]}
+                    maxLength={200}
+                    onChange={(value) => setCustomerNames((names) => ({ ...names, [customerType]: value }))}
+                  />
+                </div>
+              )}
+            </div>
+          )}
 
           {customerMode === 'existing' && (
             <div>

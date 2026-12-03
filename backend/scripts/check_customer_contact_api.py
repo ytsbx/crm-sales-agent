@@ -643,7 +643,7 @@ async def main():
     check_true('编号 CT 前缀', doc_no.startswith('CT'), doc_no)
     check('草稿状态', res['data']['status'], 'draft')
 
-    # 上传原件的合同必须先经同序 OA 审批通过才能回签归档；
+    # 上传原件的合同必须先经天初 OA 审批通过才能回签归档；
     # 这里直接造一条已通过的 OA 实例，避免套件依赖真实 OA。
     from datetime import UTC, datetime
 

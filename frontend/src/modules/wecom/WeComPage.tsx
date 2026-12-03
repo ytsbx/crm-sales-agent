@@ -96,7 +96,7 @@ function TransferResultItem({ item, reviewLink }: { item: WeComTransferItem; rev
 }
 
 const SYNC_ACTIONS = {
-  // 部门以同序 OA 为准（设置页「按同序对齐部门」），企微这边不再生成第二棵部门树。
+  // 部门以天初 OA 为准（设置页「按天初对齐部门」），企微这边不再生成第二棵部门树。
   users: { label: '同步成员', description: '把企微员工与已有 CRM 账号对应起来', run: syncWeComUsers, scope: 'contact' },
   external: { label: '同步外部联系人', description: '拉取客户的昵称和企业名称，供建档前核对', run: syncWeComExternalContacts, scope: 'external' },
   follow: { label: '同步跟进关系', description: '查清每位联系人的企微跟进员工', run: syncWeComFollowRelations, scope: 'external' },
@@ -1358,7 +1358,6 @@ export default function WeComPage() {
                     ? ['请先选择关联已有客户，或点「仍然新建」。']
                     : []
               }
-              hintBelow
               loading={createChecking || createMutation.isPending}
               onClick={submitCreateWithCheck}>
               创建并关联
@@ -1470,7 +1469,6 @@ export default function WeComPage() {
               action="确认关联"
               disabled={!bindTarget}
               blockedReasons={['请选择要关联的客户。']}
-              hintBelow
               loading={bindMutation.isPending}
               onClick={() => {
                 if (manualBindContact && bindTarget) bindMutation.mutate({ contactId: manualBindContact.id, customerId: bindTarget.id })
@@ -1554,7 +1552,6 @@ export default function WeComPage() {
                 disabled={Boolean(importBlocked)}
                 blockedReasons={importBlocked ? [importBlocked] : []}
                 loading={importCustomersMutation.isPending}
-                hintBelow
                 onClick={() => { if (importPreview && !importBlocked) importCustomersMutation.mutate(importPreview.digest) }}
               >
                 确认导入
@@ -1636,14 +1633,15 @@ export default function WeComPage() {
           ) : transferStage === 'preview' ? (
             <>
               <Button disabled={transferBusy} onClick={() => setTransferStage('form')}>返回修改</Button>
-              {canExecuteTransfer && <Button type="primary"
+              {canExecuteTransfer && <GuardedButton type="primary"
                 theme="outline"
                 loading={transferMutation.isPending}
                 disabled={Boolean(transferBlockedReason)}
+                blockedReasons={transferBlockedReason ? [transferBlockedReason] : []}
                 onClick={() => transferMutation.mutate()}
               >
                 执行交接
-              </Button>}
+              </GuardedButton>}
             </>
           ) : (
             <>
@@ -1725,7 +1723,7 @@ export default function WeComPage() {
           <div style={{ display: 'grid', gap: 10 }}>
             <div className="wecom-transfer-note">
               {readinessQuery.data && <div><b>交接范围</b> · {transferMode}</div>}
-              {transferBlockedReason && <div>{transferBlockedReason}</div>}
+              {!canExecuteTransfer && transferBlockedReason && <div>{transferBlockedReason}</div>}
               {readinessQuery.isError && <Button size="small" onClick={() => void readinessQuery.refetch()}>重新读取设置</Button>}
             </div>
             <div style={{ fontSize: 13.5 }}>

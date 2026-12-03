@@ -10,7 +10,7 @@ from starlette.requests import Request
 from app.core.audit import AuditLog
 from app.core.csvio import csv_bytes, parse_csv_bytes
 from app.core.errors import AppError
-from app.core.timebase import today_business
+from app.core.timebase import business_day_start, today_business
 from app.modules.analytics.service import pricing_stats, team_summary
 from app.modules.approval.model import ApprovalInstance
 from app.modules.cases.model import CaseEvidence, SalesCase
@@ -39,6 +39,7 @@ from app.modules.product_insight.model import ProductInsight, ProductInsightRoun
 from app.modules.product_insight.router import convert_insight, get_insight, list_insights, review_insight
 from app.modules.product_insight.schema import InsightReview
 from app.modules.quote.model import Quote, QuoteItem, QuoteVersion
+from app.modules.returns.model import SalesReturn
 from app.modules.sample.oa_content import validated_sample_details
 from app.modules.sample.schema import SampleUpdate
 from app.modules.settings.model import SystemSetting, TaskRule
@@ -205,6 +206,66 @@ async def test_team_summary_reports_disabled_employee_subtotal_in_scope(db_sessi
     assert result["disabled_members"] is None
     assert result["team_task_count"] == 2
     assert (await team_summary(session, make_user()))["is_team_view"] is False
+
+
+@pytest.mark.anyio
+async def test_team_net_goods_uses_signed_orders_and_settled_goods_refunds(db_session):
+    for model in (ApprovalInstance, SystemSetting, SalesReturn):
+        model.__table__.create(db_session.get_bind(), checkfirst=True)
+    today = today_business()
+    month_start = business_day_start(today.year, today.month, 1)
+    last_month = month_start - timedelta(days=1)
+    db_session.add_all([
+        User(id=101, name="签单人", username="signer", password_hash="fixture", department_id=1),
+        User(id=102, name="停用", username="disabled", password_hash="fixture", department_id=1, status="disabled"),
+        User(id=103, name="接手人", username="other", password_hash="fixture", department_id=2),
+    ])
+
+    def order(order_id, goods, *, signer=101, created=month_start, status="pending", quote_id=None):
+        return SalesOrder(
+            id=order_id, order_no=f"SO-{order_id}", customer_id=1, quote_id=quote_id,
+            sales_owner_id=signer, owner_id=103 if signer is not None else None,
+            created_at=created, status=status, goods_amount=goods,
+            logistics_amount=20, other_charge_amount=5, discount_amount=-2, total_amount=(goods or 0) + 23,
+        )
+
+    db_session.add_all([
+        order(1, 100, quote_id=10), order(2, 50), order(3, 500, status="cancelled"),
+        order(4, 300, created=last_month), order(5, 40, signer=102), order(6, 200, signer=103),
+        order(7, 17, signer=None),
+    ])
+    db_session.add_all([
+        SalesReturn(return_no=f"RET-{i}", order_id=4, status=status, return_date=today,
+                    settled_at=settled_at, reason="退货", goods_refund_amount=10,
+                    freight_refund_amount=9, total_amount=19)
+        for i, status, settled_at in [(1, "settled", month_start), (2, "completed", None), (3, "refunded", last_month)]
+    ])
+    db_session.flush()
+    session = SyncSessionAsAsync(db_session)
+    supervisor = make_user(data_scope="department", permissions={"order:view"})
+    supervisor.department_id = 1
+
+    result = await team_summary(session, supervisor)
+    assert result["month_net_goods"] == "174.00"
+    assert [(row["user_id"], row["month_net_goods"]) for row in result["members"]] == [(101, "136.00")]
+    assert result["disabled_members"]["month_net_goods"] == "38.00"
+    assert "unattributed_month_net_goods" not in result
+
+    company = make_user(data_scope="all", permissions={"order:view"})
+    result = await team_summary(session, company)
+    assert result["month_net_goods"] == "387.00"
+    assert result["unattributed_month_net_goods"] == "15.00"
+
+    result = await team_summary(session, make_user(data_scope="all"))
+    assert "month_net_goods" not in result
+    assert all("month_net_goods" not in row for row in result["members"])
+
+    db_session.add(order(8, None))
+    db_session.flush()
+    result = await team_summary(session, supervisor)
+    assert result["month_net_goods"] is None
+    assert result["members"][0]["month_net_goods"] is None
+    assert result["disabled_members"]["month_net_goods"] == "38.00"
 
 
 @pytest.mark.anyio

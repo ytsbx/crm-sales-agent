@@ -79,6 +79,12 @@ class MilestoneUpdate(CreateModel):
     remark: str | None = None
 
 
+class MilestoneScopeUpdate(CreateModel):
+    """本单适用哪些固定跟单节点。节点 key 来自 MILESTONE_NODES。"""
+
+    nodes: list[str] = Field(min_length=1, max_length=6)
+
+
 class ScheduleChangeCreate(BaseModel):
     """交期变更（方案 :105）：先预览受影响面，责任人确认后才生效。"""
 
@@ -129,7 +135,7 @@ class OrderCreate(CreateModel):
 
     PRD §20 说明订单正常来自"成交"环节（报价版本转订单），
     但线下签约、补录历史单等场景需要一个直接建单的入口。
-    金额不由前端传 —— 由明细算出，避免两者不一致。
+    货款由明细算出，可另填随货款向客户代收的运费。
     """
 
     customer_id: int
@@ -138,6 +144,7 @@ class OrderCreate(CreateModel):
     quote_id: int | None = None
     owner_id: int | None = None
     currency: str = "CNY"
+    customer_freight_amount: Decimal = Field(default=Decimal("0"), ge=0, max_digits=16, decimal_places=2)
     delivery_date: date | None = None
     payment_terms: str | None = Field(default=None, max_length=128)
     remark: str | None = None
@@ -205,7 +212,18 @@ class ShipmentShipItem(BaseModel):
     shipped_qty: Decimal = Field(ge=0, max_digits=16, decimal_places=3)
 
 
-class ShipmentBatchShip(BaseModel):
+class ShipmentFreightAmounts(BaseModel):
+    company_freight_amount: Decimal | None = Field(default=None, ge=0, max_digits=16, decimal_places=2)
+    customer_freight_amount: Decimal | None = Field(default=None, ge=0, max_digits=16, decimal_places=2)
+
+    @model_validator(mode="after")
+    def single_payer(self):
+        if self.company_freight_amount is not None and self.customer_freight_amount is not None:
+            raise ValueError("同一发货批次的运费只能由一方承担")
+        return self
+
+
+class ShipmentBatchShip(ShipmentFreightAmounts):
     """登记实发。items 缺省或 null 按整批计划量登记；逐行提交时必须包含本批全部明细。"""
 
     actual_ship_date: date | None = None
@@ -229,6 +247,14 @@ class ShipmentBatchShip(BaseModel):
         ids = [row.order_item_id for row in self.items]
         if len(set(ids)) != len(ids):
             raise ValueError("同一订单明细不能重复登记实发数量")
+        return self
+
+
+class ShipmentBatchFreight(ShipmentFreightAmounts):
+    @model_validator(mode="after")
+    def require_payer_and_amount(self):
+        if self.company_freight_amount is None and self.customer_freight_amount is None:
+            raise ValueError("请选择运费承担方并填写实际金额")
         return self
 
 

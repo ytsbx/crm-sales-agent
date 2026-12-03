@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import idempotency
 from app.core.audit import write_audit
 from app.core.data_scope import scoped_owner_ids
 from app.core.database import get_db
@@ -486,11 +487,20 @@ async def create_opportunity(
 ):
     from app.modules.customer import service as customer_service
     customer = await customer_service.get_visible_customer(session, user, payload.customer_id)
+    data = payload.model_dump(exclude={"request_key"})
+    request_key = idempotency.request_key_from(request, payload.request_key)
+    reservation = None
+    if request_key:
+        reservation = await idempotency.reserve(
+            session, user_id=user.id, action="opportunity:create", request_key=request_key,
+            payload=data, result_type="opportunity",
+        )
+        if reservation.should_replay:
+            await svc.get_visible_opportunity(session, user, reservation.replay_id)
+            return ok(reservation.replay_payload, "已找回此前创建的商机")
+
     await svc.validate_contact(session, customer_id=customer.id, contact_id=payload.primary_contact_id)
-
-    stage = await svc.get_initial_stage(session, payload.stage_id)
-
-    data = payload.model_dump(exclude={"stage_id"})
+    stage = await svc.get_initial_stage(session, data.pop("stage_id"))
     # 默认负责人 = 创建人（谁做谁负责）；显式指定他人时按现有口径校验存在且在岗。
     owner_id = data.pop("owner_id", None) or user.id
     # 负责人只校验"存在且在职"（第十二批 12.8 已拍板）：有 opportunity:manage 的人
@@ -529,13 +539,13 @@ async def create_opportunity(
         after=svc.serialize_opportunity(opportunity, stage=stage),
         ip=client_ip(request),
     )
-    await session.commit()
-    return ok(
-        svc.serialize_opportunity(
-            opportunity, stage=stage, customer_name=customer.name, owner_name=owner.name if owner else None
-        ),
-        "商机已创建",
+    body = svc.serialize_opportunity(
+        opportunity, stage=stage, customer_name=customer.name, owner_name=owner.name if owner else None
     )
+    if reservation is not None:
+        await idempotency.complete(session, reservation, result_payload=body, result_id=opportunity.id)
+    await session.commit()
+    return ok(body, "商机已创建")
 
 
 @router.get("/opportunities/{opportunity_id}")
@@ -1293,8 +1303,22 @@ async def create_item(
     await svc.get_visible_opportunity(session, user, opportunity_id)
     from app.modules.product.service import ensure_skus_for_new_business
 
+    data = payload.model_dump(exclude={"request_key"})
+    request_key = idempotency.request_key_from(request, payload.request_key)
+    reservation = None
+    if request_key:
+        reservation = await idempotency.reserve(
+            session, user_id=user.id, action="opportunity:item:create", request_key=request_key,
+            payload={**data, "opportunity_id": opportunity_id}, result_type="opportunity_item",
+        )
+        if reservation.should_replay:
+            item = await svc.get_visible_item(session, user, reservation.replay_id)
+            if item.opportunity_id != opportunity_id:
+                raise AppError(ErrorCode.VERSION_CONFLICT, "原需求明细不属于当前商机，请重新核对", 409)
+            return ok(reservation.replay_payload, "已找回此前添加的需求明细")
+
     await ensure_skus_for_new_business(session, [payload.sku_id])
-    item = OpportunityItem(**payload.model_dump(), opportunity_id=opportunity_id)
+    item = OpportunityItem(**data, opportunity_id=opportunity_id)
     session.add(item)
     await session.flush()
     await write_audit(
@@ -1306,8 +1330,11 @@ async def create_item(
         after=svc.serialize_item(item),
         ip=client_ip(request),
     )
+    body = svc.serialize_item(item)
+    if reservation is not None:
+        await idempotency.complete(session, reservation, result_payload=body, result_id=item.id)
     await session.commit()
-    return ok(svc.serialize_item(item), "需求明细已添加")
+    return ok(body, "需求明细已添加")
 
 
 @router.patch("/opportunity-items/{item_id}")
@@ -1320,7 +1347,25 @@ async def update_item(
 ):
     item = await svc.get_visible_item(session, user, item_id)
     before = svc.serialize_item(item)
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    changes = {
+        field: value for field, value in payload.model_dump(exclude_unset=True).items()
+        if getattr(item, field) != value
+    }
+    if not changes:
+        return ok(before, "已保存")
+    # get_visible_item 已锁住需求行，与报价写入的来源校验串行。
+    if await svc.quoted_item_ids(session, [item.id]):
+        item.archived_at = datetime.now(UTC)
+        item = OpportunityItem(
+            opportunity_id=item.opportunity_id,
+            sku_id=item.sku_id,
+            **{field: getattr(item, field) for field in (
+                "quantity", "target_price", "currency", "specification", "color",
+                "package_requirement", "delivery_date", "destination", "remark",
+            )},
+        )
+        session.add(item)
+    for field, value in changes.items():
         setattr(item, field, value)
     await session.flush()
     await write_audit(
@@ -1379,7 +1424,7 @@ async def replace_items_batch(
     created = await svc.replace_items(
         session,
         opportunity_id=opportunity_id,
-        items=[item.model_dump() for item in payload.items],
+        items=[item.model_dump(exclude={"request_key"}) for item in payload.items],
     )
     await write_audit(
         session,

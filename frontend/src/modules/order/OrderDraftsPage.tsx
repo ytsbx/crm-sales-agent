@@ -1,3 +1,5 @@
+import { formatBeijingDateTime } from '../../shared/beijing-time'
+import { orderDraftSourceLabel } from './order-draft-labels'
 import { showDownloadResult } from '../../shared/download-feedback'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
@@ -16,7 +18,55 @@ import { listQuotes } from '../../shared/api/quote'
 import { getCustomer } from '../../shared/api/customer'
 import { downloadBizDoc, listBizDocs } from '../../shared/api/bizdoc'
 import { formatQuantityText } from '../../shared/number-input'
-import { newRequestKey } from '../../shared/api/requestKey'
+import { ApiError } from '../../shared/api/client'
+
+function draftForm(draft: OrderDraft) {
+  return {
+    currency: draft.currency,
+    delivery_date: draft.delivery_date ?? '',
+    payment_terms: draft.payment_terms ?? '',
+    remark: draft.remark ?? '',
+  }
+}
+
+function decimalIdentity(value: number | string | null) {
+  if (value == null) return null
+  const match = /^([+-]?)([0-9]*)(?:\.([0-9]*))?(?:e([+-]?[0-9]+))?$/i.exec(String(value).trim())
+  if (!match) return value
+  const [, sign, whole, fraction = '', exponent = '0'] = match
+  if (!whole && !fraction) return value
+  const digits = (whole + fraction).replace(/^0+/, '')
+  if (!digits) return '0'
+  const trimmed = digits.replace(/0+$/, '')
+  const power = Number(exponent) - fraction.length + digits.length - trimmed.length
+  return Number.isSafeInteger(power) ? `${sign === '-' ? '-' : ''}${trimmed}e${power}` : value
+}
+
+function compareDraftInput(latest: OrderDraft, form: ReturnType<typeof draftForm>, rows: OrderDraftLine[]) {
+  const differences: { label: string; saved: string | number | null; local: string | number | null }[] = []
+  function compare(label: string, saved: string | number | null, local: string | number | null, decimal = false) {
+    if (decimal ? decimalIdentity(saved) !== decimalIdentity(local) : saved !== local) {
+      differences.push({ label, saved, local })
+    }
+  }
+  const savedForm = draftForm(latest)
+  compare('币种', savedForm.currency, form.currency)
+  compare('计划交期', savedForm.delivery_date, form.delivery_date)
+  compare('付款条件', savedForm.payment_terms, form.payment_terms)
+  compare('备注', savedForm.remark, form.remark)
+  const savedRows = new Map(latest.items.map(row => [row.source_item_id, row]))
+  for (const row of rows) {
+    const saved = savedRows.get(row.source_item_id)
+    if (!saved) continue
+    savedRows.delete(row.source_item_id)
+    compare(`${row.name} · 数量`, saved.quantity_exact ?? saved.quantity, row.quantity, true)
+    compare(`${row.name} · 单价`, saved.unit_price_exact ?? saved.unit_price, row.unit_price, true)
+    compare(`${row.name} · 规格`, saved.specification ?? '', row.specification ?? '')
+    compare(`${row.name} · 备注`, saved.remark ?? '', row.remark ?? '')
+  }
+  const sameItems = savedRows.size === 0 && latest.items.length === rows.length
+  return { sameItems, differences }
+}
 
 export default function OrderDraftsPage() {
   const { id } = useParams()
@@ -34,8 +84,8 @@ export default function OrderDraftsPage() {
     enabled: !!query.data?.customer_id,
     staleTime: 60_000,
   })
-  // 页签标题带草稿号，避免多个「订单草稿详情」分不清（编号写法照 2026-10-12 口径：不用 #）
-  useTabLabel(id && query.data ? `订单准备 ${draftId}` : null)
+  const draftSource = query.data ? orderDraftSourceLabel(query.data.source_context) : null
+  useTabLabel(id && draftSource ? `订单准备 · ${draftSource}` : null)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
   // 默认只看还在准备中的草稿；已转订单/已作废各自一个页签，不再混在一个列表里
@@ -45,11 +95,8 @@ export default function OrderDraftsPage() {
   const [form, setForm] = useState({ currency: 'CNY', delivery_date: '', payment_terms: '', remark: '' })
   const [quoteSelection, setQuoteSelection] = useState<{ draftId: number; versionId: number }>()
   const [dirty, setDirty] = useState(false)
-  /* dirty 的镜像：setState 是异步的，effect 里读 state 可能读到旧值，
-     所以再存一份 ref，让「保存回来时用户手上有没有没保存的改动」能当场判断。 */
-  const dirtyRef = useRef(false)
-  /* 已经灌过哪一份草稿。保存成功回来的那份不再灌（见下面的 effect）。 */
-  const hydratedRef = useRef<number | null>(null)
+  const [saveConflict, setSaveConflict] = useState<OrderDraft>()
+  const editingVersion = useRef<{ id: number; revision: number } | null>(null)
   /* 数量/单价是 decimal 原值，后端给的是 "3200.000"、"22.0000" 这种带尾零的字符串，
      直接塞进输入框，满屏都是没意义的小数位（2026-11-20 截图）。
      只清掉无意义的尾零，数值本身不变。 */
@@ -58,24 +105,16 @@ export default function OrderDraftsPage() {
     const s = String(v)
     return s.includes('.') ? s.replace(/\.0+$/, '').replace(/(\.\d*[1-9])0+$/, '$1') : s
   }
-  const markDirty = (value: boolean) => {
-    dirtyRef.current = value
-    setDirty(value)
-  }
-  /* 这份 effect 只负责「把服务器数据灌进本地一次」：进来一份新草稿（id 变了）才灌。
-     保存成功后 save 会把服务器返回的整份草稿 setQueryData 回来，query.data 会变成
-     一个新对象、同样会触发这里 —— 如果每次都照灌，就等于拿服务器那份把桌面全换掉，
-     用户正在改、还没保存的行和表头会被一起冲掉（还会把 dirty 清成 false，
-     让「草稿有未保存改动，请先保存再下单」这道拦截失效）。
-     所以用 hydratedRef 记住「这份草稿已经灌过了」，之后 query.data 再怎么变（都是保存
-     回来的服务器版），都不再整份覆盖本地。 */
-  useEffect(() => {
-    if (!query.data) return
-    if (hydratedRef.current === query.data.id) return
-    hydratedRef.current = query.data.id
-    setRows(query.data.items.map(i => ({ ...i, quantity: trimZeros(i.quantity_exact ?? i.quantity), unit_price: i.unit_price_exact == null && i.unit_price == null ? null : trimZeros(i.unit_price_exact ?? i.unit_price) })))
-    setForm({ currency: query.data.currency, delivery_date: query.data.delivery_date ?? '', payment_terms: query.data.payment_terms ?? '', remark: query.data.remark ?? '' })
+  const markDirty = setDirty
+  const loadDraftInput = (draft: OrderDraft) => {
+    editingVersion.current = { id: draft.id, revision: draft.revision }
+    setRows(draft.items.map(i => ({ ...i, quantity: trimZeros(i.quantity_exact ?? i.quantity), unit_price: i.unit_price_exact == null && i.unit_price == null ? null : trimZeros(i.unit_price_exact ?? i.unit_price) })))
+    setForm(draftForm(draft))
+    setSaveConflict(undefined)
     markDirty(false)
+  }
+  useEffect(() => {
+    if (query.data && editingVersion.current?.id !== query.data.id) loadDraftInput(query.data)
   }, [query.data])
   const quotes = useQuery({ queryKey: ['draft-confirmed-quotes', query.data?.customer_id, query.data?.opportunity_id],
     queryFn: async () => {
@@ -92,16 +131,42 @@ export default function OrderDraftsPage() {
     : undefined
   const docs = useQuery({ queryKey: ['draft-documents', draftId], queryFn: () => listBizDocs({ order_draft_id: draftId }), enabled: !!id })
   const error = (e: Error) => Toast.error(e.message)
-  const save = useMutation({ mutationFn: () => updateOrderDraft(draftId, { revision: query.data!.revision,
-    ...form, delivery_date: form.delivery_date || null, items: rows.map(i => ({ source_item_id: i.source_item_id, quantity: i.quantity,
-      unit_price: i.unit_price, specification: i.specification, remark: i.remark })) }),
-    onSuccess: data => {
-      client.setQueryData(['order-draft', draftId], data)
-      /* 这一下确实把点按钮那一刻的改动存下了，脏标记该清；
-         但本地 rows/form 保持原样，不跟着服务器版整份重画。 */
+  const save = useMutation({
+    mutationFn: async ({ id, revision }: { id: number; revision: number }) => {
+      try {
+        const draft = await updateOrderDraft(id, {
+          revision, ...form, delivery_date: form.delivery_date || null,
+          items: rows.map(i => ({ source_item_id: i.source_item_id, quantity: i.quantity,
+            unit_price: i.unit_price, specification: i.specification, remark: i.remark })),
+        })
+        return { draft, conflict: false }
+      } catch (error) {
+        const status = error instanceof ApiError ? error.status : undefined
+        if (status && status < 500 && status !== 409 && status !== 408) throw error
+        const latest = await getOrderDraft(id).catch(() => undefined)
+        if (!latest || (latest.revision === revision && latest.status === 'draft')) {
+          throw new Error('暂未确认保存结果，你的输入已保留，请稍后再点保存核对。')
+        }
+        const { sameItems, differences } = compareDraftInput(latest, form, rows)
+        return {
+          draft: latest,
+          conflict: latest.status !== 'draft' || latest.revision <= revision || !sameItems || differences.length > 0,
+        }
+      }
+    },
+    onSuccess: ({ draft, conflict }, { id }) => {
+      if (conflict) {
+        if (editingVersion.current?.id === id) setSaveConflict(draft)
+        return
+      }
+      client.setQueryData(['order-draft', id], draft)
+      if (editingVersion.current?.id !== id) return
+      editingVersion.current = { id, revision: draft.revision }
       markDirty(false)
       Toast.success('草稿已保存')
-    }, onError: error })
+    },
+    onError: error,
+  })
   const confirm = useMutation({
     mutationFn: ({ id, revision, versionId }: { id: number; revision: number; versionId: number }) =>
       confirmOrderDraft(id, revision, versionId),
@@ -131,14 +196,12 @@ export default function OrderDraftsPage() {
     },
     onError: error,
   })
-  // 幂等键（§8.9）：同一把键在成功之前保持不变，弱网重试才不会多出一份；
-  // 成功即清空，下一次点击必然是**新键**（= 明确再出一版，不按内容去重）。
-  const docRequestKey = useRef<string | null>(null)
-  const generate = useMutation({ mutationFn: () => {
-      if (!docRequestKey.current) docRequestKey.current = newRequestKey()
-      return generateOrderDraftDocument(draftId, docRequestKey.current)
-    },
-    onSuccess: () => { docRequestKey.current = null; void docs.refetch(); Toast.success('草稿需求单已生成') }, onError: error })
+  const generate = useMutation({
+    mutationFn: () => generateOrderDraftDocument(draftId),
+    onSuccess: () => Toast.success('草稿需求单已生成'),
+    onError: error,
+    onSettled: () => void docs.refetch(),
+  })
   const busy = save.isPending || confirm.isPending || generate.isPending
   function patch(index: number, change: Partial<OrderDraftLine>) { if (Object.entries(change).every(([key, value]) => rows[index]?.[key as keyof OrderDraftLine] === value)) return; markDirty(true); setRows(old => old.map((row, i) => i === index ? { ...row, ...change } : row)) }
   if (!id) return <div className="page-container"><PageHeader title="订单准备" subtitle="提前准备资料，不进入生产、应收或成交统计" extra={<Link to="/orders">返回订单中心</Link>} />
@@ -161,19 +224,8 @@ export default function OrderDraftsPage() {
    原来照样挂「显示第 1 条-第 1 条，共 1 条 + 翻页 + 每页条数：20」，
    翻页键和每页条数都是死的，白占一行。数据多过一页时原样出现。 */
           pagination={(list.data?.total ?? 0) <= pageSize ? false : { currentPage: page, pageSize, total: list.data?.total ?? 0, onPageChange: setPage, showSizeChanger: true, pageSizeOpts: [10, 20, 50, 100], onPageSizeChange: (size: number) => { setPageSize(size); setPage(1) } }} columns={[
-      /* 2026-11-20：四列原来都不写 width，Semi 把 1170 宽平分成四格，
-         一行数据被摊在四个 290 宽的格子里、彼此隔着大半屏，像没排版。
-         现在按内容给宽度：草稿 / 状态 / 明细数窄，来源（报价号 + 版本）最宽，
-         操作列放"继续填写"，最末一列不设宽吃掉剩余。 */
-      { title: '编号', width: 150, render: (_: unknown, row: OrderDraft) => <Link to={`/order-drafts/${row.id}`}>#{row.id}</Link> },
-      /* 来源字段可能缺（手工建的草稿、或历史草稿没挂报价版本）：
-         直接拼模板会渲染成「undefined Vundefined」，这里缺字段就写人话。 */
-      { title: '来源报价', width: 280, render: (_: unknown, row: OrderDraft) => {
-        const no = row.source_context?.no
-        if (!no) return <span style={{ color: 'var(--crm-text-3)' }}>未挂报价（手工建）</span>
-        const version = row.source_context?.version
-        return version ? `${no} V${version}` : no
-      } },
+      { title: '来源单据', width: 260, render: (_: unknown, row: OrderDraft) => orderDraftSourceLabel(row.source_context) },
+      { title: '创建时间', width: 180, render: (_: unknown, row: OrderDraft) => formatBeijingDateTime(row.created_at) },
       {
         title: '状态',
         width: 170,
@@ -202,6 +254,8 @@ export default function OrderDraftsPage() {
   if (!query.data) return <div className="page-container">{query.error?.message ?? '读取草稿中…'}</div>
   const draft = query.data
   const editable = draft.status === 'draft' && can('order:manage') && !busy
+  const conflict = saveConflict?.id === draftId ? saveConflict : undefined
+  const comparison = conflict ? compareDraftInput(conflict, form, rows) : undefined
   const quoteAmount = selectedQuote?.current_version_amount_exact ?? selectedQuote?.current_version_amount
   // 草稿如果是从某张报价建的，直接回到那张报价去点「客户接受」；
   // 从询价建的就先回询价转报价；只有手工草稿没有来源时才落到报价中心列表。
@@ -237,8 +291,8 @@ export default function OrderDraftsPage() {
                   ? '请等待当前操作完成。'
                   : ''
   return <div className="page-container"><PageHeader
-    title={`订单准备 ${draftId} · ${customerQuery.data?.name ?? '客户读取中…'}`}
-    subtitle={`来源 ${draft.source_context.no ?? '未挂报价'}${draft.source_context.version ? ` V${draft.source_context.version}` : ''} · 第 ${draft.revision} 版 · 币种 ${draft.currency} · 草稿不代表客户已下单`}
+    title={customerQuery.data?.name ? `订单准备 · ${customerQuery.data.name}` : '订单准备'}
+    subtitle={`来源 ${draftSource}${draft.created_at ? ` · 创建于 ${formatBeijingDateTime(draft.created_at)}` : ''} · 第 ${draft.revision} 版 · 币种 ${draft.currency} · 草稿不代表客户已下单`}
     extra={<Link to="/order-drafts">返回订单准备</Link>}
   />
     <SectionCard id="order-draft-details" title="来源与本次明细">
@@ -277,13 +331,40 @@ export default function OrderDraftsPage() {
             : '这份草稿已经转成正式订单，草稿内容不能再改。' },
         { ok: can('order:manage'), reason: '你的账号没有「订单管理」权限，只能查看；需要修改请让有权限的同事来改，或请管理员开通。' },
       ]} action="修改草稿和保存" />
+      {conflict && comparison && (
+        <Banner type="warning" fullMode={false} closeIcon={null} title="草稿已有更新">
+          <p>你的输入已保留。请核对服务器第 {conflict.revision} 版。</p>
+          {conflict.status !== 'draft' && <p>服务器上的草稿已结束编辑，请核对后查看最新状态。</p>}
+          {!comparison.sameItems && <p>商品明细已变化，请先核对最新版。</p>}
+          {comparison.differences.length > 0 && <ul>
+            {comparison.differences.map(({ label, saved, local }, index) => (
+              <li key={index}>{label}：服务器 {saved === '' || saved == null ? '空' : saved}，你的输入 {local === '' || local == null ? '空' : local}</li>
+            ))}
+          </ul>}
+          {comparison.sameItems && conflict.status === 'draft' && (
+            <Button size="small" onClick={() => {
+              editingVersion.current = { id: draftId, revision: conflict.revision }
+              client.setQueryData(['order-draft', draftId], conflict)
+              setSaveConflict(undefined)
+            }}>核对完毕，保留我的输入</Button>
+          )}
+          <Popconfirm title="使用服务器版本？" content="当前未保存的输入将被替换。" onConfirm={() => {
+            client.setQueryData(['order-draft', draftId], conflict)
+            loadDraftInput(conflict)
+          }}>
+            <Button size="small" theme="borderless">使用服务器版本</Button>
+          </Popconfirm>
+        </Banner>
+      )}
       {draft.status === 'draft' && can('order:manage') && <GuardedButton
           style={{ marginTop: 12 }}
           loading={save.isPending}
-          disabled={!editable || !dirty}
-          blockedReasons={!editable || !dirty ? ['草稿没有改动，不需要保存。'] : []}
+          disabled={!editable || !dirty || Boolean(conflict)}
+          blockedReasons={conflict ? ['请先核对服务器版本。'] : !editable || !dirty ? ['草稿没有改动，不需要保存。'] : []}
           action="保存草稿"
-          onClick={() => save.mutate()}
+          onClick={() => {
+            if (editingVersion.current?.id === draftId) save.mutate(editingVersion.current)
+          }}
         >
           保存草稿
         </GuardedButton>}

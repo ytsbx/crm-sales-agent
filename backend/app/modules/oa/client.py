@@ -206,9 +206,9 @@ async def list_templates(dingtalk_user_id: uuid.UUID | str) -> list[dict]:
 
 
 async def list_directory(applicant_dingtalk_user_id: str | None = None) -> dict:
-    """同序的只读人员/部门目录（企业、部门树、在职人员及钉钉身份）。
+    """天初的只读人员/部门目录（企业、部门树、在职人员及钉钉身份）。
 
-    建账号、补部门以同序目录为准。
+    建账号、补部门以天初目录为准。
     """
     params = ({"applicant_dingtalk_user_id": applicant_dingtalk_user_id}
               if applicant_dingtalk_user_id else None)

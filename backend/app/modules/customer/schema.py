@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from enum import Enum
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator, field_validator
+from app.core.idempotency import MAX_KEY_LENGTH
 from app.core.patch_schema import CreateModel, PatchModel
 from app.core.tax_no import validate_tax_no
 
@@ -159,6 +160,10 @@ class ContactCreate(CreateModel):
     wechat: str | None = Field(default=None, max_length=64)
     is_primary: bool = False
     remark: str | None = None
+
+
+class ContactForCustomerCreate(ContactCreate):
+    request_key: str | None = Field(default=None, max_length=MAX_KEY_LENGTH)
 
 
 class ContactUpdate(PatchModel):

@@ -1,4 +1,5 @@
 import { api } from './client'
+import { createWithRetry } from './create-with-retry'
 import type { PageResult } from '../types'
 
 /** 样品（PRD §19 / 03-API §26）。 */
@@ -76,12 +77,12 @@ export interface SampleRequestRow {
   shipped_at?: string | null
   signed_at?: string | null
   feedback?: string | null
-  // ---- 同序 OA《打样申请单》上的格（2026-10-15）----
-  /** 打样类型 / 产品大类 / 样品制作单位：选项**照抄同序 OA 下拉**，值就是那几项之一。 */
+  // ---- 天初 OA《打样申请单》上的格（2026-10-15）----
+  /** 打样类型 / 产品大类 / 样品制作单位：选项**照抄天初 OA 下拉**，值就是那几项之一。 */
   sample_type?: string | null
   product_category?: string | null
   maker_unit?: string | null
-  /** 打样目的 / 紧急程度 / 样品情况：同样是同序 OA 上的勾选项。 */
+  /** 打样目的 / 紧急程度 / 样品情况：同样是天初 OA 上的勾选项。 */
   sample_purpose?: string | null
   urgency?: string | null
   sample_situation?: string | null
@@ -221,20 +222,20 @@ export function restoreSample(id: number) {
   return api.post<null>(`/samples/${id}/restore`)
 }
 
-/** 导出**填好的**《打样申请单》Excel（同序 OA「定制打样审批」那份单子）。
+/** 导出**填好的**《打样申请单》Excel（天初 OA「定制打样审批」那份单子）。
  *
- * 为什么要有它：发起打样在 CRM，流程回到同序 OA 走；同序 OA 那份单子是公司现有表单
+ * 为什么要有它：发起打样在 CRM，流程回到天初 OA 走；天初 OA 那份单子是公司现有表单
  * （表头印着"表单编码：D01-003"），格式不能改 —— 所以这里把 CRM 已有的数据
  * 填进原版式的底稿，业务员**下载即传**，不用重打一遍。
  *
  * ⚠️ 单子上采购回复 / 打样部回复 / 打样人 / 完成时间 / 样品确认人**是空的**：
- * 那是生产部与采购在同序 OA 里填的（批注原文"此处为采购填写"）。那不是漏了。
+ * 那是生产部与采购在天初 OA 里填的（批注原文"此处为采购填写"）。那不是漏了。
  */
 export function exportSampleApplicationForm(id: number) {
   return api.download(`/samples/${id}/application-form`)
 }
 
-/** 下载空白的《样品明细明细表》三表模板，填好后再上传到同序审批。 */
+/** 下载空白的《样品明细明细表》三表模板，填好后再上传到天初审批。 */
 export function exportSampleApplicationTemplate() {
   return api.download('/samples/application-form-template')
 }
@@ -369,10 +370,10 @@ export interface SampleSourcePreview {
 export function getSampleSource(source: SampleSourceRef) {
   return api.get<SampleSourcePreview>('/samples/source', source as Record<string, number>)
 }
-export function createSampleFromSource(payload: SampleSourceRef & {
+export function createSampleFromSource(payload: (SampleSourceRef & {
   use_dingtalk?: boolean
   owner_id?: number
-  request_key: string; items: { source_item_id: number; quantity: number | string; specification?: string; remark?: string }[]
-}) {
-  return api.post<SampleRequestRow>('/samples/from-source', payload)
+  items: { source_item_id: number; quantity: number | string; specification?: string; remark?: string }[]
+}) | null, sourceId: string) {
+  return createWithRetry<SampleRequestRow>('/samples/from-source', payload, sourceId)
 }

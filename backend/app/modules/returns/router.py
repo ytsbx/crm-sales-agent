@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, File, Query, Request, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import idempotency
 from app.core.audit import write_audit
 from app.core.config import settings
 from app.core.database import get_db
@@ -79,10 +80,24 @@ async def create_return(
     session: AsyncSession = Depends(get_db),
 ):
     order = await get_visible_order(session, user, order_id, for_update=True)
+    request_key = idempotency.request_key_from(request, payload.request_key)
+    reservation = None
+    if request_key:
+        reservation = await idempotency.reserve(
+            session, user_id=user.id, action="sales_return:create",
+            request_key=request_key, payload={"order_id": order_id, **payload.model_dump(exclude={"request_key"})},
+            result_type="sales_return",
+        )
+        if reservation.should_replay:
+            original = await svc.get_visible_return(session, user, reservation.replay_payload["id"])
+            return ok(await svc.serialize_return(session, original), "售后申请此前已提交，已返回原记录")
+
     row = await svc.create_return(
         session, user, order, payload, ip=client_ip(request)
     )
     data = await svc.serialize_return(session, row)
+    if reservation is not None:
+        await idempotency.complete(session, reservation, result_payload={"id": row.id}, result_id=row.id)
     await session.commit()
     return ok(
         data,
@@ -179,7 +194,6 @@ async def revise_return_amount(
         user,
         row,
         goods_refund_amount=payload.goods_refund_amount,
-        freight_refund_amount=payload.freight_refund_amount,
         adjustment_amount=payload.adjustment_amount,
         adjustment_note=payload.adjustment_note,
         note=payload.note,
@@ -270,6 +284,17 @@ async def refund_return(
     return ok(data, f"售后申请 {row.return_no} 已登记退款")
 
 
+@router.get("/returns/{return_id}/settlement-preview")
+async def settlement_preview(
+    return_id: int,
+    user: CurrentUser = Depends(require_permission("payment:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    row = await svc.get_visible_return(session, user, return_id)
+    _, _, _, amounts = await svc.settlement_plan(session, user, row)
+    return ok({f"{key}_exact": format(value, ".2f") for key, value in amounts.items()})
+
+
 @router.post("/returns/{return_id}/settle")
 async def settle_return(
     return_id: int,
@@ -288,6 +313,8 @@ async def settle_return(
         payment_method=payload.payment_method,
         receiving_account=payload.receiving_account,
         note=payload.note,
+        expected_offset=payload.expected_offset,
+        expected_cash=payload.expected_cash,
         ip=client_ip(request),
     )
     data = await svc.serialize_return(session, row)

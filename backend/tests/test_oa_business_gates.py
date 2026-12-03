@@ -102,7 +102,7 @@ def test_sample_actions_use_review_milestone_not_whole_approval(overall, milesto
 
 
 def test_overall_approved_without_stage_summary_is_accepted():
-    """现行同序模板（2026-11-25 实测）不产出 business_stages：整单通过即放行。"""
+    """现行天初模板（2026-11-25 实测）不产出 business_stages：整单通过即放行。"""
     with Session(_engine()) as raw:
         raw.add(OaInstance(oa_type='sample', inquiry_id=77, inquiry_version=1, status='approved',
             result={}, idempotency_key='no-stage-summary', submit_round=1, created_at=datetime.now(UTC)))

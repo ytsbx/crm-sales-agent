@@ -172,7 +172,7 @@ export default function KnowledgePage() {
     target_price: '',
   })
   const [historyTarget, setHistoryTarget] = useState<CustomInquiryRow | null>(null)
-  // 同序 OA 审批记录：查看历次提交；"结果不明"的单子在这里转人工处理
+  // 天初 OA 审批记录：查看历次提交；"结果不明"的单子在这里转人工处理
   const [approvalTarget, setApprovalTarget] = useState<CustomInquiryRow | null>(null)
   const [adoptTarget, setAdoptTarget] = useState<OaApprovalInstance | null>(null)
   const [adoptInstanceId, setAdoptInstanceId] = useState('')
@@ -213,9 +213,9 @@ export default function KnowledgePage() {
       resolveOaInstance(oaId, {
         action,
         instance_id: instanceId,
-        note: action === 'abandon' ? '人工核对确认同序 OA 未建单，作废本轮' : undefined,
+        note: action === 'abandon' ? '人工核对确认天初 OA 未建单，作废本轮' : undefined,
         // 同一次核定带同一个请求键：重试只生效一次并回放同一份结果。
-        // 换新键等于告诉后端"这是一次新的核定"（就会再打一次同序 OA）
+        // 换新键等于告诉后端"这是一次新的核定"（就会再打一次天初 OA）
         request_key: requestKey,
       }),
     onSuccess: (row) => {
@@ -320,9 +320,9 @@ export default function KnowledgePage() {
         const result = await startInquiryApproval(row.id, false, draft.quote_owner_user_id || undefined, submitFields, ids)
         if (result.status !== 'pending' || !result.instance_id) {
           setApprovalTarget(row)
-          throw new Error(`询价已保存；同序 OA 状态：${result.status_label}。请查看审批记录，结果不明时不要重复提交。`)
+          throw new Error(`询价已保存；天初 OA 状态：${result.status_label}。请查看审批记录，结果不明时不要重复提交。`)
         }
-        Toast.success('已提交到同序 OA，生产部将在同序 OA 处理')
+        Toast.success('已提交到天初 OA，生产部将在天初 OA 处理')
         setApprovalTarget(row)
       }
       return row
@@ -330,7 +330,7 @@ export default function KnowledgePage() {
     onSuccess: () => {
       const wasSubmit = saveIntent.current
       setSaveIntentState(false)
-      if (!wasSubmit) Toast.success('草稿已保存，尚未发送同序 OA 审批')
+      if (!wasSubmit) Toast.success('草稿已保存，尚未发送天初 OA 审批')
       setEditVisible(false)
       setEditing(null)
       savedInquiry.current = null
@@ -453,12 +453,12 @@ export default function KnowledgePage() {
       startInquiryApproval(inquiryId, resubmit, quoteOwner, fields, submitAttachments),
     onSuccess: (result) => {
       if (result.status === 'pending' && result.instance_id) {
-        Toast.success('询价已提交到同序 OA，后续由生产部在同序 OA 处理')
+        Toast.success('询价已提交到天初 OA，后续由生产部在天初 OA 处理')
       } else if (['needs_review', 'submitting'].includes(result.status)) {
-        Toast.warning('提交结果尚未确定，请查看审批记录并核对同序 OA，不要重复提交')
+        Toast.warning('提交结果尚未确定，请查看审批记录并核对天初 OA，不要重复提交')
       } else if (['skipped', 'not_sent', 'failed'].includes(result.status)) {
         Toast.warning(`尚未提交成功：${result.error || result.status_label}`)
-      } else Toast.info(`当前同序 OA 审批状态：${result.status_label}，请查看审批记录`)
+      } else Toast.info(`当前天初 OA 审批状态：${result.status_label}，请查看审批记录`)
       setApprovalTarget(submitTarget)
       setSubmitTarget(null)
       void queryClient.invalidateQueries({ queryKey: ['inquiry-approvals'] })
@@ -468,7 +468,7 @@ export default function KnowledgePage() {
   const withdrawMutation = useMutation({
     mutationFn: (oaId: number) => withdrawOaInstance(oaId),
     onSuccess: () => {
-      Toast.success('已撤回同序 OA 审批')
+      Toast.success('已撤回天初 OA 审批')
       void queryClient.invalidateQueries({ queryKey: ['inquiry-approvals'] })
     },
     onError: (error: Error) => Toast.error(error.message),
@@ -672,7 +672,7 @@ export default function KnowledgePage() {
     // 它们都不是常用动作，收进「更多」，外边只留 编辑 / 转报价 / 删除。
         if (canManage) {
           moreActions.push({ key: 'revise', label: '修订', onClick: () => openRevise(record) })
-          moreActions.push({ key: 'oa-start', label: '提交询价到同序 OA', onClick: () => startApproval(record) })
+          moreActions.push({ key: 'oa-start', label: '提交询价到天初 OA', onClick: () => startApproval(record) })
         }
         // 历次审批 + "结果不明"的人工处理入口（认领/重发/作废）
         moreActions.push({ key: 'oa-log', label: '审批记录', onClick: () => setApprovalTarget(record) })
@@ -772,12 +772,12 @@ export default function KnowledgePage() {
 
   const nativeFields = submissionOptions.data?.template_fields
   const renderSubmissionFields = (target: CustomInquiryRow | null, only?: string) => <>
-    {!only && submissionOptions.isPending && <div>正在读取同序 OA 询价表单……保存草稿不受影响。</div>}
-    {!only && submissionOptions.isError && <div style={{ color: 'var(--crm-error)' }}>同序 OA 表单读取失败，仍可保存草稿；请稍后重试提交。</div>}
+    {!only && submissionOptions.isPending && <div>正在读取天初 OA 询价表单……保存草稿不受影响。</div>}
+    {!only && submissionOptions.isError && <div style={{ color: 'var(--crm-error)' }}>天初 OA 表单读取失败，仍可保存草稿；请稍后重试提交。</div>}
     {!only && submissionOptions.data?.message && <div style={{ color: 'var(--crm-text-3)' }}>{submissionOptions.data.message}</div>}
     {(!only || only === 'quoter') && submissionOptions.data?.quote_owner_required && <div>
       <FormLabel required>对接报价员</FormLabel>
-      <Select style={{ width: '100%' }} placeholder="选择同序 OA 对接报价员"
+      <Select style={{ width: '100%' }} placeholder="选择天初 OA 对接报价员"
         disabled={submitMutation.isPending || saveMutation.isPending}
         value={selectedAllowedQuoteOwner}
         onChange={(value) => setSubmitQuoteOwner(value as string)}
@@ -865,7 +865,7 @@ export default function KnowledgePage() {
           setPendingPhotos(fileList)
         }}
           onAcceptInvalid={() => Toast.warning('请选择 JPG 或 PNG 图片')}
-          prompt="先选择照片；点「保存草稿」仅保存，点「提交到同序 OA」才会发出审批。">
+          prompt="先选择照片；点「保存草稿」仅保存，点「提交到天初 OA」才会发出审批。">
           <Button theme="solid" disabled={saveMutation.isPending || !can('file:manage') || !can('quote:manage')}>选择照片（可多选）</Button>
         </Upload>
         {(!can('file:manage') || !can('quote:manage')) && <div>上传照片需要文件管理和报价管理权限，请联系管理员。</div>}
@@ -933,7 +933,7 @@ export default function KnowledgePage() {
       const missing = options.fields.find((field) => field.required && (field.type === 'DDAttachment'
         ? !submitAttachments.length && !pendingAttachments.length : !submitFields[field.id]?.trim()))
       if (missing) { Toast.warning(`请填写${missing.label}`); return }
-      if (!form.description.trim() || !form.quantity.trim()) { Toast.warning('提交同序 OA 时还需要填写材质及工艺要求、预估订购数量'); return }
+      if (!form.description.trim() || !form.quantity.trim()) { Toast.warning('提交天初 OA 时还需要填写材质及工艺要求、预估订购数量'); return }
       if (options.image_required && !pendingPhotos.length && !(submissionFiles.data ?? []).some((file) => file.category !== 'oa_attachment' && file.mime_type?.startsWith('image/'))) {
         Toast.warning('提交前请选择产品参考照片'); return
       }
@@ -970,7 +970,7 @@ export default function KnowledgePage() {
       )}
       {submissionOptions.data && !submissionOptions.data.configured && (
         <div className="inline-note" role="status">
-          {submissionOptions.data.message || '同序 OA 询价模板尚未配置，可先保存需求和内部报价草稿'}；正式对外报价仍需通过核价及报价复核。
+          {submissionOptions.data.message || '天初 OA 询价模板尚未配置，可先保存需求和内部报价草稿'}；正式对外报价仍需通过核价及报价复核。
         </div>
       )}
       {submissionOptions.data && submissionOptions.data.configured && !submissionOptions.data.enabled && (
@@ -1053,16 +1053,16 @@ export default function KnowledgePage() {
       <Modal title="询价照片与附件" visible={Boolean(photoTarget)} width={720}
         bodyStyle={{ maxHeight: '65vh', overflowY: 'auto' }}
         onCancel={() => setPhotoTarget(null)} footer={<Button onClick={() => setPhotoTarget(null)}>完成</Button>}>
-        <div style={{ marginBottom: 12 }}>{photoTarget?.title}：上传的照片会用于这条询价的同序 OA 审批。</div>
+        <div style={{ marginBottom: 12 }}>{photoTarget?.title}：上传的照片会用于这条询价的天初 OA 审批。</div>
         {photoTarget && <AttachmentPanel businessType="inquiry" businessId={photoTarget.id} writePermission="quote:manage" excludeCategory="oa_attachment" uploadLabel="上传照片" accept="image/jpeg,image/png,image/gif,image/webp,image/bmp" />}
       </Modal>
       <Modal
-        title="提交询价到同序 OA"
+        title="提交询价到天初 OA"
         visible={Boolean(submitTarget)}
         width={720}
         className="oa-form-modal" centered
         onCancel={() => { if (!submitMutation.isPending) setSubmitTarget(null) }}
-        okText="确认提交到同序 OA"
+        okText="确认提交到天初 OA"
         confirmLoading={submitMutation.isPending}
         okButtonProps={{ className: "oa-form-primary", disabled: submissionOptions.isPending || submissionOptions.isError || !submissionOptions.data?.configured || !submissionOptions.data?.enabled }}
         onOk={() => {
@@ -1078,20 +1078,20 @@ export default function KnowledgePage() {
           {submitTarget && <div className="inline-note" style={{ margin: 0, overflowWrap: 'anywhere' }}>
             {submitTarget.customer_id
               ? <>CRM 关联客户 <strong>{submitTarget.customer_name || '客户名称暂不可显示'}</strong></>
-              : '尚未关联 CRM 客户。审批只挂在这条询价上，填写同序表单里的客户名称不会自动关联 CRM 客户档案。'}
+              : '尚未关联 CRM 客户。审批只挂在这条询价上，填写天初表单里的客户名称不会自动关联 CRM 客户档案。'}
           </div>}
           {nativeFields && submissionOptions.data?.message && (
             <div className="inline-note" role="status">{submissionOptions.data.message}</div>
           )}
           {nativeFields ? renderNativeFields(submitTarget, false) : <>
             <ApplicantIdentity prefill={submissionOptions.data?.prefill} />
-            <div>提交后按同序 OA 模板流转，可在 CRM 查看审批进度。</div>
+            <div>提交后按天初 OA 模板流转，可在 CRM 查看审批进度。</div>
             <div><strong>{submitTarget?.title}</strong>（第 {submitTarget?.version ?? 1} 版）</div>
             <div style={{ whiteSpace: 'pre-wrap' }}>{submitTarget?.description || '尚未填写需求描述'}</div>
             <div>数量：{submitTarget?.quantity ?? '未填写'}</div>
             {submissionOptions.isError && <div style={{ color: 'var(--crm-error)' }}>{submissionOptions.error.message}</div>}
-            {submissionOptions.data && !submissionOptions.data.configured && <div>尚未配置同序 OA 询价模板，请联系管理员。</div>}
-            {submissionOptions.data && !submissionOptions.data.enabled && <div>同序 OA 询价提交暂未开启，请联系管理员。</div>}
+            {submissionOptions.data && !submissionOptions.data.configured && <div>尚未配置天初 OA 询价模板，请联系管理员。</div>}
+            {submissionOptions.data && !submissionOptions.data.enabled && <div>天初 OA 询价提交暂未开启，请联系管理员。</div>}
             {submitTarget && submissionOptions.data && <div>
               <FormLabel required={submissionOptions.data.image_required}>产品参考图片</FormLabel>
               <div style={{ marginBottom: 8, color: 'var(--crm-text-3)', fontSize: 12 }}>上传真实产品参考图片后再提交；审批结果可在「审批记录」查看，可点击「立即同步」查询最新结果。</div>
@@ -1113,7 +1113,7 @@ export default function KnowledgePage() {
           <Button className="oa-form-cancel" disabled={saveMutation.isPending} onClick={() => setEditVisible(false)}>取消</Button>
           <Button loading={saveMutation.isPending && !saveIntentState} disabled={saveMutation.isPending} onClick={() => saveForm(false)}>保存草稿</Button>
           <Button theme="solid" className="oa-form-primary" loading={saveMutation.isPending && saveIntentState}
-            disabled={saveMutation.isPending || submissionOptions.isPending || submissionOptions.isError} onClick={() => saveForm(true)}>提交到同序 OA</Button>
+            disabled={saveMutation.isPending || submissionOptions.isPending || submissionOptions.isError} onClick={() => saveForm(true)}>提交到天初 OA</Button>
         </div>}
         width={720}
         className="oa-form-modal" centered
@@ -1128,7 +1128,7 @@ export default function KnowledgePage() {
           {nativeFields && submissionOptions.data?.message && (
             <div className="inline-note" role="status">{submissionOptions.data.message}</div>
           )}
-          <h3 className="oa-form-section-title">同序审批资料</h3>
+          <h3 className="oa-form-section-title">天初审批资料</h3>
           {nativeFields ? renderNativeFields(editing, true) : <>
             <ApplicantIdentity prefill={submissionOptions.data?.prefill} />
             {renderEditPhotos()}
@@ -1170,8 +1170,8 @@ export default function KnowledgePage() {
               labelOf={(customer) => customer.name}
               onChange={(customer) => {
                 setForm({ ...form, customer_id: customer?.id ?? null, opportunity_id: null })
-                // 同序模板要「客户名称、联系人、联系方式」；选了客户先把名称带进去，
-                // 联系人和电话仍可在同序表单里补。老钉钉控件 id 不是这个键，不做。
+                // 天初模板要「客户名称、联系人、联系方式」；选了客户先把名称带进去，
+                // 联系人和电话仍可在天初表单里补。老钉钉控件 id 不是这个键，不做。
                 if (nativeFields && customer?.name) {
                   setSubmitFields((current) => current.customer_contact?.trim()
                     ? current : { ...current, customer_contact: customer.name })

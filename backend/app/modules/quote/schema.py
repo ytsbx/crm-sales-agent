@@ -1,6 +1,6 @@
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
@@ -134,6 +134,7 @@ class QuoteChargeInput(BaseModel):
     #: 必填：漏传 = 参数错误。`ge=0` 允许"明确确认的零运费"。
     amount: Decimal = Field(ge=0, max_digits=16, decimal_places=2)
     is_discount: bool = False
+    freight_payer: Literal["company", "customer"] | None = None
 
 
 class QuoteChargeUpdate(PatchModel):
@@ -151,6 +152,7 @@ class QuoteChargeUpdate(PatchModel):
     amount: Decimal | None = Field(default=None, ge=0, max_digits=16, decimal_places=2)
     is_discount: bool | None = None
     sort_no: int | None = None
+    freight_payer: Literal["company", "customer"] | None = None
 
 
 class ApprovalAction(BaseModel):

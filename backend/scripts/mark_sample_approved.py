@@ -2,8 +2,8 @@
 
 ## 为什么需要它
 
-打样审批自 bdd6efc9 起统一收口到同序 OA（本地 POST /samples/{id}/approve 一律
-409「打样审批统一在同序 OA 办理」），approved 状态只由 OA 审批同步写入。
+打样审批自 bdd6efc9 起统一收口到天初 OA（本地 POST /samples/{id}/approve 一律
+409「打样审批统一在天初 OA 办理」），approved 状态只由 OA 审批同步写入。
 冒烟与 CI 都没有外部 OA 可用，而客户时间线夹具必须走完 made→ship→sign→confirm
 （SAMPLE_TRANSITIONS 状态机要求先 approved）——按项目规矩「行为变更要改夹具，
 不是放宽规则」，这里直插状态，是旧 approve 端点的等价最小写入

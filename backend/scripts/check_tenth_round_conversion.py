@@ -249,10 +249,15 @@ async def main() -> int:
             })
             created_leads.append(lead["id"])
 
+            conversion = {
+                "customer_mode": "new",
+                "customer_type": "企业",
+                "customer_name": f"{PREFIX}并发公司{round_no}",
+            }
             t1, s1 = call_later("POST", f"/leads/{lead['id']}/convert", token=admin,
-                                body={"customer_mode": "new"})
+                                body=conversion)
             t2, s2 = call_later("POST", f"/leads/{lead['id']}/convert", token=admin,
-                                body={"customer_mode": "new"})
+                                body=conversion)
             codes = sorted([_status(t1, s1), _status(t2, s2)])
             check(f"第 {round_no} 轮：两个并发请求 = 一个成功 + 一个被拒", codes, [200, 409])
 
@@ -271,7 +276,7 @@ async def main() -> int:
 
         # 顺序幂等：再转一次必须还是 409
         status, res = call("POST", f"/leads/{created_leads[-1]}/convert", token=admin,
-                           body={"customer_mode": "new"})
+                           body=conversion)
         check("已转化的线索再转一次 → 409（顺序幂等）", status, 409)
 
         # ==================================================== 10.2 联系人复用
