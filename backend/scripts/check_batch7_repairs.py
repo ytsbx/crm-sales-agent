@@ -49,7 +49,7 @@ RESULTS: list[tuple[str, bool, str]] = []
 
 
 def mark_sample_approved(sid) -> None:
-    """把打样置为「已批准」。本地 approve 已收口到同序 OA（bdd6efc9），
+    """把打样置为「已批准」。本地 approve 已收口到天初 OA（bdd6efc9），
     审批态直插（同 check_c3 的 mark_approved）：样品状态 + approved OA 记录
     两条一起写。OA 行必须带阶段小条（91cf2fc5 B09-01：闸门不认整体大章）。
     """

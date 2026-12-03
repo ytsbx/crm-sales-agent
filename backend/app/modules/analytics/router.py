@@ -508,6 +508,17 @@ async def dashboard_summary(
     return ok(await _with_fx_note(session, user, await svc.dashboard_summary(session, user)))
 
 
+@router.get("/dashboard/freight-details")
+async def dashboard_freight_details(
+    kind: svc.FreightKind,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    user: CurrentUser = Depends(require_permission("customer:view")),
+    session: AsyncSession = Depends(get_db),
+):
+    return ok(await svc.dashboard_freight_details(session, user, kind, page, page_size))
+
+
 @router.get("/dashboard/tasks")
 async def dashboard_tasks(
     user: CurrentUser = Depends(require_permission("customer:view")),

@@ -236,7 +236,7 @@ async def create_user(session: AsyncSession, data: dict) -> User:
     if dingtalk_userid and (await session.execute(
         select(User.id).where(User.dingtalk_userid == dingtalk_userid)
     )).first() is not None:
-        raise AppError(ErrorCode.DUPLICATE, "这个同序身份已经绑定过 CRM 账号", 409)
+        raise AppError(ErrorCode.DUPLICATE, "这个天初身份已经绑定过 CRM 账号", 409)
     await _validate_department(session, data.get("department_id"))
     roles = await _validate_roles(session, data.get("role_ids") or [])
 
@@ -279,7 +279,7 @@ async def update_user(session: AsyncSession, user: User, data: dict) -> User:
         await session.refresh(user)
         if user.oa_user_id:
             if data["department_id"] != user.department_id:
-                raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "该员工的部门以同序为准，请在同序调整后同步", 422)
+                raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "该员工的部门以天初为准，请在天初调整后同步", 422)
             data = {key: value for key, value in data.items() if key != "department_id"}
         else:
             await _validate_department(session, data["department_id"])

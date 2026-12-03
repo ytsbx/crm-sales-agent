@@ -60,16 +60,16 @@ SOURCE_IDS = {"applicant": "applicant_name", "production_unit": "maker_unit", "d
 async def native_form(account):
     applicant = client.applicant_identity(account)
     if not applicant:
-        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "请先对应同序 OA 申请人员", 422)
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "请先对应天初 OA 申请人员", 422)
     try:
         rows = await client.list_templates(applicant)
     except (client.OaError, client.OaUnknownOutcome) as exc:
-        raise AppError(ErrorCode.EXTERNAL_ERROR, "暂时无法读取同序打样模板，请重试", 502) from exc
+        raise AppError(ErrorCode.EXTERNAL_ERROR, "暂时无法读取天初打样模板，请重试", 502) from exc
     selected = _template_id()
     template = max((row for row in rows if (row["id"] if settings.oa_sample_template_id.strip() else row["code"]) == selected),
                    key=lambda row: row["version"], default=None)
     if not template or template["code"] != SOURCE_CODE:
-        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "当前账号无法发起同序原版打样模板", 422)
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "当前账号无法发起天初原版打样模板", 422)
     types = {"text": "TextField", "choice": "DDSelectField", "date": "DDDateField", "number": "NumberField",
              "attachment": "DDAttachment"}
     identity = template.get("applicant") or {}
@@ -236,7 +236,7 @@ async def start_sample_approval(
     user = await session.get(User, current_user.id)
     identity = client.applicant_identity(user)
     if not identity:
-        raise AppError(ErrorCode.PARAM_ERROR, "请联系管理员为当前账号绑定同序人员后再提交", 422)
+        raise AppError(ErrorCode.PARAM_ERROR, "请联系管理员为当前账号绑定天初人员后再提交", 422)
     template_id = _template_id()
 
     latest = await latest_sample_row(session, sample.id, for_update=True)
@@ -251,7 +251,7 @@ async def start_sample_approval(
 
     native = settings.oa_sample_template_code.strip() == SOURCE_CODE
     native_options = await native_form(user) if native else None
-    # 归属部门以同序申请人资料为准：同序里每位申请人都有完整部门，
+    # 归属部门以天初申请人资料为准：天初里每位申请人都有完整部门，
     # CRM 的部门表可能没有对应项，不能因此挡住提交。
     prefill = (native_options or {}).get("prefill") or {}
     applicant_name = prefill.get("applicant_name") or user.name

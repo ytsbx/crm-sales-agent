@@ -15,6 +15,7 @@ import {
   createCustomer,
   deduplicateCustomers,
   exportCustomersFiltered,
+  hasPendingCustomerCreate,
   listCustomers,
   listStageDistribution,
   listTags,
@@ -145,8 +146,8 @@ export default function CustomerListPage() {
   const [otherSource, setOtherSource] = useState('')
   // 批量导入导出
   const fileInputRef = useRef<HTMLInputElement>(null)
-  // 本次「新建客户」表单的幂等键：打开表单时生成，成功后清空（第八批 8.15）
-  const createRequestKeyRef = useRef('')
+  // 识别异步查重结果是否仍属于当前打开的窗口。
+  const createFormSession = useRef('')
   const [importing, setImporting] = useState(false)
   // 导入预览 / 导入结果共用的行排版（2026-11-17 导入页审视）。
   // 原来是「名字 —— 原因」一行行往下堆，几十条失败原因长得一模一样，
@@ -242,9 +243,17 @@ export default function CustomerListPage() {
   const [batchReceipt, setBatchReceipt] = useState<(CustomerBatchTransferResult & { ownerName: string }) | null>(null)
 
   // ---- 新建时的查重提示（PRD §6.3） ----
-  const [dupMatches, setDupMatches] = useState<DuplicateMatch[]>([])
-  /** 已查过重的客户名；提交时名称变了要重查。 */
-  const [dupCheckedName, setDupCheckedName] = useState('')
+  const [duplicateResult, setDuplicateResult] = useState<{ key: string; matches: DuplicateMatch[]; failed: boolean }>()
+  const customerType = form.customer_type ?? '企业'
+  const duplicateCriteria = {
+    name: form.name.trim(),
+    customer_type: customerType,
+    address: form.address || undefined,
+    tax_no: form.tax_no || undefined,
+  }
+  const duplicateKey = JSON.stringify(duplicateCriteria)
+  const duplicateCheck = () => ({ criteria: duplicateCriteria, key: duplicateKey, session: createFormSession.current })
+  const dupMatches = duplicateResult?.key === duplicateKey ? duplicateResult.matches : []
   const [dupConfirmVisible, setDupConfirmVisible] = useState(false)
   /** 企业微信里同名/相似的待确认联系人数（仅管理员/主管有 wecom:view 时查）。 */
   const [wecomPendingCount, setWecomPendingCount] = useState(0)
@@ -305,15 +314,16 @@ export default function CustomerListPage() {
   })
 
   const dedupMutation = useMutation({
-    mutationFn: (name: string) => deduplicateCustomers({
-      name, address: form.address || undefined, tax_no: form.tax_no || undefined,
-    }),
-    onSuccess: (result, name) => {
-      setDupMatches(result.matches ?? [])
-      setDupCheckedName(name)
+    mutationFn: ({ criteria }: ReturnType<typeof duplicateCheck>) => deduplicateCustomers(criteria),
+    onSuccess: (result, { key, session }) => {
+      if (session === createFormSession.current) setDuplicateResult({ key, matches: result.matches ?? [], failed: false })
     },
-    onError: () => setDupMatches([]),
+    onError: (_, { key, session }) => {
+      if (session !== createFormSession.current) return
+      setDuplicateResult(previous => ({ key, matches: previous?.key === key ? previous.matches : [], failed: true }))
+    },
   })
+  const duplicateCheckFailed = duplicateResult?.key === duplicateKey && duplicateResult.failed
 
   const createPayload = (): CustomerPayload => ({
     ...form,
@@ -330,24 +340,32 @@ export default function CustomerListPage() {
       Toast.warning('选择「其他」时请填写具体来源')
       return
     }
-    const name = form.name.trim()
+    if (createMutation.isPending) return
+    // 原请求可能已经建档。先核对回执，避免把这次提交查成一个新的同名客户。
+    if (hasPendingCustomerCreate()) {
+      createMutation.mutate(createPayload())
+      return
+    }
+    if (dedupMutation.isPending) return
+    const check = duplicateCheck()
     let matches = dupMatches
-    if (dupCheckedName !== name) {
+    if (duplicateResult?.key !== check.key || duplicateCheckFailed) {
       try {
-        const result = await dedupMutation.mutateAsync(name)
+        const result = await dedupMutation.mutateAsync(check)
         matches = result.matches ?? []
-      } catch (error) {
-        Toast.error(error instanceof Error ? error.message : '查重失败，请重试')
+      } catch {
         return
       }
     }
+    if (check.session !== createFormSession.current) return
     let pending = 0
     if (can('wecom:view')) {
       try {
-        pending = (await listUnboundContacts({ keyword: name, page: 1, page_size: 1 })).total
+        pending = (await listUnboundContacts({ keyword: check.criteria.name, page: 1, page_size: 1 })).total
       } catch {
         pending = 0
       }
+      if (check.session !== createFormSession.current) return
       setWecomPendingCount(pending)
     }
     if (matches.length || pending > 0) {
@@ -464,10 +482,7 @@ export default function CustomerListPage() {
   /* 刚创建成功、需要在列表里闪一下的客户 id（1.5 秒后清空） */
   const [flashCustomerId, setFlashCustomerId] = useState<number | null>(null)
   const createMutation = useMutation({
-    // 请求幂等键跟着"这一次填表"走：弱网/超时后用户再点一次提交，
-    // 带的是同一把键，服务端只会建一条（第八批 8.15）。
-    mutationFn: (payload: CustomerPayload) =>
-      createCustomer({ ...payload, request_key: createRequestKeyRef.current || undefined }),
+    mutationFn: createCustomer,
     onSuccess: (customer) => {
       Toast.success(`客户「${customer.name}」已创建`)
       // 关窗后把列表里刚建的那一行亮一下，免得用户回头找不到新建的是哪条
@@ -476,16 +491,17 @@ export default function CustomerListPage() {
       setModalVisible(false)
       setForm(EMPTY_FORM)
       setOtherSource('')
-      setDupMatches([])
-      setDupCheckedName('')
+      setDuplicateResult(undefined)
       setDupConfirmVisible(false)
       setWecomPendingCount(0)
-      // 这次表单已经用掉了这把键，下一次新建要换新的
-      createRequestKeyRef.current = ''
+      createFormSession.current = ''
       void queryClient.invalidateQueries({ queryKey: ['customers'] })
       void queryClient.invalidateQueries({ queryKey: ['workbench'] })
     },
-    onError: (error: Error) => Toast.error(error.message),
+    onError: (error: Error) => {
+      void queryClient.invalidateQueries({ queryKey: ['customers'] })
+      Toast.error(error.message)
+    },
   })
 
   const handleSearch = () => {
@@ -863,12 +879,10 @@ export default function CustomerListPage() {
           <Button type="primary"
             theme="solid"
             onClick={() => {
-              // 每次打开"新建客户"都是一次新表单 → 换一把新的幂等键
-              createRequestKeyRef.current = newRequestKey()
+              createFormSession.current = newRequestKey()
               setForm(EMPTY_FORM)
               setOtherSource('')
-              setDupMatches([])
-              setDupCheckedName('')
+              setDuplicateResult(undefined)
               setDupConfirmVisible(false)
               setWecomPendingCount(0)
               setModalVisible(true)
@@ -1378,7 +1392,7 @@ export default function CustomerListPage() {
             </span>
             <div>
               新建客户
-              <div className="modal-subtitle">只填名称就能建，其余可以后补</div>
+              <div className="modal-subtitle">选择客户类型，填写名称即可创建</div>
             </div>
           </div>
         }
@@ -1386,11 +1400,12 @@ export default function CustomerListPage() {
         visible={modalVisible}
         width={600}
         onCancel={() => {
+          if (createMutation.isPending) return
+          createFormSession.current = ''
           setModalVisible(false)
           setForm(EMPTY_FORM)
           setOtherSource('')
-          setDupMatches([])
-          setDupCheckedName('')
+          setDuplicateResult(undefined)
           setDupConfirmVisible(false)
           setWecomPendingCount(0)
         }}
@@ -1404,22 +1419,43 @@ export default function CustomerListPage() {
             <div className="form-card-title">客户档案</div>
             <div className="form-card-grid">
               <div className="full">
-                <div className="form-field-label">客户名称<span className="req">*</span></div>
+                <div className="form-field-label">客户类型</div>
+                <Select
+                  aria-label="客户类型"
+                  value={customerType}
+                  optionList={[{ value: '企业', label: '企业客户' }, { value: '个人', label: '个人客户' }]}
+                  onChange={(value) => {
+                    setForm((current) => ({ ...current, customer_type: value === '个人' ? '个人' : undefined }))
+                    setWecomPendingCount(0)
+                  }}
+                  style={{ width: '100%' }}
+                />
+              </div>
+              <div className="full">
+                <div className="form-field-label">{customerType === '个人' ? '客户姓名' : '企业名称'}<span className="req">*</span></div>
                 <Input
+                  aria-label={customerType === '个人' ? '客户姓名' : '企业名称'}
                   value={form.name}
                   onChange={(value) => {
                     setForm({ ...form, name: value })
-                    // 名称改了，旧的查重结果就失效了
-                    if (dupMatches.length) setDupMatches([])
-                    setDupCheckedName('')
                     setWecomPendingCount(0)
                   }}
                   onBlur={() => {
-                    if (form.name.trim().length >= 2) dedupMutation.mutate(form.name.trim())
+                    if (duplicateCriteria.name.length >= 2 && !dedupMutation.isPending && !createMutation.isPending) {
+                      dedupMutation.mutate(duplicateCheck())
+                    }
                   }}
-                  placeholder="公司全称，例如：宁波宏远包装制品有限公司"
+                  placeholder={customerType === '个人' ? '例如：张女士' : '例如：宁波宏远包装制品有限公司'}
                 />
               </div>
+
+              {duplicateCheckFailed && (
+                <div className="full">
+                  <Banner type="warning" fullMode={false} closeIcon={null} description="客户查重未完成，请重试后再创建。">
+                    <Button size="small" onClick={() => dedupMutation.mutate(duplicateCheck())}>重试查重</Button>
+                  </Banner>
+                </div>
+              )}
 
               {/* PRD §6.3：新建时就提示疑似重复，而不是等导入时才拦 */}
               {dupMatches.length > 0 && (
@@ -1446,7 +1482,7 @@ export default function CustomerListPage() {
                 <Input
                   value={form.short_name ?? ''}
                   onChange={(value) => setForm({ ...form, short_name: value })}
-                  placeholder="日常叫法，例如：宏远"
+                  placeholder={customerType === '个人' ? '选填，如常用称呼' : '日常叫法，例如：宏远'}
                 />
               </div>
               <div>

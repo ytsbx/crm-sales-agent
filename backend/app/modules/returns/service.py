@@ -1,7 +1,7 @@
 """销售退货的业务实现。
 
 把“申请”和“退款”分开：
-1. 业务员申请：必须挂订单，填货款/运费/改价调整的金额构成和退款登记表；
+1. 业务员申请：必须挂订单，填货款和改价调整的金额构成和退款登记表；
 2. 主管审核：只审数量、原因和金额构成，通过后进入“待确认收到退货”；
 3. 确认收货：业务员或主管点收退回货物后进入“待财务退款”；
 4. 财务确认退款：不改金额、不手填抵扣；系统按订单当前欠款自动先冲未付款，剩余才现金退；
@@ -349,7 +349,6 @@ async def create_return(
 
     total_refund = _money(payload.refund_amount)
     goods_refund = _money(payload.goods_refund_amount)
-    freight_refund = _money(payload.freight_refund_amount)
     adjustment = _money(payload.adjustment_amount)
 
     return_row = SalesReturn(
@@ -361,10 +360,9 @@ async def create_return(
         return_date=payload.return_date or today_business(),
         currency="CNY",
         goods_amount=_money(goods_amount),
-        # 业务员填的金额构成：货款 / 运费 / 改价或其他调整；总额由服务端合计。
+        # 业务员填写货款及价款调整，总额由服务端合计。
         goods_refund_amount=goods_refund,
         settled_goods_amount=total_refund,
-        freight_refund_amount=freight_refund,
         adjustment_amount=adjustment,
         adjustment_note=(payload.adjustment_note or "").strip() or None,
         total_amount=total_refund,
@@ -397,7 +395,6 @@ async def create_return(
             "order_no": order.order_no,
             "goods_amount": format(return_row.goods_amount, ".2f"),
             "goods_refund_amount": format(goods_refund, ".2f"),
-            "freight_refund_amount": format(freight_refund, ".2f"),
             "adjustment_amount": format(adjustment, ".2f"),
             "adjustment_note": return_row.adjustment_note,
             "refund_amount": format(total_refund, ".2f"),
@@ -426,8 +423,7 @@ async def create_return(
         content=(
             f"订单 {order.order_no} 提交售后申请 {return_row.return_no}，"
             f"退款总额 {format(total_refund, '.2f')} 元"
-            f"（货款 {format(goods_refund, '.2f')}、运费 {format(freight_refund, '.2f')}、"
-            f"改价/其他 {format(adjustment, '.2f')}），"
+            f"（货款 {format(goods_refund, '.2f')}、改价/其他 {format(adjustment, '.2f')}），"
             f"原因：{payload.reason.strip()}；待主管审核。"
         ),
         business_type="sales_return",
@@ -726,7 +722,6 @@ async def revise_return_amount(
     row: SalesReturn,
     *,
     goods_refund_amount: Decimal,
-    freight_refund_amount: Decimal,
     adjustment_amount: Decimal,
     adjustment_note: str | None = None,
     note: str | None = None,
@@ -759,11 +754,10 @@ async def revise_return_amount(
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "本项目只支持人民币售后", 422)
 
     goods = _money(goods_refund_amount)
-    freight = _money(freight_refund_amount)
     adjustment = _money(adjustment_amount)
-    if goods < 0 or freight < 0:
-        raise AppError(ErrorCode.PARAM_ERROR, "货款和运费退款不能小于 0", 422)
-    total = _money(goods + freight + adjustment)
+    if goods < 0:
+        raise AppError(ErrorCode.PARAM_ERROR, "货款退款不能小于 0", 422)
+    total = _money(goods + adjustment)
     if total <= 0:
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "退款总额必须大于 0", 422)
 
@@ -775,7 +769,7 @@ async def revise_return_amount(
         "total_amount": format(row.total_amount or ZERO, ".2f"),
     }
     row.goods_refund_amount = goods
-    row.freight_refund_amount = freight
+    row.freight_refund_amount = ZERO
     row.adjustment_amount = adjustment
     row.adjustment_note = (adjustment_note or "").strip() or None
     row.settled_goods_amount = total
@@ -802,7 +796,7 @@ async def revise_return_amount(
         after={
             "status": row.status,
             "goods_refund_amount": format(goods, ".2f"),
-            "freight_refund_amount": format(freight, ".2f"),
+            "freight_refund_amount": format(ZERO, ".2f"),
             "adjustment_amount": format(adjustment, ".2f"),
             "adjustment_note": row.adjustment_note,
             "total_amount": format(total, ".2f"),
@@ -821,7 +815,7 @@ async def revise_return_amount(
         content=(
             f"订单售后申请 {row.return_no} 已按财务退回意见修改，"
             f"退款总额 {format(total, '.2f')} 元"
-            f"（货款 {format(goods, '.2f')}、运费 {format(freight, '.2f')}、"
+            f"（货款 {format(goods, '.2f')}、"
             f"调整 {format(adjustment, '.2f')}），待主管复审。"
         ),
         business_type="sales_return",
@@ -1016,25 +1010,8 @@ async def refund_return(
     return row
 
 
-async def settle_return(
-    session: AsyncSession,
-    user,
-    row: SalesReturn,
-    *,
-    refund_reference: str | None = None,
-    payment_method: str | None = None,
-    receiving_account: str | None = None,
-    note: str | None = None,
-    ip: str | None = None,
-) -> SalesReturn:
-    """财务确认退款：系统自动先冲客户未付款，剩余才现金退。
-
-    2026-11-26 按 OA 表单拍板：
-    - 财务不改金额，也不手填抵扣；只确认“这笔退款已经按申请金额处理”；
-    - 系统先按订单当前欠款自动抵扣，抵不完的部分才现金退；
-    - 有现金退还时，财务必须填退款流水/凭证说明、打款方式和收款账户；
-    - 抵扣逐期写快照，作废时能精确还原。
-    """
+async def settlement_plan(session: AsyncSession, user, row: SalesReturn, *, for_update: bool = False):
+    """计算本次应抵扣和现金金额，供预览与正式结算共用。"""
     if not user.has("payment:manage"):
         raise AppError(
             ErrorCode.FORBIDDEN,
@@ -1066,6 +1043,12 @@ async def settle_return(
             "请按原金额登记现金退款，或先作废后重新登记",
             409,
         )
+    if _money(row.freight_refund_amount) != ZERO:
+        raise AppError(
+            ErrorCode.STATUS_NOT_ALLOWED,
+            "这笔待退款售后含历史运费项，请退回修改金额，复审通过后再确认退款",
+            422,
+        )
 
     # 退款总额只认业务员登记、主管审核后的数；财务不能在这里改。
     total = _money(row.total_amount)
@@ -1073,23 +1056,14 @@ async def settle_return(
         raise AppError(
             ErrorCode.STATUS_NOT_ALLOWED, "退款总额必须大于 0", 422
         )
-    reference = (refund_reference or "").strip() or None
-    # 收款信息由财务在确认退款时填；申请阶段不再接收业务员填的账号。
-    payment_method_text = (payment_method or "").strip()
-    receiving_account_text = (receiving_account or "").strip()
-
     order = await get_order_or_404(session, row.order_id)
-    plans = (
-        await session.execute(
-            select(ReceivablePlan)
-            .where(
-                ReceivablePlan.order_id == row.order_id,
-                ReceivablePlan.status != "cancelled",
-            )
-            .with_for_update()
-            .execution_options(populate_existing=True)
-        )
-    ).scalars().all()
+    plans_query = select(ReceivablePlan).where(
+        ReceivablePlan.order_id == row.order_id,
+        ReceivablePlan.status != "cancelled",
+    )
+    if for_update:
+        plans_query = plans_query.with_for_update().execution_options(populate_existing=True)
+    plans = (await session.execute(plans_query)).scalars().all()
     balances = await payment_svc.confirmed_amounts(session, [p.id for p in plans])
     plan_outstanding = sum(
         (max(_money(plan.amount) - balances.get(plan.id, ZERO), ZERO) for plan in plans),
@@ -1114,10 +1088,48 @@ async def settle_return(
     unreceived = _money(
         _money(order.total_amount) - _money(prior_offsets) - _money(received_total)
     )
-    max_offset = min(max(unreceived, ZERO), max(plan_outstanding, ZERO))
-    # 系统自动先冲客户未付款，最多冲到本次退款总额；剩余才现金退。
-    offset = min(total, max_offset)
+    unreceived = max(unreceived, ZERO)
+    offset = min(total, unreceived)
     cash = _money(total - offset)
+    gap = max(offset - plan_outstanding, ZERO)
+    return order, plans, balances, {
+        "total": total, "unreceived": unreceived, "offset": offset, "cash": cash, "receivable_gap": gap,
+    }
+
+
+async def settle_return(
+    session: AsyncSession,
+    user,
+    row: SalesReturn,
+    *,
+    refund_reference: str | None = None,
+    payment_method: str | None = None,
+    receiving_account: str | None = None,
+    note: str | None = None,
+    expected_offset: Decimal | None = None,
+    expected_cash: Decimal | None = None,
+    ip: str | None = None,
+) -> SalesReturn:
+    """财务确认退款：系统自动先冲客户未付款，剩余才现金退。
+
+    2026-11-26 按 OA 表单拍板：
+    - 财务不改金额，也不手填抵扣；只确认“这笔退款已经按申请金额处理”；
+    - 系统先按订单当前欠款自动抵扣，抵不完的部分才现金退；
+    - 有现金退还时，财务必须填退款流水/凭证说明、打款方式和收款账户；
+    - 抵扣逐期写快照，作废时能精确还原。
+    """
+    order, plans, balances, preview = await settlement_plan(session, user, row, for_update=True)
+    total, offset, cash = preview["total"], preview["offset"], preview["cash"]
+    if preview["receivable_gap"] > 0:
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "应收计划不足以抵扣，请先到应收计划补齐本次抵扣所需金额。", 422)
+    if (expected_offset is not None and expected_offset != offset) or (expected_cash is not None and expected_cash != cash):
+        raise AppError(ErrorCode.VERSION_CONFLICT, "退款结算金额已变化，请重新核对抵扣和现金金额。", 409)
+
+    reference = (refund_reference or "").strip() or None
+    # 收款信息由财务在确认退款时填；申请阶段不再接收业务员填的账号。
+    payment_method_text = (payment_method or "").strip()
+    receiving_account_text = (receiving_account or "").strip()
+
     if cash > 0 and (not reference or len(reference) < 2):
         raise AppError(
             ErrorCode.STATUS_NOT_ALLOWED,

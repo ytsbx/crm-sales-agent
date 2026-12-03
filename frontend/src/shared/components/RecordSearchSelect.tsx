@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from 'react'
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { Button, Select } from '@douyinfe/semi-ui'
 import { ApiError } from '../api/client'
@@ -25,6 +25,10 @@ export default function RecordSearchSelect<T extends { id: number }>({
   const [search, setSearch] = useState('')
   const [keyword, setKeyword] = useState('')
   const [selected, setSelected] = useState<T>()
+  // 中文/日文输入法拼音尚未落字时，Semi 内部会连续触发 onSearch；如果这时
+  // 把半成品拼音写进 React state 并触发重渲染，受控输入框会被打断，候选字
+  // 会重复追加。输入期间只让 Semi 自己维护输入框，落字后再同步搜索词。
+  const composingRef = useRef(false)
   useEffect(() => {
     const timer = setTimeout(() => setKeyword(search.trim()), 250)
     return () => clearTimeout(timer)
@@ -64,7 +68,18 @@ export default function RecordSearchSelect<T extends { id: number }>({
     <Select aria-label={placeholder} placeholder={placeholder} style={{ width: '100%', ...style }}
       value={value} disabled={disabled} optionList={options} filter remote showClear
       loading={query.isFetching || search.trim() !== keyword}
-      onSearch={setSearch}
+      onSearch={(next) => {
+        if (!composingRef.current) setSearch(next)
+      }}
+      inputProps={{
+        onCompositionStart: () => { composingRef.current = true },
+        onCompositionEnd: (event) => {
+          composingRef.current = false
+          const value = event.currentTarget.value
+          // 等 compositionend 后的最后一次 input/onChange 走完，再按最终文本查。
+          window.setTimeout(() => setSearch(value), 0)
+        },
+      }}
       onChange={(next) => {
         const row = rows.get(next as number)
         if (next != null && !row) return

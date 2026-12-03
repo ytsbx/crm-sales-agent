@@ -1,0 +1,5 @@
+# agent-up-memory managed mcp begin
+[mcp_servers.agent_up_memory]
+command = "/opt/homebrew/Cellar/node@22/22.23.2_1/bin/node"
+args = ["/Users/zhaorongkai/Desktop/agent-up-memory-academy-main/automatic-memory-adapters/mcp-proxy.mjs", "codex"]
+# agent-up-memory managed mcp end

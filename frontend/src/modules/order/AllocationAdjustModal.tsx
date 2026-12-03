@@ -72,6 +72,18 @@ export default function AllocationAdjustModal({
     } catch { return { total: 0n, valid: false } }
   }, [amounts])
   const activePlans = plans.filter(plan => plan.status !== 'cancelled')
+  const capacityByPlan = new Map(activePlans.map(plan => {
+    const original = payment?.allocations?.find(row => row.plan_id === plan.id)
+    const headroom = paymentCents(plan.amount_exact ?? plan.amount)
+      - paymentCents(plan.received_amount_exact ?? plan.received_amount)
+      + paymentCents(original?.amount_exact ?? original?.amount ?? 0)
+    return [plan.id, headroom > 0n ? headroom : 0n]
+  }))
+  const overfilledPlan = parsed.valid ? activePlans.find(plan =>
+    paymentCents(amounts[plan.id]?.trim() || '0') > (capacityByPlan.get(plan.id) ?? 0n)) : undefined
+  const overfilledMessage = overfilledPlan
+    ? `「${overfilledPlan.plan_name}」本笔最多可分配 ${formatMoney(paymentMoney(capacityByPlan.get(overfilledPlan.id) ?? 0n), currency)}`
+    : ''
   const total = paymentMoney(parsed.total)
   const received = payment?.received_amount_exact ?? String(payment?.received_amount ?? 0)
   const receivedCents = paymentCents(received)
@@ -90,9 +102,10 @@ export default function AllocationAdjustModal({
         '各期金额合计超过这笔回款，请减少分配金额',
       )
     }
+    if (overfilledMessage) reasons.push(overfilledMessage)
     if (!reason.trim()) reasons.push('请填写调整原因')
     return reasons
-  }, [canEdit, payment, over, reason, parsed.valid])
+  }, [canEdit, payment, over, reason, parsed.valid, overfilledMessage])
 
   /**
    * 「按当前应收自动铺一遍」：按到期日从早到晚填各期空缺 ——
@@ -184,6 +197,9 @@ export default function AllocationAdjustModal({
               </div>
               <label className="payment-allocation-input">
                 <span>调整后金额</span>
+                <span className="payment-allocation-meta">
+                  本笔最多可分配 {formatMoney(paymentMoney(capacityByPlan.get(plan.id) ?? 0n), currency)}
+                </span>
                 <Input
                   aria-label={`${plan.plan_name}调整后金额`}
                   inputMode="decimal"

@@ -79,6 +79,12 @@ class MilestoneUpdate(CreateModel):
     remark: str | None = None
 
 
+class MilestoneScopeUpdate(CreateModel):
+    """本单适用哪些固定跟单节点。节点 key 来自 MILESTONE_NODES。"""
+
+    nodes: list[str] = Field(min_length=1, max_length=6)
+
+
 class ScheduleChangeCreate(BaseModel):
     """交期变更（方案 :105）：先预览受影响面，责任人确认后才生效。"""
 
@@ -205,7 +211,18 @@ class ShipmentShipItem(BaseModel):
     shipped_qty: Decimal = Field(ge=0, max_digits=16, decimal_places=3)
 
 
-class ShipmentBatchShip(BaseModel):
+class ShipmentFreightAmounts(BaseModel):
+    company_freight_amount: Decimal | None = Field(default=None, ge=0, max_digits=16, decimal_places=2)
+    customer_freight_amount: Decimal | None = Field(default=None, ge=0, max_digits=16, decimal_places=2)
+
+    @model_validator(mode="after")
+    def single_payer(self):
+        if self.company_freight_amount is not None and self.customer_freight_amount is not None:
+            raise ValueError("同一发货批次的运费只能由一方承担")
+        return self
+
+
+class ShipmentBatchShip(ShipmentFreightAmounts):
     """登记实发。items 缺省或 null 按整批计划量登记；逐行提交时必须包含本批全部明细。"""
 
     actual_ship_date: date | None = None
@@ -229,6 +246,14 @@ class ShipmentBatchShip(BaseModel):
         ids = [row.order_item_id for row in self.items]
         if len(set(ids)) != len(ids):
             raise ValueError("同一订单明细不能重复登记实发数量")
+        return self
+
+
+class ShipmentBatchFreight(ShipmentFreightAmounts):
+    @model_validator(mode="after")
+    def require_payer_and_amount(self):
+        if self.company_freight_amount is None and self.customer_freight_amount is None:
+            raise ValueError("请选择运费承担方并填写实际金额")
         return self
 
 

@@ -1,4 +1,4 @@
-"""同序/钉钉部门按需落库：只建真实用到的部门，同名不并错。"""
+"""天初/钉钉部门按需落库：只建真实用到的部门，同名不并错。"""
 import asyncio
 from types import SimpleNamespace as Obj
 from unittest.mock import AsyncMock
@@ -96,15 +96,15 @@ async def test_oa_directory_error_never_falls_back_to_dingtalk(monkeypatch):
     monkeypatch.setattr(oa_client, "list_directory", AsyncMock(side_effect=oa_client.OaNotConfigured("offline")))
     fetch = AsyncMock()
     monkeypatch.setattr(svc, "fetch_directory", fetch)
-    with pytest.raises(AppError, match="无法读取同序人员目录"):
+    with pytest.raises(AppError, match="无法读取天初人员目录"):
         await routes.list_dingtalk_members(user=Obj(id=99), session=session)
     payload = routes.ProvisionDingTalkUser(
         dingtalk_userid="u1", username="jia", password="secret1", role_ids=[],
     )
     request = Request({"type": "http", "headers": []})
-    with pytest.raises(AppError, match="无法读取同序人员目录"):
+    with pytest.raises(AppError, match="无法读取天初人员目录"):
         await routes.provision_dingtalk_user(payload, request, user=Obj(id=99), session=session)
-    with pytest.raises(AppError, match="无法读取同序人员目录"):
+    with pytest.raises(AppError, match="无法读取天初人员目录"):
         await svc.align_departments(session)
     fetch.assert_not_awaited()
 
@@ -132,9 +132,9 @@ def test_provision_user_prefers_oa_directory(monkeypatch):
     session = SyncSessionAsAsync(Session(engine))
     monkeypatch.setattr(oa_client, "configured", lambda: True)
     monkeypatch.setattr(oa_client, "list_directory", AsyncMock(return_value={
-        "organization": {"id": "org-1", "name": "同序"},
+        "organization": {"id": "org-1", "name": "天初"},
         "departments": [{"id": "oa-dept-1", "name": "AI部门", "parent_id": None, "restricted": False}],
-        "users": [{"id": "oa-user-1", "name": "同序甲", "department_id": "oa-dept-1",
+        "users": [{"id": "oa-user-1", "name": "天初甲", "department_id": "oa-dept-1",
                    "department_name": "AI部门", "dingtalk_user_id": "u-oa"}],
     }))
     payload = routes.ProvisionDingTalkUser(
@@ -164,7 +164,7 @@ def test_align_departments_moves_existing_user_to_oa_department(monkeypatch):
         old_id = old.id
     monkeypatch.setattr(oa_client, "configured", lambda: True)
     monkeypatch.setattr(oa_client, "list_directory", AsyncMock(return_value={
-        "organization": {"id": "org-1", "name": "同序"},
+        "organization": {"id": "org-1", "name": "天初"},
         "departments": [{"id": "oa-ai", "name": "AI部门", "parent_id": None, "restricted": False}],
         "users": [{"id": "oa-u", "name": "刘涛", "department_id": "oa-ai",
                    "department_name": "AI部门", "dingtalk_user_id": "u-liu"}],
@@ -180,7 +180,7 @@ def test_align_departments_moves_existing_user_to_oa_department(monkeypatch):
         assert user.department_id == dept.id != old_id
 
 
-# ---- 同序 OA 部门：上级不存在时递归补建 ----
+# ---- 天初 OA 部门：上级不存在时递归补建 ----
 
 def test_oa_ensure_creates_missing_ancestors():
     """只建子部门会让它落到根上，主管的「部门及下级」就看不到下级。"""

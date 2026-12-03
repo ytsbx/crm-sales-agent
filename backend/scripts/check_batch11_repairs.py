@@ -188,7 +188,7 @@ async def sample_dates(actor):
     print('PASS 制作在寄出后被拒');await s.rollback()
  async with SessionLocal() as s:
   sample=SampleRequest(customer_id=cid,owner_id=actor.id,status='pending');s.add(sample);await s.commit();sid=sample.id
-  # 附件并发和日期用例都依赖已通过的同序审批，寄样还需 CRM 寄样审批。
+  # 附件并发和日期用例都依赖已通过的天初审批，寄样还需 CRM 寄样审批。
   await force_sample_review(s, sid, 'approved')
   await samples.register_sample_made(sid,SampleMade(made_at=now-timedelta(days=2)),REQ,actor,s)
   try:

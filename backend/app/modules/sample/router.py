@@ -448,7 +448,7 @@ async def create_sample(
 async def download_application_form_template(
     user: CurrentUser = Depends(require_permission("sample:view")),
 ):
-    """下载空白的《样品明细明细表》三表模板，供经办人填好后再上传同序审批。"""
+    """下载空白的《样品明细明细表》三表模板，供经办人填好后再上传天初审批。"""
     from app.modules.sample.application_form import TEMPLATE_FILENAME, TEMPLATE_PATH
     if not TEMPLATE_PATH.is_file():
         raise AppError(ErrorCode.NOT_FOUND, "打样申请单模板文件不存在，请联系管理员", 404)
@@ -749,7 +749,7 @@ async def obsolete_local_sample_review(
     sample_id: int,
     user: CurrentUser = Depends(require_permission("sample:manage")),
 ):
-    raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "打样审批统一在同序 OA 办理，请打开同序 OA 申请", 409)
+    raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "打样审批统一在天初 OA 办理，请打开天初 OA 申请", 409)
 
 
 @router.post("/samples/{sample_id}/revise")
@@ -811,7 +811,7 @@ async def revise_sample(
     draft_fields = {}
     if parent_oa:
         await require_sample_approved(session, parent)
-        # 部分同序表单内容只保存在旧申请快照里。只带可编辑申请字段。
+        # 部分天初表单内容只保存在旧申请快照里。只带可编辑申请字段。
         parent_fields = parent_oa.get("fields") or {}
         draft_fields = {
             key: parent_fields[key] for key in (
@@ -943,7 +943,7 @@ async def apply_ship_approval(
 ):
     """提交寄样申请（收件人、付款方、承运商、运费、说明），进入审批中心等主管批准。
 
-    定制/新品要先完成同序 OA 审批（样品状态到「已批准」），再提交寄样申请；
+    定制/新品要先完成天初 OA 审批（样品状态到「已批准」），再提交寄样申请；
     所有样品都走这一道，OA 审批里没有寄样字段，不能拿它当寄样许可。
     驳回过可以改内容重新提交；审批中不能改，防止"批的和寄的不是同一份"。
     """
@@ -953,7 +953,7 @@ async def apply_ship_approval(
     if await svc.sample_is_custom(session, sample) and sample.status == "pending":
         raise AppError(
             ErrorCode.STATUS_NOT_ALLOWED,
-            "这张定制样品还没完成同序 OA 审批；通过后再提交寄样申请",
+            "这张定制样品还没完成天初 OA 审批；通过后再提交寄样申请",
             422,
         )
     if sample.status not in ("pending", "approved"):

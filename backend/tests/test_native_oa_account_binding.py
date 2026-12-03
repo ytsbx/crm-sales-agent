@@ -26,7 +26,7 @@ async def test_bind_native_oa_person_without_dingtalk_and_reject_duplicate(db_se
     ])
     db_session.commit()
     monkeypatch.setattr(client, "list_directory", AsyncMock(return_value={"users": [
-        {"id": OA_ID, "name": "同序员工", "department_name": "销售部", "dingtalk_user_id": None},
+        {"id": OA_ID, "name": "天初员工", "department_name": "销售部", "dingtalk_user_id": None},
     ]}))
     session = SyncSessionAsAsync(db_session)
     admin = make_user(101, roles=("admin",))
@@ -68,7 +68,7 @@ async def test_bound_employee_department_follows_oa(db_session, monkeypatch):
     employee = db_session.get(User, 11)
     assert result["data"]["department_synced"] is True
     assert db_session.get(Department, employee.department_id).oa_department_id == "oa-sales"
-    with pytest.raises(AppError, match="部门以同序为准"):
+    with pytest.raises(AppError, match="部门以天初为准"):
         await users.update_user(session, employee, {"department_id": 20})
     director = directory["users"][0]
     director["department_id"] = "oa-ops"
@@ -95,8 +95,8 @@ async def test_create_crm_account_from_native_directory(db_session, monkeypatch)
     user_roles.create(db_session.bind)
     department = "c27a8fac-ba37-4dae-a372-914ed6382838"
     monkeypatch.setattr(client, "list_directory", AsyncMock(return_value={
-        "departments": [{"id": department, "name": "同序销售部"}],
-        "users": [{"id": OA_ID, "name": "同序员工", "department_id": department, "dingtalk_user_id": None}],
+        "departments": [{"id": department, "name": "天初销售部"}],
+        "users": [{"id": OA_ID, "name": "天初员工", "department_id": department, "dingtalk_user_id": None}],
     }))
     session = SyncSessionAsAsync(db_session)
     result = await router.provision_oa_user(

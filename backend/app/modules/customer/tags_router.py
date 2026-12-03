@@ -18,6 +18,7 @@
 """
 
 from fastapi import APIRouter, Depends, Query, Request
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import write_audit
@@ -200,6 +201,19 @@ async def merge_preview(
         if conflict["key"] == "customer_price":
             if not (is_admin or user.has("product:view")):
                 conflict["items"] = []
+            elif conflict["items"]:
+                from app.modules.product.model import Sku
+
+                items = conflict["items"]
+                sku_ids = {item["sku_id"] for item in items}
+                sku_labels = {
+                    row.id: f"{row.name} · {row.sku_code}" if row.name else row.sku_code
+                    for row in (await session.execute(
+                        select(Sku.id, Sku.name, Sku.sku_code).where(Sku.id.in_(sku_ids))
+                    )).all()
+                }
+                for item in items:
+                    item["sku_label"] = sku_labels.get(item["sku_id"])
             if not (is_admin or user.has("price:manage")):
                 conflict["options"] = []
                 conflict["detail"] += "。请联系有价格维护权限的同事处理"
@@ -218,6 +232,9 @@ async def merge_customers(
     有冲突（专属价不一致、税号不一致）时必须带上 `resolutions`，
     否则返回 422 让你先去「合并影响」做选择——不静默覆盖。
     """
+    if payload.duplicate_case_id is not None and "admin" not in user.roles and not user.has("customer:assign"):
+        raise AppError(ErrorCode.FORBIDDEN, "需要「分配客户」权限才能提交撞单裁定", 403)
+
     source = await svc.get_visible_customer(session, user, payload.source_customer_id)
     target = await svc.get_visible_customer(session, user, payload.target_customer_id)
 
@@ -228,6 +245,7 @@ async def merge_customers(
         user=user,
         reason=payload.reason,
         resolutions=payload.resolutions,
+        duplicate_case_id=payload.duplicate_case_id,
     )
 
     await write_audit(

@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1600px; height: 1200px; }
+  body {
+    font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    background: #f4f6fa;
+    color: #1c2434;
+    padding: 48px 56px 40px;
+  }
+  .head { display: flex; align-items: flex-start; justify-content: space-between; }
+  h1 { font-size: 40px; font-weight: 700; letter-spacing: .5px; }
+  .sub { margin-top: 10px; font-size: 21px; color: #5a667a; line-height: 1.5; }
+  .tag { background: #e8efff; color: #2b5bd7; font-size: 18px; font-weight: 600;
+         padding: 8px 16px; border-radius: 999px; white-space: nowrap; margin-top: 6px; }
+  .cards { display: flex; gap: 28px; margin-top: 34px; }
+  .card { flex: 1; background: #fff; border-radius: 18px; padding: 28px 30px 26px;
+          box-shadow: 0 6px 24px rgba(28,36,52,.07); border-top: 8px solid; }
+  .card.a { border-color: #2b5bd7; }
+  .card.b { border-color: #e08a1e; }
+  .card h2 { font-size: 25px; font-weight: 700; }
+  .card .lead { margin-top: 6px; font-size: 18px; color: #5a667a; }
+  .cust { margin-top: 20px; padding: 18px 20px; border-radius: 12px; background: #f6f8fc; }
+  .cust.person { background: #fdf8ef; }
+  .cust .label { font-size: 16px; color: #7a8598; }
+  .cust .name { font-size: 23px; font-weight: 700; margin-top: 4px; }
+  .cust .type { display: inline-block; margin-left: 8px; font-size: 14px; font-weight: 600;
+                padding: 3px 9px; border-radius: 6px; background: #e8efff; color: #2b5bd7;
+                vertical-align: 3px; }
+  .cust.person .type { background: #fbe9c9; color: #a5640a; }
+  .co { margin-top: 4px; font-size: 15px; color: #8a93a6; }
+  .people { margin-top: 12px; font-size: 18px; line-height: 1.75; color: #33405a; }
+  .people b { color: #1c2434; }
+  .mini { margin-top: 14px; padding: 12px 16px; border-radius: 10px; font-size: 16px;
+          line-height: 1.55; background: #f6f8fc; color: #4a566c; }
+  .mini.warn { background: #fdf3e3; color: #8a5a12; }
+  .ok { color: #1d7a4c; font-weight: 600; }
+  .bad { color: #b5431f; font-weight: 600; }
+  .conflict { margin-top: 26px; background: #fff; border-radius: 16px; padding: 20px 26px;
+              border-left: 8px solid #d64b2a; box-shadow: 0 6px 24px rgba(28,36,52,.06); }
+  .conflict h3 { font-size: 21px; color: #b5431f; }
+  .conflict p { margin-top: 8px; font-size: 18px; line-height: 1.6; color: #33405a; }
+  .ask { margin-top: 26px; background: #1c2b4a; color: #fff; border-radius: 16px;
+         padding: 24px 30px; }
+  .ask h3 { font-size: 24px; }
+  .ask .line { margin-top: 14px; font-size: 18px; line-height: 1.7; color: #dfe6f3; }
+  .ask .line b { color: #fff; }
+  .ask .opts { display: flex; gap: 20px; margin-top: 16px; }
+  .opt { flex: 1; background: rgba(255,255,255,.09); border-radius: 10px; padding: 14px 16px;
+         font-size: 16px; line-height: 1.55; color: #e7edf9; }
+  .opt b { color: #fff; font-size: 17px; }
+  .foot { margin-top: 18px; display: flex; justify-content: space-between;
+          font-size: 14px; color: #8a93a6; }
+</style>
+</head>
+<body>
+  <div class="head">
+    <div>
+      <h1>同一家公司有多个联系人，CRM 怎么建客户？</h1>
+      <div class="sub">以企微资料里的「臣烨泰」为例：同公司共 9 个联系人<br>
+        现在系统两种建法并存，同一家单位可能出现两个客户</div>
+    </div>
+    <div class="tag">企微导入 · 客户归类</div>
+  </div>
+
+  <div class="cards">
+    <div class="card a">
+      <h2>做法 A：按公司建</h2>
+      <div class="lead">一家公司一个客户，人放在客户下面</div>
+      <div class="cust">
+        <div class="label">客户档案</div>
+        <div class="name">臣烨泰 <span class="type">企业客户</span></div>
+      </div>
+      <div class="people">
+        <b>联系人（9 人）：</b>何海堂、刁军、刘钦洲、李名浩、杨丽燕、陈一帆、安亚邦采购、杨进勇…
+      </div>
+      <div class="mini"><span class="ok">好处：</span>客户数不虚高；合同、订单、跟进、统计都集中在一家公司下。</div>
+    </div>
+
+    <div class="card b">
+      <h2>做法 B：按人建（现在的做法）</h2>
+      <div class="lead">一个联系人一个客户，先都放进来</div>
+      <div class="cust">
+        <div class="label">客户档案</div>
+        <div class="name">何海堂 <span class="type">企业客户</span></div>
+        <div class="co">臣烨泰</div>
+      </div>
+      <div class="cust" style="margin-top:10px">
+        <div class="label">客户档案</div>
+        <div class="name">刁军 <span class="type">企业客户</span></div>
+        <div class="co">臣烨泰</div>
+      </div>
+      <div class="people" style="margin-top:10px">……再加上刘钦洲、李名浩、杨丽燕等，<b>共 9 个客户</b></div>
+      <div class="mini"><span class="ok">好处：</span>不会被简称卡住，联系人和跟进人能先进系统。</div>
+    </div>
+  </div>
+
+  <div class="conflict">
+    <h3>已经出现的冲突</h3>
+    <p>同一家单位可能在系统里出现两个客户：CRM 已有「金华市公安局金东分局」企业客户；同公司另一个只有简称的联系人，如果再按人建，就会再多出一个客户。</p>
+  </div>
+
+  <div class="ask">
+    <h3>需要拍板：客户按公司算，还是按人算？</h3>
+    <div class="line">如果合同、订单、回款都是<b>按公司</b>走，建议选「按公司」；如果这些联系人主要按<b>个人</b>对接，才选「按人」。</div>
+    <div class="opts">
+      <div class="opt"><b>按公司建</b><br>一家公司一个客户，其他人作为联系人；合同、订单、统计集中，客户数真实。</div>
+      <div class="opt"><b>按人建</b><br>一个联系人一个企业客户，公司名用小字标。</div>
+    </div>
+  </div>
+
+  <div class="foot">
+    <span>CRM 客户中心 · 2026-11-30</span>
+    <span>示例数据来自企业微信实际资料</span>
+  </div>
+</body>
+</html>

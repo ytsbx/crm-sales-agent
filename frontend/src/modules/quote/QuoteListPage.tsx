@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import PageHeader from '../../shared/components/PageHeader'
 import { formatMoney } from '../../shared/components/money'
 import SectionCard from '../../shared/components/SectionCard'
@@ -10,7 +10,6 @@ import { Button, Input, Modal, Select, Table, Tabs, Toast } from '@douyinfe/semi
 
 import { listOpportunities } from '../../shared/api/opportunity'
 import { createQuote, listQuotes, type Quote } from '../../shared/api/quote'
-import { newRequestKey } from '../../shared/api/requestKey'
 import { usePermissions } from '../../shared/hooks/permissions'
 import type { TagTone } from '../../shared/types'
 import { optionsWithCodeOnDuplicate } from '../../shared/components/optionMatch'
@@ -28,12 +27,12 @@ const STATUS_OPTIONS = [
   { value: 'voided', label: '已作废' },
 ]
 
-/** 「报价中」不提供客户拒绝选项；客户拒绝只在「历史报价」标签出现。 */
+/** 「报价中」不提供客户拒绝选项；客户拒绝只在「客户已拒绝」标签出现。 */
 const ACTIVE_STATUS_OPTIONS = STATUS_OPTIONS.filter(({ value }) => value !== 'declined')
 
 const QUOTE_TABS = [
   { itemKey: 'active', tab: '报价中' },
-  { itemKey: 'history', tab: '历史报价' },
+  { itemKey: 'history', tab: '客户已拒绝' },
 ]
 
 const STATUS_TONE: Record<string, TagTone> = {
@@ -64,9 +63,6 @@ export default function QuoteListPage() {
   const [quoteOwnerId, setQuoteOwnerId] = useState<number | undefined>(undefined)
   const [opportunitySearch, setOpportunitySearch] = useState('')
   const [opportunityKeyword, setOpportunityKeyword] = useState('')
-  // 一次"新建报价"意图一把键（第八批 8.15）：在 mutationFn 里现生成的话，
-  // 弱网重试会换一把新键，服务端仍会建出第二条报价 —— 幂等就白做了。
-  const createRequestKeyRef = useRef('')
 
   /* 1024 宽时内容区约 704px，七列固定宽度合计 825px，「有效期 / 负责人」
      两列被裁到卡片外（2026-11-18）。窄屏切紧凑档：列宽收紧，负责人并进
@@ -116,7 +112,6 @@ export default function QuoteListPage() {
       createQuote({
         opportunity_id: selectedOpportunity!.value,
         owner_id: quoteOwnerId,
-        request_key: createRequestKeyRef.current,
       }),
     onSuccess: (data) => {
       // 缺少已维护售价的需求行不会自动写入报价；服务端会在 warnings 中提示人工定价。
@@ -130,28 +125,16 @@ export default function QuoteListPage() {
       for (const warning of data.master_warnings ?? []) {
         Toast.warning({ content: warning, duration: 8 })
       }
-      // 这一把键已用完：再开一次表单会换成新键（两次真实报价必须是两条）
-      createRequestKeyRef.current = ''
       setCreateVisible(false)
       setSelectedOpportunity(null)
       void queryClient.invalidateQueries({ queryKey: ['quotes'] })
       navigate(`/quotes/${data.quote_id}`)
     },
-    // 失败**不换键**：用户改完重提时服务端会释放占位，同一把键仍可重试
-    onError: (error: Error) => Toast.error(error.message),
+    onError: (error: Error) => {
+      void queryClient.invalidateQueries({ queryKey: ['quotes'] })
+      Toast.error(error.message)
+    },
   })
-
-  /* 审批状态点：宽屏单独一列，窄屏并进「状态」列第二行 */
-  const approvalDot = (value: string | null | undefined) =>
-    value === 'approved' ? (
-      <StatusDot label="已通过" tone="green" />
-    ) : value === 'pending' ? (
-      <StatusDot label="审批中" tone="orange" />
-    ) : value === 'rejected' ? (
-      <StatusDot label="被拒" tone="red" />
-    ) : (
-      <StatusDot label="未提交" tone="grey" />
-    )
 
   const columns = [
 
@@ -217,28 +200,18 @@ export default function QuoteListPage() {
       ),
     },
     {
-      title: compact ? '状态 / 审批' : '报价状态',
+      title: '报价状态',
       dataIndex: 'status_label',
-      width: compact ? 92 : 100,
-      render: (value: string, record: Quote) =>
-        compact ? (
-          /* 窄屏把「审批状态」并进这一列的第二行，省掉一列宽度 */
-          <div style={{ display: 'grid', gap: 2, justifyItems: 'center' }}>
-            <StatusDot label={value} tone={(STATUS_TONE[record.status] ?? 'grey') as TagTone} />
-            {approvalDot(record.approval_status)}
-          </div>
-        ) : (
+      width: compact ? 92 : 112,
+      render: (value: string, record: Quote) => (
+        <div style={{ display: 'grid', gap: 2, justifyItems: 'center' }}>
           <StatusDot label={value} tone={(STATUS_TONE[record.status] ?? 'grey') as TagTone} />
-        ),
+          {record.approval_status === 'pending' && record.status !== 'pending_approval' && (
+            <span style={{ color: 'var(--crm-text-3)', fontSize: 12 }}>审批中</span>
+          )}
+        </div>
+      ),
     },
-    ...(compact
-      ? []
-      : [{
-          title: '审批',
-          dataIndex: 'approval_status',
-          width: 95,
-          render: (value: string | null) => approvalDot(value),
-        }]),
     /* 窄屏（640）不放有效期：五列挤在 590px 里，日期只露出「20」两个字符，
        还不如不给 —— 报价单号、客户、金额、状态四个才是列表里要扫的东西。 */
     ...(compact
@@ -258,7 +231,7 @@ export default function QuoteListPage() {
     <div className="page-container">
       <PageHeader
         title="报价中心"
-        subtitle="从商机生成报价，拟报价默认取系统适用价（客户目标价仅作参考）；整单优惠后超出权限必须审批。客户拒绝的报价保留在「历史报价」中，作为对客证据"
+        subtitle="查看报价进度，或从商机新建报价。"
       />
 
       <SectionCard>
@@ -318,8 +291,6 @@ export default function QuoteListPage() {
             <Button type="primary"
               theme="outline"
               onClick={() => {
-                // 每次打开"新建报价"都是一次新意图 → 换一把新的幂等键
-                createRequestKeyRef.current = newRequestKey()
                 setOpportunitySearch('')
                 setOpportunityKeyword('')
                 setCreateVisible(true)
@@ -340,7 +311,7 @@ export default function QuoteListPage() {
           loading={query.isLoading}
           rowKey="id"
           size="middle"
-          empty={emptyText(query, listScope === 'history' ? '还没有历史报价' : '还没有报价单')}
+          empty={emptyText(query, listScope === 'history' ? '还没有客户拒绝的报价' : '还没有报价单')}
           pagination={{
             currentPage: page,
             pageSize,
@@ -374,8 +345,9 @@ export default function QuoteListPage() {
         // 不写 width 时 Semi 用 448（比全站小表单还窄 72）
         width={560}
         visible={createVisible}
-        onCancel={() => setCreateVisible(false)}
+        onCancel={() => { if (!createMutation.isPending) setCreateVisible(false) }}
         onOk={() => {
+          if (createMutation.isPending) return
           if (!selectedOpportunity) {
             Toast.warning('请选择商机')
             return

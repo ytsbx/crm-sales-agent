@@ -79,6 +79,8 @@ export interface GuardedButtonProps extends Omit<ButtonProps, 'disabled'> {
    * 传上它就变成"按钮留在行里、灰字落到行下面"，宽度够也不挤。
    */
   hintBelow?: boolean
+  /** 页面已有操作指引时，可只在点击禁用按钮后显示原因。 */
+  showHint?: boolean
 }
 
 export default function GuardedButton({
@@ -86,6 +88,7 @@ export default function GuardedButton({
   blockedReasons,
   action,
   hintBelow = false,
+  showHint = true,
   children,
   ...buttonProps
 }: GuardedButtonProps) {
@@ -95,7 +98,7 @@ export default function GuardedButton({
   const hasReason = distinctReasons(reasons.filter((t) => t.trim() !== '')).length > 0
 
   /** 提示块本体（紧凑样式，见 `BlockedHint` 的 `compact` 说明）。 */
-  const hint = disabled && hasReason
+  const hint = showHint && disabled && hasReason
     ? <BlockedHint reasons={reasons} action={action} compact />
     : null
 

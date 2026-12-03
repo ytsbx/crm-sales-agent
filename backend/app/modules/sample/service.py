@@ -113,7 +113,7 @@ def item_is_custom(item: SampleItem) -> bool:
 
     **没有 SKU 就是新品**（2026-11-26 主人指出）：业务员在产品库搜不到时
     只填一个产品名称，这条明细没有 SKU、也没有 inquiry_id；若按"有询价来源才算定制"
-    判断，它会被当成现有产品，绕过同序 OA 打样审批直接走寄样。新品必须先建档或走定制审批。
+    判断，它会被当成现有产品，绕过天初 OA 打样审批直接走寄样。新品必须先建档或走定制审批。
     """
     return item.inquiry_id is not None or item.sku_id is None
 
@@ -153,7 +153,7 @@ def serialize_request(
     basis = basis_state(request)
     approval = ship_approval or {}
     # 现有产品没有"打样草稿"这一说：它们还没走寄样审批时，状态就叫「待寄样审批」，
-    # 免得业务员以为要先去填同序 OA 打样资料。
+    # 免得业务员以为要先去填天初 OA 打样资料。
     meta = (request.source_context or {}).get("dingtalk_oa") or {}
     if request.status == "pending":
         if not is_custom:

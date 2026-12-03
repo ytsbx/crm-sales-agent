@@ -285,7 +285,7 @@ async def test_self_oa_query_failure_returns_safe_business_error_without_committ
 
 @pytest.mark.parametrize('provider,auto_sync,expected', [
     ('self_oa', True, None),
-    ('self_oa', False, '同序 OA'),
+    ('self_oa', False, '天初 OA'),
     ('dingtalk', True, '历史审批记录仅供查看'),
 ])
 def test_sync_notice_uses_the_record_provider(monkeypatch, provider, auto_sync, expected):

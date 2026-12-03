@@ -252,7 +252,7 @@ def demote_stuck_submitting(row: OaInstance) -> bool:
     if started is not None and (datetime.now(UTC) - started) <= SUBMITTING_STUCK_AFTER:
         return False
     row.status = "needs_review"
-    row.error = "上次发起过程中断，请到同序 OA 核对是否已经建单。" if getattr(row, "provider", None) == "self_oa" else (
+    row.error = "上次发起过程中断，请到天初 OA 核对是否已经建单。" if getattr(row, "provider", None) == "self_oa" else (
         "上次发起结果不明（发起过程中断）：钉钉那边可能已经建了审批单。"
         "已转人工核对——请先去钉钉确认，再选择「认领 / 重发 / 作废」"
     )
@@ -593,7 +593,7 @@ async def resolve_reviewed_instance(
     if row.oa_type == "contract" and getattr(row, "provider", "dingtalk") != "self_oa":
         raise AppError(
             ErrorCode.STATUS_NOT_ALLOWED,
-            "历史钉钉合同审批仅供查看，不能再认领、重发或作废；新合同审批请使用同序 OA",
+            "历史钉钉合同审批仅供查看，不能再认领、重发或作废；新合同审批请使用天初 OA",
             409,
         )
     # 关闸时**先于任何数据库访问**拒绝：既有的"关闸不得触碰数据库"用例靠这一条守住，
@@ -1277,10 +1277,10 @@ def serialize(row: OaInstance) -> dict:
     auto_sync = app_settings.scheduler_enabled or app_settings.scheduler_oa_sync_enabled
     sync_notice = None
     if legacy_contract:
-        sync_notice = '历史钉钉合同审批仅供查看，新合同审批请使用同序 OA。'
+        sync_notice = '历史钉钉合同审批仅供查看，新合同审批请使用天初 OA。'
     elif provider == "self_oa":
         if not auto_sync:
-            sync_notice = '同序 OA 未开启自动同步，记录可能滞后，可点击「立即同步」。'
+            sync_notice = '天初 OA 未开启自动同步，记录可能滞后，可点击「立即同步」。'
     elif app_settings.dingtalk_push_off:
         sync_notice = '历史审批记录仅供查看。'
     elif not auto_sync:
@@ -1441,18 +1441,18 @@ def _member_department(member: dict[str, Any], departments: dict[str, dict[str, 
 async def ensure_dingtalk_department(
     session: AsyncSession, departments: dict[str, dict[str, Any]], dept_id: str,
 ) -> tuple[Department, bool]:
-    """按同序部门编号取/建 CRM 部门，**只处理真实用到的那一个**。
+    """按天初部门编号取/建 CRM 部门，**只处理真实用到的那一个**。
 
     不导入整套组织树（主人 2026-11-23：不是所有部门都会用 CRM）。同名部门
     优先复用已经存在的顶级部门；同名且无法确定时才新建，避免把两个「财务部」
     并错。返回（部门行, 是否本次新建）。
     """
     if not dept_id:
-        raise AppError(ErrorCode.PARAM_ERROR, "同序身份缺少部门", 422)
+        raise AppError(ErrorCode.PARAM_ERROR, "天初身份缺少部门", 422)
     dt = departments.get(str(dept_id)) or {}
     name = (dt.get("name") or "").strip()
     if not name:
-        raise AppError(ErrorCode.PARAM_ERROR, "同序身份缺少部门", 422)
+        raise AppError(ErrorCode.PARAM_ERROR, "天初身份缺少部门", 422)
     existing = (await session.execute(
         select(Department).where(Department.dingtalk_department_id == str(dept_id))
     )).scalars().first()
@@ -1463,7 +1463,7 @@ async def ensure_dingtalk_department(
         select(Department).where(
             Department.name == name,
             Department.status == "active",
-            # 已经映射到**另一个**同序部门的同名部门不能拿来复用，
+            # 已经映射到**另一个**天初部门的同名部门不能拿来复用，
             # 否则两个「财务部」会互相抢同一个 dingtalk_department_id。
             or_(Department.dingtalk_department_id.is_(None),
                 Department.dingtalk_department_id == str(dept_id)),
@@ -1477,7 +1477,7 @@ async def ensure_dingtalk_department(
             await session.flush()
             return chosen, False
 
-    # 父部门只有在 CRM 里已经有同序编号映射时才挂上；否则建成顶级，
+    # 父部门只有在 CRM 里已经有天初编号映射时才挂上；否则建成顶级，
     # 避免为了一个用户把整条上级链都导入。
     parent_dt = dt.get("parent_id") or ""
     parent = None
@@ -1496,21 +1496,21 @@ async def ensure_oa_department(
     session: AsyncSession, departments: dict[str, dict[str, Any]], dept_id: str,
     _visited: set[str] | None = None,
 ) -> tuple[Department, bool]:
-    """按同序部门 UUID 取/建 CRM 部门；规则与钉钉目录一致，编号分开存。
+    """按天初部门 UUID 取/建 CRM 部门；规则与钉钉目录一致，编号分开存。
 
     上级部门在 CRM 里还不存在时会**递归先建上级**：只建子部门会让它落到根上，
     主管的「部门及下级」数据范围就看不到下级了。
     """
     if not dept_id:
-        raise AppError(ErrorCode.PARAM_ERROR, "同序身份缺少部门", 422)
+        raise AppError(ErrorCode.PARAM_ERROR, "天初身份缺少部门", 422)
     visited = _visited if _visited is not None else set()
     if str(dept_id) in visited:
-        raise AppError(ErrorCode.PARAM_ERROR, "同序部门层级存在循环，请检查目录", 422)
+        raise AppError(ErrorCode.PARAM_ERROR, "天初部门层级存在循环，请检查目录", 422)
     visited.add(str(dept_id))
     dt = departments.get(str(dept_id)) or {}
     name = (dt.get("name") or "").strip()
     if not name:
-        raise AppError(ErrorCode.PARAM_ERROR, "同序身份缺少部门", 422)
+        raise AppError(ErrorCode.PARAM_ERROR, "天初身份缺少部门", 422)
     parent_dt = str(dt.get("parent_id") or "")
     parent = None
     if parent_dt:
@@ -1721,7 +1721,7 @@ async def sync_users(session: AsyncSession) -> dict:
 
 
 async def align_departments(session: AsyncSession) -> dict:
-    """按同序目录把**已有账号**的部门也改成同序部门（不只是空白的）。
+    """按天初目录把**已有账号**的部门也改成天初部门（不只是空白的）。
 
     管理员显式操作：只动 `users.department_id`，不改角色/数据范围逻辑；
     返回逐人变更，供界面核对。
@@ -1752,7 +1752,7 @@ async def align_departments(session: AsyncSession) -> dict:
     try:
         data = await oa_client.list_directory()
     except oa_client.OaError as exc:
-        raise AppError(ErrorCode.EXTERNAL_ERROR, "无法读取同序人员目录，请检查同序 OA 连接后重试", 502) from exc
+        raise AppError(ErrorCode.EXTERNAL_ERROR, "无法读取天初人员目录，请检查天初 OA 连接后重试", 502) from exc
     departments = {str(row["id"]): row for row in (data.get("departments") or [])}
     by_identity = {
         str(row["dingtalk_user_id"]): row

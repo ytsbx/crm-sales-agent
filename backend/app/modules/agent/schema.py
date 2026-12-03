@@ -43,6 +43,11 @@ class PricingAnalysisIn(BaseModel):
     sku_id: int
     quantity: Decimal = Field(default=Decimal(1), gt=0, max_digits=16, decimal_places=3)
     customer_id: int | None = None
+    quoted_price: Decimal | None = Field(default=None, gt=0, max_digits=16, decimal_places=4)
+
+    logistics_cost: Decimal | None = Field(default=None, ge=0, max_digits=16, decimal_places=4)
+    target_margin: Decimal | None = Field(default=None, gt=0, le=1, max_digits=6, decimal_places=4)
+    target_profit_amount: Decimal | None = Field(default=None, ge=0, max_digits=16, decimal_places=2)
 
 
 class QuoteDraftIn(BaseModel):

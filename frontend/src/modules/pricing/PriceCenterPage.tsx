@@ -517,13 +517,7 @@ function historySummary(row: PricingHistoryRow): string {
   return fallback ? `重算：${fallback}` : '无字段变化'
 }
 
-/**
- * 价格中心的金额展示：空值给 `-`，有值统一两位小数。
- * 原来直接 `¥${value}`，于是同一页能看到 `¥90`、`¥0.9`、`¥3.5`
- * —— 单价这种要跟客户对账的数字不该省小数位（2026-11-17 视觉审视 V-05 / 5.2）。
- */
-const money = (value?: number | null) =>
-  value === null || value === undefined ? '-' : formatMoney(toTwoDecimals(value), 'CNY')
+const formatCost = (value?: number | null) => formatUnitPrice(value, 'CNY')
 
 /**
  * 价格规则 / 客户特殊价弹窗的**空表单**（模块级常量）。
@@ -738,6 +732,17 @@ export default function PriceCenterPage() {
     void queryClient.invalidateQueries({ queryKey: ['customer-price-rules'] })
     void queryClient.invalidateQueries({ queryKey: ['price-permissions'] })
     void queryClient.invalidateQueries({ queryKey: ['logistics-rates'] })
+  }
+
+  const applyPriceChange = async (request: Promise<unknown>, success: string) => {
+    try {
+      await request
+      Toast.success(success)
+    } catch (error) {
+      Toast.error(error instanceof Error ? error.message : '操作未完成，请重试。')
+    } finally {
+      refreshAll()
+    }
   }
 
   const costMutation = useMutation({
@@ -1454,16 +1459,16 @@ export default function PriceCenterPage() {
               <Table<CostRecord>
                 columns={[
                   { title: '生效日期', dataIndex: 'effective_from', width: 130 },
-                  { title: '采购', dataIndex: 'purchase_cost', width: 100, className: 'cell-money', render: money },
-                  { title: '生产', dataIndex: 'production_cost', width: 100, className: 'cell-money', render: money },
-                  { title: '包装', dataIndex: 'package_cost', width: 100, className: 'cell-money', render: money },
-                  { title: '加工', dataIndex: 'processing_cost', width: 100, className: 'cell-money', render: money },
+                  { title: '采购', dataIndex: 'purchase_cost', width: 100, className: 'cell-money', render: formatCost },
+                  { title: '生产', dataIndex: 'production_cost', width: 100, className: 'cell-money', render: formatCost },
+                  { title: '包装', dataIndex: 'package_cost', width: 100, className: 'cell-money', render: formatCost },
+                  { title: '加工', dataIndex: 'processing_cost', width: 100, className: 'cell-money', render: formatCost },
                   {
                     title: '合计成本',
                     dataIndex: 'total_cost',
                     width: 120,
                     className: 'cell-money',
-                    render: (value: number) => <span style={{ fontWeight: 600 }}>{money(value)}</span>,
+                    render: (value: number) => <span style={{ fontWeight: 600 }}>{formatCost(value)}</span>,
                   },
                   {
                     // 「人工停用」和「自然到期」必须分得开（第十一批 11.5）：
@@ -1622,7 +1627,7 @@ export default function PriceCenterPage() {
                           {record.status === 'active' ? (
                             <Popconfirm
                               title="停用这条价格规则？"
-                              onConfirm={() => disablePriceRule(record.id).then(refreshAll)}
+                              onConfirm={() => applyPriceChange(disablePriceRule(record.id), '价格规则已停用')}
                             >
                               <button type="button" className="crm-text-action" style={{ color: 'var(--crm-error)' }}>停用</button>
                             </Popconfirm>
@@ -1635,7 +1640,7 @@ export default function PriceCenterPage() {
                               title="恢复启用这条价格规则？"
                               content="恢复后它会重新参与取价；若与现有启用规则的数量区间重叠，后端会拒绝并保持停用。"
                               onConfirm={() =>
-                                restorePriceRule(record.id).then(refreshAll)
+                                applyPriceChange(restorePriceRule(record.id), '价格规则已恢复启用')
                               }
                             >
                               <button type="button" className="crm-text-action">恢复启用</button>
@@ -1764,7 +1769,7 @@ export default function PriceCenterPage() {
                           <button type="button" className="crm-text-action" onClick={() => openCustomerPriceModal(record)}>编辑</button>
                           <Popconfirm
                             title="删除这条客户特殊价？"
-                            onConfirm={() => deleteCustomerPriceRule(record.id).then(refreshAll)}
+                            onConfirm={() => applyPriceChange(deleteCustomerPriceRule(record.id), '客户特殊价已删除')}
                           >
                             <button type="button" className="crm-text-action" style={{ color: 'var(--crm-error)' }}>删除</button>
                           </Popconfirm>

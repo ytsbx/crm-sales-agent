@@ -16,6 +16,7 @@ from decimal import Decimal as D
 from unittest.mock import AsyncMock
 
 import pytest
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -39,7 +40,7 @@ from app.modules.returns.model import (
     SalesReturnItem,
     SalesReturnPlanAdjustment,
 )
-from app.modules.returns.schema import ReturnCreate, ReturnItemInput
+from app.modules.returns.schema import ReturnAmountRevision, ReturnCreate, ReturnItemInput
 from app.modules.settings.model import NumberingRule, NumberSequence
 from app.modules.user.model import User
 
@@ -979,15 +980,25 @@ def test_create_rejects_attachment_uploaded_by_another_user(db):
         run(svc.create_return(s, USER, order, _payload("3", "30", attachment_id=2)))
 
 
+def test_new_returns_reject_standalone_freight_amount():
+    payload = _payload("3", "30").model_dump()
+    for schema, values in (
+        (ReturnCreate, payload),
+        (ReturnAmountRevision, {"goods_refund_amount": "30.00"}),
+    ):
+        with pytest.raises(ValidationError, match="订单运费由原承担方支付"):
+            schema.model_validate({**values, "freight_refund_amount": "8.00"})
+        schema.model_validate({**values, "freight_refund_amount": "0.00"})
+
+
 def test_create_amount_breakdown_and_requires_application_attachment(db):
     s, order, item, batch_item, plans = db
     row = run(svc.create_return(
         s, USER, order,
         ReturnCreate(
             reason_code="quality_issue",
-            reason="外箱破损，客户要求退货款并补运费",
+            reason="外箱破损，客户要求退货款",
             goods_refund_amount=D("30.00"),
-            freight_refund_amount=D("8.00"),
             adjustment_amount=D("-3.00"),
             adjustment_note="改价：售价减包装费",
             application_attachment_file_id=1,
@@ -995,11 +1006,11 @@ def test_create_amount_breakdown_and_requires_application_attachment(db):
         ),
     ))
     assert row.goods_refund_amount == D("30.00")
-    assert row.freight_refund_amount == D("8.00")
+    assert row.freight_refund_amount == D("0.00")
     assert row.adjustment_amount == D("-3.00")
     assert row.adjustment_note == "改价：售价减包装费"
-    assert row.total_amount == D("35.00")
-    assert row.refund_amount == D("35.00")
+    assert row.total_amount == D("27.00")
+    assert row.refund_amount == D("27.00")
 
     with pytest.raises(AppError, match="附件不存在"):
         run(svc.create_return(
@@ -1073,32 +1084,37 @@ def test_finance_return_then_revision_reapproval_skips_receive(db):
     row = run(svc.create_return(s, USER, order, _payload("10", "100")))
     _approve(s, row)
     _receive(s, row)
-    _finance_return(s, row, "财务核对：只收到 7 件，按 70 元退")
+    row.freight_refund_amount = D("8.00")
+    row.total_amount = D("108.00")
+    row.refund_amount = D("108.00")
+    with pytest.raises(AppError, match="含历史运费项"):
+        run(svc.settle_return(s, FINANCE, row))
+    assert row.total_amount == D("108.00")
+    _finance_return(s, row, "财务核对历史运费项，货款按 70 元退")
 
     # 财务不能自己改金额；只有申请人或主管能改。
     with pytest.raises(AppError, match="只有申请人本人或主管"):
         run(svc.revise_return_amount(
             s, FINANCE, row,
             goods_refund_amount=D("70.00"),
-            freight_refund_amount=D("0.00"),
             adjustment_amount=D("0.00"),
         ))
 
     revised = run(svc.revise_return_amount(
         s, USER, row,
         goods_refund_amount=D("70.00"),
-        freight_refund_amount=D("0.00"),
         adjustment_amount=D("0.00"),
         adjustment_note="按实收 7 件重算",
         note="财务打回后按实收修改",
     ))
     assert revised.status == "reviewing"
+    assert revised.freight_refund_amount == D("0.00")
     assert revised.goods_refund_amount == D("70.00")
     assert revised.total_amount == D("70.00")
     assert revised.refund_amount == D("70.00")
     assert revised.reviewed_by is None
     assert revised.reviewed_at is None
-    assert revised.finance_return_reason == "财务核对：只收到 7 件，按 70 元退"
+    assert revised.finance_return_reason == "财务核对历史运费项，货款按 70 元退"
     assert revised.received_at is not None
 
     # 货已经收过，复审通过后直接回待财务退款，不再要求重复确认收货。
@@ -1126,14 +1142,12 @@ def test_revision_requires_creator_or_supervisor(db):
         run(svc.revise_return_amount(
             s, SALESPERSON_WITHOUT_PAYMENT, row,
             goods_refund_amount=D("20.00"),
-            freight_refund_amount=D("0.00"),
             adjustment_amount=D("0.00"),
         ))
 
     revised = run(svc.revise_return_amount(
         s, REVIEWER, row,
         goods_refund_amount=D("20.00"),
-        freight_refund_amount=D("0.00"),
         adjustment_amount=D("0.00"),
     ))
     assert revised.status == "reviewing"
@@ -1148,7 +1162,6 @@ def test_supervisor_cannot_reject_after_goods_received(db):
     run(svc.revise_return_amount(
         s, USER, row,
         goods_refund_amount=D("20.00"),
-        freight_refund_amount=D("0.00"),
         adjustment_amount=D("0.00"),
     ))
 
@@ -1187,7 +1200,6 @@ def test_after_receipt_cancel_is_blocked_but_finance_can_void_revision(db):
     run(svc.revise_return_amount(
         s, USER, row,
         goods_refund_amount=D("20.00"),
-        freight_refund_amount=D("0.00"),
         adjustment_amount=D("0.00"),
     ))
     assert row.status == "reviewing"
@@ -1197,3 +1209,51 @@ def test_after_receipt_cancel_is_blocked_but_finance_can_void_revision(db):
 
     run(svc.void_return(s, FINANCE, row, "客户取消退款"))
     assert row.status == "voided"
+
+
+def test_settlement_preview_blocks_insufficient_receivable_plan(db):
+    s, order, _, _, plans = db
+    for plan in plans:
+        run(s.delete(plan))
+    run(s.flush())
+    row = run(svc.create_return(s, USER, order, _payload()))
+    _approve(s, row)
+    _receive(s, row)
+
+    _, _, _, amounts = run(svc.settlement_plan(s, FINANCE, row))
+    assert amounts == {
+        "total": D("30"), "unreceived": D("100"), "offset": D("30"),
+        "cash": D("0"), "receivable_gap": D("30"),
+    }
+    with pytest.raises(AppError, match="应收计划不足以抵扣"):
+        run(svc.settle_return(s, FINANCE, row, refund_reference="模拟流水",
+                              payment_method="银行转账", receiving_account="模拟账户"))
+    assert row.status == "completed"
+    assert row.offset_amount == D("0")
+
+
+def test_settlement_rejects_amount_changed_since_preview(db):
+    s, order, _, _, _ = db
+    row = run(svc.create_return(s, USER, order, _payload()))
+    _approve(s, row)
+    _receive(s, row)
+    _, _, _, amounts = run(svc.settlement_plan(s, FINANCE, row))
+    _add_payment(s, "80.00", [(1, "30.00"), (2, "50.00")])
+    with pytest.raises(AppError, match="结算金额已变化"):
+        run(svc.settle_return(s, FINANCE, row, expected_offset=amounts["offset"],
+                              expected_cash=amounts["cash"]))
+    assert row.status == "completed"
+
+
+def test_create_return_replays_even_when_no_quantity_remains(db, monkeypatch):
+    from app.modules.returns import router
+
+    s, order, _, _, _ = db
+    monkeypatch.setattr(router, "client_ip", lambda _: None)
+    payload = _payload("10", "100").model_copy(update={"request_key": "return-application"})
+    first = run(router.create_return(order.id, payload, None, USER, s))["data"]
+    replay = run(router.create_return(order.id, payload, None, USER, s))["data"]
+    assert first["id"] == replay["id"]
+    assert len(run(s.scalars(select(SalesReturn))).all()) == 1
+    with pytest.raises(AppError, match="内容不一致"):
+        run(router.create_return(order.id, payload.model_copy(update={"reason": "修改原因"}), None, USER, s))

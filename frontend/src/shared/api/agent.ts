@@ -96,6 +96,10 @@ export function getAgentOlderMessages(sessionId: number, query: { before_id: num
   )
 }
 
+export function clearAgentSessions() {
+  return api.delete<{ deleted_ids: number[] }>('/agent/sessions')
+}
+
 export function deleteAgentSession(id: number) {
   return api.delete<null>(`/agent/sessions/${id}`)
 }
@@ -281,8 +285,12 @@ export function agentProductRecommendation(payload: {
 
 export function agentPricingAnalysis(payload: {
   sku_id: number
-  quantity?: number
+  quantity?: number | string
   customer_id?: number
+  quoted_price?: string
+  logistics_cost?: string
+  target_margin?: string
+  target_profit_amount?: string
 }) {
   return api.post<AnalysisEnvelope>('/agent/pricing-analysis', payload)
 }

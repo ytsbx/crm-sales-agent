@@ -1,0 +1,59 @@
+{
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"/opt/homebrew/Cellar/node@22/22.23.2_1/bin/node\" \"/Users/zhaorongkai/Desktop/agent-up-memory-academy-main/automatic-memory-adapters/recall-hook.mjs\" \"codex\"",
+            "timeout": 4,
+            "additionalContextLimit": 0,
+            "statusMessage": "读取项目记忆"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"/opt/homebrew/Cellar/node@22/22.23.2_1/bin/node\" \"/Users/zhaorongkai/Desktop/agent-up-memory-academy-main/automatic-memory-adapters/capture-hook.mjs\" \"codex\"",
+            "timeout": 4
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"/opt/homebrew/Cellar/node@22/22.23.2_1/bin/node\" \"/Users/zhaorongkai/Desktop/agent-up-memory-academy-main/automatic-memory-adapters/capture-hook.mjs\" \"codex\"",
+            "timeout": 4
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"/opt/homebrew/Cellar/node@22/22.23.2_1/bin/node\" \"/Users/zhaorongkai/Desktop/agent-up-memory-academy-main/automatic-memory-adapters/capture-hook.mjs\" \"codex\"",
+            "timeout": 4
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"/opt/homebrew/Cellar/node@22/22.23.2_1/bin/node\" \"/Users/zhaorongkai/Desktop/agent-up-memory-academy-main/automatic-memory-adapters/capture-hook.mjs\" \"codex\"",
+            "timeout": 4
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -228,8 +228,8 @@ async def force_sample_review(session, sample_id: int, status: str, *, reason: s
 
     ## 为什么需要它
 
-    打样审批自 bdd6efc9 起统一收口到同序 OA（本地 POST /samples/{id}/approve|resubmit
-    一律 409「打样审批统一在同序 OA 办理」），approved/rejected 只由 OA 审批同步写入。
+    打样审批自 bdd6efc9 起统一收口到天初 OA（本地 POST /samples/{id}/approve|resubmit
+    一律 409「打样审批统一在天初 OA 办理」），approved/rejected 只由 OA 审批同步写入。
     接口套件没有外部 OA 可用，造审批结果走**直插**：样品状态 + 一条 approved/rejected
     的 OA 审批记录（`require_sample_approved` 闸门查的是 oa_instances，光改
     sample_requests.status 过不了闸 —— smoke_ui 踩过）。

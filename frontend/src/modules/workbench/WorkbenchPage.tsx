@@ -1,5 +1,5 @@
 import { formatBeijingDate, formatBeijingDateTime, formatBeijingClock, formatBeijingWeekdayCN } from '../../shared/beijing-time'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
   IconCalendar,
@@ -48,17 +48,30 @@ const PRIORITY_LABEL: Record<string, string> = { high: '高优先级', normal: '
 const money = (value?: number) => value === undefined ? '—' : `¥${Math.round(value).toLocaleString('zh-CN')}`
 const exactMoney = (value?: number) => formatMoney(toTwoDecimals(value ?? 0), 'CNY')
 
-function orderAmountBreakdown(summary: DashboardSummary) {
+function orderAmountBreakdown(summary: DashboardSummary): ReactNode {
   if (summary.month_order_unverified_count > 0) {
     return `${summary.month_order_unverified_count} 笔订单金额组成待核实`
   }
-  const parts = [
-    `货款 ${exactMoney(summary.month_order_goods_amount)}`,
-    `运费 ${exactMoney(summary.month_order_logistics_amount)}`,
-  ]
-  if (summary.month_order_other_charge_amount) parts.push(`其他 ${exactMoney(summary.month_order_other_charge_amount)}`)
-  if (summary.month_order_discount_amount) parts.push(`优惠 ${exactMoney(summary.month_order_discount_amount)}`)
-  return parts.join(' + ')
+  return (
+    <span className="kpi-order-breakdown">
+      <span className="chip">订单签约额 · 货款 {exactMoney(summary.month_order_goods_amount)}</span>
+      <span className="kpi-order-breakdown__extra">
+        <span className="kpi-order-breakdown__term">
+          + 代收运费 {exactMoney(summary.month_order_logistics_amount)}
+        </span>
+        {summary.month_order_other_charge_amount ? (
+          <span className="kpi-order-breakdown__term">
+            + 其他 {exactMoney(summary.month_order_other_charge_amount)}
+          </span>
+        ) : null}
+        {summary.month_order_discount_amount ? (
+          <span className="kpi-order-breakdown__term">
+            + 优惠 {exactMoney(summary.month_order_discount_amount)}
+          </span>
+        ) : null}
+      </span>
+    </span>
+  )
 }
 
 function greeting() {
@@ -99,12 +112,15 @@ function TrendChart({ data }: { data: TrendRow[] }) {
 }
 
 const FREIGHT_DETAILS: Record<FreightDetailKind, { title: string; date: string; part: string }> = {
+  order_collected: { title: '订单运费 · 向客户代收', date: '下单日期', part: '费用项目' },
   order_customer: { title: '订单运费 · 客户承担', date: '发货日期', part: '发货批次' },
-  order_company: { title: '订单运费 · 公司承担', date: '发货日期', part: '发货批次' },
+  order_company: { title: '订单运费 · 公司实际承担', date: '发货日期', part: '发货批次' },
   order_unrecorded: { title: '订单运费 · 未登记', date: '发货日期', part: '发货批次' },
   sample_customer: { title: '寄样运费 · 客户承担', date: '寄出日期', part: '快递单号' },
   sample_company: { title: '寄样运费 · 公司承担', date: '寄出日期', part: '快递单号' },
   sample_unknown: { title: '寄样运费 · 承担方待确认', date: '寄出日期', part: '快递单号' },
+  goods_net: { title: '货款 · 净货款构成', date: '订单/退款日期', part: '类型' },
+  goods_refunded: { title: '货款 · 货款退款', date: '退款/结清日期', part: '类型' },
 }
 
 function FreightDetails({ kind, onClose }: { kind: FreightDetailKind; onClose: () => void }) {
@@ -115,11 +131,18 @@ function FreightDetails({ kind, onClose }: { kind: FreightDetailKind; onClose: (
   })
   const meta = FREIGHT_DETAILS[kind]
   const isSample = kind.startsWith('sample_')
+  const isGoods = kind.startsWith('goods_')
   return (
     <SideSheet title={`本月${meta.title}`} visible onCancel={onClose} width="min(720px, 100vw)">
       {kind === 'sample_unknown' && <p>承担方待确认，以下金额暂未计入客户或公司合计。</p>}
+      {kind === 'goods_net' && (
+        <p>净货款 = 本月订单货款 + 整单优惠 − 本月已结算货款退款；下面按单据逐笔列出，金额相加等于上面的净货款。</p>
+      )}
+      {kind === 'goods_refunded' && (
+        <p>以下为按退款/结清时间归入本月的货款退款；点击单号可回到对应订单核对。</p>
+      )}
       {query.isError ? (
-        <Banner type="warning" title="运费明细加载失败" closeIcon={null}
+        <Banner type="warning" title="明细加载失败" closeIcon={null}
           description={<Button size="small" theme="borderless" loading={query.isFetching}
             onClick={() => void query.refetch()}>重试</Button>} />
       ) : (
@@ -127,7 +150,7 @@ function FreightDetails({ kind, onClose }: { kind: FreightDetailKind; onClose: (
           size="small"
           loading={query.isPending}
           dataSource={query.data?.items.map((row, index) => ({ ...row, key: index }))}
-          empty="本月暂无此类运费记录"
+          empty={isGoods ? '本月暂无此类货款记录' : '本月暂无此类运费记录'}
           pagination={query.data && {
             currentPage: page,
             pageSize: query.data.page_size,
@@ -137,15 +160,24 @@ function FreightDetails({ kind, onClose }: { kind: FreightDetailKind; onClose: (
           }}
           columns={[
             {
-              title: isSample ? '寄样来源' : '订单号',
+              title: isGoods ? '来源单据' : isSample ? '寄样来源' : '订单号',
               render: (_, row) => row.href ? (
-                <Link to={row.href} onClick={onClose}>{row.document || '查看寄样记录'}</Link>
+                <Link to={row.href} onClick={onClose}>{row.document || '查看来源单据'}</Link>
               ) : '来源单据不在查看范围',
             },
             {
               title: meta.part,
               render: (_, row) => {
+                if (isGoods) {
+                  return (
+                    <span>
+                      {row.category ?? '—'}
+                      {row.part ? <span style={{ color: 'var(--crm-text-3)' }}> · {row.part}</span> : null}
+                    </span>
+                  )
+                }
                 if (!row.href) return '—'
+                if (kind === 'order_collected') return '代收运费'
                 if (!isSample) return `第 ${row.part} 批`
                 return row.part || '—'
               },
@@ -154,9 +186,15 @@ function FreightDetails({ kind, onClose }: { kind: FreightDetailKind; onClose: (
             {
               title: '金额',
               align: 'right',
-              render: (_, row) => row.amount === null
-                ? '未登记'
-                : formatMoney(row.amount, row.currency),
+              render: (_, row) => {
+                if (row.amount === null) return '未登记'
+                // formatMoney 的币种前缀在负号前（¥-10.00）；货款明细里的
+                // 整单优惠是负数，改成 -¥10.00，读起来才像"减掉"。
+                if (row.amount.startsWith('-')) {
+                  return `-${formatMoney(row.amount.slice(1), row.currency)}`
+                }
+                return formatMoney(row.amount, row.currency)
+              },
             },
           ]}
         />
@@ -319,7 +357,7 @@ export default function WorkbenchPage() {
       // 加 .00 只会让六张卡显得啰嗦；带小数的账在单据页看。`money` 就是整数写法。
       value: money(summary?.month_won_amount),
       help: '本月创建的订单金额，按签约口径统计；不是商机的预估金额。',
-      hint: summary ? `订单签约额 · ${orderAmountBreakdown(summary)}` : '订单签约额 · —',
+      hint: summary ? orderAmountBreakdown(summary) : '订单签约额 · —',
       tone: 'default',
       onClick: () => navigate('/orders'),
     },
@@ -431,23 +469,23 @@ export default function WorkbenchPage() {
                   <HelpTip forLabel="净货款" text="本月订单货款扣除整单优惠，再减本月已结算的货款退款。按原签单人统计。" />
                 </h3>
                 <dl>
-                  <div><dt>净货款</dt><dd>{reportedMoney(salesAndFreight.net_goods)}</dd></div>
-                  <div><dt>货款退款</dt><dd>{reportedMoney(salesAndFreight.goods_refunded)}</dd></div>
+                  <div><dt>净货款</dt><dd>{salesAndFreight.net_goods === null
+                    ? reportedMoney(null)
+                    : freightLink('goods_net', salesAndFreight.net_goods)}</dd></div>
+                  <div><dt>货款退款</dt><dd>{freightLink('goods_refunded', salesAndFreight.goods_refunded)}</dd></div>
                 </dl>
                 {salesAndFreight.net_goods === null && <p className="workbench-month-summary__hint">有订单金额组成待核实</p>}
               </section>
               <section className="workbench-month-summary__group workbench-month-summary__group--orders">
                 <h3 className="crm-help-label">
                   订单运费
-                  <HelpTip forLabel="订单运费" text="按实际发货月统计已登记的运费。每个批次只记录一个承担方。" />
+                  <HelpTip forLabel="订单运费" text="向客户代收按下单月统计。公司实际承担按发货月统计。客户承担的实际运费可在订单的发货批次核对。" />
                 </h3>
                 <dl>
-                  <div><dt>客户承担</dt><dd>{salesAndFreight.customer_freight === null
-                    ? (salesAndFreight.unrecorded_shipments > 0
-                      ? <span className="workbench-month-summary__status workbench-month-summary__status--warn">未登记</span>
-                      : <span className="workbench-month-summary__status">暂无发货</span>)
-                    : freightLink('order_customer', salesAndFreight.customer_freight)}</dd></div>
-                  <div><dt>公司承担</dt><dd>{salesAndFreight.company_freight === null
+                  <div><dt>向客户代收</dt><dd>{salesAndFreight.collected_freight === null
+                    ? <span className="workbench-month-summary__status workbench-month-summary__status--warn">待核实</span>
+                    : freightLink('order_collected', salesAndFreight.collected_freight)}</dd></div>
+                  <div><dt>公司实际承担</dt><dd>{salesAndFreight.company_freight === null
                     ? (salesAndFreight.unrecorded_shipments > 0
                       ? <span className="workbench-month-summary__status workbench-month-summary__status--warn">未登记</span>
                       : <span className="workbench-month-summary__status">暂无发货</span>)

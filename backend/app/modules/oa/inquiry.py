@@ -34,7 +34,7 @@ OA_FIELDS = [
 
 
 NATIVE_INQUIRY_CODE = "key-account-product-inquiry"
-#: 同序《产品询价申请》销售段的字段与顺序。线上模板读不到时（OA 未启动、账号没映射、
+#: 天初《产品询价申请》销售段的字段与顺序。线上模板读不到时（OA 未启动、账号没映射、
 #: 模板暂时不可用），CRM 新建/编辑表单也照这一组展示，不能退回只剩 7 个 CRM 字段。
 SALES_TEMPLATE_FIELDS = [
     {"id": "instructions", "label": "特别注意", "type": "description",
@@ -114,16 +114,16 @@ async def native_submission_identity(user_id, quoter):
     try:
         templates = await client.list_templates(user_id)
     except (client.OaError, client.OaUnknownOutcome) as exc:
-        raise AppError(ErrorCode.EXTERNAL_ERROR, "无法读取同序询价模板或提报账号，请稍后重试", 502) from exc
+        raise AppError(ErrorCode.EXTERNAL_ERROR, "无法读取天初询价模板或提报账号，请稍后重试", 502) from exc
     template = max((item for item in templates if item["code"] == NATIVE_INQUIRY_CODE),
                    key=lambda item: item["version"], default=None)
     if template is None:
-        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "当前账号无法发起同序询价，请联系管理员", 422)
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "当前账号无法发起天初询价，请联系管理员", 422)
     identity = template.get("applicant") or {}
     if not identity.get("id") or not identity.get("department_id"):
-        raise AppError(ErrorCode.REQUIRED_FIELD_MISSING, "请先在同序完善提报人的所属部门", 422)
+        raise AppError(ErrorCode.REQUIRED_FIELD_MISSING, "请先在天初完善提报人的所属部门", 422)
     if quoter not in {person["id"] for person in native_quoters(template)}:
-        raise AppError(ErrorCode.PARAM_ERROR, "请选择同序模板允许的对接报价员", 422)
+        raise AppError(ErrorCode.PARAM_ERROR, "请选择天初模板允许的对接报价员", 422)
     return identity
 
 
@@ -272,7 +272,7 @@ async def start_inquiry_approval(session: AsyncSession, current_user, inquiry: C
     user = await session.get(User, current_user.id)
     applicant = client.applicant_identity(user)
     if not applicant:
-        raise AppError(ErrorCode.PARAM_ERROR, "请联系管理员为当前账号绑定同序人员后再提交", 422)
+        raise AppError(ErrorCode.PARAM_ERROR, "请联系管理员为当前账号绑定天初人员后再提交", 422)
     template_id = _template_id()
     native = uses_native_inquiry()
 
@@ -349,7 +349,7 @@ async def start_inquiry_approval(session: AsyncSession, current_user, inquiry: C
         try:
             quoter = str(UUID(quoter or ""))
         except ValueError as exc:
-            raise AppError(ErrorCode.PARAM_ERROR, "请选择同序模板允许的对接报价员", 422) from exc
+            raise AppError(ErrorCode.PARAM_ERROR, "请选择天初模板允许的对接报价员", 422) from exc
         required = [(key, label) for key, label in required if key not in CRM_IDENTITY_FIELDS]
     missing = [label for key, label in required if not str(fields.get(key) or "").strip()]
     if missing:

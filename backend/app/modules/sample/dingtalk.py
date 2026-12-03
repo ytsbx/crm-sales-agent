@@ -1,4 +1,4 @@
-"""打样同序审批表单、提交和历史记录。"""
+"""打样天初审批表单、提交和历史记录。"""
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Literal
@@ -78,7 +78,7 @@ async def template(session, *, for_display=False, self_oa_only=False):
         return {'configured': True, 'enabled': True, 'provider': 'self_oa', 'fields': oa_sample.oa_template_fields()}, None
     return {'configured': False, 'enabled': False, 'provider': 'self_oa',
             'fields': oa_sample.oa_template_fields(),
-            'template_error': '尚未配置同序 OA 打样审批，可先保存草稿'}, None
+            'template_error': '尚未配置天初 OA 打样审批，可先保存草稿'}, None
 
 
 async def inquiry_candidates(session,user,sample):
@@ -150,7 +150,7 @@ class Draft(BaseModel):
     mode: Literal['standalone','inquiry']
     source_oa_id: int | None = Field(default=None,gt=0)
     fields: dict[str,str] = Field(default_factory=dict,max_length=30)
-    #: 同序「样品明细明细表」是上传附件，不再由 CRM 样品明细自动生成 Excel。
+    #: 天初「样品明细明细表」是上传附件，不再由 CRM 样品明细自动生成 Excel。
     sample_detail_file_ids: list[PositiveInt] = Field(default_factory=list, max_length=10)
     resubmit: bool = False
 
@@ -187,7 +187,7 @@ async def display_options(session, user, *, self_oa_only=False):
         else:
             options,_=await template(session,for_display=True,self_oa_only=self_oa_only)
     except AppError as error:
-        # 同序读不到也不能把整个表单清空：按同序打样的字段继续展示，
+        # 天初读不到也不能把整个表单清空：按天初打样的字段继续展示，
         # 用户可以先把资料存草稿，等 OA 恢复后再提交。
         from app.modules.user.model import User
         from app.modules.oa.inquiry import _department_name
@@ -277,9 +277,9 @@ async def detail(sample_id:int,user:CurrentUser=Depends(require_permission('samp
         _prefill[_due_field['id']] = sample.target_completion_date.isoformat()
     draft_fields = {**_prefill, **(meta.get('fields') or {})}
     if options.get('provider') == 'self_oa':
-        # 历史钉钉单存的是「外协厂」，同序模板的选项是「外协厂打样」。
-        # 直接回填旧值会让下拉显示一个模板里不存在的选项，提交时被同序拒绝；
-        # 这里按模板选项把旧值带成同序写法（不改库，用户保存样品时再落新值）。
+        # 历史钉钉单存的是「外协厂」，天初模板的选项是「外协厂打样」。
+        # 直接回填旧值会让下拉显示一个模板里不存在的选项，提交时被天初拒绝；
+        # 这里按模板选项把旧值带成天初写法（不改库，用户保存样品时再落新值）。
         _maker = next((f for f in (options.get('fields') or []) if f.get('id') == 'maker_unit'), None)
         for field_id, value in {
             'sample_type': sample.sample_type, 'product_category': sample.product_category,
@@ -346,7 +346,7 @@ async def _apply_field_columns(sample, payload, options=None):
     # 本意就是"保存草稿不碰模板/不连库"）。我第一版在那里取了模板，四个测试立刻红。
     # 所以模板由**调用方**传进来 —— 两个路由本来就已经取过它了。
     _fields = (options or {}).get('fields') or []
-    # 同序原生表单的「打样类型 / 产品大类 / 制作单位 / 积分」也要落列：
+    # 天初原生表单的「打样类型 / 产品大类 / 制作单位 / 积分」也要落列：
     # 下载/导出《打样申请单》Excel 读的是这些列，只存在草稿 metadata 里的话，
     # 保存草稿后立刻下载会看到打样类型、打样部门空着。
     if any(f.get('id') == 'sample_type' for f in _fields):
@@ -439,7 +439,7 @@ async def save(session,user,sample,payload,options=None):
 @router.put('/samples/{sample_id}/dingtalk-draft')
 async def save_draft(sample_id:int,payload:Draft,request:Request,user:CurrentUser=Depends(require_permission('sample:manage')),session:AsyncSession=Depends(get_db)):
     if payload.mode != 'standalone' or payload.source_oa_id is not None:
-        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, '打样须单独提交同序 OA 审批', 409)
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, '打样须单独提交天初 OA 审批', 409)
     sample=await service.get_visible_or_404(session,user,sample_id,for_update=True,allow_external_flow=True)
     # 取模板是为了知道**「要求完成日期」那个控件的 id**（按标签找，不写死 id）——
     # `save()` 要靠它把那个日期落进 `target_completion_date` 列。取不到就给空表，
@@ -458,11 +458,11 @@ async def save_draft(sample_id:int,payload:Draft,request:Request,user:CurrentUse
 @router.post('/samples/{sample_id}/dingtalk-submit')
 async def submit(sample_id:int,payload:Draft,request:Request,user:CurrentUser=Depends(require_permission('sample:manage')),session:AsyncSession=Depends(get_db)):
     if payload.mode != 'standalone' or payload.source_oa_id is not None:
-        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, '打样须单独提交同序 OA 审批', 409)
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, '打样须单独提交天初 OA 审批', 409)
     sample=await service.get_visible_or_404(session,user,sample_id,for_update=True,allow_external_flow=True)
     meta=metadata(sample)
     if not self_oa_available():
-        raise AppError(ErrorCode.STATUS_NOT_ALLOWED,'尚未配置同序 OA 打样审批，暂不能提交审批，可先保存草稿',409)
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED,'尚未配置天初 OA 打样审批，暂不能提交审批，可先保存草稿',409)
     previous=await oa.get_by_business_key(session,inquiry_id=sample.id,inquiry_version=int(sample.version or 1),oa_type='sample')
     if previous is not None and getattr(previous, 'provider', None) == 'self_oa' and previous.status in ('submitting','needs_review'):
         from app.modules.oa.service import review_stuck_submission

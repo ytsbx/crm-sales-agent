@@ -54,6 +54,7 @@ class CustomerMergeRequest(BaseModel):
     """被合并（合并后消失）的客户。"""
     target_customer_id: int
     """保留的客户。"""
+    duplicate_case_id: int | None = Field(default=None, ge=1)
     reason: str | None = None
     resolutions: dict[str, str] | None = None
     """冲突处理口径，键见「合并影响」返回的 `blocking`。

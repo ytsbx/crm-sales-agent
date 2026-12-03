@@ -103,9 +103,7 @@ async def document(draft_id: int, request: Request, payload: OrderDraftDocGenera
 
     key = request_key_from(request, payload.request_key if payload else None)
     doc = await drafts.generate_document(session, user, draft_id, request_key=key)
-    # 出图/存档与业务行同生共死：提交失败要把这次落盘的原件删掉，
-    # 免得盘上留下一份没有记录指向的文件。
-    await docs.commit_doc_generation(session, doc)
+    await docs.commit_doc_generation(session)
     body = serialize_doc(doc)
     # 这一份到底受没受幂等保护，要作为**事实**告诉调用方：不写出来的话，
     # 没带键的调用方会默认"重试安全"，而他每点一次就会多一份。

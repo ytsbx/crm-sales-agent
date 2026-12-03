@@ -51,3 +51,14 @@ test('calendarDayOrToday：必须给值时回落到今天，且同样是当地�
   assert.equal(calendarDayOrToday(null), calendarDay(new Date()))
   assert.equal(calendarDayOrToday(new Date(2026, 9, 1, 0, 0, 0)), '2026-10-01')
 })
+
+test('shiftCalendarDay：按自然日加减，跨月跨年都不能错', () => {
+  const { shiftCalendarDay } = load()
+  assert.equal(shiftCalendarDay('2026-12-16', -36), '2026-11-10')
+  assert.equal(shiftCalendarDay('2026-12-16', 15), '2026-12-31')
+  assert.equal(shiftCalendarDay('2026-01-01', -1), '2025-12-31', '跨年')
+  assert.equal(shiftCalendarDay('2026-03-01', -1), '2026-02-28', '跨月')
+  assert.equal(shiftCalendarDay('2026-02-28', 1), '2026-03-01')
+  assert.equal(shiftCalendarDay(null, 3), null)
+  assert.equal(shiftCalendarDay('2026-12-16', Number.NaN), null)
+})

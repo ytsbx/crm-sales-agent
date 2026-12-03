@@ -40,12 +40,12 @@ export const SETTING_LABELS: Record<string, { label: string; description: string
   },
   notification_channels: { label: '通知渠道', description: '站内通知和企业微信通知的开关与适用类型。' },
   notification_levels: { label: '通知分级', description: '不同通知类型采用即时发送或日报汇总。' },
-  dingtalk_sample_oa: { label: '同序 OA 独立打样审批', description: '独立打样审批模板编号；沿用原询价时不发新单。' },
+  dingtalk_sample_oa: { label: '天初 OA 独立打样审批', description: '独立打样审批模板编号；沿用原询价时不发新单。' },
   dingtalk_contract_oa: {
-    label: '同序 OA 合同签署审批',
-    description: '客户起草合同发起同序 OA 签署时用的模板编号与控件映射；只有客户起草的合同能发起。',
+    label: '天初 OA 合同签署审批',
+    description: '客户起草合同发起天初 OA 签署时用的模板编号与控件映射；只有客户起草的合同能发起。',
   },
-  dingtalk_oa: { label: '同序 OA 审批配置', description: '同序 OA 审批模板、字段映射和发起人来源。' },
+  dingtalk_oa: { label: '天初 OA 审批配置', description: '天初 OA 审批模板、字段映射和发起人来源。' },
 }
 
 export function settingLabel(key: string): string {
@@ -60,7 +60,7 @@ export function settingDescription(key: string, fallback?: string | null): strin
  * 「这一项当前为什么看不出效果」——按配置项逐项说清，给设置页展示。
  *
  * 为什么需要（主人 2026-10-13）：设置列表里有一批配置**默认就取最保守的值**
- * （关着 / 0 / 留空）。原因是底价怎么定、体积重系数给多少、走哪个同序 OA 模板
+ * （关着 / 0 / 留空）。原因是底价怎么定、体积重系数给多少、走哪个天初 OA 模板
  * 这类东西属于**业务口径**，开发不该替业务拍板 —— 所以做成开关，等业务给数。
  * 但它们的界面表现跟"坏了"一模一样，管理员会反复来问。
  *
@@ -82,7 +82,7 @@ export const SETTING_NOTES: Record<string, { tag: string; text: string }> = {
 /**
  * 这一项当前为什么看不出效果；没有话要说时返回 null（不编说明）。
  *
- * 传 `value` 是为了让"待配置"这类话跟着真实状态走：同序 OA 的
+ * 传 `value` 是为了让"待配置"这类话跟着真实状态走：天初 OA 的
  * `dingtalk_oa` 已经接上了模板和字段映射，文案却还写着"审批模板编号还是
  * 空的"，等于给对的东西贴错标签 —— 管理员会照着这句去重配一遍。
  */
