@@ -856,11 +856,15 @@ async def unbound_candidates(session: AsyncSession, contact_id: int, *, user: Cu
     if row is None:
         raise AppError(ErrorCode.NOT_FOUND, "企业微信联系人不存在", 404)
 
+    from app.modules.wecom.customer_import import company_names
+
+    full_name, short_name = company_names(row)
+    company_name = full_name or short_name
     owner_ids = await scoped_owner_ids(session, user)
     matches = await find_duplicate_customers(
         session,
-        company_name=row.corp_name or row.name,
-        customer_type="企业" if row.corp_name else "个人",
+        company_name=company_name or row.name,
+        customer_type="企业" if company_name else "个人",
         mobile=None,
         owner_ids=owner_ids,
     )
@@ -868,7 +872,7 @@ async def unbound_candidates(session: AsyncSession, contact_id: int, *, user: Cu
     # “只有姓名”的个人匹配压回 0）。但左侧已经提示“已有同名个人客户”，
     # 右侧不能又说“没找到候选”——把精确同名的个人客户单独列出来，只作为
     # 人工确认候选，不自动关联。
-    if not (row.corp_name or '').strip() and (row.name or '').strip():
+    if not company_name and (row.name or '').strip():
         name = row.name.strip()
         stmt = select(Customer).where(
             Customer.deleted_at.is_(None),
