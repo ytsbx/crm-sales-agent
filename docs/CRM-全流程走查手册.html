@@ -137,7 +137,7 @@
 
 <!-- ============ 0 ============ -->
 <h2 id="how"><span class="n">0</span>单账号怎么走</h2>
-<p class="lead">你只用一个 <code>admin / admin123</code>，那就把「换角色」这一步彻底去掉：管理员同时是业务员、主管、财务，所有按钮都对你开放，审批也能自己批（那条「不能审自己」的限制对 admin 不生效）。代价是——<b>系统不会替你踩刹车</b>，该判断的地方要你自己判断。</p>
+<p class="lead">你只用一个管理员账号（admin / admin123），那就把「换角色」这一步彻底去掉：管理员同时是业务员、主管、财务，所有按钮都对你开放，审批也能自己批（那条「不能审自己」的限制对 admin 不生效）。代价是——<b>系统不会替你踩刹车</b>，该判断的地方要你自己判断。</p>
 
 <div class="card">
   <div class="grid3">
@@ -161,51 +161,51 @@
 
 <!-- ============ 1 ============ -->
 <h2 id="perm"><span class="n">1</span>权限到底做没做好</h2>
-<p class="lead">结论：<b>后端 656 个接口里只有 11 个没有权限依赖，且全是登录、令牌刷新、OA/企微/ERP 回调这类本来就不该要权限的入口；其余每个接口都挂了权限码。admin 在每一层都直通，所以你用一个账号能走完全部流程，不会撞到「无操作权限」。</b></p>
+<p class="lead">结论：<b>后端 656 个接口里只有 11 个没有权限依赖，且全是登录、令牌刷新、OA/企微/ERP 回调这类本来就不该要权限的入口；其余每个接口进门都先查权限。admin 在每一层都直通，所以你用一个账号能走完全部流程，不会撞到「无操作权限」。</b></p>
 
 <div class="card">
   <h3>admin 为什么一路绿灯（三层都放行）</h3>
   <div class="kv">
-    <dt>接口层</dt><dd><code>require_permission</code> 第一句就是「admin 直接放行」（<code>app/core/deps.py:96</code>）；写在函数体里的 <code>ensure_permission</code> 同一口径。</dd>
-    <dt>业务规则层</dt><dd>报价审批的「不能审自己」「需要主管角色」「需要低价审批权」三条，admin 全部豁免（<code>approval/access.py</code>）；寄样审批同理「管理员除外」。</dd>
-    <dt>数据范围</dt><dd>admin 的 <code>data_scope = all</code>，任何部门、任何归属的单据都看得见（业务员是 self、主管是 department_and_sub）。</dd>
+    <dt>接口层</dt><dd>每个接口进门先查权限，而管理员在第一句就被放行；写在业务函数里的二次校验，用的是同一套口径。</dd>
+    <dt>业务规则层</dt><dd>报价审批有三条硬限制——「不能审自己」「必须是主管」「毛利率过低要额外审批」，管理员全部豁免；寄样审批同样写着「管理员除外」。</dd>
+    <dt>数据范围</dt><dd>管理员的可见范围是全部，任何部门、任何归属的单据都看得见（业务员只看自己的，主管看本部门及下级）。</dd>
   </div>
   <div class="tip">
-    <b>怎么自己复核：</b>后端跑 <code>python scripts/check_permissions.py</code>，核对代码里引用的权限码是否都在权限目录里（我跑过：37 个引用全部存在）；再打开「系统设置 → 角色权限」，能看到 5 个角色各自的勾选。
+    <b>怎么自己复核：</b>后端带了一个权限自检脚本，跑一遍就能核对「代码里用到的权限」是不是都在权限目录里（我跑过：37 个全部存在，没有拼错的）；再打开「系统设置 → 角色权限」，能看到 5 个角色各自的勾选。
   </div>
 </div>
 
 <h3>同一件事，换成真实角色是这样分的</h3>
-<p class="lead">这张表是给你看「权限确实做细了」的：同一个按钮，业务员点了是 403，主管点了才行。你走查全用 admin，但这张表能证明限制真的存在。</p>
+<p class="lead">这张表是给你看「权限确实做细了」的：同一个按钮，业务员点了会提示没有操作权限，主管点了才能过。你走查全用 admin，但这张表能证明限制真的存在。</p>
 
 <div class="card" style="padding:10px 12px;overflow-x:auto">
 <table>
   <thead>
-    <tr><th>动作</th><th class="c">业务员</th><th class="c">主管</th><th class="c">财务</th><th class="c">产品评审</th><th>卡在哪一层</th></tr>
+    <tr><th>动作</th><th class="c">业务员</th><th class="c">主管</th><th class="c">财务</th><th class="c">产品评审</th><th>实际谁能做</th></tr>
   </thead>
   <tbody>
-    <tr><td>看客户 / 商机 / 报价 / 订单</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td><td class="c">仅报价</td><td>数据范围：自己 / 本部门</td></tr>
-    <tr><td>看线索</td><td class="y">✓</td><td class="y">✓</td><td class="n">—</td><td class="n">—</td><td><code>lead:view</code></td></tr>
-    <tr><td>建客户、转客户</td><td class="y">✓</td><td class="y">✓</td><td class="n">—</td><td class="n">—</td><td><code>customer:create</code> / <code>lead:convert</code></td></tr>
-    <tr><td>建报价、改报价、发送</td><td class="y">✓</td><td class="y">✓</td><td class="n">—</td><td class="n">—</td><td><code>quote:manage</code>（财务只有 view）</td></tr>
-    <tr><td>审批报价</td><td class="n">—</td><td class="y">✓</td><td class="c">仅会签</td><td class="n">—</td><td><code>quote:approve</code> ＋ 毛利率阈值</td></tr>
-    <tr><td>导出报价 PDF</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td><td class="n">—</td><td><code>quote:view</code> ＋ 必须已审批</td></tr>
-    <tr><td>转订单、排批次、登记发货</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td><td class="n">—</td><td><code>order:manage</code>（财务也有）</td></tr>
-    <tr><td>登记回款</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td><td class="n">—</td><td><code>payment:manage</code> 或 <code>order:manage</code></td></tr>
-    <tr><td>确认 / 作废回款</td><td class="n">—</td><td class="y">✓</td><td class="y">✓</td><td class="n">—</td><td><code>payment:manage</code>（业务员只能登记）</td></tr>
-    <tr><td>发起退货售后</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td><td class="n">—</td><td><code>order:manage</code></td></tr>
-    <tr><td>审核退货</td><td class="n">—</td><td class="y">✓</td><td class="n">—</td><td class="n">—</td><td><code>order:assign</code>（财务没有）</td></tr>
-    <tr><td>寄样申请 / 登记寄样</td><td class="y">✓</td><td class="y">✓</td><td class="n">—</td><td class="n">—</td><td><code>sample:manage</code>（财务连看都没有）</td></tr>
-    <tr><td>批寄样</td><td class="n">—</td><td class="y">✓</td><td class="n">—</td><td class="n">—</td><td>角色白名单 sales_manager / admin</td></tr>
-    <tr><td>企微同步 / 离职继承</td><td class="n">—</td><td class="y">✓</td><td class="n">—</td><td class="n">—</td><td><code>wecom:manage</code></td></tr>
-    <tr><td>公海回收复核</td><td class="n">—</td><td class="y">✓</td><td class="n">—</td><td class="n">—</td><td><code>customer:pool_review</code></td></tr>
-    <tr><td>系统设置 / 角色权限</td><td class="n">—</td><td class="n">—</td><td class="n">—</td><td class="n">—</td><td><code>settings:manage</code>（只有 admin）</td></tr>
+    <tr><td>看客户 / 商机 / 报价 / 订单</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td><td class="c">仅报价</td><td>按数据范围：本人 / 本部门</td></tr>
+    <tr><td>看线索</td><td class="y">✓</td><td class="y">✓</td><td class="n">—</td><td class="n">—</td><td>业务员、主管</td></tr>
+    <tr><td>建客户、转客户</td><td class="y">✓</td><td class="y">✓</td><td class="n">—</td><td class="n">—</td><td>业务员、主管</td></tr>
+    <tr><td>建报价、改报价、发送</td><td class="y">✓</td><td class="y">✓</td><td class="n">—</td><td class="n">—</td><td>业务员、主管；财务只能看</td></tr>
+    <tr><td>审批报价</td><td class="n">—</td><td class="y">✓</td><td class="c">仅会签</td><td class="n">—</td><td>主管；财务只做会签；毛利率达标可跳过审批</td></tr>
+    <tr><td>导出报价 PDF</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td><td class="n">—</td><td>能看这条报价，且已审批通过</td></tr>
+    <tr><td>转订单、排批次、登记发货</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td><td class="n">—</td><td>业务员、主管、财务</td></tr>
+    <tr><td>登记回款</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td><td class="n">—</td><td>业务员、主管、财务</td></tr>
+    <tr><td>确认 / 作废回款</td><td class="n">—</td><td class="y">✓</td><td class="y">✓</td><td class="n">—</td><td>主管、财务（业务员只能登记，不能确认）</td></tr>
+    <tr><td>发起退货售后</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td><td class="n">—</td><td>业务员、主管、财务</td></tr>
+    <tr><td>审核退货</td><td class="n">—</td><td class="y">✓</td><td class="n">—</td><td class="n">—</td><td>主管（财务不行）</td></tr>
+    <tr><td>寄样申请 / 登记寄样</td><td class="y">✓</td><td class="y">✓</td><td class="n">—</td><td class="n">—</td><td>业务员、主管（财务连看都看不到）</td></tr>
+    <tr><td>批寄样</td><td class="n">—</td><td class="y">✓</td><td class="n">—</td><td class="n">—</td><td>主管或管理员</td></tr>
+    <tr><td>企微同步 / 离职继承</td><td class="n">—</td><td class="y">✓</td><td class="n">—</td><td class="n">—</td><td>主管</td></tr>
+    <tr><td>公海回收复核</td><td class="n">—</td><td class="y">✓</td><td class="n">—</td><td class="n">—</td><td>主管</td></tr>
+    <tr><td>系统设置 / 角色权限</td><td class="n">—</td><td class="n">—</td><td class="n">—</td><td class="n">—</td><td>只有管理员</td></tr>
   </tbody>
 </table>
 </div>
 
 <div class="tip">
-  <b>三个值得知道的细节：</b>① 左侧菜单对所有人都显示，权限不够点进去会说明「功能存在、只是你这个角色看不到」，不假装功能不存在；② 业务员没有 <code>quote:approve</code>，所以真实角色下「自己提自己批」是批不了的；③ 财务能转订单、能登记回款，但<b>不能</b>审退货、也看不到样品——这是刻意的分工。
+  <b>三个值得知道的细节：</b>① 左侧菜单对所有人都显示，权限不够点进去会说明「功能存在、只是你这个角色看不到」，不假装功能不存在；② 业务员没有审批权，所以真实角色下「自己提自己批」是批不了的；③ 财务能转订单、能登记回款，但<b>不能</b>审退货、也看不到样品——这是刻意的分工。
 </div>
 
 <!-- ============ 2 ============ -->
@@ -249,7 +249,7 @@
   <b>版本锁了也能补运费。</b>提交审批后「添加费用」会变成<b>「补填运费」</b>（副标题写着「运费不进产品价，补它不用重走审批」），它只准动运费。已发送的版本改完运费会提示「这一版需要重新登记发送」。
 </div>
 <div class="tip">
-  <b>发送前四道闸门：</b>审批已通过 / 成本完整（「成本尚未完整确认，只能保存草稿…」）/ 明细有商品名与单位（「以下明细的商品资料不完整，不能正式报价」）/ 运费已确认。明细为空则「报价没有明细，不能正式报价」；未审批导出 PDF 报 42203。
+  <b>发送前四道闸门：</b>审批已通过 / 成本完整（「成本尚未完整确认，只能保存草稿…」）/ 明细有商品名与单位（「以下明细的商品资料不完整，不能正式报价」）/ 运费已确认。明细为空则「报价没有明细，不能正式报价」；未审批就导出 PDF，会被拦下并提示「报价未通过审批，不能生成正式报价 PDF」。
 </div>
 
 <h3 id="f-ship">3.2 发货：公司实际承担多少</h3>
