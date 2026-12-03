@@ -58,7 +58,7 @@ CRM-Sales-Agent-V1.1/
 | PostgreSQL | **127.0.0.1:5432**，库 `crm_sales_agent`，账号 `crm / crm123456` | 这台 Mac 上是原生安装 |
 | 开发测试后端 | `127.0.0.1:8009` | FastAPI，使用独立开发数据库配置 `.env.development.local` |
 | 生产后端 | 服务器 `crm-sales.service`，监听 `8010` | 通过 `https://crm.mandla.cn` 访问；开发测试不重启此服务、不写其数据库 |
-| 开发前端 | `5275` | Vite，`/api` 代理到 8009；日常修改和界面检查使用此端口 |
+| 开发前端 | `5275` | Vite，`/api` 代理到 8009（用 `VITE_API_PROXY_TARGET` 指定）；日常修改和界面检查使用此端口 |
 | 生产前端 | `https://crm.mandla.cn` | nginx 托管发布构建；发布流程见 `ops/deploy/RELEASE.md` |
 
 `ops/docker-compose.yml` 提供一套**可选的**独立容器（PG 5433 + Redis 6381），
@@ -99,7 +99,7 @@ uv pip compile backend/requirements.txt --python-version 3.12 --universal \
 ### 前端
 
 ```bash
-cd frontend && pnpm install && pnpm dev --port 5275     # http://127.0.0.1:5275
+cd frontend && pnpm install && VITE_API_PROXY_TARGET=http://127.0.0.1:8009 pnpm dev --port 5275     # http://127.0.0.1:5275
 ```
 
 ### 让局域网同事访问
