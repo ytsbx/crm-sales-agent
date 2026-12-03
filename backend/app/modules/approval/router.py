@@ -15,6 +15,7 @@ from app.core.errors import AppError, ErrorCode
 from app.core.response import ok, page_data, paginate
 from app.modules.approval.model import ApprovalDefinition, ApprovalInstance, ApprovalRecord
 from app.modules.approval.access import approval_denial, FINANCE_APPROVE_PERMISSION
+from app.modules.approval.pending import iter_pending_for_me
 from app.modules.approval.rules_engine import strip_approval_summary
 from app.modules.approval import sample_ship as sample_ship_service
 from app.modules.approval.schema import (
@@ -240,19 +241,13 @@ async def list_approvals(
     stmt = stmt.order_by(ApprovalInstance.id.desc())
 
     if pending_for_me:
-        stmt = stmt.where(ApprovalInstance.status == "pending")
+        # 判定与工作台「待我审批」数字同源（approval/pending.py），
+        # 否则会出现"卡片写 3、点进来空"的两套口径。
         rows, total = [], 0
         offset = (page - 1) * page_size
-        candidates = await session.stream_scalars(stmt.execution_options(yield_per=200))
-        async for instance in candidates:
-            if instance.business_type == sample_ship_service.BUSINESS_TYPE:
-                allowed = sample_ship_service.can_approve(user, instance)
-            else:
-                allowed = approval_denial(
-                    user, instance, price_can_approve=price_can_approve
-                ) is None
-            if not allowed:
-                continue
+        async for instance in iter_pending_for_me(
+            session, user, business_type=business_type
+        ):
             if offset <= total < offset + page_size:
                 rows.append(instance)
             total += 1
