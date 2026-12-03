@@ -119,6 +119,12 @@ def test_mask_fields_marks_the_payload():
 
 
 def _seed(session, *, owner_id: int | None) -> tuple[Customer, Contact]:
+    # 联系人列表会反查企微来源（wecom_external_contacts）；
+    # 这组用例只建客户/联系人表，先把来源表补上，避免 SQLite 报 no such table。
+    from app.modules.wecom.model import WeComExternalContact, WeComFollowRelationship
+
+    for model in (WeComExternalContact, WeComFollowRelationship):
+        model.__table__.create(session.get_bind(), checkfirst=True)
     customer = Customer(
         name="宏远包装",
         level="A",
