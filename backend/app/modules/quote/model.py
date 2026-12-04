@@ -230,6 +230,7 @@ class QuoteCharge(Base, IdMixin):
     currency: Mapped[str] = mapped_column(String(8), default="CNY")
     is_discount: Mapped[bool] = mapped_column(Boolean, default=False)
     sort_no: Mapped[int] = mapped_column(BigInteger, default=0)
+    freight_payer: Mapped[str | None] = mapped_column(String(8), nullable=True)
     #: 物流费用被业务确认的时刻（口径：运费按**已确认的实际金额**代收代付）。
     #:
     #: 为什么不能只看金额：`amount = 0` 同时代表「没填」和「明确是零运费」这两种

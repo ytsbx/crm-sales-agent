@@ -76,14 +76,37 @@ def planning_parameters(order: SalesOrder, new_delivery_date: date, *,
         days = 0
     if days is None or isinstance(days, bool) or not isinstance(days, int) or not 0 <= days <= 365:
         raise AppError(ErrorCode.PARAM_ERROR, "到货日必须填写预计运输天数（0—365）", 422)
-    offsets = {key: offset for key, _, offset in milestones_svc.MILESTONE_NODES}
-    offsets.update(order.plan_offsets or {})
-    if plan_offsets is not None:
-        if (set(plan_offsets) != set(offsets) or any(
+    defaults = {key: offset for key, _, offset in milestones_svc.MILESTONE_NODES}
+    if plan_offsets is None:
+        # 没传新配置时沿用本单当前适用范围的提前天数；老订单 plan_offsets=NULL 即全选。
+        current_scope = milestones_svc.effective_scope(order)
+        offsets = {
+            key: (order.plan_offsets or {}).get(key, defaults[key])
+            for key, _label, _offset in milestones_svc.MILESTONE_NODES
+            if key in current_scope
+        }
+    else:
+        keys = set(plan_offsets)
+        unknown = keys - set(defaults)
+        if unknown:
+            raise AppError(
+                ErrorCode.PARAM_ERROR,
+                f"不认识的跟单节点：{', '.join(sorted(unknown))}",
+                422,
+            )
+        if not keys:
+            raise AppError(ErrorCode.PARAM_ERROR, "请至少保留一个跟单节点", 422)
+        if "first_shipment" not in keys:
+            raise AppError(ErrorCode.PARAM_ERROR, "「首批发货」是交期倒排基准，必须保留", 422)
+        if any(
             isinstance(v, bool) or not isinstance(v, int) or not -365 <= v <= 365
             for v in plan_offsets.values()
-        )):
-            raise AppError(ErrorCode.PARAM_ERROR, "请填写全部六个节点的提前天数（-365—365；负数表示发货后）", 422)
+        ):
+            raise AppError(
+                ErrorCode.PARAM_ERROR,
+                "提前天数必须是 -365—365 的整数；只填已勾选节点（负数表示发货后）",
+                422,
+            )
         offsets = dict(plan_offsets)
     return {"delivery_date": new_delivery_date.isoformat(), "delivery_kind": kind,
             "transit_days": days, "plan_offsets": offsets}
@@ -143,8 +166,12 @@ async def preview(session: AsyncSession, order: SalesOrder, new_delivery_date: d
     affected_nodes = []
     rows = await _nodes(session, order.id)
     have = {row.node for row in rows}
+    scope = set(offsets)
     for row in rows:
         if row.actual_date is not None or row.skipped_at is not None:
+            continue
+        # 未勾选的固定节点不参与倒排；动态批次节点没有“适用范围”概念，照旧跟随批次。
+        if row.node in milestones_svc.NODE_LABELS and row.node not in scope:
             continue
         offset = offsets.get(row.node)
         if offset is not None and (delta is None or old_offsets.get(row.node) != offset or row.planned_date is None):
@@ -159,7 +186,7 @@ async def preview(session: AsyncSession, order: SalesOrder, new_delivery_date: d
                                    "after": new_planned.isoformat()})
     # 预览是只读的；即使尚未打开跟单页，也要显示六个建议节点。
     for key, label, _ in milestones_svc.MILESTONE_NODES:
-        if key not in have:
+        if key in scope and key not in have:
             affected_nodes.append({"node": key, "label": label, "before": None,
                                    "after": (shift_date(new_ship, -offsets[key])).isoformat()})
     affected_batches = []
@@ -345,9 +372,11 @@ async def confirm_change(
     order.plan_offsets = new_config["plan_offsets"]
 
     by_node = {n["node"]: n["after"] for n in fresh["nodes"]}
-    for row in await _nodes(session, order.id):
+    nodes = await _nodes(session, order.id)
+    for row in nodes:
         if row.node in by_node and by_node[row.node]:
             row.planned_date = date.fromisoformat(by_node[row.node])
+    milestones_svc.clear_excluded_plans(nodes, set(new_config["plan_offsets"]))
 
     by_batch = {b["batch_id"]: b["after"] for b in fresh["batches"]}
     node_by_key = {row.node: row for row in await _nodes(session, order.id)}

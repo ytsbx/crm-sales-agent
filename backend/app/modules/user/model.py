@@ -30,7 +30,7 @@ class Department(Base, IdMixin, TimestampMixin):
     parent_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     name: Mapped[str] = mapped_column(String(128))
     wecom_department_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    #: 天初 OA/钉钉通讯录的部门编号。按需同步：只有真有 CRM 用户的部门才落库，
+    #: 天初/钉钉通讯录的部门编号。按需同步：只有真有 CRM 用户的部门才落库，
     #: 不导入整套组织树；用来避免同名部门（如两处「财务部」）被并错。
     dingtalk_department_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     #: 天初 OA 自己的部门编号（UUID），与钉钉编号分开存，避免两套编号混用。

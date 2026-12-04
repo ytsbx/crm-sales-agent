@@ -34,6 +34,7 @@ from app.core.importing import (
     finalize,
     row_savepoint,
 )
+from app.modules.customer.levels import import_level
 from app.modules.customer.model import Customer
 from app.modules.pricing import service as svc
 from app.modules.pricing.model import CustomerPriceRule, PriceRule, ProductCost
@@ -64,7 +65,7 @@ def _audit_rows(report) -> dict:
 
 router = APIRouter(tags=["Pricing"])
 
-LEVELS = {"A", "B", "C", "D"}
+LEVELS = {"A", "B", "C"}
 #: 成本币种（用户 2026-10-06 确认）：这一批**只允许人民币成本**。
 #: 外币成本要先把汇率来源、换算时点和快照口径定下来，否则核价会把
 #: 美元数字和人民币数字直接相加，得出一个看着正常的错毛利。
@@ -148,7 +149,7 @@ RULE_TEMPLATE_HEADERS = [
 async def price_rule_template(_: CurrentUser = Depends(require_permission("price:manage"))):
     content = csv_bytes(
         [
-            ["SKU-001", "A", "100", "999", "95", "85", "70", "0.30", "2026-10-01", "2026-12-31", "", "四季度促销档"],
+            ["SKU-001", "核心", "100", "999", "95", "85", "70", "0.30", "2026-10-01", "2026-12-31", "", "四季度促销档"],
             ["SKU-001", "", "1", "", "", "100", "", "", "2025-01-01", "2025-06-30", "1", "去年成交价，仅留档（A14）"],
         ],
         RULE_TEMPLATE_HEADERS,
@@ -206,9 +207,9 @@ async def import_price_rules(
         code = (row.get("SKU编码") or "").strip()
         errs = RowErrors(index, code)
 
-        level = (row.get("客户等级(留空=通用)") or "").strip().upper() or None
+        level = import_level((row.get("客户等级(留空=通用)") or "").upper())
         if level and level not in LEVELS:
-            errs.add(f"客户等级必须是 A/B/C/D（收到 {level}）")
+            errs.add(f"客户等级请选择核心、重要或一般（收到 {level}）")
 
         min_qty = errs.decimal(row.get("数量下限"), "数量下限")
         min_qty = Decimal(0) if min_qty is None else min_qty

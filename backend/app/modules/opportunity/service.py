@@ -231,7 +231,9 @@ def serialize_item(item: OpportunityItem, sku: Sku | None = None) -> dict:
         "specification": item.specification or (sku.specification if sku else None),
         "color": item.color or (sku.color if sku else None),
         "quantity": _number(item.quantity),
+        "quantity_exact": format(item.quantity, "f"),
         "target_price": _number(item.target_price),
+        "target_price_exact": format(item.target_price, "f") if item.target_price is not None else None,
         "currency": item.currency,
         "package_requirement": item.package_requirement,
         "delivery_date": item.delivery_date,
@@ -422,8 +424,8 @@ async def advance_by_fact(
     与「人工推进阶段」的区别只有一条：这里不接受任意目标，只能推进到调用方
     声明的那一个阶段代码，而且**只前进不后退**、不碰成交/失单/停用阶段。
     于是阶段从"销售自己贴的标签"变成"系统里真发生过什么"的镜像：
-      建商机 → 新需求；录需求明细/询价 → 需求确认；报价发送 → 已报价；
-      样品寄出 → 已寄样。剩下「谈判中」保留人工，因为它没有系统事件可依。
+      建商机 → 新需求；录需求明细/询价 → 需求已确认；报价发送 → 报价已发出；
+      样品寄出 → 样品已寄出。剩下「谈判中」保留人工，因为它没有系统事件可依。
 
     返回是否真的推进了（幂等：已在目标阶段或更靠后时返回 False，不报错）。
     """
@@ -552,16 +554,20 @@ async def get_item_or_404(session: AsyncSession, item_id: int) -> OpportunityIte
     return item
 
 
+async def quoted_item_ids(session: AsyncSession, item_ids: list[int]) -> set[int]:
+    from app.modules.quote.model import QuoteItem
+
+    return set((await session.execute(
+        select(QuoteItem.opportunity_item_id).where(
+            QuoteItem.opportunity_item_id.in_(item_ids)
+        ).distinct()
+    )).scalars().all())
+
+
 async def remove_items(session: AsyncSession, items: list[OpportunityItem]) -> None:
     if not items:
         return
-    from app.modules.quote.model import QuoteItem
-
-    linked = set((await session.execute(
-        select(QuoteItem.opportunity_item_id).where(
-            QuoteItem.opportunity_item_id.in_([item.id for item in items])
-        ).distinct()
-    )).scalars().all())
+    linked = await quoted_item_ids(session, [item.id for item in items])
     archived_at = datetime.now(UTC)
     for item in items:
         if item.id in linked:

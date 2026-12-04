@@ -33,6 +33,7 @@ from app.modules.payment.model import (
 from app.modules.payment.schema import (
     PaymentAction,
     PaymentAllocationUpdate,
+    PaymentConfirm,
     PaymentCreate,
     PaymentUpdate,
     PaymentVoidRequest,
@@ -538,18 +539,7 @@ async def delete_receivable(
     order = await session.get(SalesOrder, plan.order_id)
     if plan.status == "cancelled" or (order is not None and order.status == "cancelled"):
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "已取消的应收计划须保留历史，不能删除", 422)
-    paid = (
-        await session.execute(
-            select(PaymentRecord.id).where(
-                PaymentRecord.receivable_plan_id == plan_id,
-                # B05-09：驳回/作废的回款不再占用这一期；待确认与已确认仍然挡住删除
-                PaymentRecord.status.in_(("pending", "confirmed")),
-            )
-        )
-    ).first()
-    allocated = (await session.execute(select(PaymentAllocation.id).where(
-        PaymentAllocation.plan_id == plan_id).limit(1))).first()
-    if paid or allocated:
+    if await svc.has_receivable_payment_links(session, plan_id):
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "该应收节点已有回款记录或收款分配，不能删除；请先核对并调整回款分配", 422)
     order_id = plan.order_id
     before = await svc.serialize_plan(session, plan)
@@ -887,6 +877,7 @@ async def update_payment_allocations(
             )
         ).scalars().all()
         plans = {row.id: row for row in rows}
+        received_by_others = await svc.confirmed_amounts(session, plans, excluding_payment_id=record.id)
         for item in payload.allocations:
             plan = plans.get(item.plan_id)
             if plan is None:
@@ -901,6 +892,13 @@ async def update_payment_allocations(
             if plan.status == "cancelled":
                 raise AppError(
                     ErrorCode.PARAM_ERROR, f"应收节点「{plan.plan_name}」已取消，不能分配", 422
+                )
+            available = max(Decimal(0), plan.amount - received_by_others.get(plan.id, Decimal(0)))
+            if item.amount > available:
+                raise AppError(
+                    ErrorCode.PARAM_ERROR,
+                    f"「{plan.plan_name}」本笔最多可分配 ¥{available:,.2f}，余额可分到其他期或留待分配。",
+                    422,
                 )
 
     before = await svc.serialize_allocations(session, record.id)
@@ -1135,10 +1133,30 @@ async def create_payment(
     return ok(body, "回款已登记，等待财务确认（本次未带请求键，弱网重试可能产生重复回款）")
 
 
+@router.get("/payments/{payment_id}/confirm-preview")
+async def preview_payment_confirmation(
+    payment_id: int,
+    user: CurrentUser = Depends(require_permission("payment:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    record = await svc.get_visible_payment(session, user, payment_id)
+    svc.ensure_payment_pending(record)
+    order = await get_order_or_404(session, record.order_id)
+    if order.status == "cancelled":
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "订单已取消，不能再确认回款", 422)
+    outstanding, excess = await svc.payment_confirmation_amounts(session, order, record.received_amount)
+    return ok({
+        "received_amount_exact": format(record.received_amount, ".2f"),
+        "outstanding_amount_exact": format(outstanding, ".2f"),
+        "overpayment_amount_exact": format(excess, ".2f"),
+        "voucher_file_id": record.voucher_file_id,
+    })
+
+
 @router.post("/payments/{payment_id}/confirm")
 async def confirm_payment(
     payment_id: int,
-    payload: PaymentAction,
+    payload: PaymentConfirm,
     request: Request,
     user: CurrentUser = Depends(require_permission("payment:manage")),
     session: AsyncSession = Depends(get_db),
@@ -1159,7 +1177,7 @@ async def confirm_payment(
     if order is not None and order.status == "cancelled":
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "订单已取消，不能再确认回款", 422)
     # 订单/节点已取消就不该确认（C5-01）。放在这里而不是最后：被拒时**不能留下
-    # 半改的状态**。`get_visible_payment` 已按统一锁序拿到订单与节点锁，这一步与它天初 OA。
+    # 半改的状态**。`get_visible_payment` 已按统一锁序拿到订单与节点锁，这一步与它同序。
     # 没有节点（挂空）的回款不适用——那种本来就不参与节点重算。
     if record.receivable_plan_id:
         await svc.assert_plan_accepts_payment(
@@ -1170,6 +1188,26 @@ async def confirm_payment(
     # 实收日期不能在未来（第四批审查 P1）：**锁内**再查一次，拦住修复前登记的
     # 存量异常记录 —— 只在登记处加校验挡不住它们。放在改状态之前。
     svc.assert_received_date_not_future(record.received_date, action="确认回款")
+    if order is None:
+        raise AppError(ErrorCode.NOT_FOUND, "订单不存在", 404)
+    outstanding, excess = await svc.payment_confirmation_amounts(session, order, record.received_amount)
+    reason = (payload.overpayment_reason or "").strip()
+    if excess > 0:
+        if payload.overpayment_amount is None:
+            raise AppError(
+                ErrorCode.PARAM_ERROR,
+                f"本笔回款超过整单未收金额 ¥{excess:,.2f}，请核对凭证并使用「确认超额到账」。",
+                422,
+            )
+        if payload.overpayment_amount != excess:
+            raise AppError(ErrorCode.VERSION_CONFLICT, "超额金额已变化，请重新核对后确认。", 409)
+        if len(reason) < 2:
+            raise AppError(ErrorCode.PARAM_ERROR, "请填写超额到账原因（至少 2 个字）。", 422)
+        voucher = await session.get(FileRecord, record.voucher_file_id) if record.voucher_file_id else None
+        if voucher is None or not storage.absolute_path(voucher.object_key).is_file():
+            raise AppError(ErrorCode.PARAM_ERROR, "确认超额到账前请上传可用的回款凭证。", 422)
+    elif payload.overpayment_amount is not None:
+        raise AppError(ErrorCode.VERSION_CONFLICT, "本笔回款已不属于超额到账，请重新核对后确认。", 409)
     record.status = "confirmed"
     record.confirmed_by = user.id
     record.confirmed_at = datetime.now(UTC)
@@ -1238,6 +1276,12 @@ async def confirm_payment(
         business_id=record.id,
         after={
             "comment": payload.comment,
+            **({
+                "overpayment_amount": excess,
+                "outstanding_amount_before": outstanding,
+                "overpayment_reason": reason,
+                "voucher_file_id": record.voucher_file_id,
+            } if excess > 0 else {}),
             # B05-19：金额、订单、期次与本次分配，审计可独立复算
             "amount": record.received_amount,
             "order_id": record.order_id,

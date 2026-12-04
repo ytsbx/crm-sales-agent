@@ -1,6 +1,6 @@
 """跟单里程碑（领导模块⑤）：从客户最终交期倒推关键节点，用跟单检验生产端。
 
-节点清单领导已点名：签订合同 → 付定金 → 产前样发出 → 产前样确认 →
+节点清单领导已点名：签订合同 → 付定金 → 样品寄出 → 客户确认样品 →
 首批发货（分批在备注说明）→ 收款。
 
 - MILESTONE_NODES 仅提供建议参数；每张订单的提前天数经责任人确认后保存。
@@ -32,13 +32,51 @@ logger = logging.getLogger("crm.milestones")
 MILESTONE_NODES: list[tuple[str, str, int]] = [
     ("contract", "签订合同", 30),
     ("deposit", "付定金", 28),
-    ("pre_sample_sent", "产前样发出", 20),
-    ("pre_sample_confirmed", "产前样确认", 15),
+    ("pre_sample_sent", "样品寄出", 20),
+    ("pre_sample_confirmed", "客户确认样品", 15),
     ("first_shipment", "首批发货", 0),
     ("payment", "收款", -15),
 ]
 
 NODE_LABELS: dict[str, str] = {key: label for key, label, _ in MILESTONE_NODES}
+
+#: 交期基准节点必须保留：批次、建议发货日和整条倒排都靠它，不能整单取消。
+CORE_NODE_KEYS: tuple[str, ...] = ("first_shipment",)
+
+
+def effective_scope(order: SalesOrder) -> set[str]:
+    """本单适用的固定节点。
+
+    `plan_offsets` 的键就是适用范围：老订单为 NULL 时表示六个节点全适用；
+    显式保存过子集后，只有子集里的节点参与倒排、影响面和逾期提醒。
+    历史实际/跳过节点由调用方另行保留，不能因为后来取消勾选就从记录里消失。
+    """
+    configured = order.plan_offsets or {}
+    scope = {key for key in configured if key in NODE_LABELS}
+    if not scope:
+        # NULL / 空对象按历史口径处理成全选，避免老订单打开后突然一个节点都没有。
+        scope = set(NODE_LABELS)
+    scope.update(CORE_NODE_KEYS)
+    return scope
+
+
+def scope_payload(order: SalesOrder) -> list[str]:
+    """按业务顺序返回本单适用节点，供接口/审计展示。"""
+    scope = effective_scope(order)
+    return [key for key, _label, _offset in MILESTONE_NODES if key in scope]
+
+
+def clear_excluded_plans(rows: list[OrderMilestone], scope: set[str]) -> None:
+    """取消勾选的固定节点不再保留计划日，避免它继续被逾期扫描或重新勾选时带着旧日期。"""
+    for row in rows:
+        if (
+            row.node in NODE_LABELS
+            and row.node not in scope
+            and row.actual_date is None
+            and row.skipped_at is None
+        ):
+            row.planned_date = None
+            row.overdue_notified_at = None
 
 #: 动态批次节点前缀。口径（2026-10-04）：跟单节点**按批次动态生成**——
 #: 首批对应固定的「首批发货」节点；第 2 批起每批自动多一个节点，
@@ -152,6 +190,50 @@ async def ensure_initialized(
         logger.info("订单 %s 里程碑被并发初始化，复用已存在行", order_id)
 
     return await _load_rows(session, order_id)
+
+
+async def set_scope(
+    session: AsyncSession,
+    order: SalesOrder,
+    nodes: list[str],
+    *,
+    operator_id: int | None,
+) -> list[str]:
+    """保存本单适用的固定节点；已发生/已跳过的节点强制保留。
+
+    只改 `sales_orders.plan_offsets` 的键集合，不新增表：
+    - 老订单 plan_offsets 为 NULL → 全选；
+    - 保存子集后，未选节点从倒排、影响面、列表、提醒里退出；
+    - 取消选中的未发生节点清空计划日，避免它带着旧日期继续被扫描；
+    - 已发生/已跳过节点无论参数怎么传都保留，历史不能从页面上消失。
+    """
+    allowed = set(NODE_LABELS)
+    unknown = sorted(set(nodes) - allowed)
+    if unknown:
+        raise AppError(ErrorCode.PARAM_ERROR, f"不认识的跟单节点：{', '.join(unknown)}", 422)
+    chosen = set(nodes)
+    if not chosen:
+        raise AppError(ErrorCode.PARAM_ERROR, "请至少保留一个跟单节点", 422)
+    if "first_shipment" not in chosen:
+        raise AppError(ErrorCode.PARAM_ERROR, "「首批发货」是交期倒排基准，必须保留", 422)
+
+    rows = await _load_rows(session, order.id)
+    forced = {
+        row.node
+        for row in rows
+        if row.node in allowed and (row.actual_date is not None or row.skipped_at is not None)
+    }
+    scope = chosen | forced
+    current_offsets = order.plan_offsets or {}
+    defaults = {key: offset for key, _label, offset in MILESTONE_NODES}
+    order.plan_offsets = {
+        key: current_offsets.get(key, defaults[key])
+        for key, _label, _offset in MILESTONE_NODES
+        if key in scope
+    }
+    clear_excluded_plans(rows, scope)
+    await session.flush()
+    return [key for key, _label, _offset in MILESTONE_NODES if key in scope]
 
 
 async def ensure_batch_node(
@@ -486,7 +568,7 @@ async def drop_batch_node(session: AsyncSession, order_id: int, batch_no: int) -
 
 
 async def _lock_reminder_orders(session: AsyncSession, overdue_order_ids: Select) -> dict[int, SalesOrder]:
-    """提醒与取消/发货天初 OA：先订单、后节点；忙碌订单留待下轮扫描。"""
+    """提醒与取消/发货同序：先订单、后节点；忙碌订单留待下轮扫描。"""
     rows = (await session.execute(
         select(SalesOrder).where(
             SalesOrder.id.in_(overdue_order_ids), SalesOrder.status != "cancelled"
@@ -542,6 +624,9 @@ async def notify_overdue_milestones(session: AsyncSession) -> int:
     for row in rows:
         order = orders.get(row.order_id)
         if order is None or row.planned_date is None:
+            continue
+        # 未勾选的固定节点已经退出本单跟单范围，不能因为库里还留着旧计划日就继续催。
+        if row.node in NODE_LABELS and row.node not in effective_scope(order):
             continue
         days = (today - row.planned_date).days
         label = node_label(row.node)

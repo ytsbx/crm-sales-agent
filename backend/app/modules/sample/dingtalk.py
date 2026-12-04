@@ -150,7 +150,7 @@ class Draft(BaseModel):
     mode: Literal['standalone','inquiry']
     source_oa_id: int | None = Field(default=None,gt=0)
     fields: dict[str,str] = Field(default_factory=dict,max_length=30)
-    #: 天初 OA「样品明细明细表」是上传附件，不再由 CRM 样品明细自动生成 Excel。
+    #: 天初「样品明细明细表」是上传附件，不再由 CRM 样品明细自动生成 Excel。
     sample_detail_file_ids: list[PositiveInt] = Field(default_factory=list, max_length=10)
     resubmit: bool = False
 
@@ -187,7 +187,7 @@ async def display_options(session, user, *, self_oa_only=False):
         else:
             options,_=await template(session,for_display=True,self_oa_only=self_oa_only)
     except AppError as error:
-        # 天初 OA 读不到也不能把整个表单清空：按天初 OA 打样的字段继续展示，
+        # 天初读不到也不能把整个表单清空：按天初打样的字段继续展示，
         # 用户可以先把资料存草稿，等 OA 恢复后再提交。
         from app.modules.user.model import User
         from app.modules.oa.inquiry import _department_name
@@ -277,9 +277,9 @@ async def detail(sample_id:int,user:CurrentUser=Depends(require_permission('samp
         _prefill[_due_field['id']] = sample.target_completion_date.isoformat()
     draft_fields = {**_prefill, **(meta.get('fields') or {})}
     if options.get('provider') == 'self_oa':
-        # 历史钉钉单存的是「外协厂」，天初 OA 模板的选项是「外协厂打样」。
-        # 直接回填旧值会让下拉显示一个模板里不存在的选项，提交时被天初 OA 拒绝；
-        # 这里按模板选项把旧值带成天初 OA 写法（不改库，用户保存样品时再落新值）。
+        # 历史钉钉单存的是「外协厂」，天初模板的选项是「外协厂打样」。
+        # 直接回填旧值会让下拉显示一个模板里不存在的选项，提交时被天初拒绝；
+        # 这里按模板选项把旧值带成天初写法（不改库，用户保存样品时再落新值）。
         _maker = next((f for f in (options.get('fields') or []) if f.get('id') == 'maker_unit'), None)
         for field_id, value in {
             'sample_type': sample.sample_type, 'product_category': sample.product_category,
@@ -346,7 +346,7 @@ async def _apply_field_columns(sample, payload, options=None):
     # 本意就是"保存草稿不碰模板/不连库"）。我第一版在那里取了模板，四个测试立刻红。
     # 所以模板由**调用方**传进来 —— 两个路由本来就已经取过它了。
     _fields = (options or {}).get('fields') or []
-    # 天初 OA 原生表单的「打样类型 / 产品大类 / 制作单位 / 积分」也要落列：
+    # 天初原生表单的「打样类型 / 产品大类 / 制作单位 / 积分」也要落列：
     # 下载/导出《打样申请单》Excel 读的是这些列，只存在草稿 metadata 里的话，
     # 保存草稿后立刻下载会看到打样类型、打样部门空着。
     if any(f.get('id') == 'sample_type' for f in _fields):

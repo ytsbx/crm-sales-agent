@@ -811,7 +811,7 @@ async def revise_sample(
     draft_fields = {}
     if parent_oa:
         await require_sample_approved(session, parent)
-        # 部分天初 OA 表单内容只保存在旧申请快照里。只带可编辑申请字段。
+        # 部分天初表单内容只保存在旧申请快照里。只带可编辑申请字段。
         parent_fields = parent_oa.get("fields") or {}
         draft_fields = {
             key: parent_fields[key] for key in (
@@ -1058,7 +1058,7 @@ async def ship_sample(
         exclude_user_id=user.id,
         event_key=f"sample:ship:{sample.id}",
     )
-    # 阶段自动推进（2026-12-03 A 口径）：样品真的寄出去了，商机才进「已寄样」。
+    # 阶段自动推进（2026-12-03 A 口径）：样品真的寄出去了，商机才进「样品已寄出」。
     # 不在"申请打样"时就推：打样被驳回的情况不少，一建单就标阶段会让漏斗虚高。
     await opportunity_service.advance_by_fact(
         session,

@@ -18,6 +18,7 @@ from app.core.similarity import (
     CUSTOMER_SCORE_MAX,
     PERSONAL_NAME_MAX_POINTS,
 )
+from app.modules.customer.levels import LEVEL_NAMES
 from app.modules.settings import service as svc
 from app.modules.settings.model import (
     DictionaryItem,
@@ -774,11 +775,15 @@ async def update_numbering_rule(
 
 
 def serialize_dictionary(row: DictionaryItem) -> dict:
+    label = row.label
+    if row.type == "customer_level" and row.code in LEVEL_NAMES:
+        if label in {row.code, f"{row.code}级", f"{row.code} 级", f"{row.code} 级客户", f"{row.code}级客户"}:
+            label = LEVEL_NAMES[row.code]
     return {
         "id": row.id,
         "type": row.type,
         "code": row.code,
-        "label": row.label,
+        "label": label,
         "sort_no": row.sort_no,
         "enabled": row.enabled,
         "remark": row.remark,
@@ -796,7 +801,9 @@ async def list_dictionaries(
 
     权限只要求登录：这些是下拉选项数据，业务员建单时也要读。
     """
-    stmt = select(DictionaryItem)
+    stmt = select(DictionaryItem).where(
+        (DictionaryItem.type != "customer_level") | (DictionaryItem.code != "D")
+    )
     if type:
         stmt = stmt.where(DictionaryItem.type == type)
     if enabled_only:
@@ -885,7 +892,9 @@ async def list_customer_levels(
     _: CurrentUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
 ):
-    stmt = select(DictionaryItem).where(DictionaryItem.type == CUSTOMER_LEVEL_TYPE)
+    stmt = select(DictionaryItem).where(
+        DictionaryItem.type == CUSTOMER_LEVEL_TYPE, DictionaryItem.code != "D",
+    )
     if enabled_only:
         stmt = stmt.where(DictionaryItem.enabled.is_(True))
     rows = (
