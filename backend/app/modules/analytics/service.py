@@ -211,7 +211,7 @@ async def currency_note(session: AsyncSession, user: CurrentUser) -> str | None:
 
 
 async def stale_customers(
-    session: AsyncSession, user: CurrentUser, *, page: int = 1, page_size: int = 200
+    session: AsyncSession, user: CurrentUser, *, page: int = 1, page_size: int = 200, mine: bool = False
 ) -> dict:
     """**待跟进客户清单**（审查指出：工作台报了数却看不到是哪几个）。
 
@@ -231,11 +231,11 @@ async def stale_customers(
     now = datetime.now(UTC)
     stale_date = now - timedelta(days=days)
 
-    stmt = select(Customer).where(
+    stmt = customer_service.build_list_stmt(follower_id=user.id if mine else None).where(
         Customer.deleted_at.is_(None),
         Customer.pool_status == "private",
         _customer_stale_clause(stale_date),
-    ).order_by(Customer.last_followup_at.asc().nullsfirst(), Customer.id)
+    ).order_by(None).order_by(Customer.last_followup_at.asc().nullsfirst(), Customer.id)
     owner_ids_all = await scoped_owner_ids(session, user)
     from app.modules.customer.visibility import customer_scope_clause_from
 
@@ -1461,7 +1461,7 @@ async def customer_stats(session: AsyncSession, user: CurrentUser) -> dict:
     by_level: dict[str, int] = {}
     for customer in customers:
         source = customer.source or "未填写"
-        level = customer.level or "未分级"
+        level = "C" if customer.level == "D" else customer.level or "未分级"
         by_source[source] = by_source.get(source, 0) + 1
         by_level[level] = by_level.get(level, 0) + 1
 
@@ -2022,7 +2022,7 @@ async def pricing_stats(session: AsyncSession, user: CurrentUser) -> dict:
         if item.approval_required:
             need_approval += 1
         quoted_price = item.quoted_price
-        by_level.setdefault(level or "未分级", []).append(quoted_price)
+        by_level.setdefault("C" if level == "D" else level or "未分级", []).append(quoted_price)
         recommended = item.recommended_price_snapshot
         if recommended and recommended > 0:
             # 折扣率是比率（Q3）：Decimal 计算、float 输出

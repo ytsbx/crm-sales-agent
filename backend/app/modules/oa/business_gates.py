@@ -13,7 +13,7 @@ async def require_latest_approved(session, *, kind, business_id, version=None, r
     row = (await session.execute(query.order_by(OaInstance.submit_round.desc(), OaInstance.id.desc()).limit(1))).scalars().first()
     label = {'inquiry': '定制询价', 'sample': '打样', 'contract': '合同'}[kind]
     if row and release_stage:
-        # 实测结论（2026-11-25）：现行天初 OA 模板是单节点/两节点流程，不产出
+        # 实测结论（2026-11-25）：现行天初模板是单节点/两节点流程，不产出
         # business_stages 摘要（无 sample_review 节点、"是否通过+报价方案"字段），
         # OA 侧代码固定。整单 approved 就是该阶段真实走完 → 无阶段摘要时按整单判断。
         stages = (row.result or {}).get('business_stages')

@@ -96,7 +96,7 @@ async def submission_form(session, actor, doc):
     from app.modules.oa.inquiry import _department_name
     user = await session.get(User, actor.id)
     template = await active_template(user)
-    # 归属部门以天初 OA 为准：天初 OA 里每位申请人都有完整部门，CRM 的部门表可能没有对应项。
+    # 归属部门以天初为准：天初里每位申请人都有完整部门，CRM 的部门表可能没有对应项。
     identity = template.get('applicant') or {}
     department = identity.get('department_name') or await _department_name(session, user)
     filled = doc.filled_data or {}

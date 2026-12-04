@@ -251,7 +251,7 @@ async def start_sample_approval(
 
     native = settings.oa_sample_template_code.strip() == SOURCE_CODE
     native_options = await native_form(user) if native else None
-    # 归属部门以天初 OA 申请人资料为准：天初 OA 里每位申请人都有完整部门，
+    # 归属部门以天初申请人资料为准：天初里每位申请人都有完整部门，
     # CRM 的部门表可能没有对应项，不能因此挡住提交。
     prefill = (native_options or {}).get("prefill") or {}
     applicant_name = prefill.get("applicant_name") or user.name

@@ -1463,7 +1463,7 @@ async def ensure_dingtalk_department(
         select(Department).where(
             Department.name == name,
             Department.status == "active",
-            # 已经映射到**另一个**天初 OA 部门的同名部门不能拿来复用，
+            # 已经映射到**另一个**天初部门的同名部门不能拿来复用，
             # 否则两个「财务部」会互相抢同一个 dingtalk_department_id。
             or_(Department.dingtalk_department_id.is_(None),
                 Department.dingtalk_department_id == str(dept_id)),
@@ -1477,7 +1477,7 @@ async def ensure_dingtalk_department(
             await session.flush()
             return chosen, False
 
-    # 父部门只有在 CRM 里已经有天初 OA 编号映射时才挂上；否则建成顶级，
+    # 父部门只有在 CRM 里已经有天初编号映射时才挂上；否则建成顶级，
     # 避免为了一个用户把整条上级链都导入。
     parent_dt = dt.get("parent_id") or ""
     parent = None

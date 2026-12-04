@@ -31,6 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.timebase import today_business
 from app.core.trade_mode import reject_foreign_currency
 from app.modules.approval.model import ApprovalRule
+from app.modules.customer.levels import level_label
 from app.modules.payment.model import ReceivablePlan
 from app.modules.payment import service as payment_service
 from app.modules.quote.model import Quote, QuoteItem, QuoteVersion
@@ -52,7 +53,7 @@ CONTEXT_FIELDS = [
      "ops": ["gte", "gt", "lte", "lt"], "cost_sensitive": True,
      "hint": "所有明细里最差一行的毛利率"},
     {"field": "customer_level", "label": "客户等级", "value_type": "string", "unit": "",
-     "ops": ["in", "eq"], "hint": "客户档案上的等级（A/B/C/D）"},
+     "ops": ["in", "eq"], "hint": "按客户档案中的核心、重要、一般评级"},
     {"field": "customer_has_overdue", "label": "客户有逾期应收", "value_type": "bool", "unit": "",
      "ops": ["eq"], "hint": "该客户名下存在逾期状态的应收计划"},
     {"field": "concession_amount", "label": "较上一版让价金额", "value_type": "number", "unit": "元",
@@ -187,7 +188,9 @@ def describe_conditions(conditions: list[dict]) -> str:
         label = (meta or {}).get("label", field)
         unit = (meta or {}).get("unit", "")
         expected = cond.get("value")
-        if isinstance(expected, list):
+        if field == "customer_level":
+            expected_text = _customer_level_text(expected)
+        elif isinstance(expected, list):
             expected_text = "、".join(str(x) for x in expected)
         elif isinstance(expected, bool):
             expected_text = "是" if expected else "否"
@@ -293,20 +296,27 @@ def conditions_overlap(left: list[dict], right: list[dict]) -> bool:
     return True
 
 
+def _customer_level_text(value) -> str:
+    if isinstance(value, list):
+        return "、".join(_customer_level_text(item) for item in value)
+    return "一般（旧规则）" if value == "D" else level_label(value)
+
+
 def _cond_detail_pretty(detail: list[dict]) -> list[dict]:
     """给前端/留痕用的可读版本：≥ 25%、≤ 100000 元 这种。"""
     pretty = []
     for d in detail:
         meta = next((f for f in CONTEXT_FIELDS if f["field"] == d["field"]), None)
         unit = (meta or {}).get("unit", "")
+        format_value = _customer_level_text if d["field"] == "customer_level" else _fmt
         pretty.append({
             **d,
-            "value_label": f"{OPS_LABEL.get(d['op'], d['op'])} {_fmt(d['value'])}{unit}",
+            "value_label": f"{OPS_LABEL.get(d['op'], d['op'])} {format_value(d['value'])}{unit}",
             "actual_label": (
                 f"{_fmt_margin_exact(d['actual'])}{unit}"
                 if d["field"] in ("gross_margin", "min_item_margin")
                 and isinstance(d["actual"], Decimal)
-                else (f"{_fmt(d['actual'])}{unit}" if d["actual"] is not None else "无数据")
+                else (f"{format_value(d['actual'])}{unit}" if d["actual"] is not None else "无数据")
             ),
         })
     return pretty

@@ -34,7 +34,7 @@ OA_FIELDS = [
 
 
 NATIVE_INQUIRY_CODE = "key-account-product-inquiry"
-#: 天初 OA《产品询价申请》销售段的字段与顺序。线上模板读不到时（OA 未启动、账号没映射、
+#: 天初《产品询价申请》销售段的字段与顺序。线上模板读不到时（OA 未启动、账号没映射、
 #: 模板暂时不可用），CRM 新建/编辑表单也照这一组展示，不能退回只剩 7 个 CRM 字段。
 SALES_TEMPLATE_FIELDS = [
     {"id": "instructions", "label": "特别注意", "type": "description",

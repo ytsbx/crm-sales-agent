@@ -689,7 +689,14 @@ async def build_sample_request_doc(
 
 
 async def build_order_sheet_doc(session: AsyncSession, order_id: int) -> dict:
-    """组装下单文件的快照（含来源报价与差异）。只读，不落库。"""
+    """组装下单文件的快照（含来源报价与差异）。只读，不落库。
+
+    订单明细在正常业务里没有编辑入口，转单后应当与来源快照一致。
+    因此这里把两类情况分开：
+    1. 没有来源快照的手工单/历史单：无从比较，直接跳过，不能把整单明细误报成“新增”；
+    2. 有来源快照但对不上：只可能是数据修复/迁移遗留，归入 ``data_issues``，
+       不写进对客 PDF 的“与来源单据的差异”。
+    """
     from app.modules.customer.model import Customer
     from app.modules.order.model import SalesOrder, SalesOrderItem
     from app.modules.quote.model import Quote, QuoteItem, QuoteVersion
@@ -754,6 +761,37 @@ async def build_order_sheet_doc(session: AsyncSession, order_id: int) -> dict:
     exact_current = [row for row in current if row["quote_item_id"]]
     legacy_current = [row for row in current if not row["quote_item_id"]]
     differences = _diff_lines(exact_current, exact_sources, "quote_item_id") + _diff_lines(legacy_current, quote_items, ("sku_id", "inquiry_id"))
+    # 差异比较只按字段比，快照里的来源明细/产品编号被覆盖后就看不出身份错位。
+    # 这里补一层身份核对：来源快照和当前订单行指向不同明细/产品时，同样属于
+    # 后台修数据或迁移遗留，不能当成正常业务差异。
+    identity_issues = []
+    for order_item in items:
+        snapshot = order_item.source_snapshot or {}
+        if not snapshot:
+            continue
+        for label, source_key, current_value in (
+            ("来源明细编号", "quote_item_id", order_item.quote_item_id),
+            ("来源产品编号", "sku_id", order_item.sku_id),
+            ("来源需求编号", "inquiry_id", order_item.inquiry_id),
+        ):
+            source_value = snapshot.get(source_key)
+            if source_value is not None and current_value is not None and source_value != current_value:
+                identity_issues.append({
+                    "item": order_item.sku_snapshot or "（未命名）",
+                    "field": label,
+                    "before": source_value,
+                    "after": current_value,
+                })
+    # 手工单、历史导入单没有来源快照，不是“明细全部新增”，只是没有比较基准。
+    # 有快照却对不上，则说明订单明细被后台修复/迁移改过；这类差异只做内部
+    # 数据异常记录，不能印到给客户的 PDF 上。当前订单明细没有业务编辑入口，
+    # 所以这里不会把正常转单误判成数据异常。
+    if not any(i.source_snapshot for i in items):
+        differences = []
+        data_issues = []
+    else:
+        data_issues = identity_issues + differences
+        differences = []
     customer = await session.get(Customer, order.customer_id) if order.customer_id else None
     return {
         "customer": customer,
@@ -764,6 +802,7 @@ async def build_order_sheet_doc(session: AsyncSession, order_id: int) -> dict:
         "quote_id": order.quote_id,
         "items": current,
         "diffs": differences,
+        "data_issues": data_issues,
         "source": (
             {
                 "type": "quote",
@@ -791,7 +830,7 @@ CHARGE_TYPE_LABEL = {
     "logistics": "运费",
     "packaging": "包装费",
     "tax": "税费",
-    "discount": "折扣",
+    "discount": "优惠",
     "service": "服务费",
     "other": "其他费用",
 }
@@ -1103,13 +1142,15 @@ def _quote_doc_charge_lines(charge_rows: list) -> list[dict]:
         else:
             other_total += charge.amount or Decimal(0)
 
-    # 运费用业务员写的说明（如"宁波到苏州运费"）优先，它比一个笼统的"运费"更能对上账；
-    # 没写说明才退回类型标签。这样既有明确的一行金额，又能看出这一趟运的是哪里。
     head: list[dict] = []
     if logistics_total:
+        label = CHARGE_TYPE_LABEL["logistics"]
+        desc = (logistics_desc or "").strip()
+        if desc and desc != label:
+            label = f"{label}（{desc}）"
         head.append(
             {
-                "label": logistics_desc or CHARGE_TYPE_LABEL.get("logistics", "运费"),
+                "label": label,
                 "amount": logistics_total,
                 "is_discount": False,
             }
@@ -1278,6 +1319,9 @@ def _snapshot_for_storage(built: dict, body: str, template: BizDocTemplate) -> d
             ),
             "items": built.get("items") or [],
             "diffs": built.get("diffs") or [],
+            # 订单明细与来源快照对不上的内部异常记录：不进入对客 PDF，
+            # 但留在快照里供列表/详情/排查使用。
+            "data_issues": built.get("data_issues") or [],
             "sections": built.get("sections") or [],
             # 按报价版本冻结的币种/条款/单位/抬头（打样单与下单文件没有这一块）
             "frozen": frozen,
@@ -1553,9 +1597,6 @@ async def _archive_original(
     doc.file_sha256 = checksum
     doc.file_size = size
     doc.renderer_version = renderer_version
-    # 给路由层留的补偿线索：本请求最终 commit 失败时按它删掉这个对象。
-    # 故意不做成数据库列——它只是"本次事务还没提交"的临时记号。
-    doc._archived_object_key = object_key  # type: ignore[attr-defined]
     remember_pending_object(session, object_key)
     await session.flush()
 
@@ -1643,25 +1684,13 @@ async def _cancel_safe(coro, *, label: str, _retries: int = 2):
     return None
 
 
-async def commit_doc_generation(session: AsyncSession, doc: BizDoc) -> None:
-    """提交生成结果；**提交失败就把本次落盘的原件删掉**。
-
-    路由层原来直接 `await session.commit()`：commit 抛错（连接断、约束冲突）时
-    数据库里没有这条单据，但盘上那份原件已经在 `_archive_original` 里写下了——
-    一份没有任何记录指向的文件会一直躺着，事后既查不出来源也不敢删。
-    """
-    from app.modules.file import storage
-
+async def commit_doc_generation(session: AsyncSession) -> None:
+    """提交结果。回执丢失时核查文件登记，确认未提交后才清理。"""
     try:
         await session.commit()
     except BaseException:
-        key = getattr(doc, "_archived_object_key", None)
-        if key:
-            storage.delete_object(key)
-        # 已经精确删过这一次的对象，把登记一并清掉（免得后面再"核查"一遍）
-        take_pending_objects(session)
+        await _cancel_safe(cleanup_pending_objects(session), label="生成文件提交后核查")
         raise
-    # 提交成功 → 注销登记：这些对象已经是正式件，不许再进清理流程
     take_pending_objects(session)
 
 
@@ -1843,6 +1872,9 @@ def serialize_doc(doc: BizDoc) -> dict:
         },
         "item_count": len(snapshot.get("items") or []),
         "diff_count": len(snapshot.get("diffs") or []),
+        # 对客差异恒为 0；这里单独给出内部数据异常条数，便于列表/排查区分
+        # “客户可见差异”和“后台修数据留下的脏快照”。
+        "data_issue_count": len(snapshot.get("data_issues") or []),
         # 草稿与"哪些变量没解析"要能被列表/详情直接读到：用户得知道该改什么
         "is_draft": doc.status == "draft",
         #: 草稿的**真实原因**（2026-10-14 审查补）。快照里本来就存了它
@@ -1968,6 +2000,8 @@ async def doc_pdf_data(
         "template_version": doc.template_version,
         "items": snapshot.get("items") or [],
         "diffs": snapshot.get("diffs") or [],
+        # 仅内部详情可见；PDF 渲染只读 diffs，不读 data_issues。
+        "data_issues": snapshot.get("data_issues") or [],
         "sections": snapshot.get("sections") or [],
         "frozen": frozen,
         # 草稿标记：草稿文件必须在纸面上就写明"不是正式对外文件"

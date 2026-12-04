@@ -356,7 +356,7 @@ async def _build_payload(
     applicant = (template or {}).get("applicant") or {}
     fields: dict = {
         "applicant_name": applicant.get("name") or user.name,
-        # 归属部门以天初 OA 申请人资料为准，CRM 部门表缺项时不再把空值发过去。
+        # 归属部门以天初申请人资料为准，CRM 部门表缺项时不再把空值发过去。
         "department": applicant.get("department_name") or await _department_name(session, user),
         "contract_name": doc.title,
         # 合同编号：手动模式用经办人填的（没填用 CRM 编号）；规则模式由 OA 按规则生成，不回传编号
@@ -429,7 +429,7 @@ async def start_contract_approval(
 
     if not client.configured():
         raise AppError(ErrorCode.PARAM_ERROR, "还没配置自研 OA 对接，请联系管理员", 422)
-    # 回表读取当前账号保存的天初 OA 身份。
+    # 回表读取当前账号保存的天初身份。
     user = await session.get(User, current_user.id)
     identity = client.applicant_identity(user)
     if not identity:

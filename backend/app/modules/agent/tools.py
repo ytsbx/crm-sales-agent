@@ -65,6 +65,7 @@ TOOLS: dict[str, ToolSpec] = {}
 # 凡是给用户看的地方（界面、对话、动作卡片）一律走这张对照表。
 TOOL_LABELS: dict[str, str] = {
     "search_customers": "查客户",
+    "list_my_followup_customers": "查我的待跟进客户",
     "get_customer_overview": "看客户全貌",
     "list_opportunities": "列商机",
     "get_opportunity_detail": "看商机详情",
@@ -321,6 +322,27 @@ async def search_customers(ctx: ToolContext, keyword: str = "", mine: bool = Fal
                 "last_followup_at": c.last_followup_at.isoformat() if c.last_followup_at else None,
             }
             for c, _ in result
+        ],
+    }
+
+
+@tool(
+    "list_my_followup_customers",
+    "一次查当前用户负责的待跟进客户，按工作台规则，返回总数与首批客户。用于问我有哪些客户需要尽快跟进或太久没跟进。",
+    {"type": "object", "properties": {}},
+    "L1",
+    permissions=("customer:view",),
+)
+async def list_my_followup_customers(ctx: ToolContext) -> dict:
+    from app.modules.analytics.service import stale_customers
+
+    data = await stale_customers(ctx.session, ctx.user, page_size=10, mine=True)
+    return {
+        "days": data["days"],
+        "total": data["total"],
+        "customers": [
+            {"name": item["name"], "days_since": item["days_since"]}
+            for item in data["items"]
         ],
     }
 
