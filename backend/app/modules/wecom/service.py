@@ -644,6 +644,80 @@ async def sync_follow_relations(
     return job
 
 
+async def refresh_contact_follows(
+    session: AsyncSession, *, external_contact_id: int
+) -> dict:
+    """只刷新**一个**联系人的跟进人与备注（客户详情里的「刷新企微」）。
+
+    为什么需要（2026-12-04 主人反馈）：全量「同步跟进关系」要逐条调 5,000 多次
+    企微接口、约 80 秒，只是想看某个客户刚改的备注时等待不划算。这里对单个
+    `external_userid` 调一次 `externalcontact/get`，只 upsert 这个联系人的
+    跟进关系，口径与全量同步一致：拉到的更新、拉不到的 active 关系标 deleted。
+
+    `remark_shared` 是 CRM 自己的共享开关，`_apply_follow_snapshot` 不碰它，
+    所以飞完不会把员工勾过的「共享」清掉。
+    """
+    contact = await session.get(WeComExternalContact, external_contact_id)
+    if contact is None:
+        raise AppError(ErrorCode.NOT_FOUND, "企业微信联系人不存在", 404)
+
+    api = wecom_client.get_client()
+    follow_users = await api.get_follow_users(contact.external_userid)
+
+    existing = {
+        row.wecom_userid: row
+        for row in (
+            await session.execute(
+                select(WeComFollowRelationship).where(
+                    WeComFollowRelationship.external_contact_id == contact.id
+                )
+            )
+        ).scalars().all()
+    }
+    now = datetime.now(UTC)
+    seen: set[str] = set()
+    added = 0
+    updated = 0
+    for item in follow_users:
+        wecom_userid = str(item.get("userid") or "")
+        if not wecom_userid:
+            continue
+        seen.add(wecom_userid)
+        row = existing.get(wecom_userid)
+        if row is None:
+            row = WeComFollowRelationship(
+                external_contact_id=contact.id, wecom_userid=wecom_userid
+            )
+            session.add(row)
+            added += 1
+        else:
+            updated += 1
+        _apply_follow_snapshot(row, item, now)
+
+    # 企微侧已经没有的跟进人：关系标删除，不留“永远 active 的幽灵关系”。
+    removed = 0
+    for wecom_userid, row in existing.items():
+        if wecom_userid not in seen and row.status == "active":
+            row.status = "deleted"
+            removed += 1
+
+    auto_followers = 0
+    if contact.crm_customer_id is not None and seen:
+        auto_followers = await _auto_follow_linked_customers(
+            session, {(contact.crm_customer_id, wecom_userid) for wecom_userid in seen}
+        )
+
+    await session.commit()
+    return {
+        "external_contact_id": contact.id,
+        "followers": sorted(seen),
+        "added": added,
+        "updated": updated,
+        "removed": removed,
+        "auto_followers": auto_followers,
+    }
+
+
 _RELATION_REMOVALS = {"del_external_contact", "del_follow_user"}
 _CONTACT_CHANGES = {"add_external_contact", "edit_external_contact"} | _RELATION_REMOVALS
 

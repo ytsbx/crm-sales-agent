@@ -173,10 +173,13 @@ def build_list_stmt(
     follower_id: int | None = None,
     activity: str | None = None,
     stale_before: datetime | None = None,
+    *,
+    prioritize_exact_name: bool = False,
 ) -> Select:
     stmt = select(Customer)
     if keyword:
-        like = f"%{keyword.strip()}%"
+        search_term = keyword.strip()
+        like = f"%{search_term}%"
         stmt = stmt.where(
             or_(
                 Customer.name.ilike(like),
@@ -186,8 +189,11 @@ def build_list_stmt(
                 Customer.address.ilike(like),
             )
         )
+        if prioritize_exact_name and search_term:
+            exact_name = func.lower(func.trim(Customer.name)) == search_term.lower()
+            stmt = stmt.order_by(case((exact_name, 0), else_=1))
     if level:
-        stmt = stmt.where(level_filter(Customer.level, level))
+        stmt = stmt.where(level_filter(Customer.level, ["C", "D"] if level == "C" else level))
     if status:
         stmt = stmt.where(Customer.status == status)
     if source:
@@ -398,7 +404,7 @@ async def customer_overview(
         order_total = await count_of(order_base)
         # 金额**按币种分组**（第九批 §9.9）：100 CNY + 100 USD 直接相加没有意义，
         # 而"统一折算规则"还没拍板，代码不该替业务选一个汇率。
-        order_sub = order_base.order_by(None).subquery()
+        order_sub = order_base.where(SalesOrder.status != "cancelled").order_by(None).subquery()
         amount_rows = (
             await session.execute(
                 select(order_sub.c.currency, func.sum(order_sub.c.total_amount))
@@ -656,6 +662,7 @@ async def serialize_contacts_masked(
         session, user, {contact.customer_id for contact in contacts}
     )
     remarks = await visible_wecom_remarks(session, user, contacts)
+    bound = await wecom_bound_contact_ids(session, contacts)
     out: list[dict] = []
     for contact in contacts:
         payload = serialize_contact(contact)
@@ -663,11 +670,40 @@ async def serialize_contacts_masked(
             contact.customer_id is None or int(contact.customer_id) not in allowed
         ):
             payload = mask_contact_fields(payload)
-        # 企微备注按“本人可见、共享才可见”单独挂，和联系人主档 remark 无关：
+        # 企微备注按“本人可见、共享才可见”单独挂，和联系人主档的 remark 无关：
         # 姓名仍是企微昵称，备注只在有权限时展示（2026-12-03 主人确认）。
         payload["wecom_remarks"] = remarks.get(contact.id, [])
+        # 有没有绑定企微联系人：前端据此决定要不要给「刷新企微」入口
+        # （没绑定的联系人再刷新也没有可拉的东西）。
+        payload["wecom_bound"] = contact.id in bound
         out.append(payload)
     return out
+
+
+async def wecom_bound_contact_ids(
+    session: AsyncSession, contacts: list[Contact]
+) -> set[int]:
+    """这批联系人里，哪些已经和企微外部联系人绑上了。
+
+    只回 id 集合，不带任何企微资料：前端只需要一个布尔值来决定要不要显示
+    「刷新企微」按钮，没必要为此把外部联系人的字段也下发。
+    """
+    from app.modules.wecom.model import WeComExternalContact
+
+    contact_ids = [contact.id for contact in contacts if contact.id]
+    if not contact_ids:
+        return set()
+    return {
+        contact_id
+        for contact_id in (
+            await session.execute(
+                select(WeComExternalContact.crm_contact_id).where(
+                    WeComExternalContact.crm_contact_id.in_(contact_ids)
+                )
+            )
+        ).scalars().all()
+        if contact_id is not None
+    }
 
 
 async def visible_wecom_remarks(
@@ -677,13 +713,9 @@ async def visible_wecom_remarks(
 
     规则：备注是员工私产。只有备注人自己、或员工勾了「共享」之后，
     同一客户的跟进人才看得到。管理员不例外——没有共享就只回状态，
-    不回文字（2026-12-03 主人确认的口径）。
+    不回文字（见 2026-12-03 主人确认的口径）。
     """
-    from app.modules.wecom.model import (
-        WeComExternalContact,
-        WeComFollowRelationship,
-        WeComUser,
-    )
+    from app.modules.wecom.model import WeComExternalContact, WeComFollowRelationship
 
     contact_ids = [contact.id for contact in contacts if contact.id]
     if not contact_ids:
@@ -721,6 +753,8 @@ async def visible_wecom_remarks(
             )
         ).all()
     }
+    from app.modules.wecom.model import WeComUser
+
     directory = {
         wecom_userid: name
         for wecom_userid, name in (

@@ -161,6 +161,8 @@ export interface Contact {
    * 对方在 CRM 里勾了「共享」才返回。姓名仍是企微昵称，备注不参与改名。
    */
   wecom_remarks?: ContactWecomRemark[]
+  /** 这个联系人是否已绑定企微外部联系人：没绑定时不给「刷新企微」入口 */
+  wecom_bound?: boolean
 }
 
 export interface ContactWecomRemark {

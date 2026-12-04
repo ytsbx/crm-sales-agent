@@ -8,7 +8,9 @@
 
 `GET /contacts/{id}/wecom` 是"这个 CRM 联系人对应哪个企微外部联系人"。
 绑定关系存在 `wecom_external_contacts.crm_contact_id` 上，
-是企微同步模块写入的；这里只读，不产生任何同步副作用。
+是企微同步模块写入的；读接口不产生任何同步副作用。
+唯一的写路径是 `POST /contacts/{id}/wecom/refresh`：只按需刷新这一条联系人的
+跟进人与备注，不跑全量同步（2026-12-04）。
 """
 
 from fastapi import APIRouter, Depends, Query
@@ -273,3 +275,43 @@ async def set_wecom_remark_sharing(
     relation.remark_shared = shared
     await session.commit()
     return ok({"contact_id": contact_id, "shared": shared})
+
+
+@router.post("/contacts/{contact_id}/wecom/refresh")
+async def refresh_contact_wecom(
+    contact_id: int,
+    user: CurrentUser = Depends(require_permission("customer:update")),
+    session: AsyncSession = Depends(get_db),
+):
+    """只刷新**这一个**联系人的企微跟进人与备注，不用跑全量同步。
+
+    为什么单独开一个（2026-12-04 主人反馈）：全量「同步跟进关系」要逐条调
+    5,000 多次企微接口，只为了看某个客户刚改的备注，等 80 秒不划算。
+    这里对这条联系人的 `external_userid` 调一次 `externalcontact/get`。
+    """
+    from app.modules.wecom import service as wecom_svc
+    from app.modules.wecom import client as wecom_client
+    from app.modules.wecom.model import WeComExternalContact
+
+    await svc.get_visible_contact(session, user, contact_id)
+    external = (
+        await session.execute(
+            select(WeComExternalContact)
+            .where(WeComExternalContact.crm_contact_id == contact_id)
+            .order_by(WeComExternalContact.id.desc())
+        )
+    ).scalars().first()
+    if external is None:
+        raise AppError(ErrorCode.NOT_FOUND, "这个联系人还没有绑定企业微信", 404)
+
+    try:
+        result = await wecom_svc.refresh_contact_follows(
+            session, external_contact_id=external.id
+        )
+    except Exception as error:  # 企微侧失败要原样告诉用户，不能假装刷新成功
+        raise AppError(
+            ErrorCode.WECOM_SYNC_FAILED,
+            f"企微拉取失败：{wecom_client.safe_error_text(error)[:100]}",
+            502,
+        )
+    return ok(result)
