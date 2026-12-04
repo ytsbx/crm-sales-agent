@@ -4,7 +4,7 @@ import { displayCustomerSource } from '../../shared/customer-source'
 import { Fragment, useEffect, useState, type CSSProperties } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Banner, Button, Checkbox, Dropdown, Input, Modal, Popconfirm, Select, Table, Tabs, Tag, TextArea, Toast } from '@douyinfe/semi-ui'
+import { Banner, Button, Checkbox, Dropdown, Input, Modal, Popconfirm, Select, SideSheet, Table, Tabs, Tag, TextArea, Toast } from '@douyinfe/semi-ui'
 import { IconAIEditLevel1, IconFile, IconHistogram, IconMore } from '@douyinfe/semi-icons'
 
 import {
@@ -47,7 +47,7 @@ import UserSearchSelect from '../../shared/components/UserSearchSelect'
 import { usePermissions } from '../../shared/hooks/permissions'
 import { useTabLabel } from '../../shared/hooks/useTabLabel'
 import { useAuthStore } from '../../shared/store/auth'
-import type { Contact } from '../../shared/types'
+import type { Contact, ContactWecomRemark } from '../../shared/types'
 import MaskedContact from '../../shared/components/MaskedContact'
 import { useNotePrompt } from '../../shared/components/NotePromptModal'
 import DetailHeader from '../../shared/components/DetailHeader'
@@ -158,6 +158,13 @@ export default function CustomerDetailPage() {
   const [contactForm, setContactForm] = useState<Partial<Contact>>({ name: '', is_primary: false })
   /** 正在编辑的联系人；null = 新建。标题与提交目标都按它切换。 */
   const [contactEditing, setContactEditing] = useState<Contact | null>(null)
+  /* 「查看全部」的企微备注侧栏：一个联系人可能有好几个人各填各的，
+     窄列里全平铺会变成一堵墙，所以明细放侧栏，单元格只留摘要。 */
+  const [wecomSheet, setWecomSheet] = useState<{
+    contactId: number
+    name: string
+    remarks: ContactWecomRemark[]
+  } | null>(null)
   // 新建联系人时的查重结果；null = 还没查过
   const [contactDupes, setContactDupes] = useState<ContactDuplicateMatch[] | null>(null)
   const [ratingModal, setRatingModal] = useState(false)
@@ -668,14 +675,19 @@ export default function CustomerDetailPage() {
       },
     },
     {
-      /* 这一列是两行式明细（标签+值），左对齐才好读；表头也跟着左对齐，
-         否则「企微备注」四个字居中在内容上方，看着是歪的。
-         表头不用列级 align（Semi 的全局居中 CSS 会盖掉），直接给节点。 */
+      /* 联系人表只有 264 左右，一个联系人又可能被好几个跟进人各填一份
+         备注（备注名/手机/企业/描述）。原来的做法是把所有人的字段全平铺进
+         单元格，四五个人就变成一堵灰墙。现在的分工：
+           · 单元格只放「主备注」（我的优先）两行摘要 + 人数，稳住行高；
+           · 全部明细进右侧侧栏，一张正经的小表，宽度足够排开；
+           · 侧栏和单元格都有「刷新」，刷的就是这个联系人的全部跟进人。 */
       title: <span style={{ display: 'block', width: '100%', textAlign: 'left' }}>企微备注</span>,
       dataIndex: 'wecom_remarks',
       width: 264,
       render: (_: unknown, row: Contact) => {
-        const remarks = row.wecom_remarks ?? []
+        const remarks = [...(row.wecom_remarks ?? [])].sort(
+          (a, b) => Number(b.mine) - Number(a.mine),
+        )
         // 绑定过企微的联系人才给「刷新」：没绑定的刷新也拉不到东西。
         // 用 variables 判断而不是全局 isPending，避免所有行一起变灰。
         const refreshing = refreshWecomMutation.isPending && refreshWecomMutation.variables === row.id
@@ -697,99 +709,85 @@ export default function CustomerDetailPage() {
             </span>
           )
         }
-        /* 一个客户可能有多人各填各的备注：一人一段，全部展开。
-           不做灰底卡片 —— 那会把窄列填满、看着像输入框；改用
-           「小圆点 + 备注名」做行首，字段用两字标签对齐成两列，
-           人多了只用一条细分隔线隔开，视觉上轻很多。 */
+        const primary = remarks[0]
+        const meta = [
+          primary.remark_mobile ? { label: '手机', value: primary.remark_mobile } : null,
+          primary.remark_corp_name ? { label: '企业', value: primary.remark_corp_name } : null,
+        ].filter(Boolean) as { label: string; value: string }[]
         return (
-          <div style={{ display: 'flex', flexDirection: 'column', textAlign: 'left' }}>
-            {remarks.map((item, remarkIndex) => {
-              const rows = [
-                { label: '手机', value: item.remark_mobile },
-                { label: '企业', value: item.remark_corp_name },
-                { label: '描述', value: item.description },
-              ].filter((field) => Boolean(field.value?.trim()))
-              return (
-                <div
-                  key={item.wecom_userid}
-                  style={{
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 3,
-                    minWidth: 0,
-                    padding: remarkIndex === 0 ? '0 0 6px' : '6px 0',
-                    borderTop: remarkIndex === 0 ? 'none' : '1px solid var(--crm-border)',
-                  }}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 3, textAlign: 'left', minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+              <span
+                title={primary.remark}
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  fontSize: 13,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {primary.remark || <span style={{ color: 'var(--crm-text-3)' }}>未填备注名</span>}
+              </span>
+              {primary.mine ? (
+                <Checkbox
+                  checked={primary.shared}
+                  onChange={(e) => remarkShareMutation.mutate({ contactId: row.id, shared: Boolean(e.target.checked) })}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-                    <span
-                      style={{
-                        width: 6,
-                        height: 6,
-                        borderRadius: '50%',
-                        flexShrink: 0,
-                        background: item.mine ? 'var(--crm-primary)' : '#c9ccd6',
-                      }}
-                    />
-                    <span
-                      title={item.remark}
-                      style={{
-                        flex: 1,
-                        minWidth: 0,
-                        fontSize: 13,
-                        fontWeight: 600,
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
-                      {item.remark || <span style={{ color: 'var(--crm-text-3)', fontWeight: 400 }}>未填备注名</span>}
-                    </span>
-                    {item.mine ? (
-                      <Checkbox
-                        checked={item.shared}
-                        onChange={(e) => remarkShareMutation.mutate({ contactId: row.id, shared: Boolean(e.target.checked) })}
-                      >
-                        <span style={{ fontSize: 12 }}>共享</span>
-                      </Checkbox>
-                    ) : (
-                      <Tag size="small" color="blue">{item.owner_name || '同事'} 共享</Tag>
-                    )}
-                    {remarkIndex === 0 ? refreshLink : null}
-                  </div>
-                  {rows.length > 0 && (
-                    <div
-                      style={{
-                        display: 'grid',
-                        gridTemplateColumns: '30px minmax(0, 1fr)',
-                        rowGap: 1,
-                        columnGap: 6,
-                        fontSize: 12,
-                        lineHeight: 1.5,
-                        paddingLeft: 12,
-                      }}
-                    >
-                      {rows.map((field) => (
-                        <Fragment key={field.label}>
-                          <span style={{ color: '#9aa0ae' }}>{field.label}</span>
-                          <span
-                            title={field.value ?? ''}
-                            style={{
-                              color: 'var(--crm-text-2)',
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              whiteSpace: 'nowrap',
-                            }}
-                          >
-                            {field.value}
-                          </span>
-                        </Fragment>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )
-            })}
+                  <span style={{ fontSize: 12 }}>共享</span>
+                </Checkbox>
+              ) : (
+                <Tag size="small" color="blue">{primary.owner_name || '同事'} 共享</Tag>
+              )}
+              {refreshLink}
+            </div>
+            {meta.length > 0 && (
+              <div
+                style={{
+                  fontSize: 12,
+                  color: 'var(--crm-text-2)',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+                title={meta.map((item) => `${item.label} ${item.value}`).join(' · ')}
+              >
+                {meta.map((item, index) => (
+                  <Fragment key={item.label}>
+                    {index > 0 && <span style={{ color: '#c9ccd6', margin: '0 6px' }}>·</span>}
+                    <span style={{ color: 'var(--crm-text-3)' }}>{item.label} </span>
+                    {item.value}
+                  </Fragment>
+                ))}
+              </div>
+            )}
+            {primary.description && (
+              <div
+                title={primary.description}
+                style={{
+                  fontSize: 12,
+                  color: 'var(--crm-text-3)',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {primary.description}
+              </div>
+            )}
+            {/* 不止一个人填过：这里只说人数，全部内容点开侧栏看，
+                避免把窄列撑成一堵墙（2026-12-04 主人要求的布局）。 */}
+            {remarks.length > 1 && (
+              <button
+                type="button"
+                className="crm-text-action"
+                style={{ fontSize: 12, alignSelf: 'flex-start', padding: 0 }}
+                onClick={() => setWecomSheet({ contactId: row.id, name: row.name, remarks })}
+              >
+                共 {remarks.length} 人填写，查看全部 ›
+              </button>
+            )}
           </div>
         )
       },
@@ -1841,6 +1839,112 @@ export default function CustomerDetailPage() {
           )}
         </div>
       </Modal>
+
+      {/* 企微备注明细：一个联系人可能被多位跟进人各填一份，窄单元格放不下，
+          全部挪进这个侧栏，用一张小表把「跟进人 / 备注 / 手机 / 企业 / 描述 / 共享」
+          排开；刷新一次刷这个联系人的全部跟进人。 */}
+      <SideSheet
+        visible={Boolean(wecomSheet)}
+        onCancel={() => setWecomSheet(null)}
+        title={wecomSheet ? `企微备注 · ${wecomSheet.name}` : '企微备注'}
+        width={900}
+        footer={null}
+      >
+        {wecomSheet && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+              <span style={{ color: 'var(--crm-text-3)', fontSize: 12 }}>
+                共 {wecomSheet.remarks.length} 位跟进人填写。备注按人展示，未共享的只有本人可见。
+              </span>
+              <button
+                type="button"
+                className="crm-text-action"
+                style={{ fontSize: 12, flexShrink: 0 }}
+                disabled={refreshWecomMutation.isPending}
+                onClick={() => refreshWecomMutation.mutate(wecomSheet.contactId)}
+              >
+                {refreshWecomMutation.isPending ? '刷新中…' : '刷新全部'}
+              </button>
+            </div>
+            <Table<ContactWecomRemark>
+              size="small"
+              rowKey="wecom_userid"
+              pagination={false}
+              dataSource={wecomSheet.remarks}
+              columns={[
+                {
+                  title: '跟进人',
+                  dataIndex: 'owner_name',
+                  width: 110,
+                  render: (_: unknown, item: ContactWecomRemark) => (
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      {item.owner_name || '同事'}
+                      {item.mine && <Tag size="small" color="green">我</Tag>}
+                    </span>
+                  ),
+                },
+                {
+                  title: '备注',
+                  dataIndex: 'remark',
+                  width: 200,
+                  render: (v: string) => (
+                    <span title={v} style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {v || '-'}
+                    </span>
+                  ),
+                },
+                {
+                  title: '手机',
+                  dataIndex: 'remark_mobile',
+                  width: 130,
+                  render: (v: string | null) => v || '-',
+                },
+                {
+                  title: '企业',
+                  dataIndex: 'remark_corp_name',
+                  width: 140,
+                  render: (v: string | null) => (
+                    <span style={{ whiteSpace: 'normal', wordBreak: 'break-all' }}>{v || '-'}</span>
+                  ),
+                },
+                {
+                  title: '描述',
+                  dataIndex: 'description',
+                  render: (v: string | null) => (
+                    <span style={{ whiteSpace: 'normal', wordBreak: 'break-all' }}>{v || '-'}</span>
+                  ),
+                },
+                {
+                  title: '共享',
+                  dataIndex: 'shared',
+                  width: 90,
+                  render: (_: unknown, item: ContactWecomRemark) =>
+                    item.mine ? (
+                      <Checkbox
+                        checked={item.shared}
+                        onChange={(e) => {
+                          setContactWecomRemarkShared(wecomSheet.contactId, Boolean(e.target.checked))
+                          setWecomSheet({
+                            ...wecomSheet,
+                            remarks: wecomSheet.remarks.map((row) =>
+                              row.wecom_userid === item.wecom_userid
+                                ? { ...row, shared: Boolean(e.target.checked) }
+                                : row,
+                            ),
+                          })
+                        }}
+                      >
+                        <span style={{ fontSize: 12 }}>共享</span>
+                      </Checkbox>
+                    ) : (
+                      <Tag size="small" color="blue">已共享</Tag>
+                    ),
+                },
+              ]}
+            />
+          </div>
+        )}
+      </SideSheet>
 
       <Modal
         width={520} title="客户评级" visible={ratingModal} onCancel={() => setRatingModal(false)}
