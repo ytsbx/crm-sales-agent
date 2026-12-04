@@ -20,6 +20,7 @@ from sqlalchemy import select
 
 from app.core.csvio import parse_csv_upload
 from app.core.timebase import BUSINESS_TZ, to_business
+from app.modules.customer.levels import level_label
 from app.modules.customer.model import Customer
 from app.modules.user.model import User
 
@@ -91,7 +92,7 @@ def customer_export_row(customer: Customer, follower_names: str | None) -> list:
     return [
         customer.name,
         customer.short_name or "",
-        customer.level or "",
+        level_label(customer.level) if customer.level else "",
         customer.region or "",
         customer.address or "",
         customer.source or "",

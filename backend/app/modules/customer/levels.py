@@ -2,6 +2,8 @@
 from sqlalchemy import false, func, or_
 
 UNRATED = "UNRATED"
+LEVEL_NAMES = {"A": "核心", "B": "重要", "C": "一般", "D": "一般"}
+LEVEL_INPUT = {"核心": "A", "重要": "B", "一般": "C"}
 
 
 def level_filter(column, levels):
@@ -16,7 +18,12 @@ def level_filter(column, levels):
 
 
 def level_label(level):
-    return "未分级" if not level or level == UNRATED else f"{level} 级"
+    return "未分级" if not level or level == UNRATED else LEVEL_NAMES.get(level, level)
+
+
+def import_level(value):
+    cleaned = (value or "").strip()
+    return LEVEL_INPUT.get(cleaned, cleaned) or None
 
 
 def level_code(level):

@@ -277,7 +277,7 @@ async def resolve_case(
     if decision not in DECISIONS:
         raise AppError(ErrorCode.PARAM_ERROR, f"裁定类型不合法：{decision}", 422)
 
-    # 与合并天初 OA：按编号锁客户、复查范围，然后锁撞单并重读状态。
+    # 与合并同序：按编号锁客户、复查范围，然后锁撞单并重读状态。
     locked_customers = {}
     for cid in sorted({case.customer_id, case.candidate_id}):
         locked_customers[cid] = await customer_service.get_visible_customer(

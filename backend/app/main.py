@@ -46,6 +46,7 @@ from app.modules.pricing.logistics_router import router as logistics_router
 from app.modules.pricing.router import router as pricing_router
 from app.modules.product.router import router as product_router
 from app.modules.product.io_router import router as product_io_router
+from app.modules.satisfaction.router import router as satisfaction_router
 from app.modules.public_pool.router import router as public_pool_router
 from app.modules.quote.router import router as quote_router
 from app.modules.recycle.router import router as recycle_router
@@ -140,6 +141,7 @@ app.include_router(customer_router, prefix=settings.api_prefix)
 app.include_router(product_io_router, prefix=settings.api_prefix)
 app.include_router(product_router, prefix=settings.api_prefix)
 app.include_router(public_pool_router, prefix=settings.api_prefix)
+app.include_router(satisfaction_router, prefix=settings.api_prefix)
 app.include_router(user_router, prefix=settings.api_prefix)
 # /leads/import、/leads/export、/leads/import-template 必须在 /leads/{lead_id} 之前
 app.include_router(lead_io_router, prefix=settings.api_prefix)

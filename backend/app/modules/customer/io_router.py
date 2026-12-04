@@ -16,6 +16,7 @@ from app.core.timebase import to_business
 from app.modules.contact_util import find_duplicate_customers
 from app.modules.customer import io as io_util
 from app.modules.customer import service as svc
+from app.modules.customer.levels import import_level
 from app.modules.customer.model import Customer
 from app.modules.customer.schema import CustomerExportFilter, CustomerExportPurpose
 from app.modules.settings import service as settings_service
@@ -91,7 +92,7 @@ async def import_template(
             [
                 "示例：宁波宏远包装制品有限公司",  # 客户名称
                 "宏远包装",                        # 客户简称
-                "A",                               # 客户等级
+                "核心",                            # 客户等级
                 "浙江",                            # 省份
                 "浙江省宁波市…",                   # 详细地址
                 "展会",                            # 客户来源
@@ -370,7 +371,9 @@ async def import_customers(
         # "两把尺子"栽过好几次）。它抛的文案本身就指路"去系统设置维护"，
         # 直接拿来用；只是这里要的是"进失败清单"而不是"整个请求失败"，
         # 所以 catch 下来并进 `errs`。
-        raw_level = (row.get("客户等级") or "").strip()
+        raw_level = import_level(row.get("客户等级"))
+        if raw_level == "D":
+            raw_level = "C"
         if raw_level:
             try:
                 await settings_service.ensure_dictionary_value(
@@ -443,7 +446,7 @@ async def import_customers(
                 customer = Customer(
                     name=name,
                     short_name=(row.get("客户简称") or "").strip() or None,
-                    level=(row.get("客户等级") or "").strip() or None,
+                    level=raw_level,
                     region=(row.get("省份") or "").strip() or None,
                     address=(row.get("详细地址") or "").strip() or None,
                     source=(row.get("客户来源") or "").strip() or "Excel 导入",
