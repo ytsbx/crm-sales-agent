@@ -271,8 +271,9 @@ export default function CustomerDetailPage() {
   // 只刷这一个联系人的企微备注：全量同步要 80 秒，改完一个备注不该等那么久。
   const refreshWecomMutation = useMutation({
     mutationFn: (contactId: number) => refreshContactWecom(contactId),
-    onSuccess: () => {
-      Toast.success('已刷新企微备注')
+    onSuccess: (data) => {
+      // 手机号是同步时才会补进「手机」栏的：补了就明说一句，免得以为没生效。
+      Toast.success(data?.contact_mobiles_filled ? '已刷新，手机号已补齐' : '已刷新企微备注')
       void queryClient.invalidateQueries({ queryKey: ['contacts', customerId] })
     },
     onError: (error: Error) => Toast.error(error.message),
@@ -694,30 +695,55 @@ export default function CustomerDetailPage() {
           )
         }
         return (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
             {remarks.map((item, remarkIndex) => (
-              <div
-                key={item.wecom_userid}
-                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, minWidth: 0 }}
-              >
-                <span
-                  title={item.remark}
-                  style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 118 }}
-                >
-                  {item.remark}
-                </span>
-                {item.mine ? (
-                  <Checkbox
-                    checked={item.shared}
-                    onChange={(e) => remarkShareMutation.mutate({ contactId: row.id, shared: Boolean(e.target.checked) })}
+              <div key={item.wecom_userid} style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, minWidth: 0 }}>
+                  <span
+                    title={item.remark}
+                    style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 118 }}
                   >
-                    <span style={{ fontSize: 12 }}>共享</span>
-                  </Checkbox>
-                ) : (
-                  <Tag size="small" color="blue">{item.owner_name || '同事'} 共享</Tag>
+                    {item.remark || <span style={{ color: 'var(--crm-text-3)' }}>（未填备注名）</span>}
+                  </span>
+                  {item.mine ? (
+                    <Checkbox
+                      checked={item.shared}
+                      onChange={(e) => remarkShareMutation.mutate({ contactId: row.id, shared: Boolean(e.target.checked) })}
+                    >
+                      <span style={{ fontSize: 12 }}>共享</span>
+                    </Checkbox>
+                  ) : (
+                    <Tag size="small" color="blue">{item.owner_name || '同事'} 共享</Tag>
+                  )}
+                  {/* 刷新跟着第一行备注走：单独占一行会把「共享」和链接拆成两截，看着歪 */}
+                  {remarkIndex === 0 ? refreshLink : null}
+                </div>
+                {/* 员工在企微里填的企业名 / 描述：客户详情没有单独的栏位，
+                    放在备注下面一行灰字，跟备注同一条可见性规则 */}
+                {(item.remark_corp_name || item.description) && (
+                  <div
+                    style={{
+                      fontSize: 12,
+                      color: 'var(--crm-text-3)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 1,
+                      minWidth: 0,
+                      lineHeight: 1.4,
+                    }}
+                  >
+                    {item.remark_corp_name && (
+                      <span title={item.remark_corp_name} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        企业 {item.remark_corp_name}
+                      </span>
+                    )}
+                    {item.description && (
+                      <span title={item.description} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        描述 {item.description}
+                      </span>
+                    )}
+                  </div>
                 )}
-                {/* 刷新跟着第一行备注走：单独占一行会把「共享」和链接拆成两截，看着歪 */}
-                {remarkIndex === 0 ? refreshLink : null}
               </div>
             ))}
           </div>

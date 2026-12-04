@@ -127,6 +127,12 @@ class WeComFollowRelationship(Base, IdMixin):
     remark_shared: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=text("false")
     )
+    # 员工在企微里给客户填的「备注手机号」/「备注企业」——不是客户本人实名
+    # 信息，企微只把它们挂在跟进关系（follow_user）上，external_contact 里没有。
+    # 2026-12-04 主人反馈「写了手机号企业没同步」才发现这两列从来没建过，
+    # 光靠 external_contact 同步永远拿不到。
+    remark_mobile: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    remark_corp_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
     description: Mapped[str | None] = mapped_column(String(255), nullable=True)
     state: Mapped[str | None] = mapped_column(String(128), nullable=True)
     tags_json: Mapped[list | None] = mapped_column(JSONType, nullable=True)

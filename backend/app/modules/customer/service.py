@@ -768,7 +768,18 @@ async def visible_wecom_remarks(
 
     out: dict[int, list[dict]] = {}
     for relation in relations:
-        if not (relation.remark or "").strip():
+        # 备注文字、备注手机、备注企业、描述都算「员工填的内容」：只要有一项
+        # 就不算空行（2026-12-04：主人只填了手机号和企业名，也得看到）。
+        has_content = any(
+            (value or "").strip()
+            for value in (
+                relation.remark,
+                relation.description,
+                relation.remark_mobile,
+                relation.remark_corp_name,
+            )
+        )
+        if not has_content:
             continue
         mine = bool(me_wecom) and relation.wecom_userid == me_wecom
         if not mine and not relation.remark_shared:
@@ -779,7 +790,10 @@ async def visible_wecom_remarks(
                 "wecom_userid": relation.wecom_userid,
                 "owner_name": names.get(relation.wecom_userid)
                 or directory.get(relation.wecom_userid),
-                "remark": relation.remark,
+                "remark": relation.remark or "",
+                "description": relation.description,
+                "remark_mobile": relation.remark_mobile,
+                "remark_corp_name": relation.remark_corp_name,
                 "mine": mine,
                 "shared": bool(relation.remark_shared),
             }

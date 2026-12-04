@@ -169,6 +169,12 @@ export interface ContactWecomRemark {
   wecom_userid: string
   owner_name?: string | null
   remark: string
+  /** 员工在企微填的「描述」 */
+  description?: string | null
+  /** 员工在企微填的「备注手机号」——同时会被同步补进联系人「手机」（空才补） */
+  remark_mobile?: string | null
+  /** 员工在企微填的「备注企业」 */
+  remark_corp_name?: string | null
   mine: boolean
   shared: boolean
 }

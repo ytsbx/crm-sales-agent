@@ -304,12 +304,76 @@ def _apply_follow_snapshot(row: WeComFollowRelationship, item: dict, now: dateti
     row.add_time = _to_datetime(item.get("createtime"))
     row.add_way = str(item["add_way"]) if item.get("add_way") is not None else None
     row.remark = item.get("remark")
+    # 员工在企微填的手机号/企业名只挂在跟进关系上（remark_mobiles 是数组，
+    # 企微页面只能填一个，取第一个即可）。2026-12-04 主人反馈「写了没同步」。
+    mobiles = item.get("remark_mobiles") or []
+    first_mobile = str(mobiles[0]).strip() if mobiles else ""
+    row.remark_mobile = first_mobile or None
+    corp_name = item.get("remark_corp_name")
+    row.remark_corp_name = str(corp_name).strip() if corp_name else None
     row.description = item.get("description")
     row.state = item.get("state")
     row.tags_json = item.get("tags") or None
     row.last_sync_at = now
     if row.status == "deleted":
         row.status = "active"
+
+
+async def _backfill_contact_mobiles(
+    session: AsyncSession, external_ids: set[int]
+) -> int:
+    """把企微「备注手机号」补进已绑定 CRM 联系人的「手机」栏。
+
+    为什么（2026-12-04 主人反馈）：手机号是员工在企微里手填的，只挂在跟进关系
+    （`follow_user.remark_mobiles`）上，客户未实名的 `external_contact` 里根本
+    没有手机字段 —— 于是以前无论同步多少次，客户详情「手机」永远空着。
+
+    口径：**只在 CRM 手机为空时补**，人工维护过的号码一律不覆盖；一个联系人
+    有多个跟进人、各自填了不同号码时，取库里先读到的那条（不做"谁对"的猜测）。
+    返回本轮补了多少个联系人。
+    """
+    if not external_ids:
+        return 0
+    links = (
+        await session.execute(
+            select(WeComExternalContact.id, WeComExternalContact.crm_contact_id).where(
+                WeComExternalContact.id.in_(external_ids),
+                WeComExternalContact.crm_contact_id.is_not(None),
+            )
+        )
+    ).all()
+    if not links:
+        return 0
+    relations = (
+        await session.execute(
+            select(WeComFollowRelationship).where(
+                WeComFollowRelationship.external_contact_id.in_([i for i, _ in links]),
+                WeComFollowRelationship.status == "active",
+            )
+        )
+    ).scalars().all()
+    mobile_by_external: dict[int, str] = {}
+    for relation in relations:
+        mobile = (relation.remark_mobile or "").strip()
+        if mobile:
+            mobile_by_external.setdefault(relation.external_contact_id, mobile)
+    crm_contacts = (
+        await session.execute(
+            select(Contact).where(Contact.id.in_([cid for _, cid in links]))
+        )
+    ).scalars().all()
+    contact_by_id = {contact.id: contact for contact in crm_contacts}
+    filled = 0
+    for external_id, crm_contact_id in links:
+        mobile = mobile_by_external.get(external_id)
+        contact = contact_by_id.get(crm_contact_id)
+        if not mobile or contact is None:
+            continue
+        if (contact.mobile or "").strip():
+            continue
+        contact.mobile = mobile
+        filled += 1
+    return filled
 
 
 async def sync_external_contacts(
@@ -613,6 +677,10 @@ async def sync_follow_relations(
                 stale += 1
 
     auto_followers = await _auto_follow_linked_customers(session, linked_pairs)
+    # 本轮拉到的备注手机号，补齐绑定联系人的「手机」（空才补，不覆盖人工值）。
+    mobiles_filled = await _backfill_contact_mobiles(
+        session, {contact.id for contact in contacts}
+    )
 
     # 只核对本轮拉取成功的联系人，包括确实没有跟进人的联系人。
     for key, row in existing.items():
@@ -637,6 +705,7 @@ async def sync_follow_relations(
             "missing_relations": missing_relations,
             "marked_deleted": stale,
             "auto_followers": auto_followers,
+            "contact_mobiles_filled": mobiles_filled,
         },
     )
     if 0 < fail < len(contacts):
@@ -706,6 +775,8 @@ async def refresh_contact_follows(
         auto_followers = await _auto_follow_linked_customers(
             session, {(contact.crm_customer_id, wecom_userid) for wecom_userid in seen}
         )
+    # 单条刷新同样补齐「手机」：主人现在就是靠这个按钮验证刚填的手机号。
+    mobiles_filled = await _backfill_contact_mobiles(session, {contact.id})
 
     await session.commit()
     return {
@@ -715,6 +786,7 @@ async def refresh_contact_follows(
         "updated": updated,
         "removed": removed,
         "auto_followers": auto_followers,
+        "contact_mobiles_filled": mobiles_filled,
     }
 
 

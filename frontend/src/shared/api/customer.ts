@@ -330,7 +330,14 @@ export function setContactWecomRemarkShared(contactId: number, shared: boolean) 
  * 等 80 秒不划算；这个按钮只请求这一条。
  */
 export function refreshContactWecom(contactId: number) {
-  return api.post<{ followers: string[]; added: number; updated: number; removed: number }>(
+  return api.post<{
+    followers: string[]
+    added: number
+    updated: number
+    removed: number
+    /** 本次是否把企微备注手机号补进了联系人「手机」（手机原本为空才会补） */
+    contact_mobiles_filled?: number
+  }>(
     `/contacts/${contactId}/wecom/refresh`,
     {},
   )
