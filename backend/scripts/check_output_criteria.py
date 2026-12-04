@@ -113,6 +113,11 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
         "（OA 联调已按此模板走通，见 QUALITY_PROGRESS 询价 30 单）。"
         "这是发往公司内部审批流的表单文本，不是对外出口。"
     ),
+    ("app/modules/wecom/service.py", "_backfill_contact_mobiles"): (
+        "这是写库前的**内部回填**，不是接口出口：只读取 `contact.mobile` "
+        "判断是否为空，返回的是补写条数 `int`，不会把号码发给调用方；"
+        "多个跟进人号码冲突时也不写档案，只在企微备注区按人展示。"
+    ),
 }
 
 
