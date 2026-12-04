@@ -68,3 +68,9 @@ ops/backups/
 
 # Dedicated local CRM/OA demo credentials
 /backend/.env.oa-local
+
+# 本机 agent 运行目录 / 备份 / MCP 凭据，不入库
+.codex/
+.agent-up-memory/
+backend/backups/
+.mcp.json
