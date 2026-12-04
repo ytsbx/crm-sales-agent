@@ -856,19 +856,14 @@ export default function WeComPage() {
   /** 当前弹窗要处理的联系人：组级优先，否则单条。 */
   const modalContacts = batchBindContacts ?? batchCreateContacts
 
-  /** 关联动作统一入口：组级走批量接口，单条仍走原接口。 */
-  const bindSelectedCustomer = (customerId: number) => {
-    if (modalContacts?.length) {
-      batchBindMutation.mutate({
-        contactIds: modalContacts.map((contact) => contact.id),
-        companyKey: batchCompanyKey,
-        customerId,
-      })
-    } else if (manualBindContact) {
-      bindMutation.mutate({ contactId: manualBindContact.id, customerId })
-    } else if (createContact) {
-      bindMutation.mutate({ contactId: createContact.id, customerId })
-    }
+  /** 组级关联统一走批量接口；单条关联必须留在确认回调里，见下方 JSX。 */
+  const bindBatchSelectedCustomer = (customerId: number) => {
+    if (!modalContacts?.length) return
+    batchBindMutation.mutate({
+      contactIds: modalContacts.map((contact) => contact.id),
+      companyKey: batchCompanyKey,
+      customerId,
+    })
   }
 
   const createSelected = () => {
@@ -1975,7 +1970,13 @@ export default function WeComPage() {
                     disabled={bindBusy}
                     onConfirm={() => {
                       setCreateMatches([])
-                      bindSelectedCustomer(match.id)
+                      if (modalContacts?.length) {
+                        bindBatchSelectedCustomer(match.id)
+                      } else if (manualBindContact) {
+                        bindMutation.mutate({ contactId: manualBindContact.id, customerId: match.id })
+                      } else if (createContact) {
+                        bindMutation.mutate({ contactId: createContact.id, customerId: match.id })
+                      }
                     }}
                   >
                     <Button size="small" theme="outline" loading={bindBusy}>关联这个客户</Button>
@@ -2046,7 +2047,14 @@ export default function WeComPage() {
               blockedReasons={['请选择要关联的客户。']}
               loading={bindBusy}
               onClick={() => {
-                if (bindTarget) bindSelectedCustomer(bindTarget.id)
+                if (!bindTarget) return
+                if (modalContacts?.length) {
+                  bindBatchSelectedCustomer(bindTarget.id)
+                } else if (manualBindContact) {
+                  bindMutation.mutate({ contactId: manualBindContact.id, customerId: bindTarget.id })
+                } else if (createContact) {
+                  bindMutation.mutate({ contactId: createContact.id, customerId: bindTarget.id })
+                }
               }}
             >
               确认关联
