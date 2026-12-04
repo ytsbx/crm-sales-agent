@@ -329,8 +329,8 @@ async def _backfill_contact_mobiles(
     没有手机字段 —— 于是以前无论同步多少次，客户详情「手机」永远空着。
 
     口径：**只在 CRM 手机为空时补**，人工维护过的号码一律不覆盖；一个联系人
-    有多个跟进人、各自填了不同号码时，取库里先读到的那条（不做"谁对"的猜测）。
-    返回本轮补了多少个联系人。
+    有多个跟进人、各自填了不同号码时**不写档案**（无法判断谁对，写错就会打错
+    电话），冲突号码只在企微备注区按人展示。返回本轮补了多少个联系人。
     """
     if not external_ids:
         return 0
@@ -352,11 +352,14 @@ async def _backfill_contact_mobiles(
             )
         )
     ).scalars().all()
-    mobile_by_external: dict[int, str] = {}
+    # 多个跟进人可能各填一个号：收集成集合，**只有一个不同号码时才写档案**。
+    # 不一致就宁可不写 —— 随便挑一条等于把别人的号当成客户正式号码，
+    # 打个电话过去都不对；冲突时各自填的号仍在企微备注区按人展示。
+    mobiles_by_external: dict[int, set[str]] = {}
     for relation in relations:
         mobile = (relation.remark_mobile or "").strip()
         if mobile:
-            mobile_by_external.setdefault(relation.external_contact_id, mobile)
+            mobiles_by_external.setdefault(relation.external_contact_id, set()).add(mobile)
     crm_contacts = (
         await session.execute(
             select(Contact).where(Contact.id.in_([cid for _, cid in links]))
@@ -365,13 +368,13 @@ async def _backfill_contact_mobiles(
     contact_by_id = {contact.id: contact for contact in crm_contacts}
     filled = 0
     for external_id, crm_contact_id in links:
-        mobile = mobile_by_external.get(external_id)
+        mobiles = mobiles_by_external.get(external_id) or set()
         contact = contact_by_id.get(crm_contact_id)
-        if not mobile or contact is None:
+        if len(mobiles) != 1 or contact is None:
             continue
         if (contact.mobile or "").strip():
             continue
-        contact.mobile = mobile
+        contact.mobile = next(iter(mobiles))
         filled += 1
     return filled
 

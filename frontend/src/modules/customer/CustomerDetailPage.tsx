@@ -670,7 +670,7 @@ export default function CustomerDetailPage() {
     {
       title: '企微备注',
       dataIndex: 'wecom_remarks',
-      width: 230,
+      width: 264,
       render: (_: unknown, row: Contact) => {
         const remarks = row.wecom_remarks ?? []
         // 绑定过企微的联系人才给「刷新」：没绑定的刷新也拉不到东西。
@@ -680,7 +680,7 @@ export default function CustomerDetailPage() {
           <button
             type="button"
             className="crm-text-action"
-            style={{ fontSize: 12 }}
+            style={{ fontSize: 12, flexShrink: 0 }}
             disabled={refreshing}
             onClick={() => refreshWecomMutation.mutate(row.id)}
           >
@@ -694,14 +694,37 @@ export default function CustomerDetailPage() {
             </span>
           )
         }
+        /* 一个客户可能有多个跟进人各填各的备注：一人一张小卡，全部展开，
+           谁也不忽略、也不合并成一句（口径：谁填的谁负责）。
+           刷新放在第一张卡上，一次就刷新这个联系人的全部跟进人，
+           所以不需要每张卡都摆一个按钮。 */
         return (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, textAlign: 'left' }}>
             {remarks.map((item, remarkIndex) => (
-              <div key={item.wecom_userid} style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, minWidth: 0 }}>
+              <div
+                key={item.wecom_userid}
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 3,
+                  minWidth: 0,
+                  padding: '6px 8px',
+                  background: 'var(--crm-bg)',
+                  border: '1px solid var(--crm-border)',
+                  borderRadius: 6,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
                   <span
                     title={item.remark}
-                    style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 118 }}
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      fontSize: 13,
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
                   >
                     {item.remark || <span style={{ color: 'var(--crm-text-3)' }}>（未填备注名）</span>}
                   </span>
@@ -715,34 +738,45 @@ export default function CustomerDetailPage() {
                   ) : (
                     <Tag size="small" color="blue">{item.owner_name || '同事'} 共享</Tag>
                   )}
-                  {/* 刷新跟着第一行备注走：单独占一行会把「共享」和链接拆成两截，看着歪 */}
                   {remarkIndex === 0 ? refreshLink : null}
                 </div>
-                {/* 员工在企微里填的企业名 / 描述：客户详情没有单独的栏位，
-                    放在备注下面一行灰字，跟备注同一条可见性规则 */}
-                {(item.remark_corp_name || item.description) && (
+                {/* 手机号 / 企业名：员工在企微里填的原始值，按人展示；
+                    客户详情没有单独的栏位，放这里最直观，也不覆盖主档 */}
+                {(item.remark_mobile || item.remark_corp_name) && (
                   <div
                     style={{
                       fontSize: 12,
                       color: 'var(--crm-text-3)',
                       display: 'flex',
-                      flexDirection: 'column',
-                      gap: 1,
-                      minWidth: 0,
+                      gap: 10,
+                      flexWrap: 'wrap',
                       lineHeight: 1.4,
                     }}
                   >
+                    {item.remark_mobile && (
+                      <span title={item.remark_mobile}>手机 {item.remark_mobile}</span>
+                    )}
                     {item.remark_corp_name && (
-                      <span title={item.remark_corp_name} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      <span title={item.remark_corp_name} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 150 }}>
                         企业 {item.remark_corp_name}
                       </span>
                     )}
-                    {item.description && (
-                      <span title={item.description} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        描述 {item.description}
-                      </span>
-                    )}
                   </div>
+                )}
+                {item.description && (
+                  <span
+                    title={item.description}
+                    style={{
+                      fontSize: 12,
+                      color: 'var(--crm-text-3)',
+                      lineHeight: 1.4,
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    描述 {item.description}
+                  </span>
                 )}
               </div>
             ))}
