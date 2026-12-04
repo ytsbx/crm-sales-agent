@@ -1,7 +1,6 @@
 """企微镜像 → 客户中心。先预览后确认；来源关联是重试幂等依据。"""
 from collections import Counter, defaultdict
 from datetime import UTC, datetime
-import difflib
 import hashlib
 import json
 
@@ -32,41 +31,17 @@ HOLD_SAME_NAME_PERSONAL = '已有同名个人客户，需确认是否同一人'
 HOLD_SAME_NAME_MULTIPLE = '存在多条同名客户，需人工确认'
 HOLD_SAME_NAME_UNAVAILABLE = '存在同名但不可用的客户，需人工确认'
 
-_COMPANY_SUFFIXES = (
-    '股份有限公司', '有限责任公司', '有限公司', '集团', '工厂', '工作室', '商行', '经营部',
-)
-
-
-def _company_norm(name: str) -> str:
-    """公司名归一：去空白和常见企业后缀，用于判断“疑似同一家”。"""
-    text = (name or '').replace(' ', '').replace('　', '')
-    for suffix in _COMPANY_SUFFIXES:
-        if text.endswith(suffix) and len(text) > len(suffix):
-            text = text[: -len(suffix)]
-            break
-    return text.casefold()
-
-
-def _similar_company(a: str, b: str) -> bool:
-    """模糊判断两个公司名是否可能是同一家；只用于提示，不自动合并。"""
-    na, nb = _company_norm(a), _company_norm(b)
-    if not na or not nb or (na == nb and a.strip() == b.strip()):
-        return False
-    if na == nb:
-        return True
-    if len(na) >= 3 and na in nb:
-        return True
-    if len(nb) >= 3 and nb in na:
-        return True
-    return difflib.SequenceMatcher(None, na, nb).ratio() >= 0.8
-
-
 def _name(value) -> str:
     return str(value or '').strip()
 
 
 def _key(value) -> str:
     return _name(value).casefold()
+
+
+def company_names(contact: WeComExternalContact) -> tuple[str, str]:
+    raw = contact.raw_data if isinstance(contact.raw_data, dict) else {}
+    return _name(raw.get("corp_full_name")), _name(contact.corp_name)
 
 
 async def _snapshot(session: AsyncSession, *, lock=False):
@@ -113,16 +88,38 @@ def _plan(snapshot, policy, dedup: dict | None = None):
     for c in customers:
         existing[_key(c.name)].append(c)
     linked = {c.external_userid for c in contacts}  # 包括已删除联系人，不能悄悄重建关联。
-    company_names = {}
-    company_labels: dict[str, tuple[str, list]] = {}
+    from app.modules.settings.service import DEFAULT_SETTINGS
+
+    weights = dedup or DEFAULT_SETTINGS['dedup_scoring']
+    threshold = int(weights.get('threshold', DEFAULT_SETTINGS['dedup_scoring']['threshold']))
+
+    def _name_score(left_name: str, right_name: str) -> int:
+        score, _ = similarity_score(
+            left={'name': left_name, 'customer_type': '企业'},
+            right={'name': right_name, 'customer_type': '企业'},
+            weights=weights,
+        )
+        return score if score > 0 and score >= threshold else 0
+
+    def name_candidate(left: str, right: str, left_brand: str, right_brand: str) -> bool:
+        return (
+            name_prefilter_hit(left, right)
+            or name_prefilter_hit(right, left)
+            or bool(left_brand and left_brand in right)
+            or bool(right_brand and right_brand in left)
+        )
+
+    names_by_contact = {}
+    company_labels: dict[str, tuple[str, str, str, list]] = {}
     for contact in rows:
-        raw = contact.raw_data if isinstance(contact.raw_data, dict) else {}
-        full = _name(raw.get('corp_full_name'))
-        short = _name(contact.corp_name)
-        company_names[contact.id] = (full, short)
+        full, short = company_names(contact)
+        names_by_contact[contact.id] = (full, short)
         label = full or short
         if label:
-            company_labels.setdefault(_key(label), (label, []))[1].append(contact)
+            key = _key(label)
+            if key not in company_labels:
+                company_labels[key] = (label, normalize_name_text(label), brand_prefix(label), [])
+            company_labels[key][3].append(contact)
 
     groups = {}
     held = []
@@ -130,7 +127,7 @@ def _plan(snapshot, policy, dedup: dict | None = None):
     # 是同公司的其它联系人由别人跟进」，否则共用一个原因会看起来自相矛盾。
     peer_map: dict[int, list[str]] = {}
     for r in rows:
-        full, short = company_names[r.id]
+        full, short = names_by_contact[r.id]
         personal = _name(r.name)
         reason = None
         if not personal or len(personal) > 64:
@@ -160,16 +157,24 @@ def _plan(snapshot, policy, dedup: dict | None = None):
             # 不只提示“同简称”的人：像“臣烨泰”和“臣烨泰科技”这种相似写法，
             # 也要出现在相关项里，否则人工处理时看不出可能是同一家。
             related: dict[int, str] = {}
-            for other_key, (other_label, others) in company_labels.items():
+            short_key = _key(short)
+            normalized_short = normalize_name_text(short)
+            short_brand = brand_prefix(short)
+            for other_key, (other_label, other_normalized, other_brand, others) in company_labels.items():
+                same = other_key == short_key
+                if not same and (
+                    not name_candidate(normalized_short, other_normalized, short_brand, other_brand)
+                    or not _name_score(short, other_label)
+                ):
+                    continue
                 for peer in others:
                     if peer.id == r.id:
                         continue
-                    if other_key == _key(short):
-                        related[peer.id] = f'同简称联系人：{_name(peer.name) or "未命名"}'
-                    elif _similar_company(short, other_label):
-                        related[peer.id] = (
-                            f'相似简称联系人：{_name(peer.name) or "未命名"}（{other_label}）'
-                        )
+                    peer_name = _name(peer.name) or '未命名'
+                    related[peer.id] = (
+                        f'同简称联系人：{peer_name}' if same
+                        else f'相似简称联系人：{peer_name}（{other_label}）'
+                    )
             if target is not None or related:
                 reason = HOLD_SHORT_COMPANY_MATCH
                 peers = [f'已有客户：{target.name}'] if target is not None else []
@@ -204,17 +209,7 @@ def _plan(snapshot, policy, dedup: dict | None = None):
                 group['follower_times'][crm_user_id] = add_time
         group['rows'].append((r, row_followers, row_times))
 
-    # 公司名模糊查重（2026-11-30 主人确认）：只把疑似同公司的组合标出来让人确认，
-    # 不自动合并。比对两类：已有企业客户、本批待建的其它公司组。
-    # 「疑似同公司」的口径（2026-12-03 主人确认）：**与右侧候选完全同一套**——
-    # 先按名字粗筛（全名子串 / 前 4 字），再用 similarity_score 打分，够阈值才算。
-    # 原来这里单独用 difflib 0.8 相似度扫全库，于是出现过同一屏自相矛盾：
-    # 「深圳市佰森乐网络科技」和「深圳市易佰网络科技」整串像 84%（判疑似），
-    # 但粗筛里谁也不包含谁（右侧候选为空）。同一个概念必须只有一个判定。
-    from app.modules.settings.service import DEFAULT_SETTINGS
-
-    weights = dedup or DEFAULT_SETTINGS['dedup_scoring']
-    threshold = int(weights.get('threshold', DEFAULT_SETTINGS['dedup_scoring']['threshold']))
+    # 公司名称疑似重复时，保留人工确认。
     similar: dict[int, set[str]] = {}
     new_company_groups = [
         g for g in groups.values() if g['kind'] == '企业' and g['target'] is None
@@ -224,14 +219,6 @@ def _plan(snapshot, policy, dedup: dict | None = None):
         for c in customers
         if c.deleted_at is None and c.status == 'active' and c.customer_type == '企业'
     ]
-
-    def _name_score(left_name: str, right_name: str) -> int:
-        score, _reasons = similarity_score(
-            left={'name': left_name, 'customer_type': '企业'},
-            right={'name': right_name, 'customer_type': '企业'},
-            weights=weights,
-        )
-        return score
 
     for group in new_company_groups:
         key = normalize_name_text(group['name'])
@@ -244,17 +231,19 @@ def _plan(snapshot, policy, dedup: dict | None = None):
             ):
                 continue
             score = _name_score(group['name'], candidate_name)
-            if score >= threshold:
+            if score:
                 scored.append((score, candidate_name))
         scored.sort(reverse=True)
         similar[id(group)] = {f'已有客户：{name}' for _score, name in scored[:5]}
-    for index, first in enumerate(new_company_groups):
-        for second in new_company_groups[index + 1:]:
-            first_key = normalize_name_text(first['name'])
-            second_key = normalize_name_text(second['name'])
-            if not (name_prefilter_hit(first_key, second_key) or name_prefilter_hit(second_key, first_key)):
+    pending_names = [
+        (group, normalize_name_text(group['name']), brand_prefix(group['name']))
+        for group in new_company_groups
+    ]
+    for index, (first, first_key, first_brand) in enumerate(pending_names):
+        for second, second_key, second_brand in pending_names[index + 1:]:
+            if not name_candidate(first_key, second_key, first_brand, second_brand):
                 continue
-            if _name_score(first['name'], second['name']) >= threshold:
+            if _name_score(first['name'], second['name']):
                 similar[id(first)].add(f'待确认：{second["name"]}')
                 similar[id(second)].add(f'待确认：{first["name"]}')
 

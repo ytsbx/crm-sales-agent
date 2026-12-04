@@ -14,7 +14,7 @@ from app.modules.wecom.customer_import import _plan, preview_import, execute_imp
 from app.modules.wecom import customer_import
 from app.modules.wecom.model import WeComExternalContact as External, WeComFollowRelationship as Follow, WeComSyncJob
 from app.modules.wecom.schema import CreateCustomerRequest
-from app.modules.wecom.service import create_customer_from_contact
+from app.modules.wecom.service import create_customer_from_contact, unbound_candidates
 from conftest import make_engine, SyncSessionAsAsync
 
 
@@ -414,3 +414,32 @@ def test_similar_short_names_show_each_other_as_related():
     assert held == {1: HOLD_SHORT_COMPANY_MATCH, 2: HOLD_SHORT_COMPANY_MATCH}
     assert peers[1] == ['相似简称联系人：乙（臣烨泰科技）']
     assert peers[2] == ['相似简称联系人：甲（臣烨泰）']
+
+
+@pytest.mark.parametrize("second_kind", ["short", "full"])
+def test_distinct_company_names_in_same_batch_are_importable(second_kind):
+    rows = [
+        row(1, short="深圳市佰森乐网络科技"),
+        row(2, **{second_kind: "深圳市易佰网络科技有限公司"}),
+    ]
+    result, _, held, peers = _plan(snapshot(rows), "hold")
+    assert result["new_company_customers"] == 2
+    assert held == peers == {}
+
+
+@pytest.mark.anyio
+async def test_wecom_candidates_prefer_full_name_even_without_short_name(db_session, monkeypatch):
+    from unittest.mock import AsyncMock
+    from tests.conftest import make_user
+
+    External.__table__.create(db_session.get_bind(), checkfirst=True)
+    db_session.add(External(id=1, external_userid="corp-full-only", name="联系人",
+                            raw_data={"corp_full_name": "  宏远包装有限公司  "}))
+    db_session.flush()
+    lookup = AsyncMock(return_value=[])
+    monkeypatch.setattr("app.modules.wecom.service.find_duplicate_customers", lookup)
+    session = SyncSessionAsAsync(db_session)
+    await unbound_candidates(session, 1, user=make_user(data_scope="all"))
+    lookup.assert_awaited_once_with(
+        session, company_name="宏远包装有限公司", customer_type="企业", mobile=None, owner_ids=None,
+    )
