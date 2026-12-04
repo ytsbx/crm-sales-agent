@@ -1,0 +1,818 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CRM 分角色走查手册</title>
+<style>
+  :root{
+    --sky:#0ea5e9; --sky-d:#0369a1; --sky-l:#e0f2fe; --sky-xl:#f0f9ff;
+    --ink:#0f172a; --ink-2:#334155; --ink-3:#64748b; --line:#dbeafe;
+    --ok:#059669; --ok-l:#ecfdf5; --warn:#b45309; --warn-l:#fffbeb;
+    --bad:#be123c; --bad-l:#fff1f2; --bg:#f7fbff;
+    --r:14px; --shadow:0 1px 2px rgba(15,23,42,.04),0 8px 24px rgba(2,132,199,.06);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:15px/1.75 -apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    -webkit-font-smoothing:antialiased;}
+  a{color:var(--sky-d);text-decoration:none}
+  header.top{position:sticky;top:0;z-index:20;background:rgba(255,255,255,.94);
+    backdrop-filter:saturate(180%) blur(10px);border-bottom:1px solid var(--line);}
+  .top-in{max-width:1180px;margin:0 auto;padding:13px 22px;display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+  .brand{display:flex;flex-direction:column;gap:2px}
+  .brand b{font-size:17px}
+  .brand span{font-size:12px;color:var(--ink-3)}
+  .progress{margin-left:auto;display:flex;align-items:center;gap:10px;font-size:12px;color:var(--ink-3)}
+  .bar{width:180px;height:7px;border-radius:99px;background:#e2e8f0;overflow:hidden}
+  .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#38bdf8,#0284c7);transition:width .25s}
+  .reset{border:1px solid var(--line);background:#fff;color:var(--ink-3);border-radius:99px;padding:4px 10px;font-size:12px;cursor:pointer}
+  .reset:hover{color:var(--sky-d);border-color:#bae6fd}
+  .wrap{max-width:1180px;margin:0 auto;padding:24px 22px 80px;display:grid;grid-template-columns:238px 1fr;gap:30px}
+  nav.toc{position:sticky;top:74px;align-self:start;font-size:13px;max-height:calc(100vh - 100px);overflow:auto;padding-right:4px}
+  nav.toc h4{margin:14px 0 6px;font-size:11px;letter-spacing:.14em;color:var(--ink-3);font-weight:600}
+  nav.toc a{display:block;padding:5px 10px;border-radius:8px;color:var(--ink-2);border-left:2px solid transparent}
+  nav.toc a:hover{background:#fff;border-left-color:var(--sky);color:var(--sky-d)}
+  main{min-width:0}
+  h2{font-size:22px;margin:46px 0 6px;scroll-margin-top:84px}
+  h2:first-child{margin-top:0}
+  h2 .n{color:#bae6fd;font-weight:800;margin-right:8px}
+  h3{font-size:16px;margin:26px 0 8px;scroll-margin-top:84px}
+  p{margin:8px 0;color:var(--ink-2)}
+  .lead{color:var(--ink-3);font-size:14px;margin:0 0 14px}
+  ul,ol{margin:8px 0;padding-left:20px;color:var(--ink-2)}
+  li{margin:5px 0}
+  code{background:#f1f5f9;border-radius:5px;padding:1px 5px;font-size:13px}
+  b,strong{color:var(--ink)}
+  .card{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:18px 20px;box-shadow:var(--shadow);margin:14px 0}
+  .card h3{margin-top:0}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+  .fig{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:6px 4px 2px;margin:12px 0;overflow-x:auto;box-shadow:var(--shadow)}
+  .fig svg{display:block;margin:0 auto;max-width:100%;height:auto}
+  .fig-cap{font-size:12.5px;color:var(--ink-3);padding:2px 14px 8px;margin:0}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--ink-3);padding:4px 2px 10px}
+  .legend i{display:inline-block;width:13px;height:13px;border-radius:4px;vertical-align:-2px;margin-right:5px;border:1.4px solid}
+  .state-chain{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:10px 0}
+  .st{background:#f8fafc;border:1px solid #e2e8f0;border-radius:99px;padding:4px 11px;font-size:12.5px;color:var(--ink-2)}
+  .st.on{background:var(--sky-l);border-color:#7dd3fc;color:var(--sky-d);font-weight:600}
+  .st.end{background:var(--ok-l);border-color:#a7f3d0;color:var(--ok)}
+  .arw{color:#93c5fd}
+  .ck{display:flex;gap:10px;align-items:flex-start;padding:7px 10px;border-radius:9px;cursor:pointer;color:var(--ink-2)}
+  .ck:hover{background:var(--sky-xl)}
+  .ck input{margin-top:6px;accent-color:var(--sky);width:15px;height:15px;flex:none}
+  .ck input:checked + span{color:#94a3b8;text-decoration:line-through}
+  .ck .who{display:inline-block;font-size:11.5px;color:var(--sky-d);background:var(--sky-l);border-radius:99px;padding:0 7px;margin-right:6px}
+  table{width:100%;border-collapse:collapse;margin:12px 0;font-size:13px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid #eef2f7;vertical-align:top}
+  th{font-size:11.5px;letter-spacing:.04em;color:var(--ink-3);background:#fbfdff;font-weight:600;white-space:nowrap}
+  td.y{color:var(--ok);font-weight:700;text-align:center}
+  td.n{color:#cbd5e1;text-align:center}
+  td.c{text-align:center}
+  .tableWrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:8px 0}
+  .tableWrap table{margin:4px 0}
+  .tip{border-left:3px solid #7dd3fc;background:var(--sky-xl);border-radius:0 10px 10px 0;padding:10px 14px;margin:12px 0;font-size:13.5px;color:var(--ink-2)}
+  .tip.warn{border-left-color:#fbbf24;background:var(--warn-l)}
+  .tip.bad{border-left-color:#fda4af;background:var(--bad-l)}
+  .tip.ok{border-left-color:#6ee7b7;background:var(--ok-l)}
+  .kv{display:grid;grid-template-columns:92px 1fr;gap:6px 12px;font-size:13.5px;margin:8px 0}
+  .kv dt{color:var(--ink-3)}
+  .kv dd{margin:0}
+  .pill{display:inline-block;font-size:11.5px;padding:1px 8px;border-radius:99px;background:var(--sky-l);color:var(--sky-d);margin-right:6px}
+  @media (max-width:980px){
+    .wrap{grid-template-columns:1fr;padding:16px 12px 60px}
+    nav.toc{position:static;max-height:none;border:1px solid var(--line);border-radius:12px;background:#fff;padding:8px 10px}
+    .grid2,.grid3{grid-template-columns:1fr}
+    .top-in{padding:10px 14px}
+    .bar{width:110px}
+  }
+</style><style>
+  .tbl-fit th,.tbl-fit td{padding:7px 8px;font-size:12.5px}
+  .tbl-fit th{white-space:normal;line-height:1.45}
+  .tbl-fit td:first-child,.tbl-fit th:first-child{width:34%}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="top-in">
+    <div class="brand">
+      <b>CRM 分角色走查手册</b>
+      <span>五个角色各走一遍：能点什么、点到哪被拦、拦下来该找谁</span>
+    </div>
+    <div class="progress">
+      <span id="pct">0/0 · 0%</span>
+      <span class="bar"><i id="bar"></i></span>
+      <button class="reset" id="reset">清空勾选</button>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+  <nav class="toc">
+    <h4>先把角色认全</h4>
+    <a href="#r0">0 · 五个角色是谁</a>
+    <a href="#r1">1 · 谁把单子交给谁</a>
+    <a href="#r2">2 · 权限对照表</a>
+    <h4>一个角色一段</h4>
+    <a href="#r-sales">3 · 业务员 张三</a>
+    <a href="#r-manager">4 · 销售主管 李四</a>
+    <a href="#r-finance">5 · 财务 王五</a>
+    <a href="#r-product">6 · 产品评审 赵六</a>
+    <a href="#r-admin">7 · 管理员 admin</a>
+    <h4>收尾</h4>
+    <a href="#r-wall">8 · 撞墙速查</a>
+    <a href="#r-hand">9 · 交接点速查</a>
+  </nav>
+
+  <main>
+
+    <h2 id="r0"><span class="n">0</span>五个角色是谁</h2>
+    <p class="lead">系统里就这五个角色，各自配了固定的权限条数，数据可见范围也不一样。下面这张卡是「谁、能看到多远、大概管什么」，后面每个角色再单独展开。</p>
+
+    <div class="grid3">
+      <div class="card">
+        <h3>业务员 <span class="pill">张三 / zhangsan</span></h3>
+        <div class="kv">
+          <dt>权限条数</dt><dd>25 条</dd>
+          <dt>看得见</dt><dd>只看自己名下</dd>
+          <dt>一句话</dt><dd>从线索一路推到订单、发货、登记回款，价格越线就交上去。</dd>
+        </div>
+      </div>
+      <div class="card">
+        <h3>销售主管 <span class="pill">李四 / lisi</span></h3>
+        <div class="kv">
+          <dt>权限条数</dt><dd>39 条</dd>
+          <dt>看得见</dt><dd>本部门及下级</dd>
+          <dt>一句话</dt><dd>分配线索和客户、批报价、批寄样、审退货，也管任务和价格。</dd>
+        </div>
+      </div>
+      <div class="card">
+        <h3>财务 <span class="pill">王五 / wangwu</span></h3>
+        <div class="kv">
+          <dt>权限条数</dt><dd>8 条</dd>
+          <dt>看得见</dt><dd>全部数据</dd>
+          <dt>一句话</dt><dd>管钱那一半：报价财务会签、回款确认与作废、退货退款。</dd>
+        </div>
+      </div>
+      <div class="card">
+        <h3>产品评审 <span class="pill">赵六 / zhaoliu</span></h3>
+        <div class="kv">
+          <dt>权限条数</dt><dd>7 条</dd>
+          <dt>看得见</dt><dd>只看自己</dd>
+          <dt>一句话</dt><dd>只看产品那一摊：产品资料、价格、新品洞察与内部开发需求的评审。</dd>
+        </div>
+      </div>
+      <div class="card">
+        <h3>管理员 <span class="pill">admin / admin123</span></h3>
+        <div class="kv">
+          <dt>权限条数</dt><dd>49 条</dd>
+          <dt>看得见</dt><dd>全部数据</dd>
+          <dt>一句话</dt><dd>所有开关都开，连「不能审自己」也对他豁免，专门用来做全流程验收。</dd>
+        </div>
+      </div>
+      <div class="card">
+        <h3>怎么用这本手册</h3>
+        <p style="font-size:13px;margin:0">先用业务员走一遍主链路，卡在哪就翻「撞墙速查」；再用主管、财务各走自己那一段。最后一节是交接点，看清「谁交给谁」就不会互相等。</p>
+      </div>
+    </div>
+
+    <div class="tip">
+      <b>一个容易被忽略的差别：</b>能不能打开一个页面，看的是「有没有这个模块的查看权」；能不能改一张单子，看的是「有没有这个模块的管理权」。同一个人可能看得见却改不了——比如财务能看报价，但改不了报价。
+    </div>
+
+    <h2 id="r1"><span class="n">1</span>谁把单子交给谁</h2>
+    <p class="lead">一笔生意从头到尾要换四五个角色。下面这张图把每个环节的经办角色写在框里，虚线是中途插进来的支线。</p>
+
+    <div class="legend">
+      <span><i style="background:#0ea5e9;border-color:#0284c7"></i>起点</span>
+      <span><i style="background:#fff;border-color:#93c5fd"></i>有人在做</span>
+      <span><i style="background:#fffbeb;border-color:#f59e0b"></i>要判断 / 要批</span>
+      <span><i style="background:#ecfdf5;border-color:#10b981"></i>结束态</span>
+      <span><i style="background:#f8fafc;border-color:#cbd5e1;border-style:dashed"></i>支线 / 例外</span>
+    </div>
+    <div class="fig" data-fig="handoff"></div>
+    <p class="fig-cap">主链路每个环节只有一个角色在动，跨角色只发生在「分配」「审批」「确认到账」三处；退货、寄样是插进来的支线，不动主链路。</p>
+
+    <h2 id="r2"><span class="n">2</span>同一件事，五个角色各能做什么</h2>
+    <p class="lead">这张表是全手册的底稿，后面每个角色的清单都是从这里拆出来的。打「✓」是能完整做，写「仅看」是只能看不能改，写「—」是连页面都打不开。</p>
+
+    <div class="tableWrap">
+      <table class="tbl-fit">
+        <thead><tr><th>动作</th><th class="c">业务员</th><th class="c">销售主管</th><th class="c">财务</th><th class="c">产品评审</th><th class="c">管理员</th></tr></thead>
+        <tbody>
+          <tr><td>建线索</td><td class="y">✓</td><td class="y">✓</td><td class="n">—</td><td class="n">—</td><td class="y">✓</td></tr>
+          <tr><td>分配线索 / 回收客户</td><td class="n">—</td><td class="y">✓</td><td class="n">—</td><td class="n">—</td><td class="y">✓</td></tr>
+          <tr><td>建客户、改客户</td><td class="y">✓</td><td class="y">✓</td><td class="c">仅看</td><td class="n">—</td><td class="y">✓</td></tr>
+          <tr><td>建商机、推阶段</td><td class="y">✓</td><td class="y">✓</td><td class="c">仅看</td><td class="n">—</td><td class="y">✓</td></tr>
+          <tr><td>出报价、提交审批</td><td class="y">✓</td><td class="y">✓</td><td class="c">仅看</td><td class="c">仅看</td><td class="y">✓</td></tr>
+          <tr><td>批报价</td><td class="n">—</td><td class="y">✓</td><td class="c">只做会签</td><td class="n">—</td><td class="y">✓</td></tr>
+          <tr><td>建订单、改状态</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td><td class="n">—</td><td class="y">✓</td></tr>
+          <tr><td>登记发货批次</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td><td class="n">—</td><td class="y">✓</td></tr>
+          <tr><td>登记回款</td><td class="y">✓</td><td class="y">✓</td><td class="n">—</td><td class="n">—</td><td class="y">✓</td></tr>
+          <tr><td>确认 / 驳回 / 作废回款</td><td class="n">—</td><td class="y">✓</td><td class="y">✓</td><td class="n">—</td><td class="y">✓</td></tr>
+          <tr><td>申请寄样</td><td class="y">✓</td><td class="y">✓</td><td class="n">—</td><td class="n">—</td><td class="y">✓</td></tr>
+          <tr><td>批寄样</td><td class="n">—</td><td class="y">✓</td><td class="n">—</td><td class="n">—</td><td class="y">✓</td></tr>
+          <tr><td>登记退货</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td><td class="n">—</td><td class="y">✓</td></tr>
+          <tr><td>审退货</td><td class="n">—</td><td class="y">✓</td><td class="n">—</td><td class="n">—</td><td class="y">✓</td></tr>
+          <tr><td>退款 / 抵扣</td><td class="n">—</td><td class="y">✓</td><td class="y">✓</td><td class="n">—</td><td class="y">✓</td></tr>
+          <tr><td>新品洞察 / 开发需求评审</td><td class="n">—</td><td class="y">✓</td><td class="n">—</td><td class="y">✓</td><td class="y">✓</td></tr>
+          <tr><td>系统设置、用户与角色</td><td class="n">—</td><td class="n">—</td><td class="n">—</td><td class="n">—</td><td class="y">✓</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="tip warn">
+      <b>三处最容易记错：</b>① 财务能改订单状态、能登记退货，但审不了退货；② 主管有回款的全部权限，财务不在时他能代确认；③ 产品评审能看报价，但数据范围只到自己，实际基本看不到别人的单子。
+    </div>
+
+    <!-- ================= 业务员 ================= -->
+    <h2 id="r-sales"><span class="n">3</span>业务员：从线索推到回款</h2>
+    <p class="lead">账号 zhangsan / 123456，25 条权限，数据范围只到自己。他就是那条主线上的「跑单人」，凡是越线的价格、要批的节点，都交出去。</p>
+
+    <div class="grid2">
+      <div class="card">
+        <h3>能自己做</h3>
+        <ul style="font-size:13.5px">
+          <li>建线索、把线索转成客户（自己名下）</li>
+          <li>建商机、推阶段、写跟进、建任务</li>
+          <li>出报价、加明细、加运费、提交审批、正式发送</li>
+          <li>建订单、改状态、登记发货批次</li>
+          <li>登记回款（只是登记，不算到账）</li>
+          <li>申请寄样、给自己订单登记退货</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>做不了，别硬点</h3>
+        <ul style="font-size:13.5px">
+          <li>分配线索、审批客户回收（主管的活）</li>
+          <li>批自己的报价（哪怕价格没超线，超线必然要批）</li>
+          <li>确认回款、作废回款（财务或主管）</li>
+          <li>审退货、批寄样（主管）</li>
+          <li>删别人建的客户、看别人的单据</li>
+          <li>系统设置、用户与角色、企微导入</li>
+        </ul>
+      </div>
+    </div>
+
+    <h3>他手上的价格红线</h3>
+    <p>业务员的授权底线是 <b>毛利率 15%、折扣 10%</b>。报价明细只要有一条越线，提交时就不会直接通过，而是生成一张待审批单挂到主管那里；没越线就当场通过，不用等人。</p>
+
+    <div class="fig" data-fig="quoteApproval"></div>
+    <p class="fig-cap">报价提交后的两条路：全在授权内当场通过；有越线明细才进审批。审批先到销售主管（5 万以内主管级、超过走经理级，两档都是主管这个角色），毛利压到 8% 以下还要财务会签，最后才回到「已通过」。</p>
+
+    <h3>走查清单（11 步）</h3>
+    <label class="ck"><input type="checkbox" data-k="s1"><span>建一条线索，记下编号；再试试点「分配」——应该看不到这个按钮</span></label>
+    <label class="ck"><input type="checkbox" data-k="s2"><span>把线索转成客户，确认客户的归属人是自己</span></label>
+    <label class="ck"><input type="checkbox" data-k="s3"><span>在客户下建商机，把阶段推到「需求确认」，顺手写一条跟进</span></label>
+    <label class="ck"><input type="checkbox" data-k="s4"><span>出报价：明细价格都在授权内 → 提交，应该当场变成「已通过」</span></label>
+    <label class="ck"><input type="checkbox" data-k="s5"><span>再出一张故意压到毛利 10% 的报价 → 提交后应该挂在「待审批」，自己批不了</span></label>
+    <label class="ck"><input type="checkbox" data-k="s6"><span>正式发送那张已通过的报价，回商机看阶段有没有被推到「已报价」</span></label>
+    <label class="ck"><input type="checkbox" data-k="s7"><span>从报价转订单，确认订单金额与报价一致</span></label>
+    <label class="ck"><input type="checkbox" data-k="s8"><span>建发货批次、登记发货，运费填「客户承担」或「公司承担」其中一边</span></label>
+    <label class="ck"><input type="checkbox" data-k="s9"><span>登记一笔回款 → 状态应该是「待确认」，点确认按钮应该点不动</span></label>
+    <label class="ck"><input type="checkbox" data-k="s10"><span>申请一次寄样，看申请单是不是进了「待审批」</span></label>
+    <label class="ck"><input type="checkbox" data-k="s11"><span>给自己订单登记一条退货，状态应为「待主管审核」，审不了</span></label>
+
+    <div class="tip ok">
+      <b>他这一段的验收标准：</b>主链路能一个人推到底，但凡是「批」和「确认到账」这两个动作，必须有别人接手；越线报价一定停在「待审批」而不是偷偷通过。
+    </div>
+
+    <!-- ================= 主管 ================= -->
+    <h2 id="r-manager"><span class="n">4</span>销售主管：批单子、分客户</h2>
+    <p class="lead">账号 lisi / 123456，39 条权限，看得见本部门及下级。他是这条链路上的「闸门」：线索谁跟、价格能不能放、样品寄不寄、退货退不退，都从他这里过。</p>
+
+    <div class="grid2">
+      <div class="card">
+        <h3>能自己做</h3>
+        <ul style="font-size:13.5px">
+          <li>分配线索、分配客户、审批客户回收、从公海恢复</li>
+          <li>批报价（5 万以内主管级，超过走经理级，都归他）</li>
+          <li>批寄样、审退货（含自己登记的单，会标「本人审核」）</li>
+          <li>确认 / 驳回 / 作废回款（财务不在时可代做）</li>
+          <li>改价、管产品、派订单、管任务</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>做不了，别硬点</h3>
+        <ul style="font-size:13.5px">
+          <li>财务会签（毛利压到 8% 以下的报价要财务点头）</li>
+          <li>批自己提交的报价 —— 会提示不能审自己</li>
+          <li>系统设置、用户与角色</li>
+          <li>企微联系人转移只能预览，真转移要管理员</li>
+        </ul>
+      </div>
+    </div>
+
+    <h3>他批的第一种单：退货</h3>
+    <p>退货是四方接力，主管只在第二步出现，但通过之后整条线才往下走。业务员和财务都点不动「审核」，会直接提示只有主管或管理员能审。</p>
+
+    <div class="fig" data-fig="returnFlow"></div>
+    <p class="fig-cap">退货的四个经手人：业务员登记 → 主管审核 → 业务员或主管确认收到货 → 财务退款。主管驳回会释放占用的可退数量；财务打回是退回修改、不改金额；主管通过之后到财务退款之前还能作废。</p>
+
+    <h3>他批的第二种单：寄样</h3>
+    <p>寄样审批只认主管和管理员，而且同样不能批自己申请的。定制类打样不在 CRM 里批，要走天初 OA。</p>
+
+    <div class="fig" data-fig="sampleFlow"></div>
+    <p class="fig-cap">寄样四步：申请 → 主管批 → 登记寄出 → 客户签收后登记确认。批准之后客户不要了可以终止；驳回不是终点，改完能重提。</p>
+
+    <h3>走查清单（9 步）</h3>
+    <label class="ck"><input type="checkbox" data-k="m1"><span>打开线索池，把张三刚建的那条线索分配给他，状态应从「待分配」变「已分配」</span></label>
+    <label class="ck"><input type="checkbox" data-k="m2"><span>去审批中心，批掉张三那张毛利 10% 的报价 → 单据应变成「已通过」</span></label>
+    <label class="ck"><input type="checkbox" data-k="m3"><span>自己出一张超线报价并提交，再点通过 → 应该提示不能审批自己提交的报价</span></label>
+    <label class="ck"><input type="checkbox" data-k="m4"><span>批一条张三提的寄样申请，再看样品状态有没有从「待审批」变「已批准」</span></label>
+    <label class="ck"><input type="checkbox" data-k="m5"><span>审一条退货：通过后状态应到「待确认收到退货」</span></label>
+    <label class="ck"><input type="checkbox" data-k="m6"><span>再登记一条退货并自己审 → 页面上应能看到「本人审核」的标记</span></label>
+    <label class="ck"><input type="checkbox" data-k="m7"><span>驳回一条退货，回到订单看可退数量有没有被释放</span></label>
+    <label class="ck"><input type="checkbox" data-k="m8"><span>去回款列表确认一笔「待确认」的回款（财务的活你也能做）</span></label>
+    <label class="ck"><input type="checkbox" data-k="m9"><span>打开客户回收审批，挑一个长期没跟进的客户回收进公海</span></label>
+
+    <div class="tip warn">
+      <b>别把「本人审核」当漏洞：</b>小团队只有一个主管时，自己登记自己审是被允许的，但系统会记一条「本人审核」，审计里查得到。真要避嫌，就让另一个主管或管理员批。
+    </div>
+
+    <!-- ================= 财务 ================= -->
+    <h2 id="r-finance"><span class="n">5</span>财务：只管钱那一段</h2>
+    <p class="lead">账号 wangwu / 123456，只有 8 条权限，但数据范围是全公司。她出现的时机很固定：报价要会签、回款要确认、退货要退款，其余环节她都只是「看得见」。</p>
+
+    <div class="grid2">
+      <div class="card">
+        <h3>能自己做</h3>
+        <ul style="font-size:13.5px">
+          <li>财务会签（毛利低于 8% 的报价，主管批完轮到她）</li>
+          <li>确认 / 驳回 / 作废回款，登记应收期次</li>
+          <li>退货退款、财务打回、作废</li>
+          <li>看报价、看订单、改订单状态（她确实有订单管理权）</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>做不了，别硬点</h3>
+        <ul style="font-size:13.5px">
+          <li>出报价、提交报价（只能看）</li>
+          <li>批普通审批节点 —— 会提示角色没有审批低价报价的权限</li>
+          <li>审退货（只有主管能审）</li>
+          <li>看线索、跟进、样品、产品资料（这几块她本来就不该进）</li>
+        </ul>
+      </div>
+    </div>
+
+    <h3>她真正卡住流程的地方：回款</h3>
+    <p>回款是「业务员登记、财务拍板」两段式。业务员登记完只是「待确认」，钱没算到应收上；只有财务点了确认，应收才会往下走，订单才可能满足「收齐」这个条件。</p>
+
+    <div class="fig" data-fig="paymentFlow"></div>
+    <p class="fig-cap">回款四态：登记后是待确认，财务确认才计入应收；核对不上就驳回，业务员重新登记；已确认的才能作废，而且必须填原因。</p>
+
+    <h3>走查清单（7 步）</h3>
+    <label class="ck"><input type="checkbox" data-k="f1"><span>打开回款列表，找张三登记的那笔「待确认」</span></label>
+    <label class="ck"><input type="checkbox" data-k="f2"><span>确认它 → 状态变「已确认」，回到订单看未收款金额是否减少</span></label>
+    <label class="ck"><input type="checkbox" data-k="f3"><span>再登记一笔金额对不上的回款，驳回它，看状态变「已驳回」</span></label>
+    <label class="ck"><input type="checkbox" data-k="f4"><span>把已确认的那笔作废，必须填原因，作废后订单未收款应回涨</span></label>
+    <label class="ck"><input type="checkbox" data-k="f5"><span>去审批中心找一张毛利低于 8% 的报价，做财务会签</span></label>
+    <label class="ck"><input type="checkbox" data-k="f6"><span>点一张普通报价的通过 → 应提示角色没有审批权限，只能会签</span></label>
+    <label class="ck"><input type="checkbox" data-k="f7"><span>对一条「待财务退款」的退货做退款，状态应到「已退款」并可抵扣结清</span></label>
+
+    <div class="tip">
+      <b>一个坑：</b>财务能改订单状态（因为订单模块的管理权给了她），但「取消订单」「改已完成」这类动作会牵动回款和批次，别顺手点——真要做，先跟业务员对一遍。
+    </div>
+
+    <!-- ================= 产品评审 ================= -->
+    <h2 id="r-product"><span class="n">6</span>产品评审：只看产品那一摊</h2>
+    <p class="lead">账号 zhaoliu / 123456，7 条权限，数据范围只到自己。他不参与销售链路，只在「新品要不要做、内部开发需求批不批」这一层出现。</p>
+
+    <div class="fig" data-fig="productScope"></div>
+    <p class="fig-cap">产品评审的三步：拿到新品洞察或内部开发需求 → 评审（自己提的也能审）→ 通过进产品库或驳回补资料。客户的报价与订单不在他的范围内。</p>
+
+    <div class="grid2">
+      <div class="card">
+        <h3>能自己做</h3>
+        <ul style="font-size:13.5px">
+          <li>看产品资料、维护产品与价格</li>
+          <li>审新品洞察、审内部开发需求（含自己提的）</li>
+          <li>看报价（范围只到自己，别人的看不到）</li>
+          <li>用 AI 助手、管文件</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>做不了，别硬点</h3>
+        <ul style="font-size:13.5px">
+          <li>看客户、线索、跟进、商机、订单、回款、样品</li>
+          <li>审报价、审退货、批寄样</li>
+          <li>分配线索、回收客户</li>
+        </ul>
+      </div>
+    </div>
+
+    <h3>走查清单（6 步）</h3>
+    <label class="ck"><input type="checkbox" data-k="p1"><span>打开产品列表，能看到全部产品与价格</span></label>
+    <label class="ck"><input type="checkbox" data-k="p2"><span>找一条新品洞察，做评审通过，看它有没有进产品库</span></label>
+    <label class="ck"><input type="checkbox" data-k="p3"><span>自己提一条内部开发需求，再自己审 → 应该允许（评审岗例外）</span></label>
+    <label class="ck"><input type="checkbox" data-k="p4"><span>驳回一条开发需求，填原因，状态应为「已驳回」</span></label>
+    <label class="ck"><input type="checkbox" data-k="p5"><span>打开报价列表 → 能看到，但只有自己经手的那几条</span></label>
+    <label class="ck"><input type="checkbox" data-k="p6"><span>打开客户列表 → 应该打不开，提示无操作权限</span></label>
+
+    <div class="tip warn">
+      <b>他看报价这件事常被误会：</b>权限上确实给了「看报价」，但数据范围只到自己，而他不经手报价，所以实际几乎看不到。想让评审看某张报价，得让他参与那张单子，而不是指望他「有权限就都能看」。
+    </div>
+
+    <!-- ================= 管理员 ================= -->
+    <h2 id="r-admin"><span class="n">7</span>管理员：全通，但有两件事替不了</h2>
+    <p class="lead">admin / admin123，49 条权限、数据全部可见。所有按钮都对他开放，连「不能审自己」这条限制都豁免——所以他是最快的验收路径，但也最容易把问题盖住。</p>
+
+    <div class="grid2">
+      <div class="card">
+        <h3>他特有的三件事</h3>
+        <ul style="font-size:13.5px">
+          <li>能批自己提交的报价（其他人都会被拦）</li>
+          <li>能在任何审批节点直接通过，不受角色限制</li>
+          <li>能改系统设置、用户、角色、企微联系人与转移</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>他也替不了</h3>
+        <ul style="font-size:13.5px">
+          <li>打样审批：不在 CRM 里，点了只会提示去天初 OA 办理</li>
+          <li>企微同步、AI 助手、天初 OA：要外部配置，没配就提示未配置</li>
+          <li>真实角色的拦截效果：他永远看不到「无操作权限」</li>
+        </ul>
+      </div>
+    </div>
+
+    <h3>走查清单（6 步）</h3>
+    <label class="ck"><input type="checkbox" data-k="a1"><span>用管理员登录，确认五条主链路都能点到底</span></label>
+    <label class="ck"><input type="checkbox" data-k="a2"><span>自己出一张超线报价、自己提交、自己批 → 应该能过（这是唯一允许的）</span></label>
+    <label class="ck"><input type="checkbox" data-k="a3"><span>改一次角色权限：把某个角色的一个权限取消，再用那个账号验一次拦截</span></label>
+    <label class="ck"><input type="checkbox" data-k="a4"><span>打开打样审批入口 → 应提示去天初 OA，而不是报错</span></label>
+    <label class="ck"><input type="checkbox" data-k="a5"><span>看左右两边模块是否都打开过，有没有 500 或白屏</span></label>
+    <label class="ck"><input type="checkbox" data-k="a6"><span>验收完把改过的角色权限改回来，再让真实角色各点一次</span></label>
+
+    <div class="tip bad">
+      <b>只用管理员走查的最大风险：</b>所有「不能」都被放行，权限配错、按钮该藏没藏、提示文案不友好，全都会被掩盖。管理员这条路用来验「功能通不通」，真实角色那条路用来验「边界对不对」，两条都要走。
+    </div>
+
+    <!-- ================= 撞墙 ================= -->
+    <h2 id="r-wall"><span class="n">8</span>撞墙速查：看到这句话该找谁</h2>
+    <p class="lead">走查时最常见的七种拦截，以及它们真正的意思。看到提示先对照这张表，不要以为系统坏了。</p>
+
+    <div class="tableWrap">
+      <table>
+        <thead><tr><th>看到的提示</th><th>真实原因</th><th>该找谁</th></tr></thead>
+        <tbody>
+          <tr><td>无操作权限</td><td>这个角色没有该模块的查看权或管理权</td><td>按第 2 节的表换人</td></tr>
+          <tr><td>你的角色没有审批低价报价的权限</td><td>点的人不是主管，或没有价格审批权</td><td>销售主管</td></tr>
+          <tr><td>不能审批自己提交的报价</td><td>审批人就是申请人（管理员除外）</td><td>另一个主管或管理员</td></tr>
+          <tr><td>该审批需要「销售主管」处理</td><td>当前节点不属于这个角色</td><td>销售主管</td></tr>
+          <tr><td>该审批已转交给「某人」处理</td><td>单子被转交，别人不能再批</td><td>被转交的那个人</td></tr>
+          <tr><td>只有主管或管理员能审核售后申请</td><td>业务员或财务点了审核</td><td>销售主管</td></tr>
+          <tr><td>打样审批统一在天初 OA 办理</td><td>打样审批本来就不在 CRM 里</td><td>去天初 OA</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h2 id="r-hand"><span class="n">9</span>交接点速查</h2>
+    <p class="lead">跨角色只发生在下面这几处。走查时如果卡住，先看是不是「该交给下一个人了」。</p>
+
+    <div class="tableWrap">
+      <table>
+        <thead><tr><th>环节</th><th>谁先做</th><th>交给谁</th><th>交出去之后什么变</th></tr></thead>
+        <tbody>
+          <tr><td>线索</td><td>业务员建</td><td>主管分配</td><td>状态从待分配变已分配，归属人出现</td></tr>
+          <tr><td>客户回收</td><td>系统按未跟进天数标记</td><td>主管审批</td><td>通过后客户进公海，原归属人失去可见</td></tr>
+          <tr><td>报价超线</td><td>业务员提交</td><td>主管批（超 5 万走经理级）</td><td>单据停在待审批，批完变已通过</td></tr>
+          <tr><td>报价毛利过低</td><td>主管批完</td><td>财务会签</td><td>毛利低于 8% 才会出现这一步</td></tr>
+          <tr><td>寄样</td><td>业务员申请</td><td>主管批</td><td>通过后样品状态变已批准，才能登记寄出</td></tr>
+          <tr><td>退货</td><td>业务员登记</td><td>主管审 → 业务员确认收货 → 财务退款</td><td>三段各改一次状态，财务退款后结清</td></tr>
+          <tr><td>回款</td><td>业务员登记</td><td>财务确认或驳回</td><td>确认后才计入应收，订单才可能算收齐</td></tr>
+          <tr><td>合同</td><td>业务员上传回签</td><td>主管作废（仅已签作废）</td><td>作废要填原因，而且是终态，不能撤回</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="tip ok">
+      <b>走完这五个角色，等于把系统验了两遍：</b>管理员那一遍证明「功能能跑通」，另外四个角色那一遍证明「边界真的存在」。两遍都过，权限这块才算配对了。
+    </div>
+
+  </main>
+</div>
+
+<script>
+(function(){
+
+  var FIGS = {
+    handoff:{ title:'一笔生意换了几个角色',
+      nodes:[
+        {id:'h0',k:'start',row:0,col:0,t:'建线索\n业务员'},
+        {id:'h1',k:'step', row:1,col:0,t:'客户\n主管分·业务员跟'},
+        {id:'h2',k:'step', row:2,col:0,t:'商机\n业务员'},
+        {id:'h3',k:'gate', row:3,col:0,t:'报价\n业务员出·主管批'},
+        {id:'h4',k:'step', row:4,col:0,t:'订单\n业务员'},
+        {id:'h5',k:'step', row:5,col:0,t:'发货\n业务员'},
+        {id:'h6',k:'step', row:6,col:0,t:'应收\n系统自动生成'},
+        {id:'h7',k:'gate', row:7,col:0,t:'回款\n业务员登记·财务确认'},
+        {id:'h8',k:'end',  row:8,col:0,t:'完成\n发齐且收齐'},
+        {id:'ha',k:'alt',  row:1,col:1,t:'回收审批\n主管'},
+        {id:'hb',k:'alt',  row:3,col:1,t:'财务会签\n财务'},
+        {id:'hc',k:'alt',  row:5,col:1,t:'退货\n业务员提·主管审'},
+        {id:'hd',k:'alt',  row:7,col:1,t:'作废\n财务'}
+      ],
+      edges:[
+        {f:'h0',t:'h1',k:'v'},{f:'h1',t:'h2',k:'v'},{f:'h2',t:'h3',k:'v'},
+        {f:'h3',t:'h4',k:'v'},{f:'h4',t:'h5',k:'v'},{f:'h5',t:'h6',k:'v'},
+        {f:'h6',t:'h7',k:'v'},{f:'h7',t:'h8',k:'v'},
+        {f:'h1',t:'ha',k:'h',dash:1},
+        {f:'h3',t:'hb',k:'h',dash:1},
+        {f:'h5',t:'hc',k:'h',dash:1},
+        {f:'h7',t:'hd',k:'h',dash:1}
+      ]
+    },
+
+    quoteApproval:{ title:'一张报价要过几个人',
+      nodes:[
+        {id:'q0',k:'start',row:0,col:0,t:'业务员提交报价'},
+        {id:'q1',k:'gate', row:1,col:0,t:'明细都在\n授权内?'},
+        {id:'q2',k:'step', row:2,col:0,t:'当场通过·免审'},
+        {id:'q3',k:'step', row:1,col:1,t:'待审批单'},
+        {id:'q4',k:'step', row:2,col:1,t:'销售主管批'},
+        {id:'q5',k:'gate', row:3,col:1,t:'毛利低于\n8%?'},
+        {id:'q6',k:'step', row:4,col:2,t:'财务会签'},
+        {id:'q7',k:'end',  row:4,col:1,t:'已通过·可转订单'},
+        {id:'q8',k:'alt',  row:2,col:2,t:'审批未通过'}
+      ],
+      edges:[
+        {f:'q0',t:'q1',k:'v'},
+        {f:'q1',t:'q2',k:'v',l:'是'},
+        {f:'q1',t:'q3',k:'h',l:'否'},
+        {f:'q3',t:'q4',k:'v',l:'主管批'},
+        {f:'q4',t:'q5',k:'v'},
+        {f:'q5',t:'q6',k:'z',l:'是'},
+        {f:'q5',t:'q7',k:'v',l:'否'},
+        {f:'q6',t:'q7',k:'h',l:'会签通过'},
+        {f:'q4',t:'q8',k:'h',l:'驳回',dash:1}
+      ]
+    },
+
+    returnFlow:{ title:'退货是四方接力',
+      nodes:[
+        {id:'n0',k:'start',row:0,col:0,t:'业务员登记退货'},
+        {id:'nb',k:'alt',  row:0,col:1,t:'未收货前可取消'},
+        {id:'n1',k:'step', row:1,col:0,t:'主管审核'},
+        {id:'na',k:'alt',  row:1,col:1,t:'主管驳回'},
+        {id:'n2',k:'step', row:2,col:0,t:'确认收到退货\n业务员或主管'},
+        {id:'n3',k:'step', row:3,col:0,t:'财务退款'},
+        {id:'nd',k:'alt',  row:3,col:1,t:'财务打回'},
+        {id:'n4',k:'end',  row:4,col:0,t:'已退款·可抵扣结清'},
+        {id:'ne',k:'alt',  row:4,col:1,t:'已作废'}
+      ],
+      edges:[
+        {f:'n0',t:'nb',k:'h',l:'取消',dash:1},
+        {f:'n0',t:'n1',k:'v',l:'提交'},
+        {f:'n1',t:'na',k:'h',l:'驳回',dash:1},
+        {f:'n1',t:'n2',k:'v',l:'通过'},
+        {f:'n2',t:'n3',k:'v',l:'确认收货'},
+        {f:'n3',t:'nd',k:'h',l:'金额不对',dash:1},
+        {f:'n3',t:'n4',k:'v',l:'确认退款'},
+        {f:'n3',t:'ne',k:'v',l:'作废',dash:1}
+      ]
+    },
+
+    sampleFlow:{ title:'寄样只认主管批',
+      nodes:[
+        {id:'s0',k:'start',row:0,col:0,t:'业务员申请寄样'},
+        {id:'sa',k:'alt',  row:0,col:1,t:'定制打样\n先走天初 OA'},
+        {id:'s1',k:'step', row:1,col:0,t:'主管审批'},
+        {id:'sb',k:'alt',  row:1,col:1,t:'驳回·改后重提'},
+        {id:'s2',k:'step', row:2,col:0,t:'登记寄件·寄出'},
+        {id:'sc',k:'alt',  row:2,col:1,t:'已终止'},
+        {id:'s3',k:'step', row:3,col:0,t:'客户签收'},
+        {id:'s4',k:'end',  row:4,col:0,t:'登记客户确认'}
+      ],
+      edges:[
+        {f:'s0',t:'sa',k:'h',l:'定制',dash:1},
+        {f:'s0',t:'s1',k:'v',l:'提交'},
+        {f:'s1',t:'sb',k:'h',l:'驳回',dash:1},
+        {f:'s1',t:'s2',k:'v',l:'批准'},
+        {f:'s2',t:'sc',k:'h',l:'客户不要',dash:1},
+        {f:'s2',t:'s3',k:'v',l:'寄出'},
+        {f:'s3',t:'s4',k:'v',l:'签收后确认'}
+      ]
+    },
+
+    paymentFlow:{ title:'回款是两段式',
+      nodes:[
+        {id:'p0',k:'start',row:0,col:0,t:'业务员登记回款'},
+        {id:'p1',k:'step', row:1,col:0,t:'财务核对'},
+        {id:'pa',k:'alt',  row:1,col:1,t:'驳回·重新登记'},
+        {id:'p2',k:'step', row:2,col:0,t:'已确认·计入应收'},
+        {id:'pb',k:'alt',  row:2,col:1,t:'已作废'},
+        {id:'p3',k:'end',  row:3,col:0,t:'可算收齐'}
+      ],
+      edges:[
+        {f:'p0',t:'p1',k:'v',l:'登记'},
+        {f:'p1',t:'pa',k:'h',l:'金额不符',dash:1},
+        {f:'p1',t:'p2',k:'v',l:'确认'},
+        {f:'p2',t:'pb',k:'h',l:'作废',dash:1},
+        {f:'p2',t:'p3',k:'v',l:'冲销应收'}
+      ]
+    },
+
+    productScope:{ title:'产品评审只碰这一段',
+      nodes:[
+        {id:'g0',k:'start',row:0,col:0,t:'新品洞察·\n内部开发需求'},
+        {id:'g1',k:'gate', row:1,col:0,t:'评审结果'},
+        {id:'gb',k:'alt',  row:0,col:1,t:'别人的客户\n与报价（看不到）'},
+        {id:'g2',k:'end',  row:2,col:0,t:'通过·进产品库'},
+        {id:'ga',k:'alt',  row:2,col:1,t:'驳回·补资料'}
+      ],
+      edges:[
+        {f:'g0',t:'g1',k:'v'},
+        {f:'g0',t:'gb',k:'h',dash:1,l:'不在范围'},
+        {f:'g1',t:'g2',k:'v',l:'通过'},
+        {f:'g1',t:'ga',k:'z',l:'驳回',dash:1}
+      ]
+    }
+  };
+
+  var STYLE = {
+    start:{fill:'#0ea5e9',stroke:'#0284c7',color:'#ffffff',weight:600},
+    step: {fill:'#ffffff',stroke:'#93c5fd',color:'#0f172a',weight:500},
+    gate: {fill:'#fffbeb',stroke:'#f59e0b',color:'#92400e',weight:600},
+    end:  {fill:'#ecfdf5',stroke:'#10b981',color:'#047857',weight:600},
+    alt:  {fill:'#f8fafc',stroke:'#cbd5e1',color:'#475569',weight:500}
+  };
+  var NH = 54, GAPX = 86, PAD = 18, FONT = 12.5, GAPY = 46;
+
+  function esc(s){
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+  function wrap(text){
+    var LIMIT = 11, out = [];
+    String(text).split('\n').forEach(function(seg){
+      if(seg.length <= LIMIT){ out.push(seg); return; }
+      var rest = seg;
+      while(rest.length > LIMIT){
+        var cut = rest.slice(0, LIMIT);
+        var tail = rest.slice(LIMIT);
+        // 不要把一个右括号、句号单独留在下一行
+        while(tail.length && tail.length <= 1 && /[）)】。」、，]/.test(tail)){
+          cut += tail; tail = '';
+        }
+        out.push(cut);
+        rest = tail;
+      }
+      if(rest) out.push(rest);
+    });
+    return out.slice(0,3);
+  }
+  function widthOf(lines){
+    var m = 0;
+    lines.forEach(function(l){ m = Math.max(m, l.length); });
+    return Math.max(96, Math.min(206, m*12.6 + 24));
+  }
+
+  function render(fig){
+    var gapY = fig.gapY || GAPY;
+    var nodes = fig.nodes.map(function(n){
+      var c = {}; for(var p in n) c[p] = n[p];
+      c.lines = wrap(n.t); return c;
+    });
+    var colW = {};
+    nodes.forEach(function(n){
+      var w = widthOf(n.lines);
+      colW[n.col] = Math.max(colW[n.col] || 0, w);
+    });
+    var cols = Object.keys(colW).map(Number).sort(function(a,b){return a-b;});
+    var xOf = {}, cur = PAD;
+    cols.forEach(function(c){ xOf[c] = cur; cur += colW[c] + GAPX; });
+    var W = cur - GAPX + PAD;
+    var maxRow = Math.max.apply(null, nodes.map(function(n){ return n.row; }));
+    var H = PAD*2 + (maxRow+1)*NH + maxRow*gapY;
+
+    nodes.forEach(function(n){
+      n.x = xOf[n.col]; n.y = PAD + n.row*(NH+gapY);
+      n.w = colW[n.col]; n.h = NH;
+      n.cx = n.x + n.w/2; n.cy = n.y + NH/2;
+    });
+    var by = {}; nodes.forEach(function(n){ by[n.id] = n; });
+
+    function path(e){
+      var a = by[e.f], b = by[e.t];
+      if(!a || !b) return null;
+      if(e.k === 'h'){
+        if(b.x >= a.x + a.w){
+          var y1 = a.cy;
+          return {d:'M'+(a.x+a.w)+','+y1+' L'+(b.x-5)+','+y1, lx:(a.x+a.w+b.x)/2, ly:y1-8};
+        }
+        var y2 = a.cy;
+        return {d:'M'+a.x+','+y2+' L'+(b.x+b.w+5)+','+y2, lx:(a.x+b.x+b.w)/2, ly:y2-8};
+      }
+      if(e.k === 'v'){
+        if(Math.abs(a.cx - b.cx) < 1){
+          return {d:'M'+a.cx+','+(a.y+a.h)+' L'+a.cx+','+(b.y-5), lx:a.cx+7, ly:(a.y+a.h+b.y)/2, anchor:'start'};
+        }
+        var my = a.y + a.h + 26;
+        return {d:'M'+a.cx+','+(a.y+a.h)+' L'+a.cx+','+my+' L'+b.cx+','+my+' L'+b.cx+','+(b.y-5),
+                lx:(a.cx+b.cx)/2, ly:my-7};
+      }
+      if(e.k === 'v2'){
+        var x1 = a.cx, y1 = a.y+a.h, x2 = b.cx, y2 = b.y, my2 = y1 + 26;
+        return {d:'M'+x1+','+y1+' L'+x1+','+my2+' L'+x2+','+my2+' L'+x2+','+(y2-5),
+                lx:(x1+x2)/2, ly:my2-7};
+      }
+      if(e.k === 'z'){
+        var right = b.x > a.x;
+        var sx = right ? a.x+a.w : a.x;
+        var mx = right ? a.x+a.w+24 : a.x-24;
+        return {d:'M'+sx+','+a.cy+' L'+mx+','+a.cy+' L'+mx+','+b.cy+' L'+(right ? b.x-5 : b.x+b.w+5)+','+b.cy,
+                lx: mx + (right?8:-8), ly:(a.cy+b.cy)/2, anchor: right?'start':'end'};
+      }
+      return null;
+    }
+
+    var body = '';
+    fig.edges.forEach(function(e){
+      var p = path(e);
+      if(!p) return;
+      var dash = e.dash ? ' stroke-dasharray="5 4"' : '';
+      var color = e.dash ? '#b6c2d1' : '#38bdf8';
+      var marker = e.dash ? 'arw-g' : 'arw-b';
+      body += '<path d="'+p.d+'" fill="none" stroke="'+color+'" stroke-width="1.7" stroke-linecap="round"'+dash
+            + ' marker-end="url(#'+marker+')"/>';
+      if(e.l){
+        var w = e.l.length*11.5 + 8;
+        var x = (p.anchor === 'end') ? p.lx - w : (p.anchor === 'start' ? p.lx : p.lx - w/2);
+        if(x < 3) x = 3;
+        if(x + w > W - 3) x = W - 3 - w;
+        body += '<rect x="'+x+'" y="'+(p.ly-9)+'" width="'+w+'" height="16" rx="8" fill="#fff" opacity="0.96" stroke="#eef2f7"/>'
+              + '<text x="'+(x+w/2)+'" y="'+(p.ly+3)+'" text-anchor="middle" font-size="10.5" fill="#64748b">'
+              + esc(e.l) + '</text>';
+      }
+    });
+
+    nodes.forEach(function(n){
+      var s = STYLE[n.k] || STYLE.step;
+      var dash = n.k === 'alt' ? ' stroke-dasharray="4 3"' : '';
+      body += '<rect x="'+n.x+'" y="'+n.y+'" width="'+n.w+'" height="'+n.h+'" rx="13" fill="'+s.fill
+            + '" stroke="'+s.stroke+'" stroke-width="1.4"'+dash+'/>';
+      var startY = n.cy - (n.lines.length-1)*8 + 4.3;
+      n.lines.forEach(function(line,i){
+        body += '<text x="'+n.cx+'" y="'+(startY+i*16)+'" text-anchor="middle" font-size="'+FONT
+              + '" font-weight="'+s.weight+'" fill="'+s.color+'">'+esc(line)+'</text>';
+      });
+    });
+
+    return '<svg viewBox="0 0 '+W+' '+H+'" width="'+W+'" height="'+H+'" role="img" aria-label="'+esc(fig.title)+'">'
+      + '<defs>'
+      + '<marker id="arw-b" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="7" markerHeight="6" orient="auto">'
+      + '<path d="M0,0 L10,4 L0,8 Z" fill="#0284c7"/></marker>'
+      + '<marker id="arw-g" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="7" markerHeight="6" orient="auto">'
+      + '<path d="M0,0 L10,4 L0,8 Z" fill="#94a3b8"/></marker>'
+      + '<filter id="sh" x="-20%" y="-30%" width="140%" height="180%">'
+      + '<feDropShadow dx="0" dy="1.5" stdDeviation="2" flood-color="#0f172a" flood-opacity="0.07"/></filter>'
+      + '</defs>' + body + '</svg>';
+  }
+
+  var figs = document.querySelectorAll('.fig[data-fig]');
+  for(var i=0;i<figs.length;i++){
+    var fig = FIGS[figs[i].getAttribute('data-fig')];
+    figs[i].innerHTML = fig ? render(fig) : '图缺失';
+  }
+
+  // 表格窄屏横向滚动：包一层容器，避免把整页撑宽
+  var tables = document.querySelectorAll('main table');
+  for(var ti=0; ti<tables.length; ti++){
+    var tb = tables[ti];
+    if(tb.parentNode.classList && tb.parentNode.classList.contains('tableWrap')) continue;
+    var wrapEl = document.createElement('div');
+    wrapEl.className = 'tableWrap';
+    tb.parentNode.insertBefore(wrapEl, tb);
+    wrapEl.appendChild(tb);
+  }
+
+  var KEY = 'crm-role-v1';
+  var boxes = [].slice.call(document.querySelectorAll('.ck input'));
+  var saved = {};
+  try{ saved = JSON.parse(localStorage.getItem(KEY) || '{}'); }catch(err){ saved = {}; }
+
+  function paint(){
+    var done = 0;
+    boxes.forEach(function(b){ if(b.checked) done++; });
+    var pct = boxes.length ? Math.round(done/boxes.length*100) : 0;
+    document.getElementById('pct').textContent = done + '/' + boxes.length + ' · ' + pct + '%';
+    document.getElementById('bar').style.width = pct + '%';
+  }
+  function save(){
+    var o = {};
+    boxes.forEach(function(b){ if(b.checked) o[b.getAttribute('data-k')] = 1; });
+    try{ localStorage.setItem(KEY, JSON.stringify(o)); }catch(err){}
+  }
+  boxes.forEach(function(b){
+    if(saved[b.getAttribute('data-k')]) b.checked = true;
+    b.parentNode.addEventListener('change', function(){ save(); paint(); });
+  });
+  document.getElementById('reset').addEventListener('click', function(){
+    boxes.forEach(function(b){ b.checked = false; });
+    save(); paint();
+  });
+  paint();
+})();
+</script>
+</body>
+</html>

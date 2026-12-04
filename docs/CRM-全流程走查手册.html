@@ -3,107 +3,102 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CRM 全流程走查手册</title>
+<title>CRM 全流程手册（新人版）</title>
 <style>
   :root{
     --sky:#0ea5e9; --sky-d:#0369a1; --sky-l:#e0f2fe; --sky-xl:#f0f9ff;
     --ink:#0f172a; --ink-2:#334155; --ink-3:#64748b; --line:#dbeafe;
     --ok:#059669; --ok-l:#ecfdf5; --warn:#b45309; --warn-l:#fffbeb;
-    --bad:#be123c; --bad-l:#fff1f2; --card:#ffffff; --bg:#f7fbff;
+    --bad:#be123c; --bad-l:#fff1f2; --bg:#f7fbff;
     --r:14px; --shadow:0 1px 2px rgba(15,23,42,.04),0 8px 24px rgba(2,132,199,.06);
   }
   *{box-sizing:border-box}
-  body{
-    margin:0;background:var(--bg);color:var(--ink);
+  body{margin:0;background:var(--bg);color:var(--ink);
     font:15px/1.75 -apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
-    -webkit-font-smoothing:antialiased;
-  }
+    -webkit-font-smoothing:antialiased;}
   a{color:var(--sky-d);text-decoration:none}
-  /* ============ 顶栏 ============ */
-  header.top{
-    position:sticky;top:0;z-index:20;background:rgba(255,255,255,.92);
-    backdrop-filter:saturate(180%) blur(10px);border-bottom:1px solid var(--line);
-  }
-  .top-in{max-width:1180px;margin:0 auto;padding:14px 22px;display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+  header.top{position:sticky;top:0;z-index:20;background:rgba(255,255,255,.94);
+    backdrop-filter:saturate(180%) blur(10px);border-bottom:1px solid var(--line);}
+  .top-in{max-width:1180px;margin:0 auto;padding:13px 22px;display:flex;align-items:center;gap:18px;flex-wrap:wrap}
   .brand{display:flex;flex-direction:column;gap:2px}
-  .brand b{font-size:17px;letter-spacing:.2px}
+  .brand b{font-size:17px}
   .brand span{font-size:12px;color:var(--ink-3)}
   .progress{margin-left:auto;display:flex;align-items:center;gap:10px;font-size:12px;color:var(--ink-3)}
-  .bar{width:190px;height:7px;border-radius:99px;background:#e2e8f0;overflow:hidden}
-  .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#38bdf8,#0284c7);transition:width .25s ease}
+  .bar{width:180px;height:7px;border-radius:99px;background:#e2e8f0;overflow:hidden}
+  .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#38bdf8,#0284c7);transition:width .25s}
   .reset{border:1px solid var(--line);background:#fff;color:var(--ink-3);border-radius:99px;padding:4px 10px;font-size:12px;cursor:pointer}
   .reset:hover{color:var(--sky-d);border-color:#bae6fd}
-  /* ============ 布局 ============ */
-  .wrap{max-width:1180px;margin:0 auto;padding:26px 22px 80px;display:grid;grid-template-columns:246px 1fr;gap:30px}
-  nav.toc{position:sticky;top:78px;align-self:start;font-size:13px;max-height:calc(100vh - 110px);overflow:auto;padding-right:4px}
+  .wrap{max-width:1180px;margin:0 auto;padding:24px 22px 80px;display:grid;grid-template-columns:238px 1fr;gap:30px}
+  nav.toc{position:sticky;top:74px;align-self:start;font-size:13px;max-height:calc(100vh - 100px);overflow:auto;padding-right:4px}
   nav.toc h4{margin:14px 0 6px;font-size:11px;letter-spacing:.14em;color:var(--ink-3);font-weight:600}
   nav.toc a{display:block;padding:5px 10px;border-radius:8px;color:var(--ink-2);border-left:2px solid transparent}
   nav.toc a:hover{background:#fff;border-left-color:var(--sky);color:var(--sky-d)}
   main{min-width:0}
-  /* ============ 文本元件 ============ */
-  h2{font-size:22px;margin:44px 0 6px;letter-spacing:.2px;scroll-margin-top:86px}
+  h2{font-size:22px;margin:46px 0 6px;scroll-margin-top:84px}
   h2:first-child{margin-top:0}
   h2 .n{color:#bae6fd;font-weight:800;margin-right:8px}
-  h3{font-size:16px;margin:26px 0 8px}
+  h3{font-size:16px;margin:26px 0 8px;scroll-margin-top:84px}
   p{margin:8px 0;color:var(--ink-2)}
   .lead{color:var(--ink-3);font-size:14px;margin:0 0 14px}
   ul,ol{margin:8px 0;padding-left:20px;color:var(--ink-2)}
   li{margin:5px 0}
-  code{background:#f1f5f9;border-radius:5px;padding:1px 5px;font-size:13px;color:#0f172a}
+  code{background:#f1f5f9;border-radius:5px;padding:1px 5px;font-size:13px}
   b,strong{color:var(--ink)}
-  /* ============ 卡片 ============ */
-  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:20px 22px;box-shadow:var(--shadow);margin:14px 0}
-  .card.soft{background:linear-gradient(180deg,#ffffff, #fbfdff)}
+  .card{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:18px 20px;box-shadow:var(--shadow);margin:14px 0}
   .card h3{margin-top:0}
   .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
   .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
-  /* ============ 流程图 ============ */
-  .flow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:14px 0 6px}
-  .step{
-    display:inline-flex;align-items:center;gap:6px;background:#fff;border:1px solid #bae6fd;
-    color:var(--sky-d);border-radius:10px;padding:7px 11px;font-size:13px;white-space:nowrap;
-  }
-  .step.solid{background:var(--sky);border-color:var(--sky);color:#fff}
-  .step.dark{background:#0f172a;border-color:#0f172a;color:#fff}
-  .step.role{background:var(--sky-xl);border-style:dashed}
-  .step.gate{background:var(--warn-l);border-color:#fcd34d;color:var(--warn)}
-  .arw{color:#93c5fd;font-size:14px;user-select:none}
-  .flow-note{font-size:12.5px;color:var(--ink-3);margin:2px 0 0}
+  .fig{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:6px 4px 2px;margin:12px 0;overflow-x:auto;box-shadow:var(--shadow)}
+  .fig svg{display:block;margin:0 auto;max-width:100%;height:auto}
+  .fig-cap{font-size:12.5px;color:var(--ink-3);padding:2px 14px 8px;margin:0}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--ink-3);padding:4px 2px 10px}
+  .legend i{display:inline-block;width:13px;height:13px;border-radius:4px;vertical-align:-2px;margin-right:5px;border:1.4px solid}
   .state-chain{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:10px 0}
-  .st{background:#f8fafc;border:1px solid #e2e8f0;border-radius:99px;padding:4px 12px;font-size:12.5px;color:var(--ink-2)}
+  .st{background:#f8fafc;border:1px solid #e2e8f0;border-radius:99px;padding:4px 11px;font-size:12.5px;color:var(--ink-2)}
   .st.on{background:var(--sky-l);border-color:#7dd3fc;color:var(--sky-d);font-weight:600}
   .st.end{background:var(--ok-l);border-color:#a7f3d0;color:var(--ok)}
-  /* ============ 步骤清单 ============ */
-  .ck{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border-radius:9px;cursor:pointer;color:var(--ink-2)}
+  .arw{color:#93c5fd}
+  .ck{display:flex;gap:10px;align-items:flex-start;padding:7px 10px;border-radius:9px;cursor:pointer;color:var(--ink-2)}
   .ck:hover{background:var(--sky-xl)}
-  .ck input{margin-top:5px;accent-color:var(--sky);width:16px;height:16px;flex:none}
+  .ck input{margin-top:6px;accent-color:var(--sky);width:15px;height:15px;flex:none}
   .ck input:checked + span{color:#94a3b8;text-decoration:line-through}
-  .ck span{min-width:0}
-  .ck .who{display:inline-block;font-size:11.5px;color:var(--sky-d);background:var(--sky-l);border-radius:99px;padding:0 7px;margin-right:6px;vertical-align:1px}
-  /* ============ 表格 ============ */
-  table{width:100%;border-collapse:collapse;margin:12px 0;font-size:13.5px}
-  th,td{text-align:left;padding:9px 11px;border-bottom:1px solid #eef2f7;vertical-align:top}
-  th{font-size:12px;letter-spacing:.06em;color:var(--ink-3);background:#fbfdff;font-weight:600}
-  td span{display:inline}
-  /* ============ 提示块 ============ */
+  .ck .who{display:inline-block;font-size:11.5px;color:var(--sky-d);background:var(--sky-l);border-radius:99px;padding:0 7px;margin-right:6px}
+  table{width:100%;border-collapse:collapse;margin:12px 0;font-size:13px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid #eef2f7;vertical-align:top}
+  th{font-size:11.5px;letter-spacing:.04em;color:var(--ink-3);background:#fbfdff;font-weight:600;white-space:nowrap}
+  td.y{color:var(--ok);font-weight:700;text-align:center}
+  td.n{color:#cbd5e1;text-align:center}
+  td.c{text-align:center}
+  .tableWrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:8px 0}
+  .tableWrap table{margin:4px 0}
   .tip{border-left:3px solid #7dd3fc;background:var(--sky-xl);border-radius:0 10px 10px 0;padding:10px 14px;margin:12px 0;font-size:13.5px;color:var(--ink-2)}
-  .warn{border-left-color:#fbbf24;background:var(--warn-l)}
-  .bad{border-left-color:#fda4af;background:var(--bad-l)}
-  .ok{border-left-color:#6ee7b7;background:var(--ok-l)}
-  .tip b{margin-right:4px}
-  .kv{display:grid;grid-template-columns:96px 1fr;gap:6px 12px;font-size:13.5px;margin:8px 0}
+  .tip.warn{border-left-color:#fbbf24;background:var(--warn-l)}
+  .tip.bad{border-left-color:#fda4af;background:var(--bad-l)}
+  .tip.ok{border-left-color:#6ee7b7;background:var(--ok-l)}
+  .kv{display:grid;grid-template-columns:92px 1fr;gap:6px 12px;font-size:13.5px;margin:8px 0}
   .kv dt{color:var(--ink-3)}
-  .kv dd{margin:0;color:var(--ink)}
+  .kv dd{margin:0}
   .pill{display:inline-block;font-size:11.5px;padding:1px 8px;border-radius:99px;background:var(--sky-l);color:var(--sky-d);margin-right:6px}
-  .pill.ok{background:var(--ok-l);color:var(--ok)}
-  .pill.bad{background:var(--bad-l);color:var(--bad)}
-  .pill.warn{background:var(--warn-l);color:var(--warn)}
+.whorow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12.5px;color:var(--ink-3);margin:0 0 10px}
+  .whorow .who{display:inline-block;font-size:11.5px;color:var(--sky-d);background:var(--sky-l);border-radius:99px;padding:0 8px;margin:0 2px}
+  .grid3 .card{margin:0}
+  .grid3{margin:14px 0}
   @media (max-width:980px){
-    .wrap{grid-template-columns:1fr;padding:18px 14px 60px}
-    nav.toc{position:static;max-height:none;border:1px solid var(--line);border-radius:12px;background:#fff;padding:8px 10px;margin-bottom:6px}
+    .wrap{grid-template-columns:1fr;padding:16px 12px 60px}
+    nav.toc{position:static;max-height:none;border:1px solid var(--line);border-radius:12px;background:#fff;padding:8px 10px}
     .grid2,.grid3{grid-template-columns:1fr}
     .top-in{padding:10px 14px}
+    .bar{width:110px}
   }
+  details.note{border:1px solid var(--line);border-left:3px solid #7dd3fc;background:#fbfdff;border-radius:0 10px 10px 0;margin:12px 0;font-size:13px;color:var(--ink-2)}
+  details.note>summary{cursor:pointer;padding:8px 14px;font-weight:600;color:var(--ink-2);list-style:none;display:flex;align-items:center;gap:8px}
+  details.note>summary::-webkit-details-marker{display:none}
+  details.note>summary::before{content:"+";color:var(--sky);font-weight:700;width:12px}
+  details.note[open]>summary::before{content:"−"}
+  details.note[open]>summary{border-bottom:1px dashed var(--line)}
+  details.note>summary+*{margin-top:8px}
+  details.note>*:not(summary){margin-left:14px;margin-right:14px}
+  details.note>*:last-child{margin-bottom:10px}
 </style>
 </head>
 <body>
@@ -111,522 +106,946 @@
 <header class="top">
   <div class="top-in">
     <div class="brand">
-      <b>CRM 全流程走查手册</b>
-      <span>照着点就能走完：运费五条 → 主链路 → 支线 → 撤回点</span>
+      <b>CRM 全流程手册（新人版）</b>
+      <span>每个环节由谁处理、点哪里、看到什么算对</span>
     </div>
     <div class="progress">
-      <span id="pct">0%</span>
-      <div class="bar"><i id="bar"></i></div>
-      <button class="reset" id="reset" type="button">清空打勾</button>
+      <span id="pct">0/0 · 0%</span>
+      <span class="bar"><i id="bar"></i></span>
+      <button class="reset" id="reset">清空勾选</button>
     </div>
   </div>
 </header>
 
 <div class="wrap">
-<nav class="toc" id="toc">
-  <h4>先看</h4>
-  <a href="#how">0 · 怎么走这一遍</a>
-  <a href="#freight">1 · 五条运费流程</a>
-  <a href="#f-quote">1.1 报价：向客户收</a>
-  <a href="#f-ship">1.2 发货：公司实付</a>
-  <a href="#f-return">1.3 退货：货款/运费分开</a>
-  <a href="#f-sample">1.4 寄样：审批定运费</a>
-  <a href="#f-stat">1.5 统计：两个口径</a>
-  <h4>系统全貌</h4>
-  <a href="#map">2 · 总流程一张图</a>
-  <a href="#main">3 · 主链路九段</a>
-  <a href="#branch">4 · 支线与支撑</a>
-  <a href="#undo">5 · 撤回点速查</a>
-  <a href="#plan">6 · 建议走查顺序</a>
-</nav>
+  <nav class="toc">
+    <h4>先认路</h4>
+    <a href="#g0">0 · 这本书怎么用</a>
+    <a href="#g1">1 · 五个岗位</a>
+    <a href="#g2">2 · 一条主线谁接力</a>
+    <h4>主链路</h4>
+    <a href="#q-lead">3 · 线索</a>
+    <a href="#q-cust">4 · 客户与公海</a>
+    <a href="#q-opp">5 · 商机</a>
+    <a href="#q-inq">6 · 定制需求</a>
+    <a href="#q-quote">7 · 报价</a>
+    <a href="#q-order">8 · 订单</a>
+    <a href="#q-ship">9 · 发货批次</a>
+    <a href="#q-pay">10 · 应收与回款</a>
+    <a href="#q-done">11 · 完成</a>
+    <h4>售后与支线</h4>
+    <a href="#q-return">12 · 退货</a>
+    <a href="#q-sample">13 · 寄样</a>
+    <a href="#q-draft">14 · 打样</a>
+    <a href="#q-contract">15 · 合同</a>
+    <h4>支撑与后台</h4>
+    <a href="#q-approval">16 · 审批中心</a>
+    <a href="#q-task">17 · 任务与待办</a>
+    <a href="#q-product">18 · 产品与价格</a>
+    <a href="#q-insight">19 · 新品洞察</a>
+    <a href="#q-stat">20 · 工作台统计</a>
+    <a href="#q-admin">21 · 设置与权限</a>
+    <h4>收尾</h4>
+    <a href="#q-undo">22 · 点错了怎么退</a>
+    <a href="#q-week">23 · 第一周清单</a>
+  </nav>
 
-<main>
+  <main>
 
-<!-- ================= 0 ================= -->
-<h2 id="how"><span class="n">0</span>怎么走这一遍</h2>
-<p class="lead">这套系统是「一条主链路 + 几条支线」的结构。走查不用从头到尾乱点，按下面三件事就够。</p>
+    <h2 id="g0"><span class="n">0</span>这本书怎么用</h2>
+    <p class="lead">每一节就是一条流程：先看谁做，再看图，最后照着清单点一遍。</p>
 
-<div class="card soft">
-  <div class="grid3">
-    <div>
-      <h3 style="margin-top:0">① 先备四个账号</h3>
-      <p style="margin:6px 0">左侧菜单对所有人都显示（权限不够点进去会告诉你差什么），但<b>页面内的按钮按角色给</b>。所以别只开 admin——admin 什么按钮都有，一个人全能点完，反而验不出「业务员提 → 主管批 → 财务确认」这条链路是否真的分开。</p>
-      <ul style="margin:6px 0 0">
-        <li><code>zhangsan / 123456</code> 业务员</li>
-        <li><code>lisi / 123456</code> 销售主管</li>
-        <li><code>wangwu / 123456</code> 财务</li>
-        <li><code>admin / admin123</code> 管理员</li>
-      </ul>
+    <div class="grid3">
+      <div class="card">
+        <h3>每节都长一样</h3>
+        <p style="font-size:13px;margin:0">一句定义 → 这步谁做 → 流程图 → 三到五条要点。想细看规则，点「+ 展开」。</p>
+      </div>
+      <div class="card">
+        <h3>左边目录点一下就跳</h3>
+        <p style="font-size:13px;margin:0">目录分四组：主链路、售后与支线、支撑与后台、收尾。点哪条跳哪节。</p>
+      </div>
+      <div class="card">
+        <h3>不用记状态名</h3>
+        <p style="font-size:13px;margin:0">图里的框就是界面上那行状态字，顺序跟代码一致；对不上就说明点错了。</p>
+      </div>
     </div>
-    <div>
-      <h3 style="margin-top:0">② 顺序：运费五条 → 主链路</h3>
-      <p style="margin:6px 0">运费那五条是<b>你现在最想验的</b>，它们分散在报价、发货、退货、寄样、工作台五处，先把这五处点通，再走主链路会顺很多。</p>
+
+    <h2 id="g1"><span class="n">1</span>五个岗位</h2>
+    <p class="lead">同一张单子会经手不同的人，先认清楚谁管哪一段。</p>
+
+    <div class="grid3">
+      <div class="card">
+        <h3>业务员 <span class="pill">张三</span></h3>
+        <p style="font-size:13px;margin:0">建线索、转客户、出报价、建订单、登记发货与回款、申请寄样、登记退货。只看自己名下。</p>
+      </div>
+      <div class="card">
+        <h3>销售主管 <span class="pill">李四</span></h3>
+        <p style="font-size:13px;margin:0">分线索、批报价、批寄样、审退货、确认回款。看本部门及下级。</p>
+      </div>
+      <div class="card">
+        <h3>财务 <span class="pill">王五</span></h3>
+        <p style="font-size:13px;margin:0">报价财务会签、回款确认与作废、退货退款。看全公司，但不出报价、不审退货。</p>
+      </div>
+      <div class="card">
+        <h3>产品评审 <span class="pill">赵六</span></h3>
+        <p style="font-size:13px;margin:0">产品资料、价格、新品洞察与开发需求评审。只到自己范围。</p>
+      </div>
+      <div class="card">
+        <h3>管理员 <span class="pill">admin</span></h3>
+        <p style="font-size:13px;margin:0">全部开关，含用户与角色。能批自己的单，所以只适合验收，不适合代替真人跑流程。</p>
+      </div>
+      <div class="card">
+        <h3>系统之外</h3>
+        <p style="font-size:13px;margin:0">定制打样的审批在天初 OA；企微、AI 要外部配置，没配就提示「没配置」。</p>
+      </div>
     </div>
-    <div>
-      <h3 style="margin-top:0">③ 一条报价走到底</h3>
-      <p style="margin:6px 0">主链路只用<b>一个客户、一个商机、一条报价</b>贯穿：报价 → 审批 → 发送 → 接受 → 转订单 → 发货 → 回款 → 完成。中途不要换单，否则对不上号。</p>
+
+    <h2 id="g2"><span class="n">2</span>一条主线谁接力</h2>
+    <p class="lead">一笔生意九步走完，只在三个位置换手。</p>
+    <div class="whorow">谁做：<span class="who">业务员</span>建线索 → <span class="who">主管</span>分配 → <span class="who">业务员</span>推单 → <span class="who">主管</span>批价 → <span class="who">财务</span>确认到账</div>
+    <div class="fig" data-fig="map"></div>
+    <p class="fig-cap">主线九步一条直下；虚线是中途插进来的支线（查重、定制、寄样打样、合同、退货、驳回作废），不动主线。</p>
+
+    <h2 id="q-lead"><span class="n">3</span>线索</h2>
+    <p class="lead">线索是还没认领的客户苗子，转成客户才算进入正式流程。</p>
+    <div class="whorow">谁做：<span class="who">业务员</span>建线索、跟进、转客户 · <span class="who">主管</span>分配</div>
+    <div class="fig" data-fig="lead"></div>
+    <p class="fig-cap">四种状态：待分配、已分配、已转客户、无效。写跟进不会改线索状态。</p>
+    <label class="ck"><input type="checkbox" data-k="l1"><span>线索中心 → 新建线索（名称 + 联系方式）</span></label>
+    <label class="ck"><input type="checkbox" data-k="l2"><span>主管把它分配给具体业务员，状态应变成「已分配」</span></label>
+    <label class="ck"><input type="checkbox" data-k="l3"><span>业务员跟进后点「转客户」，线索变「已转客户」</span></label>
+
+    <h2 id="q-cust"><span class="n">4</span>客户与公海</h2>
+    <p class="lead">客户有归属人；长期不跟会被收回公海，谁都能领。</p>
+    <div class="whorow">谁做：<span class="who">业务员</span>建与维护 · <span class="who">主管</span>审批回收、恢复、合并</div>
+    <div class="state-chain">
+      <span class="st on">私海</span><span class="arw">⇄</span><span class="st">公海</span>
+      <span class="st">活跃 active</span><span class="st">流失 lost</span><span class="st">停用 disabled</span>
     </div>
-  </div>
-</div>
+    <div class="fig" data-fig="cust"></div>
+    <p class="fig-cap">私海和公海是两栏，来回都要留痕：释放要主管批，领回来就归你。</p>
+    <label class="ck"><input type="checkbox" data-k="c1"><span>客户中心 → 新建客户，补联系人与地址</span></label>
+    <label class="ck"><input type="checkbox" data-k="c2"><span>客户 360 里看时间线：跟进、报价、订单都在这一条线上</span></label>
+    <label class="ck"><input type="checkbox" data-k="c3"><span>释放到公海 → 主管审批 → 再从公海领取回来</span></label>
+    <details class="note"><summary>客户上的几个硬规则</summary>
+      有下游单据（报价、订单）的客户删不掉，要先处理单据；删除是软删，回收站能恢复；同名同税号的客户会撞单提示，需要主管合并。
+    </details>
 
-<div class="tip warn">
-  <b>造数据前先确认库。</b>演示库/生产库上不要随手建单。仓库里已有一条隔离库走查流程（<code>docs/全流程走查与撤回点-20261125.md</code>），要在本机复现就按那里的做法：新建一个 <code>crm_iso_*</code> 库 → 迁移 → 种子 → 起一个独立后端，再点页面。
-</div>
+    <h2 id="q-opp"><span class="n">5</span>商机</h2>
+    <p class="lead">商机是「这家客户可能要买什么」，阶段推到最后是赢单或输单。</p>
+    <div class="whorow">谁做：<span class="who">业务员</span>推进阶段 · 报价正式发送时系统自动推到「已报价」</div>
+    <div class="fig" data-fig="opp"></div>
+    <p class="fig-cap">结果由阶段标记推出来，不是手改的：标赢单即「成交」，标输单即「输单」，且只前进不回退。</p>
+    <label class="ck"><input type="checkbox" data-k="o1"><span>客户下建商机，推到「需求确认」</span></label>
+    <label class="ck"><input type="checkbox" data-k="o2"><span>报价正式发送后回来看，阶段应已变成「已报价」</span></label>
+    <label class="ck"><input type="checkbox" data-k="o3"><span>放弃时走「失单」并填原因，不要直接删</span></label>
 
-<!-- ================= 1 ================= -->
-<h2 id="freight"><span class="n">1</span>五条运费流程（对着截图那五条）</h2>
-<p class="lead">核心口径只有一句：<b>「客户承担的运费」和「公司实际付的运费」是两笔钱，永远分开放</b>。前者进报价单，后者进发货批次，退货和寄样各有自己的承担方字段，最后在工作台按两个口径分开统计。</p>
+    <h2 id="q-inq"><span class="n">6</span>定制需求</h2>
+    <p class="lead">客户要的东西库里没有，先记成需求单，再走报价。</p>
+    <div class="whorow">谁做：<span class="who">业务员</span>提单 · <span class="who">产品评审</span>看技术与可行性</div>
+    <label class="ck"><input type="checkbox" data-k="i1"><span>商机下新建需求：品名、数量、目标价、图纸附件</span></label>
+    <label class="ck"><input type="checkbox" data-k="i2"><span>需求单上点「转报价」，报价明细里会出现这条需求</span></label>
+    <label class="ck"><input type="checkbox" data-k="i3"><span>不再需要时归档，不要删（历史报价还引用它）</span></label>
 
-<!-- ---------- 1.1 ---------- -->
-<h3 id="f-quote">1.1 报价：向客户收多少（代收代付）</h3>
-<div class="card">
-  <div class="flow">
-    <span class="step">报价中心</span><span class="arw">→</span>
-    <span class="step">报价详情</span><span class="arw">→</span>
-    <span class="step">「附加费用」区</span><span class="arw">→</span>
-    <span class="step">点「添加费用」</span><span class="arw">→</span>
-    <span class="step solid">类型选「客户承担运费」</span><span class="arw">→</span>
-    <span class="step">填金额并保存</span><span class="arw">→</span>
-    <span class="step gate">标签变「运费已确认」</span><span class="arw">→</span>
-    <span class="step">提交审批</span><span class="arw">→</span>
-    <span class="step">主管审批</span><span class="arw">→</span>
-    <span class="step dark">正式发送</span>
-  </div>
-  <p class="flow-note">这条金额是「向客户收」的运费：公司包邮就填 <b>¥0</b>；双方分摊时只填客户那一半。它和产品单价是分开的两笔，报价合计 = 产品金额 + 运费 + 其他附加费 − 折扣。弹窗里那句提示就是全部口径：<b>「填向客户收取的运费。公司包邮时填 0。双方分摊时只填客户承担的部分。公司实际承担的金额在订单的发货批次登记。」</b></p>
+    <h2 id="q-quote"><span class="n">7</span>报价</h2>
+    <p class="lead">报价是全系统关卡最多的一张单：先算得出、再批得过、最后发得出。</p>
+    <div class="whorow">谁做：<span class="who">业务员</span>出单与发送 · <span class="who">主管</span>批价 · <span class="who">财务</span>会签低价</div>
+    <div class="fig" data-fig="quote"></div>
+    <p class="fig-cap">九种状态。提交先过明细、成本、运费三道，再比毛利率与授权线：都在线内直接通过，超标才进待审批。</p>
+    <label class="ck"><input type="checkbox" data-k="k1"><span>报价中心 → 新建（挂商机）→ 加明细</span></label>
+    <label class="ck"><input type="checkbox" data-k="k2"><span>「附加费用」加「客户承担运费」→ 金额确认后标签变绿</span></label>
+    <label class="ck"><input type="checkbox" data-k="k3"><span>提交审批 → 看过没过 → 主管批 / 财务会签</span></label>
+    <label class="ck"><input type="checkbox" data-k="k4"><span>正式发送 → 下载 PDF 核对运费与合计</span></label>
+    <label class="ck"><input type="checkbox" data-k="k5"><span>客户接受后转订单，同一版本只能转一次</span></label>
 
-  <label class="ck"><input type="checkbox" data-k="q1"><span><span class="who">业务员</span>报价详情 → 「附加费用」区 → 「添加费用」，类型选<b>「客户承担运费」</b>（不是「物流」），填金额</span></label>
-  <label class="ck"><input type="checkbox" data-k="q2"><span>保存即算确认（后端每保存一次就打一次确认时刻），列表里那条的橙色标签「待确认运费」应该变成绿色<b>「运费已确认」</b></span></label>
-  <label class="ck"><input type="checkbox" data-k="q3"><span>提交审批：弹窗标题是「确认报价」，注意窗口底部系统会先替你校验整单</span></label>
-  <label class="ck"><input type="checkbox" data-k="q4"><span>主管（李四）审批通过 → 回到报价详情「正式发送」，填渠道与收件人</span></label>
-  <label class="ck"><input type="checkbox" data-k="q5"><span>发送成功后下载 PDF，核对运费那一行金额</span></label>
-  <label class="ck"><input type="checkbox" data-k="q6"><span>已发送后再改一次运费：弹窗会提示「保存后，这一版需要重新登记发送」，运费那行仍是「运费已确认」（保存即重新确认），但报价得重新发一遍</span></label>
+    <div class="fig" data-fig="gates"></div>
+    <p class="fig-cap">发送前的检查顺序：审批、当前版本、有效期、成本、商品资料、运费，全过才写发送记录。</p>
 
-  <div class="tip bad">
-    <b>最容易卡住的一步：金额 0 不等于「已确认」。</b>系统专门用「确认时刻」这个字段区分「没填」和「明确是零运费」。没确认就提交审批，提交弹窗会亮一条橙框「待补运费 · 请先确认运费」，确认按钮直接置灰；硬发也会被后端驳回：
-    以下运费尚未确认具体金额：……。请确认后再正式发送；确属零运费也要显式确认（不能把空输入当作已确认的 0 元）
-  </div>
-  <div class="tip">
-    <b>版本锁了还能不能补运费：能。</b>版本提交审批后，「添加费用」按钮会变成<b>「补填运费」</b>（弹窗标题也换成「补填运费」，副标题写着「运费不进产品价，补它不用重走审批」），它只允许动运费，正好对应「审批时运费还没谈定」这种真实情况——所以别为了补运费去新建版本。
-  </div>
-  <div class="tip">
-    <b>发送前的四道闸门</b>（任何一道不过都发不出去，提示都写得很直白）：① 审批已通过；② 明细成本完整（成本未维护 → 「成本尚未完整确认，只能保存草稿…」）；③ 明细的商品名与单位非空（→ 「以下明细的商品资料不完整，不能正式报价」）；④ 运费已确认。<br>
-    另外：<b>已提交审批或已发送的版本不能再改明细和价格</b>，要改只能新建版本（提示「该版本已提交审批或已发送，请新建版本再修改」）。
-  </div>
-</div>
+    <h2 id="q-order"><span class="n">8</span>订单</h2>
+    <p class="lead">订单是履约主体，状态往前走就不再回头。</p>
+    <div class="whorow">谁做：<span class="who">业务员</span>建单与改状态 · 取消要走专用流程</div>
+    <div class="fig" data-fig="order"></div>
+    <p class="fig-cap">六种状态：待生产、生产中、已发货、已签收、已完成、已取消。已签收往回改要填更正原因。</p>
+    <label class="ck"><input type="checkbox" data-k="r1"><span>报价转订单 → 先出草稿，确认后生成正式订单号</span></label>
+    <label class="ck"><input type="checkbox" data-k="r2"><span>订单详情核对：客户、明细、金额、交期</span></label>
+    <label class="ck"><input type="checkbox" data-k="r3"><span>要取消时走取消流程，系统会一起处理批次与应收</span></label>
 
-<!-- ---------- 1.2 ---------- -->
-<h3 id="f-ship">1.2 发货：公司实际承担多少</h3>
-<div class="card">
-  <div class="flow">
-    <span class="step">订单中心</span><span class="arw">→</span>
-    <span class="step">订单详情</span><span class="arw">→</span>
-    <span class="step">「发货批次」页签</span><span class="arw">→</span>
-    <span class="step">排发货批次</span><span class="arw">→</span>
-    <span class="step">登记发货</span><span class="arw">→</span>
-    <span class="step">物流公司 / 单号 / 实发日期</span><span class="arw">→</span>
-    <span class="step gate">公司承担运费（可留空）</span><span class="arw">→</span>
-    <span class="step solid">已发货</span><span class="arw">→</span>
-    <span class="step">批次行「填写运费」补登</span>
-  </div>
-  <p class="flow-note">这条是「公司实付」：实际付给物流公司多少钱。留空是允许的——发货当时常常还不知道最终运费，之后回到<b>同一个批次</b>补填即可，系统把「未填运费的批次」单独计数并提醒。</p>
+    <h2 id="q-ship"><span class="n">9</span>发货批次</h2>
+    <p class="lead">一批一发，可以分批；运费晚点填也不影响发货。</p>
+    <div class="whorow">谁做：<span class="who">业务员</span>排批次、登记发货、补运费</div>
+    <div class="fig" data-fig="ship"></div>
+    <p class="fig-cap">三种状态：待发货、已发货、已取消。已发货的批次不能取消，只能走售后。</p>
+    <label class="ck"><input type="checkbox" data-k="h1"><span>订单详情 → 发货批次 → 排批次（数量 + 计划日期）</span></label>
+    <label class="ck"><input type="checkbox" data-k="h2"><span>登记发货：物流公司、运单号、实发日期，运费可留空</span></label>
+    <label class="ck"><input type="checkbox" data-k="h3"><span>事后点「填写运费」补上，工作台计数会减少</span></label>
+    <details class="note"><summary>运费为什么记两处</summary>
+      客户承担的运费记在报价单，我们付给快递的运费记在发货批次。两笔都只是记录，不进产品价也不参与毛利；同一批只由一方出，不会重复算。
+    </details>
 
-  <label class="ck"><input type="checkbox" data-k="s1"><span><span class="who">业务员</span>订单详情 → 「发货批次」→ 点<b>「排发货批次」</b>，填本批数量与计划日期</span></label>
-  <label class="ck"><input type="checkbox" data-k="s2"><span>在这条批次上点「登记发货」：物流公司、运单号、实发日期，<b>公司承担运费先留空</b>直接提交</span></label>
-  <label class="ck"><input type="checkbox" data-k="s3"><span>确认订单状态变「已发货」，且批次表那一行的运费列显示「填写运费」</span></label>
-  <label class="ck"><input type="checkbox" data-k="s4"><span>点「填写运费」→ 弹窗「第 N 批 · 填写运费」→ 填金额 → 「保存运费」（公司确实没花钱就填 0）</span></label>
-  <label class="ck"><input type="checkbox" data-k="s5"><span>去工作台看「本月公司承担运费」是否把这一批算进去</span></label>
+    <h2 id="q-pay"><span class="n">10</span>应收与回款</h2>
+    <p class="lead">发货后系统生成应收期次，业务员登记回款，财务确认才算到账。</p>
+    <div class="whorow">谁做：<span class="who">业务员</span>登记 · <span class="who">财务</span>确认、驳回、作废</div>
+    <div class="fig" data-fig="pay"></div>
+    <p class="fig-cap">回款四态：待确认、已确认、已驳回、已作废。只有待确认能改金额；作废必须填原因。</p>
+    <label class="ck"><input type="checkbox" data-k="p1"><span>回款中心 → 选应收期次 → 登记金额与到账日</span></label>
+    <label class="ck"><input type="checkbox" data-k="p2"><span>财务确认后，期次从待回款变部分或已回款</span></label>
+    <label class="ck"><input type="checkbox" data-k="p3"><span>对不上就驳回，业务员重新登记（驳回的不能改）</span></label>
 
-  <div class="tip warn">
-    <b>为什么不在报价里直接写死这两个数：</b>报价里的运费是「收客户多少」，发货里的运费是「公司付多少」，两者通常不等（包邮时前者为 0、后者不为 0）。混在一个字段里，毛利就会失真。
-  </div>
-  <div class="tip">
-    <b>其他要点：</b>同一订单的批次号唯一，取号会把已取消的批次也算进去，不会出现两个「第 1 批」；<b>首批发货只把订单推进到「已发货」</b>，整单完成要单独确认（且有回款门槛）；已发货批次不能取消，要走售后。
-  </div>
-</div>
+    <h2 id="q-done"><span class="n">11</span>完成</h2>
+    <p class="lead">完成是两道闸门同时满足，缺一条系统都不让标。</p>
+    <div class="whorow">谁做：<span class="who">业务员</span>点完成 · 闸门由系统判断</div>
+    <div class="fig" data-fig="done"></div>
+    <p class="fig-cap">发齐 + 未收款为零；实发日期填在未来的凭据也会被挡下。</p>
+    <label class="ck"><input type="checkbox" data-k="d1"><span>所有批次发完，未收款为 0，再点「已完成」</span></label>
+    <label class="ck"><input type="checkbox" data-k="d2"><span>少一条就点不动，提示里会写还差多少</span></label>
 
-<!-- ---------- 1.3 ---------- -->
-<h3 id="f-return">1.3 退货：货款退款和运费退款分开填</h3>
-<div class="card">
-  <div class="flow">
-    <span class="step">订单详情</span><span class="arw">→</span>
-    <span class="step">退货记录</span><span class="arw">→</span>
-    <span class="step">发起售后</span><span class="arw">→</span>
-    <span class="step">货款退款 / 运费退款 / 调整</span><span class="arw">→</span>
-    <span class="step gate">附退款登记表</span><span class="arw">→</span>
-    <span class="step">主管审核</span><span class="arw">→</span>
-    <span class="step">确认收到退货</span><span class="arw">→</span>
-    <span class="step dark">财务退款/抵扣</span>
-  </div>
-  <div class="state-chain">
-    <span class="st on">待主管审核</span><span class="arw">→</span>
-    <span class="st">待确认收到退货</span><span class="arw">→</span>
-    <span class="st">待财务退款</span><span class="arw">→</span>
-    <span class="st end">已退款 / 已抵扣结清</span>
-    <span class="arw">｜</span>
-    <span class="st">主管驳回 / 已取消 / 已作废</span>
-  </div>
+    <h2 id="q-return"><span class="n">12</span>退货</h2>
+    <p class="lead">退货是四方接力：登记、审核、确认收货、退款，缺一环就卡住。</p>
+    <div class="whorow">谁做：<span class="who">业务员</span>登记与确认收货 · <span class="who">主管</span>审核 · <span class="who">财务</span>退款</div>
+    <div class="fig" data-fig="return"></div>
+    <p class="fig-cap">九种状态。取消只在还没确认收货之前；主管通过后到财务退款前可作废；已退款是终态。</p>
+    <label class="ck"><input type="checkbox" data-k="t1"><span>订单 → 售后 → 发起退货（货款与运费分开填）</span></label>
+    <label class="ck"><input type="checkbox" data-k="t2"><span>主管审核通过 → 状态到「待确认收到退货」</span></label>
+    <label class="ck"><input type="checkbox" data-k="t3"><span>确认收到 → 财务退款，看是否自动抵扣未收款</span></label>
 
-  <label class="ck"><input type="checkbox" data-k="r1"><span><span class="who">业务员</span>订单详情 → 「退货记录」→「发起售后」</span></label>
-  <label class="ck"><input type="checkbox" data-k="r2"><span>按产品/数量登记（不选发货批次，系统按已发数量算还能退多少，超退会被拦）</span></label>
-  <label class="ck"><input type="checkbox" data-k="r3"><span>金额分三格填：<b>货款退款</b>、<b>运费退款</b>（不退就填 0）、<b>改价/其他调整</b>（可正可负）；总额由系统合计</span></label>
-  <label class="ck"><input type="checkbox" data-k="r4"><span>上传<b>退款登记表</b>附件（必填），提交</span></label>
-  <label class="ck"><input type="checkbox" data-k="r5"><span>主管（李四）审核通过 → 状态变「待确认收到退货」</span></label>
-  <label class="ck"><input type="checkbox" data-k="r6"><span>业务员或主管点「确认收到退货」→「待财务退款」</span></label>
-  <label class="ck"><input type="checkbox" data-k="r7"><span>财务确认：系统先自动冲订单未付款，剩余才现金退；看应收计划是否按抵扣回退</span></label>
+    <h2 id="q-sample"><span class="n">13</span>寄样</h2>
+    <p class="lead">寄样必须先批，批准时定死运费由谁出。</p>
+    <div class="whorow">谁做：<span class="who">业务员</span>申请与寄出 · <span class="who">主管</span>审批</div>
+    <div class="fig" data-fig="sample"></div>
+    <p class="fig-cap">五种状态：待审批、已批准、已寄样、已签收、已终止；客户确认是另一个字段，必须签收后才能登记。</p>
+    <label class="ck"><input type="checkbox" data-k="x1"><span>样品详情 → 申请寄样（收件人、承担方、运费）</span></label>
+    <label class="ck"><input type="checkbox" data-k="x2"><span>主管批准后登记寄件，运费等于审批金额且不能改</span></label>
+    <label class="ck"><input type="checkbox" data-k="x3"><span>客户签收后再登记确认结果</span></label>
 
-  <div class="tip warn">
-    <b>三个角色各管一段，别越权：</b>业务员只能申请/取消；审核要主管（<code>order:assign</code>）；确认收货是业务员或主管；<b>财务只读金额</b>——不能改退款总额、不能手选「抵扣还是退现」，金额有错只能驳回让业务员重提。
-  </div>
-  <div class="tip">
-    <b>抵扣怎么算：</b>可抵扣上限 = min（订单当前未付款，应收计划未结余额）；自动抵扣 = min（退款总额，可抵扣上限）；剩下的才是现金退款。现金退款 &gt; 0 必须填退款流水。
-  </div>
-</div>
+    <h2 id="q-draft"><span class="n">14</span>打样</h2>
+    <p class="lead">打样的批准不在 CRM 里，CRM 只记制作与寄出。</p>
+    <div class="whorow">谁做：<span class="who">业务员</span>建单、登记制作与寄样 · 批准在<span class="who">天初 OA</span></div>
+    <div class="fig" data-fig="draft"></div>
+    <p class="fig-cap">「登记制作」只记时间不改状态；驳回不是终点，改完能重报或由主管改判。</p>
+    <label class="ck"><input type="checkbox" data-k="e1"><span>样品 → 打样单 → 新建，等 OA 批完再继续</span></label>
+    <label class="ck"><input type="checkbox" data-k="e2"><span>登记制作 → 登记寄样 → 客户签收 → 登记确认</span></label>
+    <label class="ck"><input type="checkbox" data-k="e3"><span>客户不要了可以终止，终止是终态且要填原因</span></label>
 
-<!-- ---------- 1.4 ---------- -->
-<h3 id="f-sample">1.4 寄样：谁承担运费，审批时就定下来</h3>
-<div class="card">
-  <div class="flow">
-    <span class="step">样品管理</span><span class="arw">→</span>
-    <span class="step">样品详情</span><span class="arw">→</span>
-    <span class="step">寄样审批</span><span class="arw">→</span>
-    <span class="step gate">选承担方 + 填运费</span><span class="arw">→</span>
-    <span class="step">主管批准</span><span class="arw">→</span>
-    <span class="step">登记寄样</span><span class="arw">→</span>
-    <span class="step">签收</span><span class="arw">→</span>
-    <span class="step dark">客户确认</span>
-  </div>
-  <p class="flow-note">现有产品寄样要先走这道 CRM 内审批：提交时选<b>公司承担</b>或<b>客户承担</b>，填承运商与运费；批完再登记寄样，<b>运费不能在登记时改</b>。</p>
+    <h2 id="q-contract"><span class="n">15</span>合同</h2>
+    <p class="lead">合同是订单的附件式凭证，签完上传，作废留痕。</p>
+    <div class="whorow">谁做：<span class="who">业务员</span>上传与签署 · <span class="who">主管</span>作废已签合同</div>
+    <div class="fig" data-fig="contract"></div>
+    <p class="fig-cap">三种状态：待签草稿、已签署、已作废。作废是终态；「恢复」只恢复被删进回收站的合同。</p>
+    <label class="ck"><input type="checkbox" data-k="n1"><span>订单 → 合同 → 新建，走 OA 审批后上传回签件</span></label>
+    <label class="ck"><input type="checkbox" data-k="n2"><span>签署后状态变「已签署」，客户时间线出现记录</span></label>
+    <label class="ck"><input type="checkbox" data-k="n3"><span>要作废：填原因，已签的还要主管点一下</span></label>
 
-  <label class="ck"><input type="checkbox" data-k="m1"><span><span class="who">业务员</span>样品管理 → 点开样品详情 → 卡片<b>「寄样审批」</b>（卡片角上写着「寄样前主管批准」）</span></label>
-  <label class="ck"><input type="checkbox" data-k="m2"><span>填收件人、承运商、运费，<b>承担方</b>二选一：「公司承担」/「客户承担（客户付费寄样）」，点「提交寄样申请」</span></label>
-  <label class="ck"><input type="checkbox" data-k="m3"><span>主管（李四）在审批中心批准 → 样品详情出现「登记寄样」按钮</span></label>
-  <label class="ck"><input type="checkbox" data-k="m4"><span>点「登记寄样」（弹确认「请在样品实际寄出后登记」），确认运费一栏是<b>只读</b>的、跟审批金额一致</span></label>
-  <label class="ck"><input type="checkbox" data-k="m5"><span>登记签收 → 再点「客户确认」选接受/未通过（没签收点不了）</span></label>
-  <label class="ck"><input type="checkbox" data-k="m6"><span>去工作台看「本月寄样运费」里公司/客户两栏是否对得上</span></label>
+    <h2 id="q-approval"><span class="n">16</span>审批中心</h2>
+    <p class="lead">所有审批都汇到这里，批完自动回写原单据。</p>
+    <div class="whorow">谁做：<span class="who">主管</span>批常规节点 · <span class="who">财务</span>做会签</div>
+    <div class="fig" data-fig="support"></div>
+    <p class="fig-cap">审批单四态：待审、通过、驳回、撤回；处理完把状态写回报价、寄样、合同等单据。</p>
+    <label class="ck"><input type="checkbox" data-k="m1"><span>审批中心 → 待我审批，按单据类型筛选</span></label>
+    <label class="ck"><input type="checkbox" data-k="m2"><span>点通过或驳回（驳回必须写原因）</span></label>
+    <label class="ck"><input type="checkbox" data-k="m3"><span>回原单据确认状态真的变了</span></label>
 
-  <div class="tip bad">
-    <b>要改运费只能重新申请。</b>登记寄样时如果要改，会直接提示：寄样运费已在审批中确定为 X 元，如需修改请重新申请。这样「批的」和「寄的」永远是同一个数。
-  </div>
-  <div class="tip">
-    <b>状态要分清两层：</b>签收是物流事实（<code>signed</code>），客户接受/未通过才是业务事实（<code>confirm_status</code>），而且<b>必须签收之后</b>才能确认。
-  </div>
-</div>
+    <h2 id="q-task"><span class="n">17</span>任务与待办</h2>
+    <p class="lead">系统按规则自动派待办，人也能手工建；都挂在客户或订单上。</p>
+    <div class="whorow">谁做：<span class="who">业务员</span>处理自己的 · <span class="who">主管</span>看全组</div>
+    <div class="fig" data-fig="task"></div>
+    <p class="fig-cap">同一条待办只会走一条路：做完或取消，取消后不能再完成。</p>
+    <label class="ck"><input type="checkbox" data-k="u1"><span>工作台待办区点开一条，能跳到对应单据</span></label>
+    <label class="ck"><input type="checkbox" data-k="u2"><span>完成后状态变「已完成」，备注可留空</span></label>
+    <label class="ck"><input type="checkbox" data-k="u3"><span>不再需要的取消掉，终态后不能再完成</span></label>
 
-<!-- ---------- 1.5 ---------- -->
-<h3 id="f-stat">1.5 统计：工作台把两笔运费分开放</h3>
-<div class="card">
-  <div class="flow">
-    <span class="step">工作台</span><span class="arw">→</span>
-    <span class="step solid">「本月货款和运费」横条</span><span class="arw">→</span>
-    <span class="step">本月货款</span><span class="arw">｜</span>
-    <span class="step solid">订单运费</span><span class="arw">｜</span>
-    <span class="step solid">寄样运费</span>
-  </div>
-  <p class="flow-note">工作台 KPI 卡下面有一条横排摘要，三组数字并排，正好对应「货款 / 订单运费 / 寄样运费」三件事。</p>
-  <div class="kv">
-    <dt>本月货款</dt><dd>净货款（本月订单货款 − 整单优惠 − 本月已结算的货款退款，按原签单人统计）、货款退款</dd>
-    <dt>订单运费</dt><dd><b>向客户计收</b>（按下单月）、<b>退给客户</b>（按财务结算月）、<b>公司承担</b>（按实际发货月）——三个数字的月份口径<b>故意不同</b>，核数时别用同一个月的直觉套</dd>
-    <dt>寄样运费</dt><dd>客户承担 / 公司承担两栏，数据源是寄出记录的实发金额</dd>
-  </div>
-  <div class="tip">
-    <b>两个自查提示：</b>订单运费那组下面如果冒出「N 个发货批次未登记运费」，说明有批次漏填公司运费（去订单详情补）；寄样那组如果冒出「N 笔寄样缺少承担方」，说明有寄样记录没走审批或审批没批就寄了。
-  </div>
-  <div class="tip">
-    <b>看不到这条横排？</b>订单运费要 <code>order:view</code>，寄样运费要 <code>sample:view</code>，两组各自独立显示——只有一半权限就只看到一半。
-  </div>
-</div>
+    <h2 id="q-product"><span class="n">18</span>产品与价格</h2>
+    <p class="lead">报价能不能出得顺，取决于这里的资料齐不齐。</p>
+    <div class="whorow">谁做：<span class="who">产品评审</span>维护产品与价格 · <span class="who">主管</span>可改价</div>
+    <label class="ck"><input type="checkbox" data-k="v1"><span>产品中心 → 新建产品与 SKU，填对客名称与单位</span></label>
+    <label class="ck"><input type="checkbox" data-k="v2"><span>价格中心维护指导价与成本，缺成本的 SKU 报不了正式价</span></label>
+    <label class="ck"><input type="checkbox" data-k="v3"><span>报价时明细缺名称或单位，发送会被拦下</span></label>
 
-<!-- ================= 2 ================= -->
-<h2 id="map"><span class="n">2</span>系统总流程：一张图</h2>
-<p class="lead">整条主线是「线索 → 客户 → 商机 → 定制需求 → 报价 → 订单 → 发货 → 回款 → 完成」，中间挂三条支线：寄样、合同、退货。</p>
+    <h2 id="q-insight"><span class="n">19</span>新品洞察</h2>
+    <p class="lead">市场看到的机会先记成洞察，评审通过才转成可报价的东西。</p>
+    <div class="whorow">谁做：<span class="who">业务员</span>提 · <span class="who">产品评审</span>审</div>
+    <div class="fig" data-fig="insight"></div>
+    <p class="fig-cap">只有「已通过」能转线索；被否决的可以改内容后重报，算新一轮评审。</p>
+    <label class="ck"><input type="checkbox" data-k="w1"><span>新品洞察 → 新建，写清方向与目标客户</span></label>
+    <label class="ck"><input type="checkbox" data-k="w2"><span>提交评审后内容被冻结，改就要重新审</span></label>
+    <label class="ck"><input type="checkbox" data-k="w3"><span>通过后转成询价线索，进正常报价流程</span></label>
 
-<div class="card">
-  <div class="flow" style="gap:8px">
-    <span class="step">线索中心</span><span class="arw">→</span>
-    <span class="step">客户中心</span><span class="arw">→</span>
-    <span class="step">商机中心</span><span class="arw">→</span>
-    <span class="step">定制需求</span><span class="arw">→</span>
-    <span class="step solid">报价中心</span><span class="arw">→</span>
-    <span class="step">订单准备</span><span class="arw">→</span>
-    <span class="step solid">订单中心</span><span class="arw">→</span>
-    <span class="step">发货批次</span><span class="arw">→</span>
-    <span class="step">回款中心</span><span class="arw">→</span>
-    <span class="step dark">已完成</span>
-  </div>
-  <div class="flow" style="margin-top:10px">
-    <span class="step role">支线：样品管理（寄样审批 → 寄出 → 签收 → 客户确认）</span>
-    <span class="step role">支线：合同管理（草稿 → 签署 → 归档 / 作废）</span>
-    <span class="step role">支线：退货（发起售后 → 审核 → 收货 → 退款）</span>
-  </div>
-  <div class="flow" style="margin-top:10px">
-    <span class="step role">支撑：审批中心</span>
-    <span class="step role">工作台 / 数据分析</span>
-    <span class="step role">企业微信同步</span>
-    <span class="step role">撞单裁定 / 公海回收</span>
-    <span class="step role">AI 助手</span>
-    <span class="step role">回收站 / 系统设置</span>
-  </div>
-  <p class="flow-note" style="margin-top:10px">每条单据都带「状态」和「时间线」：状态决定还能做什么，时间线记录谁在什么时候做了什么（对账、追责都看它）。</p>
-</div>
+    <h2 id="q-stat"><span class="n">20</span>工作台统计</h2>
+    <p class="lead">首页的数字都来自单据，不同角色看到的范围不一样。</p>
+    <div class="whorow">谁做：<span class="who">所有人</span>看自己范围 · <span class="who">主管</span>看本部门</div>
+    <div class="fig" data-fig="stat"></div>
+    <p class="fig-cap">运费分四组取数：向客户收、我们付、未登记、寄样单列；都是记录，不进毛利。</p>
+    <label class="ck"><input type="checkbox" data-k="y1"><span>对照订单与批次，核一次「向客户收 / 公司承担」两个数</span></label>
+    <label class="ck"><input type="checkbox" data-k="y2"><span>看「未登记运费」的批次数，点进去补填</span></label>
 
-<!-- ================= 3 ================= -->
-<h2 id="main"><span class="n">3</span>主链路九段，逐步走</h2>
-<p class="lead">每段给：入口、做什么、状态怎么变、会拦你什么。可以边点边勾。</p>
+    <h2 id="q-admin"><span class="n">21</span>设置与权限</h2>
+    <p class="lead">谁能看什么、能改什么，全在这里配；改完让真人账号验一次。</p>
+    <div class="whorow">谁做：<span class="who">管理员</span></div>
+    <label class="ck"><input type="checkbox" data-k="z1"><span>系统设置 → 用户：建人、停用、重置密码</span></label>
+    <label class="ck"><input type="checkbox" data-k="z2"><span>角色权限：五个角色各自的勾选，改完用该角色登一次验拦截</span></label>
+    <label class="ck"><input type="checkbox" data-k="z3"><span>数据范围：本人 / 本部门及下级 / 全部，三档决定能看多少</span></label>
 
-<div class="card">
-  <h3>① 线索 → 客户</h3>
-  <div class="flow"><span class="step">线索中心</span><span class="arw">→</span><span class="step">新建/导入线索</span><span class="arw">→</span><span class="step">分配</span><span class="arw">→</span><span class="step">跟进</span><span class="arw">→</span><span class="step solid">转客户</span></div>
-  <div class="state-chain"><span class="st on">待分配</span><span class="arw">→</span><span class="st">已分配</span><span class="arw">→</span><span class="st">跟进中</span><span class="arw">→</span><span class="st end">已转客户</span><span class="arw">｜</span><span class="st">无效</span></div>
-  <label class="ck"><input type="checkbox" data-k="l1"><span>新建一条线索，填来源、联系人、需求描述</span></label>
-  <label class="ck"><input type="checkbox" data-k="l2"><span>分配给自己 → 状态变「已分配」；跟进一次 → 「跟进中」</span></label>
-  <label class="ck"><input type="checkbox" data-k="l3"><span>点「转客户」，填客户名、负责人，确认生成客户与商机</span></label>
-  <div class="tip">线索转客户<b>不可撤销</b>；转错了只能把客户软删/合并，线索本身仍标已转。</div>
-</div>
+    <h2 id="q-undo"><span class="n">22</span>点错了怎么退</h2>
+    <p class="lead">越往后越难退。先看图，再动手。</p>
+    <div class="whorow">谁做：<span class="who">业务员</span>退自己段 · <span class="who">主管</span>批撤回 · <span class="who">财务</span>作废回款</div>
+    <div class="fig" data-fig="undo"></div>
+    <p class="fig-cap">草稿只能删；待审批只能撤回；已通过能失效；已发送可失效或作废；已接受只能作废；转了订单都动不了。</p>
+    <details class="note"><summary>其余模块的撤回点</summary>
+      客户软删可恢复、有单据删不掉；商机有单据只能失单；发货批次已发货只能走售后；回款已确认只能作废；退货已退款不可作废；合同已签作废需主管。
+    </details>
 
-<div class="card">
-  <h3>② 客户：建档、查重、公海</h3>
-  <div class="flow"><span class="step">客户中心</span><span class="arw">→</span><span class="step">新建客户</span><span class="arw">→</span><span class="step gate">同名/企微待确认联系人会二次确认</span><span class="arw">→</span><span class="step">客户详情</span></div>
-  <label class="ck"><input type="checkbox" data-k="c1"><span>新建客户：如果存在同名或「企微待确认联系人」，会弹二层确认「仍然新建」</span></label>
-  <label class="ck"><input type="checkbox" data-k="c2"><span>进客户详情：看联系人、跟进记录、关联商机/报价/订单、时间线</span></label>
-  <label class="ck"><input type="checkbox" data-k="c3"><span>试一次「撞单裁定」：两条线索撞同一客户时在这里裁给谁</span></label>
-  <label class="ck"><input type="checkbox" data-k="c4"><span>试一次「释放公海」→ 客户中心「公海客户/回收复核」里能看到并按规则回收</span></label>
-  <div class="tip">客户是<b>软删除</b>：删了进回收站，可以恢复。有下游单据（报价/订单）时不会让你直接删。</div>
-</div>
-
-<div class="card">
-  <h3>③ 商机：阶段推进</h3>
-  <div class="flow"><span class="step">商机中心</span><span class="arw">→</span><span class="step">新建商机</span><span class="arw">→</span><span class="step">需求确认</span><span class="arw">→</span><span class="step">产品推荐</span><span class="arw">→</span><span class="step">核价</span><span class="arw">→</span><span class="step solid">已报价</span><span class="arw">→</span><span class="step">赢单/失单</span></div>
-  <label class="ck"><input type="checkbox" data-k="o1"><span>新建商机，挂到②那个客户上</span></label>
-  <label class="ck"><input type="checkbox" data-k="o2"><span>逐级推进阶段（阶段由系统字典配置，种子给了 9 级）</span></label>
-  <label class="ck"><input type="checkbox" data-k="o3"><span>报价正式发送后，商机会<b>自动</b>推进到「已报价」——回来确认一下</span></label>
-  <div class="tip">商机有下游单据时不能删，会提示先处理单据；放弃要走「失单」并填原因，漏斗才准。</div>
-</div>
-
-<div class="card">
-  <h3>④ 定制需求（原「知识库」里的询价）</h3>
-  <div class="flow"><span class="step">定制需求</span><span class="arw">→</span><span class="step">新建需求</span><span class="arw">→</span><span class="step">评估</span><span class="arw">→</span><span class="step">开发中</span><span class="arw">→</span><span class="step solid">转商机</span><span class="arw">→</span><span class="step">归档</span></div>
-  <div class="state-chain"><span class="st on">待评估</span><span class="arw">→</span><span class="st">开发中</span><span class="arw">→</span><span class="st end">已转商机</span><span class="arw">｜</span><span class="st">已归档</span></div>
-  <label class="ck"><input type="checkbox" data-k="i1"><span>新建一条定制需求（编号 XQ 开头），填客户/需求描述</span></label>
-  <label class="ck"><input type="checkbox" data-k="i2"><span>试「修订」：会留历史版本，老版本可查</span></label>
-  <label class="ck"><input type="checkbox" data-k="i3"><span>归档 → 再改回「待评估」，确认可逆</span></label>
-  <div class="tip">标准品报价不需要走这里；这里是「客户提的定制需求」，跟新品洞察转出来的「内部开发需求」是两回事，别混。</div>
-</div>
-
-<div class="card">
-  <h3>⑤ 报价：版本、审批、发送、客户结果</h3>
-  <div class="flow"><span class="step">报价中心</span><span class="arw">→</span><span class="step">新建报价</span><span class="arw">→</span><span class="step">加明细</span><span class="arw">→</span><span class="step gate">成本完整</span><span class="arw">→</span><span class="step gate">商品名/单位</span><span class="arw">→</span><span class="step gate">运费确认</span><span class="arw">→</span><span class="step">提交审批</span><span class="arw">→</span><span class="step solid">发送</span><span class="arw">→</span><span class="step dark">客户接受 / 拒绝</span></div>
-  <div class="state-chain">
-    <span class="st on">草稿</span><span class="arw">→</span><span class="st">待审批</span><span class="arw">→</span><span class="st">已通过</span><span class="arw">→</span><span class="st">已发送</span><span class="arw">→</span><span class="st end">已接受</span>
-    <span class="arw">｜</span><span class="st">审批未通过</span><span class="st">客户拒绝</span><span class="st">已失效</span><span class="st">已作废</span>
-  </div>
-  <label class="ck"><input type="checkbox" data-k="q11"><span>新建报价（挂商机）→ 加明细（SKU 或定制）</span></label>
-  <label class="ck"><input type="checkbox" data-k="q12"><span>看明细上的商品名/单位/成本是否齐全，缺了先补产品资料</span></label>
-  <label class="ck"><input type="checkbox" data-k="q13"><span>有运费就按 1.1 加「物流」费用并确认</span></label>
-  <label class="ck"><input type="checkbox" data-k="q14"><span>提交审批：毛利率达标可能免审直接过，不达标进审批中心</span></label>
-  <label class="ck"><input type="checkbox" data-k="q15"><span>正式发送（渠道/收件人）→ 下载 PDF 核对</span></label>
-  <label class="ck"><input type="checkbox" data-k="q16"><span>客户接受 → 报价状态「已接受」（拒绝就落「客户拒绝」，填原因）</span></label>
-  <div class="tip warn"><b>一条报价可以有多版</b>：V1 发出去后要改，只能「新建版本」；已发送/已接受的版本只能作废、不能删。审批撤回只在「待审批」时可用。</div>
-</div>
-
-<div class="card">
-  <h3>⑥ 订单：转单、状态推进</h3>
-  <div class="flow"><span class="step">报价详情</span><span class="arw">→</span><span class="step">转订单</span><span class="arw">→</span><span class="step">订单准备（草稿）</span><span class="arw">→</span><span class="step">确认</span><span class="arw">→</span><span class="step solid">正式订单</span></div>
-  <div class="state-chain"><span class="st on">待生产</span><span class="arw">→</span><span class="st">生产中</span><span class="arw">→</span><span class="st">已发货</span><span class="arw">→</span><span class="st">已签收</span><span class="arw">→</span><span class="st end">已完成</span><span class="arw">｜</span><span class="st">已取消</span></div>
-  <p class="flow-note">「订单准备」不在左侧菜单里，两个入口：报价详情点「转订单」，或订单中心页头那个「订单准备」按钮（列表分「草稿 / 已转正式订单 / 已作废」三个页签）。</p>
-  <label class="ck"><input type="checkbox" data-k="d1"><span>从已接受的报价「转订单」，先落到「订单准备」草稿</span></label>
-  <label class="ck"><input type="checkbox" data-k="d2"><span>检查草稿里的明细、价格、数量，确认后变正式订单</span></label>
-  <label class="ck"><input type="checkbox" data-k="d3"><span>推进「生产中 → 已发货 → 已签收」</span></label>
-  <label class="ck"><input type="checkbox" data-k="d4"><span>试「取消订单」：没有已确认回款才让取消</span></label>
-  <div class="tip bad"><b>两道硬约束：</b>① 同一个报价版本只能转一次订单（防重复下单）；② 订单还有未收款时不能标「已完成」，要先收款或作废回款。</div>
-</div>
-
-<div class="card">
-  <h3>⑦ 发货：批次与运费</h3>
-  <div class="flow"><span class="step">订单详情</span><span class="arw">→</span><span class="step">发货批次</span><span class="arw">→</span><span class="step">排发货批次</span><span class="arw">→</span><span class="step">登记发货</span><span class="arw">→</span><span class="step solid">已发货</span></div>
-  <p>详见 <a href="#f-ship">1.2</a>：可留空运费、之后补填；已发货批次不能取消，要走售后。</p>
-</div>
-
-<div class="card">
-  <h3>⑧ 应收与回款</h3>
-  <div class="flow"><span class="step">回款中心</span><span class="arw">→</span><span class="step">应收计划</span><span class="arw">→</span><span class="step">登记回款</span><span class="arw">→</span><span class="step gate">财务确认</span><span class="arw">→</span><span class="step solid">已回款</span></div>
-  <div class="state-chain">
-    <span class="st on">应收：待回款</span><span class="arw">→</span><span class="st">部分回款</span><span class="arw">→</span><span class="st end">已回款</span><span class="arw">｜</span><span class="st">已逾期</span>
-    <span class="arw">　</span>
-    <span class="st on">回款：待财务确认</span><span class="arw">→</span><span class="st end">已确认</span><span class="arw">｜</span><span class="st">已驳回 / 已作废</span>
-  </div>
-  <label class="ck"><input type="checkbox" data-k="p1"><span>订单生成后看默认应收计划（通常是全款一期），财务可拆成多期</span></label>
-  <label class="ck"><input type="checkbox" data-k="p2"><span>业务员/财务登记一笔回款 → 状态「待财务确认」</span></label>
-  <label class="ck"><input type="checkbox" data-k="p3"><span>财务确认 → 应收变「部分回款/已回款」</span></label>
-  <label class="ck"><input type="checkbox" data-k="p4"><span>试「作废回款」：已确认的错账要财务先作废（必填原因），订单才能取消</span></label>
-  <div class="tip"><b>回款的错账只能「作废」不能删</b>：钱到过账这件事要留痕，作废会把分配冲回、应收期次退回，并保留原确认人与时间。</div>
-</div>
-
-<div class="card">
-  <h3>⑨ 完成与签收</h3>
-  <div class="flow"><span class="step">已发货</span><span class="arw">→</span><span class="step">已签收</span><span class="arw">→</span><span class="step gate">全部回款确认</span><span class="arw">→</span><span class="step dark">已完成</span></div>
-  <label class="ck"><input type="checkbox" data-k="e1"><span>订单标「已签收」</span></label>
-  <label class="ck"><input type="checkbox" data-k="e2"><span>确认全部回款后标「已完成」；没回完会被拦</span></label>
-  <label class="ck"><input type="checkbox" data-k="e3"><span>已完成订单如果要回退（纠错），取消时必须填理由</span></label>
-</div>
-
-<!-- ================= 4 ================= -->
-<h2 id="branch"><span class="n">4</span>支线与支撑：按需走</h2>
-
-<div class="grid2">
-  <div class="card">
-    <h3>寄样（详见 1.4）</h3>
-    <div class="flow"><span class="step">样品管理</span><span class="arw">→</span><span class="step">新建样品</span><span class="arw">→</span><span class="step">打样审批</span><span class="arw">→</span><span class="step">寄样审批</span><span class="arw">→</span><span class="step">寄出/签收</span><span class="arw">→</span><span class="step dark">客户确认</span></div>
-    <label class="ck"><input type="checkbox" data-k="b1"><span>定制样品：先走「打样审批」，批了才能登记制作/寄样</span></label>
-    <label class="ck"><input type="checkbox" data-k="b2"><span>现有产品：直接走「寄样审批」（1.4 那条）</span></label>
-    <div class="tip">打样草稿/被驳回可以删；<b>已经批下来、甚至已经寄出/签收的单子想停下，点「终止打样」</b>（必填原因）——已发生的寄送与签收记录会保留，终止只表示流程不再往下走，且终止后不能再操作。</div>
-  </div>
-
-  <div class="card">
-    <h3>合同</h3>
-    <div class="flow"><span class="step">合同管理</span><span class="arw">→</span><span class="step">新建合同</span><span class="arw">→</span><span class="step">上传原件</span><span class="arw">→</span><span class="step">签署</span><span class="arw">→</span><span class="step dark">归档 / 作废</span></div>
-    <div class="state-chain"><span class="st on">待签草稿</span><span class="arw">→</span><span class="st end">已签署</span><span class="arw">｜</span><span class="st">已作废</span></div>
-    <label class="ck"><input type="checkbox" data-k="b3"><span>新建合同必须挂客户，且客户要有负责人，否则提示先补归属</span></label>
-    <label class="ck"><input type="checkbox" data-k="b4"><span>已签合同作废要主管；天初 OA 里办的审批会在 CRM 同步进度</span></label>
-    <div class="tip">合同模板/月结协议在「合同管理 → 合同资料库」；培训资料在左侧「资料库」，两边不混。</div>
-  </div>
-
-  <div class="card">
-    <h3>退货（详见 1.3）</h3>
-    <div class="flow"><span class="step">订单详情</span><span class="arw">→</span><span class="step">退货记录</span><span class="arw">→</span><span class="step">发起售后</span><span class="arw">→</span><span class="step">审核</span><span class="arw">→</span><span class="step">收货</span><span class="arw">→</span><span class="step dark">退款</span></div>
-    <label class="ck"><input type="checkbox" data-k="b5"><span>只能退「本单已实发」的产品：没登记发货的明细会被拦（「只能退这张订单里的已发产品」）</span></label>
-    <label class="ck"><input type="checkbox" data-k="b6"><span>审核前可取消；确认收货后、财务确认前可作废（释放可退数量）</span></label>
-  </div>
-
-  <div class="card">
-    <h3>企业微信</h3>
-    <div class="flow"><span class="step">企业微信</span><span class="arw">→</span><span class="step">同步客户</span><span class="arw">→</span><span class="step">待确认联系人</span><span class="arw">→</span><span class="step">并入客户</span><span class="arw">→</span><span class="step dark">跟进关系</span></div>
-    <label class="ck"><input type="checkbox" data-k="b7"><span>点右上角「更新企微数据」，看同步结果与被跳过的记录</span></label>
-    <label class="ck"><input type="checkbox" data-k="b8"><span>在「待确认联系人」里把一条并入现有客户（或新建客户）</span></label>
-    <label class="ck"><input type="checkbox" data-k="b9"><span>离职继承：把某成员的客户转给接手人，接手人必须在职</span></label>
-    <div class="tip">未配置企微凭据时，这些入口会明确提示「还没配置」，不会静默失败。</div>
-  </div>
-
-  <div class="card">
-    <h3>任务与跟进</h3>
-    <div class="flow"><span class="step">客户详情</span><span class="arw">→</span><span class="step">新增跟进</span><span class="arw">→</span><span class="step gate">填下一动作 + 下次跟进时间</span><span class="arw">→</span><span class="step">生成销售任务</span><span class="arw">→</span><span class="step dark">完成 / 取消</span></div>
-    <label class="ck"><input type="checkbox" data-k="b10"><span>新增跟进不填「下一动作/下次时间」会被拦，这是刻意设计</span></label>
-    <label class="ck"><input type="checkbox" data-k="b11"><span>去销售任务里延期/完成/取消，看任务终态不能再改</span></label>
-  </div>
-
-  <div class="card">
-    <h3>审批中心</h3>
-    <div class="flow"><span class="step">审批中心</span><span class="arw">→</span><span class="step">待我审批</span><span class="arw">→</span><span class="step">通过 / 驳回</span><span class="arw">→</span><span class="step dark">回写业务单据</span></div>
-    <label class="ck"><input type="checkbox" data-k="b12"><span>用主管账号看：报价版本审批、寄样审批都会出现在这里</span></label>
-    <label class="ck"><input type="checkbox" data-k="b13"><span>驳回一条，回到原单据确认状态与驳回原因都写清了</span></label>
-  </div>
-
-  <div class="card">
-    <h3>AI 助手</h3>
-    <div class="flow"><span class="step">AI 助手 / 右下角 Copilot</span><span class="arw">→</span><span class="step">提问</span><span class="arw">→</span><span class="step">查数据</span><span class="arw">→</span><span class="step gate">高风险动作要你确认</span><span class="arw">→</span><span class="step dark">落审计</span></div>
-    <label class="ck"><input type="checkbox" data-k="b14"><span>问一句「我手上最该先跟的商机是哪个？」看它给出的依据</span></label>
-    <label class="ck"><input type="checkbox" data-k="b15"><span>让它做一个会改数据的动作，确认「确认/取消」卡片出现，取消后没有任何落库</span></label>
-    <div class="tip">未配置模型时它会明确说「Agent 还没有配置模型」，这是预期行为，不是坏了。</div>
-  </div>
-
-  <div class="card">
-    <h3>回收站、撞单、公海</h3>
-    <div class="flow"><span class="step">回收站</span><span class="arw">→</span><span class="step">恢复误删</span><span class="arw">｜</span><span class="step">撞单裁定</span><span class="arw">→</span><span class="step">判给谁</span><span class="arw">｜</span><span class="step">公海回收</span><span class="arw">→</span><span class="step dark">回收/领取</span></div>
-    <label class="ck"><input type="checkbox" data-k="b16"><span>删一条线索 → 去回收站恢复</span></label>
-    <label class="ck"><input type="checkbox" data-k="b17"><span>释放一个客户到公海 → 在「回收复核」里批准或驳回</span></label>
-  </div>
-</div>
-
-<!-- ================= 5 ================= -->
-<h2 id="undo"><span class="n">5</span>撤回点速查：走错了怎么办</h2>
-<p class="lead">走查时最容易慌的是「点错了能不能退」。这张表是各环节现有的撤回动作，以及已知做不到的。</p>
-
-<table>
-  <thead><tr><th style="width:110px">环节</th><th>能撤回 / 终止的动作</th><th style="width:180px">做不到的</th></tr></thead>
-  <tbody>
-    <tr><td>线索</td><td>删除/恢复、废弃、释放公海、转客户</td><td><span class="pill bad">转化不可撤</span></td></tr>
-    <tr><td>客户</td><td>软删/恢复、转交、释放公海、领取、合并</td><td>—</td></tr>
-    <tr><td>商机</td><td>失单、重开、删除（有下游单据会被拦）</td><td>—</td></tr>
-    <tr><td>定制需求</td><td>归档、删除、修订、改回状态</td><td>—</td></tr>
-    <tr><td>报价</td><td>撤回审批（仅待审批）、<b>作废报价</b>（已发送/已接受可用，必填原因）、客户拒绝、过期、新建版本</td><td>已转订单不能作废</td></tr>
-    <tr><td>订单草稿</td><td>可改、可确认、<b>作废</b>（必填原因；明细与审计保留）</td><td>已转正式订单不能作废</td></tr>
-    <tr><td>订单</td><td>取消（有已确认回款要先作废回款）、交期变更作废、已完成回退需填理由</td><td>—</td></tr>
-    <tr><td>发货</td><td>未发货批次可取消；已发货发起售后</td><td>—</td></tr>
-    <tr><td>应收</td><td>删除（无回款时）、随订单取消联动作废</td><td>—</td></tr>
-    <tr><td>回款</td><td>待确认可驳回/改；已确认由财务作废（必填原因）</td><td>—</td></tr>
-    <tr><td>退货</td><td>审核前取消；确认收货后、财务确认前作废</td><td>已退款/已结清不可作废</td></tr>
-    <tr><td>寄样 / 打样</td><td>草稿/驳回可删、<b>终止</b>（已批准、已寄样、已签收都能终止，必填原因）、可开修订版</td><td>已终止是终态</td></tr>
-    <tr><td>合同</td><td>撤回 OA、作废（已签需主管）、删除、恢复</td><td>—</td></tr>
-    <tr><td>任务</td><td>取消（终态后不能再完成）</td><td>—</td></tr>
-  </tbody>
-</table>
-
-<!-- ================= 6 ================= -->
-<h2 id="plan"><span class="n">6</span>建议走查顺序</h2>
-
-<div class="card soft">
-  <div class="grid2">
-    <div>
-      <h3 style="margin-top:0">半天版（先验证运费口径）</h3>
-      <ol style="margin:6px 0">
-        <li>1.1 报价加物流费 + 确认运费</li>
-        <li>提交审批 → 主管批 → 发送 → 出 PDF 核对</li>
-        <li>转订单 → 发货（运费留空）→ 回批次补填</li>
-        <li>工作台核对「向客户收」与「公司承担」两栏</li>
+    <h2 id="q-week"><span class="n">23</span>第一周清单</h2>
+    <p class="lead">六段推进，每段做完再进下一段。</p>
+    <div class="fig" data-fig="route"></div>
+    <p class="fig-cap">准备 → 线索客户商机 → 报价发出 → 订单发货收款 → 四条支线 → 撤回与收尾。</p>
+    <details class="note"><summary>展开 30 步细表</summary>
+      <ol style="margin:6px 0 0 18px;padding:0;font-size:13px">
+        <li>登录，看左侧菜单是否齐全</li>
+        <li>系统设置里看五个角色的勾选</li>
+        <li>建线索 → 分配 → 跟进 → 转客户</li>
+        <li>打开新客户，补联系人，看时间线</li>
+        <li>建商机，推到需求确认，建一条定制需求</li>
+        <li>新建报价，加明细</li>
+        <li>加客户承担运费并确认</li>
+        <li>提交审批，走完审批</li>
+        <li>正式发送，下载 PDF 核对</li>
+        <li>记录客户接受</li>
+        <li>转订单，确认成正式订单</li>
+        <li>排发货批次，登记发货</li>
+        <li>补填运费</li>
+        <li>回工作台核三个数</li>
+        <li>登记回款，财务确认，签收，完成</li>
+        <li>发起退货（货款与运费分开）</li>
+        <li>审核 → 确认收货 → 财务退款</li>
+        <li>另开一单试取消与作废</li>
+        <li>寄样（公司承担）走完四步</li>
+        <li>再走一单客户承担，看工作台两栏</li>
+        <li>打样单走制作与寄样</li>
+        <li>另一单试终止</li>
+        <li>合同新建 → 上传 → 签署 → 作废 → 恢复</li>
+        <li>报价提交后撤回审批</li>
+        <li>发送后作废报价</li>
+        <li>转单后再试作废（应被拦）</li>
+        <li>作废一笔已确认回款</li>
+        <li>公海：释放 → 审批 → 领取</li>
+        <li>回收站恢复一条记录</li>
+        <li>企微同步一次，AI 问一句并试一次确认动作</li>
       </ol>
+    </details>
+
+    <div class="tip ok">
+      <b>判断做没做好：</b>状态变对、数字对得上、退得回去、越权时说明缺什么。四条都满足，这条流程就算通了。
     </div>
-    <div>
-      <h3 style="margin-top:0">一天版（含支线）</h3>
-      <ol style="margin:6px 0">
-        <li>线索 → 客户 → 商机 → 定制需求</li>
-        <li>报价全链路（含多版本、作废）</li>
-        <li>订单 → 发货 → 应收 → 回款 → 完成</li>
-        <li>退货一条（货款 + 运费分开，验自动抵扣）</li>
-        <li>寄样一条（公司承担 / 客户承担各一次）</li>
-        <li>合同、企业微信、AI 助手各点一次</li>
-      </ol>
-    </div>
-  </div>
-</div>
 
-<div class="tip ok">
-  <b>走完怎么判断「对了」：</b>每个状态都和历史记录对得上——报价发送后商机自动到「已报价」、回款确认后应收期次变化、退货财务确认后应收被冲减、寄样运费与审批金额一致。哪一处对不上，就是真的有问题。
+  </main>
 </div>
-
-<div class="tip">
-  <b>这一页的边界：</b>只覆盖页面能点到的业务流程，不含部署、迁移、权限配置这些运维动作；「系统设置」里的字典/费率/权限属于配置项，走查时按需看，不影响上面这些链路。
-</div>
-
-</main>
 </div>
 
 <script>
 (function(){
-  var KEY='crm-walkthrough-v1';
-  var boxes=[].slice.call(document.querySelectorAll('.ck input'));
-  var saved={};
-  try{ saved=JSON.parse(localStorage.getItem(KEY)||'{}'); }catch(e){ saved={}; }
+  var FIGS = {
+    gates:{ title:'正式发送要过七道闸门',
+      nodes:[
+        {id:'b0',k:'start',row:0,col:0,t:'点正式发送'},
+        {id:'b1',k:'gate', row:1,col:0,t:'审批已通过?'},
+        {id:'b2',k:'gate', row:2,col:0,t:'是当前版本、\n状态可发?'},
+        {id:'b3',k:'gate', row:3,col:0,t:'没过有效期?'},
+        {id:'b4',k:'gate', row:4,col:0,t:'成本完整?'},
+        {id:'b5',k:'gate', row:5,col:0,t:'明细有名字单位?'},
+        {id:'b6',k:'gate', row:6,col:0,t:'运费已确认?'},
+        {id:'b7',k:'end',  row:7,col:0,t:'已发送·推进商机'},
+        {id:'ba1',k:'alt', row:1,col:1,t:'未通过审批'},
+        {id:'ba2',k:'alt', row:2,col:1,t:'请新建版本'},
+        {id:'ba3',k:'alt', row:3,col:1,t:'已过有效期'},
+        {id:'ba4',k:'alt', row:4,col:1,t:'只能存草稿'},
+        {id:'ba5',k:'alt', row:5,col:1,t:'商品资料不完整'},
+        {id:'ba6',k:'alt', row:6,col:1,t:'先确认金额'}
+      ],
+      edges:[
+        {f:'b0',t:'b1',k:'v'},
+        {f:'b1',t:'ba1',k:'h',l:'否'},{f:'b1',t:'b2',k:'v',l:'是'},
+        {f:'b2',t:'ba2',k:'h',l:'否'},{f:'b2',t:'b3',k:'v',l:'是'},
+        {f:'b3',t:'ba3',k:'h',l:'否'},{f:'b3',t:'b4',k:'v',l:'是'},
+        {f:'b4',t:'ba4',k:'h',l:'否'},{f:'b4',t:'b5',k:'v',l:'是'},
+        {f:'b5',t:'ba5',k:'h',l:'否'},{f:'b5',t:'b6',k:'v',l:'是'},
+        {f:'b6',t:'ba6',k:'h',l:'否'},{f:'b6',t:'b7',k:'v',l:'是'}
+      ]
+    },
+
+    undo:{ title:'报价点上错，从哪儿退',
+      nodes:[
+        {id:'u0',k:'step',row:0,col:0,t:'草稿'},
+        {id:'u1',k:'step',row:1,col:0,t:'待审批'},
+        {id:'u2',k:'step',row:2,col:0,t:'已通过'},
+        {id:'u3',k:'step',row:3,col:0,t:'已发送'},
+        {id:'u4',k:'step',row:4,col:0,t:'已接受'},
+        {id:'u5',k:'end', row:5,col:0,t:'已转订单'},
+        {id:'ua0',k:'alt',row:0,col:1,t:'直接删除'},
+        {id:'ua1',k:'alt',row:1,col:1,t:'撤回 → 回草稿'},
+        {id:'ua2',k:'alt',row:2,col:1,t:'标记失效'},
+        {id:'ua3',k:'alt',row:3,col:1,t:'失效 / 作废'},
+        {id:'ua4',k:'alt',row:4,col:1,t:'作废·必填原因'},
+        {id:'ua5',k:'alt',row:5,col:1,t:'不能再作废'}
+      ],
+      edges:[
+        {f:'u0',t:'u1',k:'v'},{f:'u1',t:'u2',k:'v'},{f:'u2',t:'u3',k:'v'},
+        {f:'u3',t:'u4',k:'v'},{f:'u4',t:'u5',k:'v'},
+        {f:'u0',t:'ua0',k:'h',l:'删除',dash:1},
+        {f:'u1',t:'ua1',k:'h',l:'撤回',dash:1},
+        {f:'u2',t:'ua2',k:'h',l:'失效',dash:1},
+        {f:'u3',t:'ua3',k:'h',l:'两种出口',dash:1},
+        {f:'u4',t:'ua4',k:'h',l:'作废',dash:1},
+        {f:'u5',t:'ua5',k:'h',l:'被拦',dash:1}
+      ]
+    },
+
+    route:{ title:'30 步拆成六段',
+      nodes:[
+        {id:'r1',k:'start',row:0,col:0,t:'第 1–2 步\n准备：登录·看角色'},
+        {id:'r2',k:'step', row:1,col:0,t:'第 3–5 步\n线索→客户→商机'},
+        {id:'r3',k:'step', row:2,col:0,t:'第 6–10 步\n报价到发出'},
+        {id:'r4',k:'step', row:3,col:0,t:'第 11–15 步\n订单·发货·回款'},
+        {id:'r5',k:'step', row:4,col:0,t:'第 16–23 步\n四条支线各一遍'},
+        {id:'r6',k:'end',  row:5,col:0,t:'第 24–30 步\n撤回·公海·外部'}
+      ],
+      edges:[
+        {f:'r1',t:'r2',k:'v'},{f:'r2',t:'r3',k:'v'},{f:'r3',t:'r4',k:'v'},
+        {f:'r4',t:'r5',k:'v'},{f:'r5',t:'r6',k:'v'}
+      ]
+    },
+
+    map:{ title:'系统总流程',
+      nodes:[
+        {id:'a1',k:'start',row:0,col:0,t:'线索'},
+        {id:'a2',k:'step', row:1,col:0,t:'客户'},
+        {id:'a3',k:'step', row:2,col:0,t:'商机'},
+        {id:'a4',k:'step', row:3,col:0,t:'报价单'},
+        {id:'a5',k:'step', row:4,col:0,t:'订单'},
+        {id:'a6',k:'step', row:5,col:0,t:'发货批次'},
+        {id:'a7',k:'step', row:6,col:0,t:'应收计划'},
+        {id:'a8',k:'step', row:7,col:0,t:'回款记录'},
+        {id:'a9',k:'end', row:8,col:0,t:'完 成'},
+        {id:'b1',k:'alt', row:1,col:1,t:'撞单查重'},
+        {id:'b2',k:'alt', row:2,col:1,t:'定制询价'},
+        {id:'b3',k:'alt', row:3,col:1,t:'寄样 / 打样'},
+        {id:'b4',k:'alt', row:4,col:1,t:'合同'},
+        {id:'b5',k:'alt', row:5,col:1,t:'退货售后'},
+        {id:'b6',k:'alt', row:7,col:1,t:'驳回 · 作废'}
+      ],
+      edges:[
+        {f:'a1',t:'a2',k:'v'},{f:'a2',t:'a3',k:'v'},{f:'a3',t:'a4',k:'v'},
+        {f:'a4',t:'a5',k:'v'},{f:'a5',t:'a6',k:'v'},{f:'a6',t:'a7',k:'v'},
+        {f:'a7',t:'a8',k:'v'},{f:'a8',t:'a9',k:'v'},
+        {f:'a2',t:'b1',k:'h',dash:1},
+        {f:'a3',t:'b2',k:'h',dash:1},
+        {f:'a4',t:'b3',k:'h',dash:1},
+        {f:'a5',t:'b4',k:'h',dash:1},
+        {f:'a6',t:'b5',k:'h',dash:1},
+        {f:'a8',t:'b6',k:'h',dash:1}
+      ]
+    },
+
+    quote:{ title:'报价单的状态流转',
+      nodes:[
+        {id:'q0',k:'start',row:0,col:0,t:'草稿'},
+        {id:'q1',k:'gate', row:1,col:0,t:'明细都在授权内？'},
+        {id:'qa',k:'step', row:1,col:1,t:'待审批'},
+        {id:'qf',k:'alt',  row:1,col:2,t:'撤回 → 回草稿'},
+        {id:'q2',k:'step', row:2,col:0,t:'已通过'},
+        {id:'qb',k:'alt',  row:2,col:1,t:'审批未通过'},
+        {id:'q3',k:'step', row:3,col:0,t:'已发送'},
+        {id:'qc',k:'alt',  row:3,col:1,t:'已失效'},
+        {id:'q4',k:'gate', row:4,col:0,t:'客户反馈'},
+        {id:'qd',k:'alt',  row:4,col:1,t:'客户拒绝'},
+        {id:'q5',k:'step', row:5,col:0,t:'已接受'},
+        {id:'qe',k:'alt',  row:5,col:1,t:'已作废'},
+        {id:'q6',k:'end',  row:6,col:0,t:'可转订单'}
+      ],
+      edges:[
+        {f:'q0',t:'q1',k:'v'},
+        {f:'q1',t:'q2',k:'v',l:'是'},
+        {f:'q1',t:'qa',k:'h',l:'否'},
+        {f:'qa',t:'q2',k:'z',l:'通过'},
+        {f:'qa',t:'qb',k:'v',l:'驳回'},
+        {f:'qa',t:'qf',k:'h',l:'撤回'},
+        {f:'q2',t:'q3',k:'v',l:'正式发送'},
+        {f:'q3',t:'qc',k:'h',l:'标记失效'},
+        {f:'q3',t:'q4',k:'v'},
+        {f:'q4',t:'qd',k:'h',l:'拒绝'},
+        {f:'q4',t:'q5',k:'v',l:'接受'},
+        {f:'q5',t:'qe',k:'h',l:'作废'},
+        {f:'q5',t:'q6',k:'v'}
+      ]
+    },
+
+    ship:{ title:'发货批次的状态流转',
+      nodes:[
+        {id:'s0',k:'start',row:0,col:0,t:'待发货（排批次）'},
+        {id:'sa',k:'alt',  row:0,col:1,t:'已取消'},
+        {id:'s1',k:'step', row:1,col:0,t:'登记发货'},
+        {id:'s2',k:'step', row:2,col:0,t:'已发货'},
+        {id:'sb',k:'alt',  row:2,col:1,t:'不能取消：走售后'},
+        {id:'s3',k:'step', row:3,col:0,t:'填写运费'},
+        {id:'s4',k:'end',  row:4,col:0,t:'计入工作台'}
+      ],
+      edges:[
+        {f:'s0',t:'sa',k:'h',l:'未发货可取消'},
+        {f:'s0',t:'s1',k:'v',l:'排定数量'},
+        {f:'s1',t:'s2',k:'v',l:'运费可先空'},
+        {f:'s2',t:'sb',k:'h',l:'取消被拦'},
+        {f:'s2',t:'s3',k:'v',l:'事后补填'},
+        {f:'s3',t:'s4',k:'v'}
+      ]
+    },
+
+    return:{ title:'退货售后的状态流转',
+      nodes:[
+        {id:'r0',k:'start',row:0,col:0,t:'待主管审核'},
+        {id:'ra',k:'alt',  row:0,col:1,t:'已取消'},
+        {id:'r1',k:'step', row:1,col:0,t:'待确认收到退货'},
+        {id:'rb',k:'alt',  row:1,col:1,t:'主管驳回'},
+        {id:'r2',k:'step', row:2,col:0,t:'待财务退款'},
+        {id:'rc',k:'alt',  row:2,col:1,t:'财务退回修改'},
+        {id:'r3',k:'end',  row:3,col:0,t:'已退款或抵扣结清'},
+        {id:'rd',k:'alt',  row:3,col:1,t:'已作废'}
+      ],
+      edges:[
+        {f:'r0',t:'ra',k:'h',l:'未收货前'},
+        {f:'r0',t:'r1',k:'v',l:'审核通过'},
+        {f:'r0',t:'rb',k:'v',l:'驳回'},
+        {f:'r1',t:'r2',k:'v',l:'确认收货'},
+        {f:'r2',t:'rc',k:'h',l:'金额不对'},
+        {f:'r2',t:'r3',k:'v',l:'确认退款'},
+        {f:'r2',t:'rd',k:'v',l:'作废'}
+      ]
+    },
+
+    sample:{ title:'寄样（现有产品）的状态流转',
+      nodes:[
+        {id:'m0',k:'start',row:0,col:0,t:'样品建档（待审批）'},
+        {id:'ma',k:'alt',  row:0,col:1,t:'定制样品先过 OA'},
+        {id:'m1',k:'step', row:1,col:0,t:'提交寄样申请'},
+        {id:'mb',k:'alt',  row:1,col:1,t:'驳回：改后重提'},
+        {id:'m2',k:'step', row:2,col:0,t:'已批准'},
+        {id:'mc',k:'alt',  row:2,col:1,t:'已终止'},
+        {id:'m3',k:'step', row:3,col:0,t:'已寄样'},
+        {id:'m4',k:'step', row:4,col:0,t:'已签收'},
+        {id:'m5',k:'end',  row:5,col:0,t:'登记客户确认'}
+      ],
+      edges:[
+        {f:'m0',t:'ma',k:'h',dash:1,l:'定制才要'},
+        {f:'m0',t:'m1',k:'v',l:'可直接申请'},
+        {f:'m1',t:'mb',k:'h',l:'驳回'},
+        {f:'m1',t:'m2',k:'v',l:'主管批准'},
+        {f:'m2',t:'mc',k:'h',l:'客户不要了'},
+        {f:'m2',t:'m3',k:'v',l:'登记寄件'},
+        {f:'m3',t:'m4',k:'v'},
+        {f:'m4',t:'m5',k:'v',l:'签收后才能确认'}
+      ]
+    },
+
+    stat:{ title:'工作台几组数字的来源',
+      nodes:[
+        {id:'t0',k:'start',row:0,col:1,t:'工作台'},
+        {id:'t1',k:'step', row:1,col:0,t:'本月货款'},
+        {id:'t2',k:'step', row:1,col:1,t:'订单运费'},
+        {id:'t3',k:'step', row:1,col:2,t:'寄样运费'},
+        {id:'t1a',k:'alt',row:2,col:0,t:'货款−优惠−退款'},
+        {id:'t2a',k:'alt',row:2,col:1,t:'向客户计收 / 公司承担 / 未登记'},
+        {id:'t3a',k:'alt',row:2,col:2,t:'客户承担 / 公司承担'}
+      ],
+      edges:[
+        {f:'t0',t:'t1',k:'z'},{f:'t0',t:'t2',k:'v'},{f:'t0',t:'t3',k:'z'},
+        {f:'t1',t:'t1a',k:'v'},{f:'t2',t:'t2a',k:'v'},{f:'t3',t:'t3a',k:'v'}
+      ]
+    },
+
+    lead:{ title:'线索的状态流转',
+      nodes:[
+        {id:'c0',k:'start',row:0,col:0,t:'待分配'},
+        {id:'c1',k:'step', row:1,col:0,t:'已分配'},
+        {id:'ca',k:'alt',  row:1,col:1,t:'无效（填原因）'},
+        {id:'c2',k:'end',  row:2,col:0,t:'已转客户'}
+      ],
+      edges:[
+        {f:'c0',t:'c1',k:'v',l:'分配 / 领取'},
+        {f:'c1',t:'ca',k:'h',l:'判为无效'},
+        {f:'c1',t:'c2',k:'v',l:'转客户'}
+      ]
+    },
+
+    opp:{ title:'商机阶段与结果',
+      nodes:[
+        {id:'o0',k:'start',row:0,col:0,t:'新询盘'},
+        {id:'o1',k:'step', row:1,col:0,t:'需求确认'},
+        {id:'oa',k:'alt',  row:0,col:1,t:'定制询价 XQ'},
+        {id:'o2',k:'step', row:2,col:0,t:'产品推荐'},
+        {id:'o3',k:'step', row:3,col:0,t:'核价'},
+        {id:'o4',k:'step', row:4,col:0,t:'已报价（发送后自动）'},
+        {id:'o5',k:'step', row:5,col:0,t:'样品·谈判·待下单'},
+        {id:'ob',k:'alt',  row:5,col:1,t:'输单（填原因）'},
+        {id:'o6',k:'end',  row:6,col:0,t:'成交（赢单）'}
+      ],
+      edges:[
+        {f:'o0',t:'oa',k:'h',dash:1,l:'没有现货'},
+        {f:'o0',t:'o1',k:'v'},
+        {f:'o1',t:'o2',k:'v'},{f:'o2',t:'o3',k:'v'},{f:'o3',t:'o4',k:'v'},{f:'o4',t:'o5',k:'v'},
+        {f:'o5',t:'ob',k:'h',dash:1,l:'不成'},
+        {f:'o5',t:'o6',k:'v',l:'成交'}
+      ]
+    },
+
+    order:{ title:'订单的状态流转',
+      nodes:[
+        {id:'d0',k:'start',row:0,col:0,t:'报价已接受'},
+        {id:'d1',k:'step', row:1,col:0,t:'订单草稿'},
+        {id:'da',k:'alt',  row:1,col:1,t:'作废草稿（填原因）'},
+        {id:'d2',k:'step', row:2,col:0,t:'待生产'},
+        {id:'d3',k:'step', row:3,col:0,t:'生产中'},
+        {id:'db',k:'alt',  row:3,col:1,t:'已取消（专用流程）'},
+        {id:'d4',k:'step', row:4,col:0,t:'已发货'},
+        {id:'d5',k:'step', row:5,col:0,t:'已签收'},
+        {id:'d6',k:'end',  row:6,col:0,t:'已完成'}
+      ],
+      edges:[
+        {f:'d0',t:'d1',k:'v',l:'转订单'},
+        {f:'d1',t:'da',k:'h',l:'不做了'},
+        {f:'d1',t:'d2',k:'v',l:'确认'},
+        {f:'d2',t:'d3',k:'v'},
+        {f:'d3',t:'db',k:'h',l:'取消'},
+        {f:'d3',t:'d4',k:'v',l:'首批发货'},
+        {f:'d4',t:'d5',k:'v',l:'发齐才能签收'},
+        {f:'d5',t:'d6',k:'v',l:'发齐＋回款清零'}
+      ]
+    },
+
+    pay:{ title:'应收与回款的状态流转',
+      nodes:[
+        {id:'p0',k:'start',row:0,col:0,t:'应收计划'},
+        {id:'p1',k:'step', row:1,col:0,t:'回款待确认'},
+        {id:'pa',k:'alt',  row:1,col:1,t:'财务驳回'},
+        {id:'p2',k:'step', row:2,col:0,t:'已确认'},
+        {id:'pb',k:'alt',  row:2,col:1,t:'已作废（冲回）'},
+        {id:'p3',k:'step', row:3,col:0,t:'期次：部分或已收'},
+        {id:'p4',k:'end',  row:4,col:0,t:'订单可完成'}
+      ],
+      edges:[
+        {f:'p0',t:'p1',k:'v',l:'登记回款'},
+        {f:'p1',t:'pa',k:'h',l:'金额不对'},
+        {f:'p1',t:'p2',k:'v',l:'财务确认'},
+        {f:'p2',t:'pb',k:'h',l:'记错了'},
+        {f:'p2',t:'p3',k:'v',l:'分配到到期次'},
+        {f:'p3',t:'p4',k:'v',l:'收齐'}
+      ]
+    },
+
+    done:{ title:'完成订单的两道门',
+      nodes:[
+        {id:'e0',k:'start',row:0,col:0,t:'已签收'},
+        {id:'e1',k:'gate', row:1,col:0,t:'实发 ≥ 订购？'},
+        {id:'e1a',k:'alt', row:1,col:1,t:'拦：还有件未发'},
+        {id:'e2',k:'gate', row:2,col:0,t:'未收款 = 0？'},
+        {id:'e2a',k:'alt', row:2,col:1,t:'拦：还有未收款'},
+        {id:'e3',k:'end',  row:3,col:0,t:'已完成'}
+      ],
+      edges:[
+        {f:'e0',t:'e1',k:'v'},
+        {f:'e1',t:'e1a',k:'h',l:'否'},
+        {f:'e1',t:'e2',k:'v',l:'是'},
+        {f:'e2',t:'e2a',k:'h',l:'否'},
+        {f:'e2',t:'e3',k:'v',l:'是'}
+      ]
+    },
+
+    draft:{ title:'打样单的状态流转',
+      nodes:[
+        {id:'f0',k:'start',row:0,col:0,t:'待审批'},
+        {id:'fa',k:'alt',  row:0,col:1,t:'驳回：改后重报'},
+        {id:'f1',k:'step', row:1,col:0,t:'已批准'},
+        {id:'fb',k:'alt',  row:1,col:1,t:'已终止'},
+        {id:'f2',k:'step', row:2,col:0,t:'登记制作（只记时间）'},
+        {id:'f3',k:'step', row:3,col:0,t:'寄样申请获批'},
+        {id:'f4',k:'step', row:4,col:0,t:'已寄样'},
+        {id:'f5',k:'step', row:5,col:0,t:'已签收'},
+        {id:'f6',k:'end',  row:6,col:0,t:'登记客户确认'}
+      ],
+      edges:[
+        {f:'f0',t:'fa',k:'h',l:'驳回'},
+        {f:'f0',t:'f1',k:'v',l:'天初 OA 批准'},
+        {f:'f1',t:'fb',k:'h',l:'客户不要了'},
+        {f:'f1',t:'f2',k:'v',l:'批了才制作'},
+        {f:'f2',t:'f3',k:'v',l:'再申请寄样'},
+        {f:'f3',t:'f4',k:'v'},
+        {f:'f4',t:'f5',k:'v'},
+        {f:'f5',t:'f6',k:'v',l:'签收后才能确认'}
+      ]
+    },
+
+    contract:{ title:'合同的状态流转',
+      nodes:[
+        {id:'k0',k:'start',row:0,col:0,t:'待签草稿'},
+        {id:'ka',k:'alt',  row:0,col:1,t:'发起或撤回 OA 审批'},
+        {id:'k1',k:'step', row:1,col:0,t:'已签署'},
+        {id:'kb',k:'alt',  row:1,col:1,t:'作废（已签需主管）'},
+        {id:'k2',k:'end',  row:2,col:1,t:'已作废'}
+      ],
+      edges:[
+        {f:'k0',t:'ka',k:'h',dash:1,l:'要 OA 就用'},
+        {f:'k0',t:'k1',k:'v',l:'上传回签件'},
+        {f:'k1',t:'kb',k:'h',l:'作废'},
+        {f:'kb',t:'k2',k:'v'}
+      ]
+    },
+
+    support:{ title:'支撑层',
+      nodes:[
+        {id:'x0',k:'step',row:0,col:0,t:'报价·寄样·合同'},
+        {id:'x1',k:'step',row:0,col:1,t:'审批中心'},
+        {id:'x2',k:'end', row:0,col:2,t:'回写单据状态'},
+        {id:'y0',k:'alt', row:1,col:0,t:'企业微信同步'},
+        {id:'y1',k:'alt', row:1,col:1,t:'客户与跟进'},
+        {id:'z0',k:'alt', row:2,col:0,t:'AI 助手'},
+        {id:'z1',k:'alt', row:2,col:1,t:'查数·确认后执行'},
+        {id:'w0',k:'alt', row:3,col:0,t:'新增跟进'},
+        {id:'w1',k:'alt', row:3,col:1,t:'销售任务'}
+      ],
+      edges:[
+        {f:'x0',t:'x1',k:'h'},{f:'x1',t:'x2',k:'h'},
+        {f:'y0',t:'y1',k:'h'},{f:'z0',t:'z1',k:'h'},{f:'w0',t:'w1',k:'h'}
+      ]
+    },
+
+    cust:{ title:'客户在私海和公海之间',
+      nodes:[
+        {id:'c0',k:'start',row:0,col:0,t:'新建客户'},
+        {id:'c1',k:'gate', row:1,col:0,t:'同名或同税号?'},
+        {id:'c2',k:'alt', row:1,col:1,t:'提示合并'},
+        {id:'c3',k:'step', row:2,col:0,t:'私海·归属业务员'},
+        {id:'c4',k:'step', row:3,col:0,t:'发起释放申请'},
+        {id:'c5',k:'step', row:4,col:0,t:'待主管审批'},
+        {id:'c6',k:'step', row:5,col:0,t:'公海·无归属'},
+        {id:'c7',k:'end', row:6,col:0,t:'领取回私海'}
+      ],
+      edges:[
+        {f:'c0',t:'c1',k:'v'},
+        {f:'c1',t:'c2',k:'h',l:'有重复',dash:1},
+        {f:'c1',t:'c3',k:'v',l:'无重复'},
+        {f:'c3',t:'c4',k:'v'},
+        {f:'c4',t:'c5',k:'v'},
+        {f:'c5',t:'c6',k:'v',l:'通过'},
+        {f:'c6',t:'c7',k:'v',l:'谁领谁跟'}
+      ]
+    },
+
+    task:{ title:'任务与待办的四态',
+      nodes:[
+        {id:'j0',k:'start',row:0,col:0,t:'待处理'},
+        {id:'j1',k:'step', row:1,col:0,t:'进行中'},
+        {id:'j2',k:'end',  row:2,col:0,t:'已完成'},
+        {id:'j3',k:'alt',  row:0,col:1,t:'已取消'}
+      ],
+      edges:[
+        {f:'j0',t:'j1',k:'v',l:'开始做'},
+        {f:'j1',t:'j2',k:'v',l:'标记完成'},
+        {f:'j0',t:'j3',k:'h',l:'不做了',dash:1}
+      ]
+    },
+
+    insight:{ title:'新品洞察的五种状态',
+      nodes:[
+        {id:'n0',k:'start',row:0,col:0,t:'记录中'},
+        {id:'n1',k:'step', row:1,col:0,t:'待评审'},
+        {id:'n2',k:'step', row:2,col:0,t:'已通过'},
+        {id:'n3',k:'end',  row:3,col:0,t:'已转询价线索'},
+        {id:'n4',k:'alt',  row:1,col:1,t:'已否决'}
+      ],
+      edges:[
+        {f:'n0',t:'n1',k:'v',l:'提交评审'},
+        {f:'n1',t:'n2',k:'v',l:'通过'},
+        {f:'n2',t:'n3',k:'v',l:'转线索'},
+        {f:'n1',t:'n4',k:'h',l:'否决',dash:1}
+      ]
+    }
+  };
+
+  var STYLE = {
+    start:{fill:'#0ea5e9',stroke:'#0284c7',color:'#ffffff',weight:600},
+    step: {fill:'#ffffff',stroke:'#93c5fd',color:'#0f172a',weight:500},
+    gate: {fill:'#fffbeb',stroke:'#f59e0b',color:'#92400e',weight:600},
+    end:  {fill:'#ecfdf5',stroke:'#10b981',color:'#047857',weight:600},
+    alt:  {fill:'#f8fafc',stroke:'#cbd5e1',color:'#475569',weight:500}
+  };
+  var NH = 54, GAPX = 86, PAD = 18, FONT = 12.5, GAPY = 46;
+
+  function esc(s){
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+  function wrap(text){
+    var LIMIT = 11, out = [];
+    String(text).split('\n').forEach(function(seg){
+      if(seg.length <= LIMIT){ out.push(seg); return; }
+      var rest = seg;
+      while(rest.length > LIMIT){
+        var cut = rest.slice(0, LIMIT);
+        var tail = rest.slice(LIMIT);
+        // 不要把一个右括号、句号单独留在下一行
+        while(tail.length && tail.length <= 1 && /[）)】。」、，]/.test(tail)){
+          cut += tail; tail = '';
+        }
+        out.push(cut);
+        rest = tail;
+      }
+      if(rest) out.push(rest);
+    });
+    return out.slice(0,3);
+  }
+  function widthOf(lines){
+    var m = 0;
+    lines.forEach(function(l){ m = Math.max(m, l.length); });
+    return Math.max(96, Math.min(206, m*12.6 + 24));
+  }
+
+  function render(fig){
+    var gapY = fig.gapY || GAPY;
+    var nodes = fig.nodes.map(function(n){
+      var c = {}; for(var p in n) c[p] = n[p];
+      c.lines = wrap(n.t); return c;
+    });
+    var colW = {};
+    nodes.forEach(function(n){
+      var w = widthOf(n.lines);
+      colW[n.col] = Math.max(colW[n.col] || 0, w);
+    });
+    var cols = Object.keys(colW).map(Number).sort(function(a,b){return a-b;});
+    var xOf = {}, cur = PAD;
+    cols.forEach(function(c){ xOf[c] = cur; cur += colW[c] + GAPX; });
+    var W = cur - GAPX + PAD;
+    var maxRow = Math.max.apply(null, nodes.map(function(n){ return n.row; }));
+    var H = PAD*2 + (maxRow+1)*NH + maxRow*gapY;
+
+    nodes.forEach(function(n){
+      n.x = xOf[n.col]; n.y = PAD + n.row*(NH+gapY);
+      n.w = colW[n.col]; n.h = NH;
+      n.cx = n.x + n.w/2; n.cy = n.y + NH/2;
+    });
+    var by = {}; nodes.forEach(function(n){ by[n.id] = n; });
+
+    function path(e){
+      var a = by[e.f], b = by[e.t];
+      if(!a || !b) return null;
+      if(e.k === 'h'){
+        if(b.x >= a.x + a.w){
+          var y1 = a.cy;
+          return {d:'M'+(a.x+a.w)+','+y1+' L'+(b.x-5)+','+y1, lx:(a.x+a.w+b.x)/2, ly:y1-8};
+        }
+        var y2 = a.cy;
+        return {d:'M'+a.x+','+y2+' L'+(b.x+b.w+5)+','+y2, lx:(a.x+b.x+b.w)/2, ly:y2-8};
+      }
+      if(e.k === 'v'){
+        if(Math.abs(a.cx - b.cx) < 1){
+          return {d:'M'+a.cx+','+(a.y+a.h)+' L'+a.cx+','+(b.y-5), lx:a.cx+7, ly:(a.y+a.h+b.y)/2, anchor:'start'};
+        }
+        var my = a.y + a.h + 26;
+        return {d:'M'+a.cx+','+(a.y+a.h)+' L'+a.cx+','+my+' L'+b.cx+','+my+' L'+b.cx+','+(b.y-5),
+                lx:(a.cx+b.cx)/2, ly:my-7};
+      }
+      if(e.k === 'v2'){
+        var x1 = a.cx, y1 = a.y+a.h, x2 = b.cx, y2 = b.y, my2 = y1 + 26;
+        return {d:'M'+x1+','+y1+' L'+x1+','+my2+' L'+x2+','+my2+' L'+x2+','+(y2-5),
+                lx:(x1+x2)/2, ly:my2-7};
+      }
+      if(e.k === 'z'){
+        var right = b.x > a.x;
+        var sx = right ? a.x+a.w : a.x;
+        var mx = right ? a.x+a.w+24 : a.x-24;
+        return {d:'M'+sx+','+a.cy+' L'+mx+','+a.cy+' L'+mx+','+b.cy+' L'+(right ? b.x-5 : b.x+b.w+5)+','+b.cy,
+                lx: mx + (right?8:-8), ly:(a.cy+b.cy)/2, anchor: right?'start':'end'};
+      }
+      return null;
+    }
+
+    var body = '';
+    fig.edges.forEach(function(e){
+      var p = path(e);
+      if(!p) return;
+      var dash = e.dash ? ' stroke-dasharray="5 4"' : '';
+      var color = e.dash ? '#b6c2d1' : '#38bdf8';
+      var marker = e.dash ? 'arw-g' : 'arw-b';
+      body += '<path d="'+p.d+'" fill="none" stroke="'+color+'" stroke-width="1.7" stroke-linecap="round"'+dash
+            + ' marker-end="url(#'+marker+')"/>';
+      if(e.l){
+        var w = e.l.length*11.5 + 8;
+        var x = (p.anchor === 'end') ? p.lx - w : (p.anchor === 'start' ? p.lx : p.lx - w/2);
+        if(x < 3) x = 3;
+        if(x + w > W - 3) x = W - 3 - w;
+        body += '<rect x="'+x+'" y="'+(p.ly-9)+'" width="'+w+'" height="16" rx="8" fill="#fff" opacity="0.96" stroke="#eef2f7"/>'
+              + '<text x="'+(x+w/2)+'" y="'+(p.ly+3)+'" text-anchor="middle" font-size="10.5" fill="#64748b">'
+              + esc(e.l) + '</text>';
+      }
+    });
+
+    nodes.forEach(function(n){
+      var s = STYLE[n.k] || STYLE.step;
+      var dash = n.k === 'alt' ? ' stroke-dasharray="4 3"' : '';
+      body += '<rect x="'+n.x+'" y="'+n.y+'" width="'+n.w+'" height="'+n.h+'" rx="13" fill="'+s.fill
+            + '" stroke="'+s.stroke+'" stroke-width="1.4"'+dash+'/>';
+      var startY = n.cy - (n.lines.length-1)*8 + 4.3;
+      n.lines.forEach(function(line,i){
+        body += '<text x="'+n.cx+'" y="'+(startY+i*16)+'" text-anchor="middle" font-size="'+FONT
+              + '" font-weight="'+s.weight+'" fill="'+s.color+'">'+esc(line)+'</text>';
+      });
+    });
+
+    return '<svg viewBox="0 0 '+W+' '+H+'" width="'+W+'" height="'+H+'" role="img" aria-label="'+esc(fig.title)+'">'
+      + '<defs>'
+      + '<marker id="arw-b" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="7" markerHeight="6" orient="auto">'
+      + '<path d="M0,0 L10,4 L0,8 Z" fill="#0284c7"/></marker>'
+      + '<marker id="arw-g" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="7" markerHeight="6" orient="auto">'
+      + '<path d="M0,0 L10,4 L0,8 Z" fill="#94a3b8"/></marker>'
+      + '<filter id="sh" x="-20%" y="-30%" width="140%" height="180%">'
+      + '<feDropShadow dx="0" dy="1.5" stdDeviation="2" flood-color="#0f172a" flood-opacity="0.07"/></filter>'
+      + '</defs>' + body + '</svg>';
+  }
+
+  var figs = document.querySelectorAll('.fig[data-fig]');
+  for(var i=0;i<figs.length;i++){
+    var fig = FIGS[figs[i].getAttribute('data-fig')];
+    figs[i].innerHTML = fig ? render(fig) : '图缺失';
+  }
+
+  // 表格窄屏横向滚动：包一层容器，避免把整页撑宽
+  var tables = document.querySelectorAll('main table');
+  for(var ti=0; ti<tables.length; ti++){
+    var tb = tables[ti];
+    if(tb.parentNode.classList && tb.parentNode.classList.contains('tableWrap')) continue;
+    var wrapEl = document.createElement('div');
+    wrapEl.className = 'tableWrap';
+    tb.parentNode.insertBefore(wrapEl, tb);
+    wrapEl.appendChild(tb);
+  }
+
+  var KEY = 'crm-guide-v3';
+  var boxes = [].slice.call(document.querySelectorAll('.ck input'));
+  var saved = {};
+  try{ saved = JSON.parse(localStorage.getItem(KEY) || '{}'); }catch(err){ saved = {}; }
 
   function paint(){
-    var done=0;
-    boxes.forEach(function(b){
-      if(b.checked) done++;
-    });
-    var pct=boxes.length?Math.round(done/boxes.length*100):0;
-    document.getElementById('pct').textContent=done+'/'+boxes.length+' · '+pct+'%';
-    document.getElementById('bar').style.width=pct+'%';
+    var done = 0;
+    boxes.forEach(function(b){ if(b.checked) done++; });
+    var pct = boxes.length ? Math.round(done/boxes.length*100) : 0;
+    document.getElementById('pct').textContent = done + '/' + boxes.length + ' · ' + pct + '%';
+    document.getElementById('bar').style.width = pct + '%';
   }
   function save(){
-    var o={};
-    boxes.forEach(function(b){ if(b.checked) o[b.dataset.k]=1; });
-    try{ localStorage.setItem(KEY,JSON.stringify(o)); }catch(e){}
+    var o = {};
+    boxes.forEach(function(b){ if(b.checked) o[b.getAttribute('data-k')] = 1; });
+    try{ localStorage.setItem(KEY, JSON.stringify(o)); }catch(err){}
   }
-
   boxes.forEach(function(b){
-    if(saved[b.dataset.k]) b.checked=true;
-    b.parentNode.addEventListener('change',function(){ save(); paint(); });
+    if(saved[b.getAttribute('data-k')]) b.checked = true;
+    b.parentNode.addEventListener('change', function(){ save(); paint(); });
   });
-  document.getElementById('reset').addEventListener('click',function(){
-    boxes.forEach(function(b){ b.checked=false; });
+  document.getElementById('reset').addEventListener('click', function(){
+    boxes.forEach(function(b){ b.checked = false; });
     save(); paint();
   });
   paint();
