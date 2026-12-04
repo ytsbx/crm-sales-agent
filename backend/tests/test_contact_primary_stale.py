@@ -88,6 +88,17 @@ def test_create_contact_retry_keeps_current_primary_and_respects_current_access(
         with engine.begin() as connection:
             connection.execute(text('DROP INDEX uq_contacts_primary_per_customer'))
             connection.execute(text('CREATE UNIQUE INDEX uq_contacts_primary_per_customer ON contacts(customer_id) WHERE is_primary=1 AND deleted_at IS NULL'))
+        # 联系人序列化会反查企微备注来源；这套用例只建了客户/联系人表，
+        # 先把企微三张来源表补上，避免 SQLite 报 no such table。
+        from app.modules.wecom.model import (
+            WeComExternalContact,
+            WeComFollowRelationship,
+            WeComUser,
+        )
+        with engine.begin() as connection:
+            WeComExternalContact.__table__.create(connection, checkfirst=True)
+            WeComFollowRelationship.__table__.create(connection, checkfirst=True)
+            WeComUser.__table__.create(connection, checkfirst=True)
         with Session(engine) as raw:
             raw.add(Customer(id=1, name='隔离客户', pool_status='public'))
             raw.commit()

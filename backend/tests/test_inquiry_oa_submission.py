@@ -128,7 +128,7 @@ async def test_non_native_oa_inquiry_does_not_fall_back_to_crm_roster(setup, mon
     options = (await routes.inquiry_submission_options(7, user=user, session=session))["data"]
     assert options["quote_owners"] == []
     assert not options["enabled"]
-    with pytest.raises(AppError, match="天初已发布"):
+    with pytest.raises(AppError, match="天初 OA 已发布"):
         await routes.start_inquiry_approval(7, routes.StartApproval(), request(), user, session)
     read.assert_not_awaited()
     create.assert_not_awaited()
