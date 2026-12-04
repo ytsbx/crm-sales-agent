@@ -34,6 +34,7 @@ from app.modules.pricing import model as pricing_model  # noqa: F401
 from app.modules.product import model as product_model  # noqa: F401
 from app.modules.product_insight import model as product_insight_model  # noqa: F401
 from app.modules.quote import model as quote_model  # noqa: F401
+from app.modules.satisfaction import model as satisfaction_model  # noqa: F401
 from app.modules.sample import model as sample_model  # noqa: F401
 from app.modules.settings import model as settings_model  # noqa: F401
 from app.modules.task import model as task_model  # noqa: F401

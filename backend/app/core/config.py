@@ -19,6 +19,8 @@ class Settings(BaseSettings):
 
     app_name: str = "CRM-Sales-Agent"
     api_prefix: str = "/api/v1"
+    # 独立 HTTPS 问卷站，留空只提供内部预览。
+    satisfaction_public_origin: str = ""
     # 生产默认关闭调试；本地需要文档时显式设置 DEBUG=1。
     debug: bool = False
 

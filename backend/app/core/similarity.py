@@ -54,6 +54,16 @@ _REGION_PREFIX = re.compile(
 )
 
 
+# 同地区同行业的企业容易共享这些字样，模糊匹配时应有商号佐证。
+_INDUSTRY_SUFFIX = re.compile(
+    r"(?:网络科技|信息科技|电子科技|包装制品|包装材料|供应链管理|商贸|贸易|科技|物流)$"
+)
+
+
+def _company_name_core(name: str) -> str:
+    return _INDUSTRY_SUFFIX.sub("", _REGION_PREFIX.sub("", name))
+
+
 def brand_prefix(name: str | None, size: int = 3) -> str:
     """取"商号"前几个字，用于粗筛。
 
@@ -216,6 +226,9 @@ def similarity_score(
                 _has_fuzzy_name_signal(left_name, fuzzy_min)
                 and _has_fuzzy_name_signal(right_name, fuzzy_min)
                 and ratio >= CUSTOMER_NAME_SIMILARITY_MIN
+                and (personal or longest_common_substring_ratio(
+                    _company_name_core(left_name), _company_name_core(right_name)
+                ) >= CUSTOMER_NAME_SIMILARITY_MIN)
             ):
                 contains_points = int(
                     w.get("weight_name_contains", CUSTOMER_SCORE_FALLBACKS["weight_name_contains"])
@@ -223,10 +236,6 @@ def similarity_score(
                 score += int(contains_points * ratio)
                 reasons.append(f"{name_label}相似度 {int(ratio * 100)}%")
 
-    # 简称对全称：「臣烨泰科技」和「臣烨泰有限公司」归一后一个包含另一个，
-    # 但"臣烨泰"只有 3 个字，过不了 4 字的模糊匹配门槛，名字分只有 27，
-    # 会被阈值挡掉——企微里大量只有简称的企业就会漏判、建出重复客户。
-    # 所以补一条只认"商号前缀完全一致"的兜底，分数按"名称互相包含"计。
     if personal:
         score = min(score, PERSONAL_NAME_MAX_POINTS)
     name_score = score
