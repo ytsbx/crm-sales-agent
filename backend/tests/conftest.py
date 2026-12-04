@@ -227,7 +227,7 @@ def _disable_self_oa_business_templates(monkeypatch):
     from app.core.config import settings
     monkeypatch.setattr(settings, "oa_sample_template_id", "")
     monkeypatch.setattr(settings, "oa_inquiry_template_id", "")
-    # 2026-11-21：本地 `.env` 切到天初 OA 8791 后多了模板 code，单测会误走自研 OA；
+    # 2026-11-21：本地 `.env` 切到天初 8791 后多了模板 code，单测会误走自研 OA；
     # 三个 code 一并清掉，测试不再依赖本机 OA 配置。
     monkeypatch.setattr(settings, "oa_sample_template_code", "")
     monkeypatch.setattr(settings, "oa_inquiry_template_code", "")

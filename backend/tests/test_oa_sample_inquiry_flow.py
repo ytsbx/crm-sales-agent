@@ -486,7 +486,7 @@ def test_sample_oa_payload_uses_human_fields_and_template_routing(monkeypatch, t
 
 @pytest.mark.anyio
 async def test_native_sample_department_comes_from_oa_identity(monkeypatch):
-    """天初 OA 模板的申请人部门是完整的；CRM 这边没挂部门也不能挡住或发空值。"""
+    """天初模板的申请人部门是完整的；CRM 这边没挂部门也不能挡住或发空值。"""
     engine = _engine()
     monkeypatch.setattr(settings, "oa_sample_template_code", oa_sample.SOURCE_CODE)
     monkeypatch.setattr(oa_client, "configured", lambda: True)
@@ -496,7 +496,7 @@ async def test_native_sample_department_comes_from_oa_identity(monkeypatch):
         return [{
             "id": "tpl", "code": oa_sample.SOURCE_CODE, "version": 1,
             "applicant": {"id": "person-1", "name": "业务员",
-                          "department_id": "dept-1", "department_name": "天初 OA 销售部"},
+                          "department_id": "dept-1", "department_name": "天初销售部"},
             "fields": [
                 {"id": "sample_type", "type": "choice", "label": "打样类型", "required": True,
                  "options": ["销售客户打样", "设计研发内部打样"]},
@@ -533,7 +533,7 @@ async def test_native_sample_department_comes_from_oa_identity(monkeypatch):
             SyncSessionAsAsync(raw), _actor(user), sample, dict(SAMPLE_FIELDS),
             sample_detail_file_ids=[1],
         )
-    assert captured[0]["fields"]["department"] == "天初 OA 销售部"
+    assert captured[0]["fields"]["department"] == "天初销售部"
 
 
 @pytest.mark.anyio

@@ -96,3 +96,57 @@ def test_no_activity_filter_keeps_original_order():
         rows = session.execute(build_list_stmt()).scalars().all()
         assert [row.id for row in rows] == [2, 1]
     engine.dispose()
+
+
+def test_keyword_search_prioritizes_exact_customer_names_before_pagination():
+    engine = make_engine()
+    with Session(engine) as session:
+        session.add_all([
+            Customer(id=1, name="y", owner_id=1),
+            Customer(id=2, name="Y", owner_id=1),
+            Customer(id=3, name="y.", owner_id=1),
+            Customer(id=4, name="YAng", owner_id=1),
+            Customer(id=5, name="Joyce", owner_id=1),
+            Customer(id=6, name="Snoopy", owner_id=1),
+            Customer(id=7, name="陈华", short_name="y", owner_id=1),
+        ])
+        session.commit()
+
+        stmt = build_list_stmt(keyword=" y ", prioritize_exact_name=True)
+        first_page = session.scalars(stmt.limit(2)).all()
+        later_matches = session.scalars(stmt.offset(2)).all()
+        assert [row.name for row in first_page] == ["Y", "y"]
+        assert [row.name for row in later_matches] == ["陈华", "Snoopy", "Joyce", "YAng", "y."]
+    engine.dispose()
+
+
+def test_general_level_filter_reads_legacy_customers_without_changing_their_level():
+    engine = make_engine()
+    with Session(engine) as session:
+        session.add_all([
+            Customer(id=1, name="核心客户", owner_id=1, level="A"),
+            Customer(id=2, name="一般客户", owner_id=1, level="C"),
+            Customer(id=3, name="旧档客户", owner_id=1, level="D"),
+            Customer(id=4, name="新录入客户", owner_id=1),
+        ])
+        session.commit()
+        general = session.scalars(build_list_stmt(level="C")).all()
+        assert [(row.id, row.level) for row in general] == [(3, "D"), (2, "C")]
+        assert [row.id for row in session.scalars(build_list_stmt(level="UNRATED"))] == [4]
+    engine.dispose()
+
+
+def test_level_labels_and_csv_keep_legacy_codes_compatible():
+    from app.modules.customer.io import customer_export_row
+    from app.modules.customer.levels import import_level, level_label
+    from app.modules.settings.model import DictionaryItem
+    from app.modules.settings.router import serialize_dictionary
+
+    for code, label in (("A", "核心"), ("B", "重要"), ("C", "一般")):
+        item = DictionaryItem(type="customer_level", code=code, label=f"{code} 级客户")
+        assert serialize_dictionary(item)["label"] == label
+        assert customer_export_row(Customer(name="测试", level=code), None)[2] == label
+        assert import_level(label) == import_level(code) == code
+    assert level_label("D") == "一般"
+    assert level_label(None) == "未分级"
+    assert serialize_dictionary(DictionaryItem(type="industry", code="A", label="A 级客户"))["label"] == "A 级客户"

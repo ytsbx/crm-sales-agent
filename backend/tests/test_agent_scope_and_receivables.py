@@ -17,7 +17,7 @@
 用例用真函数 + 内存 SQLite（见 tests/conftest.py）。
 """
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -31,6 +31,7 @@ from app.modules.agent.tools import (
     TOOLS,
     ToolContext,
     ensure_tool_permission,
+    list_my_followup_customers,
     get_customer_overview,
     get_order,
     get_product,
@@ -157,6 +158,7 @@ def test_every_read_tool_declares_its_module_permission():
     """
     expected = {
         "search_customers": ("customer:view",),
+        "list_my_followup_customers": ("customer:view",),
         "get_customer_overview": ("customer:view",),
         "get_contact": ("customer:view",),
         "list_opportunities": ("opportunity:view",),
@@ -221,6 +223,73 @@ async def test_customer_search_separates_visible_results_from_my_following(db_se
     assert (own["scope"], own["count"], own["total"], own["has_more"]) == ("我跟进的客户", 3, 3, False)
     assert {row["id"] for row in own["customers"]} == mine
     assert (await search_customers(ctx, keyword="公海", mine=True))["total"] == 0
+
+
+@pytest.mark.anyio
+async def test_recommended_followup_question_uses_one_scoped_lookup_without_a_model(db_session, monkeypatch):
+    from app.modules.agent import runtime
+    from app.modules.agent.model import AgentAction, AgentExecution, AgentMessage, AgentSession
+    from app.modules.analytics import service
+    from app.modules.customer.model import CustomerFollower
+
+    monkeypatch.setattr(service.settings_service, "get_number", AsyncMock(return_value=30))
+    monkeypatch.setattr(runtime, "model_ready", lambda: pytest.fail("推荐问题应直接查工作台清单"))
+    old = datetime.now(UTC) - timedelta(days=60)
+    for index in range(13):
+        customer = _customer(db_session, name=f"待跟进客户 {index}")
+        customer.created_at = old
+        _order(db_session, customer_id=customer.id, owner_id=101, order_no=f"SO-FOLLOW-{index}")
+
+    for name, owner in [("同事客户", 102), ("近期有进展", 101), ("本人已移除", 101), ("没有在途业务", 101)]:
+        customer = _customer(db_session, name=name, owner_id=owner)
+        customer.created_at = old
+        if name != "没有在途业务":
+            _order(db_session, customer_id=customer.id, owner_id=owner, order_no=f"SO-EXCLUDE-{customer.id}")
+        if name == "近期有进展":
+            customer.last_progress_at = datetime.now(UTC)
+        if name == "本人已移除":
+            db_session.query(CustomerFollower).filter_by(customer_id=customer.id, user_id=101).one().deleted_at = old
+
+    AgentSession.metadata.create_all(db_session.get_bind(), tables=[
+        AgentSession.__table__, AgentMessage.__table__, AgentAction.__table__, AgentExecution.__table__,
+    ])
+    chat = AgentSession(user_id=101, title="待跟进客户")
+    db_session.add(chat)
+    db_session.commit()
+    user = make_user(101, permissions={"customer:view"}, data_scope="all")
+    ctx = _ctx(db_session, user)
+    async def get(entity, identity, **kwargs):
+        return db_session.get(entity, identity, **kwargs)
+
+    monkeypatch.setattr(ctx.session, "get", get)
+    result = await list_my_followup_customers(ctx)
+    assert result["total"] == 13
+    assert len(result["customers"]) == 10
+    assert all(item["name"].startswith("待跟进客户") for item in result["customers"])
+    assert all(set(item) == {"name", "days_since"} for item in result["customers"])
+
+    events = [
+        (kind, data)
+        async for kind, data in runtime.run_turn_events(
+            ctx.session, agent_session=chat, user=user, text="我有哪些客户需要尽快跟进？"
+        )
+    ]
+    assert [kind for kind, _ in events] == ["user_message", "tool_call", "done"]
+    reply = events[-1][1]
+    assert "13 位待跟进客户" in reply["reply"]
+    assert "列出前 10 位" in reply["reply"]
+    assert len(reply["tool_calls"]) == 1
+    assert reply["actions"] == []
+    assert db_session.query(AgentExecution).filter_by(session_id=chat.id).one().tool_name == "list_my_followup_customers"
+
+    blocked_user = make_user(101, permissions={"agent:use"}, data_scope="all")
+    with pytest.raises(AppError) as exc:
+        async for _ in runtime.run_turn_events(
+            ctx.session, agent_session=chat, user=blocked_user, text="我的待跟进客户有哪些"
+        ):
+            pass
+    assert exc.value.code == ErrorCode.FORBIDDEN
+    assert db_session.query(AgentExecution).filter_by(session_id=chat.id).count() == 1
 
 
 @pytest.mark.anyio

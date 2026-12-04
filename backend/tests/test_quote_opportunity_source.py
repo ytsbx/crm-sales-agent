@@ -11,7 +11,7 @@ from app.modules.customer.model import Customer
 from app.modules.opportunity import router as opportunity
 from app.modules.opportunity import service as opportunities
 from app.modules.opportunity.model import Opportunity, OpportunityItem, OpportunityStage
-from app.modules.opportunity.schema import OpportunityItemsBatch
+from app.modules.opportunity.schema import OpportunityItemUpdate, OpportunityItemsBatch
 from app.modules.product.model import Product, Sku
 from app.modules.quote import router as quote
 from app.modules.quote import service as quotes
@@ -95,3 +95,32 @@ async def test_quote_edit_keeps_existing_source_only(source_case, already_missin
     db.commit()
     with pytest.raises(AppError, match="商机需求.*不存在"):
         await quote.set_items(21, [item], REQUEST, ACTOR, session)
+
+
+@pytest.mark.anyio
+async def test_edit_preserves_quoted_requirement_and_updates_current_list(source_case):
+    db, session = source_case
+    unchanged = await opportunity.update_item(10, OpportunityItemUpdate(quantity=3), REQUEST, ACTOR, session)
+    assert unchanged["data"]["id"] == 10
+    assert db.get(OpportunityItem, 10).archived_at is None
+
+    changed = await opportunity.update_item(
+        10, OpportunityItemUpdate(quantity="99.125", specification="加厚"), REQUEST, ACTOR, session,
+    )
+    new_id = changed["data"]["id"]
+    assert new_id != 10
+    assert changed["data"]["quantity_exact"] == "99.125"
+    assert Decimal(changed["data"]["target_price_exact"]) == Decimal("12.3456")
+    assert [row["id"] for row in await opportunities.list_items(session, 1)] == [11, new_id]
+    original = db.get(OpportunityItem, 10)
+    assert original.archived_at is not None
+    assert original.quantity == Decimal("3")
+    assert original.specification is None
+    assert db.get(QuoteItem, 20).opportunity_item_id == 10
+
+    result = await opportunity.update_item(
+        new_id, OpportunityItemUpdate(target_price=None), REQUEST, ACTOR, session,
+    )
+    assert result["data"]["id"] == new_id
+    assert result["data"]["target_price"] is None
+    assert db.get(OpportunityItem, new_id).archived_at is None

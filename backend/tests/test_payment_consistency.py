@@ -51,7 +51,7 @@ from app.modules.payment.router import (
     update_receivable,
 )
 from app.modules.payment.schema import (
-    PaymentAction,
+    PaymentConfirm,
     PaymentCreate,
     PaymentUpdate,
     ReceivableCreate,
@@ -498,7 +498,7 @@ async def test_confirm_locks_shared_plan_before_payment_record(pay_db, pay, quie
     pay_db.commit()
 
     await confirm_payment(
-        first.id, PaymentAction(comment="核对通过"), make_request(), operator(), pay
+        first.id, PaymentConfirm(comment="核对通过"), make_request(), operator(), pay
     )
 
     order_locks = lock_indexes(pay.statements, "sales_orders")
@@ -524,13 +524,113 @@ async def test_two_confirms_on_same_plan_end_paid(pay_db, pay, quiet_notificatio
     pay_db.commit()
 
     for payment_id in (first.id, second.id):
-        await confirm_payment(payment_id, PaymentAction(), make_request(), operator(), pay)
+        await confirm_payment(payment_id, PaymentConfirm(), make_request(), operator(), pay)
 
     pay_db.refresh(plan)
     assert plan.status == "paid"
     summary = await payment_service.order_finance_summary(pay, order.id)
     assert summary["received_amount"] == 100.0
     assert summary["unreceived_amount"] == 0.0
+
+
+@pytest.mark.anyio
+async def test_overpayment_requires_current_amount_reason_and_voucher(
+    pay_db, pay, quiet_notifications, tmp_path, monkeypatch,
+):
+    from app.modules.file.model import FileRecord
+    from app.modules.payment import router as routes
+
+    FileRecord.__table__.create(pay_db.get_bind(), checkfirst=True)
+    order = make_order(pay_db, total="100")
+    plan = make_plan(pay_db, order, amount="100")
+    make_payment(pay_db, plan, amount="30", status="confirmed")
+    record = make_payment(pay_db, plan, amount="80")
+    pay_db.commit()
+
+    preview = await routes.preview_payment_confirmation(record.id, operator(), pay)
+    assert preview["data"]["outstanding_amount_exact"] == "70.00"
+    assert preview["data"]["overpayment_amount_exact"] == "10.00"
+
+    for payload, message in (
+        (PaymentConfirm(), "确认超额到账"),
+        (PaymentConfirm(overpayment_amount="5.00"), "超额金额已变化"),
+        (PaymentConfirm(overpayment_amount="10.00"), "填写超额到账原因"),
+        (PaymentConfirm(overpayment_amount="10.00", overpayment_reason="客户多付"), "上传可用"),
+    ):
+        with pytest.raises(AppError, match=message):
+            await confirm_payment(record.id, payload, make_request(), operator(), pay)
+        assert record.status == "pending"
+
+    voucher_path = tmp_path / "voucher.pdf"
+    voucher_path.write_bytes(b"test voucher")
+    monkeypatch.setattr(routes.storage, "absolute_path", lambda _: voucher_path)
+    voucher = FileRecord(object_key="voucher.pdf", file_name="voucher.pdf")
+    pay_db.add(voucher)
+    pay_db.flush()
+    record.voucher_file_id = voucher.id
+    pay_db.commit()
+
+    await confirm_payment(record.id, PaymentConfirm(
+        overpayment_amount="10.00", overpayment_reason="客户多付",
+    ), make_request(), operator(), pay)
+    assert record.status == "confirmed"
+    audit = pay_db.query(AuditLog).filter_by(action="confirm").one().after_data
+    assert Decimal(str(audit["overpayment_amount"])) == Decimal("10.00")
+    assert audit["overpayment_reason"] == "客户多付"
+    assert audit["voucher_file_id"] == voucher.id
+
+
+@pytest.mark.anyio
+async def test_manual_allocation_respects_plan_capacity_and_keeps_unallocated_balance(pay_db, pay):
+    from app.modules.payment.router import update_payment_allocations
+    from app.modules.payment.schema import PaymentAllocationUpdate
+
+    order = make_order(pay_db, total="100")
+    deposit = make_plan(pay_db, order, amount="30", name="定金")
+    tail = make_plan(pay_db, order, amount="70", name="尾款")
+    make_payment(pay_db, deposit, amount="10", status="confirmed")
+    payment = make_payment(pay_db, deposit, amount="80", status="confirmed")
+    pay_db.commit()
+
+    async def adjust(amount, tail_amount=None):
+        allocations = [{"plan_id": deposit.id, "amount": amount}]
+        if tail_amount:
+            allocations.append({"plan_id": tail.id, "amount": tail_amount})
+        await update_payment_allocations(
+            payment.id, PaymentAllocationUpdate(allocations=allocations, reason="核对回款"),
+            make_request(), operator(), pay,
+        )
+
+    with pytest.raises(AppError, match="本笔最多可分配 ¥20.00"):
+        await adjust("80")
+    assert not pay_db.query(AuditLog).filter_by(action="update_allocations").count()
+
+    await adjust("20", "50")
+    assert await payment_service.confirmed_amount(pay, deposit.id) == Decimal("30")
+    assert await payment_service.confirmed_amount(pay, tail.id) == Decimal("50")
+    await adjust("20", "55")
+    assert await payment_service.confirmed_amount(pay, deposit.id) == Decimal("30")
+    summary = await payment_service.order_finance_summary(pay, order.id)
+    assert summary["received_amount_exact"] == "90.00"
+    assert summary["unallocated_amount_exact"] == "5.00"
+
+
+@pytest.mark.anyio
+async def test_order_overpayment_is_separate_from_unpaid(pay_db, pay):
+    from app.modules.order.service import serialize_order
+
+    order = make_order(pay_db, total="100")
+    plan = make_plan(pay_db, order, amount="100")
+    make_payment(pay_db, plan, amount="120", status="confirmed")
+    pay_db.commit()
+
+    for data in (
+        serialize_order(order, received_amount=Decimal("120.00")),
+        await payment_service.order_finance_summary(pay, order.id),
+    ):
+        assert Decimal(data["unreceived_amount_exact"]) == 0
+        assert Decimal(data["overpayment_amount_exact"]) == 20
+        assert Decimal(data["received_amount_exact"]) == 120
 
 
 @pytest.mark.anyio
@@ -555,9 +655,9 @@ async def test_confirm_and_reject_race_leaves_one_terminal_state(pay_db, pay, qu
     record = make_payment(pay_db, plan, amount="100")
     pay_db.commit()
 
-    await confirm_payment(record.id, PaymentAction(), make_request(), operator(), pay)
+    await confirm_payment(record.id, PaymentConfirm(), make_request(), operator(), pay)
     with pytest.raises(AppError) as exc:
-        await confirm_payment(record.id, PaymentAction(), make_request(), operator(), pay)
+        await confirm_payment(record.id, PaymentConfirm(), make_request(), operator(), pay)
     assert exc.value.code == ErrorCode.STATUS_NOT_ALLOWED
 
     pay_db.refresh(record)
@@ -699,6 +799,22 @@ async def test_delete_receivable_refuses_when_payment_exists(pay_db, pay):
         await delete_receivable(plan.id, make_request(), operator(), pay)
     assert exc.value.code == ErrorCode.STATUS_NOT_ALLOWED
     assert pay_db.get(ReceivablePlan, plan.id) is not None
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("status", ["rejected", "voided"])
+async def test_delete_receivable_ignores_inactive_payment_history(pay_db, pay, status):
+    order = make_order(pay_db, total="100")
+    plan = make_plan(pay_db, order, amount="100")
+    payment = make_payment(pay_db, plan, status=status)
+    plan_id, payment_id = plan.id, payment.id
+    pay_db.commit()
+
+    serialized = await payment_service.serialize_plan(pay, plan)
+    assert serialized["has_payment_record"] is False
+    await delete_receivable(plan_id, make_request(), operator(), pay)
+    assert pay_db.get(ReceivablePlan, plan_id) is None
+    assert pay_db.get(PaymentRecord, payment_id).status == status
 
 
 @pytest.mark.anyio

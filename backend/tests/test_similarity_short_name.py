@@ -44,3 +44,16 @@ def test_long_numeric_name_does_not_match_substring():
     )
     assert score == 0
     assert reasons == []
+
+
+
+def test_company_name_fuzzy_match_needs_more_than_shared_city_and_industry():
+    weights = {"weight_name_contains": 100, "weight_mobile": 45}
+    left = {"name": "深圳市晨辉供应链管理有限公司", "customer_type": "企业"}
+    right = {"name": "深圳市远达供应链管理有限公司", "customer_type": "企业"}
+    assert similarity_score(left=left, right=right, weights=weights) == (0, [])
+    assert similarity_score(
+        left={**left, "mobile": "13800000000"},
+        right={**right, "mobile": "13800000000"},
+        weights=weights,
+    ) == (45, ["手机号一致"])

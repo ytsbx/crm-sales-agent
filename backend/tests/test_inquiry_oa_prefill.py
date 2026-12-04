@@ -1,4 +1,4 @@
-"""询价提交 OA 前，CRM 已有资料要按天初 OA 模板字段带过去（不再让人重填一遍）。"""
+"""询价提交 OA 前，CRM 已有资料要按天初模板字段带过去（不再让人重填一遍）。"""
 import asyncio
 from types import SimpleNamespace as Obj
 from unittest.mock import AsyncMock
@@ -80,7 +80,7 @@ def test_prefill_falls_back_to_primary_contact_when_inquiry_has_none():
 
 
 def test_unavailable_oa_still_shows_the_same_sales_fields(monkeypatch):
-    """天初 OA 读不到时，新建/编辑表单也要保留天初 OA 销售段的字段与顺序。"""
+    """天初读不到时，新建/编辑表单也要保留天初销售段的字段与顺序。"""
     from app.core.config import settings
     from app.modules.dingtalk import router as routes
     from app.modules.inquiry import service as inquiries
@@ -97,7 +97,7 @@ def test_unavailable_oa_still_shows_the_same_sales_fields(monkeypatch):
     data = asyncio.run(routes.inquiry_submission_options(7, user=Obj(id=1), session=session))['data']
     assert data['configured'] is False
     assert data['prefill']['applicant_name'] == '提报同事'
-    # 天初 OA 模板开头有一条只读的「特别注意」说明（`description`，不给用户填），
+    # 天初模板开头有一条只读的「特别注意」说明（`description`，不给用户填），
     # 比"字段顺序"要看的是**可填字段**的顺序，所以把说明条排除掉再比。
     fillable_ids = [f['id'] for f in data['template_fields'] if f.get('type') != 'description']
     assert fillable_ids[:4] == [
@@ -110,7 +110,7 @@ def test_unavailable_oa_still_shows_the_same_sales_fields(monkeypatch):
 
 
 def test_submission_options_exposes_prefill_for_native_inquiry(monkeypatch):
-    """接口层：天初 OA 原生询价模板的提交选项要带上 CRM 已有的三项。"""
+    """接口层：天初原生询价模板的提交选项要带上 CRM 已有的三项。"""
     from app.core.config import settings
     from app.modules.customer.model import Contact, Customer
     from app.modules.dingtalk import router as routes

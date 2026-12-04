@@ -228,7 +228,7 @@ async function firstId(path, token) {
  * 为什么每个建报价的夹具都要调它（2026-10-09「产品价格与运费分离」）：
  * 正式发送前有一道硬校验 `quote.service.ensure_freight_confirmed` ——
  * 草稿允许没填运费，**正式发送必须已经确认具体金额**（空输入不等于已确认的
- * 零运费）。本脚本多处夹具建完报价就点/调"标记已发送"，不补这一步会被 422
+ * 零运费）。本脚本多处夹具建完报价就点/调"确认已发给客户"，不补这一步会被 422
  * 拦下，表现为"报价发送失败"，而真正的原因在运费上。
  *
  * ⚠️ 必须在**提交审批之前**调：版本一旦提交审批就不可编辑。
@@ -304,7 +304,7 @@ async function createSeedQuote(token, customerId) {
         body: JSON.stringify([{ sku_id: skuId, quantity: 3000, quoted_price: 28 }]),
       })
       // 运费分离（2026-10-09）：正式发送前必须已确认运费。
-      // 这条引子报价后面会被"标记已发送 / 提交审批"用到，所以一并补上，
+      // 这条引子报价后面会被"确认已发给客户 / 提交审批"用到，所以一并补上，
       // 否则发送会被 422 拦下、后面的界面断言跟着红。
       await ensureFixtureFreight(token, versionId)
     }
@@ -520,7 +520,7 @@ async function clickPopconfirm(client, label = '确定') {
 /**
  * 往"按 placeholder 能认出来的那个输入框"里填字（走原生 setter + input 事件）。
  *
- * 为什么需要它：报价「标记已发送」的**收件人现在必填**（2026-10-12 重做，
+ * 为什么需要它：报价「确认已发给客户」的**收件人现在必填**（2026-10-12 重做，
  * 原来可留空 → 事后无从查证发给了谁）。冒烟造的这份报价没有客户联系人，
  * 所以要在手填框里写一个名字，否则确认键会被拦下、整个发送流程走不通。
  *
@@ -643,7 +643,7 @@ async function checkTwelfthRepairs(client, auth, problems) {
   await checkedJson(`/opportunity-stages/${disabled.id}`, auth.token, {method: 'DELETE'})
   await client.send('Page.navigate', {url: `${APP_BASE}/opportunities/${opportunity.id}`})
   if (!await waitForText(client, `负责人：${auth.user.name}`)) problems.push('12-R6 详情负责人展示错误')
-  if (await clickByText(client, '进入谈判') !== 'clicked') throw new Error('12-R2 无法打开推进阶段弹窗')
+  if (await clickByText(client, '推进阶段') !== 'clicked') throw new Error('12-R2 无法打开推进阶段弹窗')
   if (!await waitForText(client, '选择目标阶段')) throw new Error('12-R2 推进阶段弹窗没有加载')
   const opened = await client.send('Runtime.evaluate', {
     expression: `(() => {const select=document.querySelector('.semi-modal .semi-select'); if (!select) return false; select.click(); return true})()`, returnByValue: true,
@@ -664,24 +664,18 @@ async function checkTwelfthRepairs(client, auth, problems) {
   })
   if (!row.result.value.includes(auth.user.name)) problems.push('12-R6 列表负责人展示错误')
   if (await clickByText(client, '看板') !== 'clicked') throw new Error('12-R2 无法打开看板')
-  // 2026-12-03 A 口径：停用阶段不再占列，看板只保留 active 阶段。
-  const disabledVisible = await client.send('Runtime.evaluate', {
-    expression: `document.body.innerText.includes(${JSON.stringify(disabled.name)})`, returnByValue: true,
-  })
-  if (disabledVisible.result.value) problems.push('12-R2 看板仍展示停用阶段')
-  const negotiation = stages.find((stage) => stage.code === 'negotiation' && stage.status === 'active')
-  if (!negotiation) throw new Error('12-R2 缺少可用的谈判中阶段')
-  // 看板每列是独立分页查询，切换后卡片要等列请求回来才挂上；立刻找按钮会扑空。
-  if (!await waitForText(client, '进入谈判', 15000)) throw new Error('12-R2 看板没有进入谈判入口')
+  if (!await waitForText(client, '已停用')) problems.push('12-R2 看板未保留停用阶段标识')
+  // 「推进 →」同被 a11y 改版换成 <button class="crm-text-action">（OpportunityBoard），
+  // 认死 a 标签就永远点不着——表现为 12-R2「未跳过停用阶段/没落到合法普通阶段」两条软红。
   const moved = await client.send('Runtime.evaluate', {
-    expression: `(() => {const title=Array.from(document.querySelectorAll('div')).find(el=>el.childElementCount===0 && el.innerText===${JSON.stringify(opportunity.title)}); const link=Array.from(title?.parentElement.querySelectorAll('a, button')??[]).find(el=>el.innerText.trim().startsWith('进入谈判')); if (!link) return false; link.click(); return true})()`, returnByValue: true,
+    expression: `(() => {const title=Array.from(document.querySelectorAll('div')).find(el=>el.childElementCount===0 && el.innerText===${JSON.stringify(opportunity.title)}); const link=Array.from(title?.parentElement.querySelectorAll('a, button')??[]).find(el=>el.innerText.trim()==='推进 →'); if (!link) return false; link.click(); return true})()`, returnByValue: true,
   })
-  if (!moved.result.value || !await waitForText(client, `已进入「${negotiation.name}」`)) problems.push('12-R2 看板未能进入谈判')
+  if (!moved.result.value || !await waitForText(client, `已推进到「${target.name}」`)) problems.push('12-R2 看板推进未跳过停用阶段')
   const saved = await checkedJson(`/opportunities/${opportunity.id}`, auth.token)
-  if (saved.stage_id !== negotiation.id) problems.push('12-R2 看板进入谈判没有落到谈判中')
+  if (saved.stage_id !== target.id) problems.push('12-R2 看板推进没有落到合法普通阶段')
   shot = await client.send('Page.captureScreenshot', {format: 'png'})
   writeFileSync(join(OUT_DIR, '47-twelfth-board-owner.png'), Buffer.from(shot.data, 'base64'))
-  console.log(`${problems.length === previousProblems ? '✓' : '✗'} 第十二批 UI：阶段下拉、看板进入谈判、负责人展示已验证`)
+  console.log(`${problems.length === previousProblems ? '✓' : '✗'} 第十二批 UI：阶段下拉、看板跳过停用阶段、负责人展示已验证`)
 }
 
 /** 往一个受控输入框里填值（Semi 受控组件：直接改 .value 不触发，得走原生 setter）。 */
@@ -1462,7 +1456,7 @@ async function main() {
         name: '28-quote-whatif',
         path: `/quotes/${interactionQuoteId ?? 1}`,
         clicks: [],
-        expect: ['版本与方案对比', '边际测算'],
+        expect: ['版本与方案对比', '价格试算'],
         skip: !interactionQuoteId,
       },
       {
@@ -1545,7 +1539,7 @@ async function main() {
       if (submitted.version.approval_status !== 'approved') throw new Error('报价流程 UI 夹具未通过审批')
       INTERACTIONS.push({
         name: '40-quote-customer-response', path: `/quotes/${lifecycleId}`, clicks: [],
-        expect: ['客户拒绝'], expectAll: true, quoteLifecycle: { quoteId: lifecycleId, versionId },
+        expect: ['记录客户反馈'], expectAll: true, quoteLifecycle: { quoteId: lifecycleId, versionId },
       })
     }
 
@@ -1742,8 +1736,10 @@ async function main() {
       }
 
       if (item.sampleSource) {
-        if (!await waitForText(client, '按此版本申请打样')) throw new Error('草稿报价缺少打样入口')
-        await clickByText(client, '按此版本申请打样')
+        await clickByText(client, '更多', { tag: 'button[aria-label="报价明细更多操作"]' })
+        if (await clickByText(client, '按此版本申请打样', { tag: '[role="menuitem"]' }) !== 'clicked') {
+          throw new Error('报价明细更多菜单缺少打样入口')
+        }
         if (!await waitForText(client, '原采购数量 10,000')) throw new Error('原采购数量未展示')
         const defaultQty = await client.send('Runtime.evaluate', {
           expression: `document.querySelector('.semi-modal-content input[id^="source-quantity-"]')?.value`, returnByValue: true,
@@ -1756,8 +1752,10 @@ async function main() {
         // 接口要求先确认（42206）。冒烟是"已确认后执行"的那一路。
         await checkedJson(`/quotes/${item.sampleSource.quote_id}/versions?confirm=true`, auth.token, { method: 'POST' })
         await client.send('Page.navigate', { url: `${APP_BASE}/quotes/${item.sampleSource.quote_id}?version=${item.sampleSource.version_id}` })
-        await waitForText(client, '按此版本申请打样')
-        await clickByText(client, '按此版本申请打样')
+        await clickByText(client, '更多', { tag: 'button[aria-label="报价明细更多操作"]' })
+        if (await clickByText(client, '按此版本申请打样', { tag: '[role="menuitem"]' }) !== 'clicked') {
+          throw new Error('报价明细更多菜单缺少打样入口')
+        }
         if (!await waitForText(client, '（历史版本）')) throw new Error('历史版本打样来源未标识')
         const changed = await client.send('Runtime.evaluate', {
           expression: `(() => {
@@ -1864,7 +1862,7 @@ async function main() {
         })
         const afterDraft = await checkedJson(`/opportunities/${oid}`, auth.token)
         if (before.stage_id !== afterDraft.stage_id) throw new Error('生成报价草稿错误推进了阶段')
-        // 运费分离（2026-10-09）：下面要用界面点"标记已发送"，而正式发送前
+        // 运费分离（2026-10-09）：下面要用界面点"确认已发给客户"，而正式发送前
         // 必须已经确认运费。这个报价是刚用接口建的，补一条已确认的运费
         // —— 必须在提交审批之前（版本提交后不可编辑）。
         await ensureFixtureFreight(auth.token, quote.version_id)
@@ -1873,8 +1871,8 @@ async function main() {
         })
         if (approved.version.approval_status !== 'approved') throw new Error('报价未自动通过审批，无法验证正式发送入口')
         await client.send('Page.navigate', { url: `${APP_BASE}/quotes/${quote.quote_id}` })
-        if (!await waitForText(client, '标记已发送')) throw new Error('报价发送入口未就绪')
-        await clickByText(client, '标记已发送')
+        if (!await waitForText(client, '确认已发给客户')) throw new Error('报价发送入口未就绪')
+        await clickByText(client, '确认已发给客户')
         // ⚠️ 弹窗文案在 2026-10-12 重做过（主人反馈"可模糊"）：确认键从
         // 「确认已实际发送」改成「确认：我已经发给客户了」——**把"发给客户"写进按钮**，
         // 因为原来那句话只出现在版本锁定提示里，弹窗本身没说清发给谁。
@@ -1985,12 +1983,12 @@ async function main() {
         const actionButtons = async () => (await client.send('Runtime.evaluate', {
           expression: "[...document.querySelectorAll('.page-container button')].map((el) => el.innerText.trim())", returnByValue: true,
         })).result.value
-        await waitForText(client, '标记已发送', 5000)
+        await waitForText(client, '确认已发给客户', 5000)
         const before = await actionButtons()
         if (before.some((t) => ['客户接受', '客户拒绝', '转销售订单'].includes(t))) {
           problems.push('未发送报价仍显示客户结果或转单按钮')
         }
-        await clickByText(client, '标记已发送')
+        await clickByText(client, '确认已发给客户')
         // 与上面那段同一套新文案/新交互（2026-10-12 弹窗重做，详见那一段的注释）
         if (!await waitForText(client, '确认：我已经发给客户了', 5000)) problems.push('发送确认没有说明实际发送事实')
         if (await pickInFieldDropdown(client, '发给了谁', '其他（手动填写）') !== 'picked') {
@@ -2000,7 +1998,8 @@ async function main() {
           problems.push('收件人手填框没找到')
         }
         await clickByText(client, '确认：我已经发给客户了')
-        if (!await waitForText(client, '客户接受', 5000)) problems.push('正式发送后没有客户结果操作')
+        if (!await waitForText(client, '记录客户反馈', 5000)) problems.push('正式发送后没有客户结果操作')
+        await clickByText(client, '记录客户反馈')
         await clickByText(client, '客户拒绝')
         if (!await waitForText(client, '记录客户拒绝', 5000)) problems.push('客户拒绝没有打开原因弹窗')
         const reason = 'CHKUI客户要求的交期无法满足'
@@ -2026,7 +2025,7 @@ async function main() {
           problems.push('页面输入的拒绝原因未按正式事实保存')
         }
         const terminalButtons = await actionButtons()
-        if (terminalButtons.some((t) => ['客户接受', '客户拒绝', '标记已发送', '登记再次发送', '转销售订单'].includes(t))) {
+        if (terminalButtons.some((t) => ['客户接受', '客户拒绝', '确认已发给客户', '登记再次发送', '转销售订单'].includes(t))) {
           problems.push('客户拒绝后仍显示无效的报价动作')
         }
       }

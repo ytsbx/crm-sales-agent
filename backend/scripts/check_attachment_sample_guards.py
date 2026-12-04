@@ -475,7 +475,7 @@ async def main():
         check("收口提示是人话", "天初 OA" in (result.get("message") or ""), result.get("message"))
         status, result = call("POST", f"/samples/{fresh_id}/dingtalk-submit", token=zhangsan,
                               body={"mode": "standalone", "fields": {}, "resubmit": True})
-        check("OA 提交在未配置天初 OA 时明确拒绝（409，不是 500）",
+        check("OA 提交在未配置天初时明确拒绝（409，不是 500）",
               status == 409, f"HTTP {status} {result}")
 
         # === 7.7 审批轮次：改资料重提开新一轮（router._reopen 自增，第一批返修 §3.2）===

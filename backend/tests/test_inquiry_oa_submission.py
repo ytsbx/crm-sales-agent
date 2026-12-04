@@ -89,7 +89,7 @@ async def test_oa_config_switches_options_and_start(setup, monkeypatch):
     monkeypatch.setattr(routes.oa_client, "configured", lambda: True)
     monkeypatch.setattr(routes.oa_client, "list_templates", AsyncMock(return_value=[{
         "id":"tpl-oa", "code":routes.oa_inquiry.NATIVE_INQUIRY_CODE, "version":1,
-        "applicant":{"id":"owner","name":"天初 OA 提报人","department_id":"dep","department_name":"天初 OA 部门"},
+        "applicant":{"id":"owner","name":"天初提报人","department_id":"dep","department_name":"天初部门"},
         "fields":[{"id":"quoter","user_scope":["a","b"]},
                   {"id":"quote_scope","type":"text","label":"原模板报价范围","required":False}],
         "people":[{"id":"a","name":"宋桂香"},{"id":"b","name":"子木"},{"id":"outside","name":"范围外"}]}]))
@@ -128,7 +128,7 @@ async def test_non_native_oa_inquiry_does_not_fall_back_to_crm_roster(setup, mon
     options = (await routes.inquiry_submission_options(7, user=user, session=session))["data"]
     assert options["quote_owners"] == []
     assert not options["enabled"]
-    with pytest.raises(AppError, match="天初 OA 已发布"):
+    with pytest.raises(AppError, match="天初已发布"):
         await routes.start_inquiry_approval(7, routes.StartApproval(), request(), user, session)
     read.assert_not_awaited()
     create.assert_not_awaited()

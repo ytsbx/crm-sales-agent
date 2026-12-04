@@ -255,7 +255,8 @@ def main():
 
     print()
     print('=== 5. 已转化的线索不给删 ===')
-    status, res = call('POST', f'/leads/{lead_d}/convert', token=admin, body={})
+    status, res = call('POST', f'/leads/{lead_d}/convert', token=admin,
+                       body={"customer_name": "线索转化测试客户", "customer_type": "企业"})
     check('转化线索', res.get('code'), 0)
     status, res = call('DELETE', f'/leads/{lead_d}', token=admin)
     check('已转化不能删', res.get('code'), 40002)

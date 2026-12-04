@@ -273,7 +273,7 @@ def test_template_is_readable_despite_wps_styles():
 
 
 def test_schema_rejects_values_outside_the_oa_options():
-    """选项**照抄天初 OA 下拉**。写错一个字的后果是导出单子与天初 OA 单据对不上，
+    """选项**照抄天初下拉**。写错一个字的后果是导出单子与天初单据对不上，
     而"外协厂打样"和"外协厂"人眼很难发现。"""
     from app.modules.sample.schema import SampleUpdate
 

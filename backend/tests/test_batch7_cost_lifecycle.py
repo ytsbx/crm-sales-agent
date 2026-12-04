@@ -4,11 +4,14 @@ from decimal import Decimal as D
 from unittest.mock import AsyncMock
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.requests import Request
 
 from conftest import make_engine, make_user, SyncSessionAsAsync
+from app.core.draft_visibility import draft_scope
 from app.core.errors import AppError
+from app.core.idempotency import RequestKey
 from app.core.audit import AuditLog
 from app.modules.quote import service as svc, router
 from app.modules.quote.model import Quote, QuoteVersion, QuoteItem, QuoteCharge
@@ -19,7 +22,9 @@ from app.modules.settings.model import SystemSetting, NumberingRule, NumberSeque
 from app.modules.approval import rules_engine
 from app.modules.approval.model import ApprovalDefinition, ApprovalInstance, ApprovalRecord, ApprovalRule
 from app.modules.customer.model import Customer
-from app.modules.opportunity.model import Opportunity, OpportunityItem
+from app.modules.opportunity import router as opportunity_router
+from app.modules.opportunity.model import Opportunity, OpportunityItem, OpportunityStage, OpportunityStageHistory
+from app.modules.opportunity.schema import OpportunityCreate, OpportunityItemCreate
 from app.modules.order import service as order_service
 from app.modules.order.model import SalesOrder, SalesOrderItem, OrderStatusHistory
 from app.modules.payment.model import ReceivablePlan
@@ -72,12 +77,107 @@ async def submit(session, quote, version):
 
 
 @pytest.mark.anyio
-async def test_quote_allows_one_active_order_across_versions(case, monkeypatch):
+async def test_opportunity_and_requirement_creation_replay(case):
+    raw, session, _, _ = case
+    for model in (OpportunityStage, OpportunityStageHistory, OpportunityItem, RequestKey):
+        model.__table__.create(raw.get_bind(), checkfirst=True)
+    raw.add_all([
+        OpportunityStage(id=1, code="inquiry", name="新询盘"),
+        User(id=1, username="opportunity-review", name="隔离人员", password_hash="fixture-only"),
+    ])
+    raw.commit()
+
+    form = OpportunityCreate(customer_id=1, title="项目", request_key="form")
+    first = await opportunity_router.create_opportunity(form, REQUEST, USER, session)
+    replay = await opportunity_router.create_opportunity(form, REQUEST, USER, session)
+    assert first["data"]["id"] == replay["data"]["id"]
+    assert raw.query(OpportunityStageHistory).count() == 1
+    fresh_form = form.model_copy(update={"request_key": "fresh-form"})
+    fresh = await opportunity_router.create_opportunity(fresh_form, REQUEST, USER, session)
+    assert fresh["data"]["id"] != first["data"]["id"]
+
+    opportunity_id = first["data"]["id"]
+    requirement = OpportunityItemCreate(sku_id=1, quantity=D(600), request_key="line")
+    added = await opportunity_router.create_item(opportunity_id, requirement, REQUEST, USER, session)
+    retried = await opportunity_router.create_item(opportunity_id, requirement, REQUEST, USER, session)
+    assert added["data"]["id"] == retried["data"]["id"]
+    assert raw.query(OpportunityItem).count() == 1
+    for target, payload in [
+        (fresh["data"]["id"], requirement),
+        (opportunity_id, requirement.model_copy(update={"quantity": D(601)})),
+    ]:
+        with pytest.raises(AppError) as error:
+            await opportunity_router.create_item(target, payload, REQUEST, USER, session)
+        assert error.value.http_status == 409
+        await session.rollback()
+
+    fresh_requirement = requirement.model_copy(update={"request_key": "fresh-line"})
+    await opportunity_router.create_item(opportunity_id, fresh_requirement, REQUEST, USER, session)
+    assert [item.quantity for item in raw.query(OpportunityItem)] == [D(600), D(600)]
+
+
+@pytest.mark.anyio
+async def test_quote_version_retry_replays_original_creation(case):
+    raw, session, quote, _ = case
+    RequestKey.__table__.create(raw.get_bind(), checkfirst=True)
+
+    def version_request(key):
+        return Request({"type": "http", "headers": [(b"x-request-key", key)],
+                        "client": ("127.0.0.1", 1)})
+
+    first = await router.create_version(quote.id, version_request(b"first-attempt"), True, USER, session)
+    replay = await router.create_version(quote.id, version_request(b"first-attempt"), True, USER, session)
+    assert first["data"]["id"] == replay["data"]["id"]
+    assert raw.query(QuoteVersion).count() == 2
+    assert raw.query(AuditLog).filter_by(action="create_version").count() == 1
+
+    second = await router.create_version(quote.id, version_request(b"second-attempt"), True, USER, session)
+    assert second["data"]["version_no"] == 3
+    assert quote.current_version_id == second["data"]["id"]
+
+
+@pytest.mark.anyio
+async def test_quote_revision_draft_is_visible_to_its_creator(case):
+    raw, session, quote, original = case
+    RequestKey.__table__.create(raw.get_bind(), checkfirst=True)
+    quote.status, quote.created_by = "declined", 1
+    original.approval_status, original.sent_at, original.declined_at = "approved", NOW, NOW
+    original.created_by = 1
+    raw.commit()
+    reviser = make_user(2, permissions=("quote:manage", "quote:view"), data_scope="all")
+    request = Request({"type": "http", "headers": [(b"x-request-key", b"revision")]})
+
+    saved = await router.create_version(quote.id, request, True, reviser, session)
+    new_id = saved["data"]["id"]
+    assert quote.current_version_id == new_id
+    assert quote.created_by == original.created_by == 1
+    assert original.declined_at == NOW
+    assert (await svc.get_visible_version(session, reviser, new_id)).version_no == 2
+    assert (await router.create_version(quote.id, request, True, reviser, session))["data"]["id"] == new_id
+    assert raw.query(QuoteVersion).count() == 2
+
+    listed = select(Quote.id).join(QuoteVersion, QuoteVersion.id == Quote.current_version_id)
+    assert await session.scalar(listed.where(draft_scope(Quote, reviser.id))) == quote.id
+    for viewer in (USER, make_user(3, data_scope="all")):
+        assert await session.scalar(listed.where(draft_scope(Quote, viewer.id))) is None
+        with pytest.raises(AppError) as blocked:
+            await svc.get_visible_version(session, viewer, new_id)
+        assert blocked.value.http_status == 404
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("amount", "payer", "expected"), [
+    ("25.50", "customer", "customer"), ("0", "company", "company"),
+    ("25.50", None, "customer"), ("0", None, "company"),
+])
+async def test_quote_allows_one_active_order_across_versions(case, monkeypatch, amount, payer, expected):
     raw, session, quote, version = case
     for model in (OpportunityItem, SalesOrderItem, OrderStatusHistory):
         model.__table__.create(raw.get_bind(), checkfirst=True)
     monkeypatch.setattr(order_service, "generate_order_no", AsyncMock(side_effect=["SO-FIRST", "SO-NEW"]))
     monkeypatch.setattr("app.modules.followup.service.record_and_notify", AsyncMock())
+    freight = raw.query(QuoteCharge).filter_by(quote_version_id=version.id).one()
+    freight.amount, freight.freight_payer = D(amount), payer
     await build(raw, session, version, cost="complete")
     quote.status = "accepted"
     version.approval_status = "approved"
@@ -91,6 +191,7 @@ async def test_quote_allows_one_active_order_across_versions(case, monkeypatch):
     assert detail["has_active_order"] is True and detail["active_order"] is None
     detail = (await router.get_version(version.id, actor, session))["data"]
     assert detail["active_order"] == {"id": first.id, "order_no": "SO-FIRST"}
+    assert first.freight_payer == expected
     with pytest.raises(AppError, match="已生成有效订单"):
         await svc.create_version(session, quote=quote, user=USER)
 

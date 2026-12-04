@@ -26,7 +26,7 @@ async def test_bind_native_oa_person_without_dingtalk_and_reject_duplicate(db_se
     ])
     db_session.commit()
     monkeypatch.setattr(client, "list_directory", AsyncMock(return_value={"users": [
-        {"id": OA_ID, "name": "天初 OA 员工", "department_name": "销售部", "dingtalk_user_id": None},
+        {"id": OA_ID, "name": "天初员工", "department_name": "销售部", "dingtalk_user_id": None},
     ]}))
     session = SyncSessionAsAsync(db_session)
     admin = make_user(101, roles=("admin",))
@@ -95,8 +95,8 @@ async def test_create_crm_account_from_native_directory(db_session, monkeypatch)
     user_roles.create(db_session.bind)
     department = "c27a8fac-ba37-4dae-a372-914ed6382838"
     monkeypatch.setattr(client, "list_directory", AsyncMock(return_value={
-        "departments": [{"id": department, "name": "天初 OA 销售部"}],
-        "users": [{"id": OA_ID, "name": "天初 OA 员工", "department_id": department, "dingtalk_user_id": None}],
+        "departments": [{"id": department, "name": "天初销售部"}],
+        "users": [{"id": OA_ID, "name": "天初员工", "department_id": department, "dingtalk_user_id": None}],
     }))
     session = SyncSessionAsAsync(db_session)
     result = await router.provision_oa_user(

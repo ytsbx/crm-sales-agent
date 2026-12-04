@@ -1,7 +1,7 @@
 """钉钉发起报文契约回归（P1 修复：`originatorUserId` 必须是钉钉 userid）。
 
 2026-11-25：旧钉钉询价/合同发起通道已删除。本套件保留两段仍有意义的回归：
-客户端发报文契约（第 0 节）与「未配置天初 OA → 422 不外呼」闸门（第 1 节）；
+客户端发报文契约（第 0 节）与「未配置天初 → 422 不外呼」闸门（第 1 节）；
 历史钉钉行改为直接落夹具，只回归同步/核定的关闸与不改记录（第 2–3 节）。
 
 跑法（需要 PostgreSQL；**全程不连钉钉、不发任何真实请求**）：
@@ -375,7 +375,7 @@ async def main() -> int:
             )
             await s.commit()
 
-        print("=== 1. 关闸 + 未配置天初 OA：明确 422，不外呼、不记单 ===")
+        print("=== 1. 关闸 + 未配置天初：明确 422，不外呼、不记单 ===")
         external_attempts = []
 
         def forbidden_get_client():
@@ -389,7 +389,7 @@ async def main() -> int:
             admin = (await s.execute(select(User).where(User.username == "admin"))).scalars().one()
             user = CurrentUser(admin, permissions={"quote:manage"}, roles=[], data_scope="all")
             # bdd6efc9 起「总闸关 + 未配置天初 OA」不再记 skipped 草稿单，直接 422
-            # 提示保存草稿（与打样「未配置天初 OA 的提交一律挡」同一口径）。
+            # 提示保存草稿（与打样「未配置天初的提交一律挡」同一口径）。
             # 从前 skipped → 同轮重试复用同一行那套发起态机在询价入口已不可达
             # （合同发起仍是记 skipped 的老口径，差异见转告清单）。
             for label in ("首次", "重复点击"):
@@ -400,7 +400,7 @@ async def main() -> int:
                     )
                 except AppError as exc:
                     check(f'关闸发起被拒（{label}）', exc.http_status, 422)
-                    check_true(f'拒绝理由说清未配置天初 OA（{label}）', '天初 OA' in exc.message, exc.message)
+                    check_true(f'拒绝理由说清未配置天初（{label}）', '天初' in exc.message, exc.message)
                 else:
                     check_true(f'{label} 必须被拒（从前记 skipped）', False)
         async with SessionLocal() as s:

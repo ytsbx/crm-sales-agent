@@ -40,6 +40,52 @@ def test_action_card_checks_scope_and_permission(db_session,owner,permissions,vi
     assert ('不可泄露的客户' in str(result)) == visible
 
 @pytest.mark.anyio
+async def test_clear_sessions_removes_all_own_history_but_preserves_executed_actions(db_session):
+    from datetime import UTC, datetime
+
+    from starlette.requests import Request
+
+    from app.core.audit import AuditLog
+    from app.modules.agent import router
+    from app.modules.agent.model import AgentExecution, AgentMessage, AgentSession
+
+    for model in (AgentSession, AgentMessage, AgentAction, AgentExecution, AuditLog):
+        model.__table__.create(db_session.get_bind(), checkfirst=True)
+    own_ids = list(range(1, 33))
+    for session_id in own_ids + [99]:
+        owner = 101 if session_id in own_ids else 999
+        db_session.add(AgentSession(id=session_id, user_id=owner, title="AI 会话"))
+        db_session.add(AgentMessage(session_id=session_id, role="user", content="会话消息"))
+        db_session.add(AgentAction(
+            session_id=session_id, action_type="test", tool_name="test",
+            risk_level="L2", title="待确认", status="awaiting_confirmation",
+        ))
+        db_session.add(AgentExecution(
+            session_id=session_id, user_id=owner, tool_name="test", risk_level="L1",
+            started_at=datetime.now(UTC),
+        ))
+    db_session.add(AgentAction(
+        session_id=1, action_type="test", tool_name="test",
+        risk_level="L2", title="已执行", status="executed",
+    ))
+    db_session.commit()
+    request = Request({"type": "http", "headers": []})
+    user = make_user(101, permissions={"agent:use"})
+    session = SyncSessionAsAsync(db_session)
+
+    result = await router.clear_sessions(request, user, session)
+    assert result["data"]["deleted_ids"] == own_ids
+    assert all(db_session.get(AgentSession, row_id).deleted_at for row_id in own_ids)
+    assert db_session.get(AgentSession, 99).deleted_at is None
+    assert [row.session_id for row in db_session.query(AgentMessage)] == [99]
+    assert [row.session_id for row in db_session.query(AgentExecution)] == [99]
+    assert {(row.session_id, row.status) for row in db_session.query(AgentAction)} == {
+        (1, "executed"), (99, "awaiting_confirmation"),
+    }
+    assert (await router.clear_sessions(request, user, session))["data"]["deleted_ids"] == []
+
+
+@pytest.mark.anyio
 async def test_stream_recovers_original_turn_without_running_it_twice(db_session, monkeypatch):
     from sqlalchemy.orm import Session
 
@@ -232,6 +278,89 @@ def test_analysis_denies_missing_module_permission_before_query(name,payload,per
     with pytest.raises(AppError) as exc:
         asyncio.run(getattr(router,name)(payload=SimpleNamespace(**payload),user=make_user(permissions=permissions),session=None))
     assert exc.value.http_status == 403
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("can_manage_price", [False, True])
+async def test_quote_suggestion_uses_only_visible_prices(monkeypatch, can_manage_price):
+    from decimal import Decimal
+
+    from app.modules.agent import insights, router
+    from app.modules.opportunity import service as opportunity_service
+    from app.modules.pricing import service as pricing_service
+
+    monkeypatch.setattr(opportunity_service, "get_visible_opportunity", AsyncMock(
+        return_value=SimpleNamespace(id=1, title="报价核对", customer_id=None),
+    ))
+    monkeypatch.setattr(insights, "_opportunity_items", AsyncMock(return_value=[
+        SimpleNamespace(id=11, sku_id=1, quantity=Decimal("2")),
+        SimpleNamespace(id=12, sku_id=2, quantity=Decimal("3")),
+    ]))
+    monkeypatch.setattr(pricing_service, "calculate_price", AsyncMock(side_effect=[
+        {"recommended_price": Decimal("41.23"), "sku": {}, "standard_price": None,
+         "minimum_price": None, "protection_price": None, "approval_required": False},
+        {"recommended_price": Decimal("12.50"), "sku": {}, "standard_price": None,
+         "minimum_price": None, "protection_price": None, "approval_required": False,
+         "price_rule": {"guide_price": Decimal("12.50")}},
+    ]))
+    build_commentary = AsyncMock(return_value=(None, None))
+    monkeypatch.setattr(router, "build_commentary", build_commentary)
+    permissions = {"agent:use", "opportunity:view", "product:view"}
+    if can_manage_price:
+        permissions.add("price:manage")
+
+    response = await router.quote_draft(
+        payload=SimpleNamespace(opportunity_id=1, customer_id=None),
+        user=make_user(permissions=permissions),
+        session=None,
+    )
+    result = response["data"]
+    model_payload = build_commentary.await_args.args[1]
+    for payload in (result, model_payload):
+        hidden_line, public_line = payload["items"]
+        assert hidden_line["suggested_price"] == (Decimal("41.23") if can_manage_price else None)
+        assert hidden_line["amount"] == (Decimal("82.46") if can_manage_price else None)
+        assert public_line["suggested_price"] == Decimal("12.50")
+        assert public_line["amount"] == Decimal("37.50")
+        assert payload["suggested_total"] == (Decimal("119.96") if can_manage_price else None)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(("quote", "approval", "hard_floor", "expected"), [
+    (None, False, False, "建议报价"),
+    ("96.1250", True, False, "需要审批"),
+    ("90", False, True, "不能提交"),
+    ("100", False, False, "未触发价格审批"),
+])
+async def test_ai_pricing_distinguishes_reference_range_from_approval(
+    monkeypatch, quote, approval, hard_floor, expected,
+):
+    from decimal import Decimal
+
+    from app.modules.agent import router
+    from app.modules.agent.schema import PricingAnalysisIn
+    from app.modules.pricing import service
+
+    calculate = AsyncMock(return_value={
+        "recommended_price": Decimal("100"), "recommended_range": [Decimal("96"), Decimal("104")],
+        "minimum_price": Decimal("98"), "protection_price": None, "sku": {}, "quantity": Decimal("1.125"),
+        "customer_id": None, "currency": "CNY", "cost": {}, "standard_price": None, "profit": None,
+        "profit_rate": None, "approval_required": approval, "approval_triggers": {"below_hard_floor": hard_floor},
+    })
+    monkeypatch.setattr(service, "calculate_price", calculate)
+    monkeypatch.setattr(router, "build_commentary", AsyncMock(return_value=(None, None)))
+    result = await router.pricing_analysis(
+        payload=PricingAnalysisIn(sku_id=1, quantity="1.125", quoted_price=quote, logistics_cost="0.35"),
+        user=make_user(permissions={"product:view", "price:manage"}),
+        session=None,
+    )
+    args = calculate.await_args.kwargs
+    assert args["quantity"] == Decimal("1.125")
+    assert args["quoted_price"] == (Decimal(quote) if quote else None)
+    assert args["logistics_cost"] == Decimal("0.35")
+    assert expected in result["data"]["insights"][0]
+    assert any("参考区间 ¥96–¥104" in line for line in result["data"]["insights"])
+    assert all("授权区间" not in line for line in result["data"]["insights"])
 
 
 def test_opportunity_detail_does_not_read_other_modules_without_permission(db_session):

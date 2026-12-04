@@ -1,4 +1,4 @@
-"""天初 OA/钉钉部门按需落库：只建真实用到的部门，同名不并错。"""
+"""天初/钉钉部门按需落库：只建真实用到的部门，同名不并错。"""
 import asyncio
 from types import SimpleNamespace as Obj
 from unittest.mock import AsyncMock
@@ -132,9 +132,9 @@ def test_provision_user_prefers_oa_directory(monkeypatch):
     session = SyncSessionAsAsync(Session(engine))
     monkeypatch.setattr(oa_client, "configured", lambda: True)
     monkeypatch.setattr(oa_client, "list_directory", AsyncMock(return_value={
-        "organization": {"id": "org-1", "name": "天初 OA"},
+        "organization": {"id": "org-1", "name": "天初"},
         "departments": [{"id": "oa-dept-1", "name": "AI部门", "parent_id": None, "restricted": False}],
-        "users": [{"id": "oa-user-1", "name": "天初 OA 甲", "department_id": "oa-dept-1",
+        "users": [{"id": "oa-user-1", "name": "天初甲", "department_id": "oa-dept-1",
                    "department_name": "AI部门", "dingtalk_user_id": "u-oa"}],
     }))
     payload = routes.ProvisionDingTalkUser(
@@ -164,7 +164,7 @@ def test_align_departments_moves_existing_user_to_oa_department(monkeypatch):
         old_id = old.id
     monkeypatch.setattr(oa_client, "configured", lambda: True)
     monkeypatch.setattr(oa_client, "list_directory", AsyncMock(return_value={
-        "organization": {"id": "org-1", "name": "天初 OA"},
+        "organization": {"id": "org-1", "name": "天初"},
         "departments": [{"id": "oa-ai", "name": "AI部门", "parent_id": None, "restricted": False}],
         "users": [{"id": "oa-u", "name": "刘涛", "department_id": "oa-ai",
                    "department_name": "AI部门", "dingtalk_user_id": "u-liu"}],
