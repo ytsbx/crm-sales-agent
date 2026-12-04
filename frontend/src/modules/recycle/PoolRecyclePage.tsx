@@ -1,3 +1,4 @@
+import { customerLevelLabel } from '../../shared/customer-level'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -422,7 +423,7 @@ export function PoolRecyclePanel() {
                               setSelectedCandidateIds((ids) => checked ? [...ids, row.id] : ids.filter((id) => id !== row.id))
                             }} />}
                         </div>
-                        <div>原跟进人 {row.owner_name ?? '未记录'}{row.level ? ` · ${row.level} 级` : ''}</div>
+                        <div>原跟进人 {row.owner_name ?? '未记录'}{row.level ? ` · ${customerLevelLabel(row.level)}` : ''}</div>
                         {isReviewQueue && <>
                           <div>最近活跃 {fmtDay(row.last_active_at)}</div>
                           <div>最早可回收 {fmtDay(row.earliest_action_at)}</div>
@@ -466,7 +467,7 @@ export function PoolRecyclePanel() {
                   <div style={{ lineHeight: 1.5 }}>
                     <div className="recycle-cand-name">{v ?? `客户编号 ${r.customer_id}`}</div>
                     <div style={{ color: 'var(--crm-text-3)', fontSize: 12 }}>
-                      {r.level ? `${r.level} 级` : ''}
+                      {r.level ? `${customerLevelLabel(r.level)}` : ''}
                       {r.rule_days ? ` · 超 ${r.rule_days} 天未跟进` : ''}
                     </div>
                   </div>

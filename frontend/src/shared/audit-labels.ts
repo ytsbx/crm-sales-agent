@@ -1,3 +1,4 @@
+import { customerLevelLabel } from './customer-level'
 import { SHARED_ACTION_LABELS } from './audit-action-labels.generated'
 /**
  * 审计日志「说人话」的三层映射：**对象类型 → 动作 → 字段**。
@@ -350,6 +351,9 @@ export function auditFieldValue(key: string, value: unknown): string {
   }
   if (key === 'contract_origin') return value === 'company' ? '我方合同' : value === 'customer' ? '客户合同' : '来源未标注'
   const text = String(value)
+  if (key === 'customer_level' || key === 'customer_level_snapshot' || (key === 'level' && /^[ABCD]$/.test(text))) {
+    return customerLevelLabel(text)
+  }
   // 英文枚举值 → 中文（状态类最常见）
   const mapped = ENUM_LABEL[text]
   if (mapped) return mapped

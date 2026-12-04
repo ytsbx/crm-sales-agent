@@ -137,7 +137,6 @@ export default function LibraryPage() {
                       ? ['请先点「选择文件」挑一份要上传的资料。']
                       : []
                 }
-                hintBelow
                 onClick={() => saveMutation.mutate()}
               >
                 上传资料

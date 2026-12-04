@@ -1,4 +1,5 @@
 import { api } from './client'
+import { createWithRetry, hasPendingCreate } from './create-with-retry'
 
 export type SalesReturnStatus =
   | 'reviewing'
@@ -49,10 +50,10 @@ export interface SalesReturn {
   /** 业务员填的货款退款。 */
   goods_refund_amount: number
   goods_refund_amount_exact: string
-  /** 退款总额（兼容字段）= 货款退款 + 运费退款 + 改价/其他调整。 */
+  /** 退款总额。历史记录可能包含旧运费项。 */
   settled_goods_amount?: number | null
   settled_goods_amount_exact?: string | null
-  freight_refund_amount: number
+  /** 仅用于展示历史售后记录。 */
   freight_refund_amount_exact: string
   /** 改价/其他调整，可正可负。 */
   adjustment_amount: number
@@ -140,7 +141,6 @@ export interface ReturnCreatePayload {
   reason: string
   /** 业务员填的退款金额构成，服务端合计总额。 */
   goods_refund_amount: number | string
-  freight_refund_amount: number | string
   adjustment_amount: number | string
   adjustment_note?: string
   /** 先走 `/files/upload` 上传退款登记表，再带 file_id 提交；收款信息由财务确认退款时填写。 */
@@ -159,8 +159,12 @@ export function getReturnable(orderId: number) {
   return api.get<ReturnableOverview>(`/orders/${orderId}/returnable`)
 }
 
-export function createReturn(orderId: number, payload: ReturnCreatePayload) {
-  return api.post<SalesReturn>(`/orders/${orderId}/returns`, payload)
+export function hasPendingReturnCreate(orderId: number) {
+  return hasPendingCreate(`/orders/${orderId}/returns`)
+}
+
+export function createReturn(orderId: number, payload: ReturnCreatePayload | null) {
+  return createWithRetry<SalesReturn>(`/orders/${orderId}/returns`, payload)
 }
 
 export function cancelReturn(returnId: number, reason: string) {
@@ -197,7 +201,6 @@ export function updateReturnAmount(
 
 export interface ReturnAmountRevisionPayload {
   goods_refund_amount: number | string
-  freight_refund_amount: number | string
   adjustment_amount: number | string
   adjustment_note?: string
   note?: string
@@ -213,7 +216,19 @@ export function reviseReturnAmount(returnId: number, payload: ReturnAmountRevisi
   return api.post<SalesReturn>(`/returns/${returnId}/revise-amount`, payload)
 }
 
+export function getReturnSettlementPreview(returnId: number) {
+  return api.get<{
+    total_exact: string
+    unreceived_exact: string
+    offset_exact: string
+    cash_exact: string
+    receivable_gap_exact: string
+  }>(`/returns/${returnId}/settlement-preview`)
+}
+
 export interface ReturnSettlePayload {
+  expected_offset?: string
+  expected_cash?: string
   /** 有现金退还时必填（至少 2 个字）；全额抵扣可不填。 */
   refund_reference?: string
   /** 财务实际打款方式；有现金退还时必填。 */

@@ -34,8 +34,7 @@ const RISK_TONE: Record<string, TagTone> = { high: 'red', medium: 'orange', low:
 const RISK_LABEL: Record<string, string> = { high: '高', medium: '中', low: '低' }
 const PAGE_SIZE = 20
 
-const money = (value?: number | null) =>
-  value ? formatMoney(toTwoDecimals(value), 'CNY') : '-'
+const money = (value: number | string) => formatMoney(toTwoDecimals(value), 'CNY')
 
 interface Props {
   /** 关键字/负责人等筛选由列表页统一控制，看板只负责按阶段分列展示。 */
@@ -96,18 +95,19 @@ function BoardColumn({
       }}
     >
       <div
+        className="opportunity-stage-board-header"
+        data-opportunity-stage={stage.is_win ? 'won' : stage.code}
         style={{
           padding: '10px 12px',
           borderBottom: '1px solid var(--crm-surface-high)',
           position: 'sticky',
           top: 0,
-          background: 'var(--crm-surface-low)',
           borderTopLeftRadius: 'var(--crm-radius)',
           borderTopRightRadius: 'var(--crm-radius)',
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-          <span style={{ fontWeight: 600, fontSize: 13 }}>{stage.name}</span>
+          <span className="opportunity-stage-board-title">{stage.name}</span>
           {stage.status !== 'active' && <Tag color="grey" size="small">已停用</Tag>}
           {stage.is_win && (
             <Tag color="green" size="small">
@@ -161,12 +161,9 @@ function BoardColumn({
               {row.customer_name ?? '-'}
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              {/* 没填预计金额时原来是「money() 的默认值 '-'」——
-                  一个蓝色粗体的破折号孤零零占一行，看着像个渲染错误。
-                  改成灰色小字「未填金额」：说的是一件事，不是一个符号。 */}
-              {row.expected_amount ? (
+              {row.expected_amount != null ? (
                 <span style={{ fontSize: 13, color: 'var(--crm-primary)', fontWeight: 600 }}>
-                  {money(row.expected_amount)}
+                  {money(row.expected_amount_exact ?? row.expected_amount)}
                 </span>
               ) : (
                 <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>未填金额</span>
@@ -195,7 +192,7 @@ function BoardColumn({
                 style={{ display: 'flex', gap: 8, marginTop: 8 }}
                 onClick={(event) => event.stopPropagation()}
               >
-                {/* 2026-12-03 A 口径：新需求/需求确认/已报价/已寄样
+                {/* 2026-12-03 A 口径：新需求/需求已确认/报价已发出/样品已寄出
                     由系统事实推进，看板上不再给"随便推一格"的箭头；
                     人工只留一个动作 —— 进入谈判。退回属于纠错，去详情页（管理员）。 */}
                 <button type="button" className="crm-text-action"
@@ -309,11 +306,13 @@ export default function OpportunityBoard({ keyword, stageId, onChanged, canManag
     return <div style={{ color: 'var(--crm-text-3)', fontSize: 13 }}>看板加载中…</div>
   }
 
-  if (statsQuery.isError) {
+  if (statsQuery.isError || stagesQuery.isError) {
+    const failed = [stagesQuery, statsQuery].filter(query => query.isError)
     return (
-      <div style={{ color: 'var(--crm-text-3)', fontSize: 13, padding: '16px 0' }}>
-        看板统计加载失败。
-        <Button theme="borderless" size="small" onClick={() => void statsQuery.refetch()}>
+      <div role="alert" style={{ color: 'var(--crm-text-3)', fontSize: 13, padding: '16px 0' }}>
+        {stagesQuery.isError ? '商机阶段加载失败。' : '看板统计加载失败。'}
+        <Button theme="borderless" size="small" loading={failed.some(query => query.isFetching)}
+          onClick={() => failed.forEach(query => void query.refetch())}>
           重试
         </Button>
       </div>

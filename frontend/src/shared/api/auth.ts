@@ -84,10 +84,14 @@ export function updatePersonalAccount(payload: { username: string; current_passw
  * 为什么不前端拿权限码去查权限目录：目录接口要求「账号与权限」管理权限，
  * 普通人调不动。所以中文名由服务端在 `/auth/permissions` 里一起下发。
  */
-export function fetchMyPermissions() {
-  return api.get<{
+export async function fetchMyPermissions() {
+  const result = await api.get<{
     permissions: string[]
     roles: string[]
     permission_names: Record<string, string>
   }>('/auth/permissions')
+  if (!Array.isArray(result?.permissions) || !Array.isArray(result.roles)) {
+    throw new Error('权限接口返回的数据不完整')
+  }
+  return result
 }

@@ -1,7 +1,7 @@
 import PersonalProfilePanel from './PersonalProfilePanel'
 import UnratedRulesPanel from './UnratedRulesPanel'
 import AutoTaskRulesPanel from './AutoTaskRulesPanel'
-import { customerLevelLabel } from '../../shared/customer-level'
+import { customerRuleLevelLabel } from '../../shared/customer-level'
 import { paymentCents } from '../../shared/payment-allocation'
 import { useState, useRef, type CSSProperties } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -967,9 +967,9 @@ export default function SettingsPage() {
     email: string
     department_id?: number
     role_ids: number[]
-    /** 选中的天初 OA 身份；有值时按天初 OA 通讯录建账号，姓名/部门由后端带入 */
+    /** 选中的天初身份；有值时按天初通讯录建账号，姓名/部门由后端带入 */
     oa_user_id?: string
-    /** 仅用于界面展示天初 OA 部门 */
+    /** 仅用于界面展示天初部门 */
     oa_department?: string
   }>({ name: '', username: '', password: '', mobile: '', email: '', role_ids: [] })
 
@@ -1002,7 +1002,7 @@ export default function SettingsPage() {
     enabled: roleModal,
   })
 
-  // 新建用户时可选天初 OA 身份：只在新建弹窗打开时读通讯录，避免每次进页面都拉。
+  // 新建用户时可选天初身份：只在新建弹窗打开时读通讯录，避免每次进页面都拉。
   const oaMembersQuery = useQuery({
     queryKey: ['settings-oa-members'],
     queryFn: listOaMembers,
@@ -1026,7 +1026,7 @@ export default function SettingsPage() {
       setOaBinding(userId, oaUserId),
     onSuccess: (result) => {
       if (result.department_synced) Toast.success('天初 OA 绑定和部门已同步')
-      else if (result.oa_user_id) Toast.info('已绑定天初 OA。天初 OA 未设置部门，CRM 部门保留原值')
+      else if (result.oa_user_id) Toast.info('已绑定天初 OA。该账号在天初 OA 未设部门，CRM 部门保留原值')
       else Toast.success('已解除天初 OA 绑定')
       setOaBindingTarget(null)
       refreshUsers()
@@ -1039,7 +1039,7 @@ export default function SettingsPage() {
   const userSaveMutation = useMutation<{ id: number }, Error, void>({
     mutationFn: () => {
       if (!userEditTarget && userForm.oa_user_id) {
-        // 选了天初 OA 身份：姓名和部门由通讯录决定，后端会在缺部门时按需补建。
+        // 选了天初身份：姓名和部门由通讯录决定，后端会在缺部门时按需补建。
         return provisionOaUser({
           oa_user_id: userForm.oa_user_id,
           username: userForm.username,
@@ -1294,7 +1294,7 @@ export default function SettingsPage() {
     // 「手机」列也摘掉了（2026-11-19 主人：「手机邮箱是根本就不用填呀」）。
     // 这套系统是账号密码登录，不发短信、不找回密码，手机号对管理员没有读的价值。
     // 「同步账号」（旧「钉钉」）这一列摘掉了（2026-11-19）。
-    // 主人问「同步账号是什么意思，天初 OA oa 那个吗」—— 它不是天初 OA 的模板编号，
+    // 主人问「同步账号是什么意思，天初 oa 那个吗」—— 它不是天初 OA 的模板编号，
     // 而是钉钉 / 企业微信里的 userid（决定这个人能不能扫码登录）。但这套登录
     // 没启用，列里 11 个人清一色"未绑定"，占 96px 却没有任何可操作信息；
     // 钉钉账号的匹配结果可在同步弹窗中查看。
@@ -1939,7 +1939,6 @@ export default function SettingsPage() {
                 columns={[
                   // 「类型」这一列删了：库里只有 customer_level 一种，四行全是同一个词，
                   // 140px 换不来任何信息 —— 类型已经在表格上方写死了。
-                  { title: '编码', dataIndex: 'code', width: 90 },
                   { title: '名称', dataIndex: 'label' },
                   { title: '排序', dataIndex: 'sort_no', width: 70 },
                   {
@@ -2061,13 +2060,13 @@ export default function SettingsPage() {
                 </Typography.Paragraph>
                 <Table<PublicPoolRuleRow> className="table-center pool-rule-table"
                   columns={[
-                    { title: '客户等级', dataIndex: 'level', render: (v: string) => customerLevelLabel(v) },
+                    { title: '客户等级', dataIndex: 'level', render: (v: string) => customerRuleLevelLabel(v) },
                     {
                       title: '未跟进天数',
                       dataIndex: 'days',
                       render: (days: number, record: PublicPoolRuleRow) => (
                         <Input
-                          aria-label={`${customerLevelLabel(record.level)}未跟进天数`}
+                          aria-label={`${customerRuleLevelLabel(record.level)}未跟进天数`}
                           defaultValue={String(days)}
                           /* 单位补上（2026-11-19）：原来只有 30 / 60 / 90 三个数字，
                              表头写「未跟进天数」还算能猜到，但和自动任务表并排放时
@@ -2093,7 +2092,7 @@ export default function SettingsPage() {
                       dataIndex: 'enabled',
                       render: (enabled: boolean, record: PublicPoolRuleRow) => (
                         <Switch
-                          aria-label={`启用${customerLevelLabel(record.level)}回收规则`}
+                          aria-label={`启用${customerRuleLevelLabel(record.level)}回收规则`}
                           checked={enabled}
                           onChange={(value) =>
                             poolRuleMutation.mutate({ id: record.id, enabled: value })
@@ -2105,7 +2104,7 @@ export default function SettingsPage() {
                     // 1024 下它只剩 30px，把表撑出横向滚动、右侧还被裁，所以整列去掉
                     // （2026-11-18）。
                   ]}
-                  dataSource={(poolRulesQuery.isError ? [] : poolRulesQuery.data ?? []).filter((row) => row.level !== 'UNRATED')}
+                  dataSource={(poolRulesQuery.isError ? [] : poolRulesQuery.data ?? []).filter((row) => row.level !== 'UNRATED' && (row.level !== 'D' || row.enabled))}
                   loading={poolRulesQuery.isFetching}
                   empty={emptyTextNode(poolRulesQuery, '还没有公海回收规则')}
                   rowKey="id"

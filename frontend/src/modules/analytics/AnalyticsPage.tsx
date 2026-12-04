@@ -1,7 +1,10 @@
+import { customerLevelLabel } from '../../shared/customer-level'
+import SurveyResultsPanel from '../satisfaction/SurveyResultsPanel'
+import { useAuthStore } from '../../shared/store/auth'
 import { useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Banner, Button, Input, Modal, Select, Table, Toast } from '@douyinfe/semi-ui'
+import { Banner, Button, DatePicker, Input, Modal, Select, Table, Toast } from '@douyinfe/semi-ui'
 
 import { parseOptionalDecimal, parseOptionalNumber } from '../../shared/number-input'
 import { formatBeijingDate } from '../../shared/beijing-time'
@@ -28,6 +31,7 @@ import {
   freezeSalesActuals,
   getCustomerStats,
   getDeliveryStats,
+  getFreightReport,
   getLeadStats,
   getLossStats,
   getOpportunityStats,
@@ -43,6 +47,8 @@ import {
   refreezeSalesActuals,
   upsertSalesTarget,
   type NameValue,
+  type DashboardFreightRow,
+  type FreightReportKind,
   type StageConversionRow,
   type DeliveryOwnerRow,
   type DeliveryRiskOrder,
@@ -278,6 +284,7 @@ function targetMoney(raw: unknown, label: string): number | string {
 const ANALYTICS_REPORTS = [
   { id: 'basis', label: '月度业绩' },
   { id: 'delivery', label: '首批发货', search: '负责人' },
+  { id: 'freight', label: '运费明细' },
   { id: 'risk-order', label: '延迟未发货', search: '订单号、客户或负责人', limited: true },
   { id: 'product', label: '产品表现', search: '产品、SKU 或规格', limited: true },
   { id: 'sales', label: '业务员表现', search: '业务员姓名', limited: true },
@@ -292,6 +299,7 @@ const ANALYTICS_VIEWS = [
   { id: 'delivery', label: '发货与交期' },
   { id: 'reports', label: '明细报表' },
   { id: 'target', label: '销售目标' },
+  { id: 'satisfaction', label: '客户满意度' },
 ] as const
 type AnalyticsView = (typeof ANALYTICS_VIEWS)[number]['id']
 type AnalyticsReport = (typeof ANALYTICS_REPORTS)[number]['id']
@@ -324,6 +332,111 @@ function TargetProgress({ label, actual, target, achievement, live }: {
   )
 }
 
+const FREIGHT_REPORT_OPTIONS: { value: FreightReportKind; label: string; dateLabel: string }[] = [
+  { value: 'order_collected', label: '订单 · 向客户代收', dateLabel: '下单日期' },
+  { value: 'order_company', label: '发货 · 公司实际承担', dateLabel: '发货日期' },
+  { value: 'order_customer', label: '发货 · 客户实际承担', dateLabel: '发货日期' },
+  { value: 'sample_company', label: '寄样 · 公司承担', dateLabel: '寄出日期' },
+  { value: 'sample_customer', label: '寄样 · 客户承担', dateLabel: '寄出日期' },
+  { value: 'order_unrecorded', label: '发货 · 运费未登记', dateLabel: '发货日期' },
+  { value: 'sample_unknown', label: '寄样 · 承担方待确认', dateLabel: '寄出日期' },
+]
+
+function FreightReport({ canViewOrders, canViewSamples }: {
+  canViewOrders: boolean
+  canViewSamples: boolean
+}) {
+  const options = FREIGHT_REPORT_OPTIONS.filter(({ value }) =>
+    value.startsWith('sample_') ? canViewSamples : canViewOrders)
+  const today = formatBeijingDate(new Date())
+  const firstOfMonth = today.slice(0, 7) + '-01'
+  const [selectedKind, setSelectedKind] = useState<FreightReportKind>()
+  const selected = options.find(({ value }) => value === selectedKind) ?? options[0]
+  const [start, setStart] = useState(firstOfMonth)
+  const [end, setEnd] = useState(today)
+  const [page, setPage] = useState(1)
+  const validDates = Boolean(start && end && start <= end)
+  const query = useQuery({
+    queryKey: ['analytics-freight-details', selected?.value, start, end, page],
+    enabled: Boolean(selected) && validDates,
+    queryFn: () => getFreightReport({ kind: selected.value, start, end, page }),
+  })
+
+  if (!selected) return <p role="status">没有权限查看订单或寄样运费</p>
+
+  const isSample = selected.value.startsWith('sample_')
+  const isCollected = selected.value === 'order_collected'
+  return (
+    <>
+      <div className="analytics-report-filters" role="group" aria-label="筛选运费明细">
+        <span id="analytics-freight-kind">运费类型</span>
+        <Select aria-labelledby="analytics-freight-kind" optionList={options} value={selected.value}
+          onChange={(value) => { setSelectedKind(value as FreightReportKind); setPage(1) }}
+          style={{ width: 200 }} />
+        <DatePicker aria-label="运费开始日期" placeholder="开始日期" type="date" value={start || undefined}
+          onChange={(_, value) => { setStart(typeof value === 'string' ? value : ''); setPage(1) }} />
+        <DatePicker aria-label="运费结束日期" placeholder="结束日期" type="date" value={end || undefined}
+          onChange={(_, value) => { setEnd(typeof value === 'string' ? value : ''); setPage(1) }} />
+        <Button size="small" theme="borderless" onClick={() => {
+          setStart(firstOfMonth)
+          setEnd(today)
+          setPage(1)
+        }}>本月</Button>
+        <Button size="small" theme="borderless" onClick={() => {
+          const lastDay = formatBeijingDate(new Date(Date.parse(firstOfMonth) - 86_400_000))
+          setStart(lastDay.slice(0, 7) + '-01')
+          setEnd(lastDay)
+          setPage(1)
+        }}>上月</Button>
+      </div>
+      <ReportSection title={selected.label} query={validDates ? query : undefined}
+        note={isCollected ? '按下单日期统计已核实的订单代收金额。' : '按实际' + selected.dateLabel + '统计。'}
+        extra={validDates && query.isSuccess && (
+          <span className="an-card-note">共 {query.data.total} 条
+            {query.data.totals.map(({ currency, amount }) => <strong key={currency}>
+              {' · 记录金额合计 '}{formatMoney(amount, currency)}
+            </strong>)}
+          </span>
+        )}
+      >
+        {validDates ? (
+          <Table<DashboardFreightRow>
+            size="small"
+            dataSource={query.data?.items.map((row, index) => ({ ...row, key: index }))}
+            empty="这个日期范围没有此类运费记录"
+            pagination={query.data && {
+              currentPage: page,
+              pageSize: query.data.page_size,
+              total: query.data.total,
+              hideOnSinglePage: true,
+              onChange: setPage,
+            }}
+            columns={[
+              { title: selected.dateLabel, dataIndex: 'date', render: (date: string) => formatBeijingDate(date) },
+              {
+                title: isSample ? '寄样来源' : '订单号',
+                render: (_, row) => row.href
+                  ? <Link to={row.href}>{row.document || '查看寄样记录'}</Link>
+                  : '来源单据不在查看范围',
+              },
+              ...(!isCollected ? [{
+                title: isSample ? '快递单号' : '发货批次',
+                render: (_: unknown, row: DashboardFreightRow) => row.part == null
+                  ? '—' : isSample ? row.part : '第 ' + row.part + ' 批',
+              }] : []),
+              {
+                title: '金额',
+                align: 'right',
+                render: (_, row) => row.amount === null ? '未登记' : formatMoney(row.amount, row.currency),
+              },
+            ]}
+          />
+        ) : <p role="status">请选择开始和结束日期，结束日期须晚于或等于开始日期。</p>}
+      </ReportSection>
+    </>
+  )
+}
+
 export default function AnalyticsPage() {
   const { can, dataScopeLabel } = usePermissions()
   // 钩子里的「全部」是给权限配置用的词；报表上写「全公司」才是业务看得懂的话。
@@ -331,7 +444,10 @@ export default function AnalyticsPage() {
   const canSetTarget = can('settings:manage')
   const queryClient = useQueryClient()
   const [params, setParams] = useSearchParams()
-  const view = ANALYTICS_VIEWS.find(({ id }) => id === params.get('view'))?.id ?? 'overview'
+  const user = useAuthStore((state) => state.user)
+  const canViewSatisfaction = user?.roles.includes('admin') ?? false
+  const views = ANALYTICS_VIEWS.filter(({ id }) => id !== 'satisfaction' || canViewSatisfaction)
+  const view = views.find(({ id }) => id === params.get('view'))?.id ?? 'overview'
   const reportId = ANALYTICS_REPORTS.find(({ id }) => id !== 'target' && id === params.get('report'))?.id
   const activeReport: AnalyticsReport = view === 'target' ? 'target' : reportId ?? 'basis'
   const [showTargetDetails, setShowTargetDetails] = useState(false)
@@ -667,20 +783,21 @@ export default function AnalyticsPage() {
     <div className="page-container analytics-page">
       <PageHeader title="数据分析" />
       <nav id="analytics-view-nav" className="analytics-view-nav" aria-label="数据分析主题">
-        {ANALYTICS_VIEWS.map(({ id, label }) => (
+        {views.map(({ id, label }) => (
           <button key={id} type="button" aria-current={view === id ? 'page' : undefined}
             onClick={() => selectView(id)}>
             {label}
           </button>
         ))}
       </nav>
-      {currencyWarnings.map((note) => (
+      {view === 'satisfaction' && canViewSatisfaction && user && <SurveyResultsPanel userId={user.id} />}
+      {view !== 'satisfaction' && currencyWarnings.map((note) => (
         <div key={note} style={{ marginBottom: 14 }}>
           <Banner type="warning" closeIcon={null} description={note} title="汇总里含外币金额" />
         </div>
       ))}
 
-      <p className="analytics-scope-note">
+      {view !== 'satisfaction' && <p className="analytics-scope-note">
         <span className="crm-help-label">
           统计范围：{scopeLabel}
           <HelpTip
@@ -689,7 +806,7 @@ export default function AnalyticsPage() {
           />
         </span>
         {(view === 'reports' || view === 'target') && <span>月度业绩和目标金额按签单归属统计，发货风险按当前负责人统计。</span>}
-      </p>
+      </p>}
 
       {view === 'overview' && <div className="analytics-view" aria-label="经营概览">
         <dl className="analytics-summary">
@@ -775,7 +892,7 @@ export default function AnalyticsPage() {
                 // （12/36），两个数打架。统一按明细行 —— help 文案本来就写的"报价明细占比"。
                 value: `${((pricing?.low_price_approval_rate ?? 0) * 100).toFixed(0)}%`,
                 help: '需要走审批的报价明细占比。拟报价低于授权底价或公司保护价的行，会被标成需要审批。',
-                hint: `需审批 ${pricing?.approval_required_count ?? 0} 行 / 明细 ${pricing?.item_count ?? 0} 行`,
+                hint: `${pricing?.approval_required_count ?? 0} 条触发低价审批 / 共 ${pricing?.item_count ?? 0} 条`,
               },
 
               { query: leadQuery, label: '线索转化率',
@@ -828,7 +945,7 @@ export default function AnalyticsPage() {
         )}
       </ReportSection>
         <div className="analytics-sales-breakdown">
-          <ReportSection title="进行中商机" query={opportunityQuery} note="按业务阶段顺序">
+          <ReportSection title="进行中商机" query={opportunityQuery}>
             <ReportRows rows={(opportunity?.funnel ?? []).map((row) => ({
               label: row.stage_name, value: asCount('个')(row.count),
             }))} />
@@ -838,9 +955,9 @@ export default function AnalyticsPage() {
               label: row.name, value: asCount('单')(row.value),
             }))} />
           </ReportSection>
-          <ReportSection title="平均报价" query={pricingQuery} note="按客户等级">
+          <ReportSection title="各客户等级的平均报价" query={pricingQuery}>
             <ReportRows rows={(pricing?.average_quoted_price_by_level ?? []).map((row) => ({
-              label: row.level.endsWith('级') ? row.level : `${row.level} 级`,
+              label: customerLevelLabel(row.level),
               detail: `${row.item_count} 条明细`,
               value: asMoney(row.average_price),
             }))} />
@@ -881,7 +998,8 @@ export default function AnalyticsPage() {
             <Donut data={lead?.by_source ?? []} format={asCount('条')} centerLabel="条线索" />
           </ReportSection>
           <ReportSection title="客户等级分布" query={customerQuery}>
-            <Donut data={customer?.by_level ?? []} format={asCount('家')} centerLabel="家客户" />
+            <Donut data={(customer?.by_level ?? []).map((row) => ({ ...row, name: customerLevelLabel(row.name) }))}
+              format={asCount('家')} centerLabel="家客户" />
           </ReportSection>
         </Row>
       </div>}
@@ -1048,13 +1166,14 @@ export default function AnalyticsPage() {
 
       {(view === 'reports' || view === 'target') && <section id="analytics-reports" aria-label={view === 'target' ? '销售目标' : '明细报表'}>
         {view === 'reports' && <div className="analytics-report-picker" role="group" aria-label="选择报表">
-          {ANALYTICS_REPORTS.filter(({ id }) => id !== 'target').map(({ id, label }) => (
+          {ANALYTICS_REPORTS.filter(({ id }) => id !== 'target' &&
+            (id !== 'freight' || can('order:view') || can('sample:view'))).map(({ id, label }) => (
             <button key={id} type="button" aria-pressed={activeReport === id} onClick={() => selectView('reports', id)}>
               {label}
             </button>
           ))}
         </div>}
-        <div className="analytics-report-filters" role="group" aria-label="筛选当前报表">
+        {activeReport !== 'freight' && <div className="analytics-report-filters" role="group" aria-label="筛选当前报表">
           {(activeReport === 'basis' || activeReport === 'target') && (
             <Select aria-label="报表年份" value={targetYear} onChange={(value) => setTargetYear(value as number)}
               optionList={[targetYear - 1, targetYear, targetYear + 1].map((year) => ({ value: year, label: `${year} 年` }))}
@@ -1098,7 +1217,8 @@ export default function AnalyticsPage() {
             <Button theme="borderless" size="small" onClick={() => { setReportKeyword(''); setReportMonth(undefined) }}>清除筛选</Button>
           )}
           {report && 'limited' in report && <span className="an-card-note">搜索范围为当前报表列出的记录。</span>}
-        </div>
+        </div>}
+        {activeReport === 'freight' && <FreightReport canViewOrders={can('order:view')} canViewSamples={can('sample:view')} />}
         {activeReport === 'delivery' && <ReportSection id="detail-delivery" title="首批发货情况（按负责人）" query={deliveryQuery}>
           <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 10, lineHeight: 1.7 }}>
             统计近 {deliverySummary?.window_months ?? 12} 个月的首批发货。首批在计划发货日当天或之前发出，就算准时。

@@ -1,6 +1,10 @@
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Tag } from '@douyinfe/semi-ui'
+import { IconRefresh } from '@douyinfe/semi-icons'
+import { Button, Tag, Toast } from '@douyinfe/semi-ui'
 
+import SurveyLinkPanel from '../satisfaction/SurveyLinkPanel'
+import { surveyLinkRoles } from '../satisfaction/api'
 import PersonalAccountPanel from './PersonalAccountPanel'
 import SectionCard from '../../shared/components/SectionCard'
 import { fetchMyPermissions } from '../../shared/api/auth'
@@ -34,15 +38,20 @@ function resourceOf(code: string): string {
 
 export default function PersonalProfilePanel() {
   const user = useAuthStore((state) => state.user)
+  const [accountOpen, setAccountOpen] = useState(false)
 
   const permQuery = useQuery({
-    queryKey: ['my-permissions'],
+    queryKey: ['my-permissions', user?.id],
     queryFn: fetchMyPermissions,
+    enabled: Boolean(user),
   })
 
   // 按业务条线分组：直接看一长串权限码等于没给信息
   const names = permQuery.data?.permission_names ?? {}
-  const owned = permQuery.data?.permissions ?? []
+  const owned = permQuery.data?.permissions ?? user?.permissions ?? []
+  const isAdmin = (permQuery.data?.roles ?? user?.roles ?? []).includes('admin')
+  const permissionReadFailed = permQuery.isError
+  const showEmpty = permQuery.isSuccess && !isAdmin && owned.length === 0
   const groups = PERMISSION_SECTIONS.map((section) => ({
     title: section.title,
     codes: owned.filter((code) => section.resources.includes(resourceOf(code))),
@@ -50,10 +59,17 @@ export default function PersonalProfilePanel() {
   const grouped = new Set(groups.flatMap((group) => group.codes))
   const rest = owned.filter((code) => !grouped.has(code))
 
+  async function refreshPermissions() {
+    const result = await permQuery.refetch({ cancelRefetch: false })
+    if (result.isSuccess) Toast.success('已获取最新权限')
+  }
+
   return (
     <div className="settings-profile">
-      <SectionCard title="我的信息">
-        <div style={{ display: 'grid', gap: 10, fontSize: 13 }}>
+      <SectionCard title="我的信息" className="settings-profile-info" extra={
+        <Button theme="outline" onClick={() => setAccountOpen(true)}>修改登录名或密码</Button>
+      }>
+        <div className="settings-profile-facts">
           <Row label="姓名" value={user?.name ?? '-'} />
           <Row label="登录账号" value={user?.username ?? '-'} />
           <Row label="部门" value={user?.department ?? '未分配部门'} />
@@ -70,24 +86,26 @@ export default function PersonalProfilePanel() {
           />
         </div>
         <div style={{ marginTop: 10, fontSize: 12, color: 'var(--crm-text-3)' }}>
-          姓名、部门、角色这些由管理员维护，本人改不了；要改请找管理员。
-          登录名和密码可在「登录名与密码」修改。
+          {user?.initial_password_pending ? '请尽快修改初始密码。' : '姓名、部门和角色由管理员维护。'}
         </div>
       </SectionCard>
 
-      <SectionCard title="登录名与密码">
-        <PersonalAccountPanel />
-      </SectionCard>
+      {accountOpen && <PersonalAccountPanel onClose={() => setAccountOpen(false)} />}
 
-      <SectionCard title="我的权限" className="settings-profile-permissions">
-        {permQuery.isLoading && (
-          <div style={{ fontSize: 13, color: 'var(--crm-text-3)' }}>加载中…</div>
+      {user?.roles.some((role) => surveyLinkRoles.includes(role)) && <SurveyLinkPanel />}
+
+      <SectionCard title="我的权限" className="settings-profile-permissions" extra={
+        <Button type="primary" theme="outline" aria-label="刷新权限" icon={<IconRefresh />} loading={permQuery.isFetching}
+          disabled={!user} onClick={() => void refreshPermissions()}>刷新权限</Button>
+      }>
+        {isAdmin && <p className="settings-permission-status">管理员可访问所有业务模块</p>}
+        {permQuery.isPending && <p role="status" className="settings-permission-status">正在读取权限</p>}
+        {permissionReadFailed && (
+          <p role="alert" className="settings-permission-status">
+            {owned.length ? '权限暂未刷新，当前显示已加载的权限' : '暂时无法读取权限'}
+          </p>
         )}
-        {!permQuery.isLoading && owned.length === 0 && (
-          <div style={{ fontSize: 13, color: 'var(--crm-text-3)' }}>
-            你还没有任何权限，请联系管理员分配角色。
-          </div>
-        )}
+        {showEmpty && <p className="settings-permission-status">当前账号未配置业务权限，请联系管理员核对角色授权</p>}
         <div className="settings-permission-groups">
           {groups.map((group) => (
             <Group
@@ -100,9 +118,6 @@ export default function PersonalProfilePanel() {
           {rest.length > 0 && (
             <Group title={UNGROUPED_TITLE} codes={rest} names={names} />
           )}
-        </div>
-        <div style={{ marginTop: 10, fontSize: 12, color: 'var(--crm-text-3)' }}>
-          这里列的是你「实际拥有」的权限。觉得少了或多了，请找管理员调整你的角色。
         </div>
       </SectionCard>
     </div>

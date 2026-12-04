@@ -1,14 +1,14 @@
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { Banner, Button, Input, Toast } from '@douyinfe/semi-ui'
+import { Banner, Button, Input, Modal, Toast } from '@douyinfe/semi-ui'
 import { updatePersonalAccount } from '../../shared/api/auth'
 import { loginUrl } from '../../shared/safe-url'
 import { currentAuthEpoch, useAuthStore } from '../../shared/store/auth'
 import { useTabsStore } from '../../shared/store/tabs'
 import FormLabel from '../../shared/components/FormLabel'
 
-export default function PersonalAccountPanel() {
+export default function PersonalAccountPanel({ onClose }: { onClose: () => void }) {
   const user = useAuthStore((state) => state.user)
   const navigate = useNavigate()
   const { pathname, search, hash } = useLocation()
@@ -34,6 +34,7 @@ export default function PersonalAccountPanel() {
         navigate(loginUrl(pathname + search + hash), { replace: true })
       } else {
         Toast.info('账号没有变化')
+        onClose()
       }
     },
   })
@@ -49,7 +50,13 @@ export default function PersonalAccountPanel() {
     setter(value)
   }
 
+  const cancel = () => {
+    if (!mutation.isPending) onClose()
+  }
+
   return (
+    <Modal title="修改登录名或密码" visible width="min(540px, calc(100vw - 32px))" footer={null}
+      onCancel={cancel} closable={!mutation.isPending} maskClosable={false}>
     <form className="settings-account-form" onSubmit={(event) => {
       event.preventDefault()
       if (!canSave || mutation.isPending) return
@@ -89,13 +96,15 @@ export default function PersonalAccountPanel() {
       <div className="settings-help">
         {changing && !currentPassword
           ? '请输入当前密码以确认修改。'
-          : '保存后需要重新登录，登录后会回到这里。'}
+          : '修改成功后需要重新登录'}
       </div>
-      <div>
+      <div className="settings-account-actions">
+        <Button htmlType="button" theme="borderless" onClick={cancel} disabled={mutation.isPending}>取消</Button>
         <Button type="primary" htmlType="submit" theme="outline" loading={mutation.isPending} disabled={!canSave}>
-          保存个人账号
+          保存修改
         </Button>
       </div>
     </form>
+    </Modal>
   )
 }

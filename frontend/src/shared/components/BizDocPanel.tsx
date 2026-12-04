@@ -13,11 +13,9 @@ import { formatBeijingTime } from '../beijing-time'
  *   要看**状态副本**（原件上印的是生成当时的"有效"，它不会跟着状态变）。
  */
 
-import { useRef } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button, Popconfirm, Table, Tag, Toast } from '@douyinfe/semi-ui'
 
-import { newRequestKey } from '../api/requestKey'
 import {
   downloadBizDoc,
   generateOrderDoc,
@@ -75,11 +73,6 @@ export default function BizDocPanel({
   const queryClient = useQueryClient()
   const queryKey = ['biz-docs', docType, sampleRequestId ?? orderId ?? quoteId]
 
-  // 一把键对应"这一次生成"。**故意在成功之前一直保留**：弱网下用户看不到响应会
-  // 再点一次，那次必须带同一把键才认得出"这是同一件事"；成功后清空，
-  // 于是下一次点击必然是新键 —— 这就是"明确生成新版"，不会被内容查重挡掉。
-  const requestKeyRef = useRef<string | null>(null)
-
   const listQuery = useQuery({
     queryKey,
     queryFn: () =>
@@ -93,18 +86,12 @@ export default function BizDocPanel({
   })
 
   const generateMutation = useMutation({
-    mutationFn: () => {
-      if (!requestKeyRef.current) requestKeyRef.current = newRequestKey()
-      const key = requestKeyRef.current
-      return docType === 'sample_request'
-        ? generateSampleDoc(sampleRequestId as number, undefined, key)
-        : docType === 'quote_sheet'
-          ? generateQuoteDoc(quoteVersionId as number, undefined, key)
-          : generateOrderDoc(orderId as number, undefined, key)
-    },
+    mutationFn: () => docType === 'sample_request'
+      ? generateSampleDoc(sampleRequestId as number)
+      : docType === 'quote_sheet'
+        ? generateQuoteDoc(quoteVersionId as number)
+        : generateOrderDoc(orderId as number),
     onSuccess: (doc) => {
-      // 成功了就把键作废：再点一次是"再出一版"，不是一个可能的重复提交
-      requestKeyRef.current = null
       Toast.success(`已生成 ${doc.doc_no}（V${doc.version}）`)
       void queryClient.invalidateQueries({ queryKey: ['biz-docs'] })
     },
@@ -122,10 +109,17 @@ export default function BizDocPanel({
 
   const rows = listQuery.data ?? []
   // 紧凑模式 + 一份都没生成过 → 只留一行，不画空表头
-  const compactEmpty = compact && !listQuery.isLoading && rows.length === 0
+  const compactEmpty = compact && listQuery.isSuccess && rows.length === 0
 
   return (
     <div>
+      {listQuery.isError && (
+        <div role="alert">
+          对外单据加载失败。
+          <Button size="small" theme="borderless" loading={listQuery.isFetching}
+            onClick={() => void listQuery.refetch()}>重试</Button>
+        </div>
+      )}
       <div
         style={{
           // 紧凑空态（归档区那一列 310px 宽）：原来按钮和说明并排，
@@ -164,14 +158,14 @@ export default function BizDocPanel({
         )}
       </div>
 
-      {compactEmpty ? null : (
+      {(!compactEmpty && (!listQuery.isError || rows.length > 0)) && (
       <Table<BizDocRow>
         size="small"
         rowKey="id"
         pagination={false}
         loading={listQuery.isLoading}
         dataSource={rows}
-        empty="还没有生成过"
+        empty={listQuery.isSuccess ? '还没有生成过' : ''}
         columns={[
           { title: '单号', dataIndex: 'doc_no', width: 170 },
           { title: '版本', dataIndex: 'version', width: 70, render: (v: number) => `V${v}` },

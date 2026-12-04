@@ -115,15 +115,15 @@ export function syncDingTalkUsers() {
 export interface DingTalkUnmatched {
   name: string
   mobile: string
-  /** 天初 OA 身份；管理员可以直接用它建 CRM 账号 */
+  /** 天初身份；管理员可以直接用它建 CRM 账号 */
   dingtalk_userid?: string
-  /** 天初 OA 里的部门名称 */
+  /** 天初里的部门名称 */
   department?: string
   reason: 'no_account' | 'ambiguous_mobile' | 'ambiguous_name'
   reason_label: string
 }
 
-/** 通讯录里还没绑定 CRM 的天初 OA 人员，给「新建用户」选身份用。 */
+/** 通讯录里还没绑定 CRM 的天初人员，给「新建用户」选身份用。 */
 export interface DingTalkMember {
   userid: string
   name: string
@@ -173,12 +173,12 @@ export interface DepartmentAlignResult {
   }[]
 }
 
-/** 按天初 OA（ 不可用时回退钉钉）目录覆盖已有账号的部门。 */
+/** 按天初（OA 不可用时回退钉钉）目录覆盖已有账号的部门。 */
 export function alignDingTalkDepartments() {
   return api.post<DepartmentAlignResult>('/dingtalk/align-departments')
 }
 
-/** 用天初 OA 身份建 CRM 账号：姓名/部门取通讯录，登录名/密码/角色由管理员定。 */
+/** 用天初身份建 CRM 账号：姓名/部门取通讯录，登录名/密码/角色由管理员定。 */
 export function provisionDingTalkUser(payload: {
   dingtalk_userid: string
   username: string
@@ -210,9 +210,9 @@ export interface DingTalkSyncResult {
   unmatched: DingTalkUnmatched[]
   /** CRM 中尚未绑定钉钉的在用账号 */
   unbound_crm: { id: number; name: string; username: string }[]
-  /** 本次按天初 OA 部门补建的 CRM 部门数（只建真实用到的，不导入整棵树） */
-  /** 本次给空白部门补上天初 OA 部门的账号数 */
-  /** 已有部门与天初 OA 不一致、但没有自动改的账号 */
+  /** 本次按天初部门补建的 CRM 部门数（只建真实用到的，不导入整棵树） */
+  /** 本次给空白部门补上天初部门的账号数 */
+  /** 已有部门与天初不一致、但没有自动改的账号 */
 }
 
 
@@ -222,7 +222,7 @@ export interface InquirySubmissionOptions {
    *
    * 它只是表单的初始值，真正写进审批的是后端读取的当前人员与部门，
    * 前端改不动身份（见 AGENTS.md：不得伪造提报人）。字段可选：
-   * 未配置天初 OA/没有天初 OA 账号时后端整个字段不返回，界面就留空让人手填；
+   * 未配置天初/没有天初 OA 账号时后端整个字段不返回，界面就留空让人手填；
    * 返回时两个键一定都在（部门可能为空串）。
    */
   prefill?: { applicant_name: string; department: string }

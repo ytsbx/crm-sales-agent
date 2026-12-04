@@ -8,28 +8,27 @@ import SectionCard from '../../shared/components/SectionCard'
 import EmptyState from '../../shared/components/EmptyState'
 import FormLabel from '../../shared/components/FormLabel'
 import { formatBeijingTime } from '../../shared/beijing-time'
-import { listUsers } from '../../shared/api/system'
 import type { WeComTransferPeopleSelection } from '../../shared/api/wecom'
-import { getCustomer, listDuplicateCases, resolveDuplicateCase, type DuplicateCase } from '../../shared/api/customer'
+import { getCustomer, getCustomerMergePreview, listDuplicateCases, mergeCustomers, resolveDuplicateCase, type DuplicateCase } from '../../shared/api/customer'
 import { usePermissions } from '../../shared/hooks/permissions'
 import type { Customer } from '../../shared/types'
 import './DuplicateCasePage.css'
 
 const DECISIONS = {
   keep_both: {
-    label: '判为不同客户，各自保留',
+    label: '不同客户，各自保留',
     description: '结案后，两条档案各自的跟进人、待办和单据保持不变。',
   },
-  assign_existing: {
-    label: '并成同一组跟进人',
-    description: '两条档案分开保留，双方原有跟进人合并成一组；可以顺便再加入一位同事。',
+  merge: {
+    label: '同一客户，合并档案',
+    description: '请选择保留的档案，再核对合并影响。',
   },
 }
 type Decision = keyof typeof DECISIONS
 
 const DECISION_OPTIONS = Object.entries(DECISIONS).map(([value, { label }]) => ({ value, label }))
 const SOURCE_LABELS: Record<string, string> = { import: '批量导入', create: '新建档案', manual: '手动检查' }
-const EMPTY_FORM = { decision: undefined as Decision | undefined, owner: undefined as { value: number; label: string } | undefined, remark: '' }
+const EMPTY_FORM = { decision: undefined as Decision | undefined, targetId: undefined as number | undefined, remark: '' }
 
 function CaseCustomers({ record, customers }: { record: DuplicateCase; customers?: Customer[] }) {
   const pair = [
@@ -42,7 +41,7 @@ function CaseCustomers({ record, customers }: { record: DuplicateCase; customers
         const detail = customers?.[index]
         return (
           <div className="duplicate-case-customer" key={entry.id}>
-            <span>{entry.title} · #{entry.id}</span>
+            <span>{entry.title}</span>
             <Link to={`/customers/${entry.id}`}>{detail?.name ?? entry.name ?? `客户编号 ${entry.id}`}</Link>
             {detail && <span>{detail.region || '未填写地区'} · {(detail.followers ?? []).map((item) => item.name).join('、') || '暂无跟进人'}</span>}
           </div>
@@ -64,6 +63,7 @@ function CaseEvidence({ record }: { record: DuplicateCase }) {
 export default function DuplicateCasePage() {
   const { can } = usePermissions()
   const canArbitrate = can('customer:assign')
+  const canMerge = can('customer:update')
   const queryClient = useQueryClient()
   const [params, setParams] = useSearchParams()
   const location = useLocation()
@@ -83,7 +83,7 @@ export default function DuplicateCasePage() {
   const [pageSize, setPageSize] = useState(20)
   const [record, setRecord] = useState<DuplicateCase | null>(null)
   const [form, setForm] = useState(EMPTY_FORM)
-  const [ownerKeyword, setOwnerKeyword] = useState('')
+  const [resolutions, setResolutions] = useState<Record<string, string>>({})
   const isReviewing = Boolean(record?.status === 'pending' && canArbitrate)
 
   const query = useQuery({
@@ -96,13 +96,17 @@ export default function DuplicateCasePage() {
     enabled: isReviewing,
     staleTime: 0,
   })
-  const usersQuery = useQuery({
-    queryKey: ['assignable-users', 'duplicate-case', ownerKeyword],
-    queryFn: () => listUsers({ keyword: ownerKeyword, status: 'active', page: 1, page_size: 100 }),
-    enabled: isReviewing && form.decision === 'assign_existing',
+  const isMerging = form.decision === 'merge'
+  const sourceId = form.targetId === record?.customer_id ? record?.candidate_id : record?.customer_id
+  const mergePreviewQuery = useQuery({
+    queryKey: ['customer-merge-preview', sourceId, form.targetId],
+    queryFn: () => getCustomerMergePreview(sourceId!, form.targetId!),
+    enabled: Boolean(isReviewing && canMerge && isMerging && sourceId && form.targetId),
   })
-  const owners = (usersQuery.data?.items ?? []).map((user) => ({ value: user.id, label: `${user.name}（${user.username}）` }))
-  if (form.owner && !owners.some((owner) => owner.value === form.owner?.value)) owners.unshift(form.owner)
+  const preview = mergePreviewQuery.data
+  const movedItems = preview?.targets.filter((item) => item.count > 0) ?? []
+  const hasUnresolvedConflicts = preview?.blocking.some((key) => !preview.conflicts
+    .find((conflict) => conflict.key === key)?.options.some((option) => option.value === resolutions[key]))
 
   function showStatus(nextStatus: string) {
     const next = new URLSearchParams(params)
@@ -116,22 +120,33 @@ export default function DuplicateCasePage() {
     resolveMutation.reset()
     setRecord(item)
     setForm(EMPTY_FORM)
-    setOwnerKeyword('')
+    setResolutions({})
   }
 
   const resolveMutation = useMutation({
-    mutationFn: () => resolveDuplicateCase(record!.id, {
-      decision: form.decision!,
-      owner_id: form.decision === 'assign_existing' ? form.owner?.value : undefined,
-      remark: form.remark.trim() || null,
-    }),
-    onSuccess: (result) => {
-      setRecord(result)
+    mutationFn: async (item: DuplicateCase) => {
+      const remark = form.remark.trim()
+      if (isMerging) {
+        if (!preview) throw new Error('请先读取合并影响')
+        await mergeCustomers({
+          source_customer_id: preview.source.id,
+          target_customer_id: preview.target.id,
+          duplicate_case_id: item.id,
+          reason: remark || undefined,
+          resolutions,
+        })
+        return { target: preview.target }
+      }
+      const result = await resolveDuplicateCase(item.id, { decision: 'keep_both', remark: remark || null })
+      return { result }
+    },
+    onSuccess: ({ target, result }, item) => {
+      setRecord(result ?? null)
       showStatus('resolved')
-      Toast.success('裁定已登记')
+      Toast.success(target ? `已合并，保留「${target.name}」` : '裁定已登记')
       for (const key of [
-        ['duplicate-cases'], ['duplicate-case-customers'], ['customers'],
-        ['customer', result.customer_id], ['customer', result.candidate_id], ['workbench'],
+        ['duplicate-cases'], ['duplicate-case-customers'], ['customers'], ['customer-merge-preview'],
+        ['customer', item.customer_id], ['customer', item.candidate_id], ['workbench'],
       ]) {
         void queryClient.invalidateQueries({ queryKey: key })
       }
@@ -139,14 +154,18 @@ export default function DuplicateCasePage() {
     onError: () => {
       void query.refetch()
       void customersQuery.refetch()
+      if (isMerging) void mergePreviewQuery.refetch()
     },
   })
-  const canSubmit = Boolean(isReviewing && customersQuery.isSuccess && form.decision)
+  const canSubmit = Boolean(isReviewing && customersQuery.isSuccess && !customersQuery.isFetching && (
+    form.decision === 'keep_both' || (isMerging && canMerge && form.targetId &&
+      mergePreviewQuery.isSuccess && !mergePreviewQuery.isFetching && !hasUnresolvedConflicts)
+  ))
   const rows = query.data?.items ?? []
 
   return (
     <div className="page-container duplicate-case-page">
-      <PageHeader title="撞单裁定" subtitle="核对疑似重复的客户档案，决定两条档案各自保留还是并成同一组跟进人。"
+      <PageHeader title="撞单裁定" subtitle="核对疑似重复的客户档案，确认是否属于同一客户。"
         extra={returnToTransfer || undefined} />
 
       <SectionCard style={{ flex: '0 0 auto' }} title={query.isSuccess ? `撞单记录（${query.data.total} 条）` : '撞单记录'} extra={
@@ -222,7 +241,7 @@ export default function DuplicateCasePage() {
           <Button disabled={resolveMutation.isPending} onClick={() => setRecord(null)}>{isReviewing ? '取消' : '关闭'}</Button>
           {record?.status === 'resolved' && returnToTransfer}
           {isReviewing && <Button theme="outline" type="primary" disabled={!canSubmit} loading={resolveMutation.isPending}
-            onClick={() => resolveMutation.mutate()}>提交裁定</Button>}
+            onClick={() => resolveMutation.mutate(record!)}>{isMerging ? '确认合并' : '提交裁定'}</Button>}
         </div>}
       >
         {record && <div className="duplicate-case-modal">
@@ -232,8 +251,7 @@ export default function DuplicateCasePage() {
             <div className="duplicate-case-summary">
               <strong>{record.decision_label ?? '已裁定'}</strong>
               {record.resolved_at && <span>{formatBeijingTime(record.resolved_at)}</span>}
-              {record.resolved_owner_id && <span>裁定接手人 {form.owner?.value === record.resolved_owner_id
-                ? form.owner.label : `员工编号 ${record.resolved_owner_id}`}</span>}
+              {record.resolved_owner_id && <span>裁定接手人 员工编号 {record.resolved_owner_id}</span>}
               <div>{record.remark || '没有登记备注。'}</div>
               {transferOrigin?.fromWeComTransfer && <span>返回离职交接，重新核对清单和接手人后再执行。</span>}
             </div>
@@ -246,23 +264,54 @@ export default function DuplicateCasePage() {
               <div>
                 <FormLabel required>裁定方式</FormLabel>
                 <Select aria-label="裁定方式" value={form.decision} placeholder="请选择裁定方式"
-                  optionList={DECISION_OPTIONS}
-                  onChange={(value) => setForm({ ...form, decision: value as Decision })} style={{ width: '100%' }} />
+                  disabled={resolveMutation.isPending}
+                  optionList={DECISION_OPTIONS.map((option) => ({ ...option, disabled: option.value === 'merge' && !canMerge }))}
+                  onChange={(value) => {
+                    setForm({ ...form, decision: value as Decision, targetId: undefined })
+                    setResolutions({})
+                  }} style={{ width: '100%' }} />
+                {!canMerge && <p className="duplicate-case-hint">合并档案需要「编辑客户」权限。</p>}
                 {form.decision && <p className="duplicate-case-hint">{DECISIONS[form.decision].description}</p>}
               </div>
-              {form.decision === 'assign_existing' && <div>
-                <FormLabel>顺便加入同事（可选）</FormLabel>
-                <Select aria-label="顺便加入同事" remote filter value={form.owner?.value}
-                  placeholder="不选也可以，稍后到客户详情添加"
-                  loading={usersQuery.isFetching} optionList={owners} onSearch={(value) => setOwnerKeyword(value.trim())}
-                  onChange={(value) => setForm({ ...form, owner: owners.find((owner) => owner.value === value) })}
-                  style={{ width: '100%' }} />
-                {usersQuery.isError && <p className="duplicate-case-hint">暂时无法读取员工。<Button size="small" onClick={() => void usersQuery.refetch()}>重新读取</Button></p>}
-              </div>}
+              {isMerging && <>
+                <div>
+                  <FormLabel required>保留哪条档案</FormLabel>
+                  <Select aria-label="保留哪条档案" value={form.targetId} placeholder="请选择要保留的客户档案"
+                    disabled={resolveMutation.isPending || !customersQuery.isSuccess}
+                    optionList={(customersQuery.data ?? []).map((customer, index) => ({
+                      value: customer.id,
+                      label: `${customer.name}（${index === 0 ? '本次核查' : '已有档案'}）`,
+                    }))}
+                    onChange={(value) => {
+                      setForm({ ...form, targetId: value as number })
+                      setResolutions({})
+                    }} style={{ width: '100%' }} />
+                </div>
+                {form.targetId && mergePreviewQuery.isFetching && <div role="status">正在读取合并影响…</div>}
+                {mergePreviewQuery.isError && <Banner type="warning" closeIcon={null} description={
+                  <span>暂时无法读取合并影响。<Button size="small" onClick={() => void mergePreviewQuery.refetch()}>重试</Button></span>
+                } />}
+                {preview && <div className="duplicate-case-summary">
+                  <strong>合并后保留「{preview.target.name}」</strong>
+                  <span>「{preview.source.name}」的关联资料将转入保留档案，共 {preview.total_links} 条。合并不可撤销。</span>
+                  {movedItems.length > 0 && (
+                    <span>{movedItems.map((item) => `${item.label} ${item.count}`).join('、')}</span>
+                  )}
+                </div>}
+                {preview?.conflicts.map((conflict) => <div key={conflict.key}>
+                  <FormLabel required={preview.blocking.includes(conflict.key)}>{conflict.label}</FormLabel>
+                  <p className="duplicate-case-hint">{conflict.detail}</p>
+                  {conflict.options.length > 0 && <Select
+                    aria-label={conflict.label} value={resolutions[conflict.key]}
+                    disabled={resolveMutation.isPending} placeholder="请选择处理方式" optionList={conflict.options}
+                    onChange={(value) => setResolutions((current) => ({ ...current, [conflict.key]: value as string }))}
+                    style={{ width: '100%', marginTop: 6 }} />}
+                </div>)}
+              </>}
               <div>
                 <FormLabel>裁定备注</FormLabel>
                 <TextArea aria-label="裁定备注" placeholder="可记录核对结果，供之后查阅" value={form.remark}
-                  rows={2} maxLength={255} onChange={(remark) => setForm({ ...form, remark })} />
+                  rows={2} maxLength={255} disabled={resolveMutation.isPending} onChange={(remark) => setForm({ ...form, remark })} />
               </div>
               {resolveMutation.isError && <Banner type="warning" closeIcon={null}
                 description={resolveMutation.error.message} />}

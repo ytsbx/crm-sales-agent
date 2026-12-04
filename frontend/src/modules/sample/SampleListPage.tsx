@@ -533,7 +533,7 @@ export default function SampleListPage() {
       sample_fee: String(detail.sample_fee_exact ?? detail.sample_fee ?? ''),
       sample_type: detail.sample_type ?? '',
       product_category: detail.product_category ?? '',
-      // 历史钉钉单写的是「外协厂」，天初 OA 模板是「外协厂打样」；打开编辑时按天初 OA 写法显示。
+      // 历史钉钉单写的是「外协厂」，天初模板是「外协厂打样」；打开编辑时按天初写法显示。
       maker_unit: detail.maker_unit === '外协厂' ? '外协厂打样' : detail.maker_unit ?? '',
       sample_purpose: detail.sample_purpose ?? '',
       urgency: detail.urgency ?? '',
@@ -644,6 +644,8 @@ export default function SampleListPage() {
       })()),
     onSuccess: () => {
       Toast.success('已登记寄样，客户收到后可登记签收。')
+      void queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] })
+      void queryClient.invalidateQueries({ queryKey: ['dashboard-freight-details'] })
       setShipForm({ carrier: '', tracking_no: '', shipping_fee: '' })
       void refresh()
     },
@@ -1614,6 +1616,10 @@ export default function SampleListPage() {
                       render: (v: string | null) => v ?? '-',
                     },
                     {
+                      title: '运费承担方',
+                      render: () => detail.ship_approval?.payer_label || '待确认',
+                    },
+                    {
                       title: '运费',
                       dataIndex: 'shipping_fee',
                       width: 90,
@@ -1753,7 +1759,7 @@ export default function SampleListPage() {
                             value={shipApprovalForm.payer || undefined}
                             optionList={[
                               { value: 'company', label: '公司承担' },
-                              { value: 'customer', label: '客户承担（客户付费寄样）' },
+                              { value: 'customer', label: '客户承担' },
                             ]}
                             onChange={(value) => setShipApprovalForm({
                               ...shipApprovalForm,
@@ -2244,7 +2250,14 @@ export default function SampleListPage() {
             {madeFilesQuery.isLoading && (
               <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>正在读附件…</div>
             )}
-            {!madeFilesQuery.isLoading && (madeFilesQuery.data ?? []).length === 0 && (
+            {madeFilesQuery.isError && (
+              <div role="alert">
+                制作依据附件加载失败。
+                <Button size="small" theme="borderless" loading={madeFilesQuery.isFetching}
+                  onClick={() => void madeFilesQuery.refetch()}>重试</Button>
+              </div>
+            )}
+            {madeFilesQuery.isSuccess && madeFilesQuery.data.length === 0 && (
               <div style={{ display: 'grid', gap: 6, justifyItems: 'start', fontSize: 12, color: 'var(--crm-warning)' }}>
                 <span>这张单子上还没有附件。请先在上面的「附件」区上传图纸/确认件，再回来登记依据。</span>
                 <Button

@@ -21,8 +21,8 @@ import { emptyNode } from '../../shared/components/EmptyState'
 import OpportunityBoard from './OpportunityBoard'
 import SectionCard from '../../shared/components/SectionCard'
 import RecordSearchSelect from '../../shared/components/RecordSearchSelect'
-import StatusDot from '../../shared/components/StatusDot'
 import { formatMoney, toTwoDecimals } from '../../shared/components/money'
+import './opportunity-stages.css'
 
 const STATUS_OPTIONS = [
   { value: 'open', label: '进行中' },
@@ -55,9 +55,7 @@ export default function OpportunityListPage() {
   const fromCustomer = Number.isSafeInteger(customerFromUrl) && customerFromUrl > 0
     && can('customer:view') && can('opportunity:manage')
 
-  /* 1024 宽内容区约 700px，商机表六列合计 890px+，「成交日 / 风险 / 负责人」
-     被裁到卡片外。窄屏切紧凑档：负责人并进客户第二行，金额/需求、
-     成交日/风险各拆两行，列宽整体收紧。 */
+  // 窄窗口将负责人并入客户列，金额与风险信息分两行。
   const [compact, setCompact] = useState(() => window.innerWidth < 1200)
   useEffect(() => {
     const onResize = () => setCompact(window.innerWidth < 1200)
@@ -134,20 +132,23 @@ export default function OpportunityListPage() {
      有一条带值就照常显示 —— 不删信息，只删"一排空位"。
      （2026-11-19 巡检） */
   const rows = (query.data?.items ?? []) as Opportunity[]
-  const hasAmountCol = rows.some((r) => Boolean(r.expected_amount) || Boolean(r.item_count))
+  const stageCodes = new Map(stagesQuery.data?.map((stage) => [stage.id, stage.code]))
+  const hasAmountCol = rows.some((r) => r.expected_amount != null || Boolean(r.item_count))
   const hasCloseCol = rows.some((r) => Boolean(r.expected_close_date) || Boolean(r.risk_level))
 
   const columns = [
     {
       title: '商机名称',
       dataIndex: 'title',
-      width: compact ? 150 : undefined,
+      width: compact ? '24%' : '23%',
+      className: 'opportunity-col-text',
       render: (text: string, record: Opportunity) => (
         <button type="button" className="crm-text-action"
           title={text}
           style={{
             color: 'var(--crm-primary)',
             display: 'block',
+            maxWidth: '100%',
             overflow: 'hidden',
             textOverflow: 'ellipsis',
             whiteSpace: 'nowrap',
@@ -161,7 +162,8 @@ export default function OpportunityListPage() {
     {
       title: '客户',
       dataIndex: 'customer_name',
-      width: compact ? 160 : 220,
+      width: compact ? '29%' : '24%',
+      className: 'opportunity-col-text',
       render: (v: string | null, record: Opportunity) => (
         <div style={{ minWidth: 0 }}>
           <div
@@ -181,12 +183,15 @@ export default function OpportunityListPage() {
     {
       title: '阶段',
       dataIndex: 'stage_name',
-      width: compact ? 96 : 110,
+      width: compact ? '14%' : '11%',
+      className: 'opportunity-col-text',
       render: (value: string | null, record: Opportunity) => (
-        <StatusDot
-          label={value ?? '-'}
-          tone={record.status === 'win' ? 'green' : record.status === 'loss' ? 'grey' : 'blue'}
-        />
+        <span
+          className="opportunity-stage-label"
+          data-opportunity-stage={record.status === 'win' ? 'won' : record.status === 'loss' ? 'lost' : record.stage_code ?? stageCodes.get(record.stage_id)}
+        >
+          {value ?? '-'}
+        </span>
       ),
     },
     // 原来这里是四列：预计金额 / 需求条数 / 预计成交日 / 风险。
@@ -200,25 +205,22 @@ export default function OpportunityListPage() {
           <HelpTip forLabel="金额 / 需求" text="预计成交金额，以及客户在这条商机里提出的需求条数。" />
         </span>
       ),
-      width: compact ? 120 : 260,
-      className: 'cell-money',
+      key: 'amount-demand',
+      width: '17%',
+      className: 'cell-money cell-right',
       render: (_: unknown, record: Opportunity) => {
-        const amount = record.expected_amount
+        const amount = record.expected_amount != null
           ? formatMoney(toTwoDecimals(record.expected_amount_exact ?? record.expected_amount), 'CNY')
           : null
         const items = record.item_count ? `${record.item_count} 条需求` : null
-        if (compact) {
-          /* 窄屏拆两行：金额一行、需求条数一行，120px 才放得下完整金额 */
-          if (!amount && !items) return <EmptyMark />
-          return (
-            <div style={{ display: 'grid', gap: 2, justifyItems: 'center' }}>
-              {amount && <span>{amount}</span>}
-              {items && <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>{items}</span>}
-            </div>
-          )
-        }
-        const parts = [amount, items].filter(Boolean) as string[]
-        return parts.length ? parts.join(' · ') : <EmptyMark />
+        if (!amount && !items) return <EmptyMark />
+        return (
+          <div style={compact ? { display: 'grid', gap: 2, justifyItems: 'end' } : undefined}>
+            {amount && <span className="opportunity-amount">{amount}</span>}
+            {amount && items && !compact && ' · '}
+            {items && <span className="opportunity-demand">{items}</span>}
+          </div>
+        )
       },
     }] : []),
     ...(hasCloseCol ? [{
@@ -228,14 +230,16 @@ export default function OpportunityListPage() {
           <HelpTip forLabel="成交日 / 风险" text="预计签约日期；风险是系统按跟进和报价情况提示的赢单风险，不是客户评级。" />
         </span>
       ),
-      width: compact ? 116 : 200,
+      key: 'close-risk',
+      width: '16%',
+      className: 'opportunity-col-text',
       render: (_: unknown, record: Opportunity) => {
         const date = record.expected_close_date ?? null
         const risk = record.risk_level ? (RISK_LABEL[record.risk_level] ?? record.risk_level) : null
         if (compact) {
           if (!date && !risk) return <EmptyMark />
           return (
-            <div style={{ display: 'grid', gap: 2, justifyItems: 'center' }}>
+            <div style={{ display: 'grid', gap: 2, justifyItems: 'start' }}>
               {date && <span>{date}</span>}
               {risk && <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>{risk}</span>}
             </div>
@@ -247,7 +251,7 @@ export default function OpportunityListPage() {
     }] : []),
     ...(compact
       ? []
-      : [{ title: '负责人', dataIndex: 'owner_name', width: 100, render: (v: string | null) => v ?? <EmptyMark /> }]),
+      : [{ title: '负责人', dataIndex: 'owner_name', width: '9%', render: (v: string | null) => v ?? <EmptyMark /> }]),
   ]
 
   return (
@@ -265,7 +269,7 @@ export default function OpportunityListPage() {
         {(funnelQuery.data ?? [])
           .filter((row) => row.count > 0 || row.sequence <= 4)
           .map((row) => (
-            <div className="stage-tile" key={row.stage_id}>
+            <div className="stage-tile" data-opportunity-stage={stageCodes.get(row.stage_id)} key={row.stage_id}>
               <div className="stage-tile-label" title={row.stage_name}>
                 {row.stage_name}
               </div>

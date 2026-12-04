@@ -1170,8 +1170,8 @@ export default function KnowledgePage() {
               labelOf={(customer) => customer.name}
               onChange={(customer) => {
                 setForm({ ...form, customer_id: customer?.id ?? null, opportunity_id: null })
-                // 天初 OA 模板要「客户名称、联系人、联系方式」；选了客户先把名称带进去，
-                // 联系人和电话仍可在天初 OA 表单里补。老钉钉控件 id 不是这个键，不做。
+                // 天初模板要「客户名称、联系人、联系方式」；选了客户先把名称带进去，
+                // 联系人和电话仍可在天初表单里补。老钉钉控件 id 不是这个键，不做。
                 if (nativeFields && customer?.name) {
                   setSubmitFields((current) => current.customer_contact?.trim()
                     ? current : { ...current, customer_contact: customer.name })

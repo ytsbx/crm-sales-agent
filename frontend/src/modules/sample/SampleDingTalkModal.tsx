@@ -39,7 +39,7 @@ const time = formatApprovalTime
  */
 function Field({label,children,span,required,hint}:{label:string;children:ReactNode;span?:boolean;required?:boolean;hint?:string}) {
   return <div style={{...span?{gridColumn:'1 / -1'}:{}, display:'flex', flexDirection:'column'}}>
-    {/* 说明放在控件下面：天初 OA 的长说明（如样品制作单位）原来塞在标签行里，
+    {/* 说明放在控件下面：天初的长说明（如样品制作单位）原来塞在标签行里，
         会把右列的控件往下顶，和左列的控件对不齐。 */}
     <FormLabel required={required} style={{fontSize:13,color:'var(--crm-text-2)'}}>{label}</FormLabel>
     {children}
@@ -89,7 +89,7 @@ export default function SampleDingTalkModal({sampleId: existingId, creation, cus
   // 页面上根本没有积分输入框（积分是工时算出来的），用户照着提示找不到东西。
   const [hoursMissing,setHoursMissing]=useState(false)
   const [adoptKey,setAdoptKey]=useState<string | null>(null)
-  // 天初 OA 的「样品明细明细表」是附件：经办人自己填好上传，不再从 CRM 明细生成。
+  // 天初的「样品明细明细表」是附件：经办人自己填好上传，不再从 CRM 明细生成。
   const [detailFiles,setDetailFiles]=useState<FileItem[]>([])
   const [selectedDetailFileIds,setSelectedDetailFileIds]=useState<number[]>([])
   const draft=edited ?? {mode:'standalone' as const,fields:query.data?.draft.fields ?? {}, sample_detail_file_ids:query.data?.draft.sample_detail_file_ids ?? [], resubmit:query.data?.draft.resubmit ?? false}
@@ -168,7 +168,7 @@ export default function SampleDingTalkModal({sampleId: existingId, creation, cus
         }
         setHoursMissing(false)
       }
-      // 天初 OA 的样品明细表是附件：先把手选的文件传到 CRM，再把文件 id 交给提交接口。
+      // 天初的样品明细表是附件：先把手选的文件传到 CRM，再把文件 id 交给提交接口。
       const fileCount = selectedDetailFileIds.length + detailFiles.length
       if (fileCount > 10) throw new Error('样品明细表最多 10 个文件')
       if (send && !fileCount) throw new Error('请上传样品明细表（天初 OA 审批要求附件）')
@@ -340,7 +340,7 @@ export default function SampleDingTalkModal({sampleId: existingId, creation, cus
             </Field>)}
         </div>
         {query.data && !query.data.native_form && (<>
-        {/* 天初 OA 原生模板没有这些“Excel 补充资料”格：样品明细表改为上传，
+        {/* 天初原生模板没有这些“Excel 补充资料”格：样品明细表改为上传，
             这些字段只服务于旧的钉钉/CRM 导出申请表，不再在原生天初 OA 表单里追问。 */}
         <div style={{borderTop:'1px solid var(--crm-border)', paddingTop:14, marginTop:4, display:'grid', gap:10}}>
         <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:12,flexWrap:'wrap'}}>

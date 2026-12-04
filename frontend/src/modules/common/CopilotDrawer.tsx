@@ -1,3 +1,4 @@
+import { useAgentOlderMessages } from '../../shared/hooks/useAgentOlderMessages'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -6,13 +7,16 @@ import { Button, Card, Input, Tag, Toast } from '@douyinfe/semi-ui'
 import {
   confirmAgentAction,
   createAgentSession,
-  getAgentOlderMessages,
   getAgentSession,
   rejectAgentAction,
-  sendAgentMessage,
+  getAgentTurnStatus,
+  streamAgentMessage,
   type AgentActionRow,
   type AgentMessageRow,
 } from '../../shared/api/agent'
+import { refreshAgentActionQueries } from '../../shared/agent-action-refresh'
+import { newRequestKey } from '../../shared/api/requestKey'
+import { currentAuthEpoch, useAuthStore } from '../../shared/store/auth'
 import { useCopilotStore } from '../../shared/store/copilot'
 import type { TagTone } from '../../shared/types'
 import MarkdownMessage from '../../shared/components/MarkdownMessage'
@@ -95,6 +99,20 @@ function resolveContext(pathname: string): PageContext {
   }
 }
 
+type RecoveryAttempt = { key: string; content: string }
+type StoredCopilotTurn = { sessionId: number; attempt: RecoveryAttempt }
+
+function readCopilotTurn(contextKey: string): StoredCopilotTurn | null {
+  try {
+    const value = JSON.parse(sessionStorage.getItem(`crm-copilot-turn:${contextKey}`) ?? 'null')
+    return Number.isSafeInteger(value?.sessionId) && value.sessionId > 0
+      && typeof value.attempt?.key === 'string' && typeof value.attempt?.content === 'string'
+      ? value : null
+  } catch {
+    return null
+  }
+}
+
 export default function CopilotDrawer() {
   const location = useLocation()
   const queryClient = useQueryClient()
@@ -103,20 +121,41 @@ export default function CopilotDrawer() {
   const close = useCopilotStore((state) => state.close)
   const clearSeed = useCopilotStore((state) => state.clearSeed)
 
-  const [sessionId, setSessionId] = useState<number | null>(null)
+  const discardedSessions = useCopilotStore((state) => state.discardedSessions)
+  const userId = useAuthStore((state) => state.user?.id)
+  const [sessions, setSessions] = useState<Record<string, number | null>>({})
+  const [turns, setTurns] = useState<Record<string, StoredCopilotTurn | null>>({})
   const [input, setInput] = useState('')
   const [sending, setSending] = useState(false)
-  const [pendingContent, setPendingContent] = useState('')
+  const [pendingTurn, setPendingTurn] = useState<{ contextKey: string; content: string } | null>(null)
   const busyRef = useRef(false)
   const bottomRef = useRef<HTMLDivElement>(null)
 
   const context = useMemo(() => resolveContext(location.pathname), [location.pathname])
-  const contextKey = `${context.type ?? ''}:${context.id ?? ''}`
-
-  // 换了业务对象就换一个会话：否则模型会带着上一条报价的上下文回答这一条。
-  useEffect(() => {
-    setSessionId(null)
-  }, [contextKey])
+  const contextKey = `${userId}:${context.type ? `${context.type}:${context.id}` : location.pathname}`
+  const pendingContent = pendingTurn?.contextKey === contextKey ? pendingTurn.content : ''
+  const turn = userId == null ? null : contextKey in turns ? turns[contextKey] : readCopilotTurn(contextKey)
+  const candidateSessionId = userId == null ? null : turn?.sessionId ?? sessions[contextKey] ?? null
+  const sessionId = candidateSessionId && !discardedSessions.has(candidateSessionId) ? candidateSessionId : null
+  const setSessionId = (id: number | null) => setSessions((current) => ({ ...current, [contextKey]: id }))
+  const saveTurn = (value: StoredCopilotTurn | null) => {
+    try {
+      const key = `crm-copilot-turn:${contextKey}`
+      if (value) sessionStorage.setItem(key, JSON.stringify(value))
+      else sessionStorage.removeItem(key)
+    } catch {
+      // 当前页面仍可用内存中的原请求恢复。
+    }
+    setTurns((current) => ({ ...current, [contextKey]: value }))
+  }
+  const attempt = sessionId ? turn?.attempt : undefined
+  const recovery = useQuery({
+    queryKey: ['agent-turn', sessionId, attempt?.key],
+    queryFn: () => getAgentTurnStatus(sessionId!, attempt!.key),
+    enabled: Boolean(open && sessionId && attempt && !sending),
+    refetchInterval: (query) => query.state.data?.status === 'running' ? 3000 : false,
+  })
+  const recoveryStatus = recovery.data?.status
 
   const detailQuery = useQuery({
     queryKey: ['agent-session', sessionId],
@@ -128,76 +167,20 @@ export default function CopilotDrawer() {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [detailQuery.data?.messages.length])
 
-  // 与 /agent 页同一口径：详情只给最新 200 条，更早的按消息 id 往上游标加载。
-  const [olderMessages, setOlderMessages] = useState<AgentMessageRow[]>([])
-  const [olderHasMore, setOlderHasMore] = useState(false)
-  const [olderLoading, setOlderLoading] = useState(false)
-  const [olderError, setOlderError] = useState<string | null>(null)
-  const copilotScrollRef = useRef<HTMLDivElement>(null)
+  const { scrollRef: copilotScrollRef, olderMessages, olderHasMore, olderLoading, olderError, loadOlderMessages } =
+    useAgentOlderMessages(userId, sessionId, detailQuery.data?.messages[0]?.id, Boolean(detailQuery.data?.messages_has_more))
   useEffect(() => {
-    setOlderMessages([])
-    setOlderHasMore(false)
-    setOlderError(null)
-  }, [sessionId, contextKey])
-  useEffect(() => {
-    if (olderMessages.length === 0 && detailQuery.data?.session.id === sessionId) {
-      setOlderHasMore(Boolean(detailQuery.data.messages_has_more))
+    if (open && !sending && sessionId && (recoveryStatus === 'done' || recoveryStatus === 'interrupted')) {
+      void queryClient.invalidateQueries({ queryKey: ['agent-session', sessionId] })
     }
-  }, [detailQuery.data, olderMessages.length, sessionId])
-  const loadOlderMessages = async () => {
-    if (!sessionId || olderLoading) return
-    const oldest = olderMessages[0] ?? detailQuery.data?.messages?.[0]
-    if (!oldest) return
-    const scroller = copilotScrollRef.current
-    const distanceFromBottom = scroller ? scroller.scrollHeight - scroller.scrollTop : 0
-    setOlderLoading(true)
-    setOlderError(null)
-    try {
-      const page = await getAgentOlderMessages(sessionId, { before_id: oldest.id, limit: 100 })
-      setOlderMessages((current) => {
-        const known = new Set(current.map((message) => message.id))
-        return [...page.items.filter((message) => !known.has(message.id)), ...current]
-      })
-      setOlderHasMore(page.has_more)
-      requestAnimationFrame(() => requestAnimationFrame(() => {
-        if (scroller) scroller.scrollTop = scroller.scrollHeight - distanceFromBottom
-      }))
-    } catch (error) {
-      setOlderError(error instanceof Error ? error.message : '加载失败')
-    } finally {
-      setOlderLoading(false)
-    }
-  }
-
-  const sendMutation = useMutation({
-    mutationFn: ({ id, content }: { id: number; content: string }) => sendAgentMessage(id, content),
-    onSuccess: async () => {
-      // 为什么先 cancel 再 invalidate（2026-10-07，UI 冒烟时红时绿的根因）：
-      //
-      // 新会话的第一条消息有两条请求几乎同时发出 —— 「建会话后首次拉详情」
-      // （`sessionId` 一变就触发）和本条的「发送」。「首次拉详情」很可能读到
-      // **回复还没落库**的那一刻，于是结果里一条消息都没有。
-      //
-      // 原来只调 invalidateQueries：它遇到"同一 query 已经有请求在途"时会合并，
-      // 这次重取就被吃掉，界面停在上面那份空结果上 —— 抽屉里只剩快捷提问，
-      // 用户明明等到「发送」结束却看不到回复（后端其实 18ms 内就写好了）。
-      // 实测约 1/6~1/3 概率，`42-workbench-copilot-analysis` 那条断言因此时红时绿。
-      //
-      // 先取消在途请求，再 invalidate，重取才一定真的发出去；顺带把 `sending`
-      // 多留一会儿，避免中间态闪一下空会话。
-      await queryClient.cancelQueries({ queryKey: ['agent-session'] })
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['agent-session'] }),
-        queryClient.invalidateQueries({ queryKey: ['agent-sessions'] }),
-      ])
-    },
-  })
+  }, [open, sending, sessionId, recoveryStatus, queryClient])
 
   const confirmMutation = useMutation({
     mutationFn: (id: number) => confirmAgentAction(id),
-    onSuccess: () => {
+    onSuccess: ({ action }) => {
       Toast.success('动作已执行')
       void queryClient.invalidateQueries({ queryKey: ['agent-session'] })
+      refreshAgentActionQueries(queryClient, action?.tool_name)
     },
     onError: (error: Error) => Toast.error(error.message),
   })
@@ -211,42 +194,67 @@ export default function CopilotDrawer() {
     onError: (error: Error) => Toast.error(error.message),
   })
 
-  const send = async (text: string) => {
+  const send = async (text: string, retryKey?: string) => {
     const content = text.trim()
-    if (!content || busyRef.current) return
+    if (!content || userId == null || busyRef.current || (attempt && !retryKey)) return
+    const epoch = currentAuthEpoch()
     busyRef.current = true
     setSending(true)
-    setPendingContent(content)
+    setPendingTurn({ contextKey, content })
     setInput('')
+    let id = sessionId
+    let key: string | undefined
     try {
-      let id = sessionId
       if (!id) {
         const created = await createAgentSession({
           title: content.slice(0, 20),
           context_type: context.type,
           context_id: context.id,
         })
+        if (currentAuthEpoch() !== epoch) return
         id = created.id
-        setSessionId(created.id)
       }
-      await sendMutation.mutateAsync({ id, content })
+      const targetId = id
+      setSessionId(targetId)
+      key = retryKey ?? newRequestKey()
+      const turnKey = key
+      saveTurn({ sessionId: targetId, attempt: { key: turnKey, content } })
+      // 服务端负责结束这一轮。网络挂起时先恢复查询原请求状态。
+      const controller = new AbortController()
+      const timeout = window.setTimeout(() => controller.abort(), 120_000)
+      try {
+        const result = await streamAgentMessage(targetId, content, () => {}, controller.signal, turnKey)
+        if (result) saveTurn(null)
+      } finally {
+        window.clearTimeout(timeout)
+      }
     } catch (error) {
-      Toast.error((error as Error).message)
-      setInput(content)
+      if (!key) {
+        Toast.error((error as Error).message)
+        setInput(content)
+      }
     } finally {
       busyRef.current = false
       setSending(false)
-      setPendingContent('')
+      setPendingTurn(null)
+      if (id && key) {
+        const historyKey = ['agent-session', id]
+        void queryClient.cancelQueries({ queryKey: historyKey }).then(() =>
+          queryClient.invalidateQueries({ queryKey: historyKey }),
+        )
+        void queryClient.invalidateQueries({ queryKey: ['agent-sessions'] })
+        void queryClient.invalidateQueries({ queryKey: ['agent-turn', id, key] })
+      }
     }
   }
 
   // 快捷按钮带来的问题：抽屉一打开就自动发出去
   useEffect(() => {
-    if (!open || !seed || busyRef.current) return
+    if (!open || !seed || busyRef.current || attempt) return
     clearSeed()
     send(seed)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, seed, sending])
+  }, [open, seed, sending, attempt])
 
   // 进出场：关闭后先播 240ms 滑出、再卸载 —— 保住原来「关掉即重置」的语义，
   // 又不至于「说没就没」。这两个 state 与 effect 必须放在下面提前 return 之前。
@@ -366,7 +374,7 @@ export default function CopilotDrawer() {
             </div>
           </div>
           <div style={{ flex: 1 }} />
-          <Button size="small" theme="borderless" disabled={sending} onClick={() => setSessionId(null)}>
+          <Button size="small" theme="borderless" disabled={sending || Boolean(attempt)} onClick={() => setSessionId(null)}>
             新会话
           </Button>
           <Button size="small" theme="borderless" onClick={close}>
@@ -396,7 +404,7 @@ export default function CopilotDrawer() {
             </div>
           )}
           {sessionId && detailQuery.isLoading && <div role="status">正在加载会话…</div>}
-          {messages.length === 0 && !sending && (!sessionId || detailQuery.isSuccess) && (
+          {messages.length === 0 && !sending && !attempt && (!sessionId || detailQuery.isSuccess) && (
             <div style={{ display: 'grid', gap: 8 }}>
               <div style={{ color: 'var(--crm-text-3)', fontSize: 13 }}>
                 问点什么，或者直接点下面的常用问题：
@@ -458,6 +466,26 @@ export default function CopilotDrawer() {
             </div>
           )}
 
+          {attempt && !sending && (
+            <div role="status" style={{ marginBottom: 12 }}>
+              {recovery.isError ? '暂时查不到这次提问的状态。'
+                : recoveryStatus === 'done' ? '已找回这次回复，可继续提问。'
+                  : recoveryStatus === 'interrupted' ? '这次提问已中断，已保存的内容可在上方查看。'
+                    : recoveryStatus === 'not_received' ? '暂未查到这次提问，可用原编号重试。'
+                      : '正在核对这次提问的状态…'}
+              {recovery.isError && <Button size="small" onClick={() => void recovery.refetch()}>重新查询</Button>}
+              {!recovery.isError && recoveryStatus === 'not_received' && (
+                <Button size="small" onClick={() => void send(attempt.content, attempt.key)}>重试</Button>
+              )}
+              {!recovery.isError && sessionId && (recoveryStatus === 'done' || recoveryStatus === 'interrupted') && (
+                <Button size="small" onClick={() => {
+                  if (recoveryStatus === 'interrupted') setInput(attempt.content)
+                  setSessionId(sessionId)
+                  saveTurn(null)
+                }}>{recoveryStatus === 'done' ? '继续提问' : '重新提问'}</Button>
+              )}
+            </div>
+          )}
           <div ref={bottomRef} />
         </div>
 
@@ -474,9 +502,9 @@ export default function CopilotDrawer() {
             onChange={setInput}
             placeholder="问 Copilot，例如：这张报价的利润怎么样"
             onEnterPress={() => send(input)}
-            disabled={sending}
+            disabled={sending || Boolean(attempt)}
           />
-          <Button type="primary" theme="outline" loading={sending} onClick={() => send(input)}>
+          <Button type="primary" theme="outline" loading={sending} disabled={Boolean(attempt)} onClick={() => send(input)}>
             发送
           </Button>
         </div>

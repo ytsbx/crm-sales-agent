@@ -8,6 +8,7 @@ import { approvalProgress, formatApprovalEventTime } from '../knowledge/approval
 import { ApiError } from '../../shared/api/client'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
+  Banner,
   Button,
   DatePicker,
   Dropdown,
@@ -26,7 +27,7 @@ import HelpTip from '../../shared/components/HelpTip'
 import SectionCard from '../../shared/components/SectionCard'
 import StatusDot from '../../shared/components/StatusDot'
 import type { TagTone } from '../../shared/types'
-import BlockedHint, { useBlockedNotify } from '../../shared/components/BlockedHint'
+import { useBlockedNotify } from '../../shared/components/BlockedHint'
 import GuardedButton from '../../shared/components/GuardedButton'
 import { blockedReasons } from '../../shared/components/blocked-hint-reasons'
 import { listCustomers } from '../../shared/api/customer'
@@ -63,7 +64,7 @@ const STATUS_TONE: Record<string, 'green' | 'grey' | 'red'> = {
   void: 'red',
 }
 
-/** 天初 OA 的「文件分类」是级联选择：「合同 / 销售合同」拆成二级。 */
+/** 天初的「文件分类」是级联选择：「合同 / 销售合同」拆成二级。 */
 function contractStage(doc: ContractDocument) {
   const oaStatus = doc.dingtalk_oa_row?.status ?? doc.dingtalk_oa?.status
   const needsApproval = Boolean(doc.original_file_id || doc.dingtalk_oa || doc.dingtalk_oa_row)
@@ -197,7 +198,7 @@ export default function DocumentsPage() {
   const [ourCompany, setOurCompany] = useState('')
   const [counterparty, setCounterparty] = useState('')
   const [contractOrigin, setContractOrigin] = useState<'company' | 'customer' | undefined>()
-  // 天初 OA 合同模板的「文件分类」：上传时就填，发起审批时原样带回天初 OA。
+  // 天初合同模板的「文件分类」：上传时就填，发起审批时原样带回天初。
   const [newOaFields, setNewOaFields] = useState<Record<string, unknown>>({})
   const [newOaUploading, setNewOaUploading] = useState(false)
   const [newContractError, setNewContractError] = useState('')
@@ -634,10 +635,6 @@ export default function DocumentsPage() {
     { ok: !signReuseWarning || Boolean(signReuseReason.trim()), reason: '请先填写复用这份文件的说明。' },
   ]
   const signBlockedReasons = blockedReasons(signBlocked)
-  // ① 看得见（弹窗底部常驻）+ ② 点得动。确认键在弹窗 footer（portal）里，外面包一层收不到点击，
-  // 所以照 SampleFromSourceModal 的做法把**那段说明**做成点击落点；上传键就在正文里，
-  // 能直接包一层 —— 灰着的时候点它自己也会弹一句同样的话。
-  const notifySignBlocked = useBlockedNotify(signBlockedReasons, '登记签署')
   const voidNeedsReviewerReason =
     '已签合同的作废需要复核人（主管）操作；请联系主管处理，或请管理员为你开通复核权限后重试。'
   const notifyVoidBlocked = useBlockedNotify([voidNeedsReviewerReason], '作废')
@@ -720,7 +717,12 @@ export default function DocumentsPage() {
         <SectionCard
           className={(documents?.length ?? 0) <= 8 ? 'auto-height' : undefined}
         >
-          <Table<ContractDocument> className="table-center documents-table"
+          {documentsQuery.isError && (
+            <Banner type="warning" fullMode={false} closeIcon={null} title="合同列表加载失败"
+              description={<Button size="small" theme="borderless" loading={documentsQuery.isFetching}
+                onClick={() => void documentsQuery.refetch()}>重试</Button>} />
+          )}
+          {(!documentsQuery.isError || documents.length > 0) && <Table<ContractDocument> className="table-center documents-table"
             columns={[
               // 140 放不下 12 位的合同编号（实测被截成「CT202610140…」）。
               // 156 是刚好够 + 又不把表格撑出横向滚动条的宽度。
@@ -1059,14 +1061,16 @@ export default function DocumentsPage() {
               onPageSizeChange: (size: number) => { setDocPageSize(size); setDocPage(1) },
             }}
             empty={
-              canManage
-                ? '还没有合同，点击「新建合同」填写信息并添加原文件'
-                : '还没有合同文档。上传合同需要「订单管理」权限，请联系管理员或合同负责人。'
+              documentsQuery.isSuccess
+                ? canManage
+                  ? '还没有合同，点击「新建合同」填写信息并添加原文件'
+                  : '还没有合同文档。上传合同需要「订单管理」权限，请联系管理员或合同负责人。'
+                : ''
             }
-          />
-          {((documentsQuery.data?.total ?? 0) <= docPageSize) && (
+          />}
+          {documentsQuery.isSuccess && documentsQuery.data.total <= docPageSize && (
             <div style={{ marginTop: 10, textAlign: 'right', fontSize: 12, color: 'var(--crm-text-3)' }}>
-              共 {documentsQuery.data?.total ?? 0} 条
+              共 {documentsQuery.data.total} 条
             </div>
           )}
         </SectionCard>
@@ -1494,12 +1498,15 @@ export default function DocumentsPage() {
         style={{ maxWidth: 'calc(100vw - 32px)' }}
         visible={Boolean(signTarget)}
         onCancel={() => { if (!signMutation.isPending) closeSignModal() }}
-        onOk={() => signMutation.mutate()}
-        confirmLoading={signMutation.isPending}
-        // 上传没结束时不许确认：这会儿 signFileId 可能是上一份的，也可能还是空的
-        okButtonProps={{ disabled: !signFileId || signUploading || Boolean(signReuseWarning && !signReuseReason.trim()) }}
-        okText="确认归档"
-        cancelText="取消"
+        footer={
+          <div className="workflow-modal-actions">
+            <Button onClick={() => { if (!signMutation.isPending) closeSignModal() }}>取消</Button>
+            <GuardedButton type="primary" theme="solid" loading={signMutation.isPending}
+              disabled={!signFileId || signUploading || Boolean(signReuseWarning && !signReuseReason.trim())}
+              blockedReasons={signBlockedReasons} onClick={() => signMutation.mutate()}
+            >确认归档</GuardedButton>
+          </div>
+        }
       >
         <div style={{ display: 'grid', gap: 12 }}>
           <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
@@ -1555,20 +1562,7 @@ export default function DocumentsPage() {
                 disabled={signMutation.isPending} />
             </div>
           )}
-          {/* 弹窗底部（页脚正上方）：确认键灰着的时候，原因必须在同一屏里看得见 ——
-              上面那个「从已上传的文件里选」下拉在没有文件时根本不渲染，用户可能一眼看不到任何出路。
-              这段文字本身也是「点得动」的落点：灰按钮不吃点击，用户自然会点在它旁边这行字上
-              （确认键在弹窗 footer 里，包一层收不到点击，做法同 SampleFromSourceModal）。 */}
-          {signBlockedReasons.length > 0 && (
-            <div
-              data-blocked-click="1"
-              className="blocked-hint-click"
-              style={{ display: 'block' }}
-              onClick={notifySignBlocked}
-            >
-              <BlockedHint reasons={signBlockedReasons} action="登记签署" />
-            </div>
-          )}
+
         </div>
       </Modal>
 

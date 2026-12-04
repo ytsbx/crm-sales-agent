@@ -827,6 +827,31 @@ a {
   color: var(--crm-text-3);
 }
 
+/* 「本月订单金额」的副标题不是一句自然语言，而是 货款 + 代收运费 的算式。
+   以前整串丢给浏览器换行，窗口窄一点就把「代收运费」拆成「代 / 收运费」。
+   现在按语义分两行：第一行签约额与货款，第二行代收运费及其他构成；
+   每一项再包一层 nowrap，窄卡也只会在项与项之间折行。 */
+.kpi-order-breakdown {
+  display: grid;
+  gap: 2px;
+  line-height: 1.45;
+}
+
+.kpi-order-breakdown .chip {
+  padding: 0;
+  background: transparent;
+}
+
+.kpi-order-breakdown__extra {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+}
+
+.kpi-order-breakdown__term {
+  white-space: nowrap;
+}
+
 /* 卡中卡：外层已经是白卡 + 阴影，内层再叠一层白卡 + 阴影，两层边界同时出现，
    看着像贴了两张贴纸。内层改成浅灰底、不投影，当"分段"用，不当"又一张卡"。 */
 .card-block .kpi-card {
@@ -1780,8 +1805,6 @@ button.notice-item-main:hover .notice-item-action {
   border: 1px solid var(--crm-border, #e6e8ee);
   border-radius: 12px;
   overflow: hidden;
-  /* 四个方向都写死 0：卡片之间的 16px 间距由上一张卡的 margin-bottom 提供，
-     这里再加一边就会叠成 32px，比其它卡片空一倍（2026-11-17 实测 gap=32）。 */
   margin: 0;
 }
 
@@ -1857,45 +1880,35 @@ button.notice-item-main:hover .notice-item-action {
 
 .quote-money-block {
   display: grid;
-  /* 左右各是一张**独立白卡**，不是一个白底里塞两段内容。
-     原来把两张卡降级成透明分区、共用一层底 —— 结果右栏标题紧贴左栏按钮，
-     左栏的"费用合计"落在公共底边线上，右边金额贴着公共右边：
-     所有"挤在框边"都是这层公共边框造成的。
-     现在各卡自带 padding 与阴影，中间 16px 间距，谁的边都只属于自己。 */
-  grid-template-columns: minmax(0, 1.35fr) minmax(320px, 1fr);
+  grid-template-columns: minmax(0, 1.5fr) minmax(320px, 1fr);
+  align-items: start;
   gap: 16px;
-  /* 上和下的留白必须一样：上面贴着 What-if 折叠块时原来间距是 0，
-     下面却是 16，读起来像被挤在折叠块屁股上（2026-11-18 主人圈的就是这段）。 */
-  margin-top: 16px;
-  /* 两卡等高（默认 stretch）：底边齐，下面的间距才是一条平整的白带；
-     align-items:start 时左卡按内容收高，比右卡矮三十来像素，
-    卡底下方就多出一块空白 —— 2026-11-18 主人圈的就是这一块。 */
-  background: none;
-  border: 0;
-  border-radius: 0;
-  padding: 0;
+  margin: 16px 0;
 }
 
-/* 窄屏塌成单列：两栏并排时各只剩约 180px，「应付合计」这类标签会被压成
-   逐字竖排（461px 实测）。上下叠不会更丑，只是要滚。 */
-/* 1200 以下就塌成单列：1024 实测内容区只有约 740px，两栏时左栏剩 424px，
-   附加费用表 475 放不下 → 表内横滚 + 操作列被切；右栏 250px →
-   「预计利润合计」和说明挤成两行互相压。上下叠之后两边都够宽。
-   461px 这类极窄屏同样走这一条。 */
 @media (max-width: 1200px) {
   .quote-money-block {
     grid-template-columns: minmax(0, 1fr);
-    gap: 20px;
   }
 }
 
-/* 两张卡各自恢复完整卡片：白底、圆角、阴影、内边距 20（与站内其它卡一致） */
 .quote-money-block > .card-block {
+  min-width: 0;
   background: var(--crm-surface);
   border: 1px solid transparent;
   border-radius: var(--crm-radius);
   padding: 20px 20px 22px;
   box-shadow: var(--crm-shadow);
+}
+
+.quote-charge-table {
+  min-width: 500px;
+}
+
+.quote-charge-table .semi-table-tbody .semi-table-row-cell.quote-charge-amount {
+  white-space: nowrap;
+  overflow-wrap: normal;
+  font-variant-numeric: tabular-nums;
 }
 
 /* ===== 业务规则页：把"平铺的小标题"收成一张张卡片 =====
@@ -2589,6 +2602,693 @@ button.notice-item-main:hover .notice-item-action {
 }
 .panel-tabs .semi-tabs {
   width: 100%;
+}
+
+/* 订单详情页签：Semi 默认 line tab 太像裸组件——8 个模块同灰同重、右侧空一大片，
+   选中态只有一条通栏细线。这里保留轻量下划线，但把节奏、层级和数量提示补上。 */
+.order-detail-tabs {
+  margin-top: -2px;
+}
+.order-detail-tabs .semi-tabs-bar-line.semi-tabs-bar-top {
+  display: flex;
+  align-items: stretch;
+  padding: 0 2px;
+  border-bottom: 1px solid var(--crm-card-border);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.order-detail-tabs .semi-tabs-bar-line.semi-tabs-bar-top::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+.order-detail-tabs .semi-tabs-bar-line.semi-tabs-bar-top .semi-tabs-tab {
+  float: none;
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  height: 46px;
+  padding: 0 2px;
+  margin-right: 30px;
+  border-bottom: 0;
+  border-radius: 8px 8px 0 0;
+  font-size: var(--crm-font-body);
+  font-weight: 400;
+  color: var(--crm-text-3);
+  transition: color var(--crm-dur-fast) var(--crm-ease), background-color var(--crm-dur-fast) var(--crm-ease);
+}
+.order-detail-tabs .semi-tabs-bar-line.semi-tabs-bar-top .semi-tabs-tab:nth-of-type(1) {
+  padding-left: 2px;
+}
+.order-detail-tabs .semi-tabs-bar-line.semi-tabs-bar-top .semi-tabs-tab:hover {
+  border-bottom: 0;
+  color: var(--crm-text);
+  background: var(--crm-surface-low);
+}
+.order-detail-tabs .semi-tabs-bar-line.semi-tabs-bar-top .semi-tabs-tab:active {
+  border-bottom: 0;
+  background: var(--crm-surface-mid);
+}
+.order-detail-tabs .semi-tabs-bar-line.semi-tabs-bar-top .semi-tabs-tab-active,
+.order-detail-tabs .semi-tabs-bar-line.semi-tabs-bar-top .semi-tabs-tab-active:hover {
+  border-bottom-color: transparent;
+  background: transparent;
+  color: var(--crm-primary);
+  font-weight: 600;
+}
+/* 下划线跟着整个页签（含数量角标），不再只压住文字的一半。 */
+.order-detail-tabs .semi-tabs-bar-line.semi-tabs-bar-top .semi-tabs-tab::after {
+  content: '';
+  position: absolute;
+  left: 2px;
+  bottom: 0;
+  width: 0;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: var(--crm-primary);
+  transition: width var(--crm-dur-fast) var(--crm-ease);
+}
+.order-detail-tabs .semi-tabs-bar-line.semi-tabs-bar-top .semi-tabs-tab-active::after {
+  width: calc(100% - 4px);
+}
+.order-tab-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.order-tab-count {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--crm-surface-low);
+  color: var(--crm-text-2);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.order-tab-count.is-zero {
+  color: var(--crm-text-3);
+}
+.semi-tabs-tab-active .order-tab-count {
+  background: var(--crm-primary-soft);
+  color: var(--crm-primary);
+}
+.order-tab-alert {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--crm-error);
+}
+@media (max-width: 1200px) {
+  .order-detail-tabs .semi-tabs-bar-line.semi-tabs-bar-top .semi-tabs-tab {
+    margin-right: 20px;
+    font-size: var(--crm-font-note);
+  }
+}
+
+
+/* 交期变更记录：以前把审计快照平铺成几行字，提交/确认两份重复，像后台日志。
+   现在默认只留摘要，展开后按“节点 / 原计划 / 新计划”看差异。 */
+.order-schedule-history {
+  margin-bottom: 12px;
+}
+.order-schedule-history-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 8px;
+  color: var(--crm-text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+.order-schedule-history-title span {
+  color: var(--crm-text-3);
+  font-weight: 400;
+}
+.order-schedule-change {
+  padding: 12px 14px;
+  border: 1px solid var(--crm-card-border);
+  border-radius: 10px;
+  background: var(--crm-surface);
+}
+.order-schedule-change + .order-schedule-change {
+  margin-top: 8px;
+}
+.order-schedule-change.is-pending {
+  box-shadow: inset 3px 0 0 var(--crm-caution);
+}
+.order-schedule-change-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+}
+.order-schedule-change-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.order-schedule-change-date {
+  color: var(--crm-text-2);
+  font-size: 13px;
+}
+.order-schedule-change-date > span:first-child {
+  color: var(--crm-text-3);
+}
+.order-schedule-change-arrow {
+  margin: 0 2px;
+  color: var(--crm-text-3);
+}
+.order-schedule-change-date strong {
+  color: var(--crm-text);
+  font-weight: 600;
+}
+.order-schedule-change-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.order-schedule-change-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  margin-top: 6px;
+  color: var(--crm-text-3);
+  font-size: 12px;
+}
+.order-schedule-change-meta b {
+  color: var(--crm-text-2);
+  font-weight: 500;
+}
+.order-schedule-change-meta > span + span::before {
+  content: '·';
+  margin-right: 8px;
+  color: var(--crm-outline);
+}
+.order-schedule-change-meta i {
+  margin: 0 4px;
+  color: var(--crm-outline);
+  font-style: normal;
+}
+.order-schedule-change-reason {
+  margin-top: 6px;
+  color: var(--crm-text-2);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.order-schedule-change-detail {
+  margin-top: 8px;
+}
+.order-schedule-change-detail > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  color: var(--crm-primary);
+  font-size: 12px;
+  list-style: none;
+  user-select: none;
+}
+.order-schedule-change-detail > summary::-webkit-details-marker {
+  display: none;
+}
+.order-schedule-change-detail > summary::before {
+  content: '▸';
+  font-size: 11px;
+  transition: transform var(--crm-dur-fast) var(--crm-ease);
+}
+.order-schedule-change-detail[open] > summary::before {
+  transform: rotate(90deg);
+}
+.order-schedule-change-detail > summary:hover {
+  color: var(--crm-primary-hover);
+}
+.order-schedule-change-table {
+  margin-top: 8px;
+  border: 1px solid var(--crm-card-border);
+  border-radius: 8px;
+  overflow: auto;
+}
+.order-schedule-change-table table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 12px;
+}
+.order-schedule-change-table th {
+  padding: 7px 10px;
+  background: var(--crm-surface-low);
+  color: var(--crm-text-3);
+  font-weight: 500;
+  text-align: left;
+}
+.order-schedule-change-table td {
+  padding: 7px 10px;
+  border-top: 1px solid var(--crm-card-border);
+  color: var(--crm-text-2);
+}
+.order-schedule-change-table td.is-muted {
+  color: var(--crm-text-3);
+}
+.order-schedule-change-table th:first-child,
+.order-schedule-change-table td:first-child {
+  width: 42%;
+}
+.order-schedule-change-note {
+  margin-top: 8px;
+  color: var(--crm-text-3);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+/* 交期与跟单计划弹窗：把“六个裸天数”改成一条能直接读出日期的倒排清单。
+   目标不是塞更多字段，而是让用户一眼知道每个数字相对发货日是什么时候。 */
+.order-plan-modal {
+  display: grid;
+  gap: 10px;
+}
+/* 弹窗内容比一屏高时，让中段自己滚，标题和底部按钮始终留在视口里。
+   否则 720px 宽、六行节点加上预览，在 900 高的笔记本上底部按钮会被推到屏幕外。 */
+.order-plan-modal-shell .semi-modal-content {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 80px);
+}
+.order-plan-modal-shell .semi-modal-header,
+.order-plan-modal-shell .semi-modal-footer {
+  flex-shrink: 0;
+}
+.order-plan-modal-shell .semi-modal-body {
+  min-height: 0;
+  overflow-y: auto;
+}
+.order-plan-intro {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 11px 15px;
+  border: 1px solid var(--crm-primary-soft);
+  border-radius: 10px;
+  background: linear-gradient(135deg, var(--crm-primary-soft), var(--crm-surface) 72%);
+}
+.order-plan-kicker {
+  color: var(--crm-primary);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .04em;
+}
+.order-plan-intro p {
+  margin: 4px 0 0;
+  color: var(--crm-text-2);
+  font-size: 12px;
+  line-height: 1.65;
+}
+.order-plan-mode {
+  flex: none;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 18px;
+}
+.order-plan-mode.is-new {
+  color: var(--crm-primary);
+  background: var(--crm-surface);
+  border: 1px solid var(--crm-primary-soft);
+}
+.order-plan-mode.is-edit {
+  color: var(--crm-warning);
+  background: var(--crm-warning-bg);
+  border: 1px solid var(--crm-warning-border);
+}
+.order-plan-basics {
+  display: grid;
+  gap: 12px;
+}
+.order-plan-field > label {
+  display: block;
+  margin-bottom: 5px;
+  color: var(--crm-text-2);
+  font-size: 12px;
+}
+.order-plan-section-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+.order-plan-section-head > div {
+  display: grid;
+  gap: 3px;
+}
+.order-plan-section-head strong {
+  color: var(--crm-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+.order-plan-section-head span {
+  color: var(--crm-text-3);
+  font-size: 11px;
+  line-height: 1.5;
+}
+/* 「恢复建议值」是按钮，不是可选中的文字。
+   标题区默认 cursor:auto，鼠标停在按钮边缘或旁边说明上会变成 I 字竖线；
+   这里整块禁用文本选择，并把按钮本体、文字和悬停态都锁成手型。 */
+.order-plan-section-head {
+  user-select: none;
+  cursor: default;
+}
+.order-plan-reset.semi-button,
+.order-plan-reset.semi-button:hover,
+.order-plan-reset.semi-button .semi-button-content {
+  cursor: pointer !important;
+}
+.order-plan-reset.semi-button.semi-button-disabled,
+.order-plan-reset.semi-button.semi-button-disabled:hover,
+.order-plan-reset.semi-button.semi-button-disabled .semi-button-content,
+.order-plan-reset.semi-button.semi-button-loading,
+.order-plan-reset.semi-button.semi-button-loading .semi-button-content {
+  cursor: not-allowed !important;
+}
+.order-plan-scope {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--crm-card-border);
+  border-radius: 10px;
+  background: var(--crm-surface-low);
+}
+.order-plan-scope-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px 12px;
+}
+.order-plan-scope-options .semi-checkbox {
+  margin-right: 0;
+}
+.order-plan-scope-options .semi-checkbox-disabled .semi-checkbox-addon {
+  color: var(--crm-text-3);
+}
+.order-plan-list {
+  overflow: hidden;
+  border: 1px solid var(--crm-card-border);
+  border-radius: 10px;
+  background: var(--crm-surface);
+}
+.order-plan-row {
+  display: grid;
+  grid-template-columns: 24px minmax(140px, 1fr) 88px minmax(128px, .9fr) 56px;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--crm-card-border);
+}
+.order-plan-row:first-child {
+  border-top: 0;
+}
+.order-plan-row.is-same {
+  background: var(--crm-surface-low);
+}
+.order-plan-row.is-change {
+  box-shadow: inset 3px 0 0 var(--crm-caution);
+}
+.order-plan-row.is-locked {
+  background: var(--crm-surface-low);
+}
+.order-plan-row.is-locked .order-plan-node strong {
+  color: var(--crm-text-2);
+}
+.order-plan-row.is-locked .order-plan-offset {
+  opacity: .55;
+}
+.order-plan-step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  color: var(--crm-text-3);
+  background: var(--crm-surface-low);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.order-plan-row.is-change .order-plan-step,
+.order-plan-row.is-new .order-plan-step {
+  color: var(--crm-primary);
+  background: var(--crm-primary-soft);
+}
+.order-plan-node {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.order-plan-node strong {
+  color: var(--crm-text);
+  font-size: 13px;
+  font-weight: 500;
+}
+.order-plan-node span {
+  color: var(--crm-text-3);
+  font-size: 11px;
+}
+.order-plan-offset {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.order-plan-offset .semi-input-number {
+  width: 100%;
+}
+.order-plan-offset > span {
+  flex: none;
+  color: var(--crm-text-3);
+  font-size: 11px;
+}
+.order-plan-date {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+.order-plan-date-label {
+  color: var(--crm-text-3);
+  font-size: 10px;
+}
+.order-plan-date strong {
+  color: var(--crm-text);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.order-plan-date em {
+  overflow: hidden;
+  color: var(--crm-text-3);
+  font-size: 10px;
+  font-style: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.order-plan-state {
+  justify-self: end;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.order-plan-state.is-new,
+.order-plan-state.is-change {
+  color: var(--crm-primary);
+  background: var(--crm-primary-soft);
+}
+.order-plan-state.is-same {
+  color: var(--crm-text-3);
+  background: var(--crm-surface-mid);
+}
+.order-plan-state.is-locked {
+  color: var(--crm-text-3);
+  background: var(--crm-surface-low);
+}
+.order-plan-state.is-waiting {
+  color: var(--crm-text-3);
+  background: var(--crm-warning-bg);
+}
+.order-plan-lock-note {
+  margin: 6px 2px 0;
+  color: var(--crm-text-3);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.order-plan-reason > label {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-bottom: 5px;
+  color: var(--crm-text-2);
+  font-size: 12px;
+}
+.order-plan-reason > label span {
+  color: var(--crm-text-3);
+  font-size: 11px;
+}
+.order-plan-note {
+  color: var(--crm-text-3);
+  font-size: 11px;
+  line-height: 1.6;
+}
+.order-plan-preview {
+  padding: 10px 14px;
+  border: 1px solid var(--crm-card-border);
+  border-radius: 10px;
+  background: var(--crm-surface);
+}
+.order-plan-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.order-plan-preview-head > div {
+  display: grid;
+  gap: 2px;
+}
+.order-plan-preview-head strong {
+  color: var(--crm-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+.order-plan-preview-head span {
+  color: var(--crm-text-3);
+  font-size: 11px;
+}
+.order-plan-preview-empty {
+  margin-top: 8px;
+  color: var(--crm-text-3);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.order-plan-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 28px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--crm-card-border);
+}
+.order-plan-summary > div {
+  display: grid;
+  gap: 2px;
+}
+.order-plan-summary span {
+  color: var(--crm-text-3);
+  font-size: 10px;
+}
+.order-plan-summary strong {
+  color: var(--crm-text);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.order-plan-shift {
+  margin-top: 8px;
+  padding: 6px 9px;
+  border-radius: 6px;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.order-plan-shift.is-neutral {
+  color: var(--crm-text-2);
+  background: var(--crm-surface-low);
+}
+.order-plan-shift.is-change {
+  color: var(--crm-primary);
+  background: var(--crm-primary-soft);
+}
+.order-plan-warning {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  color: var(--crm-warning);
+  background: var(--crm-warning-bg);
+  font-size: 11px;
+  line-height: 1.6;
+}
+.order-plan-extra {
+  margin-top: 10px;
+}
+.order-plan-extra-title {
+  margin-bottom: 5px;
+  color: var(--crm-text-2);
+  font-size: 11px;
+  font-weight: 500;
+}
+.order-plan-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+}
+.order-plan-footer-hint {
+  flex: 1;
+  color: var(--crm-text-3);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.order-plan-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+/* 页脚已经有一句完整说明，不再让 GuardedButton 把灰字重复塞在按钮下面。 */
+.order-plan-footer-actions .blocked-hint-compact {
+  display: none;
+}
+@media (max-width: 620px) {
+  .order-plan-scope-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 720px) {
+  .order-plan-modal-shell .semi-modal {
+    margin-block: 16px;
+  }
+  .order-plan-modal-shell .semi-modal-content {
+    max-height: calc(100dvh - 32px);
+  }
+  /* 窄屏三列会把这几个输入框压到只剩半截日期，改成竖排一次一个。 */
+  .order-plan-basics {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .order-plan-row {
+    grid-template-columns: 22px minmax(120px, 1fr) 78px minmax(112px, .9fr) 48px;
+    gap: 7px;
+    padding: 8px 9px;
+  }
+  .order-plan-node strong {
+    font-size: 12px;
+  }
+  .order-plan-footer {
+    align-items: flex-end;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .order-plan-footer-hint {
+    width: 100%;
+  }
 }
 
 /* 描边款标签：白底 + 一圈细线。用在「标签」这种会并列出现好几个的地方，
@@ -4133,7 +4833,16 @@ table:not(.semi-table) td {
   border-radius: 10px;
   box-shadow: none;
 }
-.settings-profile-permissions { grid-column: 1 / -1; }
+.settings-profile-info, .settings-profile-permissions { grid-column: 1 / -1; }
+.settings-profile-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr));
+  gap: 10px 16px;
+  font-size: 13px;
+}
+.settings-permission-status { margin: 0 0 10px; color: var(--crm-text-3); font-size: 13px; }
+.settings-permission-status:last-child { margin-bottom: 0; }
+.settings-account-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .settings-permission-groups {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
@@ -5404,7 +6113,40 @@ table:not(.semi-table) td {
   border-radius: 4px;
   animation: crm-mp-highlight 1.1s ease .18s both;
 }
-.crm-mp-empty { font-size: 13px; color: var(--crm-text-2); }
+.crm-mp-empty {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 18px;
+  border: 1px solid var(--crm-border);
+  border-radius: 12px;
+  background: var(--crm-surface-low);
+}
+.crm-mp-empty-icon {
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #e8f8ec;
+  color: var(--crm-success);
+  font-size: 15px;
+  font-weight: 700;
+}
+.crm-mp-empty-title {
+  color: var(--crm-text);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.crm-mp-empty-hint {
+  margin-top: 2px;
+  color: var(--crm-text-3);
+  font-size: 12px;
+  line-height: 1.6;
+}
 .crm-mp-loading { font-size: 13px; color: var(--crm-text-3); padding: 8px 0; }
 .crm-mp-footer {
   display: flex;
@@ -5941,6 +6683,33 @@ table:not(.semi-table) td.cell-right {
    窄屏再隐藏 .col-hide-narrow 标记的次要列（跟单节点：责任人 / 逾期原因）。 */
 .order-tab-table table {
   table-layout: fixed !important;
+}
+
+/* 发货批次「实际运费」：金额与承担方分两行，避免 124px 列宽把
+   「公司承担 ¥56.00」截成省略号。列宽保持不变，不挤占本批明细。 */
+.order-tab-table td.order-shipment-freight-cell {
+  white-space: normal !important;
+}
+
+.order-shipment-freight {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  line-height: 1.25;
+}
+
+.order-shipment-freight__payer {
+  color: var(--crm-text-3);
+  font-size: 11px;
+}
+
+.order-shipment-freight__amount {
+  color: var(--crm-text);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 .order-shipment-toolbar {
   justify-content: space-between;
@@ -6525,7 +7294,27 @@ table:not(.semi-table) td.cell-right {
 .analytics-sales-breakdown {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 20px 32px;
+  border: 1px solid var(--crm-card-border);
+  border-radius: var(--crm-radius);
+  background: var(--crm-surface);
+}
+
+.analytics-sales-breakdown > .analytics-section {
+  padding: 18px 20px;
+  border-top: 0;
+}
+
+.analytics-sales-breakdown > .analytics-section + .analytics-section {
+  border-inline-start: 1px solid var(--crm-border);
+}
+
+.analytics-sales-breakdown .analytics-report-rows > div {
+  min-height: 34px;
+  align-items: center;
+}
+
+.analytics-sales-breakdown .analytics-report-rows > div:last-child {
+  border-bottom: 0;
 }
 
 .analytics-stage-chart {
@@ -6646,19 +7435,29 @@ table:not(.semi-table) td.cell-right {
 }
 
 .analytics-price-notes {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 14px;
-  margin: 12px 0 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(76px, 1fr));
+  gap: 10px 12px;
+  margin: 10px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--crm-border);
   font-size: 12px;
-  color: var(--crm-text-2);
 }
 
-.analytics-price-notes > div { display: flex; gap: 6px; }
-.analytics-price-notes dd { margin: 0; }
+.analytics-price-notes dt { color: var(--crm-text-2); }
+.analytics-price-notes dd {
+  margin: 4px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
 
-@media (max-width: 930px) {
+@media (max-width: 1000px) {
   .analytics-sales-breakdown { grid-template-columns: minmax(0, 1fr); }
+  .analytics-sales-breakdown > .analytics-section + .analytics-section {
+    border-inline-start: 0;
+    border-top: 1px solid var(--crm-border);
+  }
 }
 
 .analytics-summary,
@@ -7985,9 +8784,11 @@ table:not(.semi-table) td.cell-right {
 }
 .form-row {
   display: grid;
-  grid-template-columns: 88px 1fr;
+  /* 「客户承担运费（元）」这类长标签要完整放得下，不能挤进输入框。 */
+  grid-template-columns: 116px 1fr;
   gap: 14px;
-  align-items: center;
+  /* 控件下面带说明时，标签要和输入框顶部对齐，不能垂直居中到说明文字旁边。 */
+  align-items: start;
   padding: 7px 0;
   border-bottom: 1px solid rgba(17, 24, 39, .045);
 }
@@ -8005,6 +8806,7 @@ table:not(.semi-table) td.cell-right {
   color: var(--crm-text-2);
   line-height: 1.5;
   white-space: nowrap;
+  padding-top: 7px;
 }
 .form-row-label .req {
   color: #f53f3f;
@@ -8281,19 +9083,40 @@ table:not(.semi-table) td.cell-right {
   background: #f3f7ff !important;
   border-color: #2f6df6 !important;
 }
-.quote-actions .semi-button:not(.semi-button-solid):not(.semi-button-danger) {
+.quote-actions .semi-button:not(.semi-button-solid):not(.semi-button-danger):not(.semi-button-disabled) {
   background: transparent !important;
   border-color: transparent !important;
   color: #2f6df6;
   padding-left: 8px;
   padding-right: 8px;
 }
-.quote-actions .semi-button:not(.semi-button-solid):not(.semi-button-danger):hover {
+.quote-actions .semi-button:not(.semi-button-solid):not(.semi-button-danger):not(.semi-button-disabled):hover {
   background: rgba(47, 109, 246, .08) !important;
 }
 .quote-actions .semi-button-danger {
   background: transparent !important;
   border-color: transparent !important;
+}
+/* 操作排的按钮统一高度和圆角；否则主操作、文字操作、下载按钮三种高度会
+   在同一条线上高低错开，看起来像临时拼起来的。 */
+.quote-actions,
+.quote-actions .blocked-hint-click { align-items: center; }
+.quote-actions { min-height: 34px; }
+.quote-actions .semi-button { height: 34px; border-radius: 8px; }
+/* 「下载报价 PDF」被审批挡住时原来仍是主色文字，看起来像能点；改成灰字，
+   把原因交给下面整行的紧凑提示，按钮本身不再抢主操作的注意力。 */
+.quote-actions .semi-button:not(.semi-button-solid).semi-button-disabled {
+  color: var(--crm-text-3) !important;
+  opacity: .62;
+}
+/* GuardedButton 的 hintBelow：按钮留在操作排里，灰字落到整行下面。
+   不这样做时，提示只会跟在“下载”按钮下面，把那一格拉高，整排按钮的基线全歪。 */
+.quote-actions > .blocked-hint-compact {
+  flex: 0 0 100%;
+  order: 99;
+  max-width: none;
+  margin-top: -2px;
+  padding-left: 2px;
 }
 
 /* 订单详情页头的「更多操作 ▾」：原来是带浅底的 borderless，和旁边的主操作抢注意力。
@@ -9340,7 +10163,7 @@ table:not(.semi-table) td.cell-right {
 .semi-modal-close.semi-button-tertiary.semi-button-borderless { color: var(--crm-text-3) !important; }
 .semi-modal-close.semi-button-tertiary.semi-button-borderless:hover { color: var(--crm-text) !important; }
 
-/* CRM ↔ 天初 OA 的长表单共用同一组边距、滚动区和操作样式。 */
+/* CRM ↔ 天初的长表单共用同一组边距、滚动区和操作样式。 */
 .oa-form-modal {
   --oa-form-gutter: clamp(18px, 4vw, 32px);
   --oa-field-gap: 16px;
@@ -9477,5 +10300,782 @@ table:not(.semi-table) td.cell-right {
   .oa-form-modal .semi-modal-header,
   .oa-form-modal .semi-modal-body {
     padding-block: 14px;
+  }
+}
+
+/* ===== 报价明细编辑弹窗（2026-12-01） =====
+   旧版把「录入方式 / SKU / 数量 / 单价 / 备注 / 删除」全塞在一行：
+   SKU 下拉被拉得很长、数量和单价被压窄，删除又悬在行尾，像一条被撑开的工具栏。
+   现在改成「一条明细一张卡」：卡片头部放序号、类型和删除，字段分两行排，
+   窄屏自动折成两列；删除从字段行里拿掉，不再和输入框抢位置。 */
+.semi-modal-content:has(.qie) {
+  overflow: hidden;
+}
+.semi-modal-content:has(.qie) .semi-modal-header {
+  padding: 20px 26px 6px;
+  background: linear-gradient(180deg, #f7faff 0%, #fff 100%);
+}
+.semi-modal-content:has(.qie) .semi-modal-body {
+  padding: 14px 22px 18px;
+  background: #f8fafc;
+}
+.semi-modal-content:has(.qie) .semi-modal-footer {
+  padding: 14px 26px 16px;
+  background: #fff;
+}
+/* 弹窗里把主操作做成实心蓝：原来白底 + 蓝色描边 + 外层阴影叠在一起，
+   看起来像"双层边框"；实心按钮只保留一层柔和投影，主次更清楚。 */
+.semi-modal-content:has(.qie) .semi-modal-footer .semi-button-primary {
+  border-color: var(--crm-primary) !important;
+  background: var(--crm-primary) !important;
+  color: #fff !important;
+  box-shadow: 0 4px 10px rgba(47, 109, 246, .18);
+}
+.semi-modal-content:has(.qie) .semi-modal-footer .semi-button-primary:hover {
+  border-color: #1f5be0 !important;
+  background: #1f5be0 !important;
+}
+/* 弹窗打开时默认焦点落在“取消”上，浏览器原生 2px 亮蓝描边会像第二层边框。
+   保留键盘可见性，但把环收细、调淡。 */
+.semi-modal-content:has(.qie) .semi-modal-footer .semi-button:focus-visible {
+  outline: 2px solid rgba(47, 109, 246, .26);
+  outline-offset: 2px;
+}
+.qie { display: flex; flex-direction: column; gap: 12px; }
+.qie-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px 12px;
+  border: 1px solid rgba(47, 109, 246, .12);
+  border-radius: 9px;
+  background: rgba(47, 109, 246, .045);
+  color: var(--crm-text-3);
+  font-size: 12px;
+  line-height: 1.65;
+}
+.qie-note-icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(47, 109, 246, .12);
+  color: var(--crm-primary);
+  font-size: 11px;
+  font-weight: 700;
+  font-style: normal;
+}
+.qie-note p { margin: 0; }
+.qie-note strong { color: var(--crm-text-2); font-weight: 600; }
+.qie-list { display: flex; flex-direction: column; gap: 10px; }
+.qie-row {
+  padding: 12px 14px 14px;
+  border: 1px solid rgba(15, 23, 42, .08);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .03);
+  transition: border-color .16s ease, box-shadow .16s ease;
+}
+.qie-row:focus-within {
+  border-color: rgba(47, 109, 246, .28);
+  box-shadow: 0 0 0 3px rgba(47, 109, 246, .06), 0 1px 2px rgba(15, 23, 42, .03);
+}
+.qie-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px dashed rgba(15, 23, 42, .08);
+}
+.qie-row-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.qie-row-index {
+  flex: none;
+  padding: 4px 6px;
+  border: 1px solid rgba(47, 109, 246, .12);
+  border-radius: 6px;
+  background: #edf4ff;
+  color: #2f6df6;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  line-height: 1;
+}
+.qie-row-label { font-size: 13px; font-weight: 600; color: var(--crm-text); }
+.qie-mode-pill {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #64748b;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.qie-mode-pill.is-custom { background: #fff7ed; color: #b45309; }
+.qie-remove.semi-button {
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  color: #d92d20 !important;
+  font-size: 12px;
+}
+.qie-remove.semi-button:hover { background: #fff1f0 !important; }
+.qie-grid {
+  display: grid;
+  grid-template-columns: 112px minmax(240px, 1fr) 104px 132px;
+  gap: 12px;
+  align-items: start;
+}
+.qie-grid.is-custom {
+  grid-template-columns: 112px minmax(220px, 1fr) 92px 112px 112px;
+}
+.qie-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.qie-field-label {
+  font-size: 11.5px;
+  line-height: 1.2;
+  color: var(--crm-text-3);
+  letter-spacing: .1px;
+}
+.qie-field .semi-select,
+.qie-field .semi-input-wrapper { width: 100%; min-width: 0; }
+.qie-field-remark { grid-column: 1 / -1; }
+.qie-inline-hint {
+  margin-top: 2px;
+  color: var(--crm-text-3);
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+.qie-inline-hint a { color: var(--crm-primary); }
+.qie-add { display: flex; align-items: center; gap: 12px; }
+.qie-add-button.semi-button {
+  height: 34px;
+  padding: 0 12px;
+  /* 全局 borderless 按钮会把边框和底色清掉，这里必须用 !important 才留得住
+     "虚线添加块"的外观；否则它会退化成一行普通蓝字，和下面的提示混在一起。 */
+  border: 1px dashed rgba(47, 109, 246, .38) !important;
+  border-radius: 8px;
+  background: rgba(47, 109, 246, .035) !important;
+  color: var(--crm-primary) !important;
+  font-weight: 600;
+}
+.qie-add-button.semi-button:hover {
+  border-color: rgba(47, 109, 246, .55) !important;
+  background: rgba(47, 109, 246, .08) !important;
+}
+.qie-add-hint { color: var(--crm-text-3); font-size: 11.5px; }
+@media (max-width: 760px) {
+  .qie-grid,
+  .qie-grid.is-custom { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  /* 窄屏下模式选择独占一行：否则第二列会留一块空白，看起来像排版漏了一格。 */
+  .qie-field-mode,
+  .qie-field-product,
+  .qie-field-cost,
+  .qie-field-remark { grid-column: 1 / -1; }
+  .qie-add { align-items: flex-start; flex-direction: column; gap: 6px; }
+}
+
+/* ============================================================
+   订单详情「退货记录」
+   ------------------------------------------------------------
+   这张表不是列表页的扫读表：金额构成、结算说明、退回原因都是
+   多段文字。全站表格的「单行 + 省略号」放在这里，1280/1366 的
+   笔记本上会直接裁掉最右边的「操作」列，看起来就是整张表被截断。
+   这里单独给退货表放行换行，并在窄屏把六列改成两列卡片。
+   ============================================================ */
+.order-returns-table .order-return-amount {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 单号下面的「日期 · 申请人 · 共 N 项」允许折行，
+   但「共 N 项」必须作为一个整体换行，不能把「共」和「2 项」拆到两行。 */
+.order-returns-table .order-return-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 6px;
+}
+
+.order-returns-table .order-return-count {
+  color: var(--crm-text-3);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.order-returns-table .order-return-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 6px;
+  color: var(--crm-text-3);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.order-returns-table .order-return-amount-total {
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.order-returns-table .order-return-amount-part {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 6px;
+  max-width: 100%;
+  color: var(--crm-text-3);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.order-returns-table .order-return-amount-part span {
+  flex: none;
+}
+
+.order-returns-table .order-return-amount-part b {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.order-returns-table .order-return-amount-note {
+  max-width: 100%;
+  color: var(--crm-text-3);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* 退货表允许换行，不跟列表页的省略号规则走 */
+.order-returns-table .semi-table-tbody .semi-table-row-cell {
+  white-space: normal !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+  overflow-wrap: anywhere;
+}
+
+.order-returns-table .semi-table-tbody .semi-table-row-cell > div {
+  max-width: 100%;
+}
+
+@media (max-width: 1520px) {
+  .order-returns-table .semi-table-wrapper,
+  .order-returns-table .semi-table-body {
+    overflow: visible !important;
+  }
+
+  .order-returns-table .semi-table {
+    width: 100% !important;
+    min-width: 0 !important;
+    table-layout: auto !important;
+  }
+
+  .order-returns-table .semi-table-thead,
+  .order-returns-table .semi-table-colgroup {
+    display: none !important;
+  }
+
+  .order-returns-table .semi-table-tbody {
+    display: block !important;
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.9fr) minmax(0, 0.9fr);
+    grid-template-areas:
+      "no no status"
+      "amount settlement reason"
+      "actions actions actions";
+    column-gap: 24px;
+    width: 100% !important;
+    margin-bottom: 10px;
+    padding: 13px 16px 10px;
+    border: 1px solid #e6eaf1;
+    border-radius: 10px;
+    background: var(--crm-surface, #fff);
+    box-shadow: 0 1px 2px rgb(20 32 54 / 2%);
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row:last-child {
+    margin-bottom: 0;
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell {
+    display: block !important;
+    width: auto !important;
+    max-width: none !important;
+    padding: 7px 0 8px !important;
+    border-bottom: 1px dashed #edf0f4 !important;
+    background: transparent !important;
+    text-align: left !important;
+    white-space: normal !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row:hover > .semi-table-row-cell {
+    background: transparent !important;
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell::before {
+    display: block;
+    margin-bottom: 3px;
+    color: var(--crm-text-3);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.4;
+    letter-spacing: 0.4px;
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(1) {
+    grid-area: no;
+    padding-top: 0 !important;
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(1)::before {
+    content: "退货单";
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(1) .order-return-heading,
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(1) .order-return-meta {
+    justify-content: flex-start;
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(2) {
+    grid-area: amount;
+    padding-bottom: 8px !important;
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(2)::before {
+    content: "退货金额";
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(2) .order-return-amount {
+    align-items: flex-start;
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(2) .order-return-amount-part {
+    justify-content: flex-start;
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(3) {
+    grid-area: settlement;
+    padding-bottom: 8px !important;
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(3)::before {
+    content: "结算";
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(4) {
+    grid-area: status;
+    padding-top: 0 !important;
+    text-align: right !important;
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(4)::before {
+    content: "状态";
+    text-align: right;
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(4) > div {
+    justify-content: flex-end;
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(5) {
+    grid-area: reason;
+    padding-bottom: 8px !important;
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(5)::before {
+    content: "原因";
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(6) {
+    grid-area: actions;
+    padding: 8px 0 0 !important;
+    border-bottom: 0 !important;
+    text-align: right !important;
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(6)::before {
+    content: "操作";
+    text-align: right;
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(6) > div {
+    justify-content: flex-end;
+  }
+}
+
+/* 1000 以下三列会挤，回到两列；原因和操作并排，避免多出一整行空白 */
+@media (max-width: 1000px) {
+  .order-returns-table .semi-table-tbody > .semi-table-row {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    grid-template-areas:
+      "no status"
+      "amount settlement"
+      "reason actions";
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(5) {
+    padding-bottom: 0 !important;
+    border-bottom: 0 !important;
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(6) {
+    padding: 7px 0 0 !important;
+  }
+}
+
+@media (max-width: 760px) {
+  .order-returns-table .semi-table-tbody > .semi-table-row {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "no"
+      "status"
+      "amount"
+      "settlement"
+      "reason"
+      "actions";
+    padding: 12px 14px 10px;
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(4),
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(4)::before,
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(6),
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(6)::before {
+    text-align: left !important;
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(4) > div,
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(6) > div {
+    justify-content: flex-start;
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(5) {
+    padding-bottom: 8px !important;
+    border-bottom: 1px dashed #edf0f4 !important;
+  }
+
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(2) {
+    padding-bottom: 6px !important;
+  }
+
+  /* 单列时操作区贴左，按钮换行也不会挤到卡片外 */
+  .order-returns-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(6) {
+    padding-top: 10px !important;
+  }
+}
+
+/* ============================================================
+   全站动效增强（2026-12-02）
+   ------------------------------------------------------------
+   目标不是让每个元素都动，而是让「切换 / 指向 / 点击」有连续感：
+   1) 页面切换和页头入场；
+   2) 卡片、按钮、菜单、页签的悬浮反馈；
+   3) 输入框的轻微聚光；
+   4) 表格行悬停的左侧标记。
+   所有位移都很小，且不改变布局尺寸；系统开启「减少动效」时统一关闭。
+   ============================================================ */
+
+/* 页面切换：比原来的 4px 多抬一点，页头稍晚出现，先看到标题再看到内容。 */
+@keyframes crm-page-in-soft {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes crm-header-in-soft {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.page-container {
+  animation: crm-page-in-soft 260ms var(--crm-ease) both;
+}
+.page-header {
+  animation: crm-header-in-soft 300ms var(--crm-ease) both;
+}
+
+/* 卡片：不整块位移（里面有输入框，移动会让正在输入的内容跟着晃），
+   只用阴影和顶部一条极淡的蓝线提示「光标在这张卡上」。 */
+.card-block {
+  position: relative;
+  border-color: transparent;
+  transition:
+    box-shadow var(--crm-dur-base) var(--crm-ease),
+    border-color var(--crm-dur-fast) var(--crm-ease);
+}
+.page-container > .card-block:hover {
+  border-color: color-mix(in srgb, var(--crm-primary) 10%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--crm-primary) 18%, transparent),
+    0 2px 4px rgba(16, 24, 40, 0.05),
+    0 22px 42px -24px rgba(16, 24, 40, 0.24);
+}
+/* 详情页头卡本身已经有 3px 渐变线，不再叠第二道顶部高光。 */
+.card-block.detail-header-card:hover {
+  box-shadow: var(--crm-shadow-lg);
+}
+
+/* 指标卡已有上抬；悬停时把顶部色带提亮一档，颜色比阴影更早被眼睛看到。 */
+.kpi-card {
+  transition:
+    box-shadow var(--crm-dur-base) var(--crm-ease),
+    transform var(--crm-dur-base) var(--crm-ease),
+    border-top-color var(--crm-dur-fast) var(--crm-ease);
+}
+.kpi-card:hover {
+  border-top-color: color-mix(in srgb, var(--kpi-accent) 68%, #fff);
+}
+
+/* 按钮：悬停抬起 1px，按下回弹并轻微收一下。
+   这是「按得到」的反馈，不是装饰；禁用态、加载态不参与。 */
+.semi-button:not(.semi-button-disabled):not(.semi-button-loading) {
+  transition:
+    background-color var(--crm-dur-fast) var(--crm-ease),
+    border-color var(--crm-dur-fast) var(--crm-ease),
+    color var(--crm-dur-fast) var(--crm-ease),
+    box-shadow var(--crm-dur-base) var(--crm-ease),
+    transform var(--crm-dur-fast) var(--crm-ease);
+}
+.semi-button:not(.semi-button-disabled):not(.semi-button-loading):hover {
+  transform: translateY(-1px);
+}
+.semi-button:not(.semi-button-disabled):not(.semi-button-loading):active {
+  transform: translateY(0) scale(0.985);
+}
+
+/* 输入框 / 下拉：悬停时边框偏蓝一点，外圈一层很淡的聚光。
+   焦点态仍由 Semi 自己处理，不抢焦点样式。 */
+.semi-input-wrapper,
+.semi-select {
+  transition:
+    border-color var(--crm-dur-fast) var(--crm-ease),
+    box-shadow var(--crm-dur-base) var(--crm-ease),
+    background-color var(--crm-dur-fast) var(--crm-ease);
+}
+.semi-input-wrapper:hover:not(.semi-input-wrapper-disabled),
+.semi-select:hover:not(.semi-select-disabled) {
+  border-color: color-mix(in srgb, var(--crm-primary) 32%, var(--crm-border));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--crm-primary) 6%, transparent);
+}
+
+/* 左侧菜单：当前项的 3px 主色条从中间展开，而不是突然出现；
+   鼠标经过时图标轻微前移，文字条保持不动。 */
+.nav-link {
+  position: relative;
+}
+.nav-link::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 7px;
+  bottom: 7px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--crm-primary);
+  opacity: 0;
+  transform: scaleY(0.35);
+  transform-origin: center;
+  transition:
+    opacity var(--crm-dur-fast) var(--crm-ease),
+    transform var(--crm-dur-base) var(--crm-ease);
+}
+.nav-link.active {
+  box-shadow: none;
+}
+.nav-link.active::before {
+  opacity: 1;
+  transform: scaleY(1);
+}
+.nav-link .nav-icon {
+  transition:
+    color var(--crm-dur-fast) var(--crm-ease),
+    transform var(--crm-dur-base) var(--crm-ease);
+}
+.nav-link:hover .nav-icon {
+  transform: translateX(1px) scale(1.05);
+}
+.nav-link.active:hover .nav-icon {
+  transform: none;
+}
+
+/* 页签：悬停时轻微上浮，当前页签保持落地感。 */
+.tab-chip {
+  transition:
+    background-color var(--crm-dur-fast) var(--crm-ease),
+    color var(--crm-dur-fast) var(--crm-ease),
+    box-shadow var(--crm-dur-base) var(--crm-ease),
+    transform var(--crm-dur-fast) var(--crm-ease);
+}
+.tab-chip:not(.active):hover {
+  background: color-mix(in srgb, var(--crm-primary) 5%, #ffffff);
+  transform: translateY(-1px);
+}
+.tab-chip.active:hover {
+  transform: none;
+}
+
+/* 页内目录 / 跳转胶囊：悬停轻抬，像一颗可以按下去的小按钮。 */
+.detail-jump a:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 10px -7px rgba(47, 109, 246, 0.55);
+}
+
+/* 表格行：沿用已有的淡灰底，悬停时在首列加一条 2px 主色短线，视线更容易落行。 */
+.semi-table-tbody > .semi-table-row > .semi-table-row-cell:first-child {
+  transition:
+    background-color 150ms ease,
+    box-shadow 150ms ease;
+}
+.semi-table-tbody > .semi-table-row:hover > .semi-table-row-cell:first-child {
+  box-shadow: inset 2px 0 0 color-mix(in srgb, var(--crm-primary) 45%, transparent);
+}
+
+/* 无障碍兜底：系统的「减少动态效果」优先级最高。 */
+@media (prefers-reduced-motion: reduce) {
+  .page-container,
+  .page-header,
+  .card-block,
+  .tab-chip {
+    animation: none !important;
+  }
+  .semi-button,
+  .semi-input-wrapper,
+  .semi-select,
+  .nav-link,
+  .nav-link::before,
+  .nav-link .nav-icon,
+  .tab-chip,
+  .tab-chip:hover,
+  .semi-table-tbody > .semi-table-row > .semi-table-row-cell:first-child {
+    transition: none !important;
+  }
+  .semi-button:hover,
+  .semi-button:active,
+  .tab-chip:hover,
+  .detail-jump a:hover,
+  .nav-link:hover .nav-icon {
+    transform: none !important;
+  }
+}
+
+/* ============================================================
+   报价总额组成浮层（2026-12-02）
+   ------------------------------------------------------------
+   页头只展示一个总数；「组成」按钮把后端 summary 的四个分项摊开，
+   让报价总额从「一个数」变成「能解释的数」。
+   ============================================================ */
+.qhk-label-with-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.qhk-breakdown-trigger {
+  appearance: none;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 0 6px;
+  background: var(--crm-primary-soft);
+  color: var(--crm-primary);
+  font: inherit;
+  font-size: 10px;
+  line-height: 16px;
+  letter-spacing: 0;
+  cursor: pointer;
+  transition:
+    background-color var(--crm-dur-fast) var(--crm-ease),
+    color var(--crm-dur-fast) var(--crm-ease),
+    border-color var(--crm-dur-fast) var(--crm-ease),
+    transform var(--crm-dur-fast) var(--crm-ease);
+}
+.qhk-breakdown-trigger:hover {
+  background: var(--crm-primary);
+  border-color: var(--crm-primary);
+  color: #fff;
+  transform: translateY(-1px);
+}
+.qhk-breakdown-trigger:focus-visible {
+  outline: 2px solid var(--crm-primary);
+  outline-offset: 2px;
+}
+.quote-total-breakdown {
+  width: 252px;
+  padding: 13px 15px 12px;
+  color: var(--crm-text-2);
+  font-size: 12.5px;
+}
+.qtb-title {
+  margin-bottom: 7px;
+  color: var(--crm-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+.qtb-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 18px;
+  padding: 3px 0;
+}
+.qtb-row > span:first-child {
+  color: var(--crm-text-3);
+}
+.qtb-row > span:last-child {
+  color: var(--crm-text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.qtb-discount > span:last-child {
+  color: var(--crm-warning);
+}
+.qtb-total {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 18px;
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--crm-border);
+  color: var(--crm-text);
+  font-weight: 600;
+}
+.qtb-total > span:last-child {
+  color: var(--crm-primary);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.qtb-note {
+  margin-top: 7px;
+  color: var(--crm-text-3);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .qhk-breakdown-trigger {
+    transition: none !important;
+  }
+  .qhk-breakdown-trigger:hover {
+    transform: none !important;
   }
 }

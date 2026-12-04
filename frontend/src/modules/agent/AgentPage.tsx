@@ -1,15 +1,16 @@
+import { useAgentOlderMessages } from '../../shared/hooks/useAgentOlderMessages'
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query'
 import { Button, Card, Modal, Popconfirm, Tag, Toast, Tooltip } from '@douyinfe/semi-ui'
 
 import {
+  clearAgentSessions,
   confirmAgentAction,
   createAgentSession,
   deleteAgentSession,
   getAgentSession,
   getAgentTurnStatus,
-  getAgentOlderMessages,
   listAgentSessions,
   listAgentTools,
   rejectAgentAction,
@@ -18,14 +19,15 @@ import {
   type AgentMessageRow,
   type AgentSessionRow,
   type AgentToolCall,
-  type AgentTurnResult,
 } from '../../shared/api/agent'
 import type { TagTone } from '../../shared/types'
 import SectionCard from '../../shared/components/SectionCard'
 import MarkdownMessage from '../../shared/components/MarkdownMessage'
 import { getCustomer } from '../../shared/api/customer'
+import { refreshAgentActionQueries } from '../../shared/agent-action-refresh'
 import { newRequestKey } from '../../shared/api/requestKey'
 import { useAuthStore } from '../../shared/store/auth'
+import { useCopilotStore } from '../../shared/store/copilot'
 
 type TurnAttempt = { requestKey: string; content: string }
 
@@ -54,15 +56,16 @@ export default function AgentPage() {
   const sessionId = selectedSession?.id ?? null
   const [input, setInput] = useState('')
   const [toolsOpen, setToolsOpen] = useState(false)
+  const [clearVisible, setClearVisible] = useState(false)
+  const clearingRef = useRef(false)
   const [lastTools, setLastTools] = useState<AgentToolCall[]>([])
   const bottomRef = useRef<HTMLDivElement>(null)
 
   // 流式回复：delta 逐段进 streamText（打字机），tool_call 实时进 streamTools。
-  // busyRef 与 streaming 并存：setState 是异步的，回车连发要靠 ref 当场拦住。
+  // 控制器既挡住连续提交，也防止旧请求结束时重置新会话状态。
   const [streaming, setStreaming] = useState(false)
   const [streamText, setStreamText] = useState('')
   const [streamTools, setStreamTools] = useState<AgentToolCall[]>([])
-  const busyRef = useRef(false)
   const streamAbortRef = useRef<AbortController | null>(null)
 
   const userId = useAuthStore((state) => state.user?.id)
@@ -97,7 +100,11 @@ export default function AgentPage() {
     void queryClient.invalidateQueries({ queryKey: ['agent-session', sessionId] })
   }, [sessionId, recoveryKey, recoveryStatus, streaming, queryClient])
 
-  useEffect(() => () => streamAbortRef.current?.abort(), [])
+  useEffect(() => () => {
+    const controller = streamAbortRef.current
+    streamAbortRef.current = null
+    controller?.abort()
+  }, [])
   const routeContextType = searchParams.get('context')
   const routeContextId = Number(searchParams.get('id')) || undefined
   const [entry, setEntry] = useState({ key: location.key, type: routeContextType, id: routeContextId })
@@ -123,47 +130,8 @@ export default function AgentPage() {
     queryFn: () => getAgentSession(sessionId!),
     enabled: Boolean(sessionId),
   })
-  // 单会话默认只给最新 200 条；更早的按消息 id 游标往「上」补。
-  // 加载时保持当前阅读位置，不要把视口拉回顶部/底部。
-  const [olderMessages, setOlderMessages] = useState<AgentMessageRow[]>([])
-  const [olderHasMore, setOlderHasMore] = useState(false)
-  const [olderLoading, setOlderLoading] = useState(false)
-  const [olderError, setOlderError] = useState<string | null>(null)
-  const chatScrollRef = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    setOlderMessages([])
-    setOlderHasMore(false)
-    setOlderError(null)
-  }, [sessionId])
-  useEffect(() => {
-    if (olderMessages.length === 0 && detailQuery.data?.session.id === sessionId) {
-      setOlderHasMore(Boolean(detailQuery.data.messages_has_more))
-    }
-  }, [detailQuery.data, olderMessages.length, sessionId])
-  const loadOlderMessages = async () => {
-    if (!sessionId || olderLoading) return
-    const oldest = olderMessages[0] ?? detailQuery.data?.messages?.[0]
-    if (!oldest) return
-    const scroller = chatScrollRef.current
-    const distanceFromBottom = scroller ? scroller.scrollHeight - scroller.scrollTop : 0
-    setOlderLoading(true)
-    setOlderError(null)
-    try {
-      const page = await getAgentOlderMessages(sessionId, { before_id: oldest.id, limit: 100 })
-      setOlderMessages((current) => {
-        const known = new Set(current.map((message) => message.id))
-        return [...page.items.filter((message) => !known.has(message.id)), ...current]
-      })
-      setOlderHasMore(page.has_more)
-      requestAnimationFrame(() => requestAnimationFrame(() => {
-        if (scroller) scroller.scrollTop = scroller.scrollHeight - distanceFromBottom
-      }))
-    } catch (error) {
-      setOlderError(error instanceof Error ? error.message : '加载失败')
-    } finally {
-      setOlderLoading(false)
-    }
-  }
+  const { scrollRef: chatScrollRef, olderMessages, olderHasMore, olderLoading, olderError, loadOlderMessages } =
+    useAgentOlderMessages(userId, sessionId, detailQuery.data?.messages[0]?.id, Boolean(detailQuery.data?.messages_has_more))
   const activeSession = detailQuery.data?.session ?? selectedSession
   const contextType = activeSession ? activeSession.context_type : entry.type
   const contextId = activeSession ? activeSession.context_id : entry.id
@@ -175,7 +143,7 @@ export default function AgentPage() {
   const contextCustomerName = customerContextQuery.data?.name as string | undefined
   useEffect(() => {
     // 正在回复时继续展示原会话。忙完后再打开新入口，期间禁止向旧会话发送。
-    if (!changingEntry || busyRef.current || streaming) return
+    if (!changingEntry || streamAbortRef.current || streaming) return
     setEntry({ key: location.key, type: routeContextType, id: routeContextId })
     setSelectedSession(null)
     setInput('')
@@ -186,10 +154,30 @@ export default function AgentPage() {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [detailQuery.data?.messages.length, streamText])
 
-  const runStream = async (id: number, content: string, requestKey = newRequestKey()) => {
-    saveAttempt(id, { requestKey, content })
+  const beginStream = () => {
     const controller = new AbortController()
     streamAbortRef.current = controller
+    setStreaming(true)
+    return controller
+  }
+
+  const finishStream = (controller: AbortController) => {
+    if (streamAbortRef.current !== controller) return
+    streamAbortRef.current = null
+    setStreaming(false)
+    setStreamText('')
+    setStreamTools([])
+  }
+
+  const stopStream = () => {
+    const controller = streamAbortRef.current
+    if (!controller) return
+    finishStream(controller)
+    controller.abort()
+  }
+
+  const runStream = async (id: number, content: string, controller: AbortController, requestKey = newRequestKey()) => {
+    saveAttempt(id, { requestKey, content })
     const aborted = new Promise<void>((resolve) => controller.signal.addEventListener('abort', () => resolve(), { once: true }))
     const idleReason = '一段时间没有收到回复，正在核对这次提问的状态。'
     let idleTimer: ReturnType<typeof setTimeout> | undefined
@@ -198,14 +186,11 @@ export default function AgentPage() {
       idleTimer = setTimeout(() => controller.abort(idleReason), 120_000)
     }
     resetIdleTimer()
-    busyRef.current = true
-    setStreaming(true)
-    setStreamText('')
-    setStreamTools([])
     let textAcc = ''
-    let result: AgentTurnResult | null = null
+    let receivedError = false
     try {
-      result = await streamAgentMessage(id, content, (kind, data) => {
+      const result = await streamAgentMessage(id, content, (kind, data) => {
+        if (streamAbortRef.current !== controller || controller.signal.aborted) return
         resetIdleTimer()
         if (kind === 'delta') {
           textAcc += String(data.text ?? '')
@@ -217,23 +202,26 @@ export default function AgentPage() {
           setStreamText(textAcc)
           setStreamTools((prev) => [...prev, data as unknown as AgentToolCall])
         } else if (kind === 'error') {
+          receivedError = true
           Toast.error(String(data.message ?? '对话失败'))
         }
       }, controller.signal, requestKey)
+      if (result) saveAttempt(id, null)
+      if (streamAbortRef.current !== controller) return
       if (result) {
-        saveAttempt(id, null)
         setLastTools(result.tool_calls)
         // 中间轮次的话不在最终回复里：气泡以权威回复收口，
         // 随后 invalidate 拉回服务端消息，两者内容一致
         if (!textAcc.endsWith(result.reply)) setStreamText(result.reply)
-      } else {
+      } else if (!receivedError) {
         Toast.error('连接中断，正在核对这次提问的状态')
       }
     } catch (error) {
-      if (controller.signal.reason === idleReason) Toast.warning(idleReason)
-      else if (!controller.signal.aborted) Toast.error((error as Error).message)
+      if (streamAbortRef.current === controller && !receivedError) {
+        if (controller.signal.reason === idleReason) Toast.warning(idleReason)
+        else if (!controller.signal.aborted) Toast.error((error as Error).message)
+      }
     } finally {
-      clearTimeout(idleTimer)
       // 拉到服务端消息后再撤掉流式气泡，避免"气泡还在、正式消息也来了"的重影
       const refreshHistory = Promise.all([
         queryClient.invalidateQueries({ queryKey: ['agent-session', id] }),
@@ -241,40 +229,38 @@ export default function AgentPage() {
       ])
       // 网络卡住时也需要能继续输入，停止不等历史查询返回。
       if (!controller.signal.aborted) await Promise.race([refreshHistory, aborted])
-      streamAbortRef.current = null
-      busyRef.current = false
+      clearTimeout(idleTimer)
       void queryClient.invalidateQueries({ queryKey: ['agent-turn', id, requestKey] })
-      setStreaming(false)
-      setStreamText('')
-      setStreamTools([])
+      finishStream(controller)
     }
   }
 
-  const handleSend = (text: string) => {
+  const handleSend = async (text: string) => {
     const content = text.trim()
-    if (!content || busyRef.current || changingEntry || attempt) return
+    if (!content || streamAbortRef.current || clearingRef.current || changingEntry || attempt) return
     setInput('')
-    if (!sessionId) {
-      busyRef.current = true
-      setStreaming(true)
-      createAgentSession({
+    const controller = beginStream()
+    if (sessionId) {
+      await runStream(sessionId, content, controller)
+      return
+    }
+    try {
+      const created = await createAgentSession({
         title: content.slice(0, 20),
         context_type: contextType ?? undefined,
         context_id: contextId ?? undefined,
-      })
-        .then(async (created) => {
-          setSelectedSession({ id: created.id, context_type: contextType, context_id: contextId })
-          await runStream(created.id, content)
-        })
-        .catch((error: Error) => {
-          busyRef.current = false
-          setStreaming(false)
-          setInput(content)
-          Toast.error(error.message)
-        })
-      return
+      }, controller.signal)
+      if (streamAbortRef.current !== controller) return
+      setSelectedSession({ id: created.id, context_type: contextType, context_id: contextId })
+      await runStream(created.id, content, controller)
+    } catch (error) {
+      if (streamAbortRef.current !== controller) return
+      finishStream(controller)
+      setInput(content)
+      Toast.error((error as Error).message)
+    } finally {
+      void queryClient.invalidateQueries({ queryKey: ['agent-sessions'] })
     }
-    void runStream(sessionId, content)
   }
 
   const confirmMutation = useMutation({
@@ -282,14 +268,7 @@ export default function AgentPage() {
     onSuccess: ({ action }) => {
       Toast.success('动作已执行')
       void queryClient.invalidateQueries({ queryKey: ['agent-session', sessionId] })
-      void queryClient.invalidateQueries({ queryKey: ['customers'] })
-      void queryClient.invalidateQueries({ queryKey: ['tasks'] })
-      void queryClient.invalidateQueries({ queryKey: ['followups'] })
-      if (['create_quote_draft', 'create_quote_version'].includes(action?.tool_name)) {
-        const keys = ['quotes', 'quote-versions', 'quote-version', 'quote-version-comparison',
-          'customer-quotes', 'opportunity-quote-count', 'opportunity', 'opportunities', 'timeline']
-        for (const key of keys) void queryClient.invalidateQueries({ queryKey: [key] })
-      }
+      refreshAgentActionQueries(queryClient, action?.tool_name)
     },
     onError: (error: Error) => Toast.error(error.message),
   })
@@ -303,22 +282,66 @@ export default function AgentPage() {
     onError: (error: Error) => Toast.error(error.message),
   })
 
+  const forgetSessions = (ids: number[]) => {
+    const deleted = new Set(ids)
+    useCopilotStore.getState().discardSessions(ids)
+    try {
+      const prefix = `crm-copilot-turn:${userId}:`
+      for (const id of ids) sessionStorage.removeItem(attemptKey(id))
+      for (const key of Object.keys(sessionStorage)) {
+        if (!key.startsWith(prefix)) continue
+        try {
+          const turn = JSON.parse(sessionStorage.getItem(key) ?? 'null')
+          if (deleted.has(turn?.sessionId)) sessionStorage.removeItem(key)
+        } catch {
+          sessionStorage.removeItem(key)
+        }
+      }
+    } catch {
+      // Storage may be unavailable; in-memory session access is already cleared.
+    }
+    setAttempts((current) => {
+      const remaining = { ...current }
+      for (const id of ids) remaining[attemptKey(id)] = null
+      return remaining
+    })
+    if (sessionId && deleted.has(sessionId)) {
+      setSelectedSession(null)
+      setInput('')
+      setLastTools([])
+    }
+    queryClient.setQueryData<InfiniteData<AgentSessionRow[]>>(
+      ['agent-sessions'],
+      (previous) => previous && { ...previous, pages: previous.pages.map((page) => page.filter((item) => !deleted.has(item.id))) },
+    )
+    queryClient.removeQueries({
+      predicate: ({ queryKey }) =>
+        (queryKey[0] === 'agent-session' || queryKey[0] === 'agent-turn') && deleted.has(Number(queryKey[1])),
+    })
+    void queryClient.invalidateQueries({ queryKey: ['agent-sessions'] })
+  }
+
   const deleteMutation = useMutation({
     mutationFn: (id: number) => {
-      if (id === sessionId && busyRef.current) throw new Error('等这轮回复结束后再删除会话')
+      if (id === sessionId && streamAbortRef.current) throw new Error('等这轮回复结束后再删除会话')
       return deleteAgentSession(id)
     },
-    onSuccess: (_data, deletedId) => {
-      saveAttempt(deletedId, null)
-      if (sessionId === deletedId) {
-        setSelectedSession(null)
-        setInput('')
-        setLastTools([])
-      }
-      queryClient.removeQueries({ queryKey: ['agent-session', deletedId] })
-      void queryClient.invalidateQueries({ queryKey: ['agent-sessions'] })
+    onSuccess: (_data, deletedId) => forgetSessions([deletedId]),
+    onError: (error: Error) => Toast.error(error.message),
+  })
+
+  const clearMutation = useMutation({
+    mutationFn: clearAgentSessions,
+    onSuccess: ({ deleted_ids }) => {
+      forgetSessions(deleted_ids)
+      setSelectedSession(null)
+      setInput('')
+      setLastTools([])
+      setClearVisible(false)
+      Toast.success('会话已清空')
     },
     onError: (error: Error) => Toast.error(error.message),
+    onSettled: () => { clearingRef.current = false },
   })
 
   const messages = (() => {
@@ -402,28 +425,58 @@ export default function AgentPage() {
             换成浅色描边按钮：位置不变、还能点，但不再当色块用。 */}
         {/* 通栏按钮在这栏里像一根长条，跟下面的会话列表分不出主次 ——
             收成靠左的小按钮，位置不变、一眼能点。 */}
-        <Button
-          size="small"
-          theme="outline"
-          type="primary"
-          style={{ marginBottom: 12, flexShrink: 0, alignSelf: 'flex-start' }}
-          disabled={streaming || changingEntry || Boolean(attempt)}
-          onClick={() => {
-            if (busyRef.current) return
-            setSelectedSession(null)
-            setInput('')
-            setLastTools([])
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginBottom: 12 }}>
+          <Button
+            size="small"
+            theme="outline"
+            type="primary"
+            disabled={clearMutation.isPending}
+            onClick={() => {
+              if (clearingRef.current) return
+              stopStream()
+              setSelectedSession(null)
+              setInput('')
+              setLastTools([])
+            }}
+          >
+            新对话
+          </Button>
+          {sessions.length > 0 && (
+            <Button
+              size="small" theme="borderless" type="tertiary"
+              disabled={streaming || clearMutation.isPending || deleteMutation.isPending}
+              onClick={() => setClearVisible(true)}
+            >
+              清空会话
+            </Button>
+          )}
+        </div>
+        <Modal
+          title="清空所有 AI 会话？"
+          visible={clearVisible}
+          okText="确认清空"
+          okButtonProps={{ type: 'danger' }}
+          confirmLoading={clearMutation.isPending}
+          closable={!clearMutation.isPending}
+          maskClosable={false}
+          cancelButtonProps={{ disabled: clearMutation.isPending }}
+          onCancel={() => { if (!clearingRef.current) setClearVisible(false) }}
+          onOk={() => {
+            if (streamAbortRef.current || clearingRef.current) return
+            clearingRef.current = true
+            clearMutation.mutate()
           }}
         >
-          新对话
-        </Button>
+          将删除你账号下的全部 AI 会话、消息和待确认操作，包括尚未加载的会话。已执行的业务操作照常保留。清空后无法恢复。
+        </Modal>
         {/* 会话列表自己滚，把卡片中间那块空间占住；列表短的时候也不至于空一片。 */}
         <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', marginBottom: 4 }}>
         {(sessions ?? []).map((item) => (
           <div
             key={item.id}
             onClick={() => {
-              if (busyRef.current || changingEntry) {
+              if (clearingRef.current) return
+              if (streamAbortRef.current || changingEntry) {
                 Toast.warning('正在回复中，等这轮结束再切换会话')
                 return
               }
@@ -688,7 +741,9 @@ export default function AgentPage() {
               {recovery.isError && <Button size="small" onClick={() => void recovery.refetch()}>重新查询</Button>}
               {!recovery.isError && recoveryStatus === 'not_received' && (
                 <Button size="small" onClick={() => {
-                  if (!busyRef.current) void runStream(sessionId, attempt.content, attempt.requestKey)
+                  if (!streamAbortRef.current && !clearingRef.current && !changingEntry) {
+                    void runStream(sessionId, attempt.content, beginStream(), attempt.requestKey)
+                  }
                 }}>重试本次提问</Button>
               )}
               {!recovery.isError && (recoveryStatus === 'done' || recoveryStatus === 'interrupted') && (
@@ -727,22 +782,21 @@ export default function AgentPage() {
           />
           {/* 发送是这一页唯一的主操作，实心蓝；原来用描边蓝（theme="outline"），
               未填内容时几乎看不见按钮在哪（2026-11-21 巡检） */}
-          {streaming && streamAbortRef.current ? (
+          {streaming ? (
             <Button
               className="agent-send"
               theme="outline"
               onClick={() => {
-                streamAbortRef.current?.abort()
-                Toast.info('已停止生成，已收到的内容可能稍后出现在历史里')
+                stopStream()
+                Toast.info('已停止等待，已保存的内容可以在原会话查看')
               }}
             >停止生成</Button>
           ) : <Button type="primary"
             className="agent-send"
-            loading={streaming}
-            disabled={!input.trim() || changingEntry || Boolean(attempt)}
+            disabled={!input.trim() || changingEntry || Boolean(attempt) || clearMutation.isPending}
             onClick={() => handleSend(input)}
           >
-            {streaming ? '回复中…' : '发送'}
+            发送
           </Button>}
           </div>
           {/* 说清楚它到底在干什么：这页最容易被误解成「能随便聊的客服机器人」。 */}

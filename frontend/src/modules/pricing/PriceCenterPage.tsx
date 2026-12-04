@@ -1,3 +1,4 @@
+import { customerLevelLabel, customerRuleLevelLabel, withCurrentCustomerLevel } from '../../shared/customer-level'
 import { skuLabel } from '../../shared/sku-label'
 import { formatBeijingTime } from '../../shared/beijing-time'
 import { useState } from 'react'
@@ -517,13 +518,7 @@ function historySummary(row: PricingHistoryRow): string {
   return fallback ? `重算：${fallback}` : '无字段变化'
 }
 
-/**
- * 价格中心的金额展示：空值给 `-`，有值统一两位小数。
- * 原来直接 `¥${value}`，于是同一页能看到 `¥90`、`¥0.9`、`¥3.5`
- * —— 单价这种要跟客户对账的数字不该省小数位（2026-11-17 视觉审视 V-05 / 5.2）。
- */
-const money = (value?: number | null) =>
-  value === null || value === undefined ? '-' : formatMoney(toTwoDecimals(value), 'CNY')
+const formatCost = (value?: number | null) => formatUnitPrice(value, 'CNY')
 
 /**
  * 价格规则 / 客户特殊价弹窗的**空表单**（模块级常量）。
@@ -738,6 +733,17 @@ export default function PriceCenterPage() {
     void queryClient.invalidateQueries({ queryKey: ['customer-price-rules'] })
     void queryClient.invalidateQueries({ queryKey: ['price-permissions'] })
     void queryClient.invalidateQueries({ queryKey: ['logistics-rates'] })
+  }
+
+  const applyPriceChange = async (request: Promise<unknown>, success: string) => {
+    try {
+      await request
+      Toast.success(success)
+    } catch (error) {
+      Toast.error(error instanceof Error ? error.message : '操作未完成，请重试。')
+    } finally {
+      refreshAll()
+    }
   }
 
   const costMutation = useMutation({
@@ -1125,7 +1131,7 @@ export default function PriceCenterPage() {
                   onSearch={setLookupCustomerKeyword}
                   optionList={optionsWithCodeOnDuplicate(
                     customersQuery.data?.items ?? [],
-                    (item) => `${item.name}${item.level ? `（${item.level} 级）` : ''}`,
+                    (item) => `${item.name}${item.level ? `（${customerLevelLabel(item.level)}）` : ''}`,
                     (item) => item.id,
                   )}
                   filter={optionMatcher}
@@ -1153,7 +1159,6 @@ export default function PriceCenterPage() {
                   theme="outline"
                   loading={lookupMutation.isPending}
                   disabled={!lookupReady}
-                  hintBelow
                   blockedReasons={[lookupIssue]}
                   onClick={() => {
                     if (lookupCustomerId && lookupSkuId && lookupQuantity !== null) {
@@ -1285,14 +1290,14 @@ export default function PriceCenterPage() {
                         <div style={{ flexShrink: 0 }}><Tag color="blue">{lookupResult.source_label}</Tag></div>
                         <span style={{ color: 'var(--crm-text-3)' }}>
                           {lookupResult.customer.name}
-                          {lookupResult.customer.level ? `（${lookupResult.customer.level} 级）` : ''} ·{' '}
+                          {lookupResult.customer.level ? `（${customerLevelLabel(lookupResult.customer.level)}）` : ''} ·{' '}
                           {lookupResult.sku.sku_code} · 有效期{' '}
                           {lookupResult.effective_from ?? '即日'} ~ {lookupResult.effective_to ?? '长期'}
                         </span>
                       </div>
                       {lookupResult.source === 'general' && lookupResult.fallback_note && lookupResult.customer.level && (
                         <div style={{ color: 'var(--crm-text-2)', fontSize: 13 }}>
-                          当前数量没有适用的 {lookupResult.customer.level} 级专用价，本次按通用指导价报价。
+                          当前数量没有适用的 {customerRuleLevelLabel(lookupResult.customer.level)}专用价，本次按通用指导价报价。
                         </div>
                       )}
                       {lookupResult.can_see_cost && (
@@ -1454,16 +1459,16 @@ export default function PriceCenterPage() {
               <Table<CostRecord>
                 columns={[
                   { title: '生效日期', dataIndex: 'effective_from', width: 130 },
-                  { title: '采购', dataIndex: 'purchase_cost', width: 100, className: 'cell-money', render: money },
-                  { title: '生产', dataIndex: 'production_cost', width: 100, className: 'cell-money', render: money },
-                  { title: '包装', dataIndex: 'package_cost', width: 100, className: 'cell-money', render: money },
-                  { title: '加工', dataIndex: 'processing_cost', width: 100, className: 'cell-money', render: money },
+                  { title: '采购', dataIndex: 'purchase_cost', width: 100, className: 'cell-money', render: formatCost },
+                  { title: '生产', dataIndex: 'production_cost', width: 100, className: 'cell-money', render: formatCost },
+                  { title: '包装', dataIndex: 'package_cost', width: 100, className: 'cell-money', render: formatCost },
+                  { title: '加工', dataIndex: 'processing_cost', width: 100, className: 'cell-money', render: formatCost },
                   {
                     title: '合计成本',
                     dataIndex: 'total_cost',
                     width: 120,
                     className: 'cell-money',
-                    render: (value: number) => <span style={{ fontWeight: 600 }}>{money(value)}</span>,
+                    render: (value: number) => <span style={{ fontWeight: 600 }}>{formatCost(value)}</span>,
                   },
                   {
                     // 「人工停用」和「自然到期」必须分得开（第十一批 11.5）：
@@ -1569,7 +1574,7 @@ export default function PriceCenterPage() {
                     title: '客户等级',
                     dataIndex: 'customer_level',
                     width: 100,
-                    render: (v: string | null) => v ?? '全部',
+                    render: (v: string | null) => v ? customerRuleLevelLabel(v) : '全部',
                   },
                   {
                     title: '数量区间',
@@ -1622,7 +1627,7 @@ export default function PriceCenterPage() {
                           {record.status === 'active' ? (
                             <Popconfirm
                               title="停用这条价格规则？"
-                              onConfirm={() => disablePriceRule(record.id).then(refreshAll)}
+                              onConfirm={() => applyPriceChange(disablePriceRule(record.id), '价格规则已停用')}
                             >
                               <button type="button" className="crm-text-action" style={{ color: 'var(--crm-error)' }}>停用</button>
                             </Popconfirm>
@@ -1635,7 +1640,7 @@ export default function PriceCenterPage() {
                               title="恢复启用这条价格规则？"
                               content="恢复后它会重新参与取价；若与现有启用规则的数量区间重叠，后端会拒绝并保持停用。"
                               onConfirm={() =>
-                                restorePriceRule(record.id).then(refreshAll)
+                                applyPriceChange(restorePriceRule(record.id), '价格规则已恢复启用')
                               }
                             >
                               <button type="button" className="crm-text-action">恢复启用</button>
@@ -1764,7 +1769,7 @@ export default function PriceCenterPage() {
                           <button type="button" className="crm-text-action" onClick={() => openCustomerPriceModal(record)}>编辑</button>
                           <Popconfirm
                             title="删除这条客户特殊价？"
-                            onConfirm={() => deleteCustomerPriceRule(record.id).then(refreshAll)}
+                            onConfirm={() => applyPriceChange(deleteCustomerPriceRule(record.id), '客户特殊价已删除')}
                           >
                             <button type="button" className="crm-text-action" style={{ color: 'var(--crm-error)' }}>删除</button>
                           </Popconfirm>
@@ -2170,7 +2175,7 @@ export default function PriceCenterPage() {
               <Select
                 value={ruleForm.customer_level || undefined}
                 onChange={(value) => setRuleForm({ ...ruleForm, customer_level: (value as string) ?? '' })}
-                optionList={(customerLevelsQuery.data ?? []).map((item) => ({ value: item.code, label: item.label }))}
+                optionList={withCurrentCustomerLevel(customerLevelsQuery.data, ruleForm.customer_level)}
                 showClear
                 style={{ width: '100%' }}
               />

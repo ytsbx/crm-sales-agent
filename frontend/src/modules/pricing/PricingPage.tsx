@@ -1,3 +1,4 @@
+import { customerLevelLabel } from '../../shared/customer-level'
 import { skuLabel } from '../../shared/sku-label'
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -122,14 +123,16 @@ export function PricingTool({ embedded = false }: { embedded?: boolean }) {
   const aiMutation = useMutation({
     mutationFn: (_inputKey: string) => agentPricingAnalysis({
       sku_id: payload.sku_id!,
-      // The AI endpoint uses an integer quantity, while main pricing accepts decimals.
-      quantity: Number(payload.quantity),
+      quantity: payload.quantity,
       customer_id: customerId,
+      quoted_price: payload.quoted_price ?? undefined,
+      logistics_cost: payload.logistics_cost ?? undefined,
+      target_margin: payload.target_margin ?? undefined,
+      target_profit_amount: payload.target_profit_amount ?? undefined,
     }),
     onError: (error: Error) => Toast.error(error.message),
   })
   const aiEnvelope = aiMutation.variables === inputKey ? aiMutation.data ?? null : null
-  const aiQuantityValid = Number.isSafeInteger(Number(quantity))
 
   const result = canCalculate ? resultQuery.data : undefined
   // 核价页显示的都是**单价**（成本/标准价/建议价/最低价），一律保真：
@@ -165,7 +168,7 @@ export function PricingTool({ embedded = false }: { embedded?: boolean }) {
               value={customerId}
               list={listCustomers}
               lookup={getCustomer}
-              labelOf={(item) => `${item.name}（${item.level ?? '-'} 级）`}
+              labelOf={(item) => `${item.name}（${customerLevelLabel(item.level)}）`}
               onChange={(item) => setCustomerId(item?.id)}
             />
           </div>
@@ -331,7 +334,7 @@ export function PricingTool({ embedded = false }: { embedded?: boolean }) {
           title="AI 核价解读"
           extra={
             <Button
-              disabled={!aiQuantityValid}
+              disabled={!canCalculate}
               loading={aiMutation.isPending}
               onClick={() => aiMutation.mutate(inputKey)}
             >
@@ -341,7 +344,7 @@ export function PricingTool({ embedded = false }: { embedded?: boolean }) {
         >
           <AgentInsight
             envelope={aiEnvelope}
-            empty={aiQuantityValid ? "查看建议价和审批要求的解读。" : "填写整数数量后可使用 AI 解读。"}
+            empty="填写商品、数量后可解读建议价。填写拟报价时，将解读这笔报价的审批要求。"
           />
         </SectionCard>
       )}

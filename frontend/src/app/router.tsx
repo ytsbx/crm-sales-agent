@@ -18,6 +18,7 @@ import { loginUrl } from '../shared/safe-url'
 // 注意：同一个页面组件被多条路由复用（例：`OrderListPage` 同时服务
 // `/orders` 与 `/receivables`），`lazyPage` 对同一个 loader 只会取一次块。
 // ---------------------------------------------------------------------------
+const CustomerSurveyPage = lazyPage(() => import('../modules/satisfaction/CustomerSurveyPage'))
 const LoginPage = lazyPage(() => import('../modules/auth/LoginPage'))
 const WorkbenchPage = lazyPage(() => import('../modules/workbench/WorkbenchPage'))
 const CustomerListPage = lazyPage(() => import('../modules/customer/CustomerListPage'))
@@ -61,6 +62,7 @@ function RequireAuth({ children }: { children: ReactNode }) {
 }
 
 export const router = createBrowserRouter([
+  { path: '/customer-survey/:token', element: <CustomerSurveyPage /> },
   { path: '/login', element: <LoginPage /> },
   {
     path: '/',

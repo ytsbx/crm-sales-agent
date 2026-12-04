@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, Link } from 'react-router-dom'
-import { Checkbox, Input, Modal, TextArea, Toast } from '@douyinfe/semi-ui'
+import { Button, Checkbox, Input, Modal, TextArea, Toast } from '@douyinfe/semi-ui'
 import { createOrderDraft, getOrderDraftSource } from '../../shared/api/order'
 import { createSampleFromSource, getSampleSource, type SampleSourceRef } from '../../shared/api/sample'
 import { formatQuantityText } from '../../shared/number-input'
-import { newRequestKey } from '../../shared/api/requestKey'
-import BlockedHint, { useBlockedNotify } from '../../shared/components/BlockedHint'
+import { hasPendingCreate } from '../../shared/api/create-with-retry'
+import GuardedButton from '../../shared/components/GuardedButton'
 import UserSearchSelect from '../../shared/components/UserSearchSelect'
 
 type Draft = { selected: boolean; quantity: string; specification: string; remark: string; unit_price: string | null }
@@ -34,8 +34,10 @@ export default function SampleFromSourceModal({ source, onClose, mode = 'sample'
   const client = useQueryClient()
   const [drafts, setDrafts] = useState<Record<number, Draft>>({})
   const [ownerId, setOwnerId] = useState<number | undefined>(undefined)
-  // 初始化时生成一次；重试时仍在事件处理器里换新键，避免渲染阶段读写 ref。
-  const requestKey = useRef(newRequestKey())
+  const sourceScope = source.quote_version_id === undefined
+    ? 'inquiry:' + source.inquiry_id : 'quote:' + source.quote_version_id
+  const attemptUrl = mode === 'order' ? '/order-drafts' : '/samples/from-source'
+  const hasPendingAttempt = () => hasPendingCreate(attemptUrl, sourceScope)
   const sending = useRef(false)
   const query = useQuery({ queryKey: ['source-preview', mode, source], queryFn: () => mode === 'order' ? getOrderDraftSource(source) : getSampleSource(source), retry: false, refetchOnWindowFocus: false })
   useEffect(() => {
@@ -44,7 +46,10 @@ export default function SampleFromSourceModal({ source, onClose, mode = 'sample'
     }])))
   }, [query.data, mode])
   const mutation = useMutation<{ id: number }, Error, void>({
-    mutationFn: () => (mode === 'order' ? createOrderDraft : createSampleFromSource)({ ...source, owner_id: ownerId, ...(mode === 'sample' ? { use_dingtalk: true } : {}), request_key: requestKey.current,
+    mutationFn: () => (mode === 'order' ? createOrderDraft : createSampleFromSource)(hasPendingAttempt() ? null : {
+      ...source,
+      owner_id: ownerId,
+      ...(mode === 'sample' ? { use_dingtalk: true } : {}),
       items: (query.data?.items ?? []).filter(row => drafts[row.source_item_id]?.selected).map(row => {
         const draft = drafts[row.source_item_id]
         return { source_item_id: row.source_item_id, quantity: draft.quantity,
@@ -53,7 +58,7 @@ export default function SampleFromSourceModal({ source, onClose, mode = 'sample'
           ...(draft.remark !== (row.remark ?? '') ? { remark: draft.remark } : {}),
         }
       }),
-    }),
+    }, sourceScope),
     onSuccess: row => {
       void client.invalidateQueries({ queryKey: [mode === 'order' ? 'order-drafts' : 'samples'] })
       void client.invalidateQueries({ queryKey: ['opportunity-records'] })
@@ -63,9 +68,9 @@ export default function SampleFromSourceModal({ source, onClose, mode = 'sample'
     onError: error => Toast.error((error as Error).message),
     onSettled: () => { sending.current = false },
   })
+  const recovering = hasPendingAttempt()
   function change(id: number, patch: Partial<Draft>) {
-    if (sending.current) return
-    requestKey.current = newRequestKey()
+    if (sending.current || hasPendingAttempt()) return
     setDrafts(old => ({ ...old, [id]: { ...old[id], ...patch } }))
   }
   const rows = query.data?.items ?? []
@@ -91,54 +96,39 @@ export default function SampleFromSourceModal({ source, onClose, mode = 'sample'
     : '请回到询价/报价补上明细，或换一个有明细的历史版本，再回来申请打样。'
   const selectShort = '至少要勾选一行明细；现在一行都没勾。'
   const quantityShort = `有 ${quantityMissing.length} 行没有填${quantityFieldText}（数量必须大于 0）；来源没记原采购数量的行需要你手动填。`
-  /**
-   * 按钮为什么不能点 —— 这是**唯一判据**，同时供三处使用：
-   * ① 按钮的 `disabled`；② 点说明时弹出的提示条（`notifyBlocked`）；③ 页脚那段常驻说明。
-   *
-   * ⚠️ 数据还在路上时（`query.data` 为空）**不算原因**：那时 `rows` 是空数组，
-   * 照算会得出「至少要勾选一行明细」—— 那是一句假话（明细还没读出来而已），
-   * 实测第一版就闪了这么一句出去。没数据时界面只说「读取来源资料中…」。
-   */
   const blockedReasons = query.data
     ? [
         ...(rows.length === 0 ? [noRowsShort] : []),
-        ...(selected.length === 0 ? [selectShort] : []),
+        ...(rows.length > 0 && selected.length === 0 ? [selectShort] : []),
         ...(quantityMissing.length > 0 ? [quantityShort] : []),
       ]
     : []
-  /**
-   * 页脚那段常驻说明要列哪几句。
-   *
-   * 只有一种情况要减一句：**一条明细都没有**时，正文里那段已经把「为什么 + 怎么办」
-   * 写全了（点名去报价详情补明细），页脚不必把同一句话再说一遍；顺带也去掉
-   * 「至少要勾选一行明细」—— 一行都没有，用户根本勾不到东西，那句话是死胡同。
-   *
-   * ⚠️ 这里减哪几句必须按**状态**判断，**不能**按「文案等于哪一句」去过滤 ——
-   * 第一版就是那么写的（`blockedReasons.filter(text => text !== noRowsShort)`），
-   * 实测翻车：过滤按**字符串值**匹配，一句没对上就悄悄不过滤，页脚于是对着一份
-   * **一条明细都没有**的来源说「至少要勾选一行明细；现在一行都没勾」，而用户根本
-   * 勾不到任何东西（浏览器实测见 `修复证据-2026-10-12-第四轮/`：那次 `data-debug`
-   * 打出 `rows=0;selected=0;footer=1`，就是这么抓出来的）。
-   * **文案是给人看的，不能当判据用 —— 判据只能是状态。**
-   */
-  const bannerReasons = rows.length === 0 ? [noRowsShort, selectShort] : []
-  const footerReasons = blockedReasons.filter(text => !bannerReasons.includes(text))
-  // ① 看得见（页脚正上方常驻灰字）+ ② 点得动（点那段说明就弹一句同样的原因），
-  // 见 BlockedHint。这里**没有**给确认键加 pointerEvents 之类的花招：弹窗的
-  // footer 在 portal 里，外面包一层收不到点击，硬做要改 footer 结构（风险大、收益小），
-  // 而「点那段说明有反应」已经实打实成立（浏览器实测见证据目录）。
-  const notifyBlocked = useBlockedNotify(blockedReasons, actionText)
-  const okBlocked = !query.data || blockedReasons.length > 0
-  return <Modal visible title={mode === 'order' ? '准备订单' : '从来源申请打样'} width={680} confirmLoading={mutation.isPending}
-    okText={actionText}
-    okButtonProps={{ disabled: okBlocked }}
-    cancelButtonProps={{ disabled: mutation.isPending }} maskClosable={!mutation.isPending}
-    onCancel={() => { if (!sending.current) onClose() }} onOk={() => {
-      if (!sending.current && blockedReasons.length === 0 && query.data) { sending.current = true; mutation.mutate() }
-    }}>
-    {query.isPending && <p>读取来源资料中…</p>}
-    {query.error && <p role="alert">{query.error.message}</p>}
-    {query.data && <>
+  const okBlocked = !recovering && (!query.data || blockedReasons.length > 0)
+  const close = () => { if (!sending.current) onClose() }
+  return <Modal visible title={mode === 'order' ? '准备订单' : '从来源申请打样'} width={680}
+    maskClosable={!mutation.isPending}
+    onCancel={close}
+    footer={
+      <div className="workflow-modal-actions">
+        <Button disabled={mutation.isPending} onClick={close}>取消</Button>
+        <GuardedButton type="primary" theme="solid" loading={mutation.isPending}
+          disabled={okBlocked} blockedReasons={query.isPending ? ['正在读取来源资料'] : query.error ? [query.error.message] : blockedReasons}
+          onClick={() => {
+            if (sending.current || (!hasPendingAttempt() && (!query.data || blockedReasons.length > 0))) return
+            sending.current = true
+            mutation.mutate()
+          }}
+        >{recovering ? '核对上一次提交' : actionText}</GuardedButton>
+      </div>
+    }>
+    {recovering && (
+      <p role="status" className="blocked-hint">
+        上一次提交的结果还未确认。核对时会用原来的内容找回已保存的记录，打开后可继续修改。
+      </p>
+    )}
+    {!recovering && query.isPending && <p>读取来源资料中…</p>}
+    {!recovering && query.error && <p role="alert">{query.error.message}</p>}
+    {!recovering && query.data && <>
       <p>来源：{query.data.source.no} V{query.data.source.version}{query.data.source.is_historical ? '（历史版本）' : ''} · 客户：{query.data.customer_name}</p>
       <p>{mode === 'order' ? '保存后可继续核对订单资料。客户确认报价后，再转为正式订单。' : '原采购数量保留不变；本次样品数量默认 1 件，可单独修改。草稿与历史版本均可使用。'}</p>
       <div style={{ marginBottom: 8 }}>
@@ -152,12 +142,7 @@ export default function SampleFromSourceModal({ source, onClose, mode = 'sample'
           style={{ width: '100%' }}
         />
       </div>
-      {/* 一条明细都没有是**确认按钮灰着的头号原因**（主人截图那一屏就是它），
-          所以正文里就把「为什么 + 怎么办」说全，不留到页脚去猜。
-          这段文字同时也是「点得动」的落点：确认键是灰的（原生 disabled 不派发点击），
-          用户会去点这段说明 —— 点它就弹一句同样的原因（`notifyBlocked`），
-          而不是石沉大海。 */}
-      {rows.length === 0 && <div className="blocked-hint" role="alert" onClick={notifyBlocked} style={{ cursor: 'pointer' }}>
+      {rows.length === 0 && <div className="blocked-hint" role="alert">
         <div className="blocked-hint-lead">这份来源里没有可{mode === 'order' ? '下单' : '打样'}的明细</div>
         <div>{noRowsDetail}</div>
         {sourceLink && (
@@ -200,13 +185,6 @@ export default function SampleFromSourceModal({ source, onClose, mode = 'sample'
           <p>本次备注</p><TextArea rows={2} value={draft.remark} disabled={mutation.isPending || !draft.selected} onChange={v => change(row.source_item_id, { remark: v })} />
         </div>
       })}
-      {/* 页脚正上方：确认按钮灰着的时候，原因必须在同一屏里看得见。
-          不传 loading —— 上面那行「读取来源资料中…」已经在说同一件事了。
-          这段文字本身也是「点得动」的落点：灰按钮不吃点击，用户自然会点在
-          它旁边这行字上（点了由 notifyBlocked 弹一句同样的原因）。 */}
-      {footerReasons.length > 0 && <div className="blocked-hint-click" style={{ display: 'block' }} onClick={notifyBlocked}>
-        <BlockedHint reasons={footerReasons} action={actionText} style={{ marginTop: 16 }} />
-      </div>}
     </>}
   </Modal>
 }

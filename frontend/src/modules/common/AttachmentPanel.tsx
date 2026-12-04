@@ -283,11 +283,18 @@ export default function AttachmentPanel({
           </div>
         )}
       </div>
+      {query.isError && (
+        <div role="alert">
+          附件加载失败。
+          <Button size="small" theme="borderless" loading={query.isFetching}
+            onClick={() => void query.refetch()}>重试</Button>
+        </div>
+      )}
       {/* 一个附件都没有的时候不要再画"表头 + 一行『还没有附件』"：
           六列空表头配一行灰字，像一张没加载完的表（报价、产品、客户、订单
           四处都共用这个组件，四张页面底部都挂着这么一条空壳）。
           改成一块虚线空框，说的是"这里就是放附件的地方，点右上角传"。 */}
-      {visibleFiles.length === 0 && !query.isLoading ? (
+      {query.isError && visibleFiles.length === 0 ? null : visibleFiles.length === 0 && !query.isLoading ? (
         <div
           style={{
             border: '1px dashed var(--crm-outline)',

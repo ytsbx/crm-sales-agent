@@ -50,7 +50,18 @@ async function consumeOaTicket() {
   }
 }
 
-void consumeOaTicket().finally(() => {
+const publicSurvey = window.location.pathname.startsWith('/customer-survey/')
+if (publicSurvey) {
+  const policy = document.createElement('meta')
+  policy.name = 'referrer'
+  policy.content = 'no-referrer'
+  document.head.append(policy)
+} else {
+  document.title = '天初CRM · 企业协同工作平台'
+  document.querySelector<HTMLLinkElement>('link[rel="icon"]')?.setAttribute('href', '/tianchu-logo.svg?v=tc1')
+}
+
+void (publicSurvey ? Promise.resolve() : consumeOaTicket()).finally(() => {
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <QueryClientProvider client={queryClient}>

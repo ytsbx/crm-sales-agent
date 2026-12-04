@@ -30,7 +30,7 @@ export interface DashboardSummary extends WithCurrencyWarnings {
   month_sales_and_freight?: {
     net_goods: string | null
     goods_refunded: string
-    collected_freight?: string | null
+    collected_freight: string | null
     customer_freight: string | null
     company_freight: string | null
     unrecorded_shipments: number
@@ -250,9 +250,11 @@ export interface AuditLogRow {
   created_at: string
 }
 
-export type FreightDetailKind =
-  | 'order_customer' | 'order_company' | 'order_unrecorded'
+export type FreightReportKind =
+  | 'order_collected' | 'order_customer' | 'order_company' | 'order_unrecorded'
   | 'sample_customer' | 'sample_company' | 'sample_unknown'
+
+export type FreightDetailKind = FreightReportKind | 'goods_net' | 'goods_refunded'
 
 export interface DashboardFreightRow {
   date: string
@@ -260,11 +262,19 @@ export interface DashboardFreightRow {
   currency: string
   document: string | null
   part: string | number | null
+  /** 货款明细专用：订单货款 / 整单优惠 / 货款退款。运费明细不返回。 */
+  category?: string | null
   href: string | null
 }
 
 export function getDashboardFreightDetails(kind: FreightDetailKind, page: number) {
   return api.get<PageResult<DashboardFreightRow>>('/dashboard/freight-details', { kind, page })
+}
+
+export function getFreightReport(query: { kind: FreightReportKind; start: string; end: string; page: number }) {
+  return api.get<PageResult<DashboardFreightRow> & { totals: { currency: string; amount: string }[] }>(
+    '/analytics/freight-details', query,
+  )
 }
 
 export function getDashboardSummary() {
@@ -326,7 +336,7 @@ export interface TeamMemberRow {
   name: string
   todo_count?: number
   overdue_count?: number
-  won_amount_this_month?: number
+  month_net_goods?: string | null
   stale_customer_count: number
 }
 
@@ -338,10 +348,10 @@ export interface TeamSummary {
   team_overdue_count?: number
   pending_approval_count?: number
   unassigned_customer_count?: number
-  team_won_count_this_month?: number
-  team_won_amount_this_month?: number
+  month_net_goods?: string | null
+  unattributed_month_net_goods?: string | null
   members?: TeamMemberRow[]
-  disabled_members?: Pick<TeamMemberRow, 'todo_count' | 'overdue_count' | 'won_amount_this_month'> | null
+  disabled_members?: Pick<TeamMemberRow, 'todo_count' | 'overdue_count' | 'month_net_goods'> | null
   risky_opportunities?: RiskOpportunity[]
   funnel?: FunnelRow[]
 }

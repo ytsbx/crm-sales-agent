@@ -1,4 +1,5 @@
 import { api } from './client'
+import { createWithRetry } from './create-with-retry'
 import type { PageResult } from '../types'
 
 /** 样品（PRD §19 / 03-API §26）。 */
@@ -234,7 +235,7 @@ export function exportSampleApplicationForm(id: number) {
   return api.download(`/samples/${id}/application-form`)
 }
 
-/** 下载空白的《样品明细明细表》三表模板，填好后再上传到天初 OA 审批。 */
+/** 下载空白的《样品明细明细表》三表模板，填好后再上传到天初审批。 */
 export function exportSampleApplicationTemplate() {
   return api.download('/samples/application-form-template')
 }
@@ -369,10 +370,10 @@ export interface SampleSourcePreview {
 export function getSampleSource(source: SampleSourceRef) {
   return api.get<SampleSourcePreview>('/samples/source', source as Record<string, number>)
 }
-export function createSampleFromSource(payload: SampleSourceRef & {
+export function createSampleFromSource(payload: (SampleSourceRef & {
   use_dingtalk?: boolean
   owner_id?: number
-  request_key: string; items: { source_item_id: number; quantity: number | string; specification?: string; remark?: string }[]
-}) {
-  return api.post<SampleRequestRow>('/samples/from-source', payload)
+  items: { source_item_id: number; quantity: number | string; specification?: string; remark?: string }[]
+}) | null, sourceId: string) {
+  return createWithRetry<SampleRequestRow>('/samples/from-source', payload, sourceId)
 }
