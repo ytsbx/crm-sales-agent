@@ -629,36 +629,47 @@ export default function CustomerDetailPage() {
      1024 再隐掉「职位」：职位在右边决策人卡里本来就写着，不必占一列位置。 */
   const contactColumns = [
     {
-      title: '姓名',
+      title: '联系人',
       dataIndex: 'name',
-      width: 150,
-      render: (v: string, row: Contact) => (
-        <>
-          {v}
-          {/* 主联系人一眼可见：决策人卡片、简称、后续对外沟通都以它为准 */}
-          {row.is_primary && <Tag color="green" size="small" style={{ marginLeft: 6 }}>主</Tag>}
-        </>
-      ),
-    },
-    ...(narrowScreen
-      ? []
-      : [{ title: '职位', dataIndex: 'title', width: 112, render: (v: string | null) => v ?? '-' }]),
-    // 脱敏时**照原样显示**（星号）并给一句话，别让用户以为库里存的就是星号
-    {
-      title: '手机',
-      dataIndex: 'mobile',
-      width: 132,
-      render: (v: string | null, row: Contact) => <MaskedContact value={v} masked={row.contact_masked} />,
-    },
-    {
-      title: '邮箱',
-      dataIndex: 'email',
-      render: (v: string | null, row: Contact) => <MaskedContact value={v} kind="email" masked={row.contact_masked} />,
+      /* 2026-12-04 主人截图：客户详情左栏只有 560 左右，原来六列并排把「邮箱」
+         压成一条缝，表头「邮箱」和下面的「-」都不在一个视觉位置上。
+         改成三列：姓名一行、职位/手机/邮箱收进第二行灰字，列宽就不再打架。 */
+      render: (v: string, row: Contact) => {
+        const meta = [
+          !narrowScreen && row.title ? <span key="title">{row.title}</span> : null,
+          row.mobile ? <MaskedContact key="mobile" value={row.mobile} masked={row.contact_masked} /> : null,
+          row.email ? <MaskedContact key="email" value={row.email} kind="email" masked={row.contact_masked} /> : null,
+        ].filter(Boolean)
+        return (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+            <div style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
+              {v}
+              {row.is_primary && <Tag color="green" size="small" style={{ marginLeft: 6 }}>主</Tag>}
+            </div>
+            {/* 职位/手机/邮箱全空时不画第二行：单留一个「-」挂在名字下面像个错位 */}
+            {meta.length > 0 && (
+              <div
+                style={{
+                  fontSize: 12,
+                  color: 'var(--crm-text-3)',
+                  display: 'flex',
+                  gap: 6,
+                  justifyContent: 'center',
+                  flexWrap: 'wrap',
+                  lineHeight: 1.4,
+                }}
+              >
+                {meta}
+              </div>
+            )}
+          </div>
+        )
+      },
     },
     {
       title: '企微备注',
       dataIndex: 'wecom_remarks',
-      width: 210,
+      width: 230,
       render: (_: unknown, row: Contact) => {
         const remarks = row.wecom_remarks ?? []
         // 绑定过企微的联系人才给「刷新」：没绑定的刷新也拉不到东西。
@@ -685,10 +696,13 @@ export default function CustomerDetailPage() {
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             {remarks.map((item, remarkIndex) => (
-              <div key={item.wecom_userid} style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+              <div
+                key={item.wecom_userid}
+                style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, minWidth: 0 }}
+              >
                 <span
                   title={item.remark}
-                  style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 120 }}
+                  style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 118 }}
                 >
                   {item.remark}
                 </span>
@@ -712,10 +726,9 @@ export default function CustomerDetailPage() {
     },
     {
       title: '操作',
-      /* 桌面 196：主联系人那行有「设为主联系人 / 编辑 / 删除」三个链接并排，
-         实测 84 + 26 + 26 + 两处 10 的间距 = 156，加左右单元格边距 32 → 188，
-         留 8 给"主"标签行；窄屏只有「编辑 / 删除」，收到 140。 */
-      width: narrowScreen ? 140 : 196,
+      /* 三列之后操作列不必再挤：桌面 176 足够「设为主联系人 / 编辑 / 删除」，
+         窄屏只有编辑删除，140 就够。 */
+      width: narrowScreen ? 140 : 176,
       render: (_: unknown, row: Contact) =>
         canEditContact ? (
           <span style={{ display: 'inline-flex', gap: 10, alignItems: 'center' }}>
