@@ -148,7 +148,7 @@ class QuoteTodoSourceTests(unittest.TestCase):
 
     def test_other_actions_still_require_real_buttons(self):
         self.assert_rejected(self.run_checker(page_change=(
-            '提交审批', '已移除提交入口')), '但页面上没有这个文案的按钮')
+            '                  确认报价\n', '                  已移除提交入口\n')), '但页面上没有这个文案的按钮')
 
 
 if __name__ == '__main__':
