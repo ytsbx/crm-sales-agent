@@ -1,7 +1,7 @@
 import { formatBeijingTime } from '../../shared/beijing-time'
 import { UNRATED_OPTION, customerLevelValue, customerLevelPayload, customerLevelLabel, withCurrentCustomerLevel } from '../../shared/customer-level'
 import { displayCustomerSource } from '../../shared/customer-source'
-import { useEffect, useState, type CSSProperties } from 'react'
+import { Fragment, useEffect, useState, type CSSProperties } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Banner, Button, Checkbox, Dropdown, Input, Modal, Popconfirm, Select, Table, Tabs, Tag, TextArea, Toast } from '@douyinfe/semi-ui'
@@ -668,7 +668,10 @@ export default function CustomerDetailPage() {
       },
     },
     {
-      title: '企微备注',
+      /* 这一列是两行式明细（标签+值），左对齐才好读；表头也跟着左对齐，
+         否则「企微备注」四个字居中在内容上方，看着是歪的。
+         表头不用列级 align（Semi 的全局居中 CSS 会盖掉），直接给节点。 */
+      title: <span style={{ display: 'block', width: '100%', textAlign: 'left' }}>企微备注</span>,
       dataIndex: 'wecom_remarks',
       width: 264,
       render: (_: unknown, row: Contact) => {
@@ -694,92 +697,99 @@ export default function CustomerDetailPage() {
             </span>
           )
         }
-        /* 一个客户可能有多个跟进人各填各的备注：一人一张小卡，全部展开，
-           谁也不忽略、也不合并成一句（口径：谁填的谁负责）。
-           刷新放在第一张卡上，一次就刷新这个联系人的全部跟进人，
-           所以不需要每张卡都摆一个按钮。 */
+        /* 一个客户可能有多人各填各的备注：一人一段，全部展开。
+           不做灰底卡片 —— 那会把窄列填满、看着像输入框；改用
+           「小圆点 + 备注名」做行首，字段用两字标签对齐成两列，
+           人多了只用一条细分隔线隔开，视觉上轻很多。 */
         return (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, textAlign: 'left' }}>
-            {remarks.map((item, remarkIndex) => (
-              <div
-                key={item.wecom_userid}
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 3,
-                  minWidth: 0,
-                  padding: '6px 8px',
-                  background: 'var(--crm-bg)',
-                  border: '1px solid var(--crm-border)',
-                  borderRadius: 6,
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-                  <span
-                    title={item.remark}
-                    style={{
-                      flex: 1,
-                      minWidth: 0,
-                      fontSize: 13,
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    {item.remark || <span style={{ color: 'var(--crm-text-3)' }}>（未填备注名）</span>}
-                  </span>
-                  {item.mine ? (
-                    <Checkbox
-                      checked={item.shared}
-                      onChange={(e) => remarkShareMutation.mutate({ contactId: row.id, shared: Boolean(e.target.checked) })}
+          <div style={{ display: 'flex', flexDirection: 'column', textAlign: 'left' }}>
+            {remarks.map((item, remarkIndex) => {
+              const rows = [
+                { label: '手机', value: item.remark_mobile },
+                { label: '企业', value: item.remark_corp_name },
+                { label: '描述', value: item.description },
+              ].filter((field) => Boolean(field.value?.trim()))
+              return (
+                <div
+                  key={item.wecom_userid}
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 3,
+                    minWidth: 0,
+                    padding: remarkIndex === 0 ? '0 0 6px' : '6px 0',
+                    borderTop: remarkIndex === 0 ? 'none' : '1px solid var(--crm-border)',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                    <span
+                      style={{
+                        width: 6,
+                        height: 6,
+                        borderRadius: '50%',
+                        flexShrink: 0,
+                        background: item.mine ? 'var(--crm-primary)' : '#c9ccd6',
+                      }}
+                    />
+                    <span
+                      title={item.remark}
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        fontSize: 13,
+                        fontWeight: 600,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
                     >
-                      <span style={{ fontSize: 12 }}>共享</span>
-                    </Checkbox>
-                  ) : (
-                    <Tag size="small" color="blue">{item.owner_name || '同事'} 共享</Tag>
-                  )}
-                  {remarkIndex === 0 ? refreshLink : null}
-                </div>
-                {/* 手机号 / 企业名：员工在企微里填的原始值，按人展示；
-                    客户详情没有单独的栏位，放这里最直观，也不覆盖主档 */}
-                {(item.remark_mobile || item.remark_corp_name) && (
-                  <div
-                    style={{
-                      fontSize: 12,
-                      color: 'var(--crm-text-3)',
-                      display: 'flex',
-                      gap: 10,
-                      flexWrap: 'wrap',
-                      lineHeight: 1.4,
-                    }}
-                  >
-                    {item.remark_mobile && (
-                      <span title={item.remark_mobile}>手机 {item.remark_mobile}</span>
+                      {item.remark || <span style={{ color: 'var(--crm-text-3)', fontWeight: 400 }}>未填备注名</span>}
+                    </span>
+                    {item.mine ? (
+                      <Checkbox
+                        checked={item.shared}
+                        onChange={(e) => remarkShareMutation.mutate({ contactId: row.id, shared: Boolean(e.target.checked) })}
+                      >
+                        <span style={{ fontSize: 12 }}>共享</span>
+                      </Checkbox>
+                    ) : (
+                      <Tag size="small" color="blue">{item.owner_name || '同事'} 共享</Tag>
                     )}
-                    {item.remark_corp_name && (
-                      <span title={item.remark_corp_name} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 150 }}>
-                        企业 {item.remark_corp_name}
-                      </span>
-                    )}
+                    {remarkIndex === 0 ? refreshLink : null}
                   </div>
-                )}
-                {item.description && (
-                  <span
-                    title={item.description}
-                    style={{
-                      fontSize: 12,
-                      color: 'var(--crm-text-3)',
-                      lineHeight: 1.4,
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    描述 {item.description}
-                  </span>
-                )}
-              </div>
-            ))}
+                  {rows.length > 0 && (
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: '30px minmax(0, 1fr)',
+                        rowGap: 1,
+                        columnGap: 6,
+                        fontSize: 12,
+                        lineHeight: 1.5,
+                        paddingLeft: 12,
+                      }}
+                    >
+                      {rows.map((field) => (
+                        <Fragment key={field.label}>
+                          <span style={{ color: '#9aa0ae' }}>{field.label}</span>
+                          <span
+                            title={field.value ?? ''}
+                            style={{
+                              color: 'var(--crm-text-2)',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {field.value}
+                          </span>
+                        </Fragment>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
           </div>
         )
       },
