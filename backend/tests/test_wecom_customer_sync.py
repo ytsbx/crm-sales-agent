@@ -507,6 +507,41 @@ async def test_unbound_search_includes_full_company_name():
 
 
 @pytest.mark.anyio
+async def test_unbound_contacts_only_expose_my_or_shared_remarks():
+    """备注是员工私产：列表只回查看人自己的备注和同事显式共享的备注。"""
+    from app.modules.wecom.model import WeComUser
+
+    engine = make_engine()
+    for model in (WeComExternalContact, WeComFollowRelationship, WeComUser):
+        model.__table__.create(engine)
+    with Session(engine) as raw:
+        raw.add_all([
+            User(id=1, name="我", username="me", password_hash="x", wecom_userid="wx-me"),
+            User(id=2, name="同事甲", username="peer-a", password_hash="x", wecom_userid="wx-a"),
+            User(id=3, name="同事乙", username="peer-b", password_hash="x", wecom_userid="wx-b"),
+            WeComExternalContact(id=1, external_userid="remark-1", name="联系人",
+                                 corp_name="华兴", normalize_status="pending"),
+            WeComFollowRelationship(external_contact_id=1, wecom_userid="wx-me",
+                                    remark="我的私备注", status="active"),
+            WeComFollowRelationship(external_contact_id=1, wecom_userid="wx-a",
+                                    remark="甲的私备注", remark_shared=False, status="active"),
+            WeComFollowRelationship(external_contact_id=1, wecom_userid="wx-b",
+                                    remark="乙的共享备注", remark_shared=True, status="active"),
+        ])
+        raw.flush()
+        rows, total = await service.unbound_contacts(
+            SyncSessionAsAsync(raw), keyword=None, page=1, page_size=20, viewer_id=1,
+        )
+        assert total == 1
+        assert rows[0]["my_remark"] == "我的私备注"
+        assert rows[0]["shared_remarks"] == [{"owner_name": "同事乙", "remark": "乙的共享备注"}]
+        by_user = {f["wecom_userid"]: f for f in rows[0]["followers"]}
+        assert by_user["wx-a"]["remark"] is None
+        assert by_user["wx-b"]["remark"] == "乙的共享备注"
+    engine.dispose()
+
+
+@pytest.mark.anyio
 async def test_unbound_reason_filter_applies_before_pagination_and_combines_with_keyword():
     from app.modules.wecom.customer_import import HOLD_NO_FOLLOWER, HOLD_SHORT_COMPANY_MATCH
     from app.modules.wecom.model import WeComUser

@@ -49,6 +49,10 @@ export interface WeComUnboundContact {
   normalize_status_label: string
   last_sync_at?: string | null
   followers: WeComFollower[]
+  /** 当前查看人的企微备注（只有本人可见） */
+  my_remark?: string | null
+  /** 同事已共享给本客户的备注（未共享的不下发） */
+  shared_remarks?: { owner_name?: string | null; remark: string }[]
   /** 与「预览导入」同一判定：非空表示这条不能自动导入，值为原因 */
   import_hold_reason?: string | null
   /** 同公司其它待确认联系人的名字（按公司分组判定归属时用） */

@@ -1420,6 +1420,16 @@ export default function WeComPage() {
                   >
                     {row.corp_full_name || row.corp_name || '个人微信'} · 跟进人：{followerSummary(row.followers)}
                   </div>
+                  {row.my_remark && (
+                    <div style={{ fontSize: 11.5, color: 'var(--crm-primary)', lineHeight: 1.5, marginTop: 2, wordBreak: 'break-word' }}>
+                      我的备注：{row.my_remark}
+                    </div>
+                  )}
+                  {Boolean(row.shared_remarks?.length) && (
+                    <div style={{ fontSize: 11.5, color: 'var(--crm-text-3)', lineHeight: 1.5, marginTop: 2, wordBreak: 'break-word' }}>
+                      {row.shared_remarks!.map((item) => `${item.owner_name || '同事'} 共享：${item.remark}`).join('；')}
+                    </div>
+                  )}
                   {row.import_hold_reason && (
                     <div
                       title={holdReasonSummary(row)}

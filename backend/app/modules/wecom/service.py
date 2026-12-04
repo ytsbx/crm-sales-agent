@@ -748,7 +748,8 @@ async def sync_contact_events(session: AsyncSession) -> None:
 
 
 async def unbound_contacts(
-    session: AsyncSession, *, keyword: str | None, page: int, page_size: int, hold_reason: str | None = None
+    session: AsyncSession, *, keyword: str | None, page: int, page_size: int,
+    hold_reason: str | None = None, viewer_id: int | None = None,
 ) -> tuple[list[dict], int]:
     """待归一列表：归一状态仍为 pending 的外部联系人，按 id 倒序。
 
@@ -810,9 +811,18 @@ async def unbound_contacts(
             select(WeComUser.wecom_userid, WeComUser.name).where(WeComUser.wecom_userid.in_(follower_ids))
         )).all()
         names.update({uid: name.strip() for uid, name in directory_names if name and name.strip()})
+    # 备注是员工私产：列表只回“我的备注”和“别人已共享的备注”，
+    # 未共享的一律不下发（2026-12-03 主人确认）。
+    me_wecom = None
+    if viewer_id is not None:
+        me_wecom = (
+            await session.execute(select(User.wecom_userid).where(User.id == viewer_id))
+        ).scalar_one_or_none()
     follow_index: dict[int, list[dict]] = {}
     for item in follows:
         account = crm_accounts.get(item.wecom_userid)
+        mine = bool(me_wecom) and item.wecom_userid == me_wecom
+        visible = mine or bool(item.remark_shared)
         follow_index.setdefault(item.external_contact_id, []).append(
             {
                 "wecom_userid": item.wecom_userid,
@@ -821,7 +831,10 @@ async def unbound_contacts(
                 "crm_user_name": account[1] if account else None,
                 "add_time": item.add_time,
                 "add_way": item.add_way,
-                "remark": item.remark,
+                "remark": item.remark if visible else None,
+                "mine": mine,
+                "shared": bool(item.remark_shared),
+                "has_remark": bool((item.remark or "").strip()),
                 "status": item.status,
             }
         )
@@ -843,6 +856,15 @@ async def unbound_contacts(
             "normalize_status_label": NORMALIZE_LABEL.get(row.normalize_status, row.normalize_status),
             "last_sync_at": row.last_sync_at,
             "followers": follow_index.get(row.id, []),
+            "my_remark": next(
+                (f["remark"] for f in follow_index.get(row.id, [])
+                 if f["mine"] and f["remark"]), None
+            ),
+            "shared_remarks": [
+                {"owner_name": f["name"], "remark": f["remark"]}
+                for f in follow_index.get(row.id, [])
+                if f["shared"] and not f["mine"] and f["remark"]
+            ],
             "import_hold_reason": hold_reasons.get(row.id),
             "import_hold_peers": hold_peers.get(row.id, []),
         }

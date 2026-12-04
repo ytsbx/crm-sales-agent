@@ -1,0 +1,150 @@
+.wecom-review-grid {
+  display: grid;
+  grid-template-columns: minmax(280px, 1fr) minmax(0, 2fr);
+  gap: 16px;
+}
+
+.wecom-review-grid > .card-block {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  margin-bottom: 0;
+}
+
+.wecom-review-toolbar {
+  flex-shrink: 0;
+}
+
+.wecom-review-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  font-weight: 600;
+}
+
+.wecom-review-total {
+  color: var(--crm-text-3);
+  font-size: 12px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.wecom-review-modes {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin-bottom: 12px;
+  padding: 3px;
+  border: 1px solid var(--crm-border);
+  border-radius: 9px;
+  background: var(--crm-surface-low);
+}
+
+.wecom-review-modes::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 3px auto 3px 3px;
+  width: calc(50% - 3px);
+  border-radius: 6px;
+  background: var(--crm-surface);
+  box-shadow: 0 1px 3px rgb(24 28 35 / 12%);
+  transition: transform 140ms ease-out;
+}
+
+.wecom-review-modes[data-mode='contact']::before {
+  transform: translateX(100%);
+}
+
+.wecom-review-modes button {
+  min-height: 32px;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--crm-text-2);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.wecom-review-modes button[aria-pressed='true'] {
+  color: var(--crm-primary);
+}
+
+.wecom-review-modes button:focus-visible {
+  outline: 2px solid var(--crm-primary);
+  outline-offset: -2px;
+}
+
+.wecom-review-rows {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding-right: 2px;
+  overflow-y: auto;
+}
+
+.wecom-review-loading {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  min-height: 104px;
+  color: var(--crm-text-3);
+  font-size: 13px;
+}
+
+.wecom-review-detail-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+
+@media (min-width: 901px) {
+  .wecom-review-grid {
+    height: clamp(440px, calc(100dvh - 400px), 640px);
+  }
+
+  .wecom-review-detail-body {
+    overflow: auto;
+    scrollbar-gutter: stable;
+  }
+}
+
+@media (max-width: 900px) {
+  .wecom-review-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .wecom-review-rows {
+    max-height: 320px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wecom-review-modes::before {
+    transition: none;
+  }
+}
+
+.wecom-customer-review-link {
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  text-underline-offset: 2px;
+}
+
+.wecom-customer-review-link:hover {
+  text-decoration: underline;
+}
