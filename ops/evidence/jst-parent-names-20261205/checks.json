@@ -1,0 +1,24 @@
+{
+  "parent_api": "mall.item.query; i_ids list, batch size 20",
+  "preserve": "only exact generated placeholder; maintained names and deleted products skipped",
+  "combined_frontend": "identical to completed 74fe9754 inventory inspector source",
+  "released_commit": "705021f5ccd3793a67fcea608ca54611149e22f8",
+  "full_suite": {
+    "tests": "2761",
+    "failures": "0",
+    "errors": "0"
+  },
+  "final_targeted_suite": "24 passed",
+  "preview": {
+    "candidates": 447,
+    "matched": 35,
+    "no_source": 412
+  },
+  "no_schema_or_money_changes": true,
+  "verified": {
+    "changed": 35,
+    "preserved_existing_names": 212,
+    "target_names_passed": true,
+    "production_images_not_modified": true
+  }
+}
