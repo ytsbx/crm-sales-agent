@@ -6101,21 +6101,22 @@ table:not(.semi-table) td {
 }
 .crm-confirm-title {
   font-size: 17px;
-  font-weight: 650;
+  font-weight: 700;
   color: var(--crm-text);
   letter-spacing: .3px;
 }
 .crm-confirm-sub {
   margin-left: auto;
-  font-size: 12.5px;
-  letter-spacing: .4px;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: .3px;
   color: var(--crm-text-3);
   white-space: nowrap;
 }
 .crm-confirm-body {
   padding: 0;
   font-size: 14px;
-  line-height: 1.95;
+  line-height: 1.65;
   color: var(--crm-text-2);
 }
 .crm-confirm-body p {
@@ -6125,7 +6126,7 @@ table:not(.semi-table) td {
   margin-bottom: 10px !important;
   color: var(--crm-text);
   font-size: 14.5px;
-  font-weight: 500;
+  font-weight: 600;
 }
 .crm-confirm-list {
   margin: 2px 0 2px;
@@ -6219,7 +6220,7 @@ table:not(.semi-table) td {
 }
 .crm-batch-head-title {
   font-size: 17px;
-  font-weight: 650;
+  font-weight: 700;
   letter-spacing: .2px;
   color: var(--crm-text);
 }
@@ -6529,8 +6530,8 @@ table:not(.semi-table) td {
   line-height: 1;
 }
 .crm-mp-title {
-  font-size: 16px;
-  font-weight: 600;
+  font-size: 17px;
+  font-weight: 700;
   color: var(--crm-text);
   line-height: 1.3;
 }
@@ -7365,7 +7366,7 @@ table:not(.semi-table) td.cell-right {
   display: block;
   margin-bottom: 6px;
   font-size: 12.5px;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--crm-text-2);
   letter-spacing: .2px;
 }
@@ -7375,8 +7376,8 @@ table:not(.semi-table) td.cell-right {
 .note-prompt-field .semi-textarea {
   min-height: 96px !important;
   border-radius: 8px;
-  font-size: 13px;
-  line-height: 1.7;
+  font-size: 13.5px;
+  line-height: 1.6;
 }
 
 .note-prompt-field .semi-textarea:focus-within {
@@ -7390,7 +7391,8 @@ table:not(.semi-table) td.cell-right {
   align-items: center;
   justify-content: space-between;
   margin-top: 6px;
-  font-size: 11.5px;
+  font-size: 12px;
+  font-weight: 500;
   color: var(--crm-text-3);
 }
 
@@ -9365,10 +9367,10 @@ table:not(.semi-table) td.cell-right {
   gap: 12px;
 }
 .modal-head-icon {
-  width: 38px;
-  height: 38px;
+  width: 32px;
+  height: 32px;
   flex: none;
-  border-radius: 11px;
+  border-radius: 9px;
   display: grid;
   place-items: center;
   color: #2f6df6;
@@ -9753,6 +9755,8 @@ table:not(.semi-table) td.cell-right {
 /* 弹窗底部的确定按钮跟着同一条规则走（它也是 solid primary） */
 .semi-modal-footer .semi-button-primary.semi-button-solid {
   color: #2f6df6 !important;
+  border-width: 1.5px !important;
+  font-weight: 700;
 }
 
 /* type="tertiary" 的本质是"文字按钮"：Semi 默认再叠一层 theme=light，于是每个
@@ -10675,24 +10679,47 @@ table:not(.semi-table) td.cell-right {
 .semi-modal-header {
   background: none;
   border-bottom: 0;
-  padding: 22px 26px 6px;
+  padding: 18px 26px 6px;
 }
 .semi-modal-header::before { display: none; }
 .semi-modal-title {
   font-size: 17px !important;
-  font-weight: 650 !important;
+  font-weight: 700 !important;
   line-height: 1.35;
-  letter-spacing: .1px;
+  letter-spacing: .2px;
 }
 .semi-modal-content .modal-subtitle {
   margin-top: 4px;
   font-size: 12.5px;
+  font-weight: 500;
   line-height: 1.55;
 }
-.semi-modal-body { padding: 8px 26px 20px; }
+.semi-modal-body {
+  padding: 16px 26px 18px;
+  font-size: 14px;
+  line-height: 1.6;
+}
 .semi-modal-footer {
   background: #fff;
-  padding: 14px 26px 18px;
+  padding: 12px 26px 14px;
+  border-top: 1px solid #dfe9f8;
+  gap: 10px;
+}
+
+/* 弹窗内的文字比页面正文多一档墨色：标题是唯一的重心，正文不用靠加粗，
+   靠更深的墨色、更紧的行高和更硬的线把整张弹窗压住。 */
+.semi-modal-content {
+  --crm-text: #16202f;
+  --crm-text-2: #33445c;
+  --crm-text-3: #4b5f78;
+  --crm-border: #dbe5f4;
+}
+.semi-modal .semi-modal-content {
+  border: 1px solid rgba(15, 23, 42, .08);
+  border-radius: 14px;
+  box-shadow:
+    0 32px 80px -30px rgba(15, 23, 42, .38),
+    0 2px 10px rgba(15, 23, 42, .08);
 }
 
 /* 输入控件统一白底 + 细描边；聚焦才亮主色，不再用整块浅灰“凹槽” */
@@ -10701,7 +10728,7 @@ table:not(.semi-table) td.cell-right {
 .semi-modal .semi-select,
 .semi-modal .semi-datepicker {
   background: #fff;
-  border: 1px solid #dfe3ea;
+  border: 1px solid #cfdcf0;
 }
 .semi-modal .semi-input-wrapper:hover,
 .semi-modal .semi-input-textarea-wrapper:hover,
@@ -10718,6 +10745,27 @@ table:not(.semi-table) td.cell-right {
   background: #fff !important;
   border-color: var(--crm-primary) !important;
   box-shadow: 0 0 0 3px rgba(47, 109, 246, .12) !important;
+}
+
+/* 标签和控件文字不再轻飘飘：标签小半号但加 600，控件正文 13.5 / 500。 */
+.semi-modal .semi-form-field-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--crm-text-2);
+}
+.semi-modal .semi-input-wrapper .semi-input,
+.semi-modal .semi-select .semi-select-selection-text,
+.semi-modal .semi-select .semi-select-selection-placeholder,
+.semi-modal .semi-datepicker-input,
+.semi-modal .semi-input-textarea {
+  font-size: 13.5px;
+  font-weight: 500;
+}
+.semi-modal .semi-input-textarea {
+  line-height: 1.6;
+}
+.semi-modal .semi-form-field-label + * {
+  margin-top: 0;
 }
 
 /* 分段卡片：浅蓝底改成白底细框，和批量完成弹窗的列表面板同一套 */
