@@ -6,6 +6,8 @@ import { api } from '../../shared/api/client'
 import type { PageResult, Sku } from '../../shared/types'
 import { usePermissions } from '../../shared/hooks/permissions'
 import SectionCard from '../../shared/components/SectionCard'
+import SkuImageCell from './SkuImageCell'
+import { listBusinessFilesBatch } from '../../shared/api/file'
 
 interface Bundle extends Sku {
   components: { code: string; quantity: string; sku_id: number | null; product_id: number | null; name: string | null; unit: string | null }[]
@@ -21,6 +23,12 @@ export default function ProductBundlesPanel({ productId, onEdit, onImages, onMas
     queryKey: ['product-bundles', productId, page],
     queryFn: () => api.get<PageResult<Bundle>>(`/products/${productId}/bundles`, { page, page_size: 20 }),
   })
+  const skuIds = (query.data?.items ?? []).map((row) => row.id)
+  const imagesQuery = useQuery({
+    queryKey: ['sku-images', skuIds.join(',')],
+    queryFn: () => listBusinessFilesBatch('sku', skuIds),
+    enabled: skuIds.length > 0,
+  })
   return <SectionCard title="关联组合套装" className="product-bundles-panel" extra={query.data && <span className="bundle-total">共 {query.data.total} 个套装</span>}>
     <div style={{ color: 'var(--crm-text-3)', fontSize: 12, marginBottom: 16 }}>
       包含本产品的套装及本产品名下的套装。整套重量、包装体积独立维护。
@@ -32,6 +40,15 @@ export default function ProductBundlesPanel({ productId, onEdit, onImages, onMas
         <div className="bundle-list">
           {query.data.items.map((row) => <article className="bundle-card" key={row.id} aria-label={row.name || row.sku_code}>
             <div className="bundle-card-head">
+              <div className="bundle-card-image">
+                {row.source_image_url ? <button type="button" className="bundle-source-image" onClick={() => onImages(row)} aria-label={`查看套装图片：${row.name || row.sku_code}`}>
+                  <img src={row.source_image_url} alt={row.name || row.sku_code} loading="lazy" referrerPolicy="no-referrer" />
+                </button> : <SkuImageCell
+                  images={(imagesQuery.data?.[row.id] ?? []).filter((image) => (image.mime_type ?? '').toLowerCase().startsWith('image/'))}
+                  canWrite={can('product:manage')} onClick={() => onImages(row)} size={60}
+                />}
+                {!row.source_image_url && !(imagesQuery.data?.[row.id] ?? []).some((image) => (image.mime_type ?? '').toLowerCase().startsWith('image/')) && <span>{imagesQuery.isError ? '图片未读取' : imagesQuery.isLoading ? '读取中…' : '暂无图片'}</span>}
+              </div>
               <div className="bundle-card-heading">
                 <div className="bundle-card-title">
                   <h3>{row.name || row.sku_code}</h3>
