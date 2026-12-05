@@ -97,11 +97,9 @@ export default function ProductListPage() {
 
   /* 1024 宽内容区约 700px，产品表七列合计 730px+，「状态 / 创建时间」
      被裁到卡片外。窄屏切紧凑档：列宽收紧，创建时间在详情里能看，列表先不占位。 */
-  const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth)
-  const compact = viewportWidth < 1200
-  const mobile = viewportWidth < 640
+  const [compact, setCompact] = useState(() => window.innerWidth < 1200)
   useEffect(() => {
-    const onResize = () => setViewportWidth(window.innerWidth)
+    const onResize = () => setCompact(window.innerWidth < 1200)
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
   }, [])
@@ -135,14 +133,13 @@ export default function ProductListPage() {
             {record.sku_summary && <span className="product-cell-summary" title={record.sku_summary}>{record.sku_summary}</span>}
             <span className="product-cell-meta">
               {record.jst_style_code ? `款号 ${record.jst_style_code}` : `产品 #${record.id}`}
-              {mobile && ` · ${record.sku_count}个SKU · ${record.status === 'active' ? '在售' : '停用'}`}
             </span>
           </span>
           <span className="product-cell-arrow" aria-hidden>›</span>
         </div>
       ),
     },
-    ...(!mobile ? [{
+    {
       title: 'SKU',
       dataIndex: 'sku_count',
       width: compact ? 84 : 110,
@@ -160,7 +157,6 @@ export default function ProductListPage() {
         </span>
       ),
     },
-    ] : []),
     ...(compact
       ? []
       : [{
@@ -346,8 +342,7 @@ export default function ProductListPage() {
             currentPage: page,
             pageSize,
             total: query.data?.total ?? 0,
-            showSizeChanger: !mobile,
-            showTotal: !mobile,
+            showSizeChanger: true,
             onPageChange: (next: number) => setPage(next),
             onPageSizeChange: (size: number) => {
               setPageSize(size)
