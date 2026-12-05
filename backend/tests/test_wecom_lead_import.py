@@ -71,6 +71,8 @@ def test_earliest_adder_owns_the_lead():
     assert summary['import_leads'] == 1 and not held
     assert ready[0]['owner_id'] == 2
     assert ready[0]['other_followers'] == 1
+    # 两个加过好友的同事都记成共同跟进人：只记添加人，另一个人在线索中心看不到
+    assert ready[0]['follower_ids'] == [2, 1]
 
 
 def test_no_follower_and_unmapped_follower_are_held():

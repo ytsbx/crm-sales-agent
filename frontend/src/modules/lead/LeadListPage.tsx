@@ -529,7 +529,7 @@ export default function LeadListPage() {
     {
       title: '状态',
       dataIndex: 'status',
-      width: compact ? 96 : 96,
+      width: compact ? 96 : 86,
       render: (value: string, record: Lead) => (
         <StatusDot label={record.status_label} tone={(STATUS_COLOR[value] ?? 'grey') as TagTone} />
       ),
@@ -539,8 +539,23 @@ export default function LeadListPage() {
       : [{
           title: '负责人',
           dataIndex: 'owner_name',
-          width: 100,
-          render: (v: string | null) => v ?? '未分配',
+          width: 110,
+          render: (v: string | null, record: Lead) => {
+            const followers = record.followers ?? []
+            return (
+              <div>
+                <div>{v ?? '未分配'}</div>
+                {followers.length > 1 && (
+                  <div
+                    style={{ fontSize: 11, color: 'var(--crm-text-3)', lineHeight: 1.4 }}
+                    title={followers.map((item) => item.name).join('、')}
+                  >
+                    共 {followers.length} 人跟进
+                  </div>
+                )}
+              </div>
+            )
+          },
         }]),
     {
       title: '操作',
@@ -683,7 +698,17 @@ export default function LeadListPage() {
                         <StatusDot label={record.status_label} tone={(STATUS_COLOR[record.status] ?? 'grey') as TagTone} />
                       </div>
                       <dl className="lead-mobile-details">
-                        <div><dt>负责人</dt><dd>{record.owner_name ?? (record.owner_id ? '姓名暂不可用' : '未分配')}</dd></div>
+                        <div>
+                          <dt>负责人</dt>
+                          <dd>
+                            {record.owner_name ?? (record.owner_id ? '姓名暂不可用' : '未分配')}
+                            {(record.followers?.length ?? 0) > 1 && (
+                              <span style={{ color: 'var(--crm-text-3)' }}>
+                                {' '}· 共同跟进 {record.followers!.map((item) => item.name).join('、')}
+                              </span>
+                            )}
+                          </dd>
+                        </div>
                         {record.company_name && <div><dt>公司</dt><dd>{record.company_name}</dd></div>}
                         {record.contact_name && <div><dt>姓名 / 联系人</dt><dd>{record.contact_name}</dd></div>}
                         {record.mobile && <div><dt>手机</dt><dd><MaskedContact value={record.mobile} /></dd></div>}

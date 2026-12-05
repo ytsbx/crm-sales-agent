@@ -52,8 +52,15 @@ async def list_leads(
     )
     rows, total = await paginate(session, stmt, page, page_size)
     owners = await svc.owner_names(session, [lead.owner_id for lead in rows])
+    from app.modules.lead.followers import followers_map
+
+    followers = await followers_map(session, [lead.id for lead in rows])
     items = [
-        svc.serialize_lead(lead, owner_name=owners.get(lead.owner_id) if lead.owner_id else None)
+        svc.serialize_lead(
+            lead,
+            owner_name=owners.get(lead.owner_id) if lead.owner_id else None,
+            followers=followers.get(lead.id, []),
+        )
         for lead in rows
     ]
     return ok(page_data(items, total, page, page_size))
@@ -110,7 +117,14 @@ async def get_lead(
 ):
     lead = await svc.get_visible_lead(session, user, lead_id)
     owners = await svc.owner_names(session, [lead.owner_id])
-    return ok(svc.serialize_lead(lead, owner_name=owners.get(lead.owner_id) if lead.owner_id else None))
+    from app.modules.lead.followers import followers_map
+
+    followers = await followers_map(session, [lead.id])
+    return ok(svc.serialize_lead(
+        lead,
+        owner_name=owners.get(lead.owner_id) if lead.owner_id else None,
+        followers=followers.get(lead.id, []),
+    ))
 
 
 @router.patch("/leads/{lead_id}")
@@ -356,6 +370,11 @@ async def convert_lead(
     # ⚠️ 必须先**锁住**这条线索再判状态。无锁判断是**假的幂等**：两个人同时点转化，
     # 都会读到"还没转化"，然后各建一套客户/联系人 —— 锁内重读才算数。
     lead = await svc.lock_lead(session, user, lead_id)
+    from app.modules.lead.followers import active_follower_ids
+
+    # 转化前先记下全部共同跟进人：谁点转化都不要紧，转化后这批人要一起
+    # 变成客户跟进人，否则「其余加过的人」在客户中心就丢了。
+    lead_follower_ids = await active_follower_ids(session, lead.id)
     if lead.status == "converted":
         # 一次线索转化必须幂等（02-ER §21）
         raise AppError(ErrorCode.DUPLICATE_CONVERT, "该线索已经转化过", 409)
@@ -416,16 +435,6 @@ async def convert_lead(
         )
         session.add(customer)
         await session.flush()
-        from app.modules.customer.followers import add_followers
-
-        # 线索负责人（没有就是转化人）成为跟进人；客户没有默认负责人
-        await add_followers(
-            session,
-            customer.id,
-            [lead.owner_id or user.id],
-            source="lead_convert",
-            created_by=user.id,
-        )
 
     contact_id = None
     if payload.customer_mode == "existing":
@@ -440,6 +449,18 @@ async def convert_lead(
         customer = await customer_service.get_visible_customer(
             session, user, customer.id, for_update=True
         )
+    from app.modules.customer.followers import add_followers
+
+    # 线索上的全部跟进人（负责人 + 共同跟进人 + 转化人）同步成客户跟进人。
+    # 关联已有客户时也要加：否则这条线索的同事转完就看不到客户了。
+    await add_followers(
+        session,
+        customer.id,
+        {*lead_follower_ids, lead.owner_id, user.id},
+        source="lead_convert",
+        created_by=user.id,
+    )
+
     # 个人客户就是本人：手机号/微信/企微标识直接记在客户档案上，
     # 不再另外建一条同名联系人（2026-12-05 口径）。
     if customer.customer_type == "个人":

@@ -159,7 +159,7 @@ def make_engine():
     from app.modules.bizdoc.model import BizDoc, BizDocTemplate
     from app.modules.customer.model import Contact, Customer, CustomerFollower
     from app.modules.inquiry.model import CustomInquiry
-    from app.modules.lead.model import Lead
+    from app.modules.lead.model import Lead, LeadFollower
     from app.modules.opportunity.model import Opportunity, OpportunityStage
     from app.modules.order.model import OrderMilestone, SalesOrder
     from app.modules.payment.model import PaymentAllocation, PaymentRecord, ReceivablePlan
@@ -182,6 +182,8 @@ def make_engine():
             CustomerFollower,
             Contact,
             Lead,
+            # 线索共同跟进人（2026-12-05）：可见性/转化同步都要查这张表。
+            LeadFollower,
             OpportunityStage,
             Opportunity,
             Quote,

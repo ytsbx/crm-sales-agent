@@ -47,9 +47,11 @@ from pathlib import Path
 from sqlalchemy import select, text
 
 from app.core.database import SessionLocal
-from app.modules.customer.model import Contact, Customer
+from app.modules.customer.model import Contact, Customer, CustomerFollower
+from app.modules.lead.followers import add_lead_followers
 from app.modules.lead.model import Lead
-from app.modules.wecom.model import WeComExternalContact
+from app.modules.user.model import User
+from app.modules.wecom.model import WeComExternalContact, WeComFollowRelationship
 
 SOURCE = "企业微信"
 CUSTOMER_TYPE = "个人"
@@ -89,6 +91,17 @@ async def _linked_counts(session, customer_ids: list[int]) -> dict[str, int]:
 
 
 async def _plan(session) -> list[dict]:
+    """算出每一条要降级的客户：线索归属谁、还有哪些人共同跟进。
+
+    归属不能读 `customers.owner_id` —— 2026-11-27 起客户不再有默认负责人，
+    12 月导入的 486 条这一列全是空的，直接抄会让它们变成「无主线索」掉进
+    公共池，谁都能领。真正管这个客户的人记在 `customer_followers`，企微里
+    谁先加的好友记在 `wecom_follow_relationships.add_time`。所以：
+
+    - 归属人 = 企微跟进关系里 add_time 最早、且能对上唯一在职账号的那位；
+    - 都对不上时退回 `customer_followers` 里最早加入的那位；
+    - 跟进人 = 上面这批人 + 其余有效客户跟进人（去重、按添加时间排）。
+    """
     customers = (
         await session.execute(
             select(Customer)
@@ -100,7 +113,27 @@ async def _plan(session) -> list[dict]:
             .order_by(Customer.id)
         )
     ).scalars().all()
+    customer_ids = [c.id for c in customers]
+
+    # 有效客户跟进人（CRM 账号）
+    follower_rows = (
+        await session.execute(
+            select(CustomerFollower.customer_id, CustomerFollower.user_id)
+            .where(
+                CustomerFollower.customer_id.in_(customer_ids),
+                CustomerFollower.deleted_at.is_(None),
+            )
+            .order_by(CustomerFollower.customer_id, CustomerFollower.created_at, CustomerFollower.id)
+        )
+    ).all() if customer_ids else []
+    followers_by_customer: dict[int, list[int]] = {}
+    for customer_id, user_id in follower_rows:
+        bucket = followers_by_customer.setdefault(customer_id, [])
+        if user_id not in bucket:
+            bucket.append(user_id)
+
     rows: list[dict] = []
+    ext_by_customer: dict[int, str] = {}
     for customer in customers:
         contacts = (
             await session.execute(
@@ -112,7 +145,8 @@ async def _plan(session) -> list[dict]:
         external_userid = next(
             (c.external_userid for c in contacts if c.external_userid), None
         )
-        mobile = next((c.mobile for c in contacts if c.mobile), None)
+        if external_userid:
+            ext_by_customer[customer.id] = external_userid
         rows.append(
             {
                 "customer_id": customer.id,
@@ -120,8 +154,77 @@ async def _plan(session) -> list[dict]:
                 "owner_id": customer.owner_id,
                 "contact_ids": [c.id for c in contacts],
                 "external_userid": external_userid,
-                "mobile": mobile,
+                "mobile": next((c.mobile for c in contacts if c.mobile), None),
             }
+        )
+
+    exts = sorted(set(ext_by_customer.values()))
+    mirror_by_ext: dict[str, int] = {}
+    rels_by_mirror: dict[int, list] = {}
+    if exts:
+        mirrors = (
+            await session.execute(
+                select(WeComExternalContact).where(
+                    WeComExternalContact.external_userid.in_(exts)
+                )
+            )
+        ).scalars().all()
+        mirror_by_ext = {m.external_userid: m.id for m in mirrors}
+        mirror_ids = list(mirror_by_ext.values())
+        if mirror_ids:
+            rels = (
+                await session.execute(
+                    select(WeComFollowRelationship)
+                    .where(
+                        WeComFollowRelationship.external_contact_id.in_(mirror_ids),
+                        WeComFollowRelationship.status == "active",
+                    )
+                    .order_by(
+                        WeComFollowRelationship.external_contact_id,
+                        WeComFollowRelationship.add_time,
+                        WeComFollowRelationship.id,
+                    )
+                )
+            ).scalars().all()
+            for rel in rels:
+                rels_by_mirror.setdefault(rel.external_contact_id, []).append(rel)
+
+    # 企微账号 → CRM 在职用户（只认唯一映射；一个账号对上两个人就不猜）
+    users = (
+        await session.execute(select(User).where(User.status == "active"))
+    ).scalars().all()
+    mapped: dict[str, list[int]] = {}
+    for user in users:
+        if user.wecom_userid:
+            mapped.setdefault(user.wecom_userid, []).append(user.id)
+    # 名字表直接取在职用户：人数不多，避免再拼一次大 IN。
+    user_names = {
+        uid: name
+        for uid, name in (await session.execute(
+            select(User.id, User.name).where(User.status == "active")
+        )).all()
+    }
+
+    for row in rows:
+        customer_followers = followers_by_customer.get(row["customer_id"], [])
+        ordered: list[int] = []
+        ext = row["external_userid"]
+        mirror_id = mirror_by_ext.get(ext) if ext else None
+        for rel in rels_by_mirror.get(mirror_id, []) if mirror_id else []:
+            ids = mapped.get(rel.wecom_userid, [])
+            if len(ids) == 1 and ids[0] not in ordered:
+                ordered.append(ids[0])
+        for user_id in customer_followers:
+            if user_id not in ordered:
+                ordered.append(user_id)
+        owner_id = ordered[0] if ordered else row["owner_id"]
+        if owner_id is not None and owner_id not in ordered:
+            ordered.insert(0, owner_id)
+        row["owner_id"] = owner_id
+        row["owner_name"] = user_names.get(owner_id, "") if owner_id else ""
+        row["follower_ids"] = ordered
+        row["follower_names"] = "、".join(
+            user_names.get(uid, f"#{uid}") for uid in ordered
         )
     return rows
 
@@ -159,13 +262,17 @@ def _write_csv(rows: list[dict], path: Path) -> None:
     with path.open("w", newline="", encoding="utf-8-sig") as handle:
         writer = csv.writer(handle)
         writer.writerow(
-            ["客户id", "客户名", "归属人id", "联系人数", "手机号", "企微userid", "跳过原因"]
+            ["客户id", "客户名", "归属人id", "归属人", "跟进人数", "跟进人",
+             "联系人数", "手机号", "企微userid", "跳过原因"]
         )
         for row in rows:
             writer.writerow([
                 row["customer_id"],
                 row["customer_name"],
                 row["owner_id"] or "",
+                row.get("owner_name", ""),
+                len(row.get("follower_ids", [])),
+                row.get("follower_names", ""),
                 len(row["contact_ids"]),
                 row["mobile"] or "",
                 row["external_userid"] or "",
@@ -219,6 +326,14 @@ async def execute(rows: list[dict], operator_id: int | None) -> str:
             )
             session.add(lead)
             await session.flush()
+            if row.get("follower_ids"):
+                await add_lead_followers(
+                    session,
+                    lead.id,
+                    row["follower_ids"],
+                    source="wecom_demote",
+                    created_by=operator_id,
+                )
 
             # 备份：回滚要知道这一批改了什么
             await session.execute(text(
@@ -237,6 +352,7 @@ async def execute(rows: list[dict], operator_id: int | None) -> str:
                 "snap": json.dumps({
                     "name": customer.name,
                     "owner_id": customer.owner_id,
+                    "follower_ids": row.get("follower_ids", []),
                     "deleted_at": customer.deleted_at.isoformat() if customer.deleted_at else None,
                 }),
             })

@@ -20,7 +20,12 @@ STATUS_LABEL = {
 }
 
 
-def serialize_lead(lead: Lead, *, owner_name: str | None = None) -> dict:
+def serialize_lead(
+    lead: Lead,
+    *,
+    owner_name: str | None = None,
+    followers: list[dict] | None = None,
+) -> dict:
     return {
         "id": lead.id,
         "name": lead.name,
@@ -36,6 +41,9 @@ def serialize_lead(lead: Lead, *, owner_name: str | None = None) -> dict:
         "status_label": STATUS_LABEL.get(lead.status, lead.status),
         "owner_id": lead.owner_id,
         "owner_name": owner_name,
+        # 共同跟进人：企微里加过这个好友的同事。列表里展示「共同跟进 N 人」，
+        # 避免非负责人打开时误以为这条线索不属于自己。
+        "followers": followers or [],
         "converted_customer_id": lead.converted_customer_id,
         "converted_contact_id": lead.converted_contact_id,
         "converted_opportunity_id": lead.converted_opportunity_id,
@@ -97,11 +105,16 @@ async def apply_data_scope(
     """线索池里的未分配线索大家都能看到，已分配的按数据范围过滤。
 
     `department_and_sub` 取本部门及所有下级部门，见 app/core/data_scope.py。
+
+    2026-12-05：已分配线索不再只看负责人 —— 企微一个好友常被多位同事加过，
+    只按 `owner_id` 过滤会让其余加过的人在列表里看不到。改按「负责人或
+    跟进人（`lead_followers`）」判断，与详情接口同一口径。
     """
+    from app.modules.lead.followers import lead_scope_clause
+
     owner_ids = await scoped_owner_ids(session, user)
-    if owner_ids is None:
-        return stmt
-    return stmt.where(or_(Lead.owner_id.in_(owner_ids), Lead.owner_id.is_(None)))
+    clause = lead_scope_clause(owner_ids)
+    return stmt if clause is None else stmt.where(clause)
 
 
 async def get_lead_or_404(session: AsyncSession, lead_id: int) -> Lead:
@@ -115,14 +128,16 @@ async def assert_lead_visible(session: AsyncSession, user, lead: Lead) -> None:
     """校验线索在当前用户的数据范围内（不含取数）。
 
     恢复回收站线索这类"已经有对象、只需校验"的场景用这个，
-    避免为了校验再查一次库。
+    避免为了校验再查一次库。口径与列表一致：无主线索放行；有主线索看
+    负责人或跟进人是否落在数据范围内。
     """
-    from app.core.data_scope import ensure_in_scope
+    from app.core.errors import AppError, ErrorCode
+    from app.modules.lead.followers import is_lead_visible_to
 
-    # 线索池里的无主线索（无负责人）仍可查看：口径与公海客户一致
-    await ensure_in_scope(
-        session, user, owner_id=lead.owner_id, label="线索", allow_unowned=True
-    )
+    owner_ids = await scoped_owner_ids(session, user)
+    if await is_lead_visible_to(session, lead, owner_ids):
+        return
+    raise AppError(ErrorCode.DATA_SCOPE_DENIED, "该线索不在你的数据范围内", 403)
 
 
 async def get_visible_lead(session: AsyncSession, user, lead_id: int) -> Lead:

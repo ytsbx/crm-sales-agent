@@ -6,6 +6,8 @@
 新口径：
 1. 企微进来的好友先落**线索**（一条外部联系人 = 一条线索），归属取企微里的
    **添加人**（跟进关系里 add_time 最早、且能映射到唯一在职 CRM 账号的那位）；
+   所有加过这个好友的同事都记成**共同跟进人**（`lead_followers`），
+   谁都不要因为「不是添加人」而在线索中心看不到；
 2. 线索由添加人补公司信息，再走既有的「线索转客户」，人在那一步挂成公司下的联系人；
 3. 客户中心只按公司看，人挂在公司下面。
 
@@ -127,6 +129,13 @@ def _plan(snapshot):
         candidates.sort(key=lambda item: (item[0], item[1]))
         owner_id = candidates[0][2]
         owner_rel = next(rel for rel in relations if rel.id == candidates[0][1])
+        # 加过这个好友的同事全部记成共同跟进人（含负责人自己）。
+        # 一个好友被三个人加很常见：只记添加人，另外两人在线索中心就看不到，
+        # 与「企业微信加了的都要能看见」的口径不符。
+        follower_ids: list[int] = []
+        for _add_time, _rel_id, crm_id in candidates:
+            if crm_id not in follower_ids:
+                follower_ids.append(crm_id)
 
         # 名字取添加人在企微里给别人写的备注，其次昵称 —— 备注是销售自己认得的称呼。
         remarks = [_text(getattr(rel, 'remark', '')) for rel in relations]
@@ -144,6 +153,7 @@ def _plan(snapshot):
             'company': company,
             'mobile': mobile,
             'owner_id': owner_id,
+            'follower_ids': follower_ids,
             'source_detail': f'企微添加 · {add_way}' if add_way else '企微添加',
             'other_followers': len(candidates) - 1,
         })
@@ -213,6 +223,15 @@ async def execute_lead_import(session: AsyncSession, *, digest: str, operator_id
         )
         session.add(record)
         await session.flush()
+        from app.modules.lead.followers import add_lead_followers
+
+        await add_lead_followers(
+            session,
+            record.id,
+            item['follower_ids'],
+            source='wecom',
+            created_by=operator_id,
+        )
         row.normalize_status = NORMALIZE_LEADED
         row.normalized_by = operator_id
         row.normalized_at = now

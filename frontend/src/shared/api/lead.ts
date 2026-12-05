@@ -27,6 +27,8 @@ export interface Lead {
   external_userid?: string | null
   /** 企微资料里带的公司名（草稿），转客户时作为建议名。 */
   suggested_company?: string | null
+  /** 共同跟进人（企微里加过这个好友的同事）；负责人也在其中。 */
+  followers?: { user_id: number; name: string; source?: string | null }[]
 }
 
 export interface DuplicateCandidate {

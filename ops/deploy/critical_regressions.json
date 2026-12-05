@@ -1,0 +1,135 @@
+[
+  {
+    "id": "receivables",
+    "rule": "新增或调高有效应收不得超过订单额；分配重排、超额到账和订单未收口径保持一致",
+    "tests": [
+      "tests/test_payment_consistency.py",
+      "tests/test_payment_rebalance_order.py"
+    ]
+  },
+  {
+    "id": "payment_void",
+    "rule": "财务作废回款反向恢复分配，重复作废不重复冲销；已结算退货不得绕过限制",
+    "tests": [
+      "tests/test_payment_void.py"
+    ]
+  },
+  {
+    "id": "decimal",
+    "rule": "金额专项全链路：Decimal精确计算和JSON出口、报价/审批/订单/回款/定价/分析/Agent/ERP精度、精确重放、阈值、毛利率、人民币及分期舍入规则保持一致",
+    "tests": [
+      "tests/test_decimal_b03_15_split_half_up.py",
+      "tests/test_decimal_batch2_quote_approval.py",
+      "tests/test_decimal_batch3_order_payment.py",
+      "tests/test_decimal_batch4_pricing_product.py",
+      "tests/test_decimal_batch5_customer_opp_inquiry.py",
+      "tests/test_decimal_batch6_analytics_targets.py",
+      "tests/test_decimal_batch7_sample_insight.py",
+      "tests/test_decimal_batch8_agent_erp.py",
+      "tests/test_decimal_fx_removal.py",
+      "tests/test_decimal_json_exit.py",
+      "tests/test_decimal_q4_replay.py",
+      "tests/test_decimal_q5_threshold_config.py",
+      "tests/test_decimal_q6_master_sync.py",
+      "tests/test_decimal_q7_margin_exact.py"
+    ]
+  },
+  {
+    "id": "allocation_consumers",
+    "rule": "应收分配调整后任务、分析及订单等消费方口径一致，人工状态不被自动刷新覆盖",
+    "tests": [
+      "tests/test_batch12_allocation_chain.py"
+    ]
+  },
+  {
+    "id": "sales_returns",
+    "rule": "退货范围、审核、结算、数量金额及拒绝分支继续按已确认规则执行",
+    "tests": [
+      "tests/test_sales_return.py"
+    ]
+  },
+  {
+    "id": "idempotency",
+    "rule": "同用户同请求键同内容重放不重复写入；不同内容冲突、失败后允许正确重试",
+    "tests": [
+      "tests/test_request_idempotency.py",
+      "tests/test_quote_request_idempotency.py",
+      "tests/test_sample_create_idempotency.py"
+    ]
+  },
+  {
+    "id": "permissions",
+    "rule": "会签、客户查重、分配、公海与搜索遵守权限和数据范围，锁内复查不能被旧授权绕过",
+    "tests": [
+      "tests/test_cosign_permission.py",
+      "tests/test_customer_dedup_scope.py",
+      "tests/test_customer_duplicate_scope.py",
+      "tests/test_customer_assignment_permissions.py",
+      "tests/test_rework_a1_lock_scope.py",
+      "tests/test_search_scope.py",
+      "tests/test_pool_protection_filter.py"
+    ]
+  },
+  {
+    "id": "session_and_cancel",
+    "rule": "过期会话拒绝旧令牌；订单草稿作废保留明细和审计，已转正式订单的草稿不得作废",
+    "tests": [
+      "tests/test_auth_session_expiry.py",
+      "tests/test_order_draft_cancel.py"
+    ]
+  },
+  {
+    "id": "wecom",
+    "rule": "企微操作受模块权限限制，转接关系和台账遵守已有归属与处理规则",
+    "tests": [
+      "tests/test_wecom_operation_permissions.py",
+      "tests/test_wecom_transfer_ledger.py"
+    ]
+  },
+  {
+    "id": "document_archive",
+    "rule": "业务文档重放幂等、原件归档校验；缺失或损坏不能静默替换",
+    "tests": [
+      "tests/test_bizdoc_idempotency_and_archive.py"
+    ]
+  },
+  {
+    "id": "pricing_and_exports",
+    "rule": "核价、报价冻结、PDF/Excel与助手报价卡金额精度、物流确认及试算口径保持一致",
+    "tests": [
+      "tests/test_agent_quote_card_precision.py",
+      "tests/test_logistics_quote.py",
+      "tests/test_pricing_simulation_precision.py",
+      "tests/test_quote_cost_gate.py",
+      "tests/test_quote_doc_freeze.py",
+      "tests/test_quote_pdf_precision.py",
+      "tests/test_quote_xlsx_precision.py"
+    ]
+  },
+  {
+    "id": "survey_ownership",
+    "rule": "客户评价汇总、总数、分页、筛选与答卷均限制本人；修改他人编号拒绝，管理员保留全部范围",
+    "tests": [
+      "tests/test_customer_satisfaction.py"
+    ]
+  },
+  {
+    "id": "jst_catalog",
+    "rule": "聚水潭普通规格及真实套装只同步授权资料与组成数量，保留人工维护物理量、图片、金额；金额只在价格中心维护；分页断点、权限、回放及失败回滚有效",
+    "tests": [
+      "tests/test_jst_product_sync.py",
+      "tests/test_product_bundles.py",
+      "tests/test_packing_cost_ownership.py"
+    ]
+  },
+  {
+    "id": "wecom_lead_flow",
+    "rule": "企微好友只生成线索并归属添加人；加过好友的同事都能看到同一条线索，任一人转化后其余跟进人同步为客户跟进人",
+    "tests": [
+      "tests/test_wecom_lead_import.py",
+      "tests/test_lead_followers.py",
+      "tests/test_wecom_demote_plan.py",
+      "tests/test_wecom_customer_import_retired.py"
+    ]
+  }
+]
