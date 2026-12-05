@@ -109,6 +109,9 @@ export default function ProductListPage() {
       title: '产品信息',
       dataIndex: 'name',
       align: 'left' as const,
+      // 产品列原先吃掉大半张表，SKU / 状态 / 创建时间被推到最右侧。
+      // 收到 52%，右侧三列按固定比例分剩下的空间，视线不用横跨整屏。
+      width: compact ? '60%' : '52%',
       render: (text: string, record: Product) => (
         <div className="product-cell">
           <span className="product-thumb" aria-hidden>
@@ -142,7 +145,7 @@ export default function ProductListPage() {
     {
       title: 'SKU',
       dataIndex: 'sku_count',
-      width: compact ? 84 : 110,
+      width: compact ? '20%' : '14%',
       render: (value: number) => (
         <span className="product-sku-badge">{value}<em>个</em></span>
       ),
@@ -150,7 +153,7 @@ export default function ProductListPage() {
     {
       title: '状态',
       dataIndex: 'status',
-      width: compact ? 82 : 110,
+      width: compact ? '20%' : '14%',
       render: (v: string) => (
         <span className={v === 'active' ? 'product-status is-active' : 'product-status is-off'}>
           <StatusDot label={v === 'active' ? '在售' : '停用'} tone={v === 'active' ? 'green' : 'grey'} />
@@ -162,16 +165,10 @@ export default function ProductListPage() {
       : [{
           title: '创建时间',
           dataIndex: 'created_at',
-          width: 180,
-          render: (v: string) => {
-            const [date, time] = formatBeijingTime(v).split(' ')
-            return (
-              <span className="product-created">
-                <span>{date}</span>
-                <em>{time}</em>
-              </span>
-            )
-          },
+          width: '20%',
+          render: (v: string) => (
+            <span className="product-created">{formatBeijingTime(v)}</span>
+          ),
         }]),
   ]
 

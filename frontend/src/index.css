@@ -2519,6 +2519,15 @@ button.notice-item-main:hover .notice-item-action {
 .products-table .semi-table-tbody > .semi-table-row:hover > .semi-table-row-cell {
   background: #f8faff !important;
 }
+/* 产品表只保留整行浅色悬停，不再给悬停行单独加蓝色左边框；
+   蓝色左条只在真正的选中行出现，避免看起来像某一行被永久标记。 */
+.products-table .semi-table-tbody > .semi-table-row:hover > .semi-table-row-cell:first-child {
+  box-shadow: none;
+}
+.products-table .semi-table-tbody > .semi-table-row.semi-table-row-selected > .semi-table-row-cell:first-child,
+.products-table .semi-table-tbody > .semi-table-row.semi-table-row-selected:hover > .semi-table-row-cell:first-child {
+  box-shadow: inset 2px 0 0 0 #2f6df6;
+}
 .products-table .semi-table-tbody > .semi-table-row:last-child > .semi-table-row-cell {
   border-bottom: 0 !important;
 }
@@ -2641,16 +2650,16 @@ button.notice-item-main:hover .notice-item-action {
 }
 .product-thumb {
   position: relative;
-  width: 48px;
-  height: 48px;
+  width: 44px;
+  height: 44px;
   flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  border: 1px solid #e6ecf5;
-  border-radius: 10px;
-  background: #f6f8fb;
+  border: 1px solid #dbe7ff;
+  border-radius: 8px;
+  background: #fff;
 }
 .product-thumb img {
   position: absolute;
@@ -2664,7 +2673,7 @@ button.notice-item-main:hover .notice-item-action {
 .product-thumb-placeholder {
   width: 20px;
   height: 20px;
-  color: #b4c0d2;
+  color: #a9c1ec;
 }
 .product-cell-copy {
   display: flex;
@@ -2740,18 +2749,12 @@ button.notice-item-main:hover .notice-item-action {
   background: #f4f5f7;
 }
 .product-created {
-  display: inline-flex;
-  flex-direction: column;
-  gap: 2px;
+  display: inline-block;
   color: var(--crm-text-2);
   font-size: 13px;
-  line-height: 1.35;
+  line-height: 1.4;
   font-variant-numeric: tabular-nums;
-}
-.product-created em {
-  font-style: normal;
-  color: var(--crm-text-3);
-  font-size: 12px;
+  white-space: nowrap;
 }
 
 @media (max-width: 900px) {
