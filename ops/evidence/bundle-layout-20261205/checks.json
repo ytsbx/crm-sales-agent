@@ -1,0 +1,10 @@
+{
+  "scope": "Desktop bundle panel only. Contents always visible; pagination and all existing action/permission conditions retained.",
+  "build": "passed",
+  "release_gate": "passed",
+  "preview": "1577px isolated browser; all four source bundles and components visible without expansion; edit callback, image callback and more menu checked",
+  "images": "4 sample bundles: source pic/pic_big null and CRM upload count 0. Source and uploaded real images supported using existing gallery; one batch metadata query per page.",
+  "database_changes": false,
+  "business_data_writes": false,
+  "production": "verified fdae368546e6db327585a113b720c6f276c92a8c; five bundles with contents immediately visible; image button opened gallery for 993343MX-B-1205; no upload performed"
+}
