@@ -23,9 +23,10 @@ interface Props {
   onClick: () => void
   /** 缩略图边长，默认 40 */
   size?: number
+  fit?: 'cover' | 'contain'
 }
 
-export default function SkuImageCell({ images, canWrite = false, onClick, size = 40 }: Props) {
+export default function SkuImageCell({ images, canWrite = false, onClick, size = 40, fit = 'cover' }: Props) {
   const first = images[0]
   const [url, setUrl] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
@@ -103,7 +104,7 @@ export default function SkuImageCell({ images, canWrite = false, onClick, size =
     >
       <div style={box}>
         {url ? (
-          <img src={url} alt="SKU 图片" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+          <img src={url} alt="SKU 图片" style={{ width: '100%', height: '100%', objectFit: fit }} />
         ) : failed ? (
           <span style={{ color: 'var(--crm-error)' }}>!</span>
         ) : first ? (

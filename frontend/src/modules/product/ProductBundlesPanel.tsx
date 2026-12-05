@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
-import { Button, Dropdown, Pagination, Popconfirm, Spin, Tag } from '@douyinfe/semi-ui'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Button, Dropdown, Pagination, Popconfirm, Spin, Tag, Toast } from '@douyinfe/semi-ui'
 import { api } from '../../shared/api/client'
 import type { PageResult, Sku } from '../../shared/types'
 import { usePermissions } from '../../shared/hooks/permissions'
 import SectionCard from '../../shared/components/SectionCard'
 import SkuImageCell from './SkuImageCell'
-import { listBusinessFilesBatch } from '../../shared/api/file'
+import { deleteFile, listBusinessFilesBatch } from '../../shared/api/file'
 
 interface Bundle extends Sku {
   components: { code: string; quantity: string; sku_id: number | null; product_id: number | null; name: string | null; unit: string | null }[]
@@ -19,6 +19,17 @@ export default function ProductBundlesPanel({ productId, onEdit, onImages, onMas
 }) {
   const [page, setPage] = useState(1)
   const { can } = usePermissions()
+  const queryClient = useQueryClient()
+  const canManageImages = can('product:manage') && can('file:manage')
+  const removeImage = useMutation({
+    mutationFn: ({ fileId }: { fileId: number; skuId: number }) => deleteFile(fileId),
+    onSuccess: (_, target) => {
+      Toast.success('图片已删除')
+      void queryClient.invalidateQueries({ queryKey: ['sku-images'] })
+      void queryClient.invalidateQueries({ queryKey: ['business-files', 'sku', target.skuId] })
+    },
+    onError: (error: Error) => Toast.error(error.message || '删除失败'),
+  })
   const query = useQuery({
     queryKey: ['product-bundles', productId, page],
     queryFn: () => api.get<PageResult<Bundle>>(`/products/${productId}/bundles`, { page, page_size: 20 }),
@@ -38,17 +49,10 @@ export default function ProductBundlesPanel({ productId, onEdit, onImages, onMas
       : !query.data?.items.length ? <div className="bundle-empty">还没有已同步的相关套装</div>
       : <>
         <div className="bundle-list">
-          {query.data.items.map((row) => <article className="bundle-card" key={row.id} aria-label={row.name || row.sku_code}>
+          {query.data.items.map((row) => {
+            const images = (imagesQuery.data?.[row.id] ?? []).filter((image) => (image.mime_type ?? '').toLowerCase().startsWith('image/'))
+            return <article className="bundle-card" key={row.id} aria-label={row.name || row.sku_code}>
             <div className="bundle-card-head">
-              <div className="bundle-card-image">
-                {row.source_image_url ? <button type="button" className="bundle-source-image" onClick={() => onImages(row)} aria-label={`查看套装图片：${row.name || row.sku_code}`}>
-                  <img src={row.source_image_url} alt={row.name || row.sku_code} loading="lazy" referrerPolicy="no-referrer" />
-                </button> : <SkuImageCell
-                  images={(imagesQuery.data?.[row.id] ?? []).filter((image) => (image.mime_type ?? '').toLowerCase().startsWith('image/'))}
-                  canWrite={can('product:manage')} onClick={() => onImages(row)} size={60}
-                />}
-                {!row.source_image_url && !(imagesQuery.data?.[row.id] ?? []).some((image) => (image.mime_type ?? '').toLowerCase().startsWith('image/')) && <span>{imagesQuery.isError ? '图片未读取' : imagesQuery.isLoading ? '读取中…' : '暂无图片'}</span>}
-              </div>
               <div className="bundle-card-heading">
                 <div className="bundle-card-title">
                   <h3>{row.name || row.sku_code}</h3>
@@ -73,6 +77,22 @@ export default function ProductBundlesPanel({ productId, onEdit, onImages, onMas
               </div>
             </div>
             <div className="bundle-card-body">
+              <div className="bundle-image-list" aria-label="套装全部图片">
+                {row.source_image_url && <button type="button" className="bundle-source-image" onClick={() => onImages(row)} aria-label={`查看套装图片：${row.name || row.sku_code}`}>
+                  <img src={row.source_image_url} alt={row.name || row.sku_code} loading="lazy" referrerPolicy="no-referrer" />
+                </button>}
+                {images.map((image) => <div className="bundle-image-item" key={image.id}>
+                  <SkuImageCell images={[image]} onClick={() => onImages(row)} size={144} fit="contain" />
+                  <div className="bundle-image-caption" title={image.file_name}>{image.file_name}</div>
+                  {canManageImages && <Popconfirm title="删除这张图片？" content="删除后不可恢复" onConfirm={() => removeImage.mutate({ fileId: image.id, skuId: row.id })}>
+                    <button type="button" className="crm-text-action bundle-image-delete" disabled={removeImage.isPending}>删除</button>
+                  </Popconfirm>}
+                </div>)}
+                {!row.source_image_url && !images.length && <div className="bundle-card-image">
+                  <SkuImageCell images={[]} canWrite={canManageImages} onClick={() => onImages(row)} size={60} />
+                  <span>{imagesQuery.isError ? '图片未读取' : imagesQuery.isLoading ? '读取中…' : '暂无图片'}</span>
+                </div>}
+              </div>
               <div className="bundle-components-heading">套装组成 <span>{row.components.length} 种商品</span></div>
               <ul className="bundle-components">
                 {row.components.map((item) => <li className="bundle-component" key={item.code}>
@@ -86,7 +106,7 @@ export default function ProductBundlesPanel({ productId, onEdit, onImages, onMas
                 </li>)}
               </ul>
             </div>
-          </article>)}
+          </article>})}
         </div>
         <div className="bundle-pagination"><Pagination currentPage={page} pageSize={20} total={query.data.total} onPageChange={setPage} /></div>
       </>}
