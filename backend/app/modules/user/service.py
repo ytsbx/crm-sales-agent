@@ -343,8 +343,30 @@ async def set_user_status(
         # 兼容修复前已停用、但会话行还没吊销的存量账号：启用时再清一次，
         # 保证“重新启用必须重新登录”，不要求上线时先跑数据订正。
         await revoke_user_sessions(session, user.id, reason=REASON_ACCOUNT_DISABLED)
+    old_status = user.status
     user.status = status
     await session.flush()
+    if old_status == "active" and status in ("disabled", "archived"):
+        # 2026-12-05：停用/离职当天把他从所有未结束线索的跟进人里移出，
+        # 还有别人跟的不动，移空了回公海；已转化/已废弃的线索保留历史。
+        from app.modules.lead.followers import offboard_user_from_leads
+
+        reason = "员工离职归档" if status == "archived" else "员工账号停用"
+        await offboard_user_from_leads(
+            session,
+            user.id,
+            operator_id=operator_id,
+            reason=reason,
+        )
+        # 客户侧只移出跟进人：不转交、不放入公海、不动客户档案（2026-12-05 主人口径）。
+        from app.modules.customer.followers import offboard_user_from_customers
+
+        await offboard_user_from_customers(
+            session,
+            user.id,
+            operator_id=operator_id,
+            reason=reason,
+        )
     return user
 
 

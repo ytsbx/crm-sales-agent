@@ -1538,13 +1538,16 @@ async def search_leads(ctx: ToolContext, keyword: str = "", status: str = "") ->
         )
     if status:
         stmt = stmt.where(Lead.status == status)
-    # 线索池里未分配的线索人人可见，已分配的按数据范围过滤（与业务模块一致）
-    stmt = await _scope(
-        stmt.order_by(Lead.id.desc()).limit(15),
-        ctx,
-        Lead.owner_id,
-        allow_unowned=True,
+    # 只看自己参与的线索；没有跟进人的线索仅主管可见（与线索中心一致）
+    from app.modules.lead.followers import lead_scope_clause
+
+    clause = lead_scope_clause(
+        await scoped_owner_ids(ctx.session, ctx.user),
+        include_unassigned=ctx.user.has("lead:assign"),
     )
+    if clause is not None:
+        stmt = stmt.where(clause)
+    stmt = stmt.order_by(Lead.id.desc()).limit(15)
 
     from app.modules.lead.service import STATUS_LABEL
 

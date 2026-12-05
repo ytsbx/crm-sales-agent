@@ -421,8 +421,18 @@ async def materialize_business_notifications(
                     if source_type == 'quote' and source.deleted_at is not None:
                         continue
                     owner_ids = await scoped_owner_ids(session, viewer)
-                    if owner_ids is not None and source.owner_id not in owner_ids:
-                        if source_type not in ('customer', 'lead') or source.owner_id is not None:
+                    if source_type == 'lead' and owner_ids is not None:
+                        from app.modules.lead.followers import is_lead_visible_to
+
+                        if not await is_lead_visible_to(
+                            session,
+                            source,
+                            owner_ids,
+                            include_unassigned=viewer.has("lead:assign"),
+                        ):
+                            continue
+                    elif owner_ids is not None and source.owner_id not in owner_ids:
+                        if source_type != 'customer' or source.owner_id is not None:
                             continue
                     if customer:
                         if not is_admin and not viewer.has('customer:view'):

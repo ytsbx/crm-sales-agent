@@ -327,6 +327,15 @@ async def visible_object(
         # 也不能再往上挂新的。此前这里不过滤，软删对象上的附件照样能下载。
         # （销售订单没有 deleted_at，所以要用 getattr 取，别写死。）
         stmt = stmt.where(deleted_at.is_(None))
+    if business_type == "lead":
+        from app.modules.lead.followers import lead_scope_clause
+
+        clause = lead_scope_clause(
+            owner_ids, include_unassigned=user.has("lead:assign")
+        )
+        if clause is None:
+            return (await session.execute(stmt)).first() is not None
+        return (await session.execute(stmt.where(clause))).first() is not None
     if business_type == "quote":
         scope = Quote.owner_id.in_(owner_ids) if owner_ids is not None else None
         return (await session.execute(stmt.where(draft_scope(Quote, user.id, scope)))).first() is not None

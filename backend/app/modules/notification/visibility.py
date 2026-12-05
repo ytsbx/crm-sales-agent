@@ -77,7 +77,13 @@ async def process_notification_filter(session: AsyncSession, user: CurrentUser):
             if kind == 'customer':
                 stmt = stmt.where(customer_scope_clause_from(owners))
             elif kind == 'lead':
-                stmt = stmt.where(or_(model.owner_id.in_(owners), model.owner_id.is_(None)))
+                from app.modules.lead.followers import lead_scope_clause
+
+                clause = lead_scope_clause(
+                    owners, include_unassigned=user.has("lead:assign")
+                )
+                if clause is not None:
+                    stmt = stmt.where(clause)
             else:
                 stmt = stmt.where(model.owner_id.in_(owners))
         if kind == 'quote':

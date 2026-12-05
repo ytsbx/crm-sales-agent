@@ -16,7 +16,7 @@ TEMPLATE_HEADERS = [
     "邮箱",
     "省份",
     "来源",
-    "负责人登录名",
+    "跟进人登录名",
     "备注",
 ]
 
@@ -29,13 +29,13 @@ EXPORT_HEADERS = [
     "省份",
     "来源",
     "状态",
-    "负责人",
+    "跟进人",
     "最近跟进",
     "创建时间",
 ]
 
 
-def lead_export_row(lead, owner_name: str | None) -> list:
+def lead_export_row(lead, follower_names: str | None) -> list:
     return [
         lead.name,
         lead.company_name or "",
@@ -45,7 +45,7 @@ def lead_export_row(lead, owner_name: str | None) -> list:
         lead.region or "",
         lead.source or "",
         STATUS_LABEL.get(lead.status, lead.status),
-        owner_name or "",
+        follower_names or "",
         to_business(lead.last_followup_at).strftime("%Y-%m-%d") if lead.last_followup_at else "",
         to_business(lead.created_at).strftime("%Y-%m-%d") if lead.created_at else "",
     ]

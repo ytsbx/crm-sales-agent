@@ -24,12 +24,16 @@ async def test_lead_conversion_uses_confirmed_customer_details(
     from app.modules.settings.model import SystemSetting
 
     SystemSetting.__table__.create(db_session.get_bind(), checkfirst=True)
-    lead = Lead(id=1, name="周转箱采购需求", owner_id=101, mobile="13800000000")
+    lead = Lead(id=1, name="周转箱采购需求", mobile="13800000000")
     db_session.add(lead)
     db_session.commit()
     request = Request({"type": "http", "headers": []})
     user = make_user(101, permissions={"lead:convert"})
     session = SyncSessionAsAsync(db_session)
+    from app.modules.lead.followers import add_lead_followers
+
+    await add_lead_followers(session, lead.id, [101], source="creator")
+    db_session.commit()
 
     for incomplete in (
         LeadConvert(customer_type=customer_type, customer_name="  "),

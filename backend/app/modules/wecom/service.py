@@ -3024,3 +3024,82 @@ __all__ = [
     "unbound_contacts",
     "unmatched_user_impacts",
 ]
+
+
+async def cleanup_deleted_friend_lead_followers(
+    session: AsyncSession, *, days: int = 7
+) -> dict:
+    """客户删好友满 N 天：把该员工从对应线索的跟进人里移出。
+
+    只处理仍未结束的线索；还有别的跟进人就继续跟，移空了退回公海。
+    员工已停用的账号不在这里处理（停用当天已经统一移出）。
+    返回 `{"removed": 移出关系数, "pooled": 退回公海线索数}`。
+    """
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import exists, func
+
+    from app.core.audit import write_audit
+    from app.modules.lead.followers import (
+        has_active_followers,
+        remove_lead_follower,
+    )
+    from app.modules.lead.model import Lead, LeadFollower
+    from app.modules.user.model import User
+    from app.modules.wecom.model import WeComExternalContact, WeComFollowRelationship
+
+    cutoff = datetime.now(UTC) - timedelta(days=days)
+    deleted_link = exists(
+        select(WeComFollowRelationship.id)
+        .join(
+            WeComExternalContact,
+            WeComExternalContact.id == WeComFollowRelationship.external_contact_id,
+        )
+        .where(
+            WeComFollowRelationship.wecom_userid == User.wecom_userid,
+            WeComExternalContact.external_userid == Lead.external_userid,
+            WeComFollowRelationship.status == "deleted",
+            func.coalesce(
+                WeComFollowRelationship.last_sync_at, WeComFollowRelationship.add_time
+            )
+            <= cutoff,
+        )
+    )
+    rows = (
+        await session.execute(
+            select(LeadFollower, Lead)
+            .join(Lead, Lead.id == LeadFollower.lead_id)
+            .join(User, User.id == LeadFollower.user_id)
+            .where(
+                LeadFollower.deleted_at.is_(None),
+                Lead.deleted_at.is_(None),
+                Lead.status.in_(("pending", "assigned", "following")),
+                User.status == "active",
+                User.wecom_userid.is_not(None),
+                deleted_link,
+            )
+            .with_for_update(of=LeadFollower)
+        )
+    ).all()
+
+    removed = 0
+    pooled = 0
+    for follower, lead in rows:
+        if not await remove_lead_follower(session, lead.id, follower.user_id):
+            continue
+        removed += 1
+        if not await has_active_followers(session, lead.id):
+            lead.status = "pending"
+            pooled += 1
+        await write_audit(
+            session,
+            operator_id=None,
+            action="remove_follower",
+            business_type="lead",
+            business_id=lead.id,
+            before={"follower_id": follower.user_id, "reason": f"客户删除好友满{days}天"},
+            after={"removed": True},
+            source="SCHEDULER",
+        )
+    await session.flush()
+    return {"removed": removed, "pooled": pooled}
