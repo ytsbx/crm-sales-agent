@@ -1,0 +1,11 @@
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade d4f1a7c2e9b5 -> e5a7c1d9b3f2, 线索中心去掉负责人，只保留跟进人
+INFO  [alembic.runtime.migration] Running upgrade e5a7c1d9b3f2, a824d197ef30 -> f9c1e2d3b4a5, 合并线索取消负责人与产品旧字段迁移分叉
+INFO  [alembic.runtime.migration] Running upgrade f9c1e2d3b4a5 -> b845e7d19a02, 记录聚水潭启用标记，商品可用状态统一跟随来源。
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running downgrade b845e7d19a02 -> f9c1e2d3b4a5, 记录聚水潭启用标记，商品可用状态统一跟随来源。
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade f9c1e2d3b4a5 -> b845e7d19a02, 记录聚水潭启用标记，商品可用状态统一跟随来源。

@@ -1,0 +1,22 @@
+{
+  "deployed_commit": "bfe19a33eb641abf0cf5aee71d6dfcf2c24443ff",
+  "backend_suite": {
+    "tests": "2752",
+    "failures": "0",
+    "errors": "0",
+    "skipped": "0",
+    "time": "36.746"
+  },
+  "frontend_build_passed": true,
+  "github_pushed": true,
+  "ui_verified": {
+    "parent": 559,
+    "sku_count": 4,
+    "52cm": "可用",
+    "63cm": "不可用",
+    "source_enable_controls_absent": true
+  },
+  "backfill": "running; full history NOT yet completed",
+  "audit_label_check": "pre-existing missing add_follower/pool_add_follower action labels; this change introduced no missing label",
+  "scope": "JST owns SKU enable/disable; imported inactive/backup allowed; deleted records not restored; manual SKU controls retained"
+}
