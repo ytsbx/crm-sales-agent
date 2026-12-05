@@ -1,0 +1,15 @@
+{
+  "backend_suite": {
+    "tests": "2755",
+    "failures": "0",
+    "errors": "0",
+    "time": "37.862"
+  },
+  "targeted_final_tests": 3,
+  "frontend_build": "passed",
+  "display_only": true,
+  "database_migration": false,
+  "all_skus_batch_query_count": 1,
+  "remaining": "pre-existing non-placeholder parent names preserved; generic derived labels do not rename stored records",
+  "scope_correction": "Mobile-specific adaptation 59532a5d was outside requested scope and reverted in 3382453a. Desktop display behavior equals feee4544."
+}
