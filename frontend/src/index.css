@@ -11698,3 +11698,28 @@ table:not(.semi-table) td.cell-right {
   white-space: nowrap;
   max-width: 100%;
 }
+
+/* Bundle contents stay visible; the card boundary expresses the grouping. */
+.bundle-total { color: var(--crm-text-3); font-size: 12px; }
+.bundle-list { display: flex; flex-direction: column; gap: 18px; }
+.bundle-card { border: 1px solid var(--crm-border); border-radius: 12px; overflow: hidden; background: var(--crm-bg-container, #fff); }
+.bundle-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; padding: 18px 22px; background: #f8faff; border-bottom: 1px solid #edf0f6; }
+.bundle-card-heading { min-width: 0; }
+.bundle-card-title { display: flex; align-items: flex-start; gap: 12px; }
+.bundle-card-title h3 { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.7; color: var(--crm-text); overflow-wrap: anywhere; }
+.bundle-card-title .semi-tag { flex: none; margin-top: 3px; }
+.bundle-card-meta { display: flex; flex-wrap: wrap; column-gap: 24px; row-gap: 5px; margin-top: 7px; color: var(--crm-text-3); font-size: 12px; line-height: 1.6; }
+.bundle-card-actions { display: flex; align-items: center; gap: 16px; flex: none; padding-top: 4px; }
+.bundle-card-body { padding: 16px 22px 20px; }
+.bundle-components-heading { color: var(--crm-text-2); font-size: 12px; font-weight: 500; margin-bottom: 12px; }
+.bundle-components-heading span { color: var(--crm-text-3); font-weight: 400; margin-left: 8px; }
+.bundle-components { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.bundle-component { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 14px; border: 1px solid #e9edf4; border-radius: 8px; background: #fff; }
+.bundle-component-copy { min-width: 0; font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
+.bundle-component-copy a { color: var(--crm-text-2); text-decoration: none; }
+.bundle-component-copy a:hover { color: var(--crm-primary); text-decoration: underline; }
+.bundle-component-code { display: block; color: var(--crm-text-3); font-size: 12px; margin-top: 3px; }
+.bundle-component-copy em { display: block; color: var(--crm-text-3); font-style: normal; font-size: 12px; }
+.bundle-component-quantity { flex: none; white-space: nowrap; font-size: 13px; font-weight: 600; color: #315895; background: #f1f5fc; border-radius: 5px; padding: 3px 9px; }
+.bundle-pagination { display: flex; justify-content: flex-end; margin-top: 20px; }
+.bundle-empty { display: flex; justify-content: center; align-items: center; gap: 12px; padding: 48px 16px; color: var(--crm-text-3); }
