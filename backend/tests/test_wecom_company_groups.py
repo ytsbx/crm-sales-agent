@@ -94,104 +94,36 @@ async def test_company_group_lists_same_short_name_contacts_only(db_session):
 
 
 @pytest.mark.anyio
-async def test_company_group_batch_create_and_bind(db_session):
+async def test_company_group_batch_create_and_bind_are_gone(db_session):
+    """整组建档 / 整组关联已停用（2026-12-05）：企微好友统一先生成线索。
+
+    接口保留路由只为给旧调用一个明确的 410，而不是 404。
+    """
     _prepare(db_session)
-    db_session.add_all(
-        [
-            WeComExternalContact(
-                id=41,
-                external_userid="group-41",
-                name="杨进勇",
-                corp_name="安亚邦",
-                normalize_status="pending",
-            ),
-            WeComExternalContact(
-                id=42,
-                external_userid="group-42",
-                name="李名浩",
-                corp_name="安亚邦",
-                normalize_status="pending",
-            ),
-            Customer(id=11, name="安亚邦（已有）", customer_type="企业", owner_id=101),
-        ]
-    )
+    db_session.add_all([
+        WeComExternalContact(id=41, external_userid="group-41", name="杨进勇",
+                             corp_name="安亚邦", normalize_status="pending"),
+        WeComExternalContact(id=42, external_userid="group-42", name="李名浩",
+                             corp_name="安亚邦", normalize_status="pending"),
+        Customer(id=11, name="安亚邦（已有）", customer_type="企业", owner_id=101),
+    ])
     db_session.flush()
     follow_customer(db_session, 11, 101)
     db_session.commit()
     actor = make_user(
-        101,
-        permissions=("wecom:view", "wecom:manage", "customer:create", "customer:update"),
+        101, permissions=("wecom:view", "wecom:manage", "customer:create", "customer:update")
     )
-    session = SyncSessionAsAsync(db_session)
-    app = _app(actor, session)
+    app = _app(actor, SyncSessionAsAsync(db_session))
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as client:
-        created = await client.post(
-            "/integrations/wecom/unbound-company-groups/create-customer",
-            json={
-                "contact_ids": [41, 42],
-                "company_key": "安亚邦",
-                "name": "安亚邦",
-            },
-        )
-        assert created.status_code == 200, created.text
-        result = created.json()["data"]
-        assert result["contact_count"] == 2
-        customer = db_session.get(Customer, result["customer_id"])
-        assert customer is not None and customer.name == "安亚邦"
-        linked = db_session.scalars(
-            select(WeComExternalContact).where(
-                WeComExternalContact.id.in_([41, 42])
-            )
-        ).all()
-        assert {row.crm_customer_id for row in linked} == {customer.id}
-        assert {row.normalize_status for row in linked} == {"created"}
-        assert {
-            db_session.get(Contact, row.crm_contact_id).customer_id for row in linked
-        } == {customer.id}
-
-        # 再建一组同简称联系人，验证整组关联已有客户。
-        db_session.add_all(
-            [
-                WeComExternalContact(
-                    id=43,
-                    external_userid="group-43",
-                    name="何海堂",
-                    corp_name="安亚邦",
-                    normalize_status="pending",
-                ),
-                WeComExternalContact(
-                    id=44,
-                    external_userid="group-44",
-                    name="刘钦洲",
-                    corp_name="安亚邦",
-                    normalize_status="pending",
-                ),
-            ]
-        )
-        db_session.commit()
-        bound = await client.post(
-            "/integrations/wecom/unbound-company-groups/bind-customer",
-            json={
-                "contact_ids": [43, 44],
-                "company_key": "安亚邦",
-                "customer_id": 11,
-            },
-        )
-        assert bound.status_code == 200, bound.text
-        assert bound.json()["data"]["contact_count"] == 2
-        assert bound.json()["data"]["customer_id"] == 11
-        linked = db_session.scalars(
-            select(WeComExternalContact).where(
-                WeComExternalContact.id.in_([43, 44])
-            )
-        ).all()
-        assert {row.crm_customer_id for row in linked} == {11}
-        assert {row.normalize_status for row in linked} == {"bound"}
-        assert db_session.query(AuditLog).filter_by(
-            action="wecom_batch_create_customer"
-        ).count() == 1
-        assert db_session.query(AuditLog).filter_by(
-            action="wecom_batch_bind_customer"
-        ).count() == 1
+        for path, payload in (
+            ("/integrations/wecom/unbound-company-groups/create-customer",
+             {"contact_ids": [41, 42], "company_key": "安亚邦", "name": "安亚邦"}),
+            ("/integrations/wecom/unbound-company-groups/bind-customer",
+             {"contact_ids": [41, 42], "company_key": "安亚邦", "customer_id": 11}),
+        ):
+            response = await client.post(path, json=payload)
+            assert response.status_code == 410, response.text
+            assert "线索" in response.text
+    assert db_session.query(Customer).count() == 1
