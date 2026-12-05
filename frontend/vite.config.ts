@@ -4,6 +4,11 @@ import { defineConfig } from 'vite'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
+  build: {
+    // 微信/部分安卓内嵌 WebView 不认 `@media (width<=680px)` 这种新范围语法；
+    // 指到 Chrome 87 让 Lightning CSS 降级成 `max-width`，移动端断点才会生效。
+    cssTarget: 'chrome87',
+  },
   server: {
     // 开发使用 5274；5173 留给生产静态构建。
     host: true,
