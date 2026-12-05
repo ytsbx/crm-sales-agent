@@ -7,79 +7,73 @@
   justify-content: flex-start !important;
 }
 
-/* ── 商品资料抽屉 ─────────────────────────────────────────────
-   原先把 SectionCard 一层层塞进抽屉：白卡叠白卡、每层都带重阴影，
-   560px 里像四五个独立弹窗摞在一起。这里改成平铺分区：
-   只保留一道浅边和底色差，数据本身撑起层次。 */
-.inventory-sheet .semi-sidesheet-header {
-  padding: 20px 24px 16px;
+/* ── 商品资料：右侧贴边详情栏 ─────────────────────────────
+   不再用遮罩 + 悬浮圆角卡片的弹窗语言。面板贴住右边缘、
+   和列表共用一张画布，只留一条竖向分割线；列表仍可滚动和切换。 */
+.inventory-page { transition: padding-right 0.18s ease; }
+@media (min-width: 1320px) {
+  .inventory-page.has-inspector { padding-right: 464px; }
+}
+.inventory-inspector .semi-sidesheet-inner {
+  background: var(--crm-surface, #fff);
+  border-left: 1px solid var(--crm-border, #e6e8ee);
+  border-radius: 0;
+  box-shadow: none !important;
+}
+.inventory-inspector .semi-sidesheet-content { background: var(--crm-surface, #fff); }
+.inventory-inspector .semi-sidesheet-header {
+  align-items: flex-start;
+  gap: 12px;
+  padding: 18px 22px 15px;
   border-bottom: 1px solid var(--crm-border, #e6e8ee);
 }
-.inventory-sheet .semi-sidesheet-header-title {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--crm-text-1, #181c23);
+.inventory-inspector .semi-sidesheet-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: inherit;
+  font-weight: inherit;
+  line-height: inherit;
+  color: inherit;
+  text-align: left;
 }
-.inventory-sheet .semi-sidesheet-body {
-  padding: 20px 24px 24px;
+.inventory-inspector .semi-sidesheet-close {
+  flex: none;
+  margin-top: -2px;
+  color: var(--crm-text-3, #727687);
+}
+.inventory-inspector .semi-sidesheet-close:hover {
+  color: var(--crm-text-1, #181c23);
+  background: var(--crm-surface-low, #f3f4f7);
+}
+.inventory-inspector .semi-sidesheet-body {
+  padding: 18px 22px 20px;
+}
+.inventory-inspector .semi-sidesheet-footer {
+  padding: 0;
+  border-top: 1px solid var(--crm-border, #e6e8ee);
+  background: var(--crm-surface, #fff);
 }
 .inventory-sheet-body {
   display: flex;
   flex-direction: column;
   gap: 24px;
 }
-
-/* 商品头：一眼确认“这是哪个 SKU”，不再只靠抽屉标题 */
-.inventory-product {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 14px;
-  border: 1px solid var(--crm-border, #e6e8ee);
-  border-radius: 12px;
-  background:
-    linear-gradient(135deg, rgba(47, 109, 246, 0.055), rgba(255, 255, 255, 0) 62%),
-    var(--crm-surface, #fff);
-}
-.inventory-product-media {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 58px;
-  height: 58px;
-  border: 1px solid var(--crm-border, #e6e8ee);
-  border-radius: 10px;
-  background: var(--crm-surface-low, #f3f4f7);
-  color: var(--crm-text-3, #727687);
-  overflow: hidden;
-}
-.inventory-product-media svg {
-  width: 26px;
-  height: 26px;
-}
-.inventory-product-media img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-.inventory-product-main {
-  flex: 1;
-  min-width: 0;
-}
-.inventory-product-name {
+.inventory-inspector-title { min-width: 0; }
+.inventory-inspector-name {
   font-size: 15px;
   font-weight: 600;
-  line-height: 1.5;
+  line-height: 1.45;
   color: var(--crm-text-1, #181c23);
   overflow-wrap: anywhere;
 }
-.inventory-product-meta {
+.inventory-inspector-meta {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px 10px;
-  margin-top: 6px;
-  font-size: 12px;
+  gap: 5px 8px;
+  margin-top: 5px;
+  font-size: 11.5px;
   color: var(--crm-text-3, #727687);
 }
 .inventory-code {
@@ -89,92 +83,78 @@
   color: var(--crm-text-2, #424655);
   font-variant-numeric: tabular-nums;
 }
-.inventory-status {
-  flex: none;
-  padding: 3px 9px;
+.inventory-inspector-status {
+  padding: 2px 8px;
   border-radius: var(--crm-radius-pill, 999px);
   background: var(--crm-surface-mid, #eceef2);
   color: var(--crm-text-3, #727687);
-  font-size: 11px;
-  font-weight: 500;
+  font-size: 10px;
 }
-.inventory-status.is-on {
+.inventory-inspector-status.is-on {
   background: rgba(0, 180, 42, 0.09);
   color: #12813a;
 }
 
-/* 分区标题：标题在左、用途说明在右，说明不抢数据 */
+/* 分区：标题一行，下面直接是数据；靠分割线和留白分层，不套卡片 */
 .inventory-section {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 .inventory-section-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--crm-surface-mid, #eceef2);
 }
 .inventory-section-head h3 {
   margin: 0;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--crm-text-1, #181c23);
 }
 .inventory-section-head > span {
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--crm-text-3, #727687);
   text-align: right;
 }
 
-/* 包装：两张并列的浅底信息卡，不再各自套一张白卡 */
+/* 包装：两列并排，中间一条细线分开 */
 .inventory-pack-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: 0;
+  padding: 5px 0 2px;
 }
-.inventory-pack-card {
-  padding: 12px 14px;
-  border: 1px solid var(--crm-border, #e6e8ee);
-  border-radius: 10px;
-  background: var(--crm-surface-low, #f3f4f7);
+.inventory-pack {
+  min-width: 0;
+  padding: 0 16px;
 }
+.inventory-pack:first-child { padding-left: 0; }
+.inventory-pack + .inventory-pack { border-left: 1px solid var(--crm-surface-mid, #eceef2); }
+.inventory-pack:last-child { padding-right: 0; }
 .inventory-pack-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 10px;
-  font-size: 13px;
+  margin-bottom: 5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--crm-text-2, #424655);
 }
-.inventory-pack-tag {
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: var(--crm-primary-soft, #eaf1fe);
-  color: var(--crm-primary, #2f6df6);
-  font-size: 10px;
-  font-weight: 600;
-}
-.inventory-pack-card dl {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  margin: 0;
-}
-.inventory-pack-card dl > div {
+.inventory-kv {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
+  gap: 12px;
+  padding: 4px 0;
 }
-.inventory-pack-card dt {
+.inventory-kv span {
   flex: none;
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--crm-text-3, #727687);
 }
-.inventory-pack-card dd {
-  margin: 0;
+.inventory-kv b {
+  min-width: 0;
   font-size: 12px;
   font-weight: 500;
   color: var(--crm-text-1, #181c23);
@@ -182,52 +162,26 @@
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
-
-/* 整件信息：一条横向摘要，三项等宽 */
-.inventory-carton {
-  display: grid;
-  grid-template-columns: 1.4fr 1fr 1fr;
-  gap: 1px;
-  padding: 12px 14px;
-  border: 1px solid var(--crm-border, #e6e8ee);
-  border-radius: 10px;
-  background: var(--crm-surface-low, #f3f4f7);
-}
-.inventory-carton > div {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-  padding-right: 10px;
-}
-.inventory-carton > div + div {
-  padding-left: 12px;
-  border-left: 1px solid var(--crm-border, #e6e8ee);
-}
-.inventory-carton span {
-  font-size: 11px;
+.inventory-kv b.is-empty {
   color: var(--crm-text-3, #727687);
+  font-weight: 400;
 }
-.inventory-carton strong {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--crm-text-1, #181c23);
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
+.inventory-summary {
+  margin-top: 2px;
+  padding-top: 4px;
+  border-top: 1px solid var(--crm-surface-mid, #eceef2);
 }
+.inventory-summary .inventory-kv { padding: 5px 0; }
 
-/* 仓库卡：库存数字是主角，锁定和同步信息退到次级 */
-.inventory-warehouse-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
+/* 仓库：每仓一段，用横线分隔；库存数字是主角 */
+.inventory-warehouse-list { display: flex; flex-direction: column; }
 .inventory-warehouse {
-  padding: 14px 16px;
-  border: 1px solid var(--crm-border, #e6e8ee);
-  border-radius: 12px;
-  background: var(--crm-surface, #fff);
-  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.035);
+  padding: 12px 0;
+  border-bottom: 1px solid var(--crm-surface-mid, #eceef2);
+}
+.inventory-warehouse:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
 }
 .inventory-warehouse-head {
   display: flex;
@@ -236,7 +190,7 @@
 }
 .inventory-warehouse-head h4 {
   margin: 0;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--crm-text-1, #181c23);
 }
@@ -272,45 +226,41 @@
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 16px;
-  margin-top: 12px;
+  gap: 14px;
+  margin-top: 7px;
 }
 .inventory-stock-value {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
   min-width: 0;
 }
 .inventory-stock-value > span {
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--crm-text-3, #727687);
 }
 .inventory-stock-value strong {
-  font-size: 26px;
+  font-size: 25px;
   font-weight: 600;
   line-height: 1.15;
   color: var(--crm-text-1, #181c23);
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
-.inventory-stock-value strong.is-empty,
-.inventory-pack-card dd.is-empty,
-.inventory-carton strong.is-empty {
-  color: var(--crm-text-3, #727687);
-  font-weight: 400;
-}
 .inventory-stock-value strong.is-empty {
-  font-size: 18px;
+  color: var(--crm-text-3, #727687);
+  font-size: 17px;
+  font-weight: 400;
 }
 .inventory-locks {
   display: flex;
-  gap: 6px;
+  gap: 5px;
   flex-wrap: wrap;
   justify-content: flex-end;
 }
 .inventory-locks > span {
-  padding: 3px 8px;
-  border-radius: 6px;
+  padding: 3px 7px;
+  border-radius: 5px;
   background: var(--crm-surface-low, #f3f4f7);
   color: var(--crm-text-3, #727687);
   font-size: 10px;
@@ -326,53 +276,47 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 4px 12px;
-  margin-top: 10px;
-  padding-top: 9px;
-  border-top: 1px solid var(--crm-surface-mid, #eceef2);
-  font-size: 10.5px;
+  gap: 3px 12px;
+  margin-top: 7px;
+  font-size: 10px;
   color: var(--crm-text-3, #727687);
 }
 
-/* 底部维护入口：做成明确的次级按钮，不再是裸链接 */
-.inventory-detail-link {
-  display: flex;
+/* 底部动作：贴着详情栏底部，左对齐，不是弹窗的确认按钮 */
+.inventory-inspector-action {
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 42px;
-  padding: 10px 16px;
-  border: 1px solid var(--crm-border, #e6e8ee);
-  border-radius: 8px;
-  background: var(--crm-surface, #fff);
+  gap: 6px;
+  padding: 15px 22px;
   color: var(--crm-primary, #2f6df6);
   font-size: 13px;
   font-weight: 500;
   text-decoration: none;
-  transition: background 0.16s ease, border-color 0.16s ease;
 }
-.inventory-detail-link:hover {
-  border-color: rgba(47, 109, 246, 0.35);
+.inventory-inspector-action:hover {
   background: var(--crm-primary-soft, #eaf1fe);
 }
-.inventory-detail-link:focus-visible {
+.inventory-inspector-action:focus-visible {
   outline: 2px solid var(--crm-primary, #2f6df6);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
-.inventory-detail-link > span {
-  font-size: 15px;
+.inventory-inspector-action > span {
+  font-size: 14px;
   line-height: 1;
 }
 
+/* 当前查看的行留一层很浅的底色，和右侧详情栏对应 */
+.product-inventory-table .semi-table-tbody > .semi-table-row.is-inspecting > .semi-table-row-cell {
+  background: #f4f8ff;
+}
+
 @media (max-width: 600px) {
-  .inventory-sheet .semi-sidesheet-header { padding: 16px 18px 12px; }
-  .inventory-sheet .semi-sidesheet-body { padding: 16px 18px 20px; }
-  .inventory-pack-grid { grid-template-columns: minmax(0, 1fr); }
-  .inventory-carton { grid-template-columns: minmax(0, 1fr); gap: 9px; }
-  .inventory-carton > div { padding-right: 0; }
-  .inventory-carton > div + div { padding-left: 0; border-left: 0; }
-  .inventory-stock-line { flex-direction: column; align-items: stretch; gap: 10px; }
+  .inventory-inspector { width: 100vw !important; }
+  .inventory-inspector .semi-sidesheet-header { padding: 14px 16px 12px; }
+  .inventory-inspector .semi-sidesheet-body { padding: 16px 16px 18px; }
+  .inventory-inspector-action { padding: 14px 16px; }
+  .inventory-section-head { align-items: flex-start; flex-direction: column; gap: 2px; }
+  .inventory-section-head > span { text-align: left; }
+  .inventory-stock-line { flex-direction: column; align-items: stretch; gap: 8px; }
   .inventory-locks { justify-content: flex-start; }
-  .inventory-product { align-items: flex-start; }
-  .inventory-status { margin-left: auto; }
 }

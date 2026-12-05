@@ -1,0 +1,25 @@
+{
+  "build": "passed",
+  "release_gate": "passed",
+  "isolated_ui": {
+    "two_images_visible_without_expansion": true,
+    "cancel_sends_no_delete": true,
+    "confirm_901_deletes_only_901": true,
+    "remaining_902_after_success": true,
+    "shared_902_rejected_and_kept": true,
+    "requests": [
+      901,
+      902
+    ]
+  },
+  "production_delete_performed": false,
+  "delete_endpoint": "existing DELETE /files/{id}; reference and historical evidence guards unchanged",
+  "permissions": "product:manage AND file:manage",
+  "other_sku_pages": "fit defaults to prior cover; existing first-thumbnail behavior unchanged",
+  "source_images": "read-only JST URL; uploaded files have confirmed per-file delete",
+  "production_read_only": {
+    "uploaded_image_buttons": 2,
+    "delete_buttons": 2,
+    "deployed_commit": "f7985aae12dc2f9439af8b9b6b580cac2f5a04b9"
+  }
+}
