@@ -9,6 +9,16 @@
 - 客户档案没有"法定代表人"，我方 31 家主体也没有法人/地址/电话 → 全部可手填；
 - 手填值优先级最高，系统数据只是"预填"。
 
+## 客户开票信息一律不预填（用户 2026-12-05 追加）
+
+实测 87 家客户里**填了税号的 0 家**，地址 59 家有、28 家空。
+所以甲方信用代码、联系地址、法定代表人**不从客户档案带**，
+全部由业务员手填 —— 带一个空值或旧地址进去，比让他从头打字更危险，
+因为他会以为"系统已经填好了"。
+
+反过来，我方主体是从 31 家真实档案导入的，可以预填，
+但每一项都要在返回里标出来源（`sources`），让业务员导出前过目一眼。
+
 所以这里不做任何"猜测性补全"：带不到就留空，交给导出前的校验把缺口列出来。
 """
 
@@ -95,21 +105,31 @@ def build_context(
     subject: dict,
     raw_items: list[dict],
     fields: dict[str, str],
-) -> tuple[dict[str, str], list[dict], list[str]]:
-    """返回 (模板上下文, 明细行, 缺失的必填项)。
+) -> tuple[dict[str, str], list[dict], list[str], dict[str, str]]:
+    """返回 (模板上下文, 明细行, 缺失的必填项, 每项来源)。
 
     `customer` / `subject` 是"预填值"，`fields` 是业务员在页面上填/改的值。
     合并顺序：fields 优先，其次系统数据。
+
+    `sources` 给前端做"导出前过目"：每个变量标 客户档案 / 主体档案 / 手填 / 计算 / 待填，
+    业务员扫一眼就知道哪些是系统填的、哪些得自己负责。
     """
 
-    def pick(key: str, prefill: str | None) -> str:
-        return (fields.get(key) or "").strip() or (prefill or "").strip()
+    def pick(key: str, prefill: str | None, source_label: str) -> tuple[str, str]:
+        """fields 有值就是手填（哪怕改回原值也算他确认过）；否则用系统预填。"""
+        manual = (fields.get(key) or "").strip()
+        if manual:
+            return manual, "手填"
+        auto = (prefill or "").strip()
+        if auto:
+            return auto, source_label
+        return "", "待填"
 
     items = build_items(raw_items)
     total_amount = sum((row["_amount"] for row in items), Decimal("0.00"))
     total_qty = sum((row["_qty"] for row in items), Decimal("0"))
 
-    rate = Decimal(str(fields.get("税点") or "0")).quantize(Decimal("0.01"))
+    rate = Decimal(str((fields.get("税点") or "").strip() or "0")).quantize(Decimal("0.01"))
     tax = (total_amount * rate / 100).quantize(CENT, rounding=ROUND_HALF_UP)
     grand = (total_amount + tax).quantize(CENT, rounding=ROUND_HALF_UP)
 
@@ -118,40 +138,60 @@ def build_context(
     prepay = (deposit + bond).quantize(CENT, rounding=ROUND_HALF_UP)
     rest = (grand - prepay).quantize(CENT, rounding=ROUND_HALF_UP)
 
-    context: dict[str, str] = {
-        "合同编号": doc_no,
-        "甲方名称": pick("甲方名称", customer.get("name")),
-        "甲方信用代码": pick("甲方信用代码", customer.get("tax_no")),
-        "甲方法定代表人": pick("甲方法定代表人", customer.get("legal_person")),
-        "甲方联系地址": pick("甲方联系地址", customer.get("address")),
-        "乙方名称": pick("乙方名称", subject.get("name")),
-        "乙方信用代码": pick("乙方信用代码", subject.get("credit_code")),
-        "乙方法定代表人": pick("乙方法定代表人", subject.get("legal_person")),
-        "乙方电话": pick("乙方电话", subject.get("phone")),
-        "乙方地址": pick("乙方地址", subject.get("address")),
-        "合计数量": f"{total_qty.normalize():f}".rstrip("0").rstrip(".") if total_qty else "0",
-        "不含税总金额": _fmt(total_amount),
-        "税费金额": _fmt(tax),
-        "合同总价": _fmt(grand),
-        "定金金额": _fmt(deposit),
-        "定金大写": amount_to_chinese(deposit),
-        "保证金金额": _fmt(bond),
-        "保证金大写": amount_to_chinese(bond),
-        "预付款合计": _fmt(prepay),
-        "预付款大写": amount_to_chinese(prepay),
-        "尾款金额": _fmt(rest),
-        "尾款大写": amount_to_chinese(rest),
-        "签订年份": str(sign_date.year),
-        "签订月份": str(sign_date.month),
-        "签订日期": str(sign_date.day),
-        # 六项表单：值写进"红字提示"本身，替换后提示就消失了。
-        "税点": f"{rate.normalize():f}",
-        "生产天数": (fields.get("生产天数") or "").strip(),
-        "溢短装比例": (fields.get("溢短装比例") or "").strip(),
-        "包装要求": (fields.get("包装要求") or "").strip(),
-        "模具及打样费": _fmt(_money(fields.get("模具及打样费"))),
-        "仓储立方数": (fields.get("仓储立方数") or "").strip(),
-    }
+    context: dict[str, str] = {}
+    sources: dict[str, str] = {}
+
+    def put(key: str, prefill: str | None, source_label: str) -> None:
+        value, src = pick(key, prefill, source_label)
+        context[key] = value
+        sources[key] = src
+
+    def calc(key: str, value: str) -> None:
+        context[key] = value
+        sources[key] = "计算"
+
+    # —— 甲方：只有名称预填，其余开票信息一律手填（见文件头说明）——
+    put("甲方名称", customer.get("name"), "客户档案")
+    put("甲方信用代码", None, "手填")
+    put("甲方法定代表人", None, "手填")
+    put("甲方联系地址", None, "手填")
+    # —— 乙方：31 家主体是真实导入的，可以预填，但要标出来源给人核对 ——
+    put("乙方名称", subject.get("name"), "主体档案")
+    put("乙方信用代码", subject.get("credit_code"), "主体档案")
+    put("乙方法定代表人", subject.get("legal_person"), "主体档案")
+    put("乙方电话", subject.get("phone"), "主体档案")
+    put("乙方地址", subject.get("address"), "主体档案")
+
+    context["合同编号"] = doc_no
+    sources["合同编号"] = "手填"
+    calc(
+        "合计数量",
+        f"{total_qty.normalize():f}".rstrip("0").rstrip(".") if total_qty else "0",
+    )
+    calc("不含税总金额", _fmt(total_amount))
+    calc("税费金额", _fmt(tax))
+    calc("合同总价", _fmt(grand))
+    calc("定金金额", _fmt(deposit))
+    calc("定金大写", amount_to_chinese(deposit))
+    calc("保证金金额", _fmt(bond))
+    calc("保证金大写", amount_to_chinese(bond))
+    calc("预付款合计", _fmt(prepay))
+    calc("预付款大写", amount_to_chinese(prepay))
+    calc("尾款金额", _fmt(rest))
+    calc("尾款大写", amount_to_chinese(rest))
+    calc("签订年份", str(sign_date.year))
+    calc("签订月份", str(sign_date.month))
+    calc("签订日期", str(sign_date.day))
+
+    # 六项表单：值写进"红字提示"本身，替换后提示就消失了。
+    put("税点", f"{rate.normalize():f}" if fields.get("税点") else None, "手填")
+    put("生产天数", None, "手填")
+    put("溢短装比例", None, "手填")
+    put("包装要求", None, "手填")
+    put("模具及打样费", None, "手填")
+    put("仓储立方数", None, "手填")
+    if context["模具及打样费"]:
+        context["模具及打样费"] = _fmt(_money(context["模具及打样费"]))
 
     missing = [label for label, key in REQUIRED_FIELDS.items() if not context.get(key)]
 
@@ -172,4 +212,4 @@ def build_context(
     clean_items = [
         {k: v for k, v in row.items() if not k.startswith("_")} for row in items
     ]
-    return context, clean_items, missing
+    return context, clean_items, missing, sources

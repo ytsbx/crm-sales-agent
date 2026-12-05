@@ -39,6 +39,9 @@ FORM_FIELDS = {
     "包装要求": "内包装气泡袋，外包装三层瓦楞纸箱",
     "模具及打样费": "0",
     "仓储立方数": "12",
+    # 客户开票信息一律手填（2026-12-05 口径）：客户档案里有值也不预填。
+    "甲方信用代码": "91330782MA2JXXXX1A",
+    "甲方联系地址": "浙江省义乌市北苑街道春晗路 88 号",
     "甲方法定代表人": "陈海",
 }
 
@@ -57,7 +60,7 @@ def test_amount_to_chinese():
 
 def test_missing_fields_reported():
     """只填税点，其余手填项留空 → 必须一条条报出来。"""
-    _, _, missing = build_context(
+    _, _, missing, _ = build_context(
         doc_no="HT-1", sign_date=date(2026, 12, 5),
         customer=CUSTOMER, subject=SUBJECT, raw_items=ITEMS, fields={"税点": "8"},
     )
@@ -67,8 +70,40 @@ def test_missing_fields_reported():
     assert "乙方名称" not in missing and "乙方电话" not in missing
 
 
+def test_customer_tax_no_never_prefilled():
+    """客户档案就算填了税号/地址，也不带进合同，且标成"待填"。
+
+    实测 87 家客户税号全空、地址 28 家空；带个空值进去等于骗业务员"已经填好了"。
+    """
+    context, _, missing, sources = build_context(
+        doc_no="HT-2", sign_date=date(2026, 12, 5),
+        customer=CUSTOMER, subject=SUBJECT, raw_items=ITEMS, fields={"税点": "8"},
+    )
+    assert context["甲方信用代码"] == ""
+    assert context["甲方联系地址"] == ""
+    assert "甲方信用代码" in missing and "甲方联系地址" in missing
+    assert sources["甲方信用代码"] == "待填"
+    # 名称还是要预填：选客户就定了抬头
+    assert context["甲方名称"] == CUSTOMER["name"]
+    assert sources["甲方名称"] == "客户档案"
+    # 我方主体是 31 家真实导入的，预填但标来源，供导出前核对
+    assert sources["乙方名称"] == "主体档案"
+    assert sources["合同总价"] == "计算"
+
+
+def test_manual_value_marks_source():
+    """业务员手填的值优先，并且来源标成手填——他改过就得他负责。"""
+    context, _, _, sources = build_context(
+        doc_no="HT-3", sign_date=date(2026, 12, 5),
+        customer=CUSTOMER, subject=SUBJECT, raw_items=ITEMS,
+        fields={**FORM_FIELDS, "乙方名称": "临时借用主体有限公司"},
+    )
+    assert context["乙方名称"] == "临时借用主体有限公司"
+    assert sources["乙方名称"] == "手填"
+
+
 def test_render_fills_rows_and_amounts():
-    context, rows, missing = build_context(
+    context, rows, missing, _ = build_context(
         doc_no="HT-2026-0007", sign_date=date(2026, 12, 5),
         customer=CUSTOMER, subject=SUBJECT, raw_items=ITEMS, fields=FORM_FIELDS,
     )

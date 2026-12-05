@@ -775,20 +775,15 @@ async def contract_oa_form(doc_id: int,
 # 缺字段时不返回半成品：把缺的中文名一次性列给前端（`missing`），
 # 业务员照着补，比收到一份印着 {{甲方名称}} 的合同再回头改强。
 
-@router.post("/contracts/docx")
-async def export_contract_docx(
+async def _prepare_docx(
     payload: ContractDocxDraft,
-    request: Request,
-    user: CurrentUser = Depends(require_permission("order:manage")),
-    session: AsyncSession = Depends(get_db),
-):
+    user: CurrentUser,
+    session: AsyncSession,
+) -> tuple[dict, list[dict], list[str], dict[str, str]]:
+    """把一次导出要的数据备齐；预览和导出共用，避免两条路算出不同金额。"""
     from datetime import date as _date
-    from urllib.parse import quote as _quote
-
-    from fastapi.responses import Response
 
     from app.modules.company.model import CompanySubject
-    from app.modules.contract.docx_render import render_contract
     from app.modules.contract.docx_service import build_context
     from app.modules.customer.model import Customer
     from app.modules.quote.model import QuoteItem
@@ -830,15 +825,11 @@ async def export_contract_docx(
     if not raw_items:
         raise AppError(ErrorCode.REQUIRED_FIELD_MISSING, "至少要有一条产品明细", 422)
 
-    context, items, missing = build_context(
+    return build_context(
         doc_no=(payload.doc_no or "").strip() or "待编号",
         sign_date=payload.sign_date or _date.today(),
-        customer={
-            "name": customer.name,
-            "tax_no": customer.tax_no,
-            "address": customer.address,
-            "legal_person": None,  # 客户档案没有这个字段，只能手填
-        },
+        # 只预填名称：客户税号 87 家全空、地址 28 家空，带进去反而是假完整。
+        customer={"name": customer.name},
         subject={
             "name": subject.name,
             "credit_code": subject.credit_code,
@@ -849,6 +840,43 @@ async def export_contract_docx(
         raw_items=raw_items,
         fields=payload.fields,
     )
+
+
+@router.post("/contracts/docx/preview")
+async def preview_contract_docx(
+    payload: ContractDocxDraft,
+    user: CurrentUser = Depends(require_permission("order:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    """导出前看一眼：每个变量填了什么、是谁填的、还缺什么。
+
+    前端拿这个渲染"核对清单"，业务员确认后再调 `/contracts/docx` 出文件。
+    """
+    context, items, missing, sources = await _prepare_docx(payload, user, session)
+    return ok(
+        {
+            "values": context,
+            "sources": sources,
+            "items": items,
+            "missing": missing,
+        }
+    )
+
+
+@router.post("/contracts/docx")
+async def export_contract_docx(
+    payload: ContractDocxDraft,
+    request: Request,
+    user: CurrentUser = Depends(require_permission("order:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    from urllib.parse import quote as _quote
+
+    from fastapi.responses import Response
+
+    from app.modules.contract.docx_render import render_contract
+
+    context, items, missing, _sources = await _prepare_docx(payload, user, session)
     if missing:
         raise AppError(
             ErrorCode.REQUIRED_FIELD_MISSING,
@@ -864,7 +892,7 @@ async def export_contract_docx(
             422,
         )
 
-    filename = f"{(payload.doc_no or context['合同编号'])}-{customer.name}.docx"
+    filename = f"{(payload.doc_no or context['合同编号'])}-{context['甲方名称']}.docx"
     return Response(
         content=blob,
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
