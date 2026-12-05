@@ -882,8 +882,82 @@ async def update_dictionary(
 
 # ---- 客户等级（03-API §36）-----------------------------------------------
 
-
 CUSTOMER_LEVEL_TYPE = "customer_level"
+
+
+async def _customer_level_references(session: AsyncSession, code: str) -> list[str]:
+    from app.modules.approval.model import ApprovalRule, ApprovalRuleVersion
+    from app.modules.customer.model import Customer
+    from app.modules.pricing.model import PriceRule
+    from app.modules.quote.model import QuoteItem
+    from app.modules.settings.model import PublicPoolRecycleCandidate
+
+    references = []
+    for label, column in (
+        ("客户档案", Customer.level),
+        ("报价明细", QuoteItem.customer_level_snapshot),
+        ("等级价规则", PriceRule.customer_level),
+        ("公海回收规则", PublicPoolRule.level),
+        ("公海回收记录", PublicPoolRecycleCandidate.level),
+    ):
+        if await session.scalar(select(column).where(column == code).limit(1)) is not None:
+            references.append(label)
+
+    task_configs = await session.scalars(
+        select(TaskRule.trigger_config).where(TaskRule.trigger_type == "customer_silent")
+    )
+    for config in task_configs:
+        levels = (config or {}).get("levels") or ["A"]
+        if isinstance(levels, list) and code in levels:
+            references.append("自动任务规则")
+            break
+
+    def uses_level(conditions) -> bool:
+        for condition in conditions or []:
+            if not isinstance(condition, dict) or condition.get("field") != "customer_level":
+                continue
+            value = condition.get("value")
+            if value == code or (isinstance(value, list) and code in value):
+                return True
+        return False
+
+    approval_conditions = await session.scalars(select(ApprovalRule.conditions))
+    if any(uses_level(conditions) for conditions in approval_conditions):
+        references.append("报价审批规则")
+    approval_versions = await session.scalars(select(ApprovalRuleVersion.payload))
+    if any(uses_level((payload or {}).get("conditions")) for payload in approval_versions):
+        references.append("审批规则历史版本")
+    return references
+
+
+@router.delete("/dictionaries/{item_id}")
+async def delete_dictionary(
+    item_id: int,
+    request: Request,
+    user: CurrentUser = Depends(require_permission("settings:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    row = await session.get(DictionaryItem, item_id, with_for_update=True)
+    if row is None or row.type != CUSTOMER_LEVEL_TYPE:
+        raise AppError(ErrorCode.NOT_FOUND, "客户等级不存在", 404)
+    if row.enabled:
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "请先停用该客户等级", 409)
+    references = await _customer_level_references(session, row.code)
+    if references:
+        raise AppError(ErrorCode.VERSION_CONFLICT, f"该等级已被{'、'.join(references)}引用，无法删除", 409)
+    before = serialize_dictionary(row)
+    await session.delete(row)
+    await write_audit(
+        session,
+        operator_id=user.id,
+        action="delete",
+        business_type="dictionary",
+        business_id=item_id,
+        before=before,
+        ip=client_ip(request),
+    )
+    await session.commit()
+    return ok(None, "字典项已删除")
 
 
 @router.get("/customer-levels")

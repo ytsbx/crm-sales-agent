@@ -1,0 +1,7 @@
+{
+  "frontend/src/modules/satisfaction/CustomerSurveyPage.tsx": "8c31248c3223ea0224063dde72fdf4ed49de129d945de2d1c13a194c2792ba92",
+  "frontend/src/modules/satisfaction/api.ts": "3fcb82b44527f58ff2fd4b06dfacf2290b83d6682d4636d0665b0481323b705e",
+  "frontend/src/modules/satisfaction/satisfaction.css": "c3098a4992fc5ee784fc37d95a810902ee88ad8e0436dd8dd4240e0ecc1e5aad",
+  "backend/tests/test_customer_satisfaction.py": "0db82879cdb765c612819f4216ac1ca4e0bd569f23b7c490a62216c8e95c145f",
+  "ops/check_customer_survey_render.mjs": "fa23b95b812065b85dce2db7e1e8a5daf0eb52adfb7132c65374553678d3eca1"
+}

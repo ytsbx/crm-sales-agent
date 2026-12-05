@@ -1,0 +1,12 @@
+{
+  "passed": true,
+  "mocked_api": true,
+  "production_accessed": false,
+  "requests": [
+    "/api/v1/satisfaction/public/local-only",
+    "/api/v1/satisfaction/public/local-only/responses",
+    "/api/v1/satisfaction/public/local-edited",
+    "/api/v1/satisfaction/public/local-edited/responses"
+  ],
+  "errors": []
+}

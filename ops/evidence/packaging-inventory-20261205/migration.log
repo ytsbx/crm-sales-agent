@@ -1,0 +1,11 @@
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade c9e2a4f7b1d3 -> d4f1a7c2e9b5, 线索共同跟进人：企微加过的同事都能在线索中心看到同一条线索。
+INFO  [alembic.runtime.migration] Running upgrade d4f1a7c2e9b5 -> 20261205_drop_prod_fields, 删除产品表不再使用的款式分类、产品大类、品牌字段。
+INFO  [alembic.runtime.migration] Running upgrade 20261205_drop_prod_fields -> a824d197ef30, 大货/快递包装与渠道计费口径，历史值不回填、不重算。
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running downgrade a824d197ef30 -> 20261205_drop_prod_fields, 大货/快递包装与渠道计费口径，历史值不回填、不重算。
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade 20261205_drop_prod_fields -> a824d197ef30, 大货/快递包装与渠道计费口径，历史值不回填、不重算。

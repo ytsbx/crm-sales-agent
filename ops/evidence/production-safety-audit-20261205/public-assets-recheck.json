@@ -1,0 +1,112 @@
+[
+  {
+    "path": "/",
+    "status": 200,
+    "matches_audit_snapshot": false
+  },
+  {
+    "path": "/assets/index-C9dcMWCV.js",
+    "status": 200,
+    "matches_audit_snapshot": false
+  },
+  {
+    "path": "/assets/AgentPage-h8m15eUg.js",
+    "status": 200,
+    "matches_audit_snapshot": false
+  },
+  {
+    "path": "/assets/TaskListPage-BRrvfBMn.js",
+    "status": 200,
+    "matches_audit_snapshot": false
+  },
+  {
+    "path": "/assets/CustomerSurveyPage-0AX_w1u-.js",
+    "status": 200,
+    "matches_audit_snapshot": false
+  },
+  {
+    "path": "/assets/axios-blwvYGGR.js",
+    "status": 200,
+    "matches_audit_snapshot": true
+  },
+  {
+    "path": "/assets/client-BZ1OCWV5.js",
+    "status": 200,
+    "matches_audit_snapshot": true
+  },
+  {
+    "path": "/assets/es-DSE5utS0.js",
+    "status": 200,
+    "matches_audit_snapshot": true
+  },
+  {
+    "path": "/assets/chunk-OB3PAWPO-QgQPuqWB.js",
+    "status": 200,
+    "matches_audit_snapshot": true
+  },
+  {
+    "path": "/assets/useQuery-BiRzShP8.js",
+    "status": 200,
+    "matches_audit_snapshot": true
+  },
+  {
+    "path": "/assets/_baseDifference-DrDVhnQi.js",
+    "status": 200,
+    "matches_audit_snapshot": true
+  },
+  {
+    "path": "/assets/toast-D2-N_uQl.js",
+    "status": 200,
+    "matches_audit_snapshot": true
+  },
+  {
+    "path": "/assets/permissions-Bm6dhPqy.js",
+    "status": 200,
+    "matches_audit_snapshot": false
+  },
+  {
+    "path": "/assets/modal-Bd5ZqwJy.js",
+    "status": 200,
+    "matches_audit_snapshot": true
+  },
+  {
+    "path": "/assets/tag-Dwuv168a.js",
+    "status": 200,
+    "matches_audit_snapshot": true
+  },
+  {
+    "path": "/assets/es-BxgYS7vK.css",
+    "status": 200,
+    "matches_audit_snapshot": true
+  },
+  {
+    "path": "/assets/_baseDifference-AaZib68z.css",
+    "status": 200,
+    "matches_audit_snapshot": true
+  },
+  {
+    "path": "/assets/toast-CUWqxJls.css",
+    "status": 200,
+    "matches_audit_snapshot": true
+  },
+  {
+    "path": "/assets/permissions-dHyUrdyL.css",
+    "status": 200,
+    "matches_audit_snapshot": true
+  },
+  {
+    "path": "/assets/modal-CQuqASw0.css",
+    "status": 200,
+    "matches_audit_snapshot": true
+  },
+  {
+    "path": "/assets/tag-DkP45aof.css",
+    "status": 200,
+    "matches_audit_snapshot": true
+  },
+  {
+    "path": "/assets/index-BcyzsLUo.css",
+    "status": 200,
+    "matches_audit_snapshot": false
+  }
+]

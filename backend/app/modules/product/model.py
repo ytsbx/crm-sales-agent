@@ -45,9 +45,8 @@ class Product(Base, IdMixin, TimestampMixin):
     __table_args__ = (Index("ix_products_name", "name"),)
 
     name: Mapped[str] = mapped_column(String(200))
-    product_line: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    category: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    brand: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    jst_style_code: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
+    source_image_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     knowledge: Mapped[str | None] = mapped_column(Text, nullable=True)  # 产品知识，供 Agent 检索
     status: Mapped[str] = mapped_column(String(32), default="active")
@@ -64,6 +63,9 @@ class Sku(Base, IdMixin, TimestampMixin):
 
     product_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("products.id"))
     sku_code: Mapped[str] = mapped_column(String(64))
+    jst_id: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
+    jst_bundle_code: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
+    source_image_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     name: Mapped[str | None] = mapped_column(String(200), nullable=True)
     specification: Mapped[str | None] = mapped_column(String(200), nullable=True)
     color: Mapped[str | None] = mapped_column(String(64), nullable=True)
@@ -74,6 +76,21 @@ class Sku(Base, IdMixin, TimestampMixin):
     weight: Mapped[Decimal | None] = mapped_column(Numeric(12, 3), nullable=True)
     carton_qty: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     carton_volume: Mapped[Decimal | None] = mapped_column(Numeric(12, 4), nullable=True)
+    bulk_length: Mapped[Decimal | None] = mapped_column(Numeric(12, 3), nullable=True)
+    bulk_width: Mapped[Decimal | None] = mapped_column(Numeric(12, 3), nullable=True)
+    bulk_height: Mapped[Decimal | None] = mapped_column(Numeric(12, 3), nullable=True)
+    bulk_gross_weight: Mapped[Decimal | None] = mapped_column(Numeric(12, 3), nullable=True)
+    express_length: Mapped[Decimal | None] = mapped_column(Numeric(12, 3), nullable=True)
+    express_width: Mapped[Decimal | None] = mapped_column(Numeric(12, 3), nullable=True)
+    express_height: Mapped[Decimal | None] = mapped_column(Numeric(12, 3), nullable=True)
+    express_gross_weight: Mapped[Decimal | None] = mapped_column(Numeric(12, 3), nullable=True)
+    unit_package_volume: Mapped[Decimal | None] = mapped_column(Numeric(12, 4), nullable=True)
+    carton_length: Mapped[Decimal | None] = mapped_column(Numeric(12, 3), nullable=True)
+    carton_width: Mapped[Decimal | None] = mapped_column(Numeric(12, 3), nullable=True)
+    carton_height: Mapped[Decimal | None] = mapped_column(Numeric(12, 3), nullable=True)
+    carton_weight: Mapped[Decimal | None] = mapped_column(Numeric(12, 3), nullable=True)
+    carton_extra_labor_cost: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
+    outer_carton_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
     moq: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     package_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
     unit: Mapped[str | None] = mapped_column(String(16), default="件")
@@ -210,3 +227,26 @@ class SkuMasterVersion(Base, IdMixin, TimestampMixin):
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
     #: 由哪条差异确认产生的（可点回差异与原始证据）。
     diff_key: Mapped[str | None] = mapped_column(String(200), nullable=True)
+
+
+class SkuBundleComponent(Base, IdMixin):
+    """聚水潭销售套装组成，只保存来源编码和数量，不在CRM复制生产BOM。"""
+    __tablename__ = "sku_bundle_components"
+    __table_args__ = (Index("uq_sku_bundle_component", "bundle_sku_id", "component_code", unique=True),
+                      Index("ix_bundle_component_code", "component_code", "bundle_sku_id"))
+
+    bundle_sku_id: Mapped[int] = mapped_column(ForeignKey("skus.id"))
+    component_code: Mapped[str] = mapped_column(String(64))
+    quantity: Mapped[Decimal] = mapped_column(Numeric(12, 3))
+
+
+class SkuWarehouseStock(Base, IdMixin):
+    __tablename__ = "sku_warehouse_stocks"
+    __table_args__ = (UniqueConstraint("sku_id", "warehouse_code", name="uq_sku_warehouse_stock"),)
+    sku_id: Mapped[int] = mapped_column(ForeignKey("skus.id"))
+    warehouse_code: Mapped[str] = mapped_column(String(32))
+    qty: Mapped[Decimal | None] = mapped_column(Numeric(18, 3), nullable=True)
+    order_lock: Mapped[Decimal | None] = mapped_column(Numeric(18, 3), nullable=True)
+    pick_lock: Mapped[Decimal | None] = mapped_column(Numeric(18, 3), nullable=True)
+    source_modified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

@@ -1,0 +1,24 @@
+{
+  "status": "leader_feedback_review_waiting_for_semantic_decisions",
+  "proposed_sections": [
+    "基础资料",
+    "SKU与组合",
+    "图片资料"
+  ],
+  "confirmed_current_limits": [
+    "Product groups SKUs by JST i_id; no component-quantity bundle model or combine query function found",
+    "Logistics currently uses SKU carton_volume/carton_qty and SKU dimensions/weight; new unit_package_volume/carton_weight/carton dimensions are not yet integrated",
+    "Product detail currently includes cost-maintenance status/link and new extra labor cost input; move monetary fields only after user decides scope"
+  ],
+  "pending_choices": [
+    "Real kit composition vs same-product variants",
+    "Move all monetary amounts including extra labor cost vs keep labor cost in product data"
+  ],
+  "proposed_safety_rules": [
+    "Do not infer composition from names",
+    "Maintain actual packed weight/volume for combinations; do not blindly sum component volumes",
+    "Quote and logistics reuse current catalog for new calculations, preserve saved business snapshots",
+    "No changes to WeCom during other chat work"
+  ],
+  "production_changes_this_review": false
+}

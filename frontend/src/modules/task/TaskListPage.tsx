@@ -427,15 +427,15 @@ export default function TaskListPage() {
             {text}
           </span>
           {!!record.receivable_plans?.length && (
-            <details style={{ marginTop: 4, fontSize: 12, color: 'var(--crm-text-2)' }}>
-              <summary>查看 {record.receivable_plans.length} 期应收</summary>
+            <div style={{ marginTop: 6, fontSize: 12, color: 'var(--crm-text-2)' }}>
+              <div style={{ fontWeight: 500 }}>{record.receivable_plans.length} 期应收</div>
               {record.receivable_plans.map((plan) => (
                 <div key={plan.id} style={{ marginTop: 4 }}>
                   <div>{plan.plan_name} · {formatBeijingDate(plan.due_date)}</div>
                   应收 {formatMoney(plan.amount_exact, 'CNY')} · 未收 {formatMoney(plan.remaining_amount_exact, 'CNY')}
                 </div>
               ))}
-            </details>
+            </div>
           )}
         </>
       ),

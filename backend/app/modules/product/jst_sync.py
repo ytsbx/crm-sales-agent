@@ -1,0 +1,236 @@
+"""Import JST-owned code/name/image only. Manual sales/packing/money data never enters here."""
+import asyncio
+import json
+import os
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import delete, or_, select
+
+from app.core.audit import write_audit
+from app.core.config import settings
+from app.core.database import SessionLocal
+from app.modules.erp.collection import get_or_create_cursor, _claim_cursor, _lock_owned_cursor
+from app.modules.product.model import Product, Sku, SkuIdentitySource, SkuBundleComponent
+from app.modules.product.service import lock_product, lock_sku_with_product
+
+LOCAL = ZoneInfo('Asia/Shanghai')
+FORMAT = '%Y-%m-%d %H:%M:%S'
+LEASE = 120
+
+
+def normalize_record(raw, *, kind="sku"):
+    """Metadata is for identity/filtering; only the three approved business fields are retained."""
+    if type(raw.get('enabled')) is not int or raw['enabled'] not in (-1, 0, 1):
+        raise ValueError('聚水潭商品启用状态不完整，本页未导入')
+    if raw['enabled'] != 1:
+        return None
+    uid = str(raw.get('autoid' if kind == 'sku' else 'sku_id') or '').strip()
+    code = str(raw.get('sku_id') or '').strip()
+    name = str(raw.get('name') or '').strip()
+    style = str(raw.get('i_id') or code).strip()
+    if not uid or len(uid) > 64 or not code or len(code) > 64 or not name or len(name) > 200 or len(style) > 64:
+        raise ValueError('聚水潭商品身份、编码或名称不完整，请核对来源数据')
+    image = None
+    for value in (raw.get('pic_big'), raw.get('pic')):
+        candidate = str(value or '').strip()
+        if not candidate:
+            continue
+        try:
+            url = urlsplit(candidate)
+        except ValueError:
+            continue
+        if url.scheme == 'https' and url.hostname and not url.username and not url.password:
+            image = candidate
+            break
+    image_invalid = image is None and bool(raw.get('pic_big') or raw.get('pic'))
+
+    return {'uid':uid, 'code':code, 'name':name, 'style':style, 'image':image, 'image_invalid':image_invalid}
+
+
+async def apply_records(session, records, *, kind="sku"):
+    """Caller owns transaction. A conflicting page rolls back without advancing its cursor."""
+    if kind not in ('sku', 'bundle'):
+        raise ValueError('未知商品同步类型')
+    identity_key = 'jst_id' if kind == 'sku' else 'jst_bundle_code'
+    counts = {'created':0, 'updated':0, 'skipped':0}
+    touched = set()
+    for raw in records:
+        item = normalize_record(raw, kind=kind)
+        if item is None:
+            counts['skipped'] += 1
+            continue
+        components = None
+        if kind == 'bundle':
+            from app.modules.product.bundles import normalize_components
+            components = normalize_components(raw)
+        sku = await session.scalar(select(Sku).where(getattr(Sku, identity_key) == item['uid']))
+        collision = await session.scalar(select(Sku).where(Sku.sku_code == item['code']))
+        if collision is not None and (sku is None or collision.id != sku.id):
+            raise ValueError('商品编码与CRM现有或已删除记录冲突，请人工核对；本页未导入')
+        product = await session.scalar(select(Product).where(Product.jst_style_code == item['style']))
+        if sku is not None:
+            locked = await lock_sku_with_product(session, sku.id)
+            sku, parent = locked if locked else (sku, None)
+            if sku.deleted_at is not None or parent is None or parent.deleted_at is not None:
+                counts['skipped'] += 1
+                continue
+            if product is None or product.id != sku.product_id:
+                raise ValueError('聚水潭商品款式归属发生变化，请人工核对；本页未导入')
+        elif product is not None:
+            product = await lock_product(session, product.id)
+            if product is None or product.deleted_at is not None:
+                counts['skipped'] += 1
+                continue
+        if product is None:
+            product = Product(name=item['name'], jst_style_code=item['style'])
+            session.add(product)
+            await session.flush()
+        is_new = sku is None
+        if sku is None:
+            # Unit is intentionally unknown: importing three fields does not approve a quote.
+            sku = Sku(product_id=product.id, sku_code=item['code'], unit='', **{identity_key:item['uid']})
+            session.add(sku)
+            counts['created'] += 1
+        elif (sku.sku_code, sku.name, sku.source_image_url) != (item['code'], item['name'], item['image']):
+            counts['updated'] += 1
+        if item['image_invalid']:
+            import logging
+            logging.getLogger(__name__).warning('商品图片地址不可用，保留原图片，编码=%s', item['code'])
+            item['image'] = sku.source_image_url
+        changed_identity = (sku.sku_code, sku.name, sku.source_image_url) != (item['code'], item['name'], item['image'])
+        old_code = sku.sku_code
+        sku.sku_code, sku.name, sku.source_image_url = item['code'], item['name'], item['image']
+        await session.flush()
+        now = datetime.now(UTC)
+        if old_code != item['code']:
+            old = await session.scalar(select(SkuIdentitySource).where(
+                SkuIdentitySource.system_type == 'JST', SkuIdentitySource.shop_id == '*',
+                SkuIdentitySource.external_code == old_code))
+            if old:
+                old.match_status, old.superseded_by_code = 'renamed', item['code']
+        source = await session.scalar(select(SkuIdentitySource).where(
+            SkuIdentitySource.system_type == 'JST', SkuIdentitySource.shop_id == '*',
+            SkuIdentitySource.external_code == item['code']))
+        if source is not None and source.sku_id not in (None, sku.id):
+            raise ValueError('聚水潭商品来源已绑定其他SKU，请人工核对')
+        if source is None:
+            source = SkuIdentitySource(system_type='JST', shop_id='*', external_code=item['code'],
+                                       first_seen_at=now, last_seen_at=now)
+            session.add(source)
+        source.sku_id, source.external_name = sku.id, item['name']
+        source.match_status, source.match_basis, source.last_seen_at = 'matched', 'external_code', now
+        source.source_payload = {'name':item['name']}
+        if components is not None:
+            previous = dict((await session.execute(select(SkuBundleComponent.component_code, SkuBundleComponent.quantity)
+                              .where(SkuBundleComponent.bundle_sku_id == sku.id))).all())
+            if previous != components:
+                await session.execute(delete(SkuBundleComponent).where(SkuBundleComponent.bundle_sku_id == sku.id))
+                for code, qty in components.items():
+                    session.add(SkuBundleComponent(bundle_sku_id=sku.id, component_code=code, quantity=qty))
+                if not is_new and not changed_identity:
+                    counts['updated'] += 1
+        touched.add(product.id)
+    # A stable first SKU supplies the style's preview; never copy classification or money fields.
+    if touched:
+        rows = (await session.scalars(select(Sku).where(Sku.product_id.in_(touched), or_(Sku.jst_id.is_not(None), Sku.jst_bundle_code.is_not(None)),
+                    Sku.deleted_at.is_(None)).order_by(Sku.product_id, Sku.id))).all()
+        first = {}
+        for sku in rows:
+            first.setdefault(sku.product_id, sku)
+        for product_id, sku in first.items():
+            product = await session.get(Product, product_id)
+            product.name, product.source_image_url = sku.name, sku.source_image_url
+    return counts
+
+
+async def read_page(begin, end, page, *, kind="sku"):
+    helper = Path(__file__).with_name('jst_catalog_read.py')
+    process = await asyncio.create_subprocess_exec(settings.jst_product_reader_python, str(helper),
+        '--bridge-root', settings.jst_product_bridge_root, '--begin', begin, '--end', end,
+        '--page', str(page), '--kind', kind, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+        env={k:v for k,v in os.environ.items() if k in ('PATH','LANG','LC_ALL','TZ')})
+    try:
+        stdout, _ = await asyncio.wait_for(process.communicate(), timeout=45)
+    except BaseException:
+        if process.returncode is None:
+            process.kill()
+        await process.wait()
+        raise
+    if process.returncode or len(stdout) > 2_000_000:
+        raise ValueError('聚水潭商品读取失败，请查看同步状态后重试')
+    data = json.loads(stdout)
+    if (data.get('page') != page or type(data.get('has_next')) is not bool
+            or not isinstance(data.get('records'), list) or len(data['records']) > 100
+            or (data['has_next'] and not data['records'])):
+        raise ValueError('聚水潭商品分页返回不完整，本次未推进同步进度')
+    return data
+
+
+async def run_sync(*, sessions=SessionLocal, reader=None, max_pages=20, now=None, kind="sku"):
+    """No database connection is held while the external request runs. Lease fences old workers."""
+    if kind not in ('sku', 'bundle'):
+        raise ValueError('未知商品同步类型')
+    if reader is None:
+        async def reader(begin, end, page):
+            return await read_page(begin, end, page, kind=kind)
+    clock = now or datetime.now(LOCAL)
+    if clock.tzinfo is None:
+        clock = clock.replace(tzinfo=LOCAL)
+    until = clock.astimezone(LOCAL).replace(tzinfo=None) - timedelta(seconds=30)
+    totals = {'created':0, 'updated':0, 'skipped':0, 'pages':0}
+    async with sessions() as session:
+        cursor = await get_or_create_cursor(session, system_type='JST', shop_id='*', object_type='product_sku' if kind == 'sku' else 'product_bundle')
+        token = await _claim_cursor(session, cursor, now=datetime.now(UTC), lease_seconds=LEASE)
+        cursor_id = cursor.id
+    try:
+        for _ in range(max_pages):
+            async with sessions() as session:
+                cursor = await _lock_owned_cursor(session, cursor_id, token, lease_seconds=LEASE)
+                start = datetime.strptime(cursor.watermark or settings.jst_product_initial_since, FORMAT)
+                if cursor.watermark:
+                    start -= timedelta(seconds=60)  # replay boundaries; stable identities deduplicate
+                end = datetime.strptime(cursor.page_token, FORMAT) if cursor.page_token else min(start + timedelta(days=6, hours=23), until)
+                if end <= start:
+                    await session.commit()
+                    break
+                page = cursor.page_no or 1
+                await session.commit()
+            data = await reader(start.strftime(FORMAT), end.strftime(FORMAT), page)
+            async with sessions() as session:
+                cursor = await _lock_owned_cursor(session, cursor_id, token, lease_seconds=LEASE)
+                counts = await apply_records(session, data['records'], kind=kind)
+                if data['has_next']:
+                    cursor.page_no, cursor.page_token = page + 1, end.strftime(FORMAT)
+                else:
+                    cursor.watermark, cursor.page_no, cursor.page_token = end.strftime(FORMAT), 1, None
+                cursor.records_collected += len(data['records'])
+                cursor.last_error, cursor.retry_count = None, 0
+                if counts['created'] or counts['updated']:
+                    await write_audit(session, operator_id=None, action='sku_master_ingest', business_type='product',
+                                      business_id=None, after=counts, source='INTEGRATION')
+                await session.commit()
+                for key in counts:
+                    totals[key] += counts[key]
+                totals['pages'] += 1
+            if not data['has_next'] and end == until:
+                break
+            await asyncio.sleep(0.25)
+        async with sessions() as session:
+            cursor = await _lock_owned_cursor(session, cursor_id, token, lease_seconds=LEASE)
+            cursor.status, cursor.lease_expires_at, cursor.last_finished_at = 'idle', None, datetime.now(UTC)
+            await session.commit()
+    except BaseException as error:
+        async with sessions() as session:
+            # A superseded worker must not overwrite the new worker's status.
+            cursor = await session.scalar(select(type(cursor)).where(type(cursor).id == cursor_id)
+                                          .with_for_update().execution_options(populate_existing=True))
+            if cursor is not None and cursor.last_batch_id == token:
+                cursor.status, cursor.lease_expires_at = 'failed', None
+                cursor.retry_count += 1
+                cursor.last_error = str(error) if isinstance(error, ValueError) else '同步中断，本页进度保留，下次重试'
+                await session.commit()
+        raise
+    return totals

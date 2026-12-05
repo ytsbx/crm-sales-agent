@@ -1,0 +1,13 @@
+{
+  "production_financial_source_files_checked": 56,
+  "local_source_differences": 0,
+  "isolated_source_differences": 0,
+  "financial_precision_and_returns_tests_passed": 343,
+  "expanded_release_gate_passed": 474,
+  "critical_rule_groups": 11,
+  "critical_test_files": 41,
+  "business_money_code_changed": false,
+  "production_modified": false,
+  "git_committed_or_pushed": false,
+  "limits": "Read-only source comparisons and isolated regressions; no full historical accounting reconciliation or live return/payment write test."
+}

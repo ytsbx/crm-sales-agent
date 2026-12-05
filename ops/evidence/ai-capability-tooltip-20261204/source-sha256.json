@@ -1,0 +1,5 @@
+{
+  "frontend/src/modules/agent/AgentCapabilityDialog.tsx": "6b8daf172c8dc423e2227d66f35b8422956978f06f2de81579f138e4b6bc01a4",
+  "frontend/src/modules/agent/AgentCapabilityDialog.css": "13e0d0468ebf5c8d55a66adeb08304aef83286f2b42964b4a97da80994779994",
+  "ops/check_agent_capability_render.mjs": "8dc659fafa49d37d8dc15d4340ceff19c07ab45c59dcb3dd05dcc29a89170278"
+}

@@ -1,5 +1,4 @@
 import { useState, type FormEvent } from 'react'
-import { DatePicker } from '@douyinfe/semi-ui'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useParams } from 'react-router-dom'
 
@@ -8,12 +7,18 @@ import './satisfaction.css'
 
 const ratings = [5, 4, 3, 2, 1]
 
+/** 四字评分（非常满意 / 很不满意）在手机窄屏上从中间断行，避免挤成“很不满 / 意”。 */
+function ratingText(text: string) {
+  if (text.length < 4) return text
+  return <>{text.slice(0, 2)}<br className="satisfaction-option-break" />{text.slice(2)}</>
+}
+
 function SurveyForm({ token, survey }: { token: string; survey: Survey }) {
+  const questions = survey.groups.flatMap((group) => group.questions)
   const [scores, setScores] = useState<Record<number, number>>({})
   const [answers, setAnswers] = useState<Answers>({})
   const [requestId] = useState(() => crypto.randomUUID())
   const submission = useMutation({ mutationFn: (body: Parameters<typeof submitSurvey>[1]) => submitSurvey(token, body) })
-  const questions = survey.groups.flatMap((group) => group.questions)
   const answeredCount = Object.keys(scores).length
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -23,7 +28,7 @@ function SurveyForm({ token, survey }: { token: string; survey: Survey }) {
       ...answers,
       request_id: requestId,
       template_version: survey.template_version,
-      scores: questions.map((_, index) => scores[index]),
+      scores: questions.map((_, index) => scores[index] ?? ratings[0]),
     })
   }
 
@@ -41,6 +46,7 @@ function SurveyForm({ token, survey }: { token: string; survey: Survey }) {
     <>
       <header className="satisfaction-intro">
         <div>
+          <div className="satisfaction-eyebrow">客户体验反馈</div>
           <h1>客户满意度问卷</h1>
           <p>请按您的实际体验逐项评分</p>
         </div>
@@ -50,58 +56,52 @@ function SurveyForm({ token, survey }: { token: string; survey: Survey }) {
           <progress aria-label="评分完成进度" value={answeredCount} max={questions.length} />
         </div>
       </header>
-      <form onSubmit={submit}>
+      <form id="satisfaction-survey-form" onSubmit={submit}>
         <fieldset className="satisfaction-form" disabled={!!submission.variables}>
           <section className="satisfaction-section">
-            <h2>客户与订单信息</h2>
+            <h2><span className="satisfaction-section-number">01</span>基本信息</h2>
             <div className="satisfaction-customer-fields">
               {customerFields.map((field) => {
-                const required = field.key === 'customer_name'
                 return (
                   <label className="satisfaction-field" key={field.key}>
-                    <span>{field.label}{required && <span className="satisfaction-required" aria-hidden="true"> *</span>}</span>
-                    {field.type === 'date' ? (
-                      <DatePicker className="satisfaction-date-picker" aria-label={field.label}
-                        type="date" format="yyyy-MM-dd" placeholder="选择日期" inputReadOnly showClear
-                        value={answers[field.key] ?? ''}
-                        disabled={!!submission.variables}
-                        onChange={(_, date) => setAnswers({ ...answers, [field.key]: typeof date === 'string' && date ? date : undefined })} />
-                    ) : (
-                      <input type="text" required={required} pattern={required ? '.*\\S.*' : undefined}
-                        maxLength={field.maxLength}
-                        value={answers[field.key] ?? ''}
-                        onChange={(event) => setAnswers({ ...answers, [field.key]: event.target.value })} />
-                    )}
+                    <span>{field.key === 'customer_name' ? '您的公司名称' : field.label}</span>
+                    <input type="text"
+                      placeholder={field.key === 'customer_name' ? '请填写公司全称或您的称呼' : undefined}
+                      maxLength={field.maxLength}
+                      value={answers[field.key] ?? ''}
+                      onChange={(event) => setAnswers({ ...answers, [field.key]: event.target.value })} />
                   </label>
                 )
               })}
             </div>
           </section>
-          {survey.groups.map((group) => (
+          {survey.groups.map((group, groupIndex) => (
             <section className="satisfaction-section" key={group.title}>
-              <h2>{group.title}</h2>
+              <h2><span className="satisfaction-section-number">{String(groupIndex + 2).padStart(2, '0')}</span>{group.title}</h2>
               {group.questions.map((question) => {
                 const index = questions.indexOf(question)
                 return (
-                  <fieldset className="satisfaction-question" key={question.text}>
-                    <legend>{question.text}</legend>
-                    <div className="satisfaction-options">
-                      {ratings.map((rating) => (
-                        <label key={rating}>
-                          <input type="radio" name={`score-${index}`} required value={rating}
-                            checked={scores[index] === rating}
-                            onChange={() => setScores((previous) => ({ ...previous, [index]: rating }))} />
-                          <span><b>{rating}</b><small>{survey.ratings[rating]}</small></span>
-                        </label>
-                      ))}
-                    </div>
-                  </fieldset>
+                  <div className="satisfaction-question-item" key={question.text}>
+                    <fieldset className="satisfaction-question">
+                      <legend>{index + 1}. {question.text}</legend>
+                      <div className="satisfaction-options">
+                        {ratings.map((rating) => (
+                          <label key={rating}>
+                            <input type="radio" name={`score-${index}`} value={rating}
+                              checked={scores[index] === rating}
+                              onChange={() => setScores((previous) => ({ ...previous, [index]: rating }))} />
+                            <span>{ratingText(survey.ratings[rating])}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </fieldset>
+                  </div>
                 )
               })}
             </section>
           ))}
           <section className="satisfaction-section">
-            <h2>客户意见</h2>
+            <h2><span className="satisfaction-section-number">{String(survey.groups.length + 2).padStart(2, '0')}</span>意见与建议</h2>
             {feedbackFields.map(([key, label]) => (
               <label className="satisfaction-field" key={key}>{label}
                 <textarea maxLength={1500} rows={2} value={answers[key] ?? ''}
@@ -112,6 +112,7 @@ function SurveyForm({ token, survey }: { token: string; survey: Survey }) {
         </fieldset>
         <footer className="satisfaction-footer">
           {submission.isError && <p role="alert">{submission.error.message}</p>}
+          <p className="satisfaction-footer-note">感谢您的时间，每一份反馈都很重要。</p>
           <button type="submit" disabled={submission.isPending}>
             {submission.isPending ? '提交中' : submission.isError ? '重试提交' : '提交评价'}
           </button>

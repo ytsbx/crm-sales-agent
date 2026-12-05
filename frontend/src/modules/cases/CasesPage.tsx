@@ -1,7 +1,7 @@
 import { ApiError } from '../../shared/api/client'
 import { formatBeijingDate, formatBeijingTime } from '../../shared/beijing-time'
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Banner,
@@ -155,6 +155,29 @@ export default function CasesPage() {
   const [editMeta, setEditMeta] = useState<CaseRow | null>(null)
   const [form, setForm] = useState(EMPTY_FORM)
   const [detail, setDetail] = useState<CaseRow | null>(null)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const caseParam = searchParams.get('case')
+  const [linkedCaseStatus, setLinkedCaseStatus] = useState<string | null>(null)
+  const clearCaseLink = () => setSearchParams((current) => {
+    const next = new URLSearchParams(current); next.delete('case'); return next
+  }, { replace: true })
+  useEffect(() => {
+    if (caseParam === null) { setLinkedCaseStatus(null); return }
+    const id = Number(caseParam)
+    setDetail(null)
+    if (!/^\d+$/.test(caseParam) || !Number.isSafeInteger(id) || id <= 0) {
+      setLinkedCaseStatus('案例链接无效，请重新打开。'); return
+    }
+    let cancelled = false
+    setLinkedCaseStatus('正在打开案例…')
+    getCase(id).then((row) => {
+      if (!cancelled) {
+        setDetail((current) => current && current.id !== id ? current : row)
+        setLinkedCaseStatus(null)
+      }
+    }).catch(() => { if (!cancelled) setLinkedCaseStatus('案例已删除、无权查看或读取失败，请重新打开。') })
+    return () => { cancelled = true }
+  }, [caseParam])
   // 驳回意见改成**真弹窗填写**。原先写死一句"请补充关键动作与可复用做法"，
   // 于是不管案例哪里不合格，作者收到的都是同一句话，照着改根本不知道改什么（返工单第 7 条）。
   const [reviewModal, setReviewModal] = useState<{ visible: boolean; id?: number }>({
@@ -167,6 +190,7 @@ export default function CasesPage() {
   // 而详情直接用列表记录打开会把这种漂移放大成"分享版泄露客户身份"（§5.1.1）。
   // 先用列表记录占位避免弹窗空一下，拿到详情后覆盖。
   const openDetail = async (row: CaseRow) => {
+    if (caseParam !== null && Number(caseParam) !== row.id) clearCaseLink()
     setDetail(row)
     try {
       const full = await getCase(row.id)
@@ -184,6 +208,7 @@ export default function CasesPage() {
    * 这里直接等结果再设，失败就明说——不静默，否则用户点了没反应更困惑。
    */
   const openDetailById = async (id: number) => {
+    if (caseParam !== null && Number(caseParam) !== id) clearCaseLink()
     try {
       setDetail(await getCase(id))
     } catch {
@@ -426,6 +451,9 @@ export default function CasesPage() {
           )
         }
       />
+      {linkedCaseStatus && <Banner type="info" closeIcon={null} description={<>
+        {linkedCaseStatus}<Button theme="borderless" onClick={clearCaseLink}>关闭提示</Button>
+      </>} />}
       <SectionCard
         className={(casesQuery.data?.items?.length ?? 0) <= 8 ? 'auto-height' : undefined}
       >
@@ -1144,7 +1172,7 @@ export default function CasesPage() {
           </span>
         }
         visible={Boolean(detail)}
-        onCancel={() => setDetail(null)}
+        onCancel={() => { setDetail(null); clearCaseLink() }}
         footer={null}
         width={680}
       >

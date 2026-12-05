@@ -1,0 +1,7 @@
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running downgrade 4a19d73c8b62 -> c8d3f5a7b910, JST identity/images and CRM-owned packaging information; no money backfill.
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade c8d3f5a7b910 -> 4a19d73c8b62, JST identity/images and CRM-owned packaging information; no money backfill.
+ISOLATED_MIGRATION_DOWN_UP_PASSED

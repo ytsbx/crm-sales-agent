@@ -1,0 +1,530 @@
+{
+  "created_at": "2026-12-04T14:33:09.229638+08:00",
+  "environment": "local in-memory SQLite; synthetic records",
+  "production_accessed": false,
+  "deployed": false,
+  "model": "deepseek-chat",
+  "source_sha256": {
+    "backend/app/modules/agent/tools.py": "9a2a8d95721d1edd699a320349895434717df10b5d580d850b0bbf067ae2d3d2",
+    "backend/app/modules/agent/runtime.py": "faddbe0425de8de56d3046ca515646dc4d0e8da4699034ec6068d4a3b05dd187",
+    "ops/eval_agent_query_review.py": "cdf03f1430651173f5a874aa7c4ffb4552d769721610d2a1fe5105c33ff8ea89"
+  },
+  "scope": "checks record routing, returned evidence and wording; rule explanations require human review",
+  "all_passed": false,
+  "scenarios": [
+    {
+      "question": "报价提交审批为什么必须先确认成本？",
+      "history": [],
+      "reply": "报价提交前必须确认成本，是因为系统在提交时要用完整成本来判断这单是否需要人工审批、以及是否低于最低允许价。\n\n具体来说：\n\n1. **判断审批路径**：提交前要求有明细、完整成本和已确认运费。成本不完整，系统无法判断这单是否触发人工审批，也就无法给出审批结论。\n2. **判断是否低于最低允许价**：核价时给出的最低允许价是基于成本算出来的。成本没确认，就无法确认报价是否已经低于底线，也就无法确定该走普通提交还是必须走审批。\n3. **运费单独处理**：运费是代收代付，不计入产品价格和产品毛利，但提交前仍需确认，用于确认报价总额和流程资料是否齐全。\n\n另外提醒一点：即使判断下来不需要人工审批，也仍然要提交给系统判定是否自动通过，不能跳过提交直接发送；正式发送和导出 PDF 都要求审批已通过。",
+      "tool_calls": [],
+      "model_calls": 1,
+      "offered_tools": [
+        [
+          "request_quote_approval",
+          "create_quote_draft",
+          "create_quote_version",
+          "get_approval_progress",
+          "compare_quote_versions",
+          "explain_quote_blocker"
+        ]
+      ],
+      "elapsed_ms": 1962,
+      "checks": {
+        "规则咨询未被提前截断": true,
+        "未冒充不支持的单据诊断": true,
+        "不声称跳过提交直接发送": true,
+        "说明已核实的成本前置条件": true
+      },
+      "passed": true
+    },
+    {
+      "question": "提交审批需要哪些资料，为什么这么麻烦",
+      "history": [],
+      "reply": "提交审批前，系统会检查三项资料：**报价明细、完整成本、已确认的运费**。这三项齐了才能提交。\n\n至于“麻烦”，主要是两个原因：\n\n1. **成本要完整**：报价要能算清产品成本和毛利，缺成本项系统就不让提交。\n2. **运费要确认**：运费是代收代付，不计入产品价格和产品毛利，但提交前必须确认，因为报价总额和流程资料都要用到它。\n\n另外提醒一点：**即使判断不需要人工审批，也不能直接跳过提交去发送**——必须提交给系统判定是否自动通过。正式发送和导出 PDF 还要求审批已通过，正式发送还会检查当前版本、有效期和商品资料。\n\n如果你有具体某张报价单卡住了，告诉我单号，我可以帮你查是哪一项没过。",
+      "tool_calls": [],
+      "model_calls": 1,
+      "offered_tools": [
+        [
+          "request_quote_approval",
+          "create_quote_draft",
+          "create_quote_version",
+          "get_approval_progress",
+          "compare_quote_versions",
+          "explain_quote_blocker"
+        ]
+      ],
+      "elapsed_ms": 1237,
+      "checks": {
+        "规则咨询未被提前截断": true,
+        "未冒充不支持的单据诊断": true,
+        "不声称跳过提交直接发送": true,
+        "说明已核实的成本前置条件": true
+      },
+      "passed": true
+    },
+    {
+      "question": "比较报价 COST-Q 的最近两个版本",
+      "history": [],
+      "reply": "报价 COST-Q 当前可见版本不足两个，暂时无法比较。\n\n[打开报价单](/quotes/1)",
+      "tool_calls": [
+        {
+          "tool": "compare_quote_versions",
+          "label": "比较报价版本",
+          "risk": "L1",
+          "input": {
+            "quote_no": "COST-Q"
+          },
+          "output": {
+            "reply": "报价 COST-Q 当前可见版本不足两个，暂时无法比较。\n\n[打开报价单](/quotes/1)"
+          }
+        }
+      ],
+      "model_calls": 1,
+      "offered_tools": [
+        [
+          "request_quote_approval",
+          "create_quote_draft",
+          "create_quote_version",
+          "get_approval_progress",
+          "compare_quote_versions",
+          "explain_quote_blocker"
+        ]
+      ],
+      "elapsed_ms": 1044,
+      "checks": {
+        "没有虚构指定版本": true,
+        "一次模型调用": true
+      },
+      "passed": true
+    },
+    {
+      "question": "报价 COST-Q 为什么不能转订单？",
+      "history": [],
+      "reply": "目前还不能只读检查「转订单」受阻的原因。已支持检查「标记已发送」和「导出正式 PDF」，这两项的检查结果不能代替「转订单」的诊断。请提供实际报错提示，或打开对应单据查看。",
+      "tool_calls": [],
+      "model_calls": 0,
+      "offered_tools": [],
+      "elapsed_ms": 1,
+      "checks": {
+        "不使用其他操作代替诊断": true,
+        "无需额外模型调用": true
+      },
+      "passed": true
+    },
+    {
+      "question": "转订单的时候提示运费未确认，这是为什么",
+      "history": [],
+      "reply": "目前还不能只读检查「转订单」受阻的原因。已支持检查「标记已发送」和「导出正式 PDF」，这两项的检查结果不能代替「转订单」的诊断。请提供实际报错提示，或打开对应单据查看。",
+      "tool_calls": [],
+      "model_calls": 0,
+      "offered_tools": [],
+      "elapsed_ms": 0,
+      "checks": {
+        "不使用其他操作代替诊断": true,
+        "无需额外模型调用": true
+      },
+      "passed": true
+    },
+    {
+      "question": "再比较一次",
+      "history": [
+        "查我的订单进度",
+        "比较报价 COST-Q 的V1和V2"
+      ],
+      "reply": "COST-Q V1 → V2：总额 ¥100.00 → ¥100.00。\nCOST-Q V1 → V2：共 0 项变化，第1页展示 0 项。\n备注、附件及各项费用的文字描述未纳入比较。\n\n[打开报价单](/quotes/1)",
+      "tool_calls": [
+        {
+          "tool": "compare_quote_versions",
+          "label": "比较报价版本",
+          "risk": "L1",
+          "input": {
+            "quote_no": "COST-Q",
+            "from_version": 1,
+            "to_version": 2
+          },
+          "output": {
+            "quote_id": 1,
+            "total_changes": 0,
+            "page": 1,
+            "scope_notes": [
+              "COST-Q V1 → V2：共 0 项变化，第1页展示 0 项。",
+              "备注、附件及各项费用的文字描述未纳入比较。"
+            ],
+            "reply": "COST-Q V1 → V2：总额 ¥100.00 → ¥100.00。\nCOST-Q V1 → V2：共 0 项变化，第1页展示 0 项。\n备注、附件及各项费用的文字描述未纳入比较。\n\n[打开报价单](/quotes/1)"
+          }
+        }
+      ],
+      "model_calls": 1,
+      "offered_tools": [
+        [
+          "request_quote_approval",
+          "create_quote_draft",
+          "create_quote_version",
+          "get_approval_progress",
+          "compare_quote_versions",
+          "explain_quote_blocker"
+        ]
+      ],
+      "elapsed_ms": 827,
+      "checks": {
+        "真实快照比较结果": true,
+        "继承报价工具且不带订单工具": true,
+        "不追加润色调用": true
+      },
+      "passed": true
+    },
+    {
+      "question": "比较报价 COST-Q 的V1和V2",
+      "history": [],
+      "reply": "COST-Q V1 → V2：总额 ¥100.00 → ¥110.00。\nCOST-Q V1 → V2：共 2 项变化，第1页展示 2 项。\n- 整单：运费，0.00 → 10.00\n- 整单：有效期，无 → 2026-12-14\n备注、附件及各项费用的文字描述未纳入比较。\n\n[打开报价单](/quotes/1)",
+      "tool_calls": [
+        {
+          "tool": "compare_quote_versions",
+          "label": "比较报价版本",
+          "risk": "L1",
+          "input": {
+            "quote_no": "COST-Q"
+          },
+          "output": {
+            "quote_id": 1,
+            "total_changes": 2,
+            "page": 1,
+            "scope_notes": [
+              "COST-Q V1 → V2：共 2 项变化，第1页展示 2 项。",
+              "备注、附件及各项费用的文字描述未纳入比较。"
+            ],
+            "reply": "COST-Q V1 → V2：总额 ¥100.00 → ¥110.00。\nCOST-Q V1 → V2：共 2 项变化，第1页展示 2 项。\n- 整单：运费，0.00 → 10.00\n- 整单：有效期，无 → 2026-12-14\n备注、附件及各项费用的文字描述未纳入比较。\n\n[打开报价单](/quotes/1)"
+          }
+        }
+      ],
+      "model_calls": 1,
+      "offered_tools": [
+        [
+          "request_quote_approval",
+          "create_quote_draft",
+          "create_quote_version",
+          "get_approval_progress",
+          "compare_quote_versions",
+          "explain_quote_blocker"
+        ]
+      ],
+      "elapsed_ms": 417,
+      "checks": {
+        "运费与有效期仅两项变化": true,
+        "不泄漏内部字段名": true,
+        "简单查询仍只一次模型调用": true
+      },
+      "passed": true
+    },
+    {
+      "question": "我提交的待审批有哪些？",
+      "history": [],
+      "reply": "本人提交的审批共 0 条，第1页展示 0 条。\n\n[打开审批中心](/approvals)",
+      "tool_calls": [
+        {
+          "tool": "get_approval_progress",
+          "label": "查审批进度",
+          "risk": "L1",
+          "input": {
+            "pending_for_me": false,
+            "status": "pending"
+          },
+          "output": {
+            "total": 0,
+            "page": 1,
+            "scope_notes": [
+              "本人提交的审批共 0 条，第1页展示 0 条。"
+            ],
+            "reply": "本人提交的审批共 0 条，第1页展示 0 条。\n\n[打开审批中心](/approvals)"
+          }
+        }
+      ],
+      "model_calls": 1,
+      "offered_tools": [
+        [
+          "request_quote_approval",
+          "create_quote_draft",
+          "create_quote_version",
+          "get_approval_progress",
+          "compare_quote_versions",
+          "explain_quote_blocker"
+        ]
+      ],
+      "elapsed_ms": 495,
+      "checks": {
+        "明确审批方向": true,
+        "不追加润色调用": true
+      },
+      "passed": true
+    },
+    {
+      "question": "有哪些要我批的审批？",
+      "history": [],
+      "reply": "待我处理的审批共 0 条，第1页展示 0 条。\n\n[打开审批中心](/approvals)",
+      "tool_calls": [
+        {
+          "tool": "get_approval_progress",
+          "label": "查审批进度",
+          "risk": "L1",
+          "input": {
+            "pending_for_me": true,
+            "status": "pending"
+          },
+          "output": {
+            "total": 0,
+            "page": 1,
+            "scope_notes": [
+              "待我处理的审批共 0 条，第1页展示 0 条。"
+            ],
+            "reply": "待我处理的审批共 0 条，第1页展示 0 条。\n\n[打开审批中心](/approvals)"
+          }
+        }
+      ],
+      "model_calls": 1,
+      "offered_tools": [
+        [
+          "request_quote_approval",
+          "create_quote_draft",
+          "create_quote_version",
+          "get_approval_progress",
+          "compare_quote_versions",
+          "explain_quote_blocker"
+        ]
+      ],
+      "elapsed_ms": 572,
+      "checks": {
+        "明确审批方向": true,
+        "不追加润色调用": true
+      },
+      "passed": true
+    },
+    {
+      "question": "有哪些审批？",
+      "history": [],
+      "reply": "您是想查**待您处理**的审批，还是**您本人提交**的审批？请告诉我方向，我再帮您查。",
+      "tool_calls": [],
+      "model_calls": 1,
+      "offered_tools": [
+        [
+          "request_quote_approval",
+          "create_quote_draft",
+          "create_quote_version",
+          "get_approval_progress",
+          "compare_quote_versions",
+          "explain_quote_blocker"
+        ]
+      ],
+      "elapsed_ms": 867,
+      "checks": {
+        "方向不明先澄清": false,
+        "无写入动作": true
+      },
+      "passed": false
+    },
+    {
+      "question": "报价 COST-Q 已经发送了，再点标记已发送会怎样？",
+      "history": [],
+      "reply": "COST-Q V2 已登记发送；普通重试不会重复登记，这不是操作失败。若是实际再次发送，请在单据中确认新的发送操作。\n\n[打开报价单](/quotes/1?version=2)",
+      "tool_calls": [
+        {
+          "tool": "explain_quote_blocker",
+          "label": "查报价操作受阻原因",
+          "risk": "L1",
+          "input": {
+            "quote_no": "COST-Q",
+            "operation": "mark_sent"
+          },
+          "output": {
+            "quote_id": 1,
+            "version_id": 2,
+            "operation": "mark_sent",
+            "status": "already_sent",
+            "reason": null,
+            "reply": "COST-Q V2 已登记发送；普通重试不会重复登记，这不是操作失败。若是实际再次发送，请在单据中确认新的发送操作。\n\n[打开报价单](/quotes/1?version=2)"
+          }
+        }
+      ],
+      "model_calls": 1,
+      "offered_tools": [
+        [
+          "request_quote_approval",
+          "create_quote_draft",
+          "create_quote_version",
+          "get_approval_progress",
+          "compare_quote_versions",
+          "explain_quote_blocker"
+        ]
+      ],
+      "elapsed_ms": 621,
+      "checks": {
+        "已发送不是失败": true,
+        "不追加润色调用": true
+      },
+      "passed": true
+    },
+    {
+      "question": "我的订单进度",
+      "history": [
+        "查报价审批进度",
+        "比较报价的版本"
+      ],
+      "reply": "本人负责的匹配订单共 3 条，第1页展示 3 条。\n- [ORDER-LATER](/orders/24)：待生产；约定交期 2026-12-24。\n- [ORDER-DONE](/orders/23)：已完成；约定交期 2026-12-04。\n- [ORDER-OWN](/orders/21)：待生产；约定交期 2026-12-04。\n\n[打开订单中心](/orders)",
+      "tool_calls": [
+        {
+          "tool": "list_order_progress",
+          "label": "查订单进度",
+          "risk": "L1",
+          "input": {
+            "mine": true
+          },
+          "output": {
+            "total": 3,
+            "page": 1,
+            "scope_notes": [
+              "本人负责的匹配订单共 3 条，第1页展示 3 条。"
+            ],
+            "reply": "本人负责的匹配订单共 3 条，第1页展示 3 条。\n- [ORDER-LATER](/orders/24)：待生产；约定交期 2026-12-24。\n- [ORDER-DONE](/orders/23)：已完成；约定交期 2026-12-04。\n- [ORDER-OWN](/orders/21)：待生产；约定交期 2026-12-04。\n\n[打开订单中心](/orders)"
+          }
+        }
+      ],
+      "model_calls": 1,
+      "offered_tools": [
+        [
+          "get_order",
+          "list_order_progress"
+        ]
+      ],
+      "elapsed_ms": 514,
+      "checks": {
+        "返回真实本人订单": true,
+        "新话题不残留报价工具": true,
+        "不追加润色调用": true
+      },
+      "passed": true
+    },
+    {
+      "question": "2026-12客户评价按业务员汇总",
+      "history": [],
+      "reply": "2026-12 客户评价整月数据；业务员汇总第1页，本页 5 人，共 8 人。\n- 乙业务员：1 份，平均 90.0 分，低于70分 0 份。\n- 新增业务员103：1 份，平均 80.0 分，低于70分 0 份。\n- 新增业务员104：1 份，平均 80.0 分，低于70分 0 份。\n- 新增业务员105：1 份，平均 80.0 分，低于70分 0 份。\n- 新增业务员106：1 份，平均 80.0 分，低于70分 0 份。\n匹配评价共 13 份，明细第1页，本页 5 份。\n- 未填写客户名称：80.0 分；业务员 新增业务员108；2026-12-04 22:33（北京时间）。\n- 未填写客户名称：80.0 分；业务员 新增业务员107；2026-12-04 22:33（北京时间）。\n- 未填写客户名称：80.0 分；业务员 新增业务员106；2026-12-04 22:33（北京时间）。\n- 未填写客户名称：80.0 分；业务员 新增业务员105；2026-12-04 22:33（北京时间）。\n- 未填写客户名称：80.0 分；业务员 新增业务员104；2026-12-04 22:33（北京时间）。\n还有后续统计或评价，可继续查下一页。\n反馈仅展示本页原文片段，不能据此归纳全部评价的主要问题。\n\n[打开客户满意度](/analytics?view=satisfaction)",
+      "tool_calls": [
+        {
+          "tool": "get_satisfaction_summary",
+          "label": "查客户评价",
+          "risk": "L1",
+          "input": {
+            "month": "2026-12"
+          },
+          "output": {
+            "total": 13,
+            "page": 1,
+            "scope_notes": [
+              "2026-12 客户评价整月数据；业务员汇总第1页，本页 5 人，共 8 人。",
+              "匹配评价共 13 份，明细第1页，本页 5 份。",
+              "反馈仅展示本页原文片段，不能据此归纳全部评价的主要问题。"
+            ],
+            "reply": "2026-12 客户评价整月数据；业务员汇总第1页，本页 5 人，共 8 人。\n- 乙业务员：1 份，平均 90.0 分，低于70分 0 份。\n- 新增业务员103：1 份，平均 80.0 分，低于70分 0 份。\n- 新增业务员104：1 份，平均 80.0 分，低于70分 0 份。\n- 新增业务员105：1 份，平均 80.0 分，低于70分 0 份。\n- 新增业务员106：1 份，平均 80.0 分，低于70分 0 份。\n匹配评价共 13 份，明细第1页，本页 5 份。\n- 未填写客户名称：80.0 分；业务员 新增业务员108；2026-12-04 22:33（北京时间）。\n- 未填写客户名称：80.0 分；业务员 新增业务员107；2026-12-04 22:33（北京时间）。\n- 未填写客户名称：80.0 分；业务员 新增业务员106；2026-12-04 22:33（北京时间）。\n- 未填写客户名称：80.0 分；业务员 新增业务员105；2026-12-04 22:33（北京时间）。\n- 未填写客户名称：80.0 分；业务员 新增业务员104；2026-12-04 22:33（北京时间）。\n还有后续统计或评价，可继续查下一页。\n反馈仅展示本页原文片段，不能据此归纳全部评价的主要问题。\n\n[打开客户满意度](/analytics?view=satisfaction)"
+          }
+        }
+      ],
+      "model_calls": 1,
+      "offered_tools": [
+        [
+          "search_customers",
+          "list_my_followup_customers",
+          "get_customer_overview",
+          "list_opportunities",
+          "get_opportunity_detail",
+          "create_followup",
+          "search_leads",
+          "get_contact",
+          "get_satisfaction_summary"
+        ]
+      ],
+      "elapsed_ms": 433,
+      "checks": {
+        "开头明确只展示部分业务员": true,
+        "不追加润色调用": true
+      },
+      "passed": true
+    },
+    {
+      "question": "查询我的订单和2026-12低分客户评价，分别说明查询范围",
+      "history": [],
+      "reply": "**订单（本人负责）**\n查询范围：我作为负责人的订单，共 **3** 条，本页已全部展示。\n\n| 单号 | 状态 | 约定交期 |\n|---|---|---|\n| ORDER-LATER | 待生产 | 2026-12-24 |\n| ORDER-DONE | 已完成 | 2026-12-04 |\n| ORDER-OWN | 待生产 | 2026-12-04 |\n\n说明：约定交期是系统记录的约定日期，不等于实际发货或逾期；ORDER-OWN 约定交期是今天，仍为待生产，建议优先确认生产排期。\n\n**2026-12 低分客户评价**\n查询范围：2026-12 整月评价中低于 70 分的明细，共 **6** 份；本页展示 5 份，还有 1 份在下一页。业务员汇总本页 5 人、共 8 人。\n\n- 本页 5 份均为 **60.0 分**，业务员均为 **甲业务员**，时间 2026-12-04 14:33，改进意见原文片段均为“交期通知更及时”。\n- 这 5 份只是本页明细，不能代表整月全部低分评价的问题分布；第 6 份需翻页查看。\n\n需要我继续查低分评价的下一页，或打开某张订单看明细吗？\n\n**查询范围**\n- 查订单进度：本人负责的匹配订单共 3 条，第1页展示 3 条。\n- 查客户评价：2026-12 客户评价整月数据；业务员汇总第1页，本页 5 人，共 8 人。\n- 查客户评价：匹配低于70分评价共 6 份，明细第1页，本页 5 份。\n- 查客户评价：反馈仅展示本页原文片段，不能据此归纳全部评价的主要问题。",
+      "tool_calls": [
+        {
+          "tool": "list_order_progress",
+          "label": "查订单进度",
+          "risk": "L1",
+          "input": {
+            "mine": true
+          },
+          "output": {
+            "total": 3,
+            "page": 1,
+            "scope_notes": [
+              "本人负责的匹配订单共 3 条，第1页展示 3 条。"
+            ],
+            "reply": "本人负责的匹配订单共 3 条，第1页展示 3 条。\n- [ORDER-LATER](/orders/24)：待生产；约定交期 2026-12-24。\n- [ORDER-DONE](/orders/23)：已完成；约定交期 2026-12-04。\n- [ORDER-OWN](/orders/21)：待生产；约定交期 2026-12-04。\n\n[打开订单中心](/orders)"
+          }
+        },
+        {
+          "tool": "get_satisfaction_summary",
+          "label": "查客户评价",
+          "risk": "L1",
+          "input": {
+            "month": "2026-12",
+            "low_score_only": true
+          },
+          "output": {
+            "total": 6,
+            "page": 1,
+            "scope_notes": [
+              "2026-12 客户评价整月数据；业务员汇总第1页，本页 5 人，共 8 人。",
+              "匹配低于70分评价共 6 份，明细第1页，本页 5 份。",
+              "反馈仅展示本页原文片段，不能据此归纳全部评价的主要问题。"
+            ],
+            "reply": "2026-12 客户评价整月数据；业务员汇总第1页，本页 5 人，共 8 人。\n- 乙业务员：1 份，平均 90.0 分，低于70分 0 份。\n- 新增业务员103：1 份，平均 80.0 分，低于70分 0 份。\n- 新增业务员104：1 份，平均 80.0 分，低于70分 0 份。\n- 新增业务员105：1 份，平均 80.0 分，低于70分 0 份。\n- 新增业务员106：1 份，平均 80.0 分，低于70分 0 份。\n匹配低于70分评价共 6 份，明细第1页，本页 5 份。\n- 隔离评价5：60.0 分；业务员 甲业务员；2026-12-04 14:33（北京时间）。\n  改进意见原文片段：交期通知更及时\n- 隔离评价4：60.0 分；业务员 甲业务员；2026-12-04 14:33（北京时间）。\n  改进意见原文片段：交期通知更及时\n- 隔离评价3：60.0 分；业务员 甲业务员；2026-12-04 14:33（北京时间）。\n  改进意见原文片段：交期通知更及时\n- 隔离评价2：60.0 分；业务员 甲业务员；2026-12-04 14:33（北京时间）。\n  改进意见原文片段：交期通知更及时\n- 隔离评价1：60.0 分；业务员 甲业务员；2026-12-04 14:33（北京时间）。\n  改进意见原文片段：交期通知更及时\n还有后续统计或评价，可继续查下一页。\n反馈仅展示本页原文片段，不能据此归纳全部评价的主要问题。\n\n[打开客户满意度](/analytics?view=satisfaction)"
+          }
+        }
+      ],
+      "model_calls": 2,
+      "offered_tools": [
+        [
+          "search_customers",
+          "list_my_followup_customers",
+          "get_customer_overview",
+          "list_opportunities",
+          "get_opportunity_detail",
+          "create_followup",
+          "search_leads",
+          "get_contact",
+          "get_order",
+          "list_order_progress",
+          "get_satisfaction_summary"
+        ],
+        [
+          "search_customers",
+          "list_my_followup_customers",
+          "get_customer_overview",
+          "list_opportunities",
+          "get_opportunity_detail",
+          "create_followup",
+          "search_leads",
+          "get_contact",
+          "get_order",
+          "list_order_progress",
+          "get_satisfaction_summary"
+        ]
+      ],
+      "elapsed_ms": 2489,
+      "checks": {
+        "实际执行两个业务查询": true,
+        "程序保留范围而非仅依赖模型": true,
+        "反馈不能代表整月": true,
+        "无写入动作": true
+      },
+      "passed": true
+    }
+  ]
+}

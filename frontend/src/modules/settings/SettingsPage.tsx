@@ -51,6 +51,7 @@ import {
   listPublicPoolRules,
   listDictionaries,
   createDictionary,
+  deleteDictionary,
   updateDictionary,
   listSettings,
   listTaskRules,
@@ -840,6 +841,20 @@ export default function SettingsPage() {
       void queryClient.invalidateQueries({ queryKey: ['settings-dictionaries'] })
     },
     onError: (error: Error) => Toast.error(error.message),
+  })
+
+  const dictionaryDeleteMutation = useMutation({
+    mutationFn: deleteDictionary,
+    onSuccess: () => {
+      Toast.success('字典项已删除')
+    },
+    onError: (error: Error) => Toast.error(error.message),
+    onSettled: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['settings-dictionaries'] }),
+        queryClient.invalidateQueries({ queryKey: ['dictionaries'] }),
+      ])
+    },
   })
 
   const renderSettingValue = (record: SystemSettingRow) => {
@@ -1946,7 +1961,7 @@ export default function SettingsPage() {
                     render: (value: boolean) => <Tag color={value ? 'green' : 'grey'}>{value ? '启用' : '停用'}</Tag>,
                   },
                   {
-                    title: '操作', width: 120,
+                    title: '操作', width: 174,
                     render: (_: unknown, record: DictionaryItemRow) => (
                       <span style={{ display: 'inline-flex', gap: 6 }}>
                         <Button
@@ -1986,6 +2001,18 @@ export default function SettingsPage() {
                         >
                           {record.enabled ? '停用' : '启用'}
                         </Button>
+                        {record.type === 'customer_level' && !record.enabled && <Button theme="borderless" type="danger" size="small"
+                          disabled={dictionaryUpdateMutation.isPending || dictionaryDeleteMutation.isPending}
+                          onClick={() => Modal.confirm({
+                            title: `删除「${record.label}」？`,
+                            content: '系统会核对客户、报价和规则是否仍在使用该等级。删除后无法恢复。',
+                            okText: '删除',
+                            okButtonProps: { type: 'danger' },
+                            onOk: () => dictionaryDeleteMutation.mutateAsync(record.id),
+                          })}
+                        >
+                          删除
+                        </Button>}
                       </span>
                     ),
                   },

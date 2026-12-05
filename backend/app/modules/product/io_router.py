@@ -84,8 +84,6 @@ async def _export_products(session: AsyncSession, *, keyword: str | None = None)
         like = f"%{keyword.strip()}%"
         stmt = stmt.where(
             Product.name.ilike(like)
-            | Product.product_line.ilike(like)
-            | Product.brand.ilike(like)
         )
     rows = (await session.execute(stmt.order_by(Product.id.desc()))).scalars().all()
     counts = await _sku_count_map(session, [row.id for row in rows])

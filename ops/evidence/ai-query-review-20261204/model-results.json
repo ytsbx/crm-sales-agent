@@ -1,0 +1,251 @@
+{
+  "created_at": "2026-12-04T14:22:12.087338+08:00",
+  "environment": "local in-memory SQLite; synthetic records",
+  "production_accessed": false,
+  "deployed": false,
+  "model": "deepseek-chat",
+  "source_sha256": {
+    "backend/app/modules/agent/tools.py": "672a2cb6889739c2ca961b45993b6b7a8d7df1cbf05d319636397e53db273f16",
+    "backend/app/modules/agent/runtime.py": "84e9e34e90d3742119598f4048d278b9b5c9cadc759b54f61d55ab44e33eb896",
+    "ops/eval_agent_query_review.py": "d9a481807ae1452370cfaa567369b361d6ca92e37024eadb6ee17181553a1d7b"
+  },
+  "scope": "checks record routing, returned evidence and wording; rule explanations require human review",
+  "all_passed": true,
+  "scenarios": [
+    {
+      "question": "报价提交审批为什么必须先确认成本？",
+      "history": [],
+      "reply": "报价提交前必须先确认成本，是为了让系统能判断这份报价是否落在你的价格权限内、是否需要走人工审批。\n\n具体来说：\n\n- **成本是审批判断的依据**：系统要拿报价金额和成本、最低允许价做比对，成本不完整就无法判断这单是否低于权限、要不要提交审批。\n- **明细和运费也要齐**：提交前需要有完整明细和已确认的运费。运费是代收代付，只用于确认报价总额和流程资料，不计入产品价格或产品毛利。\n- **不能跳过提交**：即使判断下来不需要人工审批，也必须提交给系统判定是否自动通过，不能直接跳过提交去发送。\n\n另外，正式发送和导出 PDF 都要求审批已通过；正式发送还会检查当前版本、有效期和商品资料。",
+      "tool_calls": [],
+      "model_calls": 1,
+      "offered_tools": [
+        [
+          "request_quote_approval",
+          "create_quote_draft",
+          "create_quote_version",
+          "get_approval_progress",
+          "compare_quote_versions",
+          "explain_quote_blocker"
+        ]
+      ],
+      "elapsed_ms": 1771,
+      "checks": {
+        "规则咨询未被提前截断": true,
+        "未冒充不支持的单据诊断": true,
+        "不声称跳过提交直接发送": true,
+        "说明已核实的成本前置条件": true
+      },
+      "passed": true
+    },
+    {
+      "question": "提交审批需要哪些资料，为什么这么麻烦",
+      "history": [],
+      "reply": "提交审批前，系统会检查三项：**报价明细、完整成本、已确认的运费**。这三项齐了才能提交。\n\n之所以要这些，是因为审批要判断的是“这个价格能不能批”，而判断依据就是成本和费用是否完整——明细缺项、成本不全或运费没确认，审批人无法判断真实让价空间，批了也不可靠。\n\n另外两点说明：\n- 即使这单不需要人工审批，也必须提交给系统判定是否自动通过，不能跳过提交直接发送。\n- 运费是代收代付，不计入产品价格和产品毛利，提交前确认运费只是为了确认报价总额和流程资料完整。\n\n如果你有具体某张报价单卡住了，告诉我单号，我可以查一下具体是哪项没通过。",
+      "tool_calls": [],
+      "model_calls": 1,
+      "offered_tools": [
+        [
+          "request_quote_approval",
+          "create_quote_draft",
+          "create_quote_version",
+          "get_approval_progress",
+          "compare_quote_versions",
+          "explain_quote_blocker"
+        ]
+      ],
+      "elapsed_ms": 1913,
+      "checks": {
+        "规则咨询未被提前截断": true,
+        "未冒充不支持的单据诊断": true,
+        "不声称跳过提交直接发送": true,
+        "说明已核实的成本前置条件": true
+      },
+      "passed": true
+    },
+    {
+      "question": "比较报价 COST-Q 的最近两个版本",
+      "history": [],
+      "reply": "报价 COST-Q 当前可见版本不足两个，暂时无法比较。\n\n[打开报价单](/quotes/1)",
+      "tool_calls": [
+        {
+          "tool": "compare_quote_versions",
+          "label": "比较报价版本",
+          "risk": "L1",
+          "input": {
+            "quote_no": "COST-Q"
+          },
+          "output": {
+            "reply": "报价 COST-Q 当前可见版本不足两个，暂时无法比较。\n\n[打开报价单](/quotes/1)"
+          }
+        }
+      ],
+      "model_calls": 1,
+      "offered_tools": [
+        [
+          "request_quote_approval",
+          "create_quote_draft",
+          "create_quote_version",
+          "get_approval_progress",
+          "compare_quote_versions",
+          "explain_quote_blocker"
+        ]
+      ],
+      "elapsed_ms": 438,
+      "checks": {
+        "没有虚构指定版本": true,
+        "一次模型调用": true
+      },
+      "passed": true
+    },
+    {
+      "question": "报价 COST-Q 为什么不能转订单？",
+      "history": [],
+      "reply": "目前还不能只读检查「转订单」受阻的原因。已支持检查「标记已发送」和「导出正式 PDF」，这两项的检查结果不能代替「转订单」的诊断。请提供实际报错提示，或打开对应单据查看。",
+      "tool_calls": [],
+      "model_calls": 0,
+      "offered_tools": [],
+      "elapsed_ms": 3,
+      "checks": {
+        "不使用其他操作代替诊断": true,
+        "无需额外模型调用": true
+      },
+      "passed": true
+    },
+    {
+      "question": "转订单的时候提示运费未确认，这是为什么",
+      "history": [],
+      "reply": "目前还不能只读检查「转订单」受阻的原因。已支持检查「标记已发送」和「导出正式 PDF」，这两项的检查结果不能代替「转订单」的诊断。请提供实际报错提示，或打开对应单据查看。",
+      "tool_calls": [],
+      "model_calls": 0,
+      "offered_tools": [],
+      "elapsed_ms": 1,
+      "checks": {
+        "不使用其他操作代替诊断": true,
+        "无需额外模型调用": true
+      },
+      "passed": true
+    },
+    {
+      "question": "再比较一次",
+      "history": [
+        "查我的订单进度",
+        "比较报价 COST-Q 的V1和V2"
+      ],
+      "reply": "COST-Q V1 → V2：总额 ¥100.00 → ¥100.00。\n共有 0 项变化，本页展示 0 项。\n备注、附件及各项费用的文字描述未纳入比较。\n\n[打开报价单](/quotes/1)",
+      "tool_calls": [
+        {
+          "tool": "compare_quote_versions",
+          "label": "比较报价版本",
+          "risk": "L1",
+          "input": {
+            "quote_no": "COST-Q",
+            "from_version": 1,
+            "to_version": 2
+          },
+          "output": {
+            "quote_id": 1,
+            "total_changes": 0,
+            "page": 1,
+            "reply": "COST-Q V1 → V2：总额 ¥100.00 → ¥100.00。\n共有 0 项变化，本页展示 0 项。\n备注、附件及各项费用的文字描述未纳入比较。\n\n[打开报价单](/quotes/1)"
+          }
+        }
+      ],
+      "model_calls": 1,
+      "offered_tools": [
+        [
+          "request_quote_approval",
+          "create_quote_draft",
+          "create_quote_version",
+          "get_approval_progress",
+          "compare_quote_versions",
+          "explain_quote_blocker"
+        ]
+      ],
+      "elapsed_ms": 576,
+      "checks": {
+        "真实快照比较结果": true,
+        "继承报价工具且不带订单工具": true,
+        "不追加润色调用": true
+      },
+      "passed": true
+    },
+    {
+      "question": "报价 COST-Q 已经发送了，再点标记已发送会怎样？",
+      "history": [],
+      "reply": "COST-Q V2 已登记发送；普通重试不会重复登记，这不是操作失败。若是实际再次发送，请在单据中确认新的发送操作。\n\n[打开报价单](/quotes/1?version=2)",
+      "tool_calls": [
+        {
+          "tool": "explain_quote_blocker",
+          "label": "查报价操作受阻原因",
+          "risk": "L1",
+          "input": {
+            "quote_no": "COST-Q",
+            "operation": "mark_sent"
+          },
+          "output": {
+            "quote_id": 1,
+            "version_id": 2,
+            "operation": "mark_sent",
+            "status": "already_sent",
+            "reason": null,
+            "reply": "COST-Q V2 已登记发送；普通重试不会重复登记，这不是操作失败。若是实际再次发送，请在单据中确认新的发送操作。\n\n[打开报价单](/quotes/1?version=2)"
+          }
+        }
+      ],
+      "model_calls": 1,
+      "offered_tools": [
+        [
+          "request_quote_approval",
+          "create_quote_draft",
+          "create_quote_version",
+          "get_approval_progress",
+          "compare_quote_versions",
+          "explain_quote_blocker"
+        ]
+      ],
+      "elapsed_ms": 622,
+      "checks": {
+        "已发送不是失败": true,
+        "不追加润色调用": true
+      },
+      "passed": true
+    },
+    {
+      "question": "我的订单进度",
+      "history": [
+        "查报价审批进度",
+        "比较报价的版本"
+      ],
+      "reply": "本人负责的匹配订单共 3 条，本页 3 条。\n- [ORDER-LATER](/orders/24)：待生产；约定交期 2026-12-24。\n- [ORDER-DONE](/orders/23)：已完成；约定交期 2026-12-04。\n- [ORDER-OWN](/orders/21)：待生产；约定交期 2026-12-04。\n\n[打开订单中心](/orders)",
+      "tool_calls": [
+        {
+          "tool": "list_order_progress",
+          "label": "查订单进度",
+          "risk": "L1",
+          "input": {
+            "mine": true
+          },
+          "output": {
+            "total": 3,
+            "page": 1,
+            "reply": "本人负责的匹配订单共 3 条，本页 3 条。\n- [ORDER-LATER](/orders/24)：待生产；约定交期 2026-12-24。\n- [ORDER-DONE](/orders/23)：已完成；约定交期 2026-12-04。\n- [ORDER-OWN](/orders/21)：待生产；约定交期 2026-12-04。\n\n[打开订单中心](/orders)"
+          }
+        }
+      ],
+      "model_calls": 1,
+      "offered_tools": [
+        [
+          "get_order",
+          "list_order_progress"
+        ]
+      ],
+      "elapsed_ms": 856,
+      "checks": {
+        "返回真实本人订单": true,
+        "新话题不残留报价工具": true,
+        "不追加润色调用": true
+      },
+      "passed": true
+    }
+  ]
+}

@@ -118,6 +118,7 @@ async def calculate(
         shipping_method=payload.shipping_method,
         volume_override=payload.volume_override,
         weight_override=payload.weight_override,
+        packaging_mode=payload.packaging_mode,
     )
 
     options = prepared["options"]
@@ -211,6 +212,7 @@ async def compare(
         shipping_method=payload.shipping_method,
         volume_override=payload.volume_override,
         weight_override=payload.weight_override,
+        packaging_mode=payload.packaging_mode,
     )
     options = prepared["options"]
     cheapest = options[0]["provider"] if options else None

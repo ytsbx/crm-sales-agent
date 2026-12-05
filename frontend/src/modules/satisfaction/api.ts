@@ -17,9 +17,7 @@ export const feedbackFields = [
 export const customerFields = [
   { key: 'customer_name', label: '客户名称', type: 'text', maxLength: 150 },
   { key: 'wangwang_store', label: '阿里旺旺ID/店铺', type: 'text', maxLength: 150 },
-  { key: 'contacted_salesperson', label: '对接业务员', type: 'text', maxLength: 150 },
   { key: 'order_number', label: '合作订单', type: 'text', maxLength: 150 },
-  { key: 'evaluation_date', label: '评价日期', type: 'date' },
   { key: 'evaluator_contact', label: '评价人/联系电话', type: 'text', maxLength: 150 },
 ] as const
 

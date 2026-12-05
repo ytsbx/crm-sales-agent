@@ -2085,6 +2085,19 @@ async def ensure_freight_confirmed(session: AsyncSession, *, version_id: int) ->
     raise AppError(ErrorCode.STATUS_NOT_ALLOWED, f"{reason}。", 422)
 
 
+async def ensure_version_pdf_exportable(session: AsyncSession, version: QuoteVersion) -> None:
+    """PDF 下载与只读诊断共用业务检查；不渲染文件或写业务事实。"""
+    from app.core.trade_mode import reject_foreign_currency
+
+    reject_foreign_currency(version.currency, label="该报价单")
+    if version.approval_status != "approved":
+        raise AppError(ErrorCode.APPROVAL_PENDING, "报价未通过审批，不能生成正式报价 PDF", 422)
+    await ensure_items_cost_complete(session, version_id=version.id)
+    if version.sent_at is None:
+        await ensure_items_master_confirmed(session, version_id=version.id)
+    await ensure_freight_confirmed(session, version_id=version.id)
+
+
 async def version_charges(session: AsyncSession, version_id: int) -> list[QuoteCharge]:
     """这一版的所有附加费用（含折扣行），按排序号与 id 稳定排序。"""
     return list(
@@ -2865,7 +2878,9 @@ def strip_comparison_cost(payload: dict) -> dict:
 
 
 async def version_comparison(session: AsyncSession, quote_id: int, *,
-                             viewer_id: int | None = None, fallback_creator: int | None = None) -> dict:
+                             viewer_id: int | None = None, fallback_creator: int | None = None,
+                             version_numbers: tuple[int, int] | None = None,
+                             latest_pair: bool = False) -> dict:
     """报价多方案对比（PRD §15.2 + UI 设计稿 What-if A/B/C）。
 
     逐版本汇总「数量 / SKU 数 / 报价总额 / 成本 / 毛利 / 综合毛利率 / 均价」，
@@ -2882,7 +2897,13 @@ async def version_comparison(session: AsyncSession, quote_id: int, *,
         stmt = stmt.where(or_(
             ~private_draft(QuoteVersion), func.coalesce(QuoteVersion.created_by, fallback_creator) == viewer_id,
         ))
-    versions = list((await session.execute(stmt.order_by(QuoteVersion.version_no.asc()))).scalars().all())
+    if version_numbers is not None:
+        stmt = stmt.where(QuoteVersion.version_no.in_(version_numbers))
+    if latest_pair:
+        stmt = stmt.order_by(QuoteVersion.version_no.desc()).limit(2)
+    else:
+        stmt = stmt.order_by(QuoteVersion.version_no.asc())
+    versions = sorted((await session.execute(stmt)).scalars().all(), key=lambda v: v.version_no)
     if not versions:
         return {"versions": [], "diffs": [], "latest_version_id": None}
 
@@ -3009,6 +3030,10 @@ async def version_comparison(session: AsyncSession, quote_id: int, *,
                 "accepted_at": version.accepted_at,
                 "trade_terms": version.trade_terms,
                 "payment_terms": version.payment_terms,
+                "delivery_terms": version.delivery_terms,
+                "valid_until": version.valid_until_snapshot,
+                "logistics_amount": _f(version.logistics_amount),
+                "other_charge_amount": _f(version.other_charge_amount),
                 "charges": [serialize_charge(charge) for charge in v_charges],
             }
         )

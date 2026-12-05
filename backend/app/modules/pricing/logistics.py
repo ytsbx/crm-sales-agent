@@ -450,6 +450,7 @@ async def prepare(
     volume_override: Decimal | None = None,
     weight_override: Decimal | None = None,
     enforce_quantity_unit: bool = True,
+    packaging_mode: str | None = None,
 ) -> dict:
     """试算前的公共准备：校验 SKU、算计费重、匹配费率、出方案列表。
 
@@ -481,13 +482,18 @@ async def prepare(
     if volume_override is not None and volume_override <= 0:
         raise AppError(ErrorCode.PARAM_ERROR, "单件体积必须大于 0", 422)
 
-    measures = await compute_weight_and_volume(
-        session,
-        sku=sku,
-        quantity=quantity,
-        volume_override=volume_override,
-        weight_override=weight_override,
-    )
+    if packaging_mode is not None:
+        from app.modules.pricing.packaging import package_measures
+        measures = package_measures(sku, quantity, packaging_mode,
+                                    weight_override=weight_override, volume_override=volume_override)
+    else:
+        measures = await compute_weight_and_volume(
+            session,
+            sku=sku,
+            quantity=quantity,
+            volume_override=volume_override,
+            weight_override=weight_override,
+        )
     rates, warnings, match_level = await match_rates(
         session,
         origin=origin,
@@ -495,7 +501,7 @@ async def prepare(
         shipping_method=shipping_method,
     )
 
-    if measures["weight_missing"]:
+    if packaging_mode is None and measures["weight_missing"]:
         eligible_rates = [
             rate for rate in rates
             if (measures["volumetric_weight"] > 0 and rate.unit_price_per_kg > 0)
@@ -507,14 +513,27 @@ async def prepare(
             measures["warnings"].append("可用费率无法按现有体积数据计费，补齐单重后可再试算")
         rates = eligible_rates
 
-    options = [
-        quote_rate(
-            rate,
-            chargeable_weight=measures["chargeable_weight"],
-            volume=measures["volume"],
-        )
-        for rate in rates
-    ]
+    if packaging_mode is None:
+        options = [
+            quote_rate(
+                rate,
+                chargeable_weight=measures["chargeable_weight"],
+                volume=measures["volume"],
+            )
+            for rate in rates
+        ]
+    else:
+        from app.modules.pricing.packaging import channel_measures
+        options = []
+        for rate in rates:
+            try:
+                rated_measures = channel_measures(measures, rate)
+            except ValueError as error:
+                warnings.append(f"{rate.provider}：{error}")
+                continue
+            option = quote_rate(rate, chargeable_weight=rated_measures['chargeable_weight'], volume=rated_measures['volume'])
+            option['measures'] = rated_measures
+            options.append(option)
     options.sort(key=lambda option: Decimal(option["amount_exact"]))
 
     return {
@@ -611,7 +630,7 @@ async def save_quote(
     customer_id = await _assert_saved_source_visible(
         session, user, customer_id=customer_id, opportunity_id=opportunity_id
     )
-    measures = prepared["measures"]
+    measures = option.get("measures", prepared["measures"])
     quote = LogisticsQuote(
         customer_id=customer_id,
         opportunity_id=opportunity_id,

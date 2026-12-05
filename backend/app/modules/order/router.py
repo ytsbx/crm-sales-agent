@@ -1,6 +1,6 @@
 """订单中心接口（对齐 03-API §27 / §28）。"""
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -69,6 +69,8 @@ async def list_orders(
     page_size: int = Query(20, ge=1, le=200),
     user: CurrentUser = Depends(require_permission("order:view")),
     session: AsyncSession = Depends(get_db),
+    delivery_before: date | None = None,
+    mine: bool = False,
 ):
     stmt = select(SalesOrder)
     if opportunity_id is not None:
@@ -86,6 +88,11 @@ async def list_orders(
         stmt = stmt.where(SalesOrder.status == status)
     if customer_id:
         stmt = stmt.where(SalesOrder.customer_id == customer_id)
+    if delivery_before is not None:
+        stmt = stmt.where(SalesOrder.delivery_date <= delivery_before,
+                          SalesOrder.status.not_in(("completed", "cancelled")))
+    if mine:
+        stmt = stmt.where(SalesOrder.owner_id == user.id)
     owner_ids = await scoped_owner_ids(session, user)
     if owner_ids is not None:
         stmt = stmt.where(SalesOrder.owner_id.in_(owner_ids))

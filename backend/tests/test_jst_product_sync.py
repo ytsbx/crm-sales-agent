@@ -1,0 +1,189 @@
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+from decimal import Decimal
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.audit import AuditLog
+from app.modules.integration.model import ExternalSyncWatermark
+from app.modules.product.model import Product, Sku, SkuIdentitySource, SkuFieldAuthority, SkuMasterVersion
+from app.modules.product import jst_sync as sync
+from app.modules.product.schema import SkuCreate
+from app.modules.product.jst_catalog_read import parse_page
+from conftest import make_engine, SyncSessionAsAsync
+from conftest import make_user
+
+
+@pytest.fixture
+def catalog():
+    engine = make_engine()
+    for model in (Product, Sku, SkuIdentitySource, SkuFieldAuthority, SkuMasterVersion, ExternalSyncWatermark, AuditLog):
+        model.__table__.create(engine, checkfirst=True)
+    with Session(engine, expire_on_commit=False) as db:
+        yield db, SyncSessionAsAsync(db)
+    engine.dispose()
+
+
+def record(uid=1, **values):
+    return {'autoid':uid, 'sku_id':f'SKU-{uid}', 'i_id':'STYLE-A', 'enabled':1,
+            'name':f'商品{uid}', 'pic':'https://example.org/image.png', **values}
+
+
+@pytest.mark.anyio
+async def test_import_replay_and_three_field_allowlist_preserve_manual_data(catalog):
+    db, session = catalog
+    raw = record(cost_price='999', sale_price='999', unit='箱', weight=999, category='不应导入',
+                 brand='不应导入', carton_extra_labor_cost='99.99', item_type='半成品')
+    assert (await sync.apply_records(session, [raw]))['created'] == 1
+    await session.commit()
+    sku = db.scalars(select(Sku)).one()
+    product = db.scalars(select(Product)).one()
+    assert sku.unit == '' and sku.weight is None and sku.carton_extra_labor_cost is None
+    assert product.name == '商品1'
+    assert sku.source_image_url == raw['pic']
+    sku.weight, sku.carton_extra_labor_cost = Decimal('0.555'), Decimal('12.34')
+    sku.outer_carton_code, sku.specification = 'CARTON-1', '手工规格'
+    product.knowledge = '手工销售知识'
+    await session.commit()
+    changed = record(sku_id='RENAMED', name='来源新名称', pic='https://example.org/new.png', **{'cost_price':1})
+    assert (await sync.apply_records(session, [changed]))['updated'] == 1
+    await session.commit()
+    assert sku.sku_code == 'RENAMED' and sku.name == '来源新名称'
+    assert sku.weight == Decimal('0.555') and sku.carton_extra_labor_cost == Decimal('12.34')
+    assert sku.outer_carton_code == 'CARTON-1' and sku.specification == '手工规格'
+    assert product.knowledge == '手工销售知识'
+    assert db.scalars(select(SkuIdentitySource).where(SkuIdentitySource.external_code=='SKU-1')).one().superseded_by_code == 'RENAMED'
+    assert (await sync.apply_records(session,[changed])) == {'created':0,'updated':0,'skipped':0}
+    await session.commit()
+    assert len(db.scalars(select(Sku)).all()) == 1
+
+
+@pytest.mark.anyio
+async def test_grouping_nonfinished_goods_and_disabled_records(catalog):
+    db, session = catalog
+    result = await sync.apply_records(session, [record(),record(2,item_type='半成品'),record(3,enabled=-1)])
+    await session.commit()
+    assert result == {'created':2,'updated':0,'skipped':1}
+    assert len(db.scalars(select(Product)).all()) == 1
+    assert len(db.scalars(select(Sku)).all()) == 2
+
+
+@pytest.mark.anyio
+async def test_deleted_code_collision_does_not_restore_or_merge(catalog):
+    db, session = catalog
+    parent = Product(name='旧产品');db.add(parent);db.flush()
+    db.add(Sku(product_id=parent.id,sku_code='SKU-1',deleted_at=datetime.now(UTC)))
+    db.commit()
+    with pytest.raises(ValueError,match='编码'):
+        await sync.apply_records(session,[record()])
+    await session.rollback()
+    assert db.scalars(select(Sku)).one().deleted_at is not None
+
+
+@pytest.mark.parametrize('values', [{'name':''},{'autoid':None}])
+def test_invalid_source_is_not_silently_accepted(values):
+    with pytest.raises(ValueError):sync.normalize_record(record(**values))
+
+
+@pytest.mark.parametrize('wrapped',[False,True])
+def test_gateway_envelopes_and_sensitive_fields_are_filtered(wrapped):
+    data={'page_index':2,'has_next':False,'datas':[record(cost_price='999.99',sale_price='12')]}
+    result=parse_page({'data':data} if wrapped else data,2)
+    assert result['page']==2 and result['has_next'] is False
+    assert set(result['records'][0])=={'autoid','sku_id','i_id','name','pic','pic_big','enabled'}
+
+
+def test_missing_or_repeated_pagination_is_not_treated_as_empty_success():
+    for data in ({}, {'page_index':1,'has_next':False,'datas':[]},
+                 {'page_index':2,'has_next':True,'datas':[]}):
+        with pytest.raises(ValueError):parse_page(data,2)
+
+
+@pytest.mark.parametrize('field', ['unit_package_volume','carton_length','carton_width','carton_height','carton_weight'])
+def test_manual_packaging_constraints_and_exact_cost(field):
+    with pytest.raises(ValueError):SkuCreate.model_validate({'name':'x',field:'-1'})
+    assert SkuCreate.model_validate({field:'1.23'}).model_dump()[field] == Decimal('1.23')
+
+
+@pytest.mark.anyio
+async def test_page_failure_keeps_checkpoint_and_retry_replays_without_duplicates(catalog, monkeypatch):
+    db, session = catalog
+    @asynccontextmanager
+    async def sessions():
+        try:
+            yield session
+        except BaseException:
+            await session.rollback()
+            raise
+    monkeypatch.setattr(sync.settings,'jst_product_initial_since','2026-12-01 00:00:00')
+    now=datetime(2026,12,5,2,tzinfo=UTC)
+    async def broken(begin,end,page):
+        if page==2:raise ValueError('模拟第二页失败')
+        return {'records':[record()], 'has_next':True}
+    with pytest.raises(ValueError,match='第二页'):
+        await sync.run_sync(sessions=sessions,reader=broken,max_pages=2,now=now)
+    cursor=db.scalars(select(ExternalSyncWatermark)).one()
+    assert cursor.page_no==2 and cursor.watermark is None and cursor.status=='failed'
+    async def resume(begin,end,page):
+        assert page==2
+        return {'records':[record(2)],'has_next':False}
+    await sync.run_sync(sessions=sessions,reader=resume,max_pages=1,now=now)
+    assert cursor.status=='idle' and cursor.page_no==1 and cursor.watermark
+    assert len(db.scalars(select(Sku)).all())==2
+
+
+@pytest.mark.anyio
+async def test_future_checkpoint_finishes_without_querying_or_failing_lease(catalog, monkeypatch):
+    db, session = catalog
+    @asynccontextmanager
+    async def sessions():
+        try:
+            yield session
+        except BaseException:
+            await session.rollback()
+            raise
+    monkeypatch.setattr(sync.settings, 'jst_product_initial_since', '2026-12-06 00:00:00')
+    async def reader(*args):raise AssertionError('future range must not be queried')
+    result=await sync.run_sync(sessions=sessions,reader=reader,now=datetime(2026,12,5,tzinfo=UTC))
+    cursor=db.scalars(select(ExternalSyncWatermark)).one()
+    assert result['pages']==0 and cursor.status=='idle' and cursor.last_error is None
+
+
+@pytest.mark.anyio
+async def test_api_permissions_source_ownership_and_manual_packaging(catalog, monkeypatch):
+    import httpx
+    from fastapi import FastAPI
+    from app.core.database import get_db
+    from app.core.deps import get_current_user
+    from app.core.errors import register_exception_handlers
+    from app.core.jsonio import DecimalJSONResponse
+    from app.modules.product.router import router
+    import app.core.scheduler as jobs
+    db, session = catalog
+    await sync.apply_records(session,[record()]);await session.commit()
+    sku=db.scalars(select(Sku)).one();product=db.scalars(select(Product)).one()
+    app=FastAPI(default_response_class=DecimalJSONResponse);app.include_router(router);register_exception_handlers(app)
+    app.dependency_overrides[get_db]=lambda:session
+    app.dependency_overrides[get_current_user]=lambda:make_user(101,roles=('salesperson',),permissions=('product:view',))
+    calls=[]
+    async def fake_job():
+        assert not db.in_transaction(), 'request connection must be released before background work'
+        calls.append(True)
+    monkeypatch.setattr(jobs,'run_jst_product_sync_job',fake_job)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),base_url='http://test') as client:
+        response=await client.get('/product-sync/jst')
+        assert response.status_code==200 and response.json()['data']['products_imported']==1
+        assert (await client.post('/product-sync/jst/run')).status_code==403
+        assert calls==[]
+        app.dependency_overrides[get_current_user]=lambda:make_user(101,roles=('salesperson',),permissions=('product:view','product:manage'))
+        assert (await client.patch(f'/skus/{sku.id}',json={'name':'不允许覆盖来源名称'})).status_code==409
+        assert (await client.patch(f'/skus/{sku.id}',json={'sku_code':'MANUAL'})).status_code==409
+        assert (await client.patch(f'/products/{product.id}',json={'name':'不允许覆盖来源名称'})).status_code==409
+        result=await client.patch(f'/skus/{sku.id}',json={'weight':'0.123','outer_carton_code':'BOX-1'})
+        assert result.status_code==200
+        assert 'carton_extra_labor_cost' not in result.json()['data']
+        assert sku.carton_extra_labor_cost is None and sku.outer_carton_code=='BOX-1'
+        assert (await client.post('/product-sync/jst/run')).status_code==200
+        assert calls==[True]

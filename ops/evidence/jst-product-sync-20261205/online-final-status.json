@@ -1,0 +1,1 @@
+{"commit": "b4671a3851eb8f2c94006be3bcd3b3b2ca355df3", "status": "verified", "payload_and_source_mismatches": [], "sync_enabled": true, "interval_minutes": 5, "sync_status": "running", "checked_until": "2010-10-13 00:35:00", "last_error": null, "products": 10, "skus": 17, "health": {"status": "up", "app": "CRM-Sales-Agent", "database": "ok"}}

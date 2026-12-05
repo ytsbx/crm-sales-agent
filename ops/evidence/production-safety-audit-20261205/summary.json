@@ -1,0 +1,35 @@
+{
+  "audit_date": "2026-12-05",
+  "production_mutations": false,
+  "app_code_modified": false,
+  "git_commit_or_push": false,
+  "source_snapshot_refresh": "2026-12-05; backend and frontend source unchanged since first snapshot; served frontend changed",
+  "confirmed": [
+    "Release record still names 504f8f41; 43 current backend files differ from its verified hashes.",
+    "Saved server frontend source rebuild removes grouped capabilities; current served frontend includes them.",
+    "Server Alembic env omits satisfaction models; isolated read-only metadata comparison proposes dropping satisfaction_links and satisfaction_responses. No DDL executed.",
+    "Current backend has 272 application files; 270 match frozen local snapshot, 2 differ, local customer_scope.py absent on server. These are known pending AI fixes."
+  ],
+  "tests": {
+    "local_full": {
+      "passed": 2703,
+      "failed": 2,
+      "classification": "test fixture missing table and obsolete wording assertion; audit-only fixture corrections yield 12 focused passes"
+    },
+    "production_source": {
+      "passed": 2652,
+      "failed": 6,
+      "classification": "3 known pending AI serialization defects; 2 fixture issues; 1 missing audit packaging file"
+    },
+    "data_scope": "passed on isolated PostgreSQL/API after consistent JWT_SECRET for API and legacy fixture process; initial four 401 failures were test configuration",
+    "payment_and_agent_concurrency": "passed on isolated PostgreSQL",
+    "deployment_tools": "26 passed",
+    "production_financial_invariants": "4 aggregate read-only probes returned zero anomalies; not a complete ledger reconciliation"
+  },
+  "limits": [
+    "No complete historical ledger reconciliation",
+    "No production write tests or real user browser acceptance",
+    "No full load/soak testing",
+    "No live external OA/WeCom side effect validation"
+  ]
+}

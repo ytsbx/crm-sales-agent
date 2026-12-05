@@ -28,6 +28,7 @@ from app.modules.pricing.model import (
 )
 from app.modules.pricing.schema import (
     CostCreate,
+    SkuPackingCostUpdate,
     CostUpdate,
     CustomerPriceCreate,
     CustomerPriceUpdate,
@@ -69,6 +70,53 @@ async def _sku_label_map(
 
 
 # ---------------------------------------------------------------- 成本
+
+def _packing_cost_data(sku: Sku) -> dict:
+    # 金额以十进制字符串读写，不经二进制浮点往返。
+    value = sku.carton_extra_labor_cost
+    return {"sku_id": sku.id, "carton_extra_labor_cost": str(value) if value is not None else None}
+
+
+@router.get("/skus/{sku_id}/packing-cost")
+async def get_packing_cost(
+    sku_id: int,
+    _: CurrentUser = Depends(require_permission("price:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    sku = (await session.execute(
+        select(Sku).join(Product, Product.id == Sku.product_id).where(
+            Sku.id == sku_id, Sku.deleted_at.is_(None), Product.deleted_at.is_(None)
+        )
+    )).scalar_one_or_none()
+    if sku is None:
+        raise AppError(ErrorCode.NOT_FOUND, "SKU 不存在或已删除", 404)
+    return ok(_packing_cost_data(sku))
+
+
+@router.patch("/skus/{sku_id}/packing-cost")
+async def update_packing_cost(
+    sku_id: int,
+    payload: SkuPackingCostUpdate,
+    request: Request,
+    user: CurrentUser = Depends(require_permission("price:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    locked = await product_svc.lock_sku_with_product(session, sku_id)
+    if locked is None or locked[0].deleted_at is not None or locked[1].deleted_at is not None:
+        raise AppError(ErrorCode.NOT_FOUND, "SKU 不存在或已删除", 404)
+    sku, _ = locked
+    if sku.carton_extra_labor_cost != payload.expected_cost:
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "成本已被其他人修改，请刷新后核对再保存", 409)
+    before = _packing_cost_data(sku)
+    sku.carton_extra_labor_cost = payload.carton_extra_labor_cost
+    await session.flush()
+    await write_audit(
+        session, operator_id=user.id, action="update", business_type="product_cost",
+        business_id=None, before=before, after=_packing_cost_data(sku), ip=client_ip(request),
+    )
+    await session.commit()
+    return ok(_packing_cost_data(sku), "装箱额外人工成本已保存")
+
 
 @router.get("/skus/{sku_id}/costs")
 async def list_costs(
@@ -280,11 +328,7 @@ async def list_price_rules(
             .where(
                 Product.id == Sku.product_id,
                 Product.deleted_at.is_(None),
-                or_(
-                    Product.name.ilike(like),
-                    Product.product_line.ilike(like),
-                    Product.brand.ilike(like),
-                ),
+                Product.name.ilike(like),
             )
             .exists()
         )
@@ -709,7 +753,7 @@ async def list_customer_price_rules(
             visible_customers = select(Customer.id).where(condition)
             stmt = stmt.where(CustomerPriceRule.customer_id.in_(visible_customers))
     if keyword:
-        # 搜索范围与价格规则同一份口径：编码 / SKU 名称 / 规格 / 产品名(+产品线/品牌) /
+        # 搜索范围与价格规则同一份口径：编码 / SKU 名称 / 规格 / 产品名 / 客户名。
         # 客户名 都要能搜到（2026-10-10 主人："价格规则那里没有搜索功能，一旦很多就太乱了"）。
         # 专属价这张表同理：记不住编码，记得住"田字塑料托盘"和客户名。
         like = f"%{keyword.strip()}%"
@@ -725,8 +769,6 @@ async def list_customer_price_rules(
                     Sku.name.ilike(like),
                     Sku.specification.ilike(like),
                     Product.name.ilike(like),
-                    Product.product_line.ilike(like),
-                    Product.brand.ilike(like),
                 ),
             )
             .exists()

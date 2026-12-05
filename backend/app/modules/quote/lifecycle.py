@@ -48,6 +48,21 @@ async def _record(session, quote, version, operator_id, *, action, label, conten
     )
 
 
+async def ensure_version_sendable(session: AsyncSession, *, quote: Quote, version: QuoteVersion) -> None:
+    """正式发送与 AI 只读检查共用，不登记发送事实。"""
+    ensure_current_version(quote, version)
+    if version.approval_status != "approved":
+        raise AppError(ErrorCode.APPROVAL_PENDING, "报价未通过审批，不能发送", 422)
+    if (quote.status not in ("approved", "sent") or version.accepted_at is not None
+            or version.declined_at is not None):
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "当前报价状态不能标记发送，请新建版本后重新审批", 422)
+    if quote_is_expired(quote.valid_until):
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "报价已过有效期，请新建版本并更新有效期后发送", 422)
+    await ensure_items_cost_complete(session, version_id=version.id)
+    await ensure_items_master_confirmed(session, version_id=version.id)
+    await ensure_freight_confirmed(session, version_id=version.id)
+
+
 async def mark_version_sent(
     session: AsyncSession, *, quote: Quote, version: QuoteVersion,
     operator_id: int, payload: SendRequest, ip: str | None = None,
@@ -67,21 +82,7 @@ async def mark_version_sent(
     # 兼容旧发送事实，不因接口重试补造一次发送或重置计时。
     if version.sent_at is not None and payload.request_key is None:
         return False
-    ensure_current_version(quote, version)
-    if version.approval_status != "approved":
-        raise AppError(ErrorCode.APPROVAL_PENDING, "报价未通过审批，不能发送", 422)
-    if (quote.status not in ("approved", "sent") or version.accepted_at is not None
-            or version.declined_at is not None):
-        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "当前报价状态不能标记发送，请新建版本后重新审批", 422)
-    if quote_is_expired(quote.valid_until):
-        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "报价已过有效期，请新建版本并更新有效期后发送", 422)
-    # 发送只验证报价明细上已保存的对客资料。
-    await ensure_items_cost_complete(session, version_id=version.id)
-    await ensure_items_master_confirmed(session, version_id=version.id)
-    # 运费闸门（2026-10-09 运费分离口径）：**草稿可以没填运费，正式发送必须已经
-    # 确认具体金额**。与上面那条同一位置、同一性质 —— 拦下就不写发送记录、
-    # 不推进商机。不加这道闸，客户文件上会印出没确认过的"运费 0.00"。
-    await ensure_freight_confirmed(session, version_id=version.id)
+    await ensure_version_sendable(session, quote=quote, version=version)
     now = datetime.now(UTC)
     version.sent_at = now
     quote.status = "sent"

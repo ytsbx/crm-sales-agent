@@ -1,0 +1,40 @@
+{
+  "passed": true,
+  "samples": [
+    {
+      "value": "1.0000",
+      "backend": "1.00",
+      "frontend": "1.00"
+    },
+    {
+      "value": "2121.0000",
+      "backend": "2,121.00",
+      "frontend": "2,121.00"
+    },
+    {
+      "value": "33.3333",
+      "backend": "33.3333",
+      "frontend": "33.3333"
+    },
+    {
+      "value": "0.0001",
+      "backend": "0.0001",
+      "frontend": "0.0001"
+    },
+    {
+      "value": "0.0010",
+      "backend": "0.001",
+      "frontend": "0.001"
+    },
+    {
+      "value": "0.0000",
+      "backend": "0.00",
+      "frontend": "0.00"
+    },
+    {
+      "value": "-12.3400",
+      "backend": "-12.34",
+      "frontend": "-12.34"
+    }
+  ]
+}

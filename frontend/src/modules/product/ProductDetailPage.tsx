@@ -14,6 +14,7 @@ import {
   Popconfirm,
   Select,
   Table,
+  Tabs,
   Tag,
   TextArea,
   Toast,
@@ -46,6 +47,7 @@ import {
 } from '../../shared/api/product'
 import { usePermissions } from '../../shared/hooks/permissions'
 import DetailHeader from '../../shared/components/DetailHeader'
+import ProductBundlesPanel from './ProductBundlesPanel'
 import HelpTip from '../../shared/components/HelpTip'
 import { useNotePrompt } from '../../shared/components/NotePromptModal'
 import AttachmentPanel from '../common/AttachmentPanel'
@@ -96,6 +98,15 @@ const FIELD_STATUS_LABELS: Record<string, { text: string; color: 'grey' | 'orang
 
 /** SKU 表单用字符串保存，提交时再转数字——避免半成品输入被强转成 NaN。 */
 interface SkuForm {
+  bulk_length: string
+  bulk_width: string
+  bulk_height: string
+  bulk_gross_weight: string
+  express_length: string
+  express_width: string
+  express_height: string
+  express_gross_weight: string
+
   sku_code: string
   /** SKU 名称：选填。规格是参数（60L 600×400×400mm），名称是给人看的一句话。 */
   name: string
@@ -108,6 +119,12 @@ interface SkuForm {
   weight: string
   carton_qty: string
   carton_volume: string
+  unit_package_volume: string
+  carton_length: string
+  carton_width: string
+  carton_height: string
+  carton_weight: string
+  outer_carton_code: string
   moq: string
   package_type: string
   unit: string
@@ -125,6 +142,21 @@ const EMPTY_SKU: SkuForm = {
   weight: '',
   carton_qty: '',
   carton_volume: '',
+  unit_package_volume: '',
+  carton_length: '',
+  carton_width: '',
+  carton_height: '',
+  carton_weight: '',
+  bulk_length: '',
+  bulk_width: '',
+  bulk_height: '',
+  bulk_gross_weight: '',
+  express_length: '',
+  express_width: '',
+  express_height: '',
+  express_gross_weight: '',
+
+  outer_carton_code: '',
   moq: '',
   package_type: '',
   unit: '件',
@@ -140,9 +172,6 @@ const toExactNumeric = (value: string): string | null => {
 function productFormFrom(product: Product): ProductPayload {
   return {
     name: product.name,
-    product_line: product.product_line ?? '',
-    category: product.category ?? '',
-    brand: product.brand ?? '',
     description: product.description ?? '',
   }
 }
@@ -160,6 +189,21 @@ function skuFormFrom(sku: Sku): SkuForm {
     weight: String(sku.weight ?? ''),
     carton_qty: String(sku.carton_qty ?? ''),
     carton_volume: String(sku.carton_volume ?? ''),
+    unit_package_volume: String(sku.unit_package_volume ?? ''),
+    carton_length: String(sku.carton_length ?? ''),
+    carton_width: String(sku.carton_width ?? ''),
+    carton_height: String(sku.carton_height ?? ''),
+    carton_weight: String(sku.carton_weight ?? ''),
+    bulk_length: String(sku.bulk_length ?? ''),
+    bulk_width: String(sku.bulk_width ?? ''),
+    bulk_height: String(sku.bulk_height ?? ''),
+    bulk_gross_weight: String(sku.bulk_gross_weight ?? ''),
+    express_length: String(sku.express_length ?? ''),
+    express_width: String(sku.express_width ?? ''),
+    express_height: String(sku.express_height ?? ''),
+    express_gross_weight: String(sku.express_gross_weight ?? ''),
+
+    outer_carton_code: sku.outer_carton_code ?? '',
     moq: String(sku.moq ?? ''),
     package_type: sku.package_type ?? '',
     unit: sku.unit ?? '',
@@ -179,6 +223,21 @@ function skuPayload(form: SkuForm): SkuPayload {
     weight: toExactNumeric(form.weight),
     carton_qty: toExactNumeric(form.carton_qty),
     carton_volume: toExactNumeric(form.carton_volume),
+    unit_package_volume: toExactNumeric(form.unit_package_volume),
+    carton_length: toExactNumeric(form.carton_length),
+    carton_width: toExactNumeric(form.carton_width),
+    carton_height: toExactNumeric(form.carton_height),
+    carton_weight: toExactNumeric(form.carton_weight),
+    bulk_length: toExactNumeric(form.bulk_length),
+    bulk_width: toExactNumeric(form.bulk_width),
+    bulk_height: toExactNumeric(form.bulk_height),
+    bulk_gross_weight: toExactNumeric(form.bulk_gross_weight),
+    express_length: toExactNumeric(form.express_length),
+    express_width: toExactNumeric(form.express_width),
+    express_height: toExactNumeric(form.express_height),
+    express_gross_weight: toExactNumeric(form.express_gross_weight),
+
+    outer_carton_code: form.outer_carton_code.trim() || null,
     moq: toExactNumeric(form.moq),
     package_type: form.package_type || null,
     unit: form.unit.trim(),
@@ -242,6 +301,7 @@ export default function ProductDetailPage() {
   const [editingProduct, setEditingProduct] = useState<Product | null>(null)
   const [editReview, setEditReview] = useState<{ label: string; latest: string }[] | null>(null)
   const [skuVisible, setSkuVisible] = useState(false)
+  const [productTab, setProductTab] = useState<string | undefined>()
   //: 正在给哪个 SKU 管图片（null = 弹窗关闭）。产品/SKU 两级都要图片，
   //: 产品那一节常驻在页面里，SKU 这一级用弹窗——SKU 可能有很多行，
   //: 每行都铺一块图片墙会把列表撑得没法看。
@@ -293,6 +353,7 @@ export default function ProductDetailPage() {
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ['product', productId] })
     void queryClient.invalidateQueries({ queryKey: ['product-skus', productId] })
+    void queryClient.invalidateQueries({ queryKey: ['product-bundles'] })
     void queryClient.invalidateQueries({ queryKey: ['products'] })
   }
 
@@ -484,6 +545,7 @@ export default function ProductDetailPage() {
       Toast.success(data.message)
       void queryClient.invalidateQueries({ queryKey: ['sku-master', masterSku?.id] })
       void queryClient.invalidateQueries({ queryKey: ['product-skus', productId] })
+    void queryClient.invalidateQueries({ queryKey: ['product-bundles'] })
     },
   })
 
@@ -523,6 +585,7 @@ export default function ProductDetailPage() {
       Toast.success(data.message)
       void queryClient.invalidateQueries({ queryKey: ['sku-master', masterSku?.id] })
       void queryClient.invalidateQueries({ queryKey: ['product-skus', productId] })
+    void queryClient.invalidateQueries({ queryKey: ['product-bundles'] })
     },
     onError: (error: Error) => Toast.error(error.message),
   })
@@ -709,7 +772,12 @@ export default function ProductDetailPage() {
       // 表格给这一格挂了个省略号，看着像"+ 后面还有个坏掉的按钮"（2026-11-20）。
       // 加到 84，一格里正好放一个缩略图；多图时张数跟在后面也不挤。
       width: 84,
-      render: (_: unknown, record: Sku) => (
+      render: (_: unknown, record: Sku) => record.source_image_url ? (
+        <button type="button" className="crm-text-action" onClick={() => setImageSku(record)} aria-label="查看产品图片">
+          <img src={record.source_image_url} alt={record.name || record.sku_code} loading="lazy" referrerPolicy="no-referrer"
+            style={{ width: 44, height: 44, objectFit: 'contain' }} />
+        </button>
+      ) : (
         <SkuImageCell
           images={skuImages[record.id] ?? []}
           canWrite={canManage}
@@ -733,15 +801,14 @@ export default function ProductDetailPage() {
           record.length || record.width || record.height
             ? `${record.length ?? '-'}×${record.width ?? '-'}×${record.height ?? '-'}`
             : null
-        const weight = record.weight ? `${record.weight}kg` : null
         const spec = record.specification || ''
         /* 原样是「规格」+「尺寸 · 重量 · 颜色 · 材质」两行，可规格本身往往就写着
            尺寸和颜色（「600×400×320 蓝色」），第二行原封不动再说一遍，还多个尾点，
            列宽 175 又放不下，截成「3.8kg · 蓝色 · 」（2026-11-20 截图）。
            有规格时第二行只留规格没覆盖的补充项（重量、材质）；没规格才把尺寸颜色补上。 */
         const extra = spec
-          ? [weight, record.material].filter(Boolean).join(' · ')
-          : [size, weight, record.color, record.material].filter(Boolean).join(' · ')
+          ? [record.material].filter(Boolean).join(' · ')
+          : [size, record.color, record.material].filter(Boolean).join(' · ')
         if (!spec && !extra) return '-'
         return (
           <div>
@@ -802,30 +869,13 @@ export default function ProductDetailPage() {
       ),
     },
     {
-      title: (
-        <span className="crm-help-label">
-          成本状态
-          <HelpTip forLabel="成本状态" text="完整表示采购、生产、包装等成本项都录了；缺项会影响核价和报价。" />
-        </span>
-      ),
-      width: 168,
-      render: (_: unknown, record: Sku) => (
-        // 状态和入口并成一行「● 成本未维护 · 维护成本」：原来一个格子叠两行，
-        // 每个 SKU 行都被撑到 100px，「图片」格里的缩略图也跟着悬空（2026-11-21 巡检）。
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, whiteSpace: 'nowrap' }}>
-          <StatusDot
-            label={record.cost_status?.label ?? '成本状态待查询'}
-            tone={record.cost_status?.state === 'complete' ? 'green' : 'orange'}
-          />
-          {can('price:manage') ? (
-            <Link to={`/prices?tab=costs&sku_id=${record.id}`} style={{ fontSize: 12 }}>
-              {record.cost_status?.state === 'complete' ? '成本明细' : '去维护'}
-            </Link>
-          ) : record.cost_status?.state !== 'complete' ? (
-            <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>请联系价格管理员补齐</span>
-          ) : null}
+      title: '重量 / 包装体积', width: 168,
+      render: (_: unknown, record: Sku) => <div>
+        <div>{record.weight == null ? '重量未维护' : `${record.weight} kg`}</div>
+        <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
+          {record.unit_package_volume == null ? '包装体积未维护' : `${record.unit_package_volume} m³/个`}
         </div>
-      ),
+      </div>,
     },
     {
       title: '操作',
@@ -872,18 +922,10 @@ export default function ProductDetailPage() {
     <div className="page-container">
       {notePrompt.node}
       <DetailHeader
+        style={{ flex: '0 0 auto' }}
         title={product.name}
-        tags={
-          <>
-            {/* 产品线和分类同名时会出现两枚一模一样的标签（截图里两个「缠绕膜」），
-                同值只留一个。 */}
-            {product.product_line && <Tag color="blue">{product.product_line}</Tag>}
-            {product.category && product.category !== product.product_line && <Tag>{product.category}</Tag>}
-          </>
-        }
         meta={
           <>
-            <span>品牌：{product.brand ?? '-'}</span>
             <span>SKU 数：{product.sku_count}</span>
             <span>创建时间：{formatBeijingTime(product.created_at)}</span>
           </>
@@ -915,13 +957,16 @@ export default function ProductDetailPage() {
           )
         }
       >
+        {can('price:manage') && <Link to={`/prices?tab=costs`}>前往价格中心维护成本与售价</Link>}
         {product.description && (
           <div style={{ color: 'var(--crm-text-2)', fontSize: 13 }}>{product.description}</div>
         )}
       </DetailHeader>
 
+      <Tabs type="line" activeKey={productTab ?? (skuQuery.data?.length && skuQuery.data.every((sku) => sku.jst_bundle_code) ? 'bundles' : 'skus')} onChange={setProductTab}>
+      <Tabs.TabPane tab="规格 SKU" itemKey="skus">
       <SectionCard
-        title="SKU 列表"
+        title="规格 SKU"
         extra={
           canManage && (
             <Button type="primary"
@@ -943,7 +988,7 @@ export default function ProductDetailPage() {
         <Table<Sku>
           className="product-sku-table"
           columns={skuColumns}
-          dataSource={skuQuery.isError ? [] : skuQuery.data ?? []}
+          dataSource={skuQuery.isError ? [] : (skuQuery.data ?? []).filter((sku) => !sku.jst_bundle_code)}
           loading={skuQuery.isLoading}
           rowKey="id"
           pagination={false}
@@ -955,8 +1000,31 @@ export default function ProductDetailPage() {
         />
       </SectionCard>
 
+      </Tabs.TabPane>
+      <Tabs.TabPane tab="组合套装" itemKey="bundles">
+        <ProductBundlesPanel productId={productId} onEdit={(sku) => {
+          setEditingSku(sku)
+          skuMutation.reset()
+          setEditReview(null)
+          setSkuForm(skuFormFrom(sku))
+          setPendingImages([])
+          setSkuVisible(true)
+        }} onImages={setImageSku} onMaster={(sku) => {
+          setResolutions({})
+          setNotes({})
+          confirmDiffMutation.reset()
+          setMasterSku(sku)
+          setConfirmFields([...QUOTE_FIELD_NAMES])
+        }} onToggle={(sku) => toggleMutation.mutate({ id: sku.id, enable: sku.status !== 'active' })} />
+      </Tabs.TabPane>
+      <Tabs.TabPane tab="图片资料" itemKey="images">
       {/* 产品资料附件（方案 §7：可上传图片/规格书，可预览） */}
       <SectionCard title="产品资料与图片">
+        {product.source_image_url && <div style={{ marginBottom: 16 }}>
+          <h3>聚水潭产品图片</h3>
+          <img src={product.source_image_url} alt={product.name} loading="lazy" referrerPolicy="no-referrer"
+            style={{ maxWidth: '100%', maxHeight: 240, objectFit: 'contain' }} />
+        </div>}
         {/* 产品附件的写入跟产品自己的写权限走（2026-10-07 口径），
             所以要把产品权限码传进去；不传就默认按文件中心，会与后端不一致。 */}
         <AttachmentPanel
@@ -965,6 +1033,9 @@ export default function ProductDetailPage() {
           writePermission="product:manage"
         />
       </SectionCard>
+
+      </Tabs.TabPane>
+      </Tabs>
 
       <Modal
         width={560}
@@ -1006,27 +1077,7 @@ export default function ProductDetailPage() {
             <div className="form-card-grid">
               <div className="full">
                 <FormLabel required>产品名称</FormLabel>
-                <Input value={productForm.name} onChange={(v) => setProductForm({ ...productForm, name: v })} />
-              </div>
-              <div>
-                <div className="form-field-label">产品线</div>
-                <Input
-                  value={productForm.product_line ?? ''}
-                  onChange={(v) => setProductForm({ ...productForm, product_line: v })}
-                />
-              </div>
-              <div>
-                <div className="form-field-label">分类</div>
-                <Input
-                  value={productForm.category ?? ''}
-                  onChange={(v) => setProductForm({ ...productForm, category: v })}
-                  placeholder="自行填写产品分类"
-                  maxLength={64}
-                />
-              </div>
-              <div className="full">
-                <div className="form-field-label">品牌</div>
-                <Input value={productForm.brand ?? ''} onChange={(v) => setProductForm({ ...productForm, brand: v })} />
+                <Input disabled={!!product.jst_style_code} value={productForm.name} onChange={(v) => setProductForm({ ...productForm, name: v })} />
               </div>
               <div className="full">
                 <div className="form-field-label">销售说明</div>
@@ -1100,7 +1151,7 @@ export default function ProductDetailPage() {
                 {editingSku ? '编码（修改会影响历史单据引用）' : '编码（新建可不填）'}
               </FormLabel>
               <Input
-                value={skuForm.sku_code}
+                disabled={!!(editingSku?.jst_id || editingSku?.jst_bundle_code)} value={skuForm.sku_code}
                 onChange={(v) => setSkuForm({ ...skuForm, sku_code: v })}
                 placeholder={editingSku ? '保留公司已有编码' : '有公司编码可填写；留空自动生成'}
               />
@@ -1122,7 +1173,7 @@ export default function ProductDetailPage() {
                 名称是给人看的一句话（冷链保温箱 60L 白色）。 */}
             <div className="form-field-label">规格名称（选填，未填时显示产品名称）</div>
             <Input
-              value={skuForm.name}
+              disabled={!!(editingSku?.jst_id || editingSku?.jst_bundle_code)} value={skuForm.name}
               onChange={(v) => setSkuForm({ ...skuForm, name: v })}
               placeholder="例如：冷链保温箱 60L 白色"
               maxLength={200}
@@ -1213,6 +1264,25 @@ export default function ProductDetailPage() {
                 )}
               </div>
             ))}
+          </div>
+          <div className="full" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12 }}>
+            {([
+              ['bulk_length', '大货包装·长 (mm)'],
+              ['bulk_width', '大货包装·宽 (mm)'],
+              ['bulk_height', '大货包装·高 (mm)'],
+              ['bulk_gross_weight', '大货包装·含包装重量 (kg)'],
+              ['express_length', '快递包装·长 (mm)'],
+              ['express_width', '快递包装·宽 (mm)'],
+              ['express_height', '快递包装·高 (mm)'],
+              ['express_gross_weight', '快递包装·含包装重量 (kg)'],
+              ['unit_package_volume', '单个包装体积 (m³)'],
+              ['carton_length', '装箱箱规·长 (mm)'], ['carton_width', '装箱箱规·宽 (mm)'],
+              ['carton_height', '装箱箱规·高 (mm)'], ['carton_weight', '装箱重量 (kg)'],
+              ['outer_carton_code', '大外箱编号'],
+            ] as const).map(([field, label]) => <div key={field}>
+              <div className="form-field-label">{label}</div>
+              <Input value={skuForm[field]} onChange={(value) => setSkuForm({ ...skuForm, [field]: value })} />
+            </div>)}
           </div>
           <div className="full">
             <div className="form-field-label">包装方式</div>
@@ -1488,11 +1558,16 @@ export default function ProductDetailPage() {
         bodyStyle={{ padding: 16 }}
       >
         {imageSku && (
-          <ImageGallery
-            businessType="sku"
-            businessId={imageSku.id}
-            writePermission="product:manage"
-          />
+          <>
+            {imageSku.source_image_url && <section><h3>聚水潭产品图片</h3>
+              <img src={imageSku.source_image_url} alt={imageSku.name || imageSku.sku_code}
+                referrerPolicy="no-referrer" style={{ maxWidth: '100%', maxHeight: 280, objectFit: 'contain' }} />
+            </section>}
+            <h3>产品实拍图</h3>
+            <ImageGallery businessType="sku" businessId={imageSku.id} category="real_photo" writePermission="product:manage" />
+            <h3>包装图片</h3>
+            <ImageGallery businessType="sku" businessId={imageSku.id} category="packaging_photo" writePermission="product:manage" />
+          </>
         )}
       </Modal>
     </div>

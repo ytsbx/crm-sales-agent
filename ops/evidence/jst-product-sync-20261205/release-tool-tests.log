@@ -1,0 +1,47 @@
+test_archive_traversal_symlink_duplicates_refused (test_release.ReleaseTests.test_archive_traversal_symlink_duplicates_refused) ... ok
+test_build_excludes_cache_created_by_regressions (test_release.ReleaseTests.test_build_excludes_cache_created_by_regressions) ... ok
+test_build_rejects_target_without_baseline_before_install_or_tests (test_release.ReleaseTests.test_build_rejects_target_without_baseline_before_install_or_tests) ... ok
+test_concurrent_release_refused (test_release.ReleaseTests.test_concurrent_release_refused) ... ok
+test_database_backup_required_for_migration_release (test_release.ReleaseTests.test_database_backup_required_for_migration_release) ... ok
+test_default_deploy_is_preflight_only (test_release.ReleaseTests.test_default_deploy_is_preflight_only) ... ok
+test_failed_critical_regressions_prevent_frontend_build_and_package (test_release.ReleaseTests.test_failed_critical_regressions_prevent_frontend_build_and_package) ... ok
+test_failed_rollback_reports_failure_and_keeps_backup (test_release.ReleaseTests.test_failed_rollback_reports_failure_and_keeps_backup) ... ok
+test_frontend_change_after_preflight_refused_before_stop (test_release.ReleaseTests.test_frontend_change_after_preflight_refused_before_stop) ... ok
+test_frontend_change_during_staging_refused_before_stop (test_release.ReleaseTests.test_frontend_change_during_staging_refused_before_stop) ... ok
+test_health_failure_restores_code_web_and_old_records (test_release.ReleaseTests.test_health_failure_restores_code_web_and_old_records) ... ok
+test_health_wait_retries_starting_service (test_release.ReleaseTests.test_health_wait_retries_starting_service) ... ok
+test_insufficient_space_refused (test_release.ReleaseTests.test_insufficient_space_refused) ... ok
+test_migration_failure_rolls_back_code_and_does_not_start_new_code (test_release.ReleaseTests.test_migration_failure_rolls_back_code_and_does_not_start_new_code) ... ok
+test_migration_manifest_must_be_explicit (test_release.ReleaseTests.test_migration_manifest_must_be_explicit) ... ok
+test_migration_release_compares_live_against_baseline_guards (test_release.ReleaseTests.test_migration_release_compares_live_against_baseline_guards) ... ok
+test_migration_release_upgrades_after_swap_before_start (test_release.ReleaseTests.test_migration_release_upgrades_after_swap_before_start) ... ok
+test_missing_record_refused_before_stop (test_release.ReleaseTests.test_missing_record_refused_before_stop) ... ok
+test_missing_unverified_or_inconsistent_records_refused (test_release.ReleaseTests.test_missing_unverified_or_inconsistent_records_refused) ... ok
+test_mixed_version_records_refused (test_release.ReleaseTests.test_mixed_version_records_refused) ... ok
+test_old_package_rejected_even_when_backend_is_unchanged (test_release.ReleaseTests.test_old_package_rejected_even_when_backend_is_unchanged) ... ok
+test_old_unreferenced_assets_can_be_retained (test_release.ReleaseTests.test_old_unreferenced_assets_can_be_retained) ... ok
+test_partial_version_write_failure_restores_original_records (test_release.ReleaseTests.test_partial_version_write_failure_restores_original_records) ... ok
+test_public_failure_after_web_switch_restores_both (test_release.ReleaseTests.test_public_failure_after_web_switch_restores_both) ... ok
+test_public_html_and_entry_assets_both_checked (test_release.ReleaseTests.test_public_html_and_entry_assets_both_checked) ... ok
+test_public_spa_health_html_is_not_accepted_as_backend_health (test_release.ReleaseTests.test_public_spa_health_html_is_not_accepted_as_backend_health) ... ok
+test_regression_catalog_cannot_be_empty_or_point_outside_tests (test_release.ReleaseTests.test_regression_catalog_cannot_be_empty_or_point_outside_tests) ... ok
+test_requirements_or_migration_changes_refused (test_release.ReleaseTests.test_requirements_or_migration_changes_refused) ... ok
+test_stale_bytecode_link_is_not_silently_followed_during_backup (test_release.ReleaseTests.test_stale_bytecode_link_is_not_silently_followed_during_backup) ... ok
+test_success_two_versions_match_and_keep_business_files_and_old_assets (test_release.ReleaseTests.test_success_two_versions_match_and_keep_business_files_and_old_assets) ... ok
+test_symlink_destination_refused (test_release.ReleaseTests.test_symlink_destination_refused) ... ok
+test_symlinked_backup_refused (test_release.ReleaseTests.test_symlinked_backup_refused) ... ok
+test_tampered_or_missing_payload_refused_before_service_stop (test_release.ReleaseTests.test_tampered_or_missing_payload_refused_before_service_stop) ... ok
+test_unexpected_or_secret_payload_refused_even_with_updated_hashes (test_release.ReleaseTests.test_unexpected_or_secret_payload_refused_even_with_updated_hashes) ... ok
+test_unknown_frontend_hotfix_or_missing_lazy_asset_refused (test_release.ReleaseTests.test_unknown_frontend_hotfix_or_missing_lazy_asset_refused) ... ok
+test_unknown_hotfix_refused (test_release.ReleaseTests.test_unknown_hotfix_refused) ... ok
+test_wrong_bundle_digest_refused (test_release.ReleaseTests.test_wrong_bundle_digest_refused) ... ok
+
+----------------------------------------------------------------------
+Ran 37 tests in 0.304s
+
+OK
+{"bundle": "/private/var/folders/mw/z_gf1s5s4jn2f7y9nysxsg800000gn/T/crm-release-test-9cs7ckfc/bundle.tar.gz", "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "sha256": "330e326b494065fb9f877f67f2ae49642434deae17650fd35f981c2702925b9c"}
+{"status": "preflight_only", "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "migration_change": false}
+{"status": "verified", "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "backup": "/var/folders/mw/z_gf1s5s4jn2f7y9nysxsg800000gn/T/crm-release-test-e0n4saax/host/backup/unified-bbbbbbbbbbbb-d44xilo4", "migration_change": true}
+{"status": "verified", "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "backup": "/var/folders/mw/z_gf1s5s4jn2f7y9nysxsg800000gn/T/crm-release-test-zimr69vw/host/backup/unified-bbbbbbbbbbbb-d3ryyzdv", "migration_change": false}
+{"status": "verified", "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "backup": "/var/folders/mw/z_gf1s5s4jn2f7y9nysxsg800000gn/T/crm-release-test-yl7i3ajp/host/backup/unified-bbbbbbbbbbbb-ck89ymb2", "migration_change": false}

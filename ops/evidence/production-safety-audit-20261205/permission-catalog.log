@@ -1,0 +1,6 @@
+权限目录 49 个；代码里用到 37 个
+
+目录里定义但代码没用到（12 个，可能是冗余或有待接线）：
+  customer:contact_full、customer:pool_restore、product:review、quote:approve、quote:finance_approve、wecom:import、wecom:import_preview、wecom:manage、wecom:sync_contacts、wecom:sync_directory、wecom:transfer、wecom:transfer_preview
+
+代码引用的权限码全部存在于目录中

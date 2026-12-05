@@ -1,0 +1,6 @@
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running upgrade c8d3f5a7b910 -> 4a19d73c8b62, JST identity/images and CRM-owned packaging information; no money backfill.
+{"status": "verified", "commit": "0feba2543429fc393f518964ea7d5c018f226237", "backup": "/opt/crm-sales-agent/backup/unified-0feba2543429-pk14nqrd", "migration_change": true}

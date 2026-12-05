@@ -248,10 +248,97 @@ a {
      给标题区一个可收缩但保留最小可读宽度的底线，操作区自己换行。 */
 }
 
+/* 模块页头包成一张卡片（2026-12-04 主人参照「数据中心」页头指定）：
+   标题、副标题、右侧操作都收进卡里，下面再接内容卡。
+   只命中 page-container 的直接子节点，避免给已经嵌在卡里的页头套第二层边框。 */
+.page-container > .page-header {
+  padding: 16px 20px;
+  border: 1px solid var(--crm-border, #e6ebf2);
+  border-radius: 12px;
+  /* 页头顶部给一层极浅的品牌蓝渐隐到白：卡片有"页头区"的层次，
+     又不出现一条硬分隔线，和下面的页签/表格是一整块（参照数据中心页头）。 */
+  background:
+    linear-gradient(180deg, rgba(63, 118, 240, 0.10) 0%, rgba(63, 118, 240, 0.03) 55%, rgba(255, 255, 255, 0) 100%),
+    var(--crm-surface, #fff);
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+}
+
+.page-container > .page-header .page-title { margin-bottom: 4px; }
+.page-container > .page-header .page-subtitle { margin-bottom: 0; }
+
+/* 页头下面紧接内容卡时，两段拼成一张卡：页头是卡的上半段，
+   页签/筛选/表格接着往下排（参照「数据中心」那种一整块页头）。
+   只有直接相邻的 card-block 才拼，避免影响中间还夹了说明条的页面。 */
+.page-container > .page-header:has(+ .card-block) {
+  margin-bottom: 0 !important;
+  border-color: var(--crm-border, #e6ebf2);
+  /* 不留横向分隔线：页头渐变收尾到白，下面页签直接接上，读起来是一张卡。
+     注意是「宽度归零」而不是颜色透明——透明边框仍占 1px，会透出页面灰底变成一条灰线。 */
+  border-bottom: 0;
+  border-radius: 12px 12px 0 0;
+  /* 收掉下半段内边距，浅蓝色块在页签上方就收住，不拉出一段空白 */
+  padding-bottom: 6px;
+  box-shadow: none;
+}
+
+.page-container > .page-header:has(+ .card-block) + .card-block {
+  margin-top: 0;
+  /* 页头下面这段内容收一点上内边距，页签紧接着标题区，卡片上下是一口气读完的 */
+  padding-top: 12px;
+  border-color: var(--crm-border, #e6ebf2);
+  border-top: 0;
+  border-radius: 0 0 12px 12px;
+}
+
+/* 页头后面不是内容卡、而是一条「页签行 / 状态行」的页面（数据分析、企业微信）：
+   把那条也接进同一张卡，页签和同步状态就落在卡里，页头不再孤零零一块、下面浮一条。 */
+.page-container > .page-header:has(+ .analytics-view-nav),
+.page-container > .page-header:has(+ .wecom-sync-status) {
+  margin-bottom: 0 !important;
+  border-bottom: 0;
+  border-radius: 12px 12px 0 0;
+  box-shadow: none;
+}
+
+.page-container > .page-header:has(+ .analytics-view-nav) + .analytics-view-nav,
+.page-container > .page-header:has(+ .wecom-sync-status) + .wecom-sync-status {
+  padding: 0 20px 6px;
+  border: 1px solid var(--crm-border, #e6ebf2);
+  border-top: 0;
+  border-radius: 0 0 12px 12px;
+  background: var(--crm-surface, #fff);
+  /* 卡片下半段自己带一点投影，视觉上仍是「一张卡」落下阴影 */
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+}
+
+.page-container > .page-header:has(+ .wecom-sync-status) + .wecom-sync-status {
+  padding: 12px 20px 14px;
+  margin-bottom: 16px !important;
+  /* 标题行和同步状态行之间补一条分隔线（卡片本身没有上边框） */
+  box-shadow: inset 0 1px 0 var(--crm-border, #e6ebf2), 0 1px 2px rgba(16, 24, 40, 0.04);
+}
+
 .page-header-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
   min-width: 0;
   flex: 1 1 auto;
 }
+
+/* 模块图标：与左侧导航同一个图标，做成浅蓝底小方块，页头不再只有两行字。 */
+.page-header-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 10px;
+  color: var(--crm-primary);
+  background: color-mix(in srgb, var(--crm-primary) 8%, #fff);
+}
+
+.page-header-copy { min-width: 0; }
 
 .page-header-actions {
   display: flex;
@@ -1221,6 +1308,89 @@ a {
   border-bottom: 1px solid var(--crm-border);
 }
 
+/* 通知的时间范围收敛成「一个字段」。
+   原来 Semi 的 dateRange 会摊成「开始」「结束」两个输入框，写死 236px 后
+   每个只剩 78px；而且两个框各自能聚焦，读起来像两个不相干的筛选条件
+   （2026-12-04 主人：「为什么要两个选择框」「用一个框去选」）。
+   现在整行一个框：点整块开日历，选完显示「起 ~ 止」，右侧可清除。 */
+.notice-filters .notice-range {
+  flex: 1 1 100%;
+  width: 100%;
+}
+
+/* 日历只要「一个」。
+   Semi 的 dateRange 面板天生并排两个月（568px），在小弹层里既撑爆视口、又
+   让人以为要分别挑开始和结束（2026-12-04 主人：「我说的是用一个日历这样去选」）。
+   这里把右半边月份整块隐藏，只留左边一个月；左右切换仍由左面板自带的
+   « ‹ › » 四个箭头负责（syncSwitchMonth 默认 false，右箭头没被藏）。 */
+.notice-range-panel .semi-datepicker-month-grid-right {
+  display: none !important;
+}
+
+.notice-range-panel .semi-datepicker-month-grid {
+  width: auto !important;
+}
+
+.notice-range-panel .semi-datepicker-month-grid-left {
+  border-right: 0;
+}
+
+.notice-range-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  box-sizing: border-box;
+  background: var(--crm-surface);
+  border: 1px solid var(--crm-outline);
+  border-radius: var(--crm-radius-sm);
+  color: var(--crm-text-2);
+  font-size: 13px;
+  cursor: pointer;
+  transition: border-color .15s ease;
+}
+
+.notice-range-field:hover,
+.notice-range-field.is-open {
+  border-color: var(--crm-primary);
+}
+
+.notice-range-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.notice-range-field.is-empty .notice-range-text {
+  color: #9aa0ab;
+}
+
+.notice-range-clear {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--crm-text-3);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.notice-range-clear:hover {
+  background: var(--crm-surface-low);
+  color: var(--crm-text);
+}
+
 .notice-views {
   padding: 3px;
   background: var(--crm-surface-low);
@@ -1366,10 +1536,17 @@ button.notice-item-main:hover .notice-item-action {
   max-width: 240px;
   border-radius: var(--crm-radius-sm) var(--crm-radius-sm) 0 0;
   font-size: 13px;
-  color: var(--crm-text-2);
+  /* 未选中页签用正文级深色：原来的 #424655 落在浅灰底上偏淡，
+     一栏页签看过去只剩选中的那个，分不清还有哪些页面开着。 */
+  color: var(--crm-text);
+  font-weight: 500;
   background: var(--crm-surface-mid);
   white-space: nowrap;
   flex: 0 0 auto;
+}
+
+.tab-chip:hover {
+  color: var(--crm-primary);
 }
 
 /* 详情页签：比模块入口小一号、底色更淡，并带一枚“详情”角标。
@@ -1381,6 +1558,12 @@ button.notice-item-main:hover .notice-item-action {
   font-size: 12px;
   color: var(--crm-text-3);
   background: #f6f8fb;
+}
+
+/* 详情页签本来就有边框底，选中时保持"浮起"的观感 */
+.tab-chip.detail.active {
+  border-color: transparent;
+  background: #fff;
 }
 
 .tab-open,
@@ -1439,27 +1622,31 @@ button.notice-item-main:hover .notice-item-action {
 }
 
 .tab-chip.active {
-  /* 选中页签：淡蓝底 + 顶部一条主色线，和未选中的灰白页签拉开差距 */
-  background: #e8f0fc;
-  background: color-mix(in srgb, var(--crm-primary) 9%, #ffffff);
+  /* 选中页签：白底浮起 + 品牌蓝字 + 底部 2px 蓝线。
+     未选中是"无底的文字"，选中是"有底的卡片"，区分靠形状而不只是颜色深浅。 */
+  background: #fff;
   color: var(--crm-primary);
   font-weight: 600;
-  box-shadow: inset 0 2px 0 var(--crm-primary);
+  box-shadow:
+    0 1px 0 rgba(15, 23, 42, 0.06),
+    0 -1px 0 rgba(15, 23, 42, 0.05),
+    inset 0 -2px 0 var(--crm-primary);
 }
 
 .tab-chip.detail.active {
+  background: #fff;
   color: var(--crm-primary);
   font-weight: 500;
-  box-shadow: inset 0 2px 0 var(--crm-primary);
+  box-shadow: inset 0 -2px 0 var(--crm-primary);
 }
 
 .tab-chip.active .tab-close {
   color: var(--crm-primary);
-  opacity: 0.65;
+  opacity: 0.6;
 }
 
 .tab-chip.active .tab-kind {
-  background: color-mix(in srgb, var(--crm-primary) 14%, #ffffff);
+  background: color-mix(in srgb, var(--crm-primary) 12%, #ffffff);
   color: var(--crm-primary);
 }
 
@@ -2204,6 +2391,57 @@ button.notice-item-main:hover .notice-item-action {
    而且表格本来就在滚动的容器里，位移会和滚动打架。 */
 .semi-table-tbody > .semi-table-row > .semi-table-row-cell {
   transition: background-color 0.15s ease;
+}
+
+/* 客户详情 · 联系人表：企微备注的「刷新」收成 20px 图标按钮（2026-12-04）
+   原来是和备注名挤在一行的文字链，字号 12、和正文同色，读起来像备注的一部分。
+   改成图标后行内只剩「备注名 + 共 N 位」，刷新退到行尾，hover 才给主色。 */
+.wecom-refresh {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--crm-text-3);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.wecom-refresh:hover:not(:disabled) {
+  background: var(--crm-surface-high);
+  color: var(--crm-primary);
+}
+.wecom-refresh:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+/* 客户详情 · 联系人表：表头与内容同侧（2026-12-04）
+   全站默认强制居中，这张表有四列三种语义，居中会把备注块和表头拆开：
+   表头在列中间、正文贴着左边缘，第一眼就是「没排过版」。
+   所以按列单独定对齐——文字列左、开关列居中、操作列右。 */
+/* 优先级说明：文件末尾那条「全站表格一律居中」同样带 !important，
+   如果这里只写两个层级的选择器，特异性相同、它又在后面，就会把这里盖掉。
+   所以照它的层级写、再多挂一个 .contact-table，特异性更高才压得住。 */
+.contact-table .semi-table-thead > .semi-table-row > .semi-table-row-head,
+.contact-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell {
+  text-align: left !important;
+}
+.contact-table .semi-table-thead > .semi-table-row > .semi-table-row-head:nth-child(3),
+.contact-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(3) {
+  text-align: center !important;
+}
+.contact-table .semi-table-thead > .semi-table-row > .semi-table-row-head:nth-child(4),
+.contact-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(4) {
+  text-align: right !important;
+}
+/* 操作列的内容包在 inline-flex 的 span 里：text-align 管不到它，
+   必须自己把按钮推到右边（全站那条规则只处理 div，不会误伤这里）。 */
+.contact-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(4) > span {
+  justify-content: flex-end !important;
 }
 .semi-table-tbody > .semi-table-row:hover > .semi-table-row-cell {
   /* 悬停用中性浅灰，不用蓝：整张表唯一的蓝应该是链接和主操作 */
@@ -3469,6 +3707,12 @@ table:not(.semi-table) td {
 /* 可搜索的 Select（filter/remote）会在触发器里再渲染一个 Input。
    那个 Input 自己带一层描边，聚焦时和 Select 外框叠在一起就成了「框套框」
    （2026-11-23 主人截图）。这里只清 Select 内部的那一层，不影响普通输入框。 */
+/* 内容盒本身也得有高度：单选的 .semi-select-selection 带 7px 上下内边距，
+   内容盒是 flex 的容器；容器高度塌成 0 时，里面的可搜索输入框就没有参照物。
+   只限定单选，多选的标签要换行、高度由内容决定，不能锁成 100%。 */
+.semi-select.semi-select-single .semi-select-content-wrapper {
+  height: 100% !important;
+}
 .semi-select .semi-input-wrapper,
 .semi-select .semi-input-wrapper:hover,
 .semi-select .semi-input-wrapper-focus,
@@ -3477,6 +3721,13 @@ table:not(.semi-table) td {
   border: none !important;
   box-shadow: none !important;
   padding: 0 !important;
+  /* 内层输入框只能占满「触发器的内容盒」，不能自己撑高度。
+     全局给 .semi-input-wrapper 定过 min-height: 36px，而这里的内容盒只有
+     36 − 上下各 7px 内边距 = 20px；被撑到 36px 后它就垂到触发器下沿外面，
+     下拉面板按触发器底边定位再压上去，输入的文字被切掉半截 —— 看着像「虚影」
+     （2026-12-04 主人截图：绑定天初 OA 人员，输入 zhangd 只剩上半截）。 */
+  min-height: 0 !important;
+  height: 100% !important;
 }
 
 .semi-tag {
@@ -7220,10 +7471,12 @@ table:not(.semi-table) td.cell-right {
   align-items: baseline;
   gap: 4px 10px;
   margin: 0 0 12px;
-  padding: 8px 12px;
+  padding: 10px 16px;
+  /* 统计范围是一张独立的小白卡，和下面的内容卡同族，不再是一条悬空的灰条 */
+  border: 1px solid var(--crm-border);
   border-left: 3px solid var(--crm-primary);
-  border-radius: var(--crm-radius-sm);
-  background: var(--crm-surface-low);
+  border-radius: 10px;
+  background: var(--crm-surface);
   color: var(--crm-text-2);
   font-size: 12px;
   line-height: 1.7;
@@ -7263,17 +7516,60 @@ table:not(.semi-table) td.cell-right {
   font-weight: 600;
 }
 
+/* 数据分析的内容区原来直接铺在页面灰底上：只有数字和标题，没有任何容器，
+   一屏看过去像没做完的页面。现在整块收进一张白卡，卡内各段用细分隔线切开
+   （2026-12-05 主人：「把页面样式加起来」）。 */
 .analytics-view {
   display: grid;
-  gap: 20px;
+  gap: 0;
   min-width: 0;
+  padding: 6px 20px 20px;
+  border: 1px solid var(--crm-border);
+  border-radius: 12px;
+  background: var(--crm-surface);
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+}
+
+.analytics-view > .analytics-summary {
+  padding: 14px 0 18px;
+  margin: 0;
 }
 
 .analytics-section {
   min-width: 0;
-  padding: 14px 0 0;
+  padding: 18px 0 4px;
   border-top: 1px solid var(--crm-border);
 }
+
+.analytics-section:first-child {
+  padding-top: 16px;
+  border-top: 0;
+}
+/* 明细报表/销售目标：报表切换、年份月份筛选、表格都在这一区里，
+   它原来完全在卡片外面（筛选浮在灰底上、表格才进卡），看着像两块拼起来的。 */
+.analytics-page #analytics-reports {
+  padding: 16px 20px 20px;
+  border: 1px solid var(--crm-border);
+  border-radius: 12px;
+  background: var(--crm-surface);
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+}
+
+/* 卡里的筛选条不再自带灰底：灰条压在白卡上像贴了一层胶带，
+   改成一条细分隔线 + 内边距，和卡片同色。 */
+.analytics-page #analytics-reports .analytics-report-filters {
+  padding: 12px 0;
+  margin-bottom: 0;
+  border-top: 1px solid var(--crm-border);
+  border-radius: 0;
+  background: transparent;
+}
+
+.analytics-page #analytics-reports .analytics-report-picker {
+  padding-bottom: 12px;
+  margin-bottom: 0;
+}
+
 
 .analytics-section-heading {
   display: flex;
@@ -7284,7 +7580,11 @@ table:not(.semi-table) td.cell-right {
   margin-bottom: 12px;
 }
 
+/* 标题后面挂问号时，标题和问号按中线对齐；问号不参与字号的基线，否则会吊高 */
 .analytics-section-heading h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   margin: 0;
   font-size: 15px;
 }
@@ -7503,9 +7803,27 @@ table:not(.semi-table) td.cell-right {
   .analytics-page .analytics-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
+/* 线索状态 / 废弃原因这两块原来没有排版规则：直接上下堆着，
+   一行里左侧说明只占 160px、正文被挤成三行。给它们一个自适应栅格，
+   只有一块时吃满整宽，两块时左右各一半。 */
+.analytics-status-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 14px 32px;
+  padding: 2px 0 16px;
+  border-bottom: 1px solid var(--crm-border);
+}
+
+.analytics-status-summary + .row-1,
+.analytics-status-summary + .row-2,
+.analytics-status-summary + .row-3,
+.analytics-status-summary + .row-4 {
+  margin-top: 16px;
+}
+
 .analytics-status-group {
   display: grid;
-  grid-template-columns: 160px minmax(0, 1fr);
+  grid-template-columns: minmax(150px, 210px) minmax(0, 1fr);
   align-items: baseline;
   gap: 8px 24px;
   padding: 10px 0;
@@ -7516,6 +7834,9 @@ table:not(.semi-table) td.cell-right {
 }
 
 .analytics-status-group h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   margin: 0;
   font-size: 13px;
 }

@@ -80,18 +80,20 @@ async def _uploader_names(session: AsyncSession, ids: list[int | None]) -> dict[
     return {int(user_id): name for user_id, name in rows}
 
 
-async def list_materials(session: AsyncSession) -> list[dict]:
+async def list_materials(session: AsyncSession, *, keyword: str | None = None,
+                         page: int | None = None, page_size: int = 5) -> list[dict]:
     """资料库里的培训资料（不含回收站里的）。"""
-    rows = (
-        await session.execute(
-            select(ContractTemplate)
+    stmt = (select(ContractTemplate)
             .where(
                 ContractTemplate.doc_type == TRAINING_DOC_TYPE,
                 ContractTemplate.deleted_at.is_(None),
             )
-            .order_by(ContractTemplate.created_at.desc(), ContractTemplate.id.desc())
-        )
-    ).scalars().all()
+            .order_by(ContractTemplate.created_at.desc(), ContractTemplate.id.desc()))
+    if keyword:
+        stmt = stmt.where(ContractTemplate.name.icontains(keyword.strip(), autoescape=True))
+    if page is not None:
+        stmt = stmt.offset((page - 1) * page_size).limit(page_size)
+    rows = (await session.execute(stmt)).scalars().all()
     files = await _file_map(session, [row.id for row in rows])
     names = await _uploader_names(session, [row.created_by for row in rows])
     return [

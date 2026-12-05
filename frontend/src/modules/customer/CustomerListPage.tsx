@@ -571,15 +571,36 @@ export default function CustomerListPage() {
       // 260 → 210：实测这一列 268 时整表 1180 > 内容区 1130，横向滚动条又回来了
       // （2026-11-16 全站表格扫描）。210 仍够放「宁波家电01厂【演示造数】」。
       width: compact ? 215 : 210,
-      render: (text: string, record: Customer) => (
+      render: (text: string, record: Customer) => {
+        // 企微客户优先我自己填的备注名（后端算好放在 display_name），
+        // 没备注才用昵称；`name` 仍留给编辑/查重，不在这里改。
+        const shown = record.display_name || text
+        // 同一个人给多个客户写了同样的备注名时，软件分不出谁是谁，
+        // 只能把「重名」摆出来，让本人回企微补一个能区分的备注（2026-12-04）
+        const duplicate = record.display_name_duplicate_count ?? 0
+        return (
         <div style={{ width: '100%', textAlign: 'center' }}>
-          <button type="button" className="crm-text-action"
-            style={{ color: 'var(--crm-primary)', display: 'block', width: '100%', textAlign: 'center', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-            onClick={() => navigate(`/customers/${record.id}`)}
-            title={text}
-          >
-            {text}
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4, minWidth: 0 }}>
+            <button type="button" className="crm-text-action"
+              style={{ color: 'var(--crm-primary)', display: 'inline-block', maxWidth: '100%', minWidth: 0, textAlign: 'center', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+              onClick={() => navigate(`/customers/${record.id}`)}
+              title={shown}
+            >
+              {shown}
+            </button>
+            {duplicate > 1 && (
+              <span
+                title={`你有 ${duplicate} 个客户都叫「${shown}」。建议在企微里给每个客户补上能区分的备注名（公司 / 地区 / 职位），这里就能自动分开。`}
+                style={{
+                  flex: 'none', padding: '0 4px', fontSize: 11, lineHeight: '16px',
+                  color: '#b26a00', background: '#fff4e5', border: '1px solid #ffd8a8',
+                  borderRadius: 3, cursor: 'help', whiteSpace: 'nowrap',
+                }}
+              >
+                重名
+              </span>
+            )}
+          </div>
           <div
             title={[record.region, activityLabel(record), compact ? (record.pool_status === 'public' ? '公海' : `跟进人 ${record.follower_count ?? 0}`) : ''].filter(Boolean).join(' · ')}
             style={{ marginTop: 2, color: 'var(--crm-text-3)', fontSize: 12, textAlign: 'center', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
@@ -591,7 +612,8 @@ export default function CustomerListPage() {
             {compact ? ` · ${record.pool_status === 'public' ? '公海' : `跟进人 ${record.follower_count ?? 0}`}` : ''}
           </div>
         </div>
-      ),
+        )
+      },
     },
     ...(compact
       ? []

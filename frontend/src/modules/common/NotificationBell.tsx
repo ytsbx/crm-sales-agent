@@ -1,9 +1,10 @@
-import { formatBeijingTime, formatBeijingClock } from '../../shared/beijing-time'
+import { formatBeijingDate, formatBeijingTime, formatBeijingClock } from '../../shared/beijing-time'
 import { humanizeBackendText } from '../../shared/humanize-text'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button, DatePicker, Popconfirm, Popover, Tag, Toast } from '@douyinfe/semi-ui'
+import { IconCalendar } from '@douyinfe/semi-icons'
 import { usePermissions } from '../../shared/hooks/permissions'
 
 import {
@@ -37,6 +38,8 @@ export default function NotificationBell() {
   const [open, setOpen] = useState(false)
   const [unreadOnly, setUnreadOnly] = useState(false)
   const [dateRange, setDateRange] = useState<[Date, Date] | null>(null)
+  // 日历面板是否展开：用来给字段描主色边（Semi 不会给触发器加开态类名）
+  const [rangeOpen, setRangeOpen] = useState(false)
   const [page, setPage] = useState(1)
   const listRef = useRef<HTMLDivElement>(null)
   const fmtDay = (d: Date) => {
@@ -146,15 +149,47 @@ export default function NotificationBell() {
         <DatePicker
           type="dateRange"
           size="small"
-          density="compact"
-          placeholder={['开始', '结束']}
-          showClear
           value={dateRange ?? undefined}
           onChange={(value) => {
             setDateRange(Array.isArray(value) && value.length === 2 ? value as [Date, Date] : null)
             setPage(1)
           }}
-          style={{ width: 236 }}
+          className="notice-range"
+          // 面板只保留一个月（双月份面板的右半边由 index.css 隐藏），
+          // 宽度收到 ~300px，贴字段左缘展开也不会顶出 1440 视口。
+          dropdownClassName="notice-range-panel"
+          position="bottomLeft"
+          onOpenChange={setRangeOpen}
+          // 一个框选区间：点整块开日历，选完显示「起 ~ 止」。
+          // 不用默认的双输入框——那会摊成「开始」「结束」两个窄条，
+          // 在小弹层里像两个不相干的筛选项（2026-12-04 主人）。
+          triggerRender={({ value }) => {
+            const picked = Array.isArray(value) && value.length === 2
+            return (
+              <div className={`notice-range-field${picked ? '' : ' is-empty'}${rangeOpen ? ' is-open' : ''}`}>
+                <IconCalendar size="small" />
+                <span className="notice-range-text">
+                  {picked
+                    ? `${formatBeijingDate(value[0] as Date)} ~ ${formatBeijingDate(value[1] as Date)}`
+                    : '时间范围'}
+                </span>
+                {picked && (
+                  <button
+                    type="button"
+                    className="notice-range-clear"
+                    aria-label="清除时间范围"
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      setDateRange(null)
+                      setPage(1)
+                    }}
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+            )
+          }}
         />
       </div>
       <div className="notice-list" ref={listRef} aria-busy={listQuery.isFetching}>

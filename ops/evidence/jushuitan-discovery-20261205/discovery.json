@@ -1,0 +1,35 @@
+{
+  "crm_erp_config": {
+    "provider": "",
+    "base_url_configured": false,
+    "key_configured": false,
+    "secret_configured": false
+  },
+  "existing_jst_configuration": {
+    "path": "/opt/jst-erp-bridge/.env",
+    "JST_APP_KEY_nonempty": true,
+    "JST_APP_SECRET_nonempty": true,
+    "JST_ACCESS_TOKEN_nonempty": true,
+    "JST_REFRESH_TOKEN_nonempty": true
+  },
+  "services": {
+    "jst-print-api.service": {
+      "state": "active",
+      "workdir": "/opt/jst-erp-bridge",
+      "environment_file": "/etc/jst-print-api.env"
+    },
+    "erp-bridge.service": {
+      "state": "inactive",
+      "workdir": "/opt/erp-bridge/current"
+    }
+  },
+  "existing_client_routes": [
+    "/open/mall/item/query",
+    "/open/sku/query"
+  ],
+  "existing_local_route": "/analytics/skus",
+  "credential_values_output": false,
+  "external_api_called": false,
+  "product_sync_implemented": false,
+  "limits": "Configured/nonempty is not validation of token validity or product read authorization; do not restart inactive services or enable automatic writeback without field ownership agreement."
+}

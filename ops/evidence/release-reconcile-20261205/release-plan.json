@@ -1,0 +1,55 @@
+{
+  "backend/app": {
+    "changed": [
+      "modules/agent/tools.py",
+      "modules/agent/runtime.py"
+    ],
+    "added": [
+      "modules/agent/customer_scope.py"
+    ],
+    "removed": []
+  },
+  "backend/alembic": {
+    "changed": [
+      "env.py"
+    ],
+    "added": [],
+    "removed": []
+  },
+  "frontend/src": {
+    "changed": [
+      "index.css",
+      "shared/types.ts",
+      "shared/audit-field-labels.ts",
+      "shared/audit-action-labels.generated.ts",
+      "shared/components/PageHeader.tsx",
+      "shared/api/settings.ts",
+      "shared/api/agent.ts",
+      "modules/settings/SettingsPage.tsx",
+      "modules/wecom/WeComPage.tsx",
+      "modules/cases/CasesPage.tsx",
+      "modules/library/LibraryPage.tsx",
+      "modules/agent/AgentPage.tsx",
+      "modules/satisfaction/SurveyLinkPanel.tsx",
+      "modules/satisfaction/CustomerSurveyPage.tsx",
+      "modules/satisfaction/api.ts",
+      "modules/satisfaction/satisfaction.css",
+      "modules/common/NotificationBell.tsx",
+      "modules/task/TaskListPage.tsx",
+      "modules/customer/CustomerListPage.tsx",
+      "modules/customer/CustomerDetailPage.tsx",
+      "modules/analytics/AnalyticsPage.tsx"
+    ],
+    "added": [
+      "modules/agent/AgentCapabilityDialog.css",
+      "modules/agent/AgentCapabilityDialog.tsx",
+      "modules/agent/capabilityDescriptions.ts",
+      "modules/agent/capabilityGroups.ts"
+    ],
+    "removed": []
+  },
+  "frontend_payload": {
+    "files": 161,
+    "missing_or_different": []
+  }
+}

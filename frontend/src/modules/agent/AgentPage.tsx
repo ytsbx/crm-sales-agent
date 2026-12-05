@@ -2,7 +2,7 @@ import { useAgentOlderMessages } from '../../shared/hooks/useAgentOlderMessages'
 import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query'
-import { Button, Card, Modal, Popconfirm, Tag, Toast, Tooltip } from '@douyinfe/semi-ui'
+import { Button, Card, Modal, Popconfirm, Tag, Toast } from '@douyinfe/semi-ui'
 
 import {
   clearAgentSessions,
@@ -28,6 +28,7 @@ import { refreshAgentActionQueries } from '../../shared/agent-action-refresh'
 import { newRequestKey } from '../../shared/api/requestKey'
 import { useAuthStore } from '../../shared/store/auth'
 import { useCopilotStore } from '../../shared/store/copilot'
+import AgentCapabilityDialog from './AgentCapabilityDialog'
 
 type TurnAttempt = { requestKey: string; content: string }
 
@@ -528,60 +529,16 @@ export default function AgentPage() {
           </Button>
         )}
         </div>
-        {/* 原来是一个 <details> 折叠：主人明确说过「不要这种折叠，巨丑」，
-            而且 20 项能力一展开就把左栏撑得老高、把会话列表挤没。
-            现在收成一行文字键，点开在弹窗里看全部。 */}
         <Button
           size="small"
           theme="borderless"
           style={{ marginTop: 'auto', flexShrink: 0, alignSelf: 'flex-start' }}
           onClick={() => setToolsOpen(true)}
         >
-          能做什么 · {(toolsQuery.data ?? []).length} 项能力 →
+          AI 能帮你做什么 →
         </Button>
-        <Modal
-          title="AI 助手能做什么"
-          visible={toolsOpen}
-          onCancel={() => setToolsOpen(false)}
-          footer={null}
-          width={760}
-        >
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))',
-              gap: 10,
-              maxHeight: '58vh',
-              overflowY: 'auto',
-              paddingRight: 4,
-            }}
-          >
-            {(toolsQuery.data ?? []).map((tool) => (
-              <Tooltip key={tool.name} content={tool.description} position="top">
-                <div
-                  style={{
-                    fontSize: 12.5,
-                    display: 'flex',
-                    gap: 8,
-                    alignItems: 'center',
-                    cursor: 'default',
-                    padding: '6px 8px',
-                    borderRadius: 8,
-                    background: 'var(--crm-surface-low)',
-                  }}
-                >
-                  <Tag color={RISK_TONE[tool.risk_level] ?? 'grey'} size="small">
-                    {tool.risk_level}
-                  </Tag>
-                  <span style={{ color: 'var(--crm-text)' }}>{tool.label}</span>
-                </div>
-              </Tooltip>
-            ))}
-          </div>
-          <p style={{ margin: '12px 0 0', fontSize: 12, color: 'var(--crm-text-3)' }}>
-            鼠标停在每一项上，可以看到它具体能做什么。L1 只读取、L2 会写数据、L3 要你确认后才动手。
-          </p>
-        </Modal>
+        <AgentCapabilityDialog visible={toolsOpen} onClose={() => setToolsOpen(false)} tools={toolsQuery.data ?? []}
+          loading={toolsQuery.isPending} error={toolsQuery.isError} onRetry={() => void toolsQuery.refetch()} />
       </SectionCard>
 
       <SectionCard style={{ minHeight: 600, display: 'flex', flexDirection: 'column' }}>

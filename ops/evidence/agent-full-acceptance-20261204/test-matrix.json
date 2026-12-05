@@ -1,0 +1,1576 @@
+{
+  "exitstatus": 0,
+  "tools": {
+    "search_customers": {
+      "risk": "L1",
+      "tests": [
+        {
+          "nodeid": "tests/test_agent_customer_scopes.py::test_customer_scope_survives_model_summary",
+          "outcome": "passed",
+          "duration_s": 0.011504207999678329
+        },
+        {
+          "nodeid": "tests/test_agent_customer_scopes.py::test_directory_and_stale_subset_keep_distinct_counts",
+          "outcome": "passed",
+          "duration_s": 0.008972249997896142
+        },
+        {
+          "nodeid": "tests/test_agent_scope_and_receivables.py::test_customer_search_separates_visible_results_from_my_following",
+          "outcome": "passed",
+          "duration_s": 0.009550375005346723
+        }
+      ]
+    },
+    "list_my_followup_customers": {
+      "risk": "L1",
+      "tests": [
+        {
+          "nodeid": "tests/test_agent_customer_scopes.py::test_directory_and_stale_subset_keep_distinct_counts",
+          "outcome": "passed",
+          "duration_s": 0.008972249997896142
+        },
+        {
+          "nodeid": "tests/test_agent_customer_scopes.py::test_recent_business_action_and_config_threshold_still_use_dashboard_rules",
+          "outcome": "passed",
+          "duration_s": 0.005918166003539227
+        },
+        {
+          "nodeid": "tests/test_agent_scope_and_receivables.py::test_recommended_followup_question_uses_one_scoped_lookup_without_a_model",
+          "outcome": "passed",
+          "duration_s": 0.046809583000140265
+        }
+      ]
+    },
+    "get_customer_overview": {
+      "risk": "L1",
+      "tests": [
+        {
+          "nodeid": "tests/test_agent_scope_and_receivables.py::test_overview_masks_contact_for_non_owner",
+          "outcome": "passed",
+          "duration_s": 0.0064563749911030754
+        },
+        {
+          "nodeid": "tests/test_agent_scope_and_receivables.py::test_overview_pending_receivable_excludes_cancelled_and_is_decimal",
+          "outcome": "passed",
+          "duration_s": 0.008950542003731243
+        },
+        {
+          "nodeid": "tests/test_agent_scope_and_receivables.py::test_overview_skips_unauthorised_blocks",
+          "outcome": "passed",
+          "duration_s": 0.01442387500719633
+        },
+        {
+          "nodeid": "tests/test_agent_scope_and_receivables.py::test_overview_without_order_access_omits_order_based_receivable_estimate",
+          "outcome": "passed",
+          "duration_s": 0.003085374992224388
+        }
+      ]
+    },
+    "list_opportunities": {
+      "risk": "L1",
+      "tests": [
+        {
+          "nodeid": "tests/test_agent_full_acceptance.py::test_read_scopes",
+          "outcome": "passed",
+          "duration_s": 0.005210834002355114
+        },
+        {
+          "nodeid": "tests/test_agent_full_acceptance.py::test_remaining_reads",
+          "outcome": "passed",
+          "duration_s": 0.01922204199945554
+        }
+      ]
+    },
+    "get_opportunity_detail": {
+      "risk": "L1",
+      "tests": [
+        {
+          "nodeid": "tests/test_agent_ai_safety.py::test_opportunity_detail_does_not_read_other_modules_without_permission",
+          "outcome": "passed",
+          "duration_s": 0.005084249991341494
+        },
+        {
+          "nodeid": "tests/test_agent_ai_safety.py::test_opportunity_detail_hides_system_followup_without_source_permission",
+          "outcome": "passed",
+          "duration_s": 0.010793916007969528
+        }
+      ]
+    },
+    "list_my_tasks": {
+      "risk": "L1",
+      "tests": [
+        {
+          "nodeid": "tests/test_agent_full_acceptance.py::test_remaining_reads",
+          "outcome": "passed",
+          "duration_s": 0.01922204199945554
+        }
+      ]
+    },
+    "list_sku_options": {
+      "risk": "L1",
+      "tests": [
+        {
+          "nodeid": "tests/test_agent_full_acceptance.py::test_remaining_reads",
+          "outcome": "passed",
+          "duration_s": 0.01922204199945554
+        }
+      ]
+    },
+    "calculate_price": {
+      "risk": "L1",
+      "tests": [
+        {
+          "nodeid": "tests/test_agent_full_acceptance.py::test_remaining_reads",
+          "outcome": "passed",
+          "duration_s": 0.01922204199945554
+        }
+      ]
+    },
+    "get_receivables_summary": {
+      "risk": "L1",
+      "tests": [
+        {
+          "nodeid": "tests/test_agent_scope_and_receivables.py::test_receivables_cancelled_order_is_explicit",
+          "outcome": "passed",
+          "duration_s": 0.004974291994585656
+        },
+        {
+          "nodeid": "tests/test_agent_scope_and_receivables.py::test_receivables_filter_by_order_owner_not_by_order_id",
+          "outcome": "passed",
+          "duration_s": 0.009504165995167568
+        },
+        {
+          "nodeid": "tests/test_agent_scope_and_receivables.py::test_receivables_group_by_currency_and_exclude_cancelled",
+          "outcome": "passed",
+          "duration_s": 0.009300833000452258
+        },
+        {
+          "nodeid": "tests/test_agent_scope_and_receivables.py::test_receivables_overdue_uses_decimal_remaining",
+          "outcome": "passed",
+          "duration_s": 0.008454540991806425
+        },
+        {
+          "nodeid": "tests/test_agent_scope_and_receivables.py::test_receivables_rejects_order_out_of_scope",
+          "outcome": "passed",
+          "duration_s": 0.004006292001577094
+        }
+      ]
+    },
+    "create_followup": {
+      "risk": "L2",
+      "tests": [
+        {
+          "nodeid": "tests/test_agent_full_acceptance.py::test_write_confirm_replay[create_followup-payload2]",
+          "outcome": "passed",
+          "duration_s": 0.09416770900133997
+        }
+      ]
+    },
+    "create_task": {
+      "risk": "L2",
+      "tests": [
+        {
+          "nodeid": "tests/test_agent_full_acceptance.py::test_write_confirm_replay[create_task-payload0]",
+          "outcome": "passed",
+          "duration_s": 0.017390499997418374
+        }
+      ]
+    },
+    "update_opportunity_next_action": {
+      "risk": "L2",
+      "tests": [
+        {
+          "nodeid": "tests/test_agent_full_acceptance.py::test_write_confirm_replay[update_opportunity_next_action-payload1]",
+          "outcome": "passed",
+          "duration_s": 0.016463665990158916
+        }
+      ]
+    },
+    "request_quote_approval": {
+      "risk": "L3",
+      "tests": [
+        {
+          "nodeid": "tests/test_agent_full_acceptance.py::test_write_confirm_replay[request_quote_approval-payload5]",
+          "outcome": "passed",
+          "duration_s": 0.01867387499078177
+        }
+      ]
+    },
+    "search_leads": {
+      "risk": "L1",
+      "tests": [
+        {
+          "nodeid": "tests/test_agent_full_acceptance.py::test_read_scopes",
+          "outcome": "passed",
+          "duration_s": 0.005210834002355114
+        },
+        {
+          "nodeid": "tests/test_agent_full_acceptance.py::test_remaining_reads",
+          "outcome": "passed",
+          "duration_s": 0.01922204199945554
+        }
+      ]
+    },
+    "get_contact": {
+      "risk": "L1",
+      "tests": [
+        {
+          "nodeid": "tests/test_agent_full_acceptance.py::test_contact_runtime_date_roundtrip",
+          "outcome": "passed",
+          "duration_s": 0.007285375002538785
+        },
+        {
+          "nodeid": "tests/test_agent_full_acceptance.py::test_read_scopes",
+          "outcome": "passed",
+          "duration_s": 0.005210834002355114
+        },
+        {
+          "nodeid": "tests/test_agent_full_acceptance.py::test_remaining_reads",
+          "outcome": "passed",
+          "duration_s": 0.01922204199945554
+        }
+      ]
+    },
+    "get_product": {
+      "risk": "L1",
+      "tests": [
+        {
+          "nodeid": "tests/test_agent_scope_and_receivables.py::test_agent_order_and_product_keep_three_decimal_places",
+          "outcome": "passed",
+          "duration_s": 0.0009547500085318461
+        }
+      ]
+    },
+    "search_skus": {
+      "risk": "L1",
+      "tests": [
+        {
+          "nodeid": "tests/test_agent_full_acceptance.py::test_remaining_reads",
+          "outcome": "passed",
+          "duration_s": 0.01922204199945554
+        }
+      ]
+    },
+    "calculate_logistics": {
+      "risk": "L1",
+      "tests": [
+        {
+          "nodeid": "tests/test_logistics_quote.py::test_agent_logistics_uses_decimal_quantity",
+          "outcome": "passed",
+          "duration_s": 0.0008488749881507829
+        }
+      ]
+    },
+    "get_order": {
+      "risk": "L1",
+      "tests": [
+        {
+          "nodeid": "tests/test_agent_scope_and_receivables.py::test_agent_order_and_product_keep_three_decimal_places",
+          "outcome": "passed",
+          "duration_s": 0.0009547500085318461
+        }
+      ]
+    },
+    "create_quote_draft": {
+      "risk": "L2",
+      "tests": [
+        {
+          "nodeid": "tests/test_agent_full_acceptance.py::test_write_confirm_replay[create_quote_draft-payload3]",
+          "outcome": "passed",
+          "duration_s": 0.023853082995628938
+        }
+      ]
+    },
+    "create_quote_version": {
+      "risk": "L2",
+      "tests": [
+        {
+          "nodeid": "tests/test_agent_full_acceptance.py::test_write_confirm_replay[create_quote_version-payload4]",
+          "outcome": "passed",
+          "duration_s": 0.025045874994248152
+        }
+      ]
+    },
+    "get_approval_progress": {
+      "risk": "L1",
+      "tests": [
+        {
+          "nodeid": "tests/test_agent_business_queries.py::test_approval_matches_real_api_with_history",
+          "outcome": "passed",
+          "duration_s": 0.02368745900457725
+        },
+        {
+          "nodeid": "tests/test_agent_business_queries.py::test_real_agent_returns_sql_result_with_one_model_call[\\u6211\\u63d0\\u4ea4\\u7684\\u5f85\\u5ba1\\u6279\\u6709\\u54ea\\u4e9b\\uff1f-get_approval_progress-{\"pending_for_me\":false}-\\u672c\\u4eba\\u63d0\\u4ea4]",
+          "outcome": "passed",
+          "duration_s": 0.059753583002020605
+        },
+        {
+          "nodeid": "tests/test_agent_query_boundaries.py::test_approval_directions_use_actual_pending_center_and_submitted_scope",
+          "outcome": "passed",
+          "duration_s": 0.0144012500095414
+        },
+        {
+          "nodeid": "tests/test_agent_query_boundaries.py::test_missing_approval_direction_clarifies_without_querying",
+          "outcome": "passed",
+          "duration_s": 0.0006901669985381886
+        }
+      ]
+    },
+    "compare_quote_versions": {
+      "risk": "L1",
+      "tests": [
+        {
+          "nodeid": "tests/test_agent_business_queries.py::test_comparison_includes_freight_terms_and_honest_pagination",
+          "outcome": "passed",
+          "duration_s": 0.022400625006412156
+        },
+        {
+          "nodeid": "tests/test_agent_business_queries.py::test_comparison_real_snapshots_and_arbitrary_pair",
+          "outcome": "passed",
+          "duration_s": 0.03480999999737833
+        },
+        {
+          "nodeid": "tests/test_agent_business_queries.py::test_default_comparison_reports_insufficient_versions_without_invented_selection",
+          "outcome": "passed",
+          "duration_s": 0.004000749991973862
+        },
+        {
+          "nodeid": "tests/test_agent_business_queries.py::test_followup_keeps_quote_tool_and_returns_actual_comparison",
+          "outcome": "passed",
+          "duration_s": 0.025189666004735045
+        },
+        {
+          "nodeid": "tests/test_agent_business_queries.py::test_missing_private_versions_and_data_scope",
+          "outcome": "passed",
+          "duration_s": 0.02337320800870657
+        },
+        {
+          "nodeid": "tests/test_agent_business_queries.py::test_real_agent_returns_sql_result_with_one_model_call[\\u6bd4\\u8f83\\u8fd9\\u4e2a\\u62a5\\u4ef7\\u7684\\u4e24\\u4e2a\\u7248\\u672c-compare_quote_versions-{\"quote_id\":1}-V1 \\u2192 V2]",
+          "outcome": "passed",
+          "duration_s": 0.02497766600572504
+        },
+        {
+          "nodeid": "tests/test_agent_display_and_links.py::test_real_comparison_formats_without_changing_snapshot_precision[0.0001-0.0010-\\u5355\\u4ef7\\uff0c0.0001 \\u2192 0.001]",
+          "outcome": "passed",
+          "duration_s": 0.020984791000955738
+        },
+        {
+          "nodeid": "tests/test_agent_display_and_links.py::test_real_comparison_formats_without_changing_snapshot_precision[1.0000-2121.0000-\\u5355\\u4ef7\\uff0c1.00 \\u2192 2,121.00]",
+          "outcome": "passed",
+          "duration_s": 0.02373304199136328
+        },
+        {
+          "nodeid": "tests/test_agent_display_and_links.py::test_real_comparison_formats_without_changing_snapshot_precision[33.3300-33.3333-\\u5355\\u4ef7\\uff0c33.33 \\u2192 33.3333]",
+          "outcome": "passed",
+          "duration_s": 0.021935917000519112
+        },
+        {
+          "nodeid": "tests/test_agent_query_boundaries.py::test_fee_components_are_counted_once_and_keys_never_exposed[0-0-5-1]",
+          "outcome": "passed",
+          "duration_s": 0.02213804099301342
+        },
+        {
+          "nodeid": "tests/test_agent_query_boundaries.py::test_fee_components_are_counted_once_and_keys_never_exposed[0-10-0-1]",
+          "outcome": "passed",
+          "duration_s": 0.021507874989765696
+        },
+        {
+          "nodeid": "tests/test_agent_query_boundaries.py::test_fee_components_are_counted_once_and_keys_never_exposed[0-10-5-2]",
+          "outcome": "passed",
+          "duration_s": 0.021680166988517158
+        },
+        {
+          "nodeid": "tests/test_agent_query_boundaries.py::test_fee_components_are_counted_once_and_keys_never_exposed[20-10-10-2]",
+          "outcome": "passed",
+          "duration_s": 0.021449916996061802
+        },
+        {
+          "nodeid": "tests/test_agent_query_boundaries.py::test_inconsistent_historical_components_only_compare_total",
+          "outcome": "passed",
+          "duration_s": 0.021321541993529536
+        }
+      ]
+    },
+    "explain_quote_blocker": {
+      "risk": "L1",
+      "tests": [
+        {
+          "nodeid": "tests/test_agent_business_queries.py::test_already_sent_is_not_reported_as_blocked",
+          "outcome": "passed",
+          "duration_s": 0.002851124998414889
+        },
+        {
+          "nodeid": "tests/test_agent_business_queries.py::test_diagnostic_matches_actual_business_gate_without_writes[approval-mark_sent]",
+          "outcome": "passed",
+          "duration_s": 0.011749916011467576
+        },
+        {
+          "nodeid": "tests/test_agent_business_queries.py::test_diagnostic_matches_actual_business_gate_without_writes[approval-pdf]",
+          "outcome": "passed",
+          "duration_s": 0.0542003750015283
+        },
+        {
+          "nodeid": "tests/test_agent_business_queries.py::test_diagnostic_matches_actual_business_gate_without_writes[cost-mark_sent]",
+          "outcome": "passed",
+          "duration_s": 0.0186096660036128
+        },
+        {
+          "nodeid": "tests/test_agent_business_queries.py::test_diagnostic_matches_actual_business_gate_without_writes[cost-pdf]",
+          "outcome": "passed",
+          "duration_s": 0.011507208997500129
+        },
+        {
+          "nodeid": "tests/test_agent_business_queries.py::test_diagnostic_matches_actual_business_gate_without_writes[freight-mark_sent]",
+          "outcome": "passed",
+          "duration_s": 0.014000459006638266
+        },
+        {
+          "nodeid": "tests/test_agent_business_queries.py::test_diagnostic_matches_actual_business_gate_without_writes[freight-pdf]",
+          "outcome": "passed",
+          "duration_s": 0.013289916008943692
+        },
+        {
+          "nodeid": "tests/test_agent_business_queries.py::test_diagnostic_matches_actual_business_gate_without_writes[none-mark_sent]",
+          "outcome": "passed",
+          "duration_s": 0.012143333005951717
+        },
+        {
+          "nodeid": "tests/test_agent_business_queries.py::test_diagnostic_matches_actual_business_gate_without_writes[none-pdf]",
+          "outcome": "passed",
+          "duration_s": 0.011583040992263705
+        },
+        {
+          "nodeid": "tests/test_agent_business_queries.py::test_diagnostic_matches_actual_business_gate_without_writes[unit-mark_sent]",
+          "outcome": "passed",
+          "duration_s": 0.012689750001300126
+        },
+        {
+          "nodeid": "tests/test_agent_business_queries.py::test_diagnostic_matches_actual_business_gate_without_writes[unit-pdf]",
+          "outcome": "passed",
+          "duration_s": 0.013108375002047978
+        },
+        {
+          "nodeid": "tests/test_agent_business_queries.py::test_diagnostic_old_expired_and_permissions",
+          "outcome": "passed",
+          "duration_s": 0.02143104099377524
+        },
+        {
+          "nodeid": "tests/test_agent_business_queries.py::test_missing_private_versions_and_data_scope",
+          "outcome": "passed",
+          "duration_s": 0.02337320800870657
+        },
+        {
+          "nodeid": "tests/test_agent_business_queries.py::test_real_agent_returns_sql_result_with_one_model_call[\\u8fd9\\u4e2a\\u62a5\\u4ef7\\u4e3a\\u4ec0\\u4e48\\u4e0d\\u80fd\\u5bfc\\u51faPDF\\uff1f-explain_quote_blocker-{\"quote_id\":1,\"operation\":\"pdf\"}-\\u672a\\u901a\\u8fc7\\u5ba1\\u6279]",
+          "outcome": "passed",
+          "duration_s": 0.007319291005842388
+        },
+        {
+          "nodeid": "tests/test_agent_business_queries.py::test_unsupported_diagnosis_never_substitutes_other_operations[\\u4e3a\\u4ec0\\u4e48\\u65e0\\u6cd5\\u53d1\\u9001\\u90ae\\u4ef6\\uff1f]",
+          "outcome": "passed",
+          "duration_s": 0.0032540840038564056
+        },
+        {
+          "nodeid": "tests/test_agent_business_queries.py::test_unsupported_diagnosis_never_substitutes_other_operations[\\u62a5\\u4ef7 COST-Q \\u4e3a\\u4ec0\\u4e48\\u4e0d\\u80fd\\u8f6c\\u8ba2\\u5355\\uff1f]",
+          "outcome": "passed",
+          "duration_s": 0.00373595800192561
+        },
+        {
+          "nodeid": "tests/test_agent_business_queries.py::test_unsupported_diagnosis_never_substitutes_other_operations[\\u8fd9\\u4e2a\\u62a5\\u4ef7\\u63d0\\u4ea4\\u5ba1\\u6279\\u5931\\u8d25\\u662f\\u4ec0\\u4e48\\u539f\\u56e0\\uff1f]",
+          "outcome": "passed",
+          "duration_s": 0.0030434590007644147
+        }
+      ]
+    },
+    "list_order_progress": {
+      "risk": "L1",
+      "tests": [
+        {
+          "nodeid": "tests/test_agent_query_boundaries.py::test_compound_answer_keeps_program_scope_even_when_model_omits_it",
+          "outcome": "passed",
+          "duration_s": 0.06295745799434371
+        },
+        {
+          "nodeid": "tests/test_agent_remaining_queries.py::test_final_answer_reuses_real_query_without_polishing[list_order_progress-{\"mine\":true}-\\u6211\\u7684\\u8ba2\\u5355\\u8fdb\\u5ea6-ORDER-OWN]",
+          "outcome": "passed",
+          "duration_s": 0.008734125003684312
+        },
+        {
+          "nodeid": "tests/test_agent_remaining_queries.py::test_order_filters_scope_and_counts",
+          "outcome": "passed",
+          "duration_s": 0.009371292006107979
+        },
+        {
+          "nodeid": "tests/test_agent_remaining_queries.py::test_tools_directory_matches_permissions_and_no_business_writes",
+          "outcome": "passed",
+          "duration_s": 0.019650250003905967
+        }
+      ]
+    },
+    "get_sample_progress": {
+      "risk": "L1",
+      "tests": [
+        {
+          "nodeid": "tests/test_agent_remaining_queries.py::test_final_answer_reuses_real_query_without_polishing[get_sample_progress-{\"sample_id\":31}-\\u67e5\\u6253\\u6837\\u535531\\u73b0\\u5728\\u4ec0\\u4e48\\u72b6\\u6001-ISOLATED-31]",
+          "outcome": "passed",
+          "duration_s": 0.010875708001549356
+        },
+        {
+          "nodeid": "tests/test_agent_remaining_queries.py::test_sample_scope_private_draft_and_shipping_facts",
+          "outcome": "passed",
+          "duration_s": 0.18125583400251344
+        },
+        {
+          "nodeid": "tests/test_agent_remaining_queries.py::test_tools_directory_matches_permissions_and_no_business_writes",
+          "outcome": "passed",
+          "duration_s": 0.019650250003905967
+        }
+      ]
+    },
+    "find_library_materials": {
+      "risk": "L1",
+      "tests": [
+        {
+          "nodeid": "tests/test_agent_display_and_links.py::test_actual_material_and_case_links_target_specific_record_and_keep_permissions",
+          "outcome": "passed",
+          "duration_s": 0.011691249994328246
+        },
+        {
+          "nodeid": "tests/test_agent_remaining_queries.py::test_final_answer_reuses_real_query_without_polishing[find_library_materials-{\"keyword\":\"\\u4ea7\\u54c1\"}-\\u627e\\u4ea7\\u54c1\\u57f9\\u8bad\\u8d44\\u6599-\\u4ea7\\u54c1\\u57f9\\u8bad]",
+          "outcome": "passed",
+          "duration_s": 0.007267708002473228
+        },
+        {
+          "nodeid": "tests/test_agent_remaining_queries.py::test_material_title_search_and_cases_redaction",
+          "outcome": "passed",
+          "duration_s": 0.008606833987869322
+        },
+        {
+          "nodeid": "tests/test_agent_remaining_queries.py::test_tools_directory_matches_permissions_and_no_business_writes",
+          "outcome": "passed",
+          "duration_s": 0.019650250003905967
+        }
+      ]
+    },
+    "find_sales_cases": {
+      "risk": "L1",
+      "tests": [
+        {
+          "nodeid": "tests/test_agent_display_and_links.py::test_actual_material_and_case_links_target_specific_record_and_keep_permissions",
+          "outcome": "passed",
+          "duration_s": 0.011691249994328246
+        },
+        {
+          "nodeid": "tests/test_agent_remaining_queries.py::test_final_answer_reuses_real_query_without_polishing[find_sales_cases-{\"case_id\":51}-\\u770b\\u770b\\u6848\\u4f8b51\\u7684\\u505a\\u6cd5-\\u63d0\\u524d\\u6838\\u5bf9\\u4ea4\\u4ed8\\u65e5\\u671f]",
+          "outcome": "passed",
+          "duration_s": 0.007990165991941467
+        },
+        {
+          "nodeid": "tests/test_agent_remaining_queries.py::test_material_title_search_and_cases_redaction",
+          "outcome": "passed",
+          "duration_s": 0.008606833987869322
+        },
+        {
+          "nodeid": "tests/test_agent_remaining_queries.py::test_tools_directory_matches_permissions_and_no_business_writes",
+          "outcome": "passed",
+          "duration_s": 0.019650250003905967
+        }
+      ]
+    },
+    "get_satisfaction_summary": {
+      "risk": "L1",
+      "tests": [
+        {
+          "nodeid": "tests/test_agent_query_boundaries.py::test_compound_answer_keeps_program_scope_even_when_model_omits_it",
+          "outcome": "passed",
+          "duration_s": 0.06295745799434371
+        },
+        {
+          "nodeid": "tests/test_agent_query_boundaries.py::test_monthly_summary_identifies_partial_employee_page_at_start",
+          "outcome": "passed",
+          "duration_s": 0.00989495898829773
+        },
+        {
+          "nodeid": "tests/test_agent_remaining_queries.py::test_final_answer_reuses_real_query_without_polishing[get_satisfaction_summary-None-\\u672c\\u6708\\u5ba2\\u6237\\u8bc4\\u4ef7\\u6c47\\u603b-\\u5ba2\\u6237\\u8bc4\\u4ef7\\u6574\\u6708\\u6570\\u636e]",
+          "outcome": "passed",
+          "duration_s": 0.007023540994850919
+        },
+        {
+          "nodeid": "tests/test_agent_remaining_queries.py::test_satisfaction_admin_only_monthly_scope_and_pagination",
+          "outcome": "passed",
+          "duration_s": 0.0048797500057844445
+        },
+        {
+          "nodeid": "tests/test_agent_remaining_queries.py::test_tools_directory_matches_permissions_and_no_business_writes",
+          "outcome": "passed",
+          "duration_s": 0.019650250003905967
+        }
+      ]
+    }
+  },
+  "outcomes": {
+    "tests/test_agent_action_rejection.py::test_action_confirmation_expires_at_24_hours[False-awaiting_confirmation]": {
+      "outcome": "passed",
+      "duration_s": 0.007637208007508889
+    },
+    "tests/test_agent_action_rejection.py::test_action_confirmation_expires_at_24_hours[False-approval_required]": {
+      "outcome": "passed",
+      "duration_s": 0.00481541600311175
+    },
+    "tests/test_agent_action_rejection.py::test_action_confirmation_expires_at_24_hours[True-awaiting_confirmation]": {
+      "outcome": "passed",
+      "duration_s": 0.011445042007835582
+    },
+    "tests/test_agent_action_rejection.py::test_action_confirmation_expires_at_24_hours[True-approval_required]": {
+      "outcome": "passed",
+      "duration_s": 0.008737625001231208
+    },
+    "tests/test_agent_action_rejection.py::test_stale_rejection_cannot_overwrite_committed_execution": {
+      "outcome": "passed",
+      "duration_s": 0.004326834008679725
+    },
+    "tests/test_agent_action_rejection.py::test_pending_action_can_still_be_rejected[awaiting_confirmation]": {
+      "outcome": "passed",
+      "duration_s": 0.004325791000155732
+    },
+    "tests/test_agent_action_rejection.py::test_pending_action_can_still_be_rejected[approval_required]": {
+      "outcome": "passed",
+      "duration_s": 0.004874584003118798
+    },
+    "tests/test_agent_action_rejection.py::test_terminal_action_cannot_be_rejected[executed]": {
+      "outcome": "passed",
+      "duration_s": 0.0030874590011080727
+    },
+    "tests/test_agent_action_rejection.py::test_terminal_action_cannot_be_rejected[rejected]": {
+      "outcome": "passed",
+      "duration_s": 0.004265416995622218
+    },
+    "tests/test_agent_action_rejection.py::test_terminal_action_cannot_be_rejected[failed]": {
+      "outcome": "passed",
+      "duration_s": 0.0036829169985139742
+    },
+    "tests/test_agent_action_rejection.py::test_terminal_action_cannot_be_rejected[cancelled]": {
+      "outcome": "passed",
+      "duration_s": 0.0032050409936346114
+    },
+    "tests/test_agent_action_rejection.py::test_other_user_cannot_reject_action": {
+      "outcome": "passed",
+      "duration_s": 0.0023684170009801164
+    },
+    "tests/test_agent_action_rejection.py::test_stale_cancellation_cannot_overwrite_committed_execution": {
+      "outcome": "passed",
+      "duration_s": 0.004315541998948902
+    },
+    "tests/test_agent_action_rejection.py::test_pending_action_can_still_be_cancelled[awaiting_confirmation]": {
+      "outcome": "passed",
+      "duration_s": 0.0038027080008760095
+    },
+    "tests/test_agent_action_rejection.py::test_pending_action_can_still_be_cancelled[approval_required]": {
+      "outcome": "passed",
+      "duration_s": 0.0037006250058766454
+    },
+    "tests/test_agent_action_rejection.py::test_terminal_action_cannot_be_cancelled[executed]": {
+      "outcome": "passed",
+      "duration_s": 0.003436375001911074
+    },
+    "tests/test_agent_action_rejection.py::test_terminal_action_cannot_be_cancelled[rejected]": {
+      "outcome": "passed",
+      "duration_s": 0.004216000001179054
+    },
+    "tests/test_agent_action_rejection.py::test_terminal_action_cannot_be_cancelled[failed]": {
+      "outcome": "passed",
+      "duration_s": 0.003308957995614037
+    },
+    "tests/test_agent_action_rejection.py::test_terminal_action_cannot_be_cancelled[cancelled]": {
+      "outcome": "passed",
+      "duration_s": 0.003261666002799757
+    },
+    "tests/test_agent_action_rejection.py::test_other_user_cannot_cancel_action": {
+      "outcome": "passed",
+      "duration_s": 0.0022840000019641593
+    },
+    "tests/test_agent_ai_safety.py::test_bad_model_arguments_rejected[payload0]": {
+      "outcome": "passed",
+      "duration_s": 9.437500557396561e-05
+    },
+    "tests/test_agent_ai_safety.py::test_bad_model_arguments_rejected[None]": {
+      "outcome": "passed",
+      "duration_s": 9.170800331048667e-05
+    },
+    "tests/test_agent_ai_safety.py::test_bad_model_arguments_rejected[1]": {
+      "outcome": "passed",
+      "duration_s": 8.704100036993623e-05
+    },
+    "tests/test_agent_ai_safety.py::test_bad_model_arguments_rejected[payload3]": {
+      "outcome": "passed",
+      "duration_s": 9.754100756254047e-05
+    },
+    "tests/test_agent_ai_safety.py::test_bad_model_arguments_rejected[payload4]": {
+      "outcome": "passed",
+      "duration_s": 8.233300468418747e-05
+    },
+    "tests/test_agent_ai_safety.py::test_bad_model_arguments_rejected[payload5]": {
+      "outcome": "passed",
+      "duration_s": 8.420899393968284e-05
+    },
+    "tests/test_agent_ai_safety.py::test_bad_model_arguments_rejected[payload6]": {
+      "outcome": "passed",
+      "duration_s": 8.804199751466513e-05
+    },
+    "tests/test_agent_ai_safety.py::test_bad_model_arguments_rejected[payload7]": {
+      "outcome": "passed",
+      "duration_s": 8.774999878369272e-05
+    },
+    "tests/test_agent_ai_safety.py::test_numbers_and_enums": {
+      "outcome": "passed",
+      "duration_s": 0.00010825000936165452
+    },
+    "tests/test_agent_ai_safety.py::test_only_authorized_tools_sent_to_model": {
+      "outcome": "passed",
+      "duration_s": 0.00014483300037682056
+    },
+    "tests/test_agent_ai_safety.py::test_action_card_checks_scope_and_permission[101-permissions0-True]": {
+      "outcome": "passed",
+      "duration_s": 0.0026662919990485534
+    },
+    "tests/test_agent_ai_safety.py::test_action_card_checks_scope_and_permission[999-permissions1-False]": {
+      "outcome": "passed",
+      "duration_s": 0.0027102909953100607
+    },
+    "tests/test_agent_ai_safety.py::test_action_card_checks_scope_and_permission[101-permissions2-False]": {
+      "outcome": "passed",
+      "duration_s": 0.0023088749876478687
+    },
+    "tests/test_agent_ai_safety.py::test_action_card_checks_scope_and_permission[None-permissions3-True]": {
+      "outcome": "passed",
+      "duration_s": 0.0012375420046737418
+    },
+    "tests/test_agent_ai_safety.py::test_clear_sessions_removes_all_own_history_but_preserves_executed_actions": {
+      "outcome": "passed",
+      "duration_s": 0.018907791993115097
+    },
+    "tests/test_agent_ai_safety.py::test_stream_recovers_original_turn_without_running_it_twice": {
+      "outcome": "passed",
+      "duration_s": 0.014371666999068111
+    },
+    "tests/test_agent_ai_safety.py::test_provider_body_not_exposed": {
+      "outcome": "passed",
+      "duration_s": 0.00013449999096337706
+    },
+    "tests/test_agent_ai_safety.py::test_bad_json_shape_becomes_recoverable_tool_result": {
+      "outcome": "passed",
+      "duration_s": 0.0026559580001048744
+    },
+    "tests/test_agent_ai_safety.py::test_stream_cancel_persists_partial_reply_and_propagates[saved]": {
+      "outcome": "passed",
+      "duration_s": 0.001044040996930562
+    },
+    "tests/test_agent_ai_safety.py::test_stream_cancel_persists_partial_reply_and_propagates[failed]": {
+      "outcome": "passed",
+      "duration_s": 0.002693083995836787
+    },
+    "tests/test_agent_ai_safety.py::test_stream_cancel_persists_partial_reply_and_propagates[timeout]": {
+      "outcome": "passed",
+      "duration_s": 0.012146291002864018
+    },
+    "tests/test_agent_ai_safety.py::test_commentary_failure_hides_provider_body": {
+      "outcome": "passed",
+      "duration_s": 0.38655754100182094
+    },
+    "tests/test_agent_ai_safety.py::test_analysis_denies_missing_module_permission_before_query[customer_summary-payload0-permissions0]": {
+      "outcome": "passed",
+      "duration_s": 0.000374625000404194
+    },
+    "tests/test_agent_ai_safety.py::test_analysis_denies_missing_module_permission_before_query[opportunity_analysis-payload1-permissions1]": {
+      "outcome": "passed",
+      "duration_s": 0.0003136669984087348
+    },
+    "tests/test_agent_ai_safety.py::test_analysis_denies_missing_module_permission_before_query[product_recommendation-payload2-permissions2]": {
+      "outcome": "passed",
+      "duration_s": 0.00030566699570044875
+    },
+    "tests/test_agent_ai_safety.py::test_analysis_denies_missing_module_permission_before_query[pricing_analysis-payload3-permissions3]": {
+      "outcome": "passed",
+      "duration_s": 0.0002987500047311187
+    },
+    "tests/test_agent_ai_safety.py::test_analysis_denies_missing_module_permission_before_query[quote_draft-payload4-permissions4]": {
+      "outcome": "passed",
+      "duration_s": 0.0003459169965935871
+    },
+    "tests/test_agent_ai_safety.py::test_analysis_denies_missing_module_permission_before_query[followup_suggestion-payload5-permissions5]": {
+      "outcome": "passed",
+      "duration_s": 0.00030533400422427803
+    },
+    "tests/test_agent_ai_safety.py::test_analysis_denies_missing_module_permission_before_query[risk_analysis-payload6-permissions6]": {
+      "outcome": "passed",
+      "duration_s": 0.00028125000244472176
+    },
+    "tests/test_agent_ai_safety.py::test_quote_suggestion_uses_only_visible_prices[False]": {
+      "outcome": "passed",
+      "duration_s": 0.03596366700367071
+    },
+    "tests/test_agent_ai_safety.py::test_quote_suggestion_uses_only_visible_prices[True]": {
+      "outcome": "passed",
+      "duration_s": 0.0009754999919096008
+    },
+    "tests/test_agent_ai_safety.py::test_ai_pricing_distinguishes_reference_range_from_approval[None-False-False-\\u5efa\\u8bae\\u62a5\\u4ef7]": {
+      "outcome": "passed",
+      "duration_s": 0.0006608749972656369
+    },
+    "tests/test_agent_ai_safety.py::test_ai_pricing_distinguishes_reference_range_from_approval[96.1250-True-False-\\u9700\\u8981\\u5ba1\\u6279]": {
+      "outcome": "passed",
+      "duration_s": 0.0006774579960620031
+    },
+    "tests/test_agent_ai_safety.py::test_ai_pricing_distinguishes_reference_range_from_approval[90-False-True-\\u4e0d\\u80fd\\u63d0\\u4ea4]": {
+      "outcome": "passed",
+      "duration_s": 0.0006272080063354224
+    },
+    "tests/test_agent_ai_safety.py::test_ai_pricing_distinguishes_reference_range_from_approval[100-False-False-\\u672a\\u89e6\\u53d1\\u4ef7\\u683c\\u5ba1\\u6279]": {
+      "outcome": "passed",
+      "duration_s": 0.0005962080031167716
+    },
+    "tests/test_agent_ai_safety.py::test_opportunity_detail_does_not_read_other_modules_without_permission": {
+      "outcome": "passed",
+      "duration_s": 0.005084249991341494
+    },
+    "tests/test_agent_ai_safety.py::test_opportunity_detail_hides_system_followup_without_source_permission": {
+      "outcome": "passed",
+      "duration_s": 0.010793916007969528
+    },
+    "tests/test_agent_ai_safety.py::test_failed_agent_action_cannot_be_relabelled_as_cancelled": {
+      "outcome": "passed",
+      "duration_s": 0.0008456670038867742
+    },
+    "tests/test_agent_ai_safety.py::test_only_failed_agent_execution_can_retry": {
+      "outcome": "passed",
+      "duration_s": 0.00069479200465139
+    },
+    "tests/test_agent_business_queries.py::test_comparison_real_snapshots_and_arbitrary_pair": {
+      "outcome": "passed",
+      "duration_s": 0.03480999999737833
+    },
+    "tests/test_agent_business_queries.py::test_missing_private_versions_and_data_scope": {
+      "outcome": "passed",
+      "duration_s": 0.02337320800870657
+    },
+    "tests/test_agent_business_queries.py::test_comparison_includes_freight_terms_and_honest_pagination": {
+      "outcome": "passed",
+      "duration_s": 0.022400625006412156
+    },
+    "tests/test_agent_business_queries.py::test_approval_matches_real_api_with_history": {
+      "outcome": "passed",
+      "duration_s": 0.02368745900457725
+    },
+    "tests/test_agent_business_queries.py::test_diagnostic_matches_actual_business_gate_without_writes[approval-mark_sent]": {
+      "outcome": "passed",
+      "duration_s": 0.011749916011467576
+    },
+    "tests/test_agent_business_queries.py::test_diagnostic_matches_actual_business_gate_without_writes[approval-pdf]": {
+      "outcome": "passed",
+      "duration_s": 0.0542003750015283
+    },
+    "tests/test_agent_business_queries.py::test_diagnostic_matches_actual_business_gate_without_writes[cost-mark_sent]": {
+      "outcome": "passed",
+      "duration_s": 0.0186096660036128
+    },
+    "tests/test_agent_business_queries.py::test_diagnostic_matches_actual_business_gate_without_writes[cost-pdf]": {
+      "outcome": "passed",
+      "duration_s": 0.011507208997500129
+    },
+    "tests/test_agent_business_queries.py::test_diagnostic_matches_actual_business_gate_without_writes[unit-mark_sent]": {
+      "outcome": "passed",
+      "duration_s": 0.012689750001300126
+    },
+    "tests/test_agent_business_queries.py::test_diagnostic_matches_actual_business_gate_without_writes[unit-pdf]": {
+      "outcome": "passed",
+      "duration_s": 0.013108375002047978
+    },
+    "tests/test_agent_business_queries.py::test_diagnostic_matches_actual_business_gate_without_writes[freight-mark_sent]": {
+      "outcome": "passed",
+      "duration_s": 0.014000459006638266
+    },
+    "tests/test_agent_business_queries.py::test_diagnostic_matches_actual_business_gate_without_writes[freight-pdf]": {
+      "outcome": "passed",
+      "duration_s": 0.013289916008943692
+    },
+    "tests/test_agent_business_queries.py::test_diagnostic_matches_actual_business_gate_without_writes[none-mark_sent]": {
+      "outcome": "passed",
+      "duration_s": 0.012143333005951717
+    },
+    "tests/test_agent_business_queries.py::test_diagnostic_matches_actual_business_gate_without_writes[none-pdf]": {
+      "outcome": "passed",
+      "duration_s": 0.011583040992263705
+    },
+    "tests/test_agent_business_queries.py::test_diagnostic_old_expired_and_permissions": {
+      "outcome": "passed",
+      "duration_s": 0.02143104099377524
+    },
+    "tests/test_agent_business_queries.py::test_tool_selection_permissions_and_schema": {
+      "outcome": "passed",
+      "duration_s": 0.0004605409922078252
+    },
+    "tests/test_agent_business_queries.py::test_existing_workflows_keep_dependencies[\\u67e5\\u5ba2\\u6237\\u7532\\u7684\\u8054\\u7cfb\\u4eba-required0]": {
+      "outcome": "passed",
+      "duration_s": 0.00013191699690651149
+    },
+    "tests/test_agent_business_queries.py::test_existing_workflows_keep_dependencies[\\u4e3a\\u5ba2\\u6237\\u521b\\u5efa\\u4efb\\u52a1\\u63d0\\u9192-required1]": {
+      "outcome": "passed",
+      "duration_s": 0.00012954100384376943
+    },
+    "tests/test_agent_business_queries.py::test_existing_workflows_keep_dependencies[\\u628a\\u5546\\u673a\\u7684\\u4e0b\\u4e00\\u6b65\\u52a8\\u4f5c\\u6539\\u4e3a\\u4e0b\\u5468\\u5bc4\\u6837-required2]": {
+      "outcome": "passed",
+      "duration_s": 0.00013254200166556984
+    },
+    "tests/test_agent_business_queries.py::test_existing_workflows_keep_dependencies[\\u6838\\u4ef7\\u5e76\\u751f\\u6210\\u62a5\\u4ef7\\u8349\\u7a3f-required3]": {
+      "outcome": "passed",
+      "duration_s": 0.00013441700139082968
+    },
+    "tests/test_agent_business_queries.py::test_existing_workflows_keep_dependencies[\\u8ba2\\u5355\\u8fd8\\u6709\\u591a\\u5c11\\u5e94\\u6536\\u548c\\u56de\\u6b3e-required4]": {
+      "outcome": "passed",
+      "duration_s": 0.00013079200289212167
+    },
+    "tests/test_agent_business_queries.py::test_existing_workflows_keep_dependencies[\\u7ed9\\u5ba2\\u6237\\u8bb0\\u5f55\\u8ddf\\u8fdb-required5]": {
+      "outcome": "passed",
+      "duration_s": 0.000127958002849482
+    },
+    "tests/test_agent_business_queries.py::test_existing_workflows_keep_dependencies[\\u7269\\u6d41\\u8fd0\\u8d39\\u8bd5\\u7b97-required6]": {
+      "outcome": "passed",
+      "duration_s": 0.0001353330007987097
+    },
+    "tests/test_agent_business_queries.py::test_unsupported_diagnosis_never_substitutes_other_operations[\\u62a5\\u4ef7 COST-Q \\u4e3a\\u4ec0\\u4e48\\u4e0d\\u80fd\\u8f6c\\u8ba2\\u5355\\uff1f]": {
+      "outcome": "passed",
+      "duration_s": 0.00373595800192561
+    },
+    "tests/test_agent_business_queries.py::test_unsupported_diagnosis_never_substitutes_other_operations[\\u8fd9\\u4e2a\\u62a5\\u4ef7\\u63d0\\u4ea4\\u5ba1\\u6279\\u5931\\u8d25\\u662f\\u4ec0\\u4e48\\u539f\\u56e0\\uff1f]": {
+      "outcome": "passed",
+      "duration_s": 0.0030434590007644147
+    },
+    "tests/test_agent_business_queries.py::test_unsupported_diagnosis_never_substitutes_other_operations[\\u4e3a\\u4ec0\\u4e48\\u65e0\\u6cd5\\u53d1\\u9001\\u90ae\\u4ef6\\uff1f]": {
+      "outcome": "passed",
+      "duration_s": 0.0032540840038564056
+    },
+    "tests/test_agent_business_queries.py::test_rule_questions_are_not_unsupported_operation_failures[\\u62a5\\u4ef7\\u63d0\\u4ea4\\u5ba1\\u6279\\u4e3a\\u4ec0\\u4e48\\u5fc5\\u987b\\u5148\\u786e\\u8ba4\\u6210\\u672c\\uff1f]": {
+      "outcome": "passed",
+      "duration_s": 0.00010750000365078449
+    },
+    "tests/test_agent_business_queries.py::test_rule_questions_are_not_unsupported_operation_failures[\\u63d0\\u4ea4\\u5ba1\\u6279\\u9700\\u8981\\u54ea\\u4e9b\\u8d44\\u6599\\uff0c\\u4e3a\\u4ec0\\u4e48\\u8fd9\\u4e48\\u9ebb\\u70e6]": {
+      "outcome": "passed",
+      "duration_s": 0.00010520900832489133
+    },
+    "tests/test_agent_business_queries.py::test_rule_questions_are_not_unsupported_operation_failures[\\u8f6c\\u8ba2\\u5355\\u9700\\u8981\\u4ec0\\u4e48\\u6761\\u4ef6\\uff1f]": {
+      "outcome": "passed",
+      "duration_s": 9.554199641570449e-05
+    },
+    "tests/test_agent_business_queries.py::test_rule_questions_are_not_unsupported_operation_failures[\\u5982\\u4f55\\u53d1\\u9001\\u90ae\\u4ef6\\uff1f]": {
+      "outcome": "passed",
+      "duration_s": 9.429198689758778e-05
+    },
+    "tests/test_agent_business_queries.py::test_rule_questions_are_not_unsupported_operation_failures[\\u63d0\\u4ea4\\u5ba1\\u6279\\u7684\\u89c4\\u5219\\u662f\\u4ec0\\u4e48\\uff1f]": {
+      "outcome": "passed",
+      "duration_s": 0.00010404099884908646
+    },
+    "tests/test_agent_business_queries.py::test_rule_questions_are_not_unsupported_operation_failures[\\u63d0\\u4ea4\\u5ba1\\u6279\\u7684\\u89c4\\u5219\\u91cc\\uff0c\\u54ea\\u4e9b\\u8d44\\u6599\\u4e0d\\u80fd\\u6f0f\\uff1f]": {
+      "outcome": "passed",
+      "duration_s": 0.00010479100455995649
+    },
+    "tests/test_agent_business_queries.py::test_rule_questions_are_not_unsupported_operation_failures[\\u8f6c\\u8ba2\\u5355\\u6d41\\u7a0b\\u6709\\u54ea\\u4e9b\\u6761\\u4ef6\\u4e0d\\u80fd\\u7f3a\\uff1f]": {
+      "outcome": "passed",
+      "duration_s": 0.00010525000107008964
+    },
+    "tests/test_agent_business_queries.py::test_rule_questions_are_not_unsupported_operation_failures[\\u63d0\\u4ea4\\u5ba1\\u6279\\u4e3a\\u4ec0\\u4e48\\u4e0d\\u80fd\\u8df3\\u8fc7\\u6210\\u672c\\u786e\\u8ba4\\uff1f]": {
+      "outcome": "passed",
+      "duration_s": 9.862499427981675e-05
+    },
+    "tests/test_agent_business_queries.py::test_reported_error_remains_a_failure_not_a_rule_question": {
+      "outcome": "passed",
+      "duration_s": 8.512500789947808e-05
+    },
+    "tests/test_agent_business_queries.py::test_ordinary_rule_question_reaches_model_and_saves_answer": {
+      "outcome": "passed",
+      "duration_s": 0.005127958007506095
+    },
+    "tests/test_agent_business_queries.py::test_topic_switch_and_followup_do_not_accumulate_unrelated_tool_groups": {
+      "outcome": "passed",
+      "duration_s": 0.00027350000164005905
+    },
+    "tests/test_agent_business_queries.py::test_default_comparison_reports_insufficient_versions_without_invented_selection": {
+      "outcome": "passed",
+      "duration_s": 0.004000749991973862
+    },
+    "tests/test_agent_business_queries.py::test_already_sent_is_not_reported_as_blocked": {
+      "outcome": "passed",
+      "duration_s": 0.002851124998414889
+    },
+    "tests/test_agent_business_queries.py::test_followup_keeps_quote_tool_and_returns_actual_comparison": {
+      "outcome": "passed",
+      "duration_s": 0.025189666004735045
+    },
+    "tests/test_agent_business_queries.py::test_real_agent_returns_sql_result_with_one_model_call[\\u8fd9\\u4e2a\\u62a5\\u4ef7\\u4e3a\\u4ec0\\u4e48\\u4e0d\\u80fd\\u5bfc\\u51faPDF\\uff1f-explain_quote_blocker-{\"quote_id\":1,\"operation\":\"pdf\"}-\\u672a\\u901a\\u8fc7\\u5ba1\\u6279]": {
+      "outcome": "passed",
+      "duration_s": 0.007319291005842388
+    },
+    "tests/test_agent_business_queries.py::test_real_agent_returns_sql_result_with_one_model_call[\\u6211\\u63d0\\u4ea4\\u7684\\u5f85\\u5ba1\\u6279\\u6709\\u54ea\\u4e9b\\uff1f-get_approval_progress-{\"pending_for_me\":false}-\\u672c\\u4eba\\u63d0\\u4ea4]": {
+      "outcome": "passed",
+      "duration_s": 0.059753583002020605
+    },
+    "tests/test_agent_business_queries.py::test_real_agent_returns_sql_result_with_one_model_call[\\u6bd4\\u8f83\\u8fd9\\u4e2a\\u62a5\\u4ef7\\u7684\\u4e24\\u4e2a\\u7248\\u672c-compare_quote_versions-{\"quote_id\":1}-V1 \\u2192 V2]": {
+      "outcome": "passed",
+      "duration_s": 0.02497766600572504
+    },
+    "tests/test_agent_customer_scopes.py::test_directory_and_stale_subset_keep_distinct_counts": {
+      "outcome": "passed",
+      "duration_s": 0.008972249997896142
+    },
+    "tests/test_agent_customer_scopes.py::test_recent_business_action_and_config_threshold_still_use_dashboard_rules": {
+      "outcome": "passed",
+      "duration_s": 0.005918166003539227
+    },
+    "tests/test_agent_customer_scopes.py::test_customer_scope_survives_model_summary": {
+      "outcome": "passed",
+      "duration_s": 0.011504207999678329
+    },
+    "tests/test_agent_display_and_links.py::test_real_comparison_formats_without_changing_snapshot_precision[1.0000-2121.0000-\\u5355\\u4ef7\\uff0c1.00 \\u2192 2,121.00]": {
+      "outcome": "passed",
+      "duration_s": 0.02373304199136328
+    },
+    "tests/test_agent_display_and_links.py::test_real_comparison_formats_without_changing_snapshot_precision[33.3300-33.3333-\\u5355\\u4ef7\\uff0c33.33 \\u2192 33.3333]": {
+      "outcome": "passed",
+      "duration_s": 0.021935917000519112
+    },
+    "tests/test_agent_display_and_links.py::test_real_comparison_formats_without_changing_snapshot_precision[0.0001-0.0010-\\u5355\\u4ef7\\uff0c0.0001 \\u2192 0.001]": {
+      "outcome": "passed",
+      "duration_s": 0.020984791000955738
+    },
+    "tests/test_agent_display_and_links.py::test_money_quantity_and_date_display_have_separate_rules[1.2300-quoted_price-1.23]": {
+      "outcome": "passed",
+      "duration_s": 9.73330024862662e-05
+    },
+    "tests/test_agent_display_and_links.py::test_money_quantity_and_date_display_have_separate_rules[2121-total_amount-2,121.00]": {
+      "outcome": "passed",
+      "duration_s": 9.200000204145908e-05
+    },
+    "tests/test_agent_display_and_links.py::test_money_quantity_and_date_display_have_separate_rules[0.001-quantity-0.001]": {
+      "outcome": "passed",
+      "duration_s": 8.891700417734683e-05
+    },
+    "tests/test_agent_display_and_links.py::test_money_quantity_and_date_display_have_separate_rules[1000.000-quantity-1,000]": {
+      "outcome": "passed",
+      "duration_s": 8.454101043753326e-05
+    },
+    "tests/test_agent_display_and_links.py::test_money_quantity_and_date_display_have_separate_rules[None-quoted_price-\\u65e0]": {
+      "outcome": "passed",
+      "duration_s": 7.541700324509293e-05
+    },
+    "tests/test_agent_display_and_links.py::test_money_quantity_and_date_display_have_separate_rules[2026-12-14-valid_until-2026-12-14]": {
+      "outcome": "passed",
+      "duration_s": 8.21249996079132e-05
+    },
+    "tests/test_agent_display_and_links.py::test_prompt_copy_consultation_is_not_an_operation_failure[\\u63d0\\u4ea4\\u5ba1\\u6279\\u7684\\u63d0\\u793a\\u6587\\u6848\\u80fd\\u6539\\u5417]": {
+      "outcome": "passed",
+      "duration_s": 8.766700921114534e-05
+    },
+    "tests/test_agent_display_and_links.py::test_prompt_copy_consultation_is_not_an_operation_failure[\\u63d0\\u4ea4\\u5ba1\\u6279\\u7684\\u63d0\\u793a\\u8bed\\u80fd\\u4e0d\\u80fd\\u66f4\\u53cb\\u597d\\u4e00\\u70b9\\uff1f]": {
+      "outcome": "passed",
+      "duration_s": 0.00010945800750050694
+    },
+    "tests/test_agent_display_and_links.py::test_prompt_copy_consultation_is_not_an_operation_failure[\\u63d0\\u4ea4\\u5ba1\\u6279\\u5931\\u8d25\\u7684\\u63d0\\u793a\\u6587\\u6848\\u80fd\\u6539\\u5417]": {
+      "outcome": "passed",
+      "duration_s": 7.891599670983851e-05
+    },
+    "tests/test_agent_display_and_links.py::test_prompt_copy_consultation_is_not_an_operation_failure[\\u8bf7\\u4f18\\u5316\\u53d1\\u9001\\u90ae\\u4ef6\\u7684\\u62a5\\u9519\\u6587\\u6848]": {
+      "outcome": "passed",
+      "duration_s": 8.487499144393951e-05
+    },
+    "tests/test_agent_display_and_links.py::test_prompt_copy_consultation_is_not_an_operation_failure[\\u8f6c\\u8ba2\\u5355\\u7684\\u63d0\\u793a\\u6587\\u6848\\u91cc\\u80fd\\u5199\\u672a\\u786e\\u8ba4\\u5417]": {
+      "outcome": "passed",
+      "duration_s": 8.587499905843288e-05
+    },
+    "tests/test_agent_display_and_links.py::test_prompt_copy_consultation_is_not_an_operation_failure[\\u63d0\\u4ea4\\u5ba1\\u6279\\u4f1a\\u663e\\u793a\\u4ec0\\u4e48\\u63d0\\u793a\\uff1f]": {
+      "outcome": "passed",
+      "duration_s": 0.00010470800043549389
+    },
+    "tests/test_agent_display_and_links.py::test_specific_errors_still_do_not_use_other_operations_as_diagnosis[\\u8f6c\\u8ba2\\u5355\\u7684\\u65f6\\u5019\\u63d0\\u793a\\u8fd0\\u8d39\\u672a\\u786e\\u8ba4\\uff0c\\u8fd9\\u662f\\u4e3a\\u4ec0\\u4e48]": {
+      "outcome": "passed",
+      "duration_s": 9.283400140702724e-05
+    },
+    "tests/test_agent_display_and_links.py::test_specific_errors_still_do_not_use_other_operations_as_diagnosis[\\u63d0\\u4ea4\\u5ba1\\u6279\\u63d0\\u793a\\u6210\\u672c\\u4e0d\\u5b8c\\u6574]": {
+      "outcome": "passed",
+      "duration_s": 9.254200267605484e-05
+    },
+    "tests/test_agent_display_and_links.py::test_specific_errors_still_do_not_use_other_operations_as_diagnosis[\\u53d1\\u9001\\u90ae\\u4ef6\\u5931\\u8d25\\u4e86]": {
+      "outcome": "passed",
+      "duration_s": 0.0001033750013448298
+    },
+    "tests/test_agent_display_and_links.py::test_specific_errors_still_do_not_use_other_operations_as_diagnosis[\\u62a5\\u4ef7\\u4e0d\\u80fd\\u63d0\\u4ea4\\u5ba1\\u6279]": {
+      "outcome": "passed",
+      "duration_s": 0.00011316599557176232
+    },
+    "tests/test_agent_display_and_links.py::test_copy_consultation_reaches_model_without_business_action": {
+      "outcome": "passed",
+      "duration_s": 0.003995624996605329
+    },
+    "tests/test_agent_display_and_links.py::test_actual_material_and_case_links_target_specific_record_and_keep_permissions": {
+      "outcome": "passed",
+      "duration_s": 0.011691249994328246
+    },
+    "tests/test_agent_display_and_links.py::test_link_titles_cannot_change_target": {
+      "outcome": "passed",
+      "duration_s": 8.366700785700232e-05
+    },
+    "tests/test_agent_full_acceptance.py::test_remaining_reads": {
+      "outcome": "passed",
+      "duration_s": 0.01922204199945554
+    },
+    "tests/test_agent_full_acceptance.py::test_read_scopes": {
+      "outcome": "passed",
+      "duration_s": 0.005210834002355114
+    },
+    "tests/test_agent_full_acceptance.py::test_write_confirm_replay[create_task-payload0]": {
+      "outcome": "passed",
+      "duration_s": 0.017390499997418374
+    },
+    "tests/test_agent_full_acceptance.py::test_write_confirm_replay[update_opportunity_next_action-payload1]": {
+      "outcome": "passed",
+      "duration_s": 0.016463665990158916
+    },
+    "tests/test_agent_full_acceptance.py::test_write_confirm_replay[create_followup-payload2]": {
+      "outcome": "passed",
+      "duration_s": 0.09416770900133997
+    },
+    "tests/test_agent_full_acceptance.py::test_write_confirm_replay[create_quote_draft-payload3]": {
+      "outcome": "passed",
+      "duration_s": 0.023853082995628938
+    },
+    "tests/test_agent_full_acceptance.py::test_write_confirm_replay[create_quote_version-payload4]": {
+      "outcome": "passed",
+      "duration_s": 0.025045874994248152
+    },
+    "tests/test_agent_full_acceptance.py::test_write_confirm_replay[request_quote_approval-payload5]": {
+      "outcome": "passed",
+      "duration_s": 0.01867387499078177
+    },
+    "tests/test_agent_full_acceptance.py::test_all_tools_permission_gate[calculate_logistics]": {
+      "outcome": "passed",
+      "duration_s": 0.0001372090046061203
+    },
+    "tests/test_agent_full_acceptance.py::test_all_tools_permission_gate[calculate_price]": {
+      "outcome": "passed",
+      "duration_s": 0.00010945799294859171
+    },
+    "tests/test_agent_full_acceptance.py::test_all_tools_permission_gate[compare_quote_versions]": {
+      "outcome": "passed",
+      "duration_s": 0.00011995800014119595
+    },
+    "tests/test_agent_full_acceptance.py::test_all_tools_permission_gate[create_followup]": {
+      "outcome": "passed",
+      "duration_s": 0.00011574999371077865
+    },
+    "tests/test_agent_full_acceptance.py::test_all_tools_permission_gate[create_quote_draft]": {
+      "outcome": "passed",
+      "duration_s": 0.00011020898818969727
+    },
+    "tests/test_agent_full_acceptance.py::test_all_tools_permission_gate[create_quote_version]": {
+      "outcome": "passed",
+      "duration_s": 0.0001100839872378856
+    },
+    "tests/test_agent_full_acceptance.py::test_all_tools_permission_gate[create_task]": {
+      "outcome": "passed",
+      "duration_s": 0.00011466699652373791
+    },
+    "tests/test_agent_full_acceptance.py::test_all_tools_permission_gate[explain_quote_blocker]": {
+      "outcome": "passed",
+      "duration_s": 0.00011391699081286788
+    },
+    "tests/test_agent_full_acceptance.py::test_all_tools_permission_gate[find_library_materials]": {
+      "outcome": "passed",
+      "duration_s": 0.00011241600441280752
+    },
+    "tests/test_agent_full_acceptance.py::test_all_tools_permission_gate[find_sales_cases]": {
+      "outcome": "passed",
+      "duration_s": 0.00014458299847319722
+    },
+    "tests/test_agent_full_acceptance.py::test_all_tools_permission_gate[get_approval_progress]": {
+      "outcome": "passed",
+      "duration_s": 0.00011658300354611129
+    },
+    "tests/test_agent_full_acceptance.py::test_all_tools_permission_gate[get_contact]": {
+      "outcome": "passed",
+      "duration_s": 0.00011900000390596688
+    },
+    "tests/test_agent_full_acceptance.py::test_all_tools_permission_gate[get_customer_overview]": {
+      "outcome": "passed",
+      "duration_s": 0.00010616699000820518
+    },
+    "tests/test_agent_full_acceptance.py::test_all_tools_permission_gate[get_opportunity_detail]": {
+      "outcome": "passed",
+      "duration_s": 0.00011458300286903977
+    },
+    "tests/test_agent_full_acceptance.py::test_all_tools_permission_gate[get_order]": {
+      "outcome": "passed",
+      "duration_s": 0.00011683300544973463
+    },
+    "tests/test_agent_full_acceptance.py::test_all_tools_permission_gate[get_product]": {
+      "outcome": "passed",
+      "duration_s": 0.00012741600221488625
+    },
+    "tests/test_agent_full_acceptance.py::test_all_tools_permission_gate[get_receivables_summary]": {
+      "outcome": "passed",
+      "duration_s": 0.00011883300612680614
+    },
+    "tests/test_agent_full_acceptance.py::test_all_tools_permission_gate[get_sample_progress]": {
+      "outcome": "passed",
+      "duration_s": 0.00010795799607876688
+    },
+    "tests/test_agent_full_acceptance.py::test_all_tools_permission_gate[get_satisfaction_summary]": {
+      "outcome": "passed",
+      "duration_s": 0.00010525000107008964
+    },
+    "tests/test_agent_full_acceptance.py::test_all_tools_permission_gate[list_my_followup_customers]": {
+      "outcome": "passed",
+      "duration_s": 0.00011454100604169071
+    },
+    "tests/test_agent_full_acceptance.py::test_all_tools_permission_gate[list_my_tasks]": {
+      "outcome": "passed",
+      "duration_s": 0.00010829100210685283
+    },
+    "tests/test_agent_full_acceptance.py::test_all_tools_permission_gate[list_opportunities]": {
+      "outcome": "passed",
+      "duration_s": 0.00010379101149737835
+    },
+    "tests/test_agent_full_acceptance.py::test_all_tools_permission_gate[list_order_progress]": {
+      "outcome": "passed",
+      "duration_s": 0.00011466600699350238
+    },
+    "tests/test_agent_full_acceptance.py::test_all_tools_permission_gate[list_sku_options]": {
+      "outcome": "passed",
+      "duration_s": 0.00011449999874457717
+    },
+    "tests/test_agent_full_acceptance.py::test_all_tools_permission_gate[request_quote_approval]": {
+      "outcome": "passed",
+      "duration_s": 0.00011629200889728963
+    },
+    "tests/test_agent_full_acceptance.py::test_all_tools_permission_gate[search_customers]": {
+      "outcome": "passed",
+      "duration_s": 0.00010624999413266778
+    },
+    "tests/test_agent_full_acceptance.py::test_all_tools_permission_gate[search_leads]": {
+      "outcome": "passed",
+      "duration_s": 0.00011137500405311584
+    },
+    "tests/test_agent_full_acceptance.py::test_all_tools_permission_gate[search_skus]": {
+      "outcome": "passed",
+      "duration_s": 0.00011070899199694395
+    },
+    "tests/test_agent_full_acceptance.py::test_all_tools_permission_gate[update_opportunity_next_action]": {
+      "outcome": "passed",
+      "duration_s": 0.00011420898954384029
+    },
+    "tests/test_agent_full_acceptance.py::test_contact_runtime_date_roundtrip": {
+      "outcome": "passed",
+      "duration_s": 0.007285375002538785
+    },
+    "tests/test_agent_full_acceptance.py::test_write_proposal_never_mutates_business_before_confirmation[create_task-payload0]": {
+      "outcome": "passed",
+      "duration_s": 0.012784833001205698
+    },
+    "tests/test_agent_full_acceptance.py::test_write_proposal_never_mutates_business_before_confirmation[update_opportunity_next_action-payload1]": {
+      "outcome": "passed",
+      "duration_s": 0.011906334009836428
+    },
+    "tests/test_agent_full_acceptance.py::test_write_proposal_never_mutates_business_before_confirmation[create_followup-payload2]": {
+      "outcome": "passed",
+      "duration_s": 0.01178733300184831
+    },
+    "tests/test_agent_full_acceptance.py::test_write_proposal_never_mutates_business_before_confirmation[create_quote_draft-payload3]": {
+      "outcome": "passed",
+      "duration_s": 0.011820166997495107
+    },
+    "tests/test_agent_full_acceptance.py::test_write_proposal_never_mutates_business_before_confirmation[create_quote_version-payload4]": {
+      "outcome": "passed",
+      "duration_s": 0.011336665993439965
+    },
+    "tests/test_agent_full_acceptance.py::test_write_proposal_never_mutates_business_before_confirmation[request_quote_approval-payload5]": {
+      "outcome": "passed",
+      "duration_s": 0.07980325000244193
+    },
+    "tests/test_agent_query_boundaries.py::test_fee_components_are_counted_once_and_keys_never_exposed[0-10-0-1]": {
+      "outcome": "passed",
+      "duration_s": 0.021507874989765696
+    },
+    "tests/test_agent_query_boundaries.py::test_fee_components_are_counted_once_and_keys_never_exposed[0-0-5-1]": {
+      "outcome": "passed",
+      "duration_s": 0.02213804099301342
+    },
+    "tests/test_agent_query_boundaries.py::test_fee_components_are_counted_once_and_keys_never_exposed[0-10-5-2]": {
+      "outcome": "passed",
+      "duration_s": 0.021680166988517158
+    },
+    "tests/test_agent_query_boundaries.py::test_fee_components_are_counted_once_and_keys_never_exposed[20-10-10-2]": {
+      "outcome": "passed",
+      "duration_s": 0.021449916996061802
+    },
+    "tests/test_agent_query_boundaries.py::test_inconsistent_historical_components_only_compare_total": {
+      "outcome": "passed",
+      "duration_s": 0.021321541993529536
+    },
+    "tests/test_agent_query_boundaries.py::test_missing_approval_direction_clarifies_without_querying": {
+      "outcome": "passed",
+      "duration_s": 0.0006901669985381886
+    },
+    "tests/test_agent_query_boundaries.py::test_approval_directions_use_actual_pending_center_and_submitted_scope": {
+      "outcome": "passed",
+      "duration_s": 0.0144012500095414
+    },
+    "tests/test_agent_query_boundaries.py::test_monthly_summary_identifies_partial_employee_page_at_start": {
+      "outcome": "passed",
+      "duration_s": 0.00989495898829773
+    },
+    "tests/test_agent_query_boundaries.py::test_compound_answer_keeps_program_scope_even_when_model_omits_it": {
+      "outcome": "passed",
+      "duration_s": 0.06295745799434371
+    },
+    "tests/test_agent_quote_card_precision.py::test_quote_approval_card_exact_amount_and_visibility[visible-99999999999999.99]": {
+      "outcome": "passed",
+      "duration_s": 0.002867667004466057
+    },
+    "tests/test_agent_quote_card_precision.py::test_quote_approval_card_exact_amount_and_visibility[visible-1234.56]": {
+      "outcome": "passed",
+      "duration_s": 0.0036237090098438784
+    },
+    "tests/test_agent_quote_card_precision.py::test_quote_approval_card_exact_amount_and_visibility[visible-0.01]": {
+      "outcome": "passed",
+      "duration_s": 0.0026291670073987916
+    },
+    "tests/test_agent_quote_card_precision.py::test_quote_approval_card_exact_amount_and_visibility[visible-0.00]": {
+      "outcome": "passed",
+      "duration_s": 0.0027812920016003773
+    },
+    "tests/test_agent_quote_card_precision.py::test_quote_approval_card_exact_amount_and_visibility[outside_scope-99999999999999.99]": {
+      "outcome": "passed",
+      "duration_s": 0.0025958749902201816
+    },
+    "tests/test_agent_quote_card_precision.py::test_quote_approval_card_exact_amount_and_visibility[outside_scope-1234.56]": {
+      "outcome": "passed",
+      "duration_s": 0.0025350000069011003
+    },
+    "tests/test_agent_quote_card_precision.py::test_quote_approval_card_exact_amount_and_visibility[outside_scope-0.01]": {
+      "outcome": "passed",
+      "duration_s": 0.002619374994537793
+    },
+    "tests/test_agent_quote_card_precision.py::test_quote_approval_card_exact_amount_and_visibility[outside_scope-0.00]": {
+      "outcome": "passed",
+      "duration_s": 0.0037075419968459755
+    },
+    "tests/test_agent_quote_card_precision.py::test_quote_approval_card_exact_amount_and_visibility[no_permission-99999999999999.99]": {
+      "outcome": "passed",
+      "duration_s": 0.0026141249982174486
+    },
+    "tests/test_agent_quote_card_precision.py::test_quote_approval_card_exact_amount_and_visibility[no_permission-1234.56]": {
+      "outcome": "passed",
+      "duration_s": 0.0026907910068985075
+    },
+    "tests/test_agent_quote_card_precision.py::test_quote_approval_card_exact_amount_and_visibility[no_permission-0.01]": {
+      "outcome": "passed",
+      "duration_s": 0.0025330419884994626
+    },
+    "tests/test_agent_quote_card_precision.py::test_quote_approval_card_exact_amount_and_visibility[no_permission-0.00]": {
+      "outcome": "passed",
+      "duration_s": 0.0024322089884663
+    },
+    "tests/test_agent_quote_card_precision.py::test_quote_approval_card_exact_amount_and_visibility[deleted-99999999999999.99]": {
+      "outcome": "passed",
+      "duration_s": 0.0027309169963700697
+    },
+    "tests/test_agent_quote_card_precision.py::test_quote_approval_card_exact_amount_and_visibility[deleted-1234.56]": {
+      "outcome": "passed",
+      "duration_s": 0.0035453750024316832
+    },
+    "tests/test_agent_quote_card_precision.py::test_quote_approval_card_exact_amount_and_visibility[deleted-0.01]": {
+      "outcome": "passed",
+      "duration_s": 0.002670540998224169
+    },
+    "tests/test_agent_quote_card_precision.py::test_quote_approval_card_exact_amount_and_visibility[deleted-0.00]": {
+      "outcome": "passed",
+      "duration_s": 0.0029499169904738665
+    },
+    "tests/test_agent_remaining_queries.py::test_order_filters_scope_and_counts": {
+      "outcome": "passed",
+      "duration_s": 0.009371292006107979
+    },
+    "tests/test_agent_remaining_queries.py::test_sample_scope_private_draft_and_shipping_facts": {
+      "outcome": "passed",
+      "duration_s": 0.18125583400251344
+    },
+    "tests/test_agent_remaining_queries.py::test_material_title_search_and_cases_redaction": {
+      "outcome": "passed",
+      "duration_s": 0.008606833987869322
+    },
+    "tests/test_agent_remaining_queries.py::test_satisfaction_admin_only_monthly_scope_and_pagination": {
+      "outcome": "passed",
+      "duration_s": 0.0048797500057844445
+    },
+    "tests/test_agent_remaining_queries.py::test_tools_directory_matches_permissions_and_no_business_writes": {
+      "outcome": "passed",
+      "duration_s": 0.019650250003905967
+    },
+    "tests/test_agent_remaining_queries.py::test_final_answer_reuses_real_query_without_polishing[list_order_progress-{\"mine\":true}-\\u6211\\u7684\\u8ba2\\u5355\\u8fdb\\u5ea6-ORDER-OWN]": {
+      "outcome": "passed",
+      "duration_s": 0.008734125003684312
+    },
+    "tests/test_agent_remaining_queries.py::test_final_answer_reuses_real_query_without_polishing[get_sample_progress-{\"sample_id\":31}-\\u67e5\\u6253\\u6837\\u535531\\u73b0\\u5728\\u4ec0\\u4e48\\u72b6\\u6001-ISOLATED-31]": {
+      "outcome": "passed",
+      "duration_s": 0.010875708001549356
+    },
+    "tests/test_agent_remaining_queries.py::test_final_answer_reuses_real_query_without_polishing[find_library_materials-{\"keyword\":\"\\u4ea7\\u54c1\"}-\\u627e\\u4ea7\\u54c1\\u57f9\\u8bad\\u8d44\\u6599-\\u4ea7\\u54c1\\u57f9\\u8bad]": {
+      "outcome": "passed",
+      "duration_s": 0.007267708002473228
+    },
+    "tests/test_agent_remaining_queries.py::test_final_answer_reuses_real_query_without_polishing[find_sales_cases-{\"case_id\":51}-\\u770b\\u770b\\u6848\\u4f8b51\\u7684\\u505a\\u6cd5-\\u63d0\\u524d\\u6838\\u5bf9\\u4ea4\\u4ed8\\u65e5\\u671f]": {
+      "outcome": "passed",
+      "duration_s": 0.007990165991941467
+    },
+    "tests/test_agent_remaining_queries.py::test_final_answer_reuses_real_query_without_polishing[get_satisfaction_summary-None-\\u672c\\u6708\\u5ba2\\u6237\\u8bc4\\u4ef7\\u6c47\\u603b-\\u5ba2\\u6237\\u8bc4\\u4ef7\\u6574\\u6708\\u6570\\u636e]": {
+      "outcome": "passed",
+      "duration_s": 0.007023540994850919
+    },
+    "tests/test_agent_scope_and_receivables.py::test_agent_order_and_product_keep_three_decimal_places": {
+      "outcome": "passed",
+      "duration_s": 0.0009547500085318461
+    },
+    "tests/test_agent_scope_and_receivables.py::test_every_read_tool_declares_its_module_permission": {
+      "outcome": "passed",
+      "duration_s": 0.0001035839959513396
+    },
+    "tests/test_agent_scope_and_receivables.py::test_gateway_denies_tool_without_module_permission": {
+      "outcome": "passed",
+      "duration_s": 0.00017545900482218713
+    },
+    "tests/test_agent_scope_and_receivables.py::test_customer_search_separates_visible_results_from_my_following": {
+      "outcome": "passed",
+      "duration_s": 0.009550375005346723
+    },
+    "tests/test_agent_scope_and_receivables.py::test_recommended_followup_question_uses_one_scoped_lookup_without_a_model": {
+      "outcome": "passed",
+      "duration_s": 0.046809583000140265
+    },
+    "tests/test_agent_scope_and_receivables.py::test_overview_skips_unauthorised_blocks": {
+      "outcome": "passed",
+      "duration_s": 0.01442387500719633
+    },
+    "tests/test_agent_scope_and_receivables.py::test_overview_masks_contact_for_non_owner": {
+      "outcome": "passed",
+      "duration_s": 0.0064563749911030754
+    },
+    "tests/test_agent_scope_and_receivables.py::test_overview_pending_receivable_excludes_cancelled_and_is_decimal": {
+      "outcome": "passed",
+      "duration_s": 0.008950542003731243
+    },
+    "tests/test_agent_scope_and_receivables.py::test_receivables_filter_by_order_owner_not_by_order_id": {
+      "outcome": "passed",
+      "duration_s": 0.009504165995167568
+    },
+    "tests/test_agent_scope_and_receivables.py::test_receivables_group_by_currency_and_exclude_cancelled": {
+      "outcome": "passed",
+      "duration_s": 0.009300833000452258
+    },
+    "tests/test_agent_scope_and_receivables.py::test_receivables_rejects_order_out_of_scope": {
+      "outcome": "passed",
+      "duration_s": 0.004006292001577094
+    },
+    "tests/test_agent_scope_and_receivables.py::test_receivables_cancelled_order_is_explicit": {
+      "outcome": "passed",
+      "duration_s": 0.004974291994585656
+    },
+    "tests/test_agent_scope_and_receivables.py::test_receivables_overdue_uses_decimal_remaining": {
+      "outcome": "passed",
+      "duration_s": 0.008454540991806425
+    },
+    "tests/test_agent_scope_and_receivables.py::test_overview_without_order_access_omits_order_based_receivable_estimate": {
+      "outcome": "passed",
+      "duration_s": 0.003085374992224388
+    },
+    "tests/test_decimal_batch8_agent_erp.py::test_money_and_measure_keep_decimal_with_rounding_rule": {
+      "outcome": "passed",
+      "duration_s": 0.00012291599705349654
+    },
+    "tests/test_decimal_batch8_agent_erp.py::test_insights_f_keeps_decimal": {
+      "outcome": "passed",
+      "duration_s": 8.312500722240657e-05
+    },
+    "tests/test_decimal_batch8_agent_erp.py::test_compact_and_facts_text_exact": {
+      "outcome": "passed",
+      "duration_s": 9.662500815466046e-05
+    },
+    "tests/test_decimal_batch8_agent_erp.py::test_erp_collection_record_keeps_decimal": {
+      "outcome": "passed",
+      "duration_s": 0.0001612089981790632
+    },
+    "tests/test_logistics_quote.py::test_logistics_confirmation_and_history_keep_exact_cents": {
+      "outcome": "passed",
+      "duration_s": 0.0016125419933814555
+    },
+    "tests/test_logistics_quote.py::test_logistics_checks_quantity_by_sku_unit[\\u4ef6-1.5-\\u6b63\\u6574\\u6570]": {
+      "outcome": "passed",
+      "duration_s": 0.0007797090074745938
+    },
+    "tests/test_logistics_quote.py::test_logistics_checks_quantity_by_sku_unit[\\u4ef6-3.0000-None]": {
+      "outcome": "passed",
+      "duration_s": 0.000778000001446344
+    },
+    "tests/test_logistics_quote.py::test_logistics_checks_quantity_by_sku_unit[\\u7c73-1.234-None]": {
+      "outcome": "passed",
+      "duration_s": 0.0008824579999782145
+    },
+    "tests/test_logistics_quote.py::test_logistics_checks_quantity_by_sku_unit[\\u516c\\u65a4-0.0004-\\u4e09\\u4f4d\\u5c0f\\u6570]": {
+      "outcome": "passed",
+      "duration_s": 0.0007013750000623986
+    },
+    "tests/test_logistics_quote.py::test_missing_weight_only_offers_volume_based_rates[None]": {
+      "outcome": "passed",
+      "duration_s": 0.0009362499986309558
+    },
+    "tests/test_logistics_quote.py::test_missing_weight_only_offers_volume_based_rates[weight1]": {
+      "outcome": "passed",
+      "duration_s": 0.0017912079929374158
+    },
+    "tests/test_logistics_quote.py::test_agent_logistics_uses_decimal_quantity": {
+      "outcome": "passed",
+      "duration_s": 0.0008488749881507829
+    },
+    "tests/test_logistics_quote.py::TestQuoteRateAmount::test_volume_priced_when_larger": {
+      "outcome": "passed",
+      "duration_s": 0.00012024999887216836
+    },
+    "tests/test_logistics_quote.py::TestQuoteRateAmount::test_weight_priced_when_larger": {
+      "outcome": "passed",
+      "duration_s": 0.00011279199679847807
+    },
+    "tests/test_logistics_quote.py::TestQuoteRateAmount::test_no_volume_price_falls_back_to_weight": {
+      "outcome": "passed",
+      "duration_s": 0.00011324998922646046
+    },
+    "tests/test_logistics_quote.py::TestMinCharge::test_minimum_bumps_amount": {
+      "outcome": "passed",
+      "duration_s": 0.00013058401236776263
+    },
+    "tests/test_logistics_quote.py::TestMinCharge::test_override_min_charge": {
+      "outcome": "passed",
+      "duration_s": 0.00010916699829977006
+    },
+    "tests/test_logistics_quote.py::TestMinCharge::test_zero_min_charge_never_bumps": {
+      "outcome": "passed",
+      "duration_s": 0.0001068339915946126
+    },
+    "tests/test_logistics_quote.py::TestEtaText::test_range_when_max_differs": {
+      "outcome": "passed",
+      "duration_s": 0.00010349998774472624
+    },
+    "tests/test_logistics_quote.py::TestEtaText::test_single_day_when_max_equals": {
+      "outcome": "passed",
+      "duration_s": 0.00010204200225416571
+    },
+    "tests/test_logistics_quote.py::TestEtaText::test_no_eta": {
+      "outcome": "passed",
+      "duration_s": 0.0001196670054923743
+    }
+  }
+}

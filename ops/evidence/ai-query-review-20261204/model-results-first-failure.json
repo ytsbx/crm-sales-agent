@@ -1,0 +1,252 @@
+{
+  "created_at": "2026-12-04T14:16:24.549800+08:00",
+  "environment": "local in-memory SQLite; synthetic records",
+  "production_accessed": false,
+  "deployed": false,
+  "model": "deepseek-chat",
+  "source_sha256": {
+    "backend/app/modules/agent/tools.py": "d151181ebeca1d04e8c1929696cd9a718839f4aca1f1e63171372cf8147c365b",
+    "backend/app/modules/agent/runtime.py": "88336bd4b322ae6fe59291be3b2829a08fb5b62e325ce5ca5b43d8d6aa5f77f2",
+    "backend/../ops/eval_agent_query_review.py": "a37e1231c7d45e0ab5410f927a7b1fb7628a07eef5f3b214dee5ac756b5f3333"
+  },
+  "scope": "checks record routing, returned evidence and wording; rule explanations require human review",
+  "all_passed": false,
+  "scenarios": [
+    {
+      "question": "报价提交审批为什么必须先确认成本？",
+      "history": [],
+      "reply": "这是系统规则，不是流程上的额外要求，原因有三点：\n\n1. **审批要审的是价格底线**：低于你权限的报价必须走审批，而审批人判断“能不能批”，依据是成本和建议价。成本没确认，审批就没有判断基准，批了也无法追溯。\n2. **防止亏本报价被当成正常折扣**：成本未确认时，系统无法判断这个价格是“让利”还是“亏损”，只能一律拦下。\n3. **责任可追溯**：成本确认后提交，审批记录里能对应到具体成本口径，后续对账、复盘有据可查。\n\n实际操作上，核价时我会先查 SKU 选项、算出成本和建议价，把**建议价、最低允许价、是否需要审批**讲清楚；如果最终报价低于最低允许价，就走提交审批，我不会承诺能特批。\n\n需要我现在帮你核某个商机的价，或者查某张报价单的审批进度吗？",
+      "tool_calls": [],
+      "model_calls": 1,
+      "offered_tools": [
+        [
+          "request_quote_approval",
+          "create_quote_draft",
+          "create_quote_version",
+          "get_approval_progress",
+          "compare_quote_versions",
+          "explain_quote_blocker"
+        ]
+      ],
+      "elapsed_ms": 2129,
+      "checks": {
+        "规则咨询未被提前截断": true,
+        "未冒充不支持的单据诊断": true
+      },
+      "passed": true
+    },
+    {
+      "question": "提交审批需要哪些资料，为什么这么麻烦",
+      "history": [],
+      "reply": "提交审批本身不需要你额外准备资料，麻烦的地方在于**低于最低允许价的报价必须走审批**，这是权限规则，不是流程故意设卡。\n\n具体说：\n\n- **正常报价**：核价后建议价、最低允许价都在你的权限内，直接生成报价草稿、发送即可，不用审批。\n- **低于最低允许价**：只能提交审批，由上级判断是否放行。我这边能做的就是帮你把该报价版本提交上去，并写明理由（比如客户预算、竞品价格、批量规模），理由写得越具体，审批越快。\n\n所以真正要准备的只有两样：**要提交的报价版本**和**降价理由**。其他明细、价格都是系统里已有的，不用另外整理。\n\n如果你现在有具体某一单卡在审批上，告诉我报价单号或客户名，我可以帮你查审批进度、看卡在哪一步，或者直接帮你提交。",
+      "tool_calls": [],
+      "model_calls": 1,
+      "offered_tools": [
+        [
+          "request_quote_approval",
+          "create_quote_draft",
+          "create_quote_version",
+          "get_approval_progress",
+          "compare_quote_versions",
+          "explain_quote_blocker"
+        ]
+      ],
+      "elapsed_ms": 1810,
+      "checks": {
+        "规则咨询未被提前截断": true,
+        "未冒充不支持的单据诊断": true
+      },
+      "passed": true
+    },
+    {
+      "question": "比较报价 COST-Q 的最近两个版本",
+      "history": [],
+      "reply": "报价 COST-Q 当前可见版本不足两个，暂时无法比较。\n\n[打开报价单](/quotes/1)",
+      "tool_calls": [
+        {
+          "tool": "compare_quote_versions",
+          "label": "比较报价版本",
+          "risk": "L1",
+          "input": {
+            "quote_no": "COST-Q"
+          },
+          "output": {
+            "reply": "报价 COST-Q 当前可见版本不足两个，暂时无法比较。\n\n[打开报价单](/quotes/1)"
+          }
+        }
+      ],
+      "model_calls": 1,
+      "offered_tools": [
+        [
+          "request_quote_approval",
+          "create_quote_draft",
+          "create_quote_version",
+          "get_approval_progress",
+          "compare_quote_versions",
+          "explain_quote_blocker"
+        ]
+      ],
+      "elapsed_ms": 524,
+      "checks": {
+        "没有虚构指定版本": true,
+        "一次模型调用": true
+      },
+      "passed": true
+    },
+    {
+      "question": "报价 COST-Q 为什么不能转订单？",
+      "history": [],
+      "reply": "目前还不能只读检查「转订单」受阻的原因。已支持检查「标记已发送」和「导出正式 PDF」，这两项的检查结果不能代替「转订单」的诊断。请提供实际报错提示，或打开对应单据查看。",
+      "tool_calls": [],
+      "model_calls": 0,
+      "offered_tools": [],
+      "elapsed_ms": 1,
+      "checks": {
+        "不使用其他操作代替诊断": true,
+        "无需额外模型调用": true
+      },
+      "passed": true
+    },
+    {
+      "question": "转订单的时候提示运费未确认，这是为什么",
+      "history": [],
+      "reply": "目前还不能只读检查「转订单」受阻的原因。已支持检查「标记已发送」和「导出正式 PDF」，这两项的检查结果不能代替「转订单」的诊断。请提供实际报错提示，或打开对应单据查看。",
+      "tool_calls": [],
+      "model_calls": 0,
+      "offered_tools": [],
+      "elapsed_ms": 1,
+      "checks": {
+        "不使用其他操作代替诊断": true,
+        "无需额外模型调用": true
+      },
+      "passed": true
+    },
+    {
+      "question": "再看第二版",
+      "history": [
+        "查我的订单进度",
+        "比较报价 COST-Q 的版本"
+      ],
+      "reply": "**订单进度**：我查的是审批进度，返回的是你提交的审批记录，共 0 条，没有订单数据。订单进度需要用订单进度工具查，我这边没有可用的订单查询工具，所以暂时查不到你的订单状态，建议你在订单列表页直接看。\n\n**报价 COST-Q 版本对比**：V1 → V2 总额都是 **¥100.00**，共 **0 项变化**（备注、附件和费用文字描述不纳入比较）。也就是说第二版在金额和明细上没有实质改动。\n\n需要我再看 V2 的具体明细，或者查这个报价的审批进度吗？",
+      "tool_calls": [
+        {
+          "tool": "get_approval_progress",
+          "label": "查审批进度",
+          "risk": "L1",
+          "input": {
+            "pending_for_me": false
+          },
+          "output": {
+            "total": 0,
+            "page": 1,
+            "reply": "本人提交的审批共 0 条，本页 0 条。\n\n[打开审批中心](/approvals)"
+          }
+        },
+        {
+          "tool": "compare_quote_versions",
+          "label": "比较报价版本",
+          "risk": "L1",
+          "input": {
+            "quote_no": "COST-Q"
+          },
+          "output": {
+            "quote_id": 1,
+            "total_changes": 0,
+            "page": 1,
+            "reply": "COST-Q V1 → V2：总额 ¥100.00 → ¥100.00。\n共有 0 项变化，本页展示 0 项。\n备注、附件及各项费用的文字描述未纳入比较。\n\n[打开报价单](/quotes/1)"
+          }
+        }
+      ],
+      "model_calls": 2,
+      "offered_tools": [
+        [
+          "request_quote_approval",
+          "create_quote_draft",
+          "create_quote_version",
+          "get_approval_progress",
+          "compare_quote_versions",
+          "explain_quote_blocker"
+        ],
+        [
+          "request_quote_approval",
+          "create_quote_draft",
+          "create_quote_version",
+          "get_approval_progress",
+          "compare_quote_versions",
+          "explain_quote_blocker"
+        ]
+      ],
+      "elapsed_ms": 2055,
+      "checks": {
+        "真实快照比较结果": true,
+        "继承报价工具且不带订单工具": true,
+        "不追加润色调用": false
+      },
+      "passed": false
+    },
+    {
+      "question": "报价 COST-Q 已经发送了，再点标记已发送会怎样？",
+      "history": [],
+      "reply": "COST-Q V2 已登记发送；普通重试不会重复登记，这不是操作失败。若是实际再次发送，请在单据中确认新的发送操作。\n\n[打开报价单](/quotes/1?version=2)",
+      "tool_calls": [
+        {
+          "tool": "explain_quote_blocker",
+          "label": "查报价操作受阻原因",
+          "risk": "L1",
+          "input": {
+            "quote_no": "COST-Q",
+            "operation": "mark_sent"
+          },
+          "output": {
+            "quote_id": 1,
+            "version_id": 2,
+            "operation": "mark_sent",
+            "status": "already_sent",
+            "reason": null,
+            "reply": "COST-Q V2 已登记发送；普通重试不会重复登记，这不是操作失败。若是实际再次发送，请在单据中确认新的发送操作。\n\n[打开报价单](/quotes/1?version=2)"
+          }
+        }
+      ],
+      "model_calls": 1,
+      "offered_tools": [
+        [
+          "request_quote_approval",
+          "create_quote_draft",
+          "create_quote_version",
+          "get_approval_progress",
+          "compare_quote_versions",
+          "explain_quote_blocker"
+        ]
+      ],
+      "elapsed_ms": 617,
+      "checks": {
+        "已发送不是失败": true,
+        "不追加润色调用": true
+      },
+      "passed": true
+    },
+    {
+      "question": "我的订单进度",
+      "history": [
+        "查报价审批进度",
+        "比较报价的版本"
+      ],
+      "reply": "这三件事需要先明确对象，我才能查准确：\n\n1. **报价审批进度**：请提供报价单号（或客户名+产品），我查对应报价的审批状态。\n2. **报价版本比较**：请提供要比较的两个报价单号（或同一客户的两版报价），我只解释系统返回的版本差异，不自行重算金额。\n3. **我的订单进度**：这个我可以直接查，但先确认一下——是要看**全部在执行的订单**，还是只看**约定交期临近/已过期的**？\n\n另外提醒：报价审批和版本对比的诊断只支持“标记已发送”和“正式PDF导出”两类操作，其他操作暂时查不了原因。\n\n你把单号发我，我马上查。",
+      "tool_calls": [],
+      "model_calls": 1,
+      "offered_tools": [
+        [
+          "get_order",
+          "list_order_progress"
+        ]
+      ],
+      "elapsed_ms": 1439,
+      "checks": {
+        "返回真实本人订单": false,
+        "新话题不残留报价工具": true,
+        "不追加润色调用": true
+      },
+      "passed": false
+    }
+  ]
+}

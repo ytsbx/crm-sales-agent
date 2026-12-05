@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, Input, Popconfirm, Table, Toast } from '@douyinfe/semi-ui'
+import { Button, Input, Modal, Popconfirm, Table, Toast } from '@douyinfe/semi-ui'
+import { useSearchParams } from 'react-router-dom'
 
 import PageHeader from '../../shared/components/PageHeader'
 import SectionCard from '../../shared/components/SectionCard'
@@ -19,6 +20,9 @@ import { usePermissions } from '../../shared/hooks/permissions'
 import { useAuthStore } from '../../shared/store/auth'
 
 export default function LibraryPage() {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const materialParam = searchParams.get('material')
+  const materialId = materialParam && /^\d+$/.test(materialParam) && Number.isSafeInteger(Number(materialParam)) && Number(materialParam) > 0 ? Number(materialParam) : null
   const queryClient = useQueryClient()
   const { can, isAdmin } = usePermissions()
   const userId = useAuthStore((state) => state.user?.id)
@@ -33,6 +37,7 @@ export default function LibraryPage() {
     queryKey: ['library-materials'],
     queryFn: listLibraryMaterials,
   })
+  const linkedMaterial = materialsQuery.data?.find((row) => row.id === materialId)
 
   const saveMutation = useMutation({
     mutationFn: async () => {
@@ -75,6 +80,20 @@ export default function LibraryPage() {
         title="资料库"
         subtitle="培训资料集中存放；上传后全公司有资料查看权限的同事都能下载。删除的资料会进回收站，可恢复。"
       />
+      <Modal title={linkedMaterial?.title ?? '查看资料'} visible={materialParam !== null}
+        onCancel={() => setSearchParams((current) => { const next = new URLSearchParams(current); next.delete('material'); return next }, { replace: true })}
+        footer={null} width={560}>
+        {materialId === null ? <p>资料链接无效，请重新打开。</p>
+          : materialsQuery.isPending ? <p>正在读取资料…</p>
+          : materialsQuery.isError ? <p>读取资料失败。<Button onClick={() => void materialsQuery.refetch()}>重试</Button></p>
+          : !linkedMaterial ? <p>资料已删除或当前账号无权查看。</p>
+          : <div style={{ display: 'grid', gap: 12 }}>
+            <p>版本：{linkedMaterial.version} · 上传人：{linkedMaterial.uploader_name ?? '未记录'}</p>
+            <p>{linkedMaterial.file?.file_name ?? '未关联文件'}</p>
+            {linkedMaterial.file && <Button theme="solid" type="primary"
+              onClick={() => void showDownloadResult(downloadFile(linkedMaterial.file!.file_id, linkedMaterial.file!.file_name))}>下载文件</Button>}
+          </div>}
+      </Modal>
 
       <SectionCard className="auto-height">
         <div style={{ display: 'grid', gap: 14 }}>

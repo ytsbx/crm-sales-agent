@@ -54,6 +54,10 @@ export function updateDictionary(id: number, payload: Partial<Pick<DictionaryIte
   return api.patch<DictionaryItemRow>(`/dictionaries/${id}`, payload)
 }
 
+export function deleteDictionary(id: number) {
+  return api.delete<null>(`/dictionaries/${id}`)
+}
+
 export interface PublicPoolRuleRow {
   id: number
   level: string

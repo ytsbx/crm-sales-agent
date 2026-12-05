@@ -2,10 +2,13 @@
 import importlib.util
 import io
 import json
+import shutil
 from pathlib import Path
 import tarfile
 import tempfile
 import subprocess
+import sys
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -76,7 +79,12 @@ class ReleaseTests(unittest.TestCase):
         write(self.host.app, 'web-dist/index.html', '<html>old</html>')
         write(self.host.app, 'web-dist/assets/old-hash.js', 'old asset')
         write(self.host.app, 'DEPLOYED_COMMIT', 'a' * 40 + '\n')
-        write(self.host.app, 'WEB_DEPLOYED_COMMIT', 'c' * 40 + '\n')
+        write(self.host.app, 'WEB_DEPLOYED_COMMIT', 'a' * 40 + '\n')
+        record_files = {'backend/app/' + k: v for k, v in r.files(self.host.app / 'backend/app').items()}
+        record_files.update({'web/' + k: v for k, v in r.files(self.host.app / 'web-dist').items()})
+        write(self.host.app, 'RELEASE.json', json.dumps({
+            'commit': 'a' * 40, 'status': 'verified', 'files': record_files,
+        }))
         write(self.package, 'backend/app/main.py', 'version = "new"\n')
         write(self.package, 'backend/requirements.txt', 'fastapi==1\n')
         write(self.package, 'backend/alembic.ini', '[alembic]\n')
@@ -93,6 +101,61 @@ class ReleaseTests(unittest.TestCase):
 
     def save_manifest(self):
         write(self.package, 'manifest.json', json.dumps(self.manifest))
+
+    def test_build_rejects_target_without_baseline_before_install_or_tests(self):
+        args = SimpleNamespace(output=str(self.root / 'bundle.tar.gz'), ref='old', baseline='new')
+        with patch.object(r, 'run', return_value=str(self.root)), \
+             patch.object(r, 'snapshot', side_effect=['b' * 40, 'a' * 40]), \
+             patch.object(r.subprocess, 'run', return_value=SimpleNamespace(returncode=1)) as command, \
+             patch.object(r, 'check_critical_regressions') as regressions:
+            with self.assertRaisesRegex(ValueError, 'does not include the baseline'):
+                r.build(args)
+        self.assertEqual(command.call_count, 1)
+        self.assertIn('merge-base', command.call_args.args[0])
+        regressions.assert_not_called()
+        self.assertFalse(Path(args.output).exists())
+
+    def test_failed_critical_regressions_prevent_frontend_build_and_package(self):
+        args = SimpleNamespace(output=str(self.root / 'bundle.tar.gz'), ref='new', baseline='old',
+                               test_python=sys.executable, allow_migration_change=False)
+        def snapshot(repo, ref, target):
+            shutil.copytree(self.host.app, target)
+            return ('b' if ref == 'new' else 'a') * 40
+        with patch.object(r, 'run', return_value=str(self.root)), \
+             patch.object(r, 'snapshot', side_effect=snapshot), \
+             patch.object(r.subprocess, 'run', return_value=SimpleNamespace(returncode=0)) as command, \
+             patch.object(r, 'check_critical_regressions', side_effect=subprocess.CalledProcessError(1, 'pytest')):
+            with self.assertRaises(subprocess.CalledProcessError):
+                r.build(args)
+        self.assertEqual(command.call_count, 1)  # ancestry only; no pnpm/build
+        self.assertFalse(Path(args.output).exists())
+
+    def test_build_excludes_cache_created_by_regressions(self):
+        args = SimpleNamespace(output=str(self.root / 'bundle.tar.gz'), ref='new', baseline='old',
+                               test_python=sys.executable, allow_migration_change=False, allow_downloads=False)
+        def snapshot(repo, ref, target):
+            shutil.copytree(self.host.app, target)
+            write(target, 'frontend/dist/index.html', '<html>built</html>')
+            return ('b' if ref == 'new' else 'a') * 40
+        def tests(source, python):
+            write(source, 'backend/app/__pycache__/main.cpython-312.pyc', 'cache')
+        with patch.object(r, 'run', return_value=str(self.root)), \
+             patch.object(r, 'snapshot', side_effect=snapshot), \
+             patch.object(r.subprocess, 'run', return_value=SimpleNamespace(returncode=0)), \
+             patch.object(r, 'check_critical_regressions', side_effect=tests):
+            r.build(args)
+        extracted = self.root / 'built-package'
+        extracted.mkdir()
+        r.unpack(Path(args.output), extracted)
+        r.verify_package(extracted)
+        self.assertFalse(list(extracted.rglob('*.pyc')))
+        self.assertFalse(list(extracted.rglob('__pycache__')))
+
+    def test_regression_catalog_cannot_be_empty_or_point_outside_tests(self):
+        for selectors in ([], ['../production.py'], ['tests/../../production.py']):
+            write(self.root, 'ops/deploy/critical_regressions.json', json.dumps([{'tests': selectors}]))
+            with self.assertRaisesRegex(ValueError, 'Invalid/empty critical'):
+                r.check_critical_regressions(self.root, sys.executable)
 
     def apply(self):
         manifest = r.verify_package(self.package)
@@ -111,7 +174,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertTrue((self.host.app / 'web-dist/assets/old-hash.js').is_file())
         self.assertEqual(self.host.events.count('start'), 1)
 
-    def test_health_failure_restores_code_web_and_mixed_old_records(self):
+    def test_health_failure_restores_code_web_and_old_records(self):
         before = r.files(self.host.app)
         self.host.health_failures = 1
         with self.assertRaisesRegex(RuntimeError, 'rollback verified'):
@@ -131,7 +194,7 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'ROLLBACK FAILED'):
             self.apply()
         self.assertTrue(list((self.host.root / 'backup').glob('unified-*/backend-app/main.py')))
-        self.assertFalse((self.host.app / 'RELEASE.json').exists())
+        self.assertEqual(json.loads((self.host.app / 'RELEASE.json').read_text())['commit'], 'a' * 40)
 
     def test_tampered_or_missing_payload_refused_before_service_stop(self):
         for mode in ('tampered', 'missing'):
@@ -150,6 +213,79 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'differs from baseline'):
             self.apply()
         self.assertNotIn('stop', self.host.events)
+
+    def test_unknown_frontend_hotfix_or_missing_lazy_asset_refused(self):
+        for name in ('web-dist/index.html', 'web-dist/assets/old-hash.js'):
+            with self.subTest(name=name):
+                p = self.host.app / name
+                before = p.read_bytes()
+                p.write_text('important newer frontend fix')
+                with self.assertRaisesRegex(ValueError, 'Live frontend differs'):
+                    self.apply()
+                self.assertEqual(p.read_text(), 'important newer frontend fix')
+                self.assertNotIn('stop', self.host.events)
+                p.write_bytes(before)
+        (self.host.app / 'web-dist/assets/old-hash.js').unlink()
+        with self.assertRaisesRegex(ValueError, 'Live frontend differs'):
+            self.apply()
+        self.assertNotIn('stop', self.host.events)
+
+    def test_old_package_rejected_even_when_backend_is_unchanged(self):
+        for name in r.RECORDS[:2]:
+            write(self.host.app, name, 'c' * 40 + '\n')
+        with self.assertRaisesRegex(ValueError, 'refusing stale release'):
+            self.apply()
+        self.assertNotIn('stop', self.host.events)
+
+    def test_missing_unverified_or_inconsistent_records_refused(self):
+        original = (self.host.app / 'RELEASE.json').read_text()
+        for mode in ('missing', 'unverified', 'wrong_commit', 'wrong_backend', 'no_frontend'):
+            with self.subTest(mode=mode):
+                record = json.loads(original)
+                if mode == 'missing':
+                    (self.host.app / 'RELEASE.json').unlink()
+                else:
+                    if mode == 'unverified': record['status'] = 'pending'
+                    if mode == 'wrong_commit': record['commit'] = 'c' * 40
+                    if mode == 'wrong_backend': record['files']['backend/app/main.py'] = '0' * 64
+                    if mode == 'no_frontend': record['files'].pop('web/index.html')
+                    write(self.host.app, 'RELEASE.json', json.dumps(record))
+                with self.assertRaises(ValueError):
+                    self.apply()
+                self.assertNotIn('stop', self.host.events)
+                write(self.host.app, 'RELEASE.json', original)
+
+    def test_mixed_version_records_refused(self):
+        write(self.host.app, 'WEB_DEPLOYED_COMMIT', 'c' * 40 + '\n')
+        with self.assertRaisesRegex(ValueError, 'Live version differs'):
+            self.apply()
+        self.assertNotIn('stop', self.host.events)
+
+    def test_frontend_change_after_preflight_refused_before_stop(self):
+        r.preflight(self.package, self.manifest, self.host)
+        write(self.host.app, 'web-dist/index.html', 'new frontend after preflight')
+        with self.assertRaisesRegex(ValueError, 'Live frontend differs'):
+            r.install(self.package, self.manifest, self.host)
+        self.assertEqual((self.host.app / 'web-dist/index.html').read_text(), 'new frontend after preflight')
+        self.assertNotIn('stop', self.host.events)
+
+    def test_frontend_change_during_staging_refused_before_stop(self):
+        copytree = r.shutil.copytree
+        def stage_and_change(src, dst, *args, **kwargs):
+            result = copytree(src, dst, *args, **kwargs)
+            if Path(dst).name == 'new-app':
+                write(self.host.app, 'web-dist/index.html', 'new frontend during staging')
+            return result
+        with patch.object(r.shutil, 'copytree', side_effect=stage_and_change):
+            with self.assertRaisesRegex(ValueError, 'Live frontend differs'):
+                self.apply()
+        self.assertNotIn('stop', self.host.events)
+        self.assertEqual((self.host.app / 'web-dist/index.html').read_text(), 'new frontend during staging')
+
+    def test_old_unreferenced_assets_can_be_retained(self):
+        write(self.host.app, 'web-dist/assets/ancient-hash.js', 'old tab compatibility')
+        self.apply()
+        self.assertEqual((self.host.app / 'web-dist/assets/ancient-hash.js').read_text(), 'old tab compatibility')
 
     def test_requirements_or_migration_changes_refused(self):
         for name in ('backend/requirements.txt', 'backend/alembic/versions/a.py'):
@@ -240,13 +376,14 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'entry resource differs'):
                 host.public(web)
 
-    def test_missing_record_preserved_after_rollback(self):
+    def test_missing_record_refused_before_stop(self):
         (self.host.app / 'WEB_DEPLOYED_COMMIT').unlink()
         before = r.files(self.host.app)
         self.host.public_failures = 1
-        with self.assertRaisesRegex(RuntimeError, 'rollback verified'):
+        with self.assertRaisesRegex(ValueError, 'Missing/unsafe verified baseline record'):
             self.apply()
         self.assertEqual(r.files(self.host.app), before)
+        self.assertNotIn('stop', self.host.events)
 
     def test_partial_version_write_failure_restores_original_records(self):
         before = r.files(self.host.app)

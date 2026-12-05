@@ -30,6 +30,8 @@ HOLD_SHORT_COMPANY_MATCH = '只有公司简称且存在同名记录，需人工�
 HOLD_SAME_NAME_PERSONAL = '已有同名个人客户，需确认是否同一人'
 HOLD_SAME_NAME_MULTIPLE = '存在多条同名客户，需人工确认'
 HOLD_SAME_NAME_UNAVAILABLE = '存在同名但不可用的客户，需人工确认'
+# 2026-12-04 主人口径：导入时就提示，不能先建进来再让人到列表里猜。
+HOLD_DUP_REMARK = '同一跟进人给多个客户写了相同备注，需先补区分'
 
 def _name(value) -> str:
     return str(value or '').strip()
@@ -121,6 +123,35 @@ def _plan(snapshot, policy, dedup: dict | None = None):
                 company_labels[key] = (label, normalize_name_text(label), brand_prefix(label), [])
             company_labels[key][3].append(contact)
 
+    # 本批重名先扣住（2026-12-04）：企微昵称本来就可能是「。」「T」，
+    # 同一个人在企微里给几个客户写同一个备注也很常见。直接建档后客户中心
+    # 就是几行一模一样的名字，事后只能靠「重名」标签补救；不如导入前就让
+    # 加人的业务员把备注补成能区分的（公司/地区/职位），再重新同步导入。
+    #
+    # 判定按「每个跟进人自己看到的标题」算：他给客户填了备注就用备注，
+    # 没填才用昵称。两个不同业务员各自有个「张总」不算重名——他们互相
+    # 看不到对方的列表，扣住只会白拦。
+    remark_by_row: dict[tuple[int, str], str] = {}
+    for f in followers:
+        if f.status != 'active':
+            continue
+        text = _name(getattr(f, 'remark', ''))
+        if text:
+            remark_by_row[(f.external_contact_id, f.wecom_userid)] = text
+    # 只查个人客户，且只在「备注名」上查：
+    # - 企业客户的标题是公司名，同名会并进同一个分组，不是「几个客户重名」；
+    # - 昵称同名（两个「张三」）不等于同一个人，原规则就是各建各的，
+    #   这里不能借机改成扣单，否则常见姓名会把整批导入卡死。
+    display_hits: dict[tuple[str, str], list] = defaultdict(list)
+    for r in rows:
+        full, short = company_names(r)
+        if full or short:
+            continue
+        for uid in follows[r.id]:
+            text = remark_by_row.get((r.id, uid))
+            if text:
+                display_hits[(uid, _key(text))].append(r)
+
     groups = {}
     held = []
     # 同公司多联系人一起判定归属；名单上要能告诉用户「这条自己是单人跟进，
@@ -153,6 +184,21 @@ def _plan(snapshot, policy, dedup: dict | None = None):
                 reason = HOLD_SAME_NAME_MULTIPLE
             else:
                 reason = HOLD_SAME_NAME_UNAVAILABLE
+        if not reason and kind == '个人':
+            for uid in follows[r.id]:
+                text = remark_by_row.get((r.id, uid))
+                if not text:
+                    continue
+                peers = display_hits[(uid, _key(text))]
+                if len(peers) <= 1:
+                    continue
+                reason = HOLD_DUP_REMARK
+                peer_map[r.id] = [
+                    f'同名备注（{text}）：{_name(peer.name) or "未命名"}'
+                    for peer in peers
+                    if peer.id != r.id
+                ][:5]
+                break
         if not reason and not full and short:
             # 不只提示“同简称”的人：像“臣烨泰”和“臣烨泰科技”这种相似写法，
             # 也要出现在相关项里，否则人工处理时看不出可能是同一家。

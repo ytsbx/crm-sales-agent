@@ -168,6 +168,8 @@ class LogisticsRate(Base, IdMixin):
     destination_region: Mapped[str | None] = mapped_column(String(64), nullable=True)
     origin_region: Mapped[str | None] = mapped_column(String(64), nullable=True)
     shipping_method: Mapped[str] = mapped_column(String(32), default="陆运")
+    weight_rule: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    volumetric_divisor: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
     unit_price_per_kg: Mapped[Decimal] = mapped_column(Numeric(10, 4), default=1)
     # 按体积计费时的单价（元/立方米）；为空表示这家不按体积计费
     unit_price_per_volume: Mapped[Decimal | None] = mapped_column(Numeric(10, 4), nullable=True)

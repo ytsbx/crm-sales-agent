@@ -64,14 +64,14 @@ function ResponseDetail({ row, result, onClose }: { row: ResponseRow; result: Su
   )
 }
 
-export default function SurveyResultsPanel({ userId }: { userId: number }) {
+export default function SurveyResultsPanel({ userId, personal = false }: { userId: number; personal?: boolean }) {
   const [month, setMonth] = useState(currentMonth)
   const [salesperson, setSalesperson] = useState<number>()
   const [page, setPage] = useState(1)
   const [selected, setSelected] = useState<string>()
   const query = useQuery({
-    queryKey: ['satisfaction-results', userId, month, salesperson, page],
-    queryFn: () => getSurveyResults(month, page, salesperson),
+    queryKey: ['satisfaction-results', userId, personal ? 'self' : 'all', month, personal ? undefined : salesperson, page],
+    queryFn: () => getSurveyResults(month, page, personal ? undefined : salesperson),
   })
   const result = query.data
   const detail = result?.items.find((row) => row.id === selected)
@@ -79,6 +79,7 @@ export default function SurveyResultsPanel({ userId }: { userId: number }) {
 
   return (
     <section className="analytics-view satisfaction-results" aria-label="客户满意度">
+      {personal && <p className="analytics-scope-note">仅显示通过你的专属链接提交的客户评价。</p>}
       <div className="toolbar">
         <label>统计月份 <input type="month" value={month} onChange={(event) => {
           if (!event.target.value) return
@@ -93,13 +94,13 @@ export default function SurveyResultsPanel({ userId }: { userId: number }) {
       {query.isError && <p role="alert">{query.error.message}</p>}
       {result && (result.summary.length ? <>
         <section className="satisfaction-results-section">
-          <div className="satisfaction-results-heading"><h2>业务员汇总</h2></div>
+          <div className="satisfaction-results-heading"><h2>{personal ? '我的评价汇总' : '业务员汇总'}</h2></div>
           <div className="satisfaction-table">
             <table>
               <thead><tr><th>业务员</th><th>评价份数</th><th>平均分</th><th>80 分达标率</th><th>低于 70 分</th></tr></thead>
               <tbody>{result.summary.map((row) => <tr key={row.salesperson_id} className={salesperson === row.salesperson_id ? 'satisfaction-row-selected' : undefined}>
-                <th scope="row"><Button theme="borderless" aria-pressed={salesperson === row.salesperson_id}
-                  onClick={() => { setSalesperson(row.salesperson_id); setPage(1) }}>{row.name}</Button></th>
+                <th scope="row">{personal ? row.name : <Button theme="borderless" aria-pressed={salesperson === row.salesperson_id}
+                  onClick={() => { setSalesperson(row.salesperson_id); setPage(1) }}>{row.name}</Button>}</th>
                 <td>{row.count}</td><td><strong>{row.average.toFixed(1)}</strong></td>
                 <td>{(row.passing / row.count * 100).toFixed(1)}%</td><td>{row.needs_followup}</td>
               </tr>)}</tbody>
@@ -108,9 +109,9 @@ export default function SurveyResultsPanel({ userId }: { userId: number }) {
         </section>
         <section className="satisfaction-results-section">
           <div className="satisfaction-results-heading">
-            <h2>{selectedName ? `${selectedName}的客户评价` : '客户评价明细'}</h2>
+            <h2>{personal ? '我的客户评价' : selectedName ? `${selectedName}的客户评价` : '客户评价明细'}</h2>
             <span>{result.total} 份</span>
-            {salesperson !== undefined && <Button theme="borderless" onClick={() => { setSalesperson(undefined); setPage(1) }}>查看全部</Button>}
+            {!personal && salesperson !== undefined && <Button theme="borderless" onClick={() => { setSalesperson(undefined); setPage(1) }}>查看全部</Button>}
           </div>
           <div className="satisfaction-table">
             <table>

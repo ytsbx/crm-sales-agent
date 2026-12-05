@@ -52,9 +52,6 @@ export interface Product {
   source_image_url?: string | null
   id: number
   name: string
-  product_line?: string | null
-  category?: string | null
-  brand?: string | null
   description?: string | null
   knowledge?: string | null
   status: string
@@ -64,6 +61,15 @@ export interface Product {
 }
 
 export interface Sku {
+  bulk_length?: number | null
+  bulk_width?: number | null
+  bulk_height?: number | null
+  bulk_gross_weight?: number | null
+  express_length?: number | null
+  express_width?: number | null
+  express_height?: number | null
+  express_gross_weight?: number | null
+
   jst_bundle_code?: string | null
   jst_id?: string | null
   source_image_url?: string | null

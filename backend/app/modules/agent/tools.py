@@ -7,8 +7,9 @@
 """
 
 import math
+import re
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Awaitable, Callable
 
@@ -17,9 +18,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import write_audit
 from app.core.data_scope import ensure_in_scope, scoped_owner_ids
-from app.core.deps import CurrentUser
+from app.core.deps import CurrentUser, ensure_permission
 from app.core.draft_visibility import draft_scope, private_draft
 from app.core.errors import AppError, ErrorCode
+from app.core.timebase import to_business
 from app.modules.customer.model import Contact, Customer
 from app.modules.followup.model import FollowUp
 from app.modules.opportunity.model import Opportunity, OpportunityItem, OpportunityStage
@@ -37,6 +39,7 @@ class ToolContext:
     user: CurrentUser
     agent_session_id: int
     action_id: int | None = None
+    request_text: str = ""
 
 
 @dataclass
@@ -55,6 +58,8 @@ class ToolSpec:
     #: 权限回答"这个模块的入口能不能进"。只有 `agent:use` 的人此前能通过
     #: Agent 读到财务汇总与成本价——因为工具层此前只做了范围过滤（§8.3）。
     permissions: tuple[str, ...] = ()
+    any_permissions: tuple[str, ...] = ()
+    admin_only: bool = False
 
 
 TOOLS: dict[str, ToolSpec] = {}
@@ -86,6 +91,14 @@ TOOL_LABELS: dict[str, str] = {
     "create_quote_draft": "生成报价草稿",
     "create_quote_version": "新建报价版本",
     "get_order": "看订单",
+    "get_approval_progress": "查审批进度",
+    "compare_quote_versions": "比较报价版本",
+    "explain_quote_blocker": "查报价操作受阻原因",
+    "list_order_progress": "查订单进度",
+    "get_sample_progress": "查打样进度",
+    "find_library_materials": "找资料",
+    "find_sales_cases": "找销售案例",
+    "get_satisfaction_summary": "查客户评价",
 }
 
 
@@ -101,6 +114,8 @@ def tool(
     risk: str,
     business_type: str | None = None,
     permissions: tuple[str, ...] = (),
+    any_permissions: tuple[str, ...] = (),
+    admin_only: bool = False,
 ):
     def decorator(handler):
         TOOLS[name] = ToolSpec(
@@ -112,6 +127,8 @@ def tool(
             handler=handler,
             business_type=business_type,
             permissions=permissions,
+            any_permissions=any_permissions,
+            admin_only=admin_only,
         )
         return handler
 
@@ -122,6 +139,10 @@ def missing_permissions(spec: ToolSpec, user: CurrentUser) -> list[str]:
     """当前用户缺哪些权限码（管理员与 `require_permission` 同一口径：默认放行）。"""
     if "admin" in user.roles:
         return []
+    if spec.admin_only:
+        return ["管理员角色"]
+    if spec.any_permissions and not any(user.has(code) for code in spec.any_permissions):
+        return [" 或 ".join(spec.any_permissions)]
     return [code for code in spec.permissions if not user.has(code)]
 
 
@@ -143,7 +164,67 @@ def ensure_tool_permission(spec: ToolSpec, user: CurrentUser) -> None:
         )
 
 
-def openai_tools(user: CurrentUser | None = None) -> list[dict]:
+BUSINESS_QUERY_TOOLS = {"get_approval_progress", "compare_quote_versions", "explain_quote_blocker",
+                       "list_order_progress", "get_sample_progress", "find_library_materials",
+                       "find_sales_cases", "get_satisfaction_summary"}
+
+
+def unsupported_quote_diagnostic_reply(text: str) -> str | None:
+    """能力边界在程序中执行，不能用其他动作的检查结果替代。"""
+    copy_subject = r"(?:提示文案|提示文字|提示语|报错文案|失败文案|措辞)"
+    if (re.search(copy_subject + r".{0,8}(?:改|调整|优化|润色|定制|写)", text)
+            or re.search(r"(?:修改|调整|优化|润色|定制|编写).{0,8}" + copy_subject, text)):
+        return None
+    # 仅识别明确报错或“不能执行该操作”，不把“哪些条件不能漏”等规则咨询截断。
+    reported_error = any(word in text for word in ("失败", "报错", "受阻")) or bool(re.search(
+        r"提示.{0,12}(?:未确认|未通过|未填写|不完整|不允许|无权限|没有权限|缺少|失败|错误|异常|过期|锁定)", text))
+    for words, label in ((("转订单", "转为订单"), "转订单"),
+                         (("提交审批", "提交报价", "报批失败"), "提交审批"),
+                         (("发邮件", "发送邮件", "邮件发送"), "邮件投递")):
+        blocked_action = any(re.search(r"(?:不能|无法)\s*(?:再|正常|继续)?\s*" + re.escape(word), text) for word in words)
+        if any(word in text for word in words) and (reported_error or blocked_action):
+            return f"目前还不能只读检查「{label}」受阻的原因。已支持检查「标记已发送」和「导出正式 PDF」，这两项的检查结果不能代替「{label}」的诊断。请提供实际报错提示，或打开对应单据查看。"
+    return None
+
+# 按业务域缩小工具集；无法识别时保留原有能力，避免因关键词未覆盖而漏答。
+TOOL_GROUPS = (
+    (("客户", "联系人"), {"search_customers", "get_customer_overview", "get_contact", "list_my_followup_customers", "create_followup"}),
+    (("商机",), {"list_opportunities", "get_opportunity_detail", "update_opportunity_next_action"}),
+    (("任务", "待办", "提醒"), {"list_my_tasks", "create_task"}),
+    (("跟进",), {"list_my_followup_customers", "get_customer_overview", "create_followup", "create_task"}),
+    (("线索",), {"search_leads", "create_followup"}),
+    (("产品", "商品", "sku", "核价", "价格", "成本"), {"list_sku_options", "get_product", "search_skus", "calculate_price"}),
+    (("物流", "运费"), {"calculate_logistics", "list_sku_options", "search_skus"}),
+    (("订单", "发货", "交期"), {"get_order"}),
+    (("订单", "发货", "交期"), {"list_order_progress"}),
+    (("打样", "样品", "寄样"), {"get_sample_progress"}),
+    (("资料", "文档", "培训", "文件"), {"find_library_materials"}),
+    (("案例", "经验"), {"find_sales_cases"}),
+    (("满意度", "评价", "低分", "评分"), {"get_satisfaction_summary"}),
+    (("回款", "应收", "欠款", "尾款", "逾期", "付款"), {"get_receivables_summary", "get_order"}),
+    (("报价", "审批", "报批", "版本", "导出", "pdf"), {
+        "get_approval_progress", "compare_quote_versions", "explain_quote_blocker",
+        "create_quote_draft", "create_quote_version", "request_quote_approval",
+        "list_sku_options", "calculate_price", "calculate_logistics",
+    }),
+)
+
+
+def openai_tools(user: CurrentUser | None = None, *, query: str | None = None,
+                 previous_queries: tuple[str, ...] = ()) -> list[dict]:
+    selected: set[str] = set()
+    if query is not None:
+        # 明确的新话题只用本轮；省略对象的追问只继承最近一个可识别话题。
+        for candidate in (query, *previous_queries):
+            normalized = candidate.lower()
+            for hints, names in TOOL_GROUPS:
+                if any(hint in normalized for hint in hints):
+                    selected.update(names)
+            if selected:
+                break
+        if selected:
+            # 查找业务对象是后续工具的前置步骤；不让模型猜客户、商机或线索编号。
+            selected.update({"search_customers", "get_customer_overview", "list_opportunities", "get_opportunity_detail", "search_leads"})
     return [
         {
             "type": "function",
@@ -155,6 +236,7 @@ def openai_tools(user: CurrentUser | None = None) -> list[dict]:
         }
         for spec in TOOLS.values()
         if user is None or not missing_permissions(spec, user)
+        if not selected or spec.name in selected
     ]
 
 
@@ -279,8 +361,9 @@ async def _ensure_in_scope(
 
 @tool(
     "search_customers",
-    "搜索客户。问我负责、我名下或我跟进的客户时，必须传 mine=true。"
-    "total 是符合条件的总数，count 只是本次返回条数，最多 10 条。",
+    "查客户名单、姓名或客户总数。问我负责、我名下或我跟进的所有客户时，必须用本工具并传mine=true。"
+    "不按冷落或待跟进规则筛选；不要用待跟进短名单代替完整客户名单。"
+    "total是当前权限和名称条件下的匹配总数，count只是本次返回条数，最多10条。",
     {
         "type": "object",
         "properties": {
@@ -307,8 +390,12 @@ async def search_customers(ctx: ToolContext, keyword: str = "", mine: bool = Fal
         stmt.add_columns(func.count().over()).limit(10)
     )).all()
     total = result[0][1] if result else 0
+    scope = "我跟进的客户" if mine else "当前可见的客户"
+    scope_note = f"{scope}{'中符合名称条件的' if keyword else '名单'}共 {total} 家，本次展示 {len(result)} 家；未按待跟进规则筛选。"
     return {
-        "scope": "我跟进的客户" if mine else "当前可见的客户",
+        "scope": scope,
+        "query_kind": "customer_directory",
+        "scope_notes": [scope_note],
         "count": len(result),
         "total": total,
         "has_more": total > len(result),
@@ -328,7 +415,9 @@ async def search_customers(ctx: ToolContext, keyword: str = "", mine: bool = Fal
 
 @tool(
     "list_my_followup_customers",
-    "一次查当前用户负责的待跟进客户，按工作台规则，返回总数与首批客户。用于问我有哪些客户需要尽快跟进或太久没跟进。",
+    "仅查按工作台冷落规则筛出的本人待跟进客户，不是本人全部客户名单。"
+    "只用于哪些客户需要尽快跟进、太久没跟进或冷落名单；问我名下都有谁或总共有多少客户必须用search_customers(mine=true)。"
+    "total只指符合工作台规则的待跟进数量，不是本人客户总数。",
     {"type": "object", "properties": {}},
     "L1",
     permissions=("customer:view",),
@@ -337,9 +426,16 @@ async def list_my_followup_customers(ctx: ToolContext) -> dict:
     from app.modules.analytics.service import stale_customers
 
     data = await stale_customers(ctx.session, ctx.user, page_size=10, mine=True)
+    scope_note = f"按工作台的 {data['days']} 天冷落规则，本人待跟进客户共 {data['total']} 家，本次展示 {len(data['items'])} 家；这不是本人全部客户名单。"
     return {
+        "query_kind": "stale_customers",
+        "scope": "按工作台冷落规则筛选的本人待跟进客户",
+        "scope_notes": [scope_note],
+        "criteria": "仅本人有效跟进的私海客户，且仍有在途业务；同时检查最近手工跟进与业务进展，无活动记录时参考建档时间。沿用工作台规则。",
         "days": data["days"],
         "total": data["total"],
+        "count": len(data["items"]),
+        "has_more": data["total"] > len(data["items"]),
         "customers": [
             {"name": item["name"], "days_since": item["days_since"]}
             for item in data["items"]
@@ -569,18 +665,23 @@ async def get_customer_overview(ctx: ToolContext, customer_id: int) -> dict:
 
 @tool(
     "list_opportunities",
-    "列出商机，可按状态过滤（open 进行中 / win 已成交 / loss 已失单）。",
+    "分页查询商机，可按状态和名称关键词筛选。total是当前权限和筛选条件下的准确总数，count仅本页条数；默认第1页，每页5条，继续查询须递增page，不能将本页当全部。",
     {
         "type": "object",
         "properties": {
             "status": {"type": "string", "enum": ["open", "win", "loss"]},
             "keyword": {"type": "string"},
+            "page": {"type": "integer", "minimum": 1, "description": "页码，从1开始；翻页时保留原状态与关键词"},
         },
     },
     "L1",
     permissions=('opportunity:view',),
 )
-async def list_opportunities(ctx: ToolContext, status: str = "open", keyword: str = "") -> dict:
+async def list_opportunities(ctx: ToolContext, status: str = "open", keyword: str = "", page: int = 1) -> dict:
+    _query_page(page)
+    if status not in ("open", "win", "loss"):
+        raise AppError(ErrorCode.PARAM_ERROR, "商机状态不正确", 422)
+    page_size = 5
     stmt = (
         select(Opportunity, OpportunityStage.name, Customer.name)
         .join(OpportunityStage, OpportunityStage.id == Opportunity.stage_id)
@@ -589,10 +690,21 @@ async def list_opportunities(ctx: ToolContext, status: str = "open", keyword: st
     )
     if keyword:
         stmt = stmt.where(Opportunity.title.ilike(f"%{keyword}%"))
-    stmt = await _scope(stmt.order_by(Opportunity.id.desc()).limit(15), ctx, Opportunity.owner_id)
-    rows = (await ctx.session.execute(stmt)).all()
+    stmt = await _scope(stmt, ctx, Opportunity.owner_id)
+    total = int(await ctx.session.scalar(select(func.count()).select_from(stmt.subquery())) or 0)
+    rows = (await ctx.session.execute(stmt.order_by(Opportunity.id.desc()).offset((page - 1) * page_size).limit(page_size))).all()
+    has_more = page * page_size < total
+    status_label = {"open": "进行中", "win": "已成交", "loss": "已失单"}[status]
+    scope_notes = [f"当前权限和筛选条件下，{status_label}商机共 {total} 个，第{page}页展示 {len(rows)} 个；本页条数不是总数。"]
+    if has_more:
+        scope_notes.append(f"还有后续商机，可继续查第{page + 1}页。")
     return {
+        "total": total,
         "count": len(rows),
+        "page": page,
+        "page_size": page_size,
+        "has_more": has_more,
+        "scope_notes": scope_notes,
         "opportunities": [
             {
                 "id": opp.id,
@@ -1505,9 +1617,6 @@ async def get_product(ctx: ToolContext, product_id: int) -> dict:
     return {
         "id": product.id,
         "name": product.name,
-        "product_line": product.product_line,
-        "category": product.category,
-        "brand": product.brand,
         "description": product.description,
         "skus": [
             {
@@ -1814,3 +1923,422 @@ async def create_quote_version(ctx: ToolContext, quote_id: int) -> dict:
         "total_amount": _money(version.total_amount),
         "message": f"已新建 V{version.version_no}，明细复制自上一版",
     }
+
+
+async def _query_quote(ctx: ToolContext, quote_id: int | None, quote_no: str | None) -> Quote:
+    from app.modules.quote import service
+
+    ensure_permission(ctx.user, "quote:view")
+    if (quote_id is None) == (quote_no is None):
+        raise AppError(ErrorCode.PARAM_ERROR, "请提供报价编号或报价单号中的一项", 422)
+    if quote_no is not None:
+        stmt = select(Quote.id).where(Quote.quote_no == quote_no.strip(), Quote.deleted_at.is_(None))
+        owners = await scoped_owner_ids(ctx.session, ctx.user)
+        stmt = stmt.where(draft_scope(Quote, ctx.user.id, Quote.owner_id.in_(owners) if owners is not None else None))
+        quote_id = (await ctx.session.execute(stmt)).scalar_one_or_none()
+        if quote_id is None:
+            raise AppError(ErrorCode.NOT_FOUND, "没有找到可查看的报价单，请核对完整单号", 404)
+    return await service.get_visible_quote(ctx.session, ctx.user, quote_id)
+
+
+def _comparison_display(value, field: str) -> str:
+    """只格式化展示；单价保留有效小数、至少两位，快照与计算值不变。"""
+    if value is None:
+        return "无"
+    if field in ("quoted_price", "added", "removed", "quantity"):
+        whole, _, fraction = format(Decimal(str(value)), ",f").partition(".")
+        fraction = fraction.rstrip("0")
+        if field != "quantity":
+            fraction = fraction.ljust(2, "0")
+        return whole + ("." + fraction if fraction else "")
+    if field in ("total_amount", "charge_amount", "discount_amount", "logistics_amount", "other_charge_amount"):
+        return format(_money(value), ",.2f")
+    return str(value)
+
+
+def _business_link(title: str, path: str) -> str:
+    label = re.sub(r"([\\\[\]])", r"\\\1", " ".join(title.split()))
+    return f"[{label}]({path})"
+
+
+@tool(
+    "get_approval_progress",
+    "只读查询审批进度。提供审批编号查详情；或提供报价编号/完整单号查当前版本审批。查清单必须明确pending_for_me：待我处理为true，本人提交为false；方向不明确先问用户，不能默认选一方。不能推测未记录的具体处理人或审批耗时原因。",
+    {"type": "object", "properties": {
+        "approval_id": {"type": "integer"}, "quote_id": {"type": "integer"},
+        "quote_no": {"type": "string"},
+        "status": {"type": "string", "enum": ["pending", "approved", "rejected", "withdrawn", "all"]},
+        "pending_for_me": {"type": "boolean", "description": "查待我处理的审批时为true；否则列本人提交的审批"},
+        "page": {"type": "integer"},
+    }},
+    "L1",
+    any_permissions=("quote:view", "sample:view", "sample:manage"),
+)
+async def get_approval_progress(ctx: ToolContext, approval_id: int | None = None,
+                                quote_id: int | None = None, quote_no: str | None = None,
+                                status: str = "pending", page: int = 1, pending_for_me: bool | None = None) -> dict:
+    from app.modules.approval import router as approvals
+    from app.modules.approval.model import ApprovalInstance
+    from app.modules.quote import service
+
+    ensure_tool_permission(TOOLS["get_approval_progress"], ctx.user)
+    if approval_id is not None and (quote_id is not None or quote_no is not None):
+        raise AppError(ErrorCode.PARAM_ERROR, "请只选择审批编号或报价单作为查询对象", 422)
+    if page < 1 or status not in ("pending", "approved", "rejected", "withdrawn", "all"):
+        raise AppError(ErrorCode.PARAM_ERROR, "分页或审批状态不正确", 422)
+    if quote_id is not None or quote_no is not None:
+        quote = await _query_quote(ctx, quote_id, quote_no)
+        if not quote.current_version_id:
+            return {"reply": f"报价 {quote.quote_no} 还没有当前版本。\n\n[打开报价单](/quotes/{quote.id})"}
+        version = await service.get_visible_version(ctx.session, ctx.user, quote.current_version_id)
+        instance = await service.latest_approval(ctx.session, version.id)
+        if instance is None:
+            labels = {"not_submitted": "尚未提交审批", "approved": "已通过审批", "rejected": "审批被拒绝", "pending": "审批中"}
+            return {"reply": f"报价 {quote.quote_no} V{version.version_no}：{labels.get(version.approval_status, '状态待确认')}；没有单独的审批流程记录。\n\n[打开报价单](/quotes/{quote.id}?version={version.id})"}
+        approval_id = instance.id
+    if approval_id is None:
+        if pending_for_me is None:
+            return {"needs_clarification": True, "reply": "你要查「待我处理」还是「本人提交」的审批？"}
+        if pending_for_me and status != "pending":
+            raise AppError(ErrorCode.PARAM_ERROR, "待我处理仅支持待审批状态", 422)
+        data = (await approvals.list_approvals(
+            status=None if status == "all" else status, mine=not pending_for_me, pending_for_me=pending_for_me,
+            page=page, page_size=5, user=ctx.user, session=ctx.session, business_type=None,
+        ))["data"]
+        rows = data["items"]
+        scope_notes = [f"{'待我处理' if pending_for_me else '本人提交'}的审批共 {data['total']} 条，第{page}页展示 {len(rows)} 条。"]
+        lines = list(scope_notes)
+        for row in rows:
+            label = row.get("quote_no") or row.get("sample_no") or f"审批 {row['id']}"
+            lines.append(f"- {label}：{row['status_label']}（审批编号 {row['id']}）")
+        if page * 5 < data["total"]:
+            lines.append("还有后续记录，可继续查下一页。")
+        lines.append("\n[打开审批中心](/approvals)")
+        return {"total": data["total"], "page": page, "scope_notes": scope_notes, "reply": "\n".join(lines)}
+    instance = await ctx.session.get(ApprovalInstance, approval_id)
+    if instance is None:
+        raise AppError(ErrorCode.NOT_FOUND, "审批单不存在", 404)
+    if "admin" not in ctx.user.roles:
+        allowed = (ctx.user.has("quote:view") if instance.business_type == "quote_version"
+                   else ctx.user.has("sample:view") or ctx.user.has("sample:manage"))
+        if not allowed:
+            raise AppError(ErrorCode.FORBIDDEN, "没有查看这类审批的权限", 403)
+    data = (await approvals.get_approval(approval_id, user=ctx.user, session=ctx.session))["data"]
+    summary = data.get("summary") or {}
+    title = data.get("quote_no") or data.get("sample_no") or f"审批 {approval_id}"
+    lines = [f"{title}：{data['status_label']}。"]
+    if data["status"] == "pending":
+        assignee = summary.get("current_assignee_name")
+        node = summary.get("node_label") or data.get("current_node")
+        lines.append(f"当前处理人：{assignee}。" if assignee else f"当前节点：{node or '未记录'}；未记录具体处理人。")
+        lines.append("系统未记录等待原因，不能据此判断为什么还未审批。")
+    records = data.get("records") or []
+    for record in records[-3:]:
+        action = {"approve": "通过", "reject": "拒绝", "transfer": "转交", "withdraw": "撤回", "submit": "提交"}.get(record["action"], "处理")
+        lines.append(f"- {record.get('approver_name') or '未记录姓名'}：{action}；{record.get('comment') or '无备注'}")
+    if len(records) > 3:
+        lines.append("仅列最近3条处理记录，完整记录请打开单据查看。")
+    path = f"/quotes/{data['quote_id']}?version={data['version_id']}" if data.get("quote_id") else "/approvals"
+    lines.append(f"\n[打开单据]({path})")
+    return {"approval_id": approval_id, "status": data["status"], "reply": "\n".join(lines)}
+
+
+@tool(
+    "compare_quote_versions",
+    "只读比较同一报价的两个版本，金额和差异由程序计算。提供报价编号或完整单号；版本号需同时提供，未提供时比较最近两个可见版本。差异分页返回，不得将本页当全部。",
+    {"type": "object", "properties": {
+        "quote_id": {"type": "integer"}, "quote_no": {"type": "string"},
+        "from_version": {"type": "integer"}, "to_version": {"type": "integer"},
+        "page": {"type": "integer"},
+    }}, "L1", permissions=("quote:view",),
+)
+async def compare_quote_versions(ctx: ToolContext, quote_id: int | None = None,
+                                 quote_no: str | None = None, from_version: int | None = None,
+                                 to_version: int | None = None, page: int = 1) -> dict:
+    from app.modules.quote import service
+
+    quote = await _query_quote(ctx, quote_id, quote_no)
+    if page < 1 or ((from_version is None) != (to_version is None)):
+        raise AppError(ErrorCode.PARAM_ERROR, "请同时指定两个版本号，页码须为正数", 422)
+    if from_version is not None and not (0 < from_version < to_version):
+        raise AppError(ErrorCode.PARAM_ERROR, "版本号须为正数，旧版本号须小于新版本号", 422)
+    numbers = (from_version, to_version) if from_version is not None else None
+    data = await service.version_comparison(ctx.session, quote.id, viewer_id=ctx.user.id,
+        fallback_creator=quote.created_by or quote.owner_id, version_numbers=numbers, latest_pair=numbers is None)
+    if not ctx.user.has("price:manage"):
+        service.strip_comparison_cost(data)
+    if len(data["versions"]) != 2:
+        detail = "未找到两个指定的可见版本" if numbers else "当前可见版本不足两个"
+        return {"reply": f"报价 {quote.quote_no} {detail}，暂时无法比较。\n\n[打开报价单](/quotes/{quote.id})"}
+    before, after = data["versions"]
+    diff = data["diffs"][0]
+    split_fees = all(row.get(key) is not None for row in (before, after)
+                     for key in ("charge_amount", "logistics_amount", "other_charge_amount"))
+    split_fees = split_fees and all(row["charge_amount"] == row["logistics_amount"] + row["other_charge_amount"]
+                                   for row in (before, after))
+    changes = [change for change in diff["changes"] if change["field"] != "charge_amount" or not split_fees]
+    labels = {"added": "新增明细（单价）", "removed": "删除明细（单价）", "quantity": "数量", "quoted_price": "单价", "discount_amount": "整单优惠", "charge_amount": "附加费用合计"}
+    for field, label in (("logistics_amount", "运费"), ("other_charge_amount", "其他费用合计"),
+                         ("trade_terms", "贸易条款"), ("payment_terms", "付款条款"),
+                         ("delivery_terms", "交付条款"), ("valid_until", "有效期")):
+        if field in ("logistics_amount", "other_charge_amount") and not split_fees:
+            continue
+        if before[field] != after[field]:
+            changes.append({"field": field, "before": before[field], "after": after[field]})
+            labels[field] = label
+    scope_notes = [f"{quote.quote_no} V{before['version_no']} → V{after['version_no']}：共 {len(changes)} 项变化，第{page}页展示 {len(changes[(page-1)*5:page*5])} 项。",
+                   "备注、附件及各项费用的文字描述未纳入比较。"]
+    if not split_fees:
+        scope_notes.append("费用拆分未完整留存或与合计不一致，本次只比较附加费用合计，不推断运费和其他费用变化。")
+    lines = [f"{quote.quote_no} V{before['version_no']} → V{after['version_no']}：总额 ¥{_comparison_display(before['total_amount'], 'total_amount')} → ¥{_comparison_display(after['total_amount'], 'total_amount')}。", scope_notes[0]]
+    for change in changes[(page-1)*5:page*5]:
+        old = change.get("before_exact", change.get("before"))
+        new = change.get("after_exact", change.get("after"))
+        lines.append(f"- {change.get('sku_name') or '整单'}：{labels.get(change['field'], '其他变化')}，{_comparison_display(old, change['field'])} → {_comparison_display(new, change['field'])}")
+    lines.extend(scope_notes[1:])
+    if page * 5 < len(changes):
+        lines.append("还有差异，可继续查下一页。")
+    lines.append(f"\n[打开报价单](/quotes/{quote.id})")
+    return {"quote_id": quote.id, "total_changes": len(changes), "page": page, "scope_notes": scope_notes, "reply": "\n".join(lines)}
+
+
+@tool(
+    "explain_quote_blocker",
+    "只读检查报价为什么不能标记已发送或导出正式PDF，复用实际操作校验，不执行发送或导出。仅支持 mark_sent/pdf；不支持提交审批、邮件投递或转订单诊断，不得声称已检查其他操作。",
+    {"type": "object", "properties": {
+        "quote_id": {"type": "integer"}, "quote_no": {"type": "string"},
+        "version_no": {"type": "integer"},
+        "operation": {"type": "string", "enum": ["mark_sent", "pdf"]},
+    }, "required": ["operation"]}, "L1", permissions=("quote:view",),
+)
+async def explain_quote_blocker(ctx: ToolContext, operation: str, quote_id: int | None = None,
+                                quote_no: str | None = None, version_no: int | None = None) -> dict:
+    from app.modules.quote import lifecycle, service
+
+    unsupported = unsupported_quote_diagnostic_reply(ctx.request_text)
+    if unsupported:
+        return {"unsupported": True, "reply": unsupported}
+    quote = await _query_quote(ctx, quote_id, quote_no)
+    if operation not in ("mark_sent", "pdf"):
+        raise AppError(ErrorCode.PARAM_ERROR, "目前只支持检查标记已发送和正式PDF导出", 422)
+    version_id = quote.current_version_id
+    if version_no is not None:
+        version_id = (await ctx.session.execute(select(QuoteVersion.id).where(
+            QuoteVersion.quote_id == quote.id, QuoteVersion.version_no == version_no,
+        ))).scalar_one_or_none()
+    if version_id is None:
+        raise AppError(ErrorCode.NOT_FOUND, "报价版本不存在", 404)
+    version = await service.get_visible_version(ctx.session, ctx.user, version_id)
+    label = "标记已发送" if operation == "mark_sent" else "导出正式PDF"
+    reason = None
+    if operation == "mark_sent" and "admin" not in ctx.user.roles and not ctx.user.has("quote:manage"):
+        reason = "当前账号没有管理报价的权限，无法标记已发送。"
+    elif operation == "mark_sent" and version.sent_at is not None:
+        return {"quote_id": quote.id, "version_id": version.id, "operation": operation,
+                "status": "already_sent", "reason": None,
+                "reply": f"{quote.quote_no} V{version.version_no} 已登记发送；普通重试不会重复登记，这不是操作失败。若是实际再次发送，请在单据中确认新的发送操作。\n\n[打开报价单](/quotes/{quote.id}?version={version.id})"}
+    else:
+        try:
+            if operation == "mark_sent":
+                await lifecycle.ensure_version_sendable(ctx.session, quote=quote, version=version)
+            else:
+                await service.ensure_version_pdf_exportable(ctx.session, version)
+        except AppError as exc:
+            reason = exc.message
+    reply = (f"{quote.quote_no} V{version.version_no}：{reason}" if reason
+             else f"{quote.quote_no} V{version.version_no}：当前业务前置检查未发现阻碍。实际操作仍会重新校验；文件生成、网络等运行故障不在本次检查范围。")
+    if reason:
+        reply += "\n这是当前首先遇到的提示，处理后可能还需满足后续条件。"
+    reply += f"\n\n[打开报价单](/quotes/{quote.id}?version={version.id})"
+    return {"quote_id": quote.id, "version_id": version.id, "operation": operation, "reason": reason, "reply": reply}
+
+
+def _query_page(page: int) -> None:
+    if type(page) is not int or page < 1:
+        raise AppError(ErrorCode.PARAM_ERROR, "页码须为正整数", 422)
+
+
+def _query_date(value: str, label: str) -> date:
+    try:
+        return date.fromisoformat(value)
+    except (ValueError, TypeError):
+        raise AppError(ErrorCode.PARAM_ERROR, f"{label}请使用 YYYY-MM-DD 格式", 422) from None
+
+
+def _query_time(value: datetime | str) -> str:
+    moment = datetime.fromisoformat(value) if isinstance(value, str) else value
+    return to_business(moment).strftime("%Y-%m-%d %H:%M（北京时间）")
+
+
+@tool("list_order_progress",
+      "只读分页查订单清单和系统记录的状态、约定交期；可按单号/客户关键词、状态、本人负责筛选。delivery_before按约定交期筛截止日期前尚未完成或取消的订单，不等于实际逾期未发货。具体订单详情用get_order。",
+      {"type": "object", "properties": {
+          "keyword": {"type": "string"}, "status": {"type": "string", "enum": list(ORDER_STATUS_LABEL)},
+          "mine": {"type": "boolean"}, "delivery_before": {"type": "string"}, "page": {"type": "integer"},
+      }}, "L1", permissions=("order:view",))
+async def list_order_progress(ctx: ToolContext, keyword: str = "", status: str = "", mine: bool = False,
+                              delivery_before: str = "", page: int = 1) -> dict:
+    from app.modules.order import router
+
+    ensure_tool_permission(TOOLS["list_order_progress"], ctx.user)
+    _query_page(page)
+    if status and status not in ORDER_STATUS_LABEL:
+        raise AppError(ErrorCode.PARAM_ERROR, "未知订单状态", 422)
+    data = (await router.list_orders(keyword=keyword, status=status or None, customer_id=None,
+        opportunity_id=None, page=page, page_size=5, user=ctx.user, session=ctx.session,
+        delivery_before=_query_date(delivery_before, "截止日期") if delivery_before else None, mine=mine))["data"]
+    scope_notes = [f"{'本人负责' if mine else '当前可见'}的匹配订单共 {data['total']} 条，第{page}页展示 {len(data['items'])} 条。"]
+    if delivery_before:
+        scope_notes.append(f"筛选约定交期不晚于 {delivery_before} 且未完成/取消的订单；不据此判定实际逾期或未发货。")
+    lines = list(scope_notes)
+    for row in data["items"]:
+        lines.append(f"- [{row['order_no']}](/orders/{row['id']})：{row['status_label']}；约定交期 {row['delivery_date'] or '未填写'}。")
+    if page * 5 < data["total"]:
+        lines.append("还有后续记录，可继续查下一页。")
+    lines.append("\n[打开订单中心](/orders)")
+    return {"total": data["total"], "page": page, "scope_notes": scope_notes, "reply": "\n".join(lines)}
+
+
+@tool("get_sample_progress",
+      "只读查询打样清单或指定样品编号的进度、已登记快递单号。清单可按客户/产品关键词与状态分页，默认当前版本；mine=true只看本人负责。未登记信息不代表实际未发生，不查询快递实时轨迹。",
+      {"type": "object", "properties": {
+          "sample_id": {"type": "integer"}, "keyword": {"type": "string"},
+          "status": {"type": "string"}, "mine": {"type": "boolean"}, "page": {"type": "integer"},
+      }}, "L1", permissions=("sample:view",))
+async def get_sample_progress(ctx: ToolContext, sample_id: int | None = None, keyword: str = "",
+                              status: str = "", mine: bool = False, page: int = 1) -> dict:
+    from app.modules.sample import router
+    from app.modules.sample.model import SAMPLE_STATUS_LABEL
+
+    ensure_tool_permission(TOOLS["get_sample_progress"], ctx.user)
+    _query_page(page)
+    if status and status not in SAMPLE_STATUS_LABEL:
+        raise AppError(ErrorCode.PARAM_ERROR, "未知打样状态", 422)
+    if sample_id is not None:
+        if keyword or status or mine or page != 1:
+            raise AppError(ErrorCode.PARAM_ERROR, "按样品编号查详情时，请勿同时传清单筛选条件", 422)
+        row = (await router.get_sample(sample_id, ctx.user, ctx.session))["data"]
+        lines = [f"[打样单 {row['id']}](/samples/{row['id']})：{row['status_label']}。"]
+        for key, label in (("shipped_at", "寄出"), ("signed_at", "签收"), ("reject_reason", "拒绝原因")):
+            if row.get(key):
+                lines.append(f"{label}：{_query_time(row[key]) if key.endswith('_at') else row[key]}")
+        shipments = row.get("shipments") or []
+        scope_notes = [f"打样单 {sample_id} 共登记 {len(shipments)} 条寄送记录，以下最多展示5条。",
+                       "以上为系统登记信息，不是快递实时轨迹。"]
+        lines.append(scope_notes[0])
+        for shipment in shipments[-5:]:
+            lines.append(f"- {shipment.get('carrier') or '未登记承运商'}：{shipment.get('tracking_no') or '未登记单号'}")
+        lines.append(scope_notes[1])
+        return {"sample_id": sample_id, "scope_notes": scope_notes, "reply": "\n".join(lines)}
+    data = (await router.list_samples(keyword=keyword or None, status=status or None, customer_id=None,
+        opportunity_id=None, owner_id=ctx.user.id if mine else None, include_history=False,
+        include_deleted=False, ship_approval_status=None, page=page, page_size=5,
+        user=ctx.user, session=ctx.session))["data"]
+    scope_notes = [f"{'本人负责' if mine else '当前可见'}的匹配打样单共 {data['total']} 条，第{page}页展示 {len(data['items'])} 条；仅系统已登记进度。"]
+    lines = list(scope_notes)
+    for row in data["items"]:
+        lines.append(f"- [打样单 {row['id']}](/samples/{row['id']})：{row.get('customer_name') or '未关联客户'}，{row['status_label']}。")
+    if page * 5 < data["total"]:
+        lines.append("还有后续记录，可继续查下一页。")
+    lines.append("\n[打开打样中心](/samples)")
+    return {"total": data["total"], "page": page, "scope_notes": scope_notes, "reply": "\n".join(lines)}
+
+
+@tool("find_library_materials",
+      "按标题关键词分页找培训资料和文件入口，不检索附件正文，不理解图片内容。不能根据资料标题编造文件内容。",
+      {"type": "object", "properties": {"keyword": {"type": "string"}, "page": {"type": "integer"}}},
+      "L1", permissions=("order:view",))
+async def find_library_materials(ctx: ToolContext, keyword: str = "", page: int = 1) -> dict:
+    from app.modules.library import service
+
+    ensure_tool_permission(TOOLS["find_library_materials"], ctx.user)
+    _query_page(page)
+    # 在数据库筛选和分页，不加载整库文件。
+    rows = await service.list_materials(ctx.session, keyword=keyword, page=page, page_size=5)
+    scope_notes = [f"按资料标题查找，第{page}页找到 {len(rows)} 条；不包含附件正文搜索，未统计全部匹配数量。"]
+    lines = list(scope_notes)
+    for row in rows:
+        lines.append(f"- {_business_link(row['title'], '/library?material='+str(row['id']))}（资料编号 {row['id']}）")
+    if len(rows) == 5:
+        lines.append("本页已满，可继续查下一页确认是否还有资料。")
+    lines.append("\n[打开资料库查看或下载](/library)")
+    return {"page": page, "scope_notes": scope_notes, "reply": "\n".join(lines)}
+
+
+@tool("find_sales_cases",
+      "按关键词、行业或产品线分页查销售案例，或通过case_id读取有权查看的案例。复用案例原发布状态、草稿权限和分享脱敏。返回片段时不得冒充完整案例内容；不保证语义相似匹配。",
+      {"type": "object", "properties": {
+          "keyword": {"type": "string"}, "industry": {"type": "string"},
+          "product_line": {"type": "string"}, "page": {"type": "integer"}, "case_id": {"type": "integer"},
+      }}, "L1", permissions=("quote:view",))
+async def find_sales_cases(ctx: ToolContext, keyword: str = "", industry: str = "",
+                           product_line: str = "", page: int = 1, case_id: int | None = None) -> dict:
+    from app.modules.cases import service
+
+    ensure_tool_permission(TOOLS["find_sales_cases"], ctx.user)
+    _query_page(page)
+    if case_id is not None:
+        if keyword or industry or product_line or page != 1:
+            raise AppError(ErrorCode.PARAM_ERROR, "案例详情与清单筛选请分开查询", 422)
+        case = await service.get_case_or_404(ctx.session, case_id)
+        row = await service.get_case_detail(ctx.session, case=case, user=ctx.user)
+        lines = [f"{row['title']}（{row['status_label']}）。"]
+        for key, label in (("background", "背景"), ("goal", "目标"), ("key_actions", "关键动作"),
+                           ("objection_handling", "异议处理"), ("process", "过程"), ("result", "结果"), ("lessons", "经验")):
+            value = row.get(key)
+            if value:
+                lines.append(f"{label}：{value[:400]}{'……（片段）' if len(value) > 400 else ''}")
+        lines.append(f"\n[打开案例，查看完整内容](/cases?case={case_id})")
+        return {"case_id": case_id, "scope_notes": [f"案例 {case_id} 按原权限显示，各段最多400字；完整内容请查看案例库。"], "reply": "\n\n".join(lines)}
+    rows, total = await service.list_cases(ctx.session, user=ctx.user, status=None,
+        industry=industry or None, product_line=product_line or None, stage=None,
+        keyword=keyword or None, include_history=False, page=page, page_size=5)
+    scope_notes = [f"按关键词和筛选条件找到 {total} 个可见案例，第{page}页展示 {len(rows)} 个；不是语义相似度排序。"]
+    lines = list(scope_notes)
+    for row in rows:
+        lines.append(f"- {_business_link(row['title'], '/cases?case='+str(row['id']))}：{row['status_label']}（案例编号 {row['id']}）")
+    if page * 5 < total:
+        lines.append("还有后续记录，可继续查下一页。")
+    lines.append("\n[打开案例库](/cases)")
+    return {"total": total, "page": page, "scope_notes": scope_notes, "reply": "\n".join(lines)}
+
+
+@tool("get_satisfaction_summary",
+      "仅管理员可查客户评价。month格式YYYY-MM，必填；程序统计整月各业务员份数、平均分与低于70分数量，再分页列出原始反馈。low_score_only只筛低于70分明细，不改变整月统计；本页反馈不得代表全部评价。",
+      {"type": "object", "properties": {
+          "month": {"type": "string"}, "salesperson_id": {"type": "integer"},
+          "low_score_only": {"type": "boolean"}, "page": {"type": "integer"},
+      }, "required": ["month"]}, "L1", admin_only=True)
+async def get_satisfaction_summary(ctx: ToolContext, month: str, salesperson_id: int | None = None,
+                                   low_score_only: bool = False, page: int = 1) -> dict:
+    from fastapi import Response
+    from app.modules.satisfaction import router
+
+    ensure_tool_permission(TOOLS["get_satisfaction_summary"], ctx.user)
+    _query_page(page)
+    if len(month) != 7:
+        raise AppError(ErrorCode.PARAM_ERROR, "月份请使用 YYYY-MM 格式", 422)
+    start = _query_date(month + "-01", "月份")
+    data = (await router.results(Response(), start, salesperson_id=salesperson_id,
+        page=page, user=ctx.user, session=ctx.session, low_score_only=low_score_only, page_size=5))["data"]
+    summary = [r for r in data["summary"] if salesperson_id is None or r["salesperson_id"] == salesperson_id]
+    displayed_summary = summary[(page-1)*5:page*5]
+    summary_scope = f"{month} 客户评价整月数据{'（业务员指标含全部评分）' if low_score_only else ''}；业务员汇总第{page}页，本页 {len(displayed_summary)} 人，共 {len(summary)} 人。"
+    detail_scope = f"匹配{'低于70分' if low_score_only else ''}评价共 {data['total']} 份，明细第{page}页，本页 {len(data['items'])} 份。"
+    scope_notes = [summary_scope, detail_scope, "反馈仅展示本页原文片段，不能据此归纳全部评价的主要问题。"]
+    lines = [summary_scope]
+    # 汇总也分页，避免业务员数量多时把模型上下文和页面撑满。
+    for row in displayed_summary:
+        lines.append(f"- {row['name']}：{row['count']} 份，平均 {row['average']} 分，低于70分 {row['needs_followup']} 份。")
+    lines.append(detail_scope)
+    for row in data["items"]:
+        answers = row.get("answers") or {}
+        lines.append(f"- {answers.get('customer_name') or '未填写客户名称'}：{row['score']} 分；业务员 {row['name']}；{_query_time(row['created_at'])}。")
+        for key, label in (("improvement", "改进意见"), ("suggestions", "建议")):
+            value = answers.get(key) or ""
+            if value:
+                lines.append(f"  {label}原文片段：{value[:200]}{'……' if len(value) > 200 else ''}")
+    if page * 5 < max(data["total"], len(summary)):
+        lines.append("还有后续统计或评价，可继续查下一页。")
+    lines.append(scope_notes[-1]+"\n\n[打开客户满意度](/analytics?view=satisfaction)")
+    return {"total": data["total"], "page": page, "scope_notes": scope_notes, "reply": "\n".join(lines)}

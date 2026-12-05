@@ -1,0 +1,87 @@
+"""销售套装的来源组成及按产品查询；不推算整套重量、体积或成本。"""
+from decimal import Decimal
+
+from pydantic import BaseModel, Field, ValidationError, field_validator
+from sqlalchemy import or_, select
+
+from app.core.response import page_data, paginate
+from app.modules.product.model import Product, Sku, SkuBundleComponent, SkuIdentitySource
+from app.modules.product.service import serialize_sku
+
+
+class _Component(BaseModel):
+    src_sku_id: str = Field(min_length=1, max_length=64)
+    qty: Decimal = Field(gt=0, max_digits=12, decimal_places=3)
+
+    @field_validator('qty', mode='before')
+    @classmethod
+    def reject_bool(cls, value):
+        if isinstance(value, bool):
+            raise ValueError('数量不能是布尔值')
+        return value
+
+
+def normalize_components(raw) -> dict[str, Decimal]:
+    rows = raw.get('items')
+    if not isinstance(rows, list) or not rows:
+        raise ValueError('组合套装缺少组成明细，本页未导入')
+    result = {}
+    for row in rows:
+        try:
+            component = _Component.model_validate(row)
+        except ValidationError as error:
+            raise ValueError('组合套装的组成编码或数量无效，本页未导入') from error
+        code = component.src_sku_id.strip()
+        if not code or code == str(raw.get('sku_id', '')).strip() or code in result:
+            raise ValueError('组合套装存在空白、重复或自身组成，本页未导入')
+        result[code] = component.qty
+    return result
+
+
+async def list_related_bundles(session, product_id: int, page: int, page_size: int):
+    own_codes = select(Sku.sku_code).where(Sku.product_id == product_id, Sku.deleted_at.is_(None))
+    own_aliases = select(SkuIdentitySource.external_code).join(Sku, Sku.id == SkuIdentitySource.sku_id).where(
+        Sku.product_id == product_id, Sku.deleted_at.is_(None),
+        SkuIdentitySource.system_type == 'JST', SkuIdentitySource.shop_id == '*',
+        SkuIdentitySource.match_status.in_(('matched', 'renamed')),
+    )
+    related = select(SkuBundleComponent.bundle_sku_id).where(or_(
+        SkuBundleComponent.component_code.in_(own_codes),
+        SkuBundleComponent.component_code.in_(own_aliases),
+    ))
+    stmt = select(Sku).join(Product, Product.id == Sku.product_id).where(
+        Sku.jst_bundle_code.is_not(None), Sku.deleted_at.is_(None), Product.deleted_at.is_(None),
+        or_(Sku.product_id == product_id, Sku.id.in_(related)),
+    ).order_by(Sku.id)
+    bundles, total = await paginate(session, stmt, page, page_size)
+    if not bundles:
+        return page_data([], total, page, page_size)
+    components = (await session.scalars(select(SkuBundleComponent).where(
+        SkuBundleComponent.bundle_sku_id.in_([sku.id for sku in bundles])
+    ).order_by(SkuBundleComponent.id))).all()
+    codes = {item.component_code for item in components}
+    # 批量解析当前编码和历史别名。组成商品未导入时保留来源编码，绝不虚建商品。
+    visible = select(Sku).join(Product, Product.id == Sku.product_id).where(
+        Sku.deleted_at.is_(None), Product.deleted_at.is_(None),
+    )
+    lookup = {sku.sku_code: sku for sku in (await session.scalars(visible.where(Sku.sku_code.in_(codes)))).all()}
+    aliases = (await session.execute(select(SkuIdentitySource.external_code, Sku).join(
+        Sku, Sku.id == SkuIdentitySource.sku_id).join(Product, Product.id == Sku.product_id).where(
+        SkuIdentitySource.external_code.in_(codes), SkuIdentitySource.system_type == 'JST',
+        SkuIdentitySource.shop_id == '*', SkuIdentitySource.match_status.in_(('matched', 'renamed')),
+        Sku.deleted_at.is_(None), Product.deleted_at.is_(None),
+    ))).all()
+    for code, sku in aliases:
+        if code in lookup and lookup[code] is not None and lookup[code].id != sku.id:
+            lookup[code] = None  # 身份有歧义时不把它链接到错误商品。
+        elif code not in lookup:
+            lookup[code] = sku
+    grouped = {}
+    for item in components:
+        sku = lookup.get(item.component_code)
+        grouped.setdefault(item.bundle_sku_id, []).append({
+            'code':item.component_code, 'quantity':str(item.quantity),
+            'sku_id':sku.id if sku else None, 'product_id':sku.product_id if sku else None,
+            'name':sku.name if sku else None, 'unit':sku.unit if sku else None,
+        })
+    return page_data([{**serialize_sku(sku), 'components':grouped.get(sku.id, [])} for sku in bundles], total, page, page_size)

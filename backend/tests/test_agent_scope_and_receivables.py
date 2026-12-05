@@ -177,10 +177,14 @@ def test_every_read_tool_declares_its_module_permission():
         "request_quote_approval": ("quote:manage",),
         "create_followup": ("followup:create",),
         "create_task": ("task:manage",),
+        "compare_quote_versions": ("quote:view",),
+        "explain_quote_blocker": ("quote:view",),
     }
     for name, perms in expected.items():
         assert TOOLS[name].permissions == perms, name
-    assert all(spec.permissions for spec in TOOLS.values()), "有工具没有声明权限"
+    assert TOOLS["get_approval_progress"].any_permissions == ("quote:view", "sample:view", "sample:manage")
+    assert TOOLS["get_satisfaction_summary"].admin_only
+    assert all(spec.permissions or spec.any_permissions or spec.admin_only for spec in TOOLS.values()), "有工具没有声明权限"
 
 
 def test_gateway_denies_tool_without_module_permission():

@@ -333,13 +333,6 @@ function ProductsPanel() {
 
   const productColumns = [
     { title: '产品名称', dataIndex: 'name', width: compact ? 200 : 210, ellipsis: true },
-    { title: '产品线', dataIndex: 'product_line', width: compact ? 110 : 130, render: (v: string | null) => v ?? '-' },
-    ...(compact
-      ? []
-      : [{ title: '分类', dataIndex: 'category', width: 110, render: (v: string | null) => v ?? '-' }]),
-    ...(compact
-      ? []
-      : [{ title: '品牌', dataIndex: 'brand', width: 110, render: (v: string | null) => v ?? '-' }]),
     {
       title: '附带 SKU',
       dataIndex: 'deleted_sku_count',
@@ -448,7 +441,7 @@ function ProductsPanel() {
     <>
       <SectionCard title="已删除的产品（恢复时连带恢复它名下的 SKU）" style={HUG}>
         <div className="list-search-row">
-          <Input showClear value={productPager.keyword} onChange={productPager.search} placeholder="搜索产品名称、品类或品牌" style={{ width: 380 }} />
+          <Input showClear value={productPager.keyword} onChange={productPager.search} placeholder="搜索产品名称" style={{ width: 380 }} />
           <span className="list-search-note">共 {productQuery.data?.total ?? 0} 条 · 只列自己有权查看的删除记录</span>
         </div>
         <Table<RecycleProduct>

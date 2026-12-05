@@ -64,10 +64,14 @@ export default function AppLayout() {
   const user = useAuthStore((state) => state.user)
   const clear = useAuthStore((state) => state.clear)
   // 弹窗在改成密码之前一直有效；「我知道了」按用户记住，刷新后不再重复弹。
-  const [credentialsDismissed, setCredentialsDismissed] = useState(false)
   const credentialsStorageKey = user?.id
     ? `initial-password-dismissed:${user?.id}`
     : null
+  // 首帧就按 localStorage 的结论来。以前初始值是 false、等 useEffect 再回填，
+  // 于是刷新时弹窗先按「没关过」露一帧再被关掉 —— 看到的就是「一闪」。
+  const [credentialsDismissed, setCredentialsDismissed] = useState(
+    () => Boolean(credentialsStorageKey && readLocalStorage(credentialsStorageKey) === '1'),
+  )
   useEffect(() => {
     setCredentialsDismissed(
       Boolean(credentialsStorageKey && readLocalStorage(credentialsStorageKey) === '1'),

@@ -1,0 +1,24 @@
+{
+  "release_unit_tests_passed": 36,
+  "critical_business_regressions_passed": 249,
+  "critical_rule_groups": 10,
+  "critical_test_files": 21,
+  "negative_checks": [
+    "wrong assertion blocks gate",
+    "network connection blocks gate"
+  ],
+  "production_modified": false,
+  "git_committed_or_pushed": false,
+  "runtime_code_modified": false,
+  "files_sha256": {
+    "ops/deploy/release.py": "5e27256ce874057c1fed938bec5fc328901cc06073d3e248d99cd31529feaf0a",
+    "ops/deploy/test_release.py": "3096af52b49a38ca55401c02cebd7268f2bfd75220a895957a875ae769dda05b",
+    "ops/deploy/critical_regressions.json": "e89838c5464f7a3a907f25f6bf77213ce7c0f71b73adff98c77418c914add273",
+    "ops/deploy/RELEASE.md": "812fd9a95baca63bf9e71b1e8af53e8c21bfb5947747deb529bc720092e2e198"
+  },
+  "limitations": [
+    "Current production baseline must be reconciled before release; no bypass provided",
+    "Direct root/other-script modifications bypass this release entry point",
+    "Not a complete inventory or browser regression of all historical business rules"
+  ]
+}

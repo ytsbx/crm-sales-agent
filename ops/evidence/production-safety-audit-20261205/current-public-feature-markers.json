@@ -1,0 +1,20 @@
+[
+  {
+    "path": "/assets/AgentPage-h8m15eUg.js",
+    "grouped_capabilities": true,
+    "receivable_fold": false,
+    "contains_internal_parameter_description": false
+  },
+  {
+    "path": "/assets/TaskListPage-BRrvfBMn.js",
+    "grouped_capabilities": false,
+    "receivable_fold": false,
+    "contains_internal_parameter_description": false
+  },
+  {
+    "path": "/assets/CustomerSurveyPage-0AX_w1u-.js",
+    "grouped_capabilities": false,
+    "receivable_fold": false,
+    "contains_internal_parameter_description": false
+  }
+]

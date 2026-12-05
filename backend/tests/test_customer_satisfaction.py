@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from uuid import uuid4
 
 import httpx
@@ -58,7 +59,10 @@ async def test_public_submission_attribution_and_admin_only_results(monkeypatch)
                 "path": link, "public_url": "https://survey.example.org" + link,
             }
             same_host = await client.post("/satisfaction/my-link", headers={"host": "survey.example.org"})
-            assert same_host.json()["data"]["public_url"] is None
+            assert same_host.json()["data"]["public_url"] == "https://survey.example.org" + link
+            monkeypatch.setattr(settings, "satisfaction_public_origin", "https://crm.mandla.cn")
+            crm_link = await client.post("/satisfaction/my-link", headers={"host": "crm.mandla.cn"})
+            assert crm_link.json()["data"]["public_url"] == "https://crm.mandla.cn" + link
             app.dependency_overrides[get_current_user] = lambda: make_user(102)
             other_link = (await client.post("/satisfaction/my-link")).json()["data"]["path"]
             assert other_link != link
@@ -77,9 +81,8 @@ async def test_public_submission_attribution_and_admin_only_results(monkeypatch)
                 "wangwang_store": "测试店铺", "contacted_salesperson": "客户填写的对接人",
                 "evaluator_contact": "评价测试 0579-88888888", "improvement": "及时同步交期",
             }
-            missing_name = {field: value for field, value in body.items() if field != "customer_name"}
-            assert (await client.post(responses_url, json=missing_name)).status_code == 400
-            assert (await client.post(responses_url, json={**body, "customer_name": "   "})).status_code == 400
+            assert (await client.post(responses_url, json={**body, "customer_name": "名" * 151})).status_code == 400
+            assert (await client.post(responses_url, json={**body, "customer_name": None})).status_code == 400
             assert (await client.post(responses_url, json={**body, "evaluation_date": "2026-02-30"})).status_code == 400
             assert (await client.post(responses_url, json={**body, "scores": [5] * 11})).status_code == 400
             assert (await client.post(responses_url, json={**body, "scores": [True] * 12})).status_code == 400
@@ -88,20 +91,36 @@ async def test_public_submission_attribution_and_admin_only_results(monkeypatch)
             assert (await client.post(responses_url, json=body)).status_code == 200
             assert (await client.post(responses_url, json={**body, "scores": [3] * 12})).status_code == 409
             minimal = {
-                "request_id": str(uuid4()), "template_version": 1, "scores": [3] * 12, "customer_name": "只填写名称",
+                "request_id": str(uuid4()), "template_version": 1, "scores": [3] * 12,
             }
+            submission_started = datetime.now(UTC)
             assert (await client.post(responses_url, json=minimal)).status_code == 200
+            submission_finished = datetime.now(UTC)
             assert (await client.post(responses_url, json=minimal)).status_code == 200
+            assert (await client.post(responses_url, json={**minimal, "customer_name": ""})).status_code == 200
+            assert (await client.post(responses_url, json={**minimal, "customer_name": "   "})).status_code == 200
 
             month = now_business().date().replace(day=1).isoformat()
             params = {"month": month}
             assert (await client.get("/satisfaction/results", params=params)).status_code == 401
             for roles in (("salesperson",), ("sales_manager",)):
                 app.dependency_overrides[get_current_user] = lambda: make_user(101, roles=roles)
-                assert (await client.get("/satisfaction/results", params=params)).status_code == 403
+                own = await client.get("/satisfaction/results", params=params)
+                assert own.status_code == 200
+                assert own.json()["data"]["total"] == 2
+                assert {row['salesperson_id'] for row in own.json()['data']['summary']} == {101}
             app.dependency_overrides[get_current_user] = lambda: make_user(101, roles=("admin",))
             result = (await client.get("/satisfaction/results", params=params)).json()["data"]
             assert result["total"] == 2
+            unnamed = next(item for item in result["items"] if item["score"] == 60)
+            assert unnamed["answers"]["customer_name"] == ""
+            assert unnamed["name"] == "张三"
+            submitted_at = datetime.fromisoformat(unnamed["created_at"].replace("Z", "+00:00"))
+            if submitted_at.tzinfo is None:
+                submitted_at = submitted_at.replace(tzinfo=UTC)
+            assert submission_started <= submitted_at <= submission_finished
+            assert unnamed["answers"]["evaluation_date"] is None
+            assert unnamed["answers"]["contacted_salesperson"] == ""
             assert result["summary"] == [{
                 "salesperson_id": 101, "name": "张三", "count": 2, "average": 80,
                 "passing": 1, "needs_followup": 1,
@@ -121,3 +140,76 @@ async def test_public_submission_attribution_and_admin_only_results(monkeypatch)
             db.commit()
             assert (await client.get(url)).status_code == 404
     engine.dispose()
+
+
+@pytest.mark.anyio
+async def test_salesperson_results_scope_applies_to_summary_count_pages_and_filters():
+    engine = make_engine()
+    for model in (Department, User, SatisfactionLink, SatisfactionResponse):
+        model.__table__.create(engine, checkfirst=True)
+    app = FastAPI()
+    app.include_router(router)
+    register_exception_handlers(app)
+    try:
+        with Session(engine, expire_on_commit=False) as db:
+            db.add_all([User(id=i, name=name, username=str(i), password_hash='unused')
+                        for i, name in [(101, '本人'), (102, '另一位业务员'), (103, '暂无答卷')]])
+            for owner, count in [(101, 25), (102, 9)]:
+                for i in range(count):
+                    db.add(SatisfactionResponse(
+                        id=uuid4(), salesperson_id=owner, salesperson_name='本人' if owner == 101 else '另一位业务员',
+                        template_version=1, score_tenths=600 if owner == 101 and i % 2 == 0 else 1000,
+                        answers={'customer_name': f'{owner}的客户{i}', 'scores': [5] * 12,
+                                 'evaluation_date': '2026-11-10'},
+                        created_at=datetime(2026, 12, 10, 12, i, tzinfo=UTC),
+                    ))
+            db.add(SatisfactionResponse(
+                id=uuid4(), salesperson_id=101, salesperson_name='本人', template_version=1,
+                score_tenths=1000, answers={'customer_name': '上月提交', 'scores': [5] * 12,
+                                          'evaluation_date': '2026-12-10'},
+                created_at=datetime(2026, 11, 10, 12, tzinfo=UTC),
+            ))
+            db.commit()
+            session = SyncSessionAsAsync(db)
+            app.dependency_overrides[get_db] = lambda: session
+            params = {'month': '2026-12-01', 'page_size': 5}
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
+                for roles in [('salesperson',), ('sales_manager',)]:
+                    app.dependency_overrides[get_current_user] = lambda: make_user(101, roles=roles, data_scope='all')
+                    seen = set()
+                    for page in range(1, 6):
+                        response = await client.get('/satisfaction/results', params={**params, 'page': page})
+                        assert response.status_code == 200
+                        assert response.headers['cache-control'] == 'no-store'
+                        data = response.json()['data']
+                        assert data['total'] == 25 and len(data['items']) == 5
+                        assert data['summary'] == [{'salesperson_id': 101, 'name': '本人', 'count': 25,
+                                                   'average': 79.2, 'passing': 12, 'needs_followup': 13}]
+                        assert all(row['answers']['customer_name'].startswith('101的客户') for row in data['items'])
+                        assert not (seen & {row['id'] for row in data['items']})
+                        seen.update(row['id'] for row in data['items'])
+                    assert len(seen) == 25
+                    for other_id in (102, 999):
+                        denied = await client.get('/satisfaction/results', params={**params, 'salesperson_id': other_id})
+                        assert denied.status_code == 403
+                    assert (await client.get('/satisfaction/results', params={**params, 'salesperson_id': 101})).json()['data']['total'] == 25
+                    low = (await client.get('/satisfaction/results', params={**params, 'low_score_only': True})).json()['data']
+                    assert low['total'] == 13 and all(row['score'] == 60 for row in low['items'])
+                    old = (await client.get('/satisfaction/results', params={'month': '2026-11-01'})).json()['data']
+                    assert old['total'] == 1 and old['items'][0]['answers']['customer_name'] == '上月提交'
+                app.dependency_overrides[get_current_user] = lambda: make_user(102, roles=('salesperson',))
+                assert (await client.get('/satisfaction/results', params=params)).json()['data']['total'] == 9
+                app.dependency_overrides[get_current_user] = lambda: make_user(103, roles=('salesperson',))
+                empty = (await client.get('/satisfaction/results', params=params)).json()['data']
+                assert empty['total'] == 0 and empty['summary'] == [] and empty['items'] == []
+                app.dependency_overrides[get_current_user] = lambda: make_user(101, roles=('finance',))
+                assert (await client.get('/satisfaction/results', params=params)).status_code == 403
+                app.dependency_overrides[get_current_user] = lambda: make_user(101, roles=('admin',))
+                all_results = (await client.get('/satisfaction/results', params=params)).json()['data']
+                assert all_results['total'] == 34
+                assert {row['salesperson_id'] for row in all_results['summary']} == {101, 102}
+                assert (await client.get('/satisfaction/results', params={**params, 'salesperson_id': 102})).json()['data']['total'] == 9
+                app.dependency_overrides.pop(get_current_user)
+                assert (await client.get('/satisfaction/results', params=params)).status_code == 401
+    finally:
+        engine.dispose()

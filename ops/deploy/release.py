@@ -112,11 +112,15 @@ def build(args):
         source, baseline, package = base / 'source', base / 'baseline', base / 'package'
         sha = snapshot(repo, args.ref, source)
         old_sha = snapshot(repo, args.baseline, baseline)
+        ancestry = subprocess.run(['git', '-C', str(repo), 'merge-base', '--is-ancestor', old_sha, sha])
+        if ancestry.returncode:
+            raise ValueError('Target does not include the baseline commit; merge/review first')
         target_guards = subset(source, GUARDS)
         baseline_guards = subset(baseline, GUARDS)
         migration_change = target_guards != baseline_guards
         if migration_change and not args.allow_migration_change:
             raise ValueError('Dependency/migration/config files changed; separate review required')
+        check_critical_regressions(source, args.test_python)
         install_args = ['pnpm', 'install', '--frozen-lockfile']
         if not args.allow_downloads:
             install_args.append('--offline')
@@ -124,7 +128,8 @@ def build(args):
                        cwd=source / 'frontend', check=True)
         subprocess.run(['pnpm', 'run', 'build'], cwd=source / 'frontend', check=True)
         package.mkdir()
-        shutil.copytree(source / 'backend/app', package / 'backend/app')
+        shutil.copytree(source / 'backend/app', package / 'backend/app',
+                        ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
         for name in GUARDS:
             src, dst = source / name, package / name
             if src.is_dir():
@@ -150,6 +155,27 @@ def build(args):
             for p in sorted(package.rglob('*')):
                 tar.add(p, arcname=p.relative_to(package).as_posix(), recursive=False)
     print(json.dumps({'bundle': str(output), 'commit': sha, 'sha256': digest(output)}))
+
+
+def check_critical_regressions(source, python):
+    catalog = json.loads((source / 'ops/deploy/critical_regressions.json').read_text())
+    selectors = sorted({test for rule in catalog for test in rule['tests']})
+    if not selectors or any(not test.startswith('tests/test_') or '..' in test or
+                            not test.split('::')[0].endswith('.py') for test in selectors):
+        raise ValueError('Invalid/empty critical regression catalog')
+    # These are isolated unit regressions; even an accidental network/database call must fail.
+    bootstrap = '''import socket, sys
+def deny_connection(*args, **kwargs):
+    raise RuntimeError("Release regressions forbid network connections")
+socket.socket.connect = deny_connection
+import pytest
+raise SystemExit(pytest.main(sys.argv[1:]))
+'''
+    env = os.environ.copy()
+    env['DATABASE_URL'] = 'postgresql+asyncpg://audit@127.0.0.1:1/audit_never_connect'
+    env['PYTHONPATH'] = str(source / 'backend')
+    subprocess.run([python, '-c', bootstrap, '-q', *selectors], cwd=source / 'backend',
+                   env=env, check=True)
 
 
 def verify_package(package):
@@ -255,6 +281,33 @@ class Host:
                 raise ValueError(f'Public entry resource differs: {path}')
 
 
+def check_baseline(manifest, host):
+    baseline = manifest['baseline_commit']
+    for name in RECORDS:
+        p = host.app / name
+        if p.is_symlink() or not p.is_file():
+            raise ValueError(f'Missing/unsafe verified baseline record: {name}')
+    if any((host.app / name).read_text().strip() != baseline for name in RECORDS[:2]):
+        raise ValueError('Live version differs from package baseline; refusing stale release')
+    record = json.loads((host.app / 'RELEASE.json').read_text())
+    if record.get('status') != 'verified' or record.get('commit') != baseline:
+        raise ValueError('Baseline release record is not verified for this commit')
+    recorded = record.get('files', {})
+    app_files = {name.removeprefix('backend/app/'): sha for name, sha in recorded.items()
+                 if name.startswith('backend/app/')}
+    web_files = {name.removeprefix('web/'): sha for name, sha in recorded.items()
+                 if name.startswith('web/')}
+    if app_files != manifest['baseline_app'] or 'index.html' not in web_files:
+        raise ValueError('Baseline release record does not describe the expected backend/frontend')
+    if files(host.app / 'backend/app') != app_files:
+        raise ValueError('Live backend differs from baseline; refusing unknown overwrite')
+    live_web = files(host.app / 'web-dist')
+    if any(live_web.get(name) != sha for name, sha in web_files.items()):
+        raise ValueError('Live frontend differs from verified baseline; refusing unknown overwrite')
+    if subset(host.app, GUARDS) != manifest.get('baseline_guards', manifest['guards']):
+        raise ValueError('Live dependency/migration/config differs; separate review required')
+
+
 def preflight(package, manifest, host):
     host.layout()
     for path in (host.app, host.app / 'backend', host.app / 'backend/app', host.app / 'web-dist'):
@@ -262,15 +315,7 @@ def preflight(package, manifest, host):
             raise ValueError(f'Unexpected/symlinked live path: {path}')
     if (host.root / 'backup').is_symlink():
         raise ValueError('Symlinked backup directory refused')
-    if files(host.app / 'backend/app') != manifest['baseline_app']:
-        raise ValueError('Live backend differs from baseline; refusing unknown overwrite')
-    files(host.app / 'web-dist')  # Reject links anywhere in the overlay destination.
-    if subset(host.app, GUARDS) != manifest.get('baseline_guards', manifest['guards']):
-        raise ValueError('Live dependency/migration/config differs; separate review required')
-    for name in RECORDS:
-        p = host.app / name
-        if p.is_symlink() or (p.exists() and not p.is_file()):
-            raise ValueError(f'Unexpected record path: {p}')
+    check_baseline(manifest, host)
     if not host.healthy():
         raise ValueError('Backend/database unhealthy before release')
     # Budget for payload, backup and failed tree retained during rollback.
@@ -334,6 +379,8 @@ def install(package, manifest, host):
                 shutil.copy2(source, target)
     staged = backup / 'new-app'
     shutil.copytree(package / 'backend/app', staged)
+    # Recheck after staging, while failure can still leave the live service untouched.
+    check_baseline(manifest, host)
     try:
         host.control('stop')
         os.rename(host.app / 'backend/app', backup / 'previous-app')
@@ -471,6 +518,7 @@ def main():
     pack.add_argument('--baseline', required=True, help='Git commit of verified live backend')
     pack.add_argument('--output', required=True)
     pack.add_argument('--allow-downloads', action='store_true', help='Fetch missing lockfile-pinned dependencies')
+    pack.add_argument('--test-python', default=sys.executable, help='Python with the locked backend test dependencies')
     pack.add_argument('--allow-migration-change', action='store_true',
                       help='Explicitly allow dependency/migration/config changes (requires a separately approved upgrade plan)')
     pack.set_defaults(func=build)

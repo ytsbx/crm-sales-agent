@@ -1,0 +1,7 @@
+{
+  "frontend/src/modules/agent/capabilityGroups.ts": "1937ac496e8ccfed0ecb9595cdb2cc754e493f993109b5421f80811ca3885d30",
+  "frontend/src/modules/agent/AgentCapabilityDialog.tsx": "87366f81d97ad1d476c233d0023cb4be8329c8254d50e99b4e944c40b19ef86a",
+  "frontend/src/modules/agent/AgentCapabilityDialog.css": "73715a95ac3142b29135921de0da1e39c06425b3797d3ec8c9216fc4407585e6",
+  "ops/check_agent_capability_groups.mjs": "96b9584110df0af637a124495055988c7ae235dea54a842b4095fbcd4878165d",
+  "ops/check_agent_capability_render.mjs": "db8ff38b1f36d2af73c818476f3812c41e2485488a56aa7cf1ceb585f863bbf2"
+}

@@ -1,0 +1,38 @@
+{
+  "scope": "金额维护归价格中心；不改变核价、报价、物流计算或历史报价快照",
+  "deployed": false,
+  "database_migration_required": false,
+  "tests": [
+    {
+      "name": "pytest",
+      "errors": "0",
+      "failures": "0",
+      "skipped": "0",
+      "tests": "220",
+      "time": "3.356",
+      "timestamp": "2026-12-05T11:36:09.682960+08:00",
+      "hostname": "ytsbx.lan"
+    }
+  ],
+  "frontend": {
+    "typecheck": "passed",
+    "build": "passed before final history-label adjustment; final typecheck passed",
+    "browser": "isolated mocked API: initial 12.34 shown, edit prefills12.34, unchanged save request verified; not production E2E"
+  },
+  "source_hashes": {
+    "backend/app/modules/product/schema.py": "4c7b9ccfe0fcbe9e8de383526f5ff7658762f6e0ea8f950b003db8fdb28e8efb",
+    "backend/app/modules/product/service.py": "e9c1a649a332e2f66096db950ab6a7b65dd54496c020f0ab93a9fd503557c797",
+    "backend/app/modules/product/field_rules.py": "069106d121cece1ebd1a28bb6985e6302f3bf2a6c1ac18e2d1ee0405adadf570",
+    "backend/app/modules/pricing/schema.py": "e4e0ef927a81b695be6b7d9dae01ae022724d11e45b49b872c366d4ced5b14ff",
+    "backend/app/modules/pricing/router.py": "91176f2e3de5678bdc0536b6cacd589548eaf01eb80da54c0e339a86b22cd3bb",
+    "frontend/src/modules/product/ProductDetailPage.tsx": "5252851745c904bf53a6ebde902670ba1f5956324676a39fc817c7d4bc221073",
+    "frontend/src/modules/pricing/PriceCenterPage.tsx": "550dbf702f563cd74eb18c1c3b86587032511255ddc2441183d513df67a679d8",
+    "frontend/src/shared/api/pricing.ts": "c66c41a0ce356a97976f35872f7348fc255a5f5e75d7e9f281bda97de3ff85ac",
+    "frontend/src/shared/types.ts": "e1654ecfb1e810c6a8946cdc9211f46d6dab104663d81e8806c37d455beeb236",
+    "frontend/src/shared/api/product.ts": "612d29f7a98fe43beaba8c5ce5de88c20df1590347e957e7e45c3d4fe5a4c704",
+    "backend/tests/test_jst_product_sync.py": "71f2e00863f1d3e3e2341e6cac500e17e702a116a679db0fae61b9b0fcbfb366",
+    "backend/tests/test_packing_cost_ownership.py": "d10251d28b98a31158269920b52e66db3ac9d8bf528b0a002aae5623b71d0a7d",
+    "frontend/src/modules/pricing/SkuPackingCostPanel.tsx": "535a165a3041fd29b9d90822352dace560333ba2045b22f3df48d7ab3daff24c"
+  },
+  "remaining": "普通规格/真正套装关系与产品页面分区尚未实施；已只读核实JST组合装接口实际返回组成编码及数量，不能把普通款号分组当套装"
+}

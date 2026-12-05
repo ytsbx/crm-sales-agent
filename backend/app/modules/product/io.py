@@ -14,18 +14,12 @@ from app.modules.product.field_rules import normalize_numeric
 
 PRODUCT_TEMPLATE_HEADERS = [
     "产品名称",
-    "产品线",
-    "分类",
-    "品牌",
     "描述",
     "产品知识",
 ]
 
 PRODUCT_EXPORT_HEADERS = [
     "产品名称",
-    "产品线",
-    "分类",
-    "品牌",
     "状态",
     "SKU 数",
     "创建时间",
@@ -62,13 +56,14 @@ SKU_EXPORT_HEADERS = [
     "创建时间",
 ]
 
+PACKAGING_COLUMNS = {'bulk_length': '大货包装长(mm)', 'bulk_width': '大货包装宽(mm)', 'bulk_height': '大货包装高(mm)', 'bulk_gross_weight': '大货包装含包装重量(kg)', 'express_length': '快递包装长(mm)', 'express_width': '快递包装宽(mm)', 'express_height': '快递包装高(mm)', 'express_gross_weight': '快递包装含包装重量(kg)', 'carton_length': '外箱长(mm)', 'carton_width': '外箱宽(mm)', 'carton_height': '外箱高(mm)', 'carton_weight': '整件毛重(kg)'}
+SKU_TEMPLATE_HEADERS += list(PACKAGING_COLUMNS.values())
+SKU_EXPORT_HEADERS += list(PACKAGING_COLUMNS.values())
+
 
 def product_export_row(product, sku_count: int) -> list:
     return [
         product.name,
-        product.product_line or "",
-        product.category or "",
-        product.brand or "",
         product.status,
         sku_count,
         to_business(product.created_at).strftime("%Y-%m-%d") if product.created_at else "",
@@ -87,7 +82,7 @@ def sku_export_row(sku, product_name: str | None) -> list:
         sku.moq if sku.moq is not None else "",
         sku.status,
         to_business(sku.created_at).strftime("%Y-%m-%d") if sku.created_at else "",
-    ]
+    ] + [getattr(sku, field, None) if getattr(sku, field, None) is not None else "" for field in PACKAGING_COLUMNS]
 
 
 def _sku_number(field: str, raw: str | None):
@@ -115,9 +110,6 @@ def _text(raw: str | None, label: str, max_length: int) -> str | None:
 # 中文表头 -> 列名的映射集中在这里，router 不再自己拼。
 
 PRODUCT_COLUMN_LABELS = {
-    "product_line": "产品线",
-    "category": "分类",
-    "brand": "品牌",
     "description": "描述",
     "knowledge": "产品知识",
 }
@@ -125,9 +117,6 @@ PRODUCT_COLUMN_LABELS = {
 #: 文本列的库内长度上限（与 product/model.py 的 String(...) 对齐）。
 #: 导入时就按它校验，超长给一句人话，而不是让数据库抛方言错误。
 PRODUCT_TEXT_LIMITS = {
-    "product_line": 64,
-    "category": 64,
-    "brand": 64,
     # description / knowledge 是 Text 列，不设实际上限（给一个防爆值即可）
     "description": 100000,
     "knowledge": 100000,
@@ -166,4 +155,5 @@ def sku_fields_from_row(row: dict) -> dict:
         "moq": _sku_number("moq", moq),
         "package_type": _text(row.get("包装方式"), "包装方式", 64),
         "unit": _text(row.get("单位"), "单位", 16) or "件",
+        **{field: _sku_number(field, row[label]) for field, label in PACKAGING_COLUMNS.items() if label in row},
     }

@@ -20,9 +20,8 @@ def serialize_product(product: Product, *, sku_count: int = 0) -> dict:
     return {
         "id": product.id,
         "name": product.name,
-        "product_line": product.product_line,
-        "category": product.category,
-        "brand": product.brand,
+        "jst_style_code": product.jst_style_code,
+        "source_image_url": product.source_image_url,
         "description": product.description,
         "knowledge": product.knowledge,
         "status": product.status,
@@ -38,6 +37,9 @@ def serialize_sku(sku: Sku, *, product_name: str | None = None) -> dict:
         "product_id": sku.product_id,
         "product_name": product_name,
         "sku_code": sku.sku_code,
+        "jst_id": sku.jst_id,
+        "jst_bundle_code": sku.jst_bundle_code,
+        "source_image_url": sku.source_image_url,
         "name": sku.name,
         "specification": sku.specification,
         "color": sku.color,
@@ -48,6 +50,20 @@ def serialize_sku(sku: Sku, *, product_name: str | None = None) -> dict:
         "weight": _number(sku.weight),
         "carton_qty": sku.carton_qty,
         "carton_volume": _number(sku.carton_volume),
+        "bulk_length": sku.bulk_length,
+        "bulk_width": sku.bulk_width,
+        "bulk_height": sku.bulk_height,
+        "bulk_gross_weight": sku.bulk_gross_weight,
+        "express_length": sku.express_length,
+        "express_width": sku.express_width,
+        "express_height": sku.express_height,
+        "express_gross_weight": sku.express_gross_weight,
+        "unit_package_volume": sku.unit_package_volume,
+        "carton_length": sku.carton_length,
+        "carton_width": sku.carton_width,
+        "carton_height": sku.carton_height,
+        "carton_weight": sku.carton_weight,
+        "outer_carton_code": sku.outer_carton_code,
         "moq": sku.moq,
         "package_type": sku.package_type,
         "unit": sku.unit,
@@ -59,7 +75,6 @@ def serialize_sku(sku: Sku, *, product_name: str | None = None) -> dict:
 def build_product_stmt(
     keyword: str | None = None,
     status: str | None = None,
-    category: str | None = None,
 ) -> Select:
     stmt = select(Product).where(Product.deleted_at.is_(None))
     if keyword:
@@ -68,7 +83,7 @@ def build_product_stmt(
         #
         # 为什么是这个场景：产品中心那页是**按产品**呈现的，但业务员手里拿到的
         # 往往是 SKU 编码（`TP-1210-ST`）或 SKU 名（"田字塑料托盘 1200×1000 黑色"）。
-        # 从前只能搜产品名/产品线/品牌，拿编码搜是空结果 —— 明明库里有。
+        # 从前只能搜产品名，拿编码搜是空结果 —— 明明库里有。
         #
         # ⚠️ 必须用 `exists` 子查询，**不能 join skus**：
         # 一个产品下有 N 个 SKU 时 join 会把产品行复制 N 份，
@@ -89,15 +104,11 @@ def build_product_stmt(
         stmt = stmt.where(
             or_(
                 Product.name.ilike(like),
-                Product.product_line.ilike(like),
-                Product.brand.ilike(like),
                 matched_sku,
             )
         )
     if status:
         stmt = stmt.where(Product.status == status)
-    if category:
-        stmt = stmt.where(Product.category == category)
     return stmt.order_by(Product.id.desc())
 
 

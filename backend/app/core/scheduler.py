@@ -217,6 +217,16 @@ def _register_oa_template_watch_job() -> None:
     )
 
 
+async def run_jst_product_sync_job() -> None:
+    from app.modules.product.jst_sync import run_sync
+    for kind, label in (('sku', '产品'), ('bundle', '组合套装')):
+        try:
+            result = await run_sync(max_pages=2000, kind=kind)
+            logger.info('聚水潭%s同步：新增%s 更新%s 跳过%s', label, result['created'], result['updated'], result['skipped'])
+        except Exception as error:
+            logger.error('聚水潭%s同步未完成，进度已保留：%s', label, type(error).__name__)
+
+
 def start_scheduler() -> None:
     """应用启动时调用：注册周期任务并启动调度器。
 
@@ -227,6 +237,14 @@ def start_scheduler() -> None:
 
     wecom = wecom_client.get_client()
     wecom_events_enabled = wecom.callback_ready() and wecom.external_ready()
+    if settings.jst_product_sync_enabled:
+        from app.modules.product.stocks import run_stock_sync
+        scheduler.add_job(run_stock_sync, 'interval', minutes=settings.jst_product_sync_minutes,
+                          id='jst_stock_sync', name='聚水潭分仓库存同步', max_instances=1,
+                          coalesce=True, misfire_grace_time=3600)
+        scheduler.add_job(run_jst_product_sync_job, 'interval', minutes=settings.jst_product_sync_minutes,
+                          id='jst_product_sync', name='聚水潭产品同步', max_instances=1,
+                          coalesce=True, misfire_grace_time=300, next_run_time=datetime.now(UTC))
     if wecom_events_enabled:
         async def sync_wecom_events() -> None:
             async with SessionLocal() as session:
@@ -239,7 +257,7 @@ def start_scheduler() -> None:
         if settings.scheduler_oa_sync_enabled:
             _register_oa_sync_job()
             _register_oa_template_watch_job()
-        if settings.scheduler_oa_sync_enabled or wecom_events_enabled:
+        if settings.scheduler_oa_sync_enabled or wecom_events_enabled or settings.jst_product_sync_enabled:
             scheduler.start()
         logger.info("通用定时任务已关闭；OA 自动同步：%s；企微变更同步：%s",
                     settings.scheduler_oa_sync_enabled, wecom_events_enabled)

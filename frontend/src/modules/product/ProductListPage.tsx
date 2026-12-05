@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { emptyText } from '../../shared/hooks/emptyText'
 import { Button, Dropdown, Input, Modal, Table, TextArea, Toast } from '@douyinfe/semi-ui'
 
-import { createProduct, listProducts, type ProductPayload } from '../../shared/api/product'
+import { createProduct, listProducts, getJstProductSync, runJstProductSync, type ProductPayload } from '../../shared/api/product'
 import PageHeader from '../../shared/components/PageHeader'
 import { usePermissions } from '../../shared/hooks/permissions'
 import type { Product } from '../../shared/types'
@@ -19,9 +19,6 @@ import CsvImportButtons from '../../shared/components/CsvImportButtons'
 
 const EMPTY_FORM: ProductPayload = {
   name: '',
-  product_line: '',
-  category: '',
-  brand: '',
   description: '',
 }
 
@@ -82,6 +79,11 @@ export default function ProductListPage() {
     queryFn: () => listProducts({ keyword, page, page_size: pageSize }),
   })
 
+  const syncQuery = useQuery({ queryKey: ['jst-product-sync'], queryFn: getJstProductSync, enabled: can('product:view'), refetchInterval: 15000 })
+  const syncMutation = useMutation({ mutationFn: runJstProductSync,
+    onSuccess: () => { Toast.success('已安排产品同步'); void syncQuery.refetch() },
+    onError: (error: Error) => Toast.error(error.message),
+  })
   const createMutation = useMutation({
     mutationFn: (payload: ProductPayload) => createProduct(payload),
     onSuccess: (product) => {
@@ -119,13 +121,12 @@ export default function ProductListPage() {
           }}
           onClick={() => navigate(`/products/${record.id}`)}
         >
+          {record.source_image_url && <img src={record.source_image_url} alt="" loading="lazy" referrerPolicy="no-referrer"
+            style={{ width: 36, height: 36, objectFit: 'contain', verticalAlign: 'middle', marginRight: 8 }} />}
           {text}
         </button>
       ),
     },
-    { title: '产品线', dataIndex: 'product_line', width: compact ? 100 : 140, render: (v: string | null) => v ?? '-' },
-    { title: '分类', dataIndex: 'category', width: compact ? 100 : 120, render: (v: string | null) => v ?? '-' },
-    { title: '品牌', dataIndex: 'brand', width: compact ? 90 : 120, render: (v: string | null) => v ?? '-' },
     { title: 'SKU 数', dataIndex: 'sku_count', width: compact ? 70 : 90 },
     {
       title: '状态',
@@ -154,9 +155,9 @@ export default function ProductListPage() {
           <Input
             // 支持 SKU 编码 / SKU 名称（2026-10-10）。业务员手里拿到的常常是
             // `TP-1210-ST` 这种编码、或者「田字塑料托盘 1200×1000 黑色」这种 SKU 名，
-            // 从前只能搜产品名/产品线/品牌，拿编码搜是空结果。
+            // 从前只能搜产品名，拿编码搜是空结果。
             // 文案一并写出来 —— 能搜什么不写清楚，等于没做。
-            placeholder="搜索产品名称 / SKU 编码 / SKU 名称 / 产品线 / 品牌"
+            placeholder="搜索产品名称 / SKU 编码 / SKU 名称"
             value={keywordInput}
             onChange={setKeywordInput}
             onEnterPress={() => {
@@ -179,6 +180,7 @@ export default function ProductListPage() {
             查询
           </Button>
           <div style={{ flex: 1 }} />
+          <Button theme="outline" onClick={() => navigate('/product-inventory')}>产品库存</Button>
           {/* 下面那组「产品模板 / SKU模板 / 导出 / 批量导入」整组都要「产品管理」权限
               （后端 io_router 也按同一个权限把守）。没有权限的角色从前是**什么都看不到、
               也什么都不知道** —— 这里补一句常驻灰字：缺哪个权限、找谁开、或者请谁代做。
@@ -196,6 +198,9 @@ export default function ProductListPage() {
               {PRODUCT_MANAGE_PERMISSION_REASON}
             </div>
           )}
+          {syncQuery.data && <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>聚水潭：{syncQuery.data.status === 'running' ? '同步中' : syncQuery.data.status === 'failed' ? '同步未完成' : syncQuery.data.products_imported ? `已接入 ${syncQuery.data.products_imported} 个商品` : syncQuery.data.checked_until ? `初始化处理中，已检查至 ${syncQuery.data.checked_until.slice(0, 10)}` : '尚未同步'}{syncQuery.data.last_error && ` · ${syncQuery.data.last_error}`}</span>}
+          {can('product:manage') && <Button theme="outline" loading={syncMutation.isPending || syncQuery.data?.status === 'running'}
+            onClick={() => syncMutation.mutate()}>同步聚水潭产品</Button>}
           {can('product:manage') && (
             <CsvImportButtons
               invalidateQueryKeys={['products', 'skus']}
@@ -306,27 +311,6 @@ export default function ProductListPage() {
               <div className="full">
                 <FormLabel required>产品名称</FormLabel>
                 <Input value={form.name} onChange={(v) => setForm({ ...form, name: v })} />
-              </div>
-              <div>
-                <div className="form-field-label">产品线</div>
-                <Input
-                  value={form.product_line ?? ''}
-                  onChange={(v) => setForm({ ...form, product_line: v })}
-                  placeholder="塑料制品"
-                />
-              </div>
-              <div>
-                <div className="form-field-label">分类</div>
-                <Input
-                  value={form.category ?? ''}
-                  onChange={(v) => setForm({ ...form, category: v })}
-                  placeholder="自行填写产品分类"
-                  maxLength={64}
-                />
-              </div>
-              <div className="full">
-                <div className="form-field-label">品牌</div>
-                <Input value={form.brand ?? ''} onChange={(v) => setForm({ ...form, brand: v })} />
               </div>
               <div className="full">
                 <div className="form-field-label">销售说明</div>

@@ -41,7 +41,7 @@ from app.modules.agent.schema import (
     SessionIn,
     StreamMessageIn,
 )
-from app.modules.agent.tools import TOOLS
+from app.modules.agent.tools import TOOLS, missing_permissions
 
 router = APIRouter(tags=["Agent"])
 
@@ -754,7 +754,7 @@ async def list_executions(
 
 @router.get("/agent/tools")
 async def list_tools(
-    _: CurrentUser = Depends(require_permission("agent:use")),
+    user: CurrentUser = Depends(require_permission("agent:use")),
 ):
     """把工具清单暴露出来，便于前端展示"Agent 能做什么、哪些要确认"。"""
     return ok(
@@ -766,6 +766,7 @@ async def list_tools(
                 "risk_level": spec.risk,
             }
             for spec in TOOLS.values()
+            if not missing_permissions(spec, user)
         ]
     )
 

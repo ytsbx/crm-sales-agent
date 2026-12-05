@@ -1,0 +1,141 @@
+[
+  {
+    "backup": "/opt/crm-sales-agent/backup/unified-fa50cba1e04e-6k7mo9ss/web",
+    "backup_mtime": "2026-12-03T10:13:13.064375+08:00",
+    "task_chunk": "TaskListPage-BwBugVOL.js",
+    "fold": true,
+    "commits": [
+      "8b9ae66da312fb3fdba1102b92e55958d9b095cd",
+      "8b9ae66da312fb3fdba1102b92e55958d9b095cd"
+    ]
+  },
+  {
+    "backup": "/opt/crm-sales-agent/backup/unified-5418979cc13b-mp9b7rfl/web",
+    "backup_mtime": "2026-12-03T14:49:08.198316+08:00",
+    "task_chunk": "TaskListPage-D0TlMZ44.js",
+    "fold": true,
+    "commits": [
+      "cac2376a25a2499b10ea3b9fed3b95dccf36df86",
+      "cac2376a25a2499b10ea3b9fed3b95dccf36df86"
+    ]
+  },
+  {
+    "backup": "/opt/crm-sales-agent/backup/frontend-src-before-8b9ae66d-20261203/dist",
+    "backup_mtime": "2026-12-01T14:55:55.430234+08:00",
+    "task_chunk": "TaskListPage-cTw3Msr5.js",
+    "fold": true,
+    "commits": []
+  },
+  {
+    "backup": "/opt/crm-sales-agent/backup/web-dist-refresh-20261204-093259",
+    "backup_mtime": "2026-12-03T18:24:05.862423+08:00",
+    "task_chunk": "TaskListPage-DIv0ajYb.js",
+    "fold": true,
+    "commits": []
+  },
+  {
+    "backup": "/opt/crm-sales-agent/backup/frontend-src-before-fa50cba1-20261203/dist",
+    "backup_mtime": "2026-12-03T10:13:13.064375+08:00",
+    "task_chunk": "TaskListPage-BwBugVOL.js",
+    "fold": true,
+    "commits": []
+  },
+  {
+    "backup": "/opt/crm-sales-agent/backup/unified-8b9ae66da312-w14m2bkm/web",
+    "backup_mtime": "2026-12-02T17:14:49.967913+08:00",
+    "task_chunk": "TaskListPage-Cr_U2ciK.js",
+    "fold": true,
+    "commits": [
+      "6cb10825d1792d12e18d7de1efa26a58a337c00a",
+      "6cb10825d1792d12e18d7de1efa26a58a337c00a"
+    ]
+  },
+  {
+    "backup": "/opt/crm-sales-agent/backup/unified-b62bcfe1404b-cp4qroon/web",
+    "backup_mtime": "2026-12-03T15:18:52.371215+08:00",
+    "task_chunk": "TaskListPage-hej6I9xo.js",
+    "fold": true,
+    "commits": [
+      "5418979cc13b56d6b4fe76868fa7e2e5882c5df5",
+      "5418979cc13b56d6b4fe76868fa7e2e5882c5df5"
+    ]
+  },
+  {
+    "backup": "/opt/crm-sales-agent/backup/unified-504f8f410f3d-e0gljo2t/web",
+    "backup_mtime": "2026-12-03T16:28:11.414567+08:00",
+    "task_chunk": "TaskListPage-DAWxQUmG.js",
+    "fold": true,
+    "commits": [
+      "c4462ef94ef045f5918a3d1252315a18f5c184a2",
+      "c4462ef94ef045f5918a3d1252315a18f5c184a2"
+    ]
+  },
+  {
+    "backup": "/opt/crm-sales-agent/backup/survey-optional-name-DGSRzX/web-dist",
+    "backup_mtime": "2026-12-04T11:14:36.790099+08:00",
+    "task_chunk": "TaskListPage-DUQ0SMTH.js",
+    "fold": true,
+    "commits": []
+  },
+  {
+    "backup": "/opt/crm-sales-agent/backup/full-20261204-111233/web-dist",
+    "backup_mtime": "2026-12-04T10:46:01.540062+08:00",
+    "task_chunk": "TaskListPage-CLb0TmJ6.js",
+    "fold": true,
+    "commits": []
+  },
+  {
+    "backup": "/opt/crm-sales-agent/backup/unified-6cb10825d179-oic758fh/web",
+    "backup_mtime": "2026-12-02T09:18:17.243633+08:00",
+    "task_chunk": "TaskListPage-CISjyp5G.js",
+    "fold": true,
+    "commits": [
+      "edbee2279016c28252da5d61bd5b82dc82bead00",
+      "edbee2279016c28252da5d61bd5b82dc82bead00"
+    ]
+  },
+  {
+    "backup": "/opt/crm-sales-agent/backup/unified-cac2376a25a2-dkkh35rw/web",
+    "backup_mtime": "2026-12-03T10:18:29.998044+08:00",
+    "task_chunk": "TaskListPage-BrG4jB4C.js",
+    "fold": true,
+    "commits": [
+      "fa50cba1e04e88c3984214aff8d4368ae0b9f64c",
+      "fa50cba1e04e88c3984214aff8d4368ae0b9f64c"
+    ]
+  },
+  {
+    "backup": "/opt/crm-sales-agent/backup/unified-c4462ef94ef0-bkptjhq5/web",
+    "backup_mtime": "2026-12-03T16:03:04.849586+08:00",
+    "task_chunk": "TaskListPage-BOo7W9dB.js",
+    "fold": true,
+    "commits": [
+      "b62bcfe1404b63f84b1b447cb0c955c86e92336a",
+      "b62bcfe1404b63f84b1b447cb0c955c86e92336a"
+    ]
+  },
+  {
+    "backup": "/opt/crm-sales-agent/backup/web-dist-20261203-181527",
+    "backup_mtime": "2026-12-03T16:38:49.682106+08:00",
+    "task_chunk": "TaskListPage-Brg8YMRr.js",
+    "fold": true,
+    "commits": []
+  },
+  {
+    "backup": "/opt/crm-sales-agent/backup/web-dist-20261203-182406",
+    "backup_mtime": "2026-12-03T18:15:21.063792+08:00",
+    "task_chunk": "TaskListPage-hRP6AA3A.js",
+    "fold": true,
+    "commits": []
+  },
+  {
+    "backup": "/opt/crm-sales-agent/backup/unified-edbee2279016-d42d9t_5/web",
+    "backup_mtime": "2026-12-01T17:01:24.659593+08:00",
+    "task_chunk": "TaskListPage-DWPBMqqY.js",
+    "fold": true,
+    "commits": [
+      "b2e802235c3d6db4ef9de18bb3bef227a20b5710",
+      "b2e802235c3d6db4ef9de18bb3bef227a20b5710"
+    ]
+  }
+]

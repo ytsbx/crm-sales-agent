@@ -221,8 +221,15 @@ export function rejectAgentAction(actionId: number, reason?: string) {
   return api.post<AgentActionRow>(`/agent/actions/${actionId}/reject`, { reason })
 }
 
+export interface AgentToolRow {
+  name: string
+  label: string
+  description: string
+  risk_level: string
+}
+
 export function listAgentTools() {
-  return api.get<Array<{ name: string; label: string; description: string; risk_level: string }>>(
+  return api.get<AgentToolRow[]>(
     '/agent/tools',
   )
 }

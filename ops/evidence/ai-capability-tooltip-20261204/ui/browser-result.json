@@ -1,0 +1,16 @@
+{
+  "passed": true,
+  "mocked_api": true,
+  "production_accessed": false,
+  "requests": [
+    "/api/v1/notifications/unread-count",
+    "/api/v1/auth/me",
+    "/api/v1/agent/sessions",
+    "/api/v1/agent/tools",
+    "/api/v1/notifications/unread-count",
+    "/api/v1/auth/me",
+    "/api/v1/agent/sessions",
+    "/api/v1/agent/tools"
+  ],
+  "errors": []
+}

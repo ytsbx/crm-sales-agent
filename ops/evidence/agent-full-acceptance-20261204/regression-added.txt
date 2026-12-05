@@ -1,0 +1,1140 @@
+FF..FFF.                                                                 [100%]
+=================================== FAILURES ===================================
+_____________________________ test_remaining_reads _____________________________
+
+self = <sqlalchemy.engine.base.Connection object at 0x10ab0d8b0>
+dialect = <sqlalchemy.dialects.sqlite.pysqlite.SQLiteDialect_pysqlite object at 0x10a5de5d0>
+context = <sqlalchemy.dialects.sqlite.base.SQLiteExecutionContext object at 0x10abb3d70>
+statement = <sqlalchemy.dialects.sqlite.base.SQLiteCompiler object at 0x10abb3e30>
+parameters = [(1,)]
+
+    def _exec_single_context(
+        self,
+        dialect: Dialect,
+        context: ExecutionContext,
+        statement: Union[str, Compiled],
+        parameters: Optional[_AnyMultiExecuteParams],
+    ) -> CursorResult[Any]:
+        """continue the _execute_context() method for a single DBAPI
+        cursor.execute() or cursor.executemany() call.
+    
+        """
+        if dialect.bind_typing is BindTyping.SETINPUTSIZES:
+            generic_setinputsizes = context._prepare_set_input_sizes()
+    
+            if generic_setinputsizes:
+                try:
+                    dialect.do_set_input_sizes(
+                        context.cursor, generic_setinputsizes, context
+                    )
+                except BaseException as e:
+                    self._handle_dbapi_exception(
+                        e, str(statement), parameters, None, context
+                    )
+    
+        cursor, str_statement, parameters = (
+            context.cursor,
+            context.statement,
+            context.parameters,
+        )
+    
+        effective_parameters: Optional[_AnyExecuteParams]
+    
+        if not context.executemany:
+            effective_parameters = parameters[0]
+        else:
+            effective_parameters = parameters
+    
+        if self._has_events or self.engine._has_events:
+            for fn in self.dispatch.before_cursor_execute:
+                str_statement, effective_parameters = fn(
+                    self,
+                    cursor,
+                    str_statement,
+                    effective_parameters,
+                    context,
+                    context.executemany,
+                )
+    
+        if self._echo:
+            self._log_info(str_statement)
+    
+            stats = context._get_cache_stats()
+    
+            if not self.engine.hide_parameters:
+                self._log_info(
+                    "[%s] %r",
+                    stats,
+                    sql_util._repr_params(
+                        effective_parameters,
+                        batches=10,
+                        ismulti=context.executemany,
+                    ),
+                )
+            else:
+                self._log_info(
+                    "[%s] [SQL parameters hidden due to hide_parameters=True]",
+                    stats,
+                )
+    
+        evt_handled: bool = False
+        try:
+            if context.execute_style is ExecuteStyle.EXECUTEMANY:
+                effective_parameters = cast(
+                    "_CoreMultiExecuteParams", effective_parameters
+                )
+                if self.dialect._has_events:
+                    for fn in self.dialect.dispatch.do_executemany:
+                        if fn(
+                            cursor,
+                            str_statement,
+                            effective_parameters,
+                            context,
+                        ):
+                            evt_handled = True
+                            break
+                if not evt_handled:
+                    self.dialect.do_executemany(
+                        cursor,
+                        str_statement,
+                        effective_parameters,
+                        context,
+                    )
+            elif not effective_parameters and context.no_parameters:
+                if self.dialect._has_events:
+                    for fn in self.dialect.dispatch.do_execute_no_params:
+                        if fn(cursor, str_statement, context):
+                            evt_handled = True
+                            break
+                if not evt_handled:
+                    self.dialect.do_execute_no_params(
+                        cursor, str_statement, context
+                    )
+            else:
+                effective_parameters = cast(
+                    "_CoreSingleExecuteParams", effective_parameters
+                )
+                if self.dialect._has_events:
+                    for fn in self.dialect.dispatch.do_execute:
+                        if fn(
+                            cursor,
+                            str_statement,
+                            effective_parameters,
+                            context,
+                        ):
+                            evt_handled = True
+                            break
+                if not evt_handled:
+>                   self.dialect.do_execute(
+                        cursor, str_statement, effective_parameters, context
+                    )
+
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1969: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <sqlalchemy.dialects.sqlite.pysqlite.SQLiteDialect_pysqlite object at 0x10a5de5d0>
+cursor = <sqlite3.Cursor object at 0x10ac15140>
+statement = 'SELECT wecom_external_contacts.id, wecom_external_contacts.crm_contact_id \nFROM wecom_external_contacts \nWHERE wecom_external_contacts.crm_contact_id IN (?)'
+parameters = (1,)
+context = <sqlalchemy.dialects.sqlite.base.SQLiteExecutionContext object at 0x10abb3d70>
+
+    def do_execute(self, cursor, statement, parameters, context=None):
+>       cursor.execute(statement, parameters)
+E       sqlite3.OperationalError: no such table: wecom_external_contacts
+
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py:952: OperationalError
+
+The above exception was the direct cause of the following exception:
+
+full_data = (<sqlalchemy.orm.session.Session object at 0x1078ce150>, <test_agent_full_acceptance.AcceptanceSession object at 0x10a...), <app.modules.quote.model.Quote object at 0x107915640>, <app.modules.quote.model.QuoteVersion object at 0x107915550>)
+
+    @pytest.mark.anyio
+    async def test_remaining_reads(full_data):
+     raw,session,ctx,q,v=full_data
+     assert (await tools.list_opportunities(ctx))['count']==2
+     tasks=(await tools.list_my_tasks(ctx))['tasks'];assert len(tasks)==1 and tasks[0]['overdue'] is True
+     assert (await tools.list_sku_options(ctx,keyword='COST'))['count']==1
+     assert (await tools.search_skus(ctx,keyword='回归产品'))['count']==1
+     assert (await tools.search_leads(ctx,keyword='甲线索'))['count']==1
+>    assert (await tools.get_contact(ctx,1))['name']=='甲联系人'
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_agent_full_acceptance.py:34: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+app/modules/agent/tools.py:1582: in get_contact
+    return await serialize_contact_masked(ctx.session, ctx.user, contact)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+app/modules/customer/service.py:839: in serialize_contact_masked
+    return (await serialize_contacts_masked(session, user, [contact]))[0]
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+app/modules/customer/service.py:698: in serialize_contacts_masked
+    remarks = await visible_wecom_remarks(session, user, contacts)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+app/modules/customer/service.py:758: in visible_wecom_remarks
+    await session.execute(
+tests/conftest.py:74: in execute
+    return self._session.execute(stmt, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py:2373: in execute
+    return self._execute_internal(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py:2271: in _execute_internal
+    result: Result[Any] = compile_state_cls.orm_execute_statement(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/context.py:306: in orm_execute_statement
+    result = conn.execute(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1421: in execute
+    return meth(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/sql/elements.py:526: in _execute_on_connection
+    return connection._execute_clauseelement(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1643: in _execute_clauseelement
+    ret = self._execute_context(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1848: in _execute_context
+    return self._exec_single_context(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1988: in _exec_single_context
+    self._handle_dbapi_exception(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:2365: in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1969: in _exec_single_context
+    self.dialect.do_execute(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <sqlalchemy.dialects.sqlite.pysqlite.SQLiteDialect_pysqlite object at 0x10a5de5d0>
+cursor = <sqlite3.Cursor object at 0x10ac15140>
+statement = 'SELECT wecom_external_contacts.id, wecom_external_contacts.crm_contact_id \nFROM wecom_external_contacts \nWHERE wecom_external_contacts.crm_contact_id IN (?)'
+parameters = (1,)
+context = <sqlalchemy.dialects.sqlite.base.SQLiteExecutionContext object at 0x10abb3d70>
+
+    def do_execute(self, cursor, statement, parameters, context=None):
+>       cursor.execute(statement, parameters)
+E       sqlalchemy.exc.OperationalError: (sqlite3.OperationalError) no such table: wecom_external_contacts
+E       [SQL: SELECT wecom_external_contacts.id, wecom_external_contacts.crm_contact_id 
+E       FROM wecom_external_contacts 
+E       WHERE wecom_external_contacts.crm_contact_id IN (?)]
+E       [parameters: (1,)]
+E       (Background on this error at: https://sqlalche.me/e/20/e3q8)
+
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py:952: OperationalError
+_______________________________ test_read_scopes _______________________________
+
+self = <sqlalchemy.engine.base.Connection object at 0x10b41b440>
+dialect = <sqlalchemy.dialects.sqlite.pysqlite.SQLiteDialect_pysqlite object at 0x10aabe060>
+context = <sqlalchemy.dialects.sqlite.base.SQLiteExecutionContext object at 0x10b413170>
+statement = <sqlalchemy.dialects.sqlite.base.SQLiteCompiler object at 0x10b413260>
+parameters = [(1,)]
+
+    def _exec_single_context(
+        self,
+        dialect: Dialect,
+        context: ExecutionContext,
+        statement: Union[str, Compiled],
+        parameters: Optional[_AnyMultiExecuteParams],
+    ) -> CursorResult[Any]:
+        """continue the _execute_context() method for a single DBAPI
+        cursor.execute() or cursor.executemany() call.
+    
+        """
+        if dialect.bind_typing is BindTyping.SETINPUTSIZES:
+            generic_setinputsizes = context._prepare_set_input_sizes()
+    
+            if generic_setinputsizes:
+                try:
+                    dialect.do_set_input_sizes(
+                        context.cursor, generic_setinputsizes, context
+                    )
+                except BaseException as e:
+                    self._handle_dbapi_exception(
+                        e, str(statement), parameters, None, context
+                    )
+    
+        cursor, str_statement, parameters = (
+            context.cursor,
+            context.statement,
+            context.parameters,
+        )
+    
+        effective_parameters: Optional[_AnyExecuteParams]
+    
+        if not context.executemany:
+            effective_parameters = parameters[0]
+        else:
+            effective_parameters = parameters
+    
+        if self._has_events or self.engine._has_events:
+            for fn in self.dispatch.before_cursor_execute:
+                str_statement, effective_parameters = fn(
+                    self,
+                    cursor,
+                    str_statement,
+                    effective_parameters,
+                    context,
+                    context.executemany,
+                )
+    
+        if self._echo:
+            self._log_info(str_statement)
+    
+            stats = context._get_cache_stats()
+    
+            if not self.engine.hide_parameters:
+                self._log_info(
+                    "[%s] %r",
+                    stats,
+                    sql_util._repr_params(
+                        effective_parameters,
+                        batches=10,
+                        ismulti=context.executemany,
+                    ),
+                )
+            else:
+                self._log_info(
+                    "[%s] [SQL parameters hidden due to hide_parameters=True]",
+                    stats,
+                )
+    
+        evt_handled: bool = False
+        try:
+            if context.execute_style is ExecuteStyle.EXECUTEMANY:
+                effective_parameters = cast(
+                    "_CoreMultiExecuteParams", effective_parameters
+                )
+                if self.dialect._has_events:
+                    for fn in self.dialect.dispatch.do_executemany:
+                        if fn(
+                            cursor,
+                            str_statement,
+                            effective_parameters,
+                            context,
+                        ):
+                            evt_handled = True
+                            break
+                if not evt_handled:
+                    self.dialect.do_executemany(
+                        cursor,
+                        str_statement,
+                        effective_parameters,
+                        context,
+                    )
+            elif not effective_parameters and context.no_parameters:
+                if self.dialect._has_events:
+                    for fn in self.dialect.dispatch.do_execute_no_params:
+                        if fn(cursor, str_statement, context):
+                            evt_handled = True
+                            break
+                if not evt_handled:
+                    self.dialect.do_execute_no_params(
+                        cursor, str_statement, context
+                    )
+            else:
+                effective_parameters = cast(
+                    "_CoreSingleExecuteParams", effective_parameters
+                )
+                if self.dialect._has_events:
+                    for fn in self.dialect.dispatch.do_execute:
+                        if fn(
+                            cursor,
+                            str_statement,
+                            effective_parameters,
+                            context,
+                        ):
+                            evt_handled = True
+                            break
+                if not evt_handled:
+>                   self.dialect.do_execute(
+                        cursor, str_statement, effective_parameters, context
+                    )
+
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1969: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <sqlalchemy.dialects.sqlite.pysqlite.SQLiteDialect_pysqlite object at 0x10aabe060>
+cursor = <sqlite3.Cursor object at 0x10b774fc0>
+statement = 'SELECT wecom_external_contacts.id, wecom_external_contacts.crm_contact_id \nFROM wecom_external_contacts \nWHERE wecom_external_contacts.crm_contact_id IN (?)'
+parameters = (1,)
+context = <sqlalchemy.dialects.sqlite.base.SQLiteExecutionContext object at 0x10b413170>
+
+    def do_execute(self, cursor, statement, parameters, context=None):
+>       cursor.execute(statement, parameters)
+E       sqlite3.OperationalError: no such table: wecom_external_contacts
+
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py:952: OperationalError
+
+The above exception was the direct cause of the following exception:
+
+full_data = (<sqlalchemy.orm.session.Session object at 0x10aabe900>, <test_agent_full_acceptance.AcceptanceSession object at 0x10a...), <app.modules.quote.model.Quote object at 0x1078f5580>, <app.modules.quote.model.QuoteVersion object at 0x1078f51c0>)
+
+    @pytest.mark.anyio
+    async def test_read_scopes(full_data):
+     raw,session,ctx,q,v=full_data
+     ctx=tools.ToolContext(session,make_user(1,permissions={'customer:view','opportunity:view','lead:view'},data_scope='self'),1)
+     assert [x['id'] for x in (await tools.list_opportunities(ctx))['opportunities']]==[1]
+     assert [x['id'] for x in (await tools.search_leads(ctx))['leads']]==[1]
+     with pytest.raises(AppError):await tools.get_contact(ctx,2)
+>    assert '13812345678' not in str(await tools.get_contact(ctx,1))
+                                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_agent_full_acceptance.py:46: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+app/modules/agent/tools.py:1582: in get_contact
+    return await serialize_contact_masked(ctx.session, ctx.user, contact)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+app/modules/customer/service.py:839: in serialize_contact_masked
+    return (await serialize_contacts_masked(session, user, [contact]))[0]
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+app/modules/customer/service.py:698: in serialize_contacts_masked
+    remarks = await visible_wecom_remarks(session, user, contacts)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+app/modules/customer/service.py:758: in visible_wecom_remarks
+    await session.execute(
+tests/conftest.py:74: in execute
+    return self._session.execute(stmt, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py:2373: in execute
+    return self._execute_internal(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py:2271: in _execute_internal
+    result: Result[Any] = compile_state_cls.orm_execute_statement(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/context.py:306: in orm_execute_statement
+    result = conn.execute(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1421: in execute
+    return meth(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/sql/elements.py:526: in _execute_on_connection
+    return connection._execute_clauseelement(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1643: in _execute_clauseelement
+    ret = self._execute_context(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1848: in _execute_context
+    return self._exec_single_context(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1988: in _exec_single_context
+    self._handle_dbapi_exception(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:2365: in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1969: in _exec_single_context
+    self.dialect.do_execute(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <sqlalchemy.dialects.sqlite.pysqlite.SQLiteDialect_pysqlite object at 0x10aabe060>
+cursor = <sqlite3.Cursor object at 0x10b774fc0>
+statement = 'SELECT wecom_external_contacts.id, wecom_external_contacts.crm_contact_id \nFROM wecom_external_contacts \nWHERE wecom_external_contacts.crm_contact_id IN (?)'
+parameters = (1,)
+context = <sqlalchemy.dialects.sqlite.base.SQLiteExecutionContext object at 0x10b413170>
+
+    def do_execute(self, cursor, statement, parameters, context=None):
+>       cursor.execute(statement, parameters)
+E       sqlalchemy.exc.OperationalError: (sqlite3.OperationalError) no such table: wecom_external_contacts
+E       [SQL: SELECT wecom_external_contacts.id, wecom_external_contacts.crm_contact_id 
+E       FROM wecom_external_contacts 
+E       WHERE wecom_external_contacts.crm_contact_id IN (?)]
+E       [parameters: (1,)]
+E       (Background on this error at: https://sqlalche.me/e/20/e3q8)
+
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py:952: OperationalError
+_____________ test_write_confirm_replay[create_followup-payload2] ______________
+
+self = <sqlalchemy.engine.base.Connection object at 0x10b2de030>
+dialect = <sqlalchemy.dialects.sqlite.pysqlite.SQLiteDialect_pysqlite object at 0x10bdf88c0>
+context = <sqlalchemy.dialects.sqlite.base.SQLiteExecutionContext object at 0x10bd41a00>
+statement = <sqlalchemy.dialects.sqlite.base.SQLiteCompiler object at 0x10bd40e90>
+parameters = [('followup:create:1', 'followup', 1, 1, '新增跟进：验收已沟通', '2026-12-04 08:49:19.259400')]
+
+    def _exec_single_context(
+        self,
+        dialect: Dialect,
+        context: ExecutionContext,
+        statement: Union[str, Compiled],
+        parameters: Optional[_AnyMultiExecuteParams],
+    ) -> CursorResult[Any]:
+        """continue the _execute_context() method for a single DBAPI
+        cursor.execute() or cursor.executemany() call.
+    
+        """
+        if dialect.bind_typing is BindTyping.SETINPUTSIZES:
+            generic_setinputsizes = context._prepare_set_input_sizes()
+    
+            if generic_setinputsizes:
+                try:
+                    dialect.do_set_input_sizes(
+                        context.cursor, generic_setinputsizes, context
+                    )
+                except BaseException as e:
+                    self._handle_dbapi_exception(
+                        e, str(statement), parameters, None, context
+                    )
+    
+        cursor, str_statement, parameters = (
+            context.cursor,
+            context.statement,
+            context.parameters,
+        )
+    
+        effective_parameters: Optional[_AnyExecuteParams]
+    
+        if not context.executemany:
+            effective_parameters = parameters[0]
+        else:
+            effective_parameters = parameters
+    
+        if self._has_events or self.engine._has_events:
+            for fn in self.dispatch.before_cursor_execute:
+                str_statement, effective_parameters = fn(
+                    self,
+                    cursor,
+                    str_statement,
+                    effective_parameters,
+                    context,
+                    context.executemany,
+                )
+    
+        if self._echo:
+            self._log_info(str_statement)
+    
+            stats = context._get_cache_stats()
+    
+            if not self.engine.hide_parameters:
+                self._log_info(
+                    "[%s] %r",
+                    stats,
+                    sql_util._repr_params(
+                        effective_parameters,
+                        batches=10,
+                        ismulti=context.executemany,
+                    ),
+                )
+            else:
+                self._log_info(
+                    "[%s] [SQL parameters hidden due to hide_parameters=True]",
+                    stats,
+                )
+    
+        evt_handled: bool = False
+        try:
+            if context.execute_style is ExecuteStyle.EXECUTEMANY:
+                effective_parameters = cast(
+                    "_CoreMultiExecuteParams", effective_parameters
+                )
+                if self.dialect._has_events:
+                    for fn in self.dialect.dispatch.do_executemany:
+                        if fn(
+                            cursor,
+                            str_statement,
+                            effective_parameters,
+                            context,
+                        ):
+                            evt_handled = True
+                            break
+                if not evt_handled:
+                    self.dialect.do_executemany(
+                        cursor,
+                        str_statement,
+                        effective_parameters,
+                        context,
+                    )
+            elif not effective_parameters and context.no_parameters:
+                if self.dialect._has_events:
+                    for fn in self.dialect.dispatch.do_execute_no_params:
+                        if fn(cursor, str_statement, context):
+                            evt_handled = True
+                            break
+                if not evt_handled:
+                    self.dialect.do_execute_no_params(
+                        cursor, str_statement, context
+                    )
+            else:
+                effective_parameters = cast(
+                    "_CoreSingleExecuteParams", effective_parameters
+                )
+                if self.dialect._has_events:
+                    for fn in self.dialect.dispatch.do_execute:
+                        if fn(
+                            cursor,
+                            str_statement,
+                            effective_parameters,
+                            context,
+                        ):
+                            evt_handled = True
+                            break
+                if not evt_handled:
+>                   self.dialect.do_execute(
+                        cursor, str_statement, effective_parameters, context
+                    )
+
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1969: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <sqlalchemy.dialects.sqlite.pysqlite.SQLiteDialect_pysqlite object at 0x10bdf88c0>
+cursor = <sqlite3.Cursor object at 0x10bd3d540>
+statement = 'INSERT INTO business_events (event_key, business_type, business_id, customer_id, title, created_at) VALUES (?, ?, ?, ..., business_id, customer_id, title, created_at, notification_payload, notification_processed_at, notification_error, id'
+parameters = ('followup:create:1', 'followup', 1, 1, '新增跟进：验收已沟通', '2026-12-04 08:49:19.259400')
+context = <sqlalchemy.dialects.sqlite.base.SQLiteExecutionContext object at 0x10bd41a00>
+
+    def do_execute(self, cursor, statement, parameters, context=None):
+>       cursor.execute(statement, parameters)
+E       sqlite3.OperationalError: no such table: business_events
+
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py:952: OperationalError
+
+The above exception was the direct cause of the following exception:
+
+session = <test_agent_full_acceptance.AcceptanceSession object at 0x1078f6e40>
+action = <app.modules.agent.model.AgentAction object at 0x10bdf9190>
+user = <app.core.deps.CurrentUser object at 0x10adaac90>
+
+    async def execute_action(
+        session: AsyncSession, *, action: AgentAction, user: CurrentUser
+    ) -> dict:
+        """用户确认后真正执行 L2 动作（L3 直接转审批流程）。"""
+        # 状态检查与写入不是原子的：并发双击"确认"会各自读到 awaiting_confirmation
+        # 然后各执行一次写动作（记跟进变两条）。先对动作行加行锁再查状态，
+        # 第二个请求会等到第一个提交后，看到的是已处理状态而被拦下。
+        await session.refresh(action, with_for_update=True)
+        if require_action_not_expired(action) not in PENDING_ACTION_STATUSES:
+            raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "该动作已经处理过了")
+        spec = TOOLS.get(action.tool_name)
+        if spec is None:
+            raise AppError(ErrorCode.NOT_FOUND, "找不到对应的工具", 404)
+        # 确认卡也是执行入口：权限可能在"AI 提议"之后被收回，
+        # 所以这里必须再判一次（判据与流式那处同一份 `ToolSpec.permissions`）。
+        ensure_tool_permission(spec, user)
+    
+        ctx = ToolContext(session=session, user=user, agent_session_id=action.session_id, action_id=action.id)
+        started = datetime.now(UTC)
+        try:
+            # 工具失败只回滚业务副作用，保留外层动作行锁与失败记录的事务。
+            async with session.begin_nested():
+>               result = await spec.handler(ctx, **(action.proposed_payload or {}))
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+app/modules/agent/runtime.py:989: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+app/modules/agent/tools.py:1287: in create_followup
+    followup, replayed = await create_manual_followup(ctx.session, ctx.user, payload, source="AGENT")
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+app/modules/followup/mutations.py:136: in create_manual_followup
+    await record_event_only(
+app/modules/followup/service.py:88: in record_event_only
+    event = await _insert_business_event_once(
+app/modules/followup/service.py:40: in _insert_business_event_once
+    return await session.scalar(statement)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/conftest.py:80: in scalar
+    return self._session.scalar(stmt, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py:2421: in scalar
+    return self._execute_internal(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py:2271: in _execute_internal
+    result: Result[Any] = compile_state_cls.orm_execute_statement(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/bulk_persistence.py:1322: in orm_execute_statement
+    result = conn.execute(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1421: in execute
+    return meth(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/sql/elements.py:526: in _execute_on_connection
+    return connection._execute_clauseelement(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1643: in _execute_clauseelement
+    ret = self._execute_context(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1848: in _execute_context
+    return self._exec_single_context(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1988: in _exec_single_context
+    self._handle_dbapi_exception(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:2365: in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1969: in _exec_single_context
+    self.dialect.do_execute(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <sqlalchemy.dialects.sqlite.pysqlite.SQLiteDialect_pysqlite object at 0x10bdf88c0>
+cursor = <sqlite3.Cursor object at 0x10bd3d540>
+statement = 'INSERT INTO business_events (event_key, business_type, business_id, customer_id, title, created_at) VALUES (?, ?, ?, ..., business_id, customer_id, title, created_at, notification_payload, notification_processed_at, notification_error, id'
+parameters = ('followup:create:1', 'followup', 1, 1, '新增跟进：验收已沟通', '2026-12-04 08:49:19.259400')
+context = <sqlalchemy.dialects.sqlite.base.SQLiteExecutionContext object at 0x10bd41a00>
+
+    def do_execute(self, cursor, statement, parameters, context=None):
+>       cursor.execute(statement, parameters)
+E       sqlalchemy.exc.OperationalError: (sqlite3.OperationalError) no such table: business_events
+E       [SQL: INSERT INTO business_events (event_key, business_type, business_id, customer_id, title, created_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (event_key) DO NOTHING RETURNING event_key, business_type, business_id, customer_id, title, created_at, notification_payload, notification_processed_at, notification_error, id]
+E       [parameters: ('followup:create:1', 'followup', 1, 1, '新增跟进：验收已沟通', '2026-12-04 08:49:19.259400')]
+E       (Background on this error at: https://sqlalche.me/e/20/e3q8)
+
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py:952: OperationalError
+
+The above exception was the direct cause of the following exception:
+
+full_data = (<sqlalchemy.orm.session.Session object at 0x102331f10>, <test_agent_full_acceptance.AcceptanceSession object at 0x107...), <app.modules.quote.model.Quote object at 0x10ad09280>, <app.modules.quote.model.QuoteVersion object at 0x10ad09430>)
+name = 'create_followup'
+payload = {'customer_id': 1, 'content': '验收已沟通', 'exemption_reason': 'business_closed'}
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize('name,payload',WRITES)
+    async def test_write_confirm_replay(full_data,name,payload):
+     raw,session,ctx,q,v=full_data
+     await build(raw,session,v,cost='complete');raw.commit()
+     if name=='create_quote_draft':raw.add(OpportunityItem(opportunity_id=1,sku_id=1,quantity=D(2)));raw.commit()
+     action=AgentAction(session_id=1,action_type=name,tool_name=name,risk_level=tools.TOOLS[name].risk,title='验收动作',status='awaiting_confirmation',proposed_payload=payload);raw.add(action);raw.commit()
+     before=(raw.query(Task).count(),raw.query(FollowUp).count())
+>    result=await runtime.execute_action(session,action=action,user=ctx.user)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_agent_full_acceptance.py:56: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+session = <test_agent_full_acceptance.AcceptanceSession object at 0x1078f6e40>
+action = <app.modules.agent.model.AgentAction object at 0x10bdf9190>
+user = <app.core.deps.CurrentUser object at 0x10adaac90>
+
+    async def execute_action(
+        session: AsyncSession, *, action: AgentAction, user: CurrentUser
+    ) -> dict:
+        """用户确认后真正执行 L2 动作（L3 直接转审批流程）。"""
+        # 状态检查与写入不是原子的：并发双击"确认"会各自读到 awaiting_confirmation
+        # 然后各执行一次写动作（记跟进变两条）。先对动作行加行锁再查状态，
+        # 第二个请求会等到第一个提交后，看到的是已处理状态而被拦下。
+        await session.refresh(action, with_for_update=True)
+        if require_action_not_expired(action) not in PENDING_ACTION_STATUSES:
+            raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "该动作已经处理过了")
+        spec = TOOLS.get(action.tool_name)
+        if spec is None:
+            raise AppError(ErrorCode.NOT_FOUND, "找不到对应的工具", 404)
+        # 确认卡也是执行入口：权限可能在"AI 提议"之后被收回，
+        # 所以这里必须再判一次（判据与流式那处同一份 `ToolSpec.permissions`）。
+        ensure_tool_permission(spec, user)
+    
+        ctx = ToolContext(session=session, user=user, agent_session_id=action.session_id, action_id=action.id)
+        started = datetime.now(UTC)
+        try:
+            # 工具失败只回滚业务副作用，保留外层动作行锁与失败记录的事务。
+            async with session.begin_nested():
+                result = await spec.handler(ctx, **(action.proposed_payload or {}))
+        except AppError as exc:
+            action.status = "failed"
+            action.result = {"error": exc.message}
+            await _record_execution(
+                session,
+                session_id=action.session_id,
+                action_id=action.id,
+                tool_name=action.tool_name,
+                risk=action.risk_level,
+                payload=action.proposed_payload or {},
+                output=None,
+                status="failed",
+                error=exc.message,
+                user=user,
+                started_at=started,
+            )
+            await session.commit()
+            raise
+        except Exception as exc:
+            safe_msg = f"工具内部异常（{type(exc).__name__}）"
+            action.status = "failed"
+            action.result = {"error": safe_msg}
+            await _record_execution(
+                session,
+                session_id=action.session_id,
+                action_id=action.id,
+                tool_name=action.tool_name,
+                risk=action.risk_level,
+                payload=action.proposed_payload or {},
+                output=None,
+                status="failed",
+                error=safe_msg,
+                user=user,
+                started_at=started,
+            )
+            await session.commit()
+>           raise AppError(ErrorCode.SYSTEM_ERROR, safe_msg, 502) from exc
+E           app.core.errors.AppError: 工具内部异常（OperationalError）
+
+app/modules/agent/runtime.py:1026: AppError
+____________ test_write_confirm_replay[create_quote_draft-payload3] ____________
+
+self = <sqlalchemy.engine.base.Connection object at 0x10b2df620>
+dialect = <sqlalchemy.dialects.sqlite.pysqlite.SQLiteDialect_pysqlite object at 0x10ac6fb30>
+constructor = <bound method DefaultExecutionContext._init_compiled of <class 'sqlalchemy.dialects.sqlite.base.SQLiteExecutionContext'>>
+statement = <sqlalchemy.dialects.sqlite.base.SQLiteCompiler object at 0x10b33deb0>
+parameters = [{'confirmed_by': 1, 'confirmed_at': datetime.datetime(2026, 12, 4, 8, 49, 19, 675693, tzinfo=datetime.timezone.utc), ...us': 'executed', 'result': {'quote_id': 2, 'quote_no': 'Q202612040001', 'version_id': 2, 'currency': 'CNY', ...}, ...}]
+execution_options = immutabledict({'compiled_cache': <sqlalchemy.util._collections.LRUCache object at 0x10ba94720>})
+args = (<sqlalchemy.dialects.sqlite.base.SQLiteCompiler object at 0x10b33deb0>, [{'confirmed_by': 1, 'confirmed_at': datetime.....}], <sqlalchemy.sql.dml.Update object at 0x10ba9b530>, [BindParameter('agent_actions_id', None, type_=BigInteger())])
+kw = {'cache_hit': <CacheStats.CACHE_MISS: 1>}
+
+    def _execute_context(
+        self,
+        dialect: Dialect,
+        constructor: Callable[..., ExecutionContext],
+        statement: Union[str, Compiled],
+        parameters: Optional[_AnyMultiExecuteParams],
+        execution_options: _ExecuteOptions,
+        *args: Any,
+        **kw: Any,
+    ) -> CursorResult[Any]:
+        """Create an :class:`.ExecutionContext` and execute, returning
+        a :class:`_engine.CursorResult`."""
+    
+        if execution_options:
+            yp = execution_options.get("yield_per", None)
+            if yp:
+                execution_options = execution_options.union(
+                    {"stream_results": True, "max_row_buffer": yp}
+                )
+        try:
+            conn = self._dbapi_connection
+            if conn is None:
+                conn = self._revalidate_connection()
+    
+>           context = constructor(
+                dialect, self, conn, execution_options, *args, **kw
+            )
+
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1817: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py:1496: in _init_compiled
+    flattened_processors[key](compiled_params[key])
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/sql/sqltypes.py:2806: in process
+    return json_serializer(value)
+           ^^^^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/json/__init__.py:231: in dumps
+    return _default_encoder.encode(obj)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/json/encoder.py:200: in encode
+    chunks = self.iterencode(o, _one_shot=True)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/json/encoder.py:258: in iterencode
+    return _iterencode(o, 0)
+           ^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.encoder.JSONEncoder object at 0x1071eeff0>, o = Decimal('0.00')
+
+    def default(self, o):
+        """Implement this method in a subclass such that it returns
+        a serializable object for ``o``, or calls the base implementation
+        (to raise a ``TypeError``).
+    
+        For example, to support arbitrary iterators, you could
+        implement default like this::
+    
+            def default(self, o):
+                try:
+                    iterable = iter(o)
+                except TypeError:
+                    pass
+                else:
+                    return list(iterable)
+                # Let the base class default method raise the TypeError
+                return super().default(o)
+    
+        """
+>       raise TypeError(f'Object of type {o.__class__.__name__} '
+                        f'is not JSON serializable')
+E       TypeError: Object of type Decimal is not JSON serializable
+
+/Users/zhaorongkai/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/json/encoder.py:180: TypeError
+
+The above exception was the direct cause of the following exception:
+
+full_data = (<sqlalchemy.orm.session.Session object at 0x10a966f00>, <test_agent_full_acceptance.AcceptanceSession object at 0x10a...), <app.modules.quote.model.Quote object at 0x10b7ffe90>, <app.modules.quote.model.QuoteVersion object at 0x10be1b3e0>)
+name = 'create_quote_draft', payload = {'opportunity_id': 1}
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize('name,payload',WRITES)
+    async def test_write_confirm_replay(full_data,name,payload):
+     raw,session,ctx,q,v=full_data
+     await build(raw,session,v,cost='complete');raw.commit()
+     if name=='create_quote_draft':raw.add(OpportunityItem(opportunity_id=1,sku_id=1,quantity=D(2)));raw.commit()
+     action=AgentAction(session_id=1,action_type=name,tool_name=name,risk_level=tools.TOOLS[name].risk,title='验收动作',status='awaiting_confirmation',proposed_payload=payload);raw.add(action);raw.commit()
+     before=(raw.query(Task).count(),raw.query(FollowUp).count())
+>    result=await runtime.execute_action(session,action=action,user=ctx.user)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_agent_full_acceptance.py:56: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+app/modules/agent/runtime.py:1067: in execute_action
+    await session.commit()
+tests/conftest.py:92: in commit
+    self._session.commit()
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py:2035: in commit
+    trans.commit(_to_root=True)
+<string>:2: in commit
+    ???
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/state_changes.py:137: in _go
+    ret_value = fn(self, *arg, **kw)
+                ^^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py:1316: in commit
+    self._prepare_impl()
+<string>:2: in _prepare_impl
+    ???
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/state_changes.py:137: in _go
+    ret_value = fn(self, *arg, **kw)
+                ^^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py:1290: in _prepare_impl
+    self.session.flush()
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py:4353: in flush
+    self._flush(objects)
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py:4488: in _flush
+    with util.safe_reraise():
+         ^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/util/langhelpers.py:122: in __exit__
+    raise exc_value.with_traceback(exc_tb)
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py:4449: in _flush
+    flush_context.execute()
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/unitofwork.py:465: in execute
+    rec.execute(self)
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/unitofwork.py:641: in execute
+    util.preloaded.orm_persistence.save_obj(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/persistence.py:86: in save_obj
+    _emit_update_statements(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/persistence.py:913: in _emit_update_statements
+    c = connection.execute(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1421: in execute
+    return meth(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/sql/elements.py:526: in _execute_on_connection
+    return connection._execute_clauseelement(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1643: in _execute_clauseelement
+    ret = self._execute_context(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1823: in _execute_context
+    self._handle_dbapi_exception(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:2365: in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1817: in _execute_context
+    context = constructor(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py:1496: in _init_compiled
+    flattened_processors[key](compiled_params[key])
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/sql/sqltypes.py:2806: in process
+    return json_serializer(value)
+           ^^^^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/json/__init__.py:231: in dumps
+    return _default_encoder.encode(obj)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/json/encoder.py:200: in encode
+    chunks = self.iterencode(o, _one_shot=True)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/json/encoder.py:258: in iterencode
+    return _iterencode(o, 0)
+           ^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.encoder.JSONEncoder object at 0x1071eeff0>, o = Decimal('0.00')
+
+    def default(self, o):
+        """Implement this method in a subclass such that it returns
+        a serializable object for ``o``, or calls the base implementation
+        (to raise a ``TypeError``).
+    
+        For example, to support arbitrary iterators, you could
+        implement default like this::
+    
+            def default(self, o):
+                try:
+                    iterable = iter(o)
+                except TypeError:
+                    pass
+                else:
+                    return list(iterable)
+                # Let the base class default method raise the TypeError
+                return super().default(o)
+    
+        """
+>       raise TypeError(f'Object of type {o.__class__.__name__} '
+                        f'is not JSON serializable')
+E       sqlalchemy.exc.StatementError: (builtins.TypeError) Object of type Decimal is not JSON serializable
+E       [SQL: UPDATE agent_actions SET status=?, result=?, confirmed_by=?, confirmed_at=? WHERE agent_actions.id = ?]
+E       [parameters: [{'confirmed_by': 1, 'confirmed_at': datetime.datetime(2026, 12, 4, 8, 49, 19, 675693, tzinfo=datetime.timezone.utc), 'status': 'executed', 'result': { ... (141 characters truncated) ... t': Decimal('0.00'), 'warnings': ['SKU COST：无系统适用价（待定价），客户目标价未提供 仅作参考；未加入报价明细，请在报价页手工定价后添加'], 'message': '报价草稿已生成（未发送、未提交审批）'}, 'agent_actions_id': 1}]]
+
+/Users/zhaorongkai/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/json/encoder.py:180: StatementError
+___________ test_write_confirm_replay[create_quote_version-payload4] ___________
+
+self = <sqlalchemy.engine.base.Connection object at 0x10b41b6b0>
+dialect = <sqlalchemy.dialects.sqlite.pysqlite.SQLiteDialect_pysqlite object at 0x10bd1bbc0>
+constructor = <bound method DefaultExecutionContext._init_compiled of <class 'sqlalchemy.dialects.sqlite.base.SQLiteExecutionContext'>>
+statement = <sqlalchemy.dialects.sqlite.base.SQLiteCompiler object at 0x10a8f4740>
+parameters = [{'confirmed_by': 1, 'confirmed_at': datetime.datetime(2026, 12, 4, 8, 49, 20, 225620, tzinfo=datetime.timezone.utc), ... 'executed', 'result': {'quote_id': 1, 'version_id': 2, 'version_no': 2, 'total_amount': Decimal('100.00'), ...}, ...}]
+execution_options = immutabledict({'compiled_cache': <sqlalchemy.util._collections.LRUCache object at 0x10ba94720>})
+args = (<sqlalchemy.dialects.sqlite.base.SQLiteCompiler object at 0x10a8f4740>, [{'confirmed_by': 1, 'confirmed_at': datetime.....}], <sqlalchemy.sql.dml.Update object at 0x10ba9b530>, [BindParameter('agent_actions_id', None, type_=BigInteger())])
+kw = {'cache_hit': <CacheStats.CACHE_MISS: 1>}
+
+    def _execute_context(
+        self,
+        dialect: Dialect,
+        constructor: Callable[..., ExecutionContext],
+        statement: Union[str, Compiled],
+        parameters: Optional[_AnyMultiExecuteParams],
+        execution_options: _ExecuteOptions,
+        *args: Any,
+        **kw: Any,
+    ) -> CursorResult[Any]:
+        """Create an :class:`.ExecutionContext` and execute, returning
+        a :class:`_engine.CursorResult`."""
+    
+        if execution_options:
+            yp = execution_options.get("yield_per", None)
+            if yp:
+                execution_options = execution_options.union(
+                    {"stream_results": True, "max_row_buffer": yp}
+                )
+        try:
+            conn = self._dbapi_connection
+            if conn is None:
+                conn = self._revalidate_connection()
+    
+>           context = constructor(
+                dialect, self, conn, execution_options, *args, **kw
+            )
+
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1817: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py:1496: in _init_compiled
+    flattened_processors[key](compiled_params[key])
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/sql/sqltypes.py:2806: in process
+    return json_serializer(value)
+           ^^^^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/json/__init__.py:231: in dumps
+    return _default_encoder.encode(obj)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/json/encoder.py:200: in encode
+    chunks = self.iterencode(o, _one_shot=True)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/json/encoder.py:258: in iterencode
+    return _iterencode(o, 0)
+           ^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.encoder.JSONEncoder object at 0x1071eeff0>, o = Decimal('100.00')
+
+    def default(self, o):
+        """Implement this method in a subclass such that it returns
+        a serializable object for ``o``, or calls the base implementation
+        (to raise a ``TypeError``).
+    
+        For example, to support arbitrary iterators, you could
+        implement default like this::
+    
+            def default(self, o):
+                try:
+                    iterable = iter(o)
+                except TypeError:
+                    pass
+                else:
+                    return list(iterable)
+                # Let the base class default method raise the TypeError
+                return super().default(o)
+    
+        """
+>       raise TypeError(f'Object of type {o.__class__.__name__} '
+                        f'is not JSON serializable')
+E       TypeError: Object of type Decimal is not JSON serializable
+
+/Users/zhaorongkai/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/json/encoder.py:180: TypeError
+
+The above exception was the direct cause of the following exception:
+
+full_data = (<sqlalchemy.orm.session.Session object at 0x10bd1b080>, <test_agent_full_acceptance.AcceptanceSession object at 0x10b...), <app.modules.quote.model.Quote object at 0x10b778800>, <app.modules.quote.model.QuoteVersion object at 0x10b7784a0>)
+name = 'create_quote_version', payload = {'quote_id': 1}
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize('name,payload',WRITES)
+    async def test_write_confirm_replay(full_data,name,payload):
+     raw,session,ctx,q,v=full_data
+     await build(raw,session,v,cost='complete');raw.commit()
+     if name=='create_quote_draft':raw.add(OpportunityItem(opportunity_id=1,sku_id=1,quantity=D(2)));raw.commit()
+     action=AgentAction(session_id=1,action_type=name,tool_name=name,risk_level=tools.TOOLS[name].risk,title='验收动作',status='awaiting_confirmation',proposed_payload=payload);raw.add(action);raw.commit()
+     before=(raw.query(Task).count(),raw.query(FollowUp).count())
+>    result=await runtime.execute_action(session,action=action,user=ctx.user)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_agent_full_acceptance.py:56: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+app/modules/agent/runtime.py:1067: in execute_action
+    await session.commit()
+tests/conftest.py:92: in commit
+    self._session.commit()
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py:2035: in commit
+    trans.commit(_to_root=True)
+<string>:2: in commit
+    ???
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/state_changes.py:137: in _go
+    ret_value = fn(self, *arg, **kw)
+                ^^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py:1316: in commit
+    self._prepare_impl()
+<string>:2: in _prepare_impl
+    ???
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/state_changes.py:137: in _go
+    ret_value = fn(self, *arg, **kw)
+                ^^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py:1290: in _prepare_impl
+    self.session.flush()
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py:4353: in flush
+    self._flush(objects)
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py:4488: in _flush
+    with util.safe_reraise():
+         ^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/util/langhelpers.py:122: in __exit__
+    raise exc_value.with_traceback(exc_tb)
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py:4449: in _flush
+    flush_context.execute()
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/unitofwork.py:465: in execute
+    rec.execute(self)
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/unitofwork.py:641: in execute
+    util.preloaded.orm_persistence.save_obj(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/persistence.py:86: in save_obj
+    _emit_update_statements(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/persistence.py:913: in _emit_update_statements
+    c = connection.execute(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1421: in execute
+    return meth(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/sql/elements.py:526: in _execute_on_connection
+    return connection._execute_clauseelement(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1643: in _execute_clauseelement
+    ret = self._execute_context(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1823: in _execute_context
+    self._handle_dbapi_exception(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:2365: in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1817: in _execute_context
+    context = constructor(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py:1496: in _init_compiled
+    flattened_processors[key](compiled_params[key])
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/sql/sqltypes.py:2806: in process
+    return json_serializer(value)
+           ^^^^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/json/__init__.py:231: in dumps
+    return _default_encoder.encode(obj)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/json/encoder.py:200: in encode
+    chunks = self.iterencode(o, _one_shot=True)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/json/encoder.py:258: in iterencode
+    return _iterencode(o, 0)
+           ^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.encoder.JSONEncoder object at 0x1071eeff0>, o = Decimal('100.00')
+
+    def default(self, o):
+        """Implement this method in a subclass such that it returns
+        a serializable object for ``o``, or calls the base implementation
+        (to raise a ``TypeError``).
+    
+        For example, to support arbitrary iterators, you could
+        implement default like this::
+    
+            def default(self, o):
+                try:
+                    iterable = iter(o)
+                except TypeError:
+                    pass
+                else:
+                    return list(iterable)
+                # Let the base class default method raise the TypeError
+                return super().default(o)
+    
+        """
+>       raise TypeError(f'Object of type {o.__class__.__name__} '
+                        f'is not JSON serializable')
+E       sqlalchemy.exc.StatementError: (builtins.TypeError) Object of type Decimal is not JSON serializable
+E       [SQL: UPDATE agent_actions SET status=?, result=?, confirmed_by=?, confirmed_at=? WHERE agent_actions.id = ?]
+E       [parameters: [{'confirmed_by': 1, 'confirmed_at': datetime.datetime(2026, 12, 4, 8, 49, 20, 225620, tzinfo=datetime.timezone.utc), 'status': 'executed', 'result': {'quote_id': 1, 'version_id': 2, 'version_no': 2, 'total_amount': Decimal('100.00'), 'message': '已新建 V2，明细复制自上一版'}, 'agent_actions_id': 1}]]
+
+/Users/zhaorongkai/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/json/encoder.py:180: StatementError
+------------------------------ Captured log call -------------------------------
+WARNING  probe:service.py:1607 RECALC item=2 sku=1 prev_floor=11.7647
+=========================== short test summary info ============================
+FAILED tests/test_agent_full_acceptance.py::test_remaining_reads - sqlalchemy...
+FAILED tests/test_agent_full_acceptance.py::test_read_scopes - sqlalchemy.exc...
+FAILED tests/test_agent_full_acceptance.py::test_write_confirm_replay[create_followup-payload2]
+FAILED tests/test_agent_full_acceptance.py::test_write_confirm_replay[create_quote_draft-payload3]
+FAILED tests/test_agent_full_acceptance.py::test_write_confirm_replay[create_quote_version-payload4]
+5 failed, 3 passed in 2.92s

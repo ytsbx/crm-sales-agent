@@ -1,0 +1,19 @@
+{
+  "related_tests_passed": 13,
+  "critical_release_gate_passed": 477,
+  "frontend_build_passed": true,
+  "browser_salesperson_entry_and_details_verified": true,
+  "browser_admin_view_verified": false,
+  "browser_admin_limit": "User activity revoked browser control; no further browser actions taken. Admin results verified by backend tests.",
+  "browser_uses_synthetic_mock_api": true,
+  "production_accessed": false,
+  "git_committed_or_pushed": false,
+  "source_sha256": {
+    "backend/app/modules/satisfaction/router.py": "411cf08ec6e19985eb5785caba68515c36a34c42fc9f88a9e70622ff9cc438ea",
+    "backend/tests/test_customer_satisfaction.py": "75ee5e0ec1d76fe2bf76d9192a35838b67f649e850ed1d76a60a19d421b4792d",
+    "frontend/src/modules/analytics/AnalyticsPage.tsx": "9751c0c2d75ebb2f07636fe95e8c2952b47addea5d5b801ed9308ab67a3346dc",
+    "frontend/src/modules/satisfaction/SurveyLinkPanel.tsx": "18fd8cf62800796d0b39845542e2bb3d5814f25d0eb0ec76af9dc6a17e2d7972",
+    "frontend/src/modules/satisfaction/SurveyResultsPanel.tsx": "a6fc77352edb1173d63dfce3150ea785cd59b26a74a8315a39936477097ef47f",
+    "ops/deploy/critical_regressions.json": "3a7bc416eb69493ab810a41cb8600330dd02e59d27216b155800e47e3404428c"
+  }
+}

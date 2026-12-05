@@ -1,0 +1,6 @@
+{
+  "backend/app/modules/agent/tools.py": "8795fefde511174da3b878ff401bcf0ade8ea51989ccb6235f9380391828c4b4",
+  "backend/app/modules/agent/runtime.py": "2ec4785ceb8343c7e741edd91b75bceca5de132f6e162afd1025fcb6421a46fb",
+  "backend/tests/test_agent_opportunity_pagination.py": "fc3635035519fdda9313a79de5f3404fc19a68a311f8a0b48131ffd1f9355cac",
+  "ops/eval_agent_opportunity_pagination.py": "839bfc2a52e6990d2e57a41e7e060313473ef9b859c6568201d969f393d8ed1d"
+}

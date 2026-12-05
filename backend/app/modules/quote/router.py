@@ -1923,17 +1923,7 @@ async def download_pdf(
 ):
     """生成并下载报价单 PDF。数据全部取快照，不回查当前价格。"""
     version = await svc.get_visible_version(session, user, version_id)
-    reject_foreign_currency(version.currency, label="该报价单")
-    if version.approval_status != "approved":
-        raise AppError(
-            ErrorCode.APPROVAL_PENDING,
-            "报价未通过审批，不能生成正式报价 PDF",
-            422,
-        )
-    await svc.ensure_items_cost_complete(session, version_id=version_id)
-    if version.sent_at is None:
-        await svc.ensure_items_master_confirmed(session, version_id=version_id)
-    await svc.ensure_freight_confirmed(session, version_id=version_id)
+    await svc.ensure_version_pdf_exportable(session, version)
     quote = await svc.get_visible_quote(session, user, version.quote_id)
     ctx = await _quote_context(session, [quote])
     items = await svc.version_items(session, version_id)

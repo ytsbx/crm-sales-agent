@@ -32,7 +32,7 @@ class Submission(BaseModel):
     request_id: UUID
     template_version: int
     scores: Annotated[list[Rating], Field(min_length=len(WEIGHTS), max_length=len(WEIGHTS))]
-    customer_name: Annotated[ShortText, Field(min_length=1)]
+    customer_name: ShortText = ""
     wangwang_store: ShortText = ""
     contacted_salesperson: ShortText = ""
     order_number: ShortText = ""
@@ -69,7 +69,6 @@ def public_survey_origin(crm_host: str | None) -> str | None:
         host = (origin.hostname or "").rstrip(".").lower()
         if (
             origin.scheme == "https"
-            and host != (crm_host or "").rstrip(".").lower()
             and re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*", host)
             and origin.netloc.lower() in {host, f"{host}:443"}
             and origin.path in ("", "/")
@@ -142,9 +141,14 @@ async def results(
     page: int = Query(1, ge=1),
     user: CurrentUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
+    low_score_only: bool = False,
+    page_size: int = Query(20, ge=1, le=20),
 ):
-    if "admin" not in user.roles:
-        raise AppError(ErrorCode.FORBIDDEN, "只有管理员可以查看客户评价", 403)
+    personal = "admin" not in user.roles
+    if personal and LINK_ROLES.isdisjoint(user.roles):
+        raise AppError(ErrorCode.FORBIDDEN, "当前账号没有客户评价查看权限", 403)
+    if personal and salesperson_id is not None and salesperson_id != user.id:
+        raise AppError(ErrorCode.FORBIDDEN, "只能查看自己的客户评价", 403)
     response.headers["Cache-Control"] = "no-store"
     if not 2000 <= month.year <= 9998 or month.day != 1:
         raise AppError(ErrorCode.PARAM_ERROR, "请选择有效的统计月份", 400)
@@ -154,6 +158,8 @@ async def results(
         record.created_at >= business_day_start(month.year, month.month),
         record.created_at < business_day_start(next_month.year, next_month.month),
     )
+    if personal:
+        month_filter += (record.salesperson_id == user.id,)
     count = func.count(record.id)
     summaries = await session.execute(
         select(
@@ -169,7 +175,8 @@ async def results(
     filters = month_filter
     if salesperson_id is not None:
         filters += (record.salesperson_id == salesperson_id,)
-    page_size = 20
+    if low_score_only:
+        filters += (record.score_tenths < 700,)
     total = await session.scalar(select(count).where(*filters))
     rows = await session.scalars(
         select(record).where(*filters).order_by(record.created_at.desc(), record.id.desc())

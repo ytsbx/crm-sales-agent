@@ -1,0 +1,5 @@
+{"case": "choose_all", "passed": true, "model_calls": 4, "elapsed_ms": 2890}
+{"case": "choose_stale", "passed": true, "model_calls": 4, "elapsed_ms": 2731}
+{"case": "explicit_all", "passed": true, "model_calls": 2, "elapsed_ms": 1279}
+{"case": "explicit_stale", "passed": true, "model_calls": 2, "elapsed_ms": 1323}
+{"case": "unrelated", "passed": true, "model_calls": 0, "elapsed_ms": 2}

@@ -1,0 +1,10 @@
+{
+  "src/modules/agent/AgentPage.tsx": "aa573bb2a8317785f15b60b39391276007edb0885906adad1e003fe94877a809",
+  "src/modules/agent/AgentCapabilityDialog.tsx": "63e93244309d57de0aed35464eee773dffd04fdc91648c8b03b7a7e62d462876",
+  "src/modules/agent/AgentCapabilityDialog.css": "8c9ee98671615aa22e27777649a74c690e34767d242a870cf16b1913f3cdeb49",
+  "src/modules/agent/capabilityGroups.ts": "1937ac496e8ccfed0ecb9595cdb2cc754e493f993109b5421f80811ca3885d30",
+  "src/shared/api/agent.ts": "0e96feca9caaefcd293a5eac361a853696402cee3eeca132773640f71af9b833",
+  "src/modules/satisfaction/CustomerSurveyPage.tsx": "5d0ed14e9ad104105466bdadc7869bc4fed7fbd22c813cb36d3ba0f071d6054e",
+  "src/modules/satisfaction/api.ts": "3fcb82b44527f58ff2fd4b06dfacf2290b83d6682d4636d0665b0481323b705e",
+  "src/modules/satisfaction/satisfaction.css": "720c152a1d8e3381649d206b57e90824ef93f7b0c236d41a904e92bdc2ddc3b5"
+}

@@ -1,4 +1,7 @@
 import type { ReactNode } from 'react'
+import { useLocation } from 'react-router-dom'
+
+import { matchMenu } from '../../app/menu'
 
 /**
  * 统一的页面头：标题 + 副标题 + 右侧操作区。
@@ -19,6 +22,9 @@ export default function PageHeader({
   /** 需要窄屏特殊排布的页面挂自己的响应式钩子（工作台的 wb-greeting）。 */
   className?: string
 }) {
+  const { pathname } = useLocation()
+  const Icon = matchMenu(pathname)?.icon
+
   return (
     <div
       className={className ? `page-header ${className}` : 'page-header'}
@@ -31,12 +37,19 @@ export default function PageHeader({
       }}
     >
       <div className="page-header-title">
-        <h2 className="page-title">{title}</h2>
-        {subtitle && (
-          <p className="page-subtitle" style={{ marginBottom: 0 }}>
-            {subtitle}
-          </p>
+        {Icon && (
+          <span className="page-header-icon" aria-hidden="true">
+            <Icon />
+          </span>
         )}
+        <div className="page-header-copy">
+          <h2 className="page-title">{title}</h2>
+          {subtitle && (
+            <p className="page-subtitle" style={{ marginBottom: 0 }}>
+              {subtitle}
+            </p>
+          )}
+        </div>
       </div>
       {extra && (
         <div className="page-header-actions">
