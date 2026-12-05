@@ -9005,3 +9005,12 @@
 - 无效图片记录安全告警并保留原图，候选均无效则留空不阻断商品同步；未盲改http。真实只读抽查发现库存键为inventorys，已修正读取器、加两种包装响应回归；0010101山东1031/金华512，本次查询未写线上库。
 - 测试：全套2742项通过（2项原有警告），最终读取器修正后53项聚焦回归通过；最终前端build、diff check、中文标签门禁通过。隔离PG迁移up/down/up、真实SQL试算60元/30kg及0库存往返通过，相关模型差异0，测试事务回滚。浏览器真实组件+模拟API核对库存列表/抽屉及包装选择，不宣称生产端到端。证据ops/evidence/packaging-inventory-20261205。
 - 无生产迁移、数据库写入、发布、Git提交或推送。共享树有并行改动，未整树提交；全SKU线上同步未验收，新包装资料/各渠道规则尚待业务维护。
+
+## 2026-12-05 统一发布 821186a3（生产已上线）
+
+- 用户确认“现在没有别的会话改代码”，授权把本会话线索改造与共享工作区其他会话改动一起部署。将共享工作区 116 个已改文件（产品/JST/套装/分包装/分仓库存/Agent/问卷等）固化为快照提交 e9942946，与本会话 7fc66a29 合并为 f2652a5d，再以生产基线 2304316c 为父建立集成提交 821186a3；新增迁移合并版本 f9c1e2d3b4a5，统一迁移 head。
+- 集成树后端全量测试通过，前端 `pnpm build` 通过；发布门禁 `critical_regressions` 全过。发布包 `/tmp/crm-release-all-821186a3.tar.gz`，sha256 `2285704ea839e5da7a401fb44d423950e295671fef5ad1919d8069f064ba7af6`，schema 2、migration_change=true。
+- 线上基线仅 `index.html`/`customer-survey.html` 与 2304316c 记录不一致，逐字比较只是构建资源哈希变化；备份 `RELEASE.json.before-821186a3` 后登记两文件真实哈希，严格预检通过。发布前生产库实备 `/opt/crm-sales-agent/backup/db-821186a3.dump`。
+- 正式发布完成：`DEPLOYED_COMMIT`/`WEB_DEPLOYED_COMMIT` 均为 821186a3，服务 active，公网 200，首页全部入口资源 200，`/api/v1/auth/me` 等未登录返回 401。迁移依次执行 `20261205_drop_prod_fields`、`a824d197ef30`、`e5a7c1d9b3f2`、`f9c1e2d3b4a5`，当前 DB `f9c1e2d3b4a5`。
+- 数据核验：leads 2,938 条、owner_id 非空 0；有效 lead_followers 3,067；有效 customer_followers 226。发布备份目录 `/opt/crm-sales-agent/backup/unified-821186a317e0-mitptu0w`。
+- 合并分支 `release/all-20261205` 已推 GitHub；主工作区已同步到 821186a3，旧共享状态保留在本地分支 `backup/shared-worktree-20261205`。未触碰其他旧 worktree 的未提交实验改动。
