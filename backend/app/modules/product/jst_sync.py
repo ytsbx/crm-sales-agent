@@ -1,4 +1,4 @@
-"""Import JST-owned code/name/image only. Manual sales/packing/money data never enters here."""
+"""Import JST-owned code/name/image/status and placeholder parent names. Manual sales/packing/money data never enters here."""
 import asyncio
 import json
 import os
@@ -22,7 +22,7 @@ LEASE = 120
 
 
 def normalize_record(raw, *, kind="sku"):
-    """Metadata is for identity/filtering; only the three approved business fields are retained."""
+    """Metadata is for identity/filtering; only approved catalog fields are retained."""
     if type(raw.get('enabled')) is not int or raw['enabled'] not in (-1, 0, 1):
         raise ValueError('聚水潭商品启用状态不完整，本页未导入')
     uid = str(raw.get('autoid' if kind == 'sku' else 'sku_id') or '').strip()
@@ -31,6 +31,9 @@ def normalize_record(raw, *, kind="sku"):
     style = str(raw.get('i_id') or code).strip()
     if not uid or len(uid) > 64 or not code or len(code) > 64 or not name or len(name) > 200 or len(style) > 64:
         raise ValueError('聚水潭商品身份、编码或名称不完整，请核对来源数据')
+    style_name = raw.get('style_name')
+    if style_name is not None and (not isinstance(style_name, str) or not style_name.strip() or len(style_name.strip()) > 200):
+        raise ValueError('聚水潭父级名称无效，本页未导入')
     image = None
     for value in (raw.get('pic_big'), raw.get('pic')):
         candidate = str(value or '').strip()
@@ -45,7 +48,15 @@ def normalize_record(raw, *, kind="sku"):
             break
     image_invalid = image is None and bool(raw.get('pic_big') or raw.get('pic'))
 
-    return {'uid':uid, 'code':code, 'name':name, 'style':style, 'image':image, 'image_invalid':image_invalid, 'enabled':raw['enabled']}
+    return {'uid':uid, 'code':code, 'name':name, 'style':style, 'image':image, 'image_invalid':image_invalid, 'enabled':raw['enabled'], 'style_name':style_name.strip() if style_name else None}
+
+
+def fill_product_style_name(product, name):
+    """Only replace our generated placeholder; never overwrite a maintained name."""
+    if name and product.deleted_at is None and product.name == f"款式 {product.jst_style_code}":
+        product.name = name
+        return True
+    return False
 
 
 async def apply_records(session, records, *, kind="sku"):
@@ -86,13 +97,14 @@ async def apply_records(session, records, *, kind="sku"):
             product = Product(name=f"款式 {item['style']}", jst_style_code=item['style'])
             session.add(product)
             await session.flush()
+        name_filled = fill_product_style_name(product, item['style_name'])
         is_new = sku is None
         if sku is None:
             # Unit is intentionally unknown: importing three fields does not approve a quote.
             sku = Sku(product_id=product.id, sku_code=item['code'], unit='', **{identity_key:item['uid']})
             session.add(sku)
             counts['created'] += 1
-        elif (sku.sku_code, sku.name, sku.source_image_url, sku.jst_enabled, sku.status) != (item['code'], item['name'], item['image'], item['enabled'], 'active' if item['enabled'] == 1 else 'disabled'):
+        elif name_filled or (sku.sku_code, sku.name, sku.source_image_url, sku.jst_enabled, sku.status) != (item['code'], item['name'], item['image'], item['enabled'], 'active' if item['enabled'] == 1 else 'disabled'):
             counts['updated'] += 1
         if item['image_invalid']:
             import logging
@@ -146,11 +158,10 @@ async def apply_records(session, records, *, kind="sku"):
     return counts
 
 
-async def read_page(begin, end, page, *, kind="sku"):
+async def _read_catalog(*arguments):
     helper = Path(__file__).with_name('jst_catalog_read.py')
     process = await asyncio.create_subprocess_exec(settings.jst_product_reader_python, str(helper),
-        '--bridge-root', settings.jst_product_bridge_root, '--begin', begin, '--end', end,
-        '--page', str(page), '--kind', kind, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+        '--bridge-root', settings.jst_product_bridge_root, *arguments, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
         env={k:v for k,v in os.environ.items() if k in ('PATH','LANG','LC_ALL','TZ')})
     try:
         stdout, _ = await asyncio.wait_for(process.communicate(), timeout=45)
@@ -161,7 +172,19 @@ async def read_page(begin, end, page, *, kind="sku"):
         raise
     if process.returncode or len(stdout) > 2_000_000:
         raise ValueError('聚水潭商品读取失败，请查看同步状态后重试')
-    data = json.loads(stdout)
+    return json.loads(stdout)
+
+
+async def read_style_names(style_ids):
+    data = await _read_catalog('--style-ids', ','.join(style_ids))
+    names = data.get('style_names')
+    if not isinstance(names, dict) or any(code not in style_ids or not isinstance(name, str) or not name.strip() or len(name) > 200 for code, name in names.items()):
+        raise ValueError('聚水潭父级名称返回不完整')
+    return names
+
+
+async def read_page(begin, end, page, *, kind="sku"):
+    data = await _read_catalog('--begin', begin, '--end', end, '--page', str(page), '--kind', kind)
     if (data.get('page') != page or type(data.get('has_next')) is not bool
             or not isinstance(data.get('records'), list) or len(data['records']) > 100
             or (data['has_next'] and not data['records'])):

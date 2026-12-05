@@ -30,14 +30,34 @@ def parse_page(result, expected_page, *, kind="sku"):
     return {'page':page,'has_next':next_page,'records':records}
 
 
+def read_style_names(client, style_ids):
+    ids = list(dict.fromkeys(style_ids))
+    names = {}
+    for offset in range(0, len(ids), 20):
+        batch = ids[offset:offset + 20]
+        result = client.query_mall_items(page_no=1, page_size=50, i_ids=batch)
+        data = result.get('data') if isinstance(result.get('data'), dict) else result
+        if not isinstance(data, dict) or not isinstance(data.get('datas'), list) or data.get('has_next') is not False:
+            raise ValueError('Incomplete style response')
+        for row in data['datas']:
+            code, name = row.get('i_id'), row.get('name')
+            if code not in batch or code in names or not isinstance(name, str) or not name.strip() or len(name.strip()) > 200:
+                raise ValueError('Invalid style identity or name')
+            names[code] = name.strip()
+    return names
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--bridge-root', required=True, type=Path)
-    parser.add_argument('--begin', required=True)
-    parser.add_argument('--end', required=True)
-    parser.add_argument('--page', required=True, type=int)
+    parser.add_argument('--begin')
+    parser.add_argument('--end')
+    parser.add_argument('--page', default=1, type=int)
+    parser.add_argument('--style-ids')
     parser.add_argument('--kind', choices=['sku','bundle'], default='sku')
     args = parser.parse_args()
+    if not args.style_ids and (not args.begin or not args.end):
+        parser.error('begin and end are required for catalog pages')
     logging.disable(logging.CRITICAL)
     sys.path.insert(0, str(args.bridge_root.resolve()))
     # Reuse the bridge's existing dotenv configuration, without copying credentials into CRM.
@@ -47,7 +67,12 @@ def main():
         from app.clients.jst_client import JSTClient
         client = JSTClient(db=None)
         try:
-            if args.kind == 'bundle':
+            if args.style_ids:
+                ids = args.style_ids.split(',')
+                if not 1 <= len(ids) <= 20 or any(not code.strip() or len(code) > 64 for code in ids):
+                    raise ValueError('Invalid style ids')
+                data = {'style_names': read_style_names(client, ids)}
+            elif args.kind == 'bundle':
                 # 官方旧网关方法；只改当前客户端实例，不修改桥接服务或其配置。
                 client.METHOD_MAP = {**client.METHOD_MAP, '/open/combine/sku/query':'combine.sku.query'}
                 result = client._signed_request('POST', '/open/combine/sku/query', {
@@ -57,9 +82,16 @@ def main():
             else:
                 result = client.query_sku(page_no=args.page, page_size=100,
                                           modified_begin=args.begin, modified_end=args.end)
+            if not args.style_ids:
+                data = parse_page(result, args.page, kind=args.kind)
+                if args.kind == 'sku':
+                    ids = [row['i_id'] for row in data['records'] if row.get('i_id')]
+                    names = read_style_names(client, ids)
+                    for row in data['records']:
+                        row['style_name'] = names.get(row.get('i_id'))
         finally:
             client._client.close()
-    print(json.dumps(parse_page(result, args.page, kind=args.kind), ensure_ascii=False))
+    print(json.dumps(data, ensure_ascii=False))
 
 
 if __name__ == '__main__':

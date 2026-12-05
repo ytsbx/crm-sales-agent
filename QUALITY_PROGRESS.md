@@ -9030,3 +9030,8 @@
 - 工具栏拆成「搜索 + 操作」主行和「聚水潭同步状态/权限说明」副行；新建产品改实心主按钮，同步改浅蓝按钮，减少一行里 6 个控件互相抢位。
 - 修复过程中另有一个会话在共享工作区继续改库存页与库存首轮调度，本轮未把它们纳入发布；这些改动仍留在主工作区未提交。
 - 前端 build 通过；发布门禁全过；生产发布 `4e51e61a`，无迁移。服务 active、`/products` 200、首页新 CSS/JS 均 200，日志无异常。
+
+### 2026-12-05 JST parent names
+- Read official mall.item.query by i_ids (20 per request); parent name differs from child SKU name. Fill only generated product placeholders, never overwrite maintained names or deleted products.
+- One-time repair defaults to dry run, locks/rechecks each parent on apply and audits name changes. No price, SKU identity, grouping or schema change.
+- Isolated worktree based on deployed 4922490d excludes concurrent unpublished inventory UI commits. Full backend suite and targeted source-name tests passed; controlled preview/apply evidence follows release.
