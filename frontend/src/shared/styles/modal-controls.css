@@ -776,8 +776,8 @@
    1) 左轨统一到 40px：头、正文卡、页脚同一条竖线；输入文字只留 1px 内衬，
       跟标签左缘齐平，不再往右缩 12px；
    2) 字重再上一档：标题 18/800，标签 13/700，输入值 14/600；
-   3) 线和阴影再硬一档：壳体 1.5px、输入 1.5px #b9cbe6、卡片 1.5px，
-      阴影更深，弹窗不再像浮在白纸上的薄片。
+   3) 壳体和输入框用硬线，卡片本身不再套框：靠 18px 行距和 22px 分段
+      间距分区，避免“框中框”和拥挤。
    ══════════════════════════════════════════════════════════════════════ */
 .semi-modal:not(.oa-form-modal) .semi-modal-content {
   --crm-text: #0f1726;
@@ -807,7 +807,7 @@
   color: #33445c;
 }
 .semi-modal:not(.oa-form-modal) .semi-modal-body {
-  padding: 16px 24px 18px;
+  padding: 20px 24px 22px;
   font-size: 14.5px;
   font-weight: 500;
   line-height: 1.58;
@@ -844,11 +844,12 @@
 }
 
 /* 产品编辑等表单实际用的标签类；之前漏掉了它，所以字重一直没上来。 */
-.semi-modal:not(.oa-form-modal) .form-field-label {
+.semi-modal:not(.oa-form-modal) .form-field-label,
+.semi-modal:not(.oa-form-modal) .form-card-grid > .full > div:first-child {
   font-size: 13px;
   font-weight: 700;
   color: #1f2b3d;
-  margin-bottom: 6px;
+  margin-bottom: 8px !important;
 }
 .semi-modal:not(.oa-form-modal) .form-field-label .req {
   color: #e5484d;
@@ -903,16 +904,21 @@
   color: #6b7c93;
   font-weight: 500;
 }
+/* 表单分组不再套第二层边框：卡片只保留左轨缩进和标题，
+   用行距/段距分区；否则弹窗壳、卡片、输入框三层线叠在一起，显挤。 */
 .semi-modal:not(.oa-form-modal) .form-card {
-  border: 1.5px solid #cfdcf0;
-  border-radius: 10px;
-  padding: 14px 16px 16px;
+  border: 0;
+  border-radius: 0;
+  padding: 2px 16px 0;
+  background: transparent;
 }
 .semi-modal:not(.oa-form-modal) .form-card-title {
   font-size: 13px;
   font-weight: 800;
   color: #1f2b3d;
-  border-bottom: 1.5px solid #dbe5f4;
+  padding-bottom: 0;
+  margin-bottom: 16px;
+  border-bottom: 0;
 }
 .semi-modal:not(.oa-form-modal) .form-card-title::before {
   width: 3.5px;
@@ -920,7 +926,10 @@
   background: #1f5be0;
 }
 .semi-modal:not(.oa-form-modal) .form-card-grid {
-  gap: 10px 16px;
+  gap: 18px 16px;
+}
+.semi-modal:not(.oa-form-modal) .form-card + .form-card {
+  margin-top: 22px;
 }
 .semi-modal:not(.oa-form-modal) .form-tip {
   border: 1.5px solid #dbe5f4;
