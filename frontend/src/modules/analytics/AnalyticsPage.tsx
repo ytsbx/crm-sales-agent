@@ -1,5 +1,6 @@
 import { customerLevelLabel } from '../../shared/customer-level'
 import SurveyResultsPanel from '../satisfaction/SurveyResultsPanel'
+import { surveyLinkRoles } from '../satisfaction/api'
 import { useAuthStore } from '../../shared/store/auth'
 import { useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -121,8 +122,12 @@ function ReportSection({ title, note, children, extra, id, query }: {
     <section className="analytics-section" id={id}>
       <div className="analytics-section-heading">
         <div>
-          <h3>{title}</h3>
-          {note && <p className="an-card-note">{note}</p>}
+          {/* 口径说明默认不占版面：收进标题后面的问号，鼠标悬停才展开。
+              这些小字每张卡都挂一条，四条一起把卡片撑高、还把视线从图上拽走。 */}
+          <h3>
+            {title}
+            {note && <HelpTip forLabel={title} text={note} />}
+          </h3>
         </div>
         {extra}
       </div>
@@ -190,8 +195,10 @@ function StatusCounts({ title, note, data, unit, query }: {
   return (
     <section className="analytics-status-group" aria-label={title}>
       <div>
-        <h3>{title}</h3>
-        {note && <p>{note}</p>}
+        <h3>
+          {title}
+          {note && <HelpTip forLabel={title} text={note} />}
+        </h3>
       </div>
       {readIssue(query) ?? (data.length ? (
         <dl>
@@ -445,7 +452,7 @@ export default function AnalyticsPage() {
   const queryClient = useQueryClient()
   const [params, setParams] = useSearchParams()
   const user = useAuthStore((state) => state.user)
-  const canViewSatisfaction = user?.roles.includes('admin') ?? false
+  const canViewSatisfaction = user?.roles.some((role) => surveyLinkRoles.includes(role)) ?? false
   const views = ANALYTICS_VIEWS.filter(({ id }) => id !== 'satisfaction' || canViewSatisfaction)
   const view = views.find(({ id }) => id === params.get('view'))?.id ?? 'overview'
   const reportId = ANALYTICS_REPORTS.find(({ id }) => id !== 'target' && id === params.get('report'))?.id
@@ -781,7 +788,7 @@ export default function AnalyticsPage() {
 
   return (
     <div className="page-container analytics-page">
-      <PageHeader title="数据分析" />
+      <PageHeader title="数据分析" subtitle="成交、回款、发货与客户满意度的经营视图" />
       <nav id="analytics-view-nav" className="analytics-view-nav" aria-label="数据分析主题">
         {views.map(({ id, label }) => (
           <button key={id} type="button" aria-current={view === id ? 'page' : undefined}
@@ -790,7 +797,7 @@ export default function AnalyticsPage() {
           </button>
         ))}
       </nav>
-      {view === 'satisfaction' && canViewSatisfaction && user && <SurveyResultsPanel userId={user.id} />}
+      {view === 'satisfaction' && canViewSatisfaction && user && <SurveyResultsPanel userId={user.id} personal={!user.roles.includes('admin')} />}
       {view !== 'satisfaction' && currencyWarnings.map((note) => (
         <div key={note} style={{ marginBottom: 14 }}>
           <Banner type="warning" closeIcon={null} description={note} title="汇总里含外币金额" />
@@ -899,7 +906,7 @@ export default function AnalyticsPage() {
                 tone: 'primary',
                 value: lead?.total ? `${(lead.conversion_rate * 100).toFixed(0)}%` : '—',
                 hint: lead ? `已转客户 ${lead.converted_count} / 线索 ${lead.total} 条` : undefined,
-                help: '已转成客户的线索 ÷ 统计范围内的全部线索，含线索池中未分配的线索。',
+                help: '已转成客户的线索 ÷ 统计范围内的全部线索，含线索池中未分配的线索；企业微信来源的线索不计入（企微好友是通讯录，不是市场线索，看客户中心即可）。',
               },
               { query: customerQuery, label: '近期活跃 / 长期未跟进',
                 tone: 'success',
@@ -990,6 +997,8 @@ export default function AnalyticsPage() {
             />
           )}
         </div>
+        {/* 两张环图一行；第三张（客户等级）横跨两列整宽。
+            三张挤一行图例会截断，两张一行又会剩半格空着（2026-12-05 主人：没排版好）。 */}
         <Row columns={2}>
           <ReportSection title="客户来源分布" query={customerQuery}>
             <Donut data={customer?.by_source ?? []} format={asCount('家')} centerLabel="家客户" />
@@ -1000,6 +1009,23 @@ export default function AnalyticsPage() {
           <ReportSection title="客户等级分布" query={customerQuery}>
             <Donut data={(customer?.by_level ?? []).map((row) => ({ ...row, name: customerLevelLabel(row.name) }))}
               format={asCount('家')} centerLabel="家客户" />
+          </ReportSection>
+          {/* 第四张：把右下角那半格补上 —— 活跃 / 沉睡 / 未跟进本来就在数据里，
+              顺带把「客户是不是在凉」这件事摊开看。 */}
+          <ReportSection title="客户活跃情况" query={customerQuery}
+            note={`活跃＝最近 ${customer?.active_days ?? 30} 天内有跟进或业务进展；沉睡＝超过 ${customer?.dormant_days ?? 30} 天没有任何动静。`}>
+            <Donut
+              data={[
+                { name: '活跃', value: customer?.active_count ?? 0 },
+                { name: '沉睡', value: customer?.dormant_count ?? 0 },
+                {
+                  name: '未跟进',
+                  value: Math.max(0, (customer?.total ?? 0) - (customer?.active_count ?? 0) - (customer?.dormant_count ?? 0)),
+                },
+              ]}
+              format={asCount('家')}
+              centerLabel="家客户"
+            />
           </ReportSection>
         </Row>
       </div>}
