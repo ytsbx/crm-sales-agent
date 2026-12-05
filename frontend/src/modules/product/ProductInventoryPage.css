@@ -6,3 +6,373 @@
 .product-inventory-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell > div {
   justify-content: flex-start !important;
 }
+
+/* ── 商品资料抽屉 ─────────────────────────────────────────────
+   原先把 SectionCard 一层层塞进抽屉：白卡叠白卡、每层都带重阴影，
+   560px 里像四五个独立弹窗摞在一起。这里改成平铺分区：
+   只保留一道浅边和底色差，数据本身撑起层次。 */
+.inventory-sheet .semi-sidesheet-header {
+  padding: 20px 24px 16px;
+  border-bottom: 1px solid var(--crm-border, #e6e8ee);
+}
+.inventory-sheet .semi-sidesheet-header-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--crm-text-1, #181c23);
+}
+.inventory-sheet .semi-sidesheet-body {
+  padding: 20px 24px 24px;
+}
+.inventory-sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+/* 商品头：一眼确认“这是哪个 SKU”，不再只靠抽屉标题 */
+.inventory-product {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px;
+  border: 1px solid var(--crm-border, #e6e8ee);
+  border-radius: 12px;
+  background:
+    linear-gradient(135deg, rgba(47, 109, 246, 0.055), rgba(255, 255, 255, 0) 62%),
+    var(--crm-surface, #fff);
+}
+.inventory-product-media {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 58px;
+  height: 58px;
+  border: 1px solid var(--crm-border, #e6e8ee);
+  border-radius: 10px;
+  background: var(--crm-surface-low, #f3f4f7);
+  color: var(--crm-text-3, #727687);
+  overflow: hidden;
+}
+.inventory-product-media svg {
+  width: 26px;
+  height: 26px;
+}
+.inventory-product-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.inventory-product-main {
+  flex: 1;
+  min-width: 0;
+}
+.inventory-product-name {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--crm-text-1, #181c23);
+  overflow-wrap: anywhere;
+}
+.inventory-product-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--crm-text-3, #727687);
+}
+.inventory-code {
+  padding: 1px 7px;
+  border-radius: 5px;
+  background: var(--crm-surface-mid, #eceef2);
+  color: var(--crm-text-2, #424655);
+  font-variant-numeric: tabular-nums;
+}
+.inventory-status {
+  flex: none;
+  padding: 3px 9px;
+  border-radius: var(--crm-radius-pill, 999px);
+  background: var(--crm-surface-mid, #eceef2);
+  color: var(--crm-text-3, #727687);
+  font-size: 11px;
+  font-weight: 500;
+}
+.inventory-status.is-on {
+  background: rgba(0, 180, 42, 0.09);
+  color: #12813a;
+}
+
+/* 分区标题：标题在左、用途说明在右，说明不抢数据 */
+.inventory-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.inventory-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.inventory-section-head h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--crm-text-1, #181c23);
+}
+.inventory-section-head > span {
+  font-size: 11px;
+  color: var(--crm-text-3, #727687);
+  text-align: right;
+}
+
+/* 包装：两张并列的浅底信息卡，不再各自套一张白卡 */
+.inventory-pack-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.inventory-pack-card {
+  padding: 12px 14px;
+  border: 1px solid var(--crm-border, #e6e8ee);
+  border-radius: 10px;
+  background: var(--crm-surface-low, #f3f4f7);
+}
+.inventory-pack-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--crm-text-2, #424655);
+}
+.inventory-pack-tag {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--crm-primary-soft, #eaf1fe);
+  color: var(--crm-primary, #2f6df6);
+  font-size: 10px;
+  font-weight: 600;
+}
+.inventory-pack-card dl {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 0;
+}
+.inventory-pack-card dl > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.inventory-pack-card dt {
+  flex: none;
+  font-size: 11px;
+  color: var(--crm-text-3, #727687);
+}
+.inventory-pack-card dd {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--crm-text-1, #181c23);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* 整件信息：一条横向摘要，三项等宽 */
+.inventory-carton {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr;
+  gap: 1px;
+  padding: 12px 14px;
+  border: 1px solid var(--crm-border, #e6e8ee);
+  border-radius: 10px;
+  background: var(--crm-surface-low, #f3f4f7);
+}
+.inventory-carton > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding-right: 10px;
+}
+.inventory-carton > div + div {
+  padding-left: 12px;
+  border-left: 1px solid var(--crm-border, #e6e8ee);
+}
+.inventory-carton span {
+  font-size: 11px;
+  color: var(--crm-text-3, #727687);
+}
+.inventory-carton strong {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--crm-text-1, #181c23);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* 仓库卡：库存数字是主角，锁定和同步信息退到次级 */
+.inventory-warehouse-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.inventory-warehouse {
+  padding: 14px 16px;
+  border: 1px solid var(--crm-border, #e6e8ee);
+  border-radius: 12px;
+  background: var(--crm-surface, #fff);
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.035);
+}
+.inventory-warehouse-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.inventory-warehouse-head h4 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--crm-text-1, #181c23);
+}
+.inventory-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #00b42a;
+  box-shadow: 0 0 0 3px rgba(0, 180, 42, 0.1);
+}
+.inventory-dot.is-failed {
+  background: var(--crm-error, #ba1a1a);
+  box-shadow: 0 0 0 3px rgba(186, 26, 26, 0.1);
+}
+.inventory-sync-pill {
+  margin-left: auto;
+  padding: 2px 8px;
+  border-radius: var(--crm-radius-pill, 999px);
+  background: var(--crm-surface-mid, #eceef2);
+  color: var(--crm-text-3, #727687);
+  font-size: 10px;
+}
+.inventory-sync-pill.is-ok {
+  background: rgba(0, 180, 42, 0.08);
+  color: #12813a;
+}
+.inventory-sync-pill.is-failed {
+  background: var(--crm-error-soft, #ffdad6);
+  color: var(--crm-error, #ba1a1a);
+}
+.inventory-stock-line {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 12px;
+}
+.inventory-stock-value {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.inventory-stock-value > span {
+  font-size: 11px;
+  color: var(--crm-text-3, #727687);
+}
+.inventory-stock-value strong {
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.15;
+  color: var(--crm-text-1, #181c23);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.inventory-stock-value strong.is-empty,
+.inventory-pack-card dd.is-empty,
+.inventory-carton strong.is-empty {
+  color: var(--crm-text-3, #727687);
+  font-weight: 400;
+}
+.inventory-stock-value strong.is-empty {
+  font-size: 18px;
+}
+.inventory-locks {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.inventory-locks > span {
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--crm-surface-low, #f3f4f7);
+  color: var(--crm-text-3, #727687);
+  font-size: 10px;
+  white-space: nowrap;
+}
+.inventory-locks b {
+  color: var(--crm-text-2, #424655);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.inventory-warehouse-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--crm-surface-mid, #eceef2);
+  font-size: 10.5px;
+  color: var(--crm-text-3, #727687);
+}
+
+/* 底部维护入口：做成明确的次级按钮，不再是裸链接 */
+.inventory-detail-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 10px 16px;
+  border: 1px solid var(--crm-border, #e6e8ee);
+  border-radius: 8px;
+  background: var(--crm-surface, #fff);
+  color: var(--crm-primary, #2f6df6);
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+.inventory-detail-link:hover {
+  border-color: rgba(47, 109, 246, 0.35);
+  background: var(--crm-primary-soft, #eaf1fe);
+}
+.inventory-detail-link:focus-visible {
+  outline: 2px solid var(--crm-primary, #2f6df6);
+  outline-offset: 2px;
+}
+.inventory-detail-link > span {
+  font-size: 15px;
+  line-height: 1;
+}
+
+@media (max-width: 600px) {
+  .inventory-sheet .semi-sidesheet-header { padding: 16px 18px 12px; }
+  .inventory-sheet .semi-sidesheet-body { padding: 16px 18px 20px; }
+  .inventory-pack-grid { grid-template-columns: minmax(0, 1fr); }
+  .inventory-carton { grid-template-columns: minmax(0, 1fr); gap: 9px; }
+  .inventory-carton > div { padding-right: 0; }
+  .inventory-carton > div + div { padding-left: 0; border-left: 0; }
+  .inventory-stock-line { flex-direction: column; align-items: stretch; gap: 10px; }
+  .inventory-locks { justify-content: flex-start; }
+  .inventory-product { align-items: flex-start; }
+  .inventory-status { margin-left: auto; }
+}

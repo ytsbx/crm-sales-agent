@@ -2,11 +2,12 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Button, Input, Select, Table, SideSheet } from '@douyinfe/semi-ui'
+import { IconBox } from '@douyinfe/semi-icons'
 import { api } from '../../shared/api/client'
 import type { PageResult, Sku } from '../../shared/types'
 import { formatBeijingTime } from '../../shared/beijing-time'
-import PageHeader from '../../shared/components/PageHeader'
 import SectionCard from '../../shared/components/SectionCard'
+import PageHeader from '../../shared/components/PageHeader'
 import './ProductInventoryPage.css'
 
 type Stock = {name:string;qty:string|null;order_lock:string|null;pick_lock:string|null;source_modified_at:string|null;synced_at:string|null;sync_status:string}
@@ -36,15 +37,95 @@ export default function ProductInventoryPage(){
  {title:'金华库存',width:'24%',align:'left',render:(_:unknown,row:Row)=>warehouse(row,'13708115')},
  {title:'包装与详情',width:'16%',align:'left',render:(_:unknown,row:Row)=><button className="crm-text-action" type="button" onClick={()=>setDetail(row)}>查看资料</button>}
  ]} pagination={{currentPage:page,pageSize:size,total:query.data?.total??0,showSizeChanger:true,pageSizeOpts:[10,20,50],onPageChange:setPage,onPageSizeChange:v=>{setSize(v);setPage(1)}}}/>}</SectionCard>
- <SideSheet style={{maxWidth:'100vw'}} title={detail?.name||'商品资料'} visible={!!detail} onCancel={()=>setDetail(null)} width={560}>
- {detail&&<div style={{display:'grid',gap:20}}>
- {(['bulk','express'] as const).map(mode=><SectionCard key={mode} title={mode==='bulk'?'大货包装':'快递包装'}>
- <div>尺寸：{detail[`${mode}_length`]!=null&&detail[`${mode}_width`]!=null&&detail[`${mode}_height`]!=null?`${detail[`${mode}_length`]} × ${detail[`${mode}_width`]} × ${detail[`${mode}_height`]} mm`:'未维护'}</div>
- <div style={{marginTop:8}}>含包装重量：{detail[`${mode}_gross_weight`]==null?'未维护':`${detail[`${mode}_gross_weight`]} kg`}</div></SectionCard>)}
- <div>整件尺寸：{[detail.carton_length,detail.carton_width,detail.carton_height].every(v=>v!=null)?`${detail.carton_length} × ${detail.carton_width} × ${detail.carton_height} mm`:'未维护'}<br/>每件装数：{detail.carton_qty??'未维护'}<br/>整件毛重：{detail.carton_weight==null?'未维护':`${detail.carton_weight} kg`}</div>
- {Object.entries(detail.warehouses).map(([code,stock])=><SectionCard key={code} title={stock.name}>
- <div>库存量：{stockLabel(stock)}</div><div>订单锁定：{qty(stock.order_lock)}　拣货锁定：{qty(stock.pick_lock)}</div>
- <div style={{fontSize:12,color:'var(--crm-text-3)',marginTop:8}}>仓库更新时间：{stock.source_modified_at?formatBeijingTime(stock.source_modified_at):'未提供'}<br/>最近同步：{stock.synced_at?formatBeijingTime(stock.synced_at):'尚未同步'}</div></SectionCard>)}
- <Link to={`/products/${detail.product_id}`}>进入产品详情维护包装资料</Link></div>}
+ <SideSheet className="inventory-sheet" style={{maxWidth:'100vw'}} title={detail?.name||'商品资料'} visible={!!detail} onCancel={()=>setDetail(null)} width={560}>
+ {detail&&<div className="inventory-sheet-body">
+  <div className="inventory-product">
+   <div className="inventory-product-media">
+    {detail.source_image_url?<img src={detail.source_image_url} alt="" referrerPolicy="no-referrer"/>:<IconBox/>}
+   </div>
+   <div className="inventory-product-main">
+    <div className="inventory-product-name">{detail.name||detail.product_name||'未命名商品'}</div>
+    <div className="inventory-product-meta">
+     <span className="inventory-code">{detail.sku_code}</span>
+     {detail.specification&&<span>{detail.specification}</span>}
+    </div>
+   </div>
+   <span className={detail.status==='active'?'inventory-status is-on':'inventory-status'}>{detail.status==='active'?'在售':'不可用'}</span>
+  </div>
+
+  <section className="inventory-section">
+   <div className="inventory-section-head">
+    <h3>包装规格</h3>
+    <span>用于物流试算与发货核对</span>
+   </div>
+   <div className="inventory-pack-grid">
+    {(['bulk','express'] as const).map(mode=>{
+     const dim=[detail[`${mode}_length`],detail[`${mode}_width`],detail[`${mode}_height`]]
+     const dimText=dim.every(v=>v!=null)?dim.join(' × ')+' mm':null
+     const weight=detail[`${mode}_gross_weight`]
+     return <div className="inventory-pack-card" key={mode}>
+      <div className="inventory-pack-title">
+       <span className="inventory-pack-tag">{mode==='bulk'?'大货':'快递'}</span>
+       <span>{mode==='bulk'?'大货包装':'快递包装'}</span>
+      </div>
+      <dl>
+       <div><dt>尺寸</dt><dd className={dimText?'':'is-empty'}>{dimText||'未维护'}</dd></div>
+       <div><dt>含包装重量</dt><dd className={weight!=null?'':'is-empty'}>{weight!=null?`${weight} kg`:'未维护'}</dd></div>
+      </dl>
+     </div>
+    })}
+   </div>
+   <div className="inventory-carton">
+    {[
+     ['整件尺寸',[detail.carton_length,detail.carton_width,detail.carton_height].every(v=>v!=null)?`${detail.carton_length} × ${detail.carton_width} × ${detail.carton_height} mm`:null],
+     ['每件装数',detail.carton_qty!=null?`${detail.carton_qty} 件`:null],
+     ['整件毛重',detail.carton_weight!=null?`${detail.carton_weight} kg`:null],
+    ].map(([label,value])=><div key={label as string}>
+     <span>{label}</span>
+     <strong className={value?'':'is-empty'}>{value||'未维护'}</strong>
+    </div>)}
+   </div>
+  </section>
+
+  <section className="inventory-section">
+   <div className="inventory-section-head">
+    <h3>仓库库存</h3>
+    <span>聚水潭同步 · 不扣订单或拣货锁定</span>
+   </div>
+   <div className="inventory-warehouse-list">
+    {Object.entries(detail.warehouses).map(([code,stock])=>{
+     const failed=stock.sync_status==='failed'
+     return <div className="inventory-warehouse" key={code}>
+      <div className="inventory-warehouse-head">
+       <span className={failed?'inventory-dot is-failed':'inventory-dot'}/>
+       <h4>{stock.name}</h4>
+       <span className={failed?'inventory-sync-pill is-failed':stock.synced_at?'inventory-sync-pill is-ok':'inventory-sync-pill'}>
+        {failed?'同步失败':stock.synced_at?'已同步':'待同步'}
+       </span>
+      </div>
+      <div className="inventory-stock-line">
+       <div className="inventory-stock-value">
+        <span>库存量</span>
+        <strong className={stock.qty==null?'is-empty':''}>{stockLabel(stock)}</strong>
+       </div>
+       <div className="inventory-locks">
+        <span>订单锁定 <b>{stock.order_lock==null?'—':qty(stock.order_lock)}</b></span>
+        <span>拣货锁定 <b>{stock.pick_lock==null?'—':qty(stock.pick_lock)}</b></span>
+       </div>
+      </div>
+      <div className="inventory-warehouse-foot">
+       <span>仓库更新 {stock.source_modified_at?formatBeijingTime(stock.source_modified_at):'未提供'}</span>
+       <span>最近同步 {stock.synced_at?formatBeijingTime(stock.synced_at):'尚未同步'}</span>
+      </div>
+     </div>
+    })}
+   </div>
+  </section>
+
+  <Link className="inventory-detail-link" to={`/products/${detail.product_id}`}>
+   进入产品详情维护包装资料
+   <span aria-hidden>→</span>
+  </Link>
+ </div>}
  </SideSheet></div>
 }
