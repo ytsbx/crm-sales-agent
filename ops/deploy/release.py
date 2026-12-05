@@ -128,7 +128,8 @@ def build(args):
                        cwd=source / 'frontend', check=True)
         subprocess.run(['pnpm', 'run', 'build'], cwd=source / 'frontend', check=True)
         package.mkdir()
-        shutil.copytree(source / 'backend/app', package / 'backend/app')
+        shutil.copytree(source / 'backend/app', package / 'backend/app',
+                        ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
         for name in GUARDS:
             src, dst = source / name, package / name
             if src.is_dir():

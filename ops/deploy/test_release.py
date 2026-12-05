@@ -130,6 +130,27 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(command.call_count, 1)  # ancestry only; no pnpm/build
         self.assertFalse(Path(args.output).exists())
 
+    def test_build_excludes_cache_created_by_regressions(self):
+        args = SimpleNamespace(output=str(self.root / 'bundle.tar.gz'), ref='new', baseline='old',
+                               test_python=sys.executable, allow_migration_change=False, allow_downloads=False)
+        def snapshot(repo, ref, target):
+            shutil.copytree(self.host.app, target)
+            write(target, 'frontend/dist/index.html', '<html>built</html>')
+            return ('b' if ref == 'new' else 'a') * 40
+        def tests(source, python):
+            write(source, 'backend/app/__pycache__/main.cpython-312.pyc', 'cache')
+        with patch.object(r, 'run', return_value=str(self.root)), \
+             patch.object(r, 'snapshot', side_effect=snapshot), \
+             patch.object(r.subprocess, 'run', return_value=SimpleNamespace(returncode=0)), \
+             patch.object(r, 'check_critical_regressions', side_effect=tests):
+            r.build(args)
+        extracted = self.root / 'built-package'
+        extracted.mkdir()
+        r.unpack(Path(args.output), extracted)
+        r.verify_package(extracted)
+        self.assertFalse(list(extracted.rglob('*.pyc')))
+        self.assertFalse(list(extracted.rglob('__pycache__')))
+
     def test_regression_catalog_cannot_be_empty_or_point_outside_tests(self):
         for selectors in ([], ['../production.py'], ['tests/../../production.py']):
             write(self.root, 'ops/deploy/critical_regressions.json', json.dumps([{'tests': selectors}]))
