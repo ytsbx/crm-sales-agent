@@ -309,6 +309,11 @@
 /* F. 动效降级：系统开了"减弱动态效果"就直上直下，不做位移和缩放。 */
 @media (prefers-reduced-motion: reduce) {
   .semi-modal:not(.oa-form-modal) .semi-modal-content { animation: none; }
+  /* 关闭仍要保留一个极短的 animationend，否则 Semi 收不到结束事件，
+     弹窗会停在“已隐藏一半”的状态。 */
+  .semi-modal .semi-modal-content.semi-modal-content-animate-hide {
+    animation: crm-modal-fall .01s linear forwards;
+  }
 }
 
 /* ── 2026-12-03 补：头部细线在纯白上几乎看不见，加深一档才有"收尾" ── */
