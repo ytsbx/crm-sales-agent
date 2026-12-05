@@ -115,12 +115,13 @@
   },
   {
     "id": "wecom_lead_flow",
-    "rule": "企微好友只生成线索并归属添加人；加过好友的同事都能看到同一条线索，任一人转化后其余跟进人同步为客户跟进人",
+    "rule": "企微好友只生成线索，加过好友的同事都是跟进人；任一人转化后其余跟进人同步为客户跟进人",
     "tests": [
       "tests/test_wecom_lead_import.py",
       "tests/test_lead_followers.py",
       "tests/test_wecom_demote_plan.py",
-      "tests/test_wecom_customer_import_retired.py"
+      "tests/test_wecom_customer_import_retired.py",
+      "tests/test_lead_conversion_customer.py"
     ]
   }
 ]

@@ -859,19 +859,18 @@ async def dashboard_summary(session: AsyncSession, user: CurrentUser) -> dict:
         )
     ).scalar_one()
 
-    open_leads = (
-        await session.execute(
-            await _scope_filter(
-                select(func.count(Lead.id)).where(
-                    Lead.deleted_at.is_(None),
-                    Lead.status.in_(["pending", "assigned", "following"]),
-                ),
-                user,
-                Lead.owner_id,
-                session,
-            )
-        )
-    ).scalar_one()
+    from app.modules.lead.followers import lead_scope_clause
+
+    open_lead_stmt = select(func.count(Lead.id)).where(
+        Lead.deleted_at.is_(None),
+        Lead.status.in_(["pending", "assigned", "following"]),
+    )
+    open_lead_clause = lead_scope_clause(
+        await scoped_owner_ids(session, user), include_unassigned=user.has("lead:assign")
+    )
+    if open_lead_clause is not None:
+        open_lead_stmt = open_lead_stmt.where(open_lead_clause)
+    open_leads = (await session.execute(open_lead_stmt)).scalar_one()
 
     return {
         "todo_count": int(todo_count),
@@ -1956,12 +1955,15 @@ async def lead_stats(session: AsyncSession, user: CurrentUser) -> dict:
     不统计"平均转化天数"（2026-11-21 主人明确：这个不需要统计）：
     `leads` 没有 converted_at 列，只能从审计日志里反推，口径不可靠。
     """
+    from app.modules.lead.followers import lead_scope_clause
+
     owner_ids = await scoped_owner_ids(session, user)
     scope = [
         or_(Lead.source.is_(None), Lead.source.not_in(WECOM_LEAD_SOURCES)),
     ]
-    if owner_ids is not None:
-        scope.append(or_(Lead.owner_id.in_(owner_ids), Lead.owner_id.is_(None)))
+    clause = lead_scope_clause(owner_ids, include_unassigned=user.has("lead:assign"))
+    if clause is not None:
+        scope.append(clause)
     leads = (await session.execute(
         select(Lead.source, Lead.status).where(Lead.deleted_at.is_(None), *scope)
     )).all()

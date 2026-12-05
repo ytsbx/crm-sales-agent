@@ -60,8 +60,8 @@ def snapshot(rows, users=None, followers=None, leads=None):
     )
 
 
-def test_earliest_adder_owns_the_lead():
-    """谁先加的好友，线索归谁 —— 后加的同事不能抢走资料维护权。"""
+def test_all_adders_become_followers_without_owner():
+    """加过好友的同事全部进跟进人，不再指定负责人。"""
     rows = [contact(1)]
     followers = [
         rel(1, uid='staff-1', add_time=BASE + timedelta(days=3)),
@@ -69,7 +69,7 @@ def test_earliest_adder_owns_the_lead():
     ]
     summary, ready, held = _plan(snapshot(rows, [user(1, 'staff-1'), user(2, 'staff-2')], followers))
     assert summary['import_leads'] == 1 and not held
-    assert ready[0]['owner_id'] == 2
+    assert 'owner_id' not in ready[0]
     assert ready[0]['other_followers'] == 1
     # 两个加过好友的同事都记成共同跟进人：只记添加人，另一个人在线索中心看不到
     assert ready[0]['follower_ids'] == [2, 1]

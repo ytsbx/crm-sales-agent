@@ -184,9 +184,8 @@ async def assign_public_customer(
 
 # ---------------------------------------------------------------- 公海线索
 #
-# 线索没有独立的 pool_status：**没有负责人就是待分配（公海）**。
-# 这与客户的建模不同，是有意的 —— 线索从来到走都很轻，
-# 加一个状态字段只会多一处可能与 owner_id 不一致的地方。
+# 线索没有独立的 pool_status：**一个跟进人都没有就是待分配（公海）**。
+# 2026-12-05 起不再看 owner_id —— 线索中心只认跟进人。
 
 @router.get("/public-pool/leads")
 async def list_public_leads(
@@ -198,10 +197,12 @@ async def list_public_leads(
     _: CurrentUser = Depends(require_permission("lead:view")),
     session: AsyncSession = Depends(get_db),
 ):
-    """公海线索列表：未分配（无负责人）且未被丢弃的线索。"""
+    """公海线索列表：没有跟进人、尚未丢弃的线索。"""
+    from app.modules.lead.followers import has_active_followers_clause
+
     stmt = select(Lead).where(
         Lead.deleted_at.is_(None),
-        Lead.owner_id.is_(None),
+        ~has_active_followers_clause(),
         Lead.status == "pending",
     )
     if keyword:
@@ -271,31 +272,33 @@ async def assign_public_lead(
     user: CurrentUser = Depends(require_permission("lead:assign")),
     session: AsyncSession = Depends(get_db),
 ):
-    """把公海线索指派给某人（`owner_id` 为空表示放回线索池）。"""
+    """把公海线索加入某人的跟进人名单（`owner_id` 为空表示清空跟进人）。"""
     # 同上：取数用带数据范围校验的那个，与 `/leads/{id}/assign` 一致
     lead = await lead_service.lock_lead(session, user, lead_id)
-    before_owner = lead.owner_id
+    from app.modules.lead.followers import active_follower_ids
+
+    before = await active_follower_ids(session, lead.id)
     await lead_service.assign_lead(
         session,
         lead,
         to_user_id=payload.owner_id,
         operator_id=user.id,
-        reason=payload.reason or "公海指派",
+        reason=payload.reason or "公海加入跟进",
     )
     await write_audit(
         session,
         operator_id=user.id,
-        action="pool_assign",
+        action="pool_add_follower",
         business_type="lead",
         business_id=lead.id,
-        before={"owner_id": before_owner},
-        after={"owner_id": payload.owner_id, "reason": payload.reason},
+        before={"follower_ids": before},
+        after={"follower_id": payload.owner_id, "reason": payload.reason},
         ip=client_ip(request),
     )
     await session.commit()
     return ok(
         lead_service.serialize_lead(lead),
-        "已指派线索" if payload.owner_id else "已放回线索池",
+        "已加入跟进人" if payload.owner_id else "已清空跟进人，回到线索池",
     )
 
 

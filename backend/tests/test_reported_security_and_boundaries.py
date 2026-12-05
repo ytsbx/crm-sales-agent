@@ -102,7 +102,11 @@ async def test_import_permissions_and_assignment(case,login,permission,created,f
     assert result['data']['created_count']==created and result['data']['failed_count']==failed
     assert raw.query(Lead).count()==created
     if created:
-        assert raw.query(Lead).one().owner_id==(2 if login else 1)
+        from app.modules.lead.model import LeadFollower
+        lead = raw.query(Lead).one()
+        assert lead.owner_id is None
+        followers = {row.user_id for row in raw.query(LeadFollower).filter_by(lead_id=lead.id)}
+        assert followers == ({1, 2} if login else {1})
         assert raw.query(LeadAssignment).count()==(1 if login else 0)
         if login:assert raw.query(LeadAssignment).one().to_user_id==2
 @pytest.mark.anyio
@@ -138,7 +142,15 @@ async def test_import_bad_owner_row_does_not_break_valid_rows(case):
     content='线索名称,负责人登录名\n错别字,typo\n正常分配,user2\n默认本人,\n停用,user3\n'.encode('utf-8-sig')
     result=(await io_router.import_leads(REQ,UploadFile(file=BytesIO(content),filename='mixed.csv'),False,None,user,s))['data']
     assert result['created_count']==2 and result['failed_count']==2
-    assert {x.name:x.owner_id for x in raw.query(Lead).all()}=={'正常分配':2,'默认本人':1}
+    from app.modules.lead.model import LeadFollower
+    by_lead = {
+        lead.name: {
+            row.user_id
+            for row in raw.query(LeadFollower).filter_by(lead_id=lead.id)
+        }
+        for lead in raw.query(Lead).all()
+    }
+    assert by_lead == {'正常分配': {1, 2}, '默认本人': {1}}
     assert '不存在' in str(result['failed']) and '已停用' in str(result['failed'])
     assert raw.query(LeadAssignment).count()==1
 

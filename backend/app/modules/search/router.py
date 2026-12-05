@@ -230,23 +230,21 @@ async def global_search(
         ]
 
     if not _group_denied("lead", user):
-        lead_stmt = await _scope(
-            select(Lead)
-            .where(
-                Lead.deleted_at.is_(None),
-                or_(
-                    Lead.name.ilike(like, escape="\\"),
-                    Lead.company_name.ilike(like, escape="\\"),
-                    Lead.mobile.ilike(like, escape="\\"),
-                ),
-            )
-            .order_by(Lead.id.desc())
-            .limit(limit),
-            user,
-            Lead.owner_id,
-            session,
-            allow_unowned=True,
+        from app.modules.lead.followers import lead_scope_clause
+
+        lead_stmt = select(Lead).where(
+            Lead.deleted_at.is_(None),
+            or_(
+                Lead.name.ilike(like, escape="\\"),
+                Lead.company_name.ilike(like, escape="\\"),
+                Lead.mobile.ilike(like, escape="\\"),
+            ),
+        ).order_by(Lead.id.desc()).limit(limit)
+        lead_clause = lead_scope_clause(
+            await scoped_owner_ids(session, user), include_unassigned=user.has("lead:assign")
         )
+        if lead_clause is not None:
+            lead_stmt = lead_stmt.where(lead_clause)
         items_by_group["lead"] = [
             {
                 "id": row.id,

@@ -43,6 +43,7 @@ import { optionMatcher } from '../../shared/components/optionMatch'
 import { IconSearch } from '@douyinfe/semi-icons'
 import FollowUpModal from '../common/FollowUpModal'
 import { usePermissions } from '../../shared/hooks/permissions'
+import { useAuthStore } from '../../shared/store/auth'
 import type { TagTone } from '../../shared/types'
 import SectionCard from '../../shared/components/SectionCard'
 import StatusDot from '../../shared/components/StatusDot'
@@ -86,6 +87,7 @@ export default function LeadListPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { can } = usePermissions()
+  const currentUserId = useAuthStore((state) => state.user?.id)
   const canViewCustomers = can('customer:view')
   const canViewOpportunities = can('opportunity:view')
   const [searchParams, setSearchParams] = useSearchParams()
@@ -94,6 +96,7 @@ export default function LeadListPage() {
   const [keyword, setKeyword] = useState('')
   const [status, setStatus] = useState<string | undefined>()
   const [onlyUnassigned, setOnlyUnassigned] = useState(false)
+  const [onlyMine, setOnlyMine] = useState(false)
   const [releasedLead, setReleasedLead] = useState<Lead | null>(null)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
@@ -156,7 +159,7 @@ export default function LeadListPage() {
   const requestedLeadId = Number(searchParams.get('lead'))
   const focusedLead = Number.isSafeInteger(requestedLeadId) && requestedLeadId > 0
   const query = useQuery({
-    queryKey: ['leads', focusedLead ? { leadId: requestedLeadId } : { keyword, status: listStatus, onlyUnassigned, page, pageSize }],
+    queryKey: ['leads', focusedLead ? { leadId: requestedLeadId } : { keyword, status: listStatus, onlyUnassigned, onlyMine, page, pageSize }],
     queryFn: async () => {
       if (focusedLead) {
         const lead = await getLead(requestedLeadId)
@@ -166,6 +169,7 @@ export default function LeadListPage() {
         keyword,
         status: listStatus,
         unassigned: onlyUnassigned || undefined,
+        mine: onlyMine || undefined,
         page,
         page_size: pageSize,
       })
@@ -187,16 +191,18 @@ export default function LeadListPage() {
     },
     enabled: Boolean(assignTarget) && can('lead:assign'),
   })
-  const availableAssignees = (usersQuery.data ?? []).filter(item => item.id !== assignTarget?.owner_id)
+  const availableAssignees = (usersQuery.data ?? []).filter(
+    item => !(assignTarget?.followers ?? []).some(f => f.user_id === item.id),
+  )
   const selectedAssignee = availableAssignees.find(item => item.id === assignTo)
   const assignBlocked = usersQuery.isError
-    ? '请先重新读取负责人名单。'
+    ? '请先重新读取同事名单。'
     : usersQuery.isPending
-      ? '正在读取负责人名单。'
+      ? '正在读取同事名单。'
       : !availableAssignees.length
-        ? '没有可接收线索的在职账号。'
+        ? '没有可加入的在职账号。'
         : !selectedAssignee
-          ? '先选择新负责人。'
+          ? '先选择要加入的人。'
           : ''
 
   const candidatesQuery = useQuery({
@@ -283,7 +289,7 @@ export default function LeadListPage() {
     mutationFn: ({ leadId, ownerId }: { leadId: number; ownerId: number }) => assignLead(leadId, ownerId),
     onSuccess: (lead, { ownerId }) => {
       const owner = usersQuery.data?.find(item => item.id === ownerId)?.name
-      Toast.success(owner ? `已把「${lead.name}」分配给${owner}。` : `已分配「${lead.name}」。`)
+      Toast.success(owner ? `已把${owner}加入「${lead.name}」的跟进人。` : `已加入「${lead.name}」的跟进人。`)
       setAssignTarget(null)
       setAssignTo(null)
       refresh()
@@ -295,7 +301,7 @@ export default function LeadListPage() {
     mutationFn: (id: number) => releaseLead(id),
     onSuccess: (lead) => {
       setReleasedLead(lead)
-      Toast.success(lead.status === 'pending' ? `「${lead.name}」已退回线索池` : `已解除「${lead.name}」的线索负责人`)
+      Toast.success(`已退出「${lead.name}」的跟进`)
       refresh()
     },
     onError: (error: Error) => Toast.error(error.message),
@@ -371,10 +377,10 @@ export default function LeadListPage() {
           规则：一条线索当下只有一个"推进"动作 —— 还没人领就「领取」，
           已经在你名下就「跟进」；分配 / 转客户 / 释放是旁支，走文字按钮；
           「废弃」是终止动作，单独红色。 */}
-      {!record.owner_id && record.status === 'pending' && (
+      {(record.followers?.length ?? 0) === 0 && record.status === 'pending' && (
         <Popconfirm
-          title={`确认领取线索「${record.name}」？`}
-          content="领取后你将成为这条线索的负责人。"
+          title={`确认参与线索「${record.name}」？`}
+          content="加入后你会出现在这条线索的跟进人名单里。"
           onConfirm={() => claimMutation.mutate(record.id)}
           disabled={claimMutation.isPending}
         >
@@ -384,7 +390,7 @@ export default function LeadListPage() {
             size="small"
             style={{ fontWeight: 600 }}
           >
-            {claimMutation.isPending ? '领取中…' : '领取'}
+            {claimMutation.isPending ? '加入中…' : '领取'}
           </Button>
         </Popconfirm>
       )}
@@ -394,7 +400,7 @@ export default function LeadListPage() {
       <Button
         theme="borderless"
         size="small"
-        style={record.owner_id ? { fontWeight: 600, color: 'var(--crm-primary)' } : undefined}
+        style={(record.followers ?? []).some((item) => item.user_id === currentUserId) ? { fontWeight: 600, color: 'var(--crm-primary)' } : undefined}
         onClick={() => setFollowupTarget(record)}
       >
         跟进
@@ -431,24 +437,22 @@ export default function LeadListPage() {
           查看商机
         </Button>
       )}
-      {record.owner_id && can('lead:assign') && (
+      {(record.followers ?? []).some((item) => item.user_id === currentUserId) && (
         <Popconfirm
-          title={record.status === 'converted' ? '解除线索负责人？' : '退回线索池？'}
-          content={record.status === 'converted'
-            ? `解除后，「${record.name}」仍是已转客户，客户和商机的归属保持原样。`
-            : `当前负责人是${record.owner_name ?? '该线索经办人'}。退回后将进入待分配，其他有权限的员工可领取。`}
-          okText={record.status === 'converted' ? '确认解除' : '确认退回'}
-          cancelText="保留线索"
+          title="退出这条线索的跟进？"
+          content={`退出后「${record.name}」不再出现在你的列表里，其他跟进人不受影响。`}
+          okText="确认退出"
+          cancelText="继续跟进"
           disabled={releaseMutation.isPending}
           onConfirm={() => releaseMutation.mutate(record.id)}
         >
           <Button
             theme="borderless"
             size="small"
-            aria-label={record.status === 'converted' ? '解除负责人' : '退回线索池'}
-            title={record.status === 'converted' ? '解除这条线索的负责人关联' : '把这条线索退回线索池，其他人可以领取'}
+            aria-label="退出跟进"
+            title="把自己移出这条线索的跟进人名单"
           >
-            {record.status === 'converted' ? '解除' : '退回'}
+            退出跟进
           </Button>
         </Popconfirm>
       )}
@@ -479,7 +483,7 @@ export default function LeadListPage() {
               {text}
             </div>
             <div style={{ marginTop: 2, fontSize: 12, color: 'var(--crm-text-3)' }}>
-              {(record.contact_name ?? '-')} · {(record.owner_name ?? '未分配')}
+              {(record.contact_name ?? '-')} · {(record.followers ?? []).map((item) => item.name).join('、') || '暂无人跟进'}
             </div>
           </div>
         ) : (
@@ -537,22 +541,18 @@ export default function LeadListPage() {
     ...(compact
       ? []
       : [{
-          title: '负责人',
-          dataIndex: 'owner_name',
-          width: 110,
-          render: (v: string | null, record: Lead) => {
+          title: '跟进人',
+          dataIndex: 'followers',
+          width: 150,
+          render: (_: unknown, record: Lead) => {
             const followers = record.followers ?? []
+            if (!followers.length) {
+              return <span style={{ color: 'var(--crm-text-3)' }}>待分配</span>
+            }
+            const names = followers.map((item) => item.name).join('、')
             return (
-              <div>
-                <div>{v ?? '未分配'}</div>
-                {followers.length > 1 && (
-                  <div
-                    style={{ fontSize: 11, color: 'var(--crm-text-3)', lineHeight: 1.4 }}
-                    title={followers.map((item) => item.name).join('、')}
-                  >
-                    共 {followers.length} 人跟进
-                  </div>
-                )}
+              <div title={names} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {names}
               </div>
             )
           },
@@ -571,7 +571,7 @@ export default function LeadListPage() {
     },
   ]
 
-  const isFiltered = Boolean(keyword || status || onlyUnassigned)
+  const isFiltered = Boolean(keyword || status || onlyUnassigned || onlyMine)
   const leadEmpty = emptyNode(query, {
     title: isFiltered ? '没有符合条件的线索' : '还没有线索',
     hint: isFiltered ? undefined : can('lead:create') ? '点「新建线索」记下第一条。' : undefined,
@@ -656,6 +656,15 @@ export default function LeadListPage() {
             >
               只看线索池
             </Checkbox>
+            <Checkbox
+              checked={onlyMine}
+              onChange={(event) => {
+                setOnlyMine(Boolean(event.target.checked))
+                setPage(1)
+              }}
+            >
+              只看我参与的
+            </Checkbox>
           </div>
           {can('lead:create') && (
             <Button className="lead-toolbar-create" type="primary" theme="outline" onClick={() => setCreateVisible(true)}>
@@ -699,14 +708,9 @@ export default function LeadListPage() {
                       </div>
                       <dl className="lead-mobile-details">
                         <div>
-                          <dt>负责人</dt>
+                          <dt>跟进人</dt>
                           <dd>
-                            {record.owner_name ?? (record.owner_id ? '姓名暂不可用' : '未分配')}
-                            {(record.followers?.length ?? 0) > 1 && (
-                              <span style={{ color: 'var(--crm-text-3)' }}>
-                                {' '}· 共同跟进 {record.followers!.map((item) => item.name).join('、')}
-                              </span>
-                            )}
+                            {(record.followers ?? []).map((item) => item.name).join('、') || '待分配'}
                           </dd>
                         </div>
                         {record.company_name && <div><dt>公司</dt><dd>{record.company_name}</dd></div>}
@@ -853,7 +857,7 @@ export default function LeadListPage() {
 
       <Modal
         width={520}
-        title="分配线索"
+        title="加跟进人"
         visible={Boolean(assignTarget)}
         onCancel={() => { if (!assignMutation.isPending) setAssignTarget(null) }}
         footer={
@@ -863,7 +867,7 @@ export default function LeadListPage() {
               theme="outline"
               disabled={Boolean(assignBlocked)}
               blockedReasons={assignBlocked ? [assignBlocked] : []}
-              action="确认分配"
+              action="确认加入"
               loading={assignMutation.isPending}
               onClick={() => {
                 if (assignTarget && selectedAssignee && !assignBlocked) {
@@ -871,7 +875,7 @@ export default function LeadListPage() {
                 }
               }}
             >
-              确认分配
+              确认加入
             </GuardedButton>
           </div>
         }
@@ -880,13 +884,13 @@ export default function LeadListPage() {
           <div>
             <strong>{assignTarget?.name}</strong>
             <p className="receivable-picker-guide">
-              当前负责人 {assignTarget?.owner_name ?? (assignTarget?.owner_id ? '姓名暂不可用' : '未分配')}
+              当前跟进人 {(assignTarget?.followers ?? []).map((item) => item.name).join('、') || '暂无'}
             </p>
           </div>
           <div>
-            <FormLabel required>新负责人</FormLabel>
+            <FormLabel required>加入跟进的人</FormLabel>
             <Select
-              aria-label="新负责人"
+              aria-label="加入跟进的人"
               placeholder="搜索并选择在职员工"
               value={assignTo ?? undefined}
               onChange={(value) => { setAssignTo(Number(value)); assignMutation.reset() }}
@@ -901,11 +905,10 @@ export default function LeadListPage() {
             />
           </div>
           <p className="receivable-picker-guide">
-            分配后由新负责人在线索中心继续跟进。
-            {assignTarget?.owner_id && '要把线索退回线索池，可用列表里的退回操作。'}
+            加入后，对方会和你一起在这条线索的跟进人名单里。
           </p>
           {usersQuery.isError && (
-            <Banner type="danger" fullMode={false} closeIcon={null} description="负责人名单暂时读不到。">
+            <Banner type="danger" fullMode={false} closeIcon={null} description="同事名单暂时读不到。">
               <Button size="small" onClick={() => void usersQuery.refetch()}>重新读取</Button>
             </Banner>
           )}

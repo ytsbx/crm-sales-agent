@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.data_scope import scoped_owner_ids
 from app.core.deps import CurrentUser
 from app.core.errors import AppError, ErrorCode
-from app.modules.lead.model import Lead, LeadAssignment
+from app.modules.lead.model import Lead, LeadAssignment, LeadFollower
 from app.modules.user.model import User
 
 STATUS_LABEL = {
@@ -92,28 +92,37 @@ def build_lead_stmt(
         stmt = stmt.where(Lead.source == source)
     if region:
         stmt = stmt.where(Lead.region == region)
+    # 兼容旧参数：owner_id 现在表示「跟进人里有这个人」，不再看 leads.owner_id
     if owner_id is not None:
-        stmt = stmt.where(Lead.owner_id == owner_id)
+        stmt = stmt.where(
+            Lead.id.in_(
+                select(LeadFollower.lead_id).where(
+                    LeadFollower.user_id == owner_id,
+                    LeadFollower.deleted_at.is_(None),
+                )
+            )
+        )
     if unassigned:
-        stmt = stmt.where(Lead.owner_id.is_(None))
+        from app.modules.lead.followers import has_active_followers_clause
+
+        stmt = stmt.where(~has_active_followers_clause())
     return stmt.order_by(Lead.id.desc())
 
 
 async def apply_data_scope(
     stmt: Select, user: CurrentUser, session: AsyncSession
 ) -> Select:
-    """线索池里的未分配线索大家都能看到，已分配的按数据范围过滤。
+    """按跟进人过滤：只看自己参与的线索。
 
-    `department_and_sub` 取本部门及所有下级部门，见 app/core/data_scope.py。
-
-    2026-12-05：已分配线索不再只看负责人 —— 企微一个好友常被多位同事加过，
-    只按 `owner_id` 过滤会让其余加过的人在列表里看不到。改按「负责人或
-    跟进人（`lead_followers`）」判断，与详情接口同一口径。
+    2026-12-05 起线索中心不再有负责人，可见性只认 `lead_followers`：
+    - 管理员 / data_scope=all：全部可见；
+    - 普通用户：跟进人名单里有自己才可见；
+    - 一条跟进人都没有的线索：只有持有 `lead:assign` 的主管/管理员可见。
     """
     from app.modules.lead.followers import lead_scope_clause
 
     owner_ids = await scoped_owner_ids(session, user)
-    clause = lead_scope_clause(owner_ids)
+    clause = lead_scope_clause(owner_ids, include_unassigned=user.has("lead:assign"))
     return stmt if clause is None else stmt.where(clause)
 
 
@@ -127,25 +136,22 @@ async def get_lead_or_404(session: AsyncSession, lead_id: int) -> Lead:
 async def assert_lead_visible(session: AsyncSession, user, lead: Lead) -> None:
     """校验线索在当前用户的数据范围内（不含取数）。
 
-    恢复回收站线索这类"已经有对象、只需校验"的场景用这个，
-    避免为了校验再查一次库。口径与列表一致：无主线索放行；有主线索看
-    负责人或跟进人是否落在数据范围内。
+    口径与列表一致：看跟进人名单里有没有自己；没有跟进人的线索只有
+    `lead:assign` 主管/管理员可见。
     """
     from app.core.errors import AppError, ErrorCode
     from app.modules.lead.followers import is_lead_visible_to
 
     owner_ids = await scoped_owner_ids(session, user)
-    if await is_lead_visible_to(session, lead, owner_ids):
+    if await is_lead_visible_to(
+        session, lead, owner_ids, include_unassigned=user.has("lead:assign")
+    ):
         return
     raise AppError(ErrorCode.DATA_SCOPE_DENIED, "该线索不在你的数据范围内", 403)
 
 
 async def get_visible_lead(session: AsyncSession, user, lead_id: int) -> Lead:
-    """取线索并校验数据范围。
-
-    线索池里没有负责人的线索（owner_id 为空）对所有有权限的人可见 ——
-    那正是"待分配"的意义；有负责人的则必须在范围内。
-    """
+    """取线索并校验数据范围（只看跟进人，口径见 `apply_data_scope`）。"""
     lead = await get_lead_or_404(session, lead_id)
     await assert_lead_visible(session, user, lead)
     return lead
@@ -227,30 +233,52 @@ async def assign_lead(
     operator_id: int,
     reason: str | None,
 ) -> None:
-    """分配线索。`to_user_id=None` 表示释放回线索池。
+    """把某人加入线索跟进人（2026-12-05 起不再设置负责人）。
 
-    这里必须校验目标用户存在且在职：此前不校验，传一个不存在的 id 也会照分，
-    线索会挂到一个乌有人身上、分配历史里还留下这个无效 id，事后无法判断
-    到底是"分给了离职的人"还是"传错了参数"。
-    客户转移（`customer/service.py`）早有这道校验，线索这条链路一直漏着。
+    `to_user_id=None` 表示清空全部跟进人、退回线索池；单个人退出走
+    `remove_follower`，不要用 None 误伤其他同事。
     """
-    if to_user_id is not None:
-        target = await session.get(User, to_user_id)
-        if target is None:
-            raise AppError(ErrorCode.NOT_FOUND, f"接收人 id={to_user_id} 不存在", 404)
-        if target.status != "active":
-            raise AppError(
-                ErrorCode.PARAM_ERROR, f"接收人「{target.name}」已停用，不能接收线索", 422
-            )
+    from app.modules.lead.followers import add_lead_followers, remove_all_lead_followers
+
+    if to_user_id is None:
+        await remove_all_lead_followers(session, lead.id)
+        lead.owner_id = None
+        if lead.status in ("pending", "assigned", "following"):
+            lead.status = "pending"
+        return
+
+    target = await session.get(User, to_user_id)
+    if target is None:
+        raise AppError(ErrorCode.NOT_FOUND, f"接收人 id={to_user_id} 不存在", 404)
+    if target.status != "active":
+        raise AppError(
+            ErrorCode.PARAM_ERROR, f"接收人「{target.name}」已停用，不能接收线索", 422
+        )
 
     record_assignment(
         session, lead=lead, to_user_id=to_user_id, operator_id=operator_id, reason=reason
     )
-    lead.owner_id = to_user_id
-    if to_user_id is None:
-        lead.status = "pending" if lead.status != "converted" else lead.status
-    elif lead.status in ("pending", "assigned"):
-        lead.status = "assigned"
+    await add_lead_followers(
+        session, lead.id, [to_user_id], source="manual_assign", created_by=operator_id
+    )
+    lead.owner_id = None
+    if lead.status in ("pending", "assigned"):
+        lead.status = "following"
+
+
+async def remove_follower(
+    session: AsyncSession, lead: Lead, user_id: int, *, operator_id: int
+) -> bool:
+    """把某人移出跟进人；移空了就回待分配。"""
+    from app.modules.lead.followers import (
+        has_active_followers,
+        remove_lead_follower,
+    )
+
+    changed = await remove_lead_follower(session, lead.id, user_id)
+    if changed and lead.status in ("pending", "assigned", "following"):
+        lead.status = "following" if await has_active_followers(session, lead.id) else "pending"
+    return changed
 
 
 def mark_discarded(lead: Lead, *, reason: str) -> None:
@@ -272,46 +300,41 @@ async def claim_lead(
     user: CurrentUser,
     lead_id: int,
     *,
-    reason: str = "线索池领取",
+    reason: str = "参与跟进",
 ) -> tuple[Lead, bool]:
-    """领取线索池里的线索，返回 `(线索, 本次是否真的领取了)`。
+    """加入线索跟进人，返回 `(线索, 本次是否真的加入)`。
 
-    两条领取路径（线索中心与公海页面）都走这里。加锁与幂等的理由同
-    `customer/service.claim_customer`：并发领取不能两个人都成功，
-    重试也不能在分配历史里留下两条。
+    不再有"被别人领走了"的冲突：一条线索可以多人跟进，领取/参与只是
+    把自己加进名单。已转客户或已废弃的线索仍然不能领取。
     """
+    from app.modules.lead.followers import add_lead_followers, active_follower_ids
+
     row = (
         await session.execute(
             select(Lead)
             .where(Lead.id == lead_id, Lead.deleted_at.is_(None))
             .with_for_update()
-            # 本项目 session 是 expire_on_commit=False：不加这个，同一请求里
-            # 先读过的旧对象会顶掉库里那一行，锁就白加了
             .execution_options(populate_existing=True)
         )
     ).scalars().first()
     if row is None:
         raise AppError(ErrorCode.NOT_FOUND, "线索不存在", 404)
 
-    # 线索池里没有负责人的线索对所有人可见（allow_unowned），有负责人的要在范围内
     await assert_lead_visible(session, user, row)
 
-    if row.owner_id is not None and row.owner_id == user.id:
-        return row, False  # 已经是自己的：幂等返回
-    if row.owner_id is not None:
-        owner = await session.get(User, row.owner_id)
-        who = owner.name if owner else f"id={row.owner_id}"
-        raise AppError(
-            ErrorCode.VERSION_CONFLICT,
-            f"该线索刚被「{who}」领取，你不能再领了；请刷新后另选",
-            409,
-        )
-    if row.status != LEAD_CLAIMABLE_STATUS:
-        # 已转客户 / 已废弃的线索即使没有负责人也不许领
+    if user.id in await active_follower_ids(session, row.id):
+        return row, False
+
+    if row.status in ("converted", "invalid"):
         raise AppError(
             ErrorCode.STATUS_NOT_ALLOWED,
             f"该线索当前是「{STATUS_LABEL.get(row.status, row.status)}」，不能领取",
         )
 
-    await assign_lead(session, row, to_user_id=user.id, operator_id=user.id, reason=reason)
+    await add_lead_followers(
+        session, row.id, [user.id], source="claim", created_by=user.id
+    )
+    row.owner_id = None
+    if row.status in ("pending", "assigned"):
+        row.status = "following"
     return row, True

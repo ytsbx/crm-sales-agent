@@ -36,14 +36,14 @@ from app.modules.user.model import User
 router = APIRouter(tags=["Lead"])
 
 
-async def _owner_map(session: AsyncSession, lead_rows: list[Lead]) -> dict[int, str]:
-    ids = {row.owner_id for row in lead_rows if row.owner_id}
-    if not ids:
-        return {}
-    rows = (
-        await session.execute(select(User.id, User.name).where(User.id.in_(ids)))
-    ).all()
-    return {int(uid): name for uid, name in rows}
+async def _follower_names(session: AsyncSession, lead_rows: list[Lead]) -> dict[int, str]:
+    from app.modules.lead.followers import followers_map
+
+    mapping = await followers_map(session, [row.id for row in lead_rows])
+    return {
+        lead_id: "、".join(item["name"] for item in items)
+        for lead_id, items in mapping.items()
+    }
 
 
 @router.get("/leads/import-template")
@@ -65,10 +65,10 @@ async def import_template(
 
 async def _export(user, session: AsyncSession, stmt) -> Response:
     rows = (await session.execute(stmt)).scalars().all()
-    owners = await _owner_map(session, rows)
+    follower_names = await _follower_names(session, rows)
     content = csv_bytes(
         [
-            io_util.lead_export_row(row, owners.get(row.owner_id) if row.owner_id else None)
+            io_util.lead_export_row(row, follower_names.get(row.id))
             for row in rows
         ],
         io_util.EXPORT_HEADERS,
@@ -146,9 +146,15 @@ async def import_leads(
     can_view_leads = "admin" in getattr(user, "roles", ()) or "lead:view" in getattr(user, "permissions", ())
     visible_owners = await scoped_owner_ids(session, user) if can_view_leads else set()
 
-    def can_identify(lead: Lead) -> bool:
-        return can_view_leads and (
-            visible_owners is None or lead.owner_id is None or lead.owner_id in visible_owners
+    async def can_identify(lead: Lead) -> bool:
+        if not can_view_leads:
+            return False
+        if visible_owners is None:
+            return True
+        from app.modules.lead.followers import is_lead_visible_to
+
+        return await is_lead_visible_to(
+            session, lead, visible_owners, include_unassigned=user.has("lead:assign")
         )
 
     for index, row in enumerate(rows, start=2):  # 第 1 行是表头
@@ -186,7 +192,7 @@ async def import_leads(
                     ).scalars().first()
                     if dup_mobile is not None:
                         reason = "该手机号已存在，已跳过"
-                        if can_identify(dup_mobile):
+                        if await can_identify(dup_mobile):
                             reason = (
                                 f"手机号「{mobile}」已存在（{dup_mobile.name or '未命名'}，"
                                 f"id={dup_mobile.id}）"
@@ -208,7 +214,7 @@ async def import_leads(
                     ).scalars().first()
                     if dup_company is not None:
                         reason = "该公司的同一联系人已存在，已跳过"
-                        if can_identify(dup_company):
+                        if await can_identify(dup_company):
                             reason = f"「{company}」的同一联系人已存在（id={dup_company.id}）"
                         raise RowSkipped(reason)
                     # 同公司但联系人不同：放行，只汇报当前可见的线索。
@@ -218,9 +224,13 @@ async def import_leads(
                             Lead.deleted_at.is_(None), Lead.company_name == company
                         )
                         if visible_owners is not None:
-                            count_stmt = count_stmt.where(
-                                or_(Lead.owner_id.is_(None), Lead.owner_id.in_(visible_owners))
+                            from app.modules.lead.followers import lead_scope_clause
+
+                            clause = lead_scope_clause(
+                                visible_owners, include_unassigned=user.has("lead:assign")
                             )
+                            if clause is not None:
+                                count_stmt = count_stmt.where(clause)
                         same_company = (await session.execute(count_stmt)).scalar_one()
                     if same_company:
                         company_hints[index] = (
@@ -228,10 +238,12 @@ async def import_leads(
                             "本次按新联系人导入（请确认是否同一家）"
                         )
 
-                owner_login = (row.get("负责人登录名") or "").strip()
+                owner_login = (
+                    row.get("跟进人登录名") or row.get("负责人登录名") or ""
+                ).strip()
                 if owner_login:
                     ensure_permission(user, "lead:assign")
-                owner_id = await svc.resolve_owner(session, owner_login, user.id)
+                follower_id = await svc.resolve_owner(session, owner_login, user.id)
                 lead = Lead(
                     name=name,
                     company_name=company,
@@ -242,15 +254,20 @@ async def import_leads(
                     source=(row.get("来源") or "").strip() or "Excel 导入",
                     remark=(row.get("备注") or "").strip() or None,
                     country="中国",
-                    status="pending",
-                    owner_id=None if owner_login else owner_id,
+                    status="following",
+                    owner_id=None,
                     created_by=user.id,
                 )
                 session.add(lead)
                 await session.flush()
+                from app.modules.lead.followers import add_lead_followers
+
+                await add_lead_followers(
+                    session, lead.id, [user.id], source="import", created_by=user.id
+                )
                 if owner_login:
-                    await svc.assign_lead(session, lead, to_user_id=owner_id, operator_id=user.id,
-                                          reason="导入线索时指定负责人")
+                    await svc.assign_lead(session, lead, to_user_id=follower_id, operator_id=user.id,
+                                          reason="导入线索时加入跟进人")
                 lead_id = lead.id
             report.created_row(
                 index, name, id=lead_id, note=company_hints.get(index)
@@ -320,7 +337,11 @@ async def restore_lead(
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "该线索没有被删除，无需恢复")
     before = svc.serialize_lead(lead)
     if lead.status == "invalid":
-        lead.status = "assigned" if lead.owner_id is not None else "pending"
+        from app.modules.lead.followers import has_active_followers
+
+        lead.status = (
+            "following" if await has_active_followers(session, lead.id) else "pending"
+        )
         lead.invalid_reason = None
     lead.deleted_at = None
     await session.flush()
