@@ -106,34 +106,49 @@ export default function ProductListPage() {
 
   const columns = [
     {
-      title: '产品名称',
+      title: '产品信息',
       dataIndex: 'name',
-      width: compact ? 200 : undefined,
+      align: 'left' as const,
       render: (text: string, record: Product) => (
-        <button type="button" className="crm-text-action"
-          title={text}
-          style={{
-            color: 'var(--crm-primary)',
-            display: 'block',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-          }}
-          onClick={() => navigate(`/products/${record.id}`)}
-        >
-          {record.source_image_url && <img src={record.source_image_url} alt="" loading="lazy" referrerPolicy="no-referrer"
-            style={{ width: 36, height: 36, objectFit: 'contain', verticalAlign: 'middle', marginRight: 8 }} />}
-          {text}
-        </button>
+        <div className="product-cell">
+          <span className="product-thumb" aria-hidden>
+            <span className="product-thumb-fallback">{text.trim().slice(0, 1)}</span>
+            {record.source_image_url && (
+              <img
+                src={record.source_image_url}
+                alt=""
+                loading="lazy"
+                referrerPolicy="no-referrer"
+                onError={(event) => { event.currentTarget.style.display = 'none' }}
+              />
+            )}
+          </span>
+          <span className="product-cell-copy">
+            <span className="product-cell-name" title={text}>{text}</span>
+            <span className="product-cell-meta">
+              {record.jst_style_code ? `款号 ${record.jst_style_code}` : `产品 #${record.id}`}
+            </span>
+          </span>
+          <span className="product-cell-arrow" aria-hidden>›</span>
+        </div>
       ),
     },
-    { title: 'SKU 数', dataIndex: 'sku_count', width: compact ? 70 : 90 },
+    {
+      title: 'SKU',
+      dataIndex: 'sku_count',
+      width: compact ? 84 : 110,
+      render: (value: number) => (
+        <span className="product-sku-badge">{value}<em>个</em></span>
+      ),
+    },
     {
       title: '状态',
       dataIndex: 'status',
-      width: compact ? 70 : 90,
+      width: compact ? 82 : 110,
       render: (v: string) => (
-        <StatusDot label={v === 'active' ? '在售' : '停用'} tone={v === 'active' ? 'green' : 'grey'} />
+        <span className={v === 'active' ? 'product-status is-active' : 'product-status is-off'}>
+          <StatusDot label={v === 'active' ? '在售' : '停用'} tone={v === 'active' ? 'green' : 'grey'} />
+        </span>
       ),
     },
     ...(compact
@@ -141,116 +156,166 @@ export default function ProductListPage() {
       : [{
           title: '创建时间',
           dataIndex: 'created_at',
-          width: 170,
-          render: (v: string) => formatBeijingTime(v),
+          width: 180,
+          render: (v: string) => {
+            const [date, time] = formatBeijingTime(v).split(' ')
+            return (
+              <span className="product-created">
+                <span>{date}</span>
+                <em>{time}</em>
+              </span>
+            )
+          },
         }]),
   ]
 
+  const sync = syncQuery.data
+  const syncText = !sync
+    ? ''
+    : sync.status === 'running'
+      ? '聚水潭同步中'
+      : sync.status === 'failed'
+        ? '聚水潭同步未完成'
+        : sync.products_imported
+          ? `聚水潭已接入 ${sync.products_imported.toLocaleString('zh-CN')} 个商品`
+          : sync.checked_until
+            ? `聚水潭初始化处理中，已检查至 ${sync.checked_until.slice(0, 10)}`
+            : '聚水潭尚未同步'
+
   return (
     <div className="page-container">
-      <PageHeader title="产品中心" subtitle="产品与 SKU 分开维护：产品是资料，SKU 才是可报价的最小单位" />
+      <PageHeader
+        title="产品中心"
+        subtitle="产品与 SKU 分开维护：产品是资料，SKU 才是可报价的最小单位"
+        extra={(
+          <span className="product-total">
+            <strong>{query.isLoading ? '—' : (query.data?.total ?? 0).toLocaleString('zh-CN')}</strong>
+            <span>个产品</span>
+          </span>
+        )}
+      />
 
       <SectionCard>
-        <div className="toolbar">
-          <Input
-            // 支持 SKU 编码 / SKU 名称（2026-10-10）。业务员手里拿到的常常是
-            // `TP-1210-ST` 这种编码、或者「田字塑料托盘 1200×1000 黑色」这种 SKU 名，
-            // 从前只能搜产品名，拿编码搜是空结果。
-            // 文案一并写出来 —— 能搜什么不写清楚，等于没做。
-            placeholder="搜索产品名称 / SKU 编码 / SKU 名称"
-            value={keywordInput}
-            onChange={setKeywordInput}
-            onEnterPress={() => {
-              setKeyword(keywordInput.trim())
-              setPage(1)
-            }}
-            style={{ width: 340 }}
-            showClear
-          />
-          {/* 和订单 / 报价 / 客户 / 线索四页对齐：查询是"再筛一次"，不是主操作，
-              降成文字按钮，让「新建产品」独占这一行的实心蓝（2026-11-21 巡检）。 */}
-          <Button
-            type="tertiary"
-            theme="borderless"
-            onClick={() => {
-              setKeyword(keywordInput.trim())
-              setPage(1)
-            }}
-          >
-            查询
-          </Button>
-          <div style={{ flex: 1 }} />
-          <Button theme="outline" onClick={() => navigate('/product-inventory')}>产品库存</Button>
-          {/* 下面那组「产品模板 / SKU模板 / 导出 / 批量导入」整组都要「产品管理」权限
-              （后端 io_router 也按同一个权限把守）。没有权限的角色从前是**什么都看不到、
-              也什么都不知道** —— 这里补一句常驻灰字：缺哪个权限、找谁开、或者请谁代做。
-              为什么不做成一排灰按钮：这一组是四个控件加一个下拉（导入产品/导入SKU），
-              全灰着会把工具栏挤成两行，反而盖住真正能用的「查询」；一句话说得清的事
-              不必占五个控件的位置。灰字本身可点，点了弹同一句话（点得动）。
-              ⚠️ 判据没动：那组控件仍然只有 can('product:manage') 才渲染。 */}
-          {!can('product:manage') && (
-            <div
-              data-blocked-click="1"
-              className="blocked-hint-click"
-              onClick={notifyManageBlocked}
-              style={{ display: 'block', maxWidth: 380, fontSize: 12, lineHeight: 1.7, color: 'var(--crm-text-3)' }}
-            >
-              {PRODUCT_MANAGE_PERMISSION_REASON}
+        <div className="product-toolbar">
+          <div className="product-toolbar-main">
+            <div className="product-search">
+              <Input
+                className="product-search-input"
+                // 支持 SKU 编码 / SKU 名称（2026-10-10）。业务员手里拿到的常常是
+                // `TP-1210-ST` 这种编码、或者「田字塑料托盘 1200×1000 黑色」这种 SKU 名，
+                // 从前只能搜产品名，拿编码搜是空结果。文案一并写出来，能搜什么不写清楚等于没做。
+                placeholder="搜索产品名称 / SKU 编码 / SKU 名称"
+                value={keywordInput}
+                onChange={setKeywordInput}
+                onEnterPress={() => {
+                  setKeyword(keywordInput.trim())
+                  setPage(1)
+                }}
+                showClear
+              />
+              {/* 查询是"再筛一次"，不是主操作，降成文字按钮，把实心蓝留给「新建产品」。 */}
+              <Button
+                type="tertiary"
+                theme="borderless"
+                onClick={() => {
+                  setKeyword(keywordInput.trim())
+                  setPage(1)
+                }}
+              >
+                查询
+              </Button>
             </div>
-          )}
-          {syncQuery.data && <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>聚水潭：{syncQuery.data.status === 'running' ? '同步中' : syncQuery.data.status === 'failed' ? '同步未完成' : syncQuery.data.products_imported ? `已接入 ${syncQuery.data.products_imported} 个商品` : syncQuery.data.checked_until ? `初始化处理中，已检查至 ${syncQuery.data.checked_until.slice(0, 10)}` : '尚未同步'}{syncQuery.data.last_error && ` · ${syncQuery.data.last_error}`}</span>}
-          {can('product:manage') && <Button theme="outline" loading={syncMutation.isPending || syncQuery.data?.status === 'running'}
-            onClick={() => syncMutation.mutate()}>同步聚水潭产品</Button>}
-          {can('product:manage') && (
-            <CsvImportButtons
-              invalidateQueryKeys={['products', 'skus']}
-              renderControls={(openImport, importing) => (
-                <Dropdown
-                  trigger="click"
-                  visible={importMenuOpen}
-                  onVisibleChange={setImportMenuOpen}
-                  position="bottomRight"
-                  render={
-                    <Dropdown.Menu>
-                      <Dropdown.Item onClick={() => void downloadCsv('/api/v1/products/import-template', '产品导入模板.csv')}>
-                        下载产品导入模板
-                      </Dropdown.Item>
-                      <Dropdown.Item onClick={() => void downloadCsv('/api/v1/skus/import-template', 'SKU导入模板.csv')}>
-                        下载 SKU 导入模板
-                      </Dropdown.Item>
-                      <Dropdown.Item onClick={() => void downloadCsv('/api/v1/products/export', '产品导出.csv')}>
-                        导出全部产品
-                      </Dropdown.Item>
-                      <Dropdown.Item onClick={() => {
-                        setImportMenuOpen(false)
-                        openImport({ url: '/api/v1/products/import', label: '产品' })
-                      }}>
-                        导入产品
-                      </Dropdown.Item>
-                      <Dropdown.Item onClick={() => {
-                        setImportMenuOpen(false)
-                        openImport({
-                          url: '/api/v1/skus/import',
-                          label: 'SKU',
-                          hint: 'SKU 编码可留空，系统会自动生成；重复行按产品和规格跳过。',
-                        })
-                      }}>
-                        导入 SKU
-                      </Dropdown.Item>
-                    </Dropdown.Menu>
-                  }
+
+            <div className="product-toolbar-actions">
+              <Button theme="borderless" type="tertiary" onClick={() => navigate('/product-inventory')}>
+                产品库存
+              </Button>
+              {can('product:manage') && (
+                <Button
+                  theme="light"
+                  type="primary"
+                  loading={syncMutation.isPending || syncQuery.data?.status === 'running'}
+                  onClick={() => syncMutation.mutate()}
                 >
-                  <Button loading={importing} type="tertiary" theme="borderless" style={{ color: 'var(--crm-primary)' }}>
-                    导入 / 导出 ▾
-                  </Button>
-                </Dropdown>
+                  同步聚水潭
+                </Button>
               )}
-            />
-          )}
-          {can('product:manage') && (
-            <Button type="primary" theme="outline" onClick={() => setModalVisible(true)}>
-              新建产品
-            </Button>
+              {can('product:manage') && (
+                <CsvImportButtons
+                  invalidateQueryKeys={['products', 'skus']}
+                  renderControls={(openImport, importing) => (
+                    <Dropdown
+                      trigger="click"
+                      visible={importMenuOpen}
+                      onVisibleChange={setImportMenuOpen}
+                      position="bottomRight"
+                      render={
+                        <Dropdown.Menu>
+                          <Dropdown.Item onClick={() => void downloadCsv('/api/v1/products/import-template', '产品导入模板.csv')}>
+                            下载产品导入模板
+                          </Dropdown.Item>
+                          <Dropdown.Item onClick={() => void downloadCsv('/api/v1/skus/import-template', 'SKU导入模板.csv')}>
+                            下载 SKU 导入模板
+                          </Dropdown.Item>
+                          <Dropdown.Item onClick={() => void downloadCsv('/api/v1/products/export', '产品导出.csv')}>
+                            导出全部产品
+                          </Dropdown.Item>
+                          <Dropdown.Item onClick={() => {
+                            setImportMenuOpen(false)
+                            openImport({ url: '/api/v1/products/import', label: '产品' })
+                          }}>
+                            导入产品
+                          </Dropdown.Item>
+                          <Dropdown.Item onClick={() => {
+                            setImportMenuOpen(false)
+                            openImport({
+                              url: '/api/v1/skus/import',
+                              label: 'SKU',
+                              hint: 'SKU 编码可留空，系统会自动生成；重复行按产品和规格跳过。',
+                            })
+                          }}>
+                            导入 SKU
+                          </Dropdown.Item>
+                        </Dropdown.Menu>
+                      }
+                    >
+                      <Button loading={importing} type="tertiary" theme="borderless" className="product-io-button">
+                        导入 / 导出 ▾
+                      </Button>
+                    </Dropdown>
+                  )}
+                />
+              )}
+              {can('product:manage') && (
+                <Button type="primary" onClick={() => setModalVisible(true)}>
+                  新建产品
+                </Button>
+              )}
+            </div>
+          </div>
+
+          {(syncText || !can('product:manage')) && (
+            <div className="product-toolbar-meta">
+              {syncText && (
+                <span
+                  className={`product-sync ${syncQuery.data?.status === 'failed' ? 'is-failed' : syncQuery.data?.status === 'running' ? 'is-running' : ''}`}
+                  title={syncQuery.data?.last_error || undefined}
+                >
+                  <i aria-hidden />
+                  {syncText}
+                  {syncQuery.data?.last_error && <em>· {syncQuery.data.last_error}</em>}
+                </span>
+              )}
+              {!can('product:manage') && (
+                <div
+                  data-blocked-click="1"
+                  className="blocked-hint-click product-manage-hint"
+                  onClick={notifyManageBlocked}
+                >
+                  {PRODUCT_MANAGE_PERMISSION_REASON}
+                </div>
+              )}
+            </div>
           )}
         </div>
 
@@ -260,6 +325,12 @@ export default function ProductListPage() {
           dataSource={query.data?.items ?? []}
           loading={query.isLoading}
           rowKey="id"
+          onRow={(record?: Product) => ({
+            onClick: () => {
+              if (record) void navigate(`/products/${record.id}`)
+            },
+            style: { cursor: 'pointer' },
+          })}
           empty={emptyText(query, '还没有产品资料')}
           pagination={{
             currentPage: page,
