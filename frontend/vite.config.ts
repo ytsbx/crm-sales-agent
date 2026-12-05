@@ -1,9 +1,28 @@
 import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vite'
+import { defineConfig, type ViteDevServer } from 'vite'
+
+function serveCustomerSurvey({ middlewares }: Pick<ViteDevServer, 'middlewares'>) {
+  middlewares.use((request, _response, next) => {
+    if (request.url?.startsWith('/customer-survey/')) {
+      request.url = '/customer-survey.html'
+    }
+    next()
+  })
+}
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    {
+      name: 'customer-survey-html',
+      configureServer: serveCustomerSurvey,
+      configurePreviewServer: serveCustomerSurvey,
+    },
+  ],
+  build: {
+    rolldownOptions: { input: ['index.html', 'customer-survey.html'] },
+  },
   server: {
     // 开发使用 5274；5173 留给生产静态构建。
     host: true,
