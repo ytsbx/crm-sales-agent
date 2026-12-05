@@ -37,7 +37,7 @@ export default function ProductInventoryPage(){
  {title:'金华库存',width:'24%',align:'left',render:(_:unknown,row:Row)=>warehouse(row,'13708115')},
  {title:'包装与详情',width:'16%',align:'left',render:(_:unknown,row:Row)=><button className="crm-text-action" type="button" onClick={()=>setDetail(row)}>查看资料</button>}
  ]} pagination={{currentPage:page,pageSize:size,total:query.data?.total??0,showSizeChanger:true,pageSizeOpts:[10,20,50],onPageChange:setPage,onPageSizeChange:v=>{setSize(v);setPage(1)}}}/>}</SectionCard>
- <SideSheet className="inventory-sheet" style={{maxWidth:'100vw'}} title={detail?.name||'商品资料'} visible={!!detail} onCancel={()=>setDetail(null)} width={560}>
+ <SideSheet className="inventory-sheet" style={{maxWidth:'100vw'}} title="商品资料" visible={!!detail} onCancel={()=>setDetail(null)} width={560}>
  {detail&&<div className="inventory-sheet-body">
   <div className="inventory-product">
    <div className="inventory-product-media">
