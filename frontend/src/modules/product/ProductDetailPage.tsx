@@ -108,6 +108,13 @@ interface SkuForm {
   weight: string
   carton_qty: string
   carton_volume: string
+  unit_package_volume: string
+  carton_length: string
+  carton_width: string
+  carton_height: string
+  carton_weight: string
+  carton_extra_labor_cost: string
+  outer_carton_code: string
   moq: string
   package_type: string
   unit: string
@@ -125,6 +132,13 @@ const EMPTY_SKU: SkuForm = {
   weight: '',
   carton_qty: '',
   carton_volume: '',
+  unit_package_volume: '',
+  carton_length: '',
+  carton_width: '',
+  carton_height: '',
+  carton_weight: '',
+  carton_extra_labor_cost: '',
+  outer_carton_code: '',
   moq: '',
   package_type: '',
   unit: '件',
@@ -160,6 +174,13 @@ function skuFormFrom(sku: Sku): SkuForm {
     weight: String(sku.weight ?? ''),
     carton_qty: String(sku.carton_qty ?? ''),
     carton_volume: String(sku.carton_volume ?? ''),
+    unit_package_volume: String(sku.unit_package_volume ?? ''),
+    carton_length: String(sku.carton_length ?? ''),
+    carton_width: String(sku.carton_width ?? ''),
+    carton_height: String(sku.carton_height ?? ''),
+    carton_weight: String(sku.carton_weight ?? ''),
+    carton_extra_labor_cost: sku.carton_extra_labor_cost_exact ?? String(sku.carton_extra_labor_cost ?? ''),
+    outer_carton_code: sku.outer_carton_code ?? '',
     moq: String(sku.moq ?? ''),
     package_type: sku.package_type ?? '',
     unit: sku.unit ?? '',
@@ -179,6 +200,13 @@ function skuPayload(form: SkuForm): SkuPayload {
     weight: toExactNumeric(form.weight),
     carton_qty: toExactNumeric(form.carton_qty),
     carton_volume: toExactNumeric(form.carton_volume),
+    unit_package_volume: toExactNumeric(form.unit_package_volume),
+    carton_length: toExactNumeric(form.carton_length),
+    carton_width: toExactNumeric(form.carton_width),
+    carton_height: toExactNumeric(form.carton_height),
+    carton_weight: toExactNumeric(form.carton_weight),
+    carton_extra_labor_cost: toExactNumeric(form.carton_extra_labor_cost),
+    outer_carton_code: form.outer_carton_code.trim() || null,
     moq: toExactNumeric(form.moq),
     package_type: form.package_type || null,
     unit: form.unit.trim(),
@@ -709,7 +737,12 @@ export default function ProductDetailPage() {
       // 表格给这一格挂了个省略号，看着像"+ 后面还有个坏掉的按钮"（2026-11-20）。
       // 加到 84，一格里正好放一个缩略图；多图时张数跟在后面也不挤。
       width: 84,
-      render: (_: unknown, record: Sku) => (
+      render: (_: unknown, record: Sku) => record.source_image_url ? (
+        <button type="button" className="crm-text-action" onClick={() => setImageSku(record)} aria-label="查看产品图片">
+          <img src={record.source_image_url} alt={record.name || record.sku_code} loading="lazy" referrerPolicy="no-referrer"
+            style={{ width: 44, height: 44, objectFit: 'contain' }} />
+        </button>
+      ) : (
         <SkuImageCell
           images={skuImages[record.id] ?? []}
           canWrite={canManage}
@@ -957,6 +990,11 @@ export default function ProductDetailPage() {
 
       {/* 产品资料附件（方案 §7：可上传图片/规格书，可预览） */}
       <SectionCard title="产品资料与图片">
+        {product.source_image_url && <div style={{ marginBottom: 16 }}>
+          <h3>聚水潭产品图片</h3>
+          <img src={product.source_image_url} alt={product.name} loading="lazy" referrerPolicy="no-referrer"
+            style={{ maxWidth: '100%', maxHeight: 240, objectFit: 'contain' }} />
+        </div>}
         {/* 产品附件的写入跟产品自己的写权限走（2026-10-07 口径），
             所以要把产品权限码传进去；不传就默认按文件中心，会与后端不一致。 */}
         <AttachmentPanel
@@ -1006,17 +1044,17 @@ export default function ProductDetailPage() {
             <div className="form-card-grid">
               <div className="full">
                 <FormLabel required>产品名称</FormLabel>
-                <Input value={productForm.name} onChange={(v) => setProductForm({ ...productForm, name: v })} />
+                <Input disabled={!!product.jst_style_code} value={productForm.name} onChange={(v) => setProductForm({ ...productForm, name: v })} />
               </div>
               <div>
-                <div className="form-field-label">产品线</div>
+                <div className="form-field-label">款式分类</div>
                 <Input
                   value={productForm.product_line ?? ''}
                   onChange={(v) => setProductForm({ ...productForm, product_line: v })}
                 />
               </div>
               <div>
-                <div className="form-field-label">分类</div>
+                <div className="form-field-label">产品大类</div>
                 <Input
                   value={productForm.category ?? ''}
                   onChange={(v) => setProductForm({ ...productForm, category: v })}
@@ -1100,7 +1138,7 @@ export default function ProductDetailPage() {
                 {editingSku ? '编码（修改会影响历史单据引用）' : '编码（新建可不填）'}
               </FormLabel>
               <Input
-                value={skuForm.sku_code}
+                disabled={!!editingSku?.jst_id} value={skuForm.sku_code}
                 onChange={(v) => setSkuForm({ ...skuForm, sku_code: v })}
                 placeholder={editingSku ? '保留公司已有编码' : '有公司编码可填写；留空自动生成'}
               />
@@ -1122,7 +1160,7 @@ export default function ProductDetailPage() {
                 名称是给人看的一句话（冷链保温箱 60L 白色）。 */}
             <div className="form-field-label">规格名称（选填，未填时显示产品名称）</div>
             <Input
-              value={skuForm.name}
+              disabled={!!editingSku?.jst_id} value={skuForm.name}
               onChange={(v) => setSkuForm({ ...skuForm, name: v })}
               placeholder="例如：冷链保温箱 60L 白色"
               maxLength={200}
@@ -1213,6 +1251,17 @@ export default function ProductDetailPage() {
                 )}
               </div>
             ))}
+          </div>
+          <div className="full" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12 }}>
+            {([
+              ['unit_package_volume', '单个包装体积 (m³)'],
+              ['carton_length', '装箱箱规·长 (mm)'], ['carton_width', '装箱箱规·宽 (mm)'],
+              ['carton_height', '装箱箱规·高 (mm)'], ['carton_weight', '装箱重量 (kg)'],
+              ['carton_extra_labor_cost', '装箱额外人工成本 (元/箱)'], ['outer_carton_code', '大外箱编号'],
+            ] as const).map(([field, label]) => <div key={field}>
+              <div className="form-field-label">{label}</div>
+              <Input value={skuForm[field]} onChange={(value) => setSkuForm({ ...skuForm, [field]: value })} />
+            </div>)}
           </div>
           <div className="full">
             <div className="form-field-label">包装方式</div>
@@ -1488,11 +1537,16 @@ export default function ProductDetailPage() {
         bodyStyle={{ padding: 16 }}
       >
         {imageSku && (
-          <ImageGallery
-            businessType="sku"
-            businessId={imageSku.id}
-            writePermission="product:manage"
-          />
+          <>
+            {imageSku.source_image_url && <section><h3>聚水潭产品图片</h3>
+              <img src={imageSku.source_image_url} alt={imageSku.name || imageSku.sku_code}
+                referrerPolicy="no-referrer" style={{ maxWidth: '100%', maxHeight: 280, objectFit: 'contain' }} />
+            </section>}
+            <h3>产品实拍图</h3>
+            <ImageGallery businessType="sku" businessId={imageSku.id} category="real_photo" writePermission="product:manage" />
+            <h3>包装图片</h3>
+            <ImageGallery businessType="sku" businessId={imageSku.id} category="packaging_photo" writePermission="product:manage" />
+          </>
         )}
       </Modal>
     </div>

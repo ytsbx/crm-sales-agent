@@ -105,5 +105,12 @@
       "tests/test_quote_pdf_precision.py",
       "tests/test_quote_xlsx_precision.py"
     ]
+  },
+  {
+    "id": "jst_catalog",
+    "rule": "只同步来源三字段，人工包装成本不覆盖，重复/中断重放及权限保护",
+    "tests": [
+      "tests/test_jst_product_sync.py"
+    ]
   }
 ]

@@ -48,6 +48,8 @@ export interface CurrentUser {
 }
 
 export interface Product {
+  jst_style_code?: string | null
+  source_image_url?: string | null
   id: number
   name: string
   product_line?: string | null
@@ -62,6 +64,16 @@ export interface Product {
 }
 
 export interface Sku {
+  jst_id?: string | null
+  source_image_url?: string | null
+  outer_carton_code?: string | null
+  carton_extra_labor_cost_exact?: string | null
+  unit_package_volume?: number | null
+  carton_length?: number | null
+  carton_width?: number | null
+  carton_height?: number | null
+  carton_weight?: number | null
+  carton_extra_labor_cost?: number | null
   cost_status?: { state: string; label: string }
   id: number
   product_id: number

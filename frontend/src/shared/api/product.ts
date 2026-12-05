@@ -20,6 +20,13 @@ export interface ProductPayload {
 }
 
 export interface SkuPayload {
+  outer_carton_code?: string | null
+  unit_package_volume?: number | string | null
+  carton_length?: number | string | null
+  carton_width?: number | string | null
+  carton_height?: number | string | null
+  carton_weight?: number | string | null
+  carton_extra_labor_cost?: number | string | null
   sku_code?: string | null
   name?: string | null
   specification?: string | null
@@ -271,3 +278,6 @@ export function confirmSkuMasterDiff(diffId: number, payload: { resolution: stri
   )
 }
 
+
+export const getJstProductSync = () => api.get<{ enabled: boolean; status: string; checked_until: string | null; last_finished_at: string | null; last_error: string | null; products_imported: number }>('/product-sync/jst')
+export const runJstProductSync = () => api.post<Record<string, never>>('/product-sync/jst/run')

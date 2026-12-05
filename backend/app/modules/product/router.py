@@ -10,7 +10,7 @@
 
 from decimal import Decimal, InvalidOperation
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -42,6 +42,37 @@ from app.modules.product.schema import (
 from app.modules.recycle import service as recycle_svc
 
 router = APIRouter(tags=["Product"])
+
+
+@router.get('/product-sync/jst')
+async def jst_sync_status(
+    _: CurrentUser = Depends(require_permission('product:view')),
+    session: AsyncSession = Depends(get_db),
+):
+    from app.core.config import settings
+    from app.modules.integration.model import ExternalSyncWatermark
+    cursor = await session.scalar(select(ExternalSyncWatermark).where(
+        ExternalSyncWatermark.system_type == 'JST', ExternalSyncWatermark.shop_id == '*',
+        ExternalSyncWatermark.object_type == 'product_sku'))
+    count = await session.scalar(select(func.count(Sku.id)).where(Sku.jst_id.is_not(None), Sku.deleted_at.is_(None)))
+    return ok({'enabled':settings.jst_product_sync_enabled, 'status':cursor.status if cursor else 'not_started',
+               'last_finished_at':cursor.last_finished_at if cursor else None,
+               'checked_until':cursor.watermark if cursor else None,
+               'last_error':cursor.last_error if cursor else None, 'products_imported':count or 0})
+
+
+@router.post('/product-sync/jst/run')
+async def request_jst_sync(
+    background: BackgroundTasks,
+    user: CurrentUser = Depends(require_permission('product:manage')),
+    session: AsyncSession = Depends(get_db),
+):
+    from app.core.scheduler import run_jst_product_sync_job
+    await write_audit(session, operator_id=user.id, action='sku_master_ingest', business_type='product',
+                      after={'request':'聚水潭产品同步已安排'})
+    await session.commit()  # release the auth/request connection before the background job
+    background.add_task(run_jst_product_sync_job)
+    return ok({}, '已安排产品同步，请查看同步状态')
 
 
 async def _sku_counts(session: AsyncSession, product_ids: list[int]) -> dict[int, int]:
@@ -161,6 +192,8 @@ async def update_product(
         raise AppError(ErrorCode.NOT_FOUND, "产品不存在", 404)
     before = svc.serialize_product(product)
     changes = payload.model_dump(exclude_unset=True, exclude={"expected_fields"})
+    if product.jst_style_code and 'name' in changes and changes['name'] != product.name:
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, '此产品名称由聚水潭维护，请在聚水潭修改', 409)
     _check_edit_baseline(product, changes, payload.expected_fields)
     for field, value in changes.items():
         setattr(product, field, value)
@@ -395,6 +428,8 @@ async def update_sku(
     if sku.deleted_at is not None or product.deleted_at is not None:
         raise AppError(ErrorCode.NOT_FOUND, "SKU 不存在", 404)
     data = payload.model_dump(exclude_unset=True, exclude={"expected_fields"})
+    if sku.jst_id and any(field in data and data[field] != getattr(sku, field) for field in ('sku_code', 'name')):
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, '此商品编码和名称由聚水潭维护，请在聚水潭修改', 409)
     _check_edit_baseline(sku, data, payload.expected_fields)
     await master_svc.require_local_editable(session, sku, data)
     if "sku_code" in data:

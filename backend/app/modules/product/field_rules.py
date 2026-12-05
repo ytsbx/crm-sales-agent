@@ -55,6 +55,12 @@ NUMERIC_RULES: dict[str, NumericRule] = {
     "carton_volume": NumericRule("箱体积(m³)", integer=False, max_digits=12, decimal_places=4),
     "carton_qty": NumericRule("装箱数", integer=True, max_digits=12, decimal_places=0),
     "moq": NumericRule("起订量", integer=True, max_digits=12, decimal_places=0),
+    "unit_package_volume": NumericRule("单个包装体积(m³)", integer=False, max_digits=12, decimal_places=4),
+    "carton_length": NumericRule("外箱长(mm)", integer=False, max_digits=12, decimal_places=3),
+    "carton_width": NumericRule("外箱宽(mm)", integer=False, max_digits=12, decimal_places=3),
+    "carton_height": NumericRule("外箱高(mm)", integer=False, max_digits=12, decimal_places=3),
+    "carton_weight": NumericRule("装箱重量(kg)", integer=False, max_digits=12, decimal_places=3),
+    "carton_extra_labor_cost": NumericRule("装箱额外人工成本(元/箱)", integer=False, max_digits=12, decimal_places=2),
 }
 
 

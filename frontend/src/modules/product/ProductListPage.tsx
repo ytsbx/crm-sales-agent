@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { emptyText } from '../../shared/hooks/emptyText'
 import { Button, Dropdown, Input, Modal, Table, TextArea, Toast } from '@douyinfe/semi-ui'
 
-import { createProduct, listProducts, type ProductPayload } from '../../shared/api/product'
+import { createProduct, listProducts, getJstProductSync, runJstProductSync, type ProductPayload } from '../../shared/api/product'
 import PageHeader from '../../shared/components/PageHeader'
 import { usePermissions } from '../../shared/hooks/permissions'
 import type { Product } from '../../shared/types'
@@ -82,6 +82,11 @@ export default function ProductListPage() {
     queryFn: () => listProducts({ keyword, page, page_size: pageSize }),
   })
 
+  const syncQuery = useQuery({ queryKey: ['jst-product-sync'], queryFn: getJstProductSync, enabled: can('product:view'), refetchInterval: 15000 })
+  const syncMutation = useMutation({ mutationFn: runJstProductSync,
+    onSuccess: () => { Toast.success('已安排产品同步'); void syncQuery.refetch() },
+    onError: (error: Error) => Toast.error(error.message),
+  })
   const createMutation = useMutation({
     mutationFn: (payload: ProductPayload) => createProduct(payload),
     onSuccess: (product) => {
@@ -119,12 +124,14 @@ export default function ProductListPage() {
           }}
           onClick={() => navigate(`/products/${record.id}`)}
         >
+          {record.source_image_url && <img src={record.source_image_url} alt="" loading="lazy" referrerPolicy="no-referrer"
+            style={{ width: 36, height: 36, objectFit: 'contain', verticalAlign: 'middle', marginRight: 8 }} />}
           {text}
         </button>
       ),
     },
-    { title: '产品线', dataIndex: 'product_line', width: compact ? 100 : 140, render: (v: string | null) => v ?? '-' },
-    { title: '分类', dataIndex: 'category', width: compact ? 100 : 120, render: (v: string | null) => v ?? '-' },
+    { title: '款式分类', dataIndex: 'product_line', width: compact ? 100 : 140, render: (v: string | null) => v ?? '-' },
+    { title: '产品大类', dataIndex: 'category', width: compact ? 100 : 120, render: (v: string | null) => v ?? '-' },
     { title: '品牌', dataIndex: 'brand', width: compact ? 90 : 120, render: (v: string | null) => v ?? '-' },
     { title: 'SKU 数', dataIndex: 'sku_count', width: compact ? 70 : 90 },
     {
@@ -196,6 +203,9 @@ export default function ProductListPage() {
               {PRODUCT_MANAGE_PERMISSION_REASON}
             </div>
           )}
+          {syncQuery.data && <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>聚水潭：{syncQuery.data.status === 'running' ? '同步中' : syncQuery.data.status === 'failed' ? '同步未完成' : syncQuery.data.products_imported ? `已接入 ${syncQuery.data.products_imported} 个商品` : syncQuery.data.checked_until ? `初始化处理中，已检查至 ${syncQuery.data.checked_until.slice(0, 10)}` : '尚未同步'}{syncQuery.data.last_error && ` · ${syncQuery.data.last_error}`}</span>}
+          {can('product:manage') && <Button theme="outline" loading={syncMutation.isPending || syncQuery.data?.status === 'running'}
+            onClick={() => syncMutation.mutate()}>同步聚水潭产品</Button>}
           {can('product:manage') && (
             <CsvImportButtons
               invalidateQueryKeys={['products', 'skus']}
@@ -308,7 +318,7 @@ export default function ProductListPage() {
                 <Input value={form.name} onChange={(v) => setForm({ ...form, name: v })} />
               </div>
               <div>
-                <div className="form-field-label">产品线</div>
+                <div className="form-field-label">款式分类</div>
                 <Input
                   value={form.product_line ?? ''}
                   onChange={(v) => setForm({ ...form, product_line: v })}
@@ -316,7 +326,7 @@ export default function ProductListPage() {
                 />
               </div>
               <div>
-                <div className="form-field-label">分类</div>
+                <div className="form-field-label">产品大类</div>
                 <Input
                   value={form.category ?? ''}
                   onChange={(v) => setForm({ ...form, category: v })}

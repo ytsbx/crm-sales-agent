@@ -181,6 +181,12 @@ class Settings(BaseSettings):
     # 绝不把订单标成已推送（否则 ERP 里没有单、CRM 却显示已同步，最难排查）。
     # provider 可选 jushuitan / jst；填错或空都会走占位 Adapter（调用即报错）。
     erp_provider: str = ""
+    # Only catalog fields code/name/image are automated; manual and financial fields stay local.
+    jst_product_sync_enabled: bool = False
+    jst_product_sync_minutes: int = Field(default=5, ge=1, le=1440)
+    jst_product_initial_since: str = "2000-01-01 00:00:00"
+    jst_product_bridge_root: str = "/opt/jst-erp-bridge"
+    jst_product_reader_python: str = "/usr/bin/python3.10"
     erp_base_url: str = ""
     erp_app_key: str = ""
     erp_app_secret: str = ""

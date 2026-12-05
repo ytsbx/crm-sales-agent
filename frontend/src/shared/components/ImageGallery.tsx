@@ -38,6 +38,7 @@ interface Props {
   /** 业务对象类型，产品固定传 `product` */
   businessType: string
   businessId: number
+  category?: string
   /**
    * 上传/删除要**目标模块自己的**写权限码（与后端 `access.py` 的映射一致）。
    * 不传就退回文件中心（`file:manage`），那会与后端口径不一致。
@@ -64,6 +65,7 @@ export default function ImageGallery({
   businessId,
   writePermission = 'product:manage',
   maxSizeMb = 20,
+  category,
 }: Props) {
   const { can } = usePermissions()
   const queryClient = useQueryClient()
@@ -85,7 +87,7 @@ export default function ImageGallery({
     enabled: Number.isFinite(businessId),
   })
 
-  const images = useMemo(() => (query.data ?? []).filter(isImage), [query.data])
+  const images = useMemo(() => (query.data ?? []).filter((row) => isImage(row) && (!category || (row.category ?? 'real_photo') === category)), [query.data, category])
   const imagesKey = useMemo(() => images.map((r) => r.id).join(','), [images])
   const viewerTarget = viewerIndex === null ? undefined : images[viewerIndex]
   const viewerFileId = viewerTarget?.id
@@ -191,7 +193,7 @@ export default function ImageGallery({
     let uploaded = 0
     try {
       for (const file of list) {
-        await uploadFile(file, { businessType, businessId })
+        await uploadFile(file, { businessType, businessId, category })
         uploaded += 1
       }
       Toast.success(`已上传 ${uploaded} 张图片`)

@@ -71,6 +71,13 @@ class SkuCreate(CreateModel):
     weight: Decimal | None = _num_field("weight")
     carton_qty: int | None = _int_field("carton_qty")
     carton_volume: Decimal | None = _num_field("carton_volume")
+    unit_package_volume: Decimal | None = _num_field("unit_package_volume")
+    carton_length: Decimal | None = _num_field("carton_length")
+    carton_width: Decimal | None = _num_field("carton_width")
+    carton_height: Decimal | None = _num_field("carton_height")
+    carton_weight: Decimal | None = _num_field("carton_weight")
+    carton_extra_labor_cost: Decimal | None = _num_field("carton_extra_labor_cost")
+    outer_carton_code: str | None = Field(default=None, max_length=64)
     moq: int | None = _int_field("moq")
     package_type: str | None = None
     unit: str | None = "件"
@@ -95,6 +102,13 @@ class SkuUpdate(PatchModel):
     weight: Decimal | None = _num_field("weight")
     carton_qty: int | None = _int_field("carton_qty")
     carton_volume: Decimal | None = _num_field("carton_volume")
+    unit_package_volume: Decimal | None = _num_field("unit_package_volume")
+    carton_length: Decimal | None = _num_field("carton_length")
+    carton_width: Decimal | None = _num_field("carton_width")
+    carton_height: Decimal | None = _num_field("carton_height")
+    carton_weight: Decimal | None = _num_field("carton_weight")
+    carton_extra_labor_cost: Decimal | None = _num_field("carton_extra_labor_cost")
+    outer_carton_code: str | None = Field(default=None, max_length=64)
     moq: int | None = _int_field("moq")
     package_type: str | None = None
     unit: str | None = None
