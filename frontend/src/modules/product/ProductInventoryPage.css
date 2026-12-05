@@ -1,0 +1,8 @@
+/* Override global table centering only for this business table. */
+.product-inventory-table .semi-table-thead > .semi-table-row > .semi-table-row-head,
+.product-inventory-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell {
+  text-align: left !important;
+}
+.product-inventory-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell > div {
+  justify-content: flex-start !important;
+}

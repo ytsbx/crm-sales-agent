@@ -258,7 +258,7 @@ def start_scheduler() -> None:
         from app.modules.product.stocks import run_stock_sync
         scheduler.add_job(run_stock_sync, 'interval', minutes=settings.jst_product_sync_minutes,
                           id='jst_stock_sync', name='聚水潭分仓库存同步', max_instances=1,
-                          coalesce=True, misfire_grace_time=3600)
+                          coalesce=True, misfire_grace_time=3600, next_run_time=datetime.now(UTC))
         scheduler.add_job(run_jst_product_sync_job, 'interval', minutes=settings.jst_product_sync_minutes,
                           id='jst_product_sync', name='聚水潭产品同步', max_instances=1,
                           coalesce=True, misfire_grace_time=300, next_run_time=datetime.now(UTC))

@@ -85,7 +85,7 @@ async def apply_records(session, records, *, kind="sku"):
                 counts['skipped'] += 1
                 continue
         if product is None:
-            product = Product(name=item['name'], jst_style_code=item['style'])
+            product = Product(name=f"款式 {item['style']}", jst_style_code=item['style'])
             session.add(product)
             await session.flush()
         is_new = sku is None
@@ -133,7 +133,7 @@ async def apply_records(session, records, *, kind="sku"):
                 if not is_new and not changed_identity:
                     counts['updated'] += 1
         touched.add(product.id)
-    # A stable first SKU supplies the style's preview; never copy classification or money fields.
+    # A SKU may supply a preview, never the parent name: one style can contain different sizes.
     if touched:
         rows = (await session.scalars(select(Sku).where(Sku.product_id.in_(touched), or_(Sku.jst_id.is_not(None), Sku.jst_bundle_code.is_not(None)),
                     Sku.deleted_at.is_(None)).order_by(Sku.product_id, Sku.id))).all()
@@ -142,7 +142,7 @@ async def apply_records(session, records, *, kind="sku"):
             first.setdefault(sku.product_id, sku)
         for product_id, sku in first.items():
             product = await session.get(Product, product_id)
-            product.name, product.source_image_url = sku.name, sku.source_image_url
+            product.source_image_url = sku.source_image_url
     return counts
 
 

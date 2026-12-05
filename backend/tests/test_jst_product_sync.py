@@ -41,7 +41,7 @@ async def test_import_replay_and_three_field_allowlist_preserve_manual_data(cata
     sku = db.scalars(select(Sku)).one()
     product = db.scalars(select(Product)).one()
     assert sku.unit == '' and sku.weight is None and sku.carton_extra_labor_cost is None
-    assert product.name == '商品1'
+    assert product.name == '款式 STYLE-A'
     assert sku.source_image_url == raw['pic']
     sku.weight, sku.carton_extra_labor_cost = Decimal('0.555'), Decimal('12.34')
     sku.outer_carton_code, sku.specification = 'CARTON-1', '手工规格'
@@ -180,10 +180,26 @@ async def test_api_permissions_source_ownership_and_manual_packaging(catalog, mo
         app.dependency_overrides[get_current_user]=lambda:make_user(101,roles=('salesperson',),permissions=('product:view','product:manage'))
         assert (await client.patch(f'/skus/{sku.id}',json={'name':'不允许覆盖来源名称'})).status_code==409
         assert (await client.patch(f'/skus/{sku.id}',json={'sku_code':'MANUAL'})).status_code==409
-        assert (await client.patch(f'/products/{product.id}',json={'name':'不允许覆盖来源名称'})).status_code==409
+        assert (await client.patch(f'/products/{product.id}',json={'name':'商品通用名称'})).status_code==200
         result=await client.patch(f'/skus/{sku.id}',json={'weight':'0.123','outer_carton_code':'BOX-1'})
         assert result.status_code==200
         assert 'carton_extra_labor_cost' not in result.json()['data']
         assert sku.carton_extra_labor_cost is None and sku.outer_carton_code=='BOX-1'
         assert (await client.post('/product-sync/jst/run')).status_code==200
         assert calls==[True]
+
+
+@pytest.mark.anyio
+async def test_parent_name_is_independent_of_sku_color_and_size(catalog):
+    db, session = catalog
+    await sync.apply_records(session, [record(name='坐垫52cm粉红'), record(2,name='坐垫52cm黄色')])
+    await session.commit()
+    parent=db.scalars(select(Product)).one()
+    assert parent.name == '款式 STYLE-A'
+    parent.name='猫窝坐垫'
+    await session.commit()
+    await sync.apply_records(session, [record(name='坐垫52cm粉红新版'), record(3,name='坐垫63cm图案')])
+    await session.commit()
+    assert parent.name == '猫窝坐垫'
+    assert db.scalars(select(Sku).where(Sku.jst_id=='1')).one().name=='坐垫52cm粉红新版'
+    assert db.scalars(select(Sku).where(Sku.jst_id=='3')).one().product_id==parent.id

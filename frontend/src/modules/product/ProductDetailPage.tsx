@@ -1076,8 +1076,9 @@ export default function ProductDetailPage() {
             <div className="form-card-title">产品资料</div>
             <div className="form-card-grid">
               <div className="full">
-                <FormLabel required>产品名称</FormLabel>
-                <Input disabled={!!product.jst_style_code} value={productForm.name} onChange={(v) => setProductForm({ ...productForm, name: v })} />
+                <FormLabel required>产品通用名称</FormLabel>
+                <Input value={productForm.name} onChange={(v) => setProductForm({ ...productForm, name: v })} />
+                {product.jst_style_code && <div style={{ marginTop: 6, fontSize: 12, color: 'var(--crm-text-3)' }}>填写能涵盖下方所有规格的名称；SKU颜色、尺寸和编码保持独立，后续同步不会覆盖此名称。</div>}
               </div>
               <div className="full">
                 <div className="form-field-label">销售说明</div>

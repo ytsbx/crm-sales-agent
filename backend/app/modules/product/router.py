@@ -191,8 +191,6 @@ async def update_product(
         raise AppError(ErrorCode.NOT_FOUND, "产品不存在", 404)
     before = svc.serialize_product(product)
     changes = payload.model_dump(exclude_unset=True, exclude={"expected_fields"})
-    if product.jst_style_code and 'name' in changes and changes['name'] != product.name:
-        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, '此产品名称由聚水潭维护，请在聚水潭修改', 409)
     _check_edit_baseline(product, changes, payload.expected_fields)
     for field, value in changes.items():
         setattr(product, field, value)
