@@ -121,7 +121,8 @@
       "tests/test_lead_followers.py",
       "tests/test_wecom_demote_plan.py",
       "tests/test_wecom_customer_import_retired.py",
-      "tests/test_lead_conversion_customer.py"
+      "tests/test_lead_conversion_customer.py",
+      "tests/test_lead_follower_offboarding.py"
     ]
   }
 ]

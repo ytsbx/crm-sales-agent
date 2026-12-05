@@ -236,3 +236,73 @@ def follower_ids_of(
 ) -> list[int]:
     """从批量结果里取某个线索的跟进人 id。"""
     return [item["user_id"] for item in lead_followers.get(lead_id, [])]
+
+
+async def offboard_user_from_leads(
+    session: AsyncSession,
+    user_id: int,
+    *,
+    operator_id: int | None,
+    reason: str,
+) -> tuple[int, int]:
+    """员工停用/离职：把他从所有未结束线索的跟进人里移出。
+
+    返回 `(移出的跟进关系数, 因此退回公海的线索数)`。
+    还有别的跟进人的线索不动；移空了才回公海（status=pending）。
+    已转化/已废弃的线索保留历史，不动。
+    """
+    from datetime import UTC, datetime
+
+    from app.core.audit import write_audit
+
+    rows = (
+        await session.execute(
+            select(LeadFollower, Lead)
+            .join(Lead, Lead.id == LeadFollower.lead_id)
+            .where(
+                LeadFollower.user_id == user_id,
+                LeadFollower.deleted_at.is_(None),
+                Lead.deleted_at.is_(None),
+                Lead.status.in_(("pending", "assigned", "following")),
+            )
+        )
+    ).all()
+    if not rows:
+        return 0, 0
+
+    now = datetime.now(UTC)
+    lead_ids: set[int] = set()
+    for follower, lead in rows:
+        follower.deleted_at = now
+        lead_ids.add(lead.id)
+    await session.flush()
+
+    pooled = 0
+    for lead_id in lead_ids:
+        remaining = (
+            await session.execute(
+                select(LeadFollower.id)
+                .where(
+                    LeadFollower.lead_id == lead_id,
+                    LeadFollower.deleted_at.is_(None),
+                )
+                .limit(1)
+            )
+        ).first()
+        if remaining is None:
+            lead = await session.get(Lead, lead_id)
+            if lead is not None and lead.status in ("pending", "assigned", "following"):
+                lead.status = "pending"
+                pooled += 1
+        await write_audit(
+            session,
+            operator_id=operator_id,
+            action="remove_follower",
+            business_type="lead",
+            business_id=lead_id,
+            before={"follower_id": user_id, "reason": reason},
+            after={"removed": True},
+        )
+
+    await session.flush()
+    return len(rows), pooled

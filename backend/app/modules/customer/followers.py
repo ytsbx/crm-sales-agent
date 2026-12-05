@@ -238,3 +238,47 @@ async def clear_followers(
     if cleared:
         await session.flush()
     return cleared
+
+
+async def offboard_user_from_customers(
+    session: AsyncSession,
+    user_id: int,
+    *,
+    operator_id: int | None,
+    reason: str,
+) -> int:
+    """员工停用/离职：把他从所有未删除客户的跟进人里移出。
+
+    主人口径（2026-12-05）：只移出跟进人，**不转交、不放入公海、不动客户档案**。
+    即使他是某客户最后一位跟进人，也照移——客户留在私海，由主管后续处理。
+    返回移出的跟进关系数。
+    """
+    from app.core.audit import write_audit
+
+    rows = (
+        await session.execute(
+            select(CustomerFollower, Customer)
+            .join(Customer, Customer.id == CustomerFollower.customer_id)
+            .where(
+                CustomerFollower.user_id == user_id,
+                CustomerFollower.deleted_at.is_(None),
+                Customer.deleted_at.is_(None),
+            )
+        )
+    ).all()
+    removed = 0
+    for follower, customer in rows:
+        follower.deleted_at = datetime.now(UTC)
+        removed += 1
+        await write_audit(
+            session,
+            operator_id=operator_id,
+            action="remove_follower",
+            business_type="customer",
+            business_id=customer.id,
+            before={"follower_id": user_id, "reason": reason},
+            after={"removed": True},
+        )
+    if removed:
+        await session.flush()
+    return removed
