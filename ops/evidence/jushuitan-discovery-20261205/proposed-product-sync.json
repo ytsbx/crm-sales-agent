@@ -1,0 +1,27 @@
+{
+  "status": "proposal_waiting_for_field_authority_decision",
+  "official_reference": "https://openweb.jushuitan.com/dev-doc?docId=14&docType=2",
+  "client_findings": {
+    "query_sku_default_window_hours": 167,
+    "supports_modified_range_via_kwargs": true,
+    "client_page_argument": "page_no",
+    "official_page_argument": "page_index",
+    "signed_request_contains_pagination_translation": false
+  },
+  "suggested_flow": [
+    "Verify bounded read-only sample and response contract first",
+    "Preview full import with time windows and all pages; match Product/SKU identities before writes",
+    "Then background incremental polling, suggested five minutes; replay overlapping range with dedupe; only advance checkpoint after full success",
+    "Retain history and snapshots; do not delete CRM records on empty/failed response"
+  ],
+  "requires_user_choice": {
+    "A": "Auto-create and auto-update agreed basic fields from JST; sensitive monetary/quantity/logistics fields require confirmation; CRM-only sales content retained",
+    "B": "Auto-create only; all existing product updates require confirmation"
+  },
+  "not_validated": [
+    "Live token validity and product read permission",
+    "Real response field units, pagination, identity stability and catalog coverage",
+    "Actual quota and suitable initial import range"
+  ],
+  "production_mutated": false
+}

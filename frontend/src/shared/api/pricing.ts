@@ -78,6 +78,8 @@ export interface PricePermissionRow {
 }
 
 export interface LogisticsRateRow {
+  weight_rule?: 'actual' | 'max_actual_volume' | null
+  volumetric_divisor?: number | string | null
   id: number
   provider: string
   origin_region?: string | null
@@ -107,6 +109,7 @@ export interface LogisticsMeasures {
 }
 
 export interface LogisticsOption {
+  measures?: LogisticsMeasures
   provider: string
   rate_id: number
   shipping_method: string
@@ -314,7 +317,7 @@ export function updatePriceRule(id: number, payload: Record<string, unknown>) {
 
 export function listCustomerPriceRules(query: {
   customer_id?: number
-  /** 编码 / SKU 名称 / 规格 / 产品名 / 产品线 / 品牌 / 客户名 都能搜到 */
+  /** 编码 / SKU 名称 / 规格 / 产品名 / 客户名 都能搜到 */
   keyword?: string
   page?: number
   page_size?: number
@@ -537,3 +540,20 @@ export function lookupPrice(query: {
   return api.get<PriceLookupResult>('/pricing/lookup', query)
 }
 
+
+
+export interface SkuPackingCost {
+  sku_id: number
+  carton_extra_labor_cost: string | null
+}
+
+export function getSkuPackingCost(skuId: number) {
+  return api.get<SkuPackingCost>(`/skus/${skuId}/packing-cost`)
+}
+
+export function updateSkuPackingCost(skuId: number, cost: string | null, expectedCost: string | null) {
+  return api.patch<SkuPackingCost>(`/skus/${skuId}/packing-cost`, {
+    carton_extra_labor_cost: cost,
+    expected_cost: expectedCost,
+  })
+}

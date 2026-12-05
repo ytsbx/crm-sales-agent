@@ -7,6 +7,13 @@ from app.core.patch_schema import PatchModel
 
 
 
+class SkuPackingCostUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    carton_extra_labor_cost: Decimal | None = Field(..., ge=0, max_digits=12, decimal_places=2)
+    expected_cost: Decimal | None = Field(..., ge=0, max_digits=12, decimal_places=2)
+
+
 class CostCreate(BaseModel):
     """新增成本版本（页面维护入口）。
 
@@ -228,6 +235,8 @@ class LogisticsRateCreate(BaseModel):
     origin_region: str | None = None
     destination_region: str | None = None
     shipping_method: str = "陆运"
+    weight_rule: Literal["actual", "max_actual_volume"] | None = None
+    volumetric_divisor: Decimal | None = Field(default=None, gt=0, max_digits=10, decimal_places=2)
     unit_price_per_kg: Decimal = Field(default=Decimal(1), ge=0, max_digits=10, decimal_places=4)
     """按重量计费的单价（元/kg）。"""
     unit_price_per_volume: Decimal | None = Field(
@@ -259,6 +268,8 @@ class LogisticsRateUpdate(PatchModel):
     origin_region: str | None = None
     destination_region: str | None = None
     shipping_method: str | None = None
+    weight_rule: Literal["actual", "max_actual_volume"] | None = None
+    volumetric_divisor: Decimal | None = Field(default=None, gt=0, max_digits=10, decimal_places=2)
     unit_price_per_kg: Decimal | None = Field(
         default=None, ge=0, max_digits=10, decimal_places=4
     )

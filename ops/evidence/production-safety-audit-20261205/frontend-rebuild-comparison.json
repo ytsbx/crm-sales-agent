@@ -1,0 +1,42 @@
+{
+  "actual": {
+    "AgentPage": {
+      "chunk": "AgentPage-g50HhR-a.js",
+      "has_grouped_capabilities": true,
+      "has_task_receivable_fold": false,
+      "sha256": "b0fd271ccd1b50699f1a17825871e10be4c519dd4bf088b58974ec6aa5bfd955"
+    },
+    "TaskListPage": {
+      "chunk": "TaskListPage-KrarZ-Ei.js",
+      "has_grouped_capabilities": false,
+      "has_task_receivable_fold": true,
+      "sha256": "d9c111cd406769f17f53cd8b7eb9a8e5b81f0b117c71788563a577c6c4233e0a"
+    },
+    "CustomerSurveyPage": {
+      "chunk": "CustomerSurveyPage-BTy97Hq8.js",
+      "has_grouped_capabilities": false,
+      "has_task_receivable_fold": false,
+      "sha256": "8f87e3efedf04cfca88cd3781706b2a77e06846c1fc0f9df4be1682183cc818b"
+    }
+  },
+  "rebuilt_from_server_source": {
+    "AgentPage": {
+      "chunk": "AgentPage-NKzFGUPR.js",
+      "has_grouped_capabilities": false,
+      "has_task_receivable_fold": false,
+      "sha256": "ac76ff62a1f0adf1a20518e9b1a2e5c8e458acac20dbd726edfe8e663f22bf51"
+    },
+    "TaskListPage": {
+      "chunk": "TaskListPage-DUQ0SMTH.js",
+      "has_grouped_capabilities": false,
+      "has_task_receivable_fold": true,
+      "sha256": "19e768d08ebdfc38e4999e269582d15f25e70879601c2de099819480a4c14c1a"
+    },
+    "CustomerSurveyPage": {
+      "chunk": "CustomerSurveyPage-CUDNowAB.js",
+      "has_grouped_capabilities": false,
+      "has_task_receivable_fold": false,
+      "sha256": "cdbd803a0cd5e7267ae668e020047a73689916b8924de22587ba8187cc0128d5"
+    }
+  }
+}

@@ -92,13 +92,12 @@ async def _sku_counts(session: AsyncSession, product_ids: list[int]) -> dict[int
 async def list_products(
     keyword: str | None = None,
     status: str | None = None,
-    category: str | None = None,
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=200),
     _: CurrentUser = Depends(require_permission("product:view")),
     session: AsyncSession = Depends(get_db),
 ):
-    stmt = svc.build_product_stmt(keyword=keyword, status=status, category=category)
+    stmt = svc.build_product_stmt(keyword=keyword, status=status)
     rows, total = await paginate(session, stmt, page, page_size)
     counts = await _sku_counts(session, [p.id for p in rows])
     items = [svc.serialize_product(p, sku_count=counts.get(p.id, 0)) for p in rows]
@@ -428,7 +427,7 @@ async def update_sku(
     if sku.deleted_at is not None or product.deleted_at is not None:
         raise AppError(ErrorCode.NOT_FOUND, "SKU 不存在", 404)
     data = payload.model_dump(exclude_unset=True, exclude={"expected_fields"})
-    if sku.jst_id and any(field in data and data[field] != getattr(sku, field) for field in ('sku_code', 'name')):
+    if (sku.jst_id or sku.jst_bundle_code) and any(field in data and data[field] != getattr(sku, field) for field in ('sku_code', 'name')):
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, '此商品编码和名称由聚水潭维护，请在聚水潭修改', 409)
     _check_edit_baseline(sku, data, payload.expected_fields)
     await master_svc.require_local_editable(session, sku, data)
@@ -1135,3 +1134,20 @@ async def confirm_sku_master_diff(
     )
     await session.commit()
     return ok(result, result["message"])
+
+
+@router.get("/products/{product_id}/bundles")
+async def product_bundles(
+    product_id: int,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    _: CurrentUser = Depends(require_permission("product:view")),
+    session: AsyncSession = Depends(get_db),
+):
+    await svc.get_product_or_404(session, product_id)
+    from app.modules.product.bundles import list_related_bundles
+    return ok(await list_related_bundles(session, product_id, page, page_size))
+
+
+from app.modules.product.inventory_api import router as inventory_router
+router.include_router(inventory_router)

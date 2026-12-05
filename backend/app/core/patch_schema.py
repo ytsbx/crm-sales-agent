@@ -91,6 +91,22 @@ PATCH_TABLES: dict[str, str] = {
 #: `类名.字段名` → 报错时用的中文名。**没写的用字段名兜底**，
 #: 所以漏写只影响提示好不好看，不影响校验有没有生效。
 FIELD_LABELS: dict[str, str] = {
+    'weight_rule': '计费重量规则',
+    'volumetric_divisor': '计泡除数',
+    'warehouse_code': '仓库',
+    'qty': '库存数量',
+    'order_lock': '订单锁定',
+    'pick_lock': '拣货锁定',
+    'source_modified_at': '仓库更新时间',
+    'synced_at': '最近同步时间',
+    'bulk_length': '大货包装长',
+    'bulk_width': '大货包装宽',
+    'bulk_height': '大货包装高',
+    'bulk_gross_weight': '大货含包装重量',
+    'express_length': '快递包装长',
+    'express_width': '快递包装宽',
+    'express_height': '快递包装高',
+    'express_gross_weight': '快递含包装重量',
     "DocumentCreate.contract_origin": "合同来源",
     "DocumentCreate.template_id": "合同模板",
     "DocumentCreate.original_file_id": "合同原文件",
@@ -461,6 +477,9 @@ FIELD_LABELS: dict[str, str] = {
     "carton_extra_labor_cost_exact": "装箱额外人工成本",
     "outer_carton_code": "大外箱编号",
     "jst_id": "来源商品标识",
+    "jst_bundle_code": "组合套装编码",
+    "bundle_sku_id": "组合套装",
+    "component_code": "组成商品编码",
     "jst_style_code": "来源款号",
     "source_image_url": "聚水潭产品图片",
 

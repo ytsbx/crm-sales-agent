@@ -1,0 +1,58 @@
+[state session=ckbs tab=628948294 ctx=c2 url="" title=""]
+@vom 1
+@view 1678x856
+@layers 2 focus=L1
+L1 modal cover=100%
+  dialog "编辑 SKU：DZ003093QH-TS 只保存改动过的字段，已有编码不能清空"
+    heading "编辑 SKU：DZ003093QH-TS 只保存改动过的字段，已有编码不能清空"
+      StaticText "只保存改动过的字段，已有编码不能清空"
+      StaticText "编辑 SKU：DZ003093QH-TS"
+    @e122 button "close"
+    StaticText "编码（修改会影响历史单据引用）"
+    @e123 textbox "保留公司已有编码" [disabled] [default] placeholder="保留公司已有编码" ="DZ003093QH-TS"
+    StaticText "规格"
+    @e124 textbox "600×400×300mm" [empty] placeholder="600×400×300mm"
+    StaticText "规格名称（选填，未填时显示产品名称）"
+    @e125 textbox "例如：冷链保温箱 60L 白色" [disabled] [default] placeholder="例如：冷链保温箱 60L 白色" ="【全黑冰浴桶】尼龙圆形布艺气圈浴桶--桶身75#"
+    StaticText "颜色"
+    @e126 textbox [empty]
+    StaticText "材质"
+    @e127 textbox [empty]
+    StaticText "基本信息"
+    StaticText "长 (mm)"
+    @e128 textbox "数字" [ctx: 长 (mm)] [empty] placeholder="数字"
+    StaticText "宽 (mm)"
+    @e129 textbox "数字" [ctx: 宽 (mm)] [empty] placeholder="数字"
+    StaticText "高 (mm)"
+    @e130 textbox "数字" [ctx: 高 (mm)] [empty] placeholder="数字"
+    StaticText "单重 (kg)"
+    @e131 textbox "大于 0，未知可留空" [empty] placeholder="大于 0，未知可留空"
+    StaticText "装箱数"
+    @e132 textbox "数字" [ctx: 装箱数] [empty] placeholder="数字"
+    StaticText "箱体积 (m³)"
+    @e133 textbox "数字" [ctx: 箱体积 (m³)] [empty] placeholder="数字"
+    StaticText "起订量（MOQ）"
+    @e134 textbox "数字" [ctx: 起订量（MOQ）] [empty] placeholder="数字"
+    @e135 button "单位" [ctx: 请填写计价单位]
+    @e136 textbox "单位" [ctx: 请填写计价单位] [empty] placeholder="件 / 箱 / 套"
+    StaticText "请填写计价单位"
+    StaticText "单个包装体积 (m³)"
+    @e137 textbox [empty]
+    StaticText "装箱箱规·长 (mm)"
+    @e138 textbox [empty]
+    StaticText "装箱箱规·宽 (mm)"
+    @e139 textbox [empty]
+    StaticText "装箱箱规·高 (mm)"
+    @e140 textbox [empty]
+    StaticText "装箱重量 (kg)"
+    @e141 textbox [empty]
+    StaticText "装箱额外人工成本 (元/箱)"
+    @e142 textbox [empty]
+    StaticText "大外箱编号"
+    @e143 textbox [empty]
+    StaticText "包装方式"
+    @e144 textbox "编织袋 / 托盘 / 纸箱" [empty] placeholder="编织袋 / 托盘 / 纸箱"
+    StaticText "尺寸与包装"
+    @e145 button "cancel"
+    @e146 button "confirm"
+L2 page … occluded by L1 (~108 nodes, not actionable)

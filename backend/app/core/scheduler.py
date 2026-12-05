@@ -219,11 +219,29 @@ def _register_oa_template_watch_job() -> None:
 
 async def run_jst_product_sync_job() -> None:
     from app.modules.product.jst_sync import run_sync
-    try:
-        result = await run_sync(max_pages=2000)
-        logger.info('聚水潭产品同步：新增%s 更新%s 跳过%s', result['created'], result['updated'], result['skipped'])
-    except Exception as error:
-        logger.error('聚水潭产品同步未完成，进度已保留：%s', type(error).__name__)
+    for kind, label in (('sku', '产品'), ('bundle', '组合套装')):
+        try:
+            result = await run_sync(max_pages=2000, kind=kind)
+            logger.info('聚水潭%s同步：新增%s 更新%s 跳过%s', label, result['created'], result['updated'], result['skipped'])
+        except Exception as error:
+            logger.error('聚水潭%s同步未完成，进度已保留：%s', label, type(error).__name__)
+
+
+async def run_deleted_friend_cleanup_job() -> None:
+    """每日：客户删好友满 N 天，把该员工移出对应线索的跟进人。"""
+    from app.modules.wecom import service as wecom_service
+
+    async with SessionLocal() as session:
+        result = await wecom_service.cleanup_deleted_friend_lead_followers(
+            session, days=settings.scheduler_deleted_friend_days
+        )
+        await session.commit()
+    if result["removed"]:
+        logger.info(
+            "删好友线索清理：移出 %s 条跟进关系，%s 条线索退回公海",
+            result["removed"],
+            result["pooled"],
+        )
 
 
 def start_scheduler() -> None:
@@ -237,6 +255,10 @@ def start_scheduler() -> None:
     wecom = wecom_client.get_client()
     wecom_events_enabled = wecom.callback_ready() and wecom.external_ready()
     if settings.jst_product_sync_enabled:
+        from app.modules.product.stocks import run_stock_sync
+        scheduler.add_job(run_stock_sync, 'interval', minutes=settings.jst_product_sync_minutes,
+                          id='jst_stock_sync', name='聚水潭分仓库存同步', max_instances=1,
+                          coalesce=True, misfire_grace_time=3600)
         scheduler.add_job(run_jst_product_sync_job, 'interval', minutes=settings.jst_product_sync_minutes,
                           id='jst_product_sync', name='聚水潭产品同步', max_instances=1,
                           coalesce=True, misfire_grace_time=300, next_run_time=datetime.now(UTC))
@@ -300,6 +322,17 @@ def start_scheduler() -> None:
         max_instances=1,
         coalesce=True,
         misfire_grace_time=300,
+    )
+    scheduler.add_job(
+        run_deleted_friend_cleanup_job,
+        "cron",
+        hour=3,
+        minute=10,
+        id="lead_follower_deleted_friend",
+        name="删好友线索跟进人清理（每日）",
+        max_instances=1,
+        coalesce=True,
+        misfire_grace_time=3600,
     )
     scheduler.add_job(
         run_notification_digest_job,

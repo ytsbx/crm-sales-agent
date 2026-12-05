@@ -84,6 +84,7 @@ export default function LogisticsPage() {
   const [shippingMethod, setShippingMethod] = useState<string | undefined>(
     searchParams.get('shipping_method') ?? undefined,
   )
+  const [packagingMode, setPackagingMode] = useState('')
   const [packageType, setPackageType] = useState('')
   // 手工覆盖：分包装或特殊装载时，SKU 上的重量体积不准
   const [weightOverride, setWeightOverride] = useState('')
@@ -93,7 +94,7 @@ export default function LogisticsPage() {
   // 那句话正是解释按钮为什么点不动，看不到就等于没解释。
   // 填了任何一项就强制保持展开，否则用户收起后看不见自己填了什么。
   const [showOverrides, setShowOverrides] = useState(false)
-  const overridesOpen = showOverrides || Boolean(packageType || weightOverride || volumeOverride)
+  const overridesOpen = packagingMode !== 'carton' && (showOverrides || Boolean(packageType || weightOverride || volumeOverride))
 
   const skusQuery = useQuery({ queryKey: ['skus-for-pricing'], queryFn: listSkusForPricing })
   const routesQuery = useQuery({ queryKey: ['logistics-routes'], queryFn: listLogisticsRoutes })
@@ -124,7 +125,7 @@ export default function LogisticsPage() {
   const weightInvalid = weightNumber !== null && (!Number.isFinite(weightNumber) || weightNumber <= 0)
   const volumeInvalid = volumeNumber !== null && (!Number.isFinite(volumeNumber) || volumeNumber <= 0)
   const productReady = Boolean(skuId) && !quantityError
-  const canCalc = productReady && !weightInvalid && !volumeInvalid
+  const canCalc = productReady && Boolean(packagingMode) && (packagingMode === 'carton' || (!weightInvalid && !volumeInvalid))
 
   const payload = useMemo(
     () => ({
@@ -133,11 +134,12 @@ export default function LogisticsPage() {
       origin: origin.trim() || null,
       destination: destination.trim() || null,
       shipping_method: shippingMethod ?? null,
+      packaging_mode: packagingMode,
       package_type: packageType.trim() || null,
-      weight_override: weightInvalid ? null : weightNumber,
-      volume_override: volumeInvalid ? null : volumeNumber,
+      weight_override: packagingMode === 'carton' || weightInvalid ? null : weightNumber,
+      volume_override: packagingMode === 'carton' || volumeInvalid ? null : volumeNumber,
     }),
-    [skuId, quantityText, origin, destination, shippingMethod, packageType, weightNumber, volumeNumber, weightInvalid, volumeInvalid],
+    [skuId, quantityText, origin, destination, shippingMethod, packagingMode, packageType, weightNumber, volumeNumber, weightInvalid, volumeInvalid],
   )
 
   const calculation = useMutation({
@@ -220,6 +222,7 @@ export default function LogisticsPage() {
           </Tag>
           <div style={{ color: 'var(--crm-text-3)', marginTop: 4 }}>
             重量 {money(record.by_weight_amount)} / 体积 {money(record.by_volume_amount)}
+            {record.measures && <div>{record.measures.chargeable_basis} · {record.measures.chargeable_weight} kg</div>}
           </div>
         </div>
       ),
@@ -336,7 +339,7 @@ export default function LogisticsPage() {
     <div className="page-container">
       <PageHeader
         title="物流试算"
-        subtitle="按起运地、目的地、运输方式试算运费与时效，计费重取实际重量与体积重的较大者"
+        subtitle="选择发货包装，按承运渠道确认的重量规则试算运费与时效"
       />
 
       <Tabs activeKey={activeKey} onChange={setActiveKey} type="line">
@@ -398,7 +401,12 @@ export default function LogisticsPage() {
                 </div>
 
                 <div>
-                  <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 4 }}>运输方式</div>
+                  <div className="form-field">
+              <div style={{ marginBottom: 4 }}>发货包装</div>
+              <Select placeholder="请选择发货包装" value={packagingMode || undefined} onChange={(value) => setPackagingMode(String(value))}
+                optionList={[{ value: 'bulk', label: '大货包装' }, { value: 'express', label: '快递包装' }, { value: 'carton', label: '整箱／整袋发货' }]} style={{ width: '100%' }} />
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 4 }}>运输方式</div>
                   <Select
                     style={{ width: '100%' }}
                     placeholder="全部运输方式"
@@ -409,6 +417,7 @@ export default function LogisticsPage() {
                   />
                 </div>
 
+                {!packagingMode && <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>请先选择发货包装，系统不会自动代选。</div>}
                 {overridesOpen && (
                   <>
                     <div className="calc-step">③ 可选：影响计费重</div>
@@ -422,7 +431,7 @@ export default function LogisticsPage() {
                         <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 4 }}>
                           单件重量 kg（可选）
                         </div>
-                        <Input value={weightOverride} onChange={setWeightOverride} placeholder="覆盖 SKU"
+                        <Input value={weightOverride} onChange={setWeightOverride} placeholder="本次实际含包装数据"
                           aria-label="单件重量" aria-invalid={weightInvalid} inputMode="decimal" />
                         {weightInvalid && <p className="logistics-field-error">单件重量请输入大于 0 的数字，或留空使用 SKU 数据。</p>}
                       </div>
@@ -430,7 +439,7 @@ export default function LogisticsPage() {
                         <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 4 }}>
                           单件体积 m³（可选）
                         </div>
-                        <Input value={volumeOverride} onChange={setVolumeOverride} placeholder="覆盖 SKU"
+                        <Input value={volumeOverride} onChange={setVolumeOverride} placeholder="本次实际含包装数据"
                           aria-label="单件体积" aria-invalid={volumeInvalid} inputMode="decimal" />
                         {volumeInvalid && <p className="logistics-field-error">单件体积请输入大于 0 的数字，或留空使用 SKU 数据。</p>}
                       </div>
@@ -578,7 +587,7 @@ export default function LogisticsPage() {
                     />
                     <SummaryRow
                       label="计费重"
-                      value={result.measures.weight_missing && !result.measures.volumetric_weight
+                      value={result.measures.chargeable_basis === '各承运方案分别计算' ? '见各承运方案' : result.measures.weight_missing && !result.measures.volumetric_weight
                         ? '—' : `${result.measures.chargeable_weight.toLocaleString('zh-CN')} kg`}
                       tone="primary"
                     />
@@ -587,7 +596,7 @@ export default function LogisticsPage() {
                     <SummaryRow
                       label="体积重"
                       value={
-                        result.measures.volumetric_enabled
+                        result.measures.chargeable_basis === '各承运方案分别计算' ? '见各承运方案' : result.measures.volumetric_enabled
                           ? `${result.measures.volumetric_weight.toLocaleString('zh-CN')} kg`
                           : `未启用（系数 ${result.measures.volumetric_ratio}）`
                       }

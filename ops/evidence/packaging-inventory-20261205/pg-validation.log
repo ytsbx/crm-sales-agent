@@ -1,0 +1,1 @@
+{"isolated_PostgreSQL": true, "real_SQL_shipping_amount": "60.00", "chargeable_weight_kg": "30", "stock_zero_roundtrip": true, "model_differences": 0, "test_transaction_rolled_back": true, "production_accessed": false}

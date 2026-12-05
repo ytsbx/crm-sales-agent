@@ -1,0 +1,5 @@
+{
+  "frontend/src/modules/satisfaction/CustomerSurveyPage.tsx": "0ff24ee1a4160310167ae11bfe8444e386bf25608e100e15a7a63dd07da7d5c2",
+  "frontend/src/modules/satisfaction/satisfaction.css": "b16b02eec9e74327fd363be8a7db1e407a7852d6bd1537ea15c758838383fa71",
+  "ops/check_customer_survey_render.mjs": "b51fc1e8b0ba472f5adf1ec08cdecbca6a89eb53601ff038f6e47c63c1f8e5b4"
+}

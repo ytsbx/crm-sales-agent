@@ -39,6 +39,7 @@ const LibraryPage = lazyPage(() => import('../modules/library/LibraryPage'))
 const CasesPage = lazyPage(() => import('../modules/cases/CasesPage'))
 const ProductInsightsPage = lazyPage(() => import('../modules/product/ProductInsightsPage'))
 const WeComPage = lazyPage(() => import('../modules/wecom/WeComPage'))
+const ProductInventoryPage = lazyPage(() => import('../modules/product/ProductInventoryPage'))
 const ProductListPage = lazyPage(() => import('../modules/product/ProductListPage'))
 const ProductDetailPage = lazyPage(() => import('../modules/product/ProductDetailPage'))
 const RecycleBinPage = lazyPage(() => import('../modules/recycle/RecycleBinPage'))
@@ -123,6 +124,7 @@ export const router = createBrowserRouter([
         path: 'products',
         element: <ProductListPage />,
       },
+      { path: 'product-inventory', element: <ProductInventoryPage /> },
       { path: 'products/:id', element: <ProductDetailPage /> },
       { path: 'recycle-bin', element: <RecycleBinPage /> },
       { path: 'pool-recycle', element: <PoolRecyclePage /> },

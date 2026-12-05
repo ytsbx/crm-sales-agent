@@ -23,7 +23,7 @@ def create_tables(session, *tables):
 @pytest.mark.parametrize("kind", ["product", "sku"])
 async def test_product_edits_merge_unrelated_fields_and_reject_same_field(db_session, kind):
     create_tables(db_session, Product.__table__, Sku.__table__, SkuFieldAuthority.__table__, AuditLog.__table__)
-    product = Product(name="原产品名", brand="原品牌")
+    product = Product(name="原产品名", description="原描述")
     db_session.add(product)
     db_session.flush()
     sku = Sku(product_id=product.id, sku_code="SKU-EDIT", name="原 SKU 名", weight=Decimal("1.250"))
@@ -36,7 +36,7 @@ async def test_product_edits_merge_unrelated_fields_and_reject_same_field(db_ses
 
     if kind == "product":
         update, schema, row, field, old, new = (
-            product_router.update_product, ProductUpdate, product, "brand", "原品牌", "新品牌",
+            product_router.update_product, ProductUpdate, product, "description", "原描述", "新描述",
         )
     else:
         update, schema, row, field, old, new = (

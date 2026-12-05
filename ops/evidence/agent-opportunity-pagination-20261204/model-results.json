@@ -1,0 +1,383 @@
+{
+  "environment": "synthetic SQLite and project model",
+  "production_accessed": false,
+  "scenarios": [
+    {
+      "question": "当前一共有多少个进行中的商机？请告诉我准确总数",
+      "reply": "当前进行中的商机共 **22 个**（按你的数据权限统计，状态为进行中）。本页只展示了前 5 条，需要看后续列表可以继续翻页。\n\n**查询范围**\n- 列商机：当前权限和筛选条件下，进行中商机共 22 个，第1页展示 5 个；本页条数不是总数。\n- 列商机：还有后续商机，可继续查第2页。",
+      "tool_calls": [
+        {
+          "tool": "list_opportunities",
+          "label": "列商机",
+          "risk": "L1",
+          "input": {
+            "status": "open"
+          },
+          "output": {
+            "total": 22,
+            "count": 5,
+            "page": 1,
+            "page_size": 5,
+            "has_more": true,
+            "scope_notes": [
+              "当前权限和筛选条件下，进行中商机共 22 个，第1页展示 5 个；本页条数不是总数。",
+              "还有后续商机，可继续查第2页。"
+            ],
+            "opportunities": [
+              {
+                "id": 22,
+                "title": "分页商机19",
+                "customer": "成本回归客户",
+                "stage": "新询盘",
+                "expected_amount": null,
+                "expected_close_date": null,
+                "next_action": null
+              },
+              {
+                "id": 21,
+                "title": "分页商机18",
+                "customer": "成本回归客户",
+                "stage": "新询盘",
+                "expected_amount": null,
+                "expected_close_date": null,
+                "next_action": null
+              },
+              {
+                "id": 20,
+                "title": "分页商机17",
+                "customer": "成本回归客户",
+                "stage": "新询盘",
+                "expected_amount": null,
+                "expected_close_date": null,
+                "next_action": null
+              },
+              {
+                "id": 19,
+                "title": "分页商机16",
+                "customer": "成本回归客户",
+                "stage": "新询盘",
+                "expected_amount": null,
+                "expected_close_date": null,
+                "next_action": null
+              },
+              {
+                "id": 18,
+                "title": "分页商机15",
+                "customer": "成本回归客户",
+                "stage": "新询盘",
+                "expected_amount": null,
+                "expected_close_date": null,
+                "next_action": null
+              }
+            ]
+          }
+        }
+      ],
+      "checks": {
+        "used_real_query": true,
+        "correct_total": true,
+        "no_tool_error": true,
+        "answer_keeps_total": true,
+        "not_old_incorrect_total": true
+      },
+      "passed": true,
+      "elapsed_ms": 1441
+    },
+    {
+      "question": "列出第1页的进行中商机",
+      "reply": "进行中商机第 1 页共 5 条（总数 22 个，还有后续页）：\n\n| 商机 | 客户 | 阶段 | 预计金额 | 预计成交日 | 下一步动作 |\n|---|---|---|---|---|---|\n| 分页商机19 | 成本回归客户 | 新询盘 | 未填 | 未填 | 未填 |\n| 分页商机18 | 成本回归客户 | 新询盘 | 未填 | 未填 | 未填 |\n| 分页商机17 | 成本回归客户 | 新询盘 | 未填 | 未填 | 未填 |\n| 分页商机16 | 成本回归客户 | 新询盘 | 未填 | 未填 | 未填 |\n| 分页商机15 | 成本回归客户 | 新询盘 | 未填 | 未填 | 未填 |\n\n这 5 条都处于**新询盘**阶段，金额、预计成交日和下一步动作均未填写。需要看第 2 页可以继续说。\n\n**查询范围**\n- 列商机：当前权限和筛选条件下，进行中商机共 22 个，第1页展示 5 个；本页条数不是总数。\n- 列商机：还有后续商机，可继续查第2页。",
+      "tool_calls": [
+        {
+          "tool": "list_opportunities",
+          "label": "列商机",
+          "risk": "L1",
+          "input": {
+            "status": "open",
+            "page": 1
+          },
+          "output": {
+            "total": 22,
+            "count": 5,
+            "page": 1,
+            "page_size": 5,
+            "has_more": true,
+            "scope_notes": [
+              "当前权限和筛选条件下，进行中商机共 22 个，第1页展示 5 个；本页条数不是总数。",
+              "还有后续商机，可继续查第2页。"
+            ],
+            "opportunities": [
+              {
+                "id": 22,
+                "title": "分页商机19",
+                "customer": "成本回归客户",
+                "stage": "新询盘",
+                "expected_amount": null,
+                "expected_close_date": null,
+                "next_action": null
+              },
+              {
+                "id": 21,
+                "title": "分页商机18",
+                "customer": "成本回归客户",
+                "stage": "新询盘",
+                "expected_amount": null,
+                "expected_close_date": null,
+                "next_action": null
+              },
+              {
+                "id": 20,
+                "title": "分页商机17",
+                "customer": "成本回归客户",
+                "stage": "新询盘",
+                "expected_amount": null,
+                "expected_close_date": null,
+                "next_action": null
+              },
+              {
+                "id": 19,
+                "title": "分页商机16",
+                "customer": "成本回归客户",
+                "stage": "新询盘",
+                "expected_amount": null,
+                "expected_close_date": null,
+                "next_action": null
+              },
+              {
+                "id": 18,
+                "title": "分页商机15",
+                "customer": "成本回归客户",
+                "stage": "新询盘",
+                "expected_amount": null,
+                "expected_close_date": null,
+                "next_action": null
+              }
+            ]
+          }
+        }
+      ],
+      "checks": {
+        "used_real_query": true,
+        "correct_total": true,
+        "no_tool_error": true,
+        "answer_keeps_total": true,
+        "correct_page": true,
+        "not_old_incorrect_total": true
+      },
+      "passed": true,
+      "elapsed_ms": 2414
+    },
+    {
+      "question": "继续下一页",
+      "reply": "进行中商机第 2 页共 5 条（总数 22 个，还有第 3 页）：\n\n| 商机 | 客户 | 阶段 | 预计金额 | 预计成交日 | 下一步动作 |\n|---|---|---|---|---|---|\n| 分页商机14 | 成本回归客户 | 新询盘 | 未填 | 未填 | 未填 |\n| 分页商机13 | 成本回归客户 | 新询盘 | 未填 | 未填 | 未填 |\n| 分页商机12 | 成本回归客户 | 新询盘 | 未填 | 未填 | 未填 |\n| 分页商机11 | 成本回归客户 | 新询盘 | 未填 | 未填 | 未填 |\n| 分页商机10 | 成本回归客户 | 新询盘 | 未填 | 未填 | 未填 |\n\n这 5 条同样都是**新询盘**阶段，金额、预计成交日和下一步动作均未填写。需要继续看第 3 页可以说一声。\n\n**查询范围**\n- 列商机：当前权限和筛选条件下，进行中商机共 22 个，第2页展示 5 个；本页条数不是总数。\n- 列商机：还有后续商机，可继续查第3页。\n\n**查询范围**\n- 列商机：当前权限和筛选条件下，进行中商机共 22 个，第2页展示 5 个；本页条数不是总数。\n- 列商机：还有后续商机，可继续查第3页。",
+      "tool_calls": [
+        {
+          "tool": "list_opportunities",
+          "label": "列商机",
+          "risk": "L1",
+          "input": {
+            "status": "open",
+            "page": 2
+          },
+          "output": {
+            "total": 22,
+            "count": 5,
+            "page": 2,
+            "page_size": 5,
+            "has_more": true,
+            "scope_notes": [
+              "当前权限和筛选条件下，进行中商机共 22 个，第2页展示 5 个；本页条数不是总数。",
+              "还有后续商机，可继续查第3页。"
+            ],
+            "opportunities": [
+              {
+                "id": 17,
+                "title": "分页商机14",
+                "customer": "成本回归客户",
+                "stage": "新询盘",
+                "expected_amount": null,
+                "expected_close_date": null,
+                "next_action": null
+              },
+              {
+                "id": 16,
+                "title": "分页商机13",
+                "customer": "成本回归客户",
+                "stage": "新询盘",
+                "expected_amount": null,
+                "expected_close_date": null,
+                "next_action": null
+              },
+              {
+                "id": 15,
+                "title": "分页商机12",
+                "customer": "成本回归客户",
+                "stage": "新询盘",
+                "expected_amount": null,
+                "expected_close_date": null,
+                "next_action": null
+              },
+              {
+                "id": 14,
+                "title": "分页商机11",
+                "customer": "成本回归客户",
+                "stage": "新询盘",
+                "expected_amount": null,
+                "expected_close_date": null,
+                "next_action": null
+              },
+              {
+                "id": 13,
+                "title": "分页商机10",
+                "customer": "成本回归客户",
+                "stage": "新询盘",
+                "expected_amount": null,
+                "expected_close_date": null,
+                "next_action": null
+              }
+            ]
+          }
+        }
+      ],
+      "checks": {
+        "used_real_query": true,
+        "correct_total": true,
+        "no_tool_error": true,
+        "answer_keeps_total": true,
+        "correct_page": true,
+        "not_old_incorrect_total": true
+      },
+      "passed": true,
+      "elapsed_ms": 1527
+    },
+    {
+      "question": "查已成交商机的准确总数",
+      "reply": "已成交商机共 **1 个**，全部在这一页：\n\n| 商机 | 客户 | 阶段 | 预计金额 | 预计成交日 | 下一步动作 |\n|---|---|---|---|---|---|\n| 成交 | 成本回归客户 | 新询盘 | 未填 | 未填 | 未填 |\n\n这条记录状态是已成交，但阶段仍显示**新询盘**，金额和成交日期也没填，建议核对一下这条商机的阶段和金额是否需要补录。\n\n**查询范围**\n- 列商机：当前权限和筛选条件下，已成交商机共 1 个，第1页展示 1 个；本页条数不是总数。",
+      "tool_calls": [
+        {
+          "tool": "list_opportunities",
+          "label": "列商机",
+          "risk": "L1",
+          "input": {
+            "status": "win"
+          },
+          "output": {
+            "total": 1,
+            "count": 1,
+            "page": 1,
+            "page_size": 5,
+            "has_more": false,
+            "scope_notes": [
+              "当前权限和筛选条件下，已成交商机共 1 个，第1页展示 1 个；本页条数不是总数。"
+            ],
+            "opportunities": [
+              {
+                "id": 24,
+                "title": "成交",
+                "customer": "成本回归客户",
+                "stage": "新询盘",
+                "expected_amount": null,
+                "expected_close_date": null,
+                "next_action": null
+              }
+            ]
+          }
+        }
+      ],
+      "checks": {
+        "used_real_query": true,
+        "correct_total": true,
+        "no_tool_error": true,
+        "answer_keeps_total": true
+      },
+      "passed": true,
+      "elapsed_ms": 1076
+    },
+    {
+      "question": "列出标题含分页商机的进行中商机第2页",
+      "reply": "标题含“分页商机”的进行中商机共 **20 个**，第 2 页 5 条如下（还有第 3 页）：\n\n| 商机 | 客户 | 阶段 | 预计金额 | 预计成交日 | 下一步动作 |\n|---|---|---|---|---|---|\n| 分页商机14 | 成本回归客户 | 新询盘 | 未填 | 未填 | 未填 |\n| 分页商机13 | 成本回归客户 | 新询盘 | 未填 | 未填 | 未填 |\n| 分页商机12 | 成本回归客户 | 新询盘 | 未填 | 未填 | 未填 |\n| 分页商机11 | 成本回归客户 | 新询盘 | 未填 | 未填 | 未填 |\n| 分页商机10 | 成本回归客户 | 新询盘 | 未填 | 未填 | 未填 |\n\n这 5 条均为**新询盘**阶段，金额、预计成交日、下一步动作都未填写。需要看第 3 页可以继续说。\n\n**查询范围**\n- 列商机：当前权限和筛选条件下，进行中商机共 20 个，第2页展示 5 个；本页条数不是总数。\n- 列商机：还有后续商机，可继续查第3页。\n\n**查询范围**\n- 列商机：当前权限和筛选条件下，进行中商机共 20 个，第2页展示 5 个；本页条数不是总数。\n- 列商机：还有后续商机，可继续查第3页。",
+      "tool_calls": [
+        {
+          "tool": "list_opportunities",
+          "label": "列商机",
+          "risk": "L1",
+          "input": {
+            "keyword": "分页商机",
+            "status": "open",
+            "page": 2
+          },
+          "output": {
+            "total": 20,
+            "count": 5,
+            "page": 2,
+            "page_size": 5,
+            "has_more": true,
+            "scope_notes": [
+              "当前权限和筛选条件下，进行中商机共 20 个，第2页展示 5 个；本页条数不是总数。",
+              "还有后续商机，可继续查第3页。"
+            ],
+            "opportunities": [
+              {
+                "id": 17,
+                "title": "分页商机14",
+                "customer": "成本回归客户",
+                "stage": "新询盘",
+                "expected_amount": null,
+                "expected_close_date": null,
+                "next_action": null
+              },
+              {
+                "id": 16,
+                "title": "分页商机13",
+                "customer": "成本回归客户",
+                "stage": "新询盘",
+                "expected_amount": null,
+                "expected_close_date": null,
+                "next_action": null
+              },
+              {
+                "id": 15,
+                "title": "分页商机12",
+                "customer": "成本回归客户",
+                "stage": "新询盘",
+                "expected_amount": null,
+                "expected_close_date": null,
+                "next_action": null
+              },
+              {
+                "id": 14,
+                "title": "分页商机11",
+                "customer": "成本回归客户",
+                "stage": "新询盘",
+                "expected_amount": null,
+                "expected_close_date": null,
+                "next_action": null
+              },
+              {
+                "id": 13,
+                "title": "分页商机10",
+                "customer": "成本回归客户",
+                "stage": "新询盘",
+                "expected_amount": null,
+                "expected_close_date": null,
+                "next_action": null
+              }
+            ]
+          }
+        }
+      ],
+      "checks": {
+        "used_real_query": true,
+        "correct_total": true,
+        "no_tool_error": true,
+        "answer_keeps_total": true,
+        "correct_page": true
+      },
+      "passed": true,
+      "elapsed_ms": 1865
+    }
+  ],
+  "source_sha256": {
+    "backend/app/modules/agent/tools.py": "8795fefde511174da3b878ff401bcf0ade8ea51989ccb6235f9380391828c4b4",
+    "backend/app/modules/agent/runtime.py": "2ec4785ceb8343c7e741edd91b75bceca5de132f6e162afd1025fcb6421a46fb"
+  }
+}

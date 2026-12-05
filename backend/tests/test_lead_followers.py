@@ -29,17 +29,18 @@ async def test_lead_visible_to_all_followers_not_only_owner(db_session):
     db_session.commit()
     session = SyncSessionAsAsync(db_session)
     await add_lead_followers(session, owner_lead.id, [101, 102], source="wecom")
+    await add_lead_followers(session, other_lead.id, [103], source="wecom")
     db_session.commit()
 
     # 102 不是负责人，但企微里加过这个好友：列表里要能看到
     follower = make_user(102, permissions={"lead:view"}, data_scope="self")
     stmt = await apply_data_scope(build_lead_stmt(), follower, session)
-    assert _lead_ids(db_session, stmt) == [pool_lead.id, owner_lead.id]
+    assert _lead_ids(db_session, stmt) == [owner_lead.id]
 
-    # 没加过的人只看得到无主线索（线索池），看不到别人名下的
+    # 没加过的人看不到别人名下的，也看不到没人跟进的（后者只给主管）
     stranger = make_user(104, permissions={"lead:view"}, data_scope="self")
     stmt = await apply_data_scope(build_lead_stmt(), stranger, session)
-    assert _lead_ids(db_session, stmt) == [pool_lead.id]
+    assert _lead_ids(db_session, stmt) == []
 
     # 管理员 all：全部可见
     admin = make_user(1, permissions={"lead:view"}, data_scope="all")

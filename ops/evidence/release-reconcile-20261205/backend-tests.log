@@ -1,0 +1,62 @@
+........................................................................ [  2%]
+........................................................................ [  5%]
+........................................................................ [  7%]
+........................................................................ [ 10%]
+........................................................................ [ 13%]
+........................................................................ [ 15%]
+........................................................................ [ 18%]
+........................................................................ [ 21%]
+........................................................................ [ 23%]
+........................................................................ [ 26%]
+........................................................................ [ 29%]
+........................................................................ [ 31%]
+........................................................................ [ 34%]
+........................................................................ [ 37%]
+........................................................................ [ 39%]
+........................................................................ [ 42%]
+........................................................................ [ 45%]
+........................................................................ [ 47%]
+........................................................................ [ 50%]
+........................................................................ [ 53%]
+........................................................................ [ 55%]
+........................................................................ [ 58%]
+........................................................................ [ 61%]
+........................................................................ [ 63%]
+........................................................................ [ 66%]
+........................................................................ [ 69%]
+........................................................................ [ 71%]
+........................................................................ [ 74%]
+........................................................................ [ 77%]
+........................................................................ [ 79%]
+........................................................................ [ 82%]
+........................................................................ [ 85%]
+........................................................................ [ 87%]
+........................................................................ [ 90%]
+........................................................................ [ 93%]
+........................................................................ [ 95%]
+........................................................................ [ 98%]
+.........................................                                [100%]
+=============================== warnings summary ===============================
+tests/test_custom_inquiry_metadata.py::test_inquiry_table_can_be_created_with_one_status_index
+  /private/tmp/crm-release-reconcile-20261205/candidate/backend/tests/test_custom_inquiry_metadata.py:11: SAWarning: Skipped unsupported reflection of expression-based index uq_custom_inquiries_chain_version
+    indexes = inspect(engine).get_indexes('custom_inquiries')
+
+tests/test_oa_live_sync.py::test_self_oa_manual_sync_always_queries[1-None]
+  /Users/zhaorongkai/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/mock.py:2217: RuntimeWarning: coroutine 'AsyncMockMixin._execute_mock_call' was never awaited
+    def __init__(self, name, parent):
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+
+tests/test_oa_live_sync.py::test_sync_notice_uses_the_record_provider[self_oa-True-None]
+  /Users/zhaorongkai/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/inspect.py:3076: RuntimeWarning: coroutine 'AsyncMockMixin._execute_mock_call' was never awaited
+    params = OrderedDict((param.name, param) for param in parameters)
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+
+tests/test_oa_sample_inquiry_flow.py::test_sync_sample_can_release_before_material_steps_end[pending-pending]
+  /Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/loading.py:812: RuntimeWarning: coroutine 'AsyncMockMixin._execute_mock_call' was never awaited
+    def _instance_processor(
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html

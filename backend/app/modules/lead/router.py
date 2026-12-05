@@ -37,12 +37,16 @@ async def list_leads(
     status: str | None = None,
     source: str | None = None,
     owner_id: int | None = None,
+    mine: bool = False,
     unassigned: bool = False,
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=200),
     user: CurrentUser = Depends(require_permission("lead:view")),
     session: AsyncSession = Depends(get_db),
 ):
+    # 「我的线索」= 我参与的：兼容旧参数 owner_id，并在 mine=1 时取当前用户
+    if mine:
+        owner_id = user.id
     stmt = await svc.apply_data_scope(
         svc.build_lead_stmt(
             keyword=keyword, status=status, source=source, owner_id=owner_id, unassigned=unassigned
@@ -82,19 +86,23 @@ async def create_lead(
     owner_id = data.pop("owner_id", None)
     if owner_id is not None:
         ensure_permission(user, "lead:assign")
-    lead = Lead(**data, created_by=user.id, status="pending")
+    lead = Lead(**data, created_by=user.id, status="following")
     session.add(lead)
     await session.flush()
+    # 建线索的人自动成为跟进人；不再设置负责人
+    from app.modules.lead.followers import add_lead_followers
+
+    await add_lead_followers(
+        session, lead.id, [user.id], source="creator", created_by=user.id
+    )
     if owner_id is not None:
-        # 复用分配服务：它自带"目标用户存在且在岗"的校验，并落一条分配历史。
-        # 原先这条路只判了数据范围、把 owner_id 原样写库——传一个不存在的人也能
-        # 落下去（另外四个分配入口都拦得住，只有这扇门漏着）。
+        # 旧参数兼容：创建时指定的人现在作为共同跟进人加入
         await svc.assign_lead(
             session,
             lead,
             to_user_id=owner_id,
             operator_id=user.id,
-            reason="创建线索时指定负责人",
+            reason="创建线索时加入跟进人",
         )
     await write_audit(
         session,
@@ -163,7 +171,9 @@ async def assign_lead(
     session: AsyncSession = Depends(get_db),
 ):
     lead = await svc.lock_lead(session, user, lead_id)
-    before_owner = lead.owner_id
+    from app.modules.lead.followers import active_follower_ids
+
+    before = await active_follower_ids(session, lead.id)
     await svc.assign_lead(
         session, lead, to_user_id=payload.owner_id, operator_id=user.id, reason=payload.reason
     )
@@ -171,16 +181,15 @@ async def assign_lead(
     await write_audit(
         session,
         operator_id=user.id,
-        action="assign",
+        action="add_follower",
         business_type="lead",
         business_id=lead.id,
-        # 审计要能回答"原来归谁、改成了谁"（返工单 6.1 第 6 条）
-        before={"owner_id": before_owner},
-        after={"owner_id": lead.owner_id, "reason": payload.reason},
+        before={"follower_ids": before},
+        after={"follower_id": payload.owner_id, "reason": payload.reason},
         ip=client_ip(request),
     )
     await session.commit()
-    return ok(svc.serialize_lead(lead), "已分配")
+    return ok(svc.serialize_lead(lead), "已加入跟进人")
 
 
 @router.post("/leads/batch-assign")
@@ -237,11 +246,11 @@ async def batch_assign_leads(
         action="batch_assign",
         business_type="lead",
         business_id=None,
-        after={"owner_id": payload.owner_id, "assigned": len(assigned), "skipped": len(skipped)},
+        after={"follower_id": payload.owner_id, "added": len(assigned), "skipped": len(skipped)},
         ip=client_ip(request),
     )
     await session.commit()
-    message = f"已分配 {len(assigned)} 条"
+    message = f"已加入 {len(assigned)} 条线索的跟进人"
     if skipped:
         message += f"，跳过 {len(skipped)} 条"
     input_order = {lead_id: index for index, lead_id in enumerate(unique_ids)}
@@ -271,14 +280,14 @@ async def claim_lead(
             action="claim",
             business_type="lead",
             business_id=lead.id,
-            before={"owner_id": None},
-            after={"owner_id": user.id},
+            before={"follower": False},
+            after={"follower": True},
             ip=client_ip(request),
         )
     await session.commit()
     return ok(
         svc.serialize_lead(lead),
-        "领取成功" if claimed else f"线索「{lead.name}」已经是你的",
+        "已加入跟进" if claimed else f"你已经在跟进线索「{lead.name}」",
     )
 
 
@@ -286,28 +295,24 @@ async def claim_lead(
 async def release_lead(
     lead_id: int,
     request: Request,
-    user: CurrentUser = Depends(require_permission("lead:assign")),
+    user: CurrentUser = Depends(require_permission("lead:view")),
     session: AsyncSession = Depends(get_db),
 ):
     lead = await svc.lock_lead(session, user, lead_id)
-    converted = lead.status == "converted"
-    before_owner, before_status = lead.owner_id, lead.status
-    await svc.assign_lead(
-        session, lead, to_user_id=None, operator_id=user.id,
-        reason="解除已转化线索的负责人关联" if converted else "释放回线索池",
-    )
+    before_status = lead.status
+    changed = await svc.remove_follower(session, lead, user.id, operator_id=user.id)
     await write_audit(
         session,
         operator_id=user.id,
-        action="release",
+        action="remove_follower",
         business_type="lead",
         business_id=lead.id,
-        before={"owner_id": before_owner, "status": before_status},
-        after={"owner_id": None},
+        before={"follower_id": user.id, "status": before_status},
+        after={"removed": changed},
         ip=client_ip(request),
     )
     await session.commit()
-    return ok(svc.serialize_lead(lead), "已解除线索负责人" if converted else "已释放回线索池")
+    return ok(svc.serialize_lead(lead), "已移出跟进人" if changed else "你本来就不在跟进人里")
 
 
 @router.post("/leads/{lead_id}/discard")
@@ -456,7 +461,7 @@ async def convert_lead(
     await add_followers(
         session,
         customer.id,
-        {*lead_follower_ids, lead.owner_id, user.id},
+        {*lead_follower_ids, user.id},
         source="lead_convert",
         created_by=user.id,
     )

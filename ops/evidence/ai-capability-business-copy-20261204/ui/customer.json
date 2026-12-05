@@ -1,0 +1,40 @@
+{
+  "text": "AI 能帮你做什么\n客户与跟进\n查客户\n查我的待跟进客户\n看客户全貌\n看联系人\n\n待跟进名单仅包含工作台筛选出的客户\n\n仅展示你有权限使用的操作。需要确认的操作会先征求你的同意",
+  "groups": [
+    "客户与跟进"
+  ],
+  "riskTags": [
+    "L1",
+    "L1",
+    "L1",
+    "L1"
+  ],
+  "tools": [
+    "search_customers",
+    "list_my_followup_customers",
+    "get_customer_overview",
+    "get_contact"
+  ],
+  "cards": [
+    {
+      "x": 286,
+      "y": 402.71875,
+      "width": 794,
+      "height": 111.375,
+      "top": 402.71875,
+      "right": 1080,
+      "bottom": 514.09375,
+      "left": 286
+    }
+  ],
+  "rect": {
+    "x": 233,
+    "y": 310.71875,
+    "width": 900,
+    "height": 278.5625,
+    "top": 310.71875,
+    "right": 1133,
+    "bottom": 589.28125,
+    "left": 233
+  }
+}

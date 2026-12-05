@@ -1,0 +1,69 @@
+{
+  "backend/app": {
+    "current_count": 272,
+    "changes_since_previous_snapshot": [],
+    "missing_since_previous_snapshot": [],
+    "differs_from_frozen_local": [
+      "modules/agent/tools.py",
+      "modules/agent/runtime.py"
+    ],
+    "local_only": [
+      "modules/agent/customer_scope.py"
+    ]
+  },
+  "frontend/src": {
+    "current_count": 202,
+    "changes_since_previous_snapshot": [],
+    "missing_since_previous_snapshot": [],
+    "differs_from_frozen_local": [
+      "index.css",
+      "shared/types.ts",
+      "shared/api/settings.ts",
+      "shared/api/agent.ts",
+      "modules/settings/SettingsPage.tsx",
+      "modules/wecom/WeComPage.tsx",
+      "modules/cases/CasesPage.tsx",
+      "modules/library/LibraryPage.tsx",
+      "modules/agent/AgentPage.tsx",
+      "modules/satisfaction/SurveyLinkPanel.tsx",
+      "modules/satisfaction/CustomerSurveyPage.tsx",
+      "modules/satisfaction/api.ts",
+      "modules/satisfaction/satisfaction.css",
+      "modules/common/NotificationBell.tsx",
+      "modules/task/TaskListPage.tsx",
+      "modules/customer/CustomerListPage.tsx",
+      "modules/customer/CustomerDetailPage.tsx"
+    ],
+    "local_only": [
+      "modules/agent/AgentCapabilityDialog.css",
+      "modules/agent/AgentCapabilityDialog.tsx",
+      "modules/agent/capabilityDescriptions.ts",
+      "modules/agent/capabilityGroups.ts"
+    ]
+  },
+  "backend/alembic": {
+    "current_count": 161,
+    "changes_since_previous_snapshot": [],
+    "missing_since_previous_snapshot": [],
+    "differs_from_frozen_local": [
+      "env.py"
+    ],
+    "local_only": []
+  },
+  "DEPLOYED_COMMIT": "504f8f410f3db73761960f08b7740c96e47b52f6",
+  "WEB_DEPLOYED_COMMIT": "504f8f410f3db73761960f08b7740c96e47b52f6",
+  "release_keys": [
+    "commit",
+    "status",
+    "backup",
+    "verified_at_utc",
+    "files"
+  ],
+  "release_summary": {
+    "commit": "504f8f410f3db73761960f08b7740c96e47b52f6",
+    "status": "verified",
+    "backup": "/opt/crm-sales-agent/backup/unified-504f8f410f3d-e0gljo2t",
+    "verified_at_utc": "2026-12-03T08:38:50Z"
+  },
+  "satisfaction_import_present": false
+}

@@ -1,0 +1,2 @@
+{"tool": "request_quote_approval", "passed": true, "elapsed_ms": 2207, "model_calls": 3}
+{"tool": "request_quote_approval", "passed": true, "elapsed_ms": 1820, "model_calls": 3}

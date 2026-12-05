@@ -1,0 +1,21 @@
+{
+  "backend_passing_test_progress_markers": 2705,
+  "backend_exit_code": 0,
+  "network_connections_forbidden": true,
+  "frontend_payload_files": 161,
+  "frontend_payload_matches_live": true,
+  "migration_model_check": {
+    "satisfaction_links_registered": true,
+    "satisfaction_responses_registered": true,
+    "model_table_count": 110
+  },
+  "production_changed": false,
+  "production_backup": {
+    "backup": "/opt/crm-sales-agent/backup/reconcile-20261205-091319",
+    "database_dump_bytes": 1629836,
+    "code_archive_bytes": 6745673,
+    "database_archive_readable": true,
+    "service_active": "active"
+  },
+  "requires_git_authorization_before_standard_release": true
+}

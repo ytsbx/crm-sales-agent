@@ -6,7 +6,7 @@ from typing import Literal
 from pydantic.fields import FieldInfo
 
 from app.modules.product.field_rules import NUMERIC_RULES
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from app.core.patch_schema import CreateModel, PatchModel
 
 
@@ -14,9 +14,6 @@ from app.core.patch_schema import CreateModel, PatchModel
 class ProductCreate(CreateModel):
     request_key: str | None = Field(default=None, max_length=128)
     name: str = Field(min_length=1, max_length=200)
-    product_line: str | None = None
-    category: str | None = Field(default=None, max_length=64)
-    brand: str | None = None
     description: str | None = None
     knowledge: str | None = None
 
@@ -27,9 +24,6 @@ class ProductUpdate(PatchModel):
     expected_fields: dict[str, str | None] | None = None
 
     name: str | None = None
-    product_line: str | None = None
-    category: str | None = Field(default=None, max_length=64)
-    brand: str | None = None
     description: str | None = None
     knowledge: str | None = None
     status: Literal["active", "disabled"] | None = None
@@ -53,6 +47,12 @@ def _required_sku_unit(value: str | None) -> str:
     return value.strip()
 
 
+def _reject_product_cost(values):
+    if isinstance(values, dict) and "carton_extra_labor_cost" in values:
+        raise ValueError("装箱额外人工成本请到价格中心维护")
+    return values
+
+
 class SkuCreate(CreateModel):
     request_key: str | None = Field(default=None, max_length=128)
     sku_code: str | None = Field(default=None, max_length=64)
@@ -71,18 +71,26 @@ class SkuCreate(CreateModel):
     weight: Decimal | None = _num_field("weight")
     carton_qty: int | None = _int_field("carton_qty")
     carton_volume: Decimal | None = _num_field("carton_volume")
+    bulk_length: Decimal | None = _num_field("bulk_length")
+    bulk_width: Decimal | None = _num_field("bulk_width")
+    bulk_height: Decimal | None = _num_field("bulk_height")
+    bulk_gross_weight: Decimal | None = _num_field("bulk_gross_weight")
+    express_length: Decimal | None = _num_field("express_length")
+    express_width: Decimal | None = _num_field("express_width")
+    express_height: Decimal | None = _num_field("express_height")
+    express_gross_weight: Decimal | None = _num_field("express_gross_weight")
     unit_package_volume: Decimal | None = _num_field("unit_package_volume")
     carton_length: Decimal | None = _num_field("carton_length")
     carton_width: Decimal | None = _num_field("carton_width")
     carton_height: Decimal | None = _num_field("carton_height")
     carton_weight: Decimal | None = _num_field("carton_weight")
-    carton_extra_labor_cost: Decimal | None = _num_field("carton_extra_labor_cost")
     outer_carton_code: str | None = Field(default=None, max_length=64)
     moq: int | None = _int_field("moq")
     package_type: str | None = None
     unit: str | None = "件"
 
     _validate_unit = field_validator("unit")(_required_sku_unit)
+    _reject_cost = model_validator(mode="before")(_reject_product_cost)
 
 
 class SkuUpdate(PatchModel):
@@ -102,18 +110,26 @@ class SkuUpdate(PatchModel):
     weight: Decimal | None = _num_field("weight")
     carton_qty: int | None = _int_field("carton_qty")
     carton_volume: Decimal | None = _num_field("carton_volume")
+    bulk_length: Decimal | None = _num_field("bulk_length")
+    bulk_width: Decimal | None = _num_field("bulk_width")
+    bulk_height: Decimal | None = _num_field("bulk_height")
+    bulk_gross_weight: Decimal | None = _num_field("bulk_gross_weight")
+    express_length: Decimal | None = _num_field("express_length")
+    express_width: Decimal | None = _num_field("express_width")
+    express_height: Decimal | None = _num_field("express_height")
+    express_gross_weight: Decimal | None = _num_field("express_gross_weight")
     unit_package_volume: Decimal | None = _num_field("unit_package_volume")
     carton_length: Decimal | None = _num_field("carton_length")
     carton_width: Decimal | None = _num_field("carton_width")
     carton_height: Decimal | None = _num_field("carton_height")
     carton_weight: Decimal | None = _num_field("carton_weight")
-    carton_extra_labor_cost: Decimal | None = _num_field("carton_extra_labor_cost")
     outer_carton_code: str | None = Field(default=None, max_length=64)
     moq: int | None = _int_field("moq")
     package_type: str | None = None
     unit: str | None = None
 
     _validate_unit = field_validator("unit")(_required_sku_unit)
+    _reject_cost = model_validator(mode="before")(_reject_product_cost)
 
     status: Literal["active", "disabled"] | None = None
 

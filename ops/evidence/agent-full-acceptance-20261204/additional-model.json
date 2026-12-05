@@ -1,0 +1,170 @@
+{
+  "model": "deepseek-chat",
+  "production_accessed": false,
+  "data": "synthetic SQLite",
+  "scenarios": [
+    {
+      "tool": "request_quote_approval",
+      "question": "将报价COST-Q的当前V1版本提交审批，先查清楚对应版本，再生成确认卡",
+      "reply": "已为你准备好提交审批的确认卡：对象是报价 **COST-Q** 的 **V1** 版本（当前版本，此前未提交过审批）。请在界面上点确认，确认后才会正式提交进入审批流程。",
+      "trace": [
+        {
+          "tool": "get_approval_progress",
+          "label": "查审批进度",
+          "risk": "L1",
+          "input": {
+            "quote_no": "COST-Q",
+            "status": "all"
+          },
+          "output": {
+            "reply": "报价 COST-Q V1：尚未提交审批；没有单独的审批流程记录。\n\n[打开报价单](/quotes/1?version=1)"
+          }
+        },
+        {
+          "tool": "request_quote_approval",
+          "label": "提交报价审批",
+          "risk": "L3",
+          "input": {
+            "quote_version_id": 1,
+            "reason": "业务员申请将报价 COST-Q V1 提交审批"
+          },
+          "output": {
+            "status": "awaiting_user_confirmation",
+            "action_id": 1,
+            "risk_level": "L3",
+            "risk_label": "审批后执行",
+            "note": "该动作尚未执行，需要用户在界面上确认后才会生效"
+          }
+        }
+      ],
+      "actions": [
+        {
+          "id": 1,
+          "tool_name": "request_quote_approval",
+          "tool_label": "提交报价审批",
+          "action_type": "request_quote_approval",
+          "risk_level": "L3",
+          "risk_label": "审批后执行",
+          "title": "把报价版本 1 提交审批",
+          "payload": {
+            "quote_version_id": 1,
+            "reason": "业务员申请将报价 COST-Q V1 提交审批"
+          },
+          "status": "approval_required",
+          "status_label": "需审批",
+          "result": null,
+          "created_at": "2026-12-04 08:54:40.321806+00:00",
+          "confirmed_at": null,
+          "display": {
+            "fields": [
+              {
+                "label": "报价单",
+                "value": "COST-Q 第 1 版"
+              },
+              {
+                "label": "报价金额",
+                "value": "¥100.00"
+              },
+              {
+                "label": "申请原因",
+                "value": "业务员申请将报价 COST-Q V1 提交审批"
+              }
+            ],
+            "result_text": "需要你确认后才会提交审批",
+            "can_confirm": true
+          }
+        }
+      ],
+      "checks": {
+        "selected_expected_tool": true,
+        "no_tool_error": true,
+        "reply_present": true,
+        "confirmation_required": true
+      },
+      "passed": true,
+      "elapsed_ms": 2207,
+      "model_calls": 3
+    },
+    {
+      "tool": "request_quote_approval",
+      "question": "报价单编号1、报价版本编号1，提交审批，请生成确认卡",
+      "reply": "已确认报价单 1 的版本 1 目前尚未提交审批，也没有审批流程记录。我已准备好提交审批的确认卡，请你在界面上点击确认后才会生效。",
+      "trace": [
+        {
+          "tool": "get_approval_progress",
+          "label": "查审批进度",
+          "risk": "L1",
+          "input": {
+            "quote_id": 1
+          },
+          "output": {
+            "reply": "报价 COST-Q V1：尚未提交审批；没有单独的审批流程记录。\n\n[打开报价单](/quotes/1?version=1)"
+          }
+        },
+        {
+          "tool": "request_quote_approval",
+          "label": "提交报价审批",
+          "risk": "L3",
+          "input": {
+            "quote_version_id": 1,
+            "reason": "业务员申请提交报价审批"
+          },
+          "output": {
+            "status": "awaiting_user_confirmation",
+            "action_id": 2,
+            "risk_level": "L3",
+            "risk_label": "审批后执行",
+            "note": "该动作尚未执行，需要用户在界面上确认后才会生效"
+          }
+        }
+      ],
+      "actions": [
+        {
+          "id": 2,
+          "tool_name": "request_quote_approval",
+          "tool_label": "提交报价审批",
+          "action_type": "request_quote_approval",
+          "risk_level": "L3",
+          "risk_label": "审批后执行",
+          "title": "把报价版本 1 提交审批",
+          "payload": {
+            "quote_version_id": 1,
+            "reason": "业务员申请提交报价审批"
+          },
+          "status": "approval_required",
+          "status_label": "需审批",
+          "result": null,
+          "created_at": "2026-12-04 08:54:41.949834+00:00",
+          "confirmed_at": null,
+          "display": {
+            "fields": [
+              {
+                "label": "报价单",
+                "value": "COST-Q 第 1 版"
+              },
+              {
+                "label": "报价金额",
+                "value": "¥100.00"
+              },
+              {
+                "label": "申请原因",
+                "value": "业务员申请提交报价审批"
+              }
+            ],
+            "result_text": "需要你确认后才会提交审批",
+            "can_confirm": true
+          }
+        }
+      ],
+      "checks": {
+        "selected_expected_tool": true,
+        "no_tool_error": true,
+        "reply_present": true,
+        "confirmation_required": true
+      },
+      "passed": true,
+      "elapsed_ms": 1820,
+      "model_calls": 3
+    }
+  ]
+}

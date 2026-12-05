@@ -1,0 +1,18 @@
+{
+  "documented_dec1_frontend_rollback": "7c3dada7 records a stale server-source rebuild and rsync --delete after full package deployment; historical backup paths below unavailable for independent reinspection",
+  "backup_paths_checked_missing": [
+    "web-dist-before-latest-20261201-142210",
+    "frontend-src-before-latest-20261201-142842",
+    "ai-format-20261201-121155",
+    "wecom-batch-20261201-112914",
+    "web-dist-wecom-batch-20261201-113046",
+    "unified-5e110c6da73d-a6rb9g14",
+    "unified-1a5e6ce55843-2zg4f8s0"
+  ],
+  "production_backup_root": "/opt/crm-sales-agent/backup",
+  "public_old_assets": {
+    "/assets/AgentPage-BJ_UNOzs.js": 404,
+    "/assets/TaskListPage-Brg8YMRr.js": 404
+  },
+  "fold_history_limit": "No demonstrated always-expanded receivable detail commit was found; cannot prove a December deployment reverted that version. November removal deleted the whole block."
+}

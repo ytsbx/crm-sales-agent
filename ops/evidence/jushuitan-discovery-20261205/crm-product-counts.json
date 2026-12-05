@@ -1,0 +1,13 @@
+{
+  "read_only": true,
+  "products": {
+    "total": 1,
+    "not_deleted": 0,
+    "active": 0
+  },
+  "skus": {
+    "total": 1,
+    "not_deleted": 0,
+    "active": 0
+  }
+}

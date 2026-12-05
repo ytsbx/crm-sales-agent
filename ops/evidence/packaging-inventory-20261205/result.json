@@ -1,0 +1,42 @@
+{
+  "deployed": false,
+  "production_database_written": false,
+  "reference_workbook_imported": false,
+  "full_suite_before_final_reader_fix": [
+    {
+      "name": "pytest",
+      "errors": "0",
+      "failures": "0",
+      "skipped": "0",
+      "tests": "2742",
+      "time": "37.379",
+      "timestamp": "2026-12-05T14:55:22.363101+08:00",
+      "hostname": "ytsbx.lan"
+    }
+  ],
+  "final_focused": [
+    {
+      "name": "pytest",
+      "errors": "0",
+      "failures": "0",
+      "skipped": "0",
+      "tests": "53",
+      "time": "0.898",
+      "timestamp": "2026-12-05T14:59:19.716565+08:00",
+      "hostname": "ytsbx.lan"
+    }
+  ],
+  "validation": {
+    "build": "passed",
+    "migration_up_down_up": "isolated PostgreSQL passed",
+    "real_SQL": "60.00 CNY / 30kg; zero stock roundtrip; rollback; related schema differences0",
+    "live_reader": "one SKU in two warehouses, read-only confirmed inventorys response shape",
+    "UI": "mocked APIs with real components: inventory list, detail drawer, packaging selector; narrow list overflow fixed"
+  },
+  "limits": [
+    "New packaging and channel billing rules require business maintenance",
+    "Existing callers without packaging_mode retain existing calculation; historical quotes unchanged",
+    "Inventory sync not deployed or written to production DB; all-SKU live sync not validated",
+    "No Git commit/push: shared tree has concurrent changes"
+  ]
+}

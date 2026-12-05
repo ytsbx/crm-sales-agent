@@ -1,0 +1,39 @@
+{
+  "state": "production_deployed_and_usable_historical_backfill_running",
+  "commit": "b4671a3851eb8f2c94006be3bcd3b3b2ca355df3",
+  "application_payload_hashes_verified": 600,
+  "frontend_source_hashes_verified": 224,
+  "migration": "4a19d73c8b62",
+  "health": "up/database ok",
+  "initial_import": {
+    "products": 10,
+    "skus": 17,
+    "window": "recent seven days only"
+  },
+  "automatic_interval_minutes": 5,
+  "scope": "all enabled goods including semi-finished; approved fields code/name/image only",
+  "historical_import": "background from year 2000, last observed watermark 2010-10-13, no error; not yet complete",
+  "manual_fields": "classification, packing, weights, carton dimensions, extra labor cost and outer carton reference remain manually editable; no automatic money or MES changes",
+  "validation": {
+    "candidate_full_regressions_passed": 2725,
+    "release_tool_tests_passed": 37,
+    "live_browser_product_images_and_manual_form_verified": true,
+    "actual_postgresql_replay_and_lease_tests_passed": true
+  },
+  "version_history": "isolated release Git history bundle saved; no shared worktree commit or remote push",
+  "backups": [
+    "/opt/crm-sales-agent/backup/reconcile-20261205-104950",
+    "/opt/crm-sales-agent/backup/unified-0feba2543429-pk14nqrd",
+    "/opt/crm-sales-agent/backup/reconcile-20261205-110727",
+    "/opt/crm-sales-agent/backup/unified-b4671a3851eb-cx5_tgy3"
+  ],
+  "limits": [
+    "All historical goods still being backfilled; recent sample is not full-catalog count",
+    "Images are source URLs; not mirrored into local storage",
+    "Extra labor cost stored as descriptive manual amount; not automatically included in quote/financial calculations",
+    "Pending unrelated AI and salesperson survey permission fixes were not deployed in this product-only release"
+  ],
+  "initial_history_one_shot_unit": "crm-jst-catalog-bootstrap-20261205.service",
+  "initial_history_runtime": "Started separately after confirming expired lease; same application lease and checkpoint implementation. No CRM restart.",
+  "parallel_wecom_work": "User reported another chat working on WeCom. No further application deployments/restarts or WeCom writes by this chat."
+}

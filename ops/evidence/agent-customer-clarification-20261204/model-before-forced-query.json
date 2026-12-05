@@ -1,0 +1,286 @@
+{
+  "environment": "synthetic in-memory SQLite",
+  "production_accessed": false,
+  "scenarios": [
+    {
+      "case": "choose_all",
+      "passed": true,
+      "first_reply": "你想看哪一份名单？\n\n1. 我负责跟进的全部客户\n2. 较长时间未联系、按工作台规则需要跟进的客户",
+      "reply": "你负责跟进的客户共 **13 家**，本次展示前 10 家（均为 A 级、私有客户，系统里暂无跟进记录）：\n\n1. 无在途业务客户\n2. 本人客户11\n3. 本人客户10\n4. 本人客户9\n5. 本人客户8\n6. 本人客户7\n7. 本人客户6\n8. 本人客户5\n9. 本人客户4\n10. 本人客户3\n\n还有 3 家未展示，需要看下一页吗？\n\n**说明**：这是我跟进的客户名单，未按待跟进规则筛选；如需按“较长时间未联系”口径看，我可以另查工作台冷落名单。\n\n**查询范围**\n- 查客户：我跟进的客户名单共 13 家，本次展示 10 家；未按待跟进规则筛选。",
+      "tool_calls": [
+        {
+          "tool": "search_customers",
+          "label": "查客户",
+          "risk": "L1",
+          "input": {
+            "mine": true
+          },
+          "output": {
+            "scope": "我跟进的客户",
+            "query_kind": "customer_directory",
+            "scope_notes": [
+              "我跟进的客户名单共 13 家，本次展示 10 家；未按待跟进规则筛选。"
+            ],
+            "count": 10,
+            "total": 13,
+            "has_more": true,
+            "customers": [
+              {
+                "id": 14,
+                "name": "无在途业务客户",
+                "level": "A",
+                "region": null,
+                "pool_status": "private",
+                "last_followup_at": null
+              },
+              {
+                "id": 12,
+                "name": "本人客户11",
+                "level": "A",
+                "region": null,
+                "pool_status": "private",
+                "last_followup_at": null
+              },
+              {
+                "id": 11,
+                "name": "本人客户10",
+                "level": "A",
+                "region": null,
+                "pool_status": "private",
+                "last_followup_at": null
+              },
+              {
+                "id": 10,
+                "name": "本人客户9",
+                "level": "A",
+                "region": null,
+                "pool_status": "private",
+                "last_followup_at": null
+              },
+              {
+                "id": 9,
+                "name": "本人客户8",
+                "level": "A",
+                "region": null,
+                "pool_status": "private",
+                "last_followup_at": null
+              },
+              {
+                "id": 8,
+                "name": "本人客户7",
+                "level": "A",
+                "region": null,
+                "pool_status": "private",
+                "last_followup_at": null
+              },
+              {
+                "id": 7,
+                "name": "本人客户6",
+                "level": "A",
+                "region": null,
+                "pool_status": "private",
+                "last_followup_at": null
+              },
+              {
+                "id": 6,
+                "name": "本人客户5",
+                "level": "A",
+                "region": null,
+                "pool_status": "private",
+                "last_followup_at": null
+              },
+              {
+                "id": 5,
+                "name": "本人客户4",
+                "level": "A",
+                "region": null,
+                "pool_status": "private",
+                "last_followup_at": null
+              },
+              {
+                "id": 4,
+                "name": "本人客户3",
+                "level": "A",
+                "region": null,
+                "pool_status": "private",
+                "last_followup_at": null
+              }
+            ]
+          }
+        }
+      ],
+      "model_calls": 4,
+      "elapsed_ms": 3238
+    },
+    {
+      "case": "choose_stale",
+      "passed": false,
+      "first_reply": "你想看哪一份名单？\n\n1. 我负责跟进的全部客户\n2. 较长时间未联系、按工作台规则需要跟进的客户",
+      "reply": "按工作台 30 天冷落规则，你有 **2 家**客户需要跟进，本次已全部展示：\n\n1. **本人客户0**：已 **60 天**没有跟进记录\n2. **本人客户1**：已 **60 天**没有跟进记录\n\n这两家都还有在途业务。建议优先联系，确认当前进展并约定下一步动作。需要我帮你记录跟进或创建任务吗？\n\n**查询范围**\n- 查我的待跟进客户：按工作台的 30 天冷落规则，本人待跟进客户共 2 家，本次展示 2 家；这不是本人全部客户名单。",
+      "tool_calls": [],
+      "model_calls": 3,
+      "elapsed_ms": 2062
+    },
+    {
+      "case": "explicit_all",
+      "passed": true,
+      "first_reply": "你名下共有 **13 家**客户，本次展示前 10 家：\n\n| 客户 | 级别 | 最近跟进 |\n|---|---|---|\n| 无在途业务客户 | A | 无记录 |\n| 本人客户11 | A | 无记录 |\n| 本人客户10 | A | 无记录 |\n| 本人客户9 | A | 无记录 |\n| 本人客户8 | A | 无记录 |\n| 本人客户7 | A | 无记录 |\n| 本人客户6 | A | 无记录 |\n| 本人客户5 | A | 无记录 |\n| 本人客户4 | A | 无记录 |\n| 本人客户3 | A | 无记录 |\n\n需要说明：这是**客户名单**，不是待跟进清单。这 10 家都没有跟进记录，但“待跟进”要按工作台冷落规则判断，和客户名单是两个口径。\n\n如果你要的是**待跟进客户清单**，我可以直接查；需要的话说一声。\n\n**查询范围**\n- 查客户：我跟进的客户名单共 13 家，本次展示 10 家；未按待跟进规则筛选。",
+      "reply": "你名下共有 **13 家**客户，本次展示前 10 家：\n\n| 客户 | 级别 | 最近跟进 |\n|---|---|---|\n| 无在途业务客户 | A | 无记录 |\n| 本人客户11 | A | 无记录 |\n| 本人客户10 | A | 无记录 |\n| 本人客户9 | A | 无记录 |\n| 本人客户8 | A | 无记录 |\n| 本人客户7 | A | 无记录 |\n| 本人客户6 | A | 无记录 |\n| 本人客户5 | A | 无记录 |\n| 本人客户4 | A | 无记录 |\n| 本人客户3 | A | 无记录 |\n\n需要说明：这是**客户名单**，不是待跟进清单。这 10 家都没有跟进记录，但“待跟进”要按工作台冷落规则判断，和客户名单是两个口径。\n\n如果你要的是**待跟进客户清单**，我可以直接查；需要的话说一声。\n\n**查询范围**\n- 查客户：我跟进的客户名单共 13 家，本次展示 10 家；未按待跟进规则筛选。",
+      "tool_calls": [
+        {
+          "tool": "search_customers",
+          "label": "查客户",
+          "risk": "L1",
+          "input": {
+            "mine": true
+          },
+          "output": {
+            "scope": "我跟进的客户",
+            "query_kind": "customer_directory",
+            "scope_notes": [
+              "我跟进的客户名单共 13 家，本次展示 10 家；未按待跟进规则筛选。"
+            ],
+            "count": 10,
+            "total": 13,
+            "has_more": true,
+            "customers": [
+              {
+                "id": 14,
+                "name": "无在途业务客户",
+                "level": "A",
+                "region": null,
+                "pool_status": "private",
+                "last_followup_at": null
+              },
+              {
+                "id": 12,
+                "name": "本人客户11",
+                "level": "A",
+                "region": null,
+                "pool_status": "private",
+                "last_followup_at": null
+              },
+              {
+                "id": 11,
+                "name": "本人客户10",
+                "level": "A",
+                "region": null,
+                "pool_status": "private",
+                "last_followup_at": null
+              },
+              {
+                "id": 10,
+                "name": "本人客户9",
+                "level": "A",
+                "region": null,
+                "pool_status": "private",
+                "last_followup_at": null
+              },
+              {
+                "id": 9,
+                "name": "本人客户8",
+                "level": "A",
+                "region": null,
+                "pool_status": "private",
+                "last_followup_at": null
+              },
+              {
+                "id": 8,
+                "name": "本人客户7",
+                "level": "A",
+                "region": null,
+                "pool_status": "private",
+                "last_followup_at": null
+              },
+              {
+                "id": 7,
+                "name": "本人客户6",
+                "level": "A",
+                "region": null,
+                "pool_status": "private",
+                "last_followup_at": null
+              },
+              {
+                "id": 6,
+                "name": "本人客户5",
+                "level": "A",
+                "region": null,
+                "pool_status": "private",
+                "last_followup_at": null
+              },
+              {
+                "id": 5,
+                "name": "本人客户4",
+                "level": "A",
+                "region": null,
+                "pool_status": "private",
+                "last_followup_at": null
+              },
+              {
+                "id": 4,
+                "name": "本人客户3",
+                "level": "A",
+                "region": null,
+                "pool_status": "private",
+                "last_followup_at": null
+              }
+            ]
+          }
+        }
+      ],
+      "model_calls": 2,
+      "elapsed_ms": 1835
+    },
+    {
+      "case": "explicit_stale",
+      "passed": true,
+      "first_reply": "按工作台 30 天冷落规则，你名下需要跟进的客户共 **2 家**，本次全部展示：\n\n1. **本人客户0** — 已 **60 天**无跟进\n2. **本人客户1** — 已 **60 天**无跟进\n\n这两家都仍有在途业务，建议优先联系，确认项目进展和下一步动作。需要我帮你记录跟进或创建任务吗？\n\n**查询范围**\n- 查我的待跟进客户：按工作台的 30 天冷落规则，本人待跟进客户共 2 家，本次展示 2 家；这不是本人全部客户名单。",
+      "reply": "按工作台 30 天冷落规则，你名下需要跟进的客户共 **2 家**，本次全部展示：\n\n1. **本人客户0** — 已 **60 天**无跟进\n2. **本人客户1** — 已 **60 天**无跟进\n\n这两家都仍有在途业务，建议优先联系，确认项目进展和下一步动作。需要我帮你记录跟进或创建任务吗？\n\n**查询范围**\n- 查我的待跟进客户：按工作台的 30 天冷落规则，本人待跟进客户共 2 家，本次展示 2 家；这不是本人全部客户名单。",
+      "tool_calls": [
+        {
+          "tool": "list_my_followup_customers",
+          "label": "查我的待跟进客户",
+          "risk": "L1",
+          "input": {},
+          "output": {
+            "query_kind": "stale_customers",
+            "scope": "按工作台冷落规则筛选的本人待跟进客户",
+            "scope_notes": [
+              "按工作台的 30 天冷落规则，本人待跟进客户共 2 家，本次展示 2 家；这不是本人全部客户名单。"
+            ],
+            "criteria": "仅本人有效跟进的私海客户，且仍有在途业务；同时检查最近手工跟进与业务进展，无活动记录时参考建档时间。沿用工作台规则。",
+            "days": 30,
+            "total": 2,
+            "count": 2,
+            "has_more": false,
+            "customers": [
+              {
+                "name": "本人客户0",
+                "days_since": 60
+              },
+              {
+                "name": "本人客户1",
+                "days_since": 60
+              }
+            ]
+          }
+        }
+      ],
+      "model_calls": 2,
+      "elapsed_ms": 1998
+    },
+    {
+      "case": "unrelated",
+      "passed": true,
+      "first_reply": "你想看哪一份名单？\n\n1. 我负责跟进的全部客户\n2. 较长时间未联系、按工作台规则需要跟进的客户",
+      "reply": "你想看哪一份名单？\n\n1. 我负责跟进的全部客户\n2. 较长时间未联系、按工作台规则需要跟进的客户",
+      "tool_calls": [],
+      "model_calls": 0,
+      "elapsed_ms": 2
+    }
+  ],
+  "source_sha256": {
+    "backend/app/modules/agent/runtime.py": "d61179377cfc8c071e642c733814b3203998e801e9e8a460a37c88ec0e368086",
+    "backend/app/modules/agent/customer_scope.py": "7ea852894b3431ab9c13725c62cfc6395dff75eebd5f7a9e13bdd9bdf844dc06"
+  }
+}

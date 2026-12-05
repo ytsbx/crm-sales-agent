@@ -1,0 +1,23 @@
+[
+  "test_payment_consistency.py",
+  "test_payment_void.py",
+  "test_payment_rebalance_order.py",
+  "test_batch12_allocation_chain.py",
+  "test_decimal_batch3_order_payment.py",
+  "test_sales_return.py",
+  "test_request_idempotency.py",
+  "test_quote_request_idempotency.py",
+  "test_sample_create_idempotency.py",
+  "test_cosign_permission.py",
+  "test_customer_dedup_scope.py",
+  "test_customer_duplicate_scope.py",
+  "test_customer_assignment_permissions.py",
+  "test_rework_a1_lock_scope.py",
+  "test_auth_session_expiry.py",
+  "test_search_scope.py",
+  "test_order_draft_cancel.py",
+  "test_wecom_operation_permissions.py",
+  "test_wecom_transfer_ledger.py",
+  "test_bizdoc_idempotency_and_archive.py",
+  "test_pool_protection_filter.py"
+]

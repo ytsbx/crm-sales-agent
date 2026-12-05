@@ -1,0 +1,1 @@
+{"confirmed_nonpositive_payment": 0, "negative_receivable": 0, "negative_allocation": 0, "confirmed_overallocated_payment": 0}

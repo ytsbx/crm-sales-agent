@@ -1,0 +1,38 @@
+[
+  {
+    "warehouse": "13673110",
+    "exit_code": 0,
+    "response": {
+      "page": 1,
+      "has_next": false,
+      "records": [
+        {
+          "sku_id": "0010101",
+          "qty": 1031,
+          "order_lock": 1,
+          "pick_lock": 1,
+          "modified": "2026-12-05 14:24:36",
+          "wms_co_id": 13673110
+        }
+      ]
+    }
+  },
+  {
+    "warehouse": "13708115",
+    "exit_code": 0,
+    "response": {
+      "page": 1,
+      "has_next": false,
+      "records": [
+        {
+          "sku_id": "0010101",
+          "qty": 512,
+          "order_lock": 0,
+          "pick_lock": 0,
+          "modified": "2026-12-04 20:49:35",
+          "wms_co_id": 13708115
+        }
+      ]
+    }
+  }
+]

@@ -1,0 +1,33 @@
+{
+  "trigger": {
+    "x": 644,
+    "y": 370.8125,
+    "width": 117,
+    "height": 28.09375,
+    "top": 370.8125,
+    "right": 761,
+    "bottom": 398.90625,
+    "left": 644
+  },
+  "label": {
+    "x": 644,
+    "y": 373.8125,
+    "width": 78,
+    "height": 22.09375,
+    "top": 373.8125,
+    "right": 722,
+    "bottom": 395.90625,
+    "left": 644
+  },
+  "arrow": {
+    "x": 691.301025390625,
+    "y": 362.02508544921875,
+    "width": 23.39794921875,
+    "height": 6.82440185546875,
+    "top": 362.02508544921875,
+    "right": 714.698974609375,
+    "bottom": 368.8494873046875,
+    "left": 691.301025390625
+  },
+  "html": "<div class=\"agent-capability-tooltip semi-tooltip-wrapper semi-tooltip-wrapper-show semi-tooltip-with-arrow semi-tooltip-animation-show\" role=\"tooltip\" x-placement=\"top\" id=\"fbsre05\" style=\"transform-origin: 50% 100%; animation-fill-mode: forwards;\"><div class=\"semi-tooltip-content\">从指定商机准备报价草稿。未指定商机时会先询问你；确认后才创建，不会自动发送或提交审批。</div><svg aria-hidden=\"true\" class=\"semi-tooltip-icon-arrow\" width=\"24\" height=\"7\" viewBox=\"0 0 24 7\" fill=\"currentColor\" xmlns=\"http://www.w3.org/2000/svg\" style=\"fill: currentcolor;\"><path d=\"M24 0V1C20 1 18.5 2 16.5 4C14.5 6 14 7 12 7C10 7 9.5 6 7.5 4C5.5 2 4 1 0 1V0H24Z\"></path></svg></div>"
+}

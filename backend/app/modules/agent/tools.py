@@ -665,18 +665,23 @@ async def get_customer_overview(ctx: ToolContext, customer_id: int) -> dict:
 
 @tool(
     "list_opportunities",
-    "列出商机，可按状态过滤（open 进行中 / win 已成交 / loss 已失单）。",
+    "分页查询商机，可按状态和名称关键词筛选。total是当前权限和筛选条件下的准确总数，count仅本页条数；默认第1页，每页5条，继续查询须递增page，不能将本页当全部。",
     {
         "type": "object",
         "properties": {
             "status": {"type": "string", "enum": ["open", "win", "loss"]},
             "keyword": {"type": "string"},
+            "page": {"type": "integer", "minimum": 1, "description": "页码，从1开始；翻页时保留原状态与关键词"},
         },
     },
     "L1",
     permissions=('opportunity:view',),
 )
-async def list_opportunities(ctx: ToolContext, status: str = "open", keyword: str = "") -> dict:
+async def list_opportunities(ctx: ToolContext, status: str = "open", keyword: str = "", page: int = 1) -> dict:
+    _query_page(page)
+    if status not in ("open", "win", "loss"):
+        raise AppError(ErrorCode.PARAM_ERROR, "商机状态不正确", 422)
+    page_size = 5
     stmt = (
         select(Opportunity, OpportunityStage.name, Customer.name)
         .join(OpportunityStage, OpportunityStage.id == Opportunity.stage_id)
@@ -685,10 +690,21 @@ async def list_opportunities(ctx: ToolContext, status: str = "open", keyword: st
     )
     if keyword:
         stmt = stmt.where(Opportunity.title.ilike(f"%{keyword}%"))
-    stmt = await _scope(stmt.order_by(Opportunity.id.desc()).limit(15), ctx, Opportunity.owner_id)
-    rows = (await ctx.session.execute(stmt)).all()
+    stmt = await _scope(stmt, ctx, Opportunity.owner_id)
+    total = int(await ctx.session.scalar(select(func.count()).select_from(stmt.subquery())) or 0)
+    rows = (await ctx.session.execute(stmt.order_by(Opportunity.id.desc()).offset((page - 1) * page_size).limit(page_size))).all()
+    has_more = page * page_size < total
+    status_label = {"open": "进行中", "win": "已成交", "loss": "已失单"}[status]
+    scope_notes = [f"当前权限和筛选条件下，{status_label}商机共 {total} 个，第{page}页展示 {len(rows)} 个；本页条数不是总数。"]
+    if has_more:
+        scope_notes.append(f"还有后续商机，可继续查第{page + 1}页。")
     return {
+        "total": total,
         "count": len(rows),
+        "page": page,
+        "page_size": page_size,
+        "has_more": has_more,
+        "scope_notes": scope_notes,
         "opportunities": [
             {
                 "id": opp.id,
@@ -1522,13 +1538,16 @@ async def search_leads(ctx: ToolContext, keyword: str = "", status: str = "") ->
         )
     if status:
         stmt = stmt.where(Lead.status == status)
-    # 线索池里未分配的线索人人可见，已分配的按数据范围过滤（与业务模块一致）
-    stmt = await _scope(
-        stmt.order_by(Lead.id.desc()).limit(15),
-        ctx,
-        Lead.owner_id,
-        allow_unowned=True,
+    # 只看自己参与的线索；没有跟进人的线索仅主管可见（与线索中心一致）
+    from app.modules.lead.followers import lead_scope_clause
+
+    clause = lead_scope_clause(
+        await scoped_owner_ids(ctx.session, ctx.user),
+        include_unassigned=ctx.user.has("lead:assign"),
     )
+    if clause is not None:
+        stmt = stmt.where(clause)
+    stmt = stmt.order_by(Lead.id.desc()).limit(15)
 
     from app.modules.lead.service import STATUS_LABEL
 
@@ -1601,9 +1620,6 @@ async def get_product(ctx: ToolContext, product_id: int) -> dict:
     return {
         "id": product.id,
         "name": product.name,
-        "product_line": product.product_line,
-        "category": product.category,
-        "brand": product.brand,
         "description": product.description,
         "skus": [
             {

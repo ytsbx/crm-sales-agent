@@ -1,0 +1,35 @@
+{
+  "deployed_by_this_chat": false,
+  "production_writes": false,
+  "tests": [
+    {
+      "name": "pytest",
+      "errors": "0",
+      "failures": "0",
+      "skipped": "0",
+      "tests": "263",
+      "time": "4.110",
+      "timestamp": "2026-12-05T14:13:56.332205+08:00",
+      "hostname": "ytsbx.lan"
+    }
+  ],
+  "postgresql": "isolated migration up/down tested for bundle revision; targeted skus/sku_bundle_components metadata comparison has zero differences; transactional import/replay/query passed and test changes rolled back",
+  "global_migration_check": "Earlier full check flagged only parallel customer/lead index model differences; shared migration chain continues changing in other chat; no full-current production readiness claim",
+  "browser": "mock API with actual ProductDetailPage: variants/bundle tabs rendered; bundle components 10 and0.125 shown; unavailable component has no link; maintenance form opened; source name/code disabled, physical fields shown, cost absent. No production edit performed. Latest more-menu layout built; menu subactions not all clicked.",
+  "source_hashes": {
+    "backend/app/modules/product/bundles.py": "b1bdb228ec4f818b607c1b0df473b9630596d48898a0ad1f07a4f03ffc479e5d",
+    "backend/app/modules/product/jst_sync.py": "f21b5ca59cdb58098bdbcb173c06b0cdfa21986eee1a89999222af16c06dadff",
+    "backend/app/modules/product/jst_catalog_read.py": "867e7e13044011b6666d88a5bfbc940922bf6888f43ae6b8dcdad52da1e82dc6",
+    "backend/app/modules/product/model.py": "f265cafbd28f1cace7adb73f23d842d9b2dad548c57a614bb364ad9448a9e12a",
+    "backend/app/modules/product/router.py": "7eaf8497559162ad57dcb5072829977d987ae8204ae6a978e4520a95592d2f78",
+    "frontend/src/modules/product/ProductDetailPage.tsx": "167f20859e52079113e2b7c450aa8ba1e7106ed514a2ba5cb927f48214fa917f",
+    "frontend/src/modules/product/ProductBundlesPanel.tsx": "7cbdb0584bc5a2453b77ce852d399a86f04f6651215f78410a2e01222f35d8b2",
+    "backend/alembic/versions/f86bc17d9a20_product_bundle_components.py": "4a6b9bb344b79e6451a2c227e7a75620dee10f0fd4f36f6342c018bd31924e26",
+    "backend/tests/test_product_bundles.py": "3ce683053573e61fb842964e3ff5f3dd63ee2663e49199b609e3c37db761c859"
+  },
+  "limitations": [
+    "JST bundle interface has no autoid; identity follows source bundle code; a source rename cannot be inferred automatically and requires reconciliation",
+    "No additional money in quote totals; existing logistics formula retained; unit_package_volume still informational",
+    "Initial historical bundle synchronization and current production deployment are not verified/completed by this chat"
+  ]
+}

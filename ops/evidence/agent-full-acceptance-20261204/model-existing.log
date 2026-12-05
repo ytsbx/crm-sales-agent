@@ -1,0 +1,21 @@
+{"question": "报价提交审批为什么必须先确认成本？", "passed": true, "elapsed_ms": 2297}
+{"question": "提交审批需要哪些资料，为什么这么麻烦", "passed": true, "elapsed_ms": 1728}
+{"question": "比较报价 COST-Q 的最近两个版本", "passed": true, "elapsed_ms": 781}
+{"question": "报价 COST-Q 为什么不能转订单？", "passed": true, "elapsed_ms": 2}
+{"question": "转订单的时候提示运费未确认，这是为什么", "passed": true, "elapsed_ms": 2}
+RECALC item=2 sku=1 prev_floor=11.7647
+{"question": "再比较一次", "passed": true, "elapsed_ms": 1002}
+{"question": "比较报价 COST-Q 的V1和V2", "passed": true, "elapsed_ms": 543}
+{"question": "我提交的待审批有哪些？", "passed": true, "elapsed_ms": 728}
+{"question": "有哪些要我批的审批？", "passed": true, "elapsed_ms": 1468}
+{"question": "有哪些审批？", "passed": false, "elapsed_ms": 582}
+{"question": "报价 COST-Q 已经发送了，再点标记已发送会怎样？", "passed": true, "elapsed_ms": 716}
+{"question": "我的订单进度", "passed": true, "elapsed_ms": 497}
+{"question": "2026-12客户评价按业务员汇总", "passed": true, "elapsed_ms": 483}
+{"question": "查询我的订单和2026-12低分客户评价，分别说明查询范围", "passed": true, "elapsed_ms": 2690}
+{"question": "我名下有哪些客户？", "passed": true, "elapsed_ms": 2098}
+{"question": "把我负责的客户列出来", "passed": true, "elapsed_ms": 2541}
+{"question": "我总共跟进多少家客户？", "passed": true, "elapsed_ms": 1473}
+{"question": "我哪些客户已经太久没跟进了？", "passed": true, "elapsed_ms": 1468}
+{"question": "我的待跟进客户有哪些", "passed": true, "elapsed_ms": 10}
+{"question": "要跟进的客户有哪些？", "passed": false, "elapsed_ms": 1541}

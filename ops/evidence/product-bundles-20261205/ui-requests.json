@@ -1,0 +1,22 @@
+[
+  {
+    "path": "/api/v1/products/1",
+    "method": "GET"
+  },
+  {
+    "path": "/api/v1/products/1/skus",
+    "method": "GET"
+  },
+  {
+    "path": "/api/v1/products/1/bundles?page=1&page_size=20",
+    "method": "GET"
+  },
+  {
+    "path": "/api/v1/business/product/1/files",
+    "method": "GET"
+  },
+  {
+    "path": "/api/v1/business/sku/files/batch?business_ids=2",
+    "method": "GET"
+  }
+]

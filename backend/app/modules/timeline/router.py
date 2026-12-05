@@ -73,10 +73,9 @@ async def lead_timeline(
     lead = await session.get(Lead, lead_id)
     if lead is None or lead.deleted_at is not None:
         raise AppError(ErrorCode.NOT_FOUND, "线索不存在", 404)
-    # 线索池里的无主线索同理：线索对所有有查看权限的人可见
-    await ensure_in_scope(
-        session, user, owner_id=lead.owner_id, label="线索", allow_unowned=True
-    )
+    from app.modules.lead import service as lead_service
+
+    await lead_service.assert_lead_visible(session, user, lead)
     return ok(await build_timeline(session, "lead", lead_id, user=user))
 
 

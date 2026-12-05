@@ -1,0 +1,34 @@
+F                                                                        [100%]
+=================================== FAILURES ===================================
+__________________________________ test_guard __________________________________
+
+    def test_guard():
+>       assert 100 == 101
+E       assert 100 == 101
+
+tests/test_guard.py:2: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_guard.py::test_guard - assert 100 == 101
+1 failed in 0.01s
+wrong_answer: BLOCKED_AS_EXPECTED
+F                                                                        [100%]
+=================================== FAILURES ===================================
+__________________________________ test_guard __________________________________
+
+    def test_guard():
+>       socket.socket().connect(("127.0.0.1", 1))
+
+tests/test_guard.py:3: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+args = (<socket.socket fd=11, family=2, type=1, proto=0, laddr=('0.0.0.0', 0)>, ('127.0.0.1', 1))
+kwargs = {}
+
+>   ???
+E   RuntimeError: Release regressions forbid network connections
+
+<string>:3: RuntimeError
+=========================== short test summary info ============================
+FAILED tests/test_guard.py::test_guard - RuntimeError: Release regressions fo...
+1 failed in 0.01s
+accidental_network: BLOCKED_AS_EXPECTED

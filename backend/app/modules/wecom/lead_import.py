@@ -127,9 +127,8 @@ def _plan(snapshot):
             held.append((row.id, HOLD_UNMAPPED if has_unmapped else HOLD_NO_FOLLOWER))
             continue
         candidates.sort(key=lambda item: (item[0], item[1]))
-        owner_id = candidates[0][2]
         owner_rel = next(rel for rel in relations if rel.id == candidates[0][1])
-        # 加过这个好友的同事全部记成共同跟进人（含负责人自己）。
+        # 加过这个好友的同事全部记成共同跟进人（不再指定负责人）。
         # 一个好友被三个人加很常见：只记添加人，另外两人在线索中心就看不到，
         # 与「企业微信加了的都要能看见」的口径不符。
         follower_ids: list[int] = []
@@ -152,7 +151,6 @@ def _plan(snapshot):
             'name': name,
             'company': company,
             'mobile': mobile,
-            'owner_id': owner_id,
             'follower_ids': follower_ids,
             'source_detail': f'企微添加 · {add_way}' if add_way else '企微添加',
             'other_followers': len(candidates) - 1,
@@ -212,8 +210,8 @@ async def execute_lead_import(session: AsyncSession, *, digest: str, operator_id
             mobile=item['mobile'] or None,
             source='企业微信',
             source_detail=item['source_detail'][:255],
-            status='assigned',
-            owner_id=item['owner_id'],
+            status='following',
+            owner_id=None,
             created_by=operator_id,
             external_userid=row.external_userid,
             wecom_contact_id=row.id,

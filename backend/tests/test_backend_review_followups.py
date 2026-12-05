@@ -168,6 +168,9 @@ async def test_lead_csv_round_trip_keeps_phone_and_checks_duplicate(monkeypatch)
     _register_sqlite_bigint_as_integer()
     engine = create_engine("sqlite://")
     Lead.__table__.create(engine)
+    from app.modules.lead.model import LeadFollower
+
+    LeadFollower.__table__.create(engine)
     monkeypatch.setattr("app.modules.lead.io_router.finalize", AsyncMock())
     raw_csv = csv_bytes(
         [["电话号码", "+86 123-4567", "=备注"], ["重复号码", "+86 123-4567", ""]],

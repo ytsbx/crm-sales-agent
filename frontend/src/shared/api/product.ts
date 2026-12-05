@@ -5,28 +5,32 @@ import type { PageResult, Product, Sku } from '../types'
 export interface ProductQuery {
   keyword?: string
   status?: string
-  category?: string
   page?: number
   page_size?: number
 }
 
 export interface ProductPayload {
   name: string
-  product_line?: string | null
-  category?: string | null
-  brand?: string | null
   description?: string | null
   knowledge?: string | null
 }
 
 export interface SkuPayload {
+  bulk_length?: number | string | null
+  bulk_width?: number | string | null
+  bulk_height?: number | string | null
+  bulk_gross_weight?: number | string | null
+  express_length?: number | string | null
+  express_width?: number | string | null
+  express_height?: number | string | null
+  express_gross_weight?: number | string | null
+
   outer_carton_code?: string | null
   unit_package_volume?: number | string | null
   carton_length?: number | string | null
   carton_width?: number | string | null
   carton_height?: number | string | null
   carton_weight?: number | string | null
-  carton_extra_labor_cost?: number | string | null
   sku_code?: string | null
   name?: string | null
   specification?: string | null

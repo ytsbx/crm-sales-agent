@@ -1,0 +1,14 @@
+{
+  "frontend": {
+    "unknown_frontend_update_rejected": false,
+    "before": "<html>NEWER FRONTEND HOTFIX</html>",
+    "after": "<script src=\"/assets/new-hash.js\"></script>",
+    "existing_frontend_index_overwritten": true,
+    "production_accessed": false
+  },
+  "backend": {
+    "unknown_backend_update_rejected": true,
+    "reason": "Live backend differs from baseline; refusing unknown overwrite",
+    "service_stop_called": false
+  }
+}

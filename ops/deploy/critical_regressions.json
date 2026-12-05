@@ -107,20 +107,39 @@
     ]
   },
   {
-    "id": "jst_catalog",
-    "rule": "只同步来源三字段，人工包装成本不覆盖，重复/中断重放及权限保护",
+    "id": "survey_ownership",
+    "rule": "客户评价汇总、总数、分页、筛选与答卷均限制本人；修改他人编号拒绝，管理员保留全部范围",
     "tests": [
-      "tests/test_jst_product_sync.py"
+      "tests/test_customer_satisfaction.py"
+    ]
+  },
+  {
+    "id": "jst_catalog",
+    "rule": "聚水潭普通规格及真实套装只同步授权资料与组成数量，保留人工维护物理量、图片、金额；金额只在价格中心维护；分页断点、权限、回放及失败回滚有效",
+    "tests": [
+      "tests/test_jst_product_sync.py",
+      "tests/test_product_bundles.py",
+      "tests/test_packing_cost_ownership.py"
     ]
   },
   {
     "id": "wecom_lead_flow",
-    "rule": "企微好友只生成线索并归属添加人；加过好友的同事都能看到同一条线索，任一人转化后其余跟进人同步为客户跟进人",
+    "rule": "企微好友只生成线索，加过好友的同事都是跟进人；任一人转化后其余跟进人同步为客户跟进人",
     "tests": [
       "tests/test_wecom_lead_import.py",
       "tests/test_lead_followers.py",
       "tests/test_wecom_demote_plan.py",
-      "tests/test_wecom_customer_import_retired.py"
+      "tests/test_wecom_customer_import_retired.py",
+      "tests/test_lead_conversion_customer.py",
+      "tests/test_lead_follower_offboarding.py"
+    ]
+  },
+  {
+    "id": "packaging_inventory",
+    "rule": "显式包装与分渠道计泡、独立分仓库存、缺记录与0区分、图片异常不能阻断批次",
+    "tests": [
+      "tests/test_product_inventory.py",
+      "tests/test_shipping_packaging.py"
     ]
   }
 ]

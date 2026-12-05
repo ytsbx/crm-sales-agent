@@ -1,6 +1,7 @@
 """物流试算入参（PRD §14、03-API §19）。"""
 
 from decimal import Decimal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
@@ -12,6 +13,7 @@ class LogisticsCalculateRequest(BaseModel):
 
     sku_id: int
     quantity: Decimal = Decimal(1)
+    packaging_mode: Literal["bulk", "express", "carton"] | None = None
     origin: str | None = None
     """起运地。"""
     destination: str | None = None
@@ -43,6 +45,7 @@ class LogisticsCompareRequest(BaseModel):
 
     sku_id: int
     quantity: Decimal = Decimal(1)
+    packaging_mode: Literal["bulk", "express", "carton"] | None = None
     origin: str | None = None
     destination: str | None = None
     shipping_method: str | None = None

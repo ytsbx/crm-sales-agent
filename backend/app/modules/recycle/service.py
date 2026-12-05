@@ -289,9 +289,6 @@ def serialize_recycle_product(
     return {
         "id": product.id,
         "name": product.name,
-        "product_line": product.product_line,
-        "category": product.category,
-        "brand": product.brand,
         "status": product.status,
         # 恢复这个产品时，会连带把它下面这些 SKU 一起捡回来 —— 先让人知道有几条
         "deleted_sku_count": deleted_sku_count,
@@ -349,7 +346,7 @@ async def list_deleted_products(
         .where(Product.deleted_at.is_not(None))
         .order_by(Product.deleted_at.desc(), Product.id.desc())
     )
-    stmt = _search(stmt, keyword, Product.name, Product.product_line, Product.category, Product.brand)
+    stmt = _search(stmt, keyword, Product.name)
     rows, total = await paginate(session, stmt, page, page_size)
 
     counts: dict[int, int] = {}

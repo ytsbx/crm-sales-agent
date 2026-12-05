@@ -1,0 +1,328 @@
+........................................................................ [  2%]
+........................................................................ [  5%]
+........................................................................ [  7%]
+........................................................................ [ 10%]
+........................................................................ [ 13%]
+........................................................................ [ 15%]
+........................................................................ [ 18%]
+........................................................................ [ 21%]
+..........................................F............................. [ 23%]
+........................................................................ [ 26%]
+........................................................................ [ 29%]
+........................................................................ [ 31%]
+........................................................................ [ 34%]
+........................................................................ [ 37%]
+........................................................................ [ 39%]
+........................................................................ [ 42%]
+...............................................F........................ [ 45%]
+........................................................................ [ 47%]
+........................................................................ [ 50%]
+........................................................................ [ 53%]
+........................................................................ [ 55%]
+........................................................................ [ 58%]
+........................................................................ [ 61%]
+........................................................................ [ 63%]
+........................................................................ [ 66%]
+........................................................................ [ 69%]
+........................................................................ [ 71%]
+........................................................................ [ 74%]
+........................................................................ [ 77%]
+........................................................................ [ 79%]
+........................................................................ [ 82%]
+........................................................................ [ 85%]
+........................................................................ [ 87%]
+........................................................................ [ 90%]
+........................................................................ [ 93%]
+........................................................................ [ 95%]
+........................................................................ [ 98%]
+.........................................                                [100%]
+=================================== FAILURES ===================================
+_ test_create_contact_retry_keeps_current_primary_and_respects_current_access __
+
+self = <sqlalchemy.engine.base.Connection object at 0x1144727b0>
+dialect = <sqlalchemy.dialects.sqlite.pysqlite.SQLiteDialect_pysqlite object at 0x114473ec0>
+context = <sqlalchemy.dialects.sqlite.base.SQLiteExecutionContext object at 0x10f94be60>
+statement = <sqlalchemy.dialects.sqlite.base.SQLiteCompiler object at 0x1130dc1d0>
+parameters = [(1,)]
+
+    def _exec_single_context(
+        self,
+        dialect: Dialect,
+        context: ExecutionContext,
+        statement: Union[str, Compiled],
+        parameters: Optional[_AnyMultiExecuteParams],
+    ) -> CursorResult[Any]:
+        """continue the _execute_context() method for a single DBAPI
+        cursor.execute() or cursor.executemany() call.
+    
+        """
+        if dialect.bind_typing is BindTyping.SETINPUTSIZES:
+            generic_setinputsizes = context._prepare_set_input_sizes()
+    
+            if generic_setinputsizes:
+                try:
+                    dialect.do_set_input_sizes(
+                        context.cursor, generic_setinputsizes, context
+                    )
+                except BaseException as e:
+                    self._handle_dbapi_exception(
+                        e, str(statement), parameters, None, context
+                    )
+    
+        cursor, str_statement, parameters = (
+            context.cursor,
+            context.statement,
+            context.parameters,
+        )
+    
+        effective_parameters: Optional[_AnyExecuteParams]
+    
+        if not context.executemany:
+            effective_parameters = parameters[0]
+        else:
+            effective_parameters = parameters
+    
+        if self._has_events or self.engine._has_events:
+            for fn in self.dispatch.before_cursor_execute:
+                str_statement, effective_parameters = fn(
+                    self,
+                    cursor,
+                    str_statement,
+                    effective_parameters,
+                    context,
+                    context.executemany,
+                )
+    
+        if self._echo:
+            self._log_info(str_statement)
+    
+            stats = context._get_cache_stats()
+    
+            if not self.engine.hide_parameters:
+                self._log_info(
+                    "[%s] %r",
+                    stats,
+                    sql_util._repr_params(
+                        effective_parameters,
+                        batches=10,
+                        ismulti=context.executemany,
+                    ),
+                )
+            else:
+                self._log_info(
+                    "[%s] [SQL parameters hidden due to hide_parameters=True]",
+                    stats,
+                )
+    
+        evt_handled: bool = False
+        try:
+            if context.execute_style is ExecuteStyle.EXECUTEMANY:
+                effective_parameters = cast(
+                    "_CoreMultiExecuteParams", effective_parameters
+                )
+                if self.dialect._has_events:
+                    for fn in self.dialect.dispatch.do_executemany:
+                        if fn(
+                            cursor,
+                            str_statement,
+                            effective_parameters,
+                            context,
+                        ):
+                            evt_handled = True
+                            break
+                if not evt_handled:
+                    self.dialect.do_executemany(
+                        cursor,
+                        str_statement,
+                        effective_parameters,
+                        context,
+                    )
+            elif not effective_parameters and context.no_parameters:
+                if self.dialect._has_events:
+                    for fn in self.dialect.dispatch.do_execute_no_params:
+                        if fn(cursor, str_statement, context):
+                            evt_handled = True
+                            break
+                if not evt_handled:
+                    self.dialect.do_execute_no_params(
+                        cursor, str_statement, context
+                    )
+            else:
+                effective_parameters = cast(
+                    "_CoreSingleExecuteParams", effective_parameters
+                )
+                if self.dialect._has_events:
+                    for fn in self.dialect.dispatch.do_execute:
+                        if fn(
+                            cursor,
+                            str_statement,
+                            effective_parameters,
+                            context,
+                        ):
+                            evt_handled = True
+                            break
+                if not evt_handled:
+>                   self.dialect.do_execute(
+                        cursor, str_statement, effective_parameters, context
+                    )
+
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1969: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <sqlalchemy.dialects.sqlite.pysqlite.SQLiteDialect_pysqlite object at 0x114473ec0>
+cursor = <sqlite3.Cursor object at 0x116c59fc0>
+statement = 'SELECT wecom_external_contacts.id, wecom_external_contacts.crm_contact_id \nFROM wecom_external_contacts \nWHERE wecom_external_contacts.crm_contact_id IN (?)'
+parameters = (1,)
+context = <sqlalchemy.dialects.sqlite.base.SQLiteExecutionContext object at 0x10f94be60>
+
+    def do_execute(self, cursor, statement, parameters, context=None):
+>       cursor.execute(statement, parameters)
+E       sqlite3.OperationalError: no such table: wecom_external_contacts
+
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py:952: OperationalError
+
+The above exception was the direct cause of the following exception:
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x1147aaf90>
+
+    def test_create_contact_retry_keeps_current_primary_and_respects_current_access(monkeypatch):
+        from unittest.mock import AsyncMock
+    
+        from app.core.idempotency import RequestKey
+        from app.modules.customer import router
+        from app.modules.customer.schema import ContactForCustomerCreate
+        from conftest import make_user
+    
+        engine = make_engine()
+        audit = AsyncMock()
+        monkeypatch.setattr(router, 'write_audit', audit)
+        monkeypatch.setattr(router, 'client_ip', lambda _: None)
+        try:
+            with engine.begin() as connection:
+                connection.execute(text('DROP INDEX uq_contacts_primary_per_customer'))
+                connection.execute(text('CREATE UNIQUE INDEX uq_contacts_primary_per_customer ON contacts(customer_id) WHERE is_primary=1 AND deleted_at IS NULL'))
+            with Session(engine) as raw:
+                raw.add(Customer(id=1, name='隔离客户', pool_status='public'))
+                raw.commit()
+    
+            admin = make_user(101, roles=('admin',), data_scope='all')
+            salesperson = make_user(101, permissions=('customer:update',))
+            payload = ContactForCustomerCreate(name='最初联系人', phone='13812348000', is_primary=True, request_key='contact-1')
+    
+            def create(data, user):
+                with Session(engine) as raw:
+                    return asyncio.run(router.create_contact(1, data, None, user, SyncSessionAsAsync(raw)))['data']
+    
+>           first = create(payload, admin)
+                    ^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_contact_primary_stale.py:103: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_contact_primary_stale.py:101: in create
+    return asyncio.run(router.create_contact(1, data, None, user, SyncSessionAsAsync(raw)))['data']
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/asyncio/runners.py:195: in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/asyncio/runners.py:118: in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/asyncio/base_events.py:691: in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+app/modules/customer/router.py:1073: in create_contact
+    return ok(await svc.serialize_contact_masked(session, user, contact), "联系人已创建")
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+app/modules/customer/service.py:839: in serialize_contact_masked
+    return (await serialize_contacts_masked(session, user, [contact]))[0]
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+app/modules/customer/service.py:698: in serialize_contacts_masked
+    remarks = await visible_wecom_remarks(session, user, contacts)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+app/modules/customer/service.py:758: in visible_wecom_remarks
+    await session.execute(
+tests/conftest.py:74: in execute
+    return self._session.execute(stmt, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py:2373: in execute
+    return self._execute_internal(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py:2271: in _execute_internal
+    result: Result[Any] = compile_state_cls.orm_execute_statement(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/context.py:306: in orm_execute_statement
+    result = conn.execute(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1421: in execute
+    return meth(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/sql/elements.py:526: in _execute_on_connection
+    return connection._execute_clauseelement(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1643: in _execute_clauseelement
+    ret = self._execute_context(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1848: in _execute_context
+    return self._exec_single_context(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1988: in _exec_single_context
+    self._handle_dbapi_exception(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:2365: in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1969: in _exec_single_context
+    self.dialect.do_execute(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <sqlalchemy.dialects.sqlite.pysqlite.SQLiteDialect_pysqlite object at 0x114473ec0>
+cursor = <sqlite3.Cursor object at 0x116c59fc0>
+statement = 'SELECT wecom_external_contacts.id, wecom_external_contacts.crm_contact_id \nFROM wecom_external_contacts \nWHERE wecom_external_contacts.crm_contact_id IN (?)'
+parameters = (1,)
+context = <sqlalchemy.dialects.sqlite.base.SQLiteExecutionContext object at 0x10f94be60>
+
+    def do_execute(self, cursor, statement, parameters, context=None):
+>       cursor.execute(statement, parameters)
+E       sqlalchemy.exc.OperationalError: (sqlite3.OperationalError) no such table: wecom_external_contacts
+E       [SQL: SELECT wecom_external_contacts.id, wecom_external_contacts.crm_contact_id 
+E       FROM wecom_external_contacts 
+E       WHERE wecom_external_contacts.crm_contact_id IN (?)]
+E       [parameters: (1,)]
+E       (Background on this error at: https://sqlalche.me/e/20/e3q8)
+
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py:952: OperationalError
+_________ test_non_native_oa_inquiry_does_not_fall_back_to_crm_roster __________
+
+setup = (namespace(id=7, title='需要定制', description='尺寸与材质', quantity=10, target_price=20, inquiry_no='INQ-TEST', version=1, cu...ser_dept_ids=<AsyncMock id='4688108512'>, get_process_schema=<AsyncMock id='4688105248'>), <AsyncMock id='4688100624'>)
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x1176e5250>
+
+    @pytest.mark.anyio
+    async def test_non_native_oa_inquiry_does_not_fall_back_to_crm_roster(setup, monkeypatch):
+        inquiry, cfg, session, user, client, create = setup
+        monkeypatch.setattr(routes.app_settings, "oa_inquiry_template_id", "old-template")
+        monkeypatch.setattr(routes.oa_client, "configured", lambda: True)
+        read = AsyncMock()
+        monkeypatch.setattr(routes.oa_client, "list_templates", read)
+        options = (await routes.inquiry_submission_options(7, user=user, session=session))["data"]
+        assert options["quote_owners"] == []
+        assert not options["enabled"]
+>       with pytest.raises(AppError, match="天初已发布"):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AssertionError: Regex pattern did not match.
+E         Expected regex: '天初已发布'
+E         Actual message: '请先连接天初 OA 已发布的产品询价模板，可先保存草稿'
+
+tests/test_inquiry_oa_submission.py:131: AssertionError
+=============================== warnings summary ===============================
+tests/test_custom_inquiry_metadata.py::test_inquiry_table_can_be_created_with_one_status_index
+  /private/tmp/crm-production-audit-20261204/local/backend/tests/test_custom_inquiry_metadata.py:11: SAWarning: Skipped unsupported reflection of expression-based index uq_custom_inquiries_chain_version
+    indexes = inspect(engine).get_indexes('custom_inquiries')
+
+tests/test_oa_live_sync.py::test_self_oa_query_failure_returns_safe_business_error_without_committing[unknown]
+  /Users/zhaorongkai/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/mock.py:2217: RuntimeWarning: coroutine 'AsyncMockMixin._execute_mock_call' was never awaited
+    def __init__(self, name, parent):
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+
+tests/test_oa_sample_inquiry_flow.py::test_shipped_oa_sample_revision_requires_its_own_approval
+  /Users/zhaorongkai/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/weakref.py:415: RuntimeWarning: coroutine 'AsyncMockMixin._execute_mock_call' was never awaited
+    return self.data[ref(key)]
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_contact_primary_stale.py::test_create_contact_retry_keeps_current_primary_and_respects_current_access
+FAILED tests/test_inquiry_oa_submission.py::test_non_native_oa_inquiry_does_not_fall_back_to_crm_roster
+2 failed, 2703 passed, 3 warnings in 33.25s

@@ -1,0 +1,789 @@
+........................................................................ [  2%]
+................................................................FF...... [  5%]
+........................F............................................... [  8%]
+........................................................................ [ 10%]
+...........................................F............................ [ 13%]
+........................................................................ [ 16%]
+........................................................................ [ 18%]
+...................................................................F.... [ 21%]
+........................................................................ [ 24%]
+........................................................................ [ 27%]
+........................................................................ [ 29%]
+........................................................................ [ 32%]
+........................................................................ [ 35%]
+........................................................................ [ 37%]
+........................................................................ [ 40%]
+........................................................................ [ 43%]
+F....................................................................... [ 46%]
+........................................................................ [ 48%]
+........................................................................ [ 51%]
+........................................................................ [ 54%]
+........................................................................ [ 56%]
+........................................................................ [ 59%]
+........................................................................ [ 62%]
+........................................................................ [ 65%]
+........................................................................ [ 67%]
+........................................................................ [ 70%]
+........................................................................ [ 73%]
+........................................................................ [ 75%]
+........................................................................ [ 78%]
+........................................................................ [ 81%]
+........................................................................ [ 83%]
+........................................................................ [ 86%]
+........................................................................ [ 89%]
+........................................................................ [ 92%]
+........................................................................ [ 94%]
+........................................................................ [ 97%]
+..................................................................       [100%]
+=================================== FAILURES ===================================
+____________ test_write_confirm_replay[create_quote_draft-payload3] ____________
+
+self = <sqlalchemy.engine.base.Connection object at 0x1150fb5c0>
+dialect = <sqlalchemy.dialects.sqlite.pysqlite.SQLiteDialect_pysqlite object at 0x1155fc710>
+constructor = <bound method DefaultExecutionContext._init_compiled of <class 'sqlalchemy.dialects.sqlite.base.SQLiteExecutionContext'>>
+statement = <sqlalchemy.dialects.sqlite.base.SQLiteCompiler object at 0x114fe7920>
+parameters = [{'confirmed_at': datetime.datetime(2026, 12, 4, 9, 44, 37, 247307, tzinfo=datetime.timezone.utc), 'confirmed_by': 1, ...lt': {'quote_id': 2, 'quote_no': 'Q202612040001', 'version_id': 2, 'currency': 'CNY', ...}, 'status': 'executed', ...}]
+execution_options = immutabledict({'compiled_cache': <sqlalchemy.util._collections.LRUCache object at 0x11318fe70>})
+args = (<sqlalchemy.dialects.sqlite.base.SQLiteCompiler object at 0x114fe7920>, [{'confirmed_at': datetime.datetime(2026, 12,.....}], <sqlalchemy.sql.dml.Update object at 0x1108a4770>, [BindParameter('agent_actions_id', None, type_=BigInteger())])
+kw = {'cache_hit': <CacheStats.CACHE_MISS: 1>}
+
+    def _execute_context(
+        self,
+        dialect: Dialect,
+        constructor: Callable[..., ExecutionContext],
+        statement: Union[str, Compiled],
+        parameters: Optional[_AnyMultiExecuteParams],
+        execution_options: _ExecuteOptions,
+        *args: Any,
+        **kw: Any,
+    ) -> CursorResult[Any]:
+        """Create an :class:`.ExecutionContext` and execute, returning
+        a :class:`_engine.CursorResult`."""
+    
+        if execution_options:
+            yp = execution_options.get("yield_per", None)
+            if yp:
+                execution_options = execution_options.union(
+                    {"stream_results": True, "max_row_buffer": yp}
+                )
+        try:
+            conn = self._dbapi_connection
+            if conn is None:
+                conn = self._revalidate_connection()
+    
+>           context = constructor(
+                dialect, self, conn, execution_options, *args, **kw
+            )
+
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1817: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py:1496: in _init_compiled
+    flattened_processors[key](compiled_params[key])
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/sql/sqltypes.py:2806: in process
+    return json_serializer(value)
+           ^^^^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/json/__init__.py:231: in dumps
+    return _default_encoder.encode(obj)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/json/encoder.py:200: in encode
+    chunks = self.iterencode(o, _one_shot=True)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/json/encoder.py:258: in iterencode
+    return _iterencode(o, 0)
+           ^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.encoder.JSONEncoder object at 0x10b0cab40>, o = Decimal('0.00')
+
+    def default(self, o):
+        """Implement this method in a subclass such that it returns
+        a serializable object for ``o``, or calls the base implementation
+        (to raise a ``TypeError``).
+    
+        For example, to support arbitrary iterators, you could
+        implement default like this::
+    
+            def default(self, o):
+                try:
+                    iterable = iter(o)
+                except TypeError:
+                    pass
+                else:
+                    return list(iterable)
+                # Let the base class default method raise the TypeError
+                return super().default(o)
+    
+        """
+>       raise TypeError(f'Object of type {o.__class__.__name__} '
+                        f'is not JSON serializable')
+E       TypeError: Object of type Decimal is not JSON serializable
+
+/Users/zhaorongkai/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/json/encoder.py:180: TypeError
+
+The above exception was the direct cause of the following exception:
+
+full_data = (<sqlalchemy.orm.session.Session object at 0x1155743b0>, <test_agent_full_acceptance.AcceptanceSession object at 0x115...), <app.modules.quote.model.Quote object at 0x115717c50>, <app.modules.quote.model.QuoteVersion object at 0x115714e00>)
+name = 'create_quote_draft', payload = {'opportunity_id': 1}
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize('name,payload',WRITES)
+    async def test_write_confirm_replay(full_data,name,payload):
+     raw,session,ctx,q,v=full_data
+     await build(raw,session,v,cost='complete');raw.commit()
+     if name=='create_quote_draft':raw.add(OpportunityItem(opportunity_id=1,sku_id=1,quantity=D(2)));raw.commit()
+     action=AgentAction(session_id=1,action_type=name,tool_name=name,risk_level=tools.TOOLS[name].risk,title='验收动作',status='awaiting_confirmation',proposed_payload=payload);raw.add(action);raw.commit()
+     before=(raw.query(Task).count(),raw.query(FollowUp).count())
+>    result=await runtime.execute_action(session,action=action,user=ctx.user)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+../../local/backend/tests/test_agent_full_acceptance.py:57: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+app/modules/agent/runtime.py:1067: in execute_action
+    await session.commit()
+../../local/backend/tests/conftest.py:92: in commit
+    self._session.commit()
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py:2035: in commit
+    trans.commit(_to_root=True)
+<string>:2: in commit
+    ???
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/state_changes.py:137: in _go
+    ret_value = fn(self, *arg, **kw)
+                ^^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py:1316: in commit
+    self._prepare_impl()
+<string>:2: in _prepare_impl
+    ???
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/state_changes.py:137: in _go
+    ret_value = fn(self, *arg, **kw)
+                ^^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py:1290: in _prepare_impl
+    self.session.flush()
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py:4353: in flush
+    self._flush(objects)
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py:4488: in _flush
+    with util.safe_reraise():
+         ^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/util/langhelpers.py:122: in __exit__
+    raise exc_value.with_traceback(exc_tb)
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py:4449: in _flush
+    flush_context.execute()
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/unitofwork.py:465: in execute
+    rec.execute(self)
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/unitofwork.py:641: in execute
+    util.preloaded.orm_persistence.save_obj(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/persistence.py:86: in save_obj
+    _emit_update_statements(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/persistence.py:913: in _emit_update_statements
+    c = connection.execute(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1421: in execute
+    return meth(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/sql/elements.py:526: in _execute_on_connection
+    return connection._execute_clauseelement(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1643: in _execute_clauseelement
+    ret = self._execute_context(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1823: in _execute_context
+    self._handle_dbapi_exception(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:2365: in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1817: in _execute_context
+    context = constructor(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py:1496: in _init_compiled
+    flattened_processors[key](compiled_params[key])
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/sql/sqltypes.py:2806: in process
+    return json_serializer(value)
+           ^^^^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/json/__init__.py:231: in dumps
+    return _default_encoder.encode(obj)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/json/encoder.py:200: in encode
+    chunks = self.iterencode(o, _one_shot=True)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/json/encoder.py:258: in iterencode
+    return _iterencode(o, 0)
+           ^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.encoder.JSONEncoder object at 0x10b0cab40>, o = Decimal('0.00')
+
+    def default(self, o):
+        """Implement this method in a subclass such that it returns
+        a serializable object for ``o``, or calls the base implementation
+        (to raise a ``TypeError``).
+    
+        For example, to support arbitrary iterators, you could
+        implement default like this::
+    
+            def default(self, o):
+                try:
+                    iterable = iter(o)
+                except TypeError:
+                    pass
+                else:
+                    return list(iterable)
+                # Let the base class default method raise the TypeError
+                return super().default(o)
+    
+        """
+>       raise TypeError(f'Object of type {o.__class__.__name__} '
+                        f'is not JSON serializable')
+E       sqlalchemy.exc.StatementError: (builtins.TypeError) Object of type Decimal is not JSON serializable
+E       [SQL: UPDATE agent_actions SET status=?, result=?, confirmed_by=?, confirmed_at=? WHERE agent_actions.id = ?]
+E       [parameters: [{'confirmed_at': datetime.datetime(2026, 12, 4, 9, 44, 37, 247307, tzinfo=datetime.timezone.utc), 'confirmed_by': 1, 'result': {'quote_id': 2, 'quote_ ... (141 characters truncated) ... warnings': ['SKU COST：无系统适用价（待定价），客户目标价未提供 仅作参考；未加入报价明细，请在报价页手工定价后添加'], 'message': '报价草稿已生成（未发送、未提交审批）'}, 'status': 'executed', 'agent_actions_id': 1}]]
+
+/Users/zhaorongkai/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/json/encoder.py:180: StatementError
+___________ test_write_confirm_replay[create_quote_version-payload4] ___________
+
+self = <sqlalchemy.engine.base.Connection object at 0x114f17cb0>
+dialect = <sqlalchemy.dialects.sqlite.pysqlite.SQLiteDialect_pysqlite object at 0x1151bfec0>
+constructor = <bound method DefaultExecutionContext._init_compiled of <class 'sqlalchemy.dialects.sqlite.base.SQLiteExecutionContext'>>
+statement = <sqlalchemy.dialects.sqlite.base.SQLiteCompiler object at 0x114ea2360>
+parameters = [{'confirmed_at': datetime.datetime(2026, 12, 4, 9, 44, 37, 490961, tzinfo=datetime.timezone.utc), 'confirmed_by': 1, ... {'quote_id': 1, 'version_id': 2, 'version_no': 2, 'total_amount': Decimal('100.00'), ...}, 'status': 'executed', ...}]
+execution_options = immutabledict({'compiled_cache': <sqlalchemy.util._collections.LRUCache object at 0x11318fe70>})
+args = (<sqlalchemy.dialects.sqlite.base.SQLiteCompiler object at 0x114ea2360>, [{'confirmed_at': datetime.datetime(2026, 12,.....}], <sqlalchemy.sql.dml.Update object at 0x1108a4770>, [BindParameter('agent_actions_id', None, type_=BigInteger())])
+kw = {'cache_hit': <CacheStats.CACHE_MISS: 1>}
+
+    def _execute_context(
+        self,
+        dialect: Dialect,
+        constructor: Callable[..., ExecutionContext],
+        statement: Union[str, Compiled],
+        parameters: Optional[_AnyMultiExecuteParams],
+        execution_options: _ExecuteOptions,
+        *args: Any,
+        **kw: Any,
+    ) -> CursorResult[Any]:
+        """Create an :class:`.ExecutionContext` and execute, returning
+        a :class:`_engine.CursorResult`."""
+    
+        if execution_options:
+            yp = execution_options.get("yield_per", None)
+            if yp:
+                execution_options = execution_options.union(
+                    {"stream_results": True, "max_row_buffer": yp}
+                )
+        try:
+            conn = self._dbapi_connection
+            if conn is None:
+                conn = self._revalidate_connection()
+    
+>           context = constructor(
+                dialect, self, conn, execution_options, *args, **kw
+            )
+
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1817: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py:1496: in _init_compiled
+    flattened_processors[key](compiled_params[key])
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/sql/sqltypes.py:2806: in process
+    return json_serializer(value)
+           ^^^^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/json/__init__.py:231: in dumps
+    return _default_encoder.encode(obj)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/json/encoder.py:200: in encode
+    chunks = self.iterencode(o, _one_shot=True)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/json/encoder.py:258: in iterencode
+    return _iterencode(o, 0)
+           ^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.encoder.JSONEncoder object at 0x10b0cab40>, o = Decimal('100.00')
+
+    def default(self, o):
+        """Implement this method in a subclass such that it returns
+        a serializable object for ``o``, or calls the base implementation
+        (to raise a ``TypeError``).
+    
+        For example, to support arbitrary iterators, you could
+        implement default like this::
+    
+            def default(self, o):
+                try:
+                    iterable = iter(o)
+                except TypeError:
+                    pass
+                else:
+                    return list(iterable)
+                # Let the base class default method raise the TypeError
+                return super().default(o)
+    
+        """
+>       raise TypeError(f'Object of type {o.__class__.__name__} '
+                        f'is not JSON serializable')
+E       TypeError: Object of type Decimal is not JSON serializable
+
+/Users/zhaorongkai/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/json/encoder.py:180: TypeError
+
+The above exception was the direct cause of the following exception:
+
+full_data = (<sqlalchemy.orm.session.Session object at 0x1151f4d70>, <test_agent_full_acceptance.AcceptanceSession object at 0x115...), <app.modules.quote.model.Quote object at 0x11572a0c0>, <app.modules.quote.model.QuoteVersion object at 0x1153da8d0>)
+name = 'create_quote_version', payload = {'quote_id': 1}
+
+    @pytest.mark.anyio
+    @pytest.mark.parametrize('name,payload',WRITES)
+    async def test_write_confirm_replay(full_data,name,payload):
+     raw,session,ctx,q,v=full_data
+     await build(raw,session,v,cost='complete');raw.commit()
+     if name=='create_quote_draft':raw.add(OpportunityItem(opportunity_id=1,sku_id=1,quantity=D(2)));raw.commit()
+     action=AgentAction(session_id=1,action_type=name,tool_name=name,risk_level=tools.TOOLS[name].risk,title='验收动作',status='awaiting_confirmation',proposed_payload=payload);raw.add(action);raw.commit()
+     before=(raw.query(Task).count(),raw.query(FollowUp).count())
+>    result=await runtime.execute_action(session,action=action,user=ctx.user)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+../../local/backend/tests/test_agent_full_acceptance.py:57: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+app/modules/agent/runtime.py:1067: in execute_action
+    await session.commit()
+../../local/backend/tests/conftest.py:92: in commit
+    self._session.commit()
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py:2035: in commit
+    trans.commit(_to_root=True)
+<string>:2: in commit
+    ???
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/state_changes.py:137: in _go
+    ret_value = fn(self, *arg, **kw)
+                ^^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py:1316: in commit
+    self._prepare_impl()
+<string>:2: in _prepare_impl
+    ???
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/state_changes.py:137: in _go
+    ret_value = fn(self, *arg, **kw)
+                ^^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py:1290: in _prepare_impl
+    self.session.flush()
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py:4353: in flush
+    self._flush(objects)
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py:4488: in _flush
+    with util.safe_reraise():
+         ^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/util/langhelpers.py:122: in __exit__
+    raise exc_value.with_traceback(exc_tb)
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py:4449: in _flush
+    flush_context.execute()
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/unitofwork.py:465: in execute
+    rec.execute(self)
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/unitofwork.py:641: in execute
+    util.preloaded.orm_persistence.save_obj(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/persistence.py:86: in save_obj
+    _emit_update_statements(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/persistence.py:913: in _emit_update_statements
+    c = connection.execute(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1421: in execute
+    return meth(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/sql/elements.py:526: in _execute_on_connection
+    return connection._execute_clauseelement(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1643: in _execute_clauseelement
+    ret = self._execute_context(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1823: in _execute_context
+    self._handle_dbapi_exception(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:2365: in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1817: in _execute_context
+    context = constructor(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py:1496: in _init_compiled
+    flattened_processors[key](compiled_params[key])
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/sql/sqltypes.py:2806: in process
+    return json_serializer(value)
+           ^^^^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/json/__init__.py:231: in dumps
+    return _default_encoder.encode(obj)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/json/encoder.py:200: in encode
+    chunks = self.iterencode(o, _one_shot=True)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/json/encoder.py:258: in iterencode
+    return _iterencode(o, 0)
+           ^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.encoder.JSONEncoder object at 0x10b0cab40>, o = Decimal('100.00')
+
+    def default(self, o):
+        """Implement this method in a subclass such that it returns
+        a serializable object for ``o``, or calls the base implementation
+        (to raise a ``TypeError``).
+    
+        For example, to support arbitrary iterators, you could
+        implement default like this::
+    
+            def default(self, o):
+                try:
+                    iterable = iter(o)
+                except TypeError:
+                    pass
+                else:
+                    return list(iterable)
+                # Let the base class default method raise the TypeError
+                return super().default(o)
+    
+        """
+>       raise TypeError(f'Object of type {o.__class__.__name__} '
+                        f'is not JSON serializable')
+E       sqlalchemy.exc.StatementError: (builtins.TypeError) Object of type Decimal is not JSON serializable
+E       [SQL: UPDATE agent_actions SET status=?, result=?, confirmed_by=?, confirmed_at=? WHERE agent_actions.id = ?]
+E       [parameters: [{'confirmed_at': datetime.datetime(2026, 12, 4, 9, 44, 37, 490961, tzinfo=datetime.timezone.utc), 'confirmed_by': 1, 'result': {'quote_id': 1, 'version_id': 2, 'version_no': 2, 'total_amount': Decimal('100.00'), 'message': '已新建 V2，明细复制自上一版'}, 'status': 'executed', 'agent_actions_id': 1}]]
+
+/Users/zhaorongkai/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/json/encoder.py:180: StatementError
+------------------------------ Captured log call -------------------------------
+WARNING  probe:service.py:1607 RECALC item=2 sku=1 prev_floor=11.7647
+_____________________ test_contact_runtime_date_roundtrip ______________________
+
+full_data = (<sqlalchemy.orm.session.Session object at 0x1155deab0>, <test_agent_full_acceptance.AcceptanceSession object at 0x114...), <app.modules.quote.model.Quote object at 0x114a09ca0>, <app.modules.quote.model.QuoteVersion object at 0x114a09a60>)
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x114d13aa0>
+
+    @pytest.mark.anyio
+    async def test_contact_runtime_date_roundtrip(full_data,monkeypatch):
+     from types import SimpleNamespace as N
+     from unittest.mock import AsyncMock
+     from app.core.config import settings
+     raw,session,ctx,q,v=full_data
+     count=0
+     async def create(**kwargs):
+      nonlocal count
+      count+=1
+      async def stream():
+       if count==1:
+        tc=N(index=0,id='isolated-call',function=N(name='get_contact',arguments='{"contact_id":1}'))
+        yield N(choices=[N(delta=N(content=None,tool_calls=[tc]),finish_reason=None)])
+       else:yield N(choices=[N(delta=N(content='甲联系人已找到。',tool_calls=[]),finish_reason=None)])
+      return stream()
+     client=N(chat=N(completions=N(create=create)),close=AsyncMock())
+     monkeypatch.setattr(runtime,'_client',lambda:client);monkeypatch.setattr(settings,'deepseek_api_key','isolated')
+     result=await runtime.run_turn(session,agent_session=raw.get(AgentSession,1),user=ctx.user,text='查看编号1联系人')
+>    assert result['tool_calls'][0]['output']['name']=='甲联系人'
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E    KeyError: 'name'
+
+../../local/backend/tests/test_agent_full_acceptance.py:91: KeyError
+____________________ test_type_labels_match_frontend_source ____________________
+
+    def test_type_labels_match_frontend_source():
+        """后端那份对象类型中文名，必须与前端真源一致。
+    
+        真源：`frontend/src/shared/audit-labels.ts` 的 `AUDIT_TYPE_LABEL`。
+        生成：`python3 ops/gen_audit_type_labels.py`。
+        """
+        result = subprocess.run(
+            [sys.executable, "ops/gen_audit_type_labels.py", "--check"],
+            cwd=REPO,
+            capture_output=True,
+            text=True,
+        )
+>       assert result.returncode == 0, (
+            "对象类型中文名生成物不是最新的 —— 跑 `python3 ops/gen_audit_type_labels.py`\n"
+            + (result.stdout or "")
+            + (result.stderr or "")
+        )
+E       AssertionError: 对象类型中文名生成物不是最新的 —— 跑 `python3 ops/gen_audit_type_labels.py`
+E         /Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/bin/python: can't open file '/private/tmp/crm-production-audit-20261204/server/ops/gen_audit_type_labels.py': [Errno 2] No such file or directory
+E         
+E       assert 2 == 0
+E        +  where 2 = CompletedProcess(args=['/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/bin/python', 'ops/gen_audit_type...private/tmp/crm-production-audit-20261204/server/ops/gen_audit_type_labels.py': [Errno 2] No such file or directory\n").returncode
+
+../../local/backend/tests/test_audit_search.py:164: AssertionError
+_ test_create_contact_retry_keeps_current_primary_and_respects_current_access __
+
+self = <sqlalchemy.engine.base.Connection object at 0x11b2f0d70>
+dialect = <sqlalchemy.dialects.sqlite.pysqlite.SQLiteDialect_pysqlite object at 0x11b2b2d80>
+context = <sqlalchemy.dialects.sqlite.base.SQLiteExecutionContext object at 0x11b334650>
+statement = <sqlalchemy.dialects.sqlite.base.SQLiteCompiler object at 0x11b334290>
+parameters = [(1,)]
+
+    def _exec_single_context(
+        self,
+        dialect: Dialect,
+        context: ExecutionContext,
+        statement: Union[str, Compiled],
+        parameters: Optional[_AnyMultiExecuteParams],
+    ) -> CursorResult[Any]:
+        """continue the _execute_context() method for a single DBAPI
+        cursor.execute() or cursor.executemany() call.
+    
+        """
+        if dialect.bind_typing is BindTyping.SETINPUTSIZES:
+            generic_setinputsizes = context._prepare_set_input_sizes()
+    
+            if generic_setinputsizes:
+                try:
+                    dialect.do_set_input_sizes(
+                        context.cursor, generic_setinputsizes, context
+                    )
+                except BaseException as e:
+                    self._handle_dbapi_exception(
+                        e, str(statement), parameters, None, context
+                    )
+    
+        cursor, str_statement, parameters = (
+            context.cursor,
+            context.statement,
+            context.parameters,
+        )
+    
+        effective_parameters: Optional[_AnyExecuteParams]
+    
+        if not context.executemany:
+            effective_parameters = parameters[0]
+        else:
+            effective_parameters = parameters
+    
+        if self._has_events or self.engine._has_events:
+            for fn in self.dispatch.before_cursor_execute:
+                str_statement, effective_parameters = fn(
+                    self,
+                    cursor,
+                    str_statement,
+                    effective_parameters,
+                    context,
+                    context.executemany,
+                )
+    
+        if self._echo:
+            self._log_info(str_statement)
+    
+            stats = context._get_cache_stats()
+    
+            if not self.engine.hide_parameters:
+                self._log_info(
+                    "[%s] %r",
+                    stats,
+                    sql_util._repr_params(
+                        effective_parameters,
+                        batches=10,
+                        ismulti=context.executemany,
+                    ),
+                )
+            else:
+                self._log_info(
+                    "[%s] [SQL parameters hidden due to hide_parameters=True]",
+                    stats,
+                )
+    
+        evt_handled: bool = False
+        try:
+            if context.execute_style is ExecuteStyle.EXECUTEMANY:
+                effective_parameters = cast(
+                    "_CoreMultiExecuteParams", effective_parameters
+                )
+                if self.dialect._has_events:
+                    for fn in self.dialect.dispatch.do_executemany:
+                        if fn(
+                            cursor,
+                            str_statement,
+                            effective_parameters,
+                            context,
+                        ):
+                            evt_handled = True
+                            break
+                if not evt_handled:
+                    self.dialect.do_executemany(
+                        cursor,
+                        str_statement,
+                        effective_parameters,
+                        context,
+                    )
+            elif not effective_parameters and context.no_parameters:
+                if self.dialect._has_events:
+                    for fn in self.dialect.dispatch.do_execute_no_params:
+                        if fn(cursor, str_statement, context):
+                            evt_handled = True
+                            break
+                if not evt_handled:
+                    self.dialect.do_execute_no_params(
+                        cursor, str_statement, context
+                    )
+            else:
+                effective_parameters = cast(
+                    "_CoreSingleExecuteParams", effective_parameters
+                )
+                if self.dialect._has_events:
+                    for fn in self.dialect.dispatch.do_execute:
+                        if fn(
+                            cursor,
+                            str_statement,
+                            effective_parameters,
+                            context,
+                        ):
+                            evt_handled = True
+                            break
+                if not evt_handled:
+>                   self.dialect.do_execute(
+                        cursor, str_statement, effective_parameters, context
+                    )
+
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1969: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <sqlalchemy.dialects.sqlite.pysqlite.SQLiteDialect_pysqlite object at 0x11b2b2d80>
+cursor = <sqlite3.Cursor object at 0x11b2feec0>
+statement = 'SELECT wecom_external_contacts.id, wecom_external_contacts.crm_contact_id \nFROM wecom_external_contacts \nWHERE wecom_external_contacts.crm_contact_id IN (?)'
+parameters = (1,)
+context = <sqlalchemy.dialects.sqlite.base.SQLiteExecutionContext object at 0x11b334650>
+
+    def do_execute(self, cursor, statement, parameters, context=None):
+>       cursor.execute(statement, parameters)
+E       sqlite3.OperationalError: no such table: wecom_external_contacts
+
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py:952: OperationalError
+
+The above exception was the direct cause of the following exception:
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x11b2b1670>
+
+    def test_create_contact_retry_keeps_current_primary_and_respects_current_access(monkeypatch):
+        from unittest.mock import AsyncMock
+    
+        from app.core.idempotency import RequestKey
+        from app.modules.customer import router
+        from app.modules.customer.schema import ContactForCustomerCreate
+        from conftest import make_user
+    
+        engine = make_engine()
+        audit = AsyncMock()
+        monkeypatch.setattr(router, 'write_audit', audit)
+        monkeypatch.setattr(router, 'client_ip', lambda _: None)
+        try:
+            with engine.begin() as connection:
+                connection.execute(text('DROP INDEX uq_contacts_primary_per_customer'))
+                connection.execute(text('CREATE UNIQUE INDEX uq_contacts_primary_per_customer ON contacts(customer_id) WHERE is_primary=1 AND deleted_at IS NULL'))
+            with Session(engine) as raw:
+                raw.add(Customer(id=1, name='隔离客户', pool_status='public'))
+                raw.commit()
+    
+            admin = make_user(101, roles=('admin',), data_scope='all')
+            salesperson = make_user(101, permissions=('customer:update',))
+            payload = ContactForCustomerCreate(name='最初联系人', phone='13812348000', is_primary=True, request_key='contact-1')
+    
+            def create(data, user):
+                with Session(engine) as raw:
+                    return asyncio.run(router.create_contact(1, data, None, user, SyncSessionAsAsync(raw)))['data']
+    
+>           first = create(payload, admin)
+                    ^^^^^^^^^^^^^^^^^^^^^^
+
+../../local/backend/tests/test_contact_primary_stale.py:103: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+../../local/backend/tests/test_contact_primary_stale.py:101: in create
+    return asyncio.run(router.create_contact(1, data, None, user, SyncSessionAsAsync(raw)))['data']
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/asyncio/runners.py:195: in run
+    return runner.run(main)
+           ^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/asyncio/runners.py:118: in run
+    return self._loop.run_until_complete(task)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/asyncio/base_events.py:691: in run_until_complete
+    return future.result()
+           ^^^^^^^^^^^^^^^
+app/modules/customer/router.py:1073: in create_contact
+    return ok(await svc.serialize_contact_masked(session, user, contact), "联系人已创建")
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+app/modules/customer/service.py:839: in serialize_contact_masked
+    return (await serialize_contacts_masked(session, user, [contact]))[0]
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+app/modules/customer/service.py:698: in serialize_contacts_masked
+    remarks = await visible_wecom_remarks(session, user, contacts)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+app/modules/customer/service.py:758: in visible_wecom_remarks
+    await session.execute(
+../../local/backend/tests/conftest.py:74: in execute
+    return self._session.execute(stmt, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py:2373: in execute
+    return self._execute_internal(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/session.py:2271: in _execute_internal
+    result: Result[Any] = compile_state_cls.orm_execute_statement(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/orm/context.py:306: in orm_execute_statement
+    result = conn.execute(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1421: in execute
+    return meth(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/sql/elements.py:526: in _execute_on_connection
+    return connection._execute_clauseelement(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1643: in _execute_clauseelement
+    ret = self._execute_context(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1848: in _execute_context
+    return self._exec_single_context(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1988: in _exec_single_context
+    self._handle_dbapi_exception(
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:2365: in _handle_dbapi_exception
+    raise sqlalchemy_exception.with_traceback(exc_info[2]) from e
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/base.py:1969: in _exec_single_context
+    self.dialect.do_execute(
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <sqlalchemy.dialects.sqlite.pysqlite.SQLiteDialect_pysqlite object at 0x11b2b2d80>
+cursor = <sqlite3.Cursor object at 0x11b2feec0>
+statement = 'SELECT wecom_external_contacts.id, wecom_external_contacts.crm_contact_id \nFROM wecom_external_contacts \nWHERE wecom_external_contacts.crm_contact_id IN (?)'
+parameters = (1,)
+context = <sqlalchemy.dialects.sqlite.base.SQLiteExecutionContext object at 0x11b334650>
+
+    def do_execute(self, cursor, statement, parameters, context=None):
+>       cursor.execute(statement, parameters)
+E       sqlalchemy.exc.OperationalError: (sqlite3.OperationalError) no such table: wecom_external_contacts
+E       [SQL: SELECT wecom_external_contacts.id, wecom_external_contacts.crm_contact_id 
+E       FROM wecom_external_contacts 
+E       WHERE wecom_external_contacts.crm_contact_id IN (?)]
+E       [parameters: (1,)]
+E       (Background on this error at: https://sqlalche.me/e/20/e3q8)
+
+/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/sqlalchemy/engine/default.py:952: OperationalError
+_________ test_non_native_oa_inquiry_does_not_fall_back_to_crm_roster __________
+
+setup = (namespace(id=7, title='需要定制', description='尺寸与材质', quantity=10, target_price=20, inquiry_no='INQ-TEST', version=1, cu...ser_dept_ids=<AsyncMock id='4767252112'>, get_process_schema=<AsyncMock id='4767242560'>), <AsyncMock id='4767620208'>)
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x11c289610>
+
+    @pytest.mark.anyio
+    async def test_non_native_oa_inquiry_does_not_fall_back_to_crm_roster(setup, monkeypatch):
+        inquiry, cfg, session, user, client, create = setup
+        monkeypatch.setattr(routes.app_settings, "oa_inquiry_template_id", "old-template")
+        monkeypatch.setattr(routes.oa_client, "configured", lambda: True)
+        read = AsyncMock()
+        monkeypatch.setattr(routes.oa_client, "list_templates", read)
+        options = (await routes.inquiry_submission_options(7, user=user, session=session))["data"]
+        assert options["quote_owners"] == []
+        assert not options["enabled"]
+>       with pytest.raises(AppError, match="天初已发布"):
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AssertionError: Regex pattern did not match.
+E         Expected regex: '天初已发布'
+E         Actual message: '请先连接天初 OA 已发布的产品询价模板，可先保存草稿'
+
+../../local/backend/tests/test_inquiry_oa_submission.py:131: AssertionError
+=============================== warnings summary ===============================
+tests/test_custom_inquiry_metadata.py::test_inquiry_table_can_be_created_with_one_status_index
+  /private/tmp/crm-production-audit-20261204/local/backend/tests/test_custom_inquiry_metadata.py:11: SAWarning: Skipped unsupported reflection of expression-based index uq_custom_inquiries_chain_version
+    indexes = inspect(engine).get_indexes('custom_inquiries')
+
+tests/test_oa_live_sync.py::test_self_oa_manual_sync_always_queries[1-None]
+  /Users/zhaorongkai/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/mock.py:2217: RuntimeWarning: coroutine 'AsyncMockMixin._execute_mock_call' was never awaited
+    def __init__(self, name, parent):
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+
+tests/test_oa_live_sync.py::test_sync_notice_uses_the_record_provider[self_oa-True-None]
+  /Users/zhaorongkai/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/inspect.py:3076: RuntimeWarning: coroutine 'AsyncMockMixin._execute_mock_call' was never awaited
+    params = OrderedDict((param.name, param) for param in parameters)
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+
+tests/test_oa_sample_inquiry_flow.py::test_shipped_oa_sample_revision_requires_its_own_approval
+  /Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/backend/.venv/lib/python3.12/site-packages/_pytest/unraisableexception.py:67: PytestUnraisableExceptionWarning: Exception ignored in: <coroutine object AsyncMockMixin._execute_mock_call at 0x11d9f9240>
+  
+  Traceback (most recent call last):
+    File "<string>", line 1, in <lambda>
+  KeyError: '__import__'
+  
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+    warnings.warn(pytest.PytestUnraisableExceptionWarning(msg))
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_agent_full_acceptance.py::test_write_confirm_replay[create_quote_draft-payload3]
+FAILED tests/test_agent_full_acceptance.py::test_write_confirm_replay[create_quote_version-payload4]
+FAILED tests/test_agent_full_acceptance.py::test_contact_runtime_date_roundtrip
+FAILED tests/test_audit_search.py::test_type_labels_match_frontend_source - A...
+FAILED tests/test_contact_primary_stale.py::test_create_contact_retry_keeps_current_primary_and_respects_current_access
+FAILED tests/test_inquiry_oa_submission.py::test_non_native_oa_inquiry_does_not_fall_back_to_crm_roster
+6 failed, 2652 passed, 4 warnings in 31.49s

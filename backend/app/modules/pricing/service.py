@@ -164,6 +164,8 @@ def serialize_logistics_rate(rate: LogisticsRate) -> dict:
     return {
         "id": rate.id,
         "provider": rate.provider,
+        "weight_rule": rate.weight_rule,
+        "volumetric_divisor": rate.volumetric_divisor,
         "origin_region": rate.origin_region,
         "destination_region": rate.destination_region,
         "shipping_method": rate.shipping_method,

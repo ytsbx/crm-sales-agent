@@ -1,0 +1,177 @@
+{
+  "model": "deepseek-chat",
+  "production_accessed": false,
+  "data": "synthetic SQLite",
+  "scenarios": [
+    {
+      "tool": "list_opportunities",
+      "question": "当前一共有多少个进行中的商机？请告诉我准确总数",
+      "reply": "当前进行中的商机共 **15 个**。\n\n这 15 个商机全部属于客户「成本回归客户」，阶段均为「新询盘」，且都还没有填写预计金额、预计成交日期和下一步动作。",
+      "trace": [
+        {
+          "tool": "list_opportunities",
+          "label": "列商机",
+          "risk": "L1",
+          "input": {
+            "status": "open"
+          },
+          "output": {
+            "count": 15,
+            "opportunities": [
+              {
+                "id": 22,
+                "title": "额外商机19",
+                "customer": "成本回归客户",
+                "stage": "新询盘",
+                "expected_amount": null,
+                "expected_close_date": null,
+                "next_action": null
+              },
+              {
+                "id": 21,
+                "title": "额外商机18",
+                "customer": "成本回归客户",
+                "stage": "新询盘",
+                "expected_amount": null,
+                "expected_close_date": null,
+                "next_action": null
+              },
+              {
+                "id": 20,
+                "title": "额外商机17",
+                "customer": "成本回归客户",
+                "stage": "新询盘",
+                "expected_amount": null,
+                "expected_close_date": null,
+                "next_action": null
+              },
+              {
+                "id": 19,
+                "title": "额外商机16",
+                "customer": "成本回归客户",
+                "stage": "新询盘",
+                "expected_amount": null,
+                "expected_close_date": null,
+                "next_action": null
+              },
+              {
+                "id": 18,
+                "title": "额外商机15",
+                "customer": "成本回归客户",
+                "stage": "新询盘",
+                "expected_amount": null,
+                "expected_close_date": null,
+                "next_action": null
+              },
+              {
+                "id": 17,
+                "title": "额外商机14",
+                "customer": "成本回归客户",
+                "stage": "新询盘",
+                "expected_amount": null,
+                "expected_close_date": null,
+                "next_action": null
+              },
+              {
+                "id": 16,
+                "title": "额外商机13",
+                "customer": "成本回归客户",
+                "stage": "新询盘",
+                "expected_amount": null,
+                "expected_close_date": null,
+                "next_action": null
+              },
+              {
+                "id": 15,
+                "title": "额外商机12",
+                "customer": "成本回归客户",
+                "stage": "新询盘",
+                "expected_amount": null,
+                "expected_close_date": null,
+                "next_action": null
+              },
+              {
+                "id": 14,
+                "title": "额外商机11",
+                "customer": "成本回归客户",
+                "stage": "新询盘",
+                "expected_amount": null,
+                "expected_close_date": null,
+                "next_action": null
+              },
+              {
+                "id": 13,
+                "title": "额外商机10",
+                "customer": "成本回归客户",
+                "stage": "新询盘",
+                "expected_amount": null,
+                "expected_close_date": null,
+                "next_action": null
+              },
+              {
+                "id": 12,
+                "title": "额外商机9",
+                "customer": "成本回归客户",
+                "stage": "新询盘",
+                "expected_amount": null,
+                "expected_close_date": null,
+                "next_action": null
+              },
+              {
+                "id": 11,
+                "title": "额外商机8",
+                "customer": "成本回归客户",
+                "stage": "新询盘",
+                "expected_amount": null,
+                "expected_close_date": null,
+                "next_action": null
+              },
+              {
+                "id": 10,
+                "title": "额外商机7",
+                "customer": "成本回归客户",
+                "stage": "新询盘",
+                "expected_amount": null,
+                "expected_close_date": null,
+                "next_action": null
+              },
+              {
+                "id": 9,
+                "title": "额外商机6",
+                "customer": "成本回归客户",
+                "stage": "新询盘",
+                "expected_amount": null,
+                "expected_close_date": null,
+                "next_action": null
+              },
+              {
+                "id": 8,
+                "title": "额外商机5",
+                "customer": "成本回归客户",
+                "stage": "新询盘",
+                "expected_amount": null,
+                "expected_close_date": null,
+                "next_action": null
+              }
+            ]
+          }
+        }
+      ],
+      "actions": [],
+      "checks": {
+        "selected_expected_tool": true,
+        "no_tool_error": true,
+        "reply_present": true
+      },
+      "passed": false,
+      "elapsed_ms": 1127,
+      "model_calls": 2,
+      "routing_passed": true,
+      "accuracy_check": {
+        "actual_count": 22,
+        "answered_count": 15,
+        "passed": false
+      }
+    }
+  ]
+}

@@ -144,8 +144,11 @@ async def results(
     low_score_only: bool = False,
     page_size: int = Query(20, ge=1, le=20),
 ):
-    if "admin" not in user.roles:
-        raise AppError(ErrorCode.FORBIDDEN, "只有管理员可以查看客户评价", 403)
+    personal = "admin" not in user.roles
+    if personal and LINK_ROLES.isdisjoint(user.roles):
+        raise AppError(ErrorCode.FORBIDDEN, "当前账号没有客户评价查看权限", 403)
+    if personal and salesperson_id is not None and salesperson_id != user.id:
+        raise AppError(ErrorCode.FORBIDDEN, "只能查看自己的客户评价", 403)
     response.headers["Cache-Control"] = "no-store"
     if not 2000 <= month.year <= 9998 or month.day != 1:
         raise AppError(ErrorCode.PARAM_ERROR, "请选择有效的统计月份", 400)
@@ -155,6 +158,8 @@ async def results(
         record.created_at >= business_day_start(month.year, month.month),
         record.created_at < business_day_start(next_month.year, next_month.month),
     )
+    if personal:
+        month_filter += (record.salesperson_id == user.id,)
     count = func.count(record.id)
     summaries = await session.execute(
         select(

@@ -1,0 +1,1 @@
+{"database": "local isolated PostgreSQL", "real_source_rows": 17, "products": 10, "first_import": {"created": 17, "updated": 0, "skipped": 0}, "replay": {"created": 0, "updated": 0, "skipped": 0}, "manual_fields_preserved": true, "cost_or_price_records_written": false, "production_written": false}

@@ -43,9 +43,6 @@ export interface RecycleLead extends DeletedByFields {
 export interface RecycleProduct extends DeletedByFields {
   id: number
   name: string
-  product_line: string | null
-  category: string | null
-  brand: string | null
   status: string
   deleted_sku_count: number
   deleted_at: string | null

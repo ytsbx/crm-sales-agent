@@ -20,6 +20,7 @@ import {
   Toast,
 } from '@douyinfe/semi-ui'
 import { PricingTool } from './PricingPage'
+import SkuPackingCostPanel from './SkuPackingCostPanel'
 
 import {
   NUMBER_FIELD_LABEL,
@@ -138,6 +139,7 @@ const HISTORY_FIELD_LABEL: Record<string, string> = {
   production_cost: '生产成本',
   package_cost: '包装成本',
   processing_cost: '加工成本',
+  carton_extra_labor_cost: '装箱额外人工成本',
   total_cost: '总成本',
   standard_price: '标准价',
   guide_price: '指导价',
@@ -318,6 +320,7 @@ const SUMMARY_FIELDS: Record<string, string[]> = {
     'production_cost',
     'package_cost',
     'processing_cost',
+    'carton_extra_labor_cost',
     'total_cost',
   ],
   price_rule: ['sku_code', 'standard_price', 'minimum_price', 'target_margin'],
@@ -327,6 +330,7 @@ const SUMMARY_FIELDS: Record<string, string[]> = {
 /** 单个值 → 人能看的字。空值说「空」，不显示 null。 */
 function fmtField(key: string, value: unknown): string {
   if (value === null || value === undefined || value === '') return '空'
+  if (key === 'carton_extra_labor_cost' && (typeof value === 'string' || typeof value === 'number')) return `${formatMoney(value, 'CNY')}/箱`
   if (typeof value === 'boolean') return value ? '是' : '否'
   if (typeof value === 'string' && VALUE_LABEL[value]) return VALUE_LABEL[value]
   if (typeof value === 'number') {
@@ -628,6 +632,8 @@ export default function PriceCenterPage() {
     origin_region: '',
     destination_region: '',
     shipping_method: '陆运',
+    weight_rule: '',
+    volumetric_divisor: '',
     unit_price_per_kg: '',
     unit_price_per_volume: '',
     min_charge: '',
@@ -977,6 +983,8 @@ export default function PriceCenterPage() {
             origin_region: row.origin_region ?? '',
             destination_region: row.destination_region ?? '',
             shipping_method: row.shipping_method,
+            weight_rule: row.weight_rule ?? '',
+            volumetric_divisor: String(row.volumetric_divisor ?? ''),
             unit_price_per_kg: String(row.unit_price_per_kg ?? ''),
             unit_price_per_volume:
               row.unit_price_per_volume == null ? '' : String(row.unit_price_per_volume),
@@ -1000,6 +1008,8 @@ export default function PriceCenterPage() {
         origin_region: rateForm.origin_region.trim() || null,
         destination_region: rateForm.destination_region.trim() || null,
         shipping_method: rateForm.shipping_method.trim() || '陆运',
+        weight_rule: (rateForm.weight_rule || null) as 'actual' | 'max_actual_volume' | null,
+        volumetric_divisor: parseOptionalDecimal(rateForm.volumetric_divisor),
         // 公斤单价是必填：原来 Number('' || 0) = 0，清空后保存会静默建一条 0 元/kg
         // 的费率，所有走这条线路的运费都算成 0（2026-10-14 审查修）。
         unit_price_per_kg: requiredDecimalOrThrow(rateForm.unit_price_per_kg, '公斤单价'),
@@ -1456,6 +1466,7 @@ export default function PriceCenterPage() {
                   </>
                 )}
               </div>
+              {costSkuId && canManage && <SkuPackingCostPanel key={costSkuId} skuId={costSkuId} />}
               <Table<CostRecord>
                 columns={[
                   { title: '生效日期', dataIndex: 'effective_from', width: 130 },
@@ -1525,9 +1536,9 @@ export default function PriceCenterPage() {
           {activeKey === 'rules' && (
             <>
               <div className="toolbar">
-                {/* 搜索：编码 / SKU 名称 / 规格 / 产品名 / 产品线 / 品牌都能搜到 */}
+                {/* 搜索：编码 / SKU 名称 / 规格 / 产品名都能搜到 */}
                 <Input
-                  placeholder="搜索 SKU 编码 / 名称 / 规格 / 产品名 / 产品线 / 品牌"
+                  placeholder="搜索 SKU 编码 / 名称 / 规格 / 产品名"
                   value={ruleKeyword}
                   onChange={(v) => {
                     setRuleKeyword(v)
@@ -1682,7 +1693,7 @@ export default function PriceCenterPage() {
           {activeKey === 'customer-prices' && (
             <>
               <div className="toolbar">
-                {/* 搜索：编码 / SKU 名称 / 规格 / 产品名 / 产品线 / 品牌 / 客户名 都能搜到 */}
+                {/* 搜索：编码 / SKU 名称 / 规格 / 产品名 / 客户名 都能搜到 */}
                 <Input
                   placeholder="搜索 SKU 编码 / 名称 / 规格 / 产品名 / 客户名"
                   value={cpKeyword}
@@ -2526,6 +2537,16 @@ export default function PriceCenterPage() {
                 placeholder="例如：陆运 / 快递 / 专线"
                 style={{ width: '100%' }}
               />
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: 12, marginBottom: 12 }}>
+            <div style={{ flex: 1 }}><FormLabel>渠道计费重量规则</FormLabel>
+              <Select style={{ width: '100%' }} value={rateForm.weight_rule} onChange={(value) => setRateForm({ ...rateForm, weight_rule: String(value) })}
+                optionList={[{ value: '', label: '未确认（新包装试算不采用）' }, { value: 'actual', label: '按含包装实际重量' }, { value: 'max_actual_volume', label: '实际重量与体积重取大' }]} />
+            </div>
+            <div style={{ flex: 1 }}><FormLabel>计泡除数（尺寸按厘米计算）</FormLabel>
+              <Input disabled={rateForm.weight_rule !== 'max_actual_volume'} value={rateForm.volumetric_divisor}
+                onChange={(value) => setRateForm({ ...rateForm, volumetric_divisor: value })} placeholder="按承运商规则填写，例如8000" />
             </div>
           </div>
           <div style={{ display: 'flex', gap: 12 }}>

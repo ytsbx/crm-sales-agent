@@ -45,6 +45,7 @@ export function listLeads(query: {
   status?: string
   source?: string
   owner_id?: number
+  mine?: boolean
   unassigned?: boolean
   page?: number
   page_size?: number

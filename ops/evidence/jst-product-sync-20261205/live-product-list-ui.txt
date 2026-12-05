@@ -1,0 +1,102 @@
+[state session=ckbs tab=628948294 ctx=c1 truncated=true url="" title=""]
+@vom 1
+@view 1678x856
+@layers 1 focus=L1
+L1 page
+  RootWebArea "天初CRM · 企业协同工作平台"
+    complementary "天初CRM 企业协同工作平台 销售作业 运营管理 智能与协同"
+      img
+      StaticText "天初CRM"
+      StaticText "企业协同工作平台"
+      @e1 button "收起菜单"
+      StaticText "销售作业"
+      @e2 link "home 工作台"
+      @e3 link "check_list 销售任务"
+      @e4 link "filter 线索中心"
+      @e5 link "user_group 客户中心"
+      @e6 link "verify 撞单裁定"
+      @e7 link "money_exchange_stroked 商机中心"
+      @e8 link "file 报价中心"
+      @e9 link "gift 样品管理"
+      @e10 link "box 订单中心"
+      @e11 link "credit_card 回款中心"
+      StaticText "运营管理"
+      @e12 link "briefcase 产品中心"
+      @e13 link "price_tag 价格中心"
+      @e14 link "send 物流试算"
+      @e15 link "tick_circle 审批中心"
+      @e16 link "folder 合同管理"
+      @e17 link "file 资料库"
+      @e18 link "star 案例库"
+      @e19 link "bulb 新品洞察"
+      @e20 link "inbox 定制需求"
+      @e21 link "bar_chart_h_stroked 数据分析"
+      StaticText "智能与协同"
+      @e22 link "comment AI 助手"
+      @e23 link "at 企业微信"
+      @e24 link "delete 回收站"
+      @e25 link "setting 系统设置"
+    banner "刘涛 AI部门 · 管理员"
+      image "search"
+      @e26 combobox "全局搜索" placeholder="搜索客户、商机、报价、订单、联系人…" [has-submenu]
+      @e27 button "AI 助手"
+      @e28 button "通知" [has-submenu]
+      @e29 button "刘涛 AI部门 · 管理员"
+        @e30 button "刘涛"
+        @e31 button "AI部门 · 管理员"
+      @e32 button "退出"
+    navigation "已打开的页面"
+      @e33 button "工作台"
+      @e34 button "关闭工作台"
+      @e35 button "产品中心"
+      @e36 button "关闭产品中心"
+      @e37 button "全部页签" [has-submenu]
+    heading "产品中心"
+    paragraph "产品与 SKU 分开维护：产品是资料，SKU 才是可报价的最小单位"
+    @e38 textbox "搜索产品名称 / SKU 编码 / SKU 名称 / 产品线 / 品牌" [empty] placeholder="搜索产品名称 / SKU 编码 / SKU 名称 / 产品线 / 品牌"
+    @e39 button "查询"
+    StaticText "聚水潭："
+    StaticText "同步中"
+    @e40 button "同步聚水潭产品"
+    @e41 button "导入 / 导出 ▾" [has-submenu]
+    @e42 button "新建产品"
+    grid "产品名称 款式分类 产品大类 品牌 SKU 数 状态 创建时间 - - - 1 在售 2026-12-05 10:57 - - - 1 在售 2026-12-05 10:57 - - - 2 在售 2026-12-05 10:57 - - - 2 在售 2026-12-05 10:57 - - - 1 在售 2026-12-05 10:57 - - - 1 在售 2026-12-05 10:57 - - - 1 在售 2026-12-05 10:57 - - - 5 在售 2"
+      rowgroup "产品名称 款式分类 产品大类 品牌 SKU 数 状态 创建时间"
+        row "产品名称 款式分类 产品大类 品牌 SKU 数 状态 创建时间"
+          columnheader "产品名称"
+          columnheader "款式分类"
+          columnheader "产品大类"
+          columnheader "品牌"
+          columnheader "SKU 数"
+          columnheader "状态"
+          columnheader "创建时间"
+      row "【全黑冰浴桶】尼龙圆形布艺气圈浴桶--桶身75# - - - 1 在售 2026-12-05 10:57"
+        gridcell "【全黑冰浴桶】尼龙圆形布艺气圈浴桶--桶身75#"
+          @e43 button "【全黑冰浴桶】尼龙圆形布艺气圈浴桶--桶身75#"
+        @e44 button "-" [ctx: 【全黑冰浴桶】尼龙圆形布艺气圈浴桶--桶身75# - - - 1 在售 2026-12-05 10:57]
+        @e45 button "-" [ctx: 【全黑冰浴桶】尼龙圆形布艺气圈浴桶--桶身75# - - - 1 在售 2026-12-05 10:57]
+        @e46 button "-" [ctx: 【全黑冰浴桶】尼龙圆形布艺气圈浴桶--桶身75# - - - 1 在售 2026-12-05 10:57]
+        @e47 button "1" [ctx: 【全黑冰浴桶】尼龙圆形布艺气圈浴桶--桶身75# - - - 1 在售 2026-12-05 10:57]
+        @e48 button "在售" [ctx: 【全黑冰浴桶】尼龙圆形布艺气圈浴桶--桶身75# - - - 1 在售 2026-12-05 10:57]
+        @e49 button "2026-12-05 10:57" [ctx: 【全黑冰浴桶】尼龙圆形布艺气圈浴桶--桶身75# - - - 1 在售 2026-12-05 10:57]
+      row "【全黑冰浴桶+DIY】尼龙圆形布艺气圈浴桶--桶身75# - - - 1 在售 2026-12-05 10:57"
+        gridcell "【全黑冰浴桶+DIY】尼龙圆形布艺气圈浴桶--桶身75#"
+          @e50 button "【全黑冰浴桶+DIY】尼龙圆形布艺气圈浴桶--桶身75#"
+        @e51 button "-" [ctx: 【全黑冰浴桶+DIY】尼龙圆形布艺气圈浴桶--桶身75# - - - 1 在售 2026-12-05 10:57]
+        @e52 button "-" [ctx: 【全黑冰浴桶+DIY】尼龙圆形布艺气圈浴桶--桶身75# - - - 1 在售 2026-12-05 10:57]
+        @e53 button "-" [ctx: 【全黑冰浴桶+DIY】尼龙圆形布艺气圈浴桶--桶身75# - - - 1 在售 2026-12-05 10:57]
+        @e54 button "1" [ctx: 【全黑冰浴桶+DIY】尼龙圆形布艺气圈浴桶--桶身75# - - - 1 在售 2026-12-05 10:57]
+        @e55 button "在售" [ctx: 【全黑冰浴桶+DIY】尼龙圆形布艺气圈浴桶--桶身75# - - - 1 在售 2026-12-05 10:57]
+        @e56 button "2026-12-05 10:57" [ctx: 【全黑冰浴桶+DIY】尼龙圆形布艺气圈浴桶--桶身75# - - - 1 在售 2026-12-05 10:57]
+      row "折叠浴桶【圆管G版椭圆】95#粉红草莓兔 - - - 2 在售 2026-12-05 10:57"
+        gridcell "折叠浴桶【圆管G版椭圆】95#粉红草莓兔"
+          @e57 button "折叠浴桶【圆管G版椭圆】95#粉红草莓兔"
+        @e58 button "-" [ctx: 折叠浴桶【圆管G版椭圆】95#粉红草莓兔 - - - 2 在售 2026-12-05 10:57]
+        @e59 button "-" [ctx: 折叠浴桶【圆管G版椭圆】95#粉红草莓兔 - - - 2 在售 2026-12-05 10:57]
+        @e60 button "-" [ctx: 折叠浴桶【圆管G版椭圆】95#粉红草莓兔 - - - 2 在售 2026-12-05 10:57]
+        @e61 button "2" [ctx: 折叠浴桶【圆管G版椭圆】95#粉红草莓兔 - - - 2 在售 2026-12-05 10:57]
+        @e62 button "在售" [ctx: 折叠浴桶【圆管G版椭圆】95#粉红草莓兔 - - - 2 在售 2026-12-05 10:57]
+        @e63 button "2026-12-05 10:57" [ctx: 折叠浴桶【圆管G版椭圆】95#粉红草莓兔 - - - 2 在售 2026-12-05 10:57]
+      row "折叠浴桶【圆管G版椭圆】-桶身95#粉红草莓兔 - - - 2 在售 2026-12-05 10:57"
+        gridcell "折叠浴桶【圆管G版椭圆】-桶身95#粉红草莓兔"
+          @e64 button "折叠浴桶【圆管G版椭圆】-桶身95#粉红草莓兔"

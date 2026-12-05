@@ -1,0 +1,22 @@
+{
+  "before": {
+    "median_ms": 0.18439600535202771,
+    "p95_ms": 0.19879201136063784,
+    "sql_per_call": [
+      1
+    ],
+    "returned_count": 15,
+    "total": null
+  },
+  "after": {
+    "median_ms": 0.2652710027177818,
+    "p95_ms": 0.4095839976798743,
+    "sql_per_call": [
+      2
+    ],
+    "returned_count": 5,
+    "total": 1002
+  },
+  "environment": "local in-memory SQLite; synthetic 1002 open opportunities; warm 40 runs; not production latency",
+  "additional_model_calls": 0
+}

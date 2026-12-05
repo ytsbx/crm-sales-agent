@@ -1,0 +1,34 @@
+test_archive_traversal_symlink_duplicates_refused (test_release.ReleaseTests) ... ok
+test_concurrent_release_refused (test_release.ReleaseTests) ... ok
+test_database_backup_required_for_migration_release (test_release.ReleaseTests) ... ok
+test_default_deploy_is_preflight_only (test_release.ReleaseTests) ... ok
+test_failed_rollback_reports_failure_and_keeps_backup (test_release.ReleaseTests) ... ok
+test_health_failure_restores_code_web_and_mixed_old_records (test_release.ReleaseTests) ... ok
+test_health_wait_retries_starting_service (test_release.ReleaseTests) ... ok
+test_insufficient_space_refused (test_release.ReleaseTests) ... ok
+test_migration_failure_rolls_back_code_and_does_not_start_new_code (test_release.ReleaseTests) ... ok
+test_migration_manifest_must_be_explicit (test_release.ReleaseTests) ... ok
+test_migration_release_compares_live_against_baseline_guards (test_release.ReleaseTests) ... ok
+test_migration_release_upgrades_after_swap_before_start (test_release.ReleaseTests) ... ok
+test_missing_record_preserved_after_rollback (test_release.ReleaseTests) ... ok
+test_partial_version_write_failure_restores_original_records (test_release.ReleaseTests) ... ok
+test_public_failure_after_web_switch_restores_both (test_release.ReleaseTests) ... ok
+test_public_html_and_entry_assets_both_checked (test_release.ReleaseTests) ... ok
+test_public_spa_health_html_is_not_accepted_as_backend_health (test_release.ReleaseTests) ... ok
+test_requirements_or_migration_changes_refused (test_release.ReleaseTests) ... ok
+test_stale_bytecode_link_is_not_silently_followed_during_backup (test_release.ReleaseTests) ... ok
+test_success_two_versions_match_and_keep_business_files_and_old_assets (test_release.ReleaseTests) ... ok
+test_symlink_destination_refused (test_release.ReleaseTests) ... ok
+test_symlinked_backup_refused (test_release.ReleaseTests) ... ok
+test_tampered_or_missing_payload_refused_before_service_stop (test_release.ReleaseTests) ... ok
+test_unexpected_or_secret_payload_refused_even_with_updated_hashes (test_release.ReleaseTests) ... ok
+test_unknown_hotfix_refused (test_release.ReleaseTests) ... ok
+test_wrong_bundle_digest_refused (test_release.ReleaseTests) ... ok
+
+----------------------------------------------------------------------
+Ran 26 tests in 0.331s
+
+OK
+{"status": "preflight_only", "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "migration_change": false}
+{"status": "verified", "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "backup": "/var/folders/mw/z_gf1s5s4jn2f7y9nysxsg800000gn/T/crm-release-test-tuv3gm3g/host/backup/unified-bbbbbbbbbbbb-sc336j_q", "migration_change": true}
+{"status": "verified", "commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "backup": "/var/folders/mw/z_gf1s5s4jn2f7y9nysxsg800000gn/T/crm-release-test-71xy9vbj/host/backup/unified-bbbbbbbbbbbb-26oxqs8g", "migration_change": false}

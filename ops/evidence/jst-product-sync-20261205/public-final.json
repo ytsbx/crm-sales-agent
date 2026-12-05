@@ -1,0 +1,12 @@
+[
+  {
+    "path": "/products",
+    "title": "天初CRM · 企业协同工作平台",
+    "script_resources_reachable": true
+  },
+  {
+    "path": "/customer-survey/00000000-0000-4000-8000-000000000000",
+    "title": "客户满意度问卷",
+    "script_resources_reachable": true
+  }
+]

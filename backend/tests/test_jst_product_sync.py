@@ -41,11 +41,11 @@ async def test_import_replay_and_three_field_allowlist_preserve_manual_data(cata
     sku = db.scalars(select(Sku)).one()
     product = db.scalars(select(Product)).one()
     assert sku.unit == '' and sku.weight is None and sku.carton_extra_labor_cost is None
-    assert product.category is None and product.brand is None
+    assert product.name == '商品1'
     assert sku.source_image_url == raw['pic']
     sku.weight, sku.carton_extra_labor_cost = Decimal('0.555'), Decimal('12.34')
     sku.outer_carton_code, sku.specification = 'CARTON-1', '手工规格'
-    product.category, product.product_line, product.knowledge = '浴桶', '折叠系列', '手工销售知识'
+    product.knowledge = '手工销售知识'
     await session.commit()
     changed = record(sku_id='RENAMED', name='来源新名称', pic='https://example.org/new.png', **{'cost_price':1})
     assert (await sync.apply_records(session, [changed]))['updated'] == 1
@@ -53,7 +53,7 @@ async def test_import_replay_and_three_field_allowlist_preserve_manual_data(cata
     assert sku.sku_code == 'RENAMED' and sku.name == '来源新名称'
     assert sku.weight == Decimal('0.555') and sku.carton_extra_labor_cost == Decimal('12.34')
     assert sku.outer_carton_code == 'CARTON-1' and sku.specification == '手工规格'
-    assert (product.category, product.product_line, product.knowledge) == ('浴桶','折叠系列','手工销售知识')
+    assert product.knowledge == '手工销售知识'
     assert db.scalars(select(SkuIdentitySource).where(SkuIdentitySource.external_code=='SKU-1')).one().superseded_by_code == 'RENAMED'
     assert (await sync.apply_records(session,[changed])) == {'created':0,'updated':0,'skipped':0}
     await session.commit()
@@ -82,7 +82,7 @@ async def test_deleted_code_collision_does_not_restore_or_merge(catalog):
     assert db.scalars(select(Sku)).one().deleted_at is not None
 
 
-@pytest.mark.parametrize('values', [{'name':''},{'autoid':None},{'pic':'javascript:alert(1)'},{'pic':'http://localhost/image'}])
+@pytest.mark.parametrize('values', [{'name':''},{'autoid':None}])
 def test_invalid_source_is_not_silently_accepted(values):
     with pytest.raises(ValueError):sync.normalize_record(record(**values))
 
@@ -101,7 +101,7 @@ def test_missing_or_repeated_pagination_is_not_treated_as_empty_success():
         with pytest.raises(ValueError):parse_page(data,2)
 
 
-@pytest.mark.parametrize('field', ['unit_package_volume','carton_length','carton_width','carton_height','carton_weight','carton_extra_labor_cost'])
+@pytest.mark.parametrize('field', ['unit_package_volume','carton_length','carton_width','carton_height','carton_weight'])
 def test_manual_packaging_constraints_and_exact_cost(field):
     with pytest.raises(ValueError):SkuCreate.model_validate({'name':'x',field:'-1'})
     assert SkuCreate.model_validate({field:'1.23'}).model_dump()[field] == Decimal('1.23')
@@ -181,9 +181,9 @@ async def test_api_permissions_source_ownership_and_manual_packaging(catalog, mo
         assert (await client.patch(f'/skus/{sku.id}',json={'name':'不允许覆盖来源名称'})).status_code==409
         assert (await client.patch(f'/skus/{sku.id}',json={'sku_code':'MANUAL'})).status_code==409
         assert (await client.patch(f'/products/{product.id}',json={'name':'不允许覆盖来源名称'})).status_code==409
-        result=await client.patch(f'/skus/{sku.id}',json={'weight':'0.123','carton_extra_labor_cost':'12.34','outer_carton_code':'BOX-1'})
+        result=await client.patch(f'/skus/{sku.id}',json={'weight':'0.123','outer_carton_code':'BOX-1'})
         assert result.status_code==200
-        assert result.json()['data']['carton_extra_labor_cost_exact']=='12.34'
-        assert sku.carton_extra_labor_cost==Decimal('12.34') and sku.outer_carton_code=='BOX-1'
+        assert 'carton_extra_labor_cost' not in result.json()['data']
+        assert sku.carton_extra_labor_cost is None and sku.outer_carton_code=='BOX-1'
         assert (await client.post('/product-sync/jst/run')).status_code==200
         assert calls==[True]

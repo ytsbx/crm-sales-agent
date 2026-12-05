@@ -1,36 +1,55 @@
 """线索跟进人的读写与可见性判定。
 
-约定：
-- 一条线索可以有多名有效跟进人（`lead_followers.deleted_at IS NULL`）；
-- `leads.owner_id` 仍是「添加人/主责人」，用于展示和分配；
-- 可见性 = 负责人、跟进人、或未分配线索（线索池），三者满足其一即可。
+2026-12-05 主人口径：线索中心不再有「负责人」，只保留「跟进人」。
+`leads.owner_id` 列还在（避免动表、兼容历史数据），但业务上不再写入、
+不再展示、不再用于筛选或统计；一条线索归谁，只看 `lead_followers`。
+
+可见性规则：
+- 管理员 / data_scope=all：全部可见；
+- 普通用户：只看自己参与的线索（`lead_followers` 里有自己）；
+- 一条跟进人都没有的线索：只有持有 `lead:assign` 的主管/管理员可见，
+  避免没人认领的线索堆到每个业务员列表里。
 """
 
-from sqlalchemy import or_, select
+from sqlalchemy import exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.lead.model import Lead, LeadFollower
 from app.modules.user.model import User
 
 
-def lead_scope_clause(owner_ids: list[int] | None):
-    """列表过滤条件：None 表示不做范围限制。
+def has_active_followers_clause():
+    """相关子查询：这条线索至少有一个有效跟进人。"""
+    return exists(
+        select(LeadFollower.id).where(
+            LeadFollower.lead_id == Lead.id,
+            LeadFollower.deleted_at.is_(None),
+        )
+    )
 
-    未分配线索（owner_id 为空）对所有能查看线索的人可见 —— 那是线索池；
-    已分配线索按「负责人或跟进人」是否落在数据范围内判断。
+
+def lead_scope_clause(owner_ids: list[int] | None, *, include_unassigned: bool = False):
+    """列表过滤条件：`owner_ids=None` 表示不做范围限制（管理员）。
+
+    普通用户按「我在跟进人名单里」判断；`include_unassigned=True`（主管）
+    额外能看到一条跟进人都没有的线索。
     """
     if owner_ids is None:
         return None
-    return or_(
-        Lead.owner_id.in_(owner_ids),
-        Lead.owner_id.is_(None),
+    mine = or_(
         Lead.id.in_(
             select(LeadFollower.lead_id).where(
                 LeadFollower.user_id.in_(owner_ids),
                 LeadFollower.deleted_at.is_(None),
             )
         ),
+        # 过渡兜底：迁移前遗留的 owner_id 仍按旧口径可见。
+        # 新数据 owner_id 恒为 NULL，这条不会生效。
+        Lead.owner_id.in_(owner_ids),
     )
+    if include_unassigned:
+        return or_(mine, ~has_active_followers_clause())
+    return mine
 
 
 async def active_follower_ids(
@@ -45,17 +64,33 @@ async def active_follower_ids(
     return list((await session.execute(stmt)).scalars().all())
 
 
+async def has_active_followers(session: AsyncSession, lead_id: int) -> bool:
+    row = (
+        await session.execute(
+            select(LeadFollower.id)
+            .where(
+                LeadFollower.lead_id == lead_id,
+                LeadFollower.deleted_at.is_(None),
+            )
+            .limit(1)
+        )
+    ).first()
+    return row is not None
+
+
 async def is_lead_visible_to(
-    session: AsyncSession, lead: Lead, owner_ids: list[int] | None
+    session: AsyncSession,
+    lead: Lead,
+    owner_ids: list[int] | None,
+    *,
+    include_unassigned: bool = False,
 ) -> bool:
     """单条线索是否在当前用户范围内（与列表同一口径）。"""
     if owner_ids is None:
         return True
-    if lead.owner_id is None:
+    if lead.owner_id is not None and int(lead.owner_id) in owner_ids:
         return True
-    if int(lead.owner_id) in owner_ids:
-        return True
-    return (
+    if (
         await session.execute(
             select(LeadFollower.id)
             .where(
@@ -65,7 +100,11 @@ async def is_lead_visible_to(
             )
             .limit(1)
         )
-    ).first() is not None
+    ).first() is not None:
+        return True
+    if include_unassigned and not await has_active_followers(session, lead.id):
+        return True
+    return False
 
 
 async def followers_map(
@@ -146,8 +185,124 @@ async def add_lead_followers(
     return changed
 
 
+async def remove_lead_follower(
+    session: AsyncSession, lead_id: int, user_id: int
+) -> bool:
+    """把某人移出跟进人（软删）。返回是否确有变化。"""
+    row = (
+        await session.execute(
+            select(LeadFollower)
+            .where(
+                LeadFollower.lead_id == lead_id,
+                LeadFollower.user_id == user_id,
+                LeadFollower.deleted_at.is_(None),
+            )
+            .with_for_update()
+        )
+    ).scalars().first()
+    if row is None:
+        return False
+    from datetime import UTC, datetime
+
+    row.deleted_at = datetime.now(UTC)
+    await session.flush()
+    return True
+
+
+async def remove_all_lead_followers(session: AsyncSession, lead_id: int) -> int:
+    """清空跟进人（用于退回线索池）。返回移除数量。"""
+    rows = (
+        await session.execute(
+            select(LeadFollower)
+            .where(
+                LeadFollower.lead_id == lead_id,
+                LeadFollower.deleted_at.is_(None),
+            )
+            .with_for_update()
+        )
+    ).scalars().all()
+    from datetime import UTC, datetime
+
+    now = datetime.now(UTC)
+    for row in rows:
+        row.deleted_at = now
+    if rows:
+        await session.flush()
+    return len(rows)
+
+
 def follower_ids_of(
     lead_followers: dict[int, list[dict]], lead_id: int
 ) -> list[int]:
     """从批量结果里取某个线索的跟进人 id。"""
     return [item["user_id"] for item in lead_followers.get(lead_id, [])]
+
+
+async def offboard_user_from_leads(
+    session: AsyncSession,
+    user_id: int,
+    *,
+    operator_id: int | None,
+    reason: str,
+) -> tuple[int, int]:
+    """员工停用/离职：把他从所有未结束线索的跟进人里移出。
+
+    返回 `(移出的跟进关系数, 因此退回公海的线索数)`。
+    还有别的跟进人的线索不动；移空了才回公海（status=pending）。
+    已转化/已废弃的线索保留历史，不动。
+    """
+    from datetime import UTC, datetime
+
+    from app.core.audit import write_audit
+
+    rows = (
+        await session.execute(
+            select(LeadFollower, Lead)
+            .join(Lead, Lead.id == LeadFollower.lead_id)
+            .where(
+                LeadFollower.user_id == user_id,
+                LeadFollower.deleted_at.is_(None),
+                Lead.deleted_at.is_(None),
+                Lead.status.in_(("pending", "assigned", "following")),
+            )
+        )
+    ).all()
+    if not rows:
+        return 0, 0
+
+    now = datetime.now(UTC)
+    lead_ids: set[int] = set()
+    for follower, lead in rows:
+        follower.deleted_at = now
+        lead_ids.add(lead.id)
+    await session.flush()
+
+    pooled = 0
+    for lead_id in lead_ids:
+        remaining = (
+            await session.execute(
+                select(LeadFollower.id)
+                .where(
+                    LeadFollower.lead_id == lead_id,
+                    LeadFollower.deleted_at.is_(None),
+                )
+                .limit(1)
+            )
+        ).first()
+        if remaining is None:
+            lead = await session.get(Lead, lead_id)
+            if lead is not None and lead.status in ("pending", "assigned", "following"):
+                lead.status = "pending"
+                pooled += 1
+        await write_audit(
+            session,
+            operator_id=operator_id,
+            action="remove_follower",
+            business_type="lead",
+            business_id=lead_id,
+            before={"follower_id": user_id, "reason": reason},
+            after={"removed": True},
+        )
+
+    await session.flush()
+    return len(rows), pooled

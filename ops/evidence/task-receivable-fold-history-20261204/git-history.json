@@ -1,0 +1,242 @@
+[
+  {
+    "commit": "a65281bc8705104bc42d71cc54a5581e7f685b7a",
+    "meta": "a65281bc|2026-12-03T14:31:18+08:00|fix(task): 非销售角色销售任务只看本人；主管仍看本部门",
+    "state": "fold"
+  },
+  {
+    "commit": "b58e7df764514a7bed3ad17e28fdca4d170df00c",
+    "meta": "b58e7df7|2026-11-30T10:32:08+08:00|style: 批量完成逐条取消改为勾选框",
+    "state": "fold"
+  },
+  {
+    "commit": "1394592e31b9bbf6f3f9193711a089462e208a8a",
+    "meta": "1394592e|2026-11-30T10:15:08+08:00|style: 批量完成标题数量点主色",
+    "state": "fold"
+  },
+  {
+    "commit": "5e93dbd62fa5c22a813bdaf15d8287e3299d3134",
+    "meta": "5e93dbd6|2026-11-30T10:12:48+08:00|style: 批量完成弹窗补层次与优先级色点",
+    "state": "fold"
+  },
+  {
+    "commit": "84c32611a5a68e2331268bbf5a38c9573cd668b2",
+    "meta": "84c32611|2026-11-30T09:50:58+08:00|style: 批量完成弹窗收成中性单色、扁平清单",
+    "state": "fold"
+  },
+  {
+    "commit": "3ab0b78999d272cac12c3b51137648a08909f0e5",
+    "meta": "3ab0b789|2026-11-30T09:38:13+08:00|style: 重排批量完成确认与结果弹窗",
+    "state": "fold"
+  },
+  {
+    "commit": "421651aa07206bdb79f5a2b44d3b380b334039ef",
+    "meta": "421651aa|2026-11-30T09:19:38+08:00|fix: 收口批量完成待核对、加载失败态与新建重试",
+    "state": "fold"
+  },
+  {
+    "commit": "89ee929a05575437c134cc400ea3fbc764c5b5f9",
+    "meta": "89ee929a|2026-11-27T09:21:06+08:00|fix(task): 删客户时取消未完成待办并标注客户已删除",
+    "state": "fold"
+  },
+  {
+    "commit": "bdd6efc9b0da79ced5fc7202ef5b2dff593d5c1d",
+    "meta": "bdd6efc9|2026-11-24T10:34:29+08:00|质量审查 B14-B25：权限/数据范围/金额口径/并发锁/审计/边界等修复与甄别",
+    "state": "fold"
+  },
+  {
+    "commit": "0972ad1d9025bfa9b048fa5032fae8917ad9bedc",
+    "meta": "0972ad1d|2026-11-23T16:27:47+08:00|补：任务列表 rowClassName 接上新建高亮",
+    "state": "no_receivable_detail"
+  },
+  {
+    "commit": "bf49a0103314a44919eb02fdb2b05188a4c0aa97",
+    "meta": "bf49a010|2026-11-23T16:26:53+08:00|交互：新建客户/任务与报价付款条件保存后，结果行短暂高亮",
+    "state": "no_receivable_detail"
+  },
+  {
+    "commit": "123350629ad07202b28d77d1cb0fa9b3d806b8a5",
+    "meta": "12335062|2026-11-21T17:03:00+08:00|CI: 修复静态检查与 UI 回归漂移",
+    "state": "fold"
+  },
+  {
+    "commit": "4d6e6bc74e25d9338e2a95f9920068e8311a4ff2",
+    "meta": "4d6e6bc7|2026-11-21T16:35:29+08:00|checkpoint: 本轮质量修复与并行工作区累计改动",
+    "state": "fold"
+  },
+  {
+    "commit": "7062e43e1c205f77f82db50a3c4d0c4e1545224b",
+    "meta": "7062e43e|2026-11-21T13:28:32+08:00|checkpoint: 验收修复与并行工作区累计改动",
+    "state": "fold"
+  },
+  {
+    "commit": "c5684800fc99836346c412114f7618dd32d8d3c3",
+    "meta": "c5684800|2026-11-20T17:56:18+08:00|AI能力面板由折叠改弹窗、文档依据列宽、价格操作条数说明、任务页灰按钮说明",
+    "state": "no_receivable_detail"
+  },
+  {
+    "commit": "c561c3e37c42961a08d0c6819a8b55867d1b871d",
+    "meta": "c561c3e3|2026-11-20T17:00:27+08:00|工作台六张指标卡改 3 列两行（1440 屏上金额被截）、销售任务关联列放宽",
+    "state": "no_receivable_detail"
+  },
+  {
+    "commit": "7c6ccd88703341a053d0094e1ef1d84d1a1f3bb5",
+    "meta": "7c6ccd88|2026-11-20T15:07:33+08:00|style(list): 审批/文档/任务三页一页装得下时收起分页条，审批页标题对齐菜单",
+    "state": "no_receivable_detail"
+  },
+  {
+    "commit": "6f95d4c569ec894de014cd7af50ccfe7ca06a05e",
+    "meta": "6f95d4c5|2026-11-20T13:11:10+08:00|style: 文字按钮去掉投影药丸感、客户/任务/企微页头降级次要动作、报价页运费提示去重、任务列宽重分配",
+    "state": "no_receivable_detail"
+  },
+  {
+    "commit": "7616dfac584053b2f122dca06ba6b2eeeb85751d",
+    "meta": "7616dfac|2026-11-20T09:06:48+08:00|style(table): 不能点的名称也给一档「深色 500」主标识",
+    "state": "no_receivable_detail"
+  },
+  {
+    "commit": "dc60a85e41429fa5f01dafe3b179a924a24cc604",
+    "meta": "dc60a85e|2026-11-19T18:20:56+08:00|style(tasks): 截止时间不再整列染红，逾期只靠红点标签",
+    "state": "no_receivable_detail"
+  },
+  {
+    "commit": "8b2a1ce34f8957fe73c3b55bde1b73d8b1460ccc",
+    "meta": "8b2a1ce3|2026-11-19T18:12:46+08:00|style(list): 销售任务 / 公海回收的操作列也分清主次",
+    "state": "no_receivable_detail"
+  },
+  {
+    "commit": "ccd6d5f8e845bbf1c55fe5d3a08dafd5eeed561f",
+    "meta": "ccd6d5f8|2026-11-19T16:06:01+08:00|style(modal): 弹窗表单改成\"分组浅蓝卡片\"——段标题竖条 + 卡内两列 + 浅蓝提示块",
+    "state": "no_receivable_detail"
+  },
+  {
+    "commit": "d900aafe705ab5a0a3792652a0af460d052c1227",
+    "meta": "d900aafe|2026-11-19T15:50:09+08:00|fix(task): 上一版误把工作区里别人未提交的交接功能一起提交了，回退到主干版本只保留弹窗改造",
+    "state": "no_receivable_detail"
+  },
+  {
+    "commit": "3c7978406ff9cc8a6d66c09bcc51d2859a73f987",
+    "meta": "3c797840|2026-11-19T15:49:29+08:00|style(modal): 跟进记录 / 新建线索 / 新建任务 也换成行式表单 + 统一头部",
+    "state": "fold"
+  },
+  {
+    "commit": "0de26f6755962cf7cee9db0424fe81636ab94117",
+    "meta": "0de26f67|2026-11-19T10:08:34+08:00|style(frontend): 工作台金额列右对齐、销售任务间距",
+    "state": "no_receivable_detail"
+  },
+  {
+    "commit": "db6c8b7e24fe0913c33f86bf0dbc32ca90005a87",
+    "meta": "db6c8b7e|2026-11-18T20:12:25+08:00|fix(frontend): 回收复核表在 1440/1024 不再裁列，修设置页 [object Object] 与竖排文字",
+    "state": "no_receivable_detail"
+  },
+  {
+    "commit": "60e4e3205b56aaf3b791c1cf0526ca01f03f2fe2",
+    "meta": "60e4e320|2026-11-17T13:12:48+08:00|style(global): 全站主按钮「实心蓝块」→「白底蓝边」65 处 + 描边主按钮补主色边",
+    "state": "no_receivable_detail"
+  },
+  {
+    "commit": "eb03cd26484665fdb50ec3d7dae0c544ca7ecc7a",
+    "meta": "eb03cd26|2026-11-17T12:43:46+08:00|style(list): 行数少的列表页不再用一张满屏大卡装 5 行数据",
+    "state": "no_receivable_detail"
+  },
+  {
+    "commit": "b614221437f21b2d86a4cd29efe2b3bf7d544f4c",
+    "meta": "b6142214|2026-11-16T16:57:50+08:00|style(modal): 49 个未设宽度的表单弹窗统一补到 520",
+    "state": "no_receivable_detail"
+  },
+  {
+    "commit": "06c487e21ffcd9fbee4516af830cc530194fc187",
+    "meta": "06c487e2|2026-11-16T14:41:02+08:00|style(status): 状态色块统一换成「小圆点 + 文字」，一屏不再是一面彩色墙",
+    "state": "no_receivable_detail"
+  },
+  {
+    "commit": "964032c536461f1a8cffadb96b73c50c4ba313ec",
+    "meta": "964032c5|2026-11-16T13:39:57+08:00|fix(layout): 修全站表格与图表撑破内容区的几处",
+    "state": "no_receivable_detail"
+  },
+  {
+    "commit": "56bc7b97e4f3c8aaaa7fa54db5566b598c9e5e35",
+    "meta": "56bc7b97|2026-11-14T17:32:23+08:00|style: 任务列表逾期改为小标签，截止时间截到分钟",
+    "state": "no_receivable_detail"
+  },
+  {
+    "commit": "d960443217e781122dfacaa55be0fe187a7cb419",
+    "meta": "d9604432|2026-11-14T15:43:53+08:00|feat: 列表空态从一行灰字改成「图标 + 结论 + 怎么开始」",
+    "state": "no_receivable_detail"
+  },
+  {
+    "commit": "d6e147ea0f9fcfac204398636e42c0a8bb50bc16",
+    "meta": "d6e147ea|2026-10-24T00:00:35-07:00|fix task customer links to display visible customer names",
+    "state": "no_receivable_detail"
+  },
+  {
+    "commit": "400a644a8504102cfb5501155b8d37eec8f9fed6",
+    "meta": "400a644a|2026-10-19T16:43:01+08:00|fix: harden CRM workflows and confirmation safeguards",
+    "state": "no_receivable_detail"
+  },
+  {
+    "commit": "591d421e81c40110d7d2d9db4e54c42f19dfeecc",
+    "meta": "591d421e|2026-10-17T10:24:25+08:00|fix: unify CRM time displays in Beijing timezone",
+    "state": "no_receivable_detail"
+  },
+  {
+    "commit": "bb0c8598b67be1ba2e58f429b89976dce3b7a436",
+    "meta": "bb0c8598|2026-10-16T18:09:17+08:00|feat: 完善钉钉审批闭环与三表打样模板",
+    "state": "no_receivable_detail"
+  },
+  {
+    "commit": "55596eaff2e32f9213dd22920e1a1184ca8db4d4",
+    "meta": "55596eaf|2026-10-16T09:38:34+08:00|feat: accept customer contract originals and link DingTalk approval with return tracking",
+    "state": "no_receivable_detail"
+  },
+  {
+    "commit": "0b9aa35272deca38197349b9e480b0328fbb8389",
+    "meta": "0b9aa352|2026-10-15T16:53:44+08:00|feat: prepare contract seal workflow and return tracking with verified template guards",
+    "state": "no_receivable_detail"
+  },
+  {
+    "commit": "ef47c8728bc979709bcec867ffe0f8eea2a4dbbf",
+    "meta": "ef47c872|2026-10-12T18:19:17+08:00|第四轮审查返修 + 报价发送/运费死胡同重做 + 交接文档",
+    "state": "no_receivable_detail"
+  },
+  {
+    "commit": "13167b6bb648238d47d13e405fc9fbca01ea5f8d",
+    "meta": "13167b6b|2026-10-09T14:22:09+08:00|任务严格并发校验：接口收客户端版本号，对不上就拒绝（口径与主人确认）",
+    "state": "no_receivable_detail"
+  },
+  {
+    "commit": "35c2eb9bc964dac5f17a4715190516b091a9881c",
+    "meta": "35c2eb9b|2026-10-09T13:50:38+08:00|B2-06 任务中心补「转交」与「批量完成」入口，并回写跳过原因",
+    "state": "no_receivable_detail"
+  },
+  {
+    "commit": "6d069911ba9f8d1ed68a51f5eaddefaaa917cd02",
+    "meta": "6d069911|2026-10-08T16:34:06+08:00|第十一批复审返修（11.6）：任务页「关联」列补上报价 / 订单 / 打样",
+    "state": "no_receivable_detail"
+  },
+  {
+    "commit": "ac31f04b1bcb3fa4c32d499d91840c42ab69e9e8",
+    "meta": "ac31f04b|2026-10-06T12:34:21+08:00|第四批 §5.1.6 + 第五批新品洞察 + 界面可读性",
+    "state": "no_receivable_detail"
+  },
+  {
+    "commit": "cde1e6a5a80d63f15e7fd502f309dcff3195c12e",
+    "meta": "cde1e6a5|2026-10-05T18:20:47+08:00|补充合同关系链与月结待办入口",
+    "state": "no_receivable_detail"
+  },
+  {
+    "commit": "765a356a3c1f1faaa08c81ea6a767720ac2a909e",
+    "meta": "765a356a|2026-09-27T14:00:26+08:00|权限体验与数据范围：403 明示文案、菜单按权限过滤、工作台动态流接数据范围、演示数据种子脚本",
+    "state": "no_receivable_detail"
+  },
+  {
+    "commit": "008a9f45cb87ca5b4bf610cb0f80d3f3baaa7493",
+    "meta": "008a9f45|2026-09-26T19:56:02+08:00|界面风格收口第二批：SectionCard 全站统一 + 次要文字色对齐设计稿",
+    "state": "no_receivable_detail"
+  },
+  {
+    "commit": "ddb3d4a9526b2cf53af898e8f86f6f7613240226",
+    "meta": "ddb3d4a9|2026-09-24T18:19:23+08:00|报价驱动型销售 CRM V1.1：完整实现（Phase 0-6）",
+    "state": "no_receivable_detail"
+  }
+]

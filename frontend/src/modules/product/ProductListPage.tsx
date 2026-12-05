@@ -19,9 +19,6 @@ import CsvImportButtons from '../../shared/components/CsvImportButtons'
 
 const EMPTY_FORM: ProductPayload = {
   name: '',
-  product_line: '',
-  category: '',
-  brand: '',
   description: '',
 }
 
@@ -130,9 +127,6 @@ export default function ProductListPage() {
         </button>
       ),
     },
-    { title: '款式分类', dataIndex: 'product_line', width: compact ? 100 : 140, render: (v: string | null) => v ?? '-' },
-    { title: '产品大类', dataIndex: 'category', width: compact ? 100 : 120, render: (v: string | null) => v ?? '-' },
-    { title: '品牌', dataIndex: 'brand', width: compact ? 90 : 120, render: (v: string | null) => v ?? '-' },
     { title: 'SKU 数', dataIndex: 'sku_count', width: compact ? 70 : 90 },
     {
       title: '状态',
@@ -161,9 +155,9 @@ export default function ProductListPage() {
           <Input
             // 支持 SKU 编码 / SKU 名称（2026-10-10）。业务员手里拿到的常常是
             // `TP-1210-ST` 这种编码、或者「田字塑料托盘 1200×1000 黑色」这种 SKU 名，
-            // 从前只能搜产品名/产品线/品牌，拿编码搜是空结果。
+            // 从前只能搜产品名，拿编码搜是空结果。
             // 文案一并写出来 —— 能搜什么不写清楚，等于没做。
-            placeholder="搜索产品名称 / SKU 编码 / SKU 名称 / 产品线 / 品牌"
+            placeholder="搜索产品名称 / SKU 编码 / SKU 名称"
             value={keywordInput}
             onChange={setKeywordInput}
             onEnterPress={() => {
@@ -186,6 +180,7 @@ export default function ProductListPage() {
             查询
           </Button>
           <div style={{ flex: 1 }} />
+          <Button theme="outline" onClick={() => navigate('/product-inventory')}>产品库存</Button>
           {/* 下面那组「产品模板 / SKU模板 / 导出 / 批量导入」整组都要「产品管理」权限
               （后端 io_router 也按同一个权限把守）。没有权限的角色从前是**什么都看不到、
               也什么都不知道** —— 这里补一句常驻灰字：缺哪个权限、找谁开、或者请谁代做。
@@ -316,27 +311,6 @@ export default function ProductListPage() {
               <div className="full">
                 <FormLabel required>产品名称</FormLabel>
                 <Input value={form.name} onChange={(v) => setForm({ ...form, name: v })} />
-              </div>
-              <div>
-                <div className="form-field-label">款式分类</div>
-                <Input
-                  value={form.product_line ?? ''}
-                  onChange={(v) => setForm({ ...form, product_line: v })}
-                  placeholder="塑料制品"
-                />
-              </div>
-              <div>
-                <div className="form-field-label">产品大类</div>
-                <Input
-                  value={form.category ?? ''}
-                  onChange={(v) => setForm({ ...form, category: v })}
-                  placeholder="自行填写产品分类"
-                  maxLength={64}
-                />
-              </div>
-              <div className="full">
-                <div className="form-field-label">品牌</div>
-                <Input value={form.brand ?? ''} onChange={(v) => setForm({ ...form, brand: v })} />
               </div>
               <div className="full">
                 <div className="form-field-label">销售说明</div>

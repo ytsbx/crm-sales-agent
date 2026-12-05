@@ -1,0 +1,28 @@
+{
+  "state": "tested_candidate_not_merged_or_deployed",
+  "scope": "All enabled JST goods; code, name, source image only. No item_type filtering. Manual classifications/packaging/labor cost/photos remain CRM-owned. No MES writes.",
+  "full_offline_regression_passed": 2725,
+  "warnings": 2,
+  "frontend_build_passed": true,
+  "patch_apply_check_passed": true,
+  "parallel_target_changes_detected": false,
+  "isolated_postgres": {
+    "empty_database_migrations_succeeded": true,
+    "real_recent_skus_imported": 17,
+    "product_groups_created": 10,
+    "replay_created": 0,
+    "manual_values_preserved": true,
+    "lease_concurrency_and_stale_worker_fencing_passed": true,
+    "no_connection_held_during_external_fetch": true
+  },
+  "not_completed": [
+    "Final model-to-migration comparison was not executed because automatic approval review could not complete due to usage limit",
+    "Candidate not synced to shared repository; no Git commit/push",
+    "No production migration or product import; scheduler remains disabled",
+    "No final browser UI acceptance",
+    "Full historical JST catalog not imported or reconciled; recent sample only"
+  ],
+  "approval_failure": "Review failure due to usage limit, not a finding that the action was unsafe. No bypass attempted.",
+  "candidate": "/tmp/crm-jst-products-20261205/candidate",
+  "patch": "/tmp/crm-jst-products-20261205/implementation.patch"
+}

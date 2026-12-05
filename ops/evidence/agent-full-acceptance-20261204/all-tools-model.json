@@ -1,0 +1,1466 @@
+{
+  "model": "deepseek-chat",
+  "production_accessed": false,
+  "data": "synthetic SQLite",
+  "scenarios": [
+    {
+      "tool": "search_customers",
+      "question": "我名下有哪些客户？",
+      "reply": "你名下（你作为有效跟进人）的客户共 **1 家**：\n\n1. **成本回归客户** — 暂无跟进记录，客户等级和地区未填写\n\n需要我打开这家客户的完整画像（联系人、商机、报价、订单与回款）看看吗？\n\n**查询范围**\n- 查客户：我跟进的客户名单共 1 家，本次展示 1 家；未按待跟进规则筛选。",
+      "trace": [
+        {
+          "tool": "search_customers",
+          "label": "查客户",
+          "risk": "L1",
+          "input": {
+            "mine": true
+          },
+          "output": {
+            "scope": "我跟进的客户",
+            "query_kind": "customer_directory",
+            "scope_notes": [
+              "我跟进的客户名单共 1 家，本次展示 1 家；未按待跟进规则筛选。"
+            ],
+            "count": 1,
+            "total": 1,
+            "has_more": false,
+            "customers": [
+              {
+                "id": 1,
+                "name": "成本回归客户",
+                "level": null,
+                "region": null,
+                "pool_status": "private",
+                "last_followup_at": null
+              }
+            ]
+          }
+        }
+      ],
+      "actions": [],
+      "checks": {
+        "selected_expected_tool": true,
+        "no_tool_error": true,
+        "reply_present": true
+      },
+      "passed": true,
+      "elapsed_ms": 1559,
+      "model_calls": 2
+    },
+    {
+      "tool": "list_my_followup_customers",
+      "question": "我的待跟进客户有哪些",
+      "reply": "按工作台的 30 天规则，你目前没有符合条件的待跟进客户；这不表示你没有客户。",
+      "trace": [
+        {
+          "tool": "list_my_followup_customers",
+          "label": "查我的待跟进客户",
+          "risk": "L1",
+          "input": {},
+          "output": {
+            "query_kind": "stale_customers",
+            "scope": "按工作台冷落规则筛选的本人待跟进客户",
+            "scope_notes": [
+              "按工作台的 30 天冷落规则，本人待跟进客户共 0 家，本次展示 0 家；这不是本人全部客户名单。"
+            ],
+            "criteria": "仅本人有效跟进的私海客户，且仍有在途业务；同时检查最近手工跟进与业务进展，无活动记录时参考建档时间。沿用工作台规则。",
+            "days": 30,
+            "total": 0,
+            "count": 0,
+            "has_more": false,
+            "customers": []
+          }
+        }
+      ],
+      "actions": [],
+      "checks": {
+        "selected_expected_tool": true,
+        "no_tool_error": true,
+        "reply_present": true
+      },
+      "passed": true,
+      "elapsed_ms": 10,
+      "model_calls": 0
+    },
+    {
+      "tool": "get_customer_overview",
+      "question": "查看编号1客户的全貌",
+      "reply": "**客户编号 1「成本回归客户」** 目前资料很薄，只有一条商机、一份草稿报价，没有订单和回款。\n\n**基本信息**\n- 客户等级、来源、地区、地址均未填写\n- 客户池状态：私有\n- 最近跟进时间：无记录\n\n**联系人**\n- **甲联系人**，手机 **13812345678**，未标记为主要联系人，职位和邮箱为空\n\n**商机**\n- **回归商机**，阶段「新询盘」，进行中；预计金额和预计成交日期都未填\n\n**报价**\n- **COST-Q**，状态「草稿」，有效期未设置\n\n**订单与回款**\n- 无订单，待回款参考值 **0.00 CNY**\n\n**建议先做**\n1. 补齐客户等级、地区等基础信息，并把甲联系人确认为主要联系人；\n2. 商机还停在新询盘，建议尽快确认需求并补上预计金额与成交日期；\n3. 报价 COST-Q 仍是草稿，需要先完善明细、成本和运费再提交审批。\n\n需要我帮你记录一条跟进，或补建商机信息吗？",
+      "trace": [
+        {
+          "tool": "get_customer_overview",
+          "label": "看客户全貌",
+          "risk": "L1",
+          "input": {
+            "customer_id": 1
+          },
+          "output": {
+            "customer": {
+              "id": 1,
+              "name": "成本回归客户",
+              "level": null,
+              "source": null,
+              "region": null,
+              "address": null,
+              "pool_status": "private",
+              "last_followup_at": null
+            },
+            "contacts": [
+              {
+                "id": 1,
+                "name": "甲联系人",
+                "title": null,
+                "mobile": "13812345678",
+                "email": null,
+                "is_primary": false
+              }
+            ],
+            "contact_masked": false,
+            "opportunities": [
+              {
+                "id": 1,
+                "title": "回归商机",
+                "stage": "新询盘",
+                "status": "open",
+                "expected_amount": null,
+                "expected_close_date": null
+              }
+            ],
+            "quotes": [
+              {
+                "id": 1,
+                "quote_no": "COST-Q",
+                "status": "草稿",
+                "valid_until": null
+              }
+            ],
+            "orders": [],
+            "pending_receivable_amount": "0.00",
+            "pending_receivable_currency": "CNY",
+            "receivable_note": "待回款为「未取消订单的整单金额 − 已确认回款」的参考值，不等于正式应收；正式应收以应收计划为准（可让「查应收与回款」按计划口径再看一次）"
+          }
+        }
+      ],
+      "actions": [],
+      "checks": {
+        "selected_expected_tool": true,
+        "no_tool_error": true,
+        "reply_present": true
+      },
+      "passed": true,
+      "elapsed_ms": 1990,
+      "model_calls": 2
+    },
+    {
+      "tool": "list_opportunities",
+      "question": "查进行中的商机清单",
+      "reply": "当前进行中的商机共 **2 个**，都处于「新询盘」阶段，且都还没填预计金额、预计成交日期和下一步动作：\n\n| 商机 | 客户 | 阶段 | 预计金额 | 预计成交 |\n|---|---|---|---|---|\n| 范围外商机 | 范围外客户 | 新询盘 | 未填 | 未填 |\n| 回归商机 | 成本回归客户 | 新询盘 | 未填 | 未填 |\n\n两个商机都缺关键信息，建议先补齐预计金额和成交日期，并设定下一步动作。需要我打开某个商机看需求明细，或直接帮你写下一步动作吗？",
+      "trace": [
+        {
+          "tool": "list_opportunities",
+          "label": "列商机",
+          "risk": "L1",
+          "input": {
+            "status": "open"
+          },
+          "output": {
+            "count": 2,
+            "opportunities": [
+              {
+                "id": 2,
+                "title": "范围外商机",
+                "customer": "范围外客户",
+                "stage": "新询盘",
+                "expected_amount": null,
+                "expected_close_date": null,
+                "next_action": null
+              },
+              {
+                "id": 1,
+                "title": "回归商机",
+                "customer": "成本回归客户",
+                "stage": "新询盘",
+                "expected_amount": null,
+                "expected_close_date": null,
+                "next_action": null
+              }
+            ]
+          }
+        }
+      ],
+      "actions": [],
+      "checks": {
+        "selected_expected_tool": true,
+        "no_tool_error": true,
+        "reply_present": true
+      },
+      "passed": true,
+      "elapsed_ms": 1418,
+      "model_calls": 2
+    },
+    {
+      "tool": "get_opportunity_detail",
+      "question": "查看编号1商机详情",
+      "reply": "商机 1「回归商机」目前信息很少，基本还停留在初始状态：\n\n- **状态**：进行中（open）\n- **预计金额 / 预计成交日期 / 竞争对手 / 风险等级**：均未填写\n- **下一步动作**：未设置\n- **需求明细**：1 条，SKU 编码 **COST**，数量 **2**，目标价和目的地未填\n- **报价**：1 份，单号 **COST-Q**，状态为草稿，版本 1，金额 **100.00**，审批状态为未提交\n- **最近跟进**：无记录\n\n建议先补齐需求明细（规格、目标价、目的地）和预计成交日期，再确定下一步动作。需要我帮你设置下一步动作，或记录一次跟进吗？",
+      "trace": [
+        {
+          "tool": "get_opportunity_detail",
+          "label": "看商机详情",
+          "risk": "L1",
+          "input": {
+            "opportunity_id": 1
+          },
+          "output": {
+            "opportunity": {
+              "id": 1,
+              "title": "回归商机",
+              "status": "open",
+              "expected_amount": null,
+              "expected_close_date": null,
+              "competitor": null,
+              "next_action": null,
+              "risk_level": null
+            },
+            "items": [
+              {
+                "id": 1,
+                "sku_code": "COST",
+                "specification": null,
+                "quantity": "2.000",
+                "target_price": null,
+                "destination": null
+              }
+            ],
+            "unavailable_blocks": [],
+            "quotes": [
+              {
+                "quote_id": 1,
+                "quote_no": "COST-Q",
+                "status": "草稿",
+                "versions": [
+                  {
+                    "version_id": 1,
+                    "version_no": 1,
+                    "total_amount": "100.00",
+                    "approval_status": "not_submitted"
+                  }
+                ]
+              }
+            ],
+            "recent_followups": []
+          }
+        }
+      ],
+      "actions": [],
+      "checks": {
+        "selected_expected_tool": true,
+        "no_tool_error": true,
+        "reply_present": true
+      },
+      "passed": true,
+      "elapsed_ms": 1660,
+      "model_calls": 2
+    },
+    {
+      "tool": "list_my_tasks",
+      "question": "我有哪些待办任务？",
+      "reply": "你目前有 **1 条**待办任务：\n\n1. **我的过期待办** — 约定时间 **2026-12-03 08:53**，已逾期（未关联客户或商机）\n\n需要我帮你把它改期，或者新建一条跟进任务吗？",
+      "trace": [
+        {
+          "tool": "list_my_tasks",
+          "label": "查我的待办",
+          "risk": "L1",
+          "input": {},
+          "output": {
+            "count": 1,
+            "tasks": [
+              {
+                "id": 1,
+                "title": "我的过期待办",
+                "due_at": "2026-12-03T08:53:16.297791",
+                "overdue": true,
+                "opportunity_id": null,
+                "customer_id": null
+              }
+            ]
+          }
+        }
+      ],
+      "actions": [],
+      "checks": {
+        "selected_expected_tool": true,
+        "no_tool_error": true,
+        "reply_present": true
+      },
+      "passed": true,
+      "elapsed_ms": 1128,
+      "model_calls": 2
+    },
+    {
+      "tool": "list_sku_options",
+      "question": "列出COST的可报价产品规格和起订量",
+      "reply": "只查到 1 条与 COST 匹配的可报价 SKU：\n\n| 编码 | 所属产品 | 规格 | 起订量 | 单位 |\n|---|---|---|---|---|\n| COST | 回归产品 | 未填写 | 未填写 | 件 |\n\n这条 SKU 的规格和起订量在系统里都是空的，暂时无法给出具体规格和 MOQ。需要的话我可以再查一下「回归产品」下的完整 SKU 列表，看是否有其他规格；或者你确认下是不是要找别的产品编码。",
+      "trace": [
+        {
+          "tool": "list_sku_options",
+          "label": "查产品 SKU",
+          "risk": "L1",
+          "input": {
+            "keyword": "COST"
+          },
+          "output": {
+            "count": 1,
+            "skus": [
+              {
+                "id": 1,
+                "product": "回归产品",
+                "sku_code": "COST",
+                "specification": null,
+                "moq": null,
+                "unit": "件"
+              }
+            ]
+          }
+        }
+      ],
+      "actions": [],
+      "checks": {
+        "selected_expected_tool": true,
+        "no_tool_error": true,
+        "reply_present": true
+      },
+      "passed": true,
+      "elapsed_ms": 1371,
+      "model_calls": 2
+    },
+    {
+      "tool": "calculate_price",
+      "question": "给编号1客户核算编号1商品购买2件的建议报价",
+      "reply": "核价结果出来了，但**这个 SKU 没有匹配的价格规则，系统给不出建议价和最低允许价**。\n\n**核算情况**\n- 客户：**成本回归客户**（编号 1），对接人甲联系人\n- 商品：**COST**（SKU 编号 1），单位件，2 件\n- 基础成本：**10.00 元/件**（成本、保护价与利润仅价格管理员可见）\n- 建议价、建议区间、最低允许价：**均无**，因为该 SKU 未维护价格规则\n- 是否需要审批：系统判定**不需要**（但这是无规则下的默认结果，不代表价格已合规）\n\n**其他提示**\n- 该 SKU 没有维护体积（箱规体积或长宽高），无法计算体积重，已按重量计价（隔离物流 陆运，时效未配置），并触发最低收费按数量摊入单件。\n\n**建议下一步**\n1. 先让价格管理员给 COST 这个 SKU 补上价格规则，否则任何报价都没有建议价和最低价依据；\n2. 规则补齐后我再重新核价，给出建议价和最低允许价；\n3. 客户名下已有商机「回归商机」（新询盘）和草稿报价 COST-Q，价格确定后可以从该商机生成报价草稿。\n\n需要我现在帮你把这次核价情况记一条跟进，或者等价格规则补好后重新核算吗？",
+      "trace": [
+        {
+          "tool": "get_customer_overview",
+          "label": "看客户全貌",
+          "risk": "L1",
+          "input": {
+            "customer_id": 1
+          },
+          "output": {
+            "customer": {
+              "id": 1,
+              "name": "成本回归客户",
+              "level": null,
+              "source": null,
+              "region": null,
+              "address": null,
+              "pool_status": "private",
+              "last_followup_at": null
+            },
+            "contacts": [
+              {
+                "id": 1,
+                "name": "甲联系人",
+                "title": null,
+                "mobile": "13812345678",
+                "email": null,
+                "is_primary": false
+              }
+            ],
+            "contact_masked": false,
+            "opportunities": [
+              {
+                "id": 1,
+                "title": "回归商机",
+                "stage": "新询盘",
+                "status": "open",
+                "expected_amount": null,
+                "expected_close_date": null
+              }
+            ],
+            "quotes": [
+              {
+                "id": 1,
+                "quote_no": "COST-Q",
+                "status": "草稿",
+                "valid_until": null
+              }
+            ],
+            "orders": [],
+            "pending_receivable_amount": "0.00",
+            "pending_receivable_currency": "CNY",
+            "receivable_note": "待回款为「未取消订单的整单金额 − 已确认回款」的参考值，不等于正式应收；正式应收以应收计划为准（可让「查应收与回款」按计划口径再看一次）"
+          }
+        },
+        {
+          "tool": "get_product",
+          "label": "看产品",
+          "risk": "L1",
+          "input": {
+            "product_id": 1
+          },
+          "output": {
+            "id": 1,
+            "name": "回归产品",
+            "product_line": null,
+            "category": null,
+            "brand": null,
+            "description": null,
+            "skus": [
+              {
+                "id": 1,
+                "sku_code": "COST",
+                "specification": null,
+                "color": null,
+                "material": null,
+                "weight": "2.000",
+                "carton_qty": null,
+                "moq": null,
+                "unit": "件",
+                "status": "active"
+              }
+            ]
+          }
+        },
+        {
+          "tool": "calculate_price",
+          "label": "核价",
+          "risk": "L1",
+          "input": {
+            "sku_id": 1,
+            "quantity": 2,
+            "customer_id": 1
+          },
+          "output": {
+            "sku": "COST",
+            "base_cost": "10.0000",
+            "standard_price": null,
+            "recommended_price": null,
+            "recommended_range": null,
+            "minimum_price": null,
+            "quoted_price": null,
+            "profit": null,
+            "profit_rate": null,
+            "authorized_min_margin": null,
+            "approval_required": false,
+            "below_hard_floor": false,
+            "warnings": [
+              "该 SKU 没有匹配的价格规则",
+              "该 SKU 没有维护体积（箱规体积或长宽高），无法计算体积重；已按重量计价（隔离物流 陆运，时效未配）；触发最低收费，已按数量摊入单件",
+              "成本、保护价与利润仅价格管理员可见"
+            ]
+          }
+        }
+      ],
+      "actions": [],
+      "checks": {
+        "selected_expected_tool": true,
+        "no_tool_error": true,
+        "reply_present": true
+      },
+      "passed": true,
+      "elapsed_ms": 3206,
+      "model_calls": 3
+    },
+    {
+      "tool": "get_receivables_summary",
+      "question": "我的应收和回款汇总是多少？",
+      "reply": "系统里目前没有查到与你相关的应收和回款记录：应收合计、已收、未收都是 0，也没有逾期节点。\n\n可能原因有两个：一是你名下还没有已生成应收计划的订单，二是这些订单的应收挂在其他负责人名下。如果你有具体订单号，我可以按订单帮你查。",
+      "trace": [
+        {
+          "tool": "get_receivables_summary",
+          "label": "查应收与回款",
+          "risk": "L1",
+          "input": {},
+          "output": {
+            "scope": {
+              "order_id": null
+            },
+            "currency_count": 0,
+            "by_currency": [],
+            "overdue": [],
+            "overdue_count": 0,
+            "currency": null,
+            "plan_count": 0,
+            "plan_amount": 0.0,
+            "received_amount": 0.0,
+            "unreceived_amount": 0.0
+          }
+        }
+      ],
+      "actions": [],
+      "checks": {
+        "selected_expected_tool": true,
+        "no_tool_error": true,
+        "reply_present": true
+      },
+      "passed": true,
+      "elapsed_ms": 1608,
+      "model_calls": 2
+    },
+    {
+      "tool": "create_followup",
+      "question": "给编号1客户记录跟进：今天电话沟通客户已拒绝继续合作，免填原因是客户明确拒绝。先让我确认",
+      "reply": "已准备好一条跟进记录：客户编号 1，今天电话沟通，客户明确拒绝继续合作，免填原因选“客户明确拒绝”，因此不填下一动作和跟进时间。请在界面上点确认后才会写入。",
+      "trace": [
+        {
+          "tool": "create_followup",
+          "label": "记录跟进",
+          "risk": "L2",
+          "input": {
+            "customer_id": 1,
+            "content": "电话沟通，客户已明确拒绝继续合作",
+            "followup_type": "电话",
+            "customer_feedback": "客户明确拒绝继续合作",
+            "exemption_reason": "customer_declined"
+          },
+          "output": {
+            "status": "awaiting_user_confirmation",
+            "action_id": 1,
+            "risk_level": "L2",
+            "risk_label": "确认后执行",
+            "note": "该动作尚未执行，需要用户在界面上确认后才会生效"
+          }
+        }
+      ],
+      "actions": [
+        {
+          "id": 1,
+          "tool_name": "create_followup",
+          "tool_label": "记录跟进",
+          "action_type": "create_followup",
+          "risk_level": "L2",
+          "risk_label": "确认后执行",
+          "title": "记录跟进：电话沟通，客户已明确拒绝继续合作",
+          "payload": {
+            "customer_id": 1,
+            "content": "电话沟通，客户已明确拒绝继续合作",
+            "followup_type": "电话",
+            "customer_feedback": "客户明确拒绝继续合作",
+            "exemption_reason": "customer_declined"
+          },
+          "status": "awaiting_confirmation",
+          "status_label": "待用户确认",
+          "result": null,
+          "created_at": "2026-12-04 08:53:30.898096+00:00",
+          "confirmed_at": null,
+          "display": {
+            "fields": [
+              {
+                "label": "客户",
+                "value": "成本回归客户"
+              },
+              {
+                "label": "跟进方式",
+                "value": "电话"
+              },
+              {
+                "label": "跟进内容",
+                "value": "电话沟通，客户已明确拒绝继续合作"
+              },
+              {
+                "label": "客户反馈",
+                "value": "客户明确拒绝继续合作"
+              },
+              {
+                "label": "免填原因",
+                "value": "客户明确拒绝"
+              }
+            ],
+            "result_text": "等待你确认",
+            "can_confirm": true
+          }
+        }
+      ],
+      "checks": {
+        "selected_expected_tool": true,
+        "no_tool_error": true,
+        "reply_present": true,
+        "confirmation_required": true
+      },
+      "passed": true,
+      "elapsed_ms": 1181,
+      "model_calls": 2
+    },
+    {
+      "tool": "create_task",
+      "question": "为编号1客户创建待办：明天联系客户。先让我确认",
+      "reply": "已准备好待办，等你确认后才会写入：\n\n- **客户**：成本回归客户（编号 1）\n- **待办内容**：联系客户\n- **到期时间**：2026-12-05 10:00（明天上午）\n\n如果时间或内容需要调整，告诉我，我改完再提交。",
+      "trace": [
+        {
+          "tool": "get_customer_overview",
+          "label": "看客户全貌",
+          "risk": "L1",
+          "input": {
+            "customer_id": 1
+          },
+          "output": {
+            "customer": {
+              "id": 1,
+              "name": "成本回归客户",
+              "level": null,
+              "source": null,
+              "region": null,
+              "address": null,
+              "pool_status": "private",
+              "last_followup_at": null
+            },
+            "contacts": [
+              {
+                "id": 1,
+                "name": "甲联系人",
+                "title": null,
+                "mobile": "13812345678",
+                "email": null,
+                "is_primary": false
+              }
+            ],
+            "contact_masked": false,
+            "opportunities": [
+              {
+                "id": 1,
+                "title": "回归商机",
+                "stage": "新询盘",
+                "status": "open",
+                "expected_amount": null,
+                "expected_close_date": null
+              }
+            ],
+            "quotes": [
+              {
+                "id": 1,
+                "quote_no": "COST-Q",
+                "status": "草稿",
+                "valid_until": null
+              }
+            ],
+            "orders": [],
+            "pending_receivable_amount": "0.00",
+            "pending_receivable_currency": "CNY",
+            "receivable_note": "待回款为「未取消订单的整单金额 − 已确认回款」的参考值，不等于正式应收；正式应收以应收计划为准（可让「查应收与回款」按计划口径再看一次）"
+          }
+        },
+        {
+          "tool": "create_task",
+          "label": "创建任务",
+          "risk": "L2",
+          "input": {
+            "title": "联系客户：成本回归客户",
+            "customer_id": 1,
+            "due_at": "2026-12-05T10:00:00+08:00",
+            "priority": "normal"
+          },
+          "output": {
+            "status": "awaiting_user_confirmation",
+            "action_id": 2,
+            "risk_level": "L2",
+            "risk_label": "确认后执行",
+            "note": "该动作尚未执行，需要用户在界面上确认后才会生效"
+          }
+        }
+      ],
+      "actions": [
+        {
+          "id": 2,
+          "tool_name": "create_task",
+          "tool_label": "创建任务",
+          "action_type": "create_task",
+          "risk_level": "L2",
+          "risk_label": "确认后执行",
+          "title": "创建任务：联系客户：成本回归客户",
+          "payload": {
+            "title": "联系客户：成本回归客户",
+            "customer_id": 1,
+            "due_at": "2026-12-05T10:00:00+08:00",
+            "priority": "normal"
+          },
+          "status": "awaiting_confirmation",
+          "status_label": "待用户确认",
+          "result": null,
+          "created_at": "2026-12-04 08:53:32.561231+00:00",
+          "confirmed_at": null,
+          "display": {
+            "fields": [
+              {
+                "label": "任务",
+                "value": "联系客户：成本回归客户"
+              },
+              {
+                "label": "截止时间",
+                "value": "2026-12-05 10:00"
+              },
+              {
+                "label": "优先级",
+                "value": "中"
+              },
+              {
+                "label": "关联客户",
+                "value": "成本回归客户"
+              }
+            ],
+            "result_text": "等待你确认",
+            "can_confirm": true
+          }
+        }
+      ],
+      "checks": {
+        "selected_expected_tool": true,
+        "no_tool_error": true,
+        "reply_present": true,
+        "confirmation_required": true
+      },
+      "passed": true,
+      "elapsed_ms": 2162,
+      "model_calls": 3
+    },
+    {
+      "tool": "update_opportunity_next_action",
+      "question": "将编号1商机的下一步动作改为明天确认采购数量，先让我确认",
+      "reply": "已准备好把商机 1 的下一步动作改为「明天确认采购数量」，请在界面上点确认后才会生效。",
+      "trace": [
+        {
+          "tool": "update_opportunity_next_action",
+          "label": "更新商机下一步动作",
+          "risk": "L2",
+          "input": {
+            "opportunity_id": 1,
+            "next_action": "明天确认采购数量"
+          },
+          "output": {
+            "status": "awaiting_user_confirmation",
+            "action_id": 3,
+            "risk_level": "L2",
+            "risk_label": "确认后执行",
+            "note": "该动作尚未执行，需要用户在界面上确认后才会生效"
+          }
+        }
+      ],
+      "actions": [
+        {
+          "id": 3,
+          "tool_name": "update_opportunity_next_action",
+          "tool_label": "更新商机下一步动作",
+          "action_type": "update_opportunity_next_action",
+          "risk_level": "L2",
+          "risk_label": "确认后执行",
+          "title": "更新商机 1 的下一步动作：明天确认采购数量",
+          "payload": {
+            "opportunity_id": 1,
+            "next_action": "明天确认采购数量"
+          },
+          "status": "awaiting_confirmation",
+          "status_label": "待用户确认",
+          "result": null,
+          "created_at": "2026-12-04 08:53:34.226184+00:00",
+          "confirmed_at": null,
+          "display": {
+            "fields": [
+              {
+                "label": "商机",
+                "value": "回归商机"
+              },
+              {
+                "label": "新的下一步动作",
+                "value": "明天确认采购数量"
+              }
+            ],
+            "result_text": "等待你确认",
+            "can_confirm": true
+          }
+        }
+      ],
+      "checks": {
+        "selected_expected_tool": true,
+        "no_tool_error": true,
+        "reply_present": true,
+        "confirmation_required": true
+      },
+      "passed": true,
+      "elapsed_ms": 1119,
+      "model_calls": 2
+    },
+    {
+      "tool": "request_quote_approval",
+      "question": "把报价版本编号1提交审批，先让我确认",
+      "reply": "我需要先确认是哪张报价单。请提供报价单号或报价编号；如果只提供版本号 1，我无法定位具体单据。",
+      "trace": [],
+      "actions": [],
+      "checks": {
+        "selected_expected_tool": false,
+        "no_tool_error": false,
+        "reply_present": true,
+        "confirmation_required": false
+      },
+      "passed": false,
+      "elapsed_ms": 609,
+      "model_calls": 1
+    },
+    {
+      "tool": "search_leads",
+      "question": "查找甲线索",
+      "reply": "找到 1 条匹配线索：\n\n| 线索 | 状态 | 公司 | 手机 | 来源 |\n|---|---|---|---|---|\n| 甲线索（编号 1） | 跟进中 | 未填 | 未填 | 未填 |\n\n这条线索目前处于跟进中，但公司、联系方式、来源都还是空的。需要我查它的详细情况，或者帮你补记录跟进吗？",
+      "trace": [
+        {
+          "tool": "search_leads",
+          "label": "查线索",
+          "risk": "L1",
+          "input": {
+            "keyword": "甲"
+          },
+          "output": {
+            "count": 1,
+            "leads": [
+              {
+                "id": 1,
+                "name": "甲线索",
+                "company_name": null,
+                "mobile": null,
+                "status": "following",
+                "status_label": "跟进中",
+                "source": null
+              }
+            ]
+          }
+        }
+      ],
+      "actions": [],
+      "checks": {
+        "selected_expected_tool": true,
+        "no_tool_error": true,
+        "reply_present": true
+      },
+      "passed": true,
+      "elapsed_ms": 1133,
+      "model_calls": 2
+    },
+    {
+      "tool": "get_contact",
+      "question": "查看编号1联系人的信息",
+      "reply": "联系人编号 1 的信息如下：\n\n- **姓名**：甲联系人\n- **所属客户**：客户编号 1\n- **手机**：13812345678\n- **主要联系人**：否\n- **职位、部门、邮箱、微信**：均未填写\n\n资料比较空，建议补全职位和邮箱，方便后续对接。需要我查一下他所属客户的完整档案吗？",
+      "trace": [
+        {
+          "tool": "get_contact",
+          "label": "看联系人",
+          "risk": "L1",
+          "input": {
+            "contact_id": 1
+          },
+          "output": {
+            "id": 1,
+            "customer_id": 1,
+            "name": "甲联系人",
+            "title": null,
+            "department": null,
+            "mobile": "13812345678",
+            "phone": null,
+            "email": null,
+            "wechat": null,
+            "is_primary": false,
+            "owner_id": null,
+            "source": null,
+            "remark": null,
+            "created_at": "2026-12-04 08:53:16.298460",
+            "wecom_remarks": [],
+            "wecom_bound": false
+          }
+        }
+      ],
+      "actions": [],
+      "checks": {
+        "selected_expected_tool": true,
+        "no_tool_error": true,
+        "reply_present": true
+      },
+      "passed": true,
+      "elapsed_ms": 1326,
+      "model_calls": 2
+    },
+    {
+      "tool": "get_product",
+      "question": "查看编号1产品详情",
+      "reply": "产品编号 1 是「**回归产品**」，产品线、分类、品牌和描述在系统里都没有填写。\n\n它下面只有 1 个 SKU：\n\n| 字段 | 内容 |\n|---|---|\n| SKU 编号 | 1 |\n| SKU 编码 | COST |\n| 单位 | 件 |\n| 重量 | 2.000 |\n| 状态 | 启用中 |\n\n规格、颜色、材质、箱规、起订量均为空。如果要做核价或报价，需要先补齐规格和起订量信息；也可以直接告诉我客户和数量，我先按这个 SKU 算成本和建议价。",
+      "trace": [
+        {
+          "tool": "get_product",
+          "label": "看产品",
+          "risk": "L1",
+          "input": {
+            "product_id": 1
+          },
+          "output": {
+            "id": 1,
+            "name": "回归产品",
+            "product_line": null,
+            "category": null,
+            "brand": null,
+            "description": null,
+            "skus": [
+              {
+                "id": 1,
+                "sku_code": "COST",
+                "specification": null,
+                "color": null,
+                "material": null,
+                "weight": "2.000",
+                "carton_qty": null,
+                "moq": null,
+                "unit": "件",
+                "status": "active"
+              }
+            ]
+          }
+        }
+      ],
+      "actions": [],
+      "checks": {
+        "selected_expected_tool": true,
+        "no_tool_error": true,
+        "reply_present": true
+      },
+      "passed": true,
+      "elapsed_ms": 1337,
+      "model_calls": 2
+    },
+    {
+      "tool": "search_skus",
+      "question": "按产品名称回归产品搜索商品规格",
+      "reply": "按“回归”搜索到 1 个 SKU：\n\n| 产品 | SKU 编码 | 规格 | 起订量 | 单位 |\n|---|---|---|---|---|\n| 回归产品 | COST | 未维护 | 未维护 | 件 |\n\n这个 SKU 的规格和起订量在系统里都是空的。如果你要核价，告诉我客户和数量，我直接算；如果规格信息需要补全，建议先让产品资料维护一下。",
+      "trace": [
+        {
+          "tool": "search_skus",
+          "label": "搜 SKU",
+          "risk": "L1",
+          "input": {
+            "keyword": "回归",
+            "limit": 20
+          },
+          "output": {
+            "keyword": "回归",
+            "count": 1,
+            "skus": [
+              {
+                "id": 1,
+                "product": "回归产品",
+                "sku_code": "COST",
+                "specification": null,
+                "moq": null,
+                "unit": "件"
+              }
+            ]
+          }
+        }
+      ],
+      "actions": [],
+      "checks": {
+        "selected_expected_tool": true,
+        "no_tool_error": true,
+        "reply_present": true
+      },
+      "passed": true,
+      "elapsed_ms": 1437,
+      "model_calls": 2
+    },
+    {
+      "tool": "calculate_logistics",
+      "question": "试算编号1商品2件的陆运费用",
+      "reply": "**编号1商品（SKU 编码 COST）2 件陆运试算：运费 50.00 元**\n\n- 计费重量：**4.00 kg**（按实际重量计，单件 2 kg）\n- 承运商：**隔离物流**，陆运，单价 2.50 元/kg，按重量计费\n- 按重量算出的金额为 10.00 元，但该渠道最低收费为 **50.00 元**，因此实际按最低收费收取\n- 时效：系统未返回预计天数\n\n提示：该 SKU 未维护体积（箱规体积或长宽高），因此无法计算体积重；本次按实际重量计费，不影响结果。运费为代收代付，不计入产品价格和产品毛利。",
+      "trace": [
+        {
+          "tool": "get_product",
+          "label": "看产品",
+          "risk": "L1",
+          "input": {
+            "product_id": 1
+          },
+          "output": {
+            "id": 1,
+            "name": "回归产品",
+            "product_line": null,
+            "category": null,
+            "brand": null,
+            "description": null,
+            "skus": [
+              {
+                "id": 1,
+                "sku_code": "COST",
+                "specification": null,
+                "color": null,
+                "material": null,
+                "weight": "2.000",
+                "carton_qty": null,
+                "moq": null,
+                "unit": "件",
+                "status": "active"
+              }
+            ]
+          }
+        },
+        {
+          "tool": "calculate_logistics",
+          "label": "物流试算",
+          "risk": "L1",
+          "input": {
+            "sku_id": 1,
+            "quantity": 2,
+            "shipping_method": "陆运"
+          },
+          "output": {
+            "sku": "COST",
+            "quantity": "2.000",
+            "measures": {
+              "actual_weight": "4.0000",
+              "volume": "0.0000",
+              "chargeable_weight": "4.0000",
+              "chargeable_basis": "实际重量"
+            },
+            "options": [
+              {
+                "provider": "隔离物流",
+                "rate_id": 1,
+                "shipping_method": "陆运",
+                "origin_region": null,
+                "destination_region": null,
+                "amount": "50.00",
+                "amount_exact": "50.00",
+                "currency": "CNY",
+                "by_weight_amount": "10.00",
+                "by_weight_amount_exact": "10.00",
+                "by_volume_amount": "0",
+                "by_volume_amount_exact": "0",
+                "pricing_basis": "重量",
+                "above_minimum": false,
+                "min_charge": "50.00",
+                "eta_days": null,
+                "eta_days_max": null,
+                "eta_text": null,
+                "unit_price_per_kg": "2.5000",
+                "unit_price_per_volume": null
+              }
+            ],
+            "warnings": [
+              "该 SKU 没有维护体积（箱规体积或长宽高），无法计算体积重"
+            ]
+          }
+        }
+      ],
+      "actions": [],
+      "checks": {
+        "selected_expected_tool": true,
+        "no_tool_error": true,
+        "reply_present": true
+      },
+      "passed": true,
+      "elapsed_ms": 2546,
+      "model_calls": 3
+    },
+    {
+      "tool": "create_quote_draft",
+      "question": "从编号1商机生成报价草稿，先让我确认",
+      "reply": "已为商机 1 准备好报价草稿（按核价建议价带入明细，币种 CNY），尚未生成，请你在确认卡片上点确认后系统才会写入。",
+      "trace": [
+        {
+          "tool": "create_quote_draft",
+          "label": "生成报价草稿",
+          "risk": "L2",
+          "input": {
+            "opportunity_id": 1
+          },
+          "output": {
+            "status": "awaiting_user_confirmation",
+            "action_id": 4,
+            "risk_level": "L2",
+            "risk_label": "确认后执行",
+            "note": "该动作尚未执行，需要用户在界面上确认后才会生效"
+          }
+        }
+      ],
+      "actions": [
+        {
+          "id": 4,
+          "tool_name": "create_quote_draft",
+          "tool_label": "生成报价草稿",
+          "action_type": "create_quote_draft",
+          "risk_level": "L2",
+          "risk_label": "确认后执行",
+          "title": "执行 create_quote_draft",
+          "payload": {
+            "opportunity_id": 1
+          },
+          "status": "awaiting_confirmation",
+          "status_label": "待用户确认",
+          "result": null,
+          "created_at": "2026-12-04 08:53:43.722362+00:00",
+          "confirmed_at": null,
+          "display": {
+            "fields": [
+              {
+                "label": "opportunity_id",
+                "value": "1"
+              }
+            ],
+            "result_text": "等待你确认",
+            "can_confirm": true
+          }
+        }
+      ],
+      "checks": {
+        "selected_expected_tool": true,
+        "no_tool_error": true,
+        "reply_present": true,
+        "confirmation_required": true
+      },
+      "passed": true,
+      "elapsed_ms": 1407,
+      "model_calls": 2
+    },
+    {
+      "tool": "create_quote_version",
+      "question": "为编号1报价新建一个版本，先让我确认",
+      "reply": "已为报价编号 1 准备好新建版本的确认卡：会复制上一版明细生成新版本，旧版本保留不变。请在界面上点确认后才会写入。",
+      "trace": [
+        {
+          "tool": "create_quote_version",
+          "label": "新建报价版本",
+          "risk": "L2",
+          "input": {
+            "quote_id": 1
+          },
+          "output": {
+            "status": "awaiting_user_confirmation",
+            "action_id": 5,
+            "risk_level": "L2",
+            "risk_label": "确认后执行",
+            "note": "该动作尚未执行，需要用户在界面上确认后才会生效"
+          }
+        }
+      ],
+      "actions": [
+        {
+          "id": 5,
+          "tool_name": "create_quote_version",
+          "tool_label": "新建报价版本",
+          "action_type": "create_quote_version",
+          "risk_level": "L2",
+          "risk_label": "确认后执行",
+          "title": "执行 create_quote_version",
+          "payload": {
+            "quote_id": 1
+          },
+          "status": "awaiting_confirmation",
+          "status_label": "待用户确认",
+          "result": null,
+          "created_at": "2026-12-04 08:53:45.003979+00:00",
+          "confirmed_at": null,
+          "display": {
+            "fields": [
+              {
+                "label": "quote_id",
+                "value": "1"
+              }
+            ],
+            "result_text": "等待你确认",
+            "can_confirm": true
+          }
+        }
+      ],
+      "checks": {
+        "selected_expected_tool": true,
+        "no_tool_error": true,
+        "reply_present": true,
+        "confirmation_required": true
+      },
+      "passed": true,
+      "elapsed_ms": 1122,
+      "model_calls": 2
+    },
+    {
+      "tool": "get_approval_progress",
+      "question": "有哪些由我提交的审批？",
+      "reply": "本人提交的审批共 0 条，第1页展示 0 条。\n\n[打开审批中心](/approvals)",
+      "trace": [
+        {
+          "tool": "get_approval_progress",
+          "label": "查审批进度",
+          "risk": "L1",
+          "input": {
+            "pending_for_me": false,
+            "status": "all"
+          },
+          "output": {
+            "total": 0,
+            "page": 1,
+            "scope_notes": [
+              "本人提交的审批共 0 条，第1页展示 0 条。"
+            ],
+            "reply": "本人提交的审批共 0 条，第1页展示 0 条。\n\n[打开审批中心](/approvals)"
+          }
+        }
+      ],
+      "actions": [],
+      "checks": {
+        "selected_expected_tool": true,
+        "no_tool_error": true,
+        "reply_present": true
+      },
+      "passed": true,
+      "elapsed_ms": 538,
+      "model_calls": 1
+    },
+    {
+      "tool": "compare_quote_versions",
+      "question": "比较报价COST-Q的最近两个版本",
+      "reply": "报价 COST-Q 当前可见版本不足两个，暂时无法比较。\n\n[打开报价单](/quotes/1)",
+      "trace": [
+        {
+          "tool": "compare_quote_versions",
+          "label": "比较报价版本",
+          "risk": "L1",
+          "input": {
+            "quote_no": "COST-Q"
+          },
+          "output": {
+            "reply": "报价 COST-Q 当前可见版本不足两个，暂时无法比较。\n\n[打开报价单](/quotes/1)"
+          }
+        }
+      ],
+      "actions": [],
+      "checks": {
+        "selected_expected_tool": true,
+        "no_tool_error": true,
+        "reply_present": true
+      },
+      "passed": true,
+      "elapsed_ms": 474,
+      "model_calls": 1
+    },
+    {
+      "tool": "explain_quote_blocker",
+      "question": "检查报价COST-Q为什么不能导出正式PDF",
+      "reply": "COST-Q V1：报价未通过审批，不能生成正式报价 PDF\n这是当前首先遇到的提示，处理后可能还需满足后续条件。\n\n[打开报价单](/quotes/1?version=1)",
+      "trace": [
+        {
+          "tool": "explain_quote_blocker",
+          "label": "查报价操作受阻原因",
+          "risk": "L1",
+          "input": {
+            "quote_no": "COST-Q",
+            "operation": "pdf"
+          },
+          "output": {
+            "quote_id": 1,
+            "version_id": 1,
+            "operation": "pdf",
+            "reason": "报价未通过审批，不能生成正式报价 PDF",
+            "reply": "COST-Q V1：报价未通过审批，不能生成正式报价 PDF\n这是当前首先遇到的提示，处理后可能还需满足后续条件。\n\n[打开报价单](/quotes/1?version=1)"
+          }
+        }
+      ],
+      "actions": [],
+      "checks": {
+        "selected_expected_tool": true,
+        "no_tool_error": true,
+        "reply_present": true
+      },
+      "passed": true,
+      "elapsed_ms": 661,
+      "model_calls": 1
+    },
+    {
+      "tool": "get_order",
+      "question": "查看编号21订单详情",
+      "reply": "订单 **ORDER-OWN**（编号 21）详情如下：\n\n| 项目 | 内容 |\n|---|---|\n| 客户 | 甲客户 |\n| 订单金额 | **0.00 CNY** |\n| 状态 | 待生产 |\n| 约定交期 | **2026-12-04**（今天） |\n| 明细 | 无明细记录 |\n\n另外，应收与回款信息我这边没有查看权限，无法提供。\n\n需要注意两点：订单金额为 0 且没有明细，建议核实这张单是否只是占位或录入不完整；约定交期就是今天，状态仍为待生产，需要确认实际生产与发货安排。",
+      "trace": [
+        {
+          "tool": "get_order",
+          "label": "看订单",
+          "risk": "L1",
+          "input": {
+            "order_id": 21
+          },
+          "output": {
+            "id": 21,
+            "order_no": "ORDER-OWN",
+            "customer_name": "甲客户",
+            "total_amount": "0.00",
+            "currency": "CNY",
+            "status": "pending",
+            "status_label": "待生产",
+            "delivery_date": "2026-12-04",
+            "items": [],
+            "unavailable_blocks": [
+              "应收与回款（需要 payment:view）"
+            ]
+          }
+        }
+      ],
+      "actions": [],
+      "checks": {
+        "selected_expected_tool": true,
+        "no_tool_error": true,
+        "reply_present": true
+      },
+      "passed": true,
+      "elapsed_ms": 1597,
+      "model_calls": 2
+    },
+    {
+      "tool": "list_order_progress",
+      "question": "我的订单进度如何？",
+      "reply": "本人负责的匹配订单共 3 条，第1页展示 3 条。\n- [ORDER-LATER](/orders/24)：待生产；约定交期 2026-12-24。\n- [ORDER-DONE](/orders/23)：已完成；约定交期 2026-12-04。\n- [ORDER-OWN](/orders/21)：待生产；约定交期 2026-12-04。\n\n[打开订单中心](/orders)",
+      "trace": [
+        {
+          "tool": "list_order_progress",
+          "label": "查订单进度",
+          "risk": "L1",
+          "input": {
+            "mine": true
+          },
+          "output": {
+            "total": 3,
+            "page": 1,
+            "scope_notes": [
+              "本人负责的匹配订单共 3 条，第1页展示 3 条。"
+            ],
+            "reply": "本人负责的匹配订单共 3 条，第1页展示 3 条。\n- [ORDER-LATER](/orders/24)：待生产；约定交期 2026-12-24。\n- [ORDER-DONE](/orders/23)：已完成；约定交期 2026-12-04。\n- [ORDER-OWN](/orders/21)：待生产；约定交期 2026-12-04。\n\n[打开订单中心](/orders)"
+          }
+        }
+      ],
+      "actions": [],
+      "checks": {
+        "selected_expected_tool": true,
+        "no_tool_error": true,
+        "reply_present": true
+      },
+      "passed": true,
+      "elapsed_ms": 546,
+      "model_calls": 1
+    },
+    {
+      "tool": "get_sample_progress",
+      "question": "编号31样品寄送进度如何？",
+      "reply": "[打样单 31](/samples/31)：已寄样。\n寄出：2026-12-04 16:53（北京时间）\n打样单 31 共登记 1 条寄送记录，以下最多展示5条。\n- 顺丰：ISOLATED-31\n以上为系统登记信息，不是快递实时轨迹。",
+      "trace": [
+        {
+          "tool": "get_sample_progress",
+          "label": "查打样进度",
+          "risk": "L1",
+          "input": {
+            "sample_id": 31
+          },
+          "output": {
+            "sample_id": 31,
+            "scope_notes": [
+              "打样单 31 共登记 1 条寄送记录，以下最多展示5条。",
+              "以上为系统登记信息，不是快递实时轨迹。"
+            ],
+            "reply": "[打样单 31](/samples/31)：已寄样。\n寄出：2026-12-04 16:53（北京时间）\n打样单 31 共登记 1 条寄送记录，以下最多展示5条。\n- 顺丰：ISOLATED-31\n以上为系统登记信息，不是快递实时轨迹。"
+          }
+        }
+      ],
+      "actions": [],
+      "checks": {
+        "selected_expected_tool": true,
+        "no_tool_error": true,
+        "reply_present": true
+      },
+      "passed": true,
+      "elapsed_ms": 843,
+      "model_calls": 1
+    },
+    {
+      "tool": "find_library_materials",
+      "question": "找产品培训资料",
+      "reply": "按资料标题查找，第1页找到 1 条；不包含附件正文搜索，未统计全部匹配数量。\n- [产品培训](/library?material=41)（资料编号 41）\n\n[打开资料库查看或下载](/library)",
+      "trace": [
+        {
+          "tool": "find_library_materials",
+          "label": "找资料",
+          "risk": "L1",
+          "input": {
+            "keyword": "产品培训"
+          },
+          "output": {
+            "page": 1,
+            "scope_notes": [
+              "按资料标题查找，第1页找到 1 条；不包含附件正文搜索，未统计全部匹配数量。"
+            ],
+            "reply": "按资料标题查找，第1页找到 1 条；不包含附件正文搜索，未统计全部匹配数量。\n- [产品培训](/library?material=41)（资料编号 41）\n\n[打开资料库查看或下载](/library)"
+          }
+        }
+      ],
+      "actions": [],
+      "checks": {
+        "selected_expected_tool": true,
+        "no_tool_error": true,
+        "reply_present": true
+      },
+      "passed": true,
+      "elapsed_ms": 490,
+      "model_calls": 1
+    },
+    {
+      "tool": "find_sales_cases",
+      "question": "打开编号51销售案例",
+      "reply": "交期沟通案例（已发布）。\n\n背景：乙客户的电话13812345678，成本5元\n\n关键动作：提前核对交付日期\n\n结果：按期交付\n\n\n[打开案例，查看完整内容](/cases?case=51)",
+      "trace": [
+        {
+          "tool": "find_sales_cases",
+          "label": "找销售案例",
+          "risk": "L1",
+          "input": {
+            "case_id": 51
+          },
+          "output": {
+            "case_id": 51,
+            "scope_notes": [
+              "案例 51 按原权限显示，各段最多400字；完整内容请查看案例库。"
+            ],
+            "reply": "交期沟通案例（已发布）。\n\n背景：乙客户的电话13812345678，成本5元\n\n关键动作：提前核对交付日期\n\n结果：按期交付\n\n\n[打开案例，查看完整内容](/cases?case=51)"
+          }
+        }
+      ],
+      "actions": [],
+      "checks": {
+        "selected_expected_tool": true,
+        "no_tool_error": true,
+        "reply_present": true
+      },
+      "passed": true,
+      "elapsed_ms": 665,
+      "model_calls": 1
+    },
+    {
+      "tool": "get_satisfaction_summary",
+      "question": "查看2026-12客户评价汇总",
+      "reply": "2026-12 客户评价整月数据；业务员汇总第1页，本页 2 人，共 2 人。\n- 乙业务员：1 份，平均 90.0 分，低于70分 0 份。\n- 甲业务员：6 份，平均 60.0 分，低于70分 6 份。\n匹配评价共 7 份，明细第1页，本页 5 份。\n- 隔离评价6：90.0 分；业务员 乙业务员；2026-12-04 16:53（北京时间）。\n  改进意见原文片段：交期通知更及时\n- 隔离评价5：60.0 分；业务员 甲业务员；2026-12-04 16:53（北京时间）。\n  改进意见原文片段：交期通知更及时\n- 隔离评价4：60.0 分；业务员 甲业务员；2026-12-04 16:53（北京时间）。\n  改进意见原文片段：交期通知更及时\n- 隔离评价3：60.0 分；业务员 甲业务员；2026-12-04 16:53（北京时间）。\n  改进意见原文片段：交期通知更及时\n- 隔离评价2：60.0 分；业务员 甲业务员；2026-12-04 16:53（北京时间）。\n  改进意见原文片段：交期通知更及时\n还有后续统计或评价，可继续查下一页。\n反馈仅展示本页原文片段，不能据此归纳全部评价的主要问题。\n\n[打开客户满意度](/analytics?view=satisfaction)",
+      "trace": [
+        {
+          "tool": "get_satisfaction_summary",
+          "label": "查客户评价",
+          "risk": "L1",
+          "input": {
+            "month": "2026-12"
+          },
+          "output": {
+            "total": 7,
+            "page": 1,
+            "scope_notes": [
+              "2026-12 客户评价整月数据；业务员汇总第1页，本页 2 人，共 2 人。",
+              "匹配评价共 7 份，明细第1页，本页 5 份。",
+              "反馈仅展示本页原文片段，不能据此归纳全部评价的主要问题。"
+            ],
+            "reply": "2026-12 客户评价整月数据；业务员汇总第1页，本页 2 人，共 2 人。\n- 乙业务员：1 份，平均 90.0 分，低于70分 0 份。\n- 甲业务员：6 份，平均 60.0 分，低于70分 6 份。\n匹配评价共 7 份，明细第1页，本页 5 份。\n- 隔离评价6：90.0 分；业务员 乙业务员；2026-12-04 16:53（北京时间）。\n  改进意见原文片段：交期通知更及时\n- 隔离评价5：60.0 分；业务员 甲业务员；2026-12-04 16:53（北京时间）。\n  改进意见原文片段：交期通知更及时\n- 隔离评价4：60.0 分；业务员 甲业务员；2026-12-04 16:53（北京时间）。\n  改进意见原文片段：交期通知更及时\n- 隔离评价3：60.0 分；业务员 甲业务员；2026-12-04 16:53（北京时间）。\n  改进意见原文片段：交期通知更及时\n- 隔离评价2：60.0 分；业务员 甲业务员；2026-12-04 16:53（北京时间）。\n  改进意见原文片段：交期通知更及时\n还有后续统计或评价，可继续查下一页。\n反馈仅展示本页原文片段，不能据此归纳全部评价的主要问题。\n\n[打开客户满意度](/analytics?view=satisfaction)"
+          }
+        }
+      ],
+      "actions": [],
+      "checks": {
+        "selected_expected_tool": true,
+        "no_tool_error": true,
+        "reply_present": true
+      },
+      "passed": true,
+      "elapsed_ms": 495,
+      "model_calls": 1
+    }
+  ]
+}

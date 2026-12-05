@@ -1,0 +1,8 @@
+{
+  "backend/app/modules/agent/tools.py": "0317e6817198583ed6207ac53b3cca86b49aa4e0e95716e0c2fa31fdca97b726",
+  "frontend/src/modules/library/LibraryPage.tsx": "40dd6af478c1c455a3f510da743284beba20effa34acf264dccd1a2d20555669",
+  "frontend/src/modules/cases/CasesPage.tsx": "78a91638dee0ccaada54f8103e38fef2e250c2a9785f6d22567a9513e707a5c4",
+  "backend/tests/test_agent_display_and_links.py": "b3d1d2aefa0da070aa3b207e7e204552fe74f43c481f42c6360a9fde91a97df1",
+  "ops/check_agent_business_links.mjs": "98f28f6b322e59a5e1d458209497307d7ebd5a45a0d3274641e1012933487122",
+  "ops/check_agent_price_display.mjs": "18a991e232bc30070101c54ef2920e320383ec925616bacbd469982fc289c72d"
+}

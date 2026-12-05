@@ -1,0 +1,1 @@
+{"database": "isolated PostgreSQL", "first": {"created": 1, "updated": 0, "skipped": 0}, "replay": {"created": 0, "updated": 0, "skipped": 0}, "unknown_component_not_fabricated": true, "manual_money_and_physical_fields_preserved": true, "bundle_schema_differences": 0, "transaction_rolled_back": true, "production_touched": false}
