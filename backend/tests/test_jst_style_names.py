@@ -49,3 +49,9 @@ async def test_initial_parent_name_placeholder_backfill_and_manual_name_retained
     p.deleted_at=datetime.now(UTC);p.name='款式 STYLE-A'
     assert fill_product_style_name(p,'不应恢复') is False
     assert p.name=='款式 STYLE-A'
+
+
+def test_preview_does_not_modify_model():
+    product = Product(name='款式 A', jst_style_code='A')
+    assert fill_product_style_name(product, '来源产品名', apply=False) is True
+    assert product.name == '款式 A'

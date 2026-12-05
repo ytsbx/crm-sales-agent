@@ -51,10 +51,11 @@ def normalize_record(raw, *, kind="sku"):
     return {'uid':uid, 'code':code, 'name':name, 'style':style, 'image':image, 'image_invalid':image_invalid, 'enabled':raw['enabled'], 'style_name':style_name.strip() if style_name else None}
 
 
-def fill_product_style_name(product, name):
+def fill_product_style_name(product, name, *, apply=True):
     """Only replace our generated placeholder; never overwrite a maintained name."""
     if name and product.deleted_at is None and product.name == f"款式 {product.jst_style_code}":
-        product.name = name
+        if apply:
+            product.name = name
         return True
     return False
 

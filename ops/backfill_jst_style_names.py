@@ -29,12 +29,12 @@ async def main(apply=False):
                 if code not in names:
                     missing.append(code)
                     continue
-                product = await lock_product(session, product_id)
+                product = await lock_product(session, product_id) if apply else await session.get(Product, product_id)
                 if product is None or product.jst_style_code != code:
                     continue
                 before = product.name
-                if fill_product_style_name(product, names[code]):
-                    changes.append({'id': product_id, 'style': code, 'before': before, 'after': product.name})
+                if fill_product_style_name(product, names[code], apply=apply):
+                    changes.append({'id': product_id, 'style': code, 'before': before, 'after': names[code]})
                     if apply:
                         await write_audit(session, operator_id=None, action='sku_master_ingest',
                                           business_type='product', business_id=product_id,
