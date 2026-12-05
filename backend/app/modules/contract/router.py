@@ -16,6 +16,7 @@ from app.core.errors import AppError, ErrorCode
 from app.core.response import ok, page_data
 from app.modules.contract import service as svc
 from app.modules.contract.schema import (
+    ContractDocxDraft,
     ContractOaStart,
     DocumentCreate,
     DocumentSign,
@@ -763,3 +764,113 @@ async def contract_oa_form(doc_id: int,
     doc = await svc.get_doc_or_404(session, doc_id)
     await _ensure_doc_in_scope(session, user, doc)
     return ok(await submission_form(session, user, doc))
+
+
+# ===== 合同 Word 导出（2026-12-05） =====
+#
+# 只做"预览/导出"：**不落台账、不占合同号**。台账仍走原来的上传原件流程，
+# 因为草稿一旦进台账，就得回答"作废走哪条路、快照存哪一版"——那是另一件事，
+# 先把"填完就能出 Word"这条链跑通。
+#
+# 缺字段时不返回半成品：把缺的中文名一次性列给前端（`missing`），
+# 业务员照着补，比收到一份印着 {{甲方名称}} 的合同再回头改强。
+
+@router.post("/contracts/docx")
+async def export_contract_docx(
+    payload: ContractDocxDraft,
+    request: Request,
+    user: CurrentUser = Depends(require_permission("order:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    from datetime import date as _date
+    from urllib.parse import quote as _quote
+
+    from fastapi.responses import Response
+
+    from app.modules.company.model import CompanySubject
+    from app.modules.contract.docx_render import render_contract
+    from app.modules.contract.docx_service import build_context
+    from app.modules.customer.model import Customer
+    from app.modules.quote.model import QuoteItem
+
+    customer = await session.get(Customer, payload.customer_id)
+    if customer is None:
+        raise AppError(ErrorCode.NOT_FOUND, "客户不存在", 404)
+    await ensure_in_scope(session, user, owner_id=customer.owner_id, label="客户")
+
+    subject = await session.get(CompanySubject, payload.subject_id)
+    if subject is None:
+        raise AppError(ErrorCode.NOT_FOUND, "签约主体不存在", 404)
+
+    # 明细来源：显式传了 items 就用它（业务员可能改过价），否则按报价版本快照带。
+    raw_items: list[dict] = []
+    if payload.items:
+        raw_items = [item.model_dump() for item in payload.items]
+    elif payload.quote_version_id:
+        rows = (
+            await session.execute(
+                select(QuoteItem)
+                .where(QuoteItem.quote_version_id == payload.quote_version_id)
+                .order_by(QuoteItem.id)
+            )
+        ).scalars().all()
+        if not rows:
+            raise AppError(ErrorCode.PARAM_ERROR, "这张报价版本没有明细，无法带出合同货物", 422)
+        raw_items = [
+            {
+                "产品名称": row.sku_name_snapshot or "定制件",
+                "产品编码": row.sku_code_snapshot,
+                "规格型号": row.spec_snapshot,
+                "不含税单价": str(row.quoted_price or 0),
+                "数量": str(row.quantity or 0),
+                "产品备注": "",
+            }
+            for row in rows
+        ]
+    if not raw_items:
+        raise AppError(ErrorCode.REQUIRED_FIELD_MISSING, "至少要有一条产品明细", 422)
+
+    context, items, missing = build_context(
+        doc_no=(payload.doc_no or "").strip() or "待编号",
+        sign_date=payload.sign_date or _date.today(),
+        customer={
+            "name": customer.name,
+            "tax_no": customer.tax_no,
+            "address": customer.address,
+            "legal_person": None,  # 客户档案没有这个字段，只能手填
+        },
+        subject={
+            "name": subject.name,
+            "credit_code": subject.credit_code,
+            "legal_person": subject.legal_person,
+            "phone": subject.phone,
+            "address": subject.address,
+        },
+        raw_items=raw_items,
+        fields=payload.fields,
+    )
+    if missing:
+        raise AppError(
+            ErrorCode.REQUIRED_FIELD_MISSING,
+            "还缺这些必填项：" + "、".join(missing),
+            422,
+        )
+
+    blob, leftover, hints = render_contract(context, items)
+    if leftover:
+        raise AppError(
+            ErrorCode.PARAM_ERROR,
+            "模板里还有没填的地方：" + "、".join(leftover),
+            422,
+        )
+
+    filename = f"{(payload.doc_no or context['合同编号'])}-{customer.name}.docx"
+    return Response(
+        content=blob,
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{_quote(filename)}",
+            # 提示前端：还有几处红字要在 Word 里人工确认（不阻断导出）。
+            "X-Contract-Hints": str(hints),
+        },
+    )

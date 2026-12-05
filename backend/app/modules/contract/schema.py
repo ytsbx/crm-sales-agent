@@ -102,3 +102,41 @@ class DocumentVoid(BaseModel):
         if not text:
             raise ValueError("请填写作废原因")
         return text
+
+
+class ContractDocxItem(BaseModel):
+    """合同明细的一行（导出 Word 用）。
+
+    字段名用**中文**是有意的：模板表头就是这几个字，中间再翻一层英文名，
+    排查"为什么备注跑到图片格里"时要来回对照两套名字。
+    """
+
+    model_config = {"extra": "ignore"}
+
+    产品名称: str = Field(min_length=1, max_length=200)
+    产品编码: str | None = Field(default=None, max_length=64)
+    规格型号: str | None = Field(default=None, max_length=200)
+    不含税单价: float = Field(ge=0)
+    数量: float = Field(gt=0)
+    产品备注: str | None = Field(default=None, max_length=255)
+
+
+class ContractDocxDraft(BaseModel):
+    """导出前的一次填写：系统预填 + 业务员手填。
+
+    `fields` 里放的是**覆盖值**（键就是模板上的中文名），例如
+    `{"甲方法定代表人": "陈海", "税点": "8", "生产天数": "40"}`。
+    系统能带的（客户名称、税号、地址，我方主体四项，报价明细）不用传；
+    带不到或可能不对的，全在这里由业务员自己填——这是 2026-12-05 定的口径。
+    """
+
+    model_config = {"extra": "ignore"}
+
+    customer_id: int = Field(gt=0)
+    subject_id: int = Field(gt=0)
+    doc_no: str | None = Field(default=None, max_length=32)
+    sign_date: date | None = None
+    #: 从报价版本带明细；给了它就不用再传 items（传了以 items 为准，方便手改）。
+    quote_version_id: int | None = Field(default=None, gt=0)
+    items: list[ContractDocxItem] | None = None
+    fields: dict[str, str] = Field(default_factory=dict)
