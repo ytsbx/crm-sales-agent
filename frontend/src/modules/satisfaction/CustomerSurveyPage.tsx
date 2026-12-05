@@ -18,12 +18,20 @@ function SurveyForm({ token, survey }: { token: string; survey: Survey }) {
   const [scores, setScores] = useState<Record<number, number>>({})
   const [answers, setAnswers] = useState<Answers>({})
   const [requestId] = useState(() => crypto.randomUUID())
+  const [formError, setFormError] = useState('')
   const submission = useMutation({ mutationFn: (body: Parameters<typeof submitSurvey>[1]) => submitSurvey(token, body) })
   const answeredCount = Object.keys(scores).length
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (submission.isPending) return
+    if (!(answers.customer_name ?? '').trim()) {
+      setFormError('请填写您的公司名称')
+      const input = event.currentTarget.elements.namedItem('customer_name')
+      if (input instanceof HTMLInputElement) input.focus()
+      return
+    }
+    setFormError('')
     submission.mutate(submission.variables ?? {
       ...answers,
       request_id: requestId,
@@ -56,7 +64,7 @@ function SurveyForm({ token, survey }: { token: string; survey: Survey }) {
           <progress aria-label="评分完成进度" value={answeredCount} max={questions.length} />
         </div>
       </header>
-      <form id="satisfaction-survey-form" onSubmit={submit}>
+      <form id="satisfaction-survey-form" onSubmit={submit} noValidate>
         <fieldset className="satisfaction-form" disabled={!!submission.variables}>
           <section className="satisfaction-section">
             <h2><span className="satisfaction-section-number">01</span>基本信息</h2>
@@ -64,12 +72,25 @@ function SurveyForm({ token, survey }: { token: string; survey: Survey }) {
               {customerFields.map((field) => {
                 return (
                   <label className="satisfaction-field" key={field.key}>
-                    <span>{field.key === 'customer_name' ? '您的公司名称' : field.label}</span>
+                    <span>
+                      {field.key === 'customer_name' ? '您的公司名称' : field.label}
+                      {field.key === 'customer_name' && <span className="satisfaction-required" aria-hidden> *</span>}
+                    </span>
                     <input type="text"
+                      name={field.key}
+                      required={field.key === 'customer_name'}
+                      aria-required={field.key === 'customer_name'}
+                      aria-invalid={field.key === 'customer_name' && !!formError}
                       placeholder={field.key === 'customer_name' ? '请填写公司全称或您的称呼' : undefined}
                       maxLength={field.maxLength}
                       value={answers[field.key] ?? ''}
-                      onChange={(event) => setAnswers({ ...answers, [field.key]: event.target.value })} />
+                      onChange={(event) => {
+                        setAnswers({ ...answers, [field.key]: event.target.value })
+                        if (field.key === 'customer_name' && formError) setFormError('')
+                      }} />
+                    {field.key === 'customer_name' && formError && (
+                      <span className="satisfaction-field-error" role="alert">{formError}</span>
+                    )}
                   </label>
                 )
               })}

@@ -23,6 +23,8 @@ router = APIRouter(prefix="/satisfaction", tags=["satisfaction"])
 LINK_ROLES = {"salesperson", "sales_manager", "admin"}
 Rating = Annotated[int, Field(strict=True, ge=1, le=5)]
 ShortText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=150)]
+#: 客户名称是问卷第一项，也是唯一强制填写的身份字段；空串/纯空格在入口就拒绝。
+RequiredShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=150)]
 Comment = Annotated[str, StringConstraints(strip_whitespace=True, max_length=1500)]
 
 
@@ -32,7 +34,7 @@ class Submission(BaseModel):
     request_id: UUID
     template_version: int
     scores: Annotated[list[Rating], Field(min_length=len(WEIGHTS), max_length=len(WEIGHTS))]
-    customer_name: ShortText = ""
+    customer_name: RequiredShortText
     wangwang_store: ShortText = ""
     contacted_salesperson: ShortText = ""
     order_number: ShortText = ""

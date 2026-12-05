@@ -83,6 +83,10 @@ async def test_public_submission_attribution_and_admin_only_results(monkeypatch)
             }
             assert (await client.post(responses_url, json={**body, "customer_name": "名" * 151})).status_code == 400
             assert (await client.post(responses_url, json={**body, "customer_name": None})).status_code == 400
+            missing_name = {key: value for key, value in body.items() if key != "customer_name"}
+            assert (await client.post(responses_url, json=missing_name)).status_code == 400
+            assert (await client.post(responses_url, json={**body, "customer_name": ""})).status_code == 400
+            assert (await client.post(responses_url, json={**body, "customer_name": "   "})).status_code == 400
             assert (await client.post(responses_url, json={**body, "evaluation_date": "2026-02-30"})).status_code == 400
             assert (await client.post(responses_url, json={**body, "scores": [5] * 11})).status_code == 400
             assert (await client.post(responses_url, json={**body, "scores": [True] * 12})).status_code == 400
@@ -92,13 +96,12 @@ async def test_public_submission_attribution_and_admin_only_results(monkeypatch)
             assert (await client.post(responses_url, json={**body, "scores": [3] * 12})).status_code == 409
             minimal = {
                 "request_id": str(uuid4()), "template_version": 1, "scores": [3] * 12,
+                "customer_name": "最小客户",
             }
             submission_started = datetime.now(UTC)
             assert (await client.post(responses_url, json=minimal)).status_code == 200
             submission_finished = datetime.now(UTC)
             assert (await client.post(responses_url, json=minimal)).status_code == 200
-            assert (await client.post(responses_url, json={**minimal, "customer_name": ""})).status_code == 200
-            assert (await client.post(responses_url, json={**minimal, "customer_name": "   "})).status_code == 200
 
             month = now_business().date().replace(day=1).isoformat()
             params = {"month": month}
@@ -113,7 +116,7 @@ async def test_public_submission_attribution_and_admin_only_results(monkeypatch)
             result = (await client.get("/satisfaction/results", params=params)).json()["data"]
             assert result["total"] == 2
             unnamed = next(item for item in result["items"] if item["score"] == 60)
-            assert unnamed["answers"]["customer_name"] == ""
+            assert unnamed["answers"]["customer_name"] == "最小客户"
             assert unnamed["name"] == "张三"
             submitted_at = datetime.fromisoformat(unnamed["created_at"].replace("Z", "+00:00"))
             if submitted_at.tzinfo is None:

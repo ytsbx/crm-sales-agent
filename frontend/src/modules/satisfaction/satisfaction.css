@@ -73,6 +73,8 @@
 .satisfaction-field > :is(input, textarea)::placeholder { color: #a1a9b6; }
 .satisfaction-field > :is(input, textarea):focus { outline: 2px solid #c7d9ff; outline-offset: 1px; border-color: var(--survey-accent); }
 .satisfaction-field textarea { resize: vertical; min-height: 88px; }
+.satisfaction-field > [aria-invalid='true'] { border-color: #d92d20; }
+.satisfaction-field-error { margin: -4px 0 0; color: #b42318; font-size: 12px; line-height: 1.4; }
 .satisfaction-footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding-top: 24px; border-top: 1px solid var(--survey-line); }
 .satisfaction-footer-note { margin: 0; color: var(--survey-muted); font-size: 12px; }
 .satisfaction-footer [role='alert'] { flex-basis: 100%; margin: 0; color: #b42318; font-size: 13px; }
