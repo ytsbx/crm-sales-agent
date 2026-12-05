@@ -978,7 +978,13 @@
   font-size: 14px;
   font-weight: 700;
 }
-.oa-form-modal .semi-modal-footer .semi-button-primary.semi-button-light:not(.oa-form-cancel),
+.oa-form-modal .semi-modal-footer .semi-button-primary.semi-button-light:not(.oa-form-cancel) {
+  background: #fff !important;
+  border: 1px solid #cfdcf0 !important;
+  color: #33445c !important;
+  font-weight: 600;
+  box-shadow: none !important;
+}
 .oa-form-modal .semi-modal-footer .oa-form-primary:not([disabled]) {
   border: 2px solid #2f6df6 !important;
   font-weight: 800;
