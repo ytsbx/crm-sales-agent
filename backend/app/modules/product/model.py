@@ -64,6 +64,7 @@ class Sku(Base, IdMixin, TimestampMixin):
     product_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("products.id"))
     sku_code: Mapped[str] = mapped_column(String(64))
     jst_id: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
+    jst_enabled: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     jst_bundle_code: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
     source_image_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     name: Mapped[str | None] = mapped_column(String(200), nullable=True)

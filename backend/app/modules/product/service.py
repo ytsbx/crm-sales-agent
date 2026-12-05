@@ -68,6 +68,7 @@ def serialize_sku(sku: Sku, *, product_name: str | None = None) -> dict:
         "package_type": sku.package_type,
         "unit": sku.unit,
         "status": sku.status,
+        "jst_enabled": sku.jst_enabled,
         "created_at": sku.created_at,
     }
 
@@ -252,6 +253,8 @@ def sku_blocked_reason(sku: Sku) -> str | None:
     """
     if sku.deleted_at is not None:
         return f"SKU {sku.sku_code} 已删除，不能用于新业务"
+    if sku.jst_enabled not in (None, 1):
+        return f"SKU {sku.sku_code} 在聚水潭已停用或备用，不能用于新业务（历史单据不受影响）"
     if (sku.status or "").strip().lower() not in SKU_AVAILABLE_STATUSES:
         return f"SKU {sku.sku_code} 已停用，不能用于新业务（历史单据不受影响）"
     return None

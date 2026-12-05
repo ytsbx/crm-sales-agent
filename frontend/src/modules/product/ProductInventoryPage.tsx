@@ -31,7 +31,7 @@ export default function ProductInventoryPage(){
  {query.isError?<Button onClick={()=>void query.refetch()}>读取失败，点击重试</Button>:<Table<Row> className="product-inventory-table" rowKey="id" dataSource={query.data?.items??[]} loading={query.isLoading} columns={[
  {title:'商品 / 规格',width:'36%',align:'left',render:(_:unknown,row:Row)=><div style={{display:'flex',gap:12,alignItems:'center',textAlign:'left',whiteSpace:'normal'}}>
  {row.source_image_url?<img src={row.source_image_url} alt="" referrerPolicy="no-referrer" style={{width:48,height:48,flexShrink:0,objectFit:'contain',borderRadius:8}}/>:<div style={{width:48,height:48,background:'var(--crm-bg)',borderRadius:8,flexShrink:0}}/>}
- <div style={{minWidth:0,overflowWrap:'anywhere'}}><Link to={`/products/${row.product_id}`}>{row.name||row.product_name}</Link><div style={{color:'var(--crm-text-3)',fontSize:12,marginTop:4}}>{row.sku_code}</div></div></div>},
+ <div style={{minWidth:0,overflowWrap:'anywhere'}}><Link to={`/products/${row.product_id}`}>{row.name||row.product_name}</Link><div style={{color:'var(--crm-text-3)',fontSize:12,marginTop:4}}>{row.sku_code}{row.status !== 'active' && <span style={{marginLeft:8}}>· {'不可用'}</span>}</div></div></div>},
  {title:'山东库存',width:'24%',align:'left',render:(_:unknown,row:Row)=>warehouse(row,'13673110')},
  {title:'金华库存',width:'24%',align:'left',render:(_:unknown,row:Row)=>warehouse(row,'13708115')},
  {title:'包装与详情',width:'16%',align:'left',render:(_:unknown,row:Row)=><button className="crm-text-action" type="button" onClick={()=>setDetail(row)}>查看资料</button>}

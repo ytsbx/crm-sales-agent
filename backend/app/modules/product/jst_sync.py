@@ -25,8 +25,6 @@ def normalize_record(raw, *, kind="sku"):
     """Metadata is for identity/filtering; only the three approved business fields are retained."""
     if type(raw.get('enabled')) is not int or raw['enabled'] not in (-1, 0, 1):
         raise ValueError('聚水潭商品启用状态不完整，本页未导入')
-    if raw['enabled'] != 1:
-        return None
     uid = str(raw.get('autoid' if kind == 'sku' else 'sku_id') or '').strip()
     code = str(raw.get('sku_id') or '').strip()
     name = str(raw.get('name') or '').strip()
@@ -47,7 +45,7 @@ def normalize_record(raw, *, kind="sku"):
             break
     image_invalid = image is None and bool(raw.get('pic_big') or raw.get('pic'))
 
-    return {'uid':uid, 'code':code, 'name':name, 'style':style, 'image':image, 'image_invalid':image_invalid}
+    return {'uid':uid, 'code':code, 'name':name, 'style':style, 'image':image, 'image_invalid':image_invalid, 'enabled':raw['enabled']}
 
 
 async def apply_records(session, records, *, kind="sku"):
@@ -94,13 +92,15 @@ async def apply_records(session, records, *, kind="sku"):
             sku = Sku(product_id=product.id, sku_code=item['code'], unit='', **{identity_key:item['uid']})
             session.add(sku)
             counts['created'] += 1
-        elif (sku.sku_code, sku.name, sku.source_image_url) != (item['code'], item['name'], item['image']):
+        elif (sku.sku_code, sku.name, sku.source_image_url, sku.jst_enabled, sku.status) != (item['code'], item['name'], item['image'], item['enabled'], 'active' if item['enabled'] == 1 else 'disabled'):
             counts['updated'] += 1
         if item['image_invalid']:
             import logging
             logging.getLogger(__name__).warning('商品图片地址不可用，保留原图片，编码=%s', item['code'])
             item['image'] = sku.source_image_url
         changed_identity = (sku.sku_code, sku.name, sku.source_image_url) != (item['code'], item['name'], item['image'])
+        sku.jst_enabled = item['enabled']
+        sku.status = 'active' if item['enabled'] == 1 else 'disabled'
         old_code = sku.sku_code
         sku.sku_code, sku.name, sku.source_image_url = item['code'], item['name'], item['image']
         await session.flush()
@@ -182,7 +182,7 @@ async def run_sync(*, sessions=SessionLocal, reader=None, max_pages=20, now=None
     until = clock.astimezone(LOCAL).replace(tzinfo=None) - timedelta(seconds=30)
     totals = {'created':0, 'updated':0, 'skipped':0, 'pages':0}
     async with sessions() as session:
-        cursor = await get_or_create_cursor(session, system_type='JST', shop_id='*', object_type='product_sku' if kind == 'sku' else 'product_bundle')
+        cursor = await get_or_create_cursor(session, system_type='JST', shop_id='*', object_type='product_sku_all_states' if kind == 'sku' else 'product_bundle_all_states')
         token = await _claim_cursor(session, cursor, now=datetime.now(UTC), lease_seconds=LEASE)
         cursor_id = cursor.id
     try:

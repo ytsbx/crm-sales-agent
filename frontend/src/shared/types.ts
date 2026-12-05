@@ -61,6 +61,7 @@ export interface Product {
 }
 
 export interface Sku {
+  jst_enabled?: number | null
   bulk_length?: number | null
   bulk_width?: number | null
   bulk_height?: number | null

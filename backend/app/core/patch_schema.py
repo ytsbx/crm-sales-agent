@@ -477,6 +477,7 @@ FIELD_LABELS: dict[str, str] = {
     "carton_extra_labor_cost_exact": "装箱额外人工成本",
     "outer_carton_code": "大外箱编号",
     "jst_id": "来源商品标识",
+    "jst_enabled": "聚水潭启用状态",
     "jst_bundle_code": "组合套装编码",
     "bundle_sku_id": "组合套装",
     "component_code": "组成商品编码",

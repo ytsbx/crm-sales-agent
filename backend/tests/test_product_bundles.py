@@ -132,8 +132,8 @@ async def test_bundle_api_permissions_and_source_guard(bundles):
         assert (await client.patch(f'/skus/{sku.id}',json={'sku_code':'x'})).status_code==409
         assert (await client.patch(f'/skus/{sku.id}',json={'name':'x'})).status_code==409
         assert (await client.patch(f'/skus/{sku.id}',json={'weight':'3.45'})).status_code==200
-        assert (await client.post(f'/skus/{sku.id}/disable')).status_code==200
-        assert (await client.post(f'/skus/{sku.id}/enable')).status_code==200
+        assert (await client.post(f'/skus/{sku.id}/disable')).status_code==409
+        assert (await client.post(f'/skus/{sku.id}/enable')).status_code==409
 
 
 @pytest.mark.anyio
@@ -154,4 +154,4 @@ async def test_bundle_sync_uses_separate_checkpoint(bundles,monkeypatch):
     result=await sync.run_sync(sessions=sessions,reader=reader,kind='bundle',now=datetime(2026,12,5,tzinfo=UTC),max_pages=1)
     assert result['created']==1
     cursor=db.scalars(select(ExternalSyncWatermark)).one()
-    assert cursor.object_type=='product_bundle' and cursor.status=='idle'
+    assert cursor.object_type=='product_bundle_all_states' and cursor.status=='idle'

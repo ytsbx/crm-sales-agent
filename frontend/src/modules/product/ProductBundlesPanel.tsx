@@ -36,7 +36,7 @@ export default function ProductBundlesPanel({ productId, onEdit, onImages, onMas
         { title: '组成', width: 100, render: (_: unknown, row: Bundle) => `${row.components.length} 种商品` },
         { title: '整套重量', width: 120, render: (_: unknown, row: Bundle) => row.weight == null ? '未维护' : `${row.weight} kg` },
         { title: '包装体积', width: 140, render: (_: unknown, row: Bundle) => row.unit_package_volume == null ? '未维护' : `${row.unit_package_volume} m³` },
-        { title: '状态', width: 80, render: (_: unknown, row: Bundle) => <Tag color={row.status === 'active' ? 'green' : 'grey'}>{row.status === 'active' ? '在售' : '停用'}</Tag> },
+        { title: '状态', width: 80, render: (_: unknown, row: Bundle) => <Tag color={row.status === 'active' ? 'green' : 'grey'}>{row.status === 'active' ? '可用' : '不可用'}</Tag> },
         { title: '操作', width: 200, render: (_: unknown, row: Bundle) => <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
           {can('product:manage') && <button type="button" className="crm-text-action" onClick={() => onEdit(row)}>维护资料</button>}
           <Dropdown trigger="click" position="bottomRight" render={<Dropdown.Menu>
@@ -44,7 +44,7 @@ export default function ProductBundlesPanel({ productId, onEdit, onImages, onMas
             <Dropdown.Item onClick={() => onImages(row)}>图片资料</Dropdown.Item>
             {can('price:manage') && <Dropdown.Item><Link to={`/prices?tab=costs&sku_id=${row.id}`}>价格中心</Link></Dropdown.Item>}
           </Dropdown.Menu>}><button type="button" className="crm-text-action">更多</button></Dropdown>
-          {can('product:manage') && <Popconfirm title={`确认${row.status === 'active' ? '停用' : '启用'}套装「${row.name || row.sku_code}」？`} onConfirm={() => onToggle(row)}>
+          {can('product:manage') && !(row.jst_id || row.jst_bundle_code) && <Popconfirm title={`确认${row.status === 'active' ? '停用' : '启用'}套装「${row.name || row.sku_code}」？`} onConfirm={() => onToggle(row)}>
             <button type="button" className="crm-text-action">{row.status === 'active' ? '停用' : '启用'}</button>
           </Popconfirm>}
         </div> },

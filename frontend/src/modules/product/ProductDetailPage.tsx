@@ -839,7 +839,7 @@ export default function ProductDetailPage() {
       dataIndex: 'status',
       width: 84,
       render: (v: string) => (
-        <StatusDot label={v === 'active' ? '在售' : '停用'} tone={v === 'active' ? 'green' : 'grey'} />
+        <StatusDot label={v === 'active' ? '可用' : '不可用'} tone={v === 'active' ? 'green' : 'grey'} />
       ),
     },
     {
@@ -908,9 +908,9 @@ export default function ProductDetailPage() {
             >
               编辑
             </button>
-            <Popconfirm title={`确认${record.status === 'active' ? '停用' : '启用'} SKU「${record.sku_code}」？`} onConfirm={() => toggleMutation.mutate({ id: record.id, enable: record.status !== 'active' })}>
+            {!(record.jst_id || record.jst_bundle_code) && <Popconfirm title={`确认${record.status === 'active' ? '停用' : '启用'} SKU「${record.sku_code}」？`} onConfirm={() => toggleMutation.mutate({ id: record.id, enable: record.status !== 'active' })}>
               <button type="button" className="crm-text-action" style={{ color: 'var(--crm-primary)' }}>{record.status === 'active' ? '停用' : '启用'}</button>
-            </Popconfirm>
+            </Popconfirm>}
           </>
         ) : (
           '-'

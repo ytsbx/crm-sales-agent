@@ -53,7 +53,7 @@ async def jst_sync_status(
     from app.modules.integration.model import ExternalSyncWatermark
     cursor = await session.scalar(select(ExternalSyncWatermark).where(
         ExternalSyncWatermark.system_type == 'JST', ExternalSyncWatermark.shop_id == '*',
-        ExternalSyncWatermark.object_type == 'product_sku'))
+        ExternalSyncWatermark.object_type == 'product_sku_all_states'))
     count = await session.scalar(select(func.count(Sku.id)).where(Sku.jst_id.is_not(None), Sku.deleted_at.is_(None)))
     return ok({'enabled':settings.jst_product_sync_enabled, 'status':cursor.status if cursor else 'not_started',
                'last_finished_at':cursor.last_finished_at if cursor else None,
@@ -425,6 +425,8 @@ async def update_sku(
     if sku.deleted_at is not None or product.deleted_at is not None:
         raise AppError(ErrorCode.NOT_FOUND, "SKU 不存在", 404)
     data = payload.model_dump(exclude_unset=True, exclude={"expected_fields"})
+    if "status" in data and (sku.jst_id or sku.jst_bundle_code):
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "此商品启停由聚水潭维护，请在聚水潭修改", 409)
     if (sku.jst_id or sku.jst_bundle_code) and any(field in data and data[field] != getattr(sku, field) for field in ('sku_code', 'name')):
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, '此商品编码和名称由聚水潭维护，请在聚水潭修改', 409)
     _check_edit_baseline(sku, data, payload.expected_fields)
@@ -465,6 +467,8 @@ async def enable_sku(
     sku, product = locked
     if sku.deleted_at is not None or product.deleted_at is not None:
         raise AppError(ErrorCode.NOT_FOUND, "SKU 不存在", 404)
+    if sku.jst_id or sku.jst_bundle_code:
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "此商品启停由聚水潭维护，请在聚水潭修改", 409)
     sku.status = "active"
     await write_audit(
         session, operator_id=user.id, action="enable", business_type="sku", business_id=sku.id
@@ -485,6 +489,8 @@ async def disable_sku(
     sku, product = locked
     if sku.deleted_at is not None or product.deleted_at is not None:
         raise AppError(ErrorCode.NOT_FOUND, "SKU 不存在", 404)
+    if sku.jst_id or sku.jst_bundle_code:
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "此商品启停由聚水潭维护，请在聚水潭修改", 409)
     sku.status = "disabled"
     await write_audit(
         session, operator_id=user.id, action="disable", business_type="sku", business_id=sku.id

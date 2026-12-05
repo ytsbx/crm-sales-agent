@@ -65,9 +65,9 @@ async def test_grouping_nonfinished_goods_and_disabled_records(catalog):
     db, session = catalog
     result = await sync.apply_records(session, [record(),record(2,item_type='半成品'),record(3,enabled=-1)])
     await session.commit()
-    assert result == {'created':2,'updated':0,'skipped':1}
+    assert result == {'created':3,'updated':0,'skipped':0}
     assert len(db.scalars(select(Product)).all()) == 1
-    assert len(db.scalars(select(Sku)).all()) == 2
+    assert len(db.scalars(select(Sku)).all()) == 3
 
 
 @pytest.mark.anyio
