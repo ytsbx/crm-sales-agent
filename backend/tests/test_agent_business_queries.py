@@ -1,0 +1,366 @@
+"""新能力经过实际 SQL、业务校验和 Agent 运行链路；仅使用内存 SQLite。"""
+from datetime import date, timedelta
+from decimal import Decimal
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+from sqlalchemy import event
+
+from app.core.config import settings
+from app.core.errors import AppError
+from app.modules.agent import runtime, tools
+from app.modules.agent.model import AgentExecution, AgentMessage, AgentSession
+from app.modules.approval.model import ApprovalDefinition, ApprovalInstance, ApprovalRecord
+from app.modules.quote import lifecycle, router as quotes, service
+from app.modules.quote.model import QuoteCharge, QuoteVersion
+from app.modules.quote.schema import SendRequest
+from tests.conftest import make_user
+from test_batch7_cost_lifecycle import case, build, USER, NOW  # noqa: F401
+
+
+def context(session, user=USER):
+    return tools.ToolContext(session=session, user=user, agent_session_id=1)
+
+
+@pytest.mark.anyio
+async def test_comparison_real_snapshots_and_arbitrary_pair(case):
+    raw, session, quote, version = case
+    item = await build(raw, session, version, cost="complete")
+    # Clone creates actual saved snapshots, then compare V1/V3 (not just adjacent).
+    second = await service.create_version(session, quote=quote, user=USER)
+    third = await service.create_version(session, quote=quote, user=USER)
+    third_item = (await service.version_items(session, third.id))[0]
+    third_item.quantity = Decimal("3")
+    third_item.quoted_price = Decimal("120.25")
+    await service.recalc_version(session, third)
+    second.approval_status = "approved"
+    raw.commit()
+    before = (quote.status, quote.current_version_id, third.total_amount, item.quoted_price)
+    pair = await tools.compare_quote_versions(context(session), quote_no=quote.quote_no,
+        from_version=1, to_version=3)
+    assert "V1 → V3" in pair["reply"]
+    assert "360.75" in pair["reply"] and "120.25" in pair["reply"]
+    assert "数量" in pair["reply"] and "单价" in pair["reply"]
+    assert f"/quotes/{quote.id}" in pair["reply"]
+    latest = await tools.compare_quote_versions(context(session), quote_id=quote.id)
+    assert "V2 → V3" in latest["reply"]
+    assert (quote.status, quote.current_version_id, third.total_amount, item.quoted_price) == before
+    # API defaults continue to compare every version.
+    api = await quotes.compare_versions(quote.id, USER, session)
+    assert len(api["data"]["versions"]) == 3
+
+
+@pytest.mark.anyio
+async def test_missing_private_versions_and_data_scope(case):
+    raw, session, quote, version = case
+    await build(raw, session, version, cost="complete")
+    hidden = await service.create_version(session, quote=quote, user=USER)
+    hidden.created_by = 999
+    quote.status = "approved"
+    raw.commit()
+    data = await tools.compare_quote_versions(context(session), quote_id=quote.id, from_version=1, to_version=2)
+    assert "未找到两个指定的可见版本" in data["reply"]
+    outsider = make_user(888, permissions={"quote:view"})
+    for lookup in ({"quote_id": quote.id}, {"quote_no": quote.quote_no}):
+        with pytest.raises(AppError):
+            await tools.compare_quote_versions(context(session, outsider), **lookup)
+    with pytest.raises(AppError):
+        await tools.explain_quote_blocker(context(session, outsider), "pdf", quote_id=quote.id)
+    assert hidden.created_by == 999
+
+
+@pytest.mark.anyio
+async def test_comparison_includes_freight_terms_and_honest_pagination(case):
+    raw, session, quote, version = case
+    await build(raw, session, version, cost="complete")
+    second = await service.create_version(session, quote=quote, user=USER)
+    charges = await service.version_charges(session, second.id)
+    charges[0].amount = Decimal("10")
+    raw.add(QuoteCharge(quote_version_id=second.id, amount=Decimal("-5"), is_discount=True))
+    second.trade_terms = "国内含运费"
+    second.payment_terms = "月结30天"
+    second.delivery_terms = "确认后7天"
+    second.valid_until_snapshot = date.today() + timedelta(days=10)
+    await service.recalc_version(session, second)
+    raw.commit()
+    first = await tools.compare_quote_versions(context(session), quote_id=quote.id)
+    last = await tools.compare_quote_versions(context(session), quote_id=quote.id, page=2)
+    assert first["total_changes"] == 6
+    assert "还有差异" in first["reply"]
+    assert "运费" in first["reply"] and "10.00" in first["reply"]
+    assert "月结30天" in first["reply"] + last["reply"] and "确认后7天" in first["reply"] + last["reply"]
+    assert "有效期" in last["reply"] and "第2页展示 1 项" in last["reply"]
+    assert "cost_total" not in first["reply"] and "毛利" not in first["reply"]
+
+
+@pytest.mark.anyio
+async def test_approval_matches_real_api_with_history(case):
+    raw, session, quote, version = case
+    definition = ApprovalDefinition(code="agent-check", name="测试审批", business_type="quote_version")
+    raw.add(definition); raw.flush()
+    instance = ApprovalInstance(definition_id=definition.id, business_type="quote_version",
+        business_id=version.id, applicant_id=1, status="pending", current_node="manager",
+        summary={"node_label": "主管审批", "current_assignee_name": "指定审批人"})
+    raw.add(instance); raw.flush()
+    raw.add(ApprovalRecord(approval_instance_id=instance.id, node_code="manager", action="reject",
+        comment="请确认数量", approver_id=1))
+    version.approval_status = "pending"
+    raw.commit()
+    result = await tools.get_approval_progress(context(session), quote_no=quote.quote_no)
+    assert "待审批" in result["reply"] and "指定审批人" in result["reply"]
+    assert "请确认数量" in result["reply"] and "未记录等待原因" in result["reply"]
+    listing = await tools.get_approval_progress(context(session),pending_for_me=False)
+    assert listing["total"] == 1 and "本人提交" in listing["reply"]
+    outsider = make_user(888, permissions={"quote:view"})
+    with pytest.raises(AppError):
+        await tools.get_approval_progress(context(session, outsider), approval_id=instance.id)
+    with pytest.raises(AppError):
+        await tools.get_approval_progress(context(session, make_user(1)), approval_id=instance.id)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("operation", ["mark_sent", "pdf"])
+@pytest.mark.parametrize("failure", ["approval", "cost", "unit", "freight", "none"])
+async def test_diagnostic_matches_actual_business_gate_without_writes(case, operation, failure):
+    raw, session, quote, version = case
+    item = await build(raw, session, version, cost="partial" if failure == "cost" else "complete")
+    quote.status = "approved"
+    version.approval_status = "not_submitted" if failure == "approval" else "approved"
+    if failure == "unit":
+        item.unit_snapshot = None
+    else:
+        item.unit_snapshot = "件"
+    if failure == "freight":
+        for charge in await service.version_charges(session, version.id):
+            charge.logistics_confirmed_at = None
+    raw.commit()
+    writes = []
+    def watch(conn, cursor, statement, params, context, many):
+        if statement.lstrip().split()[0].upper() in {"INSERT", "UPDATE", "DELETE"}:
+            writes.append(statement)
+    event.listen(raw.get_bind(), "before_cursor_execute", watch)
+    try:
+        result = await tools.explain_quote_blocker(context(session), operation, quote_id=quote.id)
+    finally:
+        event.remove(raw.get_bind(), "before_cursor_execute", watch)
+    assert not writes
+    assert version.sent_at is None and quote.status == "approved"
+    try:
+        if operation == "pdf":
+            # Real HTTP handler rejects before rendering when blocked.
+            if failure != "none":
+                await quotes.download_pdf(version.id, USER, session)
+            else:
+                await service.ensure_version_pdf_exportable(session, version)
+        else:
+            if failure != "none":
+                from app.modules.notification.model import BusinessEvent
+                BusinessEvent.__table__.create(raw.get_bind(), checkfirst=True)
+                await lifecycle.mark_version_sent(session, quote=quote, version=version,
+                    operator_id=1, payload=SendRequest(channel="微信", receiver="隔离接收人"))
+            else:
+                await lifecycle.ensure_version_sendable(session, quote=quote, version=version)
+    except AppError as exc:
+        assert failure != "none" and result["reason"] == exc.message
+    else:
+        assert failure == "none" and result["reason"] is None
+
+
+@pytest.mark.anyio
+async def test_diagnostic_old_expired_and_permissions(case):
+    raw, session, quote, version = case
+    await build(raw, session, version, cost="complete")
+    version.approval_status = "approved"
+    quote.status = "approved"
+    quote.valid_until = date.today() - timedelta(days=2)
+    raw.commit()
+    result = await tools.explain_quote_blocker(context(session), "mark_sent", quote_id=quote.id)
+    assert "过有效期" in result["reply"]
+    readonly = make_user(1, permissions={"quote:view"}, data_scope="all")
+    result = await tools.explain_quote_blocker(context(session, readonly), "mark_sent", quote_id=quote.id)
+    assert "没有管理报价的权限" in result["reply"]
+    other = await service.create_version(session, quote=quote, user=USER)
+    result = await tools.explain_quote_blocker(context(session), "mark_sent", quote_id=quote.id, version_no=1)
+    assert "不是当前版本" in result["reply"]
+    with pytest.raises(AppError):
+        await tools.explain_quote_blocker(context(session), "submit", quote_id=quote.id)
+    assert other.sent_at is None
+
+
+def test_tool_selection_permissions_and_schema():
+    viewer = make_user(1, permissions={"quote:view"})
+    names = lambda user, query: {x["function"]["name"] for x in tools.openai_tools(user, query=query)}
+    assert "compare_quote_versions" in names(viewer, "这两个报价版本差在哪")
+    assert "calculate_price" not in names(viewer, "查客户")
+    assert "get_approval_progress" in names(viewer, "我的审批进度")
+    for user in [make_user(1), make_user(1, permissions={"customer:view"})]:
+        assert not tools.BUSINESS_QUERY_TOOLS & names(user, "审批版本不能导出")
+    assert "get_approval_progress" in names(make_user(1, permissions={"sample:view"}), "审批")
+    assert not tools.BUSINESS_QUERY_TOOLS & names(viewer, "查客户")
+    assert set().union(*(names for _, names in tools.TOOL_GROUPS)) == set(tools.TOOLS)
+    with pytest.raises(AppError):
+        tools.validate_tool_arguments(tools.TOOLS["explain_quote_blocker"], {"operation": "submit"})
+
+
+@pytest.mark.parametrize("question,required", [
+    ("查客户甲的联系人", {"search_customers", "get_customer_overview", "get_contact"}),
+    ("为客户创建任务提醒", {"search_customers", "create_task"}),
+    ("把商机的下一步动作改为下周寄样", {"list_opportunities", "update_opportunity_next_action"}),
+    ("核价并生成报价草稿", {"list_sku_options", "calculate_price", "create_quote_draft"}),
+    ("订单还有多少应收和回款", {"get_order", "get_receivables_summary"}),
+    ("给客户记录跟进", {"search_customers", "create_followup"}),
+    ("物流运费试算", {"search_skus", "calculate_logistics"}),
+])
+def test_existing_workflows_keep_dependencies(question, required):
+    admin = make_user(1, roles={"admin"})
+    selected = {x["function"]["name"] for x in tools.openai_tools(admin, query=question)}
+    assert required <= selected
+    assert len(selected) < len(tools.TOOLS)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("text", ["报价 COST-Q 为什么不能转订单？", "这个报价提交审批失败是什么原因？", "为什么无法发送邮件？"])
+async def test_unsupported_diagnosis_never_substitutes_other_operations(case, monkeypatch, text):
+    raw, session, quote, version = case
+    for model in (AgentSession, AgentMessage):
+        model.__table__.create(raw.get_bind(), checkfirst=True)
+    chat = AgentSession(user_id=1, title="能力边界")
+    raw.add(chat); raw.commit()
+    client = AsyncMock(side_effect=AssertionError("不应调用模型或其他诊断"))
+    monkeypatch.setattr(runtime, "_client", client)
+    result = await runtime.run_turn(session, agent_session=chat, user=USER, text=text)
+    assert "不能代替" in result["reply"]
+    assert not result["actions"] and not result["tool_calls"]
+    client.assert_not_called()
+    guarded = await tools.explain_quote_blocker(
+        tools.ToolContext(session, USER, chat.id, request_text=text), "mark_sent", quote_id=1)
+    assert guarded["unsupported"]
+    assert version.sent_at is None
+
+
+@pytest.mark.parametrize("text", [
+    "报价提交审批为什么必须先确认成本？",
+    "提交审批需要哪些资料，为什么这么麻烦",
+    "转订单需要什么条件？", "如何发送邮件？", "提交审批的规则是什么？",
+    "提交审批的规则里，哪些资料不能漏？", "转订单流程有哪些条件不能缺？",
+    "提交审批为什么不能跳过成本确认？",
+])
+def test_rule_questions_are_not_unsupported_operation_failures(text):
+    assert tools.unsupported_quote_diagnostic_reply(text) is None
+
+
+def test_reported_error_remains_a_failure_not_a_rule_question():
+    assert tools.unsupported_quote_diagnostic_reply("转订单的时候提示运费未确认，这是为什么")
+
+
+@pytest.mark.anyio
+async def test_ordinary_rule_question_reaches_model_and_saves_answer(case, monkeypatch):
+    raw, session, quote, version = case
+    for model in (AgentSession, AgentMessage):
+        model.__table__.create(raw.get_bind(), checkfirst=True)
+    chat = AgentSession(user_id=1, title="规则咨询")
+    raw.add(chat);raw.commit()
+    reply = "确认成本用于判断报价是否满足正式报价条件。"
+    async def stream():
+        yield SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=reply,tool_calls=[]),finish_reason=None)])
+    create = AsyncMock(return_value=stream())
+    client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)),close=AsyncMock())
+    monkeypatch.setattr(runtime,"_client",lambda:client)
+    monkeypatch.setattr(settings,"deepseek_api_key","isolated-key")
+    result=await runtime.run_turn(session,agent_session=chat,user=USER,text="报价提交审批为什么必须先确认成本？")
+    assert result["reply"]==reply and "不支持" not in result["reply"]
+    assert create.await_count==1 and result["actions"]==[]
+    assert raw.query(AgentMessage).filter_by(role="assistant").one().content==reply
+
+
+def test_topic_switch_and_followup_do_not_accumulate_unrelated_tool_groups():
+    admin=make_user(1,roles={"admin"})
+    selected=lambda query,previous: {t["function"]["name"] for t in tools.openai_tools(admin,query=query,previous_queries=previous)}
+    quote_tools={"compare_quote_versions","get_approval_progress","explain_quote_blocker"}
+    orders=selected("我的订单进度",("比较报价的两个版本","审批到哪了"))
+    assert "list_order_progress" in orders and not quote_tools & orders
+    followup=selected("再看第二版",("继续","比较报价的两个版本","我的订单进度"))
+    assert "compare_quote_versions" in followup and "list_order_progress" not in followup
+    assert "get_sample_progress" in selected("它现在怎么样了",("查打样进度","比较报价"))
+    assert len(selected("你好",()))==len(tools.TOOLS)
+
+
+@pytest.mark.anyio
+async def test_default_comparison_reports_insufficient_versions_without_invented_selection(case):
+    raw,session,quote,version=case
+    result=await tools.compare_quote_versions(context(session),quote_id=quote.id)
+    assert "当前可见版本不足两个" in result["reply"] and "指定" not in result["reply"]
+
+
+@pytest.mark.anyio
+async def test_already_sent_is_not_reported_as_blocked(case):
+    raw,session,quote,version=case
+    version.sent_at=NOW
+    version.approval_status="approved"
+    quote.status="sent"
+    raw.commit()
+    from app.modules.notification.model import BusinessEvent
+    BusinessEvent.__table__.create(raw.get_bind(),checkfirst=True)
+    result=await tools.explain_quote_blocker(context(session),"mark_sent",quote_id=quote.id)
+    assert result["status"]=="already_sent" and result["reason"] is None
+    assert "不是操作失败" in result["reply"] and "首先遇到" not in result["reply"]
+    assert await lifecycle.mark_version_sent(session,quote=quote,version=version,operator_id=1,
+        payload=SendRequest(channel="微信",receiver="隔离接收人")) is False
+
+
+@pytest.mark.anyio
+async def test_followup_keeps_quote_tool_and_returns_actual_comparison(case,monkeypatch):
+    raw,session,quote,version=case
+    await build(raw,session,version,cost="complete")
+    await service.create_version(session,quote=quote,user=USER)
+    for model in (AgentSession,AgentMessage,AgentExecution):model.__table__.create(raw.get_bind(),checkfirst=True)
+    chat=AgentSession(user_id=1,title="追问上下文")
+    raw.add(chat);raw.flush()
+    raw.add_all([AgentMessage(session_id=chat.id,role="user",content="查我的订单"),
+                 AgentMessage(session_id=chat.id,role="user",content="比较报价COST-Q的版本")])
+    raw.commit()
+    async def stream():
+        call=SimpleNamespace(index=0,id="compare-1",function=SimpleNamespace(name="compare_quote_versions",arguments='{"quote_id":1}'))
+        yield SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(content=None,tool_calls=[call]),finish_reason=None)])
+    create=AsyncMock(return_value=stream())
+    client=SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)),close=AsyncMock())
+    monkeypatch.setattr(runtime,"_client",lambda:client)
+    monkeypatch.setattr(settings,"deepseek_api_key","isolated-key")
+    result=await runtime.run_turn(session,agent_session=chat,user=USER,text="再看第二版")
+    names={t["function"]["name"] for t in create.await_args.kwargs["tools"]}
+    assert "compare_quote_versions" in names and "get_order" not in names
+    assert "V1 → V2" in result["reply"] and create.await_count==1
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("question,tool_name,args,expected", [
+    ("这个报价为什么不能导出PDF？", "explain_quote_blocker", '{"quote_id":1,"operation":"pdf"}', "未通过审批"),
+    ("我提交的待审批有哪些？", "get_approval_progress", '{"pending_for_me":false}', "本人提交"),
+    ("比较这个报价的两个版本", "compare_quote_versions", '{"quote_id":1}', "V1 → V2"),
+])
+async def test_real_agent_returns_sql_result_with_one_model_call(case, monkeypatch, question, tool_name, args, expected):
+    raw, session, quote, version = case
+    for model in (AgentSession, AgentMessage, AgentExecution):
+        model.__table__.create(raw.get_bind(), checkfirst=True)
+    chat = AgentSession(user_id=1, title="能力验收")
+    if tool_name == "compare_quote_versions":
+        await build(raw, session, version, cost="complete")
+        await service.create_version(session, quote=quote, user=USER)
+    raw.add(chat); raw.commit()
+    async def stream():
+        call = SimpleNamespace(index=0, id="call-1", function=SimpleNamespace(
+            name=tool_name, arguments=args))
+        yield SimpleNamespace(choices=[SimpleNamespace(
+            delta=SimpleNamespace(content=None, tool_calls=[call]), finish_reason=None)])
+    create = AsyncMock(return_value=stream())
+    client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)), close=AsyncMock())
+    monkeypatch.setattr(runtime, "_client", lambda: client)
+    monkeypatch.setattr(settings, "deepseek_api_key", "isolated-fake-key")
+    result = await runtime.run_turn(session, agent_session=chat, user=USER, text=question)
+    assert expected in result["reply"] and "](/" in result["reply"]
+    assert create.await_count == 1
+    assert result["actions"] == []
+    assert raw.query(AgentExecution).one().tool_name == tool_name
+    assert raw.query(AgentMessage).filter_by(role="assistant").one().content == result["reply"]
+    assert version.approval_status == "not_submitted" and version.sent_at is None

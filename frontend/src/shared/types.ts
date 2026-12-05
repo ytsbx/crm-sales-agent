@@ -1,0 +1,188 @@
+/** 与后端约定的通用类型。 */
+
+/** Semi Tag 可用的颜色取值（收敛成一个联合类型，避免各处写成任意 string）。 */
+export type TagTone =
+  | 'amber'
+  | 'blue'
+  | 'cyan'
+  | 'green'
+  | 'grey'
+  | 'indigo'
+  | 'lime'
+  | 'orange'
+  | 'pink'
+  | 'purple'
+  | 'red'
+  | 'teal'
+  | 'violet'
+  | 'yellow'
+
+export interface Envelope<T> {
+  code: number
+  message: string
+  data: T
+}
+
+export interface PageResult<T> {
+  items: T[]
+  page: number
+  page_size: number
+  total: number
+}
+
+export interface LoginResult {
+  access_token: string
+  token_type: string
+  user: { id: number; name: string; username: string }
+}
+
+export interface CurrentUser {
+  initial_password_pending?: boolean
+  id: number
+  name: string
+  username: string
+  department?: string | null
+  roles: string[]
+  data_scope: string
+  permissions?: string[]
+}
+
+export interface Product {
+  id: number
+  name: string
+  product_line?: string | null
+  category?: string | null
+  brand?: string | null
+  description?: string | null
+  knowledge?: string | null
+  status: string
+  sku_count: number
+  created_at: string
+  updated_at: string
+}
+
+export interface Sku {
+  cost_status?: { state: string; label: string }
+  id: number
+  product_id: number
+  product_name?: string | null
+  sku_code: string
+  name?: string | null
+  specification?: string | null
+  color?: string | null
+  material?: string | null
+  length?: number | null
+  width?: number | null
+  height?: number | null
+  weight?: number | null
+  carton_qty?: number | null
+  carton_volume?: number | null
+  moq?: number | null
+  package_type?: string | null
+  unit?: string | null
+  status: string
+  created_at: string
+}
+
+export interface Customer {
+  id: number
+  name: string
+  /**
+   * 展示名（2026-12-04）：企微客户优先显示「我自己填的备注名」，
+   * 我没填备注时与 `name`（企微昵称）相同。只影响显示，
+   * 编辑、查重、搜索仍用 `name`。
+   */
+  display_name?: string | null
+  /** 我名下有多少个客户用了同一个展示名（>1 时列表提示「重名」） */
+  display_name_duplicate_count?: number
+  short_name?: string | null
+  customer_type?: string | null
+  country?: string | null
+  region?: string | null
+  address?: string | null
+  domain?: string | null
+  tax_no?: string | null
+  source?: string | null
+  level?: string | null
+  status: string
+  pool_status: string
+  /** 有效跟进人（客户没有默认负责人，见 2026-11-27） */
+  followers?: {
+    user_id: number
+    name: string
+    source: string
+    created_at: string
+  }[]
+  follower_count?: number
+  contact_count: number
+  /** 领导六阶段（自动推导：了解/报价/打样/首单/返单/稳定复购） */
+  stage?: string | null
+  stage_label?: string | null
+  /** 合作历史与最近 12 个月采购项目分开统计，取消订单不计入。 */
+  historical_order_count?: number
+  recent_order_count?: number
+  /** 当前仍开放的商机数量，不混入客户合作阶段。 */
+  current_opportunity_count?: number
+  /** active / watch / stale / unknown，由跟进和业务进展的最新时间共同判断。 */
+  activity_status?: string
+  /** 客户标签（PRD §6.1 列表要展示标签） */
+  tags?: { id: number; name: string; type: string; status: string }[]
+  remark?: string | null
+  last_followup_at?: string | null
+  /**
+   * 历史导入时没有提供联系日期 → 标记"上次联系时间未知"。
+   * 它和"只是还没跟进"不同：前者是历史资料缺口，后者是新客户的正常起点。
+   * 企业微信导入只是同步联系人，没有历史日期可补；列表行内只显示来源，不逐行显示「未跟进」。
+   */
+  last_contact_unknown?: boolean
+  /** 最近业务进展（报价/打样/下单/回款刷新）——与"最近跟进"分开看，§2.3 */
+  last_progress_at?: string | null
+  /** 约定的下次跟进时间（派生自未完成的跟进任务）——三时钟的第三个 */
+  next_followup_at?: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface Contact {
+  id: number
+  customer_id?: number | null
+  name: string
+  title?: string | null
+  department?: string | null
+  mobile?: string | null
+  phone?: string | null
+  email?: string | null
+  wechat?: string | null
+  is_primary: boolean
+  remark?: string | null
+  created_at: string
+  /**
+   * 后端对**联系方式**做了脱敏（第八批 8.2）：`mobile / phone / email / wechat`
+   * 里带星号，说明当前账号没有"看完整号码"的权限。
+   *
+   * 界面必须据此**锁住那几个输入框**：不然"打开编辑框 → 只改职位 → 保存"
+   * 会把星号写回库里，真实号码就永久丢了（后端也会拒，但那属于兜底，不该走到）。
+   */
+  contact_masked?: boolean
+  /**
+   * 当前账号能看到的企微备注：自己的备注始终可见；别人的备注只有
+   * 对方在 CRM 里勾了「共享」才返回。姓名仍是企微昵称，备注不参与改名。
+   */
+  wecom_remarks?: ContactWecomRemark[]
+  /** 这个联系人是否已绑定企微外部联系人：没绑定时不给「刷新企微」入口 */
+  wecom_bound?: boolean
+}
+
+export interface ContactWecomRemark {
+  wecom_userid: string
+  owner_name?: string | null
+  remark: string
+  /** 员工在企微填的「描述」 */
+  description?: string | null
+  /** 员工在企微填的「备注手机号」——同时会被同步补进联系人「手机」（空才补） */
+  remark_mobile?: string | null
+  /** 员工在企微填的「备注企业」 */
+  remark_corp_name?: string | null
+  mine: boolean
+  shared: boolean
+}

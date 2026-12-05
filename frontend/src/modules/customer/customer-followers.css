@@ -1,0 +1,56 @@
+.customer-followers {
+  display: grid;
+  gap: 14px;
+}
+
+.customer-followers-note {
+  margin: 0;
+  color: var(--crm-text-3);
+  font-size: 12px;
+}
+
+.customer-followers-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--crm-border);
+  border-radius: var(--crm-radius-sm);
+}
+
+.customer-followers-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 10px 6px 12px;
+}
+
+.customer-followers-row + .customer-followers-row {
+  border-top: 1px solid var(--crm-border);
+}
+
+.customer-followers-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 500;
+}
+
+.customer-followers-actions {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  align-items: center;
+}
+
+.customer-followers-empty {
+  padding: 14px 12px;
+  color: var(--crm-text-3);
+}
+
+.customer-followers-add-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}

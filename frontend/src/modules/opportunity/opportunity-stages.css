@@ -1,0 +1,98 @@
+.stage-tile,
+.opportunity-stage-label,
+.opportunity-stage-board-header {
+  --opportunity-stage-color: #526177;
+}
+
+[data-opportunity-stage='new_inquiry'] {
+  --opportunity-stage-color: #285aa9;
+}
+
+[data-opportunity-stage='need_confirm'] {
+  --opportunity-stage-color: #08708c;
+}
+
+[data-opportunity-stage='quoted'] {
+  --opportunity-stage-color: #5545ab;
+}
+
+[data-opportunity-stage='sample'] {
+  --opportunity-stage-color: #874372;
+}
+
+[data-opportunity-stage='negotiation'] {
+  --opportunity-stage-color: #9a472c;
+}
+
+[data-opportunity-stage='won'] {
+  --opportunity-stage-color: #286743;
+}
+
+.stage-tile .stage-tile-label,
+.opportunity-stage-label {
+  color: var(--opportunity-stage-color);
+  font-weight: 600;
+}
+
+.stage-tile .stage-tile-value {
+  font-size: 24px;
+  font-weight: 650;
+}
+
+.stage-tile .stage-tile-amount {
+  color: var(--crm-text-2);
+  font-size: 12px;
+}
+
+.stage-tile-label::before,
+.opportunity-stage-label::before,
+.opportunity-stage-board-title::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-inline-end: 6px;
+  border-radius: 50%;
+  background: var(--opportunity-stage-color);
+  vertical-align: 0.1em;
+}
+
+.opportunity-stage-label {
+  white-space: nowrap;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.opportunity-stage-board-header {
+  background: var(--crm-surface-low);
+}
+
+.opportunity-stage-board-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.opportunities-table .semi-table {
+  width: 100%;
+  table-layout: fixed;
+}
+
+.opportunities-table .semi-table .semi-table-row-head.opportunity-col-text,
+.opportunities-table .semi-table .semi-table-row-cell.opportunity-col-text {
+  text-align: left !important;
+}
+
+.opportunities-table .semi-table .semi-table-thead .semi-table-row-head {
+  background: var(--crm-surface-low) !important;
+  color: var(--crm-text-2) !important;
+  border-bottom-color: var(--crm-outline) !important;
+}
+
+.opportunity-amount {
+  color: var(--crm-text);
+  font-weight: 600;
+}
+
+.opportunity-demand {
+  color: var(--crm-text-2);
+}

@@ -1,0 +1,178 @@
+"""产品与 SKU 的入参结构。"""
+
+from decimal import Decimal
+from typing import Literal
+
+from pydantic.fields import FieldInfo
+
+from app.modules.product.field_rules import NUMERIC_RULES
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from app.core.patch_schema import CreateModel, PatchModel
+
+
+
+class ProductCreate(CreateModel):
+    request_key: str | None = Field(default=None, max_length=128)
+    name: str = Field(min_length=1, max_length=200)
+    product_line: str | None = None
+    category: str | None = Field(default=None, max_length=64)
+    brand: str | None = None
+    description: str | None = None
+    knowledge: str | None = None
+
+
+class ProductUpdate(PatchModel):
+    model_config = ConfigDict(extra="ignore")
+
+    expected_fields: dict[str, str | None] | None = None
+
+    name: str | None = None
+    product_line: str | None = None
+    category: str | None = Field(default=None, max_length=64)
+    brand: str | None = None
+    description: str | None = None
+    knowledge: str | None = None
+    status: Literal["active", "disabled"] | None = None
+
+
+def _num_field(name: str) -> FieldInfo:
+    """按 `field_rules` 生成 Decimal 字段的 Field（约束只定义一处）。"""
+    rule = NUMERIC_RULES[name]
+    return Field(default=None, ge=rule.minimum, max_digits=rule.max_digits,
+                 decimal_places=rule.decimal_places)
+
+
+def _int_field(name: str) -> FieldInfo:
+    """同上，整数物理量（装箱数 / 起订量）。"""
+    rule = NUMERIC_RULES[name]
+    return Field(default=None, ge=rule.minimum, le=10 ** rule.max_digits - 1)
+
+def _required_sku_unit(value: str | None) -> str:
+    if value is None or not value.strip():
+        raise ValueError("SKU 单位不能为空")
+    return value.strip()
+
+
+class SkuCreate(CreateModel):
+    request_key: str | None = Field(default=None, max_length=128)
+    sku_code: str | None = Field(default=None, max_length=64)
+    name: str | None = None
+    specification: str | None = None
+    color: str | None = None
+    material: str | None = None
+    # 这几个是**物理量**，负数没有意义，而且会一路算进运费
+    # （第十批 10.6：试算侧挡住了手填的负数，但如果 SKU 上存着负重量，照样算出负结果）。
+    #
+    # ⚠️ 约束**从 `field_rules.NUMERIC_RULES` 生成**（第九批问题 ④）：主数据核定那条路
+    # 也用同一份，两边不会再漂移。想改范围只改 `field_rules.py` 一处。
+    length: Decimal | None = _num_field("length")
+    width: Decimal | None = _num_field("width")
+    height: Decimal | None = _num_field("height")
+    weight: Decimal | None = _num_field("weight")
+    carton_qty: int | None = _int_field("carton_qty")
+    carton_volume: Decimal | None = _num_field("carton_volume")
+    moq: int | None = _int_field("moq")
+    package_type: str | None = None
+    unit: str | None = "件"
+
+    _validate_unit = field_validator("unit")(_required_sku_unit)
+
+
+class SkuUpdate(PatchModel):
+    model_config = ConfigDict(extra="ignore")
+
+    expected_fields: dict[str, str | None] | None = None
+
+    sku_code: str | None = None
+    name: str | None = None
+    specification: str | None = None
+    color: str | None = None
+    material: str | None = None
+    # 同 SkuCreate：物理量不许为负（要清空请传 null，不要传 0/负数）
+    length: Decimal | None = _num_field("length")
+    width: Decimal | None = _num_field("width")
+    height: Decimal | None = _num_field("height")
+    weight: Decimal | None = _num_field("weight")
+    carton_qty: int | None = _int_field("carton_qty")
+    carton_volume: Decimal | None = _num_field("carton_volume")
+    moq: int | None = _int_field("moq")
+    package_type: str | None = None
+    unit: str | None = None
+
+    _validate_unit = field_validator("unit")(_required_sku_unit)
+
+    status: Literal["active", "disabled"] | None = None
+
+
+class SkuStandaloneCreate(SkuCreate):
+    """扁平路径新增 SKU（03-API §15 `POST /skus`）。
+
+    嵌套路径（`/products/{id}/skus`）的产品 id 在 URL 上，扁平路径没有，
+    所以这里必填。
+    """
+
+    product_id: int
+
+
+# ---------------------------------------------------------------- §8.14 主数据权威
+
+
+class SkuIngestRequest(BaseModel):
+    """接收一条**外部来源**的 SKU 数据（简道云 / 聚水潭 / 企业桥接）。
+
+    真实取数还没接通（交接说明 §0.3 第 5 条），所以这个入口由**桥接方**喂数据；
+    它只登记"来源值 + 差异"，**不会**改写本地 SKU。
+    """
+
+    system_type: str = Field(min_length=1, max_length=32)
+    external_code: str = Field(min_length=1, max_length=64)
+    external_name: str | None = Field(default=None, max_length=200)
+    shop_id: str | None = Field(default=None, max_length=64)
+    source_updated_at: str | None = None
+    #: 只接受 `master.MASTER_FIELDS` 里的字段名；其余字段名一律 422（不静默丢弃）。
+    fields: dict[str, object] = Field(default_factory=dict)
+
+
+class SkuRenameRequest(BaseModel):
+    """来源改码。老身份行保留成历史，老编码仍能反查到同一个 SKU。"""
+
+    new_external_code: str = Field(min_length=1, max_length=64)
+
+
+class SkuStopRequest(BaseModel):
+    note: str | None = Field(default=None, max_length=500)
+
+
+class SkuAuthorityRequest(BaseModel):
+    """登记某个字段的权威归属。`authority` 留空 = 撤回归属（未拍板）。"""
+
+    sku_id: int
+    field_name: str = Field(min_length=1, max_length=64)
+    authority: str | None = Field(default=None, max_length=32)
+
+
+class SkuLocalConfirmRequest(BaseModel):
+    """**本地直接确认**主数据（不依赖差异记录）。
+
+    为什么要有它：本地自建的 SKU 既没有确认记录、也没有差异记录，
+    于是正式报价永久被拦（审查 2026-10-10 实测的 P1 流程阻断）。
+
+    `fields` 留空即默认名称/规格/单位（正式报价对客要印的那三个）。
+    `note` 是留痕用的说明。
+    """
+
+    sku_id: int
+    #: 留空 = QUOTE_DISPLAY_FIELDS（名称/规格/单位）
+    fields: list[str] | None = Field(default=None, max_length=16)
+    note: str | None = Field(default=None, max_length=500)
+
+
+class SkuMasterDiffConfirmRequest(BaseModel):
+    """核定一条 SKU 主数据差异。
+
+    `resolution` 由后端按差异类型白名单校验：同名不同码只允许"保留本地/人工裁定"，
+    改码与停用只允许各自的专用结论。
+    """
+
+    resolution: str = Field(min_length=1, max_length=32)
+    note: str | None = Field(default=None, max_length=1000)

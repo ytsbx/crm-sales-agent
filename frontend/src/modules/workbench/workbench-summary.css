@@ -1,0 +1,215 @@
+.workbench-month-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 16px 0 24px;
+  overflow: hidden;
+  border: 1px solid var(--crm-border);
+  border-radius: var(--crm-radius);
+  background: var(--crm-surface);
+  box-shadow: 0 1px 2px rgba(20, 30, 60, 0.03);
+}
+
+.workbench-month-summary__group {
+  position: relative;
+  min-width: 0;
+  padding: 16px 22px 18px;
+}
+
+.workbench-month-summary__group--sales {
+  background: linear-gradient(180deg, rgba(0, 180, 42, 0.04), transparent 68%);
+}
+
+.workbench-month-summary__group--orders {
+  background: linear-gradient(180deg, rgba(179, 60, 25, 0.04), transparent 68%);
+}
+
+.workbench-month-summary__group--samples {
+  background: linear-gradient(180deg, rgba(47, 109, 246, 0.045), transparent 68%);
+}
+
+.workbench-month-summary__group + .workbench-month-summary__group {
+  border-inline-start: 1px solid var(--crm-border);
+}
+
+.workbench-month-summary h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 12px;
+  color: var(--crm-text-2);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.workbench-month-summary h3::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--crm-primary);
+  box-shadow: 0 0 0 3px rgba(47, 109, 246, 0.1);
+}
+
+.workbench-month-summary__group--sales h3::before {
+  background: var(--crm-success);
+  box-shadow: 0 0 0 3px rgba(0, 180, 42, 0.1);
+}
+
+.workbench-month-summary__group--orders h3::before {
+  background: var(--crm-warning);
+  box-shadow: 0 0 0 3px rgba(179, 60, 25, 0.1);
+}
+
+.workbench-month-summary__group--samples h3::before {
+  background: var(--crm-primary);
+  box-shadow: 0 0 0 3px rgba(47, 109, 246, 0.1);
+}
+
+.workbench-month-summary dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 16px;
+  margin: 0;
+}
+
+.workbench-month-summary dl > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.workbench-month-summary dt {
+  color: var(--crm-text-3);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.workbench-month-summary dd {
+  margin: 0;
+  color: var(--crm-text);
+  font-size: 19px;
+  font-weight: 650;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.workbench-month-summary__value-link {
+  border: 0;
+  border-radius: 4px;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+
+.workbench-month-summary__value-link:hover {
+  color: var(--crm-primary);
+}
+
+.workbench-month-summary__value-link::after {
+  content: '›';
+  margin-left: 3px;
+  color: var(--crm-text-3);
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.workbench-month-summary__value-link:hover::after {
+  color: var(--crm-primary);
+}
+
+.workbench-month-summary__value-link:focus-visible {
+  outline: 2px solid var(--crm-primary);
+  outline-offset: 2px;
+}
+
+.workbench-month-summary__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--crm-text-3);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.workbench-month-summary__status--warn {
+  color: var(--crm-warning);
+}
+
+.workbench-month-summary__status--warn::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.workbench-month-summary p {
+  margin: 9px 0 0;
+  color: var(--crm-text-3);
+}
+
+.workbench-month-summary__hint {
+  color: var(--crm-warning) !important;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.workbench-month-summary__notice {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  border: 0;
+  border-radius: var(--crm-radius-pill);
+  padding: 4px 9px;
+  background: var(--crm-warning-bg);
+  color: var(--crm-warning);
+  font: inherit;
+  font-size: 11px;
+  line-height: 1.35;
+  text-align: start;
+  white-space: normal;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.workbench-month-summary__notice::after {
+  content: '›';
+  flex: none;
+  font-size: 14px;
+  line-height: 1;
+  transform: translateY(-1px);
+}
+
+.workbench-month-summary__notice:hover {
+  background: var(--crm-warning-soft);
+}
+
+.workbench-month-summary__notice:focus-visible {
+  outline: 2px solid var(--crm-warning);
+  outline-offset: 2px;
+}
+
+@media (max-width: 1050px) {
+  .workbench-month-summary {
+    grid-template-columns: 1fr;
+  }
+
+  .workbench-month-summary__group {
+    padding: 13px 18px 14px;
+  }
+
+  .workbench-month-summary__group + .workbench-month-summary__group {
+    border-inline-start: 0;
+    border-block-start: 1px solid var(--crm-border);
+  }
+}

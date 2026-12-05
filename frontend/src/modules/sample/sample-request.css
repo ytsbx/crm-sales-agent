@@ -1,0 +1,48 @@
+.sample-request-fields {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.sample-request-section {
+  min-width: 0;
+  display: grid;
+  gap: 12px;
+  padding: 0 0 20px;
+}
+
+.sample-request-approval {
+  padding-top: 20px;
+  border-top: 1px solid var(--crm-border);
+}
+
+.sample-request-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  align-items: start;
+  gap: var(--oa-field-gap, 16px) 16px;
+}
+
+.sample-request-grid-native {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.sample-request-wide {
+  grid-column: 1 / -1;
+}
+
+.sample-request-hint {
+  margin: 0;
+  color: var(--crm-text-3);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.sample-request-file-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 6px 12px;
+  margin-top: 8px;
+}

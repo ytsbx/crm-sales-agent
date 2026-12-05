@@ -1,0 +1,90 @@
+.agent-capability-dialog {
+  max-width: calc(100vw - 28px);
+  padding: 0;
+}
+
+.agent-capability-dialog.semi-modal .semi-modal-content {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 40px);
+  max-height: calc(100dvh - 40px);
+}
+
+.agent-capability-dialog.semi-modal .semi-modal-content > .semi-modal-header {
+  flex: none;
+  padding: 18px 28px;
+  border-bottom: 1px solid var(--crm-border);
+}
+
+.agent-capability-dialog.semi-modal .semi-modal-content > .semi-modal-body {
+  min-height: 0;
+  padding: 4px 28px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.agent-capability-dialog.semi-modal .semi-modal-content > .semi-modal-footer {
+  flex: none;
+  margin: 0 !important;
+  padding: 12px 28px;
+  background: transparent;
+  text-align: left;
+}
+
+.agent-capability-group {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  gap: 5px 20px;
+  padding: 14px 0;
+}
+
+.agent-capability-group + .agent-capability-group { border-top: 1px solid var(--crm-border); }
+
+.agent-capability-group h3 {
+  margin: 3px 0 0;
+  color: var(--crm-text);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.agent-capability-operations {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px 16px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.agent-capability-operations li {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 6px;
+  min-width: 0;
+  max-width: 100%;
+  justify-self: start;
+  padding: 3px 0;
+  cursor: default;
+}
+
+.agent-capability-operations li:focus-visible { outline: 2px solid var(--crm-primary); outline-offset: 3px; }
+.agent-capability-operation-name { color: var(--crm-text-2); font-size: 13px; overflow-wrap: anywhere; }
+.agent-capability-risk { color: #96560e; font-size: 11px; white-space: nowrap; }
+.agent-capability-tooltip { max-width: min(360px, calc(100vw - 32px)); font-size: 12px; line-height: 1.7; }
+.agent-capability-group-note, .agent-capability-footer { margin: 0; color: var(--crm-text-3); font-size: 12px; line-height: 1.6; }
+.agent-capability-group-note { grid-column: 2; }
+.agent-capability-empty { padding: 18px 0; }
+
+@media (max-width: 760px) {
+  .agent-capability-group { grid-template-columns: minmax(0, 1fr); gap: 7px; }
+  .agent-capability-group h3 { margin: 0; }
+  .agent-capability-operations { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .agent-capability-group-note { grid-column: 1; }
+}
+
+@media (max-width: 520px) {
+  .agent-capability-dialog.semi-modal .semi-modal-content > :is(.semi-modal-header, .semi-modal-body, .semi-modal-footer) {
+    padding-inline: 18px;
+  }
+}
