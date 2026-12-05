@@ -2650,7 +2650,7 @@ button.notice-item-main:hover .notice-item-action {
   overflow: hidden;
   border: 1px solid #e6ecf5;
   border-radius: 10px;
-  background: linear-gradient(135deg, #eef4ff 0%, #f8fbff 100%);
+  background: #f6f8fb;
 }
 .product-thumb img {
   position: absolute;
@@ -2661,11 +2661,10 @@ button.notice-item-main:hover .notice-item-action {
   object-fit: contain;
   background: #fff;
 }
-.product-thumb-fallback {
-  font-size: 18px;
-  font-weight: 700;
-  color: #8aa4d6;
-  user-select: none;
+.product-thumb-placeholder {
+  width: 20px;
+  height: 20px;
+  color: #b4c0d2;
 }
 .product-cell-copy {
   display: flex;
