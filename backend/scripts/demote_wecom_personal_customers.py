@@ -358,6 +358,25 @@ async def execute(rows: list[dict], operator_id: int | None) -> str:
             })
 
             now = _now()
+            # 客户都不要了，挂在它名下的「跟进人关系」也一并标删：
+            # 留着就是一堆指向已删除客户的孤儿行。归属信息已经写进线索的
+            # 共同跟进人，回滚时按 snapshot 里的 follower_ids 原样恢复。
+            followers = (
+                await session.execute(
+                    select(CustomerFollower).where(
+                        CustomerFollower.customer_id == customer.id,
+                        CustomerFollower.deleted_at.is_(None),
+                    )
+                )
+            ).scalars().all()
+            follower_ids = [row.id for row in followers]
+            snapshot = json.loads(row.get("snapshot") or "{}")
+            snapshot["follower_ids"] = follower_ids
+            await session.execute(text(
+                f"UPDATE {table} SET snapshot = CAST(:snap AS jsonb) WHERE customer_id = :cid"
+            ), {"snap": json.dumps(snapshot), "cid": customer.id})
+            for follower in followers:
+                follower.deleted_at = now
             for mirror in mirrors:
                 mirror.crm_customer_id = None
                 mirror.crm_contact_id = None
@@ -385,6 +404,18 @@ async def rollback(batch: str) -> tuple[int, int]:
             customer = await session.get(Customer, row["customer_id"])
             if customer is not None:
                 customer.deleted_at = None
+            snapshot = row.get("snapshot") or {}
+            if isinstance(snapshot, str):
+                snapshot = json.loads(snapshot or "{}")
+            follower_ids = snapshot.get("follower_ids") or []
+            if follower_ids:
+                followers = (
+                    await session.execute(
+                        select(CustomerFollower).where(CustomerFollower.id.in_(follower_ids))
+                    )
+                ).scalars().all()
+                for follower in followers:
+                    follower.deleted_at = None
             contact_ids = row["contact_ids"] or []
             if contact_ids:
                 contacts = (
