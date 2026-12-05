@@ -39,6 +39,8 @@ def serialize_lead(lead: Lead, *, owner_name: str | None = None) -> dict:
         "converted_customer_id": lead.converted_customer_id,
         "converted_contact_id": lead.converted_contact_id,
         "converted_opportunity_id": lead.converted_opportunity_id,
+        "external_userid": lead.external_userid,
+        "suggested_company": lead.suggested_company,
         "invalid_reason": lead.invalid_reason,
         "remark": lead.remark,
         "last_followup_at": lead.last_followup_at,

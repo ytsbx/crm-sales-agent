@@ -48,6 +48,8 @@ export interface CurrentUser {
 }
 
 export interface Product {
+  jst_style_code?: string | null
+  source_image_url?: string | null
   id: number
   name: string
   product_line?: string | null
@@ -62,6 +64,15 @@ export interface Product {
 }
 
 export interface Sku {
+  jst_bundle_code?: string | null
+  jst_id?: string | null
+  source_image_url?: string | null
+  outer_carton_code?: string | null
+  unit_package_volume?: number | null
+  carton_length?: number | null
+  carton_width?: number | null
+  carton_height?: number | null
+  carton_weight?: number | null
   cost_status?: { state: string; label: string }
   id: number
   product_id: number
@@ -87,6 +98,14 @@ export interface Sku {
 export interface Customer {
   id: number
   name: string
+  /**
+   * 展示名（2026-12-04）：企微客户优先显示「我自己填的备注名」，
+   * 我没填备注时与 `name`（企微昵称）相同。只影响显示，
+   * 编辑、查重、搜索仍用 `name`。
+   */
+  display_name?: string | null
+  /** 我名下有多少个客户用了同一个展示名（>1 时列表提示「重名」） */
+  display_name_duplicate_count?: number
   short_name?: string | null
   customer_type?: string | null
   country?: string | null
@@ -94,6 +113,10 @@ export interface Customer {
   address?: string | null
   domain?: string | null
   tax_no?: string | null
+  /** 个人客户本人的联系方式；企业客户为 null，联系方式看联系人 */
+  phone?: string | null
+  wechat?: string | null
+  email?: string | null
   source?: string | null
   level?: string | null
   status: string

@@ -19,6 +19,11 @@ async def test_lead_conversion_uses_confirmed_customer_details(
     db_session, customer_type, customer_name, contact_name
 ):
     AuditLog.__table__.create(db_session.get_bind(), checkfirst=True)
+    # 转客户前要查重，查重读 dedup_scoring 配置；这个用例只建了部分表，
+    # 不补 system_settings 会在"查重"这一步报 no such table。
+    from app.modules.settings.model import SystemSetting
+
+    SystemSetting.__table__.create(db_session.get_bind(), checkfirst=True)
     lead = Lead(id=1, name="周转箱采购需求", owner_id=101, mobile="13800000000")
     db_session.add(lead)
     db_session.commit()
@@ -41,8 +46,14 @@ async def test_lead_conversion_uses_confirmed_customer_details(
         request, user, session,
     )
     customer = db_session.get(Customer, result["data"]["customer_id"])
-    contact = db_session.get(Contact, result["data"]["contact_id"])
     assert (customer.name, customer.customer_type) == (customer_name, customer_type)
-    assert (contact.name, contact.mobile) == (contact_name, lead.mobile)
+    if customer_type == "个人":
+        # 个人客户就是本人：不建联系人，手机号记在客户档案上（2026-12-05）
+        assert result["data"]["contact_id"] is None
+        assert db_session.query(Contact).count() == 0
+        assert customer.phone == lead.mobile
+    else:
+        contact = db_session.get(Contact, result["data"]["contact_id"])
+        assert (contact.name, contact.mobile) == (contact_name, lead.mobile)
     assert lead.name == "周转箱采购需求"
     assert lead.converted_customer_id == customer.id

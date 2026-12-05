@@ -175,20 +175,47 @@ def build_list_stmt(
     stale_before: datetime | None = None,
     *,
     prioritize_exact_name: bool = False,
+    remark_owner_userid: str | None = None,
 ) -> Select:
     stmt = select(Customer)
     if keyword:
         search_term = keyword.strip()
         like = f"%{search_term}%"
-        stmt = stmt.where(
-            or_(
-                Customer.name.ilike(like),
-                Customer.short_name.ilike(like),
-                Customer.domain.ilike(like),
-                Customer.tax_no.ilike(like),
-                Customer.address.ilike(like),
+        conditions = [
+            Customer.name.ilike(like),
+            Customer.short_name.ilike(like),
+            Customer.domain.ilike(like),
+            Customer.tax_no.ilike(like),
+            Customer.address.ilike(like),
+        ]
+        if remark_owner_userid:
+            # 2026-12-04：列表标题已经换成「我的企微备注名」，搜索必须同步认它，
+            # 否则会出现「看得见王总、搜王总搜不到」。同样只认我自己的备注。
+            from app.modules.wecom.model import (
+                WeComExternalContact,
+                WeComFollowRelationship,
             )
-        )
+
+            conditions.append(
+                Customer.id.in_(
+                    select(Contact.customer_id)
+                    .join(
+                        WeComExternalContact,
+                        WeComExternalContact.crm_contact_id == Contact.id,
+                    )
+                    .join(
+                        WeComFollowRelationship,
+                        WeComFollowRelationship.external_contact_id
+                        == WeComExternalContact.id,
+                    )
+                    .where(
+                        WeComFollowRelationship.wecom_userid == remark_owner_userid,
+                        WeComFollowRelationship.status == "active",
+                        WeComFollowRelationship.remark.ilike(like),
+                    )
+                )
+            )
+        stmt = stmt.where(or_(*conditions))
         if prioritize_exact_name and search_term:
             exact_name = func.lower(func.trim(Customer.name)) == search_term.lower()
             stmt = stmt.order_by(case((exact_name, 0), else_=1))
@@ -566,6 +593,17 @@ async def customer_overview(
     }
 
 
+def _own_contact_value(customer, field: str, full: bool):
+    """客户档案上的联系方式：无权限时按联系人同一规则脱敏。"""
+    value = getattr(customer, field, None)
+    if not value or full:
+        return value
+    from app.modules.contact_util import mask_contact_value
+
+    kind = {"phone": "phone", "wechat": "wechat", "email": "email"}.get(field, "phone")
+    return mask_contact_value(value, kind)
+
+
 def serialize_customer(
     customer: Customer,
     *,
@@ -578,10 +616,18 @@ def serialize_customer(
     current_opportunity_count: int = 0,
     activity_status: str = "unknown",
     followers: list[dict] | None = None,
+    display_name: str | None = None,
+    display_name_duplicate_count: int = 0,
+    contact_full: bool = False,
 ) -> dict:
     return {
         "id": customer.id,
         "name": customer.name,
+        #: 列表/标题优先展示的名字：企微客户用**我自己的备注名**，
+        #: 没备注就回落到原昵称（`name` 始终是库里的真名，编辑/查重仍用它）。
+        "display_name": display_name or customer.name,
+        #: 我名下有多少个客户用了同一个展示名（>1 时前端提示补备注）。
+        "display_name_duplicate_count": display_name_duplicate_count,
         "short_name": customer.short_name,
         "customer_type": customer.customer_type,
         "country": customer.country,
@@ -589,6 +635,12 @@ def serialize_customer(
         "address": customer.address,
         "domain": customer.domain,
         "tax_no": customer.tax_no,
+        # 个人客户本人的联系方式（企业客户看联系人）。
+        # 默认按联系人同一套口径脱敏：只有「本人跟进 / 主管范围 / 管理员 /
+        # 显式授权」才返回完整号码，其余人拿到星号（contact_full=True）。
+        "phone": _own_contact_value(customer, "phone", contact_full),
+        "wechat": _own_contact_value(customer, "wechat", contact_full),
+        "email": _own_contact_value(customer, "email", contact_full),
         "source": customer.source,
         "level": customer.level,
         "status": customer.status,
@@ -741,9 +793,7 @@ async def visible_wecom_remarks(
     if not relations:
         return {}
 
-    me_wecom = (
-        await session.execute(select(User.wecom_userid).where(User.id == user.id))
-    ).scalar_one_or_none()
+    me_wecom = await my_wecom_userid(session, user.id)
     owner_ids = {relation.wecom_userid for relation in relations}
     names = {
         wecom_userid: name
@@ -805,6 +855,109 @@ async def serialize_contact_masked(
     session: AsyncSession, user: CurrentUser, contact: Contact
 ) -> dict:
     return (await serialize_contacts_masked(session, user, [contact]))[0]
+
+
+async def my_wecom_userid(session: AsyncSession, user_id: int) -> str | None:
+    """当前用户绑定的企微账号（没绑定返回 None，调用方按昵称兜底）。"""
+    return (
+        await session.execute(select(User.wecom_userid).where(User.id == user_id))
+    ).scalar_one_or_none()
+
+
+async def my_wecom_remark_names(
+    session: AsyncSession, user: CurrentUser, customer_ids: list[int]
+) -> dict[int, str]:
+    """客户级「**我自己的**企微备注名」（2026-12-04 主人口径）。
+
+    企微里给客户填的备注名只属于填它的那个人：别人怎么称呼这个客户，
+    不该出现在我的客户中心（既会认错人，也等于把同事的私人备注漏出去）。
+    所以这里**只取 `wecom_userid == 当前用户`** 的那条跟进关系，
+    不读 colleague 的、也不因为对方勾了「共享」就拿来当标题
+    ——共享的口径是「备注内容可以看」，不是「名字可以替换」。
+
+    返回 `{customer_id: remark}`；没填备注名的客户不在结果里，
+    调用方继续用客户原昵称（`Customer.name`）兜底。
+    """
+    from app.modules.wecom.model import WeComExternalContact, WeComFollowRelationship
+
+    if not customer_ids:
+        return {}
+    me_wecom = (
+        await session.execute(select(User.wecom_userid).where(User.id == user.id))
+    ).scalar_one_or_none()
+    if not me_wecom:
+        return {}
+    rows = (
+        await session.execute(
+            select(Contact.customer_id, WeComFollowRelationship.remark)
+            .join(WeComExternalContact, WeComExternalContact.crm_contact_id == Contact.id)
+            .join(
+                WeComFollowRelationship,
+                WeComFollowRelationship.external_contact_id == WeComExternalContact.id,
+            )
+            .where(
+                Contact.customer_id.in_(customer_ids),
+                WeComFollowRelationship.wecom_userid == me_wecom,
+                WeComFollowRelationship.status == "active",
+                WeComFollowRelationship.remark.is_not(None),
+            )
+        )
+    ).all()
+    out: dict[int, str] = {}
+    for customer_id, remark in rows:
+        text = (remark or "").strip()
+        # 一个客户可能有多个联系人各有一条我的备注：按 id 顺序取第一条非空的，
+        # 保证同一页刷新两次看到的标题一致（不做随机覆盖）。
+        if text and customer_id not in out:
+            out[customer_id] = text
+    return out
+
+
+async def my_duplicate_remark_names(
+    session: AsyncSession, user: CurrentUser
+) -> dict[int, int]:
+    """我名下「显示名重了」的客户 → 同名客户个数（2026-12-04 主人口径）。
+
+    业务员给四个不同客户都写了「张总」，列表里就是四行一模一样的标题；
+    软件无法替他们判断谁是谁，只能提示本人回企微补打分得清的备注名
+    （公司、地区、职位都行）。所以这里只统计**我自己的**备注名，
+    同事重名与我无关；不重名的客户不进结果。
+
+    返回 `{customer_id: 同名个数}`，调用方只在 >1 时展示提示。
+    """
+    me_wecom = await my_wecom_userid(session, user.id)
+    if not me_wecom:
+        return {}
+    from app.modules.wecom.model import WeComExternalContact, WeComFollowRelationship
+
+    rows = (
+        await session.execute(
+            select(Contact.customer_id, WeComFollowRelationship.remark)
+            .join(WeComExternalContact, WeComExternalContact.crm_contact_id == Contact.id)
+            .join(
+                WeComFollowRelationship,
+                WeComFollowRelationship.external_contact_id == WeComExternalContact.id,
+            )
+            .where(
+                WeComFollowRelationship.wecom_userid == me_wecom,
+                WeComFollowRelationship.status == "active",
+                WeComFollowRelationship.remark.is_not(None),
+            )
+        )
+    ).all()
+    per_customer: dict[int, str] = {}
+    for customer_id, remark in rows:
+        text = (remark or "").strip()
+        if text and customer_id not in per_customer:
+            per_customer[customer_id] = text
+    counts: dict[str, int] = {}
+    for text in per_customer.values():
+        counts[text] = counts.get(text, 0) + 1
+    return {
+        customer_id: counts[text]
+        for customer_id, text in per_customer.items()
+        if counts[text] > 1
+    }
 
 
 # ---------------------------------------------------------------- 客户操作

@@ -14,11 +14,11 @@ import {
   bindUnboundCompanyGroup,
   bindUnboundContact,
   createCustomerFromCompanyGroup,
-  previewWeComCustomerImport,
-  importWeComCustomers,
+  previewWeComLeadImport,
+  importWeComLeads,
   type WeComCompanyGroup,
   type WeComCandidates,
-  type WeComCustomerImportPreview,
+  type WeComLeadImportPreview,
   createCustomerFromContact,
   getUnboundCandidates,
   getWeComReadiness,
@@ -223,6 +223,7 @@ const IMPORT_REVIEW_GUIDANCE: Record<string, string> = {
   [SHORT_COMPANY_REVIEW_REASON]: '先核对公司全称，确认联系人归属后再关联或建档。',
   [UNNAMED_COMPANY_REASON]: '请向跟进员工核对客户是企业还是个人。企业客户请确认公司全称，再关联或建档。',
   '联系人姓名为空或超长': '核对联系人姓名，修正企微资料后重新同步。',
+  '同一跟进人给多个客户写了相同备注，需先补区分': '同一个业务员的几个客户备注名一模一样，导入后列表里分不出谁是谁。请让 TA 在企微里改成能区分的备注（如「张总-义乌」），再同步导入。',
   '客户名称超长': '核对企微公司全称，修正资料后重新同步。',
   '公司名称疑似重复，需人工确认': '核对下面的相关客户/联系人，确认是同一家就关联已有客户，不是同一家再创建新客户。',
   '已有同来源联系人，请核对关联': '到客户中心核对已有联系人和所属客户。',
@@ -324,6 +325,7 @@ function CustomerReviewLink({ id, name }: { id: number; name: string }) {
 
 function CompanyGroupPanel({
   group,
+  legacyActions,
   candidates,
   candidatesLoading,
   candidatesError,
@@ -338,6 +340,8 @@ function CompanyGroupPanel({
   onRetryCandidates,
 }: {
   group: WeComCompanyGroup
+  /** 旧的「整组关联 / 整组建客户」入口：口径已下线，正常界面不显示。 */
+  legacyActions: boolean
   candidates?: WeComCandidates
   candidatesLoading: boolean
   candidatesError: Error | null
@@ -388,8 +392,8 @@ function CompanyGroupPanel({
 
       <ReviewHoldNotice title={companyGroupReviewLabel(group)} style={{ marginBottom: 14 }}>
         {group.hold_reason === SHORT_COMPANY_REVIEW_REASON
-          ? '先核对公司全称。确认这些联系人属于同一家后，再整组关联或建档。'
-          : IMPORT_REVIEW_GUIDANCE[group.hold_reason] ?? '确认这些联系人属于同一家后，再整组关联或建档。'}
+          ? '先核对公司全称。这一组会按人各自生成线索，归属各自的添加人。'
+          : IMPORT_REVIEW_GUIDANCE[group.hold_reason] ?? '这一组会按人各自生成线索，归属各自的添加人。'}
       </ReviewHoldNotice>
 
       <div style={{
@@ -400,8 +404,8 @@ function CompanyGroupPanel({
         justifyContent: 'flex-end',
       }}>
         <Button theme="borderless" onClick={onSplit}>拆开逐条处理</Button>
-        {canSearchCustomers && <Button theme="outline" onClick={onOpenSearch}>整组关联已有客户</Button>}
-        {canCreateCustomers && <Button type="primary" onClick={onCreate}>整组建新客户</Button>}
+        {legacyActions && canSearchCustomers && <Button theme="outline" onClick={onOpenSearch}>整组关联已有客户</Button>}
+        {legacyActions && canCreateCustomers && <Button type="primary" onClick={onCreate}>整组建新客户</Button>}
       </div>
 
       <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>
@@ -443,7 +447,7 @@ function CompanyGroupPanel({
         empty="这一组没有联系人"
       />
 
-      <div style={{ marginTop: 16 }}>
+      {legacyActions && <div style={{ marginTop: 16 }}>
         <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>可能匹配的 CRM 客户</div>
         {!canViewCustomers ? (
           <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>需要客户查看权限才能查看匹配建议</div>
@@ -491,7 +495,12 @@ function CompanyGroupPanel({
             ))}
           </div>
         )}
-      </div>
+      </div>}
+      {!legacyActions && (
+        <div style={{ marginTop: 16, fontSize: 12, color: 'var(--crm-text-3)', lineHeight: 1.7 }}>
+          同一家公司的多位好友仍然各自生成一条线索，归属各自的添加人；合并成一家客户发生在「线索转客户」那一步。
+        </div>
+      )}
     </>
   )
 }
@@ -520,9 +529,15 @@ export default function WeComPage() {
   const linkedKeyword = searchParams.get('keyword')?.trim() ?? ''
   const transferToResume = location.state?.resumeWeComTransfer as Partial<WeComTransferPeopleSelection> | undefined
   const canPreviewImport = can('wecom:import_preview') || can('wecom:import')
-  const canImport = can('wecom:import') && can('customer:create') && can('customer:assign')
+  // 2026-12-05 口径：企微好友一律先生成线索，不再直接建客户，所以只校验「生成线索」所需权限。
+  const canImport = can('wecom:import') && can('lead:create')
+  /**
+   * 旧的「企微页直接建客户 / 关联已有客户」入口已下线（主人口径：全部先进线索中心）。
+   * 代码先留着，仅供特殊排障时临时打开；正常界面不再出现。
+   */
+  const LEGACY_CUSTOMER_ENTRY = false
 
-  const [importPreview, setImportPreview] = useState<WeComCustomerImportPreview | null>(null)
+  const [importPreview, setImportPreview] = useState<WeComLeadImportPreview | null>(null)
   const [keywordInput, setKeywordInput] = useState(linkedKeyword)
   const [keyword, setKeyword] = useState(linkedKeyword)
   const [holdReason, setHoldReason] = useState<string>()
@@ -729,7 +744,7 @@ export default function WeComPage() {
   })
 
   const importPreviewMutation = useMutation({
-    mutationFn: previewWeComCustomerImport,
+    mutationFn: previewWeComLeadImport,
     onSuccess: (preview) => {
       setImportPreview(preview)
       importCustomersMutation.reset()
@@ -737,17 +752,17 @@ export default function WeComPage() {
     onError: (error: Error) => { if (!importPreview) Toast.error(error.message) },
   })
   const importCustomersMutation = useMutation({
-    mutationFn: importWeComCustomers,
+    mutationFn: importWeComLeads,
     onSuccess: (result) => {
-      Toast.success(`已将 ${result.import_contacts} 条联系人导入客户中心，${result.held_contacts} 条保留待确认`)
+      Toast.success(`已生成 ${result.import_leads} 条线索，${result.held_contacts} 位待人工处理`)
       setImportPreview(null)
       refresh()
     },
   })
   const staleImportPreview = importCustomersMutation.error instanceof ApiError && importCustomersMutation.error.status === 409
   const importBlocked = staleImportPreview ? '这份预览已过期，请重新预览。'
-    : importPreviewMutation.isPending ? '正在更新导入预览。'
-      : !importPreview?.import_contacts ? '当前没有可导入的联系人。'
+    : importPreviewMutation.isPending ? '正在更新预览。'
+      : !importPreview?.import_leads ? '当前没有可生成线索的联系人。'
         : ''
 
   const bindMutation = useMutation({
@@ -1085,7 +1100,7 @@ export default function WeComPage() {
           : undefined
   )
   let guideTitle = '整理企微客户'
-  let guideText = '选择左侧联系人，核对后关联已有客户或创建客户档案。'
+  let guideText = '企微好友统一先生成线索，由添加人补公司信息后再「线索转客户」，客户中心按公司建档案。'
   if (canSync || canPreviewImport) {
     if (readinessQuery.isError) {
       guideText = '暂时无法读取同步状态，可以重新检查后再继续。'
@@ -1093,20 +1108,20 @@ export default function WeComPage() {
       guideText = '正在检查同步状态…'
     } else if (nextSync === SYNC_ACTIONS.users) {
       guideTitle = '先同步企微成员'
-      guideText = '同步后可把企微跟进员工与 CRM 账号对应起来，导入时才能按原跟进员工分配。'
+      guideText = '同步后可把企微跟进员工与 CRM 账号对应起来，生成线索时才能按添加人归属。'
     } else if (nextSync === SYNC_ACTIONS.external) {
       guideTitle = '同步外部联系人'
       guideText = '拉取企微联系人资料后，再同步跟进关系。'
     } else if (nextSync === SYNC_ACTIONS.follow) {
       guideTitle = '补齐跟进关系'
-      guideText = `还有 ${counts.unbound_contacts.toLocaleString()} 位联系人待确认。同步跟进关系，查清他们由谁负责。`
+      guideText = `还有 ${counts.unbound_contacts.toLocaleString()} 位联系人待处理。同步跟进关系，查清是谁加的。`
     } else if (counts.unbound_contacts > 0) {
-      guideTitle = '核对客户导入预览'
-      guideText = canImport ? '预览会列出新建、关联和待确认的记录。只有确认后才会写入客户中心。'
-        : canPreviewImport ? '你可以核对导入预览，确认导入由有权限的同事操作。'
-          : '可逐条核对联系人。批量导入请联系有权限的同事。'
+      guideTitle = '预览生成线索'
+      guideText = canImport ? '预览会列出将生成线索、已有线索和待人工处理的人数。确认后只写线索中心，不建客户。'
+        : canPreviewImport ? '你可以核对预览，确认生成由有权限的同事操作。'
+          : '可逐条核对联系人。批量生成线索请联系有权限的同事。'
     } else {
-      guideText = '当前没有待确认联系人。有新联系人时，可从右上角更新企微数据。'
+      guideText = '当前没有待处理联系人。有新联系人时，可从右上角更新企微数据。'
     }
   }
 
@@ -1147,7 +1162,7 @@ export default function WeComPage() {
         </>}
       />
 
-      <div aria-label="最近同步结果" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 20px', marginBottom: 12 }}>
+      <div className="wecom-sync-status" aria-label="最近同步结果" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 20px', marginBottom: 12 }}>
         {recentSyncs.map(({ kind, label, query }) => {
           const job = query.data?.items[0]
           return <div key={kind} style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, fontSize: 12 }}>
@@ -1187,7 +1202,7 @@ export default function WeComPage() {
               {counts && counts.unbound_contacts > 0 && canPreviewImport
                 && <Button size="small" type="primary" theme={nextSync ? 'light' : 'solid'}
                   disabled={busy} loading={importPreviewMutation.isPending}
-                  onClick={() => importPreviewMutation.mutate()}>预览导入</Button>}
+                  onClick={() => importPreviewMutation.mutate()}>预览生成线索</Button>}
               {nextSync && <Button size="small" type="primary" theme="solid" disabled={busy}
                 loading={syncMutation.isPending && syncMutation.variables === nextSync.run}
                 onClick={() => syncMutation.mutate(nextSync.run)}>{nextSync.label}</Button>}
@@ -1213,11 +1228,11 @@ export default function WeComPage() {
             hint: '企微侧同步到的总数',
           },
           {
-            label: '可导入联系人',
+            label: '可生成线索',
             value: readiness?.counts.importable_contacts ?? '-',
-            hint: '核对后可批量导入',
+            hint: '补全公司信息后转客户',
           },
-          { label: '待确认联系人', value: readiness?.counts.unbound_contacts ?? '-', hint: '建档或关联前待核对' },
+          { label: '待处理好友', value: readiness?.counts.unbound_contacts ?? '-', hint: '尚未生成线索或暂不处理' },
           {
             label: '未匹配账号',
             value: readiness?.counts.unmatched_users ?? '-',
@@ -1247,8 +1262,8 @@ export default function WeComPage() {
           <div className="wecom-review-toolbar">
             <div className="wecom-review-heading">
               <div className="crm-help-label">
-                待确认联系人
-                <HelpTip forLabel="待确认联系人" text="按公司分组可整组核对，逐条处理可查看和处理单个联系人。" />
+                待处理好友
+                <HelpTip forLabel="待处理好友" text="企微好友生成线索前的名单。按公司分组可整组查看，逐条处理可看单个好友；这批人不建客户。" />
               </div>
               {(reviewMode === 'company' ? groupQuery.isSuccess : listQuery.isSuccess) && (
                 <span className="wecom-review-total">{reviewTotal.toLocaleString()} {reviewUnit}</span>
@@ -1489,6 +1504,7 @@ export default function WeComPage() {
             activeGroup ? (
               <CompanyGroupPanel
                 group={activeGroup}
+                legacyActions={LEGACY_CUSTOMER_ENTRY}
                 candidates={candidatesQuery.data}
                 candidatesLoading={candidatesQuery.isLoading}
                 candidatesError={candidatesQuery.error as Error | null}
@@ -1600,7 +1616,7 @@ export default function WeComPage() {
                     ))}
                   </div>
                 )}
-              {active && (
+              {LEGACY_CUSTOMER_ENTRY && active && (
                 <div style={{ fontSize: 12, color: 'var(--crm-text-3)', paddingTop: 8 }}>
                   {!canViewCustomers
                     ? '需要客户查看权限才能查看匹配建议。'
@@ -1615,7 +1631,7 @@ export default function WeComPage() {
                           : `找到 ${candidatesQuery.data!.candidates.length} 个可能匹配的已有客户，点客户名称查看详情，核对后再关联。`}
                 </div>
               )}
-              {active && canViewCustomers && (candidatesQuery.data?.candidates.length ?? 0) > 0 && (
+              {LEGACY_CUSTOMER_ENTRY && active && canViewCustomers && (candidatesQuery.data?.candidates.length ?? 0) > 0 && (
                 <div style={{ marginTop: 12 }}>
                   <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 8 }}>可能匹配的 CRM 客户</div>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 8 }}>
@@ -1650,10 +1666,16 @@ export default function WeComPage() {
                   </div>
                 </div>
               )}
+              {active && (
+                <div style={{ fontSize: 12, color: 'var(--crm-text-3)', paddingTop: 10, lineHeight: 1.7 }}>
+                  企微好友统一生成线索，归属记在「谁加的」。添加人补全公司信息后，到「线索中心」转成公司客户，人再挂到公司下面；
+                  确认就是个个人买家的，也可以转成个人客户。
+                </div>
+              )}
               {canManage && active && (
                 // 针对当前联系人的出口：放在联系人卡片里，和「谁加的、为什么扣住」挨着
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, paddingTop: 12, marginTop: 'auto', borderTop: '1px solid var(--crm-border)', justifyContent: 'flex-end' }}>
-                  {canSearchCustomers && (
+                  {LEGACY_CUSTOMER_ENTRY && canSearchCustomers && (
                     <Button theme="outline" onClick={() => {
                       bindMutation.reset()
                       setCustomerSearch('')
@@ -1664,7 +1686,7 @@ export default function WeComPage() {
                       setManualBindContact(active)
                     }}>搜索已有客户</Button>
                   )}
-                  {canCreateCustomers && <Button
+                  {LEGACY_CUSTOMER_ENTRY && canCreateCustomers && <Button
                     onClick={() => {
                       createMutation.reset()
                       setCreateMatches([])
@@ -1680,8 +1702,9 @@ export default function WeComPage() {
                   >
                     创建新客户
                   </Button>}
+                  <Link to="/leads"><Button theme="outline">去线索中心</Button></Link>
                   <Popconfirm title={`将「${active.name || '未命名联系人'}」移出待确认？`}
-                    content="企微联系人资料会保留，这条记录将从待确认列表移出。"
+                    content="企微联系人资料会保留，这条记录将从待处理列表移出。"
                     disabled={ignoreMutation.isPending} onConfirm={() => ignoreMutation.mutate(active)}>
                     <Button theme="borderless" loading={ignoreMutation.isPending}>移出待确认</Button>
                   </Popconfirm>
@@ -2128,7 +2151,7 @@ export default function WeComPage() {
       </Modal>
 
       <Modal
-        title="预览导入客户中心"
+        title="预览生成线索"
         width={620}
         className="wecom-import-modal"
         visible={Boolean(importPreview)}
@@ -2139,13 +2162,13 @@ export default function WeComPage() {
             {canImport && (
               <GuardedButton
                 theme="outline"
-                action="确认导入"
+                action="确认生成线索"
                 disabled={Boolean(importBlocked)}
                 blockedReasons={importBlocked ? [importBlocked] : []}
                 loading={importCustomersMutation.isPending}
                 onClick={() => { if (importPreview && !importBlocked) importCustomersMutation.mutate(importPreview.digest) }}
               >
-                确认导入
+                确认生成线索
               </GuardedButton>
             )}
           </div>
@@ -2154,32 +2177,33 @@ export default function WeComPage() {
         {importPreview && (
           <div className="receivable-picker">
             {staleImportPreview ? (
-              <Banner type="warning" fullMode={false} closeIcon={null} title="导入预览已过期"
-                description="客户资料或跟进人已变化。请刷新预览，重新核对后再确认导入。">
+              <Banner type="warning" fullMode={false} closeIcon={null} title="预览已过期"
+                description="企微联系人或跟进人已变化。请刷新预览，重新核对后再确认。">
                 <Button size="small" theme="outline" loading={importPreviewMutation.isPending}
                   onClick={() => importPreviewMutation.mutate()}>重新预览</Button>
               </Banner>
             ) : importCustomersMutation.error && (
-              <Banner type="danger" fullMode={false} closeIcon={null} title="导入未完成" description={importCustomersMutation.error.message} />
+              <Banner type="danger" fullMode={false} closeIcon={null} title="生成线索未完成" description={importCustomersMutation.error.message} />
             )}
             {importPreviewMutation.error && (
               <Banner type="danger" fullMode={false} closeIcon={null} description={importPreviewMutation.error.message} />
             )}
             <div className="wecom-import-summary">
-              <div><span>可导入联系人</span><strong>{importPreview.import_contacts.toLocaleString()} 位</strong></div>
-              <div><span>待人工确认</span><strong>{importPreview.held_contacts.toLocaleString()} 位</strong></div>
+              <div><span>将生成线索</span><strong>{importPreview.import_leads.toLocaleString()} 条</strong></div>
+              <div><span>已有线索、本次跳过</span><strong>{importPreview.existing_leads.toLocaleString()} 条</strong></div>
+              <div><span>待人工处理</span><strong>{importPreview.held_contacts.toLocaleString()} 位</strong></div>
             </div>
-            {importPreview.import_contacts > 0 && (
+            {importPreview.import_leads > 0 && (
               <p className="receivable-picker-guide">
-                新建公司客户 {importPreview.new_company_customers} 个、个人客户 {importPreview.new_personal_customers} 个，
-                关联已有客户的联系人 {importPreview.existing_customer_contacts} 位。
-                新建客户会把匹配到的原跟进员工都加为跟进人；关联已有客户时只补跟进人，不改动已有资料。
+                每条线索的归属人取「最早添加这位好友、且已开通 CRM 账号」的同事；
+                其中 {importPreview.with_company_hint.toLocaleString()} 位在企微资料里带了公司名，会作为「建议公司」写进线索，供转客户时参考。
+                本次只写线索中心，不会在客户中心建任何客户。
               </p>
             )}
-            {!canImport && <p className="receivable-picker-guide">需要有客户导入、创建和分配权限的同事确认导入。</p>}
+            {!canImport && <p className="receivable-picker-guide">需要有企微导入和线索创建权限的同事确认生成。</p>}
             {importPreview.held_contacts > 0 && (
               <>
-                <strong>待确认原因与处理方式</strong>
+                <strong>待人工处理的原因</strong>
                 <dl className="wecom-import-reasons">
                   {Object.entries(importPreview.held_reasons).sort(([, a], [, b]) => b - a).map(([reason, count]) => (
                     <div key={reason}>
@@ -2194,7 +2218,7 @@ export default function WeComPage() {
                     </div>
                   ))}
                 </dl>
-                <Button size="small" theme="borderless" style={{ justifySelf: 'start' }} disabled={importCustomersMutation.isPending} onClick={() => openImportReview()}>打开全部待确认联系人</Button>
+                <Button size="small" theme="borderless" style={{ justifySelf: 'start' }} disabled={importCustomersMutation.isPending} onClick={() => openImportReview()}>打开全部待处理联系人</Button>
               </>
             )}
           </div>

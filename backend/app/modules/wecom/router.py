@@ -1021,6 +1021,31 @@ async def receive_wecom_event(
     return Response(content="success", media_type="text/plain")
 
 
+@router.get("/integrations/wecom/lead-import/preview")
+async def preview_lead_import(
+    user: CurrentUser = Depends(require_wecom_action("wecom:import_preview", "wecom:import")),
+    session: AsyncSession = Depends(get_db),
+):
+    """企微好友生成线索前的预览（2026-12-05 新口径：人进线索，公司才进客户）。"""
+    from app.modules.wecom.lead_import import preview_lead_import as preview
+
+    return ok(await preview(session))
+
+
+@router.post("/integrations/wecom/lead-import")
+async def import_leads(
+    payload: ImportCustomersRequest,
+    user: CurrentUser = Depends(require_wecom_action("wecom:import")),
+    session: AsyncSession = Depends(get_db),
+):
+    from app.modules.wecom.lead_import import execute_lead_import
+
+    ensure_permission(user, "lead:create")
+    result = await execute_lead_import(session, digest=payload.digest, operator_id=user.id)
+    await session.commit()
+    return ok(result, f"已生成 {result['import_leads']} 条线索，待确认 {result['held_contacts']} 条")
+
+
 @router.get("/integrations/wecom/customer-import/preview")
 async def preview_customer_import(
     user: CurrentUser = Depends(require_wecom_action("wecom:import_preview", "wecom:import")),

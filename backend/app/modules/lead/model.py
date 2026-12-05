@@ -28,6 +28,16 @@ class Lead(Base, IdMixin, TimestampMixin):
     status: Mapped[str] = mapped_column(String(32), default="pending")
     owner_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     created_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    # ── 企微来源（2026-12-05）──────────────────────────────────────────
+    # 企微好友是「人」，客户才是「公司」。原来归一直接建客户，一个微信好友
+    # 一个客户档案；改成先落线索，由添加人补公司信息后再转客户。
+    # external_userid 同时是幂等键：同一个人再同步一次认得出是同一条线索，
+    # 不会再生成第二条（唯一索引在迁移 b7c14f2d9a83 里，只约束非空值）。
+    external_userid: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    wecom_contact_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    # 企微资料里的公司全称/简称/备注企业：只作草稿，转客户时由添加人确认，
+    # 不能自动当成客户名 —— 企微备注里的「XX科技」经常是简称或错字。
+    suggested_company: Mapped[str | None] = mapped_column(String(200), nullable=True)
     converted_customer_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     converted_contact_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     converted_opportunity_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)

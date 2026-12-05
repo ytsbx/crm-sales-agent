@@ -59,6 +59,8 @@ NORMALIZE_LABEL = {
     "pending": "待处理",
     "bound": "已关联客户",
     "created": "已建客户",
+    # 2026-12-05 新口径：好友先落线索，不直接建客户。
+    "leaded": "已生成线索",
     "ignored": "暂不处理",
 }
 
@@ -2866,11 +2868,11 @@ async def readiness(session: AsyncSession) -> dict:
             )
         ).scalar_one(),
     }
-    # 「可导入联系人」：与预览导入同一套判定（只看数量，供首页卡片）。
-    from app.modules.wecom.customer_import import _plan_from_db
+    # 「可导入联系人」：2026-12-05 起改成「可生成线索」的人数，
+    # 与「预览生成线索」同一套判定；字段名保留是为了不动旧前端与既有调用方。
+    from app.modules.wecom.lead_import import preview_lead_import
 
-    summary, _, _, _ = await _plan_from_db(session, "hold")
-    counts["importable_contacts"] = summary["import_contacts"]
+    counts["importable_contacts"] = (await preview_lead_import(session))["import_leads"]
     from app.core.config import settings
 
     return {

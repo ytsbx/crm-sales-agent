@@ -4,8 +4,8 @@ import { displayCustomerSource } from '../../shared/customer-source'
 import { Fragment, useEffect, useState, type CSSProperties } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Banner, Button, Checkbox, Dropdown, Input, Modal, Popconfirm, Select, SideSheet, Table, Tabs, Tag, TextArea, Toast } from '@douyinfe/semi-ui'
-import { IconAIEditLevel1, IconFile, IconHistogram, IconMore } from '@douyinfe/semi-icons'
+import { Banner, Button, Checkbox, Dropdown, Input, Modal, Popconfirm, Select, SideSheet, Switch, Table, Tabs, Tag, TextArea, Toast } from '@douyinfe/semi-ui'
+import { IconAIEditLevel1, IconFile, IconHistogram, IconMore, IconRefresh } from '@douyinfe/semi-icons'
 
 import {
   attachCustomerTags,
@@ -48,7 +48,7 @@ import { usePermissions } from '../../shared/hooks/permissions'
 import { useTabLabel } from '../../shared/hooks/useTabLabel'
 import { useAuthStore } from '../../shared/store/auth'
 import type { Contact, ContactWecomRemark } from '../../shared/types'
-import MaskedContact from '../../shared/components/MaskedContact'
+import MaskedContact, { maskEmail, maskPhone, maskWechat } from '../../shared/components/MaskedContact'
 import { useNotePrompt } from '../../shared/components/NotePromptModal'
 import DetailHeader from '../../shared/components/DetailHeader'
 import HelpTip from '../../shared/components/HelpTip'
@@ -81,6 +81,13 @@ const TABS = [
   { tab: '文件', itemKey: 'files' },
   { tab: '日志', itemKey: 'logs' },
 ]
+
+/** 客户档案上的联系方式：后端已脱敏的保持原样，有权限的也默认打码。 */
+function maskOwn(value: string | null | undefined, mask: (v?: string | null) => string) {
+  if (!value) return '-'
+  if (value.includes('*') || value.includes('＊')) return value
+  return mask(value)
+}
 
 function Field({
   label,
@@ -641,7 +648,12 @@ export default function CustomerDetailPage() {
       dataIndex: 'name',
       /* 2026-12-04 主人截图：客户详情左栏只有 560 左右，原来六列并排把「邮箱」
          压成一条缝，表头「邮箱」和下面的「-」都不在一个视觉位置上。
-         改成三列：姓名一行、职位/手机/邮箱收进第二行灰字，列宽就不再打架。 */
+         改成三列：姓名一行、职位/手机/邮箱收进第二行灰字，列宽就不再打架。
+         同日再改：整张表原来是「姓名居中、备注左贴、操作居中」三套对齐，
+         右边还空一大块。现在四列全部按内容左对齐（金额类才右对齐），
+         操作列贴右收口，列宽按 6:8:3 分配，不再让 264 的死宽度把表顶歪。 */
+      width: narrowScreen ? 176 : 232,
+      align: 'left' as const,
       render: (v: string, row: Contact) => {
         const meta = [
           !narrowScreen && row.title ? <span key="title">{row.title}</span> : null,
@@ -662,7 +674,7 @@ export default function CustomerDetailPage() {
                   color: 'var(--crm-text-3)',
                   display: 'flex',
                   gap: 6,
-                  justifyContent: 'center',
+                  justifyContent: 'flex-start',
                   flexWrap: 'wrap',
                   lineHeight: 1.4,
                 }}
@@ -681,9 +693,12 @@ export default function CustomerDetailPage() {
            · 单元格只放「主备注」（我的优先）两行摘要 + 人数，稳住行高；
            · 全部明细进右侧侧栏，一张正经的小表，宽度足够排开；
            · 侧栏和单元格都有「刷新」，刷的就是这个联系人的全部跟进人。 */
-      title: <span style={{ display: 'block', width: '100%', textAlign: 'left' }}>企微备注</span>,
+      title: '企微备注',
       dataIndex: 'wecom_remarks',
-      width: 264,
+      /* 264 → 312：备注名、手机·企业、描述是三段信息，264 只能压成三行小字；
+         加宽后前两段一行排得下，描述单占一行并截断，行高反而更稳。 */
+      width: narrowScreen ? 236 : 312,
+      align: 'left' as const,
       render: (_: unknown, row: Contact) => {
         const remarks = [...(row.wecom_remarks ?? [])].sort(
           (a, b) => Number(b.mine) - Number(a.mine),
@@ -694,18 +709,19 @@ export default function CustomerDetailPage() {
         const refreshLink = row.wecom_bound ? (
           <button
             type="button"
-            className="crm-text-action"
-            style={{ fontSize: 12, flexShrink: 0 }}
+            className="wecom-refresh"
+            title="重新拉取这个联系人的企微备注（备注名 / 手机 / 企业 / 描述）"
+            aria-label="刷新企微备注"
             disabled={refreshing}
             onClick={() => refreshWecomMutation.mutate(row.id)}
           >
-            {refreshing ? '刷新中…' : '刷新'}
+            <IconRefresh size="small" />
           </button>
         ) : null
         if (!remarks.length) {
           return (
             <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center', color: 'var(--crm-text-3)' }}>
-              -{refreshLink}
+              <span>—</span>{refreshLink}
             </span>
           )
         }
@@ -720,8 +736,8 @@ export default function CustomerDetailPage() {
               <span
                 title={primary.remark}
                 style={{
-                  flex: 1,
                   minWidth: 0,
+                  maxWidth: '100%',
                   fontSize: 13,
                   overflow: 'hidden',
                   textOverflow: 'ellipsis',
@@ -730,15 +746,15 @@ export default function CustomerDetailPage() {
               >
                 {primary.remark || <span style={{ color: 'var(--crm-text-3)' }}>未填备注名</span>}
               </span>
-              {primary.mine ? (
-                <Checkbox
-                  checked={primary.shared}
-                  onChange={(e) => remarkShareMutation.mutate({ contactId: row.id, shared: Boolean(e.target.checked) })}
+              {remarks.length > 1 && (
+                <button
+                  type="button"
+                  className="crm-text-action"
+                  style={{ fontSize: 12, flexShrink: 0, padding: 0 }}
+                  onClick={() => setWecomSheet({ contactId: row.id, name: row.name, remarks })}
                 >
-                  <span style={{ fontSize: 12 }}>共享</span>
-                </Checkbox>
-              ) : (
-                <Tag size="small" color="blue">{primary.owner_name || '同事'} 共享</Tag>
+                  共 {remarks.length} 位 ›
+                </button>
               )}
               {refreshLink}
             </div>
@@ -773,21 +789,42 @@ export default function CustomerDetailPage() {
                   whiteSpace: 'nowrap',
                 }}
               >
+                <span style={{ color: 'var(--crm-text-3)' }}>描述 </span>
                 {primary.description}
               </div>
             )}
-            {/* 不止一个人填过：这里只说人数，全部内容点开侧栏看，
-                避免把窄列撑成一堵墙（2026-12-04 主人要求的布局）。 */}
-            {remarks.length > 1 && (
-              <button
-                type="button"
-                className="crm-text-action"
-                style={{ fontSize: 12, alignSelf: 'flex-start', padding: 0 }}
-                onClick={() => setWecomSheet({ contactId: row.id, name: row.name, remarks })}
-              >
-                共 {remarks.length} 人填写，查看全部 ›
-              </button>
-            )}
+          </div>
+        )
+      },
+    },
+    {
+      /* 共享原本是备注格里一个 12px 的小勾选框，和「刷新」并排挤在备注名右侧：
+         那是隐私开关，视觉权重却比描述文字还低，误点风险高（2026-12-04 主人截图）。
+         单独成列，换成开关 + 状态文字，一眼看得出「仅自己 / 同事可见」。 */
+      title: '共享',
+      dataIndex: 'wecom_remarks',
+      width: narrowScreen ? 88 : 104,
+      align: 'center' as const,
+      render: (_: unknown, row: Contact) => {
+        const remarks = row.wecom_remarks ?? []
+        const mineRemark = remarks.find((item) => item.mine)
+        if (!mineRemark) {
+          const sharedByOthers = remarks.some((item) => item.shared)
+          return sharedByOthers
+            ? <Tag size="small" color="blue">同事共享</Tag>
+            : <span style={{ color: 'var(--crm-text-3)' }}>—</span>
+        }
+        return (
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Switch
+              size="small"
+              checked={Boolean(mineRemark.shared)}
+              loading={remarkShareMutation.isPending}
+              onChange={(next) => remarkShareMutation.mutate({ contactId: row.id, shared: Boolean(next) })}
+            />
+            <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
+              {mineRemark.shared ? '同事可见' : '仅自己'}
+            </span>
           </div>
         )
       },
@@ -797,9 +834,10 @@ export default function CustomerDetailPage() {
       /* 三列之后操作列不必再挤：桌面 176 足够「设为主联系人 / 编辑 / 删除」，
          窄屏只有编辑删除，140 就够。 */
       width: narrowScreen ? 140 : 176,
+      align: 'right' as const,
       render: (_: unknown, row: Contact) =>
         canEditContact ? (
-          <span style={{ display: 'inline-flex', gap: 10, alignItems: 'center' }}>
+          <span style={{ display: 'inline-flex', gap: 10, alignItems: 'center', justifyContent: 'flex-end', width: '100%' }}>
             {!row.is_primary && (
               <button type="button" className="crm-text-action" onClick={() => contactPrimaryMutation.mutate(row.id)}>设为主联系人</button>
             )}
@@ -841,7 +879,7 @@ export default function CustomerDetailPage() {
       {notePrompt.node}
       {/* 头部按设计稿排：标题 + 状态标签一行，关键信息行在标题下方左对齐，按钮贴右 */}
       <DetailHeader
-        title={customer.name}
+        title={customer.display_name || customer.name}
         tags={
           <>
             {/* 未分级（level 为空）用描边，和列表页一致：它是「还没评」，
@@ -1063,6 +1101,11 @@ export default function CustomerDetailPage() {
                 }
               />
               <Field label="统一社会信用代码" value={customer.tax_no ?? '-'} hideIfEmpty />
+              {/* 个人客户就是本人：联系方式在客户档案上，不在联系人里（2026-12-05）。
+                  后端已按联系人同一套权限脱敏；这里是"有权限的人也不一眼摊开"。 */}
+              <Field label="手机号" value={maskOwn(customer.phone, maskPhone)} hideIfEmpty />
+              <Field label="微信号" value={maskOwn(customer.wechat, maskWechat)} hideIfEmpty />
+              <Field label="邮箱" value={maskOwn(customer.email, maskEmail)} hideIfEmpty />
               <Field label="官网域名" value={customer.domain ?? '-'} hideIfEmpty />
               <Field
                 className="customer-field-wide"
@@ -1250,6 +1293,11 @@ export default function CustomerDetailPage() {
                   )}
                 </div>
                 <Table<Contact>
+                  /* 这张表是「左对齐文本 + 居中开关 + 右对齐操作」的混合列：
+                     全站默认是对所有单元格强制居中，Semi 的 column.align 又会被
+                     后面加载的全局规则盖掉（实测表头居中、备注贴左）。
+                     这里挂一个专用类，在 index.css 里按列给对齐，表头与内容同侧。 */
+                  className="contact-table"
                   columns={contactColumns}
                   dataSource={contactsQuery.data ?? []}
                   loading={contactsQuery.isLoading}
@@ -1266,7 +1314,9 @@ export default function CustomerDetailPage() {
                         重试
                       </Button>
                     </div>
-                  ) : '这家客户还没有登记联系人（加的是对方公司的人）'}
+                  ) : customer.customer_type === '个人'
+                    ? '个人客户就是本人，联系方式记在客户档案上，这里不需要再建联系人'
+                    : '这家客户还没有登记联系人（加的是对方公司的人）'}
                   // 行上带出联系人 id：UI 取证脚本要能**精确定位某一行**去点
                   // 编辑/删除（按"第一条"或按姓名找会误伤别人的数据，实测踩过）
                   onRow={(row) => ({ 'data-contact-id': String((row as Contact).id) })}

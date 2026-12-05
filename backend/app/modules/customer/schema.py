@@ -20,6 +20,10 @@ class CustomerCreate(CreateModel):
     address: str | None = None
     domain: str | None = None
     tax_no: str | None = None
+    #: 个人客户本人的联系方式；企业客户留空，联系方式在联系人上。
+    phone: str | None = Field(default=None, max_length=32)
+    wechat: str | None = Field(default=None, max_length=64)
+    email: str | None = Field(default=None, max_length=128)
     source: str | None = None
     level: str | None = None
     owner_id: int | None = None
@@ -47,6 +51,9 @@ class CustomerUpdate(PatchModel):
     address: str | None = None
     domain: str | None = None
     tax_no: str | None = None
+    phone: str | None = Field(default=None, max_length=32)
+    wechat: str | None = Field(default=None, max_length=64)
+    email: str | None = Field(default=None, max_length=128)
     source: str | None = None
     level: str | None = None
     status: str | None = None

@@ -78,6 +78,9 @@ class LeadConvert(BaseModel):
     预览那一步会把"这个客户下已有同号的人"查出来给用户选，选完带这个字段回来。
     不传也行 —— 后端在新建前会自己再查一遍，同一个客户下手机号/邮箱一致的直接复用。
     """
+    #: 撞到同名/相似公司时前端必须显式勾选「确认新建」，否则 409 拦下。
+    #: 2026-12-05 主人口径：公司是客户主体，同名一律人工确认，不自动并入。
+    duplicate_confirmed: bool = False
     create_opportunity: bool = False
     opportunity_title: str | None = None
     # 金额字段必须拒绝 NaN/Infinity，并与 opportunities.expected_amount

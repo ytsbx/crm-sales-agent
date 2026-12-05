@@ -69,6 +69,8 @@ async def list_customers(
         activity=activity,
         stale_before=stale_cutoff,
         prioritize_exact_name=True,
+        # 标题显示我的企微备注名后，搜索也要能按备注名命中（2026-12-04）
+        remark_owner_userid=await svc.my_wecom_userid(session, user.id),
     )), user, session)
     rows, total = await paginate(session, stmt, page, page_size)
 
@@ -81,6 +83,10 @@ async def list_customers(
     from app.modules.customer.followers import followers_map
 
     follower_map = await followers_map(session, [c.id for c in rows])
+    # 企微客户优先显示「我自己填的备注名」，没有才用昵称（2026-12-04 主人口径）
+    remark_names = await svc.my_wecom_remark_names(session, user, [c.id for c in rows])
+    # 我名下同名客户：列表里挂个「重名」提示，让本人回企微补备注（2026-12-04）
+    duplicate_counts = await svc.my_duplicate_remark_names(session, user)
 
     def activity_status(customer: Customer) -> str:
         facts = [value for value in (customer.last_followup_at, customer.last_progress_at) if value]
@@ -93,6 +99,10 @@ async def list_customers(
             return "stale"
         return "watch"
 
+    from app.modules.contact_util import full_contact_customer_ids
+
+    full_contact_ids = await full_contact_customer_ids(session, user, {c.id for c in rows})
+
     items = [
         svc.serialize_customer(
             c,
@@ -104,6 +114,9 @@ async def list_customers(
             current_opportunity_count=current_opportunities.get(c.id, 0),
             activity_status=activity_status(c),
             followers=follower_map.get(c.id, []),
+            display_name=remark_names.get(c.id),
+            display_name_duplicate_count=duplicate_counts.get(c.id, 0),
+            contact_full=full_contact_ids is None or c.id in full_contact_ids,
         )
         for c in rows
     ]
@@ -219,12 +232,18 @@ async def get_customer(
     from app.modules.customer.followers import followers_map
 
     follower_map = await followers_map(session, [customer.id])
+    remark_names = await svc.my_wecom_remark_names(session, user, [customer.id])
+    from app.modules.contact_util import can_view_full_contact
+
+    contact_full = await can_view_full_contact(session, user, customer_id=customer.id)
     return ok(
         svc.serialize_customer(
             customer,
             contact_count=counts.get(customer.id, 0),
             tags=tag_map.get(customer.id, []),
             followers=follower_map.get(customer.id, []),
+            display_name=remark_names.get(customer.id),
+            contact_full=contact_full,
         )
     )
 

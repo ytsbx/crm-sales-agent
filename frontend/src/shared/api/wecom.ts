@@ -406,3 +406,25 @@ export function previewWeComCustomerImport() {
 export function importWeComCustomers(digest: string) {
   return api.post<WeComCustomerImportPreview & { job_id: number }>('/integrations/wecom/customer-import', { digest })
 }
+
+/** 企微好友 → 线索（2026-12-05 新口径）：人不建客户，先落线索中心，由添加人补公司信息。 */
+export interface WeComLeadImportPreview {
+  digest: string
+  /** 本次扫描到的待处理外部联系人 */
+  pending_contacts: number
+  /** 可生成线索的人数 */
+  import_leads: number
+  /** 已有线索、本次跳过的人数 */
+  existing_leads: number
+  /** 其中企微资料里带公司线索的人数 */
+  with_company_hint: number
+  /** 被扣下、需人工处理的人数 */
+  held_contacts: number
+  held_reasons: Record<string, number>
+}
+export function previewWeComLeadImport() {
+  return api.get<WeComLeadImportPreview>('/integrations/wecom/lead-import/preview')
+}
+export function importWeComLeads(digest: string) {
+  return api.post<WeComLeadImportPreview & { job_id: number }>('/integrations/wecom/lead-import', { digest })
+}
