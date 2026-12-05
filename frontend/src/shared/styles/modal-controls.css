@@ -766,3 +766,242 @@
   font-weight: 700;
   color: #16202f;
 }
+
+/* ══════════════════════════════════════════════════════════════════════
+   全站弹窗第五版（2026-12-05 晚）：把“轻飘飘”再压一档
+   ------------------------------------------------------------
+   第四版只改了 Semi 自带标签，产品编辑弹窗实际用的是 .form-field-label，
+   所以标签仍是 12.5/400；输入文字还被 12px 内边距推到右边，和标签差一截。
+   这一版做三件更硬的事：
+   1) 左轨统一到 40px：头、正文卡、页脚同一条竖线；输入文字只留 1px 内衬，
+      跟标签左缘齐平，不再往右缩 12px；
+   2) 字重再上一档：标题 18/800，标签 13/700，输入值 14/600；
+   3) 线和阴影再硬一档：壳体 1.5px、输入 1.5px #b9cbe6、卡片 1.5px，
+      阴影更深，弹窗不再像浮在白纸上的薄片。
+   ══════════════════════════════════════════════════════════════════════ */
+.semi-modal:not(.oa-form-modal) .semi-modal-content {
+  --crm-text: #0f1726;
+  --crm-text-2: #2b3b50;
+  --crm-text-3: #3d4f66;
+  --crm-border: #cfdcf0;
+  border-radius: 12px;
+  border: 1.5px solid rgba(15, 23, 42, .14);
+  box-shadow:
+    0 40px 100px -34px rgba(15, 23, 42, .48),
+    0 3px 12px rgba(15, 23, 42, .12);
+}
+.semi-modal:not(.oa-form-modal) .semi-modal-header {
+  padding: 18px 40px 14px;
+  border-bottom: 1.5px solid #cfdcf0;
+}
+.semi-modal:not(.oa-form-modal) .semi-modal-title {
+  font-size: 18px !important;
+  font-weight: 800 !important;
+  letter-spacing: .1px;
+  color: #0f1726;
+}
+.semi-modal:not(.oa-form-modal) .semi-modal-content .modal-subtitle,
+.semi-modal:not(.oa-form-modal) .modal-subtitle {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #33445c;
+}
+.semi-modal:not(.oa-form-modal) .semi-modal-body {
+  padding: 16px 24px 18px;
+  font-size: 14.5px;
+  font-weight: 500;
+  line-height: 1.58;
+  color: #2b3b50;
+}
+.semi-modal:not(.oa-form-modal) .semi-modal-footer {
+  padding: 12px 40px 14px;
+  border-top: 1.5px solid #cfdcf0;
+}
+.semi-modal:not(.oa-form-modal) .semi-modal-footer .semi-button {
+  height: 36px;
+  font-size: 14px;
+  font-weight: 700;
+  padding: 0 18px;
+}
+.semi-modal:not(.oa-form-modal) .semi-modal-footer .semi-button:not(.semi-button-primary):not(.semi-button-danger):not(.semi-button-warning):not(.semi-button-disabled):not(.semi-button-primary-disabled) {
+  color: #1f2b3d !important;
+  font-weight: 700;
+}
+.semi-modal:not(.oa-form-modal) .semi-modal-footer .semi-button-primary.semi-button-solid:not(.semi-button-disabled) {
+  border: 2px solid #2f6df6 !important;
+  font-weight: 800;
+  padding: 0 20px;
+}
+
+.semi-modal:not(.oa-form-modal) .modal-head { gap: 12px; }
+.semi-modal:not(.oa-form-modal) .modal-head-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+}
+.semi-modal:not(.oa-form-modal) .semi-modal-close.semi-button {
+  color: #33445c !important;
+}
+
+/* 产品编辑等表单实际用的标签类；之前漏掉了它，所以字重一直没上来。 */
+.semi-modal:not(.oa-form-modal) .form-field-label {
+  font-size: 13px;
+  font-weight: 700;
+  color: #1f2b3d;
+  margin-bottom: 6px;
+}
+.semi-modal:not(.oa-form-modal) .form-field-label .req {
+  color: #e5484d;
+  font-weight: 700;
+}
+.semi-modal:not(.oa-form-modal) .semi-form-field-label {
+  font-size: 13px;
+  font-weight: 700;
+  color: #1f2b3d;
+}
+.semi-modal:not(.oa-form-modal) .semi-input-wrapper,
+.semi-modal:not(.oa-form-modal) .semi-select,
+.semi-modal:not(.oa-form-modal) .semi-datepicker,
+.semi-modal:not(.oa-form-modal) .semi-input-textarea-wrapper {
+  min-height: 42px;
+  border-width: 1.5px !important;
+  border-style: solid !important;
+  border-color: #b9cbe6 !important;
+  border-radius: 8px;
+  background: #fff;
+}
+.semi-modal:not(.oa-form-modal) .semi-input-wrapper .semi-input,
+.semi-modal:not(.oa-form-modal) .semi-datepicker-input {
+  font-size: 14px;
+  font-weight: 600;
+  color: #16202f;
+  padding-left: 1px;
+  padding-right: 10px;
+}
+.semi-modal:not(.oa-form-modal) .semi-select .semi-select-selection {
+  padding-left: 2px;
+  padding-right: 10px;
+}
+.semi-modal:not(.oa-form-modal) .semi-select .semi-select-selection-text,
+.semi-modal:not(.oa-form-modal) .semi-select .semi-select-selection-placeholder {
+  font-size: 14px;
+  font-weight: 600;
+}
+.semi-modal:not(.oa-form-modal) .semi-input-textarea-wrapper {
+  padding: 9px 10px 9px 1px;
+}
+.semi-modal:not(.oa-form-modal) .semi-input-textarea {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.6;
+  color: #16202f;
+  padding: 0;
+}
+.semi-modal:not(.oa-form-modal) .semi-input::placeholder,
+.semi-modal:not(.oa-form-modal) .semi-input-textarea::placeholder,
+.semi-modal:not(.oa-form-modal) .semi-select .semi-select-selection-placeholder {
+  color: #6b7c93;
+  font-weight: 500;
+}
+.semi-modal:not(.oa-form-modal) .form-card {
+  border: 1.5px solid #cfdcf0;
+  border-radius: 10px;
+  padding: 14px 16px 16px;
+}
+.semi-modal:not(.oa-form-modal) .form-card-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: #1f2b3d;
+  border-bottom: 1.5px solid #dbe5f4;
+}
+.semi-modal:not(.oa-form-modal) .form-card-title::before {
+  width: 3.5px;
+  height: 15px;
+  background: #1f5be0;
+}
+.semi-modal:not(.oa-form-modal) .form-card-grid {
+  gap: 10px 16px;
+}
+.semi-modal:not(.oa-form-modal) .form-tip {
+  border: 1.5px solid #dbe5f4;
+  color: #33445c;
+  font-weight: 500;
+}
+
+/* OA 长表单同步压重，但保留它自己的左右留白和滚动区。 */
+.oa-form-modal .semi-modal-title {
+  font-size: 18px !important;
+  font-weight: 800 !important;
+  color: #0f1726;
+}
+.oa-form-modal .semi-modal-body {
+  font-size: 14.5px;
+  line-height: 1.58;
+  color: #2b3b50;
+}
+.oa-form-modal .form-field-label,
+.oa-form-modal .semi-form-field-label {
+  font-size: 13px;
+  font-weight: 700;
+  color: #1f2b3d;
+}
+.oa-form-modal .semi-input-wrapper,
+.oa-form-modal .semi-input-textarea-wrapper,
+.oa-form-modal .semi-select,
+.oa-form-modal .semi-datepicker {
+  min-height: 42px;
+  border-width: 1.5px !important;
+  border-style: solid !important;
+  border-color: #b9cbe6 !important;
+}
+.oa-form-modal .semi-input-wrapper .semi-input,
+.oa-form-modal .semi-datepicker-input,
+.oa-form-modal .semi-select-selection-text,
+.oa-form-modal .semi-select-selection-placeholder,
+.oa-form-modal .semi-input-textarea {
+  font-size: 14px;
+  font-weight: 600;
+  color: #16202f;
+}
+.oa-form-modal .semi-input-wrapper .semi-input {
+  padding-left: 1px;
+  padding-right: 10px;
+}
+.oa-form-modal .semi-input-textarea-wrapper {
+  padding-left: 1px;
+}
+.oa-form-modal .semi-modal-footer {
+  border-top: 1.5px solid #cfdcf0;
+}
+.oa-form-modal .semi-modal-footer .semi-button {
+  height: 36px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.oa-form-modal .semi-modal-footer .semi-button-primary.semi-button-light:not(.oa-form-cancel),
+.oa-form-modal .semi-modal-footer .oa-form-primary:not([disabled]) {
+  border: 2px solid #2f6df6 !important;
+  font-weight: 800;
+}
+
+/* 小确认浮层也再上一档，避免“大弹窗重、小浮层轻”。 */
+.semi-popconfirm-popover {
+  border: 1.5px solid rgba(15, 23, 42, .12) !important;
+}
+.semi-popconfirm-header-title {
+  font-size: 14px !important;
+  font-weight: 800;
+  color: #0f1726;
+}
+.semi-popconfirm-body {
+  font-size: 13px !important;
+  font-weight: 600;
+  color: #33445c !important;
+}
+.semi-popconfirm-footer .semi-button {
+  font-weight: 700;
+}
+.semi-popconfirm-footer .semi-button-primary.semi-button-solid {
+  border: 2px solid #2f6df6 !important;
+  font-weight: 800;
+}
