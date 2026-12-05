@@ -99,8 +99,8 @@ async def list_products(
 ):
     stmt = svc.build_product_stmt(keyword=keyword, status=status)
     rows, total = await paginate(session, stmt, page, page_size)
-    counts = await _sku_counts(session, [p.id for p in rows])
-    items = [svc.serialize_product(p, sku_count=counts.get(p.id, 0)) for p in rows]
+    details = await svc.product_display_details(session, rows)
+    items = [{**svc.serialize_product(p), **details[p.id]} for p in rows]
     return ok(page_data(items, total, page, page_size))
 
 
@@ -147,8 +147,8 @@ async def get_product(
     session: AsyncSession = Depends(get_db),
 ):
     product = await svc.get_product_or_404(session, product_id)
-    counts = await _sku_counts(session, [product.id])
-    return ok(svc.serialize_product(product, sku_count=counts.get(product.id, 0)))
+    details = await svc.product_display_details(session, [product])
+    return ok({**svc.serialize_product(product), **details[product.id]})
 
 
 def _check_edit_baseline(record, changes: dict, expected: dict[str, str | None] | None) -> None:

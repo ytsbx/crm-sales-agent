@@ -325,7 +325,7 @@ export default function ProductDetailPage() {
     enabled: Number.isFinite(productId),
   })
   // 页签标题用产品名，而不是所有产品都叫「产品详情」
-  useTabLabel(productQuery.data?.name)
+  useTabLabel(productQuery.data?.display_name || productQuery.data?.name)
   const skuQuery = useQuery({
     queryKey: ['product-skus', productId],
     queryFn: () => listProductSkus(productId),
@@ -923,7 +923,7 @@ export default function ProductDetailPage() {
       {notePrompt.node}
       <DetailHeader
         style={{ flex: '0 0 auto' }}
-        title={product.name}
+        title={product.display_name || product.name}
         meta={
           <>
             <span>SKU 数：{product.sku_count}</span>

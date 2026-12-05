@@ -120,7 +120,8 @@
       "tests/test_jst_product_sync.py",
       "tests/test_product_bundles.py",
       "tests/test_packing_cost_ownership.py",
-      "tests/test_jst_availability.py"
+      "tests/test_jst_availability.py",
+      "tests/test_product_display.py"
     ]
   },
   {

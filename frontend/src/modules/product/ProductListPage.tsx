@@ -129,7 +129,8 @@ export default function ProductListPage() {
             )}
           </span>
           <span className="product-cell-copy">
-            <span className="product-cell-name" title={text}>{text}</span>
+            <span className="product-cell-name" title={record.display_name || text}>{record.display_name || text}</span>
+            {record.sku_summary && <span className="product-cell-summary" title={record.sku_summary}>{record.sku_summary}</span>}
             <span className="product-cell-meta">
               {record.jst_style_code ? `款号 ${record.jst_style_code}` : `产品 #${record.id}`}
             </span>

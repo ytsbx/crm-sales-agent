@@ -2674,8 +2674,10 @@ button.notice-item-main:hover .notice-item-action {
 }
 .product-cell-name {
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
   color: var(--crm-text);
   font-size: 14px;
   font-weight: 600;
@@ -11684,4 +11686,15 @@ table:not(.semi-table) td.cell-right {
   background: transparent !important;
   box-shadow: none !important;
   outline: none !important;
+}
+
+/* Keep source SKU context readable without giving codes the product-name position. */
+.product-cell-summary {
+  color: var(--crm-text-2);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
 }

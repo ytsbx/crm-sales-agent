@@ -48,6 +48,8 @@ export interface CurrentUser {
 }
 
 export interface Product {
+  display_name?: string
+  sku_summary?: string
   jst_style_code?: string | null
   source_image_url?: string | null
   id: number
