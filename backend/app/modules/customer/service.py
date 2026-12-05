@@ -593,6 +593,17 @@ async def customer_overview(
     }
 
 
+def _own_contact_value(customer, field: str, full: bool):
+    """客户档案上的联系方式：无权限时按联系人同一规则脱敏。"""
+    value = getattr(customer, field, None)
+    if not value or full:
+        return value
+    from app.modules.contact_util import mask_contact_value
+
+    kind = {"phone": "phone", "wechat": "wechat", "email": "email"}.get(field, "phone")
+    return mask_contact_value(value, kind)
+
+
 def serialize_customer(
     customer: Customer,
     *,
@@ -607,6 +618,7 @@ def serialize_customer(
     followers: list[dict] | None = None,
     display_name: str | None = None,
     display_name_duplicate_count: int = 0,
+    contact_full: bool = False,
 ) -> dict:
     return {
         "id": customer.id,
@@ -623,6 +635,12 @@ def serialize_customer(
         "address": customer.address,
         "domain": customer.domain,
         "tax_no": customer.tax_no,
+        # 个人客户本人的联系方式（企业客户看联系人）。
+        # 默认按联系人同一套口径脱敏：只有「本人跟进 / 主管范围 / 管理员 /
+        # 显式授权」才返回完整号码，其余人拿到星号（contact_full=True）。
+        "phone": _own_contact_value(customer, "phone", contact_full),
+        "wechat": _own_contact_value(customer, "wechat", contact_full),
+        "email": _own_contact_value(customer, "email", contact_full),
         "source": customer.source,
         "level": customer.level,
         "status": customer.status,

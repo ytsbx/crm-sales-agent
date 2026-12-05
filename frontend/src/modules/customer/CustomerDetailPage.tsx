@@ -48,7 +48,7 @@ import { usePermissions } from '../../shared/hooks/permissions'
 import { useTabLabel } from '../../shared/hooks/useTabLabel'
 import { useAuthStore } from '../../shared/store/auth'
 import type { Contact, ContactWecomRemark } from '../../shared/types'
-import MaskedContact from '../../shared/components/MaskedContact'
+import MaskedContact, { maskEmail, maskPhone, maskWechat } from '../../shared/components/MaskedContact'
 import { useNotePrompt } from '../../shared/components/NotePromptModal'
 import DetailHeader from '../../shared/components/DetailHeader'
 import HelpTip from '../../shared/components/HelpTip'
@@ -81,6 +81,13 @@ const TABS = [
   { tab: '文件', itemKey: 'files' },
   { tab: '日志', itemKey: 'logs' },
 ]
+
+/** 客户档案上的联系方式：后端已脱敏的保持原样，有权限的也默认打码。 */
+function maskOwn(value: string | null | undefined, mask: (v?: string | null) => string) {
+  if (!value) return '-'
+  if (value.includes('*') || value.includes('＊')) return value
+  return mask(value)
+}
 
 function Field({
   label,
@@ -1094,6 +1101,11 @@ export default function CustomerDetailPage() {
                 }
               />
               <Field label="统一社会信用代码" value={customer.tax_no ?? '-'} hideIfEmpty />
+              {/* 个人客户就是本人：联系方式在客户档案上，不在联系人里（2026-12-05）。
+                  后端已按联系人同一套权限脱敏；这里是"有权限的人也不一眼摊开"。 */}
+              <Field label="手机号" value={maskOwn(customer.phone, maskPhone)} hideIfEmpty />
+              <Field label="微信号" value={maskOwn(customer.wechat, maskWechat)} hideIfEmpty />
+              <Field label="邮箱" value={maskOwn(customer.email, maskEmail)} hideIfEmpty />
               <Field label="官网域名" value={customer.domain ?? '-'} hideIfEmpty />
               <Field
                 className="customer-field-wide"
@@ -1302,7 +1314,9 @@ export default function CustomerDetailPage() {
                         重试
                       </Button>
                     </div>
-                  ) : '这家客户还没有登记联系人（加的是对方公司的人）'}
+                  ) : customer.customer_type === '个人'
+                    ? '个人客户就是本人，联系方式记在客户档案上，这里不需要再建联系人'
+                    : '这家客户还没有登记联系人（加的是对方公司的人）'}
                   // 行上带出联系人 id：UI 取证脚本要能**精确定位某一行**去点
                   // 编辑/删除（按"第一条"或按姓名找会误伤别人的数据，实测踩过）
                   onRow={(row) => ({ 'data-contact-id': String((row as Contact).id) })}

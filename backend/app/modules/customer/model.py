@@ -45,6 +45,15 @@ class Customer(Base, IdMixin, TimestampMixin):
     address: Mapped[str | None] = mapped_column(String(255), nullable=True)
     domain: Mapped[str | None] = mapped_column(String(128), nullable=True)
     tax_no: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    #: 个人客户本人的联系方式（2026-12-05）。
+    #:
+    #: 企业客户的联系方式挂在 contacts 上（一家公司可以有多位联系人）；
+    #: 个人客户就是本人，没必要再建一条同名联系人 —— 这两处是给那种情况用的。
+    phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    wechat: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    email: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    #: 企微好友标识：这个人是从企微来的，认得出是同一个人，避免重复建档。
+    external_userid: Mapped[str | None] = mapped_column(String(128), nullable=True)
     source: Mapped[str | None] = mapped_column(String(32), nullable=True)
     level: Mapped[str | None] = mapped_column(String(8), nullable=True)
     status: Mapped[str] = mapped_column(String(32), default="active")  # active / lost / disabled

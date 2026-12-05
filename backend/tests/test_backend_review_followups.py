@@ -249,3 +249,23 @@ async def test_discard_reasons_use_lead_scope_without_changing_daily_totals(db_s
     assert result["by_source"] == [{"name": "网站", "value": 1}]
     assert result["by_status"] == [{"name": "已分配", "value": 1}]
     assert result["invalid_reasons"] == [{"name": "号码无效", "value": 1}]
+
+
+@pytest.mark.anyio
+async def test_lead_stats_excludes_wecom_sources(db_session):
+    """企微好友不是市场线索：不计入总数、来源、状态、转化率。"""
+    from app.modules.analytics.service import lead_stats
+
+    db_session.add_all([
+        Lead(name="网站线索", owner_id=101, status="converted", source="网站"),
+        Lead(name="企微好友", owner_id=101, status="converted", source="企业微信"),
+        Lead(name="历史企微", owner_id=101, status="pending", source="企微添加"),
+        Lead(name="未填来源", owner_id=101, status="pending"),
+    ])
+    db_session.commit()
+    result = await lead_stats(SyncSessionAsAsync(db_session), make_user())
+    assert (result["total"], result["converted_count"], result["conversion_rate"]) == (2, 1, 0.5)
+    assert result["by_source"] == [
+        {"name": "网站", "value": 1},
+        {"name": "未填写", "value": 1},
+    ]

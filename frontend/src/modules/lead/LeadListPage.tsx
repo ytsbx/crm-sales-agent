@@ -19,6 +19,7 @@ import {
   RadioGroup,
   Select,
   Table,
+  Tag,
   TextArea,
   Toast,
 } from '@douyinfe/semi-ui'
@@ -36,6 +37,7 @@ import {
   type Lead,
 } from '../../shared/api/lead'
 import { listCustomers } from '../../shared/api/customer'
+import { ApiError } from '../../shared/api/client'
 import { listUsers } from '../../shared/api/system'
 import { optionMatcher } from '../../shared/components/optionMatch'
 import { IconSearch } from '@douyinfe/semi-icons'
@@ -128,6 +130,9 @@ export default function LeadListPage() {
   const [existingCustomer, setExistingCustomer] = useState<{ label: string; value: number } | null>(null)
   const [customerType, setCustomerType] = useState<'企业' | '个人' | ''>('')
   const [customerNames, setCustomerNames] = useState({ 企业: '', 个人: '' })
+  /** 转客户撞同名/近似公司时：后端先拒一次，人勾选「确认不是同一家」才放行。 */
+  const [duplicateConfirmed, setDuplicateConfirmed] = useState(false)
+  const [duplicateBlocked, setDuplicateBlocked] = useState(false)
   const [customerSearch, setCustomerSearch] = useState('')
   const [customerKeyword, setCustomerKeyword] = useState('')
   const [createOpportunity, setCreateOpportunity] = useState(false)
@@ -225,14 +230,20 @@ export default function LeadListPage() {
     convertMutation.reset()
     setCustomerMode('new')
     setExistingCustomer(null)
-    setCustomerType(lead.company_name?.trim() ? '企业' : '')
-    setCustomerNames({ 企业: lead.company_name?.trim() ?? '', 个人: lead.contact_name?.trim() ?? '' })
+    const companyDraft = lead.company_name?.trim() || lead.suggested_company?.trim() || ''
+    setCustomerType(companyDraft ? '企业' : '')
+    setCustomerNames({
+      企业: companyDraft,
+      个人: (lead.contact_name || lead.name)?.trim() ?? '',
+    })
     setCustomerSearch('')
     setCustomerKeyword('')
     setCreateOpportunity(false)
     setOpportunityTitle('')
     setExpectedAmount('')
     setExpectedCloseDate(null)
+    setDuplicateConfirmed(false)
+    setDuplicateBlocked(false)
     setConvertTarget(lead)
   }
 
@@ -310,6 +321,7 @@ export default function LeadListPage() {
           ? { customer_id: existingCustomer?.value }
           : { customer_name: customerName, customer_type: customerType }),
         create_contact: true,
+        duplicate_confirmed: duplicateConfirmed,
         create_opportunity: createOpportunity,
         opportunity_title: createOpportunity ? opportunityTitle || null : null,
         expected_amount: opportunityAmount,
@@ -331,7 +343,14 @@ export default function LeadListPage() {
         navigate(`/customers/${data.customer_id}`)
       }
     },
-    onError: (error: Error) => Toast.error(error.message),
+    onError: (error: Error) => {
+      if (error instanceof ApiError && error.status === 409) {
+        setDuplicateBlocked(true)
+        Toast.warning('已查到同名或高度相似的客户，请先核对，确认不是同一家再重试。')
+        return
+      }
+      Toast.error(error.message)
+    },
   })
 
   /* 1024 宽内容区约 700px，线索表八列合计 1066px，「状态 / 负责人 / 操作」
@@ -475,7 +494,18 @@ export default function LeadListPage() {
          从操作列里让出来的空间（见下）补给这里。 */
       width: compact ? 100 : 150,
       ellipsis: true,
-      render: (v: string | null) => v ?? '-',
+      render: (v: string | null, record: Lead) => v
+        ?? (record.suggested_company
+          ? (
+            <span
+              title={`企微资料里写的公司名「${record.suggested_company}」，尚未核实；转客户时会带到名称里供确认`}
+              style={{ color: 'var(--crm-text-3)' }}
+            >
+              {record.suggested_company}
+              <Tag size="small" color="grey" style={{ marginLeft: 4 }}>企微建议</Tag>
+            </span>
+          )
+          : '-'),
     },
     ...(compact
       ? []
@@ -499,7 +529,7 @@ export default function LeadListPage() {
     {
       title: '状态',
       dataIndex: 'status',
-      width: compact ? 96 : 96,
+      width: compact ? 96 : 86,
       render: (value: string, record: Lead) => (
         <StatusDot label={record.status_label} tone={(STATUS_COLOR[value] ?? 'grey') as TagTone} />
       ),
@@ -509,8 +539,23 @@ export default function LeadListPage() {
       : [{
           title: '负责人',
           dataIndex: 'owner_name',
-          width: 100,
-          render: (v: string | null) => v ?? '未分配',
+          width: 110,
+          render: (v: string | null, record: Lead) => {
+            const followers = record.followers ?? []
+            return (
+              <div>
+                <div>{v ?? '未分配'}</div>
+                {followers.length > 1 && (
+                  <div
+                    style={{ fontSize: 11, color: 'var(--crm-text-3)', lineHeight: 1.4 }}
+                    title={followers.map((item) => item.name).join('、')}
+                  >
+                    共 {followers.length} 人跟进
+                  </div>
+                )}
+              </div>
+            )
+          },
         }]),
     {
       title: '操作',
@@ -653,7 +698,17 @@ export default function LeadListPage() {
                         <StatusDot label={record.status_label} tone={(STATUS_COLOR[record.status] ?? 'grey') as TagTone} />
                       </div>
                       <dl className="lead-mobile-details">
-                        <div><dt>负责人</dt><dd>{record.owner_name ?? (record.owner_id ? '姓名暂不可用' : '未分配')}</dd></div>
+                        <div>
+                          <dt>负责人</dt>
+                          <dd>
+                            {record.owner_name ?? (record.owner_id ? '姓名暂不可用' : '未分配')}
+                            {(record.followers?.length ?? 0) > 1 && (
+                              <span style={{ color: 'var(--crm-text-3)' }}>
+                                {' '}· 共同跟进 {record.followers!.map((item) => item.name).join('、')}
+                              </span>
+                            )}
+                          </dd>
+                        </div>
                         {record.company_name && <div><dt>公司</dt><dd>{record.company_name}</dd></div>}
                         {record.contact_name && <div><dt>姓名 / 联系人</dt><dd>{record.contact_name}</dd></div>}
                         {record.mobile && <div><dt>手机</dt><dd><MaskedContact value={record.mobile} /></dd></div>}
@@ -939,6 +994,40 @@ export default function LeadListPage() {
                   />
                 </div>
               )}
+              {customerType === '个人' && (
+                <p className="workflow-guide">
+                  个人客户就是本人，手机号、微信记在客户档案上，不再单独建一张联系人名片。
+                </p>
+              )}
+            </div>
+          )}
+
+          {customerMode === 'new' && (candidates.length > 0 || duplicateBlocked) && (
+            <div style={{
+              background: duplicateBlocked ? 'var(--crm-error-soft, #fff1f0)' : 'var(--crm-warning-soft)',
+              color: duplicateBlocked ? 'var(--crm-error)' : 'var(--crm-warning)',
+              padding: 12,
+              borderRadius: 8,
+              fontSize: 13,
+              display: 'grid',
+              gap: 6,
+            }}>
+              <div style={{ fontWeight: 600 }}>
+                {duplicateBlocked
+                  ? '系统查到同名或高度相似的客户，本次没有建档'
+                  : `查到 ${candidates.length} 个疑似同名/近似客户`}
+              </div>
+              <div>
+                {duplicateBlocked
+                  ? '请先改选「关联已有客户」核对；确认确实不是同一家，再勾选下面的确认后提交。'
+                  : '若是同一家，请改选「关联已有客户」；确认不是同一家，勾选下面的确认。'}
+              </div>
+              <Checkbox
+                checked={duplicateConfirmed}
+                onChange={(event) => setDuplicateConfirmed(Boolean(event.target.checked))}
+              >
+                我已核对，确认不是同一家，按新客户建档
+              </Checkbox>
             </div>
           )}
 

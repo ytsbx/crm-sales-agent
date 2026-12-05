@@ -112,5 +112,22 @@
     "tests": [
       "tests/test_jst_product_sync.py"
     ]
+  },
+  {
+    "id": "survey_ownership",
+    "rule": "客户评价汇总、总数、分页、筛选与答卷均限制本人；修改他人编号拒绝，管理员保留全部范围",
+    "tests": [
+      "tests/test_customer_satisfaction.py"
+    ]
+  },
+  {
+    "id": "wecom_lead_flow",
+    "rule": "企微好友只生成线索并归属添加人；加过好友的同事都能看到同一条线索，任一人转化后其余跟进人同步为客户跟进人",
+    "tests": [
+      "tests/test_wecom_lead_import.py",
+      "tests/test_lead_followers.py",
+      "tests/test_wecom_demote_plan.py",
+      "tests/test_wecom_customer_import_retired.py"
+    ]
   }
 ]

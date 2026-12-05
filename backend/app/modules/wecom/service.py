@@ -30,6 +30,7 @@ from app.modules.customer import duplicates as duplicate_service
 from app.modules.customer import service as customer_service
 from app.modules.customer.model import Contact, Customer, CustomerFollower
 from app.modules.customer.visibility import customer_scope_clause_from
+from app.modules.lead.model import Lead, LeadFollower
 from app.modules.opportunity.model import Opportunity
 from app.modules.sample.model import SAMPLE_OPEN_STATUSES, SAMPLE_STATUS_LABEL, SampleRequest
 from app.modules.task.model import Task
@@ -59,6 +60,8 @@ NORMALIZE_LABEL = {
     "pending": "待处理",
     "bound": "已关联客户",
     "created": "已建客户",
+    # 2026-12-05 新口径：好友先落线索，不直接建客户。
+    "leaded": "已生成线索",
     "ignored": "暂不处理",
 }
 
@@ -446,6 +449,79 @@ async def sync_external_contacts(
     return job
 
 
+async def _auto_follow_leads(
+    session: AsyncSession, pairs: set[tuple[int, str]]
+) -> int:
+    """企微同事加了**已生成线索**的联系人时，补成线索共同跟进人。
+
+    为什么需要：好友第一次生成线索后，企微镜像会置 `leaded`，后续“生成线索”
+    不会再处理它。如果这时又有同事加了这个好友，只同步企微关系的话，这位同事
+    在线索中心看不到 —— 与「企业微信加了的都要能看见」的口径不符。
+
+    只补**从来没有过跟进关系**的人（软删记录也算）；已转客户/无效/已删线索跳过，
+    已转客户走客户跟进人那条自动补齐逻辑。
+    """
+    if not pairs:
+        return 0
+    lead_ids = {lead_id for lead_id, _ in pairs}
+    leads = {
+        row.id: row
+        for row in (
+            await session.execute(
+                select(Lead).where(Lead.id.in_(lead_ids), Lead.deleted_at.is_(None))
+            )
+        ).scalars().all()
+    }
+    if not leads:
+        return 0
+    wecom_ids = {wecom_userid for _, wecom_userid in pairs if wecom_userid}
+    accounts = (
+        await session.execute(
+            select(User.wecom_userid, User.id).where(
+                User.wecom_userid.in_(wecom_ids), User.status == "active"
+            )
+        )
+    ).all()
+    by_wecom: dict[str, list[int]] = {}
+    for wecom_userid, user_id in accounts:
+        by_wecom.setdefault(wecom_userid, []).append(user_id)
+    targets: dict[int, set[int]] = {}
+    for lead_id, wecom_userid in pairs:
+        lead = leads.get(lead_id)
+        if lead is None or lead.converted_customer_id is not None or lead.status in ("converted", "invalid"):
+            continue
+        user_ids = by_wecom.get(wecom_userid, [])
+        if len(user_ids) == 1:
+            targets.setdefault(lead_id, set()).add(user_ids[0])
+    if not targets:
+        return 0
+    existing = {
+        (lead_id, user_id)
+        for lead_id, user_id in (
+            await session.execute(
+                select(LeadFollower.lead_id, LeadFollower.user_id).where(
+                    LeadFollower.lead_id.in_(targets)
+                )
+            )
+        ).all()
+    }
+    added = 0
+    for lead_id, user_ids in targets.items():
+        for user_id in user_ids:
+            if (lead_id, user_id) in existing:
+                continue
+            session.add(
+                LeadFollower(
+                    lead_id=lead_id,
+                    user_id=user_id,
+                    source="wecom_follow",
+                    created_by=None,
+                )
+            )
+            added += 1
+    return added
+
+
 async def _auto_follow_linked_customers(
     session: AsyncSession, pairs: set[tuple[int, str]]
 ) -> int:
@@ -588,6 +664,19 @@ async def sync_follow_relations(
     seen: set[tuple[int, str]] = set()
     #: 已归一客户的联系人，本轮拉到的所有跟进成员；交给 `_auto_follow_linked_customers` 补成跟进人。
     linked_pairs: set[tuple[int, str]] = set()
+    #: 已生成线索的联系人，本轮拉到的跟进成员；交给 `_auto_follow_leads` 补成共同跟进人。
+    lead_pairs: set[tuple[int, str]] = set()
+    lead_by_ext = {
+        ext: lead_id
+        for ext, lead_id in (
+            await session.execute(
+                select(Lead.external_userid, Lead.id).where(
+                    Lead.external_userid.is_not(None), Lead.deleted_at.is_(None)
+                )
+            )
+        ).all()
+        if ext
+    }
     #: 有拉取失败的成员，本轮**不能**据此判"谁被删了"（失败≠不存在）。
     contacts_failed: set[int] = set()
     #: 企微明确返回 84061 的联系人：已不是外部联系人，关系可安全标删除。
@@ -661,6 +750,9 @@ async def sync_follow_relations(
             seen.add((contact.id, wecom_userid))
             if contact.crm_customer_id is not None:
                 linked_pairs.add((contact.crm_customer_id, wecom_userid))
+            elif contact.external_userid in lead_by_ext:
+                # 已生成线索、但还没转客户：新加他的同事也要能看到这条线索。
+                lead_pairs.add((lead_by_ext[contact.external_userid], wecom_userid))
             row = existing.get((contact.id, wecom_userid))
             if row is None:
                 row = WeComFollowRelationship(
@@ -680,6 +772,7 @@ async def sync_follow_relations(
                 stale += 1
 
     auto_followers = await _auto_follow_linked_customers(session, linked_pairs)
+    lead_followers_added = await _auto_follow_leads(session, lead_pairs)
     # 本轮拉到的备注手机号，补齐绑定联系人的「手机」（空才补，不覆盖人工值）。
     mobiles_filled = await _backfill_contact_mobiles(
         session, {contact.id for contact in contacts}
@@ -708,6 +801,7 @@ async def sync_follow_relations(
             "missing_relations": missing_relations,
             "marked_deleted": stale,
             "auto_followers": auto_followers,
+            "lead_followers_added": lead_followers_added,
             "contact_mobiles_filled": mobiles_filled,
         },
     )
@@ -774,10 +868,22 @@ async def refresh_contact_follows(
             removed += 1
 
     auto_followers = 0
+    lead_followers_added = 0
     if contact.crm_customer_id is not None and seen:
         auto_followers = await _auto_follow_linked_customers(
             session, {(contact.crm_customer_id, wecom_userid) for wecom_userid in seen}
         )
+    elif seen:
+        lead_id = await session.scalar(
+            select(Lead.id).where(
+                Lead.external_userid == contact.external_userid,
+                Lead.deleted_at.is_(None),
+            )
+        )
+        if lead_id is not None:
+            lead_followers_added = await _auto_follow_leads(
+                session, {(lead_id, wecom_userid) for wecom_userid in seen}
+            )
     # 单条刷新同样补齐「手机」：主人现在就是靠这个按钮验证刚填的手机号。
     mobiles_filled = await _backfill_contact_mobiles(session, {contact.id})
 
@@ -789,6 +895,7 @@ async def refresh_contact_follows(
         "updated": updated,
         "removed": removed,
         "auto_followers": auto_followers,
+        "lead_followers_added": lead_followers_added,
         "contact_mobiles_filled": mobiles_filled,
     }
 
@@ -855,6 +962,18 @@ async def _sync_contact_change(session: AsyncSession, event: dict, external_id: 
             session,
             {(contact.crm_customer_id, str(follower["userid"])) for follower in followers},
         )
+    else:
+        lead_id = await session.scalar(
+            select(Lead.id).where(
+                Lead.external_userid == contact.external_userid,
+                Lead.deleted_at.is_(None),
+            )
+        )
+        if lead_id is not None:
+            await _auto_follow_leads(
+                session,
+                {(lead_id, str(follower["userid"])) for follower in followers},
+            )
 
 
 async def sync_contact_events(session: AsyncSession) -> None:
@@ -2866,11 +2985,11 @@ async def readiness(session: AsyncSession) -> dict:
             )
         ).scalar_one(),
     }
-    # 「可导入联系人」：与预览导入同一套判定（只看数量，供首页卡片）。
-    from app.modules.wecom.customer_import import _plan_from_db
+    # 「可导入联系人」：2026-12-05 起改成「可生成线索」的人数，
+    # 与「预览生成线索」同一套判定；字段名保留是为了不动旧前端与既有调用方。
+    from app.modules.wecom.lead_import import preview_lead_import
 
-    summary, _, _, _ = await _plan_from_db(session, "hold")
-    counts["importable_contacts"] = summary["import_contacts"]
+    counts["importable_contacts"] = (await preview_lead_import(session))["import_leads"]
     from app.core.config import settings
 
     return {

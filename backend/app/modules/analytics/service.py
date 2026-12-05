@@ -1939,19 +1939,29 @@ async def loss_reason_stats(session: AsyncSession, user: CurrentUser) -> list[di
 # ================================================================== 新增分析维度
 # 03-API §35 里列出但此前缺失的三个整接口：leads / pricing / payments
 
+#: 企微来源不进线索分析（2026-12-05 主人口径）。企微好友本质是通讯录，
+#: 不是市场线索；混进来会把真实线索的转化率拉到很低，也看不出业务好坏。
+WECOM_LEAD_SOURCES = ("企业微信", "企微添加")
+
+
 async def lead_stats(session: AsyncSession, user: CurrentUser) -> dict:
     """线索分析：来源分布、状态分布、转化率、无效原因。
 
     线索池里 owner_id 为空的（未分配）也算进总量，否则管理员看到的
     "待分配线索"会凭空消失；但已分配的按数据范围过滤。
 
+    企微来源（企业微信/企微添加）整条线不计入本页任何数字 —— 总数、来源、
+    状态、转化率、废弃原因全部排除；企微这条线看客户中心，不拿它评线索转化。
+
     不统计"平均转化天数"（2026-11-21 主人明确：这个不需要统计）：
     `leads` 没有 converted_at 列，只能从审计日志里反推，口径不可靠。
     """
     owner_ids = await scoped_owner_ids(session, user)
-    scope = [] if owner_ids is None else [
-        or_(Lead.owner_id.in_(owner_ids), Lead.owner_id.is_(None))
+    scope = [
+        or_(Lead.source.is_(None), Lead.source.not_in(WECOM_LEAD_SOURCES)),
     ]
+    if owner_ids is not None:
+        scope.append(or_(Lead.owner_id.in_(owner_ids), Lead.owner_id.is_(None)))
     leads = (await session.execute(
         select(Lead.source, Lead.status).where(Lead.deleted_at.is_(None), *scope)
     )).all()

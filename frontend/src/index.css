@@ -11400,3 +11400,14 @@ table:not(.semi-table) td.cell-right {
     transform: none !important;
   }
 }
+
+/* 可搜索 Select 聚焦时会渲染一个真实的 <input>；Semi 默认又给
+   `.semi-input:focus` 加了 1px 边框，和外层 `.semi-select-focus`
+   叠成「框套框」。3716 行只清了内层 wrapper，这里补清 input 本身。 */
+.semi-select .semi-input:focus,
+.semi-modal .semi-select .semi-input:focus {
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  outline: none !important;
+}

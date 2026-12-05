@@ -99,6 +99,10 @@ async def list_customers(
             return "stale"
         return "watch"
 
+    from app.modules.contact_util import full_contact_customer_ids
+
+    full_contact_ids = await full_contact_customer_ids(session, user, {c.id for c in rows})
+
     items = [
         svc.serialize_customer(
             c,
@@ -112,6 +116,7 @@ async def list_customers(
             followers=follower_map.get(c.id, []),
             display_name=remark_names.get(c.id),
             display_name_duplicate_count=duplicate_counts.get(c.id, 0),
+            contact_full=full_contact_ids is None or c.id in full_contact_ids,
         )
         for c in rows
     ]
@@ -228,6 +233,9 @@ async def get_customer(
 
     follower_map = await followers_map(session, [customer.id])
     remark_names = await svc.my_wecom_remark_names(session, user, [customer.id])
+    from app.modules.contact_util import can_view_full_contact
+
+    contact_full = await can_view_full_contact(session, user, customer_id=customer.id)
     return ok(
         svc.serialize_customer(
             customer,
@@ -235,6 +243,7 @@ async def get_customer(
             tags=tag_map.get(customer.id, []),
             followers=follower_map.get(customer.id, []),
             display_name=remark_names.get(customer.id),
+            contact_full=contact_full,
         )
     )
 

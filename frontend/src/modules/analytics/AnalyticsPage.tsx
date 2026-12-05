@@ -906,7 +906,7 @@ export default function AnalyticsPage() {
                 tone: 'primary',
                 value: lead?.total ? `${(lead.conversion_rate * 100).toFixed(0)}%` : '—',
                 hint: lead ? `已转客户 ${lead.converted_count} / 线索 ${lead.total} 条` : undefined,
-                help: '已转成客户的线索 ÷ 统计范围内的全部线索，含线索池中未分配的线索。',
+                help: '已转成客户的线索 ÷ 统计范围内的全部线索，含线索池中未分配的线索；企业微信来源的线索不计入（企微好友是通讯录，不是市场线索，看客户中心即可）。',
               },
               { query: customerQuery, label: '近期活跃 / 长期未跟进',
                 tone: 'success',

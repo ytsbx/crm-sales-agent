@@ -355,7 +355,12 @@ def _escape_like(value: str) -> str:
 
 
 async def customer_match_mobile(session: AsyncSession, customer_id: int) -> str | None:
-    return await session.scalar(
+    """这个客户用来查重的手机号：先看联系人，其次看客户档案本身。
+
+    个人客户不建联系人（2026-12-05），手机号记在 `customers.phone` 上；
+    只查联系人会让这批人查重时永远"没有手机号"，同一个买家被反复建档。
+    """
+    mobile = await session.scalar(
         select(Contact.mobile)
         .where(
             Contact.customer_id == customer_id,
@@ -365,6 +370,12 @@ async def customer_match_mobile(session: AsyncSession, customer_id: int) -> str 
         .order_by(Contact.is_primary.desc(), Contact.id)
         .limit(1)
     )
+    if mobile:
+        return mobile
+    own = await session.scalar(
+        select(Customer.phone).where(Customer.id == customer_id)
+    )
+    return own or None
 
 
 async def find_duplicate_customers(
@@ -427,7 +438,14 @@ async def find_duplicate_customers(
         contact_customer_ids = select(Contact.customer_id).where(
             mobile_column.in_(mobile_keys), Contact.deleted_at.is_(None)
         )
-        exact.append(Customer.id.in_(contact_customer_ids))
+        # 个人客户的号码在客户档案上，不在联系人里 —— 两条都要能命中。
+        customer_mobile_column = _replace_chars(
+            _normalized_width(Customer.phone, postgresql), MOBILE_SEPARATORS
+        )
+        exact.append(or_(
+            Customer.id.in_(contact_customer_ids),
+            customer_mobile_column.in_(mobile_keys),
+        ))
     tax_key = normalize_tax_no(tax_no)
     if tax_key:
         tax_column = func.upper(_replace_chars(_normalized_width(Customer.tax_no, postgresql), " \t\n\r"))
@@ -468,6 +486,13 @@ async def find_duplicate_customers(
 
     # 取候选客户的主联系人手机号，参与打分
     candidate_ids = [row.id for row in rows]
+    # 个人客户没有联系人：把他自己的 phone/email 当成一条"联系人"参与打分，
+    # 否则个人客户在查重里永远拿不到"同号"这一条理由。
+    self_rows = [
+        (row.id, row.phone, row.email)
+        for row in rows
+        if (row.customer_type == "个人") and (row.phone or row.email)
+    ]
     contact_rows = (
         await session.execute(
             select(Contact.customer_id, Contact.mobile, Contact.email).where(
@@ -476,7 +501,7 @@ async def find_duplicate_customers(
         )
     ).all() if candidate_ids else []
     contact_index: dict[int, list[dict]] = {}
-    for customer_id, contact_mobile, contact_email in contact_rows:
+    for customer_id, contact_mobile, contact_email in [*contact_rows, *self_rows]:
         contact_index.setdefault(int(customer_id), []).append(
             {"mobile": contact_mobile, "email": contact_email}
         )

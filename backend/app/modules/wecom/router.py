@@ -132,6 +132,19 @@ async def _run_sync(
         raise translated from error
 
 
+#: 2026-12-05 主人口径：企微好友一律先生成线索，再走「线索转客户」，
+#: **不存在**从企微直接建客户/关联客户的路径。这几个旧接口保留路由是为了给
+#: 旧书签一个明确答复（410 已停用），而不是 404 让人以为系统坏了。
+_LEGACY_WECOM_WRITE_GONE = (
+    "企微好友已统一改为先进入线索中心：请在「线索」生成线索、补全公司信息后，"
+    "再用「线索转客户」把公司建进客户中心。"
+)
+
+
+def _reject_legacy_customer_write() -> None:
+    raise AppError(ErrorCode.PARAM_ERROR, _LEGACY_WECOM_WRITE_GONE, 410)
+
+
 @router.get("/integrations/wecom/readiness")
 async def wecom_readiness(
     _: CurrentUser = Depends(require_permission("wecom:view")),
@@ -442,8 +455,9 @@ async def batch_bind_company_group(
     user: CurrentUser = Depends(require_wecom_action("wecom:manage")),
     session: AsyncSession = Depends(get_db),
 ):
-    """把同一公司组整组关联到一个已有客户。"""
+    """把同一公司组整组关联到一个已有客户（已停用，见 410）。"""
     ensure_permission(user, "customer:update")
+    _reject_legacy_customer_write()
     result = await group_svc.batch_bind_customer(
         session,
         user=user,
@@ -475,8 +489,9 @@ async def batch_create_company_group(
     user: CurrentUser = Depends(require_wecom_action("wecom:manage")),
     session: AsyncSession = Depends(get_db),
 ):
-    """同一公司组新建一个客户，并整组挂到该客户下。"""
+    """同一公司组新建一个客户（已停用，见 410）。"""
     ensure_permission(user, "customer:create")
+    _reject_legacy_customer_write()
     if not payload.name.strip():
         raise AppError(ErrorCode.REQUIRED_FIELD_MISSING, "客户名称必填", 422)
     # 指定别人一起跟进是分配动作，和客户中心的创建接口同一道口子。
@@ -567,8 +582,9 @@ async def bind_customer(
     user: CurrentUser = Depends(require_wecom_action("wecom:manage")),
     session: AsyncSession = Depends(get_db),
 ):
-    """关联已有客户（PRD §8.3 的第 3 步之一）。"""
+    """关联已有客户（已停用，见 410）。"""
     ensure_permission(user, "customer:update")
+    _reject_legacy_customer_write()
     result = await svc.bind_customer(
         session,
         user=user,
@@ -597,8 +613,9 @@ async def create_customer(
     user: CurrentUser = Depends(require_wecom_action("wecom:manage")),
     session: AsyncSession = Depends(get_db),
 ):
-    """创建新客户（PRD §8.3 的第 3 步之二）。"""
+    """创建新客户（已停用，见 410）。"""
     ensure_permission(user, "customer:create")
+    _reject_legacy_customer_write()
     if not payload.name.strip():
         raise AppError(ErrorCode.REQUIRED_FIELD_MISSING, "客户名称必填", 422)
     # 指定别人一起跟进是分配动作，和客户中心的创建接口同一道口子。
@@ -1021,11 +1038,37 @@ async def receive_wecom_event(
     return Response(content="success", media_type="text/plain")
 
 
+@router.get("/integrations/wecom/lead-import/preview")
+async def preview_lead_import(
+    user: CurrentUser = Depends(require_wecom_action("wecom:import_preview", "wecom:import")),
+    session: AsyncSession = Depends(get_db),
+):
+    """企微好友生成线索前的预览（2026-12-05 新口径：人进线索，公司才进客户）。"""
+    from app.modules.wecom.lead_import import preview_lead_import as preview
+
+    return ok(await preview(session))
+
+
+@router.post("/integrations/wecom/lead-import")
+async def import_leads(
+    payload: ImportCustomersRequest,
+    user: CurrentUser = Depends(require_wecom_action("wecom:import")),
+    session: AsyncSession = Depends(get_db),
+):
+    from app.modules.wecom.lead_import import execute_lead_import
+
+    ensure_permission(user, "lead:create")
+    result = await execute_lead_import(session, digest=payload.digest, operator_id=user.id)
+    await session.commit()
+    return ok(result, f"已生成 {result['import_leads']} 条线索，待确认 {result['held_contacts']} 条")
+
+
 @router.get("/integrations/wecom/customer-import/preview")
 async def preview_customer_import(
     user: CurrentUser = Depends(require_wecom_action("wecom:import_preview", "wecom:import")),
     session: AsyncSession = Depends(get_db),
 ):
+    _reject_legacy_customer_write()
     from app.modules.wecom.customer_import import preview_import
     return ok(await preview_import(session))
 
@@ -1039,6 +1082,7 @@ async def import_customers(
     from app.modules.wecom.customer_import import execute_import
     ensure_permission(user, "customer:create")
     ensure_permission(user, "customer:assign")
+    _reject_legacy_customer_write()
     result = await execute_import(session, digest=payload.digest, operator_id=user.id)
     await session.commit()
     return ok(result, f"已导入 {result['import_contacts']} 条联系人，待确认 {result['held_contacts']} 条")

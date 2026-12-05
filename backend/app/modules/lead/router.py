@@ -1,6 +1,9 @@
 """线索中心接口（对齐 03-API §6）。"""
 
+from datetime import UTC, datetime
+
 from fastapi import APIRouter, Depends, Query, Request
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import write_audit
@@ -13,7 +16,7 @@ from app.modules.contact_util import (
     find_contact_in_customer,
     find_duplicate_customers,
 )
-from app.modules.customer.model import Customer
+from app.modules.customer.model import Contact, Customer
 from app.modules.lead import service as svc
 from app.modules.lead.model import Lead
 from app.modules.lead.schema import (
@@ -49,8 +52,15 @@ async def list_leads(
     )
     rows, total = await paginate(session, stmt, page, page_size)
     owners = await svc.owner_names(session, [lead.owner_id for lead in rows])
+    from app.modules.lead.followers import followers_map
+
+    followers = await followers_map(session, [lead.id for lead in rows])
     items = [
-        svc.serialize_lead(lead, owner_name=owners.get(lead.owner_id) if lead.owner_id else None)
+        svc.serialize_lead(
+            lead,
+            owner_name=owners.get(lead.owner_id) if lead.owner_id else None,
+            followers=followers.get(lead.id, []),
+        )
         for lead in rows
     ]
     return ok(page_data(items, total, page, page_size))
@@ -107,7 +117,14 @@ async def get_lead(
 ):
     lead = await svc.get_visible_lead(session, user, lead_id)
     owners = await svc.owner_names(session, [lead.owner_id])
-    return ok(svc.serialize_lead(lead, owner_name=owners.get(lead.owner_id) if lead.owner_id else None))
+    from app.modules.lead.followers import followers_map
+
+    followers = await followers_map(session, [lead.id])
+    return ok(svc.serialize_lead(
+        lead,
+        owner_name=owners.get(lead.owner_id) if lead.owner_id else None,
+        followers=followers.get(lead.id, []),
+    ))
 
 
 @router.patch("/leads/{lead_id}")
@@ -353,6 +370,11 @@ async def convert_lead(
     # ⚠️ 必须先**锁住**这条线索再判状态。无锁判断是**假的幂等**：两个人同时点转化，
     # 都会读到"还没转化"，然后各建一套客户/联系人 —— 锁内重读才算数。
     lead = await svc.lock_lead(session, user, lead_id)
+    from app.modules.lead.followers import active_follower_ids
+
+    # 转化前先记下全部共同跟进人：谁点转化都不要紧，转化后这批人要一起
+    # 变成客户跟进人，否则「其余加过的人」在客户中心就丢了。
+    lead_follower_ids = await active_follower_ids(session, lead.id)
     if lead.status == "converted":
         # 一次线索转化必须幂等（02-ER §21）
         raise AppError(ErrorCode.DUPLICATE_CONVERT, "该线索已经转化过", 409)
@@ -379,6 +401,26 @@ async def convert_lead(
             raise AppError(ErrorCode.REQUIRED_FIELD_MISSING, "请填写客户名称", 422)
         if payload.customer_type is None:
             raise AppError(ErrorCode.REQUIRED_FIELD_MISSING, "请选择企业或个人客户", 422)
+        # 公司是客户主体：撞到同名/相似公司一律人工确认（2026-12-05 主人口径）。
+        # 不自动并入 —— 同名不同公司、简称撞全称都会把两家客户悄悄揉成一家，
+        # 事后只能靠合并日志拆，所以宁可多一次点击。
+        if not payload.duplicate_confirmed:
+            from app.core.data_scope import scoped_owner_ids
+
+            suspects = await find_duplicate_customers(
+                session,
+                company_name=name,
+                mobile=lead.mobile,
+                customer_type=payload.customer_type,
+                owner_ids=await scoped_owner_ids(session, user),
+            )
+            if suspects:
+                raise AppError(
+                    ErrorCode.DUPLICATE,
+                    f"已有 {len(suspects)} 个疑似同名/相似客户，请改用「关联已有客户」，"
+                    "或确认不是同一家后再勾选新建",
+                    409,
+                )
         customer = Customer(
             name=name,
             short_name=name if len(name) <= 100 else None,
@@ -393,16 +435,6 @@ async def convert_lead(
         )
         session.add(customer)
         await session.flush()
-        from app.modules.customer.followers import add_followers
-
-        # 线索负责人（没有就是转化人）成为跟进人；客户没有默认负责人
-        await add_followers(
-            session,
-            customer.id,
-            [lead.owner_id or user.id],
-            source="lead_convert",
-            created_by=user.id,
-        )
 
     contact_id = None
     if payload.customer_mode == "existing":
@@ -417,6 +449,26 @@ async def convert_lead(
         customer = await customer_service.get_visible_customer(
             session, user, customer.id, for_update=True
         )
+    from app.modules.customer.followers import add_followers
+
+    # 线索上的全部跟进人（负责人 + 共同跟进人 + 转化人）同步成客户跟进人。
+    # 关联已有客户时也要加：否则这条线索的同事转完就看不到客户了。
+    await add_followers(
+        session,
+        customer.id,
+        {*lead_follower_ids, lead.owner_id, user.id},
+        source="lead_convert",
+        created_by=user.id,
+    )
+
+    # 个人客户就是本人：手机号/微信/企微标识直接记在客户档案上，
+    # 不再另外建一条同名联系人（2026-12-05 口径）。
+    if customer.customer_type == "个人":
+        if lead.mobile and not customer.phone:
+            customer.phone = lead.mobile
+        if lead.external_userid and not customer.external_userid:
+            customer.external_userid = lead.external_userid
+
     if payload.reuse_contact_id is not None:
         # 用户明确指定复用哪一条。只接受**已经挂在这个客户下**的 ——
         # 拿别人的联系人 id 过来复用，等于借转化做一次越权的改挂。
@@ -430,7 +482,12 @@ async def convert_lead(
                 ErrorCode.PARAM_ERROR, "要复用的联系人不在这个客户名下", 422
             )
         contact_id = contact.id
-    elif payload.create_contact and (lead.contact_name or lead.mobile):
+    elif (
+        payload.create_contact
+        and customer.customer_type != "个人"
+        and (lead.contact_name or lead.mobile)
+    ):
+        # 个人客户不建联系人：人就是客户本人，联系方式在 customers 那行上。
         contact_name = (lead.contact_name or "").strip()
         if not contact_name:
             contact_name = customer.name[:64] if customer.customer_type == "个人" else "待补姓名"
@@ -472,6 +529,32 @@ async def convert_lead(
             expected_close_date=payload.expected_close_date,
         )
         opportunity_id = opportunity.id
+
+    # 企微来的线索：把这个人绑到公司下的那条联系人上，并把企微镜像行回写成
+    # 「已关联客户」，否则同一个人下次同步又会以「待归一」冒出来。
+    if lead.external_userid:
+        # 企业客户：人绑到公司下的那条联系人；个人客户：没有联系人，
+        # 只把企微镜像挂到客户本身（crm_contact_id 留空），否则同一好友下次同步
+        # 又会以「待处理」冒出来。
+        if contact_id is not None:
+            contact = await session.get(Contact, contact_id)
+            if contact is not None and not contact.external_userid:
+                contact.external_userid = lead.external_userid
+        from app.modules.wecom.model import WeComExternalContact
+
+        mirror = (await session.execute(
+            select(WeComExternalContact).where(
+                WeComExternalContact.external_userid == lead.external_userid
+            )
+        )).scalars().first()
+        if mirror is not None:
+            mirror.crm_customer_id = customer.id
+            mirror.crm_contact_id = contact_id
+            mirror.normalize_status = "bound"
+            mirror.normalized_by = user.id
+            mirror.normalized_at = datetime.now(UTC)
+            if lead.wecom_contact_id is None:
+                lead.wecom_contact_id = mirror.id
 
     lead.status = "converted"
     lead.converted_customer_id = customer.id

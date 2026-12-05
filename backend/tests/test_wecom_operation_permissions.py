@@ -23,7 +23,13 @@ from conftest import SyncSessionAsAsync, make_user
 
 @pytest.mark.anyio
 async def test_wecom_customer_actions_follow_crm_permissions_and_scope(db_session):
-    for model in (AuditLog, WeComExternalContact):
+    """权限判定仍在；但"从企微建客户/关联客户"这条路已停用（410）。
+
+    2026-12-05 口径：企微好友一律先生成线索。所以这里同时验证两件事：
+    没有 CRM 权限时先被 403 挡住；有权限也只得到 410，不会真的写客户。
+    解除关联（unlink）仍然保留 —— 它是给历史绑定收尾用的。
+    """
+    for model in (AuditLog, WeComExternalContact, Contact):
         model.__table__.create(db_session.get_bind(), checkfirst=True)
     db_session.add_all([
         Customer(id=11, name="本人的客户", owner_id=101),
@@ -31,7 +37,6 @@ async def test_wecom_customer_actions_follow_crm_permissions_and_scope(db_sessio
         User(id=102, name="被指派的同事", username="assignee", password_hash="!", status="active"),
         WeComExternalContact(id=21, external_userid="bind-contact", name="要关联的联系人"),
         WeComExternalContact(id=22, external_userid="create-contact", name="待新建的联系人"),
-        WeComExternalContact(id=23, external_userid="assign-contact", name="要指定负责人的联系人"),
     ])
     db_session.flush()
     from tests.conftest import follow_customer
@@ -48,21 +53,36 @@ async def test_wecom_customer_actions_follow_crm_permissions_and_scope(db_sessio
     app.dependency_overrides[get_db] = lambda: session
     base = "/integrations/wecom/unbound-contacts"
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        # 1) 没有 CRM 权限：仍按 403 拒绝（权限判定先于"已停用"）
         assert (await client.get(f"{base}/21/candidates")).status_code == 403
         assert (await client.post(f"{base}/21/bind-customer", json={"customer_id": 11})).status_code == 403
         assert (await client.post(f"{base}/22/create-customer", json={"name": "新客户"})).status_code == 403
+
+        # 2) 有权限也只得到 410：企微不再直接写客户中心
         actor.permissions.add("customer:update")
-        assert (await client.post(f"{base}/21/bind-customer", json={"customer_id": 12})).status_code == 403
-        assert db_session.get(WeComExternalContact, 21).crm_customer_id is None
         bound = await client.post(f"{base}/21/bind-customer", json={"customer_id": 11})
-        assert bound.status_code == 200
-        assert bound.json()["data"]["customer_id"] == 11
-        crm_contact_id = bound.json()["data"]["contact_id"]
+        assert bound.status_code == 410, bound.text
+        assert "线索" in bound.text
+        actor.permissions.add("customer:create")
+        created = await client.post(f"{base}/22/create-customer", json={"name": "新客户"})
+        assert created.status_code == 410, created.text
+        assert db_session.query(Customer).count() == 2
+
+        # 3) 解除关联保留：手工造一条历史绑定，验证权限与范围
+        contact = Contact(customer_id=11, name="历史绑定联系人")
+        db_session.add(contact)
+        db_session.flush()
+        mirror = db_session.get(WeComExternalContact, 21)
+        mirror.crm_customer_id = 11
+        mirror.crm_contact_id = contact.id
+        mirror.normalize_status = "bound"
+        db_session.commit()
+
         linked = "/integrations/wecom/customers/11/linked-contacts"
         outside = "/integrations/wecom/customers/12/linked-contacts"
-        params = {"crm_contact_id": crm_contact_id}
+        params = {"crm_contact_id": contact.id}
         assert (await client.get(linked)).json()["data"] == [
-            {"id": 21, "name": "要关联的联系人", "crm_contact_id": crm_contact_id},
+            {"id": 21, "name": "要关联的联系人", "crm_contact_id": contact.id},
         ]
         assert (await client.get(outside)).status_code == 403
         assert (await client.delete(f"{outside}/21", params=params)).status_code == 403
@@ -73,7 +93,7 @@ async def test_wecom_customer_actions_follow_crm_permissions_and_scope(db_sessio
         assert (await client.delete(f"{linked}/21", params=params)).status_code == 403
         actor.permissions.add("wecom:manage")
         assert (await client.delete(
-            f"{linked}/21", params={"crm_contact_id": crm_contact_id + 1},
+            f"{linked}/21", params={"crm_contact_id": contact.id + 1},
         )).status_code == 409
         assert db_session.get(WeComExternalContact, 21).crm_customer_id == 11
         assert (await client.delete(f"{linked}/21", params=params)).status_code == 200
@@ -81,43 +101,11 @@ async def test_wecom_customer_actions_follow_crm_permissions_and_scope(db_sessio
         assert external.normalize_status == "pending"
         assert external.crm_customer_id is None and external.crm_contact_id is None
         assert external.normalized_at is None and external.normalized_by is None
-        contact = db_session.get(Contact, crm_contact_id)
-        assert contact.customer_id == 11 and contact.deleted_at is None
+        assert db_session.get(Contact, contact.id).customer_id == 11
         audit = db_session.query(AuditLog).filter_by(action="wecom_unlink_customer", business_id=21).one()
-        assert audit.before_data["crm_contact_id"] == crm_contact_id
+        assert audit.before_data["crm_contact_id"] == contact.id
         assert audit.after_data["normalize_status"] == "pending"
         assert (await client.get(linked)).json()["data"] == []
-        actor.data_scope = "all"
-        assert (await client.post(f"{base}/21/bind-customer", json={"customer_id": 12})).status_code == 200
-        assert (await client.delete(f"{linked}/21", params=params)).status_code == 409
-        assert (await client.delete(f"{outside}/21", params=params)).status_code == 409
-        assert db_session.get(WeComExternalContact, 21).crm_customer_id == 12
-        assert db_session.get(Contact, crm_contact_id).customer_id == 11
-        actor.data_scope = "self"
-        actor.permissions.add("customer:create")
-        # 指定别人当负责人属于分配动作：没有 customer:assign 时拒绝
-        assert (await client.post(f"{base}/23/create-customer",
-                                  json={"name": "指派客户", "owner_id": 102})).status_code == 403
-        created = await client.post(f"{base}/22/create-customer", json={"name": "新客户"})
-        assert created.status_code == 200
-        created_customer = db_session.get(Customer, created.json()["data"]["customer_id"])
-        assert created_customer.owner_id is None
-        actor.permissions.add("customer:assign")
-        assigned = await client.post(f"{base}/23/create-customer",
-                                     json={"name": "指派客户", "owner_id": 102})
-        assert assigned.status_code == 200
-        from app.modules.customer.model import CustomerFollower
-        from sqlalchemy import select
-
-        assigned_customer = db_session.get(Customer, assigned.json()["data"]["customer_id"])
-        assert assigned_customer.owner_id is None
-        follower_ids = db_session.scalars(
-            select(CustomerFollower.user_id).where(
-                CustomerFollower.customer_id == assigned_customer.id,
-                CustomerFollower.deleted_at.is_(None),
-            )
-        ).all()
-        assert set(follower_ids) == {actor.id, 102}
 
 
 @pytest.mark.anyio

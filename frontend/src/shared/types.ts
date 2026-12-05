@@ -64,6 +64,7 @@ export interface Product {
 }
 
 export interface Sku {
+  jst_bundle_code?: string | null
   jst_id?: string | null
   source_image_url?: string | null
   outer_carton_code?: string | null
@@ -114,6 +115,10 @@ export interface Customer {
   address?: string | null
   domain?: string | null
   tax_no?: string | null
+  /** 个人客户本人的联系方式；企业客户为 null，联系方式看联系人 */
+  phone?: string | null
+  wechat?: string | null
+  email?: string | null
   source?: string | null
   level?: string | null
   status: string
