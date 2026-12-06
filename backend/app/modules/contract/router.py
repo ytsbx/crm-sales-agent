@@ -775,6 +775,37 @@ async def contract_oa_form(doc_id: int,
 # 缺字段时不返回半成品：把缺的中文名一次性列给前端（`missing`），
 # 业务员照着补，比收到一份印着 {{甲方名称}} 的合同再回头改强。
 
+async def _apply_draft(payload: ContractDocxDraft, session: AsyncSession) -> ContractDocxDraft:
+    """打开草稿再出合同时，用草稿里存的值补上请求体没带的项。
+
+    请求体优先：业务员这次改过的值不能被旧草稿盖回去。
+    只补标量（编号/日期/报价版本）和 fields；
+    明细不在这里补——它要么按 `quote_version_id` 从报价快照带，
+    要么由前端把改过的行整单传上来，避免这里再转一次类型。
+    """
+    if not payload.draft_id:
+        return payload
+
+    from app.modules.contract.model import ContractDraft
+
+    draft = await session.get(ContractDraft, payload.draft_id)
+    if draft is None or draft.deleted_at is not None:
+        raise AppError(ErrorCode.NOT_FOUND, "草稿不存在或已删除", 404)
+    if draft.customer_id != payload.customer_id:
+        raise AppError(ErrorCode.PARAM_ERROR, "草稿和客户对不上，请重新打开草稿", 422)
+
+    patch: dict = {}
+    if not payload.fields:
+        patch["fields"] = draft.fields or {}
+    if payload.quote_version_id is None:
+        patch["quote_version_id"] = draft.quote_version_id
+    if not payload.doc_no:
+        patch["doc_no"] = draft.doc_no
+    if payload.sign_date is None:
+        patch["sign_date"] = draft.sign_date
+    return payload.model_copy(update=patch) if patch else payload
+
+
 async def _prepare_docx(
     payload: ContractDocxDraft,
     user: CurrentUser,
@@ -852,6 +883,7 @@ async def preview_contract_docx(
 
     前端拿这个渲染"核对清单"，业务员确认后再调 `/contracts/docx` 出文件。
     """
+    payload = await _apply_draft(payload, session)
     context, items, missing, sources = await _prepare_docx(payload, user, session)
     return ok(
         {
@@ -875,7 +907,9 @@ async def export_contract_docx(
     from fastapi.responses import Response
 
     from app.modules.contract.docx_render import render_contract
+    from app.modules.contract.model import ContractDraft
 
+    payload = await _apply_draft(payload, session)
     context, items, missing, _sources = await _prepare_docx(payload, user, session)
     if missing:
         raise AppError(
@@ -893,6 +927,16 @@ async def export_contract_docx(
         )
 
     filename = f"{(payload.doc_no or context['合同编号'])}-{context['甲方名称']}.docx"
+
+    # 出过文件就在草稿上打个时间戳：列表页据此区分"存了没导"和"导过了"。
+    # 先出文件再写库——写库失败不该让业务员拿不到已经算好的 Word。
+    if payload.draft_id:
+        draft = await session.get(ContractDraft, payload.draft_id)
+        if draft is not None and draft.deleted_at is None:
+            draft.last_exported_at = datetime.now(UTC)
+            draft.updated_at = datetime.now(UTC)
+            await session.commit()
+
     return Response(
         content=blob,
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -902,3 +946,190 @@ async def export_contract_docx(
             "X-Contract-Hints": str(hints),
         },
     )
+
+
+# ===== 合同草稿（2026-12-06） =====
+#
+# 口径：业务员先在系统里把合同要填的东西填完、存下来，再从草稿出 Word。
+# 草稿**不占合同号、不进台账、不进审批**——它只是"填到一半的工作台"。
+# 删除是软删（deleted_at），因为草稿可能是别人正在用的那一份，硬删后排查不了。
+
+def _draft_brief(draft) -> dict:
+    """列表/详情共用的返回形状。日期一律转字符串，前端不用再做时区换算。"""
+    return {
+        "id": draft.id,
+        "customer_id": draft.customer_id,
+        "subject_id": draft.subject_id,
+        "quote_version_id": draft.quote_version_id,
+        "doc_no": draft.doc_no,
+        "sign_date": draft.sign_date.isoformat() if draft.sign_date else None,
+        "fields": draft.fields or {},
+        "items": draft.items or [],
+        "last_exported_at": (
+            draft.last_exported_at.isoformat() if draft.last_exported_at else None
+        ),
+        "updated_at": draft.updated_at.isoformat() if draft.updated_at else None,
+    }
+
+
+async def _ensure_customer_readable(session, user, customer_id: int):
+    """草稿读写都先过客户数据范围，避免业务员看到别人客户的合同底稿。"""
+    from app.modules.customer.model import Customer
+
+    customer = await session.get(Customer, customer_id)
+    if customer is None or customer.deleted_at is not None:
+        raise AppError(ErrorCode.NOT_FOUND, "客户不存在", 404)
+    await ensure_in_scope(session, user, owner_id=customer.owner_id, label="客户")
+    return customer
+
+
+@router.get("/contracts/docx/drafts")
+async def list_contract_drafts(
+    customer_id: int | None = Query(None),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=200),
+    user: CurrentUser = Depends(require_permission("order:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    from sqlalchemy import func as _func
+
+    from app.modules.contract.model import ContractDraft
+    from app.modules.customer.model import Customer
+
+    owner_ids = await scoped_owner_ids(session, user)
+    stmt = (
+        select(ContractDraft, Customer.name)
+        .join(Customer, Customer.id == ContractDraft.customer_id)
+        .where(ContractDraft.deleted_at.is_(None), Customer.deleted_at.is_(None))
+    )
+    if owner_ids is not None:
+        stmt = stmt.where(Customer.owner_id.in_(owner_ids))
+    if customer_id:
+        stmt = stmt.where(ContractDraft.customer_id == customer_id)
+
+    # 计数用子查询：直接 count() 会保留 join 的列，和分页口径不一致。
+    total = (
+        await session.execute(select(_func.count()).select_from(stmt.subquery()))
+    ).scalar_one()
+    rows = (
+        await session.execute(
+            stmt.order_by(ContractDraft.updated_at.desc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
+    ).all()
+    return ok(
+        page_data(
+            [{**_draft_brief(d), "customer_name": name} for d, name in rows],
+            total,
+            page,
+            page_size,
+        )
+    )
+
+
+@router.get("/contracts/docx/drafts/{draft_id}")
+async def get_contract_draft(
+    draft_id: int,
+    user: CurrentUser = Depends(require_permission("order:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    from app.modules.contract.model import ContractDraft
+
+    draft = await session.get(ContractDraft, draft_id)
+    if draft is None or draft.deleted_at is not None:
+        raise AppError(ErrorCode.NOT_FOUND, "草稿不存在或已删除", 404)
+    await _ensure_customer_readable(session, user, draft.customer_id)
+    return ok(_draft_brief(draft))
+
+
+@router.post("/contracts/docx/drafts")
+async def create_contract_draft(
+    payload: ContractDocxDraft,
+    user: CurrentUser = Depends(require_permission("order:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    """新建草稿：允许填一半就存，所以不跑必填校验（校验在导出那一步）。"""
+    from app.modules.company.model import CompanySubject
+    from app.modules.contract.model import ContractDraft
+
+    await _ensure_customer_readable(session, user, payload.customer_id)
+    subject = await session.get(CompanySubject, payload.subject_id)
+    if subject is None:
+        raise AppError(ErrorCode.NOT_FOUND, "签约主体不存在", 404)
+
+    now = datetime.now(UTC)
+    draft = ContractDraft(
+        customer_id=payload.customer_id,
+        subject_id=payload.subject_id,
+        quote_version_id=payload.quote_version_id,
+        doc_no=(payload.doc_no or "").strip() or None,
+        sign_date=payload.sign_date,
+        fields={k: str(v) for k, v in (payload.fields or {}).items()},
+        items=[item.model_dump() for item in (payload.items or [])],
+        created_by=user.id,
+        created_at=now,
+        updated_at=now,
+    )
+    session.add(draft)
+    await session.commit()
+    await session.refresh(draft)
+    return ok(_draft_brief(draft))
+
+
+@router.put("/contracts/docx/drafts/{draft_id}")
+async def update_contract_draft(
+    draft_id: int,
+    payload: ContractDocxDraft,
+    user: CurrentUser = Depends(require_permission("order:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    """整份覆盖保存（不是 PATCH）。
+
+    前端是"整张表单点保存"，逐字段合并反而会出现"页面上删掉的字还在库里"。
+    """
+    from app.modules.company.model import CompanySubject
+    from app.modules.contract.model import ContractDraft
+
+    draft = await session.get(ContractDraft, draft_id)
+    if draft is None or draft.deleted_at is not None:
+        raise AppError(ErrorCode.NOT_FOUND, "草稿不存在或已删除", 404)
+    await _ensure_customer_readable(session, user, draft.customer_id)
+
+    # 草稿换了客户也要能存，但新客户同样要过数据范围。
+    if payload.customer_id != draft.customer_id:
+        await _ensure_customer_readable(session, user, payload.customer_id)
+    subject = await session.get(CompanySubject, payload.subject_id)
+    if subject is None:
+        raise AppError(ErrorCode.NOT_FOUND, "签约主体不存在", 404)
+
+    draft.customer_id = payload.customer_id
+    draft.subject_id = payload.subject_id
+    draft.quote_version_id = payload.quote_version_id
+    draft.doc_no = (payload.doc_no or "").strip() or None
+    draft.sign_date = payload.sign_date
+    draft.fields = {k: str(v) for k, v in (payload.fields or {}).items()}
+    draft.items = [item.model_dump() for item in (payload.items or [])]
+    draft.updated_at = datetime.now(UTC)
+    await session.commit()
+    await session.refresh(draft)
+    return ok(_draft_brief(draft))
+
+
+@router.delete("/contracts/docx/drafts/{draft_id}")
+async def delete_contract_draft(
+    draft_id: int,
+    user: CurrentUser = Depends(require_permission("order:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    from app.modules.contract.model import ContractDraft
+
+    draft = await session.get(ContractDraft, draft_id)
+    if draft is None or draft.deleted_at is not None:
+        raise AppError(ErrorCode.NOT_FOUND, "草稿不存在或已删除", 404)
+    await _ensure_customer_readable(session, user, draft.customer_id)
+
+    draft.deleted_at = datetime.now(UTC)
+    draft.updated_at = datetime.now(UTC)
+    await session.commit()
+    return ok({"id": draft_id, "deleted": True})

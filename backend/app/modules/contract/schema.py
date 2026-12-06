@@ -133,6 +133,8 @@ class ContractDocxDraft(BaseModel):
 
     model_config = {"extra": "ignore"}
 
+    #: 从已存草稿出合同：给了它就是"打开上次那份接着弄"，请求体里没给的项沿用草稿值。
+    draft_id: int | None = Field(default=None, gt=0)
     customer_id: int = Field(gt=0)
     subject_id: int = Field(gt=0)
     doc_no: str | None = Field(default=None, max_length=32)
