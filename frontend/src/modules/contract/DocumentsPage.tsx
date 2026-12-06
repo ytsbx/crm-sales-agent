@@ -1,7 +1,7 @@
 import { showDownloadResult } from '../../shared/download-feedback'
 import { formatBeijingDate, formatBeijingTime } from '../../shared/beijing-time'
 import { useEffect, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ApprovalHistory, ContractBasis } from './CustomerApproval'
 import ContractOaForm, { ContractOaFields, missingContractOaField } from './ContractOaForm'
 import { approvalProgress, formatApprovalEventTime } from '../knowledge/approval-progress'
@@ -97,6 +97,8 @@ const DETAIL_LABEL = { fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 2
 const DETAIL_VALUE = { fontSize: 13 }
 
 export default function DocumentsPage() {
+  // 生成合同是"从零填一份"，和台账的"上传已签原件"是两件事，单独一页。
+  const navigate = useNavigate()
   /* 1024 宽内容区约 700px，合同台账九列合计 1123px，整张表被裁在卡片外、
      底部常驻横向滚动条。窄屏切紧凑档：类型并进合同编号第二行，
      客户并进标题第二行，到期日 / 签署时间不在列表里占位，操作列收 3 个链接。 */
@@ -704,9 +706,14 @@ export default function DocumentsPage() {
                     合同资料库
                   </Button>
                   {canManage && (
-                    <Button type="primary" theme="outline" onClick={() => openUploadModal()}>
-                      新建合同
-                    </Button>
+                    <>
+                      <Button theme="solid" onClick={() => navigate('/documents/generate')}>
+                        生成合同
+                      </Button>
+                      <Button type="primary" theme="outline" onClick={() => openUploadModal()}>
+                        新建合同
+                      </Button>
+                    </>
                   )}
                 </>
               )}

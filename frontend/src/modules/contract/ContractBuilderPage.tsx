@@ -1,0 +1,720 @@
+/**
+ * 生成合同（2026-12-06）。
+ *
+ * 流程：选客户 → 选我方主体 → 带报价明细 → 填必填项 → 保存草稿 → 核对 → 导出 Word。
+ *
+ * 三条不能破的口径：
+ * 1) **客户开票信息不自动带**：87 家客户税号全空，带个空值进来等于告诉业务员
+ *    "已经填好了"，比让他从头打更危险。信用代码 / 法人 / 地址一律手填。
+ * 2) **能带的一定标来源**：我方主体五项、客户名称、金额是系统给的；
+ *    导出前那张核对表要让业务员一眼看出"哪些是我该负责的"。
+ * 3) **缺一项就不出文件**：后端会一次性列出缺哪几项，前端只负责把话原样说出来，
+ *    不自己再判一遍（两处判断早晚会不一致）。
+ */
+
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
+import {
+  Button,
+  DatePicker,
+  Input,
+  Select,
+  Table,
+  TextArea,
+  Toast,
+} from '@douyinfe/semi-ui'
+import PageHeader from '../../shared/components/PageHeader'
+import SectionCard from '../../shared/components/SectionCard'
+import HelpTip from '../../shared/components/HelpTip'
+import StatusDot from '../../shared/components/StatusDot'
+import type { TagTone } from '../../shared/types'
+import { ApiError } from '../../shared/api/client'
+import { listCustomers } from '../../shared/api/customer'
+import { getQuoteVersion, listQuoteVersions, listQuotes } from '../../shared/api/quote'
+import { listCompanySubjectBrief } from '../../shared/api/company'
+import {
+  createContractDraft,
+  exportContractDocx,
+  listContractDrafts,
+  previewContractDocx,
+  updateContractDraft,
+  type ContractDocxItem,
+  type ContractDraft,
+  type ContractDocxDraftPayload,
+  type ContractDocxPreview,
+} from '../../shared/api/contract'
+
+/** 编辑中的明细行：单价/数量用字符串存，否则输入 "12." 这种中间态会被 number 吃掉。 */
+type ItemDraft = {
+  产品名称: string
+  产品编码: string
+  规格型号: string
+  单价: string
+  数量: string
+  产品备注: string
+}
+
+const EMPTY_ITEM: ItemDraft = {
+  产品名称: '',
+  产品编码: '',
+  规格型号: '',
+  单价: '',
+  数量: '',
+  产品备注: '',
+}
+
+/** 六个高风险必填项。键名就是模板上的中文名，后端按同一套键找。 */
+const RISK_FIELDS: Array<{ key: string; label: string; placeholder: string; hint?: string }> = [
+  { key: '税点', label: '税点（%）', placeholder: '如 8', hint: '不开票填 0；专票按实际税率' },
+  { key: '生产天数', label: '生产天数', placeholder: '如 40', hint: '模板默认 40 日，旺季或复杂工艺要改' },
+  { key: '溢短装比例', label: '溢短装比例', placeholder: '如 5%', hint: '建议 3%–5%' },
+  { key: '包装要求', label: '包装要求', placeholder: '内包装气泡袋，外包装三层瓦楞纸箱' },
+  { key: '模具及打样费', label: '模具及打样费（元）', placeholder: '无则填 0' },
+  { key: '仓储立方数', label: '仓储立方数', placeholder: '如 12' },
+]
+
+/** 甲方开票信息：一律手填，见文件头第 1 条。 */
+const CUSTOMER_FIELDS: Array<{ key: string; label: string; placeholder: string }> = [
+  { key: '甲方信用代码', label: '客户统一社会信用代码', placeholder: '18 位，按开票资料填' },
+  { key: '甲方法定代表人', label: '客户法定代表人', placeholder: '姓名' },
+  { key: '甲方联系地址', label: '客户联系地址', placeholder: '合同送达地址' },
+]
+
+function money(value: number): string {
+  return value.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+}
+
+function toNumber(text: string): number {
+  const value = Number(text)
+  return Number.isFinite(value) ? value : 0
+}
+
+function fmtDate(value: Date | Date[] | string | undefined): string {
+  if (!value || Array.isArray(value) || typeof value === 'string') {
+    return typeof value === 'string' ? value : ''
+  }
+  const y = value.getFullYear()
+  const m = String(value.getMonth() + 1).padStart(2, '0')
+  const d = String(value.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
+
+export default function ContractBuilderPage() {
+  const navigate = useNavigate()
+
+  const [customerId, setCustomerId] = useState<number | null>(null)
+  const [customerKeyword, setCustomerKeyword] = useState('')
+  const [subjectId, setSubjectId] = useState<number | null>(null)
+  const [quoteId, setQuoteId] = useState<number | null>(null)
+  const [versionId, setVersionId] = useState<number | null>(null)
+  const [docNo, setDocNo] = useState('')
+  const [signDate, setSignDate] = useState(fmtDate(new Date()))
+  const [fields, setFields] = useState<Record<string, string>>({})
+  const [items, setItems] = useState<ItemDraft[]>([])
+  const [draftId, setDraftId] = useState<number | null>(null)
+  const [preview, setPreview] = useState<ContractDocxPreview | null>(null)
+  const [busy, setBusy] = useState<'save' | 'preview' | 'export' | null>(null)
+
+  // —— 客户：远程搜索。一次拉全量不现实，按关键字查更稳 ——
+  const customersQuery = useQuery({
+    queryKey: ['contract-builder-customers', customerKeyword],
+    queryFn: () => listCustomers({ keyword: customerKeyword.trim() || undefined, page: 1, page_size: 20 }),
+    staleTime: 30_000,
+  })
+
+  const subjectsQuery = useQuery({
+    queryKey: ['contract-builder-subjects'],
+    queryFn: () => listCompanySubjectBrief(),
+  })
+
+  // 默认主体：打开页面就选上，省一次点击（没有默认就不选，让业务员自己挑）
+  useEffect(() => {
+    if (subjectId || !subjectsQuery.data?.length) return
+    const preferred = subjectsQuery.data.find((row) => row.is_default) ?? null
+    if (preferred) setSubjectId(preferred.id)
+  }, [subjectId, subjectsQuery.data])
+
+  const quotesQuery = useQuery({
+    queryKey: ['contract-builder-quotes', customerId],
+    queryFn: () =>
+      listQuotes({ customer_id: customerId ?? undefined, page: 1, page_size: 50, scope: 'active' }),
+    enabled: Boolean(customerId),
+  })
+
+  const versionsQuery = useQuery({
+    queryKey: ['contract-builder-versions', quoteId],
+    queryFn: () => listQuoteVersions(quoteId as number),
+    enabled: Boolean(quoteId),
+  })
+
+  // 选了版本就把它那一版的明细整份带过来（快照，不是"现在的最新价"）
+  const versionQuery = useQuery({
+    queryKey: ['contract-builder-version-detail', versionId],
+    queryFn: () => getQuoteVersion(versionId as number),
+    enabled: Boolean(versionId),
+  })
+
+  // 报价版本明细到达后灌进可编辑表格。
+  // 这里确实要在 effect 里 setState：数据是异步回来的，而 items 之后还要被业务员改，
+  // 不能改成 useMemo 派生（那样一改就被覆盖）。
+  useEffect(() => {
+    const detail = versionQuery.data as unknown as
+      | { items?: Array<Record<string, unknown>> }
+      | undefined
+    if (!detail?.items) return
+    setItems(
+      detail.items.map((row) => ({
+        产品名称: String(row.sku_name ?? '定制件'),
+        产品编码: String(row.sku_code ?? ''),
+        规格型号: String(row.specification ?? ''),
+        单价: row.quoted_price_exact
+          ? String(row.quoted_price_exact)
+          : String(row.quoted_price ?? ''),
+        数量: row.quantity_exact ? String(row.quantity_exact) : String(row.quantity ?? ''),
+        产品备注: '',
+      })),
+    )
+  }, [versionQuery.data])
+
+  const draftsQuery = useQuery({
+    queryKey: ['contract-builder-drafts', customerId],
+    queryFn: () => listContractDrafts({ customer_id: customerId ?? undefined, page: 1, page_size: 20 }),
+  })
+
+  const totals = useMemo(() => {
+    const subtotal = items.reduce((sum, row) => sum + toNumber(row.单价) * toNumber(row.数量), 0)
+    const rate = toNumber(fields['税点'] ?? '')
+    const tax = (subtotal * rate) / 100
+    return { subtotal, tax, total: subtotal + tax, qty: items.reduce((sum, row) => sum + toNumber(row.数量), 0) }
+  }, [items, fields])
+
+  const payload = (): ContractDocxDraftPayload | null => {
+    if (!customerId) {
+      Toast.warning('先选客户：合同抬头是哪一家得先定')
+      return null
+    }
+    if (!subjectId) {
+      Toast.warning('先选我方签约主体：这次用哪家公司签')
+      return null
+    }
+    const itemRows: ContractDocxItem[] = items
+      .filter((row) => row.产品名称.trim())
+      .map((row) => ({
+        产品名称: row.产品名称.trim(),
+        产品编码: row.产品编码.trim() || null,
+        规格型号: row.规格型号.trim() || null,
+        不含税单价: toNumber(row.单价),
+        数量: toNumber(row.数量),
+        产品备注: row.产品备注.trim() || null,
+      }))
+    return {
+      draft_id: draftId,
+      customer_id: customerId,
+      subject_id: subjectId,
+      doc_no: docNo.trim() || null,
+      sign_date: signDate || null,
+      quote_version_id: versionId,
+      // 明细只要被改过就得整份传：后端分不清"没传"和"传了空"
+      items: itemRows.length ? itemRows : null,
+      fields,
+    }
+  }
+
+  const saveDraft = async () => {
+    const body = payload()
+    if (!body) return
+    setBusy('save')
+    try {
+      const saved = draftId
+        ? await updateContractDraft(draftId, body)
+        : await createContractDraft(body)
+      setDraftId(saved.id)
+      Toast.success('草稿已保存，下次打开可以接着填')
+      draftsQuery.refetch()
+    } catch (error) {
+      Toast.error(error instanceof ApiError ? error.message : '保存草稿失败')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const runPreview = async () => {
+    const body = payload()
+    if (!body) return
+    setBusy('preview')
+    try {
+      const result = await previewContractDocx(body)
+      setPreview(result)
+      if (result.missing.length) {
+        Toast.warning(`还缺 ${result.missing.length} 项：${result.missing.join('、')}`)
+      }
+    } catch (error) {
+      Toast.error(error instanceof ApiError ? error.message : '核对失败')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const exportWord = async () => {
+    const body = payload()
+    if (!body) return
+    setBusy('export')
+    try {
+      const customerName =
+        customersQuery.data?.items.find((row) => row.id === customerId)?.name ?? '客户'
+      await exportContractDocx(body, `${docNo.trim() || '待编号'}-${customerName}.docx`)
+      Toast.success('合同已生成，图片列记得在 Word 里自己贴')
+      draftsQuery.refetch()
+    } catch (error) {
+      Toast.error(error instanceof ApiError ? error.message : '导出失败')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const loadDraft = (draft: ContractDraft) => {
+    setDraftId(draft.id)
+    setCustomerId(draft.customer_id)
+    setSubjectId(draft.subject_id)
+    setDocNo(draft.doc_no ?? '')
+    setSignDate(draft.sign_date ?? '')
+    setFields(draft.fields ?? {})
+    setVersionId(draft.quote_version_id)
+    setItems(
+      (draft.items ?? []).map((row) => ({
+        产品名称: row.产品名称 ?? '',
+        产品编码: row.产品编码 ?? '',
+        规格型号: row.规格型号 ?? '',
+        单价: String(row.不含税单价 ?? ''),
+        数量: String(row.数量 ?? ''),
+        产品备注: row.产品备注 ?? '',
+      })),
+    )
+    setPreview(null)
+    Toast.success('已打开草稿')
+  }
+
+  const patchItem = (index: number, patch: Partial<ItemDraft>) => {
+    setItems((rows) => rows.map((row, i) => (i === index ? { ...row, ...patch } : row)))
+  }
+
+  const setField = (key: string, value: string) => {
+    setFields((prev) => ({ ...prev, [key]: value }))
+  }
+
+  return (
+    <div>
+      <PageHeader
+        title="生成合同"
+        subtitle="先填完保存，核对无误再导出 Word；蓝色是系统带入，灰色是必须自己填。"
+        extra={
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <Button onClick={() => navigate('/documents')}>返回合同管理</Button>
+            <Button loading={busy === 'save'} onClick={saveDraft}>
+              {draftId ? '保存草稿' : '存为草稿'}
+            </Button>
+            <Button loading={busy === 'preview'} onClick={runPreview}>
+              核对
+            </Button>
+            <Button theme="solid" loading={busy === 'export'} onClick={exportWord}>
+              导出 Word
+            </Button>
+          </div>
+        }
+      />
+
+      {/* 草稿入口：只有真的存过才显示，避免新单子上来一堆空控件 */}
+      {(draftsQuery.data?.items.length ?? 0) > 0 && (
+        <div className="card-block" style={{ marginBottom: 12, padding: '10px 16px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+            <span style={{ fontSize: 13, color: 'var(--crm-text-2)' }}>已有草稿</span>
+            <Select
+              placeholder="选一份接着填"
+              style={{ width: 320 }}
+              optionList={(draftsQuery.data?.items ?? []).map((row) => ({
+                value: row.id,
+                label: `${row.doc_no ?? '待编号'} · ${row.customer_name ?? ''}${
+                  row.last_exported_at ? ' · 已导出' : ''
+                }`,
+              }))}
+              onChange={(value) => {
+                const draft = draftsQuery.data?.items.find((row) => row.id === Number(value))
+                if (draft) loadDraft(draft)
+              }}
+            />
+            {draftId && (
+              <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
+                当前编辑的草稿 #{draftId}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <SectionCard title="① 合同抬头" accent="var(--crm-info)">
+          <div style={GRID_2}>
+            <Field label="客户" required>
+              <Select
+                filter
+                remote
+                showClear
+                placeholder="搜客户名称"
+                style={{ width: '100%' }}
+                loading={customersQuery.isLoading}
+                value={customerId ?? undefined}
+                optionList={(customersQuery.data?.items ?? []).map((row) => ({
+                  value: row.id,
+                  label: row.name,
+                }))}
+                onSearch={(text) => setCustomerKeyword(text)}
+                onChange={(value) => {
+                  // 换客户必须把下游清掉：否则会出现"客户是 A、报价是 B 的"串台。
+                  // 放在事件里而不是 effect 里，是为了不触发一轮多余渲染。
+                  setCustomerId(value ? Number(value) : null)
+                  setQuoteId(null)
+                  setVersionId(null)
+                  setItems([])
+                  setPreview(null)
+                }}
+              />
+            </Field>
+            <Field label="我方签约主体" required>
+              <Select
+                filter
+                placeholder={
+                  subjectsQuery.data?.length ? '选这次用哪家公司签' : '还没有主体，先去设置里加'
+                }
+                style={{ width: '100%' }}
+                loading={subjectsQuery.isLoading}
+                value={subjectId ?? undefined}
+                optionList={(subjectsQuery.data ?? []).map((row) => ({
+                  value: row.id,
+                  label: row.short_name ? `${row.short_name}（${row.name}）` : row.name,
+                }))}
+                onChange={(value) => setSubjectId(Number(value))}
+              />
+            </Field>
+            <Field label="合同编号">
+              <Input
+                value={docNo}
+                placeholder="留空导出时会写「待编号」"
+                onChange={setDocNo}
+              />
+            </Field>
+            <Field label="签订日期">
+              <DatePicker
+                type="date"
+                style={{ width: '100%' }}
+                value={signDate}
+                onChange={(value) => setSignDate(fmtDate(value as Date | Date[]))}
+              />
+            </Field>
+          </div>
+        </SectionCard>
+
+        <SectionCard
+          title="② 客户开票信息"
+          accent="var(--crm-warning)"
+          extra={
+            <HelpTip
+              forLabel="客户开票信息"
+              text="这几格系统不带：客户档案里 87 家税号一家没填。带个空值进来，业务员会以为已经填好了。"
+            />
+          }
+        >
+          <div style={GRID_2}>
+            {CUSTOMER_FIELDS.map((row) => (
+              <Field key={row.key} label={row.label} required>
+                <Input
+                  value={fields[row.key] ?? ''}
+                  placeholder={row.placeholder}
+                  onChange={(value) => setField(row.key, value)}
+                />
+              </Field>
+            ))}
+          </div>
+        </SectionCard>
+
+        <SectionCard
+          title="③ 产品明细"
+          accent="var(--crm-teal)"
+          extra={
+            <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
+              带出来的是报价那一版的快照，单价数量可以改
+            </span>
+          }
+        >
+          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
+            <Select
+              placeholder={customerId ? '选报价单' : '先选客户'}
+              disabled={!customerId}
+              style={{ width: 260 }}
+              loading={quotesQuery.isLoading}
+              value={quoteId ?? undefined}
+              optionList={(quotesQuery.data?.items ?? []).map((row) => ({
+                value: row.id,
+                label: row.quote_no ?? `报价 #${row.id}`,
+              }))}
+              onChange={(value) => {
+                setQuoteId(Number(value))
+                setVersionId(null)
+                setPreview(null)
+              }}
+            />
+            <Select
+              placeholder={quoteId ? '选版本' : '先选报价单'}
+              disabled={!quoteId}
+              style={{ width: 180 }}
+              loading={versionsQuery.isLoading}
+              value={versionId ?? undefined}
+              optionList={(versionsQuery.data ?? []).map((row) => ({
+                value: row.id,
+                label: `V${row.version_no}`,
+              }))}
+              onChange={(value) => setVersionId(Number(value))}
+            />
+            <span style={{ flex: 1 }} />
+            <Button onClick={() => setItems((rows) => [...rows, { ...EMPTY_ITEM }])}>
+              加一行
+            </Button>
+          </div>
+
+          <div style={ITEM_HEAD}>
+            <span>产品名称</span>
+            <span>产品编码</span>
+            <span>规格型号</span>
+            <span>单价（不含税）</span>
+            <span>数量</span>
+            <span style={{ textAlign: 'right' }}>金额</span>
+            <span>备注</span>
+            <span />
+          </div>
+          {items.length === 0 && (
+            <div style={{ padding: '18px 0', fontSize: 13, color: 'var(--crm-text-3)' }}>
+              还没有明细。选一张报价单的版本自动带出来，或者点「加一行」手工写。
+            </div>
+          )}
+          {items.map((row, index) => (
+            <div style={ITEM_ROW} key={index}>
+              <Input
+                size="small"
+                value={row.产品名称}
+                onChange={(value) => patchItem(index, { 产品名称: value })}
+              />
+              <Input
+                size="small"
+                value={row.产品编码}
+                onChange={(value) => patchItem(index, { 产品编码: value })}
+              />
+              <Input
+                size="small"
+                value={row.规格型号}
+                onChange={(value) => patchItem(index, { 规格型号: value })}
+              />
+              <Input
+                size="small"
+                value={row.单价}
+                onChange={(value) => patchItem(index, { 单价: value })}
+              />
+              <Input
+                size="small"
+                value={row.数量}
+                onChange={(value) => patchItem(index, { 数量: value })}
+              />
+              <span style={{ fontSize: 13, textAlign: 'right' }}>
+                {money(toNumber(row.单价) * toNumber(row.数量))}
+              </span>
+              <Input
+                size="small"
+                value={row.产品备注}
+                onChange={(value) => patchItem(index, { 产品备注: value })}
+              />
+              <Button
+                theme="borderless"
+                size="small"
+                type="danger"
+                onClick={() => setItems((rows) => rows.filter((_, i) => i !== index))}
+              >
+                删
+              </Button>
+            </div>
+          ))}
+
+          <div style={TOTAL_ROW}>
+            <span>
+              合计数量 <strong>{totals.qty}</strong>
+            </span>
+            <span>
+              不含税 <strong>{money(totals.subtotal)}</strong>
+            </span>
+            <span>
+              税费 <strong>{money(totals.tax)}</strong>
+            </span>
+            <span>
+              含税总价 <strong>{money(totals.total)}</strong>
+            </span>
+          </div>
+        </SectionCard>
+
+        <SectionCard
+          title="④ 高风险必填项"
+          accent="var(--crm-danger, #d4380d)"
+          extra={
+            <HelpTip
+              forLabel="高风险必填项"
+              text="这六项填错直接影响钱和交期。其余红字（公差、定金比例等）导出后在 Word 里改。"
+            />
+          }
+        >
+          <div style={GRID_2}>
+            {RISK_FIELDS.map((row) => (
+              <Field key={row.key} label={row.label} required hint={row.hint}>
+                {row.key === '包装要求' ? (
+                  <TextArea
+                    value={fields[row.key] ?? ''}
+                    placeholder={row.placeholder}
+                    autosize={{ minRows: 1, maxRows: 3 }}
+                    onChange={(value) => setField(row.key, value)}
+                  />
+                ) : (
+                  <Input
+                    value={fields[row.key] ?? ''}
+                    placeholder={row.placeholder}
+                    onChange={(value) => setField(row.key, value)}
+                  />
+                )}
+              </Field>
+            ))}
+          </div>
+        </SectionCard>
+
+        {preview && (
+          <SectionCard
+            title="⑤ 导出前核对"
+            accent="var(--crm-purple)"
+            extra={
+              preview.missing.length ? (
+                <StatusDot tone={'red' as TagTone} label={`还缺 ${preview.missing.length} 项`} />
+              ) : (
+                <StatusDot tone={'green' as TagTone} label="必填已齐" />
+              )
+            }
+          >
+            <Table
+              rowKey="key"
+              size="small"
+              pagination={false}
+              dataSource={Object.entries(preview.values)
+                .filter(([key]) => !key.startsWith('【'))
+                .map(([key, value]) => ({
+                  key,
+                  name: key,
+                  value,
+                  source: preview.sources[key] ?? '计算',
+                }))}
+              columns={[
+                { title: '项目', dataIndex: 'name', width: 180 },
+                {
+                  title: '来源',
+                  dataIndex: 'source',
+                  width: 120,
+                  render: (source: string) => <SourceTag source={source} />,
+                },
+                {
+                  title: '将写入合同的值',
+                  dataIndex: 'value',
+                  render: (value: string) =>
+                    value ? value : <span style={{ color: 'var(--crm-danger, #d4380d)' }}>（空）</span>,
+                },
+              ]}
+            />
+          </SectionCard>
+        )}
+      </div>
+    </div>
+  )
+}
+
+const GRID_2: CSSProperties = {
+  display: 'grid',
+  gridTemplateColumns: 'repeat(2, minmax(260px, 1fr))',
+  gap: 14,
+}
+
+const ITEM_HEAD: CSSProperties = {
+  display: 'grid',
+  gridTemplateColumns: '1.6fr 0.9fr 1fr 0.9fr 0.7fr 0.9fr 1.2fr 48px',
+  gap: 8,
+  alignItems: 'center',
+  fontSize: 12,
+  color: 'var(--crm-text-3)',
+  padding: '0 0 6px',
+}
+
+const ITEM_ROW: CSSProperties = {
+  ...ITEM_HEAD,
+  fontSize: 13,
+  padding: '4px 0',
+  borderTop: '1px solid var(--crm-border, #eef0f4)',
+}
+
+const TOTAL_ROW: CSSProperties = {
+  display: 'flex',
+  justifyContent: 'flex-end',
+  gap: 24,
+  flexWrap: 'wrap',
+  fontSize: 13,
+  marginTop: 10,
+  paddingTop: 10,
+  borderTop: '1px solid var(--crm-border, #eef0f4)',
+}
+
+/** 来源标记：蓝=系统带的，灰=自己填的，红=还空着。 */
+function SourceTag({ source }: { source: string }) {
+  const tone: TagTone =
+    source === '客户档案' || source === '主体档案' || source === '计算'
+      ? 'blue'
+      : source === '待填'
+        ? 'red'
+        : 'grey'
+  const label =
+    source === '客户档案'
+      ? '客户档案'
+      : source === '主体档案'
+        ? '主体档案'
+        : source === '计算'
+          ? '公式算出'
+          : source === '待填'
+            ? '待填'
+            : '手填'
+  return <StatusDot tone={tone} label={label} />
+}
+
+function Field({
+  label,
+  required,
+  hint,
+  children,
+}: {
+  label: string
+  required?: boolean
+  hint?: string
+  children: ReactNode
+}) {
+  return (
+    <label style={{ display: 'block' }}>
+      <span style={{ display: 'block', fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 4 }}>
+        {label}
+        {required && <span style={{ color: 'var(--crm-danger, #d4380d)', marginLeft: 2 }}>*</span>}
+      </span>
+      {children}
+      {hint && (
+        <span style={{ display: 'block', fontSize: 11, color: 'var(--crm-text-3)', marginTop: 3 }}>
+          {hint}
+        </span>
+      )}
+    </label>
+  )
+}

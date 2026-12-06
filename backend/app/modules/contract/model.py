@@ -11,7 +11,7 @@
 
 from datetime import date, datetime
 
-from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, Index, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.base import Base, IdMixin, JSONType
@@ -96,4 +96,50 @@ class ContractDocument(Base, IdMixin):
     request_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ContractDraft(Base, IdMixin):
+    """合同生成草稿：业务员在系统里填的东西先存这里，再从草稿出 Word。
+
+    为什么不直接用 `contract_documents`：
+    - 台账一落，就得回答"占不占合同号、作废走哪条路、快照钉哪一版"，
+      那是**正式合同**才需要回答的事；
+    - 草稿是"填到一半还没定"的东西，要能反复改、能整条删，不该污染台账，
+      也不该白占一个合同编号。
+
+    所以这里只存"填了什么"：不存文件、不进审批、不取号。
+
+    `fields` / `items` 整份存 JSON：
+    - 模板要哪些格、明细有哪些列，本来就是随模板变的，
+      加一格就改表结构的话，每改一次模板都要发一版迁移；
+    - 代价是不能按字段做 SQL 查询——草稿按客户/创建人翻就够了，不需要。
+    """
+
+    __tablename__ = "contract_drafts"
+    __table_args__ = (
+        # 列表页固定按"这个客户的草稿"翻，独立索引避免全表扫。
+        Index("ix_contract_draft_customer", "customer_id"),
+        Index("ix_contract_draft_owner", "created_by"),
+    )
+
+    customer_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("customers.id"))
+    subject_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("company_subjects.id"))
+    # 明细从哪一版报价带出来的：出过 V2/V3 时，草稿也要能说清依据哪一版。
+    quote_version_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("quote_versions.id"), nullable=True
+    )
+    doc_no: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    sign_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    #: 业务员填/改过的值，键是模板上的中文名，例如 {"甲方信用代码": "9133..."}。
+    fields: Mapped[dict] = mapped_column(JSONType, default=dict)
+    #: 业务员确认过的明细行；空列表表示"还没带明细"，不是"没有货"。
+    items: Mapped[list] = mapped_column(JSONType, default=list)
+    #: 最后一次成功导出 Word 的时间。用来区分"存了没导"和"导过了"。
+    last_exported_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

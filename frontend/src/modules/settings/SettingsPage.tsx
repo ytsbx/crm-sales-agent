@@ -8,7 +8,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Dropdown, Table, Tag, Typography } from '@douyinfe/semi-ui'
 import {
-  IconApartment, IconBell, IconBookmark, IconEditStroked, IconHistory, IconIdCard,
+  IconApartment, IconBell, IconBookmark, IconEditStroked, IconHistory, IconHome, IconIdCard,
   IconList, IconSetting, IconUser, IconUserGroup,
 } from '@douyinfe/semi-icons'
 
@@ -46,6 +46,7 @@ import {
 import MaskedContact from '../../shared/components/MaskedContact'
 import { useNotePrompt } from '../../shared/components/NotePromptModal'
 import PageHeader from '../../shared/components/PageHeader'
+import SectionCard from '../../shared/components/SectionCard'
 import PermissionPicker from '../../shared/components/PermissionPicker'
 import {
   listPublicPoolRules,
@@ -70,6 +71,7 @@ import { usePermissions } from '../../shared/hooks/permissions'
 import type { SystemDepartment, SystemRole, SystemUser } from '../../shared/api/system'
 import AuditLogPanel from './AuditLogPanel'
 import NotificationSettingsPanel from './NotificationSettingsPanel'
+import CompanySubjectsPanel from './CompanySubjectsPanel'
 import { emptyTextNode } from '../../shared/components/EmptyState'
 import FormLabel from '../../shared/components/FormLabel'
 import StatusDot from '../../shared/components/StatusDot'
@@ -85,6 +87,8 @@ const TABS = [
   { tab: '部门', itemKey: 'departments', permission: 'user:manage', icon: IconApartment, description: '维护部门及上下级关系。' },
   { tab: '客户标签', itemKey: 'tags', permission: 'customer:update', icon: IconBookmark, description: '维护客户详情中可选的标签。' },
   { tab: '数据字典', itemKey: 'dictionaries', permission: 'settings:manage', icon: IconList, description: '维护业务表单可选择的客户等级。' },
+  // 我方签约主体（2026-12-06）：合同抬头的乙方信息从这儿取，不再每次手打。
+  { tab: '签约主体', itemKey: 'subjects', permission: 'settings:manage', icon: IconHome, description: '维护我方签约主体的名称、税号、开户行和账号。' },
   { tab: '业务规则', itemKey: 'rules', permission: 'settings:manage', icon: IconSetting, description: '在这里设置公海回收、待办提醒、报价和其他业务规则。' },
   { tab: '通知', itemKey: 'notifications', permission: 'settings:manage', icon: IconBell, description: '设置通知渠道和发送方式，查看企微送达情况。' },
   { tab: '审计日志', itemKey: 'audit', permission: 'audit:view', icon: IconHistory, description: '查看谁在什么时候做了哪些操作。' },
@@ -2024,6 +2028,11 @@ export default function SettingsPage() {
                 empty={emptyTextNode(dictionariesQuery, '还没有数据字典项')}
               />
             </>
+          )}
+          {activeKey === 'subjects' && canManageSettings && (
+            <SectionCard title="我方签约主体" accent="var(--crm-info)">
+              <CompanySubjectsPanel />
+            </SectionCard>
           )}
           {activeKey === 'notifications' && <NotificationSettingsPanel />}
           {activeKey === 'audit' && (
