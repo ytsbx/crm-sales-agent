@@ -234,3 +234,89 @@ export function voidContractDocument(docId: number, reason: string) {
 export function deleteContractDocument(docId: number) {
   return api.delete(`/contract-documents/${docId}`)
 }
+
+// ===== 合同生成（草稿 → Word，2026-12-06） =====
+//
+// 口径：业务员先在系统里填完、保存草稿，再从草稿导出 Word。
+// 草稿不占合同号、不进台账；导出走 POST 返回二进制，文件名由前端给。
+
+/** 明细一行。字段名和后端/模板表头一致，中间不再翻一层英文名。 */
+export interface ContractDocxItem {
+  产品名称: string
+  产品编码?: string | null
+  规格型号?: string | null
+  不含税单价: number
+  数量: number
+  产品备注?: string | null
+}
+
+/** 保存草稿 / 预览 / 导出共用的入参。 */
+export interface ContractDocxDraftPayload {
+  /** 打开已存草稿时带上：请求体没给的项沿用草稿值。 */
+  draft_id?: number | null
+  customer_id: number
+  subject_id: number
+  doc_no?: string | null
+  /** YYYY-MM-DD */
+  sign_date?: string | null
+  quote_version_id?: number | null
+  items?: ContractDocxItem[] | null
+  fields: Record<string, string>
+}
+
+export interface ContractDraft {
+  id: number
+  customer_id: number
+  customer_name?: string | null
+  subject_id: number
+  quote_version_id: number | null
+  doc_no: string | null
+  sign_date: string | null
+  fields: Record<string, string>
+  items: ContractDocxItem[]
+  last_exported_at: string | null
+  updated_at: string | null
+}
+
+/** 导出前核对：每个变量填了什么、是谁填的、还缺什么。 */
+export interface ContractDocxPreview {
+  values: Record<string, string>
+  /** 客户档案 / 主体档案 / 手填 / 计算 / 待填 */
+  sources: Record<string, string>
+  items: Array<Record<string, string>>
+  missing: string[]
+}
+
+export function listContractDrafts(query: { customer_id?: number; page?: number; page_size?: number }) {
+  return api.get<PageResult<ContractDraft>>('/contracts/docx/drafts', query)
+}
+
+export function getContractDraft(id: number) {
+  return api.get<ContractDraft>(`/contracts/docx/drafts/${id}`)
+}
+
+export function createContractDraft(payload: ContractDocxDraftPayload) {
+  return api.post<ContractDraft>('/contracts/docx/drafts', payload)
+}
+
+export function updateContractDraft(id: number, payload: ContractDocxDraftPayload) {
+  return api.put<ContractDraft>(`/contracts/docx/drafts/${id}`, payload)
+}
+
+export function deleteContractDraft(id: number) {
+  return api.delete(`/contracts/docx/drafts/${id}`)
+}
+
+export function previewContractDocx(payload: ContractDocxDraftPayload) {
+  return api.post<ContractDocxPreview>('/contracts/docx/preview', payload)
+}
+
+/**
+ * 导出 Word。
+ *
+ * 缺必填时后端回 422 并列出中文名（在 `ApiError.message` 里），
+ * 这里不再自己拼一份"缺什么"的判断——两处判断早晚会不一致。
+ */
+export async function exportContractDocx(payload: ContractDocxDraftPayload, filename: string) {
+  return api.downloadPost('/contracts/docx', payload, filename)
+}

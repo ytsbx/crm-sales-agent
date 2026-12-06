@@ -35,6 +35,8 @@ const OrderDetailPage = lazyPage(() => import('../modules/order/OrderDetailPage'
 const OrderDraftsPage = lazyPage(() => import('../modules/order/OrderDraftsPage'))
 const KnowledgePage = lazyPage(() => import('../modules/knowledge/KnowledgePage'))
 const DocumentsPage = lazyPage(() => import('../modules/contract/DocumentsPage'))
+// 生成合同（2026-12-06）：填完存草稿再导出 Word，和台账页分开，免得一页塞两件事
+const ContractBuilderPage = lazyPage(() => import('../modules/contract/ContractBuilderPage'))
 const LibraryPage = lazyPage(() => import('../modules/library/LibraryPage'))
 const CasesPage = lazyPage(() => import('../modules/cases/CasesPage'))
 const ProductInsightsPage = lazyPage(() => import('../modules/product/ProductInsightsPage'))
@@ -113,6 +115,7 @@ export const router = createBrowserRouter([
       { path: 'receivables', element: <OrderListPage initialTab="receivables" /> },
       { path: 'inquiries', element: <KnowledgePage /> },
       { path: 'documents', element: <DocumentsPage /> },
+      { path: 'documents/generate', element: <ContractBuilderPage /> },
       { path: 'library', element: <LibraryPage /> },
       { path: 'cases', element: <CasesPage /> },
       { path: 'insights', element: <ProductInsightsPage /> },
