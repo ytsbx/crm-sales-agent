@@ -320,3 +320,43 @@ export function previewContractDocx(payload: ContractDocxDraftPayload) {
 export async function exportContractDocx(payload: ContractDocxDraftPayload, filename: string) {
   return api.downloadPost('/contracts/docx', payload, filename)
 }
+
+/**
+ * 导出留底的一条记录（2026-12-06 用户拍板"留底"）。
+ *
+ * 和草稿的区别：草稿是"正在填的工作台"，会被继续改；这里是**每一次真正导出**
+ * 钉下来的那一份文件 + 当时的金额/抬头。只增不改，反复导出就有多条。
+ * 不占合同号、不进台账——签没签看合同台账，这里只回答"系统出过哪几份 Word"。
+ */
+export interface ContractExport {
+  id: number
+  customer_id: number
+  customer_name: string | null
+  subject_id: number
+  subject_name: string | null
+  draft_id: number | null
+  doc_no: string
+  sign_date: string | null
+  file_name: string
+  /** 含税总金额，后端已转成两位小数字符串 */
+  total_with_tax: string | null
+  item_count: number
+  /** 导出那一刻还剩几处红字要在 Word 里人工确认（0 = 全填满了） */
+  pending_red_hints: number
+  creator_name: string | null
+  created_at: string | null
+}
+
+export function listContractExports(query: {
+  customer_id?: number
+  draft_id?: number
+  page?: number
+  page_size?: number
+}) {
+  return api.get<PageResult<ContractExport>>('/contracts/docx/exports', query)
+}
+
+/** 按留底记录下载当初那份字节（后端会核对 sha256，损坏件不下发）。 */
+export function downloadContractExport(row: ContractExport) {
+  return api.download(`/contracts/docx/exports/${row.id}/download`, row.file_name)
+}

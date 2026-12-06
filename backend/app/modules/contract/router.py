@@ -2,6 +2,7 @@
 
 import logging
 from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
 
 from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import select, update
@@ -906,8 +907,11 @@ async def export_contract_docx(
 
     from fastapi.responses import Response
 
+    from app.core.config import settings
     from app.modules.contract.docx_render import render_contract
-    from app.modules.contract.model import ContractDraft
+    from app.modules.contract.model import ContractDraft, ContractExport
+    from app.modules.file import storage
+    from app.modules.file.model import FileRecord
 
     payload = await _apply_draft(payload, session)
     context, items, missing, _sources = await _prepare_docx(payload, user, session)
@@ -928,14 +932,62 @@ async def export_contract_docx(
 
     filename = f"{(payload.doc_no or context['合同编号'])}-{context['甲方名称']}.docx"
 
-    # 出过文件就在草稿上打个时间戳：列表页据此区分"存了没导"和"导过了"。
-    # 先出文件再写库——写库失败不该让业务员拿不到已经算好的 Word。
-    if payload.draft_id:
-        draft = await session.get(ContractDraft, payload.draft_id)
-        if draft is not None and draft.deleted_at is None:
-            draft.last_exported_at = datetime.now(UTC)
-            draft.updated_at = datetime.now(UTC)
-            await session.commit()
+    # 归一化金额：context 里是给合同看的千分位字符串（"13,500.00"），
+    # 入库要 Numeric 才比得了大小、算得了合计。
+    try:
+        total_with_tax = Decimal(context.get("合同总价", "0").replace(",", ""))
+    except (InvalidOperation, ValueError):
+        total_with_tax = None
+
+    # 留底（2026-12-06）：字节先落盘，再登记文件 + 导出行，**同一次提交**。
+    # 顺序不能反：先登记后写盘的话，事务提交了文件却可能没写成功，
+    # 列表里就会出现一条点开 404 的记录。
+    object_key, size, checksum = await storage.save_bytes(blob, ".docx")
+    try:
+        file_row = FileRecord(
+            storage_provider=settings.storage_provider,
+            object_key=object_key,
+            file_name=filename,
+            mime_type=(
+                "application/vnd.openxmlformats-officedocument"
+                ".wordprocessingml.document"
+            ),
+            size=size,
+            checksum=checksum,
+            uploaded_by=user.id,
+        )
+        session.add(file_row)
+        await session.flush()
+        session.add(
+            ContractExport(
+                customer_id=payload.customer_id,
+                subject_id=payload.subject_id,
+                draft_id=payload.draft_id,
+                quote_version_id=payload.quote_version_id,
+                doc_no=(payload.doc_no or "").strip() or None,
+                sign_date=payload.sign_date,
+                file_id=file_row.id,
+                file_name=filename,
+                total_with_tax=total_with_tax,
+                item_count=len(items),
+                pending_red_hints=hints,
+                created_by=user.id,
+                created_at=datetime.now(UTC),
+            )
+        )
+        # 出过文件就在草稿上打个时间戳：列表页据此区分"存了没导"和"导过了"。
+        if payload.draft_id:
+            draft = await session.get(ContractDraft, payload.draft_id)
+            if draft is not None and draft.deleted_at is None:
+                draft.last_exported_at = datetime.now(UTC)
+                draft.updated_at = datetime.now(UTC)
+        await session.commit()
+    except BaseException:
+        # 没能提交的这份文件不能留在盘上变成孤儿；但**先查库再删**——
+        # commit 抛异常不等于没提交（提交成功、回执丢了同样抛），
+        # 那时库里有记录、盘上却没文件，比留个孤儿更糟。
+        await _discard_uncommitted_export(session, object_key)
+        raise
 
     return Response(
         content=blob,
@@ -944,6 +996,154 @@ async def export_contract_docx(
             "Content-Disposition": f"attachment; filename*=UTF-8''{_quote(filename)}",
             # 提示前端：还有几处红字要在 Word 里人工确认（不阻断导出）。
             "X-Contract-Hints": str(hints),
+        },
+    )
+
+
+async def _discard_uncommitted_export(session: AsyncSession, object_key: str) -> None:
+    """本次落盘但没能提交的导出文件：确认库里确实没有登记才删。
+
+    与 `file/service.discard_unregistered_upload` 同一条纪律：
+    只按本次 object_key 精确删，删之前先查 `files`——查得到说明事务其实提交了，
+    这份文件正被某条导出行引用，删掉就是"记录在、文件没了"。
+    """
+    from app.modules.file import storage
+    from app.modules.file.model import FileRecord
+
+    try:
+        await session.rollback()
+        registered = (
+            await session.execute(
+                select(FileRecord.id).where(FileRecord.object_key == object_key)
+            )
+        ).first()
+        await session.rollback()
+        if registered is None:
+            storage.delete_object(object_key)
+    except Exception:  # noqa: BLE001 —— 清理失败不能盖掉真正的上报错
+        logger.warning("导出留底失败，且临时文件清理失败：%s", object_key, exc_info=True)
+
+
+def _export_brief(row, customer_name=None, subject_name=None, creator_name=None) -> dict:
+    """导出行对外形状：日期/金额一律转字符串，前端不再处理时区与小数位。"""
+    return {
+        "id": row.id,
+        "customer_id": row.customer_id,
+        "customer_name": customer_name,
+        "subject_id": row.subject_id,
+        "subject_name": subject_name,
+        "draft_id": row.draft_id,
+        "quote_version_id": row.quote_version_id,
+        "doc_no": row.doc_no or "待编号",
+        "sign_date": row.sign_date.isoformat() if row.sign_date else None,
+        "file_name": row.file_name,
+        "total_with_tax": f"{row.total_with_tax:.2f}" if row.total_with_tax is not None else None,
+        "item_count": row.item_count,
+        "pending_red_hints": row.pending_red_hints,
+        "created_by": row.created_by,
+        "creator_name": creator_name,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+    }
+
+
+@router.get("/contracts/docx/exports")
+async def list_contract_exports(
+    customer_id: int | None = Query(None),
+    draft_id: int | None = Query(None),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=200),
+    user: CurrentUser = Depends(require_permission("order:view")),
+    session: AsyncSession = Depends(get_db),
+):
+    """系统出过哪些 Word：按客户/草稿翻，找得回上个月那份。
+
+    只读历史，不代表客户收到、也不代表签了——签没签看合同台账。
+    """
+    from sqlalchemy import func as _func
+
+    from app.modules.company.model import CompanySubject
+    from app.modules.contract.model import ContractExport
+    from app.modules.customer.model import Customer
+    from app.modules.user.model import User
+
+    owner_ids = await scoped_owner_ids(session, user)
+    stmt = (
+        select(ContractExport, Customer.name, CompanySubject.name, User.name)
+        .join(Customer, Customer.id == ContractExport.customer_id)
+        .join(CompanySubject, CompanySubject.id == ContractExport.subject_id)
+        .outerjoin(User, User.id == ContractExport.created_by)
+        .where(Customer.deleted_at.is_(None))
+    )
+    if owner_ids is not None:
+        stmt = stmt.where(Customer.owner_id.in_(owner_ids))
+    if customer_id:
+        stmt = stmt.where(ContractExport.customer_id == customer_id)
+    if draft_id:
+        stmt = stmt.where(ContractExport.draft_id == draft_id)
+
+    total = (
+        await session.execute(select(_func.count()).select_from(stmt.subquery()))
+    ).scalar_one()
+    rows = (
+        await session.execute(
+            stmt.order_by(ContractExport.created_at.desc(), ContractExport.id.desc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
+    ).all()
+    return ok(
+        page_data(
+            [
+                _export_brief(row, customer_name=cname, subject_name=sname, creator_name=uname)
+                for row, cname, sname, uname in rows
+            ],
+            total,
+            page,
+            page_size,
+        )
+    )
+
+
+@router.get("/contracts/docx/exports/{export_id}/download")
+async def download_contract_export(
+    export_id: int,
+    user: CurrentUser = Depends(require_permission("order:view")),
+    session: AsyncSession = Depends(get_db),
+):
+    """按留底记录下载当初那份字节。
+
+    不重新渲染：重新渲染等于"再算一遍"，渲染器或模板一升级，
+    同一份合同的字节就变了，和当初发给客户的对不上。
+    """
+    from urllib.parse import quote as _quote
+
+    from fastapi.responses import Response
+
+    from app.modules.contract.model import ContractExport
+    from app.modules.contract.support import verified_content
+    from app.modules.customer.model import Customer
+    from app.modules.file.model import FileRecord
+
+    row = await session.get(ContractExport, export_id)
+    if row is None:
+        raise AppError(ErrorCode.NOT_FOUND, "导出记录不存在", 404)
+    customer = await session.get(Customer, row.customer_id)
+    if customer is None or customer.deleted_at is not None:
+        raise AppError(ErrorCode.NOT_FOUND, "客户不存在", 404)
+    await ensure_in_scope(session, user, owner_id=customer.owner_id, label="客户")
+
+    record = await session.get(FileRecord, row.file_id)
+    # verified_content 会核对大小与 sha256：盘上那份被改过/截断就拒绝下发，
+    # 不能把一份"看着像合同"的损坏件发给客户。
+    content = verified_content(record)
+    return Response(
+        content=content,
+        media_type=record.mime_type
+        or "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        headers={
+            "Content-Disposition": (
+                f"attachment; filename*=UTF-8''{_quote(record.file_name)}"
+            )
         },
     )
 

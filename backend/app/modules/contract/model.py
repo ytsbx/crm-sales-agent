@@ -10,8 +10,20 @@
 """
 
 from datetime import date, datetime
+from decimal import Decimal
 
-from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, Index, String, Text, UniqueConstraint
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.base import Base, IdMixin, JSONType
@@ -143,3 +155,58 @@ class ContractDraft(Base, IdMixin):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ContractExport(Base, IdMixin):
+    """每次「导出 Word」留一份底稿：那一刻真正交给业务员的那个文件。
+
+    为什么草稿之外还要这张表（2026-12-06 用户拍板"留底"）：
+    - 草稿只是"填到一半的工作台"，它会被继续改；导出后业务员拿走的文件
+      和草稿不再是同一份东西；
+    - 文件一下到本机就脱离系统，三个月后要回答"上个月给某客户的合同
+      到底是哪一版、金额多少、谁出的"，草稿只会显示**最后一次**填的内容，
+      答不了这个问题；
+    - 所以每导出一次就钉一份字节 + 校验值 + 当时的金额/抬头快照，
+      只增不改。重复导出就多一行，本身构成"改了几版"的痕迹。
+
+    与 `contract_documents`（正式合同台账）的区别，别混：
+    - 这里**不占合同号、不进审批、不参与作废**，也不代表客户已收到；
+    - 台账回答"这份合同签了没有"，这里只回答"系统出过哪几份 Word"。
+
+    `file_id` 指向 `files`：字节本体走统一存储（本地磁盘/对象存储都行），
+    这张表只存"是谁的、哪一次、多少钱"，不重复存字节。
+    """
+
+    __tablename__ = "contract_exports"
+    __table_args__ = (
+        # 生成页按客户翻"这个客户导出过几份"
+        Index("ix_contract_export_customer", "customer_id"),
+        # 从草稿追溯"这份草稿导出过几次"
+        Index("ix_contract_export_draft", "draft_id"),
+    )
+
+    customer_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("customers.id"))
+    #: 我方签约主体：合同乙方抬头永远从档案来，这里钉住当时选的是哪一家
+    subject_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("company_subjects.id"))
+    #: 从哪份草稿出来的。允许为空：业务员可以不存草稿直接导。
+    draft_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("contract_drafts.id"), nullable=True
+    )
+    #: 依据哪一版报价。报价出过 V2/V3 时，这是唯一能说清"金额依据哪一版"的东西。
+    quote_version_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("quote_versions.id"), nullable=True
+    )
+    #: 导出时写在合同上的编号；没填编号就是"待编号"（原样存，事后能看出当时没号）。
+    doc_no: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    sign_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    #: 文件本体（files 表），下载前要按 checksum 校验，损坏件不能发给客户
+    file_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("files.id"))
+    #: 落盘时的文件名：下载时按它命名，和业务员当时看到的一致
+    file_name: Mapped[str] = mapped_column(String(255))
+    #: 当时的含税总金额与行数：列表页直接显示，不用为了看一眼金额去解析 docx
+    total_with_tax: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), nullable=True)
+    item_count: Mapped[int] = mapped_column(BigInteger, default=0)
+    #: 导出时还剩几处红字要在 Word 里人工确认（0 = 全填满了）
+    pending_red_hints: Mapped[int] = mapped_column(BigInteger, default=0)
+    created_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

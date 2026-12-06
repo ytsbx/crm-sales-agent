@@ -35,14 +35,17 @@ import { getQuoteVersion, listQuoteVersions, listQuotes } from '../../shared/api
 import { listCompanySubjectBrief } from '../../shared/api/company'
 import {
   createContractDraft,
+  downloadContractExport,
   exportContractDocx,
   listContractDrafts,
+  listContractExports,
   previewContractDocx,
   updateContractDraft,
   type ContractDocxItem,
   type ContractDraft,
   type ContractDocxDraftPayload,
   type ContractDocxPreview,
+  type ContractExport,
 } from '../../shared/api/contract'
 
 /** 编辑中的明细行：单价/数量用字符串存，否则输入 "12." 这种中间态会被 number 吃掉。 */
@@ -182,6 +185,14 @@ export default function ContractBuilderPage() {
     queryFn: () => listContractDrafts({ customer_id: customerId ?? undefined, page: 1, page_size: 20 }),
   })
 
+  // 这个客户导出过哪些 Word：文件一下到本机就脱离系统，
+  // 没有这块，"上个月给这家出的那份"就再也找不回来。
+  const exportsQuery = useQuery({
+    queryKey: ['contract-builder-exports', customerId],
+    queryFn: () => listContractExports({ customer_id: customerId ?? undefined, page: 1, page_size: 10 }),
+    enabled: Boolean(customerId),
+  })
+
   const totals = useMemo(() => {
     const subtotal = items.reduce((sum, row) => sum + toNumber(row.单价) * toNumber(row.数量), 0)
     const rate = toNumber(fields['税点'] ?? '')
@@ -266,6 +277,7 @@ export default function ContractBuilderPage() {
       await exportContractDocx(body, `${docNo.trim() || '待编号'}-${customerName}.docx`)
       Toast.success('合同已生成，图片列记得在 Word 里自己贴')
       draftsQuery.refetch()
+      exportsQuery.refetch()
     } catch (error) {
       Toast.error(error instanceof ApiError ? error.message : '导出失败')
     } finally {
@@ -627,6 +639,68 @@ export default function ContractBuilderPage() {
                   dataIndex: 'value',
                   render: (value: string) =>
                     value ? value : <span style={{ color: 'var(--crm-danger, #d4380d)' }}>（空）</span>,
+                },
+              ]}
+            />
+          </SectionCard>
+        )}
+
+        {/* 历史导出：文件下到本机就脱离系统了，这里按客户留一份可再下载的底。 */}
+        {(exportsQuery.data?.items.length ?? 0) > 0 && (
+          <SectionCard title="这家客户导出过的合同">
+            <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 8 }}>
+              每次导出都留一份原件；点下载拿到的是当初那一份，不会因为后来改草稿而变。
+            </div>
+            <Table
+              rowKey="id"
+              size="small"
+              pagination={false}
+              dataSource={exportsQuery.data?.items ?? []}
+              columns={[
+                {
+                  title: '导出时间',
+                  dataIndex: 'created_at',
+                  width: 160,
+                  render: (value: string | null) =>
+                    value ? value.replace('T', ' ').slice(0, 16) : '—',
+                },
+                { title: '合同编号', dataIndex: 'doc_no', width: 150 },
+                {
+                  title: '含税总价',
+                  dataIndex: 'total_with_tax',
+                  width: 120,
+                  align: 'right',
+                  render: (value: string | null) => (value ? `¥${value}` : '—'),
+                },
+                { title: '明细行', dataIndex: 'item_count', width: 80, align: 'right' },
+                {
+                  title: '导出时红字',
+                  dataIndex: 'pending_red_hints',
+                  width: 110,
+                  align: 'right',
+                  render: (value: number) =>
+                    value > 0 ? (
+                      <span style={{ color: 'var(--crm-danger, #d4380d)' }}>{value} 处待确认</span>
+                    ) : (
+                      <span style={{ color: 'var(--crm-success, #237804)' }}>已填满</span>
+                    ),
+                },
+                { title: '经办人', dataIndex: 'creator_name', width: 100, render: (v: string | null) => v ?? '—' },
+                {
+                  title: '操作',
+                  width: 90,
+                  render: (_: unknown, row: ContractExport) => (
+                    <Button
+                      size="small"
+                      onClick={() =>
+                        downloadContractExport(row).catch((error: unknown) =>
+                          Toast.error(error instanceof ApiError ? error.message : '下载失败'),
+                        )
+                      }
+                    >
+                      下载
+                    </Button>
+                  ),
                 },
               ]}
             />
