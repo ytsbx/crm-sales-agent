@@ -7,6 +7,7 @@ import type { PageResult, Sku } from '../../shared/types'
 import { usePermissions } from '../../shared/hooks/permissions'
 import SectionCard from '../../shared/components/SectionCard'
 import SkuImageCell from './SkuImageCell'
+import JstImage from './JstImage'
 import { deleteFile, listBusinessFilesBatch } from '../../shared/api/file'
 
 interface Bundle extends Sku {
@@ -79,7 +80,9 @@ export default function ProductBundlesPanel({ productId, onEdit, onImages, onMas
             <div className="bundle-card-body">
               <div className="bundle-image-list" aria-label="套装全部图片">
                 {row.source_image_url && <button type="button" className="bundle-source-image" onClick={() => onImages(row)} aria-label={`查看套装图片：${row.name || row.sku_code}`}>
-                  <img src={row.source_image_url} alt={row.name || row.sku_code} loading="lazy" referrerPolicy="no-referrer" />
+                  <JstImage src={row.source_image_url} alt={row.name || row.sku_code}
+                    fallbackStyle={{ width: '100%', height: '100%', borderRadius: 6 }}
+                    fallbackText="套装图已失效" />
                 </button>}
                 {images.map((image) => <div className="bundle-image-item" key={image.id}>
                   <SkuImageCell images={[image]} onClick={() => onImages(row)} size={144} fit="contain" />

@@ -52,6 +52,7 @@ import { useNotePrompt } from '../../shared/components/NotePromptModal'
 import AttachmentPanel from '../common/AttachmentPanel'
 import ImageGallery from '../../shared/components/ImageGallery'
 import SkuImageCell from './SkuImageCell'
+import JstImage from './JstImage'
 import PendingImagePicker from './PendingImagePicker'
 import { listBusinessFilesBatch, uploadFile, type FileRow } from '../../shared/api/file'
 import SectionCard from '../../shared/components/SectionCard'
@@ -757,8 +758,10 @@ export default function ProductDetailPage() {
       width: 84,
       render: (_: unknown, record: Sku) => record.source_image_url ? (
         <button type="button" className="crm-text-action" onClick={() => setImageSku(record)} aria-label="查看产品图片">
-          <img src={record.source_image_url} alt={record.name || record.sku_code} loading="lazy" referrerPolicy="no-referrer"
-            style={{ width: 44, height: 44, objectFit: 'contain' }} />
+          <JstImage src={record.source_image_url} alt={record.name || record.sku_code}
+            style={{ width: 44, height: 44, objectFit: 'contain' }}
+            fallbackStyle={{ width: 44, height: 44, borderRadius: 4, fontSize: 10 }}
+            fallbackText="失效" />
         </button>
       ) : (
         <SkuImageCell
@@ -1007,8 +1010,10 @@ export default function ProductDetailPage() {
       <SectionCard title="产品资料与图片">
         {product.source_image_url && <div style={{ marginBottom: 16 }}>
           <h3>聚水潭产品图片</h3>
-          <img src={product.source_image_url} alt={product.name} loading="lazy" referrerPolicy="no-referrer"
-            style={{ maxWidth: '100%', maxHeight: 240, objectFit: 'contain' }} />
+          <JstImage src={product.source_image_url} alt={product.name}
+            style={{ maxWidth: '100%', maxHeight: 240, objectFit: 'contain' }}
+            fallbackStyle={{ width: '100%', height: 240, maxWidth: 480 }}
+            fallbackText="聚水潭源图已失效" />
         </div>}
         {/* 产品附件的写入跟产品自己的写权限走（2026-10-07 口径），
             所以要把产品权限码传进去；不传就默认按文件中心，会与后端不一致。 */}
@@ -1625,8 +1630,10 @@ export default function ProductDetailPage() {
         {imageSku && (
           <>
             {imageSku.source_image_url && <section><h3>聚水潭产品图片</h3>
-              <img src={imageSku.source_image_url} alt={imageSku.name || imageSku.sku_code}
-                referrerPolicy="no-referrer" style={{ maxWidth: '100%', maxHeight: 280, objectFit: 'contain' }} />
+              <JstImage src={imageSku.source_image_url} alt={imageSku.name || imageSku.sku_code}
+                style={{ maxWidth: '100%', maxHeight: 280, objectFit: 'contain' }}
+                fallbackStyle={{ width: '100%', height: 280, maxWidth: 520 }}
+                fallbackText="聚水潭源图已失效" />
             </section>}
             <h3>产品实拍图</h3>
             <ImageGallery businessType="sku" businessId={imageSku.id} category="real_photo" writePermission="product:manage" />
