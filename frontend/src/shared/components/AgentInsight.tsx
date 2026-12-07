@@ -49,7 +49,9 @@ const KEY_LABEL: Record<string, string> = {
   quantity: '数量',
   amount: '金额',
   // —— 价格 / 利润类 ——
-  standard_price: '标准价',
+  standard_price: '建议零售价（折扣基准）',
+  sale_price: '建议零售价',
+  factory_cost: '出厂价',
   last_unit_price: '最近成交价',
   quoted_price: '建议报价',
   suggested_price: '建议价',

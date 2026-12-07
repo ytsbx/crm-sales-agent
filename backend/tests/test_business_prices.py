@@ -1,7 +1,6 @@
-"""业务端只看两个价格：出厂价（成本合计）和建议零售价（默认规则指导价）。
+"""业务端只看两个价格：出厂价（聚水潭 cost_price）和建议零售价（sale_price）。
 
-四项成本明细属于生产 ERP，不能从业务价格接口漏出去；标准价、最低保护价
-也不在这个接口里。这里直接打路由，钉住返回白名单和权限。
+四项成本明细、标准价、最低保护价都不在这个接口里。
 """
 
 from datetime import date
@@ -42,10 +41,9 @@ async def _add_fixture(session) -> int:
     await session.flush()
     session.add(ProductCost(
         sku_id=sku.id,
-        purchase_cost=Decimal("60"),
-        production_cost=Decimal("15"),
-        package_cost=Decimal("10"),
-        processing_cost=Decimal("15"),
+        factory_cost=Decimal("100"),
+        sale_price=Decimal("199"),
+        cost_complete=True,
         currency="CNY",
         effective_from=date(2026, 1, 1),
     ))
@@ -53,8 +51,6 @@ async def _add_fixture(session) -> int:
         sku_id=sku.id,
         customer_level=None,
         min_qty=Decimal("0"),
-        guide_price=Decimal("199"),
-        standard_price=Decimal("299"),
         minimum_price=Decimal("150"),
         currency="CNY",
         status="active",
@@ -114,7 +110,8 @@ async def test_business_prices_requires_product_view_and_reports_incomplete_cost
             assert "purchase_cost" not in response.json()["data"]
 
     cost = session._session.query(ProductCost).one()
-    cost.package_cost = None
+    cost.factory_cost = None
+    cost.cost_complete = False
     await session.commit()
     async with _client(session, permissions=("product:view",)) as client:
         data = (await client.get(f"/skus/{sku_id}/business-prices")).json()["data"]

@@ -257,11 +257,9 @@ export function PricingTool({ embedded = false }: { embedded?: boolean }) {
       )}
 
       {result && <div className="pricing-side">
-        {can('price:manage') && <SectionCard title="成本结构（单件）" style={{ minHeight: 150 }}>
-          <Stat label="采购成本" value={money(result.cost.purchase_cost)} />
-          <Stat label="生产成本" value={money(result.cost.production_cost)} />
-          <Stat label="包装成本" value={money(result.cost.package_cost)} />
-          <Stat label="加工成本" value={money(result.cost.processing_cost)} />
+        {can('price:manage') && <SectionCard title="价格结构（单件）" style={{ minHeight: 150 }}>
+          <Stat label="出厂价（成本价）" value={money(result.cost.factory_cost)} />
+          <Stat label="建议零售价" value={money(result.cost.sale_price ?? result.cost.suggested_retail_price)} />
           <Stat label="商品成本小计" value={money(result.cost.goods_cost)} />
           {/* 运费与产品核价分离（2026-10-09）：`base_cost` 现在**只含商品成本**，
               运费不进定价基数。这里如实标出两者的关系，避免用户看到
@@ -281,9 +279,8 @@ export function PricingTool({ embedded = false }: { embedded?: boolean }) {
         </SectionCard>}
 
         <SectionCard title="报价明细（单件）" style={{ minHeight: 150 }}>
-          {/* D3：报价基准是「系统适用价」（专属价→等级价→通用指导价），
-              标准价只作让价幅度的对比参照，不作为对外报价口径 */}
-          <Stat label="标准价（对比参考）" value={money(result.standard_price)} />
+          {/* 建议零售价既是对外参考报价，也是折扣分母；不再有第二个“标准价”。 */}
+          <Stat label="建议零售价（折扣基准）" value={money(result.standard_price)} />
           {result.inputs?.target_profit_price != null && (
             <Stat label="目标利润达标价" value={money(result.inputs.target_profit_price)} />
           )}

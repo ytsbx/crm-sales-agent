@@ -15,19 +15,16 @@ class SkuPackingCostUpdate(BaseModel):
 
 
 class CostCreate(BaseModel):
-    """新增成本版本（页面维护入口）。
+    """新增价格版本（管理员兜底入口；日常由聚水潭同步写入）。
 
-    第七批 7.4：四项成本可为空，但**不允许全部为空** —— 空表示"未提供"，
-    全空落库就是一条"信息为零的成本"，而核价按"有没有成本行"判断成本已知，
-    会据此算出假毛利。校验放在路由里做（要给出人话原因），这里只保证类型。
+    业务端只维护一个出厂价。建议零售价来自聚水潭，手工建价时允许一起填，
+    但页面不再让业务拆采购 / 生产 / 包装 / 加工四项。
     """
 
     model_config = ConfigDict(extra="ignore")
 
-    purchase_cost: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=4)
-    production_cost: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=4)
-    package_cost: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=4)
-    processing_cost: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=4)
+    factory_cost: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=4)
+    sale_price: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=4)
     effective_from: date
     effective_to: date | None = None
     remark: str | None = Field(default=None, max_length=255)
@@ -43,10 +40,8 @@ class CostUpdate(PatchModel):
 
     model_config = ConfigDict(extra="ignore")
 
-    purchase_cost: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=4)
-    production_cost: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=4)
-    package_cost: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=4)
-    processing_cost: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=4)
+    factory_cost: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=4)
+    sale_price: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=4)
     effective_from: date | None = None
     effective_to: date | None = None
     remark: str | None = Field(default=None, max_length=255)
@@ -81,12 +76,6 @@ class PriceRuleCreate(BaseModel):
     #: 与报价明细（`QuoteItemInput`）同一把尺子，写法照抄，不另创一套。
     min_qty: Decimal = Field(default=Decimal(0), ge=0, max_digits=16, decimal_places=3)
     max_qty: Decimal | None = Field(default=None, ge=0, max_digits=16, decimal_places=3)
-    standard_price: Decimal | None = Field(
-        default=None, ge=0, max_digits=16, decimal_places=4
-    )
-    guide_price: Decimal | None = Field(
-        default=None, ge=0, max_digits=16, decimal_places=4
-    )
     minimum_price: Decimal | None = Field(
         default=None, ge=0, max_digits=16, decimal_places=4
     )
@@ -111,12 +100,6 @@ class PriceRuleUpdate(PatchModel):
     #: 与报价明细（`QuoteItemInput`）同一把尺子，写法照抄，不另创一套。
     min_qty: Decimal | None = Field(default=None, ge=0, max_digits=16, decimal_places=3)
     max_qty: Decimal | None = Field(default=None, ge=0, max_digits=16, decimal_places=3)
-    standard_price: Decimal | None = Field(
-        default=None, ge=0, max_digits=16, decimal_places=4
-    )
-    guide_price: Decimal | None = Field(
-        default=None, ge=0, max_digits=16, decimal_places=4
-    )
     minimum_price: Decimal | None = Field(
         default=None, ge=0, max_digits=16, decimal_places=4
     )

@@ -13,32 +13,47 @@ from app.core.base import Base, IdMixin, JSONType
 
 
 class ProductCost(Base, IdMixin):
-    """SKU 成本（按生效区间留版本）。
+    """SKU 当前价格（按生效区间留版本）。
 
-    ## 为什么四项成本可以为 NULL（第七批 7.4 返修）
+    2026-12-07 起，业务端只认两个价格：
 
-    原来这四列是 `NOT NULL DEFAULT 0`，于是"没填"和"填了 0"在库里长得一模一样。
-    导入时把空白当 0，就造出了一条"四项全零"的成本 —— 而核价是靠
-    "有没有生效成本行"判断成本已知的，结果是：**只有 SKU 和生效日、
-    成本一个字没填的模板行，进系统后就变成了已知的零成本，毛利率 100%**。
+    - `factory_cost`：出厂价（成本价），来自聚水潭 `cost_price`，口径是不含税总成本；
+    - `sale_price`：建议零售价，来自聚水潭 `sale_price`。
 
-    改成可空之后：
-    - `NULL` = 未提供（核价要提示成本不完整，不能装作零成本）；
-    - `0` = 明确为零（真实业务里存在，例如客户供料）；
-    - 四项全空的新建行一律不落库（见 pricing/io_router.py 的导入校验）。
+    原来的采购 / 生产 / 包装 / 加工四项成本已经合并成单一的 `factory_cost`。
+    `cost_complete` 只在迁移历史数据时区分「四项都填了」与「只填了一部分」；
+    聚水潭同步过来的成本是总成本，直接标记完整。
 
-    历史数据里那些"四项全零"的行无法自动分辨是哪一种，
-    所以只**列核对清单**（`scripts/list_zero_cost_rows.py`），不擅自删改。
+    价格由聚水潭主数据同步，本表保留生效区间是为了让历史报价快照能解释
+    “当时取的是哪一版价格”，不再允许业务端手工拆四项。
     """
 
     __tablename__ = "product_costs"
     __table_args__ = (Index("ix_product_costs_sku", "sku_id", "effective_from"),)
 
+    #: 迁移期兼容：旧测试/旧脚本仍可能用四项成本构造对象。
+    #: 新代码只读写 factory_cost / sale_price，不再把四项写回数据库。
+    _LEGACY_COST_FIELDS = ("purchase_cost", "production_cost", "package_cost", "processing_cost")
+
+    def __init__(self, **kwargs):
+        if any(field in kwargs for field in self._LEGACY_COST_FIELDS):
+            parts = [kwargs.pop(field, None) for field in self._LEGACY_COST_FIELDS]
+            if "factory_cost" not in kwargs:
+                if not any(part is not None for part in parts):
+                    kwargs["factory_cost"] = None
+                else:
+                    kwargs["factory_cost"] = sum((part or Decimal(0) for part in parts), Decimal(0))
+            if "cost_complete" not in kwargs:
+                kwargs["cost_complete"] = all(part is not None for part in parts)
+        super().__init__(**kwargs)
+
     sku_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("skus.id"))
-    purchase_cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 4), nullable=True)
-    production_cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 4), nullable=True)
-    package_cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 4), nullable=True)
-    processing_cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 4), nullable=True)
+    #: 出厂价（成本价），聚水潭 cost_price；NULL = 聚水潭未维护
+    factory_cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 4), nullable=True)
+    #: 建议零售价，聚水潭 sale_price；NULL = 聚水潭未维护
+    sale_price: Mapped[Decimal | None] = mapped_column(Numeric(14, 4), nullable=True)
+    #: 历史迁移用：四项是否都填全。新同步数据为 True/False，不再由页面维护。
+    cost_complete: Mapped[bool | None] = mapped_column(nullable=True)
     currency: Mapped[str] = mapped_column(String(8), default="CNY")
     effective_from: Mapped[date] = mapped_column(Date)
     effective_to: Mapped[date | None] = mapped_column(Date, nullable=True)
@@ -61,51 +76,47 @@ class ProductCost(Base, IdMixin):
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
 
-    #: 四项成本的中文名，报"缺哪几项"时直接用，避免前端再维护一份映射
-    COST_LABELS = {
-        "purchase_cost": "采购成本",
-        "production_cost": "生产成本",
-        "package_cost": "包装成本",
-        "processing_cost": "加工成本",
-    }
+    #: 缺价时页面/接口统一用这个中文名，避免各处再写一份
+    COST_LABELS = {"factory_cost": "出厂价"}
 
     @property
     def total_cost(self) -> Decimal:
-        """合计。未提供的列按 0 参与合计 —— 但调用方必须自己看 `is_complete`，
-        不能拿这个数当"完整成本"用。"""
-        return (
-            (self.purchase_cost or Decimal(0))
-            + (self.production_cost or Decimal(0))
-            + (self.package_cost or Decimal(0))
-            + (self.processing_cost or Decimal(0))
-        )
+        """兼容旧核价字段名：现在总成本就是出厂价。"""
+        return self.factory_cost or Decimal(0)
 
     @property
     def missing_components(self) -> list[str]:
-        """未提供的成本项中文名（空列表 = 四项都填了）。"""
-        return [
-            label
-            for column, label in self.COST_LABELS.items()
-            if getattr(self, column) is None
-        ]
+        """未提供的价格项中文名（空列表 = 出厂价已维护）。"""
+        return [] if self.is_complete else ["出厂价"]
 
     @property
     def is_complete(self) -> bool:
-        return not self.missing_components
+        if self.cost_complete is not None:
+            return self.cost_complete
+        return self.factory_cost is not None
 
 
 class PriceRule(Base, IdMixin):
-    """标准价 / 指导价 / 最低保护价，可按客户等级与数量区间细分。"""
+    """最低保护价 / 目标利润率，可按客户等级与数量区间细分。
+
+    标准价和建议零售价不再存在本表：两者合并为 SKU 当前价格里的 `sale_price`，
+    报价折扣直接以它作分母。
+    """
 
     __tablename__ = "price_rules"
     __table_args__ = (Index("ix_price_rules_sku", "sku_id", "status"),)
+
+    def __init__(self, **kwargs):
+        # 迁移期兼容：旧测试/旧脚本可能还传标准价、指导价。
+        # 新模型不再存储这两个值，建议零售价统一在 ProductCost.sale_price。
+        kwargs.pop("standard_price", None)
+        kwargs.pop("guide_price", None)
+        super().__init__(**kwargs)
 
     sku_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("skus.id"))
     customer_level: Mapped[str | None] = mapped_column(String(8), nullable=True)  # 空 = 适用所有等级
     min_qty: Mapped[Decimal] = mapped_column(Numeric(16, 3), default=0)
     max_qty: Mapped[Decimal | None] = mapped_column(Numeric(16, 3), nullable=True)
-    standard_price: Mapped[Decimal | None] = mapped_column(Numeric(16, 4), nullable=True)
-    guide_price: Mapped[Decimal | None] = mapped_column(Numeric(16, 4), nullable=True)
     minimum_price: Mapped[Decimal | None] = mapped_column(Numeric(16, 4), nullable=True)
     target_margin: Mapped[Decimal | None] = mapped_column(Numeric(6, 4), nullable=True)
     currency: Mapped[str] = mapped_column(String(8), default="CNY")

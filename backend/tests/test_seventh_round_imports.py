@@ -411,34 +411,30 @@ def test_date_accepts_slash_and_dot_separators():
 
 
 def test_cost_model_distinguishes_missing_from_explicit_zero():
-    """NULL = 未提供，0 = 明确为零；合计把 NULL 当 0，但要能说出缺哪几项。"""
+    """出厂价为 NULL = 未维护，0 = 聚水潭明确给出的零成本。"""
     cost = ProductCost(
         sku_id=1,
-        purchase_cost=None,
-        production_cost=0,
-        package_cost=None,
-        processing_cost=0,
+        factory_cost=None,
+        sale_price=None,
         effective_from=date(2026, 10, 1),
     )
     assert cost.total_cost == 0
     assert cost.is_complete is False
-    assert cost.missing_components == ["采购成本", "包装成本"]
+    assert cost.missing_components == ["出厂价"]
 
     full = ProductCost(
         sku_id=1,
-        purchase_cost=0,
-        production_cost=0,
-        package_cost=0,
-        processing_cost=0,
+        factory_cost=0,
+        sale_price=0,
         effective_from=date(2026, 10, 1),
     )
-    # 四项都显式填 0 = 已知的零成本（客户供料这类真实场景），合法
+    # 出厂价显式填 0 = 已知的零成本（客户供料这类真实场景），合法
     assert full.is_complete is True
     assert full.missing_components == []
 
 
 COST_HEADER = (
-    "SKU编码,采购成本,生产成本,包装成本,加工成本,币种(默认CNY),"
+    "SKU编码,出厂价,建议零售价,币种(默认CNY),"
     "生效起始日(YYYY-MM-DD),生效截止日(YYYY-MM-DD),备注\n"
 )
 
@@ -449,8 +445,8 @@ def test_cost_import_rejects_all_blank_and_non_cny(db):
 
     seed_basics(db)
     csv_text = COST_HEADER + (
-        "SKU-1,,,,,CNY,2026-10-01,,四项全空\n"
-        "SKU-1,10,,, ,USD,2026-10-01,,外币成本\n"
+        "SKU-1,,,CNY,2026-10-01,,两个价格全空\n"
+        "SKU-1,10,,USD,2026-10-01,,外币成本\n"
     )
     result = asyncio.run(
         pricing_io.import_costs(
@@ -466,7 +462,7 @@ def test_cost_import_rejects_all_blank_and_non_cny(db):
     assert costs == []
     assert result["data"]["failed_count"] == 2
     reasons = " ".join(item["reason"] for item in result["data"]["failed"])
-    assert "全为空" in reasons
+    assert "都为空" in reasons
     assert "只支持人民币" in reasons
 
 
@@ -475,7 +471,7 @@ def test_cost_import_keeps_partial_blank_as_null(db):
     from app.modules.pricing import io_router as pricing_io
 
     seed_basics(db)
-    csv_text = COST_HEADER + "SKU-1,12.5,,,,CNY,2026-10-01,,只填采购\n"
+    csv_text = COST_HEADER + "SKU-1,12.5,,CNY,2026-10-01,,只填出厂价\n"
     result = asyncio.run(
         pricing_io.import_costs(
             request=FakeRequest(),
@@ -488,9 +484,10 @@ def test_cost_import_keeps_partial_blank_as_null(db):
     )
     cost = db.scalars_one(select(ProductCost))
     assert result["data"]["created_count"] == 1
-    assert cost.purchase_cost == pytest.approx(12.5)
-    assert cost.production_cost is None
-    assert cost.is_complete is False
+    assert cost.factory_cost == pytest.approx(12.5)
+    assert cost.sale_price is None
+    # 出厂价已维护即可核成本；建议零售价缺失由业务员手工报价兜底
+    assert cost.is_complete is True
 
 
 def test_cost_import_updates_same_effective_day_and_keeps_blank(db):
@@ -498,14 +495,14 @@ def test_cost_import_updates_same_effective_day_and_keeps_blank(db):
     from app.modules.pricing import io_router as pricing_io
 
     seed_basics(db)
-    first = COST_HEADER + "SKU-1,10,2,,,CNY,2026-10-01,,首发\n"
+    first = COST_HEADER + "SKU-1,10,199,CNY,2026-10-01,,首发\n"
     asyncio.run(
         pricing_io.import_costs(
             request=FakeRequest(), file=upload(first), preview=False,
             preview_token=None, user=FakeUser(), session=db.session,
         )
     )
-    second = COST_HEADER + "SKU-1,12,,,,CNY,2026-10-01,,改采购价\n"
+    second = COST_HEADER + "SKU-1,12,,CNY,2026-10-01,,改出厂价\n"
     result = asyncio.run(
         pricing_io.import_costs(
             request=FakeRequest(), file=upload(second), preview=False,
@@ -514,16 +511,16 @@ def test_cost_import_updates_same_effective_day_and_keeps_blank(db):
     )
     cost = db.scalars_one(select(ProductCost))
     assert result["data"]["updated_count"] == 1
-    assert cost.purchase_cost == pytest.approx(12)
-    # 第二行没写生产成本 → 保留旧值 2，不能被当成 0
-    assert cost.production_cost == pytest.approx(2)
+    assert cost.factory_cost == pytest.approx(12)
+    # 第二行没写建议零售价 → 保留旧值 199，不能被当成空
+    assert cost.sale_price == pytest.approx(199)
 
 
 def test_cost_preview_writes_nothing_but_plans_the_row(db):
     from app.modules.pricing import io_router as pricing_io
 
     seed_basics(db)
-    csv_text = COST_HEADER + "SKU-1,12.5,,,,CNY,2026-10-01,,预览\n"
+    csv_text = COST_HEADER + "SKU-1,12.5,199,CNY,2026-10-01,,预览\n"
     result = asyncio.run(
         pricing_io.import_costs(
             request=FakeRequest(), file=upload(csv_text), preview=True,
@@ -542,13 +539,13 @@ def test_price_rule_import_rejects_bad_numbers_and_deleted_sku(db):
 
     seed_basics(db)
     csv_text = (
-        "SKU编码,客户等级(留空=通用),数量下限,数量上限(留空=不限),标准价,指导价,"
+        "SKU编码,客户等级(留空=通用),数量下限,数量上限(留空=不限),"
         "最低保护价,目标利润率(如0.30),生效起始日(YYYY-MM-DD),"
         "生效截止日(YYYY-MM-DD),历史标记(填1=历史资料),备注\n"
-        # 负指导价 + 倒置区间 + 倒置有效期
-        "SKU-1,A,100,50,95,-85,70,0.30,2026-12-31,2026-10-01,,三处都错\n"
+        # 负最低保护价 + 倒置区间 + 倒置有效期
+        "SKU-1,A,100,50,-70,0.30,2026-12-31,2026-10-01,,三处都错\n"
         # MOQ 之外：不存在的 SKU
-        "SKU-404,,,,,100,,,,,,\n"
+        "SKU-404,,,,100,,,,\n"
     )
     result = asyncio.run(
         pricing_io.import_price_rules(
@@ -950,7 +947,7 @@ def test_import_refuses_when_target_row_changed_since_preview(db):
     asyncio.run(
         pricing_io.import_costs(
             request=FakeRequest(),
-            file=upload(COST_HEADER + "SKU-1,100,,,,CNY,2026-10-01,,首发\n"),
+            file=upload(COST_HEADER + "SKU-1,100,,CNY,2026-10-01,,首发\n"),
             preview=False,
             preview_token=None,
             user=FakeUser(),
@@ -958,7 +955,7 @@ def test_import_refuses_when_target_row_changed_since_preview(db):
         )
     )
 
-    change = COST_HEADER + "SKU-1,20,,,,CNY,2026-10-01,,改价\n"
+    change = COST_HEADER + "SKU-1,20,,CNY,2026-10-01,,改价\n"
     preview = asyncio.run(
         pricing_io.import_costs(
             request=FakeRequest(),
@@ -974,7 +971,7 @@ def test_import_refuses_when_target_row_changed_since_preview(db):
 
     # "别人"在预览与确认之间把成本改成 200
     cost = db.scalars_one(select(ProductCost))
-    cost.purchase_cost = Decimal("200")
+    cost.factory_cost = Decimal("200")
     db.raw.commit()
 
     with pytest.raises(AppError) as caught:
@@ -991,17 +988,17 @@ def test_import_refuses_when_target_row_changed_since_preview(db):
     assert caught.value.code == 40902
     assert "原数据已被改动" in caught.value.message
     # 关键：库里的 200 不能被 20 覆盖
-    assert float(db.scalars_one(select(ProductCost)).purchase_cost) == 200.0
+    assert float(db.scalars_one(select(ProductCost)).factory_cost) == 200.0
 
 
-@pytest.mark.parametrize("column", range(4))
+@pytest.mark.parametrize("column", range(2))
 @pytest.mark.parametrize("value", ["0.00001", "1e-10000", "10000000000"])
 @pytest.mark.parametrize("preview", [False, True])
 def test_cost_import_rejects_unrepresentable_values(db, column, value, preview):
     from app.modules.pricing import io_router as pricing_io
 
     seed_basics(db)
-    fields = ["0", "0", "0", "0"]
+    fields = ["0", "0"]
     fields[column] = value
     csv_text = COST_HEADER + "SKU-1," + ",".join(fields) + ",CNY,2026-10-01,,精度回归\n"
     result = asyncio.run(pricing_io.import_costs(
@@ -1018,13 +1015,13 @@ def test_cost_import_preserves_representable_values(db, value):
     from app.modules.pricing import io_router as pricing_io
 
     seed_basics(db)
-    csv_text = COST_HEADER + f"SKU-1,{value},,,,CNY,2026-10-01,,合法精度\n"
+    csv_text = COST_HEADER + f"SKU-1,{value},,CNY,2026-10-01,,合法精度\n"
     result = asyncio.run(pricing_io.import_costs(
         request=FakeRequest(), file=upload(csv_text), preview=False,
         preview_token=None, user=FakeUser(), session=db.session,
     ))
     assert result["data"]["created_count"] == 1
-    assert db.scalars_one(select(ProductCost)).purchase_cost == Decimal(value)
+    assert db.scalars_one(select(ProductCost)).factory_cost == Decimal(value)
 
 
 def test_product_import_hides_unexpected_write_error_and_continues(db):

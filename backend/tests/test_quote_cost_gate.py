@@ -245,7 +245,9 @@ async def test_product_cost_status_uses_effective_records_without_amounts(case, 
         record = ProductCost(sku_id=1, effective_from=today,
                              purchase_cost=Decimal(0), production_cost=Decimal(0),
                              package_cost=Decimal(0), processing_cost=Decimal(0))
-        if state == "incomplete": record.processing_cost = None
+        if state == "incomplete":
+            record.factory_cost = None
+            record.cost_complete = False
         if state == "expired":
             record.effective_from = today - timedelta(days=2)
             record.effective_to = today - timedelta(days=1)
@@ -571,9 +573,11 @@ async def test_auto_quote_price_and_price_snapshots_keep_decimal_rule(case, monk
     expected = Decimal('999999999999.9992')
     # SQLite Numeric 自身先经浮点存取，不能作为大额 Decimal 源值的证据。
     # 用原始 Decimal 规则替换查价结果，实际计算和快照构建照常执行。
-    rule = PriceRule(sku_id=1, effective_from=date(2020, 1, 1),
-                     standard_price=expected, guide_price=expected, minimum_price=expected)
+    rule = PriceRule(sku_id=1, effective_from=date(2020, 1, 1), minimum_price=expected)
+    cost = ProductCost(sku_id=1, factory_cost=Decimal('1'), sale_price=expected)
     monkeypatch.setattr(pricing, 'find_price_rule', AsyncMock(return_value=rule))
+    # SQLite 的 Numeric 会先经浮点，大额 Decimal 必须直接用内存对象验证计算链
+    monkeypatch.setattr(pricing, 'get_effective_cost', AsyncMock(return_value=cost))
     item = await quotes.build_item_snapshot(
         session, version=version, sku_id=1, quantity=Decimal('100'), customer_id=1,
         quoted_price=None, logistics_cost=Decimal('0'), opportunity_item_id=None,
@@ -597,7 +601,7 @@ async def test_auto_quote_price_and_price_snapshots_keep_decimal_rule(case, monk
     ("computed", None, '180.1234', '180.1234'),
     ("guidance", None, '150', '180.1234'),
     ("agreement", None, '160', '180.1234'),
-    ("computed", Decimal("0.20"), '125.15425', None),
+    ("computed", Decimal("0.20"), None, None),
     ("incomplete", None, None, None),
 ])
 async def test_absolute_profit_target_fills_only_missing_applicable_price(
@@ -607,12 +611,12 @@ async def test_absolute_profit_target_fills_only_missing_applicable_price(
 
     raw, session, _, _ = case
     raw.add(ProductCost(
-        sku_id=1, effective_from=date(2020, 1, 1), purchase_cost=Decimal("100.1234"),
-        production_cost=None if source == "incomplete" else Decimal(0),
-        package_cost=Decimal(0), processing_cost=Decimal(0),
+        sku_id=1, effective_from=date(2020, 1, 1),
+        factory_cost=None if source == "incomplete" else Decimal("100.1234"),
+        sale_price=Decimal(150) if source in {"guidance", "agreement"} else None,
     ))
     if source in {"guidance", "agreement"}:
-        raw.add(PriceRule(sku_id=1, guide_price=Decimal(150)))
+        raw.add(PriceRule(sku_id=1, minimum_price=Decimal(150)))
     if source == "agreement":
         raw.add(CustomerPriceRule(customer_id=1, sku_id=1, agreed_price=Decimal(160)))
     raw.flush()
@@ -669,7 +673,10 @@ async def test_lookup_keeps_decimal_unit_price_for_quote_callers(case, monkeypat
     from app.modules.customer.model import Customer
     raw, session, quote, version = case
     expected = Decimal('999999999999.9992')
-    rule = PriceRule(sku_id=1, standard_price=expected, guide_price=expected)
+    rule = PriceRule(sku_id=1, minimum_price=expected)
+    # SQLite 的 Numeric 会先经浮点，大额 Decimal 必须直接用内存对象验证查价链
+    monkeypatch.setattr(pricing, 'get_effective_cost', AsyncMock(return_value=ProductCost(
+        sku_id=1, factory_cost=Decimal('1'), sale_price=expected)))
     agreed = CustomerPriceRule(customer_id=1, sku_id=1, agreed_price=expected) if specific else None
     monkeypatch.setattr(pricing, 'find_price_rule', AsyncMock(return_value=rule))
     monkeypatch.setattr(pricing, 'find_customer_price', AsyncMock(return_value=agreed))

@@ -5,11 +5,15 @@ export interface CostRecord {
   id: number
   sku_id: number
   sku_code?: string | null
-  purchase_cost: number
-  production_cost: number
-  package_cost: number
-  processing_cost: number
+  /** 出厂价（成本价），来自聚水潭 cost_price */
+  factory_cost?: number | null
+  /** 建议零售价，来自聚水潭 sale_price */
+  sale_price?: number | null
+  suggested_retail_price?: number | null
+  /** 兼容旧核价字段：现在等于出厂价 */
   total_cost: number
+  is_complete: boolean
+  missing_components: string[]
   currency: string
   effective_from: string
   effective_to?: string | null
@@ -28,8 +32,7 @@ export interface BusinessPrice {
   factory_price_effective_from?: string | null
   factory_price_currency?: string | null
   suggested_retail_price?: number | null
-  price_rule_id?: number | null
-  price_rule_effective_from?: string | null
+  suggested_retail_price_effective_from?: string | null
   suggested_retail_price_currency?: string | null
 }
 
@@ -44,10 +47,6 @@ export interface PriceRuleRow {
   min_qty_exact?: string | null
   max_qty?: number | null
   max_qty_exact?: string | null
-  standard_price?: number | null
-  standard_price_exact?: string | null
-  guide_price?: number | null
-  guide_price_exact?: string | null
   minimum_price?: number | null
   minimum_price_exact?: string | null
   target_margin?: number | null
@@ -226,13 +225,14 @@ export interface PricingResult {
   customer_name?: string | null
   customer_level?: string | null
   cost: {
-    purchase_cost: number
-    production_cost: number
-    package_cost: number
-    processing_cost: number
-    goods_cost: number
+    factory_cost?: number | null
+    sale_price?: number | null
+    suggested_retail_price?: number | null
+    goods_cost: number | null
     logistics_cost: number | null
-    base_cost: number
+    base_cost: number | null
+    cost_complete?: boolean
+    cost_missing_items?: string[]
     source: string
   }
   price_rule?: PriceRuleRow | null

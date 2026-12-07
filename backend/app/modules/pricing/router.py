@@ -124,38 +124,27 @@ async def get_business_prices(
     _: CurrentUser = Depends(require_permission("product:view")),
     session: AsyncSession = Depends(get_db),
 ):
-    """业务端只看两个价格：出厂价（成本合计）和建议零售价（指导价）。
+    """业务端只看两个价格：出厂价和建议零售价。
 
-    **不返回采购/生产/包装/加工四项明细**，也不返回标准价、最低保护价、
-    客户特殊价。四项成本是生产 ERP 口径，业务员只需要知道这个 SKU
-    当前出厂价和对外参考报价；明细仍留在管理员「成本」页。
-
-    出厂价取当前生效成本行的 `total_cost`；如果四项没填完整，
-    `factory_price_complete=false`，前端要明确提示“仅参考”，不能装作完整成本。
-    建议零售价取默认价格规则（客户等级为空、数量 1 起）的 `guide_price`。
+    两个数都直接取聚水潭同步到当前价格行的 `cost_price` / `sale_price`，
+    不再读本地四项成本合计，也不再读价格规则里的指导价。标准价已合并进
+    建议零售价，最低保护价属于内部审批口径，不对业务端返回。
     """
     sku = await session.get(Sku, sku_id)
     if sku is None or sku.deleted_at is not None:
         raise AppError(ErrorCode.NOT_FOUND, "SKU 不存在或已删除", 404)
 
     cost = await svc.get_effective_cost(session, sku_id)
-    rule = await svc.find_price_rule(
-        session,
-        sku_id=sku_id,
-        quantity=Decimal("1"),
-        customer_level=None,
-    )
     return ok({
         "sku_id": sku.id,
         "sku_code": sku.sku_code,
-        "factory_price": cost.total_cost if cost is not None else None,
+        "factory_price": cost.factory_cost if cost is not None else None,
         "factory_price_complete": cost.is_complete if cost is not None else False,
         "factory_price_effective_from": cost.effective_from if cost is not None else None,
         "factory_price_currency": cost.currency if cost is not None else None,
-        "suggested_retail_price": rule.guide_price if rule is not None else None,
-        "price_rule_id": rule.id if rule is not None else None,
-        "price_rule_effective_from": rule.effective_from if rule is not None else None,
-        "suggested_retail_price_currency": rule.currency if rule is not None else None,
+        "suggested_retail_price": cost.sale_price if cost is not None else None,
+        "suggested_retail_price_effective_from": cost.effective_from if cost is not None else None,
+        "suggested_retail_price_currency": cost.currency if cost is not None else None,
     })
 
 
@@ -221,16 +210,11 @@ async def create_cost(
     # 与导入同一套校验（第七批 7.2/7.4：导入、预览、页面维护不能各校验一套，
     # 否则"页面拦得住、导入绕得过"永远修不干净）
     values = payload.model_dump()
-    filled = [
-        key
-        for key in ("purchase_cost", "production_cost", "package_cost", "processing_cost")
-        if values.get(key) is not None
-    ]
-    if not filled:
+    if values.get("factory_cost") is None and values.get("sale_price") is None:
         raise AppError(
             ErrorCode.PARAM_ERROR,
-            "四项成本都为空，不能保存：这会造出一条全零成本，核价会据此算出假毛利。"
-            "请至少填一项；确实为零请显式填 0",
+            "出厂价和建议零售价不能都为空：这会造出一条没有价格的记录，"
+            "核价会据此算出假毛利。请至少填一个；确实为零请显式填 0",
             422,
         )
     if (
@@ -243,7 +227,12 @@ async def create_cost(
             f"生效起始日（{payload.effective_from.isoformat()}）",
             422,
         )
-    cost = ProductCost(**values, sku_id=sku_id, created_by=user.id)
+    cost = ProductCost(
+        **values,
+        sku_id=sku_id,
+        created_by=user.id,
+        cost_complete=values.get("factory_cost") is not None,
+    )
     session.add(cost)
     await session.flush()
     await write_audit(
@@ -256,7 +245,7 @@ async def create_cost(
         ip=client_ip(request),
     )
     await session.commit()
-    return ok(svc.serialize_cost(cost, sku.sku_code), "成本已保存")
+    return ok(svc.serialize_cost(cost, sku.sku_code), "价格已保存")
 
 
 @router.patch("/costs/{cost_id}")
@@ -272,21 +261,23 @@ async def update_cost(
         raise AppError(ErrorCode.NOT_FOUND, "成本记录不存在", 404)
     before = svc.serialize_cost(cost)
     changes = payload.model_dump(exclude_unset=True)
-    # 允许把某一项改成"未提供"（NULL），但不允许把四项一起清空 ——
-    # 那等于把一条有内容的成本改成"什么都不知道"，核价却仍当它成本已知
-    cost_columns = ("purchase_cost", "production_cost", "package_cost", "processing_cost")
-    if any(key in changes for key in cost_columns):
+    # 允许把某一个价格改成"未维护"（NULL），但不允许两个一起清空 ——
+    # 那等于把一条有内容的记录改成"什么都不知道"，核价却仍当它价格已知。
+    price_columns = ("factory_cost", "sale_price")
+    if any(key in changes for key in price_columns):
         merged = {
             key: (changes[key] if key in changes else getattr(cost, key))
-            for key in cost_columns
+            for key in price_columns
         }
         if all(value is None for value in merged.values()):
             raise AppError(
                 ErrorCode.PARAM_ERROR,
-                "四项成本不能全部清空：核价会把这条成本当成已知的零成本。"
-                "如该成本不再适用，请改用「失效」而不是清空数值",
+                "出厂价和建议零售价不能全部清空：核价会把这条记录当成已知的零成本。"
+                "如该价格不再适用，请改用「失效」而不是清空数值",
                 422,
             )
+    if "factory_cost" in changes:
+        cost.cost_complete = changes["factory_cost"] is not None
     effective_from = changes.get("effective_from", cost.effective_from)
     effective_to = changes.get("effective_to", cost.effective_to)
     if effective_from is not None and effective_to is not None and effective_to < effective_from:
@@ -414,8 +405,6 @@ def _reject_bad_price_rule(**values) -> None:
 #: 不允许在原地改的**价钱类**字段：改了就等于换了一套定价。
 #: 正确做法是停用旧的 + 新增一条（生效时序看得见），见 `update_price_rule`。
 _PRICE_FIELDS_ON_RULE = {
-    "standard_price": "标准价",
-    "guide_price": "指导价",
     "minimum_price": "最低保护价",
     "target_margin": "目标利润率",
 }
@@ -484,8 +473,6 @@ async def create_price_rule(
     _reject_bad_price_rule(
         min_qty=payload.min_qty,
         max_qty=payload.max_qty,
-        standard_price=payload.standard_price,
-        guide_price=payload.guide_price,
         minimum_price=payload.minimum_price,
         target_margin=payload.target_margin,
         effective_from=payload.effective_from,
@@ -623,7 +610,7 @@ async def update_price_rule(
     **允许改**：数量区间 / 有效期 / 备注 / 客户等级 / 状态 —— 这些是"这条规则
     在什么条件下适用"，填错了就该能改回来。
 
-    **不允许原地改价钱**（标准价 / 指导价 / 最低保护价 / 目标利润率）：
+    **不允许原地改价钱**（最低保护价 / 目标利润率）：
     改价钱等于换了一套定价，正确做法是**停用旧的 + 新增一条**，
     这样"这条从哪天起不再生效、那条从哪天起生效"在单据上看得见；
     原地改会让同一个 id 的金额随时间漂移，事后问"当时为什么是这个价"
@@ -646,8 +633,6 @@ async def update_price_rule(
         _reject_bad_price_rule(
             min_qty=rule.min_qty,
             max_qty=rule.max_qty,
-            standard_price=rule.standard_price,
-            guide_price=rule.guide_price,
             minimum_price=rule.minimum_price,
             target_margin=rule.target_margin,
             effective_from=rule.effective_from,
@@ -1316,30 +1301,22 @@ def _sanitize_pricing_result(result: dict, user: CurrentUser) -> dict:
     ):
         if key in result:
             result[key] = None
-    # 成本可倒推：无价格规则时 standard/recommended = cost/(1-margin)，
-    # 销售拿它乘 (1-margin) 就还原了成本——无规则来源时一律不给（方案 §7）
-    rule = result.get("price_rule")
-    customer_rule = result.get("customer_price_rule")
-    if not (isinstance(rule, dict) and rule.get("standard_price") is not None):
-        result["standard_price"] = None
-    if not (
-        (isinstance(rule, dict) and rule.get("guide_price") is not None)
-        or (isinstance(customer_rule, dict) and customer_rule.get("agreed_price") is not None)
-    ):
-        for key in (
-            "recommended_price",
-            "recommended_range",
-            "recommended_profit",
-            "recommended_profit_rate",
-        ):
-            if key in result:
-                result[key] = None
+    # 建议零售价本身是对客价格，可以给业务看；出厂价、成本与底价才需要隐藏。
+    # 标准价已合并进建议零售价，不再根据规则里是否存在第二个数来脱敏。
     cost = result.get("cost")
     if isinstance(cost, dict):
+        visible = {
+            "sale_price",
+            "suggested_retail_price",
+            "source",
+            "cost_complete",
+            "cost_missing_items",
+            "logistics_in_base_cost",
+        }
         for key in list(cost):
-            if key != "source":
+            if key not in visible:
                 cost[key] = None
-        result["cost"]["source"] = "成本与保护价仅价格管理员可见"
+        result["cost"]["source"] = "出厂价与保护价仅价格管理员可见；建议零售价来自聚水潭"
     # `inputs` 里也藏着成本派生值（第七批 P1-4）：`target_profit_price` 是
     # 「成本 + 目标利润」，销售给一个"目标利润 1 元"就能拿它减 1 反推出成本。
     # 原来的脱敏只扫了顶层键，漏掉整个 inputs 子字典。

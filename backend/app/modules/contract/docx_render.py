@@ -25,6 +25,8 @@ from copy import deepcopy
 from pathlib import Path
 
 from docx import Document
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
 from docx.shared import Pt, RGBColor
 
 TEMPLATE_PATH = Path(__file__).resolve().parent / "templates" / "custom_contract.docx"
@@ -36,6 +38,26 @@ TEMPLATE_PATH = Path(__file__).resolve().parent / "templates" / "custom_contract
 BLACK = RGBColor(0, 0, 0)
 
 TOKEN_RE = re.compile(r"\{\{\s*([^{}]+?)\s*\}\}")
+
+
+def _unify_font(run) -> None:
+    """把填充值的字体钉成「中文宋体 + 西文 Times New Roman」。
+
+    模板里标签和占位符都是 `ascii="SimSun" / eastAsia="宋体"`。中文字形没问题，
+    但数字和字母（合同编号、信用代码、金额、电话）会走 SimSun 的半角西文，
+    笔画比旁边中文细一截 —— 「法定代表人：121」看着像换了套字（2026-12-07 反馈）。
+    正式合同的通行排法是中文宋体配西文 Times New Roman，这里显式写死；
+    `hint="eastAsia"` 让中文标点也落到宋体上，不然逗号句号会跟着 ascii 跑。
+    """
+    rpr = run._element.get_or_add_rPr()
+    rf = rpr.find(qn("w:rFonts"))
+    if rf is None:
+        rf = OxmlElement("w:rFonts")
+        rpr.insert(0, rf)
+    rf.set(qn("w:ascii"), "Times New Roman")
+    rf.set(qn("w:hAnsi"), "Times New Roman")
+    rf.set(qn("w:eastAsia"), "宋体")
+    rf.set(qn("w:hint"), "eastAsia")
 
 #: 明细行的列映射：(字段, 模板里的第几列)。**列号必须写死**，不能按顺序推——
 #: 模板第 6 列是"外观图片"（放设计稿），要跳过；按顺序推会把备注写进图片格。
@@ -74,6 +96,7 @@ def _fill_run(run, mapping: dict[str, str], literals: dict[str, str]) -> bool:
     if new_text == original:
         return False
     run.text = new_text
+    _unify_font(run)
     run.font.color.rgb = BLACK
     return True
 
@@ -103,11 +126,13 @@ def _replace_in_paragraph(
         return False
     if paragraph.runs:
         paragraph.runs[0].text = new_text
+        _unify_font(paragraph.runs[0])
         paragraph.runs[0].font.color.rgb = BLACK
         for run in paragraph.runs[1:]:
             run.text = ""
     else:
         run = paragraph.add_run(new_text)
+        _unify_font(run)
         run.font.color.rgb = BLACK
     return True
 
@@ -131,11 +156,13 @@ def _set_cell_text(cell, value: str) -> None:
     paragraph = cell.paragraphs[0]
     if paragraph.runs:
         paragraph.runs[0].text = value
+        _unify_font(paragraph.runs[0])
         paragraph.runs[0].font.color.rgb = BLACK
         for run in paragraph.runs[1:]:
             run.text = ""
     else:
         run = paragraph.add_run(value)
+        _unify_font(run)
         run.font.size = Pt(10.5)
         run.font.color.rgb = BLACK
 

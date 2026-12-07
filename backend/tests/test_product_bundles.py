@@ -47,7 +47,9 @@ def test_reader_does_not_emit_source_amounts_or_weights():
     result = parse_page({'page_index':1,'has_next':False,'datas':[raw]},1,kind='bundle')
     output = result['records'][0]
     assert output['items'] == [{'src_sku_id':'x','qty':10}]
-    assert not {'cost_price','sale_price','weight'} & output.keys()
+    assert not {'weight'} & output.keys()
+    # 聚水潭两个价格现在要导入，组合商品也一样
+    assert output['cost_price'] == '666' and output['sale_price'] == '999'
 
 
 @pytest.mark.anyio
@@ -61,7 +63,8 @@ async def test_bundle_replay_manual_data_and_composition_change(bundles):
     sku.weight=Decimal('1.234');sku.unit_package_volume=Decimal('0.0123');sku.carton_extra_labor_cost=Decimal('7.89')
     await session.commit()
     result=await sync.apply_records(session,[bundle(cost_price=888,weight=99)],kind='bundle');await session.commit()
-    assert result == {'created':0,'updated':0,'skipped':0}
+    # 组成没变、手工字段没被覆盖，但聚水潭成本从 999 变 888 要计一次价格更新
+    assert result == {'created':0,'updated':1,'skipped':0}
     assert db.scalar(select(func.count()).select_from(SkuBundleComponent))==2
     assert sku.weight==Decimal('1.234') and sku.unit_package_volume==Decimal('0.0123') and sku.carton_extra_labor_cost==Decimal('7.89')
     changed=bundle(items=[{'src_sku_id':'SKU-1','qty':'10'}])

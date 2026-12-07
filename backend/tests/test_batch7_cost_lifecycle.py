@@ -348,9 +348,11 @@ async def test_rebuild_replaces_complete_cost_with_partial(case, operation):
     raw, session, quote, version = case
     item = await build(raw, session, version, cost="complete")
     record = raw.query(ProductCost).one()
-    record.production_cost = record.package_cost = record.processing_cost = None
-    record.purchase_cost = D(0)
-    raw.add(PriceRule(sku_id=1, effective_from=date(2020, 1, 1), standard_price=D(101), guide_price=D(101)))
+    # 价格模型收敛后只有出厂价；把出厂价清空即“成本不完整”，但记录仍然存在。
+    record.factory_cost = D(0)
+    record.cost_complete = False
+    record.sale_price = D(101)
+    raw.add(PriceRule(sku_id=1, effective_from=date(2020, 1, 1), minimum_price=D(101)))
     raw.commit()
     if operation == "edit":
         await router.update_item(item.id, QuoteItemUpdate(quoted_price=D(101)), REQUEST, USER, session)

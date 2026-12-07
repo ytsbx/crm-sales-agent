@@ -318,11 +318,13 @@ async def test_quote_suggestion_uses_only_visible_prices(monkeypatch, can_manage
     model_payload = build_commentary.await_args.args[1]
     for payload in (result, model_payload):
         hidden_line, public_line = payload["items"]
-        assert hidden_line["suggested_price"] == (Decimal("41.23") if can_manage_price else None)
-        assert hidden_line["amount"] == (Decimal("82.46") if can_manage_price else None)
+        # 建议零售价本身就是对客参考价，没有 price:manage 也可以展示；
+        # 这里隐藏的只剩成本、底价和利润。
+        assert hidden_line["suggested_price"] == Decimal("41.23")
+        assert hidden_line["amount"] == Decimal("82.46")
         assert public_line["suggested_price"] == Decimal("12.50")
         assert public_line["amount"] == Decimal("37.50")
-        assert payload["suggested_total"] == (Decimal("119.96") if can_manage_price else None)
+        assert payload["suggested_total"] == Decimal("119.96")
 
 
 @pytest.mark.anyio
