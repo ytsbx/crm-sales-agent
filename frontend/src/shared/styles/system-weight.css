@@ -523,3 +523,30 @@ body .semi-table-tbody > .semi-table-row > .semi-table-row-cell {
 body .semi-table-thead > .semi-table-row > .semi-table-row-head {
   font-size: 13px !important;
 }
+
+/* 字面再抬半号：厚重不是只靠线和底色，正文/表体/导航也要有重量 */
+.nav-link {
+  font-size: 14px;
+}
+
+.kpi-label {
+  font-size: 14px;
+}
+
+.kpi-value {
+  font-size: 30px;
+}
+
+.app-shell .semi-table-tbody > .semi-table-row > .semi-table-row-cell,
+body .semi-table-tbody > .semi-table-row > .semi-table-row-cell {
+  font-size: 14px !important;
+}
+
+.team-table td {
+  font-size: 14px;
+}
+
+.toolbar .semi-button,
+.page-header .semi-button {
+  font-size: 13.5px;
+}
