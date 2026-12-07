@@ -12,7 +12,7 @@
  *    不自己再判一遍（两处判断早晚会不一致）。
  */
 
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
@@ -22,6 +22,7 @@ import {
   Input,
   Modal,
   Select,
+  SideSheet,
   Table,
   Toast,
 } from '@douyinfe/semi-ui'
@@ -256,8 +257,8 @@ export default function ContractBuilderPage() {
   const [items, setItems] = useState<ItemDraft[]>([])
   const [draftId, setDraftId] = useState<number | null>(null)
   const [preview, setPreview] = useState<ContractDocxPreview | null>(null)
-  // 点「核对」后结果在页面最底下，不滚过去等于没反应（2026-12-07 主人反馈）。
-  const checkRef = useRef<HTMLDivElement | null>(null)
+  // 核对结果改成从右侧抽屉弹出：放在页面最底下隔两屏，等于点了没反应（2026-12-07 主人）。
+  const [checkOpen, setCheckOpen] = useState(false)
   const [busy, setBusy] = useState<'save' | 'preview' | 'export' | null>(null)
 
   // —— 客户：远程搜索。一次拉全量不现实，按关键字查更稳 ——
@@ -382,11 +383,6 @@ export default function ContractBuilderPage() {
     enabled: Boolean(customerId),
   })
 
-  useEffect(() => {
-    if (!preview) return
-    checkRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  }, [preview])
-
   const totals = useMemo(() => {
     const subtotal = items.reduce((sum, row) => sum + toNumber(row.单价) * toNumber(row.数量), 0)
     const rate = toNumber(fields['税点'] ?? '')
@@ -464,10 +460,11 @@ export default function ContractBuilderPage() {
     try {
       const result = await previewContractDocx(body)
       setPreview(result)
+      setCheckOpen(true)
       if (result.missing.length) {
-        Toast.warning(`还缺 ${result.missing.length} 项：${result.missing.join('、')}`)
+        Toast.warning(`核对完成，还缺 ${result.missing.length} 项`)
       } else {
-        Toast.success('核对通过：该带的都带上了，可以导出 Word')
+        Toast.success('核对完成，未发现缺项')
       }
     } catch (error) {
       Toast.error(error instanceof ApiError ? error.message : '核对失败')
@@ -1005,42 +1002,68 @@ export default function ContractBuilderPage() {
           </div>
         </SectionCard>
 
-        {preview && (
-          <div ref={checkRef}>
-          <SectionCard
-            title="⑤ 导出前核对"
-            accent="var(--crm-purple)"
-            extra={
-              preview.missing.length ? (
-                <StatusDot tone={'red' as TagTone} label={`还缺 ${preview.missing.length} 项`} />
-              ) : (
-                <StatusDot tone={'green' as TagTone} label="必填已齐" />
-              )
-            }
-          >
-            <CheckOverview preview={preview} itemCount={items.length} />
+        <SideSheet
+          title="导出前核对"
+          visible={checkOpen && preview !== null}
+          onCancel={() => setCheckOpen(false)}
+          width={860}
+          footer={
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <Button onClick={() => setCheckOpen(false)}>返回修改</Button>
+              <Button
+                theme="solid"
+                type="primary"
+                loading={busy === 'export'}
+                onClick={() => {
+                  setCheckOpen(false)
+                  void exportWord()
+                }}
+              >
+                导出 Word
+              </Button>
+            </div>
+          }
+        >
+          {preview && (
+            <>
+              {preview.missing.length > 0 && (
+                <div
+                  style={{
+                    marginBottom: 14,
+                    padding: '10px 12px',
+                    border: '1px solid rgba(212, 56, 13, 0.35)',
+                    borderRadius: 8,
+                    background: 'rgba(212, 56, 13, 0.04)',
+                    fontSize: 13,
+                  }}
+                >
+                  还缺 {preview.missing.length} 项：「{preview.missing.join('、')}」。这几项会以红字留在
+                  Word 里，可以导出手动补，也可以先回表单填好再导。
+                </div>
+              )}
+              <CheckOverview preview={preview} itemCount={items.length} />
 
-            {CHECK_GROUPS.map((group) => (
-              <CheckGroup
-                key={group.title}
-                title={group.title}
-                keys={group.keys}
-                hint={group.hint}
-                danger={group.danger}
-                preview={preview}
-              />
-            ))}
+              {CHECK_GROUPS.map((group) => (
+                <CheckGroup
+                  key={group.title}
+                  title={group.title}
+                  keys={group.keys}
+                  hint={group.hint}
+                  danger={group.danger}
+                  preview={preview}
+                />
+              ))}
 
-            {otherKeys.length > 0 && (
-              <CheckGroup
-                title="其他（模板里的其余变量）"
-                keys={otherKeys}
-                preview={preview}
-              />
-            )}
-          </SectionCard>
-          </div>
-        )}
+              {otherKeys.length > 0 && (
+                <CheckGroup
+                  title="其他（模板里的其余变量）"
+                  keys={otherKeys}
+                  preview={preview}
+                />
+              )}
+            </>
+          )}
+        </SideSheet>
 
         {/* 历史导出：文件下到本机就脱离系统了，这里按客户留一份可再下载的底。 */}
         {(exportsQuery.data?.items.length ?? 0) > 0 && (
