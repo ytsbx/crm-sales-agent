@@ -365,7 +365,9 @@ export default function ContractBuilderPage() {
           ? String(row.quoted_price_exact)
           : String(row.quoted_price ?? ''),
         数量: row.quantity_exact ? String(row.quantity_exact) : String(row.quantity ?? ''),
-        产品备注: '',
+        // 报价明细本来就有 remark（quote_items.remark），这里原来写死空串，
+        // 等于把模板蓝色变量 {{产品备注}} 的唯一来源掐断了（2026-12-07 主人指出）。
+        产品备注: String(row.remark ?? ''),
       })),
     )
   }, [versionQuery.data])
@@ -909,6 +911,7 @@ export default function ContractBuilderPage() {
             <span>单价（不含税）</span>
             <span>数量</span>
             <span style={{ textAlign: 'right' }}>金额</span>
+            <span>备注</span>
             <span />
           </div>
           {items.length === 0 && (
@@ -956,6 +959,18 @@ export default function ContractBuilderPage() {
               <span style={{ fontSize: 13, textAlign: 'right' }}>
                 {money(toNumber(row.单价) * toNumber(row.数量))}
               </span>
+              {itemsLocked ? (
+                <span style={{ fontSize: 13, color: 'var(--crm-text-2)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {row.产品备注 || '—'}
+                </span>
+              ) : (
+                <Input
+                  size="small"
+                  style={ITEM_INPUT}
+                  value={row.产品备注}
+                  onChange={(value) => patchItem(index, { 产品备注: value })}
+                />
+              )}
               {itemsLocked ? (
                 <span />
               ) : (
@@ -1148,7 +1163,7 @@ const GRID_2: CSSProperties = {
 
 //: 明细表列宽：名称和备注给宽，数字列收窄，删除按钮固定 44px。
 //: 表头和每一行共用这一套，输入框才会和表头逐列对齐（2026-12-07 主人截图指出）。
-const ITEM_COLUMNS = '1.7fr 0.9fr 1fr 0.92fr 0.72fr 1.2fr 44px'
+const ITEM_COLUMNS = '1.7fr 0.9fr 1fr 0.92fr 0.72fr 1.15fr 1.2fr 44px'
 
 const ITEM_HEAD: CSSProperties = {
   display: 'grid',
