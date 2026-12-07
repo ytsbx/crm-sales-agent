@@ -204,7 +204,10 @@
   "confirm_return_received": "确认收到退货",
   "finance_return": "财务退回修改",
   "revise_return_amount": "修改被退回的退款金额",
+  "add_follower": "添加跟进人",
   "add_followers": "添加跟进人",
   "remove_follower": "移除跟进人",
-  "set_primary_follower": "设为主跟进人"
+  "set_primary_follower": "设为主跟进人",
+  "pool_add_follower": "公海添加跟进人",
+  "product_name_change_resolve": "核定聚水潭改名"
 }

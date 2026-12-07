@@ -53,7 +53,13 @@ class Settings(BaseSettings):
     # 文件存储：先用本地磁盘，接口按对象存储的形状写，将来换 OSS/MinIO 只改这里
     storage_provider: str = "local"
     file_root: str = "data/files"
-    max_upload_mb: int = 20
+    #: 视频专用存储根（通常指向公司 NAS 的挂载点）。
+    #: 留空 = 不启用分流，所有文件仍落 file_root —— 老部署行为完全不变。
+    #: 启用后只有视频进这里，图片/PDF/Office 等仍留服务器本地：
+    #: 视频占了附件体积的绝大部分，又不参与业务查询，把它们挪走即可腾空服务器，
+    #: 而小文件的读写仍走本地盘，不受 NAS 掉线影响。
+    video_file_root: str = ""
+    max_upload_mb: int = 500
 
     #: 批量导入一次最多返回多少条失败明细（防爆上限）。
     #: 默认 5000：正常导入的错误量远小于它，等于"全量返回"；
@@ -185,7 +191,11 @@ class Settings(BaseSettings):
     erp_provider: str = ""
     # Only catalog fields code/name/image are automated; manual and financial fields stay local.
     jst_product_sync_enabled: bool = False
+    # 分仓库存同步周期。库存是独立任务，保持原来的 5 分钟，不跟商品资料抢额度。
     jst_product_sync_minutes: int = Field(default=5, ge=1, le=1440)
+    # 商品资料没有变更 webhook，只能增量轮询；1 分钟一轮在当前 100 余个商品
+    # 的规模下约 3~5 次调用，远低于官方 100 次/分钟的限额。
+    jst_product_catalog_sync_minutes: int = Field(default=1, ge=1, le=1440)
     jst_product_initial_since: str = "2000-01-01 00:00:00"
     jst_product_bridge_root: str = "/opt/jst-erp-bridge"
     jst_product_reader_python: str = "/usr/bin/python3.10"

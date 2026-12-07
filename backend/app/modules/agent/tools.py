@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.audit import write_audit
 from app.core.data_scope import ensure_in_scope, scoped_owner_ids
 from app.core.deps import CurrentUser, ensure_permission
-from app.core.draft_visibility import draft_scope, private_draft
+from app.core.draft_visibility import draft_reader, draft_scope, private_draft
 from app.core.errors import AppError, ErrorCode
 from app.core.timebase import to_business
 from app.modules.customer.model import Contact, Customer
@@ -756,8 +756,7 @@ async def get_opportunity_detail(ctx: ToolContext, opportunity_id: int) -> dict:
             await ctx.session.execute(
                 select(QuoteVersion)
                 .where(QuoteVersion.quote_id == quote.id, or_(
-                    ~private_draft(QuoteVersion), QuoteVersion.created_by == ctx.user.id,
-                    and_(QuoteVersion.created_by.is_(None), (quote.created_by or quote.owner_id) == ctx.user.id),
+                    ~private_draft(QuoteVersion), draft_reader(QuoteVersion, ctx.user.id),
                 ))
                 .order_by(QuoteVersion.version_no.desc())
             )

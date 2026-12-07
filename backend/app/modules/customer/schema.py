@@ -20,6 +20,8 @@ class CustomerCreate(CreateModel):
     address: str | None = None
     domain: str | None = None
     tax_no: str | None = None
+    #: 法定代表人：开票资料和合同甲方段都要用（2026-12-07 加列）
+    legal_person: str | None = Field(default=None, max_length=64)
     #: 个人客户本人的联系方式；企业客户留空，联系方式在联系人上。
     phone: str | None = Field(default=None, max_length=32)
     wechat: str | None = Field(default=None, max_length=64)
@@ -51,6 +53,7 @@ class CustomerUpdate(PatchModel):
     address: str | None = None
     domain: str | None = None
     tax_no: str | None = None
+    legal_person: str | None = Field(default=None, max_length=64)
     phone: str | None = Field(default=None, max_length=32)
     wechat: str | None = Field(default=None, max_length=64)
     email: str | None = Field(default=None, max_length=128)

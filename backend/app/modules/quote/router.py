@@ -390,14 +390,16 @@ async def list_versions(
     session: AsyncSession = Depends(get_db),
 ):
     quote = await svc.get_visible_quote(session, user, quote_id)
-    from app.core.draft_visibility import private_draft
+    from app.core.draft_visibility import draft_reader, private_draft
 
     rows = (
         await session.execute(
             select(QuoteVersion)
             .where(QuoteVersion.quote_id == quote_id, or_(
                 ~private_draft(QuoteVersion),
-                func.coalesce(QuoteVersion.created_by, quote.created_by or quote.owner_id) == user.id,
+                # 未提交的版本不再只给创建人看：这张单的负责人、跟进人也算自己人，
+                # 否则他们看到的是「单是草稿、可选版本却是已审批」（2026-12-07 主人选 A）。
+                draft_reader(QuoteVersion, user.id),
             ))
             .order_by(QuoteVersion.version_no.desc())
         )

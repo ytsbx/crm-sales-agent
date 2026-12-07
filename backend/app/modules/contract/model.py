@@ -10,8 +10,20 @@
 """
 
 from datetime import date, datetime
+from decimal import Decimal
 
-from sqlalchemy import BigInteger, Boolean, Date, DateTime, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    Date,
+    DateTime,
+    ForeignKey,
+    Index,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.base import Base, IdMixin, JSONType
@@ -94,6 +106,138 @@ class ContractDocument(Base, IdMixin):
     # 后端据此把第二次请求认成"这份刚才已经传过了"，返回原来那份，
     # 而不是台账上多出一份内容完全相同的合同。
     request_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ContractDraft(Base, IdMixin):
+    """合同生成草稿：业务员在系统里填的东西先存这里，再从草稿出 Word。
+
+    为什么不直接用 `contract_documents`：
+    - 台账一落，就得回答"占不占合同号、作废走哪条路、快照钉哪一版"，
+      那是**正式合同**才需要回答的事；
+    - 草稿是"填到一半还没定"的东西，要能反复改、能整条删，不该污染台账，
+      也不该白占一个合同编号。
+
+    所以这里只存"填了什么"：不存文件、不进审批、不取号。
+
+    `fields` / `items` 整份存 JSON：
+    - 模板要哪些格、明细有哪些列，本来就是随模板变的，
+      加一格就改表结构的话，每改一次模板都要发一版迁移；
+    - 代价是不能按字段做 SQL 查询——草稿按客户/创建人翻就够了，不需要。
+    """
+
+    __tablename__ = "contract_drafts"
+    __table_args__ = (
+        # 列表页固定按"这个客户的草稿"翻，独立索引避免全表扫。
+        Index("ix_contract_draft_customer", "customer_id"),
+        Index("ix_contract_draft_owner", "created_by"),
+    )
+
+    customer_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("customers.id"))
+    subject_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("company_subjects.id"))
+    # 明细从哪一版报价带出来的：出过 V2/V3 时，草稿也要能说清依据哪一版。
+    quote_version_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("quote_versions.id"), nullable=True
+    )
+    doc_no: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    sign_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    #: 业务员填/改过的值，键是模板上的中文名，例如 {"甲方信用代码": "9133..."}。
+    fields: Mapped[dict] = mapped_column(JSONType, default=dict)
+    #: 业务员确认过的明细行；空列表表示"还没带明细"，不是"没有货"。
+    items: Mapped[list] = mapped_column(JSONType, default=list)
+    #: 最后一次成功导出 Word 的时间。用来区分"存了没导"和"导过了"。
+    last_exported_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class ContractExport(Base, IdMixin):
+    """每次「导出 Word」留一份底稿：那一刻真正交给业务员的那个文件。
+
+    为什么草稿之外还要这张表（2026-12-06 用户拍板"留底"）：
+    - 草稿只是"填到一半的工作台"，它会被继续改；导出后业务员拿走的文件
+      和草稿不再是同一份东西；
+    - 文件一下到本机就脱离系统，三个月后要回答"上个月给某客户的合同
+      到底是哪一版、金额多少、谁出的"，草稿只会显示**最后一次**填的内容，
+      答不了这个问题；
+    - 所以每导出一次就钉一份字节 + 校验值 + 当时的金额/抬头快照，
+      只增不改。重复导出就多一行，本身构成"改了几版"的痕迹。
+
+    与 `contract_documents`（正式合同台账）的区别，别混：
+    - 这里**不占合同号、不进审批、不参与作废**，也不代表客户已收到；
+    - 台账回答"这份合同签了没有"，这里只回答"系统出过哪几份 Word"。
+
+    `file_id` 指向 `files`：字节本体走统一存储（本地磁盘/对象存储都行），
+    这张表只存"是谁的、哪一次、多少钱"，不重复存字节。
+    """
+
+    __tablename__ = "contract_exports"
+    __table_args__ = (
+        # 生成页按客户翻"这个客户导出过几份"
+        Index("ix_contract_export_customer", "customer_id"),
+        # 从草稿追溯"这份草稿导出过几次"
+        Index("ix_contract_export_draft", "draft_id"),
+    )
+
+    customer_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("customers.id"))
+    #: 我方签约主体：合同乙方抬头永远从档案来，这里钉住当时选的是哪一家
+    subject_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("company_subjects.id"))
+    #: 从哪份草稿出来的。允许为空：业务员可以不存草稿直接导。
+    draft_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("contract_drafts.id"), nullable=True
+    )
+    #: 依据哪一版报价。报价出过 V2/V3 时，这是唯一能说清"金额依据哪一版"的东西。
+    quote_version_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("quote_versions.id"), nullable=True
+    )
+    #: 导出时写在合同上的编号；没填编号就是"待编号"（原样存，事后能看出当时没号）。
+    doc_no: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    sign_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    #: 文件本体（files 表），下载前要按 checksum 校验，损坏件不能发给客户
+    file_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("files.id"))
+    #: 落盘时的文件名：下载时按它命名，和业务员当时看到的一致
+    file_name: Mapped[str] = mapped_column(String(255))
+    #: 当时的含税总金额与行数：列表页直接显示，不用为了看一眼金额去解析 docx
+    total_with_tax: Mapped[Decimal | None] = mapped_column(Numeric(18, 2), nullable=True)
+    item_count: Mapped[int] = mapped_column(BigInteger, default=0)
+    #: 导出时还剩几处红字要在 Word 里人工确认（0 = 全填满了）
+    pending_red_hints: Mapped[int] = mapped_column(BigInteger, default=0)
+    created_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class ContractMediaLink(Base, IdMixin):
+    r"""签署回传的外部文件链接（视频为主）。
+
+    为什么不在库里存视频本体（2026-12-07 主人定：上传 NAS，服务器只留链接）：
+    一份合同的签约视频 2–3 个、十来分钟，按 1080p 算一单就是 1–3 GB，
+    塞进应用服务器迟早把盘撑满，备份也跟着变形。视频留在 NAS，这里只记
+    "哪个文件、在哪"，点开就能看，CRM 不承担存储和带宽。
+
+    url 两种形态都收：http(s) 分享链接（浏览器能直接打开），或 \\server\share
+    这种共享路径（只能复制到资源管理器里打开，前端会提示）。
+    """
+
+    __tablename__ = "contract_media_links"
+    __table_args__ = (
+        Index("ix_contract_media_links_doc", "document_id"),
+    )
+
+    document_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("contract_documents.id"), nullable=False
+    )
+    #: 给业务员看的名字，如「签约现场」「客户盖章特写」
+    title: Mapped[str] = mapped_column(String(64))
+    #: 链接或共享路径，原样存
+    url: Mapped[str] = mapped_column(Text)
+    #: 可选说明：多大、多长、谁拍的
+    note: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

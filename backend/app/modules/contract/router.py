@@ -2,6 +2,7 @@
 
 import logging
 from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
 
 from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import select, update
@@ -16,10 +17,12 @@ from app.core.errors import AppError, ErrorCode
 from app.core.response import ok, page_data
 from app.modules.contract import service as svc
 from app.modules.contract.schema import (
+    ContractDocxDraft,
     ContractOaStart,
     DocumentCreate,
     DocumentSign,
     DocumentVoid,
+    MediaLinkCreate,
     TemplateFileCreate,
 )
 from app.modules.dingtalk import service as dingtalk_service
@@ -422,6 +425,10 @@ async def get_document(
     # 签署原件清单：已签状态下前端要有"看签回来的那一份"的入口。
     # 不给的话，用户点「下载」拿到的是生成稿，却以为拿的是签署件。
     result["signed_files"] = await svc.list_signed_files(session, doc.id)
+    # 签署回传的外部文件（视频在 NAS，CRM 只存链接）：详情页要能直接列出并打开。
+    result["media_links"] = await svc.list_media_links(session, doc.id)
+    # 列表接口用聚合给这个数；详情这里直接数明细，两个入口对同一份合同必须同值。
+    result["media_link_count"] = len(result["media_links"])
     # **OA 行的活数据**（2026-10-16 加）：`filled_data._dingtalk_oa` 只是快照，
     # 里面没有行 id、也没有 `allowed_actions` —— 而"结果待人工核对"时的
     # 认领/重发/作废三个按钮**必须**按服务端给的动作清单渲染（前端自己判状态
@@ -496,6 +503,62 @@ async def sign_document(
     )
     await session.commit()
     return ok(svc.serialize_document(doc), "已登记签署")
+
+
+@router.get("/contract-documents/{doc_id}/media-links")
+async def list_media_links(
+    doc_id: int,
+    user: CurrentUser = Depends(require_permission("order:view")),
+    session: AsyncSession = Depends(get_db),
+):
+    doc = await svc.get_doc_or_404(session, doc_id)
+    await _ensure_doc_in_scope(session, user, doc)
+    return ok(await svc.list_media_links(session, doc.id))
+
+
+@router.post("/contract-documents/{doc_id}/media-links")
+async def add_media_link(
+    doc_id: int,
+    payload: MediaLinkCreate,
+    request: Request,
+    user: CurrentUser = Depends(require_permission("order:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    """登记签署回传的视频链接（文件在 NAS/网盘，CRM 只存位置）。"""
+    doc = await svc.get_doc_or_404(session, doc_id)
+    await _ensure_doc_in_scope(session, user, doc)
+    row = await svc.add_media_link(session, doc.id, payload, user.id)
+    await write_audit(
+        session, operator_id=user.id, action="add_media_link", business_type="contract",
+        business_id=doc.id, after={"title": payload.title, "url": payload.url},
+        ip=client_ip(request),
+    )
+    await session.commit()
+    return ok(row)
+
+
+@router.delete("/contract-media-links/{link_id}")
+async def delete_media_link(
+    link_id: int,
+    request: Request,
+    user: CurrentUser = Depends(require_permission("order:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    from app.modules.contract.model import ContractMediaLink
+
+    row = await session.get(ContractMediaLink, link_id)
+    if row is None or row.deleted_at is not None:
+        raise AppError(ErrorCode.NOT_FOUND, "这条链接不存在", 404)
+    doc = await svc.get_doc_or_404(session, row.document_id)
+    await _ensure_doc_in_scope(session, user, doc)
+    await svc.delete_media_link(session, link_id)
+    await write_audit(
+        session, operator_id=user.id, action="delete_media_link", business_type="contract",
+        business_id=doc.id, before={"title": row.title, "url": row.url},
+        ip=client_ip(request),
+    )
+    await session.commit()
+    return ok({"id": link_id})
 
 
 @router.get("/contract-documents/{doc_id}/download")
@@ -763,3 +826,765 @@ async def contract_oa_form(doc_id: int,
     doc = await svc.get_doc_or_404(session, doc_id)
     await _ensure_doc_in_scope(session, user, doc)
     return ok(await submission_form(session, user, doc))
+
+
+# ===== 合同 Word 导出（2026-12-05） =====
+#
+# 只做"预览/导出"：**不落台账、不占合同号**。台账仍走原来的上传原件流程，
+# 因为草稿一旦进台账，就得回答"作废走哪条路、快照存哪一版"——那是另一件事，
+# 先把"填完就能出 Word"这条链跑通。
+#
+# 缺字段时不返回半成品：把缺的中文名一次性列给前端（`missing`），
+# 业务员照着补，比收到一份印着 {{甲方名称}} 的合同再回头改强。
+
+async def _apply_draft(payload: ContractDocxDraft, session: AsyncSession) -> ContractDocxDraft:
+    """打开草稿再出合同时，用草稿里存的值补上请求体没带的项。
+
+    请求体优先：业务员这次改过的值不能被旧草稿盖回去。
+    只补标量（编号/日期/报价版本）和 fields；
+    明细不在这里补——它要么按 `quote_version_id` 从报价快照带，
+    要么由前端把改过的行整单传上来，避免这里再转一次类型。
+    """
+    if not payload.draft_id:
+        return payload
+
+    from app.modules.contract.model import ContractDraft
+
+    draft = await session.get(ContractDraft, payload.draft_id)
+    if draft is None or draft.deleted_at is not None:
+        raise AppError(ErrorCode.NOT_FOUND, "草稿不存在或已删除", 404)
+    if draft.customer_id != payload.customer_id:
+        raise AppError(ErrorCode.PARAM_ERROR, "草稿和客户对不上，请重新打开草稿", 422)
+
+    patch: dict = {}
+    if not payload.fields:
+        patch["fields"] = draft.fields or {}
+    if payload.quote_version_id is None:
+        patch["quote_version_id"] = draft.quote_version_id
+    if not payload.doc_no:
+        patch["doc_no"] = draft.doc_no
+    if payload.sign_date is None:
+        patch["sign_date"] = draft.sign_date
+    return payload.model_copy(update=patch) if patch else payload
+
+
+async def _prepare_docx(
+    payload: ContractDocxDraft,
+    user: CurrentUser,
+    session: AsyncSession,
+) -> tuple[dict, list[dict], list[str], dict[str, str]]:
+    """把一次导出要的数据备齐；预览和导出共用，避免两条路算出不同金额。"""
+    from datetime import date as _date
+
+    from app.modules.company.model import CompanySubject
+    from app.modules.contract.docx_service import build_context
+    from app.modules.customer.model import Customer
+    from app.modules.quote.model import QuoteItem
+
+    customer = await session.get(Customer, payload.customer_id)
+    if customer is None:
+        raise AppError(ErrorCode.NOT_FOUND, "客户不存在", 404)
+    await ensure_in_scope(session, user, owner_id=customer.owner_id, label="客户")
+
+    subject = await session.get(CompanySubject, payload.subject_id)
+    if subject is None:
+        raise AppError(ErrorCode.NOT_FOUND, "签约主体不存在", 404)
+
+    # 明细来源：显式传了 items 就用它（业务员可能改过价），否则按报价版本快照带。
+    raw_items: list[dict] = []
+    if payload.items:
+        raw_items = [item.model_dump() for item in payload.items]
+    elif payload.quote_version_id:
+        rows = (
+            await session.execute(
+                select(QuoteItem)
+                .where(QuoteItem.quote_version_id == payload.quote_version_id)
+                .order_by(QuoteItem.id)
+            )
+        ).scalars().all()
+        if not rows:
+            raise AppError(ErrorCode.PARAM_ERROR, "这张报价版本没有明细，无法带出合同货物", 422)
+        raw_items = [
+            {
+                "产品名称": row.sku_name_snapshot or "定制件",
+                "产品编码": row.sku_code_snapshot,
+                "规格型号": row.spec_snapshot,
+                "不含税单价": str(row.quoted_price or 0),
+                "数量": str(row.quantity or 0),
+                "产品备注": "",
+            }
+            for row in rows
+        ]
+    if not raw_items:
+        raise AppError(ErrorCode.REQUIRED_FIELD_MISSING, "至少要有一条产品明细", 422)
+
+    return build_context(
+        doc_no=(payload.doc_no or "").strip() or "待编号",
+        sign_date=payload.sign_date or _date.today(),
+        # 客户档案有的就带出来（2026-12-07 改）：
+        # 原来只带名称，理由是"税号 87 家全空、带空值像已经填好"。
+        # 现在改成"有值就带、空着在核对页标「待填」"—— 地址 59 家其实有，
+        # 一律让人重打一遍才是浪费；空的那几家照样看得见是空的。
+        customer={
+            "name": customer.name,
+            "tax_no": customer.tax_no,
+            "legal_person": customer.legal_person,
+            "address": customer.address,
+        },
+        subject={
+            "name": subject.name,
+            "credit_code": subject.credit_code,
+            "legal_person": subject.legal_person,
+            "phone": subject.phone,
+            "address": subject.address,
+        },
+        raw_items=raw_items,
+        fields=payload.fields,
+    )
+
+
+@router.post("/contracts/docx/preview")
+async def preview_contract_docx(
+    payload: ContractDocxDraft,
+    user: CurrentUser = Depends(require_permission("order:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    """导出前看一眼：每个变量填了什么、是谁填的、还缺什么。
+
+    前端拿这个渲染"核对清单"，业务员确认后再调 `/contracts/docx` 出文件。
+    """
+    payload = await _apply_draft(payload, session)
+    context, items, missing, sources = await _prepare_docx(payload, user, session)
+    return ok(
+        {
+            "values": context,
+            "sources": sources,
+            "items": items,
+            "missing": missing,
+        }
+    )
+
+
+@router.post("/contracts/docx")
+async def export_contract_docx(
+    payload: ContractDocxDraft,
+    request: Request,
+    user: CurrentUser = Depends(require_permission("order:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    from urllib.parse import quote as _quote
+
+    from fastapi.responses import Response
+
+    from app.core.config import settings
+    from app.modules.contract.docx_render import render_contract
+    from app.modules.contract.model import ContractDraft, ContractExport
+    from app.modules.file import storage
+    from app.modules.file.model import FileRecord
+
+    payload = await _apply_draft(payload, session)
+    # 兜底：没存过草稿、请求里也没号（例如直接点导出），这里现取一个。
+    # 取号和插入在同一个事务，导出失败会一起回滚，不会白占一个号。
+    allocated_doc_no = ""
+    if not (payload.doc_no or "").strip():
+        allocated_doc_no = await _next_contract_no(session)
+        payload = payload.model_copy(update={"doc_no": allocated_doc_no})
+    context, items, missing, _sources = await _prepare_docx(payload, user, session)
+    if missing:
+        raise AppError(
+            ErrorCode.REQUIRED_FIELD_MISSING,
+            "还缺这些必填项：" + "、".join(missing),
+            422,
+        )
+
+    blob, leftover, hints = render_contract(context, items)
+    if leftover:
+        raise AppError(
+            ErrorCode.PARAM_ERROR,
+            "模板里还有没填的地方：" + "、".join(leftover),
+            422,
+        )
+
+    filename = f"{(payload.doc_no or context['合同编号'])}-{context['甲方名称']}.docx"
+
+    # 归一化金额：context 里是给合同看的千分位字符串（"13,500.00"），
+    # 入库要 Numeric 才比得了大小、算得了合计。
+    try:
+        total_with_tax = Decimal(context.get("合同总价", "0").replace(",", ""))
+    except (InvalidOperation, ValueError):
+        total_with_tax = None
+
+    # 留底（2026-12-06）：字节先落盘，再登记文件 + 导出行，**同一次提交**。
+    # 顺序不能反：先登记后写盘的话，事务提交了文件却可能没写成功，
+    # 列表里就会出现一条点开 404 的记录。
+    object_key, size, checksum = await storage.save_bytes(blob, ".docx")
+    try:
+        file_row = FileRecord(
+            storage_provider=settings.storage_provider,
+            object_key=object_key,
+            file_name=filename,
+            mime_type=(
+                "application/vnd.openxmlformats-officedocument"
+                ".wordprocessingml.document"
+            ),
+            size=size,
+            checksum=checksum,
+            uploaded_by=user.id,
+        )
+        session.add(file_row)
+        await session.flush()
+        session.add(
+            ContractExport(
+                customer_id=payload.customer_id,
+                subject_id=payload.subject_id,
+                draft_id=payload.draft_id,
+                quote_version_id=payload.quote_version_id,
+                doc_no=(payload.doc_no or "").strip() or None,
+                sign_date=payload.sign_date,
+                file_id=file_row.id,
+                file_name=filename,
+                total_with_tax=total_with_tax,
+                item_count=len(items),
+                pending_red_hints=hints,
+                created_by=user.id,
+                created_at=datetime.now(UTC),
+            )
+        )
+        # 出过文件就在草稿上打个时间戳：列表页据此区分"存了没导"和"导过了"。
+        if payload.draft_id:
+            draft = await session.get(ContractDraft, payload.draft_id)
+            if draft is not None and draft.deleted_at is None:
+                # 这次现取的号要落到草稿上，否则下次打开草稿又没号，会再发一个新号
+                if not draft.doc_no:
+                    draft.doc_no = payload.doc_no
+                draft.last_exported_at = datetime.now(UTC)
+                draft.updated_at = datetime.now(UTC)
+        # 回写客户档案要业务员勾选（2026-12-07）：合同上的送达地址不一定是
+        # 客户注册地址，让他自己决定要不要存回，别默认替人做主。
+        backfilled = (
+            await _backfill_customer_invoice(session, payload, user.id)
+            if payload.save_customer_info
+            else {}
+        )
+        subject_filled = (
+            await _backfill_subject_info(session, payload, user.id)
+            if payload.save_subject_info
+            else {}
+        )
+        await session.commit()
+    except BaseException:
+        # 没能提交的这份文件不能留在盘上变成孤儿；但**先查库再删**——
+        # commit 抛异常不等于没提交（提交成功、回执丢了同样抛），
+        # 那时库里有记录、盘上却没文件，比留个孤儿更糟。
+        await _discard_uncommitted_export(session, object_key)
+        raise
+
+    return Response(
+        content=blob,
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{_quote(filename)}",
+            # 提示前端：还有几处红字要在 Word 里人工确认（不阻断导出）。
+            "X-Contract-Hints": str(hints),
+            # 这次顺手补进客户档案几项开票信息（0 = 档案本来就齐，或本次没填）
+            "X-Backfilled": str(len(backfilled)),
+            # 这次顺手补进签约主体档案几项（法人/电话/地址），同样只补空
+            "X-Subject-Backfilled": str(len(subject_filled)),
+        },
+    )
+
+
+#: 合同上的客户开票信息 → 客户档案字段。
+#: 2026-12-07 加了法定代表人：客户表新增 legal_person 列，这一项才能存回去。
+CUSTOMER_INVOICE_FIELDS = (
+    ("tax_no", "甲方信用代码"),
+    ("legal_person", "甲方法定代表人"),
+    ("address", "甲方联系地址"),
+)
+
+
+async def _backfill_customer_invoice(session, payload, user_id: int) -> dict[str, str]:
+    """把这次合同上填的客户开票信息补进客户档案，**只补空、不覆盖**。
+
+    用户 2026-12-07 口径："只补空，不覆盖"。
+
+    为什么用条件 UPDATE 而不是"读出来判断再赋值"：
+    两个业务员同时给同一客户出合同时，读改写会让后写的那份盖掉前一份；
+    把"字段为空"写进 WHERE，就由数据库保证只有第一个落地的生效，
+    第二个的 rowcount 是 0，什么都不改。
+
+    为什么只在导出时回写、存草稿时不写：
+    草稿是"填到一半"的东西，业务员可能填错又改；只有导出这一步代表
+    "这份开票信息要拿去对外用了"，这时候落进档案才可信。
+    """
+    from sqlalchemy import or_, update
+
+    from app.core.audit import write_audit
+    from app.modules.customer.model import Customer
+
+    filled: dict[str, str] = {}
+    for column, key in CUSTOMER_INVOICE_FIELDS:
+        value = (payload.fields.get(key) or "").strip()
+        if not value:
+            continue
+        target = getattr(Customer, column)
+        result = await session.execute(
+            update(Customer)
+            .where(
+                Customer.id == payload.customer_id,
+                or_(target.is_(None), target == ""),
+            )
+            .values({column: value})
+        )
+        if result.rowcount:
+            filled[column] = value
+
+    if filled:
+        await write_audit(
+            session,
+            operator_id=user_id,
+            action="update",
+            business_type="customer",
+            business_id=payload.customer_id,
+            after={
+                "reason": "合同导出时补齐客户开票信息（只补空，不覆盖已有值）",
+                "fields": filled,
+            },
+        )
+    return filled
+
+
+#: 合同上现填的乙方信息 → 签约主体档案字段。只放主体表真有的三列。
+SUBJECT_INFO_FIELDS = (
+    ("legal_person", "乙方法定代表人"),
+    ("phone", "乙方电话"),
+    ("address", "乙方地址"),
+)
+
+
+async def _backfill_subject_info(session, payload, user_id: int) -> dict[str, str]:
+    """把合同上现填的乙方三项补进签约主体档案，**只补空、不覆盖**。
+
+    为什么不干脆拦住"先去设置页补"：31 家主体里只有天初一家有法人/电话/地址，
+    其余 30 家一拦就没法开单。让他现填、填完存回，用一家补一家（2026-12-07 口径）。
+
+    这里同样用条件 UPDATE 而不是读改写：两个业务员同时用同一家主体出合同时，
+    "字段为空"由数据库保证只有第一个落地的生效，第二个 rowcount 是 0。
+    """
+    from sqlalchemy import or_, update
+
+    from app.core.audit import write_audit
+    from app.modules.company.model import CompanySubject
+
+    filled: dict[str, str] = {}
+    for column, key in SUBJECT_INFO_FIELDS:
+        value = (payload.fields.get(key) or "").strip()
+        if not value:
+            continue
+        target = getattr(CompanySubject, column)
+        result = await session.execute(
+            update(CompanySubject)
+            .where(
+                CompanySubject.id == payload.subject_id,
+                or_(target.is_(None), target == ""),
+            )
+            .values({column: value, "updated_at": datetime.now(UTC)})
+        )
+        if result.rowcount:
+            filled[column] = value
+
+    if filled:
+        await write_audit(
+            session,
+            operator_id=user_id,
+            action="update",
+            business_type="company_subject",
+            business_id=payload.subject_id,
+            after={
+                "reason": "合同导出时补齐签约主体信息（只补空，不覆盖已有值）",
+                "fields": filled,
+            },
+        )
+    return filled
+
+
+async def _next_contract_no(session) -> str:
+    """合同编号：`CT` + 日期 + 4 位流水（如 CT202612070001），系统自己取。
+
+    为什么不能只调 `numbering.generate_for`：老台账（ContractDocument）和新草稿
+    （ContractDraft）共用 `contract` 号段，而 generate_for 的"占用探测"只认一张表。
+    只查草稿的话，会发出一个台账已经用掉的号，老台账那条唯一约束就会炸。
+
+    所以这里自己拼：探测两张表都算占用，播种取两边的最大流水。
+    计数器本身仍是 `number_sequences` 那一行，行锁保证并发下不会发重号。
+    """
+    from sqlalchemy import select
+
+    from app.modules.contract.model import ContractDocument, ContractDraft
+    from app.modules.settings import numbering
+    from app.core.timebase import now_business
+
+    rule = await numbering.get_rule(session, "contract")
+
+    async def taken(_rule, candidate: str) -> bool:
+        for model in (ContractDocument, ContractDraft):
+            row = (
+                await session.execute(
+                    select(model.id).where(model.doc_no == candidate).limit(1)
+                )
+            ).first()
+            if row is not None:
+                return True
+        return False
+
+    moment = now_business()
+    seeds = [
+        await numbering.period_max_number(
+            session, model=model, column=model.doc_no, rule=rule, now=moment
+        )
+        for model in (ContractDocument, ContractDraft)
+    ]
+    number = await numbering.next_number(
+        session, "contract", now=moment, taken=taken, seed_from=max(seeds, default=0)
+    )
+    numbering.validate_number_length(number, ContractDraft.doc_no.type.length)
+    return number
+
+
+async def _discard_uncommitted_export(session: AsyncSession, object_key: str) -> None:
+    """本次落盘但没能提交的导出文件：确认库里确实没有登记才删。
+
+    与 `file/service.discard_unregistered_upload` 同一条纪律：
+    只按本次 object_key 精确删，删之前先查 `files`——查得到说明事务其实提交了，
+    这份文件正被某条导出行引用，删掉就是"记录在、文件没了"。
+    """
+    from app.modules.file import storage
+    from app.modules.file.model import FileRecord
+
+    try:
+        await session.rollback()
+        registered = (
+            await session.execute(
+                select(FileRecord.id).where(FileRecord.object_key == object_key)
+            )
+        ).first()
+        await session.rollback()
+        if registered is None:
+            storage.delete_object(object_key)
+    except Exception:  # noqa: BLE001 —— 清理失败不能盖掉真正的上报错
+        logger.warning("导出留底失败，且临时文件清理失败：%s", object_key, exc_info=True)
+
+
+def _export_brief(row, customer_name=None, subject_name=None, creator_name=None) -> dict:
+    """导出行对外形状：日期/金额一律转字符串，前端不再处理时区与小数位。"""
+    return {
+        "id": row.id,
+        "customer_id": row.customer_id,
+        "customer_name": customer_name,
+        "subject_id": row.subject_id,
+        "subject_name": subject_name,
+        "draft_id": row.draft_id,
+        "quote_version_id": row.quote_version_id,
+        "doc_no": row.doc_no or "待编号",
+        "sign_date": row.sign_date.isoformat() if row.sign_date else None,
+        "file_name": row.file_name,
+        "total_with_tax": f"{row.total_with_tax:.2f}" if row.total_with_tax is not None else None,
+        "item_count": row.item_count,
+        "pending_red_hints": row.pending_red_hints,
+        "created_by": row.created_by,
+        "creator_name": creator_name,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+    }
+
+
+@router.get("/contracts/docx/exports")
+async def list_contract_exports(
+    customer_id: int | None = Query(None),
+    draft_id: int | None = Query(None),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=200),
+    user: CurrentUser = Depends(require_permission("order:view")),
+    session: AsyncSession = Depends(get_db),
+):
+    """系统出过哪些 Word：按客户/草稿翻，找得回上个月那份。
+
+    只读历史，不代表客户收到、也不代表签了——签没签看合同台账。
+    """
+    from sqlalchemy import func as _func
+
+    from app.modules.company.model import CompanySubject
+    from app.modules.contract.model import ContractExport
+    from app.modules.customer.model import Customer
+    from app.modules.user.model import User
+
+    owner_ids = await scoped_owner_ids(session, user)
+    stmt = (
+        select(ContractExport, Customer.name, CompanySubject.name, User.name)
+        .join(Customer, Customer.id == ContractExport.customer_id)
+        .join(CompanySubject, CompanySubject.id == ContractExport.subject_id)
+        .outerjoin(User, User.id == ContractExport.created_by)
+        .where(Customer.deleted_at.is_(None))
+    )
+    if owner_ids is not None:
+        stmt = stmt.where(Customer.owner_id.in_(owner_ids))
+    if customer_id:
+        stmt = stmt.where(ContractExport.customer_id == customer_id)
+    if draft_id:
+        stmt = stmt.where(ContractExport.draft_id == draft_id)
+
+    total = (
+        await session.execute(select(_func.count()).select_from(stmt.subquery()))
+    ).scalar_one()
+    rows = (
+        await session.execute(
+            stmt.order_by(ContractExport.created_at.desc(), ContractExport.id.desc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
+    ).all()
+    return ok(
+        page_data(
+            [
+                _export_brief(row, customer_name=cname, subject_name=sname, creator_name=uname)
+                for row, cname, sname, uname in rows
+            ],
+            total,
+            page,
+            page_size,
+        )
+    )
+
+
+@router.get("/contracts/docx/exports/{export_id}/download")
+async def download_contract_export(
+    export_id: int,
+    user: CurrentUser = Depends(require_permission("order:view")),
+    session: AsyncSession = Depends(get_db),
+):
+    """按留底记录下载当初那份字节。
+
+    不重新渲染：重新渲染等于"再算一遍"，渲染器或模板一升级，
+    同一份合同的字节就变了，和当初发给客户的对不上。
+    """
+    from urllib.parse import quote as _quote
+
+    from fastapi.responses import Response
+
+    from app.modules.contract.model import ContractExport
+    from app.modules.contract.support import verified_content
+    from app.modules.customer.model import Customer
+    from app.modules.file.model import FileRecord
+
+    row = await session.get(ContractExport, export_id)
+    if row is None:
+        raise AppError(ErrorCode.NOT_FOUND, "导出记录不存在", 404)
+    customer = await session.get(Customer, row.customer_id)
+    if customer is None or customer.deleted_at is not None:
+        raise AppError(ErrorCode.NOT_FOUND, "客户不存在", 404)
+    await ensure_in_scope(session, user, owner_id=customer.owner_id, label="客户")
+
+    record = await session.get(FileRecord, row.file_id)
+    # verified_content 会核对大小与 sha256：盘上那份被改过/截断就拒绝下发，
+    # 不能把一份"看着像合同"的损坏件发给客户。
+    content = verified_content(record)
+    return Response(
+        content=content,
+        media_type=record.mime_type
+        or "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        headers={
+            "Content-Disposition": (
+                f"attachment; filename*=UTF-8''{_quote(record.file_name)}"
+            )
+        },
+    )
+
+
+# ===== 合同草稿（2026-12-06） =====
+#
+# 口径：业务员先在系统里把合同要填的东西填完、存下来，再从草稿出 Word。
+# 草稿**不占合同号、不进台账、不进审批**——它只是"填到一半的工作台"。
+# 删除是软删（deleted_at），因为草稿可能是别人正在用的那一份，硬删后排查不了。
+
+def _draft_brief(draft) -> dict:
+    """列表/详情共用的返回形状。日期一律转字符串，前端不用再做时区换算。"""
+    return {
+        "id": draft.id,
+        "customer_id": draft.customer_id,
+        "subject_id": draft.subject_id,
+        "quote_version_id": draft.quote_version_id,
+        "doc_no": draft.doc_no,
+        "sign_date": draft.sign_date.isoformat() if draft.sign_date else None,
+        "fields": draft.fields or {},
+        "items": draft.items or [],
+        "last_exported_at": (
+            draft.last_exported_at.isoformat() if draft.last_exported_at else None
+        ),
+        "updated_at": draft.updated_at.isoformat() if draft.updated_at else None,
+    }
+
+
+async def _ensure_customer_readable(session, user, customer_id: int):
+    """草稿读写都先过客户数据范围，避免业务员看到别人客户的合同底稿。"""
+    from app.modules.customer.model import Customer
+
+    customer = await session.get(Customer, customer_id)
+    if customer is None or customer.deleted_at is not None:
+        raise AppError(ErrorCode.NOT_FOUND, "客户不存在", 404)
+    await ensure_in_scope(session, user, owner_id=customer.owner_id, label="客户")
+    return customer
+
+
+@router.get("/contracts/docx/drafts")
+async def list_contract_drafts(
+    customer_id: int | None = Query(None),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=200),
+    user: CurrentUser = Depends(require_permission("order:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    from sqlalchemy import func as _func
+
+    from app.modules.contract.model import ContractDraft
+    from app.modules.customer.model import Customer
+
+    owner_ids = await scoped_owner_ids(session, user)
+    stmt = (
+        select(ContractDraft, Customer.name)
+        .join(Customer, Customer.id == ContractDraft.customer_id)
+        .where(ContractDraft.deleted_at.is_(None), Customer.deleted_at.is_(None))
+    )
+    if owner_ids is not None:
+        stmt = stmt.where(Customer.owner_id.in_(owner_ids))
+    if customer_id:
+        stmt = stmt.where(ContractDraft.customer_id == customer_id)
+
+    # 计数用子查询：直接 count() 会保留 join 的列，和分页口径不一致。
+    total = (
+        await session.execute(select(_func.count()).select_from(stmt.subquery()))
+    ).scalar_one()
+    rows = (
+        await session.execute(
+            stmt.order_by(ContractDraft.updated_at.desc())
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
+    ).all()
+    return ok(
+        page_data(
+            [{**_draft_brief(d), "customer_name": name} for d, name in rows],
+            total,
+            page,
+            page_size,
+        )
+    )
+
+
+@router.get("/contracts/docx/drafts/{draft_id}")
+async def get_contract_draft(
+    draft_id: int,
+    user: CurrentUser = Depends(require_permission("order:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    from app.modules.contract.model import ContractDraft
+
+    draft = await session.get(ContractDraft, draft_id)
+    if draft is None or draft.deleted_at is not None:
+        raise AppError(ErrorCode.NOT_FOUND, "草稿不存在或已删除", 404)
+    await _ensure_customer_readable(session, user, draft.customer_id)
+    return ok(_draft_brief(draft))
+
+
+@router.post("/contracts/docx/drafts")
+async def create_contract_draft(
+    payload: ContractDocxDraft,
+    user: CurrentUser = Depends(require_permission("order:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    """新建草稿：允许填一半就存，所以不跑必填校验（校验在导出那一步）。"""
+    from app.modules.company.model import CompanySubject
+    from app.modules.contract.model import ContractDraft
+
+    await _ensure_customer_readable(session, user, payload.customer_id)
+    subject = await session.get(CompanySubject, payload.subject_id)
+    if subject is None:
+        raise AppError(ErrorCode.NOT_FOUND, "签约主体不存在", 404)
+
+    now = datetime.now(UTC)
+    draft = ContractDraft(
+        customer_id=payload.customer_id,
+        subject_id=payload.subject_id,
+        quote_version_id=payload.quote_version_id,
+        # 编号系统自己取（2026-12-07）：业务员不再手填，也不会撞号。
+        # 同一次事务里取号，草稿存失败时计数器跟着回滚，不留空号。
+        doc_no=await _next_contract_no(session),
+        sign_date=payload.sign_date,
+        fields={k: str(v) for k, v in (payload.fields or {}).items()},
+        items=[item.model_dump() for item in (payload.items or [])],
+        created_by=user.id,
+        created_at=now,
+        updated_at=now,
+    )
+    session.add(draft)
+    await session.commit()
+    await session.refresh(draft)
+    return ok(_draft_brief(draft))
+
+
+@router.put("/contracts/docx/drafts/{draft_id}")
+async def update_contract_draft(
+    draft_id: int,
+    payload: ContractDocxDraft,
+    user: CurrentUser = Depends(require_permission("order:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    """整份覆盖保存（不是 PATCH）。
+
+    前端是"整张表单点保存"，逐字段合并反而会出现"页面上删掉的字还在库里"。
+    """
+    from app.modules.company.model import CompanySubject
+    from app.modules.contract.model import ContractDraft
+
+    draft = await session.get(ContractDraft, draft_id)
+    if draft is None or draft.deleted_at is not None:
+        raise AppError(ErrorCode.NOT_FOUND, "草稿不存在或已删除", 404)
+    await _ensure_customer_readable(session, user, draft.customer_id)
+
+    # 草稿换了客户也要能存，但新客户同样要过数据范围。
+    if payload.customer_id != draft.customer_id:
+        await _ensure_customer_readable(session, user, payload.customer_id)
+    subject = await session.get(CompanySubject, payload.subject_id)
+    if subject is None:
+        raise AppError(ErrorCode.NOT_FOUND, "签约主体不存在", 404)
+
+    draft.customer_id = payload.customer_id
+    draft.subject_id = payload.subject_id
+    draft.quote_version_id = payload.quote_version_id
+    # 号发出去就不再改：老草稿没号才补一个（改号会让已经发出去的合同对不上账）
+    if not draft.doc_no:
+        draft.doc_no = await _next_contract_no(session)
+    draft.sign_date = payload.sign_date
+    draft.fields = {k: str(v) for k, v in (payload.fields or {}).items()}
+    draft.items = [item.model_dump() for item in (payload.items or [])]
+    draft.updated_at = datetime.now(UTC)
+    await session.commit()
+    await session.refresh(draft)
+    return ok(_draft_brief(draft))
+
+
+@router.delete("/contracts/docx/drafts/{draft_id}")
+async def delete_contract_draft(
+    draft_id: int,
+    user: CurrentUser = Depends(require_permission("order:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    from app.modules.contract.model import ContractDraft
+
+    draft = await session.get(ContractDraft, draft_id)
+    if draft is None or draft.deleted_at is not None:
+        raise AppError(ErrorCode.NOT_FOUND, "草稿不存在或已删除", 404)
+    await _ensure_customer_readable(session, user, draft.customer_id)
+
+    draft.deleted_at = datetime.now(UTC)
+    draft.updated_at = datetime.now(UTC)
+    await session.commit()
+    return ok({"id": draft_id, "deleted": True})

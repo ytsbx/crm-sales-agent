@@ -95,11 +95,11 @@ class NumberingRuleUpdate(PatchModel):
 class DictionaryItemCreate(BaseModel):
     """字典项（03-API §36）。
 
-    受控词表（目前只有客户等级）：同一份名单集中维护、业务表单只允许选启用的项 ——
+    受控词表：同一份名单集中维护、业务表单只允许选启用的项 ——
     否则同一个值会被录成好几种写法，统计口径就散了。
 
-    产品分类**曾经**也走这里，2026-10-15 已退役（改成产品页直接填写）；见
-    `model.DictionaryItem.type` 上的说明。
+    目前用于客户等级、产品大类、款式分类。产品分类曾在 2026-10-15 改成
+    产品页直接填写，2026-12-07 又按主人拍板恢复成固定下拉字典。
     """
 
     model_config = ConfigDict(extra="ignore")

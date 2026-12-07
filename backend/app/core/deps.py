@@ -53,14 +53,9 @@ class CurrentUser:
         return code in self.permissions
 
 
-async def get_current_user(
-    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
-    session: AsyncSession = Depends(get_db),
-) -> CurrentUser:
-    if credentials is None or not credentials.credentials:
-        raise AppError(ErrorCode.UNAUTHORIZED, "未登录", 401)
-
-    payload = decode_access_token(credentials.credentials)
+async def _user_from_token(token: str, session: AsyncSession) -> CurrentUser:
+    """把一个令牌解析成 `CurrentUser`。`get_current_user` 与流式取文件的依赖共用。"""
+    payload = decode_access_token(token)
     try:
         user_id = int(payload.get("sub", ""))
     except (TypeError, ValueError) as exc:
@@ -88,22 +83,68 @@ async def get_current_user(
     )
 
 
+async def get_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    session: AsyncSession = Depends(get_db),
+) -> CurrentUser:
+    if credentials is None or not credentials.credentials:
+        raise AppError(ErrorCode.UNAUTHORIZED, "未登录", 401)
+    return await _user_from_token(credentials.credentials, session)
+
+
+async def get_stream_user(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    session: AsyncSession = Depends(get_db),
+) -> CurrentUser:
+    """给「浏览器要直接打开这个地址」的接口用：除了 Authorization 头，也认 `?token=`。
+
+    为什么需要（2026-12-07）：`<video src="...">`、`<img src="...">`、`<a download>`
+    这些是**浏览器自己发请求**，塞不进 Authorization 头。只用 Bearer 的话，
+    视频上只能先 fetch 成 blob 再播 —— 那样拖进度条会失效、大文件还得整段下完。
+
+    ⚠️ 代价：令牌会出现在 URL 里，可能进 nginx access log、浏览器历史、Referer。
+    所以**只挂在内联取文件的那几个 GET 接口上**，不要拿它替换普通接口的鉴权；
+    真要长期用，应该换成一次性的短时签名（HMAC + 过期时间），而不是复用登录令牌。
+    """
+    token = credentials.credentials if credentials and credentials.credentials else None
+    if not token:
+        token = request.query_params.get("token")
+    if not token:
+        raise AppError(ErrorCode.UNAUTHORIZED, "未登录", 401)
+    return await _user_from_token(token, session)
+
+
+def _check_codes(user: CurrentUser, codes: tuple[str, ...]) -> CurrentUser:
+    # 管理员角色默认放行，避免新建权限时把管理员自己锁在门外
+    if "admin" in user.roles or any(user.has(code) for code in codes):
+        return user
+    # 文案带上缺的权限码：前端列表页会把它显示在空态里，
+    # "无操作权限：需要 opportunity:view" 远比一句干巴巴的"无操作权限"能定位问题
+    raise AppError(
+        ErrorCode.FORBIDDEN,
+        f"无操作权限：需要 {' / '.join(codes)}",
+        403,
+    )
+
+
 def require_permission(*codes: str) -> Callable[..., Awaitable[CurrentUser]]:
     """要求当前用户拥有其中任意一个权限。"""
 
     async def _dep(user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
-        # 管理员角色默认放行，避免新建权限时把管理员自己锁在门外
-        if "admin" in user.roles or any(user.has(code) for code in codes):
-            return user
-        # 文案带上缺的权限码：前端列表页会把它显示在空态里，
-        # "无操作权限：需要 opportunity:view" 远比一句干巴巴的"无操作权限"能定位问题
-        raise AppError(
-            ErrorCode.FORBIDDEN,
-            f"无操作权限：需要 {' / '.join(codes)}",
-            403,
-        )
+        return _check_codes(user, codes)
 
     return _dep
+
+
+def require_permission_stream(*codes: str) -> Callable[..., Awaitable[CurrentUser]]:
+    """同 `require_permission`，但允许用 `?token=` 认证——只给浏览器直开的文件地址用。"""
+
+    async def _dep(user: CurrentUser = Depends(get_stream_user)) -> CurrentUser:
+        return _check_codes(user, codes)
+
+    return _dep
+
 
 
 def ensure_permission(user: CurrentUser, code: str) -> None:

@@ -17,6 +17,7 @@ from app.modules.agent import model as agent_model  # noqa: F401
 from app.modules.auth import model as auth_model  # noqa: F401  登录会话表
 from app.modules.bizdoc import model as bizdoc_model  # noqa: F401
 from app.modules.cases import model as cases_model  # noqa: F401
+from app.modules.company import model as company_model  # noqa: F401  我方签约主体档案
 from app.modules.contract import model as contract_model  # noqa: F401
 from app.modules.customer import model as customer_model  # noqa: F401
 from app.modules.dingtalk import model as dingtalk_model  # noqa: F401

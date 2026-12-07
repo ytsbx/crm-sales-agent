@@ -38,6 +38,49 @@ def normalize_components(raw) -> dict[str, Decimal]:
     return result
 
 
+async def _components_by_bundle(session, bundles: list[Sku]) -> dict[int, list[dict]]:
+    """批量解析套装组成，避免列表逐行查询（N+1）。
+
+    组成编码先按当前 SKU 编码找，再按聚水潭历史别名找；找不到时保留来源编码，
+    不虚建商品，也不把已删除的 SKU 链回来。
+    """
+    if not bundles:
+        return {}
+    components = (await session.scalars(select(SkuBundleComponent).where(
+        SkuBundleComponent.bundle_sku_id.in_([sku.id for sku in bundles])
+    ).order_by(SkuBundleComponent.id))).all()
+    codes = {item.component_code for item in components}
+    visible = select(Sku).join(Product, Product.id == Sku.product_id).where(
+        Sku.deleted_at.is_(None), Product.deleted_at.is_(None),
+    )
+    lookup = {}
+    if codes:
+        lookup = {
+            sku.sku_code: sku
+            for sku in (await session.scalars(visible.where(Sku.sku_code.in_(codes)))).all()
+        }
+        aliases = (await session.execute(select(SkuIdentitySource.external_code, Sku).join(
+            Sku, Sku.id == SkuIdentitySource.sku_id).join(Product, Product.id == Sku.product_id).where(
+            SkuIdentitySource.external_code.in_(codes), SkuIdentitySource.system_type == 'JST',
+            SkuIdentitySource.shop_id == '*', SkuIdentitySource.match_status.in_(('matched', 'renamed')),
+            Sku.deleted_at.is_(None), Product.deleted_at.is_(None),
+        ))).all()
+        for code, sku in aliases:
+            if code in lookup and lookup[code] is not None and lookup[code].id != sku.id:
+                lookup[code] = None  # 身份有歧义时不把它链接到错误商品。
+            elif code not in lookup:
+                lookup[code] = sku
+    grouped: dict[int, list[dict]] = {}
+    for item in components:
+        sku = lookup.get(item.component_code)
+        grouped.setdefault(item.bundle_sku_id, []).append({
+            'code': item.component_code, 'quantity': str(item.quantity),
+            'sku_id': sku.id if sku else None, 'product_id': sku.product_id if sku else None,
+            'name': sku.name if sku else None, 'unit': sku.unit if sku else None,
+        })
+    return grouped
+
+
 async def list_related_bundles(session, product_id: int, page: int, page_size: int):
     own_codes = select(Sku.sku_code).where(Sku.product_id == product_id, Sku.deleted_at.is_(None))
     own_aliases = select(SkuIdentitySource.external_code).join(Sku, Sku.id == SkuIdentitySource.sku_id).where(
@@ -56,32 +99,60 @@ async def list_related_bundles(session, product_id: int, page: int, page_size: i
     bundles, total = await paginate(session, stmt, page, page_size)
     if not bundles:
         return page_data([], total, page, page_size)
-    components = (await session.scalars(select(SkuBundleComponent).where(
-        SkuBundleComponent.bundle_sku_id.in_([sku.id for sku in bundles])
-    ).order_by(SkuBundleComponent.id))).all()
-    codes = {item.component_code for item in components}
-    # 批量解析当前编码和历史别名。组成商品未导入时保留来源编码，绝不虚建商品。
-    visible = select(Sku).join(Product, Product.id == Sku.product_id).where(
-        Sku.deleted_at.is_(None), Product.deleted_at.is_(None),
+    grouped = await _components_by_bundle(session, bundles)
+    return page_data([
+        {**serialize_sku(sku), 'components': grouped.get(sku.id, [])}
+        for sku in bundles
+    ], total, page, page_size)
+
+
+async def list_bundles(
+    session,
+    *,
+    keyword: str | None = None,
+    status: str | None = None,
+    page: int = 1,
+    page_size: int = 20,
+):
+    """产品中心「组合套装」页签的全局列表。
+
+    这里按套装 SKU 列出，而不是按所属产品列出：一个套装可能包含多个产品，
+    挂在任意一个产品下都会让其它参与产品找不到它。
+    """
+    stmt = select(Sku).join(Product, Product.id == Sku.product_id).where(
+        Sku.jst_bundle_code.is_not(None),
+        Sku.deleted_at.is_(None),
+        Product.deleted_at.is_(None),
     )
-    lookup = {sku.sku_code: sku for sku in (await session.scalars(visible.where(Sku.sku_code.in_(codes)))).all()}
-    aliases = (await session.execute(select(SkuIdentitySource.external_code, Sku).join(
-        Sku, Sku.id == SkuIdentitySource.sku_id).join(Product, Product.id == Sku.product_id).where(
-        SkuIdentitySource.external_code.in_(codes), SkuIdentitySource.system_type == 'JST',
-        SkuIdentitySource.shop_id == '*', SkuIdentitySource.match_status.in_(('matched', 'renamed')),
-        Sku.deleted_at.is_(None), Product.deleted_at.is_(None),
-    ))).all()
-    for code, sku in aliases:
-        if code in lookup and lookup[code] is not None and lookup[code].id != sku.id:
-            lookup[code] = None  # 身份有歧义时不把它链接到错误商品。
-        elif code not in lookup:
-            lookup[code] = sku
-    grouped = {}
-    for item in components:
-        sku = lookup.get(item.component_code)
-        grouped.setdefault(item.bundle_sku_id, []).append({
-            'code':item.component_code, 'quantity':str(item.quantity),
-            'sku_id':sku.id if sku else None, 'product_id':sku.product_id if sku else None,
-            'name':sku.name if sku else None, 'unit':sku.unit if sku else None,
-        })
-    return page_data([{**serialize_sku(sku), 'components':grouped.get(sku.id, [])} for sku in bundles], total, page, page_size)
+    if status:
+        stmt = stmt.where(Sku.status == status)
+    if keyword and keyword.strip():
+        like = f'%{keyword.strip()}%'
+        matched_component = select(SkuBundleComponent.id).where(
+            SkuBundleComponent.bundle_sku_id == Sku.id,
+            SkuBundleComponent.component_code.ilike(like),
+        ).exists()
+        stmt = stmt.where(or_(
+            Sku.name.ilike(like),
+            Sku.sku_code.ilike(like),
+            Sku.jst_bundle_code.ilike(like),
+            Product.name.ilike(like),
+            matched_component,
+        ))
+    stmt = stmt.order_by(Sku.id.desc())
+    bundles, total = await paginate(session, stmt, page, page_size)
+    if not bundles:
+        return page_data([], total, page, page_size)
+    grouped = await _components_by_bundle(session, bundles)
+    product_names = dict((await session.execute(select(Product.id, Product.name).where(
+        Product.id.in_({sku.product_id for sku in bundles})
+    ))).all())
+    return page_data([
+        {
+            **serialize_sku(sku, product_name=product_names.get(sku.product_id)),
+            # 列表显示组成数量，详情侧栏用完整 components。
+            'components': grouped.get(sku.id, []),
+            'component_count': len(grouped.get(sku.id, [])),
+        }
+        for sku in bundles
+    ], total, page, page_size)

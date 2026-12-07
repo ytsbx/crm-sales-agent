@@ -635,6 +635,8 @@ def serialize_customer(
         "address": customer.address,
         "domain": customer.domain,
         "tax_no": customer.tax_no,
+        # 法定代表人（2026-12-07）：合同甲方段 + 开票资料靠它
+        "legal_person": customer.legal_person,
         # 个人客户本人的联系方式（企业客户看联系人）。
         # 默认按联系人同一套口径脱敏：只有「本人跟进 / 主管范围 / 管理员 /
         # 显式授权」才返回完整号码，其余人拿到星号（contact_full=True）。

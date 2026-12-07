@@ -90,6 +90,33 @@ class DocumentSign(BaseModel):
     reuse_reason: str | None = Field(default=None, max_length=255)
 
 
+class MediaLinkCreate(BaseModel):
+    r"""签署回传的外部文件链接：视频放 NAS，CRM 只记位置（2026-12-07 主人定）。
+
+    url 收两种：http(s) 分享链接能直接在浏览器打开；`\\server\share` 这种
+    共享路径只能复制到资源管理器里打开，前端会标注提示。
+    """
+
+    title: str = Field(min_length=1, max_length=64)
+    url: str = Field(min_length=1, max_length=2000)
+    note: str | None = Field(default=None, max_length=255)
+
+    @field_validator("title", "url")
+    @classmethod
+    def _strip(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("不能为空")
+        return value
+
+    @field_validator("url")
+    @classmethod
+    def _check_scheme(cls, value: str) -> str:
+        if value.startswith(("http://", "https://", "\\\\")):
+            return value
+        raise ValueError("填 http(s) 分享链接，或 \\\\服务器\\目录 这样的共享路径")
+
+
 class DocumentVoid(BaseModel):
     reason: str = Field(min_length=1, max_length=255)
 
@@ -102,3 +129,49 @@ class DocumentVoid(BaseModel):
         if not text:
             raise ValueError("请填写作废原因")
         return text
+
+
+class ContractDocxItem(BaseModel):
+    """合同明细的一行（导出 Word 用）。
+
+    字段名用**中文**是有意的：模板表头就是这几个字，中间再翻一层英文名，
+    排查"为什么备注跑到图片格里"时要来回对照两套名字。
+    """
+
+    model_config = {"extra": "ignore"}
+
+    产品名称: str = Field(min_length=1, max_length=200)
+    产品编码: str | None = Field(default=None, max_length=64)
+    规格型号: str | None = Field(default=None, max_length=200)
+    不含税单价: float = Field(ge=0)
+    数量: float = Field(gt=0)
+    产品备注: str | None = Field(default=None, max_length=255)
+
+
+class ContractDocxDraft(BaseModel):
+    """导出前的一次填写：系统预填 + 业务员手填。
+
+    `fields` 里放的是**覆盖值**（键就是模板上的中文名），例如
+    `{"甲方法定代表人": "陈海", "税点": "8", "生产天数": "40"}`。
+    系统只自动带三类：客户名称、我方主体五项、报价明细。
+    客户的税号/地址/法定代表人一律手填 —— 87 家客户税号全空，
+    带个空值进去等于骗业务员"已经填好了"（2026-12-05 口径）。
+    """
+
+    model_config = {"extra": "ignore"}
+
+    #: 从已存草稿出合同：给了它就是"打开上次那份接着弄"，请求体里没给的项沿用草稿值。
+    draft_id: int | None = Field(default=None, gt=0)
+    customer_id: int = Field(gt=0)
+    subject_id: int = Field(gt=0)
+    doc_no: str | None = Field(default=None, max_length=32)
+    sign_date: date | None = None
+    #: 从报价版本带明细；给了它就不用再传 items（传了以 items 为准，方便手改）。
+    quote_version_id: int | None = Field(default=None, gt=0)
+    items: list[ContractDocxItem] | None = None
+    fields: dict[str, str] = Field(default_factory=dict)
+    #: 这次在页面上现填的乙方三项（法人/电话/地址）要不要顺手存回主体档案。
+    #: 只补空、不覆盖；31 家里 30 家没有这三项，业务员用一次补一家（2026-12-07）。
+    save_subject_info: bool = False
+    #: 合同上的客户开票信息要不要存回客户档案。同样只补空、不覆盖（2026-12-07）。
+    save_customer_info: bool = False
