@@ -1363,3 +1363,10 @@ body .semi-sidesheet-inner .semi-datepicker .semi-input-wrapper.semi-input-wrapp
   background: transparent !important;
   box-shadow: none !important;
 }
+
+/* 弹窗打开时，操作 Toast 不能再停在 84px——那里正好是弹窗标题和关闭按钮。
+   把它提到顶栏区域内，标题和关闭按钮保持完整可读。 */
+body:has(.semi-modal-content) .semi-toast-wrapper,
+body:has(.semi-sidesheet-inner) .semi-toast-wrapper {
+  top: 12px !important;
+}
