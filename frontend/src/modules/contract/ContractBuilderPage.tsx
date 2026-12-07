@@ -912,26 +912,31 @@ export default function ContractBuilderPage() {
             <div style={ITEM_ROW} key={index}>
               <Input
                 size="small"
+                style={ITEM_INPUT}
                 value={row.产品名称}
                 onChange={(value) => patchItem(index, { 产品名称: value })}
               />
               <Input
                 size="small"
+                style={ITEM_INPUT}
                 value={row.产品编码}
                 onChange={(value) => patchItem(index, { 产品编码: value })}
               />
               <Input
                 size="small"
+                style={ITEM_INPUT}
                 value={row.规格型号}
                 onChange={(value) => patchItem(index, { 规格型号: value })}
               />
               <Input
                 size="small"
+                style={ITEM_INPUT}
                 value={row.单价}
                 onChange={(value) => patchItem(index, { 单价: value })}
               />
               <Input
                 size="small"
+                style={ITEM_INPUT}
                 value={row.数量}
                 onChange={(value) => patchItem(index, { 数量: value })}
               />
@@ -940,6 +945,7 @@ export default function ContractBuilderPage() {
               </span>
               <Input
                 size="small"
+                style={ITEM_INPUT}
                 value={row.产品备注}
                 onChange={(value) => patchItem(index, { 产品备注: value })}
               />
@@ -980,25 +986,31 @@ export default function ContractBuilderPage() {
             />
           }
         >
+          {/* 五个短字段走两列；包装要求是长文本，单独占满一行。
+              以前六项一锅炖进两列栅格，包装要求那个多行框把整行撑高，
+              左列下方就空出一大块，看着像没排完（2026-12-07 主人截图）。 */}
           <div style={GRID_2}>
-            {RISK_FIELDS.map((row) => (
+            {RISK_FIELDS.filter((row) => row.key !== '包装要求').map((row) => (
               <Field key={row.key} label={row.label} required hint={row.hint}>
-                {row.key === '包装要求' ? (
-                  <TextArea
-                    value={fields[row.key] ?? ''}
-                    placeholder={row.placeholder}
-                    autosize={{ minRows: 1, maxRows: 3 }}
-                    onChange={(value) => setField(row.key, value)}
-                  />
-                ) : (
-                  <Input
-                    value={fields[row.key] ?? ''}
-                    placeholder={row.placeholder}
-                    onChange={(value) => setField(row.key, value)}
-                  />
-                )}
+                <Input
+                  style={{ width: '100%' }}
+                  value={fields[row.key] ?? ''}
+                  placeholder={row.placeholder}
+                  onChange={(value) => setField(row.key, value)}
+                />
               </Field>
             ))}
+          </div>
+          <div style={{ marginTop: 12 }}>
+            <Field label="包装要求" required hint="内包装、外包装分开写，导出后直接进合同正文">
+              <TextArea
+                style={{ width: '100%' }}
+                value={fields['包装要求'] ?? ''}
+                placeholder="内包装气泡袋，外包装三层瓦楞纸箱"
+                autosize={{ minRows: 2, maxRows: 4 }}
+                onChange={(value) => setField('包装要求', value)}
+              />
+            </Field>
           </div>
         </SectionCard>
 
@@ -1111,7 +1123,7 @@ const GRID_2: CSSProperties = {
 
 //: 明细表列宽：名称和备注给宽，数字列收窄，删除按钮固定 44px。
 //: 表头和每一行共用这一套，输入框才会和表头逐列对齐（2026-12-07 主人截图指出）。
-const ITEM_COLUMNS = '1.7fr 0.9fr 1fr 0.85fr 0.6fr 0.95fr 1.3fr 44px'
+const ITEM_COLUMNS = '1.7fr 0.9fr 1fr 0.92fr 0.72fr 1fr 1.25fr 44px'
 
 const ITEM_HEAD: CSSProperties = {
   display: 'grid',
@@ -1121,6 +1133,7 @@ const ITEM_HEAD: CSSProperties = {
   fontSize: 12,
   color: 'var(--crm-text-3)',
   padding: '8px 10px',
+  whiteSpace: 'nowrap',
   background: 'var(--crm-fill-quiet, #f7f8fa)',
   borderRadius: 8,
 }
@@ -1134,6 +1147,9 @@ const ITEM_ROW: CSSProperties = {
   padding: '5px 10px',
   borderBottom: '1px solid var(--crm-border, #eef0f4)',
 }
+
+//: 行内输入框：不吃 grid 的最小宽度，老老实实按列宽撑满。
+const ITEM_INPUT: CSSProperties = { width: '100%', minWidth: 0 }
 
 const TOTAL_ROW: CSSProperties = {
   display: 'flex',
