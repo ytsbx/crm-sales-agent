@@ -84,12 +84,84 @@ const CUSTOMER_FIELDS: Array<{ key: string; label: string; placeholder: string }
   { key: '甲方联系地址', label: '客户联系地址', placeholder: '合同送达地址' },
 ]
 
+/**
+ * 核对页的分组（2026-12-07，用户要"系统都自动代入了哪些"的一览）。
+ *
+ * 为什么不按后端返回顺序平铺：后端返回的是"模板要哪些格"的字典序，
+ * 30 多项混在一起，业务员看不出哪几项是系统替他填的、填错了会影响什么。
+ * 分组的原则是**按责任归属**：系统带的 / 系统算的 / 业务员填的，
+ * 其中「我方主体」单独成组且置顶警告——主体选错，整份合同签的就不是这家公司。
+ */
+const CHECK_GROUPS: Array<{
+  title: string
+  keys: string[]
+  hint?: string
+  danger?: boolean
+}> = [
+  {
+    title: '甲方（客户抬头）',
+    keys: ['甲方名称'],
+    hint: '只带名称；税号、法人、地址按开票资料手填，系统不猜。',
+  },
+  {
+    title: '乙方（我方签约主体）',
+    keys: ['乙方名称', '乙方信用代码', '乙方法定代表人', '乙方电话', '乙方地址'],
+    hint: '这五项决定这份合同是谁在签。选错主体等于整份合同作废——导出前逐项对一遍营业执照。',
+    danger: true,
+  },
+  {
+    title: '金额（系统按明细核算）',
+    keys: [
+      '合计数量',
+      '不含税总金额',
+      '税费金额',
+      '合同总价',
+      '定金金额',
+      '定金大写',
+      '保证金金额',
+      '保证金大写',
+      '预付款合计',
+      '预付款大写',
+      '尾款金额',
+      '尾款大写',
+    ],
+    hint: '定金 = 含税总价 × 20%，保证金 = × 10%，预付款 = 两者之和（30%），尾款 = 含税总价 − 预付款；金额四舍五入到分。',
+  },
+  {
+    title: '签订日期',
+    keys: ['签订年份', '签订月份', '签订日期'],
+  },
+  {
+    title: '你自己填的',
+    keys: [
+      '合同编号',
+      '甲方信用代码',
+      '甲方法定代表人',
+      '甲方联系地址',
+      '税点',
+      '生产天数',
+      '溢短装比例',
+      '包装要求',
+      '模具及打样费',
+      '仓储立方数',
+    ],
+  },
+]
+
+const CHECK_KNOWN_KEYS = new Set(CHECK_GROUPS.flatMap((group) => group.keys))
+
 function money(value: number): string {
   return value.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 
 function toNumber(text: string): number {
   const value = Number(text)
+  return Number.isFinite(value) ? value : 0
+}
+
+/** 合同里的金额带千分位（"13,500.00"），直接 Number() 会得到 NaN。 */
+function moneyToNumber(text: string | undefined): number {
+  const value = Number((text ?? '').replace(/,/g, ''))
   return Number.isFinite(value) ? value : 0
 }
 
@@ -199,6 +271,15 @@ export default function ContractBuilderPage() {
     const tax = (subtotal * rate) / 100
     return { subtotal, tax, total: subtotal + tax, qty: items.reduce((sum, row) => sum + toNumber(row.数量), 0) }
   }, [items, fields])
+
+  // 模板里还有分组没覆盖到的变量时，兜底单列一块——宁可多显示，
+  // 也不能让某个会被写进合同的变量在核对页上凭空消失。
+  const otherKeys = useMemo(() => {
+    if (!preview) return []
+    return Object.keys(preview.values).filter(
+      (key) => !key.startsWith('【') && !CHECK_KNOWN_KEYS.has(key),
+    )
+  }, [preview])
 
   const payload = (): ContractDocxDraftPayload | null => {
     if (!customerId) {
@@ -624,34 +705,26 @@ export default function ContractBuilderPage() {
               )
             }
           >
-            <Table
-              rowKey="key"
-              size="small"
-              pagination={false}
-              dataSource={Object.entries(preview.values)
-                .filter(([key]) => !key.startsWith('【'))
-                .map(([key, value]) => ({
-                  key,
-                  name: key,
-                  value,
-                  source: preview.sources[key] ?? '计算',
-                }))}
-              columns={[
-                { title: '项目', dataIndex: 'name', width: 180 },
-                {
-                  title: '来源',
-                  dataIndex: 'source',
-                  width: 120,
-                  render: (source: string) => <SourceTag source={source} />,
-                },
-                {
-                  title: '将写入合同的值',
-                  dataIndex: 'value',
-                  render: (value: string) =>
-                    value ? value : <span style={{ color: 'var(--crm-danger, #d4380d)' }}>（空）</span>,
-                },
-              ]}
-            />
+            <CheckOverview preview={preview} itemCount={items.length} />
+
+            {CHECK_GROUPS.map((group) => (
+              <CheckGroup
+                key={group.title}
+                title={group.title}
+                keys={group.keys}
+                hint={group.hint}
+                danger={group.danger}
+                preview={preview}
+              />
+            ))}
+
+            {otherKeys.length > 0 && (
+              <CheckGroup
+                title="其他（模板里的其余变量）"
+                keys={otherKeys}
+                preview={preview}
+              />
+            )}
           </SectionCard>
         )}
 
@@ -800,5 +873,152 @@ function Field({
         </span>
       )}
     </label>
+  )
+}
+
+/**
+ * 核对页顶部汇总（2026-12-07，用户要"系统都自动代入了哪些"的一览）。
+ *
+ * 三件事必须一眼能看到，否则业务员还是得逐行扫表：
+ * 1. 系统替他填了几项、他自己填了几项、还缺几项；
+ * 2. 明细几行；
+ * 3. 金额自洽不自洽——不含税 + 税费 必须等于含税总价，差一分都标红。
+ *    这条是纯前端重算，**故意不复用后端的数**：两边算出来一样才说明没算错，
+ *    复用同一份结果等于自己证明自己。
+ */
+function CheckOverview({
+  preview,
+  itemCount,
+}: {
+  preview: ContractDocxPreview
+  itemCount: number
+}) {
+  let auto = 0
+  let calc = 0
+  let manual = 0
+  for (const [key, value] of Object.entries(preview.values)) {
+    if (key.startsWith('【') || !value) continue
+    const source = preview.sources[key]
+    if (source === '客户档案' || source === '主体档案') auto += 1
+    else if (source === '计算') calc += 1
+    else manual += 1
+  }
+
+  const subtotal = moneyToNumber(preview.values['不含税总金额'])
+  const tax = moneyToNumber(preview.values['税费金额'])
+  const total = moneyToNumber(preview.values['合同总价'])
+  const amountOk = Math.abs(subtotal + tax - total) < 0.005
+
+  return (
+    <div
+      style={{
+        background: 'rgba(0, 0, 0, 0.03)',
+        borderRadius: 8,
+        padding: '10px 14px',
+        marginBottom: 16,
+      }}
+    >
+      <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', fontSize: 13 }}>
+        <span>
+          系统自动带入 <b>{auto + calc}</b> 项（档案 {auto} · 公式 {calc}）
+        </span>
+        <span>
+          你填了 <b>{manual}</b> 项
+        </span>
+        <span>
+          明细 <b>{itemCount}</b> 行
+        </span>
+        <span
+          style={{
+            color: preview.missing.length
+              ? 'var(--crm-danger, #d4380d)'
+              : 'var(--crm-success, #237804)',
+          }}
+        >
+          还缺 <b>{preview.missing.length}</b> 项
+        </span>
+      </div>
+      <div
+        style={{
+          marginTop: 6,
+          fontSize: 12,
+          color: amountOk ? 'var(--crm-text-3)' : 'var(--crm-danger, #d4380d)',
+        }}
+      >
+        金额自查：不含税 {money(subtotal)} + 税费 {money(tax)} = {money(total)}
+        {amountOk ? '　✓ 对得上' : '　✗ 对不上，先别导出'}
+      </div>
+    </div>
+  )
+}
+
+/** 一组核对项：小标题 + 说明 + 三列表格（项目 / 来源 / 将写入的值）。 */
+function CheckGroup({
+  title,
+  keys,
+  hint,
+  danger,
+  preview,
+}: {
+  title: string
+  keys: string[]
+  hint?: string
+  danger?: boolean
+  preview: ContractDocxPreview
+}) {
+  const rows = keys
+    .filter((key) => key in preview.values)
+    .map((key) => ({
+      key,
+      name: key,
+      value: preview.values[key] ?? '',
+      source: preview.sources[key] ?? '计算',
+    }))
+  if (!rows.length) return null
+
+  return (
+    <div
+      style={{
+        marginBottom: 16,
+        padding: danger ? '10px 12px' : undefined,
+        border: danger ? '1px solid rgba(212, 56, 13, 0.35)' : undefined,
+        borderRadius: danger ? 8 : undefined,
+        background: danger ? 'rgba(212, 56, 13, 0.04)' : undefined,
+      }}
+    >
+      <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>{title}</div>
+      {hint && (
+        <div
+          style={{
+            fontSize: 12,
+            color: danger ? 'var(--crm-danger, #d4380d)' : 'var(--crm-text-3)',
+            marginBottom: 6,
+          }}
+        >
+          {hint}
+        </div>
+      )}
+      <Table
+        rowKey="key"
+        size="small"
+        pagination={false}
+        dataSource={rows}
+        columns={[
+          { title: '项目', dataIndex: 'name', width: 170 },
+          {
+            title: '来源',
+            dataIndex: 'source',
+            width: 110,
+            render: (source: string) => <SourceTag source={source} />,
+          },
+          {
+            title: '将写入合同的值',
+            dataIndex: 'value',
+            render: (value: string) =>
+              value ? value : <span style={{ color: 'var(--crm-danger, #d4380d)' }}>（空）</span>,
+          },
+        ]}
+      />
+    </div>
   )
 }
