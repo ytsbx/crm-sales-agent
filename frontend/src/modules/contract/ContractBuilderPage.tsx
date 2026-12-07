@@ -787,11 +787,14 @@ export default function ContractBuilderPage() {
               style={{ width: 200 }}
               loading={versionsQuery.isLoading}
               value={versionId ?? undefined}
-              // 版本号后面直接挂审批状态：业务员看一眼就知道哪个是批过的
-              optionList={(versionsQuery.data ?? []).map((row) => ({
-                value: row.id,
-                label: `V${row.version_no} · ${VERSION_STATUS_LABEL[row.approval_status] ?? row.approval_status}`,
-              }))}
+              // 2026-12-07 主人：只有一版就别造「V1」这个概念，直接写状态。
+              // 多版时才带版本号——那时版本号才有区分意义。
+              optionList={(versionsQuery.data ?? []).map((row) => {
+                const status =
+                  VERSION_STATUS_LABEL[row.approval_status] ?? row.approval_status
+                const many = (versionsQuery.data?.length ?? 0) > 1
+                return { value: row.id, label: many ? `V${row.version_no} · ${status}` : status }
+              })}
               onChange={(value) => setVersionId(Number(value))}
             />
             <span style={{ flex: 1 }} />
