@@ -1480,7 +1480,7 @@ export default function PriceCenterPage() {
                           ? `同步日期：${businessPricesQuery.data.factory_price_effective_from}`
                           : '聚水潭还没同步到出厂价'}
                         {businessPricesQuery.data.factory_price != null && (
-                          <> · {businessPricesQuery.data.factory_price_complete ? '来自聚水潭 cost_price' : '价格未完整，金额仅供参考'}</>
+                          <> · {businessPricesQuery.data.factory_price_complete ? '来自聚水潭' : '价格未完整，金额仅供参考'}</>
                         )}
                       </div>
                     </div>
@@ -1505,7 +1505,7 @@ export default function PriceCenterPage() {
                       </div>
                       <div style={{ marginTop: 8, fontSize: 12, color: 'var(--crm-text-3)', lineHeight: 1.6 }}>
                         {businessPricesQuery.data.suggested_retail_price == null
-                          ? '聚水潭还没同步到建议零售价（sale_price）'
+                          ? '聚水潭还没同步到建议零售价'
                           : `同步日期：${businessPricesQuery.data.suggested_retail_price_effective_from || '未填'}`}
                       </div>
                     </div>
@@ -1519,7 +1519,7 @@ export default function PriceCenterPage() {
                     fontSize: 12,
                     lineHeight: 1.7,
                   }}>
-                    口径：出厂价取聚水潭 cost_price（不含税总成本），建议零售价取聚水潭 sale_price；两者未维护时业务员可手工填写拟报价。
+                    口径：出厂价取聚水潭的不含税总成本，建议零售价取聚水潭给客户的参考报价；两者未维护时业务员可手工填写拟报价。
                     采购 / 生产 / 包装 / 加工属于生产 ERP，不在业务端展示；最低保护价和客户特殊价仍用于报价核价。
                   </div>
                 </>
@@ -2198,8 +2198,8 @@ export default function PriceCenterPage() {
         <div style={{ display: 'grid', gap: 12 }}>
           {(
             [
-              ['factory_cost', '出厂价（成本价）', '聚水潭 cost_price，不含税总成本'],
-              ['sale_price', '建议零售价', '聚水潭 sale_price；下次同步会以聚水潭为准'],
+              ['factory_cost', '出厂价（成本价）', '聚水潭同步的成本价，不含税总成本'],
+              ['sale_price', '建议零售价', '聚水潭同步的参考报价，下次同步会覆盖手工填写'],
             ] as const
           ).map(([field, label, hint]) => (
             <div key={field}>
@@ -2309,7 +2309,7 @@ export default function PriceCenterPage() {
             fontSize: 12,
             lineHeight: 1.6,
           }}>
-            建议零售价不在价格规则里维护，统一取聚水潭 sale_price；
+            建议零售价不在价格规则里维护，统一取聚水潭的建议零售价；
             报价折扣直接以建议零售价为分母。本页只维护最低保护价与目标利润率。
           </div>
           <div style={{ display: 'flex', gap: 12 }}>
