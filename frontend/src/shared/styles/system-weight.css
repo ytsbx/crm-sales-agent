@@ -335,3 +335,191 @@ body .semi-table-tbody > .semi-table-row > .semi-table-row-cell {
     letter-spacing: -.4px;
   }
 }
+
+/* ══════════════════════════════════════════════════════════════════════
+   全站厚重层 · 第二遍（2026-12-07）
+   ------------------------------------------------------------
+   第一遍解决“白卡没有边、表格没有带”；第二遍继续压骨架和控件：
+   侧栏从纯白落到浅灰蓝、导航字重抬到 600/800、页面底色再深半档，
+   卡片与表头线各自再深一级。仍然不加第二层框、不加大面积高饱和蓝。
+   ══════════════════════════════════════════════════════════════════════ */
+:root {
+  --crm-bg: #e0e7f0;
+  --crm-surface-low: #eef3f9;
+  --crm-surface-mid: #e3eaf4;
+  --crm-surface-high: #d5e0ed;
+  --crm-card-border: #cbd7e7;
+  --crm-border: #cbd7e7;
+  --crm-outline: #b9c9dc;
+
+  --crm-shadow:
+    0 1px 2px rgba(15, 23, 42, .10),
+    0 22px 46px -24px rgba(15, 23, 42, .32);
+  --crm-shadow-lg: 0 16px 38px -12px rgba(15, 23, 42, .28);
+}
+
+body {
+  background: linear-gradient(
+    160deg,
+    #e4e8ef 0%,
+    #dee6f0 34%,
+    #e2e7f0 62%,
+    #e6ebf3 100%
+  ) fixed;
+}
+
+/* 顶栏和侧栏：从“两张白纸”变成有厚度的框架 */
+.app-header {
+  background: rgba(255, 255, 255, .96);
+  border-bottom-color: #cfdae9;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, .72) inset,
+    0 10px 22px -22px rgba(15, 23, 42, .34);
+}
+
+.app-sider {
+  background: linear-gradient(180deg, #f8fafc 0%, #f4f7fb 100%);
+  border-right-color: #cfdae9;
+}
+
+.nav-group-title {
+  color: #4c5c70;
+  font-weight: 700;
+}
+
+.nav-link {
+  color: #2e3d51;
+  font-weight: 600;
+}
+
+.nav-link.active {
+  background: #dfe9f8;
+  color: #1d4f9e;
+  font-weight: 800;
+  box-shadow: inset 3px 0 0 var(--crm-primary);
+}
+
+.global-search {
+  background: #e9eff7;
+  border-color: #c8d5e6;
+  font-weight: 600;
+}
+
+/* 页头与卡片：白底不改成灰底，只把边、阴影和标题再压一级 */
+.page-subtitle {
+  color: #4f6075;
+  font-weight: 600;
+}
+
+.page-container > .page-header,
+.card-block {
+  border-color: var(--crm-card-border);
+  background: linear-gradient(180deg, #fff 0%, #fcfdff 100%);
+}
+
+.card-title,
+.section-group-title {
+  font-weight: 800;
+  letter-spacing: -.2px;
+}
+
+/* 表格：浅带再深半档，行线也压深，整张表不再像浮在白纸上 */
+.app-shell .semi-table-thead > .semi-table-row > .semi-table-row-head,
+body .semi-table-thead > .semi-table-row > .semi-table-row-head {
+  background: #e9eff7 !important;
+  color: #263548 !important;
+  border-bottom-color: #c2d0e2 !important;
+}
+
+.app-shell .semi-table-tbody > .semi-table-row > .semi-table-row-cell,
+body .semi-table-tbody > .semi-table-row > .semi-table-row-cell {
+  color: #1b2738;
+  border-bottom-color: #dbe4ef !important;
+}
+
+.app-shell .semi-table-tbody > .semi-table-row:nth-child(even) > .semi-table-row-cell {
+  background: #f8fafd;
+}
+
+.app-shell .semi-table-tbody > .semi-table-row:hover > .semi-table-row-cell {
+  background: #eef4fd;
+}
+
+/* KPI 卡：顶部语义条从 2px 抬到 3px，标签抬到 700 */
+.kpi-card {
+  border-top-width: 3px;
+  background: linear-gradient(180deg, #fff 0%, #fbfcff 100%);
+}
+
+.kpi-label {
+  font-weight: 700;
+}
+
+.workbench-month-summary {
+  border-color: var(--crm-card-border);
+  background: linear-gradient(180deg, #fff 0%, #fcfdff 100%);
+}
+
+/* 页签、按钮、标签：让工具栏不再比表格轻 */
+.semi-tabs-tab {
+  font-weight: 600;
+}
+
+.semi-tabs-tab-active {
+  font-weight: 800;
+}
+
+.semi-button-outline {
+  border-width: 1.5px !important;
+  font-weight: 700;
+}
+
+.semi-tag {
+  font-weight: 700;
+}
+
+.semi-banner-content {
+  font-weight: 600;
+}
+
+/* 页面工具栏的输入和主按钮比卡片里的文字重一档，但不改表格内的小按钮 */
+.toolbar .semi-input-wrapper,
+.toolbar .semi-select {
+  min-height: 38px;
+}
+
+.toolbar .semi-button-outline,
+.page-header .semi-button-outline {
+  min-height: 36px;
+  padding-inline: 14px;
+}
+
+.page-header .semi-button {
+  font-weight: 700;
+}
+
+/* 品牌区跟侧栏同一块灰蓝底，不再在顶上留一条突兀的白条 */
+.sider-brand {
+  background: #f8fafc;
+  border-bottom-color: #cfdae9;
+}
+
+/* 白卡顶部留一道极细高光，像纸的受光边；不是加框 */
+.card-block,
+.page-container > .page-header {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .82),
+    var(--crm-shadow);
+}
+
+/* 工具栏里的文字按钮也抬到 700，避免“查询/导出”比输入框轻 */
+.toolbar .semi-button-borderless,
+.page-header .semi-button-borderless {
+  font-weight: 700;
+}
+
+/* 表头再大半号，和 13.5 的行字对齐 */
+.app-shell .semi-table-thead > .semi-table-row > .semi-table-row-head,
+body .semi-table-thead > .semi-table-row > .semi-table-row-head {
+  font-size: 13px !important;
+}
