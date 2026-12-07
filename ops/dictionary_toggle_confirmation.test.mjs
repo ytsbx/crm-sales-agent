@@ -16,7 +16,12 @@ test('dictionary enable/disable waits for confirmation before mutating', () => {
       const text = node.getText(source)
       if (text.includes('changes: { enabled')) mutation = node
     }
-    if (ts.isCallExpression(node) && node.expression.getText(source) === 'Modal.confirm') modal = node
+    if (ts.isCallExpression(node) && node.expression.getText(source) === 'Modal.confirm') {
+      // 同页还有“删除字典项”的 Modal.confirm；必须选包住启停 mutation 的那一个，
+      // 不能简单取最后一个（2026-12-07 加删除入口后这里误红）。
+      const text = node.getText(source)
+      if (text.includes('dictionaryUpdateMutation.mutate')) modal = node
+    }
     ts.forEachChild(node, visit)
   }
   visit(source)
