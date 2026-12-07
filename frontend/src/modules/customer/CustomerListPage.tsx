@@ -244,7 +244,7 @@ export default function CustomerListPage() {
   const duplicateCheck = () => ({ criteria: duplicateCriteria, key: duplicateKey, session: createFormSession.current })
   const dupMatches = duplicateResult?.key === duplicateKey ? duplicateResult.matches : []
   const [dupConfirmVisible, setDupConfirmVisible] = useState(false)
-  /** 企业微信里同名/相似的待确认联系人数（仅管理员/主管有 wecom:view 时查）。 */
+  /** 企业微信里同名/相似的待处理好友数（仅管理员/主管有 wecom:view 时查）。 */
   const [wecomPendingCount, setWecomPendingCount] = useState(0)
 
   const customerLevelsQuery = useQuery({
@@ -592,7 +592,7 @@ export default function CustomerListPage() {
               <span
                 title={`你有 ${duplicate} 个客户都叫「${shown}」。建议在企微里给每个客户补上能区分的备注名（公司 / 地区 / 职位），这里就能自动分开。`}
                 style={{
-                  flex: 'none', padding: '0 4px', fontSize: 11, lineHeight: '16px',
+                  flex: 'none', padding: '0 4px', fontSize: 12, fontWeight: 500, lineHeight: '18px',
                   color: '#b26a00', background: '#fff4e5', border: '1px solid #ffd8a8',
                   borderRadius: 3, cursor: 'help', whiteSpace: 'nowrap',
                 }}
@@ -603,7 +603,7 @@ export default function CustomerListPage() {
           </div>
           <div
             title={[record.region, activityLabel(record), compact ? (record.pool_status === 'public' ? '公海' : `跟进人 ${record.follower_count ?? 0}`) : ''].filter(Boolean).join(' · ')}
-            style={{ marginTop: 2, color: 'var(--crm-text-3)', fontSize: 12, textAlign: 'center', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+            style={{ marginTop: 2, color: 'var(--crm-text-3)', fontSize: 12, fontWeight: 500, textAlign: 'center', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
           >
             {compact ? `${customerLevelLabel(record.level)} · ` : ''}
             {[record.region, activityLabel(record)]
@@ -1555,7 +1555,7 @@ export default function CustomerListPage() {
       </Modal>
 
       <Modal
-        title={dupMatches.length ? '发现疑似重复客户' : '企业微信里有同名待确认联系人'}
+        title={dupMatches.length ? '发现疑似重复客户' : '企业微信里有同名待处理好友'}
         visible={dupConfirmVisible}
         onCancel={() => setDupConfirmVisible(false)}
         footer={
@@ -1577,7 +1577,7 @@ export default function CustomerListPage() {
                 <div key={match.id} style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 8 }}>
                   <div style={{ flex: 1 }}>
                     <strong>{match.name}</strong>
-                    <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
+                    <div style={{ fontSize: 12, fontWeight: 500, color: 'var(--crm-text-3)' }}>
                       相似度 {match.score}%{match.reasons.length ? ` · ${match.reasons.join('、')}` : ''}
                     </div>
                   </div>
@@ -1597,19 +1597,19 @@ export default function CustomerListPage() {
               type="info"
               fullMode={false}
               closeIcon={null}
-              title={`企业微信里还有 ${wecomPendingCount} 条同名/相似待确认联系人`}
-              description="可以先到企业微信待确认页关联到这个客户；如果确定是新的，也可以先新建，之后再关联。"
+              title={`企业微信里还有 ${wecomPendingCount} 位同名/相似待处理好友`}
+              description="可以先去企业微信核对；这些好友需要先生成线索，再在「线索中心」转成客户。确定是新的，也可以先新建这家客户。"
             >
               <Button size="small" theme="outline" onClick={() => {
                 setDupConfirmVisible(false)
                 setModalVisible(false)
                 navigate(`/wecom?keyword=${encodeURIComponent(form.name.trim())}`)
               }}>
-                去企业微信处理
+                查看待处理好友
               </Button>
             </Banner>
           )}
-          <p className="receivable-picker-guide">确认不是同一家、也没有要合并的企微联系人，再点「仍然新建」。</p>
+          <p className="receivable-picker-guide">确认不是同一家，再点「仍然新建」；新建客户不会自动关联企微好友。</p>
         </div>
       </Modal>
     </div>
