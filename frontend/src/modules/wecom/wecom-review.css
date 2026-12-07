@@ -167,6 +167,10 @@
   font-weight: 500;
 }
 
+.wecom-kpi .chip {
+  font-weight: 500;
+}
+
 @media (max-width: 560px) {
   .wecom-import-modal .wecom-import-summary {
     grid-template-columns: minmax(0, 1fr);

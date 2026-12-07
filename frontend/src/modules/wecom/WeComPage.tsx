@@ -878,7 +878,7 @@ export default function WeComPage() {
         </>}
       />
 
-      <div className="wecom-sync-status" aria-label="最近同步结果" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 20px', marginBottom: 12 }}>
+      <div className="wecom-sync-status" aria-label="最近同步结果" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 20px', marginBottom: 12, fontSize: 12, fontWeight: 500 }}>
         {recentSyncs.map(({ kind, label, query }) => {
           const job = query.data?.items[0]
           return <div key={kind} style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, fontSize: 12 }}>
