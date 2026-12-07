@@ -3,7 +3,6 @@ import { showDownloadResult } from '../../shared/download-feedback'
 import { requiredQuantityText } from '../../shared/number-input'
 import { IconEditStroked, IconExport, IconFile, IconMail } from '@douyinfe/semi-icons'
 import { formatMoney, formatUnitPrice, toTwoDecimals } from '../../shared/components/money'
-import { skuLabel } from '../../shared/sku-label'
 import { formatBeijingDate, formatBeijingTime } from '../../shared/beijing-time'
 import { useTabLabel } from '../../shared/hooks/useTabLabel'
 import { cloneElement, useState, type ReactElement } from 'react'
@@ -70,7 +69,6 @@ import { listInquiryApprovals } from '../../shared/api/dingtalk'
 import AutoOaSync from '../../shared/components/AutoOaSync'
 import { approvalProgress } from '../knowledge/approval-progress'
 import SyncOaButton from '../../shared/components/SyncOaButton'
-import { listSkusForPricing } from '../../shared/api/pricing'
 import { usePermissions } from '../../shared/hooks/permissions'
 import type { TagTone } from '../../shared/types'
 import { convertToOrder } from '../../shared/api/order'
@@ -83,8 +81,9 @@ import EmptyState from '../../shared/components/EmptyState'
 import PageLoading from '../../shared/components/PageLoading'
 import WhatIfPanel from './WhatIfPanel'
 import DecisionMakerCard from '../common/DecisionMakerCard'
-import { optionMatcher } from '../../shared/components/optionMatch'
 import RecordSearchSelect from '../../shared/components/RecordSearchSelect'
+import SkuSearchSelect from './SkuSearchSelect'
+import { skuSelectedLabel } from './skuSearchLabel'
 import { otherOption } from '../../shared/components/otherOption'
 import {
   orderedChannels,
@@ -167,6 +166,8 @@ function parseChargeAmount(raw: string, isDiscount: boolean): string {
 type ItemDraftRow = {
   mode: 'sku' | 'custom'
   sku_id?: number
+  /** 已保存明细回填时用于显示短标签；新选 SKU 时由选择器写回。 */
+  sku_label?: string
   opportunity_item_id?: number
   inquiry_id?: number
   quantity: string
@@ -342,11 +343,6 @@ export default function QuoteDetailPage() {
   const [itemsVisible, setItemsVisible] = useState(false)
   const [itemRows, setItemRows] = useState<ItemDraftRow[]>([])
 
-  const skusQuery = useQuery({
-    queryKey: ['skus-for-pricing'],
-    queryFn: listSkusForPricing,
-    enabled: itemsVisible,
-  })
   /**
    * 可选定制需求：**只列这张报价所属客户的需求**（2026-10-12 主人提问核实）。
    *
@@ -382,6 +378,9 @@ export default function QuoteDetailPage() {
     const rows = (detail?.items ?? []).map<ItemDraftRow>((item) => ({
       mode: item.is_custom ? 'custom' : 'sku',
       sku_id: item.sku_id ?? undefined,
+      sku_label: item.sku_id
+        ? `${item.sku_name || '未命名产品'}${item.sku_code ? `（编码：${item.sku_code}）` : ''}`
+        : undefined,
       opportunity_item_id: item.opportunity_item_id ?? undefined,
       inquiry_id: item.inquiry_id ?? undefined,
       quantity: item.quantity_exact ?? String(item.quantity ?? ''),
@@ -1210,11 +1209,6 @@ export default function QuoteDetailPage() {
     },
   ]
 
-  const skuOptions = (skusQuery.data ?? []).map((sku) => ({
-    value: sku.id,
-    // 下拉里带上 SKU 名称：只有 `编码 · 规格` 时，一个产品下几个 SKU 认不出区别
-    label: skuLabel(sku),
-  }))
   return (
     <div className="page-container">
       {/* 与客户/商机详情页同排布：标题 + 标签一行，关键信息行在标题下方左对齐 */}
@@ -2845,15 +2839,19 @@ export default function QuoteDetailPage() {
                     </ItemField>
                   ) : (
                     <ItemField label="现货 SKU" className="qie-field-product">
-                      <Select
-                        style={{ width: '100%' }}
-                        placeholder="选择 SKU"
-                        filter={optionMatcher}
+                      <SkuSearchSelect
                         value={row.sku_id}
-                        onChange={(value) => {
-                          if (value !== row.sku_id) patchRow(index, { sku_id: value as number, opportunity_item_id: undefined })
+                        fallbackLabel={row.sku_label}
+                        disabled={itemsMutation.isPending}
+                        onChange={(sku) => {
+                          if (sku?.id !== row.sku_id) {
+                            patchRow(index, {
+                              sku_id: sku?.id,
+                              sku_label: sku ? skuSelectedLabel(sku) : undefined,
+                              opportunity_item_id: undefined,
+                            })
+                          }
                         }}
-                        optionList={skuOptions}
                       />
                     </ItemField>
                   )}

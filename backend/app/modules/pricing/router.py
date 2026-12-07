@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
 
 from fastapi import APIRouter, Depends, Query, Request
-from sqlalchemy import BigInteger, Text, cast, func, or_, select, text, update
+from sqlalchemy import BigInteger, Text, and_, case, cast, func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import write_audit
@@ -14,6 +14,7 @@ from app.core.errors import AppError, ErrorCode
 from app.core.importing import RowErrors
 from app.core.money import line_amount
 from app.core.response import ok, page_data, paginate
+from app.core.timebase import today_business
 from app.core.trade_mode import ensure_currency_allowed
 from app.modules.customer.model import Customer
 from app.modules.pricing import service as svc
@@ -2044,6 +2045,110 @@ async def price_summary(
     session: AsyncSession = Depends(get_db),
 ):
     return ok(await svc.price_summary(session, sku_id))
+
+
+@router.get("/pricing/sku-search")
+async def search_skus_for_quote(
+    keyword: str = Query("", max_length=80),
+    limit: int = Query(20, ge=1, le=50),
+    _: CurrentUser = Depends(require_permission("product:view")),
+    session: AsyncSession = Depends(get_db),
+):
+    """报价录入的 SKU 模糊搜索：名称 / 编码 / 规格 / 款号，带图和建议价。
+
+    为什么单独开一个接口，而不是把 `/pricing/sku-options` 全量接口加参数：
+    报价页只需要用户输入后的前 20 条；全量 5000+ SKU 既拖慢首屏，也没必要
+    把图片和价格一次性塞给其它下拉。这里按关键词查库、限制条数，输入即搜。
+    """
+    query = keyword.strip()
+    stmt = (
+        select(Sku, Product.name, Product.source_image_url)
+        .join(Product, Product.id == Sku.product_id)
+        .where(
+            Sku.deleted_at.is_(None),
+            Sku.status == "active",
+            Product.deleted_at.is_(None),
+        )
+    )
+    if query:
+        # 空格分词后每个词都要命中任意字段：支持“浴桶 100”这种组合搜索。
+        filters = []
+        for token in query.split():
+            like = f"%{token}%"
+            filters.append(or_(
+                Sku.sku_code.ilike(like),
+                Sku.name.ilike(like),
+                Sku.specification.ilike(like),
+                Product.name.ilike(like),
+                Product.jst_style_code.ilike(like),
+            ))
+        stmt = stmt.where(and_(*filters))
+        # 编码完全相等 > 编码前缀 > 名称前缀 > 其它包含；同档按 id。
+        stmt = stmt.order_by(
+            case(
+                (func.lower(Sku.sku_code) == query.lower(), 0),
+                (Sku.sku_code.ilike(f"{query}%"), 1),
+                (Sku.name.ilike(f"{query}%"), 2),
+                (Product.name.ilike(f"{query}%"), 3),
+                else_=4,
+            ),
+            Sku.id.asc(),
+        )
+    else:
+        stmt = stmt.order_by(Sku.id.asc())
+
+    rows = (await session.execute(stmt.limit(limit))).all()
+    sku_ids = [sku.id for sku, _, _ in rows]
+    today = today_business()
+    costs_by_sku: dict[int, list[ProductCost]] = {}
+    if sku_ids:
+        cost_rows = (await session.execute(
+            select(ProductCost)
+            .where(
+                ProductCost.sku_id.in_(sku_ids),
+                ProductCost.stopped_at.is_(None),
+                ProductCost.effective_from <= today,
+                or_(ProductCost.effective_to.is_(None), ProductCost.effective_to >= today),
+            )
+            .order_by(
+                ProductCost.sku_id.asc(),
+                ProductCost.effective_from.desc(),
+                ProductCost.id.desc(),
+            )
+        )).scalars().all()
+        for cost in cost_rows:
+            costs_by_sku.setdefault(cost.sku_id, []).append(cost)
+
+    items = []
+    for sku, product_name, product_image in rows:
+        costs = costs_by_sku.get(sku.id, [])
+        if not costs:
+            price_status = "missing"
+            sale_price = None
+        elif sum(cost.effective_from == costs[0].effective_from for cost in costs) > 1:
+            # 同日两条生效价无法裁决；不在下拉里随便挑一条冒充价格。
+            price_status = "conflict"
+            sale_price = None
+        elif costs[0].sale_price is None:
+            price_status = "missing"
+            sale_price = None
+        else:
+            price_status = "ok"
+            sale_price = str(costs[0].sale_price)
+        items.append({
+            "id": sku.id,
+            "sku_code": sku.sku_code,
+            "name": sku.name,
+            "specification": sku.specification,
+            "product_name": product_name,
+            "moq": sku.moq,
+            "unit": sku.unit,
+            "weight": sku.weight if sku.weight is not None else None,
+            "image_url": sku.source_image_url or product_image,
+            "sale_price": sale_price,
+            "price_status": price_status,
+        })
+    return ok(items)
 
 
 @router.get("/pricing/sku-options")

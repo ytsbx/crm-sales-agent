@@ -212,6 +212,12 @@ export interface PricingSkuOption {
   moq?: number | null
   unit?: string | null
   weight?: number | null
+  /** SKU 图；没有 SKU 图时后端回退到产品款图。 */
+  image_url?: string | null
+  /** 建议零售价（聚水潭 sale_price）；保留十进制字符串，避免前端浮点误差。 */
+  sale_price?: string | number | null
+  /** missing=未维护建议价，conflict=同一天有多条生效价，ok=可展示。 */
+  price_status?: 'ok' | 'missing' | 'conflict'
 }
 
 export interface PricingResult {
@@ -433,6 +439,11 @@ export function getLogisticsQuote(id: number) {
 
 export function listSkusForPricing() {
   return api.get<PricingSkuOption[]>('/pricing/sku-options')
+}
+
+/** 报价录入的 SKU 模糊搜索：按名称/编码/规格/款号查前 N 条，带图和建议价。 */
+export function searchPricingSkus(params: { keyword?: string; limit?: number }) {
+  return api.get<PricingSkuOption[]>('/pricing/sku-search', params)
 }
 
 export function calculatePrice(payload: Record<string, unknown>) {

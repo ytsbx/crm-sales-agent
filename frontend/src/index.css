@@ -10989,6 +10989,99 @@ table:not(.semi-table) td.cell-right {
 }
 .qie-note p { margin: 0; }
 .qie-note strong { color: var(--crm-text-2); font-weight: 600; }
+/* 报价 SKU 搜索：一行里同时给出产品图、编码和建议价。
+   下拉是 portal，样式挂在 dropdownClassName 上；选项默认 32px 高，
+   这里放宽到自适应，否则两行文字会被裁成半截。 */
+.sku-search-dropdown .semi-select-option {
+  height: auto;
+  min-height: 58px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+/* 窄屏（手机/分屏）下 Semi 会按最长一行撑开弹层，价格被挤出屏幕。
+   给弹层和每一行都加宽度上限，让中间文字自己省略。 */
+.sku-search-dropdown {
+  max-width: min(560px, calc(100vw - 24px));
+  overflow: hidden;
+}
+.sku-search-dropdown .semi-select-option-list,
+.sku-search-dropdown .semi-select-option {
+  max-width: 100%;
+}
+.sku-search-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  width: 100%;
+  text-align: left;
+}
+.sku-search-thumb {
+  flex: 0 0 42px;
+  width: 42px;
+  height: 42px;
+  border: 1px solid rgba(15, 23, 42, .08);
+  border-radius: 7px;
+  background: #f8fafc;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--crm-text-3);
+  font-size: 10px;
+  line-height: 1.2;
+}
+.sku-search-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+.sku-search-thumb.is-empty { background: #fbfcfe; }
+.sku-search-main { flex: 1 1 auto; min-width: 0; }
+.sku-search-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--crm-text-1);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.sku-search-meta {
+  display: block;
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--crm-text-3);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+.sku-search-meta b { color: var(--crm-text-2); font-weight: 600; }
+.sku-search-price {
+  flex: 0 0 auto;
+  min-width: 78px;
+  text-align: right;
+  line-height: 1.35;
+}
+.sku-search-price b {
+  display: block;
+  color: var(--crm-text-1);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.sku-search-price em {
+  display: block;
+  margin-top: 1px;
+  color: var(--crm-text-3);
+  font-size: 10.5px;
+  font-style: normal;
+  white-space: nowrap;
+}
+.sku-search-price em.is-warn { color: #b45309; }
 .qie-list { display: flex; flex-direction: column; gap: 12px; }
 .qie-row {
   padding: 14px 16px 16px;
