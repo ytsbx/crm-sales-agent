@@ -1105,3 +1105,145 @@ body .semi-table-tbody > .semi-table-row > .semi-table-row-cell {
 .inventory-pack + .inventory-pack {
   border-left-color: #dbe4ef;
 }
+
+/* 第四遍：详情页签、报价头、库存抽屉、深层下拉。这些样式都在页面 CSS 里，
+   而页面 CSS 是懒加载后才挂上的，加载顺序晚于本文件；同权重会被它盖掉，
+   所以这一组必须带作用域或 !important，不能只写裸类名。 */
+.tab-kind {
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  line-height: 17px !important;
+}
+
+.qhk-breakdown-trigger {
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  line-height: 18px !important;
+}
+
+.qhk-label {
+  font-size: 12px !important;
+  font-weight: 600 !important;
+}
+
+.qvm-chip {
+  font-size: 12px !important;
+  font-weight: 600 !important;
+}
+
+.order-tab-count {
+  font-size: 12px !important;
+  font-weight: 600 !important;
+}
+
+.analytics-report-rows dt span {
+  font-size: 12px !important;
+  font-weight: 600 !important;
+}
+
+.workbench-month-summary dt {
+  font-size: 12px !important;
+  font-weight: 600 !important;
+}
+
+.modal-section-hint {
+  font-size: 12px !important;
+  font-weight: 500 !important;
+}
+
+.semi-tag-content {
+  font-weight: 600;
+}
+
+.semi-cascader-selection-placeholder,
+.semi-select-selection-placeholder,
+.semi-select-placeholder {
+  font-weight: 500 !important;
+}
+
+/* 库存抽屉：页面 CSS 后加载，之前裸类名全被盖回去了，这次整段带 .inventory-inspector 作用域。 */
+.inventory-inspector .inventory-inspector-name {
+  font-size: 16px !important;
+  font-weight: 800 !important;
+}
+
+.inventory-inspector .inventory-inspector-meta {
+  font-size: 12px !important;
+  font-weight: 500 !important;
+}
+
+.inventory-inspector .inventory-inspector-status {
+  font-size: 11px !important;
+  font-weight: 700 !important;
+}
+
+.inventory-inspector .inventory-section-head h3 {
+  font-size: 14px !important;
+  font-weight: 800 !important;
+}
+
+.inventory-inspector .inventory-section-head > span {
+  font-size: 12px !important;
+  font-weight: 500 !important;
+}
+
+.inventory-inspector .inventory-pack-title {
+  font-size: 13px !important;
+  font-weight: 700 !important;
+}
+
+.inventory-inspector .inventory-kv span {
+  font-size: 12px !important;
+  font-weight: 600 !important;
+}
+
+.inventory-inspector .inventory-kv b {
+  font-size: 13px !important;
+  font-weight: 600 !important;
+}
+
+.inventory-inspector .inventory-kv b.is-empty {
+  font-weight: 500 !important;
+}
+
+.inventory-inspector .inventory-warehouse-head h4 {
+  font-size: 13.5px !important;
+  font-weight: 800 !important;
+}
+
+.inventory-inspector .inventory-sync-pill {
+  font-size: 11.5px !important;
+  font-weight: 600 !important;
+}
+
+.inventory-inspector .inventory-stock-value > span {
+  font-size: 12px !important;
+  font-weight: 600 !important;
+}
+
+.inventory-inspector .inventory-stock-value strong {
+  font-weight: 800 !important;
+}
+
+.inventory-inspector .inventory-stock-value strong.is-empty {
+  font-weight: 500 !important;
+}
+
+.inventory-inspector .inventory-locks > span {
+  font-size: 11.5px !important;
+  font-weight: 500 !important;
+}
+
+.inventory-inspector .inventory-warehouse-foot {
+  font-size: 11.5px !important;
+  font-weight: 500 !important;
+}
+
+.inventory-inspector .inventory-inspector-action {
+  font-weight: 700 !important;
+}
+
+.agent-capability-risk {
+  font-size: 12px !important;
+  font-weight: 600 !important;
+}
