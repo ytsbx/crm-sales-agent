@@ -2755,8 +2755,14 @@ export default function QuoteDetailPage() {
               <div className="qie-row" key={index}>
                 <div className="qie-row-head">
                   <div className="qie-row-title">
-                    <span className="qie-row-index">{String(index + 1).padStart(2, '0')}</span>
-                    <span className="qie-row-label">明细 {index + 1}</span>
+                    {/* 原来这里是「01 + 明细 1」两个元素，说的是同一件事；
+                        2026-12-07 主人选 A：只留序号块，读屏靠 title 补全语义。 */}
+                    <span
+                      className="qie-row-index"
+                      title={`第 ${index + 1} 条明细`}
+                    >
+                      {String(index + 1).padStart(2, '0')}
+                    </span>
                     <span className={`qie-mode-pill ${row.mode === 'custom' ? 'is-custom' : ''}`}>
                       {row.mode === 'custom' ? '定制' : '现货'}
                     </span>

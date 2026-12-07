@@ -10996,16 +10996,16 @@ table:not(.semi-table) td.cell-right {
 .qie-row-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .qie-row-index {
   flex: none;
-  padding: 4px 6px;
-  border: 1px solid rgba(47, 109, 246, .12);
+  padding: 4px 7px;
+  border: 1px solid rgba(47, 109, 246, .16);
   border-radius: 6px;
   background: #edf4ff;
   color: #2f6df6;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11px;
+  font-weight: 600;
   line-height: 1;
 }
-.qie-row-label { font-size: 13px; font-weight: 600; color: var(--crm-text); }
 .qie-mode-pill {
   padding: 2px 7px;
   border-radius: 999px;
