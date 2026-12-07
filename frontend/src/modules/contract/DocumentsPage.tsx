@@ -966,9 +966,19 @@ export default function DocumentsPage() {
                    所以这一列单独把左右内边距收到 6，不动整表总宽。 */
                 width: 96,
                 onCell: () => ({ style: { paddingLeft: 6, paddingRight: 6 } }),
-                render: (v: string, record: ContractDocument) => (
-                  <StatusChip label={v} tone={STATUS_TONE[record.status] ?? 'grey'} />
-                ),
+                render: (v: string, record: ContractDocument) => {
+                  // OA 审批在跑的时候，合同本身还是 draft —— 但对业务员来说
+                  // "等我发起审批" 和 "等领导点头" 是两件完全不同的事，
+                  // 台账上必须一眼分得开，所以这里按 OA 状态盖一层显示。
+                  const oa = record.dingtalk_oa_row?.status ?? record.dingtalk_oa?.status;
+                  const inApproval = oa === 'pending' || oa === 'submitting';
+                  return (
+                    <StatusChip
+                      label={inApproval ? '审批中' : v}
+                      tone={inApproval ? 'blue' : (STATUS_TONE[record.status] ?? 'grey')}
+                    />
+                  );
+                },
               },
               {
                 // 「依据」= 这份合同是照哪一版报价 / 哪张订单签的。
