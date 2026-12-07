@@ -20,6 +20,8 @@ import {
   Toast,
   TextArea,
 } from '@douyinfe/semi-ui'
+import { IconLink, IconPlay, IconUpload, IconVideo } from '@douyinfe/semi-icons'
+import './contract-media.css'
 import { usePermissions } from '../../shared/hooks/permissions'
 import { useAuthStore } from '../../shared/store/auth'
 import PageHeader from '../../shared/components/PageHeader'
@@ -603,6 +605,8 @@ export default function DocumentsPage() {
   const [mediaTitle, setMediaTitle] = useState('')
   const [mediaUrl, setMediaUrl] = useState('')
   const [mediaNote, setMediaNote] = useState('')
+  /* 手动粘贴链接是次要入口（主路径是直接上传），默认收起，别让三个输入框占掉半屏。 */
+  const [showManualLink, setShowManualLink] = useState(false)
   const [mediaSaving, setMediaSaving] = useState(false)
   const refreshDetail = () => queryClient.invalidateQueries({ queryKey: ['contract-detail', detail?.id] })
   const addMediaLink = async () => {
@@ -856,7 +860,8 @@ export default function DocumentsPage() {
                       alignItems: 'center',
                       gap: 4,
                       minWidth: 0,
-                      fontSize: 11,
+                      fontSize: 12,
+                      fontWeight: 500,
                       color: 'var(--crm-text-3)',
                     }}>
                       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -873,7 +878,7 @@ export default function DocumentsPage() {
                             borderRadius: 4,
                             background: 'rgba(47, 109, 246, .10)',
                             color: '#2f6df6',
-                            fontSize: 10.5,
+                            fontSize: 12,
                             fontWeight: 600,
                             lineHeight: '15px',
                           }}
@@ -918,7 +923,7 @@ export default function DocumentsPage() {
                         title={record.customer_name ?? '-'}
                         style={{
                           marginTop: 2,
-                          fontSize: 11,
+                          fontSize: 12,
                           color: 'var(--crm-text-3)',
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
@@ -1024,7 +1029,7 @@ export default function DocumentsPage() {
                       ) : (
                         <span style={{ color: 'var(--crm-text-3)' }}>未绑定</span>
                       )}
-                      <span style={{ fontSize: 11, color: 'var(--crm-text-3)' }}>
+                      <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
                         {record.contract_origin_label || '来源未标注'}
                       </span>
                     </div>
@@ -1043,14 +1048,14 @@ export default function DocumentsPage() {
                 ? []
                 /* 92 时实测被压成「2027-0…」；和签署时间同一个日期格式，
                    108 才是"不省略"的线。 */
-                : [{ title: '到期日', dataIndex: 'expiry_date', width: 108, render: (v: string | null) => v ?? '-' }]),
+                : [{ title: '到期日', dataIndex: 'expiry_date', width: 108, onCell: () => ({ style: { paddingLeft: 8, paddingRight: 8 } }), render: (v: string | null) => v ?? '-' }]),
               // ⚠️ 原来是 `.slice(0, 10)`（UTC 取日）；签署时间是 UTC 瞬时，
               // 北京时间凌晨签的会显示成前一天。
               ...(compact
                 ? []
                 /* 100 时实测被 Semi 压成「2026-11…」：2026-11-18 是 10 个字符 ≈ 96px，
                    108 才是"不省略"的线。 */
-                : [{ title: '签署时间', dataIndex: 'signed_at', width: 108, render: (v: string | null) => (v ? formatBeijingDate(v) : '-') }]),
+                : [{ title: '签署时间', dataIndex: 'signed_at', width: 108, onCell: () => ({ style: { paddingLeft: 8, paddingRight: 8 } }), render: (v: string | null) => (v ? formatBeijingDate(v) : '-') }]),
               {
                 // 「下载」不跟管理操作挤在一起：下载接口要的是 order:view，
                 // 原来整列挂在 canManage 下，只读用户连下载入口都看不见。
@@ -1569,7 +1574,7 @@ export default function DocumentsPage() {
                 render: (v: number, record) => (
                   <span>
                     v{v}
-                    {record.is_current ? <span style={{ marginLeft: 4, fontSize: 11, color: 'var(--crm-text-3)' }}>当前</span> : null}
+                    {record.is_current ? <span style={{ marginLeft: 4, fontSize: 12, color: 'var(--crm-text-3)' }}>当前</span> : null}
                   </span>
                 ),
               },
@@ -1885,25 +1890,27 @@ export default function DocumentsPage() {
               )}
             </div>
             <div>
-              <div style={{ ...DETAIL_LABEL, display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span className="crm-help-label">
-                  签署视频（可直接上传，也可粘 NAS 链接）
+              {/* 签署视频（2026-12-07 重排）：原来标题、两条记录、三个输入框全挤成一坨小字，
+                  操作链接和标题同字号，看不出哪是标题哪是按钮。改成「区块头 + 条目卡片 + 折叠的手动入口」。 */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+                <span className="crm-help-label" style={{ fontSize: 12, color: 'var(--crm-text-2)' }}>
+                  签署视频
                   <HelpTip
                     forLabel="签署视频"
-                    text="点「上传视频」直接把文件传进 CRM（单个不超过 500 MB），传完自动登记，点「播放」就能看；也可以在绿联 NAS 里点分享生成链接，粘到下面那行。共享路径（反斜杠开头）浏览器打不开，只能复制到资源管理器里粘。"
+                    text="点「上传视频」直接把文件传进 CRM（单个不超过 500 MB），传完自动登记，点「播放」就能看。已有 NAS 分享链接的，展开下面「粘贴已有链接」填进来；共享路径（反斜杠开头）浏览器打不开，只能复制到资源管理器里粘。"
                   />
                 </span>
                 {canManage && (
                   <>
-                    <Button
-                      size="small"
-                      theme="borderless"
-                      style={{ marginLeft: 'auto' }}
-                      loading={videoUploading}
+                    <button
+                      type="button"
+                      className="cvm-upload"
+                      disabled={videoUploading}
                       onClick={() => videoInput.current?.click()}
                     >
-                      上传视频
-                    </Button>
+                      <IconUpload size="small" />
+                      {videoUploading ? '上传中…' : '上传视频'}
+                    </button>
                     <input
                       ref={videoInput}
                       type="file"
@@ -1917,78 +1924,79 @@ export default function DocumentsPage() {
                   </>
                 )}
               </div>
-              {mediaLinks.length === 0 && (
-                <div style={{ color: 'var(--crm-text-3)', fontSize: 12 }}>还没有登记。</div>
-              )}
-              {mediaLinks.map((row) => (
-                <div
-                  key={row.id}
-                  style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}
-                >
-                  <span style={{ fontSize: 13 }}>{row.title}</span>
-                  {row.is_share_path ? (
-                    <button
-                      type="button"
-                      className="crm-text-action"
-                      onClick={() => void copyMediaPath(row.url)}
-                    >
-                      复制路径
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="crm-text-action"
-                      onClick={() => openMedia(row.url)}
-                    >
-                      播放
-                    </button>
-                  )}
-                  {row.note && (
-                    <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>{row.note}</span>
-                  )}
-                  {canManage && (
-                    <button
-                      type="button"
-                      className="crm-text-action"
-                      style={{ color: 'var(--crm-danger, #d4380d)' }}
-                      onClick={() => void removeMediaLink(row.id)}
-                    >
-                      删除
-                    </button>
-                  )}
-                </div>
-              ))}
+
+              <div className="cvm-list">
+                {mediaLinks.length === 0 && (
+                  <div className="cvm-empty">还没有登记。点右上「上传视频」，或粘贴一条 NAS 链接。</div>
+                )}
+                {mediaLinks.map((row) => (
+                  <div key={row.id} className="cvm-item">
+                    <span className="cvm-icon" aria-hidden="true"><IconVideo /></span>
+                    <div className="cvm-main">
+                      <div className="cvm-title" title={row.title}>{row.title}</div>
+                      {row.note && <div className="cvm-note">{row.note}</div>}
+                    </div>
+                    {row.is_share_path ? (
+                      <button type="button" className="cvm-act" onClick={() => void copyMediaPath(row.url)}>
+                        复制路径
+                      </button>
+                    ) : (
+                      <button type="button" className="cvm-act cvm-act-play" onClick={() => openMedia(row.url)}>
+                        <IconPlay size="small" />播放
+                      </button>
+                    )}
+                    {canManage && (
+                      <button
+                        type="button"
+                        className="cvm-del"
+                        title="删除这条登记"
+                        onClick={() => void removeMediaLink(row.id)}
+                      >
+                        删除
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+
               {canManage && (
-                <div style={{ display: 'flex', gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
-                  <Input
-                    size="small"
-                    style={{ width: 130 }}
-                    placeholder="标题，如 签约现场"
-                    value={mediaTitle}
-                    onChange={setMediaTitle}
-                  />
-                  <Input
-                    size="small"
-                    style={{ width: 330 }}
-                    placeholder="NAS 分享链接，或共享路径（双反斜杠开头）"
-                    value={mediaUrl}
-                    onChange={setMediaUrl}
-                  />
-                  <Input
-                    size="small"
-                    style={{ width: 130 }}
-                    placeholder="说明（可选）"
-                    value={mediaNote}
-                    onChange={setMediaNote}
-                  />
-                  <Button
-                    size="small"
-                    theme="solid"
-                    loading={mediaSaving}
-                    onClick={() => void addMediaLink()}
+                <div className="cvm-manual">
+                  <button
+                    type="button"
+                    className="cvm-toggle"
+                    onClick={() => setShowManualLink((v) => !v)}
                   >
-                    添加
-                  </Button>
+                    <IconLink size="small" />
+                    {showManualLink ? '收起手动添加' : '粘贴已有链接'}
+                  </button>
+                  {showManualLink && (
+                    <div className="cvm-form">
+                      <Input
+                        size="small"
+                        style={{ flex: '0 0 132px' }}
+                        placeholder="标题，如 签约现场"
+                        value={mediaTitle}
+                        onChange={setMediaTitle}
+                      />
+                      <Input
+                        size="small"
+                        style={{ flex: '1 1 auto', minWidth: 0 }}
+                        placeholder="NAS 分享链接，或共享路径（双反斜杠开头）"
+                        value={mediaUrl}
+                        onChange={setMediaUrl}
+                      />
+                      <Input
+                        size="small"
+                        style={{ flex: '0 0 120px' }}
+                        placeholder="说明（可选）"
+                        value={mediaNote}
+                        onChange={setMediaNote}
+                      />
+                      <Button size="small" theme="solid" loading={mediaSaving} onClick={() => void addMediaLink()}>
+                        添加
+                      </Button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

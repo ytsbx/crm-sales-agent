@@ -1,0 +1,126 @@
+/* 合同详情「签署视频」：条目卡片 + 折叠的手动入口。
+   放在独立文件里而不是 index.css：那个文件正在被并行会话改，加在这里互不影响。 */
+
+.cvm-upload {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid #cfdcff;
+  background: #f5f8ff;
+  color: #1f4fa8;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  cursor: pointer;
+  transition: background .15s, border-color .15s;
+}
+.cvm-upload:hover:not(:disabled) { background: #e9f1ff; border-color: #b3caff; }
+.cvm-upload:disabled { opacity: .6; cursor: default; }
+
+.cvm-list {
+  border: 1px solid #e9edf4;
+  border-radius: 10px;
+  background: #fff;
+  overflow: hidden;
+}
+.cvm-empty {
+  padding: 16px 12px;
+  text-align: center;
+  font-size: 12px;
+  color: #9aa3b2;
+  background: #fbfcfe;
+}
+
+.cvm-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+}
+.cvm-item + .cvm-item { border-top: 1px solid #f1f4f9; }
+.cvm-item:hover { background: #fafbff; }
+
+.cvm-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: #e8f0ff;
+  color: #1f5fd8;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  font-size: 14px;
+}
+.cvm-main { flex: 1 1 auto; min-width: 0; }
+.cvm-title {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+  color: #1f2733;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cvm-note {
+  margin-top: 3px;
+  font-size: 11.5px;
+  line-height: 15px;
+  color: #8b95a5;
+}
+
+.cvm-act {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid #dbe6fb;
+  background: #f6f9ff;
+  color: #2c5fb8;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+.cvm-act:hover { background: #eaf2ff; border-color: #bcd2f7; }
+
+.cvm-del {
+  border: none;
+  background: transparent;
+  color: #8b95a5;
+  font-size: 12px;
+  line-height: 1;
+  padding: 2px 0 2px 6px;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+.cvm-del:hover { color: #d4380d; }
+
+.cvm-manual { margin-top: 8px; }
+.cvm-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: none;
+  background: transparent;
+  color: #6b7a90;
+  font-size: 12px;
+  line-height: 1;
+  padding: 2px 0;
+  cursor: pointer;
+}
+.cvm-toggle:hover { color: #2f6df6; }
+
+.cvm-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
