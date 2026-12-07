@@ -982,6 +982,11 @@ async def export_contract_docx(
                 draft.last_exported_at = datetime.now(UTC)
                 draft.updated_at = datetime.now(UTC)
         backfilled = await _backfill_customer_invoice(session, payload, user.id)
+        subject_filled = (
+            await _backfill_subject_info(session, payload, user.id)
+            if payload.save_subject_info
+            else {}
+        )
         await session.commit()
     except BaseException:
         # 没能提交的这份文件不能留在盘上变成孤儿；但**先查库再删**——
@@ -999,6 +1004,8 @@ async def export_contract_docx(
             "X-Contract-Hints": str(hints),
             # 这次顺手补进客户档案几项开票信息（0 = 档案本来就齐，或本次没填）
             "X-Backfilled": str(len(backfilled)),
+            # 这次顺手补进签约主体档案几项（法人/电话/地址），同样只补空
+            "X-Subject-Backfilled": str(len(subject_filled)),
         },
     )
 
@@ -1057,6 +1064,60 @@ async def _backfill_customer_invoice(session, payload, user_id: int) -> dict[str
             business_id=payload.customer_id,
             after={
                 "reason": "合同导出时补齐客户开票信息（只补空，不覆盖已有值）",
+                "fields": filled,
+            },
+        )
+    return filled
+
+
+#: 合同上现填的乙方信息 → 签约主体档案字段。只放主体表真有的三列。
+SUBJECT_INFO_FIELDS = (
+    ("legal_person", "乙方法定代表人"),
+    ("phone", "乙方电话"),
+    ("address", "乙方地址"),
+)
+
+
+async def _backfill_subject_info(session, payload, user_id: int) -> dict[str, str]:
+    """把合同上现填的乙方三项补进签约主体档案，**只补空、不覆盖**。
+
+    为什么不干脆拦住"先去设置页补"：31 家主体里只有天初一家有法人/电话/地址，
+    其余 30 家一拦就没法开单。让他现填、填完存回，用一家补一家（2026-12-07 口径）。
+
+    这里同样用条件 UPDATE 而不是读改写：两个业务员同时用同一家主体出合同时，
+    "字段为空"由数据库保证只有第一个落地的生效，第二个 rowcount 是 0。
+    """
+    from sqlalchemy import or_, update
+
+    from app.core.audit import write_audit
+    from app.modules.company.model import CompanySubject
+
+    filled: dict[str, str] = {}
+    for column, key in SUBJECT_INFO_FIELDS:
+        value = (payload.fields.get(key) or "").strip()
+        if not value:
+            continue
+        target = getattr(CompanySubject, column)
+        result = await session.execute(
+            update(CompanySubject)
+            .where(
+                CompanySubject.id == payload.subject_id,
+                or_(target.is_(None), target == ""),
+            )
+            .values({column: value, "updated_at": datetime.now(UTC)})
+        )
+        if result.rowcount:
+            filled[column] = value
+
+    if filled:
+        await write_audit(
+            session,
+            operator_id=user_id,
+            action="update",
+            business_type="company_subject",
+            business_id=payload.subject_id,
+            after={
+                "reason": "合同导出时补齐签约主体信息（只补空，不覆盖已有值）",
                 "fields": filled,
             },
         )

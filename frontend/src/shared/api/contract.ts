@@ -262,6 +262,8 @@ export interface ContractDocxDraftPayload {
   quote_version_id?: number | null
   items?: ContractDocxItem[] | null
   fields: Record<string, string>
+  /** 现填的乙方三项要不要存回主体档案（只补空、不覆盖） */
+  save_subject_info?: boolean
 }
 
 export interface ContractDraft {

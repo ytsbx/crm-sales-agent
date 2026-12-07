@@ -17,6 +17,7 @@ import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
   Button,
+  Checkbox,
   DatePicker,
   Input,
   Select,
@@ -32,7 +33,7 @@ import type { TagTone } from '../../shared/types'
 import { ApiError } from '../../shared/api/client'
 import { listCustomers } from '../../shared/api/customer'
 import { getQuoteVersion, listQuoteVersions, listQuotes } from '../../shared/api/quote'
-import { listCompanySubjectBrief } from '../../shared/api/company'
+import { listCompanySubjects } from '../../shared/api/company'
 import {
   createContractDraft,
   downloadContractExport,
@@ -68,6 +69,26 @@ const EMPTY_ITEM: ItemDraft = {
 }
 
 /** 六个高风险必填项。键名就是模板上的中文名，后端按同一套键找。 */
+/**
+ * 乙方三项：签约主体档案里可能没有（31 家里只有天初齐全）。
+ * 缺的就在本页现填，填完可存回档案——不拦人先去设置页补 93 个格子（2026-12-07）。
+ */
+const SUBJECT_INFO_FIELDS: Array<{
+  key: string
+  column: 'legal_person' | 'phone' | 'address'
+  label: string
+  placeholder: string
+}> = [
+  {
+    key: '乙方法定代表人',
+    column: 'legal_person',
+    label: '乙方法定代表人',
+    placeholder: '姓名',
+  },
+  { key: '乙方电话', column: 'phone', label: '乙方联系电话', placeholder: '填手机号，用于司法送达' },
+  { key: '乙方地址', column: 'address', label: '乙方联系地址', placeholder: '注册地址或办公地址' },
+]
+
 const RISK_FIELDS: Array<{ key: string; label: string; placeholder: string; hint?: string }> = [
   { key: '税点', label: '税点（%）', placeholder: '如 8', hint: '不开票填 0；专票按实际税率' },
   { key: '生产天数', label: '生产天数', placeholder: '如 40', hint: '模板默认 40 日，旺季或复杂工艺要改' },
@@ -186,6 +207,8 @@ export default function ContractBuilderPage() {
   const [docNo, setDocNo] = useState('')
   const [signDate, setSignDate] = useState(fmtDate(new Date()))
   const [fields, setFields] = useState<Record<string, string>>({})
+  // 现填的乙方三项要不要存回主体档案：默认勾上，因为只补空、不覆盖，没有覆盖风险
+  const [saveSubjectInfo, setSaveSubjectInfo] = useState(true)
   const [items, setItems] = useState<ItemDraft[]>([])
   const [draftId, setDraftId] = useState<number | null>(null)
   const [preview, setPreview] = useState<ContractDocxPreview | null>(null)
@@ -200,7 +223,9 @@ export default function ContractBuilderPage() {
 
   const subjectsQuery = useQuery({
     queryKey: ['contract-builder-subjects'],
-    queryFn: () => listCompanySubjectBrief(),
+    // 用全量而不是 brief：要判断这家主体缺不缺法人/电话/地址，
+    // 缺了就在本页现填（31 家里只有 1 家齐全，2026-12-07）。
+    queryFn: () => listCompanySubjects(),
   })
 
   // 默认主体：打开页面就选上，省一次点击（没有默认就不选，让业务员自己挑）
@@ -209,6 +234,19 @@ export default function ContractBuilderPage() {
     const preferred = subjectsQuery.data.find((row) => row.is_default) ?? null
     if (preferred) setSubjectId(preferred.id)
   }, [subjectId, subjectsQuery.data])
+
+  // 选中的这家主体缺哪几项乙方信息；缺了就在抬头区多出几个输入框
+  const currentSubject = useMemo(
+    () => subjectsQuery.data?.find((row) => row.id === subjectId) ?? null,
+    [subjectsQuery.data, subjectId],
+  )
+  const missingSubjectInfo = useMemo(
+    () =>
+      currentSubject
+        ? SUBJECT_INFO_FIELDS.filter((row) => !String(currentSubject[row.column] ?? '').trim())
+        : [],
+    [currentSubject],
+  )
 
   const quotesQuery = useQuery({
     queryKey: ['contract-builder-quotes', customerId],
@@ -310,6 +348,7 @@ export default function ContractBuilderPage() {
       // 明细只要被改过就得整份传：后端分不清"没传"和"传了空"
       items: itemRows.length ? itemRows : null,
       fields,
+      save_subject_info: saveSubjectInfo,
     }
   }
 
@@ -362,9 +401,13 @@ export default function ContractBuilderPage() {
       // 后端用响应头回报两件事：顺手补了几项客户档案、还有几处红字要人工确认。
       // 读不到就当 0（老接口没这俩头时页面不该报错）。
       const backfilled = Number(response?.headers?.['x-backfilled'] ?? 0)
+      const subjectBackfilled = Number(response?.headers?.['x-subject-backfilled'] ?? 0)
       const hints = Number(response?.headers?.['x-contract-hints'] ?? 0)
       const notices = ['合同已生成']
       if (backfilled > 0) notices.push(`顺手把 ${backfilled} 项开票信息补进客户档案（只补空）`)
+      if (subjectBackfilled > 0) {
+        notices.push(`把 ${subjectBackfilled} 项乙方信息存回主体档案（只补空）`)
+      }
       if (hints > 0) notices.push(`还有 ${hints} 处红字要在 Word 里确认`)
       Toast.success(notices.join('，'))
       draftsQuery.refetch()
@@ -496,9 +539,54 @@ export default function ContractBuilderPage() {
                   value: row.id,
                   label: row.short_name ? `${row.short_name}（${row.name}）` : row.name,
                 }))}
-                onChange={(value) => setSubjectId(Number(value))}
+                onChange={(value) => {
+                  setSubjectId(Number(value))
+                  // 换主体时清掉上一家现填的三项，否则会把 A 家的地址带到 B 家合同上
+                  setFields((prev) => {
+                    const next = { ...prev }
+                    SUBJECT_INFO_FIELDS.forEach((row) => delete next[row.key])
+                    return next
+                  })
+                }}
               />
             </Field>
+            {currentSubject && missingSubjectInfo.length > 0 && (
+              <div
+                style={{
+                  gridColumn: '1 / -1',
+                  padding: '12px 14px',
+                  borderRadius: 8,
+                  background: 'var(--crm-warning-soft, #fffbe6)',
+                  border: '1px solid var(--crm-warning-line, #ffe58f)',
+                }}
+              >
+                <div style={{ fontSize: 13, marginBottom: 10, lineHeight: 1.6 }}>
+                  「{currentSubject.name}」的档案里缺{' '}
+                  <b>{missingSubjectInfo.map((row) => row.label).join('、')}</b>
+                  ，合同乙方段会空着、导不出去。这次填上就能出合同。
+                </div>
+                <div style={GRID_2}>
+                  {missingSubjectInfo.map((row) => (
+                    <Field key={row.key} label={row.label} required>
+                      <Input
+                        value={fields[row.key] ?? ''}
+                        placeholder={row.placeholder}
+                        onChange={(value) => setField(row.key, value)}
+                      />
+                    </Field>
+                  ))}
+                </div>
+                <Checkbox
+                  checked={saveSubjectInfo}
+                  onChange={(e) => setSaveSubjectInfo(Boolean(e.target.checked))}
+                  style={{ marginTop: 10 }}
+                >
+                  <span style={{ fontSize: 13 }}>
+                    填完存回主体档案（只补空、不覆盖，下次自动带出来）
+                  </span>
+                </Checkbox>
+              </div>
+            )}
             <Field label="合同编号">
               <Input
                 value={docNo}

@@ -143,3 +143,6 @@ class ContractDocxDraft(BaseModel):
     quote_version_id: int | None = Field(default=None, gt=0)
     items: list[ContractDocxItem] | None = None
     fields: dict[str, str] = Field(default_factory=dict)
+    #: 这次在页面上现填的乙方三项（法人/电话/地址）要不要顺手存回主体档案。
+    #: 只补空、不覆盖；31 家里 30 家没有这三项，业务员用一次补一家（2026-12-07）。
+    save_subject_info: bool = False
