@@ -25,9 +25,15 @@ from copy import deepcopy
 from pathlib import Path
 
 from docx import Document
-from docx.shared import Pt
+from docx.shared import Pt, RGBColor
 
 TEMPLATE_PATH = Path(__file__).resolve().parent / "templates" / "custom_contract.docx"
+
+#: 正式合同只允许一种颜色。模板里的蓝色（系统变量）、红色（待办提示）都只是
+#: 给系统和维护者看的标记，**不能出现在发给客户的文件里**（用户 2026-12-07 拍板
+#: "合同肯定是要全黑"）。红字待办是唯一例外：业务员要照着它补内容、补完自己删，
+#: 所以未替换的红字保持红色。
+BLACK = RGBColor(0, 0, 0)
 
 TOKEN_RE = re.compile(r"\{\{\s*([^{}]+?)\s*\}\}")
 
@@ -47,23 +53,49 @@ ITEM_COLUMNS = (
 HINT_PREFIXES = ("【必填", "【必选", "【审阅确认", "【必传", "【选填")
 
 
+def _fill_run(run, mapping: dict[str, str], literals: dict[str, str]) -> bool:
+    """在**单个 run 内**做替换；替换成功就把这一段刷成黑字。
+
+    为什么按 run 而不是整段合并（2026-12-07 改）：
+    模板里每个 `{{变量}}` 本身就是独立 run，单 run 替换已经够用；
+    整段合并的代价是把同段里的红字待办一起吞进首 run——「联系方式：【必填：…】」
+    这种句子，红提示会被染黑，业务员导出后找不到哪里还要补。
+    所以：谁被替换了，谁刷黑；没被替换的红字提示原样留在自己的 run 里。
+    """
+    original = run.text
+    if not original:
+        return False
+    new_text = original
+    if "{{" in new_text:
+        new_text = TOKEN_RE.sub(lambda m: mapping.get(m.group(1).strip(), m.group(0)), new_text)
+    for literal, value in literals.items():
+        if literal in new_text:
+            new_text = new_text.replace(literal, value)
+    if new_text == original:
+        return False
+    run.text = new_text
+    run.font.color.rgb = BLACK
+    return True
+
+
 def _replace_in_paragraph(
     paragraph, mapping: dict[str, str], literals: dict[str, str]
 ) -> bool:
-    """在一个段落里替换占位符。
+    """先逐 run 替换；只有占位符真的被 Word 拆到两个 run 里，才退回整段合并。
 
-    为什么要合并 run：Word 常把 `{{产品名称}}` 切成 `{{产品`、`名称}}` 两个 run，
-    逐个 run 替换永远匹配不上。这里的做法是——整段有占位符时，把整段文字拼起来
-    替换，再把结果写回**第一个 run**（保住这一段的字体），其余 run 清空。
-    代价是段内混排的字体（比如一句话里一半红一半黑）会被统一成第一段的样式；
-    合同正文没有这种混排，模板里也没有。
+    合并是兜底而不是主路径：它保不住段内混排的颜色（红字提示会被染黑），
+    只在"逐 run 一个都没换上、但整段文字里确实有 {{" 时才用。
     """
+    changed = False
+    for run in paragraph.runs:
+        changed |= _fill_run(run, mapping, literals)
+    if changed:
+        return True
+
     text = "".join(run.text for run in paragraph.runs)
-    new_text = text
-    if "{{" in new_text:
-        new_text = TOKEN_RE.sub(lambda m: mapping.get(m.group(1).strip(), m.group(0)), new_text)
-    # 红字提示是**整段文字**替换（「【必填：8】」直接换成 8），不是占位符语法，
-    # 所以两条路径分开走：先换 {{变量}}，再换这些固定短语。
+    if "{{" not in text:
+        return False
+    new_text = TOKEN_RE.sub(lambda m: mapping.get(m.group(1).strip(), m.group(0)), text)
     for literal, value in literals.items():
         if literal in new_text:
             new_text = new_text.replace(literal, value)
@@ -71,10 +103,12 @@ def _replace_in_paragraph(
         return False
     if paragraph.runs:
         paragraph.runs[0].text = new_text
+        paragraph.runs[0].font.color.rgb = BLACK
         for run in paragraph.runs[1:]:
             run.text = ""
     else:
-        paragraph.add_run(new_text)
+        run = paragraph.add_run(new_text)
+        run.font.color.rgb = BLACK
     return True
 
 
@@ -93,15 +127,17 @@ def _replace_in_container(
 
 
 def _set_cell_text(cell, value: str) -> None:
-    """写单元格，保留第一段的格式。"""
+    """写单元格，保留第一段的格式，但把颜色刷成黑（明细里的蓝占位符不能带出去）。"""
     paragraph = cell.paragraphs[0]
     if paragraph.runs:
         paragraph.runs[0].text = value
+        paragraph.runs[0].font.color.rgb = BLACK
         for run in paragraph.runs[1:]:
             run.text = ""
     else:
         run = paragraph.add_run(value)
         run.font.size = Pt(10.5)
+        run.font.color.rgb = BLACK
 
 
 def _fill_items_table(document, items: list[dict]) -> None:
