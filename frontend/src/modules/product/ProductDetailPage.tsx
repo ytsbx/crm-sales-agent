@@ -52,8 +52,10 @@ import { useNotePrompt } from '../../shared/components/NotePromptModal'
 import AttachmentPanel from '../common/AttachmentPanel'
 import ImageGallery from '../../shared/components/ImageGallery'
 import SkuImageCell from './SkuImageCell'
+import SkuPackingCostField, { type PackingCostDraft } from './SkuPackingCostField'
 import PendingImagePicker from './PendingImagePicker'
 import { listBusinessFilesBatch, uploadFile, type FileRow } from '../../shared/api/file'
+import { updateSkuPackingCost } from '../../shared/api/pricing'
 import SectionCard from '../../shared/components/SectionCard'
 import StatusDot from '../../shared/components/StatusDot'
 import type { Product, Sku } from '../../shared/types'
@@ -304,6 +306,10 @@ export default function ProductDetailPage() {
   const [pendingImages, setPendingImages] = useState<File[]>([])
   const [editingSku, setEditingSku] = useState<Sku | null>(null)
   const [skuForm, setSkuForm] = useState<SkuForm>(EMPTY_SKU)
+  /** 成本不放进 SkuForm：它不走产品 payload，单独走价格中心接口，避免被产品权限顺带改掉。 */
+  const [packingCostDraft, setPackingCostDraft] = useState<PackingCostDraft>({
+    value: '', original: null, ready: true,
+  })
   /** 正在看"来源/待核实/差异"的 SKU（null = 没打开面板）。 */
   const [masterSku, setMasterSku] = useState<Sku | null>(null)
   // 勾选要确认的字段：默认对客三字段（它们影响正式发送）。
@@ -363,31 +369,56 @@ export default function ProductDetailPage() {
   })
 
   const skuMutation = useMutation({
-    mutationFn: async (payload: Parameters<typeof updateSku>[1]) => {
-      if (editingSku) {
-        // 编辑态不碰图片：SKU 已有 id，点列表里的图片格直接传，不必绕暂存
-        await updateSku(editingSku.id, payload)
-        return { skuId: editingSku.id, uploaded: 0, failed: [] as string[] }
-      }
-      const created = await createSku(productId, payload)
-      const skuId = (created as { id?: number })?.id
-      if (!skuId) {
-        throw new Error('SKU 已创建，但接口没返回 id，图片未能上传')
-      }
-      // 图片逐张上传。**一张失败不影响其它张**：把失败的名字收集起来，最后一起提示，
-      // 并把 SKU 建成的结果保住（不因为图片失败把它回滚成"没创建"）。
+    mutationFn: async (input: {
+      payload: SkuPayload | null
+      packingCost: { value: string | null; expected: string | null } | null
+    }) => {
+      const { payload, packingCost } = input
+      let skuId: number
+      let uploaded = 0
       const failed: string[] = []
-      for (const file of pendingImages) {
+      if (editingSku) {
+        skuId = editingSku.id
+        // 只改装箱人工成本时 payload 为 null，不必为了写成本空跑一次 SKU 更新。
+        if (payload) await updateSku(skuId, payload)
+      } else {
+        if (!payload) throw new Error('新建 SKU 缺少基础资料')
+        const created = await createSku(productId, payload)
+        const createdId = (created as { id?: number })?.id
+        if (!createdId) {
+          throw new Error('SKU 已创建，但接口没返回 id，图片和人工成本未能保存')
+        }
+        skuId = createdId
+        // 图片逐张上传。**一张失败不影响其它张**：把失败的名字收集起来，最后一起提示，
+        // 并把 SKU 建成的结果保住（不因为图片失败把它回滚成"没创建"）。
+        for (const file of pendingImages) {
+          try {
+            await uploadFile(file, { businessType: 'sku', businessId: skuId })
+          } catch {
+            failed.push(file.name)
+          }
+        }
+        uploaded = pendingImages.length - failed.length
+      }
+      // 成本单独走价格中心接口，产品接口不接触金额。
+      // 失败不回滚 SKU：SKU 已经落库，这里把错误带回 onSuccess，提示用户补维护。
+      let costError: string | undefined
+      if (packingCost) {
         try {
-          await uploadFile(file, { businessType: 'sku', businessId: skuId })
-        } catch {
-          failed.push(file.name)
+          await updateSkuPackingCost(skuId, packingCost.value, packingCost.expected)
+        } catch (error) {
+          costError = error instanceof Error ? error.message : '未知错误'
         }
       }
-      return { skuId, uploaded: pendingImages.length - failed.length, failed }
+      return { skuId, uploaded, failed, costError }
     },
     onSuccess: (res) => {
-      if (editingSku) {
+      if (res.costError) {
+        const imageNote = res.failed.length > 0
+          ? `；另有 ${res.failed.length} 张图片没传上（${res.failed.join('、')}）`
+          : ''
+        Toast.warning(`SKU 已保存，但装箱额外人工成本没保存：${res.costError}${imageNote}`)
+      } else if (editingSku) {
         Toast.success('SKU 已保存')
       } else if (res.failed.length > 0) {
         Toast.warning(`SKU 已创建；有 ${res.failed.length} 张图片没传上（${res.failed.join('、')}），可在列表「图片」列补传`)
@@ -399,8 +430,10 @@ export default function ProductDetailPage() {
       setSkuVisible(false)
       setEditingSku(null)
       setSkuForm(EMPTY_SKU)
+      setPackingCostDraft({ value: '', original: null, ready: true })
       setPendingImages([])
       refresh()
+      void queryClient.invalidateQueries({ queryKey: ['sku-packing-cost', res.skuId] })
       // 新 SKU 的图片要立刻显示：批量查询的 key 里含 skuIds，列表刷新后
       // key 变了会自然重取；这里再显式失效一次，避免时序上先渲染旧 key。
       void queryClient.invalidateQueries({ queryKey: ['sku-images'] })
@@ -887,6 +920,7 @@ export default function ProductDetailPage() {
                 skuMutation.reset()
                 setEditReview(null)
                 setSkuForm(skuFormFrom(record))
+                setPackingCostDraft({ value: '', original: null, ready: false })
                 setSkuVisible(true)
               }}
             >
@@ -960,6 +994,7 @@ export default function ProductDetailPage() {
                 skuMutation.reset()
                 setEditReview(null)
                 setSkuForm(EMPTY_SKU)
+                setPackingCostDraft({ value: '', original: null, ready: true })
                 setPendingImages([])
                 setSkuVisible(true)
               }}
@@ -991,6 +1026,7 @@ export default function ProductDetailPage() {
           skuMutation.reset()
           setEditReview(null)
           setSkuForm(skuFormFrom(sku))
+          setPackingCostDraft({ value: '', original: null, ready: false })
           setPendingImages([])
           setSkuVisible(true)
         }} onImages={setImageSku} onMaster={(sku) => {
@@ -1098,7 +1134,10 @@ export default function ProductDetailPage() {
         }
         visible={skuVisible}
         width={680}
-        okButtonProps={{ disabled: !!skuConflict || reviewMutation.isPending }}
+        okButtonProps={{
+          disabled: !!skuConflict || reviewMutation.isPending
+            || (can('price:manage') && Boolean(editingSku) && !packingCostDraft.ready),
+        }}
         onCancel={() => {
           if (reviewMutation.isPending || skuMutation.isPending) return
           setSkuVisible(false)
@@ -1115,10 +1154,30 @@ export default function ProductDetailPage() {
             return
           }
           const payload = skuPayload(skuForm)
-          if (!editingSku) { skuMutation.mutate(payload); return }
+          const canEditCost = can('price:manage')
+          const costValue = packingCostDraft.value.trim()
+          const costChanged = canEditCost && packingCostDraft.ready
+            && costValue !== (packingCostDraft.original ?? '')
+          if (!editingSku) {
+            skuMutation.mutate({
+              payload,
+              packingCost: costChanged
+                ? { value: costValue || null, expected: null }
+                : null,
+            })
+            return
+          }
           const keys = editedFields(skuForm, skuFormFrom(editingSku))
-          if (!keys.length) { Toast.info('没有需要保存的修改'); return }
-          skuMutation.mutate(patchFrom<SkuPayload>(keys, payload, editingSku))
+          const skuPatch = keys.length
+            ? patchFrom<SkuPayload>(keys, payload, editingSku)
+            : null
+          if (!skuPatch && !costChanged) { Toast.info('没有需要保存的修改'); return }
+          skuMutation.mutate({
+            payload: skuPatch,
+            packingCost: costChanged
+              ? { value: costValue || null, expected: packingCostDraft.original ?? null }
+              : null,
+          })
         }}
         confirmLoading={skuMutation.isPending}
         /* 编辑态写「保存修改」、新建态才写「创建」：同一个弹窗复用文案会让编辑的人
@@ -1270,6 +1329,13 @@ export default function ProductDetailPage() {
               <Input value={skuForm[field]} onChange={(value) => setSkuForm({ ...skuForm, [field]: value })} />
             </div>)}
           </div>
+          {can('price:manage') && (
+            <SkuPackingCostField
+              skuId={editingSku?.id ?? null}
+              disabled={skuMutation.isPending}
+              onDraftChange={setPackingCostDraft}
+            />
+          )}
           <div className="full">
             <div className="form-field-label">包装方式</div>
             <Input
