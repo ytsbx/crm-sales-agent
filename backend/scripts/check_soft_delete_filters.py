@@ -96,6 +96,14 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
     ("app/modules/product/master.py", "_maybe_snapshot"): (
         "聚合的是 `SkuFieldAuthority`（无软删），按 `sku_id` 关联一个**已存在**的 SKU。"
     ),
+    ("app/modules/product/name_changes.py", "list_name_changes"): (
+        "聚合的是 `ProductNameChange`（无 deleted_at）；`Product` / `Sku` 只用于取"
+        "显示名，待确认记录关联的产品即使已进回收站也要能看到原名。"
+    ),
+    ("app/modules/settings/router.py", "_product_dictionary_references"): (
+        "产品是软删除、可从回收站恢复，引用计数**故意连回收站里的产品一起算**；"
+        "否则删掉分类后恢复旧产品会留下找不到显示名的编码。"
+    ),
     # ── 状态闸已经等价于软删过滤 ──
     ("app/modules/order/router.py", "cancel_order"): (
         "只数 `ContractDocument.status == 'signed'` 的合同 —— 作废/软删的合同"
