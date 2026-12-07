@@ -25,8 +25,8 @@ import { useAuthStore } from '../../shared/store/auth'
 import PageHeader from '../../shared/components/PageHeader'
 import HelpTip from '../../shared/components/HelpTip'
 import SectionCard from '../../shared/components/SectionCard'
-import StatusDot from '../../shared/components/StatusDot'
-import type { TagTone } from '../../shared/types'
+import StatusChip from '../../shared/components/StatusChip'
+import type { ChipTone } from '../../shared/components/StatusChip'
 import { useBlockedNotify } from '../../shared/components/BlockedHint'
 import GuardedButton from '../../shared/components/GuardedButton'
 import { blockedReasons } from '../../shared/components/blocked-hint-reasons'
@@ -61,9 +61,11 @@ import { newRequestKey } from '../../shared/api/requestKey'
 import AutoOaSync from '../../shared/components/AutoOaSync'
 import SyncOaButton from '../../shared/components/SyncOaButton'
 
-const STATUS_TONE: Record<string, 'green' | 'grey' | 'red'> = {
+/* 台账状态用「浅底 + 深字」胶囊：草稿给琥珀、已签给绿、作废给红。
+   全是灰点的话一屏十三行分不出状态（2026-12-07 主人说"颜色能丰富一点吗"）。 */
+const STATUS_TONE: Record<string, ChipTone> = {
   signed: 'green',
-  draft: 'grey',
+  draft: 'amber',
   void: 'red',
 }
 
@@ -910,7 +912,7 @@ export default function DocumentsPage() {
                 /* 88 会把「待签草稿」压成「待签草稿…」：四个字 ≈56 + 圆点 8 + 间距 6 + 内边距 24。 */
                 width: compact ? 96 : 96,
                 render: (v: string, record: ContractDocument) => (
-                  <StatusDot label={v} tone={(STATUS_TONE[record.status] ?? 'grey') as TagTone} />
+                  <StatusChip label={v} tone={STATUS_TONE[record.status] ?? 'grey'} />
                 ),
               },
               {
@@ -938,6 +940,14 @@ export default function DocumentsPage() {
                       : header?.quote_no
                         ? `报价 ${header.quote_no}`
                         : ''
+                  // 单号本身带类型：SO 是订单、Q 是报价。以前一律黑字，
+                  // 台账一屏全是黑单号；按类型上色后"这单照订单签的还是照报价签的"扫一眼就分开了。
+                  const basisCode = basis.replace(/^(订单|报价) /, '')
+                  const basisColor = basisCode.startsWith('SO')
+                    ? '#146c40'
+                    : basisCode.startsWith('Q')
+                      ? '#1f4fa8'
+                      : 'var(--crm-text-2)'
                   // 「依据」和「合同来源」合成一列：前者是照哪版报价签的，
                   // 后者是我方合同 / 客户合同，都属"这份合同从哪来"。
                   // 两列各占 170 / 105，加起来把整表顶出卡片；合成一列后
@@ -954,11 +964,13 @@ export default function DocumentsPage() {
                             overflow: 'hidden',
                             textOverflow: 'ellipsis',
                             whiteSpace: 'nowrap',
+                            color: basisColor,
+                            fontWeight: 500,
                           }}
                         >
                           {/* 宽屏也去掉「订单 / 报价」前缀：SO / Q 开头本来就认得出，
                               5 个字的前缀换 5 个字的单号，150px 才放得下完整单号。 */}
-                          {basis.replace(/^(订单|报价) /, '')}
+                          {basisCode}
                         </span>
                       ) : (
                         <span style={{ color: 'var(--crm-text-3)' }}>未绑定</span>
