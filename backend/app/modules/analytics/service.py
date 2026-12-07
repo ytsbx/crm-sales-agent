@@ -18,7 +18,7 @@ from sqlalchemy import Select, and_, case, func, literal, or_, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import AuditLog
-from app.core.draft_visibility import draft_scope, private_draft
+from app.core.draft_visibility import draft_reader, draft_scope, private_draft
 from app.core.data_scope import scoped_owner_ids
 from app.core.deps import CurrentUser
 from app.core.errors import AppError, ErrorCode
@@ -1617,9 +1617,7 @@ async def product_stats(session: AsyncSession, user: CurrentUser, limit: int = 1
                 .where(
                     Quote.deleted_at.is_(None),
                     draft_scope(Quote, user.id),
-                    or_(~private_draft(QuoteVersion), func.coalesce(
-                        QuoteVersion.created_by, Quote.created_by, Quote.owner_id,
-                    ) == user.id),
+                    or_(~private_draft(QuoteVersion), draft_reader(QuoteVersion, user.id)),
                 ),
                 user,
                 Quote.owner_id,
@@ -2017,9 +2015,7 @@ async def pricing_stats(session: AsyncSession, user: CurrentUser) -> dict:
         .join(Quote, Quote.id == QuoteVersion.quote_id)
         .outerjoin(Customer, Customer.id == Quote.customer_id)
         .where(Quote.deleted_at.is_(None), draft_scope(Quote, user.id),
-               or_(~private_draft(QuoteVersion), func.coalesce(
-                   QuoteVersion.created_by, Quote.created_by, Quote.owner_id,
-               ) == user.id))
+               or_(~private_draft(QuoteVersion), draft_reader(QuoteVersion, user.id)))
     )
     rows = (
         await session.execute(await _scope_filter(stmt, user, Quote.owner_id, session))

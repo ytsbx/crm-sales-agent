@@ -158,11 +158,17 @@ async def test_quote_revision_draft_is_visible_to_its_creator(case):
 
     listed = select(Quote.id).join(QuoteVersion, QuoteVersion.id == Quote.current_version_id)
     assert await session.scalar(listed.where(draft_scope(Quote, reviser.id))) == quote.id
-    for viewer in (USER, make_user(3, data_scope="all")):
-        assert await session.scalar(listed.where(draft_scope(Quote, viewer.id))) is None
-        with pytest.raises(AppError) as blocked:
-            await svc.get_visible_version(session, viewer, new_id)
-        assert blocked.value.http_status == 404
+    # 2026-12-07 主人选 A：报价的负责人、创建人也能看到未提交的改版。
+    # USER(1) 就是这张单的负责人，改之前他被当成"别人"挡在外面，才导致了
+    # "业务员看不到自己单的最新版"那一串事故。
+    assert await session.scalar(listed.where(draft_scope(Quote, USER.id))) == quote.id
+    assert (await svc.get_visible_version(session, USER, new_id)).version_no == 2
+    # 真·局外人仍然看不到
+    outsider = make_user(3, data_scope="all")
+    assert await session.scalar(listed.where(draft_scope(Quote, outsider.id))) is None
+    with pytest.raises(AppError) as blocked:
+        await svc.get_visible_version(session, outsider, new_id)
+    assert blocked.value.http_status == 404
 
 
 @pytest.mark.anyio

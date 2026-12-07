@@ -47,9 +47,7 @@ def _draft_audit_scope(user_id):
 
     version = select(QuoteVersion.id).join(Quote, Quote.id == QuoteVersion.quote_id).where(or_(
         private_draft(Quote) & ~draft_reader(Quote, user_id),
-        private_draft(QuoteVersion) & func.coalesce(
-            QuoteVersion.created_by, Quote.created_by, Quote.owner_id,
-        ).is_distinct_from(user_id),
+        private_draft(QuoteVersion) & ~draft_reader(QuoteVersion, user_id),
     )).correlate(AuditLog)
     checks.append(and_(AuditLog.business_type == "quote_version", version.where(
         QuoteVersion.id == AuditLog.business_id,

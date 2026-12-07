@@ -57,6 +57,14 @@ async def test_missing_private_versions_and_data_scope(case):
     await build(raw, session, version, cost="complete")
     hidden = await service.create_version(session, quote=quote, user=USER)
     hidden.created_by = 999
+    # 2026-12-07 主人选 A：报价负责人、客户跟进人也算自己人。
+    # 这张单 owner=1、客户 1 的跟进人也是 1，USER 天然看得见；
+    # 得把归属和跟进关系一起转给 999，才剩得下"局外人"。
+    quote.owner_id = 999
+    from app.modules.customer.model import CustomerFollower
+    raw.query(CustomerFollower).filter(
+        CustomerFollower.customer_id == quote.customer_id
+    ).update({"user_id": 999})
     quote.status = "approved"
     raw.commit()
     data = await tools.compare_quote_versions(context(session), quote_id=quote.id, from_version=1, to_version=2)

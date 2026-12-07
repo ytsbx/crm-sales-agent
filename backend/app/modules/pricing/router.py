@@ -1810,7 +1810,7 @@ async def _scope_pricing_history(session, user, stmt, audit_model):
     历史仅保留给全量价格管理员；这不能成为查看仍存在的越权原单的通道。
     """
     from app.core.data_scope import scoped_owner_ids
-    from app.core.draft_visibility import draft_scope, private_draft
+    from app.core.draft_visibility import draft_reader, draft_scope, private_draft
     from app.modules.quote.model import Quote, QuoteItem, QuoteVersion
 
     owners = await scoped_owner_ids(session, user)
@@ -1836,9 +1836,7 @@ async def _scope_pricing_history(session, user, stmt, audit_model):
         return (audit_model.business_type == kind) & condition
 
     quote_scope = draft_scope(Quote, user.id, Quote.owner_id.in_(owners) if owners is not None else None)
-    version_scope = or_(~private_draft(QuoteVersion), func.coalesce(
-        QuoteVersion.created_by, Quote.created_by, Quote.owner_id,
-    ) == user.id)
+    version_scope = or_(~private_draft(QuoteVersion), draft_reader(QuoteVersion, user.id))
     quote_source = select(Quote.id).where(
         Quote.id == audit_model.business_id, Quote.deleted_at.is_(None)
     )

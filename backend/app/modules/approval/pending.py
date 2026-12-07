@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.data_scope import scoped_owner_ids
 from app.core.deps import CurrentUser
-from app.core.draft_visibility import draft_scope, private_draft
+from app.core.draft_visibility import draft_reader, draft_scope, private_draft
 from app.modules.approval.access import approval_denial
 from app.modules.approval import sample_ship as sample_ship_service
 from app.modules.approval.model import ApprovalInstance
@@ -49,9 +49,7 @@ async def visible_pending_stmt(
             draft_scope(Quote, user.id, Quote.owner_id.in_(owner_ids) if owner_ids is not None else None),
             or_(
                 ~private_draft(QuoteVersion),
-                func.coalesce(
-                    QuoteVersion.created_by, Quote.created_by, Quote.owner_id,
-                ) == user.id,
+                draft_reader(QuoteVersion, user.id),
             ),
         )
         # 旧版本已作废，批了也没有意义，只列当前版本。

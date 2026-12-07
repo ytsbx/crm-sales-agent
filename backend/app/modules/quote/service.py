@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import json_safe
 from app.core.textfit import fit_column
-from app.core.draft_visibility import ensure_draft_access, private_draft
+from app.core.draft_visibility import draft_reader, ensure_draft_access, private_draft
 from app.core.errors import AppError, ErrorCode
 from app.core.money import line_amount, exact_decimal_text
 from app.core.timebase import today_business
@@ -601,7 +601,13 @@ async def get_visible_version(
                    .with_for_update().execution_options(populate_existing=True))).scalar_one()
     creator_id = version.created_by or quote.created_by or quote.owner_id
     if version.approval_status == "not_submitted" and version.sent_at is None and creator_id != user.id:
-        raise AppError(ErrorCode.NOT_FOUND, "报价版本不存在", 404)
+        # 2026-12-07 主人选 A：未提交版本的可见范围跟着报价单走（负责人、跟进人也算自己人），
+        # 这里必须用同一套判定，否则列表里能看到、点进去却 404。
+        allowed = await session.scalar(
+            select(draft_reader(QuoteVersion, user.id)).where(QuoteVersion.id == version_id)
+        )
+        if not allowed:
+            raise AppError(ErrorCode.NOT_FOUND, "报价版本不存在", 404)
     return version
 
 
@@ -2895,7 +2901,7 @@ async def version_comparison(session: AsyncSession, quote_id: int, *,
     stmt = select(QuoteVersion).where(QuoteVersion.quote_id == quote_id)
     if viewer_id is not None:
         stmt = stmt.where(or_(
-            ~private_draft(QuoteVersion), func.coalesce(QuoteVersion.created_by, fallback_creator) == viewer_id,
+            ~private_draft(QuoteVersion), draft_reader(QuoteVersion, viewer_id),
         ))
     if version_numbers is not None:
         stmt = stmt.where(QuoteVersion.version_no.in_(version_numbers))

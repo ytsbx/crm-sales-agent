@@ -107,6 +107,20 @@ def draft_reader(model, user_id):
             model.owner_id == user_id,
             follows_customer,
         )
+    if model.__tablename__ == "quote_versions":
+        # 2026-12-07 主人选 A：版本的地位跟着它所属的报价单走。
+        # 报价单对负责人、跟进人已经放开了，版本却还只认自己的创建人，
+        # 就会出现"单是草稿、可选版本只有已审批的"这种自相矛盾的界面，
+        # 业务员连"为什么这单变草稿了"都看不到。
+        from app.modules.quote.model import Quote
+
+        quote_visible = (
+            select(Quote.id)
+            .where(Quote.id == model.quote_id, draft_reader(Quote, user_id))
+            .correlate(model)
+            .exists()
+        )
+        return or_(model.created_by == user_id, quote_visible)
     return draft_creator(model) == user_id
 
 

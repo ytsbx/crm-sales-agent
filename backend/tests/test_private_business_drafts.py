@@ -129,3 +129,45 @@ async def test_quote_draft_stays_visible_to_owner_after_manager_created_latest_v
     session = SyncSessionAsAsync(db_session)
     assert (await session.scalar(select(Quote.id).where(draft_scope(Quote, 202)))) is None
     assert (await session.scalar(select(Quote.id).where(draft_scope(Quote, 303)))) is None
+
+
+@pytest.mark.anyio
+async def test_quote_version_draft_visible_to_the_quote_owner(db_session):
+    """2026-12-07 主人选 A：版本的地位跟着报价单走。
+
+    主管在这张单上建了未提交的 V2，负责人得能看见——否则他面对的是
+    「单是草稿，可选版本却只有已审批的那个」这种自相矛盾的界面。
+    """
+    bind = db_session.get_bind()
+    for model in (Quote, QuoteVersion, CustomerFollower):
+        model.__table__.create(bind, checkfirst=True)
+    now = datetime.now(UTC)
+    db_session.add_all([
+        Quote(id=1, quote_no="Q-VERSION-SCOPE", customer_id=1, owner_id=202,
+              created_by=202, status="draft", current_version_id=2),
+        QuoteVersion(id=1, quote_id=1, version_no=1, subtotal_amount=0, charge_amount=0,
+                     discount_amount=0, total_amount=0, currency="CNY",
+                     approval_status="approved", approval_required=True, created_by=202,
+                     created_at=now, sent_at=now),
+        QuoteVersion(id=2, quote_id=1, version_no=2, subtotal_amount=0, charge_amount=0,
+                     discount_amount=0, total_amount=0, currency="CNY",
+                     approval_status="not_submitted", approval_required=True, created_by=999,
+                     created_at=now),
+        CustomerFollower(id=1, customer_id=1, user_id=303, source="manual", created_at=now),
+    ])
+    db_session.flush()
+    session = SyncSessionAsAsync(db_session)
+
+    for actor in (202, 303, 999):
+        ids = set(await session.scalars(
+            select(QuoteVersion.id).where(draft_scope(QuoteVersion, actor))
+        ))
+        assert ids == {1, 2}, f"{actor} 应该两版都能看到"
+        assert await ensure_draft_access(session, QuoteVersion, 2, actor)
+
+    assert (await session.scalar(
+        select(QuoteVersion.id).where(draft_scope(QuoteVersion, 404), QuoteVersion.id == 2)
+    )) is None
+    with pytest.raises(AppError) as blocked:
+        await ensure_draft_access(session, QuoteVersion, 2, 404)
+    assert blocked.value.http_status == 404
