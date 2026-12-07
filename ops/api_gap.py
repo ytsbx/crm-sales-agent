@@ -90,8 +90,8 @@ DOC_EXEMPT_PREFIXES = (
     # 导入模板下载 / 导入执行（前端按钮直接用，不对外）
     '/customers/export', '/customers/import-template',
     '/leads/export', '/leads/import-template',
-    '/products/export', '/products/import-template',
-    '/skus/export', '/skus/import-template',
+    '/products/export',
+    '/skus/export',
     '/costs/import-template', '/costs/import',
     '/price-rules/import-template', '/price-rules/import',
     '/customer-price-rules/import-template', '/customer-price-rules/import',

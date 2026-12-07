@@ -444,7 +444,6 @@ GET `/customers/export` 将 `purpose` 与 `purpose_note` 放在 query。两种�
 - `GET /products/{id}/files`
 - `POST /products/{id}/files`
 - `GET /products/{id}/knowledge`
-- `POST /products/import`
 - `POST /products/export`
 
 ---
@@ -461,7 +460,6 @@ GET `/customers/export` 将 `purpose` 与 `purpose_note` 放在 query。两种�
 - `POST /skus/{id}/disable`
 - `GET /skus/{id}/costs`
 - `GET /skus/{id}/price-summary`
-- `POST /skus/import`
 - `POST /skus/export`
 
 ---

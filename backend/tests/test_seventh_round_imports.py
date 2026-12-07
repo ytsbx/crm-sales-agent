@@ -41,7 +41,6 @@ from app.core.importing import (
 )
 from app.modules.customer.model import Contact, Customer, CustomerFollower
 from app.modules.pricing.model import ProductCost
-from app.modules.product.io import sku_fields_from_row
 from app.modules.product.model import Product, Sku
 from app.modules.user.model import User
 
@@ -338,36 +337,6 @@ def test_negative_and_margin_range_are_rejected():
     assert errs3.decimal("0.30", "目标利润率", positive=True, maximum=1) is not None
 
 
-def test_sku_int_columns_refuse_truncation():
-    """MOQ 2.9 **不能**被截成 2（原来 int(float(x)) 就是这么干的）。"""
-    with pytest.raises(ValueError, match="必须是整数"):
-        sku_fields_from_row({"SKU编码": "SKU-1", "MOQ": "2.9"})
-    assert sku_fields_from_row({"SKU编码": "SKU-1", "MOQ": "3"})["moq"] == 3
-    # 表头两种写法都收（2026-10-10 把模板/导出改成中文「起订量」）：
-    # 既有的旧表格写的是 `MOQ`，新模板写的是 `起订量`，读的时候都不能失败。
-    assert sku_fields_from_row({"SKU编码": "SKU-1", "起订量": "5"})["moq"] == 5
-    # 中文表头同样**不许截断**（2.9 抛错，不是悄悄变 2）
-    with pytest.raises(ValueError):
-        sku_fields_from_row({"SKU编码": "SKU-1", "起订量": "2.9"})
-
-
-def test_sku_numeric_columns_reject_nan_and_negative():
-    with pytest.raises(ValueError):
-        sku_fields_from_row({"SKU编码": "SKU-1", "重量": "NaN"})
-    with pytest.raises(ValueError, match="不能是负数"):
-        sku_fields_from_row({"SKU编码": "SKU-1", "装箱数": "-1"})
-
-
-@pytest.mark.parametrize(("column", "value", "hint"), [
-    ("重量", "1.0001", "3 位小数"),
-    ("箱规体积", "100000000", "4 位小数"),
-    ("MOQ", "1000000000000", "最多 12 位"),
-])
-def test_sku_csv_refuses_values_outside_the_regular_sku_limits(column, value, hint):
-    with pytest.raises(ValueError, match=hint):
-        sku_fields_from_row({column: value})
-
-
 @pytest.mark.anyio
 async def test_import_commit_failure_reports_unknown_outcome_without_database_details():
     session = Mock(
@@ -382,11 +351,6 @@ async def test_import_commit_failure_reports_unknown_outcome_without_database_de
     assert "test_marker" not in captured.value.message
     assert "核对" in captured.value.message
     session.rollback.assert_awaited_once()
-
-
-def test_sku_text_length_is_reported_in_plain_language():
-    with pytest.raises(ValueError, match="SKU编码长度不能超过 64"):
-        sku_fields_from_row({"SKU编码": "X" * 65})
 
 
 def test_date_fields_report_format_and_future():
@@ -753,163 +717,6 @@ def test_import_rows_none_of_the_failures_can_be_lost(monkeypatch):
     assert len(body["failed"]) == 100
 
 
-def test_import_rejects_a_file_over_the_row_limit(monkeypatch, db):
-    """超限当场拒绝并让他拆文件，而不是导到一半只给半份失败清单。"""
-    from app.core import importing
-    from app.modules.product import io_router as product_io
-
-    monkeypatch.setattr(importing.settings, "import_max_rows", 2)
-    seed_basics(db)
-    csv_text = "产品名称,产品线\n甲产品,包装\n乙产品,包装\n丙产品,包装\n"  # 3 行 > 2
-
-    with pytest.raises(AppError) as caught:
-        asyncio.run(
-            product_io.import_products(
-                request=FakeRequest(),
-                file=upload(csv_text),
-                preview=True,
-                preview_token=None,
-                user=FakeUser(),
-                session=db.session,
-            )
-        )
-    assert caught.value.code == 40001
-    assert "请拆成多个文件" in caught.value.message
-
-
-def test_product_import_preview_does_not_write(db):
-    """product 导入原来**没有** preview 参数：通用导入组件发 preview=true 时
-    它照样写库（FastAPI 忽略未知表单字段）。现在必须真的不写。"""
-    from app.modules.product import io_router as product_io
-
-    seed_basics(db)
-    result = asyncio.run(
-        product_io.import_products(
-            request=FakeRequest(),
-            file=upload("产品名称,产品线\n预览产品,包装\n"),
-            preview=True,
-            preview_token=None,
-            user=FakeUser(),
-            session=db.session,
-        )
-    )
-    names = db.scalars_all(select(Product.name))
-    assert "预览产品" not in names
-    assert result["data"]["preview"] is True
-
-
-def test_product_import_continues_after_a_bad_row(db):
-    """7.1 的产品侧：「好行、坏行、好行」必须两行成功一行失败。"""
-    from app.modules.product import io_router as product_io
-
-    seed_basics(db)
-    csv_text = "产品名称,产品线\n好产品一,包装\n" + "X" * 300 + ",包装\n好产品二,包装\n"
-    result = asyncio.run(
-        product_io.import_products(
-            request=FakeRequest(),
-            file=upload(csv_text),
-            preview=False,
-            preview_token=None,
-            user=FakeUser(),
-            session=db.session,
-        )
-    )
-    names = set(db.scalars_all(select(Product.name)))
-    assert result["data"]["created_count"] == 2
-    assert result["data"]["failed_count"] == 1
-    assert {"好产品一", "好产品二"} <= names
-
-
-# --------------------------------------------- §7.6 预览 → 确认 的闭环真的拦得住
-
-
-def test_import_refuses_when_conclusions_differ_from_preview(db):
-    """§7.6：确认时结论与预览不一致，必须**整体回滚并报 40902**。
-
-    原实现算完差异只把它塞进响应体、然后照常 commit —— 用户确认的是预览里
-    那份结果，落库的却是另一份，等于没有防护。这里钉住"冲突就不许写"。
-    """
-    import hashlib as _hashlib
-
-    from app.modules.product import io_router as product_io
-
-    seed_basics(db)
-    content = "产品名称,产品线\n甲产品,包装\n乙产品,包装\n"
-    digest = _hashlib.sha256(content.encode("utf-8-sig")).hexdigest()
-    # 预览时说第 2 行"将跳过"；本次执行两行都是新增 → 第 2 行结论变了
-    token = make_preview_token("product", digest, {"2": "skipped", "3": "created"})
-
-    with pytest.raises(AppError) as caught:
-        asyncio.run(
-            product_io.import_products(
-                request=FakeRequest(),
-                file=upload(content),
-                preview=False,
-                preview_token=token,
-                user=FakeUser(),
-                session=db.session,
-            )
-        )
-    assert caught.value.code == 40902
-    assert "重新预览" in caught.value.message
-    # 关键：一条都没写进去（不是"提交完再提示"）
-    assert "甲产品" not in set(db.scalars_all(select(Product.name)))
-
-
-def test_import_refuses_when_the_file_changed_after_preview(db):
-    """§7.6：预览的是 A 文件、确认时传了 B 文件，也要拦。
-
-    只比结论不比文件的话，换一份内容不同但结论分布相同的文件就能绕过。
-    """
-    from app.modules.product import io_router as product_io
-
-    seed_basics(db)
-    content = "产品名称,产品线\n丙产品,包装\n"
-    token = make_preview_token("product", "another-file-sha", {"2": "created"})
-
-    with pytest.raises(AppError) as caught:
-        asyncio.run(
-            product_io.import_products(
-                request=FakeRequest(),
-                file=upload(content),
-                preview=False,
-                preview_token=token,
-                user=FakeUser(),
-                session=db.session,
-            )
-        )
-    assert caught.value.code == 40902
-    assert "不是同一份" in caught.value.message
-    assert "丙产品" not in set(db.scalars_all(select(Product.name)))
-
-
-def test_import_with_matching_preview_token_goes_through(db):
-    """结论与文件都没变时正常提交，并把比对结果一并返回（前端可据此展示）。"""
-    import hashlib as _hashlib
-
-    from app.modules.product import io_router as product_io
-
-    seed_basics(db)
-    content = "产品名称,产品线\n丁产品,包装\n"
-    digest = _hashlib.sha256(content.encode("utf-8-sig")).hexdigest()
-    token = make_preview_token("product", digest, {"2": "created"})
-
-    result = asyncio.run(
-        product_io.import_products(
-            request=FakeRequest(),
-            file=upload(content),
-            preview=False,
-            preview_token=token,
-            user=FakeUser(),
-            session=db.session,
-        )
-    )
-    assert result["data"]["created_count"] == 1
-    assert result["data"]["preview_diff"]["changed_rows"] == []
-    assert result["data"]["preview_diff"]["file_changed"] is False
-    assert "丁产品" in set(db.scalars_all(select(Product.name)))
-
-
 def test_diff_preview_flags_changed_baseline_even_when_outcome_same():
     """结论一样、但目标记录的原值变了 —— 只有指纹能发现（审查 2026-10-07 第二轮）。"""
     same = {"2": "updated"}
@@ -1024,28 +831,16 @@ def test_cost_import_preserves_representable_values(db, value):
     assert db.scalars_one(select(ProductCost)).factory_cost == Decimal(value)
 
 
-def test_product_import_hides_unexpected_write_error_and_continues(db):
-    from sqlalchemy.exc import IntegrityError
-    from app.modules.product import io_router as product_io
 
-    seed_basics(db)
+def test_product_and_sku_csv_import_endpoints_are_gone():
+    """产品与 SKU 的 CSV 导入已按业务要求下线，连模板入口也不应再注册。"""
+    from app.main import app
 
-    @event.listens_for(db.raw, "before_flush")
-    def fail_one_row(session, _context, _instances):
-        if any(isinstance(row, Product) and row.name == "测试失败行" for row in session.new):
-            raise IntegrityError("INSERT INTO products", {}, RuntimeError("internal-db-error"))
-
-    result = asyncio.run(product_io.import_products(
-        request=FakeRequest(),
-        file=upload("产品名称\n测试失败行\n另一行正常\n"),
-        preview=False,
-        preview_token=None,
-        user=FakeUser(),
-        session=db.session,
-    ))["data"]
-    assert result["created_count"] == result["failed_count"] == 1
-    assert result["failed"][0]["row"] == 2
-    assert "联系管理员" in result["failed"][0]["reason"]
-    assert "INSERT INTO" not in str(result)
-    assert "internal-db-error" not in str(result)
-    assert "另一行正常" in db.scalars_all(select(Product.name))
+    paths = app.openapi()["paths"]
+    for path in (
+        "/api/v1/products/import",
+        "/api/v1/products/import-template",
+        "/api/v1/skus/import",
+        "/api/v1/skus/import-template",
+    ):
+        assert path not in paths

@@ -137,7 +137,7 @@ app.include_router(customer_tags_router, prefix=settings.api_prefix)
 # /contacts/{contact_id} 之前注册，否则会被当成 id 解析
 app.include_router(contacts_router, prefix=settings.api_prefix)
 app.include_router(customer_router, prefix=settings.api_prefix)
-# /products/import-template、/products/export、/skus/import、/skus/export 同样要排在
+# /products/export、/skus/export 同样要排在
 # /products/{product_id}、/skus/{sku_id} 之前
 app.include_router(product_io_router, prefix=settings.api_prefix)
 app.include_router(product_router, prefix=settings.api_prefix)

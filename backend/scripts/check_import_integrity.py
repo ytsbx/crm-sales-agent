@@ -13,7 +13,6 @@
 
 ## 覆盖的条目
 
-- 7.1 好/坏/好三行 → 两行成功一行失败；坏行之后的好行真的落库；
 - 7.2 负指导价 / 倒置区间 / 倒置有效期 / 非法数值 → 逐行报错且不落库；
 - 7.4 空白成本不造成本行、外币成本被拒、只填部分存 NULL；
 - 7.5 未知负责人不归到导入人、未来日期报错、预览给负责人映射表；
@@ -203,42 +202,7 @@ def main() -> None:
     token = login("admin", "admin123")
     good_sku = fixtures["good_sku"]
 
-    print("== 7.6 模板对齐 + 预览不写库 + 失败清单全量 ==")
-    status, res = call("GET", "/products/import-template", token)
-    check("产品模板可下载", status, 200)
-
-    rows = [f"{PREFIX}好产品一-{STAMP},包装", "X" * 300 + ",包装", f"{PREFIX}好产品二-{STAMP},包装"]
-    csv_text = "产品名称,产品线\n" + "\n".join(rows) + "\n"
-    _, preview = call("POST", "/products/import", token, body={"preview": "true"}, files=csv_upload(csv_text))
-    check_true("预览不许写库（preview=true）", preview["data"]["preview"] is True)
-    check("预览：将新增 2 条", preview["data"]["created_count"], 2)
-    check("预览：失败 1 条（名称超长）", preview["data"]["failed_count"], 1)
-    check_true("预览返回了快照键", bool(preview["data"].get("preview_token")))
-
-    async def _count_products() -> int:
-        """只数**导入进来的**产品。
-
-        不能数 `CHKIMP%`：夹具自己那个产品也带这个前缀，
-        于是"预览后 0 条"会永远算成 1 条 —— 断言写错比缺陷本身更难查。
-        """
-        async with SessionLocal() as session:
-            return len(
-                (
-                    await session.execute(
-                        select(Product.id).where(Product.name.like(f"{PREFIX}好产品%"))
-                    )
-                ).all()
-            )
-
-    check("预览后库里没有这两行", in_db(_count_products()), 0)
-
-    print("== 7.1 好/坏/好三行 ==")
-    _, done = call("POST", "/products/import", token, files=csv_upload(csv_text))
-    check("正式导入：新增 2 条", done["data"]["created_count"], 2)
-    check("正式导入：失败 1 条", done["data"]["failed_count"], 1)
-    check_true("坏行之后的好行确实落库了", in_db(_count_products()) == 2)
-
-    print("== 7.6 失败清单不再截断（60 行全错）==")
+    print("== 7.6 失败清单全量返回 ==")
     # 产品导入按名称查重、不会失败；价格规则导入能用"找不到 SKU"稳定造出 60 行失败
     rule_rows = ["SKU编码,客户等级(留空=通用),数量下限,数量上限(留空=不限),标准价,指导价,"
                  "最低保护价,目标利润率(如0.30),生效起始日(YYYY-MM-DD),生效截止日(YYYY-MM-DD),"
