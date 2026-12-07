@@ -9054,3 +9054,11 @@
 - 验证：本地5275在1440/1280/1100/900宽截图，无横向溢出；DOM测量无<12px或≤400的叶子小字；oxlint 0 error（2条既有警告）；干净worktree 0633ce39上vite build通过。全量tsc -b仍被既有ProductDetailPage类型错误挡住，未覆盖并行会话文件。
 - 未部署、未生成81条线索、未触发生产同步、未改生产数据；线上仍是旧页面。
 - 待拍板：是否现在部署；是否先手动同步再生成81条；自动同步采用回调还是每日全量；75位无有效添加人/1位姓名异常是否补录或移出；transfer_enabled=false是否开放并验收。
+
+## 2026-12-07 全部 CSV 批量导入下线（未发布）
+
+- 用户要求把客户、线索、价格规则、客户特殊价、成本、产品、SKU 的 CSV 导入全部删掉，只保留导出。已删除 14 个导入/模板端点；客户、线索、产品、SKU 导出保留；企微客户“导入”为接口同步，未动。
+- 后端删除 customer/lead 导入路由与解析、pricing/io_router.py、core/importing.py；RowErrors 拆到 core/row_errors.py，csvio.py 只保留导出。前端删除客户列表与价格中心全部导入入口、CsvImportButtons。相关测试、验收脚本、接口文档同步清理。
+- 验证：后端全量 pytest 通过；前端 tsc -b、npm run build 通过，lint 0 error/45 warnings；应用 OpenAPI 实测 14 个导入/模板路径均不存在，4 个导出仍存在；check_registered_files.py 通过（套件 158 条）。
+- 提交 0815f95f，分支 fix/remove-all-csv-import-20261207，已推 GitHub；主工作区已逐文件同步，未混提其他会话改动。生产未部署、未执行迁移。
+- 部署注意：当前分支基于 8fffb99e，会连带 705021f5 之后的聚水潭人工维护、企微页面等已提交未发布内容，不能视为只发 CSV。
