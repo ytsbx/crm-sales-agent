@@ -1,0 +1,14 @@
+/* 可搜索 Select 的单框保护（2026-12-07）
+   Semi 的 Select 触发器内部还有一个搜索 input。聚焦时外层 `.semi-select`
+   会画 1px 主色边 + 3px 光晕，内层 `.semi-input-wrapper` 又会命中
+   `.semi-modal .semi-input-wrapper-focus` 的同款光晕，视觉上叠成双层框。
+   这里只保留外层边框，内层搜索框不再画边、光晕和轮廓。 */
+.semi-select .semi-input-wrapper.semi-input-wrapper-focus,
+.semi-select .semi-input-wrapper:focus-within,
+.semi-modal .semi-select .semi-input-wrapper.semi-input-wrapper-focus,
+.semi-modal .semi-select .semi-input-wrapper:focus-within {
+  border: 0 !important;
+  box-shadow: none !important;
+  outline: none !important;
+  background: transparent !important;
+}
