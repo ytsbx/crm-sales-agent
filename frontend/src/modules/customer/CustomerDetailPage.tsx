@@ -1399,7 +1399,19 @@ export default function CustomerDetailPage() {
                     </Link>
                   ),
                 },
-                { title: '阶段', dataIndex: 'stage_name', width: 110 },
+                { title: '阶段', dataIndex: 'stage_name', width: 100 },
+                {
+                  // 阶段只说明漏斗停在哪，赢单/丢单是「结果」，不体现在阶段名上：
+                  // 一条已丢单的商机阶段仍可能停在「新需求」，光看阶段名分不出死活。
+                  title: '状态',
+                  dataIndex: 'status',
+                  width: 88,
+                  render: (value: string) => {
+                    if (value === 'win') return <Tag size="small" color="green">已赢单</Tag>
+                    if (value === 'loss') return <Tag size="small" color="red">已丢单</Tag>
+                    return <Tag size="small" color="blue">进行中</Tag>
+                  },
+                },
                 {
                   title: '预计金额',
                   dataIndex: 'expected_amount',
