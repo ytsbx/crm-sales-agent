@@ -127,7 +127,7 @@ const SUBJECT_INFO_FIELDS: Array<{
 ]
 
 const RISK_FIELDS: Array<{ key: string; label: string; placeholder: string; hint?: string }> = [
-  { key: '税点', label: '税点（%）', placeholder: '如 8', hint: '不开票填 0；专票按实际税率' },
+  { key: '税点', label: '税点（%）', placeholder: '如 8 或 0', hint: '不开票填 0%，专票填 8%，普票填实际税率' },
   { key: '生产天数', label: '生产天数', placeholder: '如 40', hint: '模板默认 40 日，旺季或复杂工艺要改' },
   { key: '溢短装比例', label: '溢短装比例', placeholder: '如 5%', hint: '建议 3%–5%' },
   { key: '包装要求', label: '包装要求', placeholder: '内包装气泡袋，外包装三层瓦楞纸箱' },
