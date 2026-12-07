@@ -13,6 +13,7 @@ import '../node_modules/@douyinfe/semi-ui/dist/css/semi.min.css'
 import './index.css'
 import './shared/styles/modal-controls.css'
 import './shared/styles/motion.css'
+import './shared/styles/system-weight.css'
 
 import { router } from './app/router'
 import { installToastGuard } from './shared/toast-guard'

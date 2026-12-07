@@ -1,0 +1,321 @@
+/* ══════════════════════════════════════════════════════════════════════
+   全站厚重层（2026-12-07）
+   ------------------------------------------------------------
+   弹窗的“厚重档”只解决浮层；页面骨架、卡片、表格、输入框和抽屉仍然
+   是浅边 + 柔阴影，整屏看还是轻。这一层不再新增嵌套框，只做三件事：
+   1) 把页面底色压深半档，让白卡和底色拉开明度差；
+   2) 把已有的一条边、一条分隔线压深，不额外加框；
+   3) 把标题、表头、输入文字、按钮字重统一抬一档。
+   所有规则放在 modal-controls.css 之后，覆盖页面层，不动弹窗内部。
+   ══════════════════════════════════════════════════════════════════════ */
+:root {
+  /* 底色：冷灰蓝，和白卡拉开约 6% 明度差；只压半档，不变成深色主题 */
+  --crm-bg: #e8edf5;
+  --crm-surface-low: #f0f4f9;
+  --crm-surface-mid: #e7edf5;
+  --crm-surface-high: #d9e2ee;
+  --crm-card-border: #d3ddec;
+  --crm-border: #d3ddec;
+  --crm-outline: #c1cddd;
+
+  --crm-text: #0f1622;
+  --crm-text-2: #344256;
+  --crm-text-3: #5d6d80;
+
+  --crm-shadow:
+    0 1px 2px rgba(15, 23, 42, .08),
+    0 18px 38px -20px rgba(15, 23, 42, .28);
+  --crm-shadow-lg: 0 12px 32px -10px rgba(15, 23, 42, .24);
+  /* 卡片圆角从 14 收到 12：同样的白卡，圆角小一点会更“立” */
+  --crm-radius: 12px;
+
+  --semi-color-border: #c8d4e4;
+  --semi-color-text-2: #5d6d80;
+}
+
+body {
+  background: linear-gradient(
+    160deg,
+    #e9edf4 0%,
+    #e4ebf5 34%,
+    #e8edf4 62%,
+    #edf1f7 100%
+  ) fixed;
+  color: var(--crm-text);
+  /* 页面基础字重从 400 抬到 500：不是把每段字都加粗，而是让正文不再“飘” */
+  font-weight: 500;
+}
+
+/* ── 应用框架 ──────────────────────────────────────────────────────── */
+.app-header {
+  border-bottom: 1px solid #d5dfec;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .6) inset;
+}
+
+.app-sider {
+  border-right: 1px solid #d5dfec;
+}
+
+.nav-group-title {
+  color: #5d6d80;
+  font-weight: 600;
+}
+
+.nav-link {
+  color: #344256;
+  font-weight: 500;
+}
+
+.nav-link.active {
+  font-weight: 700;
+}
+
+.global-search {
+  background: #eef3f9;
+  border: 1px solid #d5dfec;
+  color: #5d6d80;
+  font-weight: 500;
+}
+
+/* ── 页面骨架与卡片 ────────────────────────────────────────────────── */
+.page-title {
+  color: #0b1220;
+  font-weight: 800;
+  letter-spacing: -.6px;
+}
+
+.page-subtitle {
+  color: #5d6d80;
+  font-weight: 500;
+}
+
+.page-container > .page-header {
+  border-color: #d3ddec;
+  box-shadow: var(--crm-shadow);
+}
+
+.page-header-icon {
+  background: color-mix(in srgb, var(--crm-primary) 10%, #fff);
+  box-shadow: inset 0 0 0 1px rgba(47, 109, 246, .12);
+}
+
+.card-block {
+  /* 只保留一层卡片边：透明边改成看得见的冷蓝细线，阴影再压深一点 */
+  border: 1px solid #d3ddec;
+  box-shadow: var(--crm-shadow);
+}
+
+.card-title {
+  font-weight: 700;
+  color: #111a27;
+}
+
+.section-group-title {
+  font-weight: 700;
+  color: #111a27;
+}
+
+.section-group-head {
+  border-top-color: #d3ddec;
+}
+
+.kpi-value {
+  font-weight: 800;
+}
+
+.kpi-card {
+  /* KPI 卡只补左右下三条边，保留原有的顶部语义色条，不再加第二层框 */
+  border-right: 1px solid #d3ddec;
+  border-bottom: 1px solid #d3ddec;
+  border-left: 1px solid #d3ddec;
+  box-shadow: var(--crm-shadow);
+}
+
+.kpi-label {
+  color: #25344a;
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.kpi-order-breakdown,
+.kpi-order-breakdown__extra,
+.kpi-order-breakdown__term {
+  color: #4a5b70;
+  font-weight: 600;
+}
+
+.workbench-month-summary {
+  box-shadow: var(--crm-shadow);
+}
+
+/* ── 表格：表头做成一条浅带，行线压深半档 ──────────────────────────── */
+.app-shell .semi-table-thead > .semi-table-row > .semi-table-row-head {
+  background: #edf2f8 !important;
+  color: #2d3b4d !important;
+  font-weight: 700 !important;
+  font-size: 12.5px !important;
+  border-bottom: 2px solid #c8d5e6 !important;
+}
+
+.app-shell .semi-table-tbody > .semi-table-row > .semi-table-row-cell {
+  color: #1f2b3d;
+  font-weight: 500;
+  font-size: 13.5px !important;
+  border-bottom: 1px solid #e1e8f1 !important;
+}
+
+.app-shell .semi-table-tbody > .semi-table-row:nth-child(even) > .semi-table-row-cell {
+  background: #fafcff;
+}
+
+.app-shell .semi-table-tbody > .semi-table-row:hover > .semi-table-row-cell {
+  background: #f1f6ff;
+}
+
+/* 侧滑/弹层里的表格不在 .app-shell 内，补一层 body 级兜底；
+   产品页那种更高优先级的自定义表头仍由 .app-shell 规则压住 */
+body .semi-table-thead > .semi-table-row > .semi-table-row-head {
+  background: #edf2f8 !important;
+  color: #2d3b4d !important;
+  font-weight: 700 !important;
+  font-size: 12.5px !important;
+  border-bottom: 2px solid #c8d5e6 !important;
+}
+
+body .semi-table-tbody > .semi-table-row > .semi-table-row-cell {
+  color: #1f2b3d;
+  font-weight: 500;
+  font-size: 13.5px !important;
+  border-bottom: 1px solid #e1e8f1 !important;
+}
+
+/* 工作台团队表是原生 table，单独收口，不再另加外框 */
+.team-table th {
+  background: #edf2f8;
+  color: #2d3b4d;
+  font-weight: 700;
+  font-size: 12.5px;
+  border-bottom: 2px solid #c8d5e6;
+}
+
+.team-table td {
+  color: #1f2b3d;
+  font-weight: 500;
+  font-size: 13.5px;
+  border-bottom: 1px solid #e1e8f1;
+}
+
+.team-table tbody tr:nth-child(even) td {
+  background: #fafcff;
+}
+
+/* 表格空态也压一档，避免空表像一张没加载完的白纸 */
+.semi-table-placeholder {
+  color: #5d6d80;
+}
+
+.semi-empty-title {
+  color: #344256;
+  font-weight: 600;
+}
+
+/* ── 非弹窗表单：标签和说明也抬一档，避免设置页仍像阅读页 ──────────── */
+.form-field-label,
+.semi-form-field-label {
+  color: #25344a;
+  font-weight: 700;
+}
+
+.form-field-hint,
+.form-field-help {
+  color: #5d6d80;
+  font-weight: 500;
+}
+
+/* 分页器文字压半档，避免表格底部突然变轻 */
+.semi-page-item {
+  color: #344256;
+  font-weight: 600;
+}
+
+.semi-page-item-active {
+  color: #0b1220;
+  font-weight: 700;
+}
+
+/* ── 输入、下拉、页签、按钮 ────────────────────────────────────────── */
+.semi-input-wrapper,
+.semi-select,
+.semi-datepicker,
+.semi-input-textarea-wrapper {
+  border-width: 1.5px !important;
+  border-color: #b3c6de !important;
+}
+
+.semi-input-wrapper .semi-input,
+.semi-datepicker-input,
+.semi-select-selection-text,
+.semi-select-selection-placeholder,
+.semi-input-textarea {
+  font-weight: 600;
+  color: #111c2c;
+}
+
+.semi-input::placeholder,
+.semi-input-textarea::placeholder,
+.semi-select-selection-placeholder {
+  color: #5c6f88;
+  font-weight: 600;
+}
+
+.semi-tabs-tab {
+  color: #46566c;
+  font-weight: 600;
+}
+
+.semi-tabs-tab-active {
+  color: #0b1220;
+  font-weight: 700;
+}
+
+.semi-button {
+  font-weight: 600;
+}
+
+.semi-button-primary {
+  font-weight: 700;
+}
+
+.semi-button-outline {
+  border-color: #b3c6de;
+}
+
+.semi-tag {
+  font-weight: 600;
+}
+
+/* ── 侧滑抽屉：和弹窗同一档壳体和分隔线 ────────────────────────────── */
+.semi-sidesheet-content {
+  border-left: 1px solid #cfdae9;
+  box-shadow: -24px 0 60px -32px rgba(15, 23, 42, .38);
+}
+
+.semi-sidesheet-header {
+  border-bottom: 2px solid #d5e0ef;
+}
+
+.semi-sidesheet-footer {
+  border-top: 2px solid #d5e0ef;
+}
+
+.semi-sidesheet-title {
+  color: #0b1220;
+  font-weight: 800;
+}
+
+/* ── 窄屏：只收间距，不收回字重 ────────────────────────────────────── */
+@media (max-width: 560px) {
+  .page-title {
+    letter-spacing: -.4px;
+  }
+}
