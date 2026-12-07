@@ -12,7 +12,7 @@
  *    不自己再判一遍（两处判断早晚会不一致）。
  */
 
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
@@ -256,6 +256,8 @@ export default function ContractBuilderPage() {
   const [items, setItems] = useState<ItemDraft[]>([])
   const [draftId, setDraftId] = useState<number | null>(null)
   const [preview, setPreview] = useState<ContractDocxPreview | null>(null)
+  // 点「核对」后结果在页面最底下，不滚过去等于没反应（2026-12-07 主人反馈）。
+  const checkRef = useRef<HTMLDivElement | null>(null)
   const [busy, setBusy] = useState<'save' | 'preview' | 'export' | null>(null)
 
   // —— 客户：远程搜索。一次拉全量不现实，按关键字查更稳 ——
@@ -380,6 +382,11 @@ export default function ContractBuilderPage() {
     enabled: Boolean(customerId),
   })
 
+  useEffect(() => {
+    if (!preview) return
+    checkRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }, [preview])
+
   const totals = useMemo(() => {
     const subtotal = items.reduce((sum, row) => sum + toNumber(row.单价) * toNumber(row.数量), 0)
     const rate = toNumber(fields['税点'] ?? '')
@@ -459,6 +466,8 @@ export default function ContractBuilderPage() {
       setPreview(result)
       if (result.missing.length) {
         Toast.warning(`还缺 ${result.missing.length} 项：${result.missing.join('、')}`)
+      } else {
+        Toast.success('核对通过：该带的都带上了，可以导出 Word')
       }
     } catch (error) {
       Toast.error(error instanceof ApiError ? error.message : '核对失败')
@@ -997,6 +1006,7 @@ export default function ContractBuilderPage() {
         </SectionCard>
 
         {preview && (
+          <div ref={checkRef}>
           <SectionCard
             title="⑤ 导出前核对"
             accent="var(--crm-purple)"
@@ -1029,6 +1039,7 @@ export default function ContractBuilderPage() {
               />
             )}
           </SectionCard>
+          </div>
         )}
 
         {/* 历史导出：文件下到本机就脱离系统了，这里按客户留一份可再下载的底。 */}
