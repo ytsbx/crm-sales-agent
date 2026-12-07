@@ -552,6 +552,10 @@ export default function ContractBuilderPage() {
     Toast.success('已打开草稿')
   }
 
+  // 明细一旦来自报价版本，就按审批快照锁死：改价改量等于绕过审批（2026-12-07 主人）。
+  // 没选报价时（手工起草）才允许手写。
+  const itemsLocked = Boolean(versionId)
+
   const patchItem = (index: number, patch: Partial<ItemDraft>) => {
     setItems((rows) => rows.map((row, i) => (i === index ? { ...row, ...patch } : row)))
   }
@@ -793,7 +797,7 @@ export default function ContractBuilderPage() {
           accent="var(--crm-teal)"
           extra={
             <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-              带出来的是报价那一版的快照，单价数量可以改
+              带出来的是报价那一版的审批快照，单价数量已锁定
             </span>
           }
         >
@@ -850,7 +854,10 @@ export default function ContractBuilderPage() {
               onChange={(value) => setVersionId(Number(value))}
             />
             <span style={{ flex: 1 }} />
-            <Button onClick={() => setItems((rows) => [...rows, { ...EMPTY_ITEM }])}>
+            <Button
+              disabled={itemsLocked}
+              onClick={() => setItems((rows) => [...rows, { ...EMPTY_ITEM }])}
+            >
               加一行
             </Button>
           </div>
@@ -902,7 +909,6 @@ export default function ContractBuilderPage() {
             <span>单价（不含税）</span>
             <span>数量</span>
             <span style={{ textAlign: 'right' }}>金额</span>
-            <span>备注</span>
             <span />
           </div>
           {items.length === 0 && (
@@ -915,50 +921,53 @@ export default function ContractBuilderPage() {
               <Input
                 size="small"
                 style={ITEM_INPUT}
+                disabled={itemsLocked}
                 value={row.产品名称}
                 onChange={(value) => patchItem(index, { 产品名称: value })}
               />
               <Input
                 size="small"
                 style={ITEM_INPUT}
+                disabled={itemsLocked}
                 value={row.产品编码}
                 onChange={(value) => patchItem(index, { 产品编码: value })}
               />
               <Input
                 size="small"
                 style={ITEM_INPUT}
+                disabled={itemsLocked}
                 value={row.规格型号}
                 onChange={(value) => patchItem(index, { 规格型号: value })}
               />
               <Input
                 size="small"
                 style={ITEM_INPUT}
+                disabled={itemsLocked}
                 value={row.单价}
                 onChange={(value) => patchItem(index, { 单价: value })}
               />
               <Input
                 size="small"
                 style={ITEM_INPUT}
+                disabled={itemsLocked}
                 value={row.数量}
                 onChange={(value) => patchItem(index, { 数量: value })}
               />
               <span style={{ fontSize: 13, textAlign: 'right' }}>
                 {money(toNumber(row.单价) * toNumber(row.数量))}
               </span>
-              <Input
-                size="small"
-                style={ITEM_INPUT}
-                value={row.产品备注}
-                onChange={(value) => patchItem(index, { 产品备注: value })}
-              />
-              <Button
-                theme="borderless"
-                size="small"
-                type="danger"
-                onClick={() => setItems((rows) => rows.filter((_, i) => i !== index))}
-              >
-                删
-              </Button>
+              {itemsLocked ? (
+                <span />
+              ) : (
+                <Button
+                  theme="borderless"
+                  size="small"
+                  type="danger"
+                  onClick={() => setItems((rows) => rows.filter((_, i) => i !== index))}
+                >
+                  删
+                </Button>
+              )}
             </div>
           ))}
 
@@ -1139,7 +1148,7 @@ const GRID_2: CSSProperties = {
 
 //: 明细表列宽：名称和备注给宽，数字列收窄，删除按钮固定 44px。
 //: 表头和每一行共用这一套，输入框才会和表头逐列对齐（2026-12-07 主人截图指出）。
-const ITEM_COLUMNS = '1.7fr 0.9fr 1fr 0.92fr 0.72fr 1fr 1.25fr 44px'
+const ITEM_COLUMNS = '1.7fr 0.9fr 1fr 0.92fr 0.72fr 1.2fr 44px'
 
 const ITEM_HEAD: CSSProperties = {
   display: 'grid',
