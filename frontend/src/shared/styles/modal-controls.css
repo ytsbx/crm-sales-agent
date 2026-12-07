@@ -768,16 +768,15 @@
 }
 
 /* ══════════════════════════════════════════════════════════════════════
-   全站弹窗第五版（2026-12-05 晚）：把“轻飘飘”再压一档
+   全站弹窗厚重档（2026-12-07）：在“去框、松间距”之后继续压重量
    ------------------------------------------------------------
-   第四版只改了 Semi 自带标签，产品编辑弹窗实际用的是 .form-field-label，
-   所以标签仍是 12.5/400；输入文字还被 12px 内边距推到右边，和标签差一截。
-   这一版做三件更硬的事：
-   1) 左轨统一到 40px：头、正文卡、页脚同一条竖线；输入文字留 10px 内衬，
-      既不贴框边，也不像原来缩进 12px 显得和标签脱节；
-   2) 字重再上一档：标题 18/800，标签 13/700，输入值 14/600；
-   3) 壳体和输入框用硬线，卡片本身不再套框：靠 18px 行距和 22px 分段
-      间距分区，避免“框中框”和拥挤。
+   之前几版解决了标签漏类、输入贴边、卡片套框和字段拥挤；这一版不再加
+   新框，只把已有层级压硬，避免又回到“框框太多”：
+   1) 字：标题 19/800，分区标题 14/800，标签 13.5/800，输入值 14.5/600，
+      正文 14.5/600；
+   2) 线：壳体 2px 深边，头/页脚分隔 2px，输入 1.5px #9fb7d6 并加高到 44px；
+      遮罩从 .42 加深到 .5，让白弹窗落在更实的底上；
+   3) 面：卡片仍然无框，靠 18px 行距 / 22px 分段间距分区，不恢复“框中框”。
    ══════════════════════════════════════════════════════════════════════ */
 .semi-modal:not(.oa-form-modal) .semi-modal-content {
   --crm-text: #0f1726;
@@ -785,43 +784,46 @@
   --crm-text-3: #3d4f66;
   --crm-border: #cfdcf0;
   border-radius: 12px;
-  border: 1.5px solid rgba(15, 23, 42, .14);
+  border: 2px solid rgba(15, 23, 42, .20);
   box-shadow:
-    0 40px 100px -34px rgba(15, 23, 42, .48),
-    0 3px 12px rgba(15, 23, 42, .12);
+    0 48px 120px -36px rgba(15, 23, 42, .56),
+    0 6px 20px rgba(15, 23, 42, .18);
+}
+.semi-modal-mask {
+  background: rgba(10, 16, 28, .5) !important;
 }
 .semi-modal:not(.oa-form-modal) .semi-modal-header {
-  padding: 18px 40px 14px;
-  border-bottom: 1.5px solid #cfdcf0;
+  padding: 20px 40px 16px;
+  border-bottom: 2px solid #c9d8ed;
 }
 .semi-modal:not(.oa-form-modal) .semi-modal-title {
-  font-size: 18px !important;
+  font-size: 19px !important;
   font-weight: 800 !important;
   letter-spacing: .1px;
-  color: #0f1726;
+  color: #0b1220;
 }
 .semi-modal:not(.oa-form-modal) .semi-modal-content .modal-subtitle,
 .semi-modal:not(.oa-form-modal) .modal-subtitle {
   font-size: 12.5px;
-  font-weight: 600;
-  color: #33445c;
+  font-weight: 700;
+  color: #2b3b50;
 }
 .semi-modal:not(.oa-form-modal) .semi-modal-body {
   padding: 20px 24px 22px;
   font-size: 14.5px;
-  font-weight: 500;
-  line-height: 1.58;
-  color: #2b3b50;
+  font-weight: 600;
+  line-height: 1.55;
+  color: #243447;
 }
 .semi-modal:not(.oa-form-modal) .semi-modal-footer {
-  padding: 12px 40px 14px;
-  border-top: 1.5px solid #cfdcf0;
+  padding: 14px 40px 16px;
+  border-top: 2px solid #c9d8ed;
 }
 .semi-modal:not(.oa-form-modal) .semi-modal-footer .semi-button {
-  height: 36px;
-  font-size: 14px;
+  height: 38px;
+  font-size: 14.5px;
   font-weight: 700;
-  padding: 0 18px;
+  padding: 0 20px;
 }
 .semi-modal:not(.oa-form-modal) .semi-modal-footer .semi-button:not(.semi-button-primary):not(.semi-button-danger):not(.semi-button-warning):not(.semi-button-disabled):not(.semi-button-primary-disabled) {
   color: #1f2b3d !important;
@@ -846,9 +848,9 @@
 /* 产品编辑等表单实际用的标签类；之前漏掉了它，所以字重一直没上来。 */
 .semi-modal:not(.oa-form-modal) .form-field-label,
 .semi-modal:not(.oa-form-modal) .form-card-grid > .full > div:first-child {
-  font-size: 13px;
-  font-weight: 700;
-  color: #1f2b3d;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #16202f;
   margin-bottom: 8px !important;
 }
 .semi-modal:not(.oa-form-modal) .form-field-label .req {
@@ -856,26 +858,26 @@
   font-weight: 700;
 }
 .semi-modal:not(.oa-form-modal) .semi-form-field-label {
-  font-size: 13px;
-  font-weight: 700;
-  color: #1f2b3d;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #16202f;
 }
 .semi-modal:not(.oa-form-modal) .semi-input-wrapper,
 .semi-modal:not(.oa-form-modal) .semi-select,
 .semi-modal:not(.oa-form-modal) .semi-datepicker,
 .semi-modal:not(.oa-form-modal) .semi-input-textarea-wrapper {
-  min-height: 42px;
+  min-height: 44px;
   border-width: 1.5px !important;
   border-style: solid !important;
-  border-color: #b9cbe6 !important;
+  border-color: #9fb7d6 !important;
   border-radius: 8px;
   background: #fff;
 }
 .semi-modal:not(.oa-form-modal) .semi-input-wrapper .semi-input,
 .semi-modal:not(.oa-form-modal) .semi-datepicker-input {
-  font-size: 14px;
+  font-size: 14.5px;
   font-weight: 600;
-  color: #16202f;
+  color: #111c2c;
   padding-left: 10px;
   padding-right: 10px;
 }
@@ -885,24 +887,24 @@
 }
 .semi-modal:not(.oa-form-modal) .semi-select .semi-select-selection-text,
 .semi-modal:not(.oa-form-modal) .semi-select .semi-select-selection-placeholder {
-  font-size: 14px;
+  font-size: 14.5px;
   font-weight: 600;
 }
 .semi-modal:not(.oa-form-modal) .semi-input-textarea-wrapper {
-  padding: 9px 10px 9px 10px;
+  padding: 10px 12px 10px 10px;
 }
 .semi-modal:not(.oa-form-modal) .semi-input-textarea {
-  font-size: 14px;
+  font-size: 14.5px;
   font-weight: 600;
-  line-height: 1.6;
-  color: #16202f;
+  line-height: 1.65;
+  color: #111c2c;
   padding: 0;
 }
 .semi-modal:not(.oa-form-modal) .semi-input::placeholder,
 .semi-modal:not(.oa-form-modal) .semi-input-textarea::placeholder,
 .semi-modal:not(.oa-form-modal) .semi-select .semi-select-selection-placeholder {
-  color: #6b7c93;
-  font-weight: 500;
+  color: #5c6f88;
+  font-weight: 600;
 }
 /* 表单分组不再套第二层边框：卡片只保留左轨缩进和标题，
    用行距/段距分区；否则弹窗壳、卡片、输入框三层线叠在一起，显挤。 */
@@ -913,16 +915,16 @@
   background: transparent;
 }
 .semi-modal:not(.oa-form-modal) .form-card-title {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 800;
-  color: #1f2b3d;
+  color: #16202f;
   padding-bottom: 0;
-  margin-bottom: 16px;
+  margin-bottom: 18px;
   border-bottom: 0;
 }
 .semi-modal:not(.oa-form-modal) .form-card-title::before {
-  width: 3.5px;
-  height: 15px;
+  width: 4px;
+  height: 16px;
   background: #1f5be0;
 }
 .semi-modal:not(.oa-form-modal) .form-card-grid {
@@ -932,45 +934,46 @@
   margin-top: 22px;
 }
 .semi-modal:not(.oa-form-modal) .form-tip {
-  border: 1.5px solid #dbe5f4;
-  color: #33445c;
-  font-weight: 500;
+  border: 1.5px solid #c9d8ed;
+  color: #243447;
+  font-weight: 600;
 }
 
 /* OA 长表单同步压重，但保留它自己的左右留白和滚动区。 */
 .oa-form-modal .semi-modal-title {
-  font-size: 18px !important;
+  font-size: 19px !important;
   font-weight: 800 !important;
-  color: #0f1726;
+  color: #0b1220;
 }
 .oa-form-modal .semi-modal-body {
   font-size: 14.5px;
-  line-height: 1.58;
-  color: #2b3b50;
+  font-weight: 600;
+  line-height: 1.55;
+  color: #243447;
 }
 .oa-form-modal .form-field-label,
 .oa-form-modal .semi-form-field-label {
-  font-size: 13px;
-  font-weight: 700;
-  color: #1f2b3d;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #16202f;
 }
 .oa-form-modal .semi-input-wrapper,
 .oa-form-modal .semi-input-textarea-wrapper,
 .oa-form-modal .semi-select,
 .oa-form-modal .semi-datepicker {
-  min-height: 42px;
+  min-height: 44px;
   border-width: 1.5px !important;
   border-style: solid !important;
-  border-color: #b9cbe6 !important;
+  border-color: #9fb7d6 !important;
 }
 .oa-form-modal .semi-input-wrapper .semi-input,
 .oa-form-modal .semi-datepicker-input,
 .oa-form-modal .semi-select-selection-text,
 .oa-form-modal .semi-select-selection-placeholder,
 .oa-form-modal .semi-input-textarea {
-  font-size: 14px;
+  font-size: 14.5px;
   font-weight: 600;
-  color: #16202f;
+  color: #111c2c;
 }
 .oa-form-modal .semi-input-wrapper .semi-input {
   padding-left: 10px;
@@ -983,11 +986,11 @@
   padding-left: 10px;
 }
 .oa-form-modal .semi-modal-footer {
-  border-top: 1.5px solid #cfdcf0;
+  border-top: 2px solid #c9d8ed;
 }
 .oa-form-modal .semi-modal-footer .semi-button {
-  height: 36px;
-  font-size: 14px;
+  height: 38px;
+  font-size: 14.5px;
   font-weight: 700;
 }
 .oa-form-modal .semi-modal-footer .semi-button-primary.semi-button-light:not(.oa-form-cancel) {
