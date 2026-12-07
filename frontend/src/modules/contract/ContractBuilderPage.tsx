@@ -340,6 +340,15 @@ export default function ContractBuilderPage() {
     [quotesQuery.data, quoteId],
   )
 
+  // 报价单说自己是「草稿」，但可见版本里找不到那个当前版本 —— 说明最新一版被
+  // 私密草稿规则挡住了（没提交审批的版本只有创建人可见）。
+  // 不解释的话就是主人看到的那一幕：单是草稿、可选版本却是「已审批」，像自相矛盾。
+  const hiddenLatestVersion = useMemo(() => {
+    const list = versionsQuery.data ?? []
+    if (!currentVersionId || list.length === 0) return false
+    return !list.some((row) => row.id === currentVersionId)
+  }, [versionsQuery.data, currentVersionId])
+
   // 报价版本明细到达后灌进可编辑表格。
   // 这里确实要在 effect 里 setState：数据是异步回来的，而 items 之后还要被业务员改，
   // 不能改成 useMemo 派生（那样一改就被覆盖）。
@@ -843,6 +852,26 @@ export default function ContractBuilderPage() {
               加一行
             </Button>
           </div>
+
+          {hiddenLatestVersion && (
+            <div
+              style={{
+                marginBottom: 12,
+                padding: '10px 14px',
+                borderRadius: 8,
+                fontSize: 13,
+                lineHeight: 1.6,
+                background: 'var(--crm-fill-quiet, #f7f8fa)',
+                border: '1px solid var(--crm-border, #eef0f4)',
+                color: 'var(--crm-text-2)',
+              }}
+            >
+              这张单显示「草稿」，是因为它还有一版更新的、你看不到——没提交审批的版本只有创建人自己可见。
+              {selectedVersion && isVersionSafe(selectedVersion) && (
+                <> 你现在选的这一版是批过的、也发给过客户，可以据此出合同。</>
+              )}
+            </div>
+          )}
 
           {selectedVersionUnsafe && selectedVersion && (
             <div
