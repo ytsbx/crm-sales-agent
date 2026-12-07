@@ -10,18 +10,17 @@
  */
 export type ChipTone = 'green' | 'amber' | 'red' | 'blue' | 'grey' | 'slate' | 'purple' | 'teal'
 
-const CHIP: Record<ChipTone, { bg: string; fg: string; dot: string }> = {
-  green: { bg: '#e9f7ee', fg: '#146c40', dot: '#00b42a' },
-  amber: { bg: '#fdf4e2', fg: '#8a5506', dot: '#e09616' },
-  red: { bg: '#fdeceb', fg: '#a5211b', dot: '#f5222d' },
-  blue: { bg: '#eaf1fe', fg: '#1f4fa8', dot: '#2f6df6' },
-  grey: { bg: '#f1f3f6', fg: '#59606e', dot: '#9aa0ab' },
-  /* 常态（待签、待处理）用中性蓝灰，不用琥珀：
-     琥珀底在白色台账上偏"土"，而"待签草稿"本来就是大多数行，不该抢眼。
-     需要跳出来的只有"已签署/作废"这类少数态。 */
-  slate: { bg: '#eef2f8', fg: '#41506a', dot: '#7b8ca6' },
-  purple: { bg: '#f2e9fe', fg: '#5b21b6', dot: '#8b5cf6' },
-  teal: { bg: '#e2f5f2', fg: '#0b6157', dot: '#0d9488' },
+const CHIP: Record<ChipTone, { bg: string; fg: string; dot: string; bd: string }> = {
+  green: { bg: '#e3f7ea', fg: '#0f6b38', dot: '#00b42a', bd: '#b3e3c4' },
+  amber: { bg: '#fdf0d9', fg: '#7d4a05', dot: '#e09616', bd: '#f0d19a' },
+  red: { bg: '#fde8e6', fg: '#9f1a15', dot: '#f5222d', bd: '#f5c1bc' },
+  blue: { bg: '#e6efff', fg: '#1747c2', dot: '#2f6df6', bd: '#bed3ff' },
+  grey: { bg: '#f0f2f6', fg: '#525a68', dot: '#9aa0ab', bd: '#dde1e8' },
+  /* 常态（待签、待处理）用中性蓝灰：琥珀底偏"土"（2026-12-07 主人否掉），
+     但纯灰又和正文拉不开（主人说"没有区分度"）——所以留蓝的倾向、加深一档。 */
+  slate: { bg: '#e8eef9', fg: '#37476a', dot: '#6b82a8', bd: '#cfdbf0' },
+  purple: { bg: '#f0e8fe', fg: '#52209c', dot: '#8b5cf6', bd: '#ddc9fb' },
+  teal: { bg: '#ddf4f0', fg: '#0a5a50', dot: '#0d9488', bd: '#b3e3dc' },
 }
 
 export default function StatusChip({
@@ -42,6 +41,9 @@ export default function StatusChip({
         padding: '1px 8px 1px 6px',
         borderRadius: 999,
         background: c.bg,
+        /* 一圈极细的同色描边：只靠浅底，在白色行上会糊成"淡灰块"；
+           用 inset 阴影而不是 border，行高一点都不会变。 */
+        boxShadow: `inset 0 0 0 1px ${c.bd}`,
         color: c.fg,
         fontSize: 12,
         lineHeight: '18px',
