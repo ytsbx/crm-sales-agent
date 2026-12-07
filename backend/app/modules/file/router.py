@@ -13,7 +13,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import write_audit
 from app.core.database import get_db
-from app.core.config import settings
 from app.core.deps import CurrentUser, client_ip, require_permission, require_permission_stream
 from app.core.errors import AppError, ErrorCode
 from app.core.response import ok
@@ -113,7 +112,9 @@ async def upload_file(
     category = _attachment_category(business_type, category)
     object_key, size, checksum = await storage.save_upload(file)
     record = FileRecord(
-        storage_provider=settings.storage_provider,
+        # 后端归属按 object_key 自己算，不再写死全局配置：
+        # 同一个实例里，视频落 nas、其余落 local，一条记录必须如实写明它到底在哪。
+        storage_provider=storage.provider_of(object_key),
         object_key=object_key,
         file_name=file.filename or "未命名文件",
         mime_type=file.content_type,

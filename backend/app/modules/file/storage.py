@@ -13,16 +13,71 @@ from app.core.config import settings
 from app.core.errors import AppError, ErrorCode
 
 
-def file_root() -> Path:
-    root = Path(settings.file_root)
+#: 视频键的统一前缀。object_key 里带 `nas/` 的走视频专用根，其余走主根。
+#:
+#: 为什么不给 files 表加列来区分：object_key 是唯一贯穿「写—读—删—复制」的字段，
+#: 让它自己说明归属，就不必要求每个调用点都把 provider 一路传下来；
+#: 老数据全部没有前缀，天然被解释成「本地」，历史文件不用迁移、不用回填。
+NAS_PREFIX = "nas/"
+
+#: 按后缀兜底的视频类型。MIME 由客户端给，可能为空或谎报，
+#: 所以后缀也要认一遍 —— 宁可多认几个视频，也别把视频写进服务器本地盘。
+VIDEO_SUFFIXES = {
+    ".mp4",
+    ".mov",
+    ".m4v",
+    ".webm",
+    ".avi",
+    ".mkv",
+    ".flv",
+    ".wmv",
+    ".mpg",
+    ".mpeg",
+    ".3gp",
+}
+
+
+def _resolve_root(value: str) -> Path:
+    root = Path(value)
     if not root.is_absolute():
         root = Path(__file__).resolve().parents[3] / root
+    return root
+
+
+def file_root() -> Path:
+    root = _resolve_root(settings.file_root)
     root.mkdir(parents=True, exist_ok=True)
     return root
 
 
+def nas_enabled() -> bool:
+    """视频分流是否启用。留空就是不启用，行为和改造前完全一致。"""
+    return bool((settings.video_file_root or "").strip())
+
+
+def video_root() -> Path:
+    """视频专用根目录；未配置时退回主根，保证任何部署都不会因为缺配置而写不进去。"""
+    if not nas_enabled():
+        return file_root()
+    root = _resolve_root(settings.video_file_root)
+    root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
+def provider_of(object_key: str) -> str:
+    """这条记录实际落在哪个存储后端。"""
+    return "nas" if object_key.startswith(NAS_PREFIX) else "local"
+
+
+def _split_key(object_key: str) -> tuple[Path, str]:
+    """把 object_key 拆成 (根目录, 根内相对键)。"""
+    if object_key.startswith(NAS_PREFIX):
+        return video_root(), object_key[len(NAS_PREFIX) :]
+    return file_root(), object_key
+
+
 def absolute_path(object_key: str) -> Path:
-    """把 object_key 解析成磁盘路径，并确保它**真的**落在存储根目录内。
+    """把 object_key 解析成磁盘路径，并确保它**真的**落在对应存储根目录内。
 
     为什么不是字符串 `startswith`（2026-10-06 修，§8.6）：根目录取
     `/tmp/crm-proof-files` 时，键 `../crm-proof-files-other/secret.txt` 会解析成
@@ -30,14 +85,30 @@ def absolute_path(object_key: str) -> Path:
     兄弟目录**被当成了根目录内。字符串前缀不是目录归属，只有解析成真实路径、
     按父子关系比（`Path.is_relative_to`）才是。
     `resolve()` 同时把符号链接展开，所以"根目录内的链接指向根外"也一并被拒。
+
+    双根之后仍然只比**各自那一个根**：`nas/` 前缀剥掉后再落到视频根里做同样的父子校验，
+    不能拿主根去校验视频键，否则 `nas/` 目录本身会被判成越界。
     """
-    root = file_root().resolve()
-    path = (root / object_key).resolve() if object_key else root
+    root, rel = _split_key(object_key)
+    root = root.resolve()
+    path = (root / rel).resolve() if rel else root
     # `path == root` 也要拒：那个"路径"是目录本身，不是文件（对目录 unlink/read 都是错的）。
-    if not object_key or path == root or not path.is_relative_to(root):
+    if not rel or path == root or not path.is_relative_to(root):
         # 防目录穿越：object_key 只能落在存储根目录内的**文件**上
         raise AppError(ErrorCode.PARAM_ERROR, "非法的文件路径")
     return path
+
+
+def is_video_upload(file: UploadFile) -> bool:
+    """这次上传是不是视频。
+
+    MIME 和后缀任意一个命中就算：客户端漏填 content_type 很常见，
+    而把视频误写进服务器本地盘正是这次要解决的问题。
+    """
+    if (file.content_type or "").lower().startswith("video/"):
+        return True
+    return Path(file.filename or "").suffix.lower() in VIDEO_SUFFIXES
+
 
 
 def _discard_partial(target: Path) -> None:
@@ -63,7 +134,11 @@ async def save_upload(file: UploadFile) -> tuple[str, int, str]:
     limit = settings.max_upload_mb * 1024 * 1024
     today = datetime.now(UTC).strftime("%Y/%m")
     suffix = Path(file.filename or "").suffix[:16]
-    object_key = f"{today}/{uuid4().hex}{suffix}"
+    # 视频加 `nas/` 前缀 → 落到视频专用根；其余文件保持原样，仍进服务器本地盘。
+    # 前缀必须在**生成键的那一刻**决定：落盘和入库用的是同一个 object_key，
+    # 一旦这里和 absolute_path 的解析规则对不上，文件就会写到一个地方、从另一个地方读。
+    prefix = NAS_PREFIX if nas_enabled() and is_video_upload(file) else ""
+    object_key = f"{prefix}{today}/{uuid4().hex}{suffix}"
     target = absolute_path(object_key)
     target.parent.mkdir(parents=True, exist_ok=True)
 
