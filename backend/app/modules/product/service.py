@@ -125,8 +125,24 @@ def serialize_sku(sku: Sku, *, product_name: str | None = None) -> dict:
 def build_product_stmt(
     keyword: str | None = None,
     status: str | None = None,
+    exclude_bundles: bool = False,
 ) -> Select:
     stmt = select(Product).where(Product.deleted_at.is_(None))
+    if exclude_bundles:
+        # 只有套装 SKU 的“产品”是聚水潭套装的承载行，不是可单独维护的产品。
+        # 产品中心把它从“产品”页签移走，改在“组合套装”页签按套装 SKU 展示；
+        # 仍保留给其它调用方（默认不排除），避免影响历史接口口径。
+        has_bundle = select(Sku.id).where(
+            Sku.product_id == Product.id,
+            Sku.deleted_at.is_(None),
+            Sku.jst_bundle_code.is_not(None),
+        ).exists()
+        has_normal = select(Sku.id).where(
+            Sku.product_id == Product.id,
+            Sku.deleted_at.is_(None),
+            Sku.jst_bundle_code.is_(None),
+        ).exists()
+        stmt = stmt.where(or_(~has_bundle, has_normal))
     if keyword:
         like = f"%{keyword.strip()}%"
         # SKU 的编码 / 名称也能搜到它所属的产品（2026-10-10 主人提的）。

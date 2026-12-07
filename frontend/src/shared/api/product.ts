@@ -5,6 +5,30 @@ import type { PageResult, Product, Sku } from '../types'
 export interface ProductQuery {
   keyword?: string
   status?: string
+  /** 产品中心“产品”页签传 true，把只有套装 SKU 的承载产品从产品列表移走。 */
+  exclude_bundles?: boolean
+  page?: number
+  page_size?: number
+}
+
+export interface BundleComponent {
+  code: string
+  quantity: string
+  sku_id: number | null
+  product_id: number | null
+  name: string | null
+  unit: string | null
+}
+
+/** 组合套装按 SKU 卖，但它是多产品组合，不挂在某一个产品下。 */
+export interface ProductBundle extends Sku {
+  components: BundleComponent[]
+  component_count?: number
+}
+
+export interface ProductBundleQuery {
+  keyword?: string
+  status?: string
   page?: number
   page_size?: number
 }
@@ -49,6 +73,10 @@ export interface SkuPayload {
 
 export function listProducts(query: ProductQuery) {
   return api.get<PageResult<Product>>('/products', query)
+}
+
+export function listProductBundles(query: ProductBundleQuery) {
+  return api.get<PageResult<ProductBundle>>('/product-bundles', query)
 }
 
 export function getProduct(id: number) {

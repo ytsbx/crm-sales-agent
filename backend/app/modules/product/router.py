@@ -92,16 +92,31 @@ async def _sku_counts(session: AsyncSession, product_ids: list[int]) -> dict[int
 async def list_products(
     keyword: str | None = None,
     status: str | None = None,
+    exclude_bundles: bool = Query(False),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=200),
     _: CurrentUser = Depends(require_permission("product:view")),
     session: AsyncSession = Depends(get_db),
 ):
-    stmt = svc.build_product_stmt(keyword=keyword, status=status)
+    stmt = svc.build_product_stmt(keyword=keyword, status=status, exclude_bundles=exclude_bundles)
     rows, total = await paginate(session, stmt, page, page_size)
     details = await svc.product_display_details(session, rows)
     items = [{**svc.serialize_product(p), **details[p.id]} for p in rows]
     return ok(page_data(items, total, page, page_size))
+
+
+@router.get("/product-bundles")
+async def list_product_bundles(
+    keyword: str | None = None,
+    status: str | None = None,
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    _: CurrentUser = Depends(require_permission("product:view")),
+    session: AsyncSession = Depends(get_db),
+):
+    """产品中心「组合套装」页签：按套装 SKU 的全局列表。"""
+    from app.modules.product.bundles import list_bundles
+    return ok(await list_bundles(session, keyword=keyword, status=status, page=page, page_size=page_size))
 
 
 @router.post("/products")

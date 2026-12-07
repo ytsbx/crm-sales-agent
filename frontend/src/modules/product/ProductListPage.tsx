@@ -1,10 +1,10 @@
 import { formatBeijingTime } from '../../shared/beijing-time'
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { emptyText } from '../../shared/hooks/emptyText'
-import { Button, Dropdown, Input, Modal, Table, TextArea, Toast } from '@douyinfe/semi-ui'
+import { Button, Dropdown, Input, Modal, Table, Tabs, TextArea, Toast } from '@douyinfe/semi-ui'
 
 import { createProduct, listProducts, getJstProductSync, runJstProductSync, type ProductPayload } from '../../shared/api/product'
 import PageHeader from '../../shared/components/PageHeader'
@@ -16,6 +16,7 @@ import { useBlockedNotify } from '../../shared/components/BlockedHint'
 import { getPersistedAuthToken } from '../../shared/auth-token'
 import StatusDot from '../../shared/components/StatusDot'
 import CsvImportButtons from '../../shared/components/CsvImportButtons'
+import ProductBundleCatalogPanel from './ProductBundleCatalogPanel'
 
 const EMPTY_FORM: ProductPayload = {
   name: '',
@@ -38,8 +39,18 @@ const PRODUCT_MANAGE_PERMISSION_REASON =
 
 export default function ProductListPage() {
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
   const queryClient = useQueryClient()
   const { can } = usePermissions()
+  // 产品与组合套装是两种信息架构：产品是资料，套装是多产品组合。
+  // 用 URL 保留页签，刷新/分享后还能回到同一页。
+  const activeTab = searchParams.get('tab') === 'bundles' ? 'bundles' : 'products'
+  const changeTab = (key: string) => {
+    const next = new URLSearchParams(searchParams)
+    if (key === 'bundles') next.set('tab', 'bundles')
+    else next.delete('tab')
+    setSearchParams(next, { replace: true })
+  }
   // 没有「产品管理」权限时，工具栏上那组模板/导入导出**不渲染**（判据照旧，没动），
   // 但要有一行灰字说清它们为什么不在、找谁能开；点这行灰字会弹一句同样的话
   // （看得见 + 点得动，见 shared/components/BlockedHint.tsx）。
@@ -76,12 +87,16 @@ export default function ProductListPage() {
 
   const query = useQuery({
     queryKey: ['products', { keyword, page, pageSize }],
-    queryFn: () => listProducts({ keyword, page, page_size: pageSize }),
+    queryFn: () => listProducts({ keyword, page, page_size: pageSize, exclude_bundles: true }),
   })
 
   const syncQuery = useQuery({ queryKey: ['jst-product-sync'], queryFn: getJstProductSync, enabled: can('product:view'), refetchInterval: 15000 })
   const syncMutation = useMutation({ mutationFn: runJstProductSync,
-    onSuccess: () => { Toast.success('已安排产品同步'); void syncQuery.refetch() },
+    onSuccess: () => {
+      Toast.success('已安排产品同步')
+      void syncQuery.refetch()
+      void queryClient.invalidateQueries({ queryKey: ['product-bundle-catalog'] })
+    },
     onError: (error: Error) => Toast.error(error.message),
   })
   const createMutation = useMutation({
@@ -190,14 +205,16 @@ export default function ProductListPage() {
       <PageHeader
         title="产品中心"
         subtitle="产品与 SKU 分开维护：产品是资料，SKU 才是可报价的最小单位"
-        extra={(
+        extra={activeTab === 'products' ? (
           <span className="product-total">
             <strong>{query.isLoading ? '—' : (query.data?.total ?? 0).toLocaleString('zh-CN')}</strong>
             <span>个产品</span>
           </span>
-        )}
+        ) : undefined}
       />
 
+      <Tabs type="line" activeKey={activeTab} onChange={changeTab}>
+        <Tabs.TabPane tab="产品" itemKey="products">
       <SectionCard>
         <div className="product-toolbar">
           <div className="product-toolbar-main">
@@ -348,6 +365,11 @@ export default function ProductListPage() {
           }}
         />
       </SectionCard>
+        </Tabs.TabPane>
+        <Tabs.TabPane tab="组合套装" itemKey="bundles">
+          <ProductBundleCatalogPanel />
+        </Tabs.TabPane>
+      </Tabs>
 
       <Modal
         width={560}
