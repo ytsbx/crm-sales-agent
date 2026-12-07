@@ -1106,14 +1106,14 @@ export default function QuoteDetailPage() {
       onHeaderCell: () => ({ style: { whiteSpace: 'normal', lineHeight: 1.35 } }),
       className: 'cell-money',
       render: (value: number, record: QuoteItemRow) => {
-        // 方案 §4.1"显示价格来源"：拟报价的依据（客户专属价/等级价/通用指导价/手工）
+        // 方案 §4.1"显示价格来源"：拟报价的依据（客户专属价/建议零售价/手工）
         const sourceLabel =
           record.price_source === 'customer_specific'
             ? '客户专属价'
             : record.price_source === 'level'
               ? '客户等级价'
               : record.price_source === 'general'
-                ? '通用指导价'
+                ? '建议零售价'
                 : record.price_source
                   ? '手工价'
                   : ''

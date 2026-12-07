@@ -1211,7 +1211,7 @@ export default function PriceCenterPage() {
                     }}
                   >
                     {[
-                      ['适用单价', '客户专属价、等级价、通用指导价里，系统自动取用的一档'],
+                      ['适用单价', '客户专属价或聚水潭建议零售价里，系统自动取用的一档'],
                       ['价格来源', '标明这价由哪条规则决定，方便向客户解释'],
                       ['有效期', '价格生效区间，避免用了过期的价'],
                     ].map(([title, desc]) => (
@@ -1308,7 +1308,7 @@ export default function PriceCenterPage() {
                       </div>
                       {lookupResult.source === 'general' && lookupResult.fallback_note && lookupResult.customer.level && (
                         <div style={{ color: 'var(--crm-text-2)', fontSize: 13 }}>
-                          当前数量没有适用的 {customerRuleLevelLabel(lookupResult.customer.level)}专用价，本次按通用指导价报价。
+                          当前数量没有适用的客户专属价，本次按建议零售价报价。
                         </div>
                       )}
                       {lookupResult.can_see_cost && (
@@ -1333,7 +1333,7 @@ export default function PriceCenterPage() {
                         borderRadius: 6,
                       }}
                     >
-                      当前客户和数量暂无可用售价。请联系价格管理员维护适用的指导价或客户专属价。
+                      当前客户和数量暂无可用售价。请联系价格管理员维护建议零售价或客户专属价。
                     </div>
                   )}
                 </div>
@@ -2257,7 +2257,7 @@ export default function PriceCenterPage() {
           >
             这里只改<strong>「这条规则在什么条件下适用」</strong>：数量区间、有效期、客户等级、备注。
             <br />
-            <strong>价钱不能原地改</strong>（标准价 / 指导价 / 最低保护价 / 目标利润率）——
+            <strong>价钱不能原地改</strong>（建议零售价 / 最低保护价 / 目标利润率）——
             改价钱请「停用这条规则 + 新增一条」，这样"哪条从哪天起生效"在单据上看得见。
             {ruleEditing.status === 'active' && '本条正在生效，保存后立即影响后续取价（草稿报价会提示价格已更新）。'}
           </div>

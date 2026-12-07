@@ -1,11 +1,11 @@
 """核价引擎。
 
 输入：SKU、数量、客户（可选）、运费（可选）、目标利润率（可选）
-输出：成本结构、建议价、建议区间、最低允许价、利润、利润率、是否需要审批
+输出：成本结构、建议零售价、建议区间、最低允许价、利润、利润率、是否需要审批
 
 兜底规则（业务确认前先跑起来，数值可在价格中心界面直接改）：
-- 无成本记录 → 按 0 处理并在结果里给出 warning，不静默骗人；
-- 无价格规则 → 标准价 = 成本 ÷ (1 − 默认目标利润率 30%)；
+- 无出厂价 → 按 0 处理并在结果里给出 warning，不静默骗人；
+- 无建议零售价（聚水潭 sale_price）→ 建议价为空并给出 warning，不拿成本反推；
 - 无价格权限 → 默认最低利润率 15%（与 07 计划的占位值一致）。
 """
 
@@ -382,12 +382,12 @@ def check_price_rule_values(
 ) -> None:
     """把一条价格规则的**数值与区间**问题收进 `errs`（对象只要有 `add(str)` 即可）。
 
-    覆盖两类规则：通用价格规则（标准价/指导价/最低保护价/利润率）与
+    覆盖两类规则：通用价格规则（最低保护价/利润率）与
     客户专属价（约定价 + 最低价）。传入哪些字段就校验哪些。
 
     为什么要收成一份（审查 2026-10-07 实测）：导入入口逐行校验（SAVEPOINT + RowErrors），
     而普通维护接口 `POST/PATCH /price-rules` 只查"区间重叠" —— 同一份数据
-    "导入被拦、换个接口就能写"：负指导价、数量下限大于上限、有效期倒置、利润率 2
+    "导入被拦、换个接口就能写"：负最低保护价、数量下限大于上限、有效期倒置、利润率 2
     全都能落库。取价与核价读的就是这些数字，脏数据会直接算错。
 
     ⚠️ **修改（PATCH）时必须传合并后的完整记录**，不能只传改了的那几个字段 ——
@@ -1057,7 +1057,7 @@ async def calculate_price(
             warnings.append(logistics_warning)
     logistics = logistics_cost or ZERO
 
-    # 产品核价基础 = **商品成本**（采购+生产+包装+加工）。
+    # 产品核价基础 = **出厂价**（聚水潭 cost_price，不含税总成本）。
     # 运费按代收代付处理，不进产品定价基数 —— 见本函数 docstring 的
     # 「运费与产品价格分离」。老版本回看时才用 logistics_in_base_cost=True。
     base_cost = goods_cost + logistics if logistics_in_base_cost else goods_cost
@@ -1070,7 +1070,7 @@ async def calculate_price(
         recommended = suggested_retail_price
     amount_target = target_profit_amount if target_margin is None else None
 
-    # 已维护的协议价或指导价优先。只有缺少适用售价时，才以达标价作为建议价。
+    # 已维护的协议价或建议零售价优先。只有缺少适用售价时，才以达标价作为建议价。
     target_profit_price: Decimal | None = None
     profit_target_met: bool | None = None
     if amount_target is not None:
