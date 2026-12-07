@@ -20,6 +20,9 @@ type SkuOption = {
   value: number
   label: ReactNode
   selectedLabel: string
+  /** 选中后用独立的两段渲染：名称可省略，编码始终露出来。 */
+  selectedName?: string
+  selectedCode?: string
   sku?: PricingSkuOption
 }
 
@@ -112,11 +115,21 @@ export default function SkuSearchSelect({
     value: sku.id,
     label: optionLabel(sku),
     selectedLabel: skuSelectedLabel(sku),
+    selectedName: titleOf(sku),
+    selectedCode: sku.sku_code || undefined,
     sku,
   }))
   if (value != null && !options.some((option) => option.value === value)) {
     const text = fallbackLabel || `SKU 编号 ${value}`
-    options.unshift({ value, label: text, selectedLabel: text })
+    // 已保存明细只有“名称（编码：xxx）”字符串，拆成两段后编码才不会被省略号吃掉。
+    const matched = text.match(/^(.*)（编码：([^）]+)）$/)
+    options.unshift({
+      value,
+      label: text,
+      selectedLabel: text,
+      selectedName: matched?.[1],
+      selectedCode: matched?.[2],
+    })
   }
 
   return (
@@ -156,7 +169,16 @@ export default function SkuSearchSelect({
           window.setTimeout(() => setSearch(next), 0)
         },
       }}
-      renderSelectedItem={(option: unknown) => (option as SkuOption).selectedLabel}
+      renderSelectedItem={(option: unknown) => {
+        const item = option as SkuOption
+        if (!item.selectedName || !item.selectedCode) return item.selectedLabel
+        return (
+          <span className="sku-selected-label">
+            <span className="sku-selected-name">{item.selectedName}</span>
+            <span className="sku-selected-code">{item.selectedCode}</span>
+          </span>
+        )
+      }}
       onChange={(next) => {
         const nextValue = next as number | undefined
         if (nextValue == null) {

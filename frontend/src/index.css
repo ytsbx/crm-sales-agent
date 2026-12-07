@@ -11082,6 +11082,27 @@ table:not(.semi-table) td.cell-right {
   white-space: nowrap;
 }
 .sku-search-price em.is-warn { color: #b45309; }
+/* 选中项不要把编码挤到省略号里：名称让位，编码固定显示。 */
+.sku-selected-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+.sku-selected-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sku-selected-code {
+  flex: 0 0 auto;
+  color: var(--crm-text-3);
+  font-size: 11px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
 .qie-list { display: flex; flex-direction: column; gap: 12px; }
 .qie-row {
   padding: 14px 16px 16px;
