@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button, Input, Modal, Toast } from '@douyinfe/semi-ui'
 import { getSkuPackingCost, updateSkuPackingCost } from '../../shared/api/pricing'
-import SectionCard from '../../shared/components/SectionCard'
 
 export default function SkuPackingCostPanel({ skuId }: { skuId: number }) {
   const queryClient = useQueryClient()
@@ -29,21 +28,43 @@ export default function SkuPackingCostPanel({ skuId }: { skuId: number }) {
     },
   })
   return (
-    <SectionCard title="装箱额外人工成本" style={{ marginBottom: 16 }} extra={
-      <Button theme="outline" disabled={!query.data || query.isFetching} onClick={() => {
-        const value = query.data!.carton_extra_labor_cost
-        setEdit({ value: value ?? '', expected: value })
-      }}>维护成本</Button>
-    }>
-      {query.isError ? <Button onClick={() => void query.refetch()}>读取失败，点击重试</Button> : (
-        <div style={{ fontSize: 18, fontWeight: 600 }}>
+    <div
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        flexWrap: 'wrap',
+        gap: 12,
+        padding: '6px 0 10px',
+        marginBottom: 8,
+        borderBottom: '1px solid var(--crm-border)',
+      }}
+    >
+      <span style={{ color: 'var(--crm-text-2)' }}>装箱额外人工成本</span>
+      {query.isError ? (
+        <Button theme="borderless" onClick={() => void query.refetch()}>
+          读取失败，点击重试
+        </Button>
+      ) : (
+        <span style={{ fontSize: 15, fontWeight: 600 }}>
           {query.isLoading ? '读取中…' : query.data?.carton_extra_labor_cost == null
             ? '未维护' : `${query.data.carton_extra_labor_cost} 元/箱`}
-        </div>
+        </span>
       )}
-      <div style={{ marginTop: 8, fontSize: 12, color: 'var(--crm-text-3)' }}>
-        单独记录装箱人工费用，当前不会自动计入核价或报价成本。
-      </div>
+      <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
+        单独记录，不计入核价或报价成本
+      </span>
+      <Button
+        size="small"
+        theme="borderless"
+        style={{ marginLeft: 'auto' }}
+        disabled={!query.data || query.isFetching}
+        onClick={() => {
+          const value = query.data!.carton_extra_labor_cost
+          setEdit({ value: value ?? '', expected: value })
+        }}
+      >
+        维护
+      </Button>
       <Modal title="维护装箱额外人工成本" visible={edit !== null} onCancel={() => {
         if (!save.isPending) setEdit(null)
       }} onOk={() => save.mutate()} confirmLoading={save.isPending}>
@@ -53,6 +74,6 @@ export default function SkuPackingCostPanel({ skuId }: { skuId: number }) {
           onChange={(value) => setEdit((current) => current ? { ...current, value } : current)}
           placeholder="留空表示未维护，确实为零请填 0" />
       </Modal>
-    </SectionCard>
+    </div>
   )
 }
