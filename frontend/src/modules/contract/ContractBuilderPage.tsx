@@ -594,6 +594,13 @@ export default function ContractBuilderPage() {
                 placeholder="搜客户名称"
                 style={{ width: '100%' }}
                 loading={customersQuery.isLoading}
+                // 2026-12-07：客户按数据范围过滤（业务员只看到自己负责的），
+                // 搜不到时得说清是"没这个客户"还是"这个客户不归你"。
+                emptyContent={
+                  customersQuery.isLoading
+                    ? '正在取客户…'
+                    : '没有匹配的客户（这里只列出你负责的客户）'
+                }
                 value={customerId ?? undefined}
                 optionList={(customersQuery.data?.items ?? []).map((row) => ({
                   value: row.id,
