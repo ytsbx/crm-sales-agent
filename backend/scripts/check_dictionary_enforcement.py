@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""一次性真库回归：产品分类自由填写（2026-10-15用户确认），客户等级仍受控。
+"""一次性真库回归：客户等级仍受控。
 
-产品新建、编辑、导入接受字典外分类并拒绝超长；客户等级不能因产品口径变更而放宽。
+产品分类已在 2026-12-07 收口为字典 code（旧 category 自由文本列删除），
+本套件保留客户等级校验；产品分类的字典校验由产品/定价套件覆盖。
 """
 from __future__ import annotations
 
@@ -102,33 +103,6 @@ def main() -> int:
         return 1
     cleanup()
 
-    print("=== 产品分类：新建、编辑、导入均支持自由填写 ===")
-    status, res = call("POST", "/products", admin,
-                       {"name": f"{MARK}-正常产品", "category": CUSTOM_CATEGORY})
-    check("自定义分类新建", (status, res.get("code")), (200, 0))
-    pid = (res.get("data") or {}).get("id")
-    assert pid
-    check("自定义分类原样保存", db(f"select category from products where id={pid}"), CUSTOM_CATEGORY)
-    category64 = "类" * 64
-    status, res = call("PATCH", f"/products/{pid}", admin, {"category": category64})
-    check("编辑64字分类放行", (status, res.get("code")), (200, 0))
-    check("64字分类原样保存", db(f"select category from products where id={pid}"), category64)
-    status, res = call("PATCH", f"/products/{pid}", admin, {"category": "类" * 65})
-    check("编辑65字分类校验拒绝", status, 400)
-    check("超长编辑未改原值", db(f"select category from products where id={pid}"), category64)
-    status, res = call("POST", "/products", admin, {"name": f"{MARK}-超长产品", "category": "类" * 65})
-    check("新建65字分类校验拒绝", status, 400)
-    status, res = call("PATCH", f"/products/{pid}", admin, {"category": None})
-    check("分类允许清空", (status, res.get("code")), (200, 0))
-    csv_text = "产品名称,分类\n" + f"{MARK}-导入自由,{CUSTOM_CATEGORY}\n" + f"{MARK}-导入超长,{chr(31867) * 65}\n"
-    status, res = call("POST", "/products/import", admin, files=csv_upload(csv_text))
-    data = res.get("data") or {}
-    check("导入请求成功", (status, res.get("code")), (200, 0))
-    check("自由分类导入成功", data.get("created_count"), 1)
-    check("超长分类导入明确失败", data.get("failed_count"), 1)
-    check("导入自定义值原样保存", db(f"select category from products where name='{MARK}-导入自由'"), CUSTOM_CATEGORY)
-    check("超长导入未落库", db(f"select count(*) from products where name='{MARK}-导入超长'"), "0")
-
     print("\n=== 4. 客户等级：单个入口 ===")
     status, res = call("POST", "/customers", admin, {"name": f"{MARK}-非法等级客户", "level": BAD_LEVEL})
     check_true("非法等级 → 被拒", res.get("code") != 0,
@@ -160,7 +134,7 @@ def main() -> int:
         for label, _ok, detail in failed:
             print(f"  - {label}：{detail}")
         return 1
-    print(f"全部通过（{len(RESULTS)} 条）：产品分类自由填写，客户等级仍受控")
+    print(f"全部通过（{len(RESULTS)} 条）：客户等级仍受控")
     return 0
 
 

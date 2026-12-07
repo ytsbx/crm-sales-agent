@@ -73,7 +73,8 @@ async def fixture(session, cost=D("10")):
     session.add_all([
         PricePermission(role_id=role.id, minimum_margin=D(".15"), discount_limit=D(".3"), can_approve=False),
         ProductCost(sku_id=sku.id, purchase_cost=cost, production_cost=D(0),
-                    package_cost=D(0), processing_cost=D(0), effective_from=today_business()),
+                    package_cost=D(0), processing_cost=D(0), sale_price=D(100),
+                    effective_from=today_business()),
         PriceRule(sku_id=sku.id, standard_price=D(100), guide_price=D(100), minimum_price=D(0)),
     ])
     quote = Quote(quote_no=tag, customer_id=customer.id, owner_id=user.id,

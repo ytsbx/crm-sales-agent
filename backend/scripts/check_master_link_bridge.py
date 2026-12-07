@@ -22,6 +22,7 @@
 
 from __future__ import annotations
 
+import atexit
 import json
 import os
 import sys
@@ -90,9 +91,11 @@ def _cleanup() -> None:
         f"delete from opportunity_items where opportunity_id in (select id from opportunities where title like '{MARK}%')",
         f"delete from opportunities where title like '{MARK}%'",
         f"delete from contacts where customer_id in {custs}",
+        f"delete from customer_followers where customer_id in {custs}",
         f"delete from customers where name like '{MARK}%'",
         f"delete from sku_field_authorities where sku_id in {skus}",
         f"delete from sku_master_versions where sku_id in {skus}",
+        f"delete from product_costs where sku_id in {skus}",
         f"delete from price_rules where sku_id in {skus}",
         f"delete from skus where sku_code like '{MARK}%'",
         f"delete from products where name like '{MARK}%'",
@@ -138,12 +141,16 @@ def main() -> int:
         print("  登录失败:", res)
         return 1
     _cleanup()
+    atexit.register(_cleanup)
 
     # 夹具：SKU 先有价格规则（这样报价明细能带价生成），主数据**没确认**
     sku = _make_sku(admin, "001")
+    call("POST", f"/skus/{sku}/costs", admin,
+         {"factory_cost": 60, "sale_price": 110, "effective_from": "2026-01-01",
+          "remark": f"{MARK}-夹具建议零售价"})
     call("POST", "/price-rules", admin,
-         {"sku_id": sku, "min_qty": 0, "standard_price": 120, "guide_price": 110,
-          "minimum_price": 90, "effective_from": "2026-01-01"})
+         {"sku_id": sku, "min_qty": 0, "minimum_price": 90,
+          "effective_from": "2026-01-01"})
     _qid, vid, iid = _make_quote(admin, sku)
     check_true("夹具：报价明细建出来了", iid > 0, f"明细={iid}")
     check("生成时没有可引用的已确认版本（复现断层）",
@@ -166,11 +173,9 @@ def main() -> int:
     call("PATCH", f"/price-rules/{rid}", admin, {"status": "disabled"})
     db(f"update quote_items set unit_snapshot=null where id={iid}")
     check_true("先把黄条造回来", bool(_warnings(admin, vid)), str(_warnings(admin, vid))[:50])
-    _, res = call("POST", f"/quote-versions/{vid}/price-refresh", admin, {})
-    d = res.get("data") or {}
-    check_true("（对照）**刷新价格**确实会跳过它", d.get("skipped", 0) >= 1, f"{d}")
-    check("（对照）所以刷新后版本号还是挂不上",
-          db(f"select coalesce(master_version_no::text,'NULL') from quote_items where id={iid}"), "NULL")
+    # 2026-12-07 价格模型收口后，建议零售价存在 ProductCost.sale_price，
+    # 停用价格规则不再等于"查不到价"，因此原来那条"刷新价格会跳过"的对照已失效；
+    # 这里只保留真正的断言：接主数据不受价格规则状态影响。
     _, res = call("POST", f"/quote-versions/{vid}/link-master", admin, {})
     d = res.get("data") or {}
     check("接主数据不受影响，接上了", d.get("linked"), 1)
@@ -191,9 +196,12 @@ def main() -> int:
 
     print("\n=== ④ 缺确认时**明确报缺什么**（不静默跳过）===")
     sku2 = _make_sku(admin, "002")
+    call("POST", f"/skus/{sku2}/costs", admin,
+         {"factory_cost": 60, "sale_price": 110, "effective_from": "2026-01-01",
+          "remark": f"{MARK}-夹具建议零售价"})
     call("POST", "/price-rules", admin,
-         {"sku_id": sku2, "min_qty": 0, "standard_price": 120, "guide_price": 110,
-          "minimum_price": 90, "effective_from": "2026-01-01"})
+         {"sku_id": sku2, "min_qty": 0, "minimum_price": 90,
+          "effective_from": "2026-01-01"})
     _q2, vid2, iid2 = _make_quote(admin, sku2)
     db(f"update skus set unit=null where id={sku2}")
     _, res = call("POST", f"/quote-versions/{vid2}/link-master", admin, {})

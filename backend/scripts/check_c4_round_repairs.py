@@ -126,6 +126,13 @@ def sec_c401(admin: str) -> None:
     漏算了"改应收金额"这条路径。现在终态只留 `cancelled`。
     """
     print("\n=== C4-01 已结清应收改大金额 ===")
+    db(
+        "insert into customer_followers (customer_id, user_id, source, created_by) "
+        "select 1, u.id, 'fixture', u.id from users u "
+        "where u.username='admin' and not exists ("
+        "select 1 from customer_followers f where f.customer_id=1 "
+        "and f.user_id=u.id and f.deleted_at is null)"
+    )
     db("delete from payment_records")
     db("delete from receivable_plans")
     db("delete from sales_order_items")

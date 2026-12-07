@@ -2,7 +2,7 @@
 import asyncio
 import os
 from urllib.parse import urlparse
-from _test_support import require_api_base, require_isolated_db
+from _test_support import require_api_base, require_isolated_db, ensure_customer_follower
 
 require_isolated_db()
 from scripts.check_schedule_change import call, login, cleanup
@@ -12,6 +12,7 @@ async def main():
     assert 'test' in os.environ['DATABASE_URL']
     token = login('admin', 'admin123')
     oid = None
+    await ensure_customer_follower(1)
     def req(method, path, data=None, status=200):
         code, result = call(method, path, token=token, body=data)
         assert code == status, (method, path, code, result)

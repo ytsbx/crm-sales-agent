@@ -37,7 +37,7 @@ import time
 from urllib.parse import urlparse
 
 from sqlalchemy import select, text
-from _test_support import require_isolated_db
+from _test_support import require_isolated_db, ensure_customer_follower
 
 require_isolated_db()
 
@@ -182,6 +182,7 @@ async def main() -> int:
         CREATED["quotes"] = quotes
         CREATED["orders"] = orders
         print(f"    客户 {customer.name}（id={customer.id}）· 报价 {quotes} · 订单 {orders}")
+        await ensure_customer_follower(customer.id)
         check_true("造到了两张报价单", len(quotes) >= 2, str(quotes))
         check_true("造到了两张销售订单", len(orders) == 2, str(orders))
         if len(quotes) < 2:

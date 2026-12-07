@@ -48,7 +48,11 @@ async def main():
             reason='测'*255
             r=await c.post('/api/v1/leads/batch-assign',json={'lead_ids':ids,'owner_id':target,'reason':reason});assert r.status_code==200,r.text
             assert r.json()['data']['assigned']==ids and r.json()['data']['skipped']==[],r.text
-            after=await stored();assert all(v['owner_id']==target for v in after[0])
+            after=await stored()
+            from app.modules.lead.followers import active_follower_ids
+            async with SessionLocal() as s:
+                for lid in ids:
+                    assert target in await active_follower_ids(s, lid), ('跟进人未写入', lid)
             assert len(after[1])==2 and all(v['reason']==reason for v in after[1]),after[1]
             print('PASS overlong reason rejected before writes; full255 Chinese preserved for both assigned leads/history',flush=True)
     finally:await engine.dispose()

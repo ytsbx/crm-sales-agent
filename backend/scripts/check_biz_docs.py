@@ -261,11 +261,13 @@ async def main():
             quote_version_id=qv.id, charge_type='discount', description='整单优惠',
             amount=Decimal('-70'), is_discount=True, sort_no=2,
         ))
-        s.add(QuoteItem(
+        quote_item = QuoteItem(
             cost_snapshot=Decimal("0"), cost_present_snapshot=True, cost_complete_snapshot=True,
             quote_version_id=qv.id, sku_id=sku.id, sku_name_snapshot='ZX-6040-B',
             quantity=Decimal('5'), quoted_price=Decimal('100'),
-        ))
+        )
+        s.add(quote_item)
+        await s.flush()
         order = SalesOrder(
             order_no=f'{PREFIX}{stamp}', customer_id=customer.id, owner_id=owner.id,
             sales_owner_id=owner.id, quote_id=quote.id, quote_version_id=qv.id,
@@ -277,6 +279,14 @@ async def main():
         await s.flush()
         s.add(SalesOrderItem(
             order_id=order.id, sku_id=sku.id, sku_snapshot='ZX-6040-B',
+            quote_item_id=quote_item.id,
+            source_snapshot={
+                'quote_item_id': quote_item.id,
+                'sku_id': sku.id,
+                'name': 'ZX-6040-B',
+                'quantity': '5',
+                'unit_price': '100',
+            },
             specification='600*400*300mm', quantity=Decimal('8'),
             unit_price=Decimal('100'), amount=Decimal('800'),
         ))
@@ -288,7 +298,8 @@ async def main():
         check('单号前缀', order_doc.doc_no[:2], 'XD')
         check('来源报价号', order_doc.source_no, quote.quote_no)
         check('来源报价版本', order_doc.source_version, 3)
-        order_diffs = order_doc.input_snapshot['diffs']
+        # 下单文件有来源快照时，差异只进内部 data_issues，不印到对客 PDF。
+        order_diffs = order_doc.input_snapshot['data_issues']
         check_true(
             '差异里有"数量 5 → 8"',
             any(

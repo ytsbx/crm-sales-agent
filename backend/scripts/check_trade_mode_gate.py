@@ -53,7 +53,7 @@ from decimal import Decimal
 from uuid import uuid4
 
 from sqlalchemy import select, text
-from _test_support import require_api_base, require_isolated_db
+from _test_support import require_api_base, require_isolated_db, ensure_customer_follower
 
 require_isolated_db()
 
@@ -255,6 +255,7 @@ async def assert_gate() -> tuple[str | None, int]:
             await s.execute(select(User.id).where(User.username == "admin"))
         ).scalar_one()
     check_true("取到客户夹具", customer is not None)
+    await ensure_customer_follower(customer.id)
     # 明细故意给一个不存在的 SKU：这样一旦闸**没**拦住，后面也会因为 SKU 不存在
     # 而失败，**不会真建出一张订单**（否则这张 USD 单会留在库里污染后面的套件）。
     order_body = {

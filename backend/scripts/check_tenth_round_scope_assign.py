@@ -250,6 +250,31 @@ async def lead_row(lead_id: int) -> dict:
     return {"owner_id": row[0] if row else None, "status": row[1] if row else None}
 
 
+async def lead_follower_ids(lead_id: int) -> list[int]:
+    async with SessionLocal() as s:
+        rows = (
+            await s.execute(
+                text(
+                    "select user_id from lead_followers"
+                    " where lead_id = :i and deleted_at is null order by id"
+                ),
+                {"i": lead_id},
+            )
+        ).all()
+    return [int(r[0]) for r in rows]
+
+
+async def remove_lead_follower(lead_id: int, user_id: int) -> None:
+    async with SessionLocal() as s:
+        await s.execute(
+            text(
+                "delete from lead_followers where lead_id = :i and user_id = :u"
+            ),
+            {"i": lead_id, "u": user_id},
+        )
+        await s.commit()
+
+
 async def assignment_rows(lead_id: int) -> list[dict]:
     async with SessionLocal() as s:
         rows = (
@@ -304,6 +329,10 @@ async def main() -> int:
         )
         check("主管（含下级）把线索分给孙部门同事 → 200", status, 200)
         deep_lead = res.get("data", {}).get("id")
+        # 新模型里创建人自动成为跟进人；同部门经理会因此看见这条线索。
+        # 要验“部门边界”而不是“同部门同事共享”，先把创建人这条跟进关系摘掉，
+        # 只留孙部门的 low。
+        await remove_lead_follower(deep_lead, ids["boss"]["id"])
 
         def visible_ids(token: str) -> set[int]:
             _, page = call("GET", f"/leads?keyword={PREFIX}&page_size=100", token=token)
@@ -363,11 +392,13 @@ async def main() -> int:
         print()
         print("=== 3. 分配动作的落地与留痕 ===")
         check("进池那条的负责人为空", (await lead_row(pool_lead))["owner_id"], None)
-        check("进池那条的状态是待分配", (await lead_row(pool_lead))["status"], "pending")
+        check("创建人自动成为跟进人，状态是跟进中",
+              (await lead_row(pool_lead))["status"], "following")
 
         row = await lead_row(deep_lead)
-        check("创建时分配的线索，负责人落在目标身上", row["owner_id"], ids["low"]["id"])
-        check("状态变成已分配", row["status"], "assigned")
+        check("创建时指定的人进入跟进人",
+              ids["low"]["id"] in await lead_follower_ids(deep_lead), True)
+        check("状态是跟进中", row["status"], "following")
 
         history = await assignment_rows(deep_lead)
         check("分配历史记了一条", len(history), 1)

@@ -22,7 +22,7 @@ from app.modules.customer.model import Customer
 from app.modules.order.model import SalesOrder,OrderMilestone
 from app.modules.payment.model import ReceivablePlan,PaymentRecord
 from app.modules.payment import router,service as svc
-from app.modules.payment.schema import PaymentAction,PaymentAllocationUpdate,ReceivableUpdate
+from app.modules.payment.schema import PaymentConfirm,PaymentAllocationUpdate,ReceivableUpdate
 from app.modules.order import milestones
 from app.modules.analytics import service as analytics
 from app.modules.agent import insights,tools
@@ -52,7 +52,7 @@ async def main():
             s.add_all(records);await s.commit();rids=[r.id for r in records]
         async def confirm(rid):
             async with SessionLocal() as s:
-                return await router.confirm_payment(rid,PaymentAction(),REQ,actor,s)
+                return await router.confirm_payment(rid,PaymentConfirm(),REQ,actor,s)
         await asyncio.wait_for(asyncio.gather(*(confirm(rid) for rid in rids)),15)
         async with SessionLocal() as s:
             assert await svc.confirmed_amounts(s,pids)=={pids[0]:D(100),pids[1]:D(100)}
@@ -114,6 +114,10 @@ async def main():
             assert await svc.confirmed_amount(s,pids[0])==0
         print('PASS 每日刷新与人工调整真实锁交错，删除守卫、应收修改尊重人工决定',flush=True)
         async with SessionLocal() as s:
+            order = await s.get(SalesOrder, order_id)
+            order.total_amount=D('99999999999999.99')
+            plan = await s.get(ReceivablePlan, pids[0])
+            plan.amount=D('99999999999999.99')
             record = await svc.get_visible_payment(s,actor,rids[0],for_update=True)
             record.received_amount=D('99999999999999.99')
             await s.commit()

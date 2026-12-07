@@ -258,7 +258,8 @@ async def main() -> int:
         from datetime import datetime as _dt
         call("POST", f"/skus/1/costs", admin,
              {"purchase_cost": 10, "production_cost": 0, "package_cost": 0,
-              "processing_cost": 0, "effective_from": str(_dt.now(_UTC).date()),
+              "processing_cost": 0, "sale_price": 10,
+              "effective_from": str(_dt.now(_UTC).date()),
               "remark": f"{MARK}完整性夹具"})
         status, res = call("POST", "/pricing/calculate", admin,
                            {"sku_id": 1, "quantity": 1, "logistics_cost": 0,

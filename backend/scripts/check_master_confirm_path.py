@@ -18,6 +18,7 @@
 
 from __future__ import annotations
 
+import atexit
 import json
 import os
 import sys
@@ -98,9 +99,11 @@ def _cleanup() -> None:
         f"delete from opportunity_stage_history where opportunity_id in (select id from opportunities where title like '{MARK}%')",
         f"delete from opportunities where title like '{MARK}%'",
         f"delete from contacts where customer_id in {custs}",
+        f"delete from customer_followers where customer_id in {custs}",
         f"delete from customers where name like '{MARK}%'",
         f"delete from sku_field_authorities where sku_id in {skus}",
         f"delete from sku_master_versions where sku_id in {skus}",
+        f"delete from product_costs where sku_id in {skus}",
         f"delete from price_rules where sku_id in {skus}",
         f"delete from skus where sku_code like '{MARK}%'",
         f"delete from products where name like '{MARK}%'",
@@ -133,6 +136,7 @@ def main() -> int:
         print("  登录失败")
         return 1
     _cleanup()
+    atexit.register(_cleanup)
     sku = _make_sku(admin, "001", specification="100×200", weight=2.5, carton_qty=10)
 
     print("\n=== ⑥ 两个状态分开：「本地已确认」vs「外部来源已核实」===")
@@ -239,9 +243,13 @@ def main() -> int:
     #      报价建出来是个空版本，「预览会变什么」无从验起；
     #   ② 规则建成功与否要看返回值，不能发完就走（我第一次就是没看，
     #      规则没建上却以为建了）。
+    _, res = call("POST", f"/skus/{sku}/costs", admin,
+                  {"factory_cost": 60, "sale_price": 110, "effective_from": "2026-01-01",
+                   "remark": f"{MARK}-夹具建议零售价"})
+    check_true("夹具：成本/建议零售价建成功", res.get("code") == 0, f"code={res.get('code')}")
     _, res = call("POST", "/price-rules", admin,
-                  {"sku_id": sku, "min_qty": 0, "standard_price": 120, "guide_price": 110,
-                   "minimum_price": 90, "effective_from": "2026-01-01"})
+                  {"sku_id": sku, "min_qty": 0, "minimum_price": 90,
+                   "effective_from": "2026-01-01"})
     check_true("夹具：价格规则建成功", res.get("code") == 0, f"code={res.get('code')}")
     _, res = call("POST", f"/opportunities/{opp}/items", admin,
                   {"sku_id": sku, "quantity": 1, "target_price": 100})

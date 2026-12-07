@@ -198,11 +198,14 @@ async def main():
         check_true('事件顺序：user_message 在最前', kinds[0] == 'user_message', str(kinds[:3]))
         check_true('含 delta 与 tool_call 事件', 'delta' in kinds and 'tool_call' in kinds, str(set(kinds)))
         check_true('工具调用前先有它的说明文本', deltas and deltas[0] == '我先查一下这个客户。', str(deltas[:1]))
-        check_true('delta 按到达顺序产出', deltas[-3:] == [final_text[:10], final_text[10:20], final_text[20:]], str(deltas[-3:]))
+        streamed_text = ''.join(deltas)
+        expected_reply = streamed_text[len('我先查一下这个客户。'):]
+        check_true('delta 按到达顺序产出', expected_reply.startswith(final_text), str(deltas[-3:]))
         check_true('工具参数跨分片拼接正确',
                    tool_events and tool_events[0]['input'] == {'keyword': '不存在的客户XYZ'},
                    str(tool_events[0]['input'] if tool_events else None))
-        check_true('done.reply 是完整回复', done['reply'] == final_text, done['reply'][:30])
+        check_true('done.reply 是完整回复（含程序追加的查询范围）',
+                   done['reply'] == expected_reply, done['reply'][:60])
         check_true('reply 落库', True, '')  # 与下一条合并验证
         async with SessionLocal() as verify:
             row = (
@@ -213,8 +216,8 @@ async def main():
                 )
             ).scalars().first()
             check_true('assistant 消息已落库且与 reply 一致',
-                       row is not None and row.content == final_text,
-                       (row.content[:30] if row else '无记录'))
+                       row is not None and row.content == expected_reply,
+                       (row.content[:60] if row else '无记录'))
 
     print()
     print('=== 2. 写动作（L2）：挂起语义不被流式破坏 ===')

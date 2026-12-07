@@ -141,15 +141,16 @@ def cleanup() -> None:
 
 
 def set_cost(sku_id: int, *, complete: bool) -> None:
-    """把 SKU 的成本改成"填全"或"只填一项"（直接写库，模拟价格中心的两种录入）。"""
+    """把 SKU 的成本改成"出厂价已维护"或"未维护"（直接写库）。
+
+    2026-12-07 价格模型收口后，成本完整只看 `factory_cost` 是否为空；
+    建议零售价可以单独维护，所以"不完整"用出厂价 NULL + 建议价 100 表示。
+    """
     db("delete from product_costs where sku_id = %d" % sku_id)
-    if complete:
-        values = "10, 5, 3, 2"
-    else:
-        values = "10, null, null, null"
+    values = "20, 100, true" if complete else "null, 100, false"
     out = db(
-        "insert into product_costs (sku_id, effective_from, purchase_cost, production_cost, "
-        "package_cost, processing_cost, currency, created_at) values "
+        "insert into product_costs (sku_id, effective_from, factory_cost, sale_price, "
+        "cost_complete, currency, created_at) values "
         f"({sku_id}, '2026-01-01', {values}, 'CNY', now())"
     )
     if str(out).startswith("SQLERR"):
@@ -205,8 +206,8 @@ def main() -> int:  # noqa: C901 —— 十条判据顺序写下来最清楚
     set_cost(sku_id, complete=False)
     _, vid_bad, _ = make_quote(admin, sku_id, "100", "P11坏")
     # 诊断：把这一刻的成本行与明细快照打出来（这两个月我在这条路上猜错了好几次）
-    print("   · 成本行:", db(f"select id||':采购='||coalesce(purchase_cost::text,'NULL')"
-                            f"||',生产='||coalesce(production_cost::text,'NULL')"
+    print("   · 成本行:", db(f"select id||':出厂='||coalesce(factory_cost::text,'NULL')"
+                            f"||',建议='||coalesce(sale_price::text,'NULL')"
                             f" from product_costs where sku_id={sku_id} order by id"))
     print("   · 明细快照:", db(f"select 'cost='||cost_snapshot||' complete='"
                                f"||coalesce(cost_complete_snapshot::text,'NULL')"
@@ -239,9 +240,9 @@ def main() -> int:  # noqa: C901 —— 十条判据顺序写下来最清楚
     db(f"delete from product_costs where sku_id = {sku_id}")
     for amount in ("70", "100"):
         out = db(
-            "insert into product_costs (sku_id, effective_from, purchase_cost, production_cost, "
-            "package_cost, processing_cost, currency, created_at) values "
-            f"({sku_id}, '2026-01-01', {amount}, 0, 0, 0, 'CNY', now())"
+            "insert into product_costs (sku_id, effective_from, factory_cost, sale_price, "
+            "cost_complete, currency, created_at) values "
+            f"({sku_id}, '2026-01-01', {amount}, 100, true, 'CNY', now())"
         )
         if str(out).startswith("SQLERR"):
             raise AssertionError(out[:140])

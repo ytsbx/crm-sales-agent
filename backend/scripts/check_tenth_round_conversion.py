@@ -253,6 +253,9 @@ async def main() -> int:
                 "customer_mode": "new",
                 "customer_type": "企业",
                 "customer_name": f"{PREFIX}并发公司{round_no}",
+                # 三轮名字只差一个数字，会被同名/相似客户检查拦成 409；
+                # 这里就是要验并发，显式确认“不是同一家”。
+                "duplicate_confirmed": True,
             }
             t1, s1 = call_later("POST", f"/leads/{lead['id']}/convert", token=admin,
                                 body=conversion)

@@ -36,7 +36,7 @@ from datetime import datetime
 from urllib.parse import urlparse
 
 from sqlalchemy import select, text
-from _test_support import require_isolated_db
+from _test_support import require_isolated_db, ensure_customer_follower
 
 require_isolated_db()
 
@@ -159,6 +159,7 @@ async def main() -> int:
         ).scalars().first()
     assert customer is not None, "隔离库要先跑 scripts/seed.py"
     cid = customer.id
+    await ensure_customer_follower(cid)
     key = str(cid)
 
     status, res = call("GET", "/pricing/sku-options", token=admin)

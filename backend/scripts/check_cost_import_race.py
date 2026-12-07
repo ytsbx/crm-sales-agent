@@ -93,7 +93,7 @@ async def main():
         async def invoke(session, entries, *, preview=False, token=None):
             out = StringIO()
             writer = csv.writer(out)
-            writer.writerow(['SKU编码', '生效起始日(YYYY-MM-DD)', '采购成本', '币种(默认CNY)'])
+            writer.writerow(['SKU编码', '生效起始日(YYYY-MM-DD)', '出厂价', '币种(默认CNY)'])
             writer.writerows([[code, '2026-10-01', value, 'CNY'] for code, value in entries])
             try:
                 result = await io_router.import_costs(REQUEST, UploadFile(BytesIO(out.getvalue().encode('utf-8-sig')), filename='isolated.csv'),
@@ -138,7 +138,7 @@ async def main():
         results = await parallel([(code, 10)], [(code, 20)])
         assert results[0][1]['created_count'] == 1 and results[1][1]['updated_count'] == 1
         rows = await costs(sid)
-        assert len(rows) == 1 and rows[0].purchase_cost == Decimal(20)
+        assert len(rows) == 1 and rows[0].factory_cost == Decimal(20)
         print('PASS 不同内容后到重读并按原同日更新规则处理')
 
         a, b = await fixture(), await fixture()
@@ -165,7 +165,7 @@ async def main():
             task = asyncio.create_task(invoke(importer, [(code, 10)]))
             try:
                 await assert_waiting(import_pid, manual_pid, task)
-                result = await router.create_cost(sid, CostCreate(purchase_cost=10, currency='CNY', effective_from=date(2026, 10, 1)), REQUEST, actor, manual)
+                result = await router.create_cost(sid, CostCreate(factory_cost=10, currency='CNY', effective_from=date(2026, 10, 1)), REQUEST, actor, manual)
                 assert result['code'] == 0
                 outcome = await asyncio.wait_for(task, 5)
                 assert outcome[0] == 0 and outcome[1]['skipped_count'] == 1

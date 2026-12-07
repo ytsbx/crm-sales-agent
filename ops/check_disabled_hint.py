@@ -118,6 +118,18 @@ EXEMPT: dict[str, str] = {
     # Agent 页：流式回复中的瞬时禁用（且同状态切换会话时已有提示）
     "modules/agent/AgentPage.tsx": "流式回复中的瞬时禁用，切会话时已有提示",
     "modules/common/CopilotDrawer.tsx": "流式回复中的瞬时禁用",
+    # 合同生成器：未选客户/报价、或明细已锁定（已生成/已发送）时禁用，
+    # 选择框和锁定提示就在按钮上方/同一表单里。
+    "modules/contract/ContractBuilderPage.tsx": "未选客户/报价或明细已锁定，原因就在紧邻的选择框与锁定提示里",
+    # 包装成本：查询未完成/刷新中、保存中的瞬时禁用，加载态就在面板里
+    "modules/pricing/SkuPackingCostPanel.tsx": "查询未完成/保存中的瞬时禁用，面板内已有加载态",
+    "modules/product/SkuPackingCostField.tsx": "disabled 由父级按查看/编辑权限传入，原因由调用方展示",
+    # 套装图片删除：仅删除请求飞行中禁用，按钮就在图片旁
+    "modules/product/ProductBundlesPanel.tsx": "仅删除图片请求飞行中的瞬时禁用",
+    # 满意度问卷：提交中整表禁用，提交按钮自带 loading
+    "modules/satisfaction/CustomerSurveyPage.tsx": "仅提交中的瞬时禁用，提交按钮自带 loading",
+    # 个人资料：未登录时不能刷新权限；页面本身会跳登录
+    "modules/settings/PersonalProfilePanel.tsx": "未登录时禁用刷新权限，页面本身会引导登录",
     # 弹窗里需要确认的通用件：okButtonProps 的 disabled 由调用方给
     "shared/components/ConfirmRequiredModal.tsx": "通用确认弹窗，disabled 由调用方决定",
     # 核定共用件（认领弹窗，2026-10-16 加）：禁用只有两种来源，且**都在旁边** ——

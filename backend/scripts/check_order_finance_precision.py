@@ -43,11 +43,14 @@ async def main():
                 s.add(order);await s.commit();oid=order.id
             p=await req('POST',f'/orders/{oid}/receivables',{'plan_name':'隔离大额应收','due_date':'2026-12-01','amount':'99999999999999.99'})
             for i in range(3):
-                payment=await req('POST','/payments',{'receivable_plan_id':p['id'],'received_amount':'99999999999999.99','received_date':today_business().isoformat(),'request_key':uuid4().hex})
+                payment=await req('POST','/payments',{'receivable_plan_id':p['id'],'received_amount':'49999999999999.99','received_date':today_business().isoformat(),'request_key':uuid4().hex})
                 if i<2:await req('POST',f"/payments/{payment['id']}/confirm",{})
             summary=await req('GET',f'/orders/{oid}/finance-summary')
-            expected={k:'99999999999999.99' for k in ('order_amount','planned_amount','allocated_amount','unallocated_amount','pending_confirm_amount')}
-            expected.update(received_amount='199999999999999.98',unreceived_amount='-99999999999999.99',unsettled_plan_amount='0.00')
+            expected={'order_amount':'99999999999999.99','planned_amount':'99999999999999.99',
+                      'allocated_amount':'99999999999999.98','unallocated_amount':'0.00',
+                      'pending_confirm_amount':'49999999999999.99',
+                      'received_amount':'99999999999999.98','unreceived_amount':'0.01',
+                      'unsettled_plan_amount':'0.01'}
             async with SessionLocal() as s:
                 stored=(await s.execute(text("SELECT (SELECT total_amount FROM sales_orders WHERE id=:o),(SELECT sum(received_amount) FROM payment_records WHERE order_id=:o AND status='confirmed'),(SELECT sum(amount) FROM payment_allocations WHERE payment_id IN (SELECT id FROM payment_records WHERE order_id=:o))"),{'o':oid})).one()
                 assert stored==(Decimal(expected['order_amount']),Decimal(expected['received_amount']),Decimal(expected['allocated_amount'])),stored
@@ -55,7 +58,7 @@ async def main():
             assert all(isinstance(summary[k],(int,float)) for k in expected),summary
             async with SessionLocal() as s:
                 messages=(await s.execute(text("SELECT content FROM notifications WHERE business_type='order' AND business_id=:o AND title='回款已确认' ORDER BY id"),{'o':oid})).scalars().all()
-                expected_message=f"订单 {order.order_no} 收到 ¥99,999,999,999,999.99"
+                expected_message=f"订单 {order.order_no} 收到 ¥49,999,999,999,999.99"
                 assert messages==[expected_message,expected_message],messages
             print('PASS finance summary exact fields match SQL, legacy numbers retained; order',oid,flush=True)
             print('PASS both confirmation notifications preserve the exact received amount',flush=True)

@@ -240,10 +240,11 @@ def main() -> None:
 
     print("== 7.6 失败清单不再截断（60 行全错）==")
     # 产品导入按名称查重、不会失败；价格规则导入能用"找不到 SKU"稳定造出 60 行失败
-    rule_rows = ["SKU编码,客户等级(留空=通用),数量下限,数量上限(留空=不限),标准价,指导价,"
-                 "最低保护价,目标利润率(如0.30),生效起始日(YYYY-MM-DD),生效截止日(YYYY-MM-DD),"
+    rule_rows = ["SKU编码,客户等级(留空=通用),数量下限,数量上限(留空=不限),最低保护价,"
+                 "目标利润率(如0.30),生效起始日(YYYY-MM-DD),生效截止日(YYYY-MM-DD),"
                  "历史标记(填1=历史资料),备注"]
-    rule_rows += [f"{PREFIX}-缺失-{STAMP}-{i},,,,,100,,,,,," for i in range(60)]
+    # 10 列：SKU、等级、下限、上限、最低保护价、利润率、起、止、历史标记、备注
+    rule_rows += [f"{PREFIX}-缺失-{STAMP}-{i},,,,100,,,,," for i in range(60)]
     _, many_res = call(
         "POST",
         "/price-rules/import",
@@ -257,36 +258,36 @@ def main() -> None:
 
     print("== 7.2 数值与区间校验（价格规则）==")
     bad_rows = [
-        f"{good_sku},A,100,50,95,-85,70,0.30,2026-12-31,2026-10-01,,负数+倒置区间+倒置有效期",
-        f"{good_sku},A,1,,,NaN,,,,,NaN 指导价",
-        f"{fixtures['disabled_sku']},,,,,100,,,,,,停用 SKU",
+        f"{good_sku},A,100,50,-85,0.30,2026-12-31,2026-10-01,,负数+倒置区间+倒置有效期",
+        f"{good_sku},A,1,,NaN,,,,,NaN 最低保护价",
+        f"{fixtures['disabled_sku']},,,,100,,,,,停用 SKU",
     ]
     csv_bad = "\n".join([rule_rows[0]] + bad_rows) + "\n"
     _, bad_res = call("POST", "/price-rules/import", token, files=csv_upload(csv_bad))
     check("三行全失败", bad_res["data"]["failed_count"], 3)
     check("一行都没落库", bad_res["data"]["created_count"], 0)
     reasons = " ".join(item["reason"] for item in bad_res["data"]["failed"])
-    check_true("负指导价被拒", "不能为负数" in reasons)
+    check_true("负最低保护价被拒", "不能为负数" in reasons)
     check_true("倒置区间被拒", "不能大于数量上限" in reasons)
     check_true("倒置有效期被拒", "不能晚于生效截止日" in reasons)
-    check_true("NaN 被拒", "不是有限数字" in reasons or "不是有效数字" in reasons)
+    check_true("NaN 最低保护价被拒", "不是有限数字" in reasons or "不是有效数字" in reasons)
     check_true("停用 SKU 被拒", "停用" in reasons)
 
     print("== 7.4 成本口径 ==")
     cost_rows = [
-        f"{good_sku},,,,,CNY,2026-10-01,,四项全空",
-        f"{good_sku},10,,,,USD,2026-10-01,,外币成本",
-        f"{good_sku},12.5,,,,CNY,2026-10-01,,只填采购",
+        f"{good_sku},,,CNY,2026-10-01,,两项全空",
+        f"{good_sku},10,20,USD,2026-10-01,,外币成本",
+        f"{good_sku},12.5,,CNY,2026-10-01,,只填出厂价",
     ]
     csv_cost = (
-        "SKU编码,采购成本,生产成本,包装成本,加工成本,币种(默认CNY),"
+        "SKU编码,出厂价,建议零售价,币种(默认CNY),"
         "生效起始日(YYYY-MM-DD),生效截止日(YYYY-MM-DD),备注\n" + "\n".join(cost_rows) + "\n"
     )
     _, cost_res = call("POST", "/costs/import", token, files=csv_upload(csv_cost))
     check("空白与外币两行失败", cost_res["data"]["failed_count"], 2)
     check("只填部分那一行成功", cost_res["data"]["created_count"], 1)
     cost_reasons = " ".join(item["reason"] for item in cost_res["data"]["failed"])
-    check_true("四项全空被拒（不造全零成本）", "全为空" in cost_reasons)
+    check_true("出厂价和建议零售价都空被拒（不造全零成本）", "都为空" in cost_reasons)
     check_true("外币被拒", "只支持人民币" in cost_reasons)
 
     async def _cost_null_components() -> list:
@@ -294,7 +295,7 @@ def main() -> None:
             rows = (
                 await session.execute(
                     text(
-                        "select purchase_cost, production_cost from product_costs c "
+                        "select factory_cost, sale_price, cost_complete from product_costs c "
                         "join skus s on s.id = c.sku_id where s.sku_code = :code"
                     ),
                     {"code": good_sku},
@@ -306,9 +307,9 @@ def main() -> None:
     check("成本行只有一条（空白那行没造出来）", len(stored), 1)
     if stored:
         check_true(
-            "未填的列存 NULL（未提供 ≠ 明确为 0）",
-            stored[0][0] is not None and stored[0][1] is None,
-            f"purchase={stored[0][0]} production={stored[0][1]}",
+            "只填出厂价时建议零售价保持 NULL（未提供 ≠ 明确为 0）",
+            float(stored[0][0] or 0) == 12.5 and stored[0][1] is None and stored[0][2] is True,
+            f"factory={stored[0][0]} sale={stored[0][1]} complete={stored[0][2]}",
         )
 
     print("== 7.5 历史客户导入 ==")

@@ -334,3 +334,39 @@ async def force_sample_ship_approval(session, sample_id: int) -> None:
             "now": now,
         },
     )
+
+
+async def ensure_customer_follower(customer_id: int, username: str = "admin") -> None:
+    """测试夹具：确保客户至少有一名跟进人（下单/交接的前置条件）。
+
+    仅用于测试准备，不改变业务判据：正式代码仍要求客户有跟进人才能下单。
+    """
+    from sqlalchemy import select
+
+    from app.core.database import SessionLocal
+    from app.modules.customer.model import CustomerFollower
+    from app.modules.user.model import User
+
+    async with SessionLocal() as session:
+        user_id = (
+            await session.execute(select(User.id).where(User.username == username))
+        ).scalar_one()
+        exists = (
+            await session.execute(
+                select(CustomerFollower.id).where(
+                    CustomerFollower.customer_id == customer_id,
+                    CustomerFollower.user_id == user_id,
+                    CustomerFollower.deleted_at.is_(None),
+                )
+            )
+        ).scalar_one_or_none()
+        if exists is None:
+            session.add(
+                CustomerFollower(
+                    customer_id=customer_id,
+                    user_id=user_id,
+                    source="fixture",
+                    created_by=user_id,
+                )
+            )
+            await session.commit()

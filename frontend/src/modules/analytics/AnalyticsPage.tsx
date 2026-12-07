@@ -797,7 +797,7 @@ export default function AnalyticsPage() {
           </button>
         ))}
       </nav>
-      {view === 'satisfaction' && canViewSatisfaction && user && <SurveyResultsPanel userId={user.id} personal={!user.roles.includes('admin')} />}
+      {view === 'satisfaction' && canViewSatisfaction && user && <SurveyResultsPanel userId={user?.id ?? ''} personal={!(user?.roles ?? []).includes('admin')} />}
       {view !== 'satisfaction' && currencyWarnings.map((note) => (
         <div key={note} style={{ marginBottom: 14 }}>
           <Banner type="warning" closeIcon={null} description={note} title="汇总里含外币金额" />

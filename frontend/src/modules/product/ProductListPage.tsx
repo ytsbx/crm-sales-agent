@@ -222,7 +222,7 @@ export default function ProductListPage() {
             <span className="product-cell-name" title={record.display_name || text}>{record.display_name || text}</span>
             {record.sku_summary && <span className="product-cell-summary" title={record.sku_summary}>{record.sku_summary}</span>}
             <span className="product-cell-meta">
-              <span>{record.jst_style_code ? `款号 ${record.jst_style_code}` : `产品 #${record.id}`}</span>
+              <span>{record.jst_style_code ? `款号 ${record.jst_style_code}` : `产品 编号${record.id}`}</span>
               {record.product_category_code && (
                 <span className="product-category-chip">
                   {categoryLabel(productCategoryQuery.data, record.product_category_code)}

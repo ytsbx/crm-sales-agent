@@ -23,7 +23,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from _test_support import require_api_base, require_isolated_db
+from _test_support import require_api_base, require_isolated_db, ensure_customer_follower
 
 require_isolated_db()
 
@@ -104,6 +104,7 @@ async def cleanup(order_id: int | None):
 async def main() -> int:
     admin = login('admin', 'admin123')
     order_id = None
+    await ensure_customer_follower(1)
     try:
         _, res = call('GET', '/pricing/sku-options', token=admin)
         sku_id = res['data'][0]['id']

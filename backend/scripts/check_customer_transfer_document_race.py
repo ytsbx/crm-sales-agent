@@ -25,7 +25,7 @@ from app.modules.order.model import SalesOrder, OrderMilestone, OrderStatusHisto
 from app.modules.order import router as order_router
 from app.modules.payment import router as payment_router, service as payment_service
 from app.modules.payment.model import PaymentRecord, PaymentAllocation, ReceivablePlan
-from app.modules.payment.schema import PaymentAction
+from app.modules.payment.schema import PaymentConfirm
 from app.core.timebase import today_business
 from app.modules.contract.model import ContractDocument
 from app.modules.contract import router
@@ -118,7 +118,7 @@ async def transfer_case(kind, first, own_scope=False):
         async def doing():
             try:
                 if kind=='sign':return await operation(bgate if first=='business' else business,'sign',did,files,user)
-                await payment_router.confirm_payment(pid,PaymentAction(),req,user,bgate if first=='business' else business);return 200
+                await payment_router.confirm_payment(pid,PaymentConfirm(),req,user,bgate if first=='business' else business);return 200
             except AppError as e:await business.rollback();return e.http_status
             except DBAPIError as e:await business.rollback();return getattr(e.orig,'sqlstate',type(e).__name__)
         if first=='business':
@@ -166,7 +166,7 @@ async def cancel_case():
         async def cancel():
             await order_router.cancel_order(oid,req,await actor(cancelling),gate);return 200
         async def confirm():
-            try:await payment_router.confirm_payment(pid,PaymentAction(),req,await actor(confirming),confirming);return 200
+            try:await payment_router.confirm_payment(pid,PaymentConfirm(),req,await actor(confirming),confirming);return 200
             except AppError as e:await confirming.rollback();return e.http_status
         one=asyncio.create_task(cancel());await asyncio.wait_for(gate.entered.wait(),5)
         two=asyncio.create_task(confirm());await waiting(pp,pc,two);gate.resume.set()

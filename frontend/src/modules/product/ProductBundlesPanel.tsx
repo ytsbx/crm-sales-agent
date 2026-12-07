@@ -56,7 +56,7 @@ export default function ProductBundlesPanel({ productId, onEdit, onImages, onMas
     </div>
     {query.isError ? <Button onClick={() => void query.refetch()}>读取失败，点击重试</Button>
       : query.isLoading ? <div className="bundle-empty" role="status"><Spin />正在读取套装…</div>
-      : !query.data?.items.length ? <div className="bundle-empty">还没有已同步的相关套装</div>
+      : !query.data?.items?.length ? <div className="bundle-empty">还没有已同步的相关套装</div>
       : <>
         <div className="bundle-list">
           {query.data.items.map((row) => {

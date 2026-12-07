@@ -118,6 +118,16 @@ async def cleanup() -> None:
             f"(select id from skus where sku_code like '{MARK}%')",
             f"delete from sku_master_versions where sku_id in "
             f"(select id from skus where sku_code like '{MARK}%')",
+            # 同前缀的其它主数据套件可能留了商机/报价引用；先解除引用再删 SKU，
+            # 否则 FK 会把清理卡住，残渣留给 fixture_residue。
+            f"delete from opportunity_items where sku_id in "
+            f"(select id from skus where sku_code like '{MARK}%')",
+            f"delete from quote_items where sku_id in "
+            f"(select id from skus where sku_code like '{MARK}%')",
+            f"delete from product_costs where sku_id in "
+            f"(select id from skus where sku_code like '{MARK}%')",
+            f"delete from price_rules where sku_id in "
+            f"(select id from skus where sku_code like '{MARK}%')",
             f"delete from skus where sku_code like '{MARK}%'",
             f"delete from products where name like '{MARK}%'",
         ):

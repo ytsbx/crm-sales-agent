@@ -237,9 +237,13 @@ async def main() -> int:
         ])
         await s.flush()
         from app.modules.customer.followers import add_followers
+        from app.modules.lead.followers import add_lead_followers
 
         for customer, user_id in ((priv_cust, boss.id), (dept_cust, rusher.id), (cross_cust, outsider.id)):
             await add_followers(s, customer.id, [user_id], source="fixture")
+        # 新模型用 lead_followers 判可见性；只写 owner_id 的线索会被当成
+        # “没有跟进人的公海线索”，反而对所有 lead:assign 用户可见。
+        await add_lead_followers(s, priv_lead.id, [boss.id], source="fixture")
         # 已转客户的线索指向一张真实客户（真实数据的形态），否则用例跑的是
         # "一个不可能存在的组合"，拦下来也说明不了什么
         conv_lead.converted_customer_id = priv_cust.id
@@ -294,6 +298,19 @@ async def main() -> int:
             return (
                 await s.execute(select(Lead.owner_id).where(Lead.id == lead_id))
             ).scalar_one()
+
+    async def lead_follower_ids(lead_id: int) -> list[int]:
+        from app.modules.lead.model import LeadFollower
+        async with SessionLocal() as s:
+            rows = (
+                await s.execute(
+                    select(LeadFollower.user_id).where(
+                        LeadFollower.lead_id == lead_id,
+                        LeadFollower.deleted_at.is_(None),
+                    ).order_by(LeadFollower.id)
+                )
+            ).scalars().all()
+        return [int(x) for x in rows]
 
     async def assign_count(lead_id: int) -> int:
         async with SessionLocal() as s:
@@ -364,8 +381,8 @@ async def main() -> int:
               (skipped.get(ids["priv_lead"]) or {}).get("code"), 40302)
         check("被拒的线索负责人没变", await lead_owner(ids["priv_lead"]), user_ids["boss"])
         check("被拒的线索没有留下分配历史", await assign_count(ids["priv_lead"]), 0)
-        check("合法的那条确实分给了本人", await lead_owner(ids["batch_ok_lead"]),
-              user_ids["rusher"])
+        check("合法的那条确实加上了本人",
+              user_ids["rusher"] in await lead_follower_ids(ids["batch_ok_lead"]), True)
 
         print("=== 3. 6.1 部门范围：跨部门被拒、本部门合法分配仍可用 ===")
         status, _ = call(
@@ -425,7 +442,8 @@ async def main() -> int:
         # 否则上面两条"被拒"就可能只是权限问题，证明不了状态条件在起作用。
         status, res = call("POST", f'/leads/{ids["race_lead"]}/claim', rusher_token)
         check("（对照）没有负责人且状态正常的线索领取成功", status, 200)
-        check("负责人变成领取人", await lead_owner(ids["race_lead"]), user_ids["rusher"])
+        check("领取人进入跟进人名单",
+              user_ids["rusher"] in await lead_follower_ids(ids["race_lead"]), True)
         before_retry = await assign_count(ids["race_lead"])
         status, _ = call("POST", f'/leads/{ids["race_lead"]}/claim', rusher_token)
         check("线索领取重试仍成功（幂等）", status, 200)
@@ -465,9 +483,14 @@ async def main() -> int:
             asyncio.to_thread(race2, mgr2_token),
         )
         codes = sorted(r[0] for r in results)
-        check_true("并发领取线索：恰好一个成功",
-                   codes.count(200) == 1, f"两个请求分别返回 {codes}")
-        check("线索也只写了一条分配历史", await assign_count(ids["race_lead2"]), 1)
+        # 线索是共同跟进：两个人都能加入，不存在“抢走”。
+        check_true("并发领取线索：两个人都能加入",
+                   codes.count(200) == 2, f"两个请求分别返回 {codes}")
+        # 领取只加跟进人，不写“从谁转给谁”的分配历史；分配动作才写。
+        check("领取不产生分配历史", await assign_count(ids["race_lead2"]), 0)
+        check("两人的跟进关系都写进去了",
+              sorted(await lead_follower_ids(ids["race_lead2"]))[:2],
+              sorted([user_ids["mgr1"], user_ids["mgr2"]]))
 
         print("=== 7. 收尾核对：越权尝试没有留下任何痕迹 ===")
         check("私有客户仍然一条归属历史都没有（全程未被改动）",

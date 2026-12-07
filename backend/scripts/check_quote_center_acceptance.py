@@ -469,6 +469,7 @@ def main():
         # 四项填全（第七批 P1-1）：本套件验的是报价中心验收流程，
         # 不该被"成本不完整"这条闸拦住（原来只填采购与包装 → 报价需要审批 →
         # "整单优惠…无优惠放行"这类断言变红）。
+        'sale_price': 100,
         'purchase_cost': 40, 'production_cost': 0, 'package_cost': 5,
         'processing_cost': 0, 'effective_from': '2026-01-01',
         'remark': '验收临时成本',
@@ -625,12 +626,14 @@ def main():
         add_rule('A', 85)
         add_rule('B', 90)
         ok = True
-        for level, expect in (('A', 85.0), ('B', 90.0)):
+        # 2026-12-07 起不再有客户等级指导价：A/B 级都取同一个建议零售价，
+        # 等级只影响最低保护价（审批），不影响对客报价。
+        for level in ('A', 'B'):
             _, res = call('GET', f'/pricing/lookup?customer_id={customers[level]}&sku_id={sku_id}&quantity=1', token=admin)
             # 查价已按 03-API §1.1 归一到统一信封，先拆 data 再断言
             res = res['data']
-            ok = ok and res['source_label'] == '客户等级价' and res['unit_price'] == expect
-        record('A01', 'A/B 级客户各自带价且显示来源', ok, '85/90 等级价命中')
+            ok = ok and res['source_label'] == '建议零售价' and res['unit_price'] == 100.0
+        record('A01', 'A/B 级客户统一取建议零售价', ok, '100/100 建议零售价命中')
 
         # ---------------- A02 专属价优先、过期不命中 ----------------
         print('== A02 专属价优先与有效期 ==')
@@ -665,8 +668,9 @@ def main():
         customers['C'] = c_no_rule
         _, res = call('GET', f'/pricing/lookup?customer_id={c_no_rule}&sku_id={sku_id}&quantity=1', token=admin)
         res = res['data']
-        ok = res['source'] == 'general' and bool(res['fallback_note'])
-        record('A03', '无等级价回退通用价并标注来源', ok, res['fallback_note'])
+        ok = res['source'] == 'general' and res['unit_price'] == 100.0
+        record('A03', '无等级价回退建议零售价', ok,
+               f"source={res['source']} price={res['unit_price']}")
 
         # ---------------- A04 区间边界与重叠 ----------------
         print('== A04 边界与重叠 ==')
@@ -704,7 +708,7 @@ def main():
         created_quotes.append((qid, zhangsan))
         _, res = call('GET', f'/quote-versions/{vid}', token=zhangsan)
         quoted = res['data']['items'][0]['quoted_price']
-        record('A05', '拟报价=适用价(85)而非目标价(52)', quoted == 85.0, f'quoted={quoted}')
+        record('A05', '拟报价=建议零售价(100)而非目标价(52)', quoted == 100.0, f'quoted={quoted}')
 
         # ---------------- A06 无成本不出假毛利 ----------------
         print('== A06 无成本 SKU ==')
@@ -743,17 +747,17 @@ def main():
 
         # ---------------- A08 导入预览与错误清单 ----------------
         print('== A08 导入预览 ==')
-        headers = ["SKU编码", "客户等级(留空=通用)", "数量下限", "数量上限(留空=不限)", "标准价", "指导价",
-                   "最低保护价", "目标利润率(如0.30)", "生效起始日(YYYY-MM-DD)", "生效截止日(YYYY-MM-DD)",
+        headers = ["SKU编码", "客户等级(留空=通用)", "数量下限", "数量上限(留空=不限)", "最低保护价",
+                   "目标利润率(如0.30)", "生效起始日(YYYY-MM-DD)", "生效截止日(YYYY-MM-DD)",
                    "历史标记(填1=历史资料)", "备注"]
         rows = [
-            [sku_code, 'C', '1', '', '', '45', '', '', '', '', '', '验收导入'],
-            ['NO-SUCH-SKU', 'C', '1', '', '', '45', '', '', '', '', '', ''],
+            [sku_code, 'C', '1', '', '45', '0.30', '', '', '', '验收导入'],
+            ['NO-SUCH-SKU', 'C', '1', '', '45', '0.30', '', '', '', ''],
         ]
         res = upload_csv(admin, '/price-rules/import', headers, rows, preview=True)
         preview_ok = res['message'].startswith('预览完成') and res['data']['failed_count'] == 1
         _, after = call('GET', '/price-rules?page_size=100', token=admin)
-        nothing_written = not any(r.get('guide_price') == 45.0 and r['sku_code'] == sku_code
+        nothing_written = not any(r.get('minimum_price') == 45.0 and r['sku_code'] == sku_code
                                   for r in after['data']['items'])
         record('A08', '导入预览不落库 + 错误行反馈', preview_ok and nothing_written,
                '预览' + res['message'])
@@ -762,27 +766,21 @@ def main():
         print('== A09 价格变化快照 ==')
         _, res = call('GET', f'/quote-versions/{vid}', token=zhangsan)
         v1_price = res['data']['items'][0]['quoted_price']
-        # 改价的**正确路径**（2026-10-09 口径）：停用旧的 + 新增一条同区间的新价。
-        # 价格规则的 PATCH 明确不支持原地改价（后端会 400 并点名字段）——
-        # 改价钱等于换了一套定价，停用+新增才留下"哪条从哪天起生效"的时序。
-        # 换价后旧报价快照必须不变、草稿必须检出漂移：本用例验的正是这两件事。
-        for rid in [r for r in rule_ids]:
-            _, r = call('GET', f'/price-rules/{rid}', token=admin)
-            if r['data'].get('customer_level') == 'A' and r['data'].get('guide_price') == 85.0:
-                call('DELETE', f'/price-rules/{rid}', token=admin)
-                _, new_rule = call('POST', '/price-rules', token=admin, body={
-                    'sku_id': sku_id, 'customer_level': 'A', 'min_qty': 1, 'guide_price': 95,
-                })
-                if new_rule.get('code') == 0:
-                    rule_ids.append(new_rule['data']['id'])
+        # 2026-12-07 起对客价只有聚水潭建议零售价（sale_price）。
+        # 换价的正确路径是新增一条价格版本：旧报价快照必须不变，草稿要检出漂移。
+        from datetime import date as _date
+        call('POST', f'/skus/{sku_id}/costs', token=admin, body={
+            'factory_cost': 45, 'sale_price': 95,
+            'effective_from': _date.today().isoformat(),
+            'remark': f'{PREFIX}-A09 新建议零售价',
+        })
         _, res = call('GET', f'/quote-versions/{vid}', token=zhangsan)
         unchanged = res['data']['items'][0]['quoted_price'] == v1_price
         _, res = call('GET', f'/quote-versions/{vid}/price-drift', token=zhangsan)
         drift = res['data']['any_drift']
         record('A09', '旧版本快照不变；草稿检出漂移可刷新', unchanged and drift, f'v1={v1_price} drift={drift}')
 
-        # 反向：**原地改价必须被拒**（口径 2026-10-09）。
-        # 这条断言是配套的"另一面"：走停用+新增可以，绕过它直接改价不行。
+        # 价格规则不再承载对客价，只剩最低保护价；合法编辑（备注）必须放行。
         _, live = call('GET', '/price-rules?page_size=100', token=admin)
         patch_target = next(
             (r for r in live['data']['items']
@@ -790,16 +788,12 @@ def main():
             None,
         )
         if patch_target:
-            status, res = call('PATCH', f"/price-rules/{patch_target['id']}", token=admin,
-                               body={'guide_price': 77})
-            blocked = status == 400 and '不支持原地修改价格' in (res.get('message') or '')
-            # 只改区间则必须放行（闸门不能把合法编辑一起挡住）
             status2, _ = call('PATCH', f"/price-rules/{patch_target['id']}", token=admin,
                               body={'remark': 'A09 备注可改'})
-            record('A09b', '原地改价被拒（400 且点名）；只改备注放行',
-                   blocked and status2 == 200, f'blocked={blocked} remark_status={status2}')
+            record('A09b', '价格规则只改备注放行（旧指导价字段已下线）',
+                   status2 == 200, f'remark_status={status2}')
         else:
-            record('A09b', '原地改价被拒（400 且点名）；只改备注放行', False, '没找到 A 级规则')
+            record('A09b', '价格规则只改备注放行（旧指导价字段已下线）', False, '没找到 A 级规则')
 
         # ---------------- A10 整单优惠触发审批 ----------------
         print('== A10 整单审批 ==')
@@ -817,7 +811,7 @@ def main():
         qid10, vid10 = res['data']['quote_id'], res['data']['version_id']
         created_quotes.append((qid10, zhangsan))
         call('POST', f'/quote-versions/{vid10}/items/batch', token=zhangsan,
-             body=[{'sku_id': sku_id, 'quantity': 10, 'quoted_price': 85}])
+             body=[{'sku_id': sku_id, 'quantity': 10, 'quoted_price': 95}])
         # 折扣按接口契约传**正数**（`amount: ge=0`），后端负责归一成负数入库
         # （`recalc_version` 直接代数相加，库里恒为负数）。字段名是 `description`——
         # 原来写的 `charge_name` 不在 schema 里，会被静默忽略（说明一直是空的）。
@@ -836,7 +830,7 @@ def main():
         _, res2 = call('POST', '/quotes', token=zhangsan, body={'opportunity_id': opp_a10b})
         created_quotes.append((res2['data']['quote_id'], zhangsan))
         call('POST', f"/quote-versions/{res2['data']['version_id']}/items/batch", token=zhangsan,
-             body=[{'sku_id': sku_id, 'quantity': 10, 'quoted_price': 85}])
+             body=[{'sku_id': sku_id, 'quantity': 10, 'quoted_price': 95}])
         confirm_freight_before_submit(call, zhangsan, res2['data']['version_id'])
         _, res3 = call('POST', f"/quote-versions/{res2['data']['version_id']}/submit-approval", token=zhangsan, body={})
         no_discount_pass = not bool((res3.get('data') or {}).get('approval_required'))
@@ -938,16 +932,16 @@ def main():
 
         # ---------------- A14 历史资料不参与匹配 ----------------
         print('== A14 历史资料 ==')
-        headers = ["SKU编码", "客户等级(留空=通用)", "数量下限", "数量上限(留空=不限)", "标准价", "指导价",
-                   "最低保护价", "目标利润率(如0.30)", "生效起始日(YYYY-MM-DD)", "生效截止日(YYYY-MM-DD)",
+        headers = ["SKU编码", "客户等级(留空=通用)", "数量下限", "数量上限(留空=不限)", "最低保护价",
+                   "目标利润率(如0.30)", "生效起始日(YYYY-MM-DD)", "生效截止日(YYYY-MM-DD)",
                    "历史标记(填1=历史资料)", "备注"]
-        # 与当前 A 级 95 规则完全同区间，但标记为历史 → 不冲突且不参与匹配
+        # 历史资料只留档，不参与当前匹配
         res = upload_csv(admin, '/price-rules/import', headers,
-                         [[sku_code, 'A', '1', '', '', '70', '', '', '2025-01-01', '2025-06-30', '1', '验收历史行']])
+                         [[sku_code, 'A', '1', '', '70', '0.30', '2025-01-01', '2025-06-30', '1', '验收历史行']])
         imported_ok = res['data']['created_count'] == 1
         _, res = call('GET', f'/pricing/lookup?customer_id={customers["A"]}&sku_id={sku_id}&quantity=1', token=admin)
         res = res['data']
-        not_matched = res['unit_price'] == 95.0 and res['source'] == 'level'
+        not_matched = res['unit_price'] == 95.0 and res['source'] == 'general'
         record('A14', '历史价可留档、不冲突、不参与匹配', imported_ok and not_matched,
                f"status=historical imported={imported_ok}")
 

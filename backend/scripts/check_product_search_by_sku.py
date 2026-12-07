@@ -103,18 +103,17 @@ async def seed() -> dict:
             )
         )
         await s.execute(text(f"delete from products where name like '{MARK}%'"))
-        for tag, name, line, brand in (
-            ("A", f"{MARK}-周转箱", "塑料制品", "宏远"),
-            ("B", f"{MARK}-托盘", "仓储", "恒达"),
+        for tag, name in (
+            ("A", f"{MARK}-周转箱"),
+            ("B", f"{MARK}-托盘"),
         ):
             pid = (
                 await s.execute(
                     text(
-                        "insert into products (name, product_line, category, brand, status, "
-                        "created_at, updated_at) values (:n, :l, '包装', :b, 'active', now(), now()) "
-                        "returning id"
+                        "insert into products (name, status, created_at, updated_at) "
+                        "values (:n, 'active', now(), now()) returning id"
                     ),
-                    {"n": name, "l": line, "b": brand},
+                    {"n": name},
                 )
             ).scalar_one()
             ids[tag] = int(pid)
@@ -200,10 +199,10 @@ async def main() -> int:
         check_true("命中 A 产品", bool(items) and items[0][1] == f"{MARK}-周转箱", items)
 
         print("\n=== ⑥ 原有三个维度没退化 ===")
+        # 产品的自由文本分类/品牌已随 20261205 迁移删除，产品维度只剩名称；
+        # 分类/风格改为字典编码，不再参与这里的模糊搜索断言。
         for kw, want in (
             (f"{MARK}-托盘", f"{MARK}-托盘"),
-            ("塑料制品", f"{MARK}-周转箱"),
-            ("恒达", f"{MARK}-托盘"),
         ):
             total, items = search(admin, kw)
             check_true(f"按「{kw}」搜到", total >= 1 and any(i[1] == want for i in items), items)

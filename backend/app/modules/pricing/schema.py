@@ -23,6 +23,36 @@ class CostCreate(BaseModel):
 
     model_config = ConfigDict(extra="ignore")
 
+    @model_validator(mode="before")
+    @classmethod
+    def _accept_legacy_cost_fields(cls, values):
+        """兼容旧客户端的四项成本入参（2026-12-07 字段收口过渡）。
+
+        前端已经只发出厂价，但历史脚本/第三方仍可能按
+        `purchase_cost + production_cost + package_cost + processing_cost`
+        提交。四项都没给时才不干预；只要给了任意一项，就在入口合成
+        `factory_cost`，避免旧调用方把成本悄悄写成 NULL。
+        同时把旧的 `standard_price` 映射到建议零售价 `sale_price`。
+        """
+        if not isinstance(values, dict):
+            return values
+        out = dict(values)
+        if out.get("factory_cost") is None:
+            parts = [
+                out.get("purchase_cost"),
+                out.get("production_cost"),
+                out.get("package_cost"),
+                out.get("processing_cost"),
+            ]
+            if any(part is not None for part in parts):
+                out["factory_cost"] = sum(
+                    (Decimal(str(part)) if part is not None else Decimal(0) for part in parts),
+                    Decimal(0),
+                )
+        if out.get("sale_price") is None and out.get("standard_price") is not None:
+            out["sale_price"] = out["standard_price"]
+        return out
+
     factory_cost: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=4)
     sale_price: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=4)
     effective_from: date
