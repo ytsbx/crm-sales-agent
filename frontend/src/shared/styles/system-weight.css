@@ -1364,6 +1364,20 @@ body .semi-sidesheet-inner .semi-datepicker .semi-input-wrapper.semi-input-wrapp
   box-shadow: none !important;
 }
 
+/* 下拉框选中值（如 OA 表单里的「合同 / 销售合同」）Semi 默认 400，
+   在满屏 500/600 的表单里会显得凹下去；统一抬到 500。
+   选中值可能再包一层无类名 span，所以连子节点一起抬。 */
+body .semi-modal .semi-select,
+body .semi-modal .semi-select *:not(.semi-icon),
+body .semi-modal .semi-cascader,
+body .semi-modal .semi-cascader *:not(.semi-icon),
+body .semi-sidesheet-inner .semi-select,
+body .semi-sidesheet-inner .semi-select *:not(.semi-icon),
+body .semi-sidesheet-inner .semi-cascader,
+body .semi-sidesheet-inner .semi-cascader *:not(.semi-icon) {
+  font-weight: 500 !important;
+}
+
 /* 弹窗打开时，操作 Toast 不能再停在 84px——那里正好是弹窗标题和关闭按钮。
    把它提到顶栏区域内，标题和关闭按钮保持完整可读。 */
 body:has(.semi-modal-content) .semi-toast-wrapper,
