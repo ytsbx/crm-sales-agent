@@ -6806,6 +6806,24 @@ table:not(.semi-table) td {
   position: absolute;
   left: 2px;
 }
+/* 缺资料后面直接给一个去补的入口：只告诉「缺单位」不告诉去哪儿，
+   业务员还得自己翻产品中心。链接落地到按 SKU 编码过滤后的产品列表。 */
+.qmw-fill-link {
+  margin-left: 8px;
+  color: var(--crm-primary);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  white-space: nowrap;
+}
+.qmw-fill-link:hover {
+  color: var(--crm-primary-hover);
+}
+.qmw-fill-hint {
+  margin-left: 8px;
+  color: var(--crm-text-secondary);
+  white-space: nowrap;
+}
 .qmw-side { flex: 0 0 auto; }
 .qmw-side .semi-button {
   background: #fff;

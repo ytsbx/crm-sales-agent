@@ -74,8 +74,11 @@ export default function ProductListPage() {
     canManageProduct ? [] : [PRODUCT_MANAGE_PERMISSION_REASON],
   )
 
-  const [keywordInput, setKeywordInput] = useState('')
-  const [keyword, setKeyword] = useState('')
+  // 从报价详情跳过来时 URL 会带 `?keyword=SKU编码`。
+  // 直接把首屏搜索词设为该编码，用户落地就能看到对应产品，不必再抄一遍编码。
+  const initialKeyword = (searchParams.get('keyword') ?? '').trim()
+  const [keywordInput, setKeywordInput] = useState(initialKeyword)
+  const [keyword, setKeyword] = useState(initialKeyword)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
   const [modalVisible, setModalVisible] = useState(false)

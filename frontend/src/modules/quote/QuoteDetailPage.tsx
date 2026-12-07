@@ -1842,9 +1842,29 @@ export default function QuoteDetailPage() {
         <div className="quote-master-warning">
           <div className="qmw-main">
             <div className="qmw-title">这几条明细缺少商品资料</div>
-            {detail.master_warnings!.map((warning, index) => (
-              <div className="qmw-item" key={index}>{warning}</div>
-            ))}
+            {detail.master_warnings!.map((warning, index) => {
+              // 后端 warning 的格式是「SKU编码：缺单位 / 缺名称、单位」。
+              // 编码正好能直接喂给产品中心的关键字搜索（产品列表支持按 SKU 编码搜）。
+              const skuCode = warning.split('：')[0]?.trim() ?? ''
+              const canSearchProduct = skuCode.length > 0 && !skuCode.startsWith('SKU编号')
+              const fillLabel = warning.includes('名称') ? '去产品中心补资料' : '去产品中心补单位'
+              return (
+                <div className="qmw-item" key={index}>
+                  {warning}
+                  {can('product:manage') ? (
+                    <Link
+                      className="qmw-fill-link"
+                      to={canSearchProduct ? `/products?keyword=${encodeURIComponent(skuCode)}` : '/products'}
+                      title="在产品中心补齐并保存后，回到本页点「刷新商品资料」"
+                    >
+                      {fillLabel}
+                    </Link>
+                  ) : (
+                    <span className="qmw-fill-hint">请联系产品管理员补齐</span>
+                  )}
+                </div>
+              )
+            })}
           </div>
           {/* 入口放到右侧垂直居中：原来按钮压在文案最后一行下面，整条看着又长又挤。
               现在"说明在左、动作在右"，一眼知道下一步点哪儿。 */}
