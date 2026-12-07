@@ -6,6 +6,7 @@
 - 191 项企微后端回归、前端 oxlint、Vite 构建通过；`tsc -b` 仍只被并行会话 `ProductDetailPage.tsx` 的既有 `expected_fields` / `SkuPayload` 类型错误挡住。
 - 已发布：基于生产基线 `705021f5` 建独立范围分支，只摘 `0633ce39`、`0b603d53`、`a57bfe16`；发布包 `c3b2f18d`，预检和正式应用均 verified，服务/数据库健康。发布前把 6 个 macOS `._*` 元数据从后端 app 移入备份 `/opt/crm-sales-agent/backup/appledouble-wecom-release-20261207`；发布备份 `/opt/crm-sales-agent/backup/unified-c3b2f18da879-d4pk4mif`。
 - 线上复核：成员 136、外部联系人 5,119、跟进关系 5,863；待处理 1,774，无卡点 95，暂缓 1,679；逐条原因分布 1,603 / 75 / 1，与预览一致。生成线索仍未执行。
+- 追加隔离端到端回归：预览后执行生成 1 条线索、共同跟进人落库、企微镜像标记 `leaded`；线索转企业客户后镜像回写 `bound`，再次预览不再出现。企微全量回归 193 项通过。
 
 ## 2026-12-05 CRM 分享标题与图标
 
