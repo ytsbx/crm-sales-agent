@@ -812,13 +812,14 @@ export default function DocumentsPage() {
                   </Button>
                   {canManage && (
                     <>
-                      {/* 页头只留「生成合同」一个有形的主按钮（2026-12-07）：
+                      {/* 页头只留「生成合同」一个描边主按钮（2026-12-07）：
+                          不用实心填充；「新建合同」保持无边框文字，避免两个同重按钮。
                           原来「新建合同」用 primary+outline，全局规则给它 1.5px 粗边，
                           跟主按钮并排看着像两个一样重的框，主次分不出来。 */}
                       <Button theme="borderless" onClick={() => openUploadModal()}>
                         新建合同
                       </Button>
-                      <Button theme="solid" onClick={() => navigate('/documents/generate')}>
+                      <Button theme="outline" type="primary" onClick={() => navigate('/documents/generate')}>
                         生成合同
                       </Button>
                     </>
@@ -1245,7 +1246,7 @@ export default function DocumentsPage() {
         maskClosable={false}
         footer={<div className="oa-form-actions">
           <Button className="oa-form-cancel" disabled={uploadMutation.isPending || newOaUploading || contractCreateUnconfirmed} onClick={() => setUploadVisible(false)}>取消</Button>
-          {!savedNewContract && <Button disabled={uploadMutation.isPending || newOaUploading} onClick={() => saveNewContract(false)}>保存草稿</Button>}
+          {!savedNewContract && <Button theme="borderless" disabled={uploadMutation.isPending || newOaUploading} onClick={() => saveNewContract(false)}>保存草稿</Button>}
           <Button theme="solid" type="primary" className="oa-form-primary" loading={uploadMutation.isPending}
             disabled={newOaUploading || !newTemplate?.fields.length}
             onClick={() => saveNewContract(true)}>提交审批</Button>

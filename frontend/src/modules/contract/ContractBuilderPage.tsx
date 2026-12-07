@@ -574,14 +574,14 @@ export default function ContractBuilderPage() {
         subtitle="先填完保存，核对无误再导出 Word；蓝色是系统带入，灰色是必须自己填。"
         extra={
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <Button onClick={() => navigate('/documents')}>返回合同管理</Button>
-            <Button loading={busy === 'save'} onClick={saveDraft}>
+            <Button theme="borderless" onClick={() => navigate('/documents')}>返回合同管理</Button>
+            <Button theme="borderless" loading={busy === 'save'} onClick={saveDraft}>
               {draftId ? '保存草稿' : '存为草稿'}
             </Button>
-            <Button loading={busy === 'preview'} onClick={runPreview}>
+            <Button theme="borderless" loading={busy === 'preview'} onClick={runPreview}>
               核对
             </Button>
-            <Button theme="solid" loading={busy === 'export'} onClick={exportWord}>
+            <Button theme="outline" type="primary" loading={busy === 'export'} onClick={exportWord}>
               导出 Word
             </Button>
           </div>
