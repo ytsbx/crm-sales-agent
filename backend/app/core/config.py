@@ -185,7 +185,9 @@ class Settings(BaseSettings):
     erp_provider: str = ""
     # Only catalog fields code/name/image are automated; manual and financial fields stay local.
     jst_product_sync_enabled: bool = False
-    jst_product_sync_minutes: int = Field(default=5, ge=1, le=1440)
+    # 聚水潭商品资料没有变更 webhook，只能增量轮询；1 分钟一轮在当前
+    # 100 余个商品的规模下约 3~5 次调用，远低于官方 100 次/分钟的限额。
+    jst_product_sync_minutes: int = Field(default=1, ge=1, le=1440)
     jst_product_initial_since: str = "2000-01-01 00:00:00"
     jst_product_bridge_root: str = "/opt/jst-erp-bridge"
     jst_product_reader_python: str = "/usr/bin/python3.10"
