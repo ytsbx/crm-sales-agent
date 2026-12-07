@@ -1,5 +1,5 @@
 import { formatBeijingTime } from '../../shared/beijing-time'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
@@ -89,6 +89,17 @@ export default function ProductListPage() {
     product_category_code: '',
     style_category_code: '',
   })
+  // 页签被复用时组件不会重新挂载，只靠 useState 初值会停在旧搜索词。
+  // 这里只跟随 URL 里的 keyword 变化；用户自己输入时 URL 没变，不会被误重置。
+  const urlKeyword = (searchParams.get('keyword') ?? '').trim()
+  const lastUrlKeyword = useRef(urlKeyword)
+  useEffect(() => {
+    if (lastUrlKeyword.current === urlKeyword) return
+    lastUrlKeyword.current = urlKeyword
+    setKeywordInput(urlKeyword)
+    setKeyword(urlKeyword)
+    setPage(1)
+  }, [urlKeyword])
 
   const tokenHeader = () => {
     const token = getPersistedAuthToken()
