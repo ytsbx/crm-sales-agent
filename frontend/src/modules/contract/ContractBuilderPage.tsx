@@ -105,7 +105,6 @@ const QUOTE_STATUS_LABEL: Record<string, string> = {
   voided: '已作废',
 }
 
-/** 六个高风险必填项。键名就是模板上的中文名，后端按同一套键找。 */
 /**
  * 乙方三项：签约主体档案里可能没有（31 家里只有天初齐全）。
  * 缺的就在本页现填，填完可存回档案——不拦人先去设置页补 93 个格子（2026-12-07）。
@@ -126,13 +125,16 @@ const SUBJECT_INFO_FIELDS: Array<{
   { key: '乙方地址', column: 'address', label: '乙方联系地址', placeholder: '注册地址或办公地址' },
 ]
 
+/**
+ * 系统只收一个税率。
+ *
+ * 2026-12-07 主人定 A 方案：其余五项（生产天数、溢短装比例、包装要求、
+ * 模具及打样费、仓储立方数）在模板里本来就是红色【必填：…】，属于业务员
+ * 导出后在 Word 里补的内容，不再进表单。税率必须留：蓝色变量
+ * {{税费金额}} = 不含税合计 × 税率 ÷ 100，没有它这一格算不出来。
+ */
 const RISK_FIELDS: Array<{ key: string; label: string; placeholder: string; hint?: string }> = [
   { key: '税点', label: '税费（%）', placeholder: '如 8 或 0', hint: '不开票填 0%，专票填 8%，普票填 __%' },
-  { key: '生产天数', label: '生产天数', placeholder: '如 40', hint: '模板默认 40 日，旺季或复杂工艺要改' },
-  { key: '溢短装比例', label: '溢短装比例', placeholder: '如 5%', hint: '建议 3%–5%' },
-  { key: '包装要求', label: '包装要求', placeholder: '内包装气泡袋，外包装三层瓦楞纸箱' },
-  { key: '模具及打样费', label: '模具及打样费（元）', placeholder: '无则填 0' },
-  { key: '仓储立方数', label: '仓储立方数', placeholder: '如 12' },
 ]
 
 /** 甲方开票信息：一律手填，见文件头第 1 条。 */
@@ -206,11 +208,6 @@ const CHECK_GROUPS: Array<{
       '甲方法定代表人',
       '甲方联系地址',
       '税点',
-      '生产天数',
-      '溢短装比例',
-      '包装要求',
-      '模具及打样费',
-      '仓储立方数',
     ],
   },
 ]
@@ -977,20 +974,17 @@ export default function ContractBuilderPage() {
         </SectionCard>
 
         <SectionCard
-          title="④ 高风险必填项"
+          title="④ 开票税率"
           accent="var(--crm-danger, #d4380d)"
           extra={
             <HelpTip
-              forLabel="高风险必填项"
-              text="这六项填错直接影响钱和交期。其余红字（公差、定金比例等）导出后在 Word 里改。"
+              forLabel="开票税率"
+              text="只影响明细表里「税费」那一格（不含税合计 × 税率）。模板上的红字（生产天数、包装、公差等）导出后在 Word 里补。"
             />
           }
         >
-          {/* 五个短字段走两列；包装要求是长文本，单独占满一行。
-              以前六项一锅炖进两列栅格，包装要求那个多行框把整行撑高，
-              左列下方就空出一大块，看着像没排完（2026-12-07 主人截图）。 */}
           <div style={GRID_2}>
-            {RISK_FIELDS.filter((row) => row.key !== '包装要求').map((row) => (
+            {RISK_FIELDS.map((row) => (
               <Field key={row.key} label={row.label} required hint={row.hint}>
                 <Input
                   style={{ width: '100%' }}
@@ -1000,17 +994,6 @@ export default function ContractBuilderPage() {
                 />
               </Field>
             ))}
-          </div>
-          <div style={{ marginTop: 12 }}>
-            <Field label="包装要求" required hint="内包装、外包装分开写，导出后直接进合同正文">
-              <TextArea
-                style={{ width: '100%' }}
-                value={fields['包装要求'] ?? ''}
-                placeholder="内包装气泡袋，外包装三层瓦楞纸箱"
-                autosize={{ minRows: 2, maxRows: 4 }}
-                onChange={(value) => setField('包装要求', value)}
-              />
-            </Field>
           </div>
         </SectionCard>
 

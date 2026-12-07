@@ -59,15 +59,28 @@ def test_amount_to_chinese():
 
 
 def test_missing_fields_reported():
-    """只填税点，其余手填项留空 → 必须一条条报出来。"""
-    _, _, missing, _ = build_context(
+    """只填税率时，只剩真正缺的档案项被报出来。
+
+    2026-12-07 主人定 A 方案：生产天数、溢短装比例、包装要求、仓储立方数、
+    模具及打样费在模板里是红字，业务员在 Word 里补，系统不再算缺失。
+    """
+    context, _, missing, _ = build_context(
         doc_no="HT-1", sign_date=date(2026, 12, 5),
         customer=CUSTOMER, subject=SUBJECT, raw_items=ITEMS, fields={"税点": "8"},
     )
-    for label in ("生产天数", "溢短装比例", "包装要求", "仓储立方数"):
-        assert label in missing
+    for label in ("生产天数", "溢短装比例", "包装要求", "仓储立方数", "模具及打样费"):
+        assert label not in missing
     # 主体档案里有的不该报缺
     assert "乙方名称" not in missing and "乙方电话" not in missing
+    # 没填的红字不能被替换成空串，否则业务员在 Word 里连提示都看不到
+    for hint in (
+        "【必填：默认 40 日，旺季/复杂工艺请修改】",
+        "【必填：建议填写 3%–5%】",
+        "【必填：请填写具体内外包装要求，示例：内包装为气泡袋，外包装为三层瓦楞纸箱】",
+        "【必填：无则填 0】",
+        "【必填：请填写预估立方数】",
+    ):
+        assert context.get(hint) is None
 
 
 def test_customer_invoice_prefilled_from_archive():

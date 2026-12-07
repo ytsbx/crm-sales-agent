@@ -50,12 +50,10 @@ REQUIRED_FIELDS = {
     "乙方电话": "乙方电话",
     "乙方地址": "乙方地址",
     "税点": "税点",
-    "生产天数": "生产天数",
-    "溢短装比例": "溢短装比例",
-    "包装要求": "包装要求",
-    "模具及打样费": "模具及打样费",
-    "仓储立方数": "仓储立方数",
 }
+# 2026-12-07 主人定 A 方案：生产天数、溢短装比例、包装要求、模具及打样费、
+# 仓储立方数这五项在模板里本来就是红色【必填：…】，业务员导出后在 Word 里补。
+# 系统只管蓝色变量，所以不再要求它们，也不再判缺失。
 
 
 def _money(value: Decimal | int | str | None) -> Decimal:
@@ -197,7 +195,9 @@ def build_context(
     missing = [label for label, key in REQUIRED_FIELDS.items() if not context.get(key)]
 
     # 红字提示 → 实际值的映射：键必须是模板里的原文，改一个字就替换不到。
-    replacements = {
+    # 只有真有值才替换红字；没填的保留原来的【必填：…】提示，
+    # 让业务员在 Word 里照着补（五项已从表单撤下，见 REQUIRED_FIELDS 上方说明）。
+    candidates = {
         # 只替换专票那一处（模板默认按专票 8% 写）。普票那处留着红字，
         # 业务员真要走普票时在 Word 里填 —— 两处都填同一个税点，会印出
         # "专票 8%、普票 8%"两个都成立，反而要人多删一行。
@@ -208,6 +208,7 @@ def build_context(
         "【必填：无则填 0】": context["模具及打样费"],
         "【必填：请填写预估立方数】": context["仓储立方数"],
     }
+    replacements = {key: value for key, value in candidates.items() if value}
     context.update(replacements)
 
     clean_items = [
