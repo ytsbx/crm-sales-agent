@@ -89,6 +89,22 @@ function isVersionSafe(version: { approval_status: string; sent_at?: string | nu
   return version.approval_status === 'approved' || Boolean(version.sent_at)
 }
 
+/**
+ * 报价单本身的状态（跟版本的审批状态是两层）。
+ * 2026-12-07 主人："你不是说这个是草稿吗，这也没标呀"——
+ * 下单里只甩一个单号，业务员根本不知道这张单定没定。
+ */
+const QUOTE_STATUS_LABEL: Record<string, string> = {
+  draft: '草稿',
+  pending_approval: '待审批',
+  approved: '已通过',
+  sent: '已发送',
+  accepted: '已接受',
+  declined: '客户拒绝',
+  approval_rejected: '审批未通过',
+  voided: '已作废',
+}
+
 /** 六个高风险必填项。键名就是模板上的中文名，后端按同一套键找。 */
 /**
  * 乙方三项：签约主体档案里可能没有（31 家里只有天初齐全）。
@@ -793,9 +809,10 @@ export default function ContractBuilderPage() {
                 )
               }
               value={quoteId ?? undefined}
+              // 单号后面挂单据状态：草稿单不能默认当成能签的价
               optionList={(quotesQuery.data?.items ?? []).map((row) => ({
                 value: row.id,
-                label: row.quote_no ?? `报价 #${row.id}`,
+                label: `${row.quote_no ?? `报价 #${row.id}`} · ${QUOTE_STATUS_LABEL[row.status] ?? row.status}`,
               }))}
               onChange={(value) => {
                 setQuoteId(Number(value))
