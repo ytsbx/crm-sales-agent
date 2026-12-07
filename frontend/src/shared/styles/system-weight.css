@@ -252,6 +252,22 @@ body .semi-table-tbody > .semi-table-row > .semi-table-row-cell {
   border-color: #b3c6de !important;
 }
 
+/* 可搜索下拉的触发器里还有一层真实 input，外层 Select 已经画了边框；
+   内层 wrapper 再画一条就会变成「框里再套一个框」。只清这一层，不动普通输入框。 */
+.semi-modal .semi-select .semi-input-wrapper.semi-select-input,
+.semi-modal .semi-select .semi-input-wrapper.semi-select-input:hover,
+.semi-modal .semi-select .semi-input-wrapper.semi-select-input.semi-input-wrapper-focus,
+.oa-form-modal .semi-select .semi-input-wrapper.semi-select-input,
+.oa-form-modal .semi-select .semi-input-wrapper.semi-select-input:hover,
+.oa-form-modal .semi-select .semi-input-wrapper.semi-select-input.semi-input-wrapper-focus {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  min-height: 0 !important;
+  height: 100% !important;
+}
+
 .semi-input-wrapper .semi-input,
 .semi-datepicker-input,
 .semi-select-selection-text,
