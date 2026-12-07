@@ -1106,7 +1106,7 @@ export default function ContractBuilderPage() {
                   dataIndex: 'created_at',
                   width: 160,
                   render: (value: string | null) =>
-                    value ? value.replace('T', ' ').slice(0, 16) : '—',
+                    value ? new Date(value).toLocaleString('zh-CN') : '—',
                 },
                 { title: '合同编号', dataIndex: 'doc_no', width: 150 },
                 {
