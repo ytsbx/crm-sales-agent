@@ -66,7 +66,7 @@ import SyncOaButton from '../../shared/components/SyncOaButton'
    真正需要跳出来的只有已签署和作废。 */
 const STATUS_TONE: Record<string, ChipTone> = {
   signed: 'green',
-  draft: 'blue',
+  draft: 'amber',
   void: 'red',
 }
 
@@ -910,8 +910,11 @@ export default function DocumentsPage() {
               {
                 title: '状态',
                 dataIndex: 'status_label',
-                /* 88 会把「待签草稿」压成「待签草稿…」：四个字 ≈56 + 圆点 8 + 间距 6 + 内边距 24。 */
-                width: compact ? 96 : 96,
+                /* 96 是列宽；胶囊本身要 76（四字 48 + 圆点 5 + 间距 5 + 内边距 16 + 边框 2）。
+                   单元格默认左右各 16 的内边距会只剩 64，把胶囊右端切掉，
+                   所以这一列单独把左右内边距收到 6，不动整表总宽。 */
+                width: 96,
+                onCell: () => ({ style: { paddingLeft: 6, paddingRight: 6 } }),
                 render: (v: string, record: ContractDocument) => (
                   <StatusChip label={v} tone={STATUS_TONE[record.status] ?? 'grey'} />
                 ),

@@ -12,12 +12,11 @@ export type ChipTone = 'green' | 'amber' | 'red' | 'blue' | 'grey' | 'slate' | '
 
 const CHIP: Record<ChipTone, { bg: string; fg: string; dot: string; bd: string }> = {
   green: { bg: '#e3f7ea', fg: '#0f6b38', dot: '#00b42a', bd: '#b3e3c4' },
-  amber: { bg: '#fdf0d9', fg: '#7d4a05', dot: '#e09616', bd: '#f0d19a' },
+  amber: { bg: '#fdf5e6', fg: '#8a5a0b', dot: '#e09616', bd: '#f2ddb8' },
   red: { bg: '#fde8e6', fg: '#9f1a15', dot: '#f5222d', bd: '#f5c1bc' },
   blue: { bg: '#e6efff', fg: '#1747c2', dot: '#2f6df6', bd: '#bed3ff' },
   grey: { bg: '#f0f2f6', fg: '#525a68', dot: '#9aa0ab', bd: '#dde1e8' },
-  /* 常态（待签、待处理）用中性蓝灰：琥珀底偏"土"（2026-12-07 主人否掉），
-     但纯灰又和正文拉不开（主人说"没有区分度"）——所以留蓝的倾向、加深一档。 */
+  /* 中性蓝灰留一份备选；待签现在走 amber（主人："别就只会蓝色"）。 */
   slate: { bg: '#e8eef9', fg: '#37476a', dot: '#6b82a8', bd: '#cfdbf0' },
   purple: { bg: '#f0e8fe', fg: '#52209c', dot: '#8b5cf6', bd: '#ddc9fb' },
   teal: { bg: '#ddf4f0', fg: '#0a5a50', dot: '#0d9488', bd: '#b3e3dc' },
@@ -37,16 +36,21 @@ export default function StatusChip({
         display: 'inline-flex',
         alignItems: 'center',
         gap: 5,
-        maxWidth: '100%',
-        padding: '1px 8px 1px 6px',
+        /* 不能写 maxWidth:100%：列宽不足时它会把这颗胶囊压得比内容还窄，
+           右端圆角被 td 的 overflow 裁掉，看着"框没把字框住"。宽度交给内容自己撑。 */
+        flexShrink: 0,
+        /* 上下 3px、左右 9px：12px 的字在 22px 高的胶囊里上下各留 3px，
+           字不会贴到圆角上（2026-12-07 主人："这个框没有把字框住"）。 */
+        padding: '3px 9px 3px 7px',
         borderRadius: 999,
         background: c.bg,
-        /* 一圈极细的同色描边：只靠浅底，在白色行上会糊成"淡灰块"；
-           用 inset 阴影而不是 border，行高一点都不会变。 */
-        boxShadow: `inset 0 0 0 1px ${c.bd}`,
+        /* 真实 border 而不是 inset 阴影：inset 在 999 半径的胶囊上，
+           上下两段描边会被渲染到元素亚像素边界外，看着像"只有左右有框"。 */
+        border: `1px solid ${c.bd}`,
+        boxSizing: 'border-box',
         color: c.fg,
         fontSize: 12,
-        lineHeight: '18px',
+        lineHeight: '16px',
         fontWeight: 500,
         whiteSpace: 'nowrap',
       }}
