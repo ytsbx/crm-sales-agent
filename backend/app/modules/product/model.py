@@ -34,6 +34,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -46,6 +47,13 @@ class Product(Base, IdMixin, TimestampMixin):
 
     name: Mapped[str] = mapped_column(String(200))
     jst_style_code: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
+    # 聚水潭父级款名只作为“改名检测基线”：本地 name 是业务名称，同步不得覆盖。
+    # 没有它就无法区分“聚水潭刚改名”和“本地一直叫另一个名字”。
+    jst_style_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # 数据字典 code：产品大类 / 款式分类。显示名走 dictionary_items，
+    # 这里存 code 是为了字典改名后历史产品不用批量改值。
+    product_category_code: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    style_category_code: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     source_image_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     knowledge: Mapped[str | None] = mapped_column(Text, nullable=True)  # 产品知识，供 Agent 检索
@@ -251,3 +259,38 @@ class SkuWarehouseStock(Base, IdMixin):
     pick_lock: Mapped[Decimal | None] = mapped_column(Numeric(18, 3), nullable=True)
     source_modified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class ProductNameChange(Base, IdMixin, TimestampMixin):
+    """聚水潭改名待确认：只登记差异，管理员拍板后才改本地名称。
+
+    为什么单独一张表，而不直接复用 SKU 主数据差异：
+    产品名和 SKU 名都可能被聚水潭改，但“产品资料”这一层没有 SKU 字段权威表；
+    而且改名确认只需要二选一（采用来源 / 保留本地），比通用字段差异轻。
+    """
+    __tablename__ = "product_name_changes"
+    __table_args__ = (
+        # 同一个对象同一时间只允许一条待确认；否则同步每跑一次就多一条。
+        Index(
+            "uq_product_name_change_pending",
+            "entity_type", "entity_id",
+            unique=True,
+            postgresql_where=text("status = 'pending'"),
+            sqlite_where=text("status = 'pending'"),
+        ),
+        Index("ix_product_name_change_product", "product_id", "status"),
+    )
+
+    entity_type: Mapped[str] = mapped_column(String(16))  # product / sku
+    entity_id: Mapped[int] = mapped_column(BigInteger)
+    product_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("products.id"), nullable=False)
+    local_name: Mapped[str] = mapped_column(String(200))
+    external_name: Mapped[str] = mapped_column(String(200))
+    source: Mapped[str] = mapped_column(String(16), default="JST")
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    # 已发过通知的时间；外部名称再次变化时清空，允许重新提醒。
+    notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    resolved_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    resolution: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)

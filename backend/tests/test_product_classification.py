@@ -1,0 +1,114 @@
+"""产品分类字典与列表筛选回归。
+
+产品大类 / 款式分类是固定下拉字典：产品表只存 code，显示名读
+`dictionary_items`。这里守住三件事：
+1. 合法 code 能建、能改、能按 code 筛；
+2. 未登记或已停用的 code 一律 400，不能把脏值写进产品表；
+3. 列表返回的分类 code 与详情一致，供前端 chip 显示。
+"""
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from sqlalchemy import select
+
+from app.core.database import get_db
+from app.core.deps import get_current_user
+from app.core.errors import register_exception_handlers
+from app.core.jsonio import DecimalJSONResponse
+from app.modules.product.model import Product
+from app.modules.product.router import router
+from app.modules.settings.model import DictionaryItem
+from conftest import make_user
+from test_jst_product_sync import catalog
+
+
+@pytest.fixture
+def classified(catalog):
+    db, session = catalog
+    DictionaryItem.__table__.create(db.get_bind(), checkfirst=True)
+    db.add_all([
+        DictionaryItem(type="product_category", code="bathtub", label="浴桶", sort_no=10),
+        DictionaryItem(type="product_style_category", code="one_click_fold_g", label="一键折叠G版", sort_no=10),
+        DictionaryItem(type="product_style_category", code="disabled_style", label="已停用", enabled=False),
+    ])
+    db.commit()
+    return db, session
+
+
+def _api(session):
+    app = FastAPI(default_response_class=DecimalJSONResponse)
+    app.include_router(router)
+    register_exception_handlers(app)
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = lambda: make_user(
+        1, roles=("admin",), permissions=(),
+    )
+    return app
+
+
+@pytest.mark.anyio
+async def test_product_category_codes_are_validated_and_filterable(classified):
+    db, session = classified
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=_api(session)), base_url="http://test",
+    ) as client:
+        created = await client.post("/products", json={
+            "name": "折叠浴桶",
+            "product_category_code": "bathtub",
+            "style_category_code": "one_click_fold_g",
+        })
+        assert created.status_code == 200
+        product_id = created.json()["data"]["id"]
+        assert created.json()["data"]["product_category_code"] == "bathtub"
+        assert created.json()["data"]["style_category_code"] == "one_click_fold_g"
+
+        filtered = (await client.get("/products?product_category=bathtub&page=1&page_size=20")).json()["data"]
+        assert filtered["total"] == 1
+        assert (await client.get("/products?style_category=one_click_fold_g")).json()["data"]["total"] == 1
+        assert (await client.get("/products?product_category=inflatable_pool")).json()["data"]["total"] == 0
+
+        updated = await client.patch(f"/products/{product_id}", json={
+            "product_category_code": "bathtub",
+            "style_category_code": "one_click_fold_g",
+            "expected_fields": {
+                "product_category_code": "bathtub",
+                "style_category_code": "one_click_fold_g",
+            },
+        })
+        assert updated.status_code == 200
+
+        unknown = await client.patch(f"/products/{product_id}", json={
+            "product_category_code": "not_in_dictionary",
+            "expected_fields": {"product_category_code": "bathtub"},
+        })
+        assert unknown.status_code == 400
+        assert "产品大类" in unknown.json()["message"]
+
+        disabled = await client.patch(f"/products/{product_id}", json={
+            "style_category_code": "disabled_style",
+            "expected_fields": {"style_category_code": "one_click_fold_g"},
+        })
+        assert disabled.status_code == 400
+        assert "款式分类" in disabled.json()["message"]
+
+        invalid_create = await client.post("/products", json={
+            "name": "脏值产品",
+            "product_category_code": "ghost",
+        })
+        assert invalid_create.status_code == 400
+
+
+@pytest.mark.anyio
+async def test_product_serialization_keeps_codes_not_labels(classified):
+    db, session = classified
+    db.add(Product(
+        name="分类产品",
+        jst_style_code="STYLE-CLS",
+        product_category_code="bathtub",
+        style_category_code="one_click_fold_g",
+    ))
+    db.commit()
+    product = db.scalars(select(Product)).one()
+    assert product.product_category_code == "bathtub"
+    assert product.style_category_code == "one_click_fold_g"

@@ -24,6 +24,8 @@ def serialize_product(product: Product, *, sku_count: int = 0) -> dict:
         "id": product.id,
         "name": product.name,
         "jst_style_code": product.jst_style_code,
+        "product_category_code": product.product_category_code,
+        "style_category_code": product.style_category_code,
         "source_image_url": product.source_image_url,
         "description": product.description,
         "knowledge": product.knowledge,
@@ -126,6 +128,8 @@ def build_product_stmt(
     keyword: str | None = None,
     status: str | None = None,
     exclude_bundles: bool = False,
+    product_category: str | None = None,
+    style_category: str | None = None,
 ) -> Select:
     stmt = select(Product).where(Product.deleted_at.is_(None))
     if exclude_bundles:
@@ -175,6 +179,10 @@ def build_product_stmt(
         )
     if status:
         stmt = stmt.where(Product.status == status)
+    if product_category:
+        stmt = stmt.where(Product.product_category_code == product_category)
+    if style_category:
+        stmt = stmt.where(Product.style_category_code == style_category)
     return stmt.order_by(Product.id.desc())
 
 

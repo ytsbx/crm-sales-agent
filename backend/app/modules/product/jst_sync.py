@@ -14,6 +14,7 @@ from app.core.config import settings
 from app.core.database import SessionLocal
 from app.modules.erp.collection import get_or_create_cursor, _claim_cursor, _lock_owned_cursor
 from app.modules.product.model import Product, Sku, SkuIdentitySource, SkuBundleComponent
+from app.modules.product.name_changes import notify_pending_name_changes, record_name_change
 from app.modules.product.service import lock_product, lock_sku_with_product
 
 LOCAL = ZoneInfo('Asia/Shanghai')
@@ -98,24 +99,97 @@ async def apply_records(session, records, *, kind="sku"):
             product = Product(name=f"款式 {item['style']}", jst_style_code=item['style'])
             session.add(product)
             await session.flush()
-        name_filled = fill_product_style_name(product, item['style_name'])
+        # ---- 产品名称：聚水潭父级款名只做“这次改没改”的基线，不覆盖 CRM 业务名。
+        style_name = (item['style_name'] or '').strip() or None
+        name_filled = False
+        product_name_changed = False
+        if style_name:
+            placeholder_name = f"款式 {product.jst_style_code}"
+            if not product.jst_style_name:
+                # 第一次建立基线：本地已有业务名就保留，绝不拿同步把人工名洗掉。
+                product.jst_style_name = style_name
+                if product.name == placeholder_name:
+                    product.name = style_name
+                    name_filled = True
+            elif product.jst_style_name != style_name:
+                # 聚水潭这次确实改名了。本地名不一致就挂待确认，由管理员拍板。
+                product.jst_style_name = style_name
+                if product.name == placeholder_name or not (product.name or '').strip():
+                    product.name = style_name
+                    name_filled = True
+                elif product.name != style_name:
+                    _, product_name_changed = await record_name_change(
+                        session,
+                        entity_type="product",
+                        entity_id=product.id,
+                        product_id=product.id,
+                        local_name=product.name,
+                        external_name=style_name,
+                    )
+            elif product.name == placeholder_name:
+                product.name = style_name
+                name_filled = True
+
         is_new = sku is None
+        previous_external_name: str | None = None
+        if sku is not None:
+            previous_source = await session.scalar(
+                select(SkuIdentitySource)
+                .where(
+                    SkuIdentitySource.system_type == 'JST',
+                    SkuIdentitySource.shop_id == '*',
+                    SkuIdentitySource.sku_id == sku.id,
+                )
+                .order_by(SkuIdentitySource.id.desc())
+                .limit(1)
+            )
+            previous_external_name = previous_source.external_name if previous_source else None
+
         if sku is None:
             # Unit is intentionally unknown: importing three fields does not approve a quote.
             sku = Sku(product_id=product.id, sku_code=item['code'], unit='', **{identity_key:item['uid']})
             session.add(sku)
+            applied_name = item['name']
             counts['created'] += 1
-        elif name_filled or (sku.sku_code, sku.name, sku.source_image_url, sku.jst_enabled, sku.status) != (item['code'], item['name'], item['image'], item['enabled'], 'active' if item['enabled'] == 1 else 'disabled'):
-            counts['updated'] += 1
+        else:
+            local_name = (sku.name or '').strip()
+            incoming_name = item['name']
+            name_change_recorded = False
+            if not local_name:
+                # 本地没有名字可保护，直接用聚水潭的。
+                applied_name = incoming_name
+            elif previous_external_name is None:
+                # 第一次见到这个来源名：只建基线，不把本地名洗掉，也不制造历史差异。
+                applied_name = local_name
+            elif previous_external_name == incoming_name:
+                # 聚水潭没改名：本地名可能是管理员选过“保留 CRM”，继续保留。
+                applied_name = local_name
+            elif local_name == incoming_name:
+                applied_name = incoming_name
+            else:
+                # 聚水潭改了名，本地名不同：登记待确认，先保留本地。
+                _, name_change_recorded = await record_name_change(
+                    session,
+                    entity_type="sku",
+                    entity_id=sku.id,
+                    product_id=product.id,
+                    local_name=local_name,
+                    external_name=incoming_name,
+                )
+                applied_name = local_name
+            if name_filled or product_name_changed or name_change_recorded or (
+                sku.sku_code, sku.name, sku.source_image_url, sku.jst_enabled, sku.status
+            ) != (item['code'], applied_name, item['image'], item['enabled'], 'active' if item['enabled'] == 1 else 'disabled'):
+                counts['updated'] += 1
         if item['image_invalid']:
             import logging
             logging.getLogger(__name__).warning('商品图片地址不可用，保留原图片，编码=%s', item['code'])
             item['image'] = sku.source_image_url
-        changed_identity = (sku.sku_code, sku.name, sku.source_image_url) != (item['code'], item['name'], item['image'])
+        changed_identity = (sku.sku_code, sku.name, sku.source_image_url) != (item['code'], applied_name, item['image'])
         sku.jst_enabled = item['enabled']
         sku.status = 'active' if item['enabled'] == 1 else 'disabled'
         old_code = sku.sku_code
-        sku.sku_code, sku.name, sku.source_image_url = item['code'], item['name'], item['image']
+        sku.sku_code, sku.name, sku.source_image_url = item['code'], applied_name, item['image']
         await session.flush()
         now = datetime.now(UTC)
         if old_code != item['code']:
@@ -152,10 +226,19 @@ async def apply_records(session, records, *, kind="sku"):
                     Sku.deleted_at.is_(None)).order_by(Sku.product_id, Sku.id))).all()
         first = {}
         for sku in rows:
-            first.setdefault(sku.product_id, sku)
+            # 第一张非空图才配当产品预览；第一个 SKU 没图不代表整个款没图。
+            if sku.source_image_url:
+                first.setdefault(sku.product_id, sku)
         for product_id, sku in first.items():
             product = await session.get(Product, product_id)
             product.source_image_url = sku.source_image_url
+        # 改名通知失败不能把整页商品同步回滚；待确认记录已落库，下次同步会补发。
+        try:
+            async with session.begin_nested():
+                await notify_pending_name_changes(session, touched)
+        except Exception as error:
+            import logging
+            logging.getLogger(__name__).warning('聚水潭改名通知生成失败：%s', type(error).__name__)
     return counts
 
 

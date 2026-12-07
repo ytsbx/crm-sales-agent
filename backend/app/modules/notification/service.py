@@ -284,6 +284,7 @@ async def notify_approvers(
     business_type: str | None = None,
     business_id: int | None = None,
     exclude_user_id: int | None = None,
+    type_: str = "approval",
 ) -> int:
     user_ids = await approver_user_ids(session, permission_code)
     settings = await channel_settings(session)
@@ -294,7 +295,7 @@ async def notify_approvers(
         created = await notify(
             session,
             user_id=user_id,
-            type_="approval",
+            type_=type_,
             title=title,
             content=content,
             business_type=business_type,

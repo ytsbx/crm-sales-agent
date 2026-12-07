@@ -114,6 +114,8 @@ FIELD_LABELS: dict[str, str] = {
     # 产品 / SKU
     "ProductUpdate.name": "产品名称",
     "ProductUpdate.status": "产品状态",
+    "ProductUpdate.product_category_code": "产品大类",
+    "ProductUpdate.style_category_code": "款式分类",
     "SkuUpdate.sku_code": "SKU 编码",
     "SkuUpdate.name": "SKU 名称",
     "SkuUpdate.status": "SKU 状态",
@@ -456,6 +458,12 @@ FIELD_LABELS: dict[str, str] = {
     "order_draft_id": "订单草稿",
     # 产品 / SKU / 成本
     "product_id": "所属产品",
+    "local_name": "CRM 当前名称",
+    "external_name": "聚水潭新名称",
+    "resolution": "处理结论",
+    "notified_at": "通知时间",
+    "resolved_by": "处理人",
+    "resolved_at": "处理时间",
     "product_line": "产品线",
     "category": "分类",
     "brand": "品牌",
@@ -482,6 +490,9 @@ FIELD_LABELS: dict[str, str] = {
     "bundle_sku_id": "组合套装",
     "component_code": "组成商品编码",
     "jst_style_code": "来源款号",
+    "jst_style_name": "聚水潭款名基线",
+    "product_category_code": "产品大类",
+    "style_category_code": "款式分类",
     "source_image_url": "聚水潭产品图片",
 
     "moq": "起订量",

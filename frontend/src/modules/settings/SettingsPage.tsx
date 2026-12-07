@@ -86,7 +86,7 @@ const TABS = [
   { tab: '角色与数据范围', itemKey: 'roles', permission: 'user:manage', icon: IconUserGroup, description: '设置各岗位能做什么、能查看哪些数据。' },
   { tab: '部门', itemKey: 'departments', permission: 'user:manage', icon: IconApartment, description: '维护部门及上下级关系。' },
   { tab: '客户标签', itemKey: 'tags', permission: 'customer:update', icon: IconBookmark, description: '维护客户详情中可选的标签。' },
-  { tab: '数据字典', itemKey: 'dictionaries', permission: 'settings:manage', icon: IconList, description: '维护业务表单可选择的客户等级。' },
+  { tab: '数据字典', itemKey: 'dictionaries', permission: 'settings:manage', icon: IconList, description: '维护客户等级、产品大类与款式分类等下拉选项。' },
   // 我方签约主体（2026-12-06）：合同抬头的乙方信息从这儿取，不再每次手打。
   { tab: '签约主体', itemKey: 'subjects', permission: 'settings:manage', icon: IconHome, description: '维护我方签约主体的名称、税号、开户行和账号。' },
   { tab: '业务规则', itemKey: 'rules', permission: 'settings:manage', icon: IconSetting, description: '在这里设置公海回收、待办提醒、报价和其他业务规则。' },
@@ -600,6 +600,12 @@ function oaMemberLabel(member: OaMember) {
   return [member.name, member.department || '未设部门', member.employee_number].filter(Boolean).join(' · ')
 }
 
+const DICTIONARY_TYPE_OPTIONS = [
+  { value: 'customer_level', label: '客户等级' },
+  { value: 'product_category', label: '产品大类' },
+  { value: 'product_style_category', label: '款式分类' },
+]
+
 export default function SettingsPage() {
   /* 填原因的弹窗（2026-11-19）：原来这里三处都是 window.prompt，
      浏览器原生灰框、顶着"127.0.0.1:5275 显示"，没法做必填和字数提示。 */
@@ -703,13 +709,14 @@ export default function SettingsPage() {
     queryFn: listSettings,
     enabled: canManageSettings && activeKey === 'rules',
   })
-  const dictionariesQuery = useQuery({
-    queryKey: ['settings-dictionaries'],
-    queryFn: () => listDictionaries(undefined, false),
-    enabled: canManageSettings && activeKey === 'dictionaries',
-  })
+  const [dictionaryType, setDictionaryType] = useState('customer_level')
   const [dictionaryForm, setDictionaryForm] = useState({
     type: 'customer_level', code: '', label: '', sort_no: '0', remark: '',
+  })
+  const dictionariesQuery = useQuery({
+    queryKey: ['settings-dictionaries', dictionaryType],
+    queryFn: () => listDictionaries(dictionaryType, false),
+    enabled: canManageSettings && activeKey === 'dictionaries',
   })
   const settingRow = (key: string): SystemSettingRow | null =>
     (settingsQuery.data ?? []).find((row) => row.key === key) ?? null
@@ -1899,10 +1906,20 @@ export default function SettingsPage() {
               <div style={{ color: 'var(--crm-text-3)', fontSize: 12, marginBottom: 10 }}>
                 业务表单只能选择启用的选项；停用只是不再可选，历史数据不会被改写。
               </div>
-              {/* 类型原来是个下拉，可点开**只有「客户等级」一项**（库里就这一种类型），
-                  等于一个只能选自己的下拉。改成一句静态标题，顺带报个数。 */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
-                <span style={{ fontSize: 13, fontWeight: 600 }}>客户等级</span>
+              {/* 类型现在有三种：客户等级、产品大类、款式分类。
+                  产品选择框读的是同一张 dictionary_items，不另做一套字典。 */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10, flexWrap: 'wrap' }}>
+                <span style={{ fontSize: 13, fontWeight: 600 }}>字典类型</span>
+                <Select
+                  style={{ width: 160 }}
+                  value={dictionaryType}
+                  optionList={DICTIONARY_TYPE_OPTIONS}
+                  onChange={(value) => {
+                    const next = String(value)
+                    setDictionaryType(next)
+                    setDictionaryForm({ type: next, code: '', label: '', sort_no: '0', remark: '' })
+                  }}
+                />
                 <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
                   共 {(dictionariesQuery.data ?? []).length} 项
                 </span>
@@ -1915,7 +1932,7 @@ export default function SettingsPage() {
                   <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>编码</span>
                   <Input
                     style={{ width: 130 }}
-                    placeholder="如 A"
+                    placeholder={dictionaryType === 'customer_level' ? '如 A' : '如 bathtub'}
                     value={dictionaryForm.code}
                     onChange={(value) => setDictionaryForm({ ...dictionaryForm, code: value })}
                   />
@@ -1924,7 +1941,11 @@ export default function SettingsPage() {
                   <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>名称</span>
                   <Input
                     style={{ width: 170 }}
-                    placeholder="如 甲级客户"
+                    placeholder={
+                      dictionaryType === 'customer_level' ? '如 甲级客户'
+                        : dictionaryType === 'product_category' ? '如 浴桶'
+                          : '如 一键折叠G版'
+                    }
                     value={dictionaryForm.label}
                     onChange={(value) => setDictionaryForm({ ...dictionaryForm, label: value })}
                   />
@@ -1956,8 +1977,8 @@ export default function SettingsPage() {
               </div>
               <Table<DictionaryItemRow> className="table-center settings-list-table"
                 columns={[
-                  // 「类型」这一列删了：库里只有 customer_level 一种，四行全是同一个词，
-                  // 140px 换不来任何信息 —— 类型已经在表格上方写死了。
+                  // 类型在表格上方用下拉切换，这里不再重复一列；
+                  // 客户等级、产品大类、款式分类共用同一张 dictionary_items。
                   { title: '名称', dataIndex: 'label' },
                   { title: '排序', dataIndex: 'sort_no', width: 70 },
                   {

@@ -24,10 +24,12 @@ from app.core.patch_schema import FIELD_LABELS
 from app.core.response import ok, page_data, paginate
 from app.modules.integration.model import IntegrationDiff
 from app.modules.product import master as master_svc
+from app.modules.product import name_changes as name_change_svc
 from app.modules.product import service as svc
 from app.modules.product.model import Product, Sku
 from app.modules.product.schema import (
     ProductCreate,
+    ProductNameChangeResolve,
     ProductUpdate,
     SkuAuthorityRequest,
     SkuCreate,
@@ -40,6 +42,7 @@ from app.modules.product.schema import (
     SkuUpdate,
 )
 from app.modules.recycle import service as recycle_svc
+from app.modules.settings.service import ensure_dictionary_value
 
 router = APIRouter(tags=["Product"])
 
@@ -93,12 +96,17 @@ async def list_products(
     keyword: str | None = None,
     status: str | None = None,
     exclude_bundles: bool = Query(False),
+    product_category: str | None = Query(None, max_length=64),
+    style_category: str | None = Query(None, max_length=64),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=200),
     _: CurrentUser = Depends(require_permission("product:view")),
     session: AsyncSession = Depends(get_db),
 ):
-    stmt = svc.build_product_stmt(keyword=keyword, status=status, exclude_bundles=exclude_bundles)
+    stmt = svc.build_product_stmt(
+        keyword=keyword, status=status, exclude_bundles=exclude_bundles,
+        product_category=product_category, style_category=style_category,
+    )
     rows, total = await paginate(session, stmt, page, page_size)
     details = await svc.product_display_details(session, rows)
     items = [{**svc.serialize_product(p), **details[p.id]} for p in rows]
@@ -126,6 +134,10 @@ async def create_product(
     user: CurrentUser = Depends(require_permission("product:manage")),
     session: AsyncSession = Depends(get_db),
 ):
+    await ensure_dictionary_value(session, type="product_category",
+                                  code=payload.product_category_code, field_label="产品大类")
+    await ensure_dictionary_value(session, type="product_style_category",
+                                  code=payload.style_category_code, field_label="款式分类")
     request_key = idempotency.request_key_from(request, payload.request_key)
     reservation = None
     if request_key:
@@ -206,6 +218,12 @@ async def update_product(
         raise AppError(ErrorCode.NOT_FOUND, "产品不存在", 404)
     before = svc.serialize_product(product)
     changes = payload.model_dump(exclude_unset=True, exclude={"expected_fields"})
+    if "product_category_code" in changes:
+        await ensure_dictionary_value(session, type="product_category",
+                                      code=changes["product_category_code"], field_label="产品大类")
+    if "style_category_code" in changes:
+        await ensure_dictionary_value(session, type="product_style_category",
+                                      code=changes["style_category_code"], field_label="款式分类")
     _check_edit_baseline(product, changes, payload.expected_fields)
     for field, value in changes.items():
         setattr(product, field, value)
@@ -1166,6 +1184,56 @@ async def product_bundles(
     await svc.get_product_or_404(session, product_id)
     from app.modules.product.bundles import list_related_bundles
     return ok(await list_related_bundles(session, product_id, page, page_size))
+
+
+@router.get("/product-name-changes")
+async def list_product_name_changes(
+    status: str = Query("pending"),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    _: CurrentUser = Depends(require_permission("product:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    """聚水潭改名待确认队列。只有产品管理权限能看，避免普通业务员误点。"""
+    return ok(await name_change_svc.list_name_changes(
+        session, status=status, page=page, page_size=page_size,
+    ))
+
+
+@router.get("/product-name-changes/pending-count")
+async def product_name_change_count(
+    _: CurrentUser = Depends(require_permission("product:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    return ok({"count": await name_change_svc.count_pending_name_changes(session)})
+
+
+@router.post("/product-name-changes/{change_id}/resolve")
+async def resolve_product_name_change(
+    change_id: int,
+    payload: ProductNameChangeResolve,
+    request: Request,
+    user: CurrentUser = Depends(require_permission("product:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    """管理员拍板：采用聚水潭名称，或保留 CRM 当前名称。"""
+    change, before = await name_change_svc.resolve_name_change(
+        session, change_id=change_id, resolution=payload.resolution,
+        note=payload.note, user_id=user.id,
+    )
+    await write_audit(
+        session,
+        operator_id=user.id,
+        action="product_name_change_resolve",
+        business_type="product_name_change",
+        business_id=change.id,
+        before=before,
+        after=name_change_svc.serialize_name_change(change),
+        ip=client_ip(request),
+    )
+    await session.commit()
+    message = "已采用聚水潭名称" if payload.resolution == "use_external" else "已保留 CRM 名称"
+    return ok(name_change_svc.serialize_name_change(change), message)
 
 
 from app.modules.product.inventory_api import router as inventory_router

@@ -8,7 +8,14 @@ from sqlalchemy.orm import Session
 
 from app.core.audit import AuditLog
 from app.modules.integration.model import ExternalSyncWatermark
-from app.modules.product.model import Product, Sku, SkuIdentitySource, SkuFieldAuthority, SkuMasterVersion
+from app.modules.product.model import (
+    Product,
+    ProductNameChange,
+    Sku,
+    SkuIdentitySource,
+    SkuFieldAuthority,
+    SkuMasterVersion,
+)
 from app.modules.product import jst_sync as sync
 from app.modules.product.schema import SkuCreate
 from app.modules.product.jst_catalog_read import parse_page
@@ -19,7 +26,7 @@ from conftest import make_user
 @pytest.fixture
 def catalog():
     engine = make_engine()
-    for model in (Product, Sku, SkuIdentitySource, SkuFieldAuthority, SkuMasterVersion, ExternalSyncWatermark, AuditLog):
+    for model in (Product, ProductNameChange, Sku, SkuIdentitySource, SkuFieldAuthority, SkuMasterVersion, ExternalSyncWatermark, AuditLog):
         model.__table__.create(engine, checkfirst=True)
     with Session(engine, expire_on_commit=False) as db:
         yield db, SyncSessionAsAsync(db)
@@ -50,7 +57,11 @@ async def test_import_replay_and_three_field_allowlist_preserve_manual_data(cata
     changed = record(sku_id='RENAMED', name='来源新名称', pic='https://example.org/new.png', **{'cost_price':1})
     assert (await sync.apply_records(session, [changed]))['updated'] == 1
     await session.commit()
-    assert sku.sku_code == 'RENAMED' and sku.name == '来源新名称'
+    # 聚水潭改名不直接覆盖：本地仍叫商品1，差异进待确认队列。
+    assert sku.sku_code == 'RENAMED' and sku.name == '商品1'
+    pending = db.scalars(select(ProductNameChange)).one()
+    assert pending.entity_type == 'sku' and pending.local_name == '商品1'
+    assert pending.external_name == '来源新名称' and pending.status == 'pending'
     assert sku.weight == Decimal('0.555') and sku.carton_extra_labor_cost == Decimal('12.34')
     assert sku.outer_carton_code == 'CARTON-1' and sku.specification == '手工规格'
     assert product.knowledge == '手工销售知识'
@@ -201,5 +212,14 @@ async def test_parent_name_is_independent_of_sku_color_and_size(catalog):
     await sync.apply_records(session, [record(name='坐垫52cm粉红新版'), record(3,name='坐垫63cm图案')])
     await session.commit()
     assert parent.name == '猫窝坐垫'
-    assert db.scalars(select(Sku).where(Sku.jst_id=='1')).one().name=='坐垫52cm粉红新版'
+    # 聚水潭修改 SKU 名也要走待确认，不再直接覆盖本地叫法。
+    local_sku = db.scalars(select(Sku).where(Sku.jst_id=='1')).one()
+    assert local_sku.name == '坐垫52cm粉红'
+    pending = db.scalars(
+        select(ProductNameChange).where(
+            ProductNameChange.entity_type == 'sku',
+            ProductNameChange.entity_id == local_sku.id,
+        )
+    ).one()
+    assert pending.external_name == '坐垫52cm粉红新版' and pending.status == 'pending'
     assert db.scalars(select(Sku).where(Sku.jst_id=='3')).one().product_id==parent.id

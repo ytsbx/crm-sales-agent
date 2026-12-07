@@ -51,6 +51,8 @@ export interface Product {
   display_name?: string
   sku_summary?: string
   jst_style_code?: string | null
+  product_category_code?: string | null
+  style_category_code?: string | null
   source_image_url?: string | null
   id: number
   name: string

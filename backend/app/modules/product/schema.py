@@ -16,6 +16,8 @@ class ProductCreate(CreateModel):
     name: str = Field(min_length=1, max_length=200)
     description: str | None = None
     knowledge: str | None = None
+    product_category_code: str | None = Field(default=None, max_length=64)
+    style_category_code: str | None = Field(default=None, max_length=64)
 
 
 class ProductUpdate(PatchModel):
@@ -27,6 +29,8 @@ class ProductUpdate(PatchModel):
     description: str | None = None
     knowledge: str | None = None
     status: Literal["active", "disabled"] | None = None
+    product_category_code: str | None = Field(default=None, max_length=64)
+    style_category_code: str | None = Field(default=None, max_length=64)
 
 
 def _num_field(name: str) -> FieldInfo:
@@ -206,3 +210,10 @@ class SkuMasterDiffConfirmRequest(BaseModel):
 
     resolution: str = Field(min_length=1, max_length=32)
     note: str | None = Field(default=None, max_length=1000)
+
+
+class ProductNameChangeResolve(BaseModel):
+    """管理员处理聚水潭改名：采用来源名称，或保留 CRM 当前名称。"""
+
+    resolution: Literal["use_external", "keep_local"]
+    note: str | None = Field(default=None, max_length=500)
