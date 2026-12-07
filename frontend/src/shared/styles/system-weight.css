@@ -1338,3 +1338,28 @@ body .semi-table-tbody > .semi-table-row > .semi-table-row-cell {
 .semi-modal-content .semi-modal-body > div > div {
   min-width: 0;
 }
+
+/* 日期选择器只留外层一条边。
+   Semi 的 .semi-datepicker 已经画了 1px 边框，里面 .semi-input-wrapper
+   又按普通输入框画了一条，两条线中间还隔着 10px 内衬，就成了双框。
+   这里只清掉内层这条；外层继续负责圆角、悬停和聚焦光晕。 */
+.semi-datepicker .semi-input-wrapper,
+.semi-datepicker .semi-input-wrapper:hover,
+.semi-datepicker .semi-input-wrapper.semi-input-wrapper-focus {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+/* modal-controls.css 里的 .semi-modal:not(...) .semi-input-wrapper 是 0,3 + !important；
+   上面那条只有 0,2，压不住。补到 0,3 且多两个元素选择器，确保内层边真正清掉。 */
+body .semi-modal .semi-datepicker .semi-input-wrapper,
+body .semi-modal .semi-datepicker .semi-input-wrapper:hover,
+body .semi-modal .semi-datepicker .semi-input-wrapper.semi-input-wrapper-focus,
+body .semi-sidesheet-inner .semi-datepicker .semi-input-wrapper,
+body .semi-sidesheet-inner .semi-datepicker .semi-input-wrapper:hover,
+body .semi-sidesheet-inner .semi-datepicker .semi-input-wrapper.semi-input-wrapper-focus {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
