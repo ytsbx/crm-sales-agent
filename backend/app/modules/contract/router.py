@@ -860,8 +860,16 @@ async def _prepare_docx(
     return build_context(
         doc_no=(payload.doc_no or "").strip() or "待编号",
         sign_date=payload.sign_date or _date.today(),
-        # 只预填名称：客户税号 87 家全空、地址 28 家空，带进去反而是假完整。
-        customer={"name": customer.name},
+        # 客户档案有的就带出来（2026-12-07 改）：
+        # 原来只带名称，理由是"税号 87 家全空、带空值像已经填好"。
+        # 现在改成"有值就带、空着在核对页标「待填」"—— 地址 59 家其实有，
+        # 一律让人重打一遍才是浪费；空的那几家照样看得见是空的。
+        customer={
+            "name": customer.name,
+            "tax_no": customer.tax_no,
+            "legal_person": customer.legal_person,
+            "address": customer.address,
+        },
         subject={
             "name": subject.name,
             "credit_code": subject.credit_code,
@@ -990,7 +998,13 @@ async def export_contract_docx(
                     draft.doc_no = payload.doc_no
                 draft.last_exported_at = datetime.now(UTC)
                 draft.updated_at = datetime.now(UTC)
-        backfilled = await _backfill_customer_invoice(session, payload, user.id)
+        # 回写客户档案要业务员勾选（2026-12-07）：合同上的送达地址不一定是
+        # 客户注册地址，让他自己决定要不要存回，别默认替人做主。
+        backfilled = (
+            await _backfill_customer_invoice(session, payload, user.id)
+            if payload.save_customer_info
+            else {}
+        )
         subject_filled = (
             await _backfill_subject_info(session, payload, user.id)
             if payload.save_subject_info
@@ -1020,10 +1034,10 @@ async def export_contract_docx(
 
 
 #: 合同上的客户开票信息 → 客户档案字段。
-#: 只放**有对应字段**的两项：客户表没有「法定代表人」列（法定代表人是合同上的
-#: 签约主体信息，不等于联系人），硬塞进 phone/remark 会把档案搞脏。
+#: 2026-12-07 加了法定代表人：客户表新增 legal_person 列，这一项才能存回去。
 CUSTOMER_INVOICE_FIELDS = (
     ("tax_no", "甲方信用代码"),
+    ("legal_person", "甲方法定代表人"),
     ("address", "甲方联系地址"),
 )
 

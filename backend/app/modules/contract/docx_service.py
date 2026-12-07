@@ -150,11 +150,12 @@ def build_context(
         context[key] = value
         sources[key] = "计算"
 
-    # —— 甲方：只有名称预填，其余开票信息一律手填（见文件头说明）——
+    # —— 甲方：名称/税号/法人/地址都从客户档案带，缺的标「待填」——
+    # 2026-12-07 改：原来除名称外一律手填，等于让业务员把已有的 59 家地址重打一遍。
     put("甲方名称", customer.get("name"), "客户档案")
-    put("甲方信用代码", None, "手填")
-    put("甲方法定代表人", None, "手填")
-    put("甲方联系地址", None, "手填")
+    put("甲方信用代码", customer.get("tax_no"), "客户档案")
+    put("甲方法定代表人", customer.get("legal_person"), "客户档案")
+    put("甲方联系地址", customer.get("address"), "客户档案")
     # —— 乙方：31 家主体是真实导入的，可以预填，但要标出来源给人核对 ——
     put("乙方名称", subject.get("name"), "主体档案")
     put("乙方信用代码", subject.get("credit_code"), "主体档案")

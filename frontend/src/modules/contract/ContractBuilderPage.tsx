@@ -29,9 +29,9 @@ import PageHeader from '../../shared/components/PageHeader'
 import SectionCard from '../../shared/components/SectionCard'
 import HelpTip from '../../shared/components/HelpTip'
 import StatusDot from '../../shared/components/StatusDot'
-import type { TagTone } from '../../shared/types'
+import type { Customer, TagTone } from '../../shared/types'
 import { ApiError } from '../../shared/api/client'
-import { listCustomers } from '../../shared/api/customer'
+import { listCustomers, getCustomer } from '../../shared/api/customer'
 import { getQuoteVersion, listQuoteVersions, listQuotes } from '../../shared/api/quote'
 import { listCompanySubjects } from '../../shared/api/company'
 import {
@@ -104,6 +104,15 @@ const CUSTOMER_FIELDS: Array<{ key: string; label: string; placeholder: string }
   { key: '甲方法定代表人', label: '客户法定代表人', placeholder: '姓名' },
   { key: '甲方联系地址', label: '客户联系地址', placeholder: '合同送达地址' },
 ]
+
+/** 客户档案里这三项的值；没有就返回空串，页面显示占位提示。 */
+function customerArchiveValue(customer: Customer | undefined, key: string): string {
+  if (!customer) return ''
+  if (key === '甲方信用代码') return (customer.tax_no ?? '').trim()
+  if (key === '甲方法定代表人') return (customer.legal_person ?? '').trim()
+  if (key === '甲方联系地址') return (customer.address ?? '').trim()
+  return ''
+}
 
 /**
  * 核对页的分组（2026-12-07，用户要"系统都自动代入了哪些"的一览）。
@@ -209,6 +218,8 @@ export default function ContractBuilderPage() {
   const [fields, setFields] = useState<Record<string, string>>({})
   // 现填的乙方三项要不要存回主体档案：默认勾上，因为只补空、不覆盖，没有覆盖风险
   const [saveSubjectInfo, setSaveSubjectInfo] = useState(true)
+  // 客户开票三项要不要存回客户档案：同上，默认勾上（2026-12-07）
+  const [saveCustomerInfo, setSaveCustomerInfo] = useState(true)
   const [items, setItems] = useState<ItemDraft[]>([])
   const [draftId, setDraftId] = useState<number | null>(null)
   const [preview, setPreview] = useState<ContractDocxPreview | null>(null)
@@ -219,6 +230,15 @@ export default function ContractBuilderPage() {
     queryKey: ['contract-builder-customers', customerKeyword],
     queryFn: () => listCustomers({ keyword: customerKeyword.trim() || undefined, page: 1, page_size: 20 }),
     staleTime: 30_000,
+  })
+
+  // 客户详情：开票三项在档案里有值就直接显示（2026-12-07）。
+  // 注意**不写进 fields**：fields 是"业务员改过的值"，写进去核对页会标成「手填」，
+  // 看不出这项其实是系统从档案带的。这里只做展示回填，他一改才进 fields。
+  const customerDetailQuery = useQuery({
+    queryKey: ['contract-builder-customer-detail', customerId],
+    queryFn: () => getCustomer(customerId as number),
+    enabled: Boolean(customerId),
   })
 
   const subjectsQuery = useQuery({
@@ -350,6 +370,7 @@ export default function ContractBuilderPage() {
       items: itemRows.length ? itemRows : null,
       fields,
       save_subject_info: saveSubjectInfo,
+      save_customer_info: saveCustomerInfo,
     }
   }
 
@@ -526,6 +547,12 @@ export default function ContractBuilderPage() {
                   setVersionId(null)
                   setItems([])
                   setPreview(null)
+                  // 上一家手填的开票信息也要清：否则 A 家的税号会留在 B 家的合同上
+                  setFields((prev) => {
+                    const next = { ...prev }
+                    CUSTOMER_FIELDS.forEach((row) => delete next[row.key])
+                    return next
+                  })
                 }}
               />
             </Field>
@@ -630,24 +657,40 @@ export default function ContractBuilderPage() {
           }
         >
           <div style={GRID_2}>
-            {CUSTOMER_FIELDS.map((row, index) => (
-              <div
-                key={row.key}
-                // 三项放两列会剩一个空格，最后一项占满整行，右侧不留半截空白
-                style={
-                  index === CUSTOMER_FIELDS.length - 1 ? { gridColumn: '1 / -1' } : undefined
-                }
-              >
-                <Field label={row.label} required>
-                  <Input
-                    value={fields[row.key] ?? ''}
-                    placeholder={row.placeholder}
-                    onChange={(value) => setField(row.key, value)}
-                  />
-                </Field>
-              </div>
-            ))}
+            {CUSTOMER_FIELDS.map((row, index) => {
+              const archive = customerArchiveValue(customerDetailQuery.data, row.key)
+              return (
+                <div
+                  key={row.key}
+                  // 三项放两列会剩一个空格，最后一项占满整行，右侧不留半截空白
+                  style={
+                    index === CUSTOMER_FIELDS.length - 1 ? { gridColumn: '1 / -1' } : undefined
+                  }
+                >
+                  <Field
+                    label={row.label}
+                    required
+                    hint={archive ? '客户档案已带出，可直接改' : '客户档案里没有，请手填'}
+                  >
+                    <Input
+                      value={fields[row.key] ?? archive}
+                      placeholder={row.placeholder}
+                      onChange={(value) => setField(row.key, value)}
+                    />
+                  </Field>
+                </div>
+              )
+            })}
           </div>
+          <Checkbox
+            checked={saveCustomerInfo}
+            onChange={(e) => setSaveCustomerInfo(Boolean(e.target.checked))}
+            style={{ marginTop: 12 }}
+          >
+            <span style={{ fontSize: 13 }}>
+              把这三项存回客户档案（只补空、不覆盖，下次自动带出来）
+            </span>
+          </Checkbox>
         </SectionCard>
 
         <SectionCard

@@ -45,6 +45,9 @@ class Customer(Base, IdMixin, TimestampMixin):
     address: Mapped[str | None] = mapped_column(String(255), nullable=True)
     domain: Mapped[str | None] = mapped_column(String(128), nullable=True)
     tax_no: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    #: 法定代表人（2026-12-07）：开票资料和合同甲方段都要这一项。
+    #: 以前没有这一列，每份合同都现填、也存不回去；加进来才能在合同页带出和回写。
+    legal_person: Mapped[str | None] = mapped_column(String(64), nullable=True)
     #: 个人客户本人的联系方式（2026-12-05）。
     #:
     #: 企业客户的联系方式挂在 contacts 上（一家公司可以有多位联系人）；

@@ -264,6 +264,8 @@ export interface ContractDocxDraftPayload {
   fields: Record<string, string>
   /** 现填的乙方三项要不要存回主体档案（只补空、不覆盖） */
   save_subject_info?: boolean
+  /** 客户开票三项要不要存回客户档案（只补空、不覆盖） */
+  save_customer_info?: boolean
 }
 
 export interface ContractDraft {
