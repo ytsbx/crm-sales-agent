@@ -1,0 +1,65 @@
+{
+  "task": "价格页去掉数据库字段名并发布",
+  "environment": "https://crm.mandla.cn",
+  "released_at_utc": "2026-12-07T10:35:19Z",
+  "release": {
+    "commit": "e5ab058c7e35fbf307504be1086914bef4f875fd",
+    "baseline_commit": "c215c1ab725b5aea9022e4d7228ff49f5a48334c",
+    "package_sha256": "2fe37594cdec8e77a8821c23f21809f78d625dc50b57a53f7837a7a27e714d45",
+    "release_backup": "/opt/crm-sales-agent/backup/unified-e5ab058c7e35-lqdpqu_a",
+    "release_tool_status": "verified"
+  },
+  "record_rebaseline": {
+    "reason": "并行会话在 18:17 将生产前端更新为 c215c1ab，原记录仍是 b35b6f9f；发布前先按真实生产文件重建一致基线。",
+    "baseline_backup": "/opt/crm-sales-agent/backup/rebaseline-web-c215c1ab-20261207",
+    "backend_tree_matches_release": true
+  },
+  "web_dist_symlink_materialization": {
+    "reason": "统一发布入口不接受 web-dist 软链接；并行会话在 18:18 又建了软链接。",
+    "symlink_backup": "/opt/crm-sales-agent/backup/web-dist-symlink-pricing-copy-20261207/web-dist.symlink",
+    "old_target": "/opt/crm-sales-agent/app/web-dist-20261207-status",
+    "final_type": "real_directory"
+  },
+  "service": {
+    "unit": "crm-sales.service",
+    "state": "active",
+    "health_database": "ok",
+    "public_status": 200,
+    "migration_head": "b7c3d9e1a4f2"
+  },
+  "copy_changes": [
+    "弹窗出厂价占位：聚水潭同步的成本价，不含税总成本",
+    "弹窗建议零售价占位：聚水潭同步的参考报价，下次同步会覆盖手工填写",
+    "价格指标说明：来自聚水潭",
+    "未同步提示：聚水潭还没同步到建议零售价",
+    "口径说明：出厂价取聚水潭的不含税总成本，建议零售价取聚水潭给客户的参考报价",
+    "价格规则说明：统一取聚水潭的建议零售价",
+    "建议零售价术语提示：聚水潭同步的建议零售价"
+  ],
+  "verification": {
+    "current_chunk": "PriceCenterPage-LkkKe6tX.js",
+    "old_raw_strings_in_current_chunk": 0,
+    "new_modal_placeholders_visible": true,
+    "browser_role": "刘涛 / 管理员",
+    "sku": "3203ZYSG",
+    "price_rows": {
+      "effective_from": "2026-12-07",
+      "factory_cost": "¥77.90",
+      "sale_price": "¥93.48",
+      "status": "生效中",
+      "remark": "聚水潭同步"
+    },
+    "screenshot": "prod-price-modal-clean-copy-20261207.png"
+  },
+  "notes": [
+    "旧哈希资源仍保留给已打开页签，浏览器需刷新才会加载新价格页。",
+    "当前首页 index.html 已引用新入口包，刷新后弹窗不再出现 cost_price / sale_price。"
+  ],
+  "git": {
+    "main_branch": "release/product-list-polish-20261205",
+    "main_commit": "e5ab058c7e35fbf307504be1086914bef4f875fd",
+    "fix_branch": "fix/pricing-copy-20261207",
+    "github_pushed": true,
+    "gitee_pushed": false
+  }
+}
