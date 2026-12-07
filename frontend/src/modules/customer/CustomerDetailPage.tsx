@@ -927,6 +927,7 @@ export default function CustomerDetailPage() {
                     region: customer.region ?? '',
                     address: customer.address ?? '',
                     tax_no: customer.tax_no ?? '',
+                    legal_person: customer.legal_person ?? '',
                     source: displayCustomerSource(customer.source),
                     level: customer.level ?? null,
                     remark: customer.remark ?? '',
@@ -1101,6 +1102,7 @@ export default function CustomerDetailPage() {
                 }
               />
               <Field label="统一社会信用代码" value={customer.tax_no ?? '-'} hideIfEmpty />
+              <Field label="法定代表人" value={customer.legal_person ?? '-'} hideIfEmpty />
               {/* 个人客户就是本人：联系方式在客户档案上，不在联系人里（2026-12-05）。
                   后端已按联系人同一套权限脱敏；这里是"有权限的人也不一眼摊开"。 */}
               <Field label="手机号" value={maskOwn(customer.phone, maskPhone)} hideIfEmpty />
@@ -2090,6 +2092,15 @@ export default function CustomerDetailPage() {
             <div style={{ marginTop: 4, fontSize: 12, color: 'var(--crm-text-3)' }}>
               18 位统一社会信用代码（营业执照右上角，最后一位是校验码）；个人、境外客户可留空
             </div>
+          </div>
+          <div>
+            {/* 2026-12-07 新加：合同甲方段和开票资料都要法定代表人 */}
+            <div style={{ marginBottom: 4 }}>法定代表人</div>
+            <Input
+              value={editForm.legal_person ?? ''}
+              placeholder="姓名，如：张三"
+              onChange={(v) => setEditForm({ ...editForm, legal_person: v })}
+            />
           </div>
           <div>
             <div style={{ marginBottom: 4 }}>备注</div>

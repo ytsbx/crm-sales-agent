@@ -140,7 +140,7 @@ def _sku_rejection(sku: Sku | None, code: str) -> str | None:
 
 RULE_TEMPLATE_HEADERS = [
     "SKU编码", "客户等级(留空=通用)", "数量下限", "数量上限(留空=不限)",
-    "标准价", "指导价", "最低保护价", "目标利润率(如0.30)",
+    "最低保护价", "目标利润率(如0.30)",
     "生效起始日(YYYY-MM-DD)", "生效截止日(YYYY-MM-DD)", "历史标记(填1=历史资料)", "备注",
 ]
 
@@ -149,8 +149,8 @@ RULE_TEMPLATE_HEADERS = [
 async def price_rule_template(_: CurrentUser = Depends(require_permission("price:manage"))):
     content = csv_bytes(
         [
-            ["SKU-001", "核心", "100", "999", "95", "85", "70", "0.30", "2026-10-01", "2026-12-31", "", "四季度促销档"],
-            ["SKU-001", "", "1", "", "", "100", "", "", "2025-01-01", "2025-06-30", "1", "去年成交价，仅留档（A14）"],
+            ["SKU-001", "核心", "100", "999", "70", "0.30", "2026-10-01", "2026-12-31", "", "四季度保护价档"],
+            ["SKU-001", "", "1", "", "60", "", "2025-01-01", "2025-06-30", "1", "去年保护价，仅留档（A14）"],
         ],
         RULE_TEMPLATE_HEADERS,
     )
@@ -193,7 +193,7 @@ async def import_price_rules(
     raw = await read_upload_bytes(file)
     file_sha256 = hashlib.sha256(raw).hexdigest()
     rows = parse_csv_bytes(
-        raw, required_headers=["SKU编码", "指导价"], label="文件"
+        raw, required_headers=["SKU编码", "最低保护价"], label="文件"
     )
     report = ImportReport("price_rule", len(rows))
 
@@ -214,9 +214,7 @@ async def import_price_rules(
         min_qty = errs.decimal(row.get("数量下限"), "数量下限")
         min_qty = Decimal(0) if min_qty is None else min_qty
         max_qty = errs.decimal(row.get("数量上限(留空=不限)"), "数量上限")
-        guide_price = errs.decimal(row.get("指导价"), "指导价", required=True)
-        standard_price = errs.decimal(row.get("标准价"), "标准价")
-        minimum_price = errs.decimal(row.get("最低保护价"), "最低保护价")
+        minimum_price = errs.decimal(row.get("最低保护价"), "最低保护价", required=True)
         target_margin = errs.decimal(row.get("目标利润率(如0.30)"), "目标利润率")
         effective_from = errs.date_value(row.get("生效起始日(YYYY-MM-DD)"), "生效起始日")
         effective_to = errs.date_value(row.get("生效截止日(YYYY-MM-DD)"), "生效截止日")
@@ -226,8 +224,6 @@ async def import_price_rules(
             errs,
             min_qty=min_qty,
             max_qty=max_qty,
-            standard_price=standard_price,
-            guide_price=guide_price,
             minimum_price=minimum_price,
             target_margin=target_margin,
             effective_from=effective_from,
@@ -281,8 +277,6 @@ async def import_price_rules(
                     customer_level=level,
                     min_qty=min_qty,
                     max_qty=max_qty,
-                    standard_price=standard_price,
-                    guide_price=guide_price,
                     minimum_price=minimum_price,
                     target_margin=target_margin,
                     effective_from=effective_from,
@@ -540,7 +534,7 @@ async def import_customer_prices(
 # ================================================================== 成本
 
 COST_TEMPLATE_HEADERS = [
-    "SKU编码", "采购成本", "生产成本", "包装成本", "加工成本",
+    "SKU编码", "出厂价", "建议零售价",
     "币种(默认CNY)", "生效起始日(YYYY-MM-DD)", "生效截止日(YYYY-MM-DD)", "备注",
 ]
 
@@ -548,7 +542,7 @@ COST_TEMPLATE_HEADERS = [
 @router.get("/costs/import-template")
 async def cost_template(_: CurrentUser = Depends(require_permission("price:manage"))):
     content = csv_bytes(
-        [["SKU-001", "12.5", "3", "0.8", "0.4", "CNY", "2026-10-01", "", "四季度采购价"]],
+        [["SKU-001", "100", "199", "CNY", "2026-10-01", "", "聚水潭价格兜底导入"]],
         COST_TEMPLATE_HEADERS,
     )
     return Response(
@@ -588,17 +582,12 @@ async def import_costs(
     user: CurrentUser = Depends(require_permission("price:manage")),
     session: AsyncSession = Depends(get_db),
 ):
-    """批量导入成本。按（SKU, 生效起始日）幂等：同日再导 = 更新那一版成本。
+    """批量导入价格。按（SKU, 生效起始日）幂等：同日再导 = 更新那一版价格。
 
-    第七批返修（7.4）的口径：
-    - **新建时四项成本全空 → 这行失败，不落库**。原实现把空白当 0，
-      于是"只填了 SKU 和生效日"的模板行会造出一条四项全零的成本，
-      而核价是靠"有没有成本行"判断成本已知的 —— 直接产生假毛利。
-      确实为零请显式填 0，那是"已知成本为零"，与"没填"是两件事；
-    - 只填部分 → 未填的列存 NULL（"未提供"），核价据此显示成本不完整，
-      不再把 NULL 当成 0 混进合计；
+    - 新建时出厂价和建议零售价都为空 → 这行失败，不落库；
     - 更新同日已有版本时，空白 = **保留旧值**；
-    - 币种只接受人民币（用户 2026-10-06 确认），外币成本本轮不支持。
+    - 日常价格由聚水潭同步，这个入口只做历史迁移或同步异常时的兜底；
+    - 币种只接受人民币（用户 2026-10-06 确认），外币成本不支持。
     """
     raw = await read_upload_bytes(file)
     file_sha256 = hashlib.sha256(raw).hexdigest()
@@ -615,10 +604,8 @@ async def import_costs(
         code = (row.get("SKU编码") or "").strip()
         errs = RowErrors(index, code)
 
-        purchase = errs.decimal(row.get("采购成本"), "采购成本", non_negative=True)
-        production = errs.decimal(row.get("生产成本"), "生产成本", non_negative=True)
-        package = errs.decimal(row.get("包装成本"), "包装成本", non_negative=True)
-        processing = errs.decimal(row.get("加工成本"), "加工成本", non_negative=True)
+        factory_cost = errs.decimal(row.get("出厂价"), "出厂价", non_negative=True)
+        sale_price = errs.decimal(row.get("建议零售价"), "建议零售价", non_negative=True)
         effective_from = errs.date_value(
             row.get("生效起始日(YYYY-MM-DD)"), "生效起始日", required=True
         )
@@ -647,19 +634,14 @@ async def import_costs(
         sku = sku_map[code]
 
         provided = {
-            "purchase_cost": purchase,
-            "production_cost": production,
-            "package_cost": package,
-            "processing_cost": processing,
+            "factory_cost": factory_cost,
+            "sale_price": sale_price,
         }
         # 与页面成本录入使用同一字段约束，避免数据库把微小正数静默舍入为零。
         try:
             CostCreate.model_validate({**provided, "effective_from": effective_from})
         except ValidationError as exc:
-            labels = {
-                "purchase_cost": "采购成本", "production_cost": "生产成本",
-                "package_cost": "包装成本", "processing_cost": "加工成本",
-            }
+            labels = {"factory_cost": "出厂价", "sale_price": "建议零售价"}
             for error in exc.errors():
                 field = str(error["loc"][0])
                 errs.add(
@@ -711,10 +693,8 @@ async def import_costs(
                     # 两次结论都是"更新"，于是 20 直接盖掉了别人刚写的 200）。
                     # 只喂真正参与更新的字段 —— 无关字段变动不该拦下这次导入。
                     baseline = baseline_fingerprint(
-                        existing.purchase_cost,
-                        existing.production_cost,
-                        existing.package_cost,
-                        existing.processing_cost,
+                        existing.factory_cost,
+                        existing.sale_price,
                         existing.effective_to,
                         existing.remark,
                     )
@@ -752,19 +732,17 @@ async def import_costs(
                     continue
 
                 if not filled:
-                    # 新建 + 四项全空：不能落一条"全零成本"，那会让核价以为成本已知
                     raise RowRejected(
-                        "四项成本全为空，不能新建成本版本：这会造出一条全零成本，"
-                        "核价会据此算出假毛利。请至少填一项；确实为零请显式填 0"
+                        "出厂价和建议零售价都为空，不能新建价格版本："
+                        "这会造出一条没有价格的记录，核价会据此算出假毛利。"
+                        "请至少填一个；确实为零请显式填 0"
                     )
 
                 cost = ProductCost(
                     sku_id=sku.id,
-                    # 未填的列存 NULL（"未提供"），不写 0（"明确为零"）
-                    purchase_cost=purchase,
-                    production_cost=production,
-                    package_cost=package,
-                    processing_cost=processing,
+                    factory_cost=factory_cost,
+                    sale_price=sale_price,
+                    cost_complete=factory_cost is not None,
                     currency=currency,
                     effective_from=effective_from,
                     effective_to=effective_to,

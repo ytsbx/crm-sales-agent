@@ -29,6 +29,7 @@ const LINK_BY_TYPE: Partial<Record<string, (id: number) => string>> = {
   payment: (id) => `/orders/${id}`,
   task: () => '/tasks',
   contract: (id) => `/documents?contract=${id}`,
+  product_name_change: () => '/products?tab=name-changes',
 }
 
 export default function NotificationBell() {
@@ -208,6 +209,7 @@ export default function NotificationBell() {
             : type === 'lead' ? '查看线索'
             : type === 'contract' ? '查看合同'
             : type === 'task' ? '打开销售任务'
+            : type === 'product_name_change' ? '去处理名称变更'
             : '查看相关记录'
           const message = isRecycle
             ? item.content?.replace('系统设置 → 业务规则 → 回收待复核', '客户中心 → 回收复核')

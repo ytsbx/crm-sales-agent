@@ -1,11 +1,11 @@
 """核价引擎。
 
 输入：SKU、数量、客户（可选）、运费（可选）、目标利润率（可选）
-输出：成本结构、建议价、建议区间、最低允许价、利润、利润率、是否需要审批
+输出：成本结构、建议零售价、建议区间、最低允许价、利润、利润率、是否需要审批
 
 兜底规则（业务确认前先跑起来，数值可在价格中心界面直接改）：
-- 无成本记录 → 按 0 处理并在结果里给出 warning，不静默骗人；
-- 无价格规则 → 标准价 = 成本 ÷ (1 − 默认目标利润率 30%)；
+- 无出厂价 → 按 0 处理并在结果里给出 warning，不静默骗人；
+- 无建议零售价（聚水潭 sale_price）→ 建议价为空并给出 warning，不拿成本反推；
 - 无价格权限 → 默认最低利润率 15%（与 07 计划的占位值一致）。
 """
 
@@ -52,10 +52,10 @@ def serialize_cost(cost: ProductCost, sku_code: str | None = None) -> dict:
         "id": cost.id,
         "sku_id": cost.sku_id,
         "sku_code": sku_code,
-        "purchase_cost": _f(cost.purchase_cost),
-        "production_cost": _f(cost.production_cost),
-        "package_cost": _f(cost.package_cost),
-        "processing_cost": _f(cost.processing_cost),
+        "factory_cost": _f(cost.factory_cost),
+        "sale_price": _f(cost.sale_price),
+        #: 业务页面统一叫「建议零售价」；标准价已合并进这个数
+        "suggested_retail_price": _f(cost.sale_price),
         "total_cost": _f(cost.total_cost),
         # 「未提供」（NULL）与「明确为 0」是两件事：前端据此显示"未填"而不是 0，
         # 核价据此提示成本不完整。第七批 7.4。
@@ -96,10 +96,6 @@ def serialize_price_rule(
         "min_qty_exact": format(rule.min_qty, 'f') if rule.min_qty is not None else None,
         "max_qty": _f(rule.max_qty),
         "max_qty_exact": format(rule.max_qty, 'f') if rule.max_qty is not None else None,
-        "standard_price": _f(rule.standard_price),
-        "standard_price_exact": format(rule.standard_price, 'f') if rule.standard_price is not None else None,
-        "guide_price": _f(rule.guide_price),
-        "guide_price_exact": format(rule.guide_price, 'f') if rule.guide_price is not None else None,
         # 最低保护价按权限隐藏（§7.3 复审）：与核价/查价同一判据（`price:manage`）
         "minimum_price": _f(rule.minimum_price) if can_see_cost else None,
         "minimum_price_exact": format(rule.minimum_price, 'f') if can_see_cost and rule.minimum_price is not None else None,
@@ -378,8 +374,6 @@ def check_price_rule_values(
     *,
     min_qty: Decimal | None,
     max_qty: Decimal | None,
-    standard_price: Decimal | None = None,
-    guide_price: Decimal | None = None,
     minimum_price: Decimal | None = None,
     agreed_price: Decimal | None = None,
     target_margin: Decimal | None = None,
@@ -388,12 +382,12 @@ def check_price_rule_values(
 ) -> None:
     """把一条价格规则的**数值与区间**问题收进 `errs`（对象只要有 `add(str)` 即可）。
 
-    覆盖两类规则：通用价格规则（标准价/指导价/最低保护价/利润率）与
+    覆盖两类规则：通用价格规则（最低保护价/利润率）与
     客户专属价（约定价 + 最低价）。传入哪些字段就校验哪些。
 
     为什么要收成一份（审查 2026-10-07 实测）：导入入口逐行校验（SAVEPOINT + RowErrors），
     而普通维护接口 `POST/PATCH /price-rules` 只查"区间重叠" —— 同一份数据
-    "导入被拦、换个接口就能写"：负指导价、数量下限大于上限、有效期倒置、利润率 2
+    "导入被拦、换个接口就能写"：负最低保护价、数量下限大于上限、有效期倒置、利润率 2
     全都能落库。取价与核价读的就是这些数字，脏数据会直接算错。
 
     ⚠️ **修改（PATCH）时必须传合并后的完整记录**，不能只传改了的那几个字段 ——
@@ -405,8 +399,6 @@ def check_price_rule_values(
     for label, value in (
         ("数量下限", min_qty),
         ("数量上限", max_qty),
-        ("标准价", standard_price),
-        ("指导价", guide_price),
         ("最低保护价", minimum_price),
         ("约定价", agreed_price),
     ):
@@ -650,7 +642,7 @@ async def find_customer_price_conflict(
 SOURCE_LABELS = {
     "customer_specific": "客户专属价",
     "level": "客户等级价",
-    "general": "通用指导价",
+    "general": "建议零售价",
 }
 
 
@@ -689,12 +681,13 @@ async def lookup_applicable_price(
 ) -> dict:
     """统一查价（方案 §4：只回答「卖多少、依据是什么」）。
 
-    - 顺序：客户专属价 → 客户等级价 → 通用指导价；
-    - 等级价存在但没维护指导价 → 回退通用价并**明确标注**（D4 已确认）；
-    - 都没有 → `status=pending`（待定价），不做成本推算兜底（D4/D5）；
-    - 成本/最低保护价由路由层按 `price:manage` 权限决定是否附加，这里不输出；
-    - `include_customer_specific` **不传就按客户自动判**（公海客户不参与专属价，
-      见 `customer_specific_allowed`）；显式传 `True/False` 可覆盖。
+    2026-12-07 起价格来源只有两层：
+
+    1. 客户专属价（协议价）优先；
+    2. 其余客户一律取聚水潭 `sale_price`（建议零售价）。
+
+    标准价不再单独维护，折扣分母就是这里的建议零售价；最低保护价只用于审批，
+    不参与对客报价。聚水潭没维护 `sale_price` 时返回 `pending`，不再拿成本反推价。
     """
     if snapshot_out is not None:
         snapshot_out["unit_price"] = None
@@ -702,31 +695,20 @@ async def lookup_applicable_price(
         include_customer_specific = customer_specific_allowed(customer)
     # 停用/删除的 SKU 不给有效价（issue #7 实测：停用后查价仍返回
     # `status=ok` + 有效适用价，销售照拿它去报价）。
-    # 查价是**新业务**入口，所以这里直接拒；历史单据不经过这里。
     from app.modules.product.service import require_available_sku
 
     await require_available_sku(session, sku_id)
-    level = (customer.level or "").strip() or None
 
-    async def rule_payload(rule: PriceRule, source: str, note: str | None = None) -> dict:
-        if snapshot_out is not None:
-            snapshot_out["unit_price"] = rule.guide_price
-        return {
-            "status": "ok",
-            "source": source,
-            "source_label": SOURCE_LABELS[source],
-            "unit_price": _f(rule.guide_price),
-            "unit_price_exact": format(rule.guide_price, 'f') if rule.guide_price is not None else None,
-            "standard_price": _f(rule.standard_price),
-            "standard_price_exact": format(rule.standard_price, 'f') if rule.standard_price is not None else None,
-            "minimum_price": _f(rule.minimum_price),
-            "minimum_price_exact": format(rule.minimum_price, 'f') if rule.minimum_price is not None else None,
-            "currency": rule.currency,
-            "rule_id": rule.id,
-            "effective_from": rule.effective_from,
-            "effective_to": rule.effective_to,
-            "fallback_note": note,
-        }
+    cost = await get_effective_cost(session, sku_id, on_date)
+    suggested = cost.sale_price if cost is not None else None
+    rule = await find_price_rule(
+        session,
+        sku_id=sku_id,
+        quantity=quantity,
+        customer_level=(customer.level or "").strip() or None,
+        on_date=on_date,
+    )
+    minimum_price = rule.minimum_price if rule is not None else None
 
     customer_price = (
         await find_customer_price(
@@ -744,7 +726,8 @@ async def lookup_applicable_price(
             "source_label": SOURCE_LABELS["customer_specific"],
             "unit_price": _f(customer_price.agreed_price),
             "unit_price_exact": format(customer_price.agreed_price, 'f') if customer_price.agreed_price is not None else None,
-            "standard_price": None,
+            "standard_price": _f(customer_price.agreed_price),
+            "standard_price_exact": format(customer_price.agreed_price, 'f') if customer_price.agreed_price is not None else None,
             "minimum_price": _f(customer_price.minimum_price),
             "minimum_price_exact": format(customer_price.minimum_price, 'f') if customer_price.minimum_price is not None else None,
             "currency": customer_price.currency,
@@ -754,36 +737,34 @@ async def lookup_applicable_price(
             "fallback_note": None,
         }
 
-    level_rule = await find_price_rule(
-        session, sku_id=sku_id, quantity=quantity, customer_level=level, on_date=on_date
-    )
-    if level and level_rule is not None and level_rule.customer_level == level:
-        # 命中等级专属规则（level 为空的客户走通用价，不能被标成"客户等级价"）
-        if level_rule.guide_price is not None:
-            return await rule_payload(level_rule, "level")
-        # 等级价没维护指导价：按 D4 回退通用价并标注
-        general = await find_price_rule(
-            session, sku_id=sku_id, quantity=quantity, customer_level=None, on_date=on_date
-        )
-        if general is not None and general.guide_price is not None:
-            return await rule_payload(
-                general, "general", f"{level} 级价未维护指导价，已回退通用指导价"
-            )
-        return {"status": "pending", "source": None, "source_label": None,
-                "unit_price": None, "fallback_note": f"{level} 级价未维护指导价，且无通用指导价"}
+    if suggested is not None:
+        if snapshot_out is not None:
+            snapshot_out["unit_price"] = suggested
+        return {
+            "status": "ok",
+            "source": "general",
+            "source_label": SOURCE_LABELS["general"],
+            "unit_price": _f(suggested),
+            "unit_price_exact": format(suggested, 'f'),
+            # 建议零售价同时充当标准价/折扣分母，避免再维护第二个数
+            "standard_price": _f(suggested),
+            "standard_price_exact": format(suggested, 'f'),
+            "minimum_price": _f(minimum_price),
+            "minimum_price_exact": format(minimum_price, 'f') if minimum_price is not None else None,
+            "currency": "CNY",
+            "rule_id": rule.id if rule is not None else None,
+            "effective_from": rule.effective_from if rule is not None else None,
+            "effective_to": rule.effective_to if rule is not None else None,
+            "fallback_note": None,
+        }
 
-    if level_rule is not None and level_rule.guide_price is not None:
-        # 没有等级规则（或客户无等级），find_price_rule 直接回了通用规则。
-        # 客户有等级但没维护该级规则时，回退必须标注（A03/D4：回退须可解释）
-        note = (
-            f"{level} 级价未维护，已回退通用指导价"
-            if level and level_rule.customer_level != level
-            else None
-        )
-        return await rule_payload(level_rule, "general", note)
-
-    return {"status": "pending", "source": None, "source_label": None,
-            "unit_price": None, "fallback_note": None}
+    return {
+        "status": "pending",
+        "source": None,
+        "source_label": None,
+        "unit_price": None,
+        "fallback_note": "聚水潭未维护建议零售价（sale_price）",
+    }
 
 
 async def resolve_discount_limit(session: AsyncSession, role_codes: list[str]) -> Decimal | None:
@@ -993,23 +974,22 @@ async def calculate_price(
             "该 SKU 无生效成本：利润不可计算，利润类审批判定停用；"
             "可按已维护售价保存草稿，但补齐成本前不能正式提交、发送、对客导出或转订单"
         )
-    purchase = (cost.purchase_cost if cost else None) or ZERO
-    production = (cost.production_cost if cost else None) or ZERO
-    package = (cost.package_cost if cost else None) or ZERO
-    processing = (cost.processing_cost if cost else None) or ZERO
-    goods_cost = purchase + production + package + processing
+    factory_cost = (cost.factory_cost if cost else None)
+    goods_cost = factory_cost or ZERO
+    suggested_retail_price = cost.sale_price if cost else None
     # 成本不完整（部分列未提供，NULL 而不是 0）时必须说出来：合计把 NULL 当 0，
     # 算出来的毛利率看起来正常，实际是"少算了成本"的高估。第七批 7.4。
     missing_cost_items = cost.missing_components if cost else []
     if missing_cost_items:
-        # 一条话说完"缺什么 + 后果 + 怎么办"（原来只说了"合计按 0 计入、
-        # 毛利率偏高"，没说清**哪些价格因此不给了** —— 用户看到成本 10、
-        # 底价却是空，只会以为系统坏了）。
         warnings.append(
-            "该 SKU 的生效成本不完整（缺：" + "、".join(missing_cost_items)
-            + "）：合计按 0 计入，毛利率会偏高；且凡是由成本反推的价格一律不给"
-            "（保护价、授权底价、绝对底价，以及按成本加目标利润的试算价），"
-            "毛利类审批判定同步停用。补齐这四项后自动恢复"
+            "该 SKU 没有可用的出厂价（聚水潭 cost_price 未维护）："
+            "利润不可计算，凡是由成本反推的价格一律不给；"
+            "可按已维护的建议零售价保存草稿，但补齐出厂价前不能正式提交、发送、对客导出或转订单"
+        )
+    if has_cost and cost is not None and cost.sale_price is None:
+        warnings.append(
+            "该 SKU 未维护建议零售价（聚水潭 sale_price）："
+            "报价不会自动带出建议价，请由业务员手工填写"
         )
 
     if package_type and package_type != (sku.package_type or None):
@@ -1023,19 +1003,8 @@ async def calculate_price(
     rule = await find_price_rule(
         session, sku_id=sku_id, quantity=quantity, customer_level=resolved_level
     )
-    if (
-        resolved_level
-        and rule is not None
-        and rule.customer_level == resolved_level
-        and rule.guide_price is None
-    ):
-        # 等级专属规则未维护指导价时，回退到通用指导价；不能让报价行把
-        # 成本反推的内部试算误当成销售价。
-        general_rule = await find_price_rule(
-            session, sku_id=sku_id, quantity=quantity, customer_level=None
-        )
-        if general_rule is not None and general_rule.guide_price is not None:
-            rule = general_rule
+    # 价格规则现在只承载最低保护价与目标利润率；建议零售价统一由
+    # SKU 当前价格的 sale_price（聚水潭）提供，不再按客户等级维护第二份指导价。
     if rule is None:
         warnings.append("该 SKU 没有匹配的价格规则")
     customer_rule = (
@@ -1088,28 +1057,20 @@ async def calculate_price(
             warnings.append(logistics_warning)
     logistics = logistics_cost or ZERO
 
-    # 产品核价基础 = **商品成本**（采购+生产+包装+加工）。
+    # 产品核价基础 = **出厂价**（聚水潭 cost_price，不含税总成本）。
     # 运费按代收代付处理，不进产品定价基数 —— 见本函数 docstring 的
     # 「运费与产品价格分离」。老版本回看时才用 logistics_in_base_cost=True。
     base_cost = goods_cost + logistics if logistics_in_base_cost else goods_cost
-    # ⚠️ `standard_price` 允许为 **0**（`pricing/schema.py:77` 的约束是 `ge=0`）——
-    # 用 `or` 回退会把"我就是要标准价 0"当成"没填"，静默改成按成本反推的值。
-    # 实测（2026-10-14）：规则里写 `standard_price=0` 时返回 `28.57`
-    # （成本 ÷ (1−利润率)），与规则里写的数不一致。判"有没有填"只能看 `is None`。
-    standard_price = rule.standard_price if rule else None
-    if standard_price is None and cost_trustworthy:
-        standard_price = base_cost / (Decimal(1) - margin)
-    # 同样逐级判 `is not None`：`agreed_price` 是 `gt=0`（不能为 0），
-    # 但 `guide_price` / `standard_price` 是 `ge=0` —— 把"协议价/指导价 0 元"
-    # 当没填，会让客户专属价或规则里明确写的 0 被成本反推价顶掉。
+    # 标准价不再独立维护：折扣分母直接用建议零售价（聚水潭 sale_price）。
+    # 没有 sale_price 时宁可为空，也不拿成本反推一个“看起来像标准价”的数，
+    # 否则业务会把它当成聚水潭主数据去报价。
+    standard_price = suggested_retail_price
     recommended = customer_rule.agreed_price if customer_rule else None
-    if recommended is None and rule is not None:
-        recommended = rule.guide_price
+    if recommended is None:
+        recommended = suggested_retail_price
     amount_target = target_profit_amount if target_margin is None else None
-    if recommended is None and cost_trustworthy and amount_target is None:
-        recommended = base_cost / (Decimal(1) - margin)
 
-    # 已维护的协议价或指导价优先。只有缺少适用售价时，才以达标价作为建议价。
+    # 已维护的协议价或建议零售价优先。只有缺少适用售价时，才以达标价作为建议价。
     target_profit_price: Decimal | None = None
     profit_target_met: bool | None = None
     if amount_target is not None:
@@ -1124,7 +1085,7 @@ async def calculate_price(
             if not profit_target_met:
                 warnings.append("当前适用价达不到目标单件利润，请查看达标试算价")
     if recommended is None:
-        warnings.append("暂无可用建议价，请维护完整成本或价格规则")
+        warnings.append("暂无可用建议价，请先在聚水潭维护 sale_price，或由业务员手工填写拟报价")
 
     min_margin, can_approve = await resolve_min_margin(session, role_codes or [])
     # 授权底价由利润率反推——没有成本就没有授权底价（利润类判定同步停用）
@@ -1264,8 +1225,8 @@ async def calculate_price(
         and discount_pct > Decimal(str(role_discount_limit)) * 100
     )
 
-    # 有成本行但四项缺项必须人工审批，合计为零也不能视为无成本。
-    # 无成本记录继续按 A06/D5 处理；四项显式为零属于完整成本。
+    # 有价格行但出厂价缺失必须人工审批，不能视为“零成本”。
+    # 无价格记录继续按 A06/D5 处理；显式 0 属于完整成本。
     cost_incomplete = has_cost and not cost.is_complete
     cost_floor_unreliable = cost_incomplete
     approval_required = bool(
@@ -1316,7 +1277,7 @@ async def calculate_price(
     if snapshot_out is not None:
         snapshot_out.update({
             "goods_cost": goods_cost,
-            "package_cost": package,
+            "package_cost": ZERO,
             "logistics_cost": logistics,
             "standard_price": standard_price,
             "recommended_price": recommended,
@@ -1353,24 +1314,22 @@ async def calculate_price(
             "profit_target_met": profit_target_met,
         },
         "cost": {
-            "purchase_cost": _f(purchase),
-            "production_cost": _f(production),
-            "package_cost": _f(package),
-            "processing_cost": _f(processing),
+            "factory_cost": _f(factory_cost),
+            "sale_price": _f(suggested_retail_price),
+            #: 建议零售价与标准价共用同一个数，保留这个别名给旧前端/Agent 平滑读取
+            "suggested_retail_price": _f(suggested_retail_price),
             "goods_cost": _f(goods_cost),
             "logistics_cost": _f(logistics),
             "base_cost": _f(base_cost),
             #: 本次核价是否把运费算进了 base_cost。新口径恒为 False；
             #: 只有回看历史版本才会是 True。给前端如实标注用，别拿它当开关。
             "logistics_in_base_cost": logistics_in_base_cost,
-            #: 产品成本四项**是否填全**（第七批 P1-1）。四项里有 NULL 就是 False。
-            #: 为什么要单独给这个键：`goods_cost` 把 NULL 当 0 合计，"只填了一项"
-            #: 看上去是个正常的正数，谁也算不出它不完整 —— 报价快照要把这个判断
-            #: 一起存下来，审批侧才不至于拿虚高毛利去免审。
-            #: 无成本记录时给 False（本来就谈不上完整，且下游已有"无成本"分支）。
+            #: 出厂价是否可用（聚水潭 cost_price 已维护）。
+            #: 报价快照要把这个判断一起存下来，审批侧才不至于拿虚高毛利去免审。
+            #: 无价格记录时给 False（本来就谈不上完整，且下游已有"无成本"分支）。
             "cost_complete": bool(cost.is_complete) if cost else False,
             "cost_missing_items": list(cost.missing_components) if cost else [],
-            "source": "价格中心成本表（生效中）" if cost else "无成本记录",
+            "source": "聚水潭 cost_price / sale_price（生效中）" if cost else "无价格记录",
         },
         "price_rule": serialize_price_rule(rule, sku.sku_code) if rule else None,
         "customer_price_rule": serialize_customer_price(customer_rule, sku.sku_code) if customer_rule else None,

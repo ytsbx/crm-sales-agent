@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
 
-import { matchMenu } from '../../app/menu'
+import { MENU_ACCENT, matchMenu } from '../../app/menu'
 
 /**
  * 统一的页面头：标题 + 副标题 + 右侧操作区。
@@ -23,7 +23,10 @@ export default function PageHeader({
   className?: string
 }) {
   const { pathname } = useLocation()
-  const Icon = matchMenu(pathname)?.icon
+  const menu = matchMenu(pathname)
+  const Icon = menu?.icon
+  // 每个模块一个识别色：换页时标题图标跟着变，才知道"这是另一个模块"。
+  const accent = menu ? MENU_ACCENT[menu.key] : undefined
 
   return (
     <div
@@ -38,7 +41,11 @@ export default function PageHeader({
     >
       <div className="page-header-title">
         {Icon && (
-          <span className="page-header-icon" aria-hidden="true">
+          <span
+            className="page-header-icon"
+            aria-hidden="true"
+            style={accent ? { color: accent.fg, background: accent.bg } : undefined}
+          >
             <Icon />
           </span>
         )}

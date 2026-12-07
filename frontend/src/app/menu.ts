@@ -249,3 +249,48 @@ export function menuLabel(
   // ……都没命中，说明这是个什么管理权限都没有的普通成员，用他看得懂的那个名字。
   return item.plainLabel ?? item.label
 }
+
+/**
+ * 每个模块的识别色（页头图标用）。
+ *
+ * 2026-12-07 主人问"颜色能不能丰富一点，只有蓝黑灰吗"：
+ * 原来所有页面的标题图标都是同一个蓝底方块，换个模块只有文字变了，
+ * 从台账跳到回款再跳订单，视觉上像没动过。
+ *
+ * 这里给每个模块一个低饱和色：**底色是 8% 左右的极浅同色系，字是深同色系**，
+ * 所以一屏只多一层很淡的色差，不会变成彩色贴纸墙。
+ * 取色原则和 `--crm-*` 一致：彩度不拉满、明度够读。
+ */
+export interface MenuAccent {
+  /** 图标描边色 */
+  fg: string
+  /** 图标底色 */
+  bg: string
+}
+
+export const MENU_ACCENT: Record<string, MenuAccent> = {
+  workbench: { fg: '#2f6df6', bg: '#eaf1fe' },
+  tasks: { fg: '#4f46e5', bg: '#eef0ff' },
+  leads: { fg: '#0d7d74', bg: '#e4f5f2' },
+  customers: { fg: '#0e7490', bg: '#e3f4f9' },
+  'duplicate-cases': { fg: '#6b5b95', bg: '#f1eefb' },
+  opportunities: { fg: '#7431d3', bg: '#f2e9fe' },
+  quotes: { fg: '#0369a1', bg: '#e6f3fb' },
+  samples: { fg: '#c2417a', bg: '#fdeef4' },
+  orders: { fg: '#15803d', bg: '#e9f7ee' },
+  receivables: { fg: '#b45309', bg: '#fdf1e3' },
+  products: { fg: '#3f7d20', bg: '#eef7e6' },
+  prices: { fg: '#a16207', bg: '#fdf5e4' },
+  logistics: { fg: '#0f766e', bg: '#e5f5f3' },
+  approvals: { fg: '#c2410c', bg: '#fdeee7' },
+  documents: { fg: '#6d28d9', bg: '#f3ecff' },
+  library: { fg: '#3f5c8a', bg: '#eaf0f8' },
+  cases: { fg: '#a16207', bg: '#fdf5e4' },
+  insights: { fg: '#0d9488', bg: '#e4f6f4' },
+  inquiries: { fg: '#be185d', bg: '#fdeaf2' },
+  analytics: { fg: '#4338ca', bg: '#ecebfe' },
+  agent: { fg: '#7c3aed', bg: '#f3ecff' },
+  wecom: { fg: '#0f9d58', bg: '#e7f7ee' },
+  'recycle-bin': { fg: '#9a3412', bg: '#fbeee9' },
+  settings: { fg: '#5b6272', bg: '#f1f3f6' },
+}

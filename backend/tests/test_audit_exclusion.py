@@ -30,9 +30,16 @@ def client():
     from app.modules.order.model import OrderDraft
     from app.modules.quote.model import Quote, QuoteCharge, QuoteItem, QuoteVersion
     from app.modules.sample.model import SampleItem, SampleRequest
+    # 2026-12-07：报价明细外键指向 skus，这张表没注册就会在建表阶段抛
+    # NoReferencedTableError。补上依赖表，测试才能回到它真正要验证的筛选逻辑。
+    from app.modules.product.model import Product, Sku, SkuFieldAuthority, SkuMasterVersion
+    from app.modules.opportunity.model import Opportunity, OpportunityStage
+    from app.modules.customer.model import Customer, CustomerFollower
 
     for model in (Department, User, AuditLog, BizDoc, SalesCase, ContractDocument, OaInstance,
-                  CustomInquiry, OrderDraft, Quote, QuoteCharge, QuoteItem, QuoteVersion, SampleItem, SampleRequest):
+                  CustomInquiry, OrderDraft, Product, Sku, SkuFieldAuthority, SkuMasterVersion,
+                  Customer, CustomerFollower, OpportunityStage, Opportunity,
+                  Quote, QuoteCharge, QuoteItem, QuoteVersion, SampleItem, SampleRequest):
         model.__table__.create(engine)
     with Session(engine) as session:
         for identity, action, kind in [(1,'update','customer'), (2,'create','quote'), (3,'approve','quote'),

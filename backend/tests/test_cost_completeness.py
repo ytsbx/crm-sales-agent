@@ -62,28 +62,24 @@ class TestItemCostIsComplete:
         )
 
     def test_product_cost_reports_missing_components(self):
-        """`is_complete` 的判据本身（只填采购 = 不完整；显式 0 算填了）。"""
+        """`is_complete` 的判据本身（出厂价缺失 = 不完整；显式 0 算填了）。"""
         partial = ProductCost(
             sku_id=1,
             effective_from=date(2026, 1, 1),
-            purchase_cost=Decimal("10"),
-            production_cost=None,
-            package_cost=None,
-            processing_cost=None,
+            factory_cost=None,
+            sale_price=Decimal("199"),
         )
         assert not partial.is_complete
-        assert partial.missing_components == ["生产成本", "包装成本", "加工成本"]
-        assert partial.total_cost == Decimal("10")  # 把 NULL 当 0 —— 所以必须另看 is_complete
+        assert partial.missing_components == ["出厂价"]
+        assert partial.total_cost == Decimal("0")  # 没有出厂价时不能把建议零售价当成本
 
         full = ProductCost(
             sku_id=1,
             effective_from=date(2026, 1, 1),
-            purchase_cost=Decimal("10"),
-            production_cost=Decimal("0"),
-            package_cost=Decimal("0"),
-            processing_cost=Decimal("0"),
+            factory_cost=Decimal("10"),
+            sale_price=None,
         )
-        assert full.is_complete, "显式填 0 意思是「不花钱」，不是「没填」，不能当成不完整"
+        assert full.is_complete, "出厂价填了就是可核成本；建议零售价缺失走手工报价"
 
 
 class TestSnapshotPersistsCompleteness:

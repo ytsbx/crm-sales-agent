@@ -72,7 +72,7 @@ async def test_cost_create_rejects_same_day_duplicate():
             raw.add(Sku(id=1, product_id=1, sku_code="SKU-1", name="SKU"))
             raw.commit()
             actor = make_user(1, permissions=("price:manage",), data_scope="all")
-            payload = CostCreate(effective_from=date(2026, 1, 1), purchase_cost=D("10"))
+            payload = CostCreate(effective_from=date(2026, 1, 1), factory_cost=D("10"))
             await pricing_router.create_cost(1, payload, _request(), actor, SyncSessionAsAsync(raw))
             with pytest.raises(AppError) as caught:
                 await pricing_router.create_cost(1, payload, _request(), actor, SyncSessionAsAsync(raw))

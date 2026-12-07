@@ -1657,15 +1657,17 @@ async def apply_current_basis_to_item(
             resolved_level
             and rule is not None
             and rule.customer_level == resolved_level
-            and rule.guide_price is None
+            and rule.minimum_price is None
         ):
+            # 等级规则只维护了目标利润率、没维护保护价时，回退通用规则的保护价；
+            # 建议零售价统一来自聚水潭，不再参与这里的取规则。
             general_rule = await pricing_service.find_price_rule(
                 session,
                 sku_id=item.sku_id,
                 quantity=quantity,
                 customer_level=None,
             )
-            if general_rule is not None and general_rule.guide_price is not None:
+            if general_rule is not None:
                 rule = general_rule
         customer_rule = (
             await pricing_service.find_customer_price(
@@ -1826,18 +1828,16 @@ async def build_item_snapshot(
         if Decimal(str(quoted_price)) <= 0:
             raise AppError(ErrorCode.PARAM_ERROR, "拟报价单价必须大于 0", 422)
         price = Decimal(str(quoted_price))
-    elif (
-        (result.get("customer_price_rule") or {}).get("agreed_price") is not None
-        or (result.get("price_rule") or {}).get("guide_price") is not None
-    ) and result["recommended_price"] is not None:
-        # 未传拟报价时只允许采用已维护的客户专属价/指导价；成本反推值仅供内部
-        # 试算，不得因为它出现在 recommended_price 中就自动写成对客报价。
+    elif result["recommended_price"] is not None:
+        # 未传拟报价时只允许采用已维护的客户专属价或聚水潭建议零售价；
+        # 成本反推值仅供内部试算，不得自动写成对客报价。
         price = snapshot_values["recommended_price"]
     else:
         # A06/D5：缺少已批准销售价时，不能把成本推算建议变成正式报价。
         raise AppError(
             ErrorCode.PARAM_ERROR,
-            f"SKU {sku.sku_code} 无适用售价；成本试算不能作为正式报价，请维护指导价或手工填写拟报价",
+            f"SKU {sku.sku_code} 无适用售价；成本试算不能作为正式报价，"
+            "请先在聚水潭维护 sale_price，或手工填写拟报价",
             422,
         )
     # 利润必须与报价同币种，否则会拿美元价减人民币成本（曾算出 -452% 的利润率）。

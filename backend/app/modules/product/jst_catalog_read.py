@@ -20,7 +20,7 @@ def parse_page(result, expected_page, *, kind="sku"):
     page, next_page = data.get('page_index'), data.get('has_next')
     if page != expected_page or type(next_page) is not bool or (next_page and not data['datas']):
         raise ValueError('Invalid catalog pagination')
-    fields = ('autoid','sku_id','i_id','name','pic','pic_big','enabled')
+    fields = ('autoid','sku_id','i_id','name','pic','pic_big','enabled','cost_price','sale_price')
     records = [{key:row.get(key) for key in fields} for row in data['datas']]
     if kind == 'bundle':
         for raw, record in zip(data['datas'], records):

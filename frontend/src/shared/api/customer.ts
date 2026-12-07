@@ -30,6 +30,8 @@ export interface CustomerPayload {
    * （`backend/app/core/tax_no.py`），空格/全角/小写会被规范化，留空表示个人或境外客户。
    */
   tax_no?: string | null
+  /** 法定代表人（2026-12-07）：开票资料与合同甲方段要这一项 */
+  legal_person?: string | null
   source?: string | null
   level?: string | null
   remark?: string | null

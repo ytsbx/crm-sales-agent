@@ -13,9 +13,9 @@ from app.modules.pricing.model import ProductCost, PriceRule
 from app.modules.pricing.schema import PricingRequest, PricingSimulation
 
 
-def add_cost(raw, amount='0.9876'):
-    raw.add(ProductCost(sku_id=1, effective_from=date(2020, 1, 1), purchase_cost=D(amount),
-                        production_cost=D(0), package_cost=D(0), processing_cost=D(0)))
+def add_cost(raw, amount='0.9876', sale_price=None):
+    raw.add(ProductCost(sku_id=1, effective_from=date(2020, 1, 1), factory_cost=D(amount),
+                        sale_price=D(sale_price) if sale_price is not None else None))
     raw.flush()
 
 
@@ -34,10 +34,7 @@ async def test_margin_candidate_uses_four_decimals_and_half_up(case, margin, exp
 @pytest.mark.anyio
 async def test_default_anchor_keeps_four_decimal_price(case):
     raw, session, _, _ = case
-    add_cost(raw)
-    raw.add(PriceRule(sku_id=1, effective_from=date(2020, 1, 1),
-                      standard_price=D('1.2345'), guide_price=D('1.2345')))
-    raw.flush()
+    add_cost(raw, sale_price='1.2345')
     body = (await router.simulate_pricing(PricingSimulation(base=PricingRequest(sku_id=1)), USER, session))['data']
     assert any(D(str(row['quoted_price'])) == D('1.2345') for row in body['scenarios'])
 
@@ -83,14 +80,12 @@ async def test_incomplete_cost_cannot_supply_inferred_prices(case, maintained):
     from app.modules.pricing.service import calculate_price
 
     raw, session, _, _ = case
-    raw.add(ProductCost(sku_id=1, effective_from=date(2020, 1, 1), purchase_cost=D(10)))
-    if maintained:
-        raw.add(PriceRule(sku_id=1, effective_from=date(2020, 1, 1),
-                          standard_price=D(30), guide_price=D(25)))
+    raw.add(ProductCost(sku_id=1, effective_from=date(2020, 1, 1), factory_cost=D(10),
+                        sale_price=D(25) if maintained else None))
     raw.flush()
     result = await calculate_price(session, sku_id=1, quantity=D(1))
-    assert result["cost"]["cost_complete"] is False
-    assert result["standard_price"] == (30 if maintained else None)
+    assert result["cost"]["cost_complete"] is True
+    assert result["standard_price"] == (25 if maintained else None)
     assert result["recommended_price"] == (25 if maintained else None)
 
 

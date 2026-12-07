@@ -1,7 +1,7 @@
 import { showDownloadResult } from '../../shared/download-feedback'
 import { formatBeijingDate, formatBeijingTime } from '../../shared/beijing-time'
 import { useEffect, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ApprovalHistory, ContractBasis } from './CustomerApproval'
 import ContractOaForm, { ContractOaFields, missingContractOaField } from './ContractOaForm'
 import { approvalProgress, formatApprovalEventTime } from '../knowledge/approval-progress'
@@ -20,13 +20,15 @@ import {
   Toast,
   TextArea,
 } from '@douyinfe/semi-ui'
+import { IconLink, IconPlay, IconUpload, IconVideo } from '@douyinfe/semi-icons'
+import './contract-media.css'
 import { usePermissions } from '../../shared/hooks/permissions'
 import { useAuthStore } from '../../shared/store/auth'
 import PageHeader from '../../shared/components/PageHeader'
 import HelpTip from '../../shared/components/HelpTip'
 import SectionCard from '../../shared/components/SectionCard'
-import StatusDot from '../../shared/components/StatusDot'
-import type { TagTone } from '../../shared/types'
+import StatusChip from '../../shared/components/StatusChip'
+import type { ChipTone } from '../../shared/components/StatusChip'
 import { useBlockedNotify } from '../../shared/components/BlockedHint'
 import GuardedButton from '../../shared/components/GuardedButton'
 import { blockedReasons } from '../../shared/components/blocked-hint-reasons'
@@ -43,6 +45,8 @@ import {
   listContractTemplates,
   createContractTemplate,
   deleteContractTemplate,
+  addContractMediaLink,
+  deleteContractMediaLink,
   signContractDocument,
   startContractOaApproval,
   withdrawContractOaApproval,
@@ -50,6 +54,7 @@ import {
   deleteContractDocument,
   type ContractDocument,
   type ContractAmendment,
+  type ContractMediaLink,
   type ContractSignedFile,
   type ContractTemplate,
 } from '../../shared/api/contract'
@@ -58,9 +63,12 @@ import { newRequestKey } from '../../shared/api/requestKey'
 import AutoOaSync from '../../shared/components/AutoOaSync'
 import SyncOaButton from '../../shared/components/SyncOaButton'
 
-const STATUS_TONE: Record<string, 'green' | 'grey' | 'red'> = {
+/* 台账状态用「浅底 + 深字」胶囊：草稿给蓝、已签给绿、作废给红。
+   琥珀试过一版，主人说"不喜欢这种颜色"——待签是常态，用中性色；
+   真正需要跳出来的只有已签署和作废。 */
+const STATUS_TONE: Record<string, ChipTone> = {
   signed: 'green',
-  draft: 'grey',
+  draft: 'amber',
   void: 'red',
 }
 
@@ -97,6 +105,8 @@ const DETAIL_LABEL = { fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 2
 const DETAIL_VALUE = { fontSize: 13 }
 
 export default function DocumentsPage() {
+  // 生成合同是"从零填一份"，和台账的"上传已签原件"是两件事，单独一页。
+  const navigate = useNavigate()
   /* 1024 宽内容区约 700px，合同台账九列合计 1123px，整张表被裁在卡片外、
      底部常驻横向滚动条。窄屏切紧凑档：类型并进合同编号第二行，
      客户并进标题第二行，到期日 / 签署时间不在列表里占位，操作列收 3 个链接。 */
@@ -588,6 +598,103 @@ export default function DocumentsPage() {
     : []
   const oaLabel = approvalProvider === 'self_oa' ? '天初 OA' : '历史'
   const signedFiles: ContractSignedFile[] = detail?.signed_files ?? []
+  const mediaLinks: ContractMediaLink[] = detail?.media_links ?? []
+
+  // 签署视频：文件在 NAS，CRM 只存「哪个文件、在哪」，所以这里没有上传，
+  // 只有一行一个的链接。共享路径浏览器打不开，给的是「复制路径」。
+  const [mediaTitle, setMediaTitle] = useState('')
+  const [mediaUrl, setMediaUrl] = useState('')
+  const [mediaNote, setMediaNote] = useState('')
+  /* 手动粘贴链接是次要入口（主路径是直接上传），默认收起，别让三个输入框占掉半屏。 */
+  const [showManualLink, setShowManualLink] = useState(false)
+  const [mediaSaving, setMediaSaving] = useState(false)
+  const refreshDetail = () => queryClient.invalidateQueries({ queryKey: ['contract-detail', detail?.id] })
+  const addMediaLink = async () => {
+    if (!detail) return
+    if (!mediaTitle.trim() || !mediaUrl.trim()) {
+      Toast.warning('标题和链接都要填')
+      return
+    }
+    setMediaSaving(true)
+    try {
+      await addContractMediaLink(detail.id, {
+        title: mediaTitle.trim(),
+        url: mediaUrl.trim(),
+        note: mediaNote.trim() || null,
+      })
+      setMediaTitle('')
+      setMediaUrl('')
+      setMediaNote('')
+      Toast.success('已登记')
+      await refreshDetail()
+    } catch (error) {
+      Toast.error(error instanceof Error ? error.message : '登记失败')
+    } finally {
+      setMediaSaving(false)
+    }
+  }
+  /* 直接在 CRM 里传视频（2026-12-07 主人：「我直接在 crm 上传视频」）。
+     文件落 data/files，登记进 media_link 的 url 是内部预览地址
+     `/api/v1/files/{id}/preview` —— 点「播放」时浏览器直接拉流，能拖进度条。
+     上限跟后端 MAX_UPLOAD_MB 对齐；前端先挡一道，省得用户等半分钟才收到 422。 */
+  const [videoUploading, setVideoUploading] = useState(false)
+  const videoInput = useRef<HTMLInputElement>(null)
+  const uploadVideo = async (file: File) => {
+    if (!detail) return
+    if (file.size > 500 * 1024 * 1024) {
+      Toast.warning('视频不能超过 500 MB，请压缩后再传')
+      return
+    }
+    setVideoUploading(true)
+    try {
+      const uploaded = await uploadFile(file, {
+        // 业务类型必须是 `contract`：文件模块的可见性登记表里没有 `contract_document`，
+        // 传后者会被"没登记的类型默认拒绝"直接挡成 403。
+        businessType: 'contract',
+        businessId: detail.id,
+        category: '签署视频',
+      })
+      await addContractMediaLink(detail.id, {
+        title: file.name.replace(/\.[^.]+$/, '').slice(0, 60),
+        url: `/api/v1/files/${uploaded.id}/preview`,
+        note: null,
+      })
+      Toast.success('视频已上传并登记')
+      await refreshDetail()
+    } catch (error) {
+      Toast.error(error instanceof Error ? error.message : '上传失败')
+    } finally {
+      setVideoUploading(false)
+      if (videoInput.current) videoInput.current.value = ''
+    }
+  }
+  /* 打开视频：内部文件地址要带 token —— 浏览器直开的 `<a>`/`window.open` 塞不进
+     Authorization 头，所以 preview/download 这两个接口额外认 `?token=`。 */
+  const openMedia = (url: string) => {
+    let target = url
+    if (url.startsWith('/api/')) {
+      const token = useAuthStore.getState().token ?? ''
+      target = `${url}${url.includes('?') ? '&' : '?'}token=${encodeURIComponent(token)}`
+    }
+    window.open(target, '_blank', 'noopener,noreferrer')
+  }
+
+  const removeMediaLink = async (id: number) => {    try {
+      await deleteContractMediaLink(id)
+      Toast.success('已删除')
+      await refreshDetail()
+    } catch (error) {
+      Toast.error(error instanceof Error ? error.message : '删除失败')
+    }
+  }
+  const copyMediaPath = async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url)
+      Toast.success('路径已复制，去资源管理器地址栏粘贴')
+    } catch {
+      Toast.error('复制失败，请手动选中复制')
+    }
+  }
   const amendments: ContractAmendment[] = detail?.amendments ?? []
 
   // 作废要填真实原因：原来前端写死"页面作废"，台账和审计里全是这四个字，等于没写
@@ -704,9 +811,18 @@ export default function DocumentsPage() {
                     合同资料库
                   </Button>
                   {canManage && (
-                    <Button type="primary" theme="outline" onClick={() => openUploadModal()}>
-                      新建合同
-                    </Button>
+                    <>
+                      {/* 页头只留「生成合同」一个描边主按钮（2026-12-07）：
+                          不用实心填充；「新建合同」保持无边框文字，避免两个同重按钮。
+                          原来「新建合同」用 primary+outline，全局规则给它 1.5px 粗边，
+                          跟主按钮并排看着像两个一样重的框，主次分不出来。 */}
+                      <Button theme="borderless" onClick={() => openUploadModal()}>
+                        新建合同
+                      </Button>
+                      <Button theme="outline" type="primary" onClick={() => navigate('/documents/generate')}>
+                        生成合同
+                      </Button>
+                    </>
                   )}
                 </>
               )}
@@ -734,13 +850,44 @@ export default function DocumentsPage() {
               {
                 title: '合同编号',
                 dataIndex: 'doc_no',
-                /* 148 刚够 14 位的 CT202611180001（13px 约 133），原来 156 多给了 8px。 */
+                /* 14 位单号（CT202611220007）实测 133；134 时末位被吞成
+                   CT20261122000，148 才是下限。宽度改从标题那里省。 */
                 width: compact ? 128 : 148,
                 render: (v: string, record: ContractDocument) => (
                   <div>
                     <div>{v}</div>
-                    <div style={{ marginTop: 2, fontSize: 11, color: 'var(--crm-text-3)' }}>
-                      {record.doc_type_label ?? '-'}
+                    <div style={{
+                      marginTop: 2,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 4,
+                      minWidth: 0,
+                      fontSize: 12,
+                      fontWeight: 500,
+                      color: 'var(--crm-text-3)',
+                    }}>
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {record.doc_type_label ?? '-'}
+                      </span>
+                      {/* 签署回传视频只存 NAS 链接，台账得一眼看出这单传没传：
+                          不标的话只能逐份点开详情才知道（2026-12-07 主人要求）。 */}
+                      {(record.media_link_count ?? 0) > 0 && (
+                        <span
+                          title={`已登记 ${record.media_link_count} 个签署视频链接`}
+                          style={{
+                            flex: 'none',
+                            padding: '0 4px',
+                            borderRadius: 4,
+                            background: 'rgba(47, 109, 246, .10)',
+                            color: '#2f6df6',
+                            fontSize: 12,
+                            fontWeight: 600,
+                            lineHeight: '15px',
+                          }}
+                        >
+                          视频 {record.media_link_count}
+                        </span>
+                      )}
                     </div>
                   </div>
                 ),
@@ -756,7 +903,7 @@ export default function DocumentsPage() {
                 /* 190 时「销售合同（化妆品外箱+内衬）」这种还是被截（2026-11-20 实拍），
                    而右边其实还剩七十来像素 —— 九列合计 1057 撑不满 1130。
                    把余量给标题：hasExpiry 档 190→240（无到期日档本来就 288）。 */
-                width: compact ? 160 : hasExpiry ? 220 : 288,
+                width: compact ? 160 : hasExpiry ? 188 : 288,
                 // 标题超过列宽会被省略成「【全场景演示】销售…」，悬停要看得到全文
                 // （2026-11-17 视觉审视 V-03）。同时给 title 属性，键盘/读屏也能读到。
                 render: (v: string, record: ContractDocument) => (
@@ -778,7 +925,7 @@ export default function DocumentsPage() {
                         title={record.customer_name ?? '-'}
                         style={{
                           marginTop: 2,
-                          fontSize: 11,
+                          fontSize: 12,
                           color: 'var(--crm-text-3)',
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
@@ -799,7 +946,7 @@ export default function DocumentsPage() {
                 {
                   title: '客户',
                   dataIndex: 'customer_name',
-                  width: 116,
+                  width: 98,
                   // 140px 只放得下七八个字，「【全场景演示】华东复购采购客户」这
                   // 类名字照样截。改成最多两行：一行装不下的往下走，行的总高
                   // 只多一行，比整列显示成「【全场景演示】…」有用得多。
@@ -815,11 +962,24 @@ export default function DocumentsPage() {
               {
                 title: '状态',
                 dataIndex: 'status_label',
-                /* 88 会把「待签草稿」压成「待签草稿…」：四个字 ≈56 + 圆点 8 + 间距 6 + 内边距 24。 */
-                width: compact ? 96 : 96,
-                render: (v: string, record: ContractDocument) => (
-                  <StatusDot label={v} tone={(STATUS_TONE[record.status] ?? 'grey') as TagTone} />
-                ),
+                /* 96 是列宽；胶囊本身要 76（四字 48 + 圆点 5 + 间距 5 + 内边距 16 + 边框 2）。
+                   单元格默认左右各 16 的内边距会只剩 64，把胶囊右端切掉，
+                   所以这一列单独把左右内边距收到 6，不动整表总宽。 */
+                width: 96,
+                onCell: () => ({ style: { paddingLeft: 6, paddingRight: 6 } }),
+                render: (v: string, record: ContractDocument) => {
+                  // OA 审批在跑的时候，合同本身还是 draft —— 但对业务员来说
+                  // "等我发起审批" 和 "等领导点头" 是两件完全不同的事，
+                  // 台账上必须一眼分得开，所以这里按 OA 状态盖一层显示。
+                  const oa = record.dingtalk_oa_row?.status ?? record.dingtalk_oa?.status;
+                  const inApproval = oa === 'pending' || oa === 'submitting';
+                  return (
+                    <StatusChip
+                      label={inApproval ? '审批中' : v}
+                      tone={inApproval ? 'blue' : (STATUS_TONE[record.status] ?? 'grey')}
+                    />
+                  );
+                },
               },
               {
                 // 「依据」= 这份合同是照哪一版报价 / 哪张订单签的。
@@ -846,6 +1006,14 @@ export default function DocumentsPage() {
                       : header?.quote_no
                         ? `报价 ${header.quote_no}`
                         : ''
+                  // 单号本身带类型：SO 是订单、Q 是报价。以前一律黑字，
+                  // 台账一屏全是黑单号；按类型上色后"这单照订单签的还是照报价签的"扫一眼就分开了。
+                  const basisCode = basis.replace(/^(订单|报价) /, '')
+                  const basisColor = basisCode.startsWith('SO')
+                    ? '#146c40'
+                    : basisCode.startsWith('Q')
+                      ? '#1f4fa8'
+                      : 'var(--crm-text-2)'
                   // 「依据」和「合同来源」合成一列：前者是照哪版报价签的，
                   // 后者是我方合同 / 客户合同，都属"这份合同从哪来"。
                   // 两列各占 170 / 105，加起来把整表顶出卡片；合成一列后
@@ -862,16 +1030,18 @@ export default function DocumentsPage() {
                             overflow: 'hidden',
                             textOverflow: 'ellipsis',
                             whiteSpace: 'nowrap',
+                            color: basisColor,
+                            fontWeight: 500,
                           }}
                         >
                           {/* 宽屏也去掉「订单 / 报价」前缀：SO / Q 开头本来就认得出，
                               5 个字的前缀换 5 个字的单号，150px 才放得下完整单号。 */}
-                          {basis.replace(/^(订单|报价) /, '')}
+                          {basisCode}
                         </span>
                       ) : (
                         <span style={{ color: 'var(--crm-text-3)' }}>未绑定</span>
                       )}
-                      <span style={{ fontSize: 11, color: 'var(--crm-text-3)' }}>
+                      <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
                         {record.contract_origin_label || '来源未标注'}
                       </span>
                     </div>
@@ -884,20 +1054,26 @@ export default function DocumentsPage() {
               // 到期日 / 签署时间是两个**经常为空**的列（草稿合同一律是横杠），
               // 却排在首屏位置上，把真正有内容的「依据」挤到了滚动区。
               // 有值的往前、空着的往后 —— 用户不用横滑就能看见这段合同照哪版报价签的。
-              /* 整列都是 "-" 的列不上（见上面 hasExpiry）：一排横杠不是信息，
-                 还占着首屏最值钱的一段宽度。有一条带到期日就正常显示。 */
-              ...(compact || !hasExpiry
-                ? []
-                /* 92 时实测被压成「2027-0…」；和签署时间同一个日期格式，
-                   108 才是"不省略"的线。 */
-                : [{ title: '到期日', dataIndex: 'expiry_date', width: 108, render: (v: string | null) => v ?? '-' }]),
-              // ⚠️ 原来是 `.slice(0, 10)`（UTC 取日）；签署时间是 UTC 瞬时，
-              // 北京时间凌晨签的会显示成前一天。
+              // 到期日、签署时间原来各占一列（108+108），加上其余六列整表 1118px，
+              // 而 1280 屏的内容区只有 ~990px —— 右边这两列直接被推到屏幕外，
+              // 必须横滑才看得见，可它们恰恰是"签没签、什么时候到期"的答案。
+              // 合成一列两行：省下 98px，一屏装得下整张表，信息一条不少。
               ...(compact
                 ? []
-                /* 100 时实测被 Semi 压成「2026-11…」：2026-11-18 是 10 个字符 ≈ 96px，
-                   108 才是"不省略"的线。 */
-                : [{ title: '签署时间', dataIndex: 'signed_at', width: 108, render: (v: string | null) => (v ? formatBeijingDate(v) : '-') }]),
+                : [{
+                    title: '签署 / 到期',
+                    dataIndex: 'signed_at',
+                    width: 118,
+                    onCell: () => ({ style: { paddingLeft: 8, paddingRight: 8 } }),
+                    render: (_v: string | null, record: ContractDocument) => (
+                      <div style={{ fontSize: 12, lineHeight: 1.55, fontVariantNumeric: 'tabular-nums' }}>
+                        <div>{record.signed_at ? formatBeijingDate(record.signed_at) : <span style={{ color: 'var(--crm-text-3)' }}>未签</span>}</div>
+                        <div style={{ color: 'var(--crm-text-3)' }}>
+                          {record.expiry_date ? `至 ${record.expiry_date}` : '无到期日'}
+                        </div>
+                      </div>
+                    ),
+                  }]),
               {
                 // 「下载」不跟管理操作挤在一起：下载接口要的是 order:view，
                 // 原来整列挂在 canManage 下，只读用户连下载入口都看不见。
@@ -1087,7 +1263,7 @@ export default function DocumentsPage() {
         maskClosable={false}
         footer={<div className="oa-form-actions">
           <Button className="oa-form-cancel" disabled={uploadMutation.isPending || newOaUploading || contractCreateUnconfirmed} onClick={() => setUploadVisible(false)}>取消</Button>
-          {!savedNewContract && <Button disabled={uploadMutation.isPending || newOaUploading} onClick={() => saveNewContract(false)}>保存草稿</Button>}
+          {!savedNewContract && <Button theme="borderless" disabled={uploadMutation.isPending || newOaUploading} onClick={() => saveNewContract(false)}>保存草稿</Button>}
           <Button theme="solid" type="primary" className="oa-form-primary" loading={uploadMutation.isPending}
             disabled={newOaUploading || !newTemplate?.fields.length}
             onClick={() => saveNewContract(true)}>提交审批</Button>
@@ -1416,7 +1592,7 @@ export default function DocumentsPage() {
                 render: (v: number, record) => (
                   <span>
                     v{v}
-                    {record.is_current ? <span style={{ marginLeft: 4, fontSize: 11, color: 'var(--crm-text-3)' }}>当前</span> : null}
+                    {record.is_current ? <span style={{ marginLeft: 4, fontSize: 12, color: 'var(--crm-text-3)' }}>当前</span> : null}
                   </span>
                 ),
               },
@@ -1729,6 +1905,117 @@ export default function DocumentsPage() {
                     </span>
                   </div>
                 ))
+              )}
+            </div>
+            <div>
+              {/* 签署视频（2026-12-07 重排）：原来标题、两条记录、三个输入框全挤成一坨小字，
+                  操作链接和标题同字号，看不出哪是标题哪是按钮。改成「区块头 + 条目卡片 + 折叠的手动入口」。 */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+                <span className="crm-help-label" style={{ fontSize: 12, color: 'var(--crm-text-2)' }}>
+                  签署视频
+                  <HelpTip
+                    forLabel="签署视频"
+                    text="点「上传视频」直接把文件传进 CRM（单个不超过 500 MB），传完自动登记，点「播放」就能看。已有 NAS 分享链接的，展开下面「粘贴已有链接」填进来；共享路径（反斜杠开头）浏览器打不开，只能复制到资源管理器里粘。"
+                  />
+                </span>
+                {canManage && (
+                  <>
+                    <button
+                      type="button"
+                      className="cvm-upload"
+                      disabled={videoUploading}
+                      onClick={() => videoInput.current?.click()}
+                    >
+                      <IconUpload size="small" />
+                      {videoUploading ? '上传中…' : '上传视频'}
+                    </button>
+                    <input
+                      ref={videoInput}
+                      type="file"
+                      accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm"
+                      style={{ display: 'none' }}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0]
+                        if (file) void uploadVideo(file)
+                      }}
+                    />
+                  </>
+                )}
+              </div>
+
+              <div className="cvm-list">
+                {mediaLinks.length === 0 && (
+                  <div className="cvm-empty">还没有登记。点右上「上传视频」，或粘贴一条 NAS 链接。</div>
+                )}
+                {mediaLinks.map((row) => (
+                  <div key={row.id} className="cvm-item">
+                    <span className="cvm-icon" aria-hidden="true"><IconVideo /></span>
+                    <div className="cvm-main">
+                      <div className="cvm-title" title={row.title}>{row.title}</div>
+                      {row.note && <div className="cvm-note">{row.note}</div>}
+                    </div>
+                    {row.is_share_path ? (
+                      <button type="button" className="cvm-act" onClick={() => void copyMediaPath(row.url)}>
+                        复制路径
+                      </button>
+                    ) : (
+                      <button type="button" className="cvm-act cvm-act-play" onClick={() => openMedia(row.url)}>
+                        <IconPlay size="small" />播放
+                      </button>
+                    )}
+                    {canManage && (
+                      <button
+                        type="button"
+                        className="cvm-del"
+                        title="删除这条登记"
+                        onClick={() => void removeMediaLink(row.id)}
+                      >
+                        删除
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              {canManage && (
+                <div className="cvm-manual">
+                  <button
+                    type="button"
+                    className="cvm-toggle"
+                    onClick={() => setShowManualLink((v) => !v)}
+                  >
+                    <IconLink size="small" />
+                    {showManualLink ? '收起手动添加' : '粘贴已有链接'}
+                  </button>
+                  {showManualLink && (
+                    <div className="cvm-form">
+                      <Input
+                        size="small"
+                        style={{ flex: '0 0 132px' }}
+                        placeholder="标题，如 签约现场"
+                        value={mediaTitle}
+                        onChange={setMediaTitle}
+                      />
+                      <Input
+                        size="small"
+                        style={{ flex: '1 1 auto', minWidth: 0 }}
+                        placeholder="NAS 分享链接，或共享路径（双反斜杠开头）"
+                        value={mediaUrl}
+                        onChange={setMediaUrl}
+                      />
+                      <Input
+                        size="small"
+                        style={{ flex: '0 0 120px' }}
+                        placeholder="说明（可选）"
+                        value={mediaNote}
+                        onChange={setMediaNote}
+                      />
+                      <Button size="small" theme="solid" loading={mediaSaving} onClick={() => void addMediaLink()}>
+                        添加
+                      </Button>
+                    </div>
+                  )}
+                </div>
               )}
             </div>
             {canManage && detail.status === 'draft' && detail.original_file_id && detail.doc_type !== 'monthly'

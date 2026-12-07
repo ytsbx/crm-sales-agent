@@ -51,6 +51,8 @@ export interface Product {
   display_name?: string
   sku_summary?: string
   jst_style_code?: string | null
+  product_category_code?: string | null
+  style_category_code?: string | null
   source_image_url?: string | null
   id: number
   name: string
@@ -122,6 +124,8 @@ export interface Customer {
   address?: string | null
   domain?: string | null
   tax_no?: string | null
+  /** 法定代表人（2026-12-07）：开票资料与合同甲方段用 */
+  legal_person?: string | null
   /** 个人客户本人的联系方式；企业客户为 null，联系方式看联系人 */
   phone?: string | null
   wechat?: string | null

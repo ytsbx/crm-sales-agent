@@ -82,8 +82,7 @@ async def test_cny_normalization_reaches_single_and_batch_calculation():
     with Session(engine, expire_on_commit=False) as raw:
         raw.add(Product(id=1, name="产品"))
         raw.add(Sku(id=1, product_id=1, sku_code="CNY"))
-        raw.add(ProductCost(sku_id=1, purchase_cost=D(70), production_cost=D(0),
-                            package_cost=D(0), processing_cost=D(0), currency="CNY",
+        raw.add(ProductCost(sku_id=1, factory_cost=D(70), sale_price=D(100), currency="CNY",
                             effective_from=date(2020, 1, 1)))
         raw.commit()
         payload = PricingRequest(sku_id=1, quantity=D(1), logistics_cost=D(0),

@@ -29,6 +29,24 @@ def test_only_requested_jobs_are_started(monkeypatch,general,oa,expected):
         assert call.kwargs['max_instances']==1
 
 
+def test_jst_catalog_and_stock_use_separate_intervals(monkeypatch):
+    fake = Mock()
+    monkeypatch.setattr(module, 'scheduler', fake)
+    settings = module.settings
+    monkeypatch.setattr(settings, 'scheduler_enabled', False)
+    monkeypatch.setattr(settings, 'scheduler_oa_sync_enabled', False)
+    monkeypatch.setattr(settings, 'wecom_callback_token', '')
+    monkeypatch.setattr(settings, 'jst_product_sync_enabled', True)
+    monkeypatch.setattr(settings, 'jst_product_sync_minutes', 5)
+    monkeypatch.setattr(settings, 'jst_product_catalog_sync_minutes', 1)
+    module.start_scheduler()
+    jobs = {call.kwargs['id']: call.kwargs for call in fake.add_job.call_args_list}
+    assert jobs['jst_stock_sync']['minutes'] == 5
+    assert jobs['jst_product_sync']['minutes'] == 1
+    assert jobs['jst_product_sync']['max_instances'] == 1
+    fake.start.assert_called_once()
+
+
 def test_wecom_events_can_run_without_general_scheduler(monkeypatch):
     fake = Mock()
     monkeypatch.setattr(module, 'scheduler', fake)

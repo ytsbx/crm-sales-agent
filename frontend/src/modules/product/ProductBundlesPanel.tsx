@@ -90,7 +90,7 @@ export default function ProductBundlesPanel({ productId, onEdit, onImages, onMas
                 </div>)}
                 {!row.source_image_url && !images.length && <div className="bundle-card-image">
                   <SkuImageCell images={[]} canWrite={canManageImages} onClick={() => onImages(row)} size={60} />
-                  <span>{imagesQuery.isError ? '图片未读取' : imagesQuery.isLoading ? '读取中…' : '暂无图片'}</span>
+                  <span style={{ fontSize: 12, fontWeight: 600 }}>{imagesQuery.isError ? '图片未读取' : imagesQuery.isLoading ? '读取中…' : '暂无图片'}</span>
                 </div>}
               </div>
               <div className="bundle-components-heading">套装组成 <span>{row.components.length} 种商品</span></div>

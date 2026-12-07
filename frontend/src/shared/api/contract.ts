@@ -56,6 +56,21 @@ export interface ContractAmendment {
   created_at: string
 }
 
+/** 签署回传的外链：视频放 NAS，CRM 只存「哪个文件、在哪」。 */
+export interface ContractMediaLink {
+  id: number
+  document_id: number
+  /** 给业务员看的名字，如「签约现场」 */
+  title: string
+  /** http(s) 分享链接，或 \\server\share 共享路径 */
+  url: string
+  note: string | null
+  /** 共享路径浏览器打不开，前端据此把「打开」换成「复制路径」 */
+  is_share_path: boolean
+  created_by: number | null
+  created_at: string | null
+}
+
 export interface ContractDocument {
   id: number
   doc_no: string
@@ -81,6 +96,10 @@ export interface ContractDocument {
   header_snapshot: ContractHeaderSnapshot | null
   /** 签署原件清单，只有详情接口返回 */
   signed_files?: ContractSignedFile[]
+  /** 签署回传的外部文件（视频在 NAS/网盘，CRM 只存链接），只有详情接口返回 */
+  media_links?: ContractMediaLink[]
+  /** 已登记的签署视频链接条数（列表和详情都给），台账据此标"这单有视频" */
+  media_link_count?: number
   status: string
   status_label: string
   expiry_date: string | null
@@ -207,6 +226,19 @@ export function withdrawContractOaApproval(docId: number) {
   return api.post<Record<string, unknown>>(`/contract-documents/${docId}/oa-withdraw`, {})
 }
 
+/** 登记一条签署回传链接（视频在 NAS，CRM 只存位置）。 */
+export function addContractMediaLink(
+  docId: number,
+  payload: { title: string; url: string; note?: string | null },
+) {
+  return api.post<ContractMediaLink>(`/contract-documents/${docId}/media-links`, payload)
+}
+
+/** 把一条链接从清单里去掉（软删，审计留痕）。 */
+export function deleteContractMediaLink(linkId: number) {
+  return api.delete<{ id: number }>(`/contract-media-links/${linkId}`)
+}
+
 export function getContractDocument(docId: number) {
   // 详情比列表多返回 `signed_files`（签署原件清单），已签状态下前端要据此给出
   // 「看签回来的那一份」的入口——只给生成稿会让人误以为下载的就是签署件。
@@ -233,4 +265,134 @@ export function voidContractDocument(docId: number, reason: string) {
 
 export function deleteContractDocument(docId: number) {
   return api.delete(`/contract-documents/${docId}`)
+}
+
+// ===== 合同生成（草稿 → Word，2026-12-06） =====
+//
+// 口径：业务员先在系统里填完、保存草稿，再从草稿导出 Word。
+// 草稿不占合同号、不进台账；导出走 POST 返回二进制，文件名由前端给。
+
+/** 明细一行。字段名和后端/模板表头一致，中间不再翻一层英文名。 */
+export interface ContractDocxItem {
+  产品名称: string
+  产品编码?: string | null
+  规格型号?: string | null
+  不含税单价: number
+  数量: number
+  产品备注?: string | null
+}
+
+/** 保存草稿 / 预览 / 导出共用的入参。 */
+export interface ContractDocxDraftPayload {
+  /** 打开已存草稿时带上：请求体没给的项沿用草稿值。 */
+  draft_id?: number | null
+  customer_id: number
+  subject_id: number
+  doc_no?: string | null
+  /** YYYY-MM-DD */
+  sign_date?: string | null
+  quote_version_id?: number | null
+  items?: ContractDocxItem[] | null
+  fields: Record<string, string>
+  /** 现填的乙方三项要不要存回主体档案（只补空、不覆盖） */
+  save_subject_info?: boolean
+  /** 客户开票三项要不要存回客户档案（只补空、不覆盖） */
+  save_customer_info?: boolean
+}
+
+export interface ContractDraft {
+  id: number
+  customer_id: number
+  customer_name?: string | null
+  subject_id: number
+  quote_version_id: number | null
+  doc_no: string | null
+  sign_date: string | null
+  fields: Record<string, string>
+  items: ContractDocxItem[]
+  last_exported_at: string | null
+  updated_at: string | null
+}
+
+/** 导出前核对：每个变量填了什么、是谁填的、还缺什么。 */
+export interface ContractDocxPreview {
+  values: Record<string, string>
+  /** 客户档案 / 主体档案 / 手填 / 计算 / 待填 */
+  sources: Record<string, string>
+  items: Array<Record<string, string>>
+  missing: string[]
+}
+
+export function listContractDrafts(query: { customer_id?: number; page?: number; page_size?: number }) {
+  return api.get<PageResult<ContractDraft>>('/contracts/docx/drafts', query)
+}
+
+export function getContractDraft(id: number) {
+  return api.get<ContractDraft>(`/contracts/docx/drafts/${id}`)
+}
+
+export function createContractDraft(payload: ContractDocxDraftPayload) {
+  return api.post<ContractDraft>('/contracts/docx/drafts', payload)
+}
+
+export function updateContractDraft(id: number, payload: ContractDocxDraftPayload) {
+  return api.put<ContractDraft>(`/contracts/docx/drafts/${id}`, payload)
+}
+
+export function deleteContractDraft(id: number) {
+  return api.delete(`/contracts/docx/drafts/${id}`)
+}
+
+export function previewContractDocx(payload: ContractDocxDraftPayload) {
+  return api.post<ContractDocxPreview>('/contracts/docx/preview', payload)
+}
+
+/**
+ * 导出 Word。
+ *
+ * 缺必填时后端回 422 并列出中文名（在 `ApiError.message` 里），
+ * 这里不再自己拼一份"缺什么"的判断——两处判断早晚会不一致。
+ */
+export async function exportContractDocx(payload: ContractDocxDraftPayload, filename: string) {
+  return api.downloadPost('/contracts/docx', payload, filename)
+}
+
+/**
+ * 导出留底的一条记录（2026-12-06 用户拍板"留底"）。
+ *
+ * 和草稿的区别：草稿是"正在填的工作台"，会被继续改；这里是**每一次真正导出**
+ * 钉下来的那一份文件 + 当时的金额/抬头。只增不改，反复导出就有多条。
+ * 不占合同号、不进台账——签没签看合同台账，这里只回答"系统出过哪几份 Word"。
+ */
+export interface ContractExport {
+  id: number
+  customer_id: number
+  customer_name: string | null
+  subject_id: number
+  subject_name: string | null
+  draft_id: number | null
+  doc_no: string
+  sign_date: string | null
+  file_name: string
+  /** 含税总金额，后端已转成两位小数字符串 */
+  total_with_tax: string | null
+  item_count: number
+  /** 导出那一刻还剩几处红字要在 Word 里人工确认（0 = 全填满了） */
+  pending_red_hints: number
+  creator_name: string | null
+  created_at: string | null
+}
+
+export function listContractExports(query: {
+  customer_id?: number
+  draft_id?: number
+  page?: number
+  page_size?: number
+}) {
+  return api.get<PageResult<ContractExport>>('/contracts/docx/exports', query)
+}
+
+/** 按留底记录下载当初那份字节（后端会核对 sha256，损坏件不下发）。 */
+export function downloadContractExport(row: ContractExport) {
+  return api.download(`/contracts/docx/exports/${row.id}/download`, row.file_name)
 }

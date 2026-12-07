@@ -15,7 +15,7 @@ from starlette.requests import Request
 from app.core.jsonio import exact_json_dumps
 from app.modules.pricing import logistics, logistics_router, service as pricing_svc
 from app.modules.pricing.logistics_schema import LogisticsCalculateRequest
-from app.modules.pricing.model import LogisticsRate, PriceRule
+from app.modules.pricing.model import LogisticsRate, PriceRule, ProductCost
 from app.modules.product import service as product_svc
 from app.modules.product.model import Sku
 
@@ -30,9 +30,11 @@ def _wire_exact(payload: dict, key: str, expected: D):
 @pytest.mark.anyio
 async def test_lookup_applicable_price_decimal_and_exact_fields(monkeypatch):
     session = AsyncMock()
-    rule = PriceRule(sku_id=1, standard_price=BIG, guide_price=BIG, minimum_price=BIG)
+    rule = PriceRule(sku_id=1, minimum_price=BIG)
+    cost = ProductCost(sku_id=1, factory_cost=D("1"), sale_price=BIG)
     monkeypatch.setattr(pricing_svc, "find_price_rule", AsyncMock(return_value=rule))
     monkeypatch.setattr(pricing_svc, "find_customer_price", AsyncMock(return_value=None))
+    monkeypatch.setattr(pricing_svc, "get_effective_cost", AsyncMock(return_value=cost))
     monkeypatch.setattr(product_svc, "require_available_sku", AsyncMock())
     snapshot = {}
     customer = SimpleNamespace(id=1, level=None)

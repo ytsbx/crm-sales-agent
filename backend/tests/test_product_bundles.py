@@ -12,7 +12,7 @@ from app.core.deps import get_current_user
 from app.core.errors import register_exception_handlers
 from app.core.jsonio import DecimalJSONResponse
 from app.modules.product.model import Product, Sku, SkuBundleComponent
-from app.modules.product.bundles import normalize_components, list_related_bundles
+from app.modules.product.bundles import normalize_components, list_related_bundles, list_bundles
 from app.modules.product.jst_catalog_read import parse_page
 from app.modules.product import jst_sync as sync
 from app.modules.integration.model import ExternalSyncWatermark
@@ -47,7 +47,9 @@ def test_reader_does_not_emit_source_amounts_or_weights():
     result = parse_page({'page_index':1,'has_next':False,'datas':[raw]},1,kind='bundle')
     output = result['records'][0]
     assert output['items'] == [{'src_sku_id':'x','qty':10}]
-    assert not {'cost_price','sale_price','weight'} & output.keys()
+    assert not {'weight'} & output.keys()
+    # 聚水潭两个价格现在要导入，组合商品也一样
+    assert output['cost_price'] == '666' and output['sale_price'] == '999'
 
 
 @pytest.mark.anyio
@@ -61,7 +63,8 @@ async def test_bundle_replay_manual_data_and_composition_change(bundles):
     sku.weight=Decimal('1.234');sku.unit_package_volume=Decimal('0.0123');sku.carton_extra_labor_cost=Decimal('7.89')
     await session.commit()
     result=await sync.apply_records(session,[bundle(cost_price=888,weight=99)],kind='bundle');await session.commit()
-    assert result == {'created':0,'updated':0,'skipped':0}
+    # 组成没变、手工字段没被覆盖，但聚水潭成本从 999 变 888 要计一次价格更新
+    assert result == {'created':0,'updated':1,'skipped':0}
     assert db.scalar(select(func.count()).select_from(SkuBundleComponent))==2
     assert sku.weight==Decimal('1.234') and sku.unit_package_volume==Decimal('0.0123') and sku.carton_extra_labor_cost==Decimal('7.89')
     changed=bundle(items=[{'src_sku_id':'SKU-1','qty':'10'}])
@@ -137,6 +140,69 @@ async def test_bundle_api_permissions_and_source_guard(bundles):
 
 
 @pytest.mark.anyio
+async def test_global_bundle_list_and_product_tab_exclusion(bundles):
+    db, session = bundles
+    normal = Product(name='普通产品', jst_style_code='NORMAL')
+    kit_product = Product(name='款式 KIT', jst_style_code='KIT')
+    empty = Product(name='空产品', jst_style_code='EMPTY')
+    mixed = Product(name='混合产品', jst_style_code='MIXED')
+    for value in (normal, kit_product, empty, mixed):
+        session.add(value)
+    await session.flush()
+
+    component = Sku(product_id=normal.id, sku_code='COMP-1', name='组成商品', unit='件')
+    kit = Sku(product_id=kit_product.id, sku_code='KIT-1', jst_bundle_code='KIT-1',
+              name='套装一', unit='', status='active')
+    mixed_normal = Sku(product_id=mixed.id, sku_code='MIX-1', jst_id='MIX-1', name='混合普通', unit='件')
+    mixed_kit = Sku(product_id=mixed.id, sku_code='KIT-2', jst_bundle_code='KIT-2',
+                    name='套装二', unit='', status='disabled')
+    for value in (component, kit, mixed_normal, mixed_kit):
+        session.add(value)
+    await session.flush()
+    for value in (
+        SkuBundleComponent(bundle_sku_id=kit.id, component_code='COMP-1', quantity=Decimal('2')),
+        SkuBundleComponent(bundle_sku_id=mixed_kit.id, component_code='COMP-1', quantity=Decimal('3')),
+    ):
+        session.add(value)
+    await session.commit()
+
+    page = await list_bundles(session, page=1, page_size=20)
+    assert page['total'] == 2
+    assert {row['sku_code'] for row in page['items']} == {'KIT-1', 'KIT-2'}
+    first = next(row for row in page['items'] if row['sku_code'] == 'KIT-1')
+    assert first['product_name'] == '款式 KIT'
+    assert first['component_count'] == 1
+    assert first['components'][0]['product_id'] == normal.id
+    assert (await list_bundles(session, keyword='COMP-1', page=1, page_size=20))['total'] == 2
+    disabled = await list_bundles(session, status='disabled', page=1, page_size=20)
+    assert disabled['total'] == 1 and disabled['items'][0]['sku_code'] == 'KIT-2'
+
+    from app.modules.product.router import router
+    app = FastAPI(default_response_class=DecimalJSONResponse)
+    app.include_router(router)
+    register_exception_handlers(app)
+    app.dependency_overrides[get_db] = lambda: session
+    def permissions(*values):
+        app.dependency_overrides[get_current_user] = lambda: make_user(
+            101, roles=('salesperson',), permissions=values)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
+        permissions()
+        assert (await client.get('/product-bundles')).status_code == 403
+        permissions('product:view')
+        result = (await client.get('/product-bundles?keyword=COMP-1&page=1&page_size=20')).json()['data']
+        assert result['total'] == 2
+        # 产品页签排除“只有套装 SKU”的承载产品；普通、空资料、混合产品仍保留。
+        default_names = {
+            row['name'] for row in (await client.get('/products?page=1&page_size=20')).json()['data']['items']
+        }
+        assert default_names == {'普通产品', '款式 KIT', '空产品', '混合产品'}
+        filtered_names = {
+            row['name'] for row in (await client.get('/products?exclude_bundles=true&page=1&page_size=20')).json()['data']['items']
+        }
+        assert filtered_names == {'普通产品', '空产品', '混合产品'}
+
+
+@pytest.mark.anyio
 async def test_bundle_sync_uses_separate_checkpoint(bundles,monkeypatch):
     db,session=bundles
     @asynccontextmanager
@@ -151,7 +217,7 @@ async def test_bundle_sync_uses_separate_checkpoint(bundles,monkeypatch):
         assert not db.in_transaction()
         return {'page':page,'has_next':False,'records':[bundle()]}
     monkeypatch.setattr(sync.settings,'jst_product_initial_since','2026-12-01 00:00:00')
-    result=await sync.run_sync(sessions=sessions,reader=reader,kind='bundle',now=datetime(2026,12,5,tzinfo=UTC),max_pages=1)
+    result=await sync.run_sync(sessions=sessions,reader=reader,kind='bundle',now=datetime(2026,12,5,tzinfo=UTC),max_pages=1,image_checker=None)
     assert result['created']==1
     cursor=db.scalars(select(ExternalSyncWatermark)).one()
     assert cursor.object_type=='product_bundle_all_states' and cursor.status=='idle'

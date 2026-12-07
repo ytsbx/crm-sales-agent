@@ -158,11 +158,17 @@ async def test_quote_revision_draft_is_visible_to_its_creator(case):
 
     listed = select(Quote.id).join(QuoteVersion, QuoteVersion.id == Quote.current_version_id)
     assert await session.scalar(listed.where(draft_scope(Quote, reviser.id))) == quote.id
-    for viewer in (USER, make_user(3, data_scope="all")):
-        assert await session.scalar(listed.where(draft_scope(Quote, viewer.id))) is None
-        with pytest.raises(AppError) as blocked:
-            await svc.get_visible_version(session, viewer, new_id)
-        assert blocked.value.http_status == 404
+    # 2026-12-07 主人选 A：报价的负责人、创建人也能看到未提交的改版。
+    # USER(1) 就是这张单的负责人，改之前他被当成"别人"挡在外面，才导致了
+    # "业务员看不到自己单的最新版"那一串事故。
+    assert await session.scalar(listed.where(draft_scope(Quote, USER.id))) == quote.id
+    assert (await svc.get_visible_version(session, USER, new_id)).version_no == 2
+    # 真·局外人仍然看不到
+    outsider = make_user(3, data_scope="all")
+    assert await session.scalar(listed.where(draft_scope(Quote, outsider.id))) is None
+    with pytest.raises(AppError) as blocked:
+        await svc.get_visible_version(session, outsider, new_id)
+    assert blocked.value.http_status == 404
 
 
 @pytest.mark.anyio
@@ -342,9 +348,11 @@ async def test_rebuild_replaces_complete_cost_with_partial(case, operation):
     raw, session, quote, version = case
     item = await build(raw, session, version, cost="complete")
     record = raw.query(ProductCost).one()
-    record.production_cost = record.package_cost = record.processing_cost = None
-    record.purchase_cost = D(0)
-    raw.add(PriceRule(sku_id=1, effective_from=date(2020, 1, 1), standard_price=D(101), guide_price=D(101)))
+    # 价格模型收敛后只有出厂价；把出厂价清空即“成本不完整”，但记录仍然存在。
+    record.factory_cost = D(0)
+    record.cost_complete = False
+    record.sale_price = D(101)
+    raw.add(PriceRule(sku_id=1, effective_from=date(2020, 1, 1), minimum_price=D(101)))
     raw.commit()
     if operation == "edit":
         await router.update_item(item.id, QuoteItemUpdate(quoted_price=D(101)), REQUEST, USER, session)

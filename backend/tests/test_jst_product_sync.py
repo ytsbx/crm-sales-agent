@@ -8,7 +8,15 @@ from sqlalchemy.orm import Session
 
 from app.core.audit import AuditLog
 from app.modules.integration.model import ExternalSyncWatermark
-from app.modules.product.model import Product, Sku, SkuIdentitySource, SkuFieldAuthority, SkuMasterVersion
+from app.modules.product.model import (
+    Product,
+    ProductNameChange,
+    Sku,
+    SkuIdentitySource,
+    SkuFieldAuthority,
+    SkuMasterVersion,
+)
+from app.modules.pricing.model import ProductCost
 from app.modules.product import jst_sync as sync
 from app.modules.product.schema import SkuCreate
 from app.modules.product.jst_catalog_read import parse_page
@@ -19,7 +27,7 @@ from conftest import make_user
 @pytest.fixture
 def catalog():
     engine = make_engine()
-    for model in (Product, Sku, SkuIdentitySource, SkuFieldAuthority, SkuMasterVersion, ExternalSyncWatermark, AuditLog):
+    for model in (Product, ProductNameChange, Sku, SkuIdentitySource, SkuFieldAuthority, SkuMasterVersion, ExternalSyncWatermark, AuditLog, ProductCost):
         model.__table__.create(engine, checkfirst=True)
     with Session(engine, expire_on_commit=False) as db:
         yield db, SyncSessionAsAsync(db)
@@ -43,17 +51,28 @@ async def test_import_replay_and_three_field_allowlist_preserve_manual_data(cata
     assert sku.unit == '' and sku.weight is None and sku.carton_extra_labor_cost is None
     assert product.name == '款式 STYLE-A'
     assert sku.source_image_url == raw['pic']
+    price = db.scalars(select(ProductCost)).one()
+    assert price.sku_id == sku.id
+    assert price.factory_cost == Decimal('999') and price.sale_price == Decimal('999')
+    assert price.cost_complete is True
     sku.weight, sku.carton_extra_labor_cost = Decimal('0.555'), Decimal('12.34')
     sku.outer_carton_code, sku.specification = 'CARTON-1', '手工规格'
     product.knowledge = '手工销售知识'
     await session.commit()
     changed = record(sku_id='RENAMED', name='来源新名称', pic='https://example.org/new.png', **{'cost_price':1})
-    assert (await sync.apply_records(session, [changed]))['updated'] == 1
+    # 名称差异 + 价格变化都会计入 updated
+    assert (await sync.apply_records(session, [changed]))['updated'] == 2
     await session.commit()
-    assert sku.sku_code == 'RENAMED' and sku.name == '来源新名称'
+    # 聚水潭改名不直接覆盖：本地仍叫商品1，差异进待确认队列。
+    assert sku.sku_code == 'RENAMED' and sku.name == '商品1'
+    pending = db.scalars(select(ProductNameChange)).one()
+    assert pending.entity_type == 'sku' and pending.local_name == '商品1'
+    assert pending.external_name == '来源新名称' and pending.status == 'pending'
     assert sku.weight == Decimal('0.555') and sku.carton_extra_labor_cost == Decimal('12.34')
     assert sku.outer_carton_code == 'CARTON-1' and sku.specification == '手工规格'
     assert product.knowledge == '手工销售知识'
+    # 聚水潭只回传 cost_price 时，不能把已有的 sale_price 清空
+    assert price.factory_cost == Decimal('1') and price.sale_price == Decimal('999')
     assert db.scalars(select(SkuIdentitySource).where(SkuIdentitySource.external_code=='SKU-1')).one().superseded_by_code == 'RENAMED'
     assert (await sync.apply_records(session,[changed])) == {'created':0,'updated':0,'skipped':0}
     await session.commit()
@@ -92,7 +111,7 @@ def test_gateway_envelopes_and_sensitive_fields_are_filtered(wrapped):
     data={'page_index':2,'has_next':False,'datas':[record(cost_price='999.99',sale_price='12')]}
     result=parse_page({'data':data} if wrapped else data,2)
     assert result['page']==2 and result['has_next'] is False
-    assert set(result['records'][0])=={'autoid','sku_id','i_id','name','pic','pic_big','enabled'}
+    assert set(result['records'][0])=={'autoid','sku_id','i_id','name','pic','pic_big','enabled','cost_price','sale_price'}
 
 
 def test_missing_or_repeated_pagination_is_not_treated_as_empty_success():
@@ -123,13 +142,13 @@ async def test_page_failure_keeps_checkpoint_and_retry_replays_without_duplicate
         if page==2:raise ValueError('模拟第二页失败')
         return {'records':[record()], 'has_next':True}
     with pytest.raises(ValueError,match='第二页'):
-        await sync.run_sync(sessions=sessions,reader=broken,max_pages=2,now=now)
+        await sync.run_sync(sessions=sessions,reader=broken,max_pages=2,now=now,image_checker=None)
     cursor=db.scalars(select(ExternalSyncWatermark)).one()
     assert cursor.page_no==2 and cursor.watermark is None and cursor.status=='failed'
     async def resume(begin,end,page):
         assert page==2
         return {'records':[record(2)],'has_next':False}
-    await sync.run_sync(sessions=sessions,reader=resume,max_pages=1,now=now)
+    await sync.run_sync(sessions=sessions,reader=resume,max_pages=1,now=now,image_checker=None)
     assert cursor.status=='idle' and cursor.page_no==1 and cursor.watermark
     assert len(db.scalars(select(Sku)).all())==2
 
@@ -146,7 +165,7 @@ async def test_future_checkpoint_finishes_without_querying_or_failing_lease(cata
             raise
     monkeypatch.setattr(sync.settings, 'jst_product_initial_since', '2026-12-06 00:00:00')
     async def reader(*args):raise AssertionError('future range must not be queried')
-    result=await sync.run_sync(sessions=sessions,reader=reader,now=datetime(2026,12,5,tzinfo=UTC))
+    result=await sync.run_sync(sessions=sessions,reader=reader,now=datetime(2026,12,5,tzinfo=UTC),image_checker=None)
     cursor=db.scalars(select(ExternalSyncWatermark)).one()
     assert result['pages']==0 and cursor.status=='idle' and cursor.last_error is None
 
@@ -201,5 +220,14 @@ async def test_parent_name_is_independent_of_sku_color_and_size(catalog):
     await sync.apply_records(session, [record(name='坐垫52cm粉红新版'), record(3,name='坐垫63cm图案')])
     await session.commit()
     assert parent.name == '猫窝坐垫'
-    assert db.scalars(select(Sku).where(Sku.jst_id=='1')).one().name=='坐垫52cm粉红新版'
+    # 聚水潭修改 SKU 名也要走待确认，不再直接覆盖本地叫法。
+    local_sku = db.scalars(select(Sku).where(Sku.jst_id=='1')).one()
+    assert local_sku.name == '坐垫52cm粉红'
+    pending = db.scalars(
+        select(ProductNameChange).where(
+            ProductNameChange.entity_type == 'sku',
+            ProductNameChange.entity_id == local_sku.id,
+        )
+    ).one()
+    assert pending.external_name == '坐垫52cm粉红新版' and pending.status == 'pending'
     assert db.scalars(select(Sku).where(Sku.jst_id=='3')).one().product_id==parent.id

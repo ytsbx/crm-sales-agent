@@ -10,6 +10,7 @@
  */
 export const SHARED_ACTION_LABELS: Record<string, string> = {
   'accept': '客户接受',
+  'add_follower': '添加跟进人',
   'add_followers': '添加跟进人',
   'add_item': '新增明细',
   'amend': '修订',
@@ -99,11 +100,13 @@ export const SHARED_ACTION_LABELS: Record<string, string> = {
   'oa_account_binding': '设置天初人员绑定',
   'oa_provision_user': '按天初人员创建 CRM 账号',
   'open_customer_duplicate_cases': '发起撞单裁定',
+  'pool_add_follower': '公海添加跟进人',
   'pool_assign': '公海分配',
   'pool_claim': '公海领取',
   'pool_release_exception': '例外回收',
   'postpone': '延期',
   'price_refresh': '按最新价重算',
+  'product_name_change_resolve': '核定聚水潭改名',
   'publish': '发布',
   'quote_link_master': '接入主数据',
   'rebalance_allocation': '重排回款分配',

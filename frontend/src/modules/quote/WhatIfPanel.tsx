@@ -165,7 +165,6 @@ export default function WhatIfPanel({ quoteId, versionId, items }: Props) {
   // 不同量级，直接比较会得出"高出 116 元"这种看不懂的结论。
   const breakEven = baseline.unitCost
   const authorizedFloor = currentVersion?.unit_floor ?? null
-  const standardPrice = currentVersion?.unit_standard ?? null
   const recommended = currentVersion?.unit_recommended ?? null
 
   const belowAuthorized = authorizedFloor !== null && basePrice < authorizedFloor
@@ -471,8 +470,7 @@ export default function WhatIfPanel({ quoteId, versionId, items }: Props) {
                   [
                     ['本版单件商品成本（不含运费）', breakEven],
                     ['授权底价（整版加权）', authorizedFloor],
-                    ['标准价（整版加权）', standardPrice],
-                    ['建议价（整版加权）', recommended],
+                    ['建议零售价（整版加权）', recommended],
                   ] as Array<[string, number | null]>
                 ).map(([label, value]) => {
                   const reached = value !== null && basePrice >= value

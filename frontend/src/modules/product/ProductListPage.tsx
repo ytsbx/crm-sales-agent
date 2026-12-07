@@ -1,12 +1,21 @@
 import { formatBeijingTime } from '../../shared/beijing-time'
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { emptyText } from '../../shared/hooks/emptyText'
-import { Button, Dropdown, Input, Modal, Table, TextArea, Toast } from '@douyinfe/semi-ui'
+import { Button, Dropdown, Input, Modal, Select, Table, Tabs, TextArea, Toast } from '@douyinfe/semi-ui'
 
-import { createProduct, listProducts, getJstProductSync, runJstProductSync, type ProductPayload } from '../../shared/api/product'
+import {
+  createProduct,
+  getPendingProductNameChangeCount,
+  listProducts,
+  getJstProductSync,
+  runJstProductSync,
+  updateProduct,
+  type ProductPayload,
+} from '../../shared/api/product'
+import { listDictionaries, type DictionaryItemRow } from '../../shared/api/settings'
 import PageHeader from '../../shared/components/PageHeader'
 import { usePermissions } from '../../shared/hooks/permissions'
 import type { Product } from '../../shared/types'
@@ -16,10 +25,15 @@ import { useBlockedNotify } from '../../shared/components/BlockedHint'
 import { getPersistedAuthToken } from '../../shared/auth-token'
 import StatusDot from '../../shared/components/StatusDot'
 import CsvImportButtons from '../../shared/components/CsvImportButtons'
+import ProductBundleCatalogPanel from './ProductBundleCatalogPanel'
+import ProductNameChangePanel from './ProductNameChangePanel'
+import './product-list-classification.css'
 
 const EMPTY_FORM: ProductPayload = {
   name: '',
   description: '',
+  product_category_code: null,
+  style_category_code: null,
 }
 
 /**
@@ -38,8 +52,20 @@ const PRODUCT_MANAGE_PERMISSION_REASON =
 
 export default function ProductListPage() {
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
   const queryClient = useQueryClient()
   const { can } = usePermissions()
+  // 产品与组合套装是两种信息架构：产品是资料，套装是多产品组合。
+  // 用 URL 保留页签，刷新/分享后还能回到同一页。
+  const tabParam = searchParams.get('tab')
+  const activeTab = tabParam === 'bundles' ? 'bundles' : tabParam === 'name-changes' ? 'name-changes' : 'products'
+  const changeTab = (key: string) => {
+    const next = new URLSearchParams(searchParams)
+    if (key === 'bundles') next.set('tab', 'bundles')
+    else if (key === 'name-changes') next.set('tab', 'name-changes')
+    else next.delete('tab')
+    setSearchParams(next, { replace: true })
+  }
   // 没有「产品管理」权限时，工具栏上那组模板/导入导出**不渲染**（判据照旧，没动），
   // 但要有一行灰字说清它们为什么不在、找谁能开；点这行灰字会弹一句同样的话
   // （看得见 + 点得动，见 shared/components/BlockedHint.tsx）。
@@ -55,6 +81,11 @@ export default function ProductListPage() {
   const [modalVisible, setModalVisible] = useState(false)
   const [importMenuOpen, setImportMenuOpen] = useState(false)
   const [form, setForm] = useState<ProductPayload>(EMPTY_FORM)
+  const [categoryTarget, setCategoryTarget] = useState<Product | null>(null)
+  const [categoryForm, setCategoryForm] = useState<{ product_category_code: string; style_category_code: string }>({
+    product_category_code: '',
+    style_category_code: '',
+  })
 
   const tokenHeader = () => {
     const token = getPersistedAuthToken()
@@ -76,12 +107,32 @@ export default function ProductListPage() {
 
   const query = useQuery({
     queryKey: ['products', { keyword, page, pageSize }],
-    queryFn: () => listProducts({ keyword, page, page_size: pageSize }),
+    queryFn: () => listProducts({ keyword, page, page_size: pageSize, exclude_bundles: true }),
+  })
+  const productCategoryQuery = useQuery({
+    queryKey: ['dictionaries', 'product_category'],
+    queryFn: () => listDictionaries('product_category', false),
+  })
+  const styleCategoryQuery = useQuery({
+    queryKey: ['dictionaries', 'product_style_category'],
+    queryFn: () => listDictionaries('product_style_category', false),
+  })
+  const nameChangeCountQuery = useQuery({
+    queryKey: ['product-name-change-count'],
+    queryFn: getPendingProductNameChangeCount,
+    enabled: canManageProduct,
+    refetchInterval: 60_000,
   })
 
   const syncQuery = useQuery({ queryKey: ['jst-product-sync'], queryFn: getJstProductSync, enabled: can('product:view'), refetchInterval: 15000 })
   const syncMutation = useMutation({ mutationFn: runJstProductSync,
-    onSuccess: () => { Toast.success('已安排产品同步'); void syncQuery.refetch() },
+    onSuccess: () => {
+      Toast.success('已安排产品同步')
+      void syncQuery.refetch()
+      void queryClient.invalidateQueries({ queryKey: ['product-bundle-catalog'] })
+      void queryClient.invalidateQueries({ queryKey: ['product-name-changes'] })
+      void queryClient.invalidateQueries({ queryKey: ['product-name-change-count'] })
+    },
     onError: (error: Error) => Toast.error(error.message),
   })
   const createMutation = useMutation({
@@ -94,6 +145,29 @@ export default function ProductListPage() {
     },
     onError: (error: Error) => Toast.error(error.message),
   })
+  const categoryMutation = useMutation({
+    mutationFn: () => {
+      if (!categoryTarget) throw new Error('请选择产品')
+      return updateProduct(categoryTarget.id, {
+        product_category_code: categoryForm.product_category_code || null,
+        style_category_code: categoryForm.style_category_code || null,
+        expected_fields: {
+          product_category_code: categoryTarget.product_category_code ?? null,
+          style_category_code: categoryTarget.style_category_code ?? null,
+        },
+      })
+    },
+    onSuccess: () => {
+      Toast.success('产品分类已保存')
+      setCategoryTarget(null)
+      void queryClient.invalidateQueries({ queryKey: ['products'] })
+    },
+    onError: (error: Error) => Toast.error(error.message),
+  })
+  const categoryOptions = (rows?: DictionaryItemRow[]) =>
+    (rows ?? []).filter((row) => row.enabled).map((row) => ({ value: row.code, label: row.label }))
+  const categoryLabel = (rows: DictionaryItemRow[] | undefined, code?: string | null) =>
+    code ? ((rows ?? []).find((row) => row.code === code)?.label ?? code) : ''
 
   /* 1024 宽内容区约 700px，产品表七列合计 730px+，「状态 / 创建时间」
      被裁到卡片外。窄屏切紧凑档：列宽收紧，创建时间在详情里能看，列表先不占位。 */
@@ -109,6 +183,9 @@ export default function ProductListPage() {
       title: '产品信息',
       dataIndex: 'name',
       align: 'left' as const,
+      // 产品列原先吃掉大半张表，SKU / 状态 / 创建时间被推到最右侧。
+      // 收到 52%，右侧三列按固定比例分剩下的空间，视线不用横跨整屏。
+      width: compact ? '60%' : '52%',
       render: (text: string, record: Product) => (
         <div className="product-cell">
           <span className="product-thumb" aria-hidden>
@@ -132,7 +209,33 @@ export default function ProductListPage() {
             <span className="product-cell-name" title={record.display_name || text}>{record.display_name || text}</span>
             {record.sku_summary && <span className="product-cell-summary" title={record.sku_summary}>{record.sku_summary}</span>}
             <span className="product-cell-meta">
-              {record.jst_style_code ? `款号 ${record.jst_style_code}` : `产品 #${record.id}`}
+              <span>{record.jst_style_code ? `款号 ${record.jst_style_code}` : `产品 #${record.id}`}</span>
+              {record.product_category_code && (
+                <span className="product-category-chip">
+                  {categoryLabel(productCategoryQuery.data, record.product_category_code)}
+                </span>
+              )}
+              {record.style_category_code && (
+                <span className="product-category-chip is-style">
+                  {categoryLabel(styleCategoryQuery.data, record.style_category_code)}
+                </span>
+              )}
+              {canManageProduct && (
+                <button
+                  type="button"
+                  className="crm-text-action product-category-edit"
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    setCategoryTarget(record)
+                    setCategoryForm({
+                      product_category_code: record.product_category_code ?? '',
+                      style_category_code: record.style_category_code ?? '',
+                    })
+                  }}
+                >
+                  分类
+                </button>
+              )}
             </span>
           </span>
           <span className="product-cell-arrow" aria-hidden>›</span>
@@ -142,7 +245,7 @@ export default function ProductListPage() {
     {
       title: 'SKU',
       dataIndex: 'sku_count',
-      width: compact ? 84 : 110,
+      width: compact ? '20%' : '14%',
       render: (value: number) => (
         <span className="product-sku-badge">{value}<em>个</em></span>
       ),
@@ -150,7 +253,7 @@ export default function ProductListPage() {
     {
       title: '状态',
       dataIndex: 'status',
-      width: compact ? 82 : 110,
+      width: compact ? '20%' : '14%',
       render: (v: string) => (
         <span className={v === 'active' ? 'product-status is-active' : 'product-status is-off'}>
           <StatusDot label={v === 'active' ? '在售' : '停用'} tone={v === 'active' ? 'green' : 'grey'} />
@@ -162,16 +265,10 @@ export default function ProductListPage() {
       : [{
           title: '创建时间',
           dataIndex: 'created_at',
-          width: 180,
-          render: (v: string) => {
-            const [date, time] = formatBeijingTime(v).split(' ')
-            return (
-              <span className="product-created">
-                <span>{date}</span>
-                <em>{time}</em>
-              </span>
-            )
-          },
+          width: '20%',
+          render: (v: string) => (
+            <span className="product-created">{formatBeijingTime(v)}</span>
+          ),
         }]),
   ]
 
@@ -193,14 +290,21 @@ export default function ProductListPage() {
       <PageHeader
         title="产品中心"
         subtitle="产品与 SKU 分开维护：产品是资料，SKU 才是可报价的最小单位"
-        extra={(
+        extra={activeTab === 'products' ? (
           <span className="product-total">
             <strong>{query.isLoading ? '—' : (query.data?.total ?? 0).toLocaleString('zh-CN')}</strong>
             <span>个产品</span>
           </span>
-        )}
+        ) : activeTab === 'name-changes' ? (
+          <span className="product-total">
+            <strong>{(nameChangeCountQuery.data?.count ?? 0).toLocaleString('zh-CN')}</strong>
+            <span>条待确认</span>
+          </span>
+        ) : undefined}
       />
 
+      <Tabs type="line" activeKey={activeTab} onChange={changeTab}>
+        <Tabs.TabPane tab="产品" itemKey="products">
       <SectionCard>
         <div className="product-toolbar">
           <div className="product-toolbar-main">
@@ -351,6 +455,26 @@ export default function ProductListPage() {
           }}
         />
       </SectionCard>
+        </Tabs.TabPane>
+        <Tabs.TabPane tab="组合套装" itemKey="bundles">
+          <ProductBundleCatalogPanel />
+        </Tabs.TabPane>
+        {canManageProduct && (
+          <Tabs.TabPane
+            itemKey="name-changes"
+            tab={(
+              <span>
+                名称待确认
+                {(nameChangeCountQuery.data?.count ?? 0) > 0 && (
+                  <span className="product-tab-count">{nameChangeCountQuery.data?.count}</span>
+                )}
+              </span>
+            )}
+          >
+            <ProductNameChangePanel />
+          </Tabs.TabPane>
+        )}
+      </Tabs>
 
       <Modal
         width={560}
@@ -389,12 +513,98 @@ export default function ProductListPage() {
                 <FormLabel required>产品名称</FormLabel>
                 <Input value={form.name} onChange={(v) => setForm({ ...form, name: v })} />
               </div>
+              <div>
+                <div className="form-field-label">产品大类</div>
+                <Select
+                  style={{ width: '100%' }}
+                  placeholder="选择产品大类"
+                  showClear
+                  value={form.product_category_code ?? undefined}
+                  optionList={categoryOptions(productCategoryQuery.data)}
+                  onChange={(value) => setForm({
+                    ...form,
+                    product_category_code: value ? String(value) : null,
+                  })}
+                />
+              </div>
+              <div>
+                <div className="form-field-label">款式分类</div>
+                <Select
+                  style={{ width: '100%' }}
+                  placeholder="选择款式分类"
+                  showClear
+                  value={form.style_category_code ?? undefined}
+                  optionList={categoryOptions(styleCategoryQuery.data)}
+                  onChange={(value) => setForm({
+                    ...form,
+                    style_category_code: value ? String(value) : null,
+                  })}
+                />
+              </div>
               <div className="full">
                 <div className="form-field-label">销售说明</div>
                 <TextArea
                   rows={2}
                   value={form.description ?? ''}
                   onChange={(v) => setForm({ ...form, description: v })}
+                />
+              </div>
+            </div>
+          </section>
+        </div>
+      </Modal>
+
+      <Modal
+        width={520}
+        title={
+          <div className="modal-head">
+            <span className="modal-head-icon" aria-hidden>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M4 7h16M4 12h10M4 17h7" />
+              </svg>
+            </span>
+            <div>
+              编辑产品分类
+              <div className="modal-subtitle">{categoryTarget?.name}</div>
+            </div>
+          </div>
+        }
+        visible={categoryTarget !== null}
+        onCancel={() => setCategoryTarget(null)}
+        onOk={() => categoryMutation.mutate()}
+        confirmLoading={categoryMutation.isPending}
+        okText="保存分类"
+      >
+        <div className="form-cards">
+          <section className="form-card">
+            <div className="form-card-title">产品归类</div>
+            <div className="form-card-grid">
+              <div>
+                <div className="form-field-label">产品大类</div>
+                <Select
+                  style={{ width: '100%' }}
+                  placeholder="选择产品大类"
+                  showClear
+                  value={categoryForm.product_category_code || undefined}
+                  optionList={categoryOptions(productCategoryQuery.data)}
+                  onChange={(value) => setCategoryForm({
+                    ...categoryForm,
+                    product_category_code: value ? String(value) : '',
+                  })}
+                />
+              </div>
+              <div>
+                <div className="form-field-label">款式分类</div>
+                <Select
+                  style={{ width: '100%' }}
+                  placeholder="选择款式分类"
+                  showClear
+                  value={categoryForm.style_category_code || undefined}
+                  optionList={categoryOptions(styleCategoryQuery.data)}
+                  onChange={(value) => setCategoryForm({
+                    ...categoryForm,
+                    style_category_code: value ? String(value) : '',
+                  })}
                 />
               </div>
             </div>

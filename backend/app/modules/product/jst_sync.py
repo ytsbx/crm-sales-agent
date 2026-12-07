@@ -1,8 +1,13 @@
-"""Import JST-owned code/name/image/status and placeholder parent names. Manual sales/packing/money data never enters here."""
+"""Import JST-owned code/name/image/status, plus cost_price/sale_price, and placeholder parent names.
+
+只有聚水潭主数据进入这里：商品身份、图片、启用状态和两个价格。
+采购/生产/包装/加工四项成本不再从本地维护，也不在这里做任何拆分。
+"""
 import asyncio
 import json
 import os
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
@@ -16,6 +21,7 @@ from app.core.database import SessionLocal
 from app.modules.erp.collection import get_or_create_cursor, _claim_cursor, _lock_owned_cursor
 from app.modules.product.model import Product, Sku, SkuIdentitySource, SkuBundleComponent
 from app.modules.product.name_changes import notify_pending_name_changes, record_name_change
+from app.modules.pricing.model import ProductCost
 from app.modules.product.service import lock_product, lock_sku_with_product
 
 LOCAL = ZoneInfo('Asia/Shanghai')
@@ -93,6 +99,19 @@ async def _resolved_image(candidates, checker, *, fallback=None):
     return fallback
 
 
+def _optional_price(value):
+    """聚水潭金额字段 → Decimal 或 None；非法/负数按“未维护”处理，不阻断整页同步。"""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    try:
+        amount = Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        return None
+    if not amount.is_finite() or amount < 0:
+        return None
+    return amount.quantize(Decimal("0.0001"))
+
+
 def normalize_record(raw, *, kind="sku"):
     """Metadata is for identity/filtering; only approved catalog fields are retained."""
     if type(raw.get('enabled')) is not int or raw['enabled'] not in (-1, 0, 1):
@@ -112,10 +131,17 @@ def normalize_record(raw, *, kind="sku"):
     style_image = style_candidates[0] if style_candidates else None
     image_invalid = image is None and bool(raw.get('pic_big') or raw.get('pic'))
 
-    return {'uid':uid, 'code':code, 'name':name, 'style':style, 'image':image,
-            'image_candidates':image_candidates, 'image_invalid':image_invalid,
-            'style_image':style_image, 'style_image_candidates':style_candidates,
-            'enabled':raw['enabled'], 'style_name':style_name.strip() if style_name else None}
+    record = {'uid':uid, 'code':code, 'name':name, 'style':style, 'image':image,
+              'image_candidates':image_candidates, 'image_invalid':image_invalid,
+              'style_image':style_image, 'style_image_candidates':style_candidates,
+              'enabled':raw['enabled'], 'style_name':style_name.strip() if style_name else None}
+    # 只有上游真的返回了价格字段才写进记录：老的窄接口/测试夹具没有这两列，
+    # 不应凭空多出两个 None 键，也不应去碰不存在的 product_costs 表。
+    if 'cost_price' in raw:
+        record['cost_price'] = _optional_price(raw.get('cost_price'))
+    if 'sale_price' in raw:
+        record['sale_price'] = _optional_price(raw.get('sale_price'))
+    return record
 
 
 def fill_product_style_name(product, name, *, apply=True):
@@ -125,6 +151,64 @@ def fill_product_style_name(product, name, *, apply=True):
             product.name = name
         return True
     return False
+
+
+async def _sync_jst_price(session, sku_id, item):
+    """把聚水潭两个价格写入当前生效价格行；价格没变不制造新版本。
+
+    - 当天已有价格行：原地更新（同日导入/同步幂等）；
+    - 跨天价格变化：封旧行到昨天，插今天的新行，保留可解释的生效区间；
+    - 两个字段都为空：不新建行；已有行则关闭到昨天，业务端显示“未维护”。
+    """
+    today = datetime.now(LOCAL).date()
+    stmt = (
+        select(ProductCost)
+        .where(
+            ProductCost.sku_id == sku_id,
+            ProductCost.stopped_at.is_(None),
+            ProductCost.effective_from <= today,
+            (ProductCost.effective_to.is_(None)) | (ProductCost.effective_to >= today),
+        )
+        .order_by(ProductCost.effective_from.desc(), ProductCost.id.desc())
+    )
+    rows = list((await session.execute(stmt)).scalars().all())
+    if rows and len([row for row in rows if row.effective_from == rows[0].effective_from]) > 1:
+        # 同日多版本属于历史歧义，交给价格中心人工处理；同步不擅自挑一条。
+        return False
+    current = rows[0] if rows else None
+    # 字段缺席 = 本次不提供这个价格（保留旧值）；字段存在但为 null = 聚水潭清空了它。
+    factory_cost = item['cost_price'] if 'cost_price' in item else (current.factory_cost if current else None)
+    sale_price = item['sale_price'] if 'sale_price' in item else (current.sale_price if current else None)
+
+    if current is not None and current.effective_from == today:
+        changed = (
+            current.factory_cost != factory_cost
+            or current.sale_price != sale_price
+            or current.cost_complete != (factory_cost is not None)
+        )
+        if changed:
+            current.factory_cost = factory_cost
+            current.sale_price = sale_price
+            current.cost_complete = factory_cost is not None
+            current.remark = current.remark or '聚水潭同步'
+        return changed
+
+    if current is not None and current.factory_cost == factory_cost and current.sale_price == sale_price:
+        return False
+    if current is not None:
+        current.effective_to = today - timedelta(days=1)
+    if factory_cost is None and sale_price is None:
+        return True
+    session.add(ProductCost(
+        sku_id=sku_id,
+        factory_cost=factory_cost,
+        sale_price=sale_price,
+        cost_complete=factory_cost is not None,
+        currency='CNY',
+        effective_from=today,
+        remark='聚水潭同步',
+    ))
+    return True
 
 
 async def apply_records(session, records, *, kind="sku", image_checker=None):
@@ -289,6 +373,8 @@ async def apply_records(session, records, *, kind="sku", image_checker=None):
         old_code = sku.sku_code
         sku.sku_code, sku.name, sku.source_image_url = item['code'], applied_name, item['image']
         await session.flush()
+        if ('cost_price' in item or 'sale_price' in item) and await _sync_jst_price(session, sku.id, item):
+            counts['updated'] += 1
         now = datetime.now(UTC)
         if old_code != item['code']:
             old = await session.scalar(select(SkuIdentitySource).where(

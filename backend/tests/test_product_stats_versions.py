@@ -40,8 +40,11 @@ def version(db, number, *, formal=True, sku_id=1, profits=('80',), quote_id=1, c
     db.flush()
 
 
-async def read_stats(db, permissions=('price:manage',)):
-    return await product_stats(SyncSessionAsAsync(db), make_user(permissions=permissions, data_scope='all'))
+async def read_stats(db, permissions=('price:manage',), user_id=101):
+    return await product_stats(
+        SyncSessionAsAsync(db),
+        make_user(user_id=user_id, permissions=permissions, data_scope='all'),
+    )
 
 
 @pytest.mark.anyio
@@ -78,9 +81,16 @@ async def test_custom_quote_without_sku_does_not_crash_statistics(stats_db):
 async def test_product_stats_respect_quote_and_version_draft_privacy(stats_db):
     version(stats_db, 1)
     version(stats_db, 2, formal=False, sku_id=None, creator=102)
-    version(stats_db, 3, formal=False, sku_id=None)
+    version(stats_db, 3, formal=False, sku_id=None, creator=999)
     version(stats_db, 1, formal=False, sku_id=None, quote_id=2, creator=102)
-    stats = await read_stats(stats_db)
+    # 2026-12-07：报价负责人、跟进人现在也能看未提交的版本（主人选 A）。
+    # 原来的 viewer 101 就是这两张单的负责人和创建人，改口径后他天然看得见，
+    # 这张表就测不出隔离了——换 999 观察：他只能看到正式版，加上自己建的 v3。
+    stats = await read_stats(stats_db, user_id=999)
+    assert len(stats) == 2
+    assert sum(row['quote_quantity'] for row in stats) == 2
+    # 111 谁都不是，只剩正式版那条
+    assert len(await read_stats(stats_db, user_id=111)) == 1
     assert len(stats) == 2
     assert sum(row['quote_quantity'] for row in stats) == 2
 

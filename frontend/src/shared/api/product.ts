@@ -5,6 +5,32 @@ import type { PageResult, Product, Sku } from '../types'
 export interface ProductQuery {
   keyword?: string
   status?: string
+  /** 产品中心“产品”页签传 true，把只有套装 SKU 的承载产品从产品列表移走。 */
+  exclude_bundles?: boolean
+  product_category?: string
+  style_category?: string
+  page?: number
+  page_size?: number
+}
+
+export interface BundleComponent {
+  code: string
+  quantity: string
+  sku_id: number | null
+  product_id: number | null
+  name: string | null
+  unit: string | null
+}
+
+/** 组合套装按 SKU 卖，但它是多产品组合，不挂在某一个产品下。 */
+export interface ProductBundle extends Sku {
+  components: BundleComponent[]
+  component_count?: number
+}
+
+export interface ProductBundleQuery {
+  keyword?: string
+  status?: string
   page?: number
   page_size?: number
 }
@@ -13,6 +39,8 @@ export interface ProductPayload {
   name: string
   description?: string | null
   knowledge?: string | null
+  product_category_code?: string | null
+  style_category_code?: string | null
 }
 
 export interface SkuPayload {
@@ -51,12 +79,51 @@ export function listProducts(query: ProductQuery) {
   return api.get<PageResult<Product>>('/products', query)
 }
 
+export function listProductBundles(query: ProductBundleQuery) {
+  return api.get<PageResult<ProductBundle>>('/product-bundles', query)
+}
+
 export function getProduct(id: number) {
   return api.get<Product>(`/products/${id}`)
 }
 
 export function createProduct(payload: ProductPayload) {
   return createWithRetry<Product>('/products', payload)
+}
+
+export interface ProductNameChange {
+  id: number
+  entity_type: 'product' | 'sku'
+  entity_id: number
+  product_id: number
+  product_name?: string | null
+  entity_code?: string | null
+  local_name: string
+  external_name: string
+  source: string
+  status: string
+  resolution?: string | null
+  notified_at?: string | null
+  resolved_at?: string | null
+  resolved_by?: number | null
+  note?: string | null
+  created_at: string
+  updated_at: string
+}
+
+export function listProductNameChanges(query: { page?: number; page_size?: number; status?: string }) {
+  return api.get<PageResult<ProductNameChange>>('/product-name-changes', query)
+}
+
+export function getPendingProductNameChangeCount() {
+  return api.get<{ count: number }>('/product-name-changes/pending-count')
+}
+
+export function resolveProductNameChange(
+  changeId: number,
+  payload: { resolution: 'use_external' | 'keep_local'; note?: string },
+) {
+  return api.post<ProductNameChange>(`/product-name-changes/${changeId}/resolve`, payload)
 }
 
 interface EditExpectation {
