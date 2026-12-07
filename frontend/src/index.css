@@ -2878,6 +2878,17 @@ button.notice-item-main:hover .notice-item-action {
   }
 }
 
+/* 合同台账的日期列只有 108px，默认左右各 16px 内衬把 10 位日期挤成
+   「2027-11…」。日期不换行、不折行，收紧左右内衬让 2027-11-12 完整露出来；
+   只动第 6/7 列（到期日 / 签署时间，无到期日档第 6 列是签署时间）。 */
+.documents-table .semi-table-thead .semi-table-row-head:nth-child(6),
+.documents-table .semi-table-thead .semi-table-row-head:nth-child(7),
+.documents-table .semi-table-tbody .semi-table-row-cell:nth-child(6),
+.documents-table .semi-table-tbody .semi-table-row-cell:nth-child(7) {
+  padding-left: 8px !important;
+  padding-right: 8px !important;
+}
+
 /* 合同台账：九列合计 1123px - 窄屏并列后仍 > 1024 内容区，
    强制固定布局，操作列 fixed:right 才不会跟着横向拖动跑。 */
 @media (max-width: 1200px) {

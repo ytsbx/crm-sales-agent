@@ -815,8 +815,9 @@ export default function DocumentsPage() {
               {
                 title: '状态',
                 dataIndex: 'status_label',
-                /* 88 会把「待签草稿」压成「待签草稿…」：四个字 ≈56 + 圆点 8 + 间距 6 + 内边距 24。 */
-                width: compact ? 96 : 96,
+                /* 96 时「待签草稿」实测内容 66 + 左右内衬 32 = 98，仍差 2px 被省略；
+                   100 给足四个字 + 6px 圆点 + 8px 间距。 */
+                width: compact ? 100 : 100,
                 render: (v: string, record: ContractDocument) => (
                   <StatusDot label={v} tone={(STATUS_TONE[record.status] ?? 'grey') as TagTone} />
                 ),
