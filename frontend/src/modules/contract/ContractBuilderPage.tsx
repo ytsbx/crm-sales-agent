@@ -23,7 +23,6 @@ import {
   Modal,
   Select,
   Table,
-  TextArea,
   Toast,
 } from '@douyinfe/semi-ui'
 import PageHeader from '../../shared/components/PageHeader'
