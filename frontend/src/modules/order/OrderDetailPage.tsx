@@ -4752,6 +4752,7 @@ export default function OrderDetailPage() {
               按实际收到的产品和数量填写本次申请。后续收到的退货可以另提申请。
               提交后先交主管审核，通过后等业务员/主管确认收到退货，最后财务按总额退款。
             </p>
+            <div style={{ maxWidth: '100%', overflowX: 'auto' }}>
             <Table<ReturnableItem>
               size="small"
               pagination={false}
@@ -4791,6 +4792,7 @@ export default function OrderDetailPage() {
                 },
               ]}
             />
+            </div>
           </div>
         </div>
       </Modal>
