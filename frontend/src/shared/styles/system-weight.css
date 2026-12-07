@@ -311,6 +311,14 @@ body .semi-table-tbody > .semi-table-row > .semi-table-row-cell {
 }
 
 /* ── 侧滑抽屉：和弹窗同一档壳体和分隔线 ────────────────────────────── */
+/* 抽屉的 width 多数写死在组件里（900/780/680/520）。窗口一窄，Semi 仍按
+   固定宽度从右边推出去，左侧标题和客户名会跑到负坐标被切掉。
+   这里只加最大宽度，宽屏保持原宽，窄屏统一留 16px 遮罩边。 */
+.semi-sidesheet-content,
+.semi-sidesheet-inner {
+  max-width: calc(100vw - 16px);
+}
+
 .semi-sidesheet-content {
   border-left: 1px solid #cfdae9;
   box-shadow: -24px 0 60px -32px rgba(15, 23, 42, .38);
@@ -327,6 +335,28 @@ body .semi-table-tbody > .semi-table-row > .semi-table-row-cell {
 .semi-sidesheet-title {
   color: #0b1220;
   font-weight: 800;
+}
+
+/* 待跟进客户清单：445 宽的抽屉里，「名称 + 等级 + 多少天没活动 + 去跟进」
+   挤在一行会把天数标签压成省略号。窄屏把操作按钮放到下一行。 */
+@media (max-width: 560px) {
+  .workbench-stale-item {
+    flex-direction: column;
+    align-items: stretch !important;
+  }
+  .workbench-stale-item > a {
+    align-self: flex-end;
+  }
+
+  /* 抽屉里的四列表（货款/运费明细）在 445 宽还差 40px。
+     收窄单元格左右内衬，让「来源单据 / 类型 / 日期 / 金额」整行放下，
+     不靠横向滚动才能看到金额。 */
+  .semi-sidesheet-inner .semi-table-row-head,
+  .semi-sidesheet-inner .semi-table-row-cell {
+    padding-left: 8px !important;
+    padding-right: 8px !important;
+    font-size: 13px !important;
+  }
 }
 
 /* ── 窄屏：只收间距，不收回字重 ────────────────────────────────────── */
