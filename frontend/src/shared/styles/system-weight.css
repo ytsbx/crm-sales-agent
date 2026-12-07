@@ -1334,6 +1334,18 @@ body .semi-table-tbody > .semi-table-row > .semi-table-row-cell {
   font-weight: 600 !important;
 }
 
+/* 角色权限选择器：分组计数原 11px/400、「全选本组」原 12px/400，
+   在 680 宽的权限弹窗里像一排灰色小注脚。抬到正文档，链接保持蓝色主操作。 */
+.semi-modal-content .permission-picker-group-count {
+  font-size: 12px !important;
+  font-weight: 600 !important;
+}
+
+.semi-modal-content .permission-picker-link {
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+}
+
 /* 461 宽下，交期倒排的 5 列硬网格会把弹窗内容顶出 417px；
    小屏改成「序号 / 节点+偏移+日期 / 状态」三列，纵向排，不横向拖。 */
 @media (max-width: 560px) {
