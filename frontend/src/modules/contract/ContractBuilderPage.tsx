@@ -316,6 +316,14 @@ export default function ContractBuilderPage() {
   )
   const selectedVersionUnsafe = Boolean(selectedVersion && !isVersionSafe(selectedVersion))
 
+  // 这张报价单的"当前版本"指针。多版并存时靠它区分「当前」和「历史版」——
+  // 2026-12-07 主人拍板 B：历史版不删不藏，但要说清自己不是最新的那版。
+  const currentVersionId = useMemo(
+    () =>
+      (quotesQuery.data?.items ?? []).find((row) => row.id === quoteId)?.current_version_id ?? null,
+    [quotesQuery.data, quoteId],
+  )
+
   // 报价版本明细到达后灌进可编辑表格。
   // 这里确实要在 effect 里 setState：数据是异步回来的，而 items 之后还要被业务员改，
   // 不能改成 useMemo 派生（那样一改就被覆盖）。
@@ -788,12 +796,14 @@ export default function ContractBuilderPage() {
               loading={versionsQuery.isLoading}
               value={versionId ?? undefined}
               // 2026-12-07 主人：只有一版就别造「V1」这个概念，直接写状态。
-              // 多版时才带版本号——那时版本号才有区分意义。
+              // 多版时带版本号 + 当前/历史标记——历史版不藏，但得让人一眼看出它不是最新的。
               optionList={(versionsQuery.data ?? []).map((row) => {
                 const status =
                   VERSION_STATUS_LABEL[row.approval_status] ?? row.approval_status
-                const many = (versionsQuery.data?.length ?? 0) > 1
-                return { value: row.id, label: many ? `V${row.version_no} · ${status}` : status }
+                const list = versionsQuery.data ?? []
+                if (list.length <= 1) return { value: row.id, label: status }
+                const role = row.id === currentVersionId ? '当前' : '历史版'
+                return { value: row.id, label: `V${row.version_no} · ${status}（${role}）` }
               })}
               onChange={(value) => setVersionId(Number(value))}
             />
