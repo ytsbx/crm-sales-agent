@@ -57,7 +57,8 @@
   ],
   "git": {
     "main_branch": "release/product-list-polish-20261205",
-    "main_commit": "e5ab058c7e35fbf307504be1086914bef4f875fd",
+    "release_commit": "e5ab058c7e35fbf307504be1086914bef4f875fd",
+    "evidence_commit": "eaa9773d",
     "fix_branch": "fix/pricing-copy-20261207",
     "github_pushed": true,
     "gitee_pushed": false
