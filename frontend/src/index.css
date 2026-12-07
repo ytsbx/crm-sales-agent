@@ -7222,6 +7222,15 @@ table:not(.semi-table) td.cell-right {
   white-space: normal !important;
 }
 
+/* 发货批次只有一两行，物流单号和「本批明细」允许折行；
+   这两列宁可高一点，也不要把单号、SKU 和数量截成省略号。 */
+.order-tab-table td.order-shipment-logistics,
+.order-tab-table td.order-shipment-items {
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+
 .order-shipment-freight {
   display: flex;
   flex-direction: column;
@@ -7268,6 +7277,11 @@ table:not(.semi-table) td.cell-right {
   margin-top: 2px;
   color: var(--crm-text-2);
   font-size: 12px;
+}
+@media (max-width: 1499px) {
+  .col-hide-medium {
+    display: none !important;
+  }
 }
 @media (max-width: 1199px) {
   .col-hide-narrow {
