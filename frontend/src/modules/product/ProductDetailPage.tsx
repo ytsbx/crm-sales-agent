@@ -164,6 +164,26 @@ const toExactNumeric = (value: string): string | null => {
   return trimmed ? trimmed : null
 }
 
+/** 箱规三组在界面统一按 cm 录入/展示，数据库仍存 mm。 */
+const BOX_CM_FIELDS = [
+  'bulk_length', 'bulk_width', 'bulk_height',
+  'express_length', 'express_width', 'express_height',
+  'carton_length', 'carton_width', 'carton_height',
+] as const
+
+const cmFromMm = (value: unknown): string => {
+  if (value == null || value === '') return ''
+  const numeric = Number(value)
+  return Number.isFinite(numeric) ? String(Number((numeric / 10).toFixed(3))) : String(value)
+}
+
+const mmFromCm = (value: string): string | null => {
+  const trimmed = value.trim()
+  if (!trimmed) return null
+  const numeric = Number(trimmed)
+  return Number.isFinite(numeric) ? String(Number((numeric * 10).toFixed(3))) : trimmed
+}
+
 function productFormFrom(product: Product): ProductPayload {
   return {
     name: product.name,
@@ -185,17 +205,17 @@ function skuFormFrom(sku: Sku): SkuForm {
     carton_qty: String(sku.carton_qty ?? ''),
     carton_volume: String(sku.carton_volume ?? ''),
     unit_package_volume: String(sku.unit_package_volume ?? ''),
-    carton_length: String(sku.carton_length ?? ''),
-    carton_width: String(sku.carton_width ?? ''),
-    carton_height: String(sku.carton_height ?? ''),
+    carton_length: cmFromMm(sku.carton_length),
+    carton_width: cmFromMm(sku.carton_width),
+    carton_height: cmFromMm(sku.carton_height),
     carton_weight: String(sku.carton_weight ?? ''),
-    bulk_length: String(sku.bulk_length ?? ''),
-    bulk_width: String(sku.bulk_width ?? ''),
-    bulk_height: String(sku.bulk_height ?? ''),
+    bulk_length: cmFromMm(sku.bulk_length),
+    bulk_width: cmFromMm(sku.bulk_width),
+    bulk_height: cmFromMm(sku.bulk_height),
     bulk_gross_weight: String(sku.bulk_gross_weight ?? ''),
-    express_length: String(sku.express_length ?? ''),
-    express_width: String(sku.express_width ?? ''),
-    express_height: String(sku.express_height ?? ''),
+    express_length: cmFromMm(sku.express_length),
+    express_width: cmFromMm(sku.express_width),
+    express_height: cmFromMm(sku.express_height),
     express_gross_weight: String(sku.express_gross_weight ?? ''),
 
     outer_carton_code: sku.outer_carton_code ?? '',
@@ -219,17 +239,17 @@ function skuPayload(form: SkuForm): SkuPayload {
     carton_qty: toExactNumeric(form.carton_qty),
     carton_volume: toExactNumeric(form.carton_volume),
     unit_package_volume: toExactNumeric(form.unit_package_volume),
-    carton_length: toExactNumeric(form.carton_length),
-    carton_width: toExactNumeric(form.carton_width),
-    carton_height: toExactNumeric(form.carton_height),
+    carton_length: mmFromCm(form.carton_length),
+    carton_width: mmFromCm(form.carton_width),
+    carton_height: mmFromCm(form.carton_height),
     carton_weight: toExactNumeric(form.carton_weight),
-    bulk_length: toExactNumeric(form.bulk_length),
-    bulk_width: toExactNumeric(form.bulk_width),
-    bulk_height: toExactNumeric(form.bulk_height),
+    bulk_length: mmFromCm(form.bulk_length),
+    bulk_width: mmFromCm(form.bulk_width),
+    bulk_height: mmFromCm(form.bulk_height),
     bulk_gross_weight: toExactNumeric(form.bulk_gross_weight),
-    express_length: toExactNumeric(form.express_length),
-    express_width: toExactNumeric(form.express_width),
-    express_height: toExactNumeric(form.express_height),
+    express_length: mmFromCm(form.express_length),
+    express_width: mmFromCm(form.express_width),
+    express_height: mmFromCm(form.express_height),
     express_gross_weight: toExactNumeric(form.express_gross_weight),
 
     outer_carton_code: form.outer_carton_code.trim() || null,
@@ -243,12 +263,19 @@ function editedFields<T extends object>(form: T, original: T): (keyof T)[] {
   return (Object.keys(form) as (keyof T)[]).filter((key) => form[key] !== original[key])
 }
 
-function patchFrom<T extends object>(keys: (keyof T)[], changes: T, original: Partial<T>) {
+function patchFrom<T extends object>(
+  keys: (keyof T)[],
+  changes: T,
+  original: Partial<T>,
+  expectedOverrides?: Record<string, string | null>,
+) {
   return {
     ...Object.fromEntries(keys.map((key) => [key, changes[key]])),
-    expected_fields: Object.fromEntries(keys.map((key) => [
-      key, original[key] == null ? null : String(original[key]),
-    ])),
+    expected_fields: Object.fromEntries(keys.map((key) => {
+      const override = expectedOverrides?.[String(key)]
+      if (override !== undefined) return [key, override]
+      return [key, original[key] == null ? null : String(original[key])]
+    })),
   }
 }
 
@@ -763,6 +790,14 @@ export default function ProductDetailPage() {
     </div>
   )
 
+  /* 列表只读展示也按 cm；数据库里的 mm 不在这里改。 */
+  const cmNumber = (value: number | null | undefined) =>
+    value == null ? '' : String(Number((value / 10).toFixed(2)))
+  const dimsCm = (l: number | null | undefined, w: number | null | undefined, h: number | null | undefined) =>
+    [l, w, h].every((value) => value == null)
+      ? ''
+      : `${cmNumber(l) || '-'}×${cmNumber(w) || '-'}×${cmNumber(h) || '-'}`
+
   const skuColumns = [
     {
       // 单开一列（主人 2026-10-10："单开一列，不要横向滚动"）。
@@ -810,7 +845,7 @@ export default function ProductDetailPage() {
       // 颜色与材质并进这一列的第二行：它们原来各占一列（56 + 66），
       // 窄到列头都被压成「颜…」「装…」，而内容只有两个字
       title: '规格 / 尺寸',
-      width: 175,
+      width: 160,
       ellipsis: true,
       render: (_: unknown, record: Sku) => {
         const size =
@@ -836,24 +871,42 @@ export default function ProductDetailPage() {
         )
       },
     },
-    { title: '起订量', dataIndex: 'moq', width: 64, render: (v: number | null) => v ?? '-' },
     {
-      // 原来「装箱数」单独一列（70px）。并进「包装」省一整列宽度，信息不丢：
-      // 两者本来就是一起看的（什么包装、一箱装几个）。装箱数为空时只显示包装方式。
-      title: '包装 / 箱装',
+      title: '重量 / 装箱',
       width: 110,
-      ellipsis: true,
+      render: (_: unknown, record: Sku) => (
+        <div style={{ lineHeight: 1.55 }}>
+          <div>{record.weight == null ? '—' : `${record.weight} kg`}</div>
+          <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
+            {record.carton_qty == null ? '—' : `${record.carton_qty} 个/箱`}
+          </div>
+        </div>
+      ),
+    },
+    {
+      title: '箱规',
+      width: 180,
       render: (_: unknown, record: Sku) => {
-        const pack = record.package_type || ''
-        const per = record.carton_qty ? `${record.carton_qty}/箱` : ''
-        const text = [pack, per].filter(Boolean).join(' · ')
-        return text || '-'
+        const bulk = dimsCm(record.bulk_length, record.bulk_width, record.bulk_height)
+        const express = dimsCm(record.express_length, record.express_width, record.express_height)
+        const carton = dimsCm(record.carton_length, record.carton_width, record.carton_height)
+        return (
+          <div style={{ lineHeight: 1.5 }}>
+            <div>{bulk ? `内箱 ${bulk}（大货）` : '内箱（大货）—'}</div>
+            <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
+              {express ? `内箱 ${express}（快递）` : '内箱（快递）—'}
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
+              {carton ? `外箱 ${carton}` : '外箱 —'}
+            </div>
+          </div>
+        )
       },
     },
     {
       title: '状态',
       dataIndex: 'status',
-      width: 84,
+      width: 76,
       render: (v: string) => (
         <StatusDot label={v === 'active' ? '可用' : '不可用'} tone={v === 'active' ? 'green' : 'grey'} />
       ),
@@ -886,21 +939,12 @@ export default function ProductDetailPage() {
       ),
     },
     {
-      title: '重量 / 包装体积', width: 168,
-      render: (_: unknown, record: Sku) => <div>
-        <div>{record.weight == null ? '重量未维护' : `${record.weight} kg`}</div>
-        <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-          {record.unit_package_volume == null ? '包装体积未维护' : `${record.unit_package_volume} m³/个`}
-        </div>
-      </div>,
-    },
-    {
       title: '操作',
       // 130 → 185 是因为多了「图片」这一项；现在图片挂在缩略图格上，
       // 操作列收到 145（编辑 / 删除）—— 这是让 1440 窗口不出现横滚的最后一刀。
       // 现在颜色/材质并进规格列后总宽仍超过容器（会横向滚动），
       // 固定在右侧，「图片 / 编辑 / 停用」才不会被滚出视野。
-      width: 145,
+      width: 140,
       fixed: 'right' as const,
       render: (_: unknown, record: Sku) =>
         canManage ? (
@@ -1012,10 +1056,9 @@ export default function ProductDetailPage() {
           rowKey="id"
           pagination={false}
           empty={emptyTextNode(skuQuery, '还没有 SKU，先加一个')}
-          // 与上面各列 width **之和一致**（1123）。写大了会在 1440 窗口下多出 6px 横向滚动条
-          // ——列宽总和才是真实内容宽度，`scroll.x` 必须对齐它。
-          // 用数字：字符串 max(100%, Npx) 在容器比 N 小时不会真的撑开，列会被压窄
-          scroll={{ x: 1107 }}
+          // 与上面各列 width **之和一致**（994）。列宽总和才是真实内容宽度，
+          // `scroll.x` 必须对齐它；写大了会在 1440 窗口下多出横向滚动条。
+          scroll={{ x: 994 }}
         />
       </SectionCard>
 
@@ -1127,7 +1170,7 @@ export default function ProductDetailPage() {
             <div>
               {editingSku ? `编辑 SKU：${editingSku.sku_code}` : '新建 SKU'}
               <div className="modal-subtitle">
-                {editingSku ? '只保存改动过的字段，已有编码不能清空' : '编码、规格和包装分开填，尺寸统一按毫米'}
+                {editingSku ? '只保存改动过的字段，已有编码不能清空' : '编码、规格和包装分开填，箱规统一按厘米，重量按千克'}
               </div>
             </div>
           </div>
@@ -1168,8 +1211,14 @@ export default function ProductDetailPage() {
             return
           }
           const keys = editedFields(skuForm, skuFormFrom(editingSku))
+          /* 箱规表单是 cm，接口和并发校验的基线仍是 mm。
+             这里把原始 SKU 的 mm 值作为 expected_fields，避免 10 倍后的字符串对不上。 */
+          const boxExpected = Object.fromEntries(BOX_CM_FIELDS.map((field) => {
+            const value = (editingSku as unknown as Record<string, unknown>)[field]
+            return [field, value == null ? null : String(value)]
+          }))
           const skuPatch = keys.length
-            ? patchFrom<SkuPayload>(keys, payload, editingSku)
+            ? patchFrom<SkuPayload>(keys, payload, editingSku, boxExpected)
             : null
           if (!skuPatch && !costChanged) { Toast.info('没有需要保存的修改'); return }
           skuMutation.mutate({
@@ -1283,7 +1332,7 @@ export default function ProductDetailPage() {
           <div className="full" style={{ display: 'flex', gap: 12 }}>
             {(
               [
-                ['carton_qty', '装箱数'],
+                ['carton_qty', '装箱数（个/箱）'],
                 ['carton_volume', '箱体积 (m³)'],
                 ['moq', '起订量（MOQ）'],
                 ['unit', '单位'],
@@ -1312,17 +1361,17 @@ export default function ProductDetailPage() {
           </div>
           <div className="full" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12 }}>
             {([
-              ['bulk_length', '大货包装·长 (mm)'],
-              ['bulk_width', '大货包装·宽 (mm)'],
-              ['bulk_height', '大货包装·高 (mm)'],
-              ['bulk_gross_weight', '大货包装·含包装重量 (kg)'],
-              ['express_length', '快递包装·长 (mm)'],
-              ['express_width', '快递包装·宽 (mm)'],
-              ['express_height', '快递包装·高 (mm)'],
-              ['express_gross_weight', '快递包装·含包装重量 (kg)'],
+              ['bulk_length', '内箱箱规（大货）·长 (cm)'],
+              ['bulk_width', '内箱箱规（大货）·宽 (cm)'],
+              ['bulk_height', '内箱箱规（大货）·高 (cm)'],
+              ['bulk_gross_weight', '内箱（大货）·含包装重量 (kg)'],
+              ['express_length', '内箱箱规（快递）·长 (cm)'],
+              ['express_width', '内箱箱规（快递）·宽 (cm)'],
+              ['express_height', '内箱箱规（快递）·高 (cm)'],
+              ['express_gross_weight', '内箱（快递）·含包装重量 (kg)'],
               ['unit_package_volume', '单个包装体积 (m³)'],
-              ['carton_length', '装箱箱规·长 (mm)'], ['carton_width', '装箱箱规·宽 (mm)'],
-              ['carton_height', '装箱箱规·高 (mm)'], ['carton_weight', '装箱重量 (kg)'],
+              ['carton_length', '外箱箱规·长 (cm)'], ['carton_width', '外箱箱规·宽 (cm)'],
+              ['carton_height', '外箱箱规·高 (cm)'], ['carton_weight', '外箱重量 (kg)'],
               ['outer_carton_code', '大外箱编号'],
             ] as const).map(([field, label]) => <div key={field}>
               <div className="form-field-label">{label}</div>

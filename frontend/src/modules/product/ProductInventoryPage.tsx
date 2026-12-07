@@ -64,10 +64,10 @@ export default function ProductInventoryPage(){
     <div className="inventory-pack-grid">
      {(['bulk','express'] as const).map(mode=>{
       const dim=[detail[`${mode}_length`],detail[`${mode}_width`],detail[`${mode}_height`]]
-      const dimText=dim.every(v=>v!=null)?dim.join(' × ')+' mm':null
+      const dimText=dim.every(v=>v!=null)?dim.map(v=>Number((Number(v)/10).toFixed(2))).join(' × ')+' cm':null
       const weight=detail[`${mode}_gross_weight`]
       return <div className="inventory-pack" key={mode}>
-       <div className="inventory-pack-title">{mode==='bulk'?'大货包装':'快递包装'}</div>
+       <div className="inventory-pack-title">{mode==='bulk'?'内箱箱规（大货）':'内箱箱规（快递）'}</div>
        <div className="inventory-kv"><span>尺寸</span><b className={dimText?'':'is-empty'}>{dimText||'未维护'}</b></div>
        <div className="inventory-kv"><span>含包装重量</span><b className={weight!=null?'':'is-empty'}>{weight!=null?`${weight} kg`:'未维护'}</b></div>
       </div>
@@ -75,9 +75,9 @@ export default function ProductInventoryPage(){
     </div>
     <div className="inventory-summary">
      {[
-      ['整件尺寸',[detail.carton_length,detail.carton_width,detail.carton_height].every(v=>v!=null)?`${detail.carton_length} × ${detail.carton_width} × ${detail.carton_height} mm`:null],
-      ['每件装数',detail.carton_qty!=null?`${detail.carton_qty} 件`:null],
-      ['整件毛重',detail.carton_weight!=null?`${detail.carton_weight} kg`:null],
+      ['外箱箱规',[detail.carton_length,detail.carton_width,detail.carton_height].every(v=>v!=null)?`${Number((Number(detail.carton_length)/10).toFixed(2))} × ${Number((Number(detail.carton_width)/10).toFixed(2))} × ${Number((Number(detail.carton_height)/10).toFixed(2))} cm`:null],
+      ['装箱数',detail.carton_qty!=null?`${detail.carton_qty} 个/箱`:null],
+      ['外箱重量',detail.carton_weight!=null?`${detail.carton_weight} kg`:null],
      ].map(([label,value])=><div className="inventory-kv" key={label as string}>
       <span>{label}</span>
       <b className={value?'':'is-empty'}>{value||'未维护'}</b>
