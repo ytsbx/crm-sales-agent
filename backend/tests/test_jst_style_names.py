@@ -1,10 +1,51 @@
 from datetime import datetime, UTC
 import pytest
 from sqlalchemy import select
-from app.modules.product.jst_catalog_read import read_style_names
+from app.modules.product.jst_catalog_read import read_style_info, read_style_names
 from app.modules.product.jst_sync import apply_records, fill_product_style_name
 from app.modules.product.model import Product, Sku
 from test_jst_product_sync import catalog, record
+
+
+def test_style_info_keeps_product_image_separate_from_child_sku():
+    class Client:
+        def query_mall_items(self, **kwargs):
+            return {'data': {'has_next': False, 'datas': [{
+                'i_id': 'A', 'name': '塑料泡脚桶',
+                'pic': 'https://example.org/style.png',
+                'skus': [{'pic': 'https://example.org/sku.png'}],
+            }]}}
+    assert read_style_info(Client(), ['A']) == {
+        'A': {'name': '塑料泡脚桶', 'image': 'https://example.org/style.png'},
+    }
+    assert read_style_names(Client(), ['A']) == {'A': '塑料泡脚桶'}
+
+
+@pytest.mark.anyio
+async def test_product_image_uses_style_image_and_keeps_it_when_sku_image_changes(catalog):
+    db, s = catalog
+    await apply_records(s, [record(
+        pic='https://example.org/sku.png',
+        style_image='https://example.org/style.png',
+    )])
+    await s.commit()
+    product = db.scalars(select(Product)).one()
+    sku = db.scalars(select(Sku)).one()
+    assert product.source_image_url == 'https://example.org/style.png'
+    assert sku.source_image_url == 'https://example.org/sku.png'
+
+    # A child SKU image changing must not replace the style image.
+    await apply_records(s, [record(pic='https://example.org/sku-2.png')])
+    await s.commit()
+    assert product.source_image_url == 'https://example.org/style.png'
+
+    # A new style image is allowed to replace the old style image.
+    await apply_records(s, [record(
+        pic='https://example.org/sku-2.png',
+        style_image='https://example.org/style-2.png',
+    )])
+    await s.commit()
+    assert product.source_image_url == 'https://example.org/style-2.png'
 
 
 def test_style_names_batched_parent_name_not_first_child():

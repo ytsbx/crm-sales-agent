@@ -9,6 +9,7 @@ import json
 import logging
 from pathlib import Path
 import sys
+from urllib.parse import urlsplit
 
 
 def parse_page(result, expected_page, *, kind="sku"):
@@ -30,9 +31,30 @@ def parse_page(result, expected_page, *, kind="sku"):
     return {'page':page,'has_next':next_page,'records':records}
 
 
-def read_style_names(client, style_ids):
+def _style_image(row):
+    """Return the style-level picture only when it is a usable HTTPS URL."""
+    for key in ('pic_big', 'pic'):
+        candidate = str(row.get(key) or '').strip()
+        if not candidate:
+            continue
+        try:
+            url = urlsplit(candidate)
+        except ValueError:
+            continue
+        if url.scheme == 'https' and url.hostname and not url.username and not url.password:
+            return candidate
+    return None
+
+
+def read_style_info(client, style_ids):
+    """Read style name and style-level image together.
+
+    The image belongs to the product/style, not to one child SKU. Keeping it
+    separate lets the product page show the style picture first and fall back
+    to a child SKU picture only when the style has none.
+    """
     ids = list(dict.fromkeys(style_ids))
-    names = {}
+    info = {}
     for offset in range(0, len(ids), 20):
         batch = ids[offset:offset + 20]
         result = client.query_mall_items(page_no=1, page_size=50, i_ids=batch)
@@ -41,10 +63,14 @@ def read_style_names(client, style_ids):
             raise ValueError('Incomplete style response')
         for row in data['datas']:
             code, name = row.get('i_id'), row.get('name')
-            if code not in batch or code in names or not isinstance(name, str) or not name.strip() or len(name.strip()) > 200:
+            if code not in batch or code in info or not isinstance(name, str) or not name.strip() or len(name.strip()) > 200:
                 raise ValueError('Invalid style identity or name')
-            names[code] = name.strip()
-    return names
+            info[code] = {'name': name.strip(), 'image': _style_image(row)}
+    return info
+
+
+def read_style_names(client, style_ids):
+    return {code: values['name'] for code, values in read_style_info(client, style_ids).items()}
 
 
 def main():
@@ -71,7 +97,11 @@ def main():
                 ids = args.style_ids.split(',')
                 if not 1 <= len(ids) <= 20 or any(not code.strip() or len(code) > 64 for code in ids):
                     raise ValueError('Invalid style ids')
-                data = {'style_names': read_style_names(client, ids)}
+                style_info = read_style_info(client, ids)
+                data = {
+                    'style_names': {code: values['name'] for code, values in style_info.items()},
+                    'style_info': style_info,
+                }
             elif args.kind == 'bundle':
                 # 官方旧网关方法；只改当前客户端实例，不修改桥接服务或其配置。
                 client.METHOD_MAP = {**client.METHOD_MAP, '/open/combine/sku/query':'combine.sku.query'}
@@ -86,9 +116,11 @@ def main():
                 data = parse_page(result, args.page, kind=args.kind)
                 if args.kind == 'sku':
                     ids = [row['i_id'] for row in data['records'] if row.get('i_id')]
-                    names = read_style_names(client, ids)
+                    info = read_style_info(client, ids)
                     for row in data['records']:
-                        row['style_name'] = names.get(row.get('i_id'))
+                        style = info.get(row.get('i_id')) or {}
+                        row['style_name'] = style.get('name')
+                        row['style_image'] = style.get('image')
         finally:
             client._client.close()
     print(json.dumps(data, ensure_ascii=False))

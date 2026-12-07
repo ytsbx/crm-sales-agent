@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import delete, or_, select
+from sqlalchemy import delete, select
 
 from app.core.audit import write_audit
 from app.core.config import settings
@@ -20,6 +20,20 @@ from app.modules.product.service import lock_product, lock_sku_with_product
 LOCAL = ZoneInfo('Asia/Shanghai')
 FORMAT = '%Y-%m-%d %H:%M:%S'
 LEASE = 120
+
+
+def _image_url(value):
+    """Only accept a bare HTTPS picture URL; empty/bad values become None."""
+    candidate = str(value or '').strip()
+    if not candidate:
+        return None
+    try:
+        url = urlsplit(candidate)
+    except ValueError:
+        return None
+    if url.scheme != 'https' or not url.hostname or url.username or url.password:
+        return None
+    return candidate
 
 
 def normalize_record(raw, *, kind="sku"):
@@ -35,21 +49,12 @@ def normalize_record(raw, *, kind="sku"):
     style_name = raw.get('style_name')
     if style_name is not None and (not isinstance(style_name, str) or not style_name.strip() or len(style_name.strip()) > 200):
         raise ValueError('聚水潭父级名称无效，本页未导入')
-    image = None
-    for value in (raw.get('pic_big'), raw.get('pic')):
-        candidate = str(value or '').strip()
-        if not candidate:
-            continue
-        try:
-            url = urlsplit(candidate)
-        except ValueError:
-            continue
-        if url.scheme == 'https' and url.hostname and not url.username and not url.password:
-            image = candidate
-            break
+    image = _image_url(raw.get('pic_big')) or _image_url(raw.get('pic'))
+    style_image = _image_url(raw.get('style_image'))
     image_invalid = image is None and bool(raw.get('pic_big') or raw.get('pic'))
 
-    return {'uid':uid, 'code':code, 'name':name, 'style':style, 'image':image, 'image_invalid':image_invalid, 'enabled':raw['enabled'], 'style_name':style_name.strip() if style_name else None}
+    return {'uid':uid, 'code':code, 'name':name, 'style':style, 'image':image, 'image_invalid':image_invalid,
+            'style_image':style_image, 'enabled':raw['enabled'], 'style_name':style_name.strip() if style_name else None}
 
 
 def fill_product_style_name(product, name, *, apply=True):
@@ -96,9 +101,15 @@ async def apply_records(session, records, *, kind="sku"):
                 counts['skipped'] += 1
                 continue
         if product is None:
-            product = Product(name=f"款式 {item['style']}", jst_style_code=item['style'])
+            product = Product(name=f"款式 {item['style']}", jst_style_code=item['style'],
+                              source_image_url=item['style_image'])
             session.add(product)
             await session.flush()
+        # ---- 产品图：聚水潭款图优先；空值保留已有图，页面再回退到 SKU 图。
+        style_image_changed = False
+        if item['style_image'] and product.source_image_url != item['style_image']:
+            product.source_image_url = item['style_image']
+            style_image_changed = True
         # ---- 产品名称：聚水潭父级款名只做“这次改没改”的基线，不覆盖 CRM 业务名。
         style_name = (item['style_name'] or '').strip() or None
         name_filled = False
@@ -177,7 +188,7 @@ async def apply_records(session, records, *, kind="sku"):
                     external_name=incoming_name,
                 )
                 applied_name = local_name
-            if name_filled or product_name_changed or name_change_recorded or (
+            if style_image_changed or name_filled or product_name_changed or name_change_recorded or (
                 sku.sku_code, sku.name, sku.source_image_url, sku.jst_enabled, sku.status
             ) != (item['code'], applied_name, item['image'], item['enabled'], 'active' if item['enabled'] == 1 else 'disabled'):
                 counts['updated'] += 1
@@ -222,16 +233,7 @@ async def apply_records(session, records, *, kind="sku"):
         touched.add(product.id)
     # A SKU may supply a preview, never the parent name: one style can contain different sizes.
     if touched:
-        rows = (await session.scalars(select(Sku).where(Sku.product_id.in_(touched), or_(Sku.jst_id.is_not(None), Sku.jst_bundle_code.is_not(None)),
-                    Sku.deleted_at.is_(None)).order_by(Sku.product_id, Sku.id))).all()
-        first = {}
-        for sku in rows:
-            # 第一张非空图才配当产品预览；第一个 SKU 没图不代表整个款没图。
-            if sku.source_image_url:
-                first.setdefault(sku.product_id, sku)
-        for product_id, sku in first.items():
-            product = await session.get(Product, product_id)
-            product.source_image_url = sku.source_image_url
+        # 产品图只认聚水潭款图；没有款图时保持为空，由展示层回退到 SKU 图。
         # 改名通知失败不能把整页商品同步回滚；待确认记录已落库，下次同步会补发。
         try:
             async with session.begin_nested():
