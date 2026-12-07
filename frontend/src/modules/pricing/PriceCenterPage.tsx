@@ -790,7 +790,7 @@ export default function PriceCenterPage() {
   const expireMutation = useMutation({
     mutationFn: (costId: number) => expireCost(costId),
     onSuccess: () => {
-      Toast.success('该成本已停用，当天起不再参与核价')
+      Toast.success('该价格已停用，当天起不再参与核价')
       refreshAll()
     },
     onError: (error: Error) => Toast.error(error.message),
@@ -1542,7 +1542,7 @@ export default function PriceCenterPage() {
                   <>
                     <CsvImportButtons
                       templateUrl="/api/v1/costs/import-template"
-                      templateName="成本导入模板.csv"
+                      templateName="价格导入模板.csv"
                       importUrl="/api/v1/costs/import"
                       invalidateQueryKeys={['costs']}
                     />
@@ -1611,8 +1611,8 @@ export default function PriceCenterPage() {
                       if (!canManage) return <span style={{ color: 'var(--semi-color-text-2)' }}>-</span>
                       return (
                         <Popconfirm
-                          title="停用这条成本？"
-                          content="停用后当天起不再参与核价，且不能撤销；要改回来请新增一条成本。"
+                          title="停用这条价格？"
+                          content="停用后当天起不再参与核价，且不能撤销；要改回来请新增一条价格记录。"
                           onConfirm={() => expireMutation.mutate(record.id)}
                         >
                           <button type="button" className="crm-text-action">停用</button>
@@ -1625,7 +1625,7 @@ export default function PriceCenterPage() {
                 loading={costsQuery.isLoading}
                 rowKey="id"
                 pagination={false}
-                empty={costSkuId ? '该 SKU 还没有成本记录' : '请先选择 SKU'}
+                empty={costSkuId ? '该 SKU 还没有价格记录' : '请先选择 SKU'}
               />
             </>
           )}
