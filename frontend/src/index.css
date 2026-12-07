@@ -900,6 +900,20 @@ a {
   color: var(--crm-text);
 }
 
+/* 超长金额（如 ¥88,899,111.00）：30px 会顶出 213px 宽的卡片右边缘。
+   按字符长度降一档字号，保持单行完整显示；正常金额仍用 30px。 */
+.kpi-value.kpi-value-long {
+  font-size: 24px;
+  letter-spacing: -0.7px;
+  white-space: nowrap;
+}
+
+.kpi-value.kpi-value-xlong {
+  font-size: 21px;
+  letter-spacing: -0.3px;
+  white-space: nowrap;
+}
+
 /* 表格里的数字同样走等宽：金额、数量、日期列每行都在同一格，扫读时不跳 */
 .semi-table-row-cell,
 .semi-table-row-head {

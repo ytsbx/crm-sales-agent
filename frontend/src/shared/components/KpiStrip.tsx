@@ -51,6 +51,14 @@ export default function KpiStrip({
     >
       {items.map((item) => {
         const tone = TONE_STYLE[item.tone ?? 'default']
+        // 金额特别长时（如 ¥88,899,111.00），30px 会顶出卡片右边缘。
+        // 只对字符串值按长度降字号，保持单行完整显示；普通金额不动。
+        const valueText = typeof item.value === 'string' ? item.value : ''
+        const valueSize = valueText.length >= 15
+          ? ' kpi-value-xlong'
+          : valueText.length >= 13
+            ? ' kpi-value-long'
+            : ''
         return (
           <div
             key={item.label}
@@ -62,7 +70,7 @@ export default function KpiStrip({
               {item.label}
               {item.help && <HelpTip forLabel={item.label} text={item.help} variant="metric" />}
             </div>
-            <div className="kpi-value" style={{ color: tintValues ? tone.color : undefined }}>
+            <div className={`kpi-value${valueSize}`} style={{ color: tintValues ? tone.color : undefined }}>
               {item.value}
             </div>
             {item.hint && (
