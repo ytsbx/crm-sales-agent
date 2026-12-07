@@ -9035,3 +9035,12 @@
 - Read official mall.item.query by i_ids (20 per request); parent name differs from child SKU name. Fill only generated product placeholders, never overwrite maintained names or deleted products.
 - One-time repair defaults to dry run, locks/rechecks each parent on apply and audits name changes. No price, SKU identity, grouping or schema change.
 - Isolated worktree based on deployed 4922490d excludes concurrent unpublished inventory UI commits. Full backend suite and targeted source-name tests passed; controlled preview/apply evidence follows release.
+
+## 2026-12-07 企微页面旧口径与视觉修复（未发布）
+
+- 线上仍为705021f5；以只读截图确认企微页默认按公司分组、页头“整理到客户中心”、详情含“创建新客户”、客户页含“去企微关联/重新关联”等旧出口，且待处理原因11.5px/400、预览弹窗两个同级描边按钮、三张统计卡两列留孤卡。
+- 代码提交0633ce39、0b603d53，已推GitHub release/product-list-polish-20261205，未推Gitee。仅改WeComPage.tsx、wecom-review.css、CustomerListPage.tsx、CustomerDetailPage.tsx；未混入并行会话的index.css/ProductDetailPage等未提交改动。
+- 页面改为默认逐条处理，页头/引导/详情/客户查重/解除关联统一“先生成线索、再在线索中心转客户”；补充“添加人没有对应CRM账号/没有跟进员工”等新原因的短标签与说明；字号统一≥12px/500；预览三统计卡改三列（窄屏单列）；主次按钮收敛为一个描边主操作+文字次要操作。
+- 验证：本地5275在1440/1280/1100/900宽截图，无横向溢出；DOM测量无<12px或≤400的叶子小字；oxlint 0 error（2条既有警告）；干净worktree 0633ce39上vite build通过。全量tsc -b仍被既有ProductDetailPage类型错误挡住，未覆盖并行会话文件。
+- 未部署、未生成81条线索、未触发生产同步、未改生产数据；线上仍是旧页面。
+- 待拍板：是否现在部署；是否先手动同步再生成81条；自动同步采用回调还是每日全量；75位无有效添加人/1位姓名异常是否补录或移出；transfer_enabled=false是否开放并验收。
