@@ -243,6 +243,13 @@ const IMPORT_REVIEW_GUIDANCE: Record<string, string> = {
   '存在同名但不可用的客户，需人工确认': '同名客户可能已删除或停用，先到客户中心核对状态；线索转客户时再决定关联或新建。',
 }
 
+/** 逐条待处理只列“会卡住生成线索”的原因，与后端 lead_import 预览同一套判定。 */
+const LEAD_REVIEW_REASONS = [
+  '添加人没有对应的 CRM 账号',
+  '没有跟进员工，无法确定添加人',
+  '联系人姓名为空或超长',
+] as const
+
 /** 与后端 `grouping.COMPANY_REVIEW_REASONS` 保持一致：只有这些原因能按公司整组处理。 */
 const COMPANY_REVIEW_REASONS = new Set([
   UNNAMED_COMPANY_REASON,
@@ -1023,9 +1030,10 @@ export default function WeComPage() {
               value={reviewMode === 'company' ? groupHoldReason : holdReason}
               showClear
               style={{ marginBottom: 10, width: '100%' }}
-              optionList={Object.keys(IMPORT_REVIEW_GUIDANCE)
-                .filter(reason => reviewMode === 'contact' || COMPANY_REVIEW_REASONS.has(reason))
-                .map(reason => ({ label: importReviewLabel(reason), value: reason }))}
+              optionList={(reviewMode === 'company'
+                ? [...COMPANY_REVIEW_REASONS]
+                : [...LEAD_REVIEW_REASONS]
+              ).map(reason => ({ label: importReviewLabel(reason), value: reason }))}
               onChange={(value) => {
                 setHoldReason(typeof value === 'string' && value ? value : undefined)
                 setPage(1)

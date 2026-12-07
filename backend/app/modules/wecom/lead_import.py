@@ -178,6 +178,16 @@ def _plan(snapshot):
     return summary, ready, dict(held)
 
 
+async def lead_hold_details(session: AsyncSession) -> dict[int, str]:
+    """待处理列表用：只返回会卡住「生成线索」的联系人及原因。
+
+    与 ``preview_lead_import`` 共用 ``_snapshot`` / ``_plan``，避免列表按旧
+    「企微建客户」规则提示、预览却按新「人先进线索」规则放行。
+    """
+    _, _, held = _plan(await _snapshot(session))
+    return held
+
+
 async def preview_lead_import(session: AsyncSession) -> dict:
     summary, _, _ = _plan(await _snapshot(session))
     return summary
