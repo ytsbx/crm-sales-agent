@@ -268,7 +268,7 @@ function patchFrom<T extends object>(
   changes: T,
   original: Partial<T>,
   expectedOverrides?: Record<string, string | null>,
-) {
+): Partial<T> & { expected_fields: Record<string, string | null> } {
   return {
     ...Object.fromEntries(keys.map((key) => [key, changes[key]])),
     expected_fields: Object.fromEntries(keys.map((key) => {
@@ -276,7 +276,7 @@ function patchFrom<T extends object>(
       if (override !== undefined) return [key, override]
       return [key, original[key] == null ? null : String(original[key])]
     })),
-  }
+  } as Partial<T> & { expected_fields: Record<string, string | null> }
 }
 
 function reviewFields<T extends object>(mine: T, original: T, latest: T, kind: 'product' | 'sku') {
