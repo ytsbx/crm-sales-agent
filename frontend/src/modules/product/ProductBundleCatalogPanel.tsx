@@ -291,7 +291,7 @@ export default function ProductBundleCatalogPanel() {
                 <div className="bundle-detail-parent">
                   所属产品：
                   {selected.product_id
-                    ? <Link to={`/products/${selected.product_id}`}>{selected.product_name || `产品 #${selected.product_id}`}</Link>
+                    ? <Link to={`/products/${selected.product_id}`}>{selected.product_name || `产品编号 ${selected.product_id}`}</Link>
                     : '未关联'}
                 </div>
               </div>

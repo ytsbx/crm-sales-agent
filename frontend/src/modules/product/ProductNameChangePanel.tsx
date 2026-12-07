@@ -60,7 +60,7 @@ export default function ProductNameChangePanel() {
                       {row.entity_type === 'product' ? '产品' : 'SKU'}
                     </Tag>
                     <Tag color="light-blue" size="small">{row.field_label || '名称'}</Tag>
-                    <strong>{row.product_name || `产品 #${row.product_id}`}</strong>
+                    <strong>{row.product_name || `产品编号 ${row.product_id}`}</strong>
                     {row.entity_code && <span className="name-change-code">{row.entity_code}</span>}
                   </div>
                   <span className="name-change-time">{formatBeijingTime(row.created_at)}</span>

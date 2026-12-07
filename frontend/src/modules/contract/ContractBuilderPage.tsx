@@ -829,7 +829,7 @@ export default function ContractBuilderPage() {
               // 单号后面挂单据状态：草稿单不能默认当成能签的价
               optionList={(quotesQuery.data?.items ?? []).map((row) => ({
                 value: row.id,
-                label: `${row.quote_no ?? `报价 #${row.id}`} · ${QUOTE_STATUS_LABEL[row.status] ?? row.status}`,
+                label: `${row.quote_no ?? `报价编号 ${row.id}`} · ${QUOTE_STATUS_LABEL[row.status] ?? row.status}`,
               }))}
               onChange={(value) => {
                 setQuoteId(Number(value))
