@@ -914,6 +914,12 @@ async def export_contract_docx(
     from app.modules.file.model import FileRecord
 
     payload = await _apply_draft(payload, session)
+    # 兜底：没存过草稿、请求里也没号（例如直接点导出），这里现取一个。
+    # 取号和插入在同一个事务，导出失败会一起回滚，不会白占一个号。
+    allocated_doc_no = ""
+    if not (payload.doc_no or "").strip():
+        allocated_doc_no = await _next_contract_no(session)
+        payload = payload.model_copy(update={"doc_no": allocated_doc_no})
     context, items, missing, _sources = await _prepare_docx(payload, user, session)
     if missing:
         raise AppError(
@@ -979,6 +985,9 @@ async def export_contract_docx(
         if payload.draft_id:
             draft = await session.get(ContractDraft, payload.draft_id)
             if draft is not None and draft.deleted_at is None:
+                # 这次现取的号要落到草稿上，否则下次打开草稿又没号，会再发一个新号
+                if not draft.doc_no:
+                    draft.doc_no = payload.doc_no
                 draft.last_exported_at = datetime.now(UTC)
                 draft.updated_at = datetime.now(UTC)
         backfilled = await _backfill_customer_invoice(session, payload, user.id)
@@ -1122,6 +1131,49 @@ async def _backfill_subject_info(session, payload, user_id: int) -> dict[str, st
             },
         )
     return filled
+
+
+async def _next_contract_no(session) -> str:
+    """合同编号：`CT` + 日期 + 4 位流水（如 CT202612070001），系统自己取。
+
+    为什么不能只调 `numbering.generate_for`：老台账（ContractDocument）和新草稿
+    （ContractDraft）共用 `contract` 号段，而 generate_for 的"占用探测"只认一张表。
+    只查草稿的话，会发出一个台账已经用掉的号，老台账那条唯一约束就会炸。
+
+    所以这里自己拼：探测两张表都算占用，播种取两边的最大流水。
+    计数器本身仍是 `number_sequences` 那一行，行锁保证并发下不会发重号。
+    """
+    from sqlalchemy import select
+
+    from app.modules.contract.model import ContractDocument, ContractDraft
+    from app.modules.settings import numbering
+    from app.core.timebase import now_business
+
+    rule = await numbering.get_rule(session, "contract")
+
+    async def taken(_rule, candidate: str) -> bool:
+        for model in (ContractDocument, ContractDraft):
+            row = (
+                await session.execute(
+                    select(model.id).where(model.doc_no == candidate).limit(1)
+                )
+            ).first()
+            if row is not None:
+                return True
+        return False
+
+    moment = now_business()
+    seeds = [
+        await numbering.period_max_number(
+            session, model=model, column=model.doc_no, rule=rule, now=moment
+        )
+        for model in (ContractDocument, ContractDraft)
+    ]
+    number = await numbering.next_number(
+        session, "contract", now=moment, taken=taken, seed_from=max(seeds, default=0)
+    )
+    numbering.validate_number_length(number, ContractDraft.doc_no.type.length)
+    return number
 
 
 async def _discard_uncommitted_export(session: AsyncSession, object_key: str) -> None:
@@ -1387,7 +1439,9 @@ async def create_contract_draft(
         customer_id=payload.customer_id,
         subject_id=payload.subject_id,
         quote_version_id=payload.quote_version_id,
-        doc_no=(payload.doc_no or "").strip() or None,
+        # 编号系统自己取（2026-12-07）：业务员不再手填，也不会撞号。
+        # 同一次事务里取号，草稿存失败时计数器跟着回滚，不留空号。
+        doc_no=await _next_contract_no(session),
         sign_date=payload.sign_date,
         fields={k: str(v) for k, v in (payload.fields or {}).items()},
         items=[item.model_dump() for item in (payload.items or [])],
@@ -1430,7 +1484,9 @@ async def update_contract_draft(
     draft.customer_id = payload.customer_id
     draft.subject_id = payload.subject_id
     draft.quote_version_id = payload.quote_version_id
-    draft.doc_no = (payload.doc_no or "").strip() or None
+    # 号发出去就不再改：老草稿没号才补一个（改号会让已经发出去的合同对不上账）
+    if not draft.doc_no:
+        draft.doc_no = await _next_contract_no(session)
     draft.sign_date = payload.sign_date
     draft.fields = {k: str(v) for k, v in (payload.fields or {}).items()}
     draft.items = [item.model_dump() for item in (payload.items or [])]

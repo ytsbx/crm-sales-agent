@@ -342,7 +342,8 @@ export default function ContractBuilderPage() {
       draft_id: draftId,
       customer_id: customerId,
       subject_id: subjectId,
-      doc_no: docNo.trim() || null,
+      // 编号由后端取（2026-12-07）：前端不再传，避免"页面上的号"和库里不一致
+      doc_no: null,
       sign_date: signDate || null,
       quote_version_id: versionId,
       // 明细只要被改过就得整份传：后端分不清"没传"和"传了空"
@@ -361,7 +362,8 @@ export default function ContractBuilderPage() {
         ? await updateContractDraft(draftId, body)
         : await createContractDraft(body)
       setDraftId(saved.id)
-      Toast.success('草稿已保存，下次打开可以接着填')
+      setDocNo(saved.doc_no ?? '')
+      Toast.success(saved.doc_no ? `草稿已保存，合同编号 ${saved.doc_no}` : '草稿已保存，下次打开可以接着填')
       draftsQuery.refetch()
     } catch (error) {
       Toast.error(error instanceof ApiError ? error.message : '保存草稿失败')
@@ -450,7 +452,8 @@ export default function ContractBuilderPage() {
   }
 
   return (
-    <div>
+    // 表单页收窄到 1200：宽屏下明细表 8 列被拉得太开，数字离表头很远，读着累
+    <div className="page-container" style={{ maxWidth: 1200, margin: '0 auto' }}>
       <PageHeader
         title="生成合同"
         subtitle="先填完保存，核对无误再导出 Word；蓝色是系统带入，灰色是必须自己填。"
@@ -587,12 +590,23 @@ export default function ContractBuilderPage() {
                 </Checkbox>
               </div>
             )}
-            <Field label="合同编号">
-              <Input
-                value={docNo}
-                placeholder="留空导出时会写「待编号」"
-                onChange={setDocNo}
-              />
+            <Field label="合同编号" hint="系统自动生成，不会重号">
+              <div
+                style={{
+                  height: 32,
+                  display: 'flex',
+                  alignItems: 'center',
+                  padding: '0 12px',
+                  borderRadius: 6,
+                  background: 'var(--crm-fill-quiet, #f7f8fa)',
+                  border: '1px solid var(--crm-border, #eef0f4)',
+                  fontSize: 13,
+                  fontVariantNumeric: 'tabular-nums',
+                  color: docNo ? 'var(--crm-text-1)' : 'var(--crm-text-3)',
+                }}
+              >
+                {docNo || '保存草稿后自动生成'}
+              </div>
             </Field>
             <Field label="签订日期">
               <DatePicker
@@ -616,14 +630,22 @@ export default function ContractBuilderPage() {
           }
         >
           <div style={GRID_2}>
-            {CUSTOMER_FIELDS.map((row) => (
-              <Field key={row.key} label={row.label} required>
-                <Input
-                  value={fields[row.key] ?? ''}
-                  placeholder={row.placeholder}
-                  onChange={(value) => setField(row.key, value)}
-                />
-              </Field>
+            {CUSTOMER_FIELDS.map((row, index) => (
+              <div
+                key={row.key}
+                // 三项放两列会剩一个空格，最后一项占满整行，右侧不留半截空白
+                style={
+                  index === CUSTOMER_FIELDS.length - 1 ? { gridColumn: '1 / -1' } : undefined
+                }
+              >
+                <Field label={row.label} required>
+                  <Input
+                    value={fields[row.key] ?? ''}
+                    placeholder={row.placeholder}
+                    onChange={(value) => setField(row.key, value)}
+                  />
+                </Field>
+              </div>
             ))}
           </div>
         </SectionCard>
@@ -888,31 +910,41 @@ const GRID_2: CSSProperties = {
   gap: 14,
 }
 
+//: 明细表列宽：名称和备注给宽，数字列收窄，删除按钮固定 44px。
+//: 表头和每一行共用这一套，输入框才会和表头逐列对齐（2026-12-07 主人截图指出）。
+const ITEM_COLUMNS = '1.7fr 0.9fr 1fr 0.85fr 0.6fr 0.95fr 1.3fr 44px'
+
 const ITEM_HEAD: CSSProperties = {
   display: 'grid',
-  gridTemplateColumns: '1.6fr 0.9fr 1fr 0.9fr 0.7fr 0.9fr 1.2fr 48px',
+  gridTemplateColumns: ITEM_COLUMNS,
   gap: 8,
   alignItems: 'center',
   fontSize: 12,
   color: 'var(--crm-text-3)',
-  padding: '0 0 6px',
+  padding: '8px 10px',
+  background: 'var(--crm-fill-quiet, #f7f8fa)',
+  borderRadius: 8,
 }
 
 const ITEM_ROW: CSSProperties = {
-  ...ITEM_HEAD,
+  display: 'grid',
+  gridTemplateColumns: ITEM_COLUMNS,
+  gap: 8,
+  alignItems: 'center',
   fontSize: 13,
-  padding: '4px 0',
-  borderTop: '1px solid var(--crm-border, #eef0f4)',
+  padding: '5px 10px',
+  borderBottom: '1px solid var(--crm-border, #eef0f4)',
 }
 
 const TOTAL_ROW: CSSProperties = {
   display: 'flex',
   justifyContent: 'flex-end',
-  gap: 24,
+  alignItems: 'center',
+  gap: 28,
   flexWrap: 'wrap',
   fontSize: 13,
-  marginTop: 10,
-  paddingTop: 10,
+  marginTop: 4,
+  padding: '10px 10px 2px',
   borderTop: '1px solid var(--crm-border, #eef0f4)',
 }
 
