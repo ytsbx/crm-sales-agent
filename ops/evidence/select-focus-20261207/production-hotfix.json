@@ -1,0 +1,36 @@
+{
+  "date": "2026-12-07",
+  "issue": "新建报价/商机弹窗负责人下拉出现双层焦点框",
+  "root_cause": "Semi 可搜索 Select 的触发器内部还有搜索 input；外层 .semi-select-focus 画 1px 主色边 + 3px 光晕，内层 .semi-input-wrapper 聚焦后命中 .semi-modal .semi-input-wrapper-focus 的同款光晕，两层叠加。原有 index.css 只清了普通态，未覆盖弹窗这条后置 !important 规则。",
+  "fix": {
+    "commit_main": "a2b6a85e",
+    "commit_release": "9fcd3161",
+    "branch": "release/select-focus-20261207",
+    "files": [
+      "frontend/src/shared/styles/select-focus-guard.css",
+      "frontend/src/main.tsx"
+    ]
+  },
+  "production": {
+    "web_base_commit": "c215c1ab",
+    "backend_commit": "3f57d9b2",
+    "hotfix": "index.html 追加 /assets/select-focus-guard-9fcd3161.css",
+    "index_before_sha256": "4922cd185be1b925a35374294549e7d90ed1d046e518668317a62e65a8dc05a8",
+    "index_after_sha256": "844a4cea04c38880eeba77db821b4feee89f11e7168f190ee9801a6f8d554abc",
+    "css_sha256": "659ad0b8d9e2c9c2f7a72d4c10f2c7fe8f45ac96f7560a5d5d4e7865d2ab2ec7",
+    "backup_index": "/opt/crm-sales-agent/backup/select-focus-20261207/index.html.before",
+    "applied_at": "2026-12-07T18:27:40+08:00",
+    "scope": "仅静态首页和新增 CSS；未改 JS、后端、数据库，未重启服务"
+  },
+  "verification": {
+    "public_index": "https://crm.mandla.cn/ 已引用 select-focus-guard-9fcd3161.css",
+    "public_css_http": 200,
+    "dom": "外层 .semi-select border=1px solid rgb(47,109,246)，box-shadow=rgba(47,109,246,0.12) 0 0 0 3px；内层 .semi-input-wrapper box-shadow=none，border=0",
+    "screenshots": [
+      "ops/evidence/select-focus-20261207/quote-before-fix.png",
+      "ops/evidence/select-focus-20261207/quote-fixed-live.png",
+      "ops/evidence/select-focus-20261207/select-focus-before-after.png"
+    ]
+  },
+  "notes": "本次热修前生产版本记录已被并行发布会话拆分：DEPLOYED_COMMIT 为 backend 3f57d9b2 / web c215c1ab，WEB_DEPLOYED_COMMIT 与 RELEASE.json 仍为 b35b6f9f。本次未改动这些记录；下一次整包发布前需要先核对并重建一致基线。"
+}
