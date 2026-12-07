@@ -1,6 +1,6 @@
-"""Import JST-owned code/name/image/status, plus cost_price/sale_price, and placeholder parent names.
+"""Import JST-owned code/name/image/status/weight, plus cost_price/sale_price, and placeholder parent names.
 
-只有聚水潭主数据进入这里：商品身份、图片、启用状态和两个价格。
+只有聚水潭主数据进入这里：商品身份、图片、启用状态、单重和两个价格。
 采购/生产/包装/加工四项成本不再从本地维护，也不在这里做任何拆分。
 """
 import asyncio
@@ -112,6 +112,24 @@ def _optional_price(value):
     return amount.quantize(Decimal("0.0001"))
 
 
+def _optional_weight(value):
+    """聚水潭单重 → Decimal(kg) 或 None；非法/非正/超范围按“未维护”处理，不阻断整页同步。"""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    try:
+        weight = Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        return None
+    # 与 skus.weight Numeric(12,3) 对齐：只接受 0.001 ~ 999999999.999，
+    # 超过三位小数不静默四舍五入，直接当来源没给。
+    if not weight.is_finite() or weight < Decimal('0.001') or weight >= Decimal('1000000000'):
+        return None
+    quantized = weight.quantize(Decimal('0.001'))
+    if weight != quantized:
+        return None
+    return quantized
+
+
 def normalize_record(raw, *, kind="sku"):
     """Metadata is for identity/filtering; only approved catalog fields are retained."""
     if type(raw.get('enabled')) is not int or raw['enabled'] not in (-1, 0, 1):
@@ -141,6 +159,9 @@ def normalize_record(raw, *, kind="sku"):
         record['cost_price'] = _optional_price(raw.get('cost_price'))
     if 'sale_price' in raw:
         record['sale_price'] = _optional_price(raw.get('sale_price'))
+    # 组合装的“重量”没有可靠口径，只同步普通 SKU 的单重。
+    if kind == 'sku' and 'weight' in raw:
+        record['weight'] = _optional_weight(raw.get('weight'))
     return record
 
 
@@ -327,9 +348,11 @@ async def apply_records(session, records, *, kind="sku", image_checker=None):
             )
             previous_external_name = previous_source.external_name if previous_source else None
 
+        weight_filled = False
         if sku is None:
-            # Unit is intentionally unknown: importing three fields does not approve a quote.
-            sku = Sku(product_id=product.id, sku_code=item['code'], unit='', **{identity_key:item['uid']})
+            # Unit is intentionally unknown: importing catalog fields does not approve a quote.
+            sku = Sku(product_id=product.id, sku_code=item['code'], unit='',
+                      weight=item.get('weight'), **{identity_key:item['uid']})
             session.add(sku)
             applied_name = item['name']
             counts['created'] += 1
@@ -359,7 +382,11 @@ async def apply_records(session, records, *, kind="sku", image_checker=None):
                     external_name=incoming_name,
                 )
                 applied_name = local_name
-            if style_image_changed or name_filled or product_name_changed or name_change_recorded or (
+            # 单重只在本地为空/旧脏值(<=0)时补：管理员手工维护过的重量不被同步洗掉。
+            if item.get('weight') is not None and (sku.weight is None or sku.weight <= 0):
+                sku.weight = item['weight']
+                weight_filled = True
+            if weight_filled or style_image_changed or name_filled or product_name_changed or name_change_recorded or (
                 sku.sku_code, sku.name, sku.source_image_url, sku.jst_enabled, sku.status
             ) != (item['code'], applied_name, item['image'], item['enabled'], 'active' if item['enabled'] == 1 else 'disabled'):
                 counts['updated'] += 1

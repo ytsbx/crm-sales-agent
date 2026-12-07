@@ -40,7 +40,7 @@ def record(uid=1, **values):
 
 
 @pytest.mark.anyio
-async def test_import_replay_and_three_field_allowlist_preserve_manual_data(catalog):
+async def test_import_replay_and_catalog_allowlist_preserve_manual_data(catalog):
     db, session = catalog
     raw = record(cost_price='999', sale_price='999', unit='箱', weight=999, category='不应导入',
                  brand='不应导入', carton_extra_labor_cost='99.99', item_type='半成品')
@@ -48,7 +48,7 @@ async def test_import_replay_and_three_field_allowlist_preserve_manual_data(cata
     await session.commit()
     sku = db.scalars(select(Sku)).one()
     product = db.scalars(select(Product)).one()
-    assert sku.unit == '' and sku.weight is None and sku.carton_extra_labor_cost is None
+    assert sku.unit == '' and sku.weight == Decimal('999') and sku.carton_extra_labor_cost is None
     assert product.name == '款式 STYLE-A'
     assert sku.source_image_url == raw['pic']
     price = db.scalars(select(ProductCost)).one()
@@ -80,6 +80,34 @@ async def test_import_replay_and_three_field_allowlist_preserve_manual_data(cata
 
 
 @pytest.mark.anyio
+async def test_weight_fills_empty_but_never_overwrites_manual_value(catalog):
+    db, session = catalog
+    await sync.apply_records(session, [record(weight='3.8')])
+    await session.commit()
+    sku = db.scalars(select(Sku)).one()
+    assert sku.weight == Decimal('3.800')
+
+    # 管理员在 CRM 手工改过重量后，下一次同步不能拿聚水潭旧值把它洗掉。
+    sku.weight = Decimal('4.200')
+    await session.commit()
+    result = await sync.apply_records(session, [record(weight='3.9')])
+    await session.commit()
+    assert result == {'created': 0, 'updated': 0, 'skipped': 0}
+    assert sku.weight == Decimal('4.200')
+
+
+@pytest.mark.anyio
+async def test_invalid_or_missing_weight_does_not_block_catalog_page(catalog):
+    db, session = catalog
+    result = await sync.apply_records(session, [
+        record(2, weight='0'), record(3, weight='abc'), record(4, weight=None),
+    ])
+    await session.commit()
+    assert result == {'created': 3, 'updated': 0, 'skipped': 0}
+    assert all(sku.weight is None for sku in db.scalars(select(Sku)).all())
+
+
+@pytest.mark.anyio
 async def test_grouping_nonfinished_goods_and_disabled_records(catalog):
     db, session = catalog
     result = await sync.apply_records(session, [record(),record(2,item_type='半成品'),record(3,enabled=-1)])
@@ -108,10 +136,11 @@ def test_invalid_source_is_not_silently_accepted(values):
 
 @pytest.mark.parametrize('wrapped',[False,True])
 def test_gateway_envelopes_and_sensitive_fields_are_filtered(wrapped):
-    data={'page_index':2,'has_next':False,'datas':[record(cost_price='999.99',sale_price='12')]}
+    data={'page_index':2,'has_next':False,'datas':[record(cost_price='999.99',sale_price='12',weight='3.8')]}
     result=parse_page({'data':data} if wrapped else data,2)
     assert result['page']==2 and result['has_next'] is False
-    assert set(result['records'][0])=={'autoid','sku_id','i_id','name','pic','pic_big','enabled','cost_price','sale_price'}
+    assert set(result['records'][0])=={'autoid','sku_id','i_id','name','pic','pic_big','enabled','cost_price','sale_price','weight'}
+    assert result['records'][0]['weight']=='3.8'
 
 
 def test_missing_or_repeated_pagination_is_not_treated_as_empty_success():
