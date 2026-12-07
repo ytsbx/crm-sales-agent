@@ -773,8 +773,8 @@
    第四版只改了 Semi 自带标签，产品编辑弹窗实际用的是 .form-field-label，
    所以标签仍是 12.5/400；输入文字还被 12px 内边距推到右边，和标签差一截。
    这一版做三件更硬的事：
-   1) 左轨统一到 40px：头、正文卡、页脚同一条竖线；输入文字只留 1px 内衬，
-      跟标签左缘齐平，不再往右缩 12px；
+   1) 左轨统一到 40px：头、正文卡、页脚同一条竖线；输入文字留 10px 内衬，
+      既不贴框边，也不像原来缩进 12px 显得和标签脱节；
    2) 字重再上一档：标题 18/800，标签 13/700，输入值 14/600；
    3) 壳体和输入框用硬线，卡片本身不再套框：靠 18px 行距和 22px 分段
       间距分区，避免“框中框”和拥挤。
@@ -876,11 +876,11 @@
   font-size: 14px;
   font-weight: 600;
   color: #16202f;
-  padding-left: 1px;
+  padding-left: 10px;
   padding-right: 10px;
 }
 .semi-modal:not(.oa-form-modal) .semi-select .semi-select-selection {
-  padding-left: 2px;
+  padding-left: 10px;
   padding-right: 10px;
 }
 .semi-modal:not(.oa-form-modal) .semi-select .semi-select-selection-text,
@@ -889,7 +889,7 @@
   font-weight: 600;
 }
 .semi-modal:not(.oa-form-modal) .semi-input-textarea-wrapper {
-  padding: 9px 10px 9px 1px;
+  padding: 9px 10px 9px 10px;
 }
 .semi-modal:not(.oa-form-modal) .semi-input-textarea {
   font-size: 14px;
@@ -973,11 +973,14 @@
   color: #16202f;
 }
 .oa-form-modal .semi-input-wrapper .semi-input {
-  padding-left: 1px;
+  padding-left: 10px;
   padding-right: 10px;
 }
+.oa-form-modal .semi-select .semi-select-selection {
+  padding-left: 10px;
+}
 .oa-form-modal .semi-input-textarea-wrapper {
-  padding-left: 1px;
+  padding-left: 10px;
 }
 .oa-form-modal .semi-modal-footer {
   border-top: 1.5px solid #cfdcf0;
