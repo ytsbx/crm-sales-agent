@@ -10971,9 +10971,9 @@ table:not(.semi-table) td.cell-right {
 }
 .qie-note p { margin: 0; }
 .qie-note strong { color: var(--crm-text-2); font-weight: 600; }
-.qie-list { display: flex; flex-direction: column; gap: 10px; }
+.qie-list { display: flex; flex-direction: column; gap: 12px; }
 .qie-row {
-  padding: 12px 14px 14px;
+  padding: 14px 16px 16px;
   border: 1px solid rgba(15, 23, 42, .08);
   border-radius: 12px;
   background: #fff;
@@ -10990,7 +10990,7 @@ table:not(.semi-table) td.cell-right {
   justify-content: space-between;
   gap: 12px;
   padding-bottom: 10px;
-  margin-bottom: 10px;
+  margin-bottom: 12px;
   border-bottom: 1px dashed rgba(15, 23, 42, .08);
 }
 .qie-row-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -11025,22 +11025,59 @@ table:not(.semi-table) td.cell-right {
 .qie-remove.semi-button:hover { background: #fff1f0 !important; }
 .qie-grid {
   display: grid;
-  grid-template-columns: 112px minmax(240px, 1fr) 104px 132px;
-  gap: 12px;
+  /* 列宽成体系：录入方式 120 / SKU 吃剩余 / 数量 108 / 单价 120。
+     原来 SKU 撑着 240 最小宽，长 SKU 名折成两行把这一格撑到 40 高，
+     旁边数量、单价还是 32，行内底边就错位了；改成弹性列 + 单行省略。 */
+  grid-template-columns: 120px minmax(0, 1fr) 108px 120px;
+  gap: 14px 12px;
   align-items: start;
 }
 .qie-grid.is-custom {
-  grid-template-columns: 112px minmax(220px, 1fr) 92px 112px 112px;
+  grid-template-columns: 112px minmax(0, 1fr) 100px 112px 112px;
 }
 .qie-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .qie-field-label {
-  font-size: 11.5px;
-  line-height: 1.2;
+  font-size: 12px;
+  line-height: 1.3;
   color: var(--crm-text-3);
-  letter-spacing: .1px;
 }
 .qie-field .semi-select,
 .qie-field .semi-input-wrapper { width: 100%; min-width: 0; }
+/* SKU 名很长（品名 · 规格 · 编码），必须单行省略：一折行就把这一格撑到 40+，
+   旁边数量/单价还是 38，行内底边立刻错位（2026-12-07 主人指出排版歪）。
+   Semi 自带的 select 样式是运行时注入的，比这里的 index.css 后加载，
+   同权重会被盖掉，所以选择器加一层 .qie 并 !important 兜底。 */
+.qie .qie-field .semi-select-selection {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  width: 100% !important;
+}
+.qie .qie-field .semi-select-content-wrapper {
+  flex: 1 1 0% !important;
+  min-width: 0 !important;
+  overflow: hidden !important;
+}
+.qie .qie-field .semi-select-selection-text {
+  width: 100% !important;
+  min-width: 0 !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+.qie .qie-field .semi-select-arrow { flex: 0 0 auto !important; }
+/* 金额/数量右对齐 + 等宽数字，两行数字的位数才对得上 */
+.qie-field-qty .semi-input,
+.qie-field-price .semi-input,
+.qie-field-cost .semi-input {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+/* 空行时占位提示别跟着右对齐，否则像标签跑到了右边 */
+.qie-field-qty .semi-input::placeholder,
+.qie-field-price .semi-input::placeholder,
+.qie-field-cost .semi-input::placeholder { text-align: left; }
 .qie-field-remark { grid-column: 1 / -1; }
 .qie-inline-hint {
   margin-top: 2px;
