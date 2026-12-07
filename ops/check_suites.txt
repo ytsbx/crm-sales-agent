@@ -169,7 +169,6 @@ check_basis_first_deal_freeze
 # 数值与区间与有效期与币种逐行校验、成本四项全空不落库（不造全零成本）、
 # 历史客户未知负责人不归到导入人、预览不写库、失败清单不再截断成 50/1000 条。
 # 它**必须显式传 API_BASE**（会写真夹具），自造产品/SKU/停用账号并自己清干净。
-check_import_integrity
 # 搜索按模块授权 + 联系方式统一脱敏 + AI 客户全貌分块授权 + AI 应收按负责人与币种
 # （8.2/8.3/8.4）。自造角色与四种数据范围的账号、真打接口，自己清干净。
 check_agent_scope_and_receivables
@@ -203,7 +202,6 @@ check_erp_external_sync
 # Excel 落草稿、版本编辑入口同步本版快照、保护价按 price:manage 隐藏、软删客户/
 # SKU 的规则不进列表、旧格式预览令牌必须要求重新预览。自造确认记录/报价/专属价
 # 并自己清干净（只删本套件插的确认行，不动 seed 的 SKU）。
-check_eighth_round_leftovers
 # 第九批返修（9.1~9.9）：客户概览逐板块判权限与数据范围、待办创建的关联校验、
 # 待办状态枚举与终态改派约束、少发后剩余量释放并能继续排批次、批次号不复用、
 # 排批次并发不超排、实发/计划明细校验、交期偏差按建议发货日（到货类减运输天数）、
@@ -543,7 +541,6 @@ check_agent_action_race
 check_overdue_reminder_race
 
 # 成本导入首次空行互斥：真实PG等待/逆序批次/预览确认/删除
-check_cost_import_race
 
 # 公海预告：扫描快照重查、忙碌补扫及候选/客户锁序
 check_pool_scan_race

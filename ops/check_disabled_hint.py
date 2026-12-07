@@ -129,8 +129,6 @@ EXEMPT: dict[str, str] = {
     "shared/components/ResolveOaActions.tsx": "禁用原因就在旁边（空输入框 / 提交中 loading）",
     # 通用搜索下拉：disabled 由调用方传入（表单锁定/无权限），控件本身不拥有业务条件
     "shared/components/RecordSearchSelect.tsx": "通用搜索下拉，disabled 由调用方传入；控件本身不判断业务条件",
-    # CSV 导入预览：确认按钮灰着时，弹窗里同时列着可导入/待确认条数
-    "shared/components/CsvImportButtons.tsx": "确认导入按钮的禁用对应「没有可导入行」，弹窗正文列着可导入/待确认条数",
     # 报价列表新建弹窗：没选商机时按钮灰，按钮上方常驻一行说明缺什么
     "modules/quote/QuoteListPage.tsx": "未选商机时生成按钮禁用，按钮上方常驻说明「报价必须关联商机」及去哪里建商机",
     # 公海回收复核：批量按钮的禁用对应"未勾选"（工具栏显示已选条数），其余为提交中

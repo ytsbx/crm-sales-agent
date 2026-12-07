@@ -8,7 +8,7 @@ from sqlalchemy import select
 from starlette.requests import Request
 
 from app.core.audit import AuditLog
-from app.core.csvio import csv_bytes, parse_csv_bytes
+from app.core.csvio import csv_bytes
 from app.core.errors import AppError
 from app.core.timebase import business_day_start, today_business
 from app.modules.analytics.service import pricing_stats, team_summary
@@ -614,12 +614,6 @@ async def test_dedup_settings_reject_invalid_threshold_or_weight(value):
     with pytest.raises(AppError, match="客户查重"):
         await validate_setting_value(None, "dedup_scoring", value)
     await validate_setting_value(None, "dedup_scoring", {"threshold": 50, "weight_tax_no": "60"})
-
-
-@pytest.mark.parametrize("headers", ["客户名称,客户名称", "客户名称, 客户 名称 ", "客户名称,单价（元）,单价(元)"])
-def test_csv_rejects_colliding_headers(headers):
-    with pytest.raises(AppError, match="表头.*重复"):
-        parse_csv_bytes(headers.encode(), required_headers=["客户名称"])
 
 
 def test_csv_protects_text_with_leading_spaces():

@@ -131,10 +131,6 @@ EXCEPTIONS: dict[tuple[str, str], str] = {
         "只为**单个订单**取下一个批次序号（`func.max(OrderShipmentBatch.batch_no)`）；"
         "调用方路由先 `get_visible_order`。取序号不需要范围。"
     ),
-    ("app/modules/lead/io_router.py", "import_leads"): (
-        "那条 `func.count(Lead.id)` 是**同一批导入内的查重**（按手机号/公司名比对本批已有行），"
-        "不是跨库统计；跨范围时它反而查不到，属于安全的方向。"
-    ),
     ("app/modules/payment/service.py", "serialize_payment"): (
         "序列化**单条**回款记录；范围在取这条记录时已经判过。"
     ),

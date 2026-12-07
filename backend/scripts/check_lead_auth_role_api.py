@@ -1,4 +1,4 @@
-"""线索导入导出/软删恢复 + 认证续期 + 角色权限与数据范围 回归测试。
+"""线索导出/软删恢复 + 认证续期 + 角色权限与数据范围 回归测试。
 
 跑法（后端必须先起来，默认 http://127.0.0.1:8000）：
     cd backend
@@ -10,10 +10,8 @@
 ## 覆盖
 
 线索（03-API §6）：
-  GET    /leads/import-template
   GET    /leads/export
   POST   /leads/export
-  POST   /leads/import
   DELETE /leads/{id}           软删；已转化的不给删
   POST   /leads/{id}/restore   回收站恢复（同样要过数据范围）
 
@@ -38,8 +36,6 @@
 """
 
 import asyncio
-import csv
-import io
 import json
 import sys
 import time
@@ -105,35 +101,6 @@ def login(username, password):
     ]['access_token']
 
 
-def csv_bytes(rows, headers):
-    buf = io.StringIO()
-    writer = csv.writer(buf)
-    writer.writerow(headers)
-    writer.writerows(rows)
-    return buf.getvalue().encode('utf-8-sig')
-
-
-def upload_csv(token, path, headers, rows):
-    """构造 multipart/form-data 上传。"""
-    boundary = '----crmcheck' + RUN
-    body = io.BytesIO()
-    payload = csv_bytes(rows, headers)
-    body.write(f'--{boundary}\r\n'.encode())
-    body.write(
-        b'Content-Disposition: form-data; name="file"; filename="t.csv"\r\n'
-        b'Content-Type: text/csv\r\n\r\n'
-    )
-    body.write(payload)
-    body.write(f'\r\n--{boundary}--\r\n'.encode())
-    return call(
-        'POST',
-        path,
-        token=token,
-        raw_body=body.getvalue(),
-        content_type=f'multipart/form-data; boundary={boundary}',
-    )
-
-
 async def clean(verbose=False):
     from sqlalchemy import text
 
@@ -172,36 +139,17 @@ def main():
     zs_id = res['data']['id']
 
     print()
-    print('=== 1. 线索导入模板 ===')
-    status, res = call('GET', '/leads/import-template', token=admin)
-    check('下载模板', status, 200)
-    check_true('是 CSV', 'text/csv' in res.get('_ctype', ''), res.get('_ctype'))
-    check_true('表头含线索名称', '线索名称' in res.get('_text', ''), res.get('_text', '')[:60])
-
-    print()
-    print('=== 2. 线索导入（查重口径：公司名或手机号完全相同才跳过）===')
-    headers = ['线索名称', '公司名称', '联系人', '手机号', '省份', '来源']
-    rows = [
-        [f'CHK{RUN}线索A', f'CHK{RUN}甲公司', '王经理', f'137{RUN}01', '浙江', '展会'],
-        [f'CHK{RUN}线索B', f'CHK{RUN}乙公司', '李经理', f'137{RUN}02', '江苏', '官网'],
-        # 与第一行同公司名 + 同手机号 -> 应跳过
-        [f'CHK{RUN}线索A重复', f'CHK{RUN}甲公司', '王经理', f'137{RUN}01', '浙江', '展会'],
-        # 同手机号不同公司 -> 也应跳过（手机号一致）
-        [f'CHK{RUN}线索C', f'CHK{RUN}丙公司', '赵经理', f'137{RUN}01', '上海', '展会'],
-        # 只有名称，应成功
-        [f'CHK{RUN}线索D', '', '', '', '', ''],
+    print('=== 1. 建线索夹具 ===')
+    fixtures = [
+        {'name': f'CHK{RUN}线索A', 'company_name': f'CHK{RUN}甲公司', 'contact_name': '王经理',
+         'mobile': f'137{RUN}01', 'region': '浙江', 'source': '展会'},
+        {'name': f'CHK{RUN}线索B', 'company_name': f'CHK{RUN}乙公司', 'contact_name': '李经理',
+         'mobile': f'137{RUN}02', 'region': '江苏', 'source': '官网'},
+        {'name': f'CHK{RUN}线索D'},
     ]
-    status, res = upload_csv(admin, '/leads/import', headers, rows)
-    check('导入成功', res.get('code'), 0)
-    check('总行数 5', res['data']['total'], 5)
-    check('成功 3 条', res['data']['created_count'], 3)
-    check('跳过 2 条', res['data']['skipped_count'], 2)
-    check('失败 0 条', res['data']['failed_count'], 0)
-
-    status, res = upload_csv(admin, '/leads/import', ['错误表头'], [['x']])
-    check('表头不对被拒', res.get('code'), 40001)
-    check_true('说明缺哪个表头', '表头缺少' in (res.get('message') or ''),
-               res.get('message') or '')
+    for payload in fixtures:
+        status, res = call('POST', '/leads', token=admin, body=payload)
+        check(f'建线索 {payload["name"]}', res.get('code'), 0)
 
     print()
     print('=== 3. 线索导出 ===')
@@ -210,8 +158,8 @@ def main():
     check_true('带文件名', 'leads.csv' in res.get('_disposition', ''),
                res.get('_disposition'))
     text = res.get('_text', '')
-    check_true('含导入的线索', f'CHK{RUN}线索A' in text, text[:80])
-    check_true('不含被跳过的', f'CHK{RUN}线索A重复' not in text, '去重生效')
+    check_true('含线索A', f'CHK{RUN}线索A' in text, text[:80])
+    check_true('不含未创建的重复线索', f'CHK{RUN}线索A重复' not in text, '筛选正确')
 
     status, res = call('POST', '/leads/export', token=admin,
                        body={'keyword': f'CHK{RUN}线索B'})
@@ -264,7 +212,7 @@ def main():
 
     print()
     print('=== 6. 线索数据范围 ===')
-    # 线索A 的负责人是 admin（导入未指定负责人 -> 落在操作人身上）
+    # 线索A 的负责人是 admin（创建人自动成为跟进人）
     # 40301/40302 都算拒绝：张三本来就没有 lead:manage，会更早被权限点挡下，
     # 这比数据范围拒绝更严格，不是缺陷。
     status, res = call('DELETE', f'/leads/{lead_a}', token=zhangsan)

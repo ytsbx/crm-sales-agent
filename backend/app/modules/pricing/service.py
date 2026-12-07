@@ -336,7 +336,7 @@ async def find_customer_price(
 def check_effective_period(
     errs, *, effective_from: date | None, effective_to: date | None
 ) -> None:
-    """生效区间的顺序检查（价格规则 / 客户专属价 / 成本导入共用同一份）。
+    """生效区间的顺序检查（价格规则 / 客户专属价 / 成本维护共用同一份）。
 
     起始日晚于截止日 = 倒置区间，资料会"永远不生效" —— 静默失效比报错难查得多。
     文案与 `scripts/check_import_integrity.py` 的断言保持兼容（"不能晚于生效截止日"）。
@@ -349,7 +349,7 @@ def check_effective_period(
 
 
 def _check_numeric_storage(errs, label: str, value: Decimal | None, *, precision: int, scale: int) -> None:
-    """维护接口与 CSV 导入都要拒绝数据库无法原样保存的数值。"""
+    """维护接口要拒绝数据库无法原样保存的数值。"""
     if value is None:
         return
     if not value.is_finite():
@@ -385,10 +385,9 @@ def check_price_rule_values(
     覆盖两类规则：通用价格规则（最低保护价/利润率）与
     客户专属价（约定价 + 最低价）。传入哪些字段就校验哪些。
 
-    为什么要收成一份（审查 2026-10-07 实测）：导入入口逐行校验（SAVEPOINT + RowErrors），
-    而普通维护接口 `POST/PATCH /price-rules` 只查"区间重叠" —— 同一份数据
-    "导入被拦、换个接口就能写"：负最低保护价、数量下限大于上限、有效期倒置、利润率 2
-    全都能落库。取价与核价读的就是这些数字，脏数据会直接算错。
+    为什么要收成一份（审查 2026-10-07 实测）：`POST/PATCH /price-rules`
+    原先只查"区间重叠"，负最低保护价、数量下限大于上限、有效期倒置、利润率 2
+    都能落库。取价与核价读的就是这些数字，脏数据会直接算错。
 
     ⚠️ **修改（PATCH）时必须传合并后的完整记录**，不能只传改了的那几个字段 ——
     否则"把下限改到上限之上"这种问题查不出来（单看传入的每个字段都合法）。
@@ -479,11 +478,10 @@ async def ensure_customer_price_targets(
 ) -> tuple[Customer, Sku]:
     """客户专属价的**引用与范围**校验：客户与 SKU 都要真实存在且未删，客户还要在数据范围内。
 
-    为什么要单独一个函数（审查 2026-10-07 实测）：导入入口逐行做了"客户存在性 +
-    数据范围"校验，而 `POST /customer-price-rules` 直接
-    `CustomerPriceRule(**payload.model_dump())` —— **一个客户权限查询都没有**。
-    于是同一件事两套标准：导入被拦、换个接口就能给任意客户编号（已删的、别人家的）
-    建专属价。判据与导入侧同源（见 pricing/io_router.py 的 358 行那段）。
+    为什么要单独一个函数（审查 2026-10-07 实测）：`POST /customer-price-rules`
+    原先直接 `CustomerPriceRule(**payload.model_dump())` —— **一个客户权限查询都没有**。
+    结果是可以给任意客户编号（已删的、别人家的）建专属价。现在所有入口共用
+    同一份"客户存在 + 数据范围"判据。
     """
     sku = await session.get(Sku, sku_id)
     if sku is None or getattr(sku, "deleted_at", None) is not None:

@@ -1,5 +1,5 @@
 import { UNRATED_OPTION, customerLevelValue, customerLevelPayload, customerLevelLabel } from '../../shared/customer-level'
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import PageHeader from '../../shared/components/PageHeader'
 import HelpTip from '../../shared/components/HelpTip'
 import { PoolRecyclePanel } from '../recycle/PoolRecyclePage'
@@ -33,7 +33,6 @@ import { usePermissions } from '../../shared/hooks/permissions'
 import type { Customer } from '../../shared/types'
 import SectionCard from '../../shared/components/SectionCard'
 import GuardedButton from '../../shared/components/GuardedButton'
-import { getPersistedAuthToken } from '../../shared/auth-token'
 
 type Scope = 'mine' | 'pool' | 'all'
 
@@ -136,65 +135,8 @@ export default function CustomerListPage() {
   const [modalVisible, setModalVisible] = useState(false)
   const [form, setForm] = useState<CustomerPayload>(EMPTY_FORM)
   const [otherSource, setOtherSource] = useState('')
-  // 批量导入导出
-  const fileInputRef = useRef<HTMLInputElement>(null)
   // 识别异步查重结果是否仍属于当前打开的窗口。
   const createFormSession = useRef('')
-  const [importing, setImporting] = useState(false)
-  // 导入预览 / 导入结果共用的行排版（2026-11-17 导入页审视）。
-  // 原来是「名字 —— 原因」一行行往下堆，几十条失败原因长得一模一样，
-  // 既不知道是 Excel 第几行，名称空着时前面只剩一个破折号。
-  // 现在：行号单独一列对齐，名称占主位，原因换到第二行。
-  const importSectionTitle: CSSProperties = {
-    fontWeight: 600,
-    fontSize: 13,
-    color: 'var(--crm-text)',
-    marginBottom: 6,
-  }
-  const importRow: CSSProperties = { display: 'flex', gap: 8, padding: '3px 0', fontSize: 13, lineHeight: 1.7 }
-  const importRowNo: CSSProperties = {
-    flex: '0 0 auto',
-    minWidth: 58,
-    fontSize: 12,
-    color: 'var(--crm-text-3)',
-    fontVariantNumeric: 'tabular-nums',
-  }
-  const importRowText: CSSProperties = { minWidth: 0, overflowWrap: 'anywhere', color: 'var(--crm-text-2)' }
-  const importScroll: CSSProperties = {
-    // 关键：正文自己滚。不设上限时四十多行失败原因会把弹窗顶出屏幕，
-    // 「确认导入 / 取消」跟着一起被顶出去，等于没法操作。
-    maxHeight: 'min(56vh, 520px)',
-    overflowY: 'auto',
-    paddingRight: 6,
-  }
-  type ImportSummary = {
-    created_count: number
-    total: number
-    skipped_count: number
-    failed_count: number
-    created: Array<{ row?: number; id?: number; name: string }>
-    skipped: Array<{ row?: number; name: string; reason: string }>
-    failed: Array<{ row?: number; name: string; reason: string; problems?: string[] }>
-    disputed_count?: number
-    disputed?: Array<{
-      row?: number
-      name: string
-      candidate?: string | null
-      note?: string | null
-      score?: number
-      reasons?: string[]
-    }>
-    // 后端一直有这三个字段（preview 与结果共用同一结构），前端类型没声明：
-    // 更新了几条、失败总共有多少、是否被截断都拿不到，只能干说一个数。
-    updated_count?: number
-    failed_total?: number
-    failed_truncated?: boolean
-    preview_token?: string
-  }
-  const [importPreview, setImportPreview] = useState<ImportSummary | null>(null)
-  const [importPreviewFile, setImportPreviewFile] = useState<File | null>(null)
-  const importableCount = (importPreview?.created_count ?? 0) + (importPreview?.updated_count ?? 0)
-  const [importResult, setImportResult] = useState<ImportSummary | null>(null)
   const [exportModalOpen, setExportModalOpen] = useState(false)
   const [exportPurpose, setExportPurpose] = useState<CustomerExportPurpose | undefined>()
   const [exportPurposeNote, setExportPurposeNote] = useState('')
@@ -203,7 +145,6 @@ export default function CustomerListPage() {
   // 「导出」这一路的两处说明，共用同一个判据（判据本身没动，只是把原因写出来）：
   // 工具栏和确认弹窗各自解释权限或缺少的输入。
   const canExport = can('customer:export')
-  const canImport = can('customer:create')
   // 与回收复核接口使用同一权限，管理员由 can 统一放行。
   const canPoolReview = can('customer:pool_review')
   const view = canPoolReview && searchParams.get('tab') === 'review' ? 'review' : 'list'
@@ -215,11 +156,6 @@ export default function CustomerListPage() {
       ? ['选择「其他」时必须填写导出用途说明。']
       : []),
   ]
-
-  const tokenHeader = () => {
-    const token = getPersistedAuthToken()
-    return token ? { Authorization: `Bearer ${token}` } : {}
-  }
 
   // ---- 批量操作（03-API §7 的 batch-tag / batch-transfer） ----
   const [selectedIds, setSelectedIds] = useState<number[]>([])
@@ -375,73 +311,6 @@ export default function CustomerListPage() {
   const createAnyway = () => {
     setDupConfirmVisible(false)
     createMutation.mutate(createPayload())
-  }
-
-  const downloadCsv = async (url: string, filename: string) => {
-    const { default: axios } = await import('axios')
-    const response = await axios.get(url, { responseType: 'blob', headers: tokenHeader() })
-    const blobUrl = window.URL.createObjectURL(new Blob([response.data]))
-    const link = document.createElement('a')
-    link.href = blobUrl
-    link.download = filename
-    document.body.appendChild(link)
-    link.click()
-    link.remove()
-    window.URL.revokeObjectURL(blobUrl)
-  }
-
-  const handleImport = async (file: File) => {
-    setImporting(true)
-    try {
-      const { default: axios } = await import('axios')
-      const formData = new FormData()
-      formData.append('file', file)
-      formData.append('preview', 'true')
-      const response = await axios.post('/api/v1/customers/import', formData, {
-        headers: tokenHeader(),
-      })
-      const body = response.data
-      if (body.code !== 0) throw new Error(body.message ?? '预览失败')
-      setImportPreview(body.data)
-      setImportPreviewFile(file)
-    } catch (error) {
-      const data = (error as { response?: { data?: { message?: string } } })?.response?.data
-      Toast.error(data?.message || (error instanceof Error ? error.message : '预览失败'))
-    } finally {
-      setImporting(false)
-      if (fileInputRef.current) fileInputRef.current.value = ''
-    }
-  }
-
-  const closeImportPreview = () => {
-    setImportPreview(null)
-    setImportPreviewFile(null)
-  }
-
-  const confirmImport = async () => {
-    if (!importableCount || !importPreviewFile || !importPreview?.preview_token) return
-    setImporting(true)
-    try {
-      const { default: axios } = await import('axios')
-      const formData = new FormData()
-      formData.append('file', importPreviewFile)
-      formData.append('preview_token', importPreview.preview_token)
-      const response = await axios.post('/api/v1/customers/import', formData, {
-        headers: tokenHeader(),
-      })
-      const body = response.data
-      if (body.code !== 0) throw new Error(body.message ?? '导入失败')
-      closeImportPreview()
-      setImportResult(body.data)
-      void queryClient.invalidateQueries({ queryKey: ['customers'] })
-    } catch (error) {
-      const data = (error as { response?: { data?: { message?: string; code?: number } } })?.response?.data
-      const message = data?.message || (error instanceof Error ? error.message : '导入失败')
-      closeImportPreview()
-      Toast.error(Number(data?.code) === 40902 ? `${message}，请重新选择文件预览` : message)
-    } finally {
-      setImporting(false)
-    }
   }
 
   const query = useQuery({
@@ -862,19 +731,6 @@ export default function CustomerListPage() {
           {/* 工具栏只留「新建客户」一个主按钮：查询是入口、不是决定，降成纯文字 */}
           <Button type="tertiary" theme="borderless" onClick={handleSearch}>查询</Button>
           <div style={{ flex: 1 }} />
-          {canImport && <input
-            ref={fileInputRef}
-            type="file"
-            accept=".csv"
-            style={{ display: 'none' }}
-            onChange={(event) => {
-              const file = event.target.files?.[0]
-              if (file) void handleImport(file)
-            }}
-          />}
-          {canImport && <Button type="tertiary" onClick={() => downloadCsv('/api/v1/customers/import-template', '客户导入模板.csv')}>
-            下载模板
-          </Button>}
           {/* 导出独立授权；提示统一由 GuardedButton 渲染，整行显示在按钮下方。 */}
           <GuardedButton
             type="tertiary"
@@ -884,15 +740,6 @@ export default function CustomerListPage() {
             onClick={() => setExportModalOpen(true)}
           >
             导出
-          </GuardedButton>
-          <GuardedButton
-            type="tertiary"
-            loading={importing}
-            disabled={!canImport}
-            blockedReasons={['批量导入需要「新建客户」权限，请联系管理员。']}
-            onClick={() => fileInputRef.current?.click()}
-          >
-            批量导入
           </GuardedButton>
           <Button type="primary"
             theme="solid"
@@ -1082,222 +929,6 @@ export default function CustomerListPage() {
           )}
 
         </div>
-      </Modal>
-
-      <Modal
-        title="导入预览（尚未写入）"
-        visible={Boolean(importPreview)}
-        onCancel={closeImportPreview}
-        onOk={() => void confirmImport()}
-        confirmLoading={importing}
-        okText={`确认导入 ${importableCount} 条`}
-        cancelText="取消"
-        {...(importableCount === 0 ? {
-          footer: <Button onClick={closeImportPreview}>关闭预览</Button>,
-        } : {})}
-        width={680}
-      >
-        {importPreview && (
-          <div style={importScroll}>
-            {importableCount === 0 ? (
-              <p role="status" style={{ margin: '0 0 14px' }}>
-                没有可导入的记录。请{importPreview.failed_count > 0 ? '按下方行号和原因修正文件，再选择文件预览。' : '检查文件内容，再选择文件预览。'}
-              </p>
-            ) : importPreview.failed_count > 0 && (
-              <p style={{ margin: '0 0 14px' }}>确认后会导入可用的记录。失败的行可以修正后再单独导入。</p>
-            )}
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
-              <span className="chip chip-primary">将新增 {importPreview.created_count} 条</span>
-              {(importPreview.updated_count ?? 0) > 0 && (
-                <span className="chip chip-success">更新 {importPreview.updated_count} 条</span>
-              )}
-              {/* 跳过是中性结果（同名/空行，不算错），原来和失败一样橙，分不出轻重 */}
-              <span className="chip">跳过 {importPreview.skipped_count} 条</span>
-              <span className="chip chip-error">失败 {importPreview.failed_count} 条</span>
-              {(importPreview.disputed_count ?? 0) > 0 && (
-                <span className="chip chip-warning">待裁定 {importPreview.disputed_count} 条</span>
-              )}
-            </div>
-
-            {importPreview.created.length > 0 && (
-              <section style={{ marginBottom: 16 }}>
-                <div style={importSectionTitle}>这次会新增的客户</div>
-                {importPreview.created.map((item) => {
-                  // 同一行既在「新增」又在「待裁定」时，光看两个名单会以为重复导入 ——
-                  // 实际是"先建、再挂起等你裁定"，这里说清楚。
-                  const suspended = (importPreview.disputed ?? []).some((d) => d.row === item.row)
-                  return (
-                    <div key={`preview-new-${item.row ?? item.name}`} style={importRow}>
-                      <span style={importRowNo}>{item.row ? `第 ${item.row} 行` : '—'}</span>
-                      <span style={importRowText}>
-                        {item.name}
-                        {suspended && (
-                          <span style={{ color: 'var(--crm-warning)' }}> — 会先挂起，等你在疑似重复里裁定</span>
-                        )}
-                      </span>
-                    </div>
-                  )
-                })}
-              </section>
-            )}
-
-            {(importPreview.disputed ?? []).length > 0 && (
-              <section style={{ marginBottom: 16 }}>
-                <div style={importSectionTitle}>疑似重复：导入后先挂起，等你裁定</div>
-                {(importPreview.disputed ?? []).map((item) => (
-                  <div key={`preview-disputed-${item.row}-${item.name}`} style={importRow}>
-                    <span style={importRowNo}>{item.row ? `第 ${item.row} 行` : '—'}</span>
-                    <span style={importRowText}>
-                      {item.name}
-                      <span style={{ color: 'var(--crm-text-3)' }}>
-                        {item.candidate && item.candidate !== item.name
-                          ? ` — 与已有客户「${item.candidate}」相似${item.score ? `（${item.score} 分）` : ''}`
-                          : ' — 与系统里已有客户同名'}
-                      </span>
-                      {(item.reasons ?? []).length > 0 && (
-                        <span style={{ color: 'var(--crm-text-3)' }}>：{(item.reasons ?? []).join('、')}</span>
-                      )}
-                    </span>
-                  </div>
-                ))}
-              </section>
-            )}
-
-            {importPreview.failed.length > 0 && (
-              <section>
-                <div style={importSectionTitle}>
-                  失败的行
-                  {(importPreview.failed_truncated ?? false) && (
-                    <span style={{ fontWeight: 400, color: 'var(--crm-text-3)' }}>
-                      （只列出前 {importPreview.failed.length} 行，共 {importPreview.failed_total ?? importPreview.failed_count} 行）
-                    </span>
-                  )}
-                </div>
-                {importPreview.failed.map((item) => (
-                  <div key={`preview-fail-${item.row}-${item.name}`} style={importRow}>
-                    <span style={importRowNo}>{item.row ? `第 ${item.row} 行` : '—'}</span>
-                    <span style={importRowText}>
-                      {item.name || (
-                        <span style={{ color: 'var(--crm-text-3)' }}>（这一行没填客户名称）</span>
-                      )}
-                      <div style={{ color: 'var(--crm-error)' }}>{item.reason}</div>
-                    </span>
-                  </div>
-                ))}
-              </section>
-            )}
-          </div>
-        )}
-      </Modal>
-
-      <Modal
-        title="导入结果"
-        visible={Boolean(importResult)}
-        onCancel={() => setImportResult(null)}
-        onOk={() => setImportResult(null)}
-        okText="知道了"
-        cancelText="关闭"
-        width={680}
-      >
-        {importResult && (
-          <div style={importScroll}>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
-              <span className="chip chip-success">成功 {importResult.created_count} 条</span>
-              {(importResult.updated_count ?? 0) > 0 && (
-                <span className="chip chip-success">更新 {importResult.updated_count} 条</span>
-              )}
-              <span className="chip">跳过 {importResult.skipped_count} 条</span>
-              {importResult.failed_count > 0 && (
-                <span className="chip chip-error">失败 {importResult.failed_count} 条</span>
-              )}
-              {(importResult.disputed_count ?? 0) > 0 && (
-                <span className="chip chip-warning">待裁定 {importResult.disputed_count} 条</span>
-              )}
-            </div>
-
-            {/* 结果页原来只说「成功 4 条」，不说是哪 4 个 —— 导完还得自己去客户列表里翻。 */}
-            {importResult.created.length > 0 && (
-              <section style={{ marginBottom: 16 }}>
-                <div style={importSectionTitle}>已新增的客户</div>
-                {importResult.created.map((item) => {
-                  const suspended = (importResult.disputed ?? []).some((d) => d.row === item.row)
-                  return (
-                    <div key={`result-new-${item.row ?? item.name}`} style={importRow}>
-                      <span style={importRowNo}>{item.row ? `第 ${item.row} 行` : '—'}</span>
-                      <span style={importRowText}>
-                        {item.name}
-                        {suspended && (
-                          <span style={{ color: 'var(--crm-warning)' }}> — 已建，但挂起等你在疑似重复里裁定</span>
-                        )}
-                      </span>
-                    </div>
-                  )
-                })}
-              </section>
-            )}
-
-            {(importResult.disputed ?? []).length > 0 && (
-              <section style={{ marginBottom: 16 }}>
-                <div style={importSectionTitle}>已进入待裁定的疑似重复</div>
-                {(importResult.disputed ?? []).map((item) => (
-                  <div key={`result-disputed-${item.row}-${item.name}`} style={importRow}>
-                    <span style={importRowNo}>{item.row ? `第 ${item.row} 行` : '—'}</span>
-                    <span style={importRowText}>
-                      {item.name}
-                      <span style={{ color: 'var(--crm-text-3)' }}>
-                        {item.candidate && item.candidate !== item.name
-                          ? ` — 与已有客户「${item.candidate}」相似${item.score ? `（${item.score} 分）` : ''}`
-                          : ' — 与系统里已有客户同名'}
-                      </span>
-                      {(item.reasons ?? []).length > 0 && (
-                        <span style={{ color: 'var(--crm-text-3)' }}>：{(item.reasons ?? []).join('、')}</span>
-                      )}
-                    </span>
-                  </div>
-                ))}
-              </section>
-            )}
-
-            {importResult.skipped.length > 0 && (
-              <section style={{ marginBottom: 16 }}>
-                <div style={importSectionTitle}>被跳过的行</div>
-                {importResult.skipped.map((item) => (
-                  <div key={`skip-${item.row ?? ''}-${item.name}`} style={importRow}>
-                    <span style={importRowNo}>{item.row ? `第 ${item.row} 行` : '—'}</span>
-                    <span style={importRowText}>
-                      {item.name}
-                      <div style={{ color: 'var(--crm-text-3)' }}>{item.reason}</div>
-                    </span>
-                  </div>
-                ))}
-              </section>
-            )}
-
-            {importResult.failed.length > 0 && (
-              <section>
-                <div style={importSectionTitle}>
-                  失败的行
-                  {(importResult.failed_truncated ?? false) && (
-                    <span style={{ fontWeight: 400, color: 'var(--crm-text-3)' }}>
-                      （只列出前 {importResult.failed.length} 行，共 {importResult.failed_total ?? importResult.failed_count} 行）
-                    </span>
-                  )}
-                </div>
-                {importResult.failed.map((item) => (
-                  <div key={`fail-${item.row ?? ''}-${item.name}`} style={importRow}>
-                    <span style={importRowNo}>{item.row ? `第 ${item.row} 行` : '—'}</span>
-                    <span style={importRowText}>
-                      {item.name || (
-                        <span style={{ color: 'var(--crm-text-3)' }}>（这一行没填客户名称）</span>
-                      )}
-                      <div style={{ color: 'var(--crm-error)' }}>{item.reason}</div>
-                    </span>
-                  </div>
-                ))}
-              </section>
-            )}
-          </div>
-        )}
       </Modal>
 
       {/* 批量打标签 */}

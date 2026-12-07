@@ -51,7 +51,7 @@ from app.core import timebase
 from app.core.database import SessionLocal, engine
 from app.core.deps import CurrentUser
 from app.core.errors import AppError
-from app.core.importing import RowErrors
+from app.core.row_errors import RowErrors
 from app.modules.analytics import targets as targets_service
 from app.modules.bizdoc import tokens as bizdoc_tokens
 from app.modules.customer.model import Customer

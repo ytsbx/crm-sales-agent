@@ -104,30 +104,6 @@ def call(method: str, path: str, token: str | None = None, body=None):
             return exc.code, {'code': exc.code, 'message': raw[:200]}
 
 
-def upload(path: str, token: str, filename: str, content: bytes, field: str = 'file'):
-    """multipart 上传（标准库手搓，不引第三方）。"""
-    boundary = f'----{uuid.uuid4().hex}'
-    body = b''.join([
-        f'--{boundary}\r\n'.encode(),
-        f'Content-Disposition: form-data; name="{field}"; filename="{filename}"\r\n'.encode(),
-        b'Content-Type: text/csv\r\n\r\n',
-        content,
-        f'\r\n--{boundary}--\r\n'.encode(),
-    ])
-    req = urllib.request.Request(f'{require_api_base()}{path}', data=body, method='POST')
-    req.add_header('Content-Type', f'multipart/form-data; boundary={boundary}')
-    req.add_header('Authorization', f'Bearer {token}')
-    try:
-        with urllib.request.urlopen(req) as res:
-            return res.status, json.loads(res.read().decode())
-    except urllib.error.HTTPError as exc:
-        raw = exc.read().decode()
-        try:
-            return exc.code, json.loads(raw)
-        except json.JSONDecodeError:
-            return exc.code, {'code': exc.code, 'message': raw[:200]}
-
-
 def login(username: str, password: str) -> str:
     _, res = call('POST', '/auth/login', body={'username': username, 'password': password})
     return res['data']['access_token']
@@ -357,8 +333,8 @@ def export_customers_csv(admin: str, purpose: str, keyword: str) -> str | None:
         return None
 
 
-def check_csv_export_and_import(admin: str) -> None:
-    """④⑤ CSV 公式注入 + 多余列（第四批两个 P2）。"""
+def check_csv_export(admin: str) -> None:
+    """④ CSV 公式注入（第四批 P2）。"""
     print()
     print('=== 4. CSV 导出：公式字符被保护 ===')
     _, res = call('POST', '/customers', token=admin, body={'name': '=1+1'})
@@ -375,18 +351,6 @@ def check_csv_export_and_import(admin: str) -> None:
 
         raw = csv_bytes([['=1+1']], ['客户名称']).decode('utf-8-sig')
         check_true('csv_bytes 对 =1+1 加了保护', "'=1+1" in raw, raw.strip())
-
-    print()
-    print('=== 5. CSV 导入：多余列给业务错误，不是 500 ===')
-    status, res = upload('/customers/import', admin, 'bad.csv',
-                         '客户名称\n,多余值\n'.encode('utf-8'))
-    print(f'  · 上传多余列文件：HTTP {status} code={res.get("code")} '
-          f'{str(res.get("message"))[:90]!r}')
-    check_true('不是 500（服务器内部错误）', status != 500, f'HTTP {status}')
-    check_true('是业务错误且带行号',
-               res.get('code') == 40001 and '第 2 行' in str(res.get('message')),
-               str(res.get('message'))[:80])
-
 
 async def cleanup() -> None:
     from sqlalchemy import text
@@ -474,7 +438,7 @@ async def main() -> None:
         for step in (check_payment_terms_not_bypassed,
                      check_foreign_concession_rejected,
                      check_future_received_date,
-                     check_csv_export_and_import):
+                     check_csv_export):
             try:
                 await step(admin) if asyncio.iscoroutinefunction(step) else step(admin)
             except Exception as exc:  # noqa: BLE001 —— 排查脚本：要的是结论不是栈
