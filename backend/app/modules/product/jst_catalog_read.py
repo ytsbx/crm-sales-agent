@@ -31,8 +31,9 @@ def parse_page(result, expected_page, *, kind="sku"):
     return {'page':page,'has_next':next_page,'records':records}
 
 
-def _style_image(row):
-    """Return the style-level picture only when it is a usable HTTPS URL."""
+def _style_images(row):
+    """Return usable style-level pictures, in preferred order."""
+    images = []
     for key in ('pic_big', 'pic'):
         candidate = str(row.get(key) or '').strip()
         if not candidate:
@@ -42,8 +43,9 @@ def _style_image(row):
         except ValueError:
             continue
         if url.scheme == 'https' and url.hostname and not url.username and not url.password:
-            return candidate
-    return None
+            if candidate not in images:
+                images.append(candidate)
+    return images
 
 
 def read_style_info(client, style_ids):
@@ -65,7 +67,8 @@ def read_style_info(client, style_ids):
             code, name = row.get('i_id'), row.get('name')
             if code not in batch or code in info or not isinstance(name, str) or not name.strip() or len(name.strip()) > 200:
                 raise ValueError('Invalid style identity or name')
-            info[code] = {'name': name.strip(), 'image': _style_image(row)}
+            images = _style_images(row)
+            info[code] = {'name': name.strip(), 'image': images[0] if images else None, 'images': images}
     return info
 
 
@@ -121,6 +124,7 @@ def main():
                         style = info.get(row.get('i_id')) or {}
                         row['style_name'] = style.get('name')
                         row['style_image'] = style.get('image')
+                        row['style_images'] = style.get('images') or []
         finally:
             client._client.close()
     print(json.dumps(data, ensure_ascii=False))

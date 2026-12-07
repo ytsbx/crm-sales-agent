@@ -16,7 +16,11 @@ def test_style_info_keeps_product_image_separate_from_child_sku():
                 'skus': [{'pic': 'https://example.org/sku.png'}],
             }]}}
     assert read_style_info(Client(), ['A']) == {
-        'A': {'name': '塑料泡脚桶', 'image': 'https://example.org/style.png'},
+        'A': {
+            'name': '塑料泡脚桶',
+            'image': 'https://example.org/style.png',
+            'images': ['https://example.org/style.png'],
+        },
     }
     assert read_style_names(Client(), ['A']) == {'A': '塑料泡脚桶'}
 

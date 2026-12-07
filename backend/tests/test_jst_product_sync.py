@@ -134,13 +134,13 @@ async def test_page_failure_keeps_checkpoint_and_retry_replays_without_duplicate
         if page==2:raise ValueError('模拟第二页失败')
         return {'records':[record()], 'has_next':True}
     with pytest.raises(ValueError,match='第二页'):
-        await sync.run_sync(sessions=sessions,reader=broken,max_pages=2,now=now)
+        await sync.run_sync(sessions=sessions,reader=broken,max_pages=2,now=now,image_checker=None)
     cursor=db.scalars(select(ExternalSyncWatermark)).one()
     assert cursor.page_no==2 and cursor.watermark is None and cursor.status=='failed'
     async def resume(begin,end,page):
         assert page==2
         return {'records':[record(2)],'has_next':False}
-    await sync.run_sync(sessions=sessions,reader=resume,max_pages=1,now=now)
+    await sync.run_sync(sessions=sessions,reader=resume,max_pages=1,now=now,image_checker=None)
     assert cursor.status=='idle' and cursor.page_no==1 and cursor.watermark
     assert len(db.scalars(select(Sku)).all())==2
 
@@ -157,7 +157,7 @@ async def test_future_checkpoint_finishes_without_querying_or_failing_lease(cata
             raise
     monkeypatch.setattr(sync.settings, 'jst_product_initial_since', '2026-12-06 00:00:00')
     async def reader(*args):raise AssertionError('future range must not be queried')
-    result=await sync.run_sync(sessions=sessions,reader=reader,now=datetime(2026,12,5,tzinfo=UTC))
+    result=await sync.run_sync(sessions=sessions,reader=reader,now=datetime(2026,12,5,tzinfo=UTC),image_checker=None)
     cursor=db.scalars(select(ExternalSyncWatermark)).one()
     assert result['pages']==0 and cursor.status=='idle' and cursor.last_error is None
 

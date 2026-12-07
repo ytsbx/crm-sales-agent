@@ -7,6 +7,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
+import httpx
 from sqlalchemy import delete, select
 
 from app.core.audit import write_audit
@@ -36,6 +37,62 @@ def _image_url(value):
     return candidate
 
 
+def _image_candidates(*values):
+    """Deduplicate usable HTTPS picture URLs while preserving preference order."""
+    result = []
+    for value in values:
+        if isinstance(value, (list, tuple)):
+            nested = value
+        else:
+            nested = [value]
+        for raw in nested:
+            candidate = _image_url(raw)
+            if candidate and candidate not in result:
+                result.append(candidate)
+    return result
+
+
+async def check_image_url(url, *, client=None):
+    """Return False only when the source definitely says 404/410.
+
+    True/None both mean "keep the URL": 403 is commonly a hotlink rule,
+    timeouts/5xx are transient, and a missing HEAD support is not a missing
+    image. A 404 from HEAD is confirmed with a ranged GET before rejecting it,
+    because some image hosts answer HEAD incorrectly.
+    """
+    headers = {'User-Agent': 'crm-product-image-check/1.0'}
+    owns_client = client is None
+    if client is None:
+        client = httpx.AsyncClient(timeout=4.0, follow_redirects=True, headers=headers)
+    try:
+        response = await client.head(url)
+        if response.status_code not in (404, 410, 405):
+            return True
+        request = client.stream('GET', url, headers={**headers, 'Range': 'bytes=0-0'})
+        async with request as checked:
+            return checked.status_code not in (404, 410)
+    except Exception:
+        return None
+    finally:
+        if owns_client:
+            await client.aclose()
+
+
+async def _resolved_image(candidates, checker, *, fallback=None):
+    if not candidates:
+        return fallback
+    if checker is None:
+        return candidates[0]
+    for url in candidates:
+        try:
+            verdict = await checker(url)
+        except Exception:
+            verdict = None
+        if verdict is not False:
+            return url
+    return fallback
+
+
 def normalize_record(raw, *, kind="sku"):
     """Metadata is for identity/filtering; only approved catalog fields are retained."""
     if type(raw.get('enabled')) is not int or raw['enabled'] not in (-1, 0, 1):
@@ -49,12 +106,16 @@ def normalize_record(raw, *, kind="sku"):
     style_name = raw.get('style_name')
     if style_name is not None and (not isinstance(style_name, str) or not style_name.strip() or len(style_name.strip()) > 200):
         raise ValueError('聚水潭父级名称无效，本页未导入')
-    image = _image_url(raw.get('pic_big')) or _image_url(raw.get('pic'))
-    style_image = _image_url(raw.get('style_image'))
+    image_candidates = _image_candidates(raw.get('pic_big'), raw.get('pic'))
+    image = image_candidates[0] if image_candidates else None
+    style_candidates = _image_candidates(raw.get('style_images'), raw.get('style_image'))
+    style_image = style_candidates[0] if style_candidates else None
     image_invalid = image is None and bool(raw.get('pic_big') or raw.get('pic'))
 
-    return {'uid':uid, 'code':code, 'name':name, 'style':style, 'image':image, 'image_invalid':image_invalid,
-            'style_image':style_image, 'enabled':raw['enabled'], 'style_name':style_name.strip() if style_name else None}
+    return {'uid':uid, 'code':code, 'name':name, 'style':style, 'image':image,
+            'image_candidates':image_candidates, 'image_invalid':image_invalid,
+            'style_image':style_image, 'style_image_candidates':style_candidates,
+            'enabled':raw['enabled'], 'style_name':style_name.strip() if style_name else None}
 
 
 def fill_product_style_name(product, name, *, apply=True):
@@ -66,8 +127,12 @@ def fill_product_style_name(product, name, *, apply=True):
     return False
 
 
-async def apply_records(session, records, *, kind="sku"):
-    """Caller owns transaction. A conflicting page rolls back without advancing its cursor."""
+async def apply_records(session, records, *, kind="sku", image_checker=None):
+    """Caller owns transaction. A conflicting page rolls back without advancing its cursor.
+
+    `image_checker` is injected by the real sync path; direct imports/tests can
+    leave it None so importing catalog rows never performs network I/O.
+    """
     if kind not in ('sku', 'bundle'):
         raise ValueError('未知商品同步类型')
     identity_key = 'jst_id' if kind == 'sku' else 'jst_bundle_code'
@@ -102,14 +167,36 @@ async def apply_records(session, records, *, kind="sku"):
                 continue
         if product is None:
             product = Product(name=f"款式 {item['style']}", jst_style_code=item['style'],
-                              source_image_url=item['style_image'])
+                              source_image_url=None)
             session.add(product)
             await session.flush()
-        # ---- 产品图：聚水潭款图优先；空值保留已有图，页面再回退到 SKU 图。
+        # ---- 产品图：聚水潭款图优先；新地址失效时保留已有图，页面再回退到 SKU 图。
         style_image_changed = False
-        if item['style_image'] and product.source_image_url != item['style_image']:
-            product.source_image_url = item['style_image']
-            style_image_changed = True
+        # 只有首选地址真的变了才探测；同一张图每分钟重复 HEAD 没有意义。
+        if item['style_image_candidates'] and item['style_image_candidates'][0] != product.source_image_url:
+            resolved = await _resolved_image(
+                item['style_image_candidates'], image_checker, fallback=product.source_image_url,
+            )
+            if resolved != product.source_image_url:
+                product.source_image_url = resolved
+                style_image_changed = True
+        # ---- SKU 图：新地址只在变化时探测；404/410 时退回上一张好图。
+        incoming_image = item['image']
+        if item['image_candidates']:
+            if sku is None or item['image_candidates'][0] != sku.source_image_url:
+                incoming_image = await _resolved_image(
+                    item['image_candidates'], image_checker,
+                    fallback=sku.source_image_url if sku is not None else None,
+                )
+            else:
+                incoming_image = sku.source_image_url
+        elif sku is not None:
+            incoming_image = sku.source_image_url
+        else:
+            incoming_image = None
+        if incoming_image is None and (item['image_candidates'] or item['image_invalid']):
+            item['image_invalid'] = True
+        item['image'] = incoming_image
         # ---- 产品名称：聚水潭父级款名只做“这次改没改”的基线，不覆盖 CRM 业务名。
         style_name = (item['style_name'] or '').strip() or None
         name_filled = False
@@ -278,7 +365,8 @@ async def read_page(begin, end, page, *, kind="sku"):
     return data
 
 
-async def run_sync(*, sessions=SessionLocal, reader=None, max_pages=20, now=None, kind="sku"):
+async def run_sync(*, sessions=SessionLocal, reader=None, max_pages=20, now=None, kind="sku",
+                   image_checker=check_image_url):
     """No database connection is held while the external request runs. Lease fences old workers."""
     if kind not in ('sku', 'bundle'):
         raise ValueError('未知商品同步类型')
@@ -310,7 +398,7 @@ async def run_sync(*, sessions=SessionLocal, reader=None, max_pages=20, now=None
             data = await reader(start.strftime(FORMAT), end.strftime(FORMAT), page)
             async with sessions() as session:
                 cursor = await _lock_owned_cursor(session, cursor_id, token, lease_seconds=LEASE)
-                counts = await apply_records(session, data['records'], kind=kind)
+                counts = await apply_records(session, data['records'], kind=kind, image_checker=image_checker)
                 if data['has_next']:
                     cursor.page_no, cursor.page_token = page + 1, end.strftime(FORMAT)
                 else:

@@ -214,7 +214,7 @@ async def test_bundle_sync_uses_separate_checkpoint(bundles,monkeypatch):
         assert not db.in_transaction()
         return {'page':page,'has_next':False,'records':[bundle()]}
     monkeypatch.setattr(sync.settings,'jst_product_initial_since','2026-12-01 00:00:00')
-    result=await sync.run_sync(sessions=sessions,reader=reader,kind='bundle',now=datetime(2026,12,5,tzinfo=UTC),max_pages=1)
+    result=await sync.run_sync(sessions=sessions,reader=reader,kind='bundle',now=datetime(2026,12,5,tzinfo=UTC),max_pages=1,image_checker=None)
     assert result['created']==1
     cursor=db.scalars(select(ExternalSyncWatermark)).one()
     assert cursor.object_type=='product_bundle_all_states' and cursor.status=='idle'
