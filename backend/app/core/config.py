@@ -53,7 +53,7 @@ class Settings(BaseSettings):
     # 文件存储：先用本地磁盘，接口按对象存储的形状写，将来换 OSS/MinIO 只改这里
     storage_provider: str = "local"
     file_root: str = "data/files"
-    max_upload_mb: int = 20
+    max_upload_mb: int = 500
 
     #: 批量导入一次最多返回多少条失败明细（防爆上限）。
     #: 默认 5000：正常导入的错误量远小于它，等于"全量返回"；

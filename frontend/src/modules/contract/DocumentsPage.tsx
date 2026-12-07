@@ -629,8 +629,53 @@ export default function DocumentsPage() {
       setMediaSaving(false)
     }
   }
-  const removeMediaLink = async (id: number) => {
+  /* 直接在 CRM 里传视频（2026-12-07 主人：「我直接在 crm 上传视频」）。
+     文件落 data/files，登记进 media_link 的 url 是内部预览地址
+     `/api/v1/files/{id}/preview` —— 点「播放」时浏览器直接拉流，能拖进度条。
+     上限跟后端 MAX_UPLOAD_MB 对齐；前端先挡一道，省得用户等半分钟才收到 422。 */
+  const [videoUploading, setVideoUploading] = useState(false)
+  const videoInput = useRef<HTMLInputElement>(null)
+  const uploadVideo = async (file: File) => {
+    if (!detail) return
+    if (file.size > 500 * 1024 * 1024) {
+      Toast.warning('视频不能超过 500 MB，请压缩后再传')
+      return
+    }
+    setVideoUploading(true)
     try {
+      const uploaded = await uploadFile(file, {
+        // 业务类型必须是 `contract`：文件模块的可见性登记表里没有 `contract_document`，
+        // 传后者会被"没登记的类型默认拒绝"直接挡成 403。
+        businessType: 'contract',
+        businessId: detail.id,
+        category: '签署视频',
+      })
+      await addContractMediaLink(detail.id, {
+        title: file.name.replace(/\.[^.]+$/, '').slice(0, 60),
+        url: `/api/v1/files/${uploaded.id}/preview`,
+        note: null,
+      })
+      Toast.success('视频已上传并登记')
+      await refreshDetail()
+    } catch (error) {
+      Toast.error(error instanceof Error ? error.message : '上传失败')
+    } finally {
+      setVideoUploading(false)
+      if (videoInput.current) videoInput.current.value = ''
+    }
+  }
+  /* 打开视频：内部文件地址要带 token —— 浏览器直开的 `<a>`/`window.open` 塞不进
+     Authorization 头，所以 preview/download 这两个接口额外认 `?token=`。 */
+  const openMedia = (url: string) => {
+    let target = url
+    if (url.startsWith('/api/')) {
+      const token = useAuthStore.getState().token ?? ''
+      target = `${url}${url.includes('?') ? '&' : '?'}token=${encodeURIComponent(token)}`
+    }
+    window.open(target, '_blank', 'noopener,noreferrer')
+  }
+
+  const removeMediaLink = async (id: number) => {    try {
       await deleteContractMediaLink(id)
       Toast.success('已删除')
       await refreshDetail()
@@ -1840,14 +1885,37 @@ export default function DocumentsPage() {
               )}
             </div>
             <div>
-              <div style={DETAIL_LABEL}>
+              <div style={{ ...DETAIL_LABEL, display: 'flex', alignItems: 'center', gap: 8 }}>
                 <span className="crm-help-label">
-                  签署视频（文件在 NAS，这里只记链接）
+                  签署视频（可直接上传，也可粘 NAS 链接）
                   <HelpTip
                     forLabel="签署视频"
-                    text="视频太大，不放 CRM 服务器。先传到 NAS，点右键「分享」生成链接，再粘到这里；共享路径（反斜杠开头）浏览器打不开，只能复制到资源管理器里粘。"
+                    text="点「上传视频」直接把文件传进 CRM（单个不超过 500 MB），传完自动登记，点「播放」就能看；也可以在绿联 NAS 里点分享生成链接，粘到下面那行。共享路径（反斜杠开头）浏览器打不开，只能复制到资源管理器里粘。"
                   />
                 </span>
+                {canManage && (
+                  <>
+                    <Button
+                      size="small"
+                      theme="borderless"
+                      style={{ marginLeft: 'auto' }}
+                      loading={videoUploading}
+                      onClick={() => videoInput.current?.click()}
+                    >
+                      上传视频
+                    </Button>
+                    <input
+                      ref={videoInput}
+                      type="file"
+                      accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm"
+                      style={{ display: 'none' }}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0]
+                        if (file) void uploadVideo(file)
+                      }}
+                    />
+                  </>
+                )}
               </div>
               {mediaLinks.length === 0 && (
                 <div style={{ color: 'var(--crm-text-3)', fontSize: 12 }}>还没有登记。</div>
@@ -1870,9 +1938,9 @@ export default function DocumentsPage() {
                     <button
                       type="button"
                       className="crm-text-action"
-                      onClick={() => window.open(row.url, '_blank', 'noopener,noreferrer')}
+                      onClick={() => openMedia(row.url)}
                     >
-                      打开
+                      播放
                     </button>
                   )}
                   {row.note && (

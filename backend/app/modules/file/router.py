@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.audit import write_audit
 from app.core.database import get_db
 from app.core.config import settings
-from app.core.deps import CurrentUser, client_ip, require_permission
+from app.core.deps import CurrentUser, client_ip, require_permission, require_permission_stream
 from app.core.errors import AppError, ErrorCode
 from app.core.response import ok
 from app.modules.file.access import (
@@ -195,7 +195,7 @@ async def get_file(
 @router.get("/files/{file_id}/download")
 async def download_file(
     file_id: int,
-    user: CurrentUser = Depends(require_permission("file:view")),
+    user: CurrentUser = Depends(require_permission_stream("file:view")),
     session: AsyncSession = Depends(get_db),
 ):
     record = await session.get(FileRecord, file_id)
@@ -221,7 +221,7 @@ async def download_file(
 
 
 # 能内联预览的类型。刻意只放"浏览器原生渲染且不容易执行脚本"的。
-PREVIEWABLE_MIME_PREFIXES = ("image/",)
+PREVIEWABLE_MIME_PREFIXES = ("image/", "video/")
 PREVIEWABLE_MIME_EXACT = {
     "application/pdf",
     "text/plain",
@@ -271,6 +271,9 @@ SUFFIX_FALLBACK_TYPES = {
     ".csv": "text/csv",
     ".md": "text/markdown",
     ".log": "text/plain",
+    ".mp4": "video/mp4",
+    ".mov": "video/quicktime",
+    ".webm": "video/webm",
 }
 
 #: 客户端**没给出可用类型**时才有资格走后缀兜底（见下）。
@@ -323,7 +326,7 @@ def is_previewable(record: FileRecord) -> bool:
 @router.get("/files/{file_id}/preview")
 async def preview_file(
     file_id: int,
-    user: CurrentUser = Depends(require_permission("file:view")),
+    user: CurrentUser = Depends(require_permission_stream("file:view")),
     session: AsyncSession = Depends(get_db),
 ):
     """内联预览（PRD §25 的「预览」）。
@@ -365,12 +368,12 @@ async def preview_file(
         # 防嗅探：浏览器不得把内容当成别的类型执行
         "X-Content-Type-Options": "nosniff",
     }
-    if safe_type != "application/pdf":
+    if not safe_type.startswith(("application/pdf", "video/")):
         # 再上一道：把这份内容当成**独立沙箱源**渲染，脚本/表单/同源访问一律禁止。
         # 类型白名单本身已经挡住脚本类内容，这层是防"以后有人往白名单里加类型"。
-        # ⚠️ PDF 不加：真要渲染 PDF 得让浏览器用内置阅读器，套上 sandbox 有把
-        # 现有预览打坏的风险（预览坏了就是功能回归）。PDF 的风险面也小得多 ——
-        # 它既不是可执行内容，类型又由这里写死。
+        # ⚠️ PDF 与视频不加：PDF 要靠浏览器内置阅读器，视频要靠内置播放器，
+        # 套上 `default-src 'none'` 会连播放器自己的资源一起挡掉（预览坏了就是功能回归）。
+        # 两者的风险面也小得多 —— 都不是可执行内容，类型又由这里写死。
         headers["Content-Security-Policy"] = "sandbox; default-src 'none'"
     return FileResponse(
         path,
