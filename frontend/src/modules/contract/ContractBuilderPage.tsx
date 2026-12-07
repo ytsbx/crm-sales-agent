@@ -274,8 +274,18 @@ export default function ContractBuilderPage() {
     try {
       const customerName =
         customersQuery.data?.items.find((row) => row.id === customerId)?.name ?? '客户'
-      await exportContractDocx(body, `${docNo.trim() || '待编号'}-${customerName}.docx`)
-      Toast.success('合同已生成，图片列记得在 Word 里自己贴')
+      const response = await exportContractDocx(
+        body,
+        `${docNo.trim() || '待编号'}-${customerName}.docx`,
+      )
+      // 后端用响应头回报两件事：顺手补了几项客户档案、还有几处红字要人工确认。
+      // 读不到就当 0（老接口没这俩头时页面不该报错）。
+      const backfilled = Number(response?.headers?.['x-backfilled'] ?? 0)
+      const hints = Number(response?.headers?.['x-contract-hints'] ?? 0)
+      const notices = ['合同已生成']
+      if (backfilled > 0) notices.push(`顺手把 ${backfilled} 项开票信息补进客户档案（只补空）`)
+      if (hints > 0) notices.push(`还有 ${hints} 处红字要在 Word 里确认`)
+      Toast.success(notices.join('，'))
       draftsQuery.refetch()
       exportsQuery.refetch()
     } catch (error) {

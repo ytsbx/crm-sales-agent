@@ -981,6 +981,7 @@ async def export_contract_docx(
             if draft is not None and draft.deleted_at is None:
                 draft.last_exported_at = datetime.now(UTC)
                 draft.updated_at = datetime.now(UTC)
+        backfilled = await _backfill_customer_invoice(session, payload, user.id)
         await session.commit()
     except BaseException:
         # 没能提交的这份文件不能留在盘上变成孤儿；但**先查库再删**——
@@ -996,8 +997,70 @@ async def export_contract_docx(
             "Content-Disposition": f"attachment; filename*=UTF-8''{_quote(filename)}",
             # 提示前端：还有几处红字要在 Word 里人工确认（不阻断导出）。
             "X-Contract-Hints": str(hints),
+            # 这次顺手补进客户档案几项开票信息（0 = 档案本来就齐，或本次没填）
+            "X-Backfilled": str(len(backfilled)),
         },
     )
+
+
+#: 合同上的客户开票信息 → 客户档案字段。
+#: 只放**有对应字段**的两项：客户表没有「法定代表人」列（法定代表人是合同上的
+#: 签约主体信息，不等于联系人），硬塞进 phone/remark 会把档案搞脏。
+CUSTOMER_INVOICE_FIELDS = (
+    ("tax_no", "甲方信用代码"),
+    ("address", "甲方联系地址"),
+)
+
+
+async def _backfill_customer_invoice(session, payload, user_id: int) -> dict[str, str]:
+    """把这次合同上填的客户开票信息补进客户档案，**只补空、不覆盖**。
+
+    用户 2026-12-07 口径："只补空，不覆盖"。
+
+    为什么用条件 UPDATE 而不是"读出来判断再赋值"：
+    两个业务员同时给同一客户出合同时，读改写会让后写的那份盖掉前一份；
+    把"字段为空"写进 WHERE，就由数据库保证只有第一个落地的生效，
+    第二个的 rowcount 是 0，什么都不改。
+
+    为什么只在导出时回写、存草稿时不写：
+    草稿是"填到一半"的东西，业务员可能填错又改；只有导出这一步代表
+    "这份开票信息要拿去对外用了"，这时候落进档案才可信。
+    """
+    from sqlalchemy import or_, update
+
+    from app.core.audit import write_audit
+    from app.modules.customer.model import Customer
+
+    filled: dict[str, str] = {}
+    for column, key in CUSTOMER_INVOICE_FIELDS:
+        value = (payload.fields.get(key) or "").strip()
+        if not value:
+            continue
+        target = getattr(Customer, column)
+        result = await session.execute(
+            update(Customer)
+            .where(
+                Customer.id == payload.customer_id,
+                or_(target.is_(None), target == ""),
+            )
+            .values({column: value})
+        )
+        if result.rowcount:
+            filled[column] = value
+
+    if filled:
+        await write_audit(
+            session,
+            operator_id=user_id,
+            action="update",
+            business_type="customer",
+            business_id=payload.customer_id,
+            after={
+                "reason": "合同导出时补齐客户开票信息（只补空，不覆盖已有值）",
+                "fields": filled,
+            },
+        )
+    return filled
 
 
 async def _discard_uncommitted_export(session: AsyncSession, object_key: str) -> None:

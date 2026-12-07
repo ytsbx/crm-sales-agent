@@ -262,7 +262,9 @@ export const api = {
   },
   /**
    * 用 POST 传筛选条件下载文件（导出接口把条件放 body 里）。
-   * 触发浏览器下载，不返回内容 —— 与 download 的交付方式一致。
+   * 触发浏览器下载，**返回响应头**：导出接口会用 X-Contract-Hints /
+   * X-Backfilled 这类头带"还有几处红字""顺手补了几项档案"，
+   * 前端要读它给提示。返回值以前是 void，加返回值不影响老调用方。
    */
   downloadPost: async (url: string, body: unknown, filename: string) => {
     const response = await http.post(url, body, { responseType: 'blob' })
@@ -274,6 +276,7 @@ export const api = {
     link.click()
     link.remove()
     window.URL.revokeObjectURL(blobUrl)
+    return response
   },
   /** 上传 multipart 表单。 */
   upload: <T>(url: string, form: FormData) =>
