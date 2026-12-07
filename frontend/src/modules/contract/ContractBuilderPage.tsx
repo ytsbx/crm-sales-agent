@@ -769,14 +769,21 @@ export default function ContractBuilderPage() {
               disabled={!customerId}
               style={{ width: 260 }}
               loading={quotesQuery.isLoading}
-              // 2026-12-07：主人看到「暂无数据」以为客户没有报价，其实请求还在路上。
-              // 把「正在取」和「确实没有」分开写，省得下次又去查库。
+              // 2026-12-07：空态要分清「真没有」和「有但你看不到」。
+              // 草稿报价是私密的（只有创建人可见），一律说「没有报价单」会把人带偏——
+              // 主人就是拿着刘涛账号找张海涛的草稿，以为数据丢了。
               emptyContent={
-                quotesQuery.isError
-                  ? '报价没取到，刷新一下再试'
-                  : quotesQuery.isLoading
-                    ? '正在取这家的报价…'
-                    : '这家公司名下没有报价单'
+                quotesQuery.isError ? (
+                  '报价没取到，刷新一下再试'
+                ) : quotesQuery.isLoading ? (
+                  '正在取这家的报价…'
+                ) : (
+                  <div style={{ padding: '4px 2px', fontSize: 12, lineHeight: 1.7 }}>
+                    这家公司名下没有你能查看的报价单
+                    <br />
+                    （草稿状态的报价，只有创建人自己看得到）
+                  </div>
+                )
               }
               value={quoteId ?? undefined}
               optionList={(quotesQuery.data?.items ?? []).map((row) => ({
