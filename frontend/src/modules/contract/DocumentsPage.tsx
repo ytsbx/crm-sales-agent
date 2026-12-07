@@ -850,7 +850,8 @@ export default function DocumentsPage() {
               {
                 title: '合同编号',
                 dataIndex: 'doc_no',
-                /* 148 刚够 14 位的 CT202611180001（13px 约 133），原来 156 多给了 8px。 */
+                /* 14 位单号（CT202611220007）实测 133；134 时末位被吞成
+                   CT20261122000，148 才是下限。宽度改从标题那里省。 */
                 width: compact ? 128 : 148,
                 render: (v: string, record: ContractDocument) => (
                   <div>
@@ -902,7 +903,7 @@ export default function DocumentsPage() {
                 /* 190 时「销售合同（化妆品外箱+内衬）」这种还是被截（2026-11-20 实拍），
                    而右边其实还剩七十来像素 —— 九列合计 1057 撑不满 1130。
                    把余量给标题：hasExpiry 档 190→240（无到期日档本来就 288）。 */
-                width: compact ? 160 : hasExpiry ? 220 : 288,
+                width: compact ? 160 : hasExpiry ? 188 : 288,
                 // 标题超过列宽会被省略成「【全场景演示】销售…」，悬停要看得到全文
                 // （2026-11-17 视觉审视 V-03）。同时给 title 属性，键盘/读屏也能读到。
                 render: (v: string, record: ContractDocument) => (
@@ -945,7 +946,7 @@ export default function DocumentsPage() {
                 {
                   title: '客户',
                   dataIndex: 'customer_name',
-                  width: 116,
+                  width: 98,
                   // 140px 只放得下七八个字，「【全场景演示】华东复购采购客户」这
                   // 类名字照样截。改成最多两行：一行装不下的往下走，行的总高
                   // 只多一行，比整列显示成「【全场景演示】…」有用得多。
@@ -1053,20 +1054,26 @@ export default function DocumentsPage() {
               // 到期日 / 签署时间是两个**经常为空**的列（草稿合同一律是横杠），
               // 却排在首屏位置上，把真正有内容的「依据」挤到了滚动区。
               // 有值的往前、空着的往后 —— 用户不用横滑就能看见这段合同照哪版报价签的。
-              /* 整列都是 "-" 的列不上（见上面 hasExpiry）：一排横杠不是信息，
-                 还占着首屏最值钱的一段宽度。有一条带到期日就正常显示。 */
-              ...(compact || !hasExpiry
-                ? []
-                /* 92 时实测被压成「2027-0…」；和签署时间同一个日期格式，
-                   108 才是"不省略"的线。 */
-                : [{ title: '到期日', dataIndex: 'expiry_date', width: 108, onCell: () => ({ style: { paddingLeft: 8, paddingRight: 8 } }), render: (v: string | null) => v ?? '-' }]),
-              // ⚠️ 原来是 `.slice(0, 10)`（UTC 取日）；签署时间是 UTC 瞬时，
-              // 北京时间凌晨签的会显示成前一天。
+              // 到期日、签署时间原来各占一列（108+108），加上其余六列整表 1118px，
+              // 而 1280 屏的内容区只有 ~990px —— 右边这两列直接被推到屏幕外，
+              // 必须横滑才看得见，可它们恰恰是"签没签、什么时候到期"的答案。
+              // 合成一列两行：省下 98px，一屏装得下整张表，信息一条不少。
               ...(compact
                 ? []
-                /* 100 时实测被 Semi 压成「2026-11…」：2026-11-18 是 10 个字符 ≈ 96px，
-                   108 才是"不省略"的线。 */
-                : [{ title: '签署时间', dataIndex: 'signed_at', width: 108, onCell: () => ({ style: { paddingLeft: 8, paddingRight: 8 } }), render: (v: string | null) => (v ? formatBeijingDate(v) : '-') }]),
+                : [{
+                    title: '签署 / 到期',
+                    dataIndex: 'signed_at',
+                    width: 118,
+                    onCell: () => ({ style: { paddingLeft: 8, paddingRight: 8 } }),
+                    render: (_v: string | null, record: ContractDocument) => (
+                      <div style={{ fontSize: 12, lineHeight: 1.55, fontVariantNumeric: 'tabular-nums' }}>
+                        <div>{record.signed_at ? formatBeijingDate(record.signed_at) : <span style={{ color: 'var(--crm-text-3)' }}>未签</span>}</div>
+                        <div style={{ color: 'var(--crm-text-3)' }}>
+                          {record.expiry_date ? `至 ${record.expiry_date}` : '无到期日'}
+                        </div>
+                      </div>
+                    ),
+                  }]),
               {
                 // 「下载」不跟管理操作挤在一起：下载接口要的是 order:view，
                 // 原来整列挂在 canManage 下，只读用户连下载入口都看不见。
