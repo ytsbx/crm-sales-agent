@@ -43,6 +43,8 @@ import {
   listContractTemplates,
   createContractTemplate,
   deleteContractTemplate,
+  addContractMediaLink,
+  deleteContractMediaLink,
   signContractDocument,
   startContractOaApproval,
   withdrawContractOaApproval,
@@ -50,6 +52,7 @@ import {
   deleteContractDocument,
   type ContractDocument,
   type ContractAmendment,
+  type ContractMediaLink,
   type ContractSignedFile,
   type ContractTemplate,
 } from '../../shared/api/contract'
@@ -590,6 +593,56 @@ export default function DocumentsPage() {
     : []
   const oaLabel = approvalProvider === 'self_oa' ? '天初 OA' : '历史'
   const signedFiles: ContractSignedFile[] = detail?.signed_files ?? []
+  const mediaLinks: ContractMediaLink[] = detail?.media_links ?? []
+
+  // 签署视频：文件在 NAS，CRM 只存「哪个文件、在哪」，所以这里没有上传，
+  // 只有一行一个的链接。共享路径浏览器打不开，给的是「复制路径」。
+  const [mediaTitle, setMediaTitle] = useState('')
+  const [mediaUrl, setMediaUrl] = useState('')
+  const [mediaNote, setMediaNote] = useState('')
+  const [mediaSaving, setMediaSaving] = useState(false)
+  const refreshDetail = () => queryClient.invalidateQueries({ queryKey: ['contract-detail', detail?.id] })
+  const addMediaLink = async () => {
+    if (!detail) return
+    if (!mediaTitle.trim() || !mediaUrl.trim()) {
+      Toast.warning('标题和链接都要填')
+      return
+    }
+    setMediaSaving(true)
+    try {
+      await addContractMediaLink(detail.id, {
+        title: mediaTitle.trim(),
+        url: mediaUrl.trim(),
+        note: mediaNote.trim() || null,
+      })
+      setMediaTitle('')
+      setMediaUrl('')
+      setMediaNote('')
+      Toast.success('已登记')
+      await refreshDetail()
+    } catch (error) {
+      Toast.error(error instanceof Error ? error.message : '登记失败')
+    } finally {
+      setMediaSaving(false)
+    }
+  }
+  const removeMediaLink = async (id: number) => {
+    try {
+      await deleteContractMediaLink(id)
+      Toast.success('已删除')
+      await refreshDetail()
+    } catch (error) {
+      Toast.error(error instanceof Error ? error.message : '删除失败')
+    }
+  }
+  const copyMediaPath = async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url)
+      Toast.success('路径已复制，去资源管理器地址栏粘贴')
+    } catch {
+      Toast.error('复制失败，请手动选中复制')
+    }
+  }
   const amendments: ContractAmendment[] = detail?.amendments ?? []
 
   // 作废要填真实原因：原来前端写死"页面作废"，台账和审计里全是这四个字，等于没写
@@ -1739,6 +1792,91 @@ export default function DocumentsPage() {
                     </span>
                   </div>
                 ))
+              )}
+            </div>
+            <div>
+              <div style={DETAIL_LABEL}>
+                <span className="crm-help-label">
+                  签署视频（文件在 NAS，这里只记链接）
+                  <HelpTip
+                    forLabel="签署视频"
+                    text="视频太大，不放 CRM 服务器。先传到 NAS，点右键「分享」生成链接，再粘到这里；共享路径（反斜杠开头）浏览器打不开，只能复制到资源管理器里粘。"
+                  />
+                </span>
+              </div>
+              {mediaLinks.length === 0 && (
+                <div style={{ color: 'var(--crm-text-3)', fontSize: 12 }}>还没有登记。</div>
+              )}
+              {mediaLinks.map((row) => (
+                <div
+                  key={row.id}
+                  style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}
+                >
+                  <span style={{ fontSize: 13 }}>{row.title}</span>
+                  {row.is_share_path ? (
+                    <button
+                      type="button"
+                      className="crm-text-action"
+                      onClick={() => void copyMediaPath(row.url)}
+                    >
+                      复制路径
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="crm-text-action"
+                      onClick={() => window.open(row.url, '_blank', 'noopener,noreferrer')}
+                    >
+                      打开
+                    </button>
+                  )}
+                  {row.note && (
+                    <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>{row.note}</span>
+                  )}
+                  {canManage && (
+                    <button
+                      type="button"
+                      className="crm-text-action"
+                      style={{ color: 'var(--crm-danger, #d4380d)' }}
+                      onClick={() => void removeMediaLink(row.id)}
+                    >
+                      删除
+                    </button>
+                  )}
+                </div>
+              ))}
+              {canManage && (
+                <div style={{ display: 'flex', gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
+                  <Input
+                    size="small"
+                    style={{ width: 130 }}
+                    placeholder="标题，如 签约现场"
+                    value={mediaTitle}
+                    onChange={setMediaTitle}
+                  />
+                  <Input
+                    size="small"
+                    style={{ width: 330 }}
+                    placeholder="NAS 分享链接，或共享路径（双反斜杠开头）"
+                    value={mediaUrl}
+                    onChange={setMediaUrl}
+                  />
+                  <Input
+                    size="small"
+                    style={{ width: 130 }}
+                    placeholder="说明（可选）"
+                    value={mediaNote}
+                    onChange={setMediaNote}
+                  />
+                  <Button
+                    size="small"
+                    theme="solid"
+                    loading={mediaSaving}
+                    onClick={() => void addMediaLink()}
+                  >
+                    添加
+                  </Button>
+                </div>
               )}
             </div>
             {canManage && detail.status === 'draft' && detail.original_file_id && detail.doc_type !== 'monthly'

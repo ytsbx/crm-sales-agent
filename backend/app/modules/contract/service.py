@@ -18,6 +18,7 @@ from app.modules.contract.model import (
     DOC_STATUS_LABEL,
     DOC_TYPE_LABEL,
     ContractDocument,
+    ContractMediaLink,
     ContractTemplate,
 )
 from app.modules.customer.model import Customer
@@ -1517,3 +1518,85 @@ async def notify_expiring_monthly(session: AsyncSession, *, owner_id: int | None
         created += 1
     await session.flush()
     return created
+
+
+#: 一份合同最多登记几个外部链接。签一次约现场视频通常 2–3 个，
+#: 留到 5 是给"现场 + 盖章特写 + 交付验收"这种多段留证的余地，不是无限仓库。
+MAX_MEDIA_LINKS = 5
+
+
+def serialize_media_link(row: ContractMediaLink) -> dict:
+    """外部链接的统一出参。
+
+    `is_share_path` 是给前端用的：共享路径（\\\\server\\share）浏览器打不开，
+    只能复制到资源管理器里粘，前端据此把「打开」换成「复制路径」。
+    """
+    return {
+        "id": row.id,
+        "document_id": row.document_id,
+        "title": row.title,
+        "url": row.url,
+        "note": row.note,
+        "is_share_path": row.url.startswith("\\\\"),
+        "created_by": row.created_by,
+        "created_at": row.created_at,
+    }
+
+
+async def list_media_links(session: AsyncSession, doc_id: int) -> list[dict]:
+    rows = (
+        await session.execute(
+            select(ContractMediaLink)
+            .where(
+                ContractMediaLink.document_id == doc_id,
+                ContractMediaLink.deleted_at.is_(None),
+            )
+            .order_by(ContractMediaLink.id.asc())
+        )
+    ).scalars().all()
+    return [serialize_media_link(row) for row in rows]
+
+
+async def add_media_link(
+    session: AsyncSession, doc_id: int, payload, user_id: int | None
+) -> dict:
+    """登记一条外部链接（视频在 NAS 上，这里只存位置）。"""
+    existing = (
+        await session.execute(
+            select(ContractMediaLink).where(
+                ContractMediaLink.document_id == doc_id,
+                ContractMediaLink.deleted_at.is_(None),
+            )
+        )
+    ).scalars().all()
+    if len(existing) >= MAX_MEDIA_LINKS:
+        raise AppError(
+            ErrorCode.PARAM_ERROR,
+            f"一份合同最多登记 {MAX_MEDIA_LINKS} 个链接，多的请合并或删掉旧的",
+            422,
+        )
+    # 同一个链接重复提交（连点两下、刷新重试）不该在台账上多出一条，
+    # 视频链接是给人看的清单，出现两条一模一样的只会让人怀疑哪条才是真的。
+    for row in existing:
+        if row.url == payload.url:
+            raise AppError(ErrorCode.PARAM_ERROR, "这个链接已经登记过了", 422)
+
+    row = ContractMediaLink(
+        document_id=doc_id,
+        title=payload.title,
+        url=payload.url,
+        note=payload.note,
+        created_by=user_id,
+        created_at=datetime.now(UTC),
+    )
+    session.add(row)
+    await session.flush()
+    return serialize_media_link(row)
+
+
+async def delete_media_link(session: AsyncSession, link_id: int) -> None:
+    """软删：链接从清单里消失，审计与历史仍能查到当时登记过什么。"""
+    row = await session.get(ContractMediaLink, link_id)
+    if row is None or row.deleted_at is not None:
+        raise AppError(ErrorCode.NOT_FOUND, "这条链接不存在", 404)
+    row.deleted_at = datetime.now(UTC)

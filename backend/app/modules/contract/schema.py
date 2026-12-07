@@ -90,6 +90,33 @@ class DocumentSign(BaseModel):
     reuse_reason: str | None = Field(default=None, max_length=255)
 
 
+class MediaLinkCreate(BaseModel):
+    r"""签署回传的外部文件链接：视频放 NAS，CRM 只记位置（2026-12-07 主人定）。
+
+    url 收两种：http(s) 分享链接能直接在浏览器打开；`\\server\share` 这种
+    共享路径只能复制到资源管理器里打开，前端会标注提示。
+    """
+
+    title: str = Field(min_length=1, max_length=64)
+    url: str = Field(min_length=1, max_length=2000)
+    note: str | None = Field(default=None, max_length=255)
+
+    @field_validator("title", "url")
+    @classmethod
+    def _strip(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("不能为空")
+        return value
+
+    @field_validator("url")
+    @classmethod
+    def _check_scheme(cls, value: str) -> str:
+        if value.startswith(("http://", "https://", "\\\\")):
+            return value
+        raise ValueError("填 http(s) 分享链接，或 \\\\服务器\\目录 这样的共享路径")
+
+
 class DocumentVoid(BaseModel):
     reason: str = Field(min_length=1, max_length=255)
 

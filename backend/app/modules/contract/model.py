@@ -210,3 +210,34 @@ class ContractExport(Base, IdMixin):
     pending_red_hints: Mapped[int] = mapped_column(BigInteger, default=0)
     created_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class ContractMediaLink(Base, IdMixin):
+    r"""签署回传的外部文件链接（视频为主）。
+
+    为什么不在库里存视频本体（2026-12-07 主人定：上传 NAS，服务器只留链接）：
+    一份合同的签约视频 2–3 个、十来分钟，按 1080p 算一单就是 1–3 GB，
+    塞进应用服务器迟早把盘撑满，备份也跟着变形。视频留在 NAS，这里只记
+    "哪个文件、在哪"，点开就能看，CRM 不承担存储和带宽。
+
+    url 两种形态都收：http(s) 分享链接（浏览器能直接打开），或 \\server\share
+    这种共享路径（只能复制到资源管理器里打开，前端会提示）。
+    """
+
+    __tablename__ = "contract_media_links"
+    __table_args__ = (
+        Index("ix_contract_media_links_doc", "document_id"),
+    )
+
+    document_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("contract_documents.id"), nullable=False
+    )
+    #: 给业务员看的名字，如「签约现场」「客户盖章特写」
+    title: Mapped[str] = mapped_column(String(64))
+    #: 链接或共享路径，原样存
+    url: Mapped[str] = mapped_column(Text)
+    #: 可选说明：多大、多长、谁拍的
+    note: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

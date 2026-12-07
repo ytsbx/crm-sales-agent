@@ -22,6 +22,7 @@ from app.modules.contract.schema import (
     DocumentCreate,
     DocumentSign,
     DocumentVoid,
+    MediaLinkCreate,
     TemplateFileCreate,
 )
 from app.modules.dingtalk import service as dingtalk_service
@@ -424,6 +425,8 @@ async def get_document(
     # 签署原件清单：已签状态下前端要有"看签回来的那一份"的入口。
     # 不给的话，用户点「下载」拿到的是生成稿，却以为拿的是签署件。
     result["signed_files"] = await svc.list_signed_files(session, doc.id)
+    # 签署回传的外部文件（视频在 NAS，CRM 只存链接）：详情页要能直接列出并打开。
+    result["media_links"] = await svc.list_media_links(session, doc.id)
     # **OA 行的活数据**（2026-10-16 加）：`filled_data._dingtalk_oa` 只是快照，
     # 里面没有行 id、也没有 `allowed_actions` —— 而"结果待人工核对"时的
     # 认领/重发/作废三个按钮**必须**按服务端给的动作清单渲染（前端自己判状态
@@ -498,6 +501,62 @@ async def sign_document(
     )
     await session.commit()
     return ok(svc.serialize_document(doc), "已登记签署")
+
+
+@router.get("/contract-documents/{doc_id}/media-links")
+async def list_media_links(
+    doc_id: int,
+    user: CurrentUser = Depends(require_permission("order:view")),
+    session: AsyncSession = Depends(get_db),
+):
+    doc = await svc.get_doc_or_404(session, doc_id)
+    await _ensure_doc_in_scope(session, user, doc)
+    return ok(await svc.list_media_links(session, doc.id))
+
+
+@router.post("/contract-documents/{doc_id}/media-links")
+async def add_media_link(
+    doc_id: int,
+    payload: MediaLinkCreate,
+    request: Request,
+    user: CurrentUser = Depends(require_permission("order:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    """登记签署回传的视频链接（文件在 NAS/网盘，CRM 只存位置）。"""
+    doc = await svc.get_doc_or_404(session, doc_id)
+    await _ensure_doc_in_scope(session, user, doc)
+    row = await svc.add_media_link(session, doc.id, payload, user.id)
+    await write_audit(
+        session, operator_id=user.id, action="add_media_link", business_type="contract",
+        business_id=doc.id, after={"title": payload.title, "url": payload.url},
+        ip=client_ip(request),
+    )
+    await session.commit()
+    return ok(row)
+
+
+@router.delete("/contract-media-links/{link_id}")
+async def delete_media_link(
+    link_id: int,
+    request: Request,
+    user: CurrentUser = Depends(require_permission("order:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    from app.modules.contract.model import ContractMediaLink
+
+    row = await session.get(ContractMediaLink, link_id)
+    if row is None or row.deleted_at is not None:
+        raise AppError(ErrorCode.NOT_FOUND, "这条链接不存在", 404)
+    doc = await svc.get_doc_or_404(session, row.document_id)
+    await _ensure_doc_in_scope(session, user, doc)
+    await svc.delete_media_link(session, link_id)
+    await write_audit(
+        session, operator_id=user.id, action="delete_media_link", business_type="contract",
+        business_id=doc.id, before={"title": row.title, "url": row.url},
+        ip=client_ip(request),
+    )
+    await session.commit()
+    return ok({"id": link_id})
 
 
 @router.get("/contract-documents/{doc_id}/download")

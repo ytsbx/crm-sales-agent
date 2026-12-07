@@ -56,6 +56,21 @@ export interface ContractAmendment {
   created_at: string
 }
 
+/** 签署回传的外链：视频放 NAS，CRM 只存「哪个文件、在哪」。 */
+export interface ContractMediaLink {
+  id: number
+  document_id: number
+  /** 给业务员看的名字，如「签约现场」 */
+  title: string
+  /** http(s) 分享链接，或 \\server\share 共享路径 */
+  url: string
+  note: string | null
+  /** 共享路径浏览器打不开，前端据此把「打开」换成「复制路径」 */
+  is_share_path: boolean
+  created_by: number | null
+  created_at: string | null
+}
+
 export interface ContractDocument {
   id: number
   doc_no: string
@@ -81,6 +96,8 @@ export interface ContractDocument {
   header_snapshot: ContractHeaderSnapshot | null
   /** 签署原件清单，只有详情接口返回 */
   signed_files?: ContractSignedFile[]
+  /** 签署回传的外部文件（视频在 NAS/网盘，CRM 只存链接），只有详情接口返回 */
+  media_links?: ContractMediaLink[]
   status: string
   status_label: string
   expiry_date: string | null
@@ -205,6 +222,19 @@ export function startContractOaApproval(
 
 export function withdrawContractOaApproval(docId: number) {
   return api.post<Record<string, unknown>>(`/contract-documents/${docId}/oa-withdraw`, {})
+}
+
+/** 登记一条签署回传链接（视频在 NAS，CRM 只存位置）。 */
+export function addContractMediaLink(
+  docId: number,
+  payload: { title: string; url: string; note?: string | null },
+) {
+  return api.post<ContractMediaLink>(`/contract-documents/${docId}/media-links`, payload)
+}
+
+/** 把一条链接从清单里去掉（软删，审计留痕）。 */
+export function deleteContractMediaLink(linkId: number) {
+  return api.delete<{ id: number }>(`/contract-media-links/${linkId}`)
 }
 
 export function getContractDocument(docId: number) {
