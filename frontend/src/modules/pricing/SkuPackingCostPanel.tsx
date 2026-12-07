@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, Input, Modal, Toast } from '@douyinfe/semi-ui'
+import { Button, Input, Modal, Tag, Toast } from '@douyinfe/semi-ui'
 import { getSkuPackingCost, updateSkuPackingCost } from '../../shared/api/pricing'
 
 export default function SkuPackingCostPanel({ skuId }: { skuId: number }) {
@@ -39,23 +39,32 @@ export default function SkuPackingCostPanel({ skuId }: { skuId: number }) {
         borderBottom: '1px solid var(--crm-border)',
       }}
     >
-      <span style={{ color: 'var(--crm-text-2)' }}>装箱额外人工成本</span>
+      <span
+        aria-hidden
+        style={{ width: 3, height: 16, borderRadius: 2, background: 'var(--crm-primary)', flex: 'none' }}
+      />
+      <span style={{ color: 'var(--crm-text-1)', fontWeight: 600 }}>装箱额外人工成本</span>
       {query.isError ? (
         <Button theme="borderless" onClick={() => void query.refetch()}>
           读取失败，点击重试
         </Button>
       ) : (
-        <span style={{ fontSize: 15, fontWeight: 600 }}>
+        <Tag
+          type="light"
+          size="small"
+          color={query.isLoading ? 'grey' : query.data?.carton_extra_labor_cost == null ? 'orange' : 'green'}
+        >
           {query.isLoading ? '读取中…' : query.data?.carton_extra_labor_cost == null
             ? '未维护' : `${query.data.carton_extra_labor_cost} 元/箱`}
-        </span>
+        </Tag>
       )}
       <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
         单独记录，不计入核价或报价成本
       </span>
       <Button
+        type="primary"
+        theme="outline"
         size="small"
-        theme="borderless"
         style={{ marginLeft: 'auto' }}
         disabled={!query.data || query.isFetching}
         onClick={() => {
