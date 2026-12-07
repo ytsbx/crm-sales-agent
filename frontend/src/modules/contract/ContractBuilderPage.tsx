@@ -1243,7 +1243,7 @@ function Field({
       </span>
       {children}
       {hint && (
-        <span style={{ display: 'block', fontSize: 11, color: 'var(--crm-text-3)', marginTop: 3 }}>
+        <span style={{ display: 'block', fontSize: 12, color: 'var(--crm-text-3)', marginTop: 3 }}>
           {hint}
         </span>
       )}

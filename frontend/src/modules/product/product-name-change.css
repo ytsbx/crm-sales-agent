@@ -66,7 +66,7 @@
 .name-change-time {
   flex: none;
   color: var(--crm-text-3);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .name-change-diff {
@@ -93,7 +93,7 @@
 
 .name-change-side span {
   color: var(--crm-text-3);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .name-change-side strong {
