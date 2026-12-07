@@ -28,7 +28,7 @@ for (const [file, mutation, action] of [
   ['settings/SettingsPage.tsx', 'userStatusMutation'],
   ['settings/NotificationSettingsPanel.tsx', 'retryDelivery'],
   ['common/NotificationBell.tsx', 'redispatchMutation'],
-  ['wecom/WeComPage.tsx', 'bindMutation'],
+  // 企微 2026-12-05 起统一先生成线索，不再有直接绑定客户的 bindMutation。
   ['cases/CasesPage.tsx', 'submitMutation'],
   ['cases/CasesPage.tsx', 'reviseMutation'],
   ['product/ProductInsightsPage.tsx', 'submitMutation'],
@@ -67,6 +67,13 @@ for (const [file, mutation, action] of [
           // 选好对象，再点 footer 的确认按钮；不是首击即发。允许这种确认方式，
           // 但仍然要求按钮是 GuardedButton 且位于 Modal 内。
           const tagName = attribute?.parent?.parent?.tagName?.getText(source)
+          // 产品详情的套装启停把 mutate 作为 onToggle 传给子组件；子组件内部用
+          // Popconfirm 的 onConfirm 包住，真正的首击入口不在父组件。这里交给
+          // 下面的 ProductBundlesPanel 专项断言守住。
+          if (attribute?.name.getText(source) === 'onToggle' && tagName === 'ProductBundlesPanel') {
+            ts.forEachChild(node, visit)
+            return
+          }
           const guardedInModal = tagName === 'GuardedButton' && Boolean(
             findAncestor(attribute, (n) =>
               ts.isJsxElement(n) && n.openingElement.tagName.getText(source) === 'Modal'),
@@ -83,6 +90,29 @@ for (const [file, mutation, action] of [
     assert.ok(sites > 0, 'request site must exist; update this regression if the workflow moves')
   })
 }
+
+// 产品详情把套装启停的 mutate 作为 onToggle 传给子组件；真正按钮在子组件里，
+// 必须由 Popconfirm 的 onConfirm 包住，不能挂在按钮 onClick 上首击即发。
+test('product/ProductBundlesPanel.tsx: onToggle runs only after confirmation', () => {
+  const file = 'product/ProductBundlesPanel.tsx'
+  const source = ts.createSourceFile(file, readFileSync(new URL(`../frontend/src/modules/${file}`, import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+  let confirmed = false
+  let firstClick = false
+  function visit(node) {
+    if (ts.isJsxAttribute(node)) {
+      const name = node.name.getText(source)
+      const text = node.getText(source)
+      if (name === 'onConfirm' && text.includes('onToggle')) {
+        if (node.parent.parent.tagName?.getText(source) === 'Popconfirm') confirmed = true
+      }
+      if (name === 'onClick' && text.includes('onToggle')) firstClick = true
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(source)
+  assert.ok(confirmed, 'onToggle must be bound to Popconfirm onConfirm')
+  assert.equal(firstClick, false, 'onToggle must not run on the initial click')
+})
 
 // 自动待办扫描的确认按钮搬到了子组件：SettingsPage 只把 `onScan` 回调传下去，
 // 真正的点击入口在 AutoTaskRulesPanel。这里守住子组件：onScan 只能挂在

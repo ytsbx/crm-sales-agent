@@ -11,8 +11,8 @@ from app.core.deps import CurrentUser, client_ip, require_permission
 from app.core.errors import AppError, ErrorCode
 from app.modules.customer import io as io_util
 from app.modules.customer import service as svc
-from app.modules.customer.model import Customer
 from app.modules.customer.schema import CustomerExportFilter, CustomerExportPurpose
+from app.modules.settings import service as settings_service
 
 router = APIRouter(tags=["Customer"])
 
@@ -94,7 +94,6 @@ async def _alert_if_abnormal(session: AsyncSession, *, user, ip: str | None) -> 
     """
     from datetime import UTC, datetime, timedelta
 
-    from app.core.audit import AuditLog
     from app.modules.notification import service as notification_service
 
     alert_rows = int(await settings_service.get_number(session, "export", "alert_rows", 20000))
