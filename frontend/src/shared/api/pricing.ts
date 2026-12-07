@@ -19,6 +19,20 @@ export interface CostRecord {
   remark?: string | null
 }
 
+/** 业务端价格视图：只有出厂价和建议零售价，不带四项成本明细。 */
+export interface BusinessPrice {
+  sku_id: number
+  sku_code?: string | null
+  factory_price?: number | null
+  factory_price_complete: boolean
+  factory_price_effective_from?: string | null
+  factory_price_currency?: string | null
+  suggested_retail_price?: number | null
+  price_rule_id?: number | null
+  price_rule_effective_from?: string | null
+  suggested_retail_price_currency?: string | null
+}
+
 export interface PriceRuleRow {
   id: number
   sku_id: number
@@ -255,6 +269,16 @@ export interface PricingResult {
 
 export function listCosts(skuId: number) {
   return api.get<CostRecord[]>(`/skus/${skuId}/costs`)
+}
+
+/**
+ * 业务端两个价格：出厂价（成本合计）+ 建议零售价（指导价）。
+ *
+ * 只要求 `product:view`，不要求 `price:manage`；后端只回这两个数，
+ * 四项采购/生产/包装/加工明细、标准价、最低保护价都不在这条接口里。
+ */
+export function getBusinessPrices(skuId: number) {
+  return api.get<BusinessPrice>(`/skus/${skuId}/business-prices`)
 }
 
 export function createCost(skuId: number, payload: Record<string, unknown>) {

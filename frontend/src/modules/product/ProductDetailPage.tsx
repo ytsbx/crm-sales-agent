@@ -1019,7 +1019,9 @@ export default function ProductDetailPage() {
           )
         }
       >
-        {can('price:manage') && <Link to={`/prices?tab=costs`}>前往价格中心维护成本与售价</Link>}
+        <Link to={`/prices?tab=${can('price:manage') ? 'costs' : 'business-prices'}`}>
+          {can('price:manage') ? '前往价格中心维护成本与售价' : '前往价格中心查看出厂价与建议零售价'}
+        </Link>
         {product.description && (
           <div style={{ color: 'var(--crm-text-2)', fontSize: 13 }}>{product.description}</div>
         )}

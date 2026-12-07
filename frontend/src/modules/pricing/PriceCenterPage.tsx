@@ -39,6 +39,7 @@ import { createItem, createOpportunity, listOpportunities } from '../../shared/a
 import {
   createCost,
   expireCost,
+  getBusinessPrices,
   createCustomerPriceRule,
   createLogisticsRate,
   createPriceRule,
@@ -78,7 +79,8 @@ import { listDictionaries } from '../../shared/api/settings'
 
 const TABS = [
   { tab: '客户查价', itemKey: 'lookup' },
-  { tab: '成本', itemKey: 'costs' },
+  // 业务端只看出厂价 + 建议零售价；管理员看到的是改名后的「成本」页签。
+  { tab: '业务价格', itemKey: 'business-prices' },
   { tab: '价格规则', itemKey: 'rules' },
   { tab: '客户特殊价', itemKey: 'customer-prices' },
   { tab: '价格权限', itemKey: 'permissions' },
@@ -564,11 +566,21 @@ export default function PriceCenterPage() {
     queryFn: () => listDictionaries('customer_level'),
   })
   const canManage = can('price:manage')
+  // 管理员看「成本」明细；业务员看「业务价格」两个数。其余页签一致。
+  const tabs = canManage
+    ? TABS.map((item) => item.itemKey === 'business-prices' ? { tab: '成本', itemKey: 'costs' } : item)
+    : TABS.filter((item) => item.itemKey !== 'permissions')
+  const priceTabKey = canManage ? 'costs' : 'business-prices'
 
   // 默认落在「客户查价」：这是价格中心最高频的入口，
   // 之前默认停在「成本」，用户进来得先自己找页签。
   const initialTab = searchParams.get('tab')
-  const [activeKey, setActiveKey] = useState(initialTab === 'costs' || initialTab === 'logistics' ? initialTab : 'lookup')
+  const initialKey = initialTab === 'costs' || initialTab === 'business-prices'
+    ? priceTabKey
+    : initialTab && tabs.some((item) => item.itemKey === initialTab)
+      ? initialTab
+      : 'lookup'
+  const [activeKey, setActiveKey] = useState(initialKey)
   // 核价试算：这台工具的所有依据（成本、标准价、客户特殊价、让价权限）都在本页，
   // 没有理由再开一整个页面 —— 抽屉里就地算（主人 2026-11-21「不用为核价单独做一个大模块呀」）。
   const [pricingVisible, setPricingVisible] = useState(false)
@@ -679,6 +691,11 @@ export default function PriceCenterPage() {
     queryKey: ['costs', costSkuId],
     queryFn: () => listCosts(costSkuId!),
     enabled: Boolean(costSkuId),
+  })
+  const businessPricesQuery = useQuery({
+    queryKey: ['business-prices', costSkuId],
+    queryFn: () => getBusinessPrices(costSkuId!),
+    enabled: Boolean(costSkuId) && activeKey === 'business-prices',
   })
   const rulesQuery = useQuery({
     // 关键词/页码进 queryKey：改了才重新请求，翻页不会把上一页的数据当这一页用
@@ -1078,7 +1095,9 @@ export default function PriceCenterPage() {
     <div className="page-container">
       <PageHeader
         title="价格中心"
-        subtitle="算价的全部依据都在这一页：成本、标准价与最低保护价、客户特殊价、各角色的让价权限、运费费率"
+        subtitle={canManage
+          ? '算价的全部依据都在这一页：成本、标准价与最低保护价、客户特殊价、各角色的让价权限、运费费率'
+          : '看出厂价和建议零售价；采购、生产、包装、加工属于生产 ERP，不在业务端展示'}
         extra={
           <Button type="primary" theme="outline" onClick={() => setPricingVisible(true)}>
             算价
@@ -1123,7 +1142,7 @@ export default function PriceCenterPage() {
           而「成本」tab 没选 SKU 时只有一行「请先选择 SKU」，
           下面就是 600px 纯白 —— 内容少就别给大卡，改成按内容收住。 */}
       <SectionCard className="auto-height">
-        <Tabs type="line" activeKey={activeKey} onChange={setActiveKey} tabList={TABS} />
+        <Tabs type="line" activeKey={activeKey} onChange={setActiveKey} tabList={tabs} />
 
         <div style={{ marginTop: 16 }}>
           {activeKey === 'lookup' && (
@@ -1437,6 +1456,88 @@ export default function PriceCenterPage() {
               )}
             </div>
           )}
+          {activeKey === 'business-prices' && (
+            <>
+              <div className="toolbar">
+                <Select
+                  placeholder="选择 SKU 查看出厂价与建议零售价"
+                  value={costSkuId}
+                  onChange={(value) => setCostSkuId(value as number)}
+                  optionList={skuOptions}
+                  filter={optionMatcher}
+                  style={{ width: 360 }}
+                />
+              </div>
+              {!costSkuId ? (
+                <div style={{ padding: '28px 0', textAlign: 'center', color: 'var(--crm-text-3)' }}>
+                  先选一个 SKU，才能看出厂价和建议零售价。
+                </div>
+              ) : businessPricesQuery.isError ? (
+                <div style={{ padding: '20px 0', color: 'var(--crm-error)' }}>
+                  价格读取失败：{businessPricesQuery.error instanceof Error ? businessPricesQuery.error.message : '请稍后重试'}
+                </div>
+              ) : businessPricesQuery.isLoading ? (
+                <div style={{ padding: '28px 0', textAlign: 'center', color: 'var(--crm-text-3)' }}>正在读取价格…</div>
+              ) : businessPricesQuery.data ? (
+                <>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12 }}>
+                    <div style={{
+                      padding: '18px 20px',
+                      border: '1px solid var(--crm-border)',
+                      borderRadius: 10,
+                      background: 'var(--crm-surface)',
+                    }}>
+                      <div style={{ fontSize: 13, color: 'var(--crm-text-2)' }}>出厂价（成本价）</div>
+                      <div style={{ marginTop: 8, fontSize: 28, fontWeight: 700, color: 'var(--crm-text)' }}>
+                        {businessPricesQuery.data.factory_price == null
+                          ? '未维护'
+                          : formatCost(businessPricesQuery.data.factory_price)}
+                      </div>
+                      <div style={{ marginTop: 8, fontSize: 12, color: 'var(--crm-text-3)', lineHeight: 1.6 }}>
+                        {businessPricesQuery.data.factory_price_effective_from
+                          ? `生效日期：${businessPricesQuery.data.factory_price_effective_from}`
+                          : '还没有生效中的成本'}
+                        {businessPricesQuery.data.factory_price != null && (
+                          <> · {businessPricesQuery.data.factory_price_complete ? '成本已完整维护' : '成本明细未完整，金额仅供参考'}</>
+                        )}
+                      </div>
+                    </div>
+                    <div style={{
+                      padding: '18px 20px',
+                      border: '1px solid var(--crm-border)',
+                      borderRadius: 10,
+                      background: 'var(--crm-surface)',
+                    }}>
+                      <div style={{ fontSize: 13, color: 'var(--crm-text-2)' }}>建议零售价（参考报价）</div>
+                      <div style={{ marginTop: 8, fontSize: 28, fontWeight: 700, color: 'var(--crm-primary)' }}>
+                        {businessPricesQuery.data.suggested_retail_price == null
+                          ? '未维护'
+                          : formatCost(businessPricesQuery.data.suggested_retail_price)}
+                      </div>
+                      <div style={{ marginTop: 8, fontSize: 12, color: 'var(--crm-text-3)', lineHeight: 1.6 }}>
+                        {businessPricesQuery.data.suggested_retail_price == null
+                          ? '价格规则里还没有指导价'
+                          : `规则生效日期：${businessPricesQuery.data.price_rule_effective_from || '未填'}`}
+                      </div>
+                    </div>
+                  </div>
+                  <div style={{
+                    marginTop: 12,
+                    padding: '10px 12px',
+                    borderRadius: 8,
+                    background: 'var(--crm-surface-low)',
+                    color: 'var(--crm-text-3)',
+                    fontSize: 12,
+                    lineHeight: 1.7,
+                  }}>
+                    口径：出厂价取当前生效成本合计；建议零售价取默认价格规则（客户等级为空、数量 1 起）的指导价。
+                    采购 / 生产 / 包装 / 加工四项明细属于生产 ERP，不在业务端展示；标准价、最低保护价和客户特殊价仍用于报价核价。
+                  </div>
+                </>
+              ) : null}
+            </>
+          )}
+
           {activeKey === 'costs' && (
             <>
               <div className="toolbar">

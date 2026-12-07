@@ -118,6 +118,47 @@ async def update_packing_cost(
     return ok(_packing_cost_data(sku), "装箱额外人工成本已保存")
 
 
+@router.get("/skus/{sku_id}/business-prices")
+async def get_business_prices(
+    sku_id: int,
+    _: CurrentUser = Depends(require_permission("product:view")),
+    session: AsyncSession = Depends(get_db),
+):
+    """业务端只看两个价格：出厂价（成本合计）和建议零售价（指导价）。
+
+    **不返回采购/生产/包装/加工四项明细**，也不返回标准价、最低保护价、
+    客户特殊价。四项成本是生产 ERP 口径，业务员只需要知道这个 SKU
+    当前出厂价和对外参考报价；明细仍留在管理员「成本」页。
+
+    出厂价取当前生效成本行的 `total_cost`；如果四项没填完整，
+    `factory_price_complete=false`，前端要明确提示“仅参考”，不能装作完整成本。
+    建议零售价取默认价格规则（客户等级为空、数量 1 起）的 `guide_price`。
+    """
+    sku = await session.get(Sku, sku_id)
+    if sku is None or sku.deleted_at is not None:
+        raise AppError(ErrorCode.NOT_FOUND, "SKU 不存在或已删除", 404)
+
+    cost = await svc.get_effective_cost(session, sku_id)
+    rule = await svc.find_price_rule(
+        session,
+        sku_id=sku_id,
+        quantity=Decimal("1"),
+        customer_level=None,
+    )
+    return ok({
+        "sku_id": sku.id,
+        "sku_code": sku.sku_code,
+        "factory_price": cost.total_cost if cost is not None else None,
+        "factory_price_complete": cost.is_complete if cost is not None else False,
+        "factory_price_effective_from": cost.effective_from if cost is not None else None,
+        "factory_price_currency": cost.currency if cost is not None else None,
+        "suggested_retail_price": rule.guide_price if rule is not None else None,
+        "price_rule_id": rule.id if rule is not None else None,
+        "price_rule_effective_from": rule.effective_from if rule is not None else None,
+        "suggested_retail_price_currency": rule.currency if rule is not None else None,
+    })
+
+
 @router.get("/skus/{sku_id}/costs")
 async def list_costs(
     sku_id: int,
