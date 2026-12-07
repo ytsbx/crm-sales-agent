@@ -124,7 +124,8 @@ async def company_groups(
     page_size: int,
 ) -> tuple[list[dict], int]:
     """企业联系人按公司聚合；只返回被公司身份规则扣住、确实需要人工确认的组。"""
-    # 与「预览导入」「待确认列表」共用同一套判定，避免三个地方各算一套。
+    # 公司名核对仍沿用客户导入的查重原因；逐条好友是否卡住“生成线索”
+    # 由 lead_import 单独判定，二者不要混用。
     from app.modules.wecom.customer_import import import_hold_details
 
     hold_reasons, hold_peers = await import_hold_details(session)

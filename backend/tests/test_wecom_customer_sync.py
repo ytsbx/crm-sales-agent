@@ -543,7 +543,7 @@ async def test_unbound_contacts_only_expose_my_or_shared_remarks():
 
 @pytest.mark.anyio
 async def test_unbound_reason_filter_applies_before_pagination_and_combines_with_keyword():
-    from app.modules.wecom.customer_import import HOLD_NO_FOLLOWER, HOLD_SHORT_COMPANY_MATCH
+    from app.modules.wecom.lead_import import HOLD_NO_FOLLOWER, HOLD_UNMAPPED
     from app.modules.wecom.model import WeComUser
 
     engine = make_engine()
@@ -555,10 +555,14 @@ async def test_unbound_reason_filter_applies_before_pagination_and_combines_with
                 id=identifier, external_userid=f'reason-{identifier}', name=name,
                 corp_name=short, normalize_status='pending',
             ))
+        raw.add_all([
+            WeComFollowRelationship(external_contact_id=1, wecom_userid='C', status='active'),
+            WeComFollowRelationship(external_contact_id=2, wecom_userid='C', status='active'),
+        ])
         raw.flush()
         session = SyncSessionAsAsync(raw)
         rows, total = await service.unbound_contacts(
-            session, keyword=None, hold_reason=HOLD_SHORT_COMPANY_MATCH, page=2, page_size=1,
+            session, keyword=None, hold_reason=HOLD_UNMAPPED, page=2, page_size=1,
         )
         assert total == 2
         assert [row['id'] for row in rows] == [1]
@@ -620,7 +624,39 @@ async def test_unbound_list_leaves_importable_contacts_without_hold_reason():
 
 
 @pytest.mark.anyio
+async def test_unbound_reason_matches_lead_preview_for_same_name_personal_customer():
+    """列表和预览都按“人先进线索”判定：已有同名个人客户不再扣住。"""
+    from app.modules.wecom.lead_import import preview_lead_import
+    from app.modules.wecom.model import WeComUser
+    from app.modules.user.model import User
+
+    engine = make_engine()
+    for model in (WeComExternalContact, WeComFollowRelationship, WeComUser):
+        model.__table__.create(engine)
+    with Session(engine) as raw:
+        raw.add_all([
+            User(id=1, name='王松', username='wangsong', password_hash='!', wecom_userid='A', status='active'),
+            Customer(
+                id=1, name='飞', customer_type='个人', status='active',
+                pool_status='private', owner_id=1,
+            ),
+            WeComExternalContact(id=1, external_userid='ext-person', name='飞', type='1', normalize_status='pending'),
+            WeComFollowRelationship(external_contact_id=1, wecom_userid='A', status='active'),
+        ])
+        raw.flush()
+        session = SyncSessionAsAsync(raw)
+        rows, total = await service.unbound_contacts(session, keyword=None, page=1, page_size=20)
+        preview = await preview_lead_import(session)
+        assert total == 1
+        assert rows[0]['import_hold_reason'] is None
+        assert preview['import_leads'] == 1
+        assert preview['held_contacts'] == 0
+    engine.dispose()
+
+
+@pytest.mark.anyio
 async def test_unbound_list_keeps_id_order_and_no_multi_owner_reason():
+    from app.modules.wecom.lead_import import HOLD_UNMAPPED
     from app.modules.wecom.model import WeComUser
     from app.modules.user.model import User
     engine=make_engine()
@@ -645,7 +681,7 @@ async def test_unbound_list_keeps_id_order_and_no_multi_owner_reason():
         assert [row['id'] for row in rows]==[3,2,1]
         assert rows[0]['import_hold_reason'] is None
         assert rows[1]['import_hold_reason'] is None
-        assert rows[2]['import_hold_reason']=='有跟进员工没有对应的 CRM 账号'
+        assert rows[2]['import_hold_reason'] == HOLD_UNMAPPED
         first,_=await service.unbound_contacts(SyncSessionAsAsync(raw),keyword=None,page=1,page_size=1)
         assert [row['id'] for row in first]==[3]
     engine.dispose()

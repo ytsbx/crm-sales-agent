@@ -1022,13 +1022,16 @@ async def unbound_contacts(
     """待归一列表：归一状态仍为 pending 的外部联系人，按 id 倒序。
 
     多人跟进的客户不再扣住（绑定的员工都成为跟进人），卡住的只剩
-    没有可绑定员工、姓名缺失/冲突等真正需要人工处理的情况。
+    没有可绑定员工、联系人姓名缺失或超长等真正会阻止生成线索的情况。
     """
-    # 与「预览导入」同一套判定：每条为什么不能自动导入，直接标在名单上。
-    # 局部导入：customer_import 反向依赖本模块的任务工具，模块级导入会成环。
-    from app.modules.wecom.customer_import import import_hold_details
+    # 与「生成线索预览」同一套判定：列表只标真正会卡住线索的原因。
+    # 旧「企微建客户」的同名客户/公司简称等原因不再出现在这里，避免页面
+    # 提示“暂不生成”，预览却把同一条算进可生成。
+    from app.modules.wecom.lead_import import lead_hold_details
 
-    hold_reasons, hold_peers = await import_hold_details(session)
+    hold_reasons = await lead_hold_details(session)
+    # 线索口径没有“同组相关联系人”这种提示，保留空映射给前端兼容。
+    hold_peers: dict[int, list[str]] = {}
 
     stmt = select(WeComExternalContact.id).where(
         WeComExternalContact.normalize_status == "pending"
