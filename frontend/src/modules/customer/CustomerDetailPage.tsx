@@ -259,7 +259,7 @@ export default function CustomerDetailPage() {
   const unlinkWeComMutation = useMutation({
     mutationFn: (contact: WeComLinkedContact) => unlinkWeComCustomer(customerId, contact),
     onSuccess: () => {
-      Toast.success('已解除企微关联。可在「企业微信 → 待确认联系人」重新关联。')
+      Toast.success('已解除企微关联。这位好友会回到企业微信「待处理好友」，需先生成线索，再在线索中心转客户。')
       void queryClient.invalidateQueries({ queryKey: ['wecom-linked-contacts', customerId] })
       void queryClient.invalidateQueries({ queryKey: ['wecom-unbound'] })
       void queryClient.invalidateQueries({ queryKey: ['wecom-candidates'] })
@@ -1336,7 +1336,7 @@ export default function CustomerDetailPage() {
                         <span>{contact.name || '未命名企微联系人'}</span>
                         <Popconfirm
                           title="解除这个企微联系人的关联？"
-                          content="解除后，这位企微联系人会回到「待确认联系人」，可重新选择客户。这家客户的 CRM 联系人档案和历史记录会保留。"
+                          content="解除后，这位企微好友会回到「待处理好友」，需先生成线索，再在线索中心转客户。这家客户的 CRM 联系人档案和历史记录会保留。"
                           okText="解除关联"
                           onConfirm={() => unlinkWeComMutation.mutate(contact)}
                         >
@@ -1364,7 +1364,7 @@ export default function CustomerDetailPage() {
                         </Link>
                       </div>
                     ))}
-                    <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
+                    <div style={{ fontSize: 12, fontWeight: 500, color: 'var(--crm-text-3)' }}>
                       按企微资料里的公司简称相同匹配，仅供参考；确认是同一家公司时，可把这些客户合并。
                     </div>
                   </section>
