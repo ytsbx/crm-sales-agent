@@ -61,11 +61,12 @@ import { newRequestKey } from '../../shared/api/requestKey'
 import AutoOaSync from '../../shared/components/AutoOaSync'
 import SyncOaButton from '../../shared/components/SyncOaButton'
 
-/* 台账状态用「浅底 + 深字」胶囊：草稿给琥珀、已签给绿、作废给红。
-   全是灰点的话一屏十三行分不出状态（2026-12-07 主人说"颜色能丰富一点吗"）。 */
+/* 台账状态用「浅底 + 深字」胶囊：草稿给中性蓝灰、已签给绿、作废给红。
+   琥珀试过一版，主人说"不喜欢这种颜色"——待签是常态，用中性色；
+   真正需要跳出来的只有已签署和作废。 */
 const STATUS_TONE: Record<string, ChipTone> = {
   signed: 'green',
-  draft: 'amber',
+  draft: 'slate',
   void: 'red',
 }
 

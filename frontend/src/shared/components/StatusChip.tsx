@@ -8,7 +8,7 @@
  * 折中：**浅底 + 深字**。底色的彩度压到 6% 左右，白底上仍看得出颜色，
  * 但不会比正文更抢眼；文字用同色系深色，保证对比度够读。
  */
-export type ChipTone = 'green' | 'amber' | 'red' | 'blue' | 'grey' | 'purple' | 'teal'
+export type ChipTone = 'green' | 'amber' | 'red' | 'blue' | 'grey' | 'slate' | 'purple' | 'teal'
 
 const CHIP: Record<ChipTone, { bg: string; fg: string; dot: string }> = {
   green: { bg: '#e9f7ee', fg: '#146c40', dot: '#00b42a' },
@@ -16,6 +16,10 @@ const CHIP: Record<ChipTone, { bg: string; fg: string; dot: string }> = {
   red: { bg: '#fdeceb', fg: '#a5211b', dot: '#f5222d' },
   blue: { bg: '#eaf1fe', fg: '#1f4fa8', dot: '#2f6df6' },
   grey: { bg: '#f1f3f6', fg: '#59606e', dot: '#9aa0ab' },
+  /* 常态（待签、待处理）用中性蓝灰，不用琥珀：
+     琥珀底在白色台账上偏"土"，而"待签草稿"本来就是大多数行，不该抢眼。
+     需要跳出来的只有"已签署/作废"这类少数态。 */
+  slate: { bg: '#eef2f8', fg: '#41506a', dot: '#7b8ca6' },
   purple: { bg: '#f2e9fe', fg: '#5b21b6', dot: '#8b5cf6' },
   teal: { bg: '#e2f5f2', fg: '#0b6157', dot: '#0d9488' },
 }
