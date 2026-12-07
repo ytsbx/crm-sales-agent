@@ -11,7 +11,7 @@ from app.core.audit import AuditLog
 from app.core.audit_search import action_codes, audit_type_variants, business_type_codes
 from app.core.database import get_db
 from app.core.deps import CurrentUser, require_permission
-from app.core.draft_visibility import draft_creator, private_draft
+from app.core.draft_visibility import draft_creator, draft_reader, private_draft
 from app.core.errors import AppError, ErrorCode
 from app.core.response import ok, page_data
 from app.modules.user.model import User
@@ -34,14 +34,19 @@ def _draft_audit_scope(user_id):
         ("custom_inquiry", CustomInquiry), ("contract", ContractDocument),
         ("case", SalesCase), ("biz_doc", BizDoc),
     ):
+        # 报价的可见范围比"创建人"宽（负责人、跟进人都算自己人），
+        # 审计这边必须用同一套判定，否则会出现"看得到单、看不到它的变更记录"。
+        hidden_mine = (
+            ~draft_reader(model, user_id) if model is Quote
+            else draft_creator(model).is_distinct_from(user_id)
+        )
         hidden = select(model.id).where(
-            model.id == AuditLog.business_id, private_draft(model),
-            draft_creator(model).is_distinct_from(user_id),
+            model.id == AuditLog.business_id, private_draft(model), hidden_mine,
         ).correlate(AuditLog).exists()
         checks.append(and_(AuditLog.business_type.in_(audit_type_variants(kind)), hidden))
 
     version = select(QuoteVersion.id).join(Quote, Quote.id == QuoteVersion.quote_id).where(or_(
-        private_draft(Quote) & draft_creator(Quote).is_distinct_from(user_id),
+        private_draft(Quote) & ~draft_reader(Quote, user_id),
         private_draft(QuoteVersion) & func.coalesce(
             QuoteVersion.created_by, Quote.created_by, Quote.owner_id,
         ).is_distinct_from(user_id),
