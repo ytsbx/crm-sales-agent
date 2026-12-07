@@ -11301,7 +11301,7 @@ table:not(.semi-table) td.cell-right {
     display: block;
     margin-bottom: 3px;
     color: var(--crm-text-3);
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
     line-height: 1.4;
     letter-spacing: 0.4px;
