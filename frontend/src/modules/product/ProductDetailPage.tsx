@@ -15,7 +15,6 @@ import {
   Table,
   Tabs,
   Tag,
-  TextArea,
   Toast,
 } from '@douyinfe/semi-ui'
 
@@ -97,31 +96,18 @@ interface SkuForm {
   bulk_width: string
   bulk_height: string
   bulk_gross_weight: string
-  express_length: string
-  express_width: string
-  express_height: string
-  express_gross_weight: string
 
   sku_code: string
   /** SKU 名称：选填。规格是参数（60L 600×400×400mm），名称是给人看的一句话。 */
   name: string
   specification: string
-  color: string
-  material: string
-  length: string
-  width: string
-  height: string
   weight: string
   carton_qty: string
-  carton_volume: string
   unit_package_volume: string
   carton_length: string
   carton_width: string
   carton_height: string
-  carton_weight: string
-  outer_carton_code: string
   moq: string
-  package_type: string
   unit: string
 }
 
@@ -129,31 +115,17 @@ const EMPTY_SKU: SkuForm = {
   sku_code: '',
   name: '',
   specification: '',
-  color: '',
-  material: '',
-  length: '',
-  width: '',
-  height: '',
   weight: '',
   carton_qty: '',
-  carton_volume: '',
   unit_package_volume: '',
   carton_length: '',
   carton_width: '',
   carton_height: '',
-  carton_weight: '',
   bulk_length: '',
   bulk_width: '',
   bulk_height: '',
   bulk_gross_weight: '',
-  express_length: '',
-  express_width: '',
-  express_height: '',
-  express_gross_weight: '',
-
-  outer_carton_code: '',
   moq: '',
-  package_type: '',
   unit: '件',
 }
 
@@ -164,10 +136,9 @@ const toExactNumeric = (value: string): string | null => {
   return trimmed ? trimmed : null
 }
 
-/** 箱规三组在界面统一按 cm 录入/展示，数据库仍存 mm。 */
+/** 箱规两组在界面统一按 cm 录入/展示，数据库仍存 mm。 */
 const BOX_CM_FIELDS = [
   'bulk_length', 'bulk_width', 'bulk_height',
-  'express_length', 'express_width', 'express_height',
   'carton_length', 'carton_width', 'carton_height',
 ] as const
 
@@ -187,7 +158,6 @@ const mmFromCm = (value: string): string | null => {
 function productFormFrom(product: Product): ProductPayload {
   return {
     name: product.name,
-    description: product.description ?? '',
   }
 }
 
@@ -196,31 +166,17 @@ function skuFormFrom(sku: Sku): SkuForm {
     sku_code: sku.sku_code,
     name: sku.name ?? '',
     specification: sku.specification ?? '',
-    color: sku.color ?? '',
-    material: sku.material ?? '',
-    length: String(sku.length ?? ''),
-    width: String(sku.width ?? ''),
-    height: String(sku.height ?? ''),
     weight: String(sku.weight ?? ''),
     carton_qty: String(sku.carton_qty ?? ''),
-    carton_volume: String(sku.carton_volume ?? ''),
     unit_package_volume: String(sku.unit_package_volume ?? ''),
     carton_length: cmFromMm(sku.carton_length),
     carton_width: cmFromMm(sku.carton_width),
     carton_height: cmFromMm(sku.carton_height),
-    carton_weight: String(sku.carton_weight ?? ''),
     bulk_length: cmFromMm(sku.bulk_length),
     bulk_width: cmFromMm(sku.bulk_width),
     bulk_height: cmFromMm(sku.bulk_height),
     bulk_gross_weight: String(sku.bulk_gross_weight ?? ''),
-    express_length: cmFromMm(sku.express_length),
-    express_width: cmFromMm(sku.express_width),
-    express_height: cmFromMm(sku.express_height),
-    express_gross_weight: String(sku.express_gross_weight ?? ''),
-
-    outer_carton_code: sku.outer_carton_code ?? '',
     moq: String(sku.moq ?? ''),
-    package_type: sku.package_type ?? '',
     unit: sku.unit ?? '',
   }
 }
@@ -230,31 +186,17 @@ function skuPayload(form: SkuForm): SkuPayload {
     sku_code: form.sku_code.trim() || undefined,
     name: form.name.trim() || null,
     specification: form.specification || null,
-    color: form.color || null,
-    material: form.material || null,
-    length: toExactNumeric(form.length),
-    width: toExactNumeric(form.width),
-    height: toExactNumeric(form.height),
     weight: toExactNumeric(form.weight),
     carton_qty: toExactNumeric(form.carton_qty),
-    carton_volume: toExactNumeric(form.carton_volume),
     unit_package_volume: toExactNumeric(form.unit_package_volume),
     carton_length: mmFromCm(form.carton_length),
     carton_width: mmFromCm(form.carton_width),
     carton_height: mmFromCm(form.carton_height),
-    carton_weight: toExactNumeric(form.carton_weight),
     bulk_length: mmFromCm(form.bulk_length),
     bulk_width: mmFromCm(form.bulk_width),
     bulk_height: mmFromCm(form.bulk_height),
     bulk_gross_weight: toExactNumeric(form.bulk_gross_weight),
-    express_length: mmFromCm(form.express_length),
-    express_width: mmFromCm(form.express_width),
-    express_height: mmFromCm(form.express_height),
-    express_gross_weight: toExactNumeric(form.express_gross_weight),
-
-    outer_carton_code: form.outer_carton_code.trim() || null,
     moq: toExactNumeric(form.moq),
-    package_type: form.package_type || null,
     unit: form.unit.trim(),
   }
 }
@@ -300,12 +242,31 @@ const QUOTE_FIELD_NAMES: readonly string[] = ['name', 'specification', 'unit']
  */
 const FREIGHT_FIELD_NAMES: readonly string[] = [
   'weight',
+  'carton_qty',
+]
+
+/**
+ * 产品中心不再维护/展示的字段（2026-12-07 主人拍板）。
+ *
+ * 数据库列和历史数据保留，避免历史报价、CSV 导入导出和物流试算断链；
+ * 但产品详情的资料核对、来源记录和待确认差异不再出现这些项，
+ * 否则用户刚删完字段，又会在“来源/差异”里看到它们。
+ */
+const HIDDEN_MASTER_FIELDS = new Set<string>([
+  'color',
+  'material',
   'length',
   'width',
   'height',
-  'carton_qty',
   'carton_volume',
-]
+  'express_length',
+  'express_width',
+  'express_height',
+  'express_gross_weight',
+  'carton_weight',
+  'outer_carton_code',
+  'package_type',
+])
 
 export default function ProductDetailPage() {
   /* 三处原来都是 window.prompt（改来源编码、停用来源、填权威来源）：
@@ -342,7 +303,7 @@ export default function ProductDetailPage() {
   // 勾选要确认的字段：默认对客三字段（它们影响正式发送）。
   // 每次打开弹窗都重置为默认，避免上一次的勾选残留造成误确认。
   const [confirmFields, setConfirmFields] = useState<string[]>([...QUOTE_FIELD_NAMES])
-  // 已归档字段默认收起：核对时先看“还要处理什么”，而不是一上来扫 13 行。
+  // 已归档字段默认收起：核对时先看“还要处理什么”，而不是一上来扫一整屏。
   const [showConfirmed, setShowConfirmed] = useState(false)
   const [resolutions, setResolutions] = useState<Record<number, string>>({})
   const [notes, setNotes] = useState<Record<number, string>>({})
@@ -605,6 +566,17 @@ export default function ProductDetailPage() {
   })
 
   /**
+   * 已下线的字段不再进入资料核对、来源记录和待确认差异。
+   *
+   * 只在前端过滤：后端字段白名单和数据库列都保留，
+   * 这样历史数据、CSV 兼容列、旧差异记录不会因为这次界面精简而断掉。
+   */
+  const masterFields = (masterQuery.data?.fields ?? [])
+    .filter((field) => !HIDDEN_MASTER_FIELDS.has(field.field_name))
+  const pendingDiffs = (masterQuery.data?.pending_diffs ?? [])
+    .filter((diff: SkuMasterDiff) => !diff.field_name || !HIDDEN_MASTER_FIELDS.has(diff.field_name))
+
+  /**
    * 正式报价对客要印的三个字段（与后端 `QUOTE_DISPLAY_FIELDS` 对齐）。
    *
    * "确认过"的判据是 `confirmed_version > 0` —— 与后端闸门
@@ -612,7 +584,7 @@ export default function ProductDetailPage() {
    * 注意：值可以是空串（例如没有规格的产品），那是**合法的已确认值**，
    * 所以判据是"确认版本号大于 0"，不是"值非空"。
    */
-  const quoteFieldsMissingLabels = (masterQuery.data?.fields ?? [])
+  const quoteFieldsMissingLabels = masterFields
     .filter((f) => QUOTE_FIELD_NAMES.includes(f.field_name) && !(f.confirmed_version > 0))
     .map((f) => f.field_label)
   // ⚠️ 必须是"**三个都**确认过"才算齐 —— 用 `.some()` 写成了"任一已确认"，
@@ -621,7 +593,7 @@ export default function ProductDetailPage() {
   // 后端闸门也是"缺任何一个就拒"，两边判据必须一致。
   const quoteFieldsConfirmed = masterQuery.data
     ? QUOTE_FIELD_NAMES.every((name) =>
-        (masterQuery.data.fields ?? []).some(
+        masterFields.some(
           (f) => f.field_name === name && f.confirmed_version > 0,
         ),
       )
@@ -629,7 +601,7 @@ export default function ProductDetailPage() {
 
   // 本地改了、还没重新确认的字段（后端算好 `local_differs_from_confirmed`，
   // 前端不自己比 —— 判据只写一处）
-  const changedSinceConfirm = (masterQuery.data?.fields ?? [])
+  const changedSinceConfirm = masterFields
     .filter((f) => f.local_differs_from_confirmed)
     .map((f) => f.field_label)
   const quoteFieldStatus = quoteFieldsConfirmed
@@ -680,7 +652,7 @@ export default function ProductDetailPage() {
     )
   }
 
-  const allReviewFields = masterQuery.data?.fields ?? []
+  const allReviewFields = masterFields
   // 先处理“还没归档、归档后又改了、后端明确标了冲突/待确认”的字段。
   // 这不是前端自己发明状态：confirmed_version / local_differs_from_confirmed / status
   // 都是后端随主数据一起返回的稳定判据。
@@ -803,7 +775,7 @@ export default function ProductDetailPage() {
       // 单开一列（主人 2026-10-10："单开一列，不要横向滚动"）。
       // 宽度是**算出来的**：原来 13 列合计 1595px，1600 窗口下可用只有 1294px，
       // 即"正常窗口下本来就在横滚"。所以这一列的位置靠合并冗余列 + 压窄换出来
-      // （详见下面「规格·尺寸·重量」那一列的注释）。
+      // （详见下面「规格」那一列的注释）。
       title: '名称 / 编码',
       dataIndex: 'name',
       width: 140,
@@ -836,40 +808,13 @@ export default function ProductDetailPage() {
         />
       ),
     },
-    // 原来这里是「规格」「尺寸」「重量」**三列**，合计 480px。
-    // 合并成一列省下 200px —— 这是给「SKU 名称」腾位置的主要来源。
-    // 合并**不丢信息**，而且内容本来就在重复：实测产品 4 的规格是
-    // `60L 600×400×400mm`，尺寸列又是 `600×400×400`，两列说的是同一件事。
-    // 现在「规格」显示原始规格文字，尺寸/重量作为次要信息跟在后面。
+    // 颜色、材质、长宽高已从产品中心下线（2026-12-07），
+    // 这一列只保留报价要用的规格，不再拼第二行尺寸/颜色说明。
     {
-      // 颜色与材质并进这一列的第二行：它们原来各占一列（56 + 66），
-      // 窄到列头都被压成「颜…」「装…」，而内容只有两个字
-      title: '规格 / 尺寸',
-      width: 160,
+      title: '规格',
+      width: 180,
       ellipsis: true,
-      render: (_: unknown, record: Sku) => {
-        const size =
-          record.length || record.width || record.height
-            ? `${record.length ?? '-'}×${record.width ?? '-'}×${record.height ?? '-'}`
-            : null
-        const spec = record.specification || ''
-        /* 原样是「规格」+「尺寸 · 重量 · 颜色 · 材质」两行，可规格本身往往就写着
-           尺寸和颜色（「600×400×320 蓝色」），第二行原封不动再说一遍，还多个尾点，
-           列宽 175 又放不下，截成「3.8kg · 蓝色 · 」（2026-11-20 截图）。
-           有规格时第二行只留规格没覆盖的补充项（重量、材质）；没规格才把尺寸颜色补上。 */
-        const extra = spec
-          ? [record.material].filter(Boolean).join(' · ')
-          : [size, record.color, record.material].filter(Boolean).join(' · ')
-        if (!spec && !extra) return '-'
-        return (
-          <div>
-            <div>{spec || '-'}</div>
-            {extra && (
-              <div style={{ marginTop: 2, fontSize: 12, color: 'var(--crm-text-3)' }}>{extra}</div>
-            )}
-          </div>
-        )
-      },
+      render: (_: unknown, record: Sku) => record.specification || '-',
     },
     {
       title: '重量 / 装箱',
@@ -885,17 +830,13 @@ export default function ProductDetailPage() {
     },
     {
       title: '箱规',
-      width: 180,
+      width: 160,
       render: (_: unknown, record: Sku) => {
         const bulk = dimsCm(record.bulk_length, record.bulk_width, record.bulk_height)
-        const express = dimsCm(record.express_length, record.express_width, record.express_height)
         const carton = dimsCm(record.carton_length, record.carton_width, record.carton_height)
         return (
           <div style={{ lineHeight: 1.5 }}>
-            <div>{bulk ? `内箱 ${bulk}（大货）` : '内箱（大货）—'}</div>
-            <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-              {express ? `内箱 ${express}（快递）` : '内箱（快递）—'}
-            </div>
+            <div>{bulk ? `内箱 ${bulk}` : '内箱 —'}</div>
             <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
               {carton ? `外箱 ${carton}` : '外箱 —'}
             </div>
@@ -942,8 +883,8 @@ export default function ProductDetailPage() {
       title: '操作',
       // 130 → 185 是因为多了「图片」这一项；现在图片挂在缩略图格上，
       // 操作列收到 145（编辑 / 删除）—— 这是让 1440 窗口不出现横滚的最后一刀。
-      // 现在颜色/材质并进规格列后总宽仍超过容器（会横向滚动），
-      // 固定在右侧，「图片 / 编辑 / 停用」才不会被滚出视野。
+      // 列宽合计 994，窄窗口下仍可能横向滚动；固定在右侧，
+      // 「图片 / 编辑 / 停用」才不会被滚出视野。
       width: 140,
       fixed: 'right' as const,
       render: (_: unknown, record: Sku) =>
@@ -1022,9 +963,6 @@ export default function ProductDetailPage() {
         <Link to={`/prices?tab=${can('price:manage') ? 'costs' : 'business-prices'}`}>
           {can('price:manage') ? '前往价格中心维护成本与售价' : '前往价格中心查看出厂价与建议零售价'}
         </Link>
-        {product.description && (
-          <div style={{ color: 'var(--crm-text-2)', fontSize: 13 }}>{product.description}</div>
-        )}
       </DetailHeader>
 
       <Tabs type="line" activeKey={productTab ?? (skuQuery.data?.length && skuQuery.data.every((sku) => sku.jst_bundle_code) ? 'bundles' : 'skus')} onChange={setProductTab}>
@@ -1144,17 +1082,7 @@ export default function ProductDetailPage() {
               <div className="full">
                 <FormLabel required>产品通用名称</FormLabel>
                 <Input value={productForm.name} onChange={(v) => setProductForm({ ...productForm, name: v })} />
-                {product.jst_style_code && <div style={{ marginTop: 6, fontSize: 12, color: 'var(--crm-text-3)' }}>填写能涵盖下方所有规格的名称；SKU颜色、尺寸和编码保持独立，后续同步不会覆盖此名称。</div>}
-              </div>
-              <div className="full">
-                <div className="form-field-label">销售说明</div>
-                {/* 销售说明是给客户看的整句话，原来挤在单行输入框里 ——
-                    写两句就看不见开头。换成两行文本域。 */}
-                <TextArea
-                  rows={2}
-                  value={productForm.description ?? ''}
-                  onChange={(v) => setProductForm({ ...productForm, description: v })}
-                />
+                {product.jst_style_code && <div style={{ marginTop: 6, fontSize: 12, color: 'var(--crm-text-3)' }}>填写能涵盖下方所有规格的名称；SKU 规格和编码保持独立，后续同步不会覆盖此名称。</div>}
               </div>
             </div>
           </section>
@@ -1240,7 +1168,7 @@ export default function ProductDetailPage() {
           <section className="form-card">
             <div className="form-card-title">基本信息</div>
             <div className="form-card-grid">
-          <div className="full" style={{ display: 'flex', gap: 12 }}>
+          <div className="full" style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
             <div style={{ flex: 1 }}>
               {/* 编辑态编码是已有值，不该再挂「新建可不填」这句新建规则 */}
               <FormLabel required={Boolean(editingSku)}>
@@ -1261,33 +1189,15 @@ export default function ProductDetailPage() {
               />
             </div>
           </div>
-          <div className="full">
-            {/* SKU 名称：**选填**（主人 2026-10-10）。后端与 CSV 一直支持它
-                （模型有 `name`、`SkuCreate`/`SkuUpdate` 都有），但界面从前没有输入框
-                —— 于是种子数据里 `LL-100L-WH` 的名字被错写成"60L"也没人发现。
-                它和「规格」不是一回事：规格是参数（60L 600×400×400mm），
-                名称是给人看的一句话（冷链保温箱 60L 白色）。 */}
-            <div className="form-field-label">规格名称（选填，未填时显示产品名称）</div>
-            <Input
-              disabled={!!(editingSku?.jst_id || editingSku?.jst_bundle_code)} value={skuForm.name}
-              onChange={(v) => setSkuForm({ ...skuForm, name: v })}
-              placeholder="例如：冷链保温箱 60L 白色"
-              maxLength={200}
-            />
-          </div>
-          <div className="full" style={{ display: 'flex', gap: 12 }}>
-            <div style={{ flex: 1 }}>
-              <div className="form-field-label">颜色</div>
-              <Input value={skuForm.color} onChange={(v) => setSkuForm({ ...skuForm, color: v })} />
-            </div>
-            <div style={{ flex: 1 }}>
-              <div className="form-field-label">材质</div>
+            <div className="full">
+              <div className="form-field-label">规格名称（选填，未填时显示产品名称）</div>
               <Input
-                value={skuForm.material}
-                onChange={(v) => setSkuForm({ ...skuForm, material: v })}
+                disabled={!!(editingSku?.jst_id || editingSku?.jst_bundle_code)} value={skuForm.name}
+                onChange={(v) => setSkuForm({ ...skuForm, name: v })}
+                placeholder="例如：冷链保温箱 60L"
+                maxLength={200}
               />
             </div>
-          </div>
 
           {/* 图片（可选）：**只在新建时出现** —— 编辑态 SKU 已有 id，
               点列表里的图片格直接传更直接，不必在这绕一层暂存。
@@ -1302,45 +1212,25 @@ export default function ProductDetailPage() {
               />
             </div>
           )}
-          {/* 尺寸/重量这些数字字段原来排成「3 列 + 4 列」两行 —— 左边缘对不齐，
-              一行只有三格时右边还空一格，看着像漏填了什么。
-              统一成四列两行，纵向一条线；单位从包装方式那行提上来，
-              包装方式单独通栏（它的例子是三个词，短了放不下）。 */}
+          {/* 数字字段统一四列排列：单重/装箱数/起订量/单位一行，
+              内箱一行、外箱一行，左边缘对齐，不再出现三格空一格的缺口。 */}
             </div>
           </section>
 
           <section className="form-card">
             <div className="form-card-title">尺寸与包装</div>
+            <p style={{ margin: '-2px 0 12px', color: 'var(--crm-text-3)', fontSize: 12 }}>箱规按厘米填，重量按千克；内箱是大货内包装，外箱是发货纸箱。</p>
             <div className="form-card-grid">
-          <div className="full" style={{ display: 'flex', gap: 12 }}>
+          <div className="full" style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
             {(
               [
-                ['length', '长 (mm)'],
-                ['width', '宽 (mm)'],
-                ['height', '高 (mm)'],
                 ['weight', '单重 (kg)'],
-              ] as const
-            ).map(([field, label]) => (
-              <div style={{ flex: 1 }} key={field}>
-                <div className="form-field-label">{label}</div>
-                <Input
-                  value={skuForm[field]}
-                  onChange={(v) => setSkuForm({ ...skuForm, [field]: v })}
-                  placeholder={field === 'weight' ? '大于 0，未知可留空' : '数字'}
-                />
-              </div>
-            ))}
-          </div>
-          <div className="full" style={{ display: 'flex', gap: 12 }}>
-            {(
-              [
                 ['carton_qty', '装箱数（个/箱）'],
-                ['carton_volume', '箱体积 (m³)'],
                 ['moq', '起订量（MOQ）'],
                 ['unit', '单位'],
               ] as const
             ).map(([field, label]) => (
-              <div style={{ flex: 1 }} key={field}>
+              <div style={{ flex: '1 1 140px', minWidth: 0 }} key={field}>
                 {field === 'unit' ? (
                   <FormLabel required><label htmlFor="sku-unit">单位</label></FormLabel>
                 ) : <div className="form-field-label">{label}</div>}
@@ -1351,7 +1241,7 @@ export default function ProductDetailPage() {
                   validateStatus={field === 'unit' && !skuForm.unit.trim() ? 'error' : undefined}
                   value={skuForm[field]}
                   onChange={(v) => setSkuForm({ ...skuForm, [field]: v })}
-                  placeholder={field === 'unit' ? '件 / 箱 / 套' : '数字'}
+                  placeholder={field === 'unit' ? '件 / 箱 / 套' : field === 'weight' ? '大于 0，未知可留空' : '数字'}
                 />
                 {field === 'unit' && !skuForm.unit.trim() && (
                   <div id="sku-unit-error" style={{ color: 'var(--crm-error)', fontSize: 12 }}>
@@ -1361,24 +1251,35 @@ export default function ProductDetailPage() {
               </div>
             ))}
           </div>
-          <div className="full" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12 }}>
-            {([
-              ['bulk_length', '内箱箱规（大货）·长 (cm)'],
-              ['bulk_width', '内箱箱规（大货）·宽 (cm)'],
-              ['bulk_height', '内箱箱规（大货）·高 (cm)'],
-              ['bulk_gross_weight', '内箱（大货）·含包装重量 (kg)'],
-              ['express_length', '内箱箱规（快递）·长 (cm)'],
-              ['express_width', '内箱箱规（快递）·宽 (cm)'],
-              ['express_height', '内箱箱规（快递）·高 (cm)'],
-              ['express_gross_weight', '内箱（快递）·含包装重量 (kg)'],
-              ['unit_package_volume', '单个包装体积 (m³)'],
-              ['carton_length', '外箱箱规·长 (cm)'], ['carton_width', '外箱箱规·宽 (cm)'],
-              ['carton_height', '外箱箱规·高 (cm)'], ['carton_weight', '外箱重量 (kg)'],
-              ['outer_carton_code', '大外箱编号'],
-            ] as const).map(([field, label]) => <div key={field}>
-              <div className="form-field-label">{label}</div>
-              <Input value={skuForm[field]} onChange={(value) => setSkuForm({ ...skuForm, [field]: value })} />
-            </div>)}
+          <div className="full" style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
+            {(
+              [
+                ['bulk_length', '内箱·长 (cm)'],
+                ['bulk_width', '内箱·宽 (cm)'],
+                ['bulk_height', '内箱·高 (cm)'],
+                ['bulk_gross_weight', '内箱含包装重 (kg)'],
+              ] as const
+            ).map(([field, label]) => (
+              <div style={{ flex: '1 1 140px', minWidth: 0 }} key={field}>
+                <div className="form-field-label">{label}</div>
+                <Input value={skuForm[field]} onChange={(value) => setSkuForm({ ...skuForm, [field]: value })} />
+              </div>
+            ))}
+          </div>
+          <div className="full" style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
+            {(
+              [
+                ['carton_length', '外箱·长 (cm)'],
+                ['carton_width', '外箱·宽 (cm)'],
+                ['carton_height', '外箱·高 (cm)'],
+                ['unit_package_volume', '单个包装体积 (m³)'],
+              ] as const
+            ).map(([field, label]) => (
+              <div style={{ flex: '1 1 140px', minWidth: 0 }} key={field}>
+                <div className="form-field-label">{label}</div>
+                <Input value={skuForm[field]} onChange={(value) => setSkuForm({ ...skuForm, [field]: value })} />
+              </div>
+            ))}
           </div>
           {can('price:manage') && (
             <SkuPackingCostField
@@ -1387,14 +1288,6 @@ export default function ProductDetailPage() {
               onDraftChange={setPackingCostDraft}
             />
           )}
-          <div className="full">
-            <div className="form-field-label">包装方式</div>
-            <Input
-              value={skuForm.package_type}
-              onChange={(v) => setSkuForm({ ...skuForm, package_type: v })}
-              placeholder="编织袋 / 托盘 / 纸箱"
-            />
-          </div>
             </div>
           </section>
         </div>
@@ -1468,8 +1361,8 @@ export default function ProductDetailPage() {
                   <strong>{confirmedFields.length}</strong>
                   <span>已归档</span>
                 </div>
-                <div className={masterQuery.data.pending_diff_count > 0 ? 'is-warn' : 'is-ok'}>
-                  <strong>{masterQuery.data.pending_diff_count}</strong>
+                <div className={pendingDiffs.length > 0 ? 'is-warn' : 'is-ok'}>
+                  <strong>{pendingDiffs.length}</strong>
                   <span>来源差异</span>
                 </div>
               </div>
@@ -1477,18 +1370,18 @@ export default function ProductDetailPage() {
 
             <Tabs type="line" defaultActiveKey="review" key={masterSku?.id}>
               <Tabs.TabPane tab="资料核对" itemKey="review">
-                {masterQuery.data.pending_diffs.length > 0 && (
+                {pendingDiffs.length > 0 && (
                   <section className="sku-master-differences sku-review-diff-section" aria-label="待确认差异">
                     <p className="sku-review-diff-hint">先处理这些来源差异，再核对并归档本地资料。</p>
                     <div className="sku-master-diff-heading">
-                      <strong>待确认差异（{masterQuery.data.pending_diff_count}）</strong>
+                      <strong>待确认差异（{pendingDiffs.length}）</strong>
                       <span>
                         {masterQuery.data.latest_confirmed_version > 0
                           ? `最近已确认版本 v${masterQuery.data.latest_confirmed_version}`
                           : '暂无人工确认版本'}
                       </span>
                     </div>
-                    {masterQuery.data.pending_diffs.map((diff: SkuMasterDiff) => {
+                    {pendingDiffs.map((diff: SkuMasterDiff) => {
                       const resolution = resolutions[diff.id] ?? ''
                       const note = notes[diff.id] ?? ''
                       const blockedReason = !diff.allowed_resolutions.includes(resolution)
@@ -1595,12 +1488,12 @@ export default function ProductDetailPage() {
                 ) : (
                   <div className="sku-review-all-good">
                     <strong>
-                      {masterQuery.data.pending_diffs.length > 0
+                      {pendingDiffs.length > 0
                         ? '本地资料已归档，来源差异仍需处理'
                         : '当前资料已全部归档'}
                     </strong>
                     <span>
-                      {masterQuery.data.pending_diffs.length > 0
+                      {pendingDiffs.length > 0
                         ? '上面的差异处理完后，再检查本地值是否需要重新归档。'
                         : '没有待处理项；如需重新确认，展开下面的已归档资料。'}
                     </span>
@@ -1712,7 +1605,7 @@ export default function ProductDetailPage() {
                       <span>维护依据</span>
                       <span>来源更新时间</span>
                     </div>
-                    {masterQuery.data.fields.map((field) => renderSourceField(field))}
+                    {masterFields.map((field) => renderSourceField(field))}
                   </div>
                 </section>
 
