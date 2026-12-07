@@ -606,6 +606,12 @@ const DICTIONARY_TYPE_OPTIONS = [
   { value: 'product_style_category', label: '款式分类' },
 ]
 
+const DELETABLE_DICTIONARY_TYPES = new Set([
+  'customer_level',
+  'product_category',
+  'product_style_category',
+])
+
 export default function SettingsPage() {
   /* 填原因的弹窗（2026-11-19）：原来这里三处都是 window.prompt，
      浏览器原生灰框、顶着"127.0.0.1:5275 显示"，没法做必填和字数提示。 */
@@ -2026,18 +2032,25 @@ export default function SettingsPage() {
                         >
                           {record.enabled ? '停用' : '启用'}
                         </Button>
-                        {record.type === 'customer_level' && !record.enabled && <Button theme="borderless" type="danger" size="small"
-                          disabled={dictionaryUpdateMutation.isPending || dictionaryDeleteMutation.isPending}
-                          onClick={() => Modal.confirm({
-                            title: `删除「${record.label}」？`,
-                            content: '系统会核对客户、报价和规则是否仍在使用该等级。删除后无法恢复。',
-                            okText: '删除',
-                            okButtonProps: { type: 'danger' },
-                            onOk: () => dictionaryDeleteMutation.mutateAsync(record.id),
-                          })}
-                        >
-                          删除
-                        </Button>}
+                        {!record.enabled && DELETABLE_DICTIONARY_TYPES.has(record.type) && (
+                          <Button
+                            theme="borderless"
+                            type="danger"
+                            size="small"
+                            disabled={dictionaryUpdateMutation.isPending || dictionaryDeleteMutation.isPending}
+                            onClick={() => Modal.confirm({
+                              title: `删除「${record.label}」？`,
+                              content: record.type === 'customer_level'
+                                ? '系统会核对客户、报价和规则是否仍在使用该等级。删除后无法恢复。'
+                                : `系统会核对是否还有产品（含回收站）在使用「${record.label}」；有引用时不能删除。删除后无法恢复。`,
+                              okText: '删除',
+                              okButtonProps: { type: 'danger' },
+                              onOk: () => dictionaryDeleteMutation.mutateAsync(record.id),
+                            })}
+                          >
+                            删除
+                          </Button>
+                        )}
                       </span>
                     ),
                   },

@@ -3,7 +3,7 @@
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -883,6 +883,35 @@ async def update_dictionary(
 # ---- 客户等级（03-API §36）-----------------------------------------------
 
 CUSTOMER_LEVEL_TYPE = "customer_level"
+PRODUCT_CATEGORY_TYPE = "product_category"
+PRODUCT_STYLE_CATEGORY_TYPE = "product_style_category"
+
+DICTIONARY_TYPE_LABELS = {
+    CUSTOMER_LEVEL_TYPE: "客户等级",
+    PRODUCT_CATEGORY_TYPE: "产品大类",
+    PRODUCT_STYLE_CATEGORY_TYPE: "款式分类",
+}
+
+
+async def _product_dictionary_references(
+    session: AsyncSession, type_: str, code: str
+) -> int:
+    """产品分类的引用数。
+
+    产品删除是软删除、可从回收站恢复，所以**连回收站里的产品也一起算**；
+    否则删掉分类后，恢复一个旧产品就会留下找不到显示名的编码。
+    """
+    from app.modules.product.model import Product
+
+    column = (
+        Product.product_category_code
+        if type_ == PRODUCT_CATEGORY_TYPE
+        else Product.style_category_code
+    )
+    return int(
+        await session.scalar(select(func.count(Product.id)).where(column == code))
+        or 0
+    )
 
 
 async def _customer_level_references(session: AsyncSession, code: str) -> list[str]:
@@ -938,13 +967,31 @@ async def delete_dictionary(
     session: AsyncSession = Depends(get_db),
 ):
     row = await session.get(DictionaryItem, item_id, with_for_update=True)
-    if row is None or row.type != CUSTOMER_LEVEL_TYPE:
-        raise AppError(ErrorCode.NOT_FOUND, "客户等级不存在", 404)
+    if row is None or row.type not in DICTIONARY_TYPE_LABELS:
+        raise AppError(ErrorCode.NOT_FOUND, "字典项不存在", 404)
+
+    type_label = DICTIONARY_TYPE_LABELS[row.type]
     if row.enabled:
-        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "请先停用该客户等级", 409)
-    references = await _customer_level_references(session, row.code)
-    if references:
-        raise AppError(ErrorCode.VERSION_CONFLICT, f"该等级已被{'、'.join(references)}引用，无法删除", 409)
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, f"请先停用该{type_label}", 409)
+
+    if row.type == CUSTOMER_LEVEL_TYPE:
+        references = await _customer_level_references(session, row.code)
+        if references:
+            raise AppError(
+                ErrorCode.VERSION_CONFLICT,
+                f"该等级已被{'、'.join(references)}引用，无法删除",
+                409,
+            )
+    else:
+        reference_count = await _product_dictionary_references(session, row.type, row.code)
+        if reference_count:
+            raise AppError(
+                ErrorCode.VERSION_CONFLICT,
+                f"该{type_label}仍被 {reference_count} 个产品使用（含回收站），"
+                "请先在产品中心改掉这些产品的分类",
+                409,
+            )
+
     before = serialize_dictionary(row)
     await session.delete(row)
     await write_audit(
