@@ -20,6 +20,7 @@ import {
   Checkbox,
   DatePicker,
   Input,
+  Modal,
   Select,
   Table,
   TextArea,
@@ -66,6 +67,26 @@ const EMPTY_ITEM: ItemDraft = {
   单价: '',
   数量: '',
   产品备注: '',
+}
+
+/**
+ * 报价版本的审批状态 → 人话。
+ *
+ * 2026-12-07 主人拍板：草稿报价允许选（业务上要能"先出合同后补审批"），
+ * 但必须在版本上写清状态、导出前再拦一道。
+ * 原来 V1 / V2 两个选项长得一模一样，业务员顺手选最新的那版，
+ * 就会把没批过的价格签进合同——这类错不能靠人自觉。
+ */
+const VERSION_STATUS_LABEL: Record<string, string> = {
+  not_submitted: '草稿·未提交',
+  pending: '审批中',
+  approved: '已审批',
+  rejected: '已驳回',
+}
+
+/** 能直接拿来签合同的版本：审批通过，或者已经发给客户（客户手里那版）。 */
+function isVersionSafe(version: { approval_status: string; sent_at?: string | null }) {
+  return version.approval_status === 'approved' || Boolean(version.sent_at)
 }
 
 /** 六个高风险必填项。键名就是模板上的中文名，后端按同一套键找。 */
@@ -288,6 +309,13 @@ export default function ContractBuilderPage() {
     enabled: Boolean(versionId),
   })
 
+  // 当前选中的那个版本（用来在页面上标审批状态、导出前拦一道）
+  const selectedVersion = useMemo(
+    () => (versionsQuery.data ?? []).find((row) => row.id === versionId) ?? null,
+    [versionsQuery.data, versionId],
+  )
+  const selectedVersionUnsafe = Boolean(selectedVersion && !isVersionSafe(selectedVersion))
+
   // 报价版本明细到达后灌进可编辑表格。
   // 这里确实要在 effect 里 setState：数据是异步回来的，而 items 之后还要被业务员改，
   // 不能改成 useMemo 派生（那样一改就被覆盖）。
@@ -413,6 +441,31 @@ export default function ContractBuilderPage() {
   const exportWord = async () => {
     const body = payload()
     if (!body) return
+    // 草稿报价允许选（2026-12-07 主人定：业务上要能先出合同后补审批），
+    // 但导出等于把这份价签字画押，所以最后停一下，不静默放过去。
+    if (selectedVersionUnsafe && selectedVersion) {
+      const statusText =
+        VERSION_STATUS_LABEL[selectedVersion.approval_status] ?? selectedVersion.approval_status
+      const goOn = await new Promise<boolean>((resolve) => {
+        let settled = false
+        const finish = (value: boolean) => {
+          if (!settled) {
+            settled = true
+            resolve(value)
+          }
+        }
+        Modal.confirm({
+          title: '这一版报价还没批',
+          content: `V${selectedVersion.version_no} 现在的状态是「${statusText}」。导出的合同会照这一版的单价和金额算钱，客户签了就是按这个价成交。确定用这版？`,
+          okText: '确认用这版价',
+          cancelText: '回去换一版',
+          onOk: () => finish(true),
+          onCancel: () => finish(false),
+          afterClose: () => finish(false),
+        })
+      })
+      if (!goOn) return
+    }
     setBusy('export')
     try {
       const customerName =
@@ -708,6 +761,15 @@ export default function ContractBuilderPage() {
               disabled={!customerId}
               style={{ width: 260 }}
               loading={quotesQuery.isLoading}
+              // 2026-12-07：主人看到「暂无数据」以为客户没有报价，其实请求还在路上。
+              // 把「正在取」和「确实没有」分开写，省得下次又去查库。
+              emptyContent={
+                quotesQuery.isError
+                  ? '报价没取到，刷新一下再试'
+                  : quotesQuery.isLoading
+                    ? '正在取这家的报价…'
+                    : '这家公司名下没有报价单'
+              }
               value={quoteId ?? undefined}
               optionList={(quotesQuery.data?.items ?? []).map((row) => ({
                 value: row.id,
@@ -722,12 +784,13 @@ export default function ContractBuilderPage() {
             <Select
               placeholder={quoteId ? '选版本' : '先选报价单'}
               disabled={!quoteId}
-              style={{ width: 180 }}
+              style={{ width: 200 }}
               loading={versionsQuery.isLoading}
               value={versionId ?? undefined}
+              // 版本号后面直接挂审批状态：业务员看一眼就知道哪个是批过的
               optionList={(versionsQuery.data ?? []).map((row) => ({
                 value: row.id,
-                label: `V${row.version_no}`,
+                label: `V${row.version_no} · ${VERSION_STATUS_LABEL[row.approval_status] ?? row.approval_status}`,
               }))}
               onChange={(value) => setVersionId(Number(value))}
             />
@@ -736,6 +799,26 @@ export default function ContractBuilderPage() {
               加一行
             </Button>
           </div>
+
+          {selectedVersionUnsafe && selectedVersion && (
+            <div
+              style={{
+                marginBottom: 12,
+                padding: '10px 14px',
+                borderRadius: 8,
+                fontSize: 13,
+                lineHeight: 1.6,
+                background: 'var(--crm-warning-soft, #fffbe6)',
+                border: '1px solid var(--crm-warning-line, #ffe58f)',
+                color: 'var(--crm-text-1)',
+              }}
+            >
+              你选的是 <b>V{selectedVersion.version_no}</b>，审批状态是
+              <b>「{VERSION_STATUS_LABEL[selectedVersion.approval_status] ?? selectedVersion.approval_status}」</b>
+              ，这个价格还没批。导出的合同会照这一版的数字算钱——要么回去换一版已审批的，
+              要么确认这版就是要用的价。
+            </div>
+          )}
 
           <div style={ITEM_HEAD}>
             <span>产品名称</span>
