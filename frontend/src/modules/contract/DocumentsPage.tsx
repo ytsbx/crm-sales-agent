@@ -802,8 +802,37 @@ export default function DocumentsPage() {
                 render: (v: string, record: ContractDocument) => (
                   <div>
                     <div>{v}</div>
-                    <div style={{ marginTop: 2, fontSize: 11, color: 'var(--crm-text-3)' }}>
-                      {record.doc_type_label ?? '-'}
+                    <div style={{
+                      marginTop: 2,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 4,
+                      minWidth: 0,
+                      fontSize: 11,
+                      color: 'var(--crm-text-3)',
+                    }}>
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {record.doc_type_label ?? '-'}
+                      </span>
+                      {/* 签署回传视频只存 NAS 链接，台账得一眼看出这单传没传：
+                          不标的话只能逐份点开详情才知道（2026-12-07 主人要求）。 */}
+                      {(record.media_link_count ?? 0) > 0 && (
+                        <span
+                          title={`已登记 ${record.media_link_count} 个签署视频链接`}
+                          style={{
+                            flex: 'none',
+                            padding: '0 4px',
+                            borderRadius: 4,
+                            background: 'rgba(47, 109, 246, .10)',
+                            color: '#2f6df6',
+                            fontSize: 10.5,
+                            fontWeight: 600,
+                            lineHeight: '15px',
+                          }}
+                        >
+                          视频 {record.media_link_count}
+                        </span>
+                      )}
                     </div>
                   </div>
                 ),

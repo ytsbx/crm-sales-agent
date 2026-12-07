@@ -98,6 +98,8 @@ export interface ContractDocument {
   signed_files?: ContractSignedFile[]
   /** 签署回传的外部文件（视频在 NAS/网盘，CRM 只存链接），只有详情接口返回 */
   media_links?: ContractMediaLink[]
+  /** 已登记的签署视频链接条数（列表和详情都给），台账据此标"这单有视频" */
+  media_link_count?: number
   status: string
   status_label: string
   expiry_date: string | null

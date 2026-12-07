@@ -427,6 +427,8 @@ async def get_document(
     result["signed_files"] = await svc.list_signed_files(session, doc.id)
     # 签署回传的外部文件（视频在 NAS，CRM 只存链接）：详情页要能直接列出并打开。
     result["media_links"] = await svc.list_media_links(session, doc.id)
+    # 列表接口用聚合给这个数；详情这里直接数明细，两个入口对同一份合同必须同值。
+    result["media_link_count"] = len(result["media_links"])
     # **OA 行的活数据**（2026-10-16 加）：`filled_data._dingtalk_oa` 只是快照，
     # 里面没有行 id、也没有 `allowed_actions` —— 而"结果待人工核对"时的
     # 认领/重发/作废三个按钮**必须**按服务端给的动作清单渲染（前端自己判状态

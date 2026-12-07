@@ -4,7 +4,7 @@ import hashlib
 import json
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import or_, select, text, update
+from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -150,6 +150,7 @@ def serialize_document(
     *,
     customer_name: str | None = None,
     parent_doc_no: str | None = None,
+    media_link_count: int = 0,
 ) -> dict:
     filled = doc.filled_data or {}
     header = filled.get("_header") or {}
@@ -163,6 +164,9 @@ def serialize_document(
         # 台账上显示**当前**客户名（改了名要在台账里找得到）；
         # 下载出来的原件走 header 快照，两者故意不同，见 service._header_snapshot。
         "customer_name": customer_name or header.get("customer_name"),
+        # 签署回传视频（存在 NAS，库里只存链接）的条数：台账据此标出"这单有视频"。
+        # 详情页读的是 media_links 明细，这里的数字只给列表用。
+        "media_link_count": media_link_count,
         "order_id": doc.order_id,
         "quote_id": doc.quote_id,
         "quote_version_id": doc.quote_version_id,
@@ -1176,11 +1180,29 @@ async def list_documents(
                 )
             ).all()
         )
+    # 视频条数同理批量聚合：台账要标"这单有视频"，逐份 count 又是一轮 N+1。
+    # 软删的链接不算（删掉的视频不该还挂在台账上）。
+    media_counts: dict[int, int] = {}
+    doc_ids = [doc.id for doc in docs]
+    if doc_ids:
+        media_counts = dict(
+            (
+                await session.execute(
+                    select(ContractMediaLink.document_id, func.count(ContractMediaLink.id))
+                    .where(
+                        ContractMediaLink.document_id.in_(doc_ids),
+                        ContractMediaLink.deleted_at.is_(None),
+                    )
+                    .group_by(ContractMediaLink.document_id)
+                )
+            ).all()
+        )
     return [
         serialize_document(
             doc,
             customer_name=names.get(doc.customer_id),
             parent_doc_no=parent_nos.get(doc.parent_id) if doc.parent_id else None,
+            media_link_count=media_counts.get(doc.id, 0),
         )
         for doc in docs
     ], total
