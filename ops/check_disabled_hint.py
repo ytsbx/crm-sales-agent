@@ -141,6 +141,19 @@ EXEMPT: dict[str, str] = {
     "modules/contract/ContractOaForm.tsx": "只有文件上传中的瞬时禁用，输入框自身显示上传状态",
     # 撞单裁定：未选结论时提交按钮禁用，结论选项就在同一卡片
     "modules/customer/DuplicateCasePage.tsx": "未选择裁定结论时提交按钮禁用，结论选项就在同一卡片；其余为提交中瞬时禁用",
+    # 合同起草：客户/报价/版本下拉的占位符直接写「先选客户 / 先选报价单」；
+    # 明细锁定仅因已选择报价版本，版本选择器就在同一表单顶部。
+    "modules/contract/ContractBuilderPage.tsx": "下拉占位符已写「先选客户/先选报价单」；明细锁定仅因已选报价版本，版本选择器就在同一行",
+    # 装箱人工成本：编辑入口只在读取中/保存中禁用，保存按钮自带 loading。
+    "modules/pricing/SkuPackingCostPanel.tsx": "仅读取中/保存中的瞬时禁用，保存按钮自带 loading",
+    # 套装图片删除：仅删除请求中的瞬时禁用。
+    "modules/product/ProductBundlesPanel.tsx": "仅删除图片请求中的瞬时禁用",
+    # SKU 装箱成本字段：读取中占位符写「读取中…」，读取失败时就地写「当前值读取失败，暂不能修改」并给重试。
+    "modules/product/SkuPackingCostField.tsx": "读取中占位符与读取失败提示都在字段下方，失败时可重试",
+    # 客户评价：提交后整表单锁定，提交按钮显示「提交中」/「重试提交」。
+    "modules/satisfaction/CustomerSurveyPage.tsx": "提交中整表单锁定，提交按钮显示「提交中」，失败显示「重试提交」",
+    # 个人资料：刷新权限只在还没拿到当前用户时禁用，页面字段与权限读取状态就在同一屏。
+    "modules/settings/PersonalProfilePanel.tsx": "仅在未取到当前用户时禁用；字段显示「-」，权限区显示读取状态",
 }
 
 
