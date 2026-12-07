@@ -478,7 +478,7 @@ export default function ProductListPage() {
             itemKey="name-changes"
             tab={(
               <span>
-                名称待确认
+                资料待确认
                 {(nameChangeCountQuery.data?.count ?? 0) > 0 && (
                   <span className="product-tab-count">{nameChangeCountQuery.data?.count}</span>
                 )}

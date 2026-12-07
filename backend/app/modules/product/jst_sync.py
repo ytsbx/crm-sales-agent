@@ -19,8 +19,18 @@ from app.core.audit import write_audit
 from app.core.config import settings
 from app.core.database import SessionLocal
 from app.modules.erp.collection import get_or_create_cursor, _claim_cursor, _lock_owned_cursor
+from app.modules.notification import service as notification_service
+from app.modules.product.field_overrides import (
+    display_value,
+    field_label,
+    has_manual_override,
+    json_value,
+)
 from app.modules.product.model import Product, Sku, SkuIdentitySource, SkuBundleComponent
-from app.modules.product.name_changes import notify_pending_name_changes, record_name_change
+from app.modules.product.name_changes import (
+    notify_pending_field_changes,
+    record_field_change,
+)
 from app.modules.pricing.model import ProductCost
 from app.modules.product.service import lock_product, lock_sku_with_product
 
@@ -154,7 +164,10 @@ def fill_product_style_name(product, name, *, apply=True):
 
 
 async def _sync_jst_price(session, sku_id, item):
-    """把聚水潭两个价格写入当前生效价格行；价格没变不制造新版本。
+    """把聚水潭两个价格写入当前生效价格行；返回真正变化的价格字段。
+
+    返回值是 [(字段, 旧值, 新值)]。没有当前价格行时只建基线，不算“更新”，
+    避免第一次全量同步给每个 SKU 都发一条价格通知。
 
     - 当天已有价格行：原地更新（同日导入/同步幂等）；
     - 跨天价格变化：封旧行到昨天，插今天的新行，保留可解释的生效区间；
@@ -174,31 +187,38 @@ async def _sync_jst_price(session, sku_id, item):
     rows = list((await session.execute(stmt)).scalars().all())
     if rows and len([row for row in rows if row.effective_from == rows[0].effective_from]) > 1:
         # 同日多版本属于历史歧义，交给价格中心人工处理；同步不擅自挑一条。
-        return False
+        return []
     current = rows[0] if rows else None
     # 字段缺席 = 本次不提供这个价格（保留旧值）；字段存在但为 null = 聚水潭清空了它。
     factory_cost = item['cost_price'] if 'cost_price' in item else (current.factory_cost if current else None)
     sale_price = item['sale_price'] if 'sale_price' in item else (current.sale_price if current else None)
 
+    def changes():
+        if current is None:
+            return []
+        result = []
+        if current.factory_cost != factory_cost:
+            result.append(('factory_cost', current.factory_cost, factory_cost))
+        if current.sale_price != sale_price:
+            result.append(('sale_price', current.sale_price, sale_price))
+        return result
+
     if current is not None and current.effective_from == today:
-        changed = (
-            current.factory_cost != factory_cost
-            or current.sale_price != sale_price
-            or current.cost_complete != (factory_cost is not None)
-        )
-        if changed:
+        result = changes()
+        if result:
             current.factory_cost = factory_cost
             current.sale_price = sale_price
             current.cost_complete = factory_cost is not None
             current.remark = current.remark or '聚水潭同步'
-        return changed
+        return result
 
     if current is not None and current.factory_cost == factory_cost and current.sale_price == sale_price:
-        return False
+        return []
+    result = changes()
     if current is not None:
         current.effective_to = today - timedelta(days=1)
     if factory_cost is None and sale_price is None:
-        return True
+        return []
     session.add(ProductCost(
         sku_id=sku_id,
         factory_cost=factory_cost,
@@ -208,20 +228,48 @@ async def _sync_jst_price(session, sku_id, item):
         effective_from=today,
         remark='聚水潭同步',
     ))
-    return True
+    return result
 
 
 async def apply_records(session, records, *, kind="sku", image_checker=None):
     """Caller owns transaction. A conflicting page rolls back without advancing its cursor.
 
-    `image_checker` is injected by the real sync path; direct imports/tests can
-    leave it None so importing catalog rows never performs network I/O.
+    默认行为：聚水潭有值就覆盖 CRM；只有带“人工维护”标记的字段不覆盖，
+    改为登记资料待确认。自动覆盖会按产品合并发一条管理员通知。
     """
     if kind not in ('sku', 'bundle'):
         raise ValueError('未知商品同步类型')
     identity_key = 'jst_id' if kind == 'sku' else 'jst_bundle_code'
-    counts = {'created':0, 'updated':0, 'skipped':0}
-    touched = set()
+    counts = {'created': 0, 'updated': 0, 'skipped': 0}
+    touched: set[int] = set()
+    auto_changes: dict[int, list[dict]] = {}
+
+    def add_auto(product_id: int, entity_type: str, entity_code: str, field: str,
+                 old_value, new_value) -> None:
+        auto_changes.setdefault(product_id, []).append({
+            'entity_type': entity_type,
+            'entity_code': entity_code,
+            'field_name': field,
+            'field_label': field_label(entity_type, field),
+            'old_value': json_value(old_value),
+            'new_value': json_value(new_value),
+        })
+
+    async def add_pending(product_id: int, entity_type: str, entity_id: int, field: str,
+                          local_value, external_value) -> bool:
+        row, changed = await record_field_change(
+            session,
+            entity_type=entity_type,
+            entity_id=entity_id,
+            product_id=product_id,
+            field_name=field,
+            local_value=local_value,
+            external_value=external_value,
+        )
+        if row is not None:
+            touched.add(product_id)
+        return changed
+
     for raw in records:
         item = normalize_record(raw, kind=kind)
         if item is None:
@@ -249,65 +297,63 @@ async def apply_records(session, records, *, kind="sku", image_checker=None):
             if product is None or product.deleted_at is not None:
                 counts['skipped'] += 1
                 continue
+        product_is_new = product is None
         if product is None:
             product = Product(name=f"款式 {item['style']}", jst_style_code=item['style'],
                               source_image_url=None)
             session.add(product)
             await session.flush()
-        # ---- 产品图：聚水潭款图优先；新地址失效时保留已有图，页面再回退到 SKU 图。
+
+        # ---- 产品图：聚水潭款图优先；人工维护过的产品图不覆盖，挂待确认。
         style_image_changed = False
-        # 只有首选地址真的变了才探测；同一张图每分钟重复 HEAD 没有意义。
+        product_pending = False
         if item['style_image_candidates'] and item['style_image_candidates'][0] != product.source_image_url:
             resolved = await _resolved_image(
                 item['style_image_candidates'], image_checker, fallback=product.source_image_url,
             )
             if resolved != product.source_image_url:
-                product.source_image_url = resolved
-                style_image_changed = True
-        # ---- SKU 图：新地址只在变化时探测；404/410 时退回上一张好图。
-        incoming_image = item['image']
-        if item['image_candidates']:
-            if sku is None or item['image_candidates'][0] != sku.source_image_url:
-                incoming_image = await _resolved_image(
-                    item['image_candidates'], image_checker,
-                    fallback=sku.source_image_url if sku is not None else None,
-                )
-            else:
-                incoming_image = sku.source_image_url
-        elif sku is not None:
-            incoming_image = sku.source_image_url
-        else:
-            incoming_image = None
-        if incoming_image is None and (item['image_candidates'] or item['image_invalid']):
-            item['image_invalid'] = True
-        item['image'] = incoming_image
-        # ---- 产品名称：聚水潭父级款名只做“这次改没改”的基线，不覆盖 CRM 业务名。
+                if has_manual_override(product, 'source_image_url'):
+                    product_pending = await add_pending(
+                        product.id, 'product', product.id, 'source_image_url',
+                        product.source_image_url, resolved,
+                    ) or product_pending
+                else:
+                    old_image = product.source_image_url
+                    product.source_image_url = resolved
+                    style_image_changed = True
+                    if not product_is_new and old_image is not None:
+                        add_auto(product.id, 'product', product.jst_style_code or '',
+                                 'source_image_url', old_image, resolved)
+
+        # ---- 产品名称：首次只建基线，不制造历史差异；之后聚水潭改名默认覆盖。
         style_name = (item['style_name'] or '').strip() or None
         name_filled = False
-        product_name_changed = False
         if style_name:
             placeholder_name = f"款式 {product.jst_style_code}"
             if not product.jst_style_name:
-                # 第一次建立基线：本地已有业务名就保留，绝不拿同步把人工名洗掉。
+                # 第一次建立基线：本地已有业务名就保留，绝不拿首次全量把人工名洗掉。
                 product.jst_style_name = style_name
-                if product.name == placeholder_name:
+                if product.name == placeholder_name or not (product.name or '').strip():
                     product.name = style_name
                     name_filled = True
             elif product.jst_style_name != style_name:
-                # 聚水潭这次确实改名了。本地名不一致就挂待确认，由管理员拍板。
                 product.jst_style_name = style_name
                 if product.name == placeholder_name or not (product.name or '').strip():
                     product.name = style_name
                     name_filled = True
                 elif product.name != style_name:
-                    _, product_name_changed = await record_name_change(
-                        session,
-                        entity_type="product",
-                        entity_id=product.id,
-                        product_id=product.id,
-                        local_name=product.name,
-                        external_name=style_name,
-                    )
+                    if has_manual_override(product, 'name'):
+                        product_pending = await add_pending(
+                            product.id, 'product', product.id, 'name',
+                            product.name, style_name,
+                        ) or product_pending
+                    else:
+                        old_name = product.name
+                        product.name = style_name
+                        name_filled = True
+                        if not product_is_new:
+                            add_auto(product.id, 'product', product.jst_style_code or '',
+                                     'name', old_name, style_name)
             elif product.name == placeholder_name:
                 product.name = style_name
                 name_filled = True
@@ -327,59 +373,142 @@ async def apply_records(session, records, *, kind="sku", image_checker=None):
             )
             previous_external_name = previous_source.external_name if previous_source else None
 
+        sku_pending = False
+        previous_code = None
         if sku is None:
-            # Unit is intentionally unknown: importing three fields does not approve a quote.
-            sku = Sku(product_id=product.id, sku_code=item['code'], unit='', **{identity_key:item['uid']})
+            # Unit is intentionally unknown: importing catalog fields does not approve a quote.
+            sku = Sku(product_id=product.id, sku_code=item['code'], unit='',
+                      weight=item.get('weight'), **{identity_key: item['uid']})
             session.add(sku)
+            applied_code = item['code']
             applied_name = item['name']
+            applied_image = item['image']
+            if item['image_candidates']:
+                applied_image = await _resolved_image(
+                    item['image_candidates'], image_checker, fallback=None,
+                )
+            applied_enabled = item['enabled']
             counts['created'] += 1
         else:
-            local_name = (sku.name or '').strip()
+            old_code = sku.sku_code
+            previous_code = old_code
+            old_name = sku.name or ''
+            old_image = sku.source_image_url
+            old_enabled = sku.jst_enabled
+            old_weight = sku.weight
+
+            # 名称
+            applied_name = old_name
             incoming_name = item['name']
-            name_change_recorded = False
-            if not local_name:
-                # 本地没有名字可保护，直接用聚水潭的。
+            if not old_name.strip():
                 applied_name = incoming_name
             elif previous_external_name is None:
-                # 第一次见到这个来源名：只建基线，不把本地名洗掉，也不制造历史差异。
-                applied_name = local_name
+                # 第一次见到这个来源名：只建基线，不覆盖已有本地名。
+                applied_name = old_name
             elif previous_external_name == incoming_name:
-                # 聚水潭没改名：本地名可能是管理员选过“保留 CRM”，继续保留。
-                applied_name = local_name
-            elif local_name == incoming_name:
+                applied_name = old_name
+            elif old_name == incoming_name:
                 applied_name = incoming_name
+            elif has_manual_override(sku, 'name'):
+                sku_pending = await add_pending(
+                    product.id, 'sku', sku.id, 'name', old_name, incoming_name,
+                ) or sku_pending
+                applied_name = old_name
             else:
-                # 聚水潭改了名，本地名不同：登记待确认，先保留本地。
-                _, name_change_recorded = await record_name_change(
-                    session,
-                    entity_type="sku",
-                    entity_id=sku.id,
-                    product_id=product.id,
-                    local_name=local_name,
-                    external_name=incoming_name,
-                )
-                applied_name = local_name
-            if style_image_changed or name_filled or product_name_changed or name_change_recorded or (
-                sku.sku_code, sku.name, sku.source_image_url, sku.jst_enabled, sku.status
-            ) != (item['code'], applied_name, item['image'], item['enabled'], 'active' if item['enabled'] == 1 else 'disabled'):
+                applied_name = incoming_name
+                add_auto(product.id, 'sku', old_code, 'name', old_name, incoming_name)
+
+            # 编码
+            applied_code = old_code
+            if old_code != item['code']:
+                if has_manual_override(sku, 'sku_code'):
+                    sku_pending = await add_pending(
+                        product.id, 'sku', sku.id, 'sku_code', old_code, item['code'],
+                    ) or sku_pending
+                else:
+                    applied_code = item['code']
+                    add_auto(product.id, 'sku', old_code, 'sku_code', old_code, item['code'])
+
+            # 图片
+            applied_image = old_image
+            incoming_image = item['image']
+            if item['image_candidates']:
+                if item['image_candidates'][0] != old_image:
+                    incoming_image = await _resolved_image(
+                        item['image_candidates'], image_checker, fallback=old_image,
+                    )
+                else:
+                    incoming_image = old_image
+            elif old_image is not None:
+                incoming_image = old_image
+            if incoming_image is None and (item['image_candidates'] or item['image_invalid']):
+                item['image_invalid'] = True
+            item['image'] = incoming_image
+            if incoming_image != old_image:
+                if has_manual_override(sku, 'source_image_url'):
+                    sku_pending = await add_pending(
+                        product.id, 'sku', sku.id, 'source_image_url', old_image, incoming_image,
+                    ) or sku_pending
+                else:
+                    applied_image = incoming_image
+                    if old_image is not None:
+                        add_auto(product.id, 'sku', old_code, 'source_image_url', old_image, incoming_image)
+
+            # 启停
+            applied_enabled = old_enabled
+            if old_enabled != item['enabled']:
+                if has_manual_override(sku, 'jst_enabled'):
+                    sku_pending = await add_pending(
+                        product.id, 'sku', sku.id, 'jst_enabled', old_enabled, item['enabled'],
+                    ) or sku_pending
+                else:
+                    applied_enabled = item['enabled']
+                    add_auto(product.id, 'sku', old_code, 'jst_enabled', old_enabled, item['enabled'])
+
+            # 单重：默认覆盖；人工维护时不覆盖。空值/旧脏值(<=0)直接补，不打扰。
+            if item.get('weight') is not None:
+                incoming_weight = item['weight']
+                if old_weight is None or old_weight <= 0:
+                    sku.weight = incoming_weight
+                elif old_weight != incoming_weight:
+                    if has_manual_override(sku, 'weight'):
+                        sku_pending = await add_pending(
+                            product.id, 'sku', sku.id, 'weight', old_weight, incoming_weight,
+                        ) or sku_pending
+                    else:
+                        sku.weight = incoming_weight
+                        add_auto(product.id, 'sku', old_code, 'weight', old_weight, incoming_weight)
+
+            changed = (
+                old_code, old_name, old_image, old_enabled, old_weight
+            ) != (
+                applied_code, applied_name, applied_image, applied_enabled, sku.weight
+            )
+            if changed or sku_pending:
                 counts['updated'] += 1
+
         if item['image_invalid']:
             import logging
             logging.getLogger(__name__).warning('商品图片地址不可用，保留原图片，编码=%s', item['code'])
             item['image'] = sku.source_image_url
-        changed_identity = (sku.sku_code, sku.name, sku.source_image_url) != (item['code'], applied_name, item['image'])
-        sku.jst_enabled = item['enabled']
-        sku.status = 'active' if item['enabled'] == 1 else 'disabled'
-        old_code = sku.sku_code
-        sku.sku_code, sku.name, sku.source_image_url = item['code'], applied_name, item['image']
+        sku.sku_code = applied_code
+        sku.name = applied_name
+        sku.source_image_url = applied_image
+        sku.jst_enabled = applied_enabled
+        sku.status = 'active' if applied_enabled == 1 else 'disabled'
         await session.flush()
-        if ('cost_price' in item or 'sale_price' in item) and await _sync_jst_price(session, sku.id, item):
-            counts['updated'] += 1
+        if 'cost_price' in item or 'sale_price' in item:
+            price_changes = await _sync_jst_price(session, sku.id, item)
+            for field, old_value, new_value in price_changes:
+                add_auto(product.id, 'sku', sku.sku_code, field, old_value, new_value)
+            if price_changes:
+                counts['updated'] += 1
+
         now = datetime.now(UTC)
-        if old_code != item['code']:
+        if previous_code and previous_code != item['code'] and applied_code == item['code']:
             old = await session.scalar(select(SkuIdentitySource).where(
                 SkuIdentitySource.system_type == 'JST', SkuIdentitySource.shop_id == '*',
-                SkuIdentitySource.external_code == old_code))
+                SkuIdentitySource.external_code == previous_code))
             if old:
                 old.match_status, old.superseded_by_code = 'renamed', item['code']
         source = await session.scalar(select(SkuIdentitySource).where(
@@ -393,28 +522,73 @@ async def apply_records(session, records, *, kind="sku", image_checker=None):
             session.add(source)
         source.sku_id, source.external_name = sku.id, item['name']
         source.match_status, source.match_basis, source.last_seen_at = 'matched', 'external_code', now
-        source.source_payload = {'name':item['name']}
+        source.source_payload = {'name': item['name']}
         if components is not None:
             previous = dict((await session.execute(select(SkuBundleComponent.component_code, SkuBundleComponent.quantity)
                               .where(SkuBundleComponent.bundle_sku_id == sku.id))).all())
             if previous != components:
+                if not is_new:
+                    add_auto(product.id, 'sku', sku.sku_code, 'components', previous, components)
                 await session.execute(delete(SkuBundleComponent).where(SkuBundleComponent.bundle_sku_id == sku.id))
                 for code, qty in components.items():
                     session.add(SkuBundleComponent(bundle_sku_id=sku.id, component_code=code, quantity=qty))
-                if not is_new and not changed_identity:
+                if not is_new and not sku_pending:
                     counts['updated'] += 1
-        touched.add(product.id)
-    # A SKU may supply a preview, never the parent name: one style can contain different sizes.
+        if style_image_changed or name_filled or product_pending:
+            counts['updated'] += 1
+
     if touched:
-        # 产品图只认聚水潭款图；没有款图时保持为空，由展示层回退到 SKU 图。
-        # 改名通知失败不能把整页商品同步回滚；待确认记录已落库，下次同步会补发。
+        # 通知失败不能把整页商品同步回滚；待确认记录已落库，下次同步会补发。
         try:
             async with session.begin_nested():
-                await notify_pending_name_changes(session, touched)
+                await notify_pending_field_changes(session, touched)
         except Exception as error:
             import logging
-            logging.getLogger(__name__).warning('聚水潭改名通知生成失败：%s', type(error).__name__)
+            logging.getLogger(__name__).warning('聚水潭资料待确认通知生成失败：%s', type(error).__name__)
+    if auto_changes:
+        try:
+            async with session.begin_nested():
+                await _notify_auto_changes(session, auto_changes)
+        except Exception as error:
+            import logging
+            logging.getLogger(__name__).warning('聚水潭自动覆盖通知生成失败：%s', type(error).__name__)
     return counts
+
+
+async def _notify_auto_changes(session, changes_by_product: dict[int, list[dict]]) -> int:
+    """按产品合并一条“聚水潭已自动覆盖”通知。"""
+    if not changes_by_product:
+        return 0
+    products = {
+        row.id: row.name
+        for row in (await session.execute(
+            select(Product).where(Product.id.in_(changes_by_product.keys()))
+        )).scalars().all()
+    }
+    sent = 0
+    for product_id, changes in changes_by_product.items():
+        product_name = products.get(product_id) or f"产品 {product_id}"
+        labels = []
+        for change in changes[:5]:
+            prefix = '产品' if change['entity_type'] == 'product' else f"SKU {change['entity_code']}"
+            old = display_value(change['entity_type'], change['field_name'], change['old_value'])
+            new = display_value(change['entity_type'], change['field_name'], change['new_value'])
+            labels.append(f"{prefix} {change['field_label']}「{old}」→「{new}」")
+        more = f" 等 {len(changes)} 项" if len(changes) > 5 else ""
+        content = (
+            f"「{product_name}」聚水潭资料已自动更新：{'；'.join(labels)}{more}。"
+            "如不希望被覆盖，请在产品中心手工修改对应字段；手工改过的字段以后会进入资料待确认。"
+        )
+        sent += await notification_service.notify_approvers(
+            session,
+            permission_code="product:manage",
+            type_="product_jst_auto_update",
+            title="聚水潭资料已自动更新",
+            content=content,
+            business_type="product_jst_auto_update",
+            business_id=product_id,
+        )
+    return sent
 
 
 async def _read_catalog(*arguments):

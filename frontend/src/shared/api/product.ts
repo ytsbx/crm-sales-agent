@@ -98,8 +98,12 @@ export interface ProductNameChange {
   product_id: number
   product_name?: string | null
   entity_code?: string | null
+  field_name: string
+  field_label: string
   local_name: string
   external_name: string
+  local_value?: unknown
+  external_value?: unknown
   source: string
   status: string
   resolution?: string | null

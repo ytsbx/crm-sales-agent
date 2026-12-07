@@ -26,6 +26,7 @@ from app.modules.integration.model import IntegrationDiff
 from app.modules.product import master as master_svc
 from app.modules.product import name_changes as name_change_svc
 from app.modules.product import service as svc
+from app.modules.product.field_overrides import mark_manual_override
 from app.modules.product.model import Product, Sku
 from app.modules.product.schema import (
     ProductCreate,
@@ -225,8 +226,14 @@ async def update_product(
         await ensure_dictionary_value(session, type="product_style_category",
                                       code=changes["style_category_code"], field_label="款式分类")
     _check_edit_baseline(product, changes, payload.expected_fields)
+    changed_fields = []
     for field, value in changes.items():
+        if getattr(product, field) != value:
+            changed_fields.append(field)
         setattr(product, field, value)
+    for field in changed_fields:
+        # 手工改过的产品字段，聚水潭同步不再直接覆盖。
+        mark_manual_override(product, field, user_id=user.id)
     await session.flush()
     await write_audit(
         session,
@@ -467,8 +474,14 @@ async def update_sku(
     if "sku_code" in data:
         await svc.ensure_sku_code_unique(session, data["sku_code"], exclude_id=sku.id)
     before = svc.serialize_sku(sku)
+    changed_fields = []
     for field, value in data.items():
+        if getattr(sku, field) != value:
+            changed_fields.append(field)
         setattr(sku, field, value)
+    for field in changed_fields:
+        # 管理员手工保存过的字段，聚水潭再来新值时不覆盖，改走资料待确认。
+        mark_manual_override(sku, field, user_id=user.id)
     try:
         await session.flush()
     except IntegrityError as exc:
@@ -1194,7 +1207,7 @@ async def list_product_name_changes(
     _: CurrentUser = Depends(require_permission("product:manage")),
     session: AsyncSession = Depends(get_db),
 ):
-    """聚水潭改名待确认队列。只有产品管理权限能看，避免普通业务员误点。"""
+    """聚水潭资料待确认队列。只有产品管理权限能看，避免普通业务员误点。"""
     return ok(await name_change_svc.list_name_changes(
         session, status=status, page=page, page_size=page_size,
     ))
@@ -1216,7 +1229,7 @@ async def resolve_product_name_change(
     user: CurrentUser = Depends(require_permission("product:manage")),
     session: AsyncSession = Depends(get_db),
 ):
-    """管理员拍板：采用聚水潭名称，或保留 CRM 当前名称。"""
+    """管理员拍板：采用聚水潭值，或保留 CRM 当前值。"""
     change, before = await name_change_svc.resolve_name_change(
         session, change_id=change_id, resolution=payload.resolution,
         note=payload.note, user_id=user.id,

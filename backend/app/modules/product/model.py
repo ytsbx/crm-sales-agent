@@ -55,6 +55,9 @@ class Product(Base, IdMixin, TimestampMixin):
     product_category_code: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     style_category_code: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     source_image_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: 字段级“人工维护”标记：{字段名: {by, at}}。聚水潭同步遇到这些字段只挂待确认，
+    #: 不直接覆盖；管理员在待确认里选“采用聚水潭”后删除对应键。
+    manual_fields: Mapped[dict | None] = mapped_column(JSONType, nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     knowledge: Mapped[str | None] = mapped_column(Text, nullable=True)  # 产品知识，供 Agent 检索
     status: Mapped[str] = mapped_column(String(32), default="active")
@@ -75,6 +78,8 @@ class Sku(Base, IdMixin, TimestampMixin):
     jst_enabled: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     jst_bundle_code: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
     source_image_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: 字段级“人工维护”标记；聚水潭同步只跳过被标记的字段，其余字段照常覆盖。
+    manual_fields: Mapped[dict | None] = mapped_column(JSONType, nullable=True)
     name: Mapped[str | None] = mapped_column(String(200), nullable=True)
     specification: Mapped[str | None] = mapped_column(String(200), nullable=True)
     color: Mapped[str | None] = mapped_column(String(64), nullable=True)
@@ -262,18 +267,19 @@ class SkuWarehouseStock(Base, IdMixin):
 
 
 class ProductNameChange(Base, IdMixin, TimestampMixin):
-    """聚水潭改名待确认：只登记差异，管理员拍板后才改本地名称。
+    """聚水潭资料待确认：只登记字段差异，管理员拍板后才改本地值。
 
     为什么单独一张表，而不直接复用 SKU 主数据差异：
-    产品名和 SKU 名都可能被聚水潭改，但“产品资料”这一层没有 SKU 字段权威表；
-    而且改名确认只需要二选一（采用来源 / 保留本地），比通用字段差异轻。
+    聚水潭会改产品图、产品名、SKU 图、SKU 名、编码、启停、重量等字段，
+    但“产品资料”这一层没有 SKU 字段权威表；而且这里的处理只需要二选一
+    （采用来源 / 保留本地），比通用字段差异轻。
     """
     __tablename__ = "product_name_changes"
     __table_args__ = (
-        # 同一个对象同一时间只允许一条待确认；否则同步每跑一次就多一条。
+        # 同一个对象的同一个字段同一时间只允许一条待确认；否则同步每跑一次就多一条。
         Index(
             "uq_product_name_change_pending",
-            "entity_type", "entity_id",
+            "entity_type", "entity_id", "field_name",
             unique=True,
             postgresql_where=text("status = 'pending'"),
             sqlite_where=text("status = 'pending'"),
@@ -284,8 +290,14 @@ class ProductNameChange(Base, IdMixin, TimestampMixin):
     entity_type: Mapped[str] = mapped_column(String(16))  # product / sku
     entity_id: Mapped[int] = mapped_column(BigInteger)
     product_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("products.id"), nullable=False)
+    #: 字段名（name / weight / source_image_url / sku_code / jst_enabled …）。
+    #: 名称待确认是它的第一个场景，所以表名保留历史名字，行为已扩展为“资料待确认”。
+    field_name: Mapped[str] = mapped_column(String(64), default="name")
     local_name: Mapped[str] = mapped_column(String(200))
     external_name: Mapped[str] = mapped_column(String(200))
+    #: 结构化值；名称字段同时保留 local_name/external_name 兼容旧前端与旧数据。
+    local_value: Mapped[Any | None] = mapped_column(JSONType, nullable=True)
+    external_value: Mapped[Any | None] = mapped_column(JSONType, nullable=True)
     source: Mapped[str] = mapped_column(String(16), default="JST")
     status: Mapped[str] = mapped_column(String(16), default="pending")
     # 已发过通知的时间；外部名称再次变化时清空，允许重新提醒。

@@ -124,12 +124,12 @@ async def test_notify_groups_by_product_and_retries_without_recipient(catalog, m
     assert await svc.notify_pending_name_changes(session, {product.id}) == 0
     assert len(calls) == 1
     assert calls[0]["permission_code"] == "product:manage"
-    assert calls[0]["type_"] == "product_name_change"
-    assert calls[0]["business_type"] == "product_name_change"
+    assert calls[0]["type_"] == "product_field_change"
+    assert calls[0]["business_type"] == "product_field_change"
     assert calls[0]["business_id"] > 0
-    assert "2 个名称" in calls[0]["content"]
-    assert "产品「猫窝坐垫」→「聚水潭产品名」" in calls[0]["content"]
-    assert "SKU「橙色坐垫」→「橙色坐垫新版」" in calls[0]["content"]
+    assert "2 个字段" in calls[0]["content"]
+    assert "产品名称「猫窝坐垫」→「聚水潭产品名」" in calls[0]["content"]
+    assert "SKU 名称「橙色坐垫」→「橙色坐垫新版」" in calls[0]["content"]
     assert all(row.notified_at is None for row in db.scalars(select(ProductNameChange)).all())
 
     async def has_recipient(session_, **kwargs):

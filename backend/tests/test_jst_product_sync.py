@@ -18,6 +18,8 @@ from app.modules.product.model import (
 )
 from app.modules.pricing.model import ProductCost
 from app.modules.product import jst_sync as sync
+from app.modules.product import name_changes as name_svc
+from app.modules.product.field_overrides import has_manual_override, mark_manual_override
 from app.modules.product.schema import SkuCreate
 from app.modules.product.jst_catalog_read import parse_page
 from conftest import make_engine, SyncSessionAsAsync
@@ -63,11 +65,9 @@ async def test_import_replay_and_three_field_allowlist_preserve_manual_data(cata
     # 名称差异 + 价格变化都会计入 updated
     assert (await sync.apply_records(session, [changed]))['updated'] == 2
     await session.commit()
-    # 聚水潭改名不直接覆盖：本地仍叫商品1，差异进待确认队列。
-    assert sku.sku_code == 'RENAMED' and sku.name == '商品1'
-    pending = db.scalars(select(ProductNameChange)).one()
-    assert pending.entity_type == 'sku' and pending.local_name == '商品1'
-    assert pending.external_name == '来源新名称' and pending.status == 'pending'
+    # 没有人工维护标记，聚水潭改名直接覆盖。
+    assert sku.sku_code == 'RENAMED' and sku.name == '来源新名称'
+    assert db.scalars(select(ProductNameChange)).all() == []
     assert sku.weight == Decimal('0.555') and sku.carton_extra_labor_cost == Decimal('12.34')
     assert sku.outer_carton_code == 'CARTON-1' and sku.specification == '手工规格'
     assert product.knowledge == '手工销售知识'
@@ -204,6 +204,10 @@ async def test_api_permissions_source_ownership_and_manual_packaging(catalog, mo
         assert result.status_code==200
         assert 'carton_extra_labor_cost' not in result.json()['data']
         assert sku.carton_extra_labor_cost is None and sku.outer_carton_code=='BOX-1'
+        # 管理员手工保存过的字段要留下人工维护标记。
+        assert 'weight' in (sku.manual_fields or {}).get('fields', {})
+        assert 'outer_carton_code' in (sku.manual_fields or {}).get('fields', {})
+        assert 'name' in (product.manual_fields or {}).get('fields', {})
         assert (await client.post('/product-sync/jst/run')).status_code==200
         assert calls==[True]
 
@@ -220,14 +224,100 @@ async def test_parent_name_is_independent_of_sku_color_and_size(catalog):
     await sync.apply_records(session, [record(name='坐垫52cm粉红新版'), record(3,name='坐垫63cm图案')])
     await session.commit()
     assert parent.name == '猫窝坐垫'
-    # 聚水潭修改 SKU 名也要走待确认，不再直接覆盖本地叫法。
+    # 没有人工维护标记时，聚水潭修改 SKU 名直接覆盖。
     local_sku = db.scalars(select(Sku).where(Sku.jst_id=='1')).one()
-    assert local_sku.name == '坐垫52cm粉红'
-    pending = db.scalars(
-        select(ProductNameChange).where(
-            ProductNameChange.entity_type == 'sku',
-            ProductNameChange.entity_id == local_sku.id,
-        )
-    ).one()
-    assert pending.external_name == '坐垫52cm粉红新版' and pending.status == 'pending'
+    assert local_sku.name == '坐垫52cm粉红新版'
+    assert db.scalars(select(ProductNameChange)).all() == []
     assert db.scalars(select(Sku).where(Sku.jst_id=='3')).one().product_id==parent.id
+
+
+@pytest.mark.anyio
+async def test_manual_field_is_pending_then_use_external_restores_auto_override(catalog):
+    db, session = catalog
+    await sync.apply_records(session, [record(enabled=1)])
+    await session.commit()
+    sku = db.scalars(select(Sku)).one()
+    mark_manual_override(sku, 'jst_enabled', user_id=9)
+    await session.commit()
+
+    # 人工维护过启停：聚水潭新值不覆盖，只登记待确认。
+    assert (await sync.apply_records(session, [record(enabled=0)]))['updated'] == 1
+    await session.commit()
+    assert sku.jst_enabled == 1 and sku.status == 'active'
+    pending = db.scalars(select(ProductNameChange)).one()
+    assert pending.field_name == 'jst_enabled' and pending.status == 'pending'
+
+    # 采用聚水潭：写回启停、清掉人工标记。
+    applied, _ = await name_svc.resolve_name_change(
+        session, change_id=pending.id, resolution='use_external', note=None, user_id=9,
+    )
+    await session.commit()
+    assert applied.status == 'applied'
+    assert sku.jst_enabled == 0 and sku.status == 'disabled'
+    assert not has_manual_override(sku, 'jst_enabled')
+
+    # 标记清掉后，下一次聚水潭新值直接覆盖。
+    assert (await sync.apply_records(session, [record(enabled=1)]))['updated'] == 1
+    await session.commit()
+    assert sku.jst_enabled == 1 and sku.status == 'active'
+    assert db.scalars(select(ProductNameChange)).all() == [applied]
+
+
+@pytest.mark.anyio
+async def test_keep_local_keeps_manual_flag_and_does_not_repeat_same_value(catalog):
+    db, session = catalog
+    await sync.apply_records(session, [record(name='商品1')])
+    await session.commit()
+    sku = db.scalars(select(Sku)).one()
+    mark_manual_override(sku, 'name', user_id=9)
+    await sync.apply_records(session, [record(name='来源A')])
+    await session.commit()
+    pending = db.scalars(select(ProductNameChange)).one()
+
+    kept, _ = await name_svc.resolve_name_change(
+        session, change_id=pending.id, resolution='keep_local', note=None, user_id=9,
+    )
+    await session.commit()
+    assert kept.status == 'kept'
+    assert sku.name == '商品1'
+    assert has_manual_override(sku, 'name')
+
+    # 聚水潭仍是来源A：不再生成新的待确认。
+    assert (await sync.apply_records(session, [record(name='来源A')]))['updated'] == 0
+    await session.commit()
+    assert db.scalars(select(ProductNameChange)).all() == [kept]
+
+    # 聚水潭换成来源B：重新问一次。
+    assert (await sync.apply_records(session, [record(name='来源B')]))['updated'] == 1
+    await session.commit()
+    rows = db.scalars(select(ProductNameChange).order_by(ProductNameChange.id)).all()
+    assert [row.status for row in rows] == ['kept', 'pending']
+
+
+@pytest.mark.anyio
+async def test_auto_override_groups_notification_by_product(catalog, monkeypatch):
+    from app.modules.notification import service as notification_service
+
+    db, session = catalog
+    calls: list[dict] = []
+
+    async def capture(session_, **kwargs):
+        calls.append(kwargs)
+        return 1
+
+    monkeypatch.setattr(notification_service, 'notify_approvers', capture)
+    await sync.apply_records(session, [record(cost_price='100', sale_price='200')])
+    await session.commit()
+    assert calls == []  # 首次只建基线，不发“已更新”
+
+    await sync.apply_records(session, [
+        record(name='新名称', pic='https://example.org/new.png', cost_price='110'),
+    ])
+    await session.commit()
+    assert len(calls) == 1
+    call = calls[0]
+    assert call['type_'] == 'product_jst_auto_update'
+    assert call['business_type'] == 'product_jst_auto_update'
+    assert 'SKU 名称' in call['content']
+    assert 'SKU 图片' in call['content']
+    assert '出厂价' in call['content']

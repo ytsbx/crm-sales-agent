@@ -106,7 +106,7 @@ export const SHARED_ACTION_LABELS: Record<string, string> = {
   'pool_release_exception': '例外回收',
   'postpone': '延期',
   'price_refresh': '按最新价重算',
-  'product_name_change_resolve': '核定聚水潭改名',
+  'product_name_change_resolve': '核定聚水潭资料',
   'publish': '发布',
   'quote_link_master': '接入主数据',
   'rebalance_allocation': '重排回款分配',
