@@ -10,7 +10,7 @@ import re
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, File, Form, Request, Response, UploadFile
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import write_audit
@@ -31,7 +31,6 @@ from app.modules.lead import io as io_util
 from app.modules.lead import service as svc
 from app.modules.lead.model import Lead
 from app.modules.lead.schema import LeadExportFilter
-from app.modules.user.model import User
 
 router = APIRouter(tags=["Lead"])
 

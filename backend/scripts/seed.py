@@ -408,24 +408,15 @@ async def seed() -> None:
                     )
                 )
 
-        # 5.5 产品分类**不再有字典**（2026-10-15 主人确认「彻底清掉」）
+        # 5.5 产品旧字段已在 `20261205_drop_product_legacy_fields` 删除。
         #
-        # 这一段原来会预置 `物流器具 / 包装箱 / 缠绕膜` 三条。那是产品分类还是
-        # **受控字典**的年代留下的：示例产品绕过接口直接建库，分类值必须先在
-        # 字典里存在，否则示例产品一进编辑页就存不上（见 `4b7e2a9c5f31` 迁移）。
-        #
-        # 现在产品分类改成**产品页直接填写**（最多 64 字，后端不再校验成员），
-        # 字典里那三条**没有任何消费方**了，主人让一并清掉 ——
-        # 所以这里不再预置，字典页的类型下拉里也不再出现「产品分类」。
-        # 下面示例产品的 `category` 保持原样：它现在只是自由文本。
+        # `product_line / category / brand` 都不再是 `Product` 的列；示例产品
+        # 不再写这三个字段，分类留空，避免空库执行 seed 时直接 TypeError。
 
         # 6. 示例产品与 SKU（仅为演示，可随时删除；真实产品资料待业务方提供）
         demo_products = [
             {
                 "name": "塑料周转箱",
-                "product_line": "塑料制品",
-                "category": "物流器具",
-                "brand": "自有品牌",
                 "description": "示例数据：用于演示产品与 SKU 的对应关系，可直接删除。",
                 "skus": [
                     {
@@ -477,9 +468,6 @@ async def seed() -> None:
             },
             {
                 "name": "中空板包装箱",
-                "product_line": "包装材料",
-                "category": "包装箱",
-                "brand": "自有品牌",
                 "description": "示例数据：可按客户尺寸定做，起订量较大。",
                 "skus": [
                     {
@@ -514,9 +502,6 @@ async def seed() -> None:
             },
             {
                 "name": "PE 缠绕膜",
-                "product_line": "包装耗材",
-                "category": "缠绕膜",
-                "brand": "自有品牌",
                 "description": "示例数据：按卷报价，整托出货。",
                 "skus": [
                     {
@@ -539,9 +524,6 @@ async def seed() -> None:
             if product is None:
                 product = Product(
                     name=item["name"],
-                    product_line=item["product_line"],
-                    category=item["category"],
-                    brand=item["brand"],
                     description=item["description"],
                     status="active",
                     created_by=user_map["admin"].id,
@@ -779,15 +761,19 @@ async def seed() -> None:
             sku = sku_by_code.get(code)
             if sku is None:
                 continue
-            has_cost = (
-                await session.execute(select(ProductCost.id).where(ProductCost.sku_id == sku.id))
-            ).first()
-            if not has_cost:
+            cost = (
+                await session.execute(select(ProductCost).where(ProductCost.sku_id == sku.id))
+            ).scalars().first()
+            if cost is None:
                 session.add(
                     ProductCost(
                         sku_id=sku.id,
                         purchase_cost=Decimal(purchase),
                         package_cost=Decimal(package),
+                        # 标准价/建议零售价统一放 `sale_price`（聚水潭 sale_price 口径）。
+                        # 价格规则从 2026-12-07 起不再存标准价/指导价，演示数据若只写
+                        # 规则，核价会因为没有 sale_price 而返回空建议价。
+                        sale_price=Decimal(standard),
                         # ⚠️ 生产/加工成本**显式写 0**，不是留空（2026-10-13 第七批 P1-1）。
                         #
                         # 演示数据里这两个值本来就没维护，留空（NULL）等于告诉系统
@@ -806,6 +792,9 @@ async def seed() -> None:
                         created_by=user_map["admin"].id,
                     )
                 )
+            elif cost.sale_price is None:
+                # 老演示库补齐：之前只建了成本、没写 sale_price。
+                cost.sale_price = Decimal(standard)
             # 数量档：(起订量, 标准价, 指导价, 最低保护价, 备注)。第 0 档是通用价，
             # 有阶梯的 SKU 再补一档。**等级价按同一套档位复制**，否则会出问题：
             # 取价是"同 min_qty 下等级价优先于通用价"（pricing/service.find_price_rule），

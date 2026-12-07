@@ -13,7 +13,7 @@ from datetime import UTC, date, datetime
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Any, Awaitable, Callable
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import write_audit
@@ -2131,7 +2131,6 @@ async def explain_quote_blocker(ctx: ToolContext, operation: str, quote_id: int 
     if version_id is None:
         raise AppError(ErrorCode.NOT_FOUND, "报价版本不存在", 404)
     version = await service.get_visible_version(ctx.session, ctx.user, version_id)
-    label = "标记已发送" if operation == "mark_sent" else "导出正式PDF"
     reason = None
     if operation == "mark_sent" and "admin" not in ctx.user.roles and not ctx.user.has("quote:manage"):
         reason = "当前账号没有管理报价的权限，无法标记已发送。"

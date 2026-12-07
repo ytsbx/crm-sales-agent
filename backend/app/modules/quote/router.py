@@ -19,7 +19,6 @@ from app.core.draft_visibility import draft_scope
 from app.core.errors import AppError, ErrorCode
 from app.core.money import line_amount
 from app.core.response import ok, page_data, paginate
-from app.core.trade_mode import reject_foreign_currency
 from app.modules.customer import service as customer_service
 from app.modules.customer.model import Customer
 from app.modules.opportunity.model import Opportunity
@@ -389,7 +388,7 @@ async def list_versions(
     user: CurrentUser = Depends(require_permission("quote:view")),
     session: AsyncSession = Depends(get_db),
 ):
-    quote = await svc.get_visible_quote(session, user, quote_id)
+    await svc.get_visible_quote(session, user, quote_id)
     from app.core.draft_visibility import draft_reader, private_draft
 
     rows = (

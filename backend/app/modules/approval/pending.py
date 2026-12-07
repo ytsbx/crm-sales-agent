@@ -10,7 +10,7 @@
 要么用 `count_pending_for_me` 取数字，两边不可能再漂移。
 """
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.data_scope import scoped_owner_ids
