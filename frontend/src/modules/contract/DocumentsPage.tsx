@@ -707,11 +707,14 @@ export default function DocumentsPage() {
                   </Button>
                   {canManage && (
                     <>
+                      {/* 页头只留「生成合同」一个有形的主按钮（2026-12-07）：
+                          原来「新建合同」用 primary+outline，全局规则给它 1.5px 粗边，
+                          跟主按钮并排看着像两个一样重的框，主次分不出来。 */}
+                      <Button theme="borderless" onClick={() => openUploadModal()}>
+                        新建合同
+                      </Button>
                       <Button theme="solid" onClick={() => navigate('/documents/generate')}>
                         生成合同
-                      </Button>
-                      <Button type="primary" theme="outline" onClick={() => openUploadModal()}>
-                        新建合同
                       </Button>
                     </>
                   )}
