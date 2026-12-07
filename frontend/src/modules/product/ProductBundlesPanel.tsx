@@ -8,19 +8,29 @@ import { usePermissions } from '../../shared/hooks/permissions'
 import SectionCard from '../../shared/components/SectionCard'
 import SkuImageCell from './SkuImageCell'
 import { deleteFile, listBusinessFilesBatch } from '../../shared/api/file'
+import { disableSku, enableSku } from '../../shared/api/product'
 
 interface Bundle extends Sku {
   components: { code: string; quantity: string; sku_id: number | null; product_id: number | null; name: string | null; unit: string | null }[]
 }
 
-export default function ProductBundlesPanel({ productId, onEdit, onImages, onMaster, onToggle }: {
+export default function ProductBundlesPanel({ productId, onEdit, onImages, onMaster, onChanged }: {
   productId: number; onEdit: (sku: Sku) => void; onImages: (sku: Sku) => void
-  onMaster: (sku: Sku) => void; onToggle: (sku: Sku) => void
+  onMaster: (sku: Sku) => void; onChanged: () => void
 }) {
   const [page, setPage] = useState(1)
   const { can } = usePermissions()
   const queryClient = useQueryClient()
   const canManageImages = can('product:manage') && can('file:manage')
+  const toggleMutation = useMutation({
+    mutationFn: ({ id, enable }: { id: number; enable: boolean }) =>
+      enable ? enableSku(id) : disableSku(id),
+    onSuccess: () => {
+      Toast.success('已更新 SKU 状态')
+      onChanged()
+    },
+    onError: (error: Error) => Toast.error(error.message),
+  })
   const removeImage = useMutation({
     mutationFn: ({ fileId }: { fileId: number; skuId: number }) => deleteFile(fileId),
     onSuccess: (_, target) => {
@@ -71,7 +81,7 @@ export default function ProductBundlesPanel({ productId, onEdit, onImages, onMas
                   <Dropdown.Item onClick={() => onImages(row)}>图片资料</Dropdown.Item>
                   {can('price:manage') && <Dropdown.Item><Link to={`/prices?tab=costs&sku_id=${row.id}`}>价格中心</Link></Dropdown.Item>}
                 </Dropdown.Menu>}><button type="button" className="crm-text-action" aria-label={`更多操作：${row.name || row.sku_code}`}>更多</button></Dropdown>
-                {can('product:manage') && !(row.jst_id || row.jst_bundle_code) && <Popconfirm title={`确认${row.status === 'active' ? '停用' : '启用'}套装「${row.name || row.sku_code}」？`} onConfirm={() => onToggle(row)}>
+                {can('product:manage') && !(row.jst_id || row.jst_bundle_code) && <Popconfirm title={`确认${row.status === 'active' ? '停用' : '启用'}套装「${row.name || row.sku_code}」？`} onConfirm={() => toggleMutation.mutate({ id: row.id, enable: row.status !== 'active' })}>
                   <button type="button" className="crm-text-action">{row.status === 'active' ? '停用' : '启用'}</button>
                 </Popconfirm>}
               </div>

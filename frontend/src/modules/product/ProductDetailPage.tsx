@@ -1019,7 +1019,7 @@ export default function ProductDetailPage() {
           setMasterSku(sku)
           setConfirmFields([...QUOTE_FIELD_NAMES])
           setShowConfirmed(false)
-        }} onToggle={(sku) => toggleMutation.mutate({ id: sku.id, enable: sku.status !== 'active' })} />
+        }} onChanged={refresh} />
       </Tabs.TabPane>
       <Tabs.TabPane tab="图片资料" itemKey="images">
       {/* 产品资料附件（方案 §7：可上传图片/规格书，可预览） */}

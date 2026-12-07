@@ -28,11 +28,12 @@ for (const [file, mutation, action] of [
   ['settings/SettingsPage.tsx', 'userStatusMutation'],
   ['settings/NotificationSettingsPanel.tsx', 'retryDelivery'],
   ['common/NotificationBell.tsx', 'redispatchMutation'],
-  ['wecom/WeComPage.tsx', 'bindMutation'],
+  ['wecom/WeComPage.tsx', 'ignoreMutation'],
   ['cases/CasesPage.tsx', 'submitMutation'],
   ['cases/CasesPage.tsx', 'reviseMutation'],
   ['product/ProductInsightsPage.tsx', 'submitMutation'],
   ['product/ProductDetailPage.tsx', 'toggleMutation'],
+  ['product/ProductBundlesPanel.tsx', 'toggleMutation'],
   ['order/OrderDetailPage.tsx', 'repurchaseMutation'],
 ]) {
   test(`${file}: ${mutation} requests are reachable only through confirmation`, () => {
