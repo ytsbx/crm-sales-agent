@@ -1842,7 +1842,7 @@ export default function PriceCenterPage() {
                     title: (
                       <span className="crm-help-label">
                         约定价
-                        <HelpTip forLabel="约定价" text="给这家客户谈定的专属单价。客户查价时优先用它，高于等级价和通用指导价。" />
+                        <HelpTip forLabel="约定价" text="给这家客户谈定的专属单价。客户查价时优先用它，高于建议零售价。" />
                       </span>
                     ),
                     dataIndex: 'agreed_price',
@@ -1930,7 +1930,7 @@ export default function PriceCenterPage() {
                   title: (
                     <span className="crm-help-label">
                       最大折扣
-                      <HelpTip forLabel="最大折扣" text="相对标准价允许的最大让价比例。超过这个比例，报价会转审批。" />
+                      <HelpTip forLabel="最大折扣" text="相对建议零售价允许的最大让价比例。超过这个比例，报价会转审批。" />
                     </span>
                   ),
                   dataIndex: 'discount_limit',
