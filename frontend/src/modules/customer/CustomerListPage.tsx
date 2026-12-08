@@ -1124,9 +1124,11 @@ export default function CustomerListPage() {
             </div>
           </div>
         }
-        // 不写 width 时 Semi 用 448，表单挤成一条竖线、八个字段拉出一屏半高。
+        // 宽度：Semi 默认 448 会把九个字段挤成一条竖线；600 也只够两列各 260，
+        // 弹窗在 1280 屏上就是一根窄长条。拉到 900 后两列各 400 左右，
+        // 小屏用 calc 兜住不溢出（2026-12-08 主人反馈「做这么窄长做什么」）。
         visible={modalVisible}
-        width={600}
+        width="min(900px, calc(100vw - 32px))"
         onCancel={() => {
           if (createMutation.isPending) return
           createFormSession.current = ''
