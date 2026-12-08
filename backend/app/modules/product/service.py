@@ -183,19 +183,23 @@ def build_product_stmt(
         # 2026-12-08 主人：显示层 80#→80号、#70→70号，搜索也要认「号」打法。
         # 拆词会把「70号」拆成 70 / 号 两截，逐词还原救不回来；所以整词先做
         # 双向还原（80号→80#、70号→#70）生成变体，每个变体各自拆词命中，再 OR。
-        variants = {keyword, re.sub(r"(\d+)号", r"\1#", keyword), re.sub(r"(\d+)号", r"#\1", keyword)}
         branches = []
-        for variant in variants:
-            # 还原变体整串匹配，不再拆词：避免「80」和「#」分散在两处也算命中
-            terms = keyword_terms(variant) if variant == keyword else [variant]
+        for variant in {keyword}:
+            terms = keyword.split() or keyword_terms(variant)
             if not terms:
                 continue
             product_conditions = []
             sku_conditions = []
             for term in terms:
-                like = f"%{term}%"
-                product_conditions.append(Product.name.ilike(like))
-                sku_conditions.append(or_(Sku.sku_code.ilike(like), Sku.name.ilike(like)))
+                if re.search(r"\d+号", term):
+                    seg_variants = {term, re.sub(r"(\d+)号", r"\1#", term), re.sub(r"(\d+)号", r"#\1", term)}
+                    product_conditions.append(or_(*[Product.name.ilike(f"%{v}%") for v in seg_variants]))
+                    sku_conditions.append(or_(*[or_(Sku.sku_code.ilike(f"%{v}%"), Sku.name.ilike(f"%{v}%")) for v in seg_variants]))
+                else:
+                    for sub in keyword_terms(term):
+                        like = f"%{sub}%"
+                        product_conditions.append(Product.name.ilike(like))
+                        sku_conditions.append(or_(Sku.sku_code.ilike(like), Sku.name.ilike(like)))
             matched_sku = (
                 select(Sku.id)
                 .where(
@@ -241,15 +245,32 @@ def build_sku_overview_stmt(
         .where(Sku.deleted_at.is_(None), Product.deleted_at.is_(None))
     )
     if keyword:
-        for term in keyword_terms(keyword):
-            like = f"%{term}%"
-            stmt = stmt.where(or_(
-                Product.name.ilike(like),
-                Product.jst_style_code.ilike(like),
-                Sku.sku_code.ilike(like),
-                Sku.name.ilike(like),
-                Sku.specification.ilike(like),
-            ))
+        # 2026-12-08 主人：显示层 80#→80号，搜索认「号」。按空格分段（保留跨字段
+        # AND 语义），段内整串做 # 双向还原变体；不拆 80/号 两截，避免「80」落在
+        # SKU、「号」落在产品名「大号」这种分散误命中。
+        for segment in keyword.split():
+            if re.search(r"\d+号", segment):
+                seg_variants = {segment, re.sub(r"(\d+)号", r"\1#", segment), re.sub(r"(\d+)号", r"#\1", segment)}
+                stmt = stmt.where(or_(*[
+                    or_(
+                        Product.name.ilike(f"%{v}%"),
+                        Product.jst_style_code.ilike(f"%{v}%"),
+                        Sku.sku_code.ilike(f"%{v}%"),
+                        Sku.name.ilike(f"%{v}%"),
+                        Sku.specification.ilike(f"%{v}%"),
+                    )
+                    for v in seg_variants
+                ]))
+            else:
+                for term in keyword_terms(segment):
+                    like = f"%{term}%"
+                    stmt = stmt.where(or_(
+                        Product.name.ilike(like),
+                        Product.jst_style_code.ilike(like),
+                        Sku.sku_code.ilike(like),
+                        Sku.name.ilike(like),
+                        Sku.specification.ilike(like),
+                    ))
     if status and status != "all":
         stmt = stmt.where(Sku.status == status)
     if sku_type == "single":
