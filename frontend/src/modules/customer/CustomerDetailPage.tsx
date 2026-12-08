@@ -48,7 +48,7 @@ import { usePermissions } from '../../shared/hooks/permissions'
 import { useTabLabel } from '../../shared/hooks/useTabLabel'
 import { useAuthStore } from '../../shared/store/auth'
 import type { Contact, ContactWecomRemark } from '../../shared/types'
-import MaskedContact, { maskEmail, maskPhone, maskWechat } from '../../shared/components/MaskedContact'
+import MaskedContact, { maskPhone, maskWechat } from '../../shared/components/MaskedContact'
 import { useNotePrompt } from '../../shared/components/NotePromptModal'
 import DetailHeader from '../../shared/components/DetailHeader'
 import HelpTip from '../../shared/components/HelpTip'
@@ -641,7 +641,7 @@ export default function CustomerDetailPage() {
       followerIds[0] === currentUser?.id)
   /* 联系人表在「左表 + 右决策人卡」的窄容器里（1440 时左栏约 830），
      2026-11-19 实拍底部多出一条横向滚动条：列宽是写的，但 auto 布局下
-     邮箱那列按内容自然宽度撑开、外加单元格边距，五列合起来超了容器。
+     联系方式那列按内容自然宽度撑开、外加单元格边距，几列合起来超了容器。
      改成 fixed 布局（按写的宽度分配，不再让内容反推），并把手机列从 150
      收到 132 —— 打码后 `138****3633` 只需要 88，展开的 11 位也只要 88。
      1024 再隐掉「职位」：职位在右边决策人卡里本来就写着，不必占一列位置。 */
@@ -649,9 +649,9 @@ export default function CustomerDetailPage() {
     {
       title: '联系人',
       dataIndex: 'name',
-      /* 2026-12-04 主人截图：客户详情左栏只有 560 左右，原来六列并排把「邮箱」
-         压成一条缝，表头「邮箱」和下面的「-」都不在一个视觉位置上。
-         改成三列：姓名一行、职位/手机/邮箱收进第二行灰字，列宽就不再打架。
+      /* 2026-12-04 主人截图：客户详情左栏只有 560 左右，原来六列并排把联系方式
+         压成一条缝，表头和内容都不在一个视觉位置上。
+         改成三列：姓名一行、职位/手机/旺旺收进第二行灰字，列宽就不再打架。
          同日再改：整张表原来是「姓名居中、备注左贴、操作居中」三套对齐，
          右边还空一大块。现在四列全部按内容左对齐（金额类才右对齐），
          操作列贴右收口，列宽按 6:8:3 分配，不再让 264 的死宽度把表顶歪。 */
@@ -667,7 +667,6 @@ export default function CustomerDetailPage() {
               <MaskedContact value={row.wangwang} kind="wechat" masked={row.contact_masked} />
             </span>
           ) : null,
-          row.email ? <MaskedContact key="email" value={row.email} kind="email" masked={row.contact_masked} /> : null,
         ].filter(Boolean)
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
@@ -675,7 +674,7 @@ export default function CustomerDetailPage() {
               {v}
               {row.is_primary && <Tag color="green" size="small" style={{ marginLeft: 6 }}>主</Tag>}
             </div>
-            {/* 职位/手机/邮箱全空时不画第二行：单留一个「-」挂在名字下面像个错位 */}
+            {/* 职位/手机/旺旺全空时不画第二行：单留一个「-」挂在名字下面像个错位 */}
             {meta.length > 0 && (
               <div
                 style={{
@@ -1127,7 +1126,6 @@ export default function CustomerDetailPage() {
               <Field label="手机号" value={maskOwn(customer.phone, maskPhone)} hideIfEmpty />
               <Field label="微信号" value={maskOwn(customer.wechat, maskWechat)} hideIfEmpty />
               <Field label="阿里旺旺名称" value={maskOwn(customer.wangwang, maskWechat)} hideIfEmpty />
-              <Field label="邮箱" value={maskOwn(customer.email, maskEmail)} hideIfEmpty />
               <Field label="官网域名" value={customer.domain ?? '-'} hideIfEmpty />
               <Field
                 className="customer-field-wide"
@@ -1325,9 +1323,9 @@ export default function CustomerDetailPage() {
                   loading={contactsQuery.isLoading}
                   rowKey="id"
                   pagination={false}
-                  /* fixed + 上面那组写死的列宽：列不会再被长邮箱内容撑开 */
+                  /* fixed + 上面那组写死的列宽：列不会再被长内容撑开 */
                   tableLayout="fixed"
-                  /* 邮箱列没有固定宽 —— fixed 布局下它拿剩下的空间，长邮箱这里截断。 */
+                  /* 备注列没有固定宽 —— fixed 布局下它拿剩下的空间，长内容这里截断。 */
 
                   empty={contactsQuery.isError ? (
                     <div role="alert">
@@ -1813,7 +1811,7 @@ export default function CustomerDetailPage() {
           {/* 联系方式整块：脱敏时**锁住并说明**，而不是显示星号让人以为库里就是星号 */}
           {contactEditing?.contact_masked && (
             <BlockedHint reasons={[
-              '你对这条联系人的手机、座机、邮箱、微信号、阿里旺旺名称没有完整查看权限（显示为星号），所以这里不能改，也不会把这几个字段提交上去。',
+              '你对这条联系人的手机、微信号、阿里旺旺名称没有完整查看权限（显示为星号），所以这里不能改，也不会把这几个字段提交上去。',
               '要改联系方式：请让客户跟进人本人操作，或请管理员为你开通「客户联系方式完整查看」权限后重试。',
             ]} action="修改联系方式" />
           )}
@@ -1823,28 +1821,8 @@ export default function CustomerDetailPage() {
               <Input
                 value={contactForm.mobile ?? ''}
                 disabled={Boolean(contactEditing?.contact_masked)}
-                placeholder={contactEditing?.contact_masked ? '（无权限查看，不可修改）' : undefined}
+                placeholder={contactEditing?.contact_masked ? '（无权限查看，不可修改）' : '手机号'}
                 onChange={(value) => setContactForm({ ...contactForm, mobile: value })}
-              />
-            </div>
-            <div style={{ flex: 1 }}>
-              <div style={{ marginBottom: 4 }}>座机</div>
-              <Input
-                value={contactForm.phone ?? ''}
-                disabled={Boolean(contactEditing?.contact_masked)}
-                placeholder={contactEditing?.contact_masked ? '（无权限查看，不可修改）' : '0571-88888888'}
-                onChange={(value) => setContactForm({ ...contactForm, phone: value })}
-              />
-            </div>
-          </div>
-          <div style={{ display: 'flex', gap: 12 }}>
-            <div style={{ flex: 1 }}>
-              <div style={{ marginBottom: 4 }}>邮箱</div>
-              <Input
-                value={contactForm.email ?? ''}
-                disabled={Boolean(contactEditing?.contact_masked)}
-                placeholder={contactEditing?.contact_masked ? '（无权限查看，不可修改）' : undefined}
-                onChange={(value) => setContactForm({ ...contactForm, email: value })}
               />
             </div>
             <div style={{ flex: 1 }}>
@@ -2173,7 +2151,7 @@ export default function CustomerDetailPage() {
                   <Input
                     value={editForm.phone ?? ''}
                     disabled={editContactMasked}
-                    placeholder={editContactMasked ? '（无权限查看，不可修改）' : '手机或座机'}
+                    placeholder={editContactMasked ? '（无权限查看，不可修改）' : '手机号'}
                     onChange={(v) => setEditForm({ ...editForm, phone: v })}
                   />
                 </div>

@@ -1207,7 +1207,7 @@ export default function CustomerListPage() {
                       aria-label="个人客户联系方式"
                       value={form.phone ?? ''}
                       onChange={(value) => setForm({ ...form, phone: value })}
-                      placeholder="手机或座机"
+                      placeholder="手机号"
                     />
                   </div>
                   <div style={{ flex: 1 }}>
@@ -1335,7 +1335,7 @@ export default function CustomerListPage() {
                       aria-label="联系人联系方式"
                       value={contactForm.mobile ?? ''}
                       onChange={(value) => setContactForm({ ...contactForm, mobile: value })}
-                      placeholder="手机或座机"
+                      placeholder="手机号"
                     />
                   </div>
                   <div style={{ flex: 1 }}>

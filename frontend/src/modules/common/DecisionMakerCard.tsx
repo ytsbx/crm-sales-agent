@@ -188,8 +188,7 @@ export default function DecisionMakerCard({
               <div style={{ color: 'var(--crm-text-2)', fontSize: 12, marginTop: 4 }}>
                 {[primary.title, primary.department].filter(Boolean).join(' · ') || '未填职位'}
               </div>
-              {/* 邮箱和电话原来靠一个全角空格分隔，截图上挤成「c***@… 无电话」，
-                  分不出是两个字段。改成 flex + 10px 间距 + 一个淡灰「·」分隔。 */}
+              {/* 联系方式只保留手机和旺旺；座机、邮箱已按主人口径从界面移除。 */}
               <div
                 style={{
                   color: 'var(--crm-text-3)',
@@ -201,9 +200,7 @@ export default function DecisionMakerCard({
                   gap: 10,
                 }}
               >
-                <MaskedContact value={primary.email} kind="email" empty="无邮箱" />
-                <span style={{ color: 'var(--crm-text-4, #c9cdd4)' }}>·</span>
-                <MaskedContact value={primary.mobile ?? primary.phone} empty="无电话" />
+                <MaskedContact value={primary.mobile} empty="无电话" />
                 {primary.wangwang && (
                   <>
                     <span style={{ color: 'var(--crm-text-4, #c9cdd4)' }}>·</span>
@@ -214,25 +211,9 @@ export default function DecisionMakerCard({
             </div>
           </div>
 
-          {/* 三个按钮原来都是 Semi 默认浅灰底，和全站"白底描边"不是一套，
-              还容易读成禁用（2026-11-20）。现在：
-              发送邮件 = 主按钮（对外沟通的主动作），企业微信 = 文字按钮（复制账号），
-              拨打电话 = 文字按钮（无号码时禁用成灰字）。
-              ⚠️ Semi 的 Button 默认 type="primary"，只写 theme="borderless" 仍带浅蓝底，
-              必须显式 type="tertiary"（全局 CSS 对 tertiary 做了透明兜底）。 */}
+          {/* 邮箱入口已按主人口径移除；保留企业微信（复制账号）和拨打电话。 */}
           {!compact && (
             <div style={{ display: 'flex', gap: 4, marginTop: 10, flexWrap: 'wrap' }}>
-              <Button
-                size="small"
-                type="primary"
-                theme="outline"
-                disabled={!primary.email}
-                onClick={() => {
-                  window.location.href = `mailto:${primary.email}`
-                }}
-              >
-                发送邮件
-              </Button>
               <Button
                 size="small"
                 type="tertiary"
@@ -253,9 +234,9 @@ export default function DecisionMakerCard({
                 size="small"
                 type="tertiary"
                 theme="borderless"
-                disabled={!(primary.mobile ?? primary.phone)}
+                disabled={!primary.mobile}
                 onClick={() => {
-                  window.location.href = `tel:${primary.mobile ?? primary.phone}`
+                  window.location.href = `tel:${primary.mobile}`
                 }}
               >
                 拨打电话
@@ -303,7 +284,7 @@ export default function DecisionMakerCard({
                       {contact.name}
                     </span>
                     <span style={{ color: 'var(--crm-text-3)', fontSize: 12, flexShrink: 0 }}>
-                      <MaskedContact value={contact.mobile ?? contact.email} kind={contact.mobile ? 'phone' : 'email'} />
+                      <MaskedContact value={contact.mobile} kind="phone" />
                     </span>
                   </div>
                 ))}
