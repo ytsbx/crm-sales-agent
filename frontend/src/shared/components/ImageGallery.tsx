@@ -46,6 +46,17 @@ interface Props {
   writePermission?: string
   /** 单个文件大小上限（MB），仅用于文案与前置校验；后端还有一道 */
   maxSizeMb?: number
+  /**
+   * 外部同步图（如聚水潭）：只读展示在图片墙最前面。
+   * 不混进 images 列表，避免被当成可删除、可改名的人工附件。
+   */
+  externalImageUrl?: string
+  externalImageLabel?: string
+  /**
+   * 紧凑模式：不显示顶部说明和上传按钮，改在网格末尾放一块「上传图片」方块。
+   * 给「图片已经并进表单」的场景用，避免同一块区域上面压两行说明文字。
+   */
+  compact?: boolean
 }
 
 /** 只把图片挑出来：判据是 mime，不是扩展名（扩展名可以随便改） */
@@ -66,6 +77,9 @@ export default function ImageGallery({
   writePermission = 'product:manage',
   maxSizeMb = 20,
   category,
+  externalImageUrl,
+  externalImageLabel = '聚水潭同步图',
+  compact = false,
 }: Props) {
   const { can } = usePermissions()
   const queryClient = useQueryClient()
@@ -217,6 +231,23 @@ export default function ImageGallery({
     openPreview((viewerIndex + delta + images.length) % images.length)
   }
 
+  // 紧凑模式把上传入口变成网格里的一块方块：不再在图片上方压一行说明，
+  // 用户看到「+ 上传图片」就知道往哪儿传，格式限制放进 title 里。
+  const uploadTile = compact && canWrite ? (
+    <button
+      type="button"
+      className="image-gallery-upload-tile"
+      onClick={() => inputRef.current?.click()}
+      disabled={uploading}
+      title={`支持 jpg / png / webp / gif，单张不超过 ${maxSizeMb} MB；上传后立即生效`}
+    >
+      <span className="image-gallery-upload-plus" aria-hidden>
+        {uploading ? <Spin size="small" /> : '+'}
+      </span>
+      <span className="image-gallery-upload-label">{uploading ? '上传中…' : '上传图片'}</span>
+    </button>
+  ) : null
+
   return (
     <div>
       <div
@@ -225,13 +256,15 @@ export default function ImageGallery({
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: 12,
-          marginBottom: 12,
+          marginBottom: compact ? 0 : 12,
         }}
       >
-        <div style={{ color: 'var(--crm-text-3)', fontSize: 12 }}>
-          这里只收图片（jpg / png / webp / gif），单张不超过 {maxSizeMb} MB；
-          规格书、图纸等资料请到页面下方的「产品资料与图片」。
-        </div>
+        {!compact && (
+          <div style={{ color: 'var(--crm-text-3)', fontSize: 12 }}>
+            这里只收图片（jpg / png / webp / gif），单张不超过 {maxSizeMb} MB；
+            规格书、图纸等资料请到产品详情页的「图片资料」上传。
+          </div>
+        )}
         {canWrite && (
           <>
             <input
@@ -246,14 +279,16 @@ export default function ImageGallery({
                 event.target.value = ''
               }}
             />
-            <Button
-              theme="outline"
-              type="primary"
-              loading={uploading}
-              onClick={() => inputRef.current?.click()}
-            >
-              上传图片
-            </Button>
+            {!compact && (
+              <Button
+                theme="outline"
+                type="primary"
+                loading={uploading}
+                onClick={() => inputRef.current?.click()}
+              >
+                上传图片
+              </Button>
+            )}
           </>
         )}
       </div>
@@ -265,11 +300,15 @@ export default function ImageGallery({
             onClick={() => void query.refetch()}>重试</Button>
         </div>
       )}
-      {query.isError && images.length === 0 ? null : query.isLoading ? (
+      {query.isError && images.length === 0 && !externalImageUrl ? null : query.isLoading && !externalImageUrl ? (
         <div style={{ padding: 24, textAlign: 'center' }}>
           <Spin />
         </div>
-      ) : images.length === 0 ? (
+      ) : compact && images.length === 0 && !externalImageUrl ? (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
+          {uploadTile}
+        </div>
+      ) : images.length === 0 && !externalImageUrl ? (
         <div
           style={{
             padding: '28px 12px',
@@ -284,6 +323,36 @@ export default function ImageGallery({
         </div>
       ) : (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
+          {externalImageUrl && (
+            <div
+              style={{
+                width: 132,
+                border: '1px solid var(--crm-outline)',
+                borderRadius: 6,
+                overflow: 'hidden',
+                background: 'var(--crm-surface-2, transparent)',
+              }}
+            >
+              <div style={{ height: 132, position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.03)' }}>
+                <img
+                  src={externalImageUrl}
+                  alt={externalImageLabel}
+                  referrerPolicy="no-referrer"
+                  style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                />
+                <span style={{
+                  position: 'absolute', left: 6, top: 6, padding: '1px 6px',
+                  borderRadius: 999, background: 'rgba(0,0,0,0.55)', color: '#fff', fontSize: 10,
+                }}>聚水潭</span>
+              </div>
+              <div style={{ padding: '6px 8px', fontSize: 12 }}>
+                <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={externalImageLabel}>
+                  {externalImageLabel}
+                </div>
+                <div style={{ color: 'var(--crm-text-3)' }}>只读</div>
+              </div>
+            </div>
+          )}
           {images.map((row, index) => (
             <div
               key={row.id}
@@ -366,6 +435,7 @@ export default function ImageGallery({
               </div>
             </div>
           ))}
+          {uploadTile}
         </div>
       )}
 

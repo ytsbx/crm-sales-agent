@@ -170,7 +170,8 @@ async def test_global_bundle_list_and_product_tab_exclusion(bundles):
     assert page['total'] == 2
     assert {row['sku_code'] for row in page['items']} == {'KIT-1', 'KIT-2'}
     first = next(row for row in page['items'] if row['sku_code'] == 'KIT-1')
-    assert first['product_name'] == '款式 KIT'
+    # 父产品名是“款式 KIT”占位时，列表显示从套装名推导出的可读名。
+    assert first['product_name'] == '套装一'
     assert first['component_count'] == 1
     assert first['components'][0]['product_id'] == normal.id
     assert (await list_bundles(session, keyword='COMP-1', page=1, page_size=20))['total'] == 2
@@ -188,9 +189,18 @@ async def test_global_bundle_list_and_product_tab_exclusion(bundles):
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
         permissions()
         assert (await client.get('/product-bundles')).status_code == 403
+        assert (await client.get(f'/product-bundles/{kit.id}')).status_code == 403
         permissions('product:view')
         result = (await client.get('/product-bundles?keyword=COMP-1&page=1&page_size=20')).json()['data']
         assert result['total'] == 2
+        detail = (await client.get(f'/product-bundles/{kit.id}')).json()['data']
+        assert detail['sku_code'] == 'KIT-1'
+        assert detail['product_name'] == '套装一'
+        assert detail['component_count'] == 1
+        assert detail['components'][0]['product_id'] == normal.id
+        # 普通 SKU 不能被当成套装详情打开
+        assert (await client.get(f'/product-bundles/{component.id}')).status_code == 404
+        assert (await client.get('/product-bundles/999999')).status_code == 404
         # 产品页签排除“只有套装 SKU”的承载产品；普通、空资料、混合产品仍保留。
         default_names = {
             row['name'] for row in (await client.get('/products?page=1&page_size=20')).json()['data']['items']
@@ -221,3 +231,28 @@ async def test_bundle_sync_uses_separate_checkpoint(bundles,monkeypatch):
     assert result['created']==1
     cursor=db.scalars(select(ExternalSyncWatermark)).one()
     assert cursor.object_type=='product_bundle_all_states' and cursor.status=='idle'
+
+
+@pytest.mark.anyio
+async def test_bundle_parent_uses_component_product_and_removes_legacy_placeholder(bundles):
+    db, session = bundles
+    await sync.apply_records(session, [record()])
+    await session.commit()
+    single = db.scalars(select(Sku)).one()
+
+    # 模拟旧逻辑留下的“款式 KITS”占位产品，以及挂在它下面的套装。
+    placeholder = Product(name='款式 KITS', jst_style_code='KITS')
+    session.add(placeholder)
+    await session.flush()
+    legacy_kit = Sku(
+        product_id=placeholder.id, sku_code='PACK-1', jst_bundle_code='PACK-1',
+        name='成品+半成品套装', unit='',
+    )
+    session.add(legacy_kit)
+    await session.commit()
+
+    await sync.apply_records(session, [bundle()], kind='bundle')
+    await session.commit()
+
+    assert legacy_kit.product_id == single.product_id
+    assert placeholder.deleted_at is not None

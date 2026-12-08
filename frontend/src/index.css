@@ -2546,6 +2546,136 @@ button.notice-item-main:hover .notice-item-action {
   border-bottom: 0 !important;
 }
 
+.product-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+/* 产品编辑弹窗把图片墙并进同一张表单：左边资料，右边图片；窄屏再竖排。 */
+.product-edit-modal .semi-modal {
+  max-width: calc(100vw - 32px);
+}
+.product-edit-modal .semi-modal-content {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 48px);
+}
+.product-edit-modal .semi-modal-header,
+.product-edit-modal .semi-modal-footer {
+  flex-shrink: 0;
+}
+.product-edit-modal .semi-modal-body {
+  min-height: 0;
+  overflow-y: auto;
+}
+.product-edit-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 330px) minmax(0, 1fr);
+  gap: 14px;
+  align-items: stretch;
+}
+.product-edit-form-card,
+.product-edit-image-card {
+  min-width: 0;
+}
+.product-edit-form-card {
+  display: flex;
+  flex-direction: column;
+}
+/* 图片墙紧凑模式：上传入口做成网格里的一块方块，替代图片上方那两行说明。 */
+.image-gallery-upload-tile {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 132px;
+  height: 184px;
+  padding: 0;
+  border: 1px dashed #cbd8ea;
+  border-radius: 8px;
+  background: #fbfdff;
+  color: var(--crm-text-2);
+  font: inherit;
+  cursor: pointer;
+  transition: border-color .18s ease, background .18s ease, color .18s ease;
+}
+.image-gallery-upload-tile:hover {
+  border-color: var(--crm-primary);
+  background: #f5f9ff;
+  color: var(--crm-primary);
+}
+.image-gallery-upload-tile:focus-visible {
+  outline: 2px solid var(--crm-primary);
+  outline-offset: 2px;
+}
+.image-gallery-upload-tile:disabled {
+  cursor: wait;
+  opacity: .7;
+}
+.image-gallery-upload-plus {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #eef4ff;
+  color: var(--crm-primary);
+  font-size: 22px;
+  line-height: 1;
+}
+.image-gallery-upload-label {
+  font-size: 12px;
+  line-height: 1.4;
+}
+@media (max-width: 900px) {
+  .product-edit-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.product-category-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  max-width: 100%;
+}
+.product-category-main {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--crm-text);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.product-category-main.is-empty {
+  color: var(--crm-text-3);
+  font-weight: 400;
+}
+.product-category-sub {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--crm-text-3);
+  font-size: 11px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 分类列是文字不是百分比/状态，表头跟着内容左对齐，避免“表头居中、内容贴左”。 */
+.products-table:not(.bundle-catalog-table) .semi-table-thead > .semi-table-row > .semi-table-row-head:nth-child(2) {
+  text-align: left !important;
+}
+.product-header-extra {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
 .product-total {
   display: inline-flex;
   align-items: baseline;
@@ -2582,25 +2712,32 @@ button.notice-item-main:hover .notice-item-action {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex: 1 1 420px;
-  min-width: 280px;
+  /* 原来写死 420 的基准宽，和右侧四个动作放不下一行时，动作会掉到第二行并
+     被 margin-left:auto 顶到最右，左边留一大块空白。改成可收缩的基准宽，
+     让搜索框主动让位，动作始终和它在同一行。 */
+  flex: 1 1 240px;
+  max-width: 500px;
+  min-width: 0;
 }
 .product-search-input {
-  width: min(420px, 100%);
+  width: 100%;
+  max-width: 420px;
+  min-width: 0;
 }
 .product-toolbar-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
+  flex: 0 0 auto;
   margin-left: auto;
   flex-wrap: wrap;
 }
+/* 三个次级动作统一内边距和对齐，避免文字按钮之间视觉间距忽大忽小 */
 .product-toolbar-actions .semi-button {
+  height: 32px;
   margin: 0;
-}
-.product-toolbar-actions .product-io-button {
-  padding-left: 8px !important;
-  padding-right: 8px !important;
+  padding-left: 10px;
+  padding-right: 10px;
 }
 .product-toolbar-meta {
   display: flex;
@@ -2608,6 +2745,25 @@ button.notice-item-main:hover .notice-item-action {
   gap: 12px;
   flex-wrap: wrap;
   min-height: 24px;
+}
+/* 产品分类筛选：和搜索框分开一层，分类是“先缩小范围”，搜索是“再找具体产品”。 */
+.product-filter-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.product-filter-select {
+  width: 150px;
+}
+.product-filter-reset {
+  color: var(--crm-primary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.product-toolbar-meta > .product-sync {
+  margin-left: auto;
 }
 .product-sync {
   display: inline-flex;
@@ -2774,6 +2930,16 @@ button.notice-item-main:hover .notice-item-action {
 @media (max-width: 900px) {
   .product-toolbar-main {
     align-items: flex-start;
+  }
+  .product-filter-group {
+    width: 100%;
+  }
+  .product-filter-select {
+    flex: 1 1 150px;
+    width: auto;
+  }
+  .product-toolbar-meta > .product-sync {
+    margin-left: 0;
   }
   .product-search {
     flex-basis: 100%;
@@ -4005,6 +4171,13 @@ table:not(.semi-table) td {
    只限定单选，多选的标签要换行、高度由内容决定，不能锁成 100%。 */
 .semi-select.semi-select-single .semi-select-content-wrapper {
   height: 100% !important;
+}
+/* 2026-12-08 主人截图：「归档人」里输入的「问我」贴着框底，上面空一截。
+   单选 Select 的内容盒 = 36px 触发器 − 上下各 7px 内边距 = 20px，可搜索的
+   Input 被 height:100% 压到 20px 后，行高仍是 Semi 的 32px —— 单行文字在
+   比它矮的盒子里垂直居中时基线会往下掉。把行高锁成内容盒高度，与盒子同高即居中。 */
+.semi-select.semi-select-single .semi-select-content-wrapper .semi-input {
+  line-height: 20px !important;
 }
 .semi-select .semi-input-wrapper,
 .semi-select .semi-input-wrapper:hover,

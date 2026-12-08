@@ -1,6 +1,6 @@
 import { api } from './client'
 import { createWithRetry } from './create-with-retry'
-import type { PageResult, Product, Sku } from '../types'
+import type { PageResult, Product, Sku, SkuWithWarehouses } from '../types'
 
 export interface ProductQuery {
   keyword?: string
@@ -83,6 +83,10 @@ export function listProductBundles(query: ProductBundleQuery) {
   return api.get<PageResult<ProductBundle>>('/product-bundles', query)
 }
 
+export function getProductBundle(id: number) {
+  return api.get<ProductBundle>(`/product-bundles/${id}`)
+}
+
 export function getProduct(id: number) {
   return api.get<Product>(`/products/${id}`)
 }
@@ -143,7 +147,7 @@ export function deleteProduct(id: number) {
 }
 
 export function listProductSkus(productId: number) {
-  return api.get<Sku[]>(`/products/${productId}/skus`)
+  return api.get<SkuWithWarehouses[]>(`/products/${productId}/skus`)
 }
 
 export function createSku(productId: number, payload: SkuPayload) {

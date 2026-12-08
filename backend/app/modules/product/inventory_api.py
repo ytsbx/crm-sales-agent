@@ -7,8 +7,7 @@ from app.core.deps import CurrentUser,require_permission
 from app.core.response import ok,paginate,page_data
 from app.modules.product.model import Sku,Product,SkuWarehouseStock
 from app.modules.product.service import serialize_sku
-from app.modules.integration.model import ExternalSyncWatermark
-from app.modules.product.stocks import WAREHOUSES
+from app.modules.product.stocks import WAREHOUSES, warehouse_payloads
 router=APIRouter(tags=['Product'])
 
 @router.get('/product-inventory')
@@ -26,19 +25,9 @@ async def inventory(keyword:str|None=None,stock_state:str|None=Query(None,patter
     rows,total=await paginate(s,stmt.order_by(Sku.id),page,page_size)
     ids=[row.id for row in rows]
     products={p.id:p for p in (await s.scalars(select(Product).where(Product.id.in_({r.product_id for r in rows})))).all()} if rows else {}
-    stocks=(await s.scalars(select(SkuWarehouseStock).where(SkuWarehouseStock.sku_id.in_(ids),SkuWarehouseStock.warehouse_code.in_(WAREHOUSES)))).all() if ids else []
-    mapping={(x.sku_id,x.warehouse_code):x for x in stocks}
-    cursors=(await s.scalars(select(ExternalSyncWatermark).where(ExternalSyncWatermark.system_type=='JST',ExternalSyncWatermark.object_type=='product_stock',ExternalSyncWatermark.shop_id.in_(WAREHOUSES)))).all()
-    states={x.shop_id:x for x in cursors}
+    warehouse_map=await warehouse_payloads(s,ids)
     items=[]
     for sku in rows:
-        product=products[sku.product_id];warehouses={}
-        for code,name in WAREHOUSES.items():
-            row=mapping.get((sku.id,code));cursor=states.get(code)
-            warehouses[code]={'name':name,'qty':str(row.qty) if row and row.qty is not None else None,
-                 'order_lock':str(row.order_lock) if row and row.order_lock is not None else None,
-                 'pick_lock':str(row.pick_lock) if row and row.pick_lock is not None else None,
-                 'source_modified_at':row.source_modified_at if row else None,'synced_at':row.synced_at if row else None,
-                 'sync_status':cursor.status if cursor else 'not_started'}
-        items.append({**serialize_sku(sku,product_name=product.name),'source_image_url':sku.source_image_url or product.source_image_url,'warehouses':warehouses})
+        product=products[sku.product_id]
+        items.append({**serialize_sku(sku,product_name=product.name),'source_image_url':sku.source_image_url or product.source_image_url,'warehouses':warehouse_map.get(sku.id,{})})
     return ok(page_data(items,total,page,page_size))

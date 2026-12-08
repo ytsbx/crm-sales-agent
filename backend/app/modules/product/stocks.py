@@ -9,8 +9,44 @@ from app.core.config import settings
 from app.core.database import SessionLocal
 from app.modules.erp.collection import get_or_create_cursor,_claim_cursor,_lock_owned_cursor
 from app.modules.product.model import Sku,SkuWarehouseStock,Product
+from app.modules.integration.model import ExternalSyncWatermark
 
 WAREHOUSES={'13673110':'山东汇馨仓库','13708115':'金华天初仓库'}
+
+
+async def warehouse_payloads(session, sku_ids: list[int]) -> dict[int, dict[str, dict]]:
+    """批量返回 SKU 的两仓库存与同步状态，库存页和产品详情共用。"""
+    ids = list(dict.fromkeys(sku_ids))
+    if not ids:
+        return {}
+    stocks = (await session.scalars(select(SkuWarehouseStock).where(
+        SkuWarehouseStock.sku_id.in_(ids),
+        SkuWarehouseStock.warehouse_code.in_(WAREHOUSES),
+    ))).all()
+    mapping = {(row.sku_id, row.warehouse_code): row for row in stocks}
+    cursors = (await session.scalars(select(ExternalSyncWatermark).where(
+        ExternalSyncWatermark.system_type == 'JST',
+        ExternalSyncWatermark.object_type == 'product_stock',
+        ExternalSyncWatermark.shop_id.in_(WAREHOUSES),
+    ))).all()
+    states = {cursor.shop_id: cursor for cursor in cursors}
+    result = {}
+    for sku_id in ids:
+        warehouses = {}
+        for code, name in WAREHOUSES.items():
+            row = mapping.get((sku_id, code))
+            cursor = states.get(code)
+            warehouses[code] = {
+                'name': name,
+                'qty': str(row.qty) if row and row.qty is not None else None,
+                'order_lock': str(row.order_lock) if row and row.order_lock is not None else None,
+                'pick_lock': str(row.pick_lock) if row and row.pick_lock is not None else None,
+                'source_modified_at': row.source_modified_at if row else None,
+                'synced_at': row.synced_at if row else None,
+                'sync_status': cursor.status if cursor else 'not_started',
+            }
+        result[sku_id] = warehouses
+    return result
 
 
 def number(value,*,required=False):

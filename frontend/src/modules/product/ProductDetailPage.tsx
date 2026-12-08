@@ -1,5 +1,5 @@
 import EmptyState, { emptyTextNode } from '../../shared/components/EmptyState'
-import { formatBeijingTime } from '../../shared/beijing-time'
+import { formatBeijingDateTime, formatBeijingTime } from '../../shared/beijing-time'
 import { useTabLabel } from '../../shared/hooks/useTabLabel'
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
@@ -11,7 +11,6 @@ import {
   Popconfirm,
   Table,
   Tabs,
-  TextArea,
   Toast,
 } from '@douyinfe/semi-ui'
 
@@ -40,8 +39,7 @@ import PendingImagePicker from './PendingImagePicker'
 import { listBusinessFilesBatch, uploadFile, type FileRow } from '../../shared/api/file'
 import { updateSkuPackingCost } from '../../shared/api/pricing'
 import SectionCard from '../../shared/components/SectionCard'
-import StatusDot from '../../shared/components/StatusDot'
-import type { Product, Sku } from '../../shared/types'
+import type { Product, Sku, SkuWarehouseStock, SkuWithWarehouses } from '../../shared/types'
 import FormLabel from '../../shared/components/FormLabel'
 
 /** SKU 表单用字符串保存，提交时再转数字——避免半成品输入被强转成 NaN。 */
@@ -50,31 +48,18 @@ interface SkuForm {
   bulk_width: string
   bulk_height: string
   bulk_gross_weight: string
-  express_length: string
-  express_width: string
-  express_height: string
-  express_gross_weight: string
 
   sku_code: string
   /** SKU 名称：选填。规格是参数（60L 600×400×400mm），名称是给人看的一句话。 */
   name: string
   specification: string
-  color: string
-  material: string
-  length: string
-  width: string
-  height: string
   weight: string
   carton_qty: string
-  carton_volume: string
   unit_package_volume: string
   carton_length: string
   carton_width: string
   carton_height: string
-  carton_weight: string
-  outer_carton_code: string
   moq: string
-  package_type: string
   unit: string
 }
 
@@ -82,32 +67,18 @@ const EMPTY_SKU: SkuForm = {
   sku_code: '',
   name: '',
   specification: '',
-  color: '',
-  material: '',
-  length: '',
-  width: '',
-  height: '',
   weight: '',
   carton_qty: '',
-  carton_volume: '',
   unit_package_volume: '',
   carton_length: '',
   carton_width: '',
   carton_height: '',
-  carton_weight: '',
   bulk_length: '',
   bulk_width: '',
   bulk_height: '',
   bulk_gross_weight: '',
-  express_length: '',
-  express_width: '',
-  express_height: '',
-  express_gross_weight: '',
-
-  outer_carton_code: '',
   moq: '',
-  package_type: '',
-  unit: '件',
+  unit: '个',
 }
 
 /** Q6 决策3：数值字段提交**原样字符串**（精确留档），不再经 JS Number 读回丢分。
@@ -117,10 +88,9 @@ const toExactNumeric = (value: string): string | null => {
   return trimmed ? trimmed : null
 }
 
-/** 箱规三组在界面统一按 cm 录入/展示，数据库仍存 mm。 */
+/** 箱规两组在界面统一按 cm 录入/展示，数据库仍存 mm。 */
 const BOX_CM_FIELDS = [
   'bulk_length', 'bulk_width', 'bulk_height',
-  'express_length', 'express_width', 'express_height',
   'carton_length', 'carton_width', 'carton_height',
 ] as const
 
@@ -140,7 +110,6 @@ const mmFromCm = (value: string): string | null => {
 function productFormFrom(product: Product): ProductPayload {
   return {
     name: product.name,
-    description: product.description ?? '',
   }
 }
 
@@ -149,32 +118,18 @@ function skuFormFrom(sku: Sku): SkuForm {
     sku_code: sku.sku_code,
     name: sku.name ?? '',
     specification: sku.specification ?? '',
-    color: sku.color ?? '',
-    material: sku.material ?? '',
-    length: String(sku.length ?? ''),
-    width: String(sku.width ?? ''),
-    height: String(sku.height ?? ''),
     weight: String(sku.weight ?? ''),
     carton_qty: String(sku.carton_qty ?? ''),
-    carton_volume: String(sku.carton_volume ?? ''),
     unit_package_volume: String(sku.unit_package_volume ?? ''),
     carton_length: cmFromMm(sku.carton_length),
     carton_width: cmFromMm(sku.carton_width),
     carton_height: cmFromMm(sku.carton_height),
-    carton_weight: String(sku.carton_weight ?? ''),
     bulk_length: cmFromMm(sku.bulk_length),
     bulk_width: cmFromMm(sku.bulk_width),
     bulk_height: cmFromMm(sku.bulk_height),
     bulk_gross_weight: String(sku.bulk_gross_weight ?? ''),
-    express_length: cmFromMm(sku.express_length),
-    express_width: cmFromMm(sku.express_width),
-    express_height: cmFromMm(sku.express_height),
-    express_gross_weight: String(sku.express_gross_weight ?? ''),
-
-    outer_carton_code: sku.outer_carton_code ?? '',
     moq: String(sku.moq ?? ''),
-    package_type: sku.package_type ?? '',
-    unit: sku.unit ?? '',
+    unit: sku.unit?.trim() || '个',
   }
 }
 
@@ -183,32 +138,18 @@ function skuPayload(form: SkuForm): SkuPayload {
     sku_code: form.sku_code.trim() || undefined,
     name: form.name.trim() || null,
     specification: form.specification || null,
-    color: form.color || null,
-    material: form.material || null,
-    length: toExactNumeric(form.length),
-    width: toExactNumeric(form.width),
-    height: toExactNumeric(form.height),
     weight: toExactNumeric(form.weight),
     carton_qty: toExactNumeric(form.carton_qty),
-    carton_volume: toExactNumeric(form.carton_volume),
     unit_package_volume: toExactNumeric(form.unit_package_volume),
     carton_length: mmFromCm(form.carton_length),
     carton_width: mmFromCm(form.carton_width),
     carton_height: mmFromCm(form.carton_height),
-    carton_weight: toExactNumeric(form.carton_weight),
     bulk_length: mmFromCm(form.bulk_length),
     bulk_width: mmFromCm(form.bulk_width),
     bulk_height: mmFromCm(form.bulk_height),
     bulk_gross_weight: toExactNumeric(form.bulk_gross_weight),
-    express_length: mmFromCm(form.express_length),
-    express_width: mmFromCm(form.express_width),
-    express_height: mmFromCm(form.express_height),
-    express_gross_weight: toExactNumeric(form.express_gross_weight),
-
-    outer_carton_code: form.outer_carton_code.trim() || null,
     moq: toExactNumeric(form.moq),
-    package_type: form.package_type || null,
-    unit: form.unit.trim(),
+    unit: form.unit.trim() || '个',
   }
 }
 
@@ -492,133 +433,128 @@ export default function ProductDetailPage() {
     [l, w, h].every((value) => value == null)
       ? ''
       : `${cmNumber(l) || '-'}×${cmNumber(w) || '-'}×${cmNumber(h) || '-'}`
+  const dimsLabel = (l: number | null | undefined, w: number | null | undefined, h: number | null | undefined) => {
+    const value = dimsCm(l, w, h)
+    return value ? `${value} cm` : '未维护'
+  }
+  const qtyText = (value: string) => value.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '')
+  const stockLabel = (stock?: SkuWarehouseStock) => {
+    if (!stock) return '待同步'
+    if (stock.qty != null) return qtyText(stock.qty)
+    return !stock.synced_at ? (stock.sync_status === 'failed' ? '同步失败' : '待同步') : '无记录'
+  }
+  const latestStockTime = (record: SkuWithWarehouses) => {
+    const values = Object.values(record.warehouses ?? {})
+      .flatMap((stock) => [stock.source_modified_at, stock.synced_at])
+      .filter((value): value is string => Boolean(value))
+    if (!values.length) return '尚未同步'
+    const latest = values.reduce((a, b) => new Date(a).getTime() > new Date(b).getTime() ? a : b)
+    return formatBeijingDateTime(latest)
+  }
 
   const skuColumns = [
     {
-      // 单开一列（主人 2026-10-10："单开一列，不要横向滚动"）。
-      // 宽度是**算出来的**：原来 13 列合计 1595px，1600 窗口下可用只有 1294px，
-      // 即"正常窗口下本来就在横滚"。所以这一列的位置靠合并冗余列 + 压窄换出来
-      // （详见下面「规格·尺寸·重量」那一列的注释）。
-      title: '名称 / 编码',
-      dataIndex: 'name',
-      width: 140,
-      ellipsis: true,
-      render: (v: string | null, record: Sku) => (
-        <div>
-          <div>{v || product.name}</div>
-          <div style={{ color: 'var(--crm-text-3)', fontSize: 12 }} title={record.sku_code}>{record.sku_code}</div>
-        </div>
-      ),
-    },
-    {
-      // 图片就放在 SKU 列表这儿（主人 2026-10-10 口径）：直接看到图，
-      // 点一下开图片墙（看全部 / 上传 / 删除）。不再单独开"产品图片"区块。
-      title: '图片',
-      // 66 的时候格子塞不下（40 的方框 + 6 间距 + 两侧内边距 = 78），
-      // 表格给这一格挂了个省略号，看着像"+ 后面还有个坏掉的按钮"（2026-11-20）。
-      // 加到 84，一格里正好放一个缩略图；多图时张数跟在后面也不挤。
-      width: 84,
-      render: (_: unknown, record: Sku) => record.source_image_url ? (
-        <button type="button" className="crm-text-action" onClick={() => setImageSku(record)} aria-label="查看产品图片">
-          <img src={record.source_image_url} alt={record.name || record.sku_code} loading="lazy" referrerPolicy="no-referrer"
-            style={{ width: 44, height: 44, objectFit: 'contain' }} />
-        </button>
-      ) : (
-        <SkuImageCell
-          images={skuImages[record.id] ?? []}
-          canWrite={canManage}
-          onClick={() => setImageSku(record)}
-        />
-      ),
-    },
-    // 原来这里是「规格」「尺寸」「重量」**三列**，合计 480px。
-    // 合并成一列省下 200px —— 这是给「SKU 名称」腾位置的主要来源。
-    // 合并**不丢信息**，而且内容本来就在重复：实测产品 4 的规格是
-    // `60L 600×400×400mm`，尺寸列又是 `600×400×400`，两列说的是同一件事。
-    // 现在「规格」显示原始规格文字，尺寸/重量作为次要信息跟在后面。
-    {
-      // 颜色与材质并进这一列的第二行：它们原来各占一列（56 + 66），
-      // 窄到列头都被压成「颜…」「装…」，而内容只有两个字
-      title: '规格 / 尺寸',
-      width: 160,
-      ellipsis: true,
-      render: (_: unknown, record: Sku) => {
-        const size =
-          record.length || record.width || record.height
-            ? `${record.length ?? '-'}×${record.width ?? '-'}×${record.height ?? '-'}`
-            : null
-        const spec = record.specification || ''
-        /* 原样是「规格」+「尺寸 · 重量 · 颜色 · 材质」两行，可规格本身往往就写着
-           尺寸和颜色（「600×400×320 蓝色」），第二行原封不动再说一遍，还多个尾点，
-           列宽 175 又放不下，截成「3.8kg · 蓝色 · 」（2026-11-20 截图）。
-           有规格时第二行只留规格没覆盖的补充项（重量、材质）；没规格才把尺寸颜色补上。 */
-        const extra = spec
-          ? [record.material].filter(Boolean).join(' · ')
-          : [size, record.color, record.material].filter(Boolean).join(' · ')
-        if (!spec && !extra) return '-'
-        return (
-          <div>
-            <div>{spec || '-'}</div>
-            {extra && (
-              <div style={{ marginTop: 2, fontSize: 12, color: 'var(--crm-text-3)' }}>{extra}</div>
-            )}
-          </div>
+      title: '产品图片',
+      width: 72,
+      render: (_: unknown, record: SkuWithWarehouses) => {
+        const image = record.source_image_url || product.source_image_url
+        return image ? (
+          <button type="button" className="crm-text-action" onClick={() => setImageSku(record)} aria-label="查看产品图片">
+            <img src={image} alt={record.name || record.sku_code} loading="lazy" referrerPolicy="no-referrer"
+              style={{ width: 44, height: 44, objectFit: 'contain', borderRadius: 6 }} />
+          </button>
+        ) : (
+          <SkuImageCell
+            images={skuImages[record.id] ?? []}
+            canWrite={canManage}
+            onClick={() => setImageSku(record)}
+          />
         )
       },
     },
     {
-      title: '重量 / 装箱',
-      width: 110,
-      render: (_: unknown, record: Sku) => (
-        <div style={{ lineHeight: 1.55 }}>
-          <div>{record.weight == null ? '—' : `${record.weight} kg`}</div>
-          <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-            {record.carton_qty == null ? '—' : `${record.carton_qty} 个/箱`}
-          </div>
+      title: '产品名称',
+      width: 200,
+      ellipsis: true,
+      render: (_: unknown, record: SkuWithWarehouses) => {
+        const name = record.name || product.name || '未命名产品'
+        const title = record.name && record.name !== product.name ? `${product.name} / ${record.name}` : name
+        return <span title={title}>{name}</span>
+      },
+    },
+    {
+      title: '产品编码',
+      width: 104,
+      ellipsis: true,
+      render: (_: unknown, record: SkuWithWarehouses) => (
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5, whiteSpace: 'nowrap' }}>
+          <span style={{ fontVariantNumeric: 'tabular-nums' }}>{record.sku_code}</span>
+          {record.status !== 'active' && <span style={{ fontSize: 10.5, color: 'var(--crm-text-3)' }}>不可用</span>}
         </div>
       ),
     },
     {
-      title: '箱规',
-      width: 180,
-      render: (_: unknown, record: Sku) => {
-        const bulk = dimsCm(record.bulk_length, record.bulk_width, record.bulk_height)
-        const express = dimsCm(record.express_length, record.express_width, record.express_height)
-        const carton = dimsCm(record.carton_length, record.carton_width, record.carton_height)
-        return (
-          <div style={{ lineHeight: 1.5 }}>
-            <div>{bulk ? `内箱 ${bulk}（大货）` : '内箱（大货）—'}</div>
-            <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-              {express ? `内箱 ${express}（快递）` : '内箱（快递）—'}
-            </div>
-            <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-              {carton ? `外箱 ${carton}` : '外箱 —'}
-            </div>
-          </div>
-        )
+      title: '产品内箱箱规',
+      width: 112,
+      render: (_: unknown, record: SkuWithWarehouses) => (
+        <span style={{ fontVariantNumeric: 'tabular-nums', color: record.bulk_length == null && record.bulk_width == null && record.bulk_height == null ? 'var(--crm-text-3)' : 'var(--crm-text-1)' }}>
+          {dimsLabel(record.bulk_length, record.bulk_width, record.bulk_height)}
+        </span>
+      ),
+    },
+    {
+      title: '重量',
+      width: 74,
+      render: (_: unknown, record: SkuWithWarehouses) => (
+        <span style={{ fontVariantNumeric: 'tabular-nums' }}>{record.weight == null ? '—' : `${record.weight} kg`}</span>
+      ),
+    },
+    {
+      title: '外箱箱规',
+      width: 112,
+      render: (_: unknown, record: SkuWithWarehouses) => (
+        <span style={{ fontVariantNumeric: 'tabular-nums', color: record.carton_length == null && record.carton_width == null && record.carton_height == null ? 'var(--crm-text-3)' : 'var(--crm-text-1)' }}>
+          {dimsLabel(record.carton_length, record.carton_width, record.carton_height)}
+        </span>
+      ),
+    },
+    {
+      title: '装箱数',
+      width: 82,
+      render: (_: unknown, record: SkuWithWarehouses) => (
+        <span style={{ fontVariantNumeric: 'tabular-nums' }}>{record.carton_qty == null ? '—' : `${record.carton_qty} 个/箱`}</span>
+      ),
+    },
+    {
+      title: '山东仓库',
+      width: 86,
+      render: (_: unknown, record: SkuWithWarehouses) => {
+        const stock = record.warehouses?.['13673110']
+        return <span style={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums', color: stock?.qty == null ? 'var(--crm-text-3)' : 'var(--crm-text-1)' }}>{stockLabel(stock)}</span>
       },
     },
     {
-      title: '状态',
-      dataIndex: 'status',
-      width: 76,
-      render: (v: string) => (
-        <StatusDot label={v === 'active' ? '可用' : '不可用'} tone={v === 'active' ? 'green' : 'grey'} />
+      title: '金华仓库库存',
+      width: 102,
+      render: (_: unknown, record: SkuWithWarehouses) => {
+        const stock = record.warehouses?.['13708115']
+        return <span style={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums', color: stock?.qty == null ? 'var(--crm-text-3)' : 'var(--crm-text-1)' }}>{stockLabel(stock)}</span>
+      },
+    },
+    {
+      title: '库存更新时间',
+      width: 108,
+      render: (_: unknown, record: SkuWithWarehouses) => (
+        <span style={{ fontSize: 12, color: 'var(--crm-text-2)', fontVariantNumeric: 'tabular-nums' }}>{latestStockTime(record)}</span>
       ),
     },
     {
       title: '操作',
-      // 130 → 185 是因为多了「图片」这一项；现在图片挂在缩略图格上，
-      // 操作列收到 145（编辑 / 删除）—— 这是让 1440 窗口不出现横滚的最后一刀。
-      // 现在颜色/材质并进规格列后总宽仍超过容器（会横向滚动），
-      // 固定在右侧，「图片 / 编辑 / 停用」才不会被滚出视野。
       width: 140,
       fixed: 'right' as const,
-      render: (_: unknown, record: Sku) =>
+      render: (_: unknown, record: SkuWithWarehouses) =>
         canManage ? (
           <>
-            {/* 看图不要求写权限：后端对读取只要 product:view，
-                所以这里对能进产品详情页的人一律显示（写权限由弹窗内的上传/删除按钮自己判）。 */}
             <button type="button" className="crm-text-action"
               style={{ color: 'var(--crm-primary)', marginRight: 10 }}
               onClick={() => setImageSku(record)}
@@ -689,9 +625,6 @@ export default function ProductDetailPage() {
         <Link to={`/prices?tab=${can('price:manage') ? 'costs' : 'business-prices'}`}>
           {can('price:manage') ? '前往价格中心维护成本与售价' : '前往价格中心查看出厂价与建议零售价'}
         </Link>
-        {product.description && (
-          <div style={{ color: 'var(--crm-text-2)', fontSize: 13 }}>{product.description}</div>
-        )}
       </DetailHeader>
 
       <Tabs type="line" activeKey={productTab ?? (skuQuery.data?.length && skuQuery.data.every((sku) => sku.jst_bundle_code) ? 'bundles' : 'skus')} onChange={setProductTab}>
@@ -717,7 +650,7 @@ export default function ProductDetailPage() {
           )
         }
       >
-        <Table<Sku>
+        <Table<SkuWithWarehouses>
           className="product-sku-table"
           columns={skuColumns}
           dataSource={skuQuery.isError ? [] : (skuQuery.data ?? []).filter((sku) => !sku.jst_bundle_code)}
@@ -725,9 +658,9 @@ export default function ProductDetailPage() {
           rowKey="id"
           pagination={false}
           empty={emptyTextNode(skuQuery, '还没有 SKU，先加一个')}
-          // 与上面各列 width **之和一致**（890）。列宽总和才是真实内容宽度，
-          // `scroll.x` 必须对齐它；写大了会在 1440 窗口下多出横向滚动条。
-          scroll={{ x: 890 }}
+          // 与上面各列 width **之和一致**（1192）。1600 窗口可整表放下；
+          // 更窄的窗口横向滚动，操作列固定在右侧。
+          scroll={{ x: 1192 }}
         />
       </SectionCard>
 
@@ -804,17 +737,7 @@ export default function ProductDetailPage() {
               <div className="full">
                 <FormLabel required>产品通用名称</FormLabel>
                 <Input value={productForm.name} onChange={(v) => setProductForm({ ...productForm, name: v })} />
-                {product.jst_style_code && <div style={{ marginTop: 6, fontSize: 12, color: 'var(--crm-text-3)' }}>填写能涵盖下方所有规格的名称；SKU颜色、尺寸和编码保持独立，后续同步不会覆盖此名称。</div>}
-              </div>
-              <div className="full">
-                <div className="form-field-label">销售说明</div>
-                {/* 销售说明是给客户看的整句话，原来挤在单行输入框里 ——
-                    写两句就看不见开头。换成两行文本域。 */}
-                <TextArea
-                  rows={2}
-                  value={productForm.description ?? ''}
-                  onChange={(v) => setProductForm({ ...productForm, description: v })}
-                />
+                {product.jst_style_code && <div style={{ marginTop: 6, fontSize: 12, color: 'var(--crm-text-3)' }}>填写能涵盖下方所有规格的名称；SKU 规格和编码保持独立，后续同步不会覆盖此名称。</div>}
               </div>
             </div>
           </section>
@@ -854,10 +777,6 @@ export default function ProductDetailPage() {
             return
           }
           if (skuConflict || reviewMutation.isPending || skuMutation.isPending) return
-          if (!skuForm.unit.trim()) {
-            document.getElementById('sku-unit')?.focus()
-            return
-          }
           const payload = skuPayload(skuForm)
           const canEditCost = can('price:manage')
           const costValue = packingCostDraft.value.trim()
@@ -935,20 +854,6 @@ export default function ProductDetailPage() {
               maxLength={200}
             />
           </div>
-          <div className="full" style={{ display: 'flex', gap: 12 }}>
-            <div style={{ flex: 1 }}>
-              <div className="form-field-label">颜色</div>
-              <Input value={skuForm.color} onChange={(v) => setSkuForm({ ...skuForm, color: v })} />
-            </div>
-            <div style={{ flex: 1 }}>
-              <div className="form-field-label">材质</div>
-              <Input
-                value={skuForm.material}
-                onChange={(v) => setSkuForm({ ...skuForm, material: v })}
-              />
-            </div>
-          </div>
-
           {/* 图片（可选）：**只在新建时出现** —— 编辑态 SKU 已有 id，
               点列表里的图片格直接传更直接，不必在这绕一层暂存。
               这里只把 File 留在内存里，点保存时先建 SKU、拿到 id 再逐张上传。 */}
@@ -962,83 +867,64 @@ export default function ProductDetailPage() {
               />
             </div>
           )}
-          {/* 尺寸/重量这些数字字段原来排成「3 列 + 4 列」两行 —— 左边缘对不齐，
-              一行只有三格时右边还空一格，看着像漏填了什么。
-              统一成四列两行，纵向一条线；单位从包装方式那行提上来，
-              包装方式单独通栏（它的例子是三个词，短了放不下）。 */}
+          {/* 数字字段统一四列排列：单重/装箱数/起订量/单位一行，
+              内箱一行、外箱一行，左边缘对齐，不再出现三格空一格的缺口。 */}
             </div>
           </section>
 
           <section className="form-card">
             <div className="form-card-title">尺寸与包装</div>
+            <p style={{ margin: '-2px 0 12px', color: 'var(--crm-text-3)', fontSize: 12 }}>箱规按厘米填，重量按千克；内箱是大货内包装，外箱是发货纸箱。</p>
             <div className="form-card-grid">
-          <div className="full" style={{ display: 'flex', gap: 12 }}>
+          <div className="full" style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
             {(
               [
-                ['length', '长 (mm)'],
-                ['width', '宽 (mm)'],
-                ['height', '高 (mm)'],
                 ['weight', '单重 (kg)'],
-              ] as const
-            ).map(([field, label]) => (
-              <div style={{ flex: 1 }} key={field}>
-                <div className="form-field-label">{label}</div>
-                <Input
-                  value={skuForm[field]}
-                  onChange={(v) => setSkuForm({ ...skuForm, [field]: v })}
-                  placeholder={field === 'weight' ? '大于 0，未知可留空' : '数字'}
-                />
-              </div>
-            ))}
-          </div>
-          <div className="full" style={{ display: 'flex', gap: 12 }}>
-            {(
-              [
                 ['carton_qty', '装箱数（个/箱）'],
-                ['carton_volume', '箱体积 (m³)'],
                 ['moq', '起订量（MOQ）'],
                 ['unit', '单位'],
               ] as const
             ).map(([field, label]) => (
-              <div style={{ flex: 1 }} key={field}>
-                {field === 'unit' ? (
-                  <FormLabel required><label htmlFor="sku-unit">单位</label></FormLabel>
-                ) : <div className="form-field-label">{label}</div>}
+              <div style={{ flex: '1 1 0', minWidth: 0 }} key={field}>
+                <div className="form-field-label">{label}</div>
                 <Input
                   id={field === 'unit' ? 'sku-unit' : undefined}
-                  aria-required={field === 'unit' || undefined}
-                  aria-describedby={field === 'unit' && !skuForm.unit.trim() ? 'sku-unit-error' : undefined}
-                  validateStatus={field === 'unit' && !skuForm.unit.trim() ? 'error' : undefined}
                   value={skuForm[field]}
                   onChange={(v) => setSkuForm({ ...skuForm, [field]: v })}
-                  placeholder={field === 'unit' ? '件 / 箱 / 套' : '数字'}
+                  placeholder={field === 'unit' ? '默认个' : field === 'weight' ? '大于 0，未知可留空' : '数字'}
                 />
-                {field === 'unit' && !skuForm.unit.trim() && (
-                  <div id="sku-unit-error" style={{ color: 'var(--crm-error)', fontSize: 12 }}>
-                    请填写计价单位
-                  </div>
-                )}
               </div>
             ))}
           </div>
-          <div className="full" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12 }}>
-            {([
-              ['bulk_length', '内箱箱规（大货）·长 (cm)'],
-              ['bulk_width', '内箱箱规（大货）·宽 (cm)'],
-              ['bulk_height', '内箱箱规（大货）·高 (cm)'],
-              ['bulk_gross_weight', '内箱（大货）·含包装重量 (kg)'],
-              ['express_length', '内箱箱规（快递）·长 (cm)'],
-              ['express_width', '内箱箱规（快递）·宽 (cm)'],
-              ['express_height', '内箱箱规（快递）·高 (cm)'],
-              ['express_gross_weight', '内箱（快递）·含包装重量 (kg)'],
-              ['unit_package_volume', '单个包装体积 (m³)'],
-              ['carton_length', '外箱箱规·长 (cm)'], ['carton_width', '外箱箱规·宽 (cm)'],
-              ['carton_height', '外箱箱规·高 (cm)'], ['carton_weight', '外箱重量 (kg)'],
-              ['outer_carton_code', '大外箱编号'],
-            ] as const).map(([field, label]) => <div key={field}>
-              <div className="form-field-label">{label}</div>
-              <Input value={skuForm[field]} onChange={(value) => setSkuForm({ ...skuForm, [field]: value })} />
-            </div>)}
+          <div className="full" style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
+            {(
+              [
+                ['bulk_length', '内箱·长 (cm)'],
+                ['bulk_width', '内箱·宽 (cm)'],
+                ['bulk_height', '内箱·高 (cm)'],
+                ['bulk_gross_weight', '内箱含包装重 (kg)'],
+              ] as const
+            ).map(([field, label]) => (
+              <div style={{ flex: '1 1 0', minWidth: 0 }} key={field}>
+                <div className="form-field-label">{label}</div>
+                <Input value={skuForm[field]} onChange={(value) => setSkuForm({ ...skuForm, [field]: value })} />
+              </div>
+            ))}
+          </div>
+          <div className="full" style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
+            {(
+              [
+                ['carton_length', '外箱·长 (cm)'],
+                ['carton_width', '外箱·宽 (cm)'],
+                ['carton_height', '外箱·高 (cm)'],
+                ['unit_package_volume', '单个包装体积 (m³)'],
+              ] as const
+            ).map(([field, label]) => (
+              <div style={{ flex: '1 1 0', minWidth: 0 }} key={field}>
+                <div className="form-field-label">{label}</div>
+                <Input value={skuForm[field]} onChange={(value) => setSkuForm({ ...skuForm, [field]: value })} />
+              </div>
+            ))}
           </div>
           {can('price:manage') && (
             <SkuPackingCostField
@@ -1047,14 +933,6 @@ export default function ProductDetailPage() {
               onDraftChange={setPackingCostDraft}
             />
           )}
-          <div className="full">
-            <div className="form-field-label">包装方式</div>
-            <Input
-              value={skuForm.package_type}
-              onChange={(v) => setSkuForm({ ...skuForm, package_type: v })}
-              placeholder="编织袋 / 托盘 / 纸箱"
-            />
-          </div>
             </div>
           </section>
         </div>
@@ -1072,12 +950,14 @@ export default function ProductDetailPage() {
       >
         {imageSku && (
           <>
-            {imageSku.source_image_url && <section><h3>聚水潭产品图片</h3>
-              <img src={imageSku.source_image_url} alt={imageSku.name || imageSku.sku_code}
-                referrerPolicy="no-referrer" style={{ maxWidth: '100%', maxHeight: 280, objectFit: 'contain' }} />
-            </section>}
             <h3>产品实拍图</h3>
-            <ImageGallery businessType="sku" businessId={imageSku.id} category="real_photo" writePermission="product:manage" />
+            <ImageGallery
+              businessType="sku"
+              businessId={imageSku.id}
+              category="real_photo"
+              writePermission="product:manage"
+              externalImageUrl={imageSku.source_image_url ?? undefined}
+            />
             <h3>包装图片</h3>
             <ImageGallery businessType="sku" businessId={imageSku.id} category="packaging_photo" writePermission="product:manage" />
           </>

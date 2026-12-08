@@ -6,7 +6,7 @@ from sqlalchemy import or_, select
 
 from app.core.response import page_data, paginate
 from app.modules.product.model import Product, Sku, SkuBundleComponent, SkuIdentitySource
-from app.modules.product.service import serialize_sku
+from app.modules.product.service import product_display_details, serialize_sku
 
 
 class _Component(BaseModel):
@@ -106,6 +106,33 @@ async def list_related_bundles(session, product_id: int, page: int, page_size: i
     ], total, page, page_size)
 
 
+async def get_bundle(session, bundle_id: int):
+    """套装详情独立页用：按套装 SKU id 取单条，并带上完整组成。
+
+    只认 `jst_bundle_code` 非空的 SKU，避免把普通商品当成套装详情打开。
+    """
+    bundle = await session.scalar(select(Sku).join(Product, Product.id == Sku.product_id).where(
+        Sku.id == bundle_id,
+        Sku.jst_bundle_code.is_not(None),
+        Sku.deleted_at.is_(None),
+        Product.deleted_at.is_(None),
+    ))
+    if bundle is None:
+        return None
+    grouped = await _components_by_bundle(session, [bundle])
+    product = await session.get(Product, bundle.product_id)
+    display = {}
+    if product:
+        display = (await product_display_details(session, [product])).get(product.id, {})
+    product_name = display.get('display_name') or (product.name if product else None)
+    components = grouped.get(bundle.id, [])
+    return {
+        **serialize_sku(bundle, product_name=product_name),
+        'components': components,
+        'component_count': len(components),
+    }
+
+
 async def list_bundles(
     session,
     *,
@@ -144,9 +171,14 @@ async def list_bundles(
     if not bundles:
         return page_data([], total, page, page_size)
     grouped = await _components_by_bundle(session, bundles)
-    product_names = dict((await session.execute(select(Product.id, Product.name).where(
+    products = list((await session.scalars(select(Product).where(
         Product.id.in_({sku.product_id for sku in bundles})
     ))).all())
+    display_by_product = await product_display_details(session, products)
+    product_names = {
+        product.id: display_by_product.get(product.id, {}).get('display_name') or product.name
+        for product in products
+    }
     return page_data([
         {
             **serialize_sku(sku, product_name=product_names.get(sku.product_id)),

@@ -76,12 +76,16 @@ export function ContractBasis({ doc }: { doc: ContractDocument }) {
     const [kind, id] = choice.split(':')
     return api.post(`/contract-documents/${doc.id}/basis`, { [kind === 'order' ? 'order_id' : 'quote_id']: Number(id) })
   }, onSuccess: () => { Toast.success('业务依据已保存'); void cache.invalidateQueries({ queryKey: ['contract-detail', doc.id] }); void cache.invalidateQueries({ queryKey: ['contract-documents'] }) }, onError: (e: Error) => Toast.error(e.message) })
-  return <div style={{ display: 'grid', gap: 8 }}>
-    <div>归档前请补充正式订单或客户已收到的有效报价；可按单号搜索。</div>
+  return <div style={{ display: 'grid', gap: 10 }}>
+    {/* 2026-12-08 主人先问"去哪填"、后嫌"一堆小字"：说明只留一行，
+        讲清填什么（订单号 / 报价单号）+ 后果（签不了），操作路径交给输入框自己说。 */}
+    <div style={{ fontSize: 13, color: 'var(--crm-text-2)', lineHeight: '20px' }}>
+      这张合同对应哪一单生意：输入<b>订单号</b>或<b>报价单号</b>搜索，选中后保存。签署前必须绑上。
+    </div>
     {/* 原生 <select> 的边框、字号、高度都和同页 Semi 控件对不上（V2-12），换成 Semi Select */}
     <Select
       aria-label="合同业务依据"
-      placeholder={keyword ? '输入单号搜索' : '选择订单或报价，也可直接输入单号'}
+      placeholder={keyword ? '输入单号搜索' : '点这里输入订单号或报价单号'}
       value={choice || undefined}
       onChange={(value) => {
         const key = String(value ?? '')
@@ -106,12 +110,17 @@ export function ContractBasis({ doc }: { doc: ContractDocument }) {
         }}>加载更多</Button>
       ) : undefined}
     />
-    <Button loading={save.isPending} onClick={() => { if (!choice) Toast.warning('请选择业务依据'); else save.mutate() }}>保存业务依据</Button>
+    <Button type="primary" theme="solid" style={{ justifySelf: 'center' }} loading={save.isPending} onClick={() => {
+      // 同一个 id：连点 6 次也只留一条提示，不会叠成 6 个叉要人一个个关
+      // （2026-12-08 主人截图反馈：点几次堆几条）
+      if (!choice) Toast.warning({ content: '请选择业务依据', id: 'contract-basis-required' })
+      else save.mutate()
+    }}>保存业务依据</Button>
     {choices.isSuccess && options.length === 0 && (
       <p className="workflow-guide">
         {keyword
-          ? '没有匹配的订单或报价，换个单号试试。'
-          : '可等客户收到正式报价后回来绑定，或从这位客户的正式订单中选择；也可以直接输入单号。'}
+          ? '没搜到：单号可能输错，或这单不属于本客户。'
+          : '本客户名下暂时没有可绑的单（未取消的订单、已发出或已接受的报价才算）。先去建单，再回来绑。'}
       </p>
     )}
   </div>

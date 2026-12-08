@@ -155,7 +155,13 @@ export function ContractOaFields({ data, docId, values, onChange, onUploadBusy, 
               placeholder={field.type === 'user' ? '输入姓名搜索' : '请选择'}
               value={value || undefined} onChange={v => set(field.id, v ?? '')}
               optionList={field.type === 'user' ? data.people.map(p => ({ value: p.id, label: p.name })) : (field.options ?? []).map(v => ({ value: v, label: v }))} />
-          : field.type === 'date' ? <input type="date" style={{ width: '100%', padding: 8, border: '1px solid var(--crm-border)', borderRadius: 6 }} value={String(value)} onChange={e => set(field.id, e.target.value)} />
+          : field.type === 'date' ? <input type="date" style={{ width: '100%', padding: 8, border: '1px solid var(--crm-border)', borderRadius: 6 }} value={String(value)} onChange={e => set(field.id, e.target.value)}
+              /* 2026-12-08 主人：点输入框任意位置就要弹日期面板。
+                 原生 date input 只有点右侧小日历才弹，点文字区域仅聚焦。 */
+              onClick={e => {
+                const el = e.currentTarget as HTMLInputElement & { showPicker?: () => void }
+                try { el.showPicker?.() } catch { /* 面板已打开或不支持 showPicker 时忽略 */ }
+              }} />
           : field.multiline || field.id === 'contract_description' ? <TextArea value={String(value)} onChange={v => set(field.id, v)} />
           : <Input value={String(value)} onChange={v => set(field.id, v)} />)}
         {field.help_text && <small style={{ color: 'var(--crm-text-3)', whiteSpace: 'pre-line' }}>{field.help_text}</small>}

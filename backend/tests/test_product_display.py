@@ -63,3 +63,26 @@ async def test_list_and_detail_return_same_read_only_display(catalog):
         detail=(await client.get(f'/products/{product.id}')).json()['data']
     assert listed['display_name']==detail['display_name']=='浴桶产品真实名称'
     assert listed['name']==detail['name']=='款式 TEST'
+
+
+@pytest.mark.anyio
+async def test_product_search_splits_mixed_cjk_digit_and_code(catalog):
+    db, session = catalog
+    product = Product(name='款式 FUZZ', jst_style_code='FUZZ')
+    session.add(product)
+    await session.flush()
+    session.add(Sku(
+        product_id=product.id,
+        sku_code='3343ZYSG-12-mt',
+        name='七巧浴桶【方形】65*65*60cm梦幻紫色',
+        unit='个',
+    ))
+    await session.commit()
+    app = FastAPI(default_response_class=DecimalJSONResponse)
+    app.include_router(router)
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = lambda: make_user(1, roles=('admin',), permissions=())
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
+        for keyword in ('七巧65', '3343 12 mt', '七巧浴桶 65*65'):
+            items = (await client.get('/products', params={'keyword': keyword})).json()['data']['items']
+            assert product.id in {row['id'] for row in items}, keyword

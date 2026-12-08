@@ -20,7 +20,7 @@ import {
   Toast,
   TextArea,
 } from '@douyinfe/semi-ui'
-import { IconLink, IconPlay, IconUpload, IconVideo } from '@douyinfe/semi-icons'
+import { IconPlay, IconUpload, IconVideo } from '@douyinfe/semi-icons'
 import './contract-media.css'
 import { usePermissions } from '../../shared/hooks/permissions'
 import { useAuthStore } from '../../shared/store/auth'
@@ -53,7 +53,6 @@ import {
   voidContractDocument,
   deleteContractDocument,
   type ContractDocument,
-  type ContractAmendment,
   type ContractMediaLink,
   type ContractSignedFile,
   type ContractTemplate,
@@ -101,8 +100,38 @@ function contractStage(doc: ContractDocument) {
   return { action: 'sign', hint: '收到双方签好的合同后，点「登记回签」上传并归档签署件。' }
 }
 
-const DETAIL_LABEL = { fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 2 }
-const DETAIL_VALUE = { fontSize: 13 }
+const DETAIL_VALUE = { fontSize: 14, lineHeight: '22px', color: 'var(--crm-text-1)' }
+/* 详情弹窗排版（2026-12-08）。
+   第一版做成了"每块一张边框卡片 + 12px 小字"，主人否掉："不要偷懒什么都做成卡片，
+   要有好的布局设计，这种字体大小也不好看"。也对——六张卡叠在一起像控制台面板，
+   信息被框切碎，字号反而更小。
+
+   这一版按"资料页"来排：不套边框，用 `1px 分割线 + 大留白` 分区；
+   分区标题 15/600，字段 96px 标签列 + 14px 正文，行高 22，行间 4px。
+   卡片只留给真正需要强调的那块（下一步的蓝色提示条）。 */
+const DETAIL_SECTION = {
+  display: 'grid' as const,
+  gap: 0,
+  paddingTop: 14,
+  borderTop: '1px solid var(--crm-border)',
+  minWidth: 0,
+}
+const DETAIL_SECTION_TITLE = {
+  margin: '0 0 6px',
+  fontSize: 15,
+  fontWeight: 600,
+  color: 'var(--crm-text-1)',
+  letterSpacing: 0.2,
+}
+const DETAIL_ROW = {
+  display: 'grid' as const,
+  gridTemplateColumns: '96px minmax(0, 1fr)',
+  gap: 16,
+  alignItems: 'baseline' as const,
+  padding: '4px 0',
+}
+const DETAIL_ROW_LABEL = { fontSize: 13, color: 'var(--crm-text-3)', lineHeight: '22px' }
+const DETAIL_ROW_VALUE = { fontSize: 14, color: 'var(--crm-text-1)', lineHeight: '22px', overflowWrap: 'anywhere' as const, minWidth: 0 }
 
 export default function DocumentsPage() {
   // 生成合同是"从零填一份"，和台账的"上传已签原件"是两件事，单独一页。
@@ -484,6 +513,9 @@ export default function DocumentsPage() {
   const [signTarget, setSignTarget] = useState<ContractDocument | null>(null)
   const [signFileId, setSignFileId] = useState<number | null>(null)
   const [signUploading, setSignUploading] = useState(false)
+  const [signVideoUploading, setSignVideoUploading] = useState(false)
+  const [signVideoCount, setSignVideoCount] = useState(0)
+  const signVideoInput = useRef<HTMLInputElement>(null)
   const [signReuseWarning, setSignReuseWarning] = useState('')
   const [signReuseReason, setSignReuseReason] = useState('')
   const selectSignFile = (id: number | null) => {
@@ -502,6 +534,7 @@ export default function DocumentsPage() {
     // 换合同必须把上一份选的文件清掉，否则可能把 A 的扫描件登记到 B 上
     signTargetIdRef.current = doc.id
     selectSignFile(null)
+    setSignVideoCount(doc.media_link_count ?? 0)
     setSignTarget(doc)
   }
 
@@ -509,8 +542,10 @@ export default function DocumentsPage() {
     signTargetIdRef.current = null
     selectSignFile(null)
     setSignUploading(false)
+    setSignVideoUploading(false)
     setSignTarget(null)
     if (signFileInput.current) signFileInput.current.value = ''
+    if (signVideoInput.current) signVideoInput.current.value = ''
   }
 
   const signFilesQuery = useQuery({
@@ -591,6 +626,10 @@ export default function DocumentsPage() {
   })
   const detail = detailQuery.data
   const detailStage = detail ? contractStage(detail) : null
+  /* 详情标题里的状态胶囊。判据与台账状态列完全一致：
+     OA 在跑时显示「审批中」，否则用合同自己的状态和色调。 */
+  const detailOa = detail?.dingtalk_oa_row?.status ?? detail?.dingtalk_oa?.status
+  const detailInApproval = detailOa === 'pending' || detailOa === 'submitting'
   const approvalSnapshot = detail?.dingtalk_oa
   const approvalProvider = detail?.dingtalk_oa_row?.provider ?? approvalSnapshot?.provider
   const oaHistory = approvalProvider === 'self_oa'
@@ -600,69 +639,49 @@ export default function DocumentsPage() {
   const signedFiles: ContractSignedFile[] = detail?.signed_files ?? []
   const mediaLinks: ContractMediaLink[] = detail?.media_links ?? []
 
-  // 签署视频：文件在 NAS，CRM 只存「哪个文件、在哪」，所以这里没有上传，
-  // 只有一行一个的链接。共享路径浏览器打不开，给的是「复制路径」。
-  const [mediaTitle, setMediaTitle] = useState('')
-  const [mediaUrl, setMediaUrl] = useState('')
-  const [mediaNote, setMediaNote] = useState('')
-  /* 手动粘贴链接是次要入口（主路径是直接上传），默认收起，别让三个输入框占掉半屏。 */
-  const [showManualLink, setShowManualLink] = useState(false)
-  const [mediaSaving, setMediaSaving] = useState(false)
+  // 签署视频：文件在 NAS，CRM 记「哪个文件、在哪」。
+  // 2026-12-08 主人去掉「粘贴已有链接」入口后，只剩直传 + 列表展示：
+  // 共享路径（历史数据）浏览器打不开，给的是「复制路径」。
   const refreshDetail = () => queryClient.invalidateQueries({ queryKey: ['contract-detail', detail?.id] })
-  const addMediaLink = async () => {
-    if (!detail) return
-    if (!mediaTitle.trim() || !mediaUrl.trim()) {
-      Toast.warning('标题和链接都要填')
-      return
-    }
-    setMediaSaving(true)
-    try {
-      await addContractMediaLink(detail.id, {
-        title: mediaTitle.trim(),
-        url: mediaUrl.trim(),
-        note: mediaNote.trim() || null,
-      })
-      setMediaTitle('')
-      setMediaUrl('')
-      setMediaNote('')
-      Toast.success('已登记')
-      await refreshDetail()
-    } catch (error) {
-      Toast.error(error instanceof Error ? error.message : '登记失败')
-    } finally {
-      setMediaSaving(false)
-    }
-  }
   /* 直接在 CRM 里传视频（2026-12-07 主人：「我直接在 crm 上传视频」）。
      文件落 data/files，登记进 media_link 的 url 是内部预览地址
      `/api/v1/files/{id}/preview` —— 点「播放」时浏览器直接拉流，能拖进度条。
      上限跟后端 MAX_UPLOAD_MB 对齐；前端先挡一道，省得用户等半分钟才收到 422。 */
   const [videoUploading, setVideoUploading] = useState(false)
   const videoInput = useRef<HTMLInputElement>(null)
-  const uploadVideo = async (file: File) => {
-    if (!detail) return
+  /* docId 参数化（2026-12-08）：详情页和「登记回签」弹窗都要能传签约视频，
+     一套上传+登记逻辑给两处用，免得两边各写一份、以后改一处漏一处。 */
+  const uploadVideoFor = async (docId: number, file: File): Promise<boolean> => {
     if (file.size > 500 * 1024 * 1024) {
       Toast.warning('视频不能超过 500 MB，请压缩后再传')
-      return
+      return false
     }
-    setVideoUploading(true)
     try {
       const uploaded = await uploadFile(file, {
         // 业务类型必须是 `contract`：文件模块的可见性登记表里没有 `contract_document`，
         // 传后者会被"没登记的类型默认拒绝"直接挡成 403。
         businessType: 'contract',
-        businessId: detail.id,
+        businessId: docId,
         category: '签署视频',
       })
-      await addContractMediaLink(detail.id, {
+      await addContractMediaLink(docId, {
         title: file.name.replace(/\.[^.]+$/, '').slice(0, 60),
         url: `/api/v1/files/${uploaded.id}/preview`,
         note: null,
       })
       Toast.success('视频已上传并登记')
-      await refreshDetail()
+      return true
     } catch (error) {
       Toast.error(error instanceof Error ? error.message : '上传失败')
+      return false
+    }
+  }
+  const uploadVideo = async (file: File) => {
+    if (!detail) return
+    setVideoUploading(true)
+    try {
+      await uploadVideoFor(detail.id, file)
+      await refreshDetail()
     } finally {
       setVideoUploading(false)
       if (videoInput.current) videoInput.current.value = ''
@@ -695,7 +714,7 @@ export default function DocumentsPage() {
       Toast.error('复制失败，请手动选中复制')
     }
   }
-  const amendments: ContractAmendment[] = detail?.amendments ?? []
+  // 关系链（amendments）2026-12-08 起详情页不再展示，故不再从 detail 里取。
 
   // 作废要填真实原因：原来前端写死"页面作废"，台账和审计里全是这四个字，等于没写
   const [voidTarget, setVoidTarget] = useState<ContractDocument | null>(null)
@@ -732,7 +751,15 @@ export default function DocumentsPage() {
   const canUploadSignFile = can('file:manage')
   const noFileManageReason =
     '你没有「文件管理」权限，无法上传签署件；请让有该权限的同事上传，或请管理员为你开通后重试。'
+  /* 依据没绑时，后端在「确认归档」那一刻才抛 422（service._ensure_signable_source）。
+     原先前端不判，用户填完扫描件、点确认、被一句后端报错弹回来，还得自己猜去哪补。
+     判据与后端第一条完全对齐：非月结、既没挂订单也没挂报价 = 一定过不去。
+     挂着单但报价版本不对（V1 已被 V2 取代）这种细判仍留给后端——前端拿不到当前版信息，
+     在这里瞎判只会把能签的合同挡在门外。 */
+  const signNeedsBasis = Boolean(signTarget) && signTarget!.doc_type !== 'monthly'
+    && !signTarget!.order_id && !signTarget!.quote_id
   const signBlocked = [
+    { ok: !signNeedsBasis, reason: '这份合同还没绑业务依据（对应哪张订单/哪份报价）。先关掉弹窗，在详情页下方「业务依据」里输入单号绑上，再回来归档。' },
     // 已经选到签署件时不再说权限：这时确认键是**能点**的（从已上传的文件里选一份照样能登记），
     // 说了就变成「明明能签却告诉我还不能」的假话。只有选不出文件时这条才是真原因。
     { ok: canUploadSignFile || Boolean(signFileId), reason: noFileManageReason },
@@ -812,15 +839,24 @@ export default function DocumentsPage() {
                   </Button>
                   {canManage && (
                     <>
-                      {/* 页头只留「生成合同」一个描边主按钮（2026-12-07）：
-                          不用实心填充；「新建合同」保持无边框文字，避免两个同重按钮。
-                          原来「新建合同」用 primary+outline，全局规则给它 1.5px 粗边，
-                          跟主按钮并排看着像两个一样重的框，主次分不出来。 */}
-                      <Button theme="borderless" onClick={() => openUploadModal()}>
-                        新建合同
-                      </Button>
-                      <Button theme="outline" type="primary" onClick={() => navigate('/documents/generate')}>
+                      {/* 2026-12-08 主人第三次反馈后定稿：
+                          ① 12-07 把「新建合同」做成无边框文字是为了分主次，但配上
+                             6 个字的「新建并发起审批」后，左边按钮右边一长串裸蓝字，
+                             并排像「按钮 + 副标题」，重心全歪（主人："你自己不觉得别扭吗"）。
+                          ② 形状不再统一：生成合同去掉框、只留蓝字表主操作；
+                             发起审批保持灰框黑字。主次靠颜色和形状一起分。
+                          ③ 名字按主人要求直接叫「发起审批」——这个按钮点下去就是
+                             填 OA 字段、传原件、推天初 OA，叫"发起审批"最直白。
+                             （行内那颗也叫"发起审批"，区别是行内针对已有合同，
+                              页头这颗是新建一份并发起；页头在最右、行内在表格里，
+                              位置差得远，暂按主人要求保留同名。） */}
+                      {/* 2026-12-08 主人第四次反馈：生成合同不要框。
+                          保留 primary 蓝字表主操作，去掉描边，避免和「发起审批」并排成两个框。 */}
+                      <Button theme="borderless" type="primary" onClick={() => navigate('/documents/generate')}>
                         生成合同
+                      </Button>
+                      <Button theme="outline" onClick={() => openUploadModal()}>
+                        发起审批
                       </Button>
                     </>
                   )}
@@ -853,6 +889,10 @@ export default function DocumentsPage() {
                 /* 14 位单号（CT202611220007）实测 133；134 时末位被吞成
                    CT20261122000，148 才是下限。宽度改从标题那里省。 */
                 width: compact ? 128 : 148,
+                /* 2026-12-08 主人截图：表头「合同编号」居中、单号也居中，
+                   但下面「销售合同」那行是 flex 容器，默认从左边排，整列看着歪。
+                   列上显式 align:center 管第一行，第二行再显式 justifyContent:center。 */
+                align: 'center',
                 render: (v: string, record: ContractDocument) => (
                   <div>
                     <div>{v}</div>
@@ -860,6 +900,7 @@ export default function DocumentsPage() {
                       marginTop: 2,
                       display: 'flex',
                       alignItems: 'center',
+                      justifyContent: 'center',
                       gap: 4,
                       minWidth: 0,
                       fontSize: 12,
@@ -1239,7 +1280,7 @@ export default function DocumentsPage() {
             empty={
               documentsQuery.isSuccess
                 ? canManage
-                  ? '还没有合同，点击「新建合同」填写信息并添加原文件'
+                  ? '还没有合同，点击「发起审批」填写信息并添加原文件'
                   : '还没有合同文档。上传合同需要「订单管理」权限，请联系管理员或合同负责人。'
                 : ''
             }
@@ -1253,7 +1294,7 @@ export default function DocumentsPage() {
         )}
 
       <Modal
-        title="新建合同"
+        title="发起审批"
         visible={uploadVisible}
         className="oa-form-modal" centered
         onCancel={() => {
@@ -1271,6 +1312,36 @@ export default function DocumentsPage() {
         width={720}
       >
         <fieldset disabled={uploadMutation.isPending || contractCreateUnconfirmed} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+          {/* 客户提到最上面（2026-12-08 主人："这啥意思呀，去哪填"）——
+              它是必填，原来压在一整屏 OA 字段后面的「CRM 合同关联」里，
+              报错红字在顶、输入框在底，等于让人找不着。 */}
+          <div style={{ marginBottom: 12 }}>
+            <div style={{ marginBottom: 4 }}>客户 <span style={{ color: 'var(--crm-danger, #d45)' }}>*</span></div>
+            <Select
+              style={{ width: '100%' }}
+              placeholder="搜索客户名称"
+              filter={optionMatcher}
+              remote
+              loading={customersQuery.isFetching}
+              onSearch={setCustomerKeyword}
+              disabled={Boolean(savedNewContract)}
+              value={uploadForm.customer_id}
+              onChange={(v) =>
+                setUploadForm({
+                  ...uploadForm,
+                  customer_id: v as number,
+                  order_id: undefined,
+                  quote_id: undefined,
+                  quote_version_id: undefined,
+                })
+              }
+              optionList={optionsWithCodeOnDuplicate(
+                customersQuery.data?.items ?? [],
+                (c) => c.name,
+                (c) => c.id,
+              )}
+            />
+          </div>
           {newContractError && <p role="alert" className="oa-form-error">{newContractError}</p>}
           {savedNewContract && <p role="status" className="workflow-guide">合同 {savedNewContract.doc_no} 已保存，可以核对审批字段后重试。</p>}
           {nativeContract && newTemplate && <>
@@ -1301,35 +1372,6 @@ export default function DocumentsPage() {
             <h3 className="oa-form-section-title oa-form-divider">CRM 合同关联</h3>
           </>}
           <fieldset disabled={Boolean(savedNewContract) || uploadMutation.isPending} style={{ display: 'grid', gap: 12, padding: 0, margin: 0, minWidth: 0, border: 0 }}>
-          <div>
-            <div style={{ marginBottom: 4 }}>客户</div>
-            <Select
-              style={{ width: '100%' }}
-              placeholder="搜索客户名称"
-              filter={optionMatcher}
-              // remote：不在本地过滤，把关键字交给服务端查 —— 客户上千条时本地那点数据不够用
-              remote
-              loading={customersQuery.isFetching}
-              onSearch={setCustomerKeyword}
-              value={uploadForm.customer_id}
-              onChange={(v) =>
-                setUploadForm({
-                  ...uploadForm,
-                  customer_id: v as number,
-                  // 换客户必须把依据一起清掉：上一家的订单/报价挂到这一家头上，
-                  // 提交时会被后端拒掉，但让用户先选好再被拒更莫名其妙。
-                  order_id: undefined,
-                  quote_id: undefined,
-                  quote_version_id: undefined,
-                })
-              }
-              optionList={optionsWithCodeOnDuplicate(
-                customersQuery.data?.items ?? [],
-                (c) => c.name,
-                (c) => c.id,
-              )}
-            />
-          </div>
           <div>
             <div style={{ marginBottom: 4 }}>合同来源（选填）</div>
             <Select
@@ -1688,6 +1730,19 @@ export default function DocumentsPage() {
           <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
             上传或选择双方签好的合同。确认归档后，在合同详情的「签署原件」可以找到这份文件。
           </div>
+          {/* 光一个单号不足以确认"签的是哪份"——把客户、合同名、双方主体摆出来对一眼 */}
+          <div className="inline-note" style={{ margin: 0, display: 'grid', gap: 2 }}>
+            <div>客户：<strong>{signTarget?.customer_name || '—'}</strong> · {signTarget?.doc_type_label || '合同'}</div>
+            <div>合同名称：{signTarget?.title || '—'}</div>
+            <div>我方：{signTarget?.our_company || '—'}</div>
+            <div>对方：{signTarget?.counterparty_name || '—'}</div>
+          </div>
+          {/* 光把按钮禁用会变成"点不动也没说为什么"，原因必须写在脸上 */}
+          {signNeedsBasis && (
+            <div role="alert" style={{ color: 'var(--crm-danger, #d45)', fontSize: 12 }}>
+              这份合同还没绑业务依据，现在归档会被拦。先关掉弹窗，在详情页下方「业务依据」里输入订单号或报价单号绑上，再回来归档。
+            </div>
+          )}
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
             {/* 灰按钮要能解释自己：用共用件 `GuardedButton`（2026-10-15 换），
               它内部就是"禁用态 pointerEvents:none + 外层接点击"，页面不用再手写。 */}
@@ -1728,6 +1783,49 @@ export default function DocumentsPage() {
               }))}
             />
           )}
+          {/* 签署视频（2026-12-08 主人："那个上传视频这里为啥没有"）——
+              签约录像最自然的时点就是回签这一刻。原来只能关掉弹窗回详情页再传，
+              这里给个独立上传：走同一套 uploadVideoFor，立即登记成 media_link，
+              不参与归档提交，传不传都不影响「确认归档」。
+              也正因为是独立请求，扫件上传中不能点它——两个上传并发会各占带宽。 */}
+          <div style={{ borderTop: '1px solid var(--crm-border)', paddingTop: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <b>签署视频（选填）</b>
+              <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
+                {signVideoCount > 0 ? `已登记 ${signVideoCount} 个` : '还没有传'}
+              </span>
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--crm-text-3)', margin: '4px 0 8px' }}>
+              签约现场录像传上来留档，单个不超过 500 MB。不传也能归档。
+            </div>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <GuardedButton
+                loading={signVideoUploading}
+                disabled={signMutation.isPending || signUploading}
+                blockedReasons={signUploading ? ['签署件正在上传，等它传完再传视频。'] : []}
+                action="上传视频"
+                onClick={() => signVideoInput.current?.click()}
+              >上传签约视频</GuardedButton>
+              <input
+                ref={signVideoInput}
+                type="file"
+                accept="video/*"
+                style={{ display: 'none' }}
+                onChange={(event) => {
+                  const file = event.target.files?.[0]
+                  const targetId = signTargetIdRef.current
+                  if (!file || !targetId) return
+                  void (async () => {
+                    setSignVideoUploading(true)
+                    const ok = await uploadVideoFor(targetId, file)
+                    setSignVideoUploading(false)
+                    if (ok) setSignVideoCount((count) => count + 1)
+                    if (signVideoInput.current) signVideoInput.current.value = ''
+                  })()
+                }}
+              />
+            </div>
+          </div>
           {signReuseWarning && (
             <div style={{ display: 'grid', gap: 8, border: '1px solid var(--crm-border)', borderRadius: 8, padding: 12 }}>
               <div role="alert">{signReuseWarning}</div>
@@ -1809,7 +1907,17 @@ export default function DocumentsPage() {
       </Modal>
 
       <Modal
-        title={`文档详情：${detailTarget?.doc_no ?? ''}`}
+        title={
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <span>文档详情：{detailTarget?.doc_no ?? ''}</span>
+            {detail && (
+              <StatusChip
+                label={detailInApproval ? '审批中' : detail.status_label}
+                tone={detailInApproval ? 'blue' : (STATUS_TONE[detail.status] ?? 'grey')}
+              />
+            )}
+          </span>
+        }
         visible={Boolean(detailTarget)}
         onCancel={() => {
           setDetailTarget(null)
@@ -1822,13 +1930,13 @@ export default function DocumentsPage() {
           }
         }}
         footer={null}
-        width={620}
+        width={700}
         style={{ maxWidth: 'calc(100vw - 32px)' }}
       >
         {detailQuery.isLoading && <div>读取中…</div>}
         {detailQuery.isError && <Button onClick={() => void detailQuery.refetch()}>重新读取合同详情</Button>}
         {detail && (
-          <div style={{ display: 'grid', gap: 14 }}>
+          <div style={{ display: 'grid', gap: 12 }}>
             {detailStage && <div className="workflow-next">
               <strong>下一步</strong>
               <p className="workflow-guide">{detailStage.hint}</p>
@@ -1841,189 +1949,161 @@ export default function DocumentsPage() {
                 basisRef.current?.focus({ preventScroll: true })
               }}>去补业务依据</Button>}
             </div>}
-            <div>
-              <div style={DETAIL_LABEL}>抬头（建档时固定，客户/公司后来改名也不影响下载）</div>
-              <div style={DETAIL_VALUE}>
-                {detail.header_snapshot?.company_name || '（未设置公司抬头）'} · 客户：
-                {detail.header_snapshot?.customer_name ?? detail.customer_name ?? '-'}
-              </div>
-            </div>
-            <div>
-              <div style={DETAIL_LABEL}>合同来源</div>
-              <div style={DETAIL_VALUE}>{detail.contract_origin_label || '来源未标注'}</div>
-            </div>
-            <div>
-              <div style={DETAIL_LABEL}>依据</div>
-              <div style={DETAIL_VALUE}>
-                {detail.quote_version_no
-                  ? `${detail.header_snapshot?.quote_no ?? '报价'} V${detail.quote_version_no}`
-                  : detail.header_snapshot?.order_no
-                    ? `订单 ${detail.header_snapshot.order_no}`
-                    : '未绑定——登记签署前必须补上正式依据'}
-                {detail.effective_date ? ` · 生效日 ${detail.effective_date}` : ''}
-                {detail.expiry_date ? ` · 到期日 ${detail.expiry_date}` : ''}
-              </div>
-            </div>
-            <div>
-              <div style={DETAIL_LABEL}>关系链</div>
-              <div style={DETAIL_VALUE}>
-                {detail.parent_doc_no
-                  ? `基于 ${detail.parent_doc_no}（${detail.doc_type === 'monthly' ? '续签' : '补充协议'}）`
-                  : '无上级文档'}
-                {amendments.length > 0 && (
-                  <div style={{ marginTop: 4 }}>
-                    被以下文档补充 / 续签：
-                    {amendments.map((row) => `${row.doc_no}（${row.status_label}）`).join('、')}
-                  </div>
-                )}
-              </div>
-            </div>
-            <div>
-              <div style={DETAIL_LABEL}>
-                <span className="crm-help-label">
-                  签署原件（客户签回来、上传登记的那一份）
-                  <HelpTip forLabel="签署原件" text="客户盖章后寄回、登记回签时上传的那一份。它是合同生效的凭据，不能拿未签原稿代替。" />
+            <div style={DETAIL_SECTION}>
+              <h4 style={DETAIL_SECTION_TITLE}>基础信息</h4>
+              <div style={DETAIL_ROW}>
+                <span style={DETAIL_ROW_LABEL}>客户</span>
+                <span style={DETAIL_ROW_VALUE}>
+                  {detail.header_snapshot?.customer_name ?? detail.customer_name ?? '—'}
                 </span>
               </div>
-              {signedFiles.length === 0 ? (
-                <div style={{ color: 'var(--crm-danger, #d45)', fontSize: 12 }}>
-                  {detail.status === 'signed'
-                    ? '没有找到签署原件：登记时挂上的文件可能已被删除或解绑。不能拿未签原稿当签署件用，请向经手人确认原件去向。'
-                    : '还没有登记签署。'}
-                </div>
-              ) : (
-                signedFiles.map((row) => (
-                  <div key={row.file_id} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    {can('file:view') ? (
-                      <button type="button" className="crm-text-action" onClick={() => void showDownloadResult(downloadFile(row.file_id, row.file_name))}>{row.file_name}</button>
-                    ) : (
-                      <span>{row.file_name}</span>
-                    )}
-                    <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-                      {Math.max(1, Math.round(row.size / 1024))} KB
-                      {row.attached_at ? ` · 登记于 ${formatBeijingDate(row.attached_at)}` : ''}
+              <div style={DETAIL_ROW}>
+                <span style={DETAIL_ROW_LABEL}>合同来源</span>
+                <span style={DETAIL_ROW_VALUE}>{detail.contract_origin_label || '未标注'}</span>
+              </div>
+              <div style={DETAIL_ROW}>
+                <span style={DETAIL_ROW_LABEL}>依据</span>
+                <span style={DETAIL_ROW_VALUE}>
+                  {(detail.quote_version_no || detail.header_snapshot?.order_no) ? (
+                    <>
+                      {detail.quote_version_no
+                        ? `${detail.header_snapshot?.quote_no ?? '报价'} V${detail.quote_version_no}`
+                        : `订单 ${detail.header_snapshot?.order_no}`}
+                      {detail.effective_date ? ` · 生效日 ${detail.effective_date}` : ''}
+                      {detail.expiry_date ? ` · 到期日 ${detail.expiry_date}` : ''}
+                    </>
+                  ) : (
+                    <span style={{ color: 'var(--crm-danger, #d45)' }}>未绑定 · 往下翻到「业务依据」补一张</span>
+                  )}
+                </span>
+              </div>
+              <div style={DETAIL_ROW}>
+                <span style={DETAIL_ROW_LABEL}>抬头</span>
+                <span style={DETAIL_ROW_VALUE}>
+                  {detail.header_snapshot?.company_name || '（未设置公司抬头）'}
+                  <span style={{ display: 'block', fontSize: 12, color: 'var(--crm-text-3)' }}>
+                    建档时固定；公司或客户后来改名，不影响已下载的文件
+                  </span>
+                </span>
+              </div>
+            </div>
+            {/* 关系链区块 2026-12-08 主人明确"不需要这个"，整段移除。
+                后端 parent_doc_no / amendments 数据仍在（补充协议、续签的派生关系
+                照常入库），只是详情页不再展示这一栏。要恢复时把这段 JSX 加回来即可。 */}
+            <div style={DETAIL_SECTION}>
+              <h4 style={DETAIL_SECTION_TITLE}>签署</h4>
+              <div style={DETAIL_ROW}>
+                <span style={DETAIL_ROW_LABEL}>
+                  <span className="crm-help-label">
+                    签署原件
+                    <HelpTip forLabel="签署原件" text="客户盖章后寄回、登记回签时上传的那一份。它是合同生效的凭据，不能拿未签原稿代替。" />
+                  </span>
+                </span>
+                <div style={{ display: 'grid', gap: 6 }}>
+                  {signedFiles.length === 0 ? (
+                    <span style={{ color: 'var(--crm-danger, #d45)', fontSize: 12 }}>
+                      {detail.status === 'signed'
+                        ? '没有找到签署原件：登记时挂上的文件可能已被删除或解绑。不能拿未签原稿当签署件用，请向经手人确认原件去向。'
+                        : '还没有登记签署。'}
                     </span>
-                  </div>
-                ))
-              )}
-            </div>
-            <div>
-              {/* 签署视频（2026-12-07 重排）：原来标题、两条记录、三个输入框全挤成一坨小字，
-                  操作链接和标题同字号，看不出哪是标题哪是按钮。改成「区块头 + 条目卡片 + 折叠的手动入口」。 */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                <span className="crm-help-label" style={{ fontSize: 12, color: 'var(--crm-text-2)' }}>
-                  签署视频
-                  <HelpTip
-                    forLabel="签署视频"
-                    text="点「上传视频」直接把文件传进 CRM（单个不超过 500 MB），传完自动登记，点「播放」就能看。已有 NAS 分享链接的，展开下面「粘贴已有链接」填进来；共享路径（反斜杠开头）浏览器打不开，只能复制到资源管理器里粘。"
-                  />
-                </span>
-                {canManage && (
-                  <>
-                    <button
-                      type="button"
-                      className="cvm-upload"
-                      disabled={videoUploading}
-                      onClick={() => videoInput.current?.click()}
-                    >
-                      <IconUpload size="small" />
-                      {videoUploading ? '上传中…' : '上传视频'}
-                    </button>
-                    <input
-                      ref={videoInput}
-                      type="file"
-                      accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm"
-                      style={{ display: 'none' }}
-                      onChange={(e) => {
-                        const file = e.target.files?.[0]
-                        if (file) void uploadVideo(file)
-                      }}
+                  ) : (
+                    signedFiles.map((row) => (
+                      <div key={row.file_id} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        {can('file:view') ? (
+                          <button type="button" className="crm-text-action" onClick={() => void showDownloadResult(downloadFile(row.file_id, row.file_name))}>{row.file_name}</button>
+                        ) : (
+                          <span>{row.file_name}</span>
+                        )}
+                        <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
+                          {Math.max(1, Math.round(row.size / 1024))} KB
+                          {row.attached_at ? ` · 登记于 ${formatBeijingDate(row.attached_at)}` : ''}
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+
+              {/* 视频和签署原件是一件事的两面（文件 + 录像），占同一张「签署」里的两行；
+                  空态不画容器，只留一行灰字 + 右侧按钮，免得空盒子抢视觉。 */}
+              <div style={DETAIL_ROW}>
+                <span style={DETAIL_ROW_LABEL}>
+                  <span className="crm-help-label">
+                    签署视频
+                    <HelpTip
+                      forLabel="签署视频"
+                      text="点「上传视频」选文件，直接传进 CRM（单个不超过 500 MB），传完自动登记，点「播放」就能看。历史上登记过的共享路径（反斜杠开头）浏览器打不开，只能复制到资源管理器里粘。"
                     />
-                  </>
-                )}
-              </div>
-
-              <div className="cvm-list">
-                {mediaLinks.length === 0 && (
-                  <div className="cvm-empty">还没有登记。点右上「上传视频」，或粘贴一条 NAS 链接。</div>
-                )}
-                {mediaLinks.map((row) => (
-                  <div key={row.id} className="cvm-item">
-                    <span className="cvm-icon" aria-hidden="true"><IconVideo /></span>
-                    <div className="cvm-main">
-                      <div className="cvm-title" title={row.title}>{row.title}</div>
-                      {row.note && <div className="cvm-note">{row.note}</div>}
-                    </div>
-                    {row.is_share_path ? (
-                      <button type="button" className="cvm-act" onClick={() => void copyMediaPath(row.url)}>
-                        复制路径
-                      </button>
-                    ) : (
-                      <button type="button" className="cvm-act cvm-act-play" onClick={() => openMedia(row.url)}>
-                        <IconPlay size="small" />播放
-                      </button>
-                    )}
+                  </span>
+                </span>
+                <div style={{ display: 'grid', gap: 8, minWidth: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                    <span style={{ fontSize: 13, color: mediaLinks.length ? 'var(--crm-text-2)' : 'var(--crm-text-3)' }}>
+                      {mediaLinks.length ? `已登记 ${mediaLinks.length} 条录像` : '还没有登记签约录像'}
+                    </span>
                     {canManage && (
-                      <button
-                        type="button"
-                        className="cvm-del"
-                        title="删除这条登记"
-                        onClick={() => void removeMediaLink(row.id)}
-                      >
-                        删除
-                      </button>
+                      <>
+                        <button type="button" className="cvm-upload" disabled={videoUploading} onClick={() => videoInput.current?.click()}>
+                          <IconUpload size="small" />
+                          {videoUploading ? '上传中…' : '上传视频'}
+                        </button>
+                        <input
+                          ref={videoInput}
+                          type="file"
+                          accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm"
+                          style={{ display: 'none' }}
+                          onChange={(e) => {
+                            const file = e.target.files?.[0]
+                            if (file) void uploadVideo(file)
+                          }}
+                        />
+                      </>
                     )}
                   </div>
-                ))}
-              </div>
-
-              {canManage && (
-                <div className="cvm-manual">
-                  <button
-                    type="button"
-                    className="cvm-toggle"
-                    onClick={() => setShowManualLink((v) => !v)}
-                  >
-                    <IconLink size="small" />
-                    {showManualLink ? '收起手动添加' : '粘贴已有链接'}
-                  </button>
-                  {showManualLink && (
-                    <div className="cvm-form">
-                      <Input
-                        size="small"
-                        style={{ flex: '0 0 132px' }}
-                        placeholder="标题，如 签约现场"
-                        value={mediaTitle}
-                        onChange={setMediaTitle}
-                      />
-                      <Input
-                        size="small"
-                        style={{ flex: '1 1 auto', minWidth: 0 }}
-                        placeholder="NAS 分享链接，或共享路径（双反斜杠开头）"
-                        value={mediaUrl}
-                        onChange={setMediaUrl}
-                      />
-                      <Input
-                        size="small"
-                        style={{ flex: '0 0 120px' }}
-                        placeholder="说明（可选）"
-                        value={mediaNote}
-                        onChange={setMediaNote}
-                      />
-                      <Button size="small" theme="solid" loading={mediaSaving} onClick={() => void addMediaLink()}>
-                        添加
-                      </Button>
+                  {mediaLinks.length > 0 && (
+                    <div className="cvm-list">
+                      {mediaLinks.map((row) => (
+                        <div key={row.id} className="cvm-item">
+                          <span className="cvm-icon" aria-hidden="true"><IconVideo /></span>
+                          <div className="cvm-main">
+                            <div className="cvm-title" title={row.title}>{row.title}</div>
+                            {row.note && <div className="cvm-note">{row.note}</div>}
+                          </div>
+                          {row.is_share_path ? (
+                            <button type="button" className="cvm-act" onClick={() => void copyMediaPath(row.url)}>
+                              复制路径
+                            </button>
+                          ) : (
+                            <button type="button" className="cvm-act cvm-act-play" onClick={() => openMedia(row.url)}>
+                              <IconPlay size="small" />播放
+                            </button>
+                          )}
+                          {canManage && (
+                            <button
+                              type="button"
+                              className="cvm-del"
+                              title="删除这条登记"
+                              onClick={() => void removeMediaLink(row.id)}
+                            >
+                              删除
+                            </button>
+                          )}
+                        </div>
+                      ))}
                     </div>
                   )}
                 </div>
-              )}
+              </div>
             </div>
             {canManage && detail.status === 'draft' && detail.original_file_id && detail.doc_type !== 'monthly'
               && !detail.order_id && !detail.quote_id &&
-              <div ref={basisRef} tabIndex={-1}><ContractBasis doc={detail} /></div>}
+              <div ref={basisRef} tabIndex={-1} style={DETAIL_SECTION}>
+                <h4 style={DETAIL_SECTION_TITLE}>业务依据</h4>
+                <ContractBasis doc={detail} />
+              </div>}
             {(approvalSnapshot || detail.dingtalk_oa_row) && (
-              <div>
-                <div style={DETAIL_LABEL}>{oaLabel} 合同审批</div>
+              <div style={DETAIL_SECTION}>
+                <h4 style={DETAIL_SECTION_TITLE}>{oaLabel} 合同审批</h4>
                 {/* 5 秒那次只能读 CRM 里存着的快照 —— OA 那边批了，CRM 不动它也永远是 pending。
                     这里挂 AutoOaSync：打开详情先对一次 OA，仍在审批中时每 10 秒对一次，
                     拿到"已通过"就立刻回写并刷新本页，用户不必自己去点"立即同步"。
