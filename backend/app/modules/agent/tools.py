@@ -881,7 +881,14 @@ async def list_sku_options(ctx: ToolContext, keyword: str = "") -> dict:
         .where(Sku.deleted_at.is_(None), Sku.status == "active")
     )
     if keyword:
-        stmt = stmt.where(Sku.sku_code.ilike(f"%{keyword}%") | Sku.specification.ilike(f"%{keyword}%"))
+        # 2026-12-08：过去只匹配 sku_code / 规格，业务问"纸箱有哪些规格"时按产品名搜会 0 条。
+        # 与 search_skus 对齐，产品名也算命中。
+        like = f"%{keyword.strip()}%"
+        stmt = stmt.where(or_(
+            Sku.sku_code.ilike(like),
+            Sku.specification.ilike(like),
+            Product.name.ilike(like),
+        ))
     rows = (await ctx.session.execute(stmt.limit(30))).all()
     return {
         "count": len(rows),
