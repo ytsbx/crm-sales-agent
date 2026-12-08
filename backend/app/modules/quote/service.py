@@ -1049,6 +1049,31 @@ async def create_quote(
     }
 
 
+async def linked_order_id(session: AsyncSession, quote_id: int) -> int | None:
+    from app.modules.order.model import SalesOrder
+
+    return (
+        await session.execute(select(SalesOrder.id).where(SalesOrder.quote_id == quote_id))
+    ).scalars().first()
+
+
+async def ensure_quote_voidable(session: AsyncSession, quote: Quote) -> None:
+    """Shared rule for the write endpoint and read-only diagnosis."""
+    if quote.status not in ("sent", "accepted"):
+        raise AppError(
+            ErrorCode.STATUS_NOT_ALLOWED,
+            "只有已发送或已接受的报价可以作废；草稿请直接删除",
+            422,
+        )
+    order_id = await linked_order_id(session, quote.id)
+    if order_id is not None:
+        raise AppError(
+            ErrorCode.STATUS_NOT_ALLOWED,
+            "该报价已转成订单，不能作废。已取消的订单也保留关联记录",
+            422,
+        )
+
+
 async def create_version(
     session: AsyncSession, *, quote: Quote, user, source_version_id: int | None = None
 ) -> QuoteVersion:

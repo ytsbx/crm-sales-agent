@@ -91,6 +91,7 @@ TOOL_LABELS: dict[str, str] = {
     "create_quote_draft": "生成报价草稿",
     "create_quote_version": "新建报价版本",
     "get_order": "看订单",
+    "explain_shipment_blocker": "查登记发货受阻原因",
     "get_approval_progress": "查审批进度",
     "compare_quote_versions": "比较报价版本",
     "explain_quote_blocker": "查报价操作受阻原因",
@@ -165,8 +166,34 @@ def ensure_tool_permission(spec: ToolSpec, user: CurrentUser) -> None:
 
 
 BUSINESS_QUERY_TOOLS = {"get_approval_progress", "compare_quote_versions", "explain_quote_blocker",
-                       "list_order_progress", "get_sample_progress", "find_library_materials",
+                       "list_order_progress", "get_sample_progress", "find_library_materials", "explain_shipment_blocker",
                        "find_sales_cases", "get_satisfaction_summary"}
+
+
+def is_shipment_diagnostic(text: str) -> bool:
+    return bool(
+        re.search(r"登记(?:实际)?发货|录入(?:实际)?发货|发货按钮|不能发货|无法发货|发不了货|发货失败", text)
+        and re.search(r"为什么|为何|怎么|咋|无法|不能|发不了|失败|受阻|报错|不让|看不到|找不到|提示", text)
+        and not re.search(r"另外|顺便|同时|以及|分别|并且|然后|规则|文案|提示语|措辞|寄样|样品|排发货批次", text)
+    )
+
+
+def quote_diagnostic_operation(text: str) -> str | None:
+    """Find a single explicit problem, leaving compound requests to the model."""
+    if not re.search(r"为什么|为何|怎么(?:还|都)?(?:不|没)|无法|不能|失败|受阻|报错|不让|提示", text):
+        return None
+    if re.search(r"另外|顺便|同时|以及|分别|并且|然后|规则|文案|提示语|措辞", text):
+        return None
+    if re.search(r"提交审批|发邮件|发送邮件|邮件发送|作废(?:订单|回款|合同|退货)|(?:订单|回款|合同|退货).{0,4}作废", text):
+        return None
+    actions = (
+        ("mark_sent", r"标记已发送|登记(?:首次|再次)?发送"),
+        ("pdf", r"下载(?:正式)?(?:报价)?\s*PDF|导出(?:正式)?(?:报价)?\s*PDF"),
+        ("void", r"作废"),
+        ("convert", r"转(?:为|成)?(?:销售)?订单|生成(?:正式|销售)订单"),
+    )
+    matches = [action for action, pattern in actions if re.search(pattern, text, re.I)]
+    return matches[0] if len(matches) == 1 else None
 
 
 def unsupported_quote_diagnostic_reply(text: str) -> str | None:
@@ -178,12 +205,11 @@ def unsupported_quote_diagnostic_reply(text: str) -> str | None:
     # 仅识别明确报错或“不能执行该操作”，不把“哪些条件不能漏”等规则咨询截断。
     reported_error = any(word in text for word in ("失败", "报错", "受阻")) or bool(re.search(
         r"提示.{0,12}(?:未确认|未通过|未填写|不完整|不允许|无权限|没有权限|缺少|失败|错误|异常|过期|锁定)", text))
-    for words, label in ((("转订单", "转为订单"), "转订单"),
-                         (("提交审批", "提交报价", "报批失败"), "提交审批"),
+    for words, label in ((("提交审批", "提交报价", "报批失败"), "提交审批"),
                          (("发邮件", "发送邮件", "邮件发送"), "邮件投递")):
         blocked_action = any(re.search(r"(?:不能|无法)\s*(?:再|正常|继续)?\s*" + re.escape(word), text) for word in words)
         if any(word in text for word in words) and (reported_error or blocked_action):
-            return f"目前还不能只读检查「{label}」受阻的原因。已支持检查「标记已发送」和「导出正式 PDF」，这两项的检查结果不能代替「{label}」的诊断。请提供实际报错提示，或打开对应单据查看。"
+            return f"目前还不能只读检查「{label}」受阻的原因。已有操作的检查结果不能代替「{label}」的诊断。请提供实际报错提示，或打开对应单据查看。"
     return None
 
 # 按业务域缩小工具集；无法识别时保留原有能力，避免因关键词未覆盖而漏答。
@@ -196,13 +222,15 @@ TOOL_GROUPS = (
     (("产品", "商品", "sku", "核价", "价格", "成本"), {"list_sku_options", "get_product", "search_skus", "calculate_price"}),
     (("物流", "运费"), {"calculate_logistics", "list_sku_options", "search_skus"}),
     (("订单", "发货", "交期"), {"get_order"}),
+    (("发货",), {"explain_shipment_blocker"}),
+    (("转订单", "转为订单", "转销售订单", "转成订单"), {"explain_quote_blocker"}),
     (("订单", "发货", "交期"), {"list_order_progress"}),
     (("打样", "样品", "寄样"), {"get_sample_progress"}),
     (("资料", "文档", "培训", "文件"), {"find_library_materials"}),
     (("案例", "经验"), {"find_sales_cases"}),
     (("满意度", "评价", "低分", "评分"), {"get_satisfaction_summary"}),
     (("回款", "应收", "欠款", "尾款", "逾期", "付款"), {"get_receivables_summary", "get_order"}),
-    (("报价", "审批", "报批", "版本", "导出", "pdf"), {
+    (("报价", "审批", "报批", "版本", "导出", "pdf", "作废"), {
         "get_approval_progress", "compare_quote_versions", "explain_quote_blocker",
         "create_quote_draft", "create_quote_version", "request_quote_approval",
         "list_sku_options", "calculate_price", "calculate_logistics",
@@ -2106,11 +2134,11 @@ async def compare_quote_versions(ctx: ToolContext, quote_id: int | None = None,
 
 @tool(
     "explain_quote_blocker",
-    "只读检查报价为什么不能标记已发送或导出正式PDF，复用实际操作校验，不执行发送或导出。仅支持 mark_sent/pdf；不支持提交审批、邮件投递或转订单诊断，不得声称已检查其他操作。",
+    "只读检查报价为何不能标记已发送、导出正式PDF、作废或转订单，复用实际操作校验。仅支持 mark_sent、pdf、void、convert；不支持提交审批或邮件投递诊断。",
     {"type": "object", "properties": {
         "quote_id": {"type": "integer"}, "quote_no": {"type": "string"},
         "version_no": {"type": "integer"},
-        "operation": {"type": "string", "enum": ["mark_sent", "pdf"]},
+        "operation": {"type": "string", "enum": ["mark_sent", "pdf", "void", "convert"]},
     }, "required": ["operation"]}, "L1", permissions=("quote:view",),
 )
 async def explain_quote_blocker(ctx: ToolContext, operation: str, quote_id: int | None = None,
@@ -2120,9 +2148,22 @@ async def explain_quote_blocker(ctx: ToolContext, operation: str, quote_id: int 
     unsupported = unsupported_quote_diagnostic_reply(ctx.request_text)
     if unsupported:
         return {"unsupported": True, "reply": unsupported}
+    requested_operation = quote_diagnostic_operation(ctx.request_text)
+    if requested_operation and requested_operation != operation:
+        return {"unsupported": True, "reply": "本次检查与用户所问操作不同，不能据此判断。"}
     quote = await _query_quote(ctx, quote_id, quote_no)
-    if operation not in ("mark_sent", "pdf"):
-        raise AppError(ErrorCode.PARAM_ERROR, "目前只支持检查标记已发送和正式PDF导出", 422)
+    if operation == "void":
+        reason = None
+        try:
+            ensure_permission(ctx.user, "quote:manage")
+            await service.ensure_quote_voidable(ctx.session, quote)
+        except AppError as exc:
+            reason = exc.message
+        detail = reason or "可以在报价详情点「作废报价」，填写原因后确认。实际操作时系统会重新校验。"
+        return {"quote_id": quote.id, "operation": operation, "reason": reason,
+                "reply": f"{quote.quote_no}：{detail}\n\n[打开报价单](/quotes/{quote.id})"}
+    if operation not in ("mark_sent", "pdf", "convert"):
+        raise AppError(ErrorCode.PARAM_ERROR, "目前只支持检查标记已发送、正式PDF导出、作废报价和转订单", 422)
     version_id = quote.current_version_id
     if version_no is not None:
         version_id = (await ctx.session.execute(select(QuoteVersion.id).where(
@@ -2142,16 +2183,84 @@ async def explain_quote_blocker(ctx: ToolContext, operation: str, quote_id: int 
         try:
             if operation == "mark_sent":
                 await lifecycle.ensure_version_sendable(ctx.session, quote=quote, version=version)
+            elif operation == "convert":
+                from app.modules.order.service import check_quote_conversion
+
+                ensure_permission(ctx.user, "order:manage")
+                await check_quote_conversion(ctx.session, quote=quote, version=version, user=ctx.user)
             else:
                 await service.ensure_version_pdf_exportable(ctx.session, version)
         except AppError as exc:
             reason = exc.message
-    reply = (f"{quote.quote_no} V{version.version_no}：{reason}" if reason
-             else f"{quote.quote_no} V{version.version_no}：当前业务前置检查未发现阻碍。实际操作仍会重新校验；文件生成、网络等运行故障不在本次检查范围。")
+    success = (
+        "报价的转单前置检查通过。可在当前版本点「转销售订单」填写资料；提交时会再次校验。"
+        if operation == "convert"
+        else "当前业务前置检查未发现阻碍。实际操作仍会重新校验；文件生成、网络等运行故障不在本次检查范围。"
+    )
+    reply = f"{quote.quote_no} V{version.version_no}：{reason or success}"
     if reason:
         reply += "\n这是当前首先遇到的提示，处理后可能还需满足后续条件。"
     reply += f"\n\n[打开报价单](/quotes/{quote.id}?version={version.id})"
     return {"quote_id": quote.id, "version_id": version.id, "operation": operation, "reason": reason, "reply": reply}
+
+
+@tool(
+    "explain_shipment_blocker",
+    "只读检查指定订单的登记发货入口和批次状态，不登记发货，也不验证尚未填写的日期、实际发货数量或运费。",
+    {"type": "object", "properties": {
+        "order_id": {"type": "integer"},
+        "order_no": {"type": "string"},
+        "batch_no": {"type": "integer"},
+    }},
+    "L1", permissions=("order:view",),
+)
+async def explain_shipment_blocker(
+    ctx: ToolContext, order_id: int | None = None, order_no: str | None = None,
+    batch_no: int | None = None,
+) -> dict:
+    from app.modules.order.model import OrderShipmentBatch
+    from app.modules.order import service as orders
+
+    ensure_tool_permission(TOOLS["explain_shipment_blocker"], ctx.user)
+    if (order_id is None) == (order_no is None):
+        raise AppError(ErrorCode.PARAM_ERROR, "请提供一笔订单的完整单号", 422)
+    if order_no is not None:
+        order_id = (await ctx.session.execute(
+            select(SalesOrder.id).where(SalesOrder.order_no == order_no.strip())
+        )).scalar_one_or_none()
+    order = await orders.get_visible_order(ctx.session, ctx.user, order_id) if order_id is not None else None
+    if order is None:
+        raise AppError(ErrorCode.NOT_FOUND, "没有找到可查看的订单，请核对完整单号", 404)
+
+    if "admin" not in ctx.user.roles and not ctx.user.has("order:manage"):
+        reason = "当前账号没有「订单管理」权限，无法登记发货。"
+    elif order.status == "cancelled":
+        reason = "订单已取消，不能登记发货。"
+    elif batch_no is not None:
+        batch = (await ctx.session.execute(select(OrderShipmentBatch).where(
+            OrderShipmentBatch.order_id == order.id, OrderShipmentBatch.batch_no == batch_no,
+        ))).scalar_one_or_none()
+        if batch is None:
+            reason = f"该订单没有第 {batch_no} 批，请在「发货批次」核对批次号。"
+        else:
+            try:
+                orders.ensure_shipment_batch_pending(batch)
+            except AppError as exc:
+                reason = exc.message
+            else:
+                reason = f"第 {batch_no} 批仍待发，实际发出后可以点「登记发货」。提交时系统会校验填写的日期、数量和运费。"
+    else:
+        shipment = await orders.order_shipments(ctx.session, order)
+        planned = [row["batch_no"] for row in shipment["batches"] if row["status"] == "planned"]
+        if planned:
+            numbers = "、".join(str(number) for number in planned[:5])
+            tail = "等" if len(planned) > 5 else ""
+            reason = f"第 {numbers} 批{tail}待发。在「发货批次」打开实际发出的批次，再点「登记发货」。"
+        elif shipment["summary"]["all_shipped"]:
+            reason = "订单明细已全部发完，当前没有待发批次。"
+        else:
+            reason = "当前没有待发批次。还有货要发时，请在「发货批次」先点「排发货批次」。"
+    return {"order_id": order.id, "reply": f"{order.order_no}：{reason}\n\n[打开订单](/orders/{order.id})"}
 
 
 def _query_page(page: int) -> None:

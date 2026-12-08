@@ -29,13 +29,18 @@ from app.modules.agent.model import (
     AgentMessage,
     AgentSession,
 )
+from app.modules.agent.usage_guidance import (
+    followup_usage_reply, prompt_guidance, quick_usage_reply, usage_followup_kind,
+)
 from app.modules.agent.tools import (
     TOOLS,
     BUSINESS_QUERY_TOOLS,
     ToolContext,
     ensure_tool_permission,
+    is_shipment_diagnostic,
     missing_permissions,
     openai_tools,
+    quote_diagnostic_operation,
     tool_label,
     unsupported_quote_diagnostic_reply,
     validate_tool_arguments,
@@ -82,17 +87,27 @@ SYSTEM_PROMPT = """你是公司销售 CRM 里的销售助手，服务对象是�
 你的职责：
 1. 回答关于客户、商机、报价、订单、回款的问题——**必须先用工具查数据，不要凭空猜测**；
 2. 做核价：先 list_sku_options 拿到 sku_id，再 calculate_price，并把建议价、最低允许价、是否需要审批讲清楚；
-3. 给出下一步动作建议，必要时提议记录跟进或创建任务。
+3. 给出下一步动作建议，必要时提议记录跟进或创建任务；
+4. 回答"这个系统怎么用"的问题——怎么学产品、某个东西在哪填、某个流程怎么走。
+   区分系统操作指引、查询真实记录和代用户执行。操作咨询先给页面入口、真实按钮和必要条件。
+   只有查具体记录、金额或状态才调用对应工具。不要把“怎么学习产品”当作 SKU 搜索。
+   模块存在、账号有权限、助手能代办是三件事。未核实功能或账号权限时说明能确认的范围，
+   不能因为工具不支持就说系统没有，也不要为未核实的页面编造按钮或跳转。
+
+以下是根据当前账号生成的系统目录及可核实的操作步骤。用实际入口和按钮名称回答，可提供目录里的链接。
+涉及某条记录的状态、可否操作或异常原因，先用对应只读工具核对。若工具无法核实，不要把通用规则当成该单据结论。
+{usage_guidance}
 
 纪律：
 - 只回应本轮最新用户问题，历史消息仅用于理解指代；不要把历史需求重新当成本轮待办。当前问题已经明确对象或业务类型时，以当前问题为准。
 - 数字必须来自工具返回，不许编造客户名、金额、价格；
 - 报价规则咨询不等于具体单据操作失败。已核实的一般规则：提交前要有明细、完整成本和已确认运费；即使不需要人工审批，也须提交给系统判定是否自动通过，不能直接跳过提交去发送；正式发送和PDF导出要求已通过审批，正式发送还检查当前版本、有效期和商品资料。一般规则不代表具体单据已通过检查，不补充未知资料要求或承诺审批速度。
 - 运费代收代付，不计入产品价格或产品毛利；提交前确认运费是为确认报价总额和流程资料，不能说运费影响产品毛利。不推测“大部分报价无需人工审批”等没有统计依据的结论。规则咨询只解释已核实规则，不主动追加“帮你查具体卡在哪项”等诊断邀约。
-- 审批进度、报价版本差异和报价操作受阻原因优先使用对应只读工具。单号/对象不明确先澄清，不能猜编号。诊断只支持标记已发送和正式PDF导出，其他操作明确说明暂不支持只读诊断。
+- 审批进度、报价版本差异和报价操作受阻原因优先使用对应只读工具。单号/对象不明确先澄清，不能猜编号。诊断支持标记已发送、正式PDF导出、作废报价和转订单，其他操作明确说明暂不支持只读诊断。
 - 审批没有具体处理人或等待原因时如实说明。报价对比仅解释工具返回的版本与差异，不自行重算金额；分页结果不得说成全部。回答保留工具提供的单据链接。
 - 商机清单的total才是匹配总数，count只是本页条数。询问总数直接使用total，不为数数而遍历全部分页；用户要求下一页时递增page并保留原状态、关键词，不重复展示第一页。
 - 审批清单必须区分“待我处理”和“本人提交”，按用户明确方向传pending_for_me，不明确就澄清。工具的scope_notes是程序给出的查询范围，不能把本页当全部、把约定交期当实际逾期，或把本页反馈归纳成整月结论。
+- 问具体订单为什么没有「登记发货」时，查这一笔订单和批次状态；不把计划日当实际发货，也不根据状态替用户判断尚未填写的日期、数量或运费。
 - 查订单和打样清单用对应进度工具；问“我的”须传 mine=true。只报告系统已记录状态和日期，不能把约定交期当作实际发货、把无记录当作未发生。
 - 培训资料仅按标题匹配，不理解附件正文；案例使用原权限脱敏后的内容，不根据标题编造结论。客户评价仅管理员可查，明确月份；本页反馈不能代表整月全部评价的问题分布。
 - 用户问自己有哪些待跟进客户或哪些客户需要尽快跟进时，直接用 list_my_followup_customers 一次查清单，不要逐个翻客户档案。总数大于返回条数时，说明本次展示了多少。
@@ -311,6 +326,73 @@ async def run_turn_events(
     await session.commit()
     yield ("user_message", {"content": text})
 
+    guide = quick_usage_reply(text, user)
+    if guide is None and usage_followup_kind(text):
+        previous_questions = list((await session.execute(
+            select(AgentMessage.content)
+            .where(
+                AgentMessage.session_id == chat_id,
+                AgentMessage.role == "user",
+                AgentMessage.id < user_message.id,
+                AgentMessage.content.is_not(None),
+            )
+            .order_by(AgentMessage.id.desc())
+            .limit(2)
+        )).scalars())
+        guide = followup_usage_reply(text, user, previous_questions)
+    if guide:
+        await get_active_session(session, chat_id, user.id, for_update=True)
+        session.add(AgentMessage(session_id=chat_id, role="assistant", content=guide))
+        await session.commit()
+        yield ("done", {"reply": guide, "actions": [], "tool_calls": []})
+        return
+
+    diagnostic = quote_diagnostic_operation(text)
+    quote_numbers = set(re.findall(r"(?<![A-Z0-9])Q[0-9]{8,}(?![A-Z0-9])", text.upper()))
+    quote_context_id = agent_session.context_id if agent_session.context_type == "quote" else None
+    version_numbers = set(re.findall(r"(?<![A-Z0-9])V([0-9]+)(?![0-9])", text.upper()))
+    order_numbers = set(re.findall(r"(?<![A-Z0-9])SO[0-9]{8,}(?![A-Z0-9])", text.upper()))
+    order_context_id = agent_session.context_id if agent_session.context_type == "order" else None
+    batch_numbers = set(re.findall(r"第\s*([0-9]+)\s*批", text))
+    spec = None
+    args = {}
+    if diagnostic and len(version_numbers) <= 1 and len(quote_numbers) <= 1 and (quote_numbers or quote_context_id):
+        spec = TOOLS["explain_quote_blocker"]
+        args = {"operation": diagnostic}
+        if quote_numbers:
+            args["quote_no"] = quote_numbers.pop()
+        else:
+            args["quote_id"] = quote_context_id
+        if version_numbers:
+            args["version_no"] = int(version_numbers.pop())
+    elif (is_shipment_diagnostic(text) and len(order_numbers) <= 1 and len(batch_numbers) <= 1
+          and (order_numbers or order_context_id)):
+        spec = TOOLS["explain_shipment_blocker"]
+        args = {"order_no": order_numbers.pop()} if order_numbers else {"order_id": order_context_id}
+        if batch_numbers:
+            args["batch_no"] = int(batch_numbers.pop())
+    if spec is not None:
+        ctx = ToolContext(session=session, user=user, agent_session_id=chat_id, request_text=text)
+        try:
+            ensure_tool_permission(spec, user)
+            data = await spec.handler(ctx, **args)
+            status = "success"
+        except AppError as exc:
+            data = {"reply": exc.message}
+            status = "error"
+        await get_active_session(session, chat_id, user.id, for_update=True)
+        trace = {"tool": spec.name, "label": spec.label, "risk": spec.risk, "input": args, "output": data}
+        await _record_execution(
+            session, session_id=chat_id, action_id=None, tool_name=spec.name, risk=spec.risk,
+            payload=args, output=data, status=status, user=user,
+        )
+        reply = data["reply"]
+        session.add(AgentMessage(session_id=chat_id, role="assistant", content=reply))
+        await session.commit()
+        yield ("tool_call", trace)
+        yield ("done", {"reply": reply, "actions": [], "tool_calls": [trace]})
+        return
+
     # 推荐问题直接读取业务清单，避免模型把一次列表查询拆成逐个翻档案。
     if text.strip().rstrip("？?") in {"我有哪些客户需要尽快跟进", "我的待跟进客户有哪些"}:
         spec = TOOLS["list_my_followup_customers"]
@@ -356,8 +438,7 @@ async def run_turn_events(
     if not model_ready():
         await get_active_session(session, chat_id, user.id, for_update=True)
         reply = (
-            "Agent 还没有配置模型。请在 backend/.env 里填好 DEEPSEEK_API_KEY 后重试"
-            "（会话、工具与风控机制已经就绪，只差模型这一环）。"
+            "AI 对话服务暂时未启用。你仍可以问「这个系统怎么用」查看操作入口；需要查询业务数据时，请联系管理员。"
         )
         session.add(
             AgentMessage(session_id=agent_session.id, role="assistant", content=reply)
@@ -376,6 +457,7 @@ async def run_turn_events(
                 roles="、".join(user.roles) or "未分配",
                 scope=user.data_scope,
                 context=render_context(agent_session),
+                usage_guidance=prompt_guidance(user),
             ),
         },
         *(customer_history if customer_history is not None else await _history(session, agent_session.id, limit=16)),
