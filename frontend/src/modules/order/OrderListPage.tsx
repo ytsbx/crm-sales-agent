@@ -650,7 +650,7 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
                   value={orderNoInput}
                   onChange={setOrderNoInput}
                   onEnterPress={commitSearch}
-                  style={{ width: 140 }}
+                  style={{ width: 135 }}
                   showClear
                 />
                 <Input
@@ -659,7 +659,7 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
                   value={customerNameInput}
                   onChange={setCustomerNameInput}
                   onEnterPress={commitSearch}
-                  style={{ width: 140 }}
+                  style={{ width: 135 }}
                   showClear
                 />
                 <Input
@@ -668,7 +668,7 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
                   value={productNameInput}
                   onChange={setProductNameInput}
                   onEnterPress={commitSearch}
-                  style={{ width: 140 }}
+                  style={{ width: 135 }}
                   showClear
                 />
                 <Input
@@ -677,7 +677,7 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
                   value={modelInput}
                   onChange={setModelInput}
                   onEnterPress={commitSearch}
-                  style={{ width: 140 }}
+                  style={{ width: 135 }}
                   showClear
                 />
                 <Select
@@ -687,7 +687,7 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
                     setStatus(value as string | undefined)
                     setPage(1)
                   }}
-                  style={{ width: 130 }}
+                  style={{ width: 120 }}
                   optionList={[
                     { value: 'pending', label: '待生产' },
                     { value: 'in_production', label: '生产中' },
