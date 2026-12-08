@@ -20,7 +20,7 @@ import {
   Toast,
   TextArea,
 } from '@douyinfe/semi-ui'
-import { IconLink, IconPlay, IconUpload, IconVideo } from '@douyinfe/semi-icons'
+import { IconPlay, IconUpload, IconVideo } from '@douyinfe/semi-icons'
 import './contract-media.css'
 import { usePermissions } from '../../shared/hooks/permissions'
 import { useAuthStore } from '../../shared/store/auth'
@@ -600,39 +600,10 @@ export default function DocumentsPage() {
   const signedFiles: ContractSignedFile[] = detail?.signed_files ?? []
   const mediaLinks: ContractMediaLink[] = detail?.media_links ?? []
 
-  // 签署视频：文件在 NAS，CRM 只存「哪个文件、在哪」，所以这里没有上传，
-  // 只有一行一个的链接。共享路径浏览器打不开，给的是「复制路径」。
-  const [mediaTitle, setMediaTitle] = useState('')
-  const [mediaUrl, setMediaUrl] = useState('')
-  const [mediaNote, setMediaNote] = useState('')
-  /* 手动粘贴链接是次要入口（主路径是直接上传），默认收起，别让三个输入框占掉半屏。 */
-  const [showManualLink, setShowManualLink] = useState(false)
-  const [mediaSaving, setMediaSaving] = useState(false)
+  // 签署视频：文件在 NAS，CRM 记「哪个文件、在哪」。
+  // 2026-12-08 主人去掉「粘贴已有链接」入口后，只剩直传 + 列表展示：
+  // 共享路径（历史数据）浏览器打不开，给的是「复制路径」。
   const refreshDetail = () => queryClient.invalidateQueries({ queryKey: ['contract-detail', detail?.id] })
-  const addMediaLink = async () => {
-    if (!detail) return
-    if (!mediaTitle.trim() || !mediaUrl.trim()) {
-      Toast.warning('标题和链接都要填')
-      return
-    }
-    setMediaSaving(true)
-    try {
-      await addContractMediaLink(detail.id, {
-        title: mediaTitle.trim(),
-        url: mediaUrl.trim(),
-        note: mediaNote.trim() || null,
-      })
-      setMediaTitle('')
-      setMediaUrl('')
-      setMediaNote('')
-      Toast.success('已登记')
-      await refreshDetail()
-    } catch (error) {
-      Toast.error(error instanceof Error ? error.message : '登记失败')
-    } finally {
-      setMediaSaving(false)
-    }
-  }
   /* 直接在 CRM 里传视频（2026-12-07 主人：「我直接在 crm 上传视频」）。
      文件落 data/files，登记进 media_link 的 url 是内部预览地址
      `/api/v1/files/{id}/preview` —— 点「播放」时浏览器直接拉流，能拖进度条。
@@ -1929,7 +1900,7 @@ export default function DocumentsPage() {
                   签署视频
                   <HelpTip
                     forLabel="签署视频"
-                    text="点「上传视频」直接把文件传进 CRM（单个不超过 500 MB），传完自动登记，点「播放」就能看。已有 NAS 分享链接的，展开下面「粘贴已有链接」填进来；共享路径（反斜杠开头）浏览器打不开，只能复制到资源管理器里粘。"
+                    text="点「上传视频」选文件，直接传进 CRM（单个不超过 500 MB），传完自动登记，点「播放」就能看。历史上登记过的共享路径（反斜杠开头）浏览器打不开，只能复制到资源管理器里粘。"
                   />
                 </span>
                 {canManage && (
@@ -1959,7 +1930,7 @@ export default function DocumentsPage() {
 
               <div className="cvm-list">
                 {mediaLinks.length === 0 && (
-                  <div className="cvm-empty">还没有登记。点右上「上传视频」，或粘贴一条 NAS 链接。</div>
+                  <div className="cvm-empty">还没有登记。点右上「上传视频」选文件即可。</div>
                 )}
                 {mediaLinks.map((row) => (
                   <div key={row.id} className="cvm-item">
@@ -1991,46 +1962,11 @@ export default function DocumentsPage() {
                 ))}
               </div>
 
-              {canManage && (
-                <div className="cvm-manual">
-                  <button
-                    type="button"
-                    className="cvm-toggle"
-                    onClick={() => setShowManualLink((v) => !v)}
-                  >
-                    <IconLink size="small" />
-                    {showManualLink ? '收起手动添加' : '粘贴已有链接'}
-                  </button>
-                  {showManualLink && (
-                    <div className="cvm-form">
-                      <Input
-                        size="small"
-                        style={{ flex: '0 0 132px' }}
-                        placeholder="标题，如 签约现场"
-                        value={mediaTitle}
-                        onChange={setMediaTitle}
-                      />
-                      <Input
-                        size="small"
-                        style={{ flex: '1 1 auto', minWidth: 0 }}
-                        placeholder="NAS 分享链接，或共享路径（双反斜杠开头）"
-                        value={mediaUrl}
-                        onChange={setMediaUrl}
-                      />
-                      <Input
-                        size="small"
-                        style={{ flex: '0 0 120px' }}
-                        placeholder="说明（可选）"
-                        value={mediaNote}
-                        onChange={setMediaNote}
-                      />
-                      <Button size="small" theme="solid" loading={mediaSaving} onClick={() => void addMediaLink()}>
-                        添加
-                      </Button>
-                    </div>
-                  )}
-                </div>
-              )}
+              {/* 2026-12-08 主人定：去掉「粘贴已有链接」入口，签署视频只走直传。
+                  理由：直传一条路就够——选文件 → 进 NAS → 自动登记，多一个"填链接"
+                  的入口只会让人以为这里还要手工维护。历史入库的共享路径记录仍然
+                  正常展示（上面 cvm-item 里 is_share_path 走「复制路径」），
+                  只是不再从这里新增。后端 /media-links 接口保留，不影响老数据。 */}
             </div>
             {canManage && detail.status === 'draft' && detail.original_file_id && detail.doc_type !== 'monthly'
               && !detail.order_id && !detail.quote_id &&
