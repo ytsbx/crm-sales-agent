@@ -431,12 +431,37 @@ async def main() -> int:
                 else:
                     check_true("拆列字段齐全（草稿/正式/版本修订/预估毛利/实际成交数量）", True)
 
-        print("\n=== #9 对照：只给利润率时不受影响 ===")
+        print("\n=== #9 对照：只给利润率时只多试算价，不改建议价与审批 ===")
+        status, baseline_res = call("POST", "/pricing/calculate", admin,
+                                    {"sku_id": 1, "quantity": 1, "logistics_cost": 0})
+        baseline = baseline_res.get("data") or {}
+        baseline_inp = baseline.get("inputs") or {}
+        rule_margin = (baseline.get("price_rule") or {}).get("target_margin")
+        base0 = float((baseline.get("cost") or {}).get("base_cost") or 0)
+        if rule_margin is not None and base0 > 0:
+            check_true("价格规则里的目标利润率也能试算",
+                       baseline_inp.get("target_profit_price") is not None
+                       and abs(float(baseline_inp["target_profit_price"]) - base0 / (1 - float(rule_margin))) < 0.02,
+                       f"规则利润率={rule_margin} 达标价={baseline_inp.get('target_profit_price')}")
         status, res = call("POST", "/pricing/calculate", admin,
                            {"sku_id": 1, "quantity": 1, "logistics_cost": 0, "target_margin": 0.3})
         d = res.get("data") or {}
+        inp = d.get("inputs") or {}
+        base = float((d.get("cost") or {}).get("base_cost") or 0)
         check_true("纯利润率核价仍正常", res.get("code") == 0,
                    f"code={res.get('code')} 建议价={d.get('recommended_price')}")
+        check_true("目标利润率能算出达标价", inp.get("target_profit_price") is not None,
+                   f"达标价={inp.get('target_profit_price')}")
+        if inp.get("target_profit_price") is not None and base > 0:
+            check_true("目标利润率达标价 = 成本 ÷(1-利润率)",
+                       abs(float(inp["target_profit_price"]) - base / 0.7) < 0.02,
+                       f"{inp['target_profit_price']} vs 成本{base}/0.7")
+        check_true("目标利润率试算不改建议价",
+                   d.get("recommended_price") == baseline.get("recommended_price"),
+                   f"{baseline.get('recommended_price')} → {d.get('recommended_price')}")
+        check_true("目标利润率试算不改审批结论",
+                   d.get("approval_required") == baseline.get("approval_required"),
+                   f"{baseline.get('approval_required')} → {d.get('approval_required')}")
     finally:
         await cleanup()
 

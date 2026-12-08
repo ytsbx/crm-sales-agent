@@ -1021,7 +1021,9 @@ async def calculate_price(
     # validate_setting_value` 只校验两个"天数"键），负数真能落到这里。
     # 本函数的契约是 `(0, 1)`，就照契约把下界也挡住 —— 与接口入参的
     # `Field(gt=0, le=1)`（`pricing/schema.py:86/116/284`）同一把尺子。
-    margin = target_margin
+    requested_target_margin = target_margin
+    rule_target_margin = rule.target_margin if rule is not None else None
+    margin = requested_target_margin
     if margin is None and rule is not None:
         margin = rule.target_margin
     if margin is None:
@@ -1066,12 +1068,30 @@ async def calculate_price(
     recommended = customer_rule.agreed_price if customer_rule else None
     if recommended is None:
         recommended = suggested_retail_price
-    amount_target = target_profit_amount if target_margin is None else None
+    amount_target = target_profit_amount if requested_target_margin is None else None
 
-    # 已维护的协议价或建议零售价优先。只有缺少适用售价时，才以达标价作为建议价。
+    # 目标利润试算只做展示参考，不参与审批、底价或建议价的重算：
+    # - 显式传目标利润率时，用它算「达标价」；
+    # - 没有显式利润率但传了单件目标利润时，沿用原口径，用成本 + 金额；
+    # - 都没有时，才用价格规则里配置的目标利润率（系统默认值不拿来算价，
+    #   否则所有 SKU 都会凭空多出一个“目标价”）。
     target_profit_price: Decimal | None = None
     profit_target_met: bool | None = None
-    if amount_target is not None:
+    target_margin_for_price = requested_target_margin
+    if target_margin_for_price is None and target_profit_amount is None:
+        target_margin_for_price = rule_target_margin
+    if target_margin_for_price is not None:
+        if not cost_trustworthy:
+            warnings.append("按目标利润率试算需要完整的生效成本，请先维护成本")
+        else:
+            target_profit_price = base_cost / (Decimal(1) - target_margin_for_price)
+            if recommended is not None:
+                profit_target_met = recommended >= target_profit_price - Decimal("0.0001")
+                if not profit_target_met:
+                    warnings.append("当前适用价达不到目标利润率，请查看目标利润达标价")
+            elif quoted_price is not None:
+                profit_target_met = quoted_price >= target_profit_price - Decimal("0.0001")
+    elif amount_target is not None:
         if not cost_trustworthy:
             warnings.append("按单件利润试算需要完整的生效成本，请先维护成本")
         else:

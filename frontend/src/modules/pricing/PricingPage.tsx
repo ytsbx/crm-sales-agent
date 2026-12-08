@@ -193,12 +193,14 @@ export function PricingTool({ embedded = false }: { embedded?: boolean }) {
                 {logisticsError || '仅供参考，产品建议价和利润按商品成本计算。'}
               </small>
             </div>
-            <div>
-              <FormLabel><PriceTerm term="目标利润率" /></FormLabel>
-              <Input aria-label="目标利润率" inputMode="decimal" value={targetMargin} onChange={setTargetMargin}
-                placeholder="例如 0.30 表示售价的 30%" validateStatus={marginError ? 'error' : 'default'} />
-              {marginError && <small style={{ color: 'var(--crm-error)' }}>{marginError}</small>}
-            </div>
+            {can('price:manage') && (
+              <div>
+                <FormLabel><PriceTerm term="目标利润率" /></FormLabel>
+                <Input aria-label="目标利润率" inputMode="decimal" value={targetMargin} onChange={setTargetMargin}
+                  placeholder="例如 0.30 表示售价的 30%" validateStatus={marginError ? 'error' : 'default'} />
+                {marginError && <small style={{ color: 'var(--crm-error)' }}>{marginError}</small>}
+              </div>
+            )}
             {/* 这一组正好三格一行（运费 / 利润率 / 单件利润），跨满会把输入框
                 拉到 1200px，全站最宽的一个输入框就这么来的 —— 不跨了 */}
             {can('price:manage') && (
@@ -282,7 +284,17 @@ export function PricingTool({ embedded = false }: { embedded?: boolean }) {
           {/* 建议零售价既是对外参考报价，也是折扣分母；不再有第二个“标准价”。 */}
           <Stat label="建议零售价（折扣基准）" value={money(result.standard_price)} />
           {result.inputs?.target_profit_price != null && (
-            <Stat label="目标利润达标价" value={money(result.inputs.target_profit_price)} />
+            <>
+              <Stat label="目标利润达标价" value={money(result.inputs.target_profit_price)} />
+              <div style={{ color: 'var(--crm-text-3)', fontSize: 12, lineHeight: 1.7 }}>
+                仅作目标利润试算，不参与审批、底价或建议价判定。
+                {result.inputs.profit_target_met == null
+                  ? '当前没有可比较的适用价。'
+                  : result.inputs.profit_target_met
+                    ? '当前适用价已达到目标。'
+                    : '当前适用价未达到目标。'}
+              </div>
+            </>
           )}
           {/* ⚠️ 必须判整体为 null（2026-10-14 审查修）。
               后端 `_sanitize_pricing_result` 对无 `price:manage` 的调用方，
