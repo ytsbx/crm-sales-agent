@@ -77,11 +77,19 @@ export function ContractBasis({ doc }: { doc: ContractDocument }) {
     return api.post(`/contract-documents/${doc.id}/basis`, { [kind === 'order' ? 'order_id' : 'quote_id']: Number(id) })
   }, onSuccess: () => { Toast.success('业务依据已保存'); void cache.invalidateQueries({ queryKey: ['contract-detail', doc.id] }); void cache.invalidateQueries({ queryKey: ['contract-documents'] }) }, onError: (e: Error) => Toast.error(e.message) })
   return <div style={{ display: 'grid', gap: 8 }}>
-    <div>归档前请补充正式订单或客户已收到的有效报价；可按单号搜索。</div>
+    {/* 2026-12-08 主人："我都不知道去哪填业务依据"——原来只说"补充正式订单或有效报价"，
+        没讲清这里填的就是下面那个框、也没讲清填什么格式。改成分两步的直白话。 */}
+    <div>
+      <b>业务依据</b>：这张合同对应的是哪一单生意。
+      填 <b>这位客户的正式订单号</b>，或 <b>客户已经收到的报价单号</b>。
+    </div>
+    <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
+      就在下面这个框里输入单号搜索 → 选中 → 点「保存业务依据」。签合同前必须绑上，否则发起审批/登记签署会被拦。
+    </div>
     {/* 原生 <select> 的边框、字号、高度都和同页 Semi 控件对不上（V2-12），换成 Semi Select */}
     <Select
       aria-label="合同业务依据"
-      placeholder={keyword ? '输入单号搜索' : '选择订单或报价，也可直接输入单号'}
+      placeholder={keyword ? '输入单号搜索' : '点这里输入订单号或报价单号'}
       value={choice || undefined}
       onChange={(value) => {
         const key = String(value ?? '')
@@ -115,8 +123,8 @@ export function ContractBasis({ doc }: { doc: ContractDocument }) {
     {choices.isSuccess && options.length === 0 && (
       <p className="workflow-guide">
         {keyword
-          ? '没有匹配的订单或报价，换个单号试试。'
-          : '可等客户收到正式报价后回来绑定，或从这位客户的正式订单中选择；也可以直接输入单号。'}
+          ? '没有匹配的订单或报价：检查单号有没有输错，或者这单不属于这位客户。'
+          : '这位客户名下目前没有可绑的订单或报价（订单未取消、报价已发出或已接受才算）。先去建单，回来再绑。'}
       </p>
     )}
   </div>

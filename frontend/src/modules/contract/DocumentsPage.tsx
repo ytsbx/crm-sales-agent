@@ -1844,7 +1844,7 @@ export default function DocumentsPage() {
                   ? `${detail.header_snapshot?.quote_no ?? '报价'} V${detail.quote_version_no}`
                   : detail.header_snapshot?.order_no
                     ? `订单 ${detail.header_snapshot.order_no}`
-                    : '未绑定——登记签署前必须补上正式依据'}
+                    : '未绑定——在本页下方「业务依据」里输入订单号或报价单号搜一张绑上（发起审批前要绑）'}
                 {detail.effective_date ? ` · 生效日 ${detail.effective_date}` : ''}
                 {detail.expiry_date ? ` · 到期日 ${detail.expiry_date}` : ''}
               </div>
