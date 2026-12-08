@@ -35,6 +35,27 @@ from app.modules.settings import service as settings_service
 
 router = APIRouter(tags=["Customer"])
 
+_REACHABLE_CHANNEL_ERROR = "联系方式、阿里巴巴、旺旺名称至少填一项"
+
+
+def _has_reachable_channel(
+    customer: Customer | None = None,
+    *,
+    mobile: str | None = None,
+    phone: str | None = None,
+    wangwang: str | None = None,
+    alibaba_shop: str | None = None,
+) -> bool:
+    """联系方式、阿里巴巴、旺旺名称至少有一个。
+
+    客户档案上的阿里巴巴店铺算一项；联系人自己的手机/座机/旺旺各算一项。
+    微信号、邮箱可填，但不参与这个口径。
+    """
+    values = [mobile, phone, wangwang, alibaba_shop]
+    if customer is not None:
+        values.extend([customer.phone, customer.alibaba_shop, customer.wangwang])
+    return any((value or "").strip() for value in values)
+
 
 # ---------------------------------------------------------------- 客户
 
@@ -295,23 +316,39 @@ async def update_customer(
                 "联系方式显示为星号时不能保存，请让有权限的同事修改",
                 422,
             )
-    # 个人客户就是联系人本人：改完不能把手机/微信/旺旺/邮箱全部清空。
-    # 只在本次动了这几个字段（或把类型改成个人）时判，避免历史个人客户
-    # 只改备注也被拦。
-    personal_fields = ("phone", "wechat", "wangwang", "email")
-    final_type = changes.get("customer_type", customer.customer_type)
-    if final_type == "个人" and (
-        "customer_type" in changes or any(field in changes for field in personal_fields)
-    ):
-        final_channels = {
-            field: changes.get(field, getattr(customer, field)) for field in personal_fields
-        }
-        if not any((value or "").strip() for value in final_channels.values()):
-            raise AppError(
-                ErrorCode.PARAM_ERROR,
-                "联系方式、微信号、阿里旺旺名称至少填一项",
-                422,
+    # 主人口径（2026-12-08）：联系方式、阿里巴巴、旺旺名称至少留一项。
+    # 只在本次确实动了这几项时判，避免历史客户只改备注也被拦；客户可能把
+    # 联系方式挂在联系人上，所以还要把现有联系人的手机/座机/旺旺一起算。
+    reachable_fields = ("phone", "alibaba_shop", "wangwang")
+    if any(field in changes for field in reachable_fields) or "customer_type" in changes:
+        final_type = changes.get("customer_type", customer.customer_type)
+        if final_type == "个人":
+            if not _has_reachable_channel(
+                phone=changes.get("phone", customer.phone),
+                wangwang=changes.get("wangwang", customer.wangwang),
+                alibaba_shop=changes.get("alibaba_shop", customer.alibaba_shop),
+            ):
+                raise AppError(ErrorCode.PARAM_ERROR, _REACHABLE_CHANNEL_ERROR, 422)
+        else:
+            contact_rows = (
+                await session.execute(
+                    select(Contact.mobile, Contact.phone, Contact.wangwang).where(
+                        Contact.customer_id == customer.id,
+                        Contact.deleted_at.is_(None),
+                    )
+                )
+            ).all()
+            has_contact_channel = any(
+                (value or "").strip()
+                for row in contact_rows
+                for value in row
             )
+            if not has_contact_channel and not _has_reachable_channel(
+                phone=changes.get("phone", customer.phone),
+                wangwang=changes.get("wangwang", customer.wangwang),
+                alibaba_shop=changes.get("alibaba_shop", customer.alibaba_shop),
+            ):
+                raise AppError(ErrorCode.PARAM_ERROR, _REACHABLE_CHANNEL_ERROR, 422)
     if "level" in changes:
         await settings_service.ensure_dictionary_value(
             session, type="customer_level", code=changes.get("level"), field_label="客户等级"
@@ -1090,6 +1127,13 @@ async def create_contact(
     session: AsyncSession = Depends(get_db),
 ):
     customer = await svc.get_visible_customer(session, user, customer_id)
+    if not _has_reachable_channel(
+        customer,
+        mobile=payload.mobile,
+        phone=payload.phone,
+        wangwang=payload.wangwang,
+    ):
+        raise AppError(ErrorCode.PARAM_ERROR, _REACHABLE_CHANNEL_ERROR, 422)
     data = payload.model_dump(exclude={"request_key"})
     request_key = idempotency.request_key_from(request, payload.request_key)
     reservation = None
@@ -1150,20 +1194,19 @@ async def update_contact(
         # `exclude=自己`：这条联系人可能本来就是主，腾位时别把它一起刷掉。
         await take_primary_slot(session, contact.customer_id, exclude=contact.id)
     fields = payload.model_dump(exclude_unset=True)
-    # 三选一：联系方式 / 微信号 / 阿里旺旺名称至少留一项。
-    # 只在本次确实动了联系渠道时校验，避免把历史上“只录了姓名”的老联系人
-    # 因为改个职位就拦住；但只要动了渠道，最终状态不能全空。
-    channel_fields = ("mobile", "phone", "email", "wechat", "wangwang")
+    # 主人口径（2026-12-08）：联系方式、阿里巴巴、旺旺名称至少留一项。
+    # 只在本次确实动了手机/座机/旺旺时校验，避免把历史上“只录了姓名”的老联系人
+    # 因为改个职位就拦住；微信号和邮箱可填，但不参与这个口径。
+    channel_fields = ("mobile", "phone", "wangwang")
     if any(field in fields for field in channel_fields):
-        final_channels = {
-            field: fields.get(field, getattr(contact, field)) for field in channel_fields
-        }
-        if not any((value or "").strip() for value in final_channels.values()):
-            raise AppError(
-                ErrorCode.PARAM_ERROR,
-                "联系方式、微信号、阿里旺旺名称至少填一项",
-                422,
-            )
+        parent = await svc.get_visible_customer(session, user, contact.customer_id)
+        if not _has_reachable_channel(
+            parent,
+            mobile=fields.get("mobile", contact.mobile),
+            phone=fields.get("phone", contact.phone),
+            wangwang=fields.get("wangwang", contact.wangwang),
+        ):
+            raise AppError(ErrorCode.PARAM_ERROR, _REACHABLE_CHANNEL_ERROR, 422)
     # 脱敏值不许回写（2026-10-12 第四轮）。
     #
     # 起因：对外响应是按权限脱敏的（`138****8000`），而这条接口的入参从来没挡过
@@ -1305,6 +1348,13 @@ async def create_standalone_contact(
     所以"第一个联系人自动设为主联系人"这条规则两处一致。
     """
     customer = await svc.get_visible_customer(session, user, payload.customer_id)
+    if not _has_reachable_channel(
+        customer,
+        mobile=payload.mobile,
+        phone=payload.phone,
+        wangwang=payload.wangwang,
+    ):
+        raise AppError(ErrorCode.PARAM_ERROR, _REACHABLE_CHANNEL_ERROR, 422)
     data = payload.model_dump(exclude={"customer_id"})
     contact = await create_contact_for_customer(
         session,

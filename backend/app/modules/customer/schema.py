@@ -12,8 +12,9 @@ from app.core.tax_no import validate_tax_no
 class ContactChannels(BaseModel):
     """联系人的可联系渠道。
 
-    2026-12-08 主人口径：联系方式、微信号、阿里旺旺名称至少填一项，
-    不能只录一个姓名。企业客户挂在联系人上，个人客户直接挂在客户档案上。
+    2026-12-08 主人口径：只认「联系方式、阿里巴巴、旺旺名称」三项；
+    微信号和邮箱保留可填，但不参与三选一。联系方式在联系人上是手机/座机，
+    阿里巴巴是客户档案上的店铺名称，所以联系人自身不在这里强制。
     """
 
     mobile: str | None = Field(default=None, max_length=32)
@@ -21,13 +22,6 @@ class ContactChannels(BaseModel):
     email: str | None = Field(default=None, max_length=128)
     wechat: str | None = Field(default=None, max_length=64)
     wangwang: str | None = Field(default=None, max_length=64)
-
-    @model_validator(mode="after")
-    def _at_least_one_channel(self):
-        fields = ("mobile", "phone", "email", "wechat", "wangwang")
-        if not any((getattr(self, field) or "").strip() for field in fields):
-            raise ValueError("联系方式、微信号、阿里旺旺名称至少填一项")
-        return self
 
 
 class ContactInlineCreate(ContactChannels, CreateModel):
@@ -77,13 +71,21 @@ class CustomerCreate(CreateModel):
         return validate_tax_no(value)
 
     @model_validator(mode="after")
-    def _personal_customer_needs_channel(self):
-        # 个人客户没有单独的联系人档案，本人就是联系人：三选一在这里兜住。
-        # 企业客户可以只建公司、稍后补联系人，不强制本次录入。
-        if (self.customer_type or "企业") == "个人":
-            channels = (self.phone, self.wechat, self.wangwang, self.email)
-            if not any((value or "").strip() for value in channels):
-                raise ValueError("联系方式、微信号、阿里旺旺名称至少填一项")
+    def _at_least_one_reachable_channel(self):
+        # 主人口径（2026-12-08）：联系方式、阿里巴巴、旺旺名称至少填一项。
+        # 个人客户没有联系人，直接看客户档案；企业客户如果这次带了联系人，
+        # 联系人的手机/座机/旺旺也算；企业只建公司、暂不录联系人时仍允许先建档。
+        if self.contact is None and (self.customer_type or "企业") == "企业":
+            return self
+        channels = [self.phone, self.alibaba_shop, self.wangwang]
+        if self.contact is not None:
+            channels.extend([
+                self.contact.mobile,
+                self.contact.phone,
+                self.contact.wangwang,
+            ])
+        if not any((value or "").strip() for value in channels):
+            raise ValueError("联系方式、阿里巴巴、旺旺名称至少填一项")
         return self
 
 
