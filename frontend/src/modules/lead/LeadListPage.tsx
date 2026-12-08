@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { parseOptionalDecimal } from '../../shared/number-input'
+import { UNRATED_OPTION, customerLevelPayload } from '../../shared/customer-level'
+import { listDictionaries } from '../../shared/api/settings'
 import MaskedContact from '../../shared/components/MaskedContact'
 import PageHeader from '../../shared/components/PageHeader'
 import { useNavigate, useSearchParams } from 'react-router-dom'
@@ -133,6 +135,8 @@ export default function LeadListPage() {
   const [existingCustomer, setExistingCustomer] = useState<{ label: string; value: number } | null>(null)
   const [customerType, setCustomerType] = useState<'企业' | '个人' | ''>('')
   const [customerNames, setCustomerNames] = useState({ 企业: '', 个人: '' })
+  /** 转客户时直接分级；UNRATED 表示先不分，建完再到客户详情里改。 */
+  const [convertLevel, setConvertLevel] = useState<string>(UNRATED_OPTION.value)
   /** 转客户撞同名/近似公司时：后端先拒一次，人勾选「确认不是同一家」才放行。 */
   const [duplicateConfirmed, setDuplicateConfirmed] = useState(false)
   const [duplicateBlocked, setDuplicateBlocked] = useState(false)
@@ -232,6 +236,15 @@ export default function LeadListPage() {
     customerOptions.push(existingCustomer)
   }
 
+  const customerLevelsQuery = useQuery({
+    queryKey: ['dictionaries', 'customer_level'],
+    queryFn: () => listDictionaries('customer_level'),
+  })
+  const convertLevelOptions = [
+    UNRATED_OPTION,
+    ...(customerLevelsQuery.data ?? []).map(({ code, label }) => ({ value: code, label })),
+  ]
+
   const openConvert = (lead: Lead) => {
     convertMutation.reset()
     setCustomerMode('new')
@@ -250,6 +263,7 @@ export default function LeadListPage() {
     setExpectedCloseDate(null)
     setDuplicateConfirmed(false)
     setDuplicateBlocked(false)
+    setConvertLevel(UNRATED_OPTION.value)
     setConvertTarget(lead)
   }
 
@@ -325,7 +339,11 @@ export default function LeadListPage() {
         customer_mode: customerMode,
         ...(customerMode === 'existing'
           ? { customer_id: existingCustomer?.value }
-          : { customer_name: customerName, customer_type: customerType }),
+          : {
+              customer_name: customerName,
+              customer_type: customerType,
+              level: customerLevelPayload(convertLevel),
+            }),
         create_contact: true,
         duplicate_confirmed: duplicateConfirmed,
         create_opportunity: createOpportunity,
@@ -1002,6 +1020,17 @@ export default function LeadListPage() {
                   个人客户就是本人，手机号、微信记在客户档案上，不再单独建一张联系人名片。
                 </p>
               )}
+              {/* 转客户时顺手分级：不然建完还得回客户中心再改一次。 */}
+              <div>
+                <FormLabel>客户等级</FormLabel>
+                <Select
+                  aria-label="客户等级"
+                  value={convertLevel}
+                  onChange={(value) => setConvertLevel(String(value ?? UNRATED_OPTION.value))}
+                  optionList={convertLevelOptions}
+                  style={{ width: '100%' }}
+                />
+              </div>
             </div>
           )}
 

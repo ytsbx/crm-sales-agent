@@ -426,6 +426,14 @@ async def convert_lead(
                     "或确认不是同一家后再勾选新建",
                     409,
                 )
+        # 等级是字典值：转客户时顺手分级，但必须和客户中心同一套校验，
+        # 不然能绕过设置页写进一个不存在的等级。
+        if payload.level:
+            from app.modules.settings import service as settings_service
+
+            await settings_service.ensure_dictionary_value(
+                session, type="customer_level", code=payload.level, field_label="客户等级"
+            )
         customer = Customer(
             name=name,
             short_name=name if len(name) <= 100 else None,
@@ -433,7 +441,7 @@ async def convert_lead(
             country=lead.country or "中国",
             region=lead.region,
             source=lead.source or "其他渠道",
-            level=None,
+            level=payload.level,
             status="active",
             pool_status="private",
             created_by=user.id,
