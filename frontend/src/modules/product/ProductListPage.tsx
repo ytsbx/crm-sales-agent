@@ -104,6 +104,19 @@ export default function ProductListPage() {
     setPage(1)
   }, [urlKeyword])
 
+  // 输入即搜：等用户停手 300ms 再发请求，避免每敲一个字都打一次接口。
+  // 回车/「查询」仍然立即搜——如果用户手快，effect 里的旧定时器会在 keyword
+  // 变化时被清理，不会再用旧词覆盖新结果。
+  useEffect(() => {
+    const next = keywordInput.trim()
+    if (next === keyword) return
+    const timer = window.setTimeout(() => {
+      setKeyword(next)
+      setPage(1)
+    }, 300)
+    return () => window.clearTimeout(timer)
+  }, [keywordInput, keyword])
+
   const tokenHeader = () => {
     const token = getPersistedAuthToken()
     return token ? { Authorization: `Bearer ${token}` } : {}
