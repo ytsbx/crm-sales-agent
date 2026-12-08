@@ -105,18 +105,18 @@ def test_create_contact_retry_keeps_current_primary_and_respects_current_access(
 
         admin = make_user(101, roles=('admin',), data_scope='all')
         salesperson = make_user(101, permissions=('customer:update',))
-        payload = ContactForCustomerCreate(name='最初联系人', phone='13812348000', is_primary=True, request_key='contact-1')
+        payload = ContactForCustomerCreate(name='最初联系人', mobile='13812348000', is_primary=True, request_key='contact-1')
 
         def create(data, user):
             with Session(engine) as raw:
                 return asyncio.run(router.create_contact(1, data, None, user, SyncSessionAsAsync(raw)))['data']
 
         first = create(payload, admin)
-        assert first['phone'] == '13812348000'
+        assert first['mobile'] == '13812348000'
         second = create(payload.model_copy(update={'name': '新主联系人', 'request_key': 'contact-2'}), admin)
         replay = create(payload, salesperson)
         assert replay['id'] == first['id']
-        assert replay['phone'] == '138****8000'
+        assert replay['mobile'] == '138****8000'
         assert not replay['is_primary']
         with Session(engine) as raw:
             rows = raw.execute(select(Contact.id, Contact.is_primary).order_by(Contact.id)).all()

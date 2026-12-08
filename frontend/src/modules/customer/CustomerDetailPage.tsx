@@ -841,7 +841,6 @@ export default function CustomerDetailPage() {
                   title: row.title ?? '',
                   department: row.department ?? '',
                   mobile: row.contact_masked ? '' : (row.mobile ?? ''),
-                  phone: row.contact_masked ? '' : (row.phone ?? ''),
                   email: row.contact_masked ? '' : (row.email ?? ''),
                   wechat: row.contact_masked ? '' : (row.wechat ?? ''),
                   wangwang: row.contact_masked ? '' : (row.wangwang ?? ''),
@@ -1742,10 +1741,10 @@ export default function CustomerDetailPage() {
             || [customer?.phone, customer?.wechat, customer?.wangwang]
               .some((value) => (value ?? '').trim() && !(value ?? '').includes('*'))
           if (!Boolean(contactEditing?.contact_masked)
-            && ![contactForm.mobile, contactForm.phone, contactForm.wechat, contactForm.wangwang]
+            && ![contactForm.mobile, contactForm.wechat, contactForm.wangwang]
               .some((value) => (value ?? '').trim())
             && !parentHasChannel) {
-            Toast.warning('联系方式、微信号、阿里巴巴、旺旺名称至少填一项')
+            Toast.warning('联系方式、微信号、旺旺名称至少填一项')
             return
           }
           // 脱敏字段（星号）绝不提交：提交了会把真实号码覆盖成星号串。
@@ -2036,7 +2035,7 @@ export default function CustomerDetailPage() {
             const hasChannel = [payload.phone, payload.wechat, payload.wangwang, alibabaShop]
               .some((value) => (value ?? '').trim())
             if (!hasChannel) {
-              Toast.warning('联系方式、微信号、阿里巴巴、旺旺名称至少填一项')
+              Toast.warning('联系方式、微信号、旺旺名称至少填一项')
               return
             }
           }
@@ -2137,7 +2136,7 @@ export default function CustomerDetailPage() {
                 onChange={(v) => setEditForm({ ...editForm, wangwang: v })}
               />
               <div style={{ marginTop: 4, fontSize: 12, color: 'var(--crm-text-3)' }}>
-                联系方式、微信号、阿里巴巴、旺旺名称至少填一项。
+                联系方式（手机）、微信号、旺旺名称至少填一项。
               </div>
             </div>
           )}

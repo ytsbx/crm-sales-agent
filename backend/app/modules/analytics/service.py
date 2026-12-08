@@ -257,13 +257,12 @@ async def stale_customers(
         from app.modules.customer.model import Contact
 
         cand: dict[int, list[tuple[int, int, str | None, str | None]]] = {}
-        for cid, cname, cmobile, cphone, primary in (
+        for cid, cname, cmobile, primary in (
             await session.execute(
                 select(
                     Contact.customer_id,
                     Contact.name,
                     Contact.mobile,
-                    Contact.phone,
                     Contact.is_primary,
                 ).where(
                     Contact.customer_id.in_([c.id for c in rows]),
@@ -271,9 +270,9 @@ async def stale_customers(
                 )
             )
         ).all():
-            reachable = 0 if ((cmobile or "").strip() or (cphone or "").strip()) else 1
+            reachable = 0 if (cmobile or "").strip() else 1
             cand.setdefault(cid, []).append(
-                (reachable, 0 if primary else 1, cname, cmobile or cphone)
+                (reachable, 0 if primary else 1, cname, cmobile)
             )
         for cid, items in cand.items():
             items.sort(key=lambda x: (x[0], x[1]))

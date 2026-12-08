@@ -21,7 +21,7 @@ def _session(customer=None, contact=None):
 
 def test_prefill_composes_customer_contact_and_reuses_crm_fields():
     customer = Obj(name='宏远包装', deleted_at=None)
-    contact = Obj(name='张三', mobile='13800000000', phone=None, deleted_at=None)
+    contact = Obj(name='张三', mobile='13800000000', deleted_at=None)
     inquiry = Obj(customer_id=1, contact_id=2, inquiry_no='XQ-20261123-0001',
                   title='定制帆布袋', remark='客户要求周五前回复')
     data = asyncio.run(oa.submission_prefill(_session(customer, contact), inquiry))
@@ -34,7 +34,7 @@ def test_prefill_composes_customer_contact_and_reuses_crm_fields():
 
 def test_prefill_falls_back_to_title_and_skips_deleted_contact():
     customer = Obj(name='宏远包装', deleted_at=None)
-    contact = Obj(name='张三', mobile='13800000000', phone=None, deleted_at='2026-01-01')
+    contact = Obj(name='张三', mobile='13800000000', deleted_at='2026-01-01')
     inquiry = Obj(customer_id=1, contact_id=2, inquiry_no=None, title='定制帆布袋', remark=None)
     data = asyncio.run(oa.submission_prefill(_session(customer, contact), inquiry))
     assert data == {
@@ -49,19 +49,11 @@ def test_prefill_without_customer_only_keeps_product_reference():
     assert data == {'product_reference': 'XQ-1'}
 
 
-def test_prefill_uses_phone_when_mobile_is_empty():
-    customer = Obj(name='宏远包装', deleted_at=None)
-    contact = Obj(name='张三', mobile=None, phone='010-88886666', deleted_at=None)
-    inquiry = Obj(customer_id=1, contact_id=2, inquiry_no='XQ-1', title='定制袋', remark=None)
-    data = asyncio.run(oa.submission_prefill(_session(customer, contact), inquiry))
-    assert data['customer_contact'] == '宏远包装、张三、010-88886666'
-
-
 def test_prefill_falls_back_to_primary_contact_when_inquiry_has_none():
     from app.modules.customer.model import Customer
 
     customer = Obj(id=1, name='宏远包装', deleted_at=None)
-    primary = Obj(name='李四', mobile=None, phone='0571-88886666', deleted_at=None)
+    primary = Obj(name='李四', mobile='0571-88886666', deleted_at=None)
 
     class Result:
         def scalars(self):
@@ -91,8 +83,8 @@ def test_prefill_lists_multiple_contacts_not_only_the_primary_one():
     from app.modules.customer.model import Customer
 
     customer = Obj(id=1, name='宏远包装', deleted_at=None)
-    first = Obj(name='张三', mobile='13800000000', phone=None, deleted_at=None)
-    second = Obj(name='李四', mobile=None, phone='0571-88886666', deleted_at=None)
+    first = Obj(name='张三', mobile='13800000000', deleted_at=None)
+    second = Obj(name='李四', mobile='13900000000', deleted_at=None)
 
     class Result:
         def scalars(self):
@@ -107,7 +99,7 @@ def test_prefill_lists_multiple_contacts_not_only_the_primary_one():
     session = Obj(get=AsyncMock(side_effect=get), execute=AsyncMock(return_value=Result()))
     inquiry = Obj(customer_id=1, contact_id=None, inquiry_no='XQ-1', title='定制袋', remark=None)
     data = asyncio.run(oa.submission_prefill(session, inquiry))
-    assert data['customer_contact'] == '宏远包装、张三、13800000000、李四、0571-88886666'
+    assert data['customer_contact'] == '宏远包装、张三、13800000000、李四、13900000000'
 
 
 def test_unavailable_oa_still_shows_the_same_sales_fields(monkeypatch):
@@ -171,7 +163,7 @@ def test_submission_options_exposes_prefill_for_native_inquiry(monkeypatch):
                   title='定制帆布袋', remark='客户要求周五前回复', oa_quote_user_id=None)
     monkeypatch.setattr(inquiries, 'get_visible_or_404', AsyncMock(return_value=inquiry))
     customer = Obj(name='宏远包装', deleted_at=None)
-    contact = Obj(name='张三', mobile='13800000000', phone=None, deleted_at=None)
+    contact = Obj(name='张三', mobile='13800000000', deleted_at=None)
     account = Obj(id=1, dingtalk_userid='bound-id')
 
     async def get(model, pk):

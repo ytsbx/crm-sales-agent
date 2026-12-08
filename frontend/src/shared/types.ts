@@ -200,7 +200,6 @@ export interface Contact {
   title?: string | null
   department?: string | null
   mobile?: string | null
-  phone?: string | null
   email?: string | null
   wechat?: string | null
   /** 阿里旺旺名称（2026-12-08）：与微信/手机一样受联系方式脱敏保护 */

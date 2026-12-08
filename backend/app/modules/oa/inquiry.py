@@ -205,7 +205,6 @@ async def customer_contact_text(session: AsyncSession, inquiry, *, customer=None
             (
                 or_(
                     and_(Contact.mobile.is_not(None), Contact.mobile != ""),
-                    and_(Contact.phone.is_not(None), Contact.phone != ""),
                 ),
                 0,
             ),
@@ -222,7 +221,7 @@ async def customer_contact_text(session: AsyncSession, inquiry, *, customer=None
     parts = [getattr(customer, "name", "") or ""]
     for item in picked:
         name = (item.name or "").strip()
-        phone = (item.mobile or "").strip() or (item.phone or "").strip()
+        phone = (item.mobile or "").strip()
         parts += [name, phone]
     return "、".join(part for part in parts if part)
 

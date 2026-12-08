@@ -192,7 +192,7 @@ def build_list_stmt(
             Customer.wangwang.ilike(like),
             Customer.phone.ilike(like),
             Customer.wechat.ilike(like),
-            # 企业客户的联系人资料挂在 contacts 上：按姓名/手机/座机/邮箱/微信/旺旺
+            # 企业客户的联系人资料挂在 contacts 上：按姓名/手机/邮箱/微信/旺旺
             # 找到联系人后回查客户。只返回客户列表，不在结果里泄露完整联系方式。
             Customer.id.in_(
                 select(Contact.customer_id).where(
@@ -200,7 +200,6 @@ def build_list_stmt(
                     or_(
                         Contact.name.ilike(like),
                         Contact.mobile.ilike(like),
-                        Contact.phone.ilike(like),
                         Contact.email.ilike(like),
                         Contact.wechat.ilike(like),
                         Contact.wangwang.ilike(like),
@@ -712,7 +711,6 @@ def serialize_contact(contact: Contact) -> dict:
         "title": contact.title,
         "department": contact.department,
         "mobile": contact.mobile,
-        "phone": contact.phone,
         "email": contact.email,
         "wechat": contact.wechat,
         "wangwang": contact.wangwang,

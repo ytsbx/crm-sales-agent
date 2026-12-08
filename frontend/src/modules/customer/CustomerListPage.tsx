@@ -104,7 +104,6 @@ const EMPTY_FORM: CustomerPayload = {
 const EMPTY_CONTACT: CustomerContactPayload = {
   name: '',
   mobile: '',
-  phone: '',
   email: '',
   wechat: '',
   wangwang: '',
@@ -112,11 +111,12 @@ const EMPTY_CONTACT: CustomerContactPayload = {
 
 function hasContactChannel(values: {
   mobile?: string | null
-  phone?: string | null
   wechat?: string | null
   wangwang?: string | null
 }): boolean {
-  return [values.mobile, values.phone, values.wechat, values.wangwang]
+  // 座机不参与（2026-12-08 主人口径）：座机多数打不到具体经办人，
+  // 只认手机/微信号/旺旺。字段仍可填，只是不能作为"能联系上"的依据。
+  return [values.mobile, values.wechat, values.wangwang]
     .some((value) => (value ?? '').trim())
 }
 
@@ -310,13 +310,12 @@ export default function CustomerListPage() {
       delete payload.phone
       delete payload.wechat
       delete payload.wangwang
-      const hasContact = [contactForm.name, contactForm.mobile, contactForm.phone, contactForm.email, contactForm.wechat, contactForm.wangwang]
+      const hasContact = [contactForm.name, contactForm.mobile, contactForm.email, contactForm.wechat, contactForm.wangwang]
         .some((value) => (value ?? '').trim())
       payload.contact = hasContact
         ? {
             ...contactForm,
             mobile: contactForm.mobile?.trim() || null,
-            phone: contactForm.phone?.trim() || null,
             email: contactForm.email?.trim() || null,
             wechat: contactForm.wechat?.trim() || null,
             wangwang: contactForm.wangwang?.trim() || null,
@@ -343,18 +342,18 @@ export default function CustomerListPage() {
       return
     }
     if (customerType === '个人' && !hasCustomerChannel(form)) {
-      Toast.warning('联系方式、微信号、阿里巴巴、旺旺名称至少填一项')
+      Toast.warning('联系方式、微信号、旺旺名称至少填一项')
       return
     }
     if (customerType === '企业') {
-      const hasContact = [contactForm.name, contactForm.mobile, contactForm.phone, contactForm.email, contactForm.wechat, contactForm.wangwang]
+      const hasContact = [contactForm.name, contactForm.mobile, contactForm.email, contactForm.wechat, contactForm.wangwang]
         .some((value) => (value ?? '').trim())
       if (hasContact && !contactForm.name.trim()) {
         Toast.warning('联系人姓名必填')
         return
       }
       if (hasContact && !hasContactChannel(contactForm) && !(form.source === '阿里巴巴店铺' ? (form.alibaba_shop ?? '').trim() : '')) {
-        Toast.warning('联系方式、微信号、阿里巴巴、旺旺名称至少填一项')
+        Toast.warning('联系方式、微信号、旺旺名称至少填一项')
         return
       }
     }
@@ -1359,7 +1358,7 @@ export default function CustomerListPage() {
                   </div>
                 </div>
                 <div className="full form-tip">
-                  联系方式、微信号、阿里巴巴、旺旺名称至少填一项；阿里巴巴店铺在客户资料里填。本次不填也可以，创建后到客户详情的联系人里补。
+                  联系方式（手机）、微信号、旺旺名称至少填一项；本次不填也可以，创建后到客户详情的联系人里补。
                 </div>
               </div>
             </section>

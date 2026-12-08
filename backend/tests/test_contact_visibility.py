@@ -234,7 +234,6 @@ def test_masked_values_are_recognised_per_field():
     """
     # 各种脱敏形状都要认出来（形状由 mask_contact_value 的档位决定）
     assert is_masked_contact_value("mobile", mask_contact_value("13812348000", "phone"))
-    assert is_masked_contact_value("phone", mask_contact_value("021-88889999", "phone"))
     assert is_masked_contact_value("mobile", mask_contact_value("1234567", "phone"))
     assert is_masked_contact_value("mobile", mask_contact_value("12", "phone"))
     assert is_masked_contact_value("email", mask_contact_value("buyer@example.com", "email"))
@@ -242,7 +241,6 @@ def test_masked_values_are_recognised_per_field():
 
     # 正常值、空值都不算脱敏（不然会把正常编辑也拦下来）
     assert not is_masked_contact_value("mobile", "13812348000")
-    assert not is_masked_contact_value("phone", "021-88889999")
     assert not is_masked_contact_value("email", "buyer@example.com")
     assert not is_masked_contact_value("wechat", "buyer_wx")
     assert not is_masked_contact_value("mobile", "")

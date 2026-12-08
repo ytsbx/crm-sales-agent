@@ -125,7 +125,6 @@ class Contact(Base, IdMixin, TimestampMixin):
     title: Mapped[str | None] = mapped_column(String(64), nullable=True)
     department: Mapped[str | None] = mapped_column(String(64), nullable=True)
     mobile: Mapped[str | None] = mapped_column(String(32), nullable=True)
-    phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
     email: Mapped[str | None] = mapped_column(String(128), nullable=True)
     wechat: Mapped[str | None] = mapped_column(String(64), nullable=True)
     #: 阿里旺旺名称（2026-12-08）：阿里店铺客户的常用联系入口，与手机/座机/

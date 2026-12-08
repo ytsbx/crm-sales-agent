@@ -235,7 +235,7 @@ export const AUDIT_FIELD_LABEL: Record<string, string> = {
   payment_method: '收款方式',
   payment_terms: '付款条件',
   permission_codes: '权限',
-  phone: '座机',
+  phone: '电话',
   pick_lock: '拣货锁定',
   plan_name: '应收节点名称',
   plan_offsets: '跟单节点提前天数',

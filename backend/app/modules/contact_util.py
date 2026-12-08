@@ -23,7 +23,6 @@ CONTACT_FULL_PERMISSION = "customer:contact_full"
 #: 但拿不到完整号码去批量导走（方案第六节：非授权完整信息脱敏）。
 _MASKED_FIELDS = {
     "mobile": "phone",
-    "phone": "phone",
     "email": "email",
     "wechat": "wechat",
     # 阿里旺旺名称和微信号一样属于可联系账号：保留前 2 位，其余打码。
@@ -297,7 +296,6 @@ async def create_contact_for_customer(
     title: str | None = None,
     department: str | None = None,
     mobile: str | None = None,
-    phone: str | None = None,
     email: str | None = None,
     wechat: str | None = None,
     wangwang: str | None = None,
@@ -322,7 +320,6 @@ async def create_contact_for_customer(
         title=title,
         department=department,
         mobile=mobile,
-        phone=phone,
         email=email,
         wechat=wechat,
         wangwang=wangwang,

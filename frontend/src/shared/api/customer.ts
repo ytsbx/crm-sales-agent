@@ -22,7 +22,6 @@ export interface CustomerQuery {
 export interface CustomerContactPayload {
   name: string
   mobile?: string | null
-  phone?: string | null
   email?: string | null
   wechat?: string | null
   wangwang?: string | null

@@ -1733,12 +1733,11 @@ def preview_template_body(body: str, extra_fields: dict[str, str] | None = None)
         # ⚠️ `contact` 必须给示例值（2026-10-14 审查修）：它是 tokens.py 白名单里的
         # 合法来源（打样指令单要印"客户联系人/电话"），`_persist` 也会按
         # `built["contact_id"]` 提供它。但预览的示例数据里没有这个键 ——
-        # 于是 `{{contact.name}}` / `{{contact.phone}}` 被报成「来源不可用」，
+        # 于是 `{{contact.name}}` / `{{contact.mobile}}` 被报成「来源不可用」，
         # 模板作者按提示去"修"一个**本来正确**的变量，或以为打样单印不出联系人。
         # 生成期与预览期必须是同一套口径。字段与 tokens.py 的白名单逐一对齐。
         "contact": {
             "name": "示例联系人",
-            "phone": "000-00000000",
             "mobile": "13000000000",
             "email": "contact@example.com",
             "title": "采购经理",

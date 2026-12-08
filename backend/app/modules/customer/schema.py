@@ -12,13 +12,12 @@ from app.core.tax_no import validate_tax_no
 class ContactChannels(BaseModel):
     """联系人的可联系渠道。
 
-    2026-12-08 主人口径：联系方式、微信号、阿里巴巴、旺旺名称至少填一项；
+    2026-12-08 主人口径：联系方式（手机）、微信号、旺旺名称至少填一项；座机不算；
     邮箱保留可填，但不参与。联系方式在联系人上是手机/座机，
     阿里巴巴是客户档案上的店铺名称，所以联系人自身不在这里强制。
     """
 
     mobile: str | None = Field(default=None, max_length=32)
-    phone: str | None = Field(default=None, max_length=32)
     email: str | None = Field(default=None, max_length=128)
     wechat: str | None = Field(default=None, max_length=64)
     wangwang: str | None = Field(default=None, max_length=64)
@@ -72,21 +71,22 @@ class CustomerCreate(CreateModel):
 
     @model_validator(mode="after")
     def _at_least_one_reachable_channel(self):
-        # 主人口径（2026-12-08）：联系方式、微信号、阿里巴巴、旺旺名称至少填一项。
+        # 主人口径（2026-12-08）：联系方式（手机）、微信号、旺旺名称至少填一项；座机与邮箱不参与。
         # 个人客户没有联系人，直接看客户档案；企业客户如果这次带了联系人，
         # 联系人的手机/座机/微信号/旺旺也算；企业只建公司、暂不录联系人时仍允许先建档。
         if self.contact is None and (self.customer_type or "企业") == "企业":
             return self
         channels = [self.phone, self.wechat, self.alibaba_shop, self.wangwang]
         if self.contact is not None:
+            # 座机不参与（2026-12-08 主人口径）：座机多数时候打不到具体经办人，
+            # 只认手机/微信号/旺旺。座机字段仍可填，只是不作为"能联系上"的依据。
             channels.extend([
                 self.contact.mobile,
-                self.contact.phone,
                 self.contact.wechat,
                 self.contact.wangwang,
             ])
         if not any((value or "").strip() for value in channels):
-            raise ValueError("联系方式、微信号、阿里巴巴、旺旺名称至少填一项")
+            raise ValueError("联系方式、微信号、旺旺名称至少填一项")
         return self
 
 
@@ -224,7 +224,6 @@ class ContactUpdate(PatchModel):
     title: str | None = None
     department: str | None = None
     mobile: str | None = None
-    phone: str | None = None
     email: str | None = None
     wechat: str | None = None
     wangwang: str | None = None
