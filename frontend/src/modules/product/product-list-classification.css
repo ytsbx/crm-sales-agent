@@ -1,19 +1,3 @@
-.product-category-chip {
-  display: inline-flex;
-  align-items: center;
-  max-width: 130px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  border: 1px solid color-mix(in srgb, var(--crm-primary) 16%, var(--crm-border));
-  border-radius: 999px;
-  padding: 1px 7px;
-  color: var(--crm-primary);
-  background: color-mix(in srgb, var(--crm-primary) 6%, transparent);
-  font-size: 11px;
-  line-height: 1.6;
-}
-
 .products-table .product-cell-meta {
   display: flex;
   align-items: center;
@@ -24,18 +8,6 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.product-category-chip.is-style {
-  color: var(--crm-text-2);
-  border-color: var(--crm-border);
-  background: var(--crm-bg-2, #f6f8fa);
-}
-
-.product-category-edit {
-  flex: none;
-  padding: 0;
-  font-size: 11px;
 }
 
 .product-tab-count {
@@ -53,4 +25,3 @@
   line-height: 1;
   vertical-align: 1px;
 }
-

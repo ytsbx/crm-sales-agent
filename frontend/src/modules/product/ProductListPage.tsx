@@ -34,6 +34,9 @@ const EMPTY_FORM: ProductPayload = {
   style_category_code: null,
 }
 
+// 和后端 service.UNCATEGORIZED_FILTER 保持一致：筛出分类字段仍为空的产品。
+const UNCATEGORIZED_FILTER = '__uncategorized__'
+
 /**
  * 业务员（SALES，没有 `product:manage`）在产品中心看到的那句话。
  *
@@ -77,6 +80,8 @@ export default function ProductListPage() {
   const initialKeyword = (searchParams.get('keyword') ?? '').trim()
   const [keywordInput, setKeywordInput] = useState(initialKeyword)
   const [keyword, setKeyword] = useState(initialKeyword)
+  const [categoryFilter, setCategoryFilter] = useState('')
+  const [styleFilter, setStyleFilter] = useState('')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
   const [modalVisible, setModalVisible] = useState(false)
@@ -118,9 +123,17 @@ export default function ProductListPage() {
   }
 
   const query = useQuery({
-    queryKey: ['products', { keyword, page, pageSize }],
-    queryFn: () => listProducts({ keyword, page, page_size: pageSize, exclude_bundles: true }),
+    queryKey: ['products', { keyword, categoryFilter, styleFilter, page, pageSize }],
+    queryFn: () => listProducts({
+      keyword,
+      product_category: categoryFilter || undefined,
+      style_category: styleFilter || undefined,
+      page,
+      page_size: pageSize,
+      exclude_bundles: true,
+    }),
   })
+  const hasCategoryFilter = Boolean(categoryFilter || styleFilter)
   const productCategoryQuery = useQuery({
     queryKey: ['dictionaries', 'product_category'],
     queryFn: () => listDictionaries('product_category', false),
@@ -180,8 +193,14 @@ export default function ProductListPage() {
   })
   const categoryOptions = (rows?: DictionaryItemRow[]) =>
     (rows ?? []).filter((row) => row.enabled).map((row) => ({ value: row.code, label: row.label }))
-  /* 1024 宽内容区约 700px，产品表五列在窄屏也要放得下。
-     窄屏切紧凑档：隐藏创建时间，产品列多留一点宽度，操作列始终可见。 */
+  const filterOptions = (rows?: DictionaryItemRow[]) => [
+    ...categoryOptions(rows),
+    { value: UNCATEGORIZED_FILTER, label: '未分类' },
+  ]
+  const categoryLabel = (rows: DictionaryItemRow[] | undefined, code?: string | null) =>
+    code ? ((rows ?? []).find((row) => row.code === code)?.label ?? code) : ''
+  /* 1024 宽内容区约 700px，产品表六列在窄屏也要放得下。
+     窄屏切紧凑档：隐藏创建时间，产品、分类列保留可读宽度，操作列始终可见。 */
   const [compact, setCompact] = useState(() => window.innerWidth < 1200)
   useEffect(() => {
     const onResize = () => setCompact(window.innerWidth < 1200)
@@ -195,8 +214,8 @@ export default function ProductListPage() {
       dataIndex: 'name',
       align: 'left' as const,
       // 产品列原先吃掉大半张表，SKU / 状态 / 创建时间被推到最右侧。
-      // 收到 48%，右侧四列按固定比例分剩下的空间，视线不用横跨整屏。
-      width: compact ? '56%' : '48%',
+      // 收到 40%，右侧分类、SKU、状态、时间、操作五列按固定比例分剩下的空间。
+      width: compact ? '47%' : '40%',
       render: (text: string, record: Product) => (
         <div className="product-cell">
           <span className="product-thumb" aria-hidden>
@@ -228,9 +247,28 @@ export default function ProductListPage() {
       ),
     },
     {
+      title: '分类',
+      dataIndex: 'product_category_code',
+      width: compact ? '15%' : '16%',
+      render: (_: unknown, record: Product) => {
+        const main = categoryLabel(productCategoryQuery.data, record.product_category_code)
+        const sub = categoryLabel(styleCategoryQuery.data, record.style_category_code)
+        return (
+          <span className="product-category-cell">
+            {main ? (
+              <span className="product-category-main" title={main}>{main}</span>
+            ) : (
+              <span className="product-category-main is-empty">未分类</span>
+            )}
+            {sub && <span className="product-category-sub" title={sub}>{sub}</span>}
+          </span>
+        )
+      },
+    },
+    {
       title: 'SKU',
       dataIndex: 'sku_count',
-      width: '14%',
+      width: compact ? '13%' : '10%',
       render: (value: number) => (
         <span className="product-sku-badge">{value}<em>个</em></span>
       ),
@@ -238,7 +276,7 @@ export default function ProductListPage() {
     {
       title: '状态',
       dataIndex: 'status',
-      width: '14%',
+      width: compact ? '13%' : '10%',
       render: (v: string) => (
         <span className={v === 'active' ? 'product-status is-active' : 'product-status is-off'}>
           <StatusDot label={v === 'active' ? '在售' : '停用'} tone={v === 'active' ? 'green' : 'grey'} />
@@ -257,7 +295,7 @@ export default function ProductListPage() {
         }]),
     {
       title: '操作',
-      width: compact ? '16%' : '7%',
+      width: compact ? '12%' : '7%',
       render: (_: unknown, record: Product) => canManageProduct ? (
         <button
           type="button"
@@ -301,7 +339,7 @@ export default function ProductListPage() {
           <div className="product-header-extra">
             <span className="product-total">
               <strong>{query.isLoading ? '—' : (query.data?.total ?? 0).toLocaleString('zh-CN')}</strong>
-              <span>个产品</span>
+              <span>{hasCategoryFilter ? '个筛选结果' : '个产品'}</span>
             </span>
             {canManageProduct && (
               <Button
@@ -380,29 +418,64 @@ export default function ProductListPage() {
             </div>
           </div>
 
-          {(syncText || !can('product:manage')) && (
-            <div className="product-toolbar-meta">
-              {syncText && (
-                <span
-                  className={`product-sync ${syncQuery.data?.status === 'failed' ? 'is-failed' : syncQuery.data?.status === 'running' ? 'is-running' : ''}`}
-                  title={syncQuery.data?.last_error || undefined}
+          <div className="product-toolbar-meta">
+            <div className="product-filter-group">
+              <Select
+                className="product-filter-select"
+                placeholder="全部产品大类"
+                showClear
+                value={categoryFilter || undefined}
+                optionList={filterOptions(productCategoryQuery.data)}
+                onChange={(value) => {
+                  setCategoryFilter(value ? String(value) : '')
+                  setPage(1)
+                }}
+              />
+              <Select
+                className="product-filter-select"
+                placeholder="全部款式分类"
+                showClear
+                value={styleFilter || undefined}
+                optionList={filterOptions(styleCategoryQuery.data)}
+                onChange={(value) => {
+                  setStyleFilter(value ? String(value) : '')
+                  setPage(1)
+                }}
+              />
+              {hasCategoryFilter && (
+                <button
+                  type="button"
+                  className="crm-text-action product-filter-reset"
+                  onClick={() => {
+                    setCategoryFilter('')
+                    setStyleFilter('')
+                    setPage(1)
+                  }}
                 >
-                  <i aria-hidden />
-                  {syncText}
-                  {syncQuery.data?.last_error && <em>· {syncQuery.data.last_error}</em>}
-                </span>
-              )}
-              {!can('product:manage') && (
-                <div
-                  data-blocked-click="1"
-                  className="blocked-hint-click product-manage-hint"
-                  onClick={notifyManageBlocked}
-                >
-                  {PRODUCT_MANAGE_PERMISSION_REASON}
-                </div>
+                  清除筛选
+                </button>
               )}
             </div>
-          )}
+            {syncText && (
+              <span
+                className={`product-sync ${syncQuery.data?.status === 'failed' ? 'is-failed' : syncQuery.data?.status === 'running' ? 'is-running' : ''}`}
+                title={syncQuery.data?.last_error || undefined}
+              >
+                <i aria-hidden />
+                {syncText}
+                {syncQuery.data?.last_error && <em>· {syncQuery.data.last_error}</em>}
+              </span>
+            )}
+            {!canManageProduct && (
+              <div
+                data-blocked-click="1"
+                className="blocked-hint-click product-manage-hint"
+                onClick={notifyManageBlocked}
+              >
+                {PRODUCT_MANAGE_PERMISSION_REASON}
+              </div>
+            )}
+          </div>
         </div>
 
         <Table<Product>
@@ -417,7 +490,7 @@ export default function ProductListPage() {
             },
             style: { cursor: 'pointer' },
           })}
-          empty={emptyText(query, '还没有产品资料')}
+          empty={emptyText(query, hasCategoryFilter ? '没有符合分类筛选的产品' : '还没有产品资料')}
           pagination={{
             currentPage: page,
             pageSize,

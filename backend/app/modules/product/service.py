@@ -13,6 +13,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import AppError, ErrorCode
 from app.modules.product.model import Product, Sku
 
+# 列表筛选用：产品大类 / 款式分类允许筛“还没归类”的产品。
+# 字典 code 不会以双下划线开头，用这个哨兵值不会和真实分类冲突。
+UNCATEGORIZED_FILTER = "__uncategorized__"
+
 
 def _number(value: Decimal | None) -> Decimal | None:
     """物理量序列化保留 Decimal 原值（float→Decimal 专项批4，B20-07）。"""
@@ -181,9 +185,13 @@ def build_product_stmt(
         )
     if status:
         stmt = stmt.where(Product.status == status)
-    if product_category:
+    if product_category == UNCATEGORIZED_FILTER:
+        stmt = stmt.where(Product.product_category_code.is_(None))
+    elif product_category:
         stmt = stmt.where(Product.product_category_code == product_category)
-    if style_category:
+    if style_category == UNCATEGORIZED_FILTER:
+        stmt = stmt.where(Product.style_category_code.is_(None))
+    elif style_category:
         stmt = stmt.where(Product.style_category_code == style_category)
     return stmt.order_by(Product.id.desc())
 

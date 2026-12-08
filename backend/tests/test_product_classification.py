@@ -4,7 +4,8 @@
 `dictionary_items`。这里守住三件事：
 1. 合法 code 能建、能改、能按 code 筛；
 2. 未登记或已停用的 code 一律 400，不能把脏值写进产品表；
-3. 列表返回的分类 code 与详情一致，供前端 chip 显示。
+3. 列表返回的分类 code 与详情一致，供前端分类列显示；
+4. 「未分类」哨兵能筛出两个分类字段为空的产品。
 """
 
 import httpx
@@ -67,6 +68,17 @@ async def test_product_category_codes_are_validated_and_filterable(classified):
         assert filtered["total"] == 1
         assert (await client.get("/products?style_category=one_click_fold_g")).json()["data"]["total"] == 1
         assert (await client.get("/products?product_category=inflatable_pool")).json()["data"]["total"] == 0
+
+        unclassified = await client.post("/products", json={"name": "未分类产品"})
+        assert unclassified.status_code == 200
+        uncategorized = (await client.get(
+            "/products?product_category=__uncategorized__&page=1&page_size=20",
+        )).json()["data"]
+        assert uncategorized["total"] == 1
+        assert uncategorized["items"][0]["name"] == "未分类产品"
+        assert (await client.get(
+            "/products?style_category=__uncategorized__&page=1&page_size=20",
+        )).json()["data"]["total"] == 1
 
         updated = await client.patch(f"/products/{product_id}", json={
             "product_category_code": "bathtub",

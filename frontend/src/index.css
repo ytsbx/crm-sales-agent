@@ -2546,6 +2546,41 @@ button.notice-item-main:hover .notice-item-action {
   border-bottom: 0 !important;
 }
 
+.product-category-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  max-width: 100%;
+}
+.product-category-main {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--crm-text);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.product-category-main.is-empty {
+  color: var(--crm-text-3);
+  font-weight: 400;
+}
+.product-category-sub {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--crm-text-3);
+  font-size: 11px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 分类列是文字不是百分比/状态，表头跟着内容左对齐，避免“表头居中、内容贴左”。 */
+.products-table:not(.bundle-catalog-table) .semi-table-thead > .semi-table-row > .semi-table-row-head:nth-child(2) {
+  text-align: left !important;
+}
 .product-header-extra {
   display: flex;
   align-items: center;
@@ -2620,6 +2655,25 @@ button.notice-item-main:hover .notice-item-action {
   gap: 12px;
   flex-wrap: wrap;
   min-height: 24px;
+}
+/* 产品分类筛选：和搜索框分开一层，分类是“先缩小范围”，搜索是“再找具体产品”。 */
+.product-filter-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.product-filter-select {
+  width: 150px;
+}
+.product-filter-reset {
+  color: var(--crm-primary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.product-toolbar-meta > .product-sync {
+  margin-left: auto;
 }
 .product-sync {
   display: inline-flex;
@@ -2786,6 +2840,16 @@ button.notice-item-main:hover .notice-item-action {
 @media (max-width: 900px) {
   .product-toolbar-main {
     align-items: flex-start;
+  }
+  .product-filter-group {
+    width: 100%;
+  }
+  .product-filter-select {
+    flex: 1 1 150px;
+    width: auto;
+  }
+  .product-toolbar-meta > .product-sync {
+    margin-left: 0;
   }
   .product-search {
     flex-basis: 100%;
