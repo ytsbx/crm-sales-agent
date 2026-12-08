@@ -408,24 +408,15 @@ async def seed() -> None:
                     )
                 )
 
-        # 5.5 产品分类**不再有字典**（2026-10-15 主人确认「彻底清掉」）
+        # 5.5 产品旧字段已在 `20261205_drop_product_legacy_fields` 删除。
         #
-        # 这一段原来会预置 `物流器具 / 包装箱 / 缠绕膜` 三条。那是产品分类还是
-        # **受控字典**的年代留下的：示例产品绕过接口直接建库，分类值必须先在
-        # 字典里存在，否则示例产品一进编辑页就存不上（见 `4b7e2a9c5f31` 迁移）。
-        #
-        # 现在产品分类改成**产品页直接填写**（最多 64 字，后端不再校验成员），
-        # 字典里那三条**没有任何消费方**了，主人让一并清掉 ——
-        # 所以这里不再预置，字典页的类型下拉里也不再出现「产品分类」。
-        # 下面示例产品的 `category` 保持原样：它现在只是自由文本。
+        # `product_line / category / brand` 都不再是 `Product` 的列；示例产品
+        # 不再写这三个字段，分类留空，避免空库执行 seed 时直接 TypeError。
 
         # 6. 示例产品与 SKU（仅为演示，可随时删除；真实产品资料待业务方提供）
         demo_products = [
             {
                 "name": "塑料周转箱",
-                "product_line": "塑料制品",
-                "category": "物流器具",
-                "brand": "自有品牌",
                 "description": "示例数据：用于演示产品与 SKU 的对应关系，可直接删除。",
                 "skus": [
                     {
@@ -477,9 +468,6 @@ async def seed() -> None:
             },
             {
                 "name": "中空板包装箱",
-                "product_line": "包装材料",
-                "category": "包装箱",
-                "brand": "自有品牌",
                 "description": "示例数据：可按客户尺寸定做，起订量较大。",
                 "skus": [
                     {
@@ -514,9 +502,6 @@ async def seed() -> None:
             },
             {
                 "name": "PE 缠绕膜",
-                "product_line": "包装耗材",
-                "category": "缠绕膜",
-                "brand": "自有品牌",
                 "description": "示例数据：按卷报价，整托出货。",
                 "skus": [
                     {
@@ -539,9 +524,6 @@ async def seed() -> None:
             if product is None:
                 product = Product(
                     name=item["name"],
-                    product_line=item["product_line"],
-                    category=item["category"],
-                    brand=item["brand"],
                     description=item["description"],
                     status="active",
                     created_by=user_map["admin"].id,
@@ -784,25 +766,17 @@ async def seed() -> None:
             ).first()
             if not has_cost:
                 session.add(
+                    # 2026-12-07 价格模型只剩两个数：出厂价（成本）与建议零售价。
+                    # 演示数据把采购 + 包装合成出厂价，生产/加工按 0 计（属于“已填”，
+                    # 不是“未维护”）；建议零售价取价格表里的指导价。
                     ProductCost(
                         sku_id=sku.id,
-                        purchase_cost=Decimal(purchase),
-                        package_cost=Decimal(package),
-                        # ⚠️ 生产/加工成本**显式写 0**，不是留空（2026-10-13 第七批 P1-1）。
-                        #
-                        # 演示数据里这两个值本来就没维护，留空（NULL）等于告诉系统
-                        # "这项还没填" —— 而不完整的成本算不出可信毛利：核价会警告
-                        # 并停用由成本反推的价格，审批侧也会要求人工看一眼。
-                        # 结果是**演示库里每一张报价单都走不完流程**（实测：
-                        # 报价发不出去、转单 40002）。
-                        #
-                        # 口径：演示数据是"这套成本就是这些"，缺的两项按 0 计，
-                        # 属于**已填**；真要表达"还没维护"，才留空。
-                        production_cost=Decimal(0),
-                        processing_cost=Decimal(0),
+                        factory_cost=Decimal(purchase) + Decimal(package),
+                        sale_price=Decimal(guide),
+                        cost_complete=True,
                         effective_from=date(today.year, 1, 1),
                         currency="CNY",
-                        remark="演示占位成本（生产/加工按 0 计），待业务确认后替换",
+                        remark="演示占位价格，待业务确认后替换",
                         created_by=user_map["admin"].id,
                     )
                 )

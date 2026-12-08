@@ -1,0 +1,1428 @@
+/* ══════════════════════════════════════════════════════════════════════
+   全站厚重层（2026-12-07）
+   ------------------------------------------------------------
+   弹窗的“厚重档”只解决浮层；页面骨架、卡片、表格、输入框和抽屉仍然
+   是浅边 + 柔阴影，整屏看还是轻。这一层不再新增嵌套框，只做三件事：
+   1) 把页面底色压深半档，让白卡和底色拉开明度差；
+   2) 把已有的一条边、一条分隔线压深，不额外加框；
+   3) 把标题、表头、输入文字、按钮字重统一抬一档。
+   所有规则放在 modal-controls.css 之后，覆盖页面层，不动弹窗内部。
+   ══════════════════════════════════════════════════════════════════════ */
+:root {
+  /* 底色：冷灰蓝，和白卡拉开约 6% 明度差；只压半档，不变成深色主题 */
+  --crm-bg: #e8edf5;
+  --crm-surface-low: #f0f4f9;
+  --crm-surface-mid: #e7edf5;
+  --crm-surface-high: #d9e2ee;
+  --crm-card-border: #d3ddec;
+  --crm-border: #d3ddec;
+  --crm-outline: #c1cddd;
+
+  --crm-text: #0f1622;
+  --crm-text-2: #344256;
+  --crm-text-3: #5d6d80;
+
+  --crm-shadow:
+    0 1px 2px rgba(15, 23, 42, .08),
+    0 18px 38px -20px rgba(15, 23, 42, .28);
+  --crm-shadow-lg: 0 12px 32px -10px rgba(15, 23, 42, .24);
+  /* 卡片圆角从 14 收到 12：同样的白卡，圆角小一点会更“立” */
+  --crm-radius: 12px;
+
+  --semi-color-border: #c8d4e4;
+  --semi-color-text-2: #5d6d80;
+}
+
+body {
+  background: linear-gradient(
+    160deg,
+    #e9edf4 0%,
+    #e4ebf5 34%,
+    #e8edf4 62%,
+    #edf1f7 100%
+  ) fixed;
+  color: var(--crm-text);
+  /* 页面基础字重从 400 抬到 500：不是把每段字都加粗，而是让正文不再“飘” */
+  font-weight: 500;
+}
+
+/* ── 应用框架 ──────────────────────────────────────────────────────── */
+.app-header {
+  border-bottom: 1px solid #d5dfec;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .6) inset;
+}
+
+.app-sider {
+  border-right: 1px solid #d5dfec;
+}
+
+.nav-group-title {
+  color: #5d6d80;
+  font-weight: 600;
+}
+
+.nav-link {
+  color: #344256;
+  font-weight: 500;
+}
+
+.nav-link.active {
+  font-weight: 700;
+}
+
+.global-search {
+  background: #eef3f9;
+  border: 1px solid #d5dfec;
+  color: #5d6d80;
+  font-weight: 500;
+}
+
+/* ── 页面骨架与卡片 ────────────────────────────────────────────────── */
+.page-title {
+  color: #0b1220;
+  font-weight: 800;
+  letter-spacing: -.6px;
+}
+
+.page-subtitle {
+  color: #5d6d80;
+  font-weight: 500;
+}
+
+.page-container > .page-header {
+  border-color: #d3ddec;
+  box-shadow: var(--crm-shadow);
+}
+
+.page-header-icon {
+  background: color-mix(in srgb, var(--crm-primary) 10%, #fff);
+  box-shadow: inset 0 0 0 1px rgba(47, 109, 246, .12);
+}
+
+.card-block {
+  /* 只保留一层卡片边：透明边改成看得见的冷蓝细线，阴影再压深一点 */
+  border: 1px solid #d3ddec;
+  box-shadow: var(--crm-shadow);
+}
+
+.card-title {
+  font-weight: 700;
+  color: #111a27;
+}
+
+.section-group-title {
+  font-weight: 700;
+  color: #111a27;
+}
+
+.section-group-head {
+  border-top-color: #d3ddec;
+}
+
+.kpi-value {
+  font-weight: 800;
+}
+
+.kpi-card {
+  /* KPI 卡只补左右下三条边，保留原有的顶部语义色条，不再加第二层框 */
+  border-right: 1px solid #d3ddec;
+  border-bottom: 1px solid #d3ddec;
+  border-left: 1px solid #d3ddec;
+  box-shadow: var(--crm-shadow);
+}
+
+.kpi-label {
+  color: #25344a;
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.kpi-order-breakdown,
+.kpi-order-breakdown__extra,
+.kpi-order-breakdown__term {
+  color: #4a5b70;
+  font-weight: 600;
+}
+
+.workbench-month-summary {
+  box-shadow: var(--crm-shadow);
+}
+
+/* ── 表格：表头做成一条浅带，行线压深半档 ──────────────────────────── */
+.app-shell .semi-table-thead > .semi-table-row > .semi-table-row-head {
+  background: #edf2f8 !important;
+  color: #2d3b4d !important;
+  font-weight: 700 !important;
+  font-size: 12.5px !important;
+  border-bottom: 2px solid #c8d5e6 !important;
+}
+
+.app-shell .semi-table-tbody > .semi-table-row > .semi-table-row-cell {
+  color: #1f2b3d;
+  font-weight: 500;
+  font-size: 13.5px !important;
+  border-bottom: 1px solid #e1e8f1 !important;
+}
+
+.app-shell .semi-table-tbody > .semi-table-row:nth-child(even) > .semi-table-row-cell {
+  background: #fafcff;
+}
+
+.app-shell .semi-table-tbody > .semi-table-row:hover > .semi-table-row-cell {
+  background: #f1f6ff;
+}
+
+/* 侧滑/弹层里的表格不在 .app-shell 内，补一层 body 级兜底；
+   产品页那种更高优先级的自定义表头仍由 .app-shell 规则压住 */
+body .semi-table-thead > .semi-table-row > .semi-table-row-head {
+  background: #edf2f8 !important;
+  color: #2d3b4d !important;
+  font-weight: 700 !important;
+  font-size: 12.5px !important;
+  border-bottom: 2px solid #c8d5e6 !important;
+}
+
+body .semi-table-tbody > .semi-table-row > .semi-table-row-cell {
+  color: #1f2b3d;
+  font-weight: 500;
+  font-size: 13.5px !important;
+  border-bottom: 1px solid #e1e8f1 !important;
+}
+
+/* 工作台团队表是原生 table，单独收口，不再另加外框 */
+.team-table th {
+  background: #edf2f8;
+  color: #2d3b4d;
+  font-weight: 700;
+  font-size: 12.5px;
+  border-bottom: 2px solid #c8d5e6;
+}
+
+.team-table td {
+  color: #1f2b3d;
+  font-weight: 500;
+  font-size: 13.5px;
+  border-bottom: 1px solid #e1e8f1;
+}
+
+.team-table tbody tr:nth-child(even) td {
+  background: #fafcff;
+}
+
+/* 表格空态也压一档，避免空表像一张没加载完的白纸 */
+.semi-table-placeholder {
+  color: #5d6d80;
+}
+
+.semi-empty-title {
+  color: #344256;
+  font-weight: 600;
+}
+
+/* ── 非弹窗表单：标签和说明也抬一档，避免设置页仍像阅读页 ──────────── */
+.form-field-label,
+.semi-form-field-label {
+  color: #25344a;
+  font-weight: 700;
+}
+
+.form-field-hint,
+.form-field-help {
+  color: #5d6d80;
+  font-weight: 500;
+}
+
+/* 分页器文字压半档，避免表格底部突然变轻 */
+.semi-page-item {
+  color: #344256;
+  font-weight: 600;
+}
+
+.semi-page-item-active {
+  color: #0b1220;
+  font-weight: 700;
+}
+
+/* ── 输入、下拉、页签、按钮 ────────────────────────────────────────── */
+.semi-input-wrapper,
+.semi-select,
+.semi-datepicker,
+.semi-input-textarea-wrapper {
+  border-width: 1.5px !important;
+  border-color: #b3c6de !important;
+}
+
+/* 可搜索下拉的触发器里还有一层真实 input，外层 Select 已经画了边框；
+   内层 wrapper 再画一条就会变成「框里再套一个框」。只清这一层，不动普通输入框。 */
+.semi-modal .semi-select .semi-input-wrapper.semi-select-input,
+.semi-modal .semi-select .semi-input-wrapper.semi-select-input:hover,
+.semi-modal .semi-select .semi-input-wrapper.semi-select-input.semi-input-wrapper-focus,
+.oa-form-modal .semi-select .semi-input-wrapper.semi-select-input,
+.oa-form-modal .semi-select .semi-input-wrapper.semi-select-input:hover,
+.oa-form-modal .semi-select .semi-input-wrapper.semi-select-input.semi-input-wrapper-focus {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  min-height: 0 !important;
+  height: 100% !important;
+}
+
+.semi-input-wrapper .semi-input,
+.semi-datepicker-input,
+.semi-select-selection-text,
+.semi-select-selection-placeholder,
+.semi-input-textarea {
+  font-weight: 600;
+  color: #111c2c;
+}
+
+.semi-input::placeholder,
+.semi-input-textarea::placeholder,
+.semi-select-selection-placeholder {
+  color: #5c6f88;
+  font-weight: 600;
+}
+
+.semi-tabs-tab {
+  color: #46566c;
+  font-weight: 600;
+}
+
+.semi-tabs-tab-active {
+  color: #0b1220;
+  font-weight: 700;
+}
+
+.semi-button {
+  font-weight: 600;
+}
+
+.semi-button-primary {
+  font-weight: 700;
+}
+
+.semi-button-outline {
+  border-color: #b3c6de;
+}
+
+.semi-tag {
+  font-weight: 600;
+}
+
+/* ── 侧滑抽屉：和弹窗同一档壳体和分隔线 ────────────────────────────── */
+/* 抽屉的 width 多数写死在组件里（900/780/680/520）。窗口一窄，Semi 仍按
+   固定宽度从右边推出去，左侧标题和客户名会跑到负坐标被切掉。
+   这里只加最大宽度，宽屏保持原宽，窄屏统一留 16px 遮罩边。 */
+.semi-sidesheet-content,
+.semi-sidesheet-inner {
+  max-width: calc(100vw - 16px);
+}
+
+.semi-sidesheet-content {
+  border-left: 1px solid #cfdae9;
+  box-shadow: -24px 0 60px -32px rgba(15, 23, 42, .38);
+}
+
+.semi-sidesheet-header {
+  border-bottom: 2px solid #d5e0ef;
+}
+
+.semi-sidesheet-footer {
+  border-top: 2px solid #d5e0ef;
+}
+
+.semi-sidesheet-title {
+  color: #0b1220;
+  font-weight: 800;
+}
+
+/* 待跟进客户清单：445 宽的抽屉里，「名称 + 等级 + 多少天没活动 + 去跟进」
+   挤在一行会把天数标签压成省略号。窄屏把操作按钮放到下一行。 */
+@media (max-width: 560px) {
+  .workbench-stale-item {
+    flex-direction: column;
+    align-items: stretch !important;
+  }
+  .workbench-stale-item > a {
+    align-self: flex-end;
+  }
+
+  /* 抽屉里的四列表（货款/运费明细）在 445 宽还差 40px。
+     收窄单元格左右内衬，让「来源单据 / 类型 / 日期 / 金额」整行放下，
+     不靠横向滚动才能看到金额。 */
+  .semi-sidesheet-inner .semi-table-row-head,
+  .semi-sidesheet-inner .semi-table-row-cell {
+    padding-left: 8px !important;
+    padding-right: 8px !important;
+    font-size: 13px !important;
+  }
+}
+
+/* ── 窄屏：只收间距，不收回字重 ────────────────────────────────────── */
+@media (max-width: 560px) {
+  .page-title {
+    letter-spacing: -.4px;
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════════════
+   全站厚重层 · 第二遍（2026-12-07）
+   ------------------------------------------------------------
+   第一遍解决“白卡没有边、表格没有带”；第二遍继续压骨架和控件：
+   侧栏从纯白落到浅灰蓝、导航字重抬到 600/800、页面底色再深半档，
+   卡片与表头线各自再深一级。仍然不加第二层框、不加大面积高饱和蓝。
+   ══════════════════════════════════════════════════════════════════════ */
+:root {
+  --crm-bg: #e0e7f0;
+  --crm-surface-low: #eef3f9;
+  --crm-surface-mid: #e3eaf4;
+  --crm-surface-high: #d5e0ed;
+  --crm-card-border: #cbd7e7;
+  --crm-border: #cbd7e7;
+  --crm-outline: #b9c9dc;
+
+  --crm-shadow:
+    0 1px 2px rgba(15, 23, 42, .10),
+    0 22px 46px -24px rgba(15, 23, 42, .32);
+  --crm-shadow-lg: 0 16px 38px -12px rgba(15, 23, 42, .28);
+}
+
+body {
+  background: linear-gradient(
+    160deg,
+    #e4e8ef 0%,
+    #dee6f0 34%,
+    #e2e7f0 62%,
+    #e6ebf3 100%
+  ) fixed;
+}
+
+/* 顶栏和侧栏：从“两张白纸”变成有厚度的框架 */
+.app-header {
+  background: rgba(255, 255, 255, .96);
+  border-bottom-color: #cfdae9;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, .72) inset,
+    0 10px 22px -22px rgba(15, 23, 42, .34);
+}
+
+.app-sider {
+  background: linear-gradient(180deg, #f8fafc 0%, #f4f7fb 100%);
+  border-right-color: #cfdae9;
+}
+
+.nav-group-title {
+  color: #4c5c70;
+  font-weight: 700;
+}
+
+.nav-link {
+  color: #2e3d51;
+  font-weight: 600;
+}
+
+.nav-link.active {
+  background: #dfe9f8;
+  color: #1d4f9e;
+  font-weight: 800;
+  box-shadow: inset 3px 0 0 var(--crm-primary);
+}
+
+.global-search {
+  background: #e9eff7;
+  border-color: #c8d5e6;
+  font-weight: 600;
+}
+
+/* 页头与卡片：白底不改成灰底，只把边、阴影和标题再压一级 */
+.page-subtitle {
+  color: #4f6075;
+  font-weight: 600;
+}
+
+.page-container > .page-header,
+.card-block {
+  border-color: var(--crm-card-border);
+  background: linear-gradient(180deg, #fff 0%, #fcfdff 100%);
+}
+
+.card-title,
+.section-group-title {
+  font-weight: 800;
+  letter-spacing: -.2px;
+}
+
+/* 表格：浅带再深半档，行线也压深，整张表不再像浮在白纸上 */
+.app-shell .semi-table-thead > .semi-table-row > .semi-table-row-head,
+body .semi-table-thead > .semi-table-row > .semi-table-row-head {
+  background: #e9eff7 !important;
+  color: #263548 !important;
+  border-bottom-color: #c2d0e2 !important;
+}
+
+.app-shell .semi-table-tbody > .semi-table-row > .semi-table-row-cell,
+body .semi-table-tbody > .semi-table-row > .semi-table-row-cell {
+  color: #1b2738;
+  border-bottom-color: #dbe4ef !important;
+}
+
+.app-shell .semi-table-tbody > .semi-table-row:nth-child(even) > .semi-table-row-cell {
+  background: #f8fafd;
+}
+
+.app-shell .semi-table-tbody > .semi-table-row:hover > .semi-table-row-cell {
+  background: #eef4fd;
+}
+
+/* KPI 卡：顶部语义条从 2px 抬到 3px，标签抬到 700 */
+.kpi-card {
+  border-top-width: 3px;
+  background: linear-gradient(180deg, #fff 0%, #fbfcff 100%);
+}
+
+.kpi-label {
+  font-weight: 700;
+}
+
+.workbench-month-summary {
+  border-color: var(--crm-card-border);
+  background: linear-gradient(180deg, #fff 0%, #fcfdff 100%);
+}
+
+/* 页签、按钮、标签：让工具栏不再比表格轻 */
+.semi-tabs-tab {
+  font-weight: 600;
+}
+
+.semi-tabs-tab-active {
+  font-weight: 800;
+}
+
+.semi-button-outline {
+  border-width: 1.5px !important;
+  font-weight: 700;
+}
+
+.semi-tag {
+  font-weight: 700;
+}
+
+.semi-banner-content {
+  font-weight: 600;
+}
+
+/* 页面工具栏的输入和主按钮比卡片里的文字重一档，但不改表格内的小按钮 */
+.toolbar .semi-input-wrapper,
+.toolbar .semi-select {
+  min-height: 38px;
+}
+
+.toolbar .semi-button-outline,
+.page-header .semi-button-outline {
+  min-height: 36px;
+  padding-inline: 14px;
+}
+
+.page-header .semi-button {
+  font-weight: 700;
+}
+
+/* 品牌区跟侧栏同一块灰蓝底，不再在顶上留一条突兀的白条 */
+.sider-brand {
+  background: #f8fafc;
+  border-bottom-color: #cfdae9;
+}
+
+/* 白卡顶部留一道极细高光，像纸的受光边；不是加框 */
+.card-block,
+.page-container > .page-header {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .82),
+    var(--crm-shadow);
+}
+
+/* 工具栏里的文字按钮也抬到 700，避免“查询/导出”比输入框轻 */
+.toolbar .semi-button-borderless,
+.page-header .semi-button-borderless {
+  font-weight: 700;
+}
+
+/* 表头再大半号，和 13.5 的行字对齐 */
+.app-shell .semi-table-thead > .semi-table-row > .semi-table-row-head,
+body .semi-table-thead > .semi-table-row > .semi-table-row-head {
+  font-size: 13px !important;
+}
+
+/* 字面再抬半号：厚重不是只靠线和底色，正文/表体/导航也要有重量 */
+.nav-link {
+  font-size: 14px;
+}
+
+.kpi-label {
+  font-size: 14px;
+}
+
+.kpi-value {
+  font-size: 30px;
+}
+
+.app-shell .semi-table-tbody > .semi-table-row > .semi-table-row-cell,
+body .semi-table-tbody > .semi-table-row > .semi-table-row-cell {
+  font-size: 14px !important;
+}
+
+.team-table td {
+  font-size: 14px;
+}
+
+.toolbar .semi-button,
+.page-header .semi-button {
+  font-size: 13.5px;
+}
+
+/* ══════════════════════════════════════════════════════════════════════
+   全站厚重层 · 第三遍（2026-12-07）
+   ------------------------------------------------------------
+   前两遍压住了主列表、表头和 KPI；这一遍专门扫“角落”：
+   1) 表格里的名称/操作链接、页签、分页、通知、下拉、日期选择；
+   2) 详情页字段标签、设置页字段、算价/订单里的 11.5px 小标签；
+   3) AI 助手空态、登录页、价格查价说明、库房空表；
+   4) 所有内联 11/11.5px 小字统一抬到 12px，内联 400 字重统一抬到 500。
+   仍然不加第二层框；只把已有的一条线、一个字重压到位。
+   ══════════════════════════════════════════════════════════════════════ */
+
+/* ── 侧栏、页签、表格动作：这些小字是最容易“漏掉”的一圈 ────────────── */
+.sider-brand-sub {
+  font-size: 12px;
+  font-weight: 600;
+  color: #5d6d80;
+}
+
+.nav-group-title {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .2px;
+}
+
+.tab-close {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.tab-menu-hint,
+.tab-menu-active {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.tab-chip {
+  font-weight: 600;
+}
+
+.copilot-trigger,
+.tab-more {
+  font-weight: 600;
+}
+
+.page-container button:not(.semi-button) {
+  font-weight: 600;
+}
+
+.page-container a {
+  font-weight: 500;
+}
+
+.crm-text-action {
+  font-weight: 600;
+}
+
+/* 表格里的名称和操作曾经为了“不要蓝字海”降到 400；厚重层要求 600，
+   但仍保留“蓝=可点、黑=纯信息”的区分。 */
+.semi-table-tbody .semi-table-row-cell :is(a, .crm-text-action) {
+  font-weight: 550;
+}
+
+.semi-table-tbody .semi-table-row-cell :is(a, .crm-text-action) span {
+  font-weight: inherit;
+}
+
+.semi-table-pagination-info {
+  color: #4f6075;
+  font-weight: 600;
+}
+
+.semi-tabs-tab {
+  font-weight: 600 !important;
+}
+
+.semi-tabs-tab-active {
+  font-weight: 800 !important;
+}
+
+/* ── 内联样式兜底：11px 元信息、400 字重说明统一抬一档 ─────────────── */
+[style*="font-size: 11px"],
+[style*="font-size:11px"],
+[style*="font-size: 11.5px"],
+[style*="font-size:11.5px"] {
+  font-size: 12px !important;
+}
+
+[style*="font-weight: 400"],
+[style*="font-weight:400"] {
+  font-weight: 500 !important;
+}
+
+/* ── 下拉、日期、分页、空态、描述列表：浮层里也不能轻 ──────────────── */
+.semi-select-option,
+.semi-dropdown-menu-item,
+.semi-datepicker-day,
+.semi-datepicker-month,
+.semi-datepicker-year,
+.semi-checkbox-addon,
+.semi-radio-addon,
+.semi-switch-addon,
+.semi-form-field-help-text,
+.semi-empty-description,
+.semi-descriptions-item-value,
+.semi-toast-content,
+.semi-notification-content,
+.semi-tooltip-content,
+.semi-popover-content {
+  font-weight: 500;
+}
+
+.semi-select-option-selected,
+.semi-dropdown-menu-item-selected,
+.semi-descriptions-item-label,
+.semi-page-item {
+  font-weight: 600;
+}
+
+.semi-empty-title {
+  font-weight: 700;
+}
+
+.empty-state-title {
+  font-weight: 800;
+}
+
+.empty-state-hint {
+  color: #5d6d80;
+  font-weight: 500;
+}
+
+/* 原生表格（订单明细里的附表、设置通知矩阵）也按同一档收口 */
+.card-block table:not(.semi-table) th {
+  font-weight: 700;
+}
+
+.card-block table:not(.semi-table) td {
+  font-weight: 500;
+}
+
+.page-container dt {
+  font-weight: 600;
+}
+
+.page-container dd {
+  font-weight: 500;
+}
+
+/* ── 设置页：字段名、值、分组入口、控件边线 ──────────────────────── */
+.setting-field-label {
+  font-weight: 600;
+}
+
+.setting-value-text {
+  font-weight: 500;
+}
+
+.setting-value-view.is-empty .setting-value-text {
+  font-weight: 500;
+}
+
+.settings-group .semi-input-wrapper,
+.settings-group .semi-select,
+.settings-group .semi-textarea-wrapper {
+  border: 1.5px solid #b3c6de !important;
+  background: #fff;
+}
+
+.settings-group .semi-input-wrapper .semi-input,
+.settings-group .semi-select-selection-text {
+  font-weight: 600;
+}
+
+.settings-nav-group {
+  box-shadow: inset 0 0 0 1px #d5dfec;
+}
+
+.settings-nav-title {
+  font-weight: 800;
+}
+
+.settings-nav .settings-nav-item {
+  font-weight: 600;
+}
+
+.settings-nav .settings-nav-item.active {
+  font-weight: 800;
+}
+
+/* ── AI 助手：空态、示例问题、输入框、消息标签 ────────────────────── */
+.agent-empty h2 {
+  color: #111a27;
+  font-weight: 800;
+}
+
+.agent-empty p {
+  color: #4f6075;
+  font-weight: 600;
+}
+
+.agent-empty-mark {
+  box-shadow:
+    inset 0 0 0 1px rgba(47, 109, 246, .18),
+    0 8px 20px rgba(31, 79, 168, .22);
+}
+
+.agent-examples button {
+  border: 1.5px solid #c2d0e2;
+  background: linear-gradient(180deg, #fff 0%, #fbfcff 100%);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .06);
+}
+
+.agent-examples button:hover {
+  border-color: var(--crm-primary);
+}
+
+.agent-session-item {
+  font-weight: 600;
+}
+
+.agent-tools,
+.agent-tools summary {
+  font-weight: 500;
+}
+
+.agent-composer {
+  border-top: 2px solid #d5e0ef;
+}
+
+.agent-composer textarea {
+  border-width: 1.5px !important;
+  border-color: #b3c6de !important;
+  font-weight: 500;
+}
+
+.agent-composer-hint {
+  color: #5d6d80;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.agent-message-label {
+  color: #5d6d80;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.agent-message-user {
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+/* ── 通知弹层：标题、正文、筛选、分页 ─────────────────────────────── */
+.notice-panel-head strong {
+  font-weight: 800;
+}
+
+.notice-item-title {
+  color: #1b2738;
+  font-weight: 600;
+}
+
+.notice-item-content {
+  color: #4f6075;
+  font-weight: 500;
+}
+
+.notice-item-action {
+  font-weight: 700;
+}
+
+.notice-views button,
+.notice-pagination {
+  font-weight: 600;
+}
+
+.notice-range-field {
+  border-width: 1.5px;
+  font-weight: 600;
+}
+
+/* ── 登录页：保留天空蓝留白，只把字和线压到系统同一档 ──────────────── */
+.crm-login-brand small {
+  color: #5d7391;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 1.8px;
+}
+
+.crm-login-eyebrow {
+  font-weight: 700;
+}
+
+.crm-login-message h1 {
+  color: #0b1220;
+  font-weight: 800;
+  letter-spacing: .4px;
+}
+
+.crm-login-message p {
+  color: #4f6075;
+  font-weight: 500;
+}
+
+.crm-login-flow {
+  border-width: 1.5px;
+  border-color: #b9cbe4;
+  box-shadow: 0 10px 24px rgba(45, 100, 206, .14);
+}
+
+.crm-login-flow small {
+  color: #5d7a9f;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.crm-login-flow strong {
+  font-weight: 600;
+}
+
+.crm-login-form > label {
+  font-weight: 700;
+}
+
+.crm-login-input {
+  border: 1.5px solid #b3c6de;
+  background: #fff;
+}
+
+.crm-login-input input {
+  font-weight: 600;
+}
+
+.crm-login-input input::placeholder {
+  font-weight: 500;
+}
+
+.crm-login-submit,
+.crm-login-dingtalk {
+  font-weight: 700;
+}
+
+.crm-login-dingtalk {
+  border-width: 1.5px;
+  border-color: #b3c6de;
+}
+
+.crm-login-admin-note,
+.crm-login-workspace,
+.crm-login-footer {
+  font-weight: 500;
+}
+
+.crm-login-story-footer {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* ── 零散的 400 字重：逐个收口，避免“主页面重、边角轻” ─────────────── */
+.cust-pano-unit,
+.workbench-month-summary__value-link::after {
+  font-weight: 600;
+}
+
+.product-sku-badge em,
+.deal-count i {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.order-schedule-history-title span,
+.analytics-status-group dd span,
+.analytics-status-group .is-empty dd,
+.order-returns-table .order-return-amount-part b,
+.bundle-components-heading span {
+  font-weight: 500;
+}
+
+.wecom-review-total {
+  font-weight: 600;
+}
+
+.qie-field-label {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.qie-inline-hint {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* 表格行内动作组：10px 间距在 1440 下会把最右的「更多」顶到卡片边，
+   收到 8px；仍保持可点区域，不靠缩小字号换空间。 */
+.semi-table-tbody .semi-table-row-cell > span[style*="inline-flex"] {
+  gap: 8px !important;
+}
+
+/* 设置页通知/送达两块小卡：与主卡同一档边线和顶部高光 */
+.settings-notice-card {
+  border: 1.5px solid var(--crm-card-border);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .82),
+    0 1px 2px rgba(15, 23, 42, .06);
+}
+
+.settings-notice-card h4 {
+  font-weight: 800;
+}
+
+.settings-notice-events th {
+  background: #e9eff7;
+  color: #263548;
+  font-weight: 700;
+}
+
+.settings-notice-events td {
+  color: #1b2738;
+  font-weight: 500;
+}
+
+
+.settings-notice-events thead th {
+  background: #e9eff7;
+  color: #263548;
+  font-weight: 700;
+  border-bottom: 2px solid #c2d0e2;
+}
+
+/* 最后三个漏点：顶栏“通知”、算价字段旁的“选填”、企微分组总数 */
+.notice-trigger {
+  font-weight: 600;
+}
+
+.label-hint {
+  font-weight: 500;
+}
+
+.wecom-review-total {
+  font-weight: 600 !important;
+}
+
+.page-container small {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.workbench-month-summary dt {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* 库存抽屉是另一套独立的小字系统：分区标题 13/600、键名 11.5、
+   仓库名 12.5、锁定签 10。它不经过主表，前面几遍全漏了，这里整段收口。 */
+.inventory-inspector .semi-sidesheet-inner {
+  border-left: 1.5px solid #cbd7e7;
+}
+
+.inventory-inspector .semi-sidesheet-header,
+.inventory-inspector .semi-sidesheet-footer {
+  border-color: #d5e0ef;
+}
+
+.inventory-inspector-name {
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.inventory-inspector-meta {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.inventory-inspector-status {
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.inventory-section-head h3 {
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.inventory-section-head > span {
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.inventory-pack-title {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.inventory-kv span {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.inventory-kv b {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.inventory-kv b.is-empty {
+  font-weight: 500;
+}
+
+.inventory-warehouse-head h4 {
+  font-size: 13.5px;
+  font-weight: 800;
+}
+
+.inventory-sync-pill {
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.inventory-stock-value > span {
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.inventory-stock-value strong {
+  font-weight: 800;
+}
+
+.inventory-stock-value strong.is-empty {
+  font-weight: 500;
+}
+
+.inventory-locks > span {
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.inventory-warehouse-foot {
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.inventory-inspector-action {
+  font-weight: 700;
+}
+
+
+.inventory-section-head,
+.inventory-warehouse {
+  border-bottom-color: #dbe4ef;
+}
+
+.inventory-pack + .inventory-pack {
+  border-left-color: #dbe4ef;
+}
+
+/* 第四遍：详情页签、报价头、库存抽屉、深层下拉。这些样式都在页面 CSS 里，
+   而页面 CSS 是懒加载后才挂上的，加载顺序晚于本文件；同权重会被它盖掉，
+   所以这一组必须带作用域或 !important，不能只写裸类名。 */
+.tab-kind {
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  line-height: 17px !important;
+}
+
+.qhk-breakdown-trigger {
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  line-height: 18px !important;
+}
+
+.qhk-label {
+  font-size: 12px !important;
+  font-weight: 600 !important;
+}
+
+.qvm-chip {
+  font-size: 12px !important;
+  font-weight: 600 !important;
+}
+
+.order-tab-count {
+  font-size: 12px !important;
+  font-weight: 600 !important;
+}
+
+.analytics-report-rows dt span {
+  font-size: 12px !important;
+  font-weight: 600 !important;
+}
+
+.workbench-month-summary dt {
+  font-size: 12px !important;
+  font-weight: 600 !important;
+}
+
+.modal-section-hint {
+  font-size: 12px !important;
+  font-weight: 500 !important;
+}
+
+.semi-tag-content {
+  font-weight: 600;
+}
+
+.semi-cascader-selection-placeholder,
+.semi-select-selection-placeholder,
+.semi-select-placeholder {
+  font-weight: 500 !important;
+}
+
+/* 库存抽屉：页面 CSS 后加载，之前裸类名全被盖回去了，这次整段带 .inventory-inspector 作用域。 */
+.inventory-inspector .inventory-inspector-name {
+  font-size: 16px !important;
+  font-weight: 800 !important;
+}
+
+.inventory-inspector .inventory-inspector-meta {
+  font-size: 12px !important;
+  font-weight: 500 !important;
+}
+
+.inventory-inspector .inventory-inspector-status {
+  font-size: 11px !important;
+  font-weight: 700 !important;
+}
+
+.inventory-inspector .inventory-section-head h3 {
+  font-size: 14px !important;
+  font-weight: 800 !important;
+}
+
+.inventory-inspector .inventory-section-head > span {
+  font-size: 12px !important;
+  font-weight: 500 !important;
+}
+
+.inventory-inspector .inventory-pack-title {
+  font-size: 13px !important;
+  font-weight: 700 !important;
+}
+
+.inventory-inspector .inventory-kv span {
+  font-size: 12px !important;
+  font-weight: 600 !important;
+}
+
+.inventory-inspector .inventory-kv b {
+  font-size: 13px !important;
+  font-weight: 600 !important;
+}
+
+.inventory-inspector .inventory-kv b.is-empty {
+  font-weight: 500 !important;
+}
+
+.inventory-inspector .inventory-warehouse-head h4 {
+  font-size: 13.5px !important;
+  font-weight: 800 !important;
+}
+
+.inventory-inspector .inventory-sync-pill {
+  font-size: 11.5px !important;
+  font-weight: 600 !important;
+}
+
+.inventory-inspector .inventory-stock-value > span {
+  font-size: 12px !important;
+  font-weight: 600 !important;
+}
+
+.inventory-inspector .inventory-stock-value strong {
+  font-weight: 800 !important;
+}
+
+.inventory-inspector .inventory-stock-value strong.is-empty {
+  font-weight: 500 !important;
+}
+
+.inventory-inspector .inventory-locks > span {
+  font-size: 11.5px !important;
+  font-weight: 500 !important;
+}
+
+.inventory-inspector .inventory-warehouse-foot {
+  font-size: 11.5px !important;
+  font-weight: 500 !important;
+}
+
+.inventory-inspector .inventory-inspector-action {
+  font-weight: 700 !important;
+}
+
+.agent-capability-risk {
+  font-size: 12px !important;
+  font-weight: 600 !important;
+}
+
+/* 交期与跟单计划：页面级 CSS 晚于全局层加载，必须在作用域内压过它。
+   这套弹窗原来 10/11px 的说明、序号、日期标签、状态签，放进 720 宽长表单后
+   像一张缩印的排产表；统一抬到 12px，权重 600/700。 */
+.order-plan-modal-shell .order-plan-kicker,
+.order-plan-modal-shell .order-plan-mode,
+.order-plan-modal-shell .order-plan-section-head span,
+.order-plan-modal-shell .order-plan-note,
+.order-plan-modal-shell .order-plan-preview-head span,
+.order-plan-modal-shell .order-plan-summary span,
+.order-plan-modal-shell .order-plan-shift,
+.order-plan-modal-shell .order-plan-warning,
+.order-plan-modal-shell .order-plan-extra-title,
+.order-plan-modal-shell .order-plan-footer-hint,
+.order-plan-modal-shell .order-plan-reason > label span,
+.order-plan-modal-shell .order-plan-lock-note {
+  font-size: 12px !important;
+  font-weight: 600 !important;
+}
+
+.order-plan-modal-shell .order-plan-step {
+  font-size: 12px !important;
+  font-weight: 700 !important;
+}
+
+.order-plan-modal-shell .order-plan-node span,
+.order-plan-modal-shell .order-plan-offset > span,
+.order-plan-modal-shell .order-plan-date-label,
+.order-plan-modal-shell .order-plan-date em,
+.order-plan-modal-shell .order-plan-state {
+  font-size: 12px !important;
+  font-weight: 600 !important;
+}
+
+.order-plan-modal-shell .order-plan-state {
+  font-weight: 700 !important;
+}
+
+.order-plan-modal-shell .semi-button .semi-button-content {
+  font-size: 12px !important;
+  font-weight: 600 !important;
+}
+
+.order-plan-modal-shell .order-plan-node strong {
+  font-weight: 600 !important;
+}
+
+/* 弹窗内联小字兜底：有些组件把 10/11px 直接写在 style 上，
+   页面级 CSS 再晚也绕不过内联值。只处理浮层，不误伤页面表格。 */
+.semi-modal-content [style*="font-size: 10"]:not(.semi-icon):not([aria-hidden="true"]),
+.semi-modal-content [style*="font-size: 11"]:not(.semi-icon):not([aria-hidden="true"]),
+.semi-sidesheet-inner [style*="font-size: 10"]:not(.semi-icon):not([aria-hidden="true"]),
+.semi-sidesheet-inner [style*="font-size: 11"]:not(.semi-icon):not([aria-hidden="true"]) {
+  font-size: 12px !important;
+  font-weight: 600 !important;
+}
+
+/* 角色权限选择器：分组计数原 11px/400、「全选本组」原 12px/400，
+   在 680 宽的权限弹窗里像一排灰色小注脚。抬到正文档，链接保持蓝色主操作。 */
+.semi-modal-content .permission-picker-group-count {
+  font-size: 12px !important;
+  font-weight: 600 !important;
+}
+
+.semi-modal-content .permission-picker-link {
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+}
+
+/* 461 宽下，交期倒排的 5 列硬网格会把弹窗内容顶出 417px；
+   小屏改成「序号 / 节点+偏移+日期 / 状态」三列，纵向排，不横向拖。 */
+@media (max-width: 560px) {
+  .order-plan-modal-shell .order-plan-row {
+    grid-template-columns: 22px minmax(0, 1fr) 64px;
+    grid-template-areas:
+      "step node state"
+      "step offset state"
+      "step date state";
+    align-items: start;
+  }
+
+  .order-plan-modal-shell .order-plan-step { grid-area: step; margin-top: 2px; }
+  .order-plan-modal-shell .order-plan-node { grid-area: node; }
+  .order-plan-modal-shell .order-plan-offset { grid-area: offset; }
+  .order-plan-modal-shell .order-plan-date { grid-area: date; }
+  .order-plan-modal-shell .order-plan-state { grid-area: state; align-self: center; }
+  .order-plan-modal-shell .order-plan-list { overflow-x: hidden; }
+}
+
+/* 弹窗里的窄表（售后退货数量等）只让表自己横滑，别把整个弹窗撑宽。 */
+.semi-modal-content .semi-modal-body { min-width: 0; }
+.semi-modal-content .semi-table-wrapper,
+.semi-sidesheet-inner .semi-table-wrapper {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+/* 弹窗表单的 grid 子项默认 min-width:auto，内部宽表会把整张表单顶到 529px；
+   给两层子项补 min-width:0，宽表只在自己的滚动容器里横滑。 */
+.semi-modal-content .semi-modal-body > div,
+.semi-modal-content .semi-modal-body > div > div {
+  min-width: 0;
+}
+
+/* 日期选择器只留外层一条边。
+   Semi 的 .semi-datepicker 已经画了 1px 边框，里面 .semi-input-wrapper
+   又按普通输入框画了一条，两条线中间还隔着 10px 内衬，就成了双框。
+   这里只清掉内层这条；外层继续负责圆角、悬停和聚焦光晕。 */
+.semi-datepicker .semi-input-wrapper,
+.semi-datepicker .semi-input-wrapper:hover,
+.semi-datepicker .semi-input-wrapper.semi-input-wrapper-focus {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+/* modal-controls.css 里的 .semi-modal:not(...) .semi-input-wrapper 是 0,3 + !important；
+   上面那条只有 0,2，压不住。补到 0,3 且多两个元素选择器，确保内层边真正清掉。 */
+body .semi-modal .semi-datepicker .semi-input-wrapper,
+body .semi-modal .semi-datepicker .semi-input-wrapper:hover,
+body .semi-modal .semi-datepicker .semi-input-wrapper.semi-input-wrapper-focus,
+body .semi-sidesheet-inner .semi-datepicker .semi-input-wrapper,
+body .semi-sidesheet-inner .semi-datepicker .semi-input-wrapper:hover,
+body .semi-sidesheet-inner .semi-datepicker .semi-input-wrapper.semi-input-wrapper-focus {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+/* 下拉框选中值（如 OA 表单里的「合同 / 销售合同」）Semi 默认 400，
+   在满屏 500/600 的表单里会显得凹下去；统一抬到 500。
+   选中值可能再包一层无类名 span，所以连子节点一起抬。 */
+body .semi-modal .semi-select,
+body .semi-modal .semi-select *:not(.semi-icon),
+body .semi-modal .semi-cascader,
+body .semi-modal .semi-cascader *:not(.semi-icon),
+body .semi-sidesheet-inner .semi-select,
+body .semi-sidesheet-inner .semi-select *:not(.semi-icon),
+body .semi-sidesheet-inner .semi-cascader,
+body .semi-sidesheet-inner .semi-cascader *:not(.semi-icon) {
+  font-weight: 500 !important;
+}
+
+/* 弹窗打开时，操作 Toast 不能再停在 84px——那里正好是弹窗标题和关闭按钮。
+   把它提到顶栏区域内，标题和关闭按钮保持完整可读。 */
+body:has(.semi-modal-content) .semi-toast-wrapper,
+body:has(.semi-sidesheet-inner) .semi-toast-wrapper {
+  top: 12px !important;
+}

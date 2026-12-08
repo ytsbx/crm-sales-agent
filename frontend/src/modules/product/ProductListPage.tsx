@@ -4,7 +4,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { emptyText } from '../../shared/hooks/emptyText'
-import { Button, Dropdown, Input, Modal, Select, Table, Tabs, TextArea, Toast } from '@douyinfe/semi-ui'
+import { Button, Input, Modal, Select, Table, Tabs, TextArea, Toast } from '@douyinfe/semi-ui'
 
 import {
   createProduct,
@@ -24,7 +24,6 @@ import FormLabel from '../../shared/components/FormLabel'
 import { useBlockedNotify } from '../../shared/components/BlockedHint'
 import { getPersistedAuthToken } from '../../shared/auth-token'
 import StatusDot from '../../shared/components/StatusDot'
-import CsvImportButtons from '../../shared/components/CsvImportButtons'
 import ProductBundleCatalogPanel from './ProductBundleCatalogPanel'
 import ProductNameChangePanel from './ProductNameChangePanel'
 import './product-list-classification.css'
@@ -39,16 +38,16 @@ const EMPTY_FORM: ProductPayload = {
 /**
  * 业务员（SALES，没有 `product:manage`）在产品中心看到的那句话。
  *
- * 为什么要有这句：模板下载 / 导入 / 导出整组都挂在 `product:manage` 上，
+ * 为什么要有这句：产品导出、新建产品都挂在 `product:manage` 上，
  * 从前的写法是**整组不渲染** —— 业务员看到工具栏右侧一片空白，界面上一个字都不说，
- * 只会以为"产品模板、导入导出这些功能还没做"（主人 2026-10-12：「点又点不了，
+ * 只会以为"产品导出这些功能还没做"（主人 2026-10-12：「点又点不了，
  * 又不给提示为什么点不了，类似的情况都要修」）。
  *
  * 同一权限也把着「新建产品」，所以一并写进来：只说一半，用户还得再猜一次。
  * ⚠️ 权限判据没有动，仍然只有 `can('product:manage')` 才渲染那组控件。
  */
 const PRODUCT_MANAGE_PERMISSION_REASON =
-  '产品与 SKU 的模板下载、导入、导出需要「产品管理」权限；请联系管理员开通或由产品负责人操作。「新建产品」同样需要这个权限。'
+  '产品导出需要「产品管理」权限；请联系管理员开通或由产品负责人操作。「新建产品」同样需要这个权限。'
 
 export default function ProductListPage() {
   const navigate = useNavigate()
@@ -66,7 +65,7 @@ export default function ProductListPage() {
     else next.delete('tab')
     setSearchParams(next, { replace: true })
   }
-  // 没有「产品管理」权限时，工具栏上那组模板/导入导出**不渲染**（判据照旧，没动），
+  // 没有「产品管理」权限时，工具栏上的产品导出**不渲染**（判据照旧，没动），
   // 但要有一行灰字说清它们为什么不在、找谁能开；点这行灰字会弹一句同样的话
   // （看得见 + 点得动，见 shared/components/BlockedHint.tsx）。
   const canManageProduct = can('product:manage')
@@ -82,7 +81,6 @@ export default function ProductListPage() {
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
   const [modalVisible, setModalVisible] = useState(false)
-  const [importMenuOpen, setImportMenuOpen] = useState(false)
   const [form, setForm] = useState<ProductPayload>(EMPTY_FORM)
   const [categoryTarget, setCategoryTarget] = useState<Product | null>(null)
   const [categoryForm, setCategoryForm] = useState<{ product_category_code: string; style_category_code: string }>({
@@ -223,7 +221,7 @@ export default function ProductListPage() {
             <span className="product-cell-name" title={record.display_name || text}>{record.display_name || text}</span>
             {record.sku_summary && <span className="product-cell-summary" title={record.sku_summary}>{record.sku_summary}</span>}
             <span className="product-cell-meta">
-              <span>{record.jst_style_code ? `款号 ${record.jst_style_code}` : `产品 #${record.id}`}</span>
+              <span>{record.jst_style_code ? `款号 ${record.jst_style_code}` : `产品编号 ${record.id}`}</span>
               {record.product_category_code && (
                 <span className="product-category-chip">
                   {categoryLabel(productCategoryQuery.data, record.product_category_code)}
@@ -365,50 +363,14 @@ export default function ProductListPage() {
                 </Button>
               )}
               {can('product:manage') && (
-                <CsvImportButtons
-                  invalidateQueryKeys={['products', 'skus']}
-                  renderControls={(openImport, importing) => (
-                    <Dropdown
-                      trigger="click"
-                      visible={importMenuOpen}
-                      onVisibleChange={setImportMenuOpen}
-                      position="bottomRight"
-                      render={
-                        <Dropdown.Menu>
-                          <Dropdown.Item onClick={() => void downloadCsv('/api/v1/products/import-template', '产品导入模板.csv')}>
-                            下载产品导入模板
-                          </Dropdown.Item>
-                          <Dropdown.Item onClick={() => void downloadCsv('/api/v1/skus/import-template', 'SKU导入模板.csv')}>
-                            下载 SKU 导入模板
-                          </Dropdown.Item>
-                          <Dropdown.Item onClick={() => void downloadCsv('/api/v1/products/export', '产品导出.csv')}>
-                            导出全部产品
-                          </Dropdown.Item>
-                          <Dropdown.Item onClick={() => {
-                            setImportMenuOpen(false)
-                            openImport({ url: '/api/v1/products/import', label: '产品' })
-                          }}>
-                            导入产品
-                          </Dropdown.Item>
-                          <Dropdown.Item onClick={() => {
-                            setImportMenuOpen(false)
-                            openImport({
-                              url: '/api/v1/skus/import',
-                              label: 'SKU',
-                              hint: 'SKU 编码可留空，系统会自动生成；重复行按产品和规格跳过。',
-                            })
-                          }}>
-                            导入 SKU
-                          </Dropdown.Item>
-                        </Dropdown.Menu>
-                      }
-                    >
-                      <Button loading={importing} type="tertiary" theme="borderless" className="product-io-button">
-                        导入 / 导出 ▾
-                      </Button>
-                    </Dropdown>
-                  )}
-                />
+                <Button
+                  type="tertiary"
+                  theme="borderless"
+                  className="product-io-button"
+                  onClick={() => void downloadCsv('/api/v1/products/export', '产品导出.csv')}
+                >
+                  导出全部产品
+                </Button>
               )}
               {can('product:manage') && (
                 <Button type="primary" onClick={() => setModalVisible(true)}>
@@ -478,7 +440,7 @@ export default function ProductListPage() {
             itemKey="name-changes"
             tab={(
               <span>
-                名称待确认
+                资料待确认
                 {(nameChangeCountQuery.data?.count ?? 0) > 0 && (
                   <span className="product-tab-count">{nameChangeCountQuery.data?.count}</span>
                 )}

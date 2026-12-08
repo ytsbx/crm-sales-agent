@@ -13,9 +13,9 @@ interface Bundle extends Sku {
   components: { code: string; quantity: string; sku_id: number | null; product_id: number | null; name: string | null; unit: string | null }[]
 }
 
-export default function ProductBundlesPanel({ productId, onEdit, onImages, onMaster, onToggle }: {
+export default function ProductBundlesPanel({ productId, onEdit, onImages, onToggle }: {
   productId: number; onEdit: (sku: Sku) => void; onImages: (sku: Sku) => void
-  onMaster: (sku: Sku) => void; onToggle: (sku: Sku) => void
+  onToggle: (sku: Sku) => void
 }) {
   const [page, setPage] = useState(1)
   const { can } = usePermissions()
@@ -67,7 +67,6 @@ export default function ProductBundlesPanel({ productId, onEdit, onImages, onMas
               <div className="bundle-card-actions">
                 {can('product:manage') && <button type="button" className="crm-text-action" onClick={() => onEdit(row)}>维护资料</button>}
                 <Dropdown trigger="click" position="bottomRight" render={<Dropdown.Menu>
-                  <Dropdown.Item onClick={() => onMaster(row)}>来源与确认</Dropdown.Item>
                   <Dropdown.Item onClick={() => onImages(row)}>图片资料</Dropdown.Item>
                   {can('price:manage') && <Dropdown.Item><Link to={`/prices?tab=costs&sku_id=${row.id}`}>价格中心</Link></Dropdown.Item>}
                 </Dropdown.Menu>}><button type="button" className="crm-text-action" aria-label={`更多操作：${row.name || row.sku_code}`}>更多</button></Dropdown>

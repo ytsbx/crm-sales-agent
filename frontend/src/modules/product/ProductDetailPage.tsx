@@ -5,16 +5,12 @@ import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Banner,
   Button,
-  Checkbox,
   Input,
   Modal,
   Popconfirm,
-  Select,
   Table,
   Tabs,
-  Tag,
   TextArea,
   Toast,
 } from '@douyinfe/semi-ui'
@@ -22,33 +18,20 @@ import {
 import { ApiError } from '../../shared/api/client'
 import { auditFieldLabel } from '../../shared/audit-labels'
 import {
-  confirmLocalSkuMaster,
-  confirmSkuMasterDiff,
   createSku,
   deleteProduct,
   disableSku,
   enableSku,
   getProduct,
-  getSkuMaster,
-  listSkuIdentitySources,
-  replaySkuIdentity,
-  renameSkuIdentity,
-  stopSkuIdentity,
-  setSkuFieldAuthority,
   listProductSkus,
   updateProduct,
   updateSku,
   type ProductPayload,
-  type SkuMasterDiff,
-  type SkuMasterField,
-  type SkuIdentitySource,
   type SkuPayload,
 } from '../../shared/api/product'
 import { usePermissions } from '../../shared/hooks/permissions'
 import DetailHeader from '../../shared/components/DetailHeader'
 import ProductBundlesPanel from './ProductBundlesPanel'
-import HelpTip from '../../shared/components/HelpTip'
-import { useNotePrompt } from '../../shared/components/NotePromptModal'
 import AttachmentPanel from '../common/AttachmentPanel'
 import ImageGallery from '../../shared/components/ImageGallery'
 import SkuImageCell from './SkuImageCell'
@@ -60,36 +43,6 @@ import SectionCard from '../../shared/components/SectionCard'
 import StatusDot from '../../shared/components/StatusDot'
 import type { Product, Sku } from '../../shared/types'
 import FormLabel from '../../shared/components/FormLabel'
-import GuardedButton from '../../shared/components/GuardedButton'
-
-/**
- * 主数据差异的中文口径与核定结论。
- *
- * 为什么在前端再放一份文案：后端返回的是稳定取值（keep_local 这类），
- * 页面要给业务同事看中文。允许的结论**不由前端决定** —— 用的是后端随差异下发的
- * `allowed_resolutions`，所以"同名不同码不能选自动合并"这类规则只在一个地方维护。
- */
-const DIFF_TYPE_LABELS: Record<string, string> = {
-  unit_conflict: '单位冲突',
-  package_conflict: '包装冲突',
-  field_conflict: '字段不一致',
-  confirmed_value_differs: '与已确认版本不一致',
-  null_overwrite: '来源上报了空值',
-  code_rename: '来源改码',
-  stopped_source: '来源标记停用',
-  same_name_diff_code: '同名不同码',
-  unmatched_sku_source: '本地还没有这条 SKU',
-}
-
-const RESOLUTION_LABELS: Record<string, string> = {
-  keep_local: '以本地为准',
-  take_external: '以来源为准',
-  manual: '人工已处理',
-  ignore: '不是差异',
-  rename_local: '按来源新编码改本地编码',
-  disable_local: '按来源停用本地 SKU',
-}
-
 
 /** SKU 表单用字符串保存，提交时再转数字——避免半成品输入被强转成 NaN。 */
 interface SkuForm {
@@ -288,29 +241,7 @@ function reviewFields<T extends object>(mine: T, original: T, latest: T, kind: '
     }))
 }
 
-/** 正式报价对客要印的三个字段，与后端 `master.QUOTE_DISPLAY_FIELDS` 对齐。 */
-const QUOTE_FIELD_NAMES: readonly string[] = ['name', 'specification', 'unit']
-
-/**
- * 参与**运费计算**的字段（主人 2026-10-10 要求标注影响面）。
- *
- * 为什么单独列出来：这几个字段确认与否不影响能不能发送，但会影响运费试算的
- * 结果 —— 不标注的话，用户不知道该不该顺手确认它们。
- * 与后端 `master.MASTER_FIELDS` 同一份口径，只挑与计费相关的。
- */
-const FREIGHT_FIELD_NAMES: readonly string[] = [
-  'weight',
-  'length',
-  'width',
-  'height',
-  'carton_qty',
-  'carton_volume',
-]
-
 export default function ProductDetailPage() {
-  /* 三处原来都是 window.prompt（改来源编码、停用来源、填权威来源）：
-     浏览器原生弹窗没法做必填、也不能解释"改的是哪条来源"。 */
-  const notePrompt = useNotePrompt()
   const params = useParams()
   const navigate = useNavigate()
   const productId = Number(params.id)
@@ -337,16 +268,6 @@ export default function ProductDetailPage() {
   const [packingCostDraft, setPackingCostDraft] = useState<PackingCostDraft>({
     value: '', original: null, ready: true,
   })
-  /** 正在看"来源/待核实/差异"的 SKU（null = 没打开面板）。 */
-  const [masterSku, setMasterSku] = useState<Sku | null>(null)
-  // 勾选要确认的字段：默认对客三字段（它们影响正式发送）。
-  // 每次打开弹窗都重置为默认，避免上一次的勾选残留造成误确认。
-  const [confirmFields, setConfirmFields] = useState<string[]>([...QUOTE_FIELD_NAMES])
-  // 已归档字段默认收起：核对时先看“还要处理什么”，而不是一上来扫 13 行。
-  const [showConfirmed, setShowConfirmed] = useState(false)
-  const [resolutions, setResolutions] = useState<Record<number, string>>({})
-  const [notes, setNotes] = useState<Record<number, string>>({})
-
   const productQuery = useQuery({
     queryKey: ['product', productId],
     queryFn: () => getProduct(productId),
@@ -534,122 +455,6 @@ export default function ProductDetailPage() {
     onError: (error: Error) => Toast.error(error.message),
   })
 
-  /**
-   * 主数据来源/差异只在**打开面板时**才拉：按 SKU 逐个预取会给列表页带来
-   * 一堆没人看的请求，而这套数据（来源、确认版本、差异）本来就是按需查看的。
-   */
-  const masterQuery = useQuery({
-    queryKey: ['sku-master', masterSku?.id],
-    queryFn: () => getSkuMaster(masterSku!.id),
-    enabled: masterSku !== null,
-  })
-  const identityQuery = useQuery({
-    queryKey: ['sku-identities', masterSku?.id],
-    queryFn: () => listSkuIdentitySources(masterSku!.id),
-    enabled: masterSku !== null,
-  })
-  const identityActionMutation = useMutation({
-    mutationFn: async ({ action, source }: { action: 'replay' | 'rename' | 'stop'; source: SkuIdentitySource }) => {
-      if (action === 'replay') return replaySkuIdentity(source.id)
-      if (action === 'rename') {
-        const next = await notePrompt.ask({
-          title: '修改来源编码',
-          label: '新编码',
-          description: `改的是「${source.system_type}」这条台账的编码（当前：${source.external_code}），改完按新编码对齐主数据。`,
-          defaultValue: source.external_code,
-          required: true,
-          okText: '保存',
-        })
-        if (!next) throw new Error('未填写新编码')
-        return renameSkuIdentity(source.id, next)
-      }
-      const note = await notePrompt.ask({
-        title: '停用这个编码来源',
-        label: '停用说明',
-        description: '停用后这条来源不再参与编码对齐，历史记录保留；之后想恢复要重新登记。',
-        placeholder: '例如：对方已更换编码规则，改用新供应商编码',
-        required: false,
-        tone: 'warning',
-        okText: '停用',
-      })
-      if (note === null) return { cancelled: true } as const
-      return stopSkuIdentity(source.id, note)
-    },
-    onSuccess: (data) => {
-      if (data && typeof data === 'object' && 'cancelled' in data && data.cancelled === true) return
-      Toast.success('来源台账已更新')
-      void queryClient.invalidateQueries({ queryKey: ['sku-identities', masterSku?.id] })
-      void queryClient.invalidateQueries({ queryKey: ['sku-master', masterSku?.id] })
-    },
-    onError: (error: Error) => Toast.error(error.message),
-  })
-  const authorityMutation = useMutation({
-    mutationFn: ({ fieldName, authority }: { fieldName: string; authority: string | null }) =>
-      setSkuFieldAuthority({ sku_id: masterSku!.id, field_name: fieldName, authority }),
-    onSuccess: () => {
-      Toast.success('字段权威归属已保存')
-      void queryClient.invalidateQueries({ queryKey: ['sku-master', masterSku?.id] })
-    },
-    onError: (error: Error) => Toast.error(error.message),
-  })
-
-  const confirmDiffMutation = useMutation({
-    mutationFn: ({ diffId, resolution, note }: { diffId: number; resolution: string; note?: string }) =>
-      confirmSkuMasterDiff(diffId, { resolution, note }),
-    onSuccess: (data) => {
-      Toast.success(data.message)
-      void queryClient.invalidateQueries({ queryKey: ['sku-master', masterSku?.id] })
-      void queryClient.invalidateQueries({ queryKey: ['product-skus', productId] })
-    void queryClient.invalidateQueries({ queryKey: ['product-bundles'] })
-    },
-  })
-
-  /**
-   * 正式报价对客要印的三个字段（与后端 `QUOTE_DISPLAY_FIELDS` 对齐）。
-   *
-   * "确认过"的判据是 `confirmed_version > 0` —— 与后端闸门
-   * `require_confirmed_master` **同一个判据**，不是另写一套。
-   * 注意：值可以是空串（例如没有规格的产品），那是**合法的已确认值**，
-   * 所以判据是"确认版本号大于 0"，不是"值非空"。
-   */
-  const quoteFieldsMissingLabels = (masterQuery.data?.fields ?? [])
-    .filter((f) => QUOTE_FIELD_NAMES.includes(f.field_name) && !(f.confirmed_version > 0))
-    .map((f) => f.field_label)
-  // ⚠️ 必须是"**三个都**确认过"才算齐 —— 用 `.some()` 写成了"任一已确认"，
-  // 于是"只确认了名称、规格和单位还没确认"时按钮不显示，用户仍然卡住、
-  // 而这正是最容易出现也最难解释的半截状态（后端闸门要三个都齐）。
-  // 后端闸门也是"缺任何一个就拒"，两边判据必须一致。
-  const quoteFieldsConfirmed = masterQuery.data
-    ? QUOTE_FIELD_NAMES.every((name) =>
-        (masterQuery.data.fields ?? []).some(
-          (f) => f.field_name === name && f.confirmed_version > 0,
-        ),
-      )
-    : true
-
-  // 本地改了、还没重新确认的字段（后端算好 `local_differs_from_confirmed`，
-  // 前端不自己比 —— 判据只写一处）
-  const changedSinceConfirm = (masterQuery.data?.fields ?? [])
-    .filter((f) => f.local_differs_from_confirmed)
-    .map((f) => f.field_label)
-  const quoteFieldStatus = quoteFieldsConfirmed
-    ? '名称、规格、单位已归档'
-    : quoteFieldsMissingLabels.length === QUOTE_FIELD_NAMES.length
-      ? '名称、规格、单位尚未归档'
-      : `尚未归档：${quoteFieldsMissingLabels.join('、') || '名称、规格、单位'}`
-
-  const confirmLocalMutation = useMutation({
-    mutationFn: ({ skuId, fields }: { skuId: number; fields: string[] }) =>
-      confirmLocalSkuMaster(skuId, { fields, note: '产品详情页本地核对确认' }),
-    onSuccess: (data) => {
-      Toast.success(data.message)
-      void queryClient.invalidateQueries({ queryKey: ['sku-master', masterSku?.id] })
-      void queryClient.invalidateQueries({ queryKey: ['product-skus', productId] })
-    void queryClient.invalidateQueries({ queryKey: ['product-bundles'] })
-    },
-    onError: (error: Error) => Toast.error(error.message),
-  })
-
   const product = productQuery.data
   if (productQuery.isLoading) return <div className="page-container">加载中…</div>
   const productMissing = productQuery.error instanceof ApiError && productQuery.error.status === 404
@@ -679,116 +484,6 @@ export default function ProductDetailPage() {
       </div>
     )
   }
-
-  const allReviewFields = masterQuery.data?.fields ?? []
-  // 先处理“还没归档、归档后又改了、后端明确标了冲突/待确认”的字段。
-  // 这不是前端自己发明状态：confirmed_version / local_differs_from_confirmed / status
-  // 都是后端随主数据一起返回的稳定判据。
-  const needsReviewFields = allReviewFields.filter(
-    (field) =>
-      field.confirmed_version === 0 ||
-      field.local_differs_from_confirmed ||
-      field.status === 'conflict' ||
-      field.status === 'pending_confirmation',
-  )
-  const confirmedFields = allReviewFields.filter((field) => !needsReviewFields.includes(field))
-  const MASTER_MODAL_WIDTH = 1040
-
-  const displayValue = (value: string | number | null | undefined) =>
-    value === null || value === undefined || value === '' ? '未填写' : String(value)
-  const sourceLabel = (field: SkuMasterField) =>
-    field.source_system === 'JST' ? '聚水潭' : field.source_system || '未记录来源'
-  const identityStatusLabel = (status: string) =>
-    ({ matched: '已匹配', pending: '待匹配', conflict: '有冲突', renamed: '已改码', stopped: '已停用' })[status] ?? status
-  const identityStatusColor = (status: string) =>
-    status === 'matched' ? 'green' : status === 'conflict' ? 'red' : status === 'pending' ? 'orange' : 'grey'
-  const reviewStatus = (field: SkuMasterField) => {
-    if (field.status === 'conflict') return <Tag color="red" size="small">有冲突</Tag>
-    if (field.status === 'pending_confirmation') return <Tag color="orange" size="small">待确认</Tag>
-    if (field.local_differs_from_confirmed) return <Tag color="orange" size="small">资料已修改</Tag>
-    if (field.confirmed_version > 0) return <Tag color="green" size="small">已归档</Tag>
-    return <Tag color="grey" size="small">未归档</Tag>
-  }
-
-  /**
-   * 一行一项，而不是四列表格：
-   * 用户先看字段名、当前值、为什么需要处理；来源和归档版本作为次要信息。
-   * 这样 1280/1440 下不会再把状态列挤到横向滚动区。
-   */
-  const renderReviewRow = (field: SkuMasterField, muted = false) => (
-    <div
-      className={`sku-review-row${muted ? ' is-muted' : ''}${field.status === 'conflict' ? ' is-conflict' : ''}`}
-      key={field.field_name}
-    >
-      {canManage && (
-        <Checkbox
-          className="sku-review-check"
-          aria-label={`选择${field.field_label}`}
-          checked={confirmFields.includes(field.field_name)}
-          onChange={(event) =>
-            setConfirmFields((previous) =>
-              event.target.checked
-                ? [...new Set([...previous, field.field_name])]
-                : previous.filter((name) => name !== field.field_name),
-            )
-          }
-        />
-      )}
-      <div className="sku-review-row-copy">
-        <div className="sku-review-row-top">
-          <strong>{field.field_label}</strong>
-          {FREIGHT_FIELD_NAMES.includes(field.field_name) && <span className="sku-review-freight">用于运费</span>}
-          {reviewStatus(field)}
-        </div>
-        <div className="sku-review-row-value">{displayValue(field.local_value)}</div>
-        <div className="sku-review-row-meta">
-          <span>
-            {field.confirmed_version > 0
-              ? `上次归档：${field.confirmed_value ?? '空值'}（v${field.confirmed_version}）`
-              : '尚未归档'}
-          </span>
-          <span>{field.source_system ? `来源：${sourceLabel(field)} · ${field.source_status}` : '本地资料，无外部来源'}</span>
-        </div>
-      </div>
-    </div>
-  )
-
-  const renderSourceField = (field: SkuMasterField) => (
-    <div className="sku-source-field-row" key={field.field_name}>
-      <div className="sku-source-field-label">{field.field_label}</div>
-      <div className="sku-source-field-value">{displayValue(field.local_value)}</div>
-      <div className="sku-source-field-source">
-        <strong>{sourceLabel(field)}</strong>
-        {field.source_system && <small>{field.source_value ?? '未提供来源值'} · {field.source_status}</small>}
-      </div>
-      <div className="sku-source-field-authority">
-        <span>{field.authority_label === '未拍板' ? '未指定' : field.authority_label}</span>
-        {canManage && (
-          <Button
-            size="small"
-            theme="borderless"
-            onClick={async () => {
-              const next = await notePrompt.ask({
-                title: '设置维护依据',
-                label: '维护依据',
-                description: '这个字段以谁的值为准（例如「供应商官网」「采购确认单」）；留空表示还没拍板。',
-                defaultValue: field.authority ?? field.source_system ?? '',
-                required: false,
-                maxLength: 60,
-                okText: '保存',
-              })
-              if (next !== null) authorityMutation.mutate({ fieldName: field.field_name, authority: next || null })
-            }}
-          >
-            设置
-          </Button>
-        )}
-      </div>
-      <div className="sku-source-field-time">
-        {field.source_updated_at ? formatBeijingTime(field.source_updated_at) : '未记录'}
-      </div>
-    </div>
-  )
 
   /* 列表只读展示也按 cm；数据库里的 mm 不在这里改。 */
   const cmNumber = (value: number | null | undefined) =>
@@ -912,33 +607,6 @@ export default function ProductDetailPage() {
       ),
     },
     {
-      // 列头原来留空，可这一格夹在「状态」和「成本状态」中间，
-      // 下面孤零零一个「来源 / 差异」，读起来像状态的一部分（2026-11-20 截图）。
-      // 补一个「主数据」把它认回来。
-      title: '主数据',
-      // 138 的时候这一格还被表格挤到 ~80 宽，「来源/待核实/差异」折成三行，
-      // 每行的行高被它一个人撑到 96（2026-11-20 巡检）。文案收成「来源 / 差异」，
-      // 再 nowrap 锁一行 —— 点开面板里「来源、待核实、差异」三块一样都在。
-      width: 104,
-      render: (_: unknown, record: Sku) => (
-        <button type="button" className="crm-text-action"
-          style={{ color: 'var(--crm-primary)', whiteSpace: 'nowrap' }}
-          onClick={() => {
-            setResolutions({})
-            setNotes({})
-            confirmDiffMutation.reset()
-            setMasterSku(record)
-            // 每次打开都重置为默认勾选（对客三字段）：
-            // 上一次的勾选残留会造成"以为只确认重量、结果把名称也确认了"这类误操作。
-            setConfirmFields([...QUOTE_FIELD_NAMES])
-            setShowConfirmed(false)
-          }}
-        >
-          来源 / 差异
-        </button>
-      ),
-    },
-    {
       title: '操作',
       // 130 → 185 是因为多了「图片」这一项；现在图片挂在缩略图格上，
       // 操作列收到 145（编辑 / 删除）—— 这是让 1440 窗口不出现横滚的最后一刀。
@@ -982,7 +650,6 @@ export default function ProductDetailPage() {
 
   return (
     <div className="page-container">
-      {notePrompt.node}
       <DetailHeader
         style={{ flex: '0 0 auto' }}
         title={product.display_name || product.name}
@@ -1058,9 +725,9 @@ export default function ProductDetailPage() {
           rowKey="id"
           pagination={false}
           empty={emptyTextNode(skuQuery, '还没有 SKU，先加一个')}
-          // 与上面各列 width **之和一致**（994）。列宽总和才是真实内容宽度，
+          // 与上面各列 width **之和一致**（890）。列宽总和才是真实内容宽度，
           // `scroll.x` 必须对齐它；写大了会在 1440 窗口下多出横向滚动条。
-          scroll={{ x: 994 }}
+          scroll={{ x: 890 }}
         />
       </SectionCard>
 
@@ -1074,14 +741,7 @@ export default function ProductDetailPage() {
           setPackingCostDraft({ value: '', original: null, ready: false })
           setPendingImages([])
           setSkuVisible(true)
-        }} onImages={setImageSku} onMaster={(sku) => {
-          setResolutions({})
-          setNotes({})
-          confirmDiffMutation.reset()
-          setMasterSku(sku)
-          setConfirmFields([...QUOTE_FIELD_NAMES])
-          setShowConfirmed(false)
-        }} onToggle={(sku) => toggleMutation.mutate({ id: sku.id, enable: sku.status !== 'active' })} />
+        }} onImages={setImageSku} onToggle={(sku) => toggleMutation.mutate({ id: sku.id, enable: sku.status !== 'active' })} />
       </Tabs.TabPane>
       <Tabs.TabPane tab="图片资料" itemKey="images">
       {/* 产品资料附件（方案 §7：可上传图片/规格书，可预览） */}
@@ -1400,335 +1060,6 @@ export default function ProductDetailPage() {
         </div>
       </Modal>
 
-      {/*
-        第八批 §8.14：每个关键字段的**来源、更新时间、外部身份与人工确认版本**，
-        以及待确认差异的人工核定入口。
-        来源未核实一律显示「待核实」、权威归属未定显示「未拍板」——
-        这两句话来自后端数据（`source_status` / `authority_label`），不是页面写死的文案。
-      */}
-      <Modal
-        title="商品资料核对"
-        visible={masterSku !== null}
-        width={MASTER_MODAL_WIDTH}
-        style={{ maxWidth: 'calc(100vw - 40px)' }}
-        footer={masterQuery.data && !masterQuery.isError ? (
-          canManage ? (
-            <div className="sku-review-footer">
-              <div className="sku-review-footer-copy">
-                <span>已选 <strong>{confirmFields.length}</strong> 项资料</span>
-                <span className="sku-review-muted">
-                  {confirmFields.length ? '归档只记录本次核对结果，不改当前值' : '先勾选要归档的资料'}
-                </span>
-              </div>
-              <Popconfirm
-                title="核对并归档选中资料？"
-                content={`将按当前本地值确认这 ${confirmFields.length} 个字段。`}
-                onConfirm={() => {
-                  if (!masterSku || !confirmFields.length) return
-                  confirmLocalMutation.mutate({ skuId: masterSku.id, fields: confirmFields })
-                }}
-              >
-                <Button
-                  type="primary"
-                  theme="solid"
-                  disabled={!confirmFields.length}
-                  loading={confirmLocalMutation.isPending}
-                >
-                  核对并归档选中资料
-                </Button>
-              </Popconfirm>
-            </div>
-          ) : (
-            <div className="sku-review-footer is-readonly">只读权限：可以查看资料和来源，不能归档。</div>
-          )
-        ) : null}
-        onCancel={() => setMasterSku(null)}
-      >
-        {masterQuery.isLoading && <div className="sku-review-loading">加载中…</div>}
-        {masterQuery.isError && emptyTextNode(masterQuery, '暂无主数据资料')}
-        {masterQuery.data && !masterQuery.isError && (
-          <div className="sku-review-panel">
-            <div className="sku-review-head">
-              <div className="sku-review-head-copy">
-                <div className="sku-review-title-row">
-                  <h2>{masterSku?.name || masterSku?.sku_code || 'SKU'}</h2>
-                  {masterSku && <span className="sku-review-code">{masterSku.sku_code}</span>}
-                </div>
-                <p className="sku-review-status-line">
-                  {quoteFieldStatus}
-                  {changedSinceConfirm.length > 0 && ` · ${changedSinceConfirm.length} 项归档后已修改`}
-                </p>
-              </div>
-              <div className="sku-review-head-stats">
-                <div className={needsReviewFields.length ? 'is-warn' : 'is-ok'}>
-                  <strong>{needsReviewFields.length}</strong>
-                  <span>待处理</span>
-                </div>
-                <div>
-                  <strong>{confirmedFields.length}</strong>
-                  <span>已归档</span>
-                </div>
-                <div className={masterQuery.data.pending_diff_count > 0 ? 'is-warn' : 'is-ok'}>
-                  <strong>{masterQuery.data.pending_diff_count}</strong>
-                  <span>来源差异</span>
-                </div>
-              </div>
-            </div>
-
-            <Tabs type="line" defaultActiveKey="review" key={masterSku?.id}>
-              <Tabs.TabPane tab="资料核对" itemKey="review">
-                {masterQuery.data.pending_diffs.length > 0 && (
-                  <section className="sku-master-differences sku-review-diff-section" aria-label="待确认差异">
-                    <p className="sku-review-diff-hint">先处理这些来源差异，再核对并归档本地资料。</p>
-                    <div className="sku-master-diff-heading">
-                      <strong>待确认差异（{masterQuery.data.pending_diff_count}）</strong>
-                      <span>
-                        {masterQuery.data.latest_confirmed_version > 0
-                          ? `最近已确认版本 v${masterQuery.data.latest_confirmed_version}`
-                          : '暂无人工确认版本'}
-                      </span>
-                    </div>
-                    {masterQuery.data.pending_diffs.map((diff: SkuMasterDiff) => {
-                      const resolution = resolutions[diff.id] ?? ''
-                      const note = notes[diff.id] ?? ''
-                      const blockedReason = !diff.allowed_resolutions.includes(resolution)
-                        ? '先选择如何处理这条差异'
-                        : diff.requires_note && !note.trim()
-                          ? '请填写核定依据，例如核对了哪份资料'
-                          : ''
-                      const effect = diff.field_name && resolution === 'keep_local'
-                        ? '保留当前本地值，并将它记为确认值。'
-                        : diff.field_name && resolution === 'take_external'
-                          ? '来源符合该字段的维护规则时，会用外部值更新本地资料并记录确认版本。'
-                          : ''
-                      return (
-                        <div key={diff.id} className="sku-master-diff">
-                          <div className="sku-master-diff-heading">
-                            <strong>{diff.field_label || 'SKU 资料'}</strong>
-                            <Tag color="orange">{DIFF_TYPE_LABELS[diff.diff_type] ?? diff.diff_type}</Tag>
-                          </div>
-                          <dl className="sku-master-diff-values">
-                            <div>
-                              <dt>本地值</dt>
-                              <dd>{String(diff.current_value ?? '未填写')}</dd>
-                            </div>
-                            <div>
-                              <dt>外部来源值{diff.system_type ? `（${diff.system_type}）` : ''}</dt>
-                              <dd>{String(diff.incoming_value ?? '空值')}</dd>
-                            </div>
-                          </dl>
-                          {canManage ? (
-                            <>
-                              <div className="sku-master-diff-fields">
-                                <div>
-                                  <FormLabel required>处理方式</FormLabel>
-                                  <Select
-                                    aria-label="处理方式"
-                                    style={{ width: '100%' }}
-                                    placeholder="选择处理方式"
-                                    value={resolution}
-                                    onChange={(value: unknown) =>
-                                      setResolutions((previous) => ({ ...previous, [diff.id]: String(value) }))
-                                    }
-                                    optionList={diff.allowed_resolutions.map((item) => ({
-                                      value: item,
-                                      label: RESOLUTION_LABELS[item] ?? item,
-                                    }))}
-                                  />
-                                </div>
-                                <div>
-                                  <FormLabel required={diff.requires_note}>{diff.requires_note ? '核定依据' : '备注（可选）'}</FormLabel>
-                                  <Input
-                                    aria-label={diff.requires_note ? '核定依据' : '备注'}
-                                    placeholder={diff.requires_note ? '必填，例如已核对样品标签' : '例如已与产品负责人确认'}
-                                    value={note}
-                                    onChange={(value: string) => setNotes((previous) => ({ ...previous, [diff.id]: value }))}
-                                  />
-                                </div>
-                              </div>
-                              {effect && <p className="sku-master-diff-detail">{effect}</p>}
-                              <GuardedButton
-                                action="确认结论"
-                                theme="outline"
-                                disabled={Boolean(blockedReason)}
-                                blockedReasons={blockedReason ? [blockedReason] : []}
-                                loading={confirmDiffMutation.isPending}
-                                onClick={() => confirmDiffMutation.mutate({ diffId: diff.id, resolution, note })}
-                              >
-                                确认结论
-                              </GuardedButton>
-                            </>
-                          ) : (
-                            <p className="sku-master-diff-detail">需要产品维护权限才能核定。可以请产品负责人核对这条差异。</p>
-                          )}
-                          {confirmDiffMutation.error && confirmDiffMutation.variables?.diffId === diff.id && (
-                            <Banner type="danger" fullMode={false} closeIcon={null} description={confirmDiffMutation.error.message}>
-                              <Button theme="borderless" loading={masterQuery.isFetching} onClick={async () => {
-                                const result = await masterQuery.refetch()
-                                if (result.isError) {
-                                  Toast.error(result.error.message)
-                                  return
-                                }
-                                setResolutions((previous) => ({ ...previous, [diff.id]: '' }))
-                                confirmDiffMutation.reset()
-                              }}>刷新差异</Button>
-                            </Banner>
-                          )}
-                        </div>
-                      )
-                    })}
-                  </section>
-                )}
-
-                {needsReviewFields.length > 0 ? (
-                  <section className="sku-review-section">
-                    <div className="sku-review-section-head">
-                      <div>
-                        <h3>待处理资料</h3>
-                        <p>未归档、归档后已修改，或来源有冲突的字段。</p>
-                      </div>
-                    </div>
-                    <div className="sku-review-list">
-                      {needsReviewFields.map((field) => renderReviewRow(field))}
-                    </div>
-                  </section>
-                ) : (
-                  <div className="sku-review-all-good">
-                    <strong>
-                      {masterQuery.data.pending_diffs.length > 0
-                        ? '本地资料已归档，来源差异仍需处理'
-                        : '当前资料已全部归档'}
-                    </strong>
-                    <span>
-                      {masterQuery.data.pending_diffs.length > 0
-                        ? '上面的差异处理完后，再检查本地值是否需要重新归档。'
-                        : '没有待处理项；如需重新确认，展开下面的已归档资料。'}
-                    </span>
-                  </div>
-                )}
-
-                {confirmedFields.length > 0 && (
-                  <section className="sku-review-section">
-                    <button
-                      type="button"
-                      className="sku-review-collapse"
-                      aria-expanded={showConfirmed}
-                      onClick={() => setShowConfirmed((previous) => !previous)}
-                    >
-                      <span>已归档资料</span>
-                      <span>
-                        {confirmedFields.length} 项
-                        <span className="sku-review-collapse-action">{showConfirmed ? '收起' : '展开'}</span>
-                      </span>
-                    </button>
-                    {showConfirmed && (
-                      <div className="sku-review-list is-confirmed">
-                        {confirmedFields.map((field) => renderReviewRow(field, true))}
-                      </div>
-                    )}
-                  </section>
-                )}
-              </Tabs.TabPane>
-
-              <Tabs.TabPane tab="来源记录" itemKey="sources">
-                <p className="sku-review-source-note">
-                  商品关联和字段来源分开记录；已关联聚水潭，不代表每个字段都已核对来源。
-                </p>
-
-                <section className="sku-review-section">
-                  <div className="sku-review-section-head">
-                    <div>
-                      <h3>已关联的外部商品</h3>
-                      <p>用于核对编码、名称和来源状态。</p>
-                    </div>
-                  </div>
-                  {identityQuery.isLoading ? (
-                    <p className="sku-review-loading-inline">加载中…</p>
-                  ) : identityQuery.isError ? (
-                    <p className="sku-review-error-inline">来源记录读取失败，请稍后重试。</p>
-                  ) : (identityQuery.data?.items ?? []).length === 0 ? (
-                    <div className="sku-review-empty-line">暂无外部来源记录；这不影响本地资料核对。</div>
-                  ) : (
-                    <div className="sku-source-cards">
-                      {(identityQuery.data?.items ?? []).map((source) => (
-                        <div className="sku-source-card" key={source.id}>
-                          <div className="sku-source-card-main">
-                            <div className="sku-source-card-title">
-                              <strong>{source.system_type === 'JST' ? '聚水潭' : source.system_type}</strong>
-                              <span>{source.external_code}</span>
-                              <Tag color={identityStatusColor(source.match_status)} size="small">
-                                {identityStatusLabel(source.match_status)}
-                              </Tag>
-                            </div>
-                            <div className="sku-source-card-name">{source.external_name || '未提供外部名称'}</div>
-                            <div className="sku-source-card-meta">
-                              {source.last_seen_at && <span>最近同步 {formatBeijingTime(source.last_seen_at)}</span>}
-                              {source.match_basis && <span>{source.match_basis}</span>}
-                            </div>
-                          </div>
-                          {canManage && (
-                            <div className="sku-source-card-actions">
-                              {source.match_status === 'pending' && (
-                                <Button size="small" theme="borderless" onClick={() => identityActionMutation.mutate({ action: 'replay', source })}>
-                                  重放匹配
-                                </Button>
-                              )}
-                              {source.match_status !== 'stopped' && (
-                                <>
-                                  <Button size="small" theme="borderless" onClick={() => identityActionMutation.mutate({ action: 'rename', source })}>
-                                    登记改码
-                                  </Button>
-                                  <Button size="small" theme="borderless" type="danger" onClick={() => identityActionMutation.mutate({ action: 'stop', source })}>
-                                    标记停用
-                                  </Button>
-                                </>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </section>
-
-                <section className="sku-review-section">
-                  <div className="sku-review-section-head">
-                    <div>
-                      <h3>
-                        字段来源与维护依据
-                        <HelpTip
-                          forLabel="维护依据"
-                          text="这个字段以哪个系统为准。空着表示还没拍板，暂时按当前值使用。"
-                        />
-                      </h3>
-                      <p>来源未核实时不默认任一系统为权威；维护依据空着表示还没拍板。</p>
-                    </div>
-                  </div>
-                  <div className="sku-source-field-list">
-                    <div className="sku-source-field-row is-head" aria-hidden>
-                      <span>资料项</span>
-                      <span>当前资料</span>
-                      <span>字段来源</span>
-                      <span>维护依据</span>
-                      <span>来源更新时间</span>
-                    </div>
-                    {masterQuery.data.fields.map((field) => renderSourceField(field))}
-                  </div>
-                </section>
-
-                {masterQuery.data.notes.length > 0 && (
-                  <details className="sku-review-notes">
-                    <summary>处理说明</summary>
-                    <ul>
-                      {masterQuery.data.notes.map((note) => <li key={note}>{note}</li>)}
-                    </ul>
-                  </details>
-                )}
-              </Tabs.TabPane>
-            </Tabs>
-          </div>
-        )}
-      </Modal>
       {/* SKU 图片弹窗：产品挂主图/系列图，SKU 挂各型号实拍图（2026-10-10 主人拍板 B）。
           SKU 行可能很多，所以这一级用弹窗而不是常驻区块。 */}
       <Modal

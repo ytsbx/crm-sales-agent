@@ -1,18 +1,18 @@
-"""产品/SKU 导入导出 + 产品附件 + 核价权限/模拟/历史 + 报价跟进 回归测试。
+"""产品/SKU 创建导出 + 产品附件 + 核价权限/模拟/历史 + 报价跟进 回归测试。
 
 跑法（后端必须先起来，默认 http://127.0.0.1:8000）：
     cd backend
     $env:PYTHONPATH="."
     .venv\\Scripts\\python.exe scripts\\check_product_pricing_api.py
 
-脚本自带清库，可反复执行。
+脚本自带清库，可反复执行。产品与 SKU 的 CSV 导入已按业务要求下线，
+本脚本不再覆盖导入入口。
 
 ## 覆盖
 
 产品/价格（03-API §14 §15 §17 §18）：
-  GET    /products/import-template、/skus/import-template
   GET|POST /products/export、/skus/export
-  POST   /products/import、/skus/import
+  POST   /products、/skus
   POST   /products/{id}/files
   POST   /pricing/check-permission
   POST   /pricing/simulate
@@ -31,8 +31,6 @@
 """
 
 import asyncio
-import csv
-import io
 import json
 import sys
 import time
@@ -94,30 +92,6 @@ def login(username, password):
     return call('POST', '/auth/login', body={'username': username, 'password': password})[1][
         'data'
     ]['access_token']
-
-
-def csv_bytes(rows, headers):
-    buf = io.StringIO()
-    writer = csv.writer(buf)
-    writer.writerow(headers)
-    writer.writerows(rows)
-    return buf.getvalue().encode('utf-8-sig')
-
-
-def upload_csv(token, path, headers, rows):
-    boundary = '----crmchk' + RUN
-    body = io.BytesIO()
-    body.write(f'--{boundary}\r\n'.encode())
-    body.write(
-        b'Content-Disposition: form-data; name="file"; filename="t.csv"\r\n'
-        b'Content-Type: text/csv\r\n\r\n'
-    )
-    body.write(csv_bytes(rows, headers))
-    body.write(f'\r\n--{boundary}--\r\n'.encode())
-    return call(
-        'POST', path, token=token, raw_body=body.getvalue(),
-        content_type=f'multipart/form-data; boundary={boundary}',
-    )
 
 
 def _run_sql(sql_text, params=None, *, fetch: str | None = None):
@@ -298,26 +272,19 @@ async def main():
     zhangsan = login('zhangsan', '123456')
 
     print()
-    print('=== 1. 产品导入导出 ===')
-    status, res = call('GET', '/products/import-template', token=admin)
-    check('产品模板', status, 200)
-    check_true('表头含产品名称', '产品名称' in res.get('_text', ''), res.get('_text', '')[:60])
-
-    headers = ['产品名称', '产品线', '分类', '品牌', '描述']
-    rows = [
-        [f'CHK{RUN}产品甲', '纸箱', '物流器具', '宏远', '测试用'],
-        [f'CHK{RUN}产品乙', '纸箱', '物流器具', '宏远', ''],
-        [f'CHK{RUN}产品甲', '纸箱', '物流器具', '宏远', '重复的'],
-    ]
-    status, res = upload_csv(admin, '/products/import', headers, rows)
-    check('导入产品', res.get('code'), 0)
-    check('成功 2 条', res['data']['created_count'], 2)
-    check('跳过 1 条重复', res['data']['skipped_count'], 1)
+    print('=== 1. 产品创建与导出 ===')
+    status, res = call('POST', '/products', token=admin,
+                       body={'name': f'CHK{RUN}产品甲', 'description': '测试用'})
+    check('新建产品甲', (status, res.get('code')), (200, 0))
+    product_id = res['data']['id']
+    status, res = call('POST', '/products', token=admin,
+                       body={'name': f'CHK{RUN}产品乙', 'description': '测试用'})
+    check('新建产品乙', (status, res.get('code')), (200, 0))
 
     status, res = call('GET', f'/products/export?keyword=CHK{RUN}', token=admin)
     check('GET 导出产品', status, 200)
     text = res.get('_text', '')
-    check_true('含导入的产品', f'CHK{RUN}产品甲' in text, text[:80])
+    check_true('含新建的产品', f'CHK{RUN}产品甲' in text, text[:80])
 
     status, res = call('POST', '/products/export', token=admin,
                        body={'keyword': f'CHK{RUN}产品乙'})
@@ -326,26 +293,17 @@ async def main():
     check_true('不含产品甲', f'CHK{RUN}产品甲' not in res.get('_text', ''), '筛选生效')
 
     print()
-    print('=== 2. SKU 导入导出 ===')
-    status, res = call('GET', '/skus/import-template', token=admin)
-    check('SKU 模板', status, 200)
-    check_true('表头含 SKU编码', 'SKU编码' in res.get('_text', ''), res.get('_text', '')[:60])
-
-    sku_headers = ['SKU编码', '产品名称', '规格名称', '规格', '单位', 'MOQ']
-    sku_rows = [
-        [f'CHK{RUN}-S1', f'CHK{RUN}产品甲', '中号', '400x300x200', '个', '100'],
-        [f'CHK{RUN}-S2', f'CHK{RUN}产品甲', '大号', '500x400x300', '个', '50'],
-        [f'CHK{RUN}-S1', f'CHK{RUN}产品甲', '重复编码', '', '个', ''],
-        [f'CHK{RUN}-S9', f'不存在的产品XYZ', '孤儿', '', '个', ''],
-    ]
-    status, res = upload_csv(admin, '/skus/import', sku_headers, sku_rows)
-    check('导入 SKU', res.get('code'), 0)
-    check('成功 2 条', res['data']['created_count'], 2)
-    check('跳过 1 条重复编码', res['data']['skipped_count'], 1)
-    check('失败 1 条（产品不存在）', res['data']['failed_count'], 1)
-    check_true('失败原因说清是找不到产品',
-               '找不到产品' in (res['data']['failed'][0]['reason'] if res['data']['failed'] else ''),
-               str(res['data']['failed'][:1]))
+    print('=== 2. SKU 创建与导出 ===')
+    for suffix, name in (('S1', '中号'), ('S2', '大号')):
+        status, res = call('POST', '/skus', token=admin, body={
+            'product_id': product_id,
+            'sku_code': f'CHK{RUN}-{suffix}',
+            'name': name,
+            'specification': '400x300x200',
+            'unit': '个',
+            'moq': 100,
+        })
+        check(f'新建 SKU {suffix}', (status, res.get('code')), (200, 0))
 
     status, res = call('GET', f'/skus/export?keyword=CHK{RUN}', token=admin)
     check('导出 SKU', status, 200)
@@ -353,13 +311,10 @@ async def main():
 
     status, res = call('GET', f'/skus?keyword=CHK{RUN}', token=admin)
     sku_ids = [r['id'] for r in res['data']['items']]
-    check_true('查到导入的 SKU', len(sku_ids) >= 2, str(sku_ids))
+    check_true('查到新建的 SKU', len(sku_ids) >= 2, str(sku_ids))
 
     print()
     print('=== 3. 产品附件（POST /products/{id}/files）===')
-    status, res = call('GET', f'/products?keyword=CHK{RUN}产品甲', token=admin)
-    product_id = res['data']['items'][0]['id']
-
     status, res = call('POST', f'/products/{product_id}/files?file_id=999999', token=admin)
     check('文件不存在被拒', res.get('code'), 40401)
     status, res = call('POST', '/products/999999/files?file_id=1', token=admin)
@@ -898,41 +853,6 @@ async def main():
     check('R10 库里**确实**变成 disabled（不是"回了成功却仍启用"）', final, 'disabled')
     run_db_exec("delete from price_rules where id=:i", {'i': r10_id})
 
-    # ---- R08：导入也必须参与同一把 SKU 锁（审查 P1）----
-    # 从前导入只"查一遍冲突"而不拿锁：与页面新增并发时两边都查到"没有冲突"、
-    # 都插入，同一 SKU 同一区间留下**两条启用规则**（实测指导价 66 与 55 并存）。
-    # 两个导入入口都要验，只修一个等于没修。
-    status, res = call('POST', '/price-rules', token=admin, body={
-        'sku_id': price_sku_id, 'customer_level': lvl,
-        'min_qty': 400, 'max_qty': 410, 'guide_price': 41,
-    })
-    check('R08 前置：建一条 400~410 的规则', res.get('code'), 0)
-    _csv_rows = [
-        {'SKU编码': run_db_scalar(
-            "select sku_code from skus where id=:i", {'i': price_sku_id}),
-         '客户等级(留空=通用)': lvl,
-         '数量下限': '400', '数量上限(留空=不限)': '410', '指导价': '42'},
-    ]
-    # 先删掉前置规则，再让"导入"与"页面新增"并发抢同一区间
-    call('DELETE', f"/price-rules/{(res.get('data') or {}).get('id')}", token=admin)
-    with _TPE(max_workers=2) as _ex:
-        _futs = [
-            _ex.submit(lambda: call('POST', '/price-rules', token=admin, body={
-                'sku_id': price_sku_id, 'customer_level': lvl,
-                'min_qty': 400, 'max_qty': 410, 'guide_price': 41})),
-            _ex.submit(lambda: upload_csv(admin, '/price-rules/import', [
-                'SKU编码', '客户等级(留空=通用)', '数量下限', '数量上限(留空=不限)', '指导价'],
-                _csv_rows)),
-        ]
-        [f.result() for f in _futs]
-    _live = run_db_count(
-        "select count(*) from price_rules where sku_id=:s and customer_level=:l "
-        "and status='active' and min_qty=400", {'s': price_sku_id, 'l': lvl})
-    check('R08 导入与新增并发后只落一条启用规则', _live, 1)
-    # 收尾：把这批 400~410 的规则清掉（接口 DELETE 只置停用，会占着区间）
-    run_db_exec("delete from price_rules where sku_id=:s and customer_level=:l "
-                "and min_qty=400", {'s': price_sku_id, 'l': lvl})
-
     # ---- R09：编辑与删除并发 → 404，不是 500（审查 P2）----
     # 编辑请求读到记录后、在等锁期间记录被删：从前锁后重读用 `scalar_one()` 抛异常，
     # 加上"建议锁不阻塞读行"，flush 时还会撞 `StaleDataError` → 500。
@@ -1022,21 +942,10 @@ async def main():
         await _s.commit()
 
     print('=== 10. 权限门槛 ===')
-    # 2026-11-23 起业务员也有 product:manage，导入的产品权限反例改用财务账号；
-    # 客户特殊价仍要 price:manage，继续用张三验证。
-    wangwu = login('wangwu', '123456')
-    for actor, label, method, path, body in [
-        ('财务', '产品导入', 'POST', '/products/import', None),
-        ('财务', 'SKU 导入', 'POST', '/skus/import', None),
-        ('张三', '改客户特殊价', 'PATCH', f'/customer-price-rules/{rule_id}', {'agreed_price': 1}),
-    ]:
-        token = wangwu if actor == '财务' else zhangsan
-        if body is None:
-            # 导入是 multipart，这里只验权限：空 body 也应先被权限挡下
-            status, res = call(method, path, token=token)
-        else:
-            status, res = call(method, path, token=token, body=body)
-        check(f'{actor}{label}被拒', res.get('code'), 40301)
+    # 客户特殊价要 price:manage，用张三验证。
+    status, res = call('PATCH', f'/customer-price-rules/{rule_id}', token=zhangsan,
+                       body={'agreed_price': 1})
+    check('张三改客户特殊价被拒', res.get('code'), 40301)
 
     status, res = call('GET', '/pricing/history', token=zhangsan)
     check('张三可以看核价历史（product:view）', res.get('code'), 0)

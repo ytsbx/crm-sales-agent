@@ -129,8 +129,6 @@ EXEMPT: dict[str, str] = {
     "shared/components/ResolveOaActions.tsx": "禁用原因就在旁边（空输入框 / 提交中 loading）",
     # 通用搜索下拉：disabled 由调用方传入（表单锁定/无权限），控件本身不拥有业务条件
     "shared/components/RecordSearchSelect.tsx": "通用搜索下拉，disabled 由调用方传入；控件本身不判断业务条件",
-    # CSV 导入预览：确认按钮灰着时，弹窗里同时列着可导入/待确认条数
-    "shared/components/CsvImportButtons.tsx": "确认导入按钮的禁用对应「没有可导入行」，弹窗正文列着可导入/待确认条数",
     # 报价列表新建弹窗：没选商机时按钮灰，按钮上方常驻一行说明缺什么
     "modules/quote/QuoteListPage.tsx": "未选商机时生成按钮禁用，按钮上方常驻说明「报价必须关联商机」及去哪里建商机",
     # 公海回收复核：批量按钮的禁用对应"未勾选"（工具栏显示已选条数），其余为提交中
@@ -143,6 +141,12 @@ EXEMPT: dict[str, str] = {
     "modules/contract/ContractOaForm.tsx": "只有文件上传中的瞬时禁用，输入框自身显示上传状态",
     # 撞单裁定：未选结论时提交按钮禁用，结论选项就在同一卡片
     "modules/customer/DuplicateCasePage.tsx": "未选择裁定结论时提交按钮禁用，结论选项就在同一卡片；其余为提交中瞬时禁用",
+    "modules/contract/ContractBuilderPage.tsx": "下拉占位符已写「先选客户/先选报价单」；明细锁定仅因已选报价版本，版本选择器就在同一行",
+    "modules/pricing/SkuPackingCostPanel.tsx": "仅读取中/保存中的瞬时禁用，保存按钮自带 loading",
+    "modules/product/ProductBundlesPanel.tsx": "仅删除图片请求中的瞬时禁用",
+    "modules/product/SkuPackingCostField.tsx": "读取中占位符与读取失败提示都在字段下方，失败时可重试",
+    "modules/satisfaction/CustomerSurveyPage.tsx": "提交中整表单锁定，提交按钮显示「提交中」，失败显示「重试提交」",
+    "modules/settings/PersonalProfilePanel.tsx": "仅在未取到当前用户时禁用；字段显示「-」，权限区显示读取状态",
 }
 
 

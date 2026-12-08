@@ -250,50 +250,6 @@ def main() -> int:  # noqa: C901 —— 十条判据顺序写下来最清楚
     check_true("★核价遇歧义 → 明确报错（不再取某一条）",
                res.get("code") != 0 and "成本版本" in str(res.get("message")),
                f"HTTP {status} {str(res.get('message'))[:80]}")
-    # 导入同一 SKU、同一天：应报"无法确定更新哪一条"。
-    # 这个接口收的是 **multipart**（`file: UploadFile` + `preview: Form`），
-    # 不是裸 text/csv —— 我第一版直接发 CSV 正文，拿回 400「file 这一项是必填的」，
-    # 看着像接口没实现，其实是请求形状不对。
-    # ⚠️ 表头必须是**模板里的中文表头**（`required_headers=["SKU编码","生效起始日(YYYY-MM-DD)"]`）。
-    # 我第一版按英文列名写，拿回 400「表头缺少：SKU编码…」——接口是好的，是我没照模板。
-    # ⚠️ 必须导入**同一个 SKU**（`sku_id`）。我第一版写死了 `ZX-6040-B`，
-    # 而重复成本是造在套件选中的那个 SKU 上 —— 导入打到了另一个 SKU，
-    # 那边只有一条成本，于是"更新 1 条"完全正常，看着却像我的闸没生效。
-    sku_code = str(db(f"select sku_code from skus where id = {sku_id}")).strip()
-    if not sku_code or sku_code.startswith("SQLERR"):
-        raise AssertionError(f"取 SKU 编码失败：{sku_code[:80]}")
-    csv_text = (
-        "SKU编码,生效起始日(YYYY-MM-DD),采购成本\n"
-        f"{sku_code},2026-01-01,200\n"
-    )
-    boundary = "----CHK7Boundary"
-    parts = [
-        f"--{boundary}",
-        'Content-Disposition: form-data; name="preview"',
-        "",
-        "true",
-        f"--{boundary}",
-        'Content-Disposition: form-data; name="file"; filename="costs.csv"',
-        "Content-Type: text/csv",
-        "",
-        csv_text,
-        f"--{boundary}--",
-        "",
-    ]
-    payload = "\r\n".join(parts).encode()
-    req = urllib.request.Request(API + "/costs/import", data=payload, method="POST")
-    req.add_header("Content-Type", f"multipart/form-data; boundary={boundary}")
-    req.add_header("Authorization", "Bearer " + admin)
-    try:
-        with urllib.request.urlopen(req, timeout=60) as resp:
-            status, body = resp.status, json.loads(resp.read().decode() or "{}")
-    except urllib.error.HTTPError as exc:
-        status, body = exc.code, json.loads(exc.read().decode() or "{}")
-    blob = json.dumps(body, ensure_ascii=False)
-    check_true("★导入遇歧义 → 报错并说明不会替你猜",
-               "无法确定" in blob,
-               f"HTTP {status} {blob[:130]}")
-
     # ---------------------------------------------------------------- P2-5 / P2-6 / P2-10
     print("\n=== P2-5 两个定价入口拒外币 ===")
     for path, body in (

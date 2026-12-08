@@ -1,10 +1,8 @@
-import io
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
-from fastapi import UploadFile
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
@@ -13,14 +11,12 @@ from starlette.requests import Request
 from app.core import database, scheduler
 from app.core.base import Base
 from app.core.config import Settings, settings
-from app.core.csvio import csv_bytes
 from app.core.errors import AppError
 from app.main import app, lifespan
 from app.modules.dingtalk.oa_stream import oa_stream
 from app.modules.erp import adapter
 from app.modules.file.model import BusinessFile
 from app.modules.file.service import inspect_file_usage
-from app.modules.lead.io_router import import_leads
 from app.modules.lead.model import Lead
 from app.modules.user import service as users
 from app.modules.user.model import Permission, Role, role_permissions, user_roles
@@ -161,47 +157,6 @@ async def test_joined_access_query_preserves_roles_without_permissions():
         assert permissions == {"quote:view"}
         assert users.resolve_data_scope(roles) == "department"
         assert await users.get_user_roles_and_permissions(session, 11) == ([], set())
-
-
-@pytest.mark.anyio
-async def test_lead_csv_round_trip_keeps_phone_and_checks_duplicate(monkeypatch):
-    _register_sqlite_bigint_as_integer()
-    engine = create_engine("sqlite://")
-    Lead.__table__.create(engine)
-    from app.modules.lead.model import LeadFollower
-
-    LeadFollower.__table__.create(engine)
-    monkeypatch.setattr("app.modules.lead.io_router.finalize", AsyncMock())
-    raw_csv = csv_bytes(
-        [["电话号码", "+86 123-4567", "=备注"], ["重复号码", "+86 123-4567", ""]],
-        ["线索名称", "手机号", "备注"],
-    )
-    assert "'+86 123-4567" in raw_csv.decode("utf-8-sig")
-
-    class ImportSession(SyncSessionAsAsync):
-        async def begin_nested(self):
-            transaction = self._session.begin_nested()
-
-            async def commit():
-                transaction.commit()
-
-            async def rollback():
-                transaction.rollback()
-
-            return SimpleNamespace(commit=commit, rollback=rollback)
-
-        @property
-        def new(self):
-            return self._session.new
-
-    with Session(engine) as raw:
-        await import_leads(
-            Request({"type": "http", "headers": []}), UploadFile(io.BytesIO(raw_csv)),
-            False, None, SimpleNamespace(id=1), ImportSession(raw),
-        )
-        row = raw.scalars(select(Lead)).one()
-        assert row.mobile == "+86 123-4567"
-        assert row.remark == "'=备注"
 
 
 @pytest.mark.anyio

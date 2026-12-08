@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """一次性真库回归：产品分类自由填写（2026-10-15用户确认），客户等级仍受控。
 
-产品新建、编辑、导入接受字典外分类并拒绝超长；客户等级不能因产品口径变更而放宽。
+产品新建、编辑接受字典外分类并拒绝超长；客户等级不能因产品口径变更而放宽。
 """
 from __future__ import annotations
 
@@ -75,10 +75,6 @@ def call(method: str, path: str, token: str | None = None, body=None, files=None
             return exc.code, {}
 
 
-def csv_upload(text: str):
-    return {"file": ("import.csv", text)}
-
-
 def cleanup() -> None:
     """按外键顺序清干净，清不掉就直接报错（别把残留留给守门套件）。"""
     for sql in (
@@ -102,7 +98,7 @@ def main() -> int:
         return 1
     cleanup()
 
-    print("=== 产品分类：新建、编辑、导入均支持自由填写 ===")
+    print("=== 产品分类：新建、编辑均支持自由填写 ===")
     status, res = call("POST", "/products", admin,
                        {"name": f"{MARK}-正常产品", "category": CUSTOM_CATEGORY})
     check("自定义分类新建", (status, res.get("code")), (200, 0))
@@ -120,14 +116,6 @@ def main() -> int:
     check("新建65字分类校验拒绝", status, 400)
     status, res = call("PATCH", f"/products/{pid}", admin, {"category": None})
     check("分类允许清空", (status, res.get("code")), (200, 0))
-    csv_text = "产品名称,分类\n" + f"{MARK}-导入自由,{CUSTOM_CATEGORY}\n" + f"{MARK}-导入超长,{chr(31867) * 65}\n"
-    status, res = call("POST", "/products/import", admin, files=csv_upload(csv_text))
-    data = res.get("data") or {}
-    check("导入请求成功", (status, res.get("code")), (200, 0))
-    check("自由分类导入成功", data.get("created_count"), 1)
-    check("超长分类导入明确失败", data.get("failed_count"), 1)
-    check("导入自定义值原样保存", db(f"select category from products where name='{MARK}-导入自由'"), CUSTOM_CATEGORY)
-    check("超长导入未落库", db(f"select count(*) from products where name='{MARK}-导入超长'"), "0")
 
     print("\n=== 4. 客户等级：单个入口 ===")
     status, res = call("POST", "/customers", admin, {"name": f"{MARK}-非法等级客户", "level": BAD_LEVEL})
@@ -137,20 +125,6 @@ def main() -> int:
           db(f"select count(*) from customers where name='{MARK}-非法等级客户'"), "0")
     status, res = call("POST", "/customers", admin, {"name": f"{MARK}-正常客户", "level": "C"})
     check("合法等级（C）→ 放行", (status, res.get("code")), (200, 0))
-
-    print("\n=== 5. 客户等级：批量导入（修之前也漏了）===")
-    csv_text = "客户名称,客户等级\n"
-    csv_text += f"{MARK}-导入客户非法,{BAD_LEVEL}\n"
-    csv_text += f"{MARK}-导入客户合法,C\n"
-    status, res = call("POST", "/customers/import", admin, files=csv_upload(csv_text))
-    data = res.get("data") or {}
-    check("导入请求本身成功", (status, res.get("code")), (200, 0))
-    check("非法等级行被计数（失败行：并进 errs 走的是 failed_row）",
-          data.get("failed_count"), 1)
-    check("非法等级没有落库",
-          db(f"select count(*) from customers where name='{MARK}-导入客户非法'"), "0")
-    check("合法等级行落库",
-          db(f"select count(*) from customers where name='{MARK}-导入客户合法'"), "1")
 
     cleanup()
     failed = [r for r in RESULTS if not r[1]]

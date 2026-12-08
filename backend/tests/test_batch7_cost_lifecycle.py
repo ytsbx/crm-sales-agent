@@ -191,10 +191,12 @@ async def test_quote_allows_one_active_order_across_versions(case, monkeypatch, 
     raw.commit()
 
     actor = make_user(1, permissions=("order:view", "order:manage"), data_scope="all")
+    assert (await router.get_version(version.id, USER, session))["data"]["has_order_history"] is False
     first = await order_service.create_order_from_quote(session, version=version, user_id=1, user=actor)
     raw.commit()
     detail = (await router.get_version(version.id, USER, session))["data"]
     assert detail["has_active_order"] is True and detail["active_order"] is None
+    assert detail["has_order_history"] is True
     detail = (await router.get_version(version.id, actor, session))["data"]
     assert detail["active_order"] == {"id": first.id, "order_no": "SO-FIRST"}
     assert first.freight_payer == expected
@@ -220,6 +222,10 @@ async def test_quote_allows_one_active_order_across_versions(case, monkeypatch, 
     raw.flush()
     detail = (await router.get_version(version.id, actor, session))["data"]
     assert detail["has_active_order"] is False and detail["version_order_cancelled"] is True
+    assert detail["has_order_history"] is True
+    other_detail = (await router.get_version(previous.id, actor, session))["data"]
+    assert other_detail["version_order_cancelled"] is False
+    assert other_detail["has_order_history"] is True
     with pytest.raises(AppError, match="请新建报价版本"):
         await order_service.create_order_from_quote(session, version=version, user_id=1, user=actor)
     with pytest.raises(AppError, match="请在报价中新建版本"):

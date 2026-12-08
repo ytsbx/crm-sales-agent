@@ -633,7 +633,7 @@ async function checkTwelfthRepairs(client, auth, problems) {
   await checkedJson(`/opportunity-stages/${disabled.id}`, auth.token, {method: 'DELETE'})
   await client.send('Page.navigate', {url: `${APP_BASE}/opportunities/${opportunity.id}`})
   if (!await waitForText(client, `负责人：${owner.name}`)) problems.push('12-R6 详情负责人展示错误')
-  if (await clickByText(client, '推进阶段') !== 'clicked') throw new Error('12-R2 无法打开推进阶段弹窗')
+  if (await clickByText(client, '进入谈判') !== 'clicked') throw new Error('12-R2 无法打开推进阶段弹窗')
   if (!await waitForText(client, '选择目标阶段')) throw new Error('12-R2 推进阶段弹窗没有加载')
   const opened = await client.send('Runtime.evaluate', {
     expression: `(() => {const select=document.querySelector('.semi-modal .semi-select'); if (!select) return false; select.click(); return true})()`, returnByValue: true,

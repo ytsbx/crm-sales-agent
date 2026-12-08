@@ -87,14 +87,11 @@ def documented_endpoints() -> list[tuple[str, str]]:
 #: 反向对账（--reverse）用这份白名单过滤噪音；改这份名单等于改口径，
 #: 加东西前先想清楚"这是不是真的不该写进设计基线"。
 DOC_EXEMPT_PREFIXES = (
-    # 导入模板下载 / 导入执行（前端按钮直接用，不对外）
-    '/customers/export', '/customers/import-template',
-    '/leads/export', '/leads/import-template',
-    '/products/export', '/products/import-template',
-    '/skus/export', '/skus/import-template',
-    '/costs/import-template', '/costs/import',
-    '/price-rules/import-template', '/price-rules/import',
-    '/customer-price-rules/import-template', '/customer-price-rules/import',
+    # 导出（前端按钮直接用，不对外）
+    '/customers/export',
+    '/leads/export',
+    '/products/export',
+    '/skus/export',
     # 前端埋点、基础设施
     '/usage/timings', '/meta/config', '/search', '/agent/tools',
     '/files/{}/preview',

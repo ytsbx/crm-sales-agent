@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """算价的**回退链**守卫：明确填写的 0 不能被当成"没填"。
 
-## 这个套件守什么（2026-10-14 审查报的第 21 条）
+## 这个套件守什么（2026-10-14 审查报的第 21 条，2026-12-07 跟随价格模型更新）
 
 `pricing/service.py::calculate_price` 里原来用 `or` 串起回退链：
 
@@ -11,13 +11,14 @@
         or (base_cost / (1 - margin) if has_cost else None)
     margin = target_margin or rule.target_margin or 默认值
 
-而这三个价格字段在**接口 schema 上的约束是 `ge=0`**（`pricing/schema.py:77/80/83`）
+而价格字段在**接口 schema 上的约束是 `ge=0`**（`pricing/schema.py`）
 —— 也就是 **0 是合法值**（免费样品、赠品、打包附赠等真实场景）。
-但 `0 or X` 得到的是 `X`：库里写 `standard_price = 0`，算价返回的是成本反推价。
+但 `0 or X` 得到的是 `X`：库里写 `sale_price = 0`，算价返回的却是别的数。
 
-实测（修前）：规则里 `standard_price=0`、`guide_price=0` →
-返回 `standard_price = 28.571428571428573`、`recommended_price = 28.571428571428573`。
-**用户明明填了 0，系统给了另一个数，而且没有任何提示。**
+2026-12-07 起 `PriceRule` 不再存 `standard_price` / `guide_price`：
+标准价与建议零售价统一取 `ProductCost.sale_price`（聚水潭 sale_price），
+价格规则只保留最低保护价与目标利润率。本套件因此改为直接给当前生效成本的
+`sale_price` 写 0，验证它必须原样返回，而不是被当成"没维护"再拿成本反推。
 
 `margin` 那条更宽：`margin >= 1` 只挡上界，**下界（0、负数）从来没守卫**，
 而全局默认值 `default_target_margin` 是**自由文本**写进系统设置的
@@ -58,7 +59,7 @@ from app.modules.user.model import User  # noqa: E402
 
 from app.core.database import SessionLocal, engine  # noqa: E402
 from app.modules.pricing import service as pricing_service  # noqa: E402
-from app.modules.pricing.model import PriceRule  # noqa: E402
+from app.modules.pricing.model import ProductCost  # noqa: E402
 
 RESULTS: list[tuple[str, bool, str]] = []
 
@@ -69,31 +70,31 @@ def check(name: str, passed: bool, detail: str = "") -> None:
 
 
 async def _prepare(session) -> tuple[int, list[tuple[int, Decimal | None]]]:
-    """给第一个 SKU 造一条**明确的 0 价**规则（覆盖它原有的档位），返回原值以便还原。"""
-    sku_id = (
-        await session.execute(select(PriceRule.sku_id).order_by(PriceRule.sku_id.asc()).limit(1))
+    """给第一个有生效成本的 SKU 造一条**明确的 0 售价**，返回原值以便还原。
+
+    新价格模型下标准价/建议零售价统一来自 `ProductCost.sale_price`；
+    这里直接改当前生效成本，确保 `calculate_price` 取到的就是它。
+    """
+    cost = (
+        await session.execute(
+            select(ProductCost)
+            .where(ProductCost.stopped_at.is_(None))
+            .order_by(ProductCost.sku_id.asc(), ProductCost.effective_from.desc())
+            .limit(1)
+        )
     ).scalar_one()
-    rows = (
-        await session.execute(select(PriceRule).where(PriceRule.sku_id == sku_id))
-    ).scalars().all()
-    snapshot = [(row.id, row.standard_price) for row in rows]
-    for row in rows:
-        row.standard_price = Decimal("0")
-        row.guide_price = Decimal("0")
-        # 档位放开，保证这条规则一定能被数量 1 命中
-        row.min_qty = Decimal("0")
-        row.max_qty = None
-        row.customer_level = None
-        row.status = "active"
+    sku_id = int(cost.sku_id)
+    snapshot = [(cost.id, cost.sale_price)]
+    cost.sale_price = Decimal("0")
     await session.commit()
-    return int(sku_id), snapshot
+    return sku_id, snapshot
 
 
 async def _restore(session, snapshot) -> None:
-    for rule_id, value in snapshot:
-        row = await session.get(PriceRule, rule_id)
+    for cost_id, value in snapshot:
+        row = await session.get(ProductCost, cost_id)
         if row is not None:
-            row.standard_price = value
+            row.sale_price = value
     await session.commit()
 
 
@@ -123,13 +124,13 @@ async def _body() -> int:
             )
             # ① 明确填写的 0 必须被尊重
             check(
-                "规则里 standard_price=0 → 返回的 standard_price 就是 0",
+                "成本里 sale_price=0 → 返回的 standard_price 就是 0",
                 base.get("standard_price") in (0, Decimal("0")),
                 f"实际 {base.get('standard_price')!r}"
                 "（修前会被 `or` 跳过、返回成本反推价）",
             )
             check(
-                "规则里 guide_price=0 → 返回的 recommended_price 就是 0",
+                "成本里 sale_price=0 → 返回的 recommended_price 就是 0",
                 base.get("recommended_price") in (0, Decimal("0")),
                 f"实际 {base.get('recommended_price')!r}",
             )

@@ -8,7 +8,7 @@ from app.modules.pricing import logistics
 from app.modules.pricing.model import LogisticsRate
 from app.modules.product.model import Sku
 from app.modules.product.schema import SkuUpdate
-from app.modules.product.io import sku_fields_from_row,sku_export_row,SKU_EXPORT_HEADERS
+from app.modules.product.io import sku_export_row,SKU_EXPORT_HEADERS
 from app.modules.product import jst_sync
 from test_jst_product_sync import catalog,record
 
@@ -51,12 +51,9 @@ async def test_full_prepare_quotes_per_channel_without_global_ratio(monkeypatch)
  assert result['options'][1]['measures']['chargeable_weight']==D(15)
 
 
-def test_csv_units_and_packaging_validation():
- values=sku_fields_from_row({'大货包装长(mm)':'500','大货包装宽(mm)':'400','大货包装高(mm)':'300','大货包装含包装重量(kg)':'2.5','外箱长(mm)':'1000'})
- assert values['bulk_length']==D(500) and values['bulk_gross_weight']==D('2.5')
+def test_packaging_units_and_validation():
  assert SkuUpdate.model_validate({'bulk_length':'0.001'}).bulk_length==D('0.001')
  with pytest.raises(ValueError):SkuUpdate.model_validate({'bulk_length':0})
- with pytest.raises(ValueError):sku_fields_from_row({'大货包装长(mm)':'1cm'})
  row=sku_export_row(sku(),'商品');assert len(row)==len(SKU_EXPORT_HEADERS)
  assert row[SKU_EXPORT_HEADERS.index('大货包装含包装重量(kg)')]==D('2.5')
 

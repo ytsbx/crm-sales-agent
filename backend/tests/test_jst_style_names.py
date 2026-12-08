@@ -4,6 +4,7 @@ from sqlalchemy import select
 from app.modules.product.jst_catalog_read import read_style_info, read_style_names
 from app.modules.product.jst_sync import apply_records, fill_product_style_name
 from app.modules.product.model import Product, Sku
+from app.modules.product.field_overrides import mark_manual_override
 from test_jst_product_sync import catalog, record
 
 
@@ -84,11 +85,12 @@ async def test_initial_parent_name_placeholder_backfill_and_manual_name_retained
     p=db.scalars(select(Product)).one();sku=db.scalars(select(Sku)).one()
     assert p.name=='聚水潭正式产品名' and sku.name=='商品1'
     await apply_records(s,[record(style_name='后续来源名称')]);await s.commit()
-    assert p.name=='聚水潭正式产品名'
+    # 没有人工维护标记，聚水潭父名称变化直接覆盖。
+    assert p.name=='后续来源名称'
     p.name='款式 STYLE-A';await s.commit()
     result=await apply_records(s,[record(style_name='补齐的正式名称')]);await s.commit()
     assert p.name=='补齐的正式名称' and result['updated']==1
-    p.name='人工确认名称';await s.commit()
+    p.name='人工确认名称';mark_manual_override(p,'name',user_id=9);await s.commit()
     await apply_records(s,[record(style_name='来源名')]);await s.commit()
     assert p.name=='人工确认名称'
     p.deleted_at=datetime.now(UTC);p.name='款式 STYLE-A'

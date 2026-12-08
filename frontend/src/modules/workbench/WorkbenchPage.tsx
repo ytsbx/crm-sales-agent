@@ -1007,6 +1007,7 @@ export default function WorkbenchPage() {
           {(staleQuery.data?.items ?? []).map((row) => (
             <div
               key={row.id}
+              className="workbench-stale-item"
               style={{
                 display: 'flex',
                 alignItems: 'center',

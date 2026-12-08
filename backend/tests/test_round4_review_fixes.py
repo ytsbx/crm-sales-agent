@@ -7,8 +7,7 @@
 2. 外币不让它参与人民币口径的计算（`reject_foreign_currency`）；
 3. 实收日期不能在未来（`assert_received_date_not_future`）；
 4. CSV 导出公式注入；
-5. CSV 多余列不再 500；
-6. 合同 PDF 在失败路径上要清掉。
+5. 合同 PDF 在失败路径上要清掉。
 """
 
 import pathlib
@@ -17,7 +16,7 @@ from decimal import Decimal
 
 import pytest
 
-from app.core.csvio import csv_bytes, parse_csv_bytes
+from app.core.csvio import csv_bytes
 from app.core.errors import AppError, ErrorCode
 from app.core.trade_mode import (
     CNY,
@@ -152,58 +151,6 @@ class TestCsvFormulaInjection:
     def test_header_is_protected_too(self):
         raw = csv_bytes([["值"]], ["=A1"])
         assert self._decode(raw).splitlines()[0].startswith("'=A1")
-
-
-# --------------------------------------------- 5. CSV 导入：多余列不再 500
-
-
-class TestCsvExtraColumns:
-    """第四批审查 P2：行比表头列多时 `DictReader` 把多余值放进**列表**，
-    空行过滤对它调 `.strip()` → `AttributeError` → 整份文件 500。
-    """
-
-    def test_reported_case_gives_business_error(self):
-        with pytest.raises(AppError) as exc:
-            parse_csv_bytes(
-                "客户名称\n,多余值\n".encode(), required_headers=["客户名称"]
-            )
-        assert exc.value.code == ErrorCode.PARAM_ERROR
-        assert "第 2 行" in exc.value.message
-        assert "多余值" in exc.value.message
-
-    def test_normal_row_before_bad_row_still_reports_line_number(self):
-        """正常行夹着异常行：要报**异常那一行**的行号。"""
-        text = "客户名称\n正常客户\n,多余值\n另一个正常客户\n"
-        with pytest.raises(AppError) as exc:
-            parse_csv_bytes(text.encode(), required_headers=["客户名称"])
-        assert "第 3 行" in exc.value.message
-
-    def test_extra_column_is_never_silently_dropped(self):
-        """**不能静默丢掉**多余列 —— 丢掉会让填错列的人以为导入成功了。
-
-        `,多余值` 这一行表头列恰好是空的，很容易被"空行"判断吃掉
-        （我第一版就这么写错了），所以单列一条钉住。
-        """
-        with pytest.raises(AppError):
-            parse_csv_bytes(",只有多余列\n".encode(), required_headers=["客户名称"])
-
-    def test_blank_rows_are_skipped(self):
-        rows = parse_csv_bytes(
-            "客户名称\n\n正常客户\n,\n".encode(), required_headers=["客户名称"]
-        )
-        assert rows == [{"客户名称": "正常客户"}]
-
-    def test_normal_file_unaffected(self):
-        rows = parse_csv_bytes(
-            "客户名称,备注\n甲,好客户\n乙,\n".encode(),
-            required_headers=["客户名称"],
-        )
-        assert rows == [{"客户名称": "甲", "备注": "好客户"}, {"客户名称": "乙", "备注": ""}]
-
-    def test_missing_header_still_reported(self):
-        with pytest.raises(AppError) as exc:
-            parse_csv_bytes("别的列\n甲\n".encode(), required_headers=["客户名称"])
-        assert "表头缺少" in exc.value.message
 
 
 # --------------------------------------------- 6. 合同 PDF：失败要清理

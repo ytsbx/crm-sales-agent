@@ -19,7 +19,6 @@ from app.core.draft_visibility import draft_scope
 from app.core.errors import AppError, ErrorCode
 from app.core.money import line_amount
 from app.core.response import ok, page_data, paginate
-from app.core.trade_mode import reject_foreign_currency
 from app.modules.customer import service as customer_service
 from app.modules.customer.model import Customer
 from app.modules.opportunity.model import Opportunity
@@ -389,7 +388,7 @@ async def list_versions(
     user: CurrentUser = Depends(require_permission("quote:view")),
     session: AsyncSession = Depends(get_db),
 ):
-    quote = await svc.get_visible_quote(session, user, quote_id)
+    await svc.get_visible_quote(session, user, quote_id)
     from app.core.draft_visibility import draft_reader, private_draft
 
     rows = (
@@ -553,6 +552,12 @@ async def delete_quote(
     return ok(None, "报价单已删除")
 
 
+async def _linked_order_id(session: AsyncSession, quote_id: int) -> int | None:
+    return (
+        await session.execute(select(SalesOrder.id).where(SalesOrder.quote_id == quote_id))
+    ).scalars().first()
+
+
 @router.post("/quotes/{quote_id}/void")
 async def void_quote(
     quote_id: int,
@@ -575,11 +580,7 @@ async def void_quote(
             "只有已发送或已接受的报价可以作废；草稿请直接删除",
             422,
         )
-    order_id = (
-        await session.execute(
-            select(SalesOrder.id).where(SalesOrder.quote_id == quote.id)
-        )
-    ).scalars().first()
+    order_id = await _linked_order_id(session, quote.id)
     if order_id is not None:
         raise AppError(
             ErrorCode.STATUS_NOT_ALLOWED,
@@ -1200,6 +1201,10 @@ async def get_version(
     )).scalar_one_or_none()
     body = {
         "has_active_order": order is not None,
+        "has_order_history": (
+            order is not None or cancelled_order_id is not None
+            or await _linked_order_id(session, version.quote_id) is not None
+        ),
         "active_order": await order_service.quote_order_reference(session, user, order) if order is not None else None,
         "version_order_cancelled": cancelled_order_id is not None,
         # ⚠️ 整单利润**也要按权限裁剪**（2026-10-14 审查修，实测泄露）。

@@ -1,6 +1,6 @@
 """SKU级库存列表，分页后批量取两仓数据。"""
 from fastapi import APIRouter,Depends,Query
-from sqlalchemy import select,or_,exists
+from sqlalchemy import select,or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.core.deps import CurrentUser,require_permission

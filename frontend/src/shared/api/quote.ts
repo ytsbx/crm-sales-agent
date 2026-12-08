@@ -167,6 +167,7 @@ export type WithMasterWarnings<T> = T & { master_warnings?: string[] }
 
 export interface QuoteVersionDetail {
   has_active_order?: boolean
+  has_order_history?: boolean
   active_order?: { id: number; order_no: string } | null
   version_order_cancelled?: boolean
   cost_problems?: { item_id: number; sku_id: number | null; label: string; reason: string }[]

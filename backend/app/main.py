@@ -41,7 +41,6 @@ from app.modules.order.drafts_router import router as order_drafts_router
 from app.modules.returns.router import router as returns_router
 from app.modules.notification.router import router as notification_router
 from app.modules.payment.router import router as payment_router
-from app.modules.pricing.io_router import router as pricing_io_router
 from app.modules.pricing.logistics_router import router as logistics_router
 from app.modules.pricing.router import router as pricing_router
 from app.modules.product.router import router as product_router
@@ -127,7 +126,7 @@ app.add_middleware(
 register_exception_handlers(app)
 
 app.include_router(auth_router, prefix=settings.api_prefix)
-# 注意顺序：/customers/import-template、/customers/export 必须注册在 /customers/{id} 之前，
+# 注意顺序：/customers/export 必须注册在 /customers/{id} 之前，
 # 否则会被动态路由抢先匹配（这个坑在 /products/for-pricing 上踩过一次）
 app.include_router(customer_io_router, prefix=settings.api_prefix)
 # 同理：/tags、/customers/deduplicate、/customers/merge、/customers/batch-* 也要在
@@ -137,14 +136,14 @@ app.include_router(customer_tags_router, prefix=settings.api_prefix)
 # /contacts/{contact_id} 之前注册，否则会被当成 id 解析
 app.include_router(contacts_router, prefix=settings.api_prefix)
 app.include_router(customer_router, prefix=settings.api_prefix)
-# /products/import-template、/products/export、/skus/import、/skus/export 同样要排在
+# /products/export、/skus/export 同样要排在
 # /products/{product_id}、/skus/{sku_id} 之前
 app.include_router(product_io_router, prefix=settings.api_prefix)
 app.include_router(product_router, prefix=settings.api_prefix)
 app.include_router(public_pool_router, prefix=settings.api_prefix)
 app.include_router(satisfaction_router, prefix=settings.api_prefix)
 app.include_router(user_router, prefix=settings.api_prefix)
-# /leads/import、/leads/export、/leads/import-template 必须在 /leads/{lead_id} 之前
+# /leads/export 必须在 /leads/{lead_id} 之前
 app.include_router(lead_io_router, prefix=settings.api_prefix)
 app.include_router(lead_router, prefix=settings.api_prefix)
 app.include_router(opportunity_router, prefix=settings.api_prefix)
@@ -152,8 +151,6 @@ app.include_router(followup_router, prefix=settings.api_prefix)
 app.include_router(inquiry_router, prefix=settings.api_prefix)
 app.include_router(task_router, prefix=settings.api_prefix)
 app.include_router(timeline_router, prefix=settings.api_prefix)
-# /price-rules/import、/costs/import 等静态路径必须在动态路径之前（与产品/客户 io_router 同理）
-app.include_router(pricing_io_router, prefix=settings.api_prefix)
 app.include_router(pricing_router, prefix=settings.api_prefix)
 # 注意顺序：/logistics/rates 等静态路径必须在 /logistics/quotes/{id} 之前注册，
 # 否则会被动态路由抢先匹配（这个坑在 /customers/export 上踩过两次）

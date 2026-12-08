@@ -499,6 +499,7 @@ export default function QuoteDetailPage() {
 
   const detail = detailQuery.data
   const hasActiveOrder = detail?.has_active_order ?? (detail?.quote?.status === 'converted')
+  const hasOrderHistory = detail?.has_order_history ?? (hasActiveOrder || detail?.version_order_cancelled === true)
   const version = detail?.version
   const quote = detail?.quote
   /**
@@ -1272,7 +1273,7 @@ export default function QuoteDetailPage() {
                 删除报价
               </Button>
             )}
-            {canManage && (quote.status === 'sent' || quote.status === 'accepted') && (
+            {canManage && !hasOrderHistory && (quote.status === 'sent' || quote.status === 'accepted') && (
               <Button theme="borderless" type="danger" onClick={() => {
                 setVoidReason('')
                 setVoidVisible(true)

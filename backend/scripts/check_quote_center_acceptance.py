@@ -1,4 +1,4 @@
-"""产品报价中心 A01–A16 验收脚本（方案 §9）。
+"""产品报价中心 A01–A16 验收脚本（方案 §9；CSV 导入用例已随功能下线移除）。
 
 跑法（后端必须先起来，默认 http://127.0.0.1:8000）：
     cd backend
@@ -12,7 +12,7 @@
 数据纪律：全部使用 CHKQC 前缀的临时客户/商机/产品/SKU，结束后清理；
 不触碰演示数据（演示客户/订单不在清理范围），**也不在真实 SKU 上造价格规则**。
 
-为什么强调"自建 SKU"：本脚本会在夹具 SKU 上造等级价与历史价规则，而
+为什么强调"自建 SKU"：本脚本会在夹具 SKU 上造等级价规则，而
 `DELETE /price-rules/{id}` 只是把 status 改成 disabled（接口有意留痕，不是删除），
 所以夹具规则不会随 cleanup 消失。早期版本取 `/pricing/sku-options[0]`（真实 SKU）
 当夹具，每跑一次就往 ZX-6040-B 上永久堆 5 条残留，攒到过 196 条。现在改成自建
@@ -286,22 +286,6 @@ def make_csv(headers, rows):
     for row in rows:
         w.writerow(row)
     return buf.getvalue().encode()
-
-
-def upload_csv(token, path, headers, rows, preview=False):
-    boundary = '----QC'
-    body = (
-        f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="t.csv"\r\n'
-        f'Content-Type: text/csv\r\n\r\n'
-    ).encode() + make_csv(headers, rows) + (
-        f'\r\n--{boundary}\r\nContent-Disposition: form-data; name="preview"\r\n\r\n'
-        f'{"true" if preview else "false"}\r\n--{boundary}--\r\n'
-    ).encode()
-    req = urllib.request.Request(BASE + path, data=body, method='POST')
-    req.add_header('Content-Type', f'multipart/form-data; boundary={boundary}')
-    req.add_header('Authorization', 'Bearer ' + token)
-    with urllib.request.urlopen(req, timeout=20) as resp:
-        return json.loads(resp.read().decode())
 
 
 def confirm_sku_master(sku_id: int) -> None:
@@ -741,23 +725,6 @@ def main():
         record('A07', '包装/目的地随需求进入核价上下文', ('包装' in warns) or ('目的地' in warns),
                warns[:120])
 
-        # ---------------- A08 导入预览与错误清单 ----------------
-        print('== A08 导入预览 ==')
-        headers = ["SKU编码", "客户等级(留空=通用)", "数量下限", "数量上限(留空=不限)", "标准价", "指导价",
-                   "最低保护价", "目标利润率(如0.30)", "生效起始日(YYYY-MM-DD)", "生效截止日(YYYY-MM-DD)",
-                   "历史标记(填1=历史资料)", "备注"]
-        rows = [
-            [sku_code, 'C', '1', '', '', '45', '', '', '', '', '', '验收导入'],
-            ['NO-SUCH-SKU', 'C', '1', '', '', '45', '', '', '', '', '', ''],
-        ]
-        res = upload_csv(admin, '/price-rules/import', headers, rows, preview=True)
-        preview_ok = res['message'].startswith('预览完成') and res['data']['failed_count'] == 1
-        _, after = call('GET', '/price-rules?page_size=100', token=admin)
-        nothing_written = not any(r.get('guide_price') == 45.0 and r['sku_code'] == sku_code
-                                  for r in after['data']['items'])
-        record('A08', '导入预览不落库 + 错误行反馈', preview_ok and nothing_written,
-               '预览' + res['message'])
-
         # ---------------- A09 价格变化：旧版本不变 + 草稿漂移 ----------------
         print('== A09 价格变化快照 ==')
         _, res = call('GET', f'/quote-versions/{vid}', token=zhangsan)
@@ -935,21 +902,6 @@ def main():
         retry = (res.get('data') or {}).get('order_id')
         record('A13', '确认成交建单；重试返回同一订单',
                first_ok and retry == order_id, f'order={order_id}')
-
-        # ---------------- A14 历史资料不参与匹配 ----------------
-        print('== A14 历史资料 ==')
-        headers = ["SKU编码", "客户等级(留空=通用)", "数量下限", "数量上限(留空=不限)", "标准价", "指导价",
-                   "最低保护价", "目标利润率(如0.30)", "生效起始日(YYYY-MM-DD)", "生效截止日(YYYY-MM-DD)",
-                   "历史标记(填1=历史资料)", "备注"]
-        # 与当前 A 级 95 规则完全同区间，但标记为历史 → 不冲突且不参与匹配
-        res = upload_csv(admin, '/price-rules/import', headers,
-                         [[sku_code, 'A', '1', '', '', '70', '', '', '2025-01-01', '2025-06-30', '1', '验收历史行']])
-        imported_ok = res['data']['created_count'] == 1
-        _, res = call('GET', f'/pricing/lookup?customer_id={customers["A"]}&sku_id={sku_id}&quantity=1', token=admin)
-        res = res['data']
-        not_matched = res['unit_price'] == 95.0 and res['source'] == 'level'
-        record('A14', '历史价可留档、不冲突、不参与匹配', imported_ok and not_matched,
-               f"status=historical imported={imported_ok}")
 
         # ---------------- A15 绝对底价硬拒（D7 判定层）----------------
         print('== A15 绝对底价 ==')

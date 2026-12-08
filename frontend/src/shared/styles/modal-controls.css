@@ -468,3 +468,207 @@
 .insight-thumb-del { opacity: 0; transition: opacity .15s ease; }
 .insight-thumb:hover .insight-thumb-del,
 .insight-thumb-del:focus-visible { opacity: 1; }
+
+/* ══════════════════════════════════════════════════════════════════════
+   全站弹窗第四版（2026-12-05）：补“厚重感”
+   ------------------------------------------------------------
+   第三版把壳体和节奏做对了，但实拍还是偏轻：标题 18/600 字面大而笔画不重，
+   正文 13.5/1.7 偏松，描边和分割线只有一层很浅的灰，整张弹窗像纸片。
+   这一版不加任何大面积色块，只做四件事：
+   1) 加墨：标题 17/700，正文 14/1.6，标签 12.5/600，编码/控件 13.5/500；
+   2) 加线：壳体、头脚、输入框统一到 #cfdcf0 / #dfe9f8 这一档冷蓝线；
+   3) 加密度：头 18/52/14，身 16/28/18，脚 12/52/14；
+   4) 加重量：主按钮 1.5px 描边 + 700 字重，取消退成深墨文字，不用灰。
+   作用域仍排除 OA 长表单，它有独立滚动布局。
+   ══════════════════════════════════════════════════════════════════════ */
+.semi-modal:not(.oa-form-modal) .semi-modal-content {
+  --crm-text: #16202f;
+  --crm-text-2: #33445c;
+  --crm-text-3: #4b5f78;
+  --crm-border: #dbe5f4;
+  border-radius: 14px;
+  border: 1px solid rgba(15, 23, 42, .08);
+  box-shadow:
+    0 32px 80px -30px rgba(15, 23, 42, .38),
+    0 2px 10px rgba(15, 23, 42, .08);
+}
+
+.semi-modal:not(.oa-form-modal) .semi-modal-header {
+  padding: 18px 52px 14px;
+  border-bottom: 1px solid #dfe9f8;
+}
+.semi-modal:not(.oa-form-modal) .semi-modal-title {
+  font-size: 17px !important;
+  font-weight: 700 !important;
+  line-height: 1.35;
+  letter-spacing: .2px;
+  color: #16202f;
+}
+.semi-modal:not(.oa-form-modal) .semi-modal-content .modal-subtitle,
+.semi-modal:not(.oa-form-modal) .modal-subtitle {
+  margin-top: 4px;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.55;
+  color: #4b5f78;
+}
+.semi-modal:not(.oa-form-modal) .crm-confirm-title,
+.semi-modal:not(.oa-form-modal) .crm-batch-head-title,
+.semi-modal:not(.oa-form-modal) .crm-mp-title {
+  font-weight: 700;
+  color: #16202f;
+}
+
+.semi-modal:not(.oa-form-modal) .semi-modal-body {
+  padding: 16px 28px 18px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--crm-text-2);
+}
+.semi-modal:not(.oa-form-modal) .semi-modal-footer {
+  margin: 0 -24px !important;
+  padding: 12px 52px 14px;
+  background: #fff;
+  border-top: 1px solid #dfe9f8;
+  gap: 10px;
+}
+.semi-modal:not(.oa-form-modal) .semi-modal-footer .semi-button {
+  height: 34px;
+  border-radius: 8px;
+  padding: 0 16px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.semi-modal:not(.oa-form-modal) .semi-modal-footer .semi-button:not(.semi-button-primary):not(.semi-button-danger):not(.semi-button-warning):not(.semi-button-disabled):not(.semi-button-primary-disabled) {
+  background: transparent !important;
+  border-color: transparent !important;
+  color: #33445c !important;
+  font-weight: 600;
+}
+.semi-modal:not(.oa-form-modal) .semi-modal-footer .semi-button:not(.semi-button-primary):not(.semi-button-danger):not(.semi-button-warning):not(.semi-button-disabled):not(.semi-button-primary-disabled):hover {
+  background: #f3f7ff !important;
+  color: #16202f !important;
+}
+.semi-modal:not(.oa-form-modal) .semi-modal-footer .semi-button-primary.semi-button-solid:not(.semi-button-disabled) {
+  background: #fff !important;
+  background-image: none !important;
+  border: 1.5px solid #2f6df6 !important;
+  color: #2f6df6 !important;
+  font-weight: 700;
+  box-shadow: none !important;
+}
+.semi-modal:not(.oa-form-modal) .semi-modal-footer .semi-button-primary.semi-button-solid:not(.semi-button-disabled):hover {
+  background: #f4f8ff !important;
+  border-color: #2f6df6 !important;
+  box-shadow: none !important;
+}
+
+/* 头部身份块：比第三版收一档，避免图标比标题还重。 */
+.semi-modal:not(.oa-form-modal) .modal-head { gap: 12px; }
+.semi-modal:not(.oa-form-modal) .modal-head-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: linear-gradient(145deg, rgba(47, 109, 246, .12), rgba(47, 109, 246, .04));
+  box-shadow: inset 0 0 0 1px rgba(47, 109, 246, .12);
+}
+.semi-modal:not(.oa-form-modal) .semi-modal-close.semi-button {
+  color: #4b5f78 !important;
+}
+.semi-modal:not(.oa-form-modal) .semi-modal-close.semi-button:hover {
+  background: #f3f7ff;
+  color: #16202f !important;
+}
+
+/* 标签和控件：标签小半号但 600，输入值 13.5/500，边框加深一档。 */
+.semi-modal:not(.oa-form-modal) .semi-form-field-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #33445c;
+  line-height: 20px;
+  padding-bottom: 6px;
+}
+.semi-modal:not(.oa-form-modal) .semi-input-wrapper,
+.semi-modal:not(.oa-form-modal) .semi-select,
+.semi-modal:not(.oa-form-modal) .semi-datepicker,
+.semi-modal:not(.oa-form-modal) .semi-input-textarea-wrapper {
+  min-height: 38px;
+  border: 1px solid #cfdcf0;
+  background: #fff;
+}
+.semi-modal:not(.oa-form-modal) .semi-input-wrapper .semi-input,
+.semi-modal:not(.oa-form-modal) .semi-select .semi-select-selection-text,
+.semi-modal:not(.oa-form-modal) .semi-select .semi-select-selection-placeholder,
+.semi-modal:not(.oa-form-modal) .semi-datepicker-input,
+.semi-modal:not(.oa-form-modal) .semi-input-textarea {
+  font-size: 13.5px;
+  font-weight: 500;
+}
+.semi-modal:not(.oa-form-modal) .semi-input-textarea {
+  line-height: 1.6;
+}
+.semi-modal:not(.oa-form-modal) .semi-input-wrapper:hover,
+.semi-modal:not(.oa-form-modal) .semi-select:hover,
+.semi-modal:not(.oa-form-modal) .semi-datepicker:hover,
+.semi-modal:not(.oa-form-modal) .semi-input-textarea-wrapper:hover {
+  border-color: rgba(47, 109, 246, .45);
+}
+
+/* 分段卡：不再用整块浅蓝底，白底 + 冷蓝细框；线负责分段，底负责呼吸。 */
+.semi-modal:not(.oa-form-modal) .form-card {
+  background: #fff;
+  border: 1px solid #dbe5f4;
+  border-radius: 12px;
+  padding: 16px 18px 18px;
+}
+.semi-modal:not(.oa-form-modal) .form-card-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: .2px;
+  color: #33445c;
+  border-bottom: 1px solid #e8eef9;
+}
+.semi-modal:not(.oa-form-modal) .form-card-title::before {
+  background: #2f6df6;
+}
+.semi-modal:not(.oa-form-modal) .form-tip {
+  background: #fff;
+  border: 1px solid #e1eaf7;
+  color: #4b5f78;
+}
+
+/* 二次确认的小浮层也跟着同一档墨色和线，避免“大弹窗重、小弹窗轻”。 */
+.semi-popconfirm-popover {
+  border-radius: 12px !important;
+  border: 1px solid rgba(15, 23, 42, .08) !important;
+  box-shadow:
+    0 24px 60px -24px rgba(15, 23, 42, .30),
+    0 2px 8px rgba(15, 23, 42, .06) !important;
+}
+.semi-popconfirm-header-title {
+  font-size: 13.5px !important;
+  font-weight: 700;
+  color: #16202f;
+}
+.semi-popconfirm-body {
+  font-size: 12.5px !important;
+  line-height: 1.6;
+  color: #4b5f78 !important;
+}
+.semi-popconfirm-footer {
+  background: #fff;
+  border-top: 1px solid #dfe9f8;
+}
+.semi-popconfirm-footer .semi-button {
+  font-weight: 600;
+}
+.semi-popconfirm-footer .semi-button:not(.semi-button-primary):not(.semi-button-danger) {
+  color: #33445c !important;
+}
+.semi-popconfirm-footer .semi-button-primary.semi-button-solid {
+  background: #fff !important;
+  border: 1.5px solid #2f6df6 !important;
+  color: #2f6df6 !important;
+  font-weight: 700;
+  box-shadow: none !important;
+}

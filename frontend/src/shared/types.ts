@@ -54,6 +54,8 @@ export interface Product {
   product_category_code?: string | null
   style_category_code?: string | null
   source_image_url?: string | null
+  /** 字段级人工维护标记；聚水潭同步只跳过这里列出的字段。 */
+  manual_fields?: { fields?: Record<string, { by?: number | null; at?: string }> } | null
   id: number
   name: string
   description?: string | null
@@ -78,6 +80,8 @@ export interface Sku {
   jst_bundle_code?: string | null
   jst_id?: string | null
   source_image_url?: string | null
+  /** 字段级人工维护标记；聚水潭同步只跳过这里列出的字段。 */
+  manual_fields?: { fields?: Record<string, { by?: number | null; at?: string }> } | null
   outer_carton_code?: string | null
   unit_package_volume?: number | null
   carton_length?: number | null

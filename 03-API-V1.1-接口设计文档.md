@@ -19,7 +19,6 @@
 - 删除/恢复：只有“唯一跟进人”可自助删/恢复；多人跟进需 `customer:delete`。
 - 公海客户不能直接下单/签合同/线索转化，需先领取或指派。
 - 撞单裁定：`keep_both` / `assign_existing`（并成同一组跟进人，可选 `owner_id` 顺手加一位）；`assign_new` 仅兼容旧调用。
-- CSV 导入模板列名：`跟进人登录名`（旧 `负责人登录名` 兼容），语义是额外加入一位跟进人；导出列名 `跟进人`。
 - 客户数/新客/停滞统计：按有效跟进人各算一次、仅私海；公海不计。
 - 主管跟进通知已取消（手工跟进与业务动作均不推送）。
 - 2026-11-30：企微联系人有企业全称用全称、只有公司简称用简称，按公司归拢成一个企业客户，人作为该客户下的联系人；纯个人微信仍一人一个个人客户。`未命名企业` 等占位公司名继续待人工确认。新增 `GET /integrations/wecom/customers/{id}/company-contacts`（同公司其他联系人，只读，按客户数据范围过滤）。
@@ -190,7 +189,6 @@
 - `POST /leads/{id}/deduplicate`
 - `POST /leads/{id}/convert`
 - `GET /leads/{id}/timeline`
-- `POST /leads/import`
 - `POST /leads/export`
 - `POST /leads/batch-assign`
 
@@ -275,7 +273,6 @@
 - `POST /customers/merge`
 - `POST /customers/batch-transfer`
 - `POST /customers/batch-tag`
-- `POST /customers/import`
 - `POST /customers/export`
 
 **删除客户（2026-11-13 用户确认）**：`DELETE /customers/{id}` 是**软删** —— 只把
@@ -444,7 +441,6 @@ GET `/customers/export` 将 `purpose` 与 `purpose_note` 放在 query。两种�
 - `GET /products/{id}/files`
 - `POST /products/{id}/files`
 - `GET /products/{id}/knowledge`
-- `POST /products/import`
 - `POST /products/export`
 
 ---
@@ -461,7 +457,6 @@ GET `/customers/export` 将 `purpose` 与 `purpose_note` 放在 query。两种�
 - `POST /skus/{id}/disable`
 - `GET /skus/{id}/costs`
 - `GET /skus/{id}/price-summary`
-- `POST /skus/import`
 - `POST /skus/export`
 
 ---
@@ -1250,7 +1245,7 @@ AI 的 `create_followup` 使用同一个写入口及权限/数据范围校验；
 > 案例库、新品洞察、合同、对外单据、订单草稿、销售目标、定制询价、审批规则、标签、
 > 物流费率等**整章都没有**。
 >
-> 本章把这 113 条登记齐（跳过纯辅助类：导入模板下载、导出、前端埋点、`/meta`、
+> 本章把这 113 条登记齐（跳过纯辅助类：导出、前端埋点、`/meta`、
 > `/search`、`/files/{id}/preview`、`/webhooks/wecom/events`、`/agent/tools`）。
 > 补齐后 `api_gap.py` 两个方向都应为 0。
 >

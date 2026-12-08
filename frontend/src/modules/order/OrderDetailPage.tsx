@@ -2673,20 +2673,21 @@ export default function OrderDetailPage() {
               className="order-tab-table"
               scroll={{ x: 'max(100%, 1050px)' }}
               columns={[
-                /* 这一排列宽加起来原来 1150，卡片只有 1130 —— 最后一列「操作」
+                /* 这一排列宽原来加起来 1150，卡片只有 1130 —— 最后一列「操作」
                    （调整分配）被右边缘直接切掉一半（2026-11-20 截图）。
                    同时「应收节点」110 放不下「尾款（70%）」，一律截成「尾款（70%…」。
-                   重新分：节点给到 150，凭证 190→160，其余各收 10~20。 */
-                { title: '应收节点', dataIndex: 'plan_name', width: narrowScreen ? 130 : 150 },
-                { title: '收款日期', dataIndex: 'received_date', width: narrowScreen ? 112 : 114 },
-                { title: '整笔到账', dataIndex: 'received_amount', width: narrowScreen ? 112 : 114, className: 'cell-money', render: (v: number, r: Payment) => formatMoney(r.received_amount_exact ?? v, r.currency ?? order.currency) },
+                   现在按 1440 实际内容宽 1115 重分：节点 140、日期 120、凭证 150；
+                   方式列在 1440 先让位（col-hide-medium），保证「操作」完整露出。 */
+                { title: '应收节点', dataIndex: 'plan_name', width: narrowScreen ? 130 : 140 },
+                { title: '收款日期', dataIndex: 'received_date', width: narrowScreen ? 112 : 120 },
+                { title: '整笔到账', dataIndex: 'received_amount', width: narrowScreen ? 112 : 110, className: 'cell-money', render: (v: number, r: Payment) => formatMoney(r.received_amount_exact ?? v, r.currency ?? order.currency) },
                 /* 108：¥94,500.00 是这里最长的一档金额，100 宽会被截成「¥94,500.…」 */
                 { title: '已分配', dataIndex: 'allocated_amount', width: 108, className: 'cell-right cell-money', render: (v: number, r: Payment) => r.status === 'confirmed' ? formatMoney(r.allocated_amount_exact ?? v, r.currency ?? order.currency) : '-' },
                 { title: '待分配', dataIndex: 'unallocated_amount', width: 108, className: 'cell-right cell-money', render: (v: number, r: Payment) => r.status === 'confirmed' ? formatMoney(r.unallocated_amount_exact ?? v, r.currency ?? order.currency) : '-' },
-                { title: '方式', dataIndex: 'payment_method', width: 90, className: 'col-hide-narrow', render: (v: string | null) => v ?? '-' },
+                { title: '方式', dataIndex: 'payment_method', width: 90, className: 'col-hide-narrow col-hide-medium', onHeaderCell: () => ({ className: 'col-hide-narrow col-hide-medium' }), render: (v: string | null) => v ?? '-' },
                 {
                   title: '回款凭证',
-                  width: narrowScreen ? 130 : 160,
+                  width: narrowScreen ? 130 : 150,
                   render: (_: unknown, record: Payment) => (
                     <PaymentVoucherControl
                       payment={record}
@@ -2700,7 +2701,7 @@ export default function OrderDetailPage() {
                 {
                   title: '状态',
                   dataIndex: 'status_label',
-                  width: narrowScreen ? 110 : 130,
+                  width: narrowScreen ? 110 : 120,
                   render: (value: string, record: Payment) => (
                     <div>
                       <Tag color={value === '已确认' ? 'green' : value === '已驳回' ? 'red' : value === '已作废' ? 'grey' : 'orange'}>{value}</Tag>
@@ -2731,7 +2732,7 @@ export default function OrderDetailPage() {
                   : []),
                 {
                   title: '操作',
-                  width: narrowScreen ? 120 : 150,
+                  width: narrowScreen ? 120 : 160,
                   render: (_: unknown, record: Payment) => (
                     <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                       {record.status === 'pending' && canPayment && !orderCancelled && (
@@ -3109,15 +3110,15 @@ export default function OrderDetailPage() {
                   { title: '实际发货', dataIndex: 'actual_ship_date', width: 120, render: (v: string | null) => v ?? '-' },
                   {
                     title: '物流',
-                    width: 170,
-                    className: 'col-hide-narrow',
+                    width: 150,
+                    className: 'col-hide-narrow order-shipment-logistics',
                     onHeaderCell: () => ({ className: 'col-hide-narrow' }),
                     render: (_: unknown, record: ShipmentBatchRow) =>
                       record.tracking_no ? `${record.logistics_company ?? ''} ${record.tracking_no}` : '-',
                   },
                   {
                     title: '实际运费',
-                    width: 124,
+                    width: 115,
                     className: 'order-shipment-freight-cell',
                     render: (_: unknown, record: ShipmentBatchRow) => {
                       if (record.status !== 'shipped') return '—'
@@ -3151,7 +3152,7 @@ export default function OrderDetailPage() {
                   },
                   {
                     title: '本批偏差',
-                    width: 110,
+                    width: 100,
                     className: 'col-hide-narrow',
                     onHeaderCell: () => ({ className: 'col-hide-narrow' }),
                     render: (_: unknown, record: ShipmentBatchRow) => {
@@ -3168,6 +3169,8 @@ export default function OrderDetailPage() {
                   },
                   {
                     title: '本批明细',
+                    width: 130,
+                    className: 'order-shipment-items',
                     // 按**批次状态**选数量（C4-05 补修，2026-10-10）：
                     //
                     // 原来写的是 `item.shipped_qty ?? item.planned_qty`。
@@ -3208,10 +3211,10 @@ export default function OrderDetailPage() {
                     ? [
                         {
                           title: '操作',
-                          width: 260,
+                          width: 200,
                           render: (_: unknown, record: ShipmentBatchRow) =>
                             record.status === 'planned' ? (
-                              <span style={{ display: 'inline-flex', gap: 12 }}>
+                              <span style={{ display: 'inline-flex', gap: 8 }}>
                                 <button type="button" className="crm-text-action" onClick={() => openShipment(record)}>登记发货</button>
                                 <button
                                   type="button"
@@ -4752,6 +4755,7 @@ export default function OrderDetailPage() {
               按实际收到的产品和数量填写本次申请。后续收到的退货可以另提申请。
               提交后先交主管审核，通过后等业务员/主管确认收到退货，最后财务按总额退款。
             </p>
+            <div style={{ maxWidth: '100%', overflowX: 'auto' }}>
             <Table<ReturnableItem>
               size="small"
               pagination={false}
@@ -4791,6 +4795,7 @@ export default function OrderDetailPage() {
                 },
               ]}
             />
+            </div>
           </div>
         </div>
       </Modal>

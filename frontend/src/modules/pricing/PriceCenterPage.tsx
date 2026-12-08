@@ -68,7 +68,6 @@ import {
 } from '../../shared/api/pricing'
 import PageHeader from '../../shared/components/PageHeader'
 import HelpTip from '../../shared/components/HelpTip'
-import CsvImportButtons from '../../shared/components/CsvImportButtons'
 import { usePermissions } from '../../shared/hooks/permissions'
 import SectionCard from '../../shared/components/SectionCard'
 import StatusDot from '../../shared/components/StatusDot'
@@ -1540,12 +1539,6 @@ export default function PriceCenterPage() {
                 />
                 {canManage && (
                   <>
-                    <CsvImportButtons
-                      templateUrl="/api/v1/costs/import-template"
-                      templateName="价格导入模板.csv"
-                      importUrl="/api/v1/costs/import"
-                      invalidateQueryKeys={['costs']}
-                    />
                     <Button type="primary"
                       theme="outline"
                       disabled={!costSkuId}
@@ -1647,12 +1640,6 @@ export default function PriceCenterPage() {
                 <div style={{ flex: 1 }} />
                 {canManage && (
                   <>
-                    <CsvImportButtons
-                      templateUrl="/api/v1/price-rules/import-template"
-                      templateName="价格规则导入模板.csv"
-                      importUrl="/api/v1/price-rules/import"
-                      invalidateQueryKeys={['price-rules']}
-                    />
                     <Button type="primary" theme="outline" onClick={() => openRuleModal()}>
                       新增价格规则
                     </Button>
@@ -1803,12 +1790,6 @@ export default function PriceCenterPage() {
                 <div style={{ flex: 1 }} />
                 {canManage && (
                   <>
-                    <CsvImportButtons
-                      templateUrl="/api/v1/customer-price-rules/import-template"
-                      templateName="客户特殊价导入模板.csv"
-                      importUrl="/api/v1/customer-price-rules/import"
-                      invalidateQueryKeys={['customer-price-rules']}
-                    />
                     <Button type="primary" theme="outline" onClick={() => openCustomerPriceModal()}>
                       新增客户特殊价
                     </Button>

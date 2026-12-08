@@ -213,7 +213,7 @@ class SkuMasterDiffConfirmRequest(BaseModel):
 
 
 class ProductNameChangeResolve(BaseModel):
-    """管理员处理聚水潭改名：采用来源名称，或保留 CRM 当前名称。"""
+    """管理员处理聚水潭资料：采用来源值，或保留 CRM 当前值。"""
 
     resolution: Literal["use_external", "keep_local"]
     note: str | None = Field(default=None, max_length=500)

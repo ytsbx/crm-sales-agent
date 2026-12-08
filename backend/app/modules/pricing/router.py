@@ -11,7 +11,7 @@ from app.core.audit import write_audit
 from app.core.database import get_db
 from app.core.deps import CurrentUser, client_ip, require_permission
 from app.core.errors import AppError, ErrorCode
-from app.core.importing import RowErrors
+from app.core.row_errors import RowErrors
 from app.core.money import line_amount
 from app.core.response import ok, page_data, paginate
 from app.core.trade_mode import ensure_currency_allowed
@@ -207,8 +207,8 @@ async def create_cost(
             "请修改原记录，或先把原记录的生效截止日设到这一天之前再新增",
             409,
         )
-    # 与导入同一套校验（第七批 7.2/7.4：导入、预览、页面维护不能各校验一套，
-    # 否则"页面拦得住、导入绕得过"永远修不干净）
+    # 新增与修改共用同一套校验（第七批 7.2/7.4：页面维护不能各校验一套，
+    # 否则"新增拦得住、修改绕得过"永远修不干净）
     values = payload.model_dump()
     if values.get("factory_cost") is None and values.get("sale_price") is None:
         raise AppError(
@@ -390,11 +390,11 @@ async def list_price_rules(
 
 
 def _reject_bad_price_rule(**values) -> None:
-    """数值 / 区间 / 有效期有问题就一次性拒绝（判据与导入**共用同一份**）。
+    """数值 / 区间 / 有效期有问题就一次性拒绝（新增与修改共用同一份判据）。
 
-    为什么要在维护接口也校验（审查 2026-10-07 实测）：导入会被拦的数据，
-    换 `POST/PATCH /price-rules` 就能存下 —— 负指导价、数量下限大于上限、
-    有效期倒置、利润率 2 全都能落库，而取价/核价读的就是这些数字。
+    为什么要在维护接口也校验（审查 2026-10-07 实测）：原先把关不严时，
+    `POST/PATCH /price-rules` 能存下负指导价、数量下限大于上限、有效期倒置、
+    利润率 2，而取价/核价读的就是这些数字。
     """
     errs = RowErrors(0, "")
     svc.check_price_rule_values(errs, **values)
@@ -478,7 +478,7 @@ async def create_price_rule(
         effective_from=payload.effective_from,
         effective_to=payload.effective_to,
     )
-    # B03-07：与成本/导入同一判据——已删除的 SKU 或产品不能建价格规则
+    # B03-07：与成本维护同一判据——已删除的 SKU 或产品不能建价格规则
     # （页面原来只查存在，规则建完即隐身）。
     locked = await product_svc.lock_sku_with_product(session, payload.sku_id)
     if locked is None:
@@ -841,7 +841,7 @@ async def create_customer_price_rule(
 ):
     # 引用与范围（2026-10-07 修）：客户与 SKU 必须真实存在且未删，客户还要在数据范围内。
     # 原来直接 `CustomerPriceRule(**payload.model_dump())` —— 一个客户权限查询都没有，
-    # 于是"导入被拦、换个接口就能给任意客户（含已删、别人家的）建专属价"。
+    # 于是可以给任意客户（含已删、别人家的）建专属价。
     await svc.ensure_customer_price_targets(
         session, user=user, customer_id=payload.customer_id, sku_id=payload.sku_id
     )

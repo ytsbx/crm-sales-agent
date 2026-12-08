@@ -1,4 +1,4 @@
-"""B02–B05 本批修复的针对性回归：订单转移范围、成本同日、价格规则删除、导入审计。"""
+"""B02–B05 本批修复的针对性回归：订单转移范围、成本同日、价格规则删除。"""
 
 from datetime import UTC, date, datetime
 from decimal import Decimal as D
@@ -101,26 +101,6 @@ async def test_price_rule_rejects_deleted_sku():
             assert "已删除" in caught.value.message
     finally:
         engine.dispose()
-
-
-def test_import_audit_rows_keep_changes_and_truncate():
-    """B03-20：导入审计带逐行明细，超限截断并标记。"""
-    from app.modules.pricing.io_router import _AUDIT_ROWS_LIMIT, _audit_rows
-
-    class Report:
-        pass
-
-    report = Report()
-    report.created = [{"row": index} for index in range(_AUDIT_ROWS_LIMIT + 5)]
-    report.updated = [
-        {"row": 1, "changes": {"purchase_cost": {"before": D("1"), "after": D("2")}}}
-    ]
-    report.skipped = []
-
-    rows = _audit_rows(report)["rows"]
-    assert len(rows["created"]) == _AUDIT_ROWS_LIMIT
-    assert rows["truncated"] is True
-    assert rows["updated"][0]["changes"]["purchase_cost"]["after"] == D("2")
 
 
 @pytest.mark.anyio

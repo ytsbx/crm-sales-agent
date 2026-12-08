@@ -89,6 +89,8 @@ export const AUDIT_TYPE_LABEL: Record<string, string> = {
   product: '产品',
   product_cost: '产品成本',
   product_name_change: '聚水潭改名',
+  product_field_change: '聚水潭资料待确认',
+  product_jst_auto_update: '聚水潭自动覆盖',
   product_insight: '新品洞察',
   public_pool_candidate: '公海回收候选',
   public_pool_rule: '公海规则',
