@@ -91,10 +91,14 @@ class DocumentSign(BaseModel):
 
 
 class MediaLinkCreate(BaseModel):
-    r"""签署回传的外部文件链接：视频放 NAS，CRM 只记位置（2026-12-07 主人定）。
+    r"""签署回传的媒体位置：视频放 NAS，CRM 只记位置（2026-12-07 定）。
 
-    url 收两种：http(s) 分享链接能直接在浏览器打开；`\\server\share` 这种
-    共享路径只能复制到资源管理器里打开，前端会标注提示。
+    url 收三种：
+    - `http(s)://` 分享链接，浏览器能直接打开；
+    - `\\server\share` 共享路径，只能复制到资源管理器里打开，前端标注提示；
+    - `/api/...` 内部预览地址 —— 直传视频时文件落在 NAS，登记的是
+      `/api/v1/files/{id}/preview`。2026-12-08 补：原先只认前两种，导致
+      点「上传视频」文件传完后，登记被校验挡掉，用户只看到一句格式提示。
     """
 
     title: str = Field(min_length=1, max_length=64)
@@ -112,9 +116,11 @@ class MediaLinkCreate(BaseModel):
     @field_validator("url")
     @classmethod
     def _check_scheme(cls, value: str) -> str:
-        if value.startswith(("http://", "https://", "\\\\")):
+        # `/api/` 只放行直传视频登记的内部预览地址；不放行任意以 / 开头的字符串，
+        # 免得 `/etc/passwd` 这类也被当成"链接"存进库。
+        if value.startswith(("http://", "https://", "\\\\", "/api/")):
             return value
-        raise ValueError("填 http(s) 分享链接，或 \\\\服务器\\目录 这样的共享路径")
+        raise ValueError("填 http(s) 分享链接、\\\\服务器\\目录 共享路径，或直传视频生成的内部地址")
 
 
 class DocumentVoid(BaseModel):
