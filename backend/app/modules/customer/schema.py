@@ -9,6 +9,29 @@ from app.core.patch_schema import CreateModel, PatchModel
 from app.core.tax_no import validate_tax_no
 
 
+class ContactChannels(BaseModel):
+    """联系人的可联系渠道。
+
+    2026-12-08 主人口径：联系方式、微信号、阿里巴巴、旺旺名称至少填一项；
+    邮箱保留可填，但不参与。联系方式在联系人上是手机/座机，
+    阿里巴巴是客户档案上的店铺名称，所以联系人自身不在这里强制。
+    """
+
+    mobile: str | None = Field(default=None, max_length=32)
+    phone: str | None = Field(default=None, max_length=32)
+    email: str | None = Field(default=None, max_length=128)
+    wechat: str | None = Field(default=None, max_length=64)
+    wangwang: str | None = Field(default=None, max_length=64)
+
+
+class ContactInlineCreate(ContactChannels, CreateModel):
+    """新建客户时顺带录入的第一位联系人。"""
+
+    name: str = Field(min_length=1, max_length=64)
+    title: str | None = Field(default=None, max_length=64)
+    department: str | None = Field(default=None, max_length=64)
+
+
 class CustomerCreate(CreateModel):
     name: str = Field(min_length=1, max_length=200, description="客户名称")
     #: 与 `customers.short_name` 的 `String(100)` 对齐 —— 不写上限会撞库列报 500
@@ -25,11 +48,17 @@ class CustomerCreate(CreateModel):
     #: 个人客户本人的联系方式；企业客户留空，联系方式在联系人上。
     phone: str | None = Field(default=None, max_length=32)
     wechat: str | None = Field(default=None, max_length=64)
+    #: 阿里旺旺名称（2026-12-08）：阿里店铺客户常用的联系入口。
+    wangwang: str | None = Field(default=None, max_length=64)
     email: str | None = Field(default=None, max_length=128)
     source: str | None = None
+    #: 阿里巴巴店铺名称（2026-12-08）：来源选“阿里巴巴店铺”时记录具体店铺。
+    alibaba_shop: str | None = Field(default=None, max_length=200)
     level: str | None = None
     owner_id: int | None = None
     remark: str | None = None
+    #: 新建企业客户时顺带录入的第一位联系人（可选；录了就必须能联系上）。
+    contact: ContactInlineCreate | None = None
     #: 请求幂等键（第八批 8.15）：弱网/超时后的重试带同一把键，服务端只建一条。
     #: 不给也不报错（老客户端照常工作），但响应里会说明这次没有幂等保护 ——
     #: 不能让人以为"重试一定安全"。
@@ -40,6 +69,25 @@ class CustomerCreate(CreateModel):
     def _check_tax_no(cls, value: str | None) -> str | None:
         # 税号是"公司身份证号"：查重、合并、回款认客户都靠它，按国标校验（GB 32100-2015）。
         return validate_tax_no(value)
+
+    @model_validator(mode="after")
+    def _at_least_one_reachable_channel(self):
+        # 主人口径（2026-12-08）：联系方式、微信号、阿里巴巴、旺旺名称至少填一项。
+        # 个人客户没有联系人，直接看客户档案；企业客户如果这次带了联系人，
+        # 联系人的手机/座机/微信号/旺旺也算；企业只建公司、暂不录联系人时仍允许先建档。
+        if self.contact is None and (self.customer_type or "企业") == "企业":
+            return self
+        channels = [self.phone, self.wechat, self.alibaba_shop, self.wangwang]
+        if self.contact is not None:
+            channels.extend([
+                self.contact.mobile,
+                self.contact.phone,
+                self.contact.wechat,
+                self.contact.wangwang,
+            ])
+        if not any((value or "").strip() for value in channels):
+            raise ValueError("联系方式、微信号、阿里巴巴、旺旺名称至少填一项")
+        return self
 
 
 class CustomerUpdate(PatchModel):
@@ -56,8 +104,10 @@ class CustomerUpdate(PatchModel):
     legal_person: str | None = Field(default=None, max_length=64)
     phone: str | None = Field(default=None, max_length=32)
     wechat: str | None = Field(default=None, max_length=64)
+    wangwang: str | None = Field(default=None, max_length=64)
     email: str | None = Field(default=None, max_length=128)
     source: str | None = None
+    alibaba_shop: str | None = Field(default=None, max_length=200)
     level: str | None = None
     status: str | None = None
     remark: str | None = None
@@ -158,16 +208,7 @@ class CustomerExportFilter(BaseModel):
         return self
 
 
-class ContactCreate(CreateModel):
-    name: str = Field(min_length=1, max_length=64)
-    title: str | None = None
-    department: str | None = None
-    # 这四个按 `contacts` 的列宽给上限（2026-10-14 审查补）：
-    # mobile/phone `String(32)`、email `String(128)`、wechat `String(64)`
-    mobile: str | None = Field(default=None, max_length=32)
-    phone: str | None = Field(default=None, max_length=32)
-    email: str | None = Field(default=None, max_length=128)
-    wechat: str | None = Field(default=None, max_length=64)
+class ContactCreate(ContactInlineCreate):
     is_primary: bool = False
     remark: str | None = None
 
@@ -186,6 +227,7 @@ class ContactUpdate(PatchModel):
     phone: str | None = None
     email: str | None = None
     wechat: str | None = None
+    wangwang: str | None = None
     is_primary: bool | None = None
     remark: str | None = None
 

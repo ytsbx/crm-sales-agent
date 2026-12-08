@@ -54,10 +54,16 @@ class Customer(Base, IdMixin, TimestampMixin):
     #: 个人客户就是本人，没必要再建一条同名联系人 —— 这两处是给那种情况用的。
     phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
     wechat: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    #: 阿里旺旺名称（2026-12-08）：阿里店铺客户常用的联系入口；企业客户挂在
+    #: 联系人上，个人客户就是本人，所以客户档案也要留一份。
+    wangwang: Mapped[str | None] = mapped_column(String(64), nullable=True)
     email: Mapped[str | None] = mapped_column(String(128), nullable=True)
     #: 企微好友标识：这个人是从企微来的，认得出是同一个人，避免重复建档。
     external_userid: Mapped[str | None] = mapped_column(String(128), nullable=True)
     source: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    #: 阿里巴巴店铺名称（2026-12-08）：来源选“阿里巴巴店铺”时记录具体店铺，
+    #: 列表搜索也按它做模糊匹配；企业客户和联系人共用这一条店铺归属。
+    alibaba_shop: Mapped[str | None] = mapped_column(String(200), nullable=True)
     level: Mapped[str | None] = mapped_column(String(8), nullable=True)
     status: Mapped[str] = mapped_column(String(32), default="active")  # active / lost / disabled
     pool_status: Mapped[str] = mapped_column(String(16), default="private")  # private / public
@@ -122,6 +128,9 @@ class Contact(Base, IdMixin, TimestampMixin):
     phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
     email: Mapped[str | None] = mapped_column(String(128), nullable=True)
     wechat: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    #: 阿里旺旺名称（2026-12-08）：阿里店铺客户的常用联系入口，与手机/座机/
+    #: 邮箱/微信号一样受联系方式脱敏规则保护。
+    wangwang: Mapped[str | None] = mapped_column(String(64), nullable=True)
     external_userid: Mapped[str | None] = mapped_column(String(128), nullable=True)
     is_primary: Mapped[bool] = mapped_column(Boolean, default=False)
     owner_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)

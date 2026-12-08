@@ -35,6 +35,28 @@ from app.modules.settings import service as settings_service
 
 router = APIRouter(tags=["Customer"])
 
+_REACHABLE_CHANNEL_ERROR = "联系方式、微信号、阿里巴巴、旺旺名称至少填一项"
+
+
+def _has_reachable_channel(
+    customer: Customer | None = None,
+    *,
+    mobile: str | None = None,
+    phone: str | None = None,
+    wechat: str | None = None,
+    wangwang: str | None = None,
+    alibaba_shop: str | None = None,
+) -> bool:
+    """联系方式、微信号、阿里巴巴、旺旺名称至少有一个。
+
+    客户档案上的阿里巴巴店铺算一项；联系人自己的手机/座机/微信号/旺旺各算一项。
+    邮箱可填，但不参与这个口径。
+    """
+    values = [mobile, phone, wechat, wangwang, alibaba_shop]
+    if customer is not None:
+        values.extend([customer.phone, customer.wechat, customer.alibaba_shop, customer.wangwang])
+    return any((value or "").strip() for value in values)
+
 
 # ---------------------------------------------------------------- 客户
 
@@ -151,6 +173,7 @@ async def create_customer(
     没带键就照旧创建，但响应里会说明**这次没有幂等保护**。
     """
     data = payload.model_dump()
+    contact_data = data.pop("contact", None)
     await settings_service.ensure_dictionary_value(
         session, type="customer_level", code=data.get("level"), field_label="客户等级"
     )
@@ -160,6 +183,9 @@ async def create_customer(
     if data.get("owner_id") is not None:
         ensure_permission(user, "customer:assign")
     request_key = idempotency.request_key_from(request, data.pop("request_key", None))
+    # 幂等指纹要把“顺带录入的第一位联系人”也算进去：同一个请求键、只改了联系人，
+    # 不能当成同一次创建回放。
+    request_payload = {**data, "contact": contact_data} if contact_data else data
 
     reservation = None
     if request_key:
@@ -168,7 +194,7 @@ async def create_customer(
             user_id=user.id,
             action="customer:create",
             request_key=request_key,
-            payload=data,
+            payload=request_payload,
             result_type="customer",
         )
         if reservation.should_replay:
@@ -202,6 +228,30 @@ async def create_customer(
             after=svc.serialize_customer(customer),
             ip=client_ip(request),
         )
+        if contact_data:
+            contact = await create_contact_for_customer(
+                session,
+                customer_id=customer.id,
+                name=contact_data["name"],
+                title=contact_data.get("title"),
+                department=contact_data.get("department"),
+                mobile=contact_data.get("mobile"),
+                phone=contact_data.get("phone"),
+                email=contact_data.get("email"),
+                wechat=contact_data.get("wechat"),
+                wangwang=contact_data.get("wangwang"),
+                is_primary=False,
+                source="手工录入",
+            )
+            await write_audit(
+                session,
+                operator_id=user.id,
+                action="create",
+                business_type="contact",
+                business_id=contact.id,
+                after=svc.serialize_contact(contact),
+                ip=client_ip(request),
+            )
         body = await _serialize_with_followers(session, customer)
         if reservation is not None:
             await idempotency.complete(
@@ -259,6 +309,49 @@ async def update_customer(
     customer = await svc.get_visible_customer(session, user, customer_id, for_update=True)
     before = svc.serialize_customer(customer)
     changes = payload.model_dump(exclude_unset=True)
+    # 客户档案上的联系方式同样不许把脱敏星号写回库（个人客户会走到这里）。
+    for field in ("phone", "wechat", "wangwang", "email"):
+        if field in changes and is_masked_contact_value(field, changes[field]):
+            raise AppError(
+                ErrorCode.PARAM_ERROR,
+                "联系方式显示为星号时不能保存，请让有权限的同事修改",
+                422,
+            )
+    # 主人口径（2026-12-08）：联系方式、微信号、阿里巴巴、旺旺名称至少留一项。
+    # 只在本次确实动了这几项时判，避免历史客户只改备注也被拦；客户可能把
+    # 联系方式挂在联系人上，所以还要把现有联系人的手机/座机/微信号/旺旺一起算。
+    reachable_fields = ("phone", "wechat", "alibaba_shop", "wangwang")
+    if any(field in changes for field in reachable_fields) or "customer_type" in changes:
+        final_type = changes.get("customer_type", customer.customer_type)
+        if final_type == "个人":
+            if not _has_reachable_channel(
+                phone=changes.get("phone", customer.phone),
+                wechat=changes.get("wechat", customer.wechat),
+                wangwang=changes.get("wangwang", customer.wangwang),
+                alibaba_shop=changes.get("alibaba_shop", customer.alibaba_shop),
+            ):
+                raise AppError(ErrorCode.PARAM_ERROR, _REACHABLE_CHANNEL_ERROR, 422)
+        else:
+            contact_rows = (
+                await session.execute(
+                    select(Contact.mobile, Contact.phone, Contact.wechat, Contact.wangwang).where(
+                        Contact.customer_id == customer.id,
+                        Contact.deleted_at.is_(None),
+                    )
+                )
+            ).all()
+            has_contact_channel = any(
+                (value or "").strip()
+                for row in contact_rows
+                for value in row
+            )
+            if not has_contact_channel and not _has_reachable_channel(
+                phone=changes.get("phone", customer.phone),
+                wechat=changes.get("wechat", customer.wechat),
+                wangwang=changes.get("wangwang", customer.wangwang),
+                alibaba_shop=changes.get("alibaba_shop", customer.alibaba_shop),
+            ):
+                raise AppError(ErrorCode.PARAM_ERROR, _REACHABLE_CHANNEL_ERROR, 422)
     if "level" in changes:
         await settings_service.ensure_dictionary_value(
             session, type="customer_level", code=changes.get("level"), field_label="客户等级"
@@ -1020,7 +1113,7 @@ async def list_contacts(
     stmt = (
         select(Contact)
         .where(Contact.customer_id == customer_id, Contact.deleted_at.is_(None))
-        .order_by(Contact.is_primary.desc(), Contact.id.asc())
+        .order_by(Contact.id.asc())
     )
     rows = (await session.execute(stmt)).scalars().all()
     # 对外响应一律走脱敏版本（第八批 8.2）：是否完整按已确认规则决定，
@@ -1037,6 +1130,14 @@ async def create_contact(
     session: AsyncSession = Depends(get_db),
 ):
     customer = await svc.get_visible_customer(session, user, customer_id)
+    if not _has_reachable_channel(
+        customer,
+        mobile=payload.mobile,
+        phone=payload.phone,
+        wechat=payload.wechat,
+        wangwang=payload.wangwang,
+    ):
+        raise AppError(ErrorCode.PARAM_ERROR, _REACHABLE_CHANNEL_ERROR, 422)
     data = payload.model_dump(exclude={"request_key"})
     request_key = idempotency.request_key_from(request, payload.request_key)
     reservation = None
@@ -1097,6 +1198,20 @@ async def update_contact(
         # `exclude=自己`：这条联系人可能本来就是主，腾位时别把它一起刷掉。
         await take_primary_slot(session, contact.customer_id, exclude=contact.id)
     fields = payload.model_dump(exclude_unset=True)
+    # 主人口径（2026-12-08）：联系方式、微信号、阿里巴巴、旺旺名称至少留一项。
+    # 只在本次确实动了手机/座机/微信号/旺旺时校验，避免把历史上“只录了姓名”的老联系人
+    # 因为改个职位就拦住；邮箱可填，但不参与这个口径。
+    channel_fields = ("mobile", "phone", "wechat", "wangwang")
+    if any(field in fields for field in channel_fields):
+        parent = await svc.get_visible_customer(session, user, contact.customer_id)
+        if not _has_reachable_channel(
+            parent,
+            mobile=fields.get("mobile", contact.mobile),
+            phone=fields.get("phone", contact.phone),
+            wechat=fields.get("wechat", contact.wechat),
+            wangwang=fields.get("wangwang", contact.wangwang),
+        ):
+            raise AppError(ErrorCode.PARAM_ERROR, _REACHABLE_CHANNEL_ERROR, 422)
     # 脱敏值不许回写（2026-10-12 第四轮）。
     #
     # 起因：对外响应是按权限脱敏的（`138****8000`），而这条接口的入参从来没挡过
@@ -1106,7 +1221,7 @@ async def update_contact(
     #
     # 所以：收到脱敏形状的值就明确拒绝，并把"为什么"写给用户（不静默忽略 ——
     # 静默忽略等于让人以为改成功了）。要改号码就得有看完整号码的权限。
-    for field in ("mobile", "phone", "email", "wechat"):
+    for field in ("mobile", "phone", "email", "wechat", "wangwang"):
         if field in fields and is_masked_contact_value(field, fields[field]):
             raise AppError(
                 ErrorCode.FORBIDDEN,
@@ -1238,6 +1353,14 @@ async def create_standalone_contact(
     所以"第一个联系人自动设为主联系人"这条规则两处一致。
     """
     customer = await svc.get_visible_customer(session, user, payload.customer_id)
+    if not _has_reachable_channel(
+        customer,
+        mobile=payload.mobile,
+        phone=payload.phone,
+        wechat=payload.wechat,
+        wangwang=payload.wangwang,
+    ):
+        raise AppError(ErrorCode.PARAM_ERROR, _REACHABLE_CHANNEL_ERROR, 422)
     data = payload.model_dump(exclude={"customer_id"})
     contact = await create_contact_for_customer(
         session,

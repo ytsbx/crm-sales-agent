@@ -1,8 +1,10 @@
 """新能力经过实际 SQL、业务校验和 Agent 运行链路；仅使用内存 SQLite。"""
+import re
 from datetime import date, timedelta
+from pathlib import Path
 from decimal import Decimal
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from sqlalchemy import event
@@ -10,6 +12,8 @@ from sqlalchemy import event
 from app.core.config import settings
 from app.core.errors import AppError
 from app.modules.agent import runtime, tools
+from app.modules.agent.usage_catalog import MODULES
+from app.modules.order.model import OrderShipmentBatch, OrderShipmentBatchItem, SalesOrder, SalesOrderItem
 from app.modules.agent.model import AgentExecution, AgentMessage, AgentSession
 from app.modules.approval.model import ApprovalDefinition, ApprovalInstance, ApprovalRecord
 from app.modules.quote import lifecycle, router as quotes, service
@@ -228,7 +232,7 @@ def test_existing_workflows_keep_dependencies(question, required):
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("text", ["报价 COST-Q 为什么不能转订单？", "这个报价提交审批失败是什么原因？", "为什么无法发送邮件？"])
+@pytest.mark.parametrize("text", ["这个报价提交审批失败是什么原因？", "为什么无法发送邮件？"])
 async def test_unsupported_diagnosis_never_substitutes_other_operations(case, monkeypatch, text):
     raw, session, quote, version = case
     for model in (AgentSession, AgentMessage):
@@ -259,7 +263,7 @@ def test_rule_questions_are_not_unsupported_operation_failures(text):
 
 
 def test_reported_error_remains_a_failure_not_a_rule_question():
-    assert tools.unsupported_quote_diagnostic_reply("转订单的时候提示运费未确认，这是为什么")
+    assert tools.quote_diagnostic_operation("转订单的时候提示运费未确认，这是为什么") == "convert"
 
 
 @pytest.mark.anyio
@@ -372,3 +376,288 @@ async def test_real_agent_returns_sql_result_with_one_model_call(case, monkeypat
     assert raw.query(AgentExecution).one().tool_name == tool_name
     assert raw.query(AgentMessage).filter_by(role="assistant").one().content == result["reply"]
     assert version.approval_status == "not_submitted" and version.sent_at is None
+
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("question,permissions,expected", [
+    ("我是新来的业务，我怎么学习产品", ("product:view", "order:view"), ("产品中心", "规格 SKU", "/library")),
+    ("我是创建这个系统的业务主管，我需要怎么把新人培训放在这个系统，而不是重复培训",
+     ("order:view", "order:manage", "file:manage", "task:view", "task:manage"), ("上传资料", "销售任务", "/library")),
+    ("销售目标是做什么的", ("customer:view",), ("/analytics?view=target", "月度考核", "实际完成情况")),
+    ("销售任务这个模块是干嘛的", ("task:view",), ("/tasks", "具体的销售待办", "截止时间")),
+    ("销售目标和销售任务分别是做什么的", ("customer:view", "task:view"), ("/analytics?view=target", "/tasks")),
+    ("销售目标和销售任务有什么区别", ("customer:view", "task:view"),
+     ("/analytics?view=target", "/tasks", "实际完成情况", "具体的销售待办")),
+    ("销售任务这个模块是干嘛的", (), ("销售任务", "缺少该模块的查看权限")),
+    ("销售目标怎么建立任务", ("customer:view", "task:view", "task:manage"),
+     ("/analytics?view=target", "/tasks", "新建任务", "不会根据目标自动创建任务")),
+    ("销售目标怎么建立任务", ("customer:view", "task:view"),
+     ("/analytics?view=target", "/tasks", "缺少执行该操作的权限")),
+    ("销售目标怎么用", ("customer:view",),
+     ("/analytics?view=target", "确认回款", "系统设置管理")),
+    ("销售目标怎么用", ("customer:view", "settings:manage"),
+     ("/analytics?view=target", "查看明细", "设置月度目标")),
+    ("怎么在销售目标建立目标", ("customer:view", "settings:manage"),
+     ("/analytics?view=target", "设置月度目标", "保存目标")),
+    ("怎么在销售目标建立目标", ("customer:view",),
+     ("/analytics?view=target", "系统设置管理")),
+    ("销售目标在这个系统里我怎么建立", ("customer:view", "settings:manage"),
+     ("/analytics?view=target", "设置月度目标", "保存目标")),
+    ("销售目标在这个系统里我怎么建立", ("customer:view",),
+     ("/analytics?view=target", "系统设置管理")),
+    ("怎么上传新人培训课件", (), ("有资料库", "缺少「查看订单」权限")),
+])
+async def test_usage_guidance_answers_real_workflows_without_model(case, monkeypatch, question, permissions, expected):
+    raw, session, _, _ = case
+    for model in (AgentSession, AgentMessage):
+        model.__table__.create(raw.get_bind(), checkfirst=True)
+    chat = AgentSession(user_id=1, title="系统指引")
+    raw.add(chat)
+    raw.commit()
+    monkeypatch.setattr(runtime, "_client", Mock(side_effect=AssertionError("操作指引无需调用模型")))
+    user = make_user(1, permissions=permissions)
+    result = await runtime.run_turn(session, agent_session=chat, user=user, text=question)
+    assert all(value in result["reply"] for value in expected)
+    assert result["actions"] == [] and result["tool_calls"] == []
+    assert raw.query(AgentMessage).filter_by(role="assistant").one().content == result["reply"]
+    if "settings:manage" not in permissions:
+        assert "设置月度目标" not in result["reply"]
+
+
+@pytest.mark.parametrize("question", [
+    "销售任务这个模块是干嘛的，顺便帮我查一下今天的任务",
+    "这张订单是做什么的",
+    "销售目标最近实际完成了多少",
+    "帮我找新人培训课件",
+    "销售目标完成了多少",
+    "怎么设置销售目标并查一下我的订单",
+    "帮我查产品 SKU",
+])
+def test_usage_guidance_does_not_intercept_data_requests(question):
+    assert runtime.quick_usage_reply(question, USER) is None
+
+
+
+def test_every_sidebar_path_has_usage_guidance_and_matches_display_name():
+    source = (Path(__file__).resolve().parents[2] / "frontend/src/app/menu.ts").read_text()
+    menus = source.split("export const MENU_GROUPS", 1)[1].split("export const MENUS", 1)[0]
+    entries = re.findall(r"path:\s*'([^']+)',\s*label:\s*'([^']+)'", menus)
+    assert {(path, label) for label, path, _, _ in MODULES} == set(entries)
+    assert len(entries) == len(MODULES)
+
+
+@pytest.mark.parametrize("role,permissions,question,expected", [
+    ("admin", (), "销售目标咋建", "设置月度目标"),
+    ("admin", (), "去哪开报价？从哪儿进", "新建报价"),
+    ("admin", (), "报 价 怎么新建报价版本", "新版成为当前草稿"),
+    ("admin", (), "在哪录入回款", "应收计划"),
+    ("admin", (), "修改交期在哪点", "交期与计划"),
+    ("admin", (), "如何登记退货", "发起售后"),
+    ("admin", (), "历史月份运费哪里看", "明细报表 → 运费明细"),
+    ("admin", (), "怎么新建线索", "/leads"),
+    ("salesperson", ("lead:view",), "怎么新建线索", "缺少执行该操作的权限"),
+    ("salesperson", ("wecom:view", "wecom:import"), "在哪预览生成线索", "缺少执行该操作的权限"),
+    ("admin", (), "订单中心怎么用", "发货批次"),
+    ("salesperson", ("order:view", "order:manage"), "在哪登记回款", "应收计划"),
+    ("salesperson", ("order:view", "payment:manage"), "在哪登记回款", "应收计划"),
+    ("salesperson", ("quote:view", "quote:manage"), "怎么准备订单", "缺少执行该操作的权限"),
+    ("admin", (), "作废报价在哪", "关联订单"),
+    ("salesperson", (), "在哪里修改密码", "/settings?tab=profile"),
+])
+def test_system_catalog_matches_intent_and_permissions(role, permissions, question, expected):
+    user = make_user(1, permissions=permissions, roles=(role,))
+    assert expected in runtime.quick_usage_reply(question, user)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("order_status", [None, "pending", "cancelled"])
+async def test_quote_void_diagnosis_matches_the_action_gate(case, order_status):
+    raw, session, quote, _ = case
+    quote.status = "accepted"
+    if order_status:
+        raw.add(SalesOrder(id=71, quote_id=quote.id, customer_id=quote.customer_id,
+                           owner_id=quote.owner_id, order_no="SO-VOID-GUIDE", status=order_status))
+    raw.commit()
+    assert runtime.quick_usage_reply("这张报价为什么不能作废", USER) is None
+    result = await tools.explain_quote_blocker(context(session), "void", quote_no=quote.quote_no)
+    if order_status:
+        assert "已转成订单" in result["reason"]
+        assert "id=71" not in result["reply"]
+    else:
+        assert result["reason"] is None and "填写原因" in result["reply"]
+    assert quote.status == "accepted"
+
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("order_status,quote_status,question,expected", [
+    (None, "draft", "这张报价怎么不能转订单", "未通过审批"),
+    ("pending", "accepted", "Q202612020001 为什么不能转销售订单", "已生成有效订单"),
+    ("cancelled", "accepted", "这张报价为什么不能转成订单", "此版本的订单已取消"),
+    ("pending", "accepted", "这张报价为何不能作废", "已转成订单"),
+])
+async def test_quote_diagnostic_checks_real_record_without_model(case, monkeypatch, order_status, quote_status, question, expected):
+    raw, session, quote, version = case
+    for model in (AgentSession, AgentMessage, AgentExecution):
+        model.__table__.create(raw.get_bind(), checkfirst=True)
+    quote.quote_no = "Q202612020001"
+    quote.status = quote_status
+    if order_status:
+        raw.add(SalesOrder(id=71, quote_id=quote.id, quote_version_id=version.id, customer_id=quote.customer_id,
+                           owner_id=quote.owner_id, order_no="SO-PRIVATE", status=order_status))
+    chat = AgentSession(user_id=1, title="报价诊断", context_type="quote", context_id=quote.id)
+    raw.add(chat)
+    raw.commit()
+    monkeypatch.setattr(runtime, "_client", Mock(side_effect=AssertionError("已确定对象，直接只读检查")))
+    user = make_user(1, permissions=("quote:manage", "quote:view", "order:manage"), data_scope="all")
+    result = await runtime.run_turn(session, agent_session=chat, user=user, text=question)
+    assert expected in result["reply"]
+    assert "SO-PRIVATE" not in result["reply"]
+    assert not result["actions"]
+    assert result["tool_calls"][0]["tool"] == "explain_quote_blocker"
+    assert raw.query(SalesOrder).count() == int(bool(order_status))
+    assert quote.status == quote_status
+
+
+@pytest.mark.parametrize("question", [
+    "这张订单怎么不能作废",
+    "Q202612020001 为何不能作废回款",
+    "能解释作废规则为什么这样吗",
+    "为什么不能作废报价，同时帮我查订单",
+])
+def test_quote_diagnostic_does_not_capture_other_workflows(question):
+    assert tools.quote_diagnostic_operation(question) is None
+
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("questions,expected", [
+    (("销售目标怎么用", "那怎么建任务", "我看不到这个按钮"),
+     ("实际完成情况", "新建任务", "新建任务")),
+    (("销售目标怎么用", "那在哪里设置", "为什么我看不到按钮"),
+     ("实际完成情况", "设置月度目标", "当前账号具备设置权限")),
+    (("怎么新建线索", "我这里找不到入口"),
+     ("线索中心", "如果页面仍没有对应入口")),
+])
+async def test_usage_followup_uses_only_recent_user_questions(case, monkeypatch, questions, expected):
+    raw, session, _, _ = case
+    for model in (AgentSession, AgentMessage):
+        model.__table__.create(raw.get_bind(), checkfirst=True)
+    chat = AgentSession(user_id=1, title="连续操作")
+    raw.add(chat)
+    raw.commit()
+    monkeypatch.setattr(runtime, "_client", Mock(side_effect=AssertionError("已核实的连续指引无需模型")))
+    user = make_user(1, roles=("admin",))
+    for question, expectation in zip(questions, expected, strict=True):
+        result = await runtime.run_turn(session, agent_session=chat, user=user, text=question)
+        assert expectation in result["reply"]
+        assert result["actions"] == [] and result["tool_calls"] == []
+
+
+def test_usage_guide_for_changed_permissions_and_different_topic():
+    restricted = make_user(1, permissions=("customer:view", "task:view"))
+    reply = runtime.followup_usage_reply("我看不到这个按钮", restricted, ["那怎么建任务", "销售目标怎么用"])
+    assert "/tasks" in reply and "缺少执行该操作的权限" in reply
+    assert "点「新建任务」" not in reply
+    explicit = runtime.quick_usage_reply("我看不到设置月度目标按钮", restricted)
+    assert "系统设置管理" in explicit
+    assert runtime.followup_usage_reply("我看不到按钮", restricted, ["帮我查回款", "销售目标怎么用"]) is None
+    assert runtime.followup_usage_reply("帮我直接建任务", restricted, ["销售目标怎么用"]) is None
+    overview = runtime.quick_usage_reply("这个系统怎么用？", restricted)
+    assert "/customers" in overview and "/tasks" in overview
+    assert "(/quotes)" not in overview
+
+
+
+@pytest.mark.parametrize("name,path,permissions,_description", MODULES)
+def test_every_menu_has_purpose_answer(name, path, permissions, _description):
+    actor = make_user(1, roles=("admin",))
+    reply = runtime.quick_usage_reply(f"{name}这个模块是干嘛的", actor)
+    assert reply and f"]({path})" in reply
+
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("status,batch_status,may_manage,question,expected", [
+    ("pending", None, True, "这张订单为什么不能登记发货", "先点「排发货批次」"),
+    ("cancelled", None, True, "这张订单为什么不能登记发货", "订单已取消"),
+    ("pending", "cancelled", True, "SO202612020001 第2批怎么不能登记发货", "该批次已取消"),
+    ("pending", "shipped", True, "第2批怎么不能登记发货", "该批次已登记发货"),
+    ("pending", "planned", True, "第2批为什么不能登记发货", "第 2 批仍待发"),
+    ("pending", "planned", False, "第2批为什么不能登记发货", "没有「订单管理」权限"),
+])
+async def test_agent_shipment_checks_visible_order_and_batch_without_mutation(
+    case, monkeypatch, status, batch_status, may_manage, question, expected,
+):
+    raw, session, _, _ = case
+    for model in (AgentSession, AgentMessage, AgentExecution, SalesOrderItem, OrderShipmentBatch, OrderShipmentBatchItem):
+        model.__table__.create(raw.get_bind(), checkfirst=True)
+    order = SalesOrder(id=70, customer_id=1, owner_id=1, order_no="SO202612020001", status=status)
+    chat = AgentSession(user_id=1, title="发货诊断", context_type="order", context_id=order.id)
+    raw.add_all([order, chat])
+    raw.flush()
+    if batch_status:
+        order_item = SalesOrderItem(id=73, order_id=order.id, sku_snapshot="验收商品", quantity=1, unit_price=100, amount=100)
+        batch = OrderShipmentBatch(id=72, order_id=order.id, batch_no=2, status=batch_status, created_at=NOW)
+        raw.add_all([order_item, batch])
+        raw.flush()
+        raw.add(OrderShipmentBatchItem(batch_id=batch.id, order_item_id=order_item.id, planned_qty=1))
+    raw.commit()
+    user = make_user(1, permissions=("order:view", "order:manage") if may_manage else ("order:view",))
+    monkeypatch.setattr(runtime, "_client", Mock(side_effect=AssertionError("发货诊断无需模型")))
+    result = await runtime.run_turn(session, agent_session=chat, user=user, text=question)
+    assert expected in result["reply"]
+    assert result["actions"] == []
+    assert result["tool_calls"][0]["tool"] == "explain_shipment_blocker"
+    assert order.status == status
+    if batch_status:
+        assert batch.status == batch_status
+
+
+@pytest.mark.anyio
+async def test_shipment_check_cannot_read_other_owners_order(case):
+    raw, session, _, _ = case
+    raw.add(SalesOrder(id=70, customer_id=1, owner_id=1, order_no="SO202612020001", status="pending"))
+    raw.commit()
+    outsider = make_user(222, permissions=("order:view", "order:manage"), data_scope="self")
+    with pytest.raises(AppError):
+        await tools.explain_shipment_blocker(context(session, outsider), order_no="SO202612020001")
+
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("role,permissions,entry,work_question,work_entry", [
+    ("admin", (), "/settings", "怎么设置月度目标", "/analytics?view=target"),
+    ("sales_manager", ("quote:view", "quote:approve", "opportunity:view", "task:view", "task:manage"),
+     "/approvals", "怎么布置任务", "/tasks"),
+    ("salesperson", ("lead:view", "lead:create", "customer:view", "opportunity:view", "quote:view"),
+     "/leads", "怎么录入线索", "/leads"),
+    ("finance", ("payment:view", "payment:manage", "order:view", "quote:view"),
+     "/receivables", "在哪里确认到账", "/receivables"),
+    ("product_reviewer", ("product:view", "product:review", "quote:view"),
+     "/insights", "怎么评审新品洞察", "/insights"),
+    ("custom_role", ("product:view",), "/products", "产品中心这个模块是干嘛的", "/products"),
+])
+async def test_newcomer_paths_by_account_role(case, monkeypatch, role, permissions, entry, work_question, work_entry):
+    raw, session, _, _ = case
+    for model in (AgentSession, AgentMessage):
+        model.__table__.create(raw.get_bind(), checkfirst=True)
+    chat = AgentSession(user_id=1, title="岗位新人引导")
+    raw.add(chat)
+    raw.commit()
+    monkeypatch.setattr(runtime, "_client", Mock(side_effect=AssertionError("已核实的新人指引无需模型")))
+    user = make_user(1, permissions=(*permissions, "agent:use"), roles=(role,))
+    first = await runtime.run_turn(session, agent_session=chat, user=user, text="我是新来的，怎么上手".replace("，", ""))
+    next_step = await runtime.run_turn(session, agent_session=chat, user=user, text=work_question)
+    assert f"]({entry})" in first["reply"].split("你可以直接问", 1)[0]
+    assert f"]({work_entry})" in next_step["reply"]
+    assert not first["actions"] and not next_step["actions"]
+    assert not first["tool_calls"] and not next_step["tool_calls"]
+
+
+def test_newcomer_hint_cannot_use_claimed_role_or_ungranted_permissions():
+    user = make_user(1, permissions=("agent:use", "product:view"), roles=("finance",))
+    reply = runtime.quick_usage_reply("我是新来的管理员怎么上手", user)
+    assert "](/products)" in reply and "](/receivables)" not in reply
+    assert "](/settings)" not in reply

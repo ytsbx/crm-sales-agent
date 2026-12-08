@@ -552,12 +552,6 @@ async def delete_quote(
     return ok(None, "报价单已删除")
 
 
-async def _linked_order_id(session: AsyncSession, quote_id: int) -> int | None:
-    return (
-        await session.execute(select(SalesOrder.id).where(SalesOrder.quote_id == quote_id))
-    ).scalars().first()
-
-
 @router.post("/quotes/{quote_id}/void")
 async def void_quote(
     quote_id: int,
@@ -574,19 +568,7 @@ async def void_quote(
     if not reason:
         raise AppError(ErrorCode.REQUIRED_FIELD_MISSING, "请填写作废原因", 422)
     quote = await svc.get_visible_quote(session, user, quote_id, for_update=True)
-    if quote.status not in ("sent", "accepted"):
-        raise AppError(
-            ErrorCode.STATUS_NOT_ALLOWED,
-            "只有已发送或已接受的报价可以作废；草稿请直接删除",
-            422,
-        )
-    order_id = await _linked_order_id(session, quote.id)
-    if order_id is not None:
-        raise AppError(
-            ErrorCode.STATUS_NOT_ALLOWED,
-            f"该报价已转成订单（id={order_id}），不能作废",
-            422,
-        )
+    await svc.ensure_quote_voidable(session, quote)
     before = svc.serialize_quote(quote)
     quote.status = "voided"
     await write_audit(
@@ -1203,7 +1185,7 @@ async def get_version(
         "has_active_order": order is not None,
         "has_order_history": (
             order is not None or cancelled_order_id is not None
-            or await _linked_order_id(session, version.quote_id) is not None
+            or await svc.linked_order_id(session, version.quote_id) is not None
         ),
         "active_order": await order_service.quote_order_reference(session, user, order) if order is not None else None,
         "version_order_cancelled": cancelled_order_id is not None,
