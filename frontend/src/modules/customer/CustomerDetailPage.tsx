@@ -633,6 +633,13 @@ export default function CustomerDetailPage() {
      改成 fixed 布局（按写的宽度分配，不再让内容反推），并把手机列从 150
      收到 132 —— 打码后 `138****3633` 只需要 88，展开的 11 位也只要 88。
      1024 再隐掉「职位」：职位在右边决策人卡里本来就写着，不必占一列位置。 */
+  /* 2026-12-08 主人截图：这家客户 20 个联系人一个都没绑企微，结果「企微备注」「共享」
+     两列整列都是「—」，白白吃掉 416px，把姓名和操作挤到两头。整表没有任何企微信息时
+     直接把这两列拿掉，姓名列改成自适应，表格就只剩「联系人 | 操作」两条清晰的轴。 */
+  const hasWecomRemarkData = (contactsQuery.data ?? []).some(
+    (c) => Boolean(c.wecom_bound) || (c.wecom_remarks?.length ?? 0) > 0,
+  )
+
   const contactColumns = [
     {
       title: '联系人',
@@ -643,7 +650,7 @@ export default function CustomerDetailPage() {
          同日再改：整张表原来是「姓名居中、备注左贴、操作居中」三套对齐，
          右边还空一大块。现在四列全部按内容左对齐（金额类才右对齐），
          操作列贴右收口，列宽按 6:8:3 分配，不再让 264 的死宽度把表顶歪。 */
-      width: narrowScreen ? 176 : 232,
+      width: hasWecomRemarkData ? (narrowScreen ? 176 : 232) : undefined,
       align: 'left' as const,
       render: (v: string, row: Contact) => {
         const meta = [
@@ -863,6 +870,10 @@ export default function CustomerDetailPage() {
         ) : null,
     },
   ]
+
+  const visibleContactColumns = hasWecomRemarkData
+    ? contactColumns
+    : contactColumns.filter((col) => col.title !== '企微备注' && col.title !== '共享')
 
   return (
     <div className="page-container">
@@ -1302,7 +1313,7 @@ export default function CustomerDetailPage() {
                      后面加载的全局规则盖掉（实测表头居中、备注贴左）。
                      这里挂一个专用类，在 index.css 里按列给对齐，表头与内容同侧。 */
                   className="contact-table"
-                  columns={contactColumns}
+                  columns={visibleContactColumns}
                   dataSource={contactsQuery.data ?? []}
                   loading={contactsQuery.isLoading}
                   rowKey="id"
@@ -1332,20 +1343,43 @@ export default function CustomerDetailPage() {
                 )}
                 {canUnlinkWeCom && Boolean(wecomLinks.data?.length) && (
                   <section style={{ marginTop: 16, paddingTop: 12, borderTop: '1px solid var(--crm-border)' }}>
-                    <div style={{ fontWeight: 600, marginBottom: 8 }}>关联的企微联系人</div>
-                    {wecomLinks.data?.map((contact) => (
-                      <div key={contact.id} style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 6 }}>
-                        <span>{contact.name || '未命名企微联系人'}</span>
-                        <Popconfirm
-                          title="解除这个企微联系人的关联？"
-                          content="解除后，这位企微好友会回到「待处理好友」，需先生成线索，再在线索中心转客户。这家客户的 CRM 联系人档案和历史记录会保留。"
-                          okText="解除关联"
-                          onConfirm={() => unlinkWeComMutation.mutate(contact)}
+                    {/* 2026-12-08 主人截图：原来一行一个「名字 + 按钮」竖着堆，二十个就是
+                        一堵参差的墙，名字长短不一、按钮左边缘跟着乱跳，右边大半空着。
+                        改成等高网格：名字统一左对齐并截断，操作统一贴右收口。 */}
+                    <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 10 }}>
+                      <span style={{ fontWeight: 600 }}>关联的企微联系人</span>
+                      <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>{wecomLinks.data?.length ?? 0} 位</span>
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(232px, 1fr))', gap: '2px 24px' }}>
+                      {(wecomLinks.data ?? []).map((contact) => (
+                        <div
+                          key={contact.id}
+                          style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, minWidth: 0, height: 30 }}
                         >
-                          <Button theme="borderless" size="small" disabled={unlinkWeComMutation.isPending}>解除关联</Button>
-                        </Popconfirm>
-                      </div>
-                    ))}
+                          <span
+                            title={contact.name || '未命名企微联系人'}
+                            style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 13 }}
+                          >
+                            {contact.name || '未命名企微联系人'}
+                          </span>
+                          <Popconfirm
+                            title="解除这个企微联系人的关联？"
+                            content="解除后，这位企微好友会回到「待处理好友」，需先生成线索，再在线索中心转客户。这家客户的 CRM 联系人档案和历史记录会保留。"
+                            okText="解除关联"
+                            onConfirm={() => unlinkWeComMutation.mutate(contact)}
+                          >
+                            <button
+                              type="button"
+                              className="crm-text-action"
+                              style={{ fontSize: 12, flexShrink: 0, padding: 0 }}
+                              disabled={unlinkWeComMutation.isPending}
+                            >
+                              解除关联
+                            </button>
+                          </Popconfirm>
+                        </div>
+                      ))}
+                    </div>
                   </section>
                 )}
                 {can('wecom:view') && companyContacts.isError && (
@@ -1358,14 +1392,27 @@ export default function CustomerDetailPage() {
                     <div style={{ fontWeight: 600, marginBottom: 8 }}>
                       同公司的其他联系人{companyContacts.data?.[0]?.company ? `（${companyContacts.data[0].company}）` : ''}
                     </div>
-                    {companyContacts.data?.map((contact) => (
-                      <div key={contact.id} style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 6 }}>
-                        <span>{contact.name || '未命名企微联系人'}</span>
-                        <Link to={`/customers/${contact.customer_id}`} style={{ color: 'var(--crm-primary)' }}>
-                          {contact.customer_name}
-                        </Link>
-                      </div>
-                    ))}
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: '2px 24px' }}>
+                      {(companyContacts.data ?? []).map((contact) => (
+                        <div
+                          key={contact.id}
+                          style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, minWidth: 0, height: 30 }}
+                        >
+                          <span
+                            title={contact.name || '未命名企微联系人'}
+                            style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 13 }}
+                          >
+                            {contact.name || '未命名企微联系人'}
+                          </span>
+                          <Link
+                            to={`/customers/${contact.customer_id}`}
+                            style={{ color: 'var(--crm-primary)', flexShrink: 0, fontSize: 12 }}
+                          >
+                            {contact.customer_name}
+                          </Link>
+                        </div>
+                      ))}
+                    </div>
                     <div style={{ fontSize: 12, fontWeight: 500, color: 'var(--crm-text-3)' }}>
                       按企微资料里的公司简称相同匹配，仅供参考；确认是同一家公司时，可把这些客户合并。
                     </div>
