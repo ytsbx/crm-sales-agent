@@ -1178,11 +1178,14 @@ export default function CustomerDetailPage() {
                     : undefined
                 }
               />
+              {/* 备注常显（2026-12-08 主人截图）：个人客户详情里找不到备注，
+                  以为是个人客户没有这个字段。实际字段一直在编辑弹窗里，
+                  只是空值被 hideIfEmpty 藏了。备注空着也是信息（说明没记），
+                  所以固定占一行，空时写明「未填写」。 */}
               <Field
                 className="customer-field-full"
                 label="备注"
-                value={customer.remark ?? '-'}
-                hideIfEmpty
+                value={customer.remark?.trim() || '未填写'}
               />
               <div style={{ gridColumn: '1 / -1' }}>
                 <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 6 }}>
