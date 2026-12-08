@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useDebouncedValue } from '../../shared/use-debounced-value'
 import { parseOptionalDecimal } from '../../shared/number-input'
 import { UNRATED_OPTION, customerLevelPayload } from '../../shared/customer-level'
 import { listDictionaries } from '../../shared/api/settings'
@@ -158,6 +159,12 @@ export default function LeadListPage() {
     setKeyword(keywordInput.trim())
     setPage(1)
   }
+  /* 输入即查（2026-12-08 主人）：输入停 300ms 自动提交，不用回车或点查询 */
+  const debouncedKeyword = useDebouncedValue(keywordInput)
+  useEffect(() => {
+    setKeyword(debouncedKeyword.trim())
+    setPage(1)
+  }, [debouncedKeyword])
 
   const listStatus = onlyUnassigned ? 'pending' : status
   const requestedLeadId = Number(searchParams.get('lead'))

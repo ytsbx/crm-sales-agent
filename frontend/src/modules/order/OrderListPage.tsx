@@ -1,4 +1,5 @@
 import { skuLabel } from '../../shared/sku-label'
+import { useDebouncedValue } from '../../shared/use-debounced-value'
 import { useEffect, useRef, useState } from 'react'
 import { newRequestKey } from '../../shared/api/requestKey'
 import { requiredQuantityText } from '../../shared/number-input'
@@ -85,8 +86,45 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
   }, [])
-  const [keywordInput, setKeywordInput] = useState('')
-  const [keyword, setKeyword] = useState('')
+  /* 2026-12-08 主人：「我输入一个字就要能自动查，不要我点查询」。
+     四个搜索框各自独立、可叠加：订单号 / 客户名称 / 产品名称 / 型号规格。
+     输入停 300ms 自动提交（useDebouncedValue），回车和「查询」按钮立即提交。 */
+  const [orderNoInput, setOrderNoInput] = useState('')
+  const [customerNameInput, setCustomerNameInput] = useState('')
+  const [productNameInput, setProductNameInput] = useState('')
+  const [modelInput, setModelInput] = useState('')
+  const [filters, setFilters] = useState({ order_no: '', customer_name: '', product_name: '', model: '' })
+  const debouncedOrderNo = useDebouncedValue(orderNoInput)
+  const debouncedCustomerName = useDebouncedValue(customerNameInput)
+  const debouncedProductName = useDebouncedValue(productNameInput)
+  const debouncedModel = useDebouncedValue(modelInput)
+  useEffect(() => {
+    setFilters({
+      order_no: debouncedOrderNo.trim(),
+      customer_name: debouncedCustomerName.trim(),
+      product_name: debouncedProductName.trim(),
+      model: debouncedModel.trim(),
+    })
+    setPage(1)
+  }, [debouncedOrderNo, debouncedCustomerName, debouncedProductName, debouncedModel])
+  const commitSearch = () => {
+    setFilters({
+      order_no: orderNoInput.trim(),
+      customer_name: customerNameInput.trim(),
+      product_name: productNameInput.trim(),
+      model: modelInput.trim(),
+    })
+    setPage(1)
+  }
+  const resetSearch = () => {
+    setOrderNoInput('')
+    setCustomerNameInput('')
+    setProductNameInput('')
+    setModelInput('')
+    setFilters({ order_no: '', customer_name: '', product_name: '', model: '' })
+    setStatus(undefined)
+    setPage(1)
+  }
   const [status, setStatus] = useState<string | undefined>()
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
@@ -106,8 +144,8 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
   })
 
   const ordersQuery = useQuery({
-    queryKey: ['orders', { keyword, status, page, pageSize }],
-    queryFn: () => listOrders({ keyword, status, page, page_size: pageSize }),
+    queryKey: ['orders', { ...filters, status, page, pageSize }],
+    queryFn: () => listOrders({ ...filters, status, page, page_size: pageSize }),
     enabled: activeKey === 'orders',
   })
   const receivablesQuery = useQuery({
@@ -607,15 +645,39 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
             <>
               <div className="toolbar">
                 <Input
-                  aria-label="搜索订单号或客户名称"
-                  placeholder="搜索订单号或客户名称"
-                  value={keywordInput}
-                  onChange={setKeywordInput}
-                  onEnterPress={() => {
-                    setKeyword(keywordInput.trim())
-                    setPage(1)
-                  }}
-                  style={{ width: 220 }}
+                  aria-label="订单号"
+                  placeholder="请输入订单号"
+                  value={orderNoInput}
+                  onChange={setOrderNoInput}
+                  onEnterPress={commitSearch}
+                  style={{ width: 170 }}
+                  showClear
+                />
+                <Input
+                  aria-label="客户名称"
+                  placeholder="请输入客户名称"
+                  value={customerNameInput}
+                  onChange={setCustomerNameInput}
+                  onEnterPress={commitSearch}
+                  style={{ width: 170 }}
+                  showClear
+                />
+                <Input
+                  aria-label="产品名称"
+                  placeholder="请输入产品名称"
+                  value={productNameInput}
+                  onChange={setProductNameInput}
+                  onEnterPress={commitSearch}
+                  style={{ width: 170 }}
+                  showClear
+                />
+                <Input
+                  aria-label="型号规格"
+                  placeholder="请输入型号规格"
+                  value={modelInput}
+                  onChange={setModelInput}
+                  onEnterPress={commitSearch}
+                  style={{ width: 170 }}
                   showClear
                 />
                 <Select
@@ -636,15 +698,13 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
                   style={{ width: 150 }}
                   showClear
                 />
-                <Button
-                  type="tertiary"
-                  theme="borderless"
-                  onClick={() => {
-                  setKeyword(keywordInput.trim())
-                  setPage(1)
-                  }}
-                >
+                {/* 查询按钮统一空心蓝边（主人 2026-12-08：不要实心、不用图标），
+                    与线索中心同款；输入即查后它只是「立即查一次」的兜底入口 */}
+                <Button type="primary" theme="outline" onClick={commitSearch}>
                   查询
+                </Button>
+                <Button theme="borderless" onClick={resetSearch}>
+                  重置
                 </Button>
                 {/* 手工建单不需要"客户已接受报价"却计入业绩，口径是**只有主管能用**：
                     后端按 order:assign 把守，按钮跟着同一权限点走（不能只靠前端隐藏，

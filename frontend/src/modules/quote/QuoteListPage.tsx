@@ -287,8 +287,8 @@ export default function QuoteListPage() {
             </span>
           )}
           <Button
-            type="tertiary"
-            theme="borderless"
+            type="primary"
+            theme="outline"
             onClick={() => {
             setKeyword(keywordInput.trim())
             setPage(1)

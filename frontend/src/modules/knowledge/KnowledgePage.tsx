@@ -3,6 +3,7 @@ import AutoOaSync from '../../shared/components/AutoOaSync'
 import ApplicantIdentity from '../../shared/components/ApplicantIdentity'
 import { formatBeijingDate, formatBeijingTime } from '../../shared/beijing-time'
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
+import { useDebouncedValue } from '../../shared/use-debounced-value'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -140,6 +141,12 @@ export default function KnowledgePage() {
     setKeyword(keywordInput.trim())
     setPage(1)
   }
+  /* 输入即查（2026-12-08 主人）：输入停 300ms 自动提交，不用回车或点查询 */
+  const debouncedKeyword = useDebouncedValue(keywordInput)
+  useEffect(() => {
+    setKeyword(debouncedKeyword.trim())
+    setPage(1)
+  }, [debouncedKeyword])
   const resetInquiryFilters = (includeScope = false) => {
     setKeywordInput('')
     setKeyword('')
@@ -1015,7 +1022,7 @@ export default function KnowledgePage() {
             style={{ width: 130 }}
             showClear
           />
-          <Button theme="borderless" onClick={searchInquiries}>搜索</Button>
+          <Button type="primary" theme="outline" onClick={searchInquiries}>查询</Button>
           {canManage && <Button theme="solid" onClick={openCreate}>
             记录定制询价
           </Button>}

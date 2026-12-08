@@ -52,7 +52,7 @@ from app.modules.order.schema import (
     ShipmentBatchShip,
 )
 from app.modules.payment.model import PaymentRecord, ReceivablePlan
-from app.modules.product.model import Sku
+from app.modules.product.model import Product, Sku
 from app.modules.quote.model import Quote, QuoteVersion
 from app.modules.user.model import User
 
@@ -71,6 +71,10 @@ async def list_orders(
     session: AsyncSession = Depends(get_db),
     delivery_before: date | None = None,
     mine: bool = False,
+    order_no: str | None = None,
+    customer_name: str | None = None,
+    product_name: str | None = None,
+    model: str | None = None,
 ):
     stmt = select(SalesOrder)
     if opportunity_id is not None:
@@ -83,6 +87,54 @@ async def list_orders(
         )
         stmt = stmt.where(
             SalesOrder.order_no.ilike(pattern) | SalesOrder.customer_id.in_(matching_customers)
+        )
+    # 2026-12-08 主人：订单中心四个搜索框（订单号/客户名称/产品名称/型号规格）
+    # 输入即查。四个条件各自独立、可叠加；产品/型号要穿过订单明细→SKU→产品。
+    order_no_term = (order_no or "").strip()
+    if order_no_term:
+        stmt = stmt.where(SalesOrder.order_no.ilike(f"%{order_no_term}%"))
+    customer_term = (customer_name or "").strip()
+    if customer_term:
+        pattern = f"%{customer_term}%"
+        stmt = stmt.where(
+            SalesOrder.customer_id.in_(
+                select(Customer.id).where(
+                    Customer.name.ilike(pattern) | Customer.short_name.ilike(pattern)
+                )
+            )
+        )
+    product_term = (product_name or "").strip()
+    if product_term:
+        pattern = f"%{product_term}%"
+        # 定制件投产前没有 SKU，名称只留在明细快照里，所以快照也要匹配
+        stmt = stmt.where(
+            SalesOrder.id.in_(
+                select(SalesOrderItem.order_id)
+                .join(Sku, Sku.id == SalesOrderItem.sku_id)
+                .join(Product, Product.id == Sku.product_id)
+                .where(Product.name.ilike(pattern) | Sku.name.ilike(pattern))
+            )
+            | SalesOrder.id.in_(
+                select(SalesOrderItem.order_id).where(
+                    SalesOrderItem.sku_snapshot.ilike(pattern)
+                )
+            )
+        )
+    model_term = (model or "").strip()
+    if model_term:
+        pattern = f"%{model_term}%"
+        stmt = stmt.where(
+            SalesOrder.id.in_(
+                select(SalesOrderItem.order_id)
+                .join(Sku, Sku.id == SalesOrderItem.sku_id)
+                .where(Sku.sku_code.ilike(pattern) | Sku.specification.ilike(pattern))
+            )
+            | SalesOrder.id.in_(
+                select(SalesOrderItem.order_id).where(
+                    SalesOrderItem.specification.ilike(pattern)
+                    | SalesOrderItem.sku_snapshot.ilike(pattern)
+                )
+            )
         )
     if status:
         stmt = stmt.where(SalesOrder.status == status)

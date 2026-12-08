@@ -1,6 +1,7 @@
 import { formatBeijingTime, formatBeijingDate } from '../../shared/beijing-time'
 import { humanizeBackendText } from '../../shared/humanize-text'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useDebouncedValue } from '../../shared/use-debounced-value'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Banner, Button, Dropdown, Empty, Input, Modal, Popconfirm, Select, Table, Tag, Toast } from '@douyinfe/semi-ui'
@@ -454,6 +455,13 @@ export default function WeComPage() {
   const [importPreview, setImportPreview] = useState<WeComLeadImportPreview | null>(null)
   const [keywordInput, setKeywordInput] = useState(linkedKeyword)
   const [keyword, setKeyword] = useState(linkedKeyword)
+  /* 输入即查（2026-12-08 主人）：输入停 300ms 自动提交，不用回车或点查询 */
+  const debouncedKeyword = useDebouncedValue(keywordInput)
+  useEffect(() => {
+    setKeyword(debouncedKeyword.trim())
+    setPage(1)
+    setGroupPage(1)
+  }, [debouncedKeyword])
   const [holdReason, setHoldReason] = useState<string>()
   const [page, setPage] = useState(1)
   const [activeId, setActiveId] = useState<number | null>(null)

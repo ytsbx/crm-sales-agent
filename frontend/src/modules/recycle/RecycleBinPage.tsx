@@ -13,6 +13,7 @@ import { formatBeijingTime } from '../../shared/beijing-time'
  */
 
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { useDebouncedValue } from '../../shared/use-debounced-value'
 
 /** 卡片按内容收住，不被页面容器拉满（回收站每页最多 10 行，用不着撑整屏）。 */
 const HUG = { flex: '0 0 auto' } as CSSProperties
@@ -59,11 +60,17 @@ function usePageSize(initial = 10) {
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(initial)
   const [keyword, setKeyword] = useState('')
+  /* 输入即查（2026-12-08 主人）：input 是框里即时文字，keyword 停 300ms 才提交，
+     否则每敲一个字打一次接口 */
+  const [input, setInput] = useState('')
+  const debouncedInput = useDebouncedValue(input)
+  useEffect(() => { setKeyword(debouncedInput.trim()); setPage(1) }, [debouncedInput])
   return {
     page,
     pageSize,
     keyword,
-    search: (value: string) => { setKeyword(value); setPage(1) },
+    input,
+    search: (value: string) => { setInput(value) },
     setPage,
     // 改每页条数要回到第一页，否则可能停在一个不存在的页码上（表格空）
     changePageSize: (size: number) => {
@@ -253,7 +260,7 @@ function LeadsPanel() {
       {/* 一个 380 宽的搜索框孤零零占一整行，右边 700 多像素全是白（主人「右边又空」）。
           右边补上条数与范围说明，一眼知道这一屏有多少条、能看到谁的记录。 */}
       <div className="list-search-row">
-        <Input showClear value={pager.keyword} onChange={pager.search} placeholder="搜索线索、公司、联系人或手机" style={{ width: 380 }} />
+        <Input showClear value={pager.input} onChange={pager.search} placeholder="搜索线索、公司、联系人或手机" style={{ width: 380 }} />
         <span className="list-search-note">共 {query.data?.total ?? 0} 条 · 只列自己有权查看的删除记录</span>
       </div>
         <Table<RecycleLead>
@@ -441,7 +448,7 @@ function ProductsPanel() {
     <>
       <SectionCard title="已删除的产品（恢复时连带恢复它名下的 SKU）" style={HUG}>
         <div className="list-search-row">
-          <Input showClear value={productPager.keyword} onChange={productPager.search} placeholder="搜索产品名称" style={{ width: 380 }} />
+          <Input showClear value={productPager.input} onChange={productPager.search} placeholder="搜索产品名称" style={{ width: 380 }} />
           <span className="list-search-note">共 {productQuery.data?.total ?? 0} 条 · 只列自己有权查看的删除记录</span>
         </div>
         <Table<RecycleProduct>
@@ -463,7 +470,7 @@ function ProductsPanel() {
       </SectionCard>
       <SectionCard title="已删除的 SKU" style={HUG}>
         <div className="list-search-row">
-          <Input showClear value={skuPager.keyword} onChange={skuPager.search} placeholder="搜索SKU编码、名称或规格" style={{ width: 380 }} />
+          <Input showClear value={skuPager.input} onChange={skuPager.search} placeholder="搜索SKU编码、名称或规格" style={{ width: 380 }} />
           <span className="list-search-note">共 {skuQuery.data?.total ?? 0} 条 · 只列自己有权查看的删除记录</span>
         </div>
         <Table<RecycleSku>
@@ -757,7 +764,7 @@ function CustomersPanel() {
           {canRestoreOwn && !canRestoreAny ? '你只能恢复自己负责的客户。' : ''}
         </p>
         <div className="list-search-row">
-          <Input showClear value={pager.keyword} onChange={pager.search} placeholder="搜索客户名称或简称" style={{ width: 380 }} />
+          <Input showClear value={pager.input} onChange={pager.search} placeholder="搜索客户名称或简称" style={{ width: 380 }} />
           <span className="list-search-note">共 {query.data?.total ?? 0} 条 · 只列自己有权查看的删除记录</span>
         </div>
         <Table<RecycleCustomer>
@@ -842,7 +849,7 @@ function SamplesPanel() {
   const restore = useMutation({ mutationFn: restoreSample,
     onSuccess: () => { Toast.success('样品申请已恢复'); void cache.invalidateQueries({ queryKey: ['recycle', 'samples'] }); void cache.invalidateQueries({ queryKey: ['samples'] }) },
     onError: (error: Error) => Toast.error(error.message) })
-  return <SectionCard style={HUG}><div className="list-search-row"><Input showClear value={pager.keyword} onChange={pager.search} placeholder="搜索客户或商机" style={{ width: 380 }} /><span className="list-search-note">共 {query.data?.total ?? 0} 条 · 只列自己有权查看的删除记录</span></div>
+  return <SectionCard style={HUG}><div className="list-search-row"><Input showClear value={pager.input} onChange={pager.search} placeholder="搜索客户或商机" style={{ width: 380 }} /><span className="list-search-note">共 {query.data?.total ?? 0} 条 · 只列自己有权查看的删除记录</span></div>
     <Table<SampleRequestRow> className="recycle-table" rowKey="id" dataSource={query.data?.items ?? []} loading={query.isLoading} empty={emptyText(query, '回收站里没有样品')}
       columns={[{ title: '客户', dataIndex: 'customer_name' }, { title: '商机', dataIndex: 'opportunity_title' },
         { title: '跟进人', dataIndex: 'owner_name' }, { title: '原状态', dataIndex: 'status_label' },
@@ -867,7 +874,7 @@ function ContractsPanel() {
   const restore = useMutation({ mutationFn: (id: number) => api.post(`/contract-documents/${id}/restore`),
     onSuccess: () => { Toast.success('合同已恢复'); void cache.invalidateQueries({ queryKey: ['recycle', 'contracts'] }); void cache.invalidateQueries({ queryKey: ['contract-documents'] }) },
     onError: (error: Error) => Toast.error(error.message) })
-  return <SectionCard style={HUG}><div className="list-search-row"><Input showClear value={pager.keyword} onChange={pager.search} placeholder="搜索合同编号、名称或客户" style={{ width: 380 }} /><span className="list-search-note">共 {query.data?.total ?? 0} 条 · 只列自己有权查看的删除记录</span></div><Table<RecycleContract> className="recycle-table" rowKey="id" dataSource={query.data?.items ?? []} loading={query.isLoading}
+  return <SectionCard style={HUG}><div className="list-search-row"><Input showClear value={pager.input} onChange={pager.search} placeholder="搜索合同编号、名称或客户" style={{ width: 380 }} /><span className="list-search-note">共 {query.data?.total ?? 0} 条 · 只列自己有权查看的删除记录</span></div><Table<RecycleContract> className="recycle-table" rowKey="id" dataSource={query.data?.items ?? []} loading={query.isLoading}
     empty={emptyText(query, '回收站里没有合同')} columns={[
       { title: '合同编号', dataIndex: 'doc_no' }, { title: '合同名称', dataIndex: 'title' },
       { title: '客户', dataIndex: 'customer_name' }, { title: '原状态', dataIndex: 'status_label' },
@@ -904,7 +911,7 @@ function TemplatesPanel() {
   return (
     <SectionCard style={HUG}>
       <div className="list-search-row">
-        <Input showClear value={pager.keyword} onChange={pager.search} placeholder="搜索资料名称" style={{ width: 380 }} />
+        <Input showClear value={pager.input} onChange={pager.search} placeholder="搜索资料名称" style={{ width: 380 }} />
         <span className="list-search-note">共 {query.data?.total ?? 0} 条 · 仅上传人或管理员可恢复</span>
       </div>
       <Table<LibraryMaterial>

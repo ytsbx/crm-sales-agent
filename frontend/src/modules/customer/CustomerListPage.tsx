@@ -1,5 +1,6 @@
 import { UNRATED_OPTION, customerLevelValue, customerLevelPayload, customerLevelLabel } from '../../shared/customer-level'
 import { useEffect, useRef, useState } from 'react'
+import { useDebouncedValue } from '../../shared/use-debounced-value'
 import PageHeader from '../../shared/components/PageHeader'
 import HelpTip from '../../shared/components/HelpTip'
 import { PoolRecyclePanel } from '../recycle/PoolRecyclePage'
@@ -452,6 +453,12 @@ export default function CustomerListPage() {
     setKeyword(keywordInput.trim())
     setPage(1)
   }
+  /* 输入即查（2026-12-08 主人）：输入停 300ms 自动提交，不用回车或点查询 */
+  const debouncedKeyword = useDebouncedValue(keywordInput)
+  useEffect(() => {
+    setKeyword(debouncedKeyword.trim())
+    setPage(1)
+  }, [debouncedKeyword])
 
   const handleExport = async () => {
     if (!exportPurpose || (exportPurpose === 'other' && !exportPurposeNote.trim())) return
@@ -806,8 +813,8 @@ export default function CustomerListPage() {
             optionList={SCOPE_OPTIONS}
             style={{ width: 140 }}
           />
-          {/* 工具栏只留「新建客户」一个主按钮：查询是入口、不是决定，降成纯文字 */}
-          <Button type="tertiary" theme="borderless" onClick={handleSearch}>查询</Button>
+          {/* 查询统一空心蓝边（主人 2026-12-08：不要实心、不用图标）；输入即查后它是立即查一次的兜底 */}
+          <Button type="primary" theme="outline" onClick={handleSearch}>查询</Button>
           <div style={{ flex: 1 }} />
           {/* 导出独立授权；提示统一由 GuardedButton 渲染，整行显示在按钮下方。 */}
           <GuardedButton

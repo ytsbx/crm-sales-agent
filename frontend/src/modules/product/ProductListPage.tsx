@@ -393,10 +393,10 @@ export default function ProductListPage() {
                 }}
                 showClear
               />
-              {/* 查询是"再筛一次"，不是主操作，降成文字按钮，把实心蓝留给「新建产品」。 */}
+              {/* 查询统一空心蓝边（主人 2026-12-08：不要实心、不用图标）；输入即查后它是立即查一次的兜底 */}
               <Button
-                type="tertiary"
-                theme="borderless"
+                type="primary"
+                theme="outline"
                 onClick={() => {
                   setKeyword(keywordInput.trim())
                   setPage(1)

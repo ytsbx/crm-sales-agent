@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useDebouncedValue } from '../../shared/use-debounced-value'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Button, Input, Select, Table, SideSheet } from '@douyinfe/semi-ui'
@@ -23,12 +24,15 @@ const latestStockTime=(row:Row)=>{
 export default function ProductInventoryPage(){
  const [input,setInput]=useState(''),[keyword,setKeyword]=useState(''),[page,setPage]=useState(1),[size,setSize]=useState(10)
  const [state,setState]=useState<string|undefined>(),[detail,setDetail]=useState<Row|null>(null)
+ /* 输入即查（2026-12-08 主人）：停 300ms 自动提交 */
+ const debouncedInput=useDebouncedValue(input)
+ useEffect(()=>{setKeyword(debouncedInput.trim());setPage(1)},[debouncedInput])
  const query=useQuery({queryKey:['product-inventory',keyword,state,page,size],queryFn:()=>api.get<PageResult<Row>>('/product-inventory',{keyword,stock_state:state,page,page_size:size}),refetchInterval:60000})
  const stockLabel=(stock:Stock)=>stock.qty!=null?qty(stock.qty):!stock.synced_at?(stock.sync_status==='failed'?'同步失败':'待同步'):'无记录'
  return <div className={detail?'page-container inventory-page has-inspector':'page-container inventory-page'}><PageHeader title="产品库存" subtitle="按具体规格查看山东、金华库存，包装资料独立维护"/>
  <SectionCard className="auto-height"><div className="toolbar" style={{flexWrap:'wrap'}}>
  <Input placeholder="搜索商品名称或SKU编码" value={input} onChange={setInput} onEnterPress={()=>{setKeyword(input.trim());setPage(1)}} style={{width:300,maxWidth:'100%'}}/>
- <Button theme="borderless" onClick={()=>{setKeyword(input.trim());setPage(1)}}>查询</Button>
+ <Button type="primary" theme="outline" onClick={()=>{setKeyword(input.trim());setPage(1)}}>查询</Button>
  <Select placeholder="库存情况" showClear value={state} onChange={v=>{setState(v as string|undefined);setPage(1)}} optionList={[{value:'positive',label:'任一仓有库存'},{value:'zero',label:'任一仓零库存'},{value:'missing',label:'任一仓无记录或未同步'}]} style={{width:200}}/>
  <div style={{flex:1}}/><Button theme="outline" onClick={()=>void query.refetch()} loading={query.isFetching}>刷新页面</Button></div>
  <div style={{fontSize:12,color:'var(--crm-text-3)',marginBottom:16}}>显示聚水潭库存量，未扣减订单或拣货锁定；“无记录”不等于零库存。</div>

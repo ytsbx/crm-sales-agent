@@ -5,6 +5,7 @@ import { formatBeijingTime, formatBeijingDate } from '../../shared/beijing-time'
 import SampleDingTalkModal from './SampleDingTalkModal'
 import FormLabel from '../../shared/components/FormLabel'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useDebouncedValue } from '../../shared/use-debounced-value'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 
@@ -388,6 +389,13 @@ export default function SampleListPage() {
 
   const [status, setStatus] = useState<string | undefined>()
   const [keyword, setKeyword] = useState('')
+  /* 输入即查（2026-12-08 主人）：框里即时文字与提交词分开，停 300ms 才查 */
+  const [keywordInput, setKeywordInput] = useState('')
+  const debouncedKeyword = useDebouncedValue(keywordInput)
+  useEffect(() => {
+    setKeyword(debouncedKeyword.trim())
+    setPage(1)
+  }, [debouncedKeyword])
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
 
@@ -1176,8 +1184,8 @@ export default function SampleListPage() {
           <Input
             style={{ width: 220 }}
             placeholder="搜索客户或商机"
-            value={keyword}
-            onChange={setKeyword}
+            value={keywordInput}
+            onChange={setKeywordInput}
             showClear
           />
           <Select

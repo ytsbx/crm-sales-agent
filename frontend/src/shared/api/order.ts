@@ -202,6 +202,11 @@ export function listOrders(query: {
   opportunity_id?: number
   page?: number
   page_size?: number
+  /** 2026-12-08：订单中心四个独立搜索框，输入即查 */
+  order_no?: string
+  customer_name?: string
+  product_name?: string
+  model?: string
 }) {
   return api.get<PageResult<Order>>('/orders', query)
 }

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useDebouncedValue } from '../../shared/use-debounced-value'
 import { Link, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Button, Input, Pagination, Select, Spin, Table } from '@douyinfe/semi-ui'
@@ -24,6 +25,12 @@ export default function ProductBundleCatalogPanel() {
   const navigate = useNavigate()
   const [keywordInput, setKeywordInput] = useState('')
   const [keyword, setKeyword] = useState('')
+  /* 输入即查（2026-12-08 主人）：输入停 300ms 自动提交，不用回车或点查询 */
+  const debouncedKeyword = useDebouncedValue(keywordInput)
+  useEffect(() => {
+    setKeyword(debouncedKeyword.trim())
+    setPage(1)
+  }, [debouncedKeyword])
   const [status, setStatus] = useState<string | undefined>(undefined)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
@@ -140,8 +147,8 @@ export default function ProductBundleCatalogPanel() {
               showClear
             />
             <Button
-              theme="borderless"
-              type="tertiary"
+              type="primary"
+              theme="outline"
               onClick={() => {
                 setKeyword(keywordInput.trim())
                 setPage(1)

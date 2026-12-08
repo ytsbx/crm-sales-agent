@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useDebouncedValue } from '../../shared/use-debounced-value'
 import { parseOptionalDecimal } from '../../shared/number-input'
 import { calendarDay } from '../../shared/calendar-day'
 import PageHeader from '../../shared/components/PageHeader'
@@ -65,6 +66,12 @@ export default function OpportunityListPage() {
 
   const [keywordInput, setKeywordInput] = useState('')
   const [keyword, setKeyword] = useState('')
+  /* 输入即查（2026-12-08 主人）：输入停 300ms 自动提交，不用回车或点查询 */
+  const debouncedKeyword = useDebouncedValue(keywordInput)
+  useEffect(() => {
+    setKeyword(debouncedKeyword.trim())
+    setPage(1)
+  }, [debouncedKeyword])
   const [status, setStatus] = useState<string>('open')
   const [stageId, setStageId] = useState<number | undefined>()
   const [view, setView] = useState<'table' | 'board'>('table')
@@ -322,8 +329,8 @@ export default function OpportunityListPage() {
             disabled={view === 'board'}
           />
           <Button
-            type="tertiary"
-            theme="borderless"
+            type="primary"
+            theme="outline"
             onClick={() => {
             setKeyword(keywordInput.trim())
             setPage(1)
