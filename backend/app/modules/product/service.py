@@ -186,7 +186,8 @@ def build_product_stmt(
         variants = {keyword, re.sub(r"(\d+)号", r"\1#", keyword), re.sub(r"(\d+)号", r"#\1", keyword)}
         branches = []
         for variant in variants:
-            terms = keyword_terms(variant)
+            # 还原变体整串匹配，不再拆词：避免「80」和「#」分散在两处也算命中
+            terms = keyword_terms(variant) if variant == keyword else [variant]
             if not terms:
                 continue
             product_conditions = []
