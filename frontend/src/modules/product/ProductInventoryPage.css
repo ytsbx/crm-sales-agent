@@ -1,7 +1,7 @@
 /* Override global table centering only for this business table. */
 .product-inventory-table .semi-table-thead > .semi-table-row > .semi-table-row-head,
 .product-inventory-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell {
-  text-align: left !important;
+  text-align: left;
 }
 .product-inventory-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell > div {
   justify-content: flex-start !important;
@@ -304,6 +304,10 @@
   font-size: 14px;
   line-height: 1;
 }
+
+/* 行本身可点开右侧资料栏；不额外占一列操作按钮 */
+.product-inventory-table .semi-table-tbody > .semi-table-row { cursor: pointer; }
+.product-inventory-table .semi-table-tbody > .semi-table-row:hover > .semi-table-row-cell { background: #f8faff; }
 
 /* 当前查看的行留一层很浅的底色，和右侧详情栏对应 */
 .product-inventory-table .semi-table-tbody > .semi-table-row.is-inspecting > .semi-table-row-cell {
