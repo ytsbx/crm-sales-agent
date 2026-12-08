@@ -567,8 +567,10 @@ export default function ContractBuilderPage() {
   }
 
   return (
-    // 表单页收窄到 1200：宽屏下明细表 8 列被拉得太开，数字离表头很远，读着累
-    <div className="page-container" style={{ maxWidth: 1200, margin: '0 auto' }}>
+    // 2026-12-08 主人：这页是独立路由（新开页），不是侧栏弹窗，铺满整幅。
+    // 原来收窄到 1200 是怕宽屏下明细表 8 列被拉太开；真要管列宽应该在表格
+    // 列上定 width，而不是把整页挤窄、两侧留一大片灰底。
+    <div className="page-container">
       <PageHeader
         title="生成合同"
         subtitle="先填完保存，核对无误再导出 Word；蓝色是系统带入，灰色是必须自己填。"
