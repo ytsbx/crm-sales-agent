@@ -39,7 +39,6 @@ function noticeSummary(raw: string | null | undefined): string {
       else if (src) {
         try { bits.push(`来源：${new URL(src).hostname.replace(/^www\./, '')}`) } catch { /* 链接坏了就不提来源 */ }
       } else if (typeof p.source === 'string' && p.source !== 'local') bits.push(`来源：${p.source}`)
-      if (typeof p.occurred_at === 'string') bits.push(formatBeijingTime(p.occurred_at))
       if (bits.length) return bits.join(' · ')
     } catch { /* 不是合法 JSON 就按普通正文处理 */ }
   }
@@ -252,9 +251,24 @@ export default function NotificationBell() {
             : type === 'product_name_change' || type === 'product_field_change' ? '去处理资料待确认'
             : type === 'product_jst_auto_update' || type === 'product' ? '查看产品'
             : '查看相关记录'
-          const message = noticeSummary(isRecycle
+          let message = noticeSummary(isRecycle
             ? item.content?.replace('系统设置 → 业务规则 → 回收待复核', '客户中心 → 回收复核')
             : item.content)
+          // 标题已经写在第一行，正文里再重复一遍就是废话（2026-12-08 主人「还是不够好看」）
+          if (item.title && message.includes(item.title)) {
+            message = message
+              .replace(item.title, '')
+              .replace(/」\s*[:：]\s*/g, '」 ')
+              .replace(/^[\s:：,，·\-–]+/, '')
+              .trim()
+          }
+          const activate = () => {
+            if (!item.read) readMutation.mutate(item.id)
+            if (destination) {
+              setOpen(false)
+              navigate(destination)
+            }
+          }
           const Body = destination || !item.read ? 'button' : 'div'
           return (
             <article key={item.id} className="notice-item">
@@ -271,8 +285,8 @@ export default function NotificationBell() {
                     <span style={{ fontWeight: item.read ? 500 : 650 }}>{item.title}</span>
                   </span>
                   {message && <span className="notice-item-content">{message}</span>}
-                  {Body === 'button' && <span className="notice-item-action">{actionLabel}</span>}
                 </Body>
+                <span className="notice-item-time">{formatBeijingTime(item.created_at)}</span>
                 <Button
                   size="small"
                   theme="borderless"
@@ -282,18 +296,11 @@ export default function NotificationBell() {
                   onClick={() => dismissMutation.mutate(item.id)}
                 >移除</Button>
               </div>
-              <div
-                style={{
-                  color: 'var(--crm-text-3)',
-                  fontSize: 11,
-                  marginTop: 6,
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 8,
-                  flexWrap: 'wrap',
-                }}
-              >
-                <span>{formatBeijingTime(item.created_at)}</span>
+              {(Body === 'button' || item.wecom_status === 'failed' || item.wecom_status === 'skipped' || item.can_redispatch) && (
+              <div className="notice-item-foot">
+                {Body === 'button' && (
+                  <button type="button" className="notice-item-action" onClick={activate}>{actionLabel}</button>
+                )}
                 {item.wecom_status === 'failed' && (
                   <Tag color="red" type="light" size="small">
                     企微投递失败
@@ -322,6 +329,7 @@ export default function NotificationBell() {
                   </>
                 )}
               </div>
+              )}
               {/*
                 ⚠️ 原因**两种状态都要显示**（2026-10-13 修）：原来只在 failed 时渲染，
                 于是「未投递」那一行看不出任何原因 —— 而"未投递"恰恰是最需要解释的
