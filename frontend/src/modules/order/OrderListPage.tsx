@@ -650,7 +650,7 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
                   value={orderNoInput}
                   onChange={setOrderNoInput}
                   onEnterPress={commitSearch}
-                  style={{ width: 170 }}
+                  style={{ width: 150 }}
                   showClear
                 />
                 <Input
@@ -659,7 +659,7 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
                   value={customerNameInput}
                   onChange={setCustomerNameInput}
                   onEnterPress={commitSearch}
-                  style={{ width: 170 }}
+                  style={{ width: 150 }}
                   showClear
                 />
                 <Input
@@ -668,7 +668,7 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
                   value={productNameInput}
                   onChange={setProductNameInput}
                   onEnterPress={commitSearch}
-                  style={{ width: 170 }}
+                  style={{ width: 150 }}
                   showClear
                 />
                 <Input
@@ -677,7 +677,7 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
                   value={modelInput}
                   onChange={setModelInput}
                   onEnterPress={commitSearch}
-                  style={{ width: 170 }}
+                  style={{ width: 150 }}
                   showClear
                 />
                 <Select
@@ -687,6 +687,7 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
                     setStatus(value as string | undefined)
                     setPage(1)
                   }}
+                  style={{ width: 130 }}
                   optionList={[
                     { value: 'pending', label: '待生产' },
                     { value: 'in_production', label: '生产中' },
@@ -695,7 +696,6 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
                     { value: 'completed', label: '交付已完成' },
                     { value: 'cancelled', label: '已取消' },
                   ]}
-                  style={{ width: 150 }}
                   showClear
                 />
                 {/* 查询按钮统一空心蓝边（主人 2026-12-08：不要实心、不用图标），
@@ -706,6 +706,7 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
                 <Button theme="borderless" onClick={resetSearch}>
                   重置
                 </Button>
+                <div style={{ flex: 1 }} />
                 {/* 手工建单不需要"客户已接受报价"却计入业绩，口径是**只有主管能用**：
                     后端按 order:assign 把守，按钮跟着同一权限点走（不能只靠前端隐藏，
                     但也不该让业务员点到一个必然 403 的按钮）。 */}
