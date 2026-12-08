@@ -1,0 +1,42 @@
+{
+  "deployed_commit": "7f071e9d099c2e66aafacb6b8240150c4a03fdbb",
+  "deployed_at": "2026-12-08 22:21:49 CST",
+  "release": {
+    "status": "verified",
+    "files": 652,
+    "deployed_commit": "7f071e9d099c2e66aafacb6b8240150c4a03fdbb",
+    "web_deployed_commit": "7f071e9d099c2e66aafacb6b8240150c4a03fdbb"
+  },
+  "backup": {
+    "release": "/opt/crm-sales-agent/backup/unified-7f071e9d099c-yc4jwhh0",
+    "skus": "/opt/crm-sales-agent/backup/bundle-ownership-20261208/skus-before.sql",
+    "affected_rows": "/opt/crm-sales-agent/backup/bundle-ownership-20261208/affected-before.tsv"
+  },
+  "repair_applied_at": "2026-12-08 22:22:04 CST",
+  "moves": [
+    {"sku": "993163Q01", "from_product_id": 177, "from_product_name": "一次性浴袋", "to_product_id": 682, "to_product_name": "款式 3163Q", "style": "3163Q"},
+    {"sku": "99605401", "from_product_id": 178, "from_product_name": "充气泵", "to_product_id": 767, "to_product_name": "款式 6054", "style": "6054"},
+    {"sku": "99605402", "from_product_id": 178, "from_product_name": "充气泵", "to_product_id": 767, "to_product_name": "款式 6054", "style": "6054"},
+    {"sku": "99N0007", "from_product_id": 7, "from_product_name": "沐浴用品配件", "to_product_id": 885, "to_product_name": "款式 99N", "style": "99N"}
+  ],
+  "audit_ids": [1346, 1347, 1348, 1349],
+  "post_repair_counts": {
+    "3163Q": 2,
+    "6054": 4,
+    "99N": 7,
+    "99W": 36
+  },
+  "post_repair_sync": {
+    "product_bundle_finished_at": "2026-12-08 22:22:57 CST",
+    "status": "idle",
+    "last_error": null,
+    "records_collected": 3536
+  },
+  "health": {
+    "http": 200,
+    "status": "up",
+    "database": "ok",
+    "public_entry": "main-C-xiWfpL.js"
+  },
+  "note": "只修改 4 个 SKU 的 product_id，并写入 4 条 sku_bundle_reparent 审计；未改产品名、SKU 编码、组合装组成或库存。同步跑完一轮后归属未回退。"
+}

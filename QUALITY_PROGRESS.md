@@ -9239,3 +9239,11 @@
 - 新增 `backend/scripts/repair_bundle_product_ownership.py`：默认 dry-run，`--apply` 才写；按 `sku_code -> 款号` 锁定并复核当前产品、目标产品、SKU 状态，逐条写 `sku_bundle_reparent` 审计。生产只读预览输出 4 条计划（993163Q01→682、99605401/02→767、99N0007→885），未执行 apply。
 - 测试：后端全量 pytest 通过（含 `test_product_bundles.py` 21 条，组合装 + 聚水潭同步 + 父级名称 + SKU 总览 53 条）。证据更正：`summary.json`、`sku-diff.csv`，新增 `ownership-scan.json`。
 - 未部署生产、未改生产数据。待主人批准后再执行归属修复脚本并发布；否则线上仍按旧逻辑，4 个 SKU 继续挂在组件产品下。
+
+## 2026-12-08 晚：组合装归属修复上线（7f071e9d）
+
+- 发布：按主人“修复”指令，构建并部署 `7f071e9d`。包 SHA256 `fa042c60c35b5e8522444643c53b34b6ba6b6d5bab76c83600c9f1f84b4fda60`；生产预检通过，`release.py deploy --apply` 返回 `verified`，652 文件，备份 `/opt/crm-sales-agent/backup/unified-7f071e9d099c-yc4jwhh0`。
+- 数据备份：修复前导出 `skus` 表到 `/opt/crm-sales-agent/backup/bundle-ownership-20261208/skus-before.sql`（4.7M），并留存 4 行修复前快照 `affected-before.tsv`。
+- 数据修复：22:22:04 CST 执行 `repair_bundle_product_ownership.py --apply`，4 个 SKU 迁移：993163Q01→682、99605401/99605402→767、99N0007→885；审计 ID 1346-1349（`sku_bundle_reparent`）。未改产品名、SKU 编码、组合装组成或库存。
+- 复核：3163Q=2、6054=4、99N=7、99W=36，均与聚水潭一致；22:22:57 组合装同步完成，`product_bundle_all_states` 状态 idle、`last_error` 空、3536 条，4 个 SKU 未回退。服务 active，8010 `/health` 200 且 database ok；`DEPLOYED_COMMIT`/`WEB_DEPLOYED_COMMIT`/`RELEASE.json` 均为 `7f071e9d`，公网入口仍为 `main-C-xiWfpL.js`。
+- 证据：`ops/evidence/product-placeholder-names-20261208/production-repair-20261208.json`。产品名仍是「款式 款号」，按主人先前口径不补名。
