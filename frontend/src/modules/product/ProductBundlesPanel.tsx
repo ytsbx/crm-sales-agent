@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { displayName } from '../../shared/display-name'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button, Dropdown, Pagination, Popconfirm, Spin, Tag, Toast } from '@douyinfe/semi-ui'
@@ -55,7 +56,7 @@ export default function ProductBundlesPanel({ productId, onEdit, onImages, onTog
             <div className="bundle-card-head">
               <div className="bundle-card-heading">
                 <div className="bundle-card-title">
-                  <h3>{row.name || row.sku_code}</h3>
+                  <h3>{displayName(row.name) || row.sku_code}</h3>
                   <Tag color={row.status === 'active' ? 'green' : 'grey'}>{row.status === 'active' ? '可用' : '不可用'}</Tag>
                 </div>
                 <div className="bundle-card-meta">
@@ -105,7 +106,7 @@ export default function ProductBundlesPanel({ productId, onEdit, onImages, onTog
                       title={`查看 SKU：${item.name || item.code}`}
                     >
                       <div className="bundle-component-copy">
-                        <span>{item.name || item.code}</span>
+                        <span>{displayName(item.name) || item.code}</span>
                         {item.name && <span className="bundle-component-code">{item.code}</span>}
                         {!item.product_id && <em>资料尚不可用</em>}
                       </div>

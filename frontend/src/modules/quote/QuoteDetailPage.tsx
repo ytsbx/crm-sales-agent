@@ -1,4 +1,5 @@
 import { customerLevelLabel } from '../../shared/customer-level'
+import { displayName } from '../../shared/display-name'
 import { showDownloadResult } from '../../shared/download-feedback'
 import { requiredQuantityText } from '../../shared/number-input'
 import { IconEditStroked, IconExport, IconFile, IconMail } from '@douyinfe/semi-icons'
@@ -1055,10 +1056,10 @@ export default function QuoteDetailPage() {
           {/* 表格单元格默认 `nowrap + ellipsis`，只写 overflowWrap 不生效 ——
               必须显式 whiteSpace: normal 才能折行（实测：内层 div 宽 474 被 190 宽的格子裁成「…」） */}
           <div
-            title={record.sku_name || v || '未命名产品'}
+            title={displayName(record.sku_name) || v || '未命名产品'}
             style={{ overflowWrap: 'anywhere', whiteSpace: 'normal' }}
           >
-            {record.sku_name || v || '未命名产品'}
+            {displayName(record.sku_name) || v || '未命名产品'}
             {record.is_custom && (
               <Tag size="small" type="light" style={{ marginLeft: 6 }}>
                 定制

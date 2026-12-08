@@ -180,8 +180,15 @@ def build_product_stmt(
         #
         # 软删的 SKU 不算（`deleted_at is null`）：它已经不在 SKU 列表里了，
         # 拿它把产品搜出来会让人以为那个 SKU 还在。
-        terms = keyword_terms(keyword)
-        if terms:
+        # 2026-12-08 主人：显示层 80#→80号、#70→70号，搜索也要认「号」打法。
+        # 拆词会把「70号」拆成 70 / 号 两截，逐词还原救不回来；所以整词先做
+        # 双向还原（80号→80#、70号→#70）生成变体，每个变体各自拆词命中，再 OR。
+        variants = {keyword, re.sub(r"(\d+)号", r"\1#", keyword), re.sub(r"(\d+)号", r"#\1", keyword)}
+        branches = []
+        for variant in variants:
+            terms = keyword_terms(variant)
+            if not terms:
+                continue
             product_conditions = []
             sku_conditions = []
             for term in terms:
@@ -197,7 +204,9 @@ def build_product_stmt(
                 )
                 .exists()
             )
-            stmt = stmt.where(or_(and_(*product_conditions), matched_sku))
+            branches.append(or_(and_(*product_conditions), matched_sku))
+        if branches:
+            stmt = stmt.where(or_(*branches))
     if status:
         stmt = stmt.where(Product.status == status)
     if product_category == UNCATEGORIZED_FILTER:

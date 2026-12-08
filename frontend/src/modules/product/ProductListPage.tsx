@@ -1,4 +1,5 @@
 import { formatBeijingTime } from '../../shared/beijing-time'
+import { displayName } from '../../shared/display-name'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -252,8 +253,8 @@ export default function ProductListPage() {
             )}
           </span>
           <span className="product-cell-copy">
-            <span className="product-cell-name" title={record.display_name || text}>{record.display_name || text}</span>
-            {record.sku_summary && <span className="product-cell-summary" title={record.sku_summary}>{record.sku_summary}</span>}
+            <span className="product-cell-name" title={displayName(record.display_name || text)}>{displayName(record.display_name || text)}</span>
+            {record.sku_summary && <span className="product-cell-summary" title={displayName(record.sku_summary)}>{displayName(record.sku_summary)}</span>}
             <span className="product-cell-meta">
               <span>{record.jst_style_code ? `款号 ${record.jst_style_code}` : `产品编号 ${record.id}`}</span>
             </span>

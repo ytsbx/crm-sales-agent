@@ -8,6 +8,7 @@
 直接 422）。换个前缀比调整注册顺序更不容易被后来的人改坏。
 """
 
+import re
 from decimal import Decimal, InvalidOperation
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
@@ -511,6 +512,10 @@ async def list_skus(
         like = f"%{keyword.strip()}%"
         stmt = stmt.where(
             Sku.sku_code.ilike(like) | Sku.name.ilike(like) | Sku.specification.ilike(like)
+            | Sku.name.ilike(f"%{re.sub(r'(\d+)号', r'\1#', keyword.strip())}%")
+            | Sku.name.ilike(f"%{re.sub(r'(\d+)号', r'#\1', keyword.strip())}%")
+            | Sku.specification.ilike(f"%{re.sub(r'(\d+)号', r'\1#', keyword.strip())}%")
+            | Sku.specification.ilike(f"%{re.sub(r'(\d+)号', r'#\1', keyword.strip())}%")
         )
     if product_id:
         stmt = stmt.where(Sku.product_id == product_id)

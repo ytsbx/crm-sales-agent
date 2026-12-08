@@ -1,4 +1,5 @@
 import EmptyState, { emptyTextNode } from '../../shared/components/EmptyState'
+import { displayName } from '../../shared/display-name'
 import { formatBeijingDateTime, formatBeijingTime } from '../../shared/beijing-time'
 import { useTabLabel } from '../../shared/hooks/useTabLabel'
 import { useEffect, useMemo, useState } from 'react'
@@ -499,8 +500,8 @@ export default function ProductDetailPage() {
       width: 200,
       ellipsis: true,
       render: (_: unknown, record: SkuWithWarehouses) => {
-        const name = record.name || product.name || '未命名产品'
-        const title = record.name && record.name !== product.name ? `${product.name} / ${record.name}` : name
+        const name = displayName(record.name || product.name) || '未命名产品'
+        const title = record.name && record.name !== product.name ? `${displayName(product.name)} / ${displayName(record.name)}` : name
         return <span title={title}>{name}</span>
       },
     },
@@ -610,7 +611,7 @@ export default function ProductDetailPage() {
     <div className="page-container">
       <DetailHeader
         style={{ flex: '0 0 auto' }}
-        title={product.display_name || product.name}
+        title={displayName(product.display_name || product.name)}
         meta={
           <>
             <span>SKU 数：{product.sku_count}</span>

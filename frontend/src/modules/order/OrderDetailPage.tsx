@@ -1,4 +1,5 @@
 import { formatBeijingTime } from '../../shared/beijing-time'
+import { displayName } from '../../shared/display-name'
 import { useTabLabel } from '../../shared/hooks/useTabLabel'
 import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
@@ -1662,7 +1663,7 @@ export default function OrderDetailPage() {
        「金额」被切掉半截（2026-11-19 实拍）。首列改成吃剩余宽度，
        其余五列按"够用"收窄：规格 170 / 数量 64 / 单价 104 / 金额 124 / 备注 120，
        1440 下首列自然变宽，两档都不再需要横向滚动。 */
-    { title: '产品名称 / 需求', dataIndex: 'sku_code', width: '100%', render: (code: string | null, row: OrderItem) => <div>{row.sku_snapshot || code || row.inquiry_no_snapshot || '未命名产品'}<div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>{row.sku_snapshot ? code || row.inquiry_no_snapshot : ''}</div></div> },
+    { title: '产品名称 / 需求', dataIndex: 'sku_code', width: '100%', render: (code: string | null, row: OrderItem) => <div>{displayName(row.sku_snapshot) || code || row.inquiry_no_snapshot || '未命名产品'}<div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>{row.sku_snapshot ? code || row.inquiry_no_snapshot : ''}</div></div> },
     { title: '规格', dataIndex: 'specification', width: 170, render: (v: string | null) => v ?? '-' },
     { title: '数量', dataIndex: 'quantity', width: 64, render: (v: number) => v.toLocaleString('zh-CN') },
     // 单价走 formatUnitPrice：保真（最多 4 位）、最少两位、尾零去掉。

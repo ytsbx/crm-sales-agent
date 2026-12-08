@@ -1,4 +1,5 @@
 import { formatBeijingDate, formatBeijingTime, formatBeijingClock } from '../../shared/beijing-time'
+import { displayName } from '../../shared/display-name'
 import { humanizeBackendText } from '../../shared/humanize-text'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -284,7 +285,7 @@ export default function NotificationBell() {
                     {!item.read && <span className="notice-unread-dot" role="img" aria-label="未读" />}
                     <span style={{ fontWeight: item.read ? 500 : 650 }}>{item.title}</span>
                   </span>
-                  {message && <span className="notice-item-content">{message}</span>}
+                  {message && <span className="notice-item-content">{displayName(message)}</span>}
                 </Body>
                 <span className="notice-item-time">{formatBeijingTime(item.created_at)}</span>
                 <Button

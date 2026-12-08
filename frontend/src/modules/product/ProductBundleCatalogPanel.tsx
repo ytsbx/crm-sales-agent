@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { displayName } from '../../shared/display-name'
 import { useDebouncedValue } from '../../shared/use-debounced-value'
 import { Link, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
@@ -61,7 +62,7 @@ export default function ProductBundleCatalogPanel() {
         <div className="product-cell">
           <BundleCover bundle={record} />
           <span className="product-cell-copy">
-            <span className="product-cell-name" title={record.name || text}>{record.name || record.sku_code}</span>
+            <span className="product-cell-name" title={displayName(record.name) || text}>{displayName(record.name) || record.sku_code}</span>
             <span className="product-cell-meta">套装编码 {record.sku_code}</span>
             {record.product_name && (
               <span className="product-cell-meta" title={record.product_name}>所属产品 {record.product_name}</span>
@@ -77,7 +78,7 @@ export default function ProductBundleCatalogPanel() {
       width: '20%',
       render: (_: unknown, record: ProductBundle) => {
         const count = record.component_count ?? record.components.length
-        const preview = record.components.slice(0, 2).map((item) => item.name || item.code).join('、')
+        const preview = record.components.slice(0, 2).map((item) => displayName(item.name) || item.code).join('、')
         return (
           <div className="bundle-catalog-composition">
             <span>{count} 种商品</span>
@@ -186,7 +187,7 @@ export default function ProductBundleCatalogPanel() {
             <div className="bundle-catalog-cards">
               {items.map((record) => {
                 const count = record.component_count ?? record.components.length
-                const preview = record.components.slice(0, 2).map((item) => item.name || item.code).join('、')
+                const preview = record.components.slice(0, 2).map((item) => displayName(item.name) || item.code).join('、')
                 return (
                   <button
                     type="button"
@@ -197,7 +198,7 @@ export default function ProductBundleCatalogPanel() {
                     <BundleCover bundle={record} size={56} />
                     <span className="bundle-catalog-card-body">
                       <span className="bundle-catalog-card-head">
-                        <span className="bundle-catalog-card-title">{record.name || record.sku_code}</span>
+                        <span className="bundle-catalog-card-title">{displayName(record.name) || record.sku_code}</span>
                         <span className={record.status === 'active' ? 'product-status is-active' : 'product-status is-off'}>
                           <StatusDot label={record.status === 'active' ? '可用' : '停用'} tone={record.status === 'active' ? 'green' : 'grey'} />
                         </span>

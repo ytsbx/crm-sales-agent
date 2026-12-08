@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { displayName } from '../../shared/display-name'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Button, Input, Select, Table } from '@douyinfe/semi-ui'
@@ -166,11 +167,11 @@ export default function ProductSkuOverviewPanel() {
         <div className="product-cell">
           <ProductThumb src={row.product_image_url || row.source_image_url} />
           <span className="product-cell-copy">
-            <span className="product-cell-name" title={row.product_display_name || row.product_name || ''}>
-              {row.product_display_name || row.product_name || '未命名产品'}
+            <span className="product-cell-name" title={displayName(row.product_display_name || row.product_name || '')}>
+              {displayName(row.product_display_name || row.product_name) || '未命名产品'}
             </span>
             <span className="sku-product-sub">
-              <span title={row.name || ''}>{row.name || `产品 #${row.product_id}`}</span>
+              <span title={displayName(row.name)}>{displayName(row.name) || `产品 ${row.product_id}`}</span>
               {row.sku_type === 'bundle' && <span className="sku-kind-tag">组合装</span>}
             </span>
           </span>
