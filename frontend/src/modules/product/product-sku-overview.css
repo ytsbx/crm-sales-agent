@@ -38,6 +38,34 @@
   gap: 10px;
 }
 
+/* 全站表格有一条 `text-align: center !important`，会盖掉列上的 align。
+   这里按列重新定：文本左、金额/数量右、单位和状态居中。
+   选择器层级比全站规则多挂一个 .sku-overview-table，才能压住 !important。 */
+.sku-overview-table .semi-table-thead > .semi-table-row > .semi-table-row-head,
+.sku-overview-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell {
+  text-align: left !important;
+}
+
+.sku-overview-table .semi-table-thead > .semi-table-row > .semi-table-row-head:nth-child(6),
+.sku-overview-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(6),
+.sku-overview-table .semi-table-thead > .semi-table-row > .semi-table-row-head:nth-child(14),
+.sku-overview-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(14),
+.sku-overview-table .semi-table-thead > .semi-table-row > .semi-table-row-head:nth-child(15),
+.sku-overview-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(15) {
+  text-align: center !important;
+}
+
+.sku-overview-table .semi-table-thead > .semi-table-row > .semi-table-row-head:nth-child(7),
+.sku-overview-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(7),
+.sku-overview-table .semi-table-thead > .semi-table-row > .semi-table-row-head:nth-child(8),
+.sku-overview-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(8),
+.sku-overview-table .semi-table-thead > .semi-table-row > .semi-table-row-head:nth-child(10),
+.sku-overview-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(10),
+.sku-overview-table .semi-table-thead > .semi-table-row > .semi-table-row-head:nth-child(11),
+.sku-overview-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(11) {
+  text-align: right !important;
+}
+
 .sku-overview-table .product-thumb {
   width: 40px;
   height: 40px;
