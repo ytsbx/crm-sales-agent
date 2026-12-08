@@ -1294,7 +1294,7 @@ export default function DocumentsPage() {
         )}
 
       <Modal
-        title="新建合同"
+        title="发起审批"
         visible={uploadVisible}
         className="oa-form-modal" centered
         onCancel={() => {
