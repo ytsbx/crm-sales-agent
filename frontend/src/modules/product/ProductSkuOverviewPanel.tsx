@@ -389,7 +389,7 @@ export default function ProductSkuOverviewPanel() {
           pageSize,
           total: query.data?.total ?? 0,
           showSizeChanger: true,
-          pageSizeOpts: [20, 30, 50, 100],
+          pageSizeOpts: [10, 20, 30, 50, 100],
           onPageChange: (next: number) => setPage(next),
           onPageSizeChange: (size: number) => {
             setPageSize(size)
