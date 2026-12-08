@@ -35,7 +35,7 @@ from app.modules.settings import service as settings_service
 
 router = APIRouter(tags=["Customer"])
 
-_REACHABLE_CHANNEL_ERROR = "联系方式、微信号、旺旺名称至少填一项"
+_REACHABLE_CHANNEL_ERROR = "手机号、微信号、阿里巴巴、旺旺名称至少填一项"
 
 
 def _has_reachable_channel(
@@ -45,14 +45,15 @@ def _has_reachable_channel(
     phone: str | None = None,
     wechat: str | None = None,
     wangwang: str | None = None,
+    alibaba: str | None = None,
     alibaba_shop: str | None = None,
 ) -> bool:
-    """联系方式、微信号、旺旺名称至少有一个。
+    """手机号、微信号、阿里巴巴、旺旺名称至少有一个。
 
-    客户档案上的阿里巴巴店铺算一项；联系人自己的手机/微信号/旺旺各算一项。
+    客户档案上的阿里巴巴店铺算一项；联系人自己的手机/微信号/阿里巴巴/旺旺各算一项。
     座机（`contacts.phone`）与邮箱都可填，但不参与这个口径（2026-12-08 主人口径）。
     """
-    values = [mobile, phone, wechat, wangwang, alibaba_shop]
+    values = [mobile, phone, wechat, wangwang, alibaba, alibaba_shop]
     if customer is not None:
         values.extend([customer.phone, customer.wechat, customer.alibaba_shop, customer.wangwang])
     return any((value or "").strip() for value in values)
@@ -240,6 +241,7 @@ async def create_customer(
                 email=contact_data.get("email"),
                 wechat=contact_data.get("wechat"),
                 wangwang=contact_data.get("wangwang"),
+                alibaba=contact_data.get("alibaba"),
                 is_primary=False,
                 source="手工录入",
             )
@@ -334,7 +336,7 @@ async def update_customer(
         else:
             contact_rows = (
                 await session.execute(
-                    select(Contact.mobile, Contact.wechat, Contact.wangwang).where(
+                    select(Contact.mobile, Contact.wechat, Contact.wangwang, Contact.alibaba).where(
                         Contact.customer_id == customer.id,
                         Contact.deleted_at.is_(None),
                     )
@@ -1135,6 +1137,7 @@ async def create_contact(
         mobile=payload.mobile,
         wechat=payload.wechat,
         wangwang=payload.wangwang,
+        alibaba=payload.alibaba,
     ):
         raise AppError(ErrorCode.PARAM_ERROR, _REACHABLE_CHANNEL_ERROR, 422)
     data = payload.model_dump(exclude={"request_key"})
@@ -1200,7 +1203,7 @@ async def update_contact(
     # 主人口径（2026-12-08）：联系方式、微信号、旺旺名称至少留一项。
     # 只在本次确实动了手机/微信号/旺旺时校验，避免把历史上“只录了姓名”的老联系人
     # 因为改个职位就拦住；座机与邮箱可填，但不参与这个口径。
-    channel_fields = ("mobile", "wechat", "wangwang")
+    channel_fields = ("mobile", "wechat", "wangwang", "alibaba")
     if any(field in fields for field in channel_fields):
         parent = await svc.get_visible_customer(session, user, contact.customer_id)
         if not _has_reachable_channel(
@@ -1208,6 +1211,7 @@ async def update_contact(
             mobile=fields.get("mobile", contact.mobile),
             wechat=fields.get("wechat", contact.wechat),
             wangwang=fields.get("wangwang", contact.wangwang),
+            alibaba=fields.get("alibaba", contact.alibaba),
         ):
             raise AppError(ErrorCode.PARAM_ERROR, _REACHABLE_CHANNEL_ERROR, 422)
     # 脱敏值不许回写（2026-10-12 第四轮）。
@@ -1219,7 +1223,7 @@ async def update_contact(
     #
     # 所以：收到脱敏形状的值就明确拒绝，并把"为什么"写给用户（不静默忽略 ——
     # 静默忽略等于让人以为改成功了）。要改号码就得有看完整号码的权限。
-    for field in ("mobile", "phone", "email", "wechat", "wangwang"):
+    for field in ("mobile", "phone", "email", "wechat", "wangwang", "alibaba"):
         if field in fields and is_masked_contact_value(field, fields[field]):
             raise AppError(
                 ErrorCode.FORBIDDEN,
@@ -1356,6 +1360,7 @@ async def create_standalone_contact(
         mobile=payload.mobile,
         wechat=payload.wechat,
         wangwang=payload.wangwang,
+        alibaba=payload.alibaba,
     ):
         raise AppError(ErrorCode.PARAM_ERROR, _REACHABLE_CHANNEL_ERROR, 422)
     data = payload.model_dump(exclude={"customer_id"})

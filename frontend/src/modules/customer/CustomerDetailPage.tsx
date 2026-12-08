@@ -161,7 +161,7 @@ export default function CustomerDetailPage() {
   const notePrompt = useNotePrompt()
   const narrowScreen = viewportWidth < 1200
   const [contactModal, setContactModal] = useState(false)
-  const [contactForm, setContactForm] = useState<Partial<Contact>>({ name: '', wangwang: '' })
+  const [contactForm, setContactForm] = useState<Partial<Contact>>({ name: '', wangwang: '', alibaba: '' })
   /** 正在编辑的联系人；null = 新建。标题与提交目标都按它切换。 */
   const [contactEditing, setContactEditing] = useState<Contact | null>(null)
   /* 「查看全部」的企微备注侧栏：一个联系人可能有好几个人各填各的，
@@ -656,6 +656,12 @@ export default function CustomerDetailPage() {
         const meta = [
           !narrowScreen && row.title ? <span key="title">{row.title}</span> : null,
           row.mobile ? <MaskedContact key="mobile" value={row.mobile} masked={row.contact_masked} /> : null,
+          row.alibaba ? (
+            <span key="alibaba">
+              阿里巴巴：
+              <MaskedContact value={row.alibaba} kind="wechat" masked={row.contact_masked} />
+            </span>
+          ) : null,
           row.wangwang ? (
             <span key="wangwang">
               旺旺：
@@ -857,6 +863,7 @@ export default function CustomerDetailPage() {
                   email: row.contact_masked ? '' : (row.email ?? ''),
                   wechat: row.contact_masked ? '' : (row.wechat ?? ''),
                   wangwang: row.contact_masked ? '' : (row.wangwang ?? ''),
+                  alibaba: row.contact_masked ? '' : (row.alibaba ?? ''),
                   remark: row.remark ?? '',
                 })
                 setContactDupes(null)
@@ -1125,7 +1132,7 @@ export default function CustomerDetailPage() {
                 <>
                   <Field label="手机号" value={maskOwn(customer.phone, maskPhone)} hideIfEmpty />
                   <Field label="微信号" value={maskOwn(customer.wechat, maskWechat)} hideIfEmpty />
-                  <Field label="阿里旺旺名称" value={maskOwn(customer.wangwang, maskWechat)} hideIfEmpty />
+                  <Field label="旺旺名称" value={maskOwn(customer.wangwang, maskWechat)} hideIfEmpty />
                 </>
               )}
               <Field label="官网域名" value={customer.domain ?? '-'} hideIfEmpty />
@@ -1794,10 +1801,10 @@ export default function CustomerDetailPage() {
             || [customer?.phone, customer?.wechat, customer?.wangwang]
               .some((value) => (value ?? '').trim() && !(value ?? '').includes('*'))
           if (!Boolean(contactEditing?.contact_masked)
-            && ![contactForm.mobile, contactForm.wechat, contactForm.wangwang]
+            && ![contactForm.mobile, contactForm.wechat, contactForm.alibaba, contactForm.wangwang]
               .some((value) => (value ?? '').trim())
             && !parentHasChannel) {
-            Toast.warning('联系方式、微信号、旺旺名称至少填一项')
+            Toast.warning('手机号、微信号、阿里巴巴、旺旺名称至少填一项')
             return
           }
           // 脱敏字段（星号）绝不提交：提交了会把真实号码覆盖成星号串。
@@ -1847,13 +1854,13 @@ export default function CustomerDetailPage() {
           {/* 联系方式整块：脱敏时**锁住并说明**，而不是显示星号让人以为库里就是星号 */}
           {contactEditing?.contact_masked && (
             <BlockedHint reasons={[
-              '你对这条联系人的手机、微信号、阿里旺旺名称没有完整查看权限（显示为星号），所以这里不能改，也不会把这几个字段提交上去。',
+              '你对这条联系人的手机号、微信号、阿里巴巴、旺旺名称没有完整查看权限（显示为星号），所以这里不能改，也不会把这几个字段提交上去。',
               '要改联系方式：请让客户跟进人本人操作，或请管理员为你开通「客户联系方式完整查看」权限后重试。',
             ]} action="修改联系方式" />
           )}
           <div style={{ display: 'flex', gap: 12 }}>
             <div style={{ flex: 1 }}>
-              <div style={{ marginBottom: 4 }}>手机</div>
+              <div style={{ marginBottom: 4 }}>手机号</div>
               <Input
                 value={contactForm.mobile ?? ''}
                 disabled={Boolean(contactEditing?.contact_masked)}
@@ -1871,7 +1878,16 @@ export default function CustomerDetailPage() {
               />
             </div>
             <div style={{ flex: 1 }}>
-              <div style={{ marginBottom: 4 }}>阿里旺旺名称</div>
+              <div style={{ marginBottom: 4 }}>阿里巴巴</div>
+              <Input
+                value={contactForm.alibaba ?? ''}
+                disabled={Boolean(contactEditing?.contact_masked)}
+                placeholder={contactEditing?.contact_masked ? '（无权限查看，不可修改）' : '阿里店铺账号'}
+                onChange={(value) => setContactForm({ ...contactForm, alibaba: value })}
+              />
+            </div>
+            <div style={{ flex: 1 }}>
+              <div style={{ marginBottom: 4 }}>旺旺名称</div>
               <Input
                 value={contactForm.wangwang ?? ''}
                 disabled={Boolean(contactEditing?.contact_masked)}

@@ -12,7 +12,7 @@ from app.core.tax_no import validate_tax_no
 class ContactChannels(BaseModel):
     """联系人的可联系渠道。
 
-    2026-12-08 主人口径：联系方式（手机）、微信号、旺旺名称至少填一项；座机不算；
+    2026-12-08 主人口径：手机号、微信号、阿里巴巴、旺旺名称至少填一项；座机不算；
     邮箱保留可填，但不参与。联系方式在联系人上是手机/座机，
     阿里巴巴是客户档案上的店铺名称，所以联系人自身不在这里强制。
     """
@@ -21,6 +21,8 @@ class ContactChannels(BaseModel):
     email: str | None = Field(default=None, max_length=128)
     wechat: str | None = Field(default=None, max_length=64)
     wangwang: str | None = Field(default=None, max_length=64)
+    #: 阿里巴巴店铺账号（2026-12-08）：阿里店铺对接人的平台账号。
+    alibaba: str | None = Field(default=None, max_length=64)
 
 
 class ContactInlineCreate(ContactChannels, CreateModel):
@@ -84,9 +86,10 @@ class CustomerCreate(CreateModel):
                 self.contact.mobile,
                 self.contact.wechat,
                 self.contact.wangwang,
+                self.contact.alibaba,
             ])
         if not any((value or "").strip() for value in channels):
-            raise ValueError("联系方式、微信号、旺旺名称至少填一项")
+            raise ValueError("手机号、微信号、阿里巴巴、旺旺名称至少填一项")
         return self
 
 
@@ -227,6 +230,8 @@ class ContactUpdate(PatchModel):
     email: str | None = None
     wechat: str | None = None
     wangwang: str | None = None
+    #: 阿里巴巴店铺账号（2026-12-08）：和微信号、旺旺名称并列的联系渠道。
+    alibaba: str | None = None
     is_primary: bool | None = None
     remark: str | None = None
 

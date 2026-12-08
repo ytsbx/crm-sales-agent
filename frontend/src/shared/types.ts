@@ -204,6 +204,8 @@ export interface Contact {
   wechat?: string | null
   /** 阿里旺旺名称（2026-12-08）：与微信/手机一样受联系方式脱敏保护 */
   wangwang?: string | null
+  /** 阿里巴巴店铺账号（2026-12-08）：与微信/旺旺并列的联系渠道 */
+  alibaba?: string | null
   is_primary: boolean
   remark?: string | null
   created_at: string

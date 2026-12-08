@@ -25,6 +25,7 @@ export interface CustomerContactPayload {
   email?: string | null
   wechat?: string | null
   wangwang?: string | null
+  alibaba?: string | null
   title?: string | null
   department?: string | null
 }

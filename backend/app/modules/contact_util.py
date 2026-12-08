@@ -25,8 +25,9 @@ _MASKED_FIELDS = {
     "mobile": "phone",
     "email": "email",
     "wechat": "wechat",
-    # 阿里旺旺名称和微信号一样属于可联系账号：保留前 2 位，其余打码。
+    # 阿里旺旺名称、阿里巴巴账号和微信号一样属于可联系账号：保留前 2 位，其余打码。
     "wangwang": "wechat",
+    "alibaba": "wechat",
 }
 
 
@@ -299,6 +300,7 @@ async def create_contact_for_customer(
     email: str | None = None,
     wechat: str | None = None,
     wangwang: str | None = None,
+    alibaba: str | None = None,
     owner_id: int | None = None,
     source: str | None = None,
     is_primary: bool | None = None,
@@ -323,6 +325,7 @@ async def create_contact_for_customer(
         email=email,
         wechat=wechat,
         wangwang=wangwang,
+        alibaba=alibaba,
         owner_id=owner_id,
         source=source,
         is_primary=is_primary,

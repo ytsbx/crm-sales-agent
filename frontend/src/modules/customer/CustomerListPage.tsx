@@ -104,16 +104,17 @@ const EMPTY_CONTACT: CustomerContactPayload = {
   email: '',
   wechat: '',
   wangwang: '',
+  alibaba: '',
 }
 
 function hasContactChannel(values: {
   mobile?: string | null
   wechat?: string | null
   wangwang?: string | null
+  alibaba?: string | null
 }): boolean {
-  // 只认手机/微信号/旺旺（2026-12-08 主人口径）。座机字段已整体移除，
-  // 界面上也从来没有座机输入框。
-  return [values.mobile, values.wechat, values.wangwang]
+  // 只认手机号/微信号/阿里巴巴/旺旺名称（2026-12-08 主人口径）。座机字段已整体移除。
+  return [values.mobile, values.wechat, values.alibaba, values.wangwang]
     .some((value) => (value ?? '').trim())
 }
 
@@ -306,7 +307,7 @@ export default function CustomerListPage() {
       delete payload.phone
       delete payload.wechat
       delete payload.wangwang
-      const hasContact = [contactForm.name, contactForm.mobile, contactForm.email, contactForm.wechat, contactForm.wangwang]
+      const hasContact = [contactForm.name, contactForm.mobile, contactForm.email, contactForm.wechat, contactForm.wangwang, contactForm.alibaba]
         .some((value) => (value ?? '').trim())
       payload.contact = hasContact
         ? {
@@ -315,6 +316,7 @@ export default function CustomerListPage() {
             email: contactForm.email?.trim() || null,
             wechat: contactForm.wechat?.trim() || null,
             wangwang: contactForm.wangwang?.trim() || null,
+            alibaba: contactForm.alibaba?.trim() || null,
           }
         : null
     } else {
@@ -334,18 +336,18 @@ export default function CustomerListPage() {
       return
     }
     if (customerType === '个人' && !hasCustomerChannel(form)) {
-      Toast.warning('联系方式、微信号、旺旺名称至少填一项')
+      Toast.warning('手机号、微信号、阿里巴巴、旺旺名称至少填一项')
       return
     }
     if (customerType === '企业') {
-      const hasContact = [contactForm.name, contactForm.mobile, contactForm.email, contactForm.wechat, contactForm.wangwang]
+      const hasContact = [contactForm.name, contactForm.mobile, contactForm.email, contactForm.wechat, contactForm.wangwang, contactForm.alibaba]
         .some((value) => (value ?? '').trim())
       if (hasContact && !contactForm.name.trim()) {
         Toast.warning('联系人姓名必填')
         return
       }
       if (hasContact && !hasContactChannel(contactForm) && !(form.source === '阿里巴巴店铺' ? (form.alibaba_shop ?? '').trim() : '')) {
-        Toast.warning('联系方式、微信号、旺旺名称至少填一项')
+        Toast.warning('手机号、微信号、阿里巴巴、旺旺名称至少填一项')
         return
       }
     }
@@ -1199,9 +1201,9 @@ export default function CustomerListPage() {
               {customerType === '个人' && (
                 <div className="full" style={{ display: 'flex', gap: 12 }}>
                   <div style={{ flex: 1 }}>
-                    <div className="form-field-label">联系方式</div>
+                    <div className="form-field-label">手机号</div>
                     <Input
-                      aria-label="个人客户联系方式"
+                      aria-label="个人客户手机号"
                       value={form.phone ?? ''}
                       onChange={(value) => setForm({ ...form, phone: value })}
                       placeholder="手机号"
@@ -1216,9 +1218,9 @@ export default function CustomerListPage() {
                     />
                   </div>
                   <div style={{ flex: 1 }}>
-                    <div className="form-field-label">阿里旺旺名称</div>
+                    <div className="form-field-label">旺旺名称</div>
                     <Input
-                      aria-label="个人客户阿里旺旺名称"
+                      aria-label="个人客户旺旺名称"
                       value={form.wangwang ?? ''}
                       onChange={(value) => setForm({ ...form, wangwang: value })}
                     />
@@ -1314,9 +1316,9 @@ export default function CustomerListPage() {
                 </div>
                 <div className="full" style={{ display: 'flex', gap: 12 }}>
                   <div style={{ flex: 1 }}>
-                    <div className="form-field-label">联系方式</div>
+                    <div className="form-field-label">手机号</div>
                     <Input
-                      aria-label="联系人联系方式"
+                      aria-label="联系人手机号"
                       value={contactForm.mobile ?? ''}
                       onChange={(value) => setContactForm({ ...contactForm, mobile: value })}
                       placeholder="手机号"
@@ -1331,16 +1333,24 @@ export default function CustomerListPage() {
                     />
                   </div>
                   <div style={{ flex: 1 }}>
-                    <div className="form-field-label">联系人旺旺名称</div>
+                    <div className="form-field-label">阿里巴巴</div>
                     <Input
-                      aria-label="联系人阿里旺旺名称"
+                      aria-label="联系人阿里巴巴"
+                      value={contactForm.alibaba ?? ''}
+                      onChange={(value) => setContactForm({ ...contactForm, alibaba: value })}
+                    />
+                  </div>
+                  <div style={{ flex: 1 }}>
+                    <div className="form-field-label">旺旺名称</div>
+                    <Input
+                      aria-label="联系人旺旺名称"
                       value={contactForm.wangwang ?? ''}
                       onChange={(value) => setContactForm({ ...contactForm, wangwang: value })}
                     />
                   </div>
                 </div>
                 <div className="full form-tip">
-                  联系方式（手机）、微信号、旺旺名称至少填一项；本次不填也可以，创建后到客户详情的联系人里补。
+                  手机号、微信号、阿里巴巴、旺旺名称至少填一项；本次不填也可以，创建后到客户详情的联系人里补。
                 </div>
               </div>
             </section>

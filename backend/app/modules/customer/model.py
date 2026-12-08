@@ -130,6 +130,9 @@ class Contact(Base, IdMixin, TimestampMixin):
     #: 阿里旺旺名称（2026-12-08）：阿里店铺客户的常用联系入口，与手机/
     #: 邮箱/微信号一样受联系方式脱敏规则保护。
     wangwang: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    #: 阿里巴巴店铺账号（2026-12-08）：阿里店铺的对接人在阿里平台上的账号，
+    #: 和微信号、旺旺名称并列为可联系渠道。
+    alibaba: Mapped[str | None] = mapped_column(String(64), nullable=True)
     external_userid: Mapped[str | None] = mapped_column(String(128), nullable=True)
     is_primary: Mapped[bool] = mapped_column(Boolean, default=False)
     owner_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)

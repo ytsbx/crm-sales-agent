@@ -203,6 +203,7 @@ def build_list_stmt(
                         Contact.email.ilike(like),
                         Contact.wechat.ilike(like),
                         Contact.wangwang.ilike(like),
+                        Contact.alibaba.ilike(like),
                     ),
                 )
             ),
@@ -619,7 +620,7 @@ def _own_contact_value(customer, field: str, full: bool):
         return value
     from app.modules.contact_util import mask_contact_value
 
-    kind = {"phone": "phone", "wechat": "wechat", "wangwang": "wechat", "email": "email"}.get(field, "phone")
+    kind = {"phone": "phone", "wechat": "wechat", "wangwang": "wechat", "alibaba": "wechat", "email": "email"}.get(field, "phone")
     return mask_contact_value(value, kind)
 
 
@@ -714,6 +715,7 @@ def serialize_contact(contact: Contact) -> dict:
         "email": contact.email,
         "wechat": contact.wechat,
         "wangwang": contact.wangwang,
+        "alibaba": contact.alibaba,
         "is_primary": contact.is_primary,
         "owner_id": contact.owner_id,
         "source": contact.source,
