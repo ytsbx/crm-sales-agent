@@ -9,10 +9,13 @@ import { listSkuOverview } from '../../shared/api/product'
 import { formatUnitPrice } from '../../shared/components/money'
 import SectionCard from '../../shared/components/SectionCard'
 import StatusDot from '../../shared/components/StatusDot'
+import { useAuthStore } from '../../shared/store/auth'
 import type { SkuOverview, SkuWarehouseStock } from '../../shared/types'
 import './product-sku-overview.css'
 
 const UNCATEGORIZED_FILTER = '__uncategorized__'
+const PAGE_SIZE_OPTIONS = [10, 20, 30, 50, 100]
+const DEFAULT_PAGE_SIZE = 30
 
 const categoryLabel = (rows: DictionaryItemRow[] | undefined, code?: string | null) =>
   code ? ((rows ?? []).find((row) => row.code === code)?.label ?? code) : ''
@@ -21,6 +24,25 @@ const categoryOptions = (rows?: DictionaryItemRow[]) => [
   ...(rows ?? []).filter((row) => row.enabled).map((row) => ({ value: row.code, label: row.label })),
   { value: UNCATEGORIZED_FILTER, label: '未分类' },
 ]
+
+const pageSizeStorageKey = (userId?: number) => `crm-product-sku-page-size:${userId ?? 'anonymous'}`
+
+const readStoredPageSize = (userId?: number) => {
+  try {
+    const value = Number(window.localStorage.getItem(pageSizeStorageKey(userId)))
+    return PAGE_SIZE_OPTIONS.includes(value) ? value : DEFAULT_PAGE_SIZE
+  } catch {
+    return DEFAULT_PAGE_SIZE
+  }
+}
+
+const storePageSize = (userId: number | undefined, size: number) => {
+  try {
+    window.localStorage.setItem(pageSizeStorageKey(userId), String(size))
+  } catch {
+    // 隐私模式/禁用 localStorage 时，只影响记忆，不影响本次分页。
+  }
+}
 
 /** 聚水潭的尺寸存毫米，首页按厘米显示，和 SKU 编辑弹窗的口径一致。 */
 const cmFromMm = (value: number | string | null | undefined) => {
@@ -79,6 +101,7 @@ function ProductThumb({ src }: { src?: string | null }) {
 
 export default function ProductSkuOverviewPanel() {
   const navigate = useNavigate()
+  const userId = useAuthStore((state) => state.user?.id)
   const [keywordInput, setKeywordInput] = useState('')
   const [keyword, setKeyword] = useState('')
   const [categoryFilter, setCategoryFilter] = useState('')
@@ -87,7 +110,13 @@ export default function ProductSkuOverviewPanel() {
   const [statusFilter, setStatusFilter] = useState<'active' | 'all' | 'disabled'>('active')
   const [sort, setSort] = useState<'series' | 'code' | 'newest'>('series')
   const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(30)
+  const [pageSize, setPageSize] = useState(() => readStoredPageSize(userId))
+
+  // 每个登录人一份分页习惯；切换账号时读自己的，读不到就回默认 30。
+  useEffect(() => {
+    setPageSize(readStoredPageSize(userId))
+    setPage(1)
+  }, [userId])
 
   // 与产品页签同一个 300ms 防抖：输入停下再查，回车/查询仍然立即查。
   useEffect(() => {
@@ -389,11 +418,12 @@ export default function ProductSkuOverviewPanel() {
           pageSize,
           total: query.data?.total ?? 0,
           showSizeChanger: true,
-          pageSizeOpts: [10, 20, 30, 50, 100],
+          pageSizeOpts: PAGE_SIZE_OPTIONS,
           onPageChange: (next: number) => setPage(next),
           onPageSizeChange: (size: number) => {
             setPageSize(size)
             setPage(1)
+            storePageSize(userId, size)
           },
         }}
       />
