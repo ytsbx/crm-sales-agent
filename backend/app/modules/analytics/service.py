@@ -247,21 +247,38 @@ async def stale_customers(
     from app.modules.customer.followers import followers_map
 
     fmap = await followers_map(session, [c.id for c in rows])
-    # 主联系人（有就带上电话，清单上能直接照着打）
+    # 联系人（清单上要能直接照着打）
+    # 2026-12-08：原来只取 is_primary，而且漏了 deleted_at（会取到已删的联系人）。
+    # 主联系人标记在界面上没有入口，新建客户一个都标不上，只认它这一列基本是空的。
+    # 现在取该批客户的全部未删除联系人，每家挑一个最该打的：
+    #   有手机/座机 → 主联系人 → id 靠前。
     contacts: dict[int, tuple[str | None, str | None]] = {}
     if rows:
         from app.modules.customer.model import Contact
 
-        for cid, cname, cmobile, cphone in (
+        cand: dict[int, list[tuple[int, int, str | None, str | None]]] = {}
+        for cid, cname, cmobile, cphone, primary in (
             await session.execute(
-                select(Contact.customer_id, Contact.name, Contact.mobile, Contact.phone)
-                .where(
+                select(
+                    Contact.customer_id,
+                    Contact.name,
+                    Contact.mobile,
+                    Contact.phone,
+                    Contact.is_primary,
+                ).where(
                     Contact.customer_id.in_([c.id for c in rows]),
-                    Contact.is_primary.is_(True),
+                    Contact.deleted_at.is_(None),
                 )
             )
         ).all():
-            contacts[cid] = (cname, cmobile or cphone)
+            reachable = 0 if ((cmobile or "").strip() or (cphone or "").strip()) else 1
+            cand.setdefault(cid, []).append(
+                (reachable, 0 if primary else 1, cname, cmobile or cphone)
+            )
+        for cid, items in cand.items():
+            items.sort(key=lambda x: (x[0], x[1]))
+            _, _, name, phone = items[0]
+            contacts[cid] = (name, phone)
 
     items = []
     for c in rows:

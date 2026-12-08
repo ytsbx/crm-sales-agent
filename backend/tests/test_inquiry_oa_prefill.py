@@ -70,6 +70,9 @@ def test_prefill_falls_back_to_primary_contact_when_inquiry_has_none():
         def first(self):
             return primary
 
+        def all(self):
+            return [primary]
+
     async def get(model, pk):
         return customer if model is Customer else None
 
@@ -77,6 +80,34 @@ def test_prefill_falls_back_to_primary_contact_when_inquiry_has_none():
     inquiry = Obj(customer_id=1, contact_id=None, inquiry_no='XQ-1', title='定制袋', remark=None)
     data = asyncio.run(oa.submission_prefill(session, inquiry))
     assert data['customer_contact'] == '宏远包装、李四、0571-88886666'
+
+
+def test_prefill_lists_multiple_contacts_not_only_the_primary_one():
+    """2026-12-08：主联系人不再是唯一来源，客户名下的联系人都要带上（最多 3 个）。
+
+    背景：主联系人这个标记在界面上已无入口，新建客户一个都标不上，
+    只认它会让 OA 这一格只剩公司名。
+    """
+    from app.modules.customer.model import Customer
+
+    customer = Obj(id=1, name='宏远包装', deleted_at=None)
+    first = Obj(name='张三', mobile='13800000000', phone=None, deleted_at=None)
+    second = Obj(name='李四', mobile=None, phone='0571-88886666', deleted_at=None)
+
+    class Result:
+        def scalars(self):
+            return self
+
+        def all(self):
+            return [first, second]
+
+    async def get(model, pk):
+        return customer if model is Customer else None
+
+    session = Obj(get=AsyncMock(side_effect=get), execute=AsyncMock(return_value=Result()))
+    inquiry = Obj(customer_id=1, contact_id=None, inquiry_no='XQ-1', title='定制袋', remark=None)
+    data = asyncio.run(oa.submission_prefill(session, inquiry))
+    assert data['customer_contact'] == '宏远包装、张三、13800000000、李四、0571-88886666'
 
 
 def test_unavailable_oa_still_shows_the_same_sales_fields(monkeypatch):

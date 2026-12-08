@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import and_, case, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -177,29 +177,53 @@ async def _department_name(session: AsyncSession, user) -> str:
 
 
 async def customer_contact_text(session: AsyncSession, inquiry, *, customer=None) -> str:
-    """OA「客户名称、联系人、联系方式」一格：CRM 已有的客户名/联系人/电话直接拼好。"""
+    """OA「客户名称、联系人、联系方式」一格：把客户名下联系人一起带上。
+
+    2026-12-08 口径：不再只认「主联系人」。这个标记在界面上已经没有入口，
+    新建客户一条都标不上（线上 414 个联系人只有 197 个带标记、其中 192 个没电话），
+    只认它会让这一格只剩公司名。
+
+    现在：指定了联系人就用指定的；否则取该客户全部未删除联系人，
+    按「有手机/座机 → 主联系人 → id 靠前」排，最多带 3 个，
+    免得 20 个联系人的客户把这一格撑爆。
+    """
     from app.modules.customer.model import Contact, Customer
 
     if customer is None and getattr(inquiry, "customer_id", None):
         customer = await session.get(Customer, inquiry.customer_id)
     if customer is not None and getattr(customer, "deleted_at", None):
         customer = None
+
+    picked: list[Contact] = []
     contact = None
     if getattr(inquiry, "contact_id", None):
         contact = await session.get(Contact, inquiry.contact_id)
-    if contact is None and customer is not None and getattr(customer, "id", None):
-        # 需求没指定联系人时，用该客户的主联系人补「客户名称、联系人、联系方式」。
-        result = await session.execute(select(Contact).where(
-            Contact.customer_id == customer.id,
-            Contact.is_primary.is_(True),
-            Contact.deleted_at.is_(None),
-        ).limit(1))
-        contact = result.scalars().first()
-    if contact is not None and getattr(contact, "deleted_at", None):
-        contact = None
+    if contact is not None and getattr(contact, "deleted_at", None) is None:
+        picked = [contact]
+    elif customer is not None and getattr(customer, "id", None):
+        reachable = case(
+            (
+                or_(
+                    and_(Contact.mobile.is_not(None), Contact.mobile != ""),
+                    and_(Contact.phone.is_not(None), Contact.phone != ""),
+                ),
+                0,
+            ),
+            else_=1,
+        )
+        result = await session.execute(
+            select(Contact)
+            .where(Contact.customer_id == customer.id, Contact.deleted_at.is_(None))
+            .order_by(reachable, Contact.is_primary.desc(), Contact.id)
+            .limit(3)
+        )
+        picked = list(result.scalars().all())
+
     parts = [getattr(customer, "name", "") or ""]
-    if contact is not None:
-        parts += [contact.name or "", contact.mobile or contact.phone or ""]
+    for item in picked:
+        name = (item.name or "").strip()
+        phone = (item.mobile or "").strip() or (item.phone or "").strip()
+        parts += [name, phone]
     return "、".join(part for part in parts if part)
 
 
