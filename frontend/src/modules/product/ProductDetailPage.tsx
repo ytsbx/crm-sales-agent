@@ -78,7 +78,7 @@ const EMPTY_SKU: SkuForm = {
   bulk_height: '',
   bulk_gross_weight: '',
   moq: '',
-  unit: '件',
+  unit: '个',
 }
 
 /** Q6 决策3：数值字段提交**原样字符串**（精确留档），不再经 JS Number 读回丢分。
@@ -129,7 +129,7 @@ function skuFormFrom(sku: Sku): SkuForm {
     bulk_height: cmFromMm(sku.bulk_height),
     bulk_gross_weight: String(sku.bulk_gross_weight ?? ''),
     moq: String(sku.moq ?? ''),
-    unit: sku.unit ?? '',
+    unit: sku.unit?.trim() || '个',
   }
 }
 
@@ -149,7 +149,7 @@ function skuPayload(form: SkuForm): SkuPayload {
     bulk_height: mmFromCm(form.bulk_height),
     bulk_gross_weight: toExactNumeric(form.bulk_gross_weight),
     moq: toExactNumeric(form.moq),
-    unit: form.unit.trim(),
+    unit: form.unit.trim() || '个',
   }
 }
 
@@ -777,10 +777,6 @@ export default function ProductDetailPage() {
             return
           }
           if (skuConflict || reviewMutation.isPending || skuMutation.isPending) return
-          if (!skuForm.unit.trim()) {
-            document.getElementById('sku-unit')?.focus()
-            return
-          }
           const payload = skuPayload(skuForm)
           const canEditCost = can('price:manage')
           const costValue = packingCostDraft.value.trim()
@@ -890,23 +886,13 @@ export default function ProductDetailPage() {
               ] as const
             ).map(([field, label]) => (
               <div style={{ flex: '1 1 0', minWidth: 0 }} key={field}>
-                {field === 'unit' ? (
-                  <FormLabel required><label htmlFor="sku-unit">单位</label></FormLabel>
-                ) : <div className="form-field-label">{label}</div>}
+                <div className="form-field-label">{label}</div>
                 <Input
                   id={field === 'unit' ? 'sku-unit' : undefined}
-                  aria-required={field === 'unit' || undefined}
-                  aria-describedby={field === 'unit' && !skuForm.unit.trim() ? 'sku-unit-error' : undefined}
-                  validateStatus={field === 'unit' && !skuForm.unit.trim() ? 'error' : undefined}
                   value={skuForm[field]}
                   onChange={(v) => setSkuForm({ ...skuForm, [field]: v })}
-                  placeholder={field === 'unit' ? '件 / 箱 / 套' : field === 'weight' ? '大于 0，未知可留空' : '数字'}
+                  placeholder={field === 'unit' ? '默认个' : field === 'weight' ? '大于 0，未知可留空' : '数字'}
                 />
-                {field === 'unit' && !skuForm.unit.trim() && (
-                  <div id="sku-unit-error" style={{ color: 'var(--crm-error)', fontSize: 12 }}>
-                    请填写计价单位
-                  </div>
-                )}
               </div>
             ))}
           </div>

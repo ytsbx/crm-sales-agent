@@ -45,10 +45,13 @@ def _int_field(name: str) -> FieldInfo:
     rule = NUMERIC_RULES[name]
     return Field(default=None, ge=rule.minimum, le=10 ** rule.max_digits - 1)
 
-def _required_sku_unit(value: str | None) -> str:
-    if value is None or not value.strip():
-        raise ValueError("SKU 单位不能为空")
-    return value.strip()
+def _normalize_sku_unit(value: str | None) -> str:
+    """单位默认「个」；空值不再拦截，统一归一到「个」。
+
+    报价正式发送仍会读取这个字段作为 `unit_snapshot`，所以不能存空串；
+    但录入端不需要再强制用户填写。
+    """
+    return (value or "").strip() or "个"
 
 
 def _reject_product_cost(values):
@@ -91,9 +94,9 @@ class SkuCreate(CreateModel):
     outer_carton_code: str | None = Field(default=None, max_length=64)
     moq: int | None = _int_field("moq")
     package_type: str | None = None
-    unit: str | None = "件"
+    unit: str | None = "个"
 
-    _validate_unit = field_validator("unit")(_required_sku_unit)
+    _validate_unit = field_validator("unit")(_normalize_sku_unit)
     _reject_cost = model_validator(mode="before")(_reject_product_cost)
 
 
@@ -132,7 +135,7 @@ class SkuUpdate(PatchModel):
     package_type: str | None = None
     unit: str | None = None
 
-    _validate_unit = field_validator("unit")(_required_sku_unit)
+    _validate_unit = field_validator("unit")(_normalize_sku_unit)
     _reject_cost = model_validator(mode="before")(_reject_product_cost)
 
     status: Literal["active", "disabled"] | None = None
