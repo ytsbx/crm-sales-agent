@@ -1,0 +1,52 @@
+{
+  "checked_at": "2026-12-08 22:31 CST",
+  "environment": "production https://crm.mandla.cn",
+  "results": [
+    {
+      "product_id": 682,
+      "product_name": "扇形一键折叠浴桶 藏青色75*75*55",
+      "style": "3163Q",
+      "sku_count": 2,
+      "bundle_count_text": "共 2 个套装",
+      "screenshot": "682-3163Q.png"
+    },
+    {
+      "product_id": 767,
+      "product_name": "充气泳池（虎鲸）1.5两环",
+      "style": "6054",
+      "sku_count": 4,
+      "bundle_count_text": "共 4 个套装",
+      "screenshot": "767-6054.png"
+    },
+    {
+      "product_id": 885,
+      "product_name": "多规格商品",
+      "style": "99N",
+      "sku_count": 7,
+      "bundle_count_text": "共 7 个套装",
+      "screenshot": "885-99N.png"
+    },
+    {
+      "product_id": 758,
+      "product_name": "多规格商品",
+      "style": "99W",
+      "sku_count": 36,
+      "bundle_count_text": "共 36 个套装",
+      "screenshot": "758-99W.png"
+    }
+  ],
+  "bundle_detail_proof": {
+    "bundle_id": 5658,
+    "bundle_code": "993163Q01",
+    "parent_product": "扇形一键折叠浴桶 藏青色75*75*55",
+    "parent_product_id": 682,
+    "screenshot": "bundle-993163Q01.png",
+    "note": "组合装详情的「所属产品」已指向 682；旧产品 177 的「关联组合套装」仍可能列出该套装，因为该页签同时包含「本产品作为组件的套装」，不能用它判断父产品归属。"
+  },
+  "finding": {
+    "issue": "993163Q01、99605401、99605402 的组合装组成中，主商品编码 3163Q/6054 显示「未匹配」",
+    "cause": "CRM 目前没有 sku_code 为 3163Q/6054 的 SKU，只有对应产品款号；组成匹配当前只按 SKU 编码/别名。",
+    "impact": "不影响本次父产品归属；影响组合装组成里主商品行的跳转/资料展示。",
+    "status": "待主人决定：按产品款号兜底匹配，还是补主商品 SKU"
+  }
+}
