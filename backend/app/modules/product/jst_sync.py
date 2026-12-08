@@ -252,32 +252,51 @@ async def _sync_jst_price(session, sku_id, item):
     return result
 
 
-async def _bundle_parent_product(session, item, components: dict[str, Decimal]):
-    """找组合装真正该挂的产品。
+async def _bundle_parent_product(session, item, *, current_product_id: int | None = None):
+    """找组合装真正该挂的产品，只认聚水潭明确给出的 ``i_id``。
 
-    聚水潭组合装接口里的 `i_id` 经常不是“款式编码”，而是**主商品的 SKU 编码**。
-    直接拿它建产品，就会多出一批 `款式 3203ZYSG` 这种占位产品，和真实产品并排。
-    先按主商品编码找已有单品，再按组成里的配件找；都找不到才退回按款式编码找。
+    优先级必须是确定的，不能拿组件反推父产品：
+
+    1. ``i_id`` 命中产品款号：直接挂该产品（组合装自己的款号）；
+    2. ``i_id`` 命中普通 SKU 编码：挂该 SKU 的产品（聚水潭主商品编码）；
+    3. 都没有：已有套装保留当前产品，新套装才建 ``款式 {i_id}`` 占位产品。
+
+    组件的职责只是算组成，不能决定套装归谁。否则“充气泳池套餐”会被
+    挂到“充气泵”下面，产品页的 SKU 数就永远对不上。
     """
-    for code in (item['style'], *components):
-        parent_sku = await session.scalar(
-            select(Sku).where(
-                Sku.sku_code == code,
-                Sku.deleted_at.is_(None),
-                Sku.jst_bundle_code.is_(None),
-            )
+    product = await session.scalar(
+        select(Product).where(
+            Product.jst_style_code == item['style'],
+            Product.deleted_at.is_(None),
         )
-        if parent_sku is None:
-            continue
-        product = await session.scalar(
+    )
+    if product is not None:
+        return product
+
+    parent_sku = await session.scalar(
+        select(Sku).where(
+            Sku.sku_code == item['style'],
+            Sku.deleted_at.is_(None),
+            Sku.jst_bundle_code.is_(None),
+        )
+    )
+    if parent_sku is not None:
+        return await session.scalar(
             select(Product).where(
                 Product.id == parent_sku.product_id,
                 Product.deleted_at.is_(None),
             )
         )
-        if product is not None:
-            return product
-    return await session.scalar(select(Product).where(Product.jst_style_code == item['style']))
+
+    # 存量套装：没有精确目标就保持现状，不重新猜；新套装由调用方建占位产品。
+    if current_product_id is not None:
+        return await session.scalar(
+            select(Product).where(
+                Product.id == current_product_id,
+                Product.deleted_at.is_(None),
+            )
+        )
+    return None
 
 
 def _is_placeholder_product(product: Product) -> bool:
@@ -342,7 +361,9 @@ async def apply_records(session, records, *, kind="sku", image_checker=None):
         if collision is not None and (sku is None or collision.id != sku.id):
             raise ValueError('商品编码与CRM现有或已删除记录冲突，请人工核对；本页未导入')
         if kind == 'bundle':
-            product = await _bundle_parent_product(session, item, components)
+            product = await _bundle_parent_product(
+                session, item, current_product_id=sku.product_id if sku is not None else None,
+            )
         else:
             product = await session.scalar(select(Product).where(Product.jst_style_code == item['style']))
         moved_from = None

@@ -234,25 +234,101 @@ async def test_bundle_sync_uses_separate_checkpoint(bundles,monkeypatch):
 
 
 @pytest.mark.anyio
-async def test_bundle_parent_uses_component_product_and_removes_legacy_placeholder(bundles):
+async def test_bundle_parent_prefers_exact_style_product_over_component(bundles):
     db, session = bundles
     await sync.apply_records(session, [record()])
     await session.commit()
-    single = db.scalars(select(Sku)).one()
+    component = db.scalars(select(Sku)).one()
 
-    # 模拟旧逻辑留下的“款式 KITS”占位产品，以及挂在它下面的套装。
+    # 聚水潭 i_id 是套装自己的款号；CRM 已有同款号产品时，必须挂它，
+    # 不能因为组件里有 SKU-1 就挂到组件产品下面。
     placeholder = Product(name='款式 KITS', jst_style_code='KITS')
     session.add(placeholder)
-    await session.flush()
-    legacy_kit = Sku(
-        product_id=placeholder.id, sku_code='PACK-1', jst_bundle_code='PACK-1',
-        name='成品+半成品套装', unit='',
-    )
-    session.add(legacy_kit)
     await session.commit()
 
     await sync.apply_records(session, [bundle()], kind='bundle')
     await session.commit()
 
-    assert legacy_kit.product_id == single.product_id
-    assert placeholder.deleted_at is not None
+    kit = db.scalars(select(Sku).where(Sku.jst_bundle_code == 'PACK-1')).one()
+    assert kit.product_id == placeholder.id
+    assert placeholder.deleted_at is None
+    assert kit.product_id != component.product_id
+
+
+@pytest.mark.anyio
+async def test_bundle_parent_falls_back_to_exact_sku_product(bundles):
+    db, session = bundles
+    await sync.apply_records(session, [record()])
+    await session.commit()
+    component = db.scalars(select(Sku)).one()
+
+    # i_id 不是款号、而是主商品 SKU 编码时，按 SKU 精确找产品仍然允许。
+    session.add(Sku(product_id=component.product_id, sku_code='KITS', name='主商品', unit=''))
+    await session.commit()
+
+    await sync.apply_records(session, [bundle()], kind='bundle')
+    await session.commit()
+
+    kit = db.scalars(select(Sku).where(Sku.jst_bundle_code == 'PACK-1')).one()
+    assert kit.product_id == component.product_id
+
+
+@pytest.mark.anyio
+async def test_bundle_parent_keeps_existing_and_never_guesses_from_components(bundles):
+    db, session = bundles
+    await sync.apply_records(session, [record()])
+    await session.commit()
+    component = db.scalars(select(Sku)).one()
+
+    current = Product(name='现有组合装产品', jst_style_code='CURRENT')
+    session.add(current)
+    await session.flush()
+    existing = Sku(
+        product_id=current.id, sku_code='PACK-1', jst_bundle_code='PACK-1',
+        name='旧套装', unit='',
+    )
+    session.add(existing)
+    await session.commit()
+
+    # i_id 找不到任何精确目标：存量套装保持原归属，不拿组件重新猜。
+    await sync.apply_records(session, [bundle(i_id='UNKNOWN-STYLE')], kind='bundle')
+    await session.commit()
+    assert existing.product_id == current.id
+
+    # 新套装没有精确目标：建 i_id 款号的占位产品，也不挂到组件产品。
+    await sync.apply_records(session, [bundle('PACK-NEW', i_id='UNKNOWN-STYLE')], kind='bundle')
+    await session.commit()
+    new_kit = db.scalars(select(Sku).where(Sku.jst_bundle_code == 'PACK-NEW')).one()
+    new_product = db.get(Product, new_kit.product_id)
+    assert new_product.name == '款式 UNKNOWN-STYLE'
+    assert new_product.id not in (component.product_id, current.id)
+
+
+@pytest.mark.anyio
+async def test_repair_bundle_ownership_dry_run_and_apply(bundles):
+    from scripts.repair_bundle_product_ownership import apply_plan, build_plan
+
+    db, session = bundles
+    source = Product(name='错误挂靠产品', jst_style_code='SOURCE')
+    target = Product(name='款式 KITS', jst_style_code='KITS')
+    session.add(source)
+    session.add(target)
+    await session.flush()
+    sku = Sku(
+        product_id=source.id, sku_code='PACK-1', jst_bundle_code='PACK-1',
+        name='成品+半成品套装', unit='',
+    )
+    session.add(sku)
+    await session.commit()
+
+    plan = await build_plan(session, {'PACK-1': 'KITS'})
+    assert len(plan) == 1
+    # 只预览不写库
+    assert sku.product_id == source.id
+
+    await apply_plan(session, plan)
+    assert sku.product_id == target.id
+    assert await build_plan(session, {'PACK-1': 'KITS'}) == []
+
+    with pytest.raises(ValueError, match='目标款号没有有效产品'):
+        await build_plan(session, {'PACK-1': 'MISSING'})

@@ -1,0 +1,49 @@
+{
+  "scanned_at": "2026-12-08",
+  "source": "JST combine.sku.query by i_ids, 20 styles per request; CRM products/skus read-only",
+  "crm_bundle_skus": 3536,
+  "jst_bundle_skus": 3536,
+  "classification": {
+    "style_target_ok": 1153,
+    "style_target_bad": 4,
+    "sku_target_ok": 2334,
+    "sku_target_bad": 0,
+    "no_exact_target_preserved": 45
+  },
+  "true_mismatches": 4,
+  "mismatch_skus": [
+    {
+      "sku": "993163Q01",
+      "current_product_id": 177,
+      "current_product_name": "一次性浴袋",
+      "i_id": "3163Q",
+      "target_product_id": 682,
+      "target_product_name": "款式 3163Q"
+    },
+    {
+      "sku": "99605401",
+      "current_product_id": 178,
+      "current_product_name": "充气泵",
+      "i_id": "6054",
+      "target_product_id": 767,
+      "target_product_name": "款式 6054"
+    },
+    {
+      "sku": "99605402",
+      "current_product_id": 178,
+      "current_product_name": "充气泵",
+      "i_id": "6054",
+      "target_product_id": 767,
+      "target_product_name": "款式 6054"
+    },
+    {
+      "sku": "99N0007",
+      "current_product_id": 7,
+      "current_product_name": "沐浴用品配件",
+      "i_id": "99N",
+      "target_product_id": 885,
+      "target_product_name": "款式 99N"
+    }
+  ],
+  "note": "1153 个款号精确命中且归属正确，2334 个 i_id 是普通 SKU 编码且归属正确，0 个 SKU 编码目标错挂；45 个没有精确目标，修复逻辑对存量保留当前产品，不重新猜。"
+}

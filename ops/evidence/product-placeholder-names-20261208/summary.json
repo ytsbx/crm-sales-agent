@@ -1,7 +1,8 @@
 {
   "total_products": 30,
-  "total_crm_skus": 120,
-  "total_jst_combine_skus": 117,
+  "total_crm_skus_under_placeholder_products": 120,
+  "total_crm_bundle_skus_for_30_styles": 124,
+  "total_jst_combine_skus": 124,
   "all_are_combine_items": true,
   "official_jst_parent_names_found": 0,
   "confidence_counts": {
@@ -9,27 +10,29 @@
     "medium": 16,
     "low": 0
   },
-  "sku_count_mismatches": [
+  "sku_count_mismatches_under_placeholder": [
     {
       "style_code": "3163Q",
-      "crm": 1,
-      "jst_combine": 2
+      "crm_under_placeholder": 1,
+      "jst_combine": 2,
+      "misattached_skus": ["993163Q01"],
+      "target_product_id": 682
     },
     {
       "style_code": "6054",
-      "crm": 2,
-      "jst_combine": 4
+      "crm_under_placeholder": 2,
+      "jst_combine": 4,
+      "misattached_skus": ["99605401", "99605402"],
+      "target_product_id": 767
     },
     {
       "style_code": "99N",
-      "crm": 6,
-      "jst_combine": 7
-    },
-    {
-      "style_code": "99W",
-      "crm": 36,
-      "jst_combine": 29
+      "crm_under_placeholder": 6,
+      "jst_combine": 7,
+      "misattached_skus": ["99N0007"],
+      "target_product_id": 885
     }
   ],
-  "note": "30 个款在 mall.item.query 均无普通商品父名；全部能在 combine.sku.query 找到，属于组合装/套餐，因此没有单一官方父名。候选名仅依据组合装 SKU 名称公共前缀整理，需人工确认，未写生产。"
+  "correction": "99W 之前报 JST 29、CRM 36、多 7 个旧套餐，是修改时间窗口漏查导致的错误。按款号 i_ids 复核，JST 99W 当前就是 36 个，CRM 也是 36 个，已完全一致。",
+  "note": "30 个款在 mall.item.query 均无普通商品父名；全部能在 combine.sku.query 找到，属于组合装/套餐，因此没有单一官方父名。真正的问题只有 3 个款、4 个组合装 SKU 被旧逻辑挂到了组件产品；全库 3536 个组合装只读扫描确认没有其它款号级错挂。候选名仅依据组合装 SKU 名称公共前缀整理，需人工确认，未写生产。"
 }
