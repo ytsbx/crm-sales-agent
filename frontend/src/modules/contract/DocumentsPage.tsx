@@ -812,15 +812,19 @@ export default function DocumentsPage() {
                   </Button>
                   {canManage && (
                     <>
-                      {/* 页头只留「生成合同」一个描边主按钮（2026-12-07）：
-                          不用实心填充；「新建合同」保持无边框文字，避免两个同重按钮。
-                          原来「新建合同」用 primary+outline，全局规则给它 1.5px 粗边，
-                          跟主按钮并排看着像两个一样重的框，主次分不出来。 */}
-                      <Button theme="borderless" onClick={() => openUploadModal()}>
-                        新建合同
-                      </Button>
+                      {/* 2026-12-08 主人定：
+                          ① 「新建合同」的真实动作是"填 OA 审批字段 + 上传原件 + 发起
+                             天初 OA 审批"，叫"新建"容易被当成建个草稿，改成
+                             「新建并发起审批」，点一下就知道会往 OA 推。
+                          ② 顺序改成 资料库 → 生成合同 → 新建并发起审批：
+                             生成合同放中间，右侧留最容易误点的那颗，靠边不靠眼。
+                          ③ 页头仍只留「生成合同」一个描边主按钮，另一个保持无边框
+                             文字，避免两个同重按钮分不出主次。 */}
                       <Button theme="outline" type="primary" onClick={() => navigate('/documents/generate')}>
                         生成合同
+                      </Button>
+                      <Button theme="borderless" onClick={() => openUploadModal()}>
+                        新建并发起审批
                       </Button>
                     </>
                   )}
@@ -853,6 +857,11 @@ export default function DocumentsPage() {
                 /* 14 位单号（CT202611220007）实测 133；134 时末位被吞成
                    CT20261122000，148 才是下限。宽度改从标题那里省。 */
                 width: compact ? 128 : 148,
+                /* 2026-12-08 主人截图：表头「合同编号」居中、单号贴着左边，
+                   同一列两行也是左对齐。全局 CSS 的 text-align:center 落到这个
+                   单元格里被块级 div 吃掉了，列上显式声明才会写进 th/td 的
+                   inline style（Semi 的 align 优先级高于 CSS）。 */
+                align: 'center',
                 render: (v: string, record: ContractDocument) => (
                   <div>
                     <div>{v}</div>
@@ -1239,7 +1248,7 @@ export default function DocumentsPage() {
             empty={
               documentsQuery.isSuccess
                 ? canManage
-                  ? '还没有合同，点击「新建合同」填写信息并添加原文件'
+                  ? '还没有合同，点击「新建并发起审批」填写信息并添加原文件'
                   : '还没有合同文档。上传合同需要「订单管理」权限，请联系管理员或合同负责人。'
                 : ''
             }
