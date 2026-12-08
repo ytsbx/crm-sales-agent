@@ -12,8 +12,8 @@ from app.core.tax_no import validate_tax_no
 class ContactChannels(BaseModel):
     """联系人的可联系渠道。
 
-    2026-12-08 主人口径：只认「联系方式、阿里巴巴、旺旺名称」三项；
-    微信号和邮箱保留可填，但不参与三选一。联系方式在联系人上是手机/座机，
+    2026-12-08 主人口径：联系方式、微信号、阿里巴巴、旺旺名称至少填一项；
+    邮箱保留可填，但不参与。联系方式在联系人上是手机/座机，
     阿里巴巴是客户档案上的店铺名称，所以联系人自身不在这里强制。
     """
 
@@ -72,20 +72,21 @@ class CustomerCreate(CreateModel):
 
     @model_validator(mode="after")
     def _at_least_one_reachable_channel(self):
-        # 主人口径（2026-12-08）：联系方式、阿里巴巴、旺旺名称至少填一项。
+        # 主人口径（2026-12-08）：联系方式、微信号、阿里巴巴、旺旺名称至少填一项。
         # 个人客户没有联系人，直接看客户档案；企业客户如果这次带了联系人，
-        # 联系人的手机/座机/旺旺也算；企业只建公司、暂不录联系人时仍允许先建档。
+        # 联系人的手机/座机/微信号/旺旺也算；企业只建公司、暂不录联系人时仍允许先建档。
         if self.contact is None and (self.customer_type or "企业") == "企业":
             return self
-        channels = [self.phone, self.alibaba_shop, self.wangwang]
+        channels = [self.phone, self.wechat, self.alibaba_shop, self.wangwang]
         if self.contact is not None:
             channels.extend([
                 self.contact.mobile,
                 self.contact.phone,
+                self.contact.wechat,
                 self.contact.wangwang,
             ])
         if not any((value or "").strip() for value in channels):
-            raise ValueError("联系方式、阿里巴巴、旺旺名称至少填一项")
+            raise ValueError("联系方式、微信号、阿里巴巴、旺旺名称至少填一项")
         return self
 
 

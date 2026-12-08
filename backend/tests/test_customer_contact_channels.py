@@ -1,12 +1,14 @@
-"""客户 / 联系人“三选一”渠道校验（2026-12-08）。
+"""客户 / 联系人可联系渠道校验（2026-12-08）。
 
-口径：联系方式、阿里巴巴、旺旺名称至少填一项；微信号和邮箱可填，
+口径：联系方式、微信号、阿里巴巴、旺旺名称至少填一项；邮箱可填，
 但不参与这个口径。企业客户可以先建公司、稍后再补联系人。
 """
 import pytest
 from pydantic import ValidationError
 
 from app.modules.customer.schema import ContactCreate, CustomerCreate
+
+CHANNEL_ERROR = "联系方式、微信号、阿里巴巴、旺旺名称至少填一项"
 
 
 def test_contact_name_only_is_allowed():
@@ -22,10 +24,11 @@ def test_contact_can_use_wangwang_only():
 
 
 def test_personal_customer_needs_one_channel():
-    with pytest.raises(ValidationError, match="联系方式、阿里巴巴、旺旺名称至少填一项"):
+    with pytest.raises(ValidationError, match=CHANNEL_ERROR):
         CustomerCreate(name="张女士", customer_type="个人")
     for payload in (
         {"phone": "13800000000"},
+        {"wechat": "zhang_wechat"},
         {"alibaba_shop": "张女士的店"},
         {"wangwang": "zhang_wang"},
     ):
@@ -33,10 +36,9 @@ def test_personal_customer_needs_one_channel():
         assert customer.name == "张女士"
 
 
-def test_personal_customer_wechat_or_email_do_not_count():
-    for payload in ({"wechat": "zhang_wechat"}, {"email": "zhang@example.com"}):
-        with pytest.raises(ValidationError, match="联系方式、阿里巴巴、旺旺名称至少填一项"):
-            CustomerCreate(name="张女士", customer_type="个人", **payload)
+def test_personal_customer_email_does_not_count():
+    with pytest.raises(ValidationError, match=CHANNEL_ERROR):
+        CustomerCreate(name="张女士", customer_type="个人", email="zhang@example.com")
 
 
 def test_enterprise_customer_can_create_without_contact():
@@ -45,13 +47,14 @@ def test_enterprise_customer_can_create_without_contact():
 
 
 def test_enterprise_nested_contact_must_have_reachable_channel():
-    with pytest.raises(ValidationError, match="联系方式、阿里巴巴、旺旺名称至少填一项"):
+    with pytest.raises(ValidationError, match=CHANNEL_ERROR):
         CustomerCreate(
             name="宁波宏远包装制品有限公司",
             contact={"name": "王采购", "email": "wang@example.com"},
         )
     for payload in (
         {"contact": {"name": "王采购", "phone": "0574-88888888"}},
+        {"contact": {"name": "王采购", "wechat": "wang_wechat"}},
         {"contact": {"name": "王采购", "wangwang": "hy_wang"}},
         {"alibaba_shop": "宏远包装旗舰店", "contact": {"name": "王采购"}},
     ):

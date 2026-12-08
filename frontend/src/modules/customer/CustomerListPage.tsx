@@ -113,14 +113,16 @@ const EMPTY_CONTACT: CustomerContactPayload = {
 function hasContactChannel(values: {
   mobile?: string | null
   phone?: string | null
+  wechat?: string | null
   wangwang?: string | null
 }): boolean {
-  return [values.mobile, values.phone, values.wangwang]
+  return [values.mobile, values.phone, values.wechat, values.wangwang]
     .some((value) => (value ?? '').trim())
 }
 
 function hasCustomerChannel(values: {
   phone?: string | null
+  wechat?: string | null
   alibaba_shop?: string | null
   wangwang?: string | null
   source?: string | null
@@ -128,7 +130,7 @@ function hasCustomerChannel(values: {
   // 新建表单里店铺名只在来源为“阿里巴巴店铺”时提交；来源切走后
   // 残留的输入不能把校验骗过去。
   const alibabaShop = values.source && values.source !== '阿里巴巴店铺' ? '' : values.alibaba_shop
-  return [values.phone, values.wangwang, alibabaShop]
+  return [values.phone, values.wechat, values.wangwang, alibabaShop]
     .some((value) => (value ?? '').trim())
 }
 
@@ -336,7 +338,7 @@ export default function CustomerListPage() {
       return
     }
     if (customerType === '个人' && !hasCustomerChannel(form)) {
-      Toast.warning('联系方式、阿里巴巴、旺旺名称至少填一项')
+      Toast.warning('联系方式、微信号、阿里巴巴、旺旺名称至少填一项')
       return
     }
     if (customerType === '企业') {
@@ -347,7 +349,7 @@ export default function CustomerListPage() {
         return
       }
       if (hasContact && !hasContactChannel(contactForm) && !hasCustomerChannel(form)) {
-        Toast.warning('联系方式、阿里巴巴、旺旺名称至少填一项')
+        Toast.warning('联系方式、微信号、阿里巴巴、旺旺名称至少填一项')
         return
       }
     }
@@ -1356,7 +1358,7 @@ export default function CustomerListPage() {
                   </div>
                 </div>
                 <div className="full form-tip">
-                  联系方式、阿里巴巴、旺旺名称至少填一项；阿里巴巴店铺在客户资料里填。本次不填也可以，创建后到客户详情的联系人里补。
+                  联系方式、微信号、阿里巴巴、旺旺名称至少填一项；阿里巴巴店铺在客户资料里填。本次不填也可以，创建后到客户详情的联系人里补。
                 </div>
               </div>
             </section>
