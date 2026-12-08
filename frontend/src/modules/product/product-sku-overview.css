@@ -62,6 +62,8 @@
   text-align: left !important;
 }
 
+.sku-overview-table .semi-table-thead > .semi-table-row > .semi-table-row-head:nth-child(4),
+.sku-overview-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(4),
 .sku-overview-table .semi-table-thead > .semi-table-row > .semi-table-row-head:nth-child(9),
 .sku-overview-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(9),
 .sku-overview-table .semi-table-thead > .semi-table-row > .semi-table-row-head:nth-child(14),
@@ -159,30 +161,36 @@
 
 .sku-stock {
   display: flex;
+  align-items: center;
   flex-direction: column;
   gap: 3px;
   min-width: 0;
   font-variant-numeric: tabular-nums;
+  text-align: center;
   white-space: normal;
 }
 
 .sku-stock strong {
   color: var(--crm-text);
   font-size: 13px;
+  text-align: center;
 }
 
 .sku-stock-warehouses {
   display: flex;
+  align-items: center;
   flex-direction: column;
   gap: 1px;
+  width: 100%;
   min-width: 0;
 }
 
 .sku-stock-line {
   display: flex;
   align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
   min-width: 0;
   color: var(--crm-text-3);
   font-size: 11px;
