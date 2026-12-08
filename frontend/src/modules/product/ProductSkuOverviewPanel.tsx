@@ -278,6 +278,31 @@ export default function ProductSkuOverviewPanel() {
     },
   ]
 
+  // 表头默认居中、单元格默认左对齐，宽列上会差半格。这里按列定对齐，
+  // 让标题和值落同一条线：文本左、金额/数量右、单位和状态居中。
+  const alignByDataIndex: Record<string, 'left' | 'center' | 'right'> = {
+    product_display_name: 'left',
+    product_category_code: 'left',
+    jst_style_code: 'left',
+    sku_code: 'left',
+    specification: 'left',
+    unit: 'center',
+    factory_cost: 'right',
+    sale_price: 'right',
+    warehouses: 'left',
+    weight: 'right',
+    carton_qty: 'right',
+    bulk_length: 'left',
+    carton_length: 'left',
+    status: 'center',
+  }
+  const columnsWithAlign = columns.map((column) => ({
+    ...column,
+    align: column.dataIndex
+      ? alignByDataIndex[String(column.dataIndex)] ?? 'left'
+      : 'center',
+  }))
+
   return (
     <SectionCard>
       <div className="sku-overview-toolbar">
@@ -374,7 +399,7 @@ export default function ProductSkuOverviewPanel() {
 
       <Table<SkuOverview>
         className="sku-overview-table"
-        columns={columns}
+        columns={columnsWithAlign}
         dataSource={query.data?.items ?? []}
         loading={query.isLoading}
         rowKey="id"
