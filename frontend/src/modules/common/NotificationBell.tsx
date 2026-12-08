@@ -18,6 +18,40 @@ import {
   type NotificationRow,
 } from '../../shared/api/analytics'
 
+/* 2026-12-08 主人：「通知做好一点，不要那一堆网址，让人抓不住重点」。
+   落库的 content 有两种噪音：① 事件管道塞进来的整包 JSON（lead.assigned 那类，
+   带 schema_version / occurred_at / 长链接）；② 正文里嵌原始 URL（聚水潭图片
+   旧→新两个长链接）。这里只在展示层收口：JSON 翻成一句人话，URL 一律不显示，
+   正文在第一个链接处截断保留重点；原始 content 仍留在库里备查，点动作按钮
+   跳业务页看全量。 */
+function noticeSummary(raw: string | null | undefined): string {
+  if (!raw) return ''
+  const text = raw.trim()
+  if (text.startsWith('{')) {
+    try {
+      const p = JSON.parse(text) as Record<string, unknown>
+      const name = String(p.lead_name || p.customer_name || p.name || p.title || '')
+      const bits: string[] = []
+      if (p.lead_id || p.event_type === 'lead.assigned') bits.push(name ? `线索「${name}」` : '新线索')
+      else if (name) bits.push(name)
+      const src = typeof p.source_detail === 'string' ? p.source_detail : ''
+      if (src && !/^https?:\/\//i.test(src)) bits.push(`来源：${src}`)
+      else if (src) {
+        try { bits.push(`来源：${new URL(src).hostname.replace(/^www\./, '')}`) } catch { /* 链接坏了就不提来源 */ }
+      } else if (typeof p.source === 'string' && p.source !== 'local') bits.push(`来源：${p.source}`)
+      if (typeof p.occurred_at === 'string') bits.push(formatBeijingTime(p.occurred_at))
+      if (bits.length) return bits.join(' · ')
+    } catch { /* 不是合法 JSON 就按普通正文处理 */ }
+  }
+  // 普通正文：第一个 URL 之前就是重点，后面整段丢掉；清掉截断处悬空的标点/括号
+  const head = text.split(/https?:\/\//i)[0]
+    .replace(/[「（(:：→\-–\s]+$/, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  const summary = head || '详情含链接，点下方动作查看'
+  return summary.length > 120 ? `${summary.slice(0, 120)}…` : summary
+}
+
 const LINK_BY_TYPE: Partial<Record<string, (id: number) => string>> = {
   customer: (id) => `/customers/${id}?tab=logs`,
   lead: (id) => `/leads?lead=${id}`,
@@ -215,9 +249,9 @@ export default function NotificationBell() {
             : type === 'product_name_change' || type === 'product_field_change' ? '去处理资料待确认'
             : type === 'product_jst_auto_update' || type === 'product' ? '查看产品'
             : '查看相关记录'
-          const message = isRecycle
+          const message = noticeSummary(isRecycle
             ? item.content?.replace('系统设置 → 业务规则 → 回收待复核', '客户中心 → 回收复核')
-            : item.content
+            : item.content)
           const Body = destination || !item.read ? 'button' : 'div'
           return (
             <article key={item.id} className="notice-item">
