@@ -1,3 +1,12 @@
+## 2026-12-08 统一发布 4324f277（生产已上线）
+
+- 用户确认“你看看没问题就都上线”，将主工作区 103 个文件（产品价格模型、聚水潭字段人工维护、CSV 全量下线、产品详情简化、合同/报价/企微等近期修复）固化为发布提交 `4324f2772542e38dccface7030d609c1f22d13c7`，基于生产当时基线 `e5ab058c7e35fbf307504be1086914bef4f875fd`；发布前生产 DB head 为 `b7c3d9e1a4f2`。
+- 发布前检查：后端全量 2701 项测试通过；前端 `tsc -b`、`pnpm build`、frontend-static、frontend-tests 全过；backend-static 全过；发布工具 37 项测试通过；发布包关键业务门禁通过。发布包 `/tmp/crm-release-4324f277.tar.gz`，sha256 `936f3d3e385b393d7fdebd571b8b378ee9253024dd10fad99c4c6185e08986a1`，schema 2、643 个文件、migration_change=true。
+- 数据库先备份 `/opt/crm-sales-agent/backup/db-4324f277.dump`（2.7M，`pg_restore --list` 通过），标准预检通过后 `--apply`，迁移 `b7c3d9e1a4f2 -> a9c4e2f7b1d8`（products/skus.manual_fields、product_name_changes 字段与待确认唯一索引）成功；发布工具返回 `verified`，发布备份 `/opt/crm-sales-agent/backup/unified-4324f2772542-966ghu9g`。
+- 线上复核：`crm-sales.service` active；真实 `/health` 返回 app up / database ok；公网首页 200；`DEPLOYED_COMMIT`/`WEB_DEPLOYED_COMMIT` 均为 4324f277；DB `alembic_version=a9c4e2f7b1d8`。
+- 数据快照：products 661、skus 5015、有效 customers 201、有效 leads 2938。OpenAPI 已无客户/线索/价格/成本/产品/SKU 的 import/template 路径，四个 export 路径保留；价格接口含 `factory_cost`/`sale_price`。
+- 未验证范围：未用真实业务账号逐页点击全部流程，未做全量历史账务对账，未验证外部企微/OA/聚水潭写入；后台同步任务按既有周期运行，发布后仅做只读接口与数据核验。
+
 ## 2026-12-07 企微待处理原因切到生成线索口径（已发布 c3b2f18d）
 
 - 已确认线上列表仍按旧「企微建客户」原因返回：1,774 位待处理中只有 18 位没有黄字，线索预览却按新「人先进线索」算出 95 位可生成；差额 77 位会被页面标成「核对前暂不生成」，但生成接口仍会把它们写入。
