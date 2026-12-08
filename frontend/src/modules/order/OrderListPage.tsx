@@ -650,7 +650,7 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
                   value={orderNoInput}
                   onChange={setOrderNoInput}
                   onEnterPress={commitSearch}
-                  style={{ width: 150 }}
+                  style={{ width: 140 }}
                   showClear
                 />
                 <Input
@@ -659,7 +659,7 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
                   value={customerNameInput}
                   onChange={setCustomerNameInput}
                   onEnterPress={commitSearch}
-                  style={{ width: 150 }}
+                  style={{ width: 140 }}
                   showClear
                 />
                 <Input
@@ -668,7 +668,7 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
                   value={productNameInput}
                   onChange={setProductNameInput}
                   onEnterPress={commitSearch}
-                  style={{ width: 150 }}
+                  style={{ width: 140 }}
                   showClear
                 />
                 <Input
@@ -677,7 +677,7 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
                   value={modelInput}
                   onChange={setModelInput}
                   onEnterPress={commitSearch}
-                  style={{ width: 150 }}
+                  style={{ width: 140 }}
                   showClear
                 />
                 <Select
