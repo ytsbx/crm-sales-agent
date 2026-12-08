@@ -53,7 +53,6 @@ import {
   voidContractDocument,
   deleteContractDocument,
   type ContractDocument,
-  type ContractAmendment,
   type ContractMediaLink,
   type ContractSignedFile,
   type ContractTemplate,
@@ -666,7 +665,7 @@ export default function DocumentsPage() {
       Toast.error('复制失败，请手动选中复制')
     }
   }
-  const amendments: ContractAmendment[] = detail?.amendments ?? []
+  // 关系链（amendments）2026-12-08 起详情页不再展示，故不再从 detail 里取。
 
   // 作废要填真实原因：原来前端写死"页面作废"，台账和审计里全是这四个字，等于没写
   const [voidTarget, setVoidTarget] = useState<ContractDocument | null>(null)
@@ -1849,26 +1848,9 @@ export default function DocumentsPage() {
                 {detail.expiry_date ? ` · 到期日 ${detail.expiry_date}` : ''}
               </div>
             </div>
-            {/* 关系链只在真有派生关系时出现（2026-12-08 主人："无上级文档"是什么鬼）。
-                绝大多数合同是独立签的，既没有上级、也没有被补充，这一块就只产出
-                一行"无上级文档"——纯噪音。现在无上级且无下级的合同整块不渲染；
-                有派生关系时才显示，这时"基于谁 / 被谁补充"才有信息量。 */}
-            {(detail.parent_doc_no || amendments.length > 0) && (
-            <div>
-              <div style={DETAIL_LABEL}>关系链</div>
-              <div style={DETAIL_VALUE}>
-                {detail.parent_doc_no
-                  ? `基于 ${detail.parent_doc_no}（${detail.doc_type === 'monthly' ? '续签' : '补充协议'}）`
-                  : ''}
-                {amendments.length > 0 && (
-                  <div style={{ marginTop: detail.parent_doc_no ? 4 : 0 }}>
-                    被以下文档补充 / 续签：
-                    {amendments.map((row) => `${row.doc_no}（${row.status_label}）`).join('、')}
-                  </div>
-                )}
-              </div>
-            </div>
-            )}
+            {/* 关系链区块 2026-12-08 主人明确"不需要这个"，整段移除。
+                后端 parent_doc_no / amendments 数据仍在（补充协议、续签的派生关系
+                照常入库），只是详情页不再展示这一栏。要恢复时把这段 JSX 加回来即可。 */}
             <div>
               <div style={DETAIL_LABEL}>
                 <span className="crm-help-label">
