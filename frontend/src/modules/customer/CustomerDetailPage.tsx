@@ -1105,9 +1105,13 @@ export default function CustomerDetailPage() {
               <Field label="法定代表人" value={customer.legal_person ?? '-'} hideIfEmpty />
               {/* 个人客户就是本人：联系方式在客户档案上，不在联系人里（2026-12-05）。
                   后端已按联系人同一套权限脱敏；这里是"有权限的人也不一眼摊开"。 */}
-              <Field label="手机号" value={maskOwn(customer.phone, maskPhone)} hideIfEmpty />
-              <Field label="微信号" value={maskOwn(customer.wechat, maskWechat)} hideIfEmpty />
-              <Field label="阿里旺旺名称" value={maskOwn(customer.wangwang, maskWechat)} hideIfEmpty />
+              {customer.customer_type === '个人' && (
+                <>
+                  <Field label="手机号" value={maskOwn(customer.phone, maskPhone)} hideIfEmpty />
+                  <Field label="微信号" value={maskOwn(customer.wechat, maskWechat)} hideIfEmpty />
+                  <Field label="阿里旺旺名称" value={maskOwn(customer.wangwang, maskWechat)} hideIfEmpty />
+                </>
+              )}
               <Field label="官网域名" value={customer.domain ?? '-'} hideIfEmpty />
               <Field
                 className="customer-field-wide"
@@ -2020,8 +2024,16 @@ export default function CustomerDetailPage() {
             delete payload.wangwang
             delete payload.email
           }
+          if (editForm.customer_type === '企业') {
+            // 企业客户本身不存联系人方式：手机/微信/旺旺都在联系人上。
+            // 表单里可能残留从个人客户切过来的值，不提交，避免又写回公司档案。
+            delete payload.phone
+            delete payload.wechat
+            delete payload.wangwang
+          }
           if (editForm.customer_type === '个人' && !editContactMasked) {
-            const hasChannel = [payload.phone, payload.wechat, payload.alibaba_shop, payload.wangwang]
+            const alibabaShop = editForm.source === '阿里巴巴店铺' ? payload.alibaba_shop : ''
+            const hasChannel = [payload.phone, payload.wechat, payload.wangwang, alibabaShop]
               .some((value) => (value ?? '').trim())
             if (!hasChannel) {
               Toast.warning('联系方式、微信号、阿里巴巴、旺旺名称至少填一项')
@@ -2105,28 +2117,30 @@ export default function CustomerDetailPage() {
             />
           </div>
 
-          <div style={{ minWidth: 0 }}>
-            <div style={{ marginBottom: 4 }}>阿里巴巴店铺名称</div>
-            <Input
-              value={editForm.alibaba_shop ?? ''}
-              placeholder="来源为阿里巴巴店铺时填写具体店铺"
-              onChange={(v) => setEditForm({ ...editForm, alibaba_shop: v })}
-            />
-          </div>
-          <div style={{ minWidth: 0 }}>
-            <div style={{ marginBottom: 4 }}>阿里旺旺名称</div>
-            <Input
-              value={editForm.wangwang ?? ''}
-              disabled={editContactMasked}
-              placeholder={editContactMasked ? '（无权限查看，不可修改）' : '例如：宏远包装'}
-              onChange={(v) => setEditForm({ ...editForm, wangwang: v })}
-            />
-            {editForm.customer_type === '个人' && (
+          {(editForm.source === '阿里巴巴店铺' || Boolean((editForm.alibaba_shop ?? '').trim())) && (
+            <div style={{ minWidth: 0 }}>
+              <div style={{ marginBottom: 4 }}>阿里巴巴店铺名称</div>
+              <Input
+                value={editForm.alibaba_shop ?? ''}
+                placeholder="来源为阿里巴巴店铺时填写具体店铺"
+                onChange={(v) => setEditForm({ ...editForm, alibaba_shop: v })}
+              />
+            </div>
+          )}
+          {editForm.customer_type === '个人' && (
+            <div style={{ minWidth: 0 }}>
+              <div style={{ marginBottom: 4 }}>阿里旺旺名称</div>
+              <Input
+                value={editForm.wangwang ?? ''}
+                disabled={editContactMasked}
+                placeholder={editContactMasked ? '（无权限查看，不可修改）' : '例如：宏远包装'}
+                onChange={(v) => setEditForm({ ...editForm, wangwang: v })}
+              />
               <div style={{ marginTop: 4, fontSize: 12, color: 'var(--crm-text-3)' }}>
                 联系方式、微信号、阿里巴巴、旺旺名称至少填一项。
               </div>
-            )}
-          </div>
+            </div>
+          )}
 
           {editForm.customer_type === '个人' && (
             <>

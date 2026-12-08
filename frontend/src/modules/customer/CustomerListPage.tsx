@@ -305,6 +305,11 @@ export default function CustomerListPage() {
       alibaba_shop: form.source === '阿里巴巴店铺' ? (form.alibaba_shop ?? '').trim() : '',
     }
     if (customerType === '企业') {
+      // 企业客户本身不存联系人方式：手机/微信/旺旺都放联系人。
+      // 从个人客户切换过来时表单里可能还有值，这里不提交。
+      delete payload.phone
+      delete payload.wechat
+      delete payload.wangwang
       const hasContact = [contactForm.name, contactForm.mobile, contactForm.phone, contactForm.email, contactForm.wechat, contactForm.wangwang]
         .some((value) => (value ?? '').trim())
       payload.contact = hasContact
@@ -348,7 +353,7 @@ export default function CustomerListPage() {
         Toast.warning('联系人姓名必填')
         return
       }
-      if (hasContact && !hasContactChannel(contactForm) && !hasCustomerChannel(form)) {
+      if (hasContact && !hasContactChannel(contactForm) && !(form.source === '阿里巴巴店铺' ? (form.alibaba_shop ?? '').trim() : '')) {
         Toast.warning('联系方式、微信号、阿里巴巴、旺旺名称至少填一项')
         return
       }
@@ -1286,14 +1291,8 @@ export default function CustomerListPage() {
                 )}
               </div>
               {customerType === '企业' && (
-                <div>
-                  <div className="form-field-label">阿里旺旺名称</div>
-                  <Input
-                    aria-label="企业客户阿里旺旺名称"
-                    value={form.wangwang ?? ''}
-                    onChange={(value) => setForm({ ...form, wangwang: value })}
-                    placeholder="客户在阿里巴巴上的旺旺账号"
-                  />
+                <div className="full form-tip">
+                  企业客户本身不填联系方式；联系人信息请在下方「联系人信息」里填写。
                 </div>
               )}
               <div className="full">
