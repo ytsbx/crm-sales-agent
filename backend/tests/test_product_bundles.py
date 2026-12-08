@@ -231,3 +231,28 @@ async def test_bundle_sync_uses_separate_checkpoint(bundles,monkeypatch):
     assert result['created']==1
     cursor=db.scalars(select(ExternalSyncWatermark)).one()
     assert cursor.object_type=='product_bundle_all_states' and cursor.status=='idle'
+
+
+@pytest.mark.anyio
+async def test_bundle_parent_uses_component_product_and_removes_legacy_placeholder(bundles):
+    db, session = bundles
+    await sync.apply_records(session, [record()])
+    await session.commit()
+    single = db.scalars(select(Sku)).one()
+
+    # 模拟旧逻辑留下的“款式 KITS”占位产品，以及挂在它下面的套装。
+    placeholder = Product(name='款式 KITS', jst_style_code='KITS')
+    session.add(placeholder)
+    await session.flush()
+    legacy_kit = Sku(
+        product_id=placeholder.id, sku_code='PACK-1', jst_bundle_code='PACK-1',
+        name='成品+半成品套装', unit='',
+    )
+    session.add(legacy_kit)
+    await session.commit()
+
+    await sync.apply_records(session, [bundle()], kind='bundle')
+    await session.commit()
+
+    assert legacy_kit.product_id == single.product_id
+    assert placeholder.deleted_at is not None

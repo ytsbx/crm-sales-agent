@@ -252,6 +252,43 @@ async def _sync_jst_price(session, sku_id, item):
     return result
 
 
+async def _bundle_parent_product(session, item, components: dict[str, Decimal]):
+    """找组合装真正该挂的产品。
+
+    聚水潭组合装接口里的 `i_id` 经常不是“款式编码”，而是**主商品的 SKU 编码**。
+    直接拿它建产品，就会多出一批 `款式 3203ZYSG` 这种占位产品，和真实产品并排。
+    先按主商品编码找已有单品，再按组成里的配件找；都找不到才退回按款式编码找。
+    """
+    for code in (item['style'], *components):
+        parent_sku = await session.scalar(
+            select(Sku).where(
+                Sku.sku_code == code,
+                Sku.deleted_at.is_(None),
+                Sku.jst_bundle_code.is_(None),
+            )
+        )
+        if parent_sku is None:
+            continue
+        product = await session.scalar(
+            select(Product).where(
+                Product.id == parent_sku.product_id,
+                Product.deleted_at.is_(None),
+            )
+        )
+        if product is not None:
+            return product
+    return await session.scalar(select(Product).where(Product.jst_style_code == item['style']))
+
+
+def _is_placeholder_product(product: Product) -> bool:
+    """只允许自动搬走“自动生成的占位产品”，不碰人工维护过名字的产品。"""
+    return bool(
+        product is not None
+        and product.jst_style_code
+        and (product.name or '') == f"款式 {product.jst_style_code}"
+    )
+
+
 async def apply_records(session, records, *, kind="sku", image_checker=None):
     """Caller owns transaction. A conflicting page rolls back without advancing its cursor.
 
@@ -304,15 +341,31 @@ async def apply_records(session, records, *, kind="sku", image_checker=None):
         collision = await session.scalar(select(Sku).where(Sku.sku_code == item['code']))
         if collision is not None and (sku is None or collision.id != sku.id):
             raise ValueError('商品编码与CRM现有或已删除记录冲突，请人工核对；本页未导入')
-        product = await session.scalar(select(Product).where(Product.jst_style_code == item['style']))
+        if kind == 'bundle':
+            product = await _bundle_parent_product(session, item, components)
+        else:
+            product = await session.scalar(select(Product).where(Product.jst_style_code == item['style']))
+        moved_from = None
         if sku is not None:
             locked = await lock_sku_with_product(session, sku.id)
             sku, parent = locked if locked else (sku, None)
             if sku.deleted_at is not None or parent is None or parent.deleted_at is not None:
                 counts['skipped'] += 1
                 continue
-            if product is None or product.id != sku.product_id:
-                raise ValueError('聚水潭商品款式归属发生变化，请人工核对；本页未导入')
+            if product is None:
+                counts['skipped'] += 1
+                continue
+            if product.id != sku.product_id:
+                if kind != 'bundle' or not _is_placeholder_product(parent):
+                    raise ValueError('聚水潭商品款式归属发生变化，请人工核对；本页未导入')
+                # 组合装从旧的占位产品搬到真实产品：锁目标产品，搬完再把空占位产品软删。
+                target = await lock_product(session, product.id)
+                if target is None or target.deleted_at is not None:
+                    counts['skipped'] += 1
+                    continue
+                moved_from = parent
+                sku.product_id = target.id
+                product = target
         elif product is not None:
             product = await lock_product(session, product.id)
             if product is None or product.deleted_at is not None:
@@ -324,6 +377,17 @@ async def apply_records(session, records, *, kind="sku", image_checker=None):
                               source_image_url=None)
             session.add(product)
             await session.flush()
+
+        if moved_from is not None:
+            # 搬完最后一个组合装后，旧占位产品就空了；软删掉，别让它继续出现在产品列表。
+            remaining = await session.scalar(
+                select(Sku.id).where(
+                    Sku.product_id == moved_from.id,
+                    Sku.deleted_at.is_(None),
+                ).limit(1)
+            )
+            if remaining is None:
+                moved_from.deleted_at = datetime.now(UTC)
 
         # ---- 产品图：聚水潭款图优先；人工维护过的产品图不覆盖，挂待确认。
         style_image_changed = False
