@@ -483,6 +483,9 @@ export default function DocumentsPage() {
   const [signTarget, setSignTarget] = useState<ContractDocument | null>(null)
   const [signFileId, setSignFileId] = useState<number | null>(null)
   const [signUploading, setSignUploading] = useState(false)
+  const [signVideoUploading, setSignVideoUploading] = useState(false)
+  const [signVideoCount, setSignVideoCount] = useState(0)
+  const signVideoInput = useRef<HTMLInputElement>(null)
   const [signReuseWarning, setSignReuseWarning] = useState('')
   const [signReuseReason, setSignReuseReason] = useState('')
   const selectSignFile = (id: number | null) => {
@@ -501,6 +504,7 @@ export default function DocumentsPage() {
     // 换合同必须把上一份选的文件清掉，否则可能把 A 的扫描件登记到 B 上
     signTargetIdRef.current = doc.id
     selectSignFile(null)
+    setSignVideoCount(doc.media_link_count ?? 0)
     setSignTarget(doc)
   }
 
@@ -508,8 +512,10 @@ export default function DocumentsPage() {
     signTargetIdRef.current = null
     selectSignFile(null)
     setSignUploading(false)
+    setSignVideoUploading(false)
     setSignTarget(null)
     if (signFileInput.current) signFileInput.current.value = ''
+    if (signVideoInput.current) signVideoInput.current.value = ''
   }
 
   const signFilesQuery = useQuery({
@@ -609,30 +615,39 @@ export default function DocumentsPage() {
      上限跟后端 MAX_UPLOAD_MB 对齐；前端先挡一道，省得用户等半分钟才收到 422。 */
   const [videoUploading, setVideoUploading] = useState(false)
   const videoInput = useRef<HTMLInputElement>(null)
-  const uploadVideo = async (file: File) => {
-    if (!detail) return
+  /* docId 参数化（2026-12-08）：详情页和「登记回签」弹窗都要能传签约视频，
+     一套上传+登记逻辑给两处用，免得两边各写一份、以后改一处漏一处。 */
+  const uploadVideoFor = async (docId: number, file: File): Promise<boolean> => {
     if (file.size > 500 * 1024 * 1024) {
       Toast.warning('视频不能超过 500 MB，请压缩后再传')
-      return
+      return false
     }
-    setVideoUploading(true)
     try {
       const uploaded = await uploadFile(file, {
         // 业务类型必须是 `contract`：文件模块的可见性登记表里没有 `contract_document`，
         // 传后者会被"没登记的类型默认拒绝"直接挡成 403。
         businessType: 'contract',
-        businessId: detail.id,
+        businessId: docId,
         category: '签署视频',
       })
-      await addContractMediaLink(detail.id, {
+      await addContractMediaLink(docId, {
         title: file.name.replace(/\.[^.]+$/, '').slice(0, 60),
         url: `/api/v1/files/${uploaded.id}/preview`,
         note: null,
       })
       Toast.success('视频已上传并登记')
-      await refreshDetail()
+      return true
     } catch (error) {
       Toast.error(error instanceof Error ? error.message : '上传失败')
+      return false
+    }
+  }
+  const uploadVideo = async (file: File) => {
+    if (!detail) return
+    setVideoUploading(true)
+    try {
+      await uploadVideoFor(detail.id, file)
+      await refreshDetail()
     } finally {
       setVideoUploading(false)
       if (videoInput.current) videoInput.current.value = ''
@@ -1713,6 +1728,49 @@ export default function DocumentsPage() {
               }))}
             />
           )}
+          {/* 签署视频（2026-12-08 主人："那个上传视频这里为啥没有"）——
+              签约录像最自然的时点就是回签这一刻。原来只能关掉弹窗回详情页再传，
+              这里给个独立上传：走同一套 uploadVideoFor，立即登记成 media_link，
+              不参与归档提交，传不传都不影响「确认归档」。
+              也正因为是独立请求，扫件上传中不能点它——两个上传并发会各占带宽。 */}
+          <div style={{ borderTop: '1px solid var(--crm-border)', paddingTop: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <b>签署视频（选填）</b>
+              <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
+                {signVideoCount > 0 ? `已登记 ${signVideoCount} 个` : '还没有传'}
+              </span>
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--crm-text-3)', margin: '4px 0 8px' }}>
+              签约现场录像传上来留档，单个不超过 500 MB。不传也能归档。
+            </div>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <GuardedButton
+                loading={signVideoUploading}
+                disabled={signMutation.isPending || signUploading}
+                blockedReasons={signUploading ? ['签署件正在上传，等它传完再传视频。'] : []}
+                action="上传视频"
+                onClick={() => signVideoInput.current?.click()}
+              >上传签约视频</GuardedButton>
+              <input
+                ref={signVideoInput}
+                type="file"
+                accept="video/*"
+                style={{ display: 'none' }}
+                onChange={(event) => {
+                  const file = event.target.files?.[0]
+                  const targetId = signTargetIdRef.current
+                  if (!file || !targetId) return
+                  void (async () => {
+                    setSignVideoUploading(true)
+                    const ok = await uploadVideoFor(targetId, file)
+                    setSignVideoUploading(false)
+                    if (ok) setSignVideoCount((count) => count + 1)
+                    if (signVideoInput.current) signVideoInput.current.value = ''
+                  })()
+                }}
+              />
+            </div>
+          </div>
           {signReuseWarning && (
             <div style={{ display: 'grid', gap: 8, border: '1px solid var(--crm-border)', borderRadius: 8, padding: 12 }}>
               <div role="alert">{signReuseWarning}</div>
