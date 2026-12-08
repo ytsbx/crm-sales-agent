@@ -232,9 +232,12 @@ export function PricingTool({ embedded = false }: { embedded?: boolean }) {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '10px 20px' }}>
             {[
               { label: '建议报价', value: result.recommended_price == null ? '暂无可用建议价' : money(result.recommended_price) },
-              // 2026-12-08 主人确认：最低允许价/公司保护价不按价格权限隐藏，
-              // 所有能打开算价页的人都能看到；编辑和维护仍走 price:manage。
-              { label: '你的最低允许价', help: '按你的报价授权算出的单件底价。低于它需要审批，公司保护价也会单独检查。', value: result.minimum_price == null ? '暂无法计算' : money(result.minimum_price) },
+              // 2026-12-08 主人确认：三价（出厂价/建议零售价/最低保护价）公开。
+              // 「你的最低允许价」是按权限由成本推算的授权底价，仍只给价格管理员，
+              // 否则能反推成本；「公司保护价」来自价格规则，可以公开。
+              ...(can('price:manage') ? [
+                { label: '你的最低允许价', help: '按你的报价授权算出的单件底价。低于它需要审批，公司保护价也会单独检查。', value: result.minimum_price == null ? '暂无法计算' : money(result.minimum_price) },
+              ] : []),
               { label: '公司保护价', help: '公司层面的保护底价，所有人都要遵守。它和你按权限算出的「最低允许价」可能不是同一个数。', value: result.protection_price == null ? '暂未配置' : money(result.protection_price) },
             ].map(({ label, help, value }) => (
               <div key={label} style={{ minWidth: 0 }}>

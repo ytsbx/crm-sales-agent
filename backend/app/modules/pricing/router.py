@@ -1286,7 +1286,11 @@ def _sanitize_pricing_result(result: dict, user: CurrentUser) -> dict:
         return result
     # 三个基础价格不设权限；这里不再提前返回，继续清理派生值。
     for key in (
-        # 绝对底价由成本推出（成本×(1+X)），不属于主人要公开的三个价格。
+        # `minimum_price` 是「按当前用户权限算出的授权底价」，由成本+利润率
+        # 推出，能反推成本；主人要公开的「最低保护价」是 `protection_price`。
+        "minimum_price",
+        "minimum_price_cny",
+        # 绝对底价由成本推出（成本×(1+X)），同样不能公开。
         "hard_floor_price",
         "profit",
         "profit_rate",

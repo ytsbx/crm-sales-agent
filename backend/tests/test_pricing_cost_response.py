@@ -14,6 +14,7 @@ def calculation():
     return {'sku_id': 1, 'recommended_price': 100, 'recommended_range': [95, 105],
             'price_rule': {'standard_price': 100, 'guide_price': 100, 'minimum_price': 25},
             'customer_price_rule': None, 'minimum_price': 25, 'minimum_price_cny': 25,
+            'protection_price': 25,
             'cost_in_quote_currency': 20, 'profit': 80, 'profit_rate': .8,
             'recommended_profit': 80, 'recommended_profit_rate': .8,
             'cost': {'goods_cost': 20, 'total_cost': 20, 'factory_cost': 30,
@@ -33,9 +34,11 @@ async def test_calculate_endpoint_hides_all_cost_derived_metrics(monkeypatch, se
                                     make_user(permissions={'product:view'}), None)
     body = result['data']
     assert body[sensitive_key] is None, f'{sensitive_key} reveals cost despite missing price:manage'
-    # 2026-12-08：三个基础价格不再按权限隐藏，最低保护价对销售可见。
-    assert body['minimum_price'] == 25
-    assert body['minimum_price_cny'] == 25
+    # 2026-12-08：三价公开指「出厂价/建议零售价/公司保护价」；
+    # `minimum_price` 是按用户权限由成本推算的授权底价，仍必须隐藏。
+    assert body['minimum_price'] is None
+    assert body['minimum_price_cny'] is None
+    assert body['protection_price'] == 25
     assert body['recommended_price'] == 100
     assert body['recommended_range'] == [95, 105]
     # 三个基础价格公开；商品成本小计/总成本仍只给价格管理员。
