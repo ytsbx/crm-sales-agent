@@ -9216,3 +9216,11 @@
 - 部署互顶纠正：并行会话 17:59 已把前端根迁到 /opt/crm-sales-agent/app/web-dist（nginx root 同址）；本轮合并包从 HEAD 全量同步 30 个前端文件逐文件 cmp 校验后构建部署（备份 web-dist.bak.20261208-1815/1818），含并行 SKU 明细页签与本人通知卡片重排；后端仅 product service/router 两文件差异部署，备份 .bak.20261208-hash。
 - 线上验收：SKU 明细页签在；搜 80号 命中 225 条且显示无 #；通知卡片时间右置/动作带›/正文无网址。截图：桌面 SKU明细-80号搜索-20261208.png、通知卡片-重排恢复-20261208.png。
 - 残余风险：并行会话若再整包部署仍会互顶，需约定共用合并包流程；lead.assigned 整包 JSON 生产者不在本仓。
+
+## 2026-12-08 晚：生产版本记录重登为 HEAD（1dcafab1）
+- 只读核验纠正：线上不是“4b33 + 两处后端热补 + 新前端”的混合代码，而是完整 HEAD 可发布内容。按 HEAD 重建前端 172/172 文件 SHA256 与生产一致，公网 index 同 hash；生产 backend/app 294、alembic 184、guards 2 个文件均与 HEAD 一致；服务 18:18:06 启动并已加载新 product service/router。
+- 旧 `RELEASE.json` 为 17:59 的 4b33 记录：652 条里 72 个 web + 2 个后端文件 hash 不符，其余 578 条一致；差异正好覆盖 4b33→HEAD 的 5 个提交。不是随机覆盖。
+- 修复：21:09:29 CST 仅重登三份版本记录为 `1dcafab176d40231718504e155ed0e1e3bb48076`，未改代码、未重启服务。`RELEASE.json` 写入完整 652 文件清单；旧记录备份 `/opt/crm-sales-agent/backup/records-before-rebaseline-20261208-210929`。
+- 兼容发布工具的清理：把 `backend/app/modules/product/router.py.bak.20261208-hash`、`service.py.bak.20261208-hash` 两个热补备份移出 `backend/app` 到 `/opt/crm-sales-agent/backup/product-hotpatch-baks-20261208/`（含 SHA256SUMS），否则 release.py 的精确文件集合校验会报 Live backend differs。
+- 验证：652 个文件重登前后均与线上逐一 SHA256 一致；服务 active、8010 `/health` 200、公网 index 仍为 `main-C-xiWfpL.js` 且 hash 未变；alembic current 仍为 head `f2b7c4d91e63`。用 Python 3.12 跑 `release.py deploy`（不带 `--apply`）返回 `preflight_only`，下一轮标准发布不再被旧基线拦。
+- 残余风险：并行会话若在重登后继续直接写 `web-dist`/`backend/app`，记录会再次失真；仍需共用合并包和单一部署窗口。

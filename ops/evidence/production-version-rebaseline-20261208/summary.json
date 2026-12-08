@@ -1,0 +1,56 @@
+{
+  "task": "生产版本记录重登为 HEAD",
+  "completed_at_cst": "2026-12-08T21:09:29+08:00",
+  "commit": "1dcafab176d40231718504e155ed0e1e3bb48076",
+  "before": {
+    "deployed_commit": "4b33defd8d30a72a0f33d1293b1dcc0e51ae9ccf",
+    "web_deployed_commit": "4b33defd8d30a72a0f33d1293b1dcc0e51ae9ccf",
+    "release_commit": "4b33defd8d30a72a0f33d1293b1dcc0e51ae9ccf",
+    "release_status": "verified",
+    "release_files": 652
+  },
+  "after": {
+    "deployed_commit": "1dcafab176d40231718504e155ed0e1e3bb48076",
+    "web_deployed_commit": "1dcafab176d40231718504e155ed0e1e3bb48076",
+    "release_commit": "1dcafab176d40231718504e155ed0e1e3bb48076",
+    "release_status": "verified",
+    "release_files": 652
+  },
+  "live_verification": {
+    "frontend_files": 172,
+    "backend_app_files": 294,
+    "alembic_files": 184,
+    "guard_files": 2,
+    "total_manifest_files": 652,
+    "mismatch_before": 0,
+    "mismatch_after": 0,
+    "public_index_sha256": "cfb1bf9e5b7dac8902e8bf5397ffad4182586f5fca12bb65c792c938522b5e89",
+    "entry": "assets/main-C-xiWfpL.js"
+  },
+  "backup": {
+    "records": "/opt/crm-sales-agent/backup/records-before-rebaseline-20261208-210929",
+    "hotpatch_baks": "/opt/crm-sales-agent/backup/product-hotpatch-baks-20261208",
+    "removed_from_app": [
+      "backend/app/modules/product/router.py.bak.20261208-hash",
+      "backend/app/modules/product/service.py.bak.20261208-hash"
+    ]
+  },
+  "post_checks": {
+    "service": "active",
+    "health": 200,
+    "alembic_current": "f2b7c4d91e63 (head)",
+    "release_preflight": {
+      "status": "preflight_only",
+      "commit": "1dcafab176d40231718504e155ed0e1e3bb48076",
+      "migration_change": false,
+      "python": "3.12.13",
+      "bundle": "/tmp/crm-release-head-rebaseline.tar.gz",
+      "bundle_sha256": "9266f79ef0df7fd4f9205d281851f92ced71dc3d52b15197d8420b27f7013703"
+    }
+  },
+  "notes": [
+    "仅重登版本记录，未改代码、未重启服务。",
+    "72 个 web hash 差异是 4b33→HEAD 的 5 个提交重新构建后的产物 hash 变化，不是随机覆盖。",
+    "生产热补的 .bak 文件已移出 backend/app，避免 release.py 精确文件集合校验误报。"
+  ]
+}
