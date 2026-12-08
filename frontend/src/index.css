@@ -2552,6 +2552,56 @@ button.notice-item-main:hover .notice-item-action {
   gap: 8px;
   white-space: nowrap;
 }
+/* 产品编辑弹窗把图片墙并进同一张表单：左边资料，右边图片；窄屏再竖排。 */
+.product-edit-modal .semi-modal {
+  max-width: calc(100vw - 32px);
+}
+.product-edit-modal .semi-modal-content {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 48px);
+}
+.product-edit-modal .semi-modal-header,
+.product-edit-modal .semi-modal-footer {
+  flex-shrink: 0;
+}
+.product-edit-modal .semi-modal-body {
+  min-height: 0;
+  overflow-y: auto;
+}
+.product-edit-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 330px) minmax(0, 1fr);
+  gap: 14px;
+  align-items: stretch;
+}
+.product-edit-form-card,
+.product-edit-image-card {
+  min-width: 0;
+}
+.product-edit-form-card {
+  display: flex;
+  flex-direction: column;
+}
+.product-edit-form-tip {
+  margin: auto 0 0;
+  padding-top: 12px;
+  border-top: 1px solid rgba(17, 24, 39, .06);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--crm-text-3);
+}
+.product-edit-image-note {
+  margin: -4px 0 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--crm-text-3);
+}
+@media (max-width: 900px) {
+  .product-edit-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .product-category-cell {
   display: flex;
   flex-direction: column;

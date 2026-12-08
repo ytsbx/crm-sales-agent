@@ -88,7 +88,6 @@ export default function ProductListPage() {
   const [modalVisible, setModalVisible] = useState(false)
   const [form, setForm] = useState<ProductPayload>(EMPTY_FORM)
   const [editTarget, setEditTarget] = useState<Product | null>(null)
-  const [imageTarget, setImageTarget] = useState<Product | null>(null)
   const [editForm, setEditForm] = useState<{ name: string; product_category_code: string; style_category_code: string }>({
     name: '',
     product_category_code: '',
@@ -216,8 +215,8 @@ export default function ProductListPage() {
       dataIndex: 'name',
       align: 'left' as const,
       // 产品列原先吃掉大半张表，SKU / 状态 / 创建时间被推到最右侧。
-      // 收到 40%，右侧分类、SKU、状态、时间、操作五列按固定比例分剩下的空间。
-      width: compact ? '45%' : '38%',
+      // 图片并进编辑弹窗后，操作列只留一个「编辑」，产品列可以拿回一点宽度。
+      width: compact ? '47%' : '40%',
       render: (text: string, record: Product) => (
         <div className="product-cell">
           <span className="product-thumb" aria-hidden>
@@ -297,7 +296,7 @@ export default function ProductListPage() {
         }]),
     {
       title: '操作',
-      width: compact ? '14%' : '9%',
+      width: compact ? '12%' : '7%',
       render: (_: unknown, record: Product) => canManageProduct ? (
         <span className="product-row-actions">
           <button
@@ -315,19 +314,6 @@ export default function ProductListPage() {
             }}
           >
             编辑
-          </button>
-          <button
-            type="button"
-            className="crm-text-action"
-            style={{ color: 'var(--crm-primary)' }}
-            title="管理产品图片"
-            aria-label={`管理${record.name}的产品图片`}
-            onClick={(event) => {
-              event.stopPropagation()
-              setImageTarget(record)
-            }}
-          >
-            图片
           </button>
         </span>
       ) : <span style={{ color: 'var(--crm-text-3)' }}>—</span>,
@@ -613,7 +599,8 @@ export default function ProductListPage() {
       </Modal>
 
       <Modal
-        width={520}
+        width={820}
+        className="product-edit-modal"
         title={
           <div className="modal-head">
             <span className="modal-head-icon" aria-hidden>
@@ -639,10 +626,10 @@ export default function ProductListPage() {
         confirmLoading={editMutation.isPending}
         okText="保存"
       >
-        <div className="form-cards">
-          <section className="form-card">
+        <div className="product-edit-layout">
+          <section className="form-card product-edit-form-card">
             <div className="form-card-title">产品资料</div>
-            <div className="form-card-grid">
+            <div className="form-card-grid is-single">
               <div className="full">
                 <FormLabel required>产品名称</FormLabel>
                 <Input value={editForm.name} onChange={(value) => setEditForm({ ...editForm, name: value })} />
@@ -676,40 +663,21 @@ export default function ProductListPage() {
                 />
               </div>
             </div>
+            <p className="product-edit-form-tip">这里维护产品组图片与资料；具体规格的 SKU 图片、箱规，请到产品详情里改。</p>
+          </section>
+          <section className="form-card product-edit-image-card">
+            <div className="form-card-title">产品图片</div>
+            <p className="product-edit-image-note">聚水潭款图只读；上传、删除图片立即生效，不受「取消」影响。</p>
+            {editTarget && (
+              <ImageGallery
+                businessType="product"
+                businessId={editTarget.id}
+                writePermission="product:manage"
+                externalImageUrl={editTarget.source_image_url ?? undefined}
+              />
+            )}
           </section>
         </div>
-      </Modal>
-
-      <Modal
-        title={
-          <div className="modal-head">
-            <span className="modal-head-icon" aria-hidden>
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-                <rect x="3" y="4" width="18" height="16" rx="2" />
-                <circle cx="8.5" cy="9.5" r="1.5" />
-                <path d="M21 15l-5-5L5 20" />
-              </svg>
-            </span>
-            <div>
-              产品图片
-              <div className="modal-subtitle">{imageTarget?.name}</div>
-            </div>
-          </div>
-        }
-        visible={imageTarget !== null}
-        onCancel={() => setImageTarget(null)}
-        footer={null}
-        width={820}
-        bodyStyle={{ padding: 16 }}
-      >
-        {imageTarget && (
-          <ImageGallery
-            businessType="product"
-            businessId={imageTarget.id}
-            writePermission="product:manage"
-            externalImageUrl={imageTarget.source_image_url ?? undefined}
-          />
-        )}
       </Modal>
     </div>
   )
