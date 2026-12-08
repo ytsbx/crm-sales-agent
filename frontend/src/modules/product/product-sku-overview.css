@@ -38,6 +38,16 @@
   gap: 10px;
 }
 
+/* 表头默认居中、内容默认左对齐，宽列上会看起来“错半格”。
+   这里统一按内容左对齐，金额/库存/箱规的标题和值就能落在同一条线上。 */
+.sku-overview-table .semi-table-thead > tr > th {
+  text-align: left;
+}
+
+.sku-overview-table .semi-table-thead .semi-table-column-title {
+  justify-content: flex-start;
+}
+
 .sku-overview-table .product-thumb {
   width: 40px;
   height: 40px;
