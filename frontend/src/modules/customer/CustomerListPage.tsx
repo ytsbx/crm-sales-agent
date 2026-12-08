@@ -7,7 +7,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { emptyText } from '../../shared/hooks/emptyText'
-import { Banner, Button, Input, Modal, Select, Table, Tabs, Toast, TextArea } from '@douyinfe/semi-ui'
+import { AutoComplete, Banner, Button, Input, Modal, Select, Table, Tabs, Toast, TextArea } from '@douyinfe/semi-ui'
 
 import {
   batchTagCustomers,
@@ -43,14 +43,11 @@ const SCOPE_OPTIONS = [
   { value: 'all', label: '全部客户' },
 ]
 
-// 与库里的 8 个真实渠道一一对齐（2026-11-21）；「其他」作为受控自定义入口保留：
-// 选中后必须写具体来源（最多 32 字），避免再把「老客户介绍 / Excel 导入 / 手工录入」
-// 这类同义旧写法直接写回库。
+// 常用来源只作为输入建议，不锁死取值：来源渠道会不断冒新的（小红书私信、拼多多私信…），
+// 所以这一格是「可输入 + 建议」，不是下拉枚举；库里的 source 是 String(32)，最多 32 字。
 const SOURCE_OPTIONS = [
-  ...['展会', '官网询盘', '客户介绍', '电话开发', '企业微信', '阿里巴巴店铺', '导入', '老客复购', '电商平台私信'].map(
-    (value) => ({ value, label: value }),
-  ),
-  { value: '其他', label: '其他' },
+  '展会', '官网询盘', '客户介绍', '电话开发', '企业微信',
+  '阿里巴巴店铺', '导入', '老客复购', '电商平台私信',
 ]
 
 const CUSTOMER_EXPORT_PURPOSES: Array<{ value: CustomerExportPurpose; label: string }> = [
@@ -174,7 +171,6 @@ export default function CustomerListPage() {
   const [modalVisible, setModalVisible] = useState(false)
   const [form, setForm] = useState<CustomerPayload>(EMPTY_FORM)
   const [contactForm, setContactForm] = useState<CustomerContactPayload>(EMPTY_CONTACT)
-  const [otherSource, setOtherSource] = useState('')
   // 识别异步查重结果是否仍属于当前打开的窗口。
   const createFormSession = useRef('')
   const [exportModalOpen, setExportModalOpen] = useState(false)
@@ -301,7 +297,7 @@ export default function CustomerListPage() {
   const createPayload = (): CustomerPayload => {
     const payload: CustomerPayload = {
       ...form,
-      source: form.source === '其他' ? otherSource.trim() : form.source,
+      source: (form.source ?? '').trim() || null,
       alibaba_shop: form.source === '阿里巴巴店铺' ? (form.alibaba_shop ?? '').trim() : '',
     }
     if (customerType === '企业') {
@@ -331,10 +327,6 @@ export default function CustomerListPage() {
   const submitCreate = async () => {
     if (!form.name.trim()) {
       Toast.warning('客户名称必填')
-      return
-    }
-    if (form.source === '其他' && !otherSource.trim()) {
-      Toast.warning('选择「其他」时请填写具体来源')
       return
     }
     if (form.source === '阿里巴巴店铺' && !(form.alibaba_shop ?? '').trim()) {
@@ -441,7 +433,6 @@ export default function CustomerListPage() {
       setModalVisible(false)
       setForm(EMPTY_FORM)
       setContactForm(EMPTY_CONTACT)
-      setOtherSource('')
       setDuplicateResult(undefined)
       setDupConfirmVisible(false)
       setWecomPendingCount(0)
@@ -832,7 +823,6 @@ export default function CustomerListPage() {
               createFormSession.current = newRequestKey()
               setForm(EMPTY_FORM)
               setContactForm(EMPTY_CONTACT)
-              setOtherSource('')
               setDuplicateResult(undefined)
               setDupConfirmVisible(false)
               setWecomPendingCount(0)
@@ -1134,7 +1124,6 @@ export default function CustomerListPage() {
           setModalVisible(false)
           setForm(EMPTY_FORM)
           setContactForm(EMPTY_CONTACT)
-          setOtherSource('')
           setDuplicateResult(undefined)
           setDupConfirmVisible(false)
           setWecomPendingCount(0)
@@ -1264,22 +1253,15 @@ export default function CustomerListPage() {
               </div>
               <div>
                 <div className="form-field-label">客户来源</div>
-                <Select
-                  value={form.source ?? undefined}
-                  onChange={(value) => setForm({ ...form, source: value as string })}
-                  optionList={SOURCE_OPTIONS}
+                <AutoComplete
+                  aria-label="客户来源"
+                  value={form.source ?? ''}
+                  onChange={(value) => setForm({ ...form, source: String(value ?? '') })}
+                  data={SOURCE_OPTIONS}
+                  maxLength={32}
+                  placeholder="选一个或直接输入，例如：小红书私信"
                   style={{ width: '100%' }}
                 />
-                {form.source === '其他' && (
-                  <Input
-                    aria-label="其他客户来源"
-                    value={otherSource}
-                    onChange={setOtherSource}
-                    maxLength={32}
-                    placeholder="请输入具体来源，例如：抖音、小红书（最多32字）"
-                    style={{ marginTop: 8 }}
-                  />
-                )}
                 {form.source === '阿里巴巴店铺' && (
                   <Input
                     aria-label="阿里巴巴店铺名称"
