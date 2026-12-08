@@ -354,8 +354,8 @@ export default function ProductListPage() {
               </Button>
               {can('product:manage') && (
                 <Button
-                  theme="light"
-                  type="primary"
+                  theme="borderless"
+                  type="tertiary"
                   loading={syncMutation.isPending || syncQuery.data?.status === 'running'}
                   onClick={() => syncMutation.mutate()}
                 >
@@ -366,14 +366,18 @@ export default function ProductListPage() {
                 <Button
                   type="tertiary"
                   theme="borderless"
-                  className="product-io-button"
                   onClick={() => void downloadCsv('/api/v1/products/export', '产品导出.csv')}
                 >
                   导出全部产品
                 </Button>
               )}
               {can('product:manage') && (
-                <Button type="primary" onClick={() => setModalVisible(true)}>
+                <Button
+                  theme="solid"
+                  type="primary"
+                  className="product-primary-action"
+                  onClick={() => setModalVisible(true)}
+                >
                   新建产品
                 </Button>
               )}

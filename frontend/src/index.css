@@ -2591,16 +2591,19 @@ button.notice-item-main:hover .notice-item-action {
 .product-toolbar-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
   margin-left: auto;
   flex-wrap: wrap;
 }
+/* 四个动作统一内边距和对齐，避免“文字按钮 + 框按钮”混排时视觉间距忽大忽小 */
 .product-toolbar-actions .semi-button {
+  height: 32px;
   margin: 0;
+  padding-left: 10px;
+  padding-right: 10px;
 }
-.product-toolbar-actions .product-io-button {
-  padding-left: 8px !important;
-  padding-right: 8px !important;
+.product-toolbar-actions .product-primary-action {
+  margin-left: 6px;
 }
 .product-toolbar-meta {
   display: flex;
