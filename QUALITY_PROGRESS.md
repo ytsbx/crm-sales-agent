@@ -9176,3 +9176,8 @@
 - 后端：联系人列表及共享查询按 `id` 排序，不再把主联系人置顶；`create_contact_for_customer` 未显式指定时默认 `is_primary=False`，新建客户内嵌联系人也不再自动占主位；显式 `is_primary=True` 的兼容路径和数据库历史字段保留，不做破坏性迁移。
 - 验证：前端 `npm run build` 通过；后端 `test_customer_*.py`、`test_contact_*.py`、`test_lead_conversion_customer.py`、`test_wecom_customer_sync.py` 共 179 项通过。
 - 未部署生产；未删除数据库 `contacts.is_primary` 字段及部分唯一索引。
+
+### 2026-12-08 编辑客户弹窗宽版重排
+- 用户反馈“页面这么大做这么窄长做什么”：原编辑客户弹窗固定 520px、全部字段单列竖排，在 1280px 屏幕上形成窄长滚动条。
+- 弹窗改为 `min(920px, calc(100vw - 32px))`，字段按 `repeat(auto-fit, minmax(min(320px, 100%), 1fr))` 两列排布；客户类型与企业名称按 0.7:1.3 分栏，详细地址/备注通栏；窄屏自动落成一列。
+- 本地 1280×960 实机截图确认两列完整展示，无需内部滚动；前端构建通过。

@@ -2003,7 +2003,7 @@ export default function CustomerDetailPage() {
       </Modal>
 
       <Modal
-        width={520}
+        width="min(920px, calc(100vw - 32px))"
         title="编辑客户"
         visible={editModal}
         onCancel={() => setEditModal(false)}
@@ -2033,62 +2033,79 @@ export default function CustomerDetailPage() {
         confirmLoading={editMutation.isPending}
         okText="保存"
       >
-        <div style={{ display: 'grid', gap: 12 }}>
-          <div>
-            <FormLabel>客户类型</FormLabel>
-            <Select
-              aria-label="客户类型"
-              value={editForm.customer_type}
-              placeholder="选择客户类型"
-              optionList={[{ value: '企业', label: '企业客户' }, { value: '个人', label: '个人客户' }]}
-              onChange={(value) => {
-                if (value === '企业' || value === '个人') {
-                  setEditForm((current) => ({ ...current, customer_type: value }))
-                }
-              }}
-              style={{ width: '100%' }}
-            />
-          </div>
-          <div>
-            <FormLabel required>{editForm.customer_type === '个人' ? '客户姓名' : editForm.customer_type === '企业' ? '企业名称' : '客户名称'}</FormLabel>
-            <Input value={editForm.name} onChange={(v) => setEditForm({ ...editForm, name: v })} />
-          </div>
-          <div style={{ display: 'flex', gap: 12 }}>
-            <div style={{ flex: 1 }}>
-              <div style={{ marginBottom: 4 }}>客户简称</div>
-              <Input
-                value={editForm.short_name ?? ''}
-                onChange={(v) => setEditForm({ ...editForm, short_name: v })}
-              />
-            </div>
-            <div style={{ flex: 1 }}>
-              <div style={{ marginBottom: 4 }}>客户等级</div>
+        {/* 2026-12-08：弹窗原来固定 520 宽、所有字段竖着排，页面被拉成一条窄长卷。
+            这里把可用宽度让出来，两列排布；窄屏自动落成一列，不写死列数。 */}
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(320px, 100%), 1fr))',
+            gap: '12px 16px',
+            alignItems: 'start',
+          }}
+        >
+          <div
+            style={{
+              gridColumn: '1 / -1',
+              display: 'grid',
+              gridTemplateColumns: 'minmax(180px, 0.7fr) minmax(0, 1.3fr)',
+              gap: 16,
+            }}
+          >
+            <div style={{ minWidth: 0 }}>
+              <FormLabel>客户类型</FormLabel>
               <Select
-                value={customerLevelValue(editForm.level)}
-                onChange={(v) => setEditForm({ ...editForm, level: customerLevelPayload(v) })}
-                optionList={[UNRATED_OPTION, ...withCurrentCustomerLevel(customerLevelsQuery.data, editForm.level)]}
+                aria-label="客户类型"
+                value={editForm.customer_type}
+                placeholder="选择客户类型"
+                optionList={[{ value: '企业', label: '企业客户' }, { value: '个人', label: '个人客户' }]}
+                onChange={(value) => {
+                  if (value === '企业' || value === '个人') {
+                    setEditForm((current) => ({ ...current, customer_type: value }))
+                  }
+                }}
                 style={{ width: '100%' }}
               />
             </div>
-          </div>
-          <div style={{ display: 'flex', gap: 12 }}>
-            <div style={{ flex: 1 }}>
-              <div style={{ marginBottom: 4 }}>省份 / 地区</div>
-              <Input
-                value={editForm.region ?? ''}
-                onChange={(v) => setEditForm({ ...editForm, region: v })}
-              />
-            </div>
-            <div style={{ flex: 1 }}>
-              <div style={{ marginBottom: 4 }}>客户来源</div>
-              <Input
-                value={editForm.source ?? ''}
-                placeholder="例如：企业微信、阿里巴巴店铺"
-                onChange={(v) => setEditForm({ ...editForm, source: v })}
-              />
+            <div style={{ minWidth: 0 }}>
+              <FormLabel required>{editForm.customer_type === '个人' ? '客户姓名' : editForm.customer_type === '企业' ? '企业名称' : '客户名称'}</FormLabel>
+              <Input value={editForm.name} onChange={(v) => setEditForm({ ...editForm, name: v })} />
             </div>
           </div>
-          <div>
+
+          <div style={{ minWidth: 0 }}>
+            <div style={{ marginBottom: 4 }}>客户简称</div>
+            <Input
+              value={editForm.short_name ?? ''}
+              onChange={(v) => setEditForm({ ...editForm, short_name: v })}
+            />
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ marginBottom: 4 }}>客户等级</div>
+            <Select
+              value={customerLevelValue(editForm.level)}
+              onChange={(v) => setEditForm({ ...editForm, level: customerLevelPayload(v) })}
+              optionList={[UNRATED_OPTION, ...withCurrentCustomerLevel(customerLevelsQuery.data, editForm.level)]}
+              style={{ width: '100%' }}
+            />
+          </div>
+
+          <div style={{ minWidth: 0 }}>
+            <div style={{ marginBottom: 4 }}>省份 / 地区</div>
+            <Input
+              value={editForm.region ?? ''}
+              onChange={(v) => setEditForm({ ...editForm, region: v })}
+            />
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ marginBottom: 4 }}>客户来源</div>
+            <Input
+              value={editForm.source ?? ''}
+              placeholder="例如：企业微信、阿里巴巴店铺"
+              onChange={(v) => setEditForm({ ...editForm, source: v })}
+            />
+          </div>
+
+          <div style={{ minWidth: 0 }}>
             <div style={{ marginBottom: 4 }}>阿里巴巴店铺名称</div>
             <Input
               value={editForm.alibaba_shop ?? ''}
@@ -2096,7 +2113,7 @@ export default function CustomerDetailPage() {
               onChange={(v) => setEditForm({ ...editForm, alibaba_shop: v })}
             />
           </div>
-          <div>
+          <div style={{ minWidth: 0 }}>
             <div style={{ marginBottom: 4 }}>阿里旺旺名称</div>
             <Input
               value={editForm.wangwang ?? ''}
@@ -2110,49 +2127,50 @@ export default function CustomerDetailPage() {
               </div>
             )}
           </div>
+
           {editForm.customer_type === '个人' && (
             <>
-              <div style={{ display: 'flex', gap: 12 }}>
-                <div style={{ flex: 1 }}>
-                  <div style={{ marginBottom: 4 }}>联系方式</div>
-                  <Input
-                    value={editForm.phone ?? ''}
-                    disabled={editContactMasked}
-                    placeholder={editContactMasked ? '（无权限查看，不可修改）' : '手机号'}
-                    onChange={(v) => setEditForm({ ...editForm, phone: v })}
-                  />
-                </div>
-                <div style={{ flex: 1 }}>
-                  <div style={{ marginBottom: 4 }}>微信号</div>
-                  <Input
-                    value={editForm.wechat ?? ''}
-                    disabled={editContactMasked}
-                    placeholder={editContactMasked ? '（无权限查看，不可修改）' : undefined}
-                    onChange={(v) => setEditForm({ ...editForm, wechat: v })}
-                  />
-                </div>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ marginBottom: 4 }}>联系方式</div>
+                <Input
+                  value={editForm.phone ?? ''}
+                  disabled={editContactMasked}
+                  placeholder={editContactMasked ? '（无权限查看，不可修改）' : '手机号'}
+                  onChange={(v) => setEditForm({ ...editForm, phone: v })}
+                />
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ marginBottom: 4 }}>微信号</div>
+                <Input
+                  value={editForm.wechat ?? ''}
+                  disabled={editContactMasked}
+                  placeholder={editContactMasked ? '（无权限查看，不可修改）' : undefined}
+                  onChange={(v) => setEditForm({ ...editForm, wechat: v })}
+                />
               </div>
             </>
           )}
-          <div>
+
+          <div style={{ gridColumn: '1 / -1', minWidth: 0 }}>
             <div style={{ marginBottom: 4 }}>详细地址</div>
             <Input
               value={editForm.address ?? ''}
               onChange={(v) => setEditForm({ ...editForm, address: v })}
             />
           </div>
-          <div>
+
+          <div style={{ minWidth: 0 }}>
             <div style={{ marginBottom: 4 }}>统一社会信用代码</div>
             <Input
               value={editForm.tax_no ?? ''}
               placeholder="例：91440300708461136T"
               onChange={(v) => setEditForm({ ...editForm, tax_no: v })}
             />
-            <div style={{ marginTop: 4, fontSize: 12, color: 'var(--crm-text-3)' }}>
+            <div style={{ marginTop: 4, fontSize: 12, color: 'var(--crm-text-3)', lineHeight: 1.5 }}>
               18 位统一社会信用代码（营业执照右上角，最后一位是校验码）；个人、境外客户可留空
             </div>
           </div>
-          <div>
+          <div style={{ minWidth: 0 }}>
             {/* 2026-12-07 新加：合同甲方段和开票资料都要法定代表人 */}
             <div style={{ marginBottom: 4 }}>法定代表人</div>
             <Input
@@ -2161,7 +2179,8 @@ export default function CustomerDetailPage() {
               onChange={(v) => setEditForm({ ...editForm, legal_person: v })}
             />
           </div>
-          <div>
+
+          <div style={{ gridColumn: '1 / -1', minWidth: 0 }}>
             <div style={{ marginBottom: 4 }}>备注</div>
             <Input
               value={editForm.remark ?? ''}
