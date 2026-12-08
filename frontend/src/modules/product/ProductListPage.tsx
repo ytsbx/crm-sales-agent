@@ -663,13 +663,12 @@ export default function ProductListPage() {
                 />
               </div>
             </div>
-            <p className="product-edit-form-tip">这里维护产品组图片与资料；具体规格的 SKU 图片、箱规，请到产品详情里改。</p>
           </section>
           <section className="form-card product-edit-image-card">
             <div className="form-card-title">产品图片</div>
-            <p className="product-edit-image-note">聚水潭款图只读；上传、删除图片立即生效，不受「取消」影响。</p>
             {editTarget && (
               <ImageGallery
+                compact
                 businessType="product"
                 businessId={editTarget.id}
                 writePermission="product:manage"

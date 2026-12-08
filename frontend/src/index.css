@@ -2583,19 +2583,53 @@ button.notice-item-main:hover .notice-item-action {
   display: flex;
   flex-direction: column;
 }
-.product-edit-form-tip {
-  margin: auto 0 0;
-  padding-top: 12px;
-  border-top: 1px solid rgba(17, 24, 39, .06);
-  font-size: 12px;
-  line-height: 1.6;
-  color: var(--crm-text-3);
+/* 图片墙紧凑模式：上传入口做成网格里的一块方块，替代图片上方那两行说明。 */
+.image-gallery-upload-tile {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 132px;
+  height: 184px;
+  padding: 0;
+  border: 1px dashed #cbd8ea;
+  border-radius: 8px;
+  background: #fbfdff;
+  color: var(--crm-text-2);
+  font: inherit;
+  cursor: pointer;
+  transition: border-color .18s ease, background .18s ease, color .18s ease;
 }
-.product-edit-image-note {
-  margin: -4px 0 10px;
+.image-gallery-upload-tile:hover {
+  border-color: var(--crm-primary);
+  background: #f5f9ff;
+  color: var(--crm-primary);
+}
+.image-gallery-upload-tile:focus-visible {
+  outline: 2px solid var(--crm-primary);
+  outline-offset: 2px;
+}
+.image-gallery-upload-tile:disabled {
+  cursor: wait;
+  opacity: .7;
+}
+.image-gallery-upload-plus {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #eef4ff;
+  color: var(--crm-primary);
+  font-size: 22px;
+  line-height: 1;
+}
+.image-gallery-upload-label {
   font-size: 12px;
-  line-height: 1.5;
-  color: var(--crm-text-3);
+  line-height: 1.4;
 }
 @media (max-width: 900px) {
   .product-edit-layout {
