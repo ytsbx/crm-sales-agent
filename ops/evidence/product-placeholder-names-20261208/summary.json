@@ -1,0 +1,35 @@
+{
+  "total_products": 30,
+  "total_crm_skus": 120,
+  "total_jst_combine_skus": 117,
+  "all_are_combine_items": true,
+  "official_jst_parent_names_found": 0,
+  "confidence_counts": {
+    "high": 14,
+    "medium": 16,
+    "low": 0
+  },
+  "sku_count_mismatches": [
+    {
+      "style_code": "3163Q",
+      "crm": 1,
+      "jst_combine": 2
+    },
+    {
+      "style_code": "6054",
+      "crm": 2,
+      "jst_combine": 4
+    },
+    {
+      "style_code": "99N",
+      "crm": 6,
+      "jst_combine": 7
+    },
+    {
+      "style_code": "99W",
+      "crm": 36,
+      "jst_combine": 29
+    }
+  ],
+  "note": "30 个款在 mall.item.query 均无普通商品父名；全部能在 combine.sku.query 找到，属于组合装/套餐，因此没有单一官方父名。候选名仅依据组合装 SKU 名称公共前缀整理，需人工确认，未写生产。"
+}

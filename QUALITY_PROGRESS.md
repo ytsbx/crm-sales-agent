@@ -9224,3 +9224,9 @@
 - 兼容发布工具的清理：把 `backend/app/modules/product/router.py.bak.20261208-hash`、`service.py.bak.20261208-hash` 两个热补备份移出 `backend/app` 到 `/opt/crm-sales-agent/backup/product-hotpatch-baks-20261208/`（含 SHA256SUMS），否则 release.py 的精确文件集合校验会报 Live backend differs。
 - 验证：652 个文件重登前后均与线上逐一 SHA256 一致；服务 active、8010 `/health` 200、公网 index 仍为 `main-C-xiWfpL.js` 且 hash 未变；alembic current 仍为 head `f2b7c4d91e63`。用 Python 3.12 跑 `release.py deploy`（不带 `--apply`）返回 `preflight_only`，下一轮标准发布不再被旧基线拦。
 - 残余风险：并行会话若在重登后继续直接写 `web-dist`/`backend/app`，记录会再次失真；仍需共用合并包和单一部署窗口。
+
+## 2026-12-08 晚：30 个占位产品名只读盘点
+- 生产当前 30 个 active 产品名仍为「款式 款号」，共 120 个 CRM SKU；全部为组合装/套餐，`mall.item.query` 查不到普通商品父名，`combine.sku.query` 全部命中，因此不是“普通商品缺父名”，而是组合装没有单一官方父名。
+- 候选名按组合装 SKU 名称公共前缀/单 SKU 名去赠品整理：14 个 high、16 个 medium、0 个 low；只写证据，未改生产名称。清单 `ops/evidence/product-placeholder-names-20261208/placeholders.csv`。
+- 4 个款 SKU 数不一致：3163Q（CRM 1 / JST 2）、6054（2/4）、99N（6/7）、99W（36/29）。JST 新增 3163Q 993163Q01、6054 99605401/02、99N 99N0007；CRM 99W 多出 99W0033-36、99W61001/61002/61004，疑似历史组合装未清理，详见 `sku-diff.csv`。
+- 结论：可先让主人确认 30 个候选名，再按批准名单一次性改名并审计；组合装自动命名只能做“公共前缀相同才填、否则留占位”，不能继续只用 `mall.item.query` 推断。
