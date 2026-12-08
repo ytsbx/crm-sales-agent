@@ -4176,6 +4176,12 @@ table:not(.semi-table) td {
    只限定单选，多选的标签要换行、高度由内容决定，不能锁成 100%。 */
 .semi-select.semi-select-single .semi-select-content-wrapper {
   height: 100% !important;
+  /* 2026-12-08 主人：「框里字可以放中间一点」。弹窗里的下拉触发器比列表里高
+     （内容盒 38px 而不是 20px），内层输入框若撑满内容盒、行高又锁 20px，
+     文字就偏上不居中。改成内容盒 flex 垂直居中 + 内层固定 20px：
+     盒子多高都把 20px 的输入框摆正中间，不再依赖触发器高度。 */
+  display: flex;
+  align-items: center;
 }
 /* 2026-12-08 主人截图：「归档人」里输入的「问我」贴着框底，上面空一截。
    单选 Select 的内容盒 = 36px 触发器 − 上下各 7px 内边距 = 20px，可搜索的
@@ -4198,7 +4204,8 @@ table:not(.semi-table) td {
      下拉面板按触发器底边定位再压上去，输入的文字被切掉半截 —— 看着像「虚影」
      （2026-12-04 主人截图：绑定天初 OA 人员，输入 zhangd 只剩上半截）。 */
   min-height: 0 !important;
-  height: 100% !important;
+  /* 固定 20px（= 行高），由内容盒 flex 居中；撑满 100% 会在高触发器里偏上 */
+  height: 20px !important;
 }
 
 .semi-tag {
