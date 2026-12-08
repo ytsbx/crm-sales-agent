@@ -4,7 +4,7 @@ import { displayCustomerSource } from '../../shared/customer-source'
 import { Fragment, useEffect, useState, type CSSProperties } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Banner, Button, Checkbox, Dropdown, Input, Modal, Popconfirm, Select, SideSheet, Switch, Table, Tabs, Tag, TextArea, Toast } from '@douyinfe/semi-ui'
+import { Banner, Button, Checkbox, Dropdown, Input, Modal, Popconfirm, Select, SideSheet, Table, Tabs, Tag, TextArea, Toast } from '@douyinfe/semi-ui'
 import { IconAIEditLevel1, IconFile, IconHistogram, IconMore, IconRefresh } from '@douyinfe/semi-icons'
 
 import {
@@ -722,14 +722,13 @@ export default function CustomerDetailPage() {
         ) : null
         if (!remarks.length) {
           /* 2026-12-08 主人截图：20 行全是「— + 刷新图标」，像坏了。
-             绑定过企微但还没拉到备注的写「未拉取」（刷新才有意义）；
-             压根没绑定的留空，别拿横线占位。 */
+             没绑定的留空；绑定了但没备注内容的写「无备注」。 */
           if (!row.wecom_bound) {
             return null
           }
           return (
             <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center', color: 'var(--crm-text-3)' }}>
-              <span>未拉取</span>{refreshLink}
+              <span>无备注</span>{refreshLink}
             </span>
           )
         }
@@ -806,32 +805,35 @@ export default function CustomerDetailPage() {
       },
     },
     {
-      /* 共享原本是备注格里一个 12px 的小勾选框，和「刷新」并排挤在备注名右侧：
-         那是隐私开关，视觉权重却比描述文字还低，误点风险高（2026-12-04 主人截图）。
-         单独成列，换成开关 + 状态文字，一眼看得出「仅自己 / 同事可见」。 */
+      /* 共享的语义是「我填的企微备注给不给同事看」。
+         2026-12-08 主人改成默认共享后，开关默认是开的，
+         20 个联系人排下来就是 20 个蓝开关，比备注本身还显眼。
+         换成文字按钮：共享 = 灰字，仅自己 = 橙色字，一眼看得出谁锁了。 */
       title: '共享',
       dataIndex: 'wecom_remarks',
-      width: narrowScreen ? 72 : 84,
+      width: narrowScreen ? 56 : 64,
       align: 'center' as const,
       render: (_: unknown, row: Contact) => {
         const remarks = row.wecom_remarks ?? []
         const mineRemark = remarks.find((item) => item.mine)
-        if (!mineRemark) {
-          const sharedByOthers = remarks.some((item) => item.shared)
-          return sharedByOthers ? <Tag size="small" color="blue">同事共享</Tag> : null
-        }
+        // 别人的备注不归我管，没有我的备注这列就留空。
+        if (!mineRemark) return null
+        const shared = Boolean(mineRemark.shared)
         return (
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <Switch
-              size="small"
-              checked={Boolean(mineRemark.shared)}
-              loading={remarkShareMutation.isPending}
-              onChange={(next) => remarkShareMutation.mutate({ contactId: row.id, shared: Boolean(next) })}
-            />
-            <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-              {mineRemark.shared ? '同事可见' : '仅自己'}
-            </span>
-          </div>
+          <button
+            type="button"
+            className="crm-text-action"
+            style={{
+              fontSize: 12,
+              padding: 0,
+              color: shared ? 'var(--crm-text-3)' : 'var(--crm-warning, #d97706)',
+            }}
+            title={shared ? '同事可见，点击改为仅自己可见' : '仅自己可见，点击改为同事可见'}
+            disabled={remarkShareMutation.isPending}
+            onClick={() => remarkShareMutation.mutate({ contactId: row.id, shared: !shared })}
+          >
+            {shared ? '共享' : '仅自己'}
+          </button>
         )
       },
     },

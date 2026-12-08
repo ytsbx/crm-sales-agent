@@ -121,11 +121,12 @@ class WeComFollowRelationship(Base, IdMixin):
     add_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     add_way: Mapped[str | None] = mapped_column(String(32), nullable=True)
     remark: Mapped[str | None] = mapped_column(String(255), nullable=True)
-    # 企微备注默认只有备注人自己可见；员工在 CRM 里显式勾选后才对本客户的
-    # 其他跟进人展示。企微侧的“共享给同事”API 无法读取也无法设置，
+    # 企微备注默认对这家客户的其他跟进人可见；员工想私密再自己关掉。
+    # 2026-12-08 主人改的口径：之前默认私产，结果全库 5,729 条备注、0 条共享，
+    # 等于谁都看不到别人的备注。企微侧的“共享给同事”API 读不到也设不了，
     # 所以这个开关只属于 CRM，不随同步覆盖（同步只更新 remark 内容）。
     remark_shared: Mapped[bool] = mapped_column(
-        Boolean, default=False, server_default=text("false")
+        Boolean, default=True, server_default=text("true")
     )
     # 员工在企微里给客户填的「备注手机号」/「备注企业」——不是客户本人实名
     # 信息，企微只把它们挂在跟进关系（follow_user）上，external_contact 里没有。
