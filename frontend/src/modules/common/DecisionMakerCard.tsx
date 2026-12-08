@@ -204,6 +204,12 @@ export default function DecisionMakerCard({
                 <MaskedContact value={primary.email} kind="email" empty="无邮箱" />
                 <span style={{ color: 'var(--crm-text-4, #c9cdd4)' }}>·</span>
                 <MaskedContact value={primary.mobile ?? primary.phone} empty="无电话" />
+                {primary.wangwang && (
+                  <>
+                    <span style={{ color: 'var(--crm-text-4, #c9cdd4)' }}>·</span>
+                    <MaskedContact value={primary.wangwang} kind="wechat" empty="无旺旺" />
+                  </>
+                )}
               </div>
             </div>
           </div>

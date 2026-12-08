@@ -147,8 +147,12 @@ export interface Customer {
   /** 个人客户本人的联系方式；企业客户为 null，联系方式看联系人 */
   phone?: string | null
   wechat?: string | null
+  /** 阿里旺旺名称（2026-12-08）：阿里店铺客户的联系入口 */
+  wangwang?: string | null
   email?: string | null
   source?: string | null
+  /** 阿里巴巴店铺名称（2026-12-08）：来源为“阿里巴巴店铺”时记录 */
+  alibaba_shop?: string | null
   level?: string | null
   status: string
   pool_status: string
@@ -199,11 +203,13 @@ export interface Contact {
   phone?: string | null
   email?: string | null
   wechat?: string | null
+  /** 阿里旺旺名称（2026-12-08）：与微信/手机一样受联系方式脱敏保护 */
+  wangwang?: string | null
   is_primary: boolean
   remark?: string | null
   created_at: string
   /**
-   * 后端对**联系方式**做了脱敏（第八批 8.2）：`mobile / phone / email / wechat`
+   * 后端对**联系方式**做了脱敏（第八批 8.2）：`mobile / phone / email / wechat / wangwang`
    * 里带星号，说明当前账号没有"看完整号码"的权限。
    *
    * 界面必须据此**锁住那几个输入框**：不然"打开编辑框 → 只改职位 → 保存"

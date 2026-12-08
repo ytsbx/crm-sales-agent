@@ -22,6 +22,7 @@ import {
   type CustomerBatchTransferResult,
   type CustomerExportPurpose,
   type DuplicateMatch,
+  type CustomerContactPayload,
   type CustomerPayload,
 } from '../../shared/api/customer'
 import UserSearchSelect from '../../shared/components/UserSearchSelect'
@@ -46,7 +47,7 @@ const SCOPE_OPTIONS = [
 // 选中后必须写具体来源（最多 32 字），避免再把「老客户介绍 / Excel 导入 / 手工录入」
 // 这类同义旧写法直接写回库。
 const SOURCE_OPTIONS = [
-  ...['展会', '官网询盘', '客户介绍', '电话开发', '企业微信', '导入', '老客复购', '抖音私信'].map(
+  ...['展会', '官网询盘', '客户介绍', '电话开发', '企业微信', '阿里巴巴店铺', '导入', '老客复购', '抖音私信'].map(
     (value) => ({ value, label: value }),
   ),
   { value: '其他', label: '其他' },
@@ -93,6 +94,31 @@ const EMPTY_FORM: CustomerPayload = {
   source: '电话开发',
   level: null,
   remark: '',
+  phone: '',
+  wechat: '',
+  wangwang: '',
+  email: '',
+  alibaba_shop: '',
+}
+
+const EMPTY_CONTACT: CustomerContactPayload = {
+  name: '',
+  mobile: '',
+  phone: '',
+  email: '',
+  wechat: '',
+  wangwang: '',
+}
+
+function hasContactChannel(values: {
+  mobile?: string | null
+  phone?: string | null
+  email?: string | null
+  wechat?: string | null
+  wangwang?: string | null
+}): boolean {
+  return [values.mobile, values.phone, values.email, values.wechat, values.wangwang]
+    .some((value) => (value ?? '').trim())
 }
 
 export default function CustomerListPage() {
@@ -134,6 +160,7 @@ export default function CustomerListPage() {
 
   const [modalVisible, setModalVisible] = useState(false)
   const [form, setForm] = useState<CustomerPayload>(EMPTY_FORM)
+  const [contactForm, setContactForm] = useState<CustomerContactPayload>(EMPTY_CONTACT)
   const [otherSource, setOtherSource] = useState('')
   // 识别异步查重结果是否仍属于当前打开的窗口。
   const createFormSession = useRef('')
@@ -258,10 +285,30 @@ export default function CustomerListPage() {
   })
   const duplicateCheckFailed = duplicateResult?.key === duplicateKey && duplicateResult.failed
 
-  const createPayload = (): CustomerPayload => ({
-    ...form,
-    source: form.source === '其他' ? otherSource.trim() : form.source,
-  })
+  const createPayload = (): CustomerPayload => {
+    const payload: CustomerPayload = {
+      ...form,
+      source: form.source === '其他' ? otherSource.trim() : form.source,
+      alibaba_shop: form.source === '阿里巴巴店铺' ? (form.alibaba_shop ?? '').trim() : '',
+    }
+    if (customerType === '企业') {
+      const hasContact = [contactForm.name, contactForm.mobile, contactForm.phone, contactForm.email, contactForm.wechat, contactForm.wangwang]
+        .some((value) => (value ?? '').trim())
+      payload.contact = hasContact
+        ? {
+            ...contactForm,
+            mobile: contactForm.mobile?.trim() || null,
+            phone: contactForm.phone?.trim() || null,
+            email: contactForm.email?.trim() || null,
+            wechat: contactForm.wechat?.trim() || null,
+            wangwang: contactForm.wangwang?.trim() || null,
+          }
+        : null
+    } else {
+      payload.contact = null
+    }
+    return payload
+  }
 
   /** 提交新建前查重：有疑似客户就先列出来让人选，而不是直接建。 */
   const submitCreate = async () => {
@@ -272,6 +319,26 @@ export default function CustomerListPage() {
     if (form.source === '其他' && !otherSource.trim()) {
       Toast.warning('选择「其他」时请填写具体来源')
       return
+    }
+    if (form.source === '阿里巴巴店铺' && !(form.alibaba_shop ?? '').trim()) {
+      Toast.warning('选择「阿里巴巴店铺」时请填写店铺名称')
+      return
+    }
+    if (customerType === '个人' && !hasContactChannel(form)) {
+      Toast.warning('联系方式、微信号、阿里旺旺名称至少填一项')
+      return
+    }
+    if (customerType === '企业') {
+      const hasContact = [contactForm.name, contactForm.mobile, contactForm.phone, contactForm.email, contactForm.wechat, contactForm.wangwang]
+        .some((value) => (value ?? '').trim())
+      if (hasContact && !contactForm.name.trim()) {
+        Toast.warning('联系人姓名必填')
+        return
+      }
+      if (hasContact && !hasContactChannel(contactForm)) {
+        Toast.warning('联系人要填联系方式、微信号、阿里旺旺名称中的至少一项')
+        return
+      }
     }
     if (createMutation.isPending) return
     // 原请求可能已经建档。先核对回执，避免把这次提交查成一个新的同名客户。
@@ -356,6 +423,7 @@ export default function CustomerListPage() {
       window.setTimeout(() => setFlashCustomerId((cur) => (cur === customer.id ? null : cur)), 1500)
       setModalVisible(false)
       setForm(EMPTY_FORM)
+      setContactForm(EMPTY_CONTACT)
       setOtherSource('')
       setDuplicateResult(undefined)
       setDupConfirmVisible(false)
@@ -701,7 +769,7 @@ export default function CustomerListPage() {
         )}
         <div className="toolbar customer-list-toolbar">
           <Input
-            placeholder="搜索客户名称 / 简称 / 地址"
+            placeholder="搜索客户名称 / 简称 / 店铺名 / 联系人 / 联系方式"
             value={keywordInput}
             onChange={setKeywordInput}
             onEnterPress={handleSearch}
@@ -746,6 +814,7 @@ export default function CustomerListPage() {
             onClick={() => {
               createFormSession.current = newRequestKey()
               setForm(EMPTY_FORM)
+              setContactForm(EMPTY_CONTACT)
               setOtherSource('')
               setDuplicateResult(undefined)
               setDupConfirmVisible(false)
@@ -1045,6 +1114,7 @@ export default function CustomerListPage() {
           createFormSession.current = ''
           setModalVisible(false)
           setForm(EMPTY_FORM)
+          setContactForm(EMPTY_CONTACT)
           setOtherSource('')
           setDuplicateResult(undefined)
           setDupConfirmVisible(false)
@@ -1118,6 +1188,36 @@ export default function CustomerListPage() {
                 </div>
               )}
 
+              {customerType === '个人' && (
+                <div className="full" style={{ display: 'flex', gap: 12 }}>
+                  <div style={{ flex: 1 }}>
+                    <div className="form-field-label">联系方式</div>
+                    <Input
+                      aria-label="个人客户联系方式"
+                      value={form.phone ?? ''}
+                      onChange={(value) => setForm({ ...form, phone: value })}
+                      placeholder="手机或座机"
+                    />
+                  </div>
+                  <div style={{ flex: 1 }}>
+                    <div className="form-field-label">微信号</div>
+                    <Input
+                      aria-label="个人客户微信号"
+                      value={form.wechat ?? ''}
+                      onChange={(value) => setForm({ ...form, wechat: value })}
+                    />
+                  </div>
+                  <div style={{ flex: 1 }}>
+                    <div className="form-field-label">阿里旺旺名称</div>
+                    <Input
+                      aria-label="个人客户阿里旺旺名称"
+                      value={form.wangwang ?? ''}
+                      onChange={(value) => setForm({ ...form, wangwang: value })}
+                    />
+                  </div>
+                </div>
+              )}
+
               <div>
                 <div className="form-field-label">客户简称</div>
                 <Input
@@ -1161,6 +1261,16 @@ export default function CustomerListPage() {
                     style={{ marginTop: 8 }}
                   />
                 )}
+                {form.source === '阿里巴巴店铺' && (
+                  <Input
+                    aria-label="阿里巴巴店铺名称"
+                    value={form.alibaba_shop ?? ''}
+                    onChange={(value) => setForm({ ...form, alibaba_shop: value })}
+                    maxLength={200}
+                    placeholder="请输入具体店铺名称，例如：宏远包装旗舰店"
+                    style={{ marginTop: 8 }}
+                  />
+                )}
               </div>
               <div className="full">
                 <div className="form-field-label">详细地址</div>
@@ -1182,6 +1292,53 @@ export default function CustomerListPage() {
             </div>
           </section>
 
+          {customerType === '企业' && (
+            <section className="form-card">
+              <div className="form-card-title">联系人信息</div>
+              <div className="form-card-grid">
+                <div className="full">
+                  <div className="form-field-label">联系人姓名</div>
+                  <Input
+                    aria-label="联系人姓名"
+                    value={contactForm.name}
+                    onChange={(value) => setContactForm({ ...contactForm, name: value })}
+                    maxLength={64}
+                    placeholder="对方公司的采购、技术、老板等"
+                  />
+                </div>
+                <div className="full" style={{ display: 'flex', gap: 12 }}>
+                  <div style={{ flex: 1 }}>
+                    <div className="form-field-label">联系方式</div>
+                    <Input
+                      aria-label="联系人联系方式"
+                      value={contactForm.mobile ?? ''}
+                      onChange={(value) => setContactForm({ ...contactForm, mobile: value })}
+                      placeholder="手机或座机"
+                    />
+                  </div>
+                  <div style={{ flex: 1 }}>
+                    <div className="form-field-label">微信号</div>
+                    <Input
+                      aria-label="联系人微信号"
+                      value={contactForm.wechat ?? ''}
+                      onChange={(value) => setContactForm({ ...contactForm, wechat: value })}
+                    />
+                  </div>
+                  <div style={{ flex: 1 }}>
+                    <div className="form-field-label">阿里旺旺名称</div>
+                    <Input
+                      aria-label="联系人阿里旺旺名称"
+                      value={contactForm.wangwang ?? ''}
+                      onChange={(value) => setContactForm({ ...contactForm, wangwang: value })}
+                    />
+                  </div>
+                </div>
+                <div className="full form-tip">
+                  联系方式、微信号、阿里旺旺名称至少填一项；本次不填也可以，创建后到客户详情的联系人里补。
+                </div>
+              </div>
+            </section>
+          )}
         </div>
       </Modal>
 

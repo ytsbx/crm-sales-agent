@@ -187,6 +187,26 @@ def build_list_stmt(
             Customer.domain.ilike(like),
             Customer.tax_no.ilike(like),
             Customer.address.ilike(like),
+            # 2026-12-08：阿里店铺名称、旺旺、个人客户本人的微信/手机也参与模糊搜索。
+            Customer.alibaba_shop.ilike(like),
+            Customer.wangwang.ilike(like),
+            Customer.phone.ilike(like),
+            Customer.wechat.ilike(like),
+            # 企业客户的联系人资料挂在 contacts 上：按姓名/手机/座机/邮箱/微信/旺旺
+            # 找到联系人后回查客户。只返回客户列表，不在结果里泄露完整联系方式。
+            Customer.id.in_(
+                select(Contact.customer_id).where(
+                    Contact.deleted_at.is_(None),
+                    or_(
+                        Contact.name.ilike(like),
+                        Contact.mobile.ilike(like),
+                        Contact.phone.ilike(like),
+                        Contact.email.ilike(like),
+                        Contact.wechat.ilike(like),
+                        Contact.wangwang.ilike(like),
+                    ),
+                )
+            ),
         ]
         if remark_owner_userid:
             # 2026-12-04：列表标题已经换成「我的企微备注名」，搜索必须同步认它，
@@ -600,7 +620,7 @@ def _own_contact_value(customer, field: str, full: bool):
         return value
     from app.modules.contact_util import mask_contact_value
 
-    kind = {"phone": "phone", "wechat": "wechat", "email": "email"}.get(field, "phone")
+    kind = {"phone": "phone", "wechat": "wechat", "wangwang": "wechat", "email": "email"}.get(field, "phone")
     return mask_contact_value(value, kind)
 
 
@@ -642,8 +662,10 @@ def serialize_customer(
         # 显式授权」才返回完整号码，其余人拿到星号（contact_full=True）。
         "phone": _own_contact_value(customer, "phone", contact_full),
         "wechat": _own_contact_value(customer, "wechat", contact_full),
+        "wangwang": _own_contact_value(customer, "wangwang", contact_full),
         "email": _own_contact_value(customer, "email", contact_full),
         "source": customer.source,
+        "alibaba_shop": customer.alibaba_shop,
         "level": customer.level,
         "status": customer.status,
         "pool_status": customer.pool_status,
@@ -693,6 +715,7 @@ def serialize_contact(contact: Contact) -> dict:
         "phone": contact.phone,
         "email": contact.email,
         "wechat": contact.wechat,
+        "wangwang": contact.wangwang,
         "is_primary": contact.is_primary,
         "owner_id": contact.owner_id,
         "source": contact.source,
