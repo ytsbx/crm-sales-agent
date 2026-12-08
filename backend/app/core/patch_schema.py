@@ -340,7 +340,7 @@ FIELD_LABELS: dict[str, str] = {
     "next_followup_at": "下次跟进时间",
     "department": "部门",
     "mobile": "手机",
-    "phone": "座机",
+    "phone": "电话",
     "email": "邮箱",
     "wechat": "微信号",
     "external_userid": "企微外部联系人",

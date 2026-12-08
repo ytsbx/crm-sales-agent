@@ -184,7 +184,7 @@ async def customer_contact_text(session: AsyncSession, inquiry, *, customer=None
     只认它会让这一格只剩公司名。
 
     现在：指定了联系人就用指定的；否则取该客户全部未删除联系人，
-    按「有手机/座机 → 主联系人 → id 靠前」排，最多带 3 个，
+    按「有手机号 → 主联系人 → id 靠前」排，最多带 3 个，
     免得 20 个联系人的客户把这一格撑爆。
     """
     from app.modules.customer.model import Contact, Customer

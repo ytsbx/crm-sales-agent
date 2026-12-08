@@ -114,8 +114,8 @@ function hasContactChannel(values: {
   wechat?: string | null
   wangwang?: string | null
 }): boolean {
-  // 座机不参与（2026-12-08 主人口径）：座机多数打不到具体经办人，
-  // 只认手机/微信号/旺旺。字段仍可填，只是不能作为"能联系上"的依据。
+  // 只认手机/微信号/旺旺（2026-12-08 主人口径）。座机字段已整体移除，
+  // 界面上也从来没有座机输入框。
   return [values.mobile, values.wechat, values.wangwang]
     .some((value) => (value ?? '').trim())
 }
