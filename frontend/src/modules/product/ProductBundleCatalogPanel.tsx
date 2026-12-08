@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
-import { Button, Input, Pagination, Select, SideSheet, Spin, Table, Tag } from '@douyinfe/semi-ui'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Button, Input, InputNumber, Modal, Pagination, Select, SideSheet, Spin, Table, Tag, Toast } from '@douyinfe/semi-ui'
 
-import { listProductBundles, type ProductBundle } from '../../shared/api/product'
+import { listProductBundles, updateSku, type ProductBundle } from '../../shared/api/product'
 import { emptyText } from '../../shared/hooks/emptyText'
+import { usePermissions } from '../../shared/hooks/permissions'
 import SectionCard from '../../shared/components/SectionCard'
 import StatusDot from '../../shared/components/StatusDot'
 import './product-bundle-catalog.css'
@@ -42,12 +43,18 @@ function BundleCover({ bundle, size = 44 }: { bundle: ProductBundle; size?: numb
  * “这个产品关联了哪些套装”的入口。
  */
 export default function ProductBundleCatalogPanel() {
+  const queryClient = useQueryClient()
+  const { can } = usePermissions()
+  const canManage = can('product:manage')
   const [keywordInput, setKeywordInput] = useState('')
   const [keyword, setKeyword] = useState('')
   const [status, setStatus] = useState<string | undefined>(undefined)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
   const [selected, setSelected] = useState<ProductBundle | null>(null)
+  const [editVisible, setEditVisible] = useState(false)
+  const [editWeight, setEditWeight] = useState<number | null>(null)
+  const [editVolume, setEditVolume] = useState<number | null>(null)
   const [compact, setCompact] = useState(() => (typeof window === 'undefined' ? false : window.innerWidth < 1100))
 
   useEffect(() => {
@@ -62,6 +69,35 @@ export default function ProductBundleCatalogPanel() {
   })
   const items = query.data?.items ?? []
   const total = query.data?.total ?? 0
+
+  const editMutation = useMutation({
+    mutationFn: () => {
+      if (!selected) throw new Error('请选择组合套装')
+      return updateSku(selected.id, {
+        weight: editWeight,
+        unit_package_volume: editVolume,
+        expected_fields: {
+          weight: selected.weight == null ? null : String(selected.weight),
+          unit_package_volume: selected.unit_package_volume == null ? null : String(selected.unit_package_volume),
+        },
+      })
+    },
+    onSuccess: (updated) => {
+      Toast.success('套装资料已保存')
+      setSelected((current) => current ? { ...current, ...updated } : current)
+      setEditVisible(false)
+      void queryClient.invalidateQueries({ queryKey: ['product-bundle-catalog'] })
+      void queryClient.invalidateQueries({ queryKey: ['product-bundles'] })
+    },
+    onError: (error: Error) => Toast.error(error.message),
+  })
+
+  const openEdit = () => {
+    if (!selected) return
+    setEditWeight(selected.weight ?? null)
+    setEditVolume(selected.unit_package_volume ?? null)
+    setEditVisible(true)
+  }
 
   const columns = [
     {
@@ -271,12 +307,19 @@ export default function ProductBundleCatalogPanel() {
         width={560}
         style={{ maxWidth: '100vw' }}
         visible={selected !== null}
-        onCancel={() => setSelected(null)}
+        onCancel={() => {
+          setSelected(null)
+          setEditVisible(false)
+        }}
         title={selected ? (selected.name || selected.sku_code) : '组合套装'}
-        footer={selected?.product_id ? (
-          <Link className="bundle-detail-maintain" to={`/products/${selected.product_id}`}>
-            去所属产品维护<span aria-hidden>→</span>
-          </Link>
+        footer={selected ? (
+          <div className="bundle-detail-footer">
+            {selected.product_id ? (
+              <Link className="bundle-detail-maintain" to={`/products/${selected.product_id}`} onClick={() => setSelected(null)}>
+                查看所属产品<span aria-hidden>→</span>
+              </Link>
+            ) : <span className="bundle-detail-footer-empty">未关联产品</span>}
+          </div>
         ) : null}
       >
         {selected && (
@@ -284,15 +327,27 @@ export default function ProductBundleCatalogPanel() {
             <div className="bundle-detail-hero">
               <BundleCover bundle={selected} size={128} />
               <div className="bundle-detail-summary">
-                <Tag color={selected.status === 'active' ? 'green' : 'grey'}>
-                  {selected.status === 'active' ? '可用' : '停用'}
-                </Tag>
+                <div className="bundle-detail-summary-head">
+                  <Tag color={selected.status === 'active' ? 'green' : 'grey'}>
+                    {selected.status === 'active' ? '可用' : '停用'}
+                  </Tag>
+                  {canManage && (
+                    <Button size="small" theme="outline" type="primary" onClick={openEdit}>
+                      编辑套装
+                    </Button>
+                  )}
+                </div>
                 <div className="bundle-detail-code">套装编码 {selected.sku_code}</div>
                 <div className="bundle-detail-parent">
-                  所属产品：
-                  {selected.product_id
-                    ? <Link to={`/products/${selected.product_id}`}>{selected.product_name || `产品编号 ${selected.product_id}`}</Link>
-                    : '未关联'}
+                  {selected.product_id ? (
+                    <Link
+                      className="bundle-detail-parent-link"
+                      to={`/products/${selected.product_id}`}
+                      onClick={() => setSelected(null)}
+                    >
+                      <span>所属产品：</span>{selected.product_name || `产品编号 ${selected.product_id}`}
+                    </Link>
+                  ) : <span>所属产品：未关联</span>}
                 </div>
               </div>
             </div>
@@ -319,31 +374,115 @@ export default function ProductBundleCatalogPanel() {
             <section className="bundle-detail-section">
               <div className="bundle-detail-section-head">
                 <h3>套装组成</h3>
-                <span>整套重量、包装体积独立维护</span>
+                <span>点击组成商品可跳到对应产品</span>
               </div>
               {selected.components.length === 0 ? (
                 <div className="bundle-detail-empty">聚水潭没有返回这个套装的组成明细</div>
               ) : (
                 <ul className="bundle-detail-components">
-                  {selected.components.map((item) => (
-                    <li className="bundle-detail-component" key={item.code}>
-                      <div className="bundle-detail-component-copy">
-                        {item.product_id
-                          ? <Link to={`/products/${item.product_id}`}>{item.name || item.code}</Link>
-                          : <span>{item.name || item.code}</span>}
-                        {item.name && item.name !== item.code && <span>{item.code}</span>}
-                      </div>
-                      <span className="bundle-detail-quantity">
-                        × {quantityText(item.quantity)}{item.unit ? ` ${item.unit}` : ''}
-                      </span>
-                    </li>
-                  ))}
+                  {selected.components.map((item) => {
+                    // 有本地产品就直达详情；没匹配到也给出按编码搜索的出口，
+                    // 不让一行“看起来像链接、点了没反应”的灰字停在这里。
+                    const target = item.product_id
+                      ? `/products/${item.product_id}`
+                      : `/products?keyword=${encodeURIComponent(item.code)}`
+                    return (
+                      <li className="bundle-detail-component" key={item.code}>
+                        <Link
+                          className={item.product_id ? 'bundle-detail-component-link' : 'bundle-detail-component-link is-unmatched'}
+                          to={target}
+                          onClick={() => setSelected(null)}
+                          title={item.product_id ? undefined : 'CRM 未匹配到该商品，点击按编码搜索'}
+                        >
+                          <div className="bundle-detail-component-copy">
+                            <span className="bundle-detail-component-name">{item.name || item.code}</span>
+                            {item.name && item.name !== item.code && <span>{item.code}</span>}
+                            {!item.product_id && <span className="bundle-detail-unmatched">未匹配</span>}
+                          </div>
+                          <span className="bundle-detail-quantity">
+                            × {quantityText(item.quantity)}{item.unit ? ` ${item.unit}` : ''}
+                          </span>
+                        </Link>
+                      </li>
+                    )
+                  })}
                 </ul>
               )}
             </section>
           </div>
         )}
       </SideSheet>
+
+      <Modal
+        width={520}
+        title={(
+          <div className="modal-head">
+            <span className="modal-head-icon" aria-hidden>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M21 8l-9-5-9 5 9 5 9-5z" />
+                <path d="M3 8v8l9 5 9-5V8" />
+                <path d="M12 13v8" />
+              </svg>
+            </span>
+            <div>
+              编辑套装
+              <div className="modal-subtitle">{selected?.name || selected?.sku_code}</div>
+            </div>
+          </div>
+        )}
+        visible={editVisible}
+        onCancel={() => setEditVisible(false)}
+        onOk={() => {
+          if (editWeight != null && editWeight < 0.001) {
+            Toast.warning('整套重量必须大于 0')
+            return
+          }
+          if (editVolume != null && editVolume < 0) {
+            Toast.warning('包装体积不能为负数')
+            return
+          }
+          editMutation.mutate()
+        }}
+        confirmLoading={editMutation.isPending}
+        okText="保存"
+      >
+        <div className="form-cards">
+          <section className="form-card">
+            <div className="form-card-title">套装资料</div>
+            <div className="form-card-grid">
+              <div>
+                <div className="form-field-label">整套重量（kg）</div>
+                <InputNumber
+                  style={{ width: '100%' }}
+                  min={0.001}
+                  max={999999999.999}
+                  step={0.001}
+                  precision={3}
+                  value={editWeight ?? undefined}
+                  placeholder="未维护"
+                  onChange={(value) => setEditWeight(value === '' || value == null ? null : Number(value))}
+                />
+              </div>
+              <div>
+                <div className="form-field-label">包装体积（m³）</div>
+                <InputNumber
+                  style={{ width: '100%' }}
+                  min={0}
+                  max={99999999.9999}
+                  step={0.0001}
+                  precision={4}
+                  value={editVolume ?? undefined}
+                  placeholder="未维护"
+                  onChange={(value) => setEditVolume(value === '' || value == null ? null : Number(value))}
+                />
+              </div>
+              <div className="form-tip full">
+                套装组成、名称和编码由聚水潭维护；这里只维护整套重量和包装体积。
+              </div>
+            </div>
+          </section>
+        </div>
+      </Modal>
     </>
   )
 }

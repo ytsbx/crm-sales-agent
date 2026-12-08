@@ -214,6 +214,13 @@
   padding-top: 4px;
 }
 
+.bundle-detail-summary-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .bundle-detail-code {
   color: var(--crm-text-2);
   font-size: 13px;
@@ -230,6 +237,14 @@
 .bundle-detail-parent a {
   color: var(--crm-primary);
   text-decoration: none;
+}
+
+.bundle-detail-parent-link {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  width: fit-content;
+  max-width: 100%;
 }
 
 .bundle-detail-parent a:hover {
@@ -304,14 +319,33 @@
 }
 
 .bundle-detail-component {
+  overflow: hidden;
+  border: 1px solid #e9edf4;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.bundle-detail-component:hover {
+  border-color: #c8d8f2;
+}
+
+.bundle-detail-component-link {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
   padding: 12px 14px;
-  border: 1px solid #e9edf4;
-  border-radius: 8px;
-  background: #fff;
+  color: inherit;
+  text-decoration: none;
+}
+
+.bundle-detail-component-link:hover {
+  background: #f8faff;
+}
+
+.bundle-detail-component-link:focus-visible {
+  outline: 2px solid var(--crm-primary);
+  outline-offset: -2px;
 }
 
 .bundle-detail-component-copy {
@@ -325,20 +359,28 @@
   overflow-wrap: anywhere;
 }
 
-.bundle-detail-component-copy a {
+.bundle-detail-component-name {
   color: var(--crm-text);
-  text-decoration: none;
 }
 
-.bundle-detail-component-copy a:hover {
+.bundle-detail-component-link:hover .bundle-detail-component-name {
   color: var(--crm-primary);
-  text-decoration: underline;
 }
 
 .bundle-detail-component-copy span:last-child {
   color: var(--crm-text-3);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+}
+
+.bundle-detail-component-copy .bundle-detail-unmatched {
+  width: fit-content;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #fff7e8;
+  color: #ad6800;
+  font-size: 11px;
+  line-height: 1.5;
 }
 
 .bundle-detail-quantity {
@@ -359,6 +401,17 @@
   color: var(--crm-text-3);
   font-size: 12px;
   text-align: center;
+}
+
+.bundle-detail-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.bundle-detail-footer-empty {
+  color: var(--crm-text-3);
+  font-size: 12px;
 }
 
 .bundle-detail-maintain {
