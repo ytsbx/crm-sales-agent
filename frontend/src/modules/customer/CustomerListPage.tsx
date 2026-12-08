@@ -1283,6 +1283,17 @@ export default function CustomerListPage() {
                   />
                 )}
               </div>
+              {customerType === '企业' && (
+                <div>
+                  <div className="form-field-label">阿里旺旺名称</div>
+                  <Input
+                    aria-label="企业客户阿里旺旺名称"
+                    value={form.wangwang ?? ''}
+                    onChange={(value) => setForm({ ...form, wangwang: value })}
+                    placeholder="客户在阿里巴巴上的旺旺账号"
+                  />
+                </div>
+              )}
               <div className="full">
                 <div className="form-field-label">详细地址</div>
                 <Input
@@ -1336,7 +1347,7 @@ export default function CustomerListPage() {
                     />
                   </div>
                   <div style={{ flex: 1 }}>
-                    <div className="form-field-label">阿里旺旺名称</div>
+                    <div className="form-field-label">联系人旺旺名称</div>
                     <Input
                       aria-label="联系人阿里旺旺名称"
                       value={contactForm.wangwang ?? ''}

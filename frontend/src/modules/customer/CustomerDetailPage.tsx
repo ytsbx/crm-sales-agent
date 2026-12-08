@@ -2151,6 +2151,20 @@ export default function CustomerDetailPage() {
               onChange={(v) => setEditForm({ ...editForm, alibaba_shop: v })}
             />
           </div>
+          <div>
+            <div style={{ marginBottom: 4 }}>阿里旺旺名称</div>
+            <Input
+              value={editForm.wangwang ?? ''}
+              disabled={editContactMasked}
+              placeholder={editContactMasked ? '（无权限查看，不可修改）' : '例如：宏远包装'}
+              onChange={(v) => setEditForm({ ...editForm, wangwang: v })}
+            />
+            {editForm.customer_type === '个人' && (
+              <div style={{ marginTop: 4, fontSize: 12, color: 'var(--crm-text-3)' }}>
+                联系方式、阿里巴巴、旺旺名称至少填一项。
+              </div>
+            )}
+          </div>
           {editForm.customer_type === '个人' && (
             <>
               <div style={{ display: 'flex', gap: 12 }}>
@@ -2171,18 +2185,6 @@ export default function CustomerDetailPage() {
                     placeholder={editContactMasked ? '（无权限查看，不可修改）' : undefined}
                     onChange={(v) => setEditForm({ ...editForm, wechat: v })}
                   />
-                </div>
-              </div>
-              <div>
-                <div style={{ marginBottom: 4 }}>阿里旺旺名称</div>
-                <Input
-                  value={editForm.wangwang ?? ''}
-                  disabled={editContactMasked}
-                  placeholder={editContactMasked ? '（无权限查看，不可修改）' : '例如：宏远包装'}
-                  onChange={(v) => setEditForm({ ...editForm, wangwang: v })}
-                />
-                <div style={{ marginTop: 4, fontSize: 12, color: 'var(--crm-text-3)' }}>
-                  联系方式、阿里巴巴、旺旺名称至少填一项。
                 </div>
               </div>
             </>
