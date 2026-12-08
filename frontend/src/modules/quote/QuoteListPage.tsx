@@ -58,6 +58,16 @@ export default function QuoteListPage() {
   const [listScope, setListScope] = useState<'active' | 'history'>('active')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
+  /* 2026-12-08 主人："报价中心的模糊搜索做了吧" —— 后端一直是 ilike %kw% 模糊匹配，
+     但前端过去只认回车/点「查询」，打字时列表纹丝不动，看起来像没做搜索。
+     改成输入即搜（300ms 防抖），回车和「查询」按钮保留，行为不变。 */
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setKeyword(keywordInput.trim())
+      setPage(1)   // 关键词变了就回第一页，否则会停在第 N 页看到一屏空白
+    }, 300)
+    return () => clearTimeout(timer)
+  }, [keywordInput])
   const [createVisible, setCreateVisible] = useState(false)
   const [selectedOpportunity, setSelectedOpportunity] = useState<{ label: string; value: number } | null>(null)
   const [quoteOwnerId, setQuoteOwnerId] = useState<number | undefined>(undefined)
@@ -248,7 +258,7 @@ export default function QuoteListPage() {
 
         <div className="toolbar" style={{ marginTop: 16 }}>
           <Input
-            placeholder="搜索报价单号"
+            placeholder="搜索报价单号或客户名"
             value={keywordInput}
             onChange={setKeywordInput}
             onEnterPress={() => {
