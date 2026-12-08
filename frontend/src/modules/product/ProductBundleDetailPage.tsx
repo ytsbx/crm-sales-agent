@@ -84,11 +84,11 @@ export default function ProductBundleDetailPage() {
       <div className="page-container">
         <EmptyState
           title="组合套装不存在或已下线"
-          hint="可能是链接里的套装编号有误，或这条套装已从产品库移除；回组合套装列表重新选择即可。"
+          hint="可能是链接里的套装编号有误，或这条套装已从产品库移除；回产品列表重新选择所属款式即可。"
         />
         <div style={{ display: 'flex', justifyContent: 'center', paddingBottom: 24 }}>
-          <Button type="primary" theme="solid" onClick={() => navigate('/products?tab=bundles')}>
-            返回组合套装
+          <Button type="primary" theme="solid" onClick={() => navigate('/products')}>
+            返回产品列表
           </Button>
         </div>
       </div>

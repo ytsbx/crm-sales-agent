@@ -25,7 +25,6 @@ import FormLabel from '../../shared/components/FormLabel'
 import { useBlockedNotify } from '../../shared/components/BlockedHint'
 import { getPersistedAuthToken } from '../../shared/auth-token'
 import StatusDot from '../../shared/components/StatusDot'
-import ProductBundleCatalogPanel from './ProductBundleCatalogPanel'
 import ProductNameChangePanel from './ProductNameChangePanel'
 import './product-list-classification.css'
 
@@ -57,14 +56,14 @@ export default function ProductListPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const queryClient = useQueryClient()
   const { can } = usePermissions()
-  // 产品与组合套装是两种信息架构：产品是资料，套装是多产品组合。
-  // 用 URL 保留页签，刷新/分享后还能回到同一页。
+  // 聚水潭的层级是「款式 → 单品 SKU / 组合装 SKU」。
+  // 款式本身就是产品列表的主对象，组合装只在款式详情里展开，不再做平行的
+  // 「组合套装」一级页签。URL 里保留 tabs 是为了「资料待确认」可刷新/分享。
   const tabParam = searchParams.get('tab')
-  const activeTab = tabParam === 'bundles' ? 'bundles' : tabParam === 'name-changes' ? 'name-changes' : 'products'
+  const activeTab = tabParam === 'name-changes' ? 'name-changes' : 'products'
   const changeTab = (key: string) => {
     const next = new URLSearchParams(searchParams)
-    if (key === 'bundles') next.set('tab', 'bundles')
-    else if (key === 'name-changes') next.set('tab', 'name-changes')
+    if (key === 'name-changes') next.set('tab', 'name-changes')
     else next.delete('tab')
     setSearchParams(next, { replace: true })
   }
@@ -131,7 +130,6 @@ export default function ProductListPage() {
       style_category: styleFilter || undefined,
       page,
       page_size: pageSize,
-      exclude_bundles: true,
     }),
   })
   const hasCategoryFilter = Boolean(categoryFilter || styleFilter)
@@ -507,9 +505,6 @@ export default function ProductListPage() {
           }}
         />
       </SectionCard>
-        </Tabs.TabPane>
-        <Tabs.TabPane tab="组合套装" itemKey="bundles">
-          <ProductBundleCatalogPanel />
         </Tabs.TabPane>
         {canManageProduct && (
           <Tabs.TabPane
