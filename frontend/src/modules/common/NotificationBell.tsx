@@ -48,7 +48,10 @@ function noticeSummary(raw: string | null | undefined): string {
     .replace(/[「（(:：→\-–\s]+$/, '')
     .replace(/\s+/g, ' ')
     .trim()
-  const summary = head || '详情含链接，点下方动作查看'
+  // 截断处若停在「：产品 产品图片」这类「大类 字段」上，补成一句完整话
+  let cleaned = head
+  if (/https?:\/\//i.test(text)) cleaned = cleaned.replace(/：产品\s+(产品\S*)$/, '：$1已更新')
+  const summary = cleaned || '详情含链接，点下方动作查看'
   return summary.length > 120 ? `${summary.slice(0, 120)}…` : summary
 }
 
