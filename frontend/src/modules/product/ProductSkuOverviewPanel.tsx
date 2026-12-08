@@ -69,12 +69,9 @@ const boxText = (length: number | string | null | undefined,
 
 const stockSummary = (warehouses?: Record<string, SkuWarehouseStock>) => {
   const rows = Object.values(warehouses ?? {}).filter((row) => row.qty !== null && row.qty !== undefined)
-  if (!rows.length) return { total: null, detail: '' }
+  if (!rows.length) return { total: null, rows: [] as SkuWarehouseStock[] }
   const total = rows.reduce((sum, row) => sum + Number(row.qty), 0)
-  return {
-    total,
-    detail: rows.map((row) => `${row.name} ${numberText(row.qty, 3)}`).join(' / '),
-  }
+  return { total, rows }
 }
 
 function ProductThumb({ src }: { src?: string | null }) {
@@ -243,14 +240,21 @@ export default function ProductSkuOverviewPanel() {
     {
       title: '库存',
       dataIndex: 'warehouses',
-      width: 130,
+      width: 190,
       render: (_: unknown, row: SkuOverview) => {
         const stock = stockSummary(row.warehouses)
         if (stock.total === null) return <span className="sku-muted">无记录</span>
         return (
-          <span className="sku-stock" title={stock.detail}>
+          <span className="sku-stock">
             <strong>{numberText(stock.total, 3)}</strong>
-            {stock.detail && <span>{stock.detail}</span>}
+            <span className="sku-stock-warehouses">
+              {stock.rows.map((warehouse, index) => (
+                <span className="sku-stock-line" key={`${warehouse.name}-${index}`}>
+                  <span className="sku-stock-name" title={warehouse.name}>{warehouse.name}</span>
+                  <span className="sku-stock-qty">{numberText(warehouse.qty, 3)}</span>
+                </span>
+              ))}
+            </span>
           </span>
         )
       },
@@ -412,7 +416,7 @@ export default function ProductSkuOverviewPanel() {
           style: { cursor: 'pointer' },
         })}
         empty={emptyText(query, hasFilter ? '没有符合筛选条件的 SKU' : '还没有 SKU 资料')}
-        scroll={{ x: 1645 }}
+        scroll={{ x: 1705 }}
         pagination={{
           currentPage: page,
           pageSize,

@@ -144,9 +144,10 @@
 .sku-stock {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
+  min-width: 0;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  white-space: normal;
 }
 
 .sku-stock strong {
@@ -154,11 +155,36 @@
   font-size: 13px;
 }
 
-.sku-stock span {
-  overflow: hidden;
-  max-width: 145px;
+.sku-stock-warehouses {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.sku-stock-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
   color: var(--crm-text-3);
   font-size: 11px;
-  text-overflow: ellipsis;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.sku-stock-name {
+  overflow: visible;
+  min-width: 0;
+  color: var(--crm-text-3);
+  font-size: 11px;
+  text-overflow: clip;
+}
+
+.sku-stock-qty {
+  flex: none;
+  color: var(--crm-text-3);
+  font-size: 11px;
 }
 
