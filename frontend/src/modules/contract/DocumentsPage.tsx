@@ -862,10 +862,9 @@ export default function DocumentsPage() {
                 /* 14 位单号（CT202611220007）实测 133；134 时末位被吞成
                    CT20261122000，148 才是下限。宽度改从标题那里省。 */
                 width: compact ? 128 : 148,
-                /* 2026-12-08 主人截图：表头「合同编号」居中、单号贴着左边，
-                   同一列两行也是左对齐。全局 CSS 的 text-align:center 落到这个
-                   单元格里被块级 div 吃掉了，列上显式声明才会写进 th/td 的
-                   inline style（Semi 的 align 优先级高于 CSS）。 */
+                /* 2026-12-08 主人截图：表头「合同编号」居中、单号也居中，
+                   但下面「销售合同」那行是 flex 容器，默认从左边排，整列看着歪。
+                   列上显式 align:center 管第一行，第二行再显式 justifyContent:center。 */
                 align: 'center',
                 render: (v: string, record: ContractDocument) => (
                   <div>
@@ -874,6 +873,7 @@ export default function DocumentsPage() {
                       marginTop: 2,
                       display: 'flex',
                       alignItems: 'center',
+                      justifyContent: 'center',
                       gap: 4,
                       minWidth: 0,
                       fontSize: 12,
