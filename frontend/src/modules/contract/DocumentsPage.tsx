@@ -816,14 +816,16 @@ export default function DocumentsPage() {
                           ① 12-07 把「新建合同」做成无边框文字是为了分主次，但配上
                              6 个字的「新建并发起审批」后，左边按钮右边一长串裸蓝字，
                              并排像「按钮 + 副标题」，重心全歪（主人："你自己不觉得别扭吗"）。
-                          ② 形状统一成两个描边按钮：生成合同 = primary（蓝框蓝字），
-                             发起审批 = default（灰框黑字），主次靠颜色不靠框。
+                          ② 形状不再统一：生成合同去掉框、只留蓝字表主操作；
+                             发起审批保持灰框黑字。主次靠颜色和形状一起分。
                           ③ 名字按主人要求直接叫「发起审批」——这个按钮点下去就是
                              填 OA 字段、传原件、推天初 OA，叫"发起审批"最直白。
                              （行内那颗也叫"发起审批"，区别是行内针对已有合同，
                               页头这颗是新建一份并发起；页头在最右、行内在表格里，
                               位置差得远，暂按主人要求保留同名。） */}
-                      <Button theme="outline" type="primary" onClick={() => navigate('/documents/generate')}>
+                      {/* 2026-12-08 主人第四次反馈：生成合同不要框。
+                          保留 primary 蓝字表主操作，去掉描边，避免和「发起审批」并排成两个框。 */}
+                      <Button theme="borderless" type="primary" onClick={() => navigate('/documents/generate')}>
                         生成合同
                       </Button>
                       <Button theme="outline" onClick={() => openUploadModal()}>
