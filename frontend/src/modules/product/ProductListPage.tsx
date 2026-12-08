@@ -17,6 +17,7 @@ import {
 } from '../../shared/api/product'
 import { listDictionaries, type DictionaryItemRow } from '../../shared/api/settings'
 import PageHeader from '../../shared/components/PageHeader'
+import ImageGallery from '../../shared/components/ImageGallery'
 import { usePermissions } from '../../shared/hooks/permissions'
 import type { Product } from '../../shared/types'
 import SectionCard from '../../shared/components/SectionCard'
@@ -87,6 +88,7 @@ export default function ProductListPage() {
   const [modalVisible, setModalVisible] = useState(false)
   const [form, setForm] = useState<ProductPayload>(EMPTY_FORM)
   const [editTarget, setEditTarget] = useState<Product | null>(null)
+  const [imageTarget, setImageTarget] = useState<Product | null>(null)
   const [editForm, setEditForm] = useState<{ name: string; product_category_code: string; style_category_code: string }>({
     name: '',
     product_category_code: '',
@@ -215,7 +217,7 @@ export default function ProductListPage() {
       align: 'left' as const,
       // 产品列原先吃掉大半张表，SKU / 状态 / 创建时间被推到最右侧。
       // 收到 40%，右侧分类、SKU、状态、时间、操作五列按固定比例分剩下的空间。
-      width: compact ? '47%' : '40%',
+      width: compact ? '45%' : '38%',
       render: (text: string, record: Product) => (
         <div className="product-cell">
           <span className="product-thumb" aria-hidden>
@@ -295,24 +297,39 @@ export default function ProductListPage() {
         }]),
     {
       title: '操作',
-      width: compact ? '12%' : '7%',
+      width: compact ? '14%' : '9%',
       render: (_: unknown, record: Product) => canManageProduct ? (
-        <button
-          type="button"
-          className="crm-text-action"
-          style={{ color: 'var(--crm-primary)' }}
-          onClick={(event) => {
-            event.stopPropagation()
-            setEditTarget(record)
-            setEditForm({
-              name: record.name,
-              product_category_code: record.product_category_code ?? '',
-              style_category_code: record.style_category_code ?? '',
-            })
-          }}
-        >
-          编辑
-        </button>
+        <span className="product-row-actions">
+          <button
+            type="button"
+            className="crm-text-action"
+            style={{ color: 'var(--crm-primary)' }}
+            onClick={(event) => {
+              event.stopPropagation()
+              setEditTarget(record)
+              setEditForm({
+                name: record.name,
+                product_category_code: record.product_category_code ?? '',
+                style_category_code: record.style_category_code ?? '',
+              })
+            }}
+          >
+            编辑
+          </button>
+          <button
+            type="button"
+            className="crm-text-action"
+            style={{ color: 'var(--crm-primary)' }}
+            title="管理产品图片"
+            aria-label={`管理${record.name}的产品图片`}
+            onClick={(event) => {
+              event.stopPropagation()
+              setImageTarget(record)
+            }}
+          >
+            图片
+          </button>
+        </span>
       ) : <span style={{ color: 'var(--crm-text-3)' }}>—</span>,
     },
   ]
@@ -661,6 +678,38 @@ export default function ProductListPage() {
             </div>
           </section>
         </div>
+      </Modal>
+
+      <Modal
+        title={
+          <div className="modal-head">
+            <span className="modal-head-icon" aria-hidden>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="3" y="4" width="18" height="16" rx="2" />
+                <circle cx="8.5" cy="9.5" r="1.5" />
+                <path d="M21 15l-5-5L5 20" />
+              </svg>
+            </span>
+            <div>
+              产品图片
+              <div className="modal-subtitle">{imageTarget?.name}</div>
+            </div>
+          </div>
+        }
+        visible={imageTarget !== null}
+        onCancel={() => setImageTarget(null)}
+        footer={null}
+        width={820}
+        bodyStyle={{ padding: 16 }}
+      >
+        {imageTarget && (
+          <ImageGallery
+            businessType="product"
+            businessId={imageTarget.id}
+            writePermission="product:manage"
+            externalImageUrl={imageTarget.source_image_url ?? undefined}
+          />
+        )}
       </Modal>
     </div>
   )

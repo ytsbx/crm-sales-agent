@@ -238,7 +238,7 @@ export default function ImageGallery({
       >
         <div style={{ color: 'var(--crm-text-3)', fontSize: 12 }}>
           这里只收图片（jpg / png / webp / gif），单张不超过 {maxSizeMb} MB；
-          规格书、图纸等资料请到页面下方的「产品资料与图片」。
+          规格书、图纸等资料请到产品详情页的「图片资料」上传。
         </div>
         {canWrite && (
           <>

@@ -2546,6 +2546,12 @@ button.notice-item-main:hover .notice-item-action {
   border-bottom: 0 !important;
 }
 
+.product-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
 .product-category-cell {
   display: flex;
   flex-direction: column;
