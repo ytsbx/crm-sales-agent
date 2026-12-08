@@ -4,7 +4,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { emptyText } from '../../shared/hooks/emptyText'
-import { Button, Input, Modal, Select, Table, Tabs, TextArea, Toast } from '@douyinfe/semi-ui'
+import { Button, Input, Modal, Select, Table, Tabs, Toast } from '@douyinfe/semi-ui'
 
 import {
   createProduct,
@@ -30,7 +30,6 @@ import './product-list-classification.css'
 
 const EMPTY_FORM: ProductPayload = {
   name: '',
-  description: '',
   product_category_code: null,
   style_category_code: null,
 }
@@ -520,14 +519,6 @@ export default function ProductListPage() {
                     ...form,
                     style_category_code: value ? String(value) : null,
                   })}
-                />
-              </div>
-              <div className="full">
-                <div className="form-field-label">销售说明</div>
-                <TextArea
-                  rows={2}
-                  value={form.description ?? ''}
-                  onChange={(v) => setForm({ ...form, description: v })}
                 />
               </div>
             </div>
