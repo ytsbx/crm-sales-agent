@@ -3290,6 +3290,10 @@ button.notice-item-main:hover .notice-item-action {
   table-layout: fixed;
 }
 
+/* 从组合装组成点进来时，目标 SKU 行短暂高亮，避免用户在一长串 SKU 里找不到。 */
+.product-sku-table .semi-table-row.product-sku-row-target > td { background: #fff8e6; }
+.product-sku-table .semi-table-row.product-sku-row-target > td:first-child { box-shadow: inset 3px 0 0 #e6a23c; }
+
 /* 骑在卡片头上的 tab 条：不带卡片背景，避免出现「一张卡放 tab、一张卡放内容」
    的上下叠层。和它下面的卡片共用同一条页面对齐线。 */
 .panel-tabs {
@@ -11945,7 +11949,11 @@ table:not(.semi-table) td.cell-right {
 .bundle-components-heading { color: var(--crm-text-2); font-size: 12px; font-weight: 500; margin-bottom: 12px; }
 .bundle-components-heading span { color: var(--crm-text-3); font-weight: 400; margin-left: 8px; }
 .bundle-components { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
-.bundle-component { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 14px; border: 1px solid #e9edf4; border-radius: 8px; background: #fff; }
+.bundle-component { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0; border: 1px solid #e9edf4; border-radius: 8px; background: #fff; transition: border-color .15s ease, box-shadow .15s ease; }
+.bundle-component:hover { border-color: #c9d7ee; box-shadow: 0 2px 8px rgba(49, 88, 149, .06); }
+.bundle-component-link { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; min-width: 0; padding: 12px 14px; color: inherit; text-decoration: none; border-radius: inherit; }
+.bundle-component-link:focus-visible { outline: 2px solid var(--crm-primary); outline-offset: 2px; }
+.bundle-component-link:hover .bundle-component-copy > span:first-child { color: var(--crm-primary); }
 .bundle-component-copy { min-width: 0; font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
 .bundle-component-copy a { color: var(--crm-text-2); text-decoration: none; }
 .bundle-component-copy a:hover { color: var(--crm-primary); text-decoration: underline; }

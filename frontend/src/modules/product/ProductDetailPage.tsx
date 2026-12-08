@@ -1,8 +1,8 @@
 import EmptyState, { emptyTextNode } from '../../shared/components/EmptyState'
 import { formatBeijingDateTime, formatBeijingTime } from '../../shared/beijing-time'
 import { useTabLabel } from '../../shared/hooks/useTabLabel'
-import { useMemo, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Button,
@@ -185,7 +185,9 @@ function reviewFields<T extends object>(mine: T, original: T, latest: T, kind: '
 export default function ProductDetailPage() {
   const params = useParams()
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const productId = Number(params.id)
+  const targetSkuCode = (searchParams.get('sku') ?? '').trim()
   const queryClient = useQueryClient()
   const { can } = usePermissions()
   const canManage = can('product:manage')
@@ -221,6 +223,19 @@ export default function ProductDetailPage() {
     queryFn: () => listProductSkus(productId),
     enabled: Number.isFinite(productId),
   })
+  const targetSku = useMemo(
+    () => (skuQuery.data ?? []).find((sku) => sku.sku_code === targetSkuCode),
+    [skuQuery.data, targetSkuCode],
+  )
+  useEffect(() => {
+    if (!targetSku) return
+    setProductTab('skus')
+    const timer = window.setTimeout(() => {
+      const row = document.querySelector<HTMLElement>(`.product-sku-table [data-row-key="${targetSku.id}"]`)
+      row?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }, 80)
+    return () => window.clearTimeout(timer)
+  }, [targetSku?.id])
 
   // SKU 列表要显示缩略图。**用批量接口一次取**：逐行调就是 N+1，
   // 一个产品有几个型号就发几个请求（见 `listBusinessFilesBatch` 的注释）。
@@ -656,6 +671,7 @@ export default function ProductDetailPage() {
           dataSource={skuQuery.isError ? [] : (skuQuery.data ?? []).filter((sku) => !sku.jst_bundle_code)}
           loading={skuQuery.isLoading}
           rowKey="id"
+          rowClassName={(record: SkuWithWarehouses) => record.sku_code === targetSkuCode ? 'product-sku-row-target' : ''}
           pagination={false}
           empty={emptyTextNode(skuQuery, '还没有 SKU，先加一个')}
           // 与上面各列 width **之和一致**（1192）。1600 窗口可整表放下；

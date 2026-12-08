@@ -94,15 +94,25 @@ export default function ProductBundlesPanel({ productId, onEdit, onImages, onTog
               </div>
               <div className="bundle-components-heading">套装组成 <span>{row.components.length} 种商品</span></div>
               <ul className="bundle-components">
-                {row.components.map((item) => <li className="bundle-component" key={item.code}>
-                  <div className="bundle-component-copy">
-                    {item.product_id
-                      ? <Link to={`/products/${item.product_id}`}>{item.name || item.code}</Link>
-                      : <span>{item.name || item.code}<em>资料尚不可用</em></span>}
-                    {item.name && <span className="bundle-component-code">{item.code}</span>}
-                  </div>
-                  <span className="bundle-component-quantity">× {item.quantity.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '')}{item.unit ? ` ${item.unit}` : ''}</span>
-                </li>)}
+                {row.components.map((item) => {
+                  const href = item.product_id
+                    ? `/products/${item.product_id}?sku=${encodeURIComponent(item.code)}`
+                    : `/products?keyword=${encodeURIComponent(item.code)}`
+                  return <li className="bundle-component" key={item.code}>
+                    <Link
+                      className="bundle-component-link"
+                      to={href}
+                      title={`查看 SKU：${item.name || item.code}`}
+                    >
+                      <div className="bundle-component-copy">
+                        <span>{item.name || item.code}</span>
+                        {item.name && <span className="bundle-component-code">{item.code}</span>}
+                        {!item.product_id && <em>资料尚不可用</em>}
+                      </div>
+                      <span className="bundle-component-quantity">× {item.quantity.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '')}{item.unit ? ` ${item.unit}` : ''}</span>
+                    </Link>
+                  </li>
+                })}
               </ul>
             </div>
           </article>})}
