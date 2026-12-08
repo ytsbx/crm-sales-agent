@@ -643,7 +643,7 @@ async function checkTwelfthRepairs(client, auth, problems) {
   await checkedJson(`/opportunity-stages/${disabled.id}`, auth.token, {method: 'DELETE'})
   await client.send('Page.navigate', {url: `${APP_BASE}/opportunities/${opportunity.id}`})
   if (!await waitForText(client, `负责人：${auth.user.name}`)) problems.push('12-R6 详情负责人展示错误')
-  if (await clickByText(client, '推进阶段') !== 'clicked') throw new Error('12-R2 无法打开推进阶段弹窗')
+  if (await clickByText(client, '进入谈判') !== 'clicked') throw new Error('12-R2 无法打开推进阶段弹窗（进入谈判）')
   if (!await waitForText(client, '选择目标阶段')) throw new Error('12-R2 推进阶段弹窗没有加载')
   const opened = await client.send('Runtime.evaluate', {
     expression: `(() => {const select=document.querySelector('.semi-modal .semi-select'); if (!select) return false; select.click(); return true})()`, returnByValue: true,
@@ -664,15 +664,18 @@ async function checkTwelfthRepairs(client, auth, problems) {
   })
   if (!row.result.value.includes(auth.user.name)) problems.push('12-R6 列表负责人展示错误')
   if (await clickByText(client, '看板') !== 'clicked') throw new Error('12-R2 无法打开看板')
-  if (!await waitForText(client, '已停用')) problems.push('12-R2 看板未保留停用阶段标识')
-  // 「推进 →」同被 a11y 改版换成 <button class="crm-text-action">（OpportunityBoard），
-  // 认死 a 标签就永远点不着——表现为 12-R2「未跳过停用阶段/没落到合法普通阶段」两条软红。
+  // 2026-12-03 A 口径：看板不再保留停用阶段列，也不给任意阶段的「推进 →」，
+  // 人工只保留「进入谈判」；停用阶段只能作为历史引用，不再占列。
+  if (!await waitForText(client, '进入谈判')) problems.push('12-R2 看板没有进入谈判动作')
+  if (await waitForText(client, disabled.name, 1000)) problems.push('12-R2 看板仍展示停用阶段')
+  const negotiation = stages.find((stage) => stage.code === 'negotiation' && stage.status === 'active')
+  if (!negotiation) throw new Error('12-R2 缺少可用的谈判中阶段')
   const moved = await client.send('Runtime.evaluate', {
-    expression: `(() => {const title=Array.from(document.querySelectorAll('div')).find(el=>el.childElementCount===0 && el.innerText===${JSON.stringify(opportunity.title)}); const link=Array.from(title?.parentElement.querySelectorAll('a, button')??[]).find(el=>el.innerText.trim()==='推进 →'); if (!link) return false; link.click(); return true})()`, returnByValue: true,
+    expression: `(() => {const title=Array.from(document.querySelectorAll('div')).find(el=>el.childElementCount===0 && el.innerText===${JSON.stringify(opportunity.title)}); const link=Array.from(title?.parentElement.querySelectorAll('a, button')??[]).find(el=>el.innerText.trim().startsWith('进入谈判')); if (!link) return false; link.click(); return true})()`, returnByValue: true,
   })
-  if (!moved.result.value || !await waitForText(client, `已推进到「${target.name}」`)) problems.push('12-R2 看板推进未跳过停用阶段')
+  if (!moved.result.value || !await waitForText(client, `已进入「${negotiation.name}」`)) problems.push('12-R2 看板进入谈判失败')
   const saved = await checkedJson(`/opportunities/${opportunity.id}`, auth.token)
-  if (saved.stage_id !== target.id) problems.push('12-R2 看板推进没有落到合法普通阶段')
+  if (saved.stage_id !== negotiation.id) problems.push('12-R2 看板没有落到谈判中阶段')
   shot = await client.send('Page.captureScreenshot', {format: 'png'})
   writeFileSync(join(OUT_DIR, '47-twelfth-board-owner.png'), Buffer.from(shot.data, 'base64'))
   console.log(`${problems.length === previousProblems ? '✓' : '✗'} 第十二批 UI：阶段下拉、看板跳过停用阶段、负责人展示已验证`)
@@ -1539,7 +1542,7 @@ async function main() {
       if (submitted.version.approval_status !== 'approved') throw new Error('报价流程 UI 夹具未通过审批')
       INTERACTIONS.push({
         name: '40-quote-customer-response', path: `/quotes/${lifecycleId}`, clicks: [],
-        expect: ['记录客户反馈'], expectAll: true, quoteLifecycle: { quoteId: lifecycleId, versionId },
+        expect: ['客户已拒绝'], expectAll: true, quoteLifecycle: { quoteId: lifecycleId, versionId },
       })
     }
 
