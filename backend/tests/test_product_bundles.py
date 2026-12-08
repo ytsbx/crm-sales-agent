@@ -170,7 +170,8 @@ async def test_global_bundle_list_and_product_tab_exclusion(bundles):
     assert page['total'] == 2
     assert {row['sku_code'] for row in page['items']} == {'KIT-1', 'KIT-2'}
     first = next(row for row in page['items'] if row['sku_code'] == 'KIT-1')
-    assert first['product_name'] == '款式 KIT'
+    # 父产品名是“款式 KIT”占位时，列表显示从套装名推导出的可读名。
+    assert first['product_name'] == '套装一'
     assert first['component_count'] == 1
     assert first['components'][0]['product_id'] == normal.id
     assert (await list_bundles(session, keyword='COMP-1', page=1, page_size=20))['total'] == 2
@@ -194,7 +195,7 @@ async def test_global_bundle_list_and_product_tab_exclusion(bundles):
         assert result['total'] == 2
         detail = (await client.get(f'/product-bundles/{kit.id}')).json()['data']
         assert detail['sku_code'] == 'KIT-1'
-        assert detail['product_name'] == '款式 KIT'
+        assert detail['product_name'] == '套装一'
         assert detail['component_count'] == 1
         assert detail['components'][0]['product_id'] == normal.id
         # 普通 SKU 不能被当成套装详情打开
