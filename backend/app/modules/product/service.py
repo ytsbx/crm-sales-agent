@@ -7,7 +7,7 @@ from collections import defaultdict
 from os.path import commonprefix
 import re
 
-from sqlalchemy import Select, or_, select
+from sqlalchemy import Select, and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError, ErrorCode
@@ -21,6 +21,20 @@ UNCATEGORIZED_FILTER = "__uncategorized__"
 def _number(value: Decimal | None) -> Decimal | None:
     """物理量序列化保留 Decimal 原值（float→Decimal 专项批4，B20-07）。"""
     return value
+
+
+# 产品搜索按「词」拆开，而不是要求用户输入的整串连续出现。
+# 例：七巧6 → 七巧 / 6；993343ZYSG-12-mt03 → 993343ZYSG / 12 / mt03。
+# 这样中文和编码混着输、少打分隔符时也能命中；每个词都必须在产品名或任一 SKU 上出现。
+_KEYWORD_SPLIT_RE = re.compile(
+    r"[\s\-_/]+"
+    r"|(?<=[\u4e00-\u9fff])(?=[A-Za-z0-9])"
+    r"|(?<=[A-Za-z0-9])(?=[\u4e00-\u9fff])"
+)
+
+
+def keyword_terms(keyword: str) -> list[str]:
+    return [term for term in _KEYWORD_SPLIT_RE.split(keyword.strip()) if term]
 
 
 def serialize_product(product: Product, *, sku_count: int = 0) -> dict:
@@ -154,12 +168,10 @@ def build_product_stmt(
         ).exists()
         stmt = stmt.where(or_(~has_bundle, has_normal))
     if keyword:
-        like = f"%{keyword.strip()}%"
-        # SKU 的编码 / 名称也能搜到它所属的产品（2026-10-10 主人提的）。
+        # 每个词都要命中：产品名，或该产品下**同一个 SKU** 的编码/名称。
         #
-        # 为什么是这个场景：产品中心那页是**按产品**呈现的，但业务员手里拿到的
-        # 往往是 SKU 编码（`TP-1210-ST`）或 SKU 名（"田字塑料托盘 1200×1000 黑色"）。
-        # 从前只能搜产品名，拿编码搜是空结果 —— 明明库里有。
+        # 为什么拆词：主人在产品列表里输「七巧65」找不到「七巧浴桶…70*65」，
+        # 因为库里的名字不是连续包含「七巧65」。拆成 七巧 / 65 后两边都能命中。
         #
         # ⚠️ 必须用 `exists` 子查询，**不能 join skus**：
         # 一个产品下有 N 个 SKU 时 join 会把产品行复制 N 份，
@@ -168,21 +180,24 @@ def build_product_stmt(
         #
         # 软删的 SKU 不算（`deleted_at is null`）：它已经不在 SKU 列表里了，
         # 拿它把产品搜出来会让人以为那个 SKU 还在。
-        matched_sku = (
-            select(Sku.id)
-            .where(
-                Sku.product_id == Product.id,
-                Sku.deleted_at.is_(None),
-                or_(Sku.sku_code.ilike(like), Sku.name.ilike(like)),
+        terms = keyword_terms(keyword)
+        if terms:
+            product_conditions = []
+            sku_conditions = []
+            for term in terms:
+                like = f"%{term}%"
+                product_conditions.append(Product.name.ilike(like))
+                sku_conditions.append(or_(Sku.sku_code.ilike(like), Sku.name.ilike(like)))
+            matched_sku = (
+                select(Sku.id)
+                .where(
+                    Sku.product_id == Product.id,
+                    Sku.deleted_at.is_(None),
+                    *sku_conditions,
+                )
+                .exists()
             )
-            .exists()
-        )
-        stmt = stmt.where(
-            or_(
-                Product.name.ilike(like),
-                matched_sku,
-            )
-        )
+            stmt = stmt.where(or_(and_(*product_conditions), matched_sku))
     if status:
         stmt = stmt.where(Product.status == status)
     if product_category == UNCATEGORIZED_FILTER:
