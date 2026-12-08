@@ -4189,6 +4189,9 @@ table:not(.semi-table) td {
    比它矮的盒子里垂直居中时基线会往下掉。把行高锁成内容盒高度，与盒子同高即居中。 */
 .semi-select.semi-select-single .semi-select-content-wrapper .semi-input {
   line-height: 20px !important;
+  /* 与外层 20px 盒同高并块级化，避免 inline-block 基线对齐把文字再往下顶 */
+  display: block;
+  height: 20px !important;
 }
 .semi-select .semi-input-wrapper,
 .semi-select .semi-input-wrapper:hover,
