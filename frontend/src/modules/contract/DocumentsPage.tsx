@@ -717,7 +717,15 @@ export default function DocumentsPage() {
   const canUploadSignFile = can('file:manage')
   const noFileManageReason =
     '你没有「文件管理」权限，无法上传签署件；请让有该权限的同事上传，或请管理员为你开通后重试。'
+  /* 依据没绑时，后端在「确认归档」那一刻才抛 422（service._ensure_signable_source）。
+     原先前端不判，用户填完扫描件、点确认、被一句后端报错弹回来，还得自己猜去哪补。
+     判据与后端第一条完全对齐：非月结、既没挂订单也没挂报价 = 一定过不去。
+     挂着单但报价版本不对（V1 已被 V2 取代）这种细判仍留给后端——前端拿不到当前版信息，
+     在这里瞎判只会把能签的合同挡在门外。 */
+  const signNeedsBasis = Boolean(signTarget) && signTarget!.doc_type !== 'monthly'
+    && !signTarget!.order_id && !signTarget!.quote_id
   const signBlocked = [
+    { ok: !signNeedsBasis, reason: '这份合同还没绑业务依据（对应哪张订单/哪份报价）。先关掉弹窗，在详情页下方「业务依据」里输入单号绑上，再回来归档。' },
     // 已经选到签署件时不再说权限：这时确认键是**能点**的（从已上传的文件里选一份照样能登记），
     // 说了就变成「明明能签却告诉我还不能」的假话。只有选不出文件时这条才是真原因。
     { ok: canUploadSignFile || Boolean(signFileId), reason: noFileManageReason },
@@ -1688,6 +1696,19 @@ export default function DocumentsPage() {
           <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
             上传或选择双方签好的合同。确认归档后，在合同详情的「签署原件」可以找到这份文件。
           </div>
+          {/* 光一个单号不足以确认"签的是哪份"——把客户、合同名、双方主体摆出来对一眼 */}
+          <div className="inline-note" style={{ margin: 0, display: 'grid', gap: 2 }}>
+            <div>客户：<strong>{signTarget?.customer_name || '—'}</strong> · {signTarget?.doc_type_label || '合同'}</div>
+            <div>合同名称：{signTarget?.title || '—'}</div>
+            <div>我方：{signTarget?.our_company || '—'}</div>
+            <div>对方：{signTarget?.counterparty_name || '—'}</div>
+          </div>
+          {/* 光把按钮禁用会变成"点不动也没说为什么"，原因必须写在脸上 */}
+          {signNeedsBasis && (
+            <div role="alert" style={{ color: 'var(--crm-danger, #d45)', fontSize: 12 }}>
+              这份合同还没绑业务依据，现在归档会被拦。先关掉弹窗，在详情页下方「业务依据」里输入订单号或报价单号绑上，再回来归档。
+            </div>
+          )}
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
             {/* 灰按钮要能解释自己：用共用件 `GuardedButton`（2026-10-15 换），
               它内部就是"禁用态 pointerEvents:none + 外层接点击"，页面不用再手写。 */}
