@@ -964,12 +964,14 @@ export default function ProductDetailPage() {
       >
         {imageSku && (
           <>
-            {imageSku.source_image_url && <section><h3>聚水潭产品图片</h3>
-              <img src={imageSku.source_image_url} alt={imageSku.name || imageSku.sku_code}
-                referrerPolicy="no-referrer" style={{ maxWidth: '100%', maxHeight: 280, objectFit: 'contain' }} />
-            </section>}
             <h3>产品实拍图</h3>
-            <ImageGallery businessType="sku" businessId={imageSku.id} category="real_photo" writePermission="product:manage" />
+            <ImageGallery
+              businessType="sku"
+              businessId={imageSku.id}
+              category="real_photo"
+              writePermission="product:manage"
+              externalImageUrl={imageSku.source_image_url ?? undefined}
+            />
             <h3>包装图片</h3>
             <ImageGallery businessType="sku" businessId={imageSku.id} category="packaging_photo" writePermission="product:manage" />
           </>
