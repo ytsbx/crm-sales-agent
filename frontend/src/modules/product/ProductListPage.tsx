@@ -26,6 +26,7 @@ import { useBlockedNotify } from '../../shared/components/BlockedHint'
 import { getPersistedAuthToken } from '../../shared/auth-token'
 import StatusDot from '../../shared/components/StatusDot'
 import ProductNameChangePanel from './ProductNameChangePanel'
+import ProductSkuOverviewPanel from './ProductSkuOverviewPanel'
 import './product-list-classification.css'
 
 const EMPTY_FORM: ProductPayload = {
@@ -60,10 +61,13 @@ export default function ProductListPage() {
   // 款式本身就是产品列表的主对象，组合装只在款式详情里展开，不再做平行的
   // 「组合套装」一级页签。URL 里保留 tabs 是为了「资料待确认」可刷新/分享。
   const tabParam = searchParams.get('tab')
-  const activeTab = tabParam === 'name-changes' ? 'name-changes' : 'products'
+  const activeTab = tabParam === 'products'
+    ? 'products'
+    : tabParam === 'name-changes' ? 'name-changes' : 'sku-overview'
   const changeTab = (key: string) => {
     const next = new URLSearchParams(searchParams)
     if (key === 'name-changes') next.set('tab', 'name-changes')
+    else if (key === 'products') next.set('tab', 'products')
     else next.delete('tab')
     setSearchParams(next, { replace: true })
   }
@@ -374,6 +378,9 @@ export default function ProductListPage() {
       />
 
       <Tabs type="line" activeKey={activeTab} onChange={changeTab}>
+        <Tabs.TabPane tab="SKU 明细" itemKey="sku-overview">
+          <ProductSkuOverviewPanel />
+        </Tabs.TabPane>
         <Tabs.TabPane tab="产品" itemKey="products">
       <SectionCard>
         <div className="product-toolbar">

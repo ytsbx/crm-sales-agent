@@ -1315,9 +1315,11 @@ export default function PriceCenterPage() {
                           货成本：
                           {lookupResult.cost ?? '-'}
                           {lookupResult.cost_note ? `（${lookupResult.cost_note}）` : ''}
-                          {lookupResult.minimum_price != null
-                            ? ` · 保护价 ${lookupResult.minimum_price}`
-                            : ''}
+                        </div>
+                      )}
+                      {lookupResult.minimum_price != null && (
+                        <div style={{ color: 'var(--crm-text-3)' }}>
+                          最低保护价：{lookupResult.minimum_price}
                         </div>
                       )}
                       <div style={{ color: 'var(--crm-text-3)', fontSize: 12 }}>

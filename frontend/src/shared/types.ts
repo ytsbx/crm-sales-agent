@@ -124,6 +124,21 @@ export interface SkuWithWarehouses extends Sku {
   warehouses: Record<string, SkuWarehouseStock>
 }
 
+/** 产品中心首页：一行一个 SKU，带产品级字段、价格与两仓库存。 */
+export interface SkuOverview extends Sku {
+  product_display_name?: string | null
+  product_sku_summary?: string
+  jst_style_code?: string | null
+  product_category_code?: string | null
+  style_category_code?: string | null
+  product_image_url?: string | null
+  sku_type: 'single' | 'bundle'
+  factory_cost?: number | null
+  sale_price?: number | null
+  price_visible?: boolean
+  warehouses?: Record<string, SkuWarehouseStock>
+}
+
 export interface Customer {
   id: number
   name: string

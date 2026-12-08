@@ -1,0 +1,402 @@
+import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
+import { Button, Input, Select, Table } from '@douyinfe/semi-ui'
+
+import { emptyText } from '../../shared/hooks/emptyText'
+import { listDictionaries, type DictionaryItemRow } from '../../shared/api/settings'
+import { listSkuOverview } from '../../shared/api/product'
+import { formatUnitPrice } from '../../shared/components/money'
+import SectionCard from '../../shared/components/SectionCard'
+import StatusDot from '../../shared/components/StatusDot'
+import type { SkuOverview, SkuWarehouseStock } from '../../shared/types'
+import './product-sku-overview.css'
+
+const UNCATEGORIZED_FILTER = '__uncategorized__'
+
+const categoryLabel = (rows: DictionaryItemRow[] | undefined, code?: string | null) =>
+  code ? ((rows ?? []).find((row) => row.code === code)?.label ?? code) : ''
+
+const categoryOptions = (rows?: DictionaryItemRow[]) => [
+  ...(rows ?? []).filter((row) => row.enabled).map((row) => ({ value: row.code, label: row.label })),
+  { value: UNCATEGORIZED_FILTER, label: '未分类' },
+]
+
+/** 聚水潭的尺寸存毫米，首页按厘米显示，和 SKU 编辑弹窗的口径一致。 */
+const cmFromMm = (value: number | string | null | undefined) => {
+  if (value === null || value === undefined || value === '') return null
+  const numeric = Number(value)
+  if (!Number.isFinite(numeric)) return null
+  return Number((numeric / 10).toFixed(2))
+}
+
+const numberText = (value: number | string | null | undefined, digits = 3) => {
+  if (value === null || value === undefined || value === '') return '—'
+  const numeric = Number(value)
+  if (!Number.isFinite(numeric)) return '—'
+  return numeric.toLocaleString('zh-CN', { maximumFractionDigits: digits })
+}
+
+const boxText = (length: number | string | null | undefined,
+  width: number | string | null | undefined,
+  height: number | string | null | undefined) => {
+  const values = [cmFromMm(length), cmFromMm(width), cmFromMm(height)]
+  if (values.every((value) => value === null)) return '—'
+  return values.map((value) => (value === null ? '?' : numberText(value, 2))).join(' × ')
+}
+
+const stockSummary = (warehouses?: Record<string, SkuWarehouseStock>) => {
+  const rows = Object.values(warehouses ?? {}).filter((row) => row.qty !== null && row.qty !== undefined)
+  if (!rows.length) return { total: null, detail: '' }
+  const total = rows.reduce((sum, row) => sum + Number(row.qty), 0)
+  return {
+    total,
+    detail: rows.map((row) => `${row.name} ${numberText(row.qty, 3)}`).join(' / '),
+  }
+}
+
+function ProductThumb({ src }: { src?: string | null }) {
+  return (
+    <span className="product-thumb" aria-hidden>
+      <svg className="product-thumb-placeholder" viewBox="0 0 24 24" fill="none"
+        stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M21 8l-9-5-9 5 9 5 9-5z" />
+        <path d="M3 8v8l9 5 9-5V8" />
+        <path d="M12 13v8" />
+      </svg>
+      {src && (
+        <img
+          src={src}
+          alt=""
+          loading="lazy"
+          referrerPolicy="no-referrer"
+          onError={(event) => { event.currentTarget.style.display = 'none' }}
+        />
+      )}
+    </span>
+  )
+}
+
+export default function ProductSkuOverviewPanel() {
+  const navigate = useNavigate()
+  const [keywordInput, setKeywordInput] = useState('')
+  const [keyword, setKeyword] = useState('')
+  const [categoryFilter, setCategoryFilter] = useState('')
+  const [styleFilter, setStyleFilter] = useState('')
+  const [skuType, setSkuType] = useState<'all' | 'single' | 'bundle'>('all')
+  const [statusFilter, setStatusFilter] = useState<'active' | 'all' | 'disabled'>('active')
+  const [sort, setSort] = useState<'series' | 'code' | 'newest'>('series')
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(30)
+
+  // 与产品页签同一个 300ms 防抖：输入停下再查，回车/查询仍然立即查。
+  useEffect(() => {
+    const next = keywordInput.trim()
+    if (next === keyword) return
+    const timer = window.setTimeout(() => {
+      setKeyword(next)
+      setPage(1)
+    }, 300)
+    return () => window.clearTimeout(timer)
+  }, [keywordInput, keyword])
+
+  const query = useQuery({
+    queryKey: ['sku-overview', {
+      keyword, categoryFilter, styleFilter, skuType, statusFilter, sort, page, pageSize,
+    }],
+    queryFn: () => listSkuOverview({
+      keyword,
+      product_category: categoryFilter || undefined,
+      style_category: styleFilter || undefined,
+      sku_type: skuType === 'all' ? undefined : skuType,
+      status: statusFilter,
+      sort,
+      page,
+      page_size: pageSize,
+    }),
+  })
+
+  const productCategoryQuery = useQuery({
+    queryKey: ['dictionaries', 'product_category'],
+    queryFn: () => listDictionaries('product_category', false),
+  })
+  const styleCategoryQuery = useQuery({
+    queryKey: ['dictionaries', 'style_category'],
+    queryFn: () => listDictionaries('style_category', false),
+  })
+
+  const hasFilter = Boolean(categoryFilter || styleFilter || skuType !== 'all' || statusFilter !== 'active')
+  const openSku = (row: SkuOverview) => {
+    // 产品详情已经支持 ?sku= 定位：单品切「规格 SKU」并高亮，组合装切「组合套装」。
+    void navigate(`/products/${row.product_id}?sku=${encodeURIComponent(row.sku_code)}`)
+  }
+
+  const columns = [
+    {
+      title: '产品信息',
+      dataIndex: 'product_display_name',
+      width: 260,
+      render: (_: unknown, row: SkuOverview) => (
+        <div className="product-cell">
+          <ProductThumb src={row.product_image_url || row.source_image_url} />
+          <span className="product-cell-copy">
+            <span className="product-cell-name" title={row.product_display_name || row.product_name || ''}>
+              {row.product_display_name || row.product_name || '未命名产品'}
+            </span>
+            <span className="sku-product-sub">
+              <span title={row.name || ''}>{row.name || `产品 #${row.product_id}`}</span>
+              {row.sku_type === 'bundle' && <span className="sku-kind-tag">组合装</span>}
+            </span>
+          </span>
+        </div>
+      ),
+    },
+    {
+      title: '分类',
+      dataIndex: 'product_category_code',
+      width: 110,
+      render: (_: unknown, row: SkuOverview) => {
+        const main = categoryLabel(productCategoryQuery.data, row.product_category_code)
+        const sub = categoryLabel(styleCategoryQuery.data, row.style_category_code)
+        return (
+          <span className="product-category-cell">
+            {main ? <span className="product-category-main">{main}</span>
+              : <span className="product-category-main is-empty">未分类</span>}
+            {sub && <span className="product-category-sub">{sub}</span>}
+          </span>
+        )
+      },
+    },
+    {
+      title: '款号',
+      dataIndex: 'jst_style_code',
+      width: 90,
+      render: (value: string | null) => value || '—',
+    },
+    {
+      title: 'SKU 编码',
+      dataIndex: 'sku_code',
+      width: 135,
+      render: (value: string) => <span className="sku-code">{value}</span>,
+    },
+    {
+      title: '规格',
+      dataIndex: 'specification',
+      width: 140,
+      render: (value: string | null) => (
+        <span className="sku-spec" title={value || ''}>{value || '—'}</span>
+      ),
+    },
+    {
+      title: '单位',
+      dataIndex: 'unit',
+      width: 50,
+      render: (value: string | null) => value || '个',
+    },
+    {
+      title: '成本价',
+      dataIndex: 'factory_cost',
+      width: 90,
+      className: 'sku-money-cell',
+      render: (value: number | null) => value === null || value === undefined
+        ? <span className="sku-muted">未维护</span>
+        : formatUnitPrice(value, 'CNY'),
+    },
+    {
+      title: '基本售价',
+      dataIndex: 'sale_price',
+      width: 90,
+      className: 'sku-money-cell',
+      render: (value: number | null) => value === null || value === undefined
+        ? <span className="sku-muted">未维护</span>
+        : formatUnitPrice(value, 'CNY'),
+    },
+    {
+      title: '库存',
+      dataIndex: 'warehouses',
+      width: 130,
+      render: (_: unknown, row: SkuOverview) => {
+        const stock = stockSummary(row.warehouses)
+        if (stock.total === null) return <span className="sku-muted">无记录</span>
+        return (
+          <span className="sku-stock" title={stock.detail}>
+            <strong>{numberText(stock.total, 3)}</strong>
+            {stock.detail && <span>{stock.detail}</span>}
+          </span>
+        )
+      },
+    },
+    {
+      title: '单重 (kg)',
+      dataIndex: 'weight',
+      width: 80,
+      className: 'sku-number-cell',
+      render: (value: number | null) => numberText(value, 3),
+    },
+    {
+      title: '装箱数',
+      dataIndex: 'carton_qty',
+      width: 70,
+      className: 'sku-number-cell',
+      render: (value: number | null) => (value === null || value === undefined ? '—' : numberText(value, 0)),
+    },
+    {
+      title: '内箱箱规 (cm)',
+      dataIndex: 'bulk_length',
+      width: 130,
+      render: (_: unknown, row: SkuOverview) => boxText(row.bulk_length, row.bulk_width, row.bulk_height),
+    },
+    {
+      title: '外箱箱规 (cm)',
+      dataIndex: 'carton_length',
+      width: 130,
+      render: (_: unknown, row: SkuOverview) => boxText(row.carton_length, row.carton_width, row.carton_height),
+    },
+    {
+      title: '状态',
+      dataIndex: 'status',
+      width: 70,
+      render: (value: string) => (
+        <StatusDot label={value === 'active' ? '在售' : '停用'} tone={value === 'active' ? 'green' : 'grey'} />
+      ),
+    },
+    {
+      title: '操作',
+      width: 70,
+      render: (_: unknown, row: SkuOverview) => (
+        <button
+          type="button"
+          className="crm-text-action"
+          onClick={(event) => {
+            event.stopPropagation()
+            openSku(row)
+          }}
+        >
+          查看
+        </button>
+      ),
+    },
+  ]
+
+  return (
+    <SectionCard>
+      <div className="sku-overview-toolbar">
+        <div className="product-search">
+          <Input
+            className="product-search-input"
+            placeholder="搜索产品 / 款号 / SKU 编码 / 规格"
+            value={keywordInput}
+            onChange={setKeywordInput}
+            onEnterPress={() => {
+              setKeyword(keywordInput.trim())
+              setPage(1)
+            }}
+            showClear
+          />
+          <Button
+            type="tertiary"
+            theme="borderless"
+            onClick={() => {
+              setKeyword(keywordInput.trim())
+              setPage(1)
+            }}
+          >
+            查询
+          </Button>
+        </div>
+        <Select
+          value={categoryFilter || undefined}
+          placeholder="全部产品大类"
+          optionList={categoryOptions(productCategoryQuery.data)}
+          onChange={(value) => {
+            setCategoryFilter(String(value ?? ''))
+            setPage(1)
+          }}
+          style={{ width: 150 }}
+          showClear
+        />
+        <Select
+          value={styleFilter || undefined}
+          placeholder="全部款式分类"
+          optionList={categoryOptions(styleCategoryQuery.data)}
+          onChange={(value) => {
+            setStyleFilter(String(value ?? ''))
+            setPage(1)
+          }}
+          style={{ width: 150 }}
+          showClear
+        />
+        <Select
+          value={skuType === 'all' ? undefined : skuType}
+          placeholder="全部类型"
+          optionList={[
+            { value: 'single', label: '单品' },
+            { value: 'bundle', label: '组合装' },
+          ]}
+          onChange={(value) => {
+            setSkuType((value as 'single' | 'bundle') || 'all')
+            setPage(1)
+          }}
+          style={{ width: 110 }}
+          showClear
+        />
+        <Select
+          value={statusFilter === 'active' ? undefined : statusFilter}
+          placeholder="在售"
+          optionList={[
+            { value: 'all', label: '全部状态' },
+            { value: 'disabled', label: '停用' },
+          ]}
+          onChange={(value) => {
+            setStatusFilter((value as 'all' | 'disabled') || 'active')
+            setPage(1)
+          }}
+          style={{ width: 110 }}
+          showClear
+        />
+        <Select
+          value={sort}
+          optionList={[
+            { value: 'series', label: '按系列排序' },
+            { value: 'code', label: '按编码排序' },
+            { value: 'newest', label: '最新在前' },
+          ]}
+          onChange={(value) => {
+            setSort((value as 'series' | 'code' | 'newest') || 'series')
+            setPage(1)
+          }}
+          style={{ width: 130 }}
+        />
+        <span className="sku-overview-total">
+          共 <strong>{query.isLoading ? '—' : (query.data?.total ?? 0).toLocaleString('zh-CN')}</strong> 个 SKU
+        </span>
+      </div>
+
+      <Table<SkuOverview>
+        className="sku-overview-table"
+        columns={columns}
+        dataSource={query.data?.items ?? []}
+        loading={query.isLoading}
+        rowKey="id"
+        onRow={(row?: SkuOverview) => ({
+          onClick: () => { if (row) openSku(row) },
+          style: { cursor: 'pointer' },
+        })}
+        empty={emptyText(query, hasFilter ? '没有符合筛选条件的 SKU' : '还没有 SKU 资料')}
+        scroll={{ x: 1645 }}
+        pagination={{
+          currentPage: page,
+          pageSize,
+          total: query.data?.total ?? 0,
+          showSizeChanger: true,
+          pageSizeOpts: [20, 30, 50, 100],
+          onPageChange: (next: number) => setPage(next),
+          onPageSizeChange: (size: number) => {
+            setPageSize(size)
+            setPage(1)
+          },
+        }}
+      />
+    </SectionCard>
+  )
+}

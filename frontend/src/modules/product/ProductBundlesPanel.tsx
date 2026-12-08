@@ -51,7 +51,7 @@ export default function ProductBundlesPanel({ productId, onEdit, onImages, onTog
         <div className="bundle-list">
           {query.data.items.map((row) => {
             const images = (imagesQuery.data?.[row.id] ?? []).filter((image) => (image.mime_type ?? '').toLowerCase().startsWith('image/'))
-            return <article className="bundle-card" key={row.id} aria-label={row.name || row.sku_code}>
+            return <article className="bundle-card" key={row.id} aria-label={row.name || row.sku_code} data-bundle-code={row.sku_code}>
             <div className="bundle-card-head">
               <div className="bundle-card-heading">
                 <div className="bundle-card-title">

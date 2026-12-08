@@ -211,6 +211,63 @@ def build_product_stmt(
     return stmt.order_by(Product.id.desc())
 
 
+def build_sku_overview_stmt(
+    keyword: str | None = None,
+    status: str | None = "active",
+    product_category: str | None = None,
+    style_category: str | None = None,
+    sku_type: str | None = None,
+    sort: str = "series",
+) -> Select:
+    """产品中心首页的 SKU 平铺查询。
+
+    首页按 SKU 一行，不再按产品折叠。关键词拆词后，每个词都必须在
+    产品名、款号、SKU 编码、SKU 名称或规格里出现；这样「七巧65」能同时
+    命中产品名里的「七巧」和规格里的「65」。
+    """
+    stmt = (
+        select(Sku, Product)
+        .join(Product, Product.id == Sku.product_id)
+        .where(Sku.deleted_at.is_(None), Product.deleted_at.is_(None))
+    )
+    if keyword:
+        for term in keyword_terms(keyword):
+            like = f"%{term}%"
+            stmt = stmt.where(or_(
+                Product.name.ilike(like),
+                Product.jst_style_code.ilike(like),
+                Sku.sku_code.ilike(like),
+                Sku.name.ilike(like),
+                Sku.specification.ilike(like),
+            ))
+    if status and status != "all":
+        stmt = stmt.where(Sku.status == status)
+    if sku_type == "single":
+        stmt = stmt.where(Sku.jst_bundle_code.is_(None))
+    elif sku_type == "bundle":
+        stmt = stmt.where(Sku.jst_bundle_code.is_not(None))
+    if product_category == UNCATEGORIZED_FILTER:
+        stmt = stmt.where(Product.product_category_code.is_(None))
+    elif product_category:
+        stmt = stmt.where(Product.product_category_code == product_category)
+    if style_category == UNCATEGORIZED_FILTER:
+        stmt = stmt.where(Product.style_category_code.is_(None))
+    elif style_category:
+        stmt = stmt.where(Product.style_category_code == style_category)
+    if sort == "code":
+        stmt = stmt.order_by(Sku.sku_code.asc(), Sku.id.asc())
+    elif sort == "newest":
+        stmt = stmt.order_by(Sku.id.desc())
+    else:
+        # 聚水潭的首页是按款排列的：同一款号的 SKU 挨在一起；没有款号的排最后。
+        stmt = stmt.order_by(
+            Product.jst_style_code.asc().nulls_last(),
+            Product.id.asc(),
+            Sku.id.asc(),
+        )
+    return stmt
+
+
 async def get_product_or_404(session: AsyncSession, product_id: int) -> Product:
     product = await session.get(Product, product_id)
     if product is None or product.deleted_at is not None:

@@ -232,10 +232,10 @@ export function PricingTool({ embedded = false }: { embedded?: boolean }) {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '10px 20px' }}>
             {[
               { label: '建议报价', value: result.recommended_price == null ? '暂无可用建议价' : money(result.recommended_price) },
-              ...(can('price:manage') ? [
-                { label: '你的最低允许价', help: '按你的报价授权算出的单件底价。低于它需要审批，公司保护价也会单独检查。', value: result.minimum_price == null ? '暂无法计算' : money(result.minimum_price) },
-                { label: '公司保护价', help: '公司层面的保护底价，所有人都要遵守。它和你按权限算出的「最低允许价」可能不是同一个数。', value: result.protection_price == null ? '暂未配置' : money(result.protection_price) },
-              ] : []),
+              // 2026-12-08 主人确认：最低允许价/公司保护价不按价格权限隐藏，
+              // 所有能打开算价页的人都能看到；编辑和维护仍走 price:manage。
+              { label: '你的最低允许价', help: '按你的报价授权算出的单件底价。低于它需要审批，公司保护价也会单独检查。', value: result.minimum_price == null ? '暂无法计算' : money(result.minimum_price) },
+              { label: '公司保护价', help: '公司层面的保护底价，所有人都要遵守。它和你按权限算出的「最低允许价」可能不是同一个数。', value: result.protection_price == null ? '暂未配置' : money(result.protection_price) },
             ].map(({ label, help, value }) => (
               <div key={label} style={{ minWidth: 0 }}>
                 <div className="crm-help-label" style={{ fontSize: 13, color: 'var(--crm-text-2)' }}>
@@ -257,26 +257,30 @@ export function PricingTool({ embedded = false }: { embedded?: boolean }) {
       )}
 
       {result && <div className="pricing-side">
-        {can('price:manage') && <SectionCard title="价格结构（单件）" style={{ minHeight: 150 }}>
+        <SectionCard title="价格结构（单件）" style={{ minHeight: 150 }}>
+          {/* 2026-12-08 主人确认：出厂价、建议零售价、最低保护价对所有人可见；
+              商品成本小计、运费、核价成本仍只给价格管理员看。 */}
           <Stat label="出厂价（成本价）" value={money(result.cost.factory_cost)} />
           <Stat label="建议零售价" value={money(result.cost.sale_price ?? result.cost.suggested_retail_price)} />
-          <Stat label="商品成本小计" value={money(result.cost.goods_cost)} />
-          {/* 运费与产品核价分离（2026-10-09）：`base_cost` 现在**只含商品成本**，
-              运费不进定价基数。这里如实标出两者的关系，避免用户看到
-              "合计成本"跟商品成本一样而以为算错了。 */}
-          <Stat label="单件运费（参考估算，不计入核价）" value={money(result.cost.logistics_cost)} />
-          <Stat label="产品核价成本（不含运费）" value={money(result.cost.base_cost)} tone="primary" />
-          {result.currency && result.currency !== 'CNY' && (
-            <>
-              <Stat label={`折${result.currency}成本`} value={result.cost_in_quote_currency?.toFixed(4) ?? '-'} />
-              <Stat label="汇率" value={String(result.exchange_rate ?? '未填')} />
-            </>
-          )}
+          {can('price:manage') && <>
+            <Stat label="商品成本小计" value={money(result.cost.goods_cost)} />
+            {/* 运费与产品核价分离（2026-10-09）：`base_cost` 现在**只含商品成本**，
+                运费不进定价基数。这里如实标出两者的关系，避免用户看到
+                "合计成本"跟商品成本一样而以为算错了。 */}
+            <Stat label="单件运费（参考估算，不计入核价）" value={money(result.cost.logistics_cost)} />
+            <Stat label="产品核价成本（不含运费）" value={money(result.cost.base_cost)} tone="primary" />
+            {result.currency && result.currency !== 'CNY' && (
+              <>
+                <Stat label={`折${result.currency}成本`} value={result.cost_in_quote_currency?.toFixed(4) ?? '-'} />
+                <Stat label="汇率" value={String(result.exchange_rate ?? '未填')} />
+              </>
+            )}
+          </>}
           <div style={{ color: 'var(--crm-text-3)', fontSize: 12, marginTop: 12 }}>
             成本来源：{result.cost.source}
             {result.customer_price_rule && ' · 命中客户特殊价'}
           </div>
-        </SectionCard>}
+        </SectionCard>
 
         <SectionCard title="报价明细（单件）" style={{ minHeight: 150 }}>
           {/* 建议零售价既是对外参考报价，也是折扣分母；不再有第二个“标准价”。 */}

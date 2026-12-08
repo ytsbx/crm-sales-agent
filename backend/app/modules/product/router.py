@@ -431,6 +431,69 @@ async def create_sku(
     return result
 
 
+@router.get("/skus/overview")
+async def list_sku_overview(
+    keyword: str | None = None,
+    status: str | None = "active",
+    product_category: str | None = Query(None, max_length=64),
+    style_category: str | None = Query(None, max_length=64),
+    sku_type: str | None = Query(None, pattern="^(single|bundle)$"),
+    sort: str = Query("series", pattern="^(series|code|newest)$"),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=200),
+    _: CurrentUser = Depends(require_permission("product:view")),
+    session: AsyncSession = Depends(get_db),
+):
+    """产品中心首页：按 SKU 平铺，一行一个 SKU。
+
+    价格是三个基础价格（出厂价、建议零售价、最低保护价），按主人
+    2026-12-08 的口径不再按 `price:manage` 隐藏；编辑价格仍走各自
+    的 `price:manage` 权限，不在这里放开写入口。
+    """
+    stmt = svc.build_sku_overview_stmt(
+        keyword=keyword, status=status, product_category=product_category,
+        style_category=style_category, sku_type=sku_type, sort=sort,
+    )
+    # `paginate` 只取第一列（scalars），这里要同时拿 Sku 和 Product，
+    # 所以自己分页；总数仍按同一语句的子查询算，筛选条件不会漏。
+    total = int((await session.execute(
+        select(func.count()).select_from(stmt.order_by(None).subquery())
+    )).scalar_one())
+    page = max(page, 1)
+    page_size = min(max(page_size, 1), 200)
+    rows = (await session.execute(
+        stmt.offset((page - 1) * page_size).limit(page_size)
+    )).all()
+    products = list({product.id: product for _, product in rows}.values())
+    details = await svc.product_display_details(session, products)
+    from app.modules.pricing.service import effective_costs_for_skus
+    costs = await effective_costs_for_skus(session, [sku.id for sku, _ in rows])
+    warehouses = await warehouse_payloads(session, [sku.id for sku, _ in rows])
+    items = []
+    for sku, product in rows:
+        detail = details.get(product.id, {})
+        cost = costs.get(sku.id)
+        items.append({
+            **svc.serialize_sku(sku, product_name=product.name),
+            "product_display_name": detail.get("display_name") or product.name,
+            "product_sku_summary": detail.get("sku_summary") or "",
+            "jst_style_code": product.jst_style_code,
+            "product_category_code": product.product_category_code,
+            "style_category_code": product.style_category_code,
+            "product_image_url": (
+                sku.source_image_url
+                or product.source_image_url
+                or detail.get("source_image_url")
+            ),
+            "sku_type": "bundle" if sku.jst_bundle_code else "single",
+            "factory_cost": cost.factory_cost if cost is not None else None,
+            "sale_price": cost.sale_price if cost is not None else None,
+            "price_visible": True,
+            "warehouses": warehouses.get(sku.id, {}),
+        })
+    return ok(page_data(items, total, page, page_size))
+
+
 @router.get("/skus")
 async def list_skus(
     keyword: str | None = None,

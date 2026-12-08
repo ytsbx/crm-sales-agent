@@ -81,9 +81,9 @@ def serialize_price_rule(
 ) -> dict:
     """价格规则。
 
-    `sku_name` 是**只读关键字参数**（默认 None）：只有"知道名字"的调用点才传，
-    其余（新建/编辑/审计前后的快照）保持原样 —— 那里本来就只有编码，
-    不值得为它们多查一次库。
+    2026-12-08 主人确认：出厂价、建议零售价、最低保护价不再按
+    `price:manage` 隐藏，所有能看价格中心的人都能看到；编辑仍走价格权限。
+    保留 `can_see_cost` 参数只为兼容旧调用点，值不再影响这三个价格。
     """
     return {
         "id": rule.id,
@@ -96,9 +96,8 @@ def serialize_price_rule(
         "min_qty_exact": format(rule.min_qty, 'f') if rule.min_qty is not None else None,
         "max_qty": _f(rule.max_qty),
         "max_qty_exact": format(rule.max_qty, 'f') if rule.max_qty is not None else None,
-        # 最低保护价按权限隐藏（§7.3 复审）：与核价/查价同一判据（`price:manage`）
-        "minimum_price": _f(rule.minimum_price) if can_see_cost else None,
-        "minimum_price_exact": format(rule.minimum_price, 'f') if can_see_cost and rule.minimum_price is not None else None,
+        "minimum_price": _f(rule.minimum_price),
+        "minimum_price_exact": format(rule.minimum_price, 'f') if rule.minimum_price is not None else None,
         "target_margin": float(rule.target_margin) if rule.target_margin is not None else None,
         "currency": rule.currency,
         "effective_from": rule.effective_from,
@@ -114,12 +113,8 @@ def serialize_customer_price(rule: CustomerPriceRule, sku_code: str | None = Non
                              sku_name: str | None = None) -> dict:
     """客户专属价。
 
-    §7.3 复审（第三轮）：此前只有核价/查价两个接口按 `price:manage` 隐藏保护价，
-    专属价列表对"只有 `product:view`"的操作人**原样返回 `minimum_price`** ——
-    同一个字段、两个入口、两种口径。这里与那两个接口对齐。
-
-    **只隐藏保护价**：`agreed_price`（这家客户谈定的价）是销售查价真正要用的，
-    保留；价格管理权限本就该能看见全部，不受影响。
+    最低保护价同样对所有价格中心查看者可见（2026-12-08 主人确认）。
+    `agreed_price` 是这家客户谈定的价，本来就是销售查价要用的。
     """
     return {
         "id": rule.id,
@@ -134,8 +129,8 @@ def serialize_customer_price(rule: CustomerPriceRule, sku_code: str | None = Non
         "max_qty_exact": format(rule.max_qty, 'f') if rule.max_qty is not None else None,
         "agreed_price": _f(rule.agreed_price),
         "agreed_price_exact": format(rule.agreed_price, 'f') if rule.agreed_price is not None else None,
-        "minimum_price": _f(rule.minimum_price) if can_see_cost else None,
-        "minimum_price_exact": format(rule.minimum_price, 'f') if can_see_cost and rule.minimum_price is not None else None,
+        "minimum_price": _f(rule.minimum_price),
+        "minimum_price_exact": format(rule.minimum_price, 'f') if rule.minimum_price is not None else None,
         "currency": rule.currency,
         "effective_from": rule.effective_from,
         "effective_to": rule.effective_to,
@@ -232,6 +227,29 @@ async def get_effective_cost(
             409,
         )
     return rows[0]
+
+
+async def effective_costs_for_skus(
+    session: AsyncSession, sku_ids: list[int]
+) -> dict[int, ProductCost]:
+    """批量取每个 SKU 当前生效的价格行，供列表展示。
+
+    与 `sku_cost_statuses` 使用同一套生效条件：未停用、已生效、未到期。
+    同一天存在多条时，取最新 id 的一条（与核价的排序口径一致）。
+    """
+    ids = list(dict.fromkeys(sku_ids))
+    if not ids:
+        return {}
+    today = today_business()
+    rows = (await session.execute(select(ProductCost).where(
+        ProductCost.sku_id.in_(ids), ProductCost.stopped_at.is_(None),
+        ProductCost.effective_from <= today,
+        or_(ProductCost.effective_to.is_(None), ProductCost.effective_to >= today),
+    ).order_by(ProductCost.effective_from.desc(), ProductCost.id.desc()))).scalars().all()
+    result: dict[int, ProductCost] = {}
+    for row in rows:
+        result.setdefault(row.sku_id, row)
+    return result
 
 
 async def sku_cost_statuses(session: AsyncSession, sku_ids: list[int]) -> dict[int, dict]:

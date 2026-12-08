@@ -16,12 +16,13 @@ def calculation():
             'customer_price_rule': None, 'minimum_price': 25, 'minimum_price_cny': 25,
             'cost_in_quote_currency': 20, 'profit': 80, 'profit_rate': .8,
             'recommended_profit': 80, 'recommended_profit_rate': .8,
-            'cost': {'goods_cost': 20, 'source': 'cost table'}}
+            'cost': {'goods_cost': 20, 'total_cost': 20, 'factory_cost': 30,
+                     'sale_price': 100, 'source': 'cost table'}}
 
 
 @pytest.mark.anyio
 @pytest.mark.parametrize('price_source', ['guide', 'customer_agreed'])
-@pytest.mark.parametrize('sensitive_key', ['minimum_price_cny', 'recommended_profit', 'recommended_profit_rate'])
+@pytest.mark.parametrize('sensitive_key', ['recommended_profit', 'recommended_profit_rate'])
 async def test_calculate_endpoint_hides_all_cost_derived_metrics(monkeypatch, sensitive_key, price_source):
     calculated = calculation()
     if price_source == 'customer_agreed':
@@ -32,8 +33,16 @@ async def test_calculate_endpoint_hides_all_cost_derived_metrics(monkeypatch, se
                                     make_user(permissions={'product:view'}), None)
     body = result['data']
     assert body[sensitive_key] is None, f'{sensitive_key} reveals cost despite missing price:manage'
+    # 2026-12-08：三个基础价格不再按权限隐藏，最低保护价对销售可见。
+    assert body['minimum_price'] == 25
+    assert body['minimum_price_cny'] == 25
     assert body['recommended_price'] == 100
     assert body['recommended_range'] == [95, 105]
+    # 三个基础价格公开；商品成本小计/总成本仍只给价格管理员。
+    assert body['cost']['factory_cost'] == 30
+    assert body['cost']['sale_price'] == 100
+    assert body['cost']['goods_cost'] is None
+    assert body['cost']['total_cost'] is None
 
 
 def test_price_manager_keeps_original_metrics():

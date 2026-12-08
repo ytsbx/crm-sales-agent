@@ -1275,19 +1275,18 @@ async def _guard_level_override(
 
 
 def _sanitize_pricing_result(result: dict, user: CurrentUser) -> dict:
-    """方案 §4.3 / §7：成本与底价只向获授权角色返回。
+    """脱敏派生值，但三个基础价格对所有人可见。
 
-    对没有 `price:manage` 的调用方，把响应里的成本、保护价、授权底价、
-    利润全部置空（保留建议价与审批判定，销售据此知道"能不能报"）。
-    `price_rule` / `customer_price_rule` 里也内嵌了最低价，一并清掉。
+    2026-12-08 主人确认：出厂价、建议零售价、最低保护价不再按
+    `price:manage` 隐藏，价格中心的所有查看者都能看到。
+    仍然隐藏的是利润/利润率、绝对底价（hard_floor_price）等由成本推导的
+    内部口径，避免在只读结果里额外暴露成本结构。
     """
     if user.has("price:manage"):
         return result
+    # 三个基础价格不设权限；这里不再提前返回，继续清理派生值。
     for key in (
-        "protection_price",
-        "minimum_price",
-        "minimum_price_cny",
-        # 绝对底价由成本推出（成本×(1+X)），同样能反推成本（D7 判定层）
+        # 绝对底价由成本推出（成本×(1+X)），不属于主人要公开的三个价格。
         "hard_floor_price",
         "profit",
         "profit_rate",
@@ -1301,11 +1300,11 @@ def _sanitize_pricing_result(result: dict, user: CurrentUser) -> dict:
     ):
         if key in result:
             result[key] = None
-    # 建议零售价本身是对客价格，可以给业务看；出厂价、成本与底价才需要隐藏。
-    # 标准价已合并进建议零售价，不再根据规则里是否存在第二个数来脱敏。
+    # 建议零售价本身是对客价格；出厂价与保护价现在也公开。
     cost = result.get("cost")
     if isinstance(cost, dict):
         visible = {
+            "factory_cost",
             "sale_price",
             "suggested_retail_price",
             "source",
@@ -1316,7 +1315,7 @@ def _sanitize_pricing_result(result: dict, user: CurrentUser) -> dict:
         for key in list(cost):
             if key not in visible:
                 cost[key] = None
-        result["cost"]["source"] = "出厂价与保护价仅价格管理员可见；建议零售价来自聚水潭"
+        result["cost"]["source"] = "出厂价、建议零售价与最低保护价来自聚水潭/价格中心"
     # `inputs` 里也藏着成本派生值（第七批 P1-4）：`target_profit_price` 是
     # 「成本 + 目标利润」，销售给一个"目标利润 1 元"就能拿它减 1 反推出成本。
     # 原来的脱敏只扫了顶层键，漏掉整个 inputs 子字典。
@@ -1329,10 +1328,7 @@ def _sanitize_pricing_result(result: dict, user: CurrentUser) -> dict:
         for key in ("base_cost", "cost", "unit_cost"):
             if key in inputs:
                 inputs[key] = None
-    for rule_key in ("price_rule", "customer_price_rule"):
-        rule = result.get(rule_key)
-        if isinstance(rule, dict):
-            rule["minimum_price"] = None
+    # 最低保护价不再隐藏；规则里内嵌的保护价也一并保留。
     return result
 
 @router.get("/pricing/lookup")
@@ -1347,7 +1343,8 @@ async def lookup_price(
 
     - 只读，不落库；选了客户+数量才标为「该客户本次适用价」；
     - 客户必须在当前用户数据范围内（与客户列表同一口径，公海客户放行）；
-    - 成本/最低保护价只对有 `price:manage` 的角色返回（方案 §7 字段脱敏）；
+    - 出厂价、建议零售价、最低保护价对所有查价人可见；货成本只对
+      `price:manage` 返回（方案 §7 字段脱敏，2026-12-08 调整）；
     - 缺价返回 `status=pending`（待定价），不做成本推算兜底（D4/D5 已确认）。
     """
     sku = await session.get(Sku, sku_id)
@@ -1378,14 +1375,16 @@ async def lookup_price(
         }
     )
 
-    # 成本与保护价按角色脱敏：没有 price:manage 的销售只看到适用价。
-    # 必须在**后端**剥掉 minimum_price——留在响应里靠前端隐藏等于没防
+    # 货成本仍按角色脱敏；最低保护价不再脱敏，所有查价人都能看到。
+    # 2026-12-08 主人确认：出厂价、建议零售价、最低保护价不设权限，
+    # 编辑仍由各自写接口的 `price:manage` 把关。
     can_see_cost = user.has("price:manage")
     result["can_see_cost"] = can_see_cost
     if not can_see_cost:
-        result["minimum_price"] = None
-        result["minimum_price_exact"] = None
-    if can_see_cost:
+        # 货成本是成本结构，不属于主人要公开的三个价格；不查、不下发。
+        result["cost"] = None
+        result["cost_note"] = None
+    else:
         cost = await svc.get_effective_cost(session, sku_id)
         if cost is None:
             result["cost"] = None
@@ -1404,9 +1403,6 @@ async def lookup_price(
                 else "成本不完整（缺：" + "、".join(missing) + "），合计按 0 计入，毛利率会偏高"
             )
             result["cost_missing_components"] = missing
-    else:
-        result["cost"] = None
-        result["cost_note"] = None
     # 必须走统一信封（03-API §1.1）：前端 api.get 一律按 {code,message,data} 拆包，
     # 这里直接返回裸 dict 会被 `code !== 0`（实际是 undefined !== 0）判成失败，
     # 页面表现是"弹一个没有文字的红条、结果不渲染"。

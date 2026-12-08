@@ -1,6 +1,6 @@
 import { api } from './client'
 import { createWithRetry } from './create-with-retry'
-import type { PageResult, Product, Sku, SkuWithWarehouses } from '../types'
+import type { PageResult, Product, Sku, SkuOverview, SkuWithWarehouses } from '../types'
 
 export interface ProductQuery {
   keyword?: string
@@ -164,6 +164,21 @@ export function disableSku(skuId: number) {
 
 export function enableSku(skuId: number) {
   return api.post<null>(`/skus/${skuId}/enable`)
+}
+
+export interface SkuOverviewQuery {
+  keyword?: string
+  status?: string
+  product_category?: string
+  style_category?: string
+  sku_type?: 'single' | 'bundle'
+  sort?: 'series' | 'code' | 'newest'
+  page?: number
+  page_size?: number
+}
+
+export function listSkuOverview(query: SkuOverviewQuery) {
+  return api.get<PageResult<SkuOverview>>('/skus/overview', query)
 }
 
 export function listSkus(query: { keyword?: string; product_id?: number; page?: number; page_size?: number }) {

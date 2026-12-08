@@ -229,10 +229,17 @@ export default function ProductDetailPage() {
   )
   useEffect(() => {
     if (!targetSku) return
-    setProductTab('skus')
+    // 单品切「规格 SKU」，组合装切「组合套装」——两者不在同一个页签里。
+    // 从前这里一律切 skus，点组合装进来只会在空表里找不到目标。
+    const bundle = Boolean(targetSku.jst_bundle_code)
+    setProductTab(bundle ? 'bundles' : 'skus')
     const timer = window.setTimeout(() => {
-      const row = document.querySelector<HTMLElement>(`.product-sku-table [data-row-key="${targetSku.id}"]`)
+      const selector = bundle
+        ? `.bundle-card[data-bundle-code="${targetSku.sku_code}"]`
+        : `.product-sku-table [data-row-key="${targetSku.id}"]`
+      const row = document.querySelector<HTMLElement>(selector)
       row?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      row?.classList.add('product-sku-row-target')
     }, 80)
     return () => window.clearTimeout(timer)
   }, [targetSku?.id])

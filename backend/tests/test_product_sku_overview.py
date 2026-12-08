@@ -1,0 +1,79 @@
+# coding: utf-8
+"""产品中心首页 SKU 平铺接口：搜索、筛选、价格与组合装标识。"""
+from datetime import date
+from decimal import Decimal
+
+import httpx
+import pytest
+from fastapi import FastAPI
+
+from app.core.database import get_db
+from app.core.deps import get_current_user
+from app.core.jsonio import DecimalJSONResponse
+from app.modules.pricing.model import ProductCost
+from app.modules.product.model import Product, Sku, SkuWarehouseStock
+from app.modules.product.router import router
+from conftest import make_user
+from test_jst_product_sync import catalog
+
+
+def _client(session):
+    app = FastAPI(default_response_class=DecimalJSONResponse)
+    app.include_router(router)
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = lambda: make_user(
+        1, roles=('admin',), permissions={'product:view'},
+    )
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test')
+
+
+@pytest.mark.anyio
+async def test_sku_overview_searches_filters_and_exposes_three_prices(catalog):
+    db, session = catalog
+    SkuWarehouseStock.__table__.create(db.get_bind(), checkfirst=True)
+    bath = Product(name='七巧浴桶【方形】', jst_style_code='3343ZYSG',
+                   product_category_code='bath', style_category_code='bucket')
+    chair = Product(name='灰白坐姿椅', jst_style_code='CHAIR-1',
+                    product_category_code='chair')
+    session.add(bath)
+    session.add(chair)
+    await session.flush()
+    single = Sku(product_id=bath.id, sku_code='3343ZYSG-65', name='七巧浴桶 65*65',
+                 specification='65*65*60cm', unit='个', weight=Decimal('2.5'),
+                 carton_qty=4, status='active')
+    bundle = Sku(product_id=bath.id, sku_code='BNL3343', name='七巧浴桶套装',
+                 jst_bundle_code='BNL3343', unit='个', status='active')
+    other = Sku(product_id=chair.id, sku_code='CHAIR-01', name='灰白坐姿椅',
+                unit='个', status='active')
+    session.add(single)
+    session.add(bundle)
+    session.add(other)
+    await session.flush()
+    for sku, factory, sale in ((single, '12.5', '99'), (bundle, '20', '150')):
+        session.add(ProductCost(
+            sku_id=sku.id, factory_cost=Decimal(factory), sale_price=Decimal(sale),
+            cost_complete=True, currency='CNY', effective_from=date.today(),
+        ))
+    await session.commit()
+
+    async with _client(session) as client:
+        page = (await client.get('/skus/overview', params={'keyword': '七巧65'})).json()['data']
+        assert page['total'] == 1
+        row = page['items'][0]
+        assert row['sku_code'] == '3343ZYSG-65'
+        assert row['sku_type'] == 'single'
+        assert float(row['factory_cost']) == 12.5
+        assert float(row['sale_price']) == 99
+
+        all_rows = (await client.get('/skus/overview')).json()['data']
+        assert all_rows['total'] == 3
+        assert [row['sku_code'] for row in all_rows['items']][0] == '3343ZYSG-65'
+
+        bundles = (await client.get('/skus/overview', params={'sku_type': 'bundle'})).json()['data']
+        assert bundles['total'] == 1 and bundles['items'][0]['sku_code'] == 'BNL3343'
+
+        category = (await client.get('/skus/overview', params={'product_category': 'chair'})).json()['data']
+        assert category['total'] == 1 and category['items'][0]['sku_code'] == 'CHAIR-01'
+
+        # 没有 price:manage 也能看到三个基础价格（2026-12-08 口径）。
+        assert row['price_visible'] is True
