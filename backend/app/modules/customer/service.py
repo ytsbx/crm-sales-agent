@@ -783,34 +783,25 @@ async def wecom_bound_contact_ids(
     }
 
 
-async def visible_wecom_remarks(
-    session: AsyncSession, user: CurrentUser, contacts: list[Contact]
+async def visible_wecom_remarks_by_external(
+    session: AsyncSession, user: CurrentUser, external_ids: list[int]
 ) -> dict[int, list[dict]]:
-    """每个联系人当前用户能看到的企微备注。
+    """按**企微外部联系人 id** 分组的可见备注。
 
-    规则：备注是员工私产。只有备注人自己、或员工勾了「共享」之后，
-    同一客户的跟进人才看得到。管理员不例外——没有共享就只回状态，
-    不回文字（见 2026-12-03 主人确认的口径）。
+    2026-12-08：个人客户没有 CRM 联系人名片（联系方式直接记在客户档案上），
+    企微外部联系人只挂了 `crm_customer_id`、`crm_contact_id` 是空的。
+    原来只按 CRM 联系人 id 取备注，于是个人客户填的备注名/手机/企业/描述
+    在客户详情里一条都看不到。这里把「取哪些备注、谁能看」抽成按外部联系人
+    分组的公共实现，联系人和个人客户两条路共用同一套可见性口径。
     """
-    from app.modules.wecom.model import WeComExternalContact, WeComFollowRelationship
+    from app.modules.wecom.model import WeComFollowRelationship
 
-    contact_ids = [contact.id for contact in contacts if contact.id]
-    if not contact_ids:
+    if not external_ids:
         return {}
-    links = (
-        await session.execute(
-            select(WeComExternalContact.id, WeComExternalContact.crm_contact_id).where(
-                WeComExternalContact.crm_contact_id.in_(contact_ids)
-            )
-        )
-    ).all()
-    if not links:
-        return {}
-    external_to_contact = {external_id: contact_id for external_id, contact_id in links}
     relations = (
         await session.execute(
             select(WeComFollowRelationship).where(
-                WeComFollowRelationship.external_contact_id.in_(external_to_contact),
+                WeComFollowRelationship.external_contact_id.in_(external_ids),
                 WeComFollowRelationship.status == "active",
             )
         )
@@ -859,8 +850,7 @@ async def visible_wecom_remarks(
         mine = bool(me_wecom) and relation.wecom_userid == me_wecom
         if not mine and not relation.remark_shared:
             continue
-        contact_id = external_to_contact[relation.external_contact_id]
-        out.setdefault(contact_id, []).append(
+        out.setdefault(relation.external_contact_id, []).append(
             {
                 "wecom_userid": relation.wecom_userid,
                 "owner_name": names.get(relation.wecom_userid)
@@ -873,6 +863,71 @@ async def visible_wecom_remarks(
                 "shared": bool(relation.remark_shared),
             }
         )
+    return out
+
+
+async def customer_wecom_remarks(
+    session: AsyncSession, user: CurrentUser, customer_id: int
+) -> list[dict]:
+    """这家客户**直接关联的企微好友**及其备注（个人客户走这条）。
+
+    只取 `crm_contact_id IS NULL` 的：已经建过 CRM 联系人名片的那些，
+    备注在联系人表里按行展示，这里再列一遍就重复了。
+    """
+    from app.modules.wecom.model import WeComExternalContact
+
+    rows = (
+        await session.execute(
+            select(WeComExternalContact.id, WeComExternalContact.name).where(
+                WeComExternalContact.crm_customer_id == customer_id,
+                WeComExternalContact.crm_contact_id.is_(None),
+            ).order_by(WeComExternalContact.id)
+        )
+    ).all()
+    if not rows:
+        return []
+    remarks = await visible_wecom_remarks_by_external(session, user, [row.id for row in rows])
+    return [
+        {
+            "external_contact_id": row.id,
+            "name": row.name,
+            "remarks": remarks.get(row.id, []),
+        }
+        for row in rows
+    ]
+
+
+async def visible_wecom_remarks(
+    session: AsyncSession, user: CurrentUser, contacts: list[Contact]
+) -> dict[int, list[dict]]:
+    """每个 CRM 联系人当前用户能看到的企微备注。
+
+    可见性口径在 `visible_wecom_remarks_by_external` 里，这里只做
+    「企微外部联系人 id → CRM 联系人 id」的换算，两条路共用同一套规则。
+    """
+    from app.modules.wecom.model import WeComExternalContact
+
+    contact_ids = [contact.id for contact in contacts if contact.id]
+    if not contact_ids:
+        return {}
+    links = (
+        await session.execute(
+            select(WeComExternalContact.id, WeComExternalContact.crm_contact_id).where(
+                WeComExternalContact.crm_contact_id.in_(contact_ids)
+            )
+        )
+    ).all()
+    if not links:
+        return {}
+    external_to_contact = {external_id: contact_id for external_id, contact_id in links}
+    by_external = await visible_wecom_remarks_by_external(
+        session, user, list(external_to_contact)
+    )
+    out: dict[int, list[dict]] = {}
+    for external_id, items in by_external.items():
+        contact_id = external_to_contact.get(external_id)
+        if contact_id is not None:
+            out.setdefault(contact_id, []).extend(items)
     return out
 
 

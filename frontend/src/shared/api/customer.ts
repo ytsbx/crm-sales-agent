@@ -1,6 +1,6 @@
 import { api } from './client'
 import { createWithRetry, hasPendingCreate } from './create-with-retry'
-import type { Contact, Customer, PageResult } from '../types'
+import type { Contact, ContactWecomRemark, Customer, PageResult } from '../types'
 
 export interface CustomerQuery {
   keyword?: string
@@ -359,6 +359,31 @@ export function refreshContactWecom(contactId: number) {
     `/contacts/${contactId}/wecom/refresh`,
     {},
   )
+}
+
+/**
+ * 这家客户直接关联的企微好友及其备注（2026-12-08）。
+ *
+ * 个人客户没有 CRM 联系人名片，备注挂在企微外部联系人上，
+ * 从联系人表取不到；这条按客户取，可见性口径与联系人那边一致。
+ */
+export function listCustomerWecomRemarks(customerId: number) {
+  return api.get<{
+    external_contact_id: number
+    name: string | null
+    remarks: ContactWecomRemark[]
+  }[]>(`/customers/${customerId}/wecom-remarks`)
+}
+
+/** 按企微外部联系人刷新备注（个人客户走这条）。 */
+export function refreshWecomContactDirect(externalContactId: number) {
+  return api.post<{
+    followers: string[]
+    added: number
+    updated: number
+    removed: number
+    contact_mobiles_filled?: number
+  }>(`/wecom-contacts/${externalContactId}/refresh`, {})
 }
 
 /** 联系人查重（PRD §5.4 线索转化第 2 步）。 */

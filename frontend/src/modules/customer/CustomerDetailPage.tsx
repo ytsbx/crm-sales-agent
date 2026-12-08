@@ -24,6 +24,8 @@ import {
   openDuplicateCases,
   releaseCustomerToPool,
   refreshContactWecom,
+  listCustomerWecomRemarks,
+  refreshWecomContactDirect,
   setContactWecomRemarkShared,
   transferCustomer,
   addCustomerFollowers,
@@ -252,6 +254,22 @@ export default function CustomerDetailPage() {
     queryKey: ['wecom-linked-contacts', customerId],
     queryFn: () => listWeComLinkedContacts(customerId),
     enabled: canUnlinkWeCom && Number.isFinite(customerId) && activeKey === 'contacts',
+  })
+  /* 个人客户没有 CRM 联系人名片：备注挂在企微外部联系人上，联系人表取不到。
+     这条按客户取，把「我给这位客户写的企微备注」显示出来（2026-12-08）。 */
+  const customerWecomRemarks = useQuery({
+    queryKey: ['customer-wecom-remarks', customerId],
+    queryFn: () => listCustomerWecomRemarks(customerId),
+    enabled: Number.isFinite(customerId) && activeKey === 'contacts',
+  })
+  const refreshCustomerWecom = useMutation({
+    mutationFn: (externalId: number) => refreshWecomContactDirect(externalId),
+    onSuccess: (data) => {
+      Toast.success(data?.contact_mobiles_filled ? '已刷新，手机号已补齐' : '已刷新企微备注')
+      void queryClient.invalidateQueries({ queryKey: ['customer-wecom-remarks', customerId] })
+      void queryClient.invalidateQueries({ queryKey: ['contacts', customerId] })
+    },
+    onError: (error: Error) => Toast.error(error.message),
   })
   const companyContacts = useQuery({
     queryKey: ['wecom-company-contacts', customerId],
@@ -1291,6 +1309,82 @@ export default function CustomerDetailPage() {
           {activeKey === 'contacts' && (
             <div className="detail-split">
               <div className="split-main">
+                {/* 客户本人（个人客户）在企微里被员工写的备注：没有 CRM 联系人名片，
+                    上面那张联系人表是空的，备注必须单独列出来，否则「我给千漪写的
+                    备注」在系统里根本找不到（2026-12-08 主人反馈）。 */}
+                {Boolean(customerWecomRemarks.data?.length) && (
+                  <section style={{ marginBottom: 16 }}>
+                    <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginBottom: 10 }}>
+                      <span style={{ fontWeight: 600 }}>企微备注</span>
+                      <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
+                        员工在企业微信里给这位客户填的内容
+                      </span>
+                    </div>
+                    <div style={{ display: 'grid', gap: 10 }}>
+                      {(customerWecomRemarks.data ?? []).map((item) => {
+                        const remarks = [...item.remarks].sort(
+                          (a, b) => Number(b.mine) - Number(a.mine),
+                        )
+                        const refreshing = refreshCustomerWecom.isPending
+                          && refreshCustomerWecom.variables === item.external_contact_id
+                        return (
+                          <div
+                            key={item.external_contact_id}
+                            style={{
+                              border: '1px solid var(--crm-border)',
+                              borderRadius: 8,
+                              padding: '10px 12px',
+                              display: 'grid',
+                              gap: 8,
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                              <span style={{ fontWeight: 600, fontSize: 13, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                {item.name || '未命名企微联系人'}
+                              </span>
+                              <button
+                                type="button"
+                                className="crm-text-action"
+                                style={{ fontSize: 12, flexShrink: 0, padding: 0 }}
+                                disabled={refreshing}
+                                onClick={() => refreshCustomerWecom.mutate(item.external_contact_id)}
+                              >
+                                {refreshing ? '刷新中…' : '刷新备注'}
+                              </button>
+                            </div>
+                            {remarks.length === 0 ? (
+                              <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>还没有人填备注</div>
+                            ) : (
+                              <Table<ContactWecomRemark>
+                                size="small"
+                                rowKey="wecom_userid"
+                                pagination={false}
+                                dataSource={remarks}
+                                columns={[
+                                  {
+                                    title: '跟进人',
+                                    dataIndex: 'owner_name',
+                                    width: 110,
+                                    render: (_: unknown, row: ContactWecomRemark) => (
+                                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                        {row.owner_name || '同事'}
+                                        {row.mine && <Tag size="small" color="green">我</Tag>}
+                                      </span>
+                                    ),
+                                  },
+                                  { title: '备注名', dataIndex: 'remark', render: (v: string) => v || '-' },
+                                  { title: '手机', dataIndex: 'remark_mobile', width: 130, render: (v: string | null) => v || '-' },
+                                  { title: '企业', dataIndex: 'remark_corp_name', width: 140, render: (v: string | null) => v || '-' },
+                                  { title: '描述', dataIndex: 'description', render: (v: string | null) => v || '-' },
+                                ]}
+                              />
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </section>
+                )}
                 <div className="toolbar">
                   {/* 说清"这是谁的联系人"（主人 2026-10-13：「我都不知道是填自己公司的
                       联系人还是填客户那边的联系人」）。

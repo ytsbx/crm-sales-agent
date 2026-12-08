@@ -277,6 +277,54 @@ async def set_wecom_remark_sharing(
     return ok({"contact_id": contact_id, "shared": shared})
 
 
+@router.get("/customers/{customer_id}/wecom-remarks")
+async def customer_wecom_remarks(
+    customer_id: int,
+    user: CurrentUser = Depends(require_permission("customer:view")),
+    session: AsyncSession = Depends(get_db),
+):
+    """这家客户直接关联的企微好友及其备注。
+
+    2026-12-08：个人客户没有 CRM 联系人名片，备注挂在企微外部联系人上，
+    原来只从联系人表取，于是「我给千漪写的备注」在客户详情里看不到。
+    这里补一条按客户取的路，可见性口径和联系人那边完全一致。
+    """
+    await svc.get_visible_customer(session, user, customer_id)
+    return ok(await svc.customer_wecom_remarks(session, user, customer_id))
+
+
+@router.post("/wecom-contacts/{external_contact_id}/refresh")
+async def refresh_wecom_contact_direct(
+    external_contact_id: int,
+    user: CurrentUser = Depends(require_permission("customer:update")),
+    session: AsyncSession = Depends(get_db),
+):
+    """按**企微外部联系人**刷新备注（个人客户走这条）。
+
+    个人客户没有 CRM 联系人名片，走不了 `/contacts/{id}/wecom/refresh`。
+    这里按客户数据范围校验后，直接刷这一条企微好友。
+    """
+    from app.modules.wecom import service as wecom_svc
+    from app.modules.wecom import client as wecom_client
+    from app.modules.wecom.model import WeComExternalContact
+
+    external = await session.get(WeComExternalContact, external_contact_id)
+    if external is None or external.crm_customer_id is None:
+        raise AppError(ErrorCode.NOT_FOUND, "这个企微好友还没有关联客户", 404)
+    await svc.get_visible_customer(session, user, external.crm_customer_id)
+    try:
+        result = await wecom_svc.refresh_contact_follows(
+            session, external_contact_id=external.id
+        )
+    except Exception as error:
+        raise AppError(
+            ErrorCode.WECOM_SYNC_FAILED,
+            f"企微拉取失败：{wecom_client.safe_error_text(error)[:100]}",
+            502,
+        )
+    return ok(result)
+
+
 @router.post("/contacts/{contact_id}/wecom/refresh")
 async def refresh_contact_wecom(
     contact_id: int,
