@@ -34,6 +34,22 @@
   font-size: 15px;
 }
 
+.sku-overview-table {
+  /* Semi 默认 auto 布局会把产品列撑到 450px，白白吃掉一列多的位置；
+     固定表宽后，列宽按声明的像素走，首屏能多放价格和库存。 */
+  table-layout: fixed !important;
+  width: 1770px !important;
+  min-width: 1770px;
+}
+
+.sku-overview-table .semi-table-thead > .semi-table-row > .semi-table-row-head:first-child,
+.sku-overview-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:first-child {
+  /* colgroup 的 260px 在 Semi 里仍会被内容撑开，首列单独锁死。 */
+  width: 260px !important;
+  min-width: 260px !important;
+  max-width: 260px !important;
+}
+
 .sku-overview-table .product-cell {
   gap: 10px;
 }
@@ -46,8 +62,8 @@
   text-align: left !important;
 }
 
-.sku-overview-table .semi-table-thead > .semi-table-row > .semi-table-row-head:nth-child(6),
-.sku-overview-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(6),
+.sku-overview-table .semi-table-thead > .semi-table-row > .semi-table-row-head:nth-child(9),
+.sku-overview-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(9),
 .sku-overview-table .semi-table-thead > .semi-table-row > .semi-table-row-head:nth-child(14),
 .sku-overview-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(14),
 .sku-overview-table .semi-table-thead > .semi-table-row > .semi-table-row-head:nth-child(15),
@@ -55,10 +71,10 @@
   text-align: center !important;
 }
 
-.sku-overview-table .semi-table-thead > .semi-table-row > .semi-table-row-head:nth-child(7),
-.sku-overview-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(7),
-.sku-overview-table .semi-table-thead > .semi-table-row > .semi-table-row-head:nth-child(8),
-.sku-overview-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(8),
+.sku-overview-table .semi-table-thead > .semi-table-row > .semi-table-row-head:nth-child(2),
+.sku-overview-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(2),
+.sku-overview-table .semi-table-thead > .semi-table-row > .semi-table-row-head:nth-child(3),
+.sku-overview-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(3),
 .sku-overview-table .semi-table-thead > .semi-table-row > .semi-table-row-head:nth-child(10),
 .sku-overview-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(10),
 .sku-overview-table .semi-table-thead > .semi-table-row > .semi-table-row-head:nth-child(11),

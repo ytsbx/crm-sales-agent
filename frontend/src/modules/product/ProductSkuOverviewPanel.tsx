@@ -178,9 +178,49 @@ export default function ProductSkuOverviewPanel() {
       ),
     },
     {
+      title: '成本价',
+      dataIndex: 'factory_cost',
+      width: 90,
+      className: 'sku-money-cell',
+      render: (value: number | null) => value === null || value === undefined
+        ? <span className="sku-muted">未维护</span>
+        : formatUnitPrice(value, 'CNY'),
+    },
+    {
+      title: '基本售价',
+      dataIndex: 'sale_price',
+      width: 90,
+      className: 'sku-money-cell',
+      render: (value: number | null) => value === null || value === undefined
+        ? <span className="sku-muted">未维护</span>
+        : formatUnitPrice(value, 'CNY'),
+    },
+    {
+      title: '库存',
+      dataIndex: 'warehouses',
+      width: 200,
+      render: (_: unknown, row: SkuOverview) => {
+        const stock = stockSummary(row.warehouses)
+        if (stock.total === null) return <span className="sku-muted">无记录</span>
+        return (
+          <span className="sku-stock">
+            <strong>{numberText(stock.total, 3)}</strong>
+            <span className="sku-stock-warehouses">
+              {stock.rows.map((warehouse, index) => (
+                <span className="sku-stock-line" key={`${warehouse.name}-${index}`}>
+                  <span className="sku-stock-name" title={warehouse.name}>{warehouse.name}</span>
+                  <span className="sku-stock-qty">{numberText(warehouse.qty, 3)}</span>
+                </span>
+              ))}
+            </span>
+          </span>
+        )
+      },
+    },
+    {
       title: '分类',
       dataIndex: 'product_category_code',
-      width: 110,
+      width: 130,
       render: (_: unknown, row: SkuOverview) => {
         const main = categoryLabel(productCategoryQuery.data, row.product_category_code)
         const sub = categoryLabel(styleCategoryQuery.data, row.style_category_code)
@@ -208,7 +248,7 @@ export default function ProductSkuOverviewPanel() {
     {
       title: '规格',
       dataIndex: 'specification',
-      width: 140,
+      width: 150,
       render: (value: string | null) => (
         <span className="sku-spec" title={value || ''}>{value || '—'}</span>
       ),
@@ -216,48 +256,8 @@ export default function ProductSkuOverviewPanel() {
     {
       title: '单位',
       dataIndex: 'unit',
-      width: 50,
+      width: 55,
       render: (value: string | null) => value || '个',
-    },
-    {
-      title: '成本价',
-      dataIndex: 'factory_cost',
-      width: 90,
-      className: 'sku-money-cell',
-      render: (value: number | null) => value === null || value === undefined
-        ? <span className="sku-muted">未维护</span>
-        : formatUnitPrice(value, 'CNY'),
-    },
-    {
-      title: '基本售价',
-      dataIndex: 'sale_price',
-      width: 90,
-      className: 'sku-money-cell',
-      render: (value: number | null) => value === null || value === undefined
-        ? <span className="sku-muted">未维护</span>
-        : formatUnitPrice(value, 'CNY'),
-    },
-    {
-      title: '库存',
-      dataIndex: 'warehouses',
-      width: 190,
-      render: (_: unknown, row: SkuOverview) => {
-        const stock = stockSummary(row.warehouses)
-        if (stock.total === null) return <span className="sku-muted">无记录</span>
-        return (
-          <span className="sku-stock">
-            <strong>{numberText(stock.total, 3)}</strong>
-            <span className="sku-stock-warehouses">
-              {stock.rows.map((warehouse, index) => (
-                <span className="sku-stock-line" key={`${warehouse.name}-${index}`}>
-                  <span className="sku-stock-name" title={warehouse.name}>{warehouse.name}</span>
-                  <span className="sku-stock-qty">{numberText(warehouse.qty, 3)}</span>
-                </span>
-              ))}
-            </span>
-          </span>
-        )
-      },
     },
     {
       title: '单重 (kg)',
@@ -269,7 +269,7 @@ export default function ProductSkuOverviewPanel() {
     {
       title: '装箱数',
       dataIndex: 'carton_qty',
-      width: 70,
+      width: 80,
       className: 'sku-number-cell',
       render: (value: number | null) => (value === null || value === undefined ? '—' : numberText(value, 0)),
     },
@@ -295,7 +295,7 @@ export default function ProductSkuOverviewPanel() {
     },
     {
       title: '操作',
-      width: 70,
+      width: 80,
       render: (_: unknown, row: SkuOverview) => (
         <button
           type="button"
@@ -416,7 +416,7 @@ export default function ProductSkuOverviewPanel() {
           style: { cursor: 'pointer' },
         })}
         empty={emptyText(query, hasFilter ? '没有符合筛选条件的 SKU' : '还没有 SKU 资料')}
-        scroll={{ x: 1705 }}
+        scroll={{ x: 1770 }}
         pagination={{
           currentPage: page,
           pageSize,
