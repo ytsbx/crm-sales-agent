@@ -650,7 +650,7 @@ export default function CustomerDetailPage() {
          同日再改：整张表原来是「姓名居中、备注左贴、操作居中」三套对齐，
          右边还空一大块。现在四列全部按内容左对齐（金额类才右对齐），
          操作列贴右收口，列宽按 6:8:3 分配，不再让 264 的死宽度把表顶歪。 */
-      width: hasWecomRemarkData ? (narrowScreen ? 176 : 232) : undefined,
+      width: hasWecomRemarkData ? (narrowScreen ? 150 : 200) : undefined,
       align: 'left' as const,
       render: (v: string, row: Contact) => {
         const meta = [
@@ -699,7 +699,7 @@ export default function CustomerDetailPage() {
       dataIndex: 'wecom_remarks',
       /* 264 → 312：备注名、手机·企业、描述是三段信息，264 只能压成三行小字；
          加宽后前两段一行排得下，描述单占一行并截断，行高反而更稳。 */
-      width: narrowScreen ? 236 : 312,
+      width: narrowScreen ? 196 : 240,
       align: 'left' as const,
       render: (_: unknown, row: Contact) => {
         const remarks = [...(row.wecom_remarks ?? [])].sort(
@@ -721,9 +721,15 @@ export default function CustomerDetailPage() {
           </button>
         ) : null
         if (!remarks.length) {
+          /* 2026-12-08 主人截图：20 行全是「— + 刷新图标」，像坏了。
+             绑定过企微但还没拉到备注的写「未拉取」（刷新才有意义）；
+             压根没绑定的留空，别拿横线占位。 */
+          if (!row.wecom_bound) {
+            return null
+          }
           return (
-            <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center', color: 'var(--crm-text-3)' }}>
-              <span>—</span>{refreshLink}
+            <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center', color: 'var(--crm-text-3)' }}>
+              <span>未拉取</span>{refreshLink}
             </span>
           )
         }
@@ -805,16 +811,14 @@ export default function CustomerDetailPage() {
          单独成列，换成开关 + 状态文字，一眼看得出「仅自己 / 同事可见」。 */
       title: '共享',
       dataIndex: 'wecom_remarks',
-      width: narrowScreen ? 88 : 104,
+      width: narrowScreen ? 72 : 84,
       align: 'center' as const,
       render: (_: unknown, row: Contact) => {
         const remarks = row.wecom_remarks ?? []
         const mineRemark = remarks.find((item) => item.mine)
         if (!mineRemark) {
           const sharedByOthers = remarks.some((item) => item.shared)
-          return sharedByOthers
-            ? <Tag size="small" color="blue">同事共享</Tag>
-            : <span style={{ color: 'var(--crm-text-3)' }}>—</span>
+          return sharedByOthers ? <Tag size="small" color="blue">同事共享</Tag> : null
         }
         return (
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
@@ -834,7 +838,7 @@ export default function CustomerDetailPage() {
     {
       title: '操作',
       /* 操作列只放「编辑 / 删除」；宽度按这两个动作收口。 */
-      width: narrowScreen ? 140 : 176,
+      width: narrowScreen ? 112 : 132,
       align: 'right' as const,
       render: (_: unknown, row: Contact) =>
         canEditContact ? (
