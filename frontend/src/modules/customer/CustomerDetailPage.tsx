@@ -23,7 +23,6 @@ import {
   mergeCustomers,
   openDuplicateCases,
   releaseCustomerToPool,
-  setPrimaryContact,
   refreshContactWecom,
   setContactWecomRemarkShared,
   transferCustomer,
@@ -162,7 +161,7 @@ export default function CustomerDetailPage() {
   const notePrompt = useNotePrompt()
   const narrowScreen = viewportWidth < 1200
   const [contactModal, setContactModal] = useState(false)
-  const [contactForm, setContactForm] = useState<Partial<Contact>>({ name: '', is_primary: false, wangwang: '' })
+  const [contactForm, setContactForm] = useState<Partial<Contact>>({ name: '', wangwang: '' })
   /** 正在编辑的联系人；null = 新建。标题与提交目标都按它切换。 */
   const [contactEditing, setContactEditing] = useState<Contact | null>(null)
   /* 「查看全部」的企微备注侧栏：一个联系人可能有好几个人各填各的，
@@ -301,7 +300,7 @@ export default function CustomerDetailPage() {
     onSuccess: () => {
       Toast.success('联系人已添加')
       setContactModal(false)
-      setContactForm({ name: '', is_primary: false, wangwang: '' })
+      setContactForm({ name: '', wangwang: '' })
       setContactDupes(null)
       void queryClient.invalidateQueries({ queryKey: ['contacts', customerId] })
       void queryClient.invalidateQueries({ queryKey: ['customer', customerId] })
@@ -339,17 +338,6 @@ export default function CustomerDetailPage() {
       Toast.success('联系人已删除')
       void queryClient.invalidateQueries({ queryKey: ['contacts', customerId] })
       void queryClient.invalidateQueries({ queryKey: ['customer', customerId] })
-    },
-    onError: (error: Error) => Toast.error(error.message),
-  })
-
-  const contactPrimaryMutation = useMutation({
-    mutationFn: (contactId: number) => setPrimaryContact(contactId),
-    onSuccess: () => {
-      Toast.success('已设为主联系人')
-      void queryClient.invalidateQueries({ queryKey: ['contacts', customerId] })
-      // 核心决策人卡片也按主联系人/职位排序，一起刷
-      void queryClient.invalidateQueries({ queryKey: ['contacts-decision', customerId] })
     },
     onError: (error: Error) => Toast.error(error.message),
   })
@@ -672,7 +660,6 @@ export default function CustomerDetailPage() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
             <div style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
               {v}
-              {row.is_primary && <Tag color="green" size="small" style={{ marginLeft: 6 }}>主</Tag>}
             </div>
             {/* 职位/手机/旺旺全空时不画第二行：单留一个「-」挂在名字下面像个错位 */}
             {meta.length > 0 && (
@@ -839,16 +826,12 @@ export default function CustomerDetailPage() {
     },
     {
       title: '操作',
-      /* 三列之后操作列不必再挤：桌面 176 足够「设为主联系人 / 编辑 / 删除」，
-         窄屏只有编辑删除，140 就够。 */
+      /* 操作列只放「编辑 / 删除」；宽度按这两个动作收口。 */
       width: narrowScreen ? 140 : 176,
       align: 'right' as const,
       render: (_: unknown, row: Contact) =>
         canEditContact ? (
           <span style={{ display: 'inline-flex', gap: 10, alignItems: 'center', justifyContent: 'flex-end', width: '100%' }}>
-            {!row.is_primary && (
-              <button type="button" className="crm-text-action" onClick={() => contactPrimaryMutation.mutate(row.id)}>设为主联系人</button>
-            )}
             <button type="button" className="crm-text-action"
               onClick={() => {
                 setContactEditing(row)
@@ -862,7 +845,6 @@ export default function CustomerDetailPage() {
                   email: row.contact_masked ? '' : (row.email ?? ''),
                   wechat: row.contact_masked ? '' : (row.wechat ?? ''),
                   wangwang: row.contact_masked ? '' : (row.wangwang ?? ''),
-                  is_primary: row.is_primary,
                   remark: row.remark ?? '',
                 })
                 setContactDupes(null)
@@ -1283,8 +1265,7 @@ export default function CustomerDetailPage() {
                   {/* 说清"这是谁的联系人"（主人 2026-10-13：「我都不知道是填自己公司的
                       联系人还是填客户那边的联系人」）。
                       事实依据：`contacts.customer_id → customers` 是外键，
-                      库里还有"一个客户最多一个主联系人"的约束，
-                      决策人卡片叫「客户决策关系图」—— 这里记的是**客户单位的人**。
+                      这里记的是**客户单位的人**。
                       自己公司的人在这套系统里是账号（users），不走这张表。 */}
                   <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginRight: 12 }}>
                     这里记的是「客户单位」的联系人（对方公司的采购、技术、老板等），不是你同事
@@ -1303,7 +1284,7 @@ export default function CustomerDetailPage() {
                       type="primary"
                       onClick={() => {
                         setContactEditing(null)
-                        setContactForm({ name: '', is_primary: false, wangwang: '' })
+                        setContactForm({ name: '', wangwang: '' })
                         setContactDupes(null)
                         setContactModal(true)
                       }}
@@ -1388,7 +1369,7 @@ export default function CustomerDetailPage() {
                   </section>
                 )}
               </div>
-              {/* 核心决策人卡片（设计稿客户详情右栏）：窄屏时整块落到下方 */}
+              {/* 联系人卡片：所有联系人平铺，窄屏时整块落到下方 */}
               <div className="split-side">
                 <DecisionMakerCard customerId={customerId} boxed={false} />
               </div>
@@ -1771,7 +1752,6 @@ export default function CustomerDetailPage() {
                 name: contactForm.name,
                 title: contactForm.title ?? null,
                 department: contactForm.department ?? null,
-                is_primary: contactForm.is_primary,
                 remark: contactForm.remark ?? null,
               }
             : contactForm
@@ -1852,19 +1832,6 @@ export default function CustomerDetailPage() {
               onChange={(value) => setContactForm({ ...contactForm, remark: value })}
               placeholder="例如：只有上午在、只认邮件沟通…"
             />
-          </div>
-          {/* 主联系人：以前这个勾选框**根本不存在**，表单固定传 false，
-              于是"谁拍板"只能靠职位关键词猜。后端一直支持，这里补上。 */}
-          <div>
-            <Checkbox
-              checked={Boolean(contactForm.is_primary)}
-              onChange={(e) => setContactForm({ ...contactForm, is_primary: Boolean(e.target.checked) })}
-            >
-              设为主联系人
-            </Checkbox>
-            <div className="label-hint" style={{ marginLeft: 0 }}>
-              一个客户只能有一个主联系人，勾上之后原来那位会自动取消；核心决策人卡片会优先显示它。
-            </div>
           </div>
           {/* 查重只在**新建**时有意义：编辑自己时查重会把这条本身查出来。
               所以整块（标题行 + 结果）都跟着 `!contactEditing` 走。 */}

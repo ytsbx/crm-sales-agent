@@ -239,7 +239,7 @@ async def create_customer(
                 email=contact_data.get("email"),
                 wechat=contact_data.get("wechat"),
                 wangwang=contact_data.get("wangwang"),
-                is_primary=True,
+                is_primary=False,
                 source="手工录入",
             )
             await write_audit(
@@ -1110,7 +1110,7 @@ async def list_contacts(
     stmt = (
         select(Contact)
         .where(Contact.customer_id == customer_id, Contact.deleted_at.is_(None))
-        .order_by(Contact.is_primary.desc(), Contact.id.asc())
+        .order_by(Contact.id.asc())
     )
     rows = (await session.execute(stmt)).scalars().all()
     # 对外响应一律走脱敏版本（第八批 8.2）：是否完整按已确认规则决定，

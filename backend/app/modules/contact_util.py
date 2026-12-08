@@ -305,28 +305,13 @@ async def create_contact_for_customer(
     source: str | None = None,
     is_primary: bool | None = None,
 ) -> Contact:
-    """创建联系人。未显式指定时：该客户还没有主联系人就把这条设为主联系人。
+    """创建联系人。
 
-    「主联系人」是**客户级**的唯一资源（一个客户只能有一个）。这里有两件事要做对：
-
-    1. **显式传 `is_primary=True` 时，先把同客户其它主联系人的标记取消** ——
-       从前只在"自动判断"那条路上看有没有主，显式传 True 就一路置真，
-       于是一个客户能有两个主联系人。
-    2. **要占主位时先锁住客户行**：并发下两个人各自"取消别人 + 设自己"会交错，
-       结果还是两个主（库上那条部分唯一索引则会直接让后一个报 500）。
-       主位是客户级的，锁客户行最自然，也不引入新的锁序。
+    2026-12-08 主人口径：界面不再区分「主联系人」，新联系人默认不占主位；
+    只有显式传 `is_primary=True` 的兼容调用才走原来的主位逻辑。
     """
     if is_primary is None:
-        existing_primary = (
-            await session.execute(
-                select(Contact.id).where(
-                    Contact.customer_id == customer_id,
-                    Contact.is_primary.is_(True),
-                    Contact.deleted_at.is_(None),
-                )
-            )
-        ).first()
-        is_primary = existing_primary is None
+        is_primary = False
 
     if is_primary:
         await take_primary_slot(session, customer_id)
@@ -379,7 +364,7 @@ async def customer_match_mobile(session: AsyncSession, customer_id: int) -> str 
             Contact.deleted_at.is_(None),
             func.trim(Contact.mobile) != "",
         )
-        .order_by(Contact.is_primary.desc(), Contact.id)
+        .order_by(Contact.id)
         .limit(1)
     )
     if mobile:
@@ -601,7 +586,7 @@ async def find_contact_in_customer(
                 Contact.deleted_at.is_(None),
                 or_(*conditions),
             )
-            .order_by(Contact.is_primary.desc(), Contact.id.asc())
+            .order_by(Contact.id.asc())
             .limit(1)
         )
     ).scalars().first()

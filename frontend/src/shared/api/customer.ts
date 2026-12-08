@@ -244,14 +244,9 @@ export function updateContact(contactId: number, payload: Partial<Contact>) {
   return api.patch<Contact>(`/contacts/${contactId}`, payload)
 }
 
-/** 删联系人（软删）。同一客户的主联系人被删后主位自然空出。 */
+/** 删联系人（软删）。 */
 export function deleteContact(contactId: number) {
   return api.delete<null>(`/contacts/${contactId}`)
-}
-
-/** 设为主联系人（同一客户下只能有一个，后端会把其余的清掉）。 */
-export function setPrimaryContact(contactId: number) {
-  return api.post<Contact>(`/contacts/${contactId}/set-primary`)
 }
 
 export function transferCustomer(
