@@ -106,7 +106,12 @@ export function ContractBasis({ doc }: { doc: ContractDocument }) {
         }}>加载更多</Button>
       ) : undefined}
     />
-    <Button loading={save.isPending} onClick={() => { if (!choice) Toast.warning('请选择业务依据'); else save.mutate() }}>保存业务依据</Button>
+    <Button loading={save.isPending} onClick={() => {
+      // 同一个 id：连点 6 次也只留一条提示，不会叠成 6 个叉要人一个个关
+      // （2026-12-08 主人截图反馈：点几次堆几条）
+      if (!choice) Toast.warning({ content: '请选择业务依据', id: 'contract-basis-required' })
+      else save.mutate()
+    }}>保存业务依据</Button>
     {choices.isSuccess && options.length === 0 && (
       <p className="workflow-guide">
         {keyword
