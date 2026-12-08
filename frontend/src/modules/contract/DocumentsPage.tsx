@@ -100,8 +100,38 @@ function contractStage(doc: ContractDocument) {
   return { action: 'sign', hint: '收到双方签好的合同后，点「登记回签」上传并归档签署件。' }
 }
 
-const DETAIL_LABEL = { fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 2 }
-const DETAIL_VALUE = { fontSize: 13 }
+const DETAIL_VALUE = { fontSize: 14, lineHeight: '22px', color: 'var(--crm-text-1)' }
+/* 详情弹窗排版（2026-12-08）。
+   第一版做成了"每块一张边框卡片 + 12px 小字"，主人否掉："不要偷懒什么都做成卡片，
+   要有好的布局设计，这种字体大小也不好看"。也对——六张卡叠在一起像控制台面板，
+   信息被框切碎，字号反而更小。
+
+   这一版按"资料页"来排：不套边框，用 `1px 分割线 + 大留白` 分区；
+   分区标题 15/600，字段 96px 标签列 + 14px 正文，行高 22，行间 4px。
+   卡片只留给真正需要强调的那块（下一步的蓝色提示条）。 */
+const DETAIL_SECTION = {
+  display: 'grid' as const,
+  gap: 0,
+  paddingTop: 14,
+  borderTop: '1px solid var(--crm-border)',
+  minWidth: 0,
+}
+const DETAIL_SECTION_TITLE = {
+  margin: '0 0 6px',
+  fontSize: 15,
+  fontWeight: 600,
+  color: 'var(--crm-text-1)',
+  letterSpacing: 0.2,
+}
+const DETAIL_ROW = {
+  display: 'grid' as const,
+  gridTemplateColumns: '96px minmax(0, 1fr)',
+  gap: 16,
+  alignItems: 'baseline' as const,
+  padding: '4px 0',
+}
+const DETAIL_ROW_LABEL = { fontSize: 13, color: 'var(--crm-text-3)', lineHeight: '22px' }
+const DETAIL_ROW_VALUE = { fontSize: 14, color: 'var(--crm-text-1)', lineHeight: '22px', overflowWrap: 'anywhere' as const, minWidth: 0 }
 
 export default function DocumentsPage() {
   // 生成合同是"从零填一份"，和台账的"上传已签原件"是两件事，单独一页。
@@ -596,6 +626,10 @@ export default function DocumentsPage() {
   })
   const detail = detailQuery.data
   const detailStage = detail ? contractStage(detail) : null
+  /* 详情标题里的状态胶囊。判据与台账状态列完全一致：
+     OA 在跑时显示「审批中」，否则用合同自己的状态和色调。 */
+  const detailOa = detail?.dingtalk_oa_row?.status ?? detail?.dingtalk_oa?.status
+  const detailInApproval = detailOa === 'pending' || detailOa === 'submitting'
   const approvalSnapshot = detail?.dingtalk_oa
   const approvalProvider = detail?.dingtalk_oa_row?.provider ?? approvalSnapshot?.provider
   const oaHistory = approvalProvider === 'self_oa'
@@ -1873,7 +1907,17 @@ export default function DocumentsPage() {
       </Modal>
 
       <Modal
-        title={`文档详情：${detailTarget?.doc_no ?? ''}`}
+        title={
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <span>文档详情：{detailTarget?.doc_no ?? ''}</span>
+            {detail && (
+              <StatusChip
+                label={detailInApproval ? '审批中' : detail.status_label}
+                tone={detailInApproval ? 'blue' : (STATUS_TONE[detail.status] ?? 'grey')}
+              />
+            )}
+          </span>
+        }
         visible={Boolean(detailTarget)}
         onCancel={() => {
           setDetailTarget(null)
@@ -1886,13 +1930,13 @@ export default function DocumentsPage() {
           }
         }}
         footer={null}
-        width={620}
+        width={700}
         style={{ maxWidth: 'calc(100vw - 32px)' }}
       >
         {detailQuery.isLoading && <div>读取中…</div>}
         {detailQuery.isError && <Button onClick={() => void detailQuery.refetch()}>重新读取合同详情</Button>}
         {detail && (
-          <div style={{ display: 'grid', gap: 14 }}>
+          <div style={{ display: 'grid', gap: 12 }}>
             {detailStage && <div className="workflow-next">
               <strong>下一步</strong>
               <p className="workflow-guide">{detailStage.hint}</p>
@@ -1905,143 +1949,161 @@ export default function DocumentsPage() {
                 basisRef.current?.focus({ preventScroll: true })
               }}>去补业务依据</Button>}
             </div>}
-            <div>
-              <div style={DETAIL_LABEL}>抬头（建档时固定，客户/公司后来改名也不影响下载）</div>
-              <div style={DETAIL_VALUE}>
-                {detail.header_snapshot?.company_name || '（未设置公司抬头）'} · 客户：
-                {detail.header_snapshot?.customer_name ?? detail.customer_name ?? '-'}
+            <div style={DETAIL_SECTION}>
+              <h4 style={DETAIL_SECTION_TITLE}>基础信息</h4>
+              <div style={DETAIL_ROW}>
+                <span style={DETAIL_ROW_LABEL}>客户</span>
+                <span style={DETAIL_ROW_VALUE}>
+                  {detail.header_snapshot?.customer_name ?? detail.customer_name ?? '—'}
+                </span>
               </div>
-            </div>
-            <div>
-              <div style={DETAIL_LABEL}>合同来源</div>
-              <div style={DETAIL_VALUE}>{detail.contract_origin_label || '来源未标注'}</div>
-            </div>
-            <div>
-              <div style={DETAIL_LABEL}>依据</div>
-              <div style={DETAIL_VALUE}>
-                {detail.quote_version_no
-                  ? `${detail.header_snapshot?.quote_no ?? '报价'} V${detail.quote_version_no}`
-                  : detail.header_snapshot?.order_no
-                    ? `订单 ${detail.header_snapshot.order_no}`
-                    : '未绑定——在本页下方「业务依据」里输入订单号或报价单号搜一张绑上（发起审批前要绑）'}
-                {detail.effective_date ? ` · 生效日 ${detail.effective_date}` : ''}
-                {detail.expiry_date ? ` · 到期日 ${detail.expiry_date}` : ''}
+              <div style={DETAIL_ROW}>
+                <span style={DETAIL_ROW_LABEL}>合同来源</span>
+                <span style={DETAIL_ROW_VALUE}>{detail.contract_origin_label || '未标注'}</span>
+              </div>
+              <div style={DETAIL_ROW}>
+                <span style={DETAIL_ROW_LABEL}>依据</span>
+                <span style={DETAIL_ROW_VALUE}>
+                  {(detail.quote_version_no || detail.header_snapshot?.order_no) ? (
+                    <>
+                      {detail.quote_version_no
+                        ? `${detail.header_snapshot?.quote_no ?? '报价'} V${detail.quote_version_no}`
+                        : `订单 ${detail.header_snapshot?.order_no}`}
+                      {detail.effective_date ? ` · 生效日 ${detail.effective_date}` : ''}
+                      {detail.expiry_date ? ` · 到期日 ${detail.expiry_date}` : ''}
+                    </>
+                  ) : (
+                    <span style={{ color: 'var(--crm-danger, #d45)' }}>未绑定 · 往下翻到「业务依据」补一张</span>
+                  )}
+                </span>
+              </div>
+              <div style={DETAIL_ROW}>
+                <span style={DETAIL_ROW_LABEL}>抬头</span>
+                <span style={DETAIL_ROW_VALUE}>
+                  {detail.header_snapshot?.company_name || '（未设置公司抬头）'}
+                  <span style={{ display: 'block', fontSize: 12, color: 'var(--crm-text-3)' }}>
+                    建档时固定；公司或客户后来改名，不影响已下载的文件
+                  </span>
+                </span>
               </div>
             </div>
             {/* 关系链区块 2026-12-08 主人明确"不需要这个"，整段移除。
                 后端 parent_doc_no / amendments 数据仍在（补充协议、续签的派生关系
                 照常入库），只是详情页不再展示这一栏。要恢复时把这段 JSX 加回来即可。 */}
-            <div>
-              <div style={DETAIL_LABEL}>
-                <span className="crm-help-label">
-                  签署原件（客户签回来、上传登记的那一份）
-                  <HelpTip forLabel="签署原件" text="客户盖章后寄回、登记回签时上传的那一份。它是合同生效的凭据，不能拿未签原稿代替。" />
+            <div style={DETAIL_SECTION}>
+              <h4 style={DETAIL_SECTION_TITLE}>签署</h4>
+              <div style={DETAIL_ROW}>
+                <span style={DETAIL_ROW_LABEL}>
+                  <span className="crm-help-label">
+                    签署原件
+                    <HelpTip forLabel="签署原件" text="客户盖章后寄回、登记回签时上传的那一份。它是合同生效的凭据，不能拿未签原稿代替。" />
+                  </span>
                 </span>
-              </div>
-              {signedFiles.length === 0 ? (
-                <div style={{ color: 'var(--crm-danger, #d45)', fontSize: 12 }}>
-                  {detail.status === 'signed'
-                    ? '没有找到签署原件：登记时挂上的文件可能已被删除或解绑。不能拿未签原稿当签署件用，请向经手人确认原件去向。'
-                    : '还没有登记签署。'}
-                </div>
-              ) : (
-                signedFiles.map((row) => (
-                  <div key={row.file_id} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    {can('file:view') ? (
-                      <button type="button" className="crm-text-action" onClick={() => void showDownloadResult(downloadFile(row.file_id, row.file_name))}>{row.file_name}</button>
-                    ) : (
-                      <span>{row.file_name}</span>
-                    )}
-                    <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-                      {Math.max(1, Math.round(row.size / 1024))} KB
-                      {row.attached_at ? ` · 登记于 ${formatBeijingDate(row.attached_at)}` : ''}
+                <div style={{ display: 'grid', gap: 6 }}>
+                  {signedFiles.length === 0 ? (
+                    <span style={{ color: 'var(--crm-danger, #d45)', fontSize: 12 }}>
+                      {detail.status === 'signed'
+                        ? '没有找到签署原件：登记时挂上的文件可能已被删除或解绑。不能拿未签原稿当签署件用，请向经手人确认原件去向。'
+                        : '还没有登记签署。'}
                     </span>
-                  </div>
-                ))
-              )}
-            </div>
-            <div>
-              {/* 签署视频（2026-12-07 重排）：原来标题、两条记录、三个输入框全挤成一坨小字，
-                  操作链接和标题同字号，看不出哪是标题哪是按钮。改成「区块头 + 条目卡片 + 折叠的手动入口」。 */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                <span className="crm-help-label" style={{ fontSize: 12, color: 'var(--crm-text-2)' }}>
-                  签署视频
-                  <HelpTip
-                    forLabel="签署视频"
-                    text="点「上传视频」选文件，直接传进 CRM（单个不超过 500 MB），传完自动登记，点「播放」就能看。历史上登记过的共享路径（反斜杠开头）浏览器打不开，只能复制到资源管理器里粘。"
-                  />
-                </span>
-                {canManage && (
-                  <>
-                    <button
-                      type="button"
-                      className="cvm-upload"
-                      disabled={videoUploading}
-                      onClick={() => videoInput.current?.click()}
-                    >
-                      <IconUpload size="small" />
-                      {videoUploading ? '上传中…' : '上传视频'}
-                    </button>
-                    <input
-                      ref={videoInput}
-                      type="file"
-                      accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm"
-                      style={{ display: 'none' }}
-                      onChange={(e) => {
-                        const file = e.target.files?.[0]
-                        if (file) void uploadVideo(file)
-                      }}
+                  ) : (
+                    signedFiles.map((row) => (
+                      <div key={row.file_id} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        {can('file:view') ? (
+                          <button type="button" className="crm-text-action" onClick={() => void showDownloadResult(downloadFile(row.file_id, row.file_name))}>{row.file_name}</button>
+                        ) : (
+                          <span>{row.file_name}</span>
+                        )}
+                        <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
+                          {Math.max(1, Math.round(row.size / 1024))} KB
+                          {row.attached_at ? ` · 登记于 ${formatBeijingDate(row.attached_at)}` : ''}
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+
+              {/* 视频和签署原件是一件事的两面（文件 + 录像），占同一张「签署」里的两行；
+                  空态不画容器，只留一行灰字 + 右侧按钮，免得空盒子抢视觉。 */}
+              <div style={DETAIL_ROW}>
+                <span style={DETAIL_ROW_LABEL}>
+                  <span className="crm-help-label">
+                    签署视频
+                    <HelpTip
+                      forLabel="签署视频"
+                      text="点「上传视频」选文件，直接传进 CRM（单个不超过 500 MB），传完自动登记，点「播放」就能看。历史上登记过的共享路径（反斜杠开头）浏览器打不开，只能复制到资源管理器里粘。"
                     />
-                  </>
-                )}
-              </div>
-
-              <div className="cvm-list">
-                {mediaLinks.length === 0 && (
-                  <div className="cvm-empty">还没有登记。点右上「上传视频」选文件即可。</div>
-                )}
-                {mediaLinks.map((row) => (
-                  <div key={row.id} className="cvm-item">
-                    <span className="cvm-icon" aria-hidden="true"><IconVideo /></span>
-                    <div className="cvm-main">
-                      <div className="cvm-title" title={row.title}>{row.title}</div>
-                      {row.note && <div className="cvm-note">{row.note}</div>}
-                    </div>
-                    {row.is_share_path ? (
-                      <button type="button" className="cvm-act" onClick={() => void copyMediaPath(row.url)}>
-                        复制路径
-                      </button>
-                    ) : (
-                      <button type="button" className="cvm-act cvm-act-play" onClick={() => openMedia(row.url)}>
-                        <IconPlay size="small" />播放
-                      </button>
-                    )}
+                  </span>
+                </span>
+                <div style={{ display: 'grid', gap: 8, minWidth: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                    <span style={{ fontSize: 13, color: mediaLinks.length ? 'var(--crm-text-2)' : 'var(--crm-text-3)' }}>
+                      {mediaLinks.length ? `已登记 ${mediaLinks.length} 条录像` : '还没有登记签约录像'}
+                    </span>
                     {canManage && (
-                      <button
-                        type="button"
-                        className="cvm-del"
-                        title="删除这条登记"
-                        onClick={() => void removeMediaLink(row.id)}
-                      >
-                        删除
-                      </button>
+                      <>
+                        <button type="button" className="cvm-upload" disabled={videoUploading} onClick={() => videoInput.current?.click()}>
+                          <IconUpload size="small" />
+                          {videoUploading ? '上传中…' : '上传视频'}
+                        </button>
+                        <input
+                          ref={videoInput}
+                          type="file"
+                          accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm"
+                          style={{ display: 'none' }}
+                          onChange={(e) => {
+                            const file = e.target.files?.[0]
+                            if (file) void uploadVideo(file)
+                          }}
+                        />
+                      </>
                     )}
                   </div>
-                ))}
+                  {mediaLinks.length > 0 && (
+                    <div className="cvm-list">
+                      {mediaLinks.map((row) => (
+                        <div key={row.id} className="cvm-item">
+                          <span className="cvm-icon" aria-hidden="true"><IconVideo /></span>
+                          <div className="cvm-main">
+                            <div className="cvm-title" title={row.title}>{row.title}</div>
+                            {row.note && <div className="cvm-note">{row.note}</div>}
+                          </div>
+                          {row.is_share_path ? (
+                            <button type="button" className="cvm-act" onClick={() => void copyMediaPath(row.url)}>
+                              复制路径
+                            </button>
+                          ) : (
+                            <button type="button" className="cvm-act cvm-act-play" onClick={() => openMedia(row.url)}>
+                              <IconPlay size="small" />播放
+                            </button>
+                          )}
+                          {canManage && (
+                            <button
+                              type="button"
+                              className="cvm-del"
+                              title="删除这条登记"
+                              onClick={() => void removeMediaLink(row.id)}
+                            >
+                              删除
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
-
-              {/* 2026-12-08 主人定：去掉「粘贴已有链接」入口，签署视频只走直传。
-                  理由：直传一条路就够——选文件 → 进 NAS → 自动登记，多一个"填链接"
-                  的入口只会让人以为这里还要手工维护。历史入库的共享路径记录仍然
-                  正常展示（上面 cvm-item 里 is_share_path 走「复制路径」），
-                  只是不再从这里新增。后端 /media-links 接口保留，不影响老数据。 */}
             </div>
             {canManage && detail.status === 'draft' && detail.original_file_id && detail.doc_type !== 'monthly'
               && !detail.order_id && !detail.quote_id &&
-              <div ref={basisRef} tabIndex={-1}><ContractBasis doc={detail} /></div>}
+              <div ref={basisRef} tabIndex={-1} style={DETAIL_SECTION}>
+                <h4 style={DETAIL_SECTION_TITLE}>业务依据</h4>
+                <ContractBasis doc={detail} />
+              </div>}
             {(approvalSnapshot || detail.dingtalk_oa_row) && (
-              <div>
-                <div style={DETAIL_LABEL}>{oaLabel} 合同审批</div>
+              <div style={DETAIL_SECTION}>
+                <h4 style={DETAIL_SECTION_TITLE}>{oaLabel} 合同审批</h4>
                 {/* 5 秒那次只能读 CRM 里存着的快照 —— OA 那边批了，CRM 不动它也永远是 pending。
                     这里挂 AutoOaSync：打开详情先对一次 OA，仍在审批中时每 10 秒对一次，
                     拿到"已通过"就立刻回写并刷新本页，用户不必自己去点"立即同步"。

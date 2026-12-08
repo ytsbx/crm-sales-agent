@@ -76,15 +76,11 @@ export function ContractBasis({ doc }: { doc: ContractDocument }) {
     const [kind, id] = choice.split(':')
     return api.post(`/contract-documents/${doc.id}/basis`, { [kind === 'order' ? 'order_id' : 'quote_id']: Number(id) })
   }, onSuccess: () => { Toast.success('业务依据已保存'); void cache.invalidateQueries({ queryKey: ['contract-detail', doc.id] }); void cache.invalidateQueries({ queryKey: ['contract-documents'] }) }, onError: (e: Error) => Toast.error(e.message) })
-  return <div style={{ display: 'grid', gap: 8 }}>
-    {/* 2026-12-08 主人："我都不知道去哪填业务依据"——原来只说"补充正式订单或有效报价"，
-        没讲清这里填的就是下面那个框、也没讲清填什么格式。改成分两步的直白话。 */}
-    <div>
-      <b>业务依据</b>：这张合同对应的是哪一单生意。
-      填 <b>这位客户的正式订单号</b>，或 <b>客户已经收到的报价单号</b>。
-    </div>
-    <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-      就在下面这个框里输入单号搜索 → 选中 → 点「保存业务依据」。签合同前必须绑上，否则发起审批/登记签署会被拦。
+  return <div style={{ display: 'grid', gap: 10 }}>
+    {/* 2026-12-08 主人先问"去哪填"、后嫌"一堆小字"：说明只留一行，
+        讲清填什么（订单号 / 报价单号）+ 后果（签不了），操作路径交给输入框自己说。 */}
+    <div style={{ fontSize: 13, color: 'var(--crm-text-2)', lineHeight: '20px' }}>
+      这张合同对应哪一单生意：输入<b>订单号</b>或<b>报价单号</b>搜索，选中后保存。签署前必须绑上。
     </div>
     {/* 原生 <select> 的边框、字号、高度都和同页 Semi 控件对不上（V2-12），换成 Semi Select */}
     <Select
@@ -114,7 +110,7 @@ export function ContractBasis({ doc }: { doc: ContractDocument }) {
         }}>加载更多</Button>
       ) : undefined}
     />
-    <Button loading={save.isPending} onClick={() => {
+    <Button type="primary" theme="solid" style={{ justifySelf: 'start' }} loading={save.isPending} onClick={() => {
       // 同一个 id：连点 6 次也只留一条提示，不会叠成 6 个叉要人一个个关
       // （2026-12-08 主人截图反馈：点几次堆几条）
       if (!choice) Toast.warning({ content: '请选择业务依据', id: 'contract-basis-required' })
@@ -123,8 +119,8 @@ export function ContractBasis({ doc }: { doc: ContractDocument }) {
     {choices.isSuccess && options.length === 0 && (
       <p className="workflow-guide">
         {keyword
-          ? '没有匹配的订单或报价：检查单号有没有输错，或者这单不属于这位客户。'
-          : '这位客户名下目前没有可绑的订单或报价（订单未取消、报价已发出或已接受才算）。先去建单，回来再绑。'}
+          ? '没搜到：单号可能输错，或这单不属于本客户。'
+          : '本客户名下暂时没有可绑的单（未取消的订单、已发出或已接受的报价才算）。先去建单，再回来绑。'}
       </p>
     )}
   </div>
