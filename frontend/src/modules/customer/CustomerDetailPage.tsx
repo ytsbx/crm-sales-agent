@@ -840,8 +840,27 @@ export default function CustomerDetailPage() {
       render: (_: unknown, row: Contact) => {
         const remarks = row.wecom_remarks ?? []
         const mineRemark = remarks.find((item) => item.mine)
-        // 别人的备注不归我管，没有我的备注这列就留空。
-        if (!mineRemark) return null
+        /* 2026-12-08 主人：「没看见有共享按钮啊」——原来没有自己的备注就整格留空，
+           管理员看别人填的备注时整列什么都没有，以为功能没了。
+           现在别人的备注也显示共享状态（只读）：全部共享=灰字，有人锁了=橙字；
+           只有填写人本人那格才是可点的按钮（别人的备注不归我改）。 */
+        if (!mineRemark) {
+          if (remarks.length === 0) return null
+          const allShared = remarks.every((item) => item.shared)
+          return (
+            <span
+              style={{
+                fontSize: 12,
+                color: allShared ? 'var(--crm-text-3)' : 'var(--crm-warning, #d97706)',
+              }}
+              title={allShared
+                ? '填写人已共享，同事可见；如需改仅自己，由填写人本人操作'
+                : '有填写人锁了仅自己可见；如需共享，由填写人本人操作'}
+            >
+              {allShared ? '共享' : '仅自己'}
+            </span>
+          )
+        }
         const shared = Boolean(mineRemark.shared)
         return (
           <button
