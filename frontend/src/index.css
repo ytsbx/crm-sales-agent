@@ -2546,6 +2546,11 @@ button.notice-item-main:hover .notice-item-action {
   border-bottom: 0 !important;
 }
 
+.product-header-extra {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
 .product-total {
   display: inline-flex;
   align-items: baseline;
@@ -2582,28 +2587,32 @@ button.notice-item-main:hover .notice-item-action {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex: 1 1 420px;
-  min-width: 280px;
+  /* 原来写死 420 的基准宽，和右侧四个动作放不下一行时，动作会掉到第二行并
+     被 margin-left:auto 顶到最右，左边留一大块空白。改成可收缩的基准宽，
+     让搜索框主动让位，动作始终和它在同一行。 */
+  flex: 1 1 240px;
+  max-width: 500px;
+  min-width: 0;
 }
 .product-search-input {
-  width: min(420px, 100%);
+  width: 100%;
+  max-width: 420px;
+  min-width: 0;
 }
 .product-toolbar-actions {
   display: flex;
   align-items: center;
   gap: 2px;
+  flex: 0 0 auto;
   margin-left: auto;
   flex-wrap: wrap;
 }
-/* 四个动作统一内边距和对齐，避免“文字按钮 + 框按钮”混排时视觉间距忽大忽小 */
+/* 三个次级动作统一内边距和对齐，避免文字按钮之间视觉间距忽大忽小 */
 .product-toolbar-actions .semi-button {
   height: 32px;
   margin: 0;
   padding-left: 10px;
   padding-right: 10px;
-}
-.product-toolbar-actions .product-primary-action {
-  margin-left: 6px;
 }
 .product-toolbar-meta {
   display: flex;

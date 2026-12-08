@@ -303,10 +303,21 @@ export default function ProductListPage() {
         title="产品中心"
         subtitle="产品与 SKU 分开维护：产品是资料，SKU 才是可报价的最小单位"
         extra={activeTab === 'products' ? (
-          <span className="product-total">
-            <strong>{query.isLoading ? '—' : (query.data?.total ?? 0).toLocaleString('zh-CN')}</strong>
-            <span>个产品</span>
-          </span>
+          <div className="product-header-extra">
+            <span className="product-total">
+              <strong>{query.isLoading ? '—' : (query.data?.total ?? 0).toLocaleString('zh-CN')}</strong>
+              <span>个产品</span>
+            </span>
+            {canManageProduct && (
+              <Button
+                theme="solid"
+                type="primary"
+                onClick={() => setModalVisible(true)}
+              >
+                新建产品
+              </Button>
+            )}
+          </div>
         ) : activeTab === 'name-changes' ? (
           <span className="product-total">
             <strong>{(nameChangeCountQuery.data?.count ?? 0).toLocaleString('zh-CN')}</strong>
@@ -326,7 +337,7 @@ export default function ProductListPage() {
                 // 支持 SKU 编码 / SKU 名称（2026-10-10）。业务员手里拿到的常常是
                 // `TP-1210-ST` 这种编码、或者「田字塑料托盘 1200×1000 黑色」这种 SKU 名，
                 // 从前只能搜产品名，拿编码搜是空结果。文案一并写出来，能搜什么不写清楚等于没做。
-                placeholder="搜索产品名称 / SKU 编码 / SKU 名称"
+                placeholder="搜索产品 / SKU 编码 / 名称"
                 value={keywordInput}
                 onChange={setKeywordInput}
                 onEnterPress={() => {
@@ -369,16 +380,6 @@ export default function ProductListPage() {
                   onClick={() => void downloadCsv('/api/v1/products/export', '产品导出.csv')}
                 >
                   导出全部产品
-                </Button>
-              )}
-              {can('product:manage') && (
-                <Button
-                  theme="solid"
-                  type="primary"
-                  className="product-primary-action"
-                  onClick={() => setModalVisible(true)}
-                >
-                  新建产品
                 </Button>
               )}
             </div>
