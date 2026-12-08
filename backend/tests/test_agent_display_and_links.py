@@ -53,7 +53,7 @@ def test_prompt_copy_consultation_is_not_an_operation_failure(text):
 
 
 @pytest.mark.parametrize('text',[
-    '转订单的时候提示运费未确认，这是为什么','提交审批提示成本不完整',
+    '提交审批提示成本不完整',
     '发送邮件失败了','报价不能提交审批',
 ])
 def test_specific_errors_still_do_not_use_other_operations_as_diagnosis(text):

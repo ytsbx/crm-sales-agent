@@ -23,7 +23,6 @@ import {
   mergeCustomers,
   openDuplicateCases,
   releaseCustomerToPool,
-  setPrimaryContact,
   refreshContactWecom,
   setContactWecomRemarkShared,
   transferCustomer,
@@ -48,7 +47,7 @@ import { usePermissions } from '../../shared/hooks/permissions'
 import { useTabLabel } from '../../shared/hooks/useTabLabel'
 import { useAuthStore } from '../../shared/store/auth'
 import type { Contact, ContactWecomRemark } from '../../shared/types'
-import MaskedContact, { maskEmail, maskPhone, maskWechat } from '../../shared/components/MaskedContact'
+import MaskedContact, { maskPhone, maskWechat } from '../../shared/components/MaskedContact'
 import { useNotePrompt } from '../../shared/components/NotePromptModal'
 import DetailHeader from '../../shared/components/DetailHeader'
 import HelpTip from '../../shared/components/HelpTip'
@@ -162,7 +161,7 @@ export default function CustomerDetailPage() {
   const notePrompt = useNotePrompt()
   const narrowScreen = viewportWidth < 1200
   const [contactModal, setContactModal] = useState(false)
-  const [contactForm, setContactForm] = useState<Partial<Contact>>({ name: '', is_primary: false })
+  const [contactForm, setContactForm] = useState<Partial<Contact>>({ name: '', wangwang: '' })
   /** 正在编辑的联系人；null = 新建。标题与提交目标都按它切换。 */
   const [contactEditing, setContactEditing] = useState<Contact | null>(null)
   /* 「查看全部」的企微备注侧栏：一个联系人可能有好几个人各填各的，
@@ -178,6 +177,9 @@ export default function CustomerDetailPage() {
   const [rating, setRating] = useState<string>(UNRATED_OPTION.value)
   const [editModal, setEditModal] = useState(false)
   const [editForm, setEditForm] = useState<CustomerPayload>({ name: '' })
+  // 客户档案上的手机/微信/旺旺/邮箱是否被脱敏；脱敏时不回填、不提交，
+  // 避免把星号写回库里（联系人的编辑已经按同一原则处理）。
+  const [editContactMasked, setEditContactMasked] = useState(false)
   const [transferCustomerId, setTransferCustomerId] = useState<number | null>(null)
   const [followersVisible, setFollowersVisible] = useState(false)
   const [followerToAdd, setFollowerToAdd] = useState<number | undefined>(undefined)
@@ -298,7 +300,7 @@ export default function CustomerDetailPage() {
     onSuccess: () => {
       Toast.success('联系人已添加')
       setContactModal(false)
-      setContactForm({ name: '', is_primary: false })
+      setContactForm({ name: '', wangwang: '' })
       setContactDupes(null)
       void queryClient.invalidateQueries({ queryKey: ['contacts', customerId] })
       void queryClient.invalidateQueries({ queryKey: ['customer', customerId] })
@@ -336,17 +338,6 @@ export default function CustomerDetailPage() {
       Toast.success('联系人已删除')
       void queryClient.invalidateQueries({ queryKey: ['contacts', customerId] })
       void queryClient.invalidateQueries({ queryKey: ['customer', customerId] })
-    },
-    onError: (error: Error) => Toast.error(error.message),
-  })
-
-  const contactPrimaryMutation = useMutation({
-    mutationFn: (contactId: number) => setPrimaryContact(contactId),
-    onSuccess: () => {
-      Toast.success('已设为主联系人')
-      void queryClient.invalidateQueries({ queryKey: ['contacts', customerId] })
-      // 核心决策人卡片也按主联系人/职位排序，一起刷
-      void queryClient.invalidateQueries({ queryKey: ['contacts-decision', customerId] })
     },
     onError: (error: Error) => Toast.error(error.message),
   })
@@ -638,7 +629,7 @@ export default function CustomerDetailPage() {
       followerIds[0] === currentUser?.id)
   /* 联系人表在「左表 + 右决策人卡」的窄容器里（1440 时左栏约 830），
      2026-11-19 实拍底部多出一条横向滚动条：列宽是写的，但 auto 布局下
-     邮箱那列按内容自然宽度撑开、外加单元格边距，五列合起来超了容器。
+     联系方式那列按内容自然宽度撑开、外加单元格边距，几列合起来超了容器。
      改成 fixed 布局（按写的宽度分配，不再让内容反推），并把手机列从 150
      收到 132 —— 打码后 `138****3633` 只需要 88，展开的 11 位也只要 88。
      1024 再隐掉「职位」：职位在右边决策人卡里本来就写着，不必占一列位置。 */
@@ -646,9 +637,9 @@ export default function CustomerDetailPage() {
     {
       title: '联系人',
       dataIndex: 'name',
-      /* 2026-12-04 主人截图：客户详情左栏只有 560 左右，原来六列并排把「邮箱」
-         压成一条缝，表头「邮箱」和下面的「-」都不在一个视觉位置上。
-         改成三列：姓名一行、职位/手机/邮箱收进第二行灰字，列宽就不再打架。
+      /* 2026-12-04 主人截图：客户详情左栏只有 560 左右，原来六列并排把联系方式
+         压成一条缝，表头和内容都不在一个视觉位置上。
+         改成三列：姓名一行、职位/手机/旺旺收进第二行灰字，列宽就不再打架。
          同日再改：整张表原来是「姓名居中、备注左贴、操作居中」三套对齐，
          右边还空一大块。现在四列全部按内容左对齐（金额类才右对齐），
          操作列贴右收口，列宽按 6:8:3 分配，不再让 264 的死宽度把表顶歪。 */
@@ -658,15 +649,19 @@ export default function CustomerDetailPage() {
         const meta = [
           !narrowScreen && row.title ? <span key="title">{row.title}</span> : null,
           row.mobile ? <MaskedContact key="mobile" value={row.mobile} masked={row.contact_masked} /> : null,
-          row.email ? <MaskedContact key="email" value={row.email} kind="email" masked={row.contact_masked} /> : null,
+          row.wangwang ? (
+            <span key="wangwang">
+              旺旺：
+              <MaskedContact value={row.wangwang} kind="wechat" masked={row.contact_masked} />
+            </span>
+          ) : null,
         ].filter(Boolean)
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
             <div style={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
               {v}
-              {row.is_primary && <Tag color="green" size="small" style={{ marginLeft: 6 }}>主</Tag>}
             </div>
-            {/* 职位/手机/邮箱全空时不画第二行：单留一个「-」挂在名字下面像个错位 */}
+            {/* 职位/手机/旺旺全空时不画第二行：单留一个「-」挂在名字下面像个错位 */}
             {meta.length > 0 && (
               <div
                 style={{
@@ -831,16 +826,12 @@ export default function CustomerDetailPage() {
     },
     {
       title: '操作',
-      /* 三列之后操作列不必再挤：桌面 176 足够「设为主联系人 / 编辑 / 删除」，
-         窄屏只有编辑删除，140 就够。 */
+      /* 操作列只放「编辑 / 删除」；宽度按这两个动作收口。 */
       width: narrowScreen ? 140 : 176,
       align: 'right' as const,
       render: (_: unknown, row: Contact) =>
         canEditContact ? (
           <span style={{ display: 'inline-flex', gap: 10, alignItems: 'center', justifyContent: 'flex-end', width: '100%' }}>
-            {!row.is_primary && (
-              <button type="button" className="crm-text-action" onClick={() => contactPrimaryMutation.mutate(row.id)}>设为主联系人</button>
-            )}
             <button type="button" className="crm-text-action"
               onClick={() => {
                 setContactEditing(row)
@@ -853,7 +844,7 @@ export default function CustomerDetailPage() {
                   phone: row.contact_masked ? '' : (row.phone ?? ''),
                   email: row.contact_masked ? '' : (row.email ?? ''),
                   wechat: row.contact_masked ? '' : (row.wechat ?? ''),
-                  is_primary: row.is_primary,
+                  wangwang: row.contact_masked ? '' : (row.wangwang ?? ''),
                   remark: row.remark ?? '',
                 })
                 setContactDupes(null)
@@ -918,6 +909,9 @@ export default function CustomerDetailPage() {
               <Button
                 type="tertiary"
                 onClick={() => {
+                  const masked = [customer.phone, customer.wechat, customer.wangwang, customer.email]
+                    .some((value) => Boolean(value && value.includes('*')))
+                  setEditContactMasked(masked)
                   setEditForm({
                     name: customer.name,
                     customer_type: customer.customer_type === '企业' || customer.customer_type === '个人'
@@ -928,7 +922,12 @@ export default function CustomerDetailPage() {
                     address: customer.address ?? '',
                     tax_no: customer.tax_no ?? '',
                     legal_person: customer.legal_person ?? '',
+                    phone: masked ? '' : (customer.phone ?? ''),
+                    wechat: masked ? '' : (customer.wechat ?? ''),
+                    wangwang: masked ? '' : (customer.wangwang ?? ''),
+                    email: masked ? '' : (customer.email ?? ''),
                     source: displayCustomerSource(customer.source),
+                    alibaba_shop: customer.alibaba_shop ?? '',
                     level: customer.level ?? null,
                     remark: customer.remark ?? '',
                   })
@@ -1092,6 +1091,7 @@ export default function CustomerDetailPage() {
               {/* 来源原来只在头部信息行里，概览字段看不到；新建/编辑填了来源后
                   用户找不到落点，所以在概览里补一个固定字段。 */}
               <Field label="客户来源" value={displayCustomerSource(customer.source) || '-'} />
+              <Field label="阿里巴巴店铺" value={customer.alibaba_shop ?? '-'} hideIfEmpty />
               <Field
                 label="国家 / 地区"
                 value={
@@ -1105,9 +1105,13 @@ export default function CustomerDetailPage() {
               <Field label="法定代表人" value={customer.legal_person ?? '-'} hideIfEmpty />
               {/* 个人客户就是本人：联系方式在客户档案上，不在联系人里（2026-12-05）。
                   后端已按联系人同一套权限脱敏；这里是"有权限的人也不一眼摊开"。 */}
-              <Field label="手机号" value={maskOwn(customer.phone, maskPhone)} hideIfEmpty />
-              <Field label="微信号" value={maskOwn(customer.wechat, maskWechat)} hideIfEmpty />
-              <Field label="邮箱" value={maskOwn(customer.email, maskEmail)} hideIfEmpty />
+              {customer.customer_type === '个人' && (
+                <>
+                  <Field label="手机号" value={maskOwn(customer.phone, maskPhone)} hideIfEmpty />
+                  <Field label="微信号" value={maskOwn(customer.wechat, maskWechat)} hideIfEmpty />
+                  <Field label="阿里旺旺名称" value={maskOwn(customer.wangwang, maskWechat)} hideIfEmpty />
+                </>
+              )}
               <Field label="官网域名" value={customer.domain ?? '-'} hideIfEmpty />
               <Field
                 className="customer-field-wide"
@@ -1265,8 +1269,7 @@ export default function CustomerDetailPage() {
                   {/* 说清"这是谁的联系人"（主人 2026-10-13：「我都不知道是填自己公司的
                       联系人还是填客户那边的联系人」）。
                       事实依据：`contacts.customer_id → customers` 是外键，
-                      库里还有"一个客户最多一个主联系人"的约束，
-                      决策人卡片叫「客户决策关系图」—— 这里记的是**客户单位的人**。
+                      这里记的是**客户单位的人**。
                       自己公司的人在这套系统里是账号（users），不走这张表。 */}
                   <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginRight: 12 }}>
                     这里记的是「客户单位」的联系人（对方公司的采购、技术、老板等），不是你同事
@@ -1285,7 +1288,7 @@ export default function CustomerDetailPage() {
                       type="primary"
                       onClick={() => {
                         setContactEditing(null)
-                        setContactForm({ name: '', is_primary: false })
+                        setContactForm({ name: '', wangwang: '' })
                         setContactDupes(null)
                         setContactModal(true)
                       }}
@@ -1305,9 +1308,9 @@ export default function CustomerDetailPage() {
                   loading={contactsQuery.isLoading}
                   rowKey="id"
                   pagination={false}
-                  /* fixed + 上面那组写死的列宽：列不会再被长邮箱内容撑开 */
+                  /* fixed + 上面那组写死的列宽：列不会再被长内容撑开 */
                   tableLayout="fixed"
-                  /* 邮箱列没有固定宽 —— fixed 布局下它拿剩下的空间，长邮箱这里截断。 */
+                  /* 备注列没有固定宽 —— fixed 布局下它拿剩下的空间，长内容这里截断。 */
 
                   empty={contactsQuery.isError ? (
                     <div role="alert">
@@ -1370,7 +1373,7 @@ export default function CustomerDetailPage() {
                   </section>
                 )}
               </div>
-              {/* 核心决策人卡片（设计稿客户详情右栏）：窄屏时整块落到下方 */}
+              {/* 联系人卡片：所有联系人平铺，窄屏时整块落到下方 */}
               <div className="split-side">
                 <DecisionMakerCard customerId={customerId} boxed={false} />
               </div>
@@ -1735,6 +1738,16 @@ export default function CustomerDetailPage() {
             Toast.warning('联系人姓名必填')
             return
           }
+          const parentHasChannel = Boolean(customer?.alibaba_shop?.trim())
+            || [customer?.phone, customer?.wechat, customer?.wangwang]
+              .some((value) => (value ?? '').trim() && !(value ?? '').includes('*'))
+          if (!Boolean(contactEditing?.contact_masked)
+            && ![contactForm.mobile, contactForm.phone, contactForm.wechat, contactForm.wangwang]
+              .some((value) => (value ?? '').trim())
+            && !parentHasChannel) {
+            Toast.warning('联系方式、微信号、阿里巴巴、旺旺名称至少填一项')
+            return
+          }
           // 脱敏字段（星号）绝不提交：提交了会把真实号码覆盖成星号串。
           // 编辑时按 masked 挑掉这几个键；新建时本来就没有脱敏一说。
           const masked = Boolean(contactEditing?.contact_masked)
@@ -1743,7 +1756,6 @@ export default function CustomerDetailPage() {
                 name: contactForm.name,
                 title: contactForm.title ?? null,
                 department: contactForm.department ?? null,
-                is_primary: contactForm.is_primary,
                 remark: contactForm.remark ?? null,
               }
             : contactForm
@@ -1783,7 +1795,7 @@ export default function CustomerDetailPage() {
           {/* 联系方式整块：脱敏时**锁住并说明**，而不是显示星号让人以为库里就是星号 */}
           {contactEditing?.contact_masked && (
             <BlockedHint reasons={[
-              '你对这条联系人的手机、座机、邮箱、微信号没有完整查看权限（显示为星号），所以这里不能改，也不会把这几个字段提交上去。',
+              '你对这条联系人的手机、微信号、阿里旺旺名称没有完整查看权限（显示为星号），所以这里不能改，也不会把这几个字段提交上去。',
               '要改联系方式：请让客户跟进人本人操作，或请管理员为你开通「客户联系方式完整查看」权限后重试。',
             ]} action="修改联系方式" />
           )}
@@ -1793,28 +1805,8 @@ export default function CustomerDetailPage() {
               <Input
                 value={contactForm.mobile ?? ''}
                 disabled={Boolean(contactEditing?.contact_masked)}
-                placeholder={contactEditing?.contact_masked ? '（无权限查看，不可修改）' : undefined}
+                placeholder={contactEditing?.contact_masked ? '（无权限查看，不可修改）' : '手机号'}
                 onChange={(value) => setContactForm({ ...contactForm, mobile: value })}
-              />
-            </div>
-            <div style={{ flex: 1 }}>
-              <div style={{ marginBottom: 4 }}>座机</div>
-              <Input
-                value={contactForm.phone ?? ''}
-                disabled={Boolean(contactEditing?.contact_masked)}
-                placeholder={contactEditing?.contact_masked ? '（无权限查看，不可修改）' : '0571-88888888'}
-                onChange={(value) => setContactForm({ ...contactForm, phone: value })}
-              />
-            </div>
-          </div>
-          <div style={{ display: 'flex', gap: 12 }}>
-            <div style={{ flex: 1 }}>
-              <div style={{ marginBottom: 4 }}>邮箱</div>
-              <Input
-                value={contactForm.email ?? ''}
-                disabled={Boolean(contactEditing?.contact_masked)}
-                placeholder={contactEditing?.contact_masked ? '（无权限查看，不可修改）' : undefined}
-                onChange={(value) => setContactForm({ ...contactForm, email: value })}
               />
             </div>
             <div style={{ flex: 1 }}>
@@ -1826,6 +1818,15 @@ export default function CustomerDetailPage() {
                 onChange={(value) => setContactForm({ ...contactForm, wechat: value })}
               />
             </div>
+            <div style={{ flex: 1 }}>
+              <div style={{ marginBottom: 4 }}>阿里旺旺名称</div>
+              <Input
+                value={contactForm.wangwang ?? ''}
+                disabled={Boolean(contactEditing?.contact_masked)}
+                placeholder={contactEditing?.contact_masked ? '（无权限查看，不可修改）' : '例如：宏远包装'}
+                onChange={(value) => setContactForm({ ...contactForm, wangwang: value })}
+              />
+            </div>
           </div>
           <div>
             <div style={{ marginBottom: 4 }}>备注</div>
@@ -1835,19 +1836,6 @@ export default function CustomerDetailPage() {
               onChange={(value) => setContactForm({ ...contactForm, remark: value })}
               placeholder="例如：只有上午在、只认邮件沟通…"
             />
-          </div>
-          {/* 主联系人：以前这个勾选框**根本不存在**，表单固定传 false，
-              于是"谁拍板"只能靠职位关键词猜。后端一直支持，这里补上。 */}
-          <div>
-            <Checkbox
-              checked={Boolean(contactForm.is_primary)}
-              onChange={(e) => setContactForm({ ...contactForm, is_primary: Boolean(e.target.checked) })}
-            >
-              设为主联系人
-            </Checkbox>
-            <div className="label-hint" style={{ marginLeft: 0 }}>
-              一个客户只能有一个主联系人，勾上之后原来那位会自动取消；核心决策人卡片会优先显示它。
-            </div>
           </div>
           {/* 查重只在**新建**时有意义：编辑自己时查重会把这条本身查出来。
               所以整块（标题行 + 结果）都跟着 `!contactEditing` 走。 */}
@@ -2019,7 +2007,7 @@ export default function CustomerDetailPage() {
       </Modal>
 
       <Modal
-        width={520}
+        width="min(920px, calc(100vw - 32px))"
         title="编辑客户"
         visible={editModal}
         onCancel={() => setEditModal(false)}
@@ -2028,84 +2016,175 @@ export default function CustomerDetailPage() {
             Toast.warning('客户名称必填')
             return
           }
-          editMutation.mutate(editForm)
+          const payload = { ...editForm }
+          if (editContactMasked) {
+            // 脱敏值不回写：这几个字段整块不提交，保持库里原值。
+            delete payload.phone
+            delete payload.wechat
+            delete payload.wangwang
+            delete payload.email
+          }
+          if (editForm.customer_type === '企业') {
+            // 企业客户本身不存联系人方式：手机/微信/旺旺都在联系人上。
+            // 表单里可能残留从个人客户切过来的值，不提交，避免又写回公司档案。
+            delete payload.phone
+            delete payload.wechat
+            delete payload.wangwang
+          }
+          if (editForm.customer_type === '个人' && !editContactMasked) {
+            const alibabaShop = editForm.source === '阿里巴巴店铺' ? payload.alibaba_shop : ''
+            const hasChannel = [payload.phone, payload.wechat, payload.wangwang, alibabaShop]
+              .some((value) => (value ?? '').trim())
+            if (!hasChannel) {
+              Toast.warning('联系方式、微信号、阿里巴巴、旺旺名称至少填一项')
+              return
+            }
+          }
+          editMutation.mutate(payload)
         }}
         confirmLoading={editMutation.isPending}
         okText="保存"
       >
-        <div style={{ display: 'grid', gap: 12 }}>
-          <div>
-            <FormLabel>客户类型</FormLabel>
-            <Select
-              aria-label="客户类型"
-              value={editForm.customer_type}
-              placeholder="选择客户类型"
-              optionList={[{ value: '企业', label: '企业客户' }, { value: '个人', label: '个人客户' }]}
-              onChange={(value) => {
-                if (value === '企业' || value === '个人') {
-                  setEditForm((current) => ({ ...current, customer_type: value }))
-                }
-              }}
-              style={{ width: '100%' }}
-            />
-          </div>
-          <div>
-            <FormLabel required>{editForm.customer_type === '个人' ? '客户姓名' : editForm.customer_type === '企业' ? '企业名称' : '客户名称'}</FormLabel>
-            <Input value={editForm.name} onChange={(v) => setEditForm({ ...editForm, name: v })} />
-          </div>
-          <div style={{ display: 'flex', gap: 12 }}>
-            <div style={{ flex: 1 }}>
-              <div style={{ marginBottom: 4 }}>客户简称</div>
-              <Input
-                value={editForm.short_name ?? ''}
-                onChange={(v) => setEditForm({ ...editForm, short_name: v })}
-              />
-            </div>
-            <div style={{ flex: 1 }}>
-              <div style={{ marginBottom: 4 }}>客户等级</div>
+        {/* 2026-12-08：弹窗原来固定 520 宽、所有字段竖着排，页面被拉成一条窄长卷。
+            这里把可用宽度让出来，两列排布；窄屏自动落成一列，不写死列数。 */}
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(320px, 100%), 1fr))',
+            gap: '12px 16px',
+            alignItems: 'start',
+          }}
+        >
+          <div
+            style={{
+              gridColumn: '1 / -1',
+              display: 'grid',
+              gridTemplateColumns: 'minmax(180px, 0.7fr) minmax(0, 1.3fr)',
+              gap: 16,
+            }}
+          >
+            <div style={{ minWidth: 0 }}>
+              <FormLabel>客户类型</FormLabel>
               <Select
-                value={customerLevelValue(editForm.level)}
-                onChange={(v) => setEditForm({ ...editForm, level: customerLevelPayload(v) })}
-                optionList={[UNRATED_OPTION, ...withCurrentCustomerLevel(customerLevelsQuery.data, editForm.level)]}
+                aria-label="客户类型"
+                value={editForm.customer_type}
+                placeholder="选择客户类型"
+                optionList={[{ value: '企业', label: '企业客户' }, { value: '个人', label: '个人客户' }]}
+                onChange={(value) => {
+                  if (value === '企业' || value === '个人') {
+                    setEditForm((current) => ({ ...current, customer_type: value }))
+                  }
+                }}
                 style={{ width: '100%' }}
               />
             </div>
-          </div>
-          <div style={{ display: 'flex', gap: 12 }}>
-            <div style={{ flex: 1 }}>
-              <div style={{ marginBottom: 4 }}>省份 / 地区</div>
-              <Input
-                value={editForm.region ?? ''}
-                onChange={(v) => setEditForm({ ...editForm, region: v })}
-              />
-            </div>
-            <div style={{ flex: 1 }}>
-              <div style={{ marginBottom: 4 }}>客户来源</div>
-              <Input
-                value={editForm.source ?? ''}
-                onChange={(v) => setEditForm({ ...editForm, source: v })}
-              />
+            <div style={{ minWidth: 0 }}>
+              <FormLabel required>{editForm.customer_type === '个人' ? '客户姓名' : editForm.customer_type === '企业' ? '企业名称' : '客户名称'}</FormLabel>
+              <Input value={editForm.name} onChange={(v) => setEditForm({ ...editForm, name: v })} />
             </div>
           </div>
-          <div>
+
+          <div style={{ minWidth: 0 }}>
+            <div style={{ marginBottom: 4 }}>客户简称</div>
+            <Input
+              value={editForm.short_name ?? ''}
+              onChange={(v) => setEditForm({ ...editForm, short_name: v })}
+            />
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ marginBottom: 4 }}>客户等级</div>
+            <Select
+              value={customerLevelValue(editForm.level)}
+              onChange={(v) => setEditForm({ ...editForm, level: customerLevelPayload(v) })}
+              optionList={[UNRATED_OPTION, ...withCurrentCustomerLevel(customerLevelsQuery.data, editForm.level)]}
+              style={{ width: '100%' }}
+            />
+          </div>
+
+          <div style={{ minWidth: 0 }}>
+            <div style={{ marginBottom: 4 }}>省份 / 地区</div>
+            <Input
+              value={editForm.region ?? ''}
+              onChange={(v) => setEditForm({ ...editForm, region: v })}
+            />
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <div style={{ marginBottom: 4 }}>客户来源</div>
+            <Input
+              value={editForm.source ?? ''}
+              placeholder="例如：企业微信、阿里巴巴店铺"
+              onChange={(v) => setEditForm({ ...editForm, source: v })}
+            />
+          </div>
+
+          {(editForm.source === '阿里巴巴店铺' || Boolean((editForm.alibaba_shop ?? '').trim())) && (
+            <div style={{ minWidth: 0 }}>
+              <div style={{ marginBottom: 4 }}>阿里巴巴店铺名称</div>
+              <Input
+                value={editForm.alibaba_shop ?? ''}
+                placeholder="来源为阿里巴巴店铺时填写具体店铺"
+                onChange={(v) => setEditForm({ ...editForm, alibaba_shop: v })}
+              />
+            </div>
+          )}
+          {editForm.customer_type === '个人' && (
+            <div style={{ minWidth: 0 }}>
+              <div style={{ marginBottom: 4 }}>阿里旺旺名称</div>
+              <Input
+                value={editForm.wangwang ?? ''}
+                disabled={editContactMasked}
+                placeholder={editContactMasked ? '（无权限查看，不可修改）' : '例如：宏远包装'}
+                onChange={(v) => setEditForm({ ...editForm, wangwang: v })}
+              />
+              <div style={{ marginTop: 4, fontSize: 12, color: 'var(--crm-text-3)' }}>
+                联系方式、微信号、阿里巴巴、旺旺名称至少填一项。
+              </div>
+            </div>
+          )}
+
+          {editForm.customer_type === '个人' && (
+            <>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ marginBottom: 4 }}>联系方式</div>
+                <Input
+                  value={editForm.phone ?? ''}
+                  disabled={editContactMasked}
+                  placeholder={editContactMasked ? '（无权限查看，不可修改）' : '手机号'}
+                  onChange={(v) => setEditForm({ ...editForm, phone: v })}
+                />
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ marginBottom: 4 }}>微信号</div>
+                <Input
+                  value={editForm.wechat ?? ''}
+                  disabled={editContactMasked}
+                  placeholder={editContactMasked ? '（无权限查看，不可修改）' : undefined}
+                  onChange={(v) => setEditForm({ ...editForm, wechat: v })}
+                />
+              </div>
+            </>
+          )}
+
+          <div style={{ gridColumn: '1 / -1', minWidth: 0 }}>
             <div style={{ marginBottom: 4 }}>详细地址</div>
             <Input
               value={editForm.address ?? ''}
               onChange={(v) => setEditForm({ ...editForm, address: v })}
             />
           </div>
-          <div>
+
+          <div style={{ minWidth: 0 }}>
             <div style={{ marginBottom: 4 }}>统一社会信用代码</div>
             <Input
               value={editForm.tax_no ?? ''}
               placeholder="例：91440300708461136T"
               onChange={(v) => setEditForm({ ...editForm, tax_no: v })}
             />
-            <div style={{ marginTop: 4, fontSize: 12, color: 'var(--crm-text-3)' }}>
+            <div style={{ marginTop: 4, fontSize: 12, color: 'var(--crm-text-3)', lineHeight: 1.5 }}>
               18 位统一社会信用代码（营业执照右上角，最后一位是校验码）；个人、境外客户可留空
             </div>
           </div>
-          <div>
+          <div style={{ minWidth: 0 }}>
             {/* 2026-12-07 新加：合同甲方段和开票资料都要法定代表人 */}
             <div style={{ marginBottom: 4 }}>法定代表人</div>
             <Input
@@ -2114,7 +2193,8 @@ export default function CustomerDetailPage() {
               onChange={(v) => setEditForm({ ...editForm, legal_person: v })}
             />
           </div>
-          <div>
+
+          <div style={{ gridColumn: '1 / -1', minWidth: 0 }}>
             <div style={{ marginBottom: 4 }}>备注</div>
             <Input
               value={editForm.remark ?? ''}

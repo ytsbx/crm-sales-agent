@@ -19,6 +19,17 @@ export interface CustomerQuery {
   page_size?: number
 }
 
+export interface CustomerContactPayload {
+  name: string
+  mobile?: string | null
+  phone?: string | null
+  email?: string | null
+  wechat?: string | null
+  wangwang?: string | null
+  title?: string | null
+  department?: string | null
+}
+
 export interface CustomerPayload {
   name: string
   customer_type?: '企业' | '个人'
@@ -32,9 +43,19 @@ export interface CustomerPayload {
   tax_no?: string | null
   /** 法定代表人（2026-12-07）：开票资料与合同甲方段要这一项 */
   legal_person?: string | null
+  /** 个人客户本人的联系方式；企业客户看联系人 */
+  phone?: string | null
+  wechat?: string | null
+  /** 阿里旺旺名称（2026-12-08）：个人客户本人使用 */
+  wangwang?: string | null
+  email?: string | null
   source?: string | null
+  /** 阿里巴巴店铺名称（2026-12-08）：来源为“阿里巴巴店铺”时记录 */
+  alibaba_shop?: string | null
   level?: string | null
   remark?: string | null
+  /** 新建企业客户时顺带录入的第一位联系人 */
+  contact?: CustomerContactPayload | null
   /**
    * 客户没有默认负责人（2026-11-27）：创建人自动成为跟进人，
    * 其他人通过「跟进人」入口添加，不再在创建时指定。
@@ -223,14 +244,9 @@ export function updateContact(contactId: number, payload: Partial<Contact>) {
   return api.patch<Contact>(`/contacts/${contactId}`, payload)
 }
 
-/** 删联系人（软删）。同一客户的主联系人被删后主位自然空出。 */
+/** 删联系人（软删）。 */
 export function deleteContact(contactId: number) {
   return api.delete<null>(`/contacts/${contactId}`)
-}
-
-/** 设为主联系人（同一客户下只能有一个，后端会把其余的清掉）。 */
-export function setPrimaryContact(contactId: number) {
-  return api.post<Contact>(`/contacts/${contactId}/set-primary`)
 }
 
 export function transferCustomer(

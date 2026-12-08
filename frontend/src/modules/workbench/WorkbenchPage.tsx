@@ -1029,7 +1029,7 @@ export default function WorkbenchPage() {
                 </div>
                 <div style={{ marginTop: 4, fontSize: 12, color: 'var(--crm-text-2)' }}>
                   跟进人：{(row.followers ?? []).map((item) => item.name).join('、') || '（无）'}
-                  {row.contact_name ? ' · 主联系人：' : ''}
+                  {row.contact_name ? ' · 联系人：' : ''}
                   {row.contact_name}
                   {row.contact_name && row.contact_phone ? (
                     <>

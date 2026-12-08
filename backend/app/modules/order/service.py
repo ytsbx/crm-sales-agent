@@ -31,7 +31,7 @@ from app.modules.order.schema import ShipmentFreightAmounts
 # 不再混用 `date.today()`（跟宿主机走）与 `now(UTC).date()`。
 from app.core.timebase import today_business
 from app.modules.payment.model import PaymentRecord, ReceivablePlan
-from app.modules.quote.model import QuoteItem, QuoteVersion
+from app.modules.quote.model import Quote, QuoteItem, QuoteVersion
 from app.modules.user.model import User
 
 
@@ -239,32 +239,12 @@ async def ensure_no_active_order_for_quote(session: AsyncSession, quote_id: int,
         raise AppError(ErrorCode.DUPLICATE_CONVERT, f"这张报价已生成有效订单{number}，请在原订单中处理", 409)
 
 
-async def create_order_from_quote(
-    session: AsyncSession,
-    *,
-    version: QuoteVersion,
-    user_id: int,
-    user=None,
-    delivery_date: date | None = None,
-    remark: str | None = None,
-    owner_id: int | None = None,
-    receivable_plan=None,
-) -> SalesOrder:
-    """已接受的报价只保留一张有效订单。取消后重新确认新版才能补单。"""
-    from app.modules.quote.model import Quote
+async def check_quote_conversion(
+    session: AsyncSession, *, quote: Quote, version: QuoteVersion, user=None,
+) -> tuple[str, list[QuoteItem]]:
+    """Read the requirements shared by diagnosis and the locked write path."""
     from app.modules.quote.lifecycle import ensure_current_version
 
-    parent = await session.get(Quote, version.quote_id)
-    if parent and parent.opportunity_id:
-        from app.modules.opportunity.model import Opportunity
-        await session.execute(select(Opportunity).where(Opportunity.id == parent.opportunity_id).with_for_update())
-    quote = (await session.execute(select(Quote).where(Quote.id == version.quote_id)
-             .with_for_update().execution_options(populate_existing=True))).scalar_one_or_none()
-    if quote is None or quote.deleted_at is not None:
-        raise AppError(ErrorCode.NOT_FOUND, "报价单不存在或已删除", 404)
-    version = (await session.execute(select(QuoteVersion).where(QuoteVersion.id == version.id)
-               .with_for_update().execution_options(populate_existing=True))).scalar_one()
-    # 持有报价行锁后检查，跨版本及不同转单入口共用同一个互斥点。
     await ensure_no_active_order_for_quote(session, quote.id, user=user)
     existing = (
         await session.execute(
@@ -274,11 +254,9 @@ async def create_order_from_quote(
     if existing is not None:
         if existing.status == "cancelled":
             raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "此版本的订单已取消，请新建报价版本并让客户重新确认后再下单", 422)
-        raise AppError(
-            ErrorCode.DUPLICATE_CONVERT,
-            f"该报价版本已经转过订单（{existing.order_no}）",
-            409,
-        )
+        reference = await quote_order_reference(session, user, existing) if user is not None else None
+        number = f"（{reference['order_no']}）" if reference else ""
+        raise AppError(ErrorCode.DUPLICATE_CONVERT, f"该报价版本已经转过订单{number}", 409)
 
     ensure_current_version(quote, version)
     currency = await ensure_currency_allowed(session, version.currency, label="报价币种")
@@ -287,9 +265,7 @@ async def create_order_from_quote(
         raise AppError(ErrorCode.NOT_FOUND, "报价关联客户不存在或已删除，不能正式下单", 404)
     if version.approval_status != "approved":
         raise AppError(ErrorCode.APPROVAL_PENDING, "报价未通过审批，不能转订单", 422)
-    from app.modules.quote.service import (
-        ensure_items_cost_complete, is_logistics_charge, quote_charge_freight_payer, version_charges,
-    )
+    from app.modules.quote.service import ensure_items_cost_complete
     await ensure_items_cost_complete(session, version_id=version.id)
     if quote.status != "accepted" or version.accepted_at is None or version.sent_at is None or version.declined_at is not None:
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "只有客户已接受的当前报价版本才能正式下单", 422)
@@ -303,6 +279,47 @@ async def create_order_from_quote(
             f"报价已过有效期（{quote.valid_until}），请刷新版本后再转订单",
             422,
         )
+
+    items = (
+        await session.execute(
+            select(QuoteItem).where(QuoteItem.quote_version_id == version.id)
+        )
+    ).scalars().all()
+    goods_amount = sum((line_amount(item.quantity, item.quoted_price) for item in items), Decimal(0))
+    if goods_amount != version.subtotal_amount:
+        raise AppError(
+            ErrorCode.PARAM_ERROR,
+            "报价货款与逐行金额合计不一致，请新建版本重新核对金额并取得客户确认后再下单",
+            422,
+        )
+
+    return currency, list(items)
+
+
+async def create_order_from_quote(
+    session: AsyncSession,
+    *,
+    version: QuoteVersion,
+    user_id: int,
+    user=None,
+    delivery_date: date | None = None,
+    remark: str | None = None,
+    owner_id: int | None = None,
+    receivable_plan=None,
+) -> SalesOrder:
+    """已接受的报价只保留一张有效订单。取消后重新确认新版才能补单。"""
+    parent = await session.get(Quote, version.quote_id)
+    if parent and parent.opportunity_id:
+        from app.modules.opportunity.model import Opportunity
+        await session.execute(select(Opportunity).where(Opportunity.id == parent.opportunity_id).with_for_update())
+    quote = (await session.execute(select(Quote).where(Quote.id == version.quote_id)
+             .with_for_update().execution_options(populate_existing=True))).scalar_one_or_none()
+    if quote is None or quote.deleted_at is not None:
+        raise AppError(ErrorCode.NOT_FOUND, "报价单不存在或已删除", 404)
+    version = (await session.execute(select(QuoteVersion).where(QuoteVersion.id == version.id)
+               .with_for_update().execution_options(populate_existing=True))).scalar_one()
+    # 转单持有报价锁时复用只读前置校验。
+    currency, items = await check_quote_conversion(session, quote=quote, version=version, user=user)
 
     # 交期回退（模块⑤）：请求没带交期时，取该商机需求明细里最早的非空交期——
     # 销售在需求明细里填过一遍的交期，不该让跟单再手填一遍；
@@ -324,18 +341,7 @@ async def create_order_from_quote(
             )
         ).scalar_one_or_none()
 
-    items = (
-        await session.execute(
-            select(QuoteItem).where(QuoteItem.quote_version_id == version.id)
-        )
-    ).scalars().all()
-    goods_amount = sum((line_amount(item.quantity, item.quoted_price) for item in items), Decimal(0))
-    if goods_amount != version.subtotal_amount:
-        raise AppError(
-            ErrorCode.PARAM_ERROR,
-            "报价货款与逐行金额合计不一致，请新建版本重新核对金额并取得客户确认后再下单",
-            422,
-        )
+    from app.modules.quote.service import is_logistics_charge, quote_charge_freight_payer, version_charges
 
     freight_charges = [charge for charge in await version_charges(session, version.id) if is_logistics_charge(charge)]
     freight_payer = (
@@ -426,7 +432,7 @@ async def create_order_from_quote(
     #   · 传了 → 按比例分多期，名称/到期日按下标对齐，缺的回落。
     # 金额算法与 `POST /orders/{id}/receivables/generate` **同一口径**：
     # 前期四舍五入到分、**末期补差额**，所以各期之和严格等于订单总额。
-    default_due = effective_delivery or (today + timedelta(days=30))
+    default_due = effective_delivery or (today_business() + timedelta(days=30))
     total_amount = version.total_amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     if receivable_plan is None or not getattr(receivable_plan, "ratios", None):
         session.add(
@@ -1167,6 +1173,13 @@ def record_order_freight_payer(order: SalesOrder, freight: ShipmentFreightAmount
     order.freight_payer = payer
 
 
+def ensure_shipment_batch_pending(batch: OrderShipmentBatch) -> None:
+    if batch.status == "shipped":
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "该批次已登记发货")
+    if batch.status == "cancelled":
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "该批次已取消")
+
+
 async def ship_shipment_batch(
     session: AsyncSession,
     order: SalesOrder,
@@ -1186,10 +1199,7 @@ async def ship_shipment_batch(
         select(OrderShipmentBatch).where(OrderShipmentBatch.id == batch.id)
         .with_for_update().execution_options(populate_existing=True)
     )).scalar_one()
-    if batch.status == "shipped":
-        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "该批次已登记发货")
-    if batch.status == "cancelled":
-        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "该批次已取消")
+    ensure_shipment_batch_pending(batch)
 
     # ---- 实际发货日不得晚于**业务今天**（第三批审查 P2，2026-10-12）----
     #
