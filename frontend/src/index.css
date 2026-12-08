@@ -4018,6 +4018,13 @@ table:not(.semi-table) td {
 .semi-select.semi-select-single .semi-select-content-wrapper {
   height: 100% !important;
 }
+/* 2026-12-08 主人截图：「归档人」里输入的「问我」贴着框底，上面空一截。
+   单选 Select 的内容盒 = 36px 触发器 − 上下各 7px 内边距 = 20px，可搜索的
+   Input 被 height:100% 压到 20px 后，行高仍是 Semi 的 32px —— 单行文字在
+   比它矮的盒子里垂直居中时基线会往下掉。把行高锁成内容盒高度，与盒子同高即居中。 */
+.semi-select.semi-select-single .semi-select-content-wrapper .semi-input {
+  line-height: 20px !important;
+}
 .semi-select .semi-input-wrapper,
 .semi-select .semi-input-wrapper:hover,
 .semi-select .semi-input-wrapper-focus,
