@@ -161,230 +161,126 @@
   padding: 24px 0;
 }
 
-/* 右侧套装详情 */
-.bundle-detail-sheet .semi-sidesheet-header {
-  gap: 8px;
-}
-
-.bundle-detail-sheet .semi-sidesheet-title {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.bundle-detail-sheet .semi-sidesheet-close {
-  flex: none;
-}
-
-.bundle-detail {
-  display: flex;
-  flex-direction: column;
-  gap: 22px;
-  padding-bottom: 8px;
-}
-
-.bundle-detail-hero {
-  display: flex;
-  align-items: flex-start;
-  gap: 18px;
-  padding-bottom: 20px;
-  border-bottom: 1px solid #edf0f5;
-}
-
-.bundle-detail-hero .product-thumb {
-  width: 128px;
-  height: 128px;
-  flex: none;
-  border-radius: 10px;
-}
-
-.bundle-detail-hero .product-thumb-placeholder {
-  width: 36px;
-  height: 36px;
-}
-
-.bundle-detail-summary {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  min-width: 0;
-  padding-top: 4px;
-}
-
-.bundle-detail-summary-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.bundle-detail-code {
-  color: var(--crm-text-2);
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-
-.bundle-detail-parent {
-  color: var(--crm-text-3);
-  font-size: 12px;
-  line-height: 1.6;
-  overflow-wrap: anywhere;
-}
-
-.bundle-detail-parent a {
+/* 套装详情独立页：和产品详情共用 DetailHeader，正文只留三块指标 + 组成表。 */
+.bundle-detail-page .bundle-detail-parent-link {
   color: var(--crm-primary);
   text-decoration: none;
 }
 
-.bundle-detail-parent-link {
-  display: flex;
-  align-items: baseline;
-  gap: 4px;
-  width: fit-content;
-  max-width: 100%;
-}
-
-.bundle-detail-parent a:hover {
+.bundle-detail-page .bundle-detail-parent-link:hover {
   text-decoration: underline;
 }
 
-.bundle-detail-metrics {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.bundle-detail-metrics > div {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  padding: 12px 14px;
-  border: 1px solid #e8edf5;
-  border-radius: 8px;
-  background: #f8faff;
-}
-
-.bundle-detail-metrics span {
-  color: var(--crm-text-3);
-  font-size: 11px;
-}
-
-.bundle-detail-metrics strong {
-  color: var(--crm-text);
-  font-size: 15px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.bundle-detail-metrics strong.is-empty {
-  color: var(--crm-text-3);
-  font-size: 13px;
-  font-weight: 400;
-}
-
-.bundle-detail-section {
-  min-width: 0;
-}
-
-.bundle-detail-section-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 12px;
-}
-
-.bundle-detail-section-head h3 {
-  margin: 0;
-  color: var(--crm-text);
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.bundle-detail-section-head span {
-  color: var(--crm-text-3);
-  font-size: 11px;
-}
-
-.bundle-detail-components {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 0;
-  margin: 0;
-  list-style: none;
-}
-
-.bundle-detail-component {
-  overflow: hidden;
-  border: 1px solid #e9edf4;
-  border-radius: 8px;
-  background: #fff;
-}
-
-.bundle-detail-component:hover {
-  border-color: #c8d8f2;
-}
-
-.bundle-detail-component-link {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 12px 14px;
-  color: inherit;
+.bundle-detail-price-link {
+  color: var(--crm-primary);
+  font-size: 12px;
   text-decoration: none;
 }
 
-.bundle-detail-component-link:hover {
-  background: #f8faff;
+.bundle-detail-price-link:hover {
+  text-decoration: underline;
 }
 
-.bundle-detail-component-link:focus-visible {
-  outline: 2px solid var(--crm-primary);
-  outline-offset: -2px;
+.bundle-page-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-bottom: var(--crm-space-4);
+  overflow: hidden;
+  border: 1px solid #e8edf5;
+  border-radius: 12px;
+  background: #fff;
 }
 
-.bundle-detail-component-copy {
+.bundle-page-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 16px 20px;
+}
+
+.bundle-page-stat + .bundle-page-stat {
+  border-left: 1px solid #edf1f7;
+}
+
+.bundle-page-stat > span {
+  color: var(--crm-text-3);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.bundle-page-stat > strong {
+  color: var(--crm-text);
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+.bundle-page-stat > strong.is-empty {
+  color: var(--crm-text-3);
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.bundle-section-total {
+  color: var(--crm-text-3);
+  font-size: 12px;
+}
+
+.bundle-component-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell {
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+
+/* 全站表格默认居中；套装组成是一段段文字，左对齐才读得顺，操作列贴右。 */
+.bundle-component-table .semi-table-thead > .semi-table-row > .semi-table-row-head:first-child,
+.bundle-component-table .semi-table-thead > .semi-table-row > .semi-table-row-head:nth-child(2),
+.bundle-component-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:first-child,
+.bundle-component-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:nth-child(2) {
+  text-align: left !important;
+}
+
+.bundle-component-table .semi-table-thead > .semi-table-row > .semi-table-row-head:last-child,
+.bundle-component-table .semi-table-tbody > .semi-table-row > .semi-table-row-cell:last-child {
+  text-align: right !important;
+}
+
+.bundle-component-cell {
   display: flex;
   flex-direction: column;
   gap: 4px;
   min-width: 0;
+}
+
+.bundle-component-cell-name {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
   color: var(--crm-text);
   font-size: 13px;
+  font-weight: 500;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
 
-.bundle-detail-component-name {
-  color: var(--crm-text);
+.bundle-component-cell-name .semi-tag {
+  flex: none;
+  font-weight: 400;
 }
 
-.bundle-detail-component-link:hover .bundle-detail-component-name {
-  color: var(--crm-primary);
-}
-
-.bundle-detail-component-copy span:last-child {
+.bundle-component-cell-code {
   color: var(--crm-text-3);
   font-size: 12px;
+  line-height: 1.4;
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
-.bundle-detail-component-copy .bundle-detail-unmatched {
-  width: fit-content;
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: #fff7e8;
-  color: #ad6800;
-  font-size: 11px;
-  line-height: 1.5;
-}
-
-.bundle-detail-quantity {
-  flex: none;
+.bundle-quantity-pill {
+  display: inline-flex;
+  align-items: center;
   padding: 3px 9px;
   border-radius: 5px;
   background: #f1f5fc;
@@ -392,9 +288,16 @@
   font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
-.bundle-detail-empty {
+.bundle-component-action {
+  color: var(--crm-primary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.bundle-page-empty {
   padding: 28px 16px;
   border: 1px dashed #dfe6f0;
   border-radius: 8px;
@@ -403,53 +306,17 @@
   text-align: center;
 }
 
-.bundle-detail-footer {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-}
-
-.bundle-detail-footer-empty {
-  color: var(--crm-text-3);
-  font-size: 12px;
-}
-
-.bundle-detail-maintain {
-  color: var(--crm-primary);
-  font-size: 13px;
-  text-decoration: none;
-}
-
-.bundle-detail-maintain:hover {
-  text-decoration: underline;
-}
-
 @media (max-width: 700px) {
-  .bundle-detail-hero {
-    flex-direction: column;
-  }
-
-  .bundle-detail-hero .product-thumb {
-    width: 96px;
-    height: 96px;
-  }
-
-  .bundle-detail-hero .product-thumb-placeholder {
-    width: 28px;
-    height: 28px;
-  }
-
-  .bundle-detail-metrics {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  .bundle-detail-metrics > div {
-    padding: 10px 12px;
-  }
-}
-
-@media (max-width: 380px) {
-  .bundle-detail-metrics {
+  .bundle-page-stats {
     grid-template-columns: 1fr;
+  }
+
+  .bundle-page-stat + .bundle-page-stat {
+    border-top: 1px solid #edf1f7;
+    border-left: 0;
+  }
+
+  .bundle-page-stat {
+    padding: 14px 16px;
   }
 }

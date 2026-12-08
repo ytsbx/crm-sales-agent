@@ -83,6 +83,10 @@ export function listProductBundles(query: ProductBundleQuery) {
   return api.get<PageResult<ProductBundle>>('/product-bundles', query)
 }
 
+export function getProductBundle(id: number) {
+  return api.get<ProductBundle>(`/product-bundles/${id}`)
+}
+
 export function getProduct(id: number) {
   return api.get<Product>(`/products/${id}`)
 }

@@ -129,6 +129,20 @@ async def list_product_bundles(
     return ok(await list_bundles(session, keyword=keyword, status=status, page=page, page_size=page_size))
 
 
+@router.get("/product-bundles/{bundle_id}")
+async def get_product_bundle(
+    bundle_id: int,
+    _: CurrentUser = Depends(require_permission("product:view")),
+    session: AsyncSession = Depends(get_db),
+):
+    """组合套装详情页。套装按 SKU 独立成页，不再用右侧抽屉。"""
+    from app.modules.product.bundles import get_bundle
+    bundle = await get_bundle(session, bundle_id)
+    if bundle is None:
+        raise AppError(ErrorCode.NOT_FOUND, "组合套装不存在", 404)
+    return ok(bundle)
+
+
 @router.post("/products")
 async def create_product(
     payload: ProductCreate,

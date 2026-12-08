@@ -106,6 +106,29 @@ async def list_related_bundles(session, product_id: int, page: int, page_size: i
     ], total, page, page_size)
 
 
+async def get_bundle(session, bundle_id: int):
+    """套装详情独立页用：按套装 SKU id 取单条，并带上完整组成。
+
+    只认 `jst_bundle_code` 非空的 SKU，避免把普通商品当成套装详情打开。
+    """
+    bundle = await session.scalar(select(Sku).join(Product, Product.id == Sku.product_id).where(
+        Sku.id == bundle_id,
+        Sku.jst_bundle_code.is_not(None),
+        Sku.deleted_at.is_(None),
+        Product.deleted_at.is_(None),
+    ))
+    if bundle is None:
+        return None
+    grouped = await _components_by_bundle(session, [bundle])
+    product_name = await session.scalar(select(Product.name).where(Product.id == bundle.product_id))
+    components = grouped.get(bundle.id, [])
+    return {
+        **serialize_sku(bundle, product_name=product_name),
+        'components': components,
+        'component_count': len(components),
+    }
+
+
 async def list_bundles(
     session,
     *,

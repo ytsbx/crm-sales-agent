@@ -44,6 +44,7 @@ const WeComPage = lazyPage(() => import('../modules/wecom/WeComPage'))
 const ProductInventoryPage = lazyPage(() => import('../modules/product/ProductInventoryPage'))
 const ProductListPage = lazyPage(() => import('../modules/product/ProductListPage'))
 const ProductDetailPage = lazyPage(() => import('../modules/product/ProductDetailPage'))
+const ProductBundleDetailPage = lazyPage(() => import('../modules/product/ProductBundleDetailPage'))
 const RecycleBinPage = lazyPage(() => import('../modules/recycle/RecycleBinPage'))
 const PoolRecyclePage = lazyPage(() => import('../modules/recycle/PoolRecyclePage'))
 const PriceCenterPage = lazyPage(() => import('../modules/pricing/PriceCenterPage'))
@@ -128,6 +129,8 @@ export const router = createBrowserRouter([
         element: <ProductListPage />,
       },
       { path: 'product-inventory', element: <ProductInventoryPage /> },
+      // 套装详情独立成页，路径放在 products/:id 前面，避免被产品详情吞掉。
+      { path: 'products/bundles/:id', element: <ProductBundleDetailPage /> },
       { path: 'products/:id', element: <ProductDetailPage /> },
       { path: 'recycle-bin', element: <RecycleBinPage /> },
       { path: 'pool-recycle', element: <PoolRecyclePage /> },

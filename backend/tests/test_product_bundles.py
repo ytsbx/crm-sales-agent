@@ -188,9 +188,18 @@ async def test_global_bundle_list_and_product_tab_exclusion(bundles):
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
         permissions()
         assert (await client.get('/product-bundles')).status_code == 403
+        assert (await client.get(f'/product-bundles/{kit.id}')).status_code == 403
         permissions('product:view')
         result = (await client.get('/product-bundles?keyword=COMP-1&page=1&page_size=20')).json()['data']
         assert result['total'] == 2
+        detail = (await client.get(f'/product-bundles/{kit.id}')).json()['data']
+        assert detail['sku_code'] == 'KIT-1'
+        assert detail['product_name'] == '款式 KIT'
+        assert detail['component_count'] == 1
+        assert detail['components'][0]['product_id'] == normal.id
+        # 普通 SKU 不能被当成套装详情打开
+        assert (await client.get(f'/product-bundles/{component.id}')).status_code == 404
+        assert (await client.get('/product-bundles/999999')).status_code == 404
         # 产品页签排除“只有套装 SKU”的承载产品；普通、空资料、混合产品仍保留。
         default_names = {
             row['name'] for row in (await client.get('/products?page=1&page_size=20')).json()['data']['items']
