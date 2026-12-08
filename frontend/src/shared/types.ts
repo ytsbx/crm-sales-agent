@@ -110,6 +110,20 @@ export interface Sku {
   created_at: string
 }
 
+export interface SkuWarehouseStock {
+  name: string
+  qty: string | null
+  order_lock: string | null
+  pick_lock: string | null
+  source_modified_at: string | null
+  synced_at: string | null
+  sync_status: string
+}
+
+export interface SkuWithWarehouses extends Sku {
+  warehouses: Record<string, SkuWarehouseStock>
+}
+
 export interface Customer {
   id: number
   name: string

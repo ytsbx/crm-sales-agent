@@ -28,6 +28,7 @@ from app.modules.product import name_changes as name_change_svc
 from app.modules.product import service as svc
 from app.modules.product.field_overrides import mark_manual_override
 from app.modules.product.model import Product, Sku
+from app.modules.product.stocks import warehouse_payloads
 from app.modules.product.schema import (
     ProductCreate,
     ProductNameChangeResolve,
@@ -357,8 +358,10 @@ async def list_product_skus(
     rows = (await session.execute(stmt)).scalars().all()
     from app.modules.pricing.service import sku_cost_statuses
     cost_statuses = await sku_cost_statuses(session, [sku.id for sku in rows])
+    warehouse_map = await warehouse_payloads(session, [sku.id for sku in rows])
     return ok([{**svc.serialize_sku(sku, product_name=product.name),
-                "cost_status": cost_statuses[sku.id]} for sku in rows])
+                "cost_status": cost_statuses[sku.id],
+                "warehouses": warehouse_map.get(sku.id, {})} for sku in rows])
 
 
 @router.post("/products/{product_id}/skus")

@@ -1,6 +1,6 @@
 import { api } from './client'
 import { createWithRetry } from './create-with-retry'
-import type { PageResult, Product, Sku } from '../types'
+import type { PageResult, Product, Sku, SkuWithWarehouses } from '../types'
 
 export interface ProductQuery {
   keyword?: string
@@ -143,7 +143,7 @@ export function deleteProduct(id: number) {
 }
 
 export function listProductSkus(productId: number) {
-  return api.get<Sku[]>(`/products/${productId}/skus`)
+  return api.get<SkuWithWarehouses[]>(`/products/${productId}/skus`)
 }
 
 export function createSku(productId: number, payload: SkuPayload) {

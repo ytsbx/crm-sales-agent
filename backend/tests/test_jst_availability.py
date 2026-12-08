@@ -8,7 +8,7 @@ from app.core.deps import get_current_user
 from app.core.errors import register_exception_handlers,AppError
 from app.core.jsonio import DecimalJSONResponse
 from app.modules.product import jst_sync as sync
-from app.modules.product.model import Product,Sku
+from app.modules.product.model import Product,Sku,SkuWarehouseStock
 from app.modules.product.service import sku_blocked_reason,serialize_sku
 from app.modules.product.router import router
 from conftest import make_user
@@ -56,6 +56,7 @@ async def test_JST_enable_disable_patch_rejected_but_manual_sku_can_toggle(catal
  db,s=catalog
  from app.modules.pricing.model import ProductCost
  ProductCost.__table__.create(db.get_bind(),checkfirst=True)
+ SkuWarehouseStock.__table__.create(db.get_bind(),checkfirst=True)
  await sync.apply_records(s,[record(enabled=-1)]);await s.commit()
  sku=db.scalars(select(Sku)).one()
  manual=Sku(product_id=sku.product_id,sku_code='LOCAL',name='人工商品',unit='件');s.add(manual);await s.commit()
