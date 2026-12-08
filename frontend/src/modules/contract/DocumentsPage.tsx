@@ -1255,6 +1255,36 @@ export default function DocumentsPage() {
         width={720}
       >
         <fieldset disabled={uploadMutation.isPending || contractCreateUnconfirmed} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+          {/* 客户提到最上面（2026-12-08 主人："这啥意思呀，去哪填"）——
+              它是必填，原来压在一整屏 OA 字段后面的「CRM 合同关联」里，
+              报错红字在顶、输入框在底，等于让人找不着。 */}
+          <div style={{ marginBottom: 12 }}>
+            <div style={{ marginBottom: 4 }}>客户 <span style={{ color: 'var(--crm-danger, #d45)' }}>*</span></div>
+            <Select
+              style={{ width: '100%' }}
+              placeholder="搜索客户名称"
+              filter={optionMatcher}
+              remote
+              loading={customersQuery.isFetching}
+              onSearch={setCustomerKeyword}
+              disabled={Boolean(savedNewContract)}
+              value={uploadForm.customer_id}
+              onChange={(v) =>
+                setUploadForm({
+                  ...uploadForm,
+                  customer_id: v as number,
+                  order_id: undefined,
+                  quote_id: undefined,
+                  quote_version_id: undefined,
+                })
+              }
+              optionList={optionsWithCodeOnDuplicate(
+                customersQuery.data?.items ?? [],
+                (c) => c.name,
+                (c) => c.id,
+              )}
+            />
+          </div>
           {newContractError && <p role="alert" className="oa-form-error">{newContractError}</p>}
           {savedNewContract && <p role="status" className="workflow-guide">合同 {savedNewContract.doc_no} 已保存，可以核对审批字段后重试。</p>}
           {nativeContract && newTemplate && <>
@@ -1285,35 +1315,6 @@ export default function DocumentsPage() {
             <h3 className="oa-form-section-title oa-form-divider">CRM 合同关联</h3>
           </>}
           <fieldset disabled={Boolean(savedNewContract) || uploadMutation.isPending} style={{ display: 'grid', gap: 12, padding: 0, margin: 0, minWidth: 0, border: 0 }}>
-          <div>
-            <div style={{ marginBottom: 4 }}>客户</div>
-            <Select
-              style={{ width: '100%' }}
-              placeholder="搜索客户名称"
-              filter={optionMatcher}
-              // remote：不在本地过滤，把关键字交给服务端查 —— 客户上千条时本地那点数据不够用
-              remote
-              loading={customersQuery.isFetching}
-              onSearch={setCustomerKeyword}
-              value={uploadForm.customer_id}
-              onChange={(v) =>
-                setUploadForm({
-                  ...uploadForm,
-                  customer_id: v as number,
-                  // 换客户必须把依据一起清掉：上一家的订单/报价挂到这一家头上，
-                  // 提交时会被后端拒掉，但让用户先选好再被拒更莫名其妙。
-                  order_id: undefined,
-                  quote_id: undefined,
-                  quote_version_id: undefined,
-                })
-              }
-              optionList={optionsWithCodeOnDuplicate(
-                customersQuery.data?.items ?? [],
-                (c) => c.name,
-                (c) => c.id,
-              )}
-            />
-          </div>
           <div>
             <div style={{ marginBottom: 4 }}>合同来源（选填）</div>
             <Select
