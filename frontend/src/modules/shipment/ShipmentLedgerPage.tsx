@@ -409,7 +409,7 @@ export default function ShipmentLedgerPage() {
           ) : (
             <Table<ReconcileRow>
               rowKey={(r) => (r ? (r.crm_order_id !== null ? `crm-${r.crm_order_id}` : `jst-${r.shop_id}-${r.jst_o_id}`) : '')}
-              size="small" pagination={false}
+              size="small" pagination={{ pageSize: 50, showTotal: true }}
               dataSource={recQuery.data?.items ?? []}
               empty="窗口内没有非作废出库单"
               columns={[
