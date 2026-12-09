@@ -435,8 +435,8 @@ export default function ShipmentLedgerPage() {
               dataSource={recRows}
               empty={recShowUnlinked ? '窗口内没有非作废出库单' : '窗口内没有已接号的出库——打开「含未接号」查看待认领部分'}
               columns={[
-                { title: '订单', width: 140, render: (_: unknown, r: ReconcileRow) => (r.crm_order_id !== null && r.crm_order_no ? <Link to={`/orders/${r.crm_order_id}`}>{r.crm_order_no}</Link> : <span title={`聚水潭 o_id ${r.jst_o_id ?? '—'}`}>JST {r.jst_o_id ?? '—'}</span>) },
-                { title: '客户', dataIndex: 'customer_name', width: 140, ellipsis: true, render: (v: string | null) => v || '—' },
+                { title: '订单', width: 160, render: (_: unknown, r: ReconcileRow) => (r.crm_order_id !== null && r.crm_order_no ? <Link to={`/orders/${r.crm_order_id}`}>{r.crm_order_no}</Link> : <span title={`聚水潭 o_id ${r.jst_o_id ?? '—'}`}>JST {r.jst_o_id ?? '—'}</span>) },
+                { title: '客户', dataIndex: 'customer_name', width: 120, ellipsis: true, render: (v: string | null) => v || '—' },
                 { title: '批次', dataIndex: 'batch_count', width: 60, align: 'right' as const, render: (v: number, r: ReconcileRow) => <span title={r.io_ids.join('、')}>{v} 批</span> },
                 { title: '出货额（A）', dataIndex: 'goods_amount', width: 110, align: 'right' as const, render: (v: string) => formatMoney(toTwoDecimals(v), 'CNY') },
                 { title: '货款（只算一次）', dataIndex: 'order_amount', width: 110, align: 'right' as const, render: (v: string | null, r: ReconcileRow) => (v !== null ? formatMoney(toTwoDecimals(v), 'CNY') : <span title={r.amount_note ?? undefined}><Tag color="orange" size="small">待核</Tag></span>) },
