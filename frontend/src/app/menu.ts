@@ -94,6 +94,8 @@ export const MENU_GROUPS: MenuGroup[] = [
       { key: 'orders', path: '/orders', label: '订单中心', icon: IconBox, ready: true, permission: 'order:view' },
       // 出货台账（2026-12-09 一期）：聚水潭业务单抄送 + 未归属池认领，跟订单中心挨着。
       { key: 'shipments', path: '/shipments', label: '出货台账', icon: IconInbox, ready: true, permission: 'order:view' },
+      // 出货业绩（2026-12-09 主人拍板）：每日出货榜从台账页拆出独立菜单，看业绩与查单分开。
+      { key: 'shipment-board', path: '/shipment-board', label: '出货业绩', icon: IconBarChartHStroked, ready: true, permission: 'order:view' },
       { key: 'receivables', path: '/receivables', label: '回款中心', icon: IconCreditCard, ready: true, permission: 'payment:view' },
     ],
   },
