@@ -76,3 +76,17 @@
 .shipment-ledger .drill-table .semi-table-row-cell:nth-child(4) {
   text-align: center !important;
 }
+
+/* 齐边补刀（2026-12-09 主人「这哪对齐了」）：
+   1 榜首列残留的隐藏展开占位 span 带 8px 外边距，把首列内容推得比表头右 8px；
+     三角已改用看单按钮，占位直接 display:none 抹掉 margin。
+   2 展开行单元格默认 16px 内边距，使看单子表整体比榜缩进一圈、左右缘错开；
+     改为横向 0，子表与榜同宽同左缘，纵向留 8px 呼吸。 */
+.shipment-ledger .board-table .semi-table-expandedIcon-hide,
+.shipment-ledger .board-table .semi-table-expand-icon {
+  display: none !important;
+}
+
+.shipment-ledger .board-table .semi-table-row-expand > .semi-table-row-cell {
+  padding: 8px 0 !important;
+}
