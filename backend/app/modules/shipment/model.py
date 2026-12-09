@@ -47,7 +47,8 @@ class JstShipment(Base, IdMixin, TimestampMixin):
     drp_co_id_from: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
     labels: Mapped[str | None] = mapped_column(String(512), nullable=True)
     buyer_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
-    shop_buyer_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    # 平台加密买家 ID 实测超 128 字符（2026-12-09 真实只读验收抓到），留 512
+    shop_buyer_id: Mapped[str | None] = mapped_column(String(512), nullable=True)
     receiver_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
     receiver_mobile: Mapped[str | None] = mapped_column(String(64), nullable=True)
     pay_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)

@@ -235,3 +235,46 @@ async def test_confirm_sales_link_backfills_history(ledger):
     link = db.scalar(select(JstSalesLink).where(JstSalesLink.jst_name == '阿福（木棉）'))
     assert link.source == 'manual' and link.user_id == 9
     assert db.scalar(select(JstShipment).where(JstShipment.io_id == 3)).sales_owner_id == 9
+
+
+@pytest.mark.anyio
+async def test_buyer_link_confirm_backfills_history(ledger):
+    """2026-12-09 真实验收抓到：挂买家对照后历史未归属单必须回填，认领过的不动。"""
+    db, session = ledger
+    db.add(Customer(id=55, name='百年羚'))
+    db.add(Customer(id=56, name='别的客户'))
+    db.commit()
+    pages = {2: [row(3, order_staff_name='', buyer_id='888', io_date='2026-12-07 10:00:00'),
+                 row(5, order_staff_name='', buyer_id='888', io_date='2026-12-08 11:00:00'),
+                 row(7, order_staff_name='', buyer_id='999')], 0: []}
+    await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
+    claimed = db.scalar(select(JstShipment).where(JstShipment.io_id == 7))
+    await svc.claim_shipment(session, shipment_id=claimed.id, customer_id=56,
+                             sales_owner_id=None, operator_id=None)
+    await svc.upsert_buyer_link(session, shop_id='1001', buyer_id='888',
+                                customer_id=55, buyer_name='百年羚', operator_id=None)
+    await session.commit()
+    for io_id in (3, 5):
+        r = db.scalar(select(JstShipment).where(JstShipment.io_id == io_id))
+        assert r.customer_id == 55 and r.attribution_status == ATTR_AUTO
+        assert r.attribution_basis == 'buyer_link'
+    still = db.scalar(select(JstShipment).where(JstShipment.io_id == 7))
+    assert still.customer_id == 56 and still.attribution_status == ATTR_CLAIMED
+
+
+@pytest.mark.anyio
+async def test_drp_link_confirm_backfills_history(ledger):
+    db, session = ledger
+    db.add(Customer(id=55, name='飞扬'))
+    db.commit()
+    pages = {2: [row(3, order_staff_name='', buyer_id='', drp_co_id_from='4269966',
+                     order_type='普通订单,供销Plus', io_date='2026-12-07 10:00:00'),
+                 row(5, order_staff_name='', buyer_id='', drp_co_id_from='4269966',
+                     order_type='普通订单,供销Plus')], 0: []}
+    await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
+    await svc.upsert_drp_link(session, drp_co_id='4269966', customer_id=55,
+                              drp_name='飞扬', operator_id=None)
+    await session.commit()
+    for io_id in (3, 5):
+        r = db.scalar(select(JstShipment).where(JstShipment.io_id == io_id))
+        assert r.customer_id == 55 and r.attribution_basis == 'drp_link'

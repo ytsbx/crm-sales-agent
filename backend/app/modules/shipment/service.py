@@ -572,6 +572,23 @@ async def claim_shipment(
     return {"shipment": serialize_shipment(row), "backfilled": backfilled}
 
 
+async def _backfill_link(session: AsyncSession, *, kind: str, key: str,
+                         shop_id: str | None, customer_id: int) -> int:
+    """对照表确认后回填同键历史未归属单（认领过的不动）。2026-12-09 真实验收抓到缺口。"""
+    stmt = select(JstShipment).where(JstShipment.attribution_status == ATTR_UNATTRIBUTED)
+    if kind == "buyer":
+        stmt = stmt.where(JstShipment.shop_id == shop_id, JstShipment.buyer_id == key)
+    else:
+        stmt = stmt.where(JstShipment.drp_co_id_from == key)
+    n = 0
+    for other in (await session.execute(stmt)).scalars().all():
+        other.customer_id = customer_id
+        other.attribution_status = ATTR_AUTO
+        other.attribution_basis = "buyer_link" if kind == "buyer" else "drp_link"
+        n += 1
+    return n
+
+
 async def upsert_buyer_link(session: AsyncSession, *, shop_id: str, buyer_id: str,
                             customer_id: int, buyer_name: str | None, operator_id: int) -> JstBuyerLink:
     customer = await session.get(Customer, customer_id)
@@ -588,6 +605,7 @@ async def upsert_buyer_link(session: AsyncSession, *, shop_id: str, buyer_id: st
     link.confirmed_by = operator_id
     link.confirmed_at = _now()
     await session.flush()
+    await _backfill_link(session, kind="buyer", key=buyer_id, shop_id=shop_id, customer_id=customer_id)
     return link
 
 
@@ -607,6 +625,7 @@ async def upsert_drp_link(session: AsyncSession, *, drp_co_id: str, customer_id:
     link.confirmed_by = operator_id
     link.confirmed_at = _now()
     await session.flush()
+    await _backfill_link(session, kind="drp", key=drp_co_id, shop_id=None, customer_id=customer_id)
     return link
 
 
