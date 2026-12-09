@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Banner, Button, DatePicker, Input, Modal, Pagination, Select, Spin, Switch, Table, Tabs, Tag, Toast,
 } from '@douyinfe/semi-ui'
+import { IconChevronDown, IconChevronUp } from '@douyinfe/semi-icons'
 
 import { listCustomers } from '../../shared/api/customer'
 import {
@@ -60,6 +61,8 @@ export default function ShipmentLedgerPage() {
   const { can } = usePermissions()
   const queryClient = useQueryClient()
   const [tab, setTab] = useState('ledger')
+  // 口径说明默认收起：点小三角展开，不再铺一大块浅蓝横幅
+  const [showNotice, setShowNotice] = useState(false)
   // ---- 每日出货榜（A 出货额）与订单核账（货款只算一次），2026-12-09 主人拍板 ----
   const [boardDate, setBoardDate] = useState<string>(() =>
     new Date(Date.now() + 8 * 3600_000 - 86400_000).toISOString().slice(0, 10))
@@ -271,12 +274,21 @@ export default function ShipmentLedgerPage() {
         <Button size="small" loading={sync.isPending} onClick={() => sync.mutate()}>立即同步</Button>
       ) : undefined}
     >
-      <Banner
-        type="info"
-        closeIcon={null}
-        description={`只抄业务单：线下批发店 / 供销Plus / 月结（业务用）标签；平台零售单不进 CRM。每天拉昨天出库并回看 7 天修正。当前未归属 ${unattributed} 张${status.data?.enabled ? '' : '（定时同步未开启）'}。`}
-        style={{ marginBottom: 12 }}
-      />
+      <div style={{ marginBottom: 12 }}>
+        <Button
+          theme="borderless" size="small"
+          icon={showNotice ? <IconChevronUp /> : <IconChevronDown />}
+          onClick={() => setShowNotice(!showNotice)}
+          style={{ color: 'var(--crm-text-3)', padding: 0, height: 22 }}
+        >
+          口径与同步说明
+        </Button>
+        {showNotice && (
+          <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginTop: 4, lineHeight: '20px' }}>
+            只抄业务单：线下批发店 / 供销Plus / 月结（业务用）标签；平台零售单不进 CRM。每天拉昨天出库并回看 7 天修正。当前未归属 {unattributed} 张{status.data?.enabled ? '' : '（定时同步未开启）'}。
+          </div>
+        )}
+      </div>
       <Tabs type="line" activeKey={tab} onChange={(k) => { setTab(k); setLinkPage(1) }}>
         <Tabs.TabPane tab="台账" itemKey="ledger">
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'center' }}>
