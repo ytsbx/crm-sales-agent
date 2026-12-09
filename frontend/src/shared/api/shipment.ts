@@ -33,7 +33,7 @@ export interface Shipment {
   buyer_paid_amount?: string | null
   freight?: string | null
   free_amount?: string | null
-  amount_status: 'verified' | 'pending' | 'anomaly'
+  amount_status: 'verified' | 'pending' | 'anomaly' | 'no_price'
   amount_issues?: string[] | null
   sales_staff_name?: string | null
   sales_owner_id?: number | null
@@ -56,6 +56,7 @@ export interface ShipmentQuery {
   customer_id?: number
   sales_owner_id?: number
   shop_id?: string
+  order_type?: string
   keyword?: string
   exclude_voided?: boolean
   page?: number
@@ -83,6 +84,24 @@ export interface DrpLink {
 
 export function listShipments(query: ShipmentQuery) {
   return api.get<PageResult<Shipment>>('/shipments', query)
+}
+
+/** 筛选行选项源：店铺/单据类型去重＋张数。 */
+export interface ShipmentFacets {
+  shops: { shop_id: string; shop_name: string | null; count: number }[]
+  order_types: { value: string; count: number }[]
+}
+export function shipmentFacets() {
+  return api.get<ShipmentFacets>('/shipments/facets')
+}
+
+/** 按当前筛选导出 CSV（后端带 BOM，Excel 直接开）。 */
+export function exportShipments(query: ShipmentQuery) {
+  const qs = new URLSearchParams()
+  for (const [k, v] of Object.entries(query)) {
+    if (v !== undefined && v !== null && v !== '') qs.set(k, String(v))
+  }
+  return api.download(`/shipments/export?${qs.toString()}`, '出货台账.csv')
 }
 
 export function getShipment(id: number) {
