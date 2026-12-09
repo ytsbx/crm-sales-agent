@@ -18,7 +18,7 @@ from app.modules.integration.model import ExternalSyncWatermark, IntegrationLog
 from app.modules.shipment import service as svc
 from app.modules.shipment.model import (
     ATTR_AUTO, ATTR_CLAIMED, ATTR_UNATTRIBUTED,
-    AMOUNT_ANOMALY, AMOUNT_PENDING, AMOUNT_VERIFIED,
+    AMOUNT_ANOMALY, AMOUNT_NO_PRICE, AMOUNT_PENDING, AMOUNT_VERIFIED,
     JstBuyerLink, JstDrpLink, JstSalesLink, JstShipment, JstShipmentItem,
 )
 from app.modules.user.model import User
@@ -84,6 +84,25 @@ async def test_amount_gate(ledger):
     status, issues, _ = svc.amount_check(bad)
     assert status == AMOUNT_ANOMALY and issues
     status, _, _ = svc.amount_check(row(pay_amount=None))
+    assert status == AMOUNT_PENDING
+
+
+@pytest.mark.anyio
+async def test_amount_gate_no_price_drp(ledger):
+    """三口径：供销整单无价=未结算(正常)；有任一价仍待核；零售整单无价=待核。"""
+    db, session = ledger
+    nop = row(order_type='普通订单,供销Plus', pay_amount=None, buyer_paid_amount=None,
+              items=[{'ioi_id': 91, 'sku_id': 'SKU-9', 'name': '桶', 'qty': '1',
+                      'sale_price': None, 'sale_amount': None}])
+    status, issues, line_ok = svc.amount_check(nop)
+    assert status == AMOUNT_NO_PRICE and not issues and line_ok[1] is None
+    part = row(order_type='普通订单,供销Plus', pay_amount=None, buyer_paid_amount=None)
+    status, _, _ = svc.amount_check(part)
+    assert status == AMOUNT_PENDING
+    retail = row(pay_amount=None, buyer_paid_amount=None,
+                 items=[{'ioi_id': 92, 'sku_id': 'SKU-9', 'name': '桶', 'qty': '1',
+                         'sale_price': None, 'sale_amount': None}])
+    status, _, _ = svc.amount_check(retail)
     assert status == AMOUNT_PENDING
 
 

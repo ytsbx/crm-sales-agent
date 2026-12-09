@@ -34,10 +34,11 @@ const ATTR_LABEL: Record<string, { text: string; color: 'green' | 'blue' | 'oran
   claimed: { text: '人工认领', color: 'blue' },
   unattributed: { text: '未归属', color: 'orange' },
 }
-const AMOUNT_LABEL: Record<string, { text: string; color: 'green' | 'orange' | 'red' }> = {
+const AMOUNT_LABEL: Record<string, { text: string; color: 'green' | 'orange' | 'red' | 'grey' }> = {
   verified: { text: '金额已核', color: 'green' },
   pending: { text: '待核', color: 'orange' },
   anomaly: { text: '异常', color: 'red' },
+  no_price: { text: '未结算', color: 'grey' },
 }
 const STATUS_LABEL: Record<string, string> = {
   Confirmed: '已确认', WaitConfirm: '待确认', Delete: '已作废',
@@ -365,6 +366,7 @@ export default function ShipmentLedgerPage() {
                   { label: '金额已核', value: 'verified' },
                   { label: '待核', value: 'pending' },
                   { label: '异常', value: 'anomaly' },
+                  { label: '未结算', value: 'no_price' },
                 ]}
               />
             </div>
@@ -395,7 +397,7 @@ export default function ShipmentLedgerPage() {
               type="date" style={{ width: 160 }} value={boardDate}
               onChange={(_, ds) => { if (typeof ds === 'string' && ds) { setBoardDate(ds); setDrillOwner(null) } }}
             />
-            <Tooltip content="口径 A：当天非作废出库单明细货值加总；待核/异常金额不进合计、张数单列；未归属桶排最后。">
+            <Tooltip content="口径 A：当天非作废出库单明细货值加总，只算金额已核；待核/异常/未结算张数单列、金额不进合计；未结算＝供销源单无价（正常态）；未归属桶排最后。">
               <IconInfoCircle style={{ color: 'var(--crm-text-3)', fontSize: 16 }} />
             </Tooltip>
             {boardQuery.data && (
@@ -440,11 +442,12 @@ export default function ShipmentLedgerPage() {
                 { title: '业务员', dataIndex: 'sales_name', width: 140, render: (v: string | null, r: BoardRow) => (r.sales_owner_id === null ? <Tag color="orange" size="small">未归属</Tag> : (v || `#${r.sales_owner_id}`)) },
                 { title: '出库张数', dataIndex: 'shipment_count', width: 100, align: 'right' as const, render: (v: number) => numCell(String(v)) },
                 { dataIndex: 'goods_amount', width: 160, align: 'right' as const, title: numTitle('出货额（已核）'), render: (v: string) => numCell(formatMoney(toTwoDecimals(v), 'CNY')) },
-                { title: '待核 / 异常', width: 140, render: (_: unknown, r: BoardRow) => (
+                { title: '待核 / 异常 / 未结算', width: 200, render: (_: unknown, r: BoardRow) => (
                   <span style={{ display: 'inline-flex', gap: 6 }}>
                     {r.pending_count > 0 && <Tag color="orange" size="small">待核 {r.pending_count}</Tag>}
                     {r.anomaly_count > 0 && <Tag color="red" size="small">异常 {r.anomaly_count}</Tag>}
-                    {r.pending_count === 0 && r.anomaly_count === 0 && <span style={{ color: 'var(--crm-text-3)' }}>—</span>}
+                    {r.no_price_count > 0 && <Tag color="grey" size="small">未结算 {r.no_price_count}</Tag>}
+                    {r.pending_count === 0 && r.anomaly_count === 0 && r.no_price_count === 0 && <span style={{ color: 'var(--crm-text-3)' }}>—</span>}
                   </span>
                 ) },
                 { title: '', width: 90, render: (_: unknown, r: BoardRow) => (

@@ -146,6 +146,7 @@ export interface BoardRow {
   goods_amount: string
   pending_count: number
   anomaly_count: number
+  no_price_count: number
 }
 
 export function shipmentDailyBoard(date?: string) {

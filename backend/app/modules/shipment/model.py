@@ -20,7 +20,9 @@ from app.core.base import Base, IdMixin, TimestampMixin
 AMOUNT_VERIFIED = "verified"
 AMOUNT_PENDING = "pending"
 AMOUNT_ANOMALY = "anomaly"
-AMOUNT_STATUSES = (AMOUNT_VERIFIED, AMOUNT_PENDING, AMOUNT_ANOMALY)
+#: 供销源单整单无价＝未结算（正常业务态，不跑核实、不进合计），与"该有价却缺"的待核分开
+AMOUNT_NO_PRICE = "no_price"
+AMOUNT_STATUSES = (AMOUNT_VERIFIED, AMOUNT_PENDING, AMOUNT_ANOMALY, AMOUNT_NO_PRICE)
 
 #: 归属状态：对照表自动 / 人工认领 / 未归属
 ATTR_AUTO = "auto"
