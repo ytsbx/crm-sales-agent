@@ -1,0 +1,57 @@
+{
+  "source": "/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/ops/evidence/shipment-ledger-20261209/acceptance/pages-20261209.json",
+  "first": {
+    "windows": 8,
+    "pages": 346,
+    "inserted": 2127,
+    "updated": 0,
+    "duplicates": 451,
+    "out_of_scope": 14472,
+    "operator_id": null,
+    "status": "idle",
+    "message": "出货台账同步完成：8 个窗口 346 页，新增 2127、更新 0、重复 451、范围外跳过 14472"
+  },
+  "auto_round": {
+    "windows": 8,
+    "pages": 346,
+    "inserted": 0,
+    "updated": 0,
+    "duplicates": 2578,
+    "out_of_scope": 14472,
+    "operator_id": null,
+    "status": "idle",
+    "message": "出货台账同步完成：8 个窗口 346 页，新增 0、更新 0、重复 2578、范围外跳过 14472"
+  },
+  "second": {
+    "windows": 8,
+    "pages": 346,
+    "inserted": 0,
+    "updated": 0,
+    "duplicates": 2578,
+    "out_of_scope": 14472,
+    "operator_id": null,
+    "status": "idle",
+    "message": "出货台账同步完成：8 个窗口 346 页，新增 0、更新 0、重复 2578、范围外跳过 14472"
+  },
+  "attribution": {
+    "unattributed": 2123,
+    "auto": 4
+  },
+  "amount": {
+    "pending": 1043,
+    "verified": 1084
+  },
+  "sales_links_auto": 5,
+  "sales_links_pending": 10,
+  "claim": {
+    "io_id": 13831893,
+    "customer": "宁波宏远包装制品有限公司",
+    "backfilled": 30
+  },
+  "confirm": {
+    "jst_name": "王松（贰一）",
+    "to": "刘帅帅",
+    "backfilled": 38
+  },
+  "total_orders": 2127
+}

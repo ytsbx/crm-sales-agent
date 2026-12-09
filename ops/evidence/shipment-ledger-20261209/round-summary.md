@@ -7,3 +7,18 @@
 - 前端：npm run build（tsc -b + vite）exit 0；oxlint 0 errors（63 warnings 均为存量）。
 - 桥接写权限依据：旧网关空参探测 jushuitan.itemsku.upload 返回 130（有权限）；字段规则依官方 docId=4 / 2242（不传不动、传空清空、≤150 条、sku_id+i_id 不存在会新建 → 身份不全不入箱）。
 - 未部署、未改生产；两个新开关默认 False。
+
+## 2026-12-09 下午：映射字典 + 隔离验收（真实只读数据）
+
+- 映射字典提交 58985298（JstSalesLink：单上人名→CRM 员工，字典优先、人工不改判、指认回填同名历史）；主区 --no-ff 合并 a991c4ad、进度归档 880274d1，均推 github。
+- 隔离验收库：本地 PG crm_iso_shipment_20261209（新建），alembic 真库升级到 head；种子 scripts/seed.py + 9 名真实姓名员工（与聚水潭/天初 OA 同源截图核对）。
+- 真实只读源：rag 桥接 /open/orders/out/simple/query 拉 8 窗（昨天 io_date 全量 + 7 天 modified 逐天）共 346 页，落 acceptance/pages-20261209.json（14MB，只读不写聚水潭）。
+- 首轮落账：inserted 2127 / 跨窗重复 451 / 范围外跳过 14472；金额关 verified 1084 / pending 1043 / anomaly 0（供销缺实付→待核，符合 12/8 证据）。
+- 闭环验证：挂买家对照后历史单回填翻自动（auto 4→+认领回填 30）；认领 backfilled 30；指认「王松（贰一）→刘帅帅」backfilled 38；二轮重跑 inserted 0（幂等）。证据 acceptance/sync-result.json。
+- 验收抓到并修复的两个真问题（SQLite 测不出/原实现缺口）：
+  1. 平台加密 shop_buyer_id 超 128 字符 → 迁移 e4c6d8f0a2b5 加宽 512；
+  2. 买家/分销对照确认后历史未归属单不回填 → service 增 _backfill_link（认领过的不动），补回归 2 条（test_buyer_link_confirm_backfills_history / test_drp_link_confirm_backfills_history）。
+- 前端入口点击截图 8 张：acceptance-ui/01-台账列表 … 08-产品编辑新字段（台账/详情/认领/映射/指认/买家对照/回写队列/编辑新字段）。
+- 验收脚本可复跑：backend/scripts/check_shipment_acceptance.py（只读页文件入参，写只落隔离库）。
+- 后端全量：2838 条用例两次全跑 exit 0（含新增对照回填 2 条）；台账回归 10 条单跑全过。
+- 仍未部署；开关默认 False 不变。
