@@ -9305,3 +9305,11 @@
 - 回归：台账 13 条（新增路 B 兜底/面单不改判/认领保护 3 条）；全量 2841 条 exit 0；前端 build 通过、oxlint 0 error。
 - 提交：worktree `28bc6475`（feat/order-link-20261209，推 github）；主仓合并 `f628e778`。
 - 边界：未部署；两开关仍默认关。**二期第 2 步「订单写回聚水潭」按约定等本步验收后单独请示**；挂起五项与范围三口径仍等主人拍板。
+
+## 2026-12-09 二期第 2 步「订单写回聚水潭」：代码完成，测试/验收按主人指示暂缓
+- 四条拍板口径：人工按钮入箱（order:manage）；写时选店＋记住该操作人上次店；已确认回款≥总额→WAIT_SELLER_SEND_GOODS＋pay 节点、否则 WAIT_BUYER_PAY；取消仅对面未发货且无出库单才同步作废（整单 refund_status=success＋TRADE_CLOSED），已发货拒绝同步＋警告走退货＋审计，不拦 CRM 取消；改单不自动同步。
+- 落地：`jst_order_writeback_jobs` 队列（迁移 `b2d4f6a8c0e1`，**隔离库尚未升级**）；helper `jst_order_write.py`（upload 走数组 body／query／shops）；service `jst_writeback.py`（硬闸：仅 pending/in_production、已成功不重入、优惠/其他费用非零拒、SKU 须 jst_id＋style_code 非 bundle、客户须地址＋电话；MAX_ATTEMPTS=5；writer/querier 可注入替身）；router 四端点＋取消钩子；scheduler 间隔任务；开关 `jst_order_writeback_enabled` 默认关。
+- 前端：订单头部「写回聚水潭」浅底描边按钮＋「聚水潭写回」状态 Tag（未写回/排队中/失败可重试/已写回带 o_id）；新弹窗 OrderJstWritebackModal（620 宽、单层卡片、店铺 Select 默认上次、预览四行、规则文案、开关状态 Banner）。
+- 验证状态：7 条新回归此前全过；本轮仅前端 build＋oxlint 干净。**全量回归、隔离库迁移演练、替身 writer 隔离验收与截图按主人 2026-12-09 指示「做完先不测试，放那」暂缓**；8008 仍跑第 1 步代码。
+- 提交：worktree `206d517b`（feat/order-link-20261209，推 github）；主仓合并 `c319898f`（推 github）。未部署；三开关默认关。
+- 下一步等主人发话：跑全量回归＋隔离验收（替身 writer，绝不真写聚水潭）→ 部署批准 → 首笔真实写回人工监督。
