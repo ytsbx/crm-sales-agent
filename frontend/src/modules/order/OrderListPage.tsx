@@ -140,6 +140,7 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
     payment_terms: '',
     customer_freight_amount: '',
     remark: '',
+    jst_o_id: '',
     items: [{ ...EMPTY_ITEM }],
   })
 
@@ -239,6 +240,7 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
         payment_terms: '',
         customer_freight_amount: '',
         remark: '',
+        jst_o_id: '',
         items: [{ ...EMPTY_ITEM }],
       })
       refresh()
@@ -269,6 +271,7 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
       payment_terms: createForm.payment_terms.trim() || undefined,
       customer_freight_amount: freightCents > 0n ? paymentMoney(freightCents) : undefined,
       remark: createForm.remark.trim() || undefined,
+      jst_o_id: createForm.jst_o_id.trim() || undefined,
     })
   }
 
@@ -953,6 +956,15 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
             <Input
               value={createForm.remark}
               onChange={(value) => setCreateForm({ ...createForm, remark: value })}
+            />
+          </div>
+          <div>
+            <div style={{ marginBottom: 4 }}>聚水潭接号（可空，内部订单号 o_id）</div>
+            <Input
+              aria-label="聚水潭接号"
+              value={createForm.jst_o_id}
+              placeholder="如 7155032；建单后也可在订单详情改"
+              onChange={(value) => setCreateForm({ ...createForm, jst_o_id: value })}
             />
           </div>
           <div>

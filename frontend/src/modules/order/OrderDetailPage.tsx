@@ -12,6 +12,7 @@ import {
 import type { ReactNode } from 'react'
 import { Banner, Button, Checkbox, DatePicker, Dropdown, Input, InputNumber, Modal, Popconfirm, Select, Table, Tabs, Tag, TextArea, Toast } from '@douyinfe/semi-ui'
 import AllocationAdjustModal from './AllocationAdjustModal'
+import OrderJstShipmentsPanel from './OrderJstShipmentsPanel'
 import { ApiError } from '../../shared/api/client'
 import FormLabel from '../../shared/components/FormLabel'
 import { emptyText } from '../../shared/hooks/emptyText'
@@ -59,6 +60,7 @@ import {
   type Receivable,
   type ShipmentBatchRow,
   type ShipmentOverview,
+  updateOrderJstLink,
   voidPayment,
 } from '../../shared/api/order'
 import {
@@ -267,6 +269,7 @@ const TABS = [
   { tab: '订单明细', itemKey: 'items' },
   { tab: '跟单节点', itemKey: 'milestones' },
   { tab: '发货批次', itemKey: 'shipments' },
+  { tab: '出货记录', itemKey: 'jstShipments' },
   { tab: '退货记录', itemKey: 'returns' },
   { tab: '履约状态', itemKey: 'status' },
   { tab: '应收计划', itemKey: 'receivables' },
@@ -392,6 +395,19 @@ export default function OrderDetailPage() {
   }, [])
   const narrowScreen = viewportWidth < 1200
   const [statusVisible, setStatusVisible] = useState(false)
+  const [jstLinkVisible, setJstLinkVisible] = useState(false)
+  const [jstLinkValue, setJstLinkValue] = useState('')
+  const jstLinkMutation = useMutation({
+    mutationFn: () => updateOrderJstLink(orderId, jstLinkValue.trim() || null),
+    onSuccess: () => {
+      Toast.success('聚水潭接号已保存')
+      setJstLinkVisible(false)
+      void queryClient.invalidateQueries({ queryKey: ['order', orderId] })
+      void queryClient.invalidateQueries({ queryKey: ['order-jst-shipments', orderId] })
+      void queryClient.invalidateQueries({ queryKey: ['shipments'] })
+    },
+    onError: (error: Error) => Toast.error(error.message),
+  })
   const [targetStatus, setTargetStatus] = useState<string | null>(null)
   const [receiptCorrectionReason, setReceiptCorrectionReason] = useState('')
   const [orderMoreVisible, setOrderMoreVisible] = useState(false)
@@ -2325,6 +2341,19 @@ export default function OrderDetailPage() {
             <span>客户要求{order.delivery_kind === 'arrival' ? '到货日' : order.delivery_kind === 'shipping' ? '发货日' : '交期'}：{order.delivery_date ?? '-'}</span>
             {order.shipment_date && <span>计划发货日：{order.shipment_date}{order.delivery_kind === 'arrival' ? `（运输 ${order.transit_days} 天）` : ''}</span>}
             <span>付款条件：{order.payment_terms ?? '-'}</span>
+            <span>
+              聚水潭接号：{order.jst_o_id || '未接'}
+              {canManage && (
+                <Button
+                  size="small"
+                  theme="borderless"
+                  style={{ marginLeft: 4 }}
+                  onClick={() => { setJstLinkValue(order.jst_o_id ?? ''); setJstLinkVisible(true) }}
+                >
+                  改
+                </Button>
+              )}
+            </span>
             {order.quote_id ? (
               <span>
                 来源报价：
@@ -2560,6 +2589,27 @@ export default function OrderDetailPage() {
           </div>
         )}
       </DetailHeader>
+
+      <Modal
+        title="聚水潭接号"
+        visible={jstLinkVisible}
+        okText="保存"
+        cancelText="取消"
+        confirmLoading={jstLinkMutation.isPending}
+        onOk={() => jstLinkMutation.mutate()}
+        onCancel={() => setJstLinkVisible(false)}
+      >
+        <p style={{ color: 'var(--crm-text-3)' }}>
+          填聚水潭内部订单号（o_id，纯数字）。出货台账会按它把出库单挂到本单；
+          面单没写业务员时，按本单客户与签单人兜底归属。留空保存＝清除接号。
+        </p>
+        <Input
+          aria-label="聚水潭内部订单号"
+          value={jstLinkValue}
+          onChange={setJstLinkValue}
+          placeholder="如 7155032"
+        />
+      </Modal>
 
       <SectionCard>
         <div ref={orderTabsRef} tabIndex={-1} className="order-detail-tabs">
@@ -3052,6 +3102,10 @@ export default function OrderDetailPage() {
                 empty="暂无里程碑"
               />
             </>
+          )}
+
+          {activeKey === 'jstShipments' && (
+            <OrderJstShipmentsPanel orderId={orderId} jstOId={order?.jst_o_id} />
           )}
 
           {activeKey === 'shipments' && (

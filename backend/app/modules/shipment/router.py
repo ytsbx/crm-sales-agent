@@ -139,6 +139,15 @@ async def list_shipments(
     return ok({"items": items, "total": total})
 
 
+@router.get("/shipments/of-order/{order_id}")
+async def list_shipments_of_order(
+    order_id: int,
+    user: CurrentUser = Depends(require_permission("order:view")),
+    session: AsyncSession = Depends(get_db),
+):
+    return ok({"items": await svc.list_shipments_of_order(session, order_id)})
+
+
 @router.get("/shipments/{shipment_id}")
 async def get_shipment(
     shipment_id: int,

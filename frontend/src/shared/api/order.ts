@@ -45,6 +45,7 @@ export interface Order {
   status: string
   status_label: string
   erp_order_id?: string | null
+  jst_o_id?: string | null
   delivery_date?: string | null
   delivery_kind?: 'shipping' | 'arrival' | null
   transit_days?: number | null
@@ -255,8 +256,14 @@ export function createOrder(payload: {
   delivery_date?: string
   payment_terms?: string
   remark?: string
+  jst_o_id?: string
 }) {
   return api.post<{ order_id: number; order_no: string; total_amount: number; currency?: string }>('/orders', payload)
+}
+
+/** 订单接号（二期第 1 步）：填/改聚水潭内部订单号 o_id；传 null 清除。 */
+export function updateOrderJstLink(orderId: number, jst_o_id: string | null) {
+  return api.patch<Order>(`/orders/${orderId}`, { jst_o_id })
 }
 
 export function listOrderItems(orderId: number) {

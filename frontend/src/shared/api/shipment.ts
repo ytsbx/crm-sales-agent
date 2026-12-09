@@ -15,7 +15,10 @@ export interface ShipmentItem {
 export interface Shipment {
   id: number
   io_id: number
+  o_id?: number | null
   so_id?: string | null
+  crm_order_id?: number | null
+  crm_order_no?: string | null
   shop_id: string
   shop_name?: string | null
   io_date?: string | null
@@ -128,4 +131,9 @@ export function listSalesLinks(query: { page?: number; page_size?: number }) {
 
 export function saveSalesLink(payload: { jst_name: string; user_id: number }) {
   return api.post<{ id: number; backfilled: number }>('/shipments/links/sales', payload)
+}
+
+/** 订单详情「出货记录」页签：本订单接的聚水潭号对应的出库单（二期第 1 步）。 */
+export function listOrderShipments(orderId: number) {
+  return api.get<{ items: Shipment[] }>(`/shipments/of-order/${orderId}`)
 }

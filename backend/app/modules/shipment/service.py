@@ -230,6 +230,21 @@ async def confirm_sales_link(
     return {"id": link.id, "backfilled": len(rows)}
 
 
+async def match_order_link(session: AsyncSession, row: dict):
+    """路 B（2026-12-09 主人拍板）：按聚水潭 o_id 找接了号的 CRM 订单。
+
+    只在一号一单人工填错时可能多匹配，取最早建的那张；取消单不排除——
+    货真发了就该有归属，取消与否是订单侧状态，不改发货事实。
+    """
+    o_id = row.get("o_id")
+    if o_id in (None, ""):
+        return None
+    from app.modules.order.model import SalesOrder
+    return (await session.execute(
+        select(SalesOrder).where(SalesOrder.jst_o_id == str(o_id)).order_by(SalesOrder.id).limit(1)
+    )).scalars().first()
+
+
 async def resolve_customer(session: AsyncSession, row: dict) -> tuple[int | None, str | None]:
     drp_key = _text(row.get("drp_co_id_from"))
     if drp_key and settings.jst_shipment_drp_keyword in (_text(row.get("order_type")) or ""):
@@ -317,10 +332,19 @@ async def upsert_shipment(session: AsyncSession, row: dict, *, now: datetime) ->
     # 归属：人工认领过的客户/业务员不被重拉覆盖；其余按单上字段+对照表重算
     if existing.attribution_status != ATTR_CLAIMED:
         customer_id, basis = await resolve_customer(session, row)
+        # 路 B：面单没写业务员、或买家/分销对照认不出客户时，按接了号的 CRM 订单兜底。
+        # 面单写了业务员（哪怕字典认不出）仍走字典/待指认，不被订单改判。
+        linked = None
+        if customer_id is None or not (existing.sales_staff_name or "").strip():
+            linked = await match_order_link(session, row)
+        if customer_id is None and linked is not None:
+            customer_id, basis = linked.customer_id, "order_link"
         existing.customer_id = customer_id
         existing.attribution_basis = basis
         existing.attribution_status = ATTR_AUTO if customer_id else ATTR_UNATTRIBUTED
         existing.sales_owner_id = await match_sales_user(session, existing.sales_staff_name)
+        if existing.sales_owner_id is None and not (existing.sales_staff_name or "").strip() and linked is not None:
+            existing.sales_owner_id = linked.sales_owner_id
     # 明细整单替换（ioi_id 全局唯一，先删后插不会串单）
     await session.execute(
         JstShipmentItem.__table__.delete().where(JstShipmentItem.shipment_id == existing.id)
@@ -633,9 +657,11 @@ async def upsert_drp_link(session: AsyncSession, *, drp_co_id: str, customer_id:
 
 
 def serialize_shipment(row: JstShipment, *, customer_name: str | None = None,
-                       sales_name: str | None = None) -> dict:
+                       sales_name: str | None = None,
+                       crm_order_id: int | None = None, crm_order_no: str | None = None) -> dict:
     return {
         "id": row.id, "io_id": row.io_id, "o_id": row.o_id, "so_id": row.so_id,
+        "crm_order_id": crm_order_id, "crm_order_no": crm_order_no,
         "shop_id": row.shop_id, "shop_name": row.shop_name,
         "io_date": row.io_date.isoformat() if row.io_date else None,
         "status": row.status, "order_type": row.order_type,
@@ -699,10 +725,55 @@ async def list_shipments(session: AsyncSession, *, date_from=None, date_to=None,
     if user_ids:
         users = {u.id: u.name for u in (await session.execute(
             select(User).where(User.id.in_(user_ids)))).scalars().all()}
+    orders = await order_link_map(session, [r.o_id for r in rows])
     return [
-        serialize_shipment(r, customer_name=customers.get(r.customer_id), sales_name=users.get(r.sales_owner_id))
+        serialize_shipment(r, customer_name=customers.get(r.customer_id), sales_name=users.get(r.sales_owner_id),
+                           crm_order_id=(orders.get(str(r.o_id)) or (None, None))[0],
+                           crm_order_no=(orders.get(str(r.o_id)) or (None, None))[1])
         for r in rows
     ], total
+
+
+async def order_link_map(session: AsyncSession, o_ids) -> dict:
+    """o_id(字符串) → (CRM 订单 id, 订单号)；没接号的单不在映射里。"""
+    from app.modules.order.model import SalesOrder
+    keys = {str(o) for o in o_ids if o not in (None, "")}
+    if not keys:
+        return {}
+    rows = (await session.execute(
+        select(SalesOrder).where(SalesOrder.jst_o_id.in_(keys)).order_by(SalesOrder.id)
+    )).scalars().all()
+    out: dict = {}
+    for o in rows:
+        out.setdefault(o.jst_o_id, (o.id, o.order_no))
+    return out
+
+
+async def list_shipments_of_order(session: AsyncSession, order_id: int) -> list[dict]:
+    """订单详情「出货记录」页签：本订单接的聚水潭号对应的全部出库单。"""
+    from app.modules.order.model import SalesOrder
+    order = await session.get(SalesOrder, order_id)
+    if order is None:
+        raise AppError(ErrorCode.NOT_FOUND, f"订单 {order_id} 不存在", 404)
+    if not order.jst_o_id:
+        return []
+    rows = (await session.execute(
+        select(JstShipment).where(func.cast(JstShipment.o_id, String) == order.jst_o_id)
+        .order_by(JstShipment.io_date.desc(), JstShipment.id.desc())
+    )).scalars().all()
+    customers = {}
+    cids = {r.customer_id for r in rows if r.customer_id}
+    if cids:
+        customers = {c.id: c.name for c in (await session.execute(
+            select(Customer).where(Customer.id.in_(cids)))).scalars().all()}
+    users = {}
+    uids = {r.sales_owner_id for r in rows if r.sales_owner_id}
+    if uids:
+        users = {u.id: u.name for u in (await session.execute(
+            select(User).where(User.id.in_(uids)))).scalars().all()}
+    return [serialize_shipment(r, customer_name=customers.get(r.customer_id),
+                               sales_name=users.get(r.sales_owner_id),
+                               crm_order_id=order.id, crm_order_no=order.order_no) for r in rows]
 
 
 async def get_shipment(session: AsyncSession, shipment_id: int) -> dict:
@@ -714,8 +785,11 @@ async def get_shipment(session: AsyncSession, shipment_id: int) -> dict:
     )).scalars().all()
     customer = await session.get(Customer, row.customer_id) if row.customer_id else None
     owner = await session.get(User, row.sales_owner_id) if row.sales_owner_id else None
+    orders = await order_link_map(session, [row.o_id])
+    link = orders.get(str(row.o_id)) or (None, None)
     data = serialize_shipment(row, customer_name=customer.name if customer else None,
-                              sales_name=owner.name if owner else None)
+                              sales_name=owner.name if owner else None,
+                              crm_order_id=link[0], crm_order_no=link[1])
     data["items"] = [
         {"id": i.id, "ioi_id": i.ioi_id, "sku_id": i.sku_id, "name": i.name, "qty": i.qty,
          "sale_price": i.sale_price, "sale_amount": i.sale_amount, "line_ok": i.line_ok}

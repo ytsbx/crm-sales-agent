@@ -269,6 +269,7 @@ async def create_order(
         delivery_date=payload.delivery_date,
         payment_terms=payload.payment_terms,
         remark=payload.remark,
+        jst_o_id=payload.jst_o_id,
     )
     await write_audit(
         session,
