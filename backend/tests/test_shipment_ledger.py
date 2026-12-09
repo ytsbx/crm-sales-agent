@@ -1,6 +1,7 @@
 """出货台账回归（2026-12-09 主人确认清单）：范围/金额关/归属/认领/作废/重跑幂等。"""
 
 from datetime import UTC, datetime
+from decimal import Decimal
 
 import httpx
 import pytest
@@ -416,3 +417,100 @@ async def test_filters_facets_and_export(ledger):
         only_no_price = await client.get('/shipments/export?amount_status=no_price')
         lines = [ln for ln in only_no_price.text.splitlines() if ln.strip()]
         assert len(lines) == 2 and '无' in lines[1] and '2' in lines[1]
+
+
+@pytest.mark.anyio
+async def test_drill_payload_items_value_and_paging(ledger):
+    """看单三件事（2026-12-10）：哪张单逐张列全、发了什么、算了多少钱。
+
+    货值＝明细金额合计（与榜同口径），应付另列；作废单不出现在看单里；
+    page_size 分页兜住「一天超过 100 张」，不再截断。
+    """
+    db, session = ledger
+    big = row(1, pay_amount='230', items=[
+        {'ioi_id': 11, 'sku_id': 'SKU-1', 'name': '白色T恤', 'qty': '2', 'sale_price': '50', 'sale_amount': '100'},
+        {'ioi_id': 12, 'sku_id': 'SKU-2', 'name': '黑裤', 'qty': '1', 'sale_price': '80', 'sale_amount': '80'},
+        {'ioi_id': 13, 'sku_id': 'SKU-3', 'name': '帽子', 'qty': '3', 'sale_price': '10', 'sale_amount': '30'},
+        {'ioi_id': 14, 'sku_id': 'SKU-4', 'name': '袜子', 'qty': '5', 'sale_price': '4', 'sale_amount': '20'},
+    ])
+    voided = row(2, status='Delete')
+    second = row(3, pay_amount='100')
+    pages = {2: [big, voided, second], 0: []}
+    await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
+
+    from app.modules.shipment.router import router
+    app = FastAPI(default_response_class=DecimalJSONResponse)
+    app.include_router(router)
+    register_exception_handlers(app)
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = lambda: make_user(101, permissions=('order:view',))
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
+        data = (await client.get('/shipments?date_from=2026-12-08&date_to=2026-12-08&page_size=20')).json()['data']
+        assert data['total'] == 2                                  # 作废单不算
+        first = next(i for i in data['items'] if i['io_id'] == 1)
+        assert first['goods_amount'] == '230.00'
+        assert Decimal(str(first['pay_amount'])) == Decimal('230')  # 应付另列，与货值分开
+        assert first['items_count'] == 4 and float(first['qty_total']) == 11
+        assert first['items_brief'].startswith('白色T恤×2、黑裤×1、帽子×3')
+        assert first['items_brief'].endswith('等4项') and len(first['items']) == 4
+        # 分页：每页 1 张也能翻到第二张，不会只给前 N 张就没了
+        page1 = (await client.get('/shipments?date_from=2026-12-08&date_to=2026-12-08&page=1&page_size=1')).json()['data']
+        page2 = (await client.get('/shipments?date_from=2026-12-08&date_to=2026-12-08&page=2&page_size=1')).json()['data']
+        assert page1['total'] == page2['total'] == 2
+        assert page1['items'][0]['io_id'] != page2['items'][0]['io_id']
+        # 单张详情同样带明细与货值
+        detail = (await client.get(f"/shipments/{first['id']}")).json()['data']
+        assert len(detail['items']) == 4 and detail['items_count'] == 4
+
+
+@pytest.mark.anyio
+async def test_claim_backfill_skips_voided(ledger):
+    """作废单不参与「同买家历史单」回填：拿被撤的旧单去挂客户是脏的。"""
+    db, session = ledger
+    db.add(Customer(id=55, name='百年羚'))
+    db.commit()
+    pages = {2: [row(3, order_staff_name='', buyer_id='888', status='Delete',
+                     io_date='2026-12-07 10:00:00'),
+                 row(5, order_staff_name='', buyer_id='888', io_date='2026-12-08 11:00:00')], 0: []}
+    await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
+    target = db.scalar(select(JstShipment).where(JstShipment.io_id == 5))
+    result = await svc.claim_shipment(session, shipment_id=target.id, customer_id=55,
+                                      sales_owner_id=None, operator_id=None)
+    assert result['backfilled'] == 0
+    voided = db.scalar(select(JstShipment).where(JstShipment.io_id == 3))
+    assert voided.customer_id is None and voided.attribution_status == ATTR_UNATTRIBUTED
+
+
+@pytest.mark.anyio
+async def test_unattributed_bucket_matches_drill(ledger):
+    """榜「未归属」桶＝没有业务员；看单必须同口径，不能把「客户挂了但业务员空」算成另一个数。"""
+    db, session = ledger
+    db.add(Customer(id=55, name='百年羚'))
+    db.commit()
+    pages = {2: [
+        row(1, order_staff_name='', buyer_id='888'),                      # 无业务员、无客户
+        row(2, order_staff_name='', buyer_id='999'),                      # 下面手工挂客户，业务员仍空
+        row(3, order_staff_name='刘倩倩（主管号）'),                        # 有业务员（员工表里没有 → 也空）
+    ], 0: []}
+    await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
+    linked = db.scalar(select(JstShipment).where(JstShipment.io_id == 2))
+    linked.customer_id = 55
+    linked.attribution_status = ATTR_AUTO
+    db.commit()
+
+    from app.modules.shipment.router import router
+    app = FastAPI(default_response_class=DecimalJSONResponse)
+    app.include_router(router)
+    register_exception_handlers(app)
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = lambda: make_user(101, permissions=('order:view',))
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
+        board = (await client.get('/shipments/daily-board?date=2026-12-08')).json()['data']
+        bucket = next(i for i in board['items'] if i['sales_owner_id'] is None)
+        drill = (await client.get(
+            '/shipments?date_from=2026-12-08&date_to=2026-12-08&owner_none=true&page_size=20')).json()['data']
+        assert drill['total'] == bucket['shipment_count'] == 3
+        # 按归属状态筛是另一个口径（客户挂了但业务员空的那张不算），别混淆
+        by_status = (await client.get(
+            '/shipments?date_from=2026-12-08&date_to=2026-12-08&attribution=unattributed&page_size=20')).json()['data']
+        assert by_status['total'] == 2
