@@ -15,7 +15,7 @@ import {
 import { listUsers } from '../../shared/api/system'
 import { formatBeijingTime } from '../../shared/beijing-time'
 import SectionCard from '../../shared/components/SectionCard'
-import { formatMoney } from '../../shared/components/money'
+import { formatMoney, toTwoDecimals } from '../../shared/components/money'
 import { usePermissions } from '../../shared/hooks/permissions'
 
 const ATTR_LABEL: Record<string, { text: string; color: 'green' | 'blue' | 'orange' }> = {
@@ -224,7 +224,7 @@ export default function ShipmentLedgerPage() {
         ? <Link to={`/orders/${r.crm_order_id}`} style={{ color: 'var(--crm-primary)' }}>{r.crm_order_no}</Link>
         : '—',
     },
-    { title: '应付金额', dataIndex: 'pay_amount', width: 110, render: (v: string | null) => v ?? '—' },
+    { title: '应付金额', dataIndex: 'pay_amount', width: 110, align: 'right' as const, render: (v: string | null) => (v === null || v === undefined ? '—' : formatMoney(toTwoDecimals(v), 'CNY')) },
     {
       title: '金额关', dataIndex: 'amount_status', width: 100,
       render: (v: string) => <Tag color={AMOUNT_LABEL[v]?.color ?? 'grey'} size="small">{AMOUNT_LABEL[v]?.text ?? v}</Tag>,
@@ -304,7 +304,7 @@ export default function ShipmentLedgerPage() {
               value={keywordInput} onChange={setKeywordInput}
               onEnterPress={() => { setKeyword(keywordInput.trim()); setPage(1) }}
             />
-            <Button onClick={() => { setKeyword(keywordInput.trim()); setPage(1) }}>查询</Button>
+            <Button type="primary" theme="light" onClick={() => { setKeyword(keywordInput.trim()); setPage(1) }}>查询</Button>
           </div>
           {query.isError ? (
             <Button onClick={() => void query.refetch()}>读取失败，点击重试</Button>
@@ -333,10 +333,10 @@ export default function ShipmentLedgerPage() {
               onChange={(_, ds) => { if (typeof ds === 'string' && ds) { setBoardDate(ds); setDrillOwner(null) } }}
             />
             <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-              口径 A 出货额：当天出库单明细货值加总，作废单排除；待核/异常金额不进合计、张数单列。榜只认归属业务员，录单人不做榜。
+              口径 A：当天非作废出库单明细货值加总；待核/异常金额不进合计、张数单列；未归属桶排最后。
             </span>
             {boardQuery.data && (
-              <Tag color="blue" size="small">当日合计 {formatMoney(boardQuery.data.total_goods_amount, 'CNY')} ／ {boardQuery.data.shipment_count} 张</Tag>
+              <Tag color="blue" size="small">当日合计 {formatMoney(toTwoDecimals(boardQuery.data.total_goods_amount), 'CNY')} ／ {boardQuery.data.shipment_count} 张</Tag>
             )}
           </div>
           {boardQuery.isError ? (
@@ -364,7 +364,7 @@ export default function ShipmentLedgerPage() {
                     columns={[
                       { title: '出库单号', dataIndex: 'io_id', width: 120 },
                       { title: '客户', dataIndex: 'customer_name', render: (v: string | null) => v || '—' },
-                      { title: '应付金额', dataIndex: 'pay_amount', width: 120, render: (v: string | null) => formatMoney(v, 'CNY') },
+                      { title: '应付金额', dataIndex: 'pay_amount', width: 120, align: 'right' as const, render: (v: string | null) => formatMoney(toTwoDecimals(v), 'CNY') },
                       { title: '金额关', dataIndex: 'amount_status', width: 100, render: (v: string) => { const m = AMOUNT_LABEL[v]; return m ? <Tag color={m.color} size="small">{m.text}</Tag> : v } },
                       { title: 'CRM 订单', dataIndex: 'crm_order_no', width: 160, render: (v: string | null, rec: Shipment) => (v && rec.crm_order_id ? <Link to={`/orders/${rec.crm_order_id}`}>{v}</Link> : '—') },
                     ]}
@@ -372,9 +372,9 @@ export default function ShipmentLedgerPage() {
                 )
               )}
               columns={[
-                { title: '业务员', dataIndex: 'sales_name', render: (v: string | null, r: BoardRow) => (r.sales_owner_id === null ? <Tag color="orange" size="small">未归属</Tag> : (v || `#${r.sales_owner_id}`)) },
-                { title: '出库张数', dataIndex: 'shipment_count', width: 100 },
-                { title: '出货额（已核）', dataIndex: 'goods_amount', width: 160, render: (v: string) => formatMoney(v, 'CNY') },
+                { title: '业务员', dataIndex: 'sales_name', width: 140, render: (v: string | null, r: BoardRow) => (r.sales_owner_id === null ? <Tag color="orange" size="small">未归属</Tag> : (v || `#${r.sales_owner_id}`)) },
+                { title: '出库张数', dataIndex: 'shipment_count', width: 100, align: 'right' as const },
+                { title: '出货额（已核）', dataIndex: 'goods_amount', width: 160, align: 'right' as const, render: (v: string) => formatMoney(toTwoDecimals(v), 'CNY') },
                 { title: '待核 / 异常', width: 140, render: (_: unknown, r: BoardRow) => (
                   <span style={{ display: 'inline-flex', gap: 6 }}>
                     {r.pending_count > 0 && <Tag color="orange" size="small">待核 {r.pending_count}</Tag>}
@@ -399,7 +399,7 @@ export default function ShipmentLedgerPage() {
               onChange={(_, ds) => { const a = ds as string[]; setRecRange(a && a[0] && a[1] ? [a[0], a[1]] : null) }}
             />
             <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-              默认近 30 天。同一订单分几批出库，货款只算一次（取 CRM 订单总额）；出货额按批加总供对照。未接号订单货款标待核，不猜数。
+              默认近 30 天。货款取 CRM 订单总额、一单只算一次；出货额按批加总供对照；未接号标待核、不猜数。
             </span>
           </div>
           {recQuery.isError ? (
@@ -414,10 +414,10 @@ export default function ShipmentLedgerPage() {
               empty="窗口内没有非作废出库单"
               columns={[
                 { title: '订单', width: 180, render: (_: unknown, r: ReconcileRow) => (r.crm_order_id !== null && r.crm_order_no ? <Link to={`/orders/${r.crm_order_id}`}>{r.crm_order_no}</Link> : <span title={`聚水潭 o_id ${r.jst_o_id ?? '—'}`}>JST {r.jst_o_id ?? '—'}</span>) },
-                { title: '客户', dataIndex: 'customer_name', render: (v: string | null) => v || '—' },
-                { title: '出库批次', dataIndex: 'batch_count', width: 100, render: (v: number, r: ReconcileRow) => <span title={r.io_ids.join('、')}>{v} 批</span> },
-                { title: '出货额合计（按批加总）', dataIndex: 'goods_amount', width: 190, render: (v: string) => formatMoney(v, 'CNY') },
-                { title: '订单货款（只算一次）', dataIndex: 'order_amount', width: 180, render: (v: string | null, r: ReconcileRow) => (v !== null ? formatMoney(v, 'CNY') : <span title={r.amount_note ?? undefined}><Tag color="orange" size="small">待核</Tag></span>) },
+                { title: '客户', dataIndex: 'customer_name', width: 220, render: (v: string | null) => v || '—' },
+                { title: '出库批次', dataIndex: 'batch_count', width: 100, align: 'right' as const, render: (v: number, r: ReconcileRow) => <span title={r.io_ids.join('、')}>{v} 批</span> },
+                { title: '出货额合计（按批加总）', dataIndex: 'goods_amount', width: 190, align: 'right' as const, render: (v: string) => formatMoney(toTwoDecimals(v), 'CNY') },
+                { title: '订单货款（只算一次）', dataIndex: 'order_amount', width: 180, align: 'right' as const, render: (v: string | null, r: ReconcileRow) => (v !== null ? formatMoney(toTwoDecimals(v), 'CNY') : <span title={r.amount_note ?? undefined}><Tag color="orange" size="small">待核</Tag></span>) },
               ]}
             />
           )}
@@ -522,9 +522,9 @@ export default function ShipmentLedgerPage() {
               <div>业务员（单上）：{detail.data.sales_staff_name || '—'}</div>
               <div>录单人：{detail.data.creator_name || '—'}</div>
               <div>客户：{detail.data.customer_name || '未归属'}</div>
-              <div>应付：{detail.data.pay_amount ?? '—'}</div>
-              <div>运费：{detail.data.freight ?? '—'}</div>
-              <div>优惠：{detail.data.free_amount ?? '—'}</div>
+              <div>应付：{detail.data.pay_amount === null || detail.data.pay_amount === undefined ? '—' : formatMoney(toTwoDecimals(detail.data.pay_amount), 'CNY')}</div>
+              <div>运费：{detail.data.freight === null || detail.data.freight === undefined ? '—' : formatMoney(toTwoDecimals(detail.data.freight), 'CNY')}</div>
+              <div>优惠：{detail.data.free_amount === null || detail.data.free_amount === undefined ? '—' : formatMoney(toTwoDecimals(detail.data.free_amount), 'CNY')}</div>
             </div>
             {(detail.data.amount_issues ?? []).length > 0 && (
               <Banner type="warning" closeIcon={null} description={detail.data.amount_issues!.join('；')} />
