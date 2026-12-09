@@ -33,6 +33,8 @@ def ledger():
     for model in (JstShipment, JstShipmentItem, JstBuyerLink, JstDrpLink, JstSalesLink,
                   ExternalSyncWatermark, IntegrationLog, AuditLog):
         model.__table__.create(engine, checkfirst=True)
+    from app.modules.order.model import SalesOrder
+    SalesOrder.__table__.create(engine, checkfirst=True)
     with Session(engine, expire_on_commit=False) as db:
         yield db, SyncSessionAsAsync(db)
     engine.dispose()
@@ -278,3 +280,58 @@ async def test_drp_link_confirm_backfills_history(ledger):
     for io_id in (3, 5):
         r = db.scalar(select(JstShipment).where(JstShipment.io_id == io_id))
         assert r.customer_id == 55 and r.attribution_basis == 'drp_link'
+
+
+def _link_order(db, *, sales_owner_id=9, jst_o_id='7155032'):
+    from decimal import Decimal
+    from app.modules.order.model import SalesOrder
+    db.add(Customer(id=55, name='百年羚'))
+    db.add(User(id=9, username='sally', name='刘帅帅', password_hash='x'))
+    db.add(SalesOrder(id=77, order_no='HT-1', customer_id=55, owner_id=sales_owner_id,
+                      sales_owner_id=sales_owner_id, jst_o_id=jst_o_id,
+                      total_amount=Decimal('0'), currency='CNY', status='pending'))
+    db.commit()
+
+
+@pytest.mark.anyio
+async def test_order_link_fallback_attribution(ledger):
+    """路 B（2026-12-09 主人拍板）：面单业务员空＋o_id 接号 → 按订单客户/业务员兜底。"""
+    db, session = ledger
+    _link_order(db)
+    pages = {2: [row(1, order_staff_name='', o_id=7155032, buyer_id='888')], 0: []}
+    await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
+    r = db.scalar(select(JstShipment).where(JstShipment.io_id == 1))
+    assert r.customer_id == 55 and r.sales_owner_id == 9
+    assert r.attribution_basis == 'order_link' and r.attribution_status == ATTR_AUTO
+    items = await svc.list_shipments_of_order(session, 77)
+    assert len(items) == 1 and items[0]['crm_order_no'] == 'HT-1'
+
+
+@pytest.mark.anyio
+async def test_order_link_never_overrides_written_staff(ledger):
+    """面单写了业务员就仍信面单/字典：认得归认得的人，认不出排队，不被订单改判。"""
+    db, session = ledger
+    _link_order(db)
+    db.add(User(id=7, username='qq', name='刘倩倩', password_hash='x'))
+    db.commit()
+    pages = {2: [row(2, order_staff_name='刘倩倩（倩倩）', o_id=7155032),
+                 row(3, order_staff_name='王五（陌生）', o_id=7155032)], 0: []}
+    await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
+    assert db.scalar(select(JstShipment).where(JstShipment.io_id == 2)).sales_owner_id == 7
+    assert db.scalar(select(JstShipment).where(JstShipment.io_id == 3)).sales_owner_id is None
+
+
+@pytest.mark.anyio
+async def test_claimed_survives_order_link_resync(ledger):
+    db, session = ledger
+    _link_order(db)
+    db.add(Customer(id=56, name='别的客户'))
+    db.commit()
+    pages = {2: [row(4, order_staff_name='', o_id=7155032)], 0: []}
+    await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
+    r = db.scalar(select(JstShipment).where(JstShipment.io_id == 4))
+    await svc.claim_shipment(session, shipment_id=r.id, customer_id=56,
+                             sales_owner_id=None, operator_id=None)
+    await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
+    again = db.scalar(select(JstShipment).where(JstShipment.io_id == 4))
+    assert again.attribution_status == ATTR_CLAIMED and again.customer_id == 56

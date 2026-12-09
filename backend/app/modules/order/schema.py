@@ -144,6 +144,7 @@ class OrderCreate(CreateModel):
     quote_id: int | None = None
     owner_id: int | None = None
     currency: str = "CNY"
+    jst_o_id: str | None = Field(default=None, max_length=64)
     customer_freight_amount: Decimal = Field(default=Decimal("0"), ge=0, max_digits=16, decimal_places=2)
     delivery_date: date | None = None
     payment_terms: str | None = Field(default=None, max_length=128)
@@ -157,6 +158,7 @@ class OrderUpdate(BaseModel):
     delivery_date: date | None = None
     remark: str | None = None
     owner_id: int | None = None
+    jst_o_id: str | None = Field(default=None, max_length=64)
     payment_terms: str | None = Field(default=None, max_length=128)
 
 

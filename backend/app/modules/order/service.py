@@ -65,6 +65,7 @@ def serialize_order(
     return {
         "id": order.id,
         "order_no": order.order_no,
+        "jst_o_id": order.jst_o_id,
         "customer_id": order.customer_id,
         "customer_name": customer_name,
         "opportunity_id": order.opportunity_id,
@@ -532,6 +533,7 @@ async def create_order(
     delivery_date: date | None = None,
     payment_terms: str | None = None,
     remark: str | None = None,
+    jst_o_id: str | None = None,
 ) -> SalesOrder:
     """手工建销售订单（03-API §27 POST /orders）。
 
@@ -608,6 +610,7 @@ async def create_order(
         delivery_date=delivery_date,
         payment_terms=payment_terms,
         remark=remark,
+        jst_o_id=jst_o_id,
         created_by=user_id,
     )
     session.add(order)

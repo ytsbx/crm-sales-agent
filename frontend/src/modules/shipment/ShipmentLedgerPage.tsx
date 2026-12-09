@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Banner, Button, DatePicker, Input, Modal, Pagination, Select, Spin, Table, Tabs, Tag, Toast,
@@ -190,6 +191,12 @@ export default function ShipmentLedgerPage() {
       render: (_: unknown, r: Shipment) => r.customer_name
         ? <span>{r.customer_name}</span>
         : <Tag color="orange" size="small">未归属</Tag>,
+    },
+    {
+      title: 'CRM 订单', width: 130,
+      render: (_: unknown, r: Shipment) => r.crm_order_id
+        ? <Link to={`/orders/${r.crm_order_id}`} style={{ color: 'var(--crm-primary)' }}>{r.crm_order_no}</Link>
+        : '—',
     },
     { title: '应付金额', dataIndex: 'pay_amount', width: 110, render: (v: string | null) => v ?? '—' },
     {

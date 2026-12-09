@@ -67,6 +67,10 @@ class SalesOrder(Base, IdMixin, TimestampMixin):
     # 交接如果不动 owner_id，接手人又看不到这些订单、等于没人跟进。
     # 两列并存才同时满足"有人接"和"历史业绩不改写"。
     sales_owner_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    # 聚水潭内部订单号 o_id（2026-12-09 主人拍板二期第 1 步"接号"）。
+    # 人工填或将来订单写回自动带；出货台账按它把出库单挂回本订单，
+    # 并在面单业务员空着时按本单 sales_owner_id 兜底归属（路 B）。
+    jst_o_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     total_amount: Mapped[Decimal] = mapped_column(Numeric(16, 2), default=0)
     #: 总额**组成**快照（2026-10-09「产品价格与运费分离」）。
     #:
