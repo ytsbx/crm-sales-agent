@@ -57,6 +57,7 @@ export interface ShipmentQuery {
   sales_owner_id?: number
   shop_id?: string
   keyword?: string
+  exclude_voided?: boolean
   page?: number
   page_size?: number
 }

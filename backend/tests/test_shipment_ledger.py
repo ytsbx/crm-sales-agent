@@ -212,6 +212,29 @@ async def test_api_permissions_and_claim(ledger):
         assert claimed.status_code == 200
         assert claimed.json()['data']['backfilled'] == 0
 
+
+@pytest.mark.anyio
+async def test_list_date_to_includes_whole_day(ledger):
+    """纯日期截止含当天整日：白天出库的单不能被 <= 当天0点 漏掉（点人看单空表回归）。"""
+    db, session = ledger
+    pages = {2: [row(3, order_staff_name='', buyer_id='888', io_date='2026-12-08 11:00:00'),
+                 row(4, order_staff_name='', buyer_id='888', io_date='2026-12-08 12:00:00',
+                     status='Cancelled')], 0: []}
+    await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
+    from app.modules.shipment.router import router
+    app = FastAPI(default_response_class=DecimalJSONResponse)
+    app.include_router(router)
+    register_exception_handlers(app)
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = lambda: make_user(101, permissions=('order:view',))
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
+        same_day = (await client.get('/shipments?date_from=2026-12-08&date_to=2026-12-08')).json()['data']
+        assert same_day['total'] == 2
+        non_void = (await client.get('/shipments?date_from=2026-12-08&date_to=2026-12-08&exclude_voided=true')).json()['data']
+        assert non_void['total'] == 1
+        next_day = (await client.get('/shipments?date_from=2026-12-09&date_to=2026-12-09')).json()['data']
+        assert next_day['total'] == 0
+
 @pytest.mark.anyio
 async def test_sales_dictionary_priority_and_pending_queue(ledger):
     db, session = ledger

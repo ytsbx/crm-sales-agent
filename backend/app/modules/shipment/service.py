@@ -696,8 +696,11 @@ async def list_shipments(session: AsyncSession, *, date_from=None, date_to=None,
                          status: str | None = None, amount_status: str | None = None,
                          attribution: str | None = None, customer_id: int | None = None,
                          sales_owner_id: int | None = None, shop_id: str | None = None,
-                         keyword: str | None = None, page: int = 1, page_size: int = 20):
+                         keyword: str | None = None, page: int = 1, page_size: int = 20,
+                         exclude_voided: bool = False):
     stmt = select(JstShipment)
+    if exclude_voided:
+        stmt = stmt.where(JstShipment.status.notin_(VOID_STATUSES))
     if date_from:
         stmt = stmt.where(JstShipment.io_date >= date_from)
     if date_to:
