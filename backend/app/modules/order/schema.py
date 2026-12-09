@@ -178,6 +178,13 @@ class OrderCancel(BaseModel):
     reason: str | None = Field(default=None, max_length=255)
 
 
+class OrderJstWritebackRequest(BaseModel):
+    """二期第 2 步：写回聚水潭时选定的店铺（写时选＋记住上次）。"""
+
+    shop_id: str = Field(min_length=1, max_length=32)
+    shop_name: str | None = Field(default=None, max_length=128)
+
+
 # ---- 发货批次（文档 §3.5 / 场景13：分批发货，首批不结束整单）----
 
 class ShipmentBatchItemInput(BaseModel):

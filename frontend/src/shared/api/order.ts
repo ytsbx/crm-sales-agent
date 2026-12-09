@@ -753,3 +753,40 @@ export function confirmOrderDraft(id: number, revision: number, versionId: numbe
 export function generateOrderDraftDocument(id: number) {
   return createWithRetry<import('./bizdoc').BizDocRow>(`/order-drafts/${id}/documents`, {})
 }
+
+/** 二期第 2 步：订单写回聚水潭（人工入箱／写时选店记住上次／未发货才同步作废）。 */
+export interface JstShop {
+  shop_id: string
+  shop_name: string
+  site?: string
+}
+
+export interface OrderWritebackJob {
+  id: number
+  kind: 'create' | 'cancel'
+  order_id: number
+  shop_id: string
+  shop_name?: string | null
+  status: 'pending' | 'success' | 'failed'
+  attempts: number
+  last_error?: string | null
+  jst_o_id?: string | null
+  created_at?: string | null
+  finished_at?: string | null
+}
+
+export function listJstShops() {
+  return api.get<{ items: JstShop[]; last_shop: { shop_id: string; shop_name?: string | null } | null }>('/orders/jst-shops')
+}
+
+export function enqueueOrderWriteback(orderId: number, payload: { shop_id: string; shop_name?: string }) {
+  return api.post<OrderWritebackJob>(`/orders/${orderId}/jst-writeback`, payload)
+}
+
+export function listOrderWritebackJobs(orderId: number) {
+  return api.get<{ items: OrderWritebackJob[]; enabled: boolean }>(`/orders/${orderId}/jst-writeback`)
+}
+
+export function retryOrderWritebackJob(jobId: number) {
+  return api.post<OrderWritebackJob>(`/orders/jst-writeback-jobs/${jobId}/retry`)
+}
