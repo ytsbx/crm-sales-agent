@@ -405,7 +405,7 @@ export default function ShipmentLedgerPage() {
         <Tabs.TabPane tab="订单核账" itemKey="reconcile">
           <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 12, flexWrap: 'wrap' }}>
             <DatePicker
-              type="dateRange" style={{ width: 260 }} value={recRange ?? undefined}
+              type="dateRange" style={{ width: 300 }} value={recRange ?? undefined}
               onChange={(_, ds) => { const a = ds as string[]; setRecRange(a && a[0] && a[1] ? [a[0], a[1]] : null) }}
             />
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
@@ -435,12 +435,12 @@ export default function ShipmentLedgerPage() {
               dataSource={recRows}
               empty={recShowUnlinked ? '窗口内没有非作废出库单' : '窗口内没有已接号的出库——打开「含未接号」查看待认领部分'}
               columns={[
-                { title: '订单', width: 150, render: (_: unknown, r: ReconcileRow) => (r.crm_order_id !== null && r.crm_order_no ? <Link to={`/orders/${r.crm_order_id}`}>{r.crm_order_no}</Link> : <span title={`聚水潭 o_id ${r.jst_o_id ?? '—'}`}>JST {r.jst_o_id ?? '—'}</span>) },
-                { title: '客户', dataIndex: 'customer_name', width: 150, render: (v: string | null) => v || '—' },
-                { title: '批次', dataIndex: 'batch_count', width: 70, align: 'right' as const, render: (v: number, r: ReconcileRow) => <span title={r.io_ids.join('、')}>{v} 批</span> },
-                { title: '出货额（A）', dataIndex: 'goods_amount', width: 120, align: 'right' as const, render: (v: string) => formatMoney(toTwoDecimals(v), 'CNY') },
-                { title: '货款（只算一次）', dataIndex: 'order_amount', width: 120, align: 'right' as const, render: (v: string | null, r: ReconcileRow) => (v !== null ? formatMoney(toTwoDecimals(v), 'CNY') : <span title={r.amount_note ?? undefined}><Tag color="orange" size="small">待核</Tag></span>) },
-                { title: '差额', width: 100, align: 'right' as const, render: (_: unknown, r: ReconcileRow) => {
+                { title: '订单', width: 140, render: (_: unknown, r: ReconcileRow) => (r.crm_order_id !== null && r.crm_order_no ? <Link to={`/orders/${r.crm_order_id}`}>{r.crm_order_no}</Link> : <span title={`聚水潭 o_id ${r.jst_o_id ?? '—'}`}>JST {r.jst_o_id ?? '—'}</span>) },
+                { title: '客户', dataIndex: 'customer_name', width: 140, ellipsis: true, render: (v: string | null) => v || '—' },
+                { title: '批次', dataIndex: 'batch_count', width: 60, align: 'right' as const, render: (v: number, r: ReconcileRow) => <span title={r.io_ids.join('、')}>{v} 批</span> },
+                { title: '出货额（A）', dataIndex: 'goods_amount', width: 110, align: 'right' as const, render: (v: string) => formatMoney(toTwoDecimals(v), 'CNY') },
+                { title: '货款（只算一次）', dataIndex: 'order_amount', width: 110, align: 'right' as const, render: (v: string | null, r: ReconcileRow) => (v !== null ? formatMoney(toTwoDecimals(v), 'CNY') : <span title={r.amount_note ?? undefined}><Tag color="orange" size="small">待核</Tag></span>) },
+                { title: '差额', width: 90, align: 'right' as const, render: (_: unknown, r: ReconcileRow) => {
                   if (r.order_amount === null) return <span style={{ color: 'var(--crm-text-3)' }}>—</span>
                   const d = Math.round((Number(r.goods_amount) - Number(r.order_amount)) * 100) / 100
                   if (Math.abs(d) < 0.005) return <Tag color="green" size="small">平</Tag>
