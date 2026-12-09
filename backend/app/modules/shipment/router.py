@@ -32,6 +32,16 @@ def _parse_dt(value: str | None) -> datetime | None:
     return None
 
 
+def _parse_dt_end(value: str | None) -> datetime | None:
+    """纯日期（YYYY-MM-DD）的截止按含当天整日处理：推到当天末微秒，
+    否则 <= 当天0点 会把当天白天的单子全部漏掉（点人看单曾因此空表）。"""
+    parsed = _parse_dt(value)
+    if parsed is not None and value and len(value.strip()) == 10:
+        from datetime import timedelta
+        return parsed + timedelta(days=1) - timedelta(microseconds=1)
+    return parsed
+
+
 @router.get("/shipments/sync-status")
 async def sync_status(
     user: CurrentUser = Depends(require_permission("order:view")),
@@ -128,13 +138,14 @@ async def list_shipments(
     attribution: str | None = None, customer_id: int | None = None,
     sales_owner_id: int | None = None, shop_id: str | None = None,
     keyword: str | None = None,
+    exclude_voided: bool = False,
     page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
 ):
     items, total = await svc.list_shipments(
-        session, date_from=_parse_dt(date_from), date_to=_parse_dt(date_to),
+        session, date_from=_parse_dt(date_from), date_to=_parse_dt_end(date_to),
         status=status, amount_status=amount_status, attribution=attribution,
         customer_id=customer_id, sales_owner_id=sales_owner_id, shop_id=shop_id,
-        keyword=keyword, page=page, page_size=page_size,
+        keyword=keyword, page=page, page_size=page_size, exclude_voided=exclude_voided,
     )
     return ok({"items": items, "total": total})
 

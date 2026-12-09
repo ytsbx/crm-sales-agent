@@ -89,6 +89,7 @@ export default function ShipmentLedgerPage() {
     queryKey: ['shipment-board-drill', boardDate, drillOwner],
     queryFn: () => listShipments({
       date_from: boardDate, date_to: boardDate, page: 1, page_size: 100,
+      exclude_voided: true,
       sales_owner_id: typeof drillOwner === 'number' ? drillOwner : undefined,
       attribution: drillOwner === 'unattributed' ? 'unattributed' : undefined,
     }),
@@ -413,7 +414,8 @@ export default function ShipmentLedgerPage() {
           ) : (
             <Table<BoardRow>
               rowKey={(r) => (r ? (r.sales_owner_id === null ? 'unattributed' : String(r.sales_owner_id)) : '')}
-              size="small" pagination={false} className="board-table" expandRowByClick
+              size="small" pagination={false} className="board-table"
+              expandIcon={() => <span />}
               dataSource={boardQuery.data?.items ?? []}
               empty="当天没有非作废出库单"
               expandedRowKeys={drillOwner === null ? [] : [drillOwner === 'unattributed' ? 'unattributed' : String(drillOwner)]}
@@ -451,7 +453,9 @@ export default function ShipmentLedgerPage() {
                   </span>
                 ) },
                 { title: '', width: 90, render: (_: unknown, r: BoardRow) => (
-                  <Button size="small" theme="light" type="primary" onClick={() => {
+                  <Button size="small" theme="light" type="primary" onClick={(event) => {
+                    // 阻断冒泡：看单/收起只走按钮自身逻辑，不触发任何行级点击行为
+                    event.stopPropagation()
                     const key = r.sales_owner_id === null ? 'unattributed' : r.sales_owner_id
                     setDrillOwner(drillOwner === key ? null : key)
                   }}>{drillOwner === (r.sales_owner_id === null ? 'unattributed' : r.sales_owner_id) ? '收起' : '看单'}</Button>
