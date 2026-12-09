@@ -90,3 +90,19 @@
 .shipment-ledger .board-table .semi-table-row-expand > .semi-table-row-cell {
   padding: 8px 0 !important;
 }
+
+/* 本版本 Semi 的 tableLayout 属性不生效（实测 auto），照报价中心老办法
+   用 CSS 强制 fixed：列宽才按 columns 的百分比分配，榜与子表列线重合。 */
+.shipment-ledger .board-table .semi-table,
+.shipment-ledger .drill-table .semi-table {
+  width: 100% !important;
+  table-layout: fixed !important;
+}
+
+/* 百分比网格下列宽随容器缩放，窄屏时 16px 双侧内边距会吃掉半列：
+   榜与子表统一收至 8px，保证单号全显、看单按钮不裁。 */
+.shipment-ledger .board-table .semi-table-row-head,
+.shipment-ledger .board-table .semi-table-row-cell {
+  padding-left: 8px !important;
+  padding-right: 8px !important;
+}
