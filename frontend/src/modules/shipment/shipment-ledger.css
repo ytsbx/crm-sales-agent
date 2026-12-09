@@ -1,0 +1,45 @@
+/* 出货台账视觉六条整改（2026-12-09 主人拍板「改」）。
+   只圈本页（.shipment-ledger），不动全站表格规则：
+   1 表头去浅蓝底：白底灰字＋一条细底线；
+   2 金额/张数右对齐＋等宽数字（列内 span  inline 右对齐，压过全站居中 !important）；
+   6 出货榜整行可展开，行给手型。 */
+
+.shipment-ledger .semi-table-header {
+  background: transparent !important;
+}
+
+.shipment-ledger .semi-table-thead > .semi-table-row > .semi-table-row-head {
+  background: transparent !important;
+  color: var(--crm-text-3) !important;
+  font-weight: 600 !important;
+  font-size: 12px !important;
+  letter-spacing: 0.4px;
+  border-bottom: 1px solid #dfe3ea !important;
+}
+
+.shipment-ledger .semi-table-tbody > .semi-table-row > .semi-table-row-cell {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 出货榜整行可点展开：行手型提示可点 */
+.shipment-ledger .board-table .semi-table-tbody > .semi-table-row {
+  cursor: pointer;
+}
+
+/* 筛选行：控件等高对齐，换行时行距统一 */
+.shipment-ledger .filter-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.shipment-ledger .filter-row > * {
+  flex: none;
+}
+
+.shipment-ledger .filter-row .filter-grow {
+  flex: 1 1 220px;
+  min-width: 200px;
+}
