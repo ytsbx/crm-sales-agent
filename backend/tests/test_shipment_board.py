@@ -154,3 +154,23 @@ async def test_reconcile_unlinked_marks_pending(board):
     assert only['order_amount'] is None                       # 不猜货款
     assert only['amount_note'] and '待核' in only['amount_note']
     assert only['batch_count'] == 2 and Decimal(only['goods_amount']) == Decimal('200')
+
+
+@pytest.mark.anyio
+async def test_board_no_price_bucket_separate(board):
+    """供销整单无价=未结算灰桶：单列张数、不进合计、不混进待核。"""
+    db, session = board
+    db.add(User(id=9, username='sally', name='刘帅帅', password_hash='x'))
+    db.commit()
+    await _seed(db, session, 1, owner=9)                                   # 已核 100
+    await _seed(db, session, 2, owner=9, order_type='普通订单,供销Plus',
+                pay_amount=None, buyer_paid_amount=None,
+                items=[{'ioi_id': 21, 'sku_id': 'S', 'name': '桶', 'qty': '1',
+                        'sale_price': None, 'sale_amount': None}])        # 未结算
+    result = await svc.daily_board(session, start=DAY8, end=DAY9)
+    by_owner = {i['sales_owner_id']: i for i in result['items']}
+    assert by_owner[9]['no_price_count'] == 1
+    assert by_owner[9]['pending_count'] == 0
+    assert by_owner[9]['shipment_count'] == 2
+    assert Decimal(by_owner[9]['goods_amount']) == Decimal('100')
+    assert Decimal(result['total_goods_amount']) == Decimal('100')

@@ -33,6 +33,7 @@ from app.modules.erp import collection as erp_collection
 from app.modules.integration.model import IntegrationLog
 from app.modules.shipment.model import (
     AMOUNT_ANOMALY,
+    AMOUNT_NO_PRICE,
     AMOUNT_PENDING,
     AMOUNT_VERIFIED,
     ATTR_AUTO,
@@ -112,7 +113,7 @@ def in_scope(row: dict) -> bool:
 
 
 def amount_check(row: dict) -> tuple[str, list[str], dict[int, bool | None]]:
-    """单价×数量=明细、明细+运费-优惠=总额。缺输入=待核，算不平=异常。"""
+    """单价×数量=明细、明细+运费-优惠=总额。供销整单无价=未结算(正常)；缺输入=待核；算不平=异常。"""
     issues: list[str] = []
     line_ok: dict[int, bool | None] = {}
     items = row.get("items") or []
@@ -131,6 +132,15 @@ def amount_check(row: dict) -> tuple[str, list[str], dict[int, bool | None]]:
             )
     pay = _dec(row.get("pay_amount"))
     buyer_paid = _dec(row.get("buyer_paid_amount"))
+    # 三口径（2026-12-09 主人拍板）：供销源单整单无价＝未结算，正常业务态，不跑核实。
+    # 只认"整单一个价都没有"；只要有任一价（哪怕只缺应付）仍走待核/异常，避免漏掉真问题。
+    is_drp = settings.jst_shipment_drp_keyword in (_text(row.get("order_type")) or "")
+    has_any_price = pay is not None or buyer_paid is not None or any(
+        _dec(item.get("sale_price")) is not None or _dec(item.get("sale_amount")) is not None
+        for item in items
+    )
+    if is_drp and not has_any_price:
+        return AMOUNT_NO_PRICE, [], line_ok
     if pay is None and buyer_paid is None:
         issues.append("缺应付/实付金额（供销单常见），待核")
         return AMOUNT_PENDING, issues, line_ok
@@ -862,6 +872,7 @@ async def daily_board(session: AsyncSession, *, start: datetime, end: datetime) 
         b = buckets.setdefault(r.sales_owner_id, {
             "sales_owner_id": r.sales_owner_id, "shipment_count": 0,
             "goods_amount": Decimal("0"), "pending_count": 0, "anomaly_count": 0,
+            "no_price_count": 0,
         })
         b["shipment_count"] += 1
         if r.amount_status == AMOUNT_VERIFIED:
@@ -870,6 +881,8 @@ async def daily_board(session: AsyncSession, *, start: datetime, end: datetime) 
             b["pending_count"] += 1
         elif r.amount_status == AMOUNT_ANOMALY:
             b["anomaly_count"] += 1
+        elif r.amount_status == AMOUNT_NO_PRICE:
+            b["no_price_count"] += 1
     uids = [k for k in buckets if k is not None]
     names = {}
     if uids:
@@ -884,6 +897,7 @@ async def daily_board(session: AsyncSession, *, start: datetime, end: datetime) 
             "goods_amount": str(b["goods_amount"]),
             "pending_count": b["pending_count"],
             "anomaly_count": b["anomaly_count"],
+            "no_price_count": b["no_price_count"],
         })
     # 榜按出货额降序；未归属桶永远排最后，不参与名次
     items.sort(key=lambda x: (x["sales_owner_id"] is None, -Decimal(x["goods_amount"])))
