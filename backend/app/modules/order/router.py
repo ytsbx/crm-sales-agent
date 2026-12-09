@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import write_audit
 from app.core import idempotency
+from app.core.config import settings
 from app.core.data_scope import scoped_owner_ids
 from app.core.database import get_db
 from app.core.deps import CurrentUser, client_ip, require_permission
@@ -29,6 +30,7 @@ from app.core.timebase import today_business
 from app.modules.order import milestones as milestones_svc
 from app.modules.order.model import (
     ORDER_STATUS_LABEL,
+    JstOrderWritebackJob,
     OrderMilestone,
     OrderShipmentBatch,
     OrderStatusHistory,
@@ -41,6 +43,7 @@ from app.modules.order.schema import (
     OrderCancel,
     OrderCreate,
     OrderFromQuote,
+    OrderJstWritebackRequest,
     OrderStatusChange,
     OrderUpdate,
     ScheduleChangeCancel,
@@ -1364,16 +1367,99 @@ async def cancel_order(
         },
         ip=client_ip(request),
     )
+    # 二期第 2 步（2026-12-09 主人拍板）：已写回聚水潭的单，取消时仅"对面未发货"
+    # 才入同步作废箱；已发货/查不到状态只警告＋审计，不拦 CRM 侧取消。
+    from app.modules.order import jst_writeback as jstwb
+    wb_cancel = await jstwb.enqueue_cancel_if_pre_ship(session, order, operator_id=user.id)
+    if wb_cancel.get("warning"):
+        await write_audit(
+            session, operator_id=user.id, action="jst_writeback_cancel_skip",
+            business_type="order", business_id=order.id,
+            before=None, after={"warning": wb_cancel["warning"]}, ip=client_ip(request),
+        )
     await session.commit()
     # 文案里原来写着"**回款未受影响**"—— 那句话是错的，而且把缺陷说成了设计意图：
     # 实际语义是「**已在途/已确认的回款不动**」（不删记录、不回退状态），
     # 但取消之后**不能再新登记、也不能再确认**（C5-01，2026-10-10 修）。
     # 两件事必须分开说，否则下一轮审查还会把它当"设计如此"放过。
+    cancelled_data = svc.serialize_order(order)
+    cancelled_data["jst_writeback_cancel_warning"] = wb_cancel.get("warning")
     return ok(
-        svc.serialize_order(order),
+        cancelled_data,
         "订单已取消（应收计划已同步取消；已有的回款记录保留，"
-        "但不能再新登记或确认回款）",
+        "但不能再新登记或确认回款）"
+        + (f"；{wb_cancel['warning']}" if wb_cancel.get("warning") else ""),
     )
+
+
+@router.get("/orders/jst-shops")
+async def list_jst_shops(
+    user: CurrentUser = Depends(require_permission("order:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    """写回弹窗的店铺下拉（只读桥接）＋该操作人上次用的店（记住上次）。"""
+    from app.modules.order import jst_writeback as jstwb
+    return ok({"items": await jstwb.list_shops(),
+               "last_shop": await jstwb.last_shop_of(session, user.id)})
+
+
+@router.post("/orders/{order_id}/jst-writeback")
+async def enqueue_order_writeback(
+    order_id: int,
+    request: Request,
+    payload: OrderJstWritebackRequest,
+    user: CurrentUser = Depends(require_permission("order:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    """二期第 2 步：人工点按钮入箱；硬闸在 service 里逐条校验。"""
+    from app.modules.order import jst_writeback as jstwb
+    order = await svc.get_visible_order(session, user, order_id, for_update=True)
+    job = await jstwb.enqueue_create(session, order, shop_id=payload.shop_id,
+                                     shop_name=payload.shop_name, operator_id=user.id)
+    await write_audit(
+        session, operator_id=user.id, action="jst_writeback_enqueue",
+        business_type="order", business_id=order.id,
+        before=None, after={"job_id": job.id, "shop_id": job.shop_id},
+        ip=client_ip(request),
+    )
+    await session.commit()
+    msg = ("已入写回队列" if settings.jst_order_writeback_enabled
+           else "已入写回队列；写回开关未开启，批准部署后才会真正发往聚水潭")
+    return ok(jstwb.serialize_job(job), msg)
+
+
+@router.get("/orders/{order_id}/jst-writeback")
+async def list_order_writeback_jobs(
+    order_id: int,
+    user: CurrentUser = Depends(require_permission("order:view")),
+    session: AsyncSession = Depends(get_db),
+):
+    from app.modules.order import jst_writeback as jstwb
+    await svc.get_visible_order(session, user, order_id)
+    jobs = (await session.execute(
+        select(JstOrderWritebackJob).where(JstOrderWritebackJob.order_id == order_id)
+        .order_by(JstOrderWritebackJob.id.desc())
+    )).scalars().all()
+    return ok({"items": [jstwb.serialize_job(j) for j in jobs],
+               "enabled": settings.jst_order_writeback_enabled})
+
+
+@router.post("/orders/jst-writeback-jobs/{job_id}/retry")
+async def retry_order_writeback_job(
+    job_id: int,
+    request: Request,
+    user: CurrentUser = Depends(require_permission("order:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    from app.modules.order import jst_writeback as jstwb
+    job = await jstwb.retry_job(session, job_id)
+    await write_audit(
+        session, operator_id=user.id, action="jst_writeback_retry",
+        business_type="order", business_id=job.order_id,
+        before=None, after={"job_id": job.id}, ip=client_ip(request),
+    )
+    await session.commit()
+    return ok(jstwb.serialize_job(job), "已重新入队")
 
 
 @router.post("/orders/{order_id}/sync-erp")

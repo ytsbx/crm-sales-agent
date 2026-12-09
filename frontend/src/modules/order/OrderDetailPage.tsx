@@ -13,6 +13,7 @@ import type { ReactNode } from 'react'
 import { Banner, Button, Checkbox, DatePicker, Dropdown, Input, InputNumber, Modal, Popconfirm, Select, Table, Tabs, Tag, TextArea, Toast } from '@douyinfe/semi-ui'
 import AllocationAdjustModal from './AllocationAdjustModal'
 import OrderJstShipmentsPanel from './OrderJstShipmentsPanel'
+import OrderJstWritebackModal from './OrderJstWritebackModal'
 import { ApiError } from '../../shared/api/client'
 import FormLabel from '../../shared/components/FormLabel'
 import { emptyText } from '../../shared/hooks/emptyText'
@@ -60,6 +61,8 @@ import {
   type Receivable,
   type ShipmentBatchRow,
   type ShipmentOverview,
+  listOrderWritebackJobs,
+  retryOrderWritebackJob,
   updateOrderJstLink,
   voidPayment,
 } from '../../shared/api/order'
@@ -397,6 +400,22 @@ export default function OrderDetailPage() {
   const [statusVisible, setStatusVisible] = useState(false)
   const [jstLinkVisible, setJstLinkVisible] = useState(false)
   const [jstLinkValue, setJstLinkValue] = useState('')
+  const [wbVisible, setWbVisible] = useState(false)
+  const wbJobsQuery = useQuery({
+    queryKey: ['order-jst-writeback', orderId],
+    queryFn: () => listOrderWritebackJobs(orderId),
+  })
+  const wbJobs = wbJobsQuery.data?.items ?? []
+  const wbSuccess = wbJobs.find(j => j.kind === 'create' && j.status === 'success')
+  const wbLatest = wbJobs[0]
+  const wbRetryMutation = useMutation({
+    mutationFn: (jobId: number) => retryOrderWritebackJob(jobId),
+    onSuccess: () => {
+      Toast.success('已重新入队')
+      void queryClient.invalidateQueries({ queryKey: ['order-jst-writeback', orderId] })
+    },
+    onError: (error: Error) => Toast.error(error.message),
+  })
   const jstLinkMutation = useMutation({
     mutationFn: () => updateOrderJstLink(orderId, jstLinkValue.trim() || null),
     onSuccess: () => {
@@ -2354,6 +2373,24 @@ export default function OrderDetailPage() {
                 </Button>
               )}
             </span>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              聚水潭写回：
+              {wbSuccess ? (
+                <Tag color="green" size="small">已写回 {wbSuccess.jst_o_id}</Tag>
+              ) : wbLatest?.status === 'pending' ? (
+                <Tag color="blue" size="small">排队中</Tag>
+              ) : wbLatest?.status === 'failed' ? (
+                <>
+                  <span title={wbLatest.last_error ?? undefined}><Tag color="orange" size="small">失败</Tag></span>
+                  {canManage && (
+                    <Button size="small" theme="borderless" loading={wbRetryMutation.isPending}
+                      onClick={() => wbRetryMutation.mutate(wbLatest.id)}>重试</Button>
+                  )}
+                </>
+              ) : (
+                <Tag size="small">未写回</Tag>
+              )}
+            </span>
             {order.quote_id ? (
               <span>
                 来源报价：
@@ -2476,6 +2513,11 @@ export default function OrderDetailPage() {
 
                 return (
                   <>
+                    {canManage && !wbSuccess && (order.status === 'pending' || order.status === 'in_production') && (
+                      <Button type="primary" theme="light" onClick={() => setWbVisible(true)}>
+                        写回聚水潭
+                      </Button>
+                    )}
                     {primary === 'push_erp' && (
                       <Button type="primary" theme="solid" onClick={() => syncMutation.mutate(false)}
                         loading={syncMutation.isPending}>
@@ -2610,6 +2652,17 @@ export default function OrderDetailPage() {
           placeholder="如 7155032"
         />
       </Modal>
+
+      <OrderJstWritebackModal
+        order={order}
+        visible={wbVisible}
+        onClose={() => setWbVisible(false)}
+        onDone={() => {
+          setWbVisible(false)
+          void queryClient.invalidateQueries({ queryKey: ['order-jst-writeback', orderId] })
+          void queryClient.invalidateQueries({ queryKey: ['order', orderId] })
+        }}
+      />
 
       <SectionCard>
         <div ref={orderTabsRef} tabIndex={-1} className="order-detail-tabs">
