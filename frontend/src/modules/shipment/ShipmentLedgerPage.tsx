@@ -28,6 +28,12 @@ const numCell = (text: string) => (
 const numTitle = (text: string) => (
   <span style={{ display: 'block', textAlign: 'right' }}>{text}</span>
 )
+/* 榜与看单子表共用同一套百分比列宽：两表容器同宽，列线逐条重合；
+   不用像素宽＋横向滚动（窄屏会把操作列滚出屏外，父子表一滚就错开）。 */
+const BOARD_GRID = ['20%', '15%', '24%', '28%', '13%']
+const ellipsisCell = (text: string) => (
+  <span title={text} style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{text}</span>
+)
 
 const ATTR_LABEL: Record<string, { text: string; color: 'green' | 'blue' | 'orange' }> = {
   auto: { text: '自动归属', color: 'green' },
@@ -431,20 +437,20 @@ export default function ShipmentLedgerPage() {
                     dataSource={drillQuery.data?.items ?? []}
                     empty="当天没有单据"
                     columns={[
-                      { title: '出库单号', dataIndex: 'io_id', width: 120 },
-                      { title: '客户', dataIndex: 'customer_name', render: (v: string | null) => v || '—' },
-                      { dataIndex: 'pay_amount', width: 120, align: 'right' as const, title: numTitle('应付金额'), render: (v: string | null) => numCell(formatMoney(toTwoDecimals(v), 'CNY')) },
-                      { title: '金额关', dataIndex: 'amount_status', width: 100, render: (v: string) => { const m = AMOUNT_LABEL[v]; return m ? <Tag color={m.color} size="small">{m.text}</Tag> : v } },
-                      { title: 'CRM 订单', dataIndex: 'crm_order_no', width: 160, render: (v: string | null, rec: Shipment) => (v && rec.crm_order_id ? <Link to={`/orders/${rec.crm_order_id}`}>{v}</Link> : '—') },
+                      { title: '出库单号', dataIndex: 'io_id', width: BOARD_GRID[0] },
+                      { title: '客户', dataIndex: 'customer_name', width: BOARD_GRID[1], render: (v: string | null) => ellipsisCell(v || '—') },
+                      { dataIndex: 'pay_amount', width: BOARD_GRID[2], align: 'right' as const, title: numTitle('应付金额'), render: (v: string | null) => numCell(formatMoney(toTwoDecimals(v), 'CNY')) },
+                      { title: '金额关', dataIndex: 'amount_status', width: BOARD_GRID[3], render: (v: string) => { const m = AMOUNT_LABEL[v]; return m ? <Tag color={m.color} size="small">{m.text}</Tag> : v } },
+                      { title: '订单', dataIndex: 'crm_order_no', width: BOARD_GRID[4], render: (v: string | null, rec: Shipment) => (v && rec.crm_order_id ? <Link to={`/orders/${rec.crm_order_id}`} title={v}>{ellipsisCell(v)}</Link> : '—') },
                     ]}
                   />
                 )
               )}
               columns={[
-                { title: '业务员', dataIndex: 'sales_name', width: 140, render: (v: string | null, r: BoardRow) => (r.sales_owner_id === null ? <Tag color="orange" size="small">未归属</Tag> : (v || `#${r.sales_owner_id}`)) },
-                { title: '出库张数', dataIndex: 'shipment_count', width: 100, align: 'right' as const, render: (v: number) => numCell(String(v)) },
-                { dataIndex: 'goods_amount', width: 160, align: 'right' as const, title: numTitle('出货额（已核）'), render: (v: string) => numCell(formatMoney(toTwoDecimals(v), 'CNY')) },
-                { title: '待核 / 异常 / 未结算', width: 200, render: (_: unknown, r: BoardRow) => (
+                { title: '业务员', dataIndex: 'sales_name', width: BOARD_GRID[0], render: (v: string | null, r: BoardRow) => (r.sales_owner_id === null ? <Tag color="orange" size="small">未归属</Tag> : (v || `#${r.sales_owner_id}`)) },
+                { title: '出库张数', dataIndex: 'shipment_count', width: BOARD_GRID[1], align: 'right' as const, render: (v: number) => numCell(String(v)) },
+                { dataIndex: 'goods_amount', width: BOARD_GRID[2], align: 'right' as const, title: numTitle('出货额（已核）'), render: (v: string) => numCell(formatMoney(toTwoDecimals(v), 'CNY')) },
+                { title: '待核 / 异常 / 未结算', width: BOARD_GRID[3], render: (_: unknown, r: BoardRow) => (
                   <span style={{ display: 'inline-flex', gap: 6 }}>
                     {r.pending_count > 0 && <Tag color="orange" size="small">待核 {r.pending_count}</Tag>}
                     {r.anomaly_count > 0 && <Tag color="red" size="small">异常 {r.anomaly_count}</Tag>}
@@ -452,7 +458,7 @@ export default function ShipmentLedgerPage() {
                     {r.pending_count === 0 && r.anomaly_count === 0 && r.no_price_count === 0 && <span style={{ color: 'var(--crm-text-3)' }}>—</span>}
                   </span>
                 ) },
-                { title: '', width: 90, render: (_: unknown, r: BoardRow) => (
+                { title: '', width: BOARD_GRID[4], render: (_: unknown, r: BoardRow) => (
                   <Button size="small" theme="light" type="primary" onClick={(event) => {
                     // 阻断冒泡：看单/收起只走按钮自身逻辑，不触发任何行级点击行为
                     event.stopPropagation()
