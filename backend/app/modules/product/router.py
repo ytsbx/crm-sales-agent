@@ -250,6 +250,11 @@ async def update_product(
     for field in changed_fields:
         # 手工改过的产品字段，聚水潭同步不再直接覆盖。
         mark_manual_override(product, field, user_id=user.id)
+    # 一档回写：人改的名称/简称/图片/备注，入箱回写聚水潭（仅已匹配身份的 SKU）。
+    from app.modules.product import writeback
+    await writeback.enqueue_product_writeback(
+        session, product, {f: changes[f] for f in changed_fields}, operator_id=user.id,
+    )
     await session.flush()
     await write_audit(
         session,
@@ -567,6 +572,11 @@ async def update_sku(
     for field in changed_fields:
         # 管理员手工保存过的字段，聚水潭再来新值时不覆盖，改走资料待确认。
         mark_manual_override(sku, field, user_id=user.id)
+    # 一档回写：人改的规格/图片入箱回写聚水潭（身份不全的 SKU 自动跳过）。
+    from app.modules.product import writeback
+    await writeback.enqueue_sku_writeback(
+        session, sku, product, {f: data[f] for f in changed_fields}, operator_id=user.id,
+    )
     try:
         await session.flush()
     except IntegrityError as exc:
@@ -1336,3 +1346,43 @@ async def resolve_product_name_change(
 
 from app.modules.product.inventory_api import router as inventory_router
 router.include_router(inventory_router)
+
+
+@router.get("/product-writebacks")
+async def list_writebacks(
+    user: CurrentUser = Depends(require_permission("product:manage")),
+    session: AsyncSession = Depends(get_db),
+    status: str | None = None,
+    page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
+):
+    """回写出箱看板：待回写/失败/成功，失败带原因，供人工重试。"""
+    from sqlalchemy import func
+    from app.modules.product.model import JstWritebackJob
+    stmt = select(JstWritebackJob)
+    if status:
+        stmt = stmt.where(JstWritebackJob.status == status)
+    total = int((await session.execute(select(func.count()).select_from(stmt.subquery()))).scalar_one())
+    rows = (await session.execute(
+        stmt.order_by(JstWritebackJob.id.desc()).offset((page - 1) * page_size).limit(page_size)
+    )).scalars().all()
+    return ok({"items": [
+        {"id": j.id, "product_id": j.product_id, "sku_id": j.sku_id,
+         "jst_sku_id": j.jst_sku_id, "jst_i_id": j.jst_i_id, "payload": j.payload,
+         "status": j.status, "attempts": j.attempts, "last_error": j.last_error,
+         "created_at": j.created_at.isoformat(), "finished_at": j.finished_at.isoformat() if j.finished_at else None}
+        for j in rows
+    ], "total": total})
+
+
+@router.post("/product-writebacks/{job_id}/retry")
+async def retry_writeback(
+    job_id: int,
+    user: CurrentUser = Depends(require_permission("product:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    from app.modules.product import writeback
+    job = await writeback.retry_job(session, job_id)
+    await write_audit(session, operator_id=user.id, action="writeback_retry",
+                      business_type="jst_writeback", business_id=job.id, after={"status": job.status})
+    await session.commit()
+    return ok({"id": job.id, "status": job.status})

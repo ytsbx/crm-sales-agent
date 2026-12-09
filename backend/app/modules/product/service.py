@@ -41,6 +41,8 @@ def serialize_product(product: Product, *, sku_count: int = 0) -> dict:
     return {
         "id": product.id,
         "name": product.name,
+        "short_name": product.short_name,
+        "remark": product.remark,
         "jst_style_code": product.jst_style_code,
         "product_category_code": product.product_category_code,
         "style_category_code": product.style_category_code,

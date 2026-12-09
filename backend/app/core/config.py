@@ -187,6 +187,10 @@ class Settings(BaseSettings):
     jst_product_initial_since: str = "2000-01-01 00:00:00"
     jst_product_bridge_root: str = "/opt/jst-erp-bridge"
     jst_product_reader_python: str = "/usr/bin/python3.10"
+    # 商品资料回写一档（2026-12-09 主人拍板）：名称/简称/图片/备注/规格。
+    # 默认关：本地/未批准环境绝不向聚水潭写资料；批准部署时才开。
+    jst_product_writeback_enabled: bool = False
+    jst_product_writeback_minutes: int = Field(default=5, ge=1, le=1440)
     # 出货台账（2026-12-09 主人口径）：每天拉昨天出库 + 回看 7 天修正；
     # 范围=线下批发店 ∪ 供销Plus ∪ 月结（业务用）标签；默认关，批准后才开。
     jst_shipment_sync_enabled: bool = False

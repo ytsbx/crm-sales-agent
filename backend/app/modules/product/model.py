@@ -46,6 +46,10 @@ class Product(Base, IdMixin, TimestampMixin):
     __table_args__ = (Index("ix_products_name", "name"),)
 
     name: Mapped[str] = mapped_column(String(200))
+    # 一档回写字段（2026-12-09 主人拍板）：简称/备注本地原先没有列，
+    # 补两列才能"在产品中心改、回写聚水潭"。只作展示与回写，不参与同步覆盖判定。
+    short_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    remark: Mapped[str | None] = mapped_column(Text, nullable=True)
     jst_style_code: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
     # 聚水潭父级款名只作为“改名检测基线”：本地 name 是业务名称，同步不得覆盖。
     # 没有它就无法区分“聚水潭刚改名”和“本地一直叫另一个名字”。
@@ -306,3 +310,31 @@ class ProductNameChange(Base, IdMixin, TimestampMixin):
     resolved_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     resolution: Mapped[str | None] = mapped_column(String(32), nullable=True)
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class JstWritebackJob(Base, IdMixin, TimestampMixin):
+    """商品资料回写聚水潭的出箱（2026-12-09 主人拍板一档）。
+
+    只存"人改过、且该 SKU 已匹配聚水潭身份"的字段差量；一行 = 一个 SKU 的一次
+    上传意图。payload 里只有改过的字段（官方规则：不传不动、传空清空），
+    所以重发不会把没改的字段冲掉。
+
+    防回环：入箱只发生在人工 PATCH 入口；聚水潭→CRM 的同步路径不入箱。
+    回写成功后同步再拉回同值，本地无变化 → 不会再入箱。
+    """
+
+    __tablename__ = "jst_writeback_jobs"
+    __table_args__ = (Index("ix_jst_writeback_jobs_status", "status"),)
+
+    product_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("products.id"))
+    sku_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("skus.id"))
+    #: 聚水潭身份：sku_id + i_id 缺任一都不入箱（否则官方会当新建商品）。
+    jst_sku_id: Mapped[str] = mapped_column(String(64))
+    jst_i_id: Mapped[str] = mapped_column(String(64))
+    payload: Mapped[dict] = mapped_column(JSONType)
+    #: pending / success / failed（ attempts 用完即 failed，人工重试才复活）
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    attempts: Mapped[int] = mapped_column(BigInteger, default=0)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

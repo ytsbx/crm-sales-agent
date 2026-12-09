@@ -233,6 +233,12 @@ async def run_jst_shipment_sync_job() -> None:
     await run_sync_job()
 
 
+async def run_jst_writeback_job() -> None:
+    """商品资料回写一档出箱：每 5 分钟把人工改过的差量发去聚水潭。"""
+    from app.modules.product.writeback import run_writeback_job
+    await run_writeback_job()
+
+
 async def run_deleted_friend_cleanup_job() -> None:
     """每日：客户删好友满 N 天，把该员工移出对应线索的跟进人。"""
     from app.modules.wecom import service as wecom_service
@@ -272,6 +278,10 @@ def start_scheduler() -> None:
         scheduler.add_job(run_jst_shipment_sync_job, 'cron', hour=settings.jst_shipment_sync_hour,
                           minute=0, id='jst_shipment_sync', name='出货台账同步（每日）',
                           max_instances=1, coalesce=True, misfire_grace_time=3600)
+    if settings.jst_product_writeback_enabled:
+        scheduler.add_job(run_jst_writeback_job, 'interval', minutes=settings.jst_product_writeback_minutes,
+                          id='jst_product_writeback', name='聚水潭商品资料回写', max_instances=1,
+                          coalesce=True, misfire_grace_time=300)
     if wecom_events_enabled:
         async def sync_wecom_events() -> None:
             async with SessionLocal() as session:
@@ -284,7 +294,7 @@ def start_scheduler() -> None:
         if settings.scheduler_oa_sync_enabled:
             _register_oa_sync_job()
             _register_oa_template_watch_job()
-        if settings.scheduler_oa_sync_enabled or wecom_events_enabled or settings.jst_product_sync_enabled or settings.jst_shipment_sync_enabled:
+        if settings.scheduler_oa_sync_enabled or wecom_events_enabled or settings.jst_product_sync_enabled or settings.jst_shipment_sync_enabled or settings.jst_product_writeback_enabled:
             scheduler.start()
         logger.info("通用定时任务已关闭；OA 自动同步：%s；企微变更同步：%s",
                     settings.scheduler_oa_sync_enabled, wecom_events_enabled)

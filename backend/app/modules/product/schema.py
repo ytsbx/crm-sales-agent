@@ -28,6 +28,10 @@ class ProductUpdate(PatchModel):
     name: str | None = None
     description: str | None = None
     knowledge: str | None = None
+    # 一档回写（2026-12-09）：简称/备注/图片改了就回写聚水潭（仅已匹配身份的 SKU）
+    short_name: str | None = Field(default=None, max_length=200)
+    remark: str | None = None
+    source_image_url: str | None = None
     status: Literal["active", "disabled"] | None = None
     product_category_code: str | None = Field(default=None, max_length=64)
     style_category_code: str | None = Field(default=None, max_length=64)
@@ -108,6 +112,7 @@ class SkuUpdate(PatchModel):
     sku_code: str | None = None
     name: str | None = None
     specification: str | None = None
+    source_image_url: str | None = None
     color: str | None = None
     material: str | None = None
     # 同 SkuCreate：物理量不许为负（要清空请传 null，不要传 0/负数）
