@@ -14,7 +14,7 @@ from app.core.database import get_db
 from app.core.deps import CurrentUser, require_permission
 from app.core.response import ok
 from app.modules.shipment import service as svc
-from app.modules.shipment.schema import BuyerLinkIn, DrpLinkIn, ShipmentClaim
+from app.modules.shipment.schema import BuyerLinkIn, DrpLinkIn, SalesLinkIn, ShipmentClaim
 
 router = APIRouter(tags=["出货台账"])
 logger = logging.getLogger(__name__)
@@ -157,5 +157,42 @@ async def claim_shipment(
 ):
     result = await svc.claim_shipment(session, shipment_id=shipment_id, customer_id=body.customer_id,
                                       sales_owner_id=body.sales_owner_id, operator_id=user.id)
+    await session.commit()
+    return ok(result)
+
+@router.get("/shipments/links/sales")
+async def list_sales_links(
+    user: CurrentUser = Depends(require_permission("customer:view")),
+    session: AsyncSession = Depends(get_db),
+    page: int = Query(1, ge=1), page_size: int = Query(50, ge=1, le=200),
+):
+    """业务员映射字典：待确认的排前面，人工指一次后同名历史单回填。"""
+    from sqlalchemy import func, select as sa_select
+    from app.modules.shipment.model import JstSalesLink
+    from app.modules.user.model import User as UserModel
+    stmt = sa_select(JstSalesLink, UserModel.name).outerjoin(UserModel, UserModel.id == JstSalesLink.user_id)
+    total = int((await session.execute(
+        sa_select(func.count()).select_from(sa_select(JstSalesLink.id).subquery())
+    )).scalar_one())
+    rows = (await session.execute(
+        stmt.order_by(JstSalesLink.user_id.is_(None).desc(), JstSalesLink.id.desc())
+        .offset((page - 1) * page_size).limit(page_size)
+    )).all()
+    return ok({"items": [
+        {"id": link.id, "jst_name": link.jst_name, "user_id": link.user_id,
+         "user_name": name, "source": link.source,
+         "confirmed_at": link.confirmed_at.isoformat() if link.confirmed_at else None}
+        for link, name in rows
+    ], "total": total})
+
+
+@router.post("/shipments/links/sales")
+async def save_sales_link(
+    body: SalesLinkIn,
+    user: CurrentUser = Depends(require_permission("customer:update", "customer:assign")),
+    session: AsyncSession = Depends(get_db),
+):
+    result = await svc.confirm_sales_link(session, jst_name=body.jst_name, user_id=body.user_id,
+                                          operator_id=user.id)
     await session.commit()
     return ok(result)

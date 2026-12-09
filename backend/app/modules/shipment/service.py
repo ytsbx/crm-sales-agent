@@ -40,6 +40,7 @@ from app.modules.shipment.model import (
     ATTR_UNATTRIBUTED,
     JstBuyerLink,
     JstDrpLink,
+    JstSalesLink,
     JstShipment,
     JstShipmentItem,
 )
@@ -166,12 +167,67 @@ async def match_sales_user(session: AsyncSession, raw: str | None) -> int | None
     text = _text(raw)
     if not text:
         return None
+    # 字典优先：人工指过或自动认亲登记过的名字，直接按字典归人
+    link = (await session.execute(
+        select(JstSalesLink).where(JstSalesLink.jst_name == text)
+    )).scalars().first()
+    if link is not None and link.user_id is not None:
+        return link.user_id
     base = sales_base_name(text)
     names = {text} | ({base} if base else set())
     rows = (await session.execute(select(User).where(User.name.in_(names)))).scalars().all()
     if len(rows) == 1:
+        await register_sales_link(session, text, rows[0].id, source="auto", operator_id=None)
         return rows[0].id
-    return None  # 同名多人或认不出：不猜，留空等认领
+    # 同名多人或花名册没有：不猜，登记待确认行排队等人指一次
+    await register_sales_link(session, text, None, source="auto", operator_id=None)
+    return None
+
+
+async def register_sales_link(
+    session: AsyncSession, jst_name: str, user_id: int | None, *, source: str, operator_id: int | None,
+) -> JstSalesLink:
+    link = (await session.execute(
+        select(JstSalesLink).where(JstSalesLink.jst_name == jst_name).with_for_update()
+    )).scalars().first()
+    if link is None:
+        link = JstSalesLink(jst_name=jst_name)
+        session.add(link)
+    # 人工确认过的映射不被自动认亲改判；自动登记只填空缺
+    if link.source == "manual" and source == "auto":
+        return link
+    if user_id is None and link.user_id is not None:
+        return link
+    link.user_id = user_id
+    link.source = source
+    if source == "manual":
+        link.confirmed_by = operator_id
+        link.confirmed_at = _now()
+    await session.flush()
+    return link
+
+
+async def confirm_sales_link(
+    session: AsyncSession, *, jst_name: str, user_id: int, operator_id: int,
+) -> dict:
+    """人工指认：建/改映射 + 回填同名历史单里还空着业务员的行。"""
+    owner = await session.get(User, user_id)
+    if owner is None:
+        raise AppError(ErrorCode.NOT_FOUND, f"业务员 {user_id} 不存在", 404)
+    link = await register_sales_link(session, jst_name, user_id, source="manual", operator_id=operator_id)
+    rows = (await session.execute(
+        select(JstShipment).where(
+            JstShipment.sales_staff_name == jst_name, JstShipment.sales_owner_id.is_(None)
+        ).with_for_update()
+    )).scalars().all()
+    for row in rows:
+        row.sales_owner_id = user_id
+    await write_audit(
+        session, operator_id=operator_id, action="sales_link_confirm", business_type="jst_sales_link",
+        business_id=link.id, after={"jst_name": jst_name, "user_id": user_id, "backfilled": len(rows)},
+    )
+    await session.flush()
+    return {"id": link.id, "backfilled": len(rows)}
 
 
 async def resolve_customer(session: AsyncSession, row: dict) -> tuple[int | None, str | None]:

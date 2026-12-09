@@ -6,9 +6,9 @@ import {
 
 import { listCustomers } from '../../shared/api/customer'
 import {
-  claimShipment, getShipment, listBuyerLinks, listDrpLinks, listShipments,
-  saveBuyerLink, saveDrpLink, shipmentSyncStatus, triggerShipmentSync,
-  type Shipment,
+  claimShipment, getShipment, listBuyerLinks, listDrpLinks, listSalesLinks, listShipments,
+  saveBuyerLink, saveDrpLink, saveSalesLink, shipmentSyncStatus, triggerShipmentSync,
+  type SalesLink, type Shipment,
 } from '../../shared/api/shipment'
 import { listUsers } from '../../shared/api/system'
 import { formatBeijingTime } from '../../shared/beijing-time'
@@ -71,6 +71,8 @@ export default function ShipmentLedgerPage() {
   const [linkForm, setLinkForm] = useState({ shop_id: '', buyer_id: '', drp_co_id: '', name: '' })
   const [linkCustomer, setLinkCustomer] = useState<number | null>(null)
   const [linkPage, setLinkPage] = useState(1)
+  const [salesTarget, setSalesTarget] = useState<SalesLink | null>(null)
+  const [salesUser, setSalesUser] = useState<number | null>(null)
 
   const query = useQuery({
     queryKey: ['shipments', page, range, attribution, amountStatus, keyword],
@@ -90,7 +92,12 @@ export default function ShipmentLedgerPage() {
   const users = useQuery({
     queryKey: ['shipment-owner-options'],
     queryFn: () => listUsers({ page: 1, page_size: 200, status: 'active' }),
-    enabled: claimTarget != null,
+    enabled: claimTarget != null || salesTarget != null || tab === 'sales',
+  })
+  const salesLinks = useQuery({
+    queryKey: ['shipment-sales-links', linkPage],
+    queryFn: () => listSalesLinks({ page: linkPage, page_size: 20 }),
+    enabled: tab === 'sales',
   })
   const buyerLinks = useQuery({
     queryKey: ['shipment-buyer-links', linkPage],
@@ -145,6 +152,17 @@ export default function ShipmentLedgerPage() {
       void queryClient.invalidateQueries({ queryKey: ['shipments'] })
     },
     onError: (e: Error) => Toast.error(e.message || '保存失败'),
+  })
+
+  const saveSales = useMutation({
+    mutationFn: () => saveSalesLink({ jst_name: salesTarget!.jst_name, user_id: salesUser as number }),
+    onSuccess: (data) => {
+      Toast.success(data.backfilled > 0 ? `已指认，并回填同名历史单 ${data.backfilled} 张的业务员` : '已指认，往后这个名字的单自动归他')
+      setSalesTarget(null)
+      void queryClient.invalidateQueries({ queryKey: ['shipment-sales-links'] })
+      void queryClient.invalidateQueries({ queryKey: ['shipments'] })
+    },
+    onError: (e: Error) => Toast.error(e.message || '指认失败'),
   })
 
   const rows = query.data?.items ?? []
@@ -324,6 +342,39 @@ export default function ShipmentLedgerPage() {
             <Pagination currentPage={linkPage} pageSize={20} total={drpLinks.data?.total ?? 0} onPageChange={setLinkPage} />
           </div>
         </Tabs.TabPane>
+        <Tabs.TabPane tab="业务员映射" itemKey="sales">
+          <p style={{ fontSize: 12, color: 'var(--crm-text-3)', marginTop: 0 }}>
+            聚水潭单上人名 → CRM 员工。同步认亲成功自动登记；认不出的名字排在前面等指认，指一次后同名历史单回填、往后新单直接按字典归人。人工指过的不被自动改判。
+          </p>
+          <Table
+            rowKey="id" size="small" pagination={false}
+            dataSource={salesLinks.data?.items ?? []}
+            empty="还没有映射记录，跑一轮同步后自动登记"
+            columns={[
+              { title: '聚水潭单上人名', dataIndex: 'jst_name', width: 200 },
+              {
+                title: 'CRM 员工', dataIndex: 'user_name', width: 160,
+                render: (v: string | null) => v
+                  ? <span>{v}</span>
+                  : <Tag color="orange" size="small">待指认</Tag>,
+              },
+              {
+                title: '来源', dataIndex: 'source', width: 100,
+                render: (v: string) => <Tag size="small" color={v === 'manual' ? 'blue' : 'green'}>{v === 'manual' ? '人工指认' : '自动认亲'}</Tag>,
+              },
+              { title: '确认时间', dataIndex: 'confirmed_at', width: 160, render: (v: string | null) => (v ? formatBeijingTime(v) : '—') },
+              {
+                title: '操作', width: 90,
+                render: (_: unknown, r: SalesLink) => canClaim
+                  ? <Button theme="borderless" size="small" onClick={() => { setSalesTarget(r); setSalesUser(r.user_id ?? null) }}>{r.user_id ? '改指' : '指认'}</Button>
+                  : null,
+              },
+            ]}
+          />
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
+            <Pagination currentPage={linkPage} pageSize={20} total={salesLinks.data?.total ?? 0} onPageChange={setLinkPage} />
+          </div>
+        </Tabs.TabPane>
       </Tabs>
 
       <Modal
@@ -435,6 +486,26 @@ export default function ShipmentLedgerPage() {
             <div style={{ marginBottom: 6, fontSize: 13 }}>挂到客户</div>
             <CustomerSelect value={linkCustomer} onChange={setLinkCustomer} />
           </div>
+        </div>
+      </Modal>
+
+      <Modal
+        title={`指认业务员：${salesTarget?.jst_name ?? ''}`}
+        visible={salesTarget != null}
+        okText="确认指认"
+        confirmLoading={saveSales.isPending}
+        okButtonProps={{ disabled: salesUser == null }}
+        onOk={() => { if (salesUser != null) saveSales.mutate() }}
+        onCancel={() => setSalesTarget(null)}
+      >
+        <div style={{ display: 'grid', gap: 12 }}>
+          <Banner type="info" closeIcon={null} description="聚水潭和天初 OA 是同一批成员，按真实姓名选即可；指认后同名历史单的业务员一并回填。" />
+          <Select
+            showClear filter style={{ width: '100%' }} placeholder="选择 CRM 员工"
+            value={salesUser ?? undefined}
+            onChange={(v) => setSalesUser(typeof v === 'number' ? v : null)}
+            optionList={(users.data?.items ?? []).map((u) => ({ label: u.name || u.username, value: u.id }))}
+          />
         </div>
       </Modal>
     </SectionCard>

@@ -19,7 +19,7 @@ from app.modules.shipment import service as svc
 from app.modules.shipment.model import (
     ATTR_AUTO, ATTR_CLAIMED, ATTR_UNATTRIBUTED,
     AMOUNT_ANOMALY, AMOUNT_PENDING, AMOUNT_VERIFIED,
-    JstBuyerLink, JstDrpLink, JstShipment, JstShipmentItem,
+    JstBuyerLink, JstDrpLink, JstSalesLink, JstShipment, JstShipmentItem,
 )
 from app.modules.user.model import User
 from conftest import SyncSessionAsAsync, make_engine, make_user
@@ -30,7 +30,7 @@ NOW = datetime(2026, 12, 9, 6, 0, tzinfo=UTC)
 @pytest.fixture
 def ledger():
     engine = make_engine()
-    for model in (JstShipment, JstShipmentItem, JstBuyerLink, JstDrpLink,
+    for model in (JstShipment, JstShipmentItem, JstBuyerLink, JstDrpLink, JstSalesLink,
                   ExternalSyncWatermark, IntegrationLog, AuditLog):
         model.__table__.create(engine, checkfirst=True)
     with Session(engine, expire_on_commit=False) as db:
@@ -190,3 +190,48 @@ async def test_api_permissions_and_claim(ledger):
         claimed = await client.post(f'/shipments/{target.id}/claim', json={'customer_id': 55})
         assert claimed.status_code == 200
         assert claimed.json()['data']['backfilled'] == 0
+
+@pytest.mark.anyio
+async def test_sales_dictionary_priority_and_pending_queue(ledger):
+    db, session = ledger
+    db.add(User(id=7, username='qq', name='刘倩倩', password_hash='x'))
+    db.add(User(id=9, username='sally', name='刘帅帅', password_hash='x'))
+    db.commit()
+    # 人工指过的映射优先于花名册认亲：单上写"倩倩主管号"也归到指的人
+    await svc.register_sales_link(session, '倩倩主管号', 9, source='manual', operator_id=9)
+    await session.commit()
+    pages = {2: [row(1, order_staff_name='倩倩主管号'),
+                 row(2, order_staff_name='王五（陌生名字）')], 0: []}
+    await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
+    first = db.scalar(select(JstShipment).where(JstShipment.io_id == 1))
+    assert first.sales_owner_id == 9
+    # 认不出的名字进待确认队列，不猜
+    pending = db.scalar(select(JstSalesLink).where(JstSalesLink.jst_name == '王五（陌生名字）'))
+    assert pending is not None and pending.user_id is None
+    second = db.scalar(select(JstShipment).where(JstShipment.io_id == 2))
+    assert second.sales_owner_id is None
+    # 自动认亲成功会登记字典，下次直接走字典
+    pages = {2: [row(3, order_staff_name='刘倩倩（倩倩）')], 0: []}
+    await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
+    auto = db.scalar(select(JstSalesLink).where(JstSalesLink.jst_name == '刘倩倩（倩倩）'))
+    assert auto is not None and auto.user_id == 7 and auto.source == 'auto'
+
+
+@pytest.mark.anyio
+async def test_confirm_sales_link_backfills_history(ledger):
+    db, session = ledger
+    db.add(User(id=9, username='sally', name='刘帅帅', password_hash='x'))
+    db.commit()
+    pages = {2: [row(1, order_staff_name='阿福（木棉）'), row(2, order_staff_name='阿福（木棉）')], 0: []}
+    await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
+    result = await svc.confirm_sales_link(session, jst_name='阿福（木棉）', user_id=9, operator_id=9)
+    assert result['backfilled'] == 2
+    await session.commit()
+    for io_id in (1, 2):
+        assert db.scalar(select(JstShipment).where(JstShipment.io_id == io_id)).sales_owner_id == 9
+    # 人工确认后再同步：字典优先，且自动认亲不改判人工映射
+    pages = {2: [row(3, order_staff_name='阿福（木棉）')], 0: []}
+    await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
+    link = db.scalar(select(JstSalesLink).where(JstSalesLink.jst_name == '阿福（木棉）'))
+    assert link.source == 'manual' and link.user_id == 9
+    assert db.scalar(select(JstShipment).where(JstShipment.io_id == 3)).sales_owner_id == 9

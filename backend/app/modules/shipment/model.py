@@ -125,3 +125,22 @@ class JstDrpLink(Base, IdMixin, TimestampMixin):
     customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"), index=True)
     confirmed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+class JstSalesLink(Base, IdMixin, TimestampMixin):
+    """聚水潭单上业务员名 → CRM 员工 的映射字典（2026-12-09 主人拍板）。
+
+    依据仍是单上写的人（不是店名兜底）。同步时认亲成功自动登记一行；
+    认不出的名字登记 user_id=NULL 的待确认行，人在界面指一次员工后，
+    同名历史单的业务员回填、往后新单直接按字典归属。
+    人工确认过的映射不被自动认亲覆盖。
+    """
+
+    __tablename__ = "jst_sales_links"
+    __table_args__ = (UniqueConstraint("jst_name", name="uq_jst_sales_links_name"),)
+
+    jst_name: Mapped[str] = mapped_column(String(128))
+    user_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"), nullable=True, index=True)
+    #: auto=同步认亲自动登记 / manual=人工指定
+    source: Mapped[str] = mapped_column(String(16), default="auto")
+    confirmed_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"), nullable=True)
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
