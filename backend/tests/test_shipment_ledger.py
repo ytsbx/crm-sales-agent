@@ -229,9 +229,15 @@ async def test_list_date_to_includes_whole_day(ledger):
     app.dependency_overrides[get_current_user] = lambda: make_user(101, permissions=('order:view',))
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
         same_day = (await client.get('/shipments?date_from=2026-12-08&date_to=2026-12-08')).json()['data']
-        assert same_day['total'] == 2
-        non_void = (await client.get('/shipments?date_from=2026-12-08&date_to=2026-12-08&exclude_voided=true')).json()['data']
-        assert non_void['total'] == 1
+        # 2026-12-09 主人拍板「作废的不算」：默认排除作废单，列表与 chips 同口径
+        assert same_day['total'] == 1
+        with_void = (await client.get(
+            '/shipments?date_from=2026-12-08&date_to=2026-12-08&exclude_voided=false')).json()['data']
+        assert with_void['total'] == 2
+        assert (await client.get('/shipments?date_from=2026-12-08&date_to=2026-12-08&exclude_voided=true')).json()['data']['total'] == 1
+        stats = (await client.get('/shipments/sync-status')).json()['data']
+        assert stats['voided'] == 1
+        assert sum(stats['counts']['amount'].values()) == 1
         next_day = (await client.get('/shipments?date_from=2026-12-09&date_to=2026-12-09')).json()['data']
         assert next_day['total'] == 0
 

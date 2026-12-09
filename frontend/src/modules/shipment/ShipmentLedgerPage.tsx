@@ -53,6 +53,8 @@ export default function ShipmentLedgerPage() {
   // 筛选行：店铺/类型/归属常驻第二行（2026-12-09 主人原型稿）
   const [shopFilter, setShopFilter] = useState<string | undefined>(undefined)
   const [typeFilter, setTypeFilter] = useState<string | undefined>(undefined)
+  // 2026-12-09 主人拍板「作废的不算」：默认排除作废单，想看再打开
+  const [showVoided, setShowVoided] = useState(false)
   // ---- 状态chips：台账按金额关区分情况（2026-12-09 主人「不同情况没有区分」）----
   const [ledgerStatus, setLedgerStatus] = useState<string>('all')
   // ---- 对照维护收进设置抽屉（配置不占业务页签）----
@@ -97,9 +99,10 @@ export default function ShipmentLedgerPage() {
     date_from: range?.[0], date_to: range?.[1],
     attribution, amount_status: effectiveStatus, keyword: keyword || undefined,
     shop_id: shopFilter, order_type: typeFilter,
+    exclude_voided: !showVoided,
   }
   const query = useQuery({
-    queryKey: ['shipments', page, range, attribution, effectiveStatus, keyword, shopFilter, typeFilter],
+    queryKey: ['shipments', page, range, attribution, effectiveStatus, keyword, shopFilter, typeFilter, showVoided],
     queryFn: () => listShipments(listQuery),
     enabled: tab === 'ledger',
   })
@@ -191,7 +194,8 @@ export default function ShipmentLedgerPage() {
   })
 
   const rows = query.data?.items ?? []
-  const counts = (status.data?.counts ?? {}) as Record<string, Record<string, number>>
+  // chips 跟列表同口径：不含作废时用 counts，打开「含作废」时用 counts_all
+  const counts = (showVoided ? status.data?.counts_all : status.data?.counts) ?? {}
   const amountCounts = counts.amount ?? {}
   const unattributed = counts.attribution?.unattributed ?? 0
   const canClaim = can('customer:update') || can('customer:assign')
@@ -333,7 +337,7 @@ export default function ShipmentLedgerPage() {
               onClick={() => {
                 setRange(null); setKeyword(''); setKeywordInput('')
                 setAttribution(undefined); setShopFilter(undefined); setTypeFilter(undefined)
-                setLedgerStatus('all'); setPage(1)
+                setLedgerStatus('all'); setShowVoided(false); setPage(1)
               }}
             >重置</Button>
             <Button
@@ -343,6 +347,7 @@ export default function ShipmentLedgerPage() {
                   date_from: range?.[0], date_to: range?.[1],
                   attribution, amount_status: effectiveStatus, keyword: keyword || undefined,
                   shop_id: shopFilter, order_type: typeFilter,
+                  exclude_voided: !showVoided,
                 })
               }}
             >导出</Button>
@@ -374,6 +379,13 @@ export default function ShipmentLedgerPage() {
                 { label: '人工认领', value: 'claimed' },
               ]}
             />
+            <span className="filter-voided">
+              <Switch size="small" checked={showVoided} onChange={(v) => { setShowVoided(v); setPage(1) }} />
+              含作废
+              {!showVoided && (status.data?.voided ?? 0) > 0 && (
+                <span className="filter-voided-hint">已排除作废 {status.data?.voided} 张</span>
+              )}
+            </span>
           </div>
           {query.isError ? (
             <Button onClick={() => void query.refetch()}>读取失败，点击重试</Button>

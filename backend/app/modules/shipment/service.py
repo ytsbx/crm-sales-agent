@@ -698,7 +698,7 @@ async def list_shipments(session: AsyncSession, *, date_from=None, date_to=None,
                          sales_owner_id: int | None = None, shop_id: str | None = None,
                          order_type: str | None = None,
                          keyword: str | None = None, page: int = 1, page_size: int = 20,
-                         exclude_voided: bool = False):
+                         exclude_voided: bool = True):
     stmt = select(JstShipment)
     if exclude_voided:
         stmt = stmt.where(JstShipment.status.notin_(VOID_STATUSES))
@@ -819,12 +819,13 @@ async def shipment_facets(session: AsyncSession) -> dict:
     """台账筛选行的选项源：店铺 / 单据类型去重＋张数，避免前端拿分页数据猜选项。"""
     shops = (await session.execute(
         select(JstShipment.shop_id, JstShipment.shop_name, func.count())
+        .where(JstShipment.status.notin_(VOID_STATUSES))
         .group_by(JstShipment.shop_id, JstShipment.shop_name)
         .order_by(func.count().desc())
     )).all()
     types = (await session.execute(
         select(JstShipment.order_type, func.count())
-        .where(JstShipment.order_type.isnot(None))
+        .where(JstShipment.order_type.isnot(None), JstShipment.status.notin_(VOID_STATUSES))
         .group_by(JstShipment.order_type)
         .order_by(func.count().desc())
     )).all()
@@ -839,16 +840,26 @@ async def sync_status(session: AsyncSession) -> dict:
         session, system_type=SYSTEM_TYPE, shop_id=CURSOR_SHOP, object_type=CURSOR_OBJECT
     )
     counts = {}
+    counts_all = {}
+    # 2026-12-09 主人拍板「作废的不算」：chips 与台账列表同口径，作废单不进计数，
+    # 作废张数单独放 voided，前端用来提示「已排除作废 N 张」；
+    # counts_all 给「含作废」开关打开时用，保证 chips 与列表永远对得上。
     for column, key in ((JstShipment.attribution_status, "attribution"),
                         (JstShipment.amount_status, "amount")):
-        rows = (await session.execute(select(column, func.count()).group_by(column))).all()
+        rows = (await session.execute(
+            select(column, func.count()).where(JstShipment.status.notin_(VOID_STATUSES)).group_by(column)
+        )).all()
         counts[key] = {value: int(n) for value, n in rows}
+        rows_all = (await session.execute(
+            select(column, func.count()).group_by(column)
+        )).all()
+        counts_all[key] = {value: int(n) for value, n in rows_all}
     voided = int((await session.execute(
         select(func.count()).select_from(JstShipment).where(JstShipment.status.in_(("Delete", "Cancelled")))
     )).scalar_one())
     return {
         "cursor": erp_collection.serialize_cursor(cursor),
-        "counts": counts, "voided": voided,
+        "counts": counts, "counts_all": counts_all, "voided": voided,
         "enabled": settings.jst_shipment_sync_enabled,
         "scope": {
             "offline_prefixes": settings.jst_shipment_offline_prefixes,

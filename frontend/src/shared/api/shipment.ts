@@ -112,8 +112,20 @@ export function claimShipment(id: number, payload: { customer_id: number; sales_
   return api.post<{ shipment: Shipment; backfilled: number }>(`/shipments/${id}/claim`, payload)
 }
 
+export interface ShipmentSyncStatus {
+  cursor?: unknown
+  /** 归属/金额三态计数（已排除作废单，与台账列表同口径） */
+  counts?: { attribution?: Record<string, number>; amount?: Record<string, number> }
+  /** 含作废单的全量计数（「含作废」开关打开时用） */
+  counts_all?: { attribution?: Record<string, number>; amount?: Record<string, number> }
+  /** 已排除的作废单张数（Delete/Cancelled） */
+  voided?: number
+  enabled?: boolean
+  scope?: Record<string, unknown>
+}
+
 export function shipmentSyncStatus() {
-  return api.get<Record<string, unknown>>('/shipments/sync-status')
+  return api.get<ShipmentSyncStatus>('/shipments/sync-status')
 }
 
 export function triggerShipmentSync() {
