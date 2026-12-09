@@ -43,3 +43,36 @@
   flex: 1 1 220px;
   min-width: 200px;
 }
+
+/* 列对齐整改（2026-12-09 主人「这字段都没对齐」）：
+   全站有一条居中 !important，居中会让表头与不同宽度的内容左缘参差。
+   本页改为账本式对齐：文本列左对齐、金额/张数列右对齐、标签列居中，
+   表头与内容同侧齐边；只圈本页三张表，不动全站规则。 */
+.shipment-ledger .semi-table-thead > .semi-table-row > .semi-table-row-head,
+.shipment-ledger .semi-table-tbody > .semi-table-row > .semi-table-row-cell {
+  text-align: left !important;
+}
+
+/* 金额 / 张数：右对齐（表头随列），等宽数字由 numCell 保证。
+   榜的规则加 :not(.drill-table *)：看单子表嵌套在榜行内，
+   不加排除会把榜的列序号套到子表上（子表客户列曾被误右对齐）。 */
+.shipment-ledger .ledger-table .semi-table-row-head:nth-child(8),
+.shipment-ledger .ledger-table .semi-table-row-cell:nth-child(8),
+.shipment-ledger .board-table .semi-table-row-head:nth-child(2):not(.drill-table *),
+.shipment-ledger .board-table .semi-table-row-cell:nth-child(2):not(.drill-table *),
+.shipment-ledger .board-table .semi-table-row-head:nth-child(3):not(.drill-table *),
+.shipment-ledger .board-table .semi-table-row-cell:nth-child(3):not(.drill-table *),
+.shipment-ledger .drill-table .semi-table-row-head:nth-child(3),
+.shipment-ledger .drill-table .semi-table-row-cell:nth-child(3) {
+  text-align: right !important;
+}
+
+/* 标签 / 状态 / 操作列：居中 */
+.shipment-ledger .ledger-table .semi-table-row-head:nth-child(n+9),
+.shipment-ledger .ledger-table .semi-table-row-cell:nth-child(n+9),
+.shipment-ledger .board-table .semi-table-row-head:nth-child(n+4):not(.drill-table *),
+.shipment-ledger .board-table .semi-table-row-cell:nth-child(n+4):not(.drill-table *),
+.shipment-ledger .drill-table .semi-table-row-head:nth-child(4),
+.shipment-ledger .drill-table .semi-table-row-cell:nth-child(4) {
+  text-align: center !important;
+}

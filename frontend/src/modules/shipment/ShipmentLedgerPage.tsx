@@ -380,7 +380,7 @@ export default function ShipmentLedgerPage() {
             <>
               <Table
                 rowKey="id" columns={columns} dataSource={rows} pagination={false}
-                scroll={{ x: 1400 }} size="small"
+                scroll={{ x: 1400 }} size="small" className="ledger-table"
                 empty="没有符合条件的出库单"
               />
               <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
@@ -427,7 +427,7 @@ export default function ShipmentLedgerPage() {
               expandedRowRender={() => (
                 drillQuery.isLoading ? <div style={{ padding: 12 }}><Spin />正在读取当日单据…</div> : (
                   <Table<Shipment>
-                    rowKey="id" size="small" pagination={false}
+                    rowKey="id" size="small" pagination={false} className="drill-table"
                     dataSource={drillQuery.data?.items ?? []}
                     empty="当天没有单据"
                     columns={[
