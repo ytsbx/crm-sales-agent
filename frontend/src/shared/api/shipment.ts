@@ -112,3 +112,20 @@ export function listDrpLinks(query: { page?: number; page_size?: number }) {
 export function saveDrpLink(payload: { drp_co_id: string; customer_id: number; drp_name?: string | null }) {
   return api.post<{ id: number }>('/shipments/links/drp', payload)
 }
+/** 业务员映射字典（2026-12-09）：聚水潭单上人名 → CRM 员工。 */
+export interface SalesLink {
+  id: number
+  jst_name: string
+  user_id?: number | null
+  user_name?: string | null
+  source: 'auto' | 'manual'
+  confirmed_at?: string | null
+}
+
+export function listSalesLinks(query: { page?: number; page_size?: number }) {
+  return api.get<PageResult<SalesLink>>('/shipments/links/sales', query)
+}
+
+export function saveSalesLink(payload: { jst_name: string; user_id: number }) {
+  return api.post<{ id: number; backfilled: number }>('/shipments/links/sales', payload)
+}

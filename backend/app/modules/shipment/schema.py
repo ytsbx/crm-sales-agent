@@ -19,3 +19,7 @@ class DrpLinkIn(BaseModel):
     drp_co_id: str = Field(min_length=1, max_length=32)
     customer_id: int = Field(gt=0)
     drp_name: str | None = Field(default=None, max_length=128)
+
+class SalesLinkIn(BaseModel):
+    jst_name: str = Field(min_length=1, max_length=128)
+    user_id: int = Field(gt=0)
