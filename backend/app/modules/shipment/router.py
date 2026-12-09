@@ -143,14 +143,14 @@ async def list_shipments(
     exclude_voided: bool = True,
     page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
 ):
-    items, total = await svc.list_shipments(
+    items, total, goods_amount_total = await svc.list_shipments(
         session, date_from=_parse_dt(date_from), date_to=_parse_dt_end(date_to),
         status=status, amount_status=amount_status, attribution=attribution,
         customer_id=customer_id, sales_owner_id=sales_owner_id, shop_id=shop_id,
         order_type=order_type, owner_none=owner_none,
         keyword=keyword, page=page, page_size=page_size, exclude_voided=exclude_voided,
     )
-    return ok({"items": items, "total": total})
+    return ok({"items": items, "total": total, "goods_amount_total": str(goods_amount_total)})
 
 
 @router.get("/shipments/facets")
@@ -178,7 +178,7 @@ async def export_shipments(
     """按当前筛选导出 CSV（带 BOM，Excel 直接开不乱码）；上限 5000 张防拖库。"""
     import csv
     import io
-    items, total = await svc.list_shipments(
+    items, total, _goods_amount_total = await svc.list_shipments(
         session, date_from=_parse_dt(date_from), date_to=_parse_dt_end(date_to),
         status=status, amount_status=amount_status, attribution=attribution,
         customer_id=customer_id, sales_owner_id=sales_owner_id, shop_id=shop_id,

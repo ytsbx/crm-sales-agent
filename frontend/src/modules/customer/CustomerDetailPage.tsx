@@ -4,7 +4,7 @@ import { displayCustomerSource } from '../../shared/customer-source'
 import { Fragment, useEffect, useState, type CSSProperties } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Banner, Button, Checkbox, Dropdown, Input, Modal, Popconfirm, Select, SideSheet, Table, Tabs, Tag, TextArea, Toast } from '@douyinfe/semi-ui'
+import { Banner, Button, Checkbox, Dropdown, Input, Modal, Pagination, Popconfirm, Select, SideSheet, Table, Tabs, Tag, TextArea, Toast } from '@douyinfe/semi-ui'
 import { IconAIEditLevel1, IconFile, IconHistogram, IconMore, IconRefresh } from '@douyinfe/semi-icons'
 
 import {
@@ -43,6 +43,7 @@ import { listDictionaries } from '../../shared/api/settings'
 import { getCustomerTimeline, listFollowups, type FollowUp } from '../../shared/api/followup'
 import { listOpportunities, type Opportunity } from '../../shared/api/opportunity'
 import { listOrders, type Order } from '../../shared/api/order'
+import { listShipments, type Shipment } from '../../shared/api/shipment'
 import { listQuotes, type Quote } from '../../shared/api/quote'
 import UserSearchSelect from '../../shared/components/UserSearchSelect'
 import { usePermissions } from '../../shared/hooks/permissions'
@@ -67,10 +68,22 @@ import BlockedHint from '../../shared/components/BlockedHint'
 import GuardedButton from '../../shared/components/GuardedButton'
 // 金额一律带**实际币种**（第九批 §9.9）：这几张表原来都写死 `¥`，
 // 同一客户同时有 CNY / USD 订单时，旁边那张表显示的就是错的。
-import { formatMoney, formatUnitPrice } from '../../shared/components/money'
+import { formatMoney, formatUnitPrice, toTwoDecimals } from '../../shared/components/money'
 import EmptyState from '../../shared/components/EmptyState'
 import PageLoading from '../../shared/components/PageLoading'
 import './customer-followers.css'
+
+/** 货值副行：没核价时直说是哪种情况（无/待核/异常），有语义色但不占一整列。 */
+const AMOUNT_LABEL_TEXT: Record<string, string> = {
+  no_price: '无价',
+  pending: '待核',
+  anomaly: '异常',
+}
+const AMOUNT_SUB_COLOR: Record<string, string> = {
+  no_price: 'var(--crm-text-3)',
+  pending: 'var(--crm-warning, #d97706)',
+  anomaly: 'var(--crm-error, #dc2626)',
+}
 
 const TABS = [
   { tab: '概览', itemKey: 'overview' },
@@ -79,6 +92,7 @@ const TABS = [
   { tab: '跟进', itemKey: 'followups' },
   { tab: '报价', itemKey: 'quotes' },
   { tab: '订单', itemKey: 'orders' },
+  { tab: '出货', itemKey: 'shipments' },
   { tab: '文件', itemKey: 'files' },
   { tab: '日志', itemKey: 'logs' },
 ]
@@ -143,11 +157,13 @@ export default function CustomerDetailPage() {
   const [followupPage, setFollowupPage] = useState(1)
   const [quotePage, setQuotePage] = useState(1)
   const [orderPage, setOrderPage] = useState(1)
+  const [shipmentPage, setShipmentPage] = useState(1)
   useEffect(() => {
     setOppPage(1)
     setFollowupPage(1)
     setQuotePage(1)
     setOrderPage(1)
+    setShipmentPage(1)
   }, [customerId])
   // 跟进表七列是这套详情页里最宽的一张表：1440 卡内 1130 放得下，1024 卡内 699 放不下，
   // 不做窄屏分档就会在 1024 弹一条横向滚动条、「附件」只剩半个字（2026-11-19 实拍）。
@@ -586,6 +602,14 @@ export default function CustomerDetailPage() {
     queryKey: ['customer-orders', customerId, orderPage],
     queryFn: () => listOrders({ customer_id: customerId, page: orderPage, page_size: LIST_PAGE_SIZE }),
     enabled: Number.isFinite(customerId) && (activeKey === 'orders' || activeKey === 'overview'),
+  })
+  // 出货记录（2026-12-10 主人需求）：这个客户在聚水潭里的出库单。
+  // 与「订单」不是一回事——一张订单可能分批发货，也可能先出库后接号，
+  // 所以单独一个页签，按出库日倒序，作废单默认不显示（与台账同口径）。
+  const shipmentsQuery = useQuery({
+    queryKey: ['customer-shipments', customerId, shipmentPage],
+    queryFn: () => listShipments({ customer_id: customerId, page: shipmentPage, page_size: LIST_PAGE_SIZE }),
+    enabled: Number.isFinite(customerId) && activeKey === 'shipments',
   })
 
   const customerError = customerQuery.error
@@ -1829,6 +1853,132 @@ export default function CustomerDetailPage() {
               }}
               empty={emptyHint(ordersQuery.isError, '该客户还没有订单', ordersQuery.error)}
             />
+          )}
+
+          {activeKey === 'shipments' && (
+            <>
+              {/* 口径一行灰字：张数 + 货值合计（＝榜上计入的钱，不含作废）。 */}
+              <div className="customer-shipments-hint">
+                共 {shipmentsQuery.data?.total ?? 0} 张（不含作废）· 货值合计（已核）{' '}
+                {formatMoney(toTwoDecimals(shipmentsQuery.data?.goods_amount_total ?? '0'), 'CNY')}
+              </div>
+              {/* 这一页跟「看单」用同一套读法：日期/单号/发了什么/件数/货值。
+                  货值格子里第二行灰字是应付（源单金额），两者本来就不同；
+                  没核价的单金额置灰并标「未计入」，与业绩榜的算法一致。
+                  列宽用百分比、不用像素（像素在窄窗会把金额列挤到屏幕外）。 */}
+              <div className="customer-shipments-table">
+                <Table<Shipment>
+                  rowKey="id"
+                  size="small"
+                  pagination={false}
+                  dataSource={shipmentsQuery.data?.items ?? []}
+                  loading={shipmentsQuery.isLoading}
+                  empty={emptyHint(shipmentsQuery.isError, '该客户还没有出货记录', shipmentsQuery.error)}
+                  columns={[
+                    {
+                      title: '出库日期',
+                      dataIndex: 'io_date',
+                      width: '22%',
+                      render: (v: string | null) => {
+                        if (!v) return '-'
+                        const text = formatBeijingTime(v)
+                        // 「2026-12-09 15:40」在窄列会折成两行且断在空格处很难看，
+                        // 干脆拆成 日期 / 时间 两行：日期在上、时间灰字在下。
+                        const [day, time] = text.split(' ')
+                        return (
+                          <span style={{ display: 'block', fontVariantNumeric: 'tabular-nums' }}>
+                            <span>{day}</span>
+                            {time && <span className="customer-shipments-sub">{time}</span>}
+                          </span>
+                        )
+                      },
+                    },
+                    {
+                      title: '出库单号',
+                      dataIndex: 'io_id',
+                      width: '20%',
+                      render: (v: number, record: Shipment) => (
+                        <span style={{ display: 'block' }}>
+                          <span style={{ fontVariantNumeric: 'tabular-nums' }}>{v}</span>
+                          {record.crm_order_id ? (
+                            <Link
+                              to={`/orders/${record.crm_order_id}`}
+                              className="customer-shipments-sub customer-shipments-link"
+                              title={record.crm_order_no ?? undefined}
+                            >
+                              {record.crm_order_no ?? '已接号'}
+                            </Link>
+                          ) : null}
+                        </span>
+                      ),
+                    },
+                    {
+                      title: '发了什么',
+                      dataIndex: 'items_brief',
+                      width: '29%',
+                      render: (v: string | null) => (v
+                        ? <span className="customer-shipment-items" title={v}>{v}</span>
+                        : <span style={{ color: 'var(--crm-text-3)' }}>-</span>),
+                    },
+                    {
+                      title: '件数',
+                      dataIndex: 'qty_total',
+                      width: '9%',
+                      align: 'right' as const,
+                      render: (v: string | null) => (
+                        <span style={{ fontVariantNumeric: 'tabular-nums' }}>{v ?? '-'}</span>
+                      ),
+                    },
+                    {
+                      title: (
+                        <span className="crm-help-label">
+                          货值
+                          <HelpTip forLabel="货值" text="这张出库单里各商品金额的合计，也是业绩榜上计入的钱。下面灰字是聚水潭源单的应付金额。" />
+                        </span>
+                      ),
+                      dataIndex: 'goods_amount',
+                      width: '20%',
+                      align: 'right' as const,
+                      render: (_: unknown, record: Shipment) => {
+                        const counted = record.amount_status === 'verified'
+                        return (
+                          <span style={{ display: 'block', textAlign: 'right' }}>
+                            <span style={{
+                              fontVariantNumeric: 'tabular-nums',
+                              color: counted ? 'var(--crm-text-1)' : 'var(--crm-text-3)',
+                            }}>
+                              {record.goods_amount ? formatMoney(toTwoDecimals(record.goods_amount), 'CNY') : '—'}
+                            </span>
+                            <span
+                              className="customer-shipments-sub"
+                              style={{ color: counted ? undefined : AMOUNT_SUB_COLOR[record.amount_status] }}
+                            >
+                              {counted
+                                ? (record.pay_amount
+                                  ? `应付 ${formatMoney(toTwoDecimals(record.pay_amount), 'CNY')}`
+                                  : '')
+                                : (AMOUNT_LABEL_TEXT[record.amount_status] ?? '未计入')}
+                            </span>
+                          </span>
+                        )
+                      },
+                    },
+                  ]}
+                />
+              </div>
+              {/* 只有超过一页才出现表脚：张数上面那行已经说了，不重复报一遍。 */}
+              {(shipmentsQuery.data?.total ?? 0) > LIST_PAGE_SIZE && (
+                <div className="customer-shipments-foot">
+                  <Pagination
+                    size="small"
+                    total={shipmentsQuery.data?.total ?? 0}
+                    pageSize={LIST_PAGE_SIZE}
+                    currentPage={shipmentPage}
+                    onPageChange={(nextPage: number) => setShipmentPage(nextPage)}
+                  />
+                </div>
+              )}
+            </>
           )}
 
           {activeKey === 'files' && (
