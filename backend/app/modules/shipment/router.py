@@ -7,7 +7,7 @@ customer:assign；手动同步=product:manage（与聚水潭产品同步同一�
 import logging
 from datetime import datetime
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -137,6 +137,7 @@ async def list_shipments(
     status: str | None = None, amount_status: str | None = None,
     attribution: str | None = None, customer_id: int | None = None,
     sales_owner_id: int | None = None, shop_id: str | None = None,
+    order_type: str | None = None,
     keyword: str | None = None,
     exclude_voided: bool = False,
     page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
@@ -145,9 +146,80 @@ async def list_shipments(
         session, date_from=_parse_dt(date_from), date_to=_parse_dt_end(date_to),
         status=status, amount_status=amount_status, attribution=attribution,
         customer_id=customer_id, sales_owner_id=sales_owner_id, shop_id=shop_id,
+        order_type=order_type,
         keyword=keyword, page=page, page_size=page_size, exclude_voided=exclude_voided,
     )
     return ok({"items": items, "total": total})
+
+
+@router.get("/shipments/facets")
+async def shipment_facets(
+    user: CurrentUser = Depends(require_permission("order:view")),
+    session: AsyncSession = Depends(get_db),
+):
+    """筛选行选项源：店铺/单据类型去重＋张数。"""
+    return ok(await svc.shipment_facets(session))
+
+
+@router.get("/shipments/export")
+async def export_shipments(
+    user: CurrentUser = Depends(require_permission("order:view")),
+    session: AsyncSession = Depends(get_db),
+    date_from: str | None = None, date_to: str | None = None,
+    status: str | None = None, amount_status: str | None = None,
+    attribution: str | None = None, customer_id: int | None = None,
+    sales_owner_id: int | None = None, shop_id: str | None = None,
+    order_type: str | None = None,
+    keyword: str | None = None,
+    exclude_voided: bool = False,
+):
+    """按当前筛选导出 CSV（带 BOM，Excel 直接开不乱码）；上限 5000 张防拖库。"""
+    import csv
+    import io
+    items, total = await svc.list_shipments(
+        session, date_from=_parse_dt(date_from), date_to=_parse_dt_end(date_to),
+        status=status, amount_status=amount_status, attribution=attribution,
+        customer_id=customer_id, sales_owner_id=sales_owner_id, shop_id=shop_id,
+        order_type=order_type,
+        keyword=keyword, page=1, page_size=5000, exclude_voided=exclude_voided,
+    )
+    buf = io.StringIO()
+    buf.write("\ufeff")
+    writer = csv.writer(buf)
+    writer.writerow(["出库单号", "出库日期", "店铺", "买家/分销商", "业务员", "客户",
+                     "CRM订单", "应付金额", "金额关", "单据状态", "归属"])
+    from app.modules.shipment.service import AMOUNT_LABEL_TEXT, ATTR_LABEL_TEXT, STATUS_LABEL_TEXT
+    from datetime import datetime as _dtcls
+    from decimal import Decimal as _Dec
+    from zoneinfo import ZoneInfo as _ZI
+
+    def _fmt_dt(v):
+        if not v:
+            return ""
+        try:
+            return _dtcls.fromisoformat(str(v)).astimezone(_ZI("Asia/Shanghai")).strftime("%Y-%m-%d %H:%M")
+        except ValueError:
+            return str(v)
+
+    def _fmt_amt(v):
+        return f"{_Dec(str(v)):.2f}" if v is not None and v != "" else ""
+
+    for r in items:
+        writer.writerow([
+            r["io_id"], _fmt_dt(r["io_date"]), r["shop_name"] or "",
+            r["shop_buyer_id"] or r["receiver_name"] or r["drp_co_id_from"] or r["buyer_id"] or "",
+            r["sales_name"] or r["sales_staff_name"] or "", r["customer_name"] or "未归属",
+            r["crm_order_no"] or "", _fmt_amt(r["pay_amount"]),
+            AMOUNT_LABEL_TEXT.get(r["amount_status"], r["amount_status"]),
+            STATUS_LABEL_TEXT.get(r["status"], r["status"]),
+            ATTR_LABEL_TEXT.get(r["attribution_status"], r["attribution_status"]),
+        ])
+    filename = "shipment-ledger.csv"
+    return Response(
+        content=buf.getvalue(), media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}",
+                 "X-Total-Count": str(total)},
+    )
 
 
 @router.get("/shipments/daily-board")

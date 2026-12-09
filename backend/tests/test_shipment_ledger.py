@@ -377,3 +377,36 @@ async def test_claimed_survives_order_link_resync(ledger):
     await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
     again = db.scalar(select(JstShipment).where(JstShipment.io_id == 4))
     assert again.attribution_status == ATTR_CLAIMED and again.customer_id == 56
+
+
+@pytest.mark.anyio
+async def test_filters_facets_and_export(ledger):
+    """筛选行（店铺/类型）＋facets 选项源＋CSV 导出（带 BOM、跟筛选走）。"""
+    db, session = ledger
+    pages = {2: [row(1, shop_id='1001', shop_name='线下批发', order_type='普通订单'),
+                 row(2, shop_id='2002', shop_name='百年正和', order_type='供销Plus',
+                     pay_amount=None,
+                     items=[{'ioi_id': 21, 'sku_id': 'SKU-1', 'name': '桶',
+                             'qty': '2', 'sale_price': None, 'sale_amount': None}])], 0: []}
+    await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
+    from app.modules.shipment.router import router
+    app = FastAPI(default_response_class=DecimalJSONResponse)
+    app.include_router(router)
+    register_exception_handlers(app)
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = lambda: make_user(101, permissions=('order:view',))
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
+        by_type = (await client.get('/shipments?order_type=供销Plus')).json()['data']
+        assert by_type['total'] == 1 and by_type['items'][0]['io_id'] == 2
+        by_shop = (await client.get('/shipments?shop_id=2002')).json()['data']
+        assert by_shop['total'] == 1
+        facets = (await client.get('/shipments/facets')).json()['data']
+        assert {s['shop_id'] for s in facets['shops']} == {'1001', '2002'}
+        assert {t['value'] for t in facets['order_types']} == {'普通订单', '供销Plus'}
+        resp = await client.get('/shipments/export')
+        assert resp.status_code == 200
+        assert resp.text.startswith('﻿') and '出库单号' in resp.text
+        assert resp.headers['x-total-count'] == '2'
+        only_no_price = await client.get('/shipments/export?amount_status=no_price')
+        lines = [ln for ln in only_no_price.text.splitlines() if ln.strip()]
+        assert len(lines) == 2 and '无' in lines[1] and '2' in lines[1]

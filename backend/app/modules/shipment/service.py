@@ -696,6 +696,7 @@ async def list_shipments(session: AsyncSession, *, date_from=None, date_to=None,
                          status: str | None = None, amount_status: str | None = None,
                          attribution: str | None = None, customer_id: int | None = None,
                          sales_owner_id: int | None = None, shop_id: str | None = None,
+                         order_type: str | None = None,
                          keyword: str | None = None, page: int = 1, page_size: int = 20,
                          exclude_voided: bool = False):
     stmt = select(JstShipment)
@@ -717,6 +718,8 @@ async def list_shipments(session: AsyncSession, *, date_from=None, date_to=None,
         stmt = stmt.where(JstShipment.sales_owner_id == sales_owner_id)
     if shop_id:
         stmt = stmt.where(JstShipment.shop_id == shop_id)
+    if order_type:
+        stmt = stmt.where(JstShipment.order_type == order_type)
     if keyword:
         like = f"%{keyword}%"
         stmt = stmt.where(or_(JstShipment.so_id.ilike(like),
@@ -812,6 +815,25 @@ async def get_shipment(session: AsyncSession, shipment_id: int) -> dict:
     return data
 
 
+async def shipment_facets(session: AsyncSession) -> dict:
+    """台账筛选行的选项源：店铺 / 单据类型去重＋张数，避免前端拿分页数据猜选项。"""
+    shops = (await session.execute(
+        select(JstShipment.shop_id, JstShipment.shop_name, func.count())
+        .group_by(JstShipment.shop_id, JstShipment.shop_name)
+        .order_by(func.count().desc())
+    )).all()
+    types = (await session.execute(
+        select(JstShipment.order_type, func.count())
+        .where(JstShipment.order_type.isnot(None))
+        .group_by(JstShipment.order_type)
+        .order_by(func.count().desc())
+    )).all()
+    return {
+        "shops": [{"shop_id": sid, "shop_name": name, "count": int(n)} for sid, name, n in shops],
+        "order_types": [{"value": v, "count": int(n)} for v, n in types],
+    }
+
+
 async def sync_status(session: AsyncSession) -> dict:
     cursor = await erp_collection.get_or_create_cursor(
         session, system_type=SYSTEM_TYPE, shop_id=CURSOR_SHOP, object_type=CURSOR_OBJECT
@@ -847,6 +869,17 @@ async def sync_status(session: AsyncSession) -> dict:
 #   未接号的聚水潭订单不猜货款，标待核，绝不把各批 pay_amount 相加冒充货款。
 
 VOID_STATUSES = ("Delete", "Cancelled")
+
+# 导出 CSV 用的中文文案，与前端 shipment-shared.tsx 字典保持一致（「无」＝源单未带金额）。
+AMOUNT_LABEL_TEXT = {
+    AMOUNT_VERIFIED: "金额已核", AMOUNT_PENDING: "待核",
+    AMOUNT_ANOMALY: "异常", AMOUNT_NO_PRICE: "无",
+}
+ATTR_LABEL_TEXT = {ATTR_AUTO: "自动归属", "claimed": "人工认领", "unattributed": "未归属"}
+STATUS_LABEL_TEXT = {
+    "Confirmed": "已确认", "WaitConfirm": "待确认", "Delete": "已作废",
+    "Cancelled": "已取消", "OuterConfirming": "外部确认中", "Archive": "已归档",
+}
 
 
 async def _shipment_goods_sums(session: AsyncSession, shipment_ids: list[int]) -> dict[int, Decimal]:

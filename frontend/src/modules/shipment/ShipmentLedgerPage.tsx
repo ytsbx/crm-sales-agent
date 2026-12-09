@@ -8,8 +8,8 @@ import { IconChevronDown, IconChevronUp, IconInfoCircle, IconSetting } from '@do
 
 import { listCustomers } from '../../shared/api/customer'
 import {
-  claimShipment, getShipment, listBuyerLinks, listDrpLinks, listSalesLinks, listShipments,
-  saveBuyerLink, saveDrpLink, saveSalesLink, shipmentOrderReconcile,
+  claimShipment, exportShipments, getShipment, listBuyerLinks, listDrpLinks, listSalesLinks, listShipments,
+  saveBuyerLink, saveDrpLink, saveSalesLink, shipmentFacets, shipmentOrderReconcile,
   shipmentSyncStatus, triggerShipmentSync,
   type ReconcileRow, type SalesLink, type Shipment,
 } from '../../shared/api/shipment'
@@ -50,8 +50,9 @@ export default function ShipmentLedgerPage() {
   const [tab, setTab] = useState('ledger')
   // 口径说明默认收起：点小三角展开，不再铺一大块浅蓝横幅
   const [showNotice, setShowNotice] = useState(false)
-  // 次要筛选（归属/金额关）收进「更多筛选」，主行只留日期+关键词+查询
-  const [showMoreFilters, setShowMoreFilters] = useState(false)
+  // 筛选行：店铺/类型/归属常驻第二行（2026-12-09 主人原型稿）
+  const [shopFilter, setShopFilter] = useState<string | undefined>(undefined)
+  const [typeFilter, setTypeFilter] = useState<string | undefined>(undefined)
   // ---- 状态chips：台账按金额关区分情况（2026-12-09 主人「不同情况没有区分」）----
   const [ledgerStatus, setLedgerStatus] = useState<string>('all')
   // ---- 对照维护收进设置抽屉（配置不占业务页签）----
@@ -91,13 +92,20 @@ export default function ShipmentLedgerPage() {
 
   // 关键词搜索跨状态找单：有关键词时chips让位（等同「全部」），避免搜无价单搜不到
   const effectiveStatus = keyword ? undefined : (ledgerStatus === 'all' ? undefined : ledgerStatus)
+  const listQuery = {
+    page, page_size: 20,
+    date_from: range?.[0], date_to: range?.[1],
+    attribution, amount_status: effectiveStatus, keyword: keyword || undefined,
+    shop_id: shopFilter, order_type: typeFilter,
+  }
   const query = useQuery({
-    queryKey: ['shipments', page, range, attribution, effectiveStatus, keyword],
-    queryFn: () => listShipments({
-      page, page_size: 20,
-      date_from: range?.[0], date_to: range?.[1],
-      attribution, amount_status: effectiveStatus, keyword: keyword || undefined,
-    }),
+    queryKey: ['shipments', page, range, attribution, effectiveStatus, keyword, shopFilter, typeFilter],
+    queryFn: () => listShipments(listQuery),
+    enabled: tab === 'ledger',
+  })
+  const facets = useQuery({
+    queryKey: ['shipment-facets'],
+    queryFn: shipmentFacets,
     enabled: tab === 'ledger',
   })
   const status = useQuery({ queryKey: ['shipment-sync-status'], queryFn: shipmentSyncStatus })
@@ -184,6 +192,7 @@ export default function ShipmentLedgerPage() {
 
   const rows = query.data?.items ?? []
   const counts = (status.data?.counts ?? {}) as Record<string, Record<string, number>>
+  const amountCounts = counts.amount ?? {}
   const unattributed = counts.attribution?.unattributed ?? 0
   const canClaim = can('customer:update') || can('customer:assign')
 
@@ -285,6 +294,9 @@ export default function ShipmentLedgerPage() {
               { key: 'anomaly', label: AMOUNT_LABEL.anomaly.text },
             ].map((c) => {
               const active = keyword ? c.key === 'all' : ledgerStatus === c.key
+              const n = c.key === 'all'
+                ? Object.values(amountCounts).reduce((a, b) => a + b, 0)
+                : (amountCounts[c.key] ?? 0)
               return (
                 <Button
                   key={c.key} size="small"
@@ -292,7 +304,7 @@ export default function ShipmentLedgerPage() {
                   type={active ? 'primary' : 'tertiary'}
                   style={active ? undefined : { color: 'var(--crm-text-2)' }}
                   onClick={() => { setLedgerStatus(c.key); setPage(1) }}
-                >{c.label}</Button>
+                >{c.label}{typeof n === 'number' ? ` ${n}` : ''}</Button>
               )
             })}
             {keyword && (
@@ -303,6 +315,7 @@ export default function ShipmentLedgerPage() {
             <DatePicker
               type="dateRange"
               style={{ width: 260 }}
+              value={range ?? undefined}
               onChange={(_, dateString) => {
                 const arr = dateString as string[]
                 setRange(arr && arr[0] && arr[1] ? [arr[0], arr[1]] : null)
@@ -316,28 +329,52 @@ export default function ShipmentLedgerPage() {
             />
             <Button type="primary" theme="light" onClick={() => { setKeyword(keywordInput.trim()); setPage(1) }}>查询</Button>
             <Button
-              theme="borderless" size="small"
-              icon={showMoreFilters ? <IconChevronUp /> : <IconChevronDown />}
-              style={{ color: 'var(--crm-text-3)' }}
-              onClick={() => setShowMoreFilters(!showMoreFilters)}
-            >
-              更多筛选
-            </Button>
+              theme="borderless" size="small" style={{ color: 'var(--crm-text-3)' }}
+              onClick={() => {
+                setRange(null); setKeyword(''); setKeywordInput('')
+                setAttribution(undefined); setShopFilter(undefined); setTypeFilter(undefined)
+                setLedgerStatus('all'); setPage(1)
+              }}
+            >重置</Button>
+            <Button
+              theme="borderless" size="small" style={{ color: 'var(--crm-text-3)' }}
+              onClick={() => {
+                void exportShipments({
+                  date_from: range?.[0], date_to: range?.[1],
+                  attribution, amount_status: effectiveStatus, keyword: keyword || undefined,
+                  shop_id: shopFilter, order_type: typeFilter,
+                })
+              }}
+            >导出</Button>
           </div>
-          {showMoreFilters && (
-            <div className="filter-row">
-              <Select
-                placeholder="归属" style={{ width: 160 }} showClear
-                value={attribution}
-                onChange={(v) => { setAttribution(v as string | undefined); setPage(1) }}
-                optionList={[
-                  { label: '未归属', value: 'unattributed' },
-                  { label: '自动归属', value: 'auto' },
-                  { label: '人工认领', value: 'claimed' },
-                ]}
-              />
-            </div>
-          )}
+          <div className="filter-row">
+            <Select
+              placeholder="店铺" style={{ width: 200 }} showClear filter
+              value={shopFilter}
+              onChange={(v) => { setShopFilter(v as string | undefined); setPage(1) }}
+              optionList={(facets.data?.shops ?? []).map((s) => ({
+                label: `${s.shop_name || s.shop_id}（${s.count}）`, value: s.shop_id,
+              }))}
+            />
+            <Select
+              placeholder="单据类型" style={{ width: 160 }} showClear
+              value={typeFilter}
+              onChange={(v) => { setTypeFilter(v as string | undefined); setPage(1) }}
+              optionList={(facets.data?.order_types ?? []).map((t) => ({
+                label: `${t.value}（${t.count}）`, value: t.value,
+              }))}
+            />
+            <Select
+              placeholder="归属" style={{ width: 160 }} showClear
+              value={attribution}
+              onChange={(v) => { setAttribution(v as string | undefined); setPage(1) }}
+              optionList={[
+                { label: '未归属', value: 'unattributed' },
+                { label: '自动归属', value: 'auto' },
+                { label: '人工认领', value: 'claimed' },
+              ]}
+            />
+          </div>
           {query.isError ? (
             <Button onClick={() => void query.refetch()}>读取失败，点击重试</Button>
           ) : query.isLoading ? (
