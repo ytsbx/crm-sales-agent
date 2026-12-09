@@ -137,3 +137,37 @@ export function saveSalesLink(payload: { jst_name: string; user_id: number }) {
 export function listOrderShipments(orderId: number) {
   return api.get<{ items: Shipment[] }>(`/shipments/of-order/${orderId}`)
 }
+
+/** 每日出货榜行（2026-12-09 主人拍板 A 出货额口径）：未归属桶 sales_owner_id=null。 */
+export interface BoardRow {
+  sales_owner_id: number | null
+  sales_name: string | null
+  shipment_count: number
+  goods_amount: string
+  pending_count: number
+  anomaly_count: number
+}
+
+export function shipmentDailyBoard(date?: string) {
+  return api.get<{ items: BoardRow[]; total_goods_amount: string; shipment_count: number }>(
+    '/shipments/daily-board', date ? { date } : {})
+}
+
+/** 订单核账行：货款一单只算一次（CRM 订单总额单源）；未接号标待核。 */
+export interface ReconcileRow {
+  crm_order_id: number | null
+  crm_order_no: string | null
+  jst_o_id: number | null
+  shop_id: string
+  customer_id: number | null
+  customer_name: string | null
+  batch_count: number
+  io_ids: number[]
+  goods_amount: string
+  order_amount: string | null
+  amount_note: string | null
+}
+
+export function shipmentOrderReconcile(query: { date_from?: string; date_to?: string }) {
+  return api.get<{ items: ReconcileRow[] }>('/shipments/order-reconcile', query)
+}

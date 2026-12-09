@@ -8,12 +8,14 @@ import {
 import { listCustomers } from '../../shared/api/customer'
 import {
   claimShipment, getShipment, listBuyerLinks, listDrpLinks, listSalesLinks, listShipments,
-  saveBuyerLink, saveDrpLink, saveSalesLink, shipmentSyncStatus, triggerShipmentSync,
-  type SalesLink, type Shipment,
+  saveBuyerLink, saveDrpLink, saveSalesLink, shipmentDailyBoard, shipmentOrderReconcile,
+  shipmentSyncStatus, triggerShipmentSync,
+  type BoardRow, type ReconcileRow, type SalesLink, type Shipment,
 } from '../../shared/api/shipment'
 import { listUsers } from '../../shared/api/system'
 import { formatBeijingTime } from '../../shared/beijing-time'
 import SectionCard from '../../shared/components/SectionCard'
+import { formatMoney } from '../../shared/components/money'
 import { usePermissions } from '../../shared/hooks/permissions'
 
 const ATTR_LABEL: Record<string, { text: string; color: 'green' | 'blue' | 'orange' }> = {
@@ -58,6 +60,30 @@ export default function ShipmentLedgerPage() {
   const { can } = usePermissions()
   const queryClient = useQueryClient()
   const [tab, setTab] = useState('ledger')
+  // ---- 每日出货榜（A 出货额）与订单核账（货款只算一次），2026-12-09 主人拍板 ----
+  const [boardDate, setBoardDate] = useState<string>(() =>
+    new Date(Date.now() + 8 * 3600_000 - 86400_000).toISOString().slice(0, 10))
+  const boardQuery = useQuery({
+    queryKey: ['shipment-board', boardDate],
+    queryFn: () => shipmentDailyBoard(boardDate),
+    enabled: tab === 'board',
+  })
+  const [drillOwner, setDrillOwner] = useState<number | 'unattributed' | null>(null)
+  const drillQuery = useQuery({
+    queryKey: ['shipment-board-drill', boardDate, drillOwner],
+    queryFn: () => listShipments({
+      date_from: boardDate, date_to: boardDate, page: 1, page_size: 100,
+      sales_owner_id: typeof drillOwner === 'number' ? drillOwner : undefined,
+      attribution: drillOwner === 'unattributed' ? 'unattributed' : undefined,
+    }),
+    enabled: tab === 'board' && drillOwner !== null,
+  })
+  const [recRange, setRecRange] = useState<[string, string] | null>(null)
+  const recQuery = useQuery({
+    queryKey: ['shipment-reconcile', recRange],
+    queryFn: () => shipmentOrderReconcile(recRange ? { date_from: recRange[0], date_to: recRange[1] } : {}),
+    enabled: tab === 'reconcile',
+  })
   const [page, setPage] = useState(1)
   const [range, setRange] = useState<[string, string] | null>(null)
   const [attribution, setAttribution] = useState<string | undefined>(undefined)
@@ -298,6 +324,102 @@ export default function ShipmentLedgerPage() {
                 />
               </div>
             </>
+          )}
+        </Tabs.TabPane>
+        <Tabs.TabPane tab="每日出货榜" itemKey="board">
+          <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 12, flexWrap: 'wrap' }}>
+            <DatePicker
+              type="date" style={{ width: 160 }} value={boardDate}
+              onChange={(_, ds) => { if (typeof ds === 'string' && ds) { setBoardDate(ds); setDrillOwner(null) } }}
+            />
+            <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
+              口径 A 出货额：当天出库单明细货值加总，作废单排除；待核/异常金额不进合计、张数单列。榜只认归属业务员，录单人不做榜。
+            </span>
+            {boardQuery.data && (
+              <Tag color="blue" size="small">当日合计 {formatMoney(boardQuery.data.total_goods_amount, 'CNY')} ／ {boardQuery.data.shipment_count} 张</Tag>
+            )}
+          </div>
+          {boardQuery.isError ? (
+            <Button onClick={() => void boardQuery.refetch()}>读取失败，点击重试</Button>
+          ) : boardQuery.isLoading ? (
+            <div role="status" style={{ padding: 24, textAlign: 'center' }}><Spin />正在汇总当日出货…</div>
+          ) : (
+            <Table<BoardRow>
+              rowKey={(r) => (r ? (r.sales_owner_id === null ? 'unattributed' : String(r.sales_owner_id)) : '')}
+              size="small" pagination={false}
+              dataSource={boardQuery.data?.items ?? []}
+              empty="当天没有非作废出库单"
+              expandedRowKeys={drillOwner === null ? [] : [drillOwner === 'unattributed' ? 'unattributed' : String(drillOwner)]}
+              onExpandedRowsChange={(keys) => {
+                const first = (keys ?? [])[0]
+                const k = typeof first === 'string' || typeof first === 'number' ? String(first) : undefined
+                setDrillOwner(k === undefined ? null : k === 'unattributed' ? 'unattributed' : Number(k))
+              }}
+              expandedRowRender={() => (
+                drillQuery.isLoading ? <div style={{ padding: 12 }}><Spin />正在读取当日单据…</div> : (
+                  <Table<Shipment>
+                    rowKey="id" size="small" pagination={false}
+                    dataSource={drillQuery.data?.items ?? []}
+                    empty="当天没有单据"
+                    columns={[
+                      { title: '出库单号', dataIndex: 'io_id', width: 120 },
+                      { title: '客户', dataIndex: 'customer_name', render: (v: string | null) => v || '—' },
+                      { title: '应付金额', dataIndex: 'pay_amount', width: 120, render: (v: string | null) => formatMoney(v, 'CNY') },
+                      { title: '金额关', dataIndex: 'amount_status', width: 100, render: (v: string) => { const m = AMOUNT_LABEL[v]; return m ? <Tag color={m.color} size="small">{m.text}</Tag> : v } },
+                      { title: 'CRM 订单', dataIndex: 'crm_order_no', width: 160, render: (v: string | null, rec: Shipment) => (v && rec.crm_order_id ? <Link to={`/orders/${rec.crm_order_id}`}>{v}</Link> : '—') },
+                    ]}
+                  />
+                )
+              )}
+              columns={[
+                { title: '业务员', dataIndex: 'sales_name', render: (v: string | null, r: BoardRow) => (r.sales_owner_id === null ? <Tag color="orange" size="small">未归属</Tag> : (v || `#${r.sales_owner_id}`)) },
+                { title: '出库张数', dataIndex: 'shipment_count', width: 100 },
+                { title: '出货额（已核）', dataIndex: 'goods_amount', width: 160, render: (v: string) => formatMoney(v, 'CNY') },
+                { title: '待核 / 异常', width: 140, render: (_: unknown, r: BoardRow) => (
+                  <span style={{ display: 'inline-flex', gap: 6 }}>
+                    {r.pending_count > 0 && <Tag color="orange" size="small">待核 {r.pending_count}</Tag>}
+                    {r.anomaly_count > 0 && <Tag color="red" size="small">异常 {r.anomaly_count}</Tag>}
+                    {r.pending_count === 0 && r.anomaly_count === 0 && <span style={{ color: 'var(--crm-text-3)' }}>—</span>}
+                  </span>
+                ) },
+                { title: '', width: 90, render: (_: unknown, r: BoardRow) => (
+                  <Button size="small" theme="borderless" onClick={() => {
+                    const key = r.sales_owner_id === null ? 'unattributed' : r.sales_owner_id
+                    setDrillOwner(drillOwner === key ? null : key)
+                  }}>{drillOwner === (r.sales_owner_id === null ? 'unattributed' : r.sales_owner_id) ? '收起' : '看单'}</Button>
+                ) },
+              ]}
+            />
+          )}
+        </Tabs.TabPane>
+        <Tabs.TabPane tab="订单核账" itemKey="reconcile">
+          <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 12, flexWrap: 'wrap' }}>
+            <DatePicker
+              type="dateRange" style={{ width: 260 }}
+              onChange={(_, ds) => { const a = ds as string[]; setRecRange(a && a[0] && a[1] ? [a[0], a[1]] : null) }}
+            />
+            <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
+              默认近 30 天。同一订单分几批出库，货款只算一次（取 CRM 订单总额）；出货额按批加总供对照。未接号订单货款标待核，不猜数。
+            </span>
+          </div>
+          {recQuery.isError ? (
+            <Button onClick={() => void recQuery.refetch()}>读取失败，点击重试</Button>
+          ) : recQuery.isLoading ? (
+            <div role="status" style={{ padding: 24, textAlign: 'center' }}><Spin />正在按订单核账…</div>
+          ) : (
+            <Table<ReconcileRow>
+              rowKey={(r) => (r ? (r.crm_order_id !== null ? `crm-${r.crm_order_id}` : `jst-${r.shop_id}-${r.jst_o_id}`) : '')}
+              size="small" pagination={false}
+              dataSource={recQuery.data?.items ?? []}
+              empty="窗口内没有非作废出库单"
+              columns={[
+                { title: '订单', width: 180, render: (_: unknown, r: ReconcileRow) => (r.crm_order_id !== null && r.crm_order_no ? <Link to={`/orders/${r.crm_order_id}`}>{r.crm_order_no}</Link> : <span title={`聚水潭 o_id ${r.jst_o_id ?? '—'}`}>JST {r.jst_o_id ?? '—'}</span>) },
+                { title: '客户', dataIndex: 'customer_name', render: (v: string | null) => v || '—' },
+                { title: '出库批次', dataIndex: 'batch_count', width: 100, render: (v: number, r: ReconcileRow) => <span title={r.io_ids.join('、')}>{v} 批</span> },
+                { title: '出货额合计（按批加总）', dataIndex: 'goods_amount', width: 190, render: (v: string) => formatMoney(v, 'CNY') },
+                { title: '订单货款（只算一次）', dataIndex: 'order_amount', width: 180, render: (v: string | null, r: ReconcileRow) => (v !== null ? formatMoney(v, 'CNY') : <span title={r.amount_note ?? undefined}><Tag color="orange" size="small">待核</Tag></span>) },
+              ]}
+            />
           )}
         </Tabs.TabPane>
         <Tabs.TabPane tab="买家对照" itemKey="buyers">

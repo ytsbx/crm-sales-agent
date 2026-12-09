@@ -161,7 +161,7 @@ def make_engine():
     from app.modules.inquiry.model import CustomInquiry
     from app.modules.lead.model import Lead, LeadFollower
     from app.modules.opportunity.model import Opportunity, OpportunityStage
-    from app.modules.order.model import OrderMilestone, SalesOrder
+    from app.modules.order.model import JstOrderWritebackJob, OrderMilestone, SalesOrder
     from app.modules.payment.model import PaymentAllocation, PaymentRecord, ReceivablePlan
     from app.modules.pricing.model import ExchangeRate
     from app.modules.quote.model import Quote, QuoteVersion
@@ -212,6 +212,9 @@ def make_engine():
             # 「在途业务」判定要查打样和定制需求（客户列表/工作台口径）
             SampleRequest,
             CustomInquiry,
+            # 二期第 2 步（2026-12-09）：订单取消钩子会查写回队列判「已成功写回/已入箱」，
+            # 缺这张表所有走取消路由的用例会炸 "no such table: jst_order_writeback_jobs"。
+            JstOrderWritebackJob,
         )
     ]
     engine = create_engine("sqlite+pysqlite:///:memory:")

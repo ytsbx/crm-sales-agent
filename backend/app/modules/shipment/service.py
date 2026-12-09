@@ -822,3 +822,130 @@ async def sync_status(session: AsyncSession) -> dict:
             "lookback_days": settings.jst_shipment_lookback_days,
         },
     }
+
+# ---------------------------------------------------------------- 汇总层（2026-12-09 主人拍板 A）
+#
+# 口径：
+# - 每日出货榜按「归属业务员」加总当天出库单明细货值（A 出货额）；
+#   作废（Delete/Cancelled）排除；待核/异常金额不进合计（沿用台账金额三态口径），
+#   但张数照计并单列待核/异常张数，让人知道有多少钱还没核进榜。
+# - 录单人不做榜：榜只认归属（auto/claimed），未归属单进「未归属」桶，不猜人。
+# - 订单核账：同一 CRM 订单不论分几批出库，货款只算一次（取订单总额单源）；
+#   未接号的聚水潭订单不猜货款，标待核，绝不把各批 pay_amount 相加冒充货款。
+
+VOID_STATUSES = ("Delete", "Cancelled")
+
+
+async def _shipment_goods_sums(session: AsyncSession, shipment_ids: list[int]) -> dict[int, Decimal]:
+    """每张出库单的明细货值合计（A 口径：sum(明细 sale_amount)，不含运费/优惠）。"""
+    if not shipment_ids:
+        return {}
+    rows = (await session.execute(
+        select(JstShipmentItem.shipment_id, func.coalesce(func.sum(JstShipmentItem.sale_amount), 0))
+        .where(JstShipmentItem.shipment_id.in_(shipment_ids))
+        .group_by(JstShipmentItem.shipment_id)
+    )).all()
+    return {int(sid): _dec(total) or Decimal("0") for sid, total in rows}
+
+
+async def daily_board(session: AsyncSession, *, start: datetime, end: datetime) -> dict:
+    """每日出货榜：按归属业务员聚合 [start, end) 出库日的非作废单。"""
+    rows = (await session.execute(
+        select(JstShipment).where(
+            JstShipment.io_date >= start, JstShipment.io_date < end,
+            JstShipment.status.notin_(VOID_STATUSES),
+        )
+    )).scalars().all()
+    sums = await _shipment_goods_sums(session, [r.id for r in rows])
+    buckets: dict[int | None, dict] = {}
+    for r in rows:
+        b = buckets.setdefault(r.sales_owner_id, {
+            "sales_owner_id": r.sales_owner_id, "shipment_count": 0,
+            "goods_amount": Decimal("0"), "pending_count": 0, "anomaly_count": 0,
+        })
+        b["shipment_count"] += 1
+        if r.amount_status == AMOUNT_VERIFIED:
+            b["goods_amount"] += sums.get(r.id, Decimal("0"))
+        elif r.amount_status == AMOUNT_PENDING:
+            b["pending_count"] += 1
+        elif r.amount_status == AMOUNT_ANOMALY:
+            b["anomaly_count"] += 1
+    uids = [k for k in buckets if k is not None]
+    names = {}
+    if uids:
+        names = {u.id: u.name for u in (await session.execute(
+            select(User).where(User.id.in_(uids)))).scalars().all()}
+    items = []
+    for owner_id, b in buckets.items():
+        items.append({
+            "sales_owner_id": owner_id,
+            "sales_name": names.get(owner_id) if owner_id is not None else None,
+            "shipment_count": b["shipment_count"],
+            "goods_amount": str(b["goods_amount"]),
+            "pending_count": b["pending_count"],
+            "anomaly_count": b["anomaly_count"],
+        })
+    # 榜按出货额降序；未归属桶永远排最后，不参与名次
+    items.sort(key=lambda x: (x["sales_owner_id"] is None, -Decimal(x["goods_amount"])))
+    total = sum((Decimal(i["goods_amount"]) for i in items), Decimal("0"))
+    return {"items": items, "total_goods_amount": str(total),
+            "shipment_count": len(rows)}
+
+
+async def order_reconcile(session: AsyncSession, *, start: datetime, end: datetime) -> dict:
+    """订单核账：窗口内非作废出库单按订单分组；货款一单只算一次。"""
+    from app.modules.order.model import SalesOrder
+    rows = (await session.execute(
+        select(JstShipment).where(
+            JstShipment.io_date >= start, JstShipment.io_date < end,
+            JstShipment.status.notin_(VOID_STATUSES),
+        )
+    )).scalars().all()
+    sums = await _shipment_goods_sums(session, [r.id for r in rows])
+    link = await order_link_map(session, [r.o_id for r in rows])
+    groups: dict[tuple, dict] = {}
+    for r in rows:
+        crm = link.get(str(r.o_id)) if r.o_id is not None else None
+        key = ("crm", crm[0]) if crm else ("jst", r.shop_id, r.o_id)
+        g = groups.setdefault(key, {
+            "crm_order_id": crm[0] if crm else None,
+            "crm_order_no": crm[1] if crm else None,
+            "jst_o_id": r.o_id, "shop_id": r.shop_id,
+            "customer_id": r.customer_id, "batch_count": 0,
+            "goods_amount": Decimal("0"), "io_ids": [],
+        })
+        g["batch_count"] += 1
+        g["io_ids"].append(r.io_id)
+        if r.amount_status == AMOUNT_VERIFIED:
+            g["goods_amount"] += sums.get(r.id, Decimal("0"))
+        if g["customer_id"] is None and r.customer_id:
+            g["customer_id"] = r.customer_id
+    order_ids = [g["crm_order_id"] for g in groups.values() if g["crm_order_id"]]
+    orders = {}
+    if order_ids:
+        orders = {o.id: o for o in (await session.execute(
+            select(SalesOrder).where(SalesOrder.id.in_(order_ids)))).scalars().all()}
+    cids = {g["customer_id"] for g in groups.values() if g["customer_id"]}
+    customers = {}
+    if cids:
+        customers = {c.id: c.name for c in (await session.execute(
+            select(Customer).where(Customer.id.in_(cids)))).scalars().all()}
+    items = []
+    for g in groups.values():
+        order = orders.get(g["crm_order_id"]) if g["crm_order_id"] else None
+        # 货款单源：CRM 订单总额（Numeric(16,2) 精确列），一单只取一次，与批次数无关
+        order_amount = None
+        if order is not None:
+            order_amount = str(order.total_amount)
+        items.append({
+            "crm_order_id": g["crm_order_id"], "crm_order_no": g["crm_order_no"],
+            "jst_o_id": g["jst_o_id"], "shop_id": g["shop_id"],
+            "customer_id": g["customer_id"],
+            "customer_name": customers.get(g["customer_id"]),
+            "batch_count": g["batch_count"], "io_ids": g["io_ids"],
+            "goods_amount": str(g["goods_amount"]),
+            "order_amount": order_amount,
+            "amount_note": None if order_amount is not None else "未接号 CRM 订单，货款待核",
+        })
+    items.sort(key=lambda x: -Decimal(x["goods_amount"]))
+    return {"items": items}
