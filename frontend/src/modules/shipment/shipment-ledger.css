@@ -77,20 +77,18 @@
 .shipment-ledger .board-table .semi-table-row-cell:nth-child(2):not(.drill-table *),
 .shipment-ledger .board-table .semi-table-row-head:nth-child(3):not(.drill-table *),
 .shipment-ledger .board-table .semi-table-row-cell:nth-child(3):not(.drill-table *),
-.shipment-ledger .drill-table .semi-table-row-head:nth-child(2),
-.shipment-ledger .drill-table .semi-table-row-cell:nth-child(2),
 .shipment-ledger .drill-table .semi-table-row-head:nth-child(3),
 .shipment-ledger .drill-table .semi-table-row-cell:nth-child(3) {
   text-align: right !important;
 }
 
-/* 标签 / 状态 / 操作列：居中 */
+/* 标签 / 状态 / 操作列：居中（看单子表第 2 列＝金额关标签、第 5 列＝订单） */
 .shipment-ledger .ledger-table .semi-table-row-head:nth-child(n+9),
 .shipment-ledger .ledger-table .semi-table-row-cell:nth-child(n+9),
 .shipment-ledger .board-table .semi-table-row-head:nth-child(n+4):not(.drill-table *),
 .shipment-ledger .board-table .semi-table-row-cell:nth-child(n+4):not(.drill-table *),
-.shipment-ledger .drill-table .semi-table-row-head:nth-child(4),
-.shipment-ledger .drill-table .semi-table-row-cell:nth-child(4),
+.shipment-ledger .drill-table .semi-table-row-head:nth-child(2),
+.shipment-ledger .drill-table .semi-table-row-cell:nth-child(2),
 .shipment-ledger .drill-table .semi-table-row-head:nth-child(5),
 .shipment-ledger .drill-table .semi-table-row-cell:nth-child(5) {
   text-align: center !important;
@@ -125,3 +123,65 @@
   padding-left: 8px !important;
   padding-right: 8px !important;
 }
+/* ---------- 看单：哪张单 / 发了什么 / 算了多少钱（2026-12-10） ----------
+   金额主行 + 灰色副行两级：主行是计入榜的明细货值，副行说明计没计入、应付是多少；
+   这样「榜上那 8.9 万」和「点开逐单加起来的数」是同一口径，不会让人以为表错了。 */
+.shipment-ledger .num-sub {
+  display: block;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--crm-text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 单号 / 明细做成可点的文字链，不用实心按钮抢视线 */
+.shipment-ledger .drill-link {
+  color: var(--crm-primary);
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+.shipment-ledger .drill-link:hover { text-decoration: underline; }
+
+.shipment-ledger .drill-items { cursor: pointer; display: block; }
+.shipment-ledger .drill-items:hover .drill-items-text { color: var(--crm-primary); }
+
+/* 明细两行截断：窄屏一行只放得下 6 个字，「折叠浴桶【圆形…」读不出是什么货；
+   给两行、固定 32px 高，行高不参差，完整清单仍在 tooltip 与点开的抽屉里。 */
+.shipment-ledger .drill-items-text {
+  /* 全站表格单元格默认 nowrap 且被全局 display 规则改写，这里必须 !important 才折行 */
+  display: -webkit-box !important;
+  white-space: normal !important;
+  word-break: break-all;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 16px;
+  min-height: 32px;
+  font-size: 12px;
+  color: var(--crm-text-1);
+}
+
+/* 看单表脚：左边说明总数（已排除作废），右边分页。
+   用 flex-end + margin-right:auto 时，页码多到 10 页会整行溢出到左边，
+   把「共 200 张」推到屏幕外只剩「张（已排除作废）」——改成两端对齐 + 允许换行，
+   窄屏下分页自己掉到第二行，数字永远在。 */
+.shipment-ledger .drill-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 8px 8px 4px;
+}
+.shipment-ledger .drill-foot-hint {
+  font-size: 12px;
+  color: var(--crm-text-3);
+}
+
+/* 明细抽屉里的表：Semi 默认 auto 布局且单元格 nowrap，长商品名会把表撑到 537px、
+   「金额」列被挤出可视区并出现横向滚动条。抽屉挂在 body 上、不在 .shipment-ledger 里，
+   所以用独立类名全局生效：固定布局 + 允许换行，窄窗也只在本行内折行。 */
+.shipment-detail-items .semi-table { table-layout: fixed !important; width: 100% !important; }
+.shipment-detail-items .semi-table-row-cell { white-space: normal !important; word-break: break-all; }

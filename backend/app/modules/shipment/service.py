@@ -586,7 +586,9 @@ async def claim_shipment(
     if backfill_key is not None:
         kind, key = backfill_key
         stmt = select(JstShipment).where(
-            JstShipment.attribution_status == ATTR_UNATTRIBUTED, JstShipment.id != row.id
+            JstShipment.attribution_status == ATTR_UNATTRIBUTED, JstShipment.id != row.id,
+            # 作废单不算数：不拿被撤的旧单去给同买家历史单挂客户（2026-12-10）
+            JstShipment.status.notin_(VOID_STATUSES),
         )
         if kind == "buyer":
             stmt = stmt.where(JstShipment.shop_id == row.shop_id, JstShipment.buyer_id == key)
@@ -666,10 +668,52 @@ async def upsert_drp_link(session: AsyncSession, *, drp_co_id: str, customer_id:
 # ---------------------------------------------------------------- 查询出口
 
 
+def _qty_text(value) -> str:
+    """数量去掉无意义的尾零：12.000 → 12，2.500 → 2.5。"""
+    qty = _dec(value)
+    if qty is None:
+        return "?"
+    return format(qty.normalize(), "f")
+
+
+def items_brief(items: list[dict], limit: int = 3) -> str | None:
+    """明细摘要：「白色T恤×2、黑裤×1 等5项」，给列表一格看得下，全文放 tooltip。"""
+    if not items:
+        return None
+    parts = []
+    for item in items[:limit]:
+        name = (_text(item.get("name")) or _text(item.get("sku_id")) or "未命名").strip()
+        parts.append(f"{name}×{_qty_text(item.get('qty'))}")
+    text = "、".join(parts)
+    if len(items) > limit:
+        text = f"{text} 等{len(items)}项"
+    return text
+
+
+async def shipment_items_map(session: AsyncSession, shipment_ids: list[int]) -> dict[int, list[dict]]:
+    """一次取回一批单的明细，列表页逐单补「发了什么」，避免 N+1 查询。"""
+    if not shipment_ids:
+        return {}
+    rows = (await session.execute(
+        select(JstShipmentItem).where(JstShipmentItem.shipment_id.in_(shipment_ids))
+        .order_by(JstShipmentItem.shipment_id, JstShipmentItem.id)
+    )).scalars().all()
+    out: dict[int, list[dict]] = {}
+    for item in rows:
+        out.setdefault(item.shipment_id, []).append({
+            "ioi_id": item.ioi_id, "sku_id": item.sku_id, "name": item.name,
+            "qty": item.qty, "sale_price": item.sale_price,
+            "sale_amount": item.sale_amount, "line_ok": item.line_ok,
+        })
+    return out
+
+
 def serialize_shipment(row: JstShipment, *, customer_name: str | None = None,
                        sales_name: str | None = None,
-                       crm_order_id: int | None = None, crm_order_no: str | None = None) -> dict:
-    return {
+                       crm_order_id: int | None = None, crm_order_no: str | None = None,
+                       items: list[dict] | None = None) -> dict:
+    data = {
+
         "id": row.id, "io_id": row.io_id, "o_id": row.o_id, "so_id": row.so_id,
         "crm_order_id": crm_order_id, "crm_order_no": crm_order_no,
         "shop_id": row.shop_id, "shop_name": row.shop_name,
@@ -690,13 +734,33 @@ def serialize_shipment(row: JstShipment, *, customer_name: str | None = None,
         "jst_modified": row.jst_modified.isoformat() if row.jst_modified else None,
         "last_seen_at": row.last_seen_at.isoformat() if row.last_seen_at else None,
     }
+    if items is not None:
+        # 明细货值（A 口径 sum(明细 sale_amount)）＝榜上计入的金额；应付另列，两者本来就不同。
+        goods = Decimal("0")
+        qty_total = Decimal("0")
+        has_amount = False
+        for item in items:
+            amount = _dec(item.get("sale_amount"))
+            if amount is not None:
+                goods += amount
+                has_amount = True
+            qty = _dec(item.get("qty"))
+            if qty is not None:
+                qty_total += qty
+        data["items"] = items
+        data["items_count"] = len(items)
+        data["items_brief"] = items_brief(items)
+        data["qty_total"] = _qty_text(qty_total)
+        # 明细列是 4 位小数，对外按金额口径给 2 位，和榜上数字一致
+        data["goods_amount"] = str(goods.quantize(Decimal("0.01"))) if has_amount else None
+    return data
 
 
 async def list_shipments(session: AsyncSession, *, date_from=None, date_to=None,
                          status: str | None = None, amount_status: str | None = None,
                          attribution: str | None = None, customer_id: int | None = None,
                          sales_owner_id: int | None = None, shop_id: str | None = None,
-                         order_type: str | None = None,
+                         order_type: str | None = None, owner_none: bool = False,
                          keyword: str | None = None, page: int = 1, page_size: int = 20,
                          exclude_voided: bool = True):
     stmt = select(JstShipment)
@@ -716,6 +780,11 @@ async def list_shipments(session: AsyncSession, *, date_from=None, date_to=None,
         stmt = stmt.where(JstShipment.customer_id == customer_id)
     if sales_owner_id:
         stmt = stmt.where(JstShipment.sales_owner_id == sales_owner_id)
+    if owner_none:
+        # 榜的「未归属」桶是"没有任何业务员"，与"归属状态=未归属"不是一回事
+        # （客户挂上了、业务员还空着的单，桶里算未归属但状态是自动归属），
+        # 看单必须按桶的口径取，否则张数对不上（2026-12-10）。
+        stmt = stmt.where(JstShipment.sales_owner_id.is_(None))
     if shop_id:
         stmt = stmt.where(JstShipment.shop_id == shop_id)
     if order_type:
@@ -742,10 +811,12 @@ async def list_shipments(session: AsyncSession, *, date_from=None, date_to=None,
         users = {u.id: u.name for u in (await session.execute(
             select(User).where(User.id.in_(user_ids)))).scalars().all()}
     orders = await order_link_map(session, [r.o_id for r in rows])
+    item_map = await shipment_items_map(session, [r.id for r in rows])
     return [
         serialize_shipment(r, customer_name=customers.get(r.customer_id), sales_name=users.get(r.sales_owner_id),
                            crm_order_id=(orders.get(str(r.o_id)) or (None, None))[0],
-                           crm_order_no=(orders.get(str(r.o_id)) or (None, None))[1])
+                           crm_order_no=(orders.get(str(r.o_id)) or (None, None))[1],
+                           items=item_map.get(r.id, []))
         for r in rows
     ], total
 
@@ -787,9 +858,11 @@ async def list_shipments_of_order(session: AsyncSession, order_id: int) -> list[
     if uids:
         users = {u.id: u.name for u in (await session.execute(
             select(User).where(User.id.in_(uids)))).scalars().all()}
+    item_map = await shipment_items_map(session, [r.id for r in rows])
     return [serialize_shipment(r, customer_name=customers.get(r.customer_id),
                                sales_name=users.get(r.sales_owner_id),
-                               crm_order_id=order.id, crm_order_no=order.order_no) for r in rows]
+                               crm_order_id=order.id, crm_order_no=order.order_no,
+                               items=item_map.get(r.id, [])) for r in rows]
 
 
 async def get_shipment(session: AsyncSession, shipment_id: int) -> dict:
@@ -799,18 +872,19 @@ async def get_shipment(session: AsyncSession, shipment_id: int) -> dict:
     items = (await session.execute(
         select(JstShipmentItem).where(JstShipmentItem.shipment_id == row.id).order_by(JstShipmentItem.id)
     )).scalars().all()
+    item_rows = [
+        {"id": i.id, "ioi_id": i.ioi_id, "sku_id": i.sku_id, "name": i.name, "qty": i.qty,
+         "sale_price": i.sale_price, "sale_amount": i.sale_amount, "line_ok": i.line_ok}
+        for i in items
+    ]
     customer = await session.get(Customer, row.customer_id) if row.customer_id else None
     owner = await session.get(User, row.sales_owner_id) if row.sales_owner_id else None
     orders = await order_link_map(session, [row.o_id])
     link = orders.get(str(row.o_id)) or (None, None)
     data = serialize_shipment(row, customer_name=customer.name if customer else None,
                               sales_name=owner.name if owner else None,
-                              crm_order_id=link[0], crm_order_no=link[1])
-    data["items"] = [
-        {"id": i.id, "ioi_id": i.ioi_id, "sku_id": i.sku_id, "name": i.name, "qty": i.qty,
-         "sale_price": i.sale_price, "sale_amount": i.sale_amount, "line_ok": i.line_ok}
-        for i in items
-    ]
+                              crm_order_id=link[0], crm_order_no=link[1],
+                              items=item_rows)
     data["raw"] = row.raw
     return data
 

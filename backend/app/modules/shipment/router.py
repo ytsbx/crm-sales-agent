@@ -139,6 +139,7 @@ async def list_shipments(
     sales_owner_id: int | None = None, shop_id: str | None = None,
     order_type: str | None = None,
     keyword: str | None = None,
+    owner_none: bool = False,
     exclude_voided: bool = True,
     page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
 ):
@@ -146,7 +147,7 @@ async def list_shipments(
         session, date_from=_parse_dt(date_from), date_to=_parse_dt_end(date_to),
         status=status, amount_status=amount_status, attribution=attribution,
         customer_id=customer_id, sales_owner_id=sales_owner_id, shop_id=shop_id,
-        order_type=order_type,
+        order_type=order_type, owner_none=owner_none,
         keyword=keyword, page=page, page_size=page_size, exclude_voided=exclude_voided,
     )
     return ok({"items": items, "total": total})
@@ -171,6 +172,7 @@ async def export_shipments(
     sales_owner_id: int | None = None, shop_id: str | None = None,
     order_type: str | None = None,
     keyword: str | None = None,
+    owner_none: bool = False,
     exclude_voided: bool = True,
 ):
     """按当前筛选导出 CSV（带 BOM，Excel 直接开不乱码）；上限 5000 张防拖库。"""
@@ -180,7 +182,7 @@ async def export_shipments(
         session, date_from=_parse_dt(date_from), date_to=_parse_dt_end(date_to),
         status=status, amount_status=amount_status, attribution=attribution,
         customer_id=customer_id, sales_owner_id=sales_owner_id, shop_id=shop_id,
-        order_type=order_type,
+        order_type=order_type, owner_none=owner_none,
         keyword=keyword, page=1, page_size=5000, exclude_voided=exclude_voided,
     )
     buf = io.StringIO()

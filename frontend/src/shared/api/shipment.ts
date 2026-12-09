@@ -45,6 +45,13 @@ export interface Shipment {
   claimed_at?: string | null
   creator_name?: string | null
   items?: ShipmentItem[]
+  /** 明细货值（sum 明细金额）＝榜上计入的金额；源单整单无价时为 null */
+  goods_amount?: string | null
+  /** 明细摘要「白色T恤×2、黑裤×1 等5项」，列表一格看得下 */
+  items_brief?: string | null
+  items_count?: number
+  /** 整单件数合计 */
+  qty_total?: string | null
 }
 
 export interface ShipmentQuery {
@@ -55,6 +62,8 @@ export interface ShipmentQuery {
   attribution?: string
   customer_id?: number
   sales_owner_id?: number
+  /** 只看没有业务员的单（榜的「未归属」桶口径） */
+  owner_none?: boolean
   shop_id?: string
   order_type?: string
   keyword?: string
