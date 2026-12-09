@@ -227,6 +227,12 @@ async def run_jst_product_sync_job() -> None:
             logger.error('聚水潭%s同步未完成，进度已保留：%s', label, type(error).__name__)
 
 
+async def run_jst_shipment_sync_job() -> None:
+    """每天一次：出货台账拉昨天出库 + 回看 7 天修正（2026-12-09 主人口径）。"""
+    from app.modules.shipment.service import run_sync_job
+    await run_sync_job()
+
+
 async def run_deleted_friend_cleanup_job() -> None:
     """每日：客户删好友满 N 天，把该员工移出对应线索的跟进人。"""
     from app.modules.wecom import service as wecom_service
@@ -262,6 +268,10 @@ def start_scheduler() -> None:
         scheduler.add_job(run_jst_product_sync_job, 'interval', minutes=settings.jst_product_catalog_sync_minutes,
                           id='jst_product_sync', name='聚水潭产品同步', max_instances=1,
                           coalesce=True, misfire_grace_time=300, next_run_time=datetime.now(UTC))
+    if settings.jst_shipment_sync_enabled:
+        scheduler.add_job(run_jst_shipment_sync_job, 'cron', hour=settings.jst_shipment_sync_hour,
+                          minute=0, id='jst_shipment_sync', name='出货台账同步（每日）',
+                          max_instances=1, coalesce=True, misfire_grace_time=3600)
     if wecom_events_enabled:
         async def sync_wecom_events() -> None:
             async with SessionLocal() as session:
@@ -274,7 +284,7 @@ def start_scheduler() -> None:
         if settings.scheduler_oa_sync_enabled:
             _register_oa_sync_job()
             _register_oa_template_watch_job()
-        if settings.scheduler_oa_sync_enabled or wecom_events_enabled or settings.jst_product_sync_enabled:
+        if settings.scheduler_oa_sync_enabled or wecom_events_enabled or settings.jst_product_sync_enabled or settings.jst_shipment_sync_enabled:
             scheduler.start()
         logger.info("通用定时任务已关闭；OA 自动同步：%s；企微变更同步：%s",
                     settings.scheduler_oa_sync_enabled, wecom_events_enabled)

@@ -1,0 +1,192 @@
+"""出货台账回归（2026-12-09 主人确认清单）：范围/金额关/归属/认领/作废/重跑幂等。"""
+
+from datetime import UTC, datetime
+
+import httpx
+import pytest
+from fastapi import FastAPI
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.audit import AuditLog
+from app.core.database import get_db
+from app.core.deps import get_current_user
+from app.core.errors import register_exception_handlers
+from app.core.jsonio import DecimalJSONResponse
+from app.modules.customer.model import Customer
+from app.modules.integration.model import ExternalSyncWatermark, IntegrationLog
+from app.modules.shipment import service as svc
+from app.modules.shipment.model import (
+    ATTR_AUTO, ATTR_CLAIMED, ATTR_UNATTRIBUTED,
+    AMOUNT_ANOMALY, AMOUNT_PENDING, AMOUNT_VERIFIED,
+    JstBuyerLink, JstDrpLink, JstShipment, JstShipmentItem,
+)
+from app.modules.user.model import User
+from conftest import SyncSessionAsAsync, make_engine, make_user
+
+NOW = datetime(2026, 12, 9, 6, 0, tzinfo=UTC)
+
+
+@pytest.fixture
+def ledger():
+    engine = make_engine()
+    for model in (JstShipment, JstShipmentItem, JstBuyerLink, JstDrpLink,
+                  ExternalSyncWatermark, IntegrationLog, AuditLog):
+        model.__table__.create(engine, checkfirst=True)
+    with Session(engine, expire_on_commit=False) as db:
+        yield db, SyncSessionAsAsync(db)
+    engine.dispose()
+
+
+def row(io_id=1, **values):
+    base = {
+        'io_id': io_id, 'shop_id': '1001', 'shop_name': '线下批发', 'status': 'Confirmed',
+        'order_type': '普通订单', 'io_date': '2026-12-08 10:00:00',
+        'pay_amount': '100', 'freight': '0', 'free_amount': '0',
+        'order_staff_name': '刘倩倩（主管号）', 'buyer_id': '1346530',
+        'items': [{'ioi_id': io_id * 10 + 1, 'sku_id': 'SKU-1', 'name': '桶',
+                   'qty': '2', 'sale_price': '50', 'sale_amount': '100'}],
+    }
+    base.update(values)
+    return base
+
+
+def reader_factory(pages):
+    """pages: {date_type: [rows...]}；回看窗（date_type=0）默认空。"""
+    async def reader(params):
+        rows = pages.get(int(params['date_type']), [])
+        page = int(params['page_index'])
+        chunk = rows[(page - 1) * 50: page * 50]
+        return {'page': page, 'has_next': page * 50 < len(rows), 'records': chunk}
+    return reader
+
+
+@pytest.mark.anyio
+async def test_scope_only_offline_drp_monthly(ledger):
+    db, session = ledger
+    assert svc.in_scope({'shop_name': '线下批发'})
+    assert svc.in_scope({'shop_name': '{线下}木棉（Sally）'})
+    assert svc.in_scope({'shop_name': '抖店', 'order_type': '普通订单,供销Plus'})
+    assert svc.in_scope({'shop_name': '百年正和', 'labels': '月结（业务用）'})
+    assert not svc.in_scope({'shop_name': '抖店旗舰店', 'order_type': '普通订单'})
+    assert not svc.in_scope({'shop_name': '天猫店', 'labels': 'VIP'})
+
+
+@pytest.mark.anyio
+async def test_amount_gate(ledger):
+    db, session = ledger
+    status, issues, line_ok = svc.amount_check(row())
+    assert status == AMOUNT_VERIFIED and not issues and line_ok[1] is True
+    bad = row()
+    bad['items'][0]['sale_amount'] = '90'
+    status, issues, _ = svc.amount_check(bad)
+    assert status == AMOUNT_ANOMALY and issues
+    status, _, _ = svc.amount_check(row(pay_amount=None))
+    assert status == AMOUNT_PENDING
+
+
+@pytest.mark.anyio
+async def test_sync_scope_attribution_and_rerun(ledger, monkeypatch):
+    db, session = ledger
+    db.add(User(id=7, username='qq', name='刘倩倩（主管号）', password_hash='x'))
+    db.add(Customer(id=55, name='百年羚'))
+    db.add(JstBuyerLink(shop_id='1001', buyer_id='1346530', customer_id=55))
+    db.commit()
+    pages = {
+        2: [
+            row(1),                                        # 单上有人 + 对照命中 → 自动归属
+            row(2, shop_id='9001', shop_name='抖店旗舰店'),   # 平台零售 → 不进台账
+            row(3, order_staff_name='李佳雯（佳雯）', buyer_id='888'),  # 代录 → 未归属
+        ],
+        0: [],
+    }
+    monkeypatch.setattr(svc.settings, 'jst_shipment_lookback_days', 1)
+    result = await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
+    assert result['inserted'] == 2 and result['out_of_scope'] == 1
+    first = db.scalar(select(JstShipment).where(JstShipment.io_id == 1))
+    assert first.sales_owner_id == 7 and first.customer_id == 55
+    assert first.attribution_status == ATTR_AUTO
+    third = db.scalar(select(JstShipment).where(JstShipment.io_id == 3))
+    assert third.attribution_status == ATTR_UNATTRIBUTED and third.customer_id is None
+    # 重跑同数据：不重复建行，只记重复
+    again = await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
+    assert again['inserted'] == 0 and again['duplicates'] == 2
+    assert db.scalar(select(JstShipment).where(JstShipment.io_id == 1)).collected_count == 2
+    # 作废：状态改 Delete，行保留、归属保留
+    pages[2] = [row(1, status='Delete'), row(3, order_staff_name='李佳雯（佳雯）', buyer_id='888')]
+    third_run = await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
+    assert third_run['updated'] == 1
+    voided = db.scalar(select(JstShipment).where(JstShipment.io_id == 1))
+    assert voided.status == 'Delete' and voided.customer_id == 55
+
+
+@pytest.mark.anyio
+async def test_claim_links_buyer_and_future_auto(ledger):
+    db, session = ledger
+    db.add(Customer(id=55, name='百年羚'))
+    db.add(User(id=9, username='sally', name='刘帅帅', password_hash='x'))
+    db.commit()
+    pages = {2: [row(3, order_staff_name='李佳雯（佳雯）', buyer_id='888',
+                     io_date='2026-12-07 10:00:00')], 0: []}
+    await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
+    old = db.scalar(select(JstShipment).where(JstShipment.io_id == 3))
+    assert old.attribution_status == ATTR_UNATTRIBUTED
+    result = await svc.claim_shipment(session, shipment_id=old.id, customer_id=55,
+                                      sales_owner_id=9, operator_id=9)
+    assert result['backfilled'] == 0
+    link = db.scalar(select(JstBuyerLink).where(JstBuyerLink.buyer_id == '888'))
+    assert link and link.customer_id == 55
+    assert db.scalar(select(JstShipment).where(JstShipment.io_id == 3)).attribution_status == ATTR_CLAIMED
+    # 之后同买家新单自动挂；认领过的单不被重拉改归属
+    pages[2] = [row(3, order_staff_name='李佳雯（佳雯）', buyer_id='888', io_date='2026-12-07 10:00:00'),
+                row(4, order_staff_name='李佳雯（佳雯）', buyer_id='888')]
+    await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
+    new = db.scalar(select(JstShipment).where(JstShipment.io_id == 4))
+    assert new.customer_id == 55 and new.attribution_basis == 'buyer_link'
+    assert db.scalar(select(JstShipment).where(JstShipment.io_id == 3)).attribution_status == ATTR_CLAIMED
+
+
+@pytest.mark.anyio
+async def test_claim_backfills_history(ledger):
+    db, session = ledger
+    db.add(Customer(id=55, name='百年羚'))
+    db.commit()
+    pages = {2: [row(3, order_staff_name='', buyer_id='888', io_date='2026-12-07 10:00:00'),
+                 row(5, order_staff_name='', buyer_id='888', io_date='2026-12-08 11:00:00')], 0: []}
+    await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
+    target = db.scalar(select(JstShipment).where(JstShipment.io_id == 5))
+    result = await svc.claim_shipment(session, shipment_id=target.id, customer_id=55,
+                                      sales_owner_id=None, operator_id=None)
+    assert result['backfilled'] == 1
+    old = db.scalar(select(JstShipment).where(JstShipment.io_id == 3))
+    assert old.customer_id == 55 and old.attribution_status == ATTR_AUTO
+
+
+@pytest.mark.anyio
+async def test_api_permissions_and_claim(ledger):
+    db, session = ledger
+    db.add(Customer(id=55, name='百年羚'))
+    db.commit()
+    pages = {2: [row(3, order_staff_name='', buyer_id='888')], 0: []}
+    await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
+    target = db.scalar(select(JstShipment).where(JstShipment.io_id == 3))
+    from app.modules.shipment.router import router
+    app = FastAPI(default_response_class=DecimalJSONResponse)
+    app.include_router(router)
+    register_exception_handlers(app)
+    app.dependency_overrides[get_db] = lambda: session
+
+    def permissions(*values):
+        app.dependency_overrides[get_current_user] = lambda: make_user(101, permissions=values)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
+        permissions()
+        assert (await client.get('/shipments')).status_code == 403
+        permissions('order:view')
+        listing = (await client.get('/shipments?attribution=unattributed')).json()['data']
+        assert listing['total'] == 1
+        assert (await client.post(f'/shipments/{target.id}/claim',
+                                  json={'customer_id': 55})).status_code == 403
+        permissions('order:view', 'customer:update')
+        claimed = await client.post(f'/shipments/{target.id}/claim', json={'customer_id': 55})
+        assert claimed.status_code == 200
+        assert claimed.json()['data']['backfilled'] == 0

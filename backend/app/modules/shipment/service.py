@@ -1,0 +1,675 @@
+"""出货台账同步与认领服务。
+
+节奏（主人拍板）：每天一次拉"昨天出库"（date_type=2 按 io_date 窗口），
+再回看最近 7 天的"修改时间"窗口（date_type=0，逐天切窗满足官方≤7天限制），
+把事后补录/作废/撤销改回原日。范围过滤：线下批发店 ∪ 供销Plus ∪ 月结标签。
+
+三道关：范围过滤 → 金额关（算不平=异常、缺金额=待核，都不进合计）→
+归属关（单上业务员优先；客户靠买家/分销商对照表；认不出进未归属池）。
+落账：io_id 唯一防重、原始报文留快照、作废只改状态不删行。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import logging
+import os
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import String, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.audit import write_audit
+from app.core.config import settings
+from app.core.database import SessionLocal
+from app.core.errors import AppError, ErrorCode
+from app.modules.customer.model import Customer
+from app.modules.erp import collection as erp_collection
+from app.modules.integration.model import IntegrationLog
+from app.modules.shipment.model import (
+    AMOUNT_ANOMALY,
+    AMOUNT_PENDING,
+    AMOUNT_VERIFIED,
+    ATTR_AUTO,
+    ATTR_CLAIMED,
+    ATTR_UNATTRIBUTED,
+    JstBuyerLink,
+    JstDrpLink,
+    JstShipment,
+    JstShipmentItem,
+)
+from app.modules.user.model import User
+
+logger = logging.getLogger("crm.shipment")
+
+LOCAL = ZoneInfo("Asia/Shanghai")
+FORMAT = "%Y-%m-%d %H:%M:%S"
+SYSTEM_TYPE = "JST_SHIPMENT"
+CURSOR_SHOP = "ALL"
+CURSOR_OBJECT = "ledger"
+#: 金额核对容差：分位以下不算差异（聚水潭金额最多两位小数）
+TOLERANCE = Decimal("0.01")
+LEASE_SECONDS = 600
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _dec(value) -> Decimal | None:
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, Decimal):
+        return value
+    try:
+        return Decimal(str(value).strip())
+    except (InvalidOperation, ValueError):
+        return None
+
+
+def _dt(value) -> datetime | None:
+    if not value:
+        return None
+    text = str(value).strip()
+    for fmt in (FORMAT, "%Y-%m-%d %H:%M", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(text, fmt).replace(tzinfo=LOCAL)
+        except ValueError:
+            continue
+    return None
+
+
+def _text(value) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text or None
+
+
+# ---------------------------------------------------------------- 范围过滤
+
+
+def in_scope(row: dict) -> bool:
+    """只抄跟业务员有关的单：线下批发店 ∪ 供销Plus ∪ 月结（业务用）标签。"""
+    shop_name = _text(row.get("shop_name")) or ""
+    prefixes = [p.strip() for p in settings.jst_shipment_offline_prefixes.split(",") if p.strip()]
+    if any(shop_name.startswith(p) for p in prefixes):
+        return True
+    if settings.jst_shipment_drp_keyword in (_text(row.get("order_type")) or ""):
+        return True
+    if settings.jst_shipment_business_label in (_text(row.get("labels")) or ""):
+        return True
+    return False
+
+
+# ---------------------------------------------------------------- 金额关
+
+
+def amount_check(row: dict) -> tuple[str, list[str], dict[int, bool | None]]:
+    """单价×数量=明细、明细+运费-优惠=总额。缺输入=待核，算不平=异常。"""
+    issues: list[str] = []
+    line_ok: dict[int, bool | None] = {}
+    items = row.get("items") or []
+    for position, item in enumerate(items, start=1):
+        price, qty, amount = _dec(item.get("sale_price")), _dec(item.get("qty")), _dec(item.get("sale_amount"))
+        ioi = item.get("ioi_id")
+        if price is None or qty is None or amount is None:
+            line_ok[position] = None
+            continue
+        ok = abs(price * qty - amount) <= TOLERANCE
+        line_ok[position] = ok
+        if not ok:
+            issues.append(
+                f"第{position}行 {item.get('sku_id') or ''} 单价×数量≠明细金额"
+                f"（{price}×{qty}≠{amount}）"
+            )
+    pay = _dec(row.get("pay_amount"))
+    buyer_paid = _dec(row.get("buyer_paid_amount"))
+    if pay is None and buyer_paid is None:
+        issues.append("缺应付/实付金额（供销单常见），待核")
+        return AMOUNT_PENDING, issues, line_ok
+    if any(ok is False for ok in line_ok.values()):
+        return AMOUNT_ANOMALY, issues, line_ok
+    amounts = [_dec(item.get("sale_amount")) for item in items]
+    if pay is not None and amounts and all(a is not None for a in amounts):
+        freight = _dec(row.get("freight")) or Decimal("0")
+        free = _dec(row.get("free_amount")) or Decimal("0")
+        total = sum(amounts, Decimal("0")) + freight - free
+        if abs(total - pay) > TOLERANCE:
+            issues.append(f"明细合计+运费-优惠≠应付（{total}≠{pay}）")
+            return AMOUNT_ANOMALY, issues, line_ok
+        return AMOUNT_VERIFIED, issues, line_ok
+    issues.append("明细金额不全，无法核总额，待核")
+    return AMOUNT_PENDING, issues, line_ok
+
+
+# ---------------------------------------------------------------- 归属关
+
+
+def sales_base_name(raw: str | None) -> str | None:
+    """聚水潭人名带花名括号：刘倩倩（倩倩）→ 刘倩倩。两种写法都拿去认亲。"""
+    text = _text(raw)
+    if not text:
+        return None
+    for bracket in ("（", "("):
+        if bracket in text:
+            return text.split(bracket, 1)[0].strip() or text
+    return text
+
+
+async def match_sales_user(session: AsyncSession, raw: str | None) -> int | None:
+    text = _text(raw)
+    if not text:
+        return None
+    base = sales_base_name(text)
+    names = {text} | ({base} if base else set())
+    rows = (await session.execute(select(User).where(User.name.in_(names)))).scalars().all()
+    if len(rows) == 1:
+        return rows[0].id
+    return None  # 同名多人或认不出：不猜，留空等认领
+
+
+async def resolve_customer(session: AsyncSession, row: dict) -> tuple[int | None, str | None]:
+    drp_key = _text(row.get("drp_co_id_from"))
+    if drp_key and settings.jst_shipment_drp_keyword in (_text(row.get("order_type")) or ""):
+        link = (
+            await session.execute(select(JstDrpLink).where(JstDrpLink.drp_co_id == drp_key))
+        ).scalars().first()
+        if link is not None:
+            return link.customer_id, "drp_link"
+    buyer_id = _text(row.get("buyer_id"))
+    shop_id = _text(row.get("shop_id"))
+    if buyer_id and shop_id:
+        link = (
+            await session.execute(
+                select(JstBuyerLink).where(
+                    JstBuyerLink.shop_id == shop_id, JstBuyerLink.buyer_id == buyer_id
+                )
+            )
+        ).scalars().first()
+        if link is not None:
+            return link.customer_id, "buyer_link"
+    return None, None
+
+
+# ---------------------------------------------------------------- 落账
+
+
+def _digest(row: dict) -> str:
+    raw = json.dumps(row, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+async def upsert_shipment(session: AsyncSession, row: dict, *, now: datetime) -> tuple[JstShipment, str]:
+    io_id = row.get("io_id")
+    if io_id is None:
+        raise AppError(ErrorCode.PARAM_ERROR, "出库单缺少 io_id，无法防重落账", 422)
+    digest = _digest(row)
+    existing = (
+        await session.execute(select(JstShipment).where(JstShipment.io_id == int(io_id)))
+    ).scalars().first()
+    amount_status, issues, line_ok = amount_check(row)
+    if existing is None:
+        # shop_id/status 是非空列：先给值再 flush，避免插入瞬间违反约束
+        existing = JstShipment(
+            io_id=int(io_id), first_seen_at=now, collected_count=0,
+            shop_id=_text(row.get("shop_id")) or "",
+            status=_text(row.get("status")) or "Confirmed",
+        )
+        session.add(existing)
+        await session.flush()
+        outcome = "inserted"
+    elif existing.raw_digest == digest:
+        existing.last_seen_at = now
+        existing.collected_count = (existing.collected_count or 0) + 1
+        await session.flush()
+        return existing, "duplicate"
+    else:
+        outcome = "updated"
+    existing.o_id = row.get("o_id")
+    existing.so_id = _text(row.get("so_id"))
+    existing.shop_id = _text(row.get("shop_id")) or ""
+    existing.shop_name = _text(row.get("shop_name"))
+    existing.io_date = _dt(row.get("io_date"))
+    existing.status = _text(row.get("status")) or "Confirmed"
+    existing.order_type = _text(row.get("order_type"))
+    existing.drp_co_id_from = _text(row.get("drp_co_id_from"))
+    existing.labels = _text(row.get("labels"))
+    existing.buyer_id = _text(row.get("buyer_id"))
+    existing.shop_buyer_id = _text(row.get("shop_buyer_id"))
+    existing.receiver_name = _text(row.get("receiver_name"))
+    existing.receiver_mobile = _text(row.get("receiver_mobile"))
+    existing.pay_amount = _dec(row.get("pay_amount"))
+    existing.buyer_paid_amount = _dec(row.get("buyer_paid_amount"))
+    existing.freight = _dec(row.get("freight"))
+    existing.free_amount = _dec(row.get("free_amount"))
+    existing.amount_status = amount_status
+    existing.amount_issues = issues or None
+    existing.sales_staff_name = _text(row.get("order_staff_name"))
+    existing.creator_name = _text(row.get("creator_name"))
+    existing.raw = row
+    existing.raw_digest = digest
+    existing.jst_modified = _dt(row.get("modified"))
+    existing.jst_ts = row.get("ts")
+    existing.last_seen_at = now
+    existing.collected_count = (existing.collected_count or 0) + 1
+    # 归属：人工认领过的客户/业务员不被重拉覆盖；其余按单上字段+对照表重算
+    if existing.attribution_status != ATTR_CLAIMED:
+        customer_id, basis = await resolve_customer(session, row)
+        existing.customer_id = customer_id
+        existing.attribution_basis = basis
+        existing.attribution_status = ATTR_AUTO if customer_id else ATTR_UNATTRIBUTED
+        existing.sales_owner_id = await match_sales_user(session, existing.sales_staff_name)
+    # 明细整单替换（ioi_id 全局唯一，先删后插不会串单）
+    await session.execute(
+        JstShipmentItem.__table__.delete().where(JstShipmentItem.shipment_id == existing.id)
+    )
+    for position, item in enumerate(row.get("items") or [], start=1):
+        session.add(
+            JstShipmentItem(
+                shipment_id=existing.id,
+                ioi_id=int(item.get("ioi_id") or 0) or -(existing.id * 1000 + position),
+                sku_id=_text(item.get("sku_id")),
+                name=_text(item.get("name")),
+                qty=_dec(item.get("qty")),
+                sale_price=_dec(item.get("sale_price")),
+                sale_amount=_dec(item.get("sale_amount")),
+                buyer_paid_amount=_dec(item.get("buyer_paid_amount")),
+                line_ok=line_ok.get(position),
+            )
+        )
+    await session.flush()
+    return existing, outcome
+
+
+# ---------------------------------------------------------------- 同步主流程
+
+
+def sync_windows(now: datetime, lookback_days: int) -> list[dict]:
+    """昨天出库全量 + 最近 N 天修改逐天回看（官方时间窗≤7天，逐天切最稳）。"""
+    local_now = now.astimezone(LOCAL)
+    yesterday = local_now.date() - timedelta(days=1)
+    windows = [
+        {
+            "label": f"io_date:{yesterday}",
+            "modified_begin": f"{yesterday} 00:00:00",
+            "modified_end": f"{yesterday} 23:59:59",
+            "date_type": 2,
+        }
+    ]
+    for offset in range(lookback_days):
+        day = local_now.date() - timedelta(days=offset)
+        windows.append(
+            {
+                "label": f"modified:{day}",
+                "modified_begin": f"{day} 00:00:00",
+                "modified_end": f"{day} 23:59:59",
+                "date_type": 0,
+            }
+        )
+    return windows
+
+
+async def _read_page_default(params: dict) -> dict:
+    helper = Path(__file__).with_name("jst_outbound_read.py")
+    process = await asyncio.create_subprocess_exec(
+        settings.jst_product_reader_python, str(helper),
+        "--bridge-root", settings.jst_product_bridge_root,
+        "--params", json.dumps(params, ensure_ascii=False),
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+        env={k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "LC_ALL", "TZ")},
+    )
+    try:
+        stdout, _ = await asyncio.wait_for(process.communicate(), timeout=60)
+    except BaseException:
+        if process.returncode is None:
+            process.kill()
+        await process.wait()
+        raise
+    if process.returncode or len(stdout) > 8_000_000:
+        raise ValueError("聚水潭出库读取失败，请查看同步状态后重试")
+    return json.loads(stdout)
+
+
+async def run_sync(
+    session: AsyncSession,
+    *,
+    now: datetime | None = None,
+    reader=None,
+    lookback_days: int | None = None,
+    max_pages: int | None = None,
+    operator_id: int | None = None,
+) -> dict:
+    """跑一轮：租约防并发 → 逐窗逐页拉 → 三道关 → 落账 → 水位推进。"""
+    moment = now or _now()
+    reader = reader or _read_page_default
+    lookback = lookback_days if lookback_days is not None else settings.jst_shipment_lookback_days
+    page_cap = max_pages if max_pages is not None else settings.jst_shipment_max_pages
+    cursor = await erp_collection.get_or_create_cursor(
+        session, system_type=SYSTEM_TYPE, shop_id=CURSOR_SHOP, object_type=CURSOR_OBJECT
+    )
+    token = await erp_collection._claim_cursor(session, cursor, now=moment, lease_seconds=LEASE_SECONDS)
+    cursor_id = cursor.id
+    summary = {
+        "windows": 0, "pages": 0, "inserted": 0, "updated": 0, "duplicates": 0,
+        "out_of_scope": 0, "operator_id": operator_id,
+    }
+    try:
+        for window in sync_windows(moment, lookback):
+            summary["windows"] += 1
+            page = 1
+            while page <= page_cap:
+                data = await reader({**window, "page_index": page})
+                if data.get("page") != page or type(data.get("has_next")) is not bool:
+                    raise ValueError(f"出库分页返回不完整（{window['label']} 第{page}页），本轮不推进水位")
+                cursor = await erp_collection._lock_owned_cursor(
+                    session, cursor_id, token, lease_seconds=LEASE_SECONDS
+                )
+                for row in data.get("records") or []:
+                    if not in_scope(row):
+                        summary["out_of_scope"] += 1
+                        continue
+                    _, outcome = await upsert_shipment(session, row, now=moment)
+                    summary[{"inserted": "inserted", "updated": "updated", "duplicate": "duplicates"}[outcome]] += 1
+                summary["pages"] += 1
+                await session.commit()
+                if not data.get("has_next"):
+                    break
+                page += 1
+        cursor = await erp_collection._lock_owned_cursor(session, cursor_id, token, lease_seconds=LEASE_SECONDS)
+        cursor.status = erp_collection.CURSOR_IDLE
+        cursor.last_error = None
+        cursor.last_finished_at = moment
+        cursor.lease_expires_at = None
+        cursor.watermark = moment.astimezone(LOCAL).strftime(FORMAT)
+        cursor.records_collected = (cursor.records_collected or 0) + summary["inserted"] + summary["updated"]
+        session.add(IntegrationLog(
+            integration_type="jst_shipment", provider="jushuitan", direction="inbound",
+            business_type="shipment_ledger_sync", status="success",
+            request_data={"lookback_days": lookback}, response_data=summary,
+        ))
+        await session.commit()
+        summary["status"] = "idle"
+        summary["message"] = (
+            f"出货台账同步完成：{summary['windows']} 个窗口 {summary['pages']} 页，"
+            f"新增 {summary['inserted']}、更新 {summary['updated']}、重复 {summary['duplicates']}、"
+            f"范围外跳过 {summary['out_of_scope']}"
+        )
+        return summary
+    except Exception as error:  # noqa: BLE001 —— 失败要落盘留痕再抛
+        await session.rollback()
+        cursor = (await session.execute(
+            select(erp_collection.ExternalSyncWatermark).where(
+                erp_collection.ExternalSyncWatermark.id == cursor_id
+            )
+        )).scalars().first()
+        if cursor is not None and cursor.last_batch_id == token:
+            cursor.status = erp_collection.CURSOR_FAILED
+            cursor.last_error = f"{type(error).__name__}: {error}"[:2000]
+            cursor.last_finished_at = _now()
+            cursor.lease_expires_at = None
+        session.add(IntegrationLog(
+            integration_type="jst_shipment", provider="jushuitan", direction="inbound",
+            business_type="shipment_ledger_sync", status="failed",
+            response_data=summary, error_message=f"{type(error).__name__}: {error}"[:2000],
+        ))
+        await session.commit()
+        raise
+
+
+async def run_sync_job() -> None:
+    """调度器入口：自己开会话，失败只记日志不炸调度器。"""
+    try:
+        async with SessionLocal() as session:
+            result = await run_sync(session)
+        logger.info("%s", result.get("message"))
+    except Exception:  # noqa: BLE001
+        logger.exception("出货台账定时同步失败")
+
+
+# ---------------------------------------------------------------- 认领与对照
+
+
+async def claim_shipment(
+    session: AsyncSession,
+    *,
+    shipment_id: int,
+    customer_id: int,
+    sales_owner_id: int | None,
+    operator_id: int,
+    now: datetime | None = None,
+) -> dict:
+    """人工认领：挂客户 + 定业务员 + 建对照 + 回填同买家历史未归属单。"""
+    moment = now or _now()
+    row = (await session.execute(
+        select(JstShipment).where(JstShipment.id == shipment_id).with_for_update()
+    )).scalars().first()
+    if row is None:
+        raise AppError(ErrorCode.NOT_FOUND, f"出货记录 {shipment_id} 不存在", 404)
+    customer = await session.get(Customer, customer_id)
+    if customer is None or customer.deleted_at is not None:
+        raise AppError(ErrorCode.NOT_FOUND, f"客户 {customer_id} 不存在", 404)
+    if sales_owner_id is not None:
+        owner = await session.get(User, sales_owner_id)
+        if owner is None:
+            raise AppError(ErrorCode.NOT_FOUND, f"业务员 {sales_owner_id} 不存在", 404)
+        row.sales_owner_id = sales_owner_id
+    row.customer_id = customer_id
+    row.attribution_status = ATTR_CLAIMED
+    row.attribution_basis = "claim"
+    row.claimed_by = operator_id
+    row.claimed_at = moment
+    # 建对照：以后这个买家/分销商的单自动挂
+    backfill_key: tuple[str, str] | None = None
+    if row.buyer_id and row.shop_id:
+        link = (await session.execute(
+            select(JstBuyerLink).where(
+                JstBuyerLink.shop_id == row.shop_id, JstBuyerLink.buyer_id == row.buyer_id
+            ).with_for_update()
+        )).scalars().first()
+        if link is None:
+            link = JstBuyerLink(shop_id=row.shop_id, buyer_id=row.buyer_id)
+            session.add(link)
+        link.customer_id = customer_id
+        link.buyer_name = row.shop_buyer_id or row.receiver_name
+        link.confirmed_by = operator_id
+        link.confirmed_at = moment
+        backfill_key = ("buyer", row.buyer_id)
+    elif row.drp_co_id_from:
+        link = (await session.execute(
+            select(JstDrpLink).where(JstDrpLink.drp_co_id == row.drp_co_id_from).with_for_update()
+        )).scalars().first()
+        if link is None:
+            link = JstDrpLink(drp_co_id=row.drp_co_id_from)
+            session.add(link)
+        link.customer_id = customer_id
+        link.confirmed_by = operator_id
+        link.confirmed_at = moment
+        backfill_key = ("drp", row.drp_co_id_from)
+    await session.flush()
+    backfilled = 0
+    if backfill_key is not None:
+        kind, key = backfill_key
+        stmt = select(JstShipment).where(
+            JstShipment.attribution_status == ATTR_UNATTRIBUTED, JstShipment.id != row.id
+        )
+        if kind == "buyer":
+            stmt = stmt.where(JstShipment.shop_id == row.shop_id, JstShipment.buyer_id == key)
+        else:
+            stmt = stmt.where(JstShipment.drp_co_id_from == key)
+        for other in (await session.execute(stmt)).scalars().all():
+            other.customer_id = customer_id
+            other.attribution_status = ATTR_AUTO
+            other.attribution_basis = "buyer_link" if kind == "buyer" else "drp_link"
+            backfilled += 1
+    await write_audit(
+        session, operator_id=operator_id, action="shipment_claim", business_type="jst_shipment",
+        business_id=row.id, after={"customer_id": customer_id, "sales_owner_id": row.sales_owner_id,
+                                  "backfilled": backfilled},
+    )
+    await session.flush()
+    return {"shipment": serialize_shipment(row), "backfilled": backfilled}
+
+
+async def upsert_buyer_link(session: AsyncSession, *, shop_id: str, buyer_id: str,
+                            customer_id: int, buyer_name: str | None, operator_id: int) -> JstBuyerLink:
+    customer = await session.get(Customer, customer_id)
+    if customer is None or customer.deleted_at is not None:
+        raise AppError(ErrorCode.NOT_FOUND, f"客户 {customer_id} 不存在", 404)
+    link = (await session.execute(
+        select(JstBuyerLink).where(JstBuyerLink.shop_id == shop_id, JstBuyerLink.buyer_id == buyer_id)
+    )).scalars().first()
+    if link is None:
+        link = JstBuyerLink(shop_id=shop_id, buyer_id=buyer_id)
+        session.add(link)
+    link.customer_id = customer_id
+    link.buyer_name = buyer_name or link.buyer_name
+    link.confirmed_by = operator_id
+    link.confirmed_at = _now()
+    await session.flush()
+    return link
+
+
+async def upsert_drp_link(session: AsyncSession, *, drp_co_id: str, customer_id: int,
+                          drp_name: str | None, operator_id: int) -> JstDrpLink:
+    customer = await session.get(Customer, customer_id)
+    if customer is None or customer.deleted_at is not None:
+        raise AppError(ErrorCode.NOT_FOUND, f"客户 {customer_id} 不存在", 404)
+    link = (await session.execute(
+        select(JstDrpLink).where(JstDrpLink.drp_co_id == drp_co_id)
+    )).scalars().first()
+    if link is None:
+        link = JstDrpLink(drp_co_id=drp_co_id)
+        session.add(link)
+    link.customer_id = customer_id
+    link.drp_name = drp_name or link.drp_name
+    link.confirmed_by = operator_id
+    link.confirmed_at = _now()
+    await session.flush()
+    return link
+
+
+# ---------------------------------------------------------------- 查询出口
+
+
+def serialize_shipment(row: JstShipment, *, customer_name: str | None = None,
+                       sales_name: str | None = None) -> dict:
+    return {
+        "id": row.id, "io_id": row.io_id, "o_id": row.o_id, "so_id": row.so_id,
+        "shop_id": row.shop_id, "shop_name": row.shop_name,
+        "io_date": row.io_date.isoformat() if row.io_date else None,
+        "status": row.status, "order_type": row.order_type,
+        "drp_co_id_from": row.drp_co_id_from, "labels": row.labels,
+        "buyer_id": row.buyer_id, "shop_buyer_id": row.shop_buyer_id,
+        "receiver_name": row.receiver_name,
+        "pay_amount": row.pay_amount, "buyer_paid_amount": row.buyer_paid_amount,
+        "freight": row.freight, "free_amount": row.free_amount,
+        "amount_status": row.amount_status, "amount_issues": row.amount_issues or [],
+        "sales_staff_name": row.sales_staff_name, "sales_owner_id": row.sales_owner_id,
+        "sales_name": sales_name, "customer_id": row.customer_id, "customer_name": customer_name,
+        "attribution_status": row.attribution_status, "attribution_basis": row.attribution_basis,
+        "claimed_by": row.claimed_by,
+        "claimed_at": row.claimed_at.isoformat() if row.claimed_at else None,
+        "creator_name": row.creator_name,
+        "jst_modified": row.jst_modified.isoformat() if row.jst_modified else None,
+        "last_seen_at": row.last_seen_at.isoformat() if row.last_seen_at else None,
+    }
+
+
+async def list_shipments(session: AsyncSession, *, date_from=None, date_to=None,
+                         status: str | None = None, amount_status: str | None = None,
+                         attribution: str | None = None, customer_id: int | None = None,
+                         sales_owner_id: int | None = None, shop_id: str | None = None,
+                         keyword: str | None = None, page: int = 1, page_size: int = 20):
+    stmt = select(JstShipment)
+    if date_from:
+        stmt = stmt.where(JstShipment.io_date >= date_from)
+    if date_to:
+        stmt = stmt.where(JstShipment.io_date <= date_to)
+    if status:
+        stmt = stmt.where(JstShipment.status == status)
+    if amount_status:
+        stmt = stmt.where(JstShipment.amount_status == amount_status)
+    if attribution:
+        stmt = stmt.where(JstShipment.attribution_status == attribution)
+    if customer_id:
+        stmt = stmt.where(JstShipment.customer_id == customer_id)
+    if sales_owner_id:
+        stmt = stmt.where(JstShipment.sales_owner_id == sales_owner_id)
+    if shop_id:
+        stmt = stmt.where(JstShipment.shop_id == shop_id)
+    if keyword:
+        like = f"%{keyword}%"
+        stmt = stmt.where(or_(JstShipment.so_id.ilike(like),
+                              func.cast(JstShipment.io_id, String).ilike(like),
+                              JstShipment.shop_buyer_id.ilike(like),
+                              JstShipment.receiver_name.ilike(like)))
+    total = int((await session.execute(select(func.count()).select_from(stmt.subquery()))).scalar_one())
+    rows = (await session.execute(
+        stmt.order_by(JstShipment.io_date.desc(), JstShipment.id.desc())
+        .offset((page - 1) * page_size).limit(page_size)
+    )).scalars().all()
+    customer_ids = {r.customer_id for r in rows if r.customer_id}
+    user_ids = {r.sales_owner_id for r in rows if r.sales_owner_id}
+    customers = {}
+    if customer_ids:
+        customers = {c.id: c.name for c in (await session.execute(
+            select(Customer).where(Customer.id.in_(customer_ids)))).scalars().all()}
+    users = {}
+    if user_ids:
+        users = {u.id: u.name for u in (await session.execute(
+            select(User).where(User.id.in_(user_ids)))).scalars().all()}
+    return [
+        serialize_shipment(r, customer_name=customers.get(r.customer_id), sales_name=users.get(r.sales_owner_id))
+        for r in rows
+    ], total
+
+
+async def get_shipment(session: AsyncSession, shipment_id: int) -> dict:
+    row = await session.get(JstShipment, shipment_id)
+    if row is None:
+        raise AppError(ErrorCode.NOT_FOUND, f"出货记录 {shipment_id} 不存在", 404)
+    items = (await session.execute(
+        select(JstShipmentItem).where(JstShipmentItem.shipment_id == row.id).order_by(JstShipmentItem.id)
+    )).scalars().all()
+    customer = await session.get(Customer, row.customer_id) if row.customer_id else None
+    owner = await session.get(User, row.sales_owner_id) if row.sales_owner_id else None
+    data = serialize_shipment(row, customer_name=customer.name if customer else None,
+                              sales_name=owner.name if owner else None)
+    data["items"] = [
+        {"id": i.id, "ioi_id": i.ioi_id, "sku_id": i.sku_id, "name": i.name, "qty": i.qty,
+         "sale_price": i.sale_price, "sale_amount": i.sale_amount, "line_ok": i.line_ok}
+        for i in items
+    ]
+    data["raw"] = row.raw
+    return data
+
+
+async def sync_status(session: AsyncSession) -> dict:
+    cursor = await erp_collection.get_or_create_cursor(
+        session, system_type=SYSTEM_TYPE, shop_id=CURSOR_SHOP, object_type=CURSOR_OBJECT
+    )
+    counts = {}
+    for column, key in ((JstShipment.attribution_status, "attribution"),
+                        (JstShipment.amount_status, "amount")):
+        rows = (await session.execute(select(column, func.count()).group_by(column))).all()
+        counts[key] = {value: int(n) for value, n in rows}
+    voided = int((await session.execute(
+        select(func.count()).select_from(JstShipment).where(JstShipment.status.in_(("Delete", "Cancelled")))
+    )).scalar_one())
+    return {
+        "cursor": erp_collection.serialize_cursor(cursor),
+        "counts": counts, "voided": voided,
+        "enabled": settings.jst_shipment_sync_enabled,
+        "scope": {
+            "offline_prefixes": settings.jst_shipment_offline_prefixes,
+            "drp_keyword": settings.jst_shipment_drp_keyword,
+            "business_label": settings.jst_shipment_business_label,
+            "lookback_days": settings.jst_shipment_lookback_days,
+        },
+    }

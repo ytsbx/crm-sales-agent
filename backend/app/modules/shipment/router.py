@@ -1,0 +1,161 @@
+"""出货台账接口：池子列表/详情/认领、买家与分销商对照、同步触发与状态。
+
+权限复用现有码，不新增种子：看=order:view；认领/对照=customer:update 或
+customer:assign；手动同步=product:manage（与聚水潭产品同步同一运维角色）。
+"""
+
+import logging
+from datetime import datetime
+
+from fastapi import APIRouter, BackgroundTasks, Depends, Query
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.database import get_db
+from app.core.deps import CurrentUser, require_permission
+from app.core.response import ok
+from app.modules.shipment import service as svc
+from app.modules.shipment.schema import BuyerLinkIn, DrpLinkIn, ShipmentClaim
+
+router = APIRouter(tags=["出货台账"])
+logger = logging.getLogger(__name__)
+
+
+def _parse_dt(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    from zoneinfo import ZoneInfo
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(value, fmt).replace(tzinfo=ZoneInfo("Asia/Shanghai"))
+        except ValueError:
+            continue
+    return None
+
+
+@router.get("/shipments/sync-status")
+async def sync_status(
+    user: CurrentUser = Depends(require_permission("order:view")),
+    session: AsyncSession = Depends(get_db),
+):
+    return ok(await svc.sync_status(session))
+
+
+@router.post("/shipments/sync")
+async def trigger_sync(
+    background: BackgroundTasks,
+    user: CurrentUser = Depends(require_permission("product:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    from app.core.audit import write_audit
+    await write_audit(session, operator_id=user.id, action="shipment_sync_trigger",
+                      business_type="jst_shipment", business_id=None, after={})
+    await session.commit()
+    background.add_task(svc.run_sync_job)
+    return ok({"accepted": True})
+
+
+@router.get("/shipments/links/buyers")
+async def list_buyer_links(
+    user: CurrentUser = Depends(require_permission("customer:view")),
+    session: AsyncSession = Depends(get_db),
+    page: int = Query(1, ge=1), page_size: int = Query(50, ge=1, le=200),
+):
+    from sqlalchemy import func, select
+    from app.modules.shipment.model import JstBuyerLink
+    stmt = select(JstBuyerLink)
+    total = int((await session.execute(select(func.count()).select_from(stmt.subquery()))).scalar_one())
+    rows = (await session.execute(stmt.order_by(JstBuyerLink.id.desc())
+                                  .offset((page - 1) * page_size).limit(page_size))).scalars().all()
+    return ok({"items": [
+        {"id": r.id, "shop_id": r.shop_id, "buyer_id": r.buyer_id, "buyer_name": r.buyer_name,
+         "customer_id": r.customer_id, "confirmed_by": r.confirmed_by,
+         "confirmed_at": r.confirmed_at.isoformat() if r.confirmed_at else None}
+        for r in rows
+    ], "total": total})
+
+
+@router.post("/shipments/links/buyers")
+async def save_buyer_link(
+    body: BuyerLinkIn,
+    user: CurrentUser = Depends(require_permission("customer:update", "customer:assign")),
+    session: AsyncSession = Depends(get_db),
+):
+    link = await svc.upsert_buyer_link(session, shop_id=body.shop_id, buyer_id=body.buyer_id,
+                                       customer_id=body.customer_id, buyer_name=body.buyer_name,
+                                       operator_id=user.id)
+    await session.commit()
+    return ok({"id": link.id})
+
+
+@router.get("/shipments/links/drp")
+async def list_drp_links(
+    user: CurrentUser = Depends(require_permission("customer:view")),
+    session: AsyncSession = Depends(get_db),
+    page: int = Query(1, ge=1), page_size: int = Query(50, ge=1, le=200),
+):
+    from sqlalchemy import func, select
+    from app.modules.shipment.model import JstDrpLink
+    stmt = select(JstDrpLink)
+    total = int((await session.execute(select(func.count()).select_from(stmt.subquery()))).scalar_one())
+    rows = (await session.execute(stmt.order_by(JstDrpLink.id.desc())
+                                  .offset((page - 1) * page_size).limit(page_size))).scalars().all()
+    return ok({"items": [
+        {"id": r.id, "drp_co_id": r.drp_co_id, "drp_name": r.drp_name,
+         "customer_id": r.customer_id, "confirmed_by": r.confirmed_by,
+         "confirmed_at": r.confirmed_at.isoformat() if r.confirmed_at else None}
+        for r in rows
+    ], "total": total})
+
+
+@router.post("/shipments/links/drp")
+async def save_drp_link(
+    body: DrpLinkIn,
+    user: CurrentUser = Depends(require_permission("customer:update", "customer:assign")),
+    session: AsyncSession = Depends(get_db),
+):
+    link = await svc.upsert_drp_link(session, drp_co_id=body.drp_co_id, customer_id=body.customer_id,
+                                     drp_name=body.drp_name, operator_id=user.id)
+    await session.commit()
+    return ok({"id": link.id})
+
+
+@router.get("/shipments")
+async def list_shipments(
+    user: CurrentUser = Depends(require_permission("order:view")),
+    session: AsyncSession = Depends(get_db),
+    date_from: str | None = None, date_to: str | None = None,
+    status: str | None = None, amount_status: str | None = None,
+    attribution: str | None = None, customer_id: int | None = None,
+    sales_owner_id: int | None = None, shop_id: str | None = None,
+    keyword: str | None = None,
+    page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
+):
+    items, total = await svc.list_shipments(
+        session, date_from=_parse_dt(date_from), date_to=_parse_dt(date_to),
+        status=status, amount_status=amount_status, attribution=attribution,
+        customer_id=customer_id, sales_owner_id=sales_owner_id, shop_id=shop_id,
+        keyword=keyword, page=page, page_size=page_size,
+    )
+    return ok({"items": items, "total": total})
+
+
+@router.get("/shipments/{shipment_id}")
+async def get_shipment(
+    shipment_id: int,
+    user: CurrentUser = Depends(require_permission("order:view")),
+    session: AsyncSession = Depends(get_db),
+):
+    return ok(await svc.get_shipment(session, shipment_id))
+
+
+@router.post("/shipments/{shipment_id}/claim")
+async def claim_shipment(
+    shipment_id: int,
+    body: ShipmentClaim,
+    user: CurrentUser = Depends(require_permission("customer:update", "customer:assign")),
+    session: AsyncSession = Depends(get_db),
+):
+    result = await svc.claim_shipment(session, shipment_id=shipment_id, customer_id=body.customer_id,
+                                      sales_owner_id=body.sales_owner_id, operator_id=user.id)
+    await session.commit()
+    return ok(result)

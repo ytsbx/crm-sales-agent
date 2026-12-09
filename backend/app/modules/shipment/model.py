@@ -1,0 +1,127 @@
+"""出货台账四张表：主表 / 明细 / 买家对照 / 分销商对照。
+
+设计口径（2026-12-09 主人确认清单 8-14）：
+- 一张出库单一条，聚水潭出库单号 io_id 唯一防重；
+- 原始报文留快照（raw），作废/撤销只改 status 不删行；
+- 金额三态：verified 已核 / pending 待核 / anomaly 异常，后两者不进合计；
+- 归属三态：auto 对照表自动挂 / claimed 人工认领 / unattributed 未归属；
+- 认领一次，同买家（店铺+买家编号）或同分销商前后所有未归属单自动挂。
+"""
+
+from datetime import datetime
+from decimal import Decimal
+
+from sqlalchemy import JSON, BigInteger, DateTime, ForeignKey, Index, Numeric, String, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.base import Base, IdMixin, TimestampMixin
+
+#: 金额状态：已核 / 待核（缺金额）/ 异常（算不平）
+AMOUNT_VERIFIED = "verified"
+AMOUNT_PENDING = "pending"
+AMOUNT_ANOMALY = "anomaly"
+AMOUNT_STATUSES = (AMOUNT_VERIFIED, AMOUNT_PENDING, AMOUNT_ANOMALY)
+
+#: 归属状态：对照表自动 / 人工认领 / 未归属
+ATTR_AUTO = "auto"
+ATTR_CLAIMED = "claimed"
+ATTR_UNATTRIBUTED = "unattributed"
+ATTR_STATUSES = (ATTR_AUTO, ATTR_CLAIMED, ATTR_UNATTRIBUTED)
+
+
+class JstShipment(Base, IdMixin, TimestampMixin):
+    """出货主表：一张聚水潭销售出库单一条。"""
+
+    __tablename__ = "jst_shipments"
+
+    io_id: Mapped[int] = mapped_column(BigInteger, unique=True, index=True)
+    o_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    so_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    shop_id: Mapped[str] = mapped_column(String(32), index=True)
+    shop_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    #: 出库时间（聚水潭 io_date：创建即默认、取消不清除），榜单按它归日
+    io_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
+    #: WaitConfirm/Confirmed/Delete/Cancelled/OuterConfirming/Archive
+    status: Mapped[str] = mapped_column(String(32), default="Confirmed")
+    order_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    drp_co_id_from: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    labels: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    buyer_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    shop_buyer_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    receiver_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    receiver_mobile: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    pay_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
+    buyer_paid_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
+    freight: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
+    free_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
+    amount_status: Mapped[str] = mapped_column(String(16), default=AMOUNT_PENDING, index=True)
+    #: 金额关发现的问题清单（人话），异常/待核时给处理人看
+    amount_issues: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    #: 单上原文业务员（聚水潭 order_staff_name），只信它，不猜录单人
+    sales_staff_name: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    sales_owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
+    customer_id: Mapped[int | None] = mapped_column(ForeignKey("customers.id"), nullable=True, index=True)
+    attribution_status: Mapped[str] = mapped_column(String(16), default=ATTR_UNATTRIBUTED, index=True)
+    #: 客户挂上的依据：buyer_link / drp_link / claim
+    attribution_basis: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    claimed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    #: 聚水潭原始报文快照（作废争议时翻原单）
+    raw: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    raw_digest: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    jst_modified: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    jst_ts: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    creator_name: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    first_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    collected_count: Mapped[int] = mapped_column(default=1)
+
+    __table_args__ = (
+        Index("ix_jst_shipments_buyer_key", "shop_id", "buyer_id"),
+    )
+
+
+class JstShipmentItem(Base, IdMixin):
+    """出货明细：一张单里的每种货一行，价格核对核到行。"""
+
+    __tablename__ = "jst_shipment_items"
+
+    shipment_id: Mapped[int] = mapped_column(ForeignKey("jst_shipments.id"), index=True)
+    ioi_id: Mapped[int] = mapped_column(BigInteger, unique=True)
+    sku_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    name: Mapped[str | None] = mapped_column(String(256), nullable=True)
+    qty: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
+    sale_price: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
+    sale_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
+    buyer_paid_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
+    #: 行级单价×数量是否算得平；None=缺输入没法核
+    line_ok: Mapped[bool | None] = mapped_column(nullable=True)
+
+
+class JstBuyerLink(Base, IdMixin, TimestampMixin):
+    """买家对照：(店铺+买家编号) → CRM 客户。认领一次，前后自动挂。"""
+
+    __tablename__ = "jst_buyer_links"
+
+    shop_id: Mapped[str] = mapped_column(String(32))
+    buyer_id: Mapped[str] = mapped_column(String(64))
+    buyer_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"), index=True)
+    confirmed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("shop_id", "buyer_id", name="uq_jst_buyer_links_shop_buyer"),
+    )
+
+
+class JstDrpLink(Base, IdMixin, TimestampMixin):
+    """分销商对照：聚水潭分销商公司编号 → CRM 客户（编号没有名字，人工对一次）。"""
+
+    __tablename__ = "jst_drp_links"
+
+    drp_co_id: Mapped[str] = mapped_column(String(32), unique=True)
+    drp_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    customer_id: Mapped[int] = mapped_column(ForeignKey("customers.id"), index=True)
+    confirmed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

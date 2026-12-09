@@ -1,0 +1,21 @@
+"""出货台账接口入参。"""
+
+from pydantic import BaseModel, Field
+
+
+class ShipmentClaim(BaseModel):
+    customer_id: int = Field(gt=0)
+    sales_owner_id: int | None = Field(default=None, gt=0)
+
+
+class BuyerLinkIn(BaseModel):
+    shop_id: str = Field(min_length=1, max_length=32)
+    buyer_id: str = Field(min_length=1, max_length=64)
+    customer_id: int = Field(gt=0)
+    buyer_name: str | None = Field(default=None, max_length=128)
+
+
+class DrpLinkIn(BaseModel):
+    drp_co_id: str = Field(min_length=1, max_length=32)
+    customer_id: int = Field(gt=0)
+    drp_name: str | None = Field(default=None, max_length=128)

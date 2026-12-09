@@ -187,6 +187,15 @@ class Settings(BaseSettings):
     jst_product_initial_since: str = "2000-01-01 00:00:00"
     jst_product_bridge_root: str = "/opt/jst-erp-bridge"
     jst_product_reader_python: str = "/usr/bin/python3.10"
+    # 出货台账（2026-12-09 主人口径）：每天拉昨天出库 + 回看 7 天修正；
+    # 范围=线下批发店 ∪ 供销Plus ∪ 月结（业务用）标签；默认关，批准后才开。
+    jst_shipment_sync_enabled: bool = False
+    jst_shipment_sync_hour: int = Field(default=6, ge=0, le=23)
+    jst_shipment_lookback_days: int = Field(default=7, ge=1, le=7)
+    jst_shipment_offline_prefixes: str = "线下批发,{线下}"
+    jst_shipment_drp_keyword: str = "供销"
+    jst_shipment_business_label: str = "月结"
+    jst_shipment_max_pages: int = Field(default=200, ge=1, le=2000)
     erp_base_url: str = ""
     erp_app_key: str = ""
     erp_app_secret: str = ""
