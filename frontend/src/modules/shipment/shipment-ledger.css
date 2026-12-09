@@ -44,6 +44,21 @@
   min-width: 200px;
 }
 
+/* 「含作废」开关：跟筛选控件同一行，提示文字用次要色，不抢主信息 */
+.shipment-ledger .filter-voided {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--crm-text-2);
+  white-space: nowrap;
+}
+
+.shipment-ledger .filter-voided-hint {
+  color: var(--crm-text-3);
+  font-size: 12px;
+}
+
 /* 列对齐整改（2026-12-09 主人「这字段都没对齐」）：
    全站有一条居中 !important，居中会让表头与不同宽度的内容左缘参差。
    本页改为账本式对齐：文本列左对齐、金额/张数列右对齐、标签列居中，

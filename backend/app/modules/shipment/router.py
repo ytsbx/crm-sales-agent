@@ -139,7 +139,7 @@ async def list_shipments(
     sales_owner_id: int | None = None, shop_id: str | None = None,
     order_type: str | None = None,
     keyword: str | None = None,
-    exclude_voided: bool = False,
+    exclude_voided: bool = True,
     page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
 ):
     items, total = await svc.list_shipments(
@@ -171,7 +171,7 @@ async def export_shipments(
     sales_owner_id: int | None = None, shop_id: str | None = None,
     order_type: str | None = None,
     keyword: str | None = None,
-    exclude_voided: bool = False,
+    exclude_voided: bool = True,
 ):
     """按当前筛选导出 CSV（带 BOM，Excel 直接开不乱码）；上限 5000 张防拖库。"""
     import csv
