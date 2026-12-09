@@ -62,6 +62,8 @@
 .shipment-ledger .board-table .semi-table-row-cell:nth-child(2):not(.drill-table *),
 .shipment-ledger .board-table .semi-table-row-head:nth-child(3):not(.drill-table *),
 .shipment-ledger .board-table .semi-table-row-cell:nth-child(3):not(.drill-table *),
+.shipment-ledger .drill-table .semi-table-row-head:nth-child(2),
+.shipment-ledger .drill-table .semi-table-row-cell:nth-child(2),
 .shipment-ledger .drill-table .semi-table-row-head:nth-child(3),
 .shipment-ledger .drill-table .semi-table-row-cell:nth-child(3) {
   text-align: right !important;
@@ -73,7 +75,9 @@
 .shipment-ledger .board-table .semi-table-row-head:nth-child(n+4):not(.drill-table *),
 .shipment-ledger .board-table .semi-table-row-cell:nth-child(n+4):not(.drill-table *),
 .shipment-ledger .drill-table .semi-table-row-head:nth-child(4),
-.shipment-ledger .drill-table .semi-table-row-cell:nth-child(4) {
+.shipment-ledger .drill-table .semi-table-row-cell:nth-child(4),
+.shipment-ledger .drill-table .semi-table-row-head:nth-child(5),
+.shipment-ledger .drill-table .semi-table-row-cell:nth-child(5) {
   text-align: center !important;
 }
 
