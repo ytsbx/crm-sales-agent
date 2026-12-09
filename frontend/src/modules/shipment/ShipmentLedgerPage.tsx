@@ -6,7 +6,7 @@ import {
 } from '@douyinfe/semi-ui'
 import { IconChevronDown, IconChevronUp, IconInfoCircle, IconSetting } from '@douyinfe/semi-icons'
 
-import { listCustomers } from '../../shared/api/customer'
+import { createCustomer, listCustomers } from '../../shared/api/customer'
 import {
   claimShipment, exportShipments, getShipment, listBuyerLinks, listDrpLinks, listSalesLinks, listShipments,
   saveBuyerLink, saveDrpLink, saveSalesLink, shipmentFacets, shipmentOrderReconcile,
@@ -85,6 +85,9 @@ export default function ShipmentLedgerPage() {
   const [claimTarget, setClaimTarget] = useState<Shipment | null>(null)
   const [claimCustomer, setClaimCustomer] = useState<number | null>(null)
   const [claimOwner, setClaimOwner] = useState<number | null>(null)
+  // 2026-12-10 主人：「确实没有就新建一次」——认领弹窗内联建档，建完自动选中，不用跳走
+  const [claimNewOpen, setClaimNewOpen] = useState(false)
+  const [claimNew, setClaimNew] = useState({ name: '', type: '企业' as '企业' | '个人', phone: '', remark: '' })
   const [linkModal, setLinkModal] = useState<'buyer' | 'drp' | null>(null)
   const [linkForm, setLinkForm] = useState({ shop_id: '', buyer_id: '', drp_co_id: '', name: '' })
   const [linkCustomer, setLinkCustomer] = useState<number | null>(null)
@@ -161,6 +164,25 @@ export default function ShipmentLedgerPage() {
       void queryClient.invalidateQueries({ queryKey: ['shipment-drp-links'] })
     },
     onError: (e: Error) => Toast.error(e.message || '认领失败'),
+  })
+  /* 认领时当场建客户（2026-12-10）：只填名称+类型，电话/备注可选。
+     建完把新客户 id 塞进 claimCustomer，再点「确认认领」就完成挂接，
+     不需要离开这个弹窗、也不用回台账重新找单。 */
+  const createClaimCustomer = useMutation({
+    mutationFn: () => createCustomer({
+      name: claimNew.name.trim(),
+      customer_type: claimNew.type,
+      phone: claimNew.phone.trim() || null,
+      remark: claimNew.remark.trim() || null,
+    }),
+    onSuccess: (created) => {
+      setClaimCustomer(created.id)
+      setClaimNewOpen(false)
+      setClaimNew({ name: '', type: '企业', phone: '', remark: '' })
+      Toast.success(`已建档「${created.name}」，点「确认认领」即可挂上`)
+      void queryClient.invalidateQueries({ queryKey: ['shipment-customer-search'] })
+    },
+    onError: (e: Error) => Toast.error(e.message || '建档失败'),
   })
   const saveLink = useMutation({
     mutationFn: () => linkModal === 'buyer'
@@ -250,6 +272,7 @@ export default function ShipmentLedgerPage() {
           {canClaim && r.attribution_status === 'unattributed' && (
             <Button theme="light" type="primary" size="small" onClick={() => {
               setClaimTarget(r); setClaimCustomer(null); setClaimOwner(null)
+              setClaimNewOpen(false); setClaimNew({ name: '', type: '企业', phone: '', remark: '' })
             }}>认领</Button>
           )}
         </span>
@@ -603,10 +626,54 @@ export default function ShipmentLedgerPage() {
         onCancel={() => setClaimTarget(null)}
       >
         <div style={{ display: 'grid', gap: 12 }}>
-          <Banner type="info" closeIcon={null} description="第一次由负责该店的业务员确认客户；确认后同买家前后出货自动挂该客户，没档案的先建档案再认领。" />
+          <Banner type="info" closeIcon={null} description="第一次由负责该店的业务员确认客户；确认后同买家前后出货自动挂该客户。客户档案里没有这家，就在下面当场建档。" />
           <div>
             <div style={{ marginBottom: 6, fontSize: 13 }}>挂到客户</div>
             <CustomerSelect value={claimCustomer} onChange={setClaimCustomer} />
+            {can('customer:create') && !claimNewOpen && (
+              <Button
+                theme="borderless" type="primary" size="small"
+                style={{ paddingLeft: 0, marginTop: 2, height: 24 }}
+                onClick={() => setClaimNewOpen(true)}
+              >
+                没有这家客户？当场建档
+              </Button>
+            )}
+            {claimNewOpen && (
+              <div className="claim-new-customer">
+                <div className="claim-new-customer-title">新建客户，建完自动挂到这张单</div>
+                <Input
+                  value={claimNew.name} placeholder="客户名称（必填）"
+                  onChange={(v) => setClaimNew({ ...claimNew, name: v })}
+                />
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                  <Select
+                    value={claimNew.type}
+                    onChange={(v) => setClaimNew({ ...claimNew, type: (typeof v === 'string' ? v : '企业') as '企业' | '个人' })}
+                    optionList={[{ label: '企业', value: '企业' }, { label: '个人', value: '个人' }]}
+                  />
+                  <Input
+                    value={claimNew.phone} placeholder="电话（可选）"
+                    onChange={(v) => setClaimNew({ ...claimNew, phone: v })}
+                  />
+                </div>
+                <Input
+                  value={claimNew.remark} placeholder="备注（可选，比如店铺/买家名）"
+                  onChange={(v) => setClaimNew({ ...claimNew, remark: v })}
+                />
+                <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+                  <Button size="small" onClick={() => setClaimNewOpen(false)}>取消</Button>
+                  <Button
+                    size="small" theme="light" type="primary"
+                    loading={createClaimCustomer.isPending}
+                    disabled={!claimNew.name.trim()}
+                    onClick={() => createClaimCustomer.mutate()}
+                  >
+                    建档并选中
+                  </Button>
+                </div>
+              </div>
+            )}
           </div>
           <div>
             <div style={{ marginBottom: 6, fontSize: 13 }}>业务员（可选，单上没写时才需要定）</div>

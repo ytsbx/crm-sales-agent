@@ -91,8 +91,14 @@ export interface DrpLink {
   confirmed_at?: string | null
 }
 
+/** 台账分页结果：比通用分页多一个「当前筛选条件下的货值合计」。
+    客户档案「出货」页签要显示"这客户一共发了多少钱"，不能拿当前页 20 张相加。 */
+export interface ShipmentPage extends PageResult<Shipment> {
+  goods_amount_total?: string
+}
+
 export function listShipments(query: ShipmentQuery) {
-  return api.get<PageResult<Shipment>>('/shipments', query)
+  return api.get<ShipmentPage>('/shipments', query)
 }
 
 /** 筛选行选项源：店铺/单据类型去重＋张数。 */

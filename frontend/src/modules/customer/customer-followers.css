@@ -54,3 +54,68 @@
   align-items: center;
   gap: 8px;
 }
+
+/* 客户档案「出货」页签（2026-12-10）：选品摘要两行截断。
+   全站表格单元格默认 white-space:nowrap，`-webkit-line-clamp` 对行内/块级都不生效，
+   必须显式改成 -webkit-box + normal 才折行（与台账看单同一坑）。 */
+.customer-shipment-items {
+  display: -webkit-box !important;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  white-space: normal !important;
+  word-break: break-all;
+  line-height: 16px;
+  max-height: 32px;
+  font-size: 12px;
+  color: var(--crm-text-1);
+}
+
+/* 表格上方那行口径：张数 + 货值合计，灰字小号，不与表头抢视线 */
+.customer-shipments-hint {
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--crm-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 客户档案「出货」页签的列宽：百分比 + 固定布局。
+   像素宽在窄窗口会把金额列挤出可视区（台账踩过），百分比让 5 列永远在框内。 */
+.customer-shipments-table .semi-table {
+  table-layout: fixed !important;
+  width: 100% !important;
+}
+.customer-shipments-table .semi-table-row-cell {
+  padding: 6px 8px !important;
+  font-size: 13px;
+}
+.customer-shipments-table .semi-table-row-head .semi-table-row-cell {
+  font-size: 13px;
+}
+
+/* 单元格第二行灰字（时间、订单号、应付）：12px 灰，数字等宽 */
+.customer-shipments-sub {
+  display: block;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--crm-text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap !important;
+  font-variant-numeric: tabular-nums;
+}
+.customer-shipments-link {
+  color: var(--crm-primary);
+}
+
+/* 表脚：左边总数，右边分页（与台账同一套两端对齐，窄屏自动换行） */
+.customer-shipments-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 8px 4px 2px;
+  font-size: 12px;
+  color: var(--crm-text-3);
+}

@@ -514,3 +514,62 @@ async def test_unattributed_bucket_matches_drill(ledger):
         by_status = (await client.get(
             '/shipments?date_from=2026-12-08&date_to=2026-12-08&attribution=unattributed&page_size=20')).json()['data']
         assert by_status['total'] == 2
+
+
+@pytest.mark.anyio
+async def test_customer_filter_and_goods_total(ledger):
+    """客户档案「出货」页签（2026-12-10）：按客户取数，货值合计＝该客户已核单的明细金额之和。
+
+    三条口径都要对上：
+    ① 合计走"筛选结果 join 明细"的聚合，不能拿当前页 20 张相加；
+    ② 作废单既不进列表、也不进合计（与台账同口径）；
+    ③ 未核价的单（源单没带金额）照常列出来，但**不算进合计**——否则表里那几行显示
+       「— 无价」、合计却把它们算了，数字和明细对不上。
+    """
+    db, session = ledger
+    db.add(Customer(id=55, name='百年羚'))
+    db.add(Customer(id=56, name='别家'))
+    db.commit()
+    pages = {2: [
+        row(1, buyer_id='888', pay_amount='120', items=[
+            {'ioi_id': 11, 'sku_id': 'SKU-1', 'name': '白色T恤', 'qty': '2', 'sale_price': '50', 'sale_amount': '100'},
+            {'ioi_id': 12, 'sku_id': 'SKU-2', 'name': '黑裤', 'qty': '1', 'sale_price': '20', 'sale_amount': '20'},
+        ]),
+        row(2, buyer_id='888', pay_amount='7.5', items=[
+            {'ioi_id': 21, 'sku_id': 'SKU-3', 'name': '帽子', 'qty': '1', 'sale_price': '7.5', 'sale_amount': '7.5'},
+        ]),
+        row(3, buyer_id='999', pay_amount='999', items=[
+            {'ioi_id': 31, 'sku_id': 'SKU-4', 'name': '别人的货', 'qty': '1', 'sale_price': '999', 'sale_amount': '999'},
+        ]),
+        row(4, buyer_id='888', status='Delete', pay_amount='500', items=[
+            {'ioi_id': 41, 'sku_id': 'SKU-5', 'name': '作废的货', 'qty': '1', 'sale_price': '500', 'sale_amount': '500'},
+        ]),
+        # 源单没带金额（no_price）：要出现在列表里，但不能进合计
+        row(5, buyer_id='888', pay_amount='0', items=[
+            {'ioi_id': 51, 'sku_id': 'SKU-6', 'name': '没报价的货', 'qty': '1', 'sale_price': None, 'sale_amount': None},
+        ]),
+    ], 0: []}
+    await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
+    for io_id in (1, 2, 4, 5):
+        linked = db.scalar(select(JstShipment).where(JstShipment.io_id == io_id))
+        linked.customer_id = 55
+        linked.attribution_status = ATTR_AUTO
+    db.commit()
+
+    from app.modules.shipment.router import router
+    app = FastAPI(default_response_class=DecimalJSONResponse)
+    app.include_router(router)
+    register_exception_handlers(app)
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = lambda: make_user(101, permissions=('order:view',))
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
+        data = (await client.get('/shipments?customer_id=55&page_size=20')).json()['data']
+        assert data['total'] == 3                                   # 作废单不算、别家的单不算
+        assert {i['io_id'] for i in data['items']} == {1, 2, 5}
+        # 100 + 20 + 7.5；作废那张 500、未核价那张都不进合计
+        assert Decimal(str(data['goods_amount_total'])) == Decimal('127.50')
+        no_price_row = next(i for i in data['items'] if i['io_id'] == 5)
+        assert no_price_row['amount_status'] != 'verified' and no_price_row['goods_amount'] is None
+        # 每页 1 张时合计仍是全量，不是当前页
+        paged = (await client.get('/shipments?customer_id=55&page=2&page_size=1')).json()['data']
+        assert paged['total'] == 3 and Decimal(str(paged['goods_amount_total'])) == Decimal('127.50')

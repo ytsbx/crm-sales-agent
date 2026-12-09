@@ -796,6 +796,18 @@ async def list_shipments(session: AsyncSession, *, date_from=None, date_to=None,
                               JstShipment.shop_buyer_id.ilike(like),
                               JstShipment.receiver_name.ilike(like)))
     total = int((await session.execute(select(func.count()).select_from(stmt.subquery()))).scalar_one())
+    # 当前筛选条件的货值合计（客户档案「出货」页签要显示"这个客户一共发了多少钱"）。
+    # 两条规矩：
+    # ① 货值不是单表字段，而是明细 sale_amount 之和，拿筛选结果子查询 join 明细一次算完；
+    #    不能用当前页 items 相加（一页 20 张，加起来不是总数）。
+    # ② 只算金额已核的单——和业绩榜「出货额（已核）」同一个口径。否则合计里混进
+    #    未核价单的钱，表里那些行却显示「— 无价」，数字和明细对不上。
+    filtered = stmt.where(JstShipment.amount_status == AMOUNT_VERIFIED).subquery()
+    goods_amount_total = (await session.execute(
+        select(func.coalesce(func.sum(JstShipmentItem.sale_amount), 0))
+        .select_from(JstShipmentItem)
+        .join(filtered, filtered.c.id == JstShipmentItem.shipment_id)
+    )).scalar_one()
     rows = (await session.execute(
         stmt.order_by(JstShipment.io_date.desc(), JstShipment.id.desc())
         .offset((page - 1) * page_size).limit(page_size)
@@ -818,7 +830,7 @@ async def list_shipments(session: AsyncSession, *, date_from=None, date_to=None,
                            crm_order_no=(orders.get(str(r.o_id)) or (None, None))[1],
                            items=item_map.get(r.id, []))
         for r in rows
-    ], total
+    ], total, Decimal(str(goods_amount_total)).quantize(Decimal("0.01"))
 
 
 async def order_link_map(session: AsyncSession, o_ids) -> dict:
