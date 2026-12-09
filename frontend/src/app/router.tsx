@@ -32,6 +32,7 @@ const QuoteDetailPage = lazyPage(() => import('../modules/quote/QuoteDetailPage'
 const ApprovalPage = lazyPage(() => import('../modules/approval/ApprovalPage'))
 const OrderListPage = lazyPage(() => import('../modules/order/OrderListPage'))
 const ShipmentLedgerPage = lazyPage(() => import('../modules/shipment/ShipmentLedgerPage'))
+const ShipmentBoardPage = lazyPage(() => import('../modules/shipment/ShipmentBoardPage'))
 const OrderDetailPage = lazyPage(() => import('../modules/order/OrderDetailPage'))
 const OrderDraftsPage = lazyPage(() => import('../modules/order/OrderDraftsPage'))
 const KnowledgePage = lazyPage(() => import('../modules/knowledge/KnowledgePage'))
@@ -113,6 +114,7 @@ export const router = createBrowserRouter([
       },
       { path: 'orders/:id', element: <OrderDetailPage /> },
       { path: 'shipments', element: <ShipmentLedgerPage /> },
+      { path: 'shipment-board', element: <ShipmentBoardPage /> },
       { path: 'order-drafts', element: <OrderDraftsPage /> },
       { path: 'order-drafts/:id', element: <OrderDraftsPage /> },
       { path: 'receivables', element: <OrderListPage initialTab="receivables" /> },

@@ -2,54 +2,24 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Banner, Button, DatePicker, Dropdown, Input, Modal, Pagination, Select, Spin, Switch, Table, Tabs, Tag, Toast, Tooltip,
+  Banner, Button, DatePicker, Input, Modal, Pagination, Select, SideSheet, Spin, Switch, Table, Tabs, Tag, Toast, Tooltip,
 } from '@douyinfe/semi-ui'
-import { IconChevronDown, IconChevronUp, IconInfoCircle } from '@douyinfe/semi-icons'
+import { IconChevronDown, IconChevronUp, IconInfoCircle, IconSetting } from '@douyinfe/semi-icons'
 
 import { listCustomers } from '../../shared/api/customer'
 import {
   claimShipment, getShipment, listBuyerLinks, listDrpLinks, listSalesLinks, listShipments,
-  saveBuyerLink, saveDrpLink, saveSalesLink, shipmentDailyBoard, shipmentOrderReconcile,
+  saveBuyerLink, saveDrpLink, saveSalesLink, shipmentOrderReconcile,
   shipmentSyncStatus, triggerShipmentSync,
-  type BoardRow, type ReconcileRow, type SalesLink, type Shipment,
+  type ReconcileRow, type SalesLink, type Shipment,
 } from '../../shared/api/shipment'
 import { listUsers } from '../../shared/api/system'
 import { formatBeijingTime } from '../../shared/beijing-time'
 import SectionCard from '../../shared/components/SectionCard'
 import { formatMoney, toTwoDecimals } from '../../shared/components/money'
 import { usePermissions } from '../../shared/hooks/permissions'
+import { AMOUNT_LABEL, ATTR_LABEL, STATUS_LABEL, numCell, numTitle } from './shipment-shared'
 import './shipment-ledger.css'
-
-/** 金额/张数单元格：右对齐＋等宽数字。全站表格默认居中且带 !important，
-    故用块级 span 的内联对齐压过单元格继承，保证小数点纵向对齐。 */
-const numCell = (text: string) => (
-  <span style={{ display: 'block', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{text}</span>
-)
-const numTitle = (text: string) => (
-  <span style={{ display: 'block', textAlign: 'right' }}>{text}</span>
-)
-/* 榜与看单子表共用同一套百分比列宽：两表容器同宽，列线逐条重合；
-   不用像素宽＋横向滚动（窄屏会把操作列滚出屏外，父子表一滚就错开）。 */
-const BOARD_GRID = ['20%', '15%', '24%', '28%', '13%']
-const ellipsisCell = (text: string) => (
-  <span title={text} style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{text}</span>
-)
-
-const ATTR_LABEL: Record<string, { text: string; color: 'green' | 'blue' | 'orange' }> = {
-  auto: { text: '自动归属', color: 'green' },
-  claimed: { text: '人工认领', color: 'blue' },
-  unattributed: { text: '未归属', color: 'orange' },
-}
-const AMOUNT_LABEL: Record<string, { text: string; color: 'green' | 'orange' | 'red' | 'grey' }> = {
-  verified: { text: '金额已核', color: 'green' },
-  pending: { text: '待核', color: 'orange' },
-  anomaly: { text: '异常', color: 'red' },
-  no_price: { text: '无', color: 'grey' },
-}
-const STATUS_LABEL: Record<string, string> = {
-  Confirmed: '已确认', WaitConfirm: '待确认', Delete: '已作废',
-  Cancelled: '已取消', OuterConfirming: '外部确认中', Archive: '已归档',
-}
 
 /** 买家/分销商对照共用的客户远程搜索选择器。 */
 function CustomerSelect({ value, onChange }: { value?: number | null; onChange: (v: number | null) => void }) {
@@ -82,25 +52,11 @@ export default function ShipmentLedgerPage() {
   const [showNotice, setShowNotice] = useState(false)
   // 次要筛选（归属/金额关）收进「更多筛选」，主行只留日期+关键词+查询
   const [showMoreFilters, setShowMoreFilters] = useState(false)
-  // ---- 每日出货榜（A 出货额）与订单核账（货款只算一次），2026-12-09 主人拍板 ----
-  const [boardDate, setBoardDate] = useState<string>(() =>
-    new Date(Date.now() + 8 * 3600_000 - 86400_000).toISOString().slice(0, 10))
-  const boardQuery = useQuery({
-    queryKey: ['shipment-board', boardDate],
-    queryFn: () => shipmentDailyBoard(boardDate),
-    enabled: tab === 'board',
-  })
-  const [drillOwner, setDrillOwner] = useState<number | 'unattributed' | null>(null)
-  const drillQuery = useQuery({
-    queryKey: ['shipment-board-drill', boardDate, drillOwner],
-    queryFn: () => listShipments({
-      date_from: boardDate, date_to: boardDate, page: 1, page_size: 100,
-      exclude_voided: true,
-      sales_owner_id: typeof drillOwner === 'number' ? drillOwner : undefined,
-      attribution: drillOwner === 'unattributed' ? 'unattributed' : undefined,
-    }),
-    enabled: tab === 'board' && drillOwner !== null,
-  })
+  // ---- 状态chips：台账按金额关区分情况（2026-12-09 主人「不同情况没有区分」）----
+  const [ledgerStatus, setLedgerStatus] = useState<string>('all')
+  // ---- 对照维护收进设置抽屉（配置不占业务页签）----
+  const [sheetOpen, setSheetOpen] = useState(false)
+  const [sheetTab, setSheetTab] = useState('buyers')
   const [recRange, setRecRange] = useState<[string, string] | null>(() => {
     const end = new Date(Date.now() + 8 * 3600_000)
     const start = new Date(end.getTime() - 29 * 86400_000)
@@ -120,7 +76,6 @@ export default function ShipmentLedgerPage() {
   const [page, setPage] = useState(1)
   const [range, setRange] = useState<[string, string] | null>(null)
   const [attribution, setAttribution] = useState<string | undefined>(undefined)
-  const [amountStatus, setAmountStatus] = useState<string | undefined>(undefined)
   const [keyword, setKeyword] = useState('')
   const [keywordInput, setKeywordInput] = useState('')
   const [detailId, setDetailId] = useState<number | null>(null)
@@ -134,12 +89,14 @@ export default function ShipmentLedgerPage() {
   const [salesTarget, setSalesTarget] = useState<SalesLink | null>(null)
   const [salesUser, setSalesUser] = useState<number | null>(null)
 
+  // 关键词搜索跨状态找单：有关键词时chips让位（等同「全部」），避免搜无价单搜不到
+  const effectiveStatus = keyword ? undefined : (ledgerStatus === 'all' ? undefined : ledgerStatus)
   const query = useQuery({
-    queryKey: ['shipments', page, range, attribution, amountStatus, keyword],
+    queryKey: ['shipments', page, range, attribution, effectiveStatus, keyword],
     queryFn: () => listShipments({
       page, page_size: 20,
       date_from: range?.[0], date_to: range?.[1],
-      attribution, amount_status: amountStatus, keyword: keyword || undefined,
+      attribution, amount_status: effectiveStatus, keyword: keyword || undefined,
     }),
     enabled: tab === 'ledger',
   })
@@ -152,22 +109,22 @@ export default function ShipmentLedgerPage() {
   const users = useQuery({
     queryKey: ['shipment-owner-options'],
     queryFn: () => listUsers({ page: 1, page_size: 200, status: 'active' }),
-    enabled: claimTarget != null || salesTarget != null || tab === 'sales',
+    enabled: claimTarget != null || salesTarget != null || (sheetOpen && sheetTab === 'sales'),
   })
   const salesLinks = useQuery({
     queryKey: ['shipment-sales-links', linkPage],
     queryFn: () => listSalesLinks({ page: linkPage, page_size: 20 }),
-    enabled: tab === 'sales',
+    enabled: sheetOpen && sheetTab === 'sales',
   })
   const buyerLinks = useQuery({
     queryKey: ['shipment-buyer-links', linkPage],
     queryFn: () => listBuyerLinks({ page: linkPage, page_size: 20 }),
-    enabled: tab === 'buyers',
+    enabled: sheetOpen && sheetTab === 'buyers',
   })
   const drpLinks = useQuery({
     queryKey: ['shipment-drp-links', linkPage],
     queryFn: () => listDrpLinks({ page: linkPage, page_size: 20 }),
-    enabled: tab === 'drp',
+    enabled: sheetOpen && sheetTab === 'drp',
   })
 
   const sync = useMutation({
@@ -290,9 +247,14 @@ export default function ShipmentLedgerPage() {
   return (
     <SectionCard
       title="出货台账"
-      extra={can('product:manage') ? (
-        <Button size="small" loading={sync.isPending} onClick={() => sync.mutate()}>立即同步</Button>
-      ) : undefined}
+      extra={(
+        <span style={{ display: 'inline-flex', gap: 8 }}>
+          {can('product:manage') && (
+            <Button size="small" loading={sync.isPending} onClick={() => sync.mutate()}>立即同步</Button>
+          )}
+          <Button size="small" theme="borderless" icon={<IconSetting />} style={{ color: 'var(--crm-text-3)' }} onClick={() => { setSheetOpen(true); setLinkPage(1) }}>对照维护</Button>
+        </span>
+      )}
     >
       <div className="shipment-ledger">
       <div style={{ marginBottom: 12 }}>
@@ -312,22 +274,31 @@ export default function ShipmentLedgerPage() {
       </div>
       <Tabs
         type="line" activeKey={tab} onChange={(k) => { setTab(k); setLinkPage(1) }}
-        tabBarExtraContent={(
-          <Dropdown
-            trigger="click" position="bottomRight"
-            render={(
-              <Dropdown.Menu>
-                <Dropdown.Item onClick={() => { setTab('buyers'); setLinkPage(1) }}>买家对照</Dropdown.Item>
-                <Dropdown.Item onClick={() => { setTab('drp'); setLinkPage(1) }}>分销商对照</Dropdown.Item>
-                <Dropdown.Item onClick={() => { setTab('sales'); setLinkPage(1) }}>业务员映射</Dropdown.Item>
-              </Dropdown.Menu>
-            )}
-          >
-            <Button size="small" theme="borderless" icon={<IconChevronDown />} style={{ color: 'var(--crm-text-3)' }}>对照维护</Button>
-          </Dropdown>
-        )}
       >
         <Tabs.TabPane tab="台账" itemKey="ledger">
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+            {[
+              { key: 'all', label: '全部' },
+              { key: 'verified', label: AMOUNT_LABEL.verified.text },
+              { key: 'no_price', label: AMOUNT_LABEL.no_price.text },
+              { key: 'pending', label: AMOUNT_LABEL.pending.text },
+              { key: 'anomaly', label: AMOUNT_LABEL.anomaly.text },
+            ].map((c) => {
+              const active = keyword ? c.key === 'all' : ledgerStatus === c.key
+              return (
+                <Button
+                  key={c.key} size="small"
+                  theme={active ? 'light' : 'borderless'}
+                  type={active ? 'primary' : 'tertiary'}
+                  style={active ? undefined : { color: 'var(--crm-text-2)' }}
+                  onClick={() => { setLedgerStatus(c.key); setPage(1) }}
+                >{c.label}</Button>
+              )
+            })}
+            {keyword && (
+              <span style={{ fontSize: 12, color: 'var(--crm-text-3)', alignSelf: 'center' }}>搜索中：跨全部状态找单</span>
+            )}
+          </div>
           <div className="filter-row">
             <DatePicker
               type="dateRange"
@@ -365,17 +336,6 @@ export default function ShipmentLedgerPage() {
                   { label: '人工认领', value: 'claimed' },
                 ]}
               />
-              <Select
-                placeholder="金额关" style={{ width: 160 }} showClear
-                value={amountStatus}
-                onChange={(v) => { setAmountStatus(v as string | undefined); setPage(1) }}
-                optionList={[
-                  { label: '金额已核', value: 'verified' },
-                  { label: '待核', value: 'pending' },
-                  { label: '异常', value: 'anomaly' },
-                  { label: '无', value: 'no_price' },
-                ]}
-              />
             </div>
           )}
           {query.isError ? (
@@ -396,78 +356,6 @@ export default function ShipmentLedgerPage() {
                 />
               </div>
             </>
-          )}
-        </Tabs.TabPane>
-        <Tabs.TabPane tab="每日出货榜" itemKey="board">
-          <div className="filter-row">
-            <DatePicker
-              type="date" style={{ width: 160 }} value={boardDate}
-              onChange={(_, ds) => { if (typeof ds === 'string' && ds) { setBoardDate(ds); setDrillOwner(null) } }}
-            />
-            <Tooltip content="口径 A：当天非作废出库单明细货值加总，只算金额已核；待核/异常/无张数单列、金额不进合计；无＝聚水潭源单未带金额（正常态，不是漏填、无需补价）；未归属桶排最后。">
-              <IconInfoCircle style={{ color: 'var(--crm-text-3)', fontSize: 16 }} />
-            </Tooltip>
-            {boardQuery.data && (
-              <span style={{ fontSize: 13, color: 'var(--crm-text-2)' }}>
-                当日合计 <b style={{ color: 'var(--crm-text-1)', fontVariantNumeric: 'tabular-nums' }}>{formatMoney(toTwoDecimals(boardQuery.data.total_goods_amount), 'CNY')}</b> ／ {boardQuery.data.shipment_count} 张
-              </span>
-            )}
-          </div>
-          {boardQuery.isError ? (
-            <Button onClick={() => void boardQuery.refetch()}>读取失败，点击重试</Button>
-          ) : boardQuery.isLoading ? (
-            <div role="status" style={{ padding: 24, textAlign: 'center' }}><Spin />正在汇总当日出货…</div>
-          ) : (
-            <Table<BoardRow>
-              rowKey={(r) => (r ? (r.sales_owner_id === null ? 'unattributed' : String(r.sales_owner_id)) : '')}
-              size="small" pagination={false} className="board-table"
-              expandIcon={() => <span />}
-              dataSource={boardQuery.data?.items ?? []}
-              empty="当天没有非作废出库单"
-              expandedRowKeys={drillOwner === null ? [] : [drillOwner === 'unattributed' ? 'unattributed' : String(drillOwner)]}
-              onExpandedRowsChange={(keys) => {
-                const first = (keys ?? [])[0]
-                const k = typeof first === 'string' || typeof first === 'number' ? String(first) : undefined
-                setDrillOwner(k === undefined ? null : k === 'unattributed' ? 'unattributed' : Number(k))
-              }}
-              expandedRowRender={() => (
-                drillQuery.isLoading ? <div style={{ padding: 12 }}><Spin />正在读取当日单据…</div> : (
-                  <Table<Shipment>
-                    rowKey="id" size="small" pagination={false} className="drill-table"
-                    dataSource={drillQuery.data?.items ?? []}
-                    empty="当天没有单据"
-                    columns={[
-                      { title: '出库单号', dataIndex: 'io_id', width: BOARD_GRID[0] },
-                      { title: '客户', dataIndex: 'customer_name', width: BOARD_GRID[1], render: (v: string | null) => ellipsisCell(v || '—') },
-                      { dataIndex: 'pay_amount', width: BOARD_GRID[2], align: 'right' as const, title: numTitle('应付金额'), render: (v: string | null) => numCell(formatMoney(toTwoDecimals(v), 'CNY')) },
-                      { title: '金额关', dataIndex: 'amount_status', width: BOARD_GRID[3], render: (v: string) => { const m = AMOUNT_LABEL[v]; return m ? <Tag color={m.color} size="small">{m.text}</Tag> : v } },
-                      { title: '订单', dataIndex: 'crm_order_no', width: BOARD_GRID[4], render: (v: string | null, rec: Shipment) => (v && rec.crm_order_id ? <Link to={`/orders/${rec.crm_order_id}`} title={v}>{ellipsisCell(v)}</Link> : '—') },
-                    ]}
-                  />
-                )
-              )}
-              columns={[
-                { title: '业务员', dataIndex: 'sales_name', width: BOARD_GRID[0], render: (v: string | null, r: BoardRow) => (r.sales_owner_id === null ? <Tag color="orange" size="small">未归属</Tag> : (v || `#${r.sales_owner_id}`)) },
-                { title: '出库张数', dataIndex: 'shipment_count', width: BOARD_GRID[1], align: 'right' as const, render: (v: number) => numCell(String(v)) },
-                { dataIndex: 'goods_amount', width: BOARD_GRID[2], align: 'right' as const, title: numTitle('出货额（已核）'), render: (v: string) => numCell(formatMoney(toTwoDecimals(v), 'CNY')) },
-                { title: '待核 / 异常 / 无', width: BOARD_GRID[3], render: (_: unknown, r: BoardRow) => (
-                  <span style={{ display: 'inline-flex', gap: 6 }}>
-                    {r.pending_count > 0 && <Tag color="orange" size="small">待核 {r.pending_count}</Tag>}
-                    {r.anomaly_count > 0 && <Tag color="red" size="small">异常 {r.anomaly_count}</Tag>}
-                    {r.no_price_count > 0 && <Tag color="grey" size="small">无 {r.no_price_count}</Tag>}
-                    {r.pending_count === 0 && r.anomaly_count === 0 && r.no_price_count === 0 && <span style={{ color: 'var(--crm-text-3)' }}>—</span>}
-                  </span>
-                ) },
-                { title: '', width: BOARD_GRID[4], render: (_: unknown, r: BoardRow) => (
-                  <Button size="small" theme="light" type="primary" onClick={(event) => {
-                    // 阻断冒泡：看单/收起只走按钮自身逻辑，不触发任何行级点击行为
-                    event.stopPropagation()
-                    const key = r.sales_owner_id === null ? 'unattributed' : r.sales_owner_id
-                    setDrillOwner(drillOwner === key ? null : key)
-                  }}>{drillOwner === (r.sales_owner_id === null ? 'unattributed' : r.sales_owner_id) ? '收起' : '看单'}</Button>
-                ) },
-              ]}
-            />
           )}
         </Tabs.TabPane>
         <Tabs.TabPane tab="订单核账" itemKey="reconcile">
@@ -518,7 +406,15 @@ export default function ShipmentLedgerPage() {
             />
           )}
         </Tabs.TabPane>
-        {tab === 'buyers' && (
+      </Tabs>
+
+      <SideSheet
+        title="对照维护"
+        width={760}
+        visible={sheetOpen}
+        onCancel={() => setSheetOpen(false)}
+      >
+        <Tabs type="line" activeKey={sheetTab} onChange={(k) => { setSheetTab(k); setLinkPage(1) }}>
         <Tabs.TabPane tab="买家对照" itemKey="buyers">
           <div style={{ marginBottom: 12 }}>
             <Button size="small" disabled={!canClaim} onClick={() => {
@@ -544,8 +440,6 @@ export default function ShipmentLedgerPage() {
             <Pagination currentPage={linkPage} pageSize={20} total={buyerLinks.data?.total ?? 0} onPageChange={setLinkPage} />
           </div>
         </Tabs.TabPane>
-        )}
-        {tab === 'drp' && (
         <Tabs.TabPane tab="分销商对照" itemKey="drp">
           <div style={{ marginBottom: 12 }}>
             <Button size="small" disabled={!canClaim} onClick={() => {
@@ -570,8 +464,6 @@ export default function ShipmentLedgerPage() {
             <Pagination currentPage={linkPage} pageSize={20} total={drpLinks.data?.total ?? 0} onPageChange={setLinkPage} />
           </div>
         </Tabs.TabPane>
-        )}
-        {tab === 'sales' && (
         <Tabs.TabPane tab="业务员映射" itemKey="sales">
           <p style={{ fontSize: 12, color: 'var(--crm-text-3)', marginTop: 0 }}>
             聚水潭单上人名 → CRM 员工。同步认亲成功自动登记；认不出的名字排在前面等指认，指一次后同名历史单回填、往后新单直接按字典归人。人工指过的不被自动改判。
@@ -605,8 +497,8 @@ export default function ShipmentLedgerPage() {
             <Pagination currentPage={linkPage} pageSize={20} total={salesLinks.data?.total ?? 0} onPageChange={setLinkPage} />
           </div>
         </Tabs.TabPane>
-        )}
-      </Tabs>
+        </Tabs>
+      </SideSheet>
 
       <Modal
         title={`出库单详情 ${detail.data?.io_id ?? ''}`}
