@@ -9313,3 +9313,11 @@
 - 验证状态：7 条新回归此前全过；本轮仅前端 build＋oxlint 干净。**全量回归、隔离库迁移演练、替身 writer 隔离验收与截图按主人 2026-12-09 指示「做完先不测试，放那」暂缓**；8008 仍跑第 1 步代码。
 - 提交：worktree `206d517b`（feat/order-link-20261209，推 github）；主仓合并 `c319898f`（推 github）。未部署；三开关默认关。
 - 下一步等主人发话：跑全量回归＋隔离验收（替身 writer，绝不真写聚水潭）→ 部署批准 → 首笔真实写回人工监督。
+
+## 2026-12-09 出货汇总层（主人拍板 A 出货额）：已验证已提交
+- 口径：每日出货榜按归属业务员加总当天出库单明细货值（A），作废 Delete/Cancelled 整张排除；待核/异常金额不进合计、张数单列；未归属单进未归属桶排最后；录单人不做榜。订单核账货款取 CRM 订单总额单源、一单不论几批只算一次；未接号标待核不猜数。
+- 落地：`shipment/service.py` +daily_board/order_reconcile/VOID_STATUSES；router +GET /shipments/daily-board、/shipments/order-reconcile（order:view，字面路由在 {id} 之前）；前端台账页新增「每日出货榜」（日期选择＋合计 Tag＋展开看单）与「订单核账」（区间＋批次/出货额/货款只算一次列）两个页签。
+- 验证：新增 tests/test_shipment_board.py 5 条全过；台账 13 条全过；**全量 2853 条全绿**（含第 2 步 7 条，替身 writer，未真写聚水潭）。隔离库只读真数据：12-08 榜合计 127546.04 元/440 张（刘倩倩 89990.74 居首、未归属 297 张）；核账 1824 组、未接号全标待核。
+- 夹具补缺：conftest make_engine 增建 jst_order_writeback_jobs（第 2 步取消钩子查它，batch15 两条旧用例此前炸 no such table；只改测试基建，未动写回逻辑）。
+- 文档：ops/evidence/shipment-ledger-20261209/void-impact-analysis.md（作废影响面七层分析，回应主人"系统出库≠实物出库"之问）。
+- 提交：worktree 4122c60c（推 github）；主仓合并 f4d1f1b3（推 github）。未部署；写回开关仍默认关、第 2 步验收仍按主人指示暂缓。
