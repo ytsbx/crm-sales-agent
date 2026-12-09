@@ -139,6 +139,38 @@ async def list_shipments(
     return ok({"items": items, "total": total})
 
 
+@router.get("/shipments/daily-board")
+async def daily_board(
+    user: CurrentUser = Depends(require_permission("order:view")),
+    session: AsyncSession = Depends(get_db),
+    date: str | None = None,
+):
+    """每日出货榜（A 出货额口径）：默认前一天；按归属业务员聚合，作废排除。"""
+    from datetime import timedelta
+    from zoneinfo import ZoneInfo
+    start = _parse_dt(date)
+    if start is None:
+        start = (datetime.now(ZoneInfo("Asia/Shanghai")) - timedelta(days=1)).replace(
+            hour=0, minute=0, second=0, microsecond=0)
+    return ok(await svc.daily_board(session, start=start, end=start + timedelta(days=1)))
+
+
+@router.get("/shipments/order-reconcile")
+async def order_reconcile(
+    user: CurrentUser = Depends(require_permission("order:view")),
+    session: AsyncSession = Depends(get_db),
+    date_from: str | None = None, date_to: str | None = None,
+):
+    """订单核账：窗口内出库单按订单分组，货款一单只算一次；默认近 30 天。"""
+    from datetime import timedelta
+    from zoneinfo import ZoneInfo
+    today = datetime.now(ZoneInfo("Asia/Shanghai")).replace(
+        hour=0, minute=0, second=0, microsecond=0)
+    start = _parse_dt(date_from) or (today - timedelta(days=29))
+    end_day = _parse_dt(date_to) or today
+    return ok(await svc.order_reconcile(session, start=start, end=end_day + timedelta(days=1)))
+
+
 @router.get("/shipments/of-order/{order_id}")
 async def list_shipments_of_order(
     order_id: int,
