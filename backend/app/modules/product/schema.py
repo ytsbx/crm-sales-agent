@@ -69,6 +69,7 @@ class SkuCreate(CreateModel):
     sku_code: str | None = Field(default=None, max_length=64)
     name: str | None = None
     specification: str | None = None
+    source_image_url: str | None = None
     color: str | None = None
     material: str | None = None
     # 这几个是**物理量**，负数没有意义，而且会一路算进运费

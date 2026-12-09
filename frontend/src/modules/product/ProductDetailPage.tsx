@@ -54,6 +54,8 @@ interface SkuForm {
   /** SKU 名称：选填。规格是参数（60L 600×400×400mm），名称是给人看的一句话。 */
   name: string
   specification: string
+  /** 一档回写（2026-12-09）：SKU 图片 URL，改了就回写聚水潭 sku_pic。 */
+  source_image_url: string
   weight: string
   carton_qty: string
   unit_package_volume: string
@@ -68,6 +70,7 @@ const EMPTY_SKU: SkuForm = {
   sku_code: '',
   name: '',
   specification: '',
+  source_image_url: '',
   weight: '',
   carton_qty: '',
   unit_package_volume: '',
@@ -111,6 +114,9 @@ const mmFromCm = (value: string): string | null => {
 function productFormFrom(product: Product): ProductPayload {
   return {
     name: product.name,
+    short_name: product.short_name ?? null,
+    remark: product.remark ?? null,
+    source_image_url: product.source_image_url ?? null,
   }
 }
 
@@ -119,6 +125,7 @@ function skuFormFrom(sku: Sku): SkuForm {
     sku_code: sku.sku_code,
     name: sku.name ?? '',
     specification: sku.specification ?? '',
+    source_image_url: sku.source_image_url ?? '',
     weight: String(sku.weight ?? ''),
     carton_qty: String(sku.carton_qty ?? ''),
     unit_package_volume: String(sku.unit_package_volume ?? ''),
@@ -139,6 +146,7 @@ function skuPayload(form: SkuForm): SkuPayload {
     sku_code: form.sku_code.trim() || undefined,
     name: form.name.trim() || null,
     specification: form.specification || null,
+    source_image_url: form.source_image_url.trim() || null,
     weight: toExactNumeric(form.weight),
     carton_qty: toExactNumeric(form.carton_qty),
     unit_package_volume: toExactNumeric(form.unit_package_volume),
@@ -763,6 +771,33 @@ export default function ProductDetailPage() {
                 <Input value={productForm.name} onChange={(v) => setProductForm({ ...productForm, name: v })} />
                 {product.jst_style_code && <div style={{ marginTop: 6, fontSize: 12, color: 'var(--crm-text-3)' }}>填写能涵盖下方所有规格的名称；SKU 规格和编码保持独立，后续同步不会覆盖此名称。</div>}
               </div>
+              {/* 一档回写（2026-12-09 主人拍板）：简称/备注/图片改了就回写聚水潭，
+                  只发给已匹配身份的单品；没匹配身份的产品改了只存本地。 */}
+              <div>
+                <FormLabel>简称（选填）</FormLabel>
+                <Input
+                  value={productForm.short_name ?? ''} maxLength={200}
+                  onChange={(v) => setProductForm({ ...productForm, short_name: v || null })}
+                  placeholder="例如：保温箱 60L"
+                />
+              </div>
+              <div>
+                <FormLabel>产品图片 URL（选填）</FormLabel>
+                <Input
+                  value={productForm.source_image_url ?? ''}
+                  onChange={(v) => setProductForm({ ...productForm, source_image_url: v || null })}
+                  placeholder="https://…"
+                />
+              </div>
+              <div className="full">
+                <FormLabel>备注（选填）</FormLabel>
+                <Input
+                  value={productForm.remark ?? ''}
+                  onChange={(v) => setProductForm({ ...productForm, remark: v || null })}
+                  placeholder="回写聚水潭备注栏"
+                />
+                {product.jst_style_code && <div style={{ marginTop: 6, fontSize: 12, color: 'var(--crm-text-3)' }}>名称 / 简称 / 图片 / 备注保存后会进入「回写队列」发去聚水潭；清空即对面也清空。</div>}
+              </div>
             </div>
           </section>
         </div>
@@ -863,6 +898,16 @@ export default function ProductDetailPage() {
                 placeholder="600×400×300mm"
               />
             </div>
+            {editingSku && (
+              <div>
+                <div className="form-field-label">SKU 图片 URL（选填，改后回写聚水潭）</div>
+                <Input
+                  value={skuForm.source_image_url}
+                  onChange={(v) => setSkuForm({ ...skuForm, source_image_url: v })}
+                  placeholder="https://…"
+                />
+              </div>
+            )}
           </div>
           <div className="full">
             {/* SKU 名称：**选填**（主人 2026-10-10）。后端与 CSV 一直支持它

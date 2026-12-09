@@ -1,0 +1,442 @@
+import { useMemo, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  Banner, Button, DatePicker, Input, Modal, Pagination, Select, Spin, Table, Tabs, Tag, Toast,
+} from '@douyinfe/semi-ui'
+
+import { listCustomers } from '../../shared/api/customer'
+import {
+  claimShipment, getShipment, listBuyerLinks, listDrpLinks, listShipments,
+  saveBuyerLink, saveDrpLink, shipmentSyncStatus, triggerShipmentSync,
+  type Shipment,
+} from '../../shared/api/shipment'
+import { listUsers } from '../../shared/api/system'
+import { formatBeijingTime } from '../../shared/beijing-time'
+import SectionCard from '../../shared/components/SectionCard'
+import { usePermissions } from '../../shared/hooks/permissions'
+
+const ATTR_LABEL: Record<string, { text: string; color: 'green' | 'blue' | 'orange' }> = {
+  auto: { text: '自动归属', color: 'green' },
+  claimed: { text: '人工认领', color: 'blue' },
+  unattributed: { text: '未归属', color: 'orange' },
+}
+const AMOUNT_LABEL: Record<string, { text: string; color: 'green' | 'orange' | 'red' }> = {
+  verified: { text: '金额已核', color: 'green' },
+  pending: { text: '待核', color: 'orange' },
+  anomaly: { text: '异常', color: 'red' },
+}
+const STATUS_LABEL: Record<string, string> = {
+  Confirmed: '已确认', WaitConfirm: '待确认', Delete: '已作废',
+  Cancelled: '已取消', OuterConfirming: '外部确认中', Archive: '已归档',
+}
+
+/** 买家/分销商对照共用的客户远程搜索选择器。 */
+function CustomerSelect({ value, onChange }: { value?: number | null; onChange: (v: number | null) => void }) {
+  const [keyword, setKeyword] = useState('')
+  const query = useQuery({
+    queryKey: ['shipment-customer-search', keyword],
+    queryFn: () => listCustomers({ keyword: keyword || undefined, page: 1, page_size: 20 }),
+  })
+  return (
+    <Select
+      filter
+      remote
+      showClear
+      placeholder="搜索客户名称"
+      style={{ width: '100%' }}
+      value={value ?? undefined}
+      onSearch={setKeyword}
+      onChange={(v) => onChange(typeof v === 'number' ? v : null)}
+      loading={query.isLoading}
+      optionList={(query.data?.items ?? []).map((c) => ({ label: c.name, value: c.id }))}
+    />
+  )
+}
+
+export default function ShipmentLedgerPage() {
+  const { can } = usePermissions()
+  const queryClient = useQueryClient()
+  const [tab, setTab] = useState('ledger')
+  const [page, setPage] = useState(1)
+  const [range, setRange] = useState<[string, string] | null>(null)
+  const [attribution, setAttribution] = useState<string | undefined>(undefined)
+  const [amountStatus, setAmountStatus] = useState<string | undefined>(undefined)
+  const [keyword, setKeyword] = useState('')
+  const [keywordInput, setKeywordInput] = useState('')
+  const [detailId, setDetailId] = useState<number | null>(null)
+  const [claimTarget, setClaimTarget] = useState<Shipment | null>(null)
+  const [claimCustomer, setClaimCustomer] = useState<number | null>(null)
+  const [claimOwner, setClaimOwner] = useState<number | null>(null)
+  const [linkModal, setLinkModal] = useState<'buyer' | 'drp' | null>(null)
+  const [linkForm, setLinkForm] = useState({ shop_id: '', buyer_id: '', drp_co_id: '', name: '' })
+  const [linkCustomer, setLinkCustomer] = useState<number | null>(null)
+  const [linkPage, setLinkPage] = useState(1)
+
+  const query = useQuery({
+    queryKey: ['shipments', page, range, attribution, amountStatus, keyword],
+    queryFn: () => listShipments({
+      page, page_size: 20,
+      date_from: range?.[0], date_to: range?.[1],
+      attribution, amount_status: amountStatus, keyword: keyword || undefined,
+    }),
+    enabled: tab === 'ledger',
+  })
+  const status = useQuery({ queryKey: ['shipment-sync-status'], queryFn: shipmentSyncStatus })
+  const detail = useQuery({
+    queryKey: ['shipment-detail', detailId],
+    queryFn: () => getShipment(detailId as number),
+    enabled: detailId != null,
+  })
+  const users = useQuery({
+    queryKey: ['shipment-owner-options'],
+    queryFn: () => listUsers({ page: 1, page_size: 200, status: 'active' }),
+    enabled: claimTarget != null,
+  })
+  const buyerLinks = useQuery({
+    queryKey: ['shipment-buyer-links', linkPage],
+    queryFn: () => listBuyerLinks({ page: linkPage, page_size: 20 }),
+    enabled: tab === 'buyers',
+  })
+  const drpLinks = useQuery({
+    queryKey: ['shipment-drp-links', linkPage],
+    queryFn: () => listDrpLinks({ page: linkPage, page_size: 20 }),
+    enabled: tab === 'drp',
+  })
+
+  const sync = useMutation({
+    mutationFn: triggerShipmentSync,
+    onSuccess: () => {
+      Toast.success('同步已在后台开始，稍后刷新查看')
+      void queryClient.invalidateQueries({ queryKey: ['shipment-sync-status'] })
+    },
+    onError: (e: Error) => Toast.error(e.message || '触发同步失败'),
+  })
+  const claim = useMutation({
+    mutationFn: () => claimShipment(claimTarget!.id, {
+      customer_id: claimCustomer as number, sales_owner_id: claimOwner,
+    }),
+    onSuccess: (data) => {
+      Toast.success(data.backfilled > 0
+        ? `已认领，并回填同买家历史未归属单 ${data.backfilled} 张`
+        : '已认领，之后这个买家的出货会自动挂到该客户')
+      setClaimTarget(null)
+      void queryClient.invalidateQueries({ queryKey: ['shipments'] })
+      void queryClient.invalidateQueries({ queryKey: ['shipment-sync-status'] })
+      void queryClient.invalidateQueries({ queryKey: ['shipment-buyer-links'] })
+      void queryClient.invalidateQueries({ queryKey: ['shipment-drp-links'] })
+    },
+    onError: (e: Error) => Toast.error(e.message || '认领失败'),
+  })
+  const saveLink = useMutation({
+    mutationFn: () => linkModal === 'buyer'
+      ? saveBuyerLink({
+        shop_id: linkForm.shop_id.trim(), buyer_id: linkForm.buyer_id.trim(),
+        customer_id: linkCustomer as number, buyer_name: linkForm.name.trim() || null,
+      })
+      : saveDrpLink({
+        drp_co_id: linkForm.drp_co_id.trim(), customer_id: linkCustomer as number,
+        drp_name: linkForm.name.trim() || null,
+      }),
+    onSuccess: () => {
+      Toast.success('对照已保存，之后同买家/分销商的出货自动挂该客户')
+      setLinkModal(null)
+      void queryClient.invalidateQueries({ queryKey: ['shipment-buyer-links'] })
+      void queryClient.invalidateQueries({ queryKey: ['shipment-drp-links'] })
+      void queryClient.invalidateQueries({ queryKey: ['shipments'] })
+    },
+    onError: (e: Error) => Toast.error(e.message || '保存失败'),
+  })
+
+  const rows = query.data?.items ?? []
+  const counts = (status.data?.counts ?? {}) as Record<string, Record<string, number>>
+  const unattributed = counts.attribution?.unattributed ?? 0
+  const canClaim = can('customer:update') || can('customer:assign')
+
+  const columns = useMemo(() => [
+    { title: '出库单号', dataIndex: 'io_id', width: 110 },
+    {
+      title: '出库日期', dataIndex: 'io_date', width: 150,
+      render: (v: string | null) => (v ? formatBeijingTime(v) : '—'),
+    },
+    { title: '店铺', dataIndex: 'shop_name', width: 150, render: (v: string | null) => v || '—' },
+    {
+      title: '买家 / 分销商', width: 160,
+      render: (_: unknown, r: Shipment) => r.shop_buyer_id || r.receiver_name || r.drp_co_id_from || r.buyer_id || '—',
+    },
+    {
+      title: '业务员', width: 120,
+      render: (_: unknown, r: Shipment) => r.sales_name || r.sales_staff_name || '—',
+    },
+    {
+      title: '客户', width: 160,
+      render: (_: unknown, r: Shipment) => r.customer_name
+        ? <span>{r.customer_name}</span>
+        : <Tag color="orange" size="small">未归属</Tag>,
+    },
+    { title: '应付金额', dataIndex: 'pay_amount', width: 110, render: (v: string | null) => v ?? '—' },
+    {
+      title: '金额关', dataIndex: 'amount_status', width: 100,
+      render: (v: string) => <Tag color={AMOUNT_LABEL[v]?.color ?? 'grey'} size="small">{AMOUNT_LABEL[v]?.text ?? v}</Tag>,
+    },
+    {
+      title: '单据状态', dataIndex: 'status', width: 100,
+      render: (v: string) => (v === 'Delete' || v === 'Cancelled'
+        ? <Tag color="grey" size="small">{STATUS_LABEL[v] ?? v}</Tag>
+        : <span>{STATUS_LABEL[v] ?? v}</span>),
+    },
+    {
+      title: '归属', dataIndex: 'attribution_status', width: 100,
+      render: (v: string) => <Tag color={ATTR_LABEL[v]?.color ?? 'grey'} size="small">{ATTR_LABEL[v]?.text ?? v}</Tag>,
+    },
+    {
+      title: '操作', width: 130, fixed: 'right' as const,
+      render: (_: unknown, r: Shipment) => (
+        <span style={{ display: 'inline-flex', gap: 8 }}>
+          <Button theme="borderless" size="small" onClick={() => setDetailId(r.id)}>详情</Button>
+          {canClaim && r.attribution_status === 'unattributed' && (
+            <Button theme="borderless" size="small" onClick={() => {
+              setClaimTarget(r); setClaimCustomer(null); setClaimOwner(null)
+            }}>认领</Button>
+          )}
+        </span>
+      ),
+    },
+  ], [canClaim])
+
+  return (
+    <SectionCard
+      title="出货台账"
+      extra={can('product:manage') ? (
+        <Button size="small" loading={sync.isPending} onClick={() => sync.mutate()}>立即同步</Button>
+      ) : undefined}
+    >
+      <Banner
+        type="info"
+        closeIcon={null}
+        description={`只抄业务单：线下批发店 / 供销Plus / 月结（业务用）标签；平台零售单不进 CRM。每天拉昨天出库并回看 7 天修正。当前未归属 ${unattributed} 张${status.data?.enabled ? '' : '（定时同步未开启）'}。`}
+        style={{ marginBottom: 12 }}
+      />
+      <Tabs type="line" activeKey={tab} onChange={(k) => { setTab(k); setLinkPage(1) }}>
+        <Tabs.TabPane tab="台账" itemKey="ledger">
+          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 12, alignItems: 'center' }}>
+            <DatePicker
+              type="dateRange"
+              style={{ width: 260 }}
+              onChange={(_, dateString) => {
+                const arr = dateString as string[]
+                setRange(arr && arr[0] && arr[1] ? [arr[0], arr[1]] : null)
+                setPage(1)
+              }}
+            />
+            <Select
+              placeholder="归属" style={{ width: 130 }} showClear
+              value={attribution}
+              onChange={(v) => { setAttribution(v as string | undefined); setPage(1) }}
+              optionList={[
+                { label: '未归属', value: 'unattributed' },
+                { label: '自动归属', value: 'auto' },
+                { label: '人工认领', value: 'claimed' },
+              ]}
+            />
+            <Select
+              placeholder="金额关" style={{ width: 130 }} showClear
+              value={amountStatus}
+              onChange={(v) => { setAmountStatus(v as string | undefined); setPage(1) }}
+              optionList={[
+                { label: '金额已核', value: 'verified' },
+                { label: '待核', value: 'pending' },
+                { label: '异常', value: 'anomaly' },
+              ]}
+            />
+            <Input
+              placeholder="单号 / 买家 / 店铺 / 业务员" style={{ width: 240 }}
+              value={keywordInput} onChange={setKeywordInput}
+              onEnterPress={() => { setKeyword(keywordInput.trim()); setPage(1) }}
+            />
+            <Button onClick={() => { setKeyword(keywordInput.trim()); setPage(1) }}>查询</Button>
+          </div>
+          {query.isError ? (
+            <Button onClick={() => void query.refetch()}>读取失败，点击重试</Button>
+          ) : query.isLoading ? (
+            <div role="status" style={{ padding: 24, textAlign: 'center' }}><Spin />正在读取出库台账…</div>
+          ) : (
+            <>
+              <Table
+                rowKey="id" columns={columns} dataSource={rows} pagination={false}
+                scroll={{ x: 1400 }} size="small"
+                empty="没有符合条件的出库单"
+              />
+              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
+                <Pagination
+                  currentPage={page} pageSize={20} total={query.data?.total ?? 0}
+                  onPageChange={setPage}
+                />
+              </div>
+            </>
+          )}
+        </Tabs.TabPane>
+        <Tabs.TabPane tab="买家对照" itemKey="buyers">
+          <div style={{ marginBottom: 12 }}>
+            <Button size="small" disabled={!canClaim} onClick={() => {
+              setLinkModal('buyer'); setLinkForm({ shop_id: '', buyer_id: '', drp_co_id: '', name: '' }); setLinkCustomer(null)
+            }}>新增对照</Button>
+            <span style={{ marginLeft: 12, fontSize: 12, color: 'var(--crm-text-3)' }}>
+              认领一次后自动建立；这里也可手工补。对照生效后同店铺同买家的出货自动挂该客户。
+            </span>
+          </div>
+          <Table
+            rowKey="id" size="small" pagination={false}
+            dataSource={buyerLinks.data?.items ?? []}
+            empty="还没有买家对照"
+            columns={[
+              { title: '店铺 ID', dataIndex: 'shop_id', width: 100 },
+              { title: '买家 ID', dataIndex: 'buyer_id', width: 120 },
+              { title: '买家名', dataIndex: 'buyer_name', render: (v: string | null) => v || '—' },
+              { title: '客户 ID', dataIndex: 'customer_id', width: 100 },
+              { title: '确认时间', dataIndex: 'confirmed_at', width: 160, render: (v: string | null) => (v ? formatBeijingTime(v) : '—') },
+            ]}
+          />
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
+            <Pagination currentPage={linkPage} pageSize={20} total={buyerLinks.data?.total ?? 0} onPageChange={setLinkPage} />
+          </div>
+        </Tabs.TabPane>
+        <Tabs.TabPane tab="分销商对照" itemKey="drp">
+          <div style={{ marginBottom: 12 }}>
+            <Button size="small" disabled={!canClaim} onClick={() => {
+              setLinkModal('drp'); setLinkForm({ shop_id: '', buyer_id: '', drp_co_id: '', name: '' }); setLinkCustomer(null)
+            }}>新增对照</Button>
+            <span style={{ marginLeft: 12, fontSize: 12, color: 'var(--crm-text-3)' }}>
+              供销单按分销商公司 ID 挂客户；确认后同分销商的出货自动归属。
+            </span>
+          </div>
+          <Table
+            rowKey="id" size="small" pagination={false}
+            dataSource={drpLinks.data?.items ?? []}
+            empty="还没有分销商对照"
+            columns={[
+              { title: '分销商 ID', dataIndex: 'drp_co_id', width: 120 },
+              { title: '分销商名', dataIndex: 'drp_name', render: (v: string | null) => v || '—' },
+              { title: '客户 ID', dataIndex: 'customer_id', width: 100 },
+              { title: '确认时间', dataIndex: 'confirmed_at', width: 160, render: (v: string | null) => (v ? formatBeijingTime(v) : '—') },
+            ]}
+          />
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
+            <Pagination currentPage={linkPage} pageSize={20} total={drpLinks.data?.total ?? 0} onPageChange={setLinkPage} />
+          </div>
+        </Tabs.TabPane>
+      </Tabs>
+
+      <Modal
+        title={`出库单详情 ${detail.data?.io_id ?? ''}`}
+        visible={detailId != null}
+        footer={null}
+        width={860}
+        onCancel={() => setDetailId(null)}
+      >
+        {detail.isLoading ? <Spin /> : detail.data ? (
+          <div style={{ display: 'grid', gap: 12 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, fontSize: 13 }}>
+              <div>店铺：{detail.data.shop_name || '—'}</div>
+              <div>出库日期：{detail.data.io_date ? formatBeijingTime(detail.data.io_date) : '—'}</div>
+              <div>单据状态：{STATUS_LABEL[detail.data.status] ?? detail.data.status}</div>
+              <div>业务员（单上）：{detail.data.sales_staff_name || '—'}</div>
+              <div>录单人：{detail.data.creator_name || '—'}</div>
+              <div>客户：{detail.data.customer_name || '未归属'}</div>
+              <div>应付：{detail.data.pay_amount ?? '—'}</div>
+              <div>运费：{detail.data.freight ?? '—'}</div>
+              <div>优惠：{detail.data.free_amount ?? '—'}</div>
+            </div>
+            {(detail.data.amount_issues ?? []).length > 0 && (
+              <Banner type="warning" closeIcon={null} description={detail.data.amount_issues!.join('；')} />
+            )}
+            <Table
+              rowKey="ioi_id" size="small" pagination={false}
+              dataSource={detail.data.items ?? []}
+              columns={[
+                { title: 'SKU', dataIndex: 'sku_id', width: 140 },
+                { title: '名称', dataIndex: 'name' },
+                { title: '数量', dataIndex: 'qty', width: 90 },
+                { title: '单价', dataIndex: 'sale_price', width: 90 },
+                { title: '明细金额', dataIndex: 'sale_amount', width: 100 },
+                {
+                  title: '单价×数量', dataIndex: 'line_ok', width: 100,
+                  render: (v: boolean | null) => v == null
+                    ? <Tag size="small" color="orange">缺输入</Tag>
+                    : v ? <Tag size="small" color="green">平</Tag> : <Tag size="small" color="red">不平</Tag>,
+                },
+              ]}
+            />
+          </div>
+        ) : <Button onClick={() => void detail.refetch()}>读取失败，点击重试</Button>}
+      </Modal>
+
+      <Modal
+        title={`认领出库单 ${claimTarget?.io_id ?? ''}`}
+        visible={claimTarget != null}
+        okText="确认认领"
+        confirmLoading={claim.isPending}
+        okButtonProps={{ disabled: claimCustomer == null }}
+        onOk={() => { if (claimCustomer != null) claim.mutate() }}
+        onCancel={() => setClaimTarget(null)}
+      >
+        <div style={{ display: 'grid', gap: 12 }}>
+          <Banner type="info" closeIcon={null} description="第一次由负责该店的业务员确认客户；确认后同买家前后出货自动挂该客户，没档案的先建档案再认领。" />
+          <div>
+            <div style={{ marginBottom: 6, fontSize: 13 }}>挂到客户</div>
+            <CustomerSelect value={claimCustomer} onChange={setClaimCustomer} />
+          </div>
+          <div>
+            <div style={{ marginBottom: 6, fontSize: 13 }}>业务员（可选，单上没写时才需要定）</div>
+            <Select
+              showClear filter style={{ width: '100%' }} placeholder="选择业务员"
+              value={claimOwner ?? undefined}
+              onChange={(v) => setClaimOwner(typeof v === 'number' ? v : null)}
+              optionList={(users.data?.items ?? []).map((u) => ({ label: u.name || u.username, value: u.id }))}
+            />
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
+        title={linkModal === 'buyer' ? '新增买家对照' : '新增分销商对照'}
+        visible={linkModal != null}
+        okText="保存"
+        confirmLoading={saveLink.isPending}
+        okButtonProps={{
+          disabled: linkCustomer == null
+            || (linkModal === 'buyer' ? !linkForm.shop_id.trim() || !linkForm.buyer_id.trim() : !linkForm.drp_co_id.trim()),
+        }}
+        onOk={() => { if (linkCustomer != null) saveLink.mutate() }}
+        onCancel={() => setLinkModal(null)}
+      >
+        <div style={{ display: 'grid', gap: 12 }}>
+          {linkModal === 'buyer' ? (
+            <>
+              <div>
+                <div style={{ marginBottom: 6, fontSize: 13 }}>店铺 ID</div>
+                <Input value={linkForm.shop_id} onChange={(v) => setLinkForm({ ...linkForm, shop_id: v })} />
+              </div>
+              <div>
+                <div style={{ marginBottom: 6, fontSize: 13 }}>买家 ID</div>
+                <Input value={linkForm.buyer_id} onChange={(v) => setLinkForm({ ...linkForm, buyer_id: v })} />
+              </div>
+            </>
+          ) : (
+            <div>
+              <div style={{ marginBottom: 6, fontSize: 13 }}>分销商公司 ID</div>
+              <Input value={linkForm.drp_co_id} onChange={(v) => setLinkForm({ ...linkForm, drp_co_id: v })} />
+            </div>
+          )}
+          <div>
+            <div style={{ marginBottom: 6, fontSize: 13 }}>名称（备注用，可选）</div>
+            <Input value={linkForm.name} onChange={(v) => setLinkForm({ ...linkForm, name: v })} />
+          </div>
+          <div>
+            <div style={{ marginBottom: 6, fontSize: 13 }}>挂到客户</div>
+            <CustomerSelect value={linkCustomer} onChange={setLinkCustomer} />
+          </div>
+        </div>
+      </Modal>
+    </SectionCard>
+  )
+}

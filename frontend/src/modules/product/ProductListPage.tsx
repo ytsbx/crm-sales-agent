@@ -27,6 +27,7 @@ import { useBlockedNotify } from '../../shared/components/BlockedHint'
 import { getPersistedAuthToken } from '../../shared/auth-token'
 import StatusDot from '../../shared/components/StatusDot'
 import ProductNameChangePanel from './ProductNameChangePanel'
+import ProductWritebackPanel from './ProductWritebackPanel'
 import ProductSkuOverviewPanel from './ProductSkuOverviewPanel'
 import './product-list-classification.css'
 
@@ -64,10 +65,12 @@ export default function ProductListPage() {
   const tabParam = searchParams.get('tab')
   const activeTab = tabParam === 'products'
     ? 'products'
-    : tabParam === 'name-changes' ? 'name-changes' : 'sku-overview'
+    : tabParam === 'name-changes' ? 'name-changes'
+    : tabParam === 'writebacks' ? 'writebacks' : 'sku-overview'
   const changeTab = (key: string) => {
     const next = new URLSearchParams(searchParams)
     if (key === 'name-changes') next.set('tab', 'name-changes')
+    else if (key === 'writebacks') next.set('tab', 'writebacks')
     else if (key === 'products') next.set('tab', 'products')
     else next.delete('tab')
     setSearchParams(next, { replace: true })
@@ -540,6 +543,11 @@ export default function ProductListPage() {
             )}
           >
             <ProductNameChangePanel />
+          </Tabs.TabPane>
+        )}
+        {canManageProduct && (
+          <Tabs.TabPane itemKey="writebacks" tab="回写队列">
+            <ProductWritebackPanel />
           </Tabs.TabPane>
         )}
       </Tabs>

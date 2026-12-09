@@ -1,0 +1,114 @@
+import { api } from './client'
+import type { PageResult } from '../types'
+
+/** 出货台账（2026-12-09 一期）：只抄业务单，平台零售不进 CRM。 */
+export interface ShipmentItem {
+  ioi_id: number
+  sku_id?: string | null
+  name?: string | null
+  qty?: string | null
+  sale_price?: string | null
+  sale_amount?: string | null
+  line_ok?: boolean | null
+}
+
+export interface Shipment {
+  id: number
+  io_id: number
+  so_id?: string | null
+  shop_id: string
+  shop_name?: string | null
+  io_date?: string | null
+  status: string
+  order_type?: string | null
+  drp_co_id_from?: string | null
+  labels?: string | null
+  buyer_id?: string | null
+  shop_buyer_id?: string | null
+  receiver_name?: string | null
+  pay_amount?: string | null
+  buyer_paid_amount?: string | null
+  freight?: string | null
+  free_amount?: string | null
+  amount_status: 'verified' | 'pending' | 'anomaly'
+  amount_issues?: string[] | null
+  sales_staff_name?: string | null
+  sales_owner_id?: number | null
+  sales_name?: string | null
+  customer_id?: number | null
+  customer_name?: string | null
+  attribution_status: 'auto' | 'claimed' | 'unattributed'
+  attribution_basis?: string | null
+  claimed_at?: string | null
+  creator_name?: string | null
+  items?: ShipmentItem[]
+}
+
+export interface ShipmentQuery {
+  date_from?: string
+  date_to?: string
+  status?: string
+  amount_status?: string
+  attribution?: string
+  customer_id?: number
+  sales_owner_id?: number
+  shop_id?: string
+  keyword?: string
+  page?: number
+  page_size?: number
+}
+
+export interface BuyerLink {
+  id: number
+  shop_id: string
+  buyer_id: string
+  buyer_name?: string | null
+  customer_id: number
+  confirmed_by?: number | null
+  confirmed_at?: string | null
+}
+
+export interface DrpLink {
+  id: number
+  drp_co_id: string
+  drp_name?: string | null
+  customer_id: number
+  confirmed_by?: number | null
+  confirmed_at?: string | null
+}
+
+export function listShipments(query: ShipmentQuery) {
+  return api.get<PageResult<Shipment>>('/shipments', query)
+}
+
+export function getShipment(id: number) {
+  return api.get<Shipment>(`/shipments/${id}`)
+}
+
+export function claimShipment(id: number, payload: { customer_id: number; sales_owner_id?: number | null }) {
+  return api.post<{ shipment: Shipment; backfilled: number }>(`/shipments/${id}/claim`, payload)
+}
+
+export function shipmentSyncStatus() {
+  return api.get<Record<string, unknown>>('/shipments/sync-status')
+}
+
+export function triggerShipmentSync() {
+  return api.post<{ accepted: boolean }>('/shipments/sync', {})
+}
+
+export function listBuyerLinks(query: { page?: number; page_size?: number }) {
+  return api.get<PageResult<BuyerLink>>('/shipments/links/buyers', query)
+}
+
+export function saveBuyerLink(payload: { shop_id: string; buyer_id: string; customer_id: number; buyer_name?: string | null }) {
+  return api.post<{ id: number }>('/shipments/links/buyers', payload)
+}
+
+export function listDrpLinks(query: { page?: number; page_size?: number }) {
+  return api.get<PageResult<DrpLink>>('/shipments/links/drp', query)
+}
+
+export function saveDrpLink(payload: { drp_co_id: string; customer_id: number; drp_name?: string | null }) {
+  return api.post<{ id: number }>('/shipments/links/drp', payload)
+}

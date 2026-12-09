@@ -92,6 +92,8 @@ export const MENU_GROUPS: MenuGroup[] = [
       // 样品是下单前的动作（进展会回写商机），排在报价与订单之间，顺着业务链路走。
       { key: 'samples', path: '/samples', label: '样品管理', icon: IconGift, ready: true, permission: 'sample:view' },
       { key: 'orders', path: '/orders', label: '订单中心', icon: IconBox, ready: true, permission: 'order:view' },
+      // 出货台账（2026-12-09 一期）：聚水潭业务单抄送 + 未归属池认领，跟订单中心挨着。
+      { key: 'shipments', path: '/shipments', label: '出货台账', icon: IconInbox, ready: true, permission: 'order:view' },
       { key: 'receivables', path: '/receivables', label: '回款中心', icon: IconCreditCard, ready: true, permission: 'payment:view' },
     ],
   },

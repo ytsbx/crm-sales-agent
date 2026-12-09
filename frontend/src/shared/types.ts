@@ -58,6 +58,9 @@ export interface Product {
   manual_fields?: { fields?: Record<string, { by?: number | null; at?: string }> } | null
   id: number
   name: string
+  /** 一档回写字段（2026-12-09）：简称/备注，改了就回写聚水潭。 */
+  short_name?: string | null
+  remark?: string | null
   description?: string | null
   knowledge?: string | null
   status: string
