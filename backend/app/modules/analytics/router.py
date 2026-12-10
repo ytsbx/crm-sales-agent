@@ -705,3 +705,15 @@ async def analytics_delivery(
     与销售每天收到的逾期提醒是同一口径。
     """
     return ok(await svc.delivery_stats(session, user, risk_limit))
+
+@router.get("/customer-margin")
+async def customer_margin_report(
+    date_from: date = Query(...),
+    date_to: date = Query(...),
+    user: CurrentUser = Depends(require_permission("order:view")),
+    session: AsyncSession = Depends(get_db),
+):
+    """客户/业务员/单据三种粒度的毛利与新客户（只读汇总，不改任何金额）。"""
+    from app.modules.analytics.customer_margin import margin_report
+    return ok(await margin_report(session, date_from=date_from, date_to=date_to))
+

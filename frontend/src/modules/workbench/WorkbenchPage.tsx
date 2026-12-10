@@ -8,6 +8,7 @@ import {
   IconRefresh,
 } from '@douyinfe/semi-icons'
 import { Banner, Button, Checkbox, Pagination, Popconfirm, SideSheet, Table, Tag, Toast, Tooltip } from '@douyinfe/semi-ui'
+import { getCustomerMargin, type MarginReport } from '../../shared/api/analytics'
 import { Link, useNavigate } from 'react-router-dom'
 
 import {
@@ -355,6 +356,15 @@ export default function WorkbenchPage() {
   const canViewCustomers = can('customer:view')
   const canViewOpportunities = can('opportunity:view')
   const canViewTasks = can('task:view')
+  // 经营分析：新客户按首笔出货；毛利按客户/业务员/单据三种粒度汇总
+  const [marginTab, setMarginTab] = useState<'by_customer' | 'by_owner' | 'by_shipment'>('by_customer')
+  const todayBJ = formatBeijingDate(new Date())
+  const monthStartBJ = `${todayBJ.slice(0, 8)}01`
+  const marginQuery = useQuery({
+    queryKey: ['customer-margin', monthStartBJ, todayBJ],
+    queryFn: () => getCustomerMargin(monthStartBJ, todayBJ),
+    enabled: canViewCustomers,
+  })
 
   const summaryQuery = useQuery({ queryKey: ['dashboard-summary'], queryFn: getDashboardSummary, enabled: canViewCustomers })
   const tasksQuery = useQuery({ queryKey: ['dashboard-tasks'], queryFn: getDashboardTasks, enabled: canViewCustomers })
@@ -1205,6 +1215,44 @@ export default function WorkbenchPage() {
             />
           )}
         </div>
+        {canViewCustomers && <SectionCard style={{ marginBottom: 16 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+            <span className="card-title">客户毛利 / 新客户</span>
+            <div style={{ display: 'flex', gap: 6 }}>
+              {([
+                ['by_customer', '按客户'], ['by_owner', '按业务员'], ['by_shipment', '按单据'],
+              ] as const).map(([key, label]) => (
+                <Button key={key} size="small" theme={marginTab === key ? 'solid' : 'light'}
+                  onClick={() => setMarginTab(key)}>{label}</Button>
+              ))}
+            </div>
+          </div>
+          {marginQuery.isLoading ? <div style={{ fontSize: 13 }}>加载中…</div> : marginQuery.data ? (
+            <div>
+              <div style={{ display: 'flex', gap: 18, marginBottom: 10, fontSize: 13 }}>
+                <span>本期出库 <strong>{marginQuery.data.shipment_count}</strong> 单</span>
+                <span>新客户 <strong>{marginQuery.data.new_customer_count}</strong> 家</span>
+                <span>退款合计 <strong>{marginQuery.data.refund_total.toFixed(2)}</strong></span>
+              </div>
+              <div style={{ maxHeight: 260, overflowY: 'auto' }}>
+                <table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse' }}>
+                  <thead><tr><th>名称</th><th>销售</th><th>成本</th><th>运费</th><th>退款</th><th>毛利</th><th>毛利率</th></tr></thead>
+                  <tbody>
+                    {(marginQuery.data[marginTab] ?? []).slice(0, 30).map((r: MarginReport['by_customer'][number], idx: number) => (
+                      <tr key={idx}>
+                        <td>{r.name}</td><td>{r.sales.toFixed(2)}</td><td>{r.cost.toFixed(2)}</td>
+                        <td>{r.freight.toFixed(2)}</td><td>{r.refund.toFixed(2)}</td>
+                        <td>{r.gross.toFixed(2)}</td>
+                        <td>{r.margin_rate == null ? '—' : `${(r.margin_rate * 100).toFixed(1)}%`}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div style={{ marginTop: 8, fontSize: 12, color: 'var(--crm-text-3)' }}>{marginQuery.data.note}</div>
+            </div>
+          ) : <div style={{ fontSize: 13 }}>暂无数据</div>}
+        </SectionCard>}
       </SideSheet>
     </div>
   )

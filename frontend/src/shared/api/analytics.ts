@@ -798,3 +798,29 @@ export function upsertSalesTarget(payload: {
 }) {
   return api.post<{ target_id: number }>('/sales-targets/upsert', payload)
 }
+
+/** 客户 / 业务员 / 单据三种粒度的毛利与新客户（只读汇总）。 */
+export interface MarginRow {
+  name: string
+  sales: number
+  refund: number
+  cost: number
+  freight: number
+  gross: number
+  margin_rate: number | null
+  count: number
+}
+export interface MarginReport {
+  period: { date_from: string; date_to: string }
+  shipment_count: number
+  new_customer_count: number
+  new_customers: { id: number; name: string }[]
+  refund_total: number
+  by_customer: MarginRow[]
+  by_owner: MarginRow[]
+  by_shipment: MarginRow[]
+  note: string
+}
+export function getCustomerMargin(dateFrom: string, dateTo: string) {
+  return api.get<MarginReport>('/customer-margin', { date_from: dateFrom, date_to: dateTo })
+}
