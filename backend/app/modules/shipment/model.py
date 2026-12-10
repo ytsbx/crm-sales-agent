@@ -129,6 +129,23 @@ class JstDrpLink(Base, IdMixin, TimestampMixin):
     confirmed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
+
+class JstDrpPartner(Base, IdMixin, TimestampMixin):
+    """分销商名字字典：聚水潭「我的分销商」列表（drp_co_id → 名字）。
+
+    分销商名字本应按订单 drp_from 带出；但淘宝/拼多多的奇门分销单在订单接口
+    查不到（接口盲区），只能靠分销商列表兜底。这里只存名字，不建客户档案。
+    """
+
+    __tablename__ = "jst_drp_partners"
+
+    drp_co_id: Mapped[str] = mapped_column(String(32), unique=True, index=True)
+    name: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    salesman: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    status: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    modified: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class JstSalesLink(Base, IdMixin, TimestampMixin):
     """聚水潭单上业务员名 → CRM 员工 的映射字典（2026-12-09 主人拍板）。
 

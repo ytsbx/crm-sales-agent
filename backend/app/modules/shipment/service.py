@@ -870,12 +870,17 @@ async def distributor_name_map(session: AsyncSession, o_ids) -> dict:
         )).all() if r.drp_co_id_from}
         wanted = set(drp_ids.values())
         if wanted:
-            from app.modules.shipment.model import JstDrpLink
+            from app.modules.shipment.model import JstDrpLink, JstDrpPartner
+            partner = {p.drp_co_id: p.name for p in (await session.execute(
+                select(JstDrpPartner).where(JstDrpPartner.drp_co_id.in_(wanted))
+            )).scalars().all() if p.name}
             linked = {link.drp_co_id: link.drp_name for link in (await session.execute(
                 select(JstDrpLink).where(JstDrpLink.drp_co_id.in_(wanted))
             )).scalars().all() if link.drp_name}
             for oid, drp_id in drp_ids.items():
-                if drp_id in linked:
+                if drp_id in partner:
+                    names[oid] = partner[drp_id]
+                elif drp_id in linked:
                     names[oid] = linked[drp_id]
     return names
 
