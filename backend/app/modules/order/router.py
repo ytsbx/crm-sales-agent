@@ -2,6 +2,7 @@
 
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import func, select
@@ -78,6 +79,7 @@ async def list_orders(
     customer_name: str | None = None,
     product_name: str | None = None,
     model: str | None = None,
+    sort: Literal["id", "newest", "oldest", "delivery"] = "id",
 ):
     stmt = select(SalesOrder)
     if opportunity_id is not None:
@@ -152,7 +154,13 @@ async def list_orders(
     if owner_ids is not None:
         stmt = stmt.where(SalesOrder.owner_id.in_(owner_ids))
 
-    rows, total = await paginate(session, stmt.order_by(SalesOrder.id.desc()), page, page_size)
+    order_columns = {
+        "id": (SalesOrder.id.desc(),),
+        "newest": (SalesOrder.created_at.desc(), SalesOrder.id.desc()),
+        "oldest": (SalesOrder.created_at.asc(), SalesOrder.id.asc()),
+        "delivery": (SalesOrder.delivery_date.asc().nulls_last(), SalesOrder.id.desc()),
+    }
+    rows, total = await paginate(session, stmt.order_by(*order_columns[sort]), page, page_size)
     ctx = await svc.order_context(session, rows)
     items = [
         svc.serialize_order(
@@ -412,6 +420,133 @@ async def convert_to_order(
     await session.commit()
     await notification_service.dispatch_after_commit(session)
     return ok({"order_id": order.id, "order_no": order.order_no}, "已生成销售订单")
+
+
+@router.get("/orders/jst")
+async def list_jst_orders(
+    date_from: date,
+    date_to: date,
+    page: int = Query(1, ge=1),
+    online_no: str | None = Query(None, min_length=1, max_length=100),
+    user: CurrentUser = Depends(require_permission("order:view")),
+    session: AsyncSession = Depends(get_db),
+    mine: bool = False,
+    sort: Literal["newest", "oldest"] = "newest",
+    include_cancelled: bool = True,
+):
+    """全公司范围包含未归属单，其余按可确认的订单业务员过滤。"""
+    from app.modules.order.jst_order_store import read_orders
+    from app.modules.shipment.model import JstSalesLink, JstShipment, JstShipmentItem
+    from app.modules.shipment.service import VOID_STATUSES, order_link_map, resolve_customer
+    from app.modules.user.model import User
+
+    if date_from > date_to or date_to == date.max:
+        raise AppError(ErrorCode.PARAM_ERROR, "请选择有效的下单日期区间", 422)
+    owner_ids = await scoped_owner_ids(session, user)
+    visible_ids = owner_ids
+    if mine:
+        visible_ids = [user.id] if owner_ids is None or user.id in owner_ids else []
+    result = await read_orders(
+        session, date_from, date_to, page, online_no, owner_ids=visible_ids, sort=sort,
+        include_cancelled=include_cancelled,
+    )
+    rows = [row for row in result["items"] if row["origin"] == "jst"]
+    order_ids = [int(row["order_id"]) for row in rows]
+    linked = await order_link_map(session, order_ids)
+    if owner_ids is not None and linked:
+        allowed_crm_ids = set((await session.execute(
+            select(SalesOrder.id).where(
+                SalesOrder.id.in_(crm_id for crm_id, _ in linked.values()), SalesOrder.owner_id.in_(owner_ids),
+            ),
+        )).scalars())
+        linked = {key: value for key, value in linked.items() if value[0] in allowed_crm_ids}
+    shipments, customer_ids, sales_ids, confirmed_goods = {}, {}, {}, {}
+    if order_ids:
+        stmt = (select(JstShipment.id, JstShipment.o_id, JstShipment.io_id, JstShipment.status,
+                       JstShipment.customer_id, JstShipment.sales_owner_id, JstShipment.attribution_status)
+                .where(JstShipment.o_id.in_(order_ids)).order_by(JstShipment.io_date, JstShipment.id))
+        for shipment_id, order_id, outbound_no, status, customer_id, sales_id, attribution in (await session.execute(stmt)).all():
+            key = str(order_id)
+            shipments.setdefault(key, []).append(
+                {"id": shipment_id, "outbound_no": str(outbound_no), "status": status,
+                 "customer_id": customer_id, "attribution_status": attribution},
+            )
+            if status not in VOID_STATUSES:
+                if customer_id is not None:
+                    customer_ids.setdefault(key, set()).add(customer_id)
+                if sales_id is not None:
+                    sales_ids.setdefault(key, set()).add(sales_id)
+
+        stmt = (
+            select(JstShipment.o_id, JstShipmentItem.sku_id, JstShipmentItem.name, func.sum(JstShipmentItem.qty))
+            .join(JstShipment, JstShipment.id == JstShipmentItem.shipment_id)
+            .where(JstShipment.o_id.in_(order_ids), JstShipment.status == "Confirmed",
+                   JstShipmentItem.qty.is_not(None), JstShipmentItem.sku_id.is_not(None))
+            .group_by(JstShipment.o_id, JstShipmentItem.sku_id, JstShipmentItem.name)
+            .order_by(JstShipmentItem.sku_id, JstShipmentItem.name)
+        )
+        for order_id, sku, name, quantity in (await session.execute(stmt)).all():
+            confirmed_goods.setdefault(str(order_id), []).append({
+                "sku": sku, "name": name, "quantity": format(quantity.normalize(), "f"),
+            })
+
+    for row in rows:
+        order_id = row["order_id"]
+        crm_id, crm_no = linked.get(order_id, (None, None))
+        buyer_id = row.pop("buyer_id", None)
+        shop_id = row.pop("shop_id", None)
+        distributor_id = row.pop("distributor_id", None)
+        staff_name = row.pop("sales_staff_name", None)
+        row.pop("labels", None)
+        customers, salespeople = customer_ids.get(order_id, set()), sales_ids.get(order_id, set())
+        if not customers and (buyer_id or distributor_id):
+            customer_id, _ = await resolve_customer(session, {
+                "buyer_id": buyer_id, "shop_id": shop_id, "drp_co_id_from": distributor_id,
+                "order_type": row.get("order_type"),
+            })
+            if customer_id is not None:
+                customers = {customer_id}
+        if not salespeople and staff_name:
+            user_id = await session.scalar(
+                select(JstSalesLink.user_id).where(JstSalesLink.jst_name == staff_name),
+            )
+            if user_id is not None:
+                salespeople = {user_id}
+        customer = await session.get(Customer, next(iter(customers))) if len(customers) == 1 else None
+        salesperson = await session.get(User, next(iter(salespeople))) if len(salespeople) == 1 else None
+        row.update(
+            crm_order_id=crm_id, crm_order_no=crm_no, shipments=shipments.get(order_id, []),
+            confirmed_goods=confirmed_goods.get(order_id, []),
+            customer_name=customer.name if customer and customer.deleted_at is None else None,
+            salesperson_name=salesperson.name if salesperson else None,
+        )
+    return ok(result)
+
+
+@router.get("/orders/jst/{jst_order_id}/shipments/{shipment_id}")
+async def get_jst_order_shipment(
+    jst_order_id: int,
+    shipment_id: int,
+    user: CurrentUser = Depends(require_permission("order:view")),
+    session: AsyncSession = Depends(get_db),
+):
+    from app.modules.order.jst_order_read import assigned_orders_stmt
+    from app.modules.order.jst_order_store import JstOrder
+    from app.modules.shipment.model import JstShipment, JstShipmentItem
+
+    visible = select(JstShipment.id).join(JstOrder, JstOrder.order_id == JstShipment.o_id).where(
+        JstShipment.id == shipment_id, JstShipment.o_id == jst_order_id,
+    )
+    owner_ids = await scoped_owner_ids(session, user)
+    if owner_ids is not None:
+        visible = visible.where(JstShipment.o_id.in_(assigned_orders_stmt(owner_ids)))
+    if await session.scalar(visible) is None:
+        raise AppError(ErrorCode.NOT_FOUND, "找不到该订单的出库批次", 404)
+    items = (await session.execute(
+        select(JstShipmentItem.ioi_id, JstShipmentItem.sku_id, JstShipmentItem.name, JstShipmentItem.qty)
+        .where(JstShipmentItem.shipment_id == shipment_id).order_by(JstShipmentItem.id),
+    )).mappings().all()
+    return ok({"items": [dict(item) for item in items]})
 
 
 @router.get("/orders/{order_id}")

@@ -9,7 +9,7 @@ import { Button, DatePicker, Pagination, SideSheet, Spin, Table, Tag, Tooltip } 
 import { IconInfoCircle } from '@douyinfe/semi-icons'
 
 import {
-  getShipment, listShipments, shipmentDailyBoard, type BoardRow, type Shipment,
+  getShipment, listShipments, shipmentDailyBoard, type BoardRow, type Shipment, type SupplyRow,
 } from '../../shared/api/shipment'
 import SectionCard from '../../shared/components/SectionCard'
 import { formatMoney, toTwoDecimals } from '../../shared/components/money'
@@ -41,6 +41,8 @@ export default function ShipmentBoardPage() {
     queryFn: () => listShipments({
       date_from: boardDate, date_to: boardDate, page: drillPage, page_size: DRILL_PAGE_SIZE,
       exclude_voided: true,
+      /* 个人榜口径已排除供销单，看单必须同口径，否则张数对不上 */
+      supply_only: false,
       sales_owner_id: typeof drillOwner === 'number' ? drillOwner : undefined,
       /* 未归属桶＝没有业务员，不是「归属状态未归属」，口径必须跟榜一行对上 */
       owner_none: drillOwner === 'unattributed' ? true : undefined,
@@ -72,12 +74,18 @@ export default function ShipmentBoardPage() {
             type="date" style={{ width: 160 }} value={boardDate}
             onChange={(_, ds) => { if (typeof ds === 'string' && ds) { setBoardDate(ds); openDrill(null) } }}
           />
-          <Tooltip content="口径 A：当天非作废出库单明细货值加总，只算金额已核；待核/异常/无张数单列、金额不进合计；无＝聚水潭源单未带金额（正常态，不是漏填、无需补价）；未归属桶排最后。">
+          <Tooltip content="口径 A：当天非作废出库单明细货值加总，只算金额已核；待核/异常/无张数单列、金额不进合计；无＝聚水潭源单未带金额（正常态，不是漏填、无需补价）；未归属桶排最后。供销单＝电商渠道供货，单独成栏统计，仍算在对应业务员头上。">
             <IconInfoCircle style={{ color: 'var(--crm-text-3)', fontSize: 16 }} />
           </Tooltip>
           {boardQuery.data && (
             <span style={{ fontSize: 13, color: 'var(--crm-text-2)' }}>
-              当日合计 <b style={{ color: 'var(--crm-text-1)', fontVariantNumeric: 'tabular-nums' }}>{formatMoney(toTwoDecimals(boardQuery.data.total_goods_amount), 'CNY')}</b> ／ {boardQuery.data.shipment_count} 张
+              线下合计 <b style={{ color: 'var(--crm-text-1)', fontVariantNumeric: 'tabular-nums' }}>{formatMoney(toTwoDecimals(boardQuery.data.total_goods_amount), 'CNY')}</b> ／ {boardQuery.data.shipment_count} 张
+              {boardQuery.data.supply && (
+                <>
+                  <span style={{ margin: '0 6px', color: 'var(--crm-text-3)' }}>·</span>
+                  供销渠道 <b style={{ color: 'var(--crm-text-1)', fontVariantNumeric: 'tabular-nums' }}>{formatMoney(toTwoDecimals(boardQuery.data.supply.total_goods_amount), 'CNY')}</b> ／ {boardQuery.data.supply.shipment_count} 张
+                </>
+              )}
             </span>
           )}
         </div>
@@ -192,6 +200,52 @@ export default function ShipmentBoardPage() {
               ) },
             ]}
           />
+        )}
+        {(boardQuery.data?.supply?.items.length ?? 0) > 0 && (
+          <div className="board-supply">
+            <div className="board-supply-head">
+              <strong>供销渠道（电商供货）</strong>
+              <span className="num-sub">
+                分销商在淘宝 / 抖音 / 拼多多等店卖货、向我们要的单；单独成栏，仍算在对应业务员头上
+              </span>
+            </div>
+            <Table<SupplyRow>
+              rowKey={(r) => (r.sales_owner_id === null ? 'unattributed' : String(r.sales_owner_id))}
+              size="small" pagination={false} className="board-table"
+              dataSource={boardQuery.data?.supply?.items ?? []}
+              empty="当天没有供销单"
+              columns={[
+                {
+                  title: '业务员', dataIndex: 'sales_name', width: BOARD_GRID[0],
+                  render: (v: string | null, r: SupplyRow) => (r.sales_owner_id === null
+                    ? <Tag color="orange" size="small">未归属</Tag>
+                    : (v || `#${r.sales_owner_id}`)),
+                },
+                {
+                  title: '出库张数', dataIndex: 'shipment_count', width: BOARD_GRID[1],
+                  align: 'right' as const, render: (v: number) => numCell(String(v)),
+                },
+                {
+                  dataIndex: 'goods_amount', width: BOARD_GRID[2], align: 'right' as const,
+                  title: numTitle('出货额（已核）'),
+                  render: (v: string) => numCell(formatMoney(toTwoDecimals(v), 'CNY')),
+                },
+                {
+                  title: '待核 / 异常 / 无', width: BOARD_GRID[3],
+                  render: (_: unknown, r: SupplyRow) => (
+                    <span style={{ display: 'inline-flex', gap: 6 }}>
+                      {r.pending_count > 0 && <Tag color="orange" size="small">待核 {r.pending_count}</Tag>}
+                      {r.anomaly_count > 0 && <Tag color="red" size="small">异常 {r.anomaly_count}</Tag>}
+                      {r.no_price_count > 0 && <Tag color="grey" size="small">无 {r.no_price_count}</Tag>}
+                      {r.pending_count === 0 && r.anomaly_count === 0 && r.no_price_count === 0
+                        && <span style={{ color: 'var(--crm-text-3)' }}>—</span>}
+                    </span>
+                  ),
+                },
+                { title: '', width: BOARD_GRID[4], render: () => null },
+              ]}
+            />
+          </div>
         )}
       </div>
 

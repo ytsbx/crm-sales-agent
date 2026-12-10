@@ -213,3 +213,157 @@
     border-block-start: 1px solid var(--crm-border);
   }
 }
+
+/* ===== 昨日出货业绩（工作台，2026-12-10） =====
+   两块：线下批发 / 供销渠道，各自一份排行。
+   排行 = 姓名 / 条 / 张数三列严格对齐；条长 = 本人张数 / 本块第一，
+   第一名满格，后面按比例缩短，长短差就是量级差。
+   这块只统计张数：2026-12-10 主人定「金额不统计了」，块头、行内都不再出现金额。 */
+.wb-board-wrap {
+  margin-top: var(--crm-space-3);
+}
+
+.wb-board__caption {
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: var(--crm-text-3);
+}
+
+.wb-board__empty {
+  padding: 18px 0;
+  font-size: 13px;
+  color: var(--crm-text-3);
+}
+
+/* 上下两块，各占满整行：条越长越好比，两栏并排会把条压到一两百像素 */
+.wb-boards {
+  margin-top: 12px;
+}
+
+.wb-block {
+  min-width: 0;
+}
+
+/* 两块之间一条极浅的横线，不套卡片 */
+.wb-block + .wb-block {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid #F1F4F9;
+}
+
+.wb-block__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+}
+
+.wb-block__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--crm-text);
+}
+
+.wb-block__sum {
+  font-size: 13px;
+  color: var(--crm-text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.wb-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+
+.wb-dot--local {
+  background: #2F6BFF;
+}
+
+.wb-dot--supply {
+  background: #14B8A6;
+}
+
+/* ---- 排行行 ---- */
+.wb-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wb-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 7px;
+  transition: background 0.14s ease;
+}
+
+.wb-bar:hover {
+  background: #F6F9FD;
+}
+
+.wb-bar__name {
+  flex: none;
+  width: 132px;
+  font-size: 13px;
+  color: var(--crm-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wb-bar__name--none {
+  color: #94A3B8;
+}
+
+.wb-bar__track {
+  flex: 1;
+  min-width: 0;
+  height: 8px;
+  border-radius: 4px;
+  background: #F1F4F9;
+  overflow: hidden;
+}
+
+.wb-bar__fill {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+}
+
+.wb-bar__num {
+  flex: none;
+  width: 56px;
+  text-align: right;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--crm-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.wb-bar__num small {
+  margin-left: 2px;
+  font-size: 11px;
+  font-weight: 400;
+  color: #94A3B8;
+}
+
+@media (max-width: 720px) {
+  .wb-bar {
+    gap: 10px;
+  }
+
+  .wb-bar__name {
+    width: 88px;
+    font-size: 12px;
+  }
+}

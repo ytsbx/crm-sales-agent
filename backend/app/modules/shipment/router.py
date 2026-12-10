@@ -140,6 +140,7 @@ async def list_shipments(
     order_type: str | None = None,
     keyword: str | None = None,
     owner_none: bool = False,
+    supply_only: bool | None = None,
     exclude_voided: bool = True,
     page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
 ):
@@ -147,7 +148,7 @@ async def list_shipments(
         session, date_from=_parse_dt(date_from), date_to=_parse_dt_end(date_to),
         status=status, amount_status=amount_status, attribution=attribution,
         customer_id=customer_id, sales_owner_id=sales_owner_id, shop_id=shop_id,
-        order_type=order_type, owner_none=owner_none,
+        order_type=order_type, owner_none=owner_none, supply_only=supply_only,
         keyword=keyword, page=page, page_size=page_size, exclude_voided=exclude_voided,
     )
     return ok({"items": items, "total": total, "goods_amount_total": str(goods_amount_total)})

@@ -1,3 +1,4 @@
+import { formatBeijingDate } from '../../shared/beijing-time'
 import { skuLabel } from '../../shared/sku-label'
 import { useDebouncedValue } from '../../shared/use-debounced-value'
 import { useEffect, useRef, useState } from 'react'
@@ -10,7 +11,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { emptyTextNode } from '../../shared/components/EmptyState'
-import { Button, DatePicker, Input, Modal, Popconfirm, Select, Table, Tabs, Toast } from '@douyinfe/semi-ui'
+import { Button, Checkbox, DatePicker, Input, Modal, Popconfirm, Select, Table, Tabs, Toast } from '@douyinfe/semi-ui'
 
 import {
   createOrder,
@@ -123,9 +124,13 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
     setModelInput('')
     setFilters({ order_no: '', customer_name: '', product_name: '', model: '' })
     setStatus(undefined)
+    setMine(false)
+    setSort('newest')
     setPage(1)
   }
   const [status, setStatus] = useState<string | undefined>()
+  const [mine, setMine] = useState(false)
+  const [sort, setSort] = useState<'newest' | 'oldest' | 'delivery'>('newest')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
   const [receivablesPage, setReceivablesPage] = useState(1)
@@ -145,8 +150,8 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
   })
 
   const ordersQuery = useQuery({
-    queryKey: ['orders', { ...filters, status, page, pageSize }],
-    queryFn: () => listOrders({ ...filters, status, page, page_size: pageSize }),
+    queryKey: ['orders', { ...filters, status, page, pageSize, mine, sort }],
+    queryFn: () => listOrders({ ...filters, status, page, page_size: pageSize, mine, sort }),
     enabled: activeKey === 'orders',
   })
   const receivablesQuery = useQuery({
@@ -285,6 +290,9 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
           <Link to={`/orders/${record.id}`} style={{ color: 'var(--crm-primary)' }}>
             {text}
           </Link>
+          <div style={{ marginTop: 2, fontSize: 12, color: 'var(--crm-text-3)' }}>
+            下单 {formatBeijingDate(record.created_at)}
+          </div>
           {compact && (
             <div style={{ marginTop: 2, fontSize: 12, color: 'var(--crm-text-3)' }}>
               交期 {record.delivery_date ?? '-'}
@@ -701,6 +709,20 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
                   ]}
                   showClear
                 />
+                <Checkbox checked={mine} onChange={(event) => {
+                  setMine(!!event.target.checked)
+                  setPage(1)
+                }}>只看我的</Checkbox>
+                <Select aria-label="订单排序" value={sort} style={{ width: 145 }}
+                  optionList={[
+                    { label: '下单时间从新到旧', value: 'newest' },
+                    { label: '下单时间从旧到新', value: 'oldest' },
+                    { label: '交期从近到远', value: 'delivery' },
+                  ]}
+                  onChange={(value) => {
+                    setSort(value === 'oldest' || value === 'delivery' ? value : 'newest')
+                    setPage(1)
+                  }} />
                 {/* 查询按钮统一空心蓝边（主人 2026-12-08：不要实心、不用图标），
                     与线索中心同款；输入即查后它只是「立即查一次」的兜底入口 */}
                 <Button type="primary" theme="outline" onClick={commitSearch}>
@@ -776,7 +798,7 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
             <p className="workflow-guide">{can('payment:manage')
               ? '先核对银行到账和凭证，再处理状态为「待确认」的回款。'
               : '财务确认后，回款才计入已收。可查看每笔的处理状态。'}
-              {can('order:view') && <>点订单号可回到订单详情；也可以到<Link to="/orders" style={{ margin: '0 4px' }}>订单中心</Link>按订单查。</>}
+              {can('order:view') && <>点订单号可回到订单详情；也可以到<Link to="/orders?section=crm" style={{ margin: '0 4px' }}>订单中心</Link>按订单查。</>}
             </p>
             <Table<Payment>
               className="payments-table"

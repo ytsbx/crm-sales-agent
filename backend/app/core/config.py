@@ -200,6 +200,7 @@ class Settings(BaseSettings):
     jst_shipment_drp_keyword: str = "供销"
     # 订单写回聚水潭（二期第 2 步，2026-12-09 主人拍板：人工按钮入箱、写时选店记住上次、
     # 付款状态按 CRM 已收款映射、取消仅未发货同步作废）。默认关：未批准环境绝不写单。
+    jst_order_offline_shop_ids: str = "16367943,16609339,17921617,18291345,18441363,20746590"
     jst_order_writeback_enabled: bool = False
     jst_order_writeback_minutes: int = Field(default=5, ge=1, le=1440)
     jst_shipment_business_label: str = "月结"

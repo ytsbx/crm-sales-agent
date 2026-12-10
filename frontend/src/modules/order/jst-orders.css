@@ -1,0 +1,222 @@
+.jst-orders-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.jst-orders-filters,
+.jst-orders-meta,
+.jst-orders-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.jst-orders-filters {
+  align-items: end;
+  padding-bottom: 16px;
+}
+
+.jst-orders-filter-field {
+  display: grid;
+  flex: 0 1 260px;
+  gap: 6px;
+  min-width: 0;
+  color: var(--crm-text-2);
+  font-size: 12px;
+}
+
+/* 日期区间要塞两个 2026-12-10，260px 会被 input 内边距吃掉末尾几位，
+   截成「2026-12-C」；单独给日期更宽的档，并压小字号换回空间。 */
+.jst-orders-filter-date {
+  flex: 0 1 336px;
+}
+
+.jst-orders-filter-date .semi-datepicker {
+  width: 100%;
+}
+
+/* 起止两个日期等宽、分隔符居中，文字与左侧 label 对齐 */
+.jst-orders-filter-date .semi-datepicker-range-input {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 36px;
+  background: #fff;
+  border: 1px solid var(--crm-border, #e6ebf2);
+  border-radius: 6px;
+  box-shadow: none;
+}
+
+.jst-orders-filter-date .semi-datepicker-range-input-wrapper {
+  flex: 1 1 0;
+  display: flex;
+  min-width: 0;
+}
+
+.jst-orders-filter-date .semi-datepicker-range-input-wrapper .semi-input-wrapper {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  min-width: 0;
+  height: 100%;
+}
+
+.jst-orders-filter-date .semi-input {
+  padding-left: 4px;
+  font-size: 13px;
+}
+
+.jst-orders-filter-date .semi-datepicker-range-input-separator {
+  flex: 0 0 auto;
+  padding: 0 2px;
+  color: var(--crm-text-3);
+}
+
+.jst-orders-meta {
+  align-items: baseline;
+  justify-content: space-between;
+  border-top: 1px solid var(--crm-border);
+  padding: 12px 0;
+}
+
+.jst-orders-meta strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.jst-orders-muted {
+  color: var(--crm-text-3);
+}
+
+.jst-orders-scroll {
+  overflow-x: auto;
+}
+
+.jst-orders-table {
+  min-width: 1042px;
+}
+
+/* 列宽按定义分配，不让长文案把表体撑宽（否则表头表体错位、底部多出横向滚动条） */
+.jst-orders-table table {
+  table-layout: fixed;
+}
+
+.jst-orders-table .semi-table-body {
+  overflow-x: hidden;
+}
+
+.jst-orders-table .semi-table-row-cell {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.jst-orders-column-title {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  white-space: nowrap;
+  width: 100%;
+}
+
+.jst-orders-time {
+  white-space: nowrap;
+  color: var(--crm-text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.jst-orders-number-link {
+  font-variant-numeric: tabular-nums;
+  padding-left: 4px;
+  padding-right: 4px;
+}
+
+.jst-orders-shop {
+  display: block;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jst-orders-pagination {
+  justify-content: flex-end;
+  align-items: center;
+  margin-top: 12px;
+}
+
+.jst-orders-detail-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 12px 20px;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  border: 1px solid var(--crm-border);
+  border-radius: 8px;
+  background: var(--crm-surface-low);
+}
+
+.jst-orders-detail-summary > div {
+  display: grid;
+  gap: 5px;
+}
+
+.jst-orders-detail-summary > div > span {
+  color: var(--crm-text-2);
+  font-size: 12px;
+}
+
+.jst-orders-detail-summary strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.jst-orders-progress {
+  display: grid;
+  gap: 2px;
+  text-align: left;
+}
+
+.jst-orders-progress-quantity {
+  overflow: hidden;
+  color: var(--crm-text-3);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 客户列「待确认」即认领入口：正常是灰字，可点时变主色 */
+.jst-orders-claim-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--crm-primary, #2f6df6);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.jst-orders-claim-link:hover {
+  text-decoration: underline;
+}
+
+.jst-orders-claim-new {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 12px;
+  border: 1px solid var(--crm-border, #e6ebf2);
+  border-radius: 8px;
+  background: var(--crm-bg-subtle, #fafbfc);
+}
+
+.jst-orders-claim-new-title {
+  color: var(--crm-text-3);
+  font-size: 12px;
+}
+
+/* 勾选后的批量操作条，跟在「共 N 单」右边 */
+.jst-orders-bulk {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--crm-text-2);
+}

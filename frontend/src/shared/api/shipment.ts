@@ -25,6 +25,8 @@ export interface Shipment {
   status: string
   order_type?: string | null
   drp_co_id_from?: string | null
+  /** 分销商名字：只有聚水潭订单上有，出库单本身只有一个编号（2026-12-10） */
+  distributor_name?: string | null
   labels?: string | null
   buyer_id?: string | null
   shop_buyer_id?: string | null
@@ -64,6 +66,8 @@ export interface ShipmentQuery {
   sales_owner_id?: number
   /** 只看没有业务员的单（榜的「未归属」桶口径） */
   owner_none?: boolean
+  /** true=只看供销单；false=排除供销单。业绩榜个人口径排除供销，看单要与榜一致 */
+  supply_only?: boolean
   shop_id?: string
   order_type?: string
   keyword?: string
@@ -196,9 +200,18 @@ export interface BoardRow {
   no_price_count: number
 }
 
+/** 供销渠道行：口径同个人榜（按业务员汇总），只是单独成一块展示。 */
+export type SupplyRow = BoardRow
+
+export interface BoardPayload {
+  items: BoardRow[]
+  total_goods_amount: string
+  shipment_count: number
+  supply?: { items: SupplyRow[]; total_goods_amount: string; shipment_count: number }
+}
+
 export function shipmentDailyBoard(date?: string) {
-  return api.get<{ items: BoardRow[]; total_goods_amount: string; shipment_count: number }>(
-    '/shipments/daily-board', date ? { date } : {})
+  return api.get<BoardPayload>('/shipments/daily-board', date ? { date } : {})
 }
 
 /** 订单核账行：货款一单只算一次（CRM 订单总额单源）；未接号标待核。 */

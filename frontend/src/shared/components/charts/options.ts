@@ -345,6 +345,70 @@ export function comboBarLineOption({
 }
 
 /**
+ * 横向**分组**排名条：同一个类别（业务员）下比较两个口径（线下 / 供销）。
+ *
+ * 为什么不用两排独立的排名条：两排各自按自己的金额排序，同一个人在两边位置不同、
+ * 条长又差着数量级，读者得在两张图之间来回找名字。合成一张，一行一个业务员、
+ * 两根条并排，谁线下多、谁供销多，一眼就对上（2026-12-10 工作台出货业绩）。
+ */
+export function rankGroupBarChartOption({
+  categories,
+  series,
+  format = plainNumber,
+  axisFormat,
+}: {
+  categories: string[]
+  series: SeriesDef[]
+  format?: ValueFormat
+  axisFormat?: ValueFormat
+}): EChartsOption {
+  const tokens = chartTokens()
+  // 类目轴从下往上排，倒一次让第一名显示在最上面
+  const order = categories.map((_, index) => index).reverse()
+  return {
+    grid: { left: 6, right: 70, top: 30, bottom: 2, containLabel: true },
+    legend: legend(tokens),
+    tooltip: { trigger: 'axis', ...tooltipFor(tokens, namedFormats(series, format), format) },
+    xAxis: {
+      ...valueAxis(tokens, axisFormat ?? plainNumber, false),
+      axisLabel: { show: false },
+      axisLine: { show: false },
+      axisTick: { show: false },
+    },
+    yAxis: {
+      type: 'category',
+      data: order.map((index) => categories[index]),
+      axisLabel: { color: tokens.text2, fontSize: 12 },
+      axisLine: { show: false },
+      axisTick: { show: false },
+    },
+    series: series.map((item, index) => ({
+      name: item.name,
+      type: 'bar',
+      barMaxWidth: 13,
+      barGap: '22%',
+      itemStyle: { color: colorAt(index), borderRadius: [0, 3, 3, 0] },
+      // 数值印在各自那条的末端（跟着条走，短条不会盖住长条的字）。
+      // 两个人同时有线下和供销时，短条的标签会压在长条上 —— 加白色描边，
+      // 压在任何底色上都读得清；颜色跟系列走，一眼知道这是哪根条的数。
+      label: {
+        show: true,
+        position: 'right',
+        color: colorAt(index),
+        fontSize: 11,
+        textBorderColor: tokens.surface,
+        textBorderWidth: 2,
+        formatter: (raw: unknown) => {
+          const value = Number(asParams(raw)[0]?.value ?? 0)
+          return value > 0 ? format(value) : ''
+        },
+      },
+      data: order.map((i) => item.values[i]),
+    })),
+  }
+}
+
+/**
  * 环形图：**看占比**（各来源占几成）。
  *
  * 中间的合计与右侧图例由调用方用 HTML 画（ECharts 自带图例没法显示百分比，
