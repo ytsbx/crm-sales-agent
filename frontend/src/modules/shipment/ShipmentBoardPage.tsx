@@ -204,7 +204,7 @@ export default function ShipmentBoardPage() {
         {(boardQuery.data?.supply?.items.length ?? 0) > 0 && (
           <div className="board-supply">
             <div className="board-supply-head">
-              <strong>供销渠道（电商供货）</strong>
+              <strong>供销渠道</strong>
               <span className="num-sub">
                 分销商在淘宝 / 抖音 / 拼多多等店卖货、向我们要的单；单独成栏，仍算在对应业务员头上
               </span>

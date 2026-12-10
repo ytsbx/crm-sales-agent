@@ -1058,10 +1058,13 @@ async def daily_board(session: AsyncSession, *, start: datetime, end: datetime) 
 
     def blank(**keys) -> dict:
         return {**keys, "shipment_count": 0, "goods_amount": Decimal("0"),
-                "pending_count": 0, "anomaly_count": 0, "no_price_count": 0}
+                "pending_count": 0, "anomaly_count": 0, "no_price_count": 0, "shops": set()}
 
     def accumulate(bucket: dict, row: JstShipment) -> None:
         bucket["shipment_count"] += 1
+        # 未归属桶记下涉及哪些店铺（去重），前端悬浮「未归属」时能一眼看出是哪些店没归人。
+        if bucket.get("sales_owner_id") is None and row.shop_name:
+            bucket["shops"].add(row.shop_name)
         if row.amount_status == AMOUNT_VERIFIED:
             bucket["goods_amount"] += sums.get(row.id, Decimal("0"))
         elif row.amount_status == AMOUNT_PENDING:
@@ -1086,15 +1089,21 @@ async def daily_board(session: AsyncSession, *, start: datetime, end: datetime) 
             select(User).where(User.id.in_(uids)))).scalars().all()}
 
     def rows_of(source: dict[int | None, dict]) -> list[dict]:
-        out = [{
-            "sales_owner_id": owner_id,
-            "sales_name": names.get(owner_id) if owner_id is not None else None,
-            "shipment_count": b["shipment_count"],
-            "goods_amount": str(b["goods_amount"]),
-            "pending_count": b["pending_count"],
-            "anomaly_count": b["anomaly_count"],
-            "no_price_count": b["no_price_count"],
-        } for owner_id, b in source.items()]
+        out = []
+        for owner_id, b in source.items():
+            item = {
+                "sales_owner_id": owner_id,
+                "sales_name": names.get(owner_id) if owner_id is not None else None,
+                "shipment_count": b["shipment_count"],
+                "goods_amount": str(b["goods_amount"]),
+                "pending_count": b["pending_count"],
+                "anomaly_count": b["anomaly_count"],
+                "no_price_count": b["no_price_count"],
+            }
+            # 未归属桶附上涉及店铺，供前端悬浮查看（2026-12-10 主人要求）。
+            if owner_id is None:
+                item["shops"] = sorted(b["shops"])
+            out.append(item)
         # 按出货额降序；未归属桶永远排最后，不参与名次
         out.sort(key=lambda x: (x["sales_owner_id"] is None, -Decimal(x["goods_amount"])))
         return out

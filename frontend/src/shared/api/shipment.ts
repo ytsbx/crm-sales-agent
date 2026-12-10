@@ -198,6 +198,8 @@ export interface BoardRow {
   pending_count: number
   anomaly_count: number
   no_price_count: number
+  /** 仅未归属桶返回：涉及哪些店铺（去重），悬浮「未归属」时展示 */
+  shops?: string[]
 }
 
 /** 供销渠道行：口径同个人榜（按业务员汇总），只是单独成一块展示。 */

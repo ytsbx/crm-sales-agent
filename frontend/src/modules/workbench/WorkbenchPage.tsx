@@ -7,7 +7,7 @@ import {
   IconComment,
   IconRefresh,
 } from '@douyinfe/semi-icons'
-import { Banner, Button, Checkbox, Pagination, Popconfirm, SideSheet, Table, Tag, Toast } from '@douyinfe/semi-ui'
+import { Banner, Button, Checkbox, Pagination, Popconfirm, SideSheet, Table, Tag, Toast, Tooltip } from '@douyinfe/semi-ui'
 import { Link, useNavigate } from 'react-router-dom'
 
 import {
@@ -146,7 +146,13 @@ function BoardBars({ rows, color }: { rows: BoardRow[]; color: string }) {
         return (
           <div className="wb-bar" key={row.sales_owner_id ?? 'none'}>
             <span className={row.sales_owner_id === null ? 'wb-bar__name wb-bar__name--none' : 'wb-bar__name'}>
-              {row.sales_name ?? '未归属'}
+              {row.sales_owner_id === null && row.shops?.length
+                ? (
+                  <Tooltip content={`店铺：${row.shops.join('、')}`} position="top">
+                    <span style={{ cursor: 'default', borderBottom: '1px dashed currentColor' }}>未归属</span>
+                  </Tooltip>
+                )
+                : row.sales_name ?? '未归属'}
             </span>
             <span className="wb-bar__track">
               <i className="wb-bar__fill" style={{ width: `${pct}%`, background: color }} />
@@ -169,7 +175,7 @@ function BoardBars({ rows, color }: { rows: BoardRow[]; color: string }) {
  * 拿来当"今日业绩"会让人以为出货出了大问题。
  *
  * 口径与「出货台账 → 出货业绩」一致：
- * - **线下批发** 与 **供销渠道（电商供货）** 分成两块，各排各的（主人说不用合成一块）；
+ * - **线下批发** 与 **供销渠道** 分成两块，各排各的（主人说不用合成一块）；
  * - 但两边都**按业务员汇总**——供销单是分销商在淘宝/抖音等店卖货、向我们要的单，
  *   依然算在对应业务员头上，不是另一套人；
  * - 排序按**出库张数**，金额放在悬浮里；
@@ -228,7 +234,7 @@ function ShipmentBoardCard({ date }: { date: string }) {
             <div className="wb-block__head">
               <span className="wb-block__title">
                 <i className="wb-dot wb-dot--supply" />
-                供销渠道（电商供货）
+                供销渠道
               </span>
               <span className="wb-block__sum">{supply?.shipment_count ?? 0} 张</span>
             </div>
