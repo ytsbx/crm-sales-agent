@@ -1518,97 +1518,35 @@ button.notice-item-main {
   line-height: 1.55;
 }
 
-/* 聚水潭自动覆盖：一条改动一块（2026-12-10 主人「这个通知做的不好看呀」）。
-   原来 5 条改动挤成一段，每条都是两串带【】的长商品名，读不出"改了哪、改成什么"。
-   现在：字段名一行、新值一行、旧值置灰划掉一行，最多摊两块，其余折成一句计数。 */
-.notice-diff {
-  display: block;
-  margin-top: 5px;
+/* 聚水潭自动覆盖：只报"哪个产品、动了哪些字段、共几项"（2026-12-10 主人两次
+   「不好看」）。商品全名带【】和 40+ 字，在 388px 弹层里摊开怎么排都糊；
+   明细留在「查看产品」看，通知只负责让人一眼认出"哪条生意被动过"。 */
+.notice-auto {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 3px;
+  min-width: 0;
 }
 
-.notice-diff-product {
-  display: block;
+.notice-auto-product {
+  flex: none;
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--crm-text);
   font-size: 12.5px;
   font-weight: 600;
-  line-height: 1.4;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-.notice-diff-row {
-  display: block;
-  margin-top: 6px;
-  padding-left: 8px;
-  border-left: 2px solid var(--crm-surface-high);
-}
-
-.notice-diff-meta {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--crm-text-3);
-  font-size: 11px;
-  line-height: 1.4;
-}
-
-.notice-diff-code {
-  padding: 0 4px;
-  border-radius: 3px;
-  background: var(--crm-surface-low);
-  color: var(--crm-text-2);
-  font-size: 10.5px;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.02em;
-}
-
-.notice-diff-new {
-  display: -webkit-box !important;
-  margin-top: 2px;
-  color: var(--crm-text);
-  font-size: 12.5px;
-  line-height: 1.5;
-  overflow: hidden;
-  white-space: normal !important;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-.notice-diff-old {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  margin-top: 2px;
-  overflow: hidden;
-}
-
-/* 旧值不用删除线（长商品名一划到底像涂黑，还盖住省略号），改用「旧」小标签区分 */
-.notice-diff-old-tag {
-  flex: none;
-  padding: 0 3px;
-  border: 1px solid var(--crm-surface-high);
-  border-radius: 3px;
-  color: var(--crm-text-3);
-  font-size: 10px;
-  line-height: 1.4;
-}
-
-.notice-diff-old-text {
+.notice-auto-meta {
   min-width: 0;
-  color: var(--crm-text-3);
-  font-size: 11.5px;
-  line-height: 1.45;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.notice-diff-more {
-  display: block;
-  margin-top: 6px;
   color: var(--crm-text-3);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .notice-unread-dot {
