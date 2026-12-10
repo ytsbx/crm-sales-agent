@@ -55,6 +55,38 @@ function noticeSummary(raw: string | null | undefined): string {
   return summary.length > 120 ? `${summary.slice(0, 120)}…` : summary
 }
 
+/* 2026-12-10 主人：「这个通知做的不好看呀」——原先把 5 条改动拍成一段长句，
+   旧值新值各自是一长串带【】的商品名，行行都是「」和 →，在 388px 宽的面板里
+   糊成一团。这里把正文拆回结构：一条改动一块，字段名在上、新值居中、旧值置灰。
+   解析失败（格式变了、或后端换了文案）就整体退回原来的纯文本，宁可平淡不可残缺。 */
+type AutoUpdateChange = { code: string; field: string; oldValue: string; newValue: string }
+type AutoUpdateView = { productName: string; changes: AutoUpdateChange[]; total: number }
+
+function parseAutoUpdate(raw: string | null | undefined): AutoUpdateView | null {
+  if (!raw) return null
+  // 后面那句「如不希望被覆盖，请在产品中心手工修改…」是操作指引，面板里只留一句
+  // 「查看产品」，所以在这里截掉，不参与排版（内容仍完整留在库里）
+  const body = raw.split(/如不希望被覆盖/)[0]
+  const matched = body.match(/^「(.+?)」聚水潭资料已自动更新[：:]([\s\S]*)$/)
+  if (!matched) return null
+  let rest = matched[2].trim()
+  const moreHit = rest.match(/等\s*(\d+)\s*项/)
+  const total = moreHit ? Number(moreHit[1]) : 0
+  rest = rest.replace(/等\s*\d+\s*项/, '')
+  const changes: AutoUpdateChange[] = []
+  for (const piece of rest.split('；')) {
+    // 「等 N 项」被摘掉后会留下空格+句号，逐条清理首尾空白与标点再匹配
+    const text = piece.replace(/^[\s；;]+|[\s。.；;]+$/g, '')
+    if (!text) continue
+    // 后端拼的是「SKU 99KDF-1001 SKU 名称「旧」→「新」」或「产品 名称「旧」→「新」」
+    const hit = text.match(/^(产品|SKU)\s*([^\s「]*)\s*(.+?)「([\s\S]*?)」\s*→\s*「([\s\S]*?)」$/)
+    if (!hit) return null
+    changes.push({ code: hit[2] || '', field: hit[3].trim(), oldValue: hit[4], newValue: hit[5] })
+  }
+  if (!changes.length) return null
+  return { productName: matched[1], changes, total: Math.max(total, changes.length) }
+}
+
 const LINK_BY_TYPE: Partial<Record<string, (id: number) => string>> = {
   customer: (id) => `/customers/${id}?tab=logs`,
   lead: (id) => `/leads?lead=${id}`,
@@ -255,6 +287,8 @@ export default function NotificationBell() {
           let message = noticeSummary(isRecycle
             ? item.content?.replace('系统设置 → 业务规则 → 回收待复核', '客户中心 → 回收复核')
             : item.content)
+          // 聚水潭自动覆盖：正文能拆成「一条改动一块」就按块渲染，拆不动退回纯文本
+          const autoUpdate = type === 'product_jst_auto_update' ? parseAutoUpdate(item.content) : null
           // 标题已经写在第一行，正文里再重复一遍就是废话（2026-12-08 主人「还是不够好看」）
           if (item.title && message.includes(item.title)) {
             message = message
@@ -285,7 +319,29 @@ export default function NotificationBell() {
                     {!item.read && <span className="notice-unread-dot" role="img" aria-label="未读" />}
                     <span style={{ fontWeight: item.read ? 500 : 650 }}>{item.title}</span>
                   </span>
-                  {message && <span className="notice-item-content">{displayName(message)}</span>}
+                  {autoUpdate ? (
+                    <span className="notice-diff">
+                      <span className="notice-diff-product">{autoUpdate.productName}</span>
+                      {autoUpdate.changes.slice(0, 2).map((change, index) => (
+                        <span className="notice-diff-row" key={`${change.code}-${change.field}-${index}`}>
+                          <span className="notice-diff-meta">
+                            {change.code && <span className="notice-diff-code">{change.code}</span>}
+                            <span>{change.field}</span>
+                          </span>
+                          <span className="notice-diff-new" title={change.newValue}>{change.newValue}</span>
+                          {change.oldValue && (
+                            <span className="notice-diff-old">
+                              <span className="notice-diff-old-tag">旧</span>
+                              <span className="notice-diff-old-text" title={`原值：${change.oldValue}`}>{change.oldValue}</span>
+                            </span>
+                          )}
+                        </span>
+                      ))}
+                      {autoUpdate.total > 2 && (
+                        <span className="notice-diff-more">同批还有 {autoUpdate.total - 2} 项改动</span>
+                      )}
+                    </span>
+                  ) : message && <span className="notice-item-content">{displayName(message)}</span>}
                 </Body>
                 <span className="notice-item-time">{formatBeijingTime(item.created_at)}</span>
                 <Button
