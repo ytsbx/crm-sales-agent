@@ -603,27 +603,7 @@ async def claim_shipment(
             other.attribution_status = ATTR_AUTO
             other.attribution_basis = "buyer_link" if kind == "buyer" else "drp_link"
             backfilled += 1
-    # 线下单的买家号每单临时生成，收件人+电话才稳定：同店同电话同名的历史未归属单一起挂客户。
-    # 只回填客户，不写 sales_owner_id —— 业绩归谁由每张单各自认领时确定（2026-12-10 主人口径）。
-    mobile = (row.receiver_mobile or "").strip()
-    name = (row.receiver_name or "").strip()
-    if row.shop_id and len(mobile) == 11 and mobile.isdigit() and name:
-        stmt = select(JstShipment).where(
-            JstShipment.attribution_status == ATTR_UNATTRIBUTED,
-            JstShipment.id != row.id,
-            JstShipment.status.notin_(VOID_STATUSES),
-            JstShipment.shop_id == row.shop_id,
-            JstShipment.receiver_mobile == mobile,
-            JstShipment.receiver_name == name,
-        )
-        for other in (await session.execute(stmt)).scalars().all():
-            if other.id in seen:
-                continue
-            seen.add(other.id)
-            other.customer_id = customer_id
-            other.attribution_status = ATTR_AUTO
-            other.attribution_basis = "receiver_phone"
-            backfilled += 1
+    # 同电话的相关单不再自动挂：由业务员在认领弹窗里勾选后逐单认领（2026-12-10 主人口径）。
     await write_audit(
         session, operator_id=operator_id, action="shipment_claim", business_type="jst_shipment",
         business_id=row.id, after={"customer_id": customer_id, "sales_owner_id": row.sales_owner_id,
@@ -631,6 +611,43 @@ async def claim_shipment(
     )
     await session.flush()
     return {"shipment": serialize_shipment(row), "backfilled": backfilled}
+
+
+async def related_unattributed(session: AsyncSession, *, shipment_id: int) -> dict:
+    """认领弹窗候选：同店 + 同收件人 + 同电话的其它未归属非作废出库单。
+
+    只列候选，绝不自动挂客户或写业务员；勾哪些由业务员自己定（2026-12-10 主人口径）。
+    """
+    row = await session.get(JstShipment, shipment_id)
+    if row is None:
+        raise AppError(ErrorCode.NOT_FOUND, "出货记录不存在", 404)
+    mobile = (row.receiver_mobile or "").strip()
+    name = (row.receiver_name or "").strip()
+    items: list[dict] = []
+    if row.shop_id and len(mobile) == 11 and mobile.isdigit() and name:
+        stmt = (
+            select(JstShipment)
+            .where(
+                JstShipment.id != row.id,
+                JstShipment.attribution_status == ATTR_UNATTRIBUTED,
+                JstShipment.status.notin_(VOID_STATUSES),
+                JstShipment.shop_id == row.shop_id,
+                JstShipment.receiver_mobile == mobile,
+                JstShipment.receiver_name == name,
+            )
+            .order_by(JstShipment.io_date, JstShipment.id)
+            .limit(500)
+        )
+        for other in (await session.execute(stmt)).scalars().all():
+            items.append({
+                "shipment_id": other.id,
+                "io_id": other.io_id,
+                "io_date": other.io_date.isoformat() if other.io_date else None,
+                "shop_name": other.shop_name,
+                "receiver_name": other.receiver_name,
+                "receiver_mobile": other.receiver_mobile,
+            })
+    return {"items": items, "total": len(items)}
 
 
 async def _backfill_link(session: AsyncSession, *, kind: str, key: str,
