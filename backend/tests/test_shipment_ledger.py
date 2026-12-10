@@ -143,6 +143,21 @@ async def test_sync_scope_attribution_and_rerun(ledger, monkeypatch):
 
 
 @pytest.mark.anyio
+async def test_staff_name_alone_marks_attributed(ledger, monkeypatch):
+    """面单写了业务员、对照表认不出客户：也算已归属，不能标未归属（榜按业务员分桶）。"""
+    db, session = ledger
+    db.add(User(id=7, username='qq', name='刘倩倩（主管号）', password_hash='x'))
+    db.commit()
+    pages = {2: [row(1, buyer_id='999')], 0: []}
+    monkeypatch.setattr(svc.settings, 'jst_shipment_lookback_days', 1)
+    await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
+    r = db.scalar(select(JstShipment).where(JstShipment.io_id == 1))
+    assert r.sales_owner_id == 7
+    assert r.customer_id is None
+    assert r.attribution_status == ATTR_AUTO
+
+
+@pytest.mark.anyio
 async def test_claim_links_buyer_and_future_auto(ledger):
     db, session = ledger
     db.add(Customer(id=55, name='百年羚'))

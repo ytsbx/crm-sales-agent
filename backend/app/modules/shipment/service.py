@@ -351,10 +351,14 @@ async def upsert_shipment(session: AsyncSession, row: dict, *, now: datetime) ->
             customer_id, basis = linked.customer_id, "order_link"
         existing.customer_id = customer_id
         existing.attribution_basis = basis
-        existing.attribution_status = ATTR_AUTO if customer_id else ATTR_UNATTRIBUTED
         existing.sales_owner_id = await match_sales_user(session, existing.sales_staff_name)
         if existing.sales_owner_id is None and not (existing.sales_staff_name or "").strip() and linked is not None:
             existing.sales_owner_id = linked.sales_owner_id
+        # 归属状态与榜单口径对齐：榜单按业务员分桶，面单写了业务员就已经有主人，
+        # 不能因为对照表认不出客户就把这张单标成「未归属」。
+        existing.attribution_status = (
+            ATTR_AUTO if customer_id or existing.sales_owner_id else ATTR_UNATTRIBUTED
+        )
     # 明细整单替换（ioi_id 全局唯一，先删后插不会串单）
     await session.execute(
         JstShipmentItem.__table__.delete().where(JstShipmentItem.shipment_id == existing.id)
