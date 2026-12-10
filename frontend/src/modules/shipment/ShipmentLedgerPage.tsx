@@ -228,7 +228,18 @@ export default function ShipmentLedgerPage() {
       title: '出库日期', dataIndex: 'io_date', width: 150,
       render: (v: string | null) => (v ? formatBeijingTime(v) : '—'),
     },
-    { title: '店铺', dataIndex: 'shop_name', width: 150, render: (v: string | null) => v || '—' },
+    {
+      // 店铺名常带平台前缀＋完整店名（头条放心购-抖音锦绣百货…），150px 只能显示半截，
+      // 主人 2026-12-10：居中且要把全名放出来。宽度给到 220，仍放不下时单行省略 + 悬停看全名。
+      title: '店铺', dataIndex: 'shop_name', width: 220, align: 'center' as const,
+      render: (v: string | null) => (v
+        ? (
+          <Tooltip content={v} position="top">
+            <span className="ledger-shop-name">{v}</span>
+          </Tooltip>
+        )
+        : '—'),
+    },
     {
       title: '买家 / 分销商', width: 160,
       render: (_: unknown, r: Shipment) => r.shop_buyer_id || r.receiver_name || r.drp_co_id_from || r.buyer_id || '—',
@@ -418,7 +429,7 @@ export default function ShipmentLedgerPage() {
             <>
               <Table
                 rowKey="id" columns={columns} dataSource={rows} pagination={false}
-                scroll={{ x: 1400 }} size="small" className="ledger-table"
+                scroll={{ x: 1590 }} size="small" className="ledger-table"
                 empty="没有符合条件的出库单"
               />
               <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>

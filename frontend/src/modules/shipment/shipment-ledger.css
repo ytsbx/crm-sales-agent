@@ -123,6 +123,14 @@
   padding-left: 8px !important;
   padding-right: 8px !important;
 }
+/* 店铺列：居中显示，超长单行省略、悬停 Tooltip 看全名（2026-12-10 主人要求） */
+.shipment-ledger .ledger-shop-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* ---------- 看单：哪张单 / 发了什么 / 算了多少钱（2026-12-10） ----------
    金额主行 + 灰色副行两级：主行是计入榜的明细货值，副行说明计没计入、应付是多少；
    这样「榜上那 8.9 万」和「点开逐单加起来的数」是同一口径，不会让人以为表错了。 */
