@@ -158,6 +158,37 @@ async def test_staff_name_alone_marks_attributed(ledger, monkeypatch):
 
 
 @pytest.mark.anyio
+async def test_claim_related_phone_candidates(ledger):
+    """不自动全挂：同电话相关单由候选接口列出，业务员勾一张才写一张客户+业绩。"""
+    db, session = ledger
+    db.add(Customer(id=55, name='汇馨'))
+    db.add(User(id=9, username='sally', name='刘帅帅', password_hash='x'))
+    db.commit()
+    common = dict(shop_id='1001', shop_name='线下批发', receiver_name='汇馨',
+                  receiver_mobile='17653419711')
+    pages = {2: [
+        row(1, **dict(common, buyer_id='101')),
+        row(2, **dict(common, buyer_id='202')),
+        row(3, **dict(common, buyer_id='303')),
+    ], 0: []}
+    await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
+    first = db.scalar(select(JstShipment).where(JstShipment.io_id == 1))
+    result = await svc.claim_shipment(session, shipment_id=first.id, customer_id=55,
+                                      sales_owner_id=9, operator_id=9)
+    assert result['backfilled'] == 0
+    for io_id in (2, 3):
+        r = db.scalar(select(JstShipment).where(JstShipment.io_id == io_id))
+        assert r.customer_id is None and r.sales_owner_id is None
+    candidates = await svc.related_unattributed(session, shipment_id=first.id)
+    assert candidates['total'] == 2
+    picked = candidates['items'][0]['shipment_id']
+    await svc.claim_shipment(session, shipment_id=picked, customer_id=55,
+                             sales_owner_id=9, operator_id=9)
+    picked_row = db.scalar(select(JstShipment).where(JstShipment.id == picked))
+    assert picked_row.customer_id == 55 and picked_row.sales_owner_id == 9
+
+
+@pytest.mark.anyio
 async def test_claim_links_buyer_and_future_auto(ledger):
     db, session = ledger
     db.add(Customer(id=55, name='百年羚'))

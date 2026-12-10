@@ -11,7 +11,8 @@ import { formatBeijingDate } from '../../shared/beijing-time'
 import { STATUS_LABEL, numCell } from '../shipment/shipment-shared'
 import { api } from '../../shared/api/client'
 import { createCustomer, listCustomers } from '../../shared/api/customer'
-import { claimShipment } from '../../shared/api/shipment'
+import { claimShipment, listRelatedShipments } from '../../shared/api/shipment'
+import type { RelatedShipment } from '../../shared/api/shipment'
 import { listUsers } from '../../shared/api/system'
 import { usePermissions } from '../../shared/hooks/permissions'
 import { useAuthStore } from '../../shared/store/auth'
@@ -136,6 +137,8 @@ export default function JstOrdersPage() {
   const canClaim = can('customer:update') || can('customer:assign')
   // 认领：可以单张点「待确认」，也可以勾选多张一次挂同一个客户
   const [claimRows, setClaimRows] = useState<JstOrder[] | null>(null)
+  const [relatedRows, setRelatedRows] = useState<RelatedShipment[]>([])
+  const [relatedChecked, setRelatedChecked] = useState<number[]>([])
   const [selectedKeys, setSelectedKeys] = useState<(string | number)[]>([])
   const [claimCustomer, setClaimCustomer] = useState<number | null>(null)
   const [claimOwner, setClaimOwner] = useState<number | null>(null)
@@ -176,6 +179,29 @@ export default function JstOrdersPage() {
     enabled: detail !== null && shipmentId !== null,
   })
 
+  const singleClaimShipmentId = claimRows?.length === 1
+    ? claimRows[0].shipments.find(
+        (batch) => batch.customer_id == null && !['Delete', 'Cancelled', 'SentCancelled'].includes(batch.status),
+      )?.id ?? null
+    : null
+  useEffect(() => {
+    if (singleClaimShipmentId == null) {
+      setRelatedRows([])
+      setRelatedChecked([])
+      return
+    }
+    let alive = true
+    void listRelatedShipments(singleClaimShipmentId)
+      .then((res) => {
+        if (!alive) return
+        const items = res.items ?? []
+        setRelatedRows(items)
+        setRelatedChecked(items.map((item) => item.shipment_id))
+      })
+      .catch(() => { if (alive) { setRelatedRows([]); setRelatedChecked([]) } })
+    return () => { alive = false }
+  }, [singleClaimShipmentId])
+
   const users = useQuery({
     queryKey: ['jst-order-owner-options'],
     queryFn: () => listUsers({ page: 1, page_size: 200, status: 'active' }),
@@ -186,20 +212,29 @@ export default function JstOrdersPage() {
   const claim = useMutation({
     mutationFn: async () => {
       const rows = claimRows ?? []
-      let done = 0
+      const payload = { customer_id: claimCustomer as number, sales_owner_id: claimOwner }
+      let rowDone = 0
+      let relatedDone = 0
       let backfilled = 0
+      const claimedIds = new Set<number>()
       for (const row of rows) {
         const pending = row.shipments.filter(
           (batch) => batch.customer_id == null && !['Delete', 'Cancelled', 'SentCancelled'].includes(batch.status),
         )
         if (!pending.length) continue
-        const res = await claimShipment(pending[0].id, {
-          customer_id: claimCustomer as number, sales_owner_id: claimOwner,
-        })
-        done += 1
+        const res = await claimShipment(pending[0].id, payload)
+        claimedIds.add(pending[0].id)
+        rowDone += 1
         backfilled += res.backfilled
       }
-      return { done, backfilled, skipped: rows.length - done }
+      // 勾中的相关单：一次写客户 + 业务员，业绩归当前认领人
+      for (const sid of relatedChecked) {
+        if (claimedIds.has(sid)) continue
+        const res = await claimShipment(sid, payload)
+        relatedDone += 1
+        backfilled += res.backfilled
+      }
+      return { done: rowDone + relatedDone, backfilled, skipped: rows.length - rowDone }
     },
     onSuccess: ({ done, backfilled, skipped }) => {
       const tail = skipped > 0 ? `，${skipped} 单本来就有主或没有可挂批次` : ''
@@ -208,6 +243,8 @@ export default function JstOrdersPage() {
         : `已挂 ${done} 单，之后这些买家的新单自动挂到该客户${tail}`)
       setClaimRows(null)
       setSelectedKeys([])
+      setRelatedRows([])
+      setRelatedChecked([])
       void queryClient.invalidateQueries({ queryKey: ['jst-orders'] })
     },
     onError: (e: Error) => Toast.error(e.message || '认领失败'),
@@ -436,6 +473,29 @@ export default function JstOrdersPage() {
               onChange={(v) => setClaimOwner(typeof v === 'number' ? v : null)}
               optionList={(users.data?.items ?? []).map((u) => ({ label: u.name || u.username, value: u.id }))} />
           </div>
+          {relatedRows.length > 0 && (
+            <div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                <span style={{ fontSize: 13 }}>
+                  同一收件人的相关单（已勾 {relatedChecked.length}/{relatedRows.length} 张，勾中的算这个业务员）
+                </span>
+                <Button theme="borderless" size="small" onClick={() => setRelatedChecked(
+                  relatedChecked.length === relatedRows.length ? [] : relatedRows.map((item) => item.shipment_id),
+                )}>{relatedChecked.length === relatedRows.length ? '取消全选' : '一键全选'}</Button>
+              </div>
+              <div style={{ maxHeight: 180, overflowY: 'auto', display: 'grid', gap: 4 }}>
+                {relatedRows.map((item) => (
+                  <Checkbox key={item.shipment_id}
+                    checked={relatedChecked.includes(item.shipment_id)}
+                    onChange={() => setRelatedChecked((prev) => prev.includes(item.shipment_id)
+                      ? prev.filter((id) => id !== item.shipment_id)
+                      : [...prev, item.shipment_id])}>
+                    <span style={{ fontSize: 12 }}>{item.io_id} · {(item.io_date ?? '').slice(0, 10)} · {item.shop_name ?? '—'}</span>
+                  </Checkbox>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </Modal>
     </div>

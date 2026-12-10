@@ -287,6 +287,17 @@ async def claim_shipment(
     await session.commit()
     return ok(result)
 
+
+@router.get("/shipments/{shipment_id}/related")
+async def list_related_unattributed(
+    shipment_id: int,
+    user: CurrentUser = Depends(require_permission("order:view")),
+    session: AsyncSession = Depends(get_db),
+):
+    """认领弹窗候选单：同店同收件人同电话的其它未归属出库单，只列不改。"""
+    return ok(await svc.related_unattributed(session, shipment_id=shipment_id))
+
+
 @router.get("/shipments/links/sales")
 async def list_sales_links(
     user: CurrentUser = Depends(require_permission("customer:view")),

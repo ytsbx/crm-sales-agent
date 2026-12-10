@@ -131,6 +131,19 @@ export function claimShipment(id: number, payload: { customer_id: number; sales_
   return api.post<{ shipment: Shipment; backfilled: number }>(`/shipments/${id}/claim`, payload)
 }
 
+export interface RelatedShipment {
+  shipment_id: number
+  io_id: number
+  io_date: string | null
+  shop_name: string | null
+  receiver_name: string | null
+  receiver_mobile: string | null
+}
+
+export function listRelatedShipments(id: number) {
+  return api.get<{ items: RelatedShipment[]; total: number }>(`/shipments/${id}/related`)
+}
+
 export interface ShipmentSyncStatus {
   cursor?: unknown
   /** 归属/金额三态计数（已排除作废单，与台账列表同口径） */
