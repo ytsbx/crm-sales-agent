@@ -241,8 +241,19 @@ export default function ShipmentLedgerPage() {
         : '—'),
     },
     {
-      title: '买家 / 分销商', width: 160,
-      render: (_: unknown, r: Shipment) => r.shop_buyer_id || r.receiver_name || r.drp_co_id_from || r.buyer_id || '—',
+      // 供销单优先显示分销商名（从聚水潭订单的 drp_from 带出来）；
+      // 名字拿不到时退回编号，让人至少知道是哪一家。
+      title: '买家 / 分销商', width: 170,
+      render: (_: unknown, r: Shipment) => {
+        if (r.distributor_name) {
+          return (
+            <span className="jst-drp-name" title={`分销商：${r.distributor_name}（编号 ${r.drp_co_id_from ?? '—'}）`}>
+              {r.distributor_name}
+            </span>
+          )
+        }
+        return r.shop_buyer_id || r.receiver_name || r.drp_co_id_from || r.buyer_id || '—'
+      },
     },
     {
       title: '业务员', width: 120,

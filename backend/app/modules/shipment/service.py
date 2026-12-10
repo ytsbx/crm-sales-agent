@@ -711,6 +711,7 @@ async def shipment_items_map(session: AsyncSession, shipment_ids: list[int]) -> 
 def serialize_shipment(row: JstShipment, *, customer_name: str | None = None,
                        sales_name: str | None = None,
                        crm_order_id: int | None = None, crm_order_no: str | None = None,
+                       distributor_name: str | None = None,
                        items: list[dict] | None = None) -> dict:
     data = {
 
@@ -719,7 +720,7 @@ def serialize_shipment(row: JstShipment, *, customer_name: str | None = None,
         "shop_id": row.shop_id, "shop_name": row.shop_name,
         "io_date": row.io_date.isoformat() if row.io_date else None,
         "status": row.status, "order_type": row.order_type,
-        "drp_co_id_from": row.drp_co_id_from, "labels": row.labels,
+        "drp_co_id_from": row.drp_co_id_from, "distributor_name": distributor_name, "labels": row.labels,
         "buyer_id": row.buyer_id, "shop_buyer_id": row.shop_buyer_id,
         "receiver_name": row.receiver_name,
         "pay_amount": row.pay_amount, "buyer_paid_amount": row.buyer_paid_amount,
@@ -761,6 +762,7 @@ async def list_shipments(session: AsyncSession, *, date_from=None, date_to=None,
                          attribution: str | None = None, customer_id: int | None = None,
                          sales_owner_id: int | None = None, shop_id: str | None = None,
                          order_type: str | None = None, owner_none: bool = False,
+                         supply_only: bool | None = None,
                          keyword: str | None = None, page: int = 1, page_size: int = 20,
                          exclude_voided: bool = True):
     stmt = select(JstShipment)
@@ -789,6 +791,11 @@ async def list_shipments(session: AsyncSession, *, date_from=None, date_to=None,
         stmt = stmt.where(JstShipment.shop_id == shop_id)
     if order_type:
         stmt = stmt.where(JstShipment.order_type == order_type)
+    # 供销/非供销：业绩榜个人口径要排除供销，供销口径只要供销，看单必须跟榜同口径
+    if supply_only is True:
+        stmt = stmt.where(func.coalesce(JstShipment.order_type, "").ilike(f"%{SUPPLY_KEYWORD}%"))
+    elif supply_only is False:
+        stmt = stmt.where(~func.coalesce(JstShipment.order_type, "").ilike(f"%{SUPPLY_KEYWORD}%"))
     if keyword:
         like = f"%{keyword}%"
         stmt = stmt.where(or_(JstShipment.so_id.ilike(like),
@@ -823,14 +830,54 @@ async def list_shipments(session: AsyncSession, *, date_from=None, date_to=None,
         users = {u.id: u.name for u in (await session.execute(
             select(User).where(User.id.in_(user_ids)))).scalars().all()}
     orders = await order_link_map(session, [r.o_id for r in rows])
+    distributors = await distributor_name_map(session, [r.o_id for r in rows])
     item_map = await shipment_items_map(session, [r.id for r in rows])
     return [
         serialize_shipment(r, customer_name=customers.get(r.customer_id), sales_name=users.get(r.sales_owner_id),
                            crm_order_id=(orders.get(str(r.o_id)) or (None, None))[0],
                            crm_order_no=(orders.get(str(r.o_id)) or (None, None))[1],
+                           distributor_name=distributors.get(str(r.o_id)),
                            items=item_map.get(r.id, []))
         for r in rows
     ], total, Decimal(str(goods_amount_total)).quantize(Decimal("0.01"))
+
+
+async def distributor_name_map(session: AsyncSession, o_ids) -> dict:
+    """o_id(字符串) → 分销商名字。
+
+    出库单上只有 drp_co_id_from 一串编号（14795775 这种），名字只有聚水潭订单上有
+    （订单接口的 drp_from 字段）。2026-12-10 主人定的口径：分销商按单带出来，
+    不为每家分销商单独建 CRM 客户档案。
+    """
+    from app.modules.order.jst_order_store import JstOrder
+    keys = {int(o) for o in o_ids if str(o or "").strip().isdigit()}
+    if not keys:
+        return {}
+    if session.get_bind().dialect.name == "postgresql":
+        column = JstOrder.payload.op("->>")("distributor_name")
+    else:
+        column = func.json_extract(JstOrder.payload, "$.distributor_name")
+    rows = (await session.execute(
+        select(JstOrder.order_id, column).where(JstOrder.order_id.in_(keys))
+    )).all()
+    names = {str(order_id): name for order_id, name in rows if name}
+    # 订单没落库（或聚水潭订单已归档查不到）时，退回人工对照表里的名字，
+    # 至少让「买家 / 分销商」列不是一串数字（2026-12-10）。
+    missing = {int(oid) for oid in keys if str(oid) not in names}
+    if missing:
+        drp_ids = {str(r.o_id): r.drp_co_id_from for r in (await session.execute(
+            select(JstShipment.o_id, JstShipment.drp_co_id_from).where(JstShipment.o_id.in_(missing))
+        )).all() if r.drp_co_id_from}
+        wanted = set(drp_ids.values())
+        if wanted:
+            from app.modules.shipment.model import JstDrpLink
+            linked = {link.drp_co_id: link.drp_name for link in (await session.execute(
+                select(JstDrpLink).where(JstDrpLink.drp_co_id.in_(wanted))
+            )).scalars().all() if link.drp_name}
+            for oid, drp_id in drp_ids.items():
+                if drp_id in linked:
+                    names[oid] = linked[drp_id]
+    return names
 
 
 async def order_link_map(session: AsyncSession, o_ids) -> dict:
@@ -966,6 +1013,9 @@ async def sync_status(session: AsyncSession) -> dict:
 #   未接号的聚水潭订单不猜货款，标待核，绝不把各批 pay_amount 相加冒充货款。
 
 VOID_STATUSES = ("Delete", "Cancelled")
+#: 供销单＝电商渠道供货（分销商在淘宝/抖音/拼多多等店铺卖，向我们要货）。
+#: 2026-12-10 主人口径：这类单不归某个业务员，业绩榜单列一栏，不进个人排名。
+SUPPLY_KEYWORD = "供销"
 
 # 导出 CSV 用的中文文案，与前端 shipment-shared.tsx 字典保持一致（「无」＝源单未带金额）。
 AMOUNT_LABEL_TEXT = {
@@ -992,7 +1042,12 @@ async def _shipment_goods_sums(session: AsyncSession, shipment_ids: list[int]) -
 
 
 async def daily_board(session: AsyncSession, *, start: datetime, end: datetime) -> dict:
-    """每日出货榜：按归属业务员聚合 [start, end) 出库日的非作废单。"""
+    """每日出货榜：按归属业务员聚合 [start, end) 出库日的非作废单。
+
+    2026-12-10 主人口径：供销单＝电商渠道供货（分销商在淘宝/抖音/拼多多等店卖，
+    向我们要货），这类单不归某个业务员，单独成「供销渠道」一栏按分销商汇总；
+    个人榜只算线下批发等自营单，两个口径的张数、金额都分开给。
+    """
     rows = (await session.execute(
         select(JstShipment).where(
             JstShipment.io_date >= start, JstShipment.io_date < end,
@@ -1000,30 +1055,38 @@ async def daily_board(session: AsyncSession, *, start: datetime, end: datetime) 
         )
     )).scalars().all()
     sums = await _shipment_goods_sums(session, [r.id for r in rows])
+
+    def blank(**keys) -> dict:
+        return {**keys, "shipment_count": 0, "goods_amount": Decimal("0"),
+                "pending_count": 0, "anomaly_count": 0, "no_price_count": 0}
+
+    def accumulate(bucket: dict, row: JstShipment) -> None:
+        bucket["shipment_count"] += 1
+        if row.amount_status == AMOUNT_VERIFIED:
+            bucket["goods_amount"] += sums.get(row.id, Decimal("0"))
+        elif row.amount_status == AMOUNT_PENDING:
+            bucket["pending_count"] += 1
+        elif row.amount_status == AMOUNT_ANOMALY:
+            bucket["anomaly_count"] += 1
+        elif row.amount_status == AMOUNT_NO_PRICE:
+            bucket["no_price_count"] += 1
+
     buckets: dict[int | None, dict] = {}
+    supply_buckets: dict[int | None, dict] = {}
     for r in rows:
-        b = buckets.setdefault(r.sales_owner_id, {
-            "sales_owner_id": r.sales_owner_id, "shipment_count": 0,
-            "goods_amount": Decimal("0"), "pending_count": 0, "anomaly_count": 0,
-            "no_price_count": 0,
-        })
-        b["shipment_count"] += 1
-        if r.amount_status == AMOUNT_VERIFIED:
-            b["goods_amount"] += sums.get(r.id, Decimal("0"))
-        elif r.amount_status == AMOUNT_PENDING:
-            b["pending_count"] += 1
-        elif r.amount_status == AMOUNT_ANOMALY:
-            b["anomaly_count"] += 1
-        elif r.amount_status == AMOUNT_NO_PRICE:
-            b["no_price_count"] += 1
-    uids = [k for k in buckets if k is not None]
+        # 供销单照样算在业务员头上，只是单独成一块展示，不和个人榜混在一起看
+        target = supply_buckets if SUPPLY_KEYWORD in (r.order_type or "") else buckets
+        b = target.setdefault(r.sales_owner_id, blank(sales_owner_id=r.sales_owner_id))
+        accumulate(b, r)
+
+    uids = [k for k in {**buckets, **supply_buckets} if k is not None]
     names = {}
     if uids:
         names = {u.id: u.name for u in (await session.execute(
             select(User).where(User.id.in_(uids)))).scalars().all()}
-    items = []
-    for owner_id, b in buckets.items():
-        items.append({
+
+    def rows_of(source: dict[int | None, dict]) -> list[dict]:
+        out = [{
             "sales_owner_id": owner_id,
             "sales_name": names.get(owner_id) if owner_id is not None else None,
             "shipment_count": b["shipment_count"],
@@ -1031,12 +1094,26 @@ async def daily_board(session: AsyncSession, *, start: datetime, end: datetime) 
             "pending_count": b["pending_count"],
             "anomaly_count": b["anomaly_count"],
             "no_price_count": b["no_price_count"],
-        })
-    # 榜按出货额降序；未归属桶永远排最后，不参与名次
-    items.sort(key=lambda x: (x["sales_owner_id"] is None, -Decimal(x["goods_amount"])))
+        } for owner_id, b in source.items()]
+        # 按出货额降序；未归属桶永远排最后，不参与名次
+        out.sort(key=lambda x: (x["sales_owner_id"] is None, -Decimal(x["goods_amount"])))
+        return out
+
+    items = rows_of(buckets)
+    supply_items = rows_of(supply_buckets)
+
     total = sum((Decimal(i["goods_amount"]) for i in items), Decimal("0"))
-    return {"items": items, "total_goods_amount": str(total),
-            "shipment_count": len(rows)}
+    supply_total = sum((Decimal(i["goods_amount"]) for i in supply_items), Decimal("0"))
+    return {
+        "items": items,
+        "total_goods_amount": str(total),
+        "shipment_count": sum(i["shipment_count"] for i in items),
+        "supply": {
+            "items": supply_items,
+            "total_goods_amount": str(supply_total),
+            "shipment_count": sum(i["shipment_count"] for i in supply_items),
+        },
+    }
 
 
 async def order_reconcile(session: AsyncSession, *, start: datetime, end: datetime) -> dict:

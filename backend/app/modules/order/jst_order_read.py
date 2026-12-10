@@ -1,0 +1,95 @@
+"""聚水潭 read-only order payload and attribution helpers."""
+import contextlib
+
+from sqlalchemy import distinct, func, select
+from decimal import Decimal, InvalidOperation
+import io
+import json
+import os
+from pathlib import Path
+import sys
+
+
+def _decimal(value):
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        result = Decimal(str(value))
+    except InvalidOperation:
+        return None
+    return str(result) if result.is_finite() else None
+
+
+def parse_page(result, page):
+    data = result.get("data") if isinstance(result.get("data"), dict) else result
+    rows = data.get("orders")
+    if (str(result.get("code")) != "0" or data.get("page_index") != page
+            or type(data.get("has_next")) is not bool or not isinstance(rows, list)
+            or len(rows) > 100 or (data["has_next"] and not rows)):
+        raise ValueError("Invalid order page")
+    orders = []
+    for row in rows:
+        order_id = str(row.get("o_id") or "")
+        if not order_id.isascii() or not order_id.isdecimal():
+            raise ValueError("Invalid ERP order id")
+        currency = str(row.get("currency") or "").strip().upper()
+        cny = currency in ("", "CNY", "RMB")
+        orders.append({
+            "order_id": order_id, "online_order_no": row.get("so_id"),
+            "shop": row.get("shop_name"), "ordered_at": row.get("order_date"),
+            "shop_id": str(row.get("shop_id") or "0"), "labels": row.get("labels"),
+            "distributor_id": row.get("drp_co_id_from"), "buyer_id": row.get("buyer_id"),
+            # 分销商名字只在订单接口上有（出库单只有 drp_co_id_from 一串编号）。
+            # 2026-12-10 主人定的口径：分销商一律按单带出来，不另建客户档案。
+            "distributor_name": (str(row.get("drp_from") or "").strip() or None),
+            "sales_staff_name": row.get("order_staff_name"),
+            "status": row.get("status"), "order_type": row.get("type"),
+            "amount": _decimal(row.get("pay_amount")) if cny else None,
+            "paid_amount": _decimal(row.get("paid_amount")) if cny else None,
+            "unsupported_currency": not cny,
+            "items": [
+                {"sku": item.get("sku_id"), "name": item.get("name"),
+                 "quantity": _decimal(item.get("qty"))}
+                for item in row.get("items") or []
+            ],
+        })
+    return {"items": orders, "has_next": data["has_next"]}
+
+
+def business_channel(row: dict, offline_shop_ids: set[str]) -> str | None:
+    types = {value.strip() for value in str(row.get("order_type") or "").split(",")}
+    labels = {value.strip() for value in str(row.get("labels") or "").split(",")}
+    if "供销Plus" in types:
+        return "供销分销"
+    if row.get("shop_id") in offline_shop_ids or (row.get("shop_id") == "0" and row.get("shop") == "{线下}"):
+        return "线下批发"
+    if "月结（业务用）" in labels:
+        return "业务月结"
+    return None
+
+
+def assigned_orders_stmt(owner_ids: list[int]):
+    """只有一位可确认业务员的订单才可按个人或部门授权查看。"""
+    from app.modules.shipment.model import JstShipment
+    from app.modules.shipment.service import VOID_STATUSES
+
+    owner = JstShipment.sales_owner_id
+    return (
+        select(JstShipment.o_id)
+        .where(JstShipment.o_id.is_not(None), JstShipment.status.notin_(VOID_STATUSES), owner.is_not(None))
+        .group_by(JstShipment.o_id)
+        .having(func.count(distinct(owner)) == 1, func.min(owner).in_(owner_ids))
+    )
+
+
+if __name__ == "__main__":
+    bridge_root = Path(sys.argv[1]).resolve()
+    params = json.loads(sys.argv[2])
+    sys.path.insert(0, str(bridge_root))
+    os.chdir(bridge_root)
+    with contextlib.redirect_stdout(io.StringIO()):
+        from app.clients.jst_client import JSTClient
+        result = JSTClient(db=None)._signed_request(
+            "POST", "/open/orders/single/query", params, log_to_db=False,
+        )
+    print(json.dumps(parse_page(result, params["page_index"]), ensure_ascii=False, default=str))

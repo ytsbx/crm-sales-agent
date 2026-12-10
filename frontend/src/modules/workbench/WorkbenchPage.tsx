@@ -41,6 +41,7 @@ import {
   comboBarLineOption,
   compactMoney,
 } from '../../shared/components/charts/options'
+import { shipmentDailyBoard, type BoardPayload, type BoardRow } from '../../shared/api/shipment'
 import { useAuthStore } from '../../shared/store/auth'
 import { usePermissions } from '../../shared/hooks/permissions'
 
@@ -113,6 +114,136 @@ function TrendChart({ data }: { data: TrendRow[] }) {
     />
   )
 }
+
+/** 按**出库张数**降序排，未归属永远最后（2026-12-10 主人拍板：按单数排，不按金额）。 */
+function sortBoardRows(rows: BoardRow[]) {
+  return [...rows]
+    .filter((row) => row.shipment_count > 0)
+    .sort((a, b) => {
+      if (a.sales_owner_id === null) return 1
+      if (b.sales_owner_id === null) return -1
+      return b.shipment_count - a.shipment_count
+    })
+}
+
+/**
+ * 一块里的业务员排行：一人一行，姓名 / 条 / 张数三列对齐。
+ *
+ * 条长 = 本人张数 / 本块第一名的张数，所以第一名满格，其余按比例缩短，
+ * 长短差就是量级差，扫一眼就知道谁多谁少。
+ *
+ * 2026-12-10 主人否掉了环：环的弧长在 2～7 张这个量级上几乎一样长
+ * （7/7 满圈、3/7 四成、2/7 三成，缩在 40px 的圆里看不出来），
+ * 而一条 500px 的横条，2 张和 7 张的长度差是实打实的。
+ */
+function BoardBars({ rows, color }: { rows: BoardRow[]; color: string }) {
+  const max = rows.reduce((peak, row) => Math.max(peak, row.shipment_count), 0) || 1
+  return (
+    <div className="wb-bars">
+      {rows.map((row) => {
+        // 兜底 3%：一两张的行否则只剩不到 1px 的线，看着像没画
+        const pct = Math.max(3, (row.shipment_count / max) * 100)
+        return (
+          <div className="wb-bar" key={row.sales_owner_id ?? 'none'}>
+            <span className={row.sales_owner_id === null ? 'wb-bar__name wb-bar__name--none' : 'wb-bar__name'}>
+              {row.sales_name ?? '未归属'}
+            </span>
+            <span className="wb-bar__track">
+              <i className="wb-bar__fill" style={{ width: `${pct}%`, background: color }} />
+            </span>
+            <span className="wb-bar__num">
+              {row.shipment_count}
+              <small>张</small>
+            </span>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+/**
+ * 昨日出货业绩卡（2026-12-10 主人要求从订单中心搬到工作台并图形化）。
+ *
+ * **看的是昨天不是今天**：聚水潭出库单次日才同步齐，当天看到的是半天数据，
+ * 拿来当"今日业绩"会让人以为出货出了大问题。
+ *
+ * 口径与「出货台账 → 出货业绩」一致：
+ * - **线下批发** 与 **供销渠道（电商供货）** 分成两块，各排各的（主人说不用合成一块）；
+ * - 但两边都**按业务员汇总**——供销单是分销商在淘宝/抖音等店卖货、向我们要的单，
+ *   依然算在对应业务员头上，不是另一套人；
+ * - 排序按**出库张数**，金额放在悬浮里；
+ * - 金额只算明细货值齐全的单（与台账「已核」一致），待核 / 异常 / 无价的单
+ *   计张数、不计金额。
+ */
+function ShipmentBoardCard({ date }: { date: string }) {
+  const { can } = usePermissions()
+  const allowed = can('order:view')
+  const query = useQuery({
+    queryKey: ['workbench-shipment-board', date],
+    queryFn: () => shipmentDailyBoard(date),
+    enabled: allowed,
+  })
+  if (!allowed) return null
+  const data = query.data
+  const supply = data?.supply
+  const localRows = sortBoardRows(data?.items ?? [])
+  const supplyRows = sortBoardRows(supply?.items ?? [])
+  return (
+    <SectionCard
+      title={<span className="card-title">昨日出货业绩</span>}
+      extra={
+        <Link to="/orders?section=performance" style={{ fontSize: 12, color: 'var(--crm-primary)' }}>
+          看出货台账
+        </Link>
+      }
+    >
+      <div className="wb-board__caption">
+        {date} · 聚水潭出库单按业务员汇总；供销单单独一块，但仍计入对应业务员
+      </div>
+      {query.isError ? (
+        <div role="alert" className="wb-board__empty">
+          出货业绩加载失败
+          <Button size="small" theme="borderless" loading={query.isFetching} onClick={() => void query.refetch()}>
+            重试
+          </Button>
+        </div>
+      ) : (
+        <div className="wb-boards">
+          <div className="wb-block wb-block--local">
+            <div className="wb-block__head">
+              <span className="wb-block__title">
+                <i className="wb-dot wb-dot--local" />
+                线下批发
+              </span>
+              <span className="wb-block__sum">{data?.shipment_count ?? 0} 张</span>
+            </div>
+            {localRows.length > 0 ? (
+              <BoardBars rows={localRows} color="#2F6BFF" />
+            ) : (
+              <div className="wb-board__empty">当日暂无线下出库</div>
+            )}
+          </div>
+          <div className="wb-block wb-block--supply">
+            <div className="wb-block__head">
+              <span className="wb-block__title">
+                <i className="wb-dot wb-dot--supply" />
+                供销渠道（电商供货）
+              </span>
+              <span className="wb-block__sum">{supply?.shipment_count ?? 0} 张</span>
+            </div>
+            {supplyRows.length > 0 ? (
+              <BoardBars rows={supplyRows} color="#14B8A6" />
+            ) : (
+              <div className="wb-board__empty">当日暂无供销出库</div>
+            )}
+          </div>
+        </div>
+      )}
+    </SectionCard>
+  )
+}
+
 
 const FREIGHT_DETAILS: Record<FreightDetailKind, { title: string; date: string; part: string }> = {
   order_collected: { title: '订单运费 · 向客户代收', date: '下单日期', part: '费用项目' },
@@ -260,6 +391,8 @@ export default function WorkbenchPage() {
   const risks = risksQuery.data ?? []
 
   const today = new Date()
+  // 出库单次日才同步齐，工作台的出货业绩固定看"昨天"
+  const yesterday = new Date(today.getTime() - 24 * 60 * 60 * 1000)
   const todayTasks = tasks.filter((task) => {
     if (!task.due_at) return false
     return formatBeijingDate(task.due_at) === formatBeijingDate(today)
@@ -461,6 +594,10 @@ export default function WorkbenchPage() {
         tintValues={false}
         style={{ marginTop: 'var(--crm-space-2)' }}
       />
+      {/* 昨日出货业绩（2026-12-10 主人要求从订单中心搬到工作台并图形化） */}
+      <div className="wb-board-wrap">
+        <ShipmentBoardCard date={formatBeijingDate(yesterday)} />
+      </div>
       {(salesAndFreight || sampleFreight) && (
         <div className="workbench-month-summary" role="group" aria-label="本月货款和运费">
           {salesAndFreight && (
