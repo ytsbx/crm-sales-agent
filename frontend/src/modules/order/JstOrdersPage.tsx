@@ -269,11 +269,7 @@ export default function JstOrdersPage() {
 
   return (
     <div className="page-container">
-      <PageHeader title="订单中心" subtitle="CRM 销售订单与已同步的聚水潭业务订单"
-        extra={scope === 'all' && <div className="jst-orders-nav">
-          <Link to="/orders?section=shipments">出货台账</Link>
-          <Link to="/orders?section=performance">出货业绩</Link>
-        </div>} />
+      <PageHeader title="订单中心" subtitle="CRM 销售订单与已同步的聚水潭业务订单" />
       <SectionCard className="jst-orders-card auto-height">
         <form className="jst-orders-filters"
           onSubmit={(event) => {
