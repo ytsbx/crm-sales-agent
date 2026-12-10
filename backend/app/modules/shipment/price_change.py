@@ -83,7 +83,9 @@ async def price_context(session, *, shipment_id: int, items: list[dict]) -> list
     for item in items:
         hist = by_ioi.get(int(item.get("ioi_id") or 0), [])
         item["original_price"] = hist[0]["old_price"] if hist else item.get("sale_price")
-        item["reference_price"] = ref.get(item.get("sku_id"))
+        # 优先用「这张单当时」的基础价快照；没快照才回退 CRM 当前建议零售价
+        item["reference_price"] = (item.get("base_price") if item.get("base_price") is not None
+                                   else ref.get(item.get("sku_id")))
         item["price_changes"] = hist
     return items
 

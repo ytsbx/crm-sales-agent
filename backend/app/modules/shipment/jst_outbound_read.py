@@ -17,7 +17,8 @@ MAIN_FIELDS = (
     'receiver_name', 'receiver_mobile', 'pay_amount', 'buyer_paid_amount',
     'freight', 'free_amount', 'ts', 'creator_name', 'order_staff_name',
 )
-ITEM_FIELDS = ('ioi_id', 'sku_id', 'name', 'qty', 'sale_price', 'sale_amount', 'buyer_paid_amount')
+ITEM_FIELDS = ('ioi_id', 'sku_id', 'name', 'qty', 'sale_price', 'sale_amount',
+               'buyer_paid_amount', 'sale_base_price', 'order_base_price')
 
 
 def parse_page(result, expected_page):

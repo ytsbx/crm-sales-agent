@@ -656,7 +656,7 @@ export default function ShipmentLedgerPage() {
                 { title: '单价', dataIndex: 'sale_price', width: 90 },
                 { title: '原价', dataIndex: 'original_price', width: 90,
                   render: (v: string | null) => v == null ? '—' : numCell(formatMoney(toTwoDecimals(v), 'CNY')) },
-                { title: 'CRM 报价', dataIndex: 'reference_price', width: 96,
+                { title: '当时报价', dataIndex: 'reference_price', width: 96,
                   render: (v: string | null) => v == null ? '—' : numCell(formatMoney(toTwoDecimals(v), 'CNY')) },
                 { title: '差额', width: 84, align: 'right' as const,
                   render: (_: unknown, r: ShipmentItem) => {

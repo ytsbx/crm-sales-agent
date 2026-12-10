@@ -137,6 +137,24 @@ async def test_price_change_keeps_original_and_audit(ledger):
 
 
 @pytest.mark.anyio
+async def test_base_price_snapshot_saved(ledger):
+    """这张单当时的基础售价要单独存快照，别跟成本/当前主档混。"""
+    from decimal import Decimal
+    from app.modules.shipment.jst_outbound_read import parse_page
+    parsed = parse_page({'data': {'datas': [{'io_id': 1, 'items': [{
+        'ioi_id': 11, 'sku_id': 'SKU-1', 'name': '桶', 'qty': '2',
+        'sale_price': '50', 'sale_amount': '100',
+        'sale_base_price': '60', 'order_base_price': None,
+    }]}], 'page_index': 1, 'has_next': False}}, 1)
+    assert parsed['records'][0]['items'][0]['sale_base_price'] == '60'
+    db, session = ledger
+    row_data = row(1, items=[parsed['records'][0]['items'][0]])
+    await svc.run_sync(session, reader=reader_factory({2: [row_data], 0: []}), now=NOW)
+    item = db.scalar(select(JstShipmentItem).where(JstShipmentItem.ioi_id == 11))
+    assert item.base_price == Decimal('60')
+
+
+@pytest.mark.anyio
 async def test_sync_scope_attribution_and_rerun(ledger, monkeypatch):
     db, session = ledger
     db.add(User(id=7, username='qq', name='刘倩倩（主管号）', password_hash='x'))

@@ -96,6 +96,8 @@ class JstShipmentItem(Base, IdMixin):
     qty: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
     sale_price: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
     sale_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
+    #: 这张单当时聚水潭给的基础售价（sale_base_price）快照，不是成本；用于单价核对
+    base_price: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
     buyer_paid_amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
     #: 行级单价×数量是否算得平；None=缺输入没法核
     line_ok: Mapped[bool | None] = mapped_column(nullable=True)

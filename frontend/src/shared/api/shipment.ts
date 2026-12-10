@@ -10,6 +10,8 @@ export interface ShipmentItem {
   qty?: string | null
   sale_price?: string | null
   sale_amount?: string | null
+  /** 这张单当时聚水潭给的基础售价快照，不是成本 */
+  base_price?: string | null
   line_ok?: boolean | null
   /** 原始单价：没改过就是当前价；改过则取最早一条改价记录的改前价 */
   original_price?: string | null

@@ -373,6 +373,7 @@ async def upsert_shipment(session: AsyncSession, row: dict, *, now: datetime) ->
                 qty=_dec(item.get("qty")),
                 sale_price=_dec(item.get("sale_price")),
                 sale_amount=_dec(item.get("sale_amount")),
+                base_price=_dec(item.get("sale_base_price")),
                 buyer_paid_amount=_dec(item.get("buyer_paid_amount")),
                 line_ok=line_ok.get(position),
             )
@@ -984,7 +985,8 @@ async def get_shipment(session: AsyncSession, shipment_id: int) -> dict:
     )).scalars().all()
     item_rows = [
         {"id": i.id, "ioi_id": i.ioi_id, "sku_id": i.sku_id, "name": i.name, "qty": i.qty,
-         "sale_price": i.sale_price, "sale_amount": i.sale_amount, "line_ok": i.line_ok}
+         "sale_price": i.sale_price, "sale_amount": i.sale_amount,
+         "base_price": i.base_price, "line_ok": i.line_ok}
         for i in items
     ]
     # 原价 / CRM 报价 / 改价历史一并摆出来，由业务员自己判断要不要改（不拦、不核对）
