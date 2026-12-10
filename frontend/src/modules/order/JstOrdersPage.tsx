@@ -32,6 +32,8 @@ interface JstOrder {
   channel: string
   customer_name: string | null
   salesperson_name: string | null
+  /** 聚水潭「导入订单」操作账号：只作待认领提示，不代表业绩归属。 */
+  import_operator?: string | null
   amount: string | null
   paid_amount?: string | null
   unsupported_currency: boolean
@@ -326,7 +328,12 @@ export default function JstOrdersPage() {
                     setClaimNew({ name: '', type: '企业', phone: '', remark: '' })
                   }}>待确认</button>
                   : <span className="jst-orders-muted">待确认</span> },
-            { title: '业务员', dataIndex: 'salesperson_name', width: 112, render: assignee },
+            { title: '业务员', dataIndex: 'salesperson_name', width: 112,
+              render: (name: string | null, row: JstOrder) => name
+                ? assignee(name)
+                : row.import_operator
+                  ? <span className="jst-orders-muted" title={`聚水潭导入账号：${row.import_operator}；只是提示，不代表业绩归属`}>导入：{row.import_operator}</span>
+                  : assignee(null) },
             { title: <span className="jst-orders-column-title">整单应付 <HelpTip forLabel="整单应付"
               text="聚水潭原订单的应付金额。每笔订单显示一次，空值表示接口未提供。" /></span>, width: 102, align: 'right',
               render: (_: unknown, row: JstOrder) => numCell(
