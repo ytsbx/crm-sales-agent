@@ -74,14 +74,12 @@ function parseAutoUpdate(raw: string | null | undefined): AutoUpdateView | null 
   const total = moreHit ? Number(moreHit[1]) : 0
   rest = rest.replace(/等\s*\d+\s*项/, '')
   const changes: AutoUpdateChange[] = []
-  for (const piece of rest.split('；')) {
-    // 「等 N 项」被摘掉后会留下空格+句号，逐条清理首尾空白与标点再匹配
-    const text = piece.replace(/^[\s；;]+|[\s。.；;]+$/g, '')
-    if (!text) continue
-    // 后端拼的是「SKU 99KDF-1001 SKU 名称「旧」→「新」」或「产品 名称「旧」→「新」」。
-    // 编号必须是"带空格的独立一段"，否则「产品 名称」会把"名"误吃成编号、字段只剩"称"
-    const hit = text.match(/^(产品|SKU)\s*(?:([^\s「]+)\s+)?(.+?)「([\s\S]*?)」\s*→\s*「([\s\S]*?)」$/)
-    if (!hit) return null
+  // 2026-12-10 修复：不能按「；」切。后端用「；」拼多条改动，但组合装子件的值本身
+  // 就含「；」（旧值 0030519×1；KDF-10×1），按分隔符切会把这一条劈成碎片、整条
+  // 解析失败，最后退回原始长文——看着像摘要版没生效。
+  // 改成全局匹配「产品/SKU …「旧」→「新」」：值里有多少分号都不影响分条。
+  const pattern = /(产品|SKU)\s*(?:([^\s「]+)\s+)?(.+?)「([\s\S]*?)」\s*→\s*「([\s\S]*?)」/g
+  for (const hit of rest.matchAll(pattern)) {
     changes.push({ code: hit[2] || '', field: hit[3].trim(), oldValue: hit[4], newValue: hit[5] })
   }
   if (!changes.length) return null
