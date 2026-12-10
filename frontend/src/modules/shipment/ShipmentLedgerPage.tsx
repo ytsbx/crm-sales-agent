@@ -257,7 +257,19 @@ export default function ShipmentLedgerPage() {
     },
     {
       title: '业务员', width: 120,
-      render: (_: unknown, r: Shipment) => r.sales_name || r.sales_staff_name || '—',
+      render: (_: unknown, r: Shipment) => {
+        const name = r.sales_name || r.sales_staff_name
+        if (name) return name
+        // 没写业务员（外部系统导入单常见）：悬浮显示店铺全名，店铺名里常带业务员花名
+        //（如「线下批发-木棉（Sally）」），让人一眼看出该归给谁，而不是干瞪着一个「—」。
+        return r.shop_name
+          ? (
+            <Tooltip content={`店铺：${r.shop_name}`} position="top">
+              <span style={{ color: 'var(--crm-text-3)' }}>—</span>
+            </Tooltip>
+          )
+          : '—'
+      },
     },
     {
       title: '客户', width: 160,
