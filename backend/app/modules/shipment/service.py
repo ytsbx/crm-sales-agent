@@ -583,6 +583,7 @@ async def claim_shipment(
         backfill_key = ("drp", row.drp_co_id_from)
     await session.flush()
     backfilled = 0
+    seen = {row.id}
     if backfill_key is not None:
         kind, key = backfill_key
         stmt = select(JstShipment).where(
@@ -595,9 +596,33 @@ async def claim_shipment(
         else:
             stmt = stmt.where(JstShipment.drp_co_id_from == key)
         for other in (await session.execute(stmt)).scalars().all():
+            if other.id in seen:
+                continue
+            seen.add(other.id)
             other.customer_id = customer_id
             other.attribution_status = ATTR_AUTO
             other.attribution_basis = "buyer_link" if kind == "buyer" else "drp_link"
+            backfilled += 1
+    # 线下单的买家号每单临时生成，收件人+电话才稳定：同店同电话同名的历史未归属单一起挂客户。
+    # 只回填客户，不写 sales_owner_id —— 业绩归谁由每张单各自认领时确定（2026-12-10 主人口径）。
+    mobile = (row.receiver_mobile or "").strip()
+    name = (row.receiver_name or "").strip()
+    if row.shop_id and len(mobile) == 11 and mobile.isdigit() and name:
+        stmt = select(JstShipment).where(
+            JstShipment.attribution_status == ATTR_UNATTRIBUTED,
+            JstShipment.id != row.id,
+            JstShipment.status.notin_(VOID_STATUSES),
+            JstShipment.shop_id == row.shop_id,
+            JstShipment.receiver_mobile == mobile,
+            JstShipment.receiver_name == name,
+        )
+        for other in (await session.execute(stmt)).scalars().all():
+            if other.id in seen:
+                continue
+            seen.add(other.id)
+            other.customer_id = customer_id
+            other.attribution_status = ATTR_AUTO
+            other.attribution_basis = "receiver_phone"
             backfilled += 1
     await write_audit(
         session, operator_id=operator_id, action="shipment_claim", business_type="jst_shipment",

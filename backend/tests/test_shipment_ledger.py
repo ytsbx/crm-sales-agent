@@ -143,6 +143,33 @@ async def test_sync_scope_attribution_and_rerun(ledger, monkeypatch):
 
 
 @pytest.mark.anyio
+async def test_claim_backfills_same_receiver_phone(ledger):
+    """线下买家号每单临时生成：同店同收件人+电话的历史未归属单一起挂客户，但不带业务员业绩。"""
+    db, session = ledger
+    db.add(Customer(id=55, name='汇馨'))
+    db.add(User(id=9, username='sally', name='刘帅帅', password_hash='x'))
+    db.commit()
+    common = dict(shop_id='1001', shop_name='线下批发', receiver_name='汇馨',
+                  receiver_mobile='17653419711')
+    pages = {2: [
+        row(1, **dict(common, buyer_id='101')),
+        row(2, **dict(common, buyer_id='202')),
+        row(3, **dict(common, buyer_id='303')),
+    ], 0: []}
+    await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
+    first = db.scalar(select(JstShipment).where(JstShipment.io_id == 1))
+    result = await svc.claim_shipment(session, shipment_id=first.id, customer_id=55,
+                                      sales_owner_id=9, operator_id=9)
+    assert result['backfilled'] == 2
+    for io_id in (2, 3):
+        r = db.scalar(select(JstShipment).where(JstShipment.io_id == io_id))
+        assert r.customer_id == 55
+        assert r.attribution_basis == 'receiver_phone'
+        # 业绩归属不自动带：其它单的业务员仍为空，等各自认领
+        assert r.sales_owner_id is None
+
+
+@pytest.mark.anyio
 async def test_claim_links_buyer_and_future_auto(ledger):
     db, session = ledger
     db.add(Customer(id=55, name='百年羚'))
