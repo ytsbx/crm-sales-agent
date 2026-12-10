@@ -987,6 +987,9 @@ async def get_shipment(session: AsyncSession, shipment_id: int) -> dict:
          "sale_price": i.sale_price, "sale_amount": i.sale_amount, "line_ok": i.line_ok}
         for i in items
     ]
+    # 原价 / CRM 报价 / 改价历史一并摆出来，由业务员自己判断要不要改（不拦、不核对）
+    from app.modules.shipment.price_change import price_context
+    item_rows = await price_context(session, shipment_id=row.id, items=item_rows)
     customer = await session.get(Customer, row.customer_id) if row.customer_id else None
     owner = await session.get(User, row.sales_owner_id) if row.sales_owner_id else None
     orders = await order_link_map(session, [row.o_id])

@@ -3,6 +3,7 @@ import type { PageResult } from '../types'
 
 /** 出货台账（2026-12-09 一期）：只抄业务单，平台零售不进 CRM。 */
 export interface ShipmentItem {
+  id: number
   ioi_id: number
   sku_id?: string | null
   name?: string | null
@@ -10,6 +11,17 @@ export interface ShipmentItem {
   sale_price?: string | null
   sale_amount?: string | null
   line_ok?: boolean | null
+  /** 原始单价：没改过就是当前价；改过则取最早一条改价记录的改前价 */
+  original_price?: string | null
+  /** CRM 当前报价（按 SKU 编码取建议零售价），查不到为空、不判对错 */
+  reference_price?: string | null
+  price_changes?: {
+    old_price: string | null
+    new_price: string
+    reason: string
+    changed_by: string
+    changed_at: string | null
+  }[]
 }
 
 export interface Shipment {
@@ -129,6 +141,14 @@ export function getShipment(id: number) {
 
 export function claimShipment(id: number, payload: { customer_id: number; sales_owner_id?: number | null }) {
   return api.post<{ shipment: Shipment; backfilled: number }>(`/shipments/${id}/claim`, payload)
+}
+
+/** 人工改单价：原因必填，改前改后与改动人全程留痕，绝不静默覆盖。 */
+export function changeShipmentItemPrice(shipmentId: number, itemId: number,
+                                        payload: { sale_price: string; reason: string }) {
+  return api.post<{ item_id: number; old_price: string | null; new_price: string; reason: string }>(
+    `/shipments/${shipmentId}/items/${itemId}/price`, payload,
+  )
 }
 
 export interface RelatedShipment {

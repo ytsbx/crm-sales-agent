@@ -8,10 +8,10 @@ import { IconChevronDown, IconChevronUp, IconInfoCircle, IconSetting } from '@do
 
 import { createCustomer, listCustomers } from '../../shared/api/customer'
 import {
-  claimShipment, exportShipments, getShipment, listBuyerLinks, listDrpLinks, listSalesLinks, listShipments,
+  changeShipmentItemPrice, claimShipment, exportShipments, getShipment, listBuyerLinks, listDrpLinks, listSalesLinks, listShipments,
   saveBuyerLink, saveDrpLink, saveSalesLink, shipmentFacets, shipmentOrderReconcile,
   shipmentSyncStatus, triggerShipmentSync,
-  type ReconcileRow, type SalesLink, type Shipment,
+  type ReconcileRow, type SalesLink, type Shipment, type ShipmentItem,
 } from '../../shared/api/shipment'
 import { listUsers } from '../../shared/api/system'
 import { formatBeijingTime } from '../../shared/beijing-time'
@@ -46,6 +46,10 @@ function CustomerSelect({ value, onChange }: { value?: number | null; onChange: 
 
 export default function ShipmentLedgerPage() {
   const { can } = usePermissions()
+  // 改价：信息摆在详情里，业务员自己决定改不改；改就必填原因并留痕
+  const [priceEdit, setPriceEdit] = useState<ShipmentItem | null>(null)
+  const [newPrice, setNewPrice] = useState('')
+  const [priceReason, setPriceReason] = useState('')
   const queryClient = useQueryClient()
   const [tab, setTab] = useState('ledger')
   // 口径说明默认收起：点小三角展开，不再铺一大块浅蓝横幅
@@ -119,6 +123,19 @@ export default function ShipmentLedgerPage() {
     queryKey: ['shipment-detail', detailId],
     queryFn: () => getShipment(detailId as number),
     enabled: detailId != null,
+  })
+  const priceMutation = useMutation({
+    mutationFn: () => changeShipmentItemPrice(detailId as number, priceEdit!.id, {
+      sale_price: newPrice.trim(), reason: priceReason.trim(),
+    }),
+    onSuccess: () => {
+      Toast.success('单价已改，原价、改动人、原因已留痕')
+      setPriceEdit(null)
+      setNewPrice('')
+      setPriceReason('')
+      void detail.refetch()
+    },
+    onError: (e: Error) => Toast.error(e.message || '改价失败'),
   })
   const users = useQuery({
     queryKey: ['shipment-owner-options'],
@@ -637,7 +654,21 @@ export default function ShipmentLedgerPage() {
                 { title: '名称', dataIndex: 'name' },
                 { title: '数量', dataIndex: 'qty', width: 90 },
                 { title: '单价', dataIndex: 'sale_price', width: 90 },
+                { title: '原价', dataIndex: 'original_price', width: 90,
+                  render: (v: string | null) => v == null ? '—' : numCell(formatMoney(toTwoDecimals(v), 'CNY')) },
+                { title: 'CRM 报价', dataIndex: 'reference_price', width: 96,
+                  render: (v: string | null) => v == null ? '—' : numCell(formatMoney(toTwoDecimals(v), 'CNY')) },
+                { title: '差额', width: 84, align: 'right' as const,
+                  render: (_: unknown, r: ShipmentItem) => {
+                    if (r.reference_price == null || r.sale_price == null) return '—'
+                    const diff = Number(r.sale_price) - Number(r.reference_price)
+                    return `${diff > 0 ? '+' : ''}${diff.toFixed(2)}`
+                  } },
                 { title: '明细金额', dataIndex: 'sale_amount', width: 100 },
+                { title: '操作', width: 62,
+                  render: (_: unknown, r: ShipmentItem) => can('price:manage')
+                    ? <a onClick={() => { setPriceEdit(r); setNewPrice(r.sale_price ?? ''); setPriceReason('') }}>改价</a>
+                    : '—' },
                 {
                   title: '单价×数量', dataIndex: 'line_ok', width: 100,
                   render: (v: boolean | null) => v == null
@@ -648,6 +679,33 @@ export default function ShipmentLedgerPage() {
             />
           </div>
         ) : <Button onClick={() => void detail.refetch()}>读取失败，点击重试</Button>}
+      </Modal>
+      <Modal title="改单价" visible={priceEdit != null} okText="确认改价"
+        okButtonProps={{ disabled: !newPrice.trim() || !priceReason.trim() }}
+        confirmLoading={priceMutation.isPending}
+        onOk={() => priceMutation.mutate()}
+        onCancel={() => { setPriceEdit(null); setNewPrice(''); setPriceReason('') }}>
+        <div style={{ display: 'grid', gap: 10 }}>
+          <div style={{ fontSize: 13 }}>
+            SKU：{priceEdit?.sku_id ?? '—'}　原价：{priceEdit?.original_price ?? '—'}　当前：{priceEdit?.sale_price ?? '—'}
+          </div>
+          <div>
+            <div style={{ marginBottom: 6, fontSize: 13 }}>新单价</div>
+            <Input value={newPrice} onChange={setNewPrice} placeholder="例如 38.00" />
+          </div>
+          <div>
+            <div style={{ marginBottom: 6, fontSize: 13 }}>改价原因（必填，会留痕）</div>
+            <Input value={priceReason} onChange={setPriceReason} placeholder="例如：录入时小数点错位，按报价修正" />
+          </div>
+          {(priceEdit?.price_changes ?? []).length > 0 && (
+            <div style={{ fontSize: 12, maxHeight: 120, overflowY: 'auto', color: 'var(--semi-color-text-2)' }}>
+              <div style={{ marginBottom: 4 }}>这行改过 {priceEdit!.price_changes!.length} 次：</div>
+              {priceEdit!.price_changes!.map((c, idx) => (
+                <div key={idx}>{c.changed_at?.slice(0, 19) ?? '—'} · {c.changed_by} · {c.old_price ?? '—'} → {c.new_price} · {c.reason}</div>
+              ))}
+            </div>
+          )}
+        </div>
       </Modal>
 
       <Modal

@@ -1,5 +1,7 @@
 """出货台账接口入参。"""
 
+from decimal import Decimal
+
 from pydantic import BaseModel, Field
 
 
@@ -23,3 +25,9 @@ class DrpLinkIn(BaseModel):
 class SalesLinkIn(BaseModel):
     jst_name: str = Field(min_length=1, max_length=128)
     user_id: int = Field(gt=0)
+
+
+class ShipmentPriceChangeIn(BaseModel):
+    """人工改单价：原因必填，改前改后全程留痕。"""
+    sale_price: Decimal = Field(ge=0)
+    reason: str = Field(min_length=1, max_length=500)

@@ -167,6 +167,7 @@ export const SHARED_ACTION_LABELS: Record<string, string> = {
   'settle_return': '退货结算（抵扣/退款）',
   'ship': '发货',
   'ship_batch': '批次发货',
+  'shipment_price_change': '出货改价',
   'sign': '登记签署',
   'sku_master_confirm_local': '确认本地 SKU 资料',
   'sku_master_diff_confirm': '核定主数据差异',

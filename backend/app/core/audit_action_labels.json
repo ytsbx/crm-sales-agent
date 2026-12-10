@@ -211,5 +211,6 @@
   "pool_add_follower": "公海添加跟进人",
   "product_name_change_resolve": "核定聚水潭资料",
   "add_media_link": "添加合同媒体链接",
-  "delete_media_link": "删除合同媒体链接"
+  "delete_media_link": "删除合同媒体链接",
+  "shipment_price_change": "出货改价"
 }

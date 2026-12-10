@@ -24,6 +24,9 @@ from app.modules.shipment.model import (
 )
 from app.modules.user.model import User
 from conftest import SyncSessionAsAsync, make_engine, make_user
+from app.modules.shipment.price_change import (
+    JstShipmentPriceChange, change_item_price, price_context,
+)
 
 NOW = datetime(2026, 12, 9, 6, 0, tzinfo=UTC)
 
@@ -32,7 +35,7 @@ NOW = datetime(2026, 12, 9, 6, 0, tzinfo=UTC)
 def ledger():
     engine = make_engine()
     for model in (JstShipment, JstShipmentItem, JstBuyerLink, JstDrpLink, JstSalesLink,
-                  ExternalSyncWatermark, IntegrationLog, AuditLog):
+                  JstShipmentPriceChange, ExternalSyncWatermark, IntegrationLog, AuditLog):
         model.__table__.create(engine, checkfirst=True)
     from app.modules.order.model import SalesOrder
     SalesOrder.__table__.create(engine, checkfirst=True)
@@ -105,6 +108,32 @@ async def test_amount_gate_no_price_drp(ledger):
                          'sale_price': None, 'sale_amount': None}])
     status, _, _ = svc.amount_check(retail)
     assert status == AMOUNT_PENDING
+
+
+@pytest.mark.anyio
+async def test_price_change_keeps_original_and_audit(ledger):
+    """改价必填原因；原价取最早一次改前价，改两次也不丢；明细金额按数量重算。"""
+    db, session = ledger
+    pages = {2: [row(1)], 0: []}
+    await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
+    shipment = db.scalar(select(JstShipment).where(JstShipment.io_id == 1))
+    item = db.scalar(select(JstShipmentItem).where(JstShipmentItem.ioi_id == 11))
+    original = item.sale_price
+    with pytest.raises(Exception):
+        await change_item_price(session, shipment_id=shipment.id, item_id=item.id,
+                                new_price=Decimal('38'), reason='  ', operator_id=9)
+    result = await change_item_price(session, shipment_id=shipment.id, item_id=item.id,
+                                     new_price=Decimal('38'), reason='按报价修正', operator_id=9)
+    assert result['old_price'] == original
+    assert item.sale_price == Decimal('38') and item.sale_amount == Decimal('76')
+    await change_item_price(session, shipment_id=shipment.id, item_id=item.id,
+                            new_price=Decimal('40'), reason='二次修正', operator_id=9)
+    ctx = await price_context(session, shipment_id=shipment.id, items=[{
+        'ioi_id': item.ioi_id, 'sku_id': item.sku_id, 'sale_price': item.sale_price,
+    }])
+    assert ctx[0]['original_price'] == original
+    assert len(ctx[0]['price_changes']) == 2
+    assert ctx[0]['price_changes'][0]['reason'] == '按报价修正'
 
 
 @pytest.mark.anyio

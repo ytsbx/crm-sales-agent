@@ -14,7 +14,9 @@ from app.core.database import get_db
 from app.core.deps import CurrentUser, require_permission
 from app.core.response import ok
 from app.modules.shipment import service as svc
-from app.modules.shipment.schema import BuyerLinkIn, DrpLinkIn, SalesLinkIn, ShipmentClaim
+from app.modules.shipment.schema import (
+    BuyerLinkIn, DrpLinkIn, SalesLinkIn, ShipmentClaim, ShipmentPriceChangeIn,
+)
 
 router = APIRouter(tags=["出货台账"])
 logger = logging.getLogger(__name__)
@@ -284,6 +286,22 @@ async def claim_shipment(
 ):
     result = await svc.claim_shipment(session, shipment_id=shipment_id, customer_id=body.customer_id,
                                       sales_owner_id=body.sales_owner_id, operator_id=user.id)
+    await session.commit()
+    return ok(result)
+
+
+@router.post("/shipments/{shipment_id}/items/{item_id}/price")
+async def change_shipment_item_price(
+    shipment_id: int,
+    item_id: int,
+    body: ShipmentPriceChangeIn,
+    user: CurrentUser = Depends(require_permission("price:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    """人工改单价：必填原因，全程留痕；不回写聚水潭、不自动改整单口径。"""
+    from app.modules.shipment.price_change import change_item_price as do_change
+    result = await do_change(session, shipment_id=shipment_id, item_id=item_id,
+                             new_price=body.sale_price, reason=body.reason, operator_id=user.id)
     await session.commit()
     return ok(result)
 
