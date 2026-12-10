@@ -78,13 +78,23 @@ function parseAutoUpdate(raw: string | null | undefined): AutoUpdateView | null 
     // 「等 N 项」被摘掉后会留下空格+句号，逐条清理首尾空白与标点再匹配
     const text = piece.replace(/^[\s；;]+|[\s。.；;]+$/g, '')
     if (!text) continue
-    // 后端拼的是「SKU 99KDF-1001 SKU 名称「旧」→「新」」或「产品 名称「旧」→「新」」
-    const hit = text.match(/^(产品|SKU)\s*([^\s「]*)\s*(.+?)「([\s\S]*?)」\s*→\s*「([\s\S]*?)」$/)
+    // 后端拼的是「SKU 99KDF-1001 SKU 名称「旧」→「新」」或「产品 名称「旧」→「新」」。
+    // 编号必须是"带空格的独立一段"，否则「产品 名称」会把"名"误吃成编号、字段只剩"称"
+    const hit = text.match(/^(产品|SKU)\s*(?:([^\s「]+)\s+)?(.+?)「([\s\S]*?)」\s*→\s*「([\s\S]*?)」$/)
     if (!hit) return null
     changes.push({ code: hit[2] || '', field: hit[3].trim(), oldValue: hit[4], newValue: hit[5] })
   }
   if (!changes.length) return null
   return { productName: matched[1], changes, total: Math.max(total, changes.length) }
+}
+
+/* 摘要只回答三件事：哪个产品、动了哪些字段、一共几项。
+   具体旧值新值留给「查看产品」——388px 的弹层里把商品全名摊开，怎么排都是糊的。 */
+function autoUpdateSummary(view: AutoUpdateView): string {
+  const fields = Array.from(new Set(view.changes.map((change) => change.field.replace(/^SKU\s*/, ''))))
+  const shown = fields.slice(0, 3)
+  const head = shown.join('、')
+  return view.total > shown.length ? `${head}等 ${view.total} 项` : head
 }
 
 const LINK_BY_TYPE: Partial<Record<string, (id: number) => string>> = {
@@ -320,26 +330,9 @@ export default function NotificationBell() {
                     <span style={{ fontWeight: item.read ? 500 : 650 }}>{item.title}</span>
                   </span>
                   {autoUpdate ? (
-                    <span className="notice-diff">
-                      <span className="notice-diff-product">{autoUpdate.productName}</span>
-                      {autoUpdate.changes.slice(0, 2).map((change, index) => (
-                        <span className="notice-diff-row" key={`${change.code}-${change.field}-${index}`}>
-                          <span className="notice-diff-meta">
-                            {change.code && <span className="notice-diff-code">{change.code}</span>}
-                            <span>{change.field}</span>
-                          </span>
-                          <span className="notice-diff-new" title={change.newValue}>{change.newValue}</span>
-                          {change.oldValue && (
-                            <span className="notice-diff-old">
-                              <span className="notice-diff-old-tag">旧</span>
-                              <span className="notice-diff-old-text" title={`原值：${change.oldValue}`}>{change.oldValue}</span>
-                            </span>
-                          )}
-                        </span>
-                      ))}
-                      {autoUpdate.total > 2 && (
-                        <span className="notice-diff-more">同批还有 {autoUpdate.total - 2} 项改动</span>
-                      )}
+                    <span className="notice-auto">
+                      <span className="notice-auto-product">{autoUpdate.productName}</span>
+                      <span className="notice-auto-meta">{autoUpdateSummary(autoUpdate)}</span>
                     </span>
                   ) : message && <span className="notice-item-content">{displayName(message)}</span>}
                 </Body>
