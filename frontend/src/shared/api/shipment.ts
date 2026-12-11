@@ -80,6 +80,10 @@ export interface ShipmentQuery {
   sales_owner_id?: number
   /** 只看没有业务员的单（榜的「未归属」桶口径） */
   owner_none?: boolean
+  /** 2026-12-11：聚水潭写了名字、CRM 没账号的「名字桶」，按 trim 后的原文精确过滤 */
+  sales_staff_name?: string
+  /** 只看聚水潭名字也为空的单（未归属桶的新口径） */
+  staff_blank?: boolean
   /** true=只看供销单；false=排除供销单。业绩榜个人口径排除供销，看单要与榜一致 */
   supply_only?: boolean
   shop_id?: string
@@ -228,12 +232,18 @@ export function listOrderShipments(orderId: number) {
   return api.get<{ items: Shipment[] }>(`/shipments/of-order/${orderId}`)
 }
 
-/** 每日出货榜行（2026-12-09 主人拍板 A 出货额口径）：未归属桶 sales_owner_id=null。 */
+/** 每日出货榜行（2026-12-09 主人拍板 A 出货额口径）。
+ *  2026-12-11 起一人一桶：owner_key 是桶的唯一标识——
+ *  "u:<用户id>" 有 CRM 账号、"n:<聚水潭名字>" 只有单上名字、"unassigned" 两者都没有。 */
 export interface BoardRow {
+  owner_key: string
   sales_owner_id: number | null
   sales_name: string | null
+  /** 聚水潭单上写的业务员原文（名字桶时同时用作 sales_name） */
+  sales_staff_name?: string | null
   shipment_count: number
   goods_amount: string
+  counted_amount_count?: number
   pending_count: number
   anomaly_count: number
   no_price_count: number
@@ -244,15 +254,34 @@ export interface BoardRow {
 /** 供销渠道行：口径同个人榜（按业务员汇总），只是单独成一块展示。 */
 export type SupplyRow = BoardRow
 
+export interface ProductRankRow {
+  sku: string
+  name: string | null
+  qty: string
+  shipment_count: number
+}
+
+export interface CustomerRankRow {
+  customer_id: number | null
+  customer_name: string | null
+  shipment_count: number
+  amount: string | null
+  missing_amount_count: number
+}
+
 export interface BoardPayload {
   items: BoardRow[]
   total_goods_amount: string
   shipment_count: number
   supply?: { items: SupplyRow[]; total_goods_amount: string; shipment_count: number }
+  rankings?: {
+    products: ProductRankRow[]
+    customers: { offline: CustomerRankRow[]; supply: CustomerRankRow[] } | null
+  }
 }
 
-export function shipmentDailyBoard(date?: string) {
-  return api.get<BoardPayload>('/shipments/daily-board', date ? { date } : {})
+export function shipmentDailyBoard(date?: string, includeRankings?: boolean) {
+  return api.get<BoardPayload>('/shipments/daily-board', { date, include_rankings: includeRankings })
 }
 
 /** 订单核账行：货款一单只算一次（CRM 订单总额单源）；未接号标待核。 */

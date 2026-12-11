@@ -5,13 +5,17 @@ customer:assign；手动同步=product:manage（与聚水潭产品同步同一�
 """
 
 import logging
-from datetime import datetime
+from datetime import date, datetime, timedelta
+from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Response
+from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.data_scope import scoped_owner_ids
 from app.core.database import get_db
 from app.core.deps import CurrentUser, require_permission
+from app.core.errors import AppError, ErrorCode
 from app.core.response import ok
 from app.modules.shipment import service as svc
 from app.modules.shipment.schema import (
@@ -142,6 +146,8 @@ async def list_shipments(
     order_type: str | None = None,
     keyword: str | None = None,
     owner_none: bool = False,
+    sales_staff_name: str | None = None,
+    staff_blank: bool = False,
     supply_only: bool | None = None,
     exclude_voided: bool = True,
     page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100),
@@ -150,7 +156,9 @@ async def list_shipments(
         session, date_from=_parse_dt(date_from), date_to=_parse_dt_end(date_to),
         status=status, amount_status=amount_status, attribution=attribution,
         customer_id=customer_id, sales_owner_id=sales_owner_id, shop_id=shop_id,
-        order_type=order_type, owner_none=owner_none, supply_only=supply_only,
+        order_type=order_type, owner_none=owner_none,
+        sales_staff_name=sales_staff_name, staff_blank=staff_blank,
+        supply_only=supply_only,
         keyword=keyword, page=page, page_size=page_size, exclude_voided=exclude_voided,
     )
     return ok({"items": items, "total": total, "goods_amount_total": str(goods_amount_total)})
@@ -232,6 +240,7 @@ async def daily_board(
     user: CurrentUser = Depends(require_permission("order:view")),
     session: AsyncSession = Depends(get_db),
     date: str | None = None,
+    include_rankings: bool = False,
 ):
     """每日出货榜（A 出货额口径）：默认前一天；按归属业务员聚合，作废排除。"""
     from datetime import timedelta
@@ -240,7 +249,10 @@ async def daily_board(
     if start is None:
         start = (datetime.now(ZoneInfo("Asia/Shanghai")) - timedelta(days=1)).replace(
             hour=0, minute=0, second=0, microsecond=0)
-    return ok(await svc.daily_board(session, start=start, end=start + timedelta(days=1)))
+    return ok(await svc.daily_board(
+        session, start=start, end=start + timedelta(days=1),
+        ranking_user=user if include_rankings else None,
+    ))
 
 
 @router.get("/shipments/order-reconcile")
@@ -266,6 +278,71 @@ async def list_shipments_of_order(
     session: AsyncSession = Depends(get_db),
 ):
     return ok({"items": await svc.list_shipments_of_order(session, order_id)})
+
+
+@router.get("/shipments/board-details")
+async def shipment_board_details(
+    day: date,
+    view: Literal["count", "amount", "products", "customers"],
+    entry: str = Query(min_length=1, max_length=64),
+    supply_only: bool | None = None,
+    page: int = Query(1, ge=1),
+    user: CurrentUser = Depends(require_permission("order:view")),
+    session: AsyncSession = Depends(get_db),
+):
+    return ok(await svc.board_shipments(
+        session, user=user, start=_parse_dt(day.isoformat()), view=view,
+        entry=entry, supply_only=supply_only, page=page,
+    ))
+
+
+@router.get("/shipments/claim-queue")
+async def list_claim_queue(
+    kind: Literal["customer", "owner"],
+    user: CurrentUser = Depends(require_permission("order:view")),
+    session: AsyncSession = Depends(get_db),
+    day: date | None = None,
+    keyword: str | None = Query(None, max_length=100),
+    supply_only: bool | None = None,
+    page: int = Query(1, ge=1),
+):
+    start = _parse_dt(day.isoformat()) if day else None
+    items, total, _ = await svc.list_shipments(
+        session, date_from=start,
+        date_to=start + timedelta(days=1, microseconds=-1) if start else None,
+        supply_only=supply_only, keyword=keyword, page=page, page_size=20,
+        queue_kind=kind, queue_owner_ids=await scoped_owner_ids(session, user),
+    )
+    # 公共认领池只显示识别所需的线索。
+    fields = ("id", "io_id", "o_id", "shop_name", "io_date", "status", "distributor_name",
+              "drp_co_id_from", "receiver_name", "sales_name", "sales_staff_name",
+              "sales_owner_id", "items_brief", "order_type")
+    return ok({"items": [
+        {**{key: item.get(key) for key in fields}, "has_customer": item.get("customer_id") is not None}
+        for item in items
+    ], "total": total})
+
+
+class QueueClaim(BaseModel):
+    kind: Literal["customer", "owner"]
+    customer_id: int | None = None
+
+
+@router.post("/shipments/claim-queue/{shipment_id}")
+async def claim_queue_shipment(
+    shipment_id: int,
+    body: QueueClaim,
+    user: CurrentUser = Depends(require_permission("customer:update", "customer:assign")),
+    session: AsyncSession = Depends(get_db),
+):
+    if not user.has("order:view"):
+        raise AppError(ErrorCode.FORBIDDEN, "没有查看订单的权限", 403)
+    result = await svc.claim_shipment(
+        session, shipment_id=shipment_id, customer_id=body.customer_id, sales_owner_id=None,
+        operator_id=user.id, preserve_sales_owner=True, queue_user=user, queue_kind=body.kind,
+    )
+    await session.commit()
+    return ok({"backfilled": result["backfilled"]})
 
 
 @router.get("/shipments/{shipment_id}")

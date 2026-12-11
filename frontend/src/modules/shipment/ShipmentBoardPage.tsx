@@ -28,7 +28,7 @@ function itemsText(record: Shipment): string {
 export default function ShipmentBoardPage() {
   const [boardDate, setBoardDate] = useState<string>(() =>
     new Date(Date.now() + 8 * 3600_000 - 86400_000).toISOString().slice(0, 10))
-  const [drillOwner, setDrillOwner] = useState<number | 'unattributed' | null>(null)
+  const [drillOwner, setDrillOwner] = useState<string | null>(null)
   const [drillPage, setDrillPage] = useState(1)
   const [detailId, setDetailId] = useState<number | null>(null)
 
@@ -43,9 +43,12 @@ export default function ShipmentBoardPage() {
       exclude_voided: true,
       /* 个人榜口径已排除供销单，看单必须同口径，否则张数对不上 */
       supply_only: false,
-      sales_owner_id: typeof drillOwner === 'number' ? drillOwner : undefined,
-      /* 未归属桶＝没有业务员，不是「归属状态未归属」，口径必须跟榜一行对上 */
-      owner_none: drillOwner === 'unattributed' ? true : undefined,
+      // 桶编码：u:<用户id> / n:<聚水潭名字> / unassigned（2026-12-11）
+      sales_owner_id: drillOwner?.startsWith('u:') ? Number(drillOwner.slice(2)) : undefined,
+      sales_staff_name: drillOwner?.startsWith('n:') ? drillOwner.slice(2) : undefined,
+      /* 名字桶和未归属桶都要求 CRM 没挂人；未归属桶还要求聚水潭名字为空 */
+      owner_none: drillOwner !== null && !drillOwner.startsWith('u:') ? true : undefined,
+      staff_blank: drillOwner === 'unassigned' ? true : undefined,
     }),
     enabled: drillOwner !== null,
   })
@@ -56,7 +59,7 @@ export default function ShipmentBoardPage() {
   })
 
   /* 换人或换日期都回第一页，免得停在上一个人的第 3 页看到空表 */
-  const openDrill = (owner: number | 'unattributed' | null) => {
+  const openDrill = (owner: string | null) => {
     setDrillOwner(owner)
     setDrillPage(1)
   }
@@ -95,16 +98,16 @@ export default function ShipmentBoardPage() {
           <div role="status" style={{ padding: 24, textAlign: 'center' }}><Spin />正在汇总当日出货…</div>
         ) : (
           <Table<BoardRow>
-            rowKey={(r) => (r ? (r.sales_owner_id === null ? 'unattributed' : String(r.sales_owner_id)) : '')}
+            rowKey={(r) => (r ? r.owner_key : '')}
             size="small" pagination={false} className="board-table"
             expandIcon={() => <span />}
             dataSource={boardQuery.data?.items ?? []}
             empty="当天没有非作废出库单"
-            expandedRowKeys={drillOwner === null ? [] : [drillOwner === 'unattributed' ? 'unattributed' : String(drillOwner)]}
+            expandedRowKeys={drillOwner === null ? [] : [drillOwner]}
             onExpandedRowsChange={(keys) => {
               const first = (keys ?? [])[0]
-              const k = typeof first === 'string' || typeof first === 'number' ? String(first) : undefined
-              openDrill(k === undefined ? null : k === 'unattributed' ? 'unattributed' : Number(k))
+              const k = typeof first === 'string' || typeof first === 'number' ? String(first) : null
+              openDrill(k)
             }}
             expandedRowRender={() => (
               drillQuery.isLoading && !drillQuery.data ? <div style={{ padding: 12 }}><Spin />正在读取当日单据…</div> : (
@@ -179,7 +182,7 @@ export default function ShipmentBoardPage() {
               )
             )}
             columns={[
-              { title: '业务员', dataIndex: 'sales_name', width: BOARD_GRID[0], render: (v: string | null, r: BoardRow) => (r.sales_owner_id === null ? <Tag color="orange" size="small">未归属</Tag> : (v || `#${r.sales_owner_id}`)) },
+              { title: '业务员', dataIndex: 'sales_name', width: BOARD_GRID[0], render: (v: string | null, r: BoardRow) => (r.owner_key === 'unassigned' ? <Tag color="orange" size="small">未归属</Tag> : (v || `#${r.sales_owner_id}`)) },
               { title: '出库张数', dataIndex: 'shipment_count', width: BOARD_GRID[1], align: 'right' as const, render: (v: number) => numCell(String(v)) },
               { dataIndex: 'goods_amount', width: BOARD_GRID[2], align: 'right' as const, title: numTitle('出货额（已核）'), render: (v: string) => numCell(formatMoney(toTwoDecimals(v), 'CNY')) },
               { title: '待核 / 异常 / 无', width: BOARD_GRID[3], render: (_: unknown, r: BoardRow) => (
@@ -194,9 +197,9 @@ export default function ShipmentBoardPage() {
                 <Button size="small" theme="light" type="primary" onClick={(event) => {
                   // 阻断冒泡：看单/收起只走按钮自身逻辑，不触发任何行级点击行为
                   event.stopPropagation()
-                  const key = r.sales_owner_id === null ? 'unattributed' : r.sales_owner_id
+                  const key = r.owner_key
                   openDrill(drillOwner === key ? null : key)
-                }}>{drillOwner === (r.sales_owner_id === null ? 'unattributed' : r.sales_owner_id) ? '收起' : '看单'}</Button>
+                }}>{drillOwner === r.owner_key ? '收起' : '看单'}</Button>
               ) },
             ]}
           />
@@ -210,14 +213,14 @@ export default function ShipmentBoardPage() {
               </span>
             </div>
             <Table<SupplyRow>
-              rowKey={(r) => (r ? (r.sales_owner_id === null ? 'unattributed' : String(r.sales_owner_id)) : '')}
+              rowKey={(r) => (r ? r.owner_key : '')}
               size="small" pagination={false} className="board-table"
               dataSource={boardQuery.data?.supply?.items ?? []}
               empty="当天没有供销单"
               columns={[
                 {
                   title: '业务员', dataIndex: 'sales_name', width: BOARD_GRID[0],
-                  render: (v: string | null, r: SupplyRow) => (r.sales_owner_id === null
+                  render: (v: string | null, r: SupplyRow) => (r.owner_key === 'unassigned'
                     ? <Tag color="orange" size="small">未归属</Tag>
                     : (v || `#${r.sales_owner_id}`)),
                 },

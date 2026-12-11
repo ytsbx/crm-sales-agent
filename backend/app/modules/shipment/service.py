@@ -26,9 +26,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import write_audit
 from app.core.config import settings
+from app.core.data_scope import scoped_owner_ids
 from app.core.database import SessionLocal
+from app.core.deps import CurrentUser
 from app.core.errors import AppError, ErrorCode
 from app.modules.customer.model import Customer
+from app.modules.customer.visibility import assert_customer_in_scope, customer_scope_clause_from
 from app.modules.erp import collection as erp_collection
 from app.modules.integration.model import IntegrationLog
 from app.modules.shipment.model import (
@@ -534,11 +537,13 @@ async def claim_shipment(
     session: AsyncSession,
     *,
     shipment_id: int,
-    customer_id: int,
+    customer_id: int | None,
     sales_owner_id: int | None,
     operator_id: int,
     now: datetime | None = None,
     preserve_sales_owner: bool = False,
+    queue_user: CurrentUser | None = None,
+    queue_kind: str | None = None,
 ) -> dict:
     """人工认领：挂客户 + 定业务员 + 建对照 + 回填同买家历史未归属单。"""
     moment = now or _now()
@@ -547,9 +552,38 @@ async def claim_shipment(
     )).scalars().first()
     if row is None:
         raise AppError(ErrorCode.NOT_FOUND, f"出货记录 {shipment_id} 不存在", 404)
-    customer = await session.get(Customer, customer_id)
+    if queue_user is not None:
+        owner_ids = await scoped_owner_ids(session, queue_user)
+        if row.sales_owner_id is not None and owner_ids is not None and row.sales_owner_id not in owner_ids:
+            raise AppError(ErrorCode.DATA_SCOPE_DENIED, "这张出库单不在你的数据范围内", 403)
+        if row.status in (*VOID_STATUSES, "SentCancelled") or (
+            queue_kind == "customer" and row.status != "Confirmed"
+        ):
+            raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "这张出库单当前不能认领", 422)
+        if (queue_kind == "customer" and row.customer_id is not None
+                or queue_kind == "owner" and row.sales_owner_id is not None):
+            raise AppError(ErrorCode.VERSION_CONFLICT, "这张出库单已认领，请刷新清单", 409)
+        if queue_kind == "owner":
+            source_name = (row.sales_staff_name or "").strip()
+            if source_name and source_name != queue_user.name:
+                raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "聚水潭已记录业务员，请先核对业务员映射", 422)
+            if row.customer_id is not None:
+                row.sales_owner_id = queue_user.id
+                await write_audit(
+                    session, operator_id=queue_user.id, action="shipment_claim", business_type="jst_shipment",
+                    business_id=row.id, after={"customer_id": row.customer_id, "sales_owner_id": row.sales_owner_id},
+                )
+                await session.flush()
+                return {"shipment": serialize_shipment(row), "backfilled": 0}
+            preserve_sales_owner = False
+        sales_owner_id = queue_user.id if row.sales_owner_id is None else None
+    customer = await session.get(Customer, customer_id) if customer_id is not None else None
     if customer is None or customer.deleted_at is not None:
-        raise AppError(ErrorCode.NOT_FOUND, f"客户 {customer_id} 不存在", 404)
+        raise AppError(ErrorCode.NOT_FOUND, "请选择有效的客户档案", 404)
+    if queue_user is not None:
+        if not queue_user.has("customer:view"):
+            raise AppError(ErrorCode.FORBIDDEN, "没有查看客户的权限", 403)
+        await assert_customer_in_scope(session, queue_user, customer)
     existing_sales_owner = row.sales_owner_id is not None or bool((row.sales_staff_name or "").strip())
     if sales_owner_id is not None and not (preserve_sales_owner and existing_sales_owner):
         owner = await session.get(User, sales_owner_id)
@@ -572,6 +606,8 @@ async def claim_shipment(
         if link is None:
             link = JstBuyerLink(shop_id=row.shop_id, buyer_id=row.buyer_id)
             session.add(link)
+        if queue_user is not None and link.customer_id not in (None, customer_id):
+            raise AppError(ErrorCode.VERSION_CONFLICT, "这位买家已有客户对照，请先核对客户档案", 409)
         link.customer_id = customer_id
         link.buyer_name = row.shop_buyer_id or row.receiver_name
         link.confirmed_by = operator_id
@@ -584,6 +620,8 @@ async def claim_shipment(
         if link is None:
             link = JstDrpLink(drp_co_id=row.drp_co_id_from)
             session.add(link)
+        if queue_user is not None and link.customer_id not in (None, customer_id):
+            raise AppError(ErrorCode.VERSION_CONFLICT, "这位买家已有客户对照，请先核对客户档案", 409)
         link.customer_id = customer_id
         link.confirmed_by = operator_id
         link.confirmed_at = moment
@@ -598,6 +636,8 @@ async def claim_shipment(
             # 作废单不算数：不拿被撤的旧单去给同买家历史单挂客户（2026-12-10）
             JstShipment.status.notin_(VOID_STATUSES),
         )
+        if queue_user is not None:
+            stmt = stmt.where(JstShipment.customer_id.is_(None), JstShipment.status != "SentCancelled").with_for_update()
         if kind == "buyer":
             stmt = stmt.where(JstShipment.shop_id == row.shop_id, JstShipment.buyer_id == key)
         else:
@@ -811,10 +851,28 @@ async def list_shipments(session: AsyncSession, *, date_from=None, date_to=None,
                          attribution: str | None = None, customer_id: int | None = None,
                          sales_owner_id: int | None = None, shop_id: str | None = None,
                          order_type: str | None = None, owner_none: bool = False,
+                         sales_staff_name: str | None = None, staff_blank: bool = False,
                          supply_only: bool | None = None,
                          keyword: str | None = None, page: int = 1, page_size: int = 20,
-                         exclude_voided: bool = True):
+                         exclude_voided: bool = True,
+                         queue_kind: str | None = None,
+                         queue_owner_ids: list[int] | None = None,
+                         board_sku: str | None = None,
+                         board_owner_ids: list[int] | None = None):
     stmt = select(JstShipment)
+    if queue_kind == "customer":
+        stmt = stmt.where(JstShipment.customer_id.is_(None), JstShipment.status == "Confirmed")
+        if queue_owner_ids is not None:
+            stmt = stmt.where(or_(JstShipment.sales_owner_id.is_(None), JstShipment.sales_owner_id.in_(queue_owner_ids)))
+    elif queue_kind == "owner":
+        stmt = stmt.where(JstShipment.sales_owner_id.is_(None), JstShipment.status != "SentCancelled")
+    if board_owner_ids is not None:
+        stmt = stmt.where(or_(JstShipment.sales_owner_id.is_(None), JstShipment.sales_owner_id.in_(board_owner_ids)))
+    if board_sku is not None:
+        stmt = stmt.where(select(JstShipmentItem.id).where(
+            JstShipmentItem.shipment_id == JstShipment.id, JstShipmentItem.sku_id == board_sku,
+            JstShipmentItem.qty > 0,
+        ).exists())
     if exclude_voided:
         stmt = stmt.where(JstShipment.status.notin_(VOID_STATUSES))
     if date_from:
@@ -836,6 +894,18 @@ async def list_shipments(session: AsyncSession, *, date_from=None, date_to=None,
         # （客户挂上了、业务员还空着的单，桶里算未归属但状态是自动归属），
         # 看单必须按桶的口径取，否则张数对不上（2026-12-10）。
         stmt = stmt.where(JstShipment.sales_owner_id.is_(None))
+    # 2026-12-11 主人口径：聚水潭单上写了业务员名字的，直接按名字单独成一桶（不进「未归属」）。
+    # 名字桶按 trim 后的原文精确匹配；「未归属」桶则要求名字也为空。
+    if sales_staff_name:
+        stmt = stmt.where(
+            JstShipment.sales_owner_id.is_(None),
+            func.trim(JstShipment.sales_staff_name) == sales_staff_name,
+        )
+    if staff_blank:
+        stmt = stmt.where(
+            JstShipment.sales_owner_id.is_(None),
+            func.coalesce(func.trim(JstShipment.sales_staff_name), "") == "",
+        )
     if shop_id:
         stmt = stmt.where(JstShipment.shop_id == shop_id)
     if order_type:
@@ -847,10 +917,20 @@ async def list_shipments(session: AsyncSession, *, date_from=None, date_to=None,
         stmt = stmt.where(~func.coalesce(JstShipment.order_type, "").ilike(f"%{SUPPLY_KEYWORD}%"))
     if keyword:
         like = f"%{keyword}%"
-        stmt = stmt.where(or_(JstShipment.so_id.ilike(like),
-                              func.cast(JstShipment.io_id, String).ilike(like),
-                              JstShipment.shop_buyer_id.ilike(like),
-                              JstShipment.receiver_name.ilike(like)))
+        criteria = [
+            JstShipment.so_id.ilike(like), func.cast(JstShipment.io_id, String).ilike(like),
+            JstShipment.shop_buyer_id.ilike(like), JstShipment.receiver_name.ilike(like),
+        ]
+        if queue_kind is not None:
+            criteria += [
+                func.cast(JstShipment.o_id, String).ilike(like), JstShipment.shop_name.ilike(like),
+                JstShipment.drp_co_id_from.ilike(like),
+                select(JstShipmentItem.id).where(
+                    JstShipmentItem.shipment_id == JstShipment.id,
+                    or_(JstShipmentItem.name.ilike(like), JstShipmentItem.sku_id.ilike(like)),
+                ).exists(),
+            ]
+        stmt = stmt.where(or_(*criteria))
     total = int((await session.execute(select(func.count()).select_from(stmt.subquery()))).scalar_one())
     # 当前筛选条件的货值合计（客户档案「出货」页签要显示"这个客户一共发了多少钱"）。
     # 两条规矩：
@@ -1099,7 +1179,183 @@ async def _shipment_goods_sums(session: AsyncSession, shipment_ids: list[int]) -
     return {int(sid): _dec(total) or Decimal("0") for sid, total in rows}
 
 
-async def daily_board(session: AsyncSession, *, start: datetime, end: datetime) -> dict:
+async def _board_rankings(
+    session: AsyncSession,
+    user: CurrentUser,
+    rows: list[JstShipment],
+    counted_amounts: dict[int, Decimal],
+    first_shipments: dict[int, int],
+) -> dict:
+    confirmed_ids = [row.id for row in rows if row.status == "Confirmed"]
+    sku = JstShipmentItem.sku_id
+    qty = func.sum(JstShipmentItem.qty).label("qty")
+    products = (await session.execute(
+        select(sku, func.max(JstShipmentItem.name), qty,
+               func.count(func.distinct(JstShipmentItem.shipment_id)))
+        .where(JstShipmentItem.shipment_id.in_(confirmed_ids), sku.is_not(None),
+               sku != "", JstShipmentItem.qty > 0)
+        .group_by(sku)
+        .order_by(qty.desc(), sku)
+    )).all() if confirmed_ids else []
+    result = {
+        "products": [{"sku": code, "name": name, "qty": str(total), "shipment_count": count}
+                     for code, name, total, count in products],
+        "customers": None,
+    }
+    if not user.has("customer:view"):
+        return result
+
+    owner_ids = await scoped_owner_ids(session, user)
+    owners = None if owner_ids is None else set(owner_ids)
+    visible_rows = [row for row in rows if row.status == "Confirmed"
+                    and (owners is None or row.sales_owner_id in owners)]
+    customer_ids = {row.customer_id for row in visible_rows if row.customer_id is not None}
+    names = {}
+    if customer_ids:
+        stmt = select(Customer.id, Customer.name).where(
+            Customer.id.in_(customer_ids), Customer.deleted_at.is_(None),
+        )
+        scope = customer_scope_clause_from(owner_ids)
+        if scope is not None:
+            stmt = stmt.where(scope)
+        names = dict((await session.execute(stmt)).all())
+
+    channels: dict[str, dict] = {"offline": {}, "supply": {}}
+    for row in visible_rows:
+        cid = row.customer_id
+        if cid is not None and cid not in names:
+            continue
+        channel = "supply" if SUPPLY_KEYWORD in (row.order_type or "") else "offline"
+        bucket = channels[channel].setdefault(cid, {
+            "customer_id": cid, "customer_name": names.get(cid),
+            "shipment_count": 0, "amount": None, "missing_amount_count": 0,
+        })
+        bucket["shipment_count"] += 1
+        amount = counted_amounts.get(row.id)
+        if amount is not None:
+            bucket["amount"] = (bucket["amount"] or Decimal("0")) + amount
+        elif channel == "offline" or row.o_id is None or first_shipments.get(row.o_id) == row.id:
+            bucket["missing_amount_count"] += 1
+
+    result["customers"] = {}
+    for channel, buckets in channels.items():
+        ranked = sorted(buckets.values(), key=lambda row: (
+            row["customer_id"] is None, row["amount"] is None,
+            -(row["amount"] or Decimal("0")), row["customer_id"] or 0,
+        ))
+        result["customers"][channel] = [
+            {**row, "amount": str(row["amount"]) if row["amount"] is not None else None}
+            for row in ranked
+        ]
+    return result
+
+
+async def _board_amounts(session: AsyncSession, rows: list[JstShipment]):
+    from app.modules.order.jst_paid import supply_paid_amounts
+
+    supply_orders = {r.o_id for r in rows if r.o_id is not None and r.status == "Confirmed"
+                     and SUPPLY_KEYWORD in (r.order_type or "")}
+    # A split shipment owns the paid amount on its first confirmed dispatch, across days.
+    first_shipments = {}
+    if supply_orders:
+        first_rows = (await session.execute(
+            select(JstShipment.o_id, JstShipment.id)
+            .where(JstShipment.o_id.in_(supply_orders), JstShipment.status == "Confirmed",
+                   JstShipment.order_type.contains(SUPPLY_KEYWORD), JstShipment.io_date.is_not(None))
+            .order_by(JstShipment.io_date, JstShipment.id)
+        )).all()
+        for oid, shipment_id in first_rows:
+            first_shipments.setdefault(oid, shipment_id)
+    supply_amounts = await supply_paid_amounts(session, supply_orders)
+    sums = await _shipment_goods_sums(
+        session, [r.id for r in rows if SUPPLY_KEYWORD not in (r.order_type or "")],
+    )
+
+    counted_amounts = {}
+    for row in rows:
+        if SUPPLY_KEYWORD not in (row.order_type or ""):
+            if row.amount_status == AMOUNT_VERIFIED and row.id in sums:
+                counted_amounts[row.id] = sums[row.id]
+        elif first_shipments.get(row.o_id) == row.id and row.o_id in supply_amounts:
+            counted_amounts[row.id] = supply_amounts[row.o_id]
+    return counted_amounts, first_shipments
+
+
+async def board_shipments(
+    session: AsyncSession, *, user: CurrentUser, start: datetime, view: str,
+    entry: str, supply_only: bool | None, page: int,
+) -> dict:
+    owner_ids = await scoped_owner_ids(session, user)
+    customer_view = view == "customers"
+    if customer_view and not user.has("customer:view"):
+        raise AppError(ErrorCode.FORBIDDEN, "没有查看客户的权限", 403)
+    is_product = view == "products"
+    is_unassigned = entry == "unassigned" and not is_product
+    entry_id = None
+    # 2026-12-11：聚水潭写了业务员、但 CRM 没这个账号的单，按名字单独成桶，入口编码 "n:<名字>"。
+    staff_name = None
+    if not is_product and not is_unassigned:
+        if entry.startswith("n:"):
+            staff_name = entry[2:].strip()
+            if not staff_name or len(staff_name) > 64:
+                raise AppError(ErrorCode.PARAM_ERROR, "榜单条目无效", 422)
+        else:
+            if not entry.isascii() or not entry.isdecimal() or len(entry) > 18:
+                raise AppError(ErrorCode.PARAM_ERROR, "榜单条目无效", 422)
+            entry_id = int(entry)
+            if entry_id < 1:
+                raise AppError(ErrorCode.PARAM_ERROR, "榜单条目无效", 422)
+    if customer_view and entry_id is not None:
+        customer = await session.get(Customer, entry_id)
+        if customer is None or customer.deleted_at is not None:
+            raise AppError(ErrorCode.NOT_FOUND, "客户档案不存在", 404)
+        await assert_customer_in_scope(session, user, customer)
+    items, total, _ = await list_shipments(
+        session, date_from=start, date_to=start + timedelta(days=1, microseconds=-1),
+        supply_only=supply_only if not is_product else None,
+        status="Confirmed" if (customer_view or is_product) else None,
+        customer_id=entry_id if customer_view else None,
+        sales_owner_id=entry_id if not (customer_view or is_product) else None,
+        owner_none=(is_unassigned or staff_name is not None) and not customer_view,
+        sales_staff_name=staff_name if not customer_view else None,
+        staff_blank=is_unassigned and not customer_view,
+        queue_kind="customer" if customer_view and is_unassigned else None,
+        board_owner_ids=owner_ids, board_sku=entry if is_product else None,
+        page=page, page_size=20,
+    )
+    amounts, first_shipments = {}, {}
+    if items and view in ("amount", "customers"):
+        models = (await session.execute(
+            select(JstShipment).where(JstShipment.id.in_([item["id"] for item in items])),
+        )).scalars().all()
+        amounts, first_shipments = await _board_amounts(session, models)
+    fields = ("id", "io_id", "o_id", "shop_name", "io_date", "status", "distributor_name",
+              "drp_co_id_from", "sales_name", "sales_staff_name", "sales_owner_id", "items_brief")
+    result = []
+    for item in items:
+        amount = amounts.get(item["id"])
+        is_supply = SUPPLY_KEYWORD in (item.get("order_type") or "")
+        later = (is_supply and item.get("o_id") in first_shipments
+                 and first_shipments[item["o_id"]] != item["id"])
+        quantity = None
+        if is_product:
+            quantity = sum((Decimal(line["qty"]) for line in item["items"]
+                            if line["sku_id"] == entry and line["qty"] and Decimal(line["qty"]) > 0),
+                           Decimal("0"))
+        record = {key: item.get(key) for key in fields}
+        if is_unassigned:
+            record["receiver_name"] = item.get("receiver_name")
+        result.append({
+            **record, "has_customer": item["customer_id"] is not None,
+            "counted_amount": str(amount) if amount is not None else None,
+            "later_batch": later, "sku_quantity": str(quantity) if quantity is not None else None,
+        })
+    return {"items": result, "total": total, "scoped": owner_ids is not None}
+
+
+async def daily_board(
+    session: AsyncSession, *, start: datetime, end: datetime, ranking_user: CurrentUser | None = None,
+) -> dict:
     """每日出货榜：按归属业务员聚合 [start, end) 出库日的非作废单。
 
     2026-12-10 主人口径：供销单＝电商渠道供货（分销商在淘宝/抖音/拼多多等店卖，
@@ -1112,19 +1368,37 @@ async def daily_board(session: AsyncSession, *, start: datetime, end: datetime) 
             JstShipment.status.notin_(VOID_STATUSES),
         )
     )).scalars().all()
-    sums = await _shipment_goods_sums(session, [r.id for r in rows])
+    counted_amounts, first_shipments = await _board_amounts(session, rows)
 
     def blank(**keys) -> dict:
         return {**keys, "shipment_count": 0, "goods_amount": Decimal("0"),
-                "pending_count": 0, "anomaly_count": 0, "no_price_count": 0, "shops": set()}
+                "pending_count": 0, "anomaly_count": 0, "no_price_count": 0,
+                "counted_amount_count": 0, "shops": set()}
+
+    def bucket_of(row: JstShipment) -> tuple[str, int | None, str | None]:
+        """一个人一桶（2026-12-11 主人口径）。
+
+        ① 有 CRM 归属 → 按账号分桶（u:<id>）；
+        ② 没账号、但聚水潭单上写了业务员名字 → 按名字单独成桶（n:<名字>），
+           这样「孟晓敏（安安）」这类没进 CRM 通讯录的人也能在榜上占一行；
+        ③ 两者都没有 → 未归属桶，永远排最后。
+        """
+        if row.sales_owner_id is not None:
+            return f"u:{row.sales_owner_id}", row.sales_owner_id, None
+        name = _text(row.sales_staff_name)
+        if name:
+            return f"n:{name}", None, name
+        return "unassigned", None, None
 
     def accumulate(bucket: dict, row: JstShipment) -> None:
         bucket["shipment_count"] += 1
         # 未归属桶记下涉及哪些店铺（去重），前端悬浮「未归属」时能一眼看出是哪些店没归人。
-        if bucket.get("sales_owner_id") is None and row.shop_name:
+        if bucket.get("owner_key") == "unassigned" and row.shop_name:
             bucket["shops"].add(row.shop_name)
         if row.amount_status == AMOUNT_VERIFIED:
-            bucket["goods_amount"] += sums.get(row.id, Decimal("0"))
+            if row.id in counted_amounts:
+                bucket["goods_amount"] += counted_amounts[row.id]
+                bucket["counted_amount_count"] += 1
         elif row.amount_status == AMOUNT_PENDING:
             bucket["pending_count"] += 1
         elif row.amount_status == AMOUNT_ANOMALY:
@@ -1132,38 +1406,62 @@ async def daily_board(session: AsyncSession, *, start: datetime, end: datetime) 
         elif row.amount_status == AMOUNT_NO_PRICE:
             bucket["no_price_count"] += 1
 
-    buckets: dict[int | None, dict] = {}
-    supply_buckets: dict[int | None, dict] = {}
+    buckets: dict[str, dict] = {}
+    supply_buckets: dict[str, dict] = {}
     for r in rows:
+        owner_key, owner_id, staff_name = bucket_of(r)
         # 供销单照样算在业务员头上，只是单独成一块展示，不和个人榜混在一起看
-        target = supply_buckets if SUPPLY_KEYWORD in (r.order_type or "") else buckets
-        b = target.setdefault(r.sales_owner_id, blank(sales_owner_id=r.sales_owner_id))
-        accumulate(b, r)
+        if SUPPLY_KEYWORD not in (r.order_type or ""):
+            accumulate(buckets.setdefault(
+                owner_key, blank(owner_key=owner_key, sales_owner_id=owner_id, sales_staff_name=staff_name),
+            ), r)
+            continue
+        b = supply_buckets.setdefault(
+            owner_key, blank(owner_key=owner_key, sales_owner_id=owner_id, sales_staff_name=staff_name),
+        )
+        b["shipment_count"] += 1
+        if owner_key == "unassigned" and r.shop_name:
+            b["shops"].add(r.shop_name)
+        if first_shipments.get(r.o_id) == r.id:
+            amount = counted_amounts.get(r.id)
+            if amount is None:
+                b["no_price_count"] += 1
+            else:
+                b["goods_amount"] += amount
+                b["counted_amount_count"] += 1
+        elif r.o_id is None and r.status == "Confirmed":
+            b["no_price_count"] += 1
 
-    uids = [k for k in {**buckets, **supply_buckets} if k is not None]
+    uids = [b["sales_owner_id"] for b in {**buckets, **supply_buckets}.values() if b["sales_owner_id"] is not None]
     names = {}
     if uids:
         names = {u.id: u.name for u in (await session.execute(
             select(User).where(User.id.in_(uids)))).scalars().all()}
 
-    def rows_of(source: dict[int | None, dict]) -> list[dict]:
+    def rows_of(source: dict[str, dict]) -> list[dict]:
         out = []
-        for owner_id, b in source.items():
+        for owner_key, b in source.items():
+            owner_id = b["sales_owner_id"]
+            staff_name = b["sales_staff_name"]
             item = {
+                "owner_key": owner_key,
                 "sales_owner_id": owner_id,
-                "sales_name": names.get(owner_id) if owner_id is not None else None,
+                # 名字桶直接拿聚水潭原文当显示名；账号桶用 CRM 里的姓名。
+                "sales_name": names.get(owner_id) if owner_id is not None else staff_name,
+                "sales_staff_name": staff_name,
                 "shipment_count": b["shipment_count"],
                 "goods_amount": str(b["goods_amount"]),
+                "counted_amount_count": b["counted_amount_count"],
                 "pending_count": b["pending_count"],
                 "anomaly_count": b["anomaly_count"],
                 "no_price_count": b["no_price_count"],
             }
             # 未归属桶附上涉及店铺，供前端悬浮查看（2026-12-10 主人要求）。
-            if owner_id is None:
+            if owner_key == "unassigned":
                 item["shops"] = sorted(b["shops"])
             out.append(item)
         # 按出货额降序；未归属桶永远排最后，不参与名次
-        out.sort(key=lambda x: (x["sales_owner_id"] is None, -Decimal(x["goods_amount"])))
+        out.sort(key=lambda x: (x["owner_key"] == "unassigned", -Decimal(x["goods_amount"])))
         return out
 
     items = rows_of(buckets)
@@ -1174,6 +1472,8 @@ async def daily_board(session: AsyncSession, *, start: datetime, end: datetime) 
     return {
         "items": items,
         "total_goods_amount": str(total),
+        **({"rankings": await _board_rankings(session, ranking_user, rows, counted_amounts, first_shipments)}
+           if ranking_user is not None else {}),
         "shipment_count": sum(i["shipment_count"] for i in items),
         "supply": {
             "items": supply_items,

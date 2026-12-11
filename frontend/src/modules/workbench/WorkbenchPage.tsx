@@ -7,7 +7,7 @@ import {
   IconComment,
   IconRefresh,
 } from '@douyinfe/semi-icons'
-import { Banner, Button, Checkbox, Pagination, Popconfirm, SideSheet, Table, Tag, Toast, Tooltip } from '@douyinfe/semi-ui'
+import { Banner, Button, Checkbox, Pagination, Popconfirm, SideSheet, Table, Tabs, Tag, Toast } from '@douyinfe/semi-ui'
 import { getCustomerMargin, type MarginReport } from '../../shared/api/analytics'
 import { Link, useNavigate } from 'react-router-dom'
 
@@ -42,7 +42,8 @@ import {
   comboBarLineOption,
   compactMoney,
 } from '../../shared/components/charts/options'
-import { shipmentDailyBoard, type BoardRow } from '../../shared/api/shipment'
+import { shipmentDailyBoard } from '../../shared/api/shipment'
+import ShipmentClaimQueue, { type BoardBreakdown } from '../shipment/ShipmentClaimQueue'
 import { useAuthStore } from '../../shared/store/auth'
 import { usePermissions } from '../../shared/hooks/permissions'
 
@@ -116,134 +117,167 @@ function TrendChart({ data }: { data: TrendRow[] }) {
   )
 }
 
-/** 按**出库张数**降序排，未归属永远最后（2026-12-10 主人拍板：按单数排，不按金额）。 */
-function sortBoardRows(rows: BoardRow[]) {
-  return [...rows]
-    .filter((row) => row.shipment_count > 0)
-    .sort((a, b) => {
-      if (a.sales_owner_id === null) return 1
-      if (b.sales_owner_id === null) return -1
-      return b.shipment_count - a.shipment_count
-    })
+const rankQuantity = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 4 })
+const rankMoney = (amount: string) => formatMoney(toTwoDecimals(amount), 'CNY')
+
+type RankRow = {
+  key: string | number
+  label: ReactNode
+  onOpen: () => void
+  value: number | null
+  text: string
+  note?: string
+  unassigned?: boolean
 }
 
-/**
- * 一块里的业务员排行：一人一行，姓名 / 条 / 张数三列对齐。
- *
- * 条长 = 本人张数 / 本块第一名的张数，所以第一名满格，其余按比例缩短，
- * 长短差就是量级差，扫一眼就知道谁多谁少。
- *
- * 2026-12-10 主人否掉了环：环的弧长在 2～7 张这个量级上几乎一样长
- * （7/7 满圈、3/7 四成、2/7 三成，缩在 40px 的圆里看不出来），
- * 而一条 500px 的横条，2 张和 7 张的长度差是实打实的。
- */
-function BoardBars({ rows, color }: { rows: BoardRow[]; color: string }) {
-  const max = rows.reduce((peak, row) => Math.max(peak, row.shipment_count), 0) || 1
+function RankGroup({ title, summary, tone, rows, empty }: {
+  title: string
+  summary?: string
+  tone: 'local' | 'supply'
+  rows: RankRow[]
+  empty: string
+}) {
+  const [page, setPage] = useState(1)
+  const pageSize = 10
+  const max = rows.reduce((peak, row) => row.unassigned ? peak : Math.max(peak, row.value ?? 0), 0)
+  const currentPage = Math.min(page, Math.max(1, Math.ceil(rows.length / pageSize)))
   return (
-    <div className="wb-bars">
-      {rows.map((row) => {
-        // 兜底 3%：一两张的行否则只剩不到 1px 的线，看着像没画
-        const pct = Math.max(3, (row.shipment_count / max) * 100)
-        return (
-          <div className="wb-bar" key={row.sales_owner_id ?? 'none'}>
-            <span className={row.sales_owner_id === null ? 'wb-bar__name wb-bar__name--none' : 'wb-bar__name'}>
-              {row.sales_owner_id === null && row.shops?.length
-                ? (
-                  <Tooltip content={`店铺：${row.shops.join('、')}`} position="top">
-                    <span style={{ cursor: 'default', borderBottom: '1px dashed currentColor' }}>未归属</span>
-                  </Tooltip>
-                )
-                : row.sales_name ?? '未归属'}
-            </span>
-            <span className="wb-bar__track">
-              <i className="wb-bar__fill" style={{ width: `${pct}%`, background: color }} />
-            </span>
-            <span className="wb-bar__num">
-              {row.shipment_count}
-              <small>张</small>
-            </span>
-          </div>
-        )
-      })}
-    </div>
+    <section className={`wb-rank wb-rank--${tone}`}>
+      <header className="wb-rank__head">
+        <h3>{title}</h3>
+        {summary && <span>{summary}</span>}
+      </header>
+      {rows.length === 0 ? <div className="wb-board__empty">{empty}</div> : (
+        <ul className="wb-rank__rows">
+          {rows.slice((currentPage - 1) * pageSize, currentPage * pageSize).map((row) => (
+            <li className={`wb-rank__row${row.unassigned ? ' wb-rank__row--unassigned' : ''}`} key={row.key}>
+              <button className="wb-rank__label wb-rank__drill" type="button" onClick={row.onOpen}>{row.label}</button>
+              <span className="wb-rank__track" aria-hidden="true">
+                {max > 0 && (row.value ?? 0) > 0 && !row.unassigned && (
+                  <span style={{ width: `${(row.value ?? 0) / max * 100}%` }} />
+                )}
+              </span>
+              <span className="wb-rank__value">
+                <strong>{row.text}</strong>
+                {row.note && <small>{row.note}</small>}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {rows.length > pageSize && <Pagination className="wb-rank__pages" size="small"
+        currentPage={currentPage} pageSize={pageSize} total={rows.length} onPageChange={setPage} />}
+    </section>
   )
 }
 
-/**
- * 昨日出货业绩卡（2026-12-10 主人要求从订单中心搬到工作台并图形化）。
- *
- * **看的是昨天不是今天**：聚水潭出库单次日才同步齐，当天看到的是半天数据，
- * 拿来当"今日业绩"会让人以为出货出了大问题。
- *
- * 口径与工作台「昨日出货业绩」一致：
- * - **线下批发** 与 **供销渠道** 分成两块，各排各的（主人说不用合成一块）；
- * - 但两边都**按业务员汇总**——供销单是分销商在淘宝/抖音等店卖货、向我们要的单，
- *   依然算在对应业务员头上，不是另一套人；
- * - 排序按**出库张数**，金额放在悬浮里；
- * - 金额只算明细货值齐全的单（与台账「已核」一致），待核 / 异常 / 无价的单
- *   计张数、不计金额。
- */
 function ShipmentBoardCard({ date }: { date: string }) {
   const { can } = usePermissions()
   const allowed = can('order:view')
+  const showCustomers = can('customer:view')
+  const [view, setView] = useState('count')
+  const [breakdown, setBreakdown] = useState<BoardBreakdown | null>(null)
   const query = useQuery({
-    queryKey: ['workbench-shipment-board', date],
-    queryFn: () => shipmentDailyBoard(date),
+    queryKey: ['workbench-shipment-board', date, 'rankings'],
+    queryFn: () => shipmentDailyBoard(date, true),
     enabled: allowed,
   })
   if (!allowed) return null
   const data = query.data
-  const supply = data?.supply
-  const localRows = sortBoardRows(data?.items ?? [])
-  const supplyRows = sortBoardRows(supply?.items ?? [])
+  const tabs = [
+    { itemKey: 'count', tab: '出库单数' },
+    { itemKey: 'amount', tab: '业务员金额' },
+    { itemKey: 'products', tab: '产品出货量' },
+  ]
+  if (showCustomers) tabs.push({ itemKey: 'customers', tab: '客户出货额' })
+  const activeView = view === 'customers' && !showCustomers ? 'count' : view
+  const channels = [
+    { key: 'offline', tone: 'local', title: '线下批发', rows: data?.items ?? [],
+      amount: data?.total_goods_amount, count: data?.shipment_count ?? 0 },
+    { key: 'supply', tone: 'supply', title: '供销渠道', rows: data?.supply?.items ?? [],
+      amount: data?.supply?.total_goods_amount, count: data?.supply?.shipment_count ?? 0 },
+  ] as const
+
   return (
-    <SectionCard
-      title={<span className="card-title">昨日出货单数 · {date.slice(5)}</span>}
-      extra={
-        <Link to="/orders" style={{ fontSize: 12, color: 'var(--crm-primary)' }}>
-          去订单中心
-        </Link>
-      }
-    >
+    <SectionCard title="昨日榜单" extra={
+      <div className="wb-rank__meta">
+        <time dateTime={date}>{date.slice(5).replace('-', ' 月 ')} 日</time>
+        <Link to="/orders">去订单中心</Link>
+      </div>
+    }>
+      <Tabs type="line" activeKey={activeView} onChange={setView} tabList={tabs} />
       {query.isError ? (
         <div role="alert" className="wb-board__empty">
-          出货业绩加载失败
+          榜单加载失败
           <Button size="small" theme="borderless" loading={query.isFetching} onClick={() => void query.refetch()}>
             重试
           </Button>
         </div>
+      ) : query.isPending ? (
+        <div role="status" className="wb-board__empty">正在汇总榜单…</div>
+      ) : activeView === 'products' ? (
+        <RankGroup key={`products-${date}`} title="按 SKU 汇总" tone="local" empty="暂无可统计的产品出库明细"
+          summary="已确认出库 · 线下与供销合计"
+          rows={(data?.rankings?.products ?? []).map(({ sku, name, qty, shipment_count }) => ({
+            key: sku, label: <><span title={name || sku}>{name || sku}</span>{name && <small title={sku}>{sku}</small>}</>,
+            onOpen: () => setBreakdown({ view: 'products', label: name || sku, entry: sku, day: date }),
+            value: Number(qty), text: rankQuantity.format(Number(qty)), note: `${shipment_count} 张出库单`,
+          }))} />
       ) : (
-        <div className="wb-boards">
-          <div className="wb-block wb-block--local">
-            <div className="wb-block__head">
-              <span className="wb-block__title">
-                <i className="wb-dot wb-dot--local" />
-                线下批发
-              </span>
-              <span className="wb-block__sum">{data?.shipment_count ?? 0} 张</span>
-            </div>
-            {localRows.length > 0 ? (
-              <BoardBars rows={localRows} color="#2F6BFF" />
-            ) : (
-              <div className="wb-board__empty">当日暂无线下出库</div>
-            )}
-          </div>
-          <div className="wb-block wb-block--supply">
-            <div className="wb-block__head">
-              <span className="wb-block__title">
-                <i className="wb-dot wb-dot--supply" />
-                供销渠道
-              </span>
-              <span className="wb-block__sum">{supply?.shipment_count ?? 0} 张</span>
-            </div>
-            {supplyRows.length > 0 ? (
-              <BoardBars rows={supplyRows} color="#14B8A6" />
-            ) : (
-              <div className="wb-board__empty">当日暂无供销出库</div>
-            )}
-          </div>
+        <div className="wb-rank__groups">
+          {channels.map(({ key, tone, title, rows, count, amount }) => {
+            const isSupply = key === 'supply'
+            const moneyView = activeView !== 'count'
+            const amountLabel = isSupply ? '已付金额' : '已核货值'
+            const entries: RankRow[] = activeView === 'customers'
+              ? (data?.rankings?.customers?.[key] ?? []).map((row) => ({
+                key: row.customer_id ?? 'unassigned',
+                label: <span>{row.customer_name ?? '待归属'}</span>,
+                onOpen: () => setBreakdown({
+                  view: 'customers', channel: key, day: date, entry: String(row.customer_id ?? 'unassigned'),
+                  label: row.customer_name ?? '待归属客户',
+                }),
+                value: row.amount === null ? null : Number(row.amount),
+                text: row.amount === null ? '—' : rankMoney(row.amount),
+                note: `${row.shipment_count} 张出库单${row.missing_amount_count ? ` · ${row.missing_amount_count} 张金额未计入` : ''}`,
+                unassigned: row.customer_id === null,
+              }))
+              : [...rows].sort((a, b) => moneyView
+                ? Number(a.counted_amount_count === 0) - Number(b.counted_amount_count === 0)
+                  || Number(b.goods_amount) - Number(a.goods_amount)
+                : b.shipment_count - a.shipment_count).map((row) => {
+                const unassigned = row.owner_key === 'unassigned'
+                const label = unassigned ? '未归属' : (row.sales_name ?? `#${row.sales_owner_id}`)
+                const missing = row.no_price_count + row.pending_count + row.anomaly_count
+                const hasAmount = row.counted_amount_count !== 0
+                const note = moneyView ? `${row.shipment_count} 张出库单` : ''
+                const paid = !moneyView && isSupply && hasAmount ? `已付 ${rankMoney(row.goods_amount)}` : ''
+                const missingText = (moneyView || isSupply) && missing > 0
+                  ? `${missing} ${isSupply ? '单' : '张'}金额未计入` : ''
+                return {
+                  key: row.owner_key,
+                  label: <span>{label}</span>,
+                  onOpen: () => setBreakdown({
+                    view: moneyView ? 'amount' : 'count', channel: key, day: date,
+                    entry: row.owner_key,
+                    label: unassigned ? '未归属业务员' : label,
+                  }),
+                  value: moneyView ? (hasAmount ? Number(row.goods_amount) : null) : row.shipment_count,
+                  text: moneyView ? (hasAmount ? rankMoney(row.goods_amount) : '—') : `${row.shipment_count} 张`,
+                  note: [note, paid, missingText].filter(Boolean).join(' · '),
+                  unassigned,
+                }
+              })
+            const summary = activeView === 'customers' ? amountLabel
+              : [`${count} 张出库单`, (moneyView || isSupply) && amount ? `${amountLabel} ${rankMoney(amount)}` : ''].filter(Boolean).join(' · ')
+            return <RankGroup key={`${activeView}-${date}-${key}`} title={title} tone={tone} summary={summary}
+              rows={[...entries.filter(row => !row.unassigned), ...entries.filter(row => row.unassigned)]} empty="暂无出货数据" />
+          })}
         </div>
       )}
+      {breakdown && <ShipmentClaimQueue breakdown={breakdown}
+        initial={{ kind: breakdown.view === 'customers' ? 'customer' : 'owner', channel: breakdown.channel, day: breakdown.day }}
+        onClose={() => setBreakdown(null)} />}
     </SectionCard>
   )
 }
@@ -607,7 +641,7 @@ export default function WorkbenchPage() {
         tintValues={false}
         style={{ marginTop: 'var(--crm-space-2)' }}
       />
-      {/* 昨日出货业绩（2026-12-10 主人要求从订单中心搬到工作台并图形化） */}
+      {/* 昨日榜单 */}
       <div className="wb-board-wrap">
         <ShipmentBoardCard date={formatBeijingDate(yesterday)} />
       </div>

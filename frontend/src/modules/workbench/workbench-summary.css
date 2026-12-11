@@ -214,19 +214,8 @@
   }
 }
 
-/* ===== 昨日出货业绩（工作台，2026-12-10） =====
-   两块：线下批发 / 供销渠道，各自一份排行。
-   排行 = 姓名 / 条 / 张数三列严格对齐；条长 = 本人张数 / 本块第一，
-   第一名满格，后面按比例缩短，长短差就是量级差。
-   这块只统计张数：2026-12-10 主人定「金额不统计了」，块头、行内都不再出现金额。 */
 .wb-board-wrap {
   margin-top: var(--crm-space-3);
-}
-
-.wb-board__caption {
-  margin-bottom: 4px;
-  font-size: 12px;
-  color: var(--crm-text-3);
 }
 
 .wb-board__empty {
@@ -235,135 +224,165 @@
   color: var(--crm-text-3);
 }
 
-/* 上下两块，各占满整行：条越长越好比，两栏并排会把条压到一两百像素 */
-.wb-boards {
-  margin-top: 12px;
-}
-
-.wb-block {
-  min-width: 0;
-}
-
-/* 两块之间一条极浅的横线，不套卡片 */
-.wb-block + .wb-block {
-  margin-top: 14px;
-  padding-top: 14px;
-  border-top: 1px solid #F1F4F9;
-}
-
-.wb-block__head {
+.wb-rank__meta,
+.wb-rank__head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 6px;
   flex-wrap: wrap;
-}
-
-.wb-block__title {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--crm-text);
-}
-
-.wb-block__sum {
-  font-size: 13px;
+  gap: 6px 16px;
   color: var(--crm-text-2);
+  font-size: 12px;
+}
+
+.wb-rank {
+  --rank-accent: #315fcb;
+  min-width: 0;
+  padding-top: 14px;
+}
+
+.wb-rank--supply {
+  --rank-accent: #127a71;
+}
+
+.wb-rank + .wb-rank {
+  margin-top: 14px;
+  border-top: 1px solid var(--crm-border);
+}
+
+.wb-rank__head {
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--crm-border);
   font-variant-numeric: tabular-nums;
 }
 
-.wb-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 2px;
-}
-
-.wb-dot--local {
-  background: #2F6BFF;
-}
-
-.wb-dot--supply {
-  background: #14B8A6;
-}
-
-/* ---- 排行行 ---- */
-.wb-bars {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.wb-bar {
-  position: relative;
+.wb-rank__head h3 {
   display: flex;
   align-items: center;
-  gap: 14px;
-  height: 32px;
-  padding: 0 8px;
-  border-radius: 7px;
-  transition: background 0.14s ease;
-}
-
-.wb-bar:hover {
-  background: #F6F9FD;
-}
-
-.wb-bar__name {
-  flex: none;
-  width: 132px;
+  gap: 8px;
+  margin: 0;
   font-size: 13px;
+  font-weight: 650;
   color: var(--crm-text);
-  white-space: nowrap;
+}
+
+.wb-rank__head h3::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--rank-accent);
+}
+
+.wb-rank__rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wb-rank__row {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 27%) minmax(50px, 1fr) minmax(120px, 23%);
+  align-items: center;
+  gap: 16px;
+  min-height: 43px;
+  padding: 7px 8px;
+  border-bottom: 1px solid var(--crm-border);
+}
+
+.wb-rank__row:hover {
+  background: var(--crm-surface-muted, #f6f8fb);
+}
+
+.wb-rank__label,
+.wb-rank__value {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  color: var(--crm-text);
+  font-size: 13px;
+}
+
+.wb-rank__label > * {
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.wb-bar__name--none {
-  color: #94A3B8;
+.wb-rank__label small,
+.wb-rank__value small {
+  color: var(--crm-text-3);
+  font-size: 11px;
 }
 
-.wb-bar__track {
-  flex: 1;
-  min-width: 0;
-  height: 8px;
-  border-radius: 4px;
-  background: #F1F4F9;
-  overflow: hidden;
-}
-
-.wb-bar__fill {
-  display: block;
-  height: 100%;
-  border-radius: 4px;
-}
-
-.wb-bar__num {
-  flex: none;
-  width: 56px;
+.wb-rank__value {
   text-align: right;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--crm-text);
   font-variant-numeric: tabular-nums;
 }
 
-.wb-bar__num small {
-  margin-left: 2px;
-  font-size: 11px;
-  font-weight: 400;
-  color: #94A3B8;
+.wb-rank__value strong {
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.wb-rank__track {
+  height: 7px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--crm-surface-muted, #eef2f7);
+}
+
+.wb-rank__track > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--rank-accent);
+}
+
+.wb-rank__row--unassigned .wb-rank__label {
+  color: var(--crm-text-2);
+}
+
+.wb-rank__row--unassigned .wb-rank__track {
+  background: transparent;
+}
+
+.wb-rank__pages {
+  justify-content: flex-end;
+  margin-top: 8px;
 }
 
 @media (max-width: 720px) {
-  .wb-bar {
-    gap: 10px;
+  .wb-rank__row {
+    grid-template-columns: minmax(0, 1fr) minmax(100px, 46%);
+    gap: 6px 10px;
   }
 
-  .wb-bar__name {
-    width: 88px;
-    font-size: 12px;
+  .wb-rank__track {
+    grid-column: 1 / -1;
+    grid-row: 2;
   }
+}
+
+
+.wb-rank__drill {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+}
+
+.wb-rank__drill::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+
+.wb-rank__drill:hover,
+.wb-rank__drill:focus-visible {
+  color: var(--crm-primary);
+  text-decoration: underline;
 }

@@ -16,8 +16,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.audit import AuditLog
+from app.core.deps import CurrentUser
 from app.modules.customer.model import Customer
-from app.modules.integration.model import ExternalSyncWatermark, IntegrationLog
+from app.modules.integration.model import ExternalRecord, ExternalSyncWatermark, IntegrationLog
 from app.modules.shipment import service as svc
 from app.modules.shipment.model import (
     AMOUNT_PENDING, AMOUNT_VERIFIED,
@@ -36,10 +37,12 @@ DAY9 = DAY8 + timedelta(days=1)
 def board():
     engine = make_engine()
     for model in (JstShipment, JstShipmentItem, JstBuyerLink, JstDrpLink, JstSalesLink,
-                  ExternalSyncWatermark, IntegrationLog, AuditLog):
+                  ExternalRecord, ExternalSyncWatermark, IntegrationLog, AuditLog):
         model.__table__.create(engine, checkfirst=True)
     from app.modules.order.model import SalesOrder
-    SalesOrder.__table__.create(engine, checkfirst=True)
+    from app.modules.order.jst_order_store import JstOrder
+    for model in (SalesOrder, JstOrder, ExternalRecord):
+        model.__table__.create(engine, checkfirst=True)
     with Session(engine, expire_on_commit=False) as db:
         yield db, SyncSessionAsAsync(db)
     engine.dispose()
@@ -87,6 +90,59 @@ async def test_board_excludes_void_and_unverified(board):
     assert Decimal(by_owner[None]['goods_amount']) == Decimal('50')
     assert result['items'][-1]['sales_owner_id'] is None      # 未归属桶排最后
     assert Decimal(result['total_goods_amount']) == Decimal('150')
+
+
+@pytest.mark.anyio
+async def test_board_keeps_jst_named_seller_as_own_bucket(board):
+    """2026-12-11 主人口径：聚水潭单上写了业务员、CRM 没这个账号的，
+    按名字单独成桶（n:<名字>），不再混进「未归属」；未归属只剩连名字都没写的单。"""
+    db, session = board
+    db.add(User(id=9, username='sally', name='刘帅帅', password_hash='x'))
+    db.commit()
+    await _seed(db, session, 1, owner=9)
+    await _seed(db, session, 2, owner=None, order_staff_name='孟晓敏（安安）')
+    await _seed(db, session, 3, owner=None)
+
+    result = await svc.daily_board(session, start=DAY8, end=DAY9)
+    by_key = {i['owner_key']: i for i in result['items']}
+    assert by_key['u:9']['sales_name'] == '刘帅帅'
+    assert by_key['n:孟晓敏（安安）']['shipment_count'] == 1
+    assert by_key['n:孟晓敏（安安）']['sales_name'] == '孟晓敏（安安）'
+    assert by_key['n:孟晓敏（安安）']['sales_owner_id'] is None
+    # 未归属桶只剩真正没写名字的那张
+    assert by_key['unassigned']['shipment_count'] == 1
+    assert result['items'][-1]['owner_key'] == 'unassigned'
+
+
+@pytest.mark.anyio
+async def test_board_rankings_use_confirmed_quantities_and_customer_scope(board):
+    db, session = board
+    viewer = User(id=9, username='sally', name='刘帅帅', password_hash='x')
+    db.add_all([viewer, Customer(id=1, name='公开客户', pool_status='public'),
+                Customer(id=2, name='其他客户')])
+    db.commit()
+    for number, customer, status in [(1, 1, 'Confirmed'), (2, 2, 'Confirmed'),
+                                     (3, None, 'Confirmed'), (4, 1, 'WaitConfirm'), (5, 1, 'Delete')]:
+        shipment = await _seed(db, session, number, owner=9, status=status)
+        shipment.customer_id = customer
+        db.commit()
+
+    result = await svc.daily_board(session, start=DAY8, end=DAY9,
+                                   ranking_user=CurrentUser(viewer, {'customer:view'}, [], 'own'))
+    products = result['rankings']['products']
+    assert [(r['sku'], Decimal(r['qty']), r['shipment_count']) for r in products] == [('SKU-1', 6, 3)]
+    customers = result['rankings']['customers']['offline']
+    assert [(r['customer_id'], r['shipment_count'], Decimal(r['amount'])) for r in customers] == [
+        (1, 1, 100), (None, 1, 100),
+    ]
+    current = CurrentUser(viewer, {'customer:view'}, [], 'own')
+    sku_detail = await svc.board_shipments(session, user=current, start=DAY8, view='products',
+                                           entry='SKU-1', supply_only=None, page=1)
+    assert sku_detail['total'] == 3
+    assert sum(Decimal(row['sku_quantity']) for row in sku_detail['items']) == 6
+    customer_detail = await svc.board_shipments(session, user=current, start=DAY8, view='customers',
+                                                entry='1', supply_only=False, page=1)
+    assert [(row['io_id'], Decimal(row['counted_amount'])) for row in customer_detail['items']] == [(1, 100)]
 
 
 @pytest.mark.anyio
@@ -163,14 +219,108 @@ async def test_board_no_price_bucket_separate(board):
     db.add(User(id=9, username='sally', name='刘帅帅', password_hash='x'))
     db.commit()
     await _seed(db, session, 1, owner=9)                                   # 已核 100
-    await _seed(db, session, 2, owner=9, order_type='普通订单,供销Plus',
+    await _seed(db, session, 2, owner=9, o_id=7164937, order_type='普通订单,供销Plus',
                 pay_amount=None, buyer_paid_amount=None,
                 items=[{'ioi_id': 21, 'sku_id': 'S', 'name': '桶', 'qty': '1',
                         'sale_price': None, 'sale_amount': None}])        # 未结算
     result = await svc.daily_board(session, start=DAY8, end=DAY9)
     by_owner = {i['sales_owner_id']: i for i in result['items']}
-    assert by_owner[9]['no_price_count'] == 1
-    assert by_owner[9]['pending_count'] == 0
-    assert by_owner[9]['shipment_count'] == 2
+    supply = result['supply']['items'][0]
+    assert supply['no_price_count'] == 1
+    assert supply['pending_count'] == 0
+    assert by_owner[9]['shipment_count'] == 1
+    assert supply['shipment_count'] == 1
     assert Decimal(by_owner[9]['goods_amount']) == Decimal('100')
     assert Decimal(result['total_goods_amount']) == Decimal('100')
+@pytest.mark.anyio
+async def test_supply_board_counts_paid_export_once_across_days(board, tmp_path):
+    from openpyxl import Workbook
+    from app.modules.order.jst_order_store import JstOrder
+    from app.modules.order.jst_paid import ingest_export
+
+    db, session = board
+    order_type = '普通订单,供销Plus'
+    await _seed(db, session, 1, o_id=7164937, order_type=order_type, status='WaitConfirm',
+                io_date='2026-12-07 10:00:00')
+    await _seed(db, session, 2, o_id=7164937, order_type=order_type, pay_amount=None)
+    await _seed(db, session, 3, o_id=7164937, order_type=order_type, pay_amount=None,
+                io_date='2026-12-09 10:00:00')
+    await _seed(db, session, 4, o_id=7169051, order_type=order_type, pay_amount='80')
+    db.add(JstOrder(order_id=7169051, ordered_at=DAY8, synced_at=NOW,
+                    payload={'channel': '供销分销', 'paid_amount': '61.95'}))
+    db.commit()
+
+    workbook = Workbook()
+    workbook.active.append(['内部订单号', '已付金额', '分销结算金额'])
+    workbook.active.append([7164937, 91, 0])
+    workbook.active.append([7164937, 91, 0])
+    workbook.active.append([7169051, 55, 0])
+    path = tmp_path / '订单.xlsx'
+    workbook.save(path)
+    assert await ingest_export(session, path) == 2
+    assert await ingest_export(session, path) == 0
+
+    viewer = CurrentUser(User(id=99, username='admin', name='管理员'), {'customer:view'}, [], 'all')
+    first_board = await svc.daily_board(session, start=DAY8, end=DAY9, ranking_user=viewer)
+    later_board = await svc.daily_board(session, start=DAY9, end=DAY9 + timedelta(days=1), ranking_user=viewer)
+    first, later = first_board['supply'], later_board['supply']
+    assert Decimal(first_board['rankings']['customers']['supply'][0]['amount']) == Decimal('152.95')
+    later_bucket = later_board['rankings']['customers']['supply'][0]
+    assert later_bucket['amount'] is None
+    assert later_bucket['missing_amount_count'] == 0
+    first_detail = await svc.board_shipments(session, user=viewer, start=DAY8,
+                                             view='amount', entry='unassigned', supply_only=True, page=1)
+    later_detail = await svc.board_shipments(session, user=viewer, start=DAY9,
+                                             view='amount', entry='unassigned', supply_only=True, page=1)
+    assert {row['o_id']: Decimal(row['counted_amount']) for row in first_detail['items']} == {
+        7164937: Decimal(91), 7169051: Decimal('61.95'),
+    }
+    assert later_detail['items'][0]['counted_amount'] is None
+    assert later_detail['items'][0]['later_batch'] is True
+    assert Decimal(first['total_goods_amount']) == Decimal('152.95')
+    assert first['shipment_count'] == 2
+    assert first['items'][0]['no_price_count'] == 0
+    assert Decimal(later['total_goods_amount']) == 0
+    assert later['shipment_count'] == 1
+    assert later['items'][0]['no_price_count'] == 0
+
+
+@pytest.mark.anyio
+async def test_claim_queue_public_unowned_and_scoped_owned(board):
+    from app.core.errors import AppError
+
+    db, session = board
+    viewer = User(id=9, username='sally', name='刘帅帅', password_hash='x')
+    other = User(id=10, username='other', name='其他业务员', password_hash='x')
+    db.add_all([viewer, other, Customer(id=21, name='公开客户', pool_status='public')])
+    db.commit()
+    current = CurrentUser(viewer, {'customer:view', 'customer:update', 'order:view'}, [], 'self')
+    free = await _seed(db, session, 101, owner=None, buyer_id='free')
+    mine = await _seed(db, session, 102, owner=9, buyer_id='mine')
+    theirs = await _seed(db, session, 103, owner=10, buyer_id='theirs')
+    await _seed(db, session, 104, status='Delete', buyer_id='void')
+    found, total, _ = await svc.list_shipments(session, queue_kind='customer', queue_owner_ids=[9])
+    assert total == 2
+    assert {row['id'] for row in found} == {free.id, mine.id}
+    found, total, _ = await svc.list_shipments(session, queue_kind='owner', queue_owner_ids=[10])
+    assert total == 1 and found[0]['id'] == free.id
+
+    with pytest.raises(AppError) as denied:
+        await svc.claim_shipment(session, shipment_id=theirs.id, customer_id=21, sales_owner_id=None,
+                                 operator_id=9, queue_user=current, queue_kind='customer')
+    assert denied.value.http_status == 403
+
+    await svc.claim_shipment(session, shipment_id=free.id, customer_id=21, sales_owner_id=None,
+                             operator_id=9, preserve_sales_owner=True, queue_user=current, queue_kind='customer')
+    assert free.customer_id == 21 and free.sales_owner_id == 9
+    with pytest.raises(AppError) as conflict:
+        await svc.claim_shipment(session, shipment_id=free.id, customer_id=21, sales_owner_id=None,
+                                 operator_id=9, queue_user=current, queue_kind='customer')
+    assert conflict.value.http_status == 409
+
+    mine.sales_owner_id = None
+    mine.customer_id = 21
+    db.flush()
+    await svc.claim_shipment(session, shipment_id=mine.id, customer_id=None, sales_owner_id=None,
+                             operator_id=9, queue_user=current, queue_kind='owner')
+    assert mine.sales_owner_id == 9 and mine.customer_id == 21
