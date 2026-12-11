@@ -1367,14 +1367,16 @@ async def _board_rankings(
 async def _board_amounts(session: AsyncSession, rows: list[JstShipment]):
     from app.modules.order.jst_paid import supply_paid_amounts
 
-    supply_orders = {r.o_id for r in rows if r.o_id is not None and r.status == "Confirmed"
+    # 2026-12-11 主人口径：待确认（WaitConfirm）也按已付金额计入，不再只算已确认；
+    # rows 本身已排除作废/删除态。
+    supply_orders = {r.o_id for r in rows if r.o_id is not None
                      and SUPPLY_KEYWORD in (r.order_type or "")}
     # A split shipment owns the paid amount on its first confirmed dispatch, across days.
     first_shipments = {}
     if supply_orders:
         first_rows = (await session.execute(
             select(JstShipment.o_id, JstShipment.id)
-            .where(JstShipment.o_id.in_(supply_orders), JstShipment.status == "Confirmed",
+            .where(JstShipment.o_id.in_(supply_orders), JstShipment.status.notin_(VOID_STATUSES),
                    JstShipment.order_type.contains(SUPPLY_KEYWORD), JstShipment.io_date.is_not(None))
             .order_by(JstShipment.io_date, JstShipment.id)
         )).all()
