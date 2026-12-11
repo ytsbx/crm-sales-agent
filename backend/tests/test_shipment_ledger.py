@@ -236,6 +236,30 @@ async def test_claim_related_phone_candidates(ledger):
 
 
 @pytest.mark.anyio
+async def test_claim_default_owner_keeps_existing_assignment(ledger):
+    db, session = ledger
+    db.add(Customer(id=55, name='认领客户'))
+    db.add_all([
+        User(id=9, username='current', name='当前业务员', password_hash='x'),
+        User(id=10, username='existing', name='原业务员', password_hash='x'),
+    ])
+    db.add(JstSalesLink(jst_name='原业务员', user_id=10))
+    db.commit()
+    pages = {2: [
+        row(1, order_staff_name='', buyer_id='101'),
+        row(2, order_staff_name='原业务员', buyer_id='202'),
+        row(3, order_staff_name='尚未映射', buyer_id='303'),
+    ], 0: []}
+    await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
+    shipments = db.scalars(select(JstShipment).order_by(JstShipment.io_id)).all()
+    for shipment in shipments:
+        await svc.claim_shipment(session, shipment_id=shipment.id, customer_id=55,
+                                 sales_owner_id=9, operator_id=9, preserve_sales_owner=True)
+    assert [shipment.customer_id for shipment in shipments] == [55, 55, 55]
+    assert [shipment.sales_owner_id for shipment in shipments] == [9, 10, None]
+
+
+@pytest.mark.anyio
 async def test_claim_links_buyer_and_future_auto(ledger):
     db, session = ledger
     db.add(Customer(id=55, name='百年羚'))

@@ -285,7 +285,8 @@ async def claim_shipment(
     session: AsyncSession = Depends(get_db),
 ):
     result = await svc.claim_shipment(session, shipment_id=shipment_id, customer_id=body.customer_id,
-                                      sales_owner_id=body.sales_owner_id, operator_id=user.id)
+                                      sales_owner_id=body.sales_owner_id, operator_id=user.id,
+                                      preserve_sales_owner=body.preserve_sales_owner)
     await session.commit()
     return ok(result)
 

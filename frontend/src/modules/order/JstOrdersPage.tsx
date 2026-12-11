@@ -33,6 +33,9 @@ interface JstOrder {
   status: string | null
   channel: string
   customer_name: string | null
+  distributor_name?: string | null
+  distributor_id?: string | null
+  receiver_hints?: { name: string; phone_tail: string }[]
   salesperson_name: string | null
   /** 聚水潭「导入订单」操作账号：只作待认领提示，不代表业绩归属。 */
   import_operator?: string | null
@@ -70,6 +73,8 @@ const orderMoney = (value: string | null | undefined, unsupported: boolean) => {
   if (unsupported) return '币种待核'
   return value == null ? '未提供' : formatMoney(toTwoDecimals(value), 'CNY')
 }
+const newCustomerFields = () => ({ name: '', type: '企业' as '企业' | '个人', phone: '', remark: '' })
+
 const orderAmount = (order: JstOrder) => orderMoney(order.amount, order.unsupported_currency)
 const paidAmount = (order: JstOrder) => order.origin === 'jst'
   ? orderMoney(order.paid_amount, order.unsupported_currency)
@@ -77,14 +82,23 @@ const paidAmount = (order: JstOrder) => order.origin === 'jst'
 const assignee = (name: string | null) => name || <span className="jst-orders-muted">待确认</span>
 
 /** 认领弹窗的客户远程搜索选择器，交互与出货台账保持一致。 */
-function CustomerSelect({ value, onChange }: { value?: number | null; onChange: (v: number | null) => void }) {
+function CustomerSelect({ value, created, onChange }: {
+  value: number | null
+  created: { id: number; name: string } | null
+  onChange: (v: number | null) => void
+}) {
   const [keyword, setKeyword] = useState('')
   const query = useQuery({
     queryKey: ['jst-order-customer-search', keyword],
     queryFn: () => listCustomers({ keyword: keyword || undefined, page: 1, page_size: 20 }),
   })
+  const options = (query.data?.items ?? []).map((customer) => ({ label: customer.name, value: customer.id }))
+  if (created?.id === value && !options.some((option) => option.value === created.id)) {
+    options.unshift({ label: created.name, value: created.id })
+  }
   return (
     <Select
+      aria-label="客户"
       filter
       remote
       showClear
@@ -94,8 +108,24 @@ function CustomerSelect({ value, onChange }: { value?: number | null; onChange: 
       onSearch={setKeyword}
       onChange={(v) => onChange(typeof v === 'number' ? v : null)}
       loading={query.isLoading}
-      optionList={(query.data?.items ?? []).map((c) => ({ label: c.name, value: c.id }))}
+      optionList={options}
     />
+  )
+}
+
+function orderCustomerHints(order: JstOrder) {
+  if (order.channel === '供销分销') {
+    if (order.distributor_name) return [`分销商：${order.distributor_name}`]
+    return order.distributor_id ? [`分销商编号：${order.distributor_id}`] : []
+  }
+  return (order.receiver_hints ?? []).map(({ name, phone_tail }) =>
+    [name && `收件人：${name}`, phone_tail && `尾号 ${phone_tail}`].filter(Boolean).join(' · '),
+  )
+}
+
+function claimableBatches(order: JstOrder) {
+  return order.shipments.filter(
+    (batch) => batch.customer_id == null && !['Delete', 'Cancelled', 'SentCancelled'].includes(batch.status),
   )
 }
 
@@ -121,7 +151,8 @@ function OutboundProgress({ shipments, confirmed_goods }: JstOrder) {
 }
 
 export default function JstOrdersPage() {
-  const scope = useAuthStore((state) => state.user?.data_scope)
+  const currentUser = useAuthStore((state) => state.user)
+  const scope = currentUser?.data_scope
   const today = formatBeijingDate(new Date())
   const yesterday = formatBeijingDate(new Date(Date.now() - 86_400_000))
   const [range, setRange] = useState<[string, string] | null>([yesterday, today])
@@ -144,8 +175,20 @@ export default function JstOrdersPage() {
   const [selectedKeys, setSelectedKeys] = useState<(string | number)[]>([])
   const [claimCustomer, setClaimCustomer] = useState<number | null>(null)
   const [claimOwner, setClaimOwner] = useState<number | null>(null)
+  const [claimOwnerEdited, setClaimOwnerEdited] = useState(false)
+  const [createdCustomer, setCreatedCustomer] = useState<{ id: number; name: string } | null>(null)
   const [claimNewOpen, setClaimNewOpen] = useState(false)
-  const [claimNew, setClaimNew] = useState({ name: '', type: '企业' as '企业' | '个人', phone: '', remark: '' })
+  const [claimNew, setClaimNew] = useState(newCustomerFields)
+
+  function openClaim(rows: JstOrder[]) {
+    setClaimRows(rows)
+    setClaimCustomer(null)
+    setClaimOwner(rows.some((row) => !row.salesperson_name) ? currentUser?.id ?? null : null)
+    setClaimOwnerEdited(false)
+    setCreatedCustomer(null)
+    setClaimNewOpen(false)
+    setClaimNew(newCustomerFields())
+  }
   const orders = useQuery({
     queryKey: ['jst-orders', filters, page, mine, sort, includeCancelled],
     queryFn: () => api.get<{
@@ -182,9 +225,7 @@ export default function JstOrdersPage() {
   })
 
   const singleClaimShipmentId = claimRows?.length === 1
-    ? claimRows[0].shipments.find(
-        (batch) => batch.customer_id == null && !['Delete', 'Cancelled', 'SentCancelled'].includes(batch.status),
-      )?.id ?? null
+    ? claimableBatches(claimRows[0])[0]?.id ?? null
     : null
   useEffect(() => {
     if (singleClaimShipmentId == null) {
@@ -207,29 +248,35 @@ export default function JstOrdersPage() {
   const users = useQuery({
     queryKey: ['jst-order-owner-options'],
     queryFn: () => listUsers({ page: 1, page_size: 200, status: 'active' }),
-    enabled: claimRows != null,
+    enabled: claimRows != null && (can('user:manage') || can('customer:assign') || can('lead:assign')),
   })
+  const ownerOptions = (users.data?.items ?? []).map((user) => ({ label: user.name || user.username, value: user.id }))
+  if (currentUser && !ownerOptions.some((option) => option.value === currentUser.id)) {
+    ownerOptions.unshift({ label: currentUser.name || currentUser.username, value: currentUser.id })
+  }
   /* 每张订单认一批就够：认领会建买家对照，同买家其余批次和历史单由后端自动回填，
      所以勾 50 单只需要 50 次调用，不再按批次翻倍。 */
   const claim = useMutation({
     mutationFn: async () => {
       const rows = claimRows ?? []
-      const payload = { customer_id: claimCustomer as number, sales_owner_id: claimOwner }
+      const payload = {
+        customer_id: claimCustomer as number,
+        sales_owner_id: claimOwner,
+        preserve_sales_owner: !claimOwnerEdited,
+      }
       let rowDone = 0
       let relatedDone = 0
       let backfilled = 0
       const claimedIds = new Set<number>()
       for (const row of rows) {
-        const pending = row.shipments.filter(
-          (batch) => batch.customer_id == null && !['Delete', 'Cancelled', 'SentCancelled'].includes(batch.status),
-        )
+        const pending = claimableBatches(row)
         if (!pending.length) continue
         const res = await claimShipment(pending[0].id, payload)
         claimedIds.add(pending[0].id)
         rowDone += 1
         backfilled += res.backfilled
       }
-      // 勾中的相关单：一次写客户 + 业务员，业绩归当前认领人
+      // 勾中的相关单沿用本次认领的客户和业务员设置。
       for (const sid of relatedChecked) {
         if (claimedIds.has(sid)) continue
         const res = await claimShipment(sid, payload)
@@ -260,9 +307,10 @@ export default function JstOrdersPage() {
       remark: claimNew.remark.trim() || null,
     }),
     onSuccess: (created) => {
+      setCreatedCustomer(created)
       setClaimCustomer(created.id)
       setClaimNewOpen(false)
-      setClaimNew({ name: '', type: '企业', phone: '', remark: '' })
+      setClaimNew(newCustomerFields())
       Toast.success(`已建档「${created.name}」，点「确认认领」即可挂上`)
       void queryClient.invalidateQueries({ queryKey: ['jst-order-customer-search'] })
     },
@@ -304,7 +352,7 @@ export default function JstOrdersPage() {
           <div className="jst-orders-filter-field">
             <label htmlFor="jst-order-search">搜索</label>
             <Input id="jst-order-search" value={onlineNo} onChange={setOnlineNo}
-              maxLength={100} placeholder="订单号 / 店铺 / 业务员" showClear />
+              maxLength={100} placeholder="订单号 / 收件人 / 分销商 / 店铺 / 业务员" showClear />
           </div>
           <Button htmlType="submit" type="primary" theme="light" loading={orders.isFetching} disabled={!range}>查询</Button>
           <Checkbox checked={scope === 'self' || mine} disabled={scope === 'self'}
@@ -322,11 +370,7 @@ export default function JstOrdersPage() {
             <span>已选 <strong>{selectedKeys.length}</strong> 单</span>
             <Button size="small" theme="light" type="primary" onClick={() => {
               const rows = (orders.data?.items ?? []).filter((row) => selectedKeys.includes(row.order_id))
-              setClaimRows(rows)
-              setClaimCustomer(null)
-              setClaimOwner(null)
-              setClaimNewOpen(false)
-              setClaimNew({ name: '', type: '企业', phone: '', remark: '' })
+              openClaim(rows)
             }}>批量挂客户</Button>
             <Button size="small" theme="borderless" onClick={() => setSelectedKeys([])}>清空</Button>
           </div>}
@@ -337,7 +381,7 @@ export default function JstOrdersPage() {
             onChange: (keys) => setSelectedKeys(keys as (string | number)[]),
             getCheckboxProps: (row: JstOrder) => ({
               // 已经有客户的单不用勾：勾了也不会重复挂
-              disabled: row.customer_name != null,
+              disabled: !canClaim || row.customer_name != null || claimableBatches(row).length === 0,
             }),
           }}
           loading={orders.isFetching} pagination={false} empty={mine || scope === 'self'
@@ -356,18 +400,23 @@ export default function JstOrdersPage() {
             { title: '订单状态', dataIndex: 'status', width: 118,
               render: (value: string | null) => value ? <StatusDot label={STATUS[value] ?? '其他状态'} tone={STATUS_TONE[value]} /> : '—' },
             { title: '业务类型', dataIndex: 'channel', width: 88 },
-            { title: '客户', dataIndex: 'customer_name', width: 82,
-              render: (_: string | null, row: JstOrder) => row.customer_name
-                ? <span title={row.customer_name}>{row.customer_name}</span>
-                : canClaim
-                  ? <button type="button" className="jst-orders-claim-link" onClick={() => {
-                    setClaimRows([row])
-                    setClaimCustomer(null)
-                    setClaimOwner(null)
-                    setClaimNewOpen(false)
-                    setClaimNew({ name: '', type: '企业', phone: '', remark: '' })
-                  }}>待确认</button>
-                  : <span className="jst-orders-muted">待确认</span> },
+            { title: '客户', dataIndex: 'customer_name', width: 174,
+              render: (_: string | null, row: JstOrder) => {
+                if (row.customer_name) return <span title={row.customer_name}>{row.customer_name}</span>
+                if (row.origin !== 'jst') return <span className="jst-orders-muted">—</span>
+                const hints = orderCustomerHints(row)
+                const hasBatch = claimableBatches(row).length > 0
+                return (
+                  <div className="jst-orders-customer-context">
+                    <span className="jst-orders-customer-hint" title={hints.length ? hints.join('、') : undefined}>
+                      {hints[0] || '暂无客户线索'}{hints.length > 1 ? `（另 ${hints.length - 1} 条）` : ''}
+                    </span>
+                    {canClaim && hasBatch
+                      ? <button type="button" className="jst-orders-claim-link" onClick={() => openClaim([row])}>认领客户</button>
+                      : <span className="jst-orders-muted">{hasBatch ? '待认领' : '暂无可认领批次'}</span>}
+                  </div>
+                )
+              } },
             { title: '业务员', dataIndex: 'salesperson_name', width: 112,
               render: (name: string | null, row: JstOrder) => name
                 ? assignee(name)
@@ -404,6 +453,9 @@ export default function JstOrdersPage() {
             {detail.origin === 'jst' && <div><span>订单实付 <HelpTip forLabel="订单实付" text="聚水潭订单记录的实付金额。财务到账以回款或结算记录为准。" /></span><strong>{paidAmount(detail)}</strong></div>}
             {detail.crm_order_id && <Link to={`/orders/${detail.crm_order_id}`}>{detail.crm_order_no}</Link>}
           </div>
+          {!detail.customer_name && orderCustomerHints(detail).length > 0 && (
+            <p className="jst-orders-claim-hint">{orderCustomerHints(detail).join(' / ')}</p>
+          )}
           <Table rowKey="key" dataSource={detail.items.map((item, key) => ({ ...item, key: String(key) }))} pagination={false}
             empty="聚水潭未返回商品明细" columns={[
               { title: '商品', dataIndex: 'name' }, { title: 'SKU', dataIndex: 'sku' },
@@ -424,61 +476,89 @@ export default function JstOrdersPage() {
         </>}
       </Modal>
       <Modal
-        title={claimRows && claimRows.length > 1
+        title={claimNewOpen ? '新建客户' : claimRows && claimRows.length > 1
           ? `认领 ${claimRows.length} 张订单的客户`
           : `认领订单 ${claimRows?.[0]?.order_id ?? ''} 的客户`}
         visible={claimRows != null}
-        okText="确认认领"
-        confirmLoading={claim.isPending}
-        okButtonProps={{ disabled: claimCustomer == null }}
-        onOk={() => { if (claimCustomer != null) claim.mutate() }}
-        onCancel={() => setClaimRows(null)}
+        okText={claimNewOpen ? '建档并选中' : '确认认领'}
+        cancelText={claimNewOpen ? '返回选择客户' : '取消'}
+        confirmLoading={claimNewOpen ? createClaimCustomer.isPending : claim.isPending}
+        okButtonProps={{ disabled: claimNewOpen ? !claimNew.name.trim() : claimCustomer == null }}
+        onOk={() => {
+          if (claimNewOpen && claimNew.name.trim()) createClaimCustomer.mutate()
+          if (!claimNewOpen && claimCustomer != null) claim.mutate()
+        }}
+        onCancel={() => {
+          if (createClaimCustomer.isPending || claim.isPending) return
+          if (claimNewOpen) setClaimNewOpen(false)
+          else setClaimRows(null)
+        }}
       >
-        <div style={{ display: 'grid', gap: 12 }}>
-          <Banner type="info" closeIcon={null}
-            description={claimRows && claimRows.length > 1
-              ? `这 ${claimRows.length} 张单会一起挂到同一个客户。每个买家的其余历史未归属单会自动跟着挂上。`
-              : '认一次这个买家，之后同买家的新出货会自动挂到该客户。客户档案里没有这家，就在下面当场建档。'} />
-          <div>
-            <div style={{ marginBottom: 6, fontSize: 13 }}>挂到客户</div>
-            <CustomerSelect value={claimCustomer} onChange={setClaimCustomer} />
-            {can('customer:create') && !claimNewOpen && (
-              <Button theme="borderless" type="primary" size="small"
-                style={{ paddingLeft: 0, marginTop: 2, height: 24 }}
-                onClick={() => setClaimNewOpen(true)}>没有这家客户？当场建档</Button>
-            )}
-            {claimNewOpen && (
-              <div className="jst-orders-claim-new">
-                <div className="jst-orders-claim-new-title">新建客户，建完自动选中</div>
-                <Input value={claimNew.name} placeholder="客户名称（必填）"
-                  onChange={(v) => setClaimNew({ ...claimNew, name: v })} />
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                  <Select value={claimNew.type}
-                    onChange={(v) => setClaimNew({ ...claimNew, type: (typeof v === 'string' ? v : '企业') as '企业' | '个人' })}
+        <div className="jst-orders-claim">
+          {claimRows?.length === 1 && (
+            <div className="jst-orders-claim-context">
+              {claimRows[0].shop && <strong>{claimRows[0].shop}</strong>}
+              {orderCustomerHints(claimRows[0]).map((hint) => <span key={hint}>{hint}</span>)}
+              {!orderCustomerHints(claimRows[0]).length && <span>暂无客户线索，请核对原订单。</span>}
+            </div>
+          )}
+          {!claimNewOpen && (claimRows?.length ?? 0) > 1 && (
+            <p className="jst-orders-claim-hint">请确认选中的订单属于同一个客户。</p>
+          )}
+          {claimNewOpen ? (
+            <div className="jst-orders-claim-new">
+              <label className="jst-orders-claim-field">
+                <span>客户名称 <span className="jst-orders-claim-required">*</span></span>
+                <Input autoFocus value={claimNew.name} placeholder="输入客户名称"
+                  onChange={(name) => setClaimNew({ ...claimNew, name })} />
+              </label>
+              <div className="jst-orders-claim-grid">
+                <div className="jst-orders-claim-field">
+                  <span>客户类型</span>
+                  <Select aria-label="客户类型" value={claimNew.type}
+                    onChange={(value) => setClaimNew({ ...claimNew, type: value === '个人' ? '个人' : '企业' })}
                     optionList={[{ label: '企业', value: '企业' }, { label: '个人', value: '个人' }]} />
-                  <Input value={claimNew.phone} placeholder="电话（可选）"
-                    onChange={(v) => setClaimNew({ ...claimNew, phone: v })} />
                 </div>
-                <Input value={claimNew.remark} placeholder="备注（可选，比如店铺/买家名）"
-                  onChange={(v) => setClaimNew({ ...claimNew, remark: v })} />
-                <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-                  <Button size="small" onClick={() => setClaimNewOpen(false)}>取消</Button>
-                  <Button size="small" theme="light" type="primary"
-                    loading={createClaimCustomer.isPending}
-                    disabled={!claimNew.name.trim()}
-                    onClick={() => createClaimCustomer.mutate()}>建档并选中</Button>
-                </div>
+                <label className="jst-orders-claim-field">
+                  <span>联系电话</span>
+                  <Input value={claimNew.phone} placeholder="输入联系电话"
+                    onChange={(phone) => setClaimNew({ ...claimNew, phone })} />
+                </label>
               </div>
-            )}
-          </div>
-          <div>
-            <div style={{ marginBottom: 6, fontSize: 13 }}>业务员（可选，单上没写时才需要定）</div>
-            <Select showClear filter style={{ width: '100%' }} placeholder="选择业务员"
-              value={claimOwner ?? undefined}
-              onChange={(v) => setClaimOwner(typeof v === 'number' ? v : null)}
-              optionList={(users.data?.items ?? []).map((u) => ({ label: u.name || u.username, value: u.id }))} />
-          </div>
-          {relatedRows.length > 0 && (
+              <label className="jst-orders-claim-field">
+                <span>备注</span>
+                <Input value={claimNew.remark} placeholder="如店铺或买家名称"
+                  onChange={(remark) => setClaimNew({ ...claimNew, remark })} />
+              </label>
+            </div>
+          ) : (
+            <>
+              <div className="jst-orders-claim-field">
+                <div className="jst-orders-claim-field-heading">
+                  <span>客户</span>
+                  {can('customer:create') && (
+                    <Button theme="borderless" type="primary" size="small"
+                      onClick={() => setClaimNewOpen(true)}>新建客户</Button>
+                  )}
+                </div>
+                <CustomerSelect value={claimCustomer} created={createdCustomer} onChange={setClaimCustomer} />
+              </div>
+              <div className="jst-orders-claim-field">
+                <span>业务员</span>
+                <Select aria-label="业务员" showClear filter placeholder="保留原归属"
+                  value={claimOwner ?? undefined}
+                  onChange={(value) => {
+                    setClaimOwner(typeof value === 'number' ? value : null)
+                    setClaimOwnerEdited(true)
+                  }}
+                  optionList={ownerOptions} />
+                {!claimOwnerEdited && claimOwner != null && (
+                  <span className="jst-orders-claim-hint">默认本人，已填写的业务员照常保留。</span>
+                )}
+              </div>
+            </>
+          )}
+          {!claimNewOpen && relatedRows.length > 0 && (
             <div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
                 <span style={{ fontSize: 13 }}>

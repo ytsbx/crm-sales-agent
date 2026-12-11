@@ -141,7 +141,11 @@ export function getShipment(id: number) {
   return api.get<Shipment>(`/shipments/${id}`)
 }
 
-export function claimShipment(id: number, payload: { customer_id: number; sales_owner_id?: number | null }) {
+export function claimShipment(id: number, payload: {
+  customer_id: number
+  sales_owner_id?: number | null
+  preserve_sales_owner?: boolean
+}) {
   return api.post<{ shipment: Shipment; backfilled: number }>(`/shipments/${id}/claim`, payload)
 }
 

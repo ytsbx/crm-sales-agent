@@ -538,6 +538,7 @@ async def claim_shipment(
     sales_owner_id: int | None,
     operator_id: int,
     now: datetime | None = None,
+    preserve_sales_owner: bool = False,
 ) -> dict:
     """人工认领：挂客户 + 定业务员 + 建对照 + 回填同买家历史未归属单。"""
     moment = now or _now()
@@ -549,7 +550,8 @@ async def claim_shipment(
     customer = await session.get(Customer, customer_id)
     if customer is None or customer.deleted_at is not None:
         raise AppError(ErrorCode.NOT_FOUND, f"客户 {customer_id} 不存在", 404)
-    if sales_owner_id is not None:
+    existing_sales_owner = row.sales_owner_id is not None or bool((row.sales_staff_name or "").strip())
+    if sales_owner_id is not None and not (preserve_sales_owner and existing_sales_owner):
         owner = await session.get(User, sales_owner_id)
         if owner is None:
             raise AppError(ErrorCode.NOT_FOUND, f"业务员 {sales_owner_id} 不存在", 404)

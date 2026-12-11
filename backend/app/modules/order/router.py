@@ -461,16 +461,26 @@ async def list_jst_orders(
         )).scalars())
         linked = {key: value for key, value in linked.items() if value[0] in allowed_crm_ids}
     shipments, customer_ids, sales_ids, confirmed_goods = {}, {}, {}, {}
+    receiver_hints: dict[str, dict[tuple[str, str], dict[str, str]]] = {}
     if order_ids:
         stmt = (select(JstShipment.id, JstShipment.o_id, JstShipment.io_id, JstShipment.status,
-                       JstShipment.customer_id, JstShipment.sales_owner_id, JstShipment.attribution_status)
+                       JstShipment.customer_id, JstShipment.sales_owner_id, JstShipment.attribution_status,
+                       JstShipment.receiver_name, JstShipment.receiver_mobile)
                 .where(JstShipment.o_id.in_(order_ids)).order_by(JstShipment.io_date, JstShipment.id))
-        for shipment_id, order_id, outbound_no, status, customer_id, sales_id, attribution in (await session.execute(stmt)).all():
+        for shipment_id, order_id, outbound_no, status, customer_id, sales_id, attribution, name, mobile in (
+            await session.execute(stmt)
+        ).all():
             key = str(order_id)
             shipments.setdefault(key, []).append(
                 {"id": shipment_id, "outbound_no": str(outbound_no), "status": status,
                  "customer_id": customer_id, "attribution_status": attribution},
             )
+            if status not in (*VOID_STATUSES, "SentCancelled"):
+                name = (name or "").strip()
+                mobile = (mobile or "").strip()
+                tail = mobile[-4:] if len(mobile) == 11 and mobile.isascii() and mobile.isdecimal() else ""
+                if name or tail:
+                    receiver_hints.setdefault(key, {})[(name, tail)] = {"name": name, "phone_tail": tail}
             if status not in VOID_STATUSES:
                 if customer_id is not None:
                     customer_ids.setdefault(key, set()).add(customer_id)
@@ -517,6 +527,10 @@ async def list_jst_orders(
         row.update(
             crm_order_id=crm_id, crm_order_no=crm_no, shipments=shipments.get(order_id, []),
             confirmed_goods=confirmed_goods.get(order_id, []),
+            receiver_hints=(
+                [] if row.get("channel") == "供销分销" else list(receiver_hints.get(order_id, {}).values())
+            ),
+            distributor_id=str(distributor_id) if row.get("channel") == "供销分销" and distributor_id else None,
             customer_name=customer.name if customer and customer.deleted_at is None else None,
             salesperson_name=salesperson.name if salesperson else None,
         )

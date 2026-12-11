@@ -97,6 +97,8 @@ async def read_orders(
             cast(JstOrder.order_id, String).ilike(kw),
             JstOrder.online_order_no.ilike(kw),
             payload_text("shop").ilike(kw),
+            payload_text("distributor_name").ilike(kw),
+            payload_text("distributor_id").ilike(kw),
             payload_text("sales_staff_name").ilike(kw),
             JstOrder.order_id.in_(select(JstShipment.o_id).where(or_(
                 JstShipment.shop_name.ilike(kw),

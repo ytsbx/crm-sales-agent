@@ -210,7 +210,7 @@ export default function ShipmentBoardPage() {
               </span>
             </div>
             <Table<SupplyRow>
-              rowKey={(r) => (r.sales_owner_id === null ? 'unattributed' : String(r.sales_owner_id))}
+              rowKey={(r) => (r ? (r.sales_owner_id === null ? 'unattributed' : String(r.sales_owner_id)) : '')}
               size="small" pagination={false} className="board-table"
               dataSource={boardQuery.data?.supply?.items ?? []}
               empty="当天没有供销单"

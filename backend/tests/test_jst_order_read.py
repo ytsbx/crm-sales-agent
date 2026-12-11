@@ -10,7 +10,7 @@ from app.modules.order.router import get_jst_order_shipment, list_jst_orders
 from app.modules.order.jst_order_store import JstOrder, import_orders, read_orders
 from app.modules.order.model import SalesOrder
 from app.modules.customer.model import Customer
-from app.modules.shipment.model import JstShipment, JstShipmentItem
+from app.modules.shipment.model import JstDrpLink, JstShipment, JstShipmentItem
 from conftest import SyncSessionAsAsync, make_engine
 
 DAY = date(2026, 12, 10)
@@ -50,12 +50,16 @@ async def test_order_center_filters_by_confirmed_owner_and_totals_only_confirmed
     JstOrder.__table__.create(engine, checkfirst=True)
     JstShipment.__table__.create(engine, checkfirst=True)
     JstShipmentItem.__table__.create(engine, checkfirst=True)
+    JstDrpLink.__table__.create(engine, checkfirst=True)
     with Session(engine) as session:
         session.add_all([
-            JstShipment(id=1, io_id=200, o_id=123, shop_id="7", status="Confirmed", sales_owner_id=2),
+            JstShipment(id=1, io_id=200, o_id=123, shop_id="7", status="Confirmed", sales_owner_id=2,
+                        receiver_name="样例收件人", receiver_mobile="13800001234"),
             JstShipment(id=2, io_id=201, o_id=123, shop_id="7", status="WaitConfirm", sales_owner_id=2),
-            JstShipment(id=3, io_id=202, o_id=123, shop_id="7", status="Delete", sales_owner_id=3),
-            JstShipment(id=4, io_id=203, o_id=124, shop_id="7", status="Confirmed", sales_owner_id=3),
+            JstShipment(id=3, io_id=202, o_id=123, shop_id="7", status="Delete", sales_owner_id=3,
+                        receiver_name="取消收件人", receiver_mobile="13900005678"),
+            JstShipment(id=4, io_id=203, o_id=124, shop_id="7", status="Confirmed", sales_owner_id=3,
+                        receiver_name="下游收件人", receiver_mobile="13900005678"),
             JstShipment(id=5, io_id=204, o_id=125, shop_id="7", status="Confirmed", sales_owner_id=2),
             JstShipment(id=6, io_id=205, o_id=125, shop_id="7", status="Confirmed", sales_owner_id=3),
         ])
@@ -67,13 +71,16 @@ async def test_order_center_filters_by_confirmed_owner_and_totals_only_confirmed
         ])
         session.commit()
         db = SyncSessionAsAsync(session)
-        await import_orders(db, [_business_order(i) for i in range(123, 127)],
+        supply = _business_order(124, order_type="供销Plus", distributor_name="样例分销商", distributor_id=800)
+        await import_orders(db, [_business_order(i) for i in (123, 125, 126)] + [supply],
                             captured_at=datetime.now(UTC), offline_shop_ids={"7"})
         self_user = SimpleNamespace(id=2, data_scope="self")
         company_user = SimpleNamespace(id=2, data_scope="all")
         response = await list_jst_orders(DAY, DAY, 1, None, self_user, db)
         row, = response["data"]["items"]
         assert row["order_id"] == "123"
+        assert row["receiver_hints"] == [{"name": "样例收件人", "phone_tail": "1234"}]
+        assert "13800001234" not in str(row)
         assert [batch["outbound_no"] for batch in row["shipments"]] == ["200", "201", "202"]
         assert row["confirmed_goods"] == [{"sku": "S1", "name": "货品", "quantity": "1.5"}]
         assert (await get_jst_order_shipment(123, 1, self_user, db))["data"]["items"][0]["ioi_id"] == 10
@@ -83,6 +90,11 @@ async def test_order_center_filters_by_confirmed_owner_and_totals_only_confirmed
             assert error.value.http_status == 404
         all_orders = (await list_jst_orders(DAY, DAY, 1, None, company_user, db))["data"]["items"]
         assert len(all_orders) == 4
+        by_distributor = (await list_jst_orders(DAY, DAY, 1, "样例分销商", company_user, db))["data"]["items"]
+        distributor_order, = by_distributor
+        assert distributor_order["order_id"] == "124" and distributor_order["distributor_id"] == "800"
+        assert distributor_order["receiver_hints"] == []
+        assert not (await list_jst_orders(DAY, DAY, 1, "样例分销商", self_user, db))["data"]["items"]
         mine = (await list_jst_orders(DAY, DAY, 1, None, company_user, db, mine=True))["data"]["items"]
         assert [order["order_id"] for order in mine] == ["123"]
     engine.dispose()

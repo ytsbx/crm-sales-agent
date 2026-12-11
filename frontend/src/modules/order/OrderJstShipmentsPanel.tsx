@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, Input, Modal, Table, Tag, Toast } from '@douyinfe/semi-ui'
+import { Input, Modal, Table, Tag, Toast } from '@douyinfe/semi-ui'
 
 import {
   changeShipmentItemPrice, getShipment, listOrderShipments,

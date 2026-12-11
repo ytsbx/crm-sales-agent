@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 class ShipmentClaim(BaseModel):
     customer_id: int = Field(gt=0)
     sales_owner_id: int | None = Field(default=None, gt=0)
+    preserve_sales_owner: bool = False
 
 
 class BuyerLinkIn(BaseModel):
