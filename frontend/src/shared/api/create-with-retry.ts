@@ -81,9 +81,24 @@ export async function createWithRetry<T>(url: string, payload: object | null, so
       clear()
       throw error
     }
-    if (status === 409 && error instanceof ApiError && error.code !== 40901 && !recovering) {
-      clear()
-      throw error
+    if (status === 409 && error instanceof ApiError) {
+      // 40902：这把编号对应的上一次提交「没有正常结束」（超时/进程崩溃被后端标成失败），
+      // 或者同键内容不一致。两种情况都意味着编号已作废、永远核对不成功。
+      // 以前只在「非核对模式」下清编号，核对模式里会被这个 409 一直挡住：
+      // 点一次弹一次「先核对上一次提交」，核对又失败 —— 用户彻底建不了东西。
+      // 现在统一清掉，让用户按当前表单重新提交；重名由列表页的同名查重兜底。
+      if (error.code === 40902) {
+        clear()
+        throw new Error('核对结果：上一次提交没有成功，服务器已把那条记录作废。本地已清掉待核对内容，请重新提交；提交前建议先到列表确认没有建成重复记录。')
+      }
+      // 40901：同一把编号还在服务器处理中，编号仍有效，保留着等用户稍后重试。
+      if (error.code === 40901) {
+        throw new Error('上一次提交还在服务器处理中，请等几秒再点一次，先不要改动表单内容。')
+      }
+      if (!recovering) {
+        clear()
+        throw error
+      }
     }
     throw new Error('暂未确认这次保存的结果。请保留原表单并再次保存，系统会用同一个编号核对。')
   }
