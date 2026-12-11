@@ -1153,7 +1153,7 @@ async def list_shipments(session: AsyncSession, *, date_from=None, date_to=None,
                          sales_owner_id: int | None = None, shop_id: str | None = None,
                          order_type: str | None = None, owner_none: bool = False,
                          sales_staff_name: str | None = None, staff_blank: bool = False,
-                         supply_only: bool | None = None,
+                         supply_only: bool | None = None, drp_co_id: str | None = None,
                          keyword: str | None = None, page: int = 1, page_size: int = 20,
                          status_in: list[str] | None = None,
                          exclude_voided: bool = True,
@@ -1223,6 +1223,9 @@ async def list_shipments(session: AsyncSession, *, date_from=None, date_to=None,
         )
     if shop_id:
         stmt = stmt.where(JstShipment.shop_id == shop_id)
+    # 待归属明细按分销商下钻：一张大桶点进去要能只看某一家（2026-12-12）。
+    if drp_co_id:
+        stmt = stmt.where(JstShipment.drp_co_id_from == drp_co_id)
     if order_type:
         stmt = stmt.where(JstShipment.order_type == order_type)
     # 供销/非供销：业绩榜个人口径要排除供销，供销口径只要供销，看单必须跟榜同口径
@@ -1636,10 +1639,60 @@ async def _board_amounts(session: AsyncSession, rows: list[JstShipment]):
     return counted_amounts, first_shipments
 
 
+async def _unassigned_drp_groups(session: AsyncSession, *, start: datetime) -> list[dict]:
+    """待归属供销单按分销商分组（2026-12-12 主人要求）。
+
+    「待归属」原来是一行 290 张的大桶，点进去混着 23 家分销商，业务员不知道从哪家开始认。
+    这里先算清每家多少张、多少钱，前端画成一排可点的分组条；金额沿用「一单只算首张」的口径。
+    """
+    rows = (await session.execute(
+        select(JstShipment).where(
+            JstShipment.io_date >= start, JstShipment.io_date < start + timedelta(days=1),
+            JstShipment.status.in_(("Confirmed", "WaitConfirm")),
+            JstShipment.customer_id.is_(None),
+            func.coalesce(JstShipment.order_type, "").ilike(f"%{SUPPLY_KEYWORD}%"),
+        )
+    )).scalars().all()
+    if not rows:
+        return []
+    counted, first = await _board_amounts(session, rows)
+    groups: dict[str, dict] = {}
+    samples: dict[str, int] = {}
+    for row in rows:
+        key = (row.drp_co_id_from or "").strip() or "未知分销商"
+        group = groups.setdefault(key, {
+            "drp_co_id": key, "shipment_count": 0, "amount": Decimal("0"),
+            "missing_amount_count": 0,
+        })
+        group["shipment_count"] += 1
+        amount = counted.get(row.id)
+        if amount is not None:
+            group["amount"] += amount
+        elif row.o_id is None or first.get(row.o_id) == row.id:
+            # 只有「该计钱的那张却没有金额」才算缺；同单后续批次本来就不重复计。
+            group["missing_amount_count"] += 1
+        if row.o_id is not None and key not in samples:
+            samples[key] = row.o_id
+    partner_names = dict((await session.execute(
+        select(JstDrpPartner.drp_co_id, JstDrpPartner.name)
+        .where(JstDrpPartner.drp_co_id.in_(list(groups))),
+    )).all())
+    order_names = await distributor_name_map(session, samples.values())
+    out = []
+    for key, group in groups.items():
+        out.append({
+            **group,
+            "name": partner_names.get(key) or order_names.get(str(samples.get(key) or "")),
+            "amount": str(group["amount"]),
+        })
+    out.sort(key=lambda g: (-g["shipment_count"], -Decimal(g["amount"]), g["drp_co_id"]))
+    return out
+
+
 async def board_shipments(
     session: AsyncSession, *, user: CurrentUser, start: datetime, view: str,
     entry: str, supply_only: bool | None, page: int, page_size: int = 20,
-    sku_status: str = "all",
+    sku_status: str = "all", drp_co_id: str | None = None,
 ) -> dict:
     owner_ids = await scoped_owner_ids(session, user)
     customer_view = view == "customers"
@@ -1684,6 +1737,7 @@ async def board_shipments(
         staff_blank=is_unassigned and not customer_view,
         queue_kind="customer" if customer_view and is_unassigned else None,
         board_owner_ids=owner_ids, board_sku=entry if is_product else None,
+        drp_co_id=(drp_co_id or "").strip() or None,
         page=page, page_size=page_size,
     )
     amounts, first_shipments = {}, {}
@@ -1719,7 +1773,11 @@ async def board_shipments(
             "outbound_discount": str(item["free_amount"]) if not is_supply and item["free_amount"] is not None else None,
             "later_batch": later, "sku_quantity": str(quantity) if quantity is not None else None,
         })
-    return {"items": result, "total": total, "scoped": owner_ids is not None}
+    payload = {"items": result, "total": total, "scoped": owner_ids is not None}
+    # 待归属的供销明细附上分销商分组，前端画成分组条，点一家只看一家（2026-12-12）。
+    if customer_view and is_unassigned and supply_only:
+        payload["distributors"] = await _unassigned_drp_groups(session, start=start)
+    return payload
 
 
 async def daily_board(

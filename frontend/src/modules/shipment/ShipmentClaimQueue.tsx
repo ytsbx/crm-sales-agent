@@ -66,6 +66,15 @@ interface PendingShipment {
   later_batch?: boolean
 }
 
+/** 待归属供销明细里的分销商分组：一家一行，点进去只看这家（2026-12-12）。 */
+interface DrpGroup {
+  drp_co_id: string
+  name: string | null
+  shipment_count: number
+  amount: string
+  missing_amount_count: number
+}
+
 export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
   initial: ClaimQueueFilter
   breakdown?: BoardBreakdown
@@ -95,6 +104,14 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
   // 已挂客户的单：改挂/取消归属
   const [rebinding, setRebinding] = useState(false)
   const [rebindCustomer, setRebindCustomer] = useState<number | null>(null)
+  // 待归属供销明细按分销商下钻：空＝看全部，选了某家只看那一家的单（2026-12-12）
+  const [drp, setDrp] = useState<string | null>(null)
+  const drpMode = Boolean(breakdown && breakdown.view === 'customers' && breakdown.entry === 'unassigned'
+    && breakdown.channel === 'supply')
+  useEffect(() => {
+    setDrp(null)
+    setPage(1)
+  }, [breakdown?.entry, breakdown?.channel, breakdown?.day])
   const queryClient = useQueryClient()
   /** 打开认领弹窗：清空上一次选择，按行的归属状态给业务员默认值。 */
   function openClaim(row: PendingShipment) {
@@ -111,16 +128,23 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
     setRebindCustomer(null)
   }
   const queue = useQuery({
-    queryKey: ['shipment-claim-queue', breakdown, kind, day, channel, page, pageSize, filter],
-    queryFn: () => api.get<{ items: PendingShipment[]; total: number; scoped?: boolean }>(
+    queryKey: ['shipment-claim-queue', breakdown, kind, day, channel, page, pageSize, filter, drp],
+    queryFn: () => api.get<{
+      items: PendingShipment[]; total: number; scoped?: boolean
+      distributors?: DrpGroup[]
+    }>(
       breakdown ? '/shipments/board-details' : '/shipments/claim-queue',
       {
         kind: breakdown ? undefined : kind, view: breakdown?.view, entry: breakdown?.entry, day, page,
         page_size: pageSize, sku_status: breakdown?.skuStatus,
         keyword: filter || undefined, supply_only: channel === 'all' ? undefined : channel === 'supply',
+        drp_co_id: drp ?? undefined,
       },
     ),
   })
+  // 分组条只在「待归属供销」出现；每家名字和单数由后端按同一金额口径算好。
+  const drpGroups = drpMode ? (queue.data?.distributors ?? []) : []
+  const drpAllCount = drpGroups.reduce((sum, group) => sum + group.shipment_count, 0)
   const needsCustomer = Boolean(target && !target.has_customer)
   const customers = useQuery({
     queryKey: ['shipment-claim-customer-search', keyword],
@@ -243,6 +267,12 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
   // 第二行统一带身份前缀，避免"名字/编号/收件人"混在一起看不懂（2026-12-11 主人反馈）。
   // 分销商编号是聚水潭内部号，对人不友好，没有名字时宁可不显示，退回收件人。
   const clue = (row: PendingShipment) => {
+    // 已按分销商筛过：每行都是同一家，再写一遍没信息量，改看收件人（2026-12-12）。
+    if (drpMode && drp !== null) {
+      if (row.receiver_name) return row.receiver_name
+      if (row.distributor_name) return row.distributor_name
+      return '收件人未回传'
+    }
     if (row.distributor_name) return row.distributor_name
     if (row.receiver_name) return row.receiver_name
     if (row.drp_co_id_from) return '分销商待核对'
@@ -254,17 +284,43 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
       <SideSheet title={breakdown ? `${breakdown.label} · 订单明细` : '待认领出库单'}
         className="claim-queue" visible onCancel={onClose} width="min(1400px, 96vw)">
         {breakdown ? (
-          <div className="claim-queue__meta">
-            <span className="claim-queue__chip">{breakdown.day}</span>
-            {breakdown.channel && (
-              <span className="claim-queue__chip">{breakdown.channel === 'supply' ? '供销渠道' : '线下批发'}</span>
+          <>
+            <div className="claim-queue__meta">
+              <span className="claim-queue__chip">{breakdown.day}</span>
+              {breakdown.channel && (
+                <span className="claim-queue__chip">{breakdown.channel === 'supply' ? '供销渠道' : '线下批发'}</span>
+              )}
+              <span className="claim-queue__chip claim-queue__chip--count">共 {total} 张</span>
+              {queue.data?.scoped && <span className="claim-queue__hint">仅显示你可查看的订单</span>}
+              {breakdown.view === 'customers' && breakdown.entry !== 'unassigned' && (
+                <Link className="claim-queue__link" to={`/customers/${breakdown.entry}`} onClick={onClose}>查看客户档案</Link>
+              )}
+            </div>
+            {/* 待归属供销：先按分销商分堆，业务员不用在 290 张里翻（2026-12-12） */}
+            {drpMode && drpGroups.length > 0 && (
+              <div className="claim-queue__drps" role="group" aria-label="按分销商筛选">
+                <button type="button"
+                  className={`claim-queue__drp${drp === null ? ' claim-queue__drp--on' : ''}`}
+                  onClick={() => { setDrp(null); setPage(1) }}>
+                  全部分销商<small>{drpAllCount} 张</small>
+                </button>
+                {drpGroups.map((group) => (
+                  <button type="button" key={group.drp_co_id}
+                    className={`claim-queue__drp${drp === group.drp_co_id ? ' claim-queue__drp--on' : ''}`}
+                    title={group.name ?? group.drp_co_id}
+                    onClick={() => { setDrp(group.drp_co_id); setPage(1) }}>
+                    <span className="claim-queue__ellipsis">{group.name ?? '分销商待核对'}</span>
+                    <small>{group.shipment_count} 张</small>
+                  </button>
+                ))}
+              </div>
             )}
-            <span className="claim-queue__chip claim-queue__chip--count">共 {total} 张</span>
-            {queue.data?.scoped && <span className="claim-queue__hint">仅显示你可查看的订单</span>}
-            {breakdown.view === 'customers' && breakdown.entry !== 'unassigned' && (
-              <Link className="claim-queue__link" to={`/customers/${breakdown.entry}`} onClick={onClose}>查看客户档案</Link>
+            {drpMode && drp !== null && (
+              <p className="claim-queue__drpHint">
+                只显示这一家分销商的单；认领任意一张时，会把同分销商还没挂客户的单一起回填到所选客户。
+              </p>
             )}
-          </div>
+          </>
         ) : <form style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}
           onSubmit={(event) => { event.preventDefault(); setFilter(search.trim()); setPage(1) }}>
           <Select aria-label="待认领类型" value={kind}
@@ -306,7 +362,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
                     )}
                   </div>
                 ) },
-                { title: '买家 / 店铺', dataIndex: 'shop_name', width: 200, render: (name: string | null, row: PendingShipment) => {
+                { title: drpMode && drp !== null ? '收件人 / 店铺' : '买家 / 店铺', dataIndex: 'shop_name', width: 200, render: (name: string | null, row: PendingShipment) => {
                   // 主人 2026-12-11：买家放上面，店铺放下面小字，小字不加“店铺”字样。
                   const buyer = clue(row)
                   const shop = name || ''

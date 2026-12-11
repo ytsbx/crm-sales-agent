@@ -397,3 +397,33 @@ async def test_customer_supply_unassigned_bucket_lists_distributors(board):
     # 档案字典有名字的用名字，查不到的留空由前端显示编号
     assert bucket['distributors'][0]['name'] == '每时美家'
     assert bucket['distributors'][1]['name'] is None
+
+
+@pytest.mark.anyio
+async def test_customer_supply_unassigned_detail_drills_down_by_distributor(board):
+    """待归属供销明细能按分销商下钻：选一家只出这家，分组条仍是全量（2026-12-12）。"""
+    db, session = board
+    db.add(JstDrpPartner(drp_co_id='DRP-A', name='每时美家', status='启用'))
+    db.commit()
+    await _seed(db, session, 411, owner=None, o_id=7101, drp_co_id_from='DRP-A',
+                order_type='普通订单,供销Plus')
+    await _seed(db, session, 412, owner=None, o_id=7102, drp_co_id_from='DRP-A',
+                order_type='普通订单,供销Plus')
+    await _seed(db, session, 413, owner=None, o_id=7103, drp_co_id_from='DRP-B',
+                order_type='普通订单,供销Plus')
+
+    viewer = CurrentUser(User(id=99, username='admin', name='管理员'), {'customer:view', 'order:view'}, [], 'all')
+    page = await svc.board_shipments(session, user=viewer, start=DAY8, view='customers',
+                                     entry='unassigned', supply_only=True, page=1)
+    assert page['total'] == 3
+    groups = {g['drp_co_id']: g for g in page['distributors']}
+    assert groups['DRP-A']['shipment_count'] == 2
+    assert groups['DRP-A']['name'] == '每时美家'
+    assert groups['DRP-B']['shipment_count'] == 1
+
+    only = await svc.board_shipments(session, user=viewer, start=DAY8, view='customers',
+                                     entry='unassigned', supply_only=True, page=1, drp_co_id='DRP-A')
+    assert only['total'] == 2
+    assert {row['drp_co_id_from'] for row in only['items']} == {'DRP-A'}
+    # 下钻时分组条仍是全量，切回「全部」不用重算
+    assert sum(g['shipment_count'] for g in only['distributors']) == 3

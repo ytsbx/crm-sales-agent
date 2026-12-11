@@ -135,6 +135,60 @@
   overflow: hidden;
 }
 
+/* 待归属供销明细的分销商分组条（2026-12-12）：一家一颗，点一下只看这家。
+   刻意用描边＋浅底做选中态，不用实心蓝按钮。 */
+.claim-queue__drps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 12px;
+}
+
+.claim-queue__drp {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 260px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid #e5e8ef;
+  border-radius: 6px;
+  background: #fff;
+  color: #3f4652;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  transition: border-color .12s ease, background .12s ease;
+}
+
+.claim-queue__drp:hover {
+  border-color: #c9d4e8;
+  background: #fafbfe;
+}
+
+.claim-queue__drp--on {
+  border-color: #9db4e0;
+  background: #f2f6ff;
+  color: #2f5fe0;
+  font-weight: 600;
+}
+
+.claim-queue__drp small {
+  color: #8a94a6;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.claim-queue__drp--on small {
+  color: #4d6fc4;
+}
+
+.claim-queue__drpHint {
+  margin: -4px 0 12px;
+  font-size: 12px;
+  color: #8a94a6;
+}
+
 /* 金额口径脚注：拆单只计首张，先讲清楚，免得业务员以为漏算（2026-12-11） */
 .claim-queue__footnote {
   margin: 10px 2px 0;

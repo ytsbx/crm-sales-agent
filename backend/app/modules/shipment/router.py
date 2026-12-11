@@ -293,13 +293,14 @@ async def shipment_board_details(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     sku_status: Literal["all", "confirmed", "wait"] = "all",
+    drp_co_id: str | None = Query(None, max_length=32),
     user: CurrentUser = Depends(require_permission("order:view")),
     session: AsyncSession = Depends(get_db),
 ):
     return ok(await svc.board_shipments(
         session, user=user, start=_parse_dt(day.isoformat()), view=view,
         entry=entry, supply_only=supply_only, page=page, page_size=page_size,
-        sku_status=sku_status,
+        sku_status=sku_status, drp_co_id=drp_co_id,
     ))
 
 
