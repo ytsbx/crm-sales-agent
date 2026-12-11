@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { IconRefresh } from '@douyinfe/semi-icons'
-import { Button, Modal, Pagination, Tag } from '@douyinfe/semi-ui'
+import { Button, Modal, Tag } from '@douyinfe/semi-ui'
 
+import { AppPagination } from '../../shared/components/AppPagination'
 import { fields, feedbackFields, getSurveyResults, type SurveyResults } from './api'
 import './satisfaction.css'
 
@@ -68,10 +69,11 @@ export default function SurveyResultsPanel({ userId, personal = false }: { userI
   const [month, setMonth] = useState(currentMonth)
   const [salesperson, setSalesperson] = useState<number>()
   const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
   const [selected, setSelected] = useState<string>()
   const query = useQuery({
-    queryKey: ['satisfaction-results', userId, personal ? 'self' : 'all', month, personal ? undefined : salesperson, page],
-    queryFn: () => getSurveyResults(month, page, personal ? undefined : salesperson),
+    queryKey: ['satisfaction-results', userId, personal ? 'self' : 'all', month, personal ? undefined : salesperson, page, pageSize],
+    queryFn: () => getSurveyResults(month, page, personal ? undefined : salesperson, pageSize),
   })
   const result = query.data
   const detail = result?.items.find((row) => row.id === selected)
@@ -126,7 +128,11 @@ export default function SurveyResultsPanel({ userId, personal = false }: { userI
               </tr>)}</tbody>
             </table>
           </div>
-          {result.total > result.page_size && <Pagination total={result.total} pageSize={result.page_size} currentPage={page} onPageChange={setPage} />}
+          {result.total > 0 && (
+            <AppPagination page={page} pageSize={pageSize} total={result.total}
+              onPageChange={setPage}
+              onPageSizeChange={(size) => { setPageSize(size); setPage(1) }} />
+          )}
         </section>
         {detail && <ResponseDetail row={detail} result={result} onClose={() => setSelected(undefined)} />}
       </> : <p role="status">本月暂无客户评价</p>)}

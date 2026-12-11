@@ -138,7 +138,7 @@ function RankGroup({ title, summary, tone, rows, empty }: {
   empty: string
 }) {
   const [page, setPage] = useState(1)
-  const pageSize = 10
+  const [pageSize, setPageSize] = useState(10)
   const max = rows.reduce((peak, row) => row.unassigned ? peak : Math.max(peak, row.value ?? 0), 0)
   const currentPage = Math.min(page, Math.max(1, Math.ceil(rows.length / pageSize)))
   return (
@@ -165,8 +165,10 @@ function RankGroup({ title, summary, tone, rows, empty }: {
           ))}
         </ul>
       )}
-      {rows.length > pageSize && <Pagination className="wb-rank__pages" size="small"
-        currentPage={currentPage} pageSize={pageSize} total={rows.length} onPageChange={setPage} />}
+      {rows.length > 0 && <AppPagination className="wb-rank__pages"
+        page={currentPage} pageSize={pageSize} total={rows.length}
+        onPageChange={setPage}
+        onPageSizeChange={(size) => { setPageSize(size); setPage(1) }} />}
     </section>
   )
 }

@@ -5,7 +5,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Button, DatePicker, Pagination, SideSheet, Spin, Table, Tag, Tooltip } from '@douyinfe/semi-ui'
+import { Button, DatePicker, SideSheet, Spin, Table, Tag, Tooltip } from '@douyinfe/semi-ui'
 import { IconInfoCircle } from '@douyinfe/semi-icons'
 
 import {
@@ -30,6 +30,7 @@ export default function ShipmentBoardPage() {
     new Date(Date.now() + 8 * 3600_000 - 86400_000).toISOString().slice(0, 10))
   const [drillOwner, setDrillOwner] = useState<string | null>(null)
   const [drillPage, setDrillPage] = useState(1)
+  const [drillPageSize, setDrillPageSize] = useState(DRILL_PAGE_SIZE)
   const [detailId, setDetailId] = useState<number | null>(null)
 
   const boardQuery = useQuery({
@@ -39,7 +40,7 @@ export default function ShipmentBoardPage() {
   const drillQuery = useQuery({
     queryKey: ['shipment-board-drill', boardDate, drillOwner, drillPage],
     queryFn: () => listShipments({
-      date_from: boardDate, date_to: boardDate, page: drillPage, page_size: DRILL_PAGE_SIZE,
+      date_from: boardDate, date_to: boardDate, page: drillPage, page_size: drillPageSize,
       exclude_voided: true,
       /* 个人榜口径已排除供销单，看单必须同口径，否则张数对不上 */
       supply_only: false,
@@ -171,11 +172,10 @@ export default function ShipmentBoardPage() {
                     <span className="drill-foot-hint">
                       共 {drillQuery.data?.total ?? 0} 张（已排除作废）
                     </span>
-                    {(drillQuery.data?.total ?? 0) > DRILL_PAGE_SIZE && (
-                      <Pagination
-                        currentPage={drillPage} pageSize={DRILL_PAGE_SIZE}
+                    {(drillQuery.data?.total ?? 0) > 0 && (
+                      <AppPagination page={drillPage} pageSize={drillPageSize}
                         total={drillQuery.data?.total ?? 0} onPageChange={setDrillPage}
-                      />
+                        onPageSizeChange={(size) => { setDrillPageSize(size); setDrillPage(1) }} />
                     )}
                   </div>
                 </>

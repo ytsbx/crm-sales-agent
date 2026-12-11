@@ -389,6 +389,7 @@ export default function OpportunityListPage() {
               pageSize,
               total: query.data?.total ?? 0,
               showSizeChanger: true,
+              pageSizeOpts: [10, 20, 50, 100],
               onPageChange: (next: number) => setPage(next),
               onPageSizeChange: (size: number) => {
                 setPageSize(size)

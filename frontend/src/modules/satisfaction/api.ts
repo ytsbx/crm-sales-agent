@@ -61,6 +61,8 @@ export const submitSurvey = (token: string, body: Answers & {
   request_id: string; template_version: number; scores: number[]
 }) => publicRequest(token, body)
 export const getMySurveyLink = () => api.post<{ path: string; public_url: string | null }>('/satisfaction/my-link')
-export const getSurveyResults = (month: string, page: number, salespersonId?: number) =>
-  api.get<SurveyResults>('/satisfaction/results', { month: month + '-01', page, salesperson_id: salespersonId })
+export const getSurveyResults = (month: string, page: number, salespersonId?: number, pageSize = 20) =>
+  api.get<SurveyResults>('/satisfaction/results', {
+    month: month + '-01', page, page_size: pageSize, salesperson_id: salespersonId,
+  })
 export const surveyLinkRoles = ['salesperson', 'sales_manager', 'admin']

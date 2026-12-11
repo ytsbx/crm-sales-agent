@@ -4,7 +4,7 @@ import { displayCustomerSource } from '../../shared/customer-source'
 import { Fragment, useEffect, useState, type CSSProperties } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Banner, Button, Checkbox, Dropdown, Input, Modal, Pagination, Popconfirm, Select, SideSheet, Table, Tabs, Tag, TextArea, Toast } from '@douyinfe/semi-ui'
+import { Banner, Button, Checkbox, Dropdown, Input, Modal, Popconfirm, Select, SideSheet, Table, Tabs, Tag, TextArea, Toast } from '@douyinfe/semi-ui'
 import { IconAIEditLevel1, IconFile, IconHistogram, IconMore, IconRefresh } from '@douyinfe/semi-icons'
 
 import {
@@ -152,7 +152,7 @@ export default function CustomerDetailPage() {
   })
   // 详情页四张业务表都改服务端分页：50 条一页，第 51 条在第 2 页、第 101 条在第 3 页。
   // 切换客户必须回到第 1 页，否则会停在上一家客户的页码上，看到空页。
-  const LIST_PAGE_SIZE = 50
+  const [listPageSize, setListPageSize] = useState(50)
   const [oppPage, setOppPage] = useState(1)
   const [followupPage, setFollowupPage] = useState(1)
   const [quotePage, setQuotePage] = useState(1)
@@ -578,12 +578,12 @@ export default function CustomerDetailPage() {
 
   const opportunitiesQuery = useQuery({
     queryKey: ['customer-opportunities', customerId, oppPage],
-    queryFn: () => listOpportunities({ customer_id: customerId, page: oppPage, page_size: LIST_PAGE_SIZE }),
+    queryFn: () => listOpportunities({ customer_id: customerId, page: oppPage, page_size: listPageSize }),
     enabled: Number.isFinite(customerId),
   })
   const followupsQuery = useQuery({
     queryKey: ['followups', { customer_id: customerId, page: followupPage }],
-    queryFn: () => listFollowups({ customer_id: customerId, page: followupPage, page_size: LIST_PAGE_SIZE }),
+    queryFn: () => listFollowups({ customer_id: customerId, page: followupPage, page_size: listPageSize }),
     enabled: Number.isFinite(customerId) && activeKey === 'followups' && can('followup:view'),
   })
   const timelineQuery = useQuery({
@@ -594,13 +594,13 @@ export default function CustomerDetailPage() {
 
   const quotesQuery = useQuery({
     queryKey: ['customer-quotes', customerId, quotePage],
-    queryFn: () => listQuotes({ customer_id: customerId, page: quotePage, page_size: LIST_PAGE_SIZE }),
+    queryFn: () => listQuotes({ customer_id: customerId, page: quotePage, page_size: listPageSize }),
     // 概览页签也要读它的 total（业务全景四个数字之一），所以 overview 时同样要取
     enabled: Number.isFinite(customerId) && (activeKey === 'quotes' || activeKey === 'overview'),
   })
   const ordersQuery = useQuery({
     queryKey: ['customer-orders', customerId, orderPage],
-    queryFn: () => listOrders({ customer_id: customerId, page: orderPage, page_size: LIST_PAGE_SIZE }),
+    queryFn: () => listOrders({ customer_id: customerId, page: orderPage, page_size: listPageSize }),
     enabled: Number.isFinite(customerId) && (activeKey === 'orders' || activeKey === 'overview'),
   })
   // 出货记录（2026-12-10 主人需求）：这个客户在聚水潭里的出库单。
@@ -608,7 +608,7 @@ export default function CustomerDetailPage() {
   // 所以单独一个页签，按出库日倒序，作废单默认不显示（与台账同口径）。
   const shipmentsQuery = useQuery({
     queryKey: ['customer-shipments', customerId, shipmentPage],
-    queryFn: () => listShipments({ customer_id: customerId, page: shipmentPage, page_size: LIST_PAGE_SIZE }),
+    queryFn: () => listShipments({ customer_id: customerId, page: shipmentPage, page_size: listPageSize }),
     enabled: Number.isFinite(customerId) && activeKey === 'shipments',
   })
 
@@ -1630,10 +1630,12 @@ export default function CustomerDetailPage() {
               rowKey="id"
               pagination={{
                 currentPage: oppPage,
-                pageSize: LIST_PAGE_SIZE,
+                pageSize: listPageSize,
                 total: opportunitiesQuery.data?.total ?? 0,
-                showSizeChanger: false,
+                showSizeChanger: true,
+                pageSizeOpts: [10, 20, 50, 100],
                 onPageChange: (nextPage: number) => setOppPage(nextPage),
+                onPageSizeChange: (size: number) => { setListPageSize(size); setOppPage(1) },
               }}
               empty={emptyHint(opportunitiesQuery.isError, '该客户还没有商机', opportunitiesQuery.error)}
             />
@@ -1738,10 +1740,12 @@ export default function CustomerDetailPage() {
                 rowKey="id"
                 pagination={can('followup:view') ? {
                   currentPage: followupPage,
-                  pageSize: LIST_PAGE_SIZE,
+                  pageSize: listPageSize,
                   total: followupsQuery.data?.total ?? 0,
-                  showSizeChanger: false,
+                  showSizeChanger: true,
+                  pageSizeOpts: [10, 20, 50, 100],
                   onPageChange: (nextPage: number) => setFollowupPage(nextPage),
+                  onPageSizeChange: (size: number) => { setListPageSize(size); setFollowupPage(1) },
                 } : false}
                 empty={can('followup:view')
                   ? emptyHint(followupsQuery.isError, '还没有跟进记录', followupsQuery.error)
@@ -1788,10 +1792,12 @@ export default function CustomerDetailPage() {
               rowKey="id"
               pagination={{
                 currentPage: quotePage,
-                pageSize: LIST_PAGE_SIZE,
+                pageSize: listPageSize,
                 total: quotesQuery.data?.total ?? 0,
-                showSizeChanger: false,
+                showSizeChanger: true,
+                pageSizeOpts: [10, 20, 50, 100],
                 onPageChange: (nextPage: number) => setQuotePage(nextPage),
+                onPageSizeChange: (size: number) => { setListPageSize(size); setQuotePage(1) },
               }}
               empty={emptyHint(quotesQuery.isError, '该客户还没有报价', quotesQuery.error)}
             />
@@ -1846,10 +1852,12 @@ export default function CustomerDetailPage() {
               rowKey="id"
               pagination={{
                 currentPage: orderPage,
-                pageSize: LIST_PAGE_SIZE,
+                pageSize: listPageSize,
                 total: ordersQuery.data?.total ?? 0,
-                showSizeChanger: false,
+                showSizeChanger: true,
+                pageSizeOpts: [10, 20, 50, 100],
                 onPageChange: (nextPage: number) => setOrderPage(nextPage),
+                onPageSizeChange: (size: number) => { setListPageSize(size); setOrderPage(1) },
               }}
               empty={emptyHint(ordersQuery.isError, '该客户还没有订单', ordersQuery.error)}
             />
@@ -1967,14 +1975,14 @@ export default function CustomerDetailPage() {
                 />
               </div>
               {/* 只有超过一页才出现表脚：张数上面那行已经说了，不重复报一遍。 */}
-              {(shipmentsQuery.data?.total ?? 0) > LIST_PAGE_SIZE && (
+              {(shipmentsQuery.data?.total ?? 0) > 0 && (
                 <div className="customer-shipments-foot">
-                  <Pagination
-                    size="small"
+                  <AppPagination
+                    page={shipmentPage}
+                    pageSize={listPageSize}
                     total={shipmentsQuery.data?.total ?? 0}
-                    pageSize={LIST_PAGE_SIZE}
-                    currentPage={shipmentPage}
-                    onPageChange={(nextPage: number) => setShipmentPage(nextPage)}
+                    onPageChange={(nextPage) => setShipmentPage(nextPage)}
+                    onPageSizeChange={(size) => { setListPageSize(size); setShipmentPage(1) }}
                   />
                 </div>
               )}
