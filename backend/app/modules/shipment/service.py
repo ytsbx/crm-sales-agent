@@ -1320,9 +1320,11 @@ async def board_shipments(
             if not staff_name or len(staff_name) > 64:
                 raise AppError(ErrorCode.PARAM_ERROR, "榜单条目无效", 422)
         else:
-            if not entry.isascii() or not entry.isdecimal() or len(entry) > 18:
+            # 工作台榜单的账号桶回传的是 "u:<id>"（bucket_of 生成），这里要剥掉前缀再转数字
+            raw_id = entry[2:] if entry.startswith("u:") else entry
+            if not raw_id.isascii() or not raw_id.isdecimal() or len(raw_id) > 18:
                 raise AppError(ErrorCode.PARAM_ERROR, "榜单条目无效", 422)
-            entry_id = int(entry)
+            entry_id = int(raw_id)
             if entry_id < 1:
                 raise AppError(ErrorCode.PARAM_ERROR, "榜单条目无效", 422)
     if customer_view and entry_id is not None:
