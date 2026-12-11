@@ -1,0 +1,160 @@
+"""Order paid amounts from JST's API and authorized order exports."""
+
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal, InvalidOperation
+import logging
+from pathlib import Path
+
+from openpyxl import load_workbook
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+
+from app.core.config import settings
+from app.core.database import SessionLocal
+from app.core.timebase import business_day_start, today_business
+from app.modules.erp.collection import record_digest
+from app.modules.integration.model import ExternalRecord
+from app.modules.order.jst_order_store import JstOrder, import_orders, read_page
+from app.modules.shipment.model import JstShipment
+
+logger = logging.getLogger(__name__)
+SYSTEM = "jushuitan"
+EXPORT_KIND = "supply_order_paid_export"
+
+
+def paid_value(value):
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        parsed = Decimal(str(value).strip())
+    except InvalidOperation:
+        return None
+    return parsed if parsed.is_finite() and 0 <= parsed < 10**14 and parsed == round(parsed, 4) else None
+
+
+def read_export(path: Path) -> dict[int, Decimal]:
+    amounts = {}
+    workbook = load_workbook(path, read_only=True, data_only=True)
+    try:
+        for sheet in workbook.worksheets:
+            rows = sheet.iter_rows(values_only=True)
+            headings = list(next(rows, ()))
+            if "内部订单号" not in headings or "已付金额" not in headings:
+                raise ValueError("导出表缺少内部订单号或已付金额")
+            id_col, amount_col = headings.index("内部订单号"), headings.index("已付金额")
+            type_col = headings.index("订单类型") if "订单类型" in headings else None
+            currency_col = headings.index("币种") if "币种" in headings else None
+            for row in rows:
+                if currency_col is not None and str(row[currency_col] or "").strip().upper() not in ("", "CNY", "RMB", "人民币"):
+                    continue
+                if type_col is not None and "供销" not in str(row[type_col] or ""):
+                    continue
+                key = str(row[id_col] or "").strip()
+                amount = paid_value(row[amount_col])
+                if not key.isascii() or not key.isdecimal() or len(key) > 19 or not 0 < int(key) < 2**63:
+                    continue
+                if amount is None:
+                    continue
+                order_id = int(key)
+                if order_id in amounts and amounts[order_id] != amount:
+                    raise ValueError(f"订单 {order_id} 的已付金额存在冲突")
+                amounts[order_id] = amount
+    finally:
+        workbook.close()
+    return amounts
+
+
+async def ingest_export(session, path: Path) -> int:
+    captured = datetime.fromtimestamp(path.stat().st_mtime, UTC)
+    amounts = read_export(path)
+    # 只保存本地已有供销出库凭据的订单金额。
+    insert = sqlite_insert if session.get_bind().dialect.name == "sqlite" else pg_insert
+    order_ids = list(amounts)
+    count = 0
+    for offset in range(0, len(order_ids), 500):
+        ids = (await session.execute(select(JstShipment.o_id).where(
+            JstShipment.o_id.in_(order_ids[offset:offset + 500]), JstShipment.order_type.contains("供销"),
+        ).distinct())).scalars().all()
+        facts = []
+        for oid in ids:
+            payload = {"order_id": str(oid), "paid_amount": str(amounts[oid]), "file_name": path.name}
+            fact = dict(system_type=SYSTEM, shop_id="*", object_type=EXPORT_KIND, dedupe_key=str(oid),
+                        external_id=str(oid), amount=amounts[oid], currency="CNY", payload=payload,
+                        first_seen_at=captured, last_seen_at=captured)
+            facts.append(dict(fact, raw_digest=record_digest(fact)))
+        if facts:
+            stmt = insert(ExternalRecord).values(facts)
+            result = await session.execute(stmt.on_conflict_do_update(
+                index_elements=["system_type", "shop_id", "object_type", "dedupe_key"],
+                set_={key: getattr(stmt.excluded, key) for key in ("amount", "payload", "raw_digest", "last_seen_at")},
+                where=ExternalRecord.last_seen_at < stmt.excluded.last_seen_at,
+            ))
+            count += result.rowcount
+    return count
+
+
+async def supply_paid_amounts(session, order_ids: set[int]) -> dict[int, Decimal]:
+    if not order_ids:
+        return {}
+    rows = (await session.execute(select(JstOrder.order_id, JstOrder.payload).where(
+        JstOrder.order_id.in_(order_ids),
+    ))).all()
+    amounts = {}
+    for oid, payload in rows:
+        if payload.get("channel") == "供销分销" and not payload.get("unsupported_currency"):
+            value = paid_value(payload.get("paid_amount"))
+            if value is not None:
+                amounts[oid] = value
+    missing = order_ids - amounts.keys()
+    if missing:
+        exported = (await session.execute(select(ExternalRecord.external_id, ExternalRecord.amount).where(
+            ExternalRecord.system_type == SYSTEM, ExternalRecord.object_type == EXPORT_KIND,
+            ExternalRecord.external_id.in_([str(oid) for oid in missing]),
+            ExternalRecord.amount.is_not(None),
+        ))).all()
+        amounts.update((int(oid), value) for oid, value in exported)
+    return amounts
+
+
+async def refresh_supply_orders() -> None:
+    today = today_business()
+    lower = today - timedelta(days=settings.jst_shipment_lookback_days)
+    shops = {value.strip() for value in settings.jst_order_offline_shop_ids.split(",") if value.strip()}
+    async with SessionLocal() as session:
+        rows = (await session.execute(select(JstShipment.o_id, JstShipment.so_id).where(
+            JstShipment.io_date >= business_day_start(lower.year, lower.month, lower.day),
+            JstShipment.io_date < business_day_start(today.year, today.month, today.day),
+            JstShipment.status == "Confirmed", JstShipment.order_type.contains("供销"),
+            JstShipment.o_id.is_not(None), JstShipment.so_id.is_not(None), JstShipment.so_id != "",
+        ).distinct())).all()
+    local_order_ids = {oid for oid, _ in rows}
+    online_nos = sorted({number for _, number in rows})
+    for offset in range(0, len(online_nos), 20):
+        captured = datetime.now(UTC)
+        result = await read_page({"so_ids": online_nos[offset:offset + 20], "page_index": 1, "page_size": 100})
+        if result["has_next"]:
+            raise ValueError("供销订单按单号查询超出单页上限")
+        orders = [row for row in result["items"] if int(row["order_id"]) in local_order_ids
+                  and paid_value(row.get("paid_amount")) is not None]
+        if orders:
+            async with SessionLocal.begin() as session:
+                await import_orders(session, orders, captured_at=captured, offline_shop_ids=shops)
+
+
+async def sync_supply_paid() -> None:
+    if settings.jst_supply_paid_export_dir:
+        folder = Path(settings.jst_supply_paid_export_dir)
+        for workbook in sorted(folder.glob("*.xlsx")):
+            try:
+                async with SessionLocal.begin() as session:
+                    count = await ingest_export(session, workbook)
+                if count:
+                    logger.info("聚水潭供销已付导入：%s 笔", count)
+            except Exception:
+                logger.exception("聚水潭供销已付文件导入失败：%s", workbook.name)
+    if settings.jst_supply_paid_api_sync_enabled:
+        try:
+            await refresh_supply_orders()
+        except Exception:
+            logger.exception("聚水潭供销已付接口同步失败")
