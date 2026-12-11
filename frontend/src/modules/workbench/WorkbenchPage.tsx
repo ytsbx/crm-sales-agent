@@ -198,7 +198,7 @@ function ShipmentBoardCard({ date }: { date: string }) {
   const supplyRows = sortBoardRows(supply?.items ?? [])
   return (
     <SectionCard
-      title={<span className="card-title">昨日出货单数</span>}
+      title={<span className="card-title">昨日出货单数 · {date.slice(5)}</span>}
       extra={
         <Link to="/orders" style={{ fontSize: 12, color: 'var(--crm-primary)' }}>
           去订单中心
