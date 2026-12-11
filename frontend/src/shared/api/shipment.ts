@@ -290,8 +290,13 @@ export interface BoardPayload {
   }
 }
 
-export function shipmentDailyBoard(date?: string, includeRankings?: boolean) {
-  return api.get<BoardPayload>('/shipments/daily-board', { date, include_rankings: includeRankings })
+/** SKU 汇总口径：all=已确认+待确认（默认），confirmed=仅已确认出库，wait=仅待确认。 */
+export type SkuStatus = 'all' | 'confirmed' | 'wait'
+
+export function shipmentDailyBoard(date?: string, includeRankings?: boolean, skuStatus: SkuStatus = 'all') {
+  return api.get<BoardPayload>('/shipments/daily-board', {
+    date, include_rankings: includeRankings, sku_status: skuStatus,
+  })
 }
 
 /** 订单核账行：货款一单只算一次（CRM 订单总额单源）；未接号标待核。 */

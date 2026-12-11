@@ -243,8 +243,10 @@ async def daily_board(
     session: AsyncSession = Depends(get_db),
     date: str | None = None,
     include_rankings: bool = False,
+    sku_status: Literal["all", "confirmed", "wait"] = "all",
 ):
-    """每日出货榜（A 出货额口径）：默认前一天；按归属业务员聚合，作废排除。"""
+    """每日出货榜（A 出货额口径）：默认前一天；按归属业务员聚合，作废排除。
+    2026-12-11：SKU 汇总默认把「待确认」也算进去，sku_status 供界面筛选。"""
     from datetime import timedelta
     from zoneinfo import ZoneInfo
     start = _parse_dt(date)
@@ -253,7 +255,7 @@ async def daily_board(
             hour=0, minute=0, second=0, microsecond=0)
     return ok(await svc.daily_board(
         session, start=start, end=start + timedelta(days=1),
-        ranking_user=user if include_rankings else None,
+        ranking_user=user if include_rankings else None, sku_status=sku_status,
     ))
 
 
@@ -290,12 +292,14 @@ async def shipment_board_details(
     supply_only: bool | None = None,
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
+    sku_status: Literal["all", "confirmed", "wait"] = "all",
     user: CurrentUser = Depends(require_permission("order:view")),
     session: AsyncSession = Depends(get_db),
 ):
     return ok(await svc.board_shipments(
         session, user=user, start=_parse_dt(day.isoformat()), view=view,
         entry=entry, supply_only=supply_only, page=page, page_size=page_size,
+        sku_status=sku_status,
     ))
 
 

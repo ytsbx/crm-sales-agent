@@ -31,6 +31,8 @@ export interface BoardBreakdown {
   label: string
   channel?: Exclude<Channel, 'all'>
   day: string
+  /** 产品维度的状态口径，与工作台筛选保持一致（2026-12-11）。 */
+  skuStatus?: 'all' | 'confirmed' | 'wait'
 }
 
 interface PendingShipment {
@@ -110,7 +112,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
       breakdown ? '/shipments/board-details' : '/shipments/claim-queue',
       {
         kind: breakdown ? undefined : kind, view: breakdown?.view, entry: breakdown?.entry, day, page,
-        page_size: pageSize,
+        page_size: pageSize, sku_status: breakdown?.skuStatus,
         keyword: filter || undefined, supply_only: channel === 'all' ? undefined : channel === 'supply',
       },
     ),

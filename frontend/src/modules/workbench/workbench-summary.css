@@ -256,6 +256,13 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* 标题右侧：口径说明 + 状态筛选（SKU 汇总那块） */
+.wb-rank__head-side {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .wb-rank__head h3 {
   display: flex;
   align-items: center;

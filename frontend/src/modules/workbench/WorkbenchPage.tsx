@@ -8,7 +8,7 @@ import {
   IconComment,
   IconRefresh,
 } from '@douyinfe/semi-icons'
-import { Banner, Button, Checkbox, Popconfirm, SideSheet, Table, Tabs, Tag, Toast } from '@douyinfe/semi-ui'
+import { Banner, Button, Checkbox, Popconfirm, Select, SideSheet, Table, Tabs, Tag, Toast } from '@douyinfe/semi-ui'
 import { getCustomerMargin, type MarginReport } from '../../shared/api/analytics'
 import { Link, useNavigate } from 'react-router-dom'
 
@@ -43,7 +43,7 @@ import {
   comboBarLineOption,
   compactMoney,
 } from '../../shared/components/charts/options'
-import { shipmentDailyBoard } from '../../shared/api/shipment'
+import { shipmentDailyBoard, type SkuStatus } from '../../shared/api/shipment'
 import ShipmentClaimQueue, { type BoardBreakdown } from '../shipment/ShipmentClaimQueue'
 import { useAuthStore } from '../../shared/store/auth'
 import { usePermissions } from '../../shared/hooks/permissions'
@@ -131,12 +131,13 @@ type RankRow = {
   unassigned?: boolean
 }
 
-function RankGroup({ title, summary, tone, rows, empty }: {
+function RankGroup({ title, summary, tone, rows, empty, extra }: {
   title: string
   summary?: string
   tone: 'local' | 'supply'
   rows: RankRow[]
   empty: string
+  extra?: ReactNode
 }) {
   // 榜单是一次性排名展示，不分页（2026-12-11 主人反馈：分页条夹在两个分组之间很突兀）。
   const max = rows.reduce((peak, row) => row.unassigned ? peak : Math.max(peak, row.value ?? 0), 0)
@@ -144,7 +145,10 @@ function RankGroup({ title, summary, tone, rows, empty }: {
     <section className={`wb-rank wb-rank--${tone}`}>
       <header className="wb-rank__head">
         <h3>{title}</h3>
-        {summary && <span>{summary}</span>}
+        <div className="wb-rank__head-side">
+          {summary && <span>{summary}</span>}
+          {extra}
+        </div>
       </header>
       {rows.length === 0 ? <div className="wb-board__empty">{empty}</div> : (
         <ul className="wb-rank__rows">
@@ -174,9 +178,10 @@ function ShipmentBoardCard({ date }: { date: string }) {
   const showCustomers = can('customer:view')
   const [view, setView] = useState('count')
   const [breakdown, setBreakdown] = useState<BoardBreakdown | null>(null)
+  const [skuStatus, setSkuStatus] = useState<SkuStatus>('all')
   const query = useQuery({
-    queryKey: ['workbench-shipment-board', date, 'rankings'],
-    queryFn: () => shipmentDailyBoard(date, true),
+    queryKey: ['workbench-shipment-board', date, 'rankings', skuStatus],
+    queryFn: () => shipmentDailyBoard(date, true, skuStatus),
     enabled: allowed,
   })
   if (!allowed) return null
@@ -214,10 +219,25 @@ function ShipmentBoardCard({ date }: { date: string }) {
         <div role="status" className="wb-board__empty">正在汇总榜单…</div>
       ) : activeView === 'products' ? (
         <RankGroup key={`products-${date}`} title="按 SKU 汇总" tone="local" empty="暂无可统计的产品出库明细"
-          summary="已确认出库 · 线下与供销合计"
+          summary="线下与供销合计"
+          extra={(
+            <Select
+              size="small"
+              value={skuStatus}
+              style={{ width: 168 }}
+              onChange={(value) => setSkuStatus(value as SkuStatus)}
+              optionList={[
+                { value: 'all', label: '已确认 + 待确认' },
+                { value: 'confirmed', label: '仅已确认出库' },
+                { value: 'wait', label: '仅待确认' },
+              ]}
+            />
+          )}
           rows={(data?.rankings?.products ?? []).map(({ sku, name, qty, shipment_count }) => ({
             key: sku, label: <><span title={name || sku}>{name || sku}</span>{name && <small title={sku}>{sku}</small>}</>,
-            onOpen: () => setBreakdown({ view: 'products', label: name || sku, entry: sku, day: date }),
+            onOpen: () => setBreakdown({
+              view: 'products', label: name || sku, entry: sku, day: date, skuStatus,
+            }),
             value: Number(qty), text: rankQuantity.format(Number(qty)), note: `${shipment_count} 张出库单`,
           }))} />
       ) : (

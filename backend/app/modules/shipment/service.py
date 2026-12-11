@@ -953,6 +953,7 @@ async def list_shipments(session: AsyncSession, *, date_from=None, date_to=None,
                          sales_staff_name: str | None = None, staff_blank: bool = False,
                          supply_only: bool | None = None,
                          keyword: str | None = None, page: int = 1, page_size: int = 20,
+                         status_in: list[str] | None = None,
                          exclude_voided: bool = True,
                          queue_kind: str | None = None,
                          queue_owner_ids: list[int] | None = None,
@@ -985,6 +986,8 @@ async def list_shipments(session: AsyncSession, *, date_from=None, date_to=None,
         stmt = stmt.where(JstShipment.io_date <= date_to)
     if status:
         stmt = stmt.where(JstShipment.status == status)
+    if status_in:
+        stmt = stmt.where(JstShipment.status.in_(status_in))
     if amount_status:
         stmt = stmt.where(JstShipment.amount_status == amount_status)
     if attribution:
@@ -1283,14 +1286,21 @@ async def _shipment_goods_sums(session: AsyncSession, shipment_ids: list[int]) -
     return {int(sid): _dec(total) or Decimal("0") for sid, total in rows}
 
 
+SKU_STATUS_LABELS = {"all": ("Confirmed", "WaitConfirm"), "confirmed": ("Confirmed",), "wait": ("WaitConfirm",)}
+
+
 async def _board_rankings(
     session: AsyncSession,
     user: CurrentUser,
     rows: list[JstShipment],
     counted_amounts: dict[int, Decimal],
     first_shipments: dict[int, int],
+    sku_status: str = "all",
 ) -> dict:
-    confirmed_ids = [row.id for row in rows if row.status == "Confirmed"]
+    # 2026-12-11 主人口径：待确认（WaitConfirm）也计入 SKU 汇总，界面可按状态筛选。
+    # 只影响「按 SKU 汇总」这一块，客户/业务员榜的张数与金额口径不动。
+    statuses = SKU_STATUS_LABELS.get(sku_status, SKU_STATUS_LABELS["all"])
+    confirmed_ids = [row.id for row in rows if row.status in statuses]
     sku = JstShipmentItem.sku_id
     qty = func.sum(JstShipmentItem.qty).label("qty")
     products = (await session.execute(
@@ -1388,6 +1398,7 @@ async def _board_amounts(session: AsyncSession, rows: list[JstShipment]):
 async def board_shipments(
     session: AsyncSession, *, user: CurrentUser, start: datetime, view: str,
     entry: str, supply_only: bool | None, page: int, page_size: int = 20,
+    sku_status: str = "all",
 ) -> dict:
     owner_ids = await scoped_owner_ids(session, user)
     customer_view = view == "customers"
@@ -1419,7 +1430,8 @@ async def board_shipments(
     items, total, _ = await list_shipments(
         session, date_from=start, date_to=start + timedelta(days=1, microseconds=-1),
         supply_only=supply_only if not is_product else None,
-        status="Confirmed" if (customer_view or is_product) else None,
+        status="Confirmed" if customer_view else None,
+        status_in=list(SKU_STATUS_LABELS.get(sku_status, SKU_STATUS_LABELS["all"])) if is_product else None,
         customer_id=entry_id if customer_view else None,
         sales_owner_id=entry_id if not (customer_view or is_product) else None,
         owner_none=(is_unassigned or staff_name is not None) and not customer_view,
@@ -1467,6 +1479,7 @@ async def board_shipments(
 
 async def daily_board(
     session: AsyncSession, *, start: datetime, end: datetime, ranking_user: CurrentUser | None = None,
+    sku_status: str = "all",
 ) -> dict:
     """每日出货榜：按归属业务员聚合 [start, end) 出库日的非作废单。
 
@@ -1584,7 +1597,7 @@ async def daily_board(
     return {
         "items": items,
         "total_goods_amount": str(total),
-        **({"rankings": await _board_rankings(session, ranking_user, rows, counted_amounts, first_shipments)}
+        **({"rankings": await _board_rankings(session, ranking_user, rows, counted_amounts, first_shipments, sku_status)}
            if ranking_user is not None else {}),
         "shipment_count": sum(i["shipment_count"] for i in items),
         "supply": {
