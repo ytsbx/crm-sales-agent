@@ -333,7 +333,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
                   render: (_: unknown, row: PendingShipment) => row.sku_quantity == null ? '—'
                     : Number(row.sku_quantity).toLocaleString('zh-CN', { maximumFractionDigits: 4 }),
                 }] : []),
-                ...(showAmount ? [{ title: breakdown?.channel === 'supply' ? '计入的已付金额' : '计入的已核货值',
+                ...(showAmount ? [{ title: breakdown?.channel === 'supply' ? '已付金额' : '应付金额',
                   width: 200, render: (_: unknown, row: PendingShipment) => {
                     const money = (value: string) => formatMoney(toTwoDecimals(value), 'CNY')
                     const note = row.amount_basis === 'goods' ? [

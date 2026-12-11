@@ -251,7 +251,7 @@ function ShipmentBoardCard({ date }: { date: string }) {
           {channels.map(({ key, tone, title, rows, count, amount }) => {
             const isSupply = key === 'supply'
             const moneyView = activeView !== 'count'
-            const amountLabel = isSupply ? '已付金额' : '已核货值（不含运费）'
+            const amountLabel = isSupply ? '已付金额' : '应付金额'
             const entries: RankRow[] = activeView === 'customers'
               ? (data?.rankings?.customers?.[key] ?? []).map((row) => ({
                 key: row.customer_id ?? 'unassigned',
@@ -291,7 +291,7 @@ function ShipmentBoardCard({ date }: { date: string }) {
                   unassigned,
                 }
               })
-            // 出库单数页也带上金额合计（2026-12-11 主人要求）：线下=已核货值，供销=已付金额。
+            // 出库单数页也带上金额合计（2026-12-11 主人要求）：线下=应付金额，供销=已付金额。
             const summary = activeView === 'customers' ? amountLabel
               : [`${count} 张出库单`, amount ? `${amountLabel} ${rankMoney(amount)}` : ''].filter(Boolean).join(' · ')
             return <RankGroup key={`${activeView}-${date}-${key}`} title={title} tone={tone} summary={summary}

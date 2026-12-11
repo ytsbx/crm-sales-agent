@@ -1381,15 +1381,14 @@ async def _board_amounts(session: AsyncSession, rows: list[JstShipment]):
         for oid, shipment_id in first_rows:
             first_shipments.setdefault(oid, shipment_id)
     supply_amounts = await supply_paid_amounts(session, supply_orders)
-    sums = await _shipment_goods_sums(
-        session, [r.id for r in rows if SUPPLY_KEYWORD not in (r.order_type or "")],
-    )
 
     counted_amounts = {}
     for row in rows:
         if SUPPLY_KEYWORD not in (row.order_type or ""):
-            if row.amount_status == AMOUNT_VERIFIED and row.id in sums:
-                counted_amounts[row.id] = sums[row.id]
+            # 线下批发改取出库单应付金额（2026-12-11 主人口径）：
+            # 聚水潭单上的 pay_amount 已经是商品+运费-优惠后的应收，和供销的已付金额同一"钱"的口径。
+            if row.pay_amount is not None:
+                counted_amounts[row.id] = row.pay_amount
         elif first_shipments.get(row.o_id) == row.id and row.o_id in supply_amounts:
             counted_amounts[row.id] = supply_amounts[row.o_id]
     return counted_amounts, first_shipments
@@ -1520,16 +1519,17 @@ async def daily_board(
         # 未归属桶记下涉及哪些店铺（去重），前端悬浮「未归属」时能一眼看出是哪些店没归人。
         if bucket.get("owner_key") == "unassigned" and row.shop_name:
             bucket["shops"].add(row.shop_name)
-        if row.amount_status == AMOUNT_VERIFIED:
-            if row.id in counted_amounts:
-                bucket["goods_amount"] += counted_amounts[row.id]
-                bucket["counted_amount_count"] += 1
-        elif row.amount_status == AMOUNT_PENDING:
+        amount = counted_amounts.get(row.id)
+        if amount is not None:
+            bucket["goods_amount"] += amount
+            bucket["counted_amount_count"] += 1
+        else:
+            bucket["no_price_count"] += 1
+        # 核价状态计数保留，只作提示，不参与金额（金额口径已改为应付金额）。
+        if row.amount_status == AMOUNT_PENDING:
             bucket["pending_count"] += 1
         elif row.amount_status == AMOUNT_ANOMALY:
             bucket["anomaly_count"] += 1
-        elif row.amount_status == AMOUNT_NO_PRICE:
-            bucket["no_price_count"] += 1
 
     buckets: dict[str, dict] = {}
     supply_buckets: dict[str, dict] = {}
