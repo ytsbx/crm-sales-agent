@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 
 import { api } from '../../shared/api/client'
-import { AppPagination, useRememberedPageSize } from '../../shared/components/AppPagination'
+
 import { formatMoney, toTwoDecimals } from '../../shared/components/money'
 import CustomerCreateModal from '../customer/CustomerCreateModal'
 import { STATUS_LABEL } from './shipment-shared'
@@ -71,9 +71,8 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
   const [kind, setKind] = useState(initial.kind)
   const [day, setDay] = useState(initial.day)
   const [channel, setChannel] = useState<Channel>(initial.channel ?? 'all')
-  const [page, setPage] = useState(1)
-  // 每页条数记住用户上次的选择（localStorage），刷新后沿用
-  const [pageSize, setPageSize] = useRememberedPageSize()
+  // 明细清单不分页（2026-12-11 主人要求）：一次给 100 条，不够点“加载更多”累加。
+  const [limit, setLimit] = useState(100)
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('')
   const [target, setTarget] = useState<PendingShipment | null>(null)
@@ -105,12 +104,12 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
     setRebindCustomer(null)
   }
   const queue = useQuery({
-    queryKey: ['shipment-claim-queue', breakdown, kind, day, channel, page, pageSize, filter],
+    queryKey: ['shipment-claim-queue', breakdown, kind, day, channel, limit, filter],
     queryFn: () => api.get<{ items: PendingShipment[]; total: number; scoped?: boolean }>(
       breakdown ? '/shipments/board-details' : '/shipments/claim-queue',
       {
-        kind: breakdown ? undefined : kind, view: breakdown?.view, entry: breakdown?.entry, day, page,
-        page_size: pageSize,
+        kind: breakdown ? undefined : kind, view: breakdown?.view, entry: breakdown?.entry, day, page: 1,
+        page_size: limit,
         keyword: filter || undefined, supply_only: channel === 'all' ? undefined : channel === 'supply',
       },
     ),
@@ -205,7 +204,6 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
         ? `已认领 ${done} 张，关联同买家历史单 ${backfilled} 张${skippedText}`
         : `已认领 ${done} 张${skippedText}`)
       setTarget(null)
-      if (queue.data?.items.length === 1 && page > 1) setPage(page - 1)
       void queryClient.invalidateQueries({ queryKey: ['shipment-claim-queue'] })
       void queryClient.invalidateQueries({ queryKey: ['shipment-related'] })
       void queryClient.invalidateQueries({ queryKey: ['workbench-shipment-board'] })
@@ -260,24 +258,24 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
             )}
           </div>
         ) : <form style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}
-          onSubmit={(event) => { event.preventDefault(); setFilter(search.trim()); setPage(1) }}>
+          onSubmit={(event) => { event.preventDefault(); setFilter(search.trim()); setLimit(100) }}>
           <Select aria-label="待认领类型" value={kind}
             optionList={[{ value: 'customer', label: '待关联客户' }, { value: 'owner', label: '待认领业务员' }]}
-            onChange={(value) => { setKind(value === 'owner' ? 'owner' : 'customer'); setPage(1) }} />
+            onChange={(value) => { setKind(value === 'owner' ? 'owner' : 'customer'); setLimit(100) }} />
           <Select aria-label="渠道" value={channel}
             optionList={[{ value: 'all', label: '全部渠道' }, { value: 'offline', label: '线下批发' },
               { value: 'supply', label: '供销渠道' }]}
             onChange={(value) => {
               setChannel(value === 'offline' || value === 'supply' ? value : 'all')
-              setPage(1)
+              setLimit(100)
             }} />
           <DatePicker type="date" aria-label="出库日期" value={day ?? ''} placeholder="全部出库日期"
-            onChange={(_, value) => { setDay(typeof value === 'string' && value ? value : undefined); setPage(1) }} />
+            onChange={(_, value) => { setDay(typeof value === 'string' && value ? value : undefined); setLimit(100) }} />
           <Input aria-label="搜索待认领出库单" placeholder="单号 / 店铺 / 商品 / 收件人"
             value={search} style={{ width: 220 }} maxLength={100} showClear
             onChange={(value) => {
               setSearch(value)
-              if (!value.trim()) { setFilter(''); setPage(1) }
+              if (!value.trim()) { setFilter(''); setLimit(100) }
             }} />
           <Button htmlType="submit" theme="light">查询</Button>
         </form>}
@@ -357,12 +355,12 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
                 } }] : []),
               ]} />
             {total > 0 && <div className="claim-queue__footer">
-              <span>共 {total} 张出库单</span>
-              {/* 分页条常驻：选了每页 100 条时如果按 total > pageSize 隐藏，
-                  用户就再也没法把条数改回来 */}
-              <AppPagination page={page} pageSize={pageSize} total={total}
-                onPageChange={(next) => setPage(next)}
-                onPageSizeChange={(size) => { setPageSize(size); setPage(1) }} />
+              <span>共 {total} 张出库单{total > limit ? `，已显示 ${Math.min(limit, total)} 张` : ''}</span>
+              {total > limit && (
+                <Button size="small" onClick={() => setLimit((value) => value + 100)}>
+                  加载更多
+                </Button>
+              )}
             </div>}
           </>
         )}
