@@ -4,6 +4,8 @@
 - 新建客户改为复用客户中心同一套表单（新增 CustomerCreateModal），客户中心与认领弹窗只有一份字段、校验与查重逻辑。
 - 发布前核对发现线上 10:33 版本含 6 个 Git 中不存在的天初 OA 单点登录加固文件（auth/session、auth/router、oa/client、dingtalk/service、main.py、satisfaction/router），且线上缺 order/jst_order_sync.py（版本记录里有、实际文件不存在）。已把线上版本收回仓库，与分支上的订单同步/认领改动合并为 34639ab1aab2。
 - 关键回归 592 项在 34639ab1 干净树上通过，前端 pnpm 构建通过。自动发布工具因线上基线提交 5a901d63 不在仓库、无法预检，本次采用整包对齐：备份 /opt/crm-sales-agent/backup/manual-34639ab1-20261211-1658，覆盖后端 app 与 web-dist 后重启。
+- 发布后线上榜单 500（ModuleNotFoundError: app.modules.order.jst_paid）：该文件被 a207d641 与 scheduler 引用但从未入库，补提交 59d4d32a 并同步到线上。
+- 同日发现线上库停在 e2f3a4b5c6d7、代码 head 为 f3a4b5c6d7e8（quote_versions 加 invoice_type/rate/amount 三列）：本次发布只覆盖 backend/app、未同步 alembic 目录也未跑迁移。已 pg_dump 备份（backup/db-before-f3a4b5c6d7e8-20261211.dump，2.8M，容器 crm-sales-db）→ 同步 193 个迁移文件 → 清理 macOS 打包残留 77 个 ._*.py（曾导致 alembic SyntaxError null bytes）→ upgrade head 成功。
 - 验收：crm-sales.service active、/health database ok、公网首页 200 且无资源加载失败、claim-queue / 改挂客户 / 订单详情 / related 四个接口均返回 401（已部署、待登录）。
 
 ## 2026-12-11 昨日榜单金额展示核对
