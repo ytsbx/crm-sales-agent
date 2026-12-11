@@ -66,7 +66,7 @@ export default function ShipmentBoardPage() {
   return (
     <SectionCard
       title="出货业绩"
-      extra={<Link to="/shipments"><Button size="small" theme="light" type="primary">去出货台账</Button></Link>}
+      extra={<Link to="/orders"><Button size="small" theme="light" type="primary">去订单中心</Button></Link>}
     >
       <div className="shipment-ledger">
         <div className="filter-row">

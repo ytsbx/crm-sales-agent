@@ -11,7 +11,8 @@ import { formatBeijingDate } from '../../shared/beijing-time'
 import { STATUS_LABEL, numCell } from '../shipment/shipment-shared'
 import { api } from '../../shared/api/client'
 import { createCustomer, listCustomers } from '../../shared/api/customer'
-import { claimShipment, listRelatedShipments } from '../../shared/api/shipment'
+import { claimShipment, exportShipments, listRelatedShipments } from '../../shared/api/shipment'
+import OrderLinksSheet from './OrderLinksSheet'
 import type { RelatedShipment } from '../../shared/api/shipment'
 import { listUsers } from '../../shared/api/system'
 import { usePermissions } from '../../shared/hooks/permissions'
@@ -139,6 +140,7 @@ export default function JstOrdersPage() {
   const [claimRows, setClaimRows] = useState<JstOrder[] | null>(null)
   const [relatedRows, setRelatedRows] = useState<RelatedShipment[]>([])
   const [relatedChecked, setRelatedChecked] = useState<number[]>([])
+  const [linksOpen, setLinksOpen] = useState(false)
   const [selectedKeys, setSelectedKeys] = useState<(string | number)[]>([])
   const [claimCustomer, setClaimCustomer] = useState<number | null>(null)
   const [claimOwner, setClaimOwner] = useState<number | null>(null)
@@ -269,7 +271,12 @@ export default function JstOrdersPage() {
 
   return (
     <div className="page-container">
-      <PageHeader title="订单中心" subtitle="CRM 销售订单与已同步的聚水潭业务订单" />
+      <PageHeader title="订单中心" subtitle="CRM 销售订单与已同步的聚水潭业务订单"
+        extra={<div style={{ display: 'flex', gap: 8 }}>
+          <Button size="small" theme="light" onClick={() => setLinksOpen(true)}>对照维护</Button>
+          <Button size="small" theme="light"
+            onClick={() => exportShipments({ date_from: filters.date_from, date_to: filters.date_to })}>导出出货明细</Button>
+        </div>} />
       <SectionCard className="jst-orders-card auto-height">
         <form className="jst-orders-filters"
           onSubmit={(event) => {
@@ -494,6 +501,7 @@ export default function JstOrdersPage() {
           )}
         </div>
       </Modal>
+      <OrderLinksSheet visible={linksOpen} onClose={() => setLinksOpen(false)} />
     </div>
   )
 }

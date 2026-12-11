@@ -175,7 +175,7 @@ function BoardBars({ rows, color }: { rows: BoardRow[]; color: string }) {
  * **看的是昨天不是今天**：聚水潭出库单次日才同步齐，当天看到的是半天数据，
  * 拿来当"今日业绩"会让人以为出货出了大问题。
  *
- * 口径与「出货台账 → 出货业绩」一致：
+ * 口径与工作台「昨日出货业绩」一致：
  * - **线下批发** 与 **供销渠道** 分成两块，各排各的（主人说不用合成一块）；
  * - 但两边都**按业务员汇总**——供销单是分销商在淘宝/抖音等店卖货、向我们要的单，
  *   依然算在对应业务员头上，不是另一套人；
@@ -200,8 +200,8 @@ function ShipmentBoardCard({ date }: { date: string }) {
     <SectionCard
       title={<span className="card-title">昨日出货业绩</span>}
       extra={
-        <Link to="/orders?section=performance" style={{ fontSize: 12, color: 'var(--crm-primary)' }}>
-          看出货台账
+        <Link to="/orders" style={{ fontSize: 12, color: 'var(--crm-primary)' }}>
+          去订单中心
         </Link>
       }
     >

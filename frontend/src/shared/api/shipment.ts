@@ -134,7 +134,7 @@ export function exportShipments(query: ShipmentQuery) {
   for (const [k, v] of Object.entries(query)) {
     if (v !== undefined && v !== null && v !== '') qs.set(k, String(v))
   }
-  return api.download(`/shipments/export?${qs.toString()}`, '出货台账.csv')
+  return api.download(`/shipments/export?${qs.toString()}`, '出货明细.csv')
 }
 
 export function getShipment(id: number) {

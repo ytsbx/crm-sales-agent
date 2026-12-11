@@ -2642,7 +2642,7 @@ export default function OrderDetailPage() {
         onCancel={() => setJstLinkVisible(false)}
       >
         <p style={{ color: 'var(--crm-text-3)' }}>
-          填聚水潭内部订单号（o_id，纯数字）。出货台账会按它把出库单挂到本单；
+          填聚水潭内部订单号（o_id，纯数字）。系统会按它把出库单挂到本单；
           面单没写业务员时，按本单客户与签单人兜底归属。留空保存＝清除接号。
         </p>
         <Input
@@ -3158,7 +3158,8 @@ export default function OrderDetailPage() {
           )}
 
           {activeKey === 'jstShipments' && (
-            <OrderJstShipmentsPanel orderId={orderId} jstOId={order?.jst_o_id} />
+            <OrderJstShipmentsPanel orderId={orderId} jstOId={order?.jst_o_id}
+              orderAmount={order?.total_amount_exact ?? order?.total_amount} />
           )}
 
           {activeKey === 'shipments' && (
