@@ -1,3 +1,10 @@
+## 2026-12-11 天初 OA 影响修复（本地，未部署）
+
+- 满意度分页：后端 `page_size` 从 `le=20` 改为先接受再夹到 20，避免用户在其它页面记住 50/100 后打开「数据分析 → 客户满意度」直接 422；前端满意度页不再继承全站分页记忆，只提供 10/20 两档，分页器显示与实际返回一致。
+- 登出：新增 `get_current_user_for_logout` 与 `skip_oa_validation`，登出只核对本地会话；顺序改为先 `revoke_session` + 审计 + commit，再 best-effort 调 OA `unlink_sso_session`。OA 失败只记 warning，不回滚本地吊销，避免“界面退了、服务端 token 还能活 7 天”。
+- 验证：`test_auth_session_expiry.py`、`test_customer_satisfaction.py`、`test_wecom_sso_identity.py` 共 19 项通过；`npm run build` 通过；后端全量 5 个失败在基线 `811af3d9` 同样失败（agent 指引 1、聚水潭订单 1、出货台账 3），确认与本次无关。
+- 残余风险未处理：OA 会话每请求实时校验的延迟与数据库连接池占用、`/auth/oa/members` 无 IP 白名单/限流、未绑钉钉管理员、OA 新路径缺专项测试。生产未部署，线上仍为 `459d353d`。
+
 ## 2026-12-11 出货认领链路与线上基线对齐
 
 - 出货榜订单明细侧滑：认领支持同买家批量挂业务员（带日期/渠道边界）；管理员可指定他人（需 customer:assign）；已挂客户单可改挂/取消归属；待确认单可挂客户；明细只留内部单号；候选行显示收件人、应付金额、单据状态。
