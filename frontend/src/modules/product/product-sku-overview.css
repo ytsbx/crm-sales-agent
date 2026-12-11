@@ -36,10 +36,10 @@
 
 .sku-overview-table {
   /* Semi 默认 auto 布局会把产品列撑到 450px，白白吃掉一列多的位置；
-     固定表宽后，列宽按声明的像素走，首屏能多放价格和库存。 */
+     固定布局后，列宽按声明的像素走，首屏能多放价格和库存。
+     但不要锁死整表宽度：宽度交给 Semi 的 scroll.x 去管（宽屏铺满、窄屏在卡片内横向滚动）。
+     之前把 width 写死 1770px，屏宽不够时整张表撑破卡片，右侧几列被裁掉且没有滚动条（2026-12-11）。 */
   table-layout: fixed !important;
-  width: 1770px !important;
-  min-width: 1770px;
 }
 
 .sku-overview-table .semi-table-thead > .semi-table-row > .semi-table-row-head:first-child,

@@ -406,6 +406,7 @@ export default function ProductSkuOverviewPanel() {
         </span>
       </div>
 
+      {/* 表体限高在视口内滚动：横向滚动条固定贴表格底部，一打开就看得见（2026-12-11） */}
       <Table<SkuOverview>
         className="sku-overview-table"
         columns={columns}
@@ -417,7 +418,7 @@ export default function ProductSkuOverviewPanel() {
           style: { cursor: 'pointer' },
         })}
         empty={emptyText(query, hasFilter ? '没有符合筛选条件的 SKU' : '还没有 SKU 资料')}
-        scroll={{ x: 1770 }}
+        scroll={{ x: 1770, y: 'calc(100vh - 470px)' }}
         pagination={{
           currentPage: page,
           pageSize,
