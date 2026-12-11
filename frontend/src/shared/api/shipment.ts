@@ -168,6 +168,10 @@ export interface RelatedShipment {
   shop_name: string | null
   receiver_name: string | null
   receiver_mobile: string | null
+  /** 应付金额（线下 pay_amount）；勾选时用来判断这张单值多少 */
+  pay_amount?: string | null
+  /** 聚水潭单据状态：Confirmed / WaitConfirm / … */
+  status?: string | null
 }
 
 export function listRelatedShipments(id: number, params?: { day?: string; supply_only?: boolean }) {

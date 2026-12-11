@@ -471,7 +471,13 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
                         ? prev.filter((id) => id !== item.shipment_id)
                         : [...prev, item.shipment_id])}>
                       <span className="claim-queue__related-row">
-                        {item.io_id}{day ? '' : ` · ${(item.io_date ?? '').slice(0, 10)}`} · {item.shop_name ?? '—'}
+                        {item.io_id}
+                        <span className="claim-queue__related-sub">
+                          {item.receiver_name || '收件人未知'}
+                          {item.pay_amount != null ? ` · ${formatMoney(toTwoDecimals(item.pay_amount), 'CNY')}` : ''}
+                          {` · ${(item.status && STATUS_LABEL[item.status]) || '—'}`}
+                          {day ? '' : ` · ${(item.io_date ?? '').slice(0, 10)}`}
+                        </span>
                       </span>
                     </Checkbox>
                   ))}

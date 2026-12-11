@@ -236,7 +236,17 @@
 }
 
 .claim-queue__related-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 单号后面的补充信息：收件人 / 金额 / 状态，小一号灰字，不跟单号抢视线 */
+.claim-queue__related-sub {
+  font-size: 12px;
+  color: var(--crm-text-3);
 }
 
 

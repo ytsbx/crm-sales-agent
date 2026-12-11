@@ -785,6 +785,10 @@ async def related_unattributed(session: AsyncSession, *, shipment_id: int,
                 "shop_name": other.shop_name,
                 "receiver_name": other.receiver_name,
                 "receiver_mobile": other.receiver_mobile,
+                # 勾选时判断「这张单值不值得一起挂」：给应付金额和单据状态，
+                # 光看单号 + 店名（同买家全是同一家店）看不出任何区别。
+                "pay_amount": str(other.pay_amount) if other.pay_amount is not None else None,
+                "status": other.status,
             })
     return {"items": items, "total": len(items), "scope": scope}
 
