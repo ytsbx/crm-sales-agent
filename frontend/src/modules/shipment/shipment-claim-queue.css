@@ -137,3 +137,77 @@
   color: #6b7280;
   font-variant-numeric: tabular-nums;
 }
+
+/* ---------------------------------------------------------------------------
+   认领弹窗（2026-12-11 主人：把订单中心「认领客户」那套搬过来）
+   结构对齐订单中心：线索上下文 → 客户 → 业务员 → 同收件人相关单。
+--------------------------------------------------------------------------- */
+.claim-queue__context {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 16px;
+  padding: 0 0 12px;
+  border-bottom: 1px solid var(--crm-border);
+  font-size: 13px;
+  color: var(--crm-text-2);
+}
+
+.claim-queue__context strong {
+  color: var(--crm-text-1);
+  font-weight: 600;
+}
+
+.claim-queue__form {
+  display: grid;
+  gap: 16px;
+}
+
+.claim-queue__field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin-bottom: 16px;
+  font-size: 13px;
+  color: var(--crm-text-2);
+}
+
+.claim-queue__form .claim-queue__field {
+  margin-bottom: 0;
+}
+
+.claim-queue__field-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.claim-queue__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.claim-queue__required {
+  color: var(--semi-color-danger);
+}
+
+.claim-queue__hint {
+  font-size: 12px;
+  color: var(--crm-text-3);
+}
+
+/* 同收件人相关单：固定高度内部滚动，弹窗本身不被撑高 */
+.claim-queue__related {
+  max-height: 168px;
+  overflow-y: auto;
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--crm-border);
+  border-radius: 8px;
+}
+
+.claim-queue__related-row {
+  font-size: 12px;
+}

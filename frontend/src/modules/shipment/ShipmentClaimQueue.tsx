@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Button, DatePicker, Input, Modal, Pagination, Select, SideSheet, Table, Toast } from '@douyinfe/semi-ui'
+import { Button, Checkbox, DatePicker, Input, Modal, Pagination, Select, SideSheet, Table, Toast } from '@douyinfe/semi-ui'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 
@@ -9,6 +9,8 @@ import { STATUS_LABEL } from './shipment-shared'
 import { formatBeijingDate } from '../../shared/beijing-time'
 import './shipment-claim-queue.css'
 import { createCustomer, listCustomers } from '../../shared/api/customer'
+import { claimShipment, listRelatedShipments } from '../../shared/api/shipment'
+import { listUsers } from '../../shared/api/system'
 import { usePermissions } from '../../shared/hooks/permissions'
 import { useAuthStore } from '../../shared/store/auth'
 
@@ -69,8 +71,29 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
   const [creating, setCreating] = useState(false)
   const [newName, setNewName] = useState('')
   const [newType, setNewType] = useState<'企业' | '个人'>('企业')
+  const [newPhone, setNewPhone] = useState('')
+  const [newRemark, setNewRemark] = useState('')
   const [created, setCreated] = useState<{ id: number; name: string } | null>(null)
+  // 认领客户的同时定业务员：默认本人，已归属的照常保留，改动下拉才覆盖（与订单中心认领口径一致）。
+  const [claimOwner, setClaimOwner] = useState<number | null>(null)
+  const [claimOwnerEdited, setClaimOwnerEdited] = useState(false)
+  const [relatedChecked, setRelatedChecked] = useState<number[]>([])
   const queryClient = useQueryClient()
+  /** 打开认领弹窗：清空上一次选择，按行的归属状态给业务员默认值。 */
+  function openClaim(row: PendingShipment) {
+    setTarget(row)
+    setCustomer(null)
+    setKeyword('')
+    setCreated(null)
+    setCreating(false)
+    setNewName('')
+    setNewType('企业')
+    setNewPhone('')
+    setNewRemark('')
+    setClaimOwner(row.sales_owner_id == null ? (user?.id ?? null) : null)
+    setClaimOwnerEdited(false)
+    setRelatedChecked([])
+  }
   const queue = useQuery({
     queryKey: ['shipment-claim-queue', breakdown, kind, day, channel, page, filter],
     queryFn: () => api.get<{ items: PendingShipment[]; total: number; scoped?: boolean }>(
@@ -87,8 +110,30 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
     queryFn: () => listCustomers({ keyword: keyword || undefined, page: 1, page_size: 20 }),
     enabled: needsCustomer && can('customer:view'),
   })
+  // 同一收件人的其它未归属出库单：后端按「同店 + 同收件人 + 同手机号」筛，勾中的一起算这个业务员。
+  const related = useQuery({
+    queryKey: ['shipment-related', target?.id],
+    queryFn: () => listRelatedShipments(target!.id),
+    enabled: target != null && kind === 'customer',
+  })
+  const relatedRows = related.data?.items ?? []
+  const mobileTail = relatedRows[0]?.receiver_mobile?.slice(-4) ?? ''
+  const users = useQuery({
+    queryKey: ['claim-owner-options'],
+    queryFn: () => listUsers({ page: 1, page_size: 200, status: 'active' }),
+    enabled: target != null && kind === 'customer',
+  })
+  const ownerOptions = (users.data?.items ?? []).map((item) => ({
+    label: item.name || item.username, value: item.id,
+  }))
+  if (user && !ownerOptions.some((option) => option.value === user.id)) {
+    ownerOptions.unshift({ label: user.name || user.username, value: user.id })
+  }
   const create = useMutation({
-    mutationFn: () => createCustomer({ name: newName.trim(), customer_type: newType }),
+    mutationFn: () => createCustomer({
+      name: newName.trim(), customer_type: newType,
+      phone: newPhone.trim() || null, remark: newRemark.trim() || null,
+    }),
     onSuccess: (item) => {
       setCreated(item)
       setCustomer(item.id)
@@ -102,14 +147,39 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
     options.unshift({ label: created.name, value: created.id })
   }
   const claim = useMutation({
-    mutationFn: (row: PendingShipment) => api.post<{ backfilled: number }>(
-      `/shipments/claim-queue/${row.id}`, { kind, customer_id: customer },
-    ),
-    onSuccess: ({ backfilled }) => {
-      Toast.success(backfilled ? `已认领，并关联同一买家的 ${backfilled} 张历史出库单` : '已认领')
+    mutationFn: async (row: PendingShipment) => {
+      if (kind === 'owner') {
+        const res = await api.post<{ backfilled: number }>(`/shipments/claim-queue/${row.id}`,
+          { kind, customer_id: customer })
+        return { done: 1, backfilled: res.backfilled }
+      }
+      if (customer == null) throw new Error('请先选择客户')
+      // 认领客户的正式接口（订单中心同款）：挂客户 + 定业务员 + 建对照 + 回填同买家历史未归属单。
+      const payload = {
+        customer_id: customer,
+        sales_owner_id: claimOwner,
+        preserve_sales_owner: !claimOwnerEdited,
+      }
+      const first = await claimShipment(row.id, payload)
+      let done = 1
+      let backfilled = first.backfilled
+      // 勾中的同收件人相关单沿用本次客户和业务员设置。
+      for (const sid of relatedChecked) {
+        if (sid === row.id) continue
+        const next = await claimShipment(sid, payload)
+        done += 1
+        backfilled += next.backfilled
+      }
+      return { done, backfilled }
+    },
+    onSuccess: ({ done, backfilled }) => {
+      Toast.success(backfilled
+        ? `已认领 ${done} 张，并关联同一买家的 ${backfilled} 张历史出库单`
+        : `已认领 ${done} 张`)
       setTarget(null)
       if (queue.data?.items.length === 1 && page > 1) setPage(page - 1)
       void queryClient.invalidateQueries({ queryKey: ['shipment-claim-queue'] })
+      void queryClient.invalidateQueries({ queryKey: ['shipment-related'] })
       void queryClient.invalidateQueries({ queryKey: ['workbench-shipment-board'] })
       void queryClient.invalidateQueries({ queryKey: ['jst-orders'] })
     },
@@ -217,15 +287,8 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
                   if (!canClaim) return '查看'
                   if (kind === 'owner' && row.sales_staff_name && row.sales_staff_name !== user?.name) return '待核对业务员'
                   if (!row.has_customer && !can('customer:view')) return '待关联客户'
-                  return <Button size="small" theme="borderless" type="primary" onClick={() => {
-                    setTarget(row)
-                    setCustomer(null)
-                    setKeyword('')
-                    setCreated(null)
-                    setCreating(false)
-                    setNewName('')
-                    setNewType('企业')
-                  }}>{kind === 'customer' ? '关联客户' : '认领到我'}</Button>
+                  return <Button size="small" theme="borderless" type="primary" onClick={() => openClaim(row)}>
+                    {kind === 'customer' ? '关联客户' : '认领到我'}</Button>
                 } }] : []),
               ]} />
             {total > 0 && <div className="claim-queue__footer">
@@ -239,30 +302,103 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
       <Modal title={kind === 'customer' ? '关联客户' : '认领到我'} visible={target !== null}
         okText={creating ? '建档并选中' : '确认'} cancelText={creating ? '返回选择客户' : '取消'}
         confirmLoading={claim.isPending || create.isPending}
-        okButtonProps={{ disabled: creating ? !newName.trim() : needsCustomer && customer == null }}
+        okButtonProps={{ disabled: creating ? !newName.trim() : !needsCustomer || customer == null }}
         onCancel={() => {
           if (claim.isPending || create.isPending) return
           if (creating) setCreating(false)
           else setTarget(null)
         }}
         onOk={() => {
+          if (!needsCustomer) return
           if (creating && newName.trim()) create.mutate()
           else if (target) claim.mutate(target)
         }}>
-        {target && <p>出库单 {target.io_id} · {target.shop_name || clue(target)}</p>}
+        {target && (
+          <div className="claim-queue__context">
+            <strong>出库单 {target.io_id} · {target.shop_name || clue(target)}</strong>
+            {kind === 'customer' && target.distributor_name && <span>分销商：{target.distributor_name}</span>}
+            {kind === 'customer' && !target.distributor_name && target.receiver_name && (
+              <span>收件人：{target.receiver_name}{mobileTail ? ` · 尾号 ${mobileTail}` : ''}</span>
+            )}
+            {kind === 'customer' && !target.distributor_name && !target.receiver_name && (
+              <span>暂无客户线索，请核对原订单。</span>
+            )}
+            {!needsCustomer && <span>这张出库单已关联客户，无需重复关联。</span>}
+          </div>
+        )}
         {needsCustomer && (creating ? (
-          <div style={{ display: 'grid', gap: 8 }}>
-            <Input aria-label="新客户名称" placeholder="输入客户名称" value={newName} onChange={setNewName} autoFocus />
-            <Select aria-label="客户类型" value={newType}
-              optionList={[{ label: '企业', value: '企业' }, { label: '个人', value: '个人' }]}
-              onChange={(value) => setNewType(value === '个人' ? '个人' : '企业')} />
+          <div className="claim-queue__form">
+            <label className="claim-queue__field">
+              <span>客户名称 <span className="claim-queue__required">*</span></span>
+              <Input autoFocus value={newName} placeholder="输入客户名称" onChange={setNewName} />
+            </label>
+            <div className="claim-queue__grid">
+              <div className="claim-queue__field">
+                <span>客户类型</span>
+                <Select aria-label="客户类型" value={newType}
+                  optionList={[{ label: '企业', value: '企业' }, { label: '个人', value: '个人' }]}
+                  onChange={(value) => setNewType(value === '个人' ? '个人' : '企业')} />
+              </div>
+              <label className="claim-queue__field">
+                <span>联系电话</span>
+                <Input value={newPhone} placeholder="输入联系电话" onChange={setNewPhone} />
+              </label>
+            </div>
+            <label className="claim-queue__field">
+              <span>备注</span>
+              <Input value={newRemark} placeholder="如店铺或买家名称" onChange={setNewRemark} />
+            </label>
           </div>
         ) : (
           <>
-            <Select aria-label="客户" filter remote showClear placeholder="搜索已有客户档案" style={{ width: '100%' }}
-              onSearch={setKeyword} loading={customers.isLoading} value={customer ?? undefined}
-              onChange={(value) => setCustomer(typeof value === 'number' ? value : null)} optionList={options} />
-            {can('customer:create') && <Button size="small" theme="borderless" onClick={() => setCreating(true)}>新建客户</Button>}
+            <div className="claim-queue__field">
+              <div className="claim-queue__field-heading">
+                <span>客户</span>
+                {can('customer:create') && (
+                  <Button size="small" theme="borderless" onClick={() => setCreating(true)}>新建客户</Button>
+                )}
+              </div>
+              <Select aria-label="客户" filter remote showClear placeholder="搜索已有客户档案" style={{ width: '100%' }}
+                onSearch={setKeyword} loading={customers.isLoading} value={customer ?? undefined}
+                onChange={(value) => setCustomer(typeof value === 'number' ? value : null)} optionList={options} />
+            </div>
+            {kind === 'customer' && (
+              <div className="claim-queue__field">
+                <span>业务员</span>
+                <Select aria-label="业务员" showClear filter placeholder="保留原归属"
+                  value={claimOwner ?? undefined}
+                  onChange={(value) => {
+                    setClaimOwner(typeof value === 'number' ? value : null)
+                    setClaimOwnerEdited(true)
+                  }}
+                  optionList={ownerOptions} />
+                {!claimOwnerEdited && claimOwner != null && (
+                  <span className="claim-queue__hint">默认本人，已填写的业务员照常保留。</span>
+                )}
+              </div>
+            )}
+            {kind === 'customer' && relatedRows.length > 0 && (
+              <div className="claim-queue__field">
+                <div className="claim-queue__field-heading">
+                  <span>同一收件人的相关单（已勾 {relatedChecked.length}/{relatedRows.length} 张，勾中的算这个业务员）</span>
+                  <Button size="small" theme="borderless" onClick={() => setRelatedChecked(
+                    relatedChecked.length === relatedRows.length ? [] : relatedRows.map((item) => item.shipment_id),
+                  )}>{relatedChecked.length === relatedRows.length ? '取消全选' : '一键全选'}</Button>
+                </div>
+                <div className="claim-queue__related">
+                  {relatedRows.map((item) => (
+                    <Checkbox key={item.shipment_id} checked={relatedChecked.includes(item.shipment_id)}
+                      onChange={() => setRelatedChecked((prev) => prev.includes(item.shipment_id)
+                        ? prev.filter((id) => id !== item.shipment_id)
+                        : [...prev, item.shipment_id])}>
+                      <span className="claim-queue__related-row">
+                        {item.io_id} · {(item.io_date ?? '').slice(0, 10)} · {item.shop_name ?? '—'}
+                      </span>
+                    </Checkbox>
+                  ))}
+                </div>
+              </div>
+            )}
           </>
         ))}
       </Modal>
