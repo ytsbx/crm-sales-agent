@@ -503,7 +503,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
             {relatedRows.length > 0 && (
               <div className="claim-queue__field">
                 <div className="claim-queue__field-heading">
-                  <span>{related.data?.scope === 'buyer' ? '同买家未归属单' : '同收件人单据'}（已选 {relatedChecked.length}/{relatedRows.length}，计入该业务员）</span>
+                  <span>{related.data?.scope === 'buyer' ? '同买家未归属单' : '同收件人单据'}<em>{relatedChecked.length}/{relatedRows.length}</em></span>
                   <Button size="small" theme="borderless" onClick={() => setRelatedChecked(
                     relatedChecked.length === relatedRows.length ? [] : relatedRows.map((item) => item.shipment_id),
                   )}>{relatedChecked.length === relatedRows.length ? '取消全选' : '一键全选'}</Button>

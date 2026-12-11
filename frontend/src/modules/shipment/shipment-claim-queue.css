@@ -193,6 +193,21 @@
   gap: 8px;
 }
 
+/* 标题左半段：口径名 + 已选计数，单行不折行，计数小一号淡一点 */
+.claim-queue__field-heading > span {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.claim-queue__field-heading em {
+  font-style: normal;
+  font-size: 12px;
+  color: var(--crm-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
 .claim-queue__grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
