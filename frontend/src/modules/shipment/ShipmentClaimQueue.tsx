@@ -434,7 +434,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
                         ? prev.filter((id) => id !== item.shipment_id)
                         : [...prev, item.shipment_id])}>
                       <span className="claim-queue__related-row">
-                        {item.io_id} · {(item.io_date ?? '').slice(0, 10)} · {item.shop_name ?? '—'}
+                        {item.io_id}{day ? '' : ` · ${(item.io_date ?? '').slice(0, 10)}`} · {item.shop_name ?? '—'}
                       </span>
                     </Checkbox>
                   ))}
