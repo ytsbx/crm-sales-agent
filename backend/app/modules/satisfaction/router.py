@@ -144,7 +144,7 @@ async def results(
     user: CurrentUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
     low_score_only: bool = False,
-    page_size: int = Query(20, ge=1, le=100),
+    page_size: int = Query(20, ge=1, le=20),
 ):
     personal = "admin" not in user.roles
     if personal and LINK_ROLES.isdisjoint(user.roles):

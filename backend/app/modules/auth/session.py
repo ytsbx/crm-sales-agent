@@ -16,7 +16,7 @@
 """
 
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -37,14 +37,16 @@ REASON_PASSWORD_CHANGE = "password_change"
 REASON_ACCOUNT_DISABLED = "disabled"
 
 
-async def open_session(session: AsyncSession, user_id: int) -> LoginSession:
+async def open_session(
+    session: AsyncSession, user_id: int, *, oa_grant_id: UUID | None = None,
+) -> LoginSession:
     """登录成功时开一个会话，返回它（令牌里要带上它的 `sid`）。
 
     调用方负责提交事务：这样"登录成功"和"会话存在"是同一次提交，
     不会出现"审计里有一条登录、会话表里却没有"的半成品状态。
     """
     row = LoginSession(
-        sid=uuid4().hex,
+        sid=f"oa:{oa_grant_id.hex}" if oa_grant_id else uuid4().hex,
         user_id=user_id,
         status=SESSION_ACTIVE,
         last_refresh_at=datetime.now(UTC),
@@ -86,6 +88,23 @@ async def load_active_session(
         raise AppError(ErrorCode.UNAUTHORIZED, "登录凭据已更换，请使用新的登录凭据", 401)
     if _session_deadline(row) <= datetime.now(UTC):
         raise AppError(ErrorCode.TOKEN_EXPIRED, "本次登录已达到最长有效期，请重新登录", 401)
+    if row.sid.startswith("oa:"):
+        from app.modules.oa import client as oa_client
+
+        try:
+            identity = await oa_client.validate_sso_session(row.sid.removeprefix("oa:"))
+            from app.modules.user.model import User
+
+            matched = await session.scalar(select(User.id).where(
+                User.id == user_id, User.status == "active",
+                User.dingtalk_userid == identity.get("dingtalk_user_id"),
+            ))
+            if matched is None or identity.get("crm_user_id") != user_id or not identity.get("dingtalk_user_id"):
+                raise AppError(ErrorCode.UNAUTHORIZED, "CRM 钉钉身份已变更，请从 OA 重新进入", 401)
+        except (oa_client.OaUnknownOutcome, oa_client.OaNotConfigured) as exc:
+            raise AppError(ErrorCode.EXTERNAL_ERROR, "天初 OA 会话校验暂不可用，请重试", 503) from exc
+        except oa_client.OaError as exc:
+            raise AppError(ErrorCode.UNAUTHORIZED, "天初 OA 登录状态已失效，请从 OA 重新进入", 401) from exc
     return row
 
 

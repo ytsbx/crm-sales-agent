@@ -1,10 +1,15 @@
 """Auth：登录 / 登出 / 当前用户 / 我的权限（对齐 03-API §2）。"""
 
+import hashlib
+import hmac
 import logging
+import re
+import time
 from urllib.parse import quote
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, Response
-from fastapi.responses import RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -159,20 +164,38 @@ async def oa_exchange(
     except oa_client.OaUnknownOutcome as exc:
         raise AppError(ErrorCode.EXTERNAL_ERROR, "天初 OA 暂未响应，请稍后重试", 502) from exc
     except oa_client.OaError as exc:
+        if exc.code in {"crm_dingtalk_binding_required", "crm_dingtalk_binding_changed", "crm_employee_unavailable"}:
+            raise AppError(ErrorCode.FORBIDDEN, exc.message, 403) from exc
         raise AppError(ErrorCode.UNAUTHORIZED, "天初 OA 登录票据无效或已过期，请重新打开", 401) from exc
 
-    oa_user_id = str(identity.get("oa_user_id") or "")
-    if not oa_user_id:
-        raise AppError(ErrorCode.UNAUTHORIZED, "天初 OA 登录票据无效", 401)
-    user = (await session.execute(
-        select(User).where(User.oa_user_id == oa_user_id)
-    )).scalar_one_or_none()
-    if user is None:
-        raise AppError(ErrorCode.FORBIDDEN, "当前天初 OA 人员还没有绑定 CRM 账号，请联系管理员绑定", 403)
+    profile = identity.get("profile")
+    grant_id = None
+    if profile:
+        try:
+            grant_id = UUID(str(identity["grant_id"]))
+            crm_user_id = int(identity["crm_user_id"])
+            dingtalk_userid = str(identity["dingtalk_user_id"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise AppError(ErrorCode.UNAUTHORIZED, "天初 OA 登录票据无效", 401) from exc
+        await _oa_active_member(dingtalk_userid)
+        users = (await session.scalars(
+            select(User).where(User.dingtalk_userid == dingtalk_userid).order_by(User.id)
+            .with_for_update().execution_options(populate_existing=True)
+        )).all()
+        if len(users) != 1 or users[0].id != crm_user_id:
+            raise AppError(ErrorCode.FORBIDDEN, "CRM 钉钉账号关联已变更，请联系管理员", 403)
+        user = users[0]
+    else:
+        oa_user_id = str(identity.get("oa_user_id") or "")
+        if not oa_user_id:
+            raise AppError(ErrorCode.UNAUTHORIZED, "天初 OA 登录票据无效", 401)
+        user = (await session.execute(select(User).where(User.oa_user_id == oa_user_id))).scalar_one_or_none()
+        if user is None:
+            raise AppError(ErrorCode.FORBIDDEN, "当前天初 OA 人员还没有绑定 CRM 账号", 403)
     if user.status != "active":
         raise AppError(ErrorCode.FORBIDDEN, "账号已停用", 403)
 
-    login_session = await open_session(session, user.id)
+    login_session = await open_session(session, user.id, oa_grant_id=grant_id)
     token = issue_session_token(login_session, user.name)
     await write_audit(
         session,
@@ -184,7 +207,50 @@ async def oa_exchange(
         ip=client_ip(request),
     )
     await session.commit()
-    return ok({"access_token": token, "token_type": "Bearer", "user": _user_brief(user)})
+    result = {"access_token": token, "token_type": "Bearer", "user": _user_brief(user)}
+    if profile:
+        result["oa_profile"] = profile
+    return ok(result)
+
+
+def _oa_members_request(request: Request) -> None:
+    timestamp = request.headers.get("X-CRM-Timestamp", "")
+    supplied = request.headers.get("X-CRM-Signature", "")
+    secret = settings.oa_integration_secret
+    if (not secret or not timestamp.isascii() or not timestamp.isdigit()
+            or len(timestamp) > 12 or abs(time.time() - int(timestamp)) > 90):
+        raise AppError(ErrorCode.UNAUTHORIZED, "人员目录认证失败", 401)
+    expected = hmac.new(secret.encode(), f"oa-crm-members-v1\n{timestamp}".encode(), hashlib.sha256).hexdigest()
+    if not supplied.isascii() or not hmac.compare_digest(expected, supplied):
+        raise AppError(ErrorCode.UNAUTHORIZED, "人员目录认证失败", 401)
+
+
+@router.get("/oa/members")
+async def oa_members(request: Request, session: AsyncSession = Depends(get_db)):
+    _oa_members_request(request)
+    unique = select(User.dingtalk_userid).where(
+        User.dingtalk_userid.is_not(None), User.dingtalk_userid != "",
+    ).group_by(User.dingtalk_userid).having(func.count(User.id) == 1)
+    users = (await session.scalars(select(User).where(
+        User.status == "active", User.dingtalk_userid.in_(unique),
+    ).order_by(User.id))).all()
+    result = ok({"members": [
+        {"crm_user_id": user.id, "dingtalk_user_id": user.dingtalk_userid,
+         "name": user.name, "username": user.username}
+        for user in users
+    ]})
+    return result
+
+
+async def _oa_active_member(userid: str) -> None:
+    try:
+        details = await dingtalk_service.get_client().get_login_contact_user(userid)
+    except DingTalkDisabled as exc:
+        raise AppError(ErrorCode.EXTERNAL_ERROR, "CRM 的钉钉授权未启用，请联系管理员", 503) from exc
+    except DingTalkError as exc:
+        raise AppError(ErrorCode.FORBIDDEN, "无法确认 CRM 钉钉企业成员资格，请联系管理员或稍后重试", 403) from exc
+    if str(details.get("userid") or "") != userid or details.get("active") is not True:
+        raise AppError(ErrorCode.FORBIDDEN, "钉钉成员已停用或不属于 CRM 授权企业", 403)
 
 
 @router.post("/refresh")
@@ -375,11 +441,76 @@ async def dingtalk_authorize(request: Request, response: Response):
     return ok({"authorize_url": url})
 
 
+_OA_BIND_TOKEN = re.compile(r"[A-Za-z0-9_-]{43}\Z")
+_OA_BIND_PREFIX = "oa-bind."
+
+
+@router.get("/dingtalk/oa-authorize")
+async def dingtalk_oa_authorize(request: Request, oa_bind: str = ""):
+    if not _OA_BIND_TOKEN.fullmatch(oa_bind):
+        return RedirectResponse(f"{settings.api_prefix}/auth/dingtalk/oa-done", status_code=303)
+    from app.modules.oa import client as oa_client
+
+    if not settings.dingtalk_login_ready:
+        await oa_client.finish_dingtalk_binding(oa_bind, error="CRM 钉钉授权未启用，请联系管理员")
+        return RedirectResponse(f"{settings.api_prefix}/auth/dingtalk/oa-done", status_code=303)
+    browser = dingtalk_service.ensure_login_browser_token(request.cookies.get(dingtalk_service.LOGIN_STATE_COOKIE_NAME))
+    nonce = dingtalk_service.issue_login_state(f"{browser}:{oa_bind}")
+    state = f"{_OA_BIND_PREFIX}{oa_bind}.{nonce}"
+    url = dingtalk_service.get_client().build_login_url(redirect_uri=_dingtalk_redirect_uri(request), state=state)
+    response = RedirectResponse(url, status_code=303, headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+    response.set_cookie(
+        dingtalk_service.LOGIN_STATE_COOKIE_NAME, browser, secure=True, httponly=True, samesite="lax",
+        path=dingtalk_service.LOGIN_STATE_COOKIE_PATH, max_age=dingtalk_service.LOGIN_STATE_TTL_SECONDS,
+    )
+    return response
+
+
+@router.get("/dingtalk/oa-done")
+async def dingtalk_oa_done():
+    return HTMLResponse(
+        '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>OA 客户管理</title>'
+        '<main><h1>请返回天初 OA</h1><p>授权或退出结果见 OA 客户管理。可关闭本页。</p></main></html>',
+        headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
+    )
+
+
+async def _oa_dingtalk_callback(state: str, browser: str | None, code: str | None, session: AsyncSession):
+    from app.modules.oa import client as oa_client
+
+    finish = RedirectResponse(f"{settings.api_prefix}/auth/dingtalk/oa-done", status_code=303,
+                              headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+    attempt, separator, nonce = state.removeprefix(_OA_BIND_PREFIX).partition(".")
+    if not browser or not separator or not _OA_BIND_TOKEN.fullmatch(attempt) or not (
+        dingtalk_service.consume_login_state(nonce, f"{browser}:{attempt}")
+    ):
+        return finish
+    if not code:
+        result = {"error": "钉钉授权未完成，请从 OA 重新进入客户管理"}
+    else:
+        try:
+            user, reason = await dingtalk_service.resolve_login_user(session, code=code, provision=False)
+            if user is None:
+                result = {"error": dingtalk_service.LOGIN_REASON_LABEL.get(reason, "CRM 钉钉账号不可用")}
+            else:
+                result = {"crm_user_id": user.id, "dingtalk_user_id": user.dingtalk_userid, "name": user.name}
+        except (DingTalkDisabled, DingTalkError):
+            result = {"error": "无法确认 CRM 钉钉企业成员资格，请联系管理员或稍后重试"}
+    try:
+        await oa_client.finish_dingtalk_binding(attempt, **result)
+    except oa_client.OaError:
+        logger.warning("OA CRM 钉钉授权结果未送达")
+        return HTMLResponse("暂时无法完成授权，请返回天初 OA 重试。", status_code=503,
+                            headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+    return finish
+
+
 @router.get("/dingtalk/callback")
 async def dingtalk_callback(
     request: Request,
     code: str | None = None,
     state: str | None = None,
+    authCode: str | None = None,
     session: AsyncSession = Depends(get_db),
 ):
     """扫码登录第二步：钉钉把用户送回来，这里换身份、签发令牌。
@@ -398,6 +529,8 @@ async def dingtalk_callback(
     # state 一次性消费 + 浏览器绑定：没有 cookie、用过、过期、或不是发起这个
     # state 的那台浏览器，一律当成"不是我们发起的这次登录"。
     browser_token = request.cookies.get(dingtalk_service.LOGIN_STATE_COOKIE_NAME)
+    if state and state.startswith(_OA_BIND_PREFIX):
+        return await _oa_dingtalk_callback(state, browser_token, authCode or code, session)
     if not dingtalk_service.consume_login_state(state, browser_token):
         return back("state")
 
@@ -475,6 +608,13 @@ async def logout(
 
     审计照旧写（会话时长、`session_revoked` 是否真的改动一并记下）。
     """
+    if user.sid and user.sid.startswith("oa:"):
+        from app.modules.oa import client as oa_client
+
+        try:
+            await oa_client.unlink_sso_session(user.sid.removeprefix("oa:"))
+        except oa_client.OaError as exc:
+            raise AppError(ErrorCode.EXTERNAL_ERROR, "暂时无法解除 OA 关联，请重试", 503) from exc
     revoked = await revoke_session(session, user.sid, reason=REASON_LOGOUT)
     await write_audit(
         session,

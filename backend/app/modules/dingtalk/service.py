@@ -1906,7 +1906,7 @@ LOGIN_REASON_LABEL: dict[str, str] = {
 
 
 async def resolve_login_user(
-    session: AsyncSession, *, code: str
+    session: AsyncSession, *, code: str, provision: bool = True,
 ) -> tuple[User | None, str]:
     """用一次性授权码换出 CRM 用户，返回 `(user, reason)`。
 
@@ -1935,6 +1935,14 @@ async def resolve_login_user(
         .scalars()
         .all()
     )
+    if not provision:
+        if not rows:
+            return None, "not_bound"
+        member = await api.get_login_contact_user(userid)
+        if member.get("active") is not True or str(member.get("userid") or "") != str(userid):
+            return None, "not_in_contact"
+        if member.get("unionid") and str(member["unionid"]) != unionid:
+            return None, "invalid_profile"
     if not rows:
         # 已有账号由管理员绑定，不根据扫码昵称自动认领。企业资料只用来
         # 排除已有账号/冲突，以及给真正的新员工建立最低默认角色。

@@ -73,6 +73,22 @@ logging.getLogger('httpx').setLevel(logging.WARNING)
 logging.getLogger('httpcore').setLevel(logging.WARNING)
 
 
+class DingTalkAuthorizationAccessLog(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args
+        if isinstance(args, tuple) and len(args) == 5 and isinstance(args[2], str):
+            path = args[2].partition('?')[0]
+            if path in {
+                f'{settings.api_prefix}/auth/dingtalk/callback',
+                f'{settings.api_prefix}/auth/dingtalk/oa-authorize',
+            }:
+                record.args = (*args[:2], path, *args[3:])
+        return True
+
+
+logging.getLogger('uvicorn.access').addFilter(DingTalkAuthorizationAccessLog())
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     # 调度器要等事件循环就绪（AsyncIOScheduler 挂在应用自己的 loop 上）

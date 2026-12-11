@@ -190,6 +190,24 @@ async def exchange_sso_ticket(ticket: str) -> dict:
     return await _request("POST", "/sso/exchange/", body=body, content_type="application/json")
 
 
+async def validate_sso_session(grant_id: str) -> dict:
+    body = json.dumps({"grant_id": grant_id}, separators=(",", ":")).encode()
+    result = await _request("POST", "/sso/session/", body=body, content_type="application/json")
+    if result.get("active") is not True:
+        raise OaError("天初 OA 登录会话已失效", code="oa_session_invalid", status=401)
+    return result
+
+
+async def finish_dingtalk_binding(attempt: str, **result) -> None:
+    body = json.dumps({"attempt": attempt, **result}, separators=(",", ":")).encode()
+    await _request("POST", "/sso/binding-result/", body=body, content_type="application/json")
+
+
+async def unlink_sso_session(grant_id: str) -> None:
+    body = json.dumps({"grant_id": grant_id}, separators=(",", ":")).encode()
+    await _request("POST", "/sso/unlink/", body=body, content_type="application/json")
+
+
 async def upload_file(dingtalk_user_id: uuid.UUID | str, file_name: str, file_bytes: bytes, mime: str | None = None) -> dict:
     mime = mime or mimetypes.guess_type(file_name)[0] or "application/octet-stream"
     body, content_type = _multipart(
