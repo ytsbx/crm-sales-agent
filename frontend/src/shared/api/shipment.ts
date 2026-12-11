@@ -260,6 +260,11 @@ export interface BoardRow {
   no_price_count: number
   /** 仅未归属桶返回：涉及哪些店铺（去重），悬浮「未归属」时展示 */
   shops?: string[]
+  /** 仅名字桶返回：括号里的工号（「主管号」「倩倩」），同一本名多个工号并成一行后小字展示 */
+  sales_titles?: string[]
+  /** 仅未归属的供销桶返回：按分销商拆分，前端的「23 家分销商 · 290 张」与悬浮明细 */
+  distributors?: { drp_co_id: string; name: string | null; shipment_count: number; amount: string }[]
+  distributor_count?: number
 }
 
 /** 供销渠道行：口径同个人榜（按业务员汇总），只是单独成一块展示。 */
@@ -278,6 +283,9 @@ export interface CustomerRankRow {
   shipment_count: number
   amount: string | null
   missing_amount_count: number
+  /** 仅待归属行返回：这笔大桶由哪些分销商构成（供销渠道才有） */
+  distributors?: { drp_co_id: string; name: string | null; shipment_count: number; amount: string }[]
+  distributor_count?: number
 }
 
 export interface BoardPayload {

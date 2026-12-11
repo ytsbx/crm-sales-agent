@@ -254,24 +254,42 @@ function ShipmentBoardCard({ date }: { date: string }) {
             const moneyView = activeView !== 'count'
             const amountLabel = isSupply ? '已付金额' : '应付金额'
             const entries: RankRow[] = activeView === 'customers'
-              ? (data?.rankings?.customers?.[key] ?? []).map((row) => ({
-                key: row.customer_id ?? 'unassigned',
-                label: <span>{row.customer_name ?? '待归属'}</span>,
-                onOpen: () => setBreakdown({
-                  view: 'customers', channel: key, day: date, entry: String(row.customer_id ?? 'unassigned'),
-                  label: row.customer_name ?? '待归属客户',
-                }),
-                value: row.amount === null ? null : Number(row.amount),
-                text: row.amount === null ? '—' : rankMoney(row.amount),
-                note: `${row.shipment_count} 张出库单${row.missing_amount_count ? ` · ${row.missing_amount_count} 张金额未计入` : ''}`,
-                unassigned: row.customer_id === null,
-              }))
+              ? (data?.rankings?.customers?.[key] ?? []).map((row) => {
+                // 待归属那一行不是一个人，是一堆没挂客户的单：说出它由几家分销商构成，
+                // 悬浮能看清每家多少张，业务员才知道从哪家开始认（2026-12-11 主人要求）。
+                const drpCount = row.distributor_count ?? row.distributors?.length ?? 0
+                const drpHover = (row.distributors ?? [])
+                  .map((drp) => `${drp.name ?? drp.drp_co_id} · ${drp.shipment_count} 张`)
+                  .join('\n')
+                return {
+                  key: row.customer_id ?? 'unassigned',
+                  label: row.customer_id === null
+                    ? <span title={drpHover || undefined}>
+                      待归属{drpCount > 0 && <small>{drpCount} 家分销商</small>}
+                    </span>
+                    : <span>{row.customer_name ?? '待归属'}</span>,
+                  onOpen: () => setBreakdown({
+                    view: 'customers', channel: key, day: date, entry: String(row.customer_id ?? 'unassigned'),
+                    label: row.customer_name ?? '待归属客户',
+                  }),
+                  value: row.amount === null ? null : Number(row.amount),
+                  text: row.amount === null ? '—' : rankMoney(row.amount),
+                  note: `${row.shipment_count} 张出库单${row.missing_amount_count ? ` · ${row.missing_amount_count} 张金额未计入` : ''}`,
+                  unassigned: row.customer_id === null,
+                }
+              })
               : [...rows].sort((a, b) => moneyView
                 ? Number(a.counted_amount_count === 0) - Number(b.counted_amount_count === 0)
                   || Number(b.goods_amount) - Number(a.goods_amount)
                 : b.shipment_count - a.shipment_count).map((row) => {
                 const unassigned = row.owner_key === 'unassigned'
                 const label = unassigned ? '未归属' : (row.sales_name ?? `#${row.sales_owner_id}`)
+                // 同一本名的多个聚水潭工号已并成一行，工号用括号里那段当小字区分。
+                const titles = row.sales_titles ?? []
+                const drpCount = row.distributor_count ?? row.distributors?.length ?? 0
+                const drpHover = (row.distributors ?? [])
+                  .map((drp) => `${drp.name ?? drp.drp_co_id} · ${drp.shipment_count} 张`)
+                  .join('\n')
                 const missing = row.no_price_count + row.pending_count + row.anomaly_count
                 const hasAmount = row.counted_amount_count !== 0
                 const note = moneyView ? `${row.shipment_count} 张出库单` : ''
@@ -280,7 +298,12 @@ function ShipmentBoardCard({ date }: { date: string }) {
                   ? (isSupply ? `${missing} 单尚未取得已付金额` : `${missing} 张金额待核`) : ''
                 return {
                   key: row.owner_key,
-                  label: <span>{label}</span>,
+                  // 未归属的供销大桶也标出由几家分销商构成，悬浮能看清单家张数。
+                  label: <span title={unassigned && drpHover ? drpHover : undefined}>
+                    {label}
+                    {titles.length > 0 && <small>{titles.join(' / ')}</small>}
+                    {unassigned && drpCount > 0 && <small>{drpCount} 家分销商</small>}
+                  </span>,
                   onOpen: () => setBreakdown({
                     view: moneyView ? 'amount' : 'count', channel: key, day: date,
                     entry: row.owner_key,

@@ -19,6 +19,10 @@ import { useAuthStore } from '../../shared/store/auth'
 type Kind = 'customer' | 'owner'
 type Channel = 'offline' | 'supply' | 'all'
 
+/** 去掉人名后的花名括号：「张晟源（阿福）」→「张晟源」。
+ *  聚水潭写全名、账号只写本名，严格相等会把本人挡在认领门外（2026-12-11）。 */
+const baseName = (name?: string | null) => (name ?? '').split(/[（(]/)[0].trim()
+
 export interface ClaimQueueFilter {
   kind: Kind
   channel?: Channel
@@ -342,8 +346,9 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
                       row.outbound_discount != null && Number(row.outbound_discount) !== 0 && `优惠 ${money(row.outbound_discount)}`,
                     ].filter(Boolean).join(' · ') : ''
                     return <div className="claim-queue__stack">
-                      <span>{row.counted_amount != null ? money(row.counted_amount)
-                        : row.later_batch ? '已在首批计入'
+                      <span title={row.later_batch ? '同一订单分多次出库，货款已在第一批那张单上计入，本张不重复计' : undefined}>
+                        {row.counted_amount != null ? money(row.counted_amount)
+                        : row.later_batch ? '同单已计'
                         : row.amount_basis === 'paid' ? (row.status === 'Confirmed' ? '尚未取得已付金额' : '出库待确认')
                         : row.amount_status === 'anomaly' ? '金额待核对' : '货值待核实'}</span>
                       {note && <span className="claim-queue__sub">{note}</span>}
@@ -352,12 +357,15 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
                 ...(showClaimActions ? [{ title: '操作', width: 96, render: (_: unknown, row: PendingShipment) => {
                   if (row.status === 'SentCancelled') return '已取消' 
                   if (!canClaim) return '查看'
-                  if (kind === 'owner' && row.sales_staff_name && row.sales_staff_name !== user?.name) return '待核对业务员'
+                  if (kind === 'owner' && row.sales_staff_name && baseName(row.sales_staff_name) !== baseName(user?.name)) return '待核对业务员'
                   if (!row.has_customer && !can('customer:view')) return '待关联客户'
                   return <Button size="small" theme="borderless" type="primary" onClick={() => openClaim(row)}>
                     {kind === 'customer' ? '关联客户' : '认领'}</Button>
                 } }] : []),
               ]} />
+            {showAmount && <p className="claim-queue__footnote">
+              金额按订单计一次：同一订单分多次出库时，货款只计入第一批那张出库单，其余批次显示「同单已计」，并非漏算。
+            </p>}
             {total > 0 && <div className="claim-queue__footer">
               <span>共 {total} 张出库单</span>
               {/* 分页条常驻：选了每页 100 条时如果按 total > pageSize 隐藏，

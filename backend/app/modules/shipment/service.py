@@ -177,6 +177,22 @@ def sales_base_name(raw: str | None) -> str | None:
     return text
 
 
+def sales_title_label(raw: str | None) -> str | None:
+    """取人名括号里的工号/花名：「刘倩倩（主管号）」→「主管号」，没有括号返回 None。
+
+    榜单把同一本名的多个工号并成一行后，用这个标签区分是哪个工号在出货（2026-12-11）。
+    """
+    text = _text(raw)
+    if not text:
+        return None
+    for bracket, closer in (("（", "）"), ("(", ")")):
+        if bracket in text:
+            tail = text.split(bracket, 1)[1]
+            tail = tail.rsplit(closer, 1)[0] if closer in tail else tail
+            return tail.strip() or None
+    return None
+
+
 async def match_sales_user(session: AsyncSession, raw: str | None) -> int | None:
     text = _text(raw)
     if not text:
@@ -709,8 +725,10 @@ async def claim_shipment(
                 or queue_kind == "owner" and row.sales_owner_id is not None):
             raise AppError(ErrorCode.VERSION_CONFLICT, "这张出库单已认领，请刷新清单", 409)
         if queue_kind == "owner":
-            source_name = (row.sales_staff_name or "").strip()
-            if source_name and source_name != queue_user.name:
+            # 比本名，不比全名：聚水潭写「张晟源（阿福）」，账号叫「张晟源」，
+            # 严格相等会把本人挡在门外（2026-12-11）。两边都先去掉花名括号。
+            source_name = sales_base_name(row.sales_staff_name)
+            if source_name and source_name != sales_base_name(queue_user.name):
                 raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "聚水潭已记录业务员，请先核对业务员映射", 422)
             # 2026-12-11 主人口径：管理员可以帮别人指定归属；没有分配权限的只能认领给自己
             owner_target = sales_owner_id if sales_owner_id is not None else queue_user.id
@@ -1186,11 +1204,17 @@ async def list_shipments(session: AsyncSession, *, date_from=None, date_to=None,
         # 看单必须按桶的口径取，否则张数对不上（2026-12-10）。
         stmt = stmt.where(JstShipment.sales_owner_id.is_(None))
     # 2026-12-11 主人口径：聚水潭单上写了业务员名字的，直接按名字单独成一桶（不进「未归属」）。
-    # 名字桶按 trim 后的原文精确匹配；「未归属」桶则要求名字也为空。
+    # 名字桶按「本名」匹配：传进来的是去掉花名括号的本名，所以要同时命中
+    # 「刘倩倩」「刘倩倩（主管号）」「刘倩倩（倩倩）」这些写法，否则点进合并后那行会空。
     if sales_staff_name:
+        trimmed = func.trim(JstShipment.sales_staff_name)
         stmt = stmt.where(
             JstShipment.sales_owner_id.is_(None),
-            func.trim(JstShipment.sales_staff_name) == sales_staff_name,
+            or_(
+                trimmed == sales_staff_name,
+                trimmed.startswith(f"{sales_staff_name}（"),
+                trimmed.startswith(f"{sales_staff_name}("),
+            ),
         )
     if staff_blank:
         stmt = stmt.where(
@@ -1520,6 +1544,9 @@ async def _board_rankings(
         names = dict((await session.execute(stmt)).all())
 
     channels: dict[str, dict] = {"offline": {}, "supply": {}}
+    # 待归属的供销单按分销商记账：客户视图那一行大桶要能说清「几家分销商 · 多少张」（2026-12-11）。
+    drp_subs: dict[str, dict] = {}
+    drp_samples: dict[str, int] = {}
     for row in visible_rows:
         cid = row.customer_id
         if cid is not None and cid not in names:
@@ -1535,6 +1562,32 @@ async def _board_rankings(
             bucket["amount"] = (bucket["amount"] or Decimal("0")) + amount
         elif channel == "offline" or row.o_id is None or first_shipments.get(row.o_id) == row.id:
             bucket["missing_amount_count"] += 1
+        # 未归属的供销单：按 drp_co_id_from 拆开，金额沿用「一单只算首张」的口径。
+        if cid is None and channel == "supply":
+            drp_id = (row.drp_co_id_from or "").strip() or "未知分销商"
+            sub = drp_subs.setdefault(drp_id, {
+                "drp_co_id": drp_id, "shipment_count": 0, "amount": Decimal("0"),
+            })
+            sub["shipment_count"] += 1
+            if amount is not None:
+                sub["amount"] += amount
+            if row.o_id is not None and drp_id not in drp_samples:
+                drp_samples[drp_id] = row.o_id
+
+    if drp_subs:
+        partner_names = dict((await session.execute(
+            select(JstDrpPartner.drp_co_id, JstDrpPartner.name)
+            .where(JstDrpPartner.drp_co_id.in_(list(drp_subs))),
+        )).all())
+        order_names = await distributor_name_map(session, drp_samples.values())
+        for drp_id, sub in drp_subs.items():
+            sub["name"] = partner_names.get(drp_id) or order_names.get(str(drp_samples.get(drp_id) or ""))
+        unassigned = channels["supply"].get(None)
+        if unassigned is not None:
+            unassigned["distributors"] = sorted(
+                drp_subs.values(), key=lambda s: (-s["shipment_count"], -s["amount"], s["drp_co_id"]),
+            )
+            unassigned["distributor_count"] = len(drp_subs)
 
     result["customers"] = {}
     for channel, buckets in channels.items():
@@ -1543,7 +1596,9 @@ async def _board_rankings(
             -(row["amount"] or Decimal("0")), row["customer_id"] or 0,
         ))
         result["customers"][channel] = [
-            {**row, "amount": str(row["amount"]) if row["amount"] is not None else None}
+            {**row, "amount": str(row["amount"]) if row["amount"] is not None else None,
+             **({"distributors": [{**s, "amount": str(s["amount"])} for s in row["distributors"]]}
+                if row.get("distributors") else {})}
             for row in ranked
         ]
     return result
@@ -1688,21 +1743,24 @@ async def daily_board(
     def blank(**keys) -> dict:
         return {**keys, "shipment_count": 0, "goods_amount": Decimal("0"),
                 "pending_count": 0, "anomaly_count": 0, "no_price_count": 0,
-                "counted_amount_count": 0, "shops": set()}
+                "counted_amount_count": 0, "shops": set(), "staff_titles": set(),
+                "distributors": {}}
 
     def bucket_of(row: JstShipment) -> tuple[str, int | None, str | None]:
         """一个人一桶（2026-12-11 主人口径）。
 
         ① 有 CRM 归属 → 按账号分桶（u:<id>）；
-        ② 没账号、但聚水潭单上写了业务员名字 → 按名字单独成桶（n:<名字>），
-           这样「孟晓敏（安安）」这类没进 CRM 通讯录的人也能在榜上占一行；
+        ② 没账号、但聚水潭单上写了业务员名字 → 按「本名」成桶（n:<本名>）：
+           「刘倩倩（主管号）」「刘倩倩（倩倩）」两个工号并成一行，括号里的工号当小字，
+           不再让同一个人占两行（2026-12-11 主人要求）；
         ③ 两者都没有 → 未归属桶，永远排最后。
         """
         if row.sales_owner_id is not None:
             return f"u:{row.sales_owner_id}", row.sales_owner_id, None
         name = _text(row.sales_staff_name)
         if name:
-            return f"n:{name}", None, name
+            base = sales_base_name(name) or name
+            return f"n:{base}", None, base
         return "unassigned", None, None
 
     def accumulate(bucket: dict, row: JstShipment) -> None:
@@ -1710,6 +1768,11 @@ async def daily_board(
         # 未归属桶记下涉及哪些店铺（去重），前端悬浮「未归属」时能一眼看出是哪些店没归人。
         if bucket.get("owner_key") == "unassigned" and row.shop_name:
             bucket["shops"].add(row.shop_name)
+        # 名字桶记下括号里的工号，合并成一行后仍能看出是哪个工号出的货。
+        if str(bucket.get("owner_key") or "").startswith("n:"):
+            label = sales_title_label(row.sales_staff_name)
+            if label:
+                bucket["staff_titles"].add(label)
         amount = counted_amounts.get(row.id)
         if amount is not None:
             bucket["goods_amount"] += amount
@@ -1738,8 +1801,13 @@ async def daily_board(
         b["shipment_count"] += 1
         if owner_key == "unassigned" and r.shop_name:
             b["shops"].add(r.shop_name)
+        if str(owner_key).startswith("n:"):
+            label = sales_title_label(r.sales_staff_name)
+            if label:
+                b["staff_titles"].add(label)
+        # 金额一单只算首张出库单；后续批次不重复计钱。
+        amount = counted_amounts.get(r.id) if first_shipments.get(r.o_id) == r.id else None
         if first_shipments.get(r.o_id) == r.id:
-            amount = counted_amounts.get(r.id)
             if amount is None:
                 b["no_price_count"] += 1
             else:
@@ -1747,6 +1815,32 @@ async def daily_board(
                 b["counted_amount_count"] += 1
         elif r.o_id is None and r.status == "Confirmed":
             b["no_price_count"] += 1
+        # 未归属的供销单按分销商拆分，榜单上显示「几家分销商 · 多少张」（2026-12-11）。
+        if owner_key == "unassigned":
+            drp_id = (r.drp_co_id_from or "").strip() or "未知分销商"
+            sub = b["distributors"].setdefault(drp_id, {
+                "drp_co_id": drp_id, "shipment_count": 0, "amount": Decimal("0"), "sample_o_id": None,
+            })
+            sub["shipment_count"] += 1
+            if amount is not None:
+                sub["amount"] += amount
+            if sub["sample_o_id"] is None and r.o_id is not None:
+                sub["sample_o_id"] = r.o_id
+
+    # 待归属供销桶的分销商名字：先查档案字典，查不到退回订单上的 drp_from 名字。
+    unassigned_supply = supply_buckets.get("unassigned")
+    if unassigned_supply is not None and unassigned_supply["distributors"]:
+        subs = unassigned_supply["distributors"]
+        partner_names = dict((await session.execute(
+            select(JstDrpPartner.drp_co_id, JstDrpPartner.name)
+            .where(JstDrpPartner.drp_co_id.in_(list(subs))),
+        )).all())
+        order_names = await distributor_name_map(
+            session, {s["sample_o_id"] for s in subs.values() if s["sample_o_id"]},
+        )
+        for drp_id, sub in subs.items():
+            sub["name"] = (partner_names.get(drp_id)
+                           or order_names.get(str(sub.get("sample_o_id") or "")))
 
     uids = [b["sales_owner_id"] for b in {**buckets, **supply_buckets}.values() if b["sales_owner_id"] is not None]
     names = {}
@@ -1775,6 +1869,18 @@ async def daily_board(
             # 未归属桶附上涉及店铺，供前端悬浮查看（2026-12-10 主人要求）。
             if owner_key == "unassigned":
                 item["shops"] = sorted(b["shops"])
+            # 名字桶附上括号里的工号：「刘倩倩」后面小字显示「主管号 / 倩倩」。
+            if str(owner_key).startswith("n:") and b["staff_titles"]:
+                item["sales_titles"] = sorted(b["staff_titles"])
+            # 未归属的供销桶附上分销商构成，前端显示「23 家分销商 · 290 张」。
+            if owner_key == "unassigned" and b["distributors"]:
+                item["distributors"] = [
+                    {"drp_co_id": s["drp_co_id"], "name": s["name"],
+                     "shipment_count": s["shipment_count"], "amount": str(s["amount"])}
+                    for s in sorted(b["distributors"].values(),
+                                    key=lambda s: (-s["shipment_count"], s["drp_co_id"]))
+                ]
+                item["distributor_count"] = len(b["distributors"])
             out.append(item)
         # 按出货额降序；未归属桶永远排最后，不参与名次
         out.sort(key=lambda x: (x["owner_key"] == "unassigned", -Decimal(x["goods_amount"])))

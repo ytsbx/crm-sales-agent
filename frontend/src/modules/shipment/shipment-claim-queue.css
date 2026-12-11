@@ -135,6 +135,14 @@
   overflow: hidden;
 }
 
+/* 金额口径脚注：拆单只计首张，先讲清楚，免得业务员以为漏算（2026-12-11） */
+.claim-queue__footnote {
+  margin: 10px 2px 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: #8a94a6;
+}
+
 /* 底部页码条：贴着侧滑底部，翻页不用先滚到底 */
 .claim-queue__footer {
   display: flex;

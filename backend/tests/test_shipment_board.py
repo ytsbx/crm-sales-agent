@@ -22,7 +22,7 @@ from app.modules.integration.model import ExternalRecord, ExternalSyncWatermark,
 from app.modules.shipment import service as svc
 from app.modules.shipment.model import (
     AMOUNT_PENDING, AMOUNT_VERIFIED,
-    JstBuyerLink, JstDrpLink, JstSalesLink, JstShipment, JstShipmentItem,
+    JstBuyerLink, JstDrpLink, JstDrpPartner, JstSalesLink, JstShipment, JstShipmentItem,
 )
 from app.modules.user.model import User
 from conftest import SyncSessionAsAsync, make_engine
@@ -37,6 +37,8 @@ DAY9 = DAY8 + timedelta(days=1)
 def board():
     engine = make_engine()
     for model in (JstShipment, JstShipmentItem, JstBuyerLink, JstDrpLink, JstSalesLink,
+                  # 待归属供销桶按分销商拆分要查档案字典（2026-12-11）
+                  JstDrpPartner,
                   ExternalRecord, ExternalSyncWatermark, IntegrationLog, AuditLog):
         model.__table__.create(engine, checkfirst=True)
     from app.modules.order.model import SalesOrder
@@ -95,7 +97,7 @@ async def test_board_excludes_void_and_unverified(board):
 @pytest.mark.anyio
 async def test_board_keeps_jst_named_seller_as_own_bucket(board):
     """2026-12-11 主人口径：聚水潭单上写了业务员、CRM 没这个账号的，
-    按名字单独成桶（n:<名字>），不再混进「未归属」；未归属只剩连名字都没写的单。"""
+    按「本名」单独成桶（n:<本名>），不再混进「未归属」；括号里的花名当工号小字保留。"""
     db, session = board
     db.add(User(id=9, username='sally', name='刘帅帅', password_hash='x'))
     db.commit()
@@ -106,12 +108,37 @@ async def test_board_keeps_jst_named_seller_as_own_bucket(board):
     result = await svc.daily_board(session, start=DAY8, end=DAY9)
     by_key = {i['owner_key']: i for i in result['items']}
     assert by_key['u:9']['sales_name'] == '刘帅帅'
-    assert by_key['n:孟晓敏（安安）']['shipment_count'] == 1
-    assert by_key['n:孟晓敏（安安）']['sales_name'] == '孟晓敏（安安）'
-    assert by_key['n:孟晓敏（安安）']['sales_owner_id'] is None
+    assert by_key['n:孟晓敏']['shipment_count'] == 1
+    assert by_key['n:孟晓敏']['sales_name'] == '孟晓敏'
+    assert by_key['n:孟晓敏']['sales_owner_id'] is None
+    assert by_key['n:孟晓敏']['sales_titles'] == ['安安']
     # 未归属桶只剩真正没写名字的那张
     assert by_key['unassigned']['shipment_count'] == 1
     assert result['items'][-1]['owner_key'] == 'unassigned'
+
+
+@pytest.mark.anyio
+async def test_board_merges_same_person_two_employee_numbers(board):
+    """同一个人两个聚水潭工号（刘倩倩（主管号）/（倩倩））并成一行，工号当小字（2026-12-11）。"""
+    db, session = board
+    await _seed(db, session, 1, owner=None, order_staff_name='刘倩倩（主管号）')
+    await _seed(db, session, 2, owner=None, order_staff_name='刘倩倩（倩倩）')
+    await _seed(db, session, 3, owner=None, order_staff_name='张晟源（阿福）')
+    await _seed(db, session, 4, owner=None, order_staff_name='张晟源')
+
+    result = await svc.daily_board(session, start=DAY8, end=DAY9)
+    by_key = {i['owner_key']: i for i in result['items']}
+    assert by_key['n:刘倩倩']['shipment_count'] == 2
+    assert by_key['n:刘倩倩']['sales_titles'] == ['主管号', '倩倩']
+    # 有无括号是同一个人：本名相同就并到一起
+    assert by_key['n:张晟源']['shipment_count'] == 2
+    assert 'n:刘倩倩（倩倩）' not in by_key
+
+    # 点进合并后的那一行，两段工号的单都要能看到（否则合并后明细变空）
+    viewer = CurrentUser(User(id=99, username='admin', name='管理员'), {'order:view'}, [], 'all')
+    detail = await svc.board_shipments(session, user=viewer, start=DAY8, view='count',
+                                       entry='n:刘倩倩', supply_only=None, page=1)
+    assert detail['total'] == 2
 
 
 @pytest.mark.anyio
@@ -324,3 +351,49 @@ async def test_claim_queue_public_unowned_and_scoped_owned(board):
     await svc.claim_shipment(session, shipment_id=mine.id, customer_id=None, sales_owner_id=None,
                              operator_id=9, queue_user=current, queue_kind='owner')
     assert mine.sales_owner_id == 9 and mine.customer_id == 21
+
+
+@pytest.mark.anyio
+async def test_claim_owner_compares_base_name_not_full_name(board):
+    """认领业务员比本名：聚水潭写「张晟源（阿福）」，账号叫「张晟源」，不该被挡（2026-12-11）。"""
+    db, session = board
+    user = User(id=9, username='afu', name='张晟源', password_hash='x')
+    db.add_all([user, Customer(id=21, name='客户甲', pool_status='public')])
+    db.commit()
+    shipment = await _seed(db, session, 301, owner=None, order_staff_name='张晟源（阿福）')
+    # upsert 时可能已按字典自动认亲，这里还原成「客户已挂、业务员待认领」
+    shipment.sales_owner_id = None
+    shipment.customer_id = 21
+    db.commit()
+
+    current = CurrentUser(user, {'customer:view', 'customer:update', 'order:view'}, [], 'self')
+    await svc.claim_shipment(session, shipment_id=shipment.id, customer_id=None, sales_owner_id=None,
+                             operator_id=9, queue_user=current, queue_kind='owner')
+    assert shipment.sales_owner_id == 9
+
+
+@pytest.mark.anyio
+async def test_customer_supply_unassigned_bucket_lists_distributors(board):
+    """客户视图的待归属大桶要按分销商拆开，能说清「几家 · 各多少张」（2026-12-11）。"""
+    db, session = board
+    db.add(JstDrpPartner(drp_co_id='DRP-A', name='每时美家', status='启用'))
+    db.commit()
+    await _seed(db, session, 401, owner=None, o_id=7001, drp_co_id_from='DRP-A',
+                order_type='普通订单,供销Plus')
+    await _seed(db, session, 402, owner=None, o_id=7002, drp_co_id_from='DRP-A',
+                order_type='普通订单,供销Plus')
+    await _seed(db, session, 403, owner=None, o_id=7003, drp_co_id_from='DRP-B',
+                order_type='普通订单,供销Plus')
+
+    viewer = CurrentUser(User(id=99, username='admin', name='管理员'), {'customer:view'}, [], 'all')
+    result = await svc.daily_board(session, start=DAY8, end=DAY9, ranking_user=viewer)
+    bucket = result['rankings']['customers']['supply'][0]
+    assert bucket['customer_id'] is None
+    assert bucket['shipment_count'] == 3
+    assert bucket['distributor_count'] == 2
+    assert [(d['drp_co_id'], d['shipment_count']) for d in bucket['distributors']] == [
+        ('DRP-A', 2), ('DRP-B', 1),
+    ]
+    # 档案字典有名字的用名字，查不到的留空由前端显示编号
+    assert bucket['distributors'][0]['name'] == '每时美家'
+    assert bucket['distributors'][1]['name'] is None
