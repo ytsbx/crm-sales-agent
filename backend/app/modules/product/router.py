@@ -514,13 +514,18 @@ async def list_skus(
         Sku.deleted_at.is_(None)
     )
     if keyword:
-        like = f"%{keyword.strip()}%"
+        term = keyword.strip()
+        like = f"%{term}%"
+        # 2026-12-11 发布拦截：f-string 表达式里带反斜杠只有 Python 3.12 支持，
+        # 发布工具用系统 Python 3.10 做语法检查会失败，所以把 re.sub 提到外面算好再用。
+        numbered_suffix = re.sub(r'(\d+)号', r'\1#', term)
+        numbered_prefix = re.sub(r'(\d+)号', r'#\1', term)
         stmt = stmt.where(
             Sku.sku_code.ilike(like) | Sku.name.ilike(like) | Sku.specification.ilike(like)
-            | Sku.name.ilike(f"%{re.sub(r'(\d+)号', r'\1#', keyword.strip())}%")
-            | Sku.name.ilike(f"%{re.sub(r'(\d+)号', r'#\1', keyword.strip())}%")
-            | Sku.specification.ilike(f"%{re.sub(r'(\d+)号', r'\1#', keyword.strip())}%")
-            | Sku.specification.ilike(f"%{re.sub(r'(\d+)号', r'#\1', keyword.strip())}%")
+            | Sku.name.ilike(f"%{numbered_suffix}%")
+            | Sku.name.ilike(f"%{numbered_prefix}%")
+            | Sku.specification.ilike(f"%{numbered_suffix}%")
+            | Sku.specification.ilike(f"%{numbered_prefix}%")
         )
     if product_id:
         stmt = stmt.where(Sku.product_id == product_id)
