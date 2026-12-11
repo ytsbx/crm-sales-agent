@@ -205,9 +205,6 @@ function ShipmentBoardCard({ date }: { date: string }) {
         </Link>
       }
     >
-      <div className="wb-board__caption">
-        {date} · 聚水潭出库单按业务员汇总；供销单单独一块，但仍计入对应业务员
-      </div>
       {query.isError ? (
         <div role="alert" className="wb-board__empty">
           出货业绩加载失败
