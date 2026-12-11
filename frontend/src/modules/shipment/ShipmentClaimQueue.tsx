@@ -50,6 +50,11 @@ interface PendingShipment {
   items_brief?: string | null
   status?: string
   counted_amount?: string | null
+  amount_status?: string
+  amount_basis?: 'paid' | 'goods'
+  outbound_payable?: string | null
+  outbound_freight?: string | null
+  outbound_discount?: string | null
   sku_quantity?: string | null
   later_batch?: boolean
 }
@@ -144,7 +149,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
   const users = useQuery({
     queryKey: ['claim-owner-options'],
     queryFn: () => listUsers({ page: 1, page_size: 200, status: 'active' }),
-    enabled: target != null && kind === 'customer',
+    enabled: target != null,
   })
   const ownerOptions = (users.data?.items ?? []).map((item) => ({
     label: item.name || item.username, value: item.id,
@@ -172,8 +177,9 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
   const claim = useMutation({
     mutationFn: async (row: PendingShipment) => {
       if (kind === 'owner') {
-        const res = await api.post<{ backfilled: number }>(`/shipments/claim-queue/${row.id}`,
-          { kind, customer_id: customer })
+        // 管理员可以帮别人指定（claimOwner 改选别人）；不改就是认领给自己
+        const payload = { kind, customer_id: customer, sales_owner_id: claimOwner }
+        const res = await api.post<{ backfilled: number }>(`/shipments/claim-queue/${row.id}`, payload)
         // 勾中的同买家未归属单逐张认领：第一张挂好客户后，后端已按买家回填其余单的客户，
         // 后续每张都走「客户已挂、只写业务员」的快速路径。
         let done = 1
@@ -181,7 +187,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
         for (const sid of relatedChecked) {
           if (sid === row.id) continue
           try {
-            await api.post(`/shipments/claim-queue/${sid}`, { kind, customer_id: null })
+            await api.post(`/shipments/claim-queue/${sid}`, { kind, customer_id: null, sales_owner_id: claimOwner })
             done += 1
           } catch {
             skipped += 1 // 别人刚认领或状态变了：跳过，不打断整批
@@ -213,7 +219,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
     onSuccess: ({ done, backfilled, skipped }) => {
       const skippedText = skipped ? `，${skipped} 张已被别人认领` : ''
       Toast.success(backfilled
-        ? `已认领 ${done} 张，并关联同一买家的 ${backfilled} 张历史出库单${skippedText}`
+        ? `已认领 ${done} 张，关联同买家历史单 ${backfilled} 张${skippedText}`
         : `已认领 ${done} 张${skippedText}`)
       setTarget(null)
       if (queue.data?.items.length === 1 && page > 1) setPage(page - 1)
@@ -331,17 +337,29 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
                   render: (_: unknown, row: PendingShipment) => row.sku_quantity == null ? '—'
                     : Number(row.sku_quantity).toLocaleString('zh-CN', { maximumFractionDigits: 4 }),
                 }] : []),
-                ...(showAmount ? [{ title: '计入榜单', width: 108, render: (_: unknown, row: PendingShipment) => (
-                  row.counted_amount != null ? formatMoney(toTwoDecimals(row.counted_amount), 'CNY')
-                    : row.later_batch ? '本批未重复计入' : '未计入'
-                ) }] : []),
+                ...(showAmount ? [{ title: breakdown?.channel === 'supply' ? '计入的已付金额' : '计入的已核货值',
+                  width: 200, render: (_: unknown, row: PendingShipment) => {
+                    const money = (value: string) => formatMoney(toTwoDecimals(value), 'CNY')
+                    const note = row.amount_basis === 'goods' ? [
+                      row.outbound_payable != null && `应付 ${money(row.outbound_payable)}`,
+                      row.outbound_freight != null && Number(row.outbound_freight) !== 0 && `运费 ${money(row.outbound_freight)}`,
+                      row.outbound_discount != null && Number(row.outbound_discount) !== 0 && `优惠 ${money(row.outbound_discount)}`,
+                    ].filter(Boolean).join(' · ') : ''
+                    return <div className="claim-queue__stack">
+                      <span>{row.counted_amount != null ? money(row.counted_amount)
+                        : row.later_batch ? '已在首批计入'
+                        : row.amount_basis === 'paid' ? (row.status === 'Confirmed' ? '尚未取得已付金额' : '出库待确认')
+                        : row.amount_status === 'anomaly' ? '金额待核对' : '货值待核实'}</span>
+                      {note && <span className="claim-queue__sub">{note}</span>}
+                    </div>
+                  } }] : []),
                 ...(showClaimActions ? [{ title: '操作', width: 96, render: (_: unknown, row: PendingShipment) => {
                   if (row.status === 'SentCancelled') return '已取消' 
                   if (!canClaim) return '查看'
                   if (kind === 'owner' && row.sales_staff_name && row.sales_staff_name !== user?.name) return '待核对业务员'
                   if (!row.has_customer && !can('customer:view')) return '待关联客户'
                   return <Button size="small" theme="borderless" type="primary" onClick={() => openClaim(row)}>
-                    {kind === 'customer' ? '关联客户' : '认领到我'}</Button>
+                    {kind === 'customer' ? '关联客户' : '认领'}</Button>
                 } }] : []),
               ]} />
             {total > 0 && <div className="claim-queue__footer">
@@ -355,7 +373,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
           </>
         )}
       </SideSheet>
-      <Modal title={kind === 'customer' ? '关联客户' : '认领到我'} visible={target !== null}
+      <Modal title={kind === 'customer' ? '关联客户' : '认领归属'} visible={target !== null}
         okText={creating ? '建档并选中' : '确认'} cancelText={creating ? '返回选择客户' : '取消'}
         confirmLoading={claim.isPending || create.isPending}
         okButtonProps={{ disabled: creating ? !newName.trim() : !needsCustomer || customer == null }}
@@ -392,13 +410,13 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
               {canClaim && (
                 <span style={{ display: 'inline-flex', gap: 8 }}>
                   <Button size="small" onClick={() => setRebinding((value) => !value)}>
-                    {rebinding ? '收起' : '改挂到其它客户'}
+                    {rebinding ? '收起' : '改挂客户'}
                   </Button>
                   <Button size="small" type="danger" loading={rebind.isPending}
                     onClick={() => {
                       Modal.confirm({
                         title: '取消客户归属',
-                        content: `确定把出库单 ${target.io_id} 从当前客户名下取消？取消后这张单回到未归属。`,
+                        content: `确认取消出库单 ${target.io_id} 的客户归属？取消后恢复为未归属。`,
                         okText: '确定取消',
                         cancelText: '再想想',
                         onOk: () => rebind.mutate({ shipmentId: target.id, customerId: null }),
@@ -462,10 +480,11 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
                 onChange={(value) => setCustomer(typeof value === 'number' ? value : null)} optionList={options} />
             </div>
             {/* 聚水潭填了业务员的单，业务员整栏不显示（没得选也不必提示） */}
-            {kind === 'customer' && !target?.sales_staff_name?.trim() && (
+            {!target?.sales_staff_name?.trim() && (
               <div className="claim-queue__field">
                 <span>业务员</span>
-                <Select aria-label="业务员" showClear filter placeholder="保留原归属"
+                <Select aria-label="业务员" showClear filter
+                  placeholder={kind === 'owner' ? '默认本人' : '保留原归属'}
                   value={claimOwner ?? undefined}
                   onChange={(value) => {
                     setClaimOwner(typeof value === 'number' ? value : null)
@@ -473,14 +492,18 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
                   }}
                   optionList={ownerOptions} />
                 {!claimOwnerEdited && claimOwner != null && (
-                  <span className="claim-queue__hint">默认本人，已填写的业务员照常保留。</span>
+                  <span className="claim-queue__hint">
+                    {kind === 'owner'
+                      ? '默认本人；可指定其他业务员（需分配权限）。'
+                      : '默认本人；已有业务员保持不变。'}
+                  </span>
                 )}
               </div>
             )}
             {relatedRows.length > 0 && (
               <div className="claim-queue__field">
                 <div className="claim-queue__field-heading">
-                  <span>{related.data?.scope === 'buyer' ? '同一买家的未归属单' : '同一收件人的相关单'}（已勾 {relatedChecked.length}/{relatedRows.length} 张，勾中的算这个业务员）</span>
+                  <span>{related.data?.scope === 'buyer' ? '同买家未归属单' : '同收件人单据'}（已选 {relatedChecked.length}/{relatedRows.length}，计入该业务员）</span>
                   <Button size="small" theme="borderless" onClick={() => setRelatedChecked(
                     relatedChecked.length === relatedRows.length ? [] : relatedRows.map((item) => item.shipment_id),
                   )}>{relatedChecked.length === relatedRows.length ? '取消全选' : '一键全选'}</Button>

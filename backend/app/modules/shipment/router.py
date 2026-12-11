@@ -338,6 +338,8 @@ async def list_claim_queue(
 class QueueClaim(BaseModel):
     kind: Literal["customer", "owner"]
     customer_id: int | None = None
+    # 认领到别人名下（管理员帮人指定）；不传就是认领给操作人自己
+    sales_owner_id: int | None = None
 
 
 @router.post("/shipments/claim-queue/{shipment_id}")
@@ -350,7 +352,8 @@ async def claim_queue_shipment(
     if not user.has("order:view"):
         raise AppError(ErrorCode.FORBIDDEN, "没有查看订单的权限", 403)
     result = await svc.claim_shipment(
-        session, shipment_id=shipment_id, customer_id=body.customer_id, sales_owner_id=None,
+        session, shipment_id=shipment_id, customer_id=body.customer_id,
+        sales_owner_id=body.sales_owner_id,
         operator_id=user.id, preserve_sales_owner=True, queue_user=user, queue_kind=body.kind,
     )
     await session.commit()

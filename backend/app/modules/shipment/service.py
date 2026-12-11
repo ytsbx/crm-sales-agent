@@ -565,8 +565,12 @@ async def claim_shipment(
             source_name = (row.sales_staff_name or "").strip()
             if source_name and source_name != queue_user.name:
                 raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "聚水潭已记录业务员，请先核对业务员映射", 422)
+            # 2026-12-11 主人口径：管理员可以帮别人指定归属；没有分配权限的只能认领给自己
+            owner_target = sales_owner_id if sales_owner_id is not None else queue_user.id
+            if owner_target != queue_user.id and not queue_user.has("customer:assign"):
+                raise AppError(ErrorCode.FORBIDDEN, "没有指派给其他业务员的权限", 403)
             if row.customer_id is not None:
-                row.sales_owner_id = queue_user.id
+                row.sales_owner_id = owner_target
                 await write_audit(
                     session, operator_id=queue_user.id, action="shipment_claim", business_type="jst_shipment",
                     business_id=row.id, after={"customer_id": row.customer_id, "sales_owner_id": row.sales_owner_id},
@@ -574,7 +578,7 @@ async def claim_shipment(
                 await session.flush()
                 return {"shipment": serialize_shipment(row), "backfilled": 0}
             preserve_sales_owner = False
-        sales_owner_id = queue_user.id if row.sales_owner_id is None else None
+            sales_owner_id = owner_target
     customer = await session.get(Customer, customer_id) if customer_id is not None else None
     if customer is None or customer.deleted_at is not None:
         raise AppError(ErrorCode.NOT_FOUND, "请选择有效的客户档案", 404)
@@ -1444,6 +1448,11 @@ async def board_shipments(
         result.append({
             **record, "has_customer": item["customer_id"] is not None,
             "counted_amount": str(amount) if amount is not None else None,
+            "amount_status": item["amount_status"],
+            "amount_basis": "paid" if is_supply else "goods",
+            "outbound_payable": str(item["pay_amount"]) if not is_supply and item["pay_amount"] is not None else None,
+            "outbound_freight": str(item["freight"]) if not is_supply and item["freight"] is not None else None,
+            "outbound_discount": str(item["free_amount"]) if not is_supply and item["free_amount"] is not None else None,
             "later_batch": later, "sku_quantity": str(quantity) if quantity is not None else None,
         })
     return {"items": result, "total": total, "scoped": owner_ids is not None}
