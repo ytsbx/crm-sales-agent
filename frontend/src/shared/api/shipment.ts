@@ -149,6 +149,8 @@ export function claimShipment(id: number, payload: {
   customer_id: number
   sales_owner_id?: number | null
   preserve_sales_owner?: boolean
+  /** 同买家历史单回填范围：不传=全量；[]=不回填；[id...]=只回填勾中的（2026-12-11） */
+  backfill_ids?: number[] | null
 }) {
   return api.post<{ shipment: Shipment; backfilled: number }>(`/shipments/${id}/claim`, payload)
 }

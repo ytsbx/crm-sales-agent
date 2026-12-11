@@ -540,8 +540,15 @@ async def claim_shipment(
     preserve_sales_owner: bool = False,
     queue_user: CurrentUser | None = None,
     queue_kind: str | None = None,
+    backfill_ids: list[int] | None = None,
 ) -> dict:
-    """人工认领：挂客户 + 定业务员 + 建对照 + 回填同买家历史未归属单。"""
+    """人工认领：挂客户 + 定业务员 + 建对照 + 回填同买家历史未归属单。
+
+    backfill_ids（2026-12-11 主人要求可控）：
+    - None：按买家/分销商全量回填（老调用方与订单中心）；
+    - []：不回填；
+    - [id...]：只回填勾中的这几张，没勾的不动。
+    """
     moment = now or _now()
     row = (await session.execute(
         select(JstShipment).where(JstShipment.id == shipment_id).with_for_update()
@@ -639,6 +646,9 @@ async def claim_shipment(
             stmt = stmt.where(JstShipment.buyer_id == key)
         else:
             stmt = stmt.where(JstShipment.drp_co_id_from == key)
+        if backfill_ids is not None:
+            # 勾选范围：空列表＝一张都不回填（in_([]) 生成恒假条件），避免"点一张挂一片"。
+            stmt = stmt.where(JstShipment.id.in_(backfill_ids))
         for other in (await session.execute(stmt)).scalars().all():
             if other.id in seen:
                 continue

@@ -431,6 +431,25 @@ async def test_buyer_link_confirm_backfills_history(ledger):
 
 
 @pytest.mark.anyio
+async def test_claim_backfill_respects_selected_ids(ledger):
+    """认领只回填勾中的同买家单，没勾的原样不动（2026-12-11 主人要求可控）。"""
+    db, session = ledger
+    db.add(Customer(id=55, name='汇馨'))
+    db.commit()
+    pages = {2: [row(3, order_staff_name='', buyer_id='888', io_date='2026-12-07 10:00:00'),
+                 row(5, order_staff_name='', buyer_id='888', io_date='2026-12-08 11:00:00'),
+                 row(7, order_staff_name='', buyer_id='888', io_date='2026-12-09 11:00:00')], 0: []}
+    await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
+    ids = {r.io_id: r.id for r in db.scalars(select(JstShipment)).all()}
+    await svc.claim_shipment(session, shipment_id=ids[5], customer_id=55, sales_owner_id=None,
+                             operator_id=None, backfill_ids=[ids[7]])
+    await session.commit()
+    assert db.scalar(select(JstShipment).where(JstShipment.io_id == 5)).customer_id == 55
+    assert db.scalar(select(JstShipment).where(JstShipment.io_id == 7)).customer_id == 55
+    assert db.scalar(select(JstShipment).where(JstShipment.io_id == 3)).customer_id is None
+
+
+@pytest.mark.anyio
 async def test_buyer_link_is_global_across_shops(ledger):
     """买家号是聚水潭全局档案：一家店确认过，另一家店的新单和历史单都自动挂（2026-12-11 主人拍板）。"""
     db, session = ledger

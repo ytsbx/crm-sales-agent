@@ -184,6 +184,8 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
         customer_id: customer,
         sales_owner_id: staffFilled ? null : claimOwner,
         preserve_sales_owner: staffFilled ? true : !claimOwnerEdited,
+        // 只回填勾中的同买家单；一张没勾就不回填，避免"点一张挂一片"（2026-12-11）。
+        backfill_ids: relatedChecked.filter((sid) => sid !== row.id),
       }
       const first = await claimShipment(row.id, payload)
       let done = 1
@@ -191,7 +193,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
       // 勾中的同收件人相关单沿用本次客户和业务员设置。
       for (const sid of relatedChecked) {
         if (sid === row.id) continue
-        const next = await claimShipment(sid, payload)
+        const next = await claimShipment(sid, { ...payload, backfill_ids: [] })
         done += 1
         backfilled += next.backfilled
       }
