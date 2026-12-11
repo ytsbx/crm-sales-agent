@@ -38,6 +38,7 @@ interface PendingShipment {
   receiver_name?: string | null
   distributor_name?: string | null
   drp_co_id_from?: string | null
+  sales_owner_id?: number | null
   sales_name?: string | null
   sales_staff_name?: string | null
   has_customer: boolean
@@ -186,11 +187,13 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
                   </div>
                 ) },
                 { title: '出货商品', dataIndex: 'items_brief', ellipsis: true, render: (value: string | null) => value || '—' },
-                { title: 'CRM 业务员', width: 158, render: (_: unknown, row: PendingShipment) => (
+                { title: '业务员归属', width: 158, render: (_: unknown, row: PendingShipment) => (
                   <div className="claim-queue__stack">
                     {row.sales_owner_id != null
-                      ? <span>{row.sales_name ?? `#${row.sales_owner_id}`}</span>
-                      : <span className="claim-queue__unassigned">未归属</span>}
+                      ? <span className="claim-queue__ellipsis" title={row.sales_name ?? `#${row.sales_owner_id}`}>
+                          {row.sales_name ?? `#${row.sales_owner_id}`}
+                        </span>
+                      : <span><span className="claim-queue__unassigned">未归属</span></span>}
                     {row.sales_owner_id == null && row.sales_staff_name && (
                       <span className="claim-queue__sub claim-queue__ellipsis" title={`聚水潭填报：${row.sales_staff_name}`}>
                         聚水潭填报：{row.sales_staff_name}
