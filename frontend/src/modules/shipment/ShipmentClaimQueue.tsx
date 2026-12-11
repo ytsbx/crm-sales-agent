@@ -275,20 +275,15 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
               scroll={{ y: breakdown ? 'calc(100vh - 250px)' : 'calc(100vh - 300px)' }}
               empty={breakdown ? "没有可查看的出库明细" : "当前筛选下没有待认领出库单"} dataSource={queue.data?.items ?? []}
               columns={[
-                // 出库单号（io_id）和内部订单号（o_id）各占一列；聚水潭的线上单号 so_id 不上表
-                { title: '出库单', dataIndex: 'io_id', width: 104, render: (id: number, row: PendingShipment) => (
+                // 只留内部订单号（o_id）：出库单号在侧滑标题和认领弹窗顶部都有，表里不重复占列
+                { title: '内部单号', width: 104, render: (_: unknown, row: PendingShipment) => (
                   <div className="claim-queue__stack">
-                    <span className="claim-queue__primary">{id}</span>
-                    {/* 侧滑顶部已有日期 chip，行内只在跨日期的待认领队列里补日期 */}
+                    <span className="claim-queue__primary">{row.o_id || '—'}</span>
+                    {/* 跨日期的待认领队列里补日期小字 */}
                     {!breakdown && row.io_date && (
                       <span className="claim-queue__sub">{formatBeijingDate(row.io_date).slice(5)}</span>
                     )}
                   </div>
-                ) },
-                { title: '内部单号', width: 96, render: (_: unknown, row: PendingShipment) => (
-                  row.o_id
-                    ? <span className="claim-queue__order-no">{row.o_id}</span>
-                    : <span className="claim-queue__sub">—</span>
                 ) },
                 { title: '店铺 / 客户线索', dataIndex: 'shop_name', width: 190, render: (name: string | null, row: PendingShipment) => (
                   <div className="claim-queue__stack">
