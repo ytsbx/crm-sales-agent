@@ -194,6 +194,8 @@ class Settings(BaseSettings):
     # 出货台账（2026-12-09 主人口径）：每天拉昨天出库 + 回看 7 天修正；
     # 范围=线下批发店 ∪ 供销Plus ∪ 月结（业务用）标签；默认关，批准后才开。
     jst_shipment_sync_enabled: bool = False
+    jst_supply_paid_api_sync_enabled: bool = False
+    jst_supply_paid_export_dir: str = ""
     jst_shipment_sync_hour: int = Field(default=6, ge=0, le=23)
     jst_shipment_lookback_days: int = Field(default=7, ge=1, le=7)
     jst_shipment_offline_prefixes: str = "线下批发,{线下}"
@@ -203,6 +205,11 @@ class Settings(BaseSettings):
     jst_order_offline_shop_ids: str = "16367943,16609339,17921617,18291345,18441363,20746590"
     jst_order_writeback_enabled: bool = False
     jst_order_writeback_minutes: int = Field(default=5, ge=1, le=1440)
+    # 订单状态增量同步（订单中心尽量实时）：按修改时间窗拉最近改过的单回写状态。
+    # 默认关，本地验证后由主人决定生产是否开。
+    jst_order_sync_enabled: bool = False
+    jst_order_sync_minutes: int = Field(default=5, ge=1, le=1440)
+    jst_order_sync_lookback_minutes: int = Field(default=60, ge=1, le=10080)
     jst_shipment_business_label: str = "月结"
     jst_shipment_max_pages: int = Field(default=200, ge=1, le=2000)
     erp_base_url: str = ""

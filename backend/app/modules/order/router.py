@@ -442,6 +442,9 @@ async def list_jst_orders(
 
     if date_from > date_to or date_to == date.max:
         raise AppError(ErrorCode.PARAM_ERROR, "请选择有效的下单日期区间", 422)
+    # 打开订单中心时顺手补一次聚水潭最新状态；后台跑，不拖慢本次列表
+    from app.modules.order.jst_order_sync import maybe_refresh_in_background
+    maybe_refresh_in_background()
     owner_ids = await scoped_owner_ids(session, user)
     visible_ids = owner_ids
     if mine:

@@ -231,6 +231,8 @@ async def run_jst_shipment_sync_job() -> None:
     """每天一次：出货台账拉昨天出库 + 回看 7 天修正（2026-12-09 主人口径）。"""
     from app.modules.shipment.service import run_sync_job
     await run_sync_job()
+    from app.modules.order.jst_paid import sync_supply_paid
+    await sync_supply_paid()
 
 
 async def run_jst_writeback_job() -> None:
@@ -243,6 +245,14 @@ async def run_jst_order_writeback_job() -> None:
     """订单写回出箱（二期第 2 步）：人工入箱的建单/作废意图逐箱发。"""
     from app.modules.order.jst_writeback import run_order_writeback_job
     await run_order_writeback_job()
+
+
+async def run_jst_order_sync_job() -> None:
+    """订单状态增量同步：把聚水潭最近改过的单（问题单处理、取消、发货）刷回本地。"""
+    from app.modules.order.jst_order_sync import sync_recent_orders
+    result = await sync_recent_orders()
+    if result["fetched"]:
+        logger.info('聚水潭订单状态同步：拉取%s 更新%s', result["fetched"], result["changed"])
 
 
 async def run_deleted_friend_cleanup_job() -> None:
@@ -292,6 +302,10 @@ def start_scheduler() -> None:
         scheduler.add_job(run_jst_order_writeback_job, 'interval', minutes=settings.jst_order_writeback_minutes,
                           id='jst_order_writeback', name='聚水潭订单写回', max_instances=1,
                           coalesce=True, misfire_grace_time=300)
+    if settings.jst_order_sync_enabled:
+        scheduler.add_job(run_jst_order_sync_job, 'interval', minutes=settings.jst_order_sync_minutes,
+                          id='jst_order_sync', name='聚水潭订单状态同步', max_instances=1,
+                          coalesce=True, misfire_grace_time=300, next_run_time=datetime.now(UTC))
     if wecom_events_enabled:
         async def sync_wecom_events() -> None:
             async with SessionLocal() as session:
