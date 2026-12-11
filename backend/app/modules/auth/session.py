@@ -59,6 +59,7 @@ async def open_session(
 async def load_active_session(
     session: AsyncSession, sid: str | None, user_id: int, *,
     token_id: str | None = None, for_refresh: bool = False,
+    skip_oa_validation: bool = False,
 ) -> LoginSession:
     """取出**仍然有效**的会话；取不到就 401。
 
@@ -74,6 +75,9 @@ async def load_active_session(
 
     另外也核一下 `user_id`：正常签不出"别人的 sid"，但这一步是白给的，
     留着可以挡住"拿 A 的会话号配 B 的 subject"这类构造。
+
+    `skip_oa_validation=True` 只给**登出**用：登出要做的是把本地会话作废，
+    不能因为 OA 挂了、或者 OA 已经不认这张票据，就把人卡在"退不出去"的状态。
     """
     if not sid:
         raise AppError(ErrorCode.UNAUTHORIZED, "登录状态无效，请重新登录", 401)
@@ -88,7 +92,7 @@ async def load_active_session(
         raise AppError(ErrorCode.UNAUTHORIZED, "登录凭据已更换，请使用新的登录凭据", 401)
     if _session_deadline(row) <= datetime.now(UTC):
         raise AppError(ErrorCode.TOKEN_EXPIRED, "本次登录已达到最长有效期，请重新登录", 401)
-    if row.sid.startswith("oa:"):
+    if not skip_oa_validation and row.sid.startswith("oa:"):
         from app.modules.oa import client as oa_client
 
         try:

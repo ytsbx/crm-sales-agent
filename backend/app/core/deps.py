@@ -53,7 +53,9 @@ class CurrentUser:
         return code in self.permissions
 
 
-async def _user_from_token(token: str, session: AsyncSession) -> CurrentUser:
+async def _user_from_token(
+    token: str, session: AsyncSession, *, skip_oa_validation: bool = False,
+) -> CurrentUser:
     """把一个令牌解析成 `CurrentUser`。`get_current_user` 与流式取文件的依赖共用。"""
     payload = decode_access_token(token)
     try:
@@ -70,7 +72,10 @@ async def _user_from_token(token: str, session: AsyncSession) -> CurrentUser:
     # 在过期前依旧畅通 —— 这正是无状态 JWT 的经典缺口。
     sid = payload.get(SID_CLAIM)
     token_id = payload.get("jti")
-    await load_active_session(session, sid, user_id, token_id=token_id)
+    await load_active_session(
+        session, sid, user_id, token_id=token_id,
+        skip_oa_validation=skip_oa_validation,
+    )
 
     roles, permissions = await get_user_roles_and_permissions(session, user_id)
     return CurrentUser(
@@ -90,6 +95,21 @@ async def get_current_user(
     if credentials is None or not credentials.credentials:
         raise AppError(ErrorCode.UNAUTHORIZED, "未登录", 401)
     return await _user_from_token(credentials.credentials, session)
+
+
+async def get_current_user_for_logout(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    session: AsyncSession = Depends(get_db),
+) -> CurrentUser:
+    """登出专用：只核对本地会话，不要求 OA 现在还能验证这张票据。
+
+    普通接口仍走 `get_current_user`，OA 失效就 401/503；但登出必须先保证
+    "用户点退出，本地会话一定作废"。否则 OA 一挂，用户界面退了、服务端会话
+    还活着，直到最长有效期（默认 7 天）才自然过期。
+    """
+    if credentials is None or not credentials.credentials:
+        raise AppError(ErrorCode.UNAUTHORIZED, "未登录", 401)
+    return await _user_from_token(credentials.credentials, session, skip_oa_validation=True)
 
 
 async def get_stream_user(

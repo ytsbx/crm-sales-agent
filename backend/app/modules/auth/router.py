@@ -18,7 +18,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.audit import write_audit
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.deps import CurrentUser, bearer_scheme, client_ip, get_current_user
+from app.core.deps import (
+    CurrentUser, bearer_scheme, client_ip, get_current_user, get_current_user_for_logout,
+)
 from app.core.errors import AppError, ErrorCode
 from app.core import rate_limit
 from app.core.response import ok
@@ -590,7 +592,7 @@ async def dingtalk_exchange(
 @router.post("/logout")
 async def logout(
     request: Request,
-    user: CurrentUser = Depends(get_current_user),
+    user: CurrentUser = Depends(get_current_user_for_logout),
     session: AsyncSession = Depends(get_db),
 ):
     """登出：**作废本次登录的服务端会话**（第十批 10.12）。
@@ -607,14 +609,12 @@ async def logout(
     正在用的那一个也踢掉。
 
     审计照旧写（会话时长、`session_revoked` 是否真的改动一并记下）。
-    """
-    if user.sid and user.sid.startswith("oa:"):
-        from app.modules.oa import client as oa_client
 
-        try:
-            await oa_client.unlink_sso_session(user.sid.removeprefix("oa:"))
-        except oa_client.OaError as exc:
-            raise AppError(ErrorCode.EXTERNAL_ERROR, "暂时无法解除 OA 关联，请重试", 503) from exc
+    2026-12-11 起：本地吊销优先，OA 解绑改成"尽力而为"。此前先调 OA 的
+    `unlink`，OA 一挂就抛 503，后面 `revoke_session` 根本执行不到；前端又是
+    不 await 的，结果界面退了、服务端会话还活着，最长能拖 7 天。现在先把
+    本地 session 置为 revoked 并提交，再通知 OA；OA 失败只记警告，不回滚。
+    """
     revoked = await revoke_session(session, user.sid, reason=REASON_LOGOUT)
     await write_audit(
         session,
@@ -626,6 +626,19 @@ async def logout(
         ip=client_ip(request),
     )
     await session.commit()
+
+    # OA 解绑是附加动作：成功了 OA 那边也作废票据；失败了本地已经退干净，
+    # 不能因为 OA 不可用再把用户卡在"退不出去"的状态。
+    if revoked and user.sid and user.sid.startswith("oa:"):
+        from app.modules.oa import client as oa_client
+
+        try:
+            await oa_client.unlink_sso_session(user.sid.removeprefix("oa:"))
+        except oa_client.OaError as exc:
+            logger.warning(
+                "本地会话已吊销，但通知天初 OA 解绑失败（%s）",
+                exc.__class__.__name__,
+            )
     return ok(None, "已登出")
 
 
