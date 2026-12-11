@@ -261,7 +261,12 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
                     {clue(row) && <span className="claim-queue__sub claim-queue__ellipsis" title={clue(row)}>{clue(row)}</span>}
                   </div>
                 ) },
-                { title: '出货商品', dataIndex: 'items_brief', ellipsis: true, render: (value: string | null) => value || '—' },
+                // SKU 维度下整页都是同一个 SKU，商品名列没有信息量，不显示
+                ...(breakdown?.view !== 'products' ? [{ title: '出货商品',
+                  render: (_: unknown, row: PendingShipment) => (
+                    <span className="claim-queue__ellipsis" title={row.items_brief || ''}>{row.items_brief || '—'}</span>
+                  ),
+                }] : []),
                 { title: '业务员', width: 130, render: (_: unknown, row: PendingShipment) => {
                   // 2026-12-11 主人口径：CRM 归属优先；没有账号的，聚水潭单上写了谁就直接写谁。
                   const owner = row.sales_name || row.sales_staff_name
@@ -292,8 +297,9 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
             {total > 0 && <div className="claim-queue__footer">
               <span>共 {total} 张出库单</span>
               {total > 20 && (
-                <Pagination size="small" currentPage={page} pageSize={20} total={total}
-                  showTotal={false} onPageChange={(next) => setPage(next)} />
+                // 和订单中心同一套分页写法：默认尺寸 + 页码按钮，不用 small 模式（small 会渲染成 ‹ 1/3 ›）
+                <Pagination currentPage={page} pageSize={20} total={total}
+                  onPageChange={(next) => setPage(next)} />
               )}
             </div>}
           </>
