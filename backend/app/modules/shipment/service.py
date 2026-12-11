@@ -658,6 +658,76 @@ async def claim_shipment(
     return {"shipment": serialize_shipment(row), "backfilled": backfilled}
 
 
+async def rebind_customer(
+    session: AsyncSession, *, shipment_id: int, customer_id: int | None, user: CurrentUser,
+) -> dict:
+    """人工改挂/取消客户归属（2026-12-11 主人口径：挂错了要能改回来）。
+
+    只动这一张单和它自己的买家/分销商对照；不批量回填历史单，避免误伤别人的归属。
+    """
+    row = (await session.execute(
+        select(JstShipment).where(JstShipment.id == shipment_id).with_for_update()
+    )).scalars().first()
+    if row is None:
+        raise AppError(ErrorCode.NOT_FOUND, "出货记录不存在", 404)
+    if row.status in (*VOID_STATUSES, "SentCancelled"):
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "作废单不能改客户归属", 422)
+    if row.sales_owner_id is not None:
+        owner_ids = await scoped_owner_ids(session, user)
+        if owner_ids is not None and row.sales_owner_id not in owner_ids:
+            raise AppError(ErrorCode.DATA_SCOPE_DENIED, "这张出库单不在你的数据范围内", 403)
+    old_customer_id = row.customer_id
+    old_name = None
+    if old_customer_id is not None:
+        old = await session.get(Customer, old_customer_id)
+        old_name = old.name if old else None
+    new_name = None
+    if customer_id is None:
+        row.customer_id = None
+        row.attribution_status = ATTR_UNATTRIBUTED
+        row.attribution_basis = None
+        row.claimed_by = None
+        row.claimed_at = None
+    else:
+        customer = await session.get(Customer, customer_id)
+        if customer is None or customer.deleted_at is not None:
+            raise AppError(ErrorCode.NOT_FOUND, "请选择有效的客户档案", 404)
+        await assert_customer_in_scope(session, user, customer)
+        row.customer_id = customer_id
+        row.attribution_status = ATTR_CLAIMED
+        row.attribution_basis = "manual"
+        row.claimed_by = user.id
+        row.claimed_at = _now()
+        new_name = customer.name
+        # 买家/分销商对照跟着改：只改「当前正指向旧客户」的那条，别动别人的
+        if row.shop_id and row.buyer_id:
+            link = (await session.execute(
+                select(JstBuyerLink).where(
+                    JstBuyerLink.shop_id == row.shop_id, JstBuyerLink.buyer_id == row.buyer_id,
+                ).with_for_update()
+            )).scalars().first()
+            if link is not None and link.customer_id == old_customer_id:
+                link.customer_id = customer_id
+                link.confirmed_by = user.id
+                link.confirmed_at = _now()
+        elif row.drp_co_id_from:
+            link = (await session.execute(
+                select(JstDrpLink).where(JstDrpLink.drp_co_id == row.drp_co_id_from).with_for_update()
+            )).scalars().first()
+            if link is not None and link.customer_id == old_customer_id:
+                link.customer_id = customer_id
+                link.confirmed_by = user.id
+                link.confirmed_at = _now()
+    await write_audit(
+        session, operator_id=user.id, action="shipment_rebind_customer", business_type="jst_shipment",
+        business_id=row.id,
+        before={"customer_id": old_customer_id, "customer_name": old_name},
+        after={"customer_id": customer_id, "customer_name": new_name},
+    )
+    await session.flush()
+    return serialize_shipment(row, customer_name=new_name)
+
+
 async def related_unattributed(session: AsyncSession, *, shipment_id: int,
                                day_start: datetime | None = None,
                                supply_only: bool | None = None) -> dict:
@@ -1355,7 +1425,8 @@ async def board_shipments(
         )).scalars().all()
         amounts, first_shipments = await _board_amounts(session, models)
     fields = ("id", "io_id", "o_id", "shop_name", "io_date", "status", "distributor_name",
-              "drp_co_id_from", "sales_name", "sales_staff_name", "sales_owner_id", "items_brief")
+              "drp_co_id_from", "sales_name", "sales_staff_name", "sales_owner_id", "items_brief",
+              "customer_id", "customer_name")
     result = []
     for item in items:
         amount = amounts.get(item["id"])

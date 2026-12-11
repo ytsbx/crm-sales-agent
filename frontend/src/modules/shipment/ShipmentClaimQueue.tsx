@@ -45,6 +45,8 @@ interface PendingShipment {
   sales_name?: string | null
   sales_staff_name?: string | null
   has_customer: boolean
+  customer_id?: number | null
+  customer_name?: string | null
   items_brief?: string | null
   status?: string
   counted_amount?: string | null
@@ -81,6 +83,9 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
   const [claimOwner, setClaimOwner] = useState<number | null>(null)
   const [claimOwnerEdited, setClaimOwnerEdited] = useState(false)
   const [relatedChecked, setRelatedChecked] = useState<number[]>([])
+  // 已挂客户的单：改挂/取消归属
+  const [rebinding, setRebinding] = useState(false)
+  const [rebindCustomer, setRebindCustomer] = useState<number | null>(null)
   const queryClient = useQueryClient()
   /** 打开认领弹窗：清空上一次选择，按行的归属状态给业务员默认值。 */
   function openClaim(row: PendingShipment) {
@@ -97,6 +102,8 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
     setClaimOwner(row.sales_owner_id == null && !row.sales_staff_name?.trim() ? (user?.id ?? null) : null)
     setClaimOwnerEdited(false)
     setRelatedChecked([])
+    setRebinding(false)
+    setRebindCustomer(null)
   }
   const queue = useQuery({
     queryKey: ['shipment-claim-queue', breakdown, kind, day, channel, page, pageSize, filter],
@@ -113,7 +120,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
   const customers = useQuery({
     queryKey: ['shipment-claim-customer-search', keyword],
     queryFn: () => listCustomers({ keyword: keyword || undefined, page: 1, page_size: 20 }),
-    enabled: needsCustomer && can('customer:view'),
+    enabled: (needsCustomer || rebinding) && can('customer:view'),
   })
   // 同一买家（没有买家号时回退同收件人）的其它未归属出库单：两个入口都查，勾中的一起算这个业务员。
   // 带当前清单的日期和渠道：同买家历史旧单可能有上千张，不能一次全带出来。
@@ -219,6 +226,19 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
       Toast.error(error.message)
       void queryClient.invalidateQueries({ queryKey: ['shipment-claim-queue'] })
     },
+  })
+  // 改挂客户 / 取消客户归属：只动这一张单，后端不回填历史单
+  const rebind = useMutation({
+    mutationFn: (payload: { shipmentId: number; customerId: number | null }) =>
+      api.post(`/shipments/${payload.shipmentId}/customer`, { customer_id: payload.customerId }),
+    onSuccess: () => {
+      Toast.success('客户归属已更新')
+      setTarget(null)
+      void queryClient.invalidateQueries({ queryKey: ['shipment-claim-queue'] })
+      void queryClient.invalidateQueries({ queryKey: ['workbench-shipment-board'] })
+      void queryClient.invalidateQueries({ queryKey: ['jst-orders'] })
+    },
+    onError: (error: Error) => Toast.error(error.message),
   })
   const total = queue.data?.total ?? 0
   // 只有真正的「无主单」才给认领按钮：聚水潭写了别人名字的单（n: 桶）点了会被后端
@@ -359,7 +379,50 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
             {kind === 'customer' && !target.distributor_name && !target.receiver_name && (
               <span>暂无客户线索，请核对原订单。</span>
             )}
-            {!needsCustomer && <span>这张出库单已关联客户，无需重复关联。</span>}
+            {!needsCustomer && (
+              <span>当前客户：{target.customer_name || `#${target.customer_id ?? '—'}`}</span>
+            )}
+          </div>
+        )}
+        {/* 已挂客户的单：支持改挂/取消归属（挂错了能改回来） */}
+        {!needsCustomer && target && (
+          <div className="claim-queue__field">
+            <div className="claim-queue__field-heading">
+              <span>客户归属</span>
+              {canClaim && (
+                <span style={{ display: 'inline-flex', gap: 8 }}>
+                  <Button size="small" onClick={() => setRebinding((value) => !value)}>
+                    {rebinding ? '收起' : '改挂到其它客户'}
+                  </Button>
+                  <Button size="small" type="danger" loading={rebind.isPending}
+                    onClick={() => {
+                      Modal.confirm({
+                        title: '取消客户归属',
+                        content: `确定把出库单 ${target.io_id} 从当前客户名下取消？取消后这张单回到未归属。`,
+                        okText: '确定取消',
+                        cancelText: '再想想',
+                        onOk: () => rebind.mutate({ shipmentId: target.id, customerId: null }),
+                      })
+                    }}>取消归属</Button>
+                </span>
+              )}
+            </div>
+            {rebinding && (
+              <div style={{ marginTop: 8 }}>
+                <Select aria-label="改挂客户" filter remote showClear placeholder="搜索要改挂的客户"
+                  style={{ width: '100%' }} onSearch={setKeyword} loading={customers.isLoading}
+                  value={rebindCustomer ?? undefined}
+                  onChange={(value) => setRebindCustomer(typeof value === 'number' ? value : null)}
+                  optionList={options} />
+                <div style={{ marginTop: 8, textAlign: 'right' }}>
+                  <Button size="small" theme="solid" type="primary" disabled={!rebindCustomer}
+                    loading={rebind.isPending}
+                    onClick={() => rebind.mutate({ shipmentId: target.id, customerId: rebindCustomer })}>
+                    保存改挂
+                  </Button>
+                </div>
+              </div>
+            )}
           </div>
         )}
         {needsCustomer && (creating ? (

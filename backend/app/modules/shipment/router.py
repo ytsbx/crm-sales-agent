@@ -10,6 +10,7 @@ from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Response
 from pydantic import BaseModel
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.data_scope import scoped_owner_ids
@@ -17,6 +18,7 @@ from app.core.database import get_db
 from app.core.deps import CurrentUser, require_permission
 from app.core.errors import AppError, ErrorCode
 from app.core.response import ok
+from app.modules.customer.model import Customer
 from app.modules.shipment import service as svc
 from app.modules.shipment.schema import (
     BuyerLinkIn, DrpLinkIn, SalesLinkIn, ShipmentClaim, ShipmentPriceChangeIn,
@@ -318,9 +320,17 @@ async def list_claim_queue(
     # 公共认领池只显示识别所需的线索。
     fields = ("id", "io_id", "o_id", "shop_name", "io_date", "status", "distributor_name",
               "drp_co_id_from", "receiver_name", "sales_name", "sales_staff_name",
-              "sales_owner_id", "items_brief", "order_type")
+              "sales_owner_id", "items_brief", "order_type", "customer_id")
+    # 已挂客户的单也要带出客户名：认领弹窗里要显示「当前客户」并支持改挂/取消归属
+    customer_ids = {item.get("customer_id") for item in items if item.get("customer_id")}
+    customer_names = {}
+    if customer_ids:
+        customer_names = {c.id: c.name for c in (await session.execute(
+            select(Customer).where(Customer.id.in_(customer_ids)))).scalars().all()}
     return ok({"items": [
-        {**{key: item.get(key) for key in fields}, "has_customer": item.get("customer_id") is not None}
+        {**{key: item.get(key) for key in fields},
+         "customer_name": customer_names.get(item.get("customer_id")),
+         "has_customer": item.get("customer_id") is not None}
         for item in items
     ], "total": total})
 
@@ -345,6 +355,27 @@ async def claim_queue_shipment(
     )
     await session.commit()
     return ok({"backfilled": result["backfilled"]})
+
+
+class RebindCustomer(BaseModel):
+    customer_id: int | None = None
+
+
+@router.post("/shipments/{shipment_id}/customer")
+async def rebind_shipment_customer(
+    shipment_id: int,
+    body: RebindCustomer,
+    user: CurrentUser = Depends(require_permission("customer:update", "customer:assign")),
+    session: AsyncSession = Depends(get_db),
+):
+    """改挂客户 / 取消客户归属：只改这一张单和它自己的买家对照，不回填历史单。"""
+    if not user.has("order:view"):
+        raise AppError(ErrorCode.FORBIDDEN, "没有查看订单的权限", 403)
+    result = await svc.rebind_customer(
+        session, shipment_id=shipment_id, customer_id=body.customer_id, user=user,
+    )
+    await session.commit()
+    return ok(result)
 
 
 @router.get("/shipments/{shipment_id}")
