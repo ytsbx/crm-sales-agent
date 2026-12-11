@@ -1,5 +1,5 @@
-import { UNRATED_OPTION, customerLevelValue, customerLevelPayload, customerLevelLabel } from '../../shared/customer-level'
-import { useEffect, useRef, useState } from 'react'
+import { UNRATED_OPTION, customerLevelLabel } from '../../shared/customer-level'
+import { useEffect, useState } from 'react'
 import { useDebouncedValue } from '../../shared/use-debounced-value'
 import PageHeader from '../../shared/components/PageHeader'
 import HelpTip from '../../shared/components/HelpTip'
@@ -8,32 +8,25 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { emptyText } from '../../shared/hooks/emptyText'
-import { AutoComplete, Banner, Button, Input, Modal, Select, Table, Tabs, Toast, TextArea } from '@douyinfe/semi-ui'
+import { Banner, Button, Input, Modal, Select, Table, Tabs, Toast, TextArea } from '@douyinfe/semi-ui'
 
 import {
   batchTagCustomers,
   batchTransferCustomers,
-  createCustomer,
-  deduplicateCustomers,
   exportCustomersFiltered,
-  hasPendingCustomerCreate,
   listCustomers,
   listStageDistribution,
   listTags,
   type CustomerBatchTransferResult,
   type CustomerExportPurpose,
-  type DuplicateMatch,
-  type CustomerContactPayload,
-  type CustomerPayload,
 } from '../../shared/api/customer'
 import UserSearchSelect from '../../shared/components/UserSearchSelect'
-import { newRequestKey } from '../../shared/api/requestKey'
 import { listDictionaries } from '../../shared/api/settings'
-import { listUnboundContacts } from '../../shared/api/wecom'
 import { useAuthStore } from '../../shared/store/auth'
 import { usePermissions } from '../../shared/hooks/permissions'
 import type { Customer } from '../../shared/types'
 import SectionCard from '../../shared/components/SectionCard'
+import CustomerCreateModal from './CustomerCreateModal'
 import GuardedButton from '../../shared/components/GuardedButton'
 
 type Scope = 'mine' | 'pool' | 'all'
@@ -42,13 +35,6 @@ const SCOPE_OPTIONS = [
   { value: 'mine', label: '我跟进的' },
   { value: 'pool', label: '公海客户' },
   { value: 'all', label: '全部客户' },
-]
-
-// 常用来源只作为输入建议，不锁死取值：来源渠道会不断冒新的（小红书私信、拼多多私信…），
-// 所以这一格是「可输入 + 建议」，不是下拉枚举；库里的 source 是 String(32)，最多 32 字。
-const SOURCE_OPTIONS = [
-  '展会', '官网询盘', '客户介绍', '电话开发', '企业微信',
-  '阿里巴巴店铺', '导入', '老客复购', '电商平台私信',
 ]
 
 const CUSTOMER_EXPORT_PURPOSES: Array<{ value: CustomerExportPurpose; label: string }> = [
@@ -82,55 +68,6 @@ const STAGE_DOT: Record<string, string> = {
   first_order: '#0891b2',
   repeat: '#7431d3',
   stable: '#00b42a',
-}
-
-const EMPTY_FORM: CustomerPayload = {
-  name: '',
-  short_name: '',
-  region: '',
-  address: '',
-  source: '电话开发',
-  level: null,
-  remark: '',
-  phone: '',
-  wechat: '',
-  wangwang: '',
-  email: '',
-  alibaba_shop: '',
-}
-
-const EMPTY_CONTACT: CustomerContactPayload = {
-  name: '',
-  mobile: '',
-  email: '',
-  wechat: '',
-  wangwang: '',
-  alibaba: '',
-}
-
-function hasContactChannel(values: {
-  mobile?: string | null
-  wechat?: string | null
-  wangwang?: string | null
-  alibaba?: string | null
-}): boolean {
-  // 只认手机号/微信号/阿里巴巴/旺旺名称（2026-12-08 主人口径）。座机字段已整体移除。
-  return [values.mobile, values.wechat, values.alibaba, values.wangwang]
-    .some((value) => (value ?? '').trim())
-}
-
-function hasCustomerChannel(values: {
-  phone?: string | null
-  wechat?: string | null
-  alibaba_shop?: string | null
-  wangwang?: string | null
-  source?: string | null
-}): boolean {
-  // 新建表单里店铺名只在来源为“阿里巴巴店铺”时提交；来源切走后
-  // 残留的输入不能把校验骗过去。
-  const alibabaShop = values.source && values.source !== '阿里巴巴店铺' ? '' : values.alibaba_shop
-  return [values.phone, values.wechat, values.wangwang, alibabaShop]
-    .some((value) => (value ?? '').trim())
 }
 
 export default function CustomerListPage() {
@@ -171,13 +108,6 @@ export default function CustomerListPage() {
   // 复核本来就是公海池的下一步：同一张卡里先看池子，再看谁该被回收、直接批 / 驳。
 
   const [modalVisible, setModalVisible] = useState(false)
-  // 打开新建弹窗时先看本地有没有「上次没核对完的提交」，有就在弹窗顶部提示，
-  // 不让用户填完点创建才被「先核对上一次提交」拦住（2026-12-11 主人反馈）
-  const [pendingCreateHint, setPendingCreateHint] = useState(false)
-  const [form, setForm] = useState<CustomerPayload>(EMPTY_FORM)
-  const [contactForm, setContactForm] = useState<CustomerContactPayload>(EMPTY_CONTACT)
-  // 识别异步查重结果是否仍属于当前打开的窗口。
-  const createFormSession = useRef('')
   const [exportModalOpen, setExportModalOpen] = useState(false)
   const [exportPurpose, setExportPurpose] = useState<CustomerExportPurpose | undefined>()
   const [exportPurposeNote, setExportPurposeNote] = useState('')
@@ -208,21 +138,6 @@ export default function CustomerListPage() {
   const [batchOwner, setBatchOwner] = useState<{ id: number; name: string } | null>(null)
   const [batchReceipt, setBatchReceipt] = useState<(CustomerBatchTransferResult & { ownerName: string }) | null>(null)
 
-  // ---- 新建时的查重提示（PRD §6.3） ----
-  const [duplicateResult, setDuplicateResult] = useState<{ key: string; matches: DuplicateMatch[]; failed: boolean }>()
-  const customerType = form.customer_type ?? '企业'
-  const duplicateCriteria = {
-    name: form.name.trim(),
-    customer_type: customerType,
-    address: form.address || undefined,
-    tax_no: form.tax_no || undefined,
-  }
-  const duplicateKey = JSON.stringify(duplicateCriteria)
-  const duplicateCheck = () => ({ criteria: duplicateCriteria, key: duplicateKey, session: createFormSession.current })
-  const dupMatches = duplicateResult?.key === duplicateKey ? duplicateResult.matches : []
-  const [dupConfirmVisible, setDupConfirmVisible] = useState(false)
-  /** 企业微信里同名/相似的待处理好友数（仅管理员/主管有 wecom:view 时查）。 */
-  const [wecomPendingCount, setWecomPendingCount] = useState(0)
 
   const customerLevelsQuery = useQuery({
     queryKey: ['dictionaries', 'customer_level'],
@@ -287,113 +202,6 @@ export default function CustomerListPage() {
     },
   })
 
-  const dedupMutation = useMutation({
-    mutationFn: ({ criteria }: ReturnType<typeof duplicateCheck>) => deduplicateCustomers(criteria),
-    onSuccess: (result, { key, session }) => {
-      if (session === createFormSession.current) setDuplicateResult({ key, matches: result.matches ?? [], failed: false })
-    },
-    onError: (_, { key, session }) => {
-      if (session !== createFormSession.current) return
-      setDuplicateResult(previous => ({ key, matches: previous?.key === key ? previous.matches : [], failed: true }))
-    },
-  })
-  const duplicateCheckFailed = duplicateResult?.key === duplicateKey && duplicateResult.failed
-
-  const createPayload = (): CustomerPayload => {
-    const payload: CustomerPayload = {
-      ...form,
-      source: (form.source ?? '').trim() || null,
-      alibaba_shop: form.source === '阿里巴巴店铺' ? (form.alibaba_shop ?? '').trim() : '',
-    }
-    if (customerType === '企业') {
-      // 企业客户本身不存联系人方式：手机/微信/旺旺都放联系人。
-      // 从个人客户切换过来时表单里可能还有值，这里不提交。
-      delete payload.phone
-      delete payload.wechat
-      delete payload.wangwang
-      const hasContact = [contactForm.name, contactForm.mobile, contactForm.email, contactForm.wechat, contactForm.wangwang, contactForm.alibaba]
-        .some((value) => (value ?? '').trim())
-      payload.contact = hasContact
-        ? {
-            ...contactForm,
-            mobile: contactForm.mobile?.trim() || null,
-            email: contactForm.email?.trim() || null,
-            wechat: contactForm.wechat?.trim() || null,
-            wangwang: contactForm.wangwang?.trim() || null,
-            alibaba: contactForm.alibaba?.trim() || null,
-          }
-        : null
-    } else {
-      payload.contact = null
-    }
-    return payload
-  }
-
-  /** 提交新建前查重：有疑似客户就先列出来让人选，而不是直接建。 */
-  const submitCreate = async () => {
-    if (!form.name.trim()) {
-      Toast.warning('客户名称必填')
-      return
-    }
-    if (form.source === '阿里巴巴店铺' && !(form.alibaba_shop ?? '').trim()) {
-      Toast.warning('选择「阿里巴巴店铺」时请填写店铺名称')
-      return
-    }
-    if (customerType === '个人' && !hasCustomerChannel(form)) {
-      Toast.warning('手机号、微信号、阿里巴巴、旺旺名称至少填一项')
-      return
-    }
-    if (customerType === '企业') {
-      const hasContact = [contactForm.name, contactForm.mobile, contactForm.email, contactForm.wechat, contactForm.wangwang, contactForm.alibaba]
-        .some((value) => (value ?? '').trim())
-      if (hasContact && !contactForm.name.trim()) {
-        Toast.warning('联系人姓名必填')
-        return
-      }
-      if (hasContact && !hasContactChannel(contactForm) && !(form.source === '阿里巴巴店铺' ? (form.alibaba_shop ?? '').trim() : '')) {
-        Toast.warning('手机号、微信号、阿里巴巴、旺旺名称至少填一项')
-        return
-      }
-    }
-    if (createMutation.isPending) return
-    // 原请求可能已经建档。先核对回执，避免把这次提交查成一个新的同名客户。
-    if (hasPendingCustomerCreate()) {
-      createMutation.mutate(createPayload())
-      return
-    }
-    if (dedupMutation.isPending) return
-    const check = duplicateCheck()
-    let matches = dupMatches
-    if (duplicateResult?.key !== check.key || duplicateCheckFailed) {
-      try {
-        const result = await dedupMutation.mutateAsync(check)
-        matches = result.matches ?? []
-      } catch {
-        return
-      }
-    }
-    if (check.session !== createFormSession.current) return
-    let pending = 0
-    if (can('wecom:view')) {
-      try {
-        pending = (await listUnboundContacts({ keyword: check.criteria.name, page: 1, page_size: 1 })).total
-      } catch {
-        pending = 0
-      }
-      if (check.session !== createFormSession.current) return
-      setWecomPendingCount(pending)
-    }
-    if (matches.length || pending > 0) {
-      setDupConfirmVisible(true)
-      return
-    }
-    createMutation.mutate(createPayload())
-  }
-
-  const createAnyway = () => {
-    setDupConfirmVisible(false)
-    createMutation.mutate(createPayload())
-  }
 
   const query = useQuery({
     queryKey: ['customers', { keyword, level, activity, scope, page, pageSize, userId: currentUser?.id }],
@@ -429,30 +237,12 @@ export default function CustomerListPage() {
 
   /* 刚创建成功、需要在列表里闪一下的客户 id（1.5 秒后清空） */
   const [flashCustomerId, setFlashCustomerId] = useState<number | null>(null)
-  const createMutation = useMutation({
-    mutationFn: createCustomer,
-    onSuccess: (customer) => {
-      Toast.success(`客户「${customer.name}」已创建`)
-      // 关窗后把列表里刚建的那一行亮一下，免得用户回头找不到新建的是哪条
-      setFlashCustomerId(customer.id)
-      window.setTimeout(() => setFlashCustomerId((cur) => (cur === customer.id ? null : cur)), 1500)
-      setModalVisible(false)
-      setForm(EMPTY_FORM)
-      setContactForm(EMPTY_CONTACT)
-      setDuplicateResult(undefined)
-      setDupConfirmVisible(false)
-      setWecomPendingCount(0)
-      createFormSession.current = ''
-      void queryClient.invalidateQueries({ queryKey: ['customers'] })
-      void queryClient.invalidateQueries({ queryKey: ['workbench'] })
-    },
-    onError: (error: Error) => {
-      void queryClient.invalidateQueries({ queryKey: ['customers'] })
-      // 核对过程可能把本地待核对编号清掉了（作废/失败），提示条跟着收起来，别继续吓人
-      setPendingCreateHint(hasPendingCustomerCreate())
-      Toast.error(error.message)
-    },
-  })
+  /** 新建弹窗建完之后：关窗 + 把列表里刚建的那一行亮一下（表单与查重都在弹窗组件内部） */
+  const handleCustomerCreated = (customer: Customer) => {
+    setModalVisible(false)
+    setFlashCustomerId(customer.id)
+    window.setTimeout(() => setFlashCustomerId((cur) => (cur === customer.id ? null : cur)), 1500)
+  }
 
   const handleSearch = () => {
     setKeyword(keywordInput.trim())
@@ -833,16 +623,7 @@ export default function CustomerListPage() {
           </GuardedButton>
           <Button type="primary"
             theme="solid"
-            onClick={() => {
-              createFormSession.current = newRequestKey()
-              setForm(EMPTY_FORM)
-              setContactForm(EMPTY_CONTACT)
-              setDuplicateResult(undefined)
-              setDupConfirmVisible(false)
-              setWecomPendingCount(0)
-              setPendingCreateHint(hasPendingCustomerCreate())
-              setModalVisible(true)
-            }}
+            onClick={() => setModalVisible(true)}
           >
             新建客户
           </Button>
@@ -1112,328 +893,12 @@ export default function CustomerListPage() {
         </div>
       </Modal>
 
-      <Modal
-        title={
-          <div className="modal-head">
-            <span className="modal-head-icon" aria-hidden>
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
-                <path d="M3 21h18" />
-                <path d="M5 21V8l7-5 7 5v13" />
-                <path d="M9.5 21v-5.5h5V21" />
-              </svg>
-            </span>
-            <div>
-              新建客户
-              <div className="modal-subtitle">选择客户类型，填写名称即可创建</div>
-            </div>
-          </div>
-        }
-        // 宽度：Semi 默认 448 会把九个字段挤成一条竖线；600 也只够两列各 260，
-        // 弹窗在 1280 屏上就是一根窄长条。拉到 900 后两列各 400 左右，
-        // 小屏用 calc 兜住不溢出（2026-12-08 主人反馈「做这么窄长做什么」）。
+      {/* 新建客户弹窗：与客户中心共用 CustomerCreateModal，字段/校验/查重只有一份 */}
+      <CustomerCreateModal
         visible={modalVisible}
-        width="min(900px, calc(100vw - 32px))"
-        onCancel={() => {
-          if (createMutation.isPending) return
-          createFormSession.current = ''
-          setModalVisible(false)
-          setForm(EMPTY_FORM)
-          setContactForm(EMPTY_CONTACT)
-          setDuplicateResult(undefined)
-          setDupConfirmVisible(false)
-          setWecomPendingCount(0)
-        }}
-        onOk={submitCreate}
-        confirmLoading={createMutation.isPending || dedupMutation.isPending}
-        okText="创建"
-        cancelText="取消"
-      >
-        <div className="form-cards">
-          {pendingCreateHint && (
-            <div className="form-tip" style={{ display: 'block' }}>
-              {'上次有一条新建还没核对完。点「创建」时，系统会先用上次填写的内容核对一次；核对结果出来后再按当前内容提交，不会重复建客户。'}
-            </div>
-          )}
-          <section className="form-card">
-            <div className="form-card-title">客户档案</div>
-            <div className="form-card-grid">
-              <div className="full">
-                <div className="form-field-label">客户类型</div>
-                <Select
-                  aria-label="客户类型"
-                  value={customerType}
-                  optionList={[{ value: '企业', label: '企业客户' }, { value: '个人', label: '个人客户' }]}
-                  onChange={(value) => {
-                    setForm((current) => ({ ...current, customer_type: value === '个人' ? '个人' : undefined }))
-                    setWecomPendingCount(0)
-                  }}
-                  style={{ width: '100%' }}
-                />
-              </div>
-              <div className="full">
-                <div className="form-field-label">{customerType === '个人' ? '客户姓名' : '企业名称'}<span className="req">*</span></div>
-                <Input
-                  aria-label={customerType === '个人' ? '客户姓名' : '企业名称'}
-                  value={form.name}
-                  onChange={(value) => {
-                    setForm({ ...form, name: value })
-                    setWecomPendingCount(0)
-                  }}
-                  onBlur={() => {
-                    if (duplicateCriteria.name.length >= 2 && !dedupMutation.isPending && !createMutation.isPending) {
-                      dedupMutation.mutate(duplicateCheck())
-                    }
-                  }}
-                  placeholder={customerType === '个人' ? '例如：张女士' : '例如：宁波宏远包装制品有限公司'}
-                />
-              </div>
-
-              {duplicateCheckFailed && (
-                <div className="full">
-                  <Banner type="warning" fullMode={false} closeIcon={null} description="客户查重未完成，请重试后再创建。">
-                    <Button size="small" onClick={() => dedupMutation.mutate(duplicateCheck())}>重试查重</Button>
-                  </Banner>
-                </div>
-              )}
-
-              {/* PRD §6.3：新建时就提示疑似重复，而不是等导入时才拦 */}
-              {dupMatches.length > 0 && (
-                <div
-                  className="full form-tip"
-                  style={{ display: 'block', background: 'var(--crm-warning-soft)', color: 'var(--crm-warning)' }}
-                >
-                  <div style={{ fontWeight: 600, marginBottom: 4 }}>
-                    发现 {dupMatches.length} 个疑似重复客户
-                  </div>
-                  {dupMatches.map((match) => (
-                    <div key={match.id} style={{ fontSize: 12, lineHeight: 1.7 }}>
-                      · {match.name}（相似度 {match.score}%：{match.reasons.join('、')}）
-                    </div>
-                  ))}
-                  <div style={{ fontSize: 12, marginTop: 4 }}>
-                    如确认是同一家，建议先取消，去已有客户里补资料；确实不同再继续创建。
-                  </div>
-                </div>
-              )}
-
-              {customerType === '个人' && (
-                <div className="full" style={{ display: 'flex', gap: 12 }}>
-                  <div style={{ flex: 1 }}>
-                    <div className="form-field-label">手机号</div>
-                    <Input
-                      aria-label="个人客户手机号"
-                      value={form.phone ?? ''}
-                      onChange={(value) => setForm({ ...form, phone: value })}
-                      placeholder="手机号"
-                    />
-                  </div>
-                  <div style={{ flex: 1 }}>
-                    <div className="form-field-label">微信号</div>
-                    <Input
-                      aria-label="个人客户微信号"
-                      value={form.wechat ?? ''}
-                      onChange={(value) => setForm({ ...form, wechat: value })}
-                    />
-                  </div>
-                  <div style={{ flex: 1 }}>
-                    <div className="form-field-label">旺旺名称</div>
-                    <Input
-                      aria-label="个人客户旺旺名称"
-                      value={form.wangwang ?? ''}
-                      onChange={(value) => setForm({ ...form, wangwang: value })}
-                    />
-                  </div>
-                </div>
-              )}
-
-              <div>
-                <div className="form-field-label">客户简称</div>
-                <Input
-                  value={form.short_name ?? ''}
-                  onChange={(value) => setForm({ ...form, short_name: value })}
-                  placeholder={customerType === '个人' ? '选填，如常用称呼' : '日常叫法，例如：宏远'}
-                />
-              </div>
-              <div>
-                <div className="form-field-label">客户等级</div>
-                <Select
-                  value={customerLevelValue(form.level)}
-                  onChange={(value) => setForm({ ...form, level: customerLevelPayload(value) })}
-                  optionList={levelOptions}
-                  style={{ width: '100%' }}
-                />
-              </div>
-              <div>
-                <div className="form-field-label">省份 / 地区</div>
-                <Input
-                  value={form.region ?? ''}
-                  onChange={(value) => setForm({ ...form, region: value })}
-                  placeholder="浙江"
-                />
-              </div>
-              <div>
-                <div className="form-field-label">客户来源</div>
-                <AutoComplete
-                  aria-label="客户来源"
-                  value={form.source ?? ''}
-                  onChange={(value) => setForm({ ...form, source: String(value ?? '') })}
-                  data={SOURCE_OPTIONS}
-                  maxLength={32}
-                  placeholder="选一个或直接输入，例如：小红书私信"
-                  style={{ width: '100%' }}
-                />
-                {form.source === '阿里巴巴店铺' && (
-                  <Input
-                    aria-label="阿里巴巴店铺名称"
-                    value={form.alibaba_shop ?? ''}
-                    onChange={(value) => setForm({ ...form, alibaba_shop: value })}
-                    maxLength={200}
-                    placeholder="请输入具体店铺名称，例如：宏远包装旗舰店"
-                    style={{ marginTop: 8 }}
-                  />
-                )}
-              </div>
-              {customerType === '企业' && (
-                <div className="full form-tip">
-                  企业客户本身不填联系方式；联系人信息请在下方「联系人信息」里填写。
-                </div>
-              )}
-              <div className="full">
-                <div className="form-field-label">详细地址</div>
-                <Input
-                  value={form.address ?? ''}
-                  onChange={(value) => setForm({ ...form, address: value })}
-                  placeholder="省市区 + 街道门牌，收货地址以订单为准"
-                />
-              </div>
-              <div className="full">
-                <div className="form-field-label">备注</div>
-                <TextArea
-                  rows={2}
-                  value={form.remark ?? ''}
-                  onChange={(value) => setForm({ ...form, remark: value })}
-                  placeholder="偏好、忌讳、结算习惯……"
-                />
-              </div>
-            </div>
-          </section>
-
-          {customerType === '企业' && (
-            <section className="form-card">
-              <div className="form-card-title">联系人信息</div>
-              <div className="form-card-grid">
-                <div className="full">
-                  <div className="form-field-label">联系人姓名</div>
-                  <Input
-                    aria-label="联系人姓名"
-                    value={contactForm.name}
-                    onChange={(value) => setContactForm({ ...contactForm, name: value })}
-                    maxLength={64}
-                    placeholder="对方公司的采购、技术、老板等"
-                  />
-                </div>
-                <div className="full" style={{ display: 'flex', gap: 12 }}>
-                  <div style={{ flex: 1 }}>
-                    <div className="form-field-label">手机号</div>
-                    <Input
-                      aria-label="联系人手机号"
-                      value={contactForm.mobile ?? ''}
-                      onChange={(value) => setContactForm({ ...contactForm, mobile: value })}
-                      placeholder="手机号"
-                    />
-                  </div>
-                  <div style={{ flex: 1 }}>
-                    <div className="form-field-label">微信号</div>
-                    <Input
-                      aria-label="联系人微信号"
-                      value={contactForm.wechat ?? ''}
-                      onChange={(value) => setContactForm({ ...contactForm, wechat: value })}
-                    />
-                  </div>
-                  <div style={{ flex: 1 }}>
-                    <div className="form-field-label">阿里巴巴</div>
-                    <Input
-                      aria-label="联系人阿里巴巴"
-                      value={contactForm.alibaba ?? ''}
-                      onChange={(value) => setContactForm({ ...contactForm, alibaba: value })}
-                    />
-                  </div>
-                  <div style={{ flex: 1 }}>
-                    <div className="form-field-label">旺旺名称</div>
-                    <Input
-                      aria-label="联系人旺旺名称"
-                      value={contactForm.wangwang ?? ''}
-                      onChange={(value) => setContactForm({ ...contactForm, wangwang: value })}
-                    />
-                  </div>
-                </div>
-                <div className="full form-tip">
-                  手机号、微信号、阿里巴巴、旺旺名称至少填一项；本次不填也可以，创建后到客户详情的联系人里补。
-                </div>
-              </div>
-            </section>
-          )}
-        </div>
-      </Modal>
-
-      <Modal
-        title={dupMatches.length ? '发现疑似重复客户' : '企业微信里有同名待处理好友'}
-        visible={dupConfirmVisible}
-        onCancel={() => setDupConfirmVisible(false)}
-        footer={
-          <div className="workflow-modal-actions">
-            <Button onClick={() => setDupConfirmVisible(false)}>返回修改</Button>
-            <Button theme="outline" type="primary" loading={createMutation.isPending} onClick={createAnyway}>
-              仍然新建
-            </Button>
-          </div>
-        }
-      >
-        <div className="receivable-picker">
-          {dupMatches.length > 0 && (
-            <>
-              <p className="receivable-picker-guide">
-                输入的名称与以下 {dupMatches.length} 个客户相似，建议先确认是不是同一家：
-              </p>
-              {dupMatches.map((match) => (
-                <div key={match.id} style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 8 }}>
-                  <div style={{ flex: 1 }}>
-                    <strong>{match.name}</strong>
-                    <div style={{ fontSize: 12, fontWeight: 500, color: 'var(--crm-text-3)' }}>
-                      相似度 {match.score}%{match.reasons.length ? ` · ${match.reasons.join('、')}` : ''}
-                    </div>
-                  </div>
-                  <Button size="small" theme="borderless" onClick={() => {
-                    setDupConfirmVisible(false)
-                    setModalVisible(false)
-                    navigate(`/customers/${match.id}`)
-                  }}>
-                    打开这个客户
-                  </Button>
-                </div>
-              ))}
-            </>
-          )}
-          {wecomPendingCount > 0 && (
-            <Banner
-              type="info"
-              fullMode={false}
-              closeIcon={null}
-              title={`企业微信里还有 ${wecomPendingCount} 位同名/相似待处理好友`}
-              description="可以先去企业微信核对；这些好友需要先生成线索，再在「线索中心」转成客户。确定是新的，也可以先新建这家客户。"
-            >
-              <Button size="small" theme="outline" onClick={() => {
-                setDupConfirmVisible(false)
-                setModalVisible(false)
-                navigate(`/wecom?keyword=${encodeURIComponent(form.name.trim())}`)
-              }}>
-                查看待处理好友
-              </Button>
-            </Banner>
-          )}
-          <p className="receivable-picker-guide">确认不是同一家，再点「仍然新建」；新建客户不会自动关联企微好友。</p>
-        </div>
-      </Modal>
+        onCancel={() => setModalVisible(false)}
+        onCreated={handleCustomerCreated}
+      />
     </div>
   )
 }

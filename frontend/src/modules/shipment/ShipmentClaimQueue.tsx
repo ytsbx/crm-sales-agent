@@ -6,10 +6,11 @@ import { Link } from 'react-router-dom'
 import { api } from '../../shared/api/client'
 import { AppPagination, useRememberedPageSize } from '../../shared/components/AppPagination'
 import { formatMoney, toTwoDecimals } from '../../shared/components/money'
+import CustomerCreateModal from '../customer/CustomerCreateModal'
 import { STATUS_LABEL } from './shipment-shared'
 import { formatBeijingDate } from '../../shared/beijing-time'
 import './shipment-claim-queue.css'
-import { createCustomer, listCustomers } from '../../shared/api/customer'
+import { listCustomers } from '../../shared/api/customer'
 import { claimShipment, listRelatedShipments } from '../../shared/api/shipment'
 import { listUsers } from '../../shared/api/system'
 import { usePermissions } from '../../shared/hooks/permissions'
@@ -78,11 +79,8 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
   const [target, setTarget] = useState<PendingShipment | null>(null)
   const [customer, setCustomer] = useState<number | null>(null)
   const [keyword, setKeyword] = useState('')
-  const [creating, setCreating] = useState(false)
-  const [newName, setNewName] = useState('')
-  const [newType, setNewType] = useState<'企业' | '个人'>('企业')
-  const [newPhone, setNewPhone] = useState('')
-  const [newRemark, setNewRemark] = useState('')
+  // 新建客户走客户中心的同一个弹窗（CustomerCreateModal），这里不再自建表单
+  const [createVisible, setCreateVisible] = useState(false)
   const [created, setCreated] = useState<{ id: number; name: string } | null>(null)
   // 认领客户的同时定业务员：默认本人，已归属的照常保留，改动下拉才覆盖（与订单中心认领口径一致）。
   const [claimOwner, setClaimOwner] = useState<number | null>(null)
@@ -98,11 +96,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
     setCustomer(null)
     setKeyword('')
     setCreated(null)
-    setCreating(false)
-    setNewName('')
-    setNewType('企业')
-    setNewPhone('')
-    setNewRemark('')
+    setCreateVisible(false)
     // 聚水潭填报了业务员的单不再认领业务员，只有两边都空才默认本人。
     setClaimOwner(row.sales_owner_id == null && !row.sales_staff_name?.trim() ? (user?.id ?? null) : null)
     setClaimOwnerEdited(false)
@@ -157,19 +151,6 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
   if (user && !ownerOptions.some((option) => option.value === user.id)) {
     ownerOptions.unshift({ label: user.name || user.username, value: user.id })
   }
-  const create = useMutation({
-    mutationFn: () => createCustomer({
-      name: newName.trim(), customer_type: newType,
-      phone: newPhone.trim() || null, remark: newRemark.trim() || null,
-    }),
-    onSuccess: (item) => {
-      setCreated(item)
-      setCustomer(item.id)
-      setCreating(false)
-      void queryClient.invalidateQueries({ queryKey: ['shipment-claim-customer-search'] })
-    },
-    onError: (error: Error) => Toast.error(error.message),
-  })
   const options = (customers.data?.items ?? []).map((item) => ({ label: item.name, value: item.id }))
   if (created && !options.some((option) => option.value === created.id)) {
     options.unshift({ label: created.name, value: created.id })
@@ -374,18 +355,16 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
         )}
       </SideSheet>
       <Modal title={kind === 'customer' ? '关联客户' : '认领归属'} visible={target !== null}
-        okText={creating ? '建档并选中' : '确认'} cancelText={creating ? '返回选择客户' : '取消'}
-        confirmLoading={claim.isPending || create.isPending}
-        okButtonProps={{ disabled: creating ? !newName.trim() : !needsCustomer || customer == null }}
+        okText="确认" cancelText="取消"
+        confirmLoading={claim.isPending}
+        okButtonProps={{ disabled: !needsCustomer || customer == null }}
         onCancel={() => {
-          if (claim.isPending || create.isPending) return
-          if (creating) setCreating(false)
-          else setTarget(null)
+          if (claim.isPending) return
+          setTarget(null)
         }}
         onOk={() => {
           if (!needsCustomer) return
-          if (creating && newName.trim()) create.mutate()
-          else if (target) claim.mutate(target)
+          if (target) claim.mutate(target)
         }}>
         {target && (
           <div className="claim-queue__context">
@@ -443,36 +422,13 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
             )}
           </div>
         )}
-        {needsCustomer && (creating ? (
-          <div className="claim-queue__form">
-            <label className="claim-queue__field">
-              <span>客户名称 <span className="claim-queue__required">*</span></span>
-              <Input autoFocus value={newName} placeholder="输入客户名称" onChange={setNewName} />
-            </label>
-            <div className="claim-queue__grid">
-              <div className="claim-queue__field">
-                <span>客户类型</span>
-                <Select aria-label="客户类型" value={newType}
-                  optionList={[{ label: '企业', value: '企业' }, { label: '个人', value: '个人' }]}
-                  onChange={(value) => setNewType(value === '个人' ? '个人' : '企业')} />
-              </div>
-              <label className="claim-queue__field">
-                <span>联系电话</span>
-                <Input value={newPhone} placeholder="输入联系电话" onChange={setNewPhone} />
-              </label>
-            </div>
-            <label className="claim-queue__field">
-              <span>备注</span>
-              <Input value={newRemark} placeholder="如店铺或买家名称" onChange={setNewRemark} />
-            </label>
-          </div>
-        ) : (
+        {needsCustomer && (
           <>
             <div className="claim-queue__field">
               <div className="claim-queue__field-heading">
                 <span>客户</span>
                 {can('customer:create') && (
-                  <Button size="small" theme="borderless" onClick={() => setCreating(true)}>新建客户</Button>
+                  <Button size="small" theme="borderless" onClick={() => setCreateVisible(true)}>新建客户</Button>
                 )}
               </div>
               <Select aria-label="客户" filter remote showClear placeholder="搜索已有客户档案" style={{ width: '100%' }}
@@ -523,8 +479,21 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
               </div>
             )}
           </>
-        ))}
+        )}
       </Modal>
+      {/* 新建客户：复用客户中心同一套表单（字段、校验、查重只有一份） */}
+      {can('customer:create') && (
+        <CustomerCreateModal
+          visible={createVisible}
+          onCancel={() => setCreateVisible(false)}
+          onCreated={(item) => {
+            setCreated({ id: item.id, name: item.name })
+            setCustomer(item.id)
+            setCreateVisible(false)
+            void queryClient.invalidateQueries({ queryKey: ['shipment-claim-customer-search'] })
+          }}
+        />
+      )}
     </>
   )
 }
