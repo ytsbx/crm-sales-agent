@@ -1321,8 +1321,9 @@ async def _board_rankings(
 
     owner_ids = await scoped_owner_ids(session, user)
     owners = None if owner_ids is None else set(owner_ids)
-    visible_rows = [row for row in rows if row.status == "Confirmed"
-                    and (owners is None or row.sales_owner_id in owners)]
+    # 2026-12-11 主人口径：客户出货额与业务员金额同一金额口径（含待确认，rows 已排除作废态），
+    # 否则两个页签的合计会对不上。
+    visible_rows = [row for row in rows if owners is None or row.sales_owner_id in owners]
     customer_ids = {row.customer_id for row in visible_rows if row.customer_id is not None}
     names = {}
     if customer_ids:
