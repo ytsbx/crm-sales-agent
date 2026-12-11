@@ -669,6 +669,21 @@ async def get_jst_order_shipment(
     return ok({"items": [dict(item) for item in items]})
 
 
+@router.get("/orders/jst-shops")
+async def list_jst_shops(
+    user: CurrentUser = Depends(require_permission("order:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    """写回／确认下单的店铺下拉（只读桥接）＋该操作人上次用的店（记住上次）。
+
+    2026-12-11 修存量 bug：此路由必须排在 `/orders/{order_id}` 之前注册，
+    否则 "jst-shops" 会被当成 order_id 解析成 40001，店铺下拉一直拿不到数据。
+    """
+    from app.modules.order import jst_writeback as jstwb
+    return ok({"items": await jstwb.list_shops(),
+               "last_shop": await jstwb.last_shop_of(session, user.id)})
+
+
 @router.get("/orders/{order_id}")
 async def get_order(
     order_id: int,
@@ -1645,17 +1660,6 @@ async def cancel_order(
         "但不能再新登记或确认回款）"
         + (f"；{wb_cancel['warning']}" if wb_cancel.get("warning") else ""),
     )
-
-
-@router.get("/orders/jst-shops")
-async def list_jst_shops(
-    user: CurrentUser = Depends(require_permission("order:manage")),
-    session: AsyncSession = Depends(get_db),
-):
-    """写回弹窗的店铺下拉（只读桥接）＋该操作人上次用的店（记住上次）。"""
-    from app.modules.order import jst_writeback as jstwb
-    return ok({"items": await jstwb.list_shops(),
-               "last_shop": await jstwb.last_shop_of(session, user.id)})
 
 
 @router.post("/orders/{order_id}/jst-writeback")
