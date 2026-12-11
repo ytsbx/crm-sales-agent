@@ -212,6 +212,12 @@ async def test_salesperson_results_scope_applies_to_summary_count_pages_and_filt
                 assert all_results['total'] == 34
                 assert {row['salesperson_id'] for row in all_results['summary']} == {101, 102}
                 assert (await client.get('/satisfaction/results', params={**params, 'salesperson_id': 102})).json()['data']['total'] == 9
+                # 全站分页可能记住 50/100；满意度不能因此 422，实际按 20 条返回。
+                oversized = await client.get('/satisfaction/results', params={**params, 'page_size': 50})
+                assert oversized.status_code == 200
+                oversized_data = oversized.json()['data']
+                assert oversized_data['page_size'] == 20
+                assert len(oversized_data['items']) == 20
                 app.dependency_overrides.pop(get_current_user)
                 assert (await client.get('/satisfaction/results', params=params)).status_code == 401
     finally:

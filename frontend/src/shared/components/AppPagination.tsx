@@ -14,6 +14,8 @@ export interface AppPaginationProps {
   /** 是否显示总条数文案 */
   showTotal?: boolean
   className?: string
+  /** 每页条数候选；默认全站 10/20/50/100。满意度这类有后端上限的页面传更小的集合 */
+  pageSizeOptions?: number[]
 }
 
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100]
@@ -58,6 +60,7 @@ export function useRememberedPageSize(fallback = 20) {
  */
 export function AppPagination({
   page, pageSize, total, onPageChange, onPageSizeChange, showTotal, className,
+  pageSizeOptions = PAGE_SIZE_OPTIONS,
 }: AppPaginationProps) {
   return (
     <Pagination
@@ -67,7 +70,7 @@ export function AppPagination({
       total={total}
       showTotal={showTotal}
       showSizeChanger={Boolean(onPageSizeChange)}
-      pageSizeOpts={PAGE_SIZE_OPTIONS}
+      pageSizeOpts={pageSizeOptions}
       onPageChange={onPageChange}
       onPageSizeChange={(size: number) => {
         onPageSizeChange?.(size)

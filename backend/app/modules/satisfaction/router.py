@@ -144,8 +144,12 @@ async def results(
     user: CurrentUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_db),
     low_score_only: bool = False,
-    page_size: int = Query(20, ge=1, le=20),
+    # 全站分页允许 10/20/50/100；满意度明细为了控制查询量，实际最多取 20 条。
+    # 不能继续用 le=20：用户在其他页面记住 50/100 后打开满意度，FastAPI 会在进入
+    # 函数前直接 422，列表整块消失。这里先接受请求，再在函数里夹到 20，保证能看。
+    page_size: int = Query(20, ge=1, le=100),
 ):
+    page_size = min(page_size, 20)
     personal = "admin" not in user.roles
     if personal and LINK_ROLES.isdisjoint(user.roles):
         raise AppError(ErrorCode.FORBIDDEN, "当前账号没有客户评价查看权限", 403)

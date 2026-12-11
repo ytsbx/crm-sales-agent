@@ -3,9 +3,12 @@ import { useQuery } from '@tanstack/react-query'
 import { IconRefresh } from '@douyinfe/semi-icons'
 import { Button, Modal, Tag } from '@douyinfe/semi-ui'
 
-import { AppPagination, useRememberedPageSize } from '../../shared/components/AppPagination'
+import { AppPagination } from '../../shared/components/AppPagination'
 import { fields, feedbackFields, getSurveyResults, type SurveyResults } from './api'
 import './satisfaction.css'
+
+/** 满意度后端最多返回 20 条；这里不要沿用全站记住的 50/100，否则会触发后端上限。 */
+const SATISFACTION_PAGE_SIZE_OPTIONS = [10, 20]
 
 const dateFormat = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', dateStyle: 'medium', timeStyle: 'short' })
 const currentMonth = () => new Intl.DateTimeFormat('sv-SE', {
@@ -69,7 +72,8 @@ export default function SurveyResultsPanel({ userId, personal = false }: { userI
   const [month, setMonth] = useState(currentMonth)
   const [salesperson, setSalesperson] = useState<number>()
   const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useRememberedPageSize()
+  // 不读全站分页记忆：满意度后端上限是 20，跟着全站用 50/100 会被 422。
+  const [pageSize, setPageSize] = useState(20)
   const [selected, setSelected] = useState<string>()
   const query = useQuery({
     queryKey: ['satisfaction-results', userId, personal ? 'self' : 'all', month, personal ? undefined : salesperson, page, pageSize],
@@ -130,6 +134,7 @@ export default function SurveyResultsPanel({ userId, personal = false }: { userI
           </div>
           {result.total > 0 && (
             <AppPagination page={page} pageSize={pageSize} total={result.total}
+              pageSizeOptions={SATISFACTION_PAGE_SIZE_OPTIONS}
               onPageChange={setPage}
               onPageSizeChange={(size) => { setPageSize(size); setPage(1) }} />
           )}
