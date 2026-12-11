@@ -138,10 +138,8 @@ function RankGroup({ title, summary, tone, rows, empty }: {
   rows: RankRow[]
   empty: string
 }) {
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useRememberedPageSize(10)
+  // 榜单是一次性排名展示，不分页（2026-12-11 主人反馈：分页条夹在两个分组之间很突兀）。
   const max = rows.reduce((peak, row) => row.unassigned ? peak : Math.max(peak, row.value ?? 0), 0)
-  const currentPage = Math.min(page, Math.max(1, Math.ceil(rows.length / pageSize)))
   return (
     <section className={`wb-rank wb-rank--${tone}`}>
       <header className="wb-rank__head">
@@ -150,7 +148,7 @@ function RankGroup({ title, summary, tone, rows, empty }: {
       </header>
       {rows.length === 0 ? <div className="wb-board__empty">{empty}</div> : (
         <ul className="wb-rank__rows">
-          {rows.slice((currentPage - 1) * pageSize, currentPage * pageSize).map((row) => (
+          {rows.map((row) => (
             <li className={`wb-rank__row${row.unassigned ? ' wb-rank__row--unassigned' : ''}`} key={row.key}>
               <button className="wb-rank__label wb-rank__drill" type="button" onClick={row.onOpen}>{row.label}</button>
               <span className="wb-rank__track" aria-hidden="true">
@@ -166,10 +164,6 @@ function RankGroup({ title, summary, tone, rows, empty }: {
           ))}
         </ul>
       )}
-      {rows.length > 0 && <AppPagination className="wb-rank__pages"
-        page={currentPage} pageSize={pageSize} total={rows.length}
-        onPageChange={setPage}
-        onPageSizeChange={(size) => { setPageSize(size); setPage(1) }} />}
     </section>
   )
 }
@@ -231,7 +225,7 @@ function ShipmentBoardCard({ date }: { date: string }) {
           {channels.map(({ key, tone, title, rows, count, amount }) => {
             const isSupply = key === 'supply'
             const moneyView = activeView !== 'count'
-            const amountLabel = isSupply ? '已付金额' : '已核货值'
+            const amountLabel = isSupply ? '已付金额' : '已核货值（不含运费）'
             const entries: RankRow[] = activeView === 'customers'
               ? (data?.rankings?.customers?.[key] ?? []).map((row) => ({
                 key: row.customer_id ?? 'unassigned',
@@ -256,7 +250,7 @@ function ShipmentBoardCard({ date }: { date: string }) {
                 const note = moneyView ? `${row.shipment_count} 张出库单` : ''
                 const paid = !moneyView && isSupply && hasAmount ? `已付 ${rankMoney(row.goods_amount)}` : ''
                 const missingText = (moneyView || isSupply) && missing > 0
-                  ? `${missing} ${isSupply ? '单' : '张'}金额未计入` : ''
+                  ? (isSupply ? `${missing} 单尚未取得已付金额` : `${missing} 张金额待核`) : ''
                 return {
                   key: row.owner_key,
                   label: <span>{label}</span>,
