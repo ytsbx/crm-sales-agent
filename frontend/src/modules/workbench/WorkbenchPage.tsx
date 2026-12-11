@@ -139,8 +139,10 @@ function RankGroup({ title, summary, tone, rows, empty, extra }: {
   empty: string
   extra?: ReactNode
 }) {
-  // 榜单是一次性排名展示，不分页（2026-12-11 主人反馈：分页条夹在两个分组之间很突兀）。
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useRememberedPageSize(10)
   const max = rows.reduce((peak, row) => row.unassigned ? peak : Math.max(peak, row.value ?? 0), 0)
+  const currentPage = Math.min(page, Math.max(1, Math.ceil(rows.length / pageSize)))
   return (
     <section className={`wb-rank wb-rank--${tone}`}>
       <header className="wb-rank__head">
@@ -152,7 +154,7 @@ function RankGroup({ title, summary, tone, rows, empty, extra }: {
       </header>
       {rows.length === 0 ? <div className="wb-board__empty">{empty}</div> : (
         <ul className="wb-rank__rows">
-          {rows.map((row) => (
+          {rows.slice((currentPage - 1) * pageSize, currentPage * pageSize).map((row) => (
             <li className={`wb-rank__row${row.unassigned ? ' wb-rank__row--unassigned' : ''}`} key={row.key}>
               <button className="wb-rank__label wb-rank__drill" type="button" onClick={row.onOpen}>{row.label}</button>
               <span className="wb-rank__track" aria-hidden="true">
@@ -168,6 +170,10 @@ function RankGroup({ title, summary, tone, rows, empty, extra }: {
           ))}
         </ul>
       )}
+      {rows.length > 0 && <AppPagination className="wb-rank__pages"
+        page={currentPage} pageSize={pageSize} total={rows.length}
+        onPageChange={setPage}
+        onPageSizeChange={(size) => { setPageSize(size); setPage(1) }} />}
     </section>
   )
 }
