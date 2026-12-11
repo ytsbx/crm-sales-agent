@@ -383,11 +383,13 @@ export default function JstOrdersPage() {
               text="按本地已同步的批次状态显示。商品数量只汇总已确认出库的 SKU，其他状态可在订单详情查看。" /></span>,
               width: 114, render: (_: unknown, row: JstOrder) => <OutboundProgress {...row} /> },
           ]} /></div>}
-        {orders.data && orders.data.total > 20 && <div className="jst-orders-pagination">
+        {/* 2026-12-11 主人：分页常驻，不管多少条都要显示（含总数），不再以 20 条为门槛 */}
+        {orders.data && <div className="jst-orders-pagination">
           <Pagination
             currentPage={page}
             pageSize={20}
             total={orders.data.total}
+            showTotal
             onPageChange={(next: number) => setPage(next)}
           />
         </div>}
