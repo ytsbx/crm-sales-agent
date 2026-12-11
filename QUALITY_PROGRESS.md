@@ -6,6 +6,8 @@
 - 关键回归 592 项在 34639ab1 干净树上通过，前端 pnpm 构建通过。自动发布工具因线上基线提交 5a901d63 不在仓库、无法预检，本次采用整包对齐：备份 /opt/crm-sales-agent/backup/manual-34639ab1-20261211-1658，覆盖后端 app 与 web-dist 后重启。
 - 发布后线上榜单 500（ModuleNotFoundError: app.modules.order.jst_paid）：该文件被 a207d641 与 scheduler 引用但从未入库，补提交 59d4d32a 并同步到线上。
 - 同日发现线上库停在 e2f3a4b5c6d7、代码 head 为 f3a4b5c6d7e8（quote_versions 加 invoice_type/rate/amount 三列）：本次发布只覆盖 backend/app、未同步 alembic 目录也未跑迁移。已 pg_dump 备份（backup/db-before-f3a4b5c6d7e8-20261211.dump，2.8M，容器 crm-sales-db）→ 同步 193 个迁移文件 → 清理 macOS 打包残留 77 个 ._*.py（曾导致 alembic SyntaxError null bytes）→ upgrade head 成功。
+- 买家对照口径放宽（2026-12-11 主人决定）：聚水潭 buyer_id 是全局买家档案，跨店同一个号。JstBuyerLink 唯一键 (shop_id,buyer_id)→(buyer_id)，认领/改挂/同步/回填一律只按买家号匹配，shop_id 仅记首次来源；迁移 f4b5c6d7e8f9，新增 test_buyer_link_is_global_across_shops。同时明细列「店铺 / 客户线索」改为「店铺 / 买家」，第二行统一「收件人 / 分销商」前缀，分销商内部编号不再裸露。
+- 既有两个出货台账用例在主工作区失败（test_claim_related_phone_candidates、test_unattributed_bucket_matches_drill），临时回滚本轮改动后同样失败，确认与本次改动无关，待单独排查。
 - 验收：crm-sales.service active、/health database ok、公网首页 200 且无资源加载失败、claim-queue / 改挂客户 / 订单详情 / related 四个接口均返回 401（已部署、待登录）。
 
 ## 2026-12-11 昨日榜单金额展示核对
