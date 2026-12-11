@@ -171,6 +171,9 @@ export default function CustomerListPage() {
   // 复核本来就是公海池的下一步：同一张卡里先看池子，再看谁该被回收、直接批 / 驳。
 
   const [modalVisible, setModalVisible] = useState(false)
+  // 打开新建弹窗时先看本地有没有「上次没核对完的提交」，有就在弹窗顶部提示，
+  // 不让用户填完点创建才被「先核对上一次提交」拦住（2026-12-11 主人反馈）
+  const [pendingCreateHint, setPendingCreateHint] = useState(false)
   const [form, setForm] = useState<CustomerPayload>(EMPTY_FORM)
   const [contactForm, setContactForm] = useState<CustomerContactPayload>(EMPTY_CONTACT)
   // 识别异步查重结果是否仍属于当前打开的窗口。
@@ -445,6 +448,8 @@ export default function CustomerListPage() {
     },
     onError: (error: Error) => {
       void queryClient.invalidateQueries({ queryKey: ['customers'] })
+      // 核对过程可能把本地待核对编号清掉了（作废/失败），提示条跟着收起来，别继续吓人
+      setPendingCreateHint(hasPendingCustomerCreate())
       Toast.error(error.message)
     },
   })
@@ -835,6 +840,7 @@ export default function CustomerListPage() {
               setDuplicateResult(undefined)
               setDupConfirmVisible(false)
               setWecomPendingCount(0)
+              setPendingCreateHint(hasPendingCustomerCreate())
               setModalVisible(true)
             }}
           >
@@ -1143,6 +1149,11 @@ export default function CustomerListPage() {
         cancelText="取消"
       >
         <div className="form-cards">
+          {pendingCreateHint && (
+            <div className="form-tip" style={{ display: 'block' }}>
+              {'上次有一条新建还没核对完。点「创建」时，系统会先用上次填写的内容核对一次；核对结果出来后再按当前内容提交，不会重复建客户。'}
+            </div>
+          )}
           <section className="form-card">
             <div className="form-card-title">客户档案</div>
             <div className="form-card-grid">
