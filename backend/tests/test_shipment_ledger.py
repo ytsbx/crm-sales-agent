@@ -431,6 +431,23 @@ async def test_buyer_link_confirm_backfills_history(ledger):
 
 
 @pytest.mark.anyio
+async def test_buyer_link_is_global_across_shops(ledger):
+    """买家号是聚水潭全局档案：一家店确认过，另一家店的新单和历史单都自动挂（2026-12-11 主人拍板）。"""
+    db, session = ledger
+    db.add(Customer(id=55, name='汇馨'))
+    db.add(JstBuyerLink(shop_id='1001', buyer_id='888', customer_id=55))
+    db.commit()
+    pages = {2: [row(3, order_staff_name='', buyer_id='888', io_date='2026-12-07 10:00:00'),
+                 row(5, order_staff_name='', buyer_id='888', shop_id='2002',
+                     shop_name='线下批发二号店', io_date='2026-12-08 11:00:00')], 0: []}
+    await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
+    for io_id in (3, 5):
+        r = db.scalar(select(JstShipment).where(JstShipment.io_id == io_id))
+        assert r.customer_id == 55 and r.attribution_status == ATTR_AUTO
+        assert r.attribution_basis == 'buyer_link'
+
+
+@pytest.mark.anyio
 async def test_drp_link_confirm_backfills_history(ledger):
     db, session = ledger
     db.add(Customer(id=55, name='飞扬'))

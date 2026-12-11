@@ -104,7 +104,11 @@ class JstShipmentItem(Base, IdMixin):
 
 
 class JstBuyerLink(Base, IdMixin, TimestampMixin):
-    """买家对照：(店铺+买家编号) → CRM 客户。认领一次，前后自动挂。"""
+    """买家对照：买家编号 → CRM 客户。认领一次，跨店自动挂（2026-12-11）。
+
+    买家号是聚水潭全局买家档案，同一采购方在多家店下单仍是同一个号；
+    shop_id 只记首次确认来源，不参与匹配。
+    """
 
     __tablename__ = "jst_buyer_links"
 
@@ -116,7 +120,7 @@ class JstBuyerLink(Base, IdMixin, TimestampMixin):
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (
-        UniqueConstraint("shop_id", "buyer_id", name="uq_jst_buyer_links_shop_buyer"),
+        UniqueConstraint("buyer_id", name="uq_jst_buyer_links_buyer"),
     )
 
 

@@ -267,14 +267,10 @@ async def resolve_customer(session: AsyncSession, row: dict) -> tuple[int | None
         if link is not None:
             return link.customer_id, "drp_link"
     buyer_id = _text(row.get("buyer_id"))
-    shop_id = _text(row.get("shop_id"))
-    if buyer_id and shop_id:
+    if buyer_id:
+        # 买家号是聚水潭全局买家档案，跨店同一个（2026-12-11 主人拍板）：只按买家号认。
         link = (
-            await session.execute(
-                select(JstBuyerLink).where(
-                    JstBuyerLink.shop_id == shop_id, JstBuyerLink.buyer_id == buyer_id
-                )
-            )
+            await session.execute(select(JstBuyerLink).where(JstBuyerLink.buyer_id == buyer_id))
         ).scalars().first()
         if link is not None:
             return link.customer_id, "buyer_link"
@@ -599,11 +595,10 @@ async def claim_shipment(
     row.claimed_at = moment
     # 建对照：以后这个买家/分销商的单自动挂
     backfill_key: tuple[str, str] | None = None
-    if row.buyer_id and row.shop_id:
+    if row.buyer_id:
+        # 只按买家号，跨店共用一条对照；shop_id 只记首次确认来源，不参与匹配。
         link = (await session.execute(
-            select(JstBuyerLink).where(
-                JstBuyerLink.shop_id == row.shop_id, JstBuyerLink.buyer_id == row.buyer_id
-            ).with_for_update()
+            select(JstBuyerLink).where(JstBuyerLink.buyer_id == row.buyer_id).with_for_update()
         )).scalars().first()
         if link is None:
             link = JstBuyerLink(shop_id=row.shop_id, buyer_id=row.buyer_id)
@@ -641,7 +636,7 @@ async def claim_shipment(
         if queue_user is not None:
             stmt = stmt.where(JstShipment.customer_id.is_(None), JstShipment.status != "SentCancelled").with_for_update()
         if kind == "buyer":
-            stmt = stmt.where(JstShipment.shop_id == row.shop_id, JstShipment.buyer_id == key)
+            stmt = stmt.where(JstShipment.buyer_id == key)
         else:
             stmt = stmt.where(JstShipment.drp_co_id_from == key)
         for other in (await session.execute(stmt)).scalars().all():
@@ -704,11 +699,9 @@ async def rebind_customer(
         row.claimed_at = _now()
         new_name = customer.name
         # 买家/分销商对照跟着改：只改「当前正指向旧客户」的那条，别动别人的
-        if row.shop_id and row.buyer_id:
+        if row.buyer_id:
             link = (await session.execute(
-                select(JstBuyerLink).where(
-                    JstBuyerLink.shop_id == row.shop_id, JstBuyerLink.buyer_id == row.buyer_id,
-                ).with_for_update()
+                select(JstBuyerLink).where(JstBuyerLink.buyer_id == row.buyer_id).with_for_update()
             )).scalars().first()
             if link is not None and link.customer_id == old_customer_id:
                 link.customer_id = customer_id
@@ -798,7 +791,7 @@ async def _backfill_link(session: AsyncSession, *, kind: str, key: str,
     """对照表确认后回填同键历史未归属单（认领过的不动）。2026-12-09 真实验收抓到缺口。"""
     stmt = select(JstShipment).where(JstShipment.attribution_status == ATTR_UNATTRIBUTED)
     if kind == "buyer":
-        stmt = stmt.where(JstShipment.shop_id == shop_id, JstShipment.buyer_id == key)
+        stmt = stmt.where(JstShipment.buyer_id == key)
     else:
         stmt = stmt.where(JstShipment.drp_co_id_from == key)
     n = 0
@@ -816,7 +809,7 @@ async def upsert_buyer_link(session: AsyncSession, *, shop_id: str, buyer_id: st
     if customer is None or customer.deleted_at is not None:
         raise AppError(ErrorCode.NOT_FOUND, f"客户 {customer_id} 不存在", 404)
     link = (await session.execute(
-        select(JstBuyerLink).where(JstBuyerLink.shop_id == shop_id, JstBuyerLink.buyer_id == buyer_id)
+        select(JstBuyerLink).where(JstBuyerLink.buyer_id == buyer_id)
     )).scalars().first()
     if link is None:
         link = JstBuyerLink(shop_id=shop_id, buyer_id=buyer_id)
