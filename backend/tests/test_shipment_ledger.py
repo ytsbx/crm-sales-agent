@@ -760,3 +760,47 @@ async def test_customer_view_detail_includes_wait_confirm(ledger):
         )).json()['data']
         assert drill['total'] == bucket['shipment_count'] == 2
         assert {i['io_id'] for i in drill['items']} == {11, 12}
+
+
+@pytest.mark.anyio
+async def test_claim_supply_links_distributor_first(ledger):
+    """供销单按分销商建对照（主人 2026-12-11 口径）：钱是分销商付的，客户就是分销商。
+
+    一张供销单同时有终端买家号（buyer_id）和分销商编号（drp_co_id_from）。
+    以前先按买家号建对照，290 张单要认 290 次，同分销商的下一张也不会自动挂。
+    """
+    db, session = ledger
+    db.add(Customer(id=56, name='燕知洲'))
+    db.commit()
+    pages = {2: [
+        row(21, shop_name='淘宝天猫-每时美家', order_type='普通订单,供销Plus',
+            drp_co_id_from='DRP-A', buyer_id='B-1', order_staff_name=''),
+        row(22, shop_name='抖音小店', order_type='普通订单,供销Plus',
+            drp_co_id_from='DRP-A', buyer_id='B-2', order_staff_name=''),
+        # 带业务员名字、但客户还空着的同分销商单：状态会被标成自动归属，
+        # 回填不能只看「状态=未归属」，否则这类单永远补不上客户
+        row(24, shop_name='拼多多-991344087', order_type='普通订单,供销Plus',
+            drp_co_id_from='DRP-A', buyer_id='B-4', order_staff_name='李佳雯（佳雯）'),
+    ], 0: []}
+    await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
+    target = db.scalar(select(JstShipment).where(JstShipment.io_id == 21))
+    result = await svc.claim_shipment(session, shipment_id=target.id, customer_id=56,
+                                      sales_owner_id=None, operator_id=None)
+    # 同分销商的另一张（不同终端买家、不同店铺）一起回填
+    assert result['backfilled'] == 2
+    other = db.scalar(select(JstShipment).where(JstShipment.io_id == 22))
+    assert other.customer_id == 56 and other.attribution_basis == 'drp_link'
+    staffed = db.scalar(select(JstShipment).where(JstShipment.io_id == 24))
+    assert staffed.customer_id == 56 and staffed.attribution_basis == 'drp_link'
+    link = db.scalar(select(JstDrpLink).where(JstDrpLink.drp_co_id == 'DRP-A'))
+    assert link and link.customer_id == 56
+    # 不能把终端买家建成客户对照
+    assert db.scalar(select(JstBuyerLink).where(JstBuyerLink.buyer_id == 'B-1')) is None
+    # 之后同分销商的新单（又一个新买家）自动挂
+    pages[2] = pages[2] + [
+        row(23, shop_name='拼多多-505785158', order_type='普通订单,供销Plus',
+            drp_co_id_from='DRP-A', buyer_id='B-3', order_staff_name=''),
+    ]
+    await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
+    new = db.scalar(select(JstShipment).where(JstShipment.io_id == 23))
+    assert new.customer_id == 56 and new.attribution_basis == 'drp_link'

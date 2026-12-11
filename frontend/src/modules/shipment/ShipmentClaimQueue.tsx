@@ -204,7 +204,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
     onSuccess: ({ done, backfilled, skipped }) => {
       const skippedText = skipped ? `，${skipped} 张已被别人认领` : ''
       Toast.success(backfilled
-        ? `已认领 ${done} 张，关联同买家历史单 ${backfilled} 张${skippedText}`
+        ? `已认领 ${done} 张，同时关联同买家/分销商历史单 ${backfilled} 张${skippedText}`
         : `已认领 ${done} 张${skippedText}`)
       setTarget(null)
       if (queue.data?.items.length === 1 && page > 1) setPage(page - 1)
@@ -474,7 +474,8 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
             {relatedRows.length > 0 && (
               <div className="claim-queue__field">
                 <div className="claim-queue__field-heading">
-                  <span>{related.data?.scope === 'buyer' ? '同买家未归属单' : '同收件人单据'}<em>{relatedChecked.length}/{relatedRows.length}</em></span>
+                  <span>{related.data?.scope === 'drp' ? '同分销商未归属单'
+                    : related.data?.scope === 'buyer' ? '同买家未归属单' : '同收件人单据'}<em>{relatedChecked.length}/{relatedRows.length}</em></span>
                   <Button size="small" theme="borderless" onClick={() => setRelatedChecked(
                     relatedChecked.length === relatedRows.length ? [] : relatedRows.map((item) => item.shipment_id),
                   )}>{relatedChecked.length === relatedRows.length ? '取消全选' : '一键全选'}</Button>

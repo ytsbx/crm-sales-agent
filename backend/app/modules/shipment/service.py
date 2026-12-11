@@ -659,9 +659,26 @@ async def claim_shipment(
     row.attribution_basis = "claim"
     row.claimed_by = operator_id
     row.claimed_at = moment
-    # 建对照：以后这个买家/分销商的单自动挂
+    # 建对照：以后这个买家/分销商的单自动挂。
+    # 2026-12-11 主人口径（供销按分销商认）：供销单的货款是分销商付给我们的，客户就是分销商，
+    # 所以供销单先按 drp_co_id_from 建对照——一家分销商认一次，名下所有单一起回填；
+    # 没有分销商编号才退回按买家号。线下批发等非供销单仍按买家号（终端买家就是客户本人）。
     backfill_key: tuple[str, str] | None = None
-    if row.buyer_id:
+    drp_key = (row.drp_co_id_from or "").strip()
+    if SUPPLY_KEYWORD in (row.order_type or "") and drp_key:
+        link = (await session.execute(
+            select(JstDrpLink).where(JstDrpLink.drp_co_id == drp_key).with_for_update()
+        )).scalars().first()
+        if link is None:
+            link = JstDrpLink(drp_co_id=drp_key)
+            session.add(link)
+        if queue_user is not None and link.customer_id not in (None, customer_id):
+            raise AppError(ErrorCode.VERSION_CONFLICT, "这家分销商已有客户对照，请先核对客户档案", 409)
+        link.customer_id = customer_id
+        link.confirmed_by = operator_id
+        link.confirmed_at = moment
+        backfill_key = ("drp", drp_key)
+    elif row.buyer_id:
         # 只按买家号，跨店共用一条对照；shop_id 只记首次确认来源，不参与匹配。
         link = (await session.execute(
             select(JstBuyerLink).where(JstBuyerLink.buyer_id == row.buyer_id).with_for_update()
@@ -677,6 +694,7 @@ async def claim_shipment(
         link.confirmed_at = moment
         backfill_key = ("buyer", row.buyer_id)
     elif row.drp_co_id_from:
+        # 兜底：没有买家号的分销商单也按分销商建对照
         link = (await session.execute(
             select(JstDrpLink).where(JstDrpLink.drp_co_id == row.drp_co_id_from).with_for_update()
         )).scalars().first()
@@ -684,7 +702,7 @@ async def claim_shipment(
             link = JstDrpLink(drp_co_id=row.drp_co_id_from)
             session.add(link)
         if queue_user is not None and link.customer_id not in (None, customer_id):
-            raise AppError(ErrorCode.VERSION_CONFLICT, "这位买家已有客户对照，请先核对客户档案", 409)
+            raise AppError(ErrorCode.VERSION_CONFLICT, "这家分销商已有客户对照，请先核对客户档案", 409)
         link.customer_id = customer_id
         link.confirmed_by = operator_id
         link.confirmed_at = moment
@@ -695,7 +713,10 @@ async def claim_shipment(
     if backfill_key is not None:
         kind, key = backfill_key
         stmt = select(JstShipment).where(
-            JstShipment.attribution_status == ATTR_UNATTRIBUTED, JstShipment.id != row.id,
+            # 回填范围按「客户还空着」算，不只按「状态=未归属」：
+            # 有业务员、但客户空着的单会被 upsert 标成自动归属，只认未归属会漏掉它们，
+            # 分销商认一次就清不干净（2026-12-11）。
+            JstShipment.customer_id.is_(None), JstShipment.id != row.id,
             # 作废单不算数：不拿被撤的旧单去给同买家历史单挂客户（2026-12-10）
             JstShipment.status.notin_(VOID_STATUSES),
         )
@@ -797,7 +818,8 @@ async def rebind_customer(
 async def related_unattributed(session: AsyncSession, *, shipment_id: int,
                                day_start: datetime | None = None,
                                supply_only: bool | None = None) -> dict:
-    """认领弹窗候选：优先「同店 + 同买家号」，没有买家号时回退「同店 + 同收件人 + 同电话」。
+    """认领弹窗候选：供销单优先「同一家分销商」，其余「同店 + 同买家号」，
+    没有买家号时回退「同店 + 同收件人 + 同电话」。
 
     只列「还没有业务员」的非作废单，绝不自动挂客户或写业务员；勾哪些由业务员自己定。
     2026-12-11 主人口径：按手机号会把跨买家的单带进来（94 张那批同电话全库 2560 张、跨 3 个
@@ -825,7 +847,13 @@ async def related_unattributed(session: AsyncSession, *, shipment_id: int,
         stmt = stmt.where(func.coalesce(JstShipment.order_type, "").ilike(f"%{SUPPLY_KEYWORD}%"))
     elif supply_only is False:
         stmt = stmt.where(~func.coalesce(JstShipment.order_type, "").ilike(f"%{SUPPLY_KEYWORD}%"))
-    if row.shop_id and row.buyer_id:
+    drp_key = (row.drp_co_id_from or "").strip()
+    if SUPPLY_KEYWORD in (row.order_type or "") and drp_key:
+        # 2026-12-11 主人口径：供销单按分销商成批认领。候选列同一家分销商名下、
+        # 同样没写业务员的单；不限店铺——一家分销商可能挂在多个供货店铺下。
+        scope = "drp"
+        stmt = stmt.where(JstShipment.drp_co_id_from == drp_key)
+    elif row.shop_id and row.buyer_id:
         scope = "buyer"
         stmt = stmt.where(JstShipment.shop_id == row.shop_id, JstShipment.buyer_id == row.buyer_id)
     elif row.shop_id and len(mobile) == 11 and mobile.isdigit() and name:
@@ -858,7 +886,12 @@ async def related_unattributed(session: AsyncSession, *, shipment_id: int,
 async def _backfill_link(session: AsyncSession, *, kind: str, key: str,
                          shop_id: str | None, customer_id: int) -> int:
     """对照表确认后回填同键历史未归属单（认领过的不动）。2026-12-09 真实验收抓到缺口。"""
-    stmt = select(JstShipment).where(JstShipment.attribution_status == ATTR_UNATTRIBUTED)
+    # 口径同 claim_shipment 的回填：按「客户空着」而不是「状态=未归属」，
+    # 否则带业务员的单（状态已被标成自动归属）永远补不上客户。
+    stmt = select(JstShipment).where(
+        JstShipment.customer_id.is_(None),
+        JstShipment.status.notin_(VOID_STATUSES),
+    )
     if kind == "buyer":
         stmt = stmt.where(JstShipment.buyer_id == key)
     else:

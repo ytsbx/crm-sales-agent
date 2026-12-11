@@ -177,9 +177,10 @@ export interface RelatedShipment {
 }
 
 export function listRelatedShipments(id: number, params?: { day?: string; supply_only?: boolean }) {
-  // scope：候选口径——buyer=同店同买家号，receiver=同店同收件人同电话（没有买家号时回退）
+  // scope：候选口径——drp=同一家分销商（供销单），buyer=同店同买家号，
+  // receiver=同店同收件人同电话（没有买家号时回退）
   // day / supply_only 跟随当前清单的日期和渠道，避免带出同买家历史几百上千张旧单
-  return api.get<{ items: RelatedShipment[]; total: number; scope?: 'buyer' | 'receiver' | '' }>(
+  return api.get<{ items: RelatedShipment[]; total: number; scope?: 'drp' | 'buyer' | 'receiver' | '' }>(
     `/shipments/${id}/related`, params,
   )
 }
