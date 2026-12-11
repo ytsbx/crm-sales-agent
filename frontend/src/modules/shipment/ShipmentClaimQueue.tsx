@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 
 import { api } from '../../shared/api/client'
-import { AppPagination } from '../../shared/components/AppPagination'
+import { AppPagination, useRememberedPageSize } from '../../shared/components/AppPagination'
 import { formatMoney, toTwoDecimals } from '../../shared/components/money'
 import { STATUS_LABEL } from './shipment-shared'
 import { formatBeijingDate } from '../../shared/beijing-time'
@@ -64,7 +64,8 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
   const [day, setDay] = useState(initial.day)
   const [channel, setChannel] = useState<Channel>(initial.channel ?? 'all')
   const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(20)
+  // 每页条数记住用户上次的选择（localStorage），刷新后沿用
+  const [pageSize, setPageSize] = useRememberedPageSize()
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('')
   const [target, setTarget] = useState<PendingShipment | null>(null)
@@ -305,11 +306,11 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
               ]} />
             {total > 0 && <div className="claim-queue__footer">
               <span>共 {total} 张出库单</span>
-              {total > pageSize && (
-                <AppPagination page={page} pageSize={pageSize} total={total}
-                  onPageChange={(next) => setPage(next)}
-                  onPageSizeChange={(size) => { setPageSize(size); setPage(1) }} />
-              )}
+              {/* 分页条常驻：选了每页 100 条时如果按 total > pageSize 隐藏，
+                  用户就再也没法把条数改回来 */}
+              <AppPagination page={page} pageSize={pageSize} total={total}
+                onPageChange={(next) => setPage(next)}
+                onPageSizeChange={(size) => { setPageSize(size); setPage(1) }} />
             </div>}
           </>
         )}

@@ -5,6 +5,7 @@ import { UNRATED_OPTION, customerLevelPayload } from '../../shared/customer-leve
 import { listDictionaries } from '../../shared/api/settings'
 import MaskedContact from '../../shared/components/MaskedContact'
 import PageHeader from '../../shared/components/PageHeader'
+import { useRememberedPageSize } from '../../shared/components/AppPagination'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
@@ -102,7 +103,7 @@ export default function LeadListPage() {
   const [onlyMine, setOnlyMine] = useState(false)
   const [releasedLead, setReleasedLead] = useState<Lead | null>(null)
   const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(20)
+  const [pageSize, setPageSize] = useRememberedPageSize()
 
   // 工作台右上「新建线索」跳到 /leads?new=1 时，直接把新建弹窗打开 ——
   // 否则用户点完只看到一张列表，还得自己再找一次按钮（2026-11-17 视觉审视 D2-04）。

@@ -6,7 +6,7 @@ import { Button, Dropdown, Popconfirm, Spin, Tag, Toast } from '@douyinfe/semi-u
 import { api } from '../../shared/api/client'
 import type { PageResult, Sku } from '../../shared/types'
 import { usePermissions } from '../../shared/hooks/permissions'
-import { AppPagination } from '../../shared/components/AppPagination'
+import { AppPagination, useRememberedPageSize } from '../../shared/components/AppPagination'
 import SectionCard from '../../shared/components/SectionCard'
 import SkuImageCell from './SkuImageCell'
 import { deleteFile, listBusinessFilesBatch } from '../../shared/api/file'
@@ -20,7 +20,7 @@ export default function ProductBundlesPanel({ productId, onEdit, onImages, onTog
   onToggle: (sku: Sku) => void
 }) {
   const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(20)
+  const [pageSize, setPageSize] = useRememberedPageSize()
   const { can } = usePermissions()
   const queryClient = useQueryClient()
   const canManageImages = can('product:manage') && can('file:manage')

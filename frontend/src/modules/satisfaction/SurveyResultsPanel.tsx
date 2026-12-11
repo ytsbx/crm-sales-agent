@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { IconRefresh } from '@douyinfe/semi-icons'
 import { Button, Modal, Tag } from '@douyinfe/semi-ui'
 
-import { AppPagination } from '../../shared/components/AppPagination'
+import { AppPagination, useRememberedPageSize } from '../../shared/components/AppPagination'
 import { fields, feedbackFields, getSurveyResults, type SurveyResults } from './api'
 import './satisfaction.css'
 
@@ -69,7 +69,7 @@ export default function SurveyResultsPanel({ userId, personal = false }: { userI
   const [month, setMonth] = useState(currentMonth)
   const [salesperson, setSalesperson] = useState<number>()
   const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(20)
+  const [pageSize, setPageSize] = useRememberedPageSize()
   const [selected, setSelected] = useState<string>()
   const query = useQuery({
     queryKey: ['satisfaction-results', userId, personal ? 'self' : 'all', month, personal ? undefined : salesperson, page, pageSize],

@@ -1,3 +1,4 @@
+import { AppPagination, useRememberedPageSize } from '../../shared/components/AppPagination'
 import { customerLevelLabel } from '../../shared/customer-level'
 import { formatBeijingDate, formatBeijingDateTime, formatBeijingClock, formatBeijingWeekdayCN } from '../../shared/beijing-time'
 import { useState, type ReactNode } from 'react'
@@ -7,7 +8,7 @@ import {
   IconComment,
   IconRefresh,
 } from '@douyinfe/semi-icons'
-import { Banner, Button, Checkbox, Pagination, Popconfirm, SideSheet, Table, Tabs, Tag, Toast } from '@douyinfe/semi-ui'
+import { Banner, Button, Checkbox, Popconfirm, SideSheet, Table, Tabs, Tag, Toast } from '@douyinfe/semi-ui'
 import { getCustomerMargin, type MarginReport } from '../../shared/api/analytics'
 import { Link, useNavigate } from 'react-router-dom'
 
@@ -138,7 +139,7 @@ function RankGroup({ title, summary, tone, rows, empty }: {
   empty: string
 }) {
   const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
+  const [pageSize, setPageSize] = useRememberedPageSize(10)
   const max = rows.reduce((peak, row) => row.unassigned ? peak : Math.max(peak, row.value ?? 0), 0)
   const currentPage = Math.min(page, Math.max(1, Math.ceil(rows.length / pageSize)))
   return (
@@ -451,7 +452,7 @@ export default function WorkbenchPage() {
   const [staleOpen, setStaleOpen] = useState(false)
   const [freightKind, setFreightKind] = useState<FreightDetailKind | null>(null)
   const [stalePage, setStalePage] = useState(1)
-  const [stalePageSize, setStalePageSize] = useState(100)
+  const [stalePageSize, setStalePageSize] = useRememberedPageSize(100)
   const staleQuery = useQuery({
     queryKey: ['stale-customers', stalePage, stalePageSize],
     queryFn: () => getStaleCustomers({ page: stalePage, page_size: stalePageSize }),
@@ -1236,13 +1237,11 @@ export default function WorkbenchPage() {
             </div>
           ))}
           {staleQuery.data && staleQuery.data.total > 0 && (
-            <Pagination
-              currentPage={stalePage}
+            <AppPagination
+              page={stalePage}
               pageSize={stalePageSize}
               total={staleQuery.data.total}
               showTotal
-              showSizeChanger
-              pageSizeOpts={[10, 20, 50, 100, 200]}
               onPageChange={setStalePage}
               onPageSizeChange={(size: number) => { setStalePageSize(size); setStalePage(1) }}
             />

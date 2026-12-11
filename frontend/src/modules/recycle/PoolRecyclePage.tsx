@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button, Checkbox, Pagination, Popconfirm, Table, Tabs, Tag, Toast } from '@douyinfe/semi-ui'
 
 import PageHeader from '../../shared/components/PageHeader'
+import { useRememberedPageSize } from '../../shared/components/AppPagination'
 import HelpTip from '../../shared/components/HelpTip'
 import SectionCard from '../../shared/components/SectionCard'
 import { useNotePrompt } from '../../shared/components/NotePromptModal'
@@ -78,7 +79,7 @@ export function PoolRecyclePanel() {
   // 四个状态页签：待复核 / 已暂缓 / 已回收 / 已驳回。
   // 只查 pending 的话，"暂缓"一点记录就从页面消失、已回收的也找不回来（返修单第六批第 10 条）。
   const [candidatePage, setCandidatePage] = useState(1)
-  const [candidatePageSize, setCandidatePageSize] = useState(20)
+  const [candidatePageSize, setCandidatePageSize] = useRememberedPageSize()
   const [candidateStatus, setCandidateStatus] = useState<RecycleStatus>('pending')
   const [selectedCandidateIds, setSelectedCandidateIds] = useState<number[]>([])
   const [receipt, setReceipt] = useState<RecycleCandidateRow | null>(null)

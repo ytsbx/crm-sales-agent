@@ -1,3 +1,4 @@
+import { useCallback, useState } from 'react'
 import { Pagination } from '@douyinfe/semi-ui'
 
 export interface AppPaginationProps {
@@ -16,6 +17,37 @@ export interface AppPaginationProps {
 }
 
 const PAGE_SIZE_OPTIONS = [10, 20, 50, 100]
+
+/** 每页条数偏好存在本地：全站共用一个值，刷新、关浏览器后仍生效 */
+const PAGE_SIZE_STORAGE_KEY = 'crm-page-size'
+
+/**
+ * 每页条数 + 记住用户的选择（2026-12-11 主人：每页展示多少个由用户选择，记住选择）。
+ *
+ * 用法：`const [pageSize, setPageSize] = useRememberedPageSize()`，
+ * 再把两者原样传给 AppPagination 的 pageSize / onPageSizeChange。
+ * 用户在任何一个用了本 hook 的页面改过条数，下次打开直接沿用。
+ */
+export function useRememberedPageSize(fallback = 20) {
+  const [pageSize, setPageSize] = useState(() => {
+    try {
+      const saved = Number(window.localStorage.getItem(PAGE_SIZE_STORAGE_KEY))
+      if (PAGE_SIZE_OPTIONS.includes(saved)) return saved
+    } catch {
+      // 隐私模式/禁用存储：读不到就用默认值
+    }
+    return fallback
+  })
+  const remember = useCallback((size: number) => {
+    setPageSize(size)
+    try {
+      window.localStorage.setItem(PAGE_SIZE_STORAGE_KEY, String(size))
+    } catch {
+      // 写不进去只影响下次打开，不影响本次
+    }
+  }, [])
+  return [pageSize, remember] as const
+}
 
 /**
  * 全站统一分页（2026-12-11 主人口径）。

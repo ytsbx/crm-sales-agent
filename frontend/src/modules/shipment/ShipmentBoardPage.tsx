@@ -1,3 +1,4 @@
+import { AppPagination, useRememberedPageSize } from '../../shared/components/AppPagination'
 /** 出货业绩（每日出货榜）：2026-12-09 主人拍板从台账页拆出独立菜单页，
     看业绩在这里、查单去出货台账，互不打扰。
     2026-12-10 补完看单：点人名能看到「哪张单 / 发了什么 / 算了多少钱」三件事，
@@ -30,7 +31,7 @@ export default function ShipmentBoardPage() {
     new Date(Date.now() + 8 * 3600_000 - 86400_000).toISOString().slice(0, 10))
   const [drillOwner, setDrillOwner] = useState<string | null>(null)
   const [drillPage, setDrillPage] = useState(1)
-  const [drillPageSize, setDrillPageSize] = useState(DRILL_PAGE_SIZE)
+  const [drillPageSize, setDrillPageSize] = useRememberedPageSize(DRILL_PAGE_SIZE)
   const [detailId, setDetailId] = useState<number | null>(null)
 
   const boardQuery = useQuery({

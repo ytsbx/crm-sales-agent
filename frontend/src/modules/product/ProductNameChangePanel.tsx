@@ -7,14 +7,14 @@ import {
   resolveProductNameChange,
 } from '../../shared/api/product'
 import { formatBeijingTime } from '../../shared/beijing-time'
-import { AppPagination } from '../../shared/components/AppPagination'
+import { AppPagination, useRememberedPageSize } from '../../shared/components/AppPagination'
 import SectionCard from '../../shared/components/SectionCard'
 import './product-name-change.css'
 
 export default function ProductNameChangePanel() {
   const queryClient = useQueryClient()
   const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(20)
+  const [pageSize, setPageSize] = useRememberedPageSize()
   const query = useQuery({
     queryKey: ['product-name-changes', page, pageSize],
     queryFn: () => listProductNameChanges({ page, page_size: pageSize, status: 'pending' }),

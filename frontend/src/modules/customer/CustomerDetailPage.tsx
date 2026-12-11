@@ -1,3 +1,4 @@
+import { AppPagination, useRememberedPageSize } from '../../shared/components/AppPagination'
 import { formatBeijingTime } from '../../shared/beijing-time'
 import { UNRATED_OPTION, customerLevelValue, customerLevelPayload, customerLevelLabel, withCurrentCustomerLevel } from '../../shared/customer-level'
 import { displayCustomerSource } from '../../shared/customer-source'
@@ -152,7 +153,7 @@ export default function CustomerDetailPage() {
   })
   // 详情页四张业务表都改服务端分页：50 条一页，第 51 条在第 2 页、第 101 条在第 3 页。
   // 切换客户必须回到第 1 页，否则会停在上一家客户的页码上，看到空页。
-  const [listPageSize, setListPageSize] = useState(50)
+  const [listPageSize, setListPageSize] = useRememberedPageSize(50)
   const [oppPage, setOppPage] = useState(1)
   const [followupPage, setFollowupPage] = useState(1)
   const [quotePage, setQuotePage] = useState(1)

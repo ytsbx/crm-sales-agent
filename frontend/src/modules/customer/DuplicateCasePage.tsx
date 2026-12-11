@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Banner, Button, Modal, Pagination, Select, Tag, TextArea, Toast } from '@douyinfe/semi-ui'
 
 import PageHeader from '../../shared/components/PageHeader'
+import { useRememberedPageSize } from '../../shared/components/AppPagination'
 import SectionCard from '../../shared/components/SectionCard'
 import EmptyState from '../../shared/components/EmptyState'
 import FormLabel from '../../shared/components/FormLabel'
@@ -80,7 +81,7 @@ export default function DuplicateCasePage() {
   const customerId = Number(params.get('customer_id')) || undefined
   const status = params.get('status') === 'resolved' ? 'resolved' : 'pending'
   const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(20)
+  const [pageSize, setPageSize] = useRememberedPageSize()
   const [record, setRecord] = useState<DuplicateCase | null>(null)
   const [form, setForm] = useState(EMPTY_FORM)
   const [resolutions, setResolutions] = useState<Record<string, string>>({})
@@ -220,7 +221,7 @@ export default function DuplicateCasePage() {
             ))}
           </ul>
         )}
-        {((query.data?.total ?? 0) > pageSize || pageSize !== 20) && (
+        {((query.data?.total ?? 0) > 0) && (
           <div className="duplicate-case-pagination">
             <Pagination currentPage={page} pageSize={pageSize} total={query.data?.total ?? 0} onPageChange={setPage}
               showSizeChanger pageSizeOpts={[10, 20, 50, 100]} onPageSizeChange={(value) => {

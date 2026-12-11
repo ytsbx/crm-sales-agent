@@ -10,7 +10,7 @@ import './jst-orders.css'
 import { formatBeijingDate } from '../../shared/beijing-time'
 import { numCell } from '../shipment/shipment-shared'
 import { api } from '../../shared/api/client'
-import { AppPagination } from '../../shared/components/AppPagination'
+import { AppPagination, useRememberedPageSize } from '../../shared/components/AppPagination'
 import { createCustomer, listCustomers } from '../../shared/api/customer'
 import { claimShipment, exportShipments, listRelatedShipments } from '../../shared/api/shipment'
 import OrderLinksSheet from './OrderLinksSheet'
@@ -158,7 +158,7 @@ export default function JstOrdersPage() {
   const [onlineNo, setOnlineNo] = useState('')
   const [filters, setFilters] = useState({ date_from: yesterday, date_to: today, online_no: '' })
   const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(20)
+  const [pageSize, setPageSize] = useRememberedPageSize()
   const [mine, setMine] = useState(false)
   const [includeCancelled, setIncludeCancelled] = useState(false)
   const [sort, setSort] = useState<'newest' | 'oldest'>('newest')
