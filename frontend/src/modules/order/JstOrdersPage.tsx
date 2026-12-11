@@ -8,7 +8,7 @@ import type { TagTone } from '../../shared/types'
 import './jst-orders.css'
 
 import { formatBeijingDate } from '../../shared/beijing-time'
-import { STATUS_LABEL, numCell } from '../shipment/shipment-shared'
+import { numCell } from '../shipment/shipment-shared'
 import { api } from '../../shared/api/client'
 import { createCustomer, listCustomers } from '../../shared/api/customer'
 import { claimShipment, exportShipments, listRelatedShipments } from '../../shared/api/shipment'
@@ -76,9 +76,6 @@ const orderMoney = (value: string | null | undefined, unsupported: boolean) => {
 const newCustomerFields = () => ({ name: '', type: '企业' as '企业' | '个人', phone: '', remark: '' })
 
 const orderAmount = (order: JstOrder) => orderMoney(order.amount, order.unsupported_currency)
-const paidAmount = (order: JstOrder) => order.origin === 'jst'
-  ? orderMoney(order.paid_amount, order.unsupported_currency)
-  : '—'
 const assignee = (name: string | null) => name || <span className="jst-orders-muted">待确认</span>
 
 /** 认领弹窗的客户远程搜索选择器，交互与出货台账保持一致。 */
@@ -162,8 +159,6 @@ export default function JstOrdersPage() {
   const [mine, setMine] = useState(false)
   const [includeCancelled, setIncludeCancelled] = useState(false)
   const [sort, setSort] = useState<'newest' | 'oldest'>('newest')
-  const [detail, setDetail] = useState<JstOrder | null>(null)
-  const [shipmentId, setShipmentId] = useState<number | null>(null)
   const queryClient = useQueryClient()
   const { can } = usePermissions()
   const canClaim = can('customer:update') || can('customer:assign')
@@ -215,14 +210,6 @@ export default function JstOrdersPage() {
     }, 300)
     return () => clearTimeout(timer)
   }, [onlineNo, range])
-
-  const shipment = useQuery({
-    queryKey: ['jst-order-outbound', detail?.order_id, shipmentId],
-    queryFn: () => api.get<{ items: { ioi_id: number; sku_id: string | null; name: string | null; qty: string | number | null }[] }>(
-      `/orders/jst/${detail?.order_id}/shipments/${shipmentId}`,
-    ),
-    enabled: detail !== null && shipmentId !== null,
-  })
 
   const singleClaimShipmentId = claimRows?.length === 1
     ? claimableBatches(claimRows[0])[0]?.id ?? null
@@ -389,10 +376,10 @@ export default function JstOrdersPage() {
             : includeCancelled ? '当前条件下没有查到订单' : '当前条件下没有查到订单，可勾选「含已取消」查询'}
           columns={[
             { title: '订单号', dataIndex: 'order_id', width: 108,
-              render: (value: string, row: JstOrder) => <Button theme="borderless" size="small" className="jst-orders-number-link" onClick={() => {
-                setShipmentId(null)
-                setDetail(row)
-              }}>{value}</Button> },
+              render: (value: string, row: JstOrder) => row.origin === 'jst'
+                // 2026-12-11 主人：订单号点进去是独立详情页，出库信息一页看全
+                ? <Link className="jst-orders-number-link" to={`/orders/jst/${row.order_id}`}>{value}</Link>
+                : <Link className="jst-orders-number-link" to={`/orders/${row.crm_order_id}`}>{row.order_no}</Link> },
             { title: <span className="jst-orders-shop">店铺</span>, dataIndex: 'shop', width: 140,
               render: (name: string | null) => <span className="jst-orders-shop" title={name ?? undefined}>{name || '—'}</span> },
             { title: '下单时间', dataIndex: 'ordered_at', width: 182,
@@ -443,38 +430,6 @@ export default function JstOrdersPage() {
           />
         </div>}
       </SectionCard>
-      <Modal title={`聚水潭订单 ${detail?.order_id ?? ''}`} visible={detail !== null} width={720}
-        footer={null} onCancel={() => setDetail(null)}>
-        {detail && <>
-          <div className="jst-orders-detail-summary">
-            <div><span>客户</span><strong>{assignee(detail.customer_name)}</strong></div>
-            <div><span>业务员</span><strong>{assignee(detail.salesperson_name)}</strong></div>
-            <div><span>整单应付</span><strong>{orderAmount(detail)}</strong></div>
-            {detail.origin === 'jst' && <div><span>订单实付 <HelpTip forLabel="订单实付" text="聚水潭订单记录的实付金额。财务到账以回款或结算记录为准。" /></span><strong>{paidAmount(detail)}</strong></div>}
-            {detail.crm_order_id && <Link to={`/orders/${detail.crm_order_id}`}>{detail.crm_order_no}</Link>}
-          </div>
-          {!detail.customer_name && orderCustomerHints(detail).length > 0 && (
-            <p className="jst-orders-claim-hint">{orderCustomerHints(detail).join(' / ')}</p>
-          )}
-          <Table rowKey="key" dataSource={detail.items.map((item, key) => ({ ...item, key: String(key) }))} pagination={false}
-            empty="聚水潭未返回商品明细" columns={[
-              { title: '商品', dataIndex: 'name' }, { title: 'SKU', dataIndex: 'sku' },
-              { title: '下单数量', dataIndex: 'quantity', align: 'right' },
-            ]} />
-          <h4>已同步的出库批次</h4>
-          {detail.shipments.length ? detail.shipments.map((batch) => (
-            <Button key={batch.id} theme={shipmentId === batch.id ? 'solid' : 'light'}
-              onClick={() => setShipmentId(batch.id)}>{batch.outbound_no} · {STATUS_LABEL[batch.status] ?? '其他状态'}</Button>
-          )) : <p>暂无已同步的出库批次</p>}
-          {shipmentId !== null && (shipment.isError ? <Banner type="warning" description="出库明细加载失败" /> : (
-            <Table rowKey="ioi_id" dataSource={shipment.data?.items ?? []} loading={shipment.isLoading}
-              pagination={false} empty="这张出库单没有商品明细" columns={[
-                { title: '商品', dataIndex: 'name' }, { title: 'SKU', dataIndex: 'sku_id' },
-                { title: '出库数量', dataIndex: 'qty', align: 'right' },
-              ]} />
-          ))}
-        </>}
-      </Modal>
       <Modal
         title={claimNewOpen ? '新建客户' : claimRows && claimRows.length > 1
           ? `认领 ${claimRows.length} 张订单的客户`

@@ -32,6 +32,7 @@ const QuoteDetailPage = lazyPage(() => import('../modules/quote/QuoteDetailPage'
 const ApprovalPage = lazyPage(() => import('../modules/approval/ApprovalPage'))
 const OrderListPage = lazyPage(() => import('../modules/order/OrderListPage'))
 const OrderCenterPage = lazyPage(() => import('../modules/order/OrderCenterPage'))
+const JstOrderDetailPage = lazyPage(() => import('../modules/order/JstOrderDetailPage'))
 const OrderDetailPage = lazyPage(() => import('../modules/order/OrderDetailPage'))
 const OrderDraftsPage = lazyPage(() => import('../modules/order/OrderDraftsPage'))
 const KnowledgePage = lazyPage(() => import('../modules/knowledge/KnowledgePage'))
@@ -111,6 +112,8 @@ export const router = createBrowserRouter([
         path: 'orders',
         element: <OrderCenterPage />,
       },
+      // 2026-12-11 主人：聚水潭订单号点进来是独立详情页，出库批次一次看全
+      { path: 'orders/jst/:orderId', element: <JstOrderDetailPage /> },
       { path: 'orders/:id', element: <OrderDetailPage /> },
       { path: 'shipments', element: <Navigate to="/orders" replace /> },
       { path: 'shipment-board', element: <Navigate to="/orders?section=performance" replace /> },

@@ -537,6 +537,109 @@ async def list_jst_orders(
     return ok(result)
 
 
+@router.get("/orders/jst/{jst_order_id}")
+async def get_jst_order_detail(
+    jst_order_id: int,
+    user: CurrentUser = Depends(require_permission("order:view")),
+    session: AsyncSession = Depends(get_db),
+):
+    """聚水潭订单详情页：订单头 + 下单明细 + 每批出库（快递、金额、商品）。
+
+    2026-12-11 主人：订单号点进去要独立页面，出库信息一次看全，不再挤在列表弹窗里。
+    """
+    from app.core.timebase import to_business
+    from app.modules.order.jst_order_read import assigned_orders_stmt
+    from app.modules.order.jst_order_store import JstOrder
+    from app.modules.shipment.model import JstShipment, JstShipmentItem
+    from app.modules.shipment.service import VOID_STATUSES, order_link_map
+    from app.modules.user.model import User
+
+    def qty_text(value):
+        return format(value.normalize(), "f") if value is not None else None
+
+    def money_text(value):
+        return str(value) if value is not None else None
+
+    order = await session.get(JstOrder, jst_order_id)
+    if order is None:
+        raise AppError(ErrorCode.NOT_FOUND, "找不到该订单", 404)
+
+    owner_ids = await scoped_owner_ids(session, user)
+    if owner_ids is not None:
+        allowed = await session.scalar(
+            select(JstShipment.id).where(
+                JstShipment.o_id == jst_order_id,
+                JstShipment.o_id.in_(assigned_orders_stmt(owner_ids)),
+            ).limit(1),
+        )
+        if allowed is None:
+            raise AppError(ErrorCode.NOT_FOUND, "找不到该订单", 404)
+
+    payload = dict(order.payload or {})
+    batches = (await session.execute(
+        select(JstShipment).where(JstShipment.o_id == jst_order_id)
+        .order_by(JstShipment.io_date, JstShipment.id),
+    )).scalars().all()
+
+    items_map: dict[int, list[dict]] = {}
+    if batches:
+        item_rows = (await session.execute(
+            select(JstShipmentItem)
+            .where(JstShipmentItem.shipment_id.in_([batch.id for batch in batches]))
+            .order_by(JstShipmentItem.id),
+        )).scalars().all()
+        for item in item_rows:
+            items_map.setdefault(item.shipment_id, []).append({
+                "sku": item.sku_id, "name": item.name, "qty": qty_text(item.qty),
+                "sale_price": money_text(item.sale_price), "sale_amount": money_text(item.sale_amount),
+                "base_price": money_text(item.base_price),
+            })
+
+    shipments = []
+    for batch in batches:
+        raw = batch.raw if isinstance(batch.raw, dict) else {}
+        mobile = (batch.receiver_mobile or "").strip()
+        shipments.append({
+            "id": batch.id, "outbound_no": str(batch.io_id), "status": batch.status,
+            "io_date": to_business(batch.io_date).strftime("%Y-%m-%d %H:%M") if batch.io_date else None,
+            "express_company": raw.get("logistics_company"), "express_no": raw.get("l_id"),
+            "receiver_name": batch.receiver_name,
+            "receiver_tail": mobile[-4:] if len(mobile) == 11 and mobile.isascii() and mobile.isdecimal() else "",
+            "pay_amount": money_text(batch.pay_amount), "buyer_paid_amount": money_text(batch.buyer_paid_amount),
+            "freight": money_text(batch.freight),
+            "items": items_map.get(batch.id, []),
+        })
+
+    customer_ids = {b.customer_id for b in batches if b.customer_id is not None and b.status not in VOID_STATUSES}
+    sales_ids = {b.sales_owner_id for b in batches if b.sales_owner_id is not None and b.status not in VOID_STATUSES}
+    customer_name = None
+    if len(customer_ids) == 1:
+        customer = await session.get(Customer, next(iter(customer_ids)))
+        if customer is not None and customer.deleted_at is None:
+            customer_name = customer.name
+    salesperson_name = None
+    if len(sales_ids) == 1:
+        salesperson = await session.get(User, next(iter(sales_ids)))
+        salesperson_name = salesperson.name if salesperson else None
+    linked = await order_link_map(session, [jst_order_id])
+    crm_id, crm_no = linked.get(jst_order_id, (None, None))
+
+    return ok({
+        "order_id": str(order.order_id),
+        "online_order_no": order.online_order_no,
+        "ordered_at": to_business(order.ordered_at).strftime("%Y-%m-%d %H:%M:%S"),
+        "shop": payload.get("shop"), "status": payload.get("status"),
+        "channel": payload.get("channel"), "order_type": payload.get("order_type"),
+        "amount": payload.get("amount"), "paid_amount": payload.get("paid_amount"),
+        "distributor_name": payload.get("distributor_name"),
+        "sales_staff_name": payload.get("sales_staff_name"),
+        "customer_name": customer_name, "salesperson_name": salesperson_name,
+        "crm_order_id": crm_id, "crm_order_no": crm_no,
+        "items": payload.get("items") or [],
+        "shipments": shipments,
+    })
+
+
 @router.get("/orders/jst/{jst_order_id}/shipments/{shipment_id}")
 async def get_jst_order_shipment(
     jst_order_id: int,
