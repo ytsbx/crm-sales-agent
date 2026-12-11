@@ -556,9 +556,7 @@ async def claim_shipment(
         owner_ids = await scoped_owner_ids(session, queue_user)
         if row.sales_owner_id is not None and owner_ids is not None and row.sales_owner_id not in owner_ids:
             raise AppError(ErrorCode.DATA_SCOPE_DENIED, "这张出库单不在你的数据范围内", 403)
-        if row.status in (*VOID_STATUSES, "SentCancelled") or (
-            queue_kind == "customer" and row.status != "Confirmed"
-        ):
+        if row.status in (*VOID_STATUSES, "SentCancelled"):
             raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "这张出库单当前不能认领", 422)
         if (queue_kind == "customer" and row.customer_id is not None
                 or queue_kind == "owner" and row.sales_owner_id is not None):
@@ -881,7 +879,12 @@ async def list_shipments(session: AsyncSession, *, date_from=None, date_to=None,
                          board_owner_ids: list[int] | None = None):
     stmt = select(JstShipment)
     if queue_kind == "customer":
-        stmt = stmt.where(JstShipment.customer_id.is_(None), JstShipment.status == "Confirmed")
+        # 2026-12-11 主人口径：待确认（WaitConfirm）也可以挂客户，后面单子作废再从客户那边取消；
+        # 只有作废/撤销类状态不进清单（与 claim_shipment 的校验保持同一口径）。
+        stmt = stmt.where(
+            JstShipment.customer_id.is_(None),
+            JstShipment.status.notin_((*VOID_STATUSES, "SentCancelled")),
+        )
         if queue_owner_ids is not None:
             stmt = stmt.where(or_(JstShipment.sales_owner_id.is_(None), JstShipment.sales_owner_id.in_(queue_owner_ids)))
     elif queue_kind == "owner":
