@@ -109,15 +109,18 @@ export default function AppLayout() {
   const detailLabel = detailMatch
     ? (detailMatch[1] === 'products' && location.pathname.startsWith('/products/bundles/')
       ? '套装详情'
-      : {
-        customers: '客户详情',
-        products: '产品详情',
-        opportunities: '商机详情',
-        quotes: '报价详情',
-        orders: '订单详情',
-        'order-drafts': '订单准备详情',
-        samples: '样品详情',
-      }[detailMatch[1]])
+      : detailMatch[1] === 'orders' && location.pathname.startsWith('/orders/jst/')
+        // 聚水潭订单详情：页签直接带订单号，多开几个详情也分得清
+        ? `订单 ${location.pathname.slice('/orders/jst/'.length)}`
+        : {
+          customers: '客户详情',
+          products: '产品详情',
+          opportunities: '商机详情',
+          quotes: '报价详情',
+          orders: '订单详情',
+          'order-drafts': '订单准备详情',
+          samples: '样品详情',
+        }[detailMatch[1]])
     : null
   // 只把字符串放进依赖；`detailMatch` 是每次渲染新建的数组，放进依赖会触发循环。
   const detailParent = detailMatch ? `/${detailMatch[1]}` : null
