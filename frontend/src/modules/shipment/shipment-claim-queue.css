@@ -212,11 +212,3 @@
   font-size: 12px;
 }
 
-/* 聚水潭已填报业务员：只读提示，不给再认领 */
-.claim-queue__locked {
-  padding: 6px 10px;
-  border-radius: 6px;
-  background: #f6f7f9;
-  color: var(--crm-text-3);
-  font-size: 13px;
-}

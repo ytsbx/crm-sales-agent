@@ -202,7 +202,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
   return (
     <>
       <SideSheet title={breakdown ? `${breakdown.label} · 订单明细` : '待认领出库单'}
-        className="claim-queue" visible onCancel={onClose} width="min(1200px, 96vw)">
+        className="claim-queue" visible onCancel={onClose} width="min(1400px, 96vw)">
         {breakdown ? (
           <div className="claim-queue__meta">
             <span className="claim-queue__chip">{breakdown.day}</span>
@@ -255,32 +255,32 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
                     </span>
                   </div>
                 ) },
-                { title: '店铺 / 客户线索', dataIndex: 'shop_name', width: 196, render: (name: string | null, row: PendingShipment) => (
+                { title: '店铺 / 客户线索', dataIndex: 'shop_name', width: 190, render: (name: string | null, row: PendingShipment) => (
                   <div className="claim-queue__stack">
                     <span className="claim-queue__ellipsis" title={name || ''}>{name || '—'}</span>
                     {clue(row) && <span className="claim-queue__sub claim-queue__ellipsis" title={clue(row)}>{clue(row)}</span>}
                   </div>
                 ) },
                 { title: '出货商品', dataIndex: 'items_brief', ellipsis: true, render: (value: string | null) => value || '—' },
-                { title: '业务员', width: 158, render: (_: unknown, row: PendingShipment) => {
+                { title: '业务员', width: 130, render: (_: unknown, row: PendingShipment) => {
                   // 2026-12-11 主人口径：CRM 归属优先；没有账号的，聚水潭单上写了谁就直接写谁。
                   const owner = row.sales_name || row.sales_staff_name
                   return owner
                     ? <span className="claim-queue__ellipsis" title={owner}>{owner}</span>
                     : <span><span className="claim-queue__unassigned">未归属</span></span>
                 } },
-                ...(breakdown ? [{ title: '出库状态', width: 92, render: (_: unknown, row: PendingShipment) => (
+                ...(breakdown ? [{ title: '出库状态', width: 88, render: (_: unknown, row: PendingShipment) => (
                   STATUS_LABEL[row.status ?? ''] ?? '—'
                 ) }] : []),
-                ...(breakdown?.view === 'products' ? [{ title: '该 SKU 出库量', width: 112,
+                ...(breakdown?.view === 'products' ? [{ title: '该 SKU 出库量', width: 100,
                   render: (_: unknown, row: PendingShipment) => row.sku_quantity == null ? '—'
                     : Number(row.sku_quantity).toLocaleString('zh-CN', { maximumFractionDigits: 4 }),
                 }] : []),
-                ...(showAmount ? [{ title: '计入榜单', width: 116, render: (_: unknown, row: PendingShipment) => (
+                ...(showAmount ? [{ title: '计入榜单', width: 108, render: (_: unknown, row: PendingShipment) => (
                   row.counted_amount != null ? formatMoney(toTwoDecimals(row.counted_amount), 'CNY')
                     : row.later_batch ? '本批未重复计入' : '未计入'
                 ) }] : []),
-                ...(showClaimActions ? [{ title: '操作', width: 108, render: (_: unknown, row: PendingShipment) => {
+                ...(showClaimActions ? [{ title: '操作', width: 96, render: (_: unknown, row: PendingShipment) => {
                   if (row.status === 'SentCancelled') return '已取消' 
                   if (!canClaim) return '查看'
                   if (kind === 'owner' && row.sales_staff_name && row.sales_staff_name !== user?.name) return '待核对业务员'
@@ -290,9 +290,11 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
                 } }] : []),
               ]} />
             {total > 0 && <div className="claim-queue__footer">
-              <span>共 {total} 张出库单{total > 20 ? ` · 第 ${page} / ${Math.ceil(total / 20)} 页` : ''}</span>
-              {total > 20 && <Pagination size="small" currentPage={page} pageSize={20} total={total}
-                showQuickJumper onPageChange={(next) => setPage(next)} />}
+              <span>共 {total} 张出库单</span>
+              {total > 20 && (
+                <Pagination size="small" currentPage={page} pageSize={20} total={total}
+                  showTotal={false} onPageChange={(next) => setPage(next)} />
+              )}
             </div>}
           </>
         )}
@@ -360,29 +362,21 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
                 onSearch={setKeyword} loading={customers.isLoading} value={customer ?? undefined}
                 onChange={(value) => setCustomer(typeof value === 'number' ? value : null)} optionList={options} />
             </div>
-            {kind === 'customer' && (
-              target?.sales_staff_name?.trim() ? (
-                <div className="claim-queue__field">
-                  <span>业务员</span>
-                  <span className="claim-queue__locked">
-                    聚水潭已填报：{target.sales_staff_name}（不再认领业务员）
-                  </span>
-                </div>
-              ) : (
-                <div className="claim-queue__field">
-                  <span>业务员</span>
-                  <Select aria-label="业务员" showClear filter placeholder="保留原归属"
-                    value={claimOwner ?? undefined}
-                    onChange={(value) => {
-                      setClaimOwner(typeof value === 'number' ? value : null)
-                      setClaimOwnerEdited(true)
-                    }}
-                    optionList={ownerOptions} />
-                  {!claimOwnerEdited && claimOwner != null && (
-                    <span className="claim-queue__hint">默认本人，已填写的业务员照常保留。</span>
-                  )}
-                </div>
-              )
+            {/* 聚水潭填了业务员的单，业务员整栏不显示（没得选也不必提示） */}
+            {kind === 'customer' && !target?.sales_staff_name?.trim() && (
+              <div className="claim-queue__field">
+                <span>业务员</span>
+                <Select aria-label="业务员" showClear filter placeholder="保留原归属"
+                  value={claimOwner ?? undefined}
+                  onChange={(value) => {
+                    setClaimOwner(typeof value === 'number' ? value : null)
+                    setClaimOwnerEdited(true)
+                  }}
+                  optionList={ownerOptions} />
+                {!claimOwnerEdited && claimOwner != null && (
+                  <span className="claim-queue__hint">默认本人，已填写的业务员照常保留。</span>
+                )}
+              </div>
             )}
             {kind === 'customer' && relatedRows.length > 0 && (
               <div className="claim-queue__field">
