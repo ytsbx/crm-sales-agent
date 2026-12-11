@@ -384,8 +384,25 @@ async def upsert_shipment(session: AsyncSession, row: dict, *, now: datetime) ->
 # ---------------------------------------------------------------- 同步主流程
 
 
-def sync_windows(now: datetime, lookback_days: int) -> list[dict]:
-    """昨天出库全量 + 最近 N 天修改逐天回看（官方时间窗≤7天，逐天切最稳）。"""
+def sync_windows(
+    now: datetime, lookback_days: int, io_dates: list[date] | None = None
+) -> list[dict]:
+    """昨天出库全量 + 最近 N 天修改逐天回看（官方时间窗≤7天，逐天切最稳）。
+
+    `io_dates` 是"人工补拉"专用入口（2026-12-11 主人口径：补数只在后台跑，
+    页面不给按钮）：传了日期列表就**只**按这些出库日期各拉一个全量窗口，
+    不再跑默认的"昨天 + 7 天修改"窗口，语义干净、不会顺带重扫别的天。
+    """
+    if io_dates:
+        return [
+            {
+                "label": f"io_date:{day}",
+                "modified_begin": f"{day} 00:00:00",
+                "modified_end": f"{day} 23:59:59",
+                "date_type": 2,
+            }
+            for day in io_dates
+        ]
     local_now = now.astimezone(LOCAL)
     yesterday = local_now.date() - timedelta(days=1)
     windows = [
@@ -438,8 +455,12 @@ async def run_sync(
     lookback_days: int | None = None,
     max_pages: int | None = None,
     operator_id: int | None = None,
+    io_dates: list[date] | None = None,
 ) -> dict:
-    """跑一轮：租约防并发 → 逐窗逐页拉 → 三道关 → 落账 → 水位推进。"""
+    """跑一轮：租约防并发 → 逐窗逐页拉 → 三道关 → 落账 → 水位推进。
+
+    `io_dates` 传了就只补这些出库日期（后台人工补拉），不跑默认窗口。
+    """
     moment = now or _now()
     reader = reader or _read_page_default
     lookback = lookback_days if lookback_days is not None else settings.jst_shipment_lookback_days
@@ -454,7 +475,7 @@ async def run_sync(
         "out_of_scope": 0, "operator_id": operator_id,
     }
     try:
-        for window in sync_windows(moment, lookback):
+        for window in sync_windows(moment, lookback, io_dates):
             summary["windows"] += 1
             page = 1
             while page <= page_cap:
@@ -485,7 +506,8 @@ async def run_sync(
         session.add(IntegrationLog(
             integration_type="jst_shipment", provider="jushuitan", direction="inbound",
             business_type="shipment_ledger_sync", status="success",
-            request_data={"lookback_days": lookback}, response_data=summary,
+            request_data={"lookback_days": lookback, "io_dates": [str(d) for d in io_dates] if io_dates else None},
+            response_data=summary,
         ))
         await session.commit()
         summary["status"] = "idle"
@@ -516,14 +538,51 @@ async def run_sync(
         raise
 
 
+async def send_sync_failure_alert(error: BaseException, *, stage: str = "出货台账同步") -> int:
+    """同步失败时给管理员发告警（站内信 + 企微），2026-12-11 主人口径。
+
+    - 只发给 admin 角色：主人明确"失败通知发给管理员就行"。
+    - 独立会话：调度任务此时自己的会话可能已回滚，不能共用。
+    - 这里任何异常都只记日志，绝不让"发通知失败"把调度器带崩。
+    """
+    from app.modules.notification.service import dispatch_pending, notify_roles
+
+    today = _now().astimezone(LOCAL).date()
+    detail = f"{type(error).__name__}: {error}"[:1500]
+    try:
+        async with SessionLocal() as session:
+            sent = await notify_roles(
+                session,
+                role_codes=["admin"],
+                type_="system_alert",
+                title=f"{stage}失败（{today}）",
+                content=(
+                    f"原因：{detail}\n"
+                    "补齐方式（后台补拉，不走页面）：\n"
+                    "cd /opt/crm-sales-agent/app/backend && "
+                    "PYTHONPATH=. .venv/bin/python scripts/backfill_jst_shipments.py "
+                    f"--date-from {today} --date-to {today}"
+                ),
+                business_type="jst_shipment",
+            )
+            await session.commit()
+            # 企微投递放在提交之后；函数内部另开会话，异常自己吞，这里再兜一层
+            await dispatch_pending(session)
+        return sent
+    except Exception:  # noqa: BLE001
+        logger.exception("同步失败告警发送失败")
+        return 0
+
+
 async def run_sync_job() -> None:
-    """调度器入口：自己开会话，失败只记日志不炸调度器。"""
+    """调度器入口：自己开会话，失败记日志 + 发管理员告警，不炸调度器。"""
     try:
         async with SessionLocal() as session:
             result = await run_sync(session)
         logger.info("%s", result.get("message"))
-    except Exception:  # noqa: BLE001
+    except Exception as error:  # noqa: BLE001
         logger.exception("出货台账定时同步失败")
+        await send_sync_failure_alert(error)
 
 
 # ---------------------------------------------------------------- 认领与对照

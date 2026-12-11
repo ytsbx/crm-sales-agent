@@ -228,11 +228,20 @@ async def run_jst_product_sync_job() -> None:
 
 
 async def run_jst_shipment_sync_job() -> None:
-    """每天一次：出货台账拉昨天出库 + 回看 7 天修正（2026-12-09 主人口径）。"""
+    """每天一次：出货台账拉昨天出库 + 回看 7 天修正（2026-12-09 主人口径）。
+
+    两步各自兜底：台账同步失败由 run_sync_job 内部告警；供销已付同步失败
+    在这里补发告警，避免"台账成功、金额没补上"时静默。
+    """
     from app.modules.shipment.service import run_sync_job
     await run_sync_job()
     from app.modules.order.jst_paid import sync_supply_paid
-    await sync_supply_paid()
+    try:
+        await sync_supply_paid()
+    except Exception as error:  # noqa: BLE001 —— 金额同步失败要通知管理员，不能静默
+        logger.exception("供销已付金额同步失败")
+        from app.modules.shipment.service import send_sync_failure_alert
+        await send_sync_failure_alert(error, stage="供销已付金额同步")
 
 
 async def run_jst_writeback_job() -> None:

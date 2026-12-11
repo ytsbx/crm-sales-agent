@@ -41,7 +41,7 @@ from app.modules.user.model import (
 
 #: 允许走企微的通知类型（与 notification_channels.wecom_events 的键对应）。
 #: followup = 业务动作自动留痕推主管（报价提交/打样/下单，领导六阶段口径）
-WECOM_EVENT_TYPES = ("approval", "task", "payment", "followup")
+WECOM_EVENT_TYPES = ("approval", "task", "payment", "followup", "system_alert")
 
 #: 投递失败的默认退避（分钟）：第 1 次失败 5 分钟后重试、第 2 次 30 分钟、
 #: 第 3 次 2 小时。到上限后停在 failed 等人工补投——无限自动重试会把
