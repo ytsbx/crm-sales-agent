@@ -285,8 +285,9 @@ function ShipmentBoardCard({ date }: { date: string }) {
                   unassigned,
                 }
               })
+            // 出库单数页也带上金额合计（2026-12-11 主人要求）：线下=已核货值，供销=已付金额。
             const summary = activeView === 'customers' ? amountLabel
-              : [`${count} 张出库单`, (moneyView || isSupply) && amount ? `${amountLabel} ${rankMoney(amount)}` : ''].filter(Boolean).join(' · ')
+              : [`${count} 张出库单`, amount ? `${amountLabel} ${rankMoney(amount)}` : ''].filter(Boolean).join(' · ')
             return <RankGroup key={`${activeView}-${date}-${key}`} title={title} tone={tone} summary={summary}
               rows={[...entries.filter(row => !row.unassigned), ...entries.filter(row => row.unassigned)]} empty="暂无出货数据" />
           })}
