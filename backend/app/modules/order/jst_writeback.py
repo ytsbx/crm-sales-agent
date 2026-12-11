@@ -97,8 +97,13 @@ async def _confirmed_received(session: AsyncSession, order_id: int) -> Decimal:
     return Decimal(str(total))
 
 
-async def build_create_payload(session: AsyncSession, order: SalesOrder, *, shop_id: str) -> dict:
-    """校验硬闸＋按官方报文结构拼上传对象；任何一闸不过都抛带人话的 AppError。"""
+async def build_create_payload(session: AsyncSession, order: SalesOrder, *, shop_id: str,
+                               so_id: str | None = None) -> dict:
+    """校验硬闸＋按官方报文结构拼上传对象；任何一闸不过都抛带人话的 AppError。
+
+    `so_id`：聚水潭侧的自定义单号。默认用 order_no；草稿确认即推送的场景传
+    草稿级稳定标识（如 DY{草稿id}），保证重试同号、对面按侧更新不重复建单。
+    """
     from app.modules.customer.model import Contact, Customer
     from app.modules.product.model import Product, Sku
     from app.modules.shipment.model import JstSalesLink
@@ -167,7 +172,7 @@ async def build_create_payload(session: AsyncSession, order: SalesOrder, *, shop
 
     payload = {
         "shop_id": int(shop_id),
-        "so_id": order.order_no,
+        "so_id": so_id or order.order_no,
         "order_date": order.created_at.strftime("%Y-%m-%d %H:%M:%S"),
         "shop_status": "WAIT_SELLER_SEND_GOODS" if paid else "WAIT_BUYER_PAY",
         "shop_buyer_id": str(customer.id),
@@ -198,6 +203,49 @@ async def enqueue_create(session: AsyncSession, order: SalesOrder, *, shop_id: s
     session.add(job)
     await session.flush()
     return job
+
+
+async def push_create_sync(session: AsyncSession, order: SalesOrder, *, shop_id: str,
+                           so_id: str, operator_id: int | None = None,
+                           writer=None, querier=None) -> str:
+    """草稿确认即推聚水潭（2026-12-11 主人口径：聚水潭有单，CRM 才算有单）。
+
+    同步推、成功才返回；拿到的 o_id 同时写进 `order_no` 与 `jst_o_id`——
+    从此 CRM 单号就是聚水潭单号，不再有两套号、也不用"关联 CRM 单"对号。
+    失败抛 AppError，由调用方事务回滚（订单不落库、草稿保持可重试）。
+
+    幂等：`so_id` 用草稿级稳定标识（DY{草稿id}），重试同号，
+    对面按 shop_id+so_id 判更新，不会重复建单。
+    """
+    payload = await build_create_payload(session, order, shop_id=shop_id, so_id=so_id)
+    writer = writer or (lambda body: _helper("upload", orders=body))
+    result = await writer([payload])
+    if str(result.get("code")) != "0":
+        raise AppError(ErrorCode.EXTERNAL_ERROR,
+                       f"聚水潭没有建成单：{result.get('msg') or result.get('code')}", 502)
+    o_id = _extract_o_id(result, so_id)
+    if o_id is None:
+        # 上传回包偶尔不带 o_id：按 so_id 回查一次，避免"建成了却不知道号"
+        querier = querier or (lambda sid, shop: _helper("query", so_id=sid, shop_id=shop))
+        o_id = _extract_o_id(await querier(so_id, shop_id), so_id)
+    if o_id is None:
+        raise AppError(ErrorCode.EXTERNAL_ERROR, "聚水潭已受理但没返回单号，请稍后重试", 502)
+    o_id = str(o_id)
+    conflict = await session.scalar(
+        select(SalesOrder.id).where(SalesOrder.order_no == o_id, SalesOrder.id != order.id)
+    )
+    if conflict is not None:
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, f"聚水潭单号 {o_id} 已被 CRM 另一张订单占用", 409)
+    order.jst_o_id = o_id
+    order.order_no = o_id
+    # 记一条 success 箱：与手动写回共用同一套审计/防重（build_create_payload 会查它）
+    session.add(JstOrderWritebackJob(
+        kind="create", order_id=order.id, shop_id=str(shop_id), shop_name=None,
+        payload=payload, status="success", jst_o_id=o_id, attempts=1,
+        created_by=operator_id, finished_at=_now(),
+    ))
+    await session.flush()
+    return o_id
 
 
 async def last_shop_of(session: AsyncSession, operator_id: int | None) -> dict | None:

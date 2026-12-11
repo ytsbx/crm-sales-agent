@@ -751,7 +751,12 @@ export function cancelOrderDraft(id: number, reason: string) {
   return api.post<OrderDraft>(`/order-drafts/${id}/cancel`, { reason })
 }
 
-export function confirmOrderDraft(id: number, revision: number, versionId: number) { return api.post<{ order_id: number; order_no: string }>(`/order-drafts/${id}/confirm`, { revision, quote_version_id: versionId }) }
+export function confirmOrderDraft(id: number, revision: number, versionId: number, jstShopId?: string | null) {
+  // 确认即推聚水潭：聚水潭建成单才算有单，返回的 order_no 就是对面 o_id
+  return api.post<{ order_id: number; order_no: string }>(`/order-drafts/${id}/confirm`, {
+    revision, quote_version_id: versionId, jst_shop_id: jstShopId ?? undefined,
+  })
+}
 export function generateOrderDraftDocument(id: number) {
   return createWithRetry<import('./bizdoc').BizDocRow>(`/order-drafts/${id}/documents`, {})
 }

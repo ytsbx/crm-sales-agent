@@ -315,6 +315,8 @@ class OrderDraftUpdate(PatchModel):
 class OrderDraftConfirm(BaseModel):
     revision: int = Field(gt=0)
     quote_version_id: int = Field(gt=0)
+    #: 目标聚水潭店铺：确认即推送，聚水潭建成单才算 CRM 有单（2026-12-11 主人口径）
+    jst_shop_id: str | None = Field(default=None, max_length=32)
 
 
 class OrderDraftCancel(BaseModel):

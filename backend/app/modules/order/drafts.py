@@ -230,6 +230,15 @@ async def confirm(session, user, draft_id, payload):
         raise AppError(ErrorCode.PARAM_ERROR, '草稿明细、币种或付款条件与客户确认报价不一致；请先修订报价并取得客户确认，再核对草稿。正式订单须包含该确认版本的全部明细。', 422)
     order = await order_service.create_order_from_quote(session, version=version, user_id=user.id, user=user,
                                                        delivery_date=draft.delivery_date, remark=draft.remark)
+    # 2026-12-11 主人口径：聚水潭建成单，CRM 才算有单。
+    # 确认时当场推聚水潭；成功把 order_no/jst_o_id 都改成对面 o_id，
+    # 失败抛错由依赖整体回滚——订单不落库、草稿保持可重试。
+    shop_id = (payload.jst_shop_id or '').strip()
+    if not shop_id:
+        raise AppError(ErrorCode.PARAM_ERROR, '请选择目标聚水潭店铺：聚水潭建成单，CRM 才算有单', 422)
+    from app.modules.order import jst_writeback as jstwb
+    await jstwb.push_create_sync(session, order, shop_id=shop_id,
+                                 so_id=f'DY{draft.id}', operator_id=user.id)
     draft.status, draft.order_id = 'converted', order.id
     draft.revision += 1
     await write_audit(session, operator_id=user.id, action='confirm', business_type='order_draft', business_id=draft.id,

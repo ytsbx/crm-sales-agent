@@ -186,4 +186,81 @@ async def test_cancel_shipped_refuses_sync(bench, monkeypatch):
     monkeypatch.setattr(wb, '_helper', fake_helper)
     result = await wb.enqueue_cancel_if_pre_ship(session, order, operator_id=9)
     assert result['synced'] is False and '退货' in result['warning']
+
+
+# === 2026-12-11 主人口径：草稿确认即推聚水潭，CRM 单号直接用对面 o_id ===
+
+def capture_writer(result, seen=None):
+    async def writer(payload):
+        if seen is not None:
+            seen.append(payload[0])
+        return result
+    return writer
+
+
+@pytest.mark.anyio
+async def test_push_create_sync_renames_order_no(bench):
+    db, session = bench
+    seen = []
+    order = db.get(SalesOrder, 77)
+    o_id = await wb.push_create_sync(
+        session, order, shop_id='16367943', so_id='DY12', operator_id=9,
+        writer=capture_writer({'code': '0', 'msg': 'ok',
+                               'data': [{'so_id': 'DY12', 'o_id': '7166001'}]}, seen),
+    )
+    assert o_id == '7166001'
+    # 核心口径：CRM 单号 = 聚水潭单号
+    assert order.order_no == '7166001' and order.jst_o_id == '7166001'
+    # 报文里的自定义单号是草稿级稳定标识，重试同号不重复建单
+    assert seen[0]['so_id'] == 'DY12'
+    job = db.scalar(select(JstOrderWritebackJob))
+    assert job.status == 'success' and job.jst_o_id == '7166001'
+
+
+@pytest.mark.anyio
+async def test_push_create_sync_query_fallback(bench):
+    db, session = bench
+    order = db.get(SalesOrder, 77)
+
+    async def querier(so_id, shop_id):
+        return {'code': '0', 'data': [{'so_id': 'DY12', 'o_id': '7166002'}]}
+
+    o_id = await wb.push_create_sync(
+        session, order, shop_id='16367943', so_id='DY12', operator_id=9,
+        writer=capture_writer({'code': '0', 'msg': 'ok', 'data': []}),
+        querier=querier,
+    )
+    assert o_id == '7166002' and order.order_no == '7166002'
+
+
+@pytest.mark.anyio
+async def test_push_create_sync_fails_without_renaming(bench):
+    db, session = bench
+    order = db.get(SalesOrder, 77)
+    with pytest.raises(AppError) as err:
+        await wb.push_create_sync(
+            session, order, shop_id='16367943', so_id='DY12', operator_id=9,
+            writer=capture_writer({'code': '130', 'msg': '店铺不存在'}),
+        )
+    assert '聚水潭没有建成单' in err.value.message
+    # 失败时单号不动、不记成功箱——上层事务回滚后订单不落库
+    assert order.order_no == 'SO202612090001' and order.jst_o_id is None
+    assert db.scalar(select(JstOrderWritebackJob)) is None
+
+
+@pytest.mark.anyio
+async def test_push_create_sync_refuses_duplicate_o_id(bench):
+    db, session = bench
+    db.add(SalesOrder(id=78, order_no='7166003', customer_id=55, owner_id=9,
+                      sales_owner_id=9, total_amount=Decimal('10'), currency='CNY', status='pending'))
+    db.commit()
+    order = db.get(SalesOrder, 77)
+    with pytest.raises(AppError) as err:
+        await wb.push_create_sync(
+            session, order, shop_id='16367943', so_id='DY12', operator_id=9,
+            writer=capture_writer({'code': '0', 'msg': 'ok',
+                                   'data': [{'so_id': 'DY12', 'o_id': '7166003'}]}),
+        )
+    assert '已被 CRM 另一张订单占用' in err.value.message
+    assert order.order_no == 'SO202612090001'
     assert db.scalar(select(JstOrderWritebackJob).where(JstOrderWritebackJob.kind == 'cancel')) is None
