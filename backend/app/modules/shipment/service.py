@@ -1491,8 +1491,12 @@ async def board_shipments(
     items, total, _ = await list_shipments(
         session, date_from=start, date_to=start + timedelta(days=1, microseconds=-1),
         supply_only=supply_only if not is_product else None,
-        status="Confirmed" if customer_view else None,
-        status_in=list(SKU_STATUS_LABELS.get(sku_status, SKU_STATUS_LABELS["all"])) if is_product else None,
+        # 2026-12-11 主人口径：待确认（WaitConfirm）也允许先挂客户，后面单子作废再从客户侧取消。
+        # 客户视图片区的张数/金额要跟榜上的客户汇总（daily_board 只排作废）对齐，
+        # 所以这里取「已确认 + 待确认」；作废、撤销仍由 exclude_voided 排除。
+        status_in=(["Confirmed", "WaitConfirm"] if customer_view
+                   else list(SKU_STATUS_LABELS.get(sku_status, SKU_STATUS_LABELS["all"])) if is_product
+                   else None),
         customer_id=entry_id if customer_view else None,
         sales_owner_id=entry_id if not (customer_view or is_product) else None,
         owner_none=(is_unassigned or staff_name is not None) and not customer_view,

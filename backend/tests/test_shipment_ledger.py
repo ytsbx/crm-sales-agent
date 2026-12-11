@@ -726,3 +726,37 @@ async def test_customer_filter_and_goods_total(ledger):
         # 每页 1 张时合计仍是全量，不是当前页
         paged = (await client.get('/shipments?customer_id=55&page=2&page_size=1')).json()['data']
         assert paged['total'] == 3 and Decimal(str(paged['goods_amount_total'])) == Decimal('127.50')
+
+
+@pytest.mark.anyio
+async def test_customer_view_detail_includes_wait_confirm(ledger):
+    """客户视图明细要跟榜上的客户汇总同口径：待确认（WaitConfirm）也进清单、也能算张数。
+
+    2026-12-11 主人口径：待确认的单允许先挂客户，后面真作废再从客户侧取消；
+    此前明细侧滑写死 status='Confirmed'，导致榜上 108 张、点开只有 13 张（线下）。
+    """
+    db, session = ledger
+    pages = {2: [
+        row(11, status='Confirmed', pay_amount='100'),
+        row(12, status='WaitConfirm', pay_amount='50'),
+        row(13, status='Delete', pay_amount='20'),
+    ], 0: []}
+    await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
+
+    from app.modules.shipment.router import router
+    app = FastAPI(default_response_class=DecimalJSONResponse)
+    app.include_router(router)
+    register_exception_handlers(app)
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = lambda: make_user(
+        101, permissions=('order:view', 'customer:view'), data_scope='all')
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
+        board = (await client.get(
+            '/shipments/daily-board?date=2026-12-08&include_rankings=true')).json()['data']
+        bucket = next(i for i in board['rankings']['customers']['offline'] if i['customer_id'] is None)
+        assert bucket['shipment_count'] == 2                          # 已确认 + 待确认，作废不算
+        drill = (await client.get(
+            '/shipments/board-details?day=2026-12-08&view=customers&entry=unassigned&supply_only=false',
+        )).json()['data']
+        assert drill['total'] == bucket['shipment_count'] == 2
+        assert {i['io_id'] for i in drill['items']} == {11, 12}
