@@ -275,7 +275,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
               scroll={{ y: breakdown ? 'calc(100vh - 250px)' : 'calc(100vh - 300px)' }}
               empty={breakdown ? "没有可查看的出库明细" : "当前筛选下没有待认领出库单"} dataSource={queue.data?.items ?? []}
               columns={[
-                // 出库单、订单各占一列：一个是仓库发货批次，一个是客户原始订单，别堆一行
+                // 出库单号（io_id）和内部订单号（o_id）各占一列；聚水潭的线上单号 so_id 不上表
                 { title: '出库单', dataIndex: 'io_id', width: 104, render: (id: number, row: PendingShipment) => (
                   <div className="claim-queue__stack">
                     <span className="claim-queue__primary">{id}</span>
@@ -285,7 +285,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
                     )}
                   </div>
                 ) },
-                { title: '订单', width: 96, render: (_: unknown, row: PendingShipment) => (
+                { title: '内部单号', width: 96, render: (_: unknown, row: PendingShipment) => (
                   row.o_id
                     ? <span className="claim-queue__order-no">{row.o_id}</span>
                     : <span className="claim-queue__sub">—</span>
