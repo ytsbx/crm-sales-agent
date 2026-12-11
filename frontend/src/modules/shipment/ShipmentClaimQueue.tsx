@@ -232,8 +232,14 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
   // 以「聚水潭已记录业务员，请先核对业务员映射」拒绝，不如不给按钮（2026-12-11）。
   const showClaimActions = !breakdown || (breakdown.view !== 'products' && breakdown.entry === 'unassigned')
   const showAmount = breakdown?.view === 'amount' || breakdown?.view === 'customers' 
-  const clue = (row: PendingShipment) => row.distributor_name
-    || (row.drp_co_id_from ? `分销商 ${row.drp_co_id_from}` : row.receiver_name) || (showClaimActions ? '暂无线索' : '')
+  // 第二行统一带身份前缀，避免"名字/编号/收件人"混在一起看不懂（2026-12-11 主人反馈）。
+  // 分销商编号是聚水潭内部号，对人不友好，没有名字时宁可不显示，退回收件人。
+  const clue = (row: PendingShipment) => {
+    if (row.distributor_name) return `分销商 · ${row.distributor_name}`
+    if (row.receiver_name) return `收件人 · ${row.receiver_name}`
+    if (row.drp_co_id_from) return '分销商待核对'
+    return showClaimActions ? '暂无买家信息' : ''
+  }
 
   return (
     <>
@@ -292,7 +298,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
                     )}
                   </div>
                 ) },
-                { title: '店铺 / 客户线索', dataIndex: 'shop_name', width: 190, render: (name: string | null, row: PendingShipment) => (
+                { title: '店铺 / 买家', dataIndex: 'shop_name', width: 200, render: (name: string | null, row: PendingShipment) => (
                   <div className="claim-queue__stack">
                     <span className="claim-queue__ellipsis" title={name || ''}>{name || '—'}</span>
                     {clue(row) && <span className="claim-queue__sub claim-queue__ellipsis" title={clue(row)}>{clue(row)}</span>}
