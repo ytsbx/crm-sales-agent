@@ -15,6 +15,7 @@ import { usePermissions } from '../../shared/hooks/permissions'
 import { useTabLabel } from '../../shared/hooks/useTabLabel'
 import { cancelOrderDraft, confirmOrderDraft, generateOrderDraftDocument, getOrderDraft, listJstShops, listOrderDrafts, updateOrderDraft, type OrderDraft, type OrderDraftLine } from '../../shared/api/order'
 import { listQuotes } from '../../shared/api/quote'
+import { getMetaConfig } from '../../shared/api/meta'
 import { getCustomer } from '../../shared/api/customer'
 import { downloadBizDoc, listBizDocs } from '../../shared/api/bizdoc'
 import { formatQuantityText } from '../../shared/number-input'
@@ -167,9 +168,11 @@ export default function OrderDraftsPage() {
     },
     onError: error,
   })
-  // 确认即推聚水潭（2026-12-11 主人口径：聚水潭建成单，CRM 才算有单）：
-  // 店铺决定单进哪个店的单，默认带出该操作人上次用的。
-  const shopsQuery = useQuery({ queryKey: ['jst-shops'], queryFn: listJstShops })
+  // 确认即推聚水潭（2026-12-11 主人口径：聚水潭建成单，CRM 才算有单）。
+  // 受 `order_push_on_confirm` 开关控制，默认关：关了就不露店铺、不传店铺、不置灰按钮。
+  const metaQuery = useQuery({ queryKey: ['meta-config'], queryFn: getMetaConfig })
+  const pushOnConfirm = metaQuery.data?.order_push_on_confirm ?? false
+  const shopsQuery = useQuery({ queryKey: ['jst-shops'], queryFn: listJstShops, enabled: pushOnConfirm })
   const [jstShopId, setJstShopId] = useState<string | null>(null)
   const effectiveShop = jstShopId ?? shopsQuery.data?.last_shop?.shop_id ?? null
   const confirm = useMutation({
@@ -422,22 +425,24 @@ export default function OrderDraftsPage() {
               }}
             />
           </div>
-          <div className="order-draft-quote-picker">
-            <FormLabel required>目标店铺</FormLabel>
-            <Select
-              aria-label="目标聚水潭店铺"
-              placeholder={shopsQuery.isLoading ? '店铺列表加载中…' : '选择聚水潭店铺（默认带出上次用的）'}
-              style={{ width: '100%' }}
-              value={effectiveShop ?? undefined}
-              disabled={busy || !can('order:manage') || shopsQuery.isLoading}
-              loading={shopsQuery.isFetching}
-              optionList={(shopsQuery.data?.items ?? []).map(shop => ({
-                value: shop.shop_id,
-                label: `${shop.shop_name}（${shop.shop_id}）`,
-              }))}
-              onChange={value => setJstShopId(String(value))}
-            />
-          </div>
+          {pushOnConfirm && (
+            <div className="order-draft-quote-picker">
+              <FormLabel required>目标店铺</FormLabel>
+              <Select
+                aria-label="目标聚水潭店铺"
+                placeholder={shopsQuery.isLoading ? '店铺列表加载中…' : '选择聚水潭店铺（默认带出上次用的）'}
+                style={{ width: '100%' }}
+                value={effectiveShop ?? undefined}
+                disabled={busy || !can('order:manage') || shopsQuery.isLoading}
+                loading={shopsQuery.isFetching}
+                optionList={(shopsQuery.data?.items ?? []).map(shop => ({
+                  value: shop.shop_id,
+                  label: `${shop.shop_name}（${shop.shop_id}）`,
+                }))}
+                onChange={value => setJstShopId(String(value))}
+              />
+            </div>
+          )}
           {selectedQuote && (
             <div className="order-draft-quote-summary">
               {quoteAmount != null && <span>报价金额 <strong>{formatMoney(quoteAmount, 'CNY')}</strong></span>}
@@ -487,14 +492,19 @@ export default function OrderDraftsPage() {
           ) : (
             <Popconfirm
               title="确认正式下单？"
-              content="确认后当场推送聚水潭：聚水潭建成单，CRM 才算有单，单号就是聚水潭单号。请先核对明细、付款条件和计划交期。"
+              content={pushOnConfirm
+                ? '确认后当场推送聚水潭：聚水潭建成单，CRM 才算有单，单号就是聚水潭单号。请先核对明细、付款条件和计划交期。'
+                : '确认后会生成正式订单并进入履约。请先核对明细、付款条件和计划交期。'}
               onConfirm={() => {
-                if (selectedQuote?.current_version_id && effectiveShop) {
-                  confirm.mutate({ id: draftId, revision: draft.revision, versionId: selectedQuote.current_version_id, shopId: effectiveShop })
+                if (selectedQuote?.current_version_id && (!pushOnConfirm || effectiveShop)) {
+                  confirm.mutate({
+                    id: draftId, revision: draft.revision, versionId: selectedQuote.current_version_id,
+                    shopId: pushOnConfirm ? effectiveShop : null,
+                  })
                 }
               }}
             >
-              <Button type="primary" theme="outline" loading={confirm.isPending} disabled={!effectiveShop}>确认正式下单</Button>
+              <Button type="primary" theme="outline" loading={confirm.isPending} disabled={pushOnConfirm && !effectiveShop}>确认正式下单</Button>
             </Popconfirm>
           )}
         </div>

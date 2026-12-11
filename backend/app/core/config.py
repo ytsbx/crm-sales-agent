@@ -205,6 +205,9 @@ class Settings(BaseSettings):
     jst_order_offline_shop_ids: str = "16367943,16609339,17921617,18291345,18441363,20746590"
     jst_order_writeback_enabled: bool = False
     jst_order_writeback_minutes: int = Field(default=5, ge=1, le=1440)
+    # 草稿确认即推聚水潭（2026-12-11 主人口径：聚水潭有单，CRM 才算有单）。
+    # 默认关：主人 2026-12-11 说"先关了不用，代码留着"，开关打开才在确认时同步建单。
+    jst_order_push_on_confirm: bool = False
     # 订单状态增量同步（订单中心尽量实时）：按修改时间窗拉最近改过的单回写状态。
     # 默认关，本地验证后由主人决定生产是否开。
     jst_order_sync_enabled: bool = False

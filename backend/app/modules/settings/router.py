@@ -61,12 +61,15 @@ async def public_config(
     trade_mode = domestic 时，报价币种、汇率、退税率一律不出现——
     能力留在后端，但国内用户看不到多余字段。
     """
+    from app.core.config import settings as app_settings
     return ok(
         {
             "trade_mode": (await svc.get_setting(session, "trade_mode")).get("mode", "domestic"),
             "default_currency": (await svc.get_setting(session, "default_currency")).get(
                 "code", "CNY"
             ),
+            # 草稿确认是否当场推聚水潭（2026-12-11；默认关，前端据此决定要不要露店铺选择）
+            "order_push_on_confirm": app_settings.jst_order_push_on_confirm,
         }
     )
 
