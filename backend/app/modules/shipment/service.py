@@ -366,11 +366,11 @@ async def upsert_shipment(session: AsyncSession, row: dict, *, now: datetime) ->
         existing.sales_owner_id = await match_sales_user(session, existing.sales_staff_name)
         if existing.sales_owner_id is None and not (existing.sales_staff_name or "").strip() and linked is not None:
             existing.sales_owner_id = linked.sales_owner_id
-        # 归属状态与榜单口径对齐：榜单按业务员分桶，面单写了业务员就已经有主人，
-        # 不能因为对照表认不出客户就把这张单标成「未归属」。
-        existing.attribution_status = (
-            ATTR_AUTO if customer_id or existing.sales_owner_id else ATTR_UNATTRIBUTED
-        )
+        # 归属状态只认「有没有客户」（2026-12-11 主人口径）：客户挂上了才算自动归属，
+        # 客户空着就保持未归属。业务员认没认出来不影响这一栏——榜单/待认领按
+        # sales_owner_id、customer_id 各自分桶，本来就不看这个字段，旧写法把它当业务员标记用
+        # 会让「已自动归属」里混进一批没挂客户的单，回填与统计都对不上。
+        existing.attribution_status = ATTR_AUTO if customer_id else ATTR_UNATTRIBUTED
     # 明细整单替换（ioi_id 全局唯一，先删后插不会串单）
     await session.execute(
         JstShipmentItem.__table__.delete().where(JstShipmentItem.shipment_id == existing.id)

@@ -191,7 +191,11 @@ async def test_sync_scope_attribution_and_rerun(ledger, monkeypatch):
 
 @pytest.mark.anyio
 async def test_staff_name_alone_marks_attributed(ledger, monkeypatch):
-    """面单写了业务员、对照表认不出客户：也算已归属，不能标未归属（榜按业务员分桶）。"""
+    """面单写了业务员、客户还没挂上：业务员照旧认出来，但归属状态保持未归属。
+
+    2026-12-11 主人口径：归属状态只认有没有客户。业务员分桶看 sales_owner_id，
+    不受这一栏影响，所以这里同时断言 owner 已认、状态仍是未归属。
+    """
     db, session = ledger
     db.add(User(id=7, username='qq', name='刘倩倩（主管号）', password_hash='x'))
     db.commit()
@@ -201,7 +205,7 @@ async def test_staff_name_alone_marks_attributed(ledger, monkeypatch):
     r = db.scalar(select(JstShipment).where(JstShipment.io_id == 1))
     assert r.sales_owner_id == 7
     assert r.customer_id is None
-    assert r.attribution_status == ATTR_AUTO
+    assert r.attribution_status == ATTR_UNATTRIBUTED
 
 
 @pytest.mark.anyio
