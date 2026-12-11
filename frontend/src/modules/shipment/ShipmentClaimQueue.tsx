@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Button, Checkbox, DatePicker, Input, Modal, Select, SideSheet, Table, Toast } from '@douyinfe/semi-ui'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
@@ -115,13 +115,24 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
     queryFn: () => listCustomers({ keyword: keyword || undefined, page: 1, page_size: 20 }),
     enabled: needsCustomer && can('customer:view'),
   })
-  // 同一收件人的其它未归属出库单：后端按「同店 + 同收件人 + 同手机号」筛，勾中的一起算这个业务员。
+  // 同一买家（没有买家号时回退同收件人）的其它未归属出库单：两个入口都查，勾中的一起算这个业务员。
+  // 带当前清单的日期和渠道：同买家历史旧单可能有上千张，不能一次全带出来。
   const related = useQuery({
-    queryKey: ['shipment-related', target?.id],
-    queryFn: () => listRelatedShipments(target!.id),
-    enabled: target != null && kind === 'customer',
+    queryKey: ['shipment-related', target?.id, day, channel],
+    queryFn: () => listRelatedShipments(target!.id, {
+      day,
+      supply_only: channel === 'all' ? undefined : channel === 'supply',
+    }),
+    enabled: target != null,
   })
   const relatedRows = related.data?.items ?? []
+  // 候选第一次拿到时默认全选（主人要"点一次清一批"）；同一张单只初始化一次，取消勾选后不会被重置。
+  const [relatedInitFor, setRelatedInitFor] = useState<number | null>(null)
+  useEffect(() => {
+    if (!target || !related.data || relatedInitFor === target.id) return
+    setRelatedChecked(related.data.items.map((item) => item.shipment_id))
+    setRelatedInitFor(target.id)
+  }, [target, related.data, relatedInitFor])
   const mobileTail = relatedRows[0]?.receiver_mobile?.slice(-4) ?? ''
   const users = useQuery({
     queryKey: ['claim-owner-options'],
@@ -156,7 +167,20 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
       if (kind === 'owner') {
         const res = await api.post<{ backfilled: number }>(`/shipments/claim-queue/${row.id}`,
           { kind, customer_id: customer })
-        return { done: 1, backfilled: res.backfilled }
+        // 勾中的同买家未归属单逐张认领：第一张挂好客户后，后端已按买家回填其余单的客户，
+        // 后续每张都走「客户已挂、只写业务员」的快速路径。
+        let done = 1
+        let skipped = 0
+        for (const sid of relatedChecked) {
+          if (sid === row.id) continue
+          try {
+            await api.post(`/shipments/claim-queue/${sid}`, { kind, customer_id: null })
+            done += 1
+          } catch {
+            skipped += 1 // 别人刚认领或状态变了：跳过，不打断整批
+          }
+        }
+        return { done, backfilled: res.backfilled, skipped }
       }
       if (customer == null) throw new Error('请先选择客户')
       // 聚水潭已填报业务员的单：只挂客户，业务员一律不动（不让再认领）。
@@ -177,12 +201,13 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
         done += 1
         backfilled += next.backfilled
       }
-      return { done, backfilled }
+      return { done, backfilled, skipped: 0 }
     },
-    onSuccess: ({ done, backfilled }) => {
+    onSuccess: ({ done, backfilled, skipped }) => {
+      const skippedText = skipped ? `，${skipped} 张已被别人认领` : ''
       Toast.success(backfilled
-        ? `已认领 ${done} 张，并关联同一买家的 ${backfilled} 张历史出库单`
-        : `已认领 ${done} 张`)
+        ? `已认领 ${done} 张，并关联同一买家的 ${backfilled} 张历史出库单${skippedText}`
+        : `已认领 ${done} 张${skippedText}`)
       setTarget(null)
       if (queue.data?.items.length === 1 && page > 1) setPage(page - 1)
       void queryClient.invalidateQueries({ queryKey: ['shipment-claim-queue'] })
@@ -394,10 +419,10 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
                 )}
               </div>
             )}
-            {kind === 'customer' && relatedRows.length > 0 && (
+            {relatedRows.length > 0 && (
               <div className="claim-queue__field">
                 <div className="claim-queue__field-heading">
-                  <span>同一收件人的相关单（已勾 {relatedChecked.length}/{relatedRows.length} 张，勾中的算这个业务员）</span>
+                  <span>{related.data?.scope === 'buyer' ? '同一买家的未归属单' : '同一收件人的相关单'}（已勾 {relatedChecked.length}/{relatedRows.length} 张，勾中的算这个业务员）</span>
                   <Button size="small" theme="borderless" onClick={() => setRelatedChecked(
                     relatedChecked.length === relatedRows.length ? [] : relatedRows.map((item) => item.shipment_id),
                   )}>{relatedChecked.length === relatedRows.length ? '取消全选' : '一键全选'}</Button>

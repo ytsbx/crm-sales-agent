@@ -389,11 +389,20 @@ async def change_shipment_item_price(
 @router.get("/shipments/{shipment_id}/related")
 async def list_related_unattributed(
     shipment_id: int,
+    day: date | None = None,
+    supply_only: bool | None = None,
     user: CurrentUser = Depends(require_permission("order:view")),
     session: AsyncSession = Depends(get_db),
 ):
-    """认领弹窗候选单：同店同收件人同电话的其它未归属出库单，只列不改。"""
-    return ok(await svc.related_unattributed(session, shipment_id=shipment_id))
+    """认领弹窗候选单：同店同买家（无买家号回退同收件人同电话）的其它未归属出库单，只列不改。
+
+    带 day / supply_only 时只列对应日期和渠道内的单，避免把历史几百上千张旧单一起带出来。
+    """
+    return ok(await svc.related_unattributed(
+        session, shipment_id=shipment_id,
+        day_start=_parse_dt(day.isoformat()) if day else None,
+        supply_only=supply_only,
+    ))
 
 
 @router.get("/shipments/links/sales")

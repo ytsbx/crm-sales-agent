@@ -660,32 +660,52 @@ async def claim_shipment(
     return {"shipment": serialize_shipment(row), "backfilled": backfilled}
 
 
-async def related_unattributed(session: AsyncSession, *, shipment_id: int) -> dict:
-    """认领弹窗候选：同店 + 同收件人 + 同电话的其它未归属非作废出库单。
+async def related_unattributed(session: AsyncSession, *, shipment_id: int,
+                               day_start: datetime | None = None,
+                               supply_only: bool | None = None) -> dict:
+    """认领弹窗候选：优先「同店 + 同买家号」，没有买家号时回退「同店 + 同收件人 + 同电话」。
 
-    只列候选，绝不自动挂客户或写业务员；勾哪些由业务员自己定（2026-12-10 主人口径）。
+    只列「还没有业务员」的非作废单，绝不自动挂客户或写业务员；勾哪些由业务员自己定。
+    2026-12-11 主人口径：按手机号会把跨买家的单带进来（94 张那批同电话全库 2560 张、跨 3 个
+    买家号，接口还限 500 张），按买家号才精准。
+    同买家历史上没清的单可能上千张（木棉这个买家就有 1309 张），所以带上当前清单的
+    日期和渠道边界，只列这一批，避免把别的日子的单一起挂在这次认领上。
     """
     row = await session.get(JstShipment, shipment_id)
     if row is None:
         raise AppError(ErrorCode.NOT_FOUND, "出货记录不存在", 404)
     mobile = (row.receiver_mobile or "").strip()
     name = (row.receiver_name or "").strip()
-    items: list[dict] = []
-    if row.shop_id and len(mobile) == 11 and mobile.isdigit() and name:
-        stmt = (
-            select(JstShipment)
-            .where(
-                JstShipment.id != row.id,
-                JstShipment.attribution_status == ATTR_UNATTRIBUTED,
-                JstShipment.status.notin_(VOID_STATUSES),
-                JstShipment.shop_id == row.shop_id,
-                JstShipment.receiver_mobile == mobile,
-                JstShipment.receiver_name == name,
-            )
-            .order_by(JstShipment.io_date, JstShipment.id)
-            .limit(500)
+    scope = ""
+    stmt = select(JstShipment).where(
+        JstShipment.id != row.id,
+        # 与「未归属业务员」清单同口径：业务员空、聚水潭也没写名字；作废/撤销单不算
+        JstShipment.sales_owner_id.is_(None),
+        func.coalesce(func.trim(JstShipment.sales_staff_name), "") == "",
+        JstShipment.status.notin_((*VOID_STATUSES, "SentCancelled")),
+    )
+    if day_start is not None:
+        stmt = stmt.where(JstShipment.io_date >= day_start,
+                          JstShipment.io_date < day_start + timedelta(days=1))
+    if supply_only is True:
+        stmt = stmt.where(func.coalesce(JstShipment.order_type, "").ilike(f"%{SUPPLY_KEYWORD}%"))
+    elif supply_only is False:
+        stmt = stmt.where(~func.coalesce(JstShipment.order_type, "").ilike(f"%{SUPPLY_KEYWORD}%"))
+    if row.shop_id and row.buyer_id:
+        scope = "buyer"
+        stmt = stmt.where(JstShipment.shop_id == row.shop_id, JstShipment.buyer_id == row.buyer_id)
+    elif row.shop_id and len(mobile) == 11 and mobile.isdigit() and name:
+        scope = "receiver"
+        stmt = stmt.where(
+            JstShipment.shop_id == row.shop_id,
+            JstShipment.receiver_mobile == mobile,
+            JstShipment.receiver_name == name,
         )
-        for other in (await session.execute(stmt)).scalars().all():
+    items: list[dict] = []
+    if scope:
+        for other in (await session.execute(
+            stmt.order_by(JstShipment.io_date, JstShipment.id).limit(500)
+        )).scalars().all():
             items.append({
                 "shipment_id": other.id,
                 "io_id": other.io_id,
@@ -694,7 +714,7 @@ async def related_unattributed(session: AsyncSession, *, shipment_id: int) -> di
                 "receiver_name": other.receiver_name,
                 "receiver_mobile": other.receiver_mobile,
             })
-    return {"items": items, "total": len(items)}
+    return {"items": items, "total": len(items), "scope": scope}
 
 
 async def _backfill_link(session: AsyncSession, *, kind: str, key: str,
