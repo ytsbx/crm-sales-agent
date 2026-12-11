@@ -360,8 +360,11 @@ export default function LogisticsPage() {
                 <div className="calc-step">① 运什么、多少件</div>
                 {/* SKU 和数量并排：数量格原来也拉满整列（440 宽的框里放 4 位数），
                     下面的分组因此多占一整行，左卡被撑高、右卡的空态跟着被拉到一样高
-                    （2026-11-21 巡检）。SKU 给 2 份、数量 1 份，一行放下两格。 */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: 12 }}>
+                    （2026-11-21 巡检）。SKU 给 2 份、数量 1 份，一行放下两格。
+                    2026-12-11 主人截图：原先 minmax(220px) 在 440 左卡里放不下两格，
+                    实际会折成一列；SKU 下拉一展开就盖住下面的数量框，数量标签和
+                    输入框只露出半截。改成固定 2:1 两列，不再按可用宽度自动折行。 */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 2fr) minmax(88px, 1fr)', gap: 12 }}>
                   <div>
                     <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 4 }}>SKU</div>
                     <Select
