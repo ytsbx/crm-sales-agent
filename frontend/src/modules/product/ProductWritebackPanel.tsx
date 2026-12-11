@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, Pagination, Select, Spin, Table, Tag, Toast } from '@douyinfe/semi-ui'
+import { Button, Select, Spin, Table, Tag, Toast } from '@douyinfe/semi-ui'
 
 import { listWritebacks, retryWriteback, type WritebackJob } from '../../shared/api/product'
 import { formatBeijingTime } from '../../shared/beijing-time'
+import { AppPagination } from '../../shared/components/AppPagination'
 import SectionCard from '../../shared/components/SectionCard'
 
 const FIELD_LABEL: Record<string, string> = {
@@ -20,10 +21,11 @@ const STATUS_LABEL: Record<string, { text: string; color: 'blue' | 'green' | 're
 export default function ProductWritebackPanel() {
   const queryClient = useQueryClient()
   const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
   const [status, setStatus] = useState<string | undefined>(undefined)
   const query = useQuery({
-    queryKey: ['product-writebacks', page, status],
-    queryFn: () => listWritebacks({ page, page_size: 20, status }),
+    queryKey: ['product-writebacks', page, pageSize, status],
+    queryFn: () => listWritebacks({ page, page_size: pageSize, status }),
   })
   const retry = useMutation({
     mutationFn: (id: number) => retryWriteback(id),
@@ -94,7 +96,8 @@ export default function ProductWritebackPanel() {
             ]}
           />
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
-            <Pagination currentPage={page} pageSize={20} total={query.data?.total ?? 0} onPageChange={setPage} />
+            <AppPagination page={page} pageSize={pageSize} total={query.data?.total ?? 0}
+              onPageChange={setPage} onPageSizeChange={(size) => { setPageSize(size); setPage(1) }} />
           </div>
         </>
       )}

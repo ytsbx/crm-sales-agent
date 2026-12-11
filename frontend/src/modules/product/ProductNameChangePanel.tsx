@@ -1,21 +1,23 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, Pagination, Popconfirm, Spin, Tag, Toast } from '@douyinfe/semi-ui'
+import { Button, Popconfirm, Spin, Tag, Toast } from '@douyinfe/semi-ui'
 
 import {
   listProductNameChanges,
   resolveProductNameChange,
 } from '../../shared/api/product'
 import { formatBeijingTime } from '../../shared/beijing-time'
+import { AppPagination } from '../../shared/components/AppPagination'
 import SectionCard from '../../shared/components/SectionCard'
 import './product-name-change.css'
 
 export default function ProductNameChangePanel() {
   const queryClient = useQueryClient()
   const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
   const query = useQuery({
-    queryKey: ['product-name-changes', page],
-    queryFn: () => listProductNameChanges({ page, page_size: 20, status: 'pending' }),
+    queryKey: ['product-name-changes', page, pageSize],
+    queryFn: () => listProductNameChanges({ page, page_size: pageSize, status: 'pending' }),
   })
   const resolve = useMutation({
     mutationFn: ({ id, resolution }: { id: number; resolution: 'use_external' | 'keep_local' }) =>
@@ -108,14 +110,11 @@ export default function ProductNameChangePanel() {
               </article>
             ))}
           </div>
-          {(query.data?.total ?? 0) > 20 && (
+          {(query.data?.total ?? 0) > 0 && (
             <div className="name-change-pagination">
-              <Pagination
-                currentPage={page}
-                pageSize={20}
-                total={query.data?.total ?? 0}
+              <AppPagination page={page} pageSize={pageSize} total={query.data?.total ?? 0}
                 onPageChange={setPage}
-              />
+                onPageSizeChange={(size) => { setPageSize(size); setPage(1) }} />
             </div>
           )}
         </>

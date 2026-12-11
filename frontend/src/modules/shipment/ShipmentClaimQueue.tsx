@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { Button, Checkbox, DatePicker, Input, Modal, Pagination, Select, SideSheet, Table, Toast } from '@douyinfe/semi-ui'
+import { Button, Checkbox, DatePicker, Input, Modal, Select, SideSheet, Table, Toast } from '@douyinfe/semi-ui'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 
 import { api } from '../../shared/api/client'
+import { AppPagination } from '../../shared/components/AppPagination'
 import { formatMoney, toTwoDecimals } from '../../shared/components/money'
 import { STATUS_LABEL } from './shipment-shared'
 import { formatBeijingDate } from '../../shared/beijing-time'
@@ -63,6 +64,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
   const [day, setDay] = useState(initial.day)
   const [channel, setChannel] = useState<Channel>(initial.channel ?? 'all')
   const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('')
   const [target, setTarget] = useState<PendingShipment | null>(null)
@@ -96,11 +98,12 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
     setRelatedChecked([])
   }
   const queue = useQuery({
-    queryKey: ['shipment-claim-queue', breakdown, kind, day, channel, page, filter],
+    queryKey: ['shipment-claim-queue', breakdown, kind, day, channel, page, pageSize, filter],
     queryFn: () => api.get<{ items: PendingShipment[]; total: number; scoped?: boolean }>(
       breakdown ? '/shipments/board-details' : '/shipments/claim-queue',
       {
         kind: breakdown ? undefined : kind, view: breakdown?.view, entry: breakdown?.entry, day, page,
+        page_size: pageSize,
         keyword: filter || undefined, supply_only: channel === 'all' ? undefined : channel === 'supply',
       },
     ),
@@ -302,10 +305,10 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
               ]} />
             {total > 0 && <div className="claim-queue__footer">
               <span>共 {total} 张出库单</span>
-              {total > 20 && (
-                // 和订单中心同一套分页写法：默认尺寸 + 页码按钮，不用 small 模式（small 会渲染成 ‹ 1/3 ›）
-                <Pagination currentPage={page} pageSize={20} total={total}
-                  onPageChange={(next) => setPage(next)} />
+              {total > pageSize && (
+                <AppPagination page={page} pageSize={pageSize} total={total}
+                  onPageChange={(next) => setPage(next)}
+                  onPageSizeChange={(size) => { setPageSize(size); setPage(1) }} />
               )}
             </div>}
           </>

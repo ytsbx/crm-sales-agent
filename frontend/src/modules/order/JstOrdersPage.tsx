@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import {
-  Banner, Button, Checkbox, DatePicker, Input, Modal, Pagination, Select, Table, Toast,
+  Banner, Button, Checkbox, DatePicker, Input, Modal, Select, Table, Toast,
 } from '@douyinfe/semi-ui'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
@@ -10,9 +10,11 @@ import './jst-orders.css'
 import { formatBeijingDate } from '../../shared/beijing-time'
 import { numCell } from '../shipment/shipment-shared'
 import { api } from '../../shared/api/client'
+import { AppPagination } from '../../shared/components/AppPagination'
 import { createCustomer, listCustomers } from '../../shared/api/customer'
 import { claimShipment, exportShipments, listRelatedShipments } from '../../shared/api/shipment'
 import OrderLinksSheet from './OrderLinksSheet'
+import ShipmentClaimQueue from '../shipment/ShipmentClaimQueue'
 import type { RelatedShipment } from '../../shared/api/shipment'
 import { listUsers } from '../../shared/api/system'
 import { usePermissions } from '../../shared/hooks/permissions'
@@ -156,6 +158,7 @@ export default function JstOrdersPage() {
   const [onlineNo, setOnlineNo] = useState('')
   const [filters, setFilters] = useState({ date_from: yesterday, date_to: today, online_no: '' })
   const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
   const [mine, setMine] = useState(false)
   const [includeCancelled, setIncludeCancelled] = useState(false)
   const [sort, setSort] = useState<'newest' | 'oldest'>('newest')
@@ -167,6 +170,7 @@ export default function JstOrdersPage() {
   const [relatedRows, setRelatedRows] = useState<RelatedShipment[]>([])
   const [relatedChecked, setRelatedChecked] = useState<number[]>([])
   const [linksOpen, setLinksOpen] = useState(false)
+  const [queueOpen, setQueueOpen] = useState(false)
   const [selectedKeys, setSelectedKeys] = useState<(string | number)[]>([])
   const [claimCustomer, setClaimCustomer] = useState<number | null>(null)
   const [claimOwner, setClaimOwner] = useState<number | null>(null)
@@ -185,13 +189,14 @@ export default function JstOrdersPage() {
     setClaimNew(newCustomerFields())
   }
   const orders = useQuery({
-    queryKey: ['jst-orders', filters, page, mine, sort, includeCancelled],
+    queryKey: ['jst-orders', filters, page, pageSize, mine, sort, includeCancelled],
     queryFn: () => api.get<{
       items: JstOrder[]
       has_next: boolean
       total: number
     }>('/orders/jst', {
-      ...filters, online_no: filters.online_no || undefined, page, mine, sort, include_cancelled: includeCancelled,
+      ...filters, online_no: filters.online_no || undefined, page, page_size: pageSize, mine, sort,
+      include_cancelled: includeCancelled,
     }),
     retry: false, refetchOnWindowFocus: false,
   })
@@ -306,8 +311,10 @@ export default function JstOrdersPage() {
 
   return (
     <div className="page-container">
+      {queueOpen && <ShipmentClaimQueue initial={{ kind: 'customer' }} onClose={() => setQueueOpen(false)} />}
       <PageHeader title="订单中心" subtitle="CRM 销售订单与已同步的聚水潭业务订单"
         extra={<div style={{ display: 'flex', gap: 8 }}>
+          <Button size="small" theme="light" type="primary" onClick={() => setQueueOpen(true)}>待认领</Button>
           <Button size="small" theme="light" onClick={() => setLinksOpen(true)}>对照维护</Button>
           <Button size="small" theme="light"
             onClick={() => exportShipments({ date_from: filters.date_from, date_to: filters.date_to })}>导出出货明细</Button>
@@ -421,13 +428,9 @@ export default function JstOrdersPage() {
           ]} /></div>}
         {/* 2026-12-11 主人：分页常驻，不管多少条都要显示（含总数），不再以 20 条为门槛 */}
         {orders.data && <div className="jst-orders-pagination">
-          <Pagination
-            currentPage={page}
-            pageSize={20}
-            total={orders.data.total}
-            showTotal
-            onPageChange={(next: number) => setPage(next)}
-          />
+          <AppPagination page={page} pageSize={pageSize} total={orders.data.total} showTotal
+            onPageChange={(next) => setPage(next)}
+            onPageSizeChange={(size) => { setPageSize(size); setPage(1) }} />
         </div>}
       </SectionCard>
       <Modal

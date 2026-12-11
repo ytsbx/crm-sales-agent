@@ -1283,7 +1283,7 @@ async def _board_amounts(session: AsyncSession, rows: list[JstShipment]):
 
 async def board_shipments(
     session: AsyncSession, *, user: CurrentUser, start: datetime, view: str,
-    entry: str, supply_only: bool | None, page: int,
+    entry: str, supply_only: bool | None, page: int, page_size: int = 20,
 ) -> dict:
     owner_ids = await scoped_owner_ids(session, user)
     customer_view = view == "customers"
@@ -1321,7 +1321,7 @@ async def board_shipments(
         staff_blank=is_unassigned and not customer_view,
         queue_kind="customer" if customer_view and is_unassigned else None,
         board_owner_ids=owner_ids, board_sku=entry if is_product else None,
-        page=page, page_size=20,
+        page=page, page_size=page_size,
     )
     amounts, first_shipments = {}, {}
     if items and view in ("amount", "customers"):

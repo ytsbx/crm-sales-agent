@@ -427,6 +427,7 @@ async def list_jst_orders(
     date_from: date,
     date_to: date,
     page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
     online_no: str | None = Query(None, min_length=1, max_length=100),
     user: CurrentUser = Depends(require_permission("order:view")),
     session: AsyncSession = Depends(get_db),
@@ -451,7 +452,7 @@ async def list_jst_orders(
         visible_ids = [user.id] if owner_ids is None or user.id in owner_ids else []
     result = await read_orders(
         session, date_from, date_to, page, online_no, owner_ids=visible_ids, sort=sort,
-        include_cancelled=include_cancelled,
+        include_cancelled=include_cancelled, page_size=page_size,
     )
     rows = [row for row in result["items"] if row["origin"] == "jst"]
     order_ids = [int(row["order_id"]) for row in rows]

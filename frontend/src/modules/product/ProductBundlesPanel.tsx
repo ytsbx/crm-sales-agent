@@ -2,10 +2,11 @@ import { useState } from 'react'
 import { displayName } from '../../shared/display-name'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, Dropdown, Pagination, Popconfirm, Spin, Tag, Toast } from '@douyinfe/semi-ui'
+import { Button, Dropdown, Popconfirm, Spin, Tag, Toast } from '@douyinfe/semi-ui'
 import { api } from '../../shared/api/client'
 import type { PageResult, Sku } from '../../shared/types'
 import { usePermissions } from '../../shared/hooks/permissions'
+import { AppPagination } from '../../shared/components/AppPagination'
 import SectionCard from '../../shared/components/SectionCard'
 import SkuImageCell from './SkuImageCell'
 import { deleteFile, listBusinessFilesBatch } from '../../shared/api/file'
@@ -19,6 +20,7 @@ export default function ProductBundlesPanel({ productId, onEdit, onImages, onTog
   onToggle: (sku: Sku) => void
 }) {
   const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
   const { can } = usePermissions()
   const queryClient = useQueryClient()
   const canManageImages = can('product:manage') && can('file:manage')
@@ -32,8 +34,8 @@ export default function ProductBundlesPanel({ productId, onEdit, onImages, onTog
     onError: (error: Error) => Toast.error(error.message || '删除失败'),
   })
   const query = useQuery({
-    queryKey: ['product-bundles', productId, page],
-    queryFn: () => api.get<PageResult<Bundle>>(`/products/${productId}/bundles`, { page, page_size: 20 }),
+    queryKey: ['product-bundles', productId, page, pageSize],
+    queryFn: () => api.get<PageResult<Bundle>>(`/products/${productId}/bundles`, { page, page_size: pageSize }),
   })
   const skuIds = (query.data?.items ?? []).map((row) => row.id)
   const imagesQuery = useQuery({
@@ -118,7 +120,8 @@ export default function ProductBundlesPanel({ productId, onEdit, onImages, onTog
             </div>
           </article>})}
         </div>
-        <div className="bundle-pagination"><Pagination currentPage={page} pageSize={20} total={query.data.total} onPageChange={setPage} /></div>
+        <div className="bundle-pagination"><AppPagination page={page} pageSize={pageSize} total={query.data.total}
+          onPageChange={setPage} onPageSizeChange={(size) => { setPageSize(size); setPage(1) }} /></div>
       </>}
 
   </SectionCard>

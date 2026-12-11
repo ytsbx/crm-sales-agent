@@ -3,10 +3,11 @@ import { displayName } from '../../shared/display-name'
 import { useDebouncedValue } from '../../shared/use-debounced-value'
 import { Link, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Button, Input, Pagination, Select, Spin, Table } from '@douyinfe/semi-ui'
+import { Button, Input, Select, Spin, Table } from '@douyinfe/semi-ui'
 
 import { listProductBundles, type ProductBundle } from '../../shared/api/product'
 import { emptyText } from '../../shared/hooks/emptyText'
+import { AppPagination } from '../../shared/components/AppPagination'
 import SectionCard from '../../shared/components/SectionCard'
 import StatusDot from '../../shared/components/StatusDot'
 import { BundleCover } from './bundle-shared'
@@ -219,13 +220,9 @@ export default function ProductBundleCatalogPanel() {
               })}
             </div>
             <div className="bundle-catalog-pagination">
-              <Pagination
-                total={total}
-                currentPage={page}
-                pageSize={pageSize}
-                showSizeChanger={false}
-                onPageChange={(next: number) => setPage(next)}
-              />
+              <AppPagination page={page} pageSize={pageSize} total={total}
+                onPageChange={(next) => setPage(next)}
+                onPageSizeChange={(size) => { setPageSize(size); setPage(1) }} />
               <span className="bundle-catalog-total">共 {total.toLocaleString('zh-CN')} 个套装</span>
             </div>
           </>

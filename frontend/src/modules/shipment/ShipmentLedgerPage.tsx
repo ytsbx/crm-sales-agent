@@ -2,11 +2,12 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Banner, Button, DatePicker, Input, Modal, Pagination, Select, SideSheet, Spin, Switch, Table, Tabs, Tag, Toast, Tooltip,
+  Banner, Button, DatePicker, Input, Modal, Select, SideSheet, Spin, Switch, Table, Tabs, Tag, Toast, Tooltip,
 } from '@douyinfe/semi-ui'
 import { IconChevronDown, IconChevronUp, IconInfoCircle, IconSetting } from '@douyinfe/semi-icons'
 
 import { createCustomer, listCustomers } from '../../shared/api/customer'
+import { AppPagination } from '../../shared/components/AppPagination'
 import {
   changeShipmentItemPrice, claimShipment, exportShipments, getShipment, listBuyerLinks, listDrpLinks, listSalesLinks, listShipments,
   saveBuyerLink, saveDrpLink, saveSalesLink, shipmentFacets, shipmentOrderReconcile,
@@ -81,6 +82,8 @@ export default function ShipmentLedgerPage() {
   const recUnlinkedBatches = recItems.reduce((s, r) => (r.crm_order_id === null ? s + r.batch_count : s), 0)
   const recRows = recShowUnlinked ? recItems : recLinked
   const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
+  const [linkPageSize, setLinkPageSize] = useState(20)
   const [range, setRange] = useState<[string, string] | null>(null)
   const [attribution, setAttribution] = useState<string | undefined>(undefined)
   const [keyword, setKeyword] = useState('')
@@ -102,14 +105,14 @@ export default function ShipmentLedgerPage() {
   // 关键词搜索跨状态找单：有关键词时chips让位（等同「全部」），避免搜无价单搜不到
   const effectiveStatus = keyword ? undefined : (ledgerStatus === 'all' ? undefined : ledgerStatus)
   const listQuery = {
-    page, page_size: 20,
+    page, page_size: pageSize,
     date_from: range?.[0], date_to: range?.[1],
     attribution, amount_status: effectiveStatus, keyword: keyword || undefined,
     shop_id: shopFilter, order_type: typeFilter,
     exclude_voided: !showVoided,
   }
   const query = useQuery({
-    queryKey: ['shipments', page, range, attribution, effectiveStatus, keyword, shopFilter, typeFilter, showVoided],
+    queryKey: ['shipments', page, pageSize, range, attribution, effectiveStatus, keyword, shopFilter, typeFilter, showVoided],
     queryFn: () => listShipments(listQuery),
     enabled: tab === 'ledger',
   })
@@ -144,17 +147,17 @@ export default function ShipmentLedgerPage() {
   })
   const salesLinks = useQuery({
     queryKey: ['shipment-sales-links', linkPage],
-    queryFn: () => listSalesLinks({ page: linkPage, page_size: 20 }),
+    queryFn: () => listSalesLinks({ page: linkPage, page_size: linkPageSize }),
     enabled: sheetOpen && sheetTab === 'sales',
   })
   const buyerLinks = useQuery({
     queryKey: ['shipment-buyer-links', linkPage],
-    queryFn: () => listBuyerLinks({ page: linkPage, page_size: 20 }),
+    queryFn: () => listBuyerLinks({ page: linkPage, page_size: linkPageSize }),
     enabled: sheetOpen && sheetTab === 'buyers',
   })
   const drpLinks = useQuery({
     queryKey: ['shipment-drp-links', linkPage],
-    queryFn: () => listDrpLinks({ page: linkPage, page_size: 20 }),
+    queryFn: () => listDrpLinks({ page: linkPage, page_size: linkPageSize }),
     enabled: sheetOpen && sheetTab === 'drp',
   })
 
@@ -473,10 +476,9 @@ export default function ShipmentLedgerPage() {
                 empty="没有符合条件的出库单"
               />
               <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
-                <Pagination
-                  currentPage={page} pageSize={20} total={query.data?.total ?? 0}
+                <AppPagination page={page} pageSize={pageSize} total={query.data?.total ?? 0}
                   onPageChange={setPage}
-                />
+                  onPageSizeChange={(size) => { setPageSize(size); setPage(1) }} />
               </div>
             </>
           )}
@@ -560,7 +562,8 @@ export default function ShipmentLedgerPage() {
             ]}
           />
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
-            <Pagination currentPage={linkPage} pageSize={20} total={buyerLinks.data?.total ?? 0} onPageChange={setLinkPage} />
+            <AppPagination page={linkPage} pageSize={linkPageSize} total={buyerLinks.data?.total ?? 0}
+              onPageChange={setLinkPage} onPageSizeChange={(size) => { setLinkPageSize(size); setLinkPage(1) }} />
           </div>
         </Tabs.TabPane>
         <Tabs.TabPane tab="分销商对照" itemKey="drp">
@@ -584,7 +587,8 @@ export default function ShipmentLedgerPage() {
             ]}
           />
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
-            <Pagination currentPage={linkPage} pageSize={20} total={drpLinks.data?.total ?? 0} onPageChange={setLinkPage} />
+            <AppPagination page={linkPage} pageSize={linkPageSize} total={drpLinks.data?.total ?? 0}
+              onPageChange={setLinkPage} onPageSizeChange={(size) => { setLinkPageSize(size); setLinkPage(1) }} />
           </div>
         </Tabs.TabPane>
         <Tabs.TabPane tab="业务员映射" itemKey="sales">
@@ -617,7 +621,8 @@ export default function ShipmentLedgerPage() {
             ]}
           />
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
-            <Pagination currentPage={linkPage} pageSize={20} total={salesLinks.data?.total ?? 0} onPageChange={setLinkPage} />
+            <AppPagination page={linkPage} pageSize={linkPageSize} total={salesLinks.data?.total ?? 0}
+              onPageChange={setLinkPage} onPageSizeChange={(size) => { setLinkPageSize(size); setLinkPage(1) }} />
           </div>
         </Tabs.TabPane>
         </Tabs>

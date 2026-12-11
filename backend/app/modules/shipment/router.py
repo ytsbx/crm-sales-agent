@@ -287,12 +287,13 @@ async def shipment_board_details(
     entry: str = Query(min_length=1, max_length=64),
     supply_only: bool | None = None,
     page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
     user: CurrentUser = Depends(require_permission("order:view")),
     session: AsyncSession = Depends(get_db),
 ):
     return ok(await svc.board_shipments(
         session, user=user, start=_parse_dt(day.isoformat()), view=view,
-        entry=entry, supply_only=supply_only, page=page,
+        entry=entry, supply_only=supply_only, page=page, page_size=page_size,
     ))
 
 
@@ -305,12 +306,13 @@ async def list_claim_queue(
     keyword: str | None = Query(None, max_length=100),
     supply_only: bool | None = None,
     page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
 ):
     start = _parse_dt(day.isoformat()) if day else None
     items, total, _ = await svc.list_shipments(
         session, date_from=start,
         date_to=start + timedelta(days=1, microseconds=-1) if start else None,
-        supply_only=supply_only, keyword=keyword, page=page, page_size=20,
+        supply_only=supply_only, keyword=keyword, page=page, page_size=page_size,
         queue_kind=kind, queue_owner_ids=await scoped_owner_ids(session, user),
     )
     # 公共认领池只显示识别所需的线索。

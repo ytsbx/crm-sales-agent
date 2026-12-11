@@ -1,5 +1,9 @@
 """Persist 聚水潭 order records independently of CRM accounting orders."""
 
+import asyncio
+import json
+import os
+from pathlib import Path
 from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 
@@ -9,12 +13,32 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.base import Base
+from app.core.config import settings
 from app.core.timebase import BUSINESS_TZ, business_day_start, to_business
 from app.modules.customer.model import Customer
 from app.modules.order.jst_order_read import assigned_orders_stmt, business_channel
 from app.modules.order.model import SalesOrder
 from app.modules.shipment.model import JstShipment
 from app.modules.user.model import User
+
+
+async def read_page(params):
+    helper = Path(__file__).with_name("jst_order_read.py")
+    process = await asyncio.create_subprocess_exec(
+        settings.jst_product_reader_python, str(helper), settings.jst_product_bridge_root,
+        json.dumps(params), stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+        env={k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "LC_ALL", "TZ")},
+    )
+    try:
+        stdout, _ = await asyncio.wait_for(process.communicate(), timeout=30)
+    except BaseException:
+        if process.returncode is None:
+            process.kill()
+        await process.wait()
+        raise
+    if process.returncode or len(stdout) > 2_000_000:
+        raise ValueError("聚水潭订单页读取失败，未导入本批")
+    return json.loads(stdout)
 
 
 class JstOrder(Base):
@@ -77,6 +101,7 @@ async def import_orders(session, records: list[dict], *, captured_at: datetime, 
 async def read_orders(
     session, start: date, end: date, page: int, order_no: str | None,
     *, owner_ids: list[int] | None, sort: Literal["newest", "oldest"], include_cancelled: bool = True,
+    page_size: int = 20,
 ) -> dict:
     start_at = business_day_start(start.year, start.month, start.day)
     day_after = end + timedelta(days=1)
@@ -140,7 +165,7 @@ async def read_orders(
     order_by = [column.desc() if sort == "newest" else column.asc() for column in columns]
     total = await session.scalar(select(func.count()).select_from(union))
     keys = (await session.execute(
-        select(union).order_by(*order_by).offset((page - 1) * 20).limit(20),
+        select(union).order_by(*order_by).offset((page - 1) * page_size).limit(page_size),
     )).all()
     external_ids = [key.record_id for key in keys if key.origin == "jst"]
     crm_ids = [key.record_id for key in keys if key.origin == "crm"]
