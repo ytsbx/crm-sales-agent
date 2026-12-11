@@ -9355,3 +9355,11 @@
 
 - 订单中心客户栏及认领弹窗显示已同步的收件人和手机号尾号，供销单显示分销商名称或编号。支持按收件人和分销商查找，保留订单数据范围。无可认领出库批次时不显示认领按钮。
 - 30 项订单读取及出货认领回归通过。前端打包通过，隔离浏览器验证了线索展示、缺批次时的入口状态及建档认领。未部署。
+
+## 2026-12-11 生产发布 411ff7ed
+
+- 内容：订单中心分页常驻并显示总数；订单认领弹窗支持当场建档、默认业务员保留原归属；订单客户栏展示收件人/手机尾号与分销商线索；工作台卡片改「昨日出货单数」。
+- 修复：前端 3 处既有类型错误（发货面板未用 Button、出货业绩 rowKey 可空、工作台未用 BoardPayload）；product/router 的 f-string 内嵌 re.sub 反斜杠改为提前计算，兼容发布工具 Python 3.10 语法检查。
+- 迁移：f2b7c4d91e63 → e2f3a4b5c6d7 共 10 个（出货台账四表、商品回写、业务员字典、jst_o_id、订单写回队列、jst_orders 镜像、分销商字典、改价留痕、基础售价快照），全部为新增表/列。
+- 发布前备份：/opt/crm-sales-agent/backup/db-20261211093612.dump；发布备份：/opt/crm-sales-agent/backup/unified-411ff7ed9b86-v53qwll3。
+- 结果：release verified；crm-sales.service active；/health status up、database ok；https://crm.mandla.cn 返回 200。
