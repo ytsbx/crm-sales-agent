@@ -103,7 +103,8 @@ export default function AppLayout() {
   // 从前直接隐藏入口，用户分不清"没权限"和"没做这个功能"。
   const menuGroups = visibleMenuGroups(user)
   const detailMatch = location.pathname.match(
-    /^\/(customers|products|opportunities|quotes|orders|order-drafts|samples)\/(?:\d+|bundles\/\d+)$/,
+    // `jst/\d+`：聚水潭订单详情 /orders/jst/:orderId，也要开独立页签
+    /^\/(customers|products|opportunities|quotes|orders|order-drafts|samples)\/(?:\d+|bundles\/\d+|jst\/\d+)$/,
   )
   const detailLabel = detailMatch
     ? (detailMatch[1] === 'products' && location.pathname.startsWith('/products/bundles/')
