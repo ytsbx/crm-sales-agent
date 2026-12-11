@@ -170,7 +170,8 @@ function RankGroup({ title, summary, tone, rows, empty, extra }: {
           ))}
         </ul>
       )}
-      {rows.length > 0 && <AppPagination className="wb-rank__pages"
+      {/* 只有超过一页才出现分页条：几条人的榜单挂一个「‹ 1 › 每页条数」很突兀（2026-12-11 主人）。 */}
+      {rows.length > pageSize && <AppPagination className="wb-rank__pages"
         page={currentPage} pageSize={pageSize} total={rows.length}
         onPageChange={setPage}
         onPageSizeChange={(size) => { setPageSize(size); setPage(1) }} />}
