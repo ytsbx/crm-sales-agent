@@ -20,7 +20,7 @@ from app.modules.shipment import service as svc
 from app.modules.shipment.model import (
     ATTR_AUTO, ATTR_CLAIMED, ATTR_UNATTRIBUTED,
     AMOUNT_ANOMALY, AMOUNT_NO_PRICE, AMOUNT_PENDING, AMOUNT_VERIFIED,
-    JstBuyerLink, JstDrpLink, JstSalesLink, JstShipment, JstShipmentItem,
+    JstBuyerLink, JstDrpLink, JstDrpPartner, JstSalesLink, JstShipment, JstShipmentItem,
 )
 from app.modules.user.model import User
 from conftest import SyncSessionAsAsync, make_engine, make_user
@@ -34,8 +34,8 @@ NOW = datetime(2026, 12, 9, 6, 0, tzinfo=UTC)
 @pytest.fixture
 def ledger():
     engine = make_engine()
-    for model in (JstShipment, JstShipmentItem, JstBuyerLink, JstDrpLink, JstSalesLink,
-                  JstShipmentPriceChange, ExternalSyncWatermark, IntegrationLog, AuditLog):
+    for model in (JstShipment, JstShipmentItem, JstBuyerLink, JstDrpLink, JstDrpPartner,
+                  JstSalesLink, JstShipmentPriceChange, ExternalSyncWatermark, IntegrationLog, AuditLog):
         model.__table__.create(engine, checkfirst=True)
     from app.modules.order.model import SalesOrder
     SalesOrder.__table__.create(engine, checkfirst=True)
@@ -804,3 +804,48 @@ async def test_claim_supply_links_distributor_first(ledger):
     await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
     new = db.scalar(select(JstShipment).where(JstShipment.io_id == 23))
     assert new.customer_id == 56 and new.attribution_basis == 'drp_link'
+
+
+@pytest.mark.anyio
+async def test_drp_partner_sync_is_idempotent(ledger):
+    """分销商档案同步：按 drp_co_id 幂等 upsert，重复跑不产生重复行。"""
+    db, session = ledger
+
+    async def fake_reader():
+        return [
+            {'drp_co_id': '14795775', 'name': '每时美家奇门分销', 'salesman': '张晟源（阿福）', 'status': '启用'},
+            {'drp_co_id': '16211149', 'name': '创易家-天初', 'salesman': '张晟源（阿福）', 'status': '启用'},
+            {'drp_co_id': '', 'name': '缺编号脏数据'},
+        ]
+
+    first = await svc.sync_drp_partners(session, reader=fake_reader)
+    assert first == {'fetched': 3, 'inserted': 2, 'updated': 0, 'skipped': 1}
+    second = await svc.sync_drp_partners(session, reader=fake_reader)
+    assert second == {'fetched': 3, 'inserted': 0, 'updated': 2, 'skipped': 1}
+    assert len(db.scalars(select(JstDrpPartner)).all()) == 2
+
+
+@pytest.mark.anyio
+async def test_supply_staff_falls_back_to_drp_partner(ledger):
+    """供销单面单没业务员时，按分销商档案的负责业务员补；线下单不兜。"""
+    db, session = ledger
+    db.add(JstDrpPartner(drp_co_id='DRP-X', name='每时美家奇门分销', salesman='张晟源（阿福）'))
+    db.commit()
+
+    supply, _ = await svc.upsert_shipment(session, row(
+        31, shop_name='天猫-每时美家', order_type='普通订单,供销Plus',
+        drp_co_id_from='DRP-X', order_staff_name='',
+    ), now=NOW)
+    assert supply.sales_staff_name == '张晟源（阿福）'
+
+    offline, _ = await svc.upsert_shipment(session, row(
+        32, shop_name='线下批发', order_type='普通订单',
+        drp_co_id_from='DRP-X', order_staff_name='',
+    ), now=NOW)
+    assert offline.sales_staff_name is None
+
+    written, _ = await svc.upsert_shipment(session, row(
+        33, shop_name='天猫-每时美家', order_type='普通订单,供销Plus',
+        drp_co_id_from='DRP-X', order_staff_name='刘倩倩（倩倩）',
+    ), now=NOW)
+    assert written.sales_staff_name == '刘倩倩（倩倩）'

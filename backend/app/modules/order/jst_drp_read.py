@@ -23,7 +23,24 @@ if __name__ == "__main__":
     os.chdir(bridge_root)
     with contextlib.redirect_stdout(io.StringIO()):
         from app.clients.jst_client import JSTClient
-        result = JSTClient(db=None)._signed_request(
-            "POST", "jushuitan.distributor.query", params, log_to_db=False,
-        )
-    print(json.dumps(parse_page(result, params["page_index"]), ensure_ascii=False, default=str))
+        client = JSTClient(db=None)
+        if params.get("all_pages"):
+            # 全量档案模式（2026-12-11）：一次进程翻完所有页，供分销商字典同步用
+            items, page = [], int(params.get("page_index", 1))
+            while page <= 200:
+                result = client._signed_request(
+                    "POST", "jushuitan.distributor.query",
+                    {"page_index": page, "page_size": 50}, log_to_db=False,
+                )
+                chunk = parse_page(result, page)
+                items.extend(chunk["items"])
+                if not chunk["has_next"]:
+                    break
+                page += 1
+            payload = {"items": items}
+        else:
+            result = client._signed_request(
+                "POST", "jushuitan.distributor.query", params, log_to_db=False,
+            )
+            payload = parse_page(result, params["page_index"])
+    print(json.dumps(payload, ensure_ascii=False, default=str))

@@ -244,6 +244,15 @@ async def run_jst_shipment_sync_job() -> None:
         await send_sync_failure_alert(error, stage="供销已付金额同步")
 
 
+async def run_jst_drp_sync_job() -> None:
+    """每天一次：同步聚水潭「我的分销商」档案（名字 + 负责业务员）。
+
+    奇门分销单在订单接口是盲区，出库单只有分销商编号，这张字典补名字和业务员。
+    """
+    from app.modules.shipment.service import run_drp_sync_job
+    await run_drp_sync_job()
+
+
 async def run_jst_writeback_job() -> None:
     """商品资料回写一档出箱：每 5 分钟把人工改过的差量发去聚水潭。"""
     from app.modules.product.writeback import run_writeback_job
@@ -302,6 +311,10 @@ def start_scheduler() -> None:
     if settings.jst_shipment_sync_enabled:
         scheduler.add_job(run_jst_shipment_sync_job, 'cron', hour=settings.jst_shipment_sync_hour,
                           minute=0, id='jst_shipment_sync', name='出货台账同步（每日）',
+                          max_instances=1, coalesce=True, misfire_grace_time=3600)
+        # 档案放在台账之后半小时：台账先落昨天的单，再把分销商名字/业务员补齐
+        scheduler.add_job(run_jst_drp_sync_job, 'cron', hour=settings.jst_shipment_sync_hour,
+                          minute=30, id='jst_drp_sync', name='分销商档案同步（每日）',
                           max_instances=1, coalesce=True, misfire_grace_time=3600)
     if settings.jst_product_writeback_enabled:
         scheduler.add_job(run_jst_writeback_job, 'interval', minutes=settings.jst_product_writeback_minutes,

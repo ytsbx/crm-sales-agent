@@ -44,6 +44,7 @@ from app.modules.shipment.model import (
     ATTR_UNATTRIBUTED,
     JstBuyerLink,
     JstDrpLink,
+    JstDrpPartner,
     JstSalesLink,
     JstShipment,
     JstShipmentItem,
@@ -81,7 +82,7 @@ def _dt(value) -> datetime | None:
     if not value:
         return None
     text = str(value).strip()
-    for fmt in (FORMAT, "%Y-%m-%d %H:%M", "%Y-%m-%d"):
+    for fmt in (FORMAT, "%Y-%m-%d %H:%M", "%Y-%m-%d", "%Y/%m/%d %H:%M:%S", "%Y/%m/%d"):
         try:
             return datetime.strptime(text, fmt).replace(tzinfo=LOCAL)
         except ValueError:
@@ -330,7 +331,19 @@ async def upsert_shipment(session: AsyncSession, row: dict, *, now: datetime) ->
     existing.free_amount = _dec(row.get("free_amount"))
     existing.amount_status = amount_status
     existing.amount_issues = issues or None
-    existing.sales_staff_name = _text(row.get("order_staff_name"))
+    staff_name = _text(row.get("order_staff_name"))
+    # 供销单面单常不带业务员（奇门分销平台不回传），按分销商档案的负责业务员兜底；
+    # 线下单不兜，避免把档案归属错安到零售单上（2026-12-11 主人口径）。
+    if not staff_name and existing.drp_co_id_from and SUPPLY_KEYWORD in (existing.order_type or ""):
+        partner_sales = (await session.execute(
+            select(JstDrpPartner.salesman).where(
+                JstDrpPartner.drp_co_id == existing.drp_co_id_from,
+                JstDrpPartner.salesman.is_not(None),
+            )
+        )).scalars().first()
+        if partner_sales:
+            staff_name = partner_sales
+    existing.sales_staff_name = staff_name
     existing.creator_name = _text(row.get("creator_name"))
     existing.raw = row
     existing.raw_digest = digest
@@ -585,6 +598,78 @@ async def run_sync_job() -> None:
         await send_sync_failure_alert(error)
 
 
+# ---------------------------------------------------------------- 分销商档案
+
+
+async def _read_all_drp_partners() -> list[dict]:
+    """一次进程翻完聚水潭「我的分销商」档案（548 家 / 11 页）。"""
+    helper = Path(__file__).resolve().parents[1] / "order" / "jst_drp_read.py"
+    process = await asyncio.create_subprocess_exec(
+        settings.jst_product_reader_python, str(helper),
+        settings.jst_product_bridge_root,
+        json.dumps({"all_pages": True, "page_index": 1}, ensure_ascii=False),
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+        env={k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "LC_ALL", "TZ")},
+    )
+    try:
+        stdout, _ = await asyncio.wait_for(process.communicate(), timeout=180)
+    except BaseException:
+        if process.returncode is None:
+            process.kill()
+        await process.wait()
+        raise
+    if process.returncode:
+        raise ValueError("聚水潭分销商档案读取失败，请稍后重试")
+    return json.loads(stdout).get("items") or []
+
+
+async def sync_drp_partners(session: AsyncSession, *, reader=None) -> dict:
+    """把聚水潭分销商档案同步成字典（2026-12-11 主人口径）。
+
+    为什么单独同步：奇门分销单（淘宝/拼多多）在订单接口是盲区，出库单上只有
+    drp_co_id_from 一串编号，名字和负责业务员只能从「我的分销商」档案取。
+    这里按 drp_co_id 幂等 upsert，档案里没有的人不删（历史单仍要显示名字）。
+    """
+    items = await (reader or _read_all_drp_partners)()
+    inserted = updated = skipped = 0
+    for item in items:
+        drp_id = _text(item.get("drp_co_id"))
+        if not drp_id:
+            skipped += 1
+            continue
+        row = (await session.execute(
+            select(JstDrpPartner).where(JstDrpPartner.drp_co_id == drp_id)
+        )).scalars().first()
+        if row is None:
+            row = JstDrpPartner(drp_co_id=drp_id)
+            session.add(row)
+            inserted += 1
+        else:
+            updated += 1
+        row.name = _text(item.get("name")) or row.name
+        row.salesman = _text(item.get("salesman")) or row.salesman
+        row.status = _text(item.get("status"))
+        row.modified = _dt(item.get("modified"))
+    session.add(IntegrationLog(
+        integration_type="jst_drp_partner", provider="jushuitan", direction="inbound",
+        business_type="drp_partner_sync", status="success",
+        response_data={"fetched": len(items), "inserted": inserted, "updated": updated, "skipped": skipped},
+    ))
+    await session.commit()
+    return {"fetched": len(items), "inserted": inserted, "updated": updated, "skipped": skipped}
+
+
+async def run_drp_sync_job() -> None:
+    """调度器入口：自己开会话，失败发管理员告警，不炸调度器。"""
+    try:
+        async with SessionLocal() as session:
+            result = await sync_drp_partners(session)
+        logger.info("分销商档案同步：%s", result)
+    except Exception as error:  # noqa: BLE001
+        logger.exception("分销商档案定时同步失败")
+        await send_sync_failure_alert(error, stage="分销商档案同步")
+
+
 # ---------------------------------------------------------------- 认领与对照
 
 
@@ -675,6 +760,13 @@ async def claim_shipment(
         if queue_user is not None and link.customer_id not in (None, customer_id):
             raise AppError(ErrorCode.VERSION_CONFLICT, "这家分销商已有客户对照，请先核对客户档案", 409)
         link.customer_id = customer_id
+        # 对照表带上分销商名字，界面上不再只有一串编号（字典同步后才查得到）
+        if not (link.drp_name or "").strip():
+            partner_name = (await session.execute(
+                select(JstDrpPartner.name).where(JstDrpPartner.drp_co_id == drp_key)
+            )).scalars().first()
+            if partner_name:
+                link.drp_name = partner_name
         link.confirmed_by = operator_id
         link.confirmed_at = moment
         backfill_key = ("drp", drp_key)
