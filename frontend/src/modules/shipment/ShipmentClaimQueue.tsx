@@ -235,8 +235,8 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
   // 第二行统一带身份前缀，避免"名字/编号/收件人"混在一起看不懂（2026-12-11 主人反馈）。
   // 分销商编号是聚水潭内部号，对人不友好，没有名字时宁可不显示，退回收件人。
   const clue = (row: PendingShipment) => {
-    if (row.distributor_name) return `分销商 · ${row.distributor_name}`
-    if (row.receiver_name) return `收件人 · ${row.receiver_name}`
+    if (row.distributor_name) return row.distributor_name
+    if (row.receiver_name) return row.receiver_name
     if (row.drp_co_id_from) return '分销商待核对'
     return showClaimActions ? '暂无买家信息' : ''
   }
@@ -298,12 +298,17 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
                     )}
                   </div>
                 ) },
-                { title: '店铺 / 买家', dataIndex: 'shop_name', width: 200, render: (name: string | null, row: PendingShipment) => (
-                  <div className="claim-queue__stack">
-                    <span className="claim-queue__ellipsis" title={name || ''}>{name || '—'}</span>
-                    {clue(row) && <span className="claim-queue__sub claim-queue__ellipsis" title={clue(row)}>{clue(row)}</span>}
-                  </div>
-                ) },
+                { title: '买家 / 店铺', dataIndex: 'shop_name', width: 200, render: (name: string | null, row: PendingShipment) => {
+                  // 主人 2026-12-11：买家放上面，店铺放下面小字，小字不加“店铺”字样。
+                  const buyer = clue(row)
+                  const shop = name || ''
+                  return (
+                    <div className="claim-queue__stack">
+                      <span className="claim-queue__ellipsis" title={buyer || shop}>{buyer || shop || '—'}</span>
+                      {buyer && shop && <span className="claim-queue__sub claim-queue__ellipsis" title={shop}>{shop}</span>}
+                    </div>
+                  )
+                } },
                 // SKU 维度下整页都是同一个 SKU，商品名列没有信息量，不显示
                 ...(breakdown?.view !== 'products' ? [{ title: '出货商品',
                   render: (_: unknown, row: PendingShipment) => (
