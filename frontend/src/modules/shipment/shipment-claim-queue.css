@@ -1,0 +1,139 @@
+/* 工作台 / 出货台账 →「订单明细」侧滑的表格排版（2026-12-11 主人要求「分页做好一点」）。
+
+   改之前的样子：
+   - 侧滑 1040px，表格还带 scroll.x 650，商品名一长就把「操作」列顶到屏幕外，
+     要横着拖才能点到「认领到我」；
+   - 一行堆三段字（出库单号 / 订单号 / 日期），行高快 70px，一屏只放 9 条；
+   - 表头跟着整页滚走，翻到第 2 页就不知道哪列是哪列；
+   - 页码条跟着内容跑，97 条要滚到底才看得见。
+
+   现在的做法：列宽按内容分配、商品列单行省略、表头固定、表格体自己滚、
+   页码条贴在底部。只圈 .claim-queue，不动全站表格规则。 */
+
+.claim-queue .semi-sidesheet-header {
+  padding: 18px 20px 10px;
+}
+
+.claim-queue .semi-sidesheet-body {
+  padding: 0 20px 12px;
+}
+
+/* 顶部信息条：日期 / 渠道 / 总张数做成小标签，一眼扫完 */
+.claim-queue__meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 2px 0 12px;
+  font-size: 12px;
+  color: var(--crm-text-3);
+}
+
+.claim-queue__chip {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 6px;
+  background: #f3f5f9;
+  color: #4b5563;
+  font-size: 12px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.claim-queue__chip--count {
+  background: #eef3ff;
+  color: #2f5fe0;
+  font-weight: 600;
+}
+
+.claim-queue__hint {
+  color: #98a1ad;
+}
+
+.claim-queue__link {
+  font-size: 12px;
+  margin-left: auto;
+}
+
+/* 表头：白底固定，表格体在下面自己滚（scroll.y 由组件传入）。
+   全站表头底色是 transparent，这里必须盖成实色，否则滚上来的行会透出来。 */
+.claim-queue__table .semi-table-container {
+  border: none;
+}
+
+.claim-queue__table .semi-table-thead > .semi-table-row > .semi-table-row-head {
+  background: #fff !important;
+  border-bottom: 1px solid #e6e9ef !important;
+  padding-top: 8px !important;
+  padding-bottom: 8px !important;
+}
+
+.claim-queue__table .semi-table-tbody > .semi-table-row > .semi-table-row-cell {
+  padding-top: 9px !important;
+  padding-bottom: 9px !important;
+  vertical-align: middle;
+}
+
+/* 单元格内两行：主行（单号 / 店铺名）+ 副行（订单号·日期 / 客户线索）。
+   两行之间只留 2px，行高从 70 收到 48 左右。 */
+.claim-queue__stack {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.claim-queue__primary {
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--crm-text-1);
+}
+
+.claim-queue__sub {
+  font-size: 11px;
+  color: #8b93a1;
+  font-variant-numeric: tabular-nums;
+}
+
+.claim-queue__ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+
+/* 「未归属」不是普通文字，是一个待处理信号：给一块浅橙底，扫列表时先看到它 */
+.claim-queue__unassigned {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 5px;
+  background: #fff4e8;
+  color: #c26a12;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* 商品列：单行省略，鼠标悬停看全文（列上已开 ellipsis） */
+.claim-queue__table .semi-table-tbody .semi-table-row-cell:nth-child(3) {
+  color: #4b5563;
+}
+
+/* 底部页码条：贴着侧滑底部，翻页不用先滚到底 */
+.claim-queue__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 2px 2px;
+  margin-top: 6px;
+  border-top: 1px solid #f0f2f6;
+  font-size: 12px;
+  color: #6b7280;
+  font-variant-numeric: tabular-nums;
+}
