@@ -246,14 +246,20 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
               scroll={{ y: breakdown ? 'calc(100vh - 250px)' : 'calc(100vh - 300px)' }}
               empty={breakdown ? "没有可查看的出库明细" : "当前筛选下没有待认领出库单"} dataSource={queue.data?.items ?? []}
               columns={[
-                { title: '出库单 / 订单', dataIndex: 'io_id', width: 136, render: (id: number, row: PendingShipment) => (
+                // 出库单、订单各占一列：一个是仓库发货批次，一个是客户原始订单，别堆一行
+                { title: '出库单', dataIndex: 'io_id', width: 104, render: (id: number, row: PendingShipment) => (
                   <div className="claim-queue__stack">
                     <span className="claim-queue__primary">{id}</span>
-                    <span className="claim-queue__sub">
-                      {row.o_id ? `订单 ${row.o_id}` : '—'}
-                      {row.io_date ? ` · ${formatBeijingDate(row.io_date).slice(5)}` : ''}
-                    </span>
+                    {/* 侧滑顶部已有日期 chip，行内只在跨日期的待认领队列里补日期 */}
+                    {!breakdown && row.io_date && (
+                      <span className="claim-queue__sub">{formatBeijingDate(row.io_date).slice(5)}</span>
+                    )}
                   </div>
+                ) },
+                { title: '订单', width: 96, render: (_: unknown, row: PendingShipment) => (
+                  row.o_id
+                    ? <span className="claim-queue__order-no">{row.o_id}</span>
+                    : <span className="claim-queue__sub">—</span>
                 ) },
                 { title: '店铺 / 客户线索', dataIndex: 'shop_name', width: 190, render: (name: string | null, row: PendingShipment) => (
                   <div className="claim-queue__stack">
