@@ -356,7 +356,7 @@ export default function ProductSalesCard({
             <Field label="交期(天)" value={sku?.lead_time_days == null ? null : `${sku.lead_time_days} 天`} />
           </FieldGroup>
 
-          <FieldGroup title="销售话术" cols={1} hint="业务员直接照着说">
+          <FieldGroup title="销售话术" cols={1}>
             <Field label="卖点 1" value={sku?.selling_point_1} />
             <Field label="卖点 2" value={sku?.selling_point_2} />
             <Field label="卖点 3" value={sku?.selling_point_3} />
