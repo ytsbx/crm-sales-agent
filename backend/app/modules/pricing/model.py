@@ -50,8 +50,12 @@ class ProductCost(Base, IdMixin):
     sku_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("skus.id"))
     #: 出厂价（成本价），聚水潭 cost_price；NULL = 聚水潭未维护
     factory_cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 4), nullable=True)
-    #: 建议零售价，聚水潭 sale_price；NULL = 聚水潭未维护
+    #: 出厂价 = 基本售价（分销供货价），聚水潭 sale_price；NULL = 聚水潭未维护。
+    #: 注意列名沿用历史叫法 sale_price，语义是"对客供货价"，不是零售价。
     sale_price: Mapped[Decimal | None] = mapped_column(Numeric(14, 4), nullable=True)
+    #: 建议零售价（市场价/吊牌价），聚水潭 market_price；2026-12-12 起同步。
+    #: 与 sale_price 分开：模板里"出厂价"和"建议零售价"是两列。
+    market_price: Mapped[Decimal | None] = mapped_column(Numeric(14, 4), nullable=True)
     #: 历史迁移用：四项是否都填全。新同步数据为 True/False，不再由页面维护。
     cost_complete: Mapped[bool | None] = mapped_column(nullable=True)
     currency: Mapped[str] = mapped_column(String(8), default="CNY")

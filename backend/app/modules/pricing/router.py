@@ -121,27 +121,42 @@ async def update_packing_cost(
 @router.get("/skus/{sku_id}/business-prices")
 async def get_business_prices(
     sku_id: int,
-    _: CurrentUser = Depends(require_permission("product:view")),
+    user: CurrentUser = Depends(require_permission("product:view")),
     session: AsyncSession = Depends(get_db),
 ):
-    """业务端只看两个价格：出厂价和建议零售价。
+    """业务端价格：出厂价 + 建议零售价；单件成本只对价格管理员返回。
 
-    两个数都直接取聚水潭同步到当前价格行的 `cost_price` / `sale_price`，
-    不再读本地四项成本合计，也不再读价格规则里的指导价。标准价已合并进
-    建议零售价，最低保护价属于内部审批口径，不对业务端返回。
+    口径按《产品身份卡 · 销售版》（2026-12-12 对齐）：
+    - 出厂价 = 基本售价（分销供货价），聚水潭 ``sale_price``，全员可见；
+    - 建议零售价 = 市场价/吊牌价，聚水潭 ``market_price``，全员可见；
+    - 单件成本 = 聚水潭 ``cost_price``，成本属公司敏感数据，只有 ``price:manage`` 看得到。
+
+    ``factory_price`` 这条历史字段名现在装的是**出厂价**（sale_price），
+    以前的实现拿它装 cost_price，属于名实错位；前端已同步切到新口径。
     """
     sku = await session.get(Sku, sku_id)
     if sku is None or sku.deleted_at is not None:
         raise AppError(ErrorCode.NOT_FOUND, "SKU 不存在或已删除", 404)
 
+    can_read_cost = "price:manage" in user.permissions
     cost = await svc.get_effective_cost(session, sku_id)
     return ok({
         "sku_id": sku.id,
         "sku_code": sku.sku_code,
-        "factory_price": cost.factory_cost if cost is not None else None,
-        "factory_price_complete": cost.is_complete if cost is not None else False,
+        # 出厂价（基本售价/分销供货价）
+        "factory_price": cost.sale_price if cost is not None else None,
+        "factory_price_complete": cost.sale_price is not None if cost is not None else False,
         "factory_price_effective_from": cost.effective_from if cost is not None else None,
         "factory_price_currency": cost.currency if cost is not None else None,
+        # 建议零售价（市场价/吊牌价）
+        "market_price": cost.market_price if cost is not None else None,
+        "market_price_effective_from": cost.effective_from if cost is not None else None,
+        "market_price_currency": cost.currency if cost is not None else None,
+        # 单件成本（聚水潭 cost_price）：无权限时连值都不下发
+        "cost_price": cost.factory_cost if (cost is not None and can_read_cost) else None,
+        "cost_price_visible": can_read_cost,
+        "cost_price_currency": cost.currency if (cost is not None and can_read_cost) else None,
+        # 历史别名：sale_price 曾被叫「建议零售价」，保留给尚未切换的调用方
         "suggested_retail_price": cost.sale_price if cost is not None else None,
         "suggested_retail_price_effective_from": cost.effective_from if cost is not None else None,
         "suggested_retail_price_currency": cost.currency if cost is not None else None,
@@ -2057,7 +2072,7 @@ async def products_for_pricing(
     """
     rows = (
         await session.execute(
-            select(Sku, Product.name)
+            select(Sku, Product.name, Product.source_image_url)
             .join(Product, Product.id == Sku.product_id)
             .where(Sku.deleted_at.is_(None), Sku.status == "active")
             .order_by(Sku.id.asc())
@@ -2075,11 +2090,12 @@ async def products_for_pricing(
                 "name": sku.name,
                 "specification": sku.specification,
                 "product_name": product_name,
+                "source_image_url": sku.source_image_url or product_image_url,
                 "moq": sku.moq,
                 "unit": sku.unit,
                 "weight": sku.weight if sku.weight is not None else None,
             }
-            for sku, product_name in rows
+            for sku, product_name, product_image_url in rows
         ]
     )
 

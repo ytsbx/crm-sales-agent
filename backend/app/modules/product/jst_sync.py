@@ -169,9 +169,15 @@ def normalize_record(raw, *, kind="sku"):
         record['cost_price'] = _optional_price(raw.get('cost_price'))
     if 'sale_price' in raw:
         record['sale_price'] = _optional_price(raw.get('sale_price'))
+    # 市场价/吊牌价：产品信息卡的「建议零售价」来源。
+    if 'market_price' in raw:
+        record['market_price'] = _optional_price(raw.get('market_price'))
     # 组合装的“重量”没有可靠口径，只同步普通 SKU 的单重。
     if kind == 'sku' and 'weight' in raw:
         record['weight'] = _optional_weight(raw.get('weight'))
+    specification = raw.get('properties_value')
+    if kind == 'sku' and isinstance(specification, str) and 0 < len(specification.strip()) <= 200:
+        record['specification'] = specification.strip()
     return record
 
 
@@ -213,6 +219,7 @@ async def _sync_jst_price(session, sku_id, item):
     # 字段缺席 = 本次不提供这个价格（保留旧值）；字段存在但为 null = 聚水潭清空了它。
     factory_cost = item['cost_price'] if 'cost_price' in item else (current.factory_cost if current else None)
     sale_price = item['sale_price'] if 'sale_price' in item else (current.sale_price if current else None)
+    market_price = item['market_price'] if 'market_price' in item else (current.market_price if current else None)
 
     def changes():
         if current is None:
@@ -222,6 +229,8 @@ async def _sync_jst_price(session, sku_id, item):
             result.append(('factory_cost', current.factory_cost, factory_cost))
         if current.sale_price != sale_price:
             result.append(('sale_price', current.sale_price, sale_price))
+        if current.market_price != market_price:
+            result.append(('market_price', current.market_price, market_price))
         return result
 
     if current is not None and current.effective_from == today:
@@ -229,21 +238,24 @@ async def _sync_jst_price(session, sku_id, item):
         if result:
             current.factory_cost = factory_cost
             current.sale_price = sale_price
+            current.market_price = market_price
             current.cost_complete = factory_cost is not None
             current.remark = current.remark or '聚水潭同步'
         return result
 
-    if current is not None and current.factory_cost == factory_cost and current.sale_price == sale_price:
+    if (current is not None and current.factory_cost == factory_cost
+            and current.sale_price == sale_price and current.market_price == market_price):
         return []
     result = changes()
     if current is not None:
         current.effective_to = today - timedelta(days=1)
-    if factory_cost is None and sale_price is None:
+    if factory_cost is None and sale_price is None and market_price is None:
         return []
     session.add(ProductCost(
         sku_id=sku_id,
         factory_cost=factory_cost,
         sale_price=sale_price,
+        market_price=market_price,
         cost_complete=factory_cost is not None,
         currency='CNY',
         effective_from=today,
@@ -484,7 +496,7 @@ async def apply_records(session, records, *, kind="sku", image_checker=None):
         if sku is None:
             # Unit is intentionally unknown: importing catalog fields does not approve a quote.
             sku = Sku(product_id=product.id, sku_code=item['code'], unit='',
-                      weight=item.get('weight'), **{identity_key: item['uid']})
+                      weight=item.get('weight'), specification=item.get('specification'), **{identity_key: item['uid']})
             session.add(sku)
             applied_code = item['code']
             applied_name = item['name']
@@ -502,6 +514,7 @@ async def apply_records(session, records, *, kind="sku", image_checker=None):
             old_image = sku.source_image_url
             old_enabled = sku.jst_enabled
             old_weight = sku.weight
+            old_specification = sku.specification
 
             # 名称
             applied_name = old_name
@@ -585,10 +598,14 @@ async def apply_records(session, records, *, kind="sku", image_checker=None):
                         sku.weight = incoming_weight
                         add_auto(product.id, 'sku', old_code, 'weight', old_weight, incoming_weight)
 
+            if item.get('specification') and not (old_specification or '').strip() and not has_manual_override(sku, 'specification'):
+                sku.specification = item['specification']
+                add_auto(product.id, 'sku', old_code, 'specification', old_specification, sku.specification)
+
             changed = (
-                old_code, old_name, old_image, old_enabled, old_weight
+                old_code, old_name, old_image, old_enabled, old_weight, old_specification
             ) != (
-                applied_code, applied_name, applied_image, applied_enabled, sku.weight
+                applied_code, applied_name, applied_image, applied_enabled, sku.weight, sku.specification
             )
             if changed or sku_pending:
                 counts['updated'] += 1

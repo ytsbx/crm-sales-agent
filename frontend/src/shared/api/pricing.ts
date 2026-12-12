@@ -27,10 +27,20 @@ export interface CostRecord {
 export interface BusinessPrice {
   sku_id: number
   sku_code?: string | null
+  /** 出厂价 = 基本售价（分销供货价），聚水潭 sale_price；全员可见。 */
   factory_price?: number | null
   factory_price_complete: boolean
   factory_price_effective_from?: string | null
   factory_price_currency?: string | null
+  /** 建议零售价 = 市场价/吊牌价，聚水潭 market_price；全员可见。 */
+  market_price?: number | null
+  market_price_effective_from?: string | null
+  market_price_currency?: string | null
+  /** 单件成本 = 聚水潭 cost_price；只有 price:manage 才拿得到值。 */
+  cost_price?: number | null
+  cost_price_visible: boolean
+  cost_price_currency?: string | null
+  /** @deprecated 历史别名，值同 factory_price（sale_price）；新代码别再用。 */
   suggested_retail_price?: number | null
   suggested_retail_price_effective_from?: string | null
   suggested_retail_price_currency?: string | null
@@ -209,6 +219,7 @@ export interface PricingSkuOption {
   name?: string | null
   specification?: string | null
   product_name?: string | null
+  source_image_url?: string | null
   moq?: number | null
   unit?: string | null
   weight?: number | null

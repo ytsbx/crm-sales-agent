@@ -54,8 +54,12 @@ def serialize_cost(cost: ProductCost, sku_code: str | None = None) -> dict:
         "sku_code": sku_code,
         "factory_cost": _f(cost.factory_cost),
         "sale_price": _f(cost.sale_price),
-        #: 业务页面统一叫「建议零售价」；标准价已合并进这个数
+        #: 历史别名：业务页面曾把 sale_price 叫「建议零售价」。
+        #: 2026-12-12 口径对齐后，sale_price 是**出厂价（分销供货价）**，
+        #: 真正的建议零售价看 market_price。字段留着只为旧前端不炸。
         "suggested_retail_price": _f(cost.sale_price),
+        #: 建议零售价 = 市场价/吊牌价（聚水潭 market_price）
+        "market_price": _f(cost.market_price),
         "total_cost": _f(cost.total_cost),
         # 「未提供」（NULL）与「明确为 0」是两件事：前端据此显示"未填"而不是 0，
         # 核价据此提示成本不完整。第七批 7.4。

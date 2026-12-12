@@ -1,0 +1,79 @@
+import { useQuery } from '@tanstack/react-query'
+import { Image, Input } from '@douyinfe/semi-ui'
+import { getBusinessPrices, lookupPrice, type PricingSkuOption } from '../../shared/api/pricing'
+import { formatUnitPrice } from '../../shared/components/money'
+import { requiredQuantityText } from '../../shared/number-input'
+import { useAuthStore } from '../../shared/store/auth'
+
+export default function QuoteItemPrices({ sku, customerId, quantity, value, onChange }: {
+  sku?: PricingSkuOption
+  customerId?: number
+  quantity: string
+  value?: string
+  onChange: (value: string) => void
+}) {
+  const userId = useAuthStore((state) => state.user?.id)
+  let validQuantity: string | undefined
+  try { validQuantity = requiredQuantityText(quantity) } catch { /* 数量未填完时不查价。 */ }
+  const business = useQuery({
+    queryKey: ['quote-item-business-prices', userId, sku?.id],
+    queryFn: () => getBusinessPrices(sku!.id),
+    enabled: Boolean(sku),
+  })
+  const applicable = useQuery({
+    queryKey: ['quote-item-applicable-price', userId, customerId, sku?.id, validQuantity],
+    queryFn: () => lookupPrice({ customer_id: customerId!, sku_id: sku!.id, quantity: validQuantity! }),
+    enabled: Boolean(sku && customerId && validQuantity),
+  })
+  const result = applicable.data
+  const cny = !result?.currency || result.currency === 'CNY'
+  const rawDefaultPrice = cny && result?.status === 'ok'
+    ? result.unit_price_exact ?? String(result.unit_price ?? '') : ''
+  const defaultPrice = rawDefaultPrice.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '')
+  const specialPrice = result?.source === 'customer_specific' && defaultPrice !== '' ? defaultPrice : null
+  const displayPrice = (price: number | string | null | undefined) =>
+    price == null ? '未维护' : formatUnitPrice(price, 'CNY')
+  const businessText = (price: number | null | undefined, currency?: string | null) => {
+    if (business.isPending) return '读取中…'
+    if (business.isError) return '读取失败'
+    if (currency && currency !== 'CNY') return '仅支持人民币'
+    return displayPrice(price)
+  }
+
+  return <>
+    <div className="qie-field qie-field-price">
+      <span className="qie-field-label">报价单价（元）</span>
+      <Input aria-label="报价单价（元）" placeholder="按适用价带入，可修改"
+        value={value ?? defaultPrice} onChange={onChange} />
+    </div>
+    {sku && <div className="qie-product-preview">
+      <div className="qie-product-image" key={sku.source_image_url || sku.id}>
+        {sku.source_image_url
+          ? <Image src={sku.source_image_url} referrerPolicy="no-referrer" alt={sku.name || sku.product_name || '产品图片'} width={68} height={68}
+              style={{ objectFit: 'contain' }} />
+          : <span>暂无图片</span>}
+      </div>
+      <div className={`qie-reference-prices${specialPrice != null ? ' has-special' : ''}`}>
+        <div className="qie-reference-price">
+          <span>出厂价</span>
+          <strong>{businessText(business.data?.factory_price, business.data?.factory_price_currency)}</strong>
+        </div>
+        {specialPrice != null && <div className="qie-reference-price is-special">
+          <span>客户专属价</span>
+          <strong>{displayPrice(specialPrice)}</strong>
+        </div>}
+        {business.data?.cost_price_visible && <div className="qie-reference-price">
+          <span>成本价</span>
+          <strong>{businessText(business.data?.cost_price, business.data?.cost_price_currency)}</strong>
+        </div>}
+        <p className="qie-reference-note">
+          {applicable.isError || business.isError
+            ? <button type="button" className="crm-text-action" onClick={() => { void applicable.refetch(); void business.refetch() }}>重新读取价格</button>
+            : !cny ? '仅支持人民币'
+            : specialPrice != null ? '按当前数量采用客户专属价；报价可手动修改。'
+            : '报价按基本售价带入，可手动修改。'}
+        </p>
+      </div>
+    </div>}
+  </>
+}

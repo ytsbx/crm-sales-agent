@@ -152,7 +152,7 @@ def test_gateway_envelopes_and_sensitive_fields_are_filtered(wrapped):
     data={'page_index':2,'has_next':False,'datas':[record(cost_price='999.99',sale_price='12',weight='3.8')]}
     result=parse_page({'data':data} if wrapped else data,2)
     assert result['page']==2 and result['has_next'] is False
-    assert set(result['records'][0])=={'autoid','sku_id','i_id','name','pic','pic_big','enabled','cost_price','sale_price','weight'}
+    assert set(result['records'][0])=={'autoid','sku_id','i_id','name','pic','pic_big','enabled','cost_price','sale_price','market_price','weight'}
     assert result['records'][0]['weight']=='3.8'
 
 
@@ -160,6 +160,19 @@ def test_missing_or_repeated_pagination_is_not_treated_as_empty_success():
     for data in ({}, {'page_index':1,'has_next':False,'datas':[]},
                  {'page_index':2,'has_next':True,'datas':[]}):
         with pytest.raises(ValueError):parse_page(data,2)
+
+
+@pytest.mark.anyio
+async def test_jst_specification_fills_missing_value_without_overwriting(catalog):
+    db, session = catalog
+    await sync.apply_records(session, [record()])
+    rows = parse_page({'page_index': 1, 'has_next': False, 'datas': [record(properties_value=' 65*50CM ')]}, 1)['records']
+    assert (await sync.apply_records(session, rows))['updated'] == 1
+    await session.commit()
+    sku = db.scalars(select(Sku)).one()
+    assert sku.specification == '65*50CM'
+    await sync.apply_records(session, [record(properties_value='70*50CM')])
+    assert sku.specification == '65*50CM'
 
 
 @pytest.mark.parametrize('field', ['unit_package_volume','carton_length','carton_width','carton_height','carton_weight'])
@@ -213,7 +226,7 @@ async def test_future_checkpoint_finishes_without_querying_or_failing_lease(cata
 
 
 @pytest.mark.anyio
-async def test_api_permissions_source_ownership_and_manual_packaging(catalog, monkeypatch):
+async def test_api_permissions_and_synced_product_read_only(catalog, monkeypatch):
     import httpx
     from fastapi import FastAPI
     from app.core.database import get_db
@@ -222,6 +235,8 @@ async def test_api_permissions_source_ownership_and_manual_packaging(catalog, mo
     from app.core.jsonio import DecimalJSONResponse
     from app.modules.product.router import router
     import app.core.scheduler as jobs
+    from app.modules.product import writeback
+    monkeypatch.setattr(writeback.settings, 'jst_product_writeback_enabled', False)
     db, session = catalog
     await sync.apply_records(session,[record()]);await session.commit()
     sku=db.scalars(select(Sku)).one();product=db.scalars(select(Product)).one()
@@ -241,15 +256,11 @@ async def test_api_permissions_source_ownership_and_manual_packaging(catalog, mo
         app.dependency_overrides[get_current_user]=lambda:make_user(101,roles=('salesperson',),permissions=('product:view','product:manage'))
         assert (await client.patch(f'/skus/{sku.id}',json={'name':'不允许覆盖来源名称'})).status_code==409
         assert (await client.patch(f'/skus/{sku.id}',json={'sku_code':'MANUAL'})).status_code==409
-        assert (await client.patch(f'/products/{product.id}',json={'name':'商品通用名称'})).status_code==200
+        assert (await client.patch(f'/products/{product.id}',json={'name':'商品通用名称'})).status_code==409
         result=await client.patch(f'/skus/{sku.id}',json={'weight':'0.123','outer_carton_code':'BOX-1'})
-        assert result.status_code==200
-        assert 'carton_extra_labor_cost' not in result.json()['data']
-        assert sku.carton_extra_labor_cost is None and sku.outer_carton_code=='BOX-1'
-        # 管理员手工保存过的字段要留下人工维护标记。
-        assert 'weight' in (sku.manual_fields or {}).get('fields', {})
-        assert 'outer_carton_code' in (sku.manual_fields or {}).get('fields', {})
-        assert 'name' in (product.manual_fields or {}).get('fields', {})
+        assert result.status_code==409
+        assert sku.carton_extra_labor_cost is None and sku.outer_carton_code is None
+        assert not sku.manual_fields and not product.manual_fields
         assert (await client.post('/product-sync/jst/run')).status_code==200
         assert calls==[True]
 
@@ -362,4 +373,5 @@ async def test_auto_override_groups_notification_by_product(catalog, monkeypatch
     assert call['business_type'] == 'product_jst_auto_update'
     assert 'SKU 名称' in call['content']
     assert 'SKU 图片' in call['content']
-    assert '出厂价' in call['content']
+    # 2026-12-12 口径对齐：cost_price 的显示名从「出厂价」更正为「成本价」。
+    assert '成本价' in call['content']

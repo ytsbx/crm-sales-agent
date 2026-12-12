@@ -20,11 +20,15 @@ def parse_page(result, expected_page, *, kind="sku"):
     page, next_page = data.get('page_index'), data.get('has_next')
     if page != expected_page or type(next_page) is not bool or (next_page and not data['datas']):
         raise ValueError('Invalid catalog pagination')
-    fields = ('autoid','sku_id','i_id','name','pic','pic_big','enabled','cost_price','sale_price')
+    fields = ('autoid','sku_id','i_id','name','pic','pic_big','enabled','cost_price','sale_price','market_price')
     if kind == 'sku':
         # 单重是 SKU 级物理属性；组合装不取，避免把子件/包装重量误当套装重量。
         fields += ('weight',)
     records = [{key:row.get(key) for key in fields} for row in data['datas']]
+    if kind == 'sku':
+        for raw, record in zip(data['datas'], records):
+            if 'properties_value' in raw:
+                record['properties_value'] = raw['properties_value']
     if kind == 'bundle':
         for raw, record in zip(data['datas'], records):
             items = raw.get('items')

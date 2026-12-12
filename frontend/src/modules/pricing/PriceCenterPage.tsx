@@ -136,9 +136,9 @@ const HISTORY_FIELD_LABEL: Record<string, string> = {
   sku_id: '产品',
   sku_code: '产品编码',
   sku_name: '产品名称',
-  factory_cost: '出厂价',
+  factory_cost: '成本价',
   sale_price: '建议零售价',
-  suggested_retail_price: '建议零售价',
+  suggested_retail_price: '出厂价',
   carton_extra_labor_cost: '装箱额外人工成本',
   total_cost: '出厂价（总成本）',
   minimum_price: '最低保护价',
@@ -1470,7 +1470,7 @@ export default function PriceCenterPage() {
                       borderRadius: 10,
                       background: 'var(--crm-surface)',
                     }}>
-                      <div style={{ fontSize: 13, color: 'var(--crm-text-2)' }}>出厂价（成本价）</div>
+                      <div style={{ fontSize: 13, color: 'var(--crm-text-2)' }}>出厂价（分销供货价）</div>
                       <div style={{ marginTop: 8, fontSize: 28, fontWeight: 700, color: 'var(--crm-text)' }}>
                         {businessPricesQuery.data.factory_price == null
                           ? '未维护'
@@ -1491,23 +1491,23 @@ export default function PriceCenterPage() {
                       borderRadius: 10,
                       background: 'var(--crm-surface)',
                     }}>
-                      <div style={{ fontSize: 13, color: 'var(--crm-text-2)' }}>建议零售价（参考报价）</div>
+                      <div style={{ fontSize: 13, color: 'var(--crm-text-2)' }}>建议零售价（吊牌价）</div>
                       <div style={{
                         marginTop: 8,
                         fontSize: 28,
                         fontWeight: 700,
-                        color: businessPricesQuery.data.suggested_retail_price == null
+                        color: businessPricesQuery.data.market_price == null
                           ? 'var(--crm-text-3)'
                           : 'var(--crm-primary)',
                       }}>
-                        {businessPricesQuery.data.suggested_retail_price == null
+                        {businessPricesQuery.data.market_price == null
                           ? '未维护'
-                          : formatCost(businessPricesQuery.data.suggested_retail_price)}
+                          : formatCost(businessPricesQuery.data.market_price)}
                       </div>
                       <div style={{ marginTop: 8, fontSize: 12, color: 'var(--crm-text-3)', lineHeight: 1.6 }}>
-                        {businessPricesQuery.data.suggested_retail_price == null
-                          ? '聚水潭还没同步到建议零售价'
-                          : `同步日期：${businessPricesQuery.data.suggested_retail_price_effective_from || '未填'}`}
+                        {businessPricesQuery.data.market_price == null
+                          ? '聚水潭还没同步到吊牌价'
+                          : `同步日期：${businessPricesQuery.data.market_price_effective_from || '未填'}`}
                       </div>
                     </div>
                   </div>
@@ -1520,8 +1520,9 @@ export default function PriceCenterPage() {
                     fontSize: 12,
                     lineHeight: 1.7,
                   }}>
-                    口径：出厂价取聚水潭的不含税总成本，建议零售价取聚水潭给客户的参考报价；两者未维护时业务员可手工填写拟报价。
-                    采购 / 生产 / 包装 / 加工属于生产 ERP，不在业务端展示；最低保护价和客户特殊价仍用于报价核价。
+                    口径（2026-12-12 按产品信息卡模板对齐）：出厂价 = 聚水潭基本售价（分销供货价），建议零售价 = 聚水潭吊牌价（市场价）；
+                    单件成本 = 聚水潭成本价，只在成本页对价格管理员展示。两者未维护时业务员可手工填写拟报价；
+                    最低保护价（控价）和客户特殊价仍用于报价核价。
                   </div>
                 </>
               ) : null}

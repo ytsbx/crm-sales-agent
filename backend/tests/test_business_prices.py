@@ -110,9 +110,15 @@ async def test_business_prices_requires_product_view_and_reports_incomplete_cost
             assert "purchase_cost" not in response.json()["data"]
 
     cost = session._session.query(ProductCost).one()
+    # 2026-12-12 口径对齐后：factory_price 装的是出厂价（聚水潭 sale_price），
+    # 完整性也只看 sale_price；成本价走 cost_price 字段，且只对 price:manage 下发。
+    cost.sale_price = None
     cost.factory_cost = None
     cost.cost_complete = False
     await session.commit()
     async with _client(session, permissions=("product:view",)) as client:
         data = (await client.get(f"/skus/{sku_id}/business-prices")).json()["data"]
     assert data["factory_price_complete"] is False
+    # 没有 price:manage：成本价连值都不给。
+    assert data["cost_price"] is None
+    assert data["cost_price_visible"] is False

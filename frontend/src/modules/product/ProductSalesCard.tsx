@@ -71,7 +71,6 @@ type CardForm = {
   usage_scenario: string
   competitor_diff: string
   reviewer: string
-  unit_cost: number | null
 }
 
 const EMPTY_FORM: CardForm = {
@@ -84,7 +83,6 @@ const EMPTY_FORM: CardForm = {
   usage_scenario: '',
   competitor_diff: '',
   reviewer: '',
-  unit_cost: null,
 }
 
 export default function ProductSalesCard({
@@ -138,8 +136,12 @@ export default function ProductSalesCard({
   }, [departments.data, product.department_id])
 
   const photo = sku?.source_image_url || product.source_image_url
+  // 口径（2026-12-12 按《产品身份卡 · 销售版》对齐）：
+  // 出厂价 = 基本售价/分销供货价（聚水潭 sale_price）；建议零售价 = 吊牌价（market_price）；
+  // 单件成本 = 聚水潭 cost_price，只有 price:manage 拿得到。
   const factoryPrice = prices.data?.factory_price
-  const retailPrice = prices.data?.suggested_retail_price
+  const retailPrice = prices.data?.market_price || null
+  const costPrice = prices.data?.cost_price
   const priceStatus = prices.isLoading ? '读取中…' : prices.isError ? '价格读取失败' : undefined
   const packingCostStatus = packingCost.isLoading ? '读取中…' : packingCost.isError ? '读取失败' : packingCost.data?.carton_extra_labor_cost
 
@@ -153,17 +155,20 @@ export default function ProductSalesCard({
     return rows.reduce((min, row) => (Number(row.minimum_price) < Number(min.minimum_price) ? row : min), rows[0])
   }, [priceRules.data])
 
+  // 最低折扣 = 控价（最低保护价）÷ 建议零售价；没维护吊牌价时退回出厂价当分母。
   const minDiscount = useMemo(() => {
-    if (floorPrice?.minimum_price == null || !retailPrice) return null
-    return Number(floorPrice.minimum_price) / Number(retailPrice)
-  }, [floorPrice, retailPrice])
+    const base = retailPrice ?? factoryPrice
+    if (floorPrice?.minimum_price == null || base == null || !Number(base)) return null
+    return Number(floorPrice.minimum_price) / Number(base)
+  }, [floorPrice, retailPrice, factoryPrice])
 
+  // 毛利率 =（出厂价 − 单件成本）÷ 出厂价；没有成本权限或成本未维护时不算。
   const grossMargin = useMemo(() => {
-    if (factoryPrice == null || sku?.unit_cost == null) return null
+    if (factoryPrice == null || costPrice == null) return null
     const base = Number(factoryPrice)
     if (!base) return null
-    return (base - Number(sku.unit_cost)) / base
-  }, [factoryPrice, sku?.unit_cost])
+    return (base - Number(costPrice)) / base
+  }, [factoryPrice, costPrice])
 
   const canEstimate = sku?.status === 'active' && can('product:view')
   const hasParcelSize = Boolean(sku?.express_length && sku.express_width && sku.express_height && sku.express_gross_weight)
@@ -181,7 +186,6 @@ export default function ProductSalesCard({
       usage_scenario: sku?.usage_scenario ?? '',
       competitor_diff: sku?.competitor_diff ?? '',
       reviewer: sku?.reviewer ?? '',
-      unit_cost: sku?.unit_cost ?? null,
     })
     setEditing(true)
   }
@@ -207,7 +211,6 @@ export default function ProductSalesCard({
         put('usage_scenario', form.usage_scenario.trim(), sku.usage_scenario)
         put('competitor_diff', form.competitor_diff.trim(), sku.competitor_diff)
         put('reviewer', form.reviewer.trim(), sku.reviewer)
-        if (canReadCost) put('unit_cost', form.unit_cost, sku.unit_cost)
         if (Object.keys(patch).length) tasks.push(updateSku(sku.id, patch))
       }
       if (!tasks.length) return 0
@@ -314,17 +317,20 @@ export default function ProductSalesCard({
           <Field label="对标竞品/差异点" value={sku?.competitor_diff} />
         </FieldGroup>
 
+        <FieldGroup title="价格" hint="出厂价与建议零售价来自聚水潭，控价在价格中心维护">
+          <Field label="出厂价" value={factoryPrice == null ? null : formatUnitPrice(factoryPrice, 'CNY')} />
+          <Field label="建议零售价" value={retailPrice == null ? null : formatUnitPrice(retailPrice, 'CNY')} />
+          <Field
+            label="控价"
+            value={floorPrice?.minimum_price == null
+              ? null
+              : `${formatUnitPrice(floorPrice.minimum_price, 'CNY')}${minDiscount == null ? '' : `（${(minDiscount * 10).toFixed(1)} 折）`}`}
+          />
+        </FieldGroup>
+
         {canReadCost && (
-          <FieldGroup title="价格与毛利" hint="仅价格管理权限可见">
-            <Field label="出厂价" value={factoryPrice == null ? null : formatUnitPrice(factoryPrice, 'CNY')} />
-            <Field label="建议零售价" value={retailPrice == null ? null : formatUnitPrice(retailPrice, 'CNY')} />
-            <Field
-              label="最低折扣"
-              value={minDiscount == null
-                ? null
-                : `${(minDiscount * 10).toFixed(1)} 折（保护价 ${formatUnitPrice(floorPrice!.minimum_price, 'CNY')}）`}
-            />
-            <Field label="单件成本" value={sku?.unit_cost == null ? null : formatUnitPrice(sku.unit_cost, 'CNY')} />
+          <FieldGroup title="成本与毛利" hint="仅价格管理权限可见">
+            <Field label="单件成本" value={costPrice == null ? null : formatUnitPrice(costPrice, 'CNY')} />
             <Field
               label="毛利率"
               tone={grossMargin != null && grossMargin < 0.2 ? 'danger' : undefined}
@@ -428,20 +434,8 @@ export default function ProductSalesCard({
             <Input value={form.reviewer} maxLength={64} placeholder="谁核对过这一行资料"
               onChange={value => set('reviewer', value)} />
           </label>
-          {canReadCost && (
-            <label>
-              <span>单件成本（内部，仅主管可见）</span>
-              <InputNumber
-                value={form.unit_cost ?? undefined}
-                min={0}
-                precision={4}
-                placeholder="含料工费，不含运费"
-                onChange={value => set('unit_cost', typeof value === 'number' ? value : null)}
-              />
-            </label>
-          )}
           <p className="product-sales-edit-note">
-            出厂价、建议零售价、最低保护价在价格中心维护；毛利率 = （出厂价 − 单件成本）÷ 出厂价。
+            出厂价、建议零售价由聚水潭同步，控价在价格中心维护；毛利率 =（出厂价 − 单件成本）÷ 出厂价。
           </p>
         </div>
       </SideSheet>
