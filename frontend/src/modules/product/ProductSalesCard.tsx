@@ -1,8 +1,6 @@
 import { Children, useMemo, useState, type ReactElement, type ReactNode } from 'react'
 import { Button, Input, InputNumber, Select, SideSheet, Toast } from '@douyinfe/semi-ui'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
-import ExpressFreightPanel from '../logistics/ExpressFreightPanel'
 
 import { getBusinessPrices, listPriceRules } from '../../shared/api/pricing'
 import { updateProduct, updateSku } from '../../shared/api/product'
@@ -118,7 +116,6 @@ export default function ProductSalesCard({
 }) {
   const { can } = usePermissions()
   const queryClient = useQueryClient()
-  const [freightSkuId, setFreightSkuId] = useState<number>()
   const [editing, setEditing] = useState(false)
   const [form, setForm] = useState<CardForm>(EMPTY_FORM)
 
@@ -184,10 +181,6 @@ export default function ProductSalesCard({
     return (base - Number(costPrice)) / base
   }, [factoryPrice, costPrice])
 
-  const canEstimate = sku?.status === 'active' && can('product:view')
-  const hasParcelSize = Boolean(sku?.express_length && sku.express_width && sku.express_height && sku.express_gross_weight)
-  const hasCartonSize = Boolean(cartonSize && sku?.carton_length && sku.carton_width && sku.carton_height && sku.carton_weight && sku.carton_qty)
-  const pricesHref = `/prices?tab=${canReadCost ? 'costs' : 'business-prices'}&sku_id=${skuId}`
 
   const openEditor = () => {
     setForm({
@@ -279,12 +272,6 @@ export default function ProductSalesCard({
           <h2>{skuName || productName}</h2>
           {skuName && skuName !== productName && <p className="product-sales-parent">所属款式 · {productName}</p>}
           {sku && (
-            <div className="product-sales-actions">
-              {canEstimate && <Button theme="solid" type="primary" onClick={() => setFreightSkuId(sku.id)}>试算运费</Button>}
-              <Link className="product-sales-price-link" to={pricesHref}>查看价格</Link>
-            </div>
-          )}
-          {sku && (
             <dl className="product-sales-prices" aria-label="销售价格">
               <div className={factoryPrice == null ? 'is-empty' : undefined}>
                 <dt>出厂价</dt>
@@ -347,7 +334,6 @@ export default function ProductSalesCard({
           <FieldGroup
             title="包装与交付"
             cols={1}
-            hint={canEstimate && !hasParcelSize && !hasCartonSize ? '补齐尺寸毛重才能试算运费' : undefined}
           >
             <Field label="装箱数(个/箱)" value={sku?.carton_qty == null ? null : `${sku.carton_qty} ${sku.unit || '个'}/箱`} />
             <Field label="箱规 长*宽*高(cm)" value={cartonSize || null} />
@@ -371,21 +357,6 @@ export default function ProductSalesCard({
           </FieldGroup>
         </div>
       </div>
-
-      {sku && canEstimate && (
-        <SideSheet
-          title="运费试算"
-          className="quote-freight-sheet product-sales-freight-sheet"
-          width="min(960px, 100vw)"
-          visible={freightSkuId === sku.id}
-          onCancel={() => setFreightSkuId(undefined)}
-        >
-          <ExpressFreightPanel
-            key={sku.id}
-            initialSkuId={sku.id}
-          />
-        </SideSheet>
-      )}
 
       <SideSheet
         title="编辑产品信息卡"
