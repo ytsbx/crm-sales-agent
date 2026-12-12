@@ -625,3 +625,74 @@
 .product-sales-col {
   justify-content: flex-start;
 }
+
+/* 两列：资料、包装、备注这类短字段用两列，行数才跟右栏的话术咬得平 */
+.product-sales-fields--col2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px 28px;
+}
+
+/* 卖点、适用场景、对标竞品会写成长句，整行铺开让它自然折行，不要挤成三条竖缝 */
+.product-sales-fields--col1 dd {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* ============================================================
+   不做卡片：灰底上浮一张圆角白盒子就是「卡片」的来源。
+   改成页面自身延展出的白底内容区——没有边框、没有圆角、不悬浮，
+   上下和左右都铺到页面边，看起来是文档而不是一块 UI 组件。
+   ============================================================ */
+.product-sales-page {
+  margin: 0 calc(-1 * var(--crm-space-5)) -40px;
+  padding: 34px var(--crm-space-5) 64px;
+  background: var(--crm-surface);
+  box-shadow: inset 0 1px 0 var(--crm-border);
+  min-height: calc(100vh - 210px);
+}
+
+.product-sales-card {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* 分组标题去掉色条和胶囊，只留一行小字加一根底线，像文档里的小节标题 */
+.product-sales-section h3 {
+  margin: 0 0 22px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--crm-border);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--crm-text-2);
+}
+
+.product-sales-section-bar {
+  display: none;
+}
+
+.product-sales-progress {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+}
+
+.product-sales-progress.is-done {
+  background: transparent;
+}
+
+.product-sales-photo {
+  flex: 0 0 clamp(260px, 24%, 330px);
+}
+
+.product-sales-summary h2 {
+  font-size: clamp(26px, 3.4vw, 34px);
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}

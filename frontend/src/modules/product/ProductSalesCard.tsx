@@ -252,7 +252,7 @@ export default function ProductSalesCard({
 
   return (
     <div className="product-sales-page">
-      <div className="card-block product-sales-card">
+      <div className="product-sales-card">
         <div className="product-sales-head">
           <span className="card-title">产品信息卡</span>
           <div className="product-sales-head-actions">
@@ -337,7 +337,7 @@ export default function ProductSalesCard({
 
         <div className="product-sales-grid">
         <div className="product-sales-col">
-          <FieldGroup title="产品资料" accent="#3b6fe0">
+          <FieldGroup title="产品资料" accent="#3b6fe0" cols={2}>
             <Field label="归属部门" value={departmentName} />
             <Field label="尺寸规格" value={sku?.specification} />
             <Field label="颜色" value={sku?.color} />
@@ -347,6 +347,7 @@ export default function ProductSalesCard({
           <FieldGroup
             title="包装与交付"
             accent="#3b6fe0"
+            cols={2}
             hint={canEstimate && !hasParcelSize && !hasCartonSize ? '补齐外包装尺寸和毛重才能试算运费' : undefined}
           >
             <Field label="装箱数(个/箱)" value={sku?.carton_qty == null ? null : `${sku.carton_qty} ${sku.unit || '个'}/箱`} />
@@ -358,7 +359,7 @@ export default function ProductSalesCard({
         </div>
 
         <div className="product-sales-col">
-          <FieldGroup title="销售话术" accent="#7c5cff" hint="业务员直接照着说" cols={2}>
+          <FieldGroup title="销售话术" accent="#7c5cff" hint="业务员直接照着说" cols={1}>
             <Field label="卖点 1" value={sku?.selling_point_1} />
             <Field label="卖点 2" value={sku?.selling_point_2} />
             <Field label="卖点 3" value={sku?.selling_point_3} />
