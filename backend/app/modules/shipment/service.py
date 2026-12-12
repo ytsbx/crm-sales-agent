@@ -1763,6 +1763,8 @@ async def board_shipments(
         record = {key: item.get(key) for key in fields}
         if is_unassigned:
             record["receiver_name"] = item.get("receiver_name")
+            # 供销单收件人常为空，未归属明细要退到终端买家号来区分每一行（2026-12-12）。
+            record["buyer_id"] = item.get("buyer_id")
         result.append({
             **record, "has_customer": item["customer_id"] is not None,
             "counted_amount": str(amount) if amount is not None else None,

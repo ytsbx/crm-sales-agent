@@ -46,6 +46,8 @@ interface PendingShipment {
   shop_name?: string | null
   io_date?: string | null
   receiver_name?: string | null
+  /** 终端买家号：供销单收件人常为空，退一档用它区分每一行（2026-12-12） */
+  buyer_id?: string | null
   distributor_name?: string | null
   drp_co_id_from?: string | null
   sales_owner_id?: number | null
@@ -268,13 +270,17 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
   // 分销商编号是聚水潭内部号，对人不友好，没有名字时宁可不显示，退回收件人。
   const clue = (row: PendingShipment) => {
     // 已按分销商筛过：每行都是同一家，再写一遍没信息量，改看收件人（2026-12-12）。
+    // 供销单的收件人聚水潭大多不回传（12-10 有 269/291 是空的），所以要再退一档到
+    // 终端买家号；只露尾四位，够辨认又不至于把整串号糊在列表里（2026-12-12 主人确认）。
     if (drpMode && drp !== null) {
       if (row.receiver_name) return row.receiver_name
+      if (row.buyer_id) return `买家尾号 ${row.buyer_id.slice(-4)}`
       if (row.distributor_name) return row.distributor_name
       return '收件人未回传'
     }
     if (row.distributor_name) return row.distributor_name
     if (row.receiver_name) return row.receiver_name
+    if (row.buyer_id) return `买家尾号 ${row.buyer_id.slice(-4)}`
     if (row.drp_co_id_from) return '分销商待核对'
     return showClaimActions ? '暂无买家信息' : ''
   }
@@ -362,13 +368,16 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
                     )}
                   </div>
                 ) },
-                { title: drpMode && drp !== null ? '收件人 / 店铺' : '买家 / 店铺', dataIndex: 'shop_name', width: 200, render: (name: string | null, row: PendingShipment) => {
+                { title: '买家 / 店铺', dataIndex: 'shop_name', width: 200, render: (name: string | null, row: PendingShipment) => {
                   // 主人 2026-12-11：买家放上面，店铺放下面小字，小字不加“店铺”字样。
+                  // 2026-12-12：第一行可能是收件人、买家尾号或分销商名，列头统一叫“买家 / 店铺”，
+                  // 买家号只露尾四位，悬浮给出完整号便于和聚水潭核对。
                   const buyer = clue(row)
                   const shop = name || ''
+                  const buyerTitle = buyer.startsWith('买家尾号') && row.buyer_id ? `买家号 ${row.buyer_id}` : buyer
                   return (
                     <div className="claim-queue__stack">
-                      <span className="claim-queue__ellipsis" title={buyer || shop}>{buyer || shop || '—'}</span>
+                      <span className="claim-queue__ellipsis" title={buyerTitle || shop}>{buyer || shop || '—'}</span>
                       {buyer && shop && <span className="claim-queue__sub claim-queue__ellipsis" title={shop}>{shop}</span>}
                     </div>
                   )
