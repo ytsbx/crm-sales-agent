@@ -271,18 +271,42 @@ export default function ProductSalesCard({
               <Link className="product-sales-price-link" to={pricesHref}>查看价格</Link>
             </div>
           )}
-          {sku && (factoryPrice != null || retailPrice != null) && (
+          {sku && (
             <dl className="product-sales-prices" aria-label="销售价格">
-              {factoryPrice != null && <div><dt>出厂价</dt><dd>{formatUnitPrice(factoryPrice, 'CNY')}</dd></div>}
-              {retailPrice != null && <div><dt>建议零售价</dt><dd>{formatUnitPrice(retailPrice, 'CNY')}</dd></div>}
+              <div className={factoryPrice == null ? 'is-empty' : undefined}>
+                <dt>出厂价</dt>
+                <dd>{factoryPrice == null ? (priceStatus ?? '未维护') : formatUnitPrice(factoryPrice, 'CNY')}</dd>
+              </div>
+              <div className={retailPrice == null ? 'is-empty' : undefined}>
+                <dt>建议零售价</dt>
+                <dd>{retailPrice == null ? '未维护' : formatUnitPrice(retailPrice, 'CNY')}</dd>
+              </div>
+              <div className={floorPrice?.minimum_price == null ? 'is-empty' : undefined}>
+                <dt>
+                  控价
+                  {floorPrice?.minimum_price != null && minDiscount != null && (
+                    <em>{(minDiscount * 10).toFixed(1)} 折</em>
+                  )}
+                </dt>
+                <dd>{floorPrice?.minimum_price == null ? '未维护' : formatUnitPrice(floorPrice.minimum_price, 'CNY')}</dd>
+              </div>
+              {canReadCost && (
+                <div className={`is-internal${costPrice == null ? ' is-empty' : ''}`}>
+                  <dt>单件成本</dt>
+                  <dd>{costPrice == null ? '未维护' : formatUnitPrice(costPrice, 'CNY')}</dd>
+                </div>
+              )}
+              {canReadCost && (
+                <div className={`is-internal${grossMargin == null ? ' is-empty' : ''}`}>
+                  <dt>毛利率</dt>
+                  <dd className={grossMargin != null && grossMargin < 0.2 ? 'is-danger' : undefined}>
+                    {grossMargin == null ? '未维护' : `${(grossMargin * 100).toFixed(1)}%`}
+                  </dd>
+                </div>
+              )}
             </dl>
           )}
-          {sku && factoryPrice == null && retailPrice == null && (
-            <p className="product-sales-status">{priceStatus ?? '当前 SKU 没有有效价格'}</p>
-          )}
-          {canEstimate && !hasParcelSize && !hasCartonSize && (
-            <p className="product-sales-status">试算时需要填写实际外包装尺寸和毛重。</p>
-          )}
+
         </div>
       </div>
 
@@ -296,7 +320,10 @@ export default function ProductSalesCard({
           <Field label="标配清单" value={sku?.standard_package} />
         </FieldGroup>
 
-        <FieldGroup title="包装与交付">
+        <FieldGroup
+          title="包装与交付"
+          hint={canEstimate && !hasParcelSize && !hasCartonSize ? '补齐外包装尺寸和毛重才能试算运费' : undefined}
+        >
           <Field label="装箱数" value={sku?.carton_qty == null ? null : `${sku.carton_qty} ${sku.unit || '个'}/箱`} />
           <Field label="箱规 长*宽*高" value={cartonSize ? `${cartonSize} cm` : null} />
           <Field label="毛重" value={sku?.carton_weight == null ? null : `${sku.carton_weight} kg`} />
@@ -316,28 +343,6 @@ export default function ProductSalesCard({
           <Field label="适用场景" value={sku?.usage_scenario} />
           <Field label="对标竞品/差异点" value={sku?.competitor_diff} />
         </FieldGroup>
-
-        <FieldGroup title="价格" hint="出厂价与建议零售价来自聚水潭，控价在价格中心维护">
-          <Field label="出厂价" value={factoryPrice == null ? null : formatUnitPrice(factoryPrice, 'CNY')} />
-          <Field label="建议零售价" value={retailPrice == null ? null : formatUnitPrice(retailPrice, 'CNY')} />
-          <Field
-            label="控价"
-            value={floorPrice?.minimum_price == null
-              ? null
-              : `${formatUnitPrice(floorPrice.minimum_price, 'CNY')}${minDiscount == null ? '' : `（${(minDiscount * 10).toFixed(1)} 折）`}`}
-          />
-        </FieldGroup>
-
-        {canReadCost && (
-          <FieldGroup title="成本与毛利" hint="仅价格管理权限可见">
-            <Field label="单件成本" value={costPrice == null ? null : formatUnitPrice(costPrice, 'CNY')} />
-            <Field
-              label="毛利率"
-              tone={grossMargin != null && grossMargin < 0.2 ? 'danger' : undefined}
-              value={grossMargin == null ? null : `${(grossMargin * 100).toFixed(1)}%`}
-            />
-          </FieldGroup>
-        )}
 
         <FieldGroup title="更新与备注">
           <Field label="最后更新" value={product.updated_at ? formatBeijingTime(product.updated_at) : null} />

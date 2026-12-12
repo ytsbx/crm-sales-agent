@@ -60,23 +60,29 @@
   overflow-wrap: anywhere;
 }
 
+/* 价格条：3~5 块自适应铺满，永远不留半截空白 */
 .product-sales-prices {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  max-width: 520px;
+  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
   margin: 18px 0 16px;
   border: 1px solid var(--crm-border);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--crm-bg);
+  overflow: hidden;
 }
 
 .product-sales-prices > div {
   min-width: 0;
-  padding: 11px clamp(10px, 2vw, 18px);
+  padding: 12px clamp(12px, 1.6vw, 20px) 14px;
 }
 
 .product-sales-prices > div + div {
   border-inline-start: 1px solid var(--crm-border);
+}
+
+/* 成本/毛利属于内部口径：浅一档底色做区隔，不抢主价格 */
+.product-sales-prices > div.is-internal {
+  background: var(--crm-surface-low);
 }
 
 .product-sales-prices dt,
@@ -86,12 +92,42 @@
 }
 
 .product-sales-prices dd {
-  margin: 4px 0 0;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 5px 0 0;
   color: var(--crm-text-1);
-  font-size: clamp(15px, 2vw, 22px);
+  font-size: clamp(19px, 2.1vw, 26px);
   font-weight: 650;
+  line-height: 1.15;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
+}
+
+/* 折扣小标签挂在「控价」标题后面，金额那行保持干净 */
+.product-sales-prices dt em {
+  padding: 2px 7px;
+  border: 1px solid var(--crm-border);
+  border-radius: 5px;
+  background: var(--crm-surface);
+  color: var(--crm-text-2);
+  margin-inline-start: 6px;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.product-sales-prices > div.is-empty dd {
+  color: var(--crm-text-3);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.product-sales-prices dd.is-danger {
+  color: #cf1322;
 }
 
 .product-sales-details > .product-sales-section {
