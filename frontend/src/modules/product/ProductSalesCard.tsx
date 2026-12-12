@@ -64,7 +64,7 @@ function FieldGroup({ title, children, hint, accent, cols = 3, className }: {
   const filled = required.filter(item => !isEmptyValue(item.props.value)).length
   const done = required.length > 0 && filled === required.length
   return (
-    <section className={`card-block product-sales-section${className ? ` ${className}` : ''}`} aria-label={title}>
+    <section className={`product-sales-section${className ? ` ${className}` : ''}`} aria-label={title}>
       <h3>
         {accent && <span className="product-sales-section-bar" style={{ background: accent }} aria-hidden />}
         {title}
@@ -262,15 +262,29 @@ export default function ProductSalesCard({
             {canEdit && sku && <Button theme="borderless" size="small" onClick={openEditor}>编辑资料</Button>}
           </div>
         </div>
+        <div className="product-sales-hero">
         <div className="product-sales-overview">
-        {photo && <div className="product-sales-photo">
-          <img src={photo} alt={skuName || productName} loading="lazy" referrerPolicy="no-referrer" />
-          {sku && <Button theme="borderless" size="small" onClick={() => onImages(sku)}>查看图片</Button>}
-        </div>}
+        {photo && (sku ? (
+          <button
+            type="button"
+            className="product-sales-photo"
+            onClick={() => onImages(sku)}
+            title="查看产品图片"
+            aria-label="查看产品图片"
+          >
+            <img src={photo} alt={skuName || productName} loading="lazy" referrerPolicy="no-referrer" />
+          </button>
+        ) : (
+          <div className="product-sales-photo">
+            <img src={photo} alt={productName} loading="lazy" referrerPolicy="no-referrer" />
+          </div>
+        ))}
         <div className="product-sales-summary">
-          {sku && <p className="product-sales-code">产品编码 {sku.sku_code}</p>}
+          <p className="product-sales-code">
+            {sku ? `产品编码 ${sku.sku_code}` : '产品编码未维护'}
+            {sku && skuName && skuName !== productName ? `　·　所属款式 ${productName}` : ''}
+          </p>
           <h2>{skuName || productName}</h2>
-          {skuName && skuName !== productName && <p className="product-sales-parent">所属款式 · {productName}</p>}
           {sku && (
             <dl className="product-sales-prices" aria-label="销售价格">
               <div className={factoryPrice == null ? 'is-empty' : undefined}>
@@ -321,6 +335,7 @@ export default function ProductSalesCard({
           )}
         </div>
         </div>
+        </div>
 
         <div className="product-sales-grid">
           <FieldGroup title="产品资料" cols={1}>
@@ -350,7 +365,7 @@ export default function ProductSalesCard({
             <Field label="对标竞品/差异点" value={sku?.competitor_diff} />
           </FieldGroup>
 
-          <FieldGroup title="更新与备注" cols={3} className="is-foot">
+          <FieldGroup title="更新与备注" cols={1}>
             <Field label="最后更新" value={product.updated_at ? formatBeijingTime(product.updated_at) : null} auto />
             <Field label="审核人" value={sku?.reviewer} />
             <Field label="备注" value={product.remark} />

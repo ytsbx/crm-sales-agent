@@ -1,17 +1,31 @@
-/* 产品信息卡整页：概览一张卡 + 下面四张分组小卡。
-   不再把 20 多个字段平铺进一张大卡里罗列，也不再用 max-width 居中留出左右两条白边。 */
+/**
+ * 产品信息卡（销售版）—— 顶部横幅 + 双栏
+ *
+ * 版式（2026-12-12 定稿）：
+ * 整页是一张白纸。顶部浅蓝渐变横幅放产品图、名称和五项价格，
+ * 下面左右两栏字段（左：产品资料 / 包装与交付，右：销售话术 / 更新与备注），
+ * 分组之间只靠小标题 + 一条 1px 细线分隔，不再一张张白卡罗列。
+ *
+ * 两条硬约束：
+ * 1. 不用负边距撑满——外层 .semi-tabs-pane 带 overflow:hidden，负边距会把左右两边裁掉。
+ *    改成：纸面不留左右内边距，各区块自己带 44px，横幅背景自然铺到边。
+ * 2. 不用 .card-block——它自带白底 + 阴影 + 24px 内边距，一上就是"卡片感"。
+ */
+
 .product-sales-page {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
+  background: var(--crm-surface);
+  padding: 0;
   min-width: 0;
+  /* 内容不满一屏时，白纸也铺到底，不在下方露一条灰 */
+  min-height: calc(100vh - 280px);
 }
 
 .product-sales-card {
-  box-sizing: border-box;
-  width: 100%;
-  min-width: 0;
+  background: linear-gradient(180deg, #e6efff 0%, #f4f8ff 220px, #fff 360px);
+  padding-bottom: 8px;
 }
+
+/* ---------- 页头：标题 + 规格切换 + 编辑 ---------- */
 
 .product-sales-head {
   display: flex;
@@ -19,279 +33,15 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px;
-  margin-bottom: 18px;
+  padding: 20px 44px 0;
 }
 
-/* 两列：左「资料 + 话术」、右「交付 + 台账」，两列高度接近，列底对齐；
-   每列里的卡 flex 拉伸，把纵向空间吃满，不在页面下半截留一条白 */
-.product-sales-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-  align-items: stretch;
-  flex: 1 1 auto;
-}
-
-.product-sales-col {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  min-width: 0;
-}
-
-.product-sales-col > .product-sales-section {
-  flex: 1 1 auto;
-}
-
-@media (max-width: 1080px) {
-  .product-sales-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .product-sales-col > .product-sales-section {
-    flex: 0 0 auto;
-  }
-}
-
-.product-sales-select {
-  width: min(340px, 100%);
-}
-
-.product-sales-overview {
-  display: flex;
-  align-items: flex-start;
-  gap: clamp(20px, 2.4vw, 32px);
-  padding-top: 4px;
-}
-
-.product-sales-photo {
-  display: grid;
-  flex: 0 0 clamp(280px, 28%, 400px);
-  justify-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.product-sales-photo img {
-  box-sizing: border-box;
-  display: block;
-  width: 100%;
-  aspect-ratio: 1;
-  border: 1px solid var(--crm-border);
-  border-radius: var(--crm-radius);
-  background: var(--crm-bg);
-  object-fit: contain;
-}
-
-.product-sales-summary {
-  flex: 1;
-  min-width: 0;
-}
-
-.product-sales-code,
-.product-sales-parent {
-  color: var(--crm-text-3);
-  font-size: 13px;
-  margin: 0;
-}
-
-.product-sales-code {
-  font-variant-numeric: tabular-nums;
-  letter-spacing: .025em;
-}
-
-.product-sales-summary h2 {
-  margin: 5px 0;
-  font-size: clamp(20px, 3vw, 28px);
-  font-weight: 650;
-  line-height: 1.25;
-  overflow-wrap: anywhere;
-}
-
-/* 价格条：3~5 块自适应铺满，永远不留半截空白 */
-.product-sales-prices {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
-  margin: 18px 0 16px;
-  border: 1px solid var(--crm-border);
-  border-radius: 12px;
-  background: var(--crm-bg);
-  overflow: hidden;
-}
-
-.product-sales-prices > div {
-  min-width: 0;
-  padding: 12px clamp(12px, 1.6vw, 20px) 14px;
-}
-
-.product-sales-prices > div + div {
-  border-inline-start: 1px solid var(--crm-border);
-}
-
-/* 成本/毛利属于内部口径：浅一档底色做区隔，不抢主价格 */
-.product-sales-prices > div.is-internal {
-  background: var(--crm-surface-low);
-}
-
-.product-sales-prices dt,
-.product-sales-fields dt {
-  color: var(--crm-text-3);
+.product-sales-head .card-title {
   font-size: 12px;
-}
-
-.product-sales-prices dd {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 6px 0 0;
-  color: var(--crm-text-1);
-  font-size: clamp(20px, 2.2vw, 28px);
-  font-weight: 650;
-  line-height: 1.15;
-  font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
-}
-
-/* 折扣小标签挂在「控价」标题后面，金额那行保持干净 */
-.product-sales-prices dt em {
-  padding: 2px 7px;
-  border: 1px solid var(--crm-border);
-  border-radius: 5px;
-  background: var(--crm-surface);
+  font-weight: 600;
+  letter-spacing: 0.08em;
   color: var(--crm-text-2);
-  margin-inline-start: 6px;
-  font-size: 11px;
-  font-style: normal;
-  font-weight: 600;
-  line-height: 1.4;
-  white-space: nowrap;
 }
-
-.product-sales-prices > div.is-empty dd {
-  color: var(--crm-text-3);
-  font-size: 14px;
-  font-weight: 500;
-}
-
-.product-sales-prices dd.is-danger {
-  color: #cf1322;
-}
-
-/* 分组小卡：card-block 自带白底/圆角/阴影，这里只收一点内边距让字段更紧凑 */
-.product-sales-section {
-  padding: 24px 26px;
-}
-
-.product-sales-section h3 {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 18px;
-  font-size: 14px;
-  font-weight: 650;
-  color: var(--crm-text-1);
-}
-
-/* 3px 色条：只标模块性质（资料蓝 / 话术紫 / 台账灰），一页不超过三种色 */
-.product-sales-section-bar {
-  flex: none;
-  width: 3px;
-  height: 14px;
-  border-radius: 2px;
-}
-
-.product-sales-fields {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 20px 24px;
-  margin: 0;
-}
-
-@media (max-width: 1280px) {
-  .product-sales-fields {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-.product-sales-fields dt {
-  color: var(--crm-text-3);
-  font-size: 12px;
-  letter-spacing: .01em;
-}
-
-.product-sales-fields dd {
-  margin: 5px 0 0;
-  color: var(--crm-text-1);
-  font-size: 15px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-
-@media (max-width: 720px) {
-  .product-sales-fields {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.product-sales-fields dd {
-  margin: 3px 0 0;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-
-.product-sales-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 14px;
-  margin: 16px 0 12px;
-}
-
-.product-sales-price-link {
-  color: var(--crm-primary);
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.product-sales-status {
-  margin: 0 0 8px;
-  color: var(--crm-text-3);
-  font-size: 13px;
-}
-
-.product-sales-prices > div:only-child {
-  grid-column: 1 / -1;
-}
-
-.product-sales-freight-sheet summary {
-  display: block;
-  width: fit-content;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.product-sales-freight-sheet summary::-webkit-details-marker {
-  display: none;
-}
-
-@media (max-width: 560px) {
-  .product-sales-overview {
-    flex-direction: column;
-    gap: 12px;
-  }
-
-  .product-sales-photo {
-    width: min(100%, 180px);
-    flex-basis: auto;
-  }
-
-  .product-sales-summary {
-    width: 100%;
-  }
-}
-
-/* ==== 产品信息卡 · 销售版（2026-12-12）==== */
 
 .product-sales-head-actions {
   display: flex;
@@ -299,52 +49,287 @@
   gap: 8px;
 }
 
-/* 每个字段一列：dt 标签在上、dd 值在下，空值也占位 —— 这是给人补资料的清单，
-   藏掉空格等于把待办藏掉了。 */
-.product-sales-field {
+.product-sales-select {
+  min-width: 220px;
+}
+
+/* ---------- 横幅：产品图 + 名称 + 五项价格 ---------- */
+
+.product-sales-hero {
+  padding: 18px 44px 26px;
+}
+
+.product-sales-overview {
+  display: flex;
+  align-items: center;
+  gap: 26px;
+}
+
+.product-sales-photo {
+  flex: none;
+  width: 168px;
+  height: 168px;
+  padding: 0;
+  border: 1px solid var(--crm-card-border);
+  border-radius: 10px;
+  background: var(--crm-surface);
+  overflow: hidden;
+  display: block;
+}
+
+button.product-sales-photo {
+  cursor: zoom-in;
+}
+
+button.product-sales-photo:hover {
+  border-color: var(--crm-outline);
+}
+
+button.product-sales-photo:focus-visible {
+  outline: 2px solid var(--crm-primary);
+  outline-offset: 2px;
+}
+
+.product-sales-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.product-sales-summary {
+  flex: 1;
   min-width: 0;
 }
 
-.product-sales-field dd {
-  margin: 3px 0 0;
-  color: var(--crm-text-1);
+.product-sales-code {
+  font-size: 12.5px;
+  color: var(--crm-text-3);
+  letter-spacing: 0.02em;
+}
+
+.product-sales-summary h2 {
+  margin: 6px 0 0;
+  font-size: 25px;
+  line-height: 1.3;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--crm-text);
+}
+
+.product-sales-parent {
+  margin-top: 4px;
   font-size: 13px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
+  color: var(--crm-text-3);
 }
 
-.product-sales-empty {
-  color: var(--crm-text-4, #b0b6c0);
-  font-weight: 400;
+/* 五项价格横排：出厂价 / 建议零售价 / 最低折扣 / 单件成本 / 毛利率。
+   每项下面一行来源小字，回答"这个数是怎么来的"。 */
+.product-sales-prices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 34px;
+  margin: 16px 0 0;
+  padding: 0;
 }
 
-.product-sales-danger {
-  color: #b42318;
-  font-weight: 650;
+.product-sales-prices > div {
+  min-width: 92px;
+}
+
+.product-sales-prices dt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--crm-text-3);
+}
+
+.product-sales-prices dt em {
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--crm-caution);
+  background: var(--crm-warning-bg);
+  border-radius: 3px;
+  padding: 1px 4px;
+}
+
+.product-sales-prices dd {
+  margin: 3px 0 0;
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--crm-text);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.product-sales-prices small {
+  display: block;
+  margin-top: 4px;
+  font-size: 10.5px;
+  font-weight: 400;
+  color: var(--crm-text-3);
+}
+
+.product-sales-prices .is-empty dd {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--crm-text-3);
+}
+
+.product-sales-prices .is-danger {
+  color: var(--crm-error);
+}
+
+/* ---------- 双栏字段 ---------- */
+
+.product-sales-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 28px 56px;
+  padding: 28px 44px 36px;
+}
+
+.product-sales-section {
+  min-width: 0;
 }
 
 .product-sales-section h3 {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
+  margin: 0 0 16px;
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--crm-card-border);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--crm-text-2);
+}
+
+/* 色条保留 DOM 但不显示：分组靠标题和细线区分就够了 */
+.product-sales-section-bar {
+  display: none;
 }
 
 .product-sales-hint {
-  color: var(--crm-text-3);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 400;
+  letter-spacing: 0;
+  color: var(--crm-text-3);
 }
 
-/* 分组之间用细线分隔；第一组不画线（紧接价格区） */
-.product-sales-details > .product-sales-section:first-child {
-  border-top: none;
-  margin-top: 20px;
-  padding-top: 0;
+.product-sales-progress {
+  margin-left: auto;
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--crm-text-3);
 }
 
-/* ==== 编辑抽屉 ==== */
+.product-sales-progress.is-done {
+  color: var(--crm-success);
+}
+
+.product-sales-fields {
+  display: grid;
+  margin: 0;
+}
+
+.product-sales-fields--col1 {
+  grid-template-columns: 104px minmax(0, 1fr);
+  gap: 11px 18px;
+}
+
+.product-sales-fields--col2 {
+  grid-template-columns: 104px minmax(0, 1fr) 104px minmax(0, 1fr);
+  gap: 11px 18px;
+}
+
+.product-sales-fields--col3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 11px 24px;
+}
+
+/* dt/dd 直接落进 dl 的网格，少一层 div 才不会错位 */
+.product-sales-field {
+  display: contents;
+}
+
+.product-sales-fields dt {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--crm-text-3);
+  padding-top: 1px;
+}
+
+.product-sales-fields dd {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.55;
+  color: var(--crm-text);
+  overflow-wrap: anywhere;
+}
+
+/* 必填未填：标签后一个 5px 黄点 */
+.product-sales-req {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-left: 5px;
+  border-radius: 50%;
+  background: var(--crm-caution);
+  vertical-align: 3px;
+}
+
+.product-sales-todo {
+  color: var(--crm-caution);
+}
+
+.product-sales-empty {
+  color: var(--crm-text-3);
+}
+
+/* ---------- 闸门：窄屏先收成单栏，再收横幅 ---------- */
+
+@media (max-width: 1180px) {
+  .product-sales-head,
+  .product-sales-hero,
+  .product-sales-grid {
+    padding-left: 28px;
+    padding-right: 28px;
+  }
+
+  .product-sales-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 26px;
+  }
+}
+
+@media (max-width: 860px) {
+  .product-sales-overview {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 18px;
+  }
+
+  .product-sales-photo {
+    width: 140px;
+    height: 140px;
+  }
+
+  .product-sales-summary h2 {
+    font-size: 21px;
+  }
+
+  .product-sales-prices {
+    gap: 12px 24px;
+  }
+}
+
+/* ---------- 编辑抽屉 ---------- */
 
 .product-sales-edit-sheet .semi-sidesheet-content {
   padding-bottom: 72px;
@@ -387,519 +372,4 @@
   display: flex;
   justify-content: flex-end;
   gap: 10px;
-}
-
-/* ---------- 待填语义（对齐模板「黄色必填 / 灰色自动算」） ---------- */
-
-/* 必填未填：标签后一个 5px 黄点，一眼看出这张卡还差几项 */
-.product-sales-req {
-  display: inline-block;
-  width: 5px;
-  height: 5px;
-  margin-left: 5px;
-  border-radius: 50%;
-  background: #f5a623;
-  vertical-align: 1px;
-}
-
-/* 待填的值用琥珀色而不是灰色：它不是「没有」，是「等你填」 */
-.product-sales-todo {
-  color: #b07508;
-  font-size: 13px;
-  font-weight: 500;
-}
-
-/* 分组标题右侧的补齐进度 x/y，全填完转绿 */
-.product-sales-progress {
-  margin-left: auto;
-  padding: 1px 6px;
-  border-radius: 5px;
-  background: var(--crm-surface-low);
-  color: var(--crm-text-3);
-  font-size: 11px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.product-sales-progress.is-done {
-  background: #eaf6ed;
-  color: #1a7f37;
-}
-
-/* 模板 25 列之外的系统字段：默认收起，不干扰销售版口径 */
-.product-sales-extra {
-  padding: 20px 22px;
-  border: 1px solid var(--crm-border);
-  border-radius: var(--crm-radius);
-  background: var(--crm-surface);
-}
-
-.product-sales-extra summary {
-  cursor: pointer;
-  color: var(--crm-text-2);
-  font-size: 13px;
-  font-weight: 600;
-  list-style: none;
-}
-
-.product-sales-extra summary::-webkit-details-marker {
-  display: none;
-}
-
-.product-sales-extra summary::before {
-  content: '＋';
-  margin-right: 6px;
-  color: var(--crm-text-3);
-}
-
-.product-sales-extra[open] summary::before {
-  content: '－';
-}
-
-.product-sales-extra .product-sales-fields {
-  margin-top: 16px;
-}
-
-/* 单列：话术、备注这类长文本横排三列只剩一条缝，竖着排才看得清 */
-.product-sales-fields--col1 {
-  grid-template-columns: 1fr;
-  gap: 14px;
-}
-
-/* ============================================================
-   去掉「一页摊五张卡片」的观感：
-   四段并进同一张产品档案纸，段与段之间只用一根细线分隔，
-   不再是四个各自带边框圆角的白盒子。
-   ============================================================ */
-.product-sales-grid {
-  gap: 0 48px;
-  padding: 4px 32px 6px;
-  border: 1px solid var(--crm-border);
-  border-radius: var(--crm-radius);
-  background: var(--crm-surface);
-}
-
-.product-sales-col {
-  gap: 0;
-}
-
-.product-sales-col > .product-sales-section {
-  flex: 0 0 auto;
-}
-
-.product-sales-grid .product-sales-section {
-  padding: 32px 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-
-/* 同栏上下两段之间一根细线，比两个圆角框安静得多 */
-.product-sales-col > .product-sales-section + .product-sales-section {
-  border-top: 1px solid var(--crm-border);
-}
-
-/* 「更多参数」横跨两栏压在档案纸底部当脚注 */
-.product-sales-col > .product-sales-extra {
-  padding: 20px 0 22px;
-  margin: 0;
-  border: 0;
-  border-top: 1px solid var(--crm-border);
-  border-radius: 0;
-  background: transparent;
-}
-
-/* ============================================================
-   一张纸：概览与字段区同处一个面板，页面从上到下只有这一张卡。
-   价格带改成上下两根细线夹住，每个数字底下标明来源，
-   回答「这个数是怎么来的」。
-   ============================================================ */
-.product-sales-page {
-  gap: 0;
-}
-
-.product-sales-card {
-  min-height: calc(100vh - 248px);
-}
-
-.product-sales-grid {
-  gap: 0 48px;
-  margin-top: 4px;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-}
-
-.product-sales-prices {
-  margin: 22px 0 4px;
-  border: 0;
-  border-block: 1px solid var(--crm-border);
-  border-radius: 0;
-  background: transparent;
-}
-
-.product-sales-prices > div.is-internal {
-  background: transparent;
-}
-
-/* 数字底下的出处：聚水潭基本售价 / 吊牌价 / 价格规则控价 / 成本价 / 自动算 */
-.product-sales-prices dd small {
-  flex: 0 0 100%;
-  margin-top: 4px;
-  color: var(--crm-text-3);
-  font-size: 10.5px;
-  font-weight: 500;
-  letter-spacing: 0.02em;
-}
-
-/* ---------- 提一档视觉分量：这张纸得有一个视觉重心，不能全是小字 ---------- */
-.product-sales-photo {
-  flex: 0 0 clamp(320px, 34%, 470px);
-}
-
-.product-sales-summary h2 {
-  font-size: clamp(23px, 3vw, 31px);
-  letter-spacing: -0.01em;
-}
-
-.product-sales-prices dd {
-  font-size: clamp(25px, 2.6vw, 33px);
-}
-
-.product-sales-grid .product-sales-section {
-  padding: 46px 0;
-}
-
-.product-sales-fields {
-  gap: 24px 28px;
-}
-
-.product-sales-fields dt {
-  font-size: 11.5px;
-  letter-spacing: 0.05em;
-}
-
-.product-sales-fields dd {
-  margin-top: 7px;
-  font-size: 15.5px;
-  line-height: 1.5;
-}
-
-/* 价格数字放太大就会折行（¥25.00 断成 ¥25.0 / 0），收到 27px 并禁止换行 */
-.product-sales-photo {
-  flex: 0 0 clamp(300px, 30%, 420px);
-}
-
-.product-sales-prices dd {
-  font-size: clamp(21px, 2.1vw, 27px);
-  white-space: nowrap;
-}
-
-/* 内容比一页纸少时，让两栏的段落各自顶天立地铺开，
-   而不是两段挤在顶上、底下空出一大块 */
-.product-sales-card {
-  display: flex;
-  flex-direction: column;
-}
-
-.product-sales-grid {
-  flex: 1 1 auto;
-}
-
-.product-sales-col {
-  justify-content: space-between;
-}
-
-/* space-between 会把两栏撕开一大条缝，不如按内容自然落位 */
-.product-sales-card {
-  min-height: 0;
-}
-
-.product-sales-grid {
-  flex: 0 0 auto;
-}
-
-.product-sales-col {
-  justify-content: flex-start;
-}
-
-/* 两列：资料、包装、备注这类短字段用两列，行数才跟右栏的话术咬得平 */
-.product-sales-fields--col2 {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 24px 28px;
-}
-
-/* 卖点、适用场景、对标竞品会写成长句，整行铺开让它自然折行，不要挤成三条竖缝 */
-.product-sales-fields--col1 dd {
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-/* ============================================================
-   不做卡片：灰底上浮一张圆角白盒子就是「卡片」的来源。
-   改成页面自身延展出的白底内容区——没有边框、没有圆角、不悬浮，
-   上下和左右都铺到页面边，看起来是文档而不是一块 UI 组件。
-   ============================================================ */
-.product-sales-page {
-  margin: 0 calc(-1 * var(--crm-space-5)) -40px;
-  padding: 34px var(--crm-space-5) 64px;
-  background: var(--crm-surface);
-  box-shadow: inset 0 1px 0 var(--crm-border);
-  min-height: calc(100vh - 210px);
-}
-
-.product-sales-card {
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-}
-
-/* 分组标题去掉色条和胶囊，只留一行小字加一根底线，像文档里的小节标题 */
-.product-sales-section h3 {
-  margin: 0 0 22px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--crm-border);
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  color: var(--crm-text-2);
-}
-
-.product-sales-section-bar {
-  display: none;
-}
-
-.product-sales-progress {
-  padding: 0;
-  border-radius: 0;
-  background: transparent;
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.04em;
-}
-
-.product-sales-progress.is-done {
-  background: transparent;
-}
-
-.product-sales-photo {
-  flex: 0 0 clamp(260px, 24%, 330px);
-}
-
-.product-sales-summary h2 {
-  font-size: clamp(26px, 3.4vw, 34px);
-  font-weight: 700;
-  letter-spacing: -0.015em;
-}
-
-/* 话术这类长文本：标签压成一列、值吃满右边剩余宽度，
-   一行读下去像档案条目，而不是左边一列标签、右边一片空白 */
-.product-sales-fields--col1 > div {
-  display: grid;
-  grid-template-columns: 104px minmax(0, 1fr);
-  align-items: baseline;
-  gap: 20px;
-}
-
-.product-sales-fields--col1 dd {
-  margin: 0;
-}
-
-.product-sales-photo {
-  flex: 0 0 clamp(300px, 27%, 380px);
-}
-
-/* ============================================================
-   参照成熟商品详情页（左图 + 右侧纵排信息）改成三栏档案：
-   上半图与价格，下半「资料 / 包装 / 话术」三栏并排，
-   最后一行通栏放更新与备注。目标是一屏读完，不靠滚动。
-   ============================================================ */
-.product-sales-page {
-  margin: 0 calc(-1 * var(--crm-space-5)) 0;
-  padding: 24px var(--crm-space-5) 40px;
-  min-height: 0;
-}
-
-.product-sales-photo {
-  flex: 0 0 clamp(230px, 21%, 290px);
-}
-
-.product-sales-summary h2 {
-  font-size: clamp(22px, 2.6vw, 28px);
-}
-
-.product-sales-prices {
-  margin: 16px 0 2px;
-}
-
-.product-sales-prices dd {
-  font-size: clamp(19px, 1.9vw, 24px);
-}
-
-.product-sales-prices > div {
-  padding: 10px 16px 12px;
-}
-
-.product-sales-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0 44px;
-  margin-top: 22px;
-  padding: 24px 0 0;
-  border: 0;
-  border-top: 1px solid var(--crm-border);
-  border-radius: 0;
-  background: transparent;
-}
-
-.product-sales-grid .product-sales-section {
-  padding: 0;
-  border: 0;
-}
-
-.product-sales-section h3 {
-  margin: 0 0 16px;
-  padding-bottom: 8px;
-}
-
-.product-sales-fields {
-  gap: 16px 24px;
-}
-
-.product-sales-fields dt {
-  font-size: 11px;
-}
-
-.product-sales-fields dd {
-  margin-top: 5px;
-  font-size: 14.5px;
-  line-height: 1.45;
-}
-
-/* 底行通栏：最后更新 / 审核人 / 备注 横着排一行 */
-.product-sales-section.is-foot {
-  grid-column: 1 / -1;
-  margin-top: 24px;
-  padding-top: 20px;
-  border-top: 1px solid var(--crm-border);
-}
-
-.product-sales-section.is-foot h3 {
-  margin-bottom: 12px;
-  border-bottom: 0;
-  padding-bottom: 0;
-}
-
-/* ============================================================
-   修裁切：之前用负边距把白底撑到页面边，父容器一旦 overflow:hidden
-   就会把左侧内容连标题一起切掉。改成正常盒模型，不出容器边界。
-   ============================================================ */
-.product-sales-page {
-  box-sizing: border-box;
-  margin: 0;
-  padding: 20px 2px 36px;
-  overflow: visible;
-}
-
-/* 窄屏不能硬排三栏，否则每栏被压成一条缝 */
-@media (max-width: 1180px) {
-  .product-sales-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0 32px;
-  }
-}
-
-@media (max-width: 860px) {
-  .product-sales-overview {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .product-sales-photo {
-    flex: 0 0 auto;
-    width: min(100%, 260px);
-  }
-
-  .product-sales-grid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
-  }
-
-  .product-sales-grid .product-sales-section + .product-sales-section {
-    margin-top: 22px;
-    padding-top: 20px;
-    border-top: 1px solid var(--crm-border);
-  }
-}
-
-/* ---------- 松一档：三栏内容之间没人喘气，先给横向和纵向都加留白 ---------- */
-.product-sales-page {
-  padding: 28px 4px 52px;
-}
-
-.product-sales-overview {
-  gap: clamp(24px, 2.8vw, 40px);
-}
-
-.product-sales-summary h2 {
-  margin: 6px 0 8px;
-}
-
-.product-sales-prices {
-  margin: 20px 0 4px;
-}
-
-.product-sales-prices > div {
-  padding: 14px 18px 16px;
-}
-
-.product-sales-grid {
-  gap: 0 56px;
-  margin-top: 30px;
-  padding: 30px 0 0;
-}
-
-.product-sales-section h3 {
-  margin: 0 0 20px;
-  padding-bottom: 10px;
-}
-
-.product-sales-fields {
-  gap: 24px 28px;
-}
-
-.product-sales-fields dd {
-  margin-top: 6px;
-  font-size: 15px;
-}
-
-.product-sales-section.is-foot {
-  margin-top: 32px;
-  padding-top: 26px;
-}
-
-.product-sales-section.is-foot h3 {
-  margin-bottom: 16px;
-}
-
-/* 价格来源小字再抬半档，10.5px 在高分屏上发虚 */
-.product-sales-prices dd small {
-  margin-top: 6px;
-  font-size: 11px;
-  letter-spacing: 0.01em;
-}
-
-/* 左右两侧之前只有 4px，内容直接顶到页面边上；给足页面内边距再排版 */
-.product-sales-page {
-  padding: 28px clamp(24px, 3.4vw, 56px) 52px;
-}
-
-/* 话术是长句，给它多分一点宽度，资料和包装收窄，避免每条卖点都折成三行 */
-.product-sales-grid {
-  grid-template-columns: minmax(0, 0.92fr) minmax(0, 0.92fr) minmax(0, 1.26fr);
 }
