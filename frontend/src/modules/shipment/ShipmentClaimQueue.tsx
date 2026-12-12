@@ -266,23 +266,25 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
   // 以「聚水潭已记录业务员，请先核对业务员映射」拒绝，不如不给按钮（2026-12-11）。
   const showClaimActions = !breakdown || (breakdown.view !== 'products' && breakdown.entry === 'unassigned')
   const showAmount = breakdown?.view === 'amount' || breakdown?.view === 'customers' 
-  // 第二行统一带身份前缀，避免"名字/编号/收件人"混在一起看不懂（2026-12-11 主人反馈）。
-  // 分销商编号是聚水潭内部号，对人不友好，没有名字时宁可不显示，退回收件人。
+  // 两行结构（2026-12-12 主人口径）：第一行固定是归属主体，第二行是买家小字。
+  // 第一行：分销商 → 收件人 → 买家尾号 → 店铺，回答「这单归谁」；
+  // 第二行：有分销商时写买家（收件人 → 买家尾号 → 店铺），没分销商时写店铺，
+  // 回答「这一批里是哪一张」。买家号只露尾四位，悬浮给完整号便于和聚水潭核对。
+  const buyerTail = (row: PendingShipment) => (row.buyer_id ? `买家尾号 ${row.buyer_id.slice(-4)}` : '')
   const clue = (row: PendingShipment) => {
-    // 已按分销商筛过：每行都是同一家，再写一遍没信息量，改看收件人（2026-12-12）。
-    // 供销单的收件人聚水潭大多不回传（12-10 有 269/291 是空的），所以要再退一档到
-    // 终端买家号；只露尾四位，够辨认又不至于把整串号糊在列表里（2026-12-12 主人确认）。
-    if (drpMode && drp !== null) {
-      if (row.receiver_name) return row.receiver_name
-      if (row.buyer_id) return `买家尾号 ${row.buyer_id.slice(-4)}`
-      if (row.distributor_name) return row.distributor_name
-      return '收件人未回传'
-    }
     if (row.distributor_name) return row.distributor_name
     if (row.receiver_name) return row.receiver_name
-    if (row.buyer_id) return `买家尾号 ${row.buyer_id.slice(-4)}`
+    const tail = buyerTail(row)
+    if (tail) return tail
     if (row.drp_co_id_from) return '分销商待核对'
     return showClaimActions ? '暂无买家信息' : ''
+  }
+  const subClue = (row: PendingShipment, shop: string) => {
+    // 第一行已经是分销商，第二行才写买家；线下单第一行就是买家本人，第二行写店铺。
+    if (!row.distributor_name) return shop
+    if (row.receiver_name) return row.receiver_name
+    const tail = buyerTail(row)
+    return tail || shop
   }
 
   return (
@@ -368,17 +370,19 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
                     )}
                   </div>
                 ) },
-                { title: '买家 / 店铺', dataIndex: 'shop_name', width: 200, render: (name: string | null, row: PendingShipment) => {
-                  // 主人 2026-12-11：买家放上面，店铺放下面小字，小字不加“店铺”字样。
-                  // 2026-12-12：第一行可能是收件人、买家尾号或分销商名，列头统一叫“买家 / 店铺”，
-                  // 买家号只露尾四位，悬浮给出完整号便于和聚水潭核对。
-                  const buyer = clue(row)
+                { title: '分销商 / 买家', dataIndex: 'shop_name', width: 210, render: (name: string | null, row: PendingShipment) => {
+                  // 主人 2026-12-12：第一行固定分销商（回答「这单归谁」），买家放下面小字
+                  // （回答「这一批里是哪一张」）。线下单没有分销商，第一行就是买家本人，第二行写店铺。
                   const shop = name || ''
-                  const buyerTitle = buyer.startsWith('买家尾号') && row.buyer_id ? `买家号 ${row.buyer_id}` : buyer
+                  const primary = clue(row)
+                  const sub = subClue(row, shop)
+                  const showSub = Boolean(sub) && sub !== primary
+                  const primaryTitle = primary.startsWith('买家尾号') && row.buyer_id ? `买家号 ${row.buyer_id}` : primary
+                  const subTitle = sub.startsWith('买家尾号') && row.buyer_id ? `买家号 ${row.buyer_id}` : sub
                   return (
                     <div className="claim-queue__stack">
-                      <span className="claim-queue__ellipsis" title={buyerTitle || shop}>{buyer || shop || '—'}</span>
-                      {buyer && shop && <span className="claim-queue__sub claim-queue__ellipsis" title={shop}>{shop}</span>}
+                      <span className="claim-queue__ellipsis" title={primaryTitle || shop}>{primary || shop || '—'}</span>
+                      {showSub && <span className="claim-queue__sub claim-queue__ellipsis" title={subTitle}>{sub}</span>}
                     </div>
                   )
                 } },
