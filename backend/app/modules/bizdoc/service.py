@@ -1001,7 +1001,7 @@ async def build_quote_doc(session: AsyncSession, quote_version_id: int) -> dict:
                 # 明细金额由版本快照里的数量×单价得出，两者都取自同一快照，
                 # 所以它不会随之后的价格维护变化
                 "amount": amount,
-                "remark": (f"含税参考单价：{inclusive_price(row.quoted_price, version_row.invoice_tax_rate):f}" if version_row.invoice_type else ""),
+                "remark": (f"含税参考单价：{inclusive_price(row.quoted_price, version_row.invoice_tax_rate):f}" if getattr(version_row, "invoice_type", None) else ""),
                 "sku_id": row.sku_id,
             }
         )
@@ -1099,9 +1099,9 @@ async def build_quote_doc(session: AsyncSession, quote_version_id: int) -> dict:
         #: 与 `quote/router.py` 的 PDF 路径共用同一个判据函数，两处不会各说一套。
         "unit_price_note": (
             None if version_row.pricing_basis == "legacy"
-            else "以上产品单价均不含运费" + ("；" + invoice_note(version_row) if version_row.invoice_type else "")
+            else "以上产品单价均不含运费" + ("；" + invoice_note(version_row) if getattr(version_row, "invoice_type", None) else "")
         ),
-        "charges": _quote_doc_charge_lines(charge_rows, separate_tax=version_row.invoice_type is not None),
+        "charges": _quote_doc_charge_lines(charge_rows, separate_tax=getattr(version_row, "invoice_type", None) is not None),
         # 合计取版本行的 total_amount（版本生成时就定死了）
         "total_amount": version_row.total_amount,
         "sections": sections,
