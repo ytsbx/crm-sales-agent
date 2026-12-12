@@ -210,7 +210,7 @@ async def test_staff_name_alone_marks_attributed(ledger, monkeypatch):
 
 @pytest.mark.anyio
 async def test_claim_related_phone_candidates(ledger):
-    """不自动全挂：同电话相关单由候选接口列出，业务员勾一张才写一张客户+业绩。"""
+    """有买家号时只列同买家候选，不能因同电话跨买家。"""
     db, session = ledger
     db.add(Customer(id=55, name='汇馨'))
     db.add(User(id=9, username='sally', name='刘帅帅', password_hash='x'))
@@ -219,24 +219,24 @@ async def test_claim_related_phone_candidates(ledger):
                   receiver_mobile='17653419711')
     pages = {2: [
         row(1, **dict(common, buyer_id='101')),
-        row(2, **dict(common, buyer_id='202')),
+        row(2, **dict(common, buyer_id='101')),
         row(3, **dict(common, buyer_id='303')),
     ], 0: []}
     await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
     first = db.scalar(select(JstShipment).where(JstShipment.io_id == 1))
     result = await svc.claim_shipment(session, shipment_id=first.id, customer_id=55,
-                                      sales_owner_id=9, operator_id=9)
+                                      sales_owner_id=9, operator_id=9, backfill_ids=[])
     assert result['backfilled'] == 0
     for io_id in (2, 3):
         r = db.scalar(select(JstShipment).where(JstShipment.io_id == io_id))
         assert r.customer_id is None and r.sales_owner_id is None
     candidates = await svc.related_unattributed(session, shipment_id=first.id)
-    assert candidates['total'] == 2
+    assert candidates['total'] == 1
     picked = candidates['items'][0]['shipment_id']
     await svc.claim_shipment(session, shipment_id=picked, customer_id=55,
                              sales_owner_id=9, operator_id=9)
     picked_row = db.scalar(select(JstShipment).where(JstShipment.id == picked))
-    assert picked_row.customer_id == 55 and picked_row.sales_owner_id == 9
+    assert picked_row.io_id == 2 and picked_row.customer_id == 55 and picked_row.sales_owner_id == 9
 
 
 @pytest.mark.anyio
@@ -660,13 +660,14 @@ async def test_unattributed_bucket_matches_drill(ledger):
     app.include_router(router)
     register_exception_handlers(app)
     app.dependency_overrides[get_db] = lambda: session
-    app.dependency_overrides[get_current_user] = lambda: make_user(101, permissions=('order:view',))
+    app.dependency_overrides[get_current_user] = lambda: make_user(101, permissions=('order:view',), data_scope='all')
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
         board = (await client.get('/shipments/daily-board?date=2026-12-08')).json()['data']
-        bucket = next(i for i in board['items'] if i['sales_owner_id'] is None)
+        bucket = next(i for i in board['items'] if i['owner_key'] == 'unassigned')
         drill = (await client.get(
-            '/shipments?date_from=2026-12-08&date_to=2026-12-08&owner_none=true&page_size=20')).json()['data']
-        assert drill['total'] == bucket['shipment_count'] == 3
+            '/shipments/board-details?day=2026-12-08&view=count&entry=unassigned&supply_only=false')).json()['data']
+        assert drill['total'] == bucket['shipment_count'] == 2
+        assert {row['io_id'] for row in drill['items']} == {1, 2}
         # 按归属状态筛是另一个口径（客户挂了但业务员空的那张不算），别混淆
         by_status = (await client.get(
             '/shipments?date_from=2026-12-08&date_to=2026-12-08&attribution=unattributed&page_size=20')).json()['data']
@@ -687,18 +688,16 @@ async def test_unknown_distributor_bucket_drill_by_none_key(ledger):
     ], 0: []}
     await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
 
-    groups = {g['drp_co_id']: g for g in await svc._unassigned_drp_groups(
-        session, start=datetime(2026, 12, 8))}
+    current = make_user(101, permissions=('order:view', 'customer:view'), data_scope='all')
+    drill = await svc.board_shipments(
+        session, user=current, start=datetime(2026, 12, 8), view='customers', entry='unassigned',
+        supply_only=True, page=1, drp_co_id=svc.DRP_NONE_KEY,
+    )
+    groups = {g['drp_co_id']: g for g in drill['distributors']}
     assert set(groups) == {'1001', svc.DRP_NONE_KEY}
-    assert groups[svc.DRP_NONE_KEY]['shipment_count'] == 2
+    assert groups[svc.DRP_NONE_KEY]['shipment_count'] == drill['total'] == 2
     assert groups[svc.DRP_NONE_KEY]['name'] == '未知分销商'
-
-    items, total, _ = await svc.list_shipments(
-        session, date_from=datetime(2026, 12, 8), date_to=datetime(2026, 12, 8, 23, 59, 59),
-        drp_co_id=svc.DRP_NONE_KEY)
-    assert total == 2
-    # 原始空白在落库时已被 _text() 归一成 NULL，所以两张都按「编号为空」命中
-    assert {i['drp_co_id_from'] for i in items} == {None}
+    assert {i['drp_co_id_from'] for i in drill['items']} == {None}
 
 
 @pytest.mark.anyio

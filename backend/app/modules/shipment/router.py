@@ -256,7 +256,7 @@ async def daily_board(
             hour=0, minute=0, second=0, microsecond=0)
     return ok(await svc.daily_board(
         session, start=start, end=start + timedelta(days=1),
-        ranking_user=user if include_rankings else None, sku_status=sku_status,
+        ranking_user=user, include_rankings=include_rankings, sku_status=sku_status,
     ))
 
 
