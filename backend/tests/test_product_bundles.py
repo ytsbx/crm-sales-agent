@@ -134,7 +134,7 @@ async def test_bundle_api_permissions_and_source_guard(bundles):
         assert result.status_code==200 and result.json()['data']['total']==1
         assert (await client.patch(f'/skus/{sku.id}',json={'sku_code':'x'})).status_code==409
         assert (await client.patch(f'/skus/{sku.id}',json={'name':'x'})).status_code==409
-        assert (await client.patch(f'/skus/{sku.id}',json={'weight':'3.45'})).status_code==200
+        assert (await client.patch(f'/skus/{sku.id}',json={'weight':'3.45'})).status_code==409
         assert (await client.post(f'/skus/{sku.id}/disable')).status_code==409
         assert (await client.post(f'/skus/{sku.id}/enable')).status_code==409
 

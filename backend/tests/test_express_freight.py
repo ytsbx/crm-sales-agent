@@ -148,3 +148,9 @@ async def test_packaging_reads_carton_and_express_separately_without_net_weight_
     assert result['carton_qty']==10
     assert result['carton']['length_cm']==60
     assert result['carton']['weight_kg'] is None  # 不借用单件毛重或净重猜整箱重。
+
+
+@pytest.mark.parametrize('city', ['22223', '深圳'])
+def test_city_must_match_province(city):
+    with pytest.raises(AppError, match='请选择与目的省份匹配的城市或地区'):
+        estimate(request(province='河南', city=city))

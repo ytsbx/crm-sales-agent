@@ -213,7 +213,7 @@ async def test_future_checkpoint_finishes_without_querying_or_failing_lease(cata
 
 
 @pytest.mark.anyio
-async def test_api_permissions_source_ownership_and_manual_packaging(catalog, monkeypatch):
+async def test_api_permissions_and_synced_product_read_only(catalog, monkeypatch):
     import httpx
     from fastapi import FastAPI
     from app.core.database import get_db
@@ -222,6 +222,8 @@ async def test_api_permissions_source_ownership_and_manual_packaging(catalog, mo
     from app.core.jsonio import DecimalJSONResponse
     from app.modules.product.router import router
     import app.core.scheduler as jobs
+    from app.modules.product import writeback
+    monkeypatch.setattr(writeback.settings, 'jst_product_writeback_enabled', False)
     db, session = catalog
     await sync.apply_records(session,[record()]);await session.commit()
     sku=db.scalars(select(Sku)).one();product=db.scalars(select(Product)).one()
@@ -241,15 +243,11 @@ async def test_api_permissions_source_ownership_and_manual_packaging(catalog, mo
         app.dependency_overrides[get_current_user]=lambda:make_user(101,roles=('salesperson',),permissions=('product:view','product:manage'))
         assert (await client.patch(f'/skus/{sku.id}',json={'name':'不允许覆盖来源名称'})).status_code==409
         assert (await client.patch(f'/skus/{sku.id}',json={'sku_code':'MANUAL'})).status_code==409
-        assert (await client.patch(f'/products/{product.id}',json={'name':'商品通用名称'})).status_code==200
+        assert (await client.patch(f'/products/{product.id}',json={'name':'商品通用名称'})).status_code==409
         result=await client.patch(f'/skus/{sku.id}',json={'weight':'0.123','outer_carton_code':'BOX-1'})
-        assert result.status_code==200
-        assert 'carton_extra_labor_cost' not in result.json()['data']
-        assert sku.carton_extra_labor_cost is None and sku.outer_carton_code=='BOX-1'
-        # 管理员手工保存过的字段要留下人工维护标记。
-        assert 'weight' in (sku.manual_fields or {}).get('fields', {})
-        assert 'outer_carton_code' in (sku.manual_fields or {}).get('fields', {})
-        assert 'name' in (product.manual_fields or {}).get('fields', {})
+        assert result.status_code==409
+        assert sku.carton_extra_labor_cost is None and sku.outer_carton_code is None
+        assert not sku.manual_fields and not product.manual_fields
         assert (await client.post('/product-sync/jst/run')).status_code==200
         assert calls==[True]
 

@@ -27,6 +27,7 @@ from app.modules.integration.model import IntegrationDiff
 from app.modules.product import master as master_svc
 from app.modules.product import name_changes as name_change_svc
 from app.modules.product import service as svc
+from app.modules.product import writeback
 from app.modules.product.field_overrides import mark_manual_override
 from app.modules.product.model import Product, Sku
 from app.modules.product.stocks import warehouse_payloads
@@ -235,6 +236,15 @@ async def update_product(
         raise AppError(ErrorCode.NOT_FOUND, "产品不存在", 404)
     before = svc.serialize_product(product)
     changes = payload.model_dump(exclude_unset=True, exclude={"expected_fields"})
+    changed_fields = [field for field, value in changes.items() if getattr(product, field) != value]
+    if product.jst_style_code and changed_fields:
+        writeback.require_verified_edit(changed_fields)
+        # 已验证的名称回写会同时修改款式和 SKU 名称，只放行同名的单 SKU 款式。
+        skus = (await session.execute(select(Sku).where(
+            Sku.product_id == product_id, Sku.deleted_at.is_(None),
+        ).limit(2))).scalars().all()
+        if len(skus) != 1 or not skus[0].jst_id or skus[0].jst_bundle_code or skus[0].name != product.name:
+            raise AppError(ErrorCode.STATUS_NOT_ALLOWED, '此款式有多个规格或名称独立维护，请在聚水潭修改', 409)
     if "product_category_code" in changes:
         await ensure_dictionary_value(session, type="product_category",
                                       code=changes["product_category_code"], field_label="产品大类")
@@ -242,19 +252,17 @@ async def update_product(
         await ensure_dictionary_value(session, type="product_style_category",
                                       code=changes["style_category_code"], field_label="款式分类")
     _check_edit_baseline(product, changes, payload.expected_fields)
-    changed_fields = []
     for field, value in changes.items():
-        if getattr(product, field) != value:
-            changed_fields.append(field)
         setattr(product, field, value)
     for field in changed_fields:
         # 手工改过的产品字段，聚水潭同步不再直接覆盖。
         mark_manual_override(product, field, user_id=user.id)
     # 一档回写：人改的名称/简称/图片/备注，入箱回写聚水潭（仅已匹配身份的 SKU）。
-    from app.modules.product import writeback
-    await writeback.enqueue_product_writeback(
+    queued = await writeback.enqueue_product_writeback(
         session, product, {f: changes[f] for f in changed_fields}, operator_id=user.id,
     )
+    if product.jst_style_code and changed_fields and not queued:
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, '没有可回写的已匹配普通 SKU，请在聚水潭修改', 409)
     await session.flush()
     await write_audit(
         session,
@@ -560,28 +568,31 @@ async def update_sku(
     if sku.deleted_at is not None or product.deleted_at is not None:
         raise AppError(ErrorCode.NOT_FOUND, "SKU 不存在", 404)
     data = payload.model_dump(exclude_unset=True, exclude={"expected_fields"})
+    changed_fields = [field for field, value in data.items() if getattr(sku, field) != value]
     if "status" in data and (sku.jst_id or sku.jst_bundle_code):
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "此商品启停由聚水潭维护，请在聚水潭修改", 409)
     if (sku.jst_id or sku.jst_bundle_code) and any(field in data and data[field] != getattr(sku, field) for field in ('sku_code', 'name')):
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, '此商品编码和名称由聚水潭维护，请在聚水潭修改', 409)
+    if sku.jst_bundle_code and changed_fields:
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, '组合装资料由聚水潭维护，请在聚水潭修改', 409)
+    if sku.jst_id:
+        writeback.require_verified_edit(changed_fields, is_sku=True)
     _check_edit_baseline(sku, data, payload.expected_fields)
     await master_svc.require_local_editable(session, sku, data)
     if "sku_code" in data:
         await svc.ensure_sku_code_unique(session, data["sku_code"], exclude_id=sku.id)
     before = svc.serialize_sku(sku)
-    changed_fields = []
     for field, value in data.items():
-        if getattr(sku, field) != value:
-            changed_fields.append(field)
         setattr(sku, field, value)
     for field in changed_fields:
         # 管理员手工保存过的字段，聚水潭再来新值时不覆盖，改走资料待确认。
         mark_manual_override(sku, field, user_id=user.id)
     # 一档回写：人改的规格/图片入箱回写聚水潭（身份不全的 SKU 自动跳过）。
-    from app.modules.product import writeback
-    await writeback.enqueue_sku_writeback(
+    queued = await writeback.enqueue_sku_writeback(
         session, sku, product, {f: data[f] for f in changed_fields}, operator_id=user.id,
     )
+    if sku.jst_id and changed_fields and not queued:
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, '该 SKU 缺少聚水潭回写资料，请在聚水潭修改', 409)
     try:
         await session.flush()
     except IntegrityError as exc:

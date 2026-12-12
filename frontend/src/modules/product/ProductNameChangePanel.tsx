@@ -20,10 +20,9 @@ export default function ProductNameChangePanel() {
     queryFn: () => listProductNameChanges({ page, page_size: pageSize, status: 'pending' }),
   })
   const resolve = useMutation({
-    mutationFn: ({ id, resolution }: { id: number; resolution: 'use_external' | 'keep_local' }) =>
-      resolveProductNameChange(id, { resolution }),
-    onSuccess: (_, variables) => {
-      Toast.success(variables.resolution === 'use_external' ? '已采用聚水潭值' : '已保留 CRM 值')
+    mutationFn: (id: number) => resolveProductNameChange(id, { resolution: 'use_external' }),
+    onSuccess: () => {
+      Toast.success('已采用聚水潭值')
       // 处理掉当前页最后一条时回到上一页，避免停在空白页。
       if (rows.length === 1 && page > 1) setPage(page - 1)
       void queryClient.invalidateQueries({ queryKey: ['product-name-changes'] })
@@ -41,7 +40,7 @@ export default function ProductNameChangePanel() {
       extra={query.data ? <span className="name-change-total">共 {query.data.total} 条</span> : undefined}
     >
       <p className="name-change-intro">
-        聚水潭同步默认直接覆盖 CRM；只有管理员手工维护过的字段会出现在这里。采用聚水潭后，该字段恢复自动覆盖；保留本地后，聚水潭再报同一个值不会重复提醒。
+        采用聚水潭值后，该字段恢复自动同步。
       </p>
       {query.isError ? (
         <div className="name-change-empty">
@@ -82,28 +81,15 @@ export default function ProductNameChangePanel() {
                   <Popconfirm
                     title="采用聚水潭值？"
                     content={`CRM 会把该字段改成「${row.external_name}」。`}
-                    onConfirm={() => resolve.mutate({ id: row.id, resolution: 'use_external' })}
+                    onConfirm={() => resolve.mutate(row.id)}
                   >
                     <Button
                       type="primary"
                       theme="outline"
                       size="small"
-                      loading={resolve.isPending && resolve.variables?.id === row.id && resolve.variables?.resolution === 'use_external'}
+                      loading={resolve.isPending && resolve.variables === row.id}
                     >
                       采用聚水潭
-                    </Button>
-                  </Popconfirm>
-                  <Popconfirm
-                    title="保留 CRM 值？"
-                    content={`CRM 继续使用当前值「${row.local_name}」，本次不再提醒。`}
-                    onConfirm={() => resolve.mutate({ id: row.id, resolution: 'keep_local' })}
-                  >
-                    <Button
-                      theme="borderless"
-                      size="small"
-                      loading={resolve.isPending && resolve.variables?.id === row.id && resolve.variables?.resolution === 'keep_local'}
-                    >
-                      保留本地
                     </Button>
                   </Popconfirm>
                 </div>

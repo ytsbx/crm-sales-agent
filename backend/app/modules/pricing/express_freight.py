@@ -75,10 +75,16 @@ def catalog():
     return json.loads(Path(__file__).with_name('freight_catalog.json').read_text())
 
 
+@lru_cache(maxsize=1)
+def destinations():
+    return json.loads(Path(__file__).with_name('freight_destinations.json').read_text())
+
+
 def public_catalog():
     data = catalog()
     return {'version': data['version'], 'notice': data['notice'], 'packages': data['packages'],
             'origins': ['金华', '山东'],
+            'destination_cities': destinations(),
             'provinces': sorted({p for c in data['carriers'] for p in c['provinces']}),
             'carriers': [{'name': c['name'], 'origin': c['origin']} for c in data['carriers']]}
 
@@ -100,6 +106,10 @@ def estimate(payload: ExpressEstimateRequest):
     known_provinces = {p for c in catalog()['carriers'] for p in c['provinces']}
     if payload.province not in known_provinces:
         raise AppError(ErrorCode.PARAM_ERROR, '请选择报价表中的目的省份', 422)
+    city = payload.city.strip()
+    valid_cities = destinations().get(payload.province, [])
+    if city and city not in valid_cities and city.removesuffix('市') not in valid_cities:
+        raise AppError(ErrorCode.PARAM_ERROR, '请选择与目的省份匹配的城市或地区', 422)
     for carrier in catalog()['carriers']:
         if carrier['origin'] != payload.origin:
             continue

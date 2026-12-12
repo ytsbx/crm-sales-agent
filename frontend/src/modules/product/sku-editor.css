@@ -1,0 +1,28 @@
+.sku-readonly-details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 24px;
+  margin: 0;
+}
+
+.sku-readonly-details > div {
+  padding-block: 6px 10px;
+  border-bottom: 1px solid var(--crm-border);
+}
+
+.sku-readonly-details dt {
+  color: var(--crm-text-3);
+  font-size: 12px;
+}
+
+.sku-readonly-details dd {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 420px) {
+  .sku-readonly-details {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+}

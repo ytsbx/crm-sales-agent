@@ -1,38 +1,27 @@
 import { useState } from 'react'
 import { displayName } from '../../shared/display-name'
 import { Link } from 'react-router-dom'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, Dropdown, Popconfirm, Spin, Tag, Toast } from '@douyinfe/semi-ui'
+import { useQuery } from '@tanstack/react-query'
+import { Button, Dropdown, Spin, Tag } from '@douyinfe/semi-ui'
 import { api } from '../../shared/api/client'
 import type { PageResult, Sku } from '../../shared/types'
 import { usePermissions } from '../../shared/hooks/permissions'
 import { AppPagination, useRememberedPageSize } from '../../shared/components/AppPagination'
 import SectionCard from '../../shared/components/SectionCard'
 import SkuImageCell from './SkuImageCell'
-import { deleteFile, listBusinessFilesBatch } from '../../shared/api/file'
+import { listBusinessFilesBatch } from '../../shared/api/file'
 
 interface Bundle extends Sku {
   components: { code: string; quantity: string; sku_id: number | null; product_id: number | null; name: string | null; unit: string | null }[]
 }
 
-export default function ProductBundlesPanel({ productId, onEdit, onImages, onToggle }: {
-  productId: number; onEdit: (sku: Sku) => void; onImages: (sku: Sku) => void
-  onToggle: (sku: Sku) => void
+export default function ProductBundlesPanel({ productId, onImages }: {
+  productId: number
+  onImages: (sku: Sku) => void
 }) {
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useRememberedPageSize()
   const { can } = usePermissions()
-  const queryClient = useQueryClient()
-  const canManageImages = can('product:manage') && can('file:manage')
-  const removeImage = useMutation({
-    mutationFn: ({ fileId }: { fileId: number; skuId: number }) => deleteFile(fileId),
-    onSuccess: (_, target) => {
-      Toast.success('图片已删除')
-      void queryClient.invalidateQueries({ queryKey: ['sku-images'] })
-      void queryClient.invalidateQueries({ queryKey: ['business-files', 'sku', target.skuId] })
-    },
-    onError: (error: Error) => Toast.error(error.message || '删除失败'),
-  })
   const query = useQuery({
     queryKey: ['product-bundles', productId, page, pageSize],
     queryFn: () => api.get<PageResult<Bundle>>(`/products/${productId}/bundles`, { page, page_size: pageSize }),
@@ -45,7 +34,7 @@ export default function ProductBundlesPanel({ productId, onEdit, onImages, onTog
   })
   return <SectionCard title="关联组合套装" className="product-bundles-panel" extra={query.data && <span className="bundle-total">共 {query.data.total} 个套装</span>}>
     <div style={{ color: 'var(--crm-text-3)', fontSize: 12, marginBottom: 16 }}>
-      包含本产品的套装及本产品名下的套装。整套重量、包装体积独立维护。
+      包含本产品的套装及本产品名下的套装。查看套装的重量、包装体积和组成。
     </div>
     {query.isError ? <Button onClick={() => void query.refetch()}>读取失败，点击重试</Button>
       : query.isLoading ? <div className="bundle-empty" role="status"><Spin />正在读取套装…</div>
@@ -68,14 +57,10 @@ export default function ProductBundlesPanel({ productId, onEdit, onImages, onTog
                 </div>
               </div>
               <div className="bundle-card-actions">
-                {can('product:manage') && <button type="button" className="crm-text-action" onClick={() => onEdit(row)}>维护资料</button>}
                 <Dropdown trigger="click" position="bottomRight" render={<Dropdown.Menu>
                   <Dropdown.Item onClick={() => onImages(row)}>图片资料</Dropdown.Item>
                   {can('price:manage') && <Dropdown.Item><Link to={`/prices?tab=costs&sku_id=${row.id}`}>价格中心</Link></Dropdown.Item>}
                 </Dropdown.Menu>}><button type="button" className="crm-text-action" aria-label={`更多操作：${row.name || row.sku_code}`}>更多</button></Dropdown>
-                {can('product:manage') && !(row.jst_id || row.jst_bundle_code) && <Popconfirm title={`确认${row.status === 'active' ? '停用' : '启用'}套装「${row.name || row.sku_code}」？`} onConfirm={() => onToggle(row)}>
-                  <button type="button" className="crm-text-action">{row.status === 'active' ? '停用' : '启用'}</button>
-                </Popconfirm>}
               </div>
             </div>
             <div className="bundle-card-body">
@@ -86,12 +71,9 @@ export default function ProductBundlesPanel({ productId, onEdit, onImages, onTog
                 {images.map((image) => <div className="bundle-image-item" key={image.id}>
                   <SkuImageCell images={[image]} onClick={() => onImages(row)} size={144} fit="contain" />
                   <div className="bundle-image-caption" title={image.file_name}>{image.file_name}</div>
-                  {canManageImages && <Popconfirm title="删除这张图片？" content="删除后不可恢复" onConfirm={() => removeImage.mutate({ fileId: image.id, skuId: row.id })}>
-                    <button type="button" className="crm-text-action bundle-image-delete" disabled={removeImage.isPending}>删除</button>
-                  </Popconfirm>}
                 </div>)}
                 {!row.source_image_url && !images.length && <div className="bundle-card-image">
-                  <SkuImageCell images={[]} canWrite={canManageImages} onClick={() => onImages(row)} size={60} />
+                  <SkuImageCell images={[]} onClick={() => onImages(row)} size={60} />
                   <span style={{ fontSize: 12, fontWeight: 600 }}>{imagesQuery.isError ? '图片未读取' : imagesQuery.isLoading ? '读取中…' : '暂无图片'}</span>
                 </div>}
               </div>

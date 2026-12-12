@@ -34,7 +34,7 @@ import ReceivablePlanPicker, {
   toPlanPayload,
   type ReceivablePlanRow,
 } from '../../shared/components/ReceivablePlanPicker'
-import { Button, Collapse, Dropdown, Input, Modal, Popover, Popconfirm, Select, Table, Tag, TextArea, Toast } from '@douyinfe/semi-ui'
+import { Button, Collapse, Dropdown, Input, Modal, Popover, Popconfirm, Select, SideSheet, Table, Tag, TextArea, Toast } from '@douyinfe/semi-ui'
 
 import {
   linkMasterData,
@@ -960,6 +960,8 @@ export default function QuoteDetailPage() {
     pricing_basis_label: version.pricing_basis_label,
   }
   const cny = (value: number | string) => formatMoney(toTwoDecimals(value), 'CNY')
+  const otherFees = summary.other_fee_excluding_tax_exact ?? summary.other_charge_amount_exact ?? summary.other_charge_amount
+  const invoiceTax = summary.invoice_tax_amount_exact ?? version.invoice_tax_amount_exact ?? '0'
 
   /**
    * 页头「报价总额」的组成浮层。
@@ -982,8 +984,9 @@ export default function QuoteDetailPage() {
       </div>
       <div className="qtb-row">
         <span>其他费用</span>
-        <span>{cny(detail.summary?.other_fee_excluding_tax_exact ?? detail.summary?.other_charge_amount_exact ?? summary.other_charge_amount)}</span>
+        <span>{cny(otherFees)}</span>
       </div>
+      {version.invoice_type && <div className="qtb-row"><span>税费</span><span>{cny(invoiceTax)}</span></div>}
       <div className="qtb-row qtb-discount">
         <span>优惠</span>
         <span>{cny(detail.summary?.discount_amount_exact ?? summary.discount_amount)}</span>
@@ -1031,6 +1034,8 @@ export default function QuoteDetailPage() {
     && detail.items.some((item) => item.sku_id != null) && !detail.master_warnings?.length
   const guideTodo = quoteTodoList.find((todo) => todo.key === 'approval_pending') ?? quoteTodoList[0]
   const canFillFreight = canManage && (editable || canEditFreightOnly)
+  const canEstimateFreight = can('product:view')
+  const canApplyFreightEstimate = canFillFreight && detail.items.length === 1 && detail.items[0]?.sku_id != null
   const openFreightEditor = (selection?: FreightSelection) => {
     const freights = detail.charges.filter(item=>item.is_logistics)
     if(freights.length>1) { Toast.warning('已有多条运费，请先在附加费用明细核对，避免改错。'); return }
@@ -2287,34 +2292,19 @@ export default function QuoteDetailPage() {
           id="quote-charges"
           title="附加费用"
           extra={
-            canManage &&
-            (editable || canEditFreightOnly) && (
-              // ⚠️ 锁版之后这个入口**照旧露出来**，只改说法（2026-10-12）：
-              // 从前它挂在 `editable` 上，于是一旦版本锁死入口就整块消失，
-              // 而"补运费"恰恰是锁版之后唯一还允许、也常常必须做的事 ——
-              // 藏掉它，用户就只能新建版本重走审批（那个死胡同）。
-              <span style={{display:'inline-flex',gap:8}}>
-              {editable && <Button size="small" theme="outline" onClick={()=>setInvoiceVisible(true)}>开票与税费</Button>}
-              <Button size="small" theme="outline" onClick={()=>setFreightPanelVisible(open=>!open)}>{freightPanelVisible?'收起运费试算':'运费试算'}</Button>
+            canManage && editable && (
               <Button
                 size="small"
                 onClick={() => {
                   setFreightFeedback(undefined)
-                  // 锁版之后只可能填运费，直接预选上 —— 别让人先选一次分类
-                  if (!editable) setChargeForm((form) => ({ ...form, charge_type: 'logistics' }))
                   setChargeVisible(true)
                 }}
               >
-                {editable ? '添加费用' : '补填运费'}
-              </Button></span>
+                添加费用
+              </Button>
             )
           }
         >
-          {freightPanelVisible && <div style={{marginBottom:16}}>
-            {(detail.items.length!==1 || detail.items[0]?.sku_id==null) && <p className="freight-hint">本次可分商品参考试算；多商品或定制商品请向快递核对整单运费后手填。</p>}
-            <ExpressFreightPanel quoteItems={detail.items.filter(item=>item.sku_id!=null).map(item=>({sku_id:item.sku_id!,quantity:item.quantity_exact??String(item.quantity),label:item.sku_name??item.sku_code??'报价商品'}))}
-              onApply={detail.items.length===1 && detail.items[0]?.sku_id!=null ? selection=>openFreightEditor(selection) : undefined} />
-          </div>}
           <div className="table-x-scroll" role="region" aria-label="附加费用明细" tabIndex={0}>
             <Table<QuoteChargeRow>
               className="quote-charge-table"
@@ -2434,32 +2424,35 @@ export default function QuoteDetailPage() {
 
         <SectionCard title="金额汇总">
           <div style={{ display: 'grid', gap: 10, fontSize: 14 }}>
-            <div style={{ display: 'grid', gap: 10 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span style={{ color: 'var(--crm-text-3)' }}>产品货款</span>
+            <div className="quote-summary-lines">
+              <div className="quote-summary-line">
+                <span className="quote-summary-label">产品货款</span>
                 <span>{cny(detail.summary?.goods_amount_exact ?? summary.goods_amount)}</span>
               </div>
-              {/* 运费从"附加费用"里**单独一行**列具体金额，不再混在一起让客户自己猜。
-                  注意：下面这几行都**已经含在**应付合计里，只是拆分展示，不再相加。 */}
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span className="crm-help-label" style={{ color: 'var(--crm-text-3)' }}>
+              <div className="quote-summary-line">
+                <span className="crm-help-label quote-summary-label">
                   {CUSTOMER_FREIGHT_LABEL}
                   <HelpTip forLabel={CUSTOMER_FREIGHT_LABEL} text="客户需支付的运费，已计入应付合计。公司实际承担的金额在订单的发货批次登记。" />
                 </span>
-                <span style={{display:'inline-flex',alignItems:'center',gap:10}}>{cny(detail.summary?.logistics_amount_exact ?? summary.logistics_amount)}
-                  {canFillFreight && <button type="button" className="crm-text-action" onClick={()=>openFreightEditor()}>修改</button>}
-                </span>
+                <span>{cny(detail.summary?.logistics_amount_exact ?? summary.logistics_amount)}</span>
+                {(canEstimateFreight || canFillFreight) && <div className="quote-summary-actions">
+                  {canEstimateFreight && <button type="button" className="crm-text-action" aria-haspopup="dialog" onClick={() => setFreightPanelVisible(true)}>运费试算</button>}
+                  {canFillFreight && <button type="button" className="crm-text-action" aria-haspopup="dialog" onClick={() => openFreightEditor()}>{existingFreight ? '修改运费' : '填写运费'}</button>}
+                </div>}
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span style={{ color: 'var(--crm-text-3)' }}>其他费用</span>
-                <span>{cny(detail.summary?.other_charge_amount_exact ?? summary.other_charge_amount)}</span>
+              <div className="quote-summary-line">
+                <span className="quote-summary-label">其他费用</span>
+                <span>{cny(otherFees)}</span>
               </div>
-              {version.invoice_type && <div style={{display:'flex',justifyContent:'space-between',gap:8}}>
-                <span>税费 · {version.invoice_type_label}（{version.invoice_tax_rate}%）{editable && <button type="button" className="crm-text-action" onClick={()=>setInvoiceVisible(true)}>修改</button>}</span>
-                <span>{cny(version.invoice_tax_amount_exact??'0')}</span>
+              {(version.invoice_type || (canManage && editable)) && <div className="quote-summary-line">
+                <span className="quote-summary-label">{version.invoice_type ? `税费 · ${version.invoice_type_label}（${version.invoice_tax_rate}%）` : '税费'}</span>
+                <span>{version.invoice_type ? cny(invoiceTax) : '—'}</span>
+                {canManage && editable && <div className="quote-summary-actions">
+                  <button type="button" className="crm-text-action" aria-haspopup="dialog" onClick={() => setInvoiceVisible(true)}>开票与税费</button>
+                </div>}
               </div>}
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span style={{ color: 'var(--crm-text-3)' }}>优惠</span>
+              <div className="quote-summary-line">
+                <span className="quote-summary-label">优惠</span>
                 <span>{cny(detail.summary?.discount_amount_exact ?? summary.discount_amount)}</span>
               </div>
             </div>
@@ -2489,6 +2482,26 @@ export default function QuoteDetailPage() {
         </SectionCard>
 
       </div>
+
+      <SideSheet
+        title="运费试算"
+        visible={canEstimateFreight && freightPanelVisible}
+        onCancel={() => setFreightPanelVisible(false)}
+        width="min(960px, 100vw)"
+        className="quote-freight-sheet"
+      >
+        {!canFillFreight && <p className="quote-freight-note">此报价的运费当前不可修改，试算结果供参考。</p>}
+        {canFillFreight && !canApplyFreightEstimate && <p className="quote-freight-note">多商品或定制报价请与快递核对整单运费，再填写代收运费。</p>}
+        <ExpressFreightPanel
+          key={version.id}
+          quoteItems={detail.items.flatMap(item => item.sku_id == null ? [] : [{
+            sku_id: item.sku_id,
+            quantity: item.quantity_exact ?? String(item.quantity),
+            label: item.sku_name ?? item.sku_code ?? '报价商品',
+          }])}
+          onApply={canApplyFreightEstimate ? openFreightEditor : undefined}
+        />
+      </SideSheet>
 
       {/* What-if：版本方案对比 + 边际测算（设计稿 Sales Copilot 右栏那个滑杆）。
           这两块是「准备改价、要比较几套方案」时才看的工具，不是每天都要看的
