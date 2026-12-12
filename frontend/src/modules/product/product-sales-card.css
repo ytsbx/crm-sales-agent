@@ -16,8 +16,6 @@
   background: var(--crm-surface);
   padding: 0;
   min-width: 0;
-  /* 内容不满一屏时，白纸也铺到底，不在下方露一条灰 */
-  min-height: calc(100vh - 280px);
 }
 
 .product-sales-card {
@@ -188,8 +186,8 @@ button.product-sales-photo:focus-visible {
 .product-sales-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 28px 56px;
-  padding: 28px 44px 36px;
+  gap: 30px 56px;
+  padding: 28px 44px 44px;
 }
 
 .product-sales-section {
