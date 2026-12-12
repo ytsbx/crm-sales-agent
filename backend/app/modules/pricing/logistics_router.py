@@ -26,8 +26,53 @@ from app.modules.pricing.logistics_schema import (
     LogisticsCompareRequest,
 )
 from app.modules.pricing.model import LogisticsRate
+from app.modules.pricing.express_freight import ExpressEstimateRequest, ExpressBatchEstimateRequest
 
 router = APIRouter(tags=["Logistics"])
+
+
+@router.get("/logistics/express-catalog")
+async def express_catalog(_: CurrentUser = Depends(require_permission("product:view"))):
+    from app.modules.pricing.express_freight import public_catalog
+    return ok(public_catalog())
+
+
+@router.post("/logistics/express-estimate")
+async def express_estimate(payload: ExpressEstimateRequest,
+                           _: CurrentUser = Depends(require_permission("product:view"))):
+    from app.modules.pricing.express_freight import estimate
+    return ok(estimate(payload))
+
+
+@router.get("/logistics/express-packaging/{sku_id}")
+async def express_packaging(sku_id: int,
+                            _: CurrentUser = Depends(require_permission("product:view")),
+                            session: AsyncSession = Depends(get_db)):
+    from app.modules.product.service import require_available_sku
+    sku = await require_available_sku(session, sku_id)
+    return ok({
+        'length_cm': sku.express_length / 10 if sku.express_length is not None else None,
+        'width_cm': sku.express_width / 10 if sku.express_width is not None else None,
+        'height_cm': sku.express_height / 10 if sku.express_height is not None else None,
+        'weight_kg': sku.express_gross_weight,
+        'unit': sku.unit,
+        'carton_qty': sku.carton_qty,
+        'carton': {
+            'length_cm': sku.carton_length / 10 if sku.carton_length is not None else None,
+            'width_cm': sku.carton_width / 10 if sku.carton_width is not None else None,
+            'height_cm': sku.carton_height / 10 if sku.carton_height is not None else None,
+            'weight_kg': sku.carton_weight,
+        },
+    })
+
+
+@router.post("/logistics/express-batch-estimate")
+async def express_batch_estimate(payload: ExpressBatchEstimateRequest,
+                                 user: CurrentUser = Depends(require_permission("product:view")),
+                                 session: AsyncSession = Depends(get_db)):
+    from app.modules.pricing.express_freight import estimate_batch
+    from app.modules.pricing.freight_feedback import apply_feedback
+    return ok(await apply_feedback(session, user, payload, estimate_batch(payload)))
 
 
 @router.get("/logistics/providers")

@@ -61,6 +61,9 @@ LEGACY_AUTOGENERATE_COLUMNS = {
 
 def include_object(object_, name, type_, reflected, compare_to):
     """只对明确登记的退役列/外键闭嘴，其余结构漂移继续报。"""
+    # 订单推送已退役，保留旧队列数据与迁移历史。
+    if type_ == "table" and reflected and compare_to is None and name == "jst_order_writeback_jobs":
+        return False
     if type_ == "column" and getattr(object_, "table", None) is not None:
         if (object_.table.name, name) in LEGACY_AUTOGENERATE_COLUMNS:
             return False

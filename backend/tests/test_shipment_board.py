@@ -427,3 +427,20 @@ async def test_customer_supply_unassigned_detail_drills_down_by_distributor(boar
     assert {row['drp_co_id_from'] for row in only['items']} == {'DRP-A'}
     # 下钻时分组条仍是全量，切回「全部」不用重算
     assert sum(g['shipment_count'] for g in only['distributors']) == 3
+
+
+@pytest.mark.anyio
+async def test_board_displays_mapped_sales_nicknames(board):
+    db, session = board
+    db.add_all([User(id=9, username='mapped', name='周渲诺（木棉）', password_hash='x'),
+                User(id=10, username='mapped2', name='张晟源', password_hash='x')])
+    db.flush()
+    await svc.register_sales_link(session, '张晟源（阿福）', 10, source='manual', operator_id=None)
+    db.commit()
+    await _seed(db, session, 1, owner=9)
+    await _seed(db, session, 2, owner=10, order_staff_name='张晟源')
+    rows = (await svc.daily_board(session, start=DAY8, end=DAY9))['items']
+    assert [(row['sales_name'], row['sales_titles'], row['shipment_count']) for row in rows] == [
+        ('周渲诺', ['木棉'], 1),
+        ('张晟源', ['阿福'], 1),
+    ]

@@ -76,3 +76,21 @@ def test_directory_available_for_approval_or_login(monkeypatch,push_off,login_of
     if login_off:
         from app.modules.dingtalk.client import DingTalkDisabled
         with pytest.raises(DingTalkDisabled):client._require_login()
+
+
+def test_jst_order_read_sync_can_run_without_general_scheduler(monkeypatch):
+    fake = Mock()
+    monkeypatch.setattr(module, 'scheduler', fake)
+    for field in (
+        'scheduler_enabled', 'scheduler_oa_sync_enabled', 'jst_product_sync_enabled',
+        'jst_shipment_sync_enabled', 'jst_product_writeback_enabled',
+    ):
+        monkeypatch.setattr(module.settings, field, False)
+    monkeypatch.setattr(module.settings, 'wecom_callback_token', '')
+    monkeypatch.setattr(module.settings, 'jst_order_sync_enabled', True)
+
+    module.start_scheduler()
+
+    fake.add_job.assert_called_once()
+    assert fake.add_job.call_args.kwargs['id'] == 'jst_order_sync'
+    fake.start.assert_called_once()

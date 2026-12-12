@@ -1,4 +1,5 @@
 import { skuLabel } from '../../shared/sku-label'
+import ExpressFreightPanel from './ExpressFreightPanel'
 import { formatBeijingTime } from '../../shared/beijing-time'
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -60,7 +61,7 @@ function historyQuantity(row: LogisticsQuoteRow) {
 }
 
 export default function LogisticsPage() {
-  const [activeKey, setActiveKey] = useState('calc')
+  const [activeKey, setActiveKey] = useState(() => new URLSearchParams(window.location.search).has('sku_id') ? 'calc' : 'express')
   // 试算历史改服务端分页；试算页的空态另取最近 3 条，避免翻到第 3 页时
   // 空态却显示第 3 页的开头三条。
   const HISTORY_PAGE_SIZE = 50
@@ -339,11 +340,14 @@ export default function LogisticsPage() {
     <div className="page-container">
       <PageHeader
         title="物流试算"
-        subtitle="选择发货包装，按承运渠道确认的重量规则试算运费与时效"
+        subtitle="按实际外包装比较快递参考价，最终以承运商账单为准"
       />
 
       <Tabs activeKey={activeKey} onChange={setActiveKey} type="line">
-        <Tabs.TabPane tab="试算" itemKey="calc">
+        <Tabs.TabPane tab="快递参考试算" itemKey="express">
+          <ExpressFreightPanel />
+        </Tabs.TabPane>
+        <Tabs.TabPane tab="原费率试算" itemKey="calc">
           {/* 2026-11-20：左栏原先是 minmax(320px,380px)、右栏 1fr ——
               1440 下左卡片 380、右卡片 770，输入框被压得很窄，
               而右边那张只有一句"还没有试算结果"，空得离谱。
@@ -360,8 +364,11 @@ export default function LogisticsPage() {
                 <div className="calc-step">① 运什么、多少件</div>
                 {/* SKU 和数量并排：数量格原来也拉满整列（440 宽的框里放 4 位数），
                     下面的分组因此多占一整行，左卡被撑高、右卡的空态跟着被拉到一样高
-                    （2026-11-21 巡检）。SKU 给 2 份、数量 1 份，一行放下两格。 */}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: 12 }}>
+                    （2026-11-21 巡检）。SKU 给 2 份、数量 1 份，一行放下两格。
+                    2026-12-11 主人截图：原先 minmax(220px) 在 440 左卡里放不下两格，
+                    实际会折成一列；SKU 下拉一展开就盖住下面的数量框，数量标签和
+                    输入框只露出半截。改成固定 2:1 两列，不再按可用宽度自动折行。 */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 2fr) minmax(88px, 1fr)', gap: 12 }}>
                   <div>
                     <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 4 }}>SKU</div>
                     <Select

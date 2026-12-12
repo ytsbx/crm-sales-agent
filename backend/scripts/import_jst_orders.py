@@ -4,31 +4,11 @@ import argparse
 import asyncio
 from datetime import UTC, date, datetime, time, timedelta
 import json
-import os
 from pathlib import Path
 
 from app.core.config import settings
 from app.core.database import SessionLocal, engine
-from app.modules.order.jst_order_store import import_orders
-
-
-async def read_page(params):
-    helper = Path(__file__).resolve().parents[1] / "app/modules/order/jst_order_read.py"
-    process = await asyncio.create_subprocess_exec(
-        settings.jst_product_reader_python, str(helper), settings.jst_product_bridge_root,
-        json.dumps(params), stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
-        env={k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "LC_ALL", "TZ")},
-    )
-    try:
-        stdout, _ = await asyncio.wait_for(process.communicate(), timeout=30)
-    except BaseException:
-        if process.returncode is None:
-            process.kill()
-        await process.wait()
-        raise
-    if process.returncode or len(stdout) > 2_000_000:
-        raise ValueError("聚水潭订单页读取失败，未导入本批")
-    return json.loads(stdout)
+from app.modules.order.jst_order_store import import_orders, read_page
 
 
 async def collect(start, end, *, modified, reader=read_page):

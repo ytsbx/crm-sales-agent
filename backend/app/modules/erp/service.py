@@ -61,6 +61,7 @@ from app.modules.erp.adapter import (
     ErpMappingMismatch,
     ErpNotConfigured,
     ErpResultUnknown,
+    JushuitanAdapter,
     get_adapter,
 )
 from app.modules.integration.model import ExternalMapping, IntegrationLog
@@ -481,6 +482,8 @@ async def push_order(
       4. 调外部，按结果落四类状态之一。
     """
     adapter = get_adapter()
+    if isinstance(adapter, JushuitanAdapter):
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "CRM 不再向聚水潭推送订单", 422)
 
     locked = await _lock_order(session, order.id)
     if locked is not None:

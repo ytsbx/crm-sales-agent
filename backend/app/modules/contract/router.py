@@ -918,6 +918,20 @@ async def _prepare_docx(
     if not raw_items:
         raise AppError(ErrorCode.REQUIRED_FIELD_MISSING, "至少要有一条产品明细", 422)
 
+    fields = dict(payload.fields)
+    if payload.quote_version_id:
+        from app.modules.quote.service import get_visible_version
+        version = await get_visible_version(session, user, payload.quote_version_id)
+        from app.modules.quote.model import Quote
+        quote = await session.get(Quote, version.quote_id)
+        if quote.customer_id != payload.customer_id:
+            raise AppError(ErrorCode.PARAM_ERROR, '合同客户与所选报价不一致', 422)
+        if version.currency != 'CNY':
+            raise AppError(ErrorCode.PARAM_ERROR, '仅支持人民币报价', 422)
+        if version.invoice_type is not None:
+            fields['税点'] = format(version.invoice_tax_rate or Decimal(0), 'f')
+            fields['开票类型'] = version.invoice_type
+
     return build_context(
         doc_no=(payload.doc_no or "").strip() or "待编号",
         sign_date=payload.sign_date or _date.today(),
@@ -939,7 +953,7 @@ async def _prepare_docx(
             "address": subject.address,
         },
         raw_items=raw_items,
-        fields=payload.fields,
+        fields=fields,
     )
 
 
@@ -1519,7 +1533,7 @@ async def create_contract_draft(
         doc_no=await _next_contract_no(session),
         sign_date=payload.sign_date,
         fields={k: str(v) for k, v in (payload.fields or {}).items()},
-        items=[item.model_dump() for item in (payload.items or [])],
+        items=[item.model_dump(mode="json") for item in (payload.items or [])],
         created_by=user.id,
         created_at=now,
         updated_at=now,
@@ -1564,7 +1578,7 @@ async def update_contract_draft(
         draft.doc_no = await _next_contract_no(session)
     draft.sign_date = payload.sign_date
     draft.fields = {k: str(v) for k, v in (payload.fields or {}).items()}
-    draft.items = [item.model_dump() for item in (payload.items or [])]
+    draft.items = [item.model_dump(mode="json") for item in (payload.items or [])]
     draft.updated_at = datetime.now(UTC)
     await session.commit()
     await session.refresh(draft)

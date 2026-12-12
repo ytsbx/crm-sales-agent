@@ -316,8 +316,14 @@ function ShipmentBoardCard({ date }: { date: string }) {
                 }
               })
             // 出库单数页也带上金额合计（2026-12-11 主人要求）：线下=应付金额，供销=已付金额。
+            // 合计后面标出没算进金额的单数：只看总额的人不会去读每行小字，容易把
+            // 「已算出来的钱」当成全额（2026-12-12 主人反馈）。
+            const missingTotal = rows.reduce((sum, r) => sum
+              + (r.no_price_count ?? 0) + (r.pending_count ?? 0) + (r.anomaly_count ?? 0), 0)
             const summary = activeView === 'customers' ? amountLabel
-              : [`${count} 张出库单`, amount ? `${amountLabel} ${rankMoney(amount)}` : ''].filter(Boolean).join(' · ')
+              : [`${count} 张出库单`, amount ? `${amountLabel} ${rankMoney(amount)}` : '',
+                 missingTotal > 0 ? `其中 ${missingTotal} ${isSupply ? '单' : '张'}未计入` : '',
+                ].filter(Boolean).join(' · ')
             return <RankGroup key={`${activeView}-${date}-${key}`} title={title} tone={tone} summary={summary}
               rows={[...entries.filter(row => !row.unassigned), ...entries.filter(row => row.unassigned)]} empty="暂无出货数据" />
           })}

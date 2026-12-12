@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 from app.core.patch_schema import PatchModel
+from app.modules.pricing.freight_feedback import FreightFeedbackInput
 
 
 def _require_valid_until(value: object) -> object:
@@ -135,6 +136,7 @@ class QuoteChargeInput(BaseModel):
     amount: Decimal = Field(ge=0, max_digits=16, decimal_places=2)
     is_discount: bool = False
     freight_payer: Literal["company", "customer"] | None = None
+    freight_feedback: FreightFeedbackInput | None = None
 
 
 class QuoteChargeUpdate(PatchModel):
@@ -153,6 +155,7 @@ class QuoteChargeUpdate(PatchModel):
     is_discount: bool | None = None
     sort_no: int | None = None
     freight_payer: Literal["company", "customer"] | None = None
+    freight_feedback: FreightFeedbackInput | None = None
 
 
 class ApprovalAction(BaseModel):
@@ -228,3 +231,10 @@ class QuoteVoid(BaseModel):
 
 
 __all__ = ["datetime", "Field"]
+
+
+class QuoteInvoiceInput(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    invoice_type: Literal['none', 'normal', 'special']
+    tax_rate: Decimal = Field(ge=0, le=100, max_digits=5, decimal_places=2, allow_inf_nan=False)
+    replace_manual_tax: bool = False

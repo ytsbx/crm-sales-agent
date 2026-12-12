@@ -1861,8 +1861,7 @@ async def daily_board(
         # 未归属桶记下涉及哪些店铺（去重），前端悬浮「未归属」时能一眼看出是哪些店没归人。
         if bucket.get("owner_key") == "unassigned" and row.shop_name:
             bucket["shops"].add(row.shop_name)
-        # 名字桶记下括号里的工号，合并成一行后仍能看出是哪个工号出的货。
-        if str(bucket.get("owner_key") or "").startswith("n:"):
+        if bucket["owner_key"] != "unassigned":
             label = sales_title_label(row.sales_staff_name)
             if label:
                 bucket["staff_titles"].add(label)
@@ -1894,7 +1893,7 @@ async def daily_board(
         b["shipment_count"] += 1
         if owner_key == "unassigned" and r.shop_name:
             b["shops"].add(r.shop_name)
-        if str(owner_key).startswith("n:"):
+        if owner_key != "unassigned":
             label = sales_title_label(r.sales_staff_name)
             if label:
                 b["staff_titles"].add(label)
@@ -1941,16 +1940,31 @@ async def daily_board(
         names = {u.id: u.name for u in (await session.execute(
             select(User).where(User.id.in_(uids)))).scalars().all()}
 
+    linked_titles: dict[int, set[str]] = {}
+    if uids:
+        links = (await session.execute(select(JstSalesLink.user_id, JstSalesLink.jst_name)
+                                       .where(JstSalesLink.user_id.in_(uids)))).all()
+        for user_id, source_name in links:
+            title = sales_title_label(source_name)
+            if title:
+                linked_titles.setdefault(user_id, set()).add(title)
+
     def rows_of(source: dict[str, dict]) -> list[dict]:
         out = []
         for owner_key, b in source.items():
             owner_id = b["sales_owner_id"]
             staff_name = b["sales_staff_name"]
+            account_name = names.get(owner_id)
+            titles = set(b["staff_titles"])
+            account_title = sales_title_label(account_name)
+            if account_title:
+                titles.add(account_title)
+            if not titles and owner_id is not None:
+                titles = linked_titles.get(owner_id, set())
             item = {
                 "owner_key": owner_key,
                 "sales_owner_id": owner_id,
-                # 名字桶直接拿聚水潭原文当显示名；账号桶用 CRM 里的姓名。
-                "sales_name": names.get(owner_id) if owner_id is not None else staff_name,
+                "sales_name": sales_base_name(account_name) if owner_id is not None else staff_name,
                 "sales_staff_name": staff_name,
                 "shipment_count": b["shipment_count"],
                 "goods_amount": str(b["goods_amount"]),
@@ -1962,9 +1976,8 @@ async def daily_board(
             # 未归属桶附上涉及店铺，供前端悬浮查看（2026-12-10 主人要求）。
             if owner_key == "unassigned":
                 item["shops"] = sorted(b["shops"])
-            # 名字桶附上括号里的工号：「刘倩倩」后面小字显示「主管号 / 倩倩」。
-            if str(owner_key).startswith("n:") and b["staff_titles"]:
-                item["sales_titles"] = sorted(b["staff_titles"])
+            if titles:
+                item["sales_titles"] = sorted(titles)
             # 未归属的供销桶附上分销商构成，前端显示「23 家分销商 · 290 张」。
             if owner_key == "unassigned" and b["distributors"]:
                 item["distributors"] = [

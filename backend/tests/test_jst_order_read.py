@@ -76,7 +76,7 @@ async def test_order_center_filters_by_confirmed_owner_and_totals_only_confirmed
                             captured_at=datetime.now(UTC), offline_shop_ids={"7"})
         self_user = SimpleNamespace(id=2, data_scope="self")
         company_user = SimpleNamespace(id=2, data_scope="all")
-        response = await list_jst_orders(DAY, DAY, 1, None, self_user, db)
+        response = await list_jst_orders(DAY, DAY, page=1, page_size=20, online_no=None, user=self_user, session=db)
         row, = response["data"]["items"]
         assert row["order_id"] == "123"
         assert row["receiver_hints"] == [{"name": "样例收件人", "phone_tail": "1234"}]
@@ -88,14 +88,14 @@ async def test_order_center_filters_by_confirmed_owner_and_totals_only_confirmed
             with pytest.raises(AppError) as error:
                 await get_jst_order_shipment(oid, shipment_id, self_user, db)
             assert error.value.http_status == 404
-        all_orders = (await list_jst_orders(DAY, DAY, 1, None, company_user, db))["data"]["items"]
+        all_orders = (await list_jst_orders(DAY, DAY, page=1, page_size=20, online_no=None, user=company_user, session=db))["data"]["items"]
         assert len(all_orders) == 4
-        by_distributor = (await list_jst_orders(DAY, DAY, 1, "样例分销商", company_user, db))["data"]["items"]
+        by_distributor = (await list_jst_orders(DAY, DAY, page=1, page_size=20, online_no="样例分销商", user=company_user, session=db))["data"]["items"]
         distributor_order, = by_distributor
         assert distributor_order["order_id"] == "124" and distributor_order["distributor_id"] == "800"
         assert distributor_order["receiver_hints"] == []
-        assert not (await list_jst_orders(DAY, DAY, 1, "样例分销商", self_user, db))["data"]["items"]
-        mine = (await list_jst_orders(DAY, DAY, 1, None, company_user, db, mine=True))["data"]["items"]
+        assert not (await list_jst_orders(DAY, DAY, page=1, page_size=20, online_no="样例分销商", user=self_user, session=db))["data"]["items"]
+        mine = (await list_jst_orders(DAY, DAY, page=1, page_size=20, online_no=None, user=company_user, session=db, mine=True))["data"]["items"]
         assert [order["order_id"] for order in mine] == ["123"]
     engine.dispose()
 

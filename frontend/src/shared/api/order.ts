@@ -293,21 +293,6 @@ export function getErpReadiness() {
   return api.get<{ configured: boolean }>('/integrations/erp/readiness')
 }
 
-/**
- * 推送 ERP/MES。
- *
- * ⚠️ 这是**写进外部系统**的动作：配置齐全时会真的在对方系统建单，本系统撤回不了。
- * 后端要求 `confirm=true`（不带返回 42206 + 订单号/客户/金额说明）。
- */
-export function syncErp(orderId: number, confirm = false) {
-  return api.post<{
-    pushed: boolean
-    already_synced?: boolean
-    erp_order_id?: string | null
-    message?: string
-  }>(`/orders/${orderId}/sync-erp${confirm ? '?confirm=true' : ''}`)
-}
-
 /** 拉取并回写履约状态（API §27 POST /orders/{id}/refresh-status）。
  *
  * 与 `GET /integrations/erp/orders/{id}/status` 同一实现；订单详情页用这个
@@ -751,49 +736,11 @@ export function cancelOrderDraft(id: number, reason: string) {
   return api.post<OrderDraft>(`/order-drafts/${id}/cancel`, { reason })
 }
 
-export function confirmOrderDraft(id: number, revision: number, versionId: number, jstShopId?: string | null) {
-  // 确认即推聚水潭：聚水潭建成单才算有单，返回的 order_no 就是对面 o_id
+export function confirmOrderDraft(id: number, revision: number, versionId: number) {
   return api.post<{ order_id: number; order_no: string }>(`/order-drafts/${id}/confirm`, {
-    revision, quote_version_id: versionId, jst_shop_id: jstShopId ?? undefined,
+    revision, quote_version_id: versionId,
   })
 }
 export function generateOrderDraftDocument(id: number) {
   return createWithRetry<import('./bizdoc').BizDocRow>(`/order-drafts/${id}/documents`, {})
-}
-
-/** 二期第 2 步：订单写回聚水潭（人工入箱／写时选店记住上次／未发货才同步作废）。 */
-export interface JstShop {
-  shop_id: string
-  shop_name: string
-  site?: string
-}
-
-export interface OrderWritebackJob {
-  id: number
-  kind: 'create' | 'cancel'
-  order_id: number
-  shop_id: string
-  shop_name?: string | null
-  status: 'pending' | 'success' | 'failed'
-  attempts: number
-  last_error?: string | null
-  jst_o_id?: string | null
-  created_at?: string | null
-  finished_at?: string | null
-}
-
-export function listJstShops() {
-  return api.get<{ items: JstShop[]; last_shop: { shop_id: string; shop_name?: string | null } | null }>('/orders/jst-shops')
-}
-
-export function enqueueOrderWriteback(orderId: number, payload: { shop_id: string; shop_name?: string }) {
-  return api.post<OrderWritebackJob>(`/orders/${orderId}/jst-writeback`, payload)
-}
-
-export function listOrderWritebackJobs(orderId: number) {
-  return api.get<{ items: OrderWritebackJob[]; enabled: boolean }>(`/orders/${orderId}/jst-writeback`)
-}
-
-export function retryOrderWritebackJob(jobId: number) {
-  return api.post<OrderWritebackJob>(`/orders/jst-writeback-jobs/${jobId}/retry`)
 }

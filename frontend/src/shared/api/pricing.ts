@@ -209,6 +209,7 @@ export interface PricingSkuOption {
   name?: string | null
   specification?: string | null
   product_name?: string | null
+  source_image_url?: string | null
   moq?: number | null
   unit?: string | null
   weight?: number | null

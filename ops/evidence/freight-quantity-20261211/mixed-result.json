@@ -1,0 +1,206 @@
+{
+  "currency": "CNY",
+  "options": [
+    {
+      "provider": "金华韵达",
+      "total": "80.90",
+      "parts": [
+        {
+          "provider": "金华韵达",
+          "amount": "29.50",
+          "total": "59.00",
+          "chargeable_weight": "32.5",
+          "billed_weight": "32.5",
+          "volumetric_weight": "15",
+          "divisor": "8000",
+          "weight_basis": "实际重量",
+          "base_amount": "3.5",
+          "weight_fee": "26.00",
+          "per_kg": "0.8",
+          "surcharge": "0",
+          "pricing_mode": "面单费＋完整计费重×单价",
+          "source": "运费报价 · 金华韵达",
+          "notes": [
+            "原表仅列3kg以上价格；计泡系数暂按8000估算。"
+          ],
+          "label": "整箱（10件/箱）",
+          "package_count": 2
+        },
+        {
+          "provider": "金华韵达",
+          "amount": "21.90",
+          "total": "21.90",
+          "chargeable_weight": "22.7",
+          "billed_weight": "23",
+          "volumetric_weight": "5.625",
+          "divisor": "8000",
+          "weight_basis": "实际重量",
+          "base_amount": "3.5",
+          "weight_fee": "18.4",
+          "per_kg": "0.8",
+          "surcharge": "0",
+          "pricing_mode": "面单费＋完整计费重×单价",
+          "source": "运费报价 · 金华韵达",
+          "notes": [
+            "原表仅列3kg以上价格；计泡系数暂按8000估算。"
+          ],
+          "label": "尾箱（7件）",
+          "package_count": 1
+        }
+      ]
+    },
+    {
+      "provider": "金华申通",
+      "total": "81.70",
+      "parts": [
+        {
+          "provider": "金华申通",
+          "amount": "29.90",
+          "total": "59.80",
+          "chargeable_weight": "32.5",
+          "billed_weight": "33",
+          "volumetric_weight": "15",
+          "divisor": "8000",
+          "weight_basis": "实际重量",
+          "base_amount": "3.5",
+          "weight_fee": "26.4",
+          "per_kg": "0.8",
+          "surcharge": "0",
+          "pricing_mode": "面单费＋完整计费重×单价",
+          "source": "运费报价 · 金华申通",
+          "notes": [],
+          "label": "整箱（10件/箱）",
+          "package_count": 2
+        },
+        {
+          "provider": "金华申通",
+          "amount": "21.90",
+          "total": "21.90",
+          "chargeable_weight": "22.7",
+          "billed_weight": "23",
+          "volumetric_weight": "5.625",
+          "divisor": "8000",
+          "weight_basis": "实际重量",
+          "base_amount": "3.5",
+          "weight_fee": "18.4",
+          "per_kg": "0.8",
+          "surcharge": "0",
+          "pricing_mode": "面单费＋完整计费重×单价",
+          "source": "运费报价 · 金华申通",
+          "notes": [],
+          "label": "尾箱（7件）",
+          "package_count": 1
+        }
+      ]
+    },
+    {
+      "provider": "金华中通",
+      "total": "83.20",
+      "parts": [
+        {
+          "provider": "金华中通",
+          "amount": "30.40",
+          "total": "60.80",
+          "chargeable_weight": "32.5",
+          "billed_weight": "33",
+          "volumetric_weight": "15",
+          "divisor": "8000",
+          "weight_basis": "实际重量",
+          "base_amount": "4",
+          "weight_fee": "26.4",
+          "per_kg": "0.8",
+          "surcharge": "0",
+          "pricing_mode": "面单费＋完整计费重×单价",
+          "source": "运费报价 · 金华中通附图",
+          "notes": [
+            "面单费不含首重：面单费＋完整计费公斤数×单价。"
+          ],
+          "label": "整箱（10件/箱）",
+          "package_count": 2
+        },
+        {
+          "provider": "金华中通",
+          "amount": "22.40",
+          "total": "22.40",
+          "chargeable_weight": "22.7",
+          "billed_weight": "23",
+          "volumetric_weight": "5.625",
+          "divisor": "8000",
+          "weight_basis": "实际重量",
+          "base_amount": "4",
+          "weight_fee": "18.4",
+          "per_kg": "0.8",
+          "surcharge": "0",
+          "pricing_mode": "面单费＋完整计费重×单价",
+          "source": "运费报价 · 金华中通附图",
+          "notes": [
+            "面单费不含首重：面单费＋完整计费公斤数×单价。"
+          ],
+          "label": "尾箱（7件）",
+          "package_count": 1
+        }
+      ]
+    },
+    {
+      "provider": "金华圆通",
+      "total": "100.10",
+      "parts": [
+        {
+          "provider": "金华圆通",
+          "amount": "36.70",
+          "total": "73.40",
+          "chargeable_weight": "32.5",
+          "billed_weight": "33",
+          "volumetric_weight": "15",
+          "divisor": "8000",
+          "weight_basis": "实际重量",
+          "base_amount": "3.7",
+          "weight_fee": "33",
+          "per_kg": "1",
+          "surcharge": "0",
+          "pricing_mode": "面单费＋完整计费重×单价",
+          "source": "运费报价 · 金华圆通",
+          "notes": [
+            "采用10月13日修改列；重量按整公斤向上取整估算，原表未注明进位规则。",
+            "长条浴桶、小怪兽产品专用一口价未自动套用。"
+          ],
+          "label": "整箱（10件/箱）",
+          "package_count": 2
+        },
+        {
+          "provider": "金华圆通",
+          "amount": "26.70",
+          "total": "26.70",
+          "chargeable_weight": "22.7",
+          "billed_weight": "23",
+          "volumetric_weight": "5.625",
+          "divisor": "8000",
+          "weight_basis": "实际重量",
+          "base_amount": "3.7",
+          "weight_fee": "23",
+          "per_kg": "1",
+          "surcharge": "0",
+          "pricing_mode": "面单费＋完整计费重×单价",
+          "source": "运费报价 · 金华圆通",
+          "notes": [
+            "采用10月13日修改列；重量按整公斤向上取整估算，原表未注明进位规则。",
+            "长条浴桶、小怪兽产品专用一口价未自动套用。"
+          ],
+          "label": "尾箱（7件）",
+          "package_count": 1
+        }
+      ]
+    }
+  ],
+  "unavailable": [
+    {
+      "provider": "金华极兔",
+      "reason": "整箱（10件/箱）：超过表内单包计费重量范围；尾箱（7件）：超过表内单包计费重量范围"
+    }
+  ],
+  "notice": "参考估算，最终以承运商实际账单为准；表格与截图冲突时优先表格单元格。",
+  "warnings": [
+    "包裹分别计费后汇总；同一渠道须能承运所有包裹。",
+    "未包含原表未明确的税费、包装、上门、超区及其他杂费；过期临时加收未计入。"
+  ]
+}

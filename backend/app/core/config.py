@@ -200,14 +200,7 @@ class Settings(BaseSettings):
     jst_shipment_lookback_days: int = Field(default=7, ge=1, le=7)
     jst_shipment_offline_prefixes: str = "线下批发,{线下}"
     jst_shipment_drp_keyword: str = "供销"
-    # 订单写回聚水潭（二期第 2 步，2026-12-09 主人拍板：人工按钮入箱、写时选店记住上次、
-    # 付款状态按 CRM 已收款映射、取消仅未发货同步作废）。默认关：未批准环境绝不写单。
     jst_order_offline_shop_ids: str = "16367943,16609339,17921617,18291345,18441363,20746590"
-    jst_order_writeback_enabled: bool = False
-    jst_order_writeback_minutes: int = Field(default=5, ge=1, le=1440)
-    # 草稿确认即推聚水潭（2026-12-11 主人口径：聚水潭有单，CRM 才算有单）。
-    # 默认关：主人 2026-12-11 说"先关了不用，代码留着"，开关打开才在确认时同步建单。
-    jst_order_push_on_confirm: bool = False
     # 订单状态增量同步（订单中心尽量实时）：按修改时间窗拉最近改过的单回写状态。
     # 默认关，本地验证后由主人决定生产是否开。
     jst_order_sync_enabled: bool = False
