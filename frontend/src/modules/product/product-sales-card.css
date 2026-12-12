@@ -466,3 +466,47 @@
   grid-template-columns: 1fr;
   gap: 14px;
 }
+
+/* ============================================================
+   去掉「一页摊五张卡片」的观感：
+   四段并进同一张产品档案纸，段与段之间只用一根细线分隔，
+   不再是四个各自带边框圆角的白盒子。
+   ============================================================ */
+.product-sales-grid {
+  gap: 0 48px;
+  padding: 4px 32px 6px;
+  border: 1px solid var(--crm-border);
+  border-radius: var(--crm-radius);
+  background: var(--crm-surface);
+}
+
+.product-sales-col {
+  gap: 0;
+}
+
+.product-sales-col > .product-sales-section {
+  flex: 0 0 auto;
+}
+
+.product-sales-grid .product-sales-section {
+  padding: 32px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* 同栏上下两段之间一根细线，比两个圆角框安静得多 */
+.product-sales-col > .product-sales-section + .product-sales-section {
+  border-top: 1px solid var(--crm-border);
+}
+
+/* 「更多参数」横跨两栏压在档案纸底部当脚注 */
+.product-sales-col > .product-sales-extra {
+  padding: 20px 0 22px;
+  margin: 0;
+  border: 0;
+  border-top: 1px solid var(--crm-border);
+  border-radius: 0;
+  background: transparent;
+}

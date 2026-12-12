@@ -353,18 +353,20 @@ export default function ProductSalesCard({
             <Field label="起订量" value={sku?.moq} />
             <Field label="交期(天)" value={sku?.lead_time_days == null ? null : `${sku.lead_time_days} 天`} />
           </FieldGroup>
-          {/* 模板 25 列之外的系统字段收进折叠区：主卡只保留销售版口径，别把模板没有的东西混进去 */}
-          <details className="product-sales-extra" open={extraOpen} onToggle={event => setExtraOpen((event.target as HTMLDetailsElement).open)}>
-            <summary>更多参数（模板外，系统扩展）</summary>
-            <dl className="product-sales-fields">
-              <Field label="计量单位" value={sku?.unit} />
-              <Field label="单件重量" value={sku?.weight == null ? null : `${sku.weight} kg`} />
-              <Field label="内箱尺寸" value={innerCartonSize ? `${innerCartonSize} cm` : null} />
-              <Field label="内箱含包装重" value={sku?.bulk_gross_weight == null ? null : `${sku.bulk_gross_weight} kg`} />
-              <Field label="单个包装体积" value={sku?.unit_package_volume == null ? null : `${sku.unit_package_volume} m³`} />
-              {canReadCost && <Field label="装箱人工成本" value={packingCostStatus ?? null} />}
-            </dl>
-          </details>
+
+            {/* 模板 25 列之外的系统字段收进折叠区：主卡只保留销售版口径，别把模板没有的东西混进去 */}
+            <details className="product-sales-extra" open={extraOpen} onToggle={event => setExtraOpen((event.target as HTMLDetailsElement).open)}>
+              <summary>更多参数（模板外，系统扩展）</summary>
+              <dl className="product-sales-fields">
+                <Field label="计量单位" value={sku?.unit} />
+                <Field label="单件重量" value={sku?.weight == null ? null : `${sku.weight} kg`} />
+                <Field label="内箱尺寸" value={innerCartonSize ? `${innerCartonSize} cm` : null} />
+                <Field label="内箱含包装重" value={sku?.bulk_gross_weight == null ? null : `${sku.bulk_gross_weight} kg`} />
+                <Field label="单个包装体积" value={sku?.unit_package_volume == null ? null : `${sku.unit_package_volume} m³`} />
+                {canReadCost && <Field label="装箱人工成本" value={packingCostStatus ?? null} />}
+              </dl>
+            </details>
+
         </div>
 
         <div className="product-sales-col">
@@ -381,6 +383,8 @@ export default function ProductSalesCard({
             <Field label="备注" value={product.remark} />
           </FieldGroup>
         </div>
+
+
       </div>
 
       {sku && canEstimate && (
