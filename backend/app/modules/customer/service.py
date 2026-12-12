@@ -1096,6 +1096,20 @@ async def create_customer(
     """
     payload = dict(payload)
     extra_follower = payload.pop("owner_id", None)
+    # 企业客户全称完全一致就不许再建（2026-12-12 主人口径）：
+    # 同一家公司被两个业务员各建一份，订单、跟进、对账就全散在两个档案上了。
+    # 个人客户不拦 —— 重名的人很多，按名字拦会把正常建档挡死。
+    if payload.get("customer_type") == "企业":
+        from app.modules.contact_util import find_exact_company_customer
+
+        existing = await find_exact_company_customer(session, company_name=payload.get("name"))
+        if existing is not None:
+            raise AppError(
+                ErrorCode.DUPLICATE,
+                f"已存在同名企业客户「{existing.name}」，请直接使用该客户；"
+                "同一集团的不同分公司请写全称区分（如「××有限公司苏州分公司」）",
+                409,
+            )
     if extra_follower is not None:
         target = await session.get(User, extra_follower)
         if target is None:

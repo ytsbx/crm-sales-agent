@@ -351,6 +351,36 @@ def _escape_like(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+async def find_exact_company_customer(
+    session: AsyncSession, *, company_name: str | None
+) -> Customer | None:
+    """企业客户「全称完全一致」的硬性查重（2026-12-12 主人口径）。
+
+    与 `find_duplicate_customers` 的模糊打分不同，这里要的是**归一后完全相同**：
+    全半角统一（NFKC）、去掉空白、英文转小写，命中 `name` 或 `short_name` 任意一条就算。
+    只给企业客户用 —— 个人客户重名很正常（两个李娜），不能按同名拦。
+
+    用途：新建客户前先查一次，命中就直接拒绝建档，避免同一家公司被两个业务员
+    各建一份、订单和跟进记录挂在不同档案上。
+    """
+    key = normalize_name_text(company_name)
+    if not key:
+        return None
+    postgresql = session.get_bind().dialect.name == "postgresql"
+    # 列和入参必须用同一套归一（NFKC + 去空白 + 小写），否则「（」与「(」、
+    # 「ＡＢＣ」与「ABC」会被判成两家。PG 不能对列直接调 Python，只能下推 NFKC。
+    columns = [
+        func.lower(_replace_chars(_normalized_width(column, postgresql), " \t\n\r"))
+        for column in (Customer.name, Customer.short_name)
+    ]
+    return await session.scalar(
+        select(Customer)
+        .where(Customer.status == "active", or_(*(column == key for column in columns)))
+        .order_by(Customer.id)
+        .limit(1)
+    )
+
+
 async def customer_match_mobile(session: AsyncSession, customer_id: int) -> str | None:
     """这个客户用来查重的手机号：先看联系人，其次看客户档案本身。
 
