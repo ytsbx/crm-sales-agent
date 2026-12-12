@@ -147,7 +147,9 @@ export default function CustomerDetailPage() {
   const requestedTab = searchParams.get('tab')
   const activeKey = TABS.some((tab) => tab.itemKey === requestedTab) ? requestedTab! : 'overview'
   const orderParam = searchParams.get('jst_order')
-  const shipmentOrder = orderParam && /^[1-9][0-9]{0,18}$/.test(orderParam) ? orderParam : undefined
+  const shipmentOrder = activeKey === 'shipments' && orderParam && /^[1-9][0-9]{0,18}$/.test(orderParam)
+    ? orderParam : undefined
+  const showShipments = activeKey === 'shipments' || (activeKey === 'orders' && can('order:view'))
   const openTab = (key: string) => setSearchParams((previous) => {
     const next = new URLSearchParams(previous)
     next.set('tab', key)
@@ -606,15 +608,13 @@ export default function CustomerDetailPage() {
     queryFn: () => listOrders({ customer_id: customerId, page: orderPage, page_size: listPageSize }),
     enabled: Number.isFinite(customerId) && (activeKey === 'orders' || activeKey === 'overview'),
   })
-  // 出货记录（2026-12-10 主人需求）：这个客户在聚水潭里的出库单。
-  // 与「订单」不是一回事——一张订单可能分批发货，也可能先出库后接号，
-  // 所以单独一个页签，按出库日倒序，作废单默认不显示（与台账同口径）。
+  // 「订单」和「出货」共用聚水潭出库明细，一笔订单可以对应多个批次。
   const shipmentsQuery = useQuery({
     queryKey: ['customer-shipments', customerId, shipmentPage, listPageSize, shipmentOrder],
     queryFn: () => listShipments({
       customer_id: customerId, jst_o_id: shipmentOrder, page: shipmentPage, page_size: listPageSize,
     }),
-    enabled: Number.isFinite(customerId) && activeKey === 'shipments',
+    enabled: Number.isFinite(customerId) && showShipments,
   })
 
   const customerError = customerQuery.error
@@ -1808,73 +1808,9 @@ export default function CustomerDetailPage() {
             />
           )}
 
-          {activeKey === 'orders' && can('order:view') && (
-            <div className="customer-shipments-hint">
-              <Link to={`/customers/${customerId}?tab=shipments`}>查看聚水潭订单和出库记录</Link>
-            </div>
-          )}
-          {activeKey === 'orders' && (
-            <Table<Order>
-              columns={[
-                {
-                  title: '订单号',
-                  dataIndex: 'order_no',
-                  width: 170,
-                  render: (text: string, record: Order) => (
-                    <Link to={`/orders/${record.id}`} style={{ color: 'var(--crm-primary)' }}>
-                      {text}
-                    </Link>
-                  ),
-                },
-                {
-                  title: '订单金额',
-                  dataIndex: 'total_amount',
-                  width: 140,
-                  className: 'cell-right',
-                  render: (v: number, record: Order) => formatMoney(record.total_amount_exact ?? v, record.currency),
-                },
-                {
-                  title: (
-                    <span className="crm-help-label">
-                      已回款
-                      <HelpTip forLabel="已回款" text="这张订单已经确认到账的金额。客户分批付款时，它会小于订单金额。" />
-                    </span>
-                  ),
-                  dataIndex: 'received_amount',
-                  width: 130,
-                  className: 'cell-money',
-                  render: (v: number, record: Order) => formatMoney(record.received_amount_exact ?? v, record.currency),
-                },
-                {
-                  title: (
-                    <span className="crm-help-label">
-                      履约状态
-                      <HelpTip forLabel="履约状态" text="订单从备货到发货、完成的进度，由实际业务动作推进，不用手改。" />
-                    </span>
-                  ),
-                  dataIndex: 'status_label',
-                  width: 120,
-                },
-                { title: '交期', dataIndex: 'delivery_date', width: 120, render: (v: string | null) => v ?? '-' },
-              ]}
-              dataSource={ordersQuery.data?.items ?? []}
-              loading={ordersQuery.isLoading}
-              rowKey="id"
-              pagination={{
-                currentPage: orderPage,
-                pageSize: listPageSize,
-                total: ordersQuery.data?.total ?? 0,
-                showSizeChanger: true,
-                pageSizeOpts: [10, 20, 50, 100],
-                onPageChange: (nextPage: number) => setOrderPage(nextPage),
-                onPageSizeChange: (size: number) => { setListPageSize(size); setOrderPage(1) },
-              }}
-              empty={emptyHint(ordersQuery.isError, '该客户还没有 CRM 销售订单', ordersQuery.error)}
-            />
-          )}
-
-          {activeKey === 'shipments' && (
+          {showShipments && (
             <>
+              {activeKey === 'orders' && <h3>聚水潭订单与出库明细</h3>}
               {/* 口径一行灰字：张数 + 货值合计（＝榜上计入的钱，不含作废）。 */}
               <div className="customer-shipments-hint">
                 {shipmentOrder && (
@@ -2005,6 +1941,67 @@ export default function CustomerDetailPage() {
                 </div>
               )}
             </>
+          )}
+
+          {activeKey === 'orders' && <h3>CRM 销售订单</h3>}
+          {activeKey === 'orders' && (
+            <Table<Order>
+              columns={[
+                {
+                  title: '订单号',
+                  dataIndex: 'order_no',
+                  width: 170,
+                  render: (text: string, record: Order) => (
+                    <Link to={`/orders/${record.id}`} style={{ color: 'var(--crm-primary)' }}>
+                      {text}
+                    </Link>
+                  ),
+                },
+                {
+                  title: '订单金额',
+                  dataIndex: 'total_amount',
+                  width: 140,
+                  className: 'cell-right',
+                  render: (v: number, record: Order) => formatMoney(record.total_amount_exact ?? v, record.currency),
+                },
+                {
+                  title: (
+                    <span className="crm-help-label">
+                      已回款
+                      <HelpTip forLabel="已回款" text="这张订单已经确认到账的金额。客户分批付款时，它会小于订单金额。" />
+                    </span>
+                  ),
+                  dataIndex: 'received_amount',
+                  width: 130,
+                  className: 'cell-money',
+                  render: (v: number, record: Order) => formatMoney(record.received_amount_exact ?? v, record.currency),
+                },
+                {
+                  title: (
+                    <span className="crm-help-label">
+                      履约状态
+                      <HelpTip forLabel="履约状态" text="订单从备货到发货、完成的进度，由实际业务动作推进，不用手改。" />
+                    </span>
+                  ),
+                  dataIndex: 'status_label',
+                  width: 120,
+                },
+                { title: '交期', dataIndex: 'delivery_date', width: 120, render: (v: string | null) => v ?? '-' },
+              ]}
+              dataSource={ordersQuery.data?.items ?? []}
+              loading={ordersQuery.isLoading}
+              rowKey="id"
+              pagination={{
+                currentPage: orderPage,
+                pageSize: listPageSize,
+                total: ordersQuery.data?.total ?? 0,
+                showSizeChanger: true,
+                pageSizeOpts: [10, 20, 50, 100],
+                onPageChange: (nextPage: number) => setOrderPage(nextPage),
+                onPageSizeChange: (size: number) => { setListPageSize(size); setOrderPage(1) },
+              }}
+              empty={emptyHint(ordersQuery.isError, '该客户还没有 CRM 销售订单', ordersQuery.error)}
+            />
           )}
 
           {activeKey === 'files' && (
