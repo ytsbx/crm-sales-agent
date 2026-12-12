@@ -295,6 +295,7 @@ export default function JstOrdersPage() {
     onError: (e: Error) => Toast.error(e.message || '认领失败'),
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ['customers'] })
+      void queryClient.invalidateQueries({ queryKey: ['customer'] })
       void queryClient.invalidateQueries({ queryKey: ['customer-shipments'] })
     },
   })

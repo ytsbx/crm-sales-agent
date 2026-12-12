@@ -257,12 +257,14 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
       void queryClient.invalidateQueries({ queryKey: ['workbench-shipment-board'] })
       void queryClient.invalidateQueries({ queryKey: ['jst-orders'] })
       void queryClient.invalidateQueries({ queryKey: ['customers'] })
+      void queryClient.invalidateQueries({ queryKey: ['customer'] })
       void queryClient.invalidateQueries({ queryKey: ['customer-shipments'] })
     },
     onError: (error: Error) => {
       Toast.error(error.message)
       void queryClient.invalidateQueries({ queryKey: ['shipment-claim-queue'] })
       void queryClient.invalidateQueries({ queryKey: ['customers'] })
+      void queryClient.invalidateQueries({ queryKey: ['customer'] })
       void queryClient.invalidateQueries({ queryKey: ['customer-shipments'] })
     },
   })
@@ -277,6 +279,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
       void queryClient.invalidateQueries({ queryKey: ['workbench-shipment-board'] })
       void queryClient.invalidateQueries({ queryKey: ['jst-orders'] })
       void queryClient.invalidateQueries({ queryKey: ['customers'] })
+      void queryClient.invalidateQueries({ queryKey: ['customer'] })
       void queryClient.invalidateQueries({ queryKey: ['customer-shipments'] })
     },
     onError: (error: Error) => Toast.error(error.message),

@@ -43,7 +43,6 @@ import { ApiError } from '../../shared/api/client'
 import { listDictionaries } from '../../shared/api/settings'
 import { getCustomerTimeline, listFollowups, type FollowUp } from '../../shared/api/followup'
 import { listOpportunities, type Opportunity } from '../../shared/api/opportunity'
-import { listOrders, type Order } from '../../shared/api/order'
 import { listShipments, type Shipment } from '../../shared/api/shipment'
 import { listQuotes, type Quote } from '../../shared/api/quote'
 import UserSearchSelect from '../../shared/components/UserSearchSelect'
@@ -149,7 +148,7 @@ export default function CustomerDetailPage() {
   const orderParam = searchParams.get('jst_order')
   const shipmentOrder = activeKey === 'shipments' && orderParam && /^[1-9][0-9]{0,18}$/.test(orderParam)
     ? orderParam : undefined
-  const showShipments = activeKey === 'shipments' || (activeKey === 'orders' && can('order:view'))
+  const showShipments = activeKey === 'shipments' || activeKey === 'orders'
   const openTab = (key: string) => setSearchParams((previous) => {
     const next = new URLSearchParams(previous)
     next.set('tab', key)
@@ -161,13 +160,11 @@ export default function CustomerDetailPage() {
   const [oppPage, setOppPage] = useState(1)
   const [followupPage, setFollowupPage] = useState(1)
   const [quotePage, setQuotePage] = useState(1)
-  const [orderPage, setOrderPage] = useState(1)
   const [shipmentPage, setShipmentPage] = useState(1)
   useEffect(() => {
     setOppPage(1)
     setFollowupPage(1)
     setQuotePage(1)
-    setOrderPage(1)
     setShipmentPage(1)
   }, [customerId])
   // 跟进表七列是这套详情页里最宽的一张表：1440 卡内 1130 放得下，1024 卡内 699 放不下，
@@ -603,18 +600,13 @@ export default function CustomerDetailPage() {
     // 概览页签也要读它的 total（业务全景四个数字之一），所以 overview 时同样要取
     enabled: Number.isFinite(customerId) && (activeKey === 'quotes' || activeKey === 'overview'),
   })
-  const ordersQuery = useQuery({
-    queryKey: ['customer-orders', customerId, orderPage],
-    queryFn: () => listOrders({ customer_id: customerId, page: orderPage, page_size: listPageSize }),
-    enabled: Number.isFinite(customerId) && (activeKey === 'orders' || activeKey === 'overview'),
-  })
   // 「订单」和「出货」共用聚水潭出库明细，一笔订单可以对应多个批次。
   const shipmentsQuery = useQuery({
     queryKey: ['customer-shipments', customerId, shipmentPage, listPageSize, shipmentOrder],
     queryFn: () => listShipments({
       customer_id: customerId, jst_o_id: shipmentOrder, page: shipmentPage, page_size: listPageSize,
     }),
-    enabled: Number.isFinite(customerId) && showShipments,
+    enabled: Number.isFinite(customerId) && showShipments && can('order:view'),
   })
 
   const customerError = customerQuery.error
@@ -1310,7 +1302,7 @@ export default function CustomerDetailPage() {
                     { key: 'contacts', label: '联系人', value: contactsQuery.data?.length, tone: 'tone-primary' },
                     { key: 'opportunities', label: '商机', value: opportunitiesQuery.data?.total, tone: 'tone-secondary' },
                     { key: 'quotes', label: '报价', value: quotesQuery.data?.total, tone: 'tone-caution' },
-                    { key: 'orders', label: '订单', value: ordersQuery.data?.total, tone: 'tone-success' },
+                    { key: 'orders', label: '订单', value: can('order:view') ? customer.historical_order_count : undefined, tone: 'tone-success' },
                   ] as const).map((tile) => {
                     const jump = () => openTab(tile.key)
                     return (
@@ -1808,10 +1800,9 @@ export default function CustomerDetailPage() {
             />
           )}
 
-          {showShipments && (
+          {showShipments && !can('order:view') && <div role="status">没有查看订单的权限</div>}
+          {showShipments && can('order:view') && (
             <>
-              {activeKey === 'orders' && <h3>聚水潭订单与出库明细</h3>}
-              {/* 口径一行灰字：张数 + 货值合计（＝榜上计入的钱，不含作废）。 */}
               <div className="customer-shipments-hint">
                 {shipmentOrder && (
                   <>
@@ -1820,13 +1811,13 @@ export default function CustomerDetailPage() {
                     {' · '}
                   </>
                 )}
-                共 {shipmentsQuery.data?.total ?? 0} 张（不含作废）· 货值合计（已核）{' '}
-                {formatMoney(toTwoDecimals(shipmentsQuery.data?.goods_amount_total ?? '0'), 'CNY')}
+                {shipmentsQuery.data && !shipmentsQuery.isError && (
+                  <>
+                    {shipmentsQuery.data.total} 批出库 · 已核货值{' '}
+                    {formatMoney(toTwoDecimals(shipmentsQuery.data.goods_amount_total), 'CNY')}
+                  </>
+                )}
               </div>
-              {/* 这一页跟「看单」用同一套读法：日期/单号/发了什么/件数/货值。
-                  货值格子里第二行灰字是应付（源单金额），两者本来就不同；
-                  没核价的单金额置灰并标「未计入」，与业绩榜的算法一致。
-                  列宽用百分比、不用像素（像素在窄窗会把金额列挤到屏幕外）。 */}
               <div className="customer-shipments-table">
                 <Table<Shipment>
                   rowKey="id"
@@ -1837,9 +1828,16 @@ export default function CustomerDetailPage() {
                   empty={emptyHint(shipmentsQuery.isError, '该客户还没有出货记录', shipmentsQuery.error)}
                   columns={[
                     {
+                      title: '聚水潭订单号',
+                      dataIndex: 'o_id',
+                      className: 'customer-shipments-number',
+                      width: '15%',
+                      render: (value: number | null) => value ?? '—',
+                    },
+                    {
                       title: '出库日期',
                       dataIndex: 'io_date',
-                      width: '22%',
+                      width: '16%',
                       render: (v: string | null) => {
                         if (!v) return '-'
                         const text = formatBeijingTime(v)
@@ -1857,11 +1855,11 @@ export default function CustomerDetailPage() {
                     {
                       title: '出库单号',
                       dataIndex: 'io_id',
-                      width: '20%',
+                      className: 'customer-shipments-number',
+                      width: '15%',
                       render: (v: number, record: Shipment) => (
                         <span style={{ display: 'block' }}>
                           <span style={{ fontVariantNumeric: 'tabular-nums' }}>{v}</span>
-                          {record.o_id && <span className="customer-shipments-sub">聚水潭订单 {record.o_id}</span>}
                           {record.crm_order_id ? (
                             <Link
                               to={`/orders/${record.crm_order_id}`}
@@ -1875,8 +1873,9 @@ export default function CustomerDetailPage() {
                       ),
                     },
                     {
-                      title: '发了什么',
+                      title: '出货商品',
                       dataIndex: 'items_brief',
+                      className: 'customer-shipments-items-cell',
                       width: '29%',
                       render: (v: string | null) => (v
                         ? <span className="customer-shipment-items" title={v}>{v}</span>
@@ -1885,7 +1884,8 @@ export default function CustomerDetailPage() {
                     {
                       title: '件数',
                       dataIndex: 'qty_total',
-                      width: '9%',
+                      className: 'customer-shipments-amount',
+                      width: '8%',
                       align: 'right' as const,
                       render: (v: string | null) => (
                         <span style={{ fontVariantNumeric: 'tabular-nums' }}>{v ?? '-'}</span>
@@ -1899,7 +1899,8 @@ export default function CustomerDetailPage() {
                         </span>
                       ),
                       dataIndex: 'goods_amount',
-                      width: '20%',
+                      className: 'customer-shipments-amount',
+                      width: '17%',
                       align: 'right' as const,
                       render: (_: unknown, record: Shipment) => {
                         const counted = record.amount_status === 'verified'
@@ -1929,7 +1930,7 @@ export default function CustomerDetailPage() {
                 />
               </div>
               {/* 只有超过一页才出现表脚：张数上面那行已经说了，不重复报一遍。 */}
-              {(shipmentsQuery.data?.total ?? 0) > 0 && (
+              {((shipmentsQuery.data?.total ?? 0) > listPageSize || shipmentPage > 1) && (
                 <div className="customer-shipments-foot">
                   <AppPagination
                     page={shipmentPage}
@@ -1941,67 +1942,6 @@ export default function CustomerDetailPage() {
                 </div>
               )}
             </>
-          )}
-
-          {activeKey === 'orders' && <h3>CRM 销售订单</h3>}
-          {activeKey === 'orders' && (
-            <Table<Order>
-              columns={[
-                {
-                  title: '订单号',
-                  dataIndex: 'order_no',
-                  width: 170,
-                  render: (text: string, record: Order) => (
-                    <Link to={`/orders/${record.id}`} style={{ color: 'var(--crm-primary)' }}>
-                      {text}
-                    </Link>
-                  ),
-                },
-                {
-                  title: '订单金额',
-                  dataIndex: 'total_amount',
-                  width: 140,
-                  className: 'cell-right',
-                  render: (v: number, record: Order) => formatMoney(record.total_amount_exact ?? v, record.currency),
-                },
-                {
-                  title: (
-                    <span className="crm-help-label">
-                      已回款
-                      <HelpTip forLabel="已回款" text="这张订单已经确认到账的金额。客户分批付款时，它会小于订单金额。" />
-                    </span>
-                  ),
-                  dataIndex: 'received_amount',
-                  width: 130,
-                  className: 'cell-money',
-                  render: (v: number, record: Order) => formatMoney(record.received_amount_exact ?? v, record.currency),
-                },
-                {
-                  title: (
-                    <span className="crm-help-label">
-                      履约状态
-                      <HelpTip forLabel="履约状态" text="订单从备货到发货、完成的进度，由实际业务动作推进，不用手改。" />
-                    </span>
-                  ),
-                  dataIndex: 'status_label',
-                  width: 120,
-                },
-                { title: '交期', dataIndex: 'delivery_date', width: 120, render: (v: string | null) => v ?? '-' },
-              ]}
-              dataSource={ordersQuery.data?.items ?? []}
-              loading={ordersQuery.isLoading}
-              rowKey="id"
-              pagination={{
-                currentPage: orderPage,
-                pageSize: listPageSize,
-                total: ordersQuery.data?.total ?? 0,
-                showSizeChanger: true,
-                pageSizeOpts: [10, 20, 50, 100],
-                onPageChange: (nextPage: number) => setOrderPage(nextPage),
-                onPageSizeChange: (size: number) => { setListPageSize(size); setOrderPage(1) },
-              }}
-              empty={emptyHint(ordersQuery.isError, '该客户还没有 CRM 销售订单', ordersQuery.error)}
-            />
           )}
 
           {activeKey === 'files' && (
