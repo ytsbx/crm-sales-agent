@@ -18,6 +18,8 @@ class ProductCreate(CreateModel):
     knowledge: str | None = None
     product_category_code: str | None = Field(default=None, max_length=64)
     style_category_code: str | None = Field(default=None, max_length=64)
+    #: 归属部门（产品信息卡）；空 = 未指定。
+    department_id: int | None = None
 
 
 class ProductUpdate(PatchModel):
@@ -35,6 +37,7 @@ class ProductUpdate(PatchModel):
     status: Literal["active", "disabled"] | None = None
     product_category_code: str | None = Field(default=None, max_length=64)
     style_category_code: str | None = Field(default=None, max_length=64)
+    department_id: int | None = None
 
 
 def _num_field(name: str) -> FieldInfo:
@@ -99,6 +102,19 @@ class SkuCreate(CreateModel):
     outer_carton_code: str | None = Field(default=None, max_length=64)
     moq: int | None = _int_field("moq")
     package_type: str | None = None
+    # ==== 产品信息卡 · 销售版（2026-12-12）====
+    #: 标配清单：名称 + 外径/长度，不写克重。
+    standard_package: str | None = Field(default=None, max_length=500)
+    #: 交期（自然日）。
+    lead_time_days: int | None = Field(default=None, ge=0, le=3650)
+    #: 单件成本（内部）。只有价格管理权限的人能读写，见 router 的权限校验。
+    unit_cost: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=4)
+    selling_point_1: str | None = Field(default=None, max_length=200)
+    selling_point_2: str | None = Field(default=None, max_length=200)
+    selling_point_3: str | None = Field(default=None, max_length=200)
+    usage_scenario: str | None = Field(default=None, max_length=200)
+    competitor_diff: str | None = None
+    reviewer: str | None = Field(default=None, max_length=64)
     unit: str | None = "个"
 
     _validate_unit = field_validator("unit")(_normalize_sku_unit)
@@ -139,6 +155,19 @@ class SkuUpdate(PatchModel):
     outer_carton_code: str | None = Field(default=None, max_length=64)
     moq: int | None = _int_field("moq")
     package_type: str | None = None
+    # ==== 产品信息卡 · 销售版（2026-12-12）====
+    #: 标配清单：名称 + 外径/长度，不写克重。
+    standard_package: str | None = Field(default=None, max_length=500)
+    #: 交期（自然日）。
+    lead_time_days: int | None = Field(default=None, ge=0, le=3650)
+    #: 单件成本（内部）。只有价格管理权限的人能读写，见 router 的权限校验。
+    unit_cost: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=4)
+    selling_point_1: str | None = Field(default=None, max_length=200)
+    selling_point_2: str | None = Field(default=None, max_length=200)
+    selling_point_3: str | None = Field(default=None, max_length=200)
+    usage_scenario: str | None = Field(default=None, max_length=200)
+    competitor_diff: str | None = None
+    reviewer: str | None = Field(default=None, max_length=64)
     unit: str | None = None
 
     _validate_unit = field_validator("unit")(_normalize_sku_unit)

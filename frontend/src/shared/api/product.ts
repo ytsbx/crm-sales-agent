@@ -44,6 +44,8 @@ export interface ProductPayload {
   short_name?: string | null
   remark?: string | null
   source_image_url?: string | null
+  /** 归属部门（产品信息卡）。 */
+  department_id?: number | null
 }
 
 export interface SkuPayload {
@@ -77,6 +79,16 @@ export interface SkuPayload {
   moq?: number | string | null
   package_type?: string | null
   unit?: string | null
+  /** ==== 产品信息卡 · 销售版 ==== */
+  standard_package?: string | null
+  lead_time_days?: number | null
+  unit_cost?: number | string | null
+  selling_point_1?: string | null
+  selling_point_2?: string | null
+  selling_point_3?: string | null
+  usage_scenario?: string | null
+  competitor_diff?: string | null
+  reviewer?: string | null
 }
 
 export function listProducts(query: ProductQuery) {

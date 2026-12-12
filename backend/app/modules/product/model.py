@@ -64,6 +64,11 @@ class Product(Base, IdMixin, TimestampMixin):
     manual_fields: Mapped[dict | None] = mapped_column(JSONType, nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     knowledge: Mapped[str | None] = mapped_column(Text, nullable=True)  # 产品知识，供 Agent 检索
+    #: 归属部门（产品信息卡「归属部门」列）。空 = 还没指定，列表按「未指定」展示。
+    #: 不用部门名称字符串：部门改名后历史产品不用批量改值。
+    department_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("departments.id"), nullable=True
+    )
     status: Mapped[str] = mapped_column(String(32), default="active")
     created_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -112,6 +117,25 @@ class Sku(Base, IdMixin, TimestampMixin):
     moq: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     package_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
     unit: Mapped[str | None] = mapped_column(String(16), default="件")
+    # ==== 产品信息卡 · 销售版（2026-12-12）====
+    # 这一组是「产品身份卡」模板里业务员要填的销售资料，聚水潭没有来源，
+    # 只由人在 CRM 里维护；不参与聚水潭同步覆盖判定。
+    #: 标配清单：名称 + 外径/长度，不写克重。
+    standard_package: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    #: 交期（自然日，下单到出货）。
+    lead_time_days: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    #: 单件成本（内部口径）。只对有价格管理权限的人返回，业务员看不到。
+    unit_cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 4), nullable=True)
+    #: 三条卖点，一条一个决策理由，不堆形容词。
+    selling_point_1: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    selling_point_2: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    selling_point_3: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    #: 适用场景：客户在什么场合用。
+    usage_scenario: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    #: 对标竞品/差异点：比谁好、好在哪。
+    competitor_diff: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: 审核人：谁核对过这一行资料。
+    reviewer: Mapped[str | None] = mapped_column(String(64), nullable=True)
     status: Mapped[str] = mapped_column(String(32), default="active")
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 

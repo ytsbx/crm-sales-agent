@@ -50,6 +50,9 @@ def serialize_product(product: Product, *, sku_count: int = 0) -> dict:
         "manual_fields": product.manual_fields or {},
         "description": product.description,
         "knowledge": product.knowledge,
+        #: 产品信息卡「归属部门」。只带 id，部门名由前端用部门字典映射，
+        #: 部门改名后不用回写历史产品。
+        "department_id": product.department_id,
         "status": product.status,
         "sku_count": sku_count,
         "created_at": product.created_at,
@@ -140,6 +143,16 @@ def serialize_sku(sku: Sku, *, product_name: str | None = None) -> dict:
         "moq": sku.moq,
         "package_type": sku.package_type,
         "unit": sku.unit,
+        # ==== 产品信息卡 · 销售版（2026-12-12）====
+        "standard_package": sku.standard_package,
+        "lead_time_days": sku.lead_time_days,
+        "unit_cost": _number(sku.unit_cost),
+        "selling_point_1": sku.selling_point_1,
+        "selling_point_2": sku.selling_point_2,
+        "selling_point_3": sku.selling_point_3,
+        "usage_scenario": sku.usage_scenario,
+        "competitor_diff": sku.competitor_diff,
+        "reviewer": sku.reviewer,
         "status": sku.status,
         "jst_enabled": sku.jst_enabled,
         "created_at": sku.created_at,

@@ -22,6 +22,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.errors import AppError, ErrorCode
 from app.modules.product.model import JstWritebackJob, Product, Sku
 
 logger = logging.getLogger(__name__)
@@ -40,6 +41,29 @@ SKU_FIELD_MAP = {
     "specification": "properties_value",
     "source_image_url": "sku_pic",
 }
+
+# 普通商品上传声明支持的字段并非已完成写入、回读和恢复验证的字段。
+VERIFIED_PRODUCT_FIELDS = frozenset({'name'})
+VERIFIED_SKU_FIELDS: frozenset[str] = frozenset()
+
+#: 产品信息卡字段：聚水潭没有这些列，只在本系统维护。
+#: 改它们不属于"改聚水潭资料"，不该被回写校验拦下，也不会入回写队列
+#: （`PRODUCT_FIELD_MAP` / `SKU_FIELD_MAP` 里没有它们）。
+LOCAL_ONLY_PRODUCT_FIELDS = frozenset({'department_id'})
+LOCAL_ONLY_SKU_FIELDS = frozenset({
+    'standard_package', 'lead_time_days', 'unit_cost',
+    'selling_point_1', 'selling_point_2', 'selling_point_3',
+    'usage_scenario', 'competitor_diff', 'reviewer',
+})
+
+
+def require_verified_edit(changed: list[str], *, is_sku: bool = False) -> None:
+    verified = VERIFIED_SKU_FIELDS if is_sku else VERIFIED_PRODUCT_FIELDS
+    local_only = LOCAL_ONLY_SKU_FIELDS if is_sku else LOCAL_ONLY_PRODUCT_FIELDS
+    # 先在"聚水潭维护的字段"里判断，本地独有字段不参与。
+    guarded = [field for field in changed if field not in local_only]
+    if guarded and (not settings.jst_product_writeback_enabled or set(guarded) - verified):
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, '该商品资料由聚水潭维护，请在聚水潭修改', 409)
 
 
 def _now() -> datetime:
@@ -80,11 +104,11 @@ def _add_jobs(session: AsyncSession, product: Product, skus: list[Sku], fields: 
               operator_id: int | None) -> int:
     count = 0
     for sku in skus:
-        if not sku.jst_id or not product.jst_style_code or sku.jst_bundle_code:
+        if not sku.jst_id or not sku.sku_code or not product.jst_style_code or sku.jst_bundle_code:
             continue  # 身份不全不上传：官方会把 sku_id+i_id 不存在当新建商品
         session.add(JstWritebackJob(
             product_id=product.id, sku_id=sku.id,
-            jst_sku_id=sku.jst_id, jst_i_id=product.jst_style_code,
+            jst_sku_id=sku.sku_code, jst_i_id=product.jst_style_code,
             payload=dict(fields), created_by=operator_id,
         ))
         count += 1
@@ -124,6 +148,17 @@ async def process_pending(
     )).scalars().all()
     summary = {"picked": len(jobs), "success": 0, "failed": 0}
     for job in jobs:
+        sku = await session.get(Sku, job.sku_id)
+        product = await session.get(Product, job.product_id)
+        if (sku is None or product is None or sku.deleted_at is not None or product.deleted_at is not None
+                or sku.product_id != product.id or not sku.jst_id or sku.jst_bundle_code
+                or sku.sku_code != job.jst_sku_id or product.jst_style_code != job.jst_i_id):
+            job.status = "failed"
+            job.last_error = "聚水潭商品编码或款号已失效，未发送回写"
+            job.finished_at = moment
+            summary["failed"] += 1
+            await session.commit()
+            continue
         item = {"sku_id": job.jst_sku_id, "i_id": job.jst_i_id, **job.payload}
         job.attempts = (job.attempts or 0) + 1
         try:

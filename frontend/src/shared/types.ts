@@ -63,6 +63,8 @@ export interface Product {
   remark?: string | null
   description?: string | null
   knowledge?: string | null
+  /** 归属部门（产品信息卡）。 */
+  department_id?: number | null
   status: string
   sku_count: number
   created_at: string
@@ -109,6 +111,18 @@ export interface Sku {
   moq?: number | null
   package_type?: string | null
   unit?: string | null
+  /** ==== 产品信息卡 · 销售版 ==== */
+  standard_package?: string | null
+  lead_time_days?: number | null
+  /** 单件成本（内部）：没有 price:manage 权限时后端返回 null，用 unit_cost_visible 区分「没填」与「无权限」。 */
+  unit_cost?: number | null
+  unit_cost_visible?: boolean
+  selling_point_1?: string | null
+  selling_point_2?: string | null
+  selling_point_3?: string | null
+  usage_scenario?: string | null
+  competitor_diff?: string | null
+  reviewer?: string | null
   status: string
   created_at: string
 }
