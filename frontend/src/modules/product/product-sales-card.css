@@ -713,3 +713,84 @@
 .product-sales-photo {
   flex: 0 0 clamp(300px, 27%, 380px);
 }
+
+/* ============================================================
+   参照成熟商品详情页（左图 + 右侧纵排信息）改成三栏档案：
+   上半图与价格，下半「资料 / 包装 / 话术」三栏并排，
+   最后一行通栏放更新与备注。目标是一屏读完，不靠滚动。
+   ============================================================ */
+.product-sales-page {
+  margin: 0 calc(-1 * var(--crm-space-5)) 0;
+  padding: 24px var(--crm-space-5) 40px;
+  min-height: 0;
+}
+
+.product-sales-photo {
+  flex: 0 0 clamp(230px, 21%, 290px);
+}
+
+.product-sales-summary h2 {
+  font-size: clamp(22px, 2.6vw, 28px);
+}
+
+.product-sales-prices {
+  margin: 16px 0 2px;
+}
+
+.product-sales-prices dd {
+  font-size: clamp(19px, 1.9vw, 24px);
+}
+
+.product-sales-prices > div {
+  padding: 10px 16px 12px;
+}
+
+.product-sales-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 44px;
+  margin-top: 22px;
+  padding: 24px 0 0;
+  border: 0;
+  border-top: 1px solid var(--crm-border);
+  border-radius: 0;
+  background: transparent;
+}
+
+.product-sales-grid .product-sales-section {
+  padding: 0;
+  border: 0;
+}
+
+.product-sales-section h3 {
+  margin: 0 0 16px;
+  padding-bottom: 8px;
+}
+
+.product-sales-fields {
+  gap: 16px 24px;
+}
+
+.product-sales-fields dt {
+  font-size: 11px;
+}
+
+.product-sales-fields dd {
+  margin-top: 5px;
+  font-size: 14.5px;
+  line-height: 1.45;
+}
+
+/* 底行通栏：最后更新 / 审核人 / 备注 横着排一行 */
+.product-sales-section.is-foot {
+  grid-column: 1 / -1;
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--crm-border);
+}
+
+.product-sales-section.is-foot h3 {
+  margin-bottom: 12px;
+  border-bottom: 0;
+  padding-bottom: 0;
+}

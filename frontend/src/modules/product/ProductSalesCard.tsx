@@ -55,8 +55,8 @@ function Field({ label, value, auto }: { label: string; value: FieldValue; auto?
   )
 }
 
-function FieldGroup({ title, children, hint, accent, cols = 3 }: {
-  title: string; children: ReactNode; hint?: string; accent?: string; cols?: 1 | 2 | 3
+function FieldGroup({ title, children, hint, accent, cols = 3, className }: {
+  title: string; children: ReactNode; hint?: string; accent?: string; cols?: 1 | 2 | 3; className?: string
 }) {
   // 每组一张独立白卡 + 一条 3px 色条：产品信息卡不再把 20 多个字段平铺进一张大卡里罗列。
   // 色条只区分模块性质（资料=蓝、话术=紫、台账=灰），不做装饰，一页最多三种色。
@@ -66,7 +66,7 @@ function FieldGroup({ title, children, hint, accent, cols = 3 }: {
   const filled = required.filter(item => !isEmptyValue(item.props.value)).length
   const done = required.length > 0 && filled === required.length
   return (
-    <section className="card-block product-sales-section" aria-label={title}>
+    <section className={`card-block product-sales-section${className ? ` ${className}` : ''}`} aria-label={title}>
       <h3>
         {accent && <span className="product-sales-section-bar" style={{ background: accent }} aria-hidden />}
         {title}
@@ -336,42 +336,39 @@ export default function ProductSalesCard({
         </div>
 
         <div className="product-sales-grid">
-        <div className="product-sales-col">
-          <FieldGroup title="产品资料" accent="#3b6fe0" cols={2}>
+          <FieldGroup title="产品资料" cols={1}>
             <Field label="归属部门" value={departmentName} />
             <Field label="尺寸规格" value={sku?.specification} />
             <Field label="颜色" value={sku?.color} />
             <Field label="材质" value={sku?.material} />
             <Field label="标配清单" value={sku?.standard_package} />
           </FieldGroup>
+
           <FieldGroup
             title="包装与交付"
-            accent="#3b6fe0"
-            cols={2}
-            hint={canEstimate && !hasParcelSize && !hasCartonSize ? '补齐外包装尺寸和毛重才能试算运费' : undefined}
+            cols={1}
+            hint={canEstimate && !hasParcelSize && !hasCartonSize ? '补齐尺寸毛重才能试算运费' : undefined}
           >
             <Field label="装箱数(个/箱)" value={sku?.carton_qty == null ? null : `${sku.carton_qty} ${sku.unit || '个'}/箱`} />
-            <Field label="箱规 长*宽*高(cm)" value={cartonSize ? `${cartonSize} cm` : null} />
+            <Field label="箱规 长*宽*高(cm)" value={cartonSize || null} />
             <Field label="毛重(kg)" value={sku?.carton_weight == null ? null : `${sku.carton_weight} kg`} />
             <Field label="起订量" value={sku?.moq} />
             <Field label="交期(天)" value={sku?.lead_time_days == null ? null : `${sku.lead_time_days} 天`} />
           </FieldGroup>
-        </div>
 
-        <div className="product-sales-col">
-          <FieldGroup title="销售话术" accent="#7c5cff" hint="业务员直接照着说" cols={1}>
+          <FieldGroup title="销售话术" cols={1} hint="业务员直接照着说">
             <Field label="卖点 1" value={sku?.selling_point_1} />
             <Field label="卖点 2" value={sku?.selling_point_2} />
             <Field label="卖点 3" value={sku?.selling_point_3} />
             <Field label="适用场景" value={sku?.usage_scenario} />
             <Field label="对标竞品/差异点" value={sku?.competitor_diff} />
           </FieldGroup>
-          <FieldGroup title="更新与备注" accent="#9aa7b8" cols={2}>
+
+          <FieldGroup title="更新与备注" cols={3} className="is-foot">
             <Field label="最后更新" value={product.updated_at ? formatBeijingTime(product.updated_at) : null} auto />
             <Field label="审核人" value={sku?.reviewer} />
             <Field label="备注" value={product.remark} />
           </FieldGroup>
-        </div>
         </div>
       </div>
 
