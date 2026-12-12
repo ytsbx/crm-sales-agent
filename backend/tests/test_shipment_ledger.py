@@ -853,3 +853,63 @@ async def test_supply_staff_falls_back_to_drp_partner(ledger):
         drp_co_id_from='DRP-X', order_staff_name='刘倩倩（倩倩）',
     ), now=NOW)
     assert written.sales_staff_name == '刘倩倩（倩倩）'
+
+
+@pytest.mark.anyio
+async def test_supply_candidates_include_owned_but_customerless(ledger):
+    """供销待归属单普遍带着业务员，候选也要列出来。
+
+    2026-12-12 抓到的真 bug：候选按「业务员空」筛，而 12-10 的 274 张、12-11 的 273 张
+    供销单全部有业务员，候选恒为空；前端因此传 backfill_ids=[]（一张都不回填），
+    批量认领永远只清眼前一张。
+    """
+    db, session = ledger
+    db.add(Customer(id=55, name='每时美家'))
+    db.add(User(id=9, username='sally', name='刘帅帅', password_hash='x'))
+    db.commit()
+    supply = dict(order_type='普通订单,供销Plus', drp_co_id_from='DRP-1',
+                  order_staff_name='刘帅帅（sally）')
+    pages = {2: [
+        row(1, shop_id='2001', shop_name='抖店', buyer_id='101', **supply),
+        # 同分销商、不同店铺、不同终端买家：按分销商成批认领要能一起带回来
+        row(2, shop_id='2002', shop_name='天猫', buyer_id='202', **supply),
+    ], 0: []}
+    await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
+    first = db.scalar(select(JstShipment).where(JstShipment.io_id == 1))
+    assert first.sales_owner_id == 9 and first.customer_id is None
+
+    candidates = await svc.related_unattributed(session, shipment_id=first.id, supply_only=True)
+    assert candidates['scope'] == 'drp'
+    assert [item['io_id'] for item in candidates['items']] == [2]
+
+    # backfill_ids 不传＝默认全量回填：认一次，另一张跨店铺的单一起挂上
+    result = await svc.claim_shipment(session, shipment_id=first.id, customer_id=55,
+                                      sales_owner_id=9, operator_id=9)
+    assert result['backfilled'] == 1
+    second = db.scalar(select(JstShipment).where(JstShipment.io_id == 2))
+    assert second.customer_id == 55 and second.attribution_basis == 'drp_link'
+
+
+@pytest.mark.anyio
+async def test_rebind_supply_shipment_moves_drp_link(ledger):
+    """改挂供销单必须动分销商对照，不能去改一条不存在的买家对照。
+
+    原来 rebind_customer 先看 buyer_id，供销单都有买家号，于是永远改错本子，
+    分销商对照仍指向老客户，下次同步又把这单挂回去（2026-12-12 修）。
+    """
+    db, session = ledger
+    db.add_all([Customer(id=55, name='老客户'), Customer(id=56, name='新客户')])
+    db.add(JstDrpLink(drp_co_id='DRP-1', customer_id=55))
+    db.commit()
+    pages = {2: [row(1, shop_id='2001', shop_name='抖店', order_type='普通订单,供销Plus',
+                     drp_co_id_from='DRP-1', buyer_id='101', order_staff_name='')], 0: []}
+    await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
+    target = db.scalar(select(JstShipment).where(JstShipment.io_id == 1))
+    # 同步时已按分销商对照自动挂上老客户
+    assert target.customer_id == 55
+
+    user = make_user(5, permissions={'customer:assign'}, roles=('admin',), data_scope='all')
+    await svc.rebind_customer(session, shipment_id=target.id, customer_id=56, user=user)
+    assert db.scalar(select(JstShipment).where(JstShipment.io_id == 1)).customer_id == 56
+    link = db.scalar(select(JstDrpLink).where(JstDrpLink.drp_co_id == 'DRP-1'))
+    assert link.customer_id == 56

@@ -898,8 +898,20 @@ async def rebind_customer(
         row.claimed_by = user.id
         row.claimed_at = _now()
         new_name = customer.name
-        # 买家/分销商对照跟着改：只改「当前正指向旧客户」的那条，别动别人的
-        if row.buyer_id:
+        # 买家/分销商对照跟着改：只改「当前正指向旧客户」的那条，别动别人的。
+        # 顺序必须和 claim_shipment 一致：供销单先认分销商对照（2026-12-12 修）。
+        # 供销单几乎都带 buyer_id，原来先看买家号会去改一条根本不存在的买家对照，
+        # 分销商对照仍指着老客户，下次同步又把这单挂回旧客户，等于改挂/取消都白做。
+        drp_key = (row.drp_co_id_from or "").strip()
+        if SUPPLY_KEYWORD in (row.order_type or "") and drp_key:
+            link = (await session.execute(
+                select(JstDrpLink).where(JstDrpLink.drp_co_id == drp_key).with_for_update()
+            )).scalars().first()
+            if link is not None and link.customer_id == old_customer_id:
+                link.customer_id = customer_id
+                link.confirmed_by = user.id
+                link.confirmed_at = _now()
+        elif row.buyer_id:
             link = (await session.execute(
                 select(JstBuyerLink).where(JstBuyerLink.buyer_id == row.buyer_id).with_for_update()
             )).scalars().first()
@@ -907,9 +919,9 @@ async def rebind_customer(
                 link.customer_id = customer_id
                 link.confirmed_by = user.id
                 link.confirmed_at = _now()
-        elif row.drp_co_id_from:
+        elif drp_key:
             link = (await session.execute(
-                select(JstDrpLink).where(JstDrpLink.drp_co_id == row.drp_co_id_from).with_for_update()
+                select(JstDrpLink).where(JstDrpLink.drp_co_id == drp_key).with_for_update()
             )).scalars().first()
             if link is not None and link.customer_id == old_customer_id:
                 link.customer_id = customer_id
@@ -927,11 +939,13 @@ async def rebind_customer(
 
 async def related_unattributed(session: AsyncSession, *, shipment_id: int,
                                day_start: datetime | None = None,
-                               supply_only: bool | None = None) -> dict:
+                               supply_only: bool | None = None,
+                               kind: str | None = None) -> dict:
     """认领弹窗候选：供销单优先「同一家分销商」，其余「同店 + 同买家号」，
     没有买家号时回退「同店 + 同收件人 + 同电话」。
 
-    只列「还没有业务员」的非作废单，绝不自动挂客户或写业务员；勾哪些由业务员自己定。
+    只列候选，绝不自动挂客户或写业务员；勾哪些由业务员自己定。
+    kind 决定「未归属」指哪一栏：customer（默认）＝客户还没挂，owner＝业务员还没定。
     2026-12-11 主人口径：按手机号会把跨买家的单带进来（94 张那批同电话全库 2560 张、跨 3 个
     买家号，接口还限 500 张），按买家号才精准。
     同买家历史上没清的单可能上千张（木棉这个买家就有 1309 张），所以带上当前清单的
@@ -943,13 +957,16 @@ async def related_unattributed(session: AsyncSession, *, shipment_id: int,
     mobile = (row.receiver_mobile or "").strip()
     name = (row.receiver_name or "").strip()
     scope = ""
+    # 业务员是否为空这一条挪到下面按分支加：供销单按「客户还空着」判断（2026-12-12）。
     stmt = select(JstShipment).where(
         JstShipment.id != row.id,
-        # 与「未归属业务员」清单同口径：业务员空、聚水潭也没写名字；作废/撤销单不算
-        JstShipment.sales_owner_id.is_(None),
-        func.coalesce(func.trim(JstShipment.sales_staff_name), "") == "",
         JstShipment.status.notin_((*VOID_STATUSES, "SentCancelled")),
     )
+    # 「业务员空、聚水潭也没写名字」是公共认领池（线下的无主单）的口径；
+    # 认客户入口要的是「客户还空着」，否则有业务员、客户空的单永远进不了候选（2026-12-12）。
+    blank = ((JstShipment.sales_owner_id.is_(None),
+              func.coalesce(func.trim(JstShipment.sales_staff_name), "") == "")
+             if kind == "owner" else (JstShipment.customer_id.is_(None),))
     if day_start is not None:
         stmt = stmt.where(JstShipment.io_date >= day_start,
                           JstShipment.io_date < day_start + timedelta(days=1))
@@ -959,16 +976,20 @@ async def related_unattributed(session: AsyncSession, *, shipment_id: int,
         stmt = stmt.where(~func.coalesce(JstShipment.order_type, "").ilike(f"%{SUPPLY_KEYWORD}%"))
     drp_key = (row.drp_co_id_from or "").strip()
     if SUPPLY_KEYWORD in (row.order_type or "") and drp_key:
-        # 2026-12-11 主人口径：供销单按分销商成批认领。候选列同一家分销商名下、
-        # 同样没写业务员的单；不限店铺——一家分销商可能挂在多个供货店铺下。
+        # 2026-12-11 主人口径：供销单按分销商成批认领，不限店铺——一家分销商可能挂在多个供货店铺下。
+        # 2026-12-12 修正：判「客户还空着」，不再判「业务员空」。这批供销单聚水潭几乎都写了业务员
+        # （12-10 的 274 张、12-11 的 273 张全部有），按业务员空筛候选恒为空，前端拿不到可勾选的单，
+        # backfill_ids 就是空数组，回收时一张都不回填，批量认领形同虚设。
         scope = "drp"
-        stmt = stmt.where(JstShipment.drp_co_id_from == drp_key)
+        stmt = stmt.where(JstShipment.drp_co_id_from == drp_key, JstShipment.customer_id.is_(None))
     elif row.shop_id and row.buyer_id:
         scope = "buyer"
-        stmt = stmt.where(JstShipment.shop_id == row.shop_id, JstShipment.buyer_id == row.buyer_id)
+        stmt = stmt.where(*blank, JstShipment.shop_id == row.shop_id,
+                          JstShipment.buyer_id == row.buyer_id)
     elif row.shop_id and len(mobile) == 11 and mobile.isdigit() and name:
         scope = "receiver"
         stmt = stmt.where(
+            *blank,
             JstShipment.shop_id == row.shop_id,
             JstShipment.receiver_mobile == mobile,
             JstShipment.receiver_name == name,
@@ -985,6 +1006,8 @@ async def related_unattributed(session: AsyncSession, *, shipment_id: int,
                 "shop_name": other.shop_name,
                 "receiver_name": other.receiver_name,
                 "receiver_mobile": other.receiver_mobile,
+                # 供销单收件人常为空，候选行只写“收件人未知”79 条分不清，退到买家尾号（2026-12-12）
+                "buyer_id": other.buyer_id,
                 # 勾选时判断「这张单值不值得一起挂」：给应付金额和单据状态，
                 # 光看单号 + 店名（同买家全是同一家店）看不出任何区别。
                 "pay_amount": str(other.pay_amount) if other.pay_amount is not None else None,

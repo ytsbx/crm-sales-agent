@@ -431,6 +431,7 @@ async def list_related_unattributed(
     shipment_id: int,
     day: date | None = None,
     supply_only: bool | None = None,
+    kind: Literal["customer", "owner"] | None = None,
     user: CurrentUser = Depends(require_permission("order:view")),
     session: AsyncSession = Depends(get_db),
 ):
@@ -442,6 +443,7 @@ async def list_related_unattributed(
         session, shipment_id=shipment_id,
         day_start=_parse_dt(day.isoformat()) if day else None,
         supply_only=supply_only,
+        kind=kind,
     ))
 
 

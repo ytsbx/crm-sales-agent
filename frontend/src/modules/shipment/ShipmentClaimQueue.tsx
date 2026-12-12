@@ -156,10 +156,12 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
   // 同一买家（没有买家号时回退同收件人）的其它未归属出库单：两个入口都查，勾中的一起算这个业务员。
   // 带当前清单的日期和渠道：同买家历史旧单可能有上千张，不能一次全带出来。
   const related = useQuery({
-    queryKey: ['shipment-related', target?.id, day, channel],
+    queryKey: ['shipment-related', target?.id, day, channel, kind],
     queryFn: () => listRelatedShipments(target!.id, {
       day,
       supply_only: channel === 'all' ? undefined : channel === 'supply',
+      // 认客户看「客户还空着」，认业务员看「业务员还空着」：口径要跟着入口走（2026-12-12）
+      kind,
     }),
     enabled: target != null,
   })
@@ -216,8 +218,12 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
         customer_id: customer,
         sales_owner_id: staffFilled ? null : claimOwner,
         preserve_sales_owner: staffFilled ? true : !claimOwnerEdited,
-        // 只回填勾中的同买家单；一张没勾就不回填，避免"点一张挂一片"（2026-12-11）。
-        backfill_ids: relatedChecked.filter((sid) => sid !== row.id),
+      // 只回填勾中的同买家/同分销商单；一张没勾就不回填，避免"点一张挂一片"（2026-12-11）。
+      // 但勾选还没为该单初始化时（候选还在加载）不能传空数组：空数组＝后端一张都不回填，
+      // 会把批量认领卡死；不传则由后端按分销商/买家默认全量回填，等于默认全选（2026-12-12）。
+      backfill_ids: relatedInitFor === row.id
+        ? relatedChecked.filter((sid) => sid !== row.id)
+        : undefined,
       }
       const first = await claimShipment(row.id, payload)
       let done = 1
@@ -566,7 +572,8 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
                       <span className="claim-queue__related-row">
                         {item.io_id}
                         <span className="claim-queue__related-sub">
-                          {item.receiver_name || '收件人未知'}
+                          {item.receiver_name
+                          || (item.buyer_id ? `买家尾号 ${item.buyer_id.slice(-4)}` : '收件人未知')}
                           {item.pay_amount != null ? ` · ${formatMoney(toTwoDecimals(item.pay_amount), 'CNY')}` : ''}
                           {` · ${(item.status && STATUS_LABEL[item.status]) || '—'}`}
                           {day ? '' : ` · ${(item.io_date ?? '').slice(0, 10)}`}

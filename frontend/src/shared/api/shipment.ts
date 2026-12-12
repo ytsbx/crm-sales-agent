@@ -170,13 +170,20 @@ export interface RelatedShipment {
   shop_name: string | null
   receiver_name: string | null
   receiver_mobile: string | null
+  /** 终端买家号：收件人为空时用它区分候选行 */
+  buyer_id?: string | null
   /** 应付金额（线下 pay_amount）；勾选时用来判断这张单值多少 */
   pay_amount?: string | null
   /** 聚水潭单据状态：Confirmed / WaitConfirm / … */
   status?: string | null
 }
 
-export function listRelatedShipments(id: number, params?: { day?: string; supply_only?: boolean }) {
+export function listRelatedShipments(id: number, params?: {
+  day?: string
+  supply_only?: boolean
+  /** customer＝认客户（按客户空筛），owner＝认业务员（按业务员空筛） */
+  kind?: 'customer' | 'owner'
+}) {
   // scope：候选口径——drp=同一家分销商（供销单），buyer=同店同买家号，
   // receiver=同店同收件人同电话（没有买家号时回退）
   // day / supply_only 跟随当前清单的日期和渠道，避免带出同买家历史几百上千张旧单
