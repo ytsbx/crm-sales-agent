@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import ExpressFreightPanel from '../logistics/ExpressFreightPanel'
 
-import { getBusinessPrices, getSkuPackingCost, listPriceRules } from '../../shared/api/pricing'
+import { getBusinessPrices, listPriceRules } from '../../shared/api/pricing'
 import { updateProduct, updateSku } from '../../shared/api/product'
 import { listDepartments } from '../../shared/api/system'
 import { formatBeijingTime } from '../../shared/beijing-time'
@@ -106,7 +106,7 @@ const EMPTY_FORM: CardForm = {
 }
 
 export default function ProductSalesCard({
-  product, skus, sku, onSkuChange, onImages, cartonSize, innerCartonSize,
+  product, skus, sku, onSkuChange, onImages, cartonSize,
 }: {
   product: Product
   skus: readonly Sku[]
@@ -130,11 +130,6 @@ export default function ProductSalesCard({
     queryKey: ['business-prices', skuId],
     queryFn: () => getBusinessPrices(skuId!),
     enabled: skuId != null,
-  })
-  const packingCost = useQuery({
-    queryKey: ['sku-packing-cost', skuId],
-    queryFn: () => getSkuPackingCost(skuId!),
-    enabled: skuId != null && canReadCost,
   })
   // 最低折扣要拿价格规则里的最低保护价换算；没有 price:manage 的人不查也不显示。
   const priceRules = useQuery({
@@ -163,7 +158,6 @@ export default function ProductSalesCard({
   const retailPrice = prices.data?.market_price || null
   const costPrice = prices.data?.cost_price
   const priceStatus = prices.isLoading ? '读取中…' : prices.isError ? '价格读取失败' : undefined
-  const packingCostStatus = packingCost.isLoading ? '读取中…' : packingCost.isError ? '读取失败' : packingCost.data?.carton_extra_labor_cost
 
   const productName = displayName(product.name)
   const skuName = sku?.name ? displayName(sku.name) : undefined
@@ -255,8 +249,6 @@ export default function ProductSalesCard({
   })
 
   const set = <K extends keyof CardForm>(key: K, value: CardForm[K]) => setForm(prev => ({ ...prev, [key]: value }))
-  // 「更多参数」默认展开：这几项也是要维护的，收起来只会让页面下半截更空
-  const [extraOpen, setExtraOpen] = useState(true)
 
   return (
     <div className="product-sales-page">
@@ -296,11 +288,17 @@ export default function ProductSalesCard({
             <dl className="product-sales-prices" aria-label="销售价格">
               <div className={factoryPrice == null ? 'is-empty' : undefined}>
                 <dt>出厂价</dt>
-                <dd>{factoryPrice == null ? (priceStatus ?? '未维护') : formatUnitPrice(factoryPrice, 'CNY')}</dd>
+                <dd>
+                  {factoryPrice == null ? (priceStatus ?? '未维护') : formatUnitPrice(factoryPrice, 'CNY')}
+                  <small>聚水潭 · 基本售价</small>
+                </dd>
               </div>
               <div className={retailPrice == null ? 'is-empty' : undefined}>
                 <dt>建议零售价</dt>
-                <dd>{retailPrice == null ? '未维护' : formatUnitPrice(retailPrice, 'CNY')}</dd>
+                <dd>
+                  {retailPrice == null ? '未维护' : formatUnitPrice(retailPrice, 'CNY')}
+                  <small>聚水潭 · 吊牌价</small>
+                </dd>
               </div>
               <div className={floorPrice?.minimum_price == null ? 'is-empty' : undefined}>
                 <dt>
@@ -309,12 +307,18 @@ export default function ProductSalesCard({
                     <em>{(minDiscount * 10).toFixed(1)} 折</em>
                   )}
                 </dt>
-                <dd>{floorPrice?.minimum_price == null ? '未维护' : formatUnitPrice(floorPrice.minimum_price, 'CNY')}</dd>
+                <dd>
+                  {floorPrice?.minimum_price == null ? '未维护' : formatUnitPrice(floorPrice.minimum_price, 'CNY')}
+                  <small>价格规则 · 控价</small>
+                </dd>
               </div>
               {canReadCost && (
                 <div className={`is-internal${costPrice == null ? ' is-empty' : ''}`}>
                   <dt>单件成本</dt>
-                  <dd>{costPrice == null ? '未维护' : formatUnitPrice(costPrice, 'CNY')}</dd>
+                  <dd>
+                    {costPrice == null ? '未维护' : formatUnitPrice(costPrice, 'CNY')}
+                    <small>聚水潭 · 成本价</small>
+                  </dd>
                 </div>
               )}
               {canReadCost && (
@@ -322,18 +326,16 @@ export default function ProductSalesCard({
                   <dt>毛利率</dt>
                   <dd className={grossMargin != null && grossMargin < 0.2 ? 'is-danger' : undefined}>
                     {grossMargin == null ? '未维护' : `${(grossMargin * 100).toFixed(1)}%`}
+                    <small>自动算</small>
                   </dd>
                 </div>
               )}
             </dl>
           )}
-
         </div>
-      </div>
+        </div>
 
-      </div>
-
-      <div className="product-sales-grid">
+        <div className="product-sales-grid">
         <div className="product-sales-col">
           <FieldGroup title="产品资料" accent="#3b6fe0">
             <Field label="归属部门" value={departmentName} />
@@ -353,38 +355,23 @@ export default function ProductSalesCard({
             <Field label="起订量" value={sku?.moq} />
             <Field label="交期(天)" value={sku?.lead_time_days == null ? null : `${sku.lead_time_days} 天`} />
           </FieldGroup>
-
-            {/* 模板 25 列之外的系统字段收进折叠区：主卡只保留销售版口径，别把模板没有的东西混进去 */}
-            <details className="product-sales-extra" open={extraOpen} onToggle={event => setExtraOpen((event.target as HTMLDetailsElement).open)}>
-              <summary>更多参数（模板外，系统扩展）</summary>
-              <dl className="product-sales-fields">
-                <Field label="计量单位" value={sku?.unit} />
-                <Field label="单件重量" value={sku?.weight == null ? null : `${sku.weight} kg`} />
-                <Field label="内箱尺寸" value={innerCartonSize ? `${innerCartonSize} cm` : null} />
-                <Field label="内箱含包装重" value={sku?.bulk_gross_weight == null ? null : `${sku.bulk_gross_weight} kg`} />
-                <Field label="单个包装体积" value={sku?.unit_package_volume == null ? null : `${sku.unit_package_volume} m³`} />
-                {canReadCost && <Field label="装箱人工成本" value={packingCostStatus ?? null} />}
-              </dl>
-            </details>
-
         </div>
 
         <div className="product-sales-col">
-          <FieldGroup title="销售话术" accent="#7c5cff" hint="业务员直接照着说" cols={1}>
+          <FieldGroup title="销售话术" accent="#7c5cff" hint="业务员直接照着说" cols={2}>
             <Field label="卖点 1" value={sku?.selling_point_1} />
             <Field label="卖点 2" value={sku?.selling_point_2} />
             <Field label="卖点 3" value={sku?.selling_point_3} />
             <Field label="适用场景" value={sku?.usage_scenario} />
             <Field label="对标竞品/差异点" value={sku?.competitor_diff} />
           </FieldGroup>
-          <FieldGroup title="更新与备注" accent="#9aa7b8" cols={1}>
+          <FieldGroup title="更新与备注" accent="#9aa7b8" cols={2}>
             <Field label="最后更新" value={product.updated_at ? formatBeijingTime(product.updated_at) : null} auto />
             <Field label="审核人" value={sku?.reviewer} />
             <Field label="备注" value={product.remark} />
           </FieldGroup>
         </div>
-
-
+        </div>
       </div>
 
       {sku && canEstimate && (

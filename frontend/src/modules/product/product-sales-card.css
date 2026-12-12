@@ -510,3 +510,118 @@
   border-radius: 0;
   background: transparent;
 }
+
+/* ============================================================
+   一张纸：概览与字段区同处一个面板，页面从上到下只有这一张卡。
+   价格带改成上下两根细线夹住，每个数字底下标明来源，
+   回答「这个数是怎么来的」。
+   ============================================================ */
+.product-sales-page {
+  gap: 0;
+}
+
+.product-sales-card {
+  min-height: calc(100vh - 248px);
+}
+
+.product-sales-grid {
+  gap: 0 48px;
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.product-sales-prices {
+  margin: 22px 0 4px;
+  border: 0;
+  border-block: 1px solid var(--crm-border);
+  border-radius: 0;
+  background: transparent;
+}
+
+.product-sales-prices > div.is-internal {
+  background: transparent;
+}
+
+/* 数字底下的出处：聚水潭基本售价 / 吊牌价 / 价格规则控价 / 成本价 / 自动算 */
+.product-sales-prices dd small {
+  flex: 0 0 100%;
+  margin-top: 4px;
+  color: var(--crm-text-3);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+/* ---------- 提一档视觉分量：这张纸得有一个视觉重心，不能全是小字 ---------- */
+.product-sales-photo {
+  flex: 0 0 clamp(320px, 34%, 470px);
+}
+
+.product-sales-summary h2 {
+  font-size: clamp(23px, 3vw, 31px);
+  letter-spacing: -0.01em;
+}
+
+.product-sales-prices dd {
+  font-size: clamp(25px, 2.6vw, 33px);
+}
+
+.product-sales-grid .product-sales-section {
+  padding: 46px 0;
+}
+
+.product-sales-fields {
+  gap: 24px 28px;
+}
+
+.product-sales-fields dt {
+  font-size: 11.5px;
+  letter-spacing: 0.05em;
+}
+
+.product-sales-fields dd {
+  margin-top: 7px;
+  font-size: 15.5px;
+  line-height: 1.5;
+}
+
+/* 价格数字放太大就会折行（¥25.00 断成 ¥25.0 / 0），收到 27px 并禁止换行 */
+.product-sales-photo {
+  flex: 0 0 clamp(300px, 30%, 420px);
+}
+
+.product-sales-prices dd {
+  font-size: clamp(21px, 2.1vw, 27px);
+  white-space: nowrap;
+}
+
+/* 内容比一页纸少时，让两栏的段落各自顶天立地铺开，
+   而不是两段挤在顶上、底下空出一大块 */
+.product-sales-card {
+  display: flex;
+  flex-direction: column;
+}
+
+.product-sales-grid {
+  flex: 1 1 auto;
+}
+
+.product-sales-col {
+  justify-content: space-between;
+}
+
+/* space-between 会把两栏撕开一大条缝，不如按内容自然落位 */
+.product-sales-card {
+  min-height: 0;
+}
+
+.product-sales-grid {
+  flex: 0 0 auto;
+}
+
+.product-sales-col {
+  justify-content: flex-start;
+}
