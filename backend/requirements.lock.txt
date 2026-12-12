@@ -28,6 +28,7 @@ httpx2==2.16.2
 httpx2-jsfetch==1.0 ; sys_platform == 'emscripten'
 idna==3.20
 jiter==0.19.0
+lxml==6.2.1
 mako==1.4.3
 markupsafe==3.0.4
 multidict==7.2.1
@@ -42,6 +43,7 @@ pydantic-core==2.50.4
 pydantic-settings==2.16.3
 pyjwt==2.15.1
 pypinyin==0.55.0
+python-docx==1.2.0
 python-dotenv==1.2.4
 python-multipart==0.0.34
 python-socks==2.8.2
