@@ -10,7 +10,6 @@ import { listDepartments } from '../../shared/api/system'
 import { formatBeijingTime } from '../../shared/beijing-time'
 import { displayName } from '../../shared/display-name'
 import { formatUnitPrice } from '../../shared/components/money'
-import SectionCard from '../../shared/components/SectionCard'
 import { usePermissions } from '../../shared/hooks/permissions'
 import type { Product, Sku } from '../../shared/types'
 import './product-sales-card.css'
@@ -48,10 +47,15 @@ function Field({ label, value, tone }: { label: string; value: FieldValue; tone?
   )
 }
 
-function FieldGroup({ title, children, hint }: { title: string; children: ReactNode; hint?: string }) {
+function FieldGroup({ title, children, hint, accent }: {
+  title: string; children: ReactNode; hint?: string; accent?: string
+}) {
+  // 每组一张独立白卡 + 一条 3px 色条：产品信息卡不再把 20 多个字段平铺进一张大卡里罗列。
+  // 色条只区分模块性质（资料=蓝、话术=紫、台账=灰），不做装饰，一页最多三种色。
   return (
-    <section className="product-sales-section" aria-label={title}>
+    <section className="card-block product-sales-section" aria-label={title}>
       <h3>
+        {accent && <span className="product-sales-section-bar" style={{ background: accent }} aria-hidden />}
         {title}
         {hint && <span className="product-sales-hint">{hint}</span>}
       </h3>
@@ -237,12 +241,12 @@ export default function ProductSalesCard({
   const set = <K extends keyof CardForm>(key: K, value: CardForm[K]) => setForm(prev => ({ ...prev, [key]: value }))
 
   return (
-    <SectionCard
-      className="product-sales-card"
-      title="产品信息卡"
-      extra={(
-        <div className="product-sales-head-actions">
-          {skus.length > 1 && <Select
+    <div className="product-sales-page">
+      <div className="card-block product-sales-card">
+        <div className="product-sales-head">
+          <span className="card-title">产品信息卡</span>
+          <div className="product-sales-head-actions">
+            {skus.length > 1 && <Select
             aria-label="选择产品规格"
             className="product-sales-select"
             value={skuId}
@@ -250,13 +254,12 @@ export default function ProductSalesCard({
               value: item.id,
               label: item.name && item.name !== item.sku_code ? `${item.sku_code} · ${displayName(item.name)}` : item.sku_code,
             }))}
-            onChange={value => onSkuChange(Number(value))}
-          />}
-          {canEdit && sku && <Button theme="borderless" size="small" onClick={openEditor}>编辑资料</Button>}
+              onChange={value => onSkuChange(Number(value))}
+            />}
+            {canEdit && sku && <Button theme="borderless" size="small" onClick={openEditor}>编辑资料</Button>}
+          </div>
         </div>
-      )}
-    >
-      <div className="product-sales-overview">
+        <div className="product-sales-overview">
         {photo && <div className="product-sales-photo">
           <img src={photo} alt={skuName || productName} loading="lazy" referrerPolicy="no-referrer" />
           {sku && <Button theme="borderless" size="small" onClick={() => onImages(sku)}>查看图片</Button>}
@@ -310,18 +313,31 @@ export default function ProductSalesCard({
         </div>
       </div>
 
-      <div className="product-sales-details">
-        <FieldGroup title="基本资料">
-          <Field label="归属部门" value={departmentName} />
-          <Field label="尺寸规格" value={sku?.specification} />
-          <Field label="颜色" value={sku?.color} />
-          <Field label="材质" value={sku?.material} />
-          <Field label="计量单位" value={sku?.unit} />
-          <Field label="标配清单" value={sku?.standard_package} />
-        </FieldGroup>
+      </div>
 
+      <div className="product-sales-grid">
+        <div className="product-sales-col">
+          <FieldGroup title="基本资料" accent="#3b6fe0">
+            <Field label="归属部门" value={departmentName} />
+            <Field label="尺寸规格" value={sku?.specification} />
+            <Field label="颜色" value={sku?.color} />
+            <Field label="材质" value={sku?.material} />
+            <Field label="计量单位" value={sku?.unit} />
+            <Field label="标配清单" value={sku?.standard_package} />
+          </FieldGroup>
+          <FieldGroup title="销售话术" accent="#7c5cff" hint="业务员直接照着说">
+            <Field label="卖点 1" value={sku?.selling_point_1} />
+            <Field label="卖点 2" value={sku?.selling_point_2} />
+            <Field label="卖点 3" value={sku?.selling_point_3} />
+            <Field label="适用场景" value={sku?.usage_scenario} />
+            <Field label="对标竞品/差异点" value={sku?.competitor_diff} />
+          </FieldGroup>
+        </div>
+
+        <div className="product-sales-col">
         <FieldGroup
           title="包装与交付"
+          accent="#3b6fe0"
           hint={canEstimate && !hasParcelSize && !hasCartonSize ? '补齐外包装尺寸和毛重才能试算运费' : undefined}
         >
           <Field label="装箱数" value={sku?.carton_qty == null ? null : `${sku.carton_qty} ${sku.unit || '个'}/箱`} />
@@ -336,19 +352,12 @@ export default function ProductSalesCard({
           {canReadCost && <Field label="装箱人工成本" value={packingCostStatus ?? null} />}
         </FieldGroup>
 
-        <FieldGroup title="销售话术" hint="业务员直接照着说">
-          <Field label="卖点 1" value={sku?.selling_point_1} />
-          <Field label="卖点 2" value={sku?.selling_point_2} />
-          <Field label="卖点 3" value={sku?.selling_point_3} />
-          <Field label="适用场景" value={sku?.usage_scenario} />
-          <Field label="对标竞品/差异点" value={sku?.competitor_diff} />
-        </FieldGroup>
-
-        <FieldGroup title="更新与备注">
+        <FieldGroup title="更新与备注" accent="#9aa7b8">
           <Field label="最后更新" value={product.updated_at ? formatBeijingTime(product.updated_at) : null} />
           <Field label="审核人" value={sku?.reviewer} />
           <Field label="备注" value={product.remark} />
         </FieldGroup>
+        </div>
       </div>
 
       {sku && canEstimate && (
@@ -444,6 +453,6 @@ export default function ProductSalesCard({
           </p>
         </div>
       </SideSheet>
-    </SectionCard>
+    </div>
   )
 }
