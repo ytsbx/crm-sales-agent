@@ -696,3 +696,20 @@
   font-weight: 700;
   letter-spacing: -0.015em;
 }
+
+/* 话术这类长文本：标签压成一列、值吃满右边剩余宽度，
+   一行读下去像档案条目，而不是左边一列标签、右边一片空白 */
+.product-sales-fields--col1 > div {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 20px;
+}
+
+.product-sales-fields--col1 dd {
+  margin: 0;
+}
+
+.product-sales-photo {
+  flex: 0 0 clamp(300px, 27%, 380px);
+}
