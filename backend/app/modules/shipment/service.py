@@ -1173,6 +1173,7 @@ def serialize_shipment(row: JstShipment, *, customer_name: str | None = None,
 async def list_shipments(session: AsyncSession, *, date_from=None, date_to=None,
                          status: str | None = None, amount_status: str | None = None,
                          attribution: str | None = None, customer_id: int | None = None,
+                         jst_o_id: int | None = None,
                          sales_owner_id: int | None = None, shop_id: str | None = None,
                          order_type: str | None = None, owner_none: bool = False,
                          sales_staff_name: str | None = None, staff_blank: bool = False,
@@ -1219,6 +1220,8 @@ async def list_shipments(session: AsyncSession, *, date_from=None, date_to=None,
         stmt = stmt.where(JstShipment.attribution_status == attribution)
     if customer_id:
         stmt = stmt.where(JstShipment.customer_id == customer_id)
+    if jst_o_id is not None:
+        stmt = stmt.where(JstShipment.o_id == jst_o_id)
     if sales_owner_id:
         stmt = stmt.where(JstShipment.sales_owner_id == sales_owner_id)
     if owner_none:

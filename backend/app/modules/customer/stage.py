@@ -18,7 +18,7 @@
 
 from datetime import timedelta
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.draft_visibility import private_draft
@@ -138,10 +138,13 @@ async def stage_counts_map(
 async def historical_order_counts_map(
     session: AsyncSession, customer_ids: list[int]
 ) -> dict[int, int]:
-    """客户历史有效订单数，用来单独展示合作历史，不参与最近复购阶段。"""
+    """累计 CRM 订单和已关联的聚水潭订单，不参与最近复购阶段。"""
     if not customer_ids:
         return {}
     from app.modules.order.model import SalesOrder
+    from app.modules.order.jst_order_store import JstOrder
+    from app.modules.shipment.model import JstShipment
+    from app.modules.shipment.service import VOID_STATUSES
 
     rows = await session.execute(
         select(SalesOrder.customer_id, func.count())
@@ -151,7 +154,31 @@ async def historical_order_counts_map(
         )
         .group_by(SalesOrder.customer_id)
     )
-    return {int(cid): int(count) for cid, count in rows}
+    counts = {int(cid): int(count) for cid, count in rows}
+    cancelled = (*VOID_STATUSES, "SentCancelled")
+    counted_in_crm = select(SalesOrder.id).where(
+        SalesOrder.customer_id == JstShipment.customer_id,
+        SalesOrder.jst_o_id == cast(JstShipment.o_id, String),
+        SalesOrder.status != "cancelled",
+    ).exists()
+    cancelled_source_order = select(JstOrder.order_id).where(
+        JstOrder.order_id == JstShipment.o_id,
+        JstOrder.payload["status"].as_string().in_(cancelled),
+    ).exists()
+    external_rows = await session.execute(
+        select(JstShipment.customer_id, func.count(JstShipment.o_id.distinct()))
+        .where(
+            JstShipment.customer_id.in_(customer_ids),
+            JstShipment.o_id > 0,
+            JstShipment.status.notin_(cancelled),
+            ~cancelled_source_order,
+            ~counted_in_crm,
+        )
+        .group_by(JstShipment.customer_id)
+    )
+    for cid, count in external_rows:
+        counts[int(cid)] = counts.get(int(cid), 0) + int(count)
+    return counts
 
 
 async def current_opportunity_counts_map(

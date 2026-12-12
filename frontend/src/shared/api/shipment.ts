@@ -77,6 +77,7 @@ export interface ShipmentQuery {
   amount_status?: string
   attribution?: string
   customer_id?: number
+  jst_o_id?: string
   sales_owner_id?: number
   /** 只看没有业务员的单（榜的「未归属」桶口径） */
   owner_none?: boolean

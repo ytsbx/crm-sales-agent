@@ -451,7 +451,7 @@ export default function CustomerListPage() {
       title: compact ? '项目 / 订单' : (
         <span className="crm-help-label">
           历史有效订单
-          <HelpTip forLabel="历史有效订单" text="该客户累计的有效订单数，取消的订单不算。" />
+          <HelpTip forLabel="历史有效订单" text="含 CRM 销售订单和已关联的聚水潭订单。分批出库、已与 CRM 接号的同一单只算一次，取消单不算。" />
         </span>
       ),
       dataIndex: 'historical_order_count',

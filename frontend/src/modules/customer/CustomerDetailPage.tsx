@@ -146,6 +146,8 @@ export default function CustomerDetailPage() {
   const currentUser = useAuthStore((state) => state.user)
   const requestedTab = searchParams.get('tab')
   const activeKey = TABS.some((tab) => tab.itemKey === requestedTab) ? requestedTab! : 'overview'
+  const orderParam = searchParams.get('jst_order')
+  const shipmentOrder = orderParam && /^[1-9][0-9]{0,18}$/.test(orderParam) ? orderParam : undefined
   const openTab = (key: string) => setSearchParams((previous) => {
     const next = new URLSearchParams(previous)
     next.set('tab', key)
@@ -608,8 +610,10 @@ export default function CustomerDetailPage() {
   // 与「订单」不是一回事——一张订单可能分批发货，也可能先出库后接号，
   // 所以单独一个页签，按出库日倒序，作废单默认不显示（与台账同口径）。
   const shipmentsQuery = useQuery({
-    queryKey: ['customer-shipments', customerId, shipmentPage],
-    queryFn: () => listShipments({ customer_id: customerId, page: shipmentPage, page_size: listPageSize }),
+    queryKey: ['customer-shipments', customerId, shipmentPage, listPageSize, shipmentOrder],
+    queryFn: () => listShipments({
+      customer_id: customerId, jst_o_id: shipmentOrder, page: shipmentPage, page_size: listPageSize,
+    }),
     enabled: Number.isFinite(customerId) && activeKey === 'shipments',
   })
 
@@ -1804,6 +1808,11 @@ export default function CustomerDetailPage() {
             />
           )}
 
+          {activeKey === 'orders' && can('order:view') && (
+            <div className="customer-shipments-hint">
+              <Link to={`/customers/${customerId}?tab=shipments`}>查看聚水潭订单和出库记录</Link>
+            </div>
+          )}
           {activeKey === 'orders' && (
             <Table<Order>
               columns={[
@@ -1860,7 +1869,7 @@ export default function CustomerDetailPage() {
                 onPageChange: (nextPage: number) => setOrderPage(nextPage),
                 onPageSizeChange: (size: number) => { setListPageSize(size); setOrderPage(1) },
               }}
-              empty={emptyHint(ordersQuery.isError, '该客户还没有订单', ordersQuery.error)}
+              empty={emptyHint(ordersQuery.isError, '该客户还没有 CRM 销售订单', ordersQuery.error)}
             />
           )}
 
@@ -1868,6 +1877,13 @@ export default function CustomerDetailPage() {
             <>
               {/* 口径一行灰字：张数 + 货值合计（＝榜上计入的钱，不含作废）。 */}
               <div className="customer-shipments-hint">
+                {shipmentOrder && (
+                  <>
+                    聚水潭订单 {shipmentOrder} ·{' '}
+                    <Link to={`/customers/${customerId}?tab=shipments`} onClick={() => setShipmentPage(1)}>查看全部出货</Link>
+                    {' · '}
+                  </>
+                )}
                 共 {shipmentsQuery.data?.total ?? 0} 张（不含作废）· 货值合计（已核）{' '}
                 {formatMoney(toTwoDecimals(shipmentsQuery.data?.goods_amount_total ?? '0'), 'CNY')}
               </div>
@@ -1909,6 +1925,7 @@ export default function CustomerDetailPage() {
                       render: (v: number, record: Shipment) => (
                         <span style={{ display: 'block' }}>
                           <span style={{ fontVariantNumeric: 'tabular-nums' }}>{v}</span>
+                          {record.o_id && <span className="customer-shipments-sub">聚水潭订单 {record.o_id}</span>}
                           {record.crm_order_id ? (
                             <Link
                               to={`/orders/${record.crm_order_id}`}

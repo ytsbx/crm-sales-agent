@@ -177,6 +177,7 @@ export default function JstOrdersPage() {
   const [claimOwnerEdited, setClaimOwnerEdited] = useState(false)
   const [createdCustomer, setCreatedCustomer] = useState<{ id: number; name: string } | null>(null)
   const [claimNewOpen, setClaimNewOpen] = useState(false)
+  const [claimResultLink, setClaimResultLink] = useState<string>()
 
   function openClaim(rows: JstOrder[]) {
     setClaimRows(rows)
@@ -273,13 +274,18 @@ export default function JstOrdersPage() {
         relatedDone += 1
         backfilled += res.backfilled
       }
-      return { done: rowDone + relatedDone, backfilled, skipped: rows.length - rowDone }
+      const done = rowDone + relatedDone
+      const sourceOrderId = rows.length === 1 && rows[0].origin === 'jst' && rowDone === 1 && done === 1 && !backfilled
+        ? rows[0].order_id : undefined
+      return { done, backfilled, skipped: rows.length - rowDone, customerId: payload.customer_id, sourceOrderId }
     },
-    onSuccess: ({ done, backfilled, skipped }) => {
+    onSuccess: ({ done, backfilled, skipped, customerId, sourceOrderId }) => {
       const tail = skipped > 0 ? `，${skipped} 单本来就有主或没有可挂批次` : ''
       Toast.success(backfilled > 0
         ? `已挂 ${done} 单，并回填同买家历史未归属单 ${backfilled} 张${tail}`
         : `已挂 ${done} 单，之后这些买家的新单自动挂到该客户${tail}`)
+      const orderFilter = sourceOrderId ? `&jst_order=${encodeURIComponent(sourceOrderId)}` : ''
+      setClaimResultLink(done && can('customer:view') ? `/customers/${customerId}?tab=shipments${orderFilter}` : undefined)
       setClaimRows(null)
       setSelectedKeys([])
       setRelatedRows([])
@@ -287,6 +293,10 @@ export default function JstOrdersPage() {
       void queryClient.invalidateQueries({ queryKey: ['jst-orders'] })
     },
     onError: (e: Error) => Toast.error(e.message || '认领失败'),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ['customers'] })
+      void queryClient.invalidateQueries({ queryKey: ['customer-shipments'] })
+    },
   })
 
   return (
@@ -299,6 +309,11 @@ export default function JstOrdersPage() {
           <Button size="small" theme="light"
             onClick={() => exportShipments({ date_from: filters.date_from, date_to: filters.date_to })}>导出出货明细</Button>
         </div>} />
+      {claimResultLink && (
+        <Banner type="success" fullMode={false}
+          onClose={() => setClaimResultLink(undefined)}
+          description={<Link to={claimResultLink} onClick={() => setClaimResultLink(undefined)}>在客户档案查看已认领订单</Link>} />
+      )}
       <SectionCard className="jst-orders-card auto-height">
         <form className="jst-orders-filters"
           onSubmit={(event) => {
