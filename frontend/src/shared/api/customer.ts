@@ -1,5 +1,5 @@
 import { api } from './client'
-import { createWithRetry, hasPendingCreate } from './create-with-retry'
+import { createWithRetry } from './create-with-retry'
 import type { Contact, ContactWecomRemark, Customer, PageResult } from '../types'
 
 export interface CustomerQuery {
@@ -201,12 +201,8 @@ export function getCustomer(id: number) {
   return api.get<Customer>(`/customers/${id}`)
 }
 
-export function hasPendingCustomerCreate() {
-  return hasPendingCreate('/customers')
-}
-
-export function createCustomer(payload: CustomerPayload) {
-  return createWithRetry<Customer>('/customers', payload)
+export function createCustomer(payload: CustomerPayload, requestKey: string) {
+  return api.post<Customer>('/customers', { ...payload, request_key: requestKey })
 }
 
 export function updateCustomer(id: number, payload: Partial<CustomerPayload>) {

@@ -238,7 +238,7 @@ export default function CustomerListPage() {
   /* 刚创建成功、需要在列表里闪一下的客户 id（1.5 秒后清空） */
   const [flashCustomerId, setFlashCustomerId] = useState<number | null>(null)
   /** 新建弹窗建完之后：关窗 + 把列表里刚建的那一行亮一下（表单与查重都在弹窗组件内部） */
-  const handleCustomerCreated = (customer: Customer) => {
+  const handleCustomerCreated = (customer: Pick<Customer, 'id'>) => {
     setModalVisible(false)
     setFlashCustomerId(customer.id)
     window.setTimeout(() => setFlashCustomerId((cur) => (cur === customer.id ? null : cur)), 1500)
