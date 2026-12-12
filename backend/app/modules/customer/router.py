@@ -237,7 +237,6 @@ async def create_customer(
                 title=contact_data.get("title"),
                 department=contact_data.get("department"),
                 mobile=contact_data.get("mobile"),
-                phone=contact_data.get("phone"),
                 email=contact_data.get("email"),
                 wechat=contact_data.get("wechat"),
                 wangwang=contact_data.get("wangwang"),
