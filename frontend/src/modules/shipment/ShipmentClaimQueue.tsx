@@ -228,12 +228,17 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
       const first = await claimShipment(row.id, payload)
       let done = 1
       let backfilled = first.backfilled
-      // 勾中的同收件人相关单沿用本次客户和业务员设置。
-      for (const sid of relatedChecked) {
-        if (sid === row.id) continue
-        const next = await claimShipment(sid, { ...payload, backfill_ids: [] })
-        done += 1
-        backfilled += next.backfilled
+      const picked = relatedChecked.filter((sid) => sid !== row.id)
+      // 聚水潭已经写了业务员的单，回填只挂客户、不动业务员：第一张的 backfill_ids 已经把
+      // 勾中的单一起挂好了，再逐张发请求纯属空转（供销一批 80 张要转十几秒）。
+      // 只有需要补业务员（聚水潭没写名字）时才逐张走一遍（2026-12-12）。
+      const covered = staffFilled && backfilled >= picked.length
+      if (!covered) {
+        for (const sid of picked) {
+          const next = await claimShipment(sid, { ...payload, backfill_ids: [] })
+          done += 1
+          backfilled += next.backfilled
+        }
       }
       return { done, backfilled, skipped: 0 }
     },

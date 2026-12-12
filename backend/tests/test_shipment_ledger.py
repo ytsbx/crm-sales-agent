@@ -674,6 +674,34 @@ async def test_unattributed_bucket_matches_drill(ledger):
 
 
 @pytest.mark.anyio
+async def test_unknown_distributor_bucket_drill_by_none_key(ledger):
+    """「未知分销商」桶下钻（2026-12-12）：编号为空的单单独成桶，编码 __none__ 可查。
+
+    历史实现把显示名「未知分销商」当编号回传，后端按等值查恒为 0 行，那颗 chip 点进去是空的。
+    """
+    db, session = ledger
+    pages = {2: [
+        row(1, order_type='普通订单,供销Plus', drp_co_id_from='1001'),
+        row(2, order_type='普通订单,供销Plus', drp_co_id_from=None),
+        row(3, order_type='普通订单,供销Plus', drp_co_id_from='   '),
+    ], 0: []}
+    await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
+
+    groups = {g['drp_co_id']: g for g in await svc._unassigned_drp_groups(
+        session, start=datetime(2026, 12, 8))}
+    assert set(groups) == {'1001', svc.DRP_NONE_KEY}
+    assert groups[svc.DRP_NONE_KEY]['shipment_count'] == 2
+    assert groups[svc.DRP_NONE_KEY]['name'] == '未知分销商'
+
+    items, total, _ = await svc.list_shipments(
+        session, date_from=datetime(2026, 12, 8), date_to=datetime(2026, 12, 8, 23, 59, 59),
+        drp_co_id=svc.DRP_NONE_KEY)
+    assert total == 2
+    # 原始空白在落库时已被 _text() 归一成 NULL，所以两张都按「编号为空」命中
+    assert {i['drp_co_id_from'] for i in items} == {None}
+
+
+@pytest.mark.anyio
 async def test_customer_filter_and_goods_total(ledger):
     """客户档案「出货」页签（2026-12-10）：按客户取数，货值合计＝该客户已核单的明细金额之和。
 

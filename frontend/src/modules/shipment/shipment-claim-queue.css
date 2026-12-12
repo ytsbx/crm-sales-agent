@@ -147,8 +147,10 @@
 .claim-queue__drp {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  max-width: 260px;
+  /* 名字和张数之间留一道浅竖线：名字末位带数字时（「…科技有限公司1」+「1 张」）
+     紧挨着会被读成 11 张（2026-12-12 主人反馈） */
+  gap: 8px;
+  max-width: 268px;
   height: 28px;
   padding: 0 10px;
   border: 1px solid #e5e8ef;
@@ -174,9 +176,13 @@
 }
 
 .claim-queue__drp small {
+  flex: none;
+  padding-left: 8px;
+  border-left: 1px solid #ebeef4;
   color: #8a94a6;
   font-weight: 400;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .claim-queue__drp--on small {

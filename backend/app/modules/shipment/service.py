@@ -1248,7 +1248,12 @@ async def list_shipments(session: AsyncSession, *, date_from=None, date_to=None,
         stmt = stmt.where(JstShipment.shop_id == shop_id)
     # 待归属明细按分销商下钻：一张大桶点进去要能只看某一家（2026-12-12）。
     if drp_co_id:
-        stmt = stmt.where(JstShipment.drp_co_id_from == drp_co_id)
+        if drp_co_id == DRP_NONE_KEY:
+            # 没有分销商编号的单：编号为 NULL 或空白，按「为空」查，不能拿显示名当编号
+            stmt = stmt.where(or_(JstShipment.drp_co_id_from.is_(None),
+                                  func.trim(JstShipment.drp_co_id_from) == ""))
+        else:
+            stmt = stmt.where(JstShipment.drp_co_id_from == drp_co_id)
     if order_type:
         stmt = stmt.where(JstShipment.order_type == order_type)
     # 供销/非供销：业绩榜个人口径要排除供销，供销口径只要供销，看单必须跟榜同口径
@@ -1495,6 +1500,9 @@ VOID_STATUSES = ("Delete", "Cancelled")
 #: 供销单＝电商渠道供货（分销商在淘宝/抖音/拼多多等店铺卖，向我们要货）。
 #: 2026-12-10 主人口径：这类单不归某个业务员，业绩榜单列一栏，不进个人排名。
 SUPPLY_KEYWORD = "供销"
+#: 「分销商编号为空」的桶编码：前端原样回传，后端按「编号为空」过滤。
+#: 不能把中文名「未知分销商」当编号传回来，那样按等值查一条都查不到（2026-12-12）。
+DRP_NONE_KEY = "__none__"
 
 # 导出 CSV 用的中文文案，与前端 shipment-shared.tsx 字典保持一致（「无」＝源单未带金额）。
 AMOUNT_LABEL_TEXT = {
@@ -1682,7 +1690,7 @@ async def _unassigned_drp_groups(session: AsyncSession, *, start: datetime) -> l
     groups: dict[str, dict] = {}
     samples: dict[str, int] = {}
     for row in rows:
-        key = (row.drp_co_id_from or "").strip() or "未知分销商"
+        key = (row.drp_co_id_from or "").strip()
         group = groups.setdefault(key, {
             "drp_co_id": key, "shipment_count": 0, "amount": Decimal("0"),
             "missing_amount_count": 0,
@@ -1705,7 +1713,9 @@ async def _unassigned_drp_groups(session: AsyncSession, *, start: datetime) -> l
     for key, group in groups.items():
         out.append({
             **group,
-            "name": partner_names.get(key) or order_names.get(str(samples.get(key) or "")),
+            "drp_co_id": key or DRP_NONE_KEY,
+            "name": (partner_names.get(key) or order_names.get(str(samples.get(key) or ""))
+                     or ("未知分销商" if not key else None)),
             "amount": str(group["amount"]),
         })
     out.sort(key=lambda g: (-g["shipment_count"], -Decimal(g["amount"]), g["drp_co_id"]))
