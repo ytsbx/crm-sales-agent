@@ -43,6 +43,7 @@ async def test_cost_permission_preservation_exactness_and_conflict(catalog):
     db, session = catalog
     await jst_sync.apply_records(session, [record()])
     sku = db.scalars(select(Sku)).one()
+    sku.weight = Decimal('1.234')
     sku.carton_extra_labor_cost = Decimal('12.34')
     await session.commit()
     app = FastAPI(default_response_class=DecimalJSONResponse)
@@ -59,7 +60,10 @@ async def test_cost_permission_preservation_exactness_and_conflict(catalog):
         assert (await client.get(path)).status_code == 403
         assert (await client.patch(path, json={'carton_extra_labor_cost': '1', 'expected_cost': '12.34'})).status_code == 403
         assert (await client.patch(f'/skus/{sku.id}', json={'carton_extra_labor_cost': '1'})).status_code == 400
-        response = await client.patch(f'/skus/{sku.id}', json={'weight': '1.234'})
+        sku_path = f'/skus/{sku.id}'
+        assert (await client.patch(sku_path, json={'weight': '2.345'})).status_code == 409
+        assert sku.weight == Decimal('1.234')
+        response = await client.patch(sku_path, json={'weight': '1.234'})
         assert response.status_code == 200
         assert 'carton_extra_labor_cost' not in response.json()['data']
         assert 'carton_extra_labor_cost_exact' not in response.json()['data']

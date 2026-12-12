@@ -1,0 +1,54 @@
+/**
+ * 新建客户弹窗里的「企业已存在」提示（2026-12-12）。
+ *
+ * 第一版用了黄色 Banner + 一段长说明，字多、色块重、还和下面的相似列表重复，
+ * 主人反馈「弹窗做太丑」。现在只留一行说明 + 一张中性卡片，把已有客户摆到最显眼处。
+ */
+.dup-exact {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dup-exact__lead {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--crm-text-1);
+}
+
+.dup-exact__card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--crm-border);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.dup-exact__info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.dup-exact__info strong {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--crm-text-1);
+}
+
+.dup-exact__meta {
+  font-size: 12px;
+  color: var(--crm-text-3);
+}
+
+.dup-exact__hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--crm-text-3);
+}

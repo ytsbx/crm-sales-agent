@@ -1,0 +1,475 @@
+[
+  {
+    "book": "包装尺寸共享表.xlsx",
+    "sheet": "2025浴桶类",
+    "images": [
+      {
+        "width": 374,
+        "height": 246,
+        "row": 56,
+        "col": 1,
+        "original_image_index": "0"
+      },
+      {
+        "width": 1089,
+        "height": 1089,
+        "row": 3,
+        "col": 1,
+        "original_image_index": "1"
+      },
+      {
+        "width": 800,
+        "height": 800,
+        "row": 8,
+        "col": 1,
+        "original_image_index": "2"
+      },
+      {
+        "width": 800,
+        "height": 800,
+        "row": 11,
+        "col": 1,
+        "original_image_index": "3"
+      },
+      {
+        "width": 800,
+        "height": 800,
+        "row": 12,
+        "col": 1,
+        "original_image_index": "4"
+      },
+      {
+        "width": 750,
+        "height": 750,
+        "row": 13,
+        "col": 1,
+        "original_image_index": "5"
+      },
+      {
+        "width": 1200,
+        "height": 1200,
+        "row": 15,
+        "col": 1,
+        "original_image_index": "6"
+      },
+      {
+        "width": 790,
+        "height": 790,
+        "row": 16,
+        "col": 1,
+        "original_image_index": "7"
+      },
+      {
+        "width": 274,
+        "height": 300,
+        "row": 21,
+        "col": 1,
+        "original_image_index": "8"
+      },
+      {
+        "width": 300,
+        "height": 300,
+        "row": 27,
+        "col": 1,
+        "original_image_index": "9"
+      },
+      {
+        "width": 294,
+        "height": 293,
+        "row": 29,
+        "col": 1,
+        "original_image_index": "10"
+      },
+      {
+        "width": 338,
+        "height": 295,
+        "row": 55,
+        "col": 1,
+        "original_image_index": "11"
+      }
+    ]
+  },
+  {
+    "book": "包装尺寸共享表.xlsx",
+    "sheet": "2025杂类",
+    "images": [
+      {
+        "width": 750,
+        "height": 1000,
+        "row": 25,
+        "col": 7,
+        "original_image_index": "0"
+      },
+      {
+        "width": 800,
+        "height": 800,
+        "row": 30,
+        "col": 1,
+        "original_image_index": "1"
+      },
+      {
+        "width": 800,
+        "height": 800,
+        "row": 34,
+        "col": 1,
+        "original_image_index": "2"
+      }
+    ]
+  },
+  {
+    "book": "包装尺寸共享表.xlsx",
+    "sheet": "2025水池类信息",
+    "images": [
+      {
+        "width": 1243,
+        "height": 377,
+        "row": 71,
+        "col": 7,
+        "original_image_index": "0"
+      },
+      {
+        "width": 150,
+        "height": 150,
+        "row": 5,
+        "col": 1,
+        "original_image_index": "1"
+      },
+      {
+        "width": 800,
+        "height": 800,
+        "row": 7,
+        "col": 1,
+        "original_image_index": "2"
+      },
+      {
+        "width": 800,
+        "height": 800,
+        "row": 29,
+        "col": 1,
+        "original_image_index": "3"
+      },
+      {
+        "width": 1080,
+        "height": 1440,
+        "row": 29,
+        "col": 11,
+        "original_image_index": "4"
+      },
+      {
+        "width": 1080,
+        "height": 1440,
+        "row": 30,
+        "col": 11,
+        "original_image_index": "5"
+      },
+      {
+        "width": 1080,
+        "height": 1440,
+        "row": 31,
+        "col": 11,
+        "original_image_index": "6"
+      },
+      {
+        "width": 1080,
+        "height": 1440,
+        "row": 32,
+        "col": 11,
+        "original_image_index": "7"
+      },
+      {
+        "width": 800,
+        "height": 800,
+        "row": 34,
+        "col": 1,
+        "original_image_index": "8"
+      },
+      {
+        "width": 800,
+        "height": 800,
+        "row": 36,
+        "col": 1,
+        "original_image_index": "9"
+      },
+      {
+        "width": 800,
+        "height": 800,
+        "row": 36,
+        "col": 2,
+        "original_image_index": "10"
+      },
+      {
+        "width": 800,
+        "height": 800,
+        "row": 37,
+        "col": 1,
+        "original_image_index": "11"
+      },
+      {
+        "width": 800,
+        "height": 800,
+        "row": 42,
+        "col": 1,
+        "original_image_index": "12"
+      },
+      {
+        "width": 800,
+        "height": 800,
+        "row": 47,
+        "col": 1,
+        "original_image_index": "13"
+      },
+      {
+        "width": 1080,
+        "height": 1440,
+        "row": 49,
+        "col": 11,
+        "original_image_index": "14"
+      },
+      {
+        "width": 1080,
+        "height": 1440,
+        "row": 50,
+        "col": 11,
+        "original_image_index": "15"
+      },
+      {
+        "width": 1080,
+        "height": 1440,
+        "row": 50,
+        "col": 13,
+        "original_image_index": "16"
+      },
+      {
+        "width": 800,
+        "height": 800,
+        "row": 56,
+        "col": 1,
+        "original_image_index": "17"
+      },
+      {
+        "width": 800,
+        "height": 800,
+        "row": 58,
+        "col": 1,
+        "original_image_index": "18"
+      },
+      {
+        "width": 1920,
+        "height": 1920,
+        "row": 73,
+        "col": 1,
+        "original_image_index": "19"
+      },
+      {
+        "width": 800,
+        "height": 800,
+        "row": 88,
+        "col": 1,
+        "original_image_index": "20"
+      },
+      {
+        "width": 674,
+        "height": 683,
+        "row": 94,
+        "col": 1,
+        "original_image_index": "21"
+      },
+      {
+        "width": 300,
+        "height": 300,
+        "row": 97,
+        "col": 1,
+        "original_image_index": "22"
+      },
+      {
+        "width": 213,
+        "height": 181,
+        "row": 100,
+        "col": 1,
+        "original_image_index": "23"
+      },
+      {
+        "width": 166,
+        "height": 113,
+        "row": 101,
+        "col": 1,
+        "original_image_index": "24"
+      },
+      {
+        "width": 800,
+        "height": 800,
+        "row": 105,
+        "col": 1,
+        "original_image_index": "25"
+      },
+      {
+        "width": 800,
+        "height": 800,
+        "row": 109,
+        "col": 1,
+        "original_image_index": "26"
+      },
+      {
+        "width": 329,
+        "height": 321,
+        "row": 113,
+        "col": 1,
+        "original_image_index": "27"
+      }
+    ]
+  },
+  {
+    "book": "包装尺寸共享表.xlsx",
+    "sheet": "2025充气玩具类",
+    "images": []
+  },
+  {
+    "book": "包装尺寸共享表.xlsx",
+    "sheet": "配件信息",
+    "images": []
+  },
+  {
+    "book": "包装尺寸共享表.xlsx",
+    "sheet": "单个产品重量体积",
+    "images": []
+  },
+  {
+    "book": "运费报价.xlsx",
+    "sheet": "金华申通",
+    "images": [
+      {
+        "width": 630,
+        "height": 135,
+        "row": 12,
+        "col": 6,
+        "original_image_index": "0"
+      },
+      {
+        "width": 441,
+        "height": 138,
+        "row": 20,
+        "col": 6,
+        "original_image_index": "1"
+      },
+      {
+        "width": 794,
+        "height": 310,
+        "row": 28,
+        "col": 6,
+        "original_image_index": "2"
+      },
+      {
+        "width": 813,
+        "height": 117,
+        "row": 1,
+        "col": 7,
+        "original_image_index": "3"
+      }
+    ]
+  },
+  {
+    "book": "运费报价.xlsx",
+    "sheet": "金华韵达",
+    "images": [
+      {
+        "width": 1079,
+        "height": 747,
+        "row": 8,
+        "col": 5,
+        "original_image_index": "0"
+      }
+    ]
+  },
+  {
+    "book": "运费报价.xlsx",
+    "sheet": "金华圆通",
+    "images": [
+      {
+        "width": 539,
+        "height": 274,
+        "row": 6,
+        "col": 3,
+        "original_image_index": "0"
+      },
+      {
+        "width": 959,
+        "height": 134,
+        "row": 22,
+        "col": 3,
+        "original_image_index": "1"
+      },
+      {
+        "width": 1280,
+        "height": 1707,
+        "row": 2,
+        "col": 14,
+        "original_image_index": "2"
+      },
+      {
+        "width": 1280,
+        "height": 1968,
+        "row": 1,
+        "col": 23,
+        "original_image_index": "3"
+      },
+      {
+        "width": 690,
+        "height": 346,
+        "row": 31,
+        "col": 4,
+        "original_image_index": "4"
+      }
+    ]
+  },
+  {
+    "book": "运费报价.xlsx",
+    "sheet": "山东申通",
+    "images": [
+      {
+        "width": 517,
+        "height": 155,
+        "row": 3,
+        "col": 7,
+        "original_image_index": "0"
+      }
+    ]
+  },
+  {
+    "book": "运费报价.xlsx",
+    "sheet": "金华极兔",
+    "images": [
+      {
+        "width": 735,
+        "height": 134,
+        "row": 35,
+        "col": 7,
+        "original_image_index": "0"
+      },
+      {
+        "width": 852,
+        "height": 774,
+        "row": 1,
+        "col": 8,
+        "original_image_index": "1"
+      }
+    ]
+  },
+  {
+    "book": "运费报价.xlsx",
+    "sheet": "山东中通",
+    "images": []
+  },
+  {
+    "book": "运费报价.xlsx",
+    "sheet": "金华中通",
+    "images": [
+      {
+        "width": 666,
+        "height": 720,
+        "row": 1,
+        "col": 1,
+        "original_image_index": "0"
+      }
+    ]
+  }
+]

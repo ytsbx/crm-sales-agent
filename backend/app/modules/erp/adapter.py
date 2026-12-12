@@ -396,11 +396,8 @@ class JushuitanAdapter(ErpAdapter):
     拿到它的调用方式后优先复用；这里按键值直连的形态实现，
     字段名按聚水潭开放平台的命名（wdt 前缀）。
 
-    注意：聚水潭是否开放**建单**权限还没确认（08-待领导确认清单 §2-3），
-    没开权限时 `push_order` 会返回业务错误，接口层会原样透出，不会静默忽略。
-
     ⚠️ 真实对接列（交接说明 §0.3 第 5 条）：企业 erp-bridge 的接口合同、
-    聚水潭的签名算法与店铺授权都还没拿到。所以下面两项能力**如实**标成未验收：
+    聚水潭的签名算法与店铺授权都还没拿到。因此查询能力仍标为未验收：
     没有验收过的调用会在发请求之前被拒（`ErpNotVerified`），
     readiness 也只会显示"已配置未验证"。真实环境验收通过后，
     在这里把对应能力改成 `verified=True` 并在 `evidence` 里写清验收依据。
@@ -417,9 +414,9 @@ class JushuitanAdapter(ErpAdapter):
     )
     WRITE_CAPABILITY = ErpCapability(
         key="write",
-        label="写入（建单/推单）",
+        label="订单推送已停用",
         verified=False,
-        detail="签名与建单权限均未验收，禁止发起真实建单",
+        detail="CRM 不再向聚水潭推送订单",
     )
     #: §8.13 只读采集。**刻意不实现** `fetch_records`：聚水潭的订单/发货/售后
     #: 查询端点、分页参数（page_no/page_size 还是游标）、增量字段、店铺授权范围
@@ -562,30 +559,7 @@ class JushuitanAdapter(ErpAdapter):
         return data
 
     async def push_order(self, payload: dict[str, Any]) -> dict[str, Any]:
-        data = await self._call("/open/orders/upload", payload, capability="write")
-        # 逐项校验成功结构：结构不对一律当"结果未知"，不猜、不默认值。
-        result = data.get("data")
-        if result is None:
-            result = {}
-        if not isinstance(result, dict):
-            raise ErpResultUnknown(
-                f"响应 data 不是对象结构（{type(result).__name__}），无法取出外部订单号",
-                api="/open/orders/upload",
-            )
-        items = result.get("items")
-        if items is not None and not isinstance(items, list):
-            raise ErpResultUnknown(
-                f"响应 data.items 不是数组（{type(items).__name__}），无法取出外部订单号",
-                api="/open/orders/upload",
-            )
-        first = (items or [{}])[0]
-        if not isinstance(first, dict):
-            first = {}
-        return {
-            "external_id": str(first.get("o_id") or result.get("o_id") or "").strip(),
-            "external_code": str(first.get("so_id") or payload.get("so_id") or "").strip(),
-            "raw": data,
-        }
+        raise ErpNotVerified("CRM 不再向聚水潭推送订单", api="push_order")
 
     async def fetch_order_status(self, external_id: str) -> dict[str, Any]:
         data = await self._call("/open/orders/query", {"o_id": external_id}, capability="read")

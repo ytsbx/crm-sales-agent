@@ -1,0 +1,46 @@
+TAP version 13
+# Subtest: 已失效的旧编号核对后退出循环，保留结果未知提示，再次提交使用新编号
+ok 1 - 已失效的旧编号核对后退出循环，保留结果未知提示，再次提交使用新编号
+  ---
+  duration_ms: 1.534875
+  type: 'test'
+  ...
+# Subtest: 仍在处理的旧编号保留，不能改用新编号重复创建
+ok 2 - 仍在处理的旧编号保留，不能改用新编号重复创建
+  ---
+  duration_ms: 0.298333
+  type: 'test'
+  ...
+# Subtest: 网络失败和服务异常保留编号供重试
+ok 3 - 网络失败和服务异常保留编号供重试
+  ---
+  duration_ms: 0.496417
+  type: 'test'
+  ...
+# Subtest: 取消核对不发请求，不丢弃旧编号
+ok 4 - 取消核对不发请求，不丢弃旧编号
+  ---
+  duration_ms: 0.274625
+  type: 'test'
+  ...
+# Subtest: 旧提交成功时只回放原内容，不顺带创建改过的客户
+ok 5 - 旧提交成功时只回放原内容，不顺带创建改过的客户
+  ---
+  duration_ms: 0.295625
+  type: 'test'
+  ...
+# Subtest: 明确参数错误释放编号；正常首次创建成功后清除编号
+ok 6 - 明确参数错误释放编号；正常首次创建成功后清除编号
+  ---
+  duration_ms: 0.303542
+  type: 'test'
+  ...
+1..6
+# tests 6
+# suites 0
+# pass 6
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 177.244208

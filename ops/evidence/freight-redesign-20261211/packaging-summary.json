@@ -1,0 +1,15 @@
+{
+  "packaging_candidates": 118,
+  "named_duplicates": {
+    "七巧浴桶（常规）70*65通用": 2,
+    "婴儿方块洗澡盆（三脚架）": 3,
+    "长方形浴桶120*60*55": 2,
+    "蓝小鱼滑梯": 2,
+    "蒸蒸桶": 2
+  },
+  "weight_with_explicit_kg": 106,
+  "express_dimensions_parseable": 37,
+  "bulk_dimensions_parseable": 110,
+  "rows_with_issues": 14,
+  "not_a_sku_mapping": true
+}

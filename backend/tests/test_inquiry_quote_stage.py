@@ -100,7 +100,8 @@ async def test_unreviewed_quote_document_is_watermarked_draft(monkeypatch):
     quotes.ensure_items_cost_complete.assert_awaited_once_with(session,version_id=1,check_inquiry_approval=False)
 
 @pytest.mark.anyio
-async def test_actual_quote_draft_can_be_created_without_oa_and_not_duplicated(case):
+@pytest.mark.parametrize("opportunity_id", [None, 1])
+async def test_actual_quote_draft_can_be_created_without_oa_and_not_duplicated(case, opportunity_id):
     from decimal import Decimal
     from app.modules.inquiry.model import CustomInquiry
     from test_batch7_cost_lifecycle import USER
@@ -109,12 +110,13 @@ async def test_actual_quote_draft_can_be_created_without_oa_and_not_duplicated(c
     OpportunityItem.__table__.create(raw.get_bind(), checkfirst=True)
     CustomInquiry.__table__.create(raw.get_bind(), checkfirst=True)
     inquiry=CustomInquiry(id=42,title='无需先走OA的内部草稿',inquiry_no='TEST-XQ',
-        description='内部准备',quantity=10,customer_id=1,opportunity_id=1,created_by=1)
+        description='内部准备',quantity=10,customer_id=1,opportunity_id=opportunity_id,created_by=1)
     raw.add(inquiry)
     await session.flush()
     result=await service.create_quote_from_inquiry(session,inquiry=inquiry,user=USER,
         unit_cost=Decimal('5'),quoted_price=Decimal('10'))
     assert result['quote'].status=='draft'
+    assert result['quote'].opportunity_id == inquiry.opportunity_id == opportunity_id
     assert result['version'].approval_status=='not_submitted'
     assert result['item'].inquiry_id==42
     with pytest.raises(AppError,match='已关联报价'):

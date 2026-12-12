@@ -33,7 +33,7 @@ export type QuoteStage =
   | 'rejected'    // 审批被拒，要改
   | 'approved'    // 待发送客户
   | 'sent'        // 等客户答复
-  | 'accepted'    // 可转订单
+  | 'accepted'    // 客户已接受
   | 'declined'    // 客户拒绝（终态）
   | 'converted'   // 已转订单（终态）
 
@@ -77,7 +77,7 @@ export const STAGE_LABEL: Record<QuoteStage, string> = {
   rejected: '审批未通过',
   approved: '待发送客户',
   sent: '等客户答复',
-  accepted: '待转订单',
+  accepted: '客户已接受',
   declined: '客户已拒绝',
   converted: '已转订单',
 }
@@ -170,12 +170,12 @@ export function quoteTodos(input: QuoteTodoInput): QuoteTodo[] {
   }
   if (input.acceptedAt) {
     todos.push({
-      key: 'convert_to_order',
+      key: 'record_in_jst',
       stage: 'accepted',
-      reason: '客户已接受，可以转销售订单了。转单时能直接选收款方式（全款或分期）。',
-      source: 'version.accepted_at + 转单前置（后端 ensure_current_version）',
+      reason: '客户已接受。请在聚水潭录入正式订单，CRM 订单中心会显示同步记录。',
+      source: 'version.accepted_at',
       anchor: null,
-      action: '转销售订单',
+      action: null,
     })
     return todos
   }
@@ -298,7 +298,7 @@ const ACTIONS_BY_STAGE: Record<QuoteStage, QuoteActions> = {
     primary: { label: '记录客户反馈', handler: 'customerFeedback' },
     secondary: [{ label: '登记再次发送', handler: 'markSent' }],
   },
-  accepted: { primary: { label: '转销售订单', handler: 'convert' }, secondary: [] },
+  accepted: { primary: null, secondary: [] },
   declined: { primary: { label: '新建版本', handler: 'newVersion' }, secondary: [] },
   converted: { primary: null, secondary: [] },
 }

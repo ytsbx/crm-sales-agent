@@ -14,16 +14,19 @@ import { AutoComplete, Banner, Button, Input, Modal, Select, TextArea, Toast } f
 import {
   createCustomer,
   deduplicateCustomers,
-  hasPendingCustomerCreate,
   type CustomerContactPayload,
   type CustomerPayload,
   type DuplicateMatch,
 } from '../../shared/api/customer'
+import { ApiError } from '../../shared/api/client'
+import { newRequestKey } from '../../shared/api/requestKey'
+import { currentAuthEpoch } from '../../shared/store/auth'
 import { listDictionaries } from '../../shared/api/settings'
 import { listUnboundContacts } from '../../shared/api/wecom'
 import { usePermissions } from '../../shared/hooks/permissions'
 import { UNRATED_OPTION, customerLevelValue, customerLevelPayload } from '../../shared/customer-level'
 import type { Customer } from '../../shared/types'
+import './customer-create-modal.css'
 
 // 常用来源只作为输入建议，不锁死取值：来源渠道会不断冒新的（小红书私信、拼多多私信…），
 // 所以这一格是「可输入 + 建议」，不是下拉枚举；库里的 source 是 String(32)，最多 32 字。
@@ -31,6 +34,12 @@ const SOURCE_OPTIONS = [
   '展会', '官网询盘', '客户介绍', '电话开发', '企业微信',
   '阿里巴巴店铺', '导入', '老客复购', '电商平台私信',
 ]
+
+/**
+ * 与后端 `normalize_name_text` 保持同一套归一：NFKC（全角括号→半角、全角字母→半角）、
+ * 去空白、英文转小写。只用来判断「企业全称是否完全一致」，不做模糊相似。
+ */
+const normalizeNameKey = (value?: string | null) => (value ?? '').normalize('NFKC').replace(/\s+/g, '').toLowerCase()
 
 const EMPTY_FORM: CustomerPayload = {
   name: '',
@@ -86,22 +95,25 @@ export interface CustomerCreateModalProps {
   /** 关闭弹窗（取消、建完、点遮罩都走这里） */
   onCancel: () => void
   /** 创建成功回调：认领弹窗用它自动选中刚建的客户 */
-  onCreated?: (customer: Customer) => void
+  onCreated?: (customer: Pick<Customer, 'id' | 'name'>) => void
 }
 
-export default function CustomerCreateModal({ visible, onCancel, onCreated }: CustomerCreateModalProps) {
+export default function CustomerCreateModal({ visible, ...props }: CustomerCreateModalProps) {
+  return visible ? <CustomerCreateForm {...props} /> : null
+}
+
+function CustomerCreateForm({ onCancel, onCreated }: Omit<CustomerCreateModalProps, 'visible'>) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { can } = usePermissions()
 
   const [form, setForm] = useState<CustomerPayload>(EMPTY_FORM)
   const [contactForm, setContactForm] = useState<CustomerContactPayload>(EMPTY_CONTACT)
-  // 识别异步查重结果是否仍属于当前打开的窗口。
-  const createFormSession = useRef('')
-  // 打开弹窗时先看本地有没有「上次没核对完的提交」，有就在弹窗顶部提示，
-  // 不让用户填完点创建才被「先核对上一次提交」拦住（2026-12-11 主人反馈）。
-  // 只在弹窗打开那一刻取一次值，之后表单里的输入不应影响这条提示。
-  const [pendingCreateHint, setPendingCreateHint] = useState(false)
+  const open = useRef(true)
+  const saving = useRef(false)
+  const [authEpoch] = useState(currentAuthEpoch)
+  const attempt = useRef<{ payload: CustomerPayload; requestKey: string } | null>(null)
+  const [retryState, setRetryState] = useState<'retry' | 'blocked'>()
 
   // ---- 新建时的查重提示（PRD §6.3） ----
   const [duplicateResult, setDuplicateResult] = useState<{ key: string; matches: DuplicateMatch[]; failed: boolean }>()
@@ -113,9 +125,14 @@ export default function CustomerCreateModal({ visible, onCancel, onCreated }: Cu
     tax_no: form.tax_no || undefined,
   }
   const duplicateKey = JSON.stringify(duplicateCriteria)
-  const duplicateCheck = () => ({ criteria: duplicateCriteria, key: duplicateKey, session: createFormSession.current })
+  const duplicateCheck = () => ({ criteria: duplicateCriteria, key: duplicateKey })
   const dupMatches = duplicateResult?.key === duplicateKey ? duplicateResult.matches : []
   const [dupConfirmVisible, setDupConfirmVisible] = useState(false)
+  /**
+   * 查重结果里「企业全称完全一致」的那一条（2026-12-12 主人口径）：
+   * 命中就不再给「仍然新建」——后端也会 409 拒绝，点了也是白点。
+   */
+  const [exactDuplicate, setExactDuplicate] = useState<DuplicateMatch | null>(null)
   /** 企业微信里同名/相似的待处理好友数（仅管理员/主管有 wecom:view 时查）。 */
   const [wecomPendingCount, setWecomPendingCount] = useState(0)
 
@@ -128,23 +145,13 @@ export default function CustomerCreateModal({ visible, onCancel, onCreated }: Cu
     ...(customerLevelsQuery.data ?? []).map(({ code, label }) => ({ value: code, label })),
   ]
 
-  const reset = () => {
-    createFormSession.current = ''
-    setForm(EMPTY_FORM)
-    setContactForm(EMPTY_CONTACT)
-    setDuplicateResult(undefined)
-    setDupConfirmVisible(false)
-    setWecomPendingCount(0)
-    setPendingCreateHint(false)
-  }
-
   const dedupMutation = useMutation({
     mutationFn: ({ criteria }: ReturnType<typeof duplicateCheck>) => deduplicateCustomers(criteria),
-    onSuccess: (result, { key, session }) => {
-      if (session === createFormSession.current) setDuplicateResult({ key, matches: result.matches ?? [], failed: false })
+    onSuccess: (result, { key }) => {
+      if (open.current) setDuplicateResult({ key, matches: result.matches ?? [], failed: false })
     },
-    onError: (_, { key, session }) => {
-      if (session !== createFormSession.current) return
+    onError: (_, { key }) => {
+      if (!open.current) return
       setDuplicateResult(previous => ({ key, matches: previous?.key === key ? previous.matches : [], failed: true }))
     },
   })
@@ -181,22 +188,74 @@ export default function CustomerCreateModal({ visible, onCancel, onCreated }: Cu
   }
 
   const createMutation = useMutation({
-    mutationFn: createCustomer,
+    mutationFn: async ({ payload, requestKey }: { payload: CustomerPayload; requestKey: string; retry: boolean }) => {
+      if (currentAuthEpoch() !== authEpoch) throw new Error('登录状态已变化，请重新打开表单。')
+      const customer = await createCustomer(payload, requestKey)
+      if (currentAuthEpoch() !== authEpoch) throw new Error('登录状态已变化，请重新打开表单。')
+      return customer
+    },
     onSuccess: (customer) => {
-      Toast.success(`客户「${customer.name}」已创建`)
-      reset()
+      open.current = false
+      Toast.success(`客户「${customer.name}」已保存`)
       void queryClient.invalidateQueries({ queryKey: ['customers'] })
       void queryClient.invalidateQueries({ queryKey: ['workbench'] })
-      onCreated?.(customer)
+      if (onCreated) onCreated(customer)
+      else onCancel()
     },
-    onError: (error: Error) => {
+    onError: (error: Error, { retry }) => {
       void queryClient.invalidateQueries({ queryKey: ['customers'] })
-      Toast.error(error.message)
+      if (currentAuthEpoch() !== authEpoch) {
+        setRetryState('blocked')
+        Toast.error('登录状态已变化，请重新打开表单。')
+        return
+      }
+      if (error instanceof ApiError) {
+        // 幂等重试撞版本号：沿用原来的「阻断」，不算业务拒绝。
+        if (error.code === 40902) {
+          setRetryState('blocked')
+          return
+        }
+        if (error.code === 40904) {
+          attempt.current = null
+          setRetryState(undefined)
+          setExactDuplicate(null)
+          Toast.error(error.message)
+          return
+        }
+        const rejected = error.status === 400 || error.status === 401 || error.status === 403
+          || error.status === 404 || error.status === 422
+        if (rejected && retry) {
+          setRetryState('blocked')
+          return
+        }
+        if (rejected) {
+          attempt.current = null
+          Toast.error(error.message)
+          return
+        }
+      }
+      setRetryState('retry')
     },
+    onSettled: () => { saving.current = false },
   })
+  const busy = createMutation.isPending || dedupMutation.isPending
+
+  const sendCreate = (payload: CustomerPayload) => {
+    if (!open.current || saving.current) return
+    const previous = attempt.current
+    const submission = previous ?? { payload, requestKey: newRequestKey() }
+    attempt.current = submission
+    saving.current = true
+    createMutation.mutate({ ...submission, retry: previous !== null })
+  }
 
   /** 提交新建前查重：有疑似客户就先列出来让人选，而不是直接建。 */
   const submitCreate = async () => {
+    if (busy || !open.current || retryState === 'blocked') return
+    if (attempt.current) {
+      if (retryState === 'retry') sendCreate(attempt.current.payload)
+      return
+    }
     if (!form.name.trim()) {
       Toast.warning('客户名称必填')
       return
@@ -221,13 +280,7 @@ export default function CustomerCreateModal({ visible, onCancel, onCreated }: Cu
         return
       }
     }
-    if (createMutation.isPending) return
-    // 原请求可能已经建档。先核对回执，避免把这次提交查成一个新的同名客户。
-    if (hasPendingCustomerCreate()) {
-      createMutation.mutate(createPayload())
-      return
-    }
-    if (dedupMutation.isPending) return
+    const payload = createPayload()
     const check = duplicateCheck()
     let matches = dupMatches
     if (duplicateResult?.key !== check.key || duplicateCheckFailed) {
@@ -238,7 +291,12 @@ export default function CustomerCreateModal({ visible, onCancel, onCreated }: Cu
         return
       }
     }
-    if (check.session !== createFormSession.current) return
+    if (!open.current || attempt.current) return
+    // 企业全称完全一致 → 不允许再建（后端同样会 409 兜住），只有「相似」才给仍然新建。
+    const exact = customerType === '企业'
+      ? matches.find((match) => match.customer_type !== '个人' && normalizeNameKey(match.name) === normalizeNameKey(form.name))
+      : undefined
+    setExactDuplicate(exact ?? null)
     let pending = 0
     if (can('wecom:view')) {
       try {
@@ -246,19 +304,21 @@ export default function CustomerCreateModal({ visible, onCancel, onCreated }: Cu
       } catch {
         pending = 0
       }
-      if (check.session !== createFormSession.current) return
+      if (!open.current || attempt.current) return
       setWecomPendingCount(pending)
     }
     if (matches.length || pending > 0) {
       setDupConfirmVisible(true)
       return
     }
-    createMutation.mutate(createPayload())
+    sendCreate(payload)
   }
 
   const createAnyway = () => {
+    if (exactDuplicate) return
+    if (busy || !open.current || attempt.current) return
     setDupConfirmVisible(false)
-    createMutation.mutate(createPayload())
+    sendCreate(createPayload())
   }
 
   return (
@@ -282,32 +342,25 @@ export default function CustomerCreateModal({ visible, onCancel, onCreated }: Cu
         // 宽度：Semi 默认 448 会把九个字段挤成一条竖线；600 也只够两列各 260，
         // 弹窗在 1280 屏上就是一根窄长条。拉到 900 后两列各 400 左右，
         // 小屏用 calc 兜住不溢出（2026-12-08 主人反馈「做这么窄长做什么」）。
-        visible={visible}
+        visible
         width="min(900px, calc(100vw - 32px))"
         onCancel={() => {
-          if (createMutation.isPending) return
-          reset()
+          if (saving.current) return
+          open.current = false
           onCancel()
         }}
-        onOk={submitCreate}
-        confirmLoading={createMutation.isPending || dedupMutation.isPending}
-        okText="创建"
+        onOk={() => void submitCreate()}
+        confirmLoading={busy}
+        okButtonProps={{ disabled: retryState === 'blocked' }}
+        okText={retryState === 'retry' ? '重试' : '创建'}
         cancelText="取消"
-        afterOpenChange={(open: boolean) => {
-          // 每次打开都是一个新会话：换一个会话标记（旧查重请求回来直接丢弃），
-          // 清掉上次的查重结果，并检查有没有没核对完的提交
-          if (!open) return
-          createFormSession.current = String(Date.now())
-          setDuplicateResult(undefined)
-          setPendingCreateHint(hasPendingCustomerCreate())
-        }}
       >
-        <div className="form-cards">
-          {pendingCreateHint && (
-            <div className="form-tip" style={{ display: 'block' }}>
-              {'上次有一条新建还没核对完。点「创建」时，系统会先核对上次提交，当前表单内容会保留。请按核对结果到列表确认是否已建成，再决定是否新建。'}
-            </div>
-          )}
+        {retryState && (
+          <div className="form-tip" role="status">
+            {retryState === 'retry' ? '暂未确认保存结果，请重试。' : '暂时无法继续保存，请到客户列表查看。'}
+          </div>
+        )}
+        <div className="form-cards" inert={createMutation.isPending || !!retryState}>
           <section className="form-card">
             <div className="form-card-title">客户档案</div>
             <div className="form-card-grid">
@@ -531,20 +584,53 @@ export default function CustomerCreateModal({ visible, onCancel, onCreated }: Cu
       </Modal>
 
       <Modal
-        title={dupMatches.length ? '发现疑似重复客户' : '企业微信里有同名待处理好友'}
+        title={
+          exactDuplicate
+            ? '这家企业已经存在'
+            : dupMatches.length ? '发现疑似重复客户' : '企业微信里有同名待处理好友'
+        }
         visible={dupConfirmVisible}
         onCancel={() => setDupConfirmVisible(false)}
         footer={
-          <div className="workflow-modal-actions">
-            <Button onClick={() => setDupConfirmVisible(false)}>返回修改</Button>
-            <Button theme="outline" type="primary" loading={createMutation.isPending} onClick={createAnyway}>
-              仍然新建
-            </Button>
-          </div>
+          exactDuplicate ? (
+            <div className="workflow-modal-actions">
+              <Button theme="borderless" onClick={() => setDupConfirmVisible(false)}>返回修改</Button>
+              <Button type="primary" onClick={() => {
+                setDupConfirmVisible(false)
+                onCancel()
+                navigate(`/customers/${exactDuplicate.id}`)
+              }}>
+                打开已有客户
+              </Button>
+            </div>
+          ) : (
+            <div className="workflow-modal-actions">
+              <Button onClick={() => setDupConfirmVisible(false)}>返回修改</Button>
+              <Button theme="outline" type="primary" loading={createMutation.isPending} onClick={createAnyway}>
+                仍然新建
+              </Button>
+            </div>
+          )
         }
       >
         <div className="receivable-picker">
-          {dupMatches.length > 0 && (
+          {exactDuplicate ? (
+            <div className="dup-exact">
+              <p className="dup-exact__lead">已存在同名企业客户，不能重复建档：</p>
+              <div className="dup-exact__card">
+                <div className="dup-exact__info">
+                  <strong>{exactDuplicate.name}</strong>
+                  <span className="dup-exact__meta">
+                    {[
+                      exactDuplicate.owner_name ? `负责人 ${exactDuplicate.owner_name}` : '未分配负责人',
+                      exactDuplicate.level ? `${exactDuplicate.level} 级` : null,
+                    ].filter(Boolean).join(' · ')}
+                  </span>
+                </div>
+              </div>
+              <p className="dup-exact__hint">分公司请返回并把全称写完整，如「××有限公司苏州分公司」。</p>
+            </div>
+          ) : dupMatches.length > 0 ? (
             <>
               <p className="receivable-picker-guide">
                 输入的名称与以下 {dupMatches.length} 个客户相似，建议先确认是不是同一家：
@@ -567,8 +653,8 @@ export default function CustomerCreateModal({ visible, onCancel, onCreated }: Cu
                 </div>
               ))}
             </>
-          )}
-          {wecomPendingCount > 0 && (
+          ) : null}
+          {!exactDuplicate && wecomPendingCount > 0 && (
             <Banner
               type="info"
               fullMode={false}
@@ -585,7 +671,9 @@ export default function CustomerCreateModal({ visible, onCancel, onCreated }: Cu
               </Button>
             </Banner>
           )}
-          <p className="receivable-picker-guide">确认不是同一家，再点「仍然新建」；新建客户不会自动关联企微好友。</p>
+          {!exactDuplicate && (
+            <p className="receivable-picker-guide">确认不是同一家，再点「仍然新建」；新建客户不会自动关联企微好友。</p>
+          )}
         </div>
       </Modal>
     </>

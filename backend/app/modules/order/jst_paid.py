@@ -15,7 +15,7 @@ from app.core.database import SessionLocal
 from app.core.timebase import business_day_start, today_business
 from app.modules.erp.collection import record_digest
 from app.modules.integration.model import ExternalRecord
-from app.modules.order.jst_order_store import JstOrder, import_orders, read_page
+from app.modules.order.jst_order_store import JstOrder, import_shipped_orders, read_page
 from app.modules.shipment.model import JstShipment
 
 logger = logging.getLogger(__name__)
@@ -139,7 +139,7 @@ async def refresh_supply_orders() -> None:
                   and paid_value(row.get("paid_amount")) is not None]
         if orders:
             async with SessionLocal.begin() as session:
-                await import_orders(session, orders, captured_at=captured, offline_shop_ids=shops)
+                await import_shipped_orders(session, orders, captured_at=captured, offline_shop_ids=shops)
 
 
 async def sync_supply_paid() -> None:

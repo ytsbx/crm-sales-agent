@@ -1,0 +1,183 @@
+"""用户提供的包装/快递报价表：按单包试算，不回写商品资料或历史运费。"""
+import json
+from decimal import Decimal, ROUND_CEILING, ROUND_HALF_UP
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.core.errors import AppError, ErrorCode
+
+D = Decimal
+
+
+class ExpressPackage(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    length_cm: Decimal = Field(gt=0, le=1000, decimal_places=3, allow_inf_nan=False)
+    width_cm: Decimal = Field(gt=0, le=1000, decimal_places=3, allow_inf_nan=False)
+    height_cm: Decimal = Field(gt=0, le=1000, decimal_places=3, allow_inf_nan=False)
+    weight_kg: Decimal = Field(gt=0, le=10000, decimal_places=3, allow_inf_nan=False)
+    package_count: int = Field(default=1, ge=1, le=100000, strict=True)
+
+
+class ExpressEstimateRequest(ExpressPackage):
+    origin: Literal['金华', '山东']
+    province: str = Field(min_length=1, max_length=20)
+    city: str = Field(default='', max_length=40)
+    currency: Literal['CNY'] = 'CNY'
+
+
+class NamedExpressPackage(ExpressPackage):
+    label: str = Field(min_length=1, max_length=64)
+
+
+class ExpressBatchEstimateRequest(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    origin: Literal['金华', '山东']
+    province: str = Field(min_length=1, max_length=20)
+    city: str = Field(default='', max_length=40)
+    currency: Literal['CNY'] = 'CNY'
+    packages: list[NamedExpressPackage] = Field(min_length=1, max_length=2)
+    sku_id: int | None = Field(default=None, gt=0)
+    sku_quantity: Decimal | None = Field(default=None, gt=0, max_digits=16, decimal_places=3, allow_inf_nan=False)
+    packaging_mode: Literal['single', 'carton', 'manual'] | None = None
+
+
+def estimate_batch(payload: ExpressBatchEstimateRequest):
+    common = payload.model_dump(exclude={'packages', 'sku_id', 'sku_quantity', 'packaging_mode'})
+    results = [(package, estimate(ExpressEstimateRequest(**common, **package.model_dump(exclude={'label'}))))
+               for package in payload.packages]
+    providers = [c['name'] for c in catalog()['carriers'] if c['origin'] == payload.origin]
+    options, unavailable = [], []
+    for provider in providers:
+        parts, reasons = [], []
+        for package, result in results:
+            option = next((o for o in result['options'] if o['provider'] == provider), None)
+            if option is None:
+                reason = next(u['reason'] for u in result['unavailable'] if u['provider'] == provider)
+                reasons.append(f'{package.label}：{reason}')
+            else:
+                parts.append({**option, 'label': package.label, 'package_count': package.package_count})
+        if reasons:
+            # 只报整批都可发的方案，不能漏掉尾箱后把部分费用当成整批总价。
+            unavailable.append({'provider': provider, 'reason': '；'.join(reasons)})
+        else:
+            options.append({'provider': provider, 'total': sum((p['total'] for p in parts), D(0)), 'parts': parts})
+    options.sort(key=lambda option: (option['total'], option['provider']))
+    return {'currency': 'CNY', 'options': options, 'unavailable': unavailable,
+            'notice': catalog()['notice'],
+            'warnings': ['包裹分别计费后汇总；同一渠道须能承运所有包裹。', results[0][1]['warnings'][1]]}
+
+
+@lru_cache(maxsize=1)
+def catalog():
+    return json.loads(Path(__file__).with_name('freight_catalog.json').read_text())
+
+
+@lru_cache(maxsize=1)
+def destinations():
+    return json.loads(Path(__file__).with_name('freight_destinations.json').read_text())
+
+
+def public_catalog():
+    data = catalog()
+    return {'version': data['version'], 'notice': data['notice'], 'packages': data['packages'],
+            'origins': ['金华', '山东'],
+            'destination_cities': destinations(),
+            'provinces': sorted({p for c in data['carriers'] for p in c['provinces']}),
+            'carriers': [{'name': c['name'], 'origin': c['origin']} for c in data['carriers']]}
+
+
+def rounded_weight(weight, rule):
+    if rule == 'integer_up':
+        return weight.to_integral_value(rounding=ROUND_CEILING)
+    if rule == 'integer_half_up':
+        return weight.to_integral_value(rounding=ROUND_HALF_UP)
+    if rule == 'half_kg_up':
+        return (weight * 2).to_integral_value(rounding=ROUND_CEILING) / 2
+    return weight
+
+
+def estimate(payload: ExpressEstimateRequest):
+    sides = [payload.length_cm, payload.width_cm, payload.height_cm]
+    cubic_cm = sides[0] * sides[1] * sides[2]
+    options, unavailable = [], []
+    known_provinces = {p for c in catalog()['carriers'] for p in c['provinces']}
+    if payload.province not in known_provinces:
+        raise AppError(ErrorCode.PARAM_ERROR, '请选择报价表中的目的省份', 422)
+    city = payload.city.strip()
+    valid_cities = destinations().get(payload.province, [])
+    if city and city not in valid_cities and city.removesuffix('市') not in valid_cities:
+        raise AppError(ErrorCode.PARAM_ERROR, '请选择与目的省份匹配的城市或地区', 422)
+    for carrier in catalog()['carriers']:
+        if carrier['origin'] != payload.origin:
+            continue
+        reason = None
+        zone = carrier['provinces'].get(payload.province)
+        if not zone:
+            reason = '表内没有该目的地报价'
+        volume_weight = cubic_cm / D(carrier['divisor'])
+        trigger = carrier.get('volume_trigger')
+        use_volume = (sum(sides) > 90 if trigger == 'sum90' else
+                      max(sides) > 50 or sum(sides) > 90 if trigger == 'side50_sum90' else True)
+        raw_weight = max(payload.weight_kg, volume_weight) if use_volume else payload.weight_kg
+        if carrier.get('max_side') and max(sides) > D(carrier['max_side']):
+            reason = '超过该快递单边长度限制'
+        if carrier.get('max_sum') and sum(sides) > D(carrier['max_sum']):
+            reason = '超过该快递三边之和限制'
+        if carrier.get('max_weight') and raw_weight > D(carrier['max_weight']):
+            reason = '超过表内单包计费重量范围'
+        if carrier.get('minimum_exclusive') and raw_weight <= D(carrier['minimum_exclusive']):
+            reason = '表内未提供3kg及以内通用报价'
+        tiers = carrier['zones'].get(zone, [])
+        # 小件固定档按原始计费重匹配，大件每公斤收费再按渠道进位。
+        tier = next((t for t in tiers if t['up_to'] is None or raw_weight <= D(t['up_to'])), None)
+        if tier is None:
+            reason = reason or '超过表内重量档或缺少报价'
+        if reason:
+            unavailable.append({'provider': carrier['name'], 'reason': reason})
+            continue
+        flat = tier.get('flat')
+        billed = raw_weight if flat is not None else rounded_weight(raw_weight, carrier['rounding'])
+        base = D(flat) if flat is not None else D(tier['base'])
+        rate = D(0) if flat is not None else D(tier['per_kg'])
+        weight_fee = D(0) if flat is not None else billed * rate
+        surcharge = D(0)
+        surcharge_notes = []
+        name, province, city = carrier['name'], payload.province, payload.city.strip()
+        if name == '金华申通':
+            if province == '上海' and D('0.3') < raw_weight <= 3:
+                surcharge += D('0.8'); surcharge_notes.append('上海小件加收0.8元/票')
+            if province == '北京' and raw_weight > 3:
+                surcharge += max(billed - 3, D(0)); surcharge_notes.append('北京超过3kg部分加收1元/kg')
+        if name == '金华韵达' and raw_weight > 3:
+            if province == '上海' or (province == '广东' and city in ('深圳', '深圳市')):
+                surcharge += billed * D('0.2'); surcharge_notes.append('上海/深圳加收0.2元/kg')
+            if province == '北京':
+                surcharge += billed * D('0.4'); surcharge_notes.append('北京加收0.4元/kg')
+        if name == '山东申通':
+            if province == '上海': surcharge += D('0.7'); surcharge_notes.append('上海加收0.7元/票')
+            if province == '北京': surcharge += D('1.5'); surcharge_notes.append('北京加收1.5元/票')
+            if raw_weight <= 3 and zone == '五区':
+                surcharge += 2; surcharge_notes.append('五区3kg以内加收2元/票')
+        if name == '金华极兔' and province in ('北京', '上海'):
+            surcharge += 1; surcharge_notes.append('北京/上海加收1元/票')
+        amount = (base + weight_fee + surcharge).quantize(D('0.01'), rounding=ROUND_HALF_UP)
+        notes = list(carrier['notes']) + surcharge_notes
+        if name == '山东中通' and province == '海南':
+            notes.append('海南小件价格在原表中存在倒挂，当前按原值估算，建议向快递核实。')
+        options.append({'provider': name, 'amount': amount, 'total': amount * payload.package_count,
+                        'chargeable_weight': raw_weight, 'billed_weight': billed,
+                        'volumetric_weight': volume_weight, 'divisor': carrier['divisor'],
+                        'weight_basis': '体积重' if use_volume and volume_weight > payload.weight_kg else '实际重量',
+                        'base_amount': base, 'weight_fee': weight_fee, 'per_kg': rate,
+                        'surcharge': surcharge, 'pricing_mode': '固定重量档' if flat is not None else '面单费＋完整计费重×单价',
+                        'source': carrier['source'], 'notes': notes})
+    options.sort(key=lambda item: (item['total'], item['provider']))
+    return {'currency': 'CNY', 'package_count': payload.package_count,
+            'volume_m3': cubic_cm / D('1000000'), 'actual_weight': payload.weight_kg,
+            'options': options, 'unavailable': unavailable,
+            'notice': catalog()['notice'],
+            'warnings': ['每包分别计费后乘包数；相同包装才可合并试算。',
+                         '未包含原表未明确的税费、包装、上门、超区及其他杂费；过期临时加收未计入。']}

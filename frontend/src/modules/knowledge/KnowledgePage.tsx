@@ -81,6 +81,7 @@ const STATUS_OPTIONS = [
 interface InquiryForm {
   title: string
   description: string
+  requested_delivery_date: string
   customer_id?: number | null
   opportunity_id?: number | null
   quantity: string
@@ -92,6 +93,7 @@ interface InquiryForm {
 const EMPTY_FORM: InquiryForm = {
   title: '',
   description: '',
+  requested_delivery_date: '',
   customer_id: undefined,
   quantity: '',
   target_price: '',
@@ -162,7 +164,7 @@ export default function KnowledgePage() {
       return next
     }, { replace: true })
   }
-  const [editVisible, setEditVisible] = useState(false)
+  const [editVisible, setEditVisible] = useState(() => canManage && searchParams.get('new') === '1')
   const [editing, setEditing] = useState<CustomInquiryRow | null>(null)
   const [form, setForm] = useState<InquiryForm>(EMPTY_FORM)
   const [pendingPhotos, setPendingPhotos] = useState<FileItem[]>([])
@@ -403,6 +405,15 @@ export default function KnowledgePage() {
     setEditVisible(true)
   }
 
+  useEffect(() => {
+    if (searchParams.get('new') !== '1') return
+    setSearchParams((params) => {
+      const next = new URLSearchParams(params)
+      next.delete('new')
+      return next
+    }, { replace: true })
+  }, [searchParams, setSearchParams])
+
   const openEdit = (row: CustomInquiryRow) => {
     saveMutation.reset()
     savedInquiry.current = null
@@ -415,6 +426,7 @@ export default function KnowledgePage() {
     setForm({
       title: row.title,
       description: row.description ?? '',
+      requested_delivery_date: row.requested_delivery_date ?? '',
       customer_id: row.customer_id ?? undefined,
       opportunity_id: row.opportunity_id ?? undefined,
       quantity: String(row.quantity_exact ?? row.quantity ?? ''),
@@ -954,6 +966,7 @@ export default function KnowledgePage() {
     saveIntent.current = submit
     setSaveIntentState(submit)
     saveMutation.mutate({ title: form.title.trim(), description: form.description.trim() || null,
+      requested_delivery_date: form.requested_delivery_date || null,
       customer_id: form.customer_id ?? null, opportunity_id: form.opportunity_id ?? null,
       quantity, target_price: targetPrice,
       remark: form.remark.trim() || null, status: editing ? (form.status ?? editing.status) : undefined })
@@ -1192,7 +1205,7 @@ export default function KnowledgePage() {
               </div>
             )}
           </div>
-          <div>
+          {(editing?.opportunity_id || opportunityFilter) && (<div>
             <div style={{ marginBottom: 4 }}>关联商机</div>
             {/* 客户没选时这个框是灰的（判据没动）。灰着的时候外面包一层接点击：
                 点它就弹一句「先选客户，才能关联该客户的商机」，而不是毫无反应。 */}
@@ -1225,6 +1238,11 @@ export default function KnowledgePage() {
                 先选客户，才能关联该客户的商机
               </div>
             )}
+          </div>)}
+          <div>
+            <FormLabel><label htmlFor="inquiry-delivery-date">期望交期</label></FormLabel>
+            <input id="inquiry-delivery-date" type="date" value={form.requested_delivery_date}
+              onChange={(event) => setForm({ ...form, requested_delivery_date: event.target.value })} />
           </div>
           <div>
             <div style={{ marginBottom: 4 }}>客户目标价（元/件）</div>

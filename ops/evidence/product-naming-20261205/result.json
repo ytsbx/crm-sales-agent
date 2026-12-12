@@ -1,0 +1,10 @@
+{
+  "deployed": false,
+  "production_written": false,
+  "changed_sku_grouping": false,
+  "test_count": 53,
+  "build": "passed",
+  "source_fact": "N018 includes52cm pink/yellow and63cm patterned SKUs; source style name itself says yellow",
+  "fix": "Never overwrite parent name from SKU; initialize new imported parents with style code, permit managed local generic name with existing edit-baseline locking; source SKU name/code remain protected",
+  "existing_names": "Preserved; need explicit naming confirmation before any production rename"
+}

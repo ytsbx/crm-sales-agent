@@ -24,7 +24,7 @@ from app.modules.shipment.model import (
     AMOUNT_PENDING, AMOUNT_VERIFIED,
     JstBuyerLink, JstDrpLink, JstDrpPartner, JstSalesLink, JstShipment, JstShipmentItem,
 )
-from app.modules.user.model import User
+from app.modules.user.model import Department, User
 from conftest import SyncSessionAsAsync, make_engine
 
 LOCAL = ZoneInfo("Asia/Shanghai")
@@ -142,7 +142,7 @@ async def test_board_merges_same_person_two_employee_numbers(board):
 
 
 @pytest.mark.anyio
-async def test_board_rankings_use_confirmed_quantities_and_customer_scope(board):
+async def test_board_rankings_use_active_sku_statuses_and_customer_scope(board):
     db, session = board
     viewer = User(id=9, username='sally', name='刘帅帅', password_hash='x')
     db.add_all([viewer, Customer(id=1, name='公开客户', pool_status='public'),
@@ -155,21 +155,21 @@ async def test_board_rankings_use_confirmed_quantities_and_customer_scope(board)
         db.commit()
 
     result = await svc.daily_board(session, start=DAY8, end=DAY9,
-                                   ranking_user=CurrentUser(viewer, {'customer:view'}, [], 'own'))
+                                   ranking_user=CurrentUser(viewer, {'customer:view'}, [], 'self'))
     products = result['rankings']['products']
-    assert [(r['sku'], Decimal(r['qty']), r['shipment_count']) for r in products] == [('SKU-1', 6, 3)]
+    assert [(r['sku'], Decimal(r['qty']), r['shipment_count']) for r in products] == [('SKU-1', 8, 4)]
     customers = result['rankings']['customers']['offline']
     assert [(r['customer_id'], r['shipment_count'], Decimal(r['amount'])) for r in customers] == [
-        (1, 1, 100), (None, 1, 100),
+        (1, 2, 200), (None, 1, 100),
     ]
-    current = CurrentUser(viewer, {'customer:view'}, [], 'own')
+    current = CurrentUser(viewer, {'customer:view'}, [], 'self')
     sku_detail = await svc.board_shipments(session, user=current, start=DAY8, view='products',
                                            entry='SKU-1', supply_only=None, page=1)
-    assert sku_detail['total'] == 3
-    assert sum(Decimal(row['sku_quantity']) for row in sku_detail['items']) == 6
+    assert sku_detail['total'] == 4
+    assert sum(Decimal(row['sku_quantity']) for row in sku_detail['items']) == 8
     customer_detail = await svc.board_shipments(session, user=current, start=DAY8, view='customers',
                                                 entry='1', supply_only=False, page=1)
-    assert [(row['io_id'], Decimal(row['counted_amount'])) for row in customer_detail['items']] == [(1, 100)]
+    assert {row['io_id']: Decimal(row['counted_amount']) for row in customer_detail['items']} == {1: 100, 4: 100}
 
 
 @pytest.mark.anyio
@@ -267,6 +267,9 @@ async def test_supply_board_counts_paid_export_once_across_days(board, tmp_path)
 
     db, session = board
     order_type = '普通订单,供销Plus'
+    for shipment_no, status in [(11, 'SentCancelled'), (12, 'Delete'), (13, 'Cancelled')]:
+        await _seed(db, session, shipment_no, o_id=7164937, order_type=order_type, status=status,
+                    io_date='2026-12-07 09:00:00')
     await _seed(db, session, 1, o_id=7164937, order_type=order_type, status='WaitConfirm',
                 io_date='2026-12-07 10:00:00')
     await _seed(db, session, 2, o_id=7164937, order_type=order_type, pay_amount=None)
@@ -288,10 +291,15 @@ async def test_supply_board_counts_paid_export_once_across_days(board, tmp_path)
     assert await ingest_export(session, path) == 0
 
     viewer = CurrentUser(User(id=99, username='admin', name='管理员'), {'customer:view'}, [], 'all')
+    initial = await svc.daily_board(session, start=DAY8 - timedelta(days=1), end=DAY8, ranking_user=viewer)
+    initial_detail = await svc.board_shipments(session, user=viewer, start=DAY8 - timedelta(days=1),
+                                               view='amount', entry='unassigned', supply_only=True, page=1)
+    assert initial['supply']['shipment_count'] == initial_detail['total'] == 1
+    assert Decimal(initial['supply']['total_goods_amount']) == Decimal(initial_detail['items'][0]['counted_amount']) == 91
     first_board = await svc.daily_board(session, start=DAY8, end=DAY9, ranking_user=viewer)
     later_board = await svc.daily_board(session, start=DAY9, end=DAY9 + timedelta(days=1), ranking_user=viewer)
     first, later = first_board['supply'], later_board['supply']
-    assert Decimal(first_board['rankings']['customers']['supply'][0]['amount']) == Decimal('152.95')
+    assert Decimal(first_board['rankings']['customers']['supply'][0]['amount']) == Decimal('61.95')
     later_bucket = later_board['rankings']['customers']['supply'][0]
     assert later_bucket['amount'] is None
     assert later_bucket['missing_amount_count'] == 0
@@ -299,12 +307,11 @@ async def test_supply_board_counts_paid_export_once_across_days(board, tmp_path)
                                              view='amount', entry='unassigned', supply_only=True, page=1)
     later_detail = await svc.board_shipments(session, user=viewer, start=DAY9,
                                              view='amount', entry='unassigned', supply_only=True, page=1)
-    assert {row['o_id']: Decimal(row['counted_amount']) for row in first_detail['items']} == {
-        7164937: Decimal(91), 7169051: Decimal('61.95'),
-    }
+    assert {row['o_id']: row['later_batch'] for row in first_detail['items']} == {7164937: True, 7169051: False}
+    assert sum(Decimal(row['counted_amount'] or 0) for row in first_detail['items']) == Decimal('61.95')
     assert later_detail['items'][0]['counted_amount'] is None
     assert later_detail['items'][0]['later_batch'] is True
-    assert Decimal(first['total_goods_amount']) == Decimal('152.95')
+    assert Decimal(first['total_goods_amount']) == Decimal('61.95')
     assert first['shipment_count'] == 2
     assert first['items'][0]['no_price_count'] == 0
     assert Decimal(later['total_goods_amount']) == 0
@@ -337,7 +344,7 @@ async def test_claim_queue_public_unowned_and_scoped_owned(board):
                                  operator_id=9, queue_user=current, queue_kind='customer')
     assert denied.value.http_status == 403
 
-    await svc.claim_shipment(session, shipment_id=free.id, customer_id=21, sales_owner_id=None,
+    await svc.claim_shipment(session, shipment_id=free.id, customer_id=21, sales_owner_id=9,
                              operator_id=9, preserve_sales_owner=True, queue_user=current, queue_kind='customer')
     assert free.customer_id == 21 and free.sales_owner_id == 9
     with pytest.raises(AppError) as conflict:
@@ -427,3 +434,70 @@ async def test_customer_supply_unassigned_detail_drills_down_by_distributor(boar
     assert {row['drp_co_id_from'] for row in only['items']} == {'DRP-A'}
     # 下钻时分组条仍是全量，切回「全部」不用重算
     assert sum(g['shipment_count'] for g in only['distributors']) == 3
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(('scope', 'visible'), [
+    ('self', {501}),
+    ('department', {501, 502}),
+    ('all', {501, 502, 503, 504}),
+])
+async def test_board_and_drills_share_visibility_and_status_filters(board, scope, visible):
+    db, session = board
+    viewer = User(id=9, username='viewer', name='业务一', password_hash='x', department_id=1)
+    db.add_all([Department(id=1, name='一部'), Department(id=2, name='二部')])
+    db.flush()
+    db.add_all([
+        viewer,
+        User(id=10, username='peer', name='业务二', password_hash='x', department_id=1),
+        User(id=11, username='other', name='业务三', password_hash='x', department_id=2),
+    ])
+    db.commit()
+    kind = '普通订单,供销Plus'
+    await _seed(db, session, 501, owner=9, order_type=kind, drp_co_id_from='DRP-A', status='WaitConfirm')
+    await _seed(db, session, 502, owner=10, order_type=kind, drp_co_id_from='DRP-A', status='Archive')
+    await _seed(db, session, 503, owner=11, order_type=kind, drp_co_id_from='DRP-B')
+    await _seed(db, session, 504, order_type=kind)
+    await _seed(db, session, 505, owner=9, order_type=kind, status='SentCancelled')
+    user = CurrentUser(viewer, {'order:view', 'customer:view'}, [], scope)
+
+    result = await svc.daily_board(session, start=DAY8, end=DAY9, ranking_user=user)
+    compact = await svc.daily_board(session, start=DAY8, end=DAY9, ranking_user=user, include_rankings=False)
+    assert compact['supply'] == result['supply']
+    assert 'rankings' not in compact
+    assert result['supply']['shipment_count'] == len(visible)
+    for seller in result['supply']['items']:
+        sellers = await svc.board_shipments(session, user=user, start=DAY8, view='count',
+                                            entry=seller['owner_key'], supply_only=True, page=1)
+        assert sellers['total'] == seller['shipment_count']
+
+    customer = result['rankings']['customers']['supply'][0]
+    drill = await svc.board_shipments(session, user=user, start=DAY8, view='customers',
+                                    entry='unassigned', supply_only=True, page=1)
+    assert {item['io_id'] for item in drill['items']} == visible
+    assert customer['shipment_count'] == drill['total'] == len(visible)
+    assert customer['distributors'] == drill['distributors']
+    for distributor in drill['distributors']:
+        filtered = await svc.board_shipments(
+            session, user=user, start=DAY8, view='customers', entry='unassigned', supply_only=True,
+            page=1, page_size=1, drp_co_id=distributor['drp_co_id'],
+        )
+        assert filtered['total'] == distributor['shipment_count']
+        assert len(filtered['items']) == 1
+        assert filtered['distributors'] == drill['distributors']
+
+    for sku_status, eligible in [('all', {501, 503, 504}), ('confirmed', {503, 504}), ('wait', {501})]:
+        ranked = await svc.daily_board(
+            session, start=DAY8, end=DAY9, ranking_user=user, sku_status=sku_status,
+        )
+        sku = await svc.board_shipments(
+            session, user=user, start=DAY8, view='products', entry='SKU-1',
+            supply_only=None, page=1, sku_status=sku_status,
+        )
+        expected = visible & eligible
+        assert {item['io_id'] for item in sku['items']} == expected
+        assert sum(item['shipment_count'] for item in ranked['rankings']['products']) == sku['total']
+        assert sum(Decimal(item['qty']) for item in ranked['rankings']['products']) == 2 * len(expected)
+
+    queue, _, _ = await svc.list_shipments(session, queue_kind='customer', queue_owner_ids=[9])
+    assert {item['io_id'] for item in queue} == {501, 504}

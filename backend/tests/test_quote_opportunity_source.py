@@ -1,22 +1,28 @@
 """Keep the source of an existing quote after CRM removes a current requirement."""
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 import pytest
+from sqlalchemy import text
 from starlette.requests import Request
 
 from app.core.errors import AppError
+from app.modules.customer import router as customers
 from app.modules.customer.model import Customer
+from app.modules.customer.schema import CustomerUpdate
+from app.modules.inquiry import router as inquiry_router
+from app.modules.inquiry.schema import CustomInquiryCreate, CustomInquiryUpdate
 from app.modules.opportunity import router as opportunity
 from app.modules.opportunity import service as opportunities
 from app.modules.opportunity.model import Opportunity, OpportunityItem, OpportunityStage
 from app.modules.opportunity.schema import OpportunityItemUpdate, OpportunityItemsBatch
+from app.modules.pricing.model import CustomerPriceRule
 from app.modules.product.model import Product, Sku
 from app.modules.quote import router as quote
 from app.modules.quote import service as quotes
 from app.modules.quote.model import Quote, QuoteItem, QuoteVersion
-from app.modules.quote.schema import QuoteItemInput
+from app.modules.quote.schema import QuoteCreate, QuoteItemInput, QuoteVersionUpdate, StockQuoteLine
 from tests.conftest import make_user
 from tests.test_user_offboarding import accounts  # noqa: F401
 
@@ -124,3 +130,61 @@ async def test_edit_preserves_quoted_requirement_and_updates_current_list(source
     assert result["data"]["id"] == new_id
     assert result["data"]["target_price"] is None
     assert db.get(OpportunityItem, new_id).archived_at is None
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("with_stock_line", [False, True])
+async def test_create_quote_directly_for_customer_is_idempotent(source_case, with_stock_line):
+    db, session = source_case
+    db.execute(text("CREATE UNIQUE INDEX test_number_sequence ON number_sequences (rule_code, period_key)"))
+    db.add(CustomerPriceRule(customer_id=1, sku_id=1, min_qty=2, agreed_price=Decimal("17.1255")))
+    db.commit()
+    payload = QuoteCreate(customer_id=1, request_key="quote-direct-customer",
+                          stock_line=StockQuoteLine(sku_id=1, quantity=3) if with_stock_line else None)
+    created = await quote.create_quote(payload, REQUEST, ACTOR, session)
+    replayed = await quote.create_quote(payload, REQUEST, ACTOR, session)
+
+    assert replayed["data"] == created["data"]
+    record = db.get(Quote, created["data"]["quote_id"])
+    assert (record.customer_id, record.opportunity_id, record.status) == (1, None, "draft")
+    version = db.get(QuoteVersion, created["data"]["version_id"])
+    assert version.currency == "CNY"
+    items = await quotes.version_items(session, version.id)
+    if with_stock_line:
+        assert [(item.sku_id, item.quantity, item.quoted_price) for item in items] == [(1, 3, Decimal("17.1255"))]
+    else:
+        assert not items
+
+
+@pytest.mark.anyio
+async def test_customer_freight_confirmation_changes_only_selected_quote_version(source_case):
+    db, session = source_case
+    quote_id = 20
+    terms = "单笔满 5,000 元包邮"
+    customer = await customers.update_customer(1, CustomerUpdate(freight_terms=terms), REQUEST, ACTOR, session)
+    assert customer["data"]["freight_terms"] == terms
+
+    version = db.get(QuoteVersion, quote_id)
+    assert version.delivery_terms is None
+    delivery_terms = f"运费约定：{terms}"
+    confirmed = await quote.update_version(version.id, QuoteVersionUpdate(delivery_terms=delivery_terms),
+                                           REQUEST, ACTOR, session)
+    assert confirmed["data"]["delivery_terms"] == delivery_terms
+    assert version.total_amount == Decimal("30")
+
+    await customers.update_customer(1, CustomerUpdate(freight_terms=None), REQUEST, ACTOR, session)
+    assert db.get(QuoteVersion, version.id).delivery_terms == delivery_terms
+
+
+@pytest.mark.anyio
+async def test_custom_requirement_can_record_and_clear_delivery_date(source_case):
+    db, session = source_case
+    db.execute(text("CREATE UNIQUE INDEX test_number_sequence ON number_sequences (rule_code, period_key)"))
+    payload = CustomInquiryCreate(title="定制外箱", customer_id=1, requested_delivery_date=date(2026, 12, 30))
+    created = await inquiry_router.create_inquiry(payload, REQUEST, ACTOR, session)
+    row = created["data"]
+    assert row["requested_delivery_date"] == "2026-12-30"
+    assert row["opportunity_id"] is None
+    updated = await inquiry_router.update_inquiry(row["id"], CustomInquiryUpdate(requested_delivery_date=None),
+                                                  REQUEST, ACTOR, session)
+    assert updated["data"]["requested_delivery_date"] is None

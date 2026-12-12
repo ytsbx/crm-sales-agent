@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, Select, Spin, Table, Tag, Toast } from '@douyinfe/semi-ui'
+import { useQuery } from '@tanstack/react-query'
+import { Button, Select, Spin, Table, Tag } from '@douyinfe/semi-ui'
 
-import { listWritebacks, retryWriteback, type WritebackJob } from '../../shared/api/product'
+import { listWritebacks } from '../../shared/api/product'
 import { formatBeijingTime } from '../../shared/beijing-time'
 import { AppPagination, useRememberedPageSize } from '../../shared/components/AppPagination'
 import SectionCard from '../../shared/components/SectionCard'
@@ -19,21 +19,12 @@ const STATUS_LABEL: Record<string, { text: string; color: 'blue' | 'green' | 're
 
 /** 回写队列：人在产品中心改过的名称/简称/图片/备注/规格，在这里看发没发去聚水潭。 */
 export default function ProductWritebackPanel() {
-  const queryClient = useQueryClient()
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useRememberedPageSize()
   const [status, setStatus] = useState<string | undefined>(undefined)
   const query = useQuery({
     queryKey: ['product-writebacks', page, pageSize, status],
     queryFn: () => listWritebacks({ page, page_size: pageSize, status }),
-  })
-  const retry = useMutation({
-    mutationFn: (id: number) => retryWriteback(id),
-    onSuccess: () => {
-      Toast.success('已重新排队，下一轮自动发送')
-      void queryClient.invalidateQueries({ queryKey: ['product-writebacks'] })
-    },
-    onError: (e: Error) => Toast.error(e.message || '重试失败'),
   })
   const rows = query.data?.items ?? []
   return (
@@ -42,7 +33,7 @@ export default function ProductWritebackPanel() {
       extra={query.data ? <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>共 {query.data.total} 条</span> : undefined}
     >
       <p style={{ fontSize: 12, color: 'var(--crm-text-3)', marginTop: 0 }}>
-        只回写名称 / 简称 / 图片 / 备注 / 规格五个字段，且只发给已匹配聚水潭身份的单品；价格与启停不碰。只传改过的字段，失败 5 次后停在这里等人工重试。
+        查看商品资料回写的提交记录及处理结果。
       </p>
       <div style={{ marginBottom: 12 }}>
         <Select
@@ -87,12 +78,6 @@ export default function ProductWritebackPanel() {
                 render: (v: string | null) => v ? <span style={{ color: 'var(--crm-danger, #d4380d)', fontSize: 12 }}>{v}</span> : '—',
               },
               { title: '提交时间', dataIndex: 'created_at', width: 160, render: (v: string) => formatBeijingTime(v) },
-              {
-                title: '操作', width: 90,
-                render: (_: unknown, r: WritebackJob) => r.status === 'failed'
-                  ? <Button theme="borderless" size="small" loading={retry.isPending} onClick={() => retry.mutate(r.id)}>重试</Button>
-                  : null,
-              },
             ]}
           />
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>

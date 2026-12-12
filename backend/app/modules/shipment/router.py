@@ -144,6 +144,7 @@ async def list_shipments(
     date_from: str | None = None, date_to: str | None = None,
     status: str | None = None, amount_status: str | None = None,
     attribution: str | None = None, customer_id: int | None = None,
+    jst_o_id: int | None = Query(None, gt=0, le=2**63 - 1),
     sales_owner_id: int | None = None, shop_id: str | None = None,
     order_type: str | None = None,
     keyword: str | None = None,
@@ -157,7 +158,7 @@ async def list_shipments(
     items, total, goods_amount_total = await svc.list_shipments(
         session, date_from=_parse_dt(date_from), date_to=_parse_dt_end(date_to),
         status=status, amount_status=amount_status, attribution=attribution,
-        customer_id=customer_id, sales_owner_id=sales_owner_id, shop_id=shop_id,
+        customer_id=customer_id, jst_o_id=jst_o_id, sales_owner_id=sales_owner_id, shop_id=shop_id,
         order_type=order_type, owner_none=owner_none,
         sales_staff_name=sales_staff_name, staff_blank=staff_blank,
         supply_only=supply_only,
@@ -255,7 +256,7 @@ async def daily_board(
             hour=0, minute=0, second=0, microsecond=0)
     return ok(await svc.daily_board(
         session, start=start, end=start + timedelta(days=1),
-        ranking_user=user if include_rankings else None, sku_status=sku_status,
+        ranking_user=user, include_rankings=include_rankings, sku_status=sku_status,
     ))
 
 

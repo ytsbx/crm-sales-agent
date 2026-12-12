@@ -1,0 +1,16 @@
+{
+  "read_only": true,
+  "imported_groups": 212,
+  "sku_count": 1321,
+  "multi_sku_groups": 169,
+  "multi_with_different_names": 168,
+  "multi_all_names_same": 1,
+  "largest_group": 87,
+  "production_code": {
+    "overwrites_parent_name_from_sku": true,
+    "generic_new_name": false,
+    "blocks_parent_rename": true
+  },
+  "candidate_not_automatically_confirmed_error": true,
+  "production_changes": false
+}

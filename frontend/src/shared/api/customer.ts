@@ -1,5 +1,5 @@
 import { api } from './client'
-import { createWithRetry, hasPendingCreate } from './create-with-retry'
+import { createWithRetry } from './create-with-retry'
 import type { Contact, ContactWecomRemark, Customer, PageResult } from '../types'
 
 export interface CustomerQuery {
@@ -42,6 +42,7 @@ export interface CustomerPayload {
    */
   tax_no?: string | null
   /** 法定代表人（2026-12-07）：开票资料与合同甲方段要这一项 */
+  freight_terms?: string | null
   legal_person?: string | null
   /** 个人客户本人的联系方式；企业客户看联系人 */
   phone?: string | null
@@ -201,12 +202,8 @@ export function getCustomer(id: number) {
   return api.get<Customer>(`/customers/${id}`)
 }
 
-export function hasPendingCustomerCreate() {
-  return hasPendingCreate('/customers')
-}
-
-export function createCustomer(payload: CustomerPayload) {
-  return createWithRetry<Customer>('/customers', payload)
+export function createCustomer(payload: CustomerPayload, requestKey: string) {
+  return api.post<Customer>('/customers', { ...payload, request_key: requestKey })
 }
 
 export function updateCustomer(id: number, payload: Partial<CustomerPayload>) {
@@ -428,6 +425,7 @@ export interface TagRow {
 export interface DuplicateMatch {
   id: number
   name: string
+  customer_type?: string | null
   level?: string | null
   region?: string | null
   owner_name?: string | null

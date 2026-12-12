@@ -1,0 +1,16 @@
+{
+  "commit": "f1dc03dd1c0d89dbcdb5a78aaea9b615127ae2c9",
+  "verified": true,
+  "migration_change": false,
+  "github_pushed": true,
+  "gitee_pushed": false,
+  "full_tests": 2748,
+  "database_backup": "/opt/crm-sales-agent/backup/reconcile-20261205-153822",
+  "release_backup": "/opt/crm-sales-agent/backup/unified-f1dc03dd1c0d-mo1vhmtu",
+  "health": {
+    "app": "up",
+    "database": "ok"
+  },
+  "live_browser": "inventory data loaded with fresh sync times; product generic name input enabled; did not save edits",
+  "existing_product_names": "preserved pending review; no batch rename or regroup"
+}

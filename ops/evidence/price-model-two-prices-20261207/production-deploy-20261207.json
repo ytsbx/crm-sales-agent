@@ -1,0 +1,91 @@
+{
+  "task": "价格模型发布到生产",
+  "environment": "https://crm.mandla.cn",
+  "deployed_at_utc": "2026-12-07T10:13:36Z",
+  "release": {
+    "commit": "b35b6f9f476c47e21b14b61ebe804f406c0ded7f",
+    "baseline_commit": "b8872998cfaa0fd69af3e57719f88e304ac4b7fc",
+    "branch": "release/pricing-prod-20261207",
+    "package_sha256": "003a6b02724d2909c01552a27879dd4fb3f58d8fd0419bde3f16445071b16f99",
+    "release_backup": "/opt/crm-sales-agent/backup/unified-b35b6f9f476c-lcx7pv_q",
+    "release_tool_status": "verified",
+    "migration_change": true
+  },
+  "service": {
+    "unit": "crm-sales.service",
+    "state": "active",
+    "health": {
+      "status": "up",
+      "database": "ok"
+    },
+    "public_entry": {
+      "status": 200,
+      "content_type": "text/html"
+    }
+  },
+  "database": {
+    "container": "crm-sales-db",
+    "name": "crm_sales_agent",
+    "migration_before": "d1b7e3f9c2a4",
+    "migration_after": "b7c3d9e1a4f2",
+    "migration_file": "b7c3d9e1a4f2_price_model_two_prices.py",
+    "backup": "/opt/crm-sales-agent/backup/db-b7c3d9e1a4f2-20261207.dump",
+    "backup_sha256": "5f868f22f583617d46b60d252edbf8c0edd67bec1a5d49fadd34cad1b00c9459",
+    "backup_readable": true
+  },
+  "price_backfill": {
+    "source": "聚水潭 cost_price / sale_price",
+    "bound_sku_codes_requested": 5013,
+    "price_records_fetched": 1477,
+    "records_with_both_prices": 1214,
+    "records_with_factory_only": 181,
+    "empty_price_records_skipped": 82,
+    "product_costs_rows": 1395,
+    "rows_with_factory_cost": 1395,
+    "rows_with_sale_price": 1214,
+    "active_skus": 4862,
+    "effective_from": "2026-12-07",
+    "currency": "CNY",
+    "sample": {
+      "sku_code": "3203ZYSG",
+      "sku_id": 3,
+      "factory_cost": "77.9000",
+      "sale_price": "93.4800",
+      "cost_complete": true
+    }
+  },
+  "browser_acceptance": {
+    "page": "https://crm.mandla.cn/prices",
+    "role": "系统管理员",
+    "price_tab": {
+      "sku": "3203ZYSG",
+      "factory_cost": "¥77.90",
+      "sale_price": "¥93.48",
+      "status": "生效中",
+      "remark": "聚水潭同步",
+      "screenshot": "prod-price-center-sku-3203ZYSG-1280.png"
+    },
+    "customer_query": {
+      "customer": "中山市安贝尔塑胶制品有限公司",
+      "sku": "3203ZYSG",
+      "unit_price": "¥93.48",
+      "price_source": "建议零售价",
+      "validity": "即日 ~ 长期",
+      "goods_cost": "77.9",
+      "screenshot": "prod-customer-price-3203ZYSG-1280.png"
+    }
+  },
+  "post_deploy_observation": {
+    "parallel_frontend_update": "2026-12-07 18:17:12 CST，生产 web-dist/index.html 被并行会话更新，hash 4922cd185be1b925a35374294549e7d90ed1d046e518668317a62e65a8dc05a8；DEPLOYED_COMMIT 摘要记录 web: c215c1ab。WEB_DEPLOYED_COMMIT 与 RELEASE.json 仍为 b35b6f9f。本任务未改动并行会话的发布文件；此后的价格页面和客户查价验收均通过。",
+    "record_inconsistency": true
+  },
+  "known_gaps": [
+    "生产 price_rules 仍为 0 行，最低保护价规则尚未在生产维护，当前核价没有规则级底价。",
+    "4862 个活跃 SKU 中只有 1214 行有建议零售价；回填请求 5013 个已绑定编码，仅 1477 个返回价格记录，33 个批次返回 0 条且无报错，原因未确认。",
+    "聚水潭后台增量同步只在商品后续变更时更新，不会自动补齐全部历史 SKU。"
+  ],
+  "git": {
+    "github_pushed": true,
+    "gitee_pushed": false
+  }
+}

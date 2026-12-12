@@ -1,0 +1,242 @@
+
+> frontend@0.0.0 build
+> tsc -b && vite build --outDir /tmp/crm-inventory-align-20261205/dist
+
+vite v8.3.0 building client environment for production...
+transforming...
+✓ 3791 modules transformed.
+
+(!) outDir /tmp/crm-inventory-align-20261205/dist is not inside project root and will not be emptied.
+Use --emptyOutDir to override.
+
+rendering chunks...
+computing gzip size...
+../../../../../tmp/crm-inventory-align-20261205/dist/customer-survey.html                        1.88 kB │ gzip:   0.60 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/index.html                                  1.94 kB │ gzip:   0.64 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/ProductInventoryPage-40GppQfz.css    0.30 kB │ gzip:   0.13 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/LeadListPage-DnPsEyP6.css            0.56 kB │ gzip:   0.30 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/SampleListPage-DH9pT0ds.css          0.66 kB │ gzip:   0.34 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/PaymentConfirmButton-KGlgi9U-.css    0.72 kB │ gzip:   0.32 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/CustomerDetailPage-CbqGMqnR.css      0.80 kB │ gzip:   0.35 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/empty-CVT9YXSI.css                   0.84 kB │ gzip:   0.30 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/PoolRecyclePage-hNhcXwRn.css         1.15 kB │ gzip:   0.46 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/DuplicateCasePage-BksMYrMm.css       1.60 kB │ gzip:   0.53 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/OpportunityListPage-D5gcW4wb.css     1.74 kB │ gzip:   0.53 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/banner-CKDlAiML.css                  1.95 kB │ gzip:   0.42 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/SettingsPage-DQXlAf3Y.css            2.00 kB │ gzip:   0.67 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/autoComplete-CNKS6ijw.css            2.12 kB │ gzip:   0.72 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/WeComPage-Bg_JwRa5.css               2.20 kB │ gzip:   0.86 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/AgentPage-CUhtgCc7.css               2.36 kB │ gzip:   0.74 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/WorkbenchPage-BIOii0uB.css           3.74 kB │ gzip:   1.01 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/modal-DLrEaR4R.css                   4.15 kB │ gzip:   1.15 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/sideSheet-Cp05Jj-7.css               5.23 kB │ gzip:   1.06 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/QuoteDetailPage-B6te6xZj.css         7.00 kB │ gzip:   1.52 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/switch-DRvx9TM3.css                  7.61 kB │ gzip:   1.20 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/LoginPage-BW69F4QW.css               7.92 kB │ gzip:   2.27 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/textarea-3yMB-Li9.css                9.30 kB │ gzip:   1.61 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/satisfaction-JfRyQFaF.css           13.18 kB │ gzip:   2.81 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/OaFormSnapshot-BkGCH1Z9.css         17.11 kB │ gzip:   2.81 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/_baseDifference-neGBIybC.css        19.47 kB │ gzip:   2.54 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/DocumentsPage-CGZyUA6N.css          20.51 kB │ gzip:   2.78 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/pagination-B0gukiOP.css             23.31 kB │ gzip:   3.24 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/tabs-DBfFCPRJ.css                   26.50 kB │ gzip:   2.69 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/tag-T8m-cvVv.css                    28.40 kB │ gzip:   3.78 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/esm-dHyUrdyL.css                    31.19 kB │ gzip:   2.93 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/table-CnzDV4gY.css                  38.43 kB │ gzip:   4.44 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/es-gjYLlIfv.css                     50.10 kB │ gzip:   7.83 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/main-FT_Suo0U.css                  861.01 kB │ gzip: 108.43 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/emptyText-jhiX5F8u.js                0.03 kB │ gzip:   0.05 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/order-draft-labels-DyUPpz3I.js       0.09 kB │ gzip:   0.11 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/download-feedback-BatqQ54o.js        0.18 kB │ gzip:   0.19 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/isNumber-CSsQFMxE.js                 0.22 kB │ gzip:   0.19 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/auth-token-C-WZqo0m.js               0.27 kB │ gzip:   0.19 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/followup-DPc81p1t.js                 0.27 kB │ gzip:   0.17 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/otherOption-DW0Q4VmM.js              0.30 kB │ gzip:   0.24 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/useTabLabel-CFSYiMnO.js              0.31 kB │ gzip:   0.24 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/sku-label-CaXLqIAa.js                0.32 kB │ gzip:   0.28 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/PageLoading-C7lS17Qa.js              0.40 kB │ gzip:   0.29 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/blocked-hint-reasons-CNoHuxSn.js     0.41 kB │ gzip:   0.33 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/customer-level-DyJOZsIL.js           0.43 kB │ gzip:   0.32 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/calendar-day-4-w2bDp7.js             0.47 kB │ gzip:   0.31 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/IconHistogram-BzUekMRP.js            0.59 kB │ gzip:   0.37 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/inquiry-ctNFH7mj.js                  0.61 kB │ gzip:   0.26 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/IconRefresh-CZ0wBUbj.js              0.66 kB │ gzip:   0.43 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/StatusDot-BP1CewHz.js                0.71 kB │ gzip:   0.49 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/file-fp2niSKu.js                     0.71 kB │ gzip:   0.36 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/IconEditStroked-BU7QgF_X.js          0.72 kB │ gzip:   0.47 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/FormLabel-C8yrejwp.js                0.76 kB │ gzip:   0.44 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/optionMatch-BFtFnEkc.js              0.78 kB │ gzip:   0.46 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/bizdoc-BH3Ny7AY.js                   0.79 kB │ gzip:   0.46 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/payment-allocation-D-0e1QB-.js       0.79 kB │ gzip:   0.54 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/DetailHeader-CcA9olNl.js             0.84 kB │ gzip:   0.40 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/SectionCard-DNITIZVa.js              0.87 kB │ gzip:   0.47 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/system-BH1z-gC9.js                   0.88 kB │ gzip:   0.29 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/PageHeader-DpDRc2DU.js               0.88 kB │ gzip:   0.43 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/task-BHLasRfM.js                     0.93 kB │ gzip:   0.38 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/BlockedHint-C6Yvxz5t.js              0.94 kB │ gzip:   0.53 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/opportunity-BOtnzXGH.js              0.95 kB │ gzip:   0.34 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/EmptyState-BXAJYnjl.js               0.99 kB │ gzip:   0.56 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/download-contract-DBS2YCDv.js        1.04 kB │ gzip:   0.37 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/HelpTip-rubFULlj.js                  1.07 kB │ gzip:   0.63 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/dingtalk-fsCeUxHv.js                 1.12 kB │ gzip:   0.60 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/useInfiniteQuery-CTKE2YoH.js         1.14 kB │ gzip:   0.49 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/IconAIEditLevel1-9uOwwGTX.js         1.20 kB │ gzip:   0.69 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/satisfaction-CMBV5v-y.js             1.27 kB │ gzip:   0.88 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/settings-B_ahUWRo.js                 1.30 kB │ gzip:   0.48 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/KpiStrip-BBZJ37Op.js                 1.39 kB │ gzip:   0.65 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/product-D_sEyKTz.js                  1.39 kB │ gzip:   0.48 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/money-C3rbGzR4.js                    1.40 kB │ gzip:   0.65 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/MaskedContact-C0rHIsMv.js            1.41 kB │ gzip:   0.79 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/GuardedButton-DkthkDyc.js            1.55 kB │ gzip:   0.84 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/wecom-De98JzVW.js                    1.61 kB │ gzip:   0.47 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/sample-CsPM4EAQ.js                   1.62 kB │ gzip:   0.55 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/IconInfoCircle-CwrX7_Lc.js           1.65 kB │ gzip:   0.66 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/pricing-BBTBeebJ.js                  1.82 kB │ gzip:   0.52 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/ConfirmRequiredModal-CCeQkSKU.js     1.83 kB │ gzip:   0.90 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/number-input-D-6ZzDit.js             1.91 kB │ gzip:   1.11 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/create-with-retry-Zc8xYLB3.js        1.99 kB │ gzip:   1.19 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/UserSearchSelect-DrUnWRgC.js         2.02 kB │ gzip:   1.17 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/RecordSearchSelect-UehrT9Gg.js       2.15 kB │ gzip:   1.24 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/Timeline-C0uWmArp.js                 2.21 kB │ gzip:   1.13 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/empty-Ba5ev3Jf.js                    2.26 kB │ gzip:   1.09 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/NotePromptModal-EsWrliay.js          2.29 kB │ gzip:   1.16 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/quote-DMC7tkf9.js                    2.31 kB │ gzip:   0.72 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/customer-DFrMFBxU.js                 2.39 kB │ gzip:   0.76 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/TermHelp-BVSNoHfB.js                 2.58 kB │ gzip:   1.56 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/SyncOaButton-DKXEK9DP.js             2.94 kB │ gzip:   1.68 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/banner-DGQ3cxeC.js                   3.01 kB │ gzip:   1.25 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/ContractDocsPanel-CngAricP.js        3.14 kB │ gzip:   1.58 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/AgentInsight-DU6pqW60.js             3.58 kB │ gzip:   1.89 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/checkbox-Csg1Eee1.js                 3.65 kB │ gzip:   1.41 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/order-D0JCeBiI.js                    3.88 kB │ gzip:   1.13 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/BizDocPanel-DmxWsbAM.js              4.05 kB │ gzip:   2.05 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/radio-eUQIiUWh.js                    4.43 kB │ gzip:   1.73 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/CustomerSurveyPage-D6jW3aGB.js       4.75 kB │ gzip:   1.78 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/switch-DILzVQ-f.js                   4.82 kB │ gzip:   1.79 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/typography-D7I_VNhp.js               5.29 kB │ gzip:   1.74 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/FollowUpModal-1koJuzRF.js            5.40 kB │ gzip:   2.34 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/DecisionMakerCard-BhRYjIe_.js        5.42 kB │ gzip:   2.21 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/ProductInventoryPage-DiT3M6zk.js     5.63 kB │ gzip:   2.50 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/CsvImportButtons-7q9uvj0y.js         6.13 kB │ gzip:   2.69 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/PaymentConfirmButton-CDKkecta.js     6.33 kB │ gzip:   2.64 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/LibraryPage-BNq9RPVc.js              6.93 kB │ gzip:   3.16 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/SampleFromSourceModal-gAvaWJxT.js    7.61 kB │ gzip:   3.34 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/ProductListPage-Bv50__pu.js          7.61 kB │ gzip:   3.47 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/AttachmentPanel-CbKqzHs2.js          7.82 kB │ gzip:   3.74 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/useQuery-BiRzShP8.js                 8.30 kB │ gzip:   3.09 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/QuoteListPage-C01zmncD.js            9.01 kB │ gzip:   3.84 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/sideSheet-CZg5IMVQ.js                9.31 kB │ gzip:   3.05 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/ReceivablePlanPicker-DeTa-idu.js    10.19 kB │ gzip:   4.39 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/DuplicateCasePage-B67RVW5M.js       10.84 kB │ gzip:   4.33 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/LoginPage-BM9yb77g.js               13.02 kB │ gzip:   4.35 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/PricingPage-BmUHUKVv.js             14.61 kB │ gzip:   5.61 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/PoolRecyclePage-Dz4RW2Sq.js         14.65 kB │ gzip:   5.70 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/tag-uACUFb0B.js                     16.16 kB │ gzip:   5.31 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/autoComplete-BsW61vAQ.js            16.62 kB │ gzip:   5.22 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/LogisticsPage-ThLqG2EH.js           16.86 kB │ gzip:   6.07 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/textarea-QAKjJZ9j.js                16.92 kB │ gzip:   5.07 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/OpportunityListPage-DKNBnezN.js     18.15 kB │ gzip:   6.46 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/OrderDraftsPage-FNsROM6i.js         18.34 kB │ gzip:   7.15 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/OrderListPage-D3JD0Oxv.js           20.05 kB │ gzip:   6.87 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/tabs-DM2KQ2v8.js                    21.59 kB │ gzip:   6.42 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/AgentPage-CklxElSQ.js               22.12 kB │ gzip:   8.85 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/modal-BAag5CBX.js                   22.52 kB │ gzip:   6.67 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/TaskListPage-DPj90RfI.js            22.67 kB │ gzip:   8.03 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/RecycleBinPage-BJGeus2e.js          23.27 kB │ gzip:   6.70 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/ProductInsightsPage-DeSkBIfy.js     23.40 kB │ gzip:   8.24 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/audit-labels-CGYNqlBd.js            25.98 kB │ gzip:  10.26 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/esm-BiTKgHY4.js                     26.27 kB │ gzip:   8.02 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/LeadListPage-NRiwFpMF.js            26.79 kB │ gzip:   9.30 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/CasesPage-Doz6jPI1.js               29.22 kB │ gzip:   9.83 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/WorkbenchPage-CS47v1Po.js           30.96 kB │ gzip:   9.58 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/ApprovalPage-CjbFCiwg.js            33.02 kB │ gzip:  10.77 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/CustomerListPage-Ct4ApVYq.js        34.93 kB │ gzip:  11.55 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/OpportunityDetailPage-DZrFEgMF.js   38.08 kB │ gzip:  11.60 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/client-BZ1OCWV5.js                  39.51 kB │ gzip:  13.00 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/KnowledgePage-BhuQIhdS.js           45.39 kB │ gzip:  14.39 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/ProductDetailPage-DGIWwjyD.js       47.25 kB │ gzip:  14.45 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/axios-blwvYGGR.js                   50.66 kB │ gzip:  19.00 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/WeComPage-B5RHX4FZ.js               51.52 kB │ gzip:  15.73 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/PriceCenterPage-MK8rIlFD.js         53.42 kB │ gzip:  15.73 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/es-Ci3EMUCl.js                      53.73 kB │ gzip:  17.17 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/CustomerDetailPage-Cg1Ex5V3.js      53.95 kB │ gzip:  16.38 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/AnalyticsPage-Bk4jA9AM.js           59.00 kB │ gzip:  18.23 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/OaFormSnapshot-DQor1fS5.js          71.82 kB │ gzip:  21.20 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/SampleListPage-wXIwJGJM.js          72.67 kB │ gzip:  22.35 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/_baseDifference-C-3DyGZC.js         85.04 kB │ gzip:  27.43 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/chunk-OB3PAWPO-QgQPuqWB.js          93.77 kB │ gzip:  31.16 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/pagination-Dfs6BO4G.js             108.39 kB │ gzip:  29.71 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/SettingsPage-CqiPop26.js           111.41 kB │ gzip:  34.52 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/QuoteDetailPage-Cq9uzH7a.js        117.84 kB │ gzip:  34.26 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/OrderDetailPage-BD9BzkXM.js        140.39 kB │ gzip:  38.34 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/DocumentsPage-BQR9Whbf.js          157.49 kB │ gzip:  48.19 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/table-DC44FY6O.js                  169.19 kB │ gzip:  44.80 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/options-Dliai_Mj.js                579.41 kB │ gzip: 197.19 kB
+../../../../../tmp/crm-inventory-align-20261205/dist/assets/main-stB6HZs-.js                   712.85 kB │ gzip: 204.29 kB
+
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+[33m[MODULE_LEVEL_DIRECTIVE] [0mThe semantics of the module level directive "" in "node_modules/.pnpm/@mdx-js+mdx@3.1.1/node_modules/@mdx-js/mdx/lib/util/resolve-evaluate-options.js" may not be preserved when bundling.
+    [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0m node_modules/.pnpm/@mdx-js+mdx@3.1.1/node_modules/@mdx-js/mdx/lib/util/resolve-evaluate-options.js:48:1 [38;5;246m][0m
+    [38;5;246m│[0m
+ [38;5;246m48 │[0m ''
+ [38;5;240m   │[0m ─┬  
+ [38;5;240m   │[0m  ╰── module level directive may not be preserved
+ [38;5;240m   │[0m 
+ [38;5;240m   │[0m [38;5;115mHelp[0m: For more information, see https://rolldown.rs/in-depth/directives#other-directives
+[38;5;246m────╯[0m
+
+[33m[EVAL] [0mUse of direct `eval` function is strongly discouraged as it poses security risks and may cause issues with minification.
+       [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0m node_modules/.pnpm/lottie-web@5.13.0/node_modules/lottie-web/build/player/lottie.js:14422:33 [38;5;246m][0m
+       [38;5;246m│[0m
+ [38;5;246m14422 │[0m [38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249mv[0m[38;5;249ma[0m[38;5;249mr[0m[38;5;249m [0m[38;5;249me[0m[38;5;249mx[0m[38;5;249mp[0m[38;5;249mr[0m[38;5;249me[0m[38;5;249ms[0m[38;5;249ms[0m[38;5;249mi[0m[38;5;249mo[0m[38;5;249mn[0m[38;5;249m_[0m[38;5;249mf[0m[38;5;249mu[0m[38;5;249mn[0m[38;5;249mc[0m[38;5;249mt[0m[38;5;249mi[0m[38;5;249mo[0m[38;5;249mn[0m[38;5;249m [0m[38;5;249m=[0m[38;5;249m [0meval[38;5;249m([0m[38;5;249m'[0m[38;5;249m[[0m[38;5;249mf[0m[38;5;249mu[0m[38;5;249mn[0m[38;5;249mc[0m[38;5;249mt[0m[38;5;249mi[0m[38;5;249mo[0m[38;5;249mn[0m[38;5;249m [0m[38;5;249m_[0m[38;5;249me[0m[38;5;249mx[0m[38;5;249mp[0m[38;5;249mr[0m[38;5;249me[0m[38;5;249ms[0m[38;5;249ms[0m[38;5;249mi[0m[38;5;249mo[0m[38;5;249mn[0m[38;5;249m_[0m[38;5;249mf[0m[38;5;249mu[0m[38;5;249mn[0m[38;5;249mc[0m[38;5;249mt[0m[38;5;249mi[0m[38;5;249mo[0m[38;5;249mn[0m[38;5;249m([0m[38;5;249m)[0m[38;5;249m{[0m[38;5;249m'[0m[38;5;249m [0m[38;5;249m+[0m[38;5;249m [0m[38;5;249mv[0m[38;5;249ma[0m[38;5;249ml[0m[38;5;249m [0m[38;5;249m+[0m[38;5;249m [0m[38;5;249m'[0m[38;5;249m;[0m[38;5;249ms[0m[38;5;249mc[0m[38;5;249mo[0m[38;5;249mp[0m[38;5;249me[0m[38;5;249md[0m[38;5;249m_[0m[38;5;249mb[0m[38;5;249mm[0m[38;5;249m_[0m[38;5;249mr[0m[38;5;249mt[0m[38;5;249m=[0m[38;5;249m$[0m[38;5;249mb[0m[38;5;249mm[0m[38;5;249m_[0m[38;5;249mr[0m[38;5;249mt[0m[38;5;249m}[0m[38;5;249m][0m[38;5;249m'[0m[38;5;249m)[0m[38;5;249m[[0m[38;5;249m0[0m[38;5;249m][0m[38;5;249m;[0m[38;5;249m [0m[38;5;249m/[0m[38;5;249m/[0m[38;5;249m [0m[38;5;249me[0m[38;5;249ms[0m[38;5;249ml[0m[38;5;249mi[0m[38;5;249mn[0m[38;5;249mt[0m[38;5;249m-[0m[38;5;249md[0m[38;5;249mi[0m[38;5;249ms[0m[38;5;249ma[0m[38;5;249mb[0m[38;5;249ml[0m[38;5;249me[0m[38;5;249m-[0m[38;5;249ml[0m[38;5;249mi[0m[38;5;249mn[0m[38;5;249me[0m[38;5;249m [0m[38;5;249mn[0m[38;5;249mo[0m[38;5;249m-[0m[38;5;249me[0m[38;5;249mv[0m[38;5;249ma[0m[38;5;249ml[0m
+ [38;5;240m      │[0m                                 ──┬─  
+ [38;5;240m      │[0m                                   ╰─── Use of direct `eval` here.
+ [38;5;240m      │[0m 
+ [38;5;240m      │[0m [38;5;115mHelp[0m: Consider using indirect eval. For more information, check the documentation: https://rolldown.rs/guide/troubleshooting#avoiding-direct-eval
+[38;5;246m───────╯[0m
+
+[33m[MODULE_LEVEL_DIRECTIVE] [0mThe semantics of the module level directive "" in "node_modules/.pnpm/@mdx-js+mdx@3.1.1/node_modules/@mdx-js/mdx/lib/util/estree-util-is-declaration.js" may not be preserved when bundling.
+    [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0m node_modules/.pnpm/@mdx-js+mdx@3.1.1/node_modules/@mdx-js/mdx/lib/util/estree-util-is-declaration.js:11:1 [38;5;246m][0m
+    [38;5;246m│[0m
+ [38;5;246m11 │[0m ''
+ [38;5;240m   │[0m ─┬  
+ [38;5;240m   │[0m  ╰── module level directive may not be preserved
+ [38;5;240m   │[0m 
+ [38;5;240m   │[0m [38;5;115mHelp[0m: For more information, see https://rolldown.rs/in-depth/directives#other-directives
+[38;5;246m────╯[0m
+
+[33m[MODULE_LEVEL_DIRECTIVE] [0mThe semantics of the module level directive "" in "node_modules/.pnpm/@mdx-js+mdx@3.1.1/node_modules/@mdx-js/mdx/lib/util/estree-util-create.js" may not be preserved when bundling.
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0m node_modules/.pnpm/@mdx-js+mdx@3.1.1/node_modules/@mdx-js/mdx/lib/util/estree-util-create.js:6:1 [38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m6 │[0m ''
+ [38;5;240m  │[0m ─┬  
+ [38;5;240m  │[0m  ╰── module level directive may not be preserved
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: For more information, see https://rolldown.rs/in-depth/directives#other-directives
+[38;5;246m───╯[0m
+
+[33m[MODULE_LEVEL_DIRECTIVE] [0mThe semantics of the module level directive "" in "node_modules/.pnpm/hast-util-to-estree@3.1.3/node_modules/hast-util-to-estree/lib/handlers/text.js" may not be preserved when bundling.
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0m node_modules/.pnpm/hast-util-to-estree@3.1.3/node_modules/hast-util-to-estree/lib/handlers/text.js:9:1 [38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m9 │[0m ''
+ [38;5;240m  │[0m ─┬  
+ [38;5;240m  │[0m  ╰── module level directive may not be preserved
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: For more information, see https://rolldown.rs/in-depth/directives#other-directives
+[38;5;246m───╯[0m
+
+[33m[MODULE_LEVEL_DIRECTIVE] [0mThe semantics of the module level directive "" in "node_modules/.pnpm/hast-util-to-estree@3.1.3/node_modules/hast-util-to-estree/lib/handlers/comment.js" may not be preserved when bundling.
+    [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0m node_modules/.pnpm/hast-util-to-estree@3.1.3/node_modules/hast-util-to-estree/lib/handlers/comment.js:12:1 [38;5;246m][0m
+    [38;5;246m│[0m
+ [38;5;246m12 │[0m ''
+ [38;5;240m   │[0m ─┬  
+ [38;5;240m   │[0m  ╰── module level directive may not be preserved
+ [38;5;240m   │[0m 
+ [38;5;240m   │[0m [38;5;115mHelp[0m: For more information, see https://rolldown.rs/in-depth/directives#other-directives
+[38;5;246m────╯[0m
+
+✓ built in 455ms

@@ -1,0 +1,86 @@
+TAP version 13
+# Subtest: 已失效的旧编号核对后退出循环，保留结果未知提示，再次提交使用新编号
+not ok 1 - 已失效的旧编号核对后退出循环，保留结果未知提示，再次提交使用新编号
+  ---
+  duration_ms: 1.737917
+  type: 'test'
+  location: '/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/ops/create_with_retry.test.mjs:46:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    Expected values to be strictly equal:
+    
+    true !== false
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected: false
+  actual: true
+  operator: 'strictEqual'
+  stack: |-
+    TestContext.<anonymous> (file:///Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/ops/create_with_retry.test.mjs:56:10)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async startSubtestAfterBootstrap (node:internal/test_runner/harness:296:3)
+  ...
+# Subtest: 仍在处理的旧编号保留，不能改用新编号重复创建
+not ok 2 - 仍在处理的旧编号保留，不能改用新编号重复创建
+  ---
+  duration_ms: 0.602083
+  type: 'test'
+  location: '/Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/ops/create_with_retry.test.mjs:66:1'
+  failureType: 'testCodeFailure'
+  error: |-
+    The input did not match the regular expression /处理中/. Input:
+    
+    'Error: 暂未确认这次保存的结果。请保留原表单并再次保存，系统会用同一个编号核对。'
+    
+  code: 'ERR_ASSERTION'
+  name: 'AssertionError'
+  expected:
+  actual:
+  error: '暂未确认这次保存的结果。请保留原表单并再次保存，系统会用同一个编号核对。'
+  stack: |-
+    Object.createWithRetry (evalmachine.<anonymous>:92:15)
+    async waitForActual (node:assert:644:5)
+    async Function.rejects (node:assert:767:25)
+    async TestContext.<anonymous> (file:///Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/ops/create_with_retry.test.mjs:68:3)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  operator: 'rejects'
+  stack: |-
+    async TestContext.<anonymous> (file:///Users/zhaorongkai/Desktop/CRM-Sales-Agent-V1.1/ops/create_with_retry.test.mjs:68:3)
+    async Test.run (node:internal/test_runner/test:1054:7)
+    async Test.processPendingSubtests (node:internal/test_runner/test:744:7)
+  ...
+# Subtest: 网络失败和服务异常保留编号供重试
+ok 3 - 网络失败和服务异常保留编号供重试
+  ---
+  duration_ms: 0.495208
+  type: 'test'
+  ...
+# Subtest: 取消核对不发请求，不丢弃旧编号
+ok 4 - 取消核对不发请求，不丢弃旧编号
+  ---
+  duration_ms: 0.246
+  type: 'test'
+  ...
+# Subtest: 旧提交成功时只回放原内容，不顺带创建改过的客户
+ok 5 - 旧提交成功时只回放原内容，不顺带创建改过的客户
+  ---
+  duration_ms: 0.2825
+  type: 'test'
+  ...
+# Subtest: 明确参数错误释放编号；正常首次创建成功后清除编号
+ok 6 - 明确参数错误释放编号；正常首次创建成功后清除编号
+  ---
+  duration_ms: 0.323125
+  type: 'test'
+  ...
+1..6
+# tests 6
+# suites 0
+# pass 4
+# fail 2
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 175.073834

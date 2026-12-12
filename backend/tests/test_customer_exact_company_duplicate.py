@@ -39,8 +39,9 @@ async def test_exact_company_name_is_rejected(db_session):
     )
     with pytest.raises(AppError) as exc:
         await customer_router.create_customer(second, _request(), user, session)
-    assert exc.value.code == ErrorCode.DUPLICATE
-    assert "宁波测试包装有限公司" in exc.value.message
+    assert exc.value.code == ErrorCode.DUPLICATE_COMPANY_NAME
+    assert "已存在同名企业客户" in exc.value.message
+    assert "宁波测试包装有限公司" not in exc.value.message
 
 
 @pytest.mark.anyio

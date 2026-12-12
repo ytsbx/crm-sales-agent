@@ -1,0 +1,48 @@
+................F......F.....FF..........F.................F........     [100%]
+=================================== FAILURES ===================================
+_ test_order_center_filters_by_confirmed_owner_and_totals_only_confirmed_batches _
+backend/tests/test_jst_order_read.py:79: in test_order_center_filters_by_confirmed_owner_and_totals_only_confirmed_batches
+    response = await list_jst_orders(DAY, DAY, 1, None, self_user, db)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+backend/app/modules/order/router.py:449: in list_jst_orders
+    owner_ids = await scoped_owner_ids(session, user)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+backend/app/core/data_scope.py:82: in scoped_owner_ids
+    scope = user.data_scope
+            ^^^^^^^^^^^^^^^
+E   AttributeError: 'SyncSessionAsAsync' object has no attribute 'data_scope'
+_______ test_board_rankings_use_confirmed_quantities_and_customer_scope ________
+backend/tests/test_shipment_board.py:160: in test_board_rankings_use_confirmed_quantities_and_customer_scope
+    assert [(r['sku'], Decimal(r['qty']), r['shipment_count']) for r in products] == [('SKU-1', 6, 3)]
+E   AssertionError: assert [('SKU-1', De...'8.0000'), 4)] == [('SKU-1', 6, 3)]
+E     
+E     At index 0 diff: ('SKU-1', Decimal('8.0000'), 4) != ('SKU-1', 6, 3)
+E     Use -v to get more diff
+____________ test_supply_board_counts_paid_export_once_across_days _____________
+backend/tests/test_shipment_board.py:294: in test_supply_board_counts_paid_export_once_across_days
+    assert Decimal(first_board['rankings']['customers']['supply'][0]['amount']) == Decimal('152.95')
+E   AssertionError: assert Decimal('61.95') == Decimal('152.95')
+E    +  where Decimal('61.95') = Decimal('61.95')
+E    +  and   Decimal('152.95') = Decimal('152.95')
+_______________ test_claim_queue_public_unowned_and_scoped_owned _______________
+backend/tests/test_shipment_board.py:342: in test_claim_queue_public_unowned_and_scoped_owned
+    assert free.customer_id == 21 and free.sales_owner_id == 9
+E   assert (21 == 21 and None == 9)
+E    +  where 21 = <app.modules.shipment.model.JstShipment object at 0x10c42f440>.customer_id
+E    +  and   None = <app.modules.shipment.model.JstShipment object at 0x10c42f440>.sales_owner_id
+_____________________ test_claim_related_phone_candidates ______________________
+backend/tests/test_shipment_ledger.py:234: in test_claim_related_phone_candidates
+    assert candidates['total'] == 2
+E   assert 0 == 2
+____________________ test_unattributed_bucket_matches_drill ____________________
+backend/tests/test_shipment_ledger.py:669: in test_unattributed_bucket_matches_drill
+    assert drill['total'] == bucket['shipment_count'] == 3
+E   assert 3 == 1
+=========================== short test summary info ============================
+FAILED backend/tests/test_jst_order_read.py::test_order_center_filters_by_confirmed_owner_and_totals_only_confirmed_batches
+FAILED backend/tests/test_shipment_board.py::test_board_rankings_use_confirmed_quantities_and_customer_scope
+FAILED backend/tests/test_shipment_board.py::test_supply_board_counts_paid_export_once_across_days
+FAILED backend/tests/test_shipment_board.py::test_claim_queue_public_unowned_and_scoped_owned
+FAILED backend/tests/test_shipment_ledger.py::test_claim_related_phone_candidates
+FAILED backend/tests/test_shipment_ledger.py::test_unattributed_bucket_matches_drill
+6 failed, 62 passed in 2.27s

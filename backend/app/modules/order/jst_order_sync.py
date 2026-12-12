@@ -13,15 +13,25 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 import logging
 
+from sqlalchemy import exists, func, select
+
 from app.core.config import settings
 from app.core.database import SessionLocal
 from app.core.timebase import BUSINESS_TZ
-from app.modules.order.jst_order_store import import_orders, read_page
+from app.modules.order.jst_after_sales import import_after_sales
+from app.modules.order.jst_order_store import (
+    JstOrder, confirmed_outbound_filters, import_shipped_orders, read_page,
+)
+from app.modules.shipment.model import JstShipment
 
 logger = logging.getLogger(__name__)
 
 #: 进程内记住上次成功同步的时刻：重启后第一轮把中间的空档一起补上
 _last_success_at: datetime | None = None
+_last_after_sale_success_at: datetime | None = None
+_missing_order_cursor = 0
+_sync_lock = asyncio.Lock()
+
 #: 打开页面触发的后台刷新任务（同一时刻只允许一个）
 _background_task: asyncio.Task | None = None
 _background_started_at: datetime | None = None
@@ -37,8 +47,86 @@ def _sync_window(now: datetime) -> tuple[datetime, datetime]:
     return max(begin, earliest), now
 
 
+async def _fetch_missing_orders(shops: set[str]) -> int:
+    """Recover delayed orders and fill the payment field on old shipped snapshots."""
+    global _missing_order_cursor
+
+    async with SessionLocal() as session:
+        if session.get_bind().dialect.name == "sqlite":
+            has_payment_field = func.json_type(JstOrder.payload, "$.paid_at").is_not(None)
+        else:
+            has_payment_field = JstOrder.payload.op("->")("paid_at").is_not(None)
+        missing = (
+            select(JstShipment.o_id, func.min(JstShipment.so_id).label("online_no"))
+            .where(*confirmed_outbound_filters(), JstShipment.o_id > _missing_order_cursor,
+                   ~exists(select(JstOrder.order_id).where(
+                       JstOrder.order_id == JstShipment.o_id, has_payment_field,
+                   )))
+            .group_by(JstShipment.o_id).order_by(JstShipment.o_id).limit(20)
+        )
+        batches = (await session.execute(missing)).all()
+
+    if not batches:
+        _missing_order_cursor = 0
+        return 0
+
+    order_ids = {order_id for order_id, _ in batches}
+    online_nos = sorted({number for _, number in batches if number})
+    records = {}
+    captured = datetime.now(UTC)
+    if online_nos:
+        response = await read_page({"so_ids": online_nos, "page_index": 1, "page_size": 100})
+        records = {int(row["order_id"]): row for row in response["items"] if int(row["order_id"]) in order_ids}
+
+    # A split order may not be in the first response for a shared online number.
+    for order_id in sorted(order_ids - records.keys()):
+        try:
+            response = await read_page({"o_id": order_id, "page_index": 1, "page_size": 20})
+        except (ValueError, TimeoutError):
+            logger.warning("聚水潭单号补查暂未成功，稍后重试：%s", order_id)
+            continue
+        records.update((order_id, row) for row in response["items"] if int(row["order_id"]) == order_id)
+
+    changed = 0
+    if records:
+        async with SessionLocal.begin() as session:
+            changed = (await import_shipped_orders(
+                session, list(records.values()), captured_at=captured, offline_shop_ids=shops,
+            ))["changed"]
+    _missing_order_cursor = batches[-1].o_id if len(batches) == 20 else 0
+    return changed
+
+
+async def _sync_after_sales(now: datetime, page_limit: int) -> int:
+    global _last_after_sale_success_at
+    begin = max(now - timedelta(days=7),
+                _last_after_sale_success_at - timedelta(minutes=2) if _last_after_sale_success_at
+                else now - timedelta(days=7))
+    changed = 0
+    for page in range(1, page_limit + 1):
+        captured = datetime.now(UTC)
+        response = await read_page({
+            "modified_begin": begin.strftime("%Y-%m-%d %H:%M:%S"),
+            "modified_end": now.strftime("%Y-%m-%d %H:%M:%S"),
+            "page_index": page,
+            "page_size": 20,
+        }, after_sales=True)
+        if response["items"]:
+            async with SessionLocal.begin() as session:
+                changed += await import_after_sales(session, response["items"], captured_at=captured)
+        if not response["has_next"]:
+            _last_after_sale_success_at = now
+            return changed
+    raise ValueError("聚水潭售后分页超出上限")
+
+
 async def sync_recent_orders(*, max_pages: int | None = None) -> dict:
-    """拉最近改动的订单并 upsert。返回拉取/入库统计。"""
+    """Refresh shipped orders and their after-sales data without overlapping refreshes."""
+    async with _sync_lock:
+        return await _sync_orders(max_pages=max_pages)
+
+
+async def _sync_orders(*, max_pages: int | None) -> dict:
     global _last_success_at
     now = datetime.now(BUSINESS_TZ)
     begin, end = _sync_window(now)
@@ -46,6 +134,7 @@ async def sync_recent_orders(*, max_pages: int | None = None) -> dict:
     page_limit = max_pages or settings.jst_shipment_max_pages
     fetched = changed = 0
     for page in range(1, page_limit + 1):
+        captured = datetime.now(UTC)
         result = await read_page({
             "date_type": 0,  # 0 = 按修改时间
             "modified_begin": begin.strftime("%Y-%m-%d %H:%M:%S"),
@@ -55,17 +144,25 @@ async def sync_recent_orders(*, max_pages: int | None = None) -> dict:
         rows = result["items"]
         fetched += len(rows)
         if rows:
-            captured = datetime.now(UTC)
             async with SessionLocal.begin() as session:
-                outcome = await import_orders(session, rows, captured_at=captured, offline_shop_ids=shops)
+                outcome = await import_shipped_orders(session, rows, captured_at=captured, offline_shop_ids=shops)
             changed += outcome["changed"]
         if not result["has_next"]:
             break
     else:
         raise ValueError("聚水潭订单分页超出上限，本轮未跑完")
     _last_success_at = now
+    try:
+        changed += await _fetch_missing_orders(shops)
+    except Exception:
+        logger.exception("聚水潭已出库订单补查失败")
+    after_sale_changed = None
+    try:
+        after_sale_changed = await _sync_after_sales(now, page_limit)
+    except Exception:
+        logger.exception("聚水潭售后同步失败")
     return {
-        "fetched": fetched, "changed": changed,
+        "fetched": fetched, "changed": changed, "after_sale_changed": after_sale_changed,
         "begin": begin.strftime("%Y-%m-%d %H:%M:%S"), "end": end.strftime("%Y-%m-%d %H:%M:%S"),
     }
 

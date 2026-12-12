@@ -15,7 +15,7 @@ MAIN_FIELDS = (
     'io_id', 'o_id', 'so_id', 'shop_id', 'shop_name', 'io_date', 'modified', 'status',
     'order_type', 'drp_co_id_from', 'labels', 'buyer_id', 'shop_buyer_id',
     'receiver_name', 'receiver_mobile', 'pay_amount', 'buyer_paid_amount',
-    'freight', 'free_amount', 'ts', 'creator_name', 'order_staff_name',
+    'freight', 'free_amount', 'ts', 'creator_name', 'order_staff_name', 'logistics_company', 'l_id',
 )
 ITEM_FIELDS = ('ioi_id', 'sku_id', 'name', 'qty', 'sale_price', 'sale_amount',
                'buyer_paid_amount', 'sale_base_price', 'order_base_price')

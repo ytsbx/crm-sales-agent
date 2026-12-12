@@ -1,0 +1,273 @@
+........................................................................ [ 12%]
+........................................................................ [ 25%]
+........................................................................ [ 38%]
+........................................................................ [ 50%]
+........................................................................ [ 63%]
+........................................................................ [ 76%]
+........................................................................ [ 89%]
+.............................................................            [100%]
+✓ Lockfile passes supply-chain policies (verified 4d ago)
+Lockfile is up to date, resolution step is skipped
+Packages: +290
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+Progress: resolved 290, reused 290, downloaded 0, added 290, done
+
+dependencies:
++ @douyinfe/semi-icons 2.103.0
++ @douyinfe/semi-ui 2.103.0
++ @tanstack/react-query 5.103.2
++ axios 1.20.0
++ echarts 6.1.0
++ react 19.3.0
++ react-dom 19.3.0
++ react-markdown 10.1.0
++ react-router-dom 7.18.4
++ remark-gfm 4.0.1
++ zustand 5.0.15
+
+devDependencies:
++ @types/node 24.13.6
++ @types/react 19.3.0
++ @types/react-dom 19.3.0
++ @vitejs/plugin-react 6.1.1
++ oxlint 1.85.0
++ typescript 6.0.3
++ vite 8.3.0
+
+Done in 902ms using pnpm v12.3.4
+$ tsc -b && vite build
+vite v8.3.0 building client environment for production...
+transforming...
+✓ 3791 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/customer-survey.html                        1.88 kB │ gzip:   0.60 kB
+dist/index.html                                  1.94 kB │ gzip:   0.64 kB
+dist/assets/ProductInventoryPage-40GppQfz.css    0.30 kB │ gzip:   0.13 kB
+dist/assets/LeadListPage-DnPsEyP6.css            0.56 kB │ gzip:   0.30 kB
+dist/assets/SampleListPage-DH9pT0ds.css          0.66 kB │ gzip:   0.34 kB
+dist/assets/PaymentConfirmButton-KGlgi9U-.css    0.72 kB │ gzip:   0.32 kB
+dist/assets/CustomerDetailPage-CbqGMqnR.css      0.80 kB │ gzip:   0.35 kB
+dist/assets/empty-CVT9YXSI.css                   0.84 kB │ gzip:   0.30 kB
+dist/assets/PoolRecyclePage-hNhcXwRn.css         1.15 kB │ gzip:   0.46 kB
+dist/assets/DuplicateCasePage-BksMYrMm.css       1.60 kB │ gzip:   0.53 kB
+dist/assets/OpportunityListPage-D5gcW4wb.css     1.74 kB │ gzip:   0.53 kB
+dist/assets/banner-CKDlAiML.css                  1.95 kB │ gzip:   0.42 kB
+dist/assets/SettingsPage-DQXlAf3Y.css            2.00 kB │ gzip:   0.67 kB
+dist/assets/autoComplete-CNKS6ijw.css            2.12 kB │ gzip:   0.72 kB
+dist/assets/WeComPage-Bg_JwRa5.css               2.20 kB │ gzip:   0.86 kB
+dist/assets/AgentPage-CUhtgCc7.css               2.36 kB │ gzip:   0.74 kB
+dist/assets/WorkbenchPage-BIOii0uB.css           3.74 kB │ gzip:   1.01 kB
+dist/assets/modal-DLrEaR4R.css                   4.15 kB │ gzip:   1.15 kB
+dist/assets/sideSheet-Cp05Jj-7.css               5.23 kB │ gzip:   1.06 kB
+dist/assets/QuoteDetailPage-B6te6xZj.css         7.00 kB │ gzip:   1.52 kB
+dist/assets/switch-DRvx9TM3.css                  7.61 kB │ gzip:   1.20 kB
+dist/assets/LoginPage-BW69F4QW.css               7.92 kB │ gzip:   2.27 kB
+dist/assets/textarea-3yMB-Li9.css                9.30 kB │ gzip:   1.61 kB
+dist/assets/satisfaction-JfRyQFaF.css           13.18 kB │ gzip:   2.81 kB
+dist/assets/OaFormSnapshot-BkGCH1Z9.css         17.11 kB │ gzip:   2.81 kB
+dist/assets/_baseDifference-neGBIybC.css        19.47 kB │ gzip:   2.54 kB
+dist/assets/DocumentsPage-CGZyUA6N.css          20.51 kB │ gzip:   2.78 kB
+dist/assets/pagination-B0gukiOP.css             23.31 kB │ gzip:   3.24 kB
+dist/assets/tabs-DBfFCPRJ.css                   26.50 kB │ gzip:   2.69 kB
+dist/assets/tag-T8m-cvVv.css                    28.40 kB │ gzip:   3.78 kB
+dist/assets/esm-dHyUrdyL.css                    31.19 kB │ gzip:   2.93 kB
+dist/assets/table-CnzDV4gY.css                  38.43 kB │ gzip:   4.44 kB
+dist/assets/es-gjYLlIfv.css                     50.10 kB │ gzip:   7.83 kB
+dist/assets/main-Bwc7Sugn.css                  866.01 kB │ gzip: 109.21 kB
+dist/assets/emptyText-jhiX5F8u.js                0.03 kB │ gzip:   0.05 kB
+dist/assets/order-draft-labels-DyUPpz3I.js       0.09 kB │ gzip:   0.11 kB
+dist/assets/download-feedback-lZ7Mztbs.js        0.18 kB │ gzip:   0.19 kB
+dist/assets/isNumber-CSsQFMxE.js                 0.22 kB │ gzip:   0.19 kB
+dist/assets/auth-token-C-WZqo0m.js               0.27 kB │ gzip:   0.19 kB
+dist/assets/followup-DPc81p1t.js                 0.27 kB │ gzip:   0.17 kB
+dist/assets/otherOption-DW0Q4VmM.js              0.30 kB │ gzip:   0.24 kB
+dist/assets/useTabLabel-B0Weczv_.js              0.31 kB │ gzip:   0.24 kB
+dist/assets/sku-label-CaXLqIAa.js                0.32 kB │ gzip:   0.28 kB
+dist/assets/PageLoading-C7lS17Qa.js              0.40 kB │ gzip:   0.29 kB
+dist/assets/blocked-hint-reasons-CNoHuxSn.js     0.41 kB │ gzip:   0.33 kB
+dist/assets/customer-level-DyJOZsIL.js           0.43 kB │ gzip:   0.32 kB
+dist/assets/calendar-day-4-w2bDp7.js             0.47 kB │ gzip:   0.31 kB
+dist/assets/IconHistogram-BzUekMRP.js            0.59 kB │ gzip:   0.37 kB
+dist/assets/inquiry-CCcZeD9F.js                  0.61 kB │ gzip:   0.26 kB
+dist/assets/IconRefresh-CZ0wBUbj.js              0.66 kB │ gzip:   0.43 kB
+dist/assets/StatusDot-BP1CewHz.js                0.71 kB │ gzip:   0.49 kB
+dist/assets/file-fp2niSKu.js                     0.71 kB │ gzip:   0.36 kB
+dist/assets/IconEditStroked-BU7QgF_X.js          0.72 kB │ gzip:   0.47 kB
+dist/assets/FormLabel-C8yrejwp.js                0.76 kB │ gzip:   0.44 kB
+dist/assets/optionMatch-BFtFnEkc.js              0.78 kB │ gzip:   0.46 kB
+dist/assets/bizdoc-BXtXsBo8.js                   0.79 kB │ gzip:   0.46 kB
+dist/assets/payment-allocation-D-0e1QB-.js       0.79 kB │ gzip:   0.54 kB
+dist/assets/DetailHeader-CcA9olNl.js             0.84 kB │ gzip:   0.40 kB
+dist/assets/SectionCard-DNITIZVa.js              0.87 kB │ gzip:   0.47 kB
+dist/assets/system-BH1z-gC9.js                   0.88 kB │ gzip:   0.29 kB
+dist/assets/PageHeader-CprZmm5K.js               0.88 kB │ gzip:   0.43 kB
+dist/assets/task-CcabFk9X.js                     0.93 kB │ gzip:   0.38 kB
+dist/assets/BlockedHint-OI15PugF.js              0.94 kB │ gzip:   0.53 kB
+dist/assets/opportunity-Bba8-VKE.js              0.95 kB │ gzip:   0.34 kB
+dist/assets/EmptyState-BXAJYnjl.js               0.99 kB │ gzip:   0.56 kB
+dist/assets/download-contract-F6207FBD.js        1.04 kB │ gzip:   0.37 kB
+dist/assets/HelpTip-rubFULlj.js                  1.07 kB │ gzip:   0.63 kB
+dist/assets/dingtalk-fsCeUxHv.js                 1.12 kB │ gzip:   0.60 kB
+dist/assets/useInfiniteQuery-CTKE2YoH.js         1.14 kB │ gzip:   0.49 kB
+dist/assets/IconAIEditLevel1-9uOwwGTX.js         1.20 kB │ gzip:   0.69 kB
+dist/assets/satisfaction-CMBV5v-y.js             1.27 kB │ gzip:   0.88 kB
+dist/assets/settings-B_ahUWRo.js                 1.30 kB │ gzip:   0.48 kB
+dist/assets/KpiStrip-BBZJ37Op.js                 1.39 kB │ gzip:   0.65 kB
+dist/assets/product-BZ2hv1sW.js                  1.39 kB │ gzip:   0.48 kB
+dist/assets/money-C3rbGzR4.js                    1.40 kB │ gzip:   0.65 kB
+dist/assets/MaskedContact-C0rHIsMv.js            1.41 kB │ gzip:   0.79 kB
+dist/assets/GuardedButton-DkthkDyc.js            1.55 kB │ gzip:   0.84 kB
+dist/assets/wecom-De98JzVW.js                    1.61 kB │ gzip:   0.47 kB
+dist/assets/sample-CzbBEWHt.js                   1.62 kB │ gzip:   0.55 kB
+dist/assets/IconInfoCircle-CwrX7_Lc.js           1.65 kB │ gzip:   0.66 kB
+dist/assets/pricing-BBTBeebJ.js                  1.82 kB │ gzip:   0.52 kB
+dist/assets/ConfirmRequiredModal-CCeQkSKU.js     1.83 kB │ gzip:   0.90 kB
+dist/assets/number-input-D-6ZzDit.js             1.91 kB │ gzip:   1.11 kB
+dist/assets/create-with-retry-ZfBhjCRZ.js        1.99 kB │ gzip:   1.19 kB
+dist/assets/UserSearchSelect-DrUnWRgC.js         2.02 kB │ gzip:   1.17 kB
+dist/assets/RecordSearchSelect-UehrT9Gg.js       2.15 kB │ gzip:   1.24 kB
+dist/assets/Timeline-BNDjzHH1.js                 2.21 kB │ gzip:   1.13 kB
+dist/assets/empty-Ba5ev3Jf.js                    2.26 kB │ gzip:   1.09 kB
+dist/assets/NotePromptModal-EsWrliay.js          2.29 kB │ gzip:   1.16 kB
+dist/assets/quote-scdVN8QU.js                    2.31 kB │ gzip:   0.72 kB
+dist/assets/customer-BFMAaFkj.js                 2.39 kB │ gzip:   0.75 kB
+dist/assets/TermHelp-BVSNoHfB.js                 2.58 kB │ gzip:   1.56 kB
+dist/assets/SyncOaButton-Dv0_HuLg.js             2.94 kB │ gzip:   1.68 kB
+dist/assets/banner-DGQ3cxeC.js                   3.01 kB │ gzip:   1.25 kB
+dist/assets/ContractDocsPanel-Buxv5y9k.js        3.14 kB │ gzip:   1.58 kB
+dist/assets/AgentInsight-C4maXfp5.js             3.58 kB │ gzip:   1.89 kB
+dist/assets/checkbox-Bgrjyyqv.js                 3.65 kB │ gzip:   1.41 kB
+dist/assets/order-Cf-GXefJ.js                    3.88 kB │ gzip:   1.13 kB
+dist/assets/BizDocPanel-DEXFbhUK.js              4.05 kB │ gzip:   2.05 kB
+dist/assets/radio-B43UF1sC.js                    4.43 kB │ gzip:   1.73 kB
+dist/assets/CustomerSurveyPage-R57hOVuU.js       4.75 kB │ gzip:   1.78 kB
+dist/assets/switch-DILzVQ-f.js                   4.82 kB │ gzip:   1.79 kB
+dist/assets/typography-D7I_VNhp.js               5.29 kB │ gzip:   1.74 kB
+dist/assets/FollowUpModal-s7CwUDx6.js            5.40 kB │ gzip:   2.34 kB
+dist/assets/DecisionMakerCard-C6cehh-v.js        5.42 kB │ gzip:   2.21 kB
+dist/assets/ProductInventoryPage-ZBrrAozY.js     5.63 kB │ gzip:   2.50 kB
+dist/assets/CsvImportButtons-DeknjCkl.js         6.13 kB │ gzip:   2.69 kB
+dist/assets/PaymentConfirmButton-7IyEKCJJ.js     6.33 kB │ gzip:   2.65 kB
+dist/assets/LibraryPage-Cp6lOpCY.js              6.93 kB │ gzip:   3.16 kB
+dist/assets/SampleFromSourceModal-CCMGEfFT.js    7.61 kB │ gzip:   3.35 kB
+dist/assets/AttachmentPanel-CApPbOx-.js          7.82 kB │ gzip:   3.74 kB
+dist/assets/useQuery-BiRzShP8.js                 8.30 kB │ gzip:   3.09 kB
+dist/assets/QuoteListPage-Bo9xkxq3.js            9.01 kB │ gzip:   3.84 kB
+dist/assets/ProductListPage-DozbLdSC.js          9.14 kB │ gzip:   3.70 kB
+dist/assets/sideSheet-CZg5IMVQ.js                9.31 kB │ gzip:   3.05 kB
+dist/assets/ReceivablePlanPicker-CRtAVAP_.js    10.19 kB │ gzip:   4.39 kB
+dist/assets/DuplicateCasePage-CECofEXn.js       10.84 kB │ gzip:   4.33 kB
+dist/assets/LoginPage-Cv5Pgczi.js               13.02 kB │ gzip:   4.35 kB
+dist/assets/PricingPage-Dw41INgl.js             14.61 kB │ gzip:   5.61 kB
+dist/assets/PoolRecyclePage-DL2_TKmf.js         14.65 kB │ gzip:   5.70 kB
+dist/assets/tag-uACUFb0B.js                     16.16 kB │ gzip:   5.31 kB
+dist/assets/autoComplete-BsW61vAQ.js            16.62 kB │ gzip:   5.22 kB
+dist/assets/LogisticsPage-CW6GzSo-.js           16.86 kB │ gzip:   6.07 kB
+dist/assets/textarea-QAKjJZ9j.js                16.92 kB │ gzip:   5.07 kB
+dist/assets/OpportunityListPage-GybRX-gv.js     18.15 kB │ gzip:   6.46 kB
+dist/assets/OrderDraftsPage-DH1T5oHi.js         18.34 kB │ gzip:   7.15 kB
+dist/assets/OrderListPage-CSyTTq0q.js           20.05 kB │ gzip:   6.87 kB
+dist/assets/tabs-De9OzwDs.js                    21.59 kB │ gzip:   6.42 kB
+dist/assets/AgentPage-BzUD40qD.js               22.12 kB │ gzip:   8.86 kB
+dist/assets/modal-BAag5CBX.js                   22.52 kB │ gzip:   6.67 kB
+dist/assets/TaskListPage-Ddu8dbMu.js            22.67 kB │ gzip:   8.03 kB
+dist/assets/RecycleBinPage-BfOK2f7c.js          23.27 kB │ gzip:   6.70 kB
+dist/assets/ProductInsightsPage-BB9SzJ2Y.js     23.40 kB │ gzip:   8.24 kB
+dist/assets/audit-labels-CGYNqlBd.js            25.98 kB │ gzip:  10.26 kB
+dist/assets/esm-BiTKgHY4.js                     26.27 kB │ gzip:   8.02 kB
+dist/assets/LeadListPage-DIPb92wE.js            26.79 kB │ gzip:   9.30 kB
+dist/assets/CasesPage-BGJHY7pQ.js               29.22 kB │ gzip:   9.83 kB
+dist/assets/WorkbenchPage-Dx5SNXlS.js           30.96 kB │ gzip:   9.57 kB
+dist/assets/ApprovalPage-vx0FrpsW.js            33.02 kB │ gzip:  10.77 kB
+dist/assets/CustomerListPage-B7ryMqzg.js        34.93 kB │ gzip:  11.54 kB
+dist/assets/OpportunityDetailPage-BYeSltMI.js   38.08 kB │ gzip:  11.59 kB
+dist/assets/client-BZ1OCWV5.js                  39.51 kB │ gzip:  13.00 kB
+dist/assets/KnowledgePage-BLXpNT2m.js           45.39 kB │ gzip:  14.39 kB
+dist/assets/ProductDetailPage-CTtfuJQ3.js       47.46 kB │ gzip:  14.54 kB
+dist/assets/axios-blwvYGGR.js                   50.66 kB │ gzip:  19.00 kB
+dist/assets/WeComPage-BG15MsR0.js               51.52 kB │ gzip:  15.73 kB
+dist/assets/PriceCenterPage-DzNkFzbJ.js         53.42 kB │ gzip:  15.73 kB
+dist/assets/es-Ci3EMUCl.js                      53.73 kB │ gzip:  17.17 kB
+dist/assets/CustomerDetailPage-Bj4EZlwu.js      53.95 kB │ gzip:  16.38 kB
+dist/assets/AnalyticsPage-Dks-GIo_.js           59.00 kB │ gzip:  18.23 kB
+dist/assets/OaFormSnapshot-DWPor497.js          71.82 kB │ gzip:  21.20 kB
+dist/assets/SampleListPage-DMKdUWOz.js          72.67 kB │ gzip:  22.35 kB
+dist/assets/_baseDifference-C-3DyGZC.js         85.04 kB │ gzip:  27.43 kB
+dist/assets/chunk-OB3PAWPO-QgQPuqWB.js          93.77 kB │ gzip:  31.16 kB
+dist/assets/pagination-Dfs6BO4G.js             108.39 kB │ gzip:  29.71 kB
+dist/assets/SettingsPage-C0yoYPuk.js           111.41 kB │ gzip:  34.52 kB
+dist/assets/QuoteDetailPage-GQAencY5.js        117.84 kB │ gzip:  34.25 kB
+dist/assets/OrderDetailPage-DxByS_WJ.js        140.39 kB │ gzip:  38.35 kB
+dist/assets/DocumentsPage-Di4mMLd-.js          157.49 kB │ gzip:  48.19 kB
+dist/assets/table-C0Lewthf.js                  169.19 kB │ gzip:  44.80 kB
+dist/assets/options-Dliai_Mj.js                579.41 kB │ gzip: 197.19 kB
+dist/assets/main-CkLAweSw.js                   712.85 kB │ gzip: 204.29 kB
+
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+[33m[EVAL] [0mUse of direct `eval` function is strongly discouraged as it poses security risks and may cause issues with minification.
+       [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0m node_modules/.pnpm/lottie-web@5.13.0/node_modules/lottie-web/build/player/lottie.js:14422:33 [38;5;246m][0m
+       [38;5;246m│[0m
+ [38;5;246m14422 │[0m [38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249m [0m[38;5;249mv[0m[38;5;249ma[0m[38;5;249mr[0m[38;5;249m [0m[38;5;249me[0m[38;5;249mx[0m[38;5;249mp[0m[38;5;249mr[0m[38;5;249me[0m[38;5;249ms[0m[38;5;249ms[0m[38;5;249mi[0m[38;5;249mo[0m[38;5;249mn[0m[38;5;249m_[0m[38;5;249mf[0m[38;5;249mu[0m[38;5;249mn[0m[38;5;249mc[0m[38;5;249mt[0m[38;5;249mi[0m[38;5;249mo[0m[38;5;249mn[0m[38;5;249m [0m[38;5;249m=[0m[38;5;249m [0meval[38;5;249m([0m[38;5;249m'[0m[38;5;249m[[0m[38;5;249mf[0m[38;5;249mu[0m[38;5;249mn[0m[38;5;249mc[0m[38;5;249mt[0m[38;5;249mi[0m[38;5;249mo[0m[38;5;249mn[0m[38;5;249m [0m[38;5;249m_[0m[38;5;249me[0m[38;5;249mx[0m[38;5;249mp[0m[38;5;249mr[0m[38;5;249me[0m[38;5;249ms[0m[38;5;249ms[0m[38;5;249mi[0m[38;5;249mo[0m[38;5;249mn[0m[38;5;249m_[0m[38;5;249mf[0m[38;5;249mu[0m[38;5;249mn[0m[38;5;249mc[0m[38;5;249mt[0m[38;5;249mi[0m[38;5;249mo[0m[38;5;249mn[0m[38;5;249m([0m[38;5;249m)[0m[38;5;249m{[0m[38;5;249m'[0m[38;5;249m [0m[38;5;249m+[0m[38;5;249m [0m[38;5;249mv[0m[38;5;249ma[0m[38;5;249ml[0m[38;5;249m [0m[38;5;249m+[0m[38;5;249m [0m[38;5;249m'[0m[38;5;249m;[0m[38;5;249ms[0m[38;5;249mc[0m[38;5;249mo[0m[38;5;249mp[0m[38;5;249me[0m[38;5;249md[0m[38;5;249m_[0m[38;5;249mb[0m[38;5;249mm[0m[38;5;249m_[0m[38;5;249mr[0m[38;5;249mt[0m[38;5;249m=[0m[38;5;249m$[0m[38;5;249mb[0m[38;5;249mm[0m[38;5;249m_[0m[38;5;249mr[0m[38;5;249mt[0m[38;5;249m}[0m[38;5;249m][0m[38;5;249m'[0m[38;5;249m)[0m[38;5;249m[[0m[38;5;249m0[0m[38;5;249m][0m[38;5;249m;[0m[38;5;249m [0m[38;5;249m/[0m[38;5;249m/[0m[38;5;249m [0m[38;5;249me[0m[38;5;249ms[0m[38;5;249ml[0m[38;5;249mi[0m[38;5;249mn[0m[38;5;249mt[0m[38;5;249m-[0m[38;5;249md[0m[38;5;249mi[0m[38;5;249ms[0m[38;5;249ma[0m[38;5;249mb[0m[38;5;249ml[0m[38;5;249me[0m[38;5;249m-[0m[38;5;249ml[0m[38;5;249mi[0m[38;5;249mn[0m[38;5;249me[0m[38;5;249m [0m[38;5;249mn[0m[38;5;249mo[0m[38;5;249m-[0m[38;5;249me[0m[38;5;249mv[0m[38;5;249ma[0m[38;5;249ml[0m
+ [38;5;240m      │[0m                                 ──┬─  
+ [38;5;240m      │[0m                                   ╰─── Use of direct `eval` here.
+ [38;5;240m      │[0m 
+ [38;5;240m      │[0m [38;5;115mHelp[0m: Consider using indirect eval. For more information, check the documentation: https://rolldown.rs/guide/troubleshooting#avoiding-direct-eval
+[38;5;246m───────╯[0m
+
+[33m[MODULE_LEVEL_DIRECTIVE] [0mThe semantics of the module level directive "" in "node_modules/.pnpm/@mdx-js+mdx@3.1.1/node_modules/@mdx-js/mdx/lib/util/resolve-evaluate-options.js" may not be preserved when bundling.
+    [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0m node_modules/.pnpm/@mdx-js+mdx@3.1.1/node_modules/@mdx-js/mdx/lib/util/resolve-evaluate-options.js:48:1 [38;5;246m][0m
+    [38;5;246m│[0m
+ [38;5;246m48 │[0m ''
+ [38;5;240m   │[0m ─┬  
+ [38;5;240m   │[0m  ╰── module level directive may not be preserved
+ [38;5;240m   │[0m 
+ [38;5;240m   │[0m [38;5;115mHelp[0m: For more information, see https://rolldown.rs/in-depth/directives#other-directives
+[38;5;246m────╯[0m
+
+[33m[MODULE_LEVEL_DIRECTIVE] [0mThe semantics of the module level directive "" in "node_modules/.pnpm/@mdx-js+mdx@3.1.1/node_modules/@mdx-js/mdx/lib/util/estree-util-create.js" may not be preserved when bundling.
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0m node_modules/.pnpm/@mdx-js+mdx@3.1.1/node_modules/@mdx-js/mdx/lib/util/estree-util-create.js:6:1 [38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m6 │[0m ''
+ [38;5;240m  │[0m ─┬  
+ [38;5;240m  │[0m  ╰── module level directive may not be preserved
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: For more information, see https://rolldown.rs/in-depth/directives#other-directives
+[38;5;246m───╯[0m
+
+[33m[MODULE_LEVEL_DIRECTIVE] [0mThe semantics of the module level directive "" in "node_modules/.pnpm/@mdx-js+mdx@3.1.1/node_modules/@mdx-js/mdx/lib/util/estree-util-is-declaration.js" may not be preserved when bundling.
+    [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0m node_modules/.pnpm/@mdx-js+mdx@3.1.1/node_modules/@mdx-js/mdx/lib/util/estree-util-is-declaration.js:11:1 [38;5;246m][0m
+    [38;5;246m│[0m
+ [38;5;246m11 │[0m ''
+ [38;5;240m   │[0m ─┬  
+ [38;5;240m   │[0m  ╰── module level directive may not be preserved
+ [38;5;240m   │[0m 
+ [38;5;240m   │[0m [38;5;115mHelp[0m: For more information, see https://rolldown.rs/in-depth/directives#other-directives
+[38;5;246m────╯[0m
+
+[33m[MODULE_LEVEL_DIRECTIVE] [0mThe semantics of the module level directive "" in "node_modules/.pnpm/hast-util-to-estree@3.1.3/node_modules/hast-util-to-estree/lib/handlers/text.js" may not be preserved when bundling.
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0m node_modules/.pnpm/hast-util-to-estree@3.1.3/node_modules/hast-util-to-estree/lib/handlers/text.js:9:1 [38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m9 │[0m ''
+ [38;5;240m  │[0m ─┬  
+ [38;5;240m  │[0m  ╰── module level directive may not be preserved
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: For more information, see https://rolldown.rs/in-depth/directives#other-directives
+[38;5;246m───╯[0m
+
+[33m[MODULE_LEVEL_DIRECTIVE] [0mThe semantics of the module level directive "" in "node_modules/.pnpm/hast-util-to-estree@3.1.3/node_modules/hast-util-to-estree/lib/handlers/comment.js" may not be preserved when bundling.
+    [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0m node_modules/.pnpm/hast-util-to-estree@3.1.3/node_modules/hast-util-to-estree/lib/handlers/comment.js:12:1 [38;5;246m][0m
+    [38;5;246m│[0m
+ [38;5;246m12 │[0m ''
+ [38;5;240m   │[0m ─┬  
+ [38;5;240m   │[0m  ╰── module level directive may not be preserved
+ [38;5;240m   │[0m 
+ [38;5;240m   │[0m [38;5;115mHelp[0m: For more information, see https://rolldown.rs/in-depth/directives#other-directives
+[38;5;246m────╯[0m
+
+✓ built in 896ms
+{"bundle": "/private/tmp/crm-fix-release-20261205/bundle.tar.gz", "commit": "f1dc03dd1c0d89dbcdb5a78aaea9b615127ae2c9", "sha256": "bf31ca69aea082978c1309c6ddb6394b8a600ec0b0811f238c1bd49cea1167b7"}

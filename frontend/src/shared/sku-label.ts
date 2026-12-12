@@ -1,3 +1,9 @@
+/** 报价选项只显示 SKU 名称和编码，避免重复拼接系列名与规格。 */
+export function quoteSkuLabel(sku: { name?: string | null; product_name?: string | null; sku_code?: string | null }): string {
+  const name = sku.name?.trim() || sku.product_name?.trim() || '未命名产品'
+  return sku.sku_code ? `${name}（${sku.sku_code}）` : name
+}
+
 /** 面向业务人员：名称、规格优先；编码仅辅助区分及搜索。 */
 export function skuLabel(sku: {
   product_name?: string | null

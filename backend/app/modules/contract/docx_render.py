@@ -239,6 +239,19 @@ def render_contract(context: dict[str, str], items: list[dict]) -> tuple[bytes, 
 
     # 明细行填完再整体替换：合计、税费这些占位符在别的行里，一起走同一张映射表。
     # 键里带【】的是"红字提示短语"，其余是 {{变量}} 名。
+    kind = {'不开票':'none','普票':'normal','专票':'special'}.get(context.get('开票类型'))
+    if kind in ('none', 'normal', 'special'):
+        phrases = {'none':'无需开具发票', 'normal':'增值税普通发票', 'special':'增值税专用发票'}
+        for paragraph in list(document.paragraphs):
+            if '□ 本合同价格为' in paragraph.text:
+                if phrases[kind] not in paragraph.text:
+                    paragraph._element.getparent().remove(paragraph._element)
+                else:
+                    for run in paragraph.runs:
+                        if '□' in run.text:
+                            run.text = run.text.replace('□', '☑')
+            elif kind == 'none' and paragraph.text.startswith('2.5') and '等额发票' in paragraph.text:
+                paragraph.text = '2.5　按本合同开票约定，无需开具发票。'
     mapping = {k: str(v) for k, v in context.items() if not k.startswith("【")}
     literals = {k: str(v) for k, v in context.items() if k.startswith("【")}
     _replace_in_container(document, mapping, literals)

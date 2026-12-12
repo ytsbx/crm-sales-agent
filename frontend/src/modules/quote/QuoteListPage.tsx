@@ -2,13 +2,13 @@ import { useEffect, useState } from 'react'
 import PageHeader from '../../shared/components/PageHeader'
 import { formatMoney } from '../../shared/components/money'
 import SectionCard from '../../shared/components/SectionCard'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { emptyText } from '../../shared/hooks/emptyText'
 import { Button, Input, Modal, Select, Table, Tabs, Toast } from '@douyinfe/semi-ui'
 
-import { listOpportunities } from '../../shared/api/opportunity'
+import { getCustomer, listCustomers } from '../../shared/api/customer'
 import { createQuote, listQuotes, type Quote } from '../../shared/api/quote'
 import { usePermissions } from '../../shared/hooks/permissions'
 import type { TagTone } from '../../shared/types'
@@ -48,9 +48,12 @@ const STATUS_TONE: Record<string, TagTone> = {
 
 export default function QuoteListPage() {
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const requestedCustomer = Number(searchParams.get('customer_id'))
+  const customerFromLink = Number.isSafeInteger(requestedCustomer) && requestedCustomer > 0 ? requestedCustomer : undefined
   const queryClient = useQueryClient()
   const { can } = usePermissions()
-  const canViewOpportunities = can('opportunity:view')
+  const canViewCustomers = can('customer:view')
 
   const [keywordInput, setKeywordInput] = useState('')
   const [keyword, setKeyword] = useState('')
@@ -68,11 +71,11 @@ export default function QuoteListPage() {
     }, 300)
     return () => clearTimeout(timer)
   }, [keywordInput])
-  const [createVisible, setCreateVisible] = useState(false)
-  const [selectedOpportunity, setSelectedOpportunity] = useState<{ label: string; value: number } | null>(null)
+  const [createVisible, setCreateVisible] = useState(Boolean(customerFromLink) && can('quote:manage'))
+  const [selectedCustomer, setSelectedCustomer] = useState<{ label: string; value: number } | null>(null)
   const [quoteOwnerId, setQuoteOwnerId] = useState<number | undefined>(undefined)
-  const [opportunitySearch, setOpportunitySearch] = useState('')
-  const [opportunityKeyword, setOpportunityKeyword] = useState('')
+  const [customerSearch, setCustomerSearch] = useState('')
+  const [customerKeyword, setCustomerKeyword] = useState('')
 
   /* 1024 宽时内容区约 704px，七列固定宽度合计 825px，「有效期 / 负责人」
      两列被裁到卡片外（2026-11-18）。窄屏切紧凑档：列宽收紧，负责人并进
@@ -95,37 +98,51 @@ export default function QuoteListPage() {
     }),
   })
   useEffect(() => {
-    const timer = setTimeout(() => setOpportunityKeyword(opportunitySearch.trim()), 250)
+    const timer = setTimeout(() => setCustomerKeyword(customerSearch.trim()), 250)
     return () => clearTimeout(timer)
-  }, [opportunitySearch])
-  const opportunitiesQuery = useInfiniteQuery({
-    queryKey: ['opportunities-for-quote', opportunityKeyword],
+  }, [customerSearch])
+  const customersQuery = useInfiniteQuery({
+    queryKey: ['customers-for-quote', customerKeyword],
     initialPageParam: 1,
-    queryFn: ({ pageParam }) => listOpportunities({
-      status: 'open', keyword: opportunityKeyword, search_customer_name: true, page: pageParam, page_size: 20,
+    queryFn: ({ pageParam }) => listCustomers({
+      keyword: customerKeyword, page: pageParam, page_size: 20,
     }),
     getNextPageParam: (last, pages) =>
       last.items.length > 0 && pages.length * 20 < last.total ? pages.length + 1 : undefined,
-    enabled: createVisible && canViewOpportunities,
+    enabled: createVisible && canViewCustomers,
   })
-  const opportunityOptions = optionsWithCodeOnDuplicate(
-    opportunitiesQuery.data?.pages.flatMap((result) => result.items) ?? [],
-    (item) => `${item.title}（${item.customer_name ?? ''}）`,
+  const initialCustomerQuery = useQuery({
+    queryKey: ['customer', customerFromLink],
+    queryFn: () => getCustomer(customerFromLink!),
+    enabled: Boolean(customerFromLink) && createVisible && canViewCustomers,
+  })
+  const initialCustomer = initialCustomerQuery.data
+  const quoteCustomer = selectedCustomer ?? (initialCustomer ? { label: initialCustomer.name, value: initialCustomer.id } : null)
+
+  const closeCreate = () => {
+    setCreateVisible(false)
+    setSelectedCustomer(null)
+    if (customerFromLink) setSearchParams({}, { replace: true })
+  }
+
+  const customerOptions = optionsWithCodeOnDuplicate(
+    customersQuery.data?.pages.flatMap((result) => result.items) ?? [],
+    (item) => item.name,
     (item) => item.id,
   )
-  if (selectedOpportunity && !opportunityOptions.some(({ value }) => value === selectedOpportunity.value)) {
-    opportunityOptions.push(selectedOpportunity)
+  if (quoteCustomer && !customerOptions.some(({ value }) => value === quoteCustomer.value)) {
+    customerOptions.push(quoteCustomer)
   }
 
   const createMutation = useMutation({
-    mutationFn: () =>
+    mutationFn: (customerId: number) =>
       createQuote({
-        opportunity_id: selectedOpportunity!.value,
+        customer_id: customerId,
         owner_id: quoteOwnerId,
       }),
     onSuccess: (data) => {
       // 缺少已维护售价的需求行不会自动写入报价；服务端会在 warnings 中提示人工定价。
-      Toast.success('报价草稿已生成，请核对明细和定价提示')
+      Toast.success('报价草稿已建立')
       for (const warning of data.warnings ?? []) {
         Toast.warning({ content: warning, duration: 6 })
       }
@@ -135,8 +152,7 @@ export default function QuoteListPage() {
       for (const warning of data.master_warnings ?? []) {
         Toast.warning({ content: warning, duration: 8 })
       }
-      setCreateVisible(false)
-      setSelectedOpportunity(null)
+      closeCreate()
       void queryClient.invalidateQueries({ queryKey: ['quotes'] })
       navigate(`/quotes/${data.quote_id}`)
     },
@@ -167,7 +183,7 @@ export default function QuoteListPage() {
     },
     {
       // 商机名同理：并到客户名下面做小字，省掉一整个自适应列
-      title: '客户 / 商机',
+      title: '客户',
       dataIndex: 'customer_name',
       width: compact ? 168 : 175,
       render: (v: string | null, record: Quote) => (
@@ -175,8 +191,8 @@ export default function QuoteListPage() {
           <div className="cell-strong" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={v ?? '-'}>
             {v ?? '-'}
           </div>
-          <div
-            title={`${record.opportunity_title ?? '未关联商机'}${compact ? ` · 负责人 ${record.owner_name ?? '-'}` : ''}`}
+          {(record.opportunity_title || compact) && <div
+            title={[record.opportunity_title, compact ? `负责人 ${record.owner_name ?? '-'}` : null].filter(Boolean).join(' · ')}
             style={{
               marginTop: 2,
               fontSize: 12,
@@ -186,9 +202,8 @@ export default function QuoteListPage() {
               whiteSpace: 'nowrap',
             }}
           >
-            {record.opportunity_title ?? '未关联商机'}
-            {compact ? ` · 负责人 ${record.owner_name ?? '-'}` : ''}
-          </div>
+            {[record.opportunity_title, compact ? `负责人 ${record.owner_name ?? '-'}` : null].filter(Boolean).join(' · ')}
+          </div>}
         </div>
       ),
     },
@@ -241,7 +256,7 @@ export default function QuoteListPage() {
     <div className="page-container">
       <PageHeader
         title="报价中心"
-        subtitle="查看报价进度，或从商机新建报价。"
+        subtitle="查看报价进度，或选择客户新建报价。"
       />
 
       <SectionCard>
@@ -301,13 +316,18 @@ export default function QuoteListPage() {
             <Button type="primary"
               theme="outline"
               onClick={() => {
-                setOpportunitySearch('')
-                setOpportunityKeyword('')
+                setSelectedCustomer(null)
+                setQuoteOwnerId(undefined)
+                setCustomerSearch('')
+                setCustomerKeyword('')
                 setCreateVisible(true)
               }}
             >
-              新建报价
+              新建现货报价
             </Button>
+          )}
+          {can('quote:manage') && (
+            <Button theme="outline" onClick={() => navigate('/inquiries?new=1')}>登记定制需求</Button>
           )}
         </div>
 
@@ -348,64 +368,55 @@ export default function QuoteListPage() {
             </span>
             <div>
               新建报价
-              <div className="modal-subtitle">选择商机，带入已登记的需求商品</div>
+              <div className="modal-subtitle">选择客户，建立报价草稿</div>
             </div>
           </div>
         }
         // 不写 width 时 Semi 用 448（比全站小表单还窄 72）
         width={560}
         visible={createVisible}
-        onCancel={() => { if (!createMutation.isPending) setCreateVisible(false) }}
+        onCancel={() => { if (!createMutation.isPending) closeCreate() }}
         onOk={() => {
           if (createMutation.isPending) return
-          if (!selectedOpportunity) {
-            Toast.warning('请选择商机')
+          if (!quoteCustomer) {
+            Toast.warning('请选择客户')
             return
           }
-          createMutation.mutate()
+          createMutation.mutate(quoteCustomer.value)
         }}
         confirmLoading={createMutation.isPending}
-        /* 没选商机时按钮是灰的，并且把「缺什么」写在按钮上方常驻一行 ——
-           原来只在点了以后弹 Toast，主人定的规矩是禁用控件要当场说明原因。 */
-        okButtonProps={{ disabled: !canViewOpportunities || !selectedOpportunity }}
+        okButtonProps={{ disabled: !canViewCustomers || !quoteCustomer }}
         okText="新建报价"
       >
         <div className="form-cards">
           <section className="form-card">
-            <div className="form-card-title">报价依据</div>
+            <div className="form-card-title">报价信息</div>
             <div className="form-card-grid is-single">
               <div className="full">
-                <div className="form-field-label">选择商机（明细取自该商机的需求商品）</div>
-                {/* 原来写「去「查价」页」—— 左侧菜单里没有叫「查价」的页，
-                    那个入口其实叫「价格中心」（2026-11-20 截图）。按菜单名写。 */}
-                <p className="workflow-guide" style={{ marginBottom: 10 }}>
-                  报价必须关联商机。还没有合适商机？去
-                  <Link to="/prices?tab=lookup" style={{ margin: '0 4px' }}>「价格中心」</Link>
-                  搜 SKU 选品，那里能一键新建快捷商机。
-                </p>
-                {canViewOpportunities ? <Select
-          placeholder="按商机或客户名称搜索"
-          value={selectedOpportunity?.value}
-          onChange={(value) => setSelectedOpportunity(opportunityOptions.find((option) => option.value === value) ?? null)}
-          optionList={opportunityOptions}
+                <div className="form-field-label">客户</div>
+                {canViewCustomers ? <Select
+          placeholder="按客户名称搜索"
+          value={quoteCustomer?.value}
+          onChange={(value) => setSelectedCustomer(customerOptions.find((option) => option.value === value) ?? null)}
+          optionList={customerOptions}
           filter
           remote
-          onSearch={setOpportunitySearch}
-          loading={opportunitiesQuery.isFetching}
-          outerBottomSlot={opportunitiesQuery.isError ? (
+          onSearch={setCustomerSearch}
+          loading={customersQuery.isFetching}
+          outerBottomSlot={customersQuery.isError ? (
             <Button theme="borderless" onClick={() => {
-              if (opportunitiesQuery.isFetchNextPageError) void opportunitiesQuery.fetchNextPage()
-              else void opportunitiesQuery.refetch()
+              if (customersQuery.isFetchNextPageError) void customersQuery.fetchNextPage()
+              else void customersQuery.refetch()
             }}>加载失败，点击重试</Button>
-          ) : opportunitiesQuery.hasNextPage ? (
-            <Button theme="borderless" loading={opportunitiesQuery.isFetchingNextPage} onClick={() => {
-              if (!opportunitiesQuery.isFetching && opportunitySearch.trim() === opportunityKeyword) {
-                void opportunitiesQuery.fetchNextPage()
+          ) : customersQuery.hasNextPage ? (
+            <Button theme="borderless" loading={customersQuery.isFetchingNextPage} onClick={() => {
+              if (!customersQuery.isFetching && customerSearch.trim() === customerKeyword) {
+                void customersQuery.fetchNextPage()
               }
-            }}>加载更多商机</Button>
+            }}>加载更多客户</Button>
           ) : undefined}
           style={{ width: '100%' }}
-                /> : <p className="workflow-guide">当前账号没有查看商机的权限。请联系管理员开通，再新建报价。</p>}
+                /> : <p className="workflow-guide">当前账号没有查看客户的权限。</p>}
               </div>
               <div className="full">
                 <div className="form-field-label">负责人</div>
@@ -418,10 +429,10 @@ export default function QuoteListPage() {
                   style={{ width: '100%' }}
                 />
               </div>
-              {canViewOpportunities && !selectedOpportunity && (
+              {canViewCustomers && !quoteCustomer && (
                 <div className="full">
                   <p className="workflow-guide" style={{ margin: 0 }}>
-                    先在上面选一个商机，「新建报价」才可用。
+                    请选择客户后新建报价。
                   </p>
                 </div>
               )}

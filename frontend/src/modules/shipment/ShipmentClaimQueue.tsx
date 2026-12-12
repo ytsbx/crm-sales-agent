@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Button, Checkbox, DatePicker, Input, Modal, Select, SideSheet, Table, Toast } from '@douyinfe/semi-ui'
+import { Banner, Button, Checkbox, DatePicker, Input, Modal, Select, SideSheet, Table, Toast } from '@douyinfe/semi-ui'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 
@@ -94,6 +94,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState('')
   const [target, setTarget] = useState<PendingShipment | null>(null)
+  const [claimResultLink, setClaimResultLink] = useState<string>()
   const [customer, setCustomer] = useState<number | null>(null)
   const [keyword, setKeyword] = useState('')
   // 新建客户走客户中心的同一个弹窗（CustomerCreateModal），这里不再自建表单
@@ -208,7 +209,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
             skipped += 1 // 别人刚认领或状态变了：跳过，不打断整批
           }
         }
-        return { done, backfilled: res.backfilled, skipped }
+        return { done, backfilled: res.backfilled, skipped, customerId: row.customer_id ?? customer }
       }
       if (customer == null) throw new Error('请先选择客户')
       // 聚水潭已填报业务员的单：只挂客户，业务员一律不动（不让再认领）。
@@ -240,23 +241,31 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
           backfilled += next.backfilled
         }
       }
-      return { done, backfilled, skipped: 0 }
+      return { done, backfilled, skipped: 0, customerId: customer }
     },
-    onSuccess: ({ done, backfilled, skipped }) => {
+    onSuccess: ({ done, backfilled, skipped, customerId }, row) => {
       const skippedText = skipped ? `，${skipped} 张已被别人认领` : ''
       Toast.success(backfilled
         ? `已认领 ${done} 张，同时关联同买家/分销商历史单 ${backfilled} 张${skippedText}`
         : `已认领 ${done} 张${skippedText}`)
+      const orderFilter = done === 1 && !backfilled && row.o_id ? `&jst_order=${row.o_id}` : ''
+      setClaimResultLink(customerId && can('customer:view') ? `/customers/${customerId}?tab=orders${orderFilter}` : undefined)
       setTarget(null)
       if (queue.data?.items.length === 1 && page > 1) setPage(page - 1)
       void queryClient.invalidateQueries({ queryKey: ['shipment-claim-queue'] })
       void queryClient.invalidateQueries({ queryKey: ['shipment-related'] })
       void queryClient.invalidateQueries({ queryKey: ['workbench-shipment-board'] })
       void queryClient.invalidateQueries({ queryKey: ['jst-orders'] })
+      void queryClient.invalidateQueries({ queryKey: ['customers'] })
+      void queryClient.invalidateQueries({ queryKey: ['customer'] })
+      void queryClient.invalidateQueries({ queryKey: ['customer-shipments'] })
     },
     onError: (error: Error) => {
       Toast.error(error.message)
       void queryClient.invalidateQueries({ queryKey: ['shipment-claim-queue'] })
+      void queryClient.invalidateQueries({ queryKey: ['customers'] })
+      void queryClient.invalidateQueries({ queryKey: ['customer'] })
+      void queryClient.invalidateQueries({ queryKey: ['customer-shipments'] })
     },
   })
   // 改挂客户 / 取消客户归属：只动这一张单，后端不回填历史单
@@ -269,6 +278,9 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
       void queryClient.invalidateQueries({ queryKey: ['shipment-claim-queue'] })
       void queryClient.invalidateQueries({ queryKey: ['workbench-shipment-board'] })
       void queryClient.invalidateQueries({ queryKey: ['jst-orders'] })
+      void queryClient.invalidateQueries({ queryKey: ['customers'] })
+      void queryClient.invalidateQueries({ queryKey: ['customer'] })
+      void queryClient.invalidateQueries({ queryKey: ['customer-shipments'] })
     },
     onError: (error: Error) => Toast.error(error.message),
   })
@@ -302,6 +314,11 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
     <>
       <SideSheet title={breakdown ? `${breakdown.label} · 订单明细` : '待认领出库单'}
         className="claim-queue" visible onCancel={onClose} width="min(1400px, 96vw)">
+        {claimResultLink && (
+          <Banner type="success" fullMode={false}
+            onClose={() => setClaimResultLink(undefined)}
+            description={<Link to={claimResultLink} onClick={onClose}>在客户档案查看已认领订单</Link>} />
+        )}
         {breakdown ? (
           <>
             <div className="claim-queue__meta">
@@ -312,7 +329,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
               <span className="claim-queue__chip claim-queue__chip--count">共 {total} 张</span>
               {queue.data?.scoped && <span className="claim-queue__hint">仅显示你可查看的订单</span>}
               {breakdown.view === 'customers' && breakdown.entry !== 'unassigned' && (
-                <Link className="claim-queue__link" to={`/customers/${breakdown.entry}`} onClick={onClose}>查看客户档案</Link>
+                <Link className="claim-queue__link" to={`/customers/${breakdown.entry}?tab=orders`} onClick={onClose}>查看客户档案</Link>
               )}
             </div>
             {/* 待归属供销：先按分销商分堆，业务员不用在 290 张里翻（2026-12-12） */}

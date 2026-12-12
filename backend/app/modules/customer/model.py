@@ -71,6 +71,7 @@ class Customer(Base, IdMixin, TimestampMixin):
         BigInteger, ForeignKey("users.id"), nullable=True
     )
     created_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    freight_terms: Mapped[str | None] = mapped_column(String(100), nullable=True)
     remark: Mapped[str | None] = mapped_column(Text, nullable=True)
     last_followup_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True

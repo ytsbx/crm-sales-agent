@@ -1,0 +1,21 @@
+{
+  "read_only": true,
+  "initial_observation": {
+    "stock_rows": 0,
+    "stock_cursors": 0
+  },
+  "first_scheduled_run": "2026-12-05 15:16:00 Asia/Shanghai",
+  "completed": "2026-12-05 15:16:31 Asia/Shanghai",
+  "shandong": {
+    "queried_skus": 1321,
+    "with_quantity": 1115,
+    "zero": 332
+  },
+  "jinhua": {
+    "queried_skus": 1321,
+    "with_quantity": 923,
+    "zero": 497
+  },
+  "both_cursors": "idle/no error",
+  "local_fix_deployed": false
+}

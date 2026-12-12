@@ -27,6 +27,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import asyncio
+from app.modules.quote.tax import invoice_note, inclusive_price
+
 from app.core.textfit import fit_column
 from app.core.data_scope import ensure_in_scope, scoped_owner_ids
 from app.core.timebase import to_business
@@ -999,7 +1001,7 @@ async def build_quote_doc(session: AsyncSession, quote_version_id: int) -> dict:
                 # 明细金额由版本快照里的数量×单价得出，两者都取自同一快照，
                 # 所以它不会随之后的价格维护变化
                 "amount": amount,
-                "remark": "",
+                "remark": (f"含税参考单价：{inclusive_price(row.quoted_price, version_row.invoice_tax_rate):f}" if getattr(version_row, "invoice_type", None) else ""),
                 "sku_id": row.sku_id,
             }
         )
@@ -1097,16 +1099,16 @@ async def build_quote_doc(session: AsyncSession, quote_version_id: int) -> dict:
         #: 与 `quote/router.py` 的 PDF 路径共用同一个判据函数，两处不会各说一套。
         "unit_price_note": (
             None if version_row.pricing_basis == "legacy"
-            else "以上产品单价均不含运费"
+            else "以上产品单价均不含运费" + ("；" + invoice_note(version_row) if getattr(version_row, "invoice_type", None) else "")
         ),
-        "charges": _quote_doc_charge_lines(charge_rows),
+        "charges": _quote_doc_charge_lines(charge_rows, separate_tax=getattr(version_row, "invoice_type", None) is not None),
         # 合计取版本行的 total_amount（版本生成时就定死了）
         "total_amount": version_row.total_amount,
         "sections": sections,
     }
 
 
-def _quote_doc_charge_lines(charge_rows: list) -> list[dict]:
+def _quote_doc_charge_lines(charge_rows: list, *, separate_tax=False) -> list[dict]:
     """对客文件上的费用行：**运费单独一行、其余归入"其他费用"**。
 
     只按**费用分类码**认运费（`is_logistics_charge`），不按说明文字里含"运费"
@@ -1126,6 +1128,7 @@ def _quote_doc_charge_lines(charge_rows: list) -> list[dict]:
     logistics_total = Decimal(0)
     logistics_desc: str | None = None
     other_total = Decimal(0)
+    tax_lines = []
     for charge in charge_rows:
         if charge.is_discount:
             discount_lines.append(
@@ -1136,6 +1139,8 @@ def _quote_doc_charge_lines(charge_rows: list) -> list[dict]:
                     "is_discount": True,
                 }
             )
+        elif separate_tax and charge.charge_type == 'tax':
+            tax_lines.append({'label': '税费（' + (charge.description or '') + '）', 'amount': charge.amount, 'is_discount': False})
         elif is_logistics_charge(charge):
             logistics_total += charge.amount or Decimal(0)
             logistics_desc = logistics_desc or charge.description
@@ -1159,7 +1164,7 @@ def _quote_doc_charge_lines(charge_rows: list) -> list[dict]:
         head.append(
             {"label": "其他费用", "amount": other_total, "is_discount": False}
         )
-    return head + discount_lines
+    return head + tax_lines + discount_lines
 
 
 async def ensure_quote_doc_cost_complete(session: AsyncSession, doc) -> None:

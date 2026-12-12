@@ -4,16 +4,10 @@ import { useTabLabel } from '../../shared/hooks/useTabLabel'
 import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import {
-  ConfirmRequiredModal,
-  isConfirmRequired,
-  confirmMessageOf,
-} from '../../shared/components/ConfirmRequiredModal'
 import type { ReactNode } from 'react'
 import { Banner, Button, Checkbox, DatePicker, Dropdown, Input, InputNumber, Modal, Popconfirm, Select, Table, Tabs, Tag, TextArea, Toast } from '@douyinfe/semi-ui'
 import AllocationAdjustModal from './AllocationAdjustModal'
 import OrderJstShipmentsPanel from './OrderJstShipmentsPanel'
-import OrderJstWritebackModal from './OrderJstWritebackModal'
 import { ApiError } from '../../shared/api/client'
 import FormLabel from '../../shared/components/FormLabel'
 import { emptyText } from '../../shared/hooks/emptyText'
@@ -50,7 +44,6 @@ import {
   recordShipmentFreight,
   rescheduleOrderShipment,
   shipOrderShipment,
-  syncErp,
   getErpReadiness,
   updateOrderMilestone,
   updateOrderMilestoneScope,
@@ -61,8 +54,6 @@ import {
   type Receivable,
   type ShipmentBatchRow,
   type ShipmentOverview,
-  listOrderWritebackJobs,
-  retryOrderWritebackJob,
   updateOrderJstLink,
   voidPayment,
 } from '../../shared/api/order'
@@ -400,22 +391,6 @@ export default function OrderDetailPage() {
   const [statusVisible, setStatusVisible] = useState(false)
   const [jstLinkVisible, setJstLinkVisible] = useState(false)
   const [jstLinkValue, setJstLinkValue] = useState('')
-  const [wbVisible, setWbVisible] = useState(false)
-  const wbJobsQuery = useQuery({
-    queryKey: ['order-jst-writeback', orderId],
-    queryFn: () => listOrderWritebackJobs(orderId),
-  })
-  const wbJobs = wbJobsQuery.data?.items ?? []
-  const wbSuccess = wbJobs.find(j => j.kind === 'create' && j.status === 'success')
-  const wbLatest = wbJobs[0]
-  const wbRetryMutation = useMutation({
-    mutationFn: (jobId: number) => retryOrderWritebackJob(jobId),
-    onSuccess: () => {
-      Toast.success('已重新入队')
-      void queryClient.invalidateQueries({ queryKey: ['order-jst-writeback', orderId] })
-    },
-    onError: (error: Error) => Toast.error(error.message),
-  })
   const jstLinkMutation = useMutation({
     mutationFn: () => updateOrderJstLink(orderId, jstLinkValue.trim() || null),
     onSuccess: () => {
@@ -1311,28 +1286,6 @@ export default function OrderDetailPage() {
     onError: (error: Error) => Toast.error(error.message),
   })
 
-  // 推送 ERP/MES 是**写外部系统**的动作（配置齐全时真的在对方系统建单，
-  // 本系统撤回不了）。后端不带 confirm 返回 42206 + 订单号/客户/金额说明，
-  // 这里弹出来，用户确认后带 confirm 重发。
-  const [erpGate, setErpGate] = useState('')
-
-  const syncMutation = useMutation({
-    mutationFn: (confirm: boolean) => syncErp(orderId, confirm),
-    onSuccess: (data) => {
-      // already_synced 是幂等命中：订单早就推过了，不是失败
-      if (data.already_synced) {
-        Toast.info(data.message ?? '该订单已推送过，未重复建单')
-      } else {
-        Toast.success(data.message ?? '已推送到 ERP/MES')
-      }
-      void queryClient.invalidateQueries({ queryKey: ['order', orderId] })
-    },
-    onError: (error: Error) => {
-      if (isConfirmRequired(error)) setErpGate(confirmMessageOf(error))
-      else Toast.error(error.message)
-    },
-  })
-
   const statusSyncMutation = useMutation({
     mutationFn: () => refreshStatus(orderId),    onSuccess: (data) => {
       if (data.changed) {
@@ -1375,12 +1328,11 @@ export default function OrderDetailPage() {
     orderScopeKeys.length !== scheduleForm.included_nodes.length
     || orderScopeKeys.some((key) => !scheduleForm.included_nodes.includes(key))
 
-  // 同步失败前先说明缺接入还是缺单号，按钮使用同一个判据。
   const statusSyncReasons = erpUnavailable
     ? [erpUnavailableHint]
     : order?.erp_order_id
     ? []
-    : ['要先有 ERP/MES 单号：点「推送 ERP/MES」等对方回单号']
+    : ['此订单尚未登记 ERP/MES 单号']
 
   /**
    * 「交期与跟单计划」里「提交待确认计划」的受阻原因。
@@ -2313,16 +2265,6 @@ export default function OrderDetailPage() {
 
   return (
     <div className="page-container">
-      <ConfirmRequiredModal
-        visible={Boolean(erpGate)}
-        message={erpGate}
-        onCancel={() => setErpGate('')}
-        onConfirm={() => {
-          setErpGate('')
-          syncMutation.mutate(true)
-        }}
-        confirmText="确认推送"
-      />
       {/* 与客户/商机/报价详情页同排布：标题 + 标签一行，关键信息行在标题下方左对齐 */}
       <DetailHeader
         title={order.order_no}
@@ -2334,7 +2276,7 @@ export default function OrderDetailPage() {
                 {hasUnreceived ? `历史遗留${waitingForPayment.replace('待收款 ', '未收 ')}` : '回款已确认'}
               </Tag>
             )}
-            {order.erp_order_id ? <Tag color="blue">ERP/MES：{order.erp_order_id}</Tag> : <Tag>未推送 ERP/MES</Tag>}
+            {order.erp_order_id ? <Tag color="blue">ERP/MES：{order.erp_order_id}</Tag> : null}
           </>
         }
         metaFull
@@ -2373,24 +2315,6 @@ export default function OrderDetailPage() {
                 </Button>
               )}
             </span>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-              聚水潭写回：
-              {wbSuccess ? (
-                <Tag color="green" size="small">已写回 {wbSuccess.jst_o_id}</Tag>
-              ) : wbLatest?.status === 'pending' ? (
-                <Tag color="blue" size="small">排队中</Tag>
-              ) : wbLatest?.status === 'failed' ? (
-                <>
-                  <span title={wbLatest.last_error ?? undefined}><Tag color="orange" size="small">失败</Tag></span>
-                  {canManage && (
-                    <Button size="small" theme="borderless" loading={wbRetryMutation.isPending}
-                      onClick={() => wbRetryMutation.mutate(wbLatest.id)}>重试</Button>
-                  )}
-                </>
-              ) : (
-                <Tag size="small">未写回</Tag>
-              )}
-            </span>
             {order.quote_id ? (
               <span>
                 来源报价：
@@ -2410,37 +2334,19 @@ export default function OrderDetailPage() {
         extra={
           canManage && (
             <>
-              {/* 主按钮随履约阶段走（2026-11-17 视觉审视 D-02）：原来 5 个按钮一样大、
-                  一样显眼，其中「取消订单」是不可逆的，却和「推送 ERP/MES」并排站。
-                  现在按状态只突出一个，其余进「更多操作」；每个按钮原来的权限判据一个字没动。 */}
               {(() => {
                 const stage = order.status
                 // 该做的那一件事
                 const primary =
                   stage === 'cancelled'
                     ? null
-                    : !order.erp_order_id && !erpUnavailable
-                      ? 'push_erp'
-                      : stage === 'pending' || stage === 'in_production'
-                        ? 'update_status'
-                        : stage === 'shipped'
-                          ? 'update_status'
-                          : 'repurchase'
+                    : ['pending', 'in_production', 'shipped'].includes(stage)
+                      ? 'update_status'
+                      : 'repurchase'
 
                 // 「更多」里的长尾动作（顺序即展示顺序）
                 const more: { key: string; label: string; node: ReactNode }[] = []
 
-                if (!primary || primary !== 'push_erp') {
-                  more.push({
-                    key: 'push_erp',
-                    label: '推送 ERP/MES',
-                    node: (
-                      <Button onClick={() => syncMutation.mutate(false)} loading={syncMutation.isPending}>
-                        推送 ERP/MES
-                      </Button>
-                    ),
-                  })
-                }
                 if (primary !== 'update_status' && stage !== 'cancelled') {
                   more.push({
                     key: 'update_status',
@@ -2450,16 +2356,16 @@ export default function OrderDetailPage() {
                 }
                 more.push({
                   key: 'sync_erp',
-                  label: '从 ERP 同步',
+                  label: '同步履约状态',
                   node: (
                     <GuardedButton
                       onClick={() => statusSyncMutation.mutate()}
                       loading={statusSyncMutation.isPending}
                       disabled={statusSyncReasons.length > 0}
                       blockedReasons={statusSyncReasons}
-                      action="从 ERP 同步"
+                      action="同步履约状态"
                     >
-                      从 ERP 同步
+                      同步履约状态
                     </GuardedButton>
                   ),
                 })
@@ -2513,17 +2419,6 @@ export default function OrderDetailPage() {
 
                 return (
                   <>
-                    {canManage && !wbSuccess && (order.status === 'pending' || order.status === 'in_production') && (
-                      <Button type="primary" theme="light" onClick={() => setWbVisible(true)}>
-                        写回聚水潭
-                      </Button>
-                    )}
-                    {primary === 'push_erp' && (
-                      <Button type="primary" theme="solid" onClick={() => syncMutation.mutate(false)}
-                        loading={syncMutation.isPending}>
-                        推送 ERP/MES
-                      </Button>
-                    )}
                     {primary === 'update_status' && (
                       <Button type="primary" theme="solid" onClick={() => openStatusEditor()}>
                         更新履约状态
@@ -2578,11 +2473,6 @@ export default function OrderDetailPage() {
         )}
         {canManage && order.status !== 'cancelled' && erpUnavailable && order.erp_order_id && (
           <div className="detail-hint">ERP/MES 目前是手动同步：单号 {order.erp_order_id} 由人工登记，履约进度可在本页手动更新。</div>
-        )}
-        {!erpUnavailable && !order.erp_order_id && canManage && order.status !== 'cancelled' && (
-          <div className="detail-hint">
-            本单还没有 ERP/MES 单号：先点「推送 ERP/MES」，等对方回单号后才能同步状态。
-          </div>
         )}
         <KpiStrip
           // kpi-grid 的最小卡宽是 240px，1130 可用宽度下只排得下 4 列 ——
@@ -2652,17 +2542,6 @@ export default function OrderDetailPage() {
           placeholder="如 7155032"
         />
       </Modal>
-
-      <OrderJstWritebackModal
-        order={order}
-        visible={wbVisible}
-        onClose={() => setWbVisible(false)}
-        onDone={() => {
-          setWbVisible(false)
-          void queryClient.invalidateQueries({ queryKey: ['order-jst-writeback', orderId] })
-          void queryClient.invalidateQueries({ queryKey: ['order', orderId] })
-        }}
-      />
 
       <SectionCard>
         <div ref={orderTabsRef} tabIndex={-1} className="order-detail-tabs">

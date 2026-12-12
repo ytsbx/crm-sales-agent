@@ -12,6 +12,7 @@
  *    不自己再判一遍（两处判断早晚会不一致）。
  */
 
+import { contractTotals } from './contract-totals'
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
@@ -214,7 +215,8 @@ const CHECK_GROUPS: Array<{
 
 const CHECK_KNOWN_KEYS = new Set(CHECK_GROUPS.flatMap((group) => group.keys))
 
-function money(value: number): string {
+function money(value: number|string): string {
+  if(typeof value==='string') {const [whole,frac='00']=value.split('.');return whole.replace(/\B(?=(\d{3})+(?!\d))/g,',')+'.'+frac}
   return value.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 
@@ -386,11 +388,9 @@ export default function ContractBuilderPage() {
   })
 
   const totals = useMemo(() => {
-    const subtotal = items.reduce((sum, row) => sum + toNumber(row.单价) * toNumber(row.数量), 0)
-    const rate = toNumber(fields['税点'] ?? '')
-    const tax = (subtotal * rate) / 100
-    return { subtotal, tax, total: subtotal + tax, qty: items.reduce((sum, row) => sum + toNumber(row.数量), 0) }
-  }, [items, fields])
+    const rate = versionQuery.data?.version?.invoice_type ? versionQuery.data.version.invoice_tax_rate ?? '0' : fields['税点'] ?? '0'
+    return contractTotals(items,rate)
+  }, [items, fields, versionQuery.data])
 
   // 模板里还有分组没覆盖到的变量时，兜底单列一块——宁可多显示，
   // 也不能让某个会被写进合同的变量在核对页上凭空消失。
@@ -416,8 +416,8 @@ export default function ContractBuilderPage() {
         产品名称: row.产品名称.trim(),
         产品编码: row.产品编码.trim() || null,
         规格型号: row.规格型号.trim() || null,
-        不含税单价: toNumber(row.单价),
-        数量: toNumber(row.数量),
+        不含税单价: row.单价,
+        数量: row.数量,
         产品备注: row.产品备注.trim() || null,
       }))
     return {
@@ -430,7 +430,7 @@ export default function ContractBuilderPage() {
       quote_version_id: versionId,
       // 明细只要被改过就得整份传：后端分不清"没传"和"传了空"
       items: itemRows.length ? itemRows : null,
-      fields,
+      fields: {...fields,...(versionQuery.data?.version?.invoice_type ? {'税点':versionQuery.data.version.invoice_tax_rate??'0'} : {})},
       save_subject_info: saveSubjectInfo,
       save_customer_info: saveCustomerInfo,
     }
@@ -1014,12 +1014,14 @@ export default function ContractBuilderPage() {
             />
           }
         >
+          {versionQuery.data?.version?.invoice_type && <p>已继承报价：{versionQuery.data.version.invoice_type_label}，税点 {versionQuery.data.version.invoice_tax_rate}%。税费按原不含税明细计算一次；修改请回报价新建版本。</p>}
           <div style={GRID_2}>
             {RISK_FIELDS.map((row) => (
               <Field key={row.key} label={row.label} required hint={row.hint}>
                 <Input
                   style={{ width: '100%' }}
-                  value={fields[row.key] ?? ''}
+                  value={versionQuery.data?.version?.invoice_type ? versionQuery.data.version.invoice_tax_rate ?? '0' : fields[row.key] ?? ''}
+                  disabled={Boolean(versionQuery.data?.version?.invoice_type)}
                   placeholder={row.placeholder}
                   onChange={(value) => setField(row.key, value)}
                 />

@@ -22,7 +22,6 @@ import {
   IconGift,
   IconHome,
   IconInbox,
-  IconMoneyExchangeStroked,
   IconPriceTag,
   IconSend,
   IconSetting,
@@ -80,14 +79,6 @@ export const MENU_GROUPS: MenuGroup[] = [
       // 现在挂在「客户中心」的「回收复核」页签里 —— 一处看池子、一处做决定。
       // 路由 /pool-recycle 保留，只给老链接兜底，菜单上不再出现。
       { key: 'duplicate-cases', path: '/duplicate-cases', label: '撞单裁定', icon: IconVerify, ready: true, permission: 'customer:view' },
-      {
-        key: 'opportunities',
-        path: '/opportunities',
-        label: '商机中心',
-        icon: IconMoneyExchangeStroked,
-        ready: true,
-        permission: 'opportunity:view',
-      },
       { key: 'quotes', path: '/quotes', label: '报价中心', icon: IconFile, ready: true, permission: 'quote:view' },
       // 样品是下单前的动作（进展会回写商机），排在报价与订单之间，顺着业务链路走。
       { key: 'samples', path: '/samples', label: '样品管理', icon: IconGift, ready: true, permission: 'sample:view' },

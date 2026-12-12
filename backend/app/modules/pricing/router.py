@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
 
 from fastapi import APIRouter, Depends, Query, Request
-from sqlalchemy import BigInteger, Text, cast, func, or_, select, text, update
+from sqlalchemy import BigInteger, Text, cast, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import write_audit
@@ -17,11 +17,9 @@ from app.core.response import ok, page_data, paginate
 from app.core.trade_mode import ensure_currency_allowed
 from app.modules.customer.model import Customer
 from app.modules.pricing import service as svc
-from app.modules.pricing.logistics import rate_specificity
 from app.modules.pricing.model import (
     CustomerPriceRule,
     ExchangeRate,
-    LogisticsRate,
     PricePermission,
     PriceRule,
     ProductCost,
@@ -33,8 +31,6 @@ from app.modules.pricing.schema import (
     CustomerPriceCreate,
     CustomerPriceUpdate,
     ExchangeRateCreate,
-    LogisticsRateCreate,
-    LogisticsRateUpdate,
     PricePermissionCreate,
     PricePermissionCheck,
     PricePermissionUpdate,
@@ -1111,140 +1107,6 @@ async def upsert_price_permission(
 
 
 # ---------------------------------------------------------------- 运费费率
-
-@router.get("/logistics/rates")
-async def list_logistics_rates(
-    _: CurrentUser = Depends(require_permission("product:view")),
-    session: AsyncSession = Depends(get_db),
-):
-    rows = (
-        await session.execute(select(LogisticsRate).order_by(LogisticsRate.id.asc()))
-    ).scalars().all()
-    return ok([svc.serialize_logistics_rate(rate) for rate in rows])
-
-
-async def _lock_logistics_rate_changes(session: AsyncSession) -> None:
-    if svc._session_dialect(session) == "postgresql":
-        await session.execute(text("SELECT pg_advisory_xact_lock(hashtextextended('crm:logistics-rates', 0))"))
-
-
-async def _reject_logistics_rate_conflict(session: AsyncSession, rate: LogisticsRate) -> None:
-    if rate.status != "active":
-        return
-    rows = (await session.execute(select(LogisticsRate).where(
-        LogisticsRate.status == "active", LogisticsRate.provider == rate.provider,
-        LogisticsRate.shipping_method == rate.shipping_method,
-    ).order_by(LogisticsRate.id))).scalars().all()
-    for other in rows:
-        if other.id == rate.id or rate_specificity(other) != rate_specificity(rate):
-            continue
-        origin_overlaps = None in (rate.origin_region, other.origin_region) or rate.origin_region == other.origin_region
-        destination_overlaps = None in (rate.destination_region, other.destination_region) or rate.destination_region == other.destination_region
-        if origin_overlaps and destination_overlaps:
-            raise AppError(ErrorCode.DUPLICATE,
-                           f"同一承运商和运输方式的路线与已启用费率（编号 {other.id}）重叠，请修改路线或先停用原费率。", 409)
-
-
-@router.post("/logistics/rates")
-async def create_logistics_rate(
-    payload: LogisticsRateCreate,
-    request: Request,
-    user: CurrentUser = Depends(require_permission("price:manage")),
-    session: AsyncSession = Depends(get_db),
-):
-    await _lock_logistics_rate_changes(session)
-    rate = LogisticsRate(**payload.model_dump(), status="active")
-    await _reject_logistics_rate_conflict(session, rate)
-    session.add(rate)
-    await session.flush()
-    await write_audit(
-        session,
-        operator_id=user.id,
-        action="create",
-        business_type="logistics_rate",
-        business_id=rate.id,
-        after=svc.serialize_logistics_rate(rate),
-        ip=client_ip(request),
-    )
-    await session.commit()
-    return ok(svc.serialize_logistics_rate(rate), "运费费率已创建")
-
-
-@router.patch("/logistics/rates/{rate_id}")
-async def update_logistics_rate(
-    rate_id: int,
-    payload: LogisticsRateUpdate,
-    request: Request,
-    user: CurrentUser = Depends(require_permission("price:manage")),
-    session: AsyncSession = Depends(get_db),
-):
-    """修改运费费率（价格中心「运费费率」的「改」）。
-
-    为什么要有这一条：此前只有查 / 增 / 删 —— 承运方式写错、目的地漏填、单价填反，
-    都只能"删掉重建"，而重建会换掉 id，审计里也断成两段，看不出是同一条费率的修改。
-
-    `exclude_unset=True`：**没传的字段保持原值**，传 `null` 才是"清空"
-    （但库里非空的列不许清空 —— 判据在 `core/patch_schema`，按列定义自动读）。
-    `status` 改成 `inactive` = **停用**：核价匹配只认启用中的费率
-    （`logistics.rate_query`），所以"先停掉别再参与核价、数据留着"是可行做法，
-    不必非得删。
-    """
-    await _lock_logistics_rate_changes(session)
-    rate = await session.get(LogisticsRate, rate_id)
-    if rate is None:
-        raise AppError(ErrorCode.NOT_FOUND, "费率不存在", 404)
-    before = svc.serialize_logistics_rate(rate)
-    changes = payload.model_dump(exclude_unset=True)
-    await _reject_logistics_rate_conflict(session, LogisticsRate(**{
-        "id": rate.id, "status": rate.status,
-        **{field: getattr(rate, field) for field in LogisticsRateCreate.model_fields},
-        **changes,
-    }))
-    for field, value in changes.items():
-        setattr(rate, field, value)
-    await session.flush()
-    await write_audit(
-        session,
-        operator_id=user.id,
-        action="update",
-        business_type="logistics_rate",
-        business_id=rate_id,
-        before=before,
-        after=svc.serialize_logistics_rate(rate),
-        ip=client_ip(request),
-    )
-    await session.commit()
-    return ok(svc.serialize_logistics_rate(rate), "运费费率已保存")
-
-
-@router.delete("/logistics/rates/{rate_id}")
-async def delete_logistics_rate(
-    rate_id: int,
-    request: Request,
-    user: CurrentUser = Depends(require_permission("price:manage")),
-    session: AsyncSession = Depends(get_db),
-):
-    """删除运费费率（此前该端点不存在：配错费率删不掉，测试清理也一直空转）。"""
-    rate = await session.get(LogisticsRate, rate_id)
-    if rate is None:
-        raise AppError(ErrorCode.NOT_FOUND, "费率不存在", 404)
-    before = svc.serialize_logistics_rate(rate)
-    await session.delete(rate)
-    await write_audit(
-        session,
-        operator_id=user.id,
-        action="delete",
-        business_type="logistics_rate",
-        business_id=rate_id,
-        before=before,
-        ip=client_ip(request),
-    )
-    await session.commit()
-    return ok(None, "费率已删除")
-
-
-# ---------------------------------------------------------------- 查价（产品报价中心 · 第一批）
-
 
 async def _ensure_customer_visible(
     session: AsyncSession, user: CurrentUser, customer_id: int | None

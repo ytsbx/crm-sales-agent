@@ -22,11 +22,12 @@ from app.modules.shipment.model import JstShipment
 from app.modules.user.model import User
 
 
-async def read_page(params):
+async def read_page(params, *, after_sales=False):
     helper = Path(__file__).with_name("jst_order_read.py")
     process = await asyncio.create_subprocess_exec(
         settings.jst_product_reader_python, str(helper), settings.jst_product_bridge_root,
-        json.dumps(params), stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+        json.dumps(params), *(("--after-sales",) if after_sales else ()),
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
         env={k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "LC_ALL", "TZ")},
     )
     try:
@@ -53,7 +54,7 @@ class JstOrder(Base):
 
 ORDER_FIELDS = (
     "shop", "shop_id", "status", "order_type", "buyer_id", "distributor_id", "sales_staff_name",
-    "amount", "paid_amount", "unsupported_currency", "distributor_name",
+    "amount", "paid_amount", "paid_at", "unsupported_currency", "distributor_name",
 )
 
 
@@ -98,15 +99,52 @@ async def import_orders(session, records: list[dict], *, captured_at: datetime, 
     return {"eligible": len(db_rows), "changed": changed}
 
 
+def confirmed_outbound_filters():
+    return JstShipment.status == "Confirmed", JstShipment.io_date.is_not(None)
+
+
+async def shipped_order_ids(session, order_ids: list[int]) -> set[int]:
+    if not order_ids:
+        return set()
+    return set((await session.scalars(select(JstShipment.o_id).where(
+        *confirmed_outbound_filters(), JstShipment.o_id.in_(order_ids),
+    ).distinct())).all())
+
+
+async def import_shipped_orders(session, records: list[dict], *, captured_at: datetime, offline_shop_ids: set[str]) -> dict:
+    eligible = await shipped_order_ids(session, [int(row["order_id"]) for row in records])
+    return await import_orders(
+        session, [row for row in records if int(row["order_id"]) in eligible],
+        captured_at=captured_at, offline_shop_ids=offline_shop_ids,
+    )
+
+
+def shipment_order_fields(batch: JstShipment) -> dict:
+    fields = {
+        "online_order_no": batch.so_id,
+        "shop": batch.shop_name,
+        "shop_id": batch.shop_id,
+        "order_type": batch.order_type,
+        "labels": batch.labels,
+        "buyer_id": batch.buyer_id,
+        "distributor_id": batch.drp_co_id_from,
+        "sales_staff_name": batch.sales_staff_name,
+    }
+    shops = {shop.strip() for shop in settings.jst_order_offline_shop_ids.split(",")}
+    fields["channel"] = business_channel(fields, shops)
+    return fields
+
+
 async def read_orders(
     session, start: date, end: date, page: int, order_no: str | None,
     *, owner_ids: list[int] | None, sort: Literal["newest", "oldest"], include_cancelled: bool = True,
-    page_size: int = 20,
+    page_size: int = 20, shipped_only: bool = False,
 ) -> dict:
     start_at = business_day_start(start.year, start.month, start.day)
     day_after = end + timedelta(days=1)
     end_at = business_day_start(day_after.year, day_after.month, day_after.day)
-    external_scope = [] if owner_ids is None else [JstOrder.order_id.in_(assigned_orders_stmt(owner_ids))]
+    assigned_ids = assigned_orders_stmt(owner_ids) if owner_ids is not None else None
+    external_scope = []
     if not include_cancelled:
         status = JstOrder.payload["status"].as_string()
         external_scope.append(or_(status.is_(None), status.not_in(("Cancelled", "SentCancelled", "Delete"))))
@@ -118,19 +156,25 @@ async def read_orders(
                 return func.json_extract(JstOrder.payload, f"$.{key}")
             return JstOrder.payload.op("->>")(key)
 
-        jst_match = or_(
-            cast(JstOrder.order_id, String).ilike(kw),
+        shipment_match = select(JstShipment.o_id).where(
+            *(confirmed_outbound_filters() if shipped_only else ()),
+            or_(
+                JstShipment.so_id.ilike(kw),
+                cast(JstShipment.io_id, String).ilike(kw),
+                JstShipment.shop_name.ilike(kw),
+                JstShipment.receiver_name.ilike(kw),
+                JstShipment.drp_co_id_from.ilike(kw),
+                JstShipment.sales_staff_name.ilike(kw),
+                JstShipment.customer_id.in_(select(Customer.id).where(Customer.name.ilike(kw))),
+                JstShipment.sales_owner_id.in_(select(User.id).where(User.name.ilike(kw))),
+            ),
+        )
+        jst_metadata_match = or_(
             JstOrder.online_order_no.ilike(kw),
             payload_text("shop").ilike(kw),
             payload_text("distributor_name").ilike(kw),
             payload_text("distributor_id").ilike(kw),
             payload_text("sales_staff_name").ilike(kw),
-            JstOrder.order_id.in_(select(JstShipment.o_id).where(or_(
-                JstShipment.shop_name.ilike(kw),
-                JstShipment.receiver_name.ilike(kw),
-                JstShipment.customer_id.in_(select(Customer.id).where(Customer.name.ilike(kw))),
-                JstShipment.sales_owner_id.in_(select(User.id).where(User.name.ilike(kw))),
-            ))),
         )
         crm_match = or_(
             SalesOrder.order_no.ilike(kw),
@@ -139,28 +183,57 @@ async def read_orders(
             SalesOrder.owner_id.in_(select(User.id).where(User.name.ilike(kw))),
         )
     else:
-        jst_match = crm_match = None
-    external = select(
-        JstOrder.order_id.label("record_id"), JstOrder.ordered_at.label("ordered_at"), literal("jst").label("origin"),
-    ).where(*external_scope, JstOrder.ordered_at >= start_at, JstOrder.ordered_at < end_at)
-    crm = select(
-        SalesOrder.id.label("record_id"), SalesOrder.created_at.label("ordered_at"), literal("crm").label("origin"),
-    ).where(
-        SalesOrder.created_at >= start_at, SalesOrder.created_at < end_at,
-        ~exists(select(JstOrder.order_id).where(
-            *external_scope, cast(JstOrder.order_id, String) == SalesOrder.jst_o_id,
-            JstOrder.ordered_at >= start_at, JstOrder.ordered_at < end_at,
-            *([jst_match] if jst_match is not None else []),
-        )),
-    )
-    if not include_cancelled:
-        crm = crm.where(SalesOrder.status != "cancelled")
-    if owner_ids is not None:
-        crm = crm.where(SalesOrder.owner_id.in_(owner_ids))
-    if jst_match is not None:
-        external = external.where(jst_match)
-        crm = crm.where(crm_match)
-    union = external.union_all(crm).subquery()
+        crm_match = None
+    if shipped_only:
+        # Apply the date range after picking the first batch so a later batch cannot re-list the order.
+        first_outbound = (
+            select(JstShipment.o_id, func.min(JstShipment.io_date).label("first_shipped_at"))
+            .where(*confirmed_outbound_filters(), JstShipment.o_id.is_not(None), JstShipment.io_date < end_at)
+            .group_by(JstShipment.o_id)
+            .subquery()
+        )
+        listing = (
+            select(first_outbound.c.o_id.label("record_id"), first_outbound.c.first_shipped_at.label("ordered_at"),
+                   literal("jst").label("origin"))
+            .outerjoin(JstOrder, first_outbound.c.o_id == JstOrder.order_id)
+            .where(*external_scope, first_outbound.c.first_shipped_at >= start_at)
+        )
+        if assigned_ids is not None:
+            listing = listing.where(first_outbound.c.o_id.in_(assigned_ids))
+        if kw:
+            listing = listing.where(or_(
+                cast(first_outbound.c.o_id, String).ilike(kw),
+                jst_metadata_match,
+                first_outbound.c.o_id.in_(shipment_match),
+            ))
+    else:
+        if assigned_ids is not None:
+            external_scope.append(JstOrder.order_id.in_(assigned_ids))
+        jst_match = or_(cast(JstOrder.order_id, String).ilike(kw), jst_metadata_match,
+                        JstOrder.order_id.in_(shipment_match)) if kw else None
+        external = select(
+            JstOrder.order_id.label("record_id"), JstOrder.ordered_at.label("ordered_at"), literal("jst").label("origin"),
+        ).where(*external_scope, JstOrder.ordered_at >= start_at, JstOrder.ordered_at < end_at)
+        crm = select(
+            SalesOrder.id.label("record_id"), SalesOrder.created_at.label("ordered_at"), literal("crm").label("origin"),
+        ).where(
+            SalesOrder.created_at >= start_at, SalesOrder.created_at < end_at,
+            ~exists(select(JstOrder.order_id).where(
+                *external_scope, cast(JstOrder.order_id, String) == SalesOrder.jst_o_id,
+                JstOrder.ordered_at >= start_at, JstOrder.ordered_at < end_at,
+                *([jst_match] if jst_match is not None else []),
+            )),
+        )
+        if not include_cancelled:
+            crm = crm.where(SalesOrder.status != "cancelled")
+        if owner_ids is not None:
+            crm = crm.where(SalesOrder.owner_id.in_(owner_ids))
+        if jst_match is not None:
+            external = external.where(jst_match)
+            crm = crm.where(crm_match)
+        listing = external.union_all(crm)
+
+    union = listing.subquery()
     columns = (union.c.ordered_at, union.c.origin, union.c.record_id)
     order_by = [column.desc() if sort == "newest" else column.asc() for column in columns]
     total = await session.scalar(select(func.count()).select_from(union))
@@ -183,11 +256,15 @@ async def read_orders(
     result = []
     for key in keys:
         if key.origin == "jst":
-            order = by_external[key.record_id]
+            order = by_external.get(key.record_id)
+            payload = (order.payload or {}) if order else {}
             result.append({
-                **order.payload, "origin": "jst", "order_id": str(order.order_id),
-                "order_no": str(order.order_id), "online_order_no": order.online_order_no,
-                "ordered_at": to_business(order.ordered_at).strftime("%Y-%m-%d %H:%M:%S"),
+                **payload, "origin": "jst", "order_id": str(key.record_id),
+                "order_no": str(key.record_id), "online_order_no": order.online_order_no if order else None,
+                "ordered_at": to_business(order.ordered_at).strftime("%Y-%m-%d %H:%M:%S") if order else None,
+                "has_order_snapshot": order is not None,
+                **({"first_shipped_at": to_business(key.ordered_at).strftime("%Y-%m-%d %H:%M:%S")}
+                   if shipped_only else {}),
             })
         else:
             order, customer, owner = by_crm[key.record_id]
@@ -199,4 +276,4 @@ async def read_orders(
                 "unsupported_currency": order.currency != "CNY", "crm_order_id": order.id,
                 "crm_order_no": order.order_no, "items": [], "shipments": [], "confirmed_goods": [],
             })
-    return {"items": result, "total": total, "has_next": total > page * 20}
+    return {"items": result, "total": total, "has_next": total > page * page_size}

@@ -3,6 +3,7 @@ import contextlib
 
 from sqlalchemy import distinct, func, select
 from decimal import Decimal, InvalidOperation
+from datetime import datetime
 import io
 import json
 import os
@@ -20,6 +21,18 @@ def _decimal(value):
     return str(result) if result.is_finite() else None
 
 
+def _timestamp(value):
+    if not isinstance(value, str):
+        return None
+    try:
+        stamp = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    if stamp.year >= 2000:
+        return stamp.isoformat(sep=" ", timespec="seconds")
+    return None
+
+
 def parse_page(result, page):
     data = result.get("data") if isinstance(result.get("data"), dict) else result
     rows = data.get("orders")
@@ -34,6 +47,7 @@ def parse_page(result, page):
             raise ValueError("Invalid ERP order id")
         currency = str(row.get("currency") or "").strip().upper()
         cny = currency in ("", "CNY", "RMB")
+        paid_amount = _decimal(row.get("paid_amount")) if cny else None
         orders.append({
             "order_id": order_id, "online_order_no": row.get("so_id"),
             "shop": row.get("shop_name"), "ordered_at": row.get("order_date"),
@@ -45,7 +59,8 @@ def parse_page(result, page):
             "sales_staff_name": row.get("order_staff_name"),
             "status": row.get("status"), "order_type": row.get("type"),
             "amount": _decimal(row.get("pay_amount")) if cny else None,
-            "paid_amount": _decimal(row.get("paid_amount")) if cny else None,
+            "paid_amount": paid_amount,
+            "paid_at": _timestamp(row.get("pay_date")) if paid_amount is not None and Decimal(paid_amount) > 0 else None,
             "unsupported_currency": not cny,
             "items": [
                 {"sku": item.get("sku_id"), "name": item.get("name"),
@@ -54,6 +69,35 @@ def parse_page(result, page):
             ],
         })
     return {"items": orders, "has_next": data["has_next"]}
+
+
+def parse_after_sale_page(result, page):
+    data = result.get("data") if isinstance(result.get("data"), dict) else result
+    rows = next((data[key] for key in ("datas", "refunds") if isinstance(data.get(key), list)), None)
+    if (str(result.get("code")) != "0" or data.get("page_index") != page
+            or type(data.get("has_next")) is not bool or not isinstance(rows, list)
+            or len(rows) > 100 or (data["has_next"] and not rows)):
+        raise ValueError("Invalid after-sale page")
+    cases = []
+    for row in rows:
+        order_id = str(row.get("o_id") or "")
+        case_id = str(row.get("as_id") or "")
+        if not all(value.isascii() and value.isdecimal() and 0 < int(value) < 2**63
+                   for value in (order_id, case_id)):
+            continue
+        cny = str(row.get("currency") or "").strip().upper() in ("", "CNY", "RMB")
+        cases.append({
+            "order_id": str(int(order_id)),
+            "case_id": str(int(case_id)),
+            "type": row.get("type"),
+            "status": row.get("status"),
+            "platform_status": row.get("shop_status"),
+            "goods_status": row.get("good_status"),
+            "refund_amount": _decimal(row.get("refund")) if cny else None,
+            "buyer_received_refund": _decimal(row.get("buyer_receive_refund")) if cny else None,
+            "modified_at": _timestamp(row.get("modified")),
+        })
+    return {"items": cases, "has_next": data["has_next"]}
 
 
 def business_channel(row: dict, offline_shop_ids: set[str]) -> str | None:
@@ -87,9 +131,10 @@ if __name__ == "__main__":
     params = json.loads(sys.argv[2])
     sys.path.insert(0, str(bridge_root))
     os.chdir(bridge_root)
+    after_sale = len(sys.argv) > 3 and sys.argv[3] == "--after-sales"
+    route = "/open/refund/single/query" if after_sale else "/open/orders/single/query"
+    parser = parse_after_sale_page if after_sale else parse_page
     with contextlib.redirect_stdout(io.StringIO()):
         from app.clients.jst_client import JSTClient
-        result = JSTClient(db=None)._signed_request(
-            "POST", "/open/orders/single/query", params, log_to_db=False,
-        )
-    print(json.dumps(parse_page(result, params["page_index"]), ensure_ascii=False, default=str))
+        result = JSTClient(db=None)._signed_request("POST", route, params, log_to_db=False)
+    print(json.dumps(parser(result, params["page_index"]), ensure_ascii=False, default=str))

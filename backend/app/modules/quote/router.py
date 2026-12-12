@@ -29,6 +29,7 @@ from app.modules.followup import service as followup_service
 from app.modules.notification import service as notification_service
 from app.modules.quote import service as svc
 from app.modules.quote import lifecycle
+from app.modules.quote.tax import invoice_note
 from app.modules.quote.model import (
     QUOTE_STATUS_LABEL,
     Quote,
@@ -42,6 +43,7 @@ from app.modules.settings import service as settings_service
 from app.modules.quote.schema import (
     DeclinedRequest,
     QuoteChargeInput,
+    QuoteInvoiceInput,
     QuoteChargeUpdate,
     QuoteClone,
     QuoteCreate,
@@ -238,7 +240,7 @@ async def create_quote(
     user: CurrentUser = Depends(require_permission("quote:manage")),
     session: AsyncSession = Depends(get_db),
 ):
-    """从商机生成报价：默认按核价建议价生成 V1，明细来自商机需求明细。
+    """为客户创建报价 V1。关联已有商机时，从其需求明细带入商品。
 
     生成逻辑在 `svc.create_quote`，与 Agent 工具 `create_quote_draft` 共用同一份实现。
 
@@ -251,6 +253,8 @@ async def create_quote(
     from app.core import idempotency
 
     data = payload.model_dump()
+    if payload.stock_line is None:
+        data.pop("stock_line")
     request_key = idempotency.request_key_from(request, data.pop("request_key", None))
 
     reservation = None
@@ -290,6 +294,10 @@ async def create_quote(
 
         # 客户/联系人存在性由 svc.create_quote 统一校验（Agent 工具同路）。
         # §8.14：主数据未确认只提示、不阻断（字段权威业务尚未拍板）
+        if opportunity is None and payload.customer_id is None:
+            raise AppError(ErrorCode.PARAM_ERROR, "请选择报价客户", 422)
+        if opportunity is not None and payload.stock_line is not None:
+            raise AppError(ErrorCode.PARAM_ERROR, "现货快捷报价请直接选择客户", 422)
         if payload.owner_id is not None:
             target_customer_id = payload.customer_id or (
                 opportunity.customer_id if opportunity is not None else None
@@ -303,6 +311,7 @@ async def create_quote(
             session,
             user=user,
             opportunity=opportunity,
+            enforce_opportunity=False,
             customer_id=payload.customer_id,
             contact_id=payload.contact_id,
             owner_id=payload.owner_id,
@@ -316,6 +325,19 @@ async def create_quote(
         )
         quote = created["_quote"]
         version = created["_version"]
+        if line := payload.stock_line:
+            item = await svc.build_item_snapshot(
+                session, version=version, sku_id=line.sku_id, quantity=line.quantity,
+                customer_id=quote.customer_id, quoted_price=None, logistics_cost=None,
+                opportunity_item_id=None, spec_snapshot=None, remark=None,
+                role_codes=user.roles, unconfirmed_out=unconfirmed_master,
+            )
+            session.add(item)
+            await session.flush()
+            await svc.recalc_version(session, version)
+            hint = await svc.moq_warning(session, line.sku_id, line.quantity)
+            if hint:
+                created["warnings"].append(hint)
         # 业务进展时钟（§2.3）：建报价算客户活跃，冷落/回收不该盯着手工跟进单看
         await customer_service.touch_progress(session, quote.customer_id)
 
@@ -760,40 +782,13 @@ async def clone_quote(
     if any(item.inquiry_id is not None for item in source_items):
         raise AppError(ErrorCode.DUPLICATE_CONVERT, "来源报价已包含定制询价，请在原报价中新建版本", 409)
 
-    # D8：复制出的也是**新报价**，同样必须归属商机。先取"显式指定 > 源报价"的
-    # 最终归属，源报价就没挂商机且未指定时按同一口径拒绝（历史数据不追溯，
-    # 但复制产生的是新数据）。create_quote 本身先放行（enforce_opportunity=False），
-    # 因为它建壳在先、归属在后。
-    final_opportunity_id = (
-        payload.opportunity_id if payload.opportunity_id is not None else source.opportunity_id
-    )
-    if final_opportunity_id is None:
-        raise AppError(
-            ErrorCode.PARAM_ERROR,
-            "复制出的报价必须关联商机——源报价没有商机，请在复制时指定 opportunity_id"
-            "（或在查价页「选品下单」一键新建快捷商机）",
-            422,
-        )
-    # ---- 最终商机必须校验（2026-10-10 修 issue #6）----
-    #
-    # 从前这里只取了个 id，紧接着 `new_quote.opportunity_id = ...` **直接赋值** ——
-    # 既没验数据范围、也没验客户一致性，实测：
-    #   A 读不到的商机（403）→ 复制时填它的 id → **复制成功**，
-    #   新报价 customer_id = A 自己的客户，却挂到 B 客户的商机上 → 串账。
-    # 下面这段与"复制需求行"那段 `opportunity.customer_id != target_customer` 同一口径，
-    # 但**必须在建任何报价之前**跑完 —— 越范围与跨客户要在创建前拒绝。
-    from app.modules.opportunity import service as opportunity_service
+    final_opportunity_id = payload.opportunity_id if payload.opportunity_id is not None else source.opportunity_id
+    if final_opportunity_id is not None:
+        from app.modules.opportunity import service as opportunity_service
 
-    target_opportunity = await opportunity_service.get_visible_opportunity(
-        session, user, final_opportunity_id
-    )
-    if target_opportunity.customer_id != target_customer_id:
-        raise AppError(
-            ErrorCode.PARAM_ERROR,
-            f"商机（{target_opportunity.title}）属于客户 id={target_opportunity.customer_id}，"
-            f"与本次报价的客户 id={target_customer_id} 不一致，请确认后再复制",
-            422,
-        )
+        target_opportunity = await opportunity_service.get_visible_opportunity(session, user, final_opportunity_id)
+        if target_opportunity.customer_id != target_customer_id:
+            raise AppError(ErrorCode.PARAM_ERROR, "所选商机与报价客户不一致", 422)
     if target_owner_id is not None and (payload.owner_id is not None or target_customer_id != source.customer_id):
         if target_customer_id != source.customer_id:
             await customer_service.get_visible_customer(session, user, target_customer_id)
@@ -1221,7 +1216,7 @@ async def get_version(
                 else None
             ),
             "items": [
-                svc.serialize_item(item, can_see_cost=_can_see_cost(user))
+                {**svc.serialize_item(item, can_see_cost=_can_see_cost(user)), **_invoice_item_fields(version, item)}
                 for item in items
             ],
             "charges": [
@@ -1482,7 +1477,7 @@ async def update_item(
             ip=client_ip(request),
         )
         await session.commit()
-        return ok(svc.serialize_item(item, can_see_cost=_can_see_cost(user)), "已保存（只改了备注，价格与成本快照未重算）")
+        return ok({**svc.serialize_item(item, can_see_cost=_can_see_cost(user)), **_invoice_item_fields(version, item)}, "已保存（只改了备注，价格与成本快照未重算）")
 
     # 草稿允许商品资料缺项，保存后明确提示。
     unconfirmed_master: set[str] = set()
@@ -1559,7 +1554,7 @@ async def update_item(
             + "（本次按本地值报价）"
         )
     return ok(
-        _with_master_warnings(svc.serialize_item(item, can_see_cost=_can_see_cost(user)), unconfirmed_master), message
+        _with_master_warnings({**svc.serialize_item(item, can_see_cost=_can_see_cost(user)), **_invoice_item_fields(version, item)}, unconfirmed_master), message
     )
 
 
@@ -1611,6 +1606,8 @@ async def add_charge(
     # （审批不校验运费 → 通过 → 版本锁死 → 发送时才发现缺运费 → 撤回也救不了）。
     # 判据与理由见 `svc.ensure_charge_change_allowed` —— 先把费用对象造出来、
     # 再拿它当"改之后"的样子去校验，这样分类判断只有一份。
+    if payload.charge_type == 'tax':
+        raise AppError(ErrorCode.PARAM_ERROR, '请通过开票设置选择票种和税点，税额自动计算', 422)
     charge = QuoteCharge(
         quote_version_id=version_id,
         charge_type=payload.charge_type,
@@ -1643,6 +1640,10 @@ async def add_charge(
     session.add(charge)
     await session.flush()
     await svc.recalc_version(session, version)
+    feedback_receipt = None
+    if payload.freight_feedback is not None:
+        from app.modules.pricing.freight_feedback import record_feedback
+        feedback_receipt = await record_feedback(session, user, version, charge, payload.freight_feedback)
     await write_audit(
         session,
         operator_id=user.id,
@@ -1656,7 +1657,7 @@ async def add_charge(
         ip=client_ip(request),
     )
     await session.commit()
-    return ok(svc.serialize_charge(charge), "附加费用已添加")
+    return ok({**svc.serialize_charge(charge), **({'freight_feedback': feedback_receipt} if feedback_receipt else {})}, "附加费用已添加")
 
 
 @router.delete("/quote-charges/{charge_id}")
@@ -1674,6 +1675,8 @@ async def delete_charge(
     charge = await svc.reload_locked_child(
         session, QuoteCharge, charge_id, version_id=version.id, label="附加费用"
     )
+    if version.invoice_type is not None and charge.charge_type == 'tax':
+        raise AppError(ErrorCode.PARAM_ERROR, '税费由开票设置生成，如不需要请改为不开票', 422)
     # 锁版之后**删掉运费**是放行的（补错了要能撤），删别的费用照样拒绝。
     await svc.ensure_charge_change_allowed(version, before=charge, after=None)
     before = svc.serialize_charge(charge)
@@ -1939,6 +1942,7 @@ async def download_pdf(
         "items": [
             {
                 **svc.serialize_item(item, can_see_cost=_can_see_cost(user)),
+                **_invoice_item_fields(version, item),
                 "quantity": item.quantity,
                 # 对客 PDF 的数量要带单位（个/箱/件）；单位已随版本快照冻结。
                 "unit": item.unit_snapshot,
@@ -1976,7 +1980,7 @@ async def download_pdf(
         #: 即新口径；这里仍写成分支，将来若加回"运费进价"的计价方式不会再错）。
         "unit_price_note": (
             None if svc.version_logistics_in_base_cost(version)
-            else "以上产品单价均不含运费"
+            else "以上产品单价均不含运费" + ("；" + invoice_note(version) if version.invoice_type else "")
         ),
         "payment_terms": version.payment_terms,
         "delivery_terms": version.delivery_terms,
@@ -2017,10 +2021,10 @@ async def list_version_items(
     详情接口已经带 items，但这个单独入口是给"只刷新明细表格"用的，
     避免为了拿几行明细把整版（含审批记录）都重新查一遍。
     """
-    await svc.get_visible_version(session, user, version_id)
+    version = await svc.get_visible_version(session, user, version_id)
     items = await svc.version_items(session, version_id)
     return ok(
-        [svc.serialize_item(item, can_see_cost=_can_see_cost(user)) for item in items]
+        [{**svc.serialize_item(item, can_see_cost=_can_see_cost(user)), **_invoice_item_fields(version, item)} for item in items]
     )
 
 
@@ -2086,7 +2090,7 @@ async def add_version_item(
             + "（本次按本地值报价）"
         )
     return ok(
-        _with_master_warnings(svc.serialize_item(item, can_see_cost=_can_see_cost(user)), unconfirmed_master), message
+        _with_master_warnings({**svc.serialize_item(item, can_see_cost=_can_see_cost(user)), **_invoice_item_fields(version, item)}, unconfirmed_master), message
     )
 
 
@@ -2134,11 +2138,15 @@ async def update_charge(
         session, QuoteCharge, charge_id, version_id=version.id, label="附加费用"
     )
 
+    if version.invoice_type is not None and (charge.charge_type == 'tax' or payload.charge_type == 'tax'):
+        raise AppError(ErrorCode.PARAM_ERROR, '税额按开票设置自动计算，请修改票种或税点', 422)
+    if payload.charge_type == 'tax' and charge.charge_type != 'tax':
+        raise AppError(ErrorCode.PARAM_ERROR, '请通过开票设置填写税点', 422)
     before = svc.serialize_charge(charge)
     # 「改之前」是不是运费：**必须在赋值之前**取下来。
     # 校验要看前后两边（把运费改成服务费同样要拒），而赋值之后就拿不到旧分类了。
     was_logistics = svc.is_logistics_charge(charge)
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    for field, value in payload.model_dump(exclude_unset=True, exclude={'freight_feedback'}).items():
         setattr(charge, field, value)
     # 与 add_charge 同一规则：折扣在库里恒为负数，改完再归一一次
     if charge.is_discount and charge.amount > 0:
@@ -2164,6 +2172,10 @@ async def update_charge(
         )
     await session.flush()
     await svc.recalc_version(session, version)
+    feedback_receipt = None
+    if payload.freight_feedback is not None:
+        from app.modules.pricing.freight_feedback import record_feedback
+        feedback_receipt = await record_feedback(session, user, version, charge, payload.freight_feedback)
     await write_audit(
         session,
         operator_id=user.id,
@@ -2175,7 +2187,7 @@ async def update_charge(
         ip=client_ip(request),
     )
     await session.commit()
-    return ok(svc.serialize_charge(charge), "已保存并重算合计")
+    return ok({**svc.serialize_charge(charge), **({'freight_feedback': feedback_receipt} if feedback_receipt else {})}, "已保存并重算合计")
 
 
 @router.post("/quote-versions/{version_id}/recalculate")
@@ -2389,3 +2401,37 @@ async def send_email(
         },
         "已登记发送记录（邮件服务未配置，未实际投递）",
     )
+
+
+@router.put('/quote-versions/{version_id}/invoice')
+async def set_quote_invoice(version_id: int, payload: QuoteInvoiceInput, request: Request,
+    user: CurrentUser = Depends(require_permission('quote:manage')), session: AsyncSession = Depends(get_db)):
+    from .tax import tax_values
+    version = await svc.get_visible_version(session, user, version_id, for_update=True)
+    await svc.ensure_version_editable(version)
+    if version.currency != 'CNY':
+        raise AppError(ErrorCode.PARAM_ERROR, '仅支持人民币报价', 422)
+    if payload.invoice_type == 'none' and payload.tax_rate != 0:
+        raise AppError(ErrorCode.PARAM_ERROR, '不开票时税点必须为0', 422)
+    taxes = [c for c in await svc.version_charges(session, version_id) if c.charge_type == 'tax']
+    if version.invoice_type is None and taxes and not payload.replace_manual_tax:
+        raise AppError(ErrorCode.PARAM_ERROR, '已有手填税费，请确认替换为按税点计算', 422)
+    before = tax_values(version)
+    for charge in taxes:
+        await session.delete(charge)
+    version.invoice_type = payload.invoice_type
+    version.invoice_tax_rate = payload.tax_rate
+    await session.flush()
+    await svc.recalc_version(session, version)
+    await write_audit(session, operator_id=user.id, action='set_invoice', business_type='quote',
+        business_id=version.quote_id, before=before,
+        after={**tax_values(version), 'total_amount': version.total_amount}, ip=client_ip(request))
+    await session.commit()
+    return ok(svc.serialize_version(version), '开票设置已保存，税额已自动计算')
+
+
+def _invoice_item_fields(version, item):
+    from .tax import inclusive_price
+    if version.invoice_type is None:
+        return {}
+    return {'tax_inclusive_unit_price_exact': format(inclusive_price(item.quoted_price, version.invoice_tax_rate), 'f')}

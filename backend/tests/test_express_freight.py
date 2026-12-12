@@ -1,0 +1,156 @@
+"""用户表格快递试算：纯数据与Decimal回归，不连接任何数据库。"""
+from decimal import Decimal as D
+
+import pytest
+from pydantic import ValidationError
+
+from app.core.errors import AppError
+from app.modules.pricing.express_freight import ExpressEstimateRequest, catalog, estimate, public_catalog
+
+
+def request(**changes):
+    return ExpressEstimateRequest(**dict({'origin':'金华', 'province':'浙江',
+        'length_cm':'10', 'width_cm':'10', 'height_cm':'10', 'weight_kg':'7.4'}, **changes))
+
+
+def option(provider, **changes):
+    return next(o for o in estimate(request(**changes))['options'] if o['provider'] == provider)
+
+
+def test_shentong_matches_original_image_worked_example():
+    o = option('金华申通', package_count=2)
+    assert o['billed_weight'] == 7
+    assert o['amount'] == D('9.10')  # 原附图：7.4kg→7×0.8+3.5
+    assert o['total'] == D('18.20')
+
+
+def test_yunda_half_kg_and_zhongtong_ceil_have_different_results():
+    assert option('金华韵达')['billed_weight'] == D('7.5')
+    assert option('金华韵达')['amount'] == D('9.50')
+    assert option('金华中通')['billed_weight'] == 8
+    assert option('金华中通')['amount'] == D('10.40')
+
+
+def test_each_carrier_compares_its_own_volumetric_weight():
+    dims = dict(length_cm='30', width_cm='40', height_cm='40', weight_kg='2')
+    assert option('金华申通', **dims)['volumetric_weight'] == 6
+    assert option('金华申通', **dims)['amount'] == D('8.30')
+    assert option('金华极兔', **dims)['volumetric_weight'] == 8
+    assert option('金华极兔', **dims)['amount'] == D('10.20')
+
+
+def test_small_fixed_tiers_do_not_round_into_wrong_band_or_zero():
+    assert option('金华极兔', weight_kg='0.4')['amount'] == D('1.70')
+    o = option('金华申通', weight_kg='0.2')
+    assert o['amount'] == D('1.93')
+    assert o['billed_weight'] == D('0.2')
+    assert option('金华极兔', weight_kg='1.01')['amount'] == D('2.40')
+    assert option('金华极兔', weight_kg='3')['amount'] == D('2.80')
+    assert option('金华极兔', weight_kg='3.001')['amount'] == D('6.60')
+
+
+def test_shandong_original_decimal_example_does_not_subtract_first_kg():
+    assert option('山东申通', origin='山东', weight_kg='7.09')['amount'] == D('10.09')
+    assert option('山东中通', origin='山东', weight_kg='3.08')['amount'] == D('6.08')
+
+
+def test_fixed_surcharge_is_per_parcel_not_per_batch():
+    o = option('金华极兔', province='北京', weight_kg='2', package_count=3)
+    assert o['surcharge'] == 1
+    assert o['amount'] == D('3.40')
+    assert o['total'] == D('10.20')
+    assert option('山东中通', origin='山东', province='上海', weight_kg='2')['amount'] == D('3.50')
+
+
+def test_no_fallback_to_other_origin_or_other_province_and_size_limits_visible():
+    r = estimate(request(origin='山东', province='新疆', weight_kg='2'))
+    assert [o['provider'] for o in r['options']] == ['山东中通']
+    assert any(u['provider']=='山东申通' for u in r['unavailable'])
+    r = estimate(request(length_cm='81', width_cm='10', height_cm='10', weight_kg='2'))
+    assert all(o['provider']!='金华极兔' for o in r['options'])
+    assert any(u['provider']=='金华极兔' and '长度限制' in u['reason'] for u in r['unavailable'])
+    with pytest.raises(AppError):
+        estimate(request(province='不存在的省份'))
+
+
+def test_province_and_city_surcharges():
+    assert option('金华申通', province='上海', weight_kg='2')['amount'] == D('3.30')
+    assert option('山东申通', origin='山东', province='北京', weight_kg='2')['amount'] == D('4.30')
+    normal = option('金华韵达', province='广东', weight_kg='4')['amount']
+    shenzhen = option('金华韵达', province='广东', city='深圳', weight_kg='4')
+    assert shenzhen['amount'] - normal == D('0.80')
+
+
+def test_hainan_source_anomaly_stays_visible():
+    assert any('倒挂' in n for n in option('山东中通',origin='山东',province='海南',weight_kg='1')['notes'])
+
+
+@pytest.mark.parametrize('changes', [dict(currency='USD'),dict(package_count=0),dict(package_count=1.5),
+    dict(package_count=100001),dict(weight_kg='NaN'),dict(weight_kg='Infinity'),dict(width_cm='0'),
+    dict(height_cm='1.0001'),dict(length_cm='1001'),dict(origin='其他'),dict(extra=1)])
+def test_invalid_inputs_cannot_produce_a_quote(changes):
+    with pytest.raises(ValidationError): request(**changes)
+
+
+def test_catalog_routes_resolve_and_packaging_references_are_not_sku_updates():
+    data = public_catalog()
+    assert len(data['packages']) == 118
+    assert len(data['carriers']) == 7
+    assert '金华中通' in [c['name'] for c in data['carriers']]
+    for c in catalog()['carriers']:
+        assert all(zone in c['zones'] for zone in c['provinces'].values())
+    invalid = next(p for p in data['packages'] if p['name']=='喷水枪')
+    assert invalid['bulk_dimensions'] is None  # 26*21*9..5 不猜成 9.5
+    assert all('sku_id' not in p for p in data['packages'])
+
+
+def test_batch_adds_whole_boxes_and_tail_without_merging_weight():
+    from app.modules.pricing.express_freight import ExpressBatchEstimateRequest, estimate_batch
+    full = dict(label='整箱',length_cm='10',width_cm='10',height_cm='10',weight_kg='7.4',package_count=2)
+    tail = dict(label='尾箱',length_cm='10',width_cm='10',height_cm='10',weight_kg='2',package_count=1)
+    result = estimate_batch(ExpressBatchEstimateRequest(origin='金华',province='浙江',packages=[full,tail]))
+    sto = next(o for o in result['options'] if o['provider']=='金华申通')
+    assert sto['total'] == D('20.70')  # 9.10×2 + 2.50；不是把16.8kg当1包计价
+    assert [p['package_count'] for p in sto['parts']] == [2,1]
+    assert [p['amount'] for p in sto['parts']] == [D('9.10'),D('2.50')]
+    # 韵达缺尾箱小件档时不能仅报2整箱价格充当总价。
+    assert all(o['provider']!='金华韵达' for o in result['options'])
+    assert any(u['provider']=='金华韵达' and '尾箱' in u['reason'] for u in result['unavailable'])
+
+
+def test_batch_with_only_tail_matches_single_package_quote():
+    from app.modules.pricing.express_freight import ExpressBatchEstimateRequest, estimate_batch
+    part = dict(label='尾箱',length_cm='10',width_cm='10',height_cm='10',weight_kg='2',package_count=1)
+    result = estimate_batch(ExpressBatchEstimateRequest(origin='金华',province='浙江',packages=[part]))
+    assert next(o for o in result['options'] if o['provider']=='金华申通')['total'] == D('2.50')
+
+
+@pytest.mark.parametrize('changes',[{'packages':[]},{'currency':'USD'}, {'packages':[dict(label='尾箱',length_cm=10,width_cm=10,height_cm=10,package_count=1)]}])
+def test_batch_rejects_missing_tail_measurements_and_foreign_currency(changes):
+    from app.modules.pricing.express_freight import ExpressBatchEstimateRequest
+    part = dict(label='整箱',length_cm=10,width_cm=10,height_cm=10,weight_kg=2,package_count=1)
+    with pytest.raises(ValidationError):
+        ExpressBatchEstimateRequest(**dict({'origin':'金华','province':'浙江','packages':[part]},**changes))
+
+
+@pytest.mark.anyio
+async def test_packaging_reads_carton_and_express_separately_without_net_weight_fallback(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from app.modules.product import service
+    from app.modules.pricing.logistics_router import express_packaging
+    sku = SimpleNamespace(express_length=D('360'),express_width=D('280'),express_height=D('160'),
+        express_gross_weight=D('3.2'),unit='件',carton_qty=10,carton_length=D('600'),
+        carton_width=D('400'),carton_height=D('500'),carton_weight=None,weight=D('2'))
+    monkeypatch.setattr(service,'require_available_sku',AsyncMock(return_value=sku))
+    result = (await express_packaging(1,None,None))['data']
+    assert result['length_cm']==36 and result['weight_kg']==D('3.2')
+    assert result['carton_qty']==10
+    assert result['carton']['length_cm']==60
+    assert result['carton']['weight_kg'] is None  # 不借用单件毛重或净重猜整箱重。
+
+
+@pytest.mark.parametrize('city', ['22223', '深圳'])
+def test_city_must_match_province(city):
+    with pytest.raises(AppError, match='请选择与目的省份匹配的城市或地区'):
+        estimate(request(province='河南', city=city))

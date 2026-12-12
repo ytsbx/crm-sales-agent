@@ -144,6 +144,7 @@ def serialize(
         # 若这里不回 `extra`，V2 的回链就彻底看不出来了——而"这条需求是从哪条
         # 洞察转来的"正是内部开发需求唯一的价值锚点。`extra` 会随修订复制。
         "extra": inquiry.extra,
+        "requested_delivery_date": (inquiry.extra or {}).get("requested_delivery_date"),
         "linked_quotes": linked_quotes or [],
         # 修订链（§3.3）：第几版、本版改了什么、链条首版、投产后关联的 SKU
         "version": inquiry.version or 1,
@@ -267,20 +268,10 @@ async def create_quote_from_inquiry(
     item_name: str | None = None,
     valid_until=None,
 ) -> dict:
-    """从定制需求直接发起报价（文档 §3.1「从需求页可发起询价、报价、打样」/场景09）。
-
-    为什么需要这个出口：定制件在投产前没有 SKU，报价中心的「选品下单」
-    按 SKU 选品，选不到它。这里把 需求 → 商机 → 报价 → 定制明细 串成一步，
-    销售只需要填核价成本与报价两个数。
-
-    没有商机时顺手建一个（标题用需求名）并回记到需求上——"报价必须关联商机"
-    是既有口径，不该让销售先去别处建一遍再回来。
-    """
+    """按需求版本创建定制报价，保留已有来源及询价审批。"""
     from app.modules.opportunity import service as opportunity_service
-    from app.modules.opportunity.model import Opportunity, OpportunityStageHistory
     from app.modules.quote import service as quote_service
 
-    # 同一修订链同时转报价，只能创建一条归属商机；链级关联对所有版本一致。
     root_id = inquiry.root_id or inquiry.id
     root = await lock_quote_source(session, inquiry, viewer_id=getattr(user, "id", None))
     chain = (await session.execute(not_deleted(select(CustomInquiry)).where(
@@ -301,36 +292,15 @@ async def create_quote_from_inquiry(
 
     opportunity = (await opportunity_service.get_visible_opportunity(session, user, inquiry.opportunity_id)
                    if inquiry.opportunity_id else None)
-    if opportunity is None:
-        stage = await opportunity_service.get_first_stage(session)
-        opportunity = Opportunity(
-            customer_id=customer.id,
-            primary_contact_id=inquiry.contact_id,
-            title=inquiry.title,
-            stage_id=stage.id,
-            owner_id=user.id,
-            status="open",
-            created_by=user.id,
-        )
-        session.add(opportunity)
-        await session.flush()
-        session.add(
-            OpportunityStageHistory(
-                opportunity_id=opportunity.id,
-                from_stage_id=None,
-                to_stage_id=stage.id,
-                operator_id=user.id,
-                remark="定制需求转报价",
-                entered_at=now(),
-            )
-        )
-    for row in chain:
-        row.opportunity_id = opportunity.id
+    if opportunity is not None:
+        for row in chain:
+            row.opportunity_id = opportunity.id
 
     created = await quote_service.create_quote(
         session,
         user=user,
         opportunity=opportunity,
+        enforce_opportunity=False,
         customer_id=customer.id,
         contact_id=inquiry.contact_id,
         valid_until=valid_until,

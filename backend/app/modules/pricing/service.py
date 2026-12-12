@@ -876,7 +876,7 @@ async def estimate_logistics(
     if not options:
         if prepared["measures"].get("weight_missing"):
             return None, "该 SKU 缺少有效单重，也没有可按体积计费的方案，请补填单重或手工填写运费"
-        return None, "还没有维护运费费率，请先在价格中心配置或手工填写运费"
+        return None, "请在物流试算查看快递参考价，或填写承运商确认的运费"
 
     chosen = options[0]  # prepare 已按金额升序排列，估算取最便宜方案
     notes: list[str] = []

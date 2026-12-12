@@ -26,6 +26,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.core.errors import AppError
 from app.modules.erp import adapter as adapter_module
 from app.modules.erp import service as svc
 from app.modules.erp.adapter import ErpError, ErpResultUnknown, JushuitanAdapter
@@ -765,16 +766,17 @@ def test_readiness_fault_from_systemic_auth_failure(monkeypatch):
     assert result["scope"]["limited"] is False
 
 
-@pytest.mark.parametrize("payload", [
-    {"data": {}},
-    {"code": None},
-    {"code": False},
-    {"code": 0.5},
-    {"code": "invalid"},
-])
-def test_write_with_no_reliable_result_code_stays_unknown(monkeypatch, payload):
+@pytest.mark.parametrize("provider", ["jst", "jushuitan"])
+def test_jushuitan_order_push_is_retired_even_if_write_was_verified(monkeypatch, provider):
     _configure(monkeypatch)
     _verify(monkeypatch, "write")
-    adapter = JushuitanAdapter(http=_FakeHttp(payload))
-    with pytest.raises(adapter_module.ErpResultUnknown, match="code"):
-        asyncio.run(adapter.push_order({"so_id": "SO-UNKNOWN"}))
+    adapter = adapter_module.get_adapter(provider)
+    http = _FakeHttp({"code": 0, "data": {"items": [{"o_id": "ERP-1"}]}})
+    adapter._http = http
+    monkeypatch.setattr(svc, "get_adapter", lambda: adapter)
+
+    with pytest.raises(AppError, match="不再向聚水潭推送订单"):
+        asyncio.run(svc.push_order(None, order=None, operator_id=1))
+    with pytest.raises(ErpError, match="不再向聚水潭推送订单"):
+        asyncio.run(adapter.push_order({"so_id": "SO-A"}))
+    assert http.posts == []

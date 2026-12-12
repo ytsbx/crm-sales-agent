@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 from decimal import Decimal
 
-from sqlalchemy import Select, and_, case, func, or_, select, update
+from sqlalchemy import Select, and_, case, func, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
 
@@ -656,6 +656,7 @@ def serialize_customer(
         "domain": customer.domain,
         "tax_no": customer.tax_no,
         # 法定代表人（2026-12-07）：合同甲方段 + 开票资料靠它
+        "freight_terms": customer.freight_terms,
         "legal_person": customer.legal_person,
         # 个人客户本人的联系方式（企业客户看联系人）。
         # 默认按联系人同一套口径脱敏：只有「本人跟进 / 主管范围 / 管理员 /
@@ -1096,18 +1097,21 @@ async def create_customer(
     """
     payload = dict(payload)
     extra_follower = payload.pop("owner_id", None)
-    # 企业客户全称完全一致就不许再建（2026-12-12 主人口径）：
-    # 同一家公司被两个业务员各建一份，订单、跟进、对账就全散在两个档案上了。
-    # 个人客户不拦 —— 重名的人很多，按名字拦会把正常建档挡死。
-    if payload.get("customer_type") == "企业":
+    if (payload.get("customer_type") or "企业") == "企业":
+        from app.core.similarity import normalize_name_text
         from app.modules.contact_util import find_exact_company_customer
 
+        name_key = normalize_name_text(payload.get("name"))
+        if name_key and session.get_bind().dialect.name == "postgresql":
+            await session.execute(
+                text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+                {"key": f"crm:customer-company-name:{name_key}"},
+            )
         existing = await find_exact_company_customer(session, company_name=payload.get("name"))
         if existing is not None:
             raise AppError(
-                ErrorCode.DUPLICATE,
-                f"已存在同名企业客户「{existing.name}」，请直接使用该客户；"
-                "同一集团的不同分公司请写全称区分（如「××有限公司苏州分公司」）",
+                ErrorCode.DUPLICATE_COMPANY_NAME,
+                "已存在同名企业客户，请在客户中心查找；分公司请填写完整名称。",
                 409,
             )
     if extra_follower is not None:

@@ -277,8 +277,8 @@ export interface ContractDocxItem {
   产品名称: string
   产品编码?: string | null
   规格型号?: string | null
-  不含税单价: number
-  数量: number
+  不含税单价: number | string
+  数量: number | string
   产品备注?: string | null
 }
 

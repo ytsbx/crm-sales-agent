@@ -44,6 +44,7 @@ interface Props {
    * 不传就退回文件中心（`file:manage`），那会与后端口径不一致。
    */
   writePermission?: string
+  readOnly?: boolean
   /** 单个文件大小上限（MB），仅用于文案与前置校验；后端还有一道 */
   maxSizeMb?: number
   /**
@@ -75,6 +76,7 @@ export default function ImageGallery({
   businessType,
   businessId,
   writePermission = 'product:manage',
+  readOnly = false,
   maxSizeMb = 20,
   category,
   externalImageUrl,
@@ -83,7 +85,7 @@ export default function ImageGallery({
 }: Props) {
   const { can } = usePermissions()
   const queryClient = useQueryClient()
-  const canWrite = can('file:manage') && can(writePermission)
+  const canWrite = !readOnly && can('file:manage') && can(writePermission)
   const inputRef = useRef<HTMLInputElement>(null)
 
   //: 缩略图的 objectURL 缓存：fileId -> url。整批放/整批收，避免逐张泄漏。
@@ -259,7 +261,7 @@ export default function ImageGallery({
           marginBottom: compact ? 0 : 12,
         }}
       >
-        {!compact && (
+        {!compact && !readOnly && (
           <div style={{ color: 'var(--crm-text-3)', fontSize: 12 }}>
             这里只收图片（jpg / png / webp / gif），单张不超过 {maxSizeMb} MB；
             规格书、图纸等资料请到产品详情页的「图片资料」上传。

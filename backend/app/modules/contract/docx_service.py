@@ -76,7 +76,7 @@ def build_items(raw_items: list[dict]) -> list[dict]:
     """
     rows: list[dict] = []
     for item in raw_items:
-        price = _money(item.get("不含税单价"))
+        price = Decimal(str(item.get("不含税单价") or 0))
         qty = Decimal(str(item.get("数量") or 0))
         amount = (price * qty).quantize(CENT, rounding=ROUND_HALF_UP)
         rows.append(
@@ -84,7 +84,7 @@ def build_items(raw_items: list[dict]) -> list[dict]:
                 "产品名称": (item.get("产品名称") or "").strip(),
                 "产品编码": (item.get("产品编码") or "").strip(),
                 "规格型号": (item.get("规格型号") or "").strip(),
-                "不含税单价": _fmt(price),
+                "不含税单价": format(price, "f"),
                 "数量": f"{qty.normalize():f}".rstrip("0").rstrip(".") if qty else "0",
                 "单项金额": _fmt(amount),
                 "产品备注": (item.get("产品备注") or "").strip(),
@@ -161,6 +161,10 @@ def build_context(
     put("乙方电话", subject.get("phone"), "主体档案")
     put("乙方地址", subject.get("address"), "主体档案")
 
+    if fields.get("开票类型") in ("none", "normal", "special"):
+        from app.modules.quote.tax import LABELS
+        context["开票类型"] = LABELS[fields["开票类型"]]
+        sources["开票类型"] = "开票设置"
     context["合同编号"] = doc_no
     sources["合同编号"] = "手填"
     calc(
@@ -183,7 +187,7 @@ def build_context(
     calc("签订日期", str(sign_date.day))
 
     # 六项表单：值写进"红字提示"本身，替换后提示就消失了。
-    put("税点", f"{rate.normalize():f}" if fields.get("税点") else None, "手填")
+    put("税点", f"{rate.normalize():f}" if fields.get("税点") else None, "开票设置" if fields.get("开票类型") else "手填")
     put("生产天数", None, "手填")
     put("溢短装比例", None, "手填")
     put("包装要求", None, "手填")
@@ -209,6 +213,9 @@ def build_context(
         "【必填：请填写预估立方数】": context["仓储立方数"],
     }
     replacements = {key: value for key, value in candidates.items() if value}
+    if fields.get("开票类型") == "normal":
+        replacements.pop("【必填：8】", None)
+        replacements["【必填：__】"] = context["税点"]
     context.update(replacements)
 
     clean_items = [

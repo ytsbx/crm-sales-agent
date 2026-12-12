@@ -15,6 +15,7 @@ export interface CustomInquiryRow {
   inquiry_no?: string | null
   title: string
   description?: string | null
+  requested_delivery_date?: string | null
   customer_id?: number | null
   customer_name?: string | null
   contact_id?: number | null
@@ -55,6 +56,7 @@ export interface CustomInquiryPayload {
   oa_draft?: InquiryOaDraft
   title: string
   description?: string | null
+  requested_delivery_date?: string | null
   customer_id?: number | null
   opportunity_id?: number | null
   quantity?: number | string | null

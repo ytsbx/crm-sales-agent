@@ -113,6 +113,7 @@ class CustomerUpdate(PatchModel):
     alibaba_shop: str | None = Field(default=None, max_length=200)
     level: str | None = None
     status: str | None = None
+    freight_terms: str | None = Field(default=None, max_length=100)
     remark: str | None = None
     next_followup_at: datetime | None = None
     #: 最近有效联系时间。给这个字段的用途是**补核历史客户**（第七批 7.5）：

@@ -7,10 +7,23 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.modules.product import writeback as wb
+from app.core.errors import AppError
 from app.modules.product.model import JstWritebackJob, Product, Sku
 from conftest import SyncSessionAsAsync, make_engine
 
 NOW = datetime(2026, 12, 9, 8, 0, tzinfo=UTC)
+
+
+def test_edit_requires_enabled_writeback_and_verified_fields(monkeypatch):
+    monkeypatch.setattr(wb.settings, 'jst_product_writeback_enabled', False)
+    with pytest.raises(AppError, match='在聚水潭修改'):
+        wb.require_verified_edit(['name'])
+    monkeypatch.setattr(wb.settings, 'jst_product_writeback_enabled', True)
+    wb.require_verified_edit(['name'])
+    with pytest.raises(AppError, match='在聚水潭修改'):
+        wb.require_verified_edit(['name', 'remark'])
+    with pytest.raises(AppError, match='在聚水潭修改'):
+        wb.require_verified_edit(['specification'], is_sku=True)
 
 
 @pytest.fixture
@@ -44,7 +57,7 @@ async def test_enqueue_only_changed_and_matched(seeded):
     assert n == 1  # 只有已匹配身份的普通 SKU；未匹配/组合装都不入箱
     job = db.scalar(select(JstWritebackJob))
     assert job.payload == {'name': '新名字'}
-    assert job.jst_sku_id == 'JST-1' and job.jst_i_id == 'STYLE-A'
+    assert job.jst_sku_id == 'S-1' and job.jst_i_id == 'STYLE-A'
     assert job.status == 'pending'
 
 
@@ -100,7 +113,24 @@ async def test_process_success_failure_and_retry(seeded):
     job = db.scalar(select(JstWritebackJob))
     assert job.status == 'success' and job.finished_at == NOW
     # 上传内容只含差量 + 身份
-    assert calls[-1] == [{'sku_id': 'JST-1', 'i_id': 'STYLE-A', 'name': '新名字'}]
+    assert calls[-1] == [{'sku_id': 'S-1', 'i_id': 'STYLE-A', 'name': '新名字'}]
+
+
+@pytest.mark.anyio
+async def test_process_skips_old_job_that_contains_jst_autoid(seeded):
+    db, session, product, matched = seeded
+    await wb.enqueue_product_writeback(session, product, {'name': '新名字'}, operator_id=9)
+    await session.flush()
+    job = db.scalar(select(JstWritebackJob))
+    job.jst_sku_id = matched.jst_id
+    await session.commit()
+
+    async def writer(_items):
+        pytest.fail('Autoid must never be sent as a product code')
+
+    assert await wb.process_pending(session, writer=writer, now=NOW) == {'picked': 1, 'success': 0, 'failed': 1}
+    assert job.status == 'failed'
+    assert '未发送回写' in job.last_error
 
 
 @pytest.mark.anyio

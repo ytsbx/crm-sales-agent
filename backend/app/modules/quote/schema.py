@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 from app.core.patch_schema import PatchModel
+from app.modules.pricing.freight_feedback import FreightFeedbackInput
 
 
 def _require_valid_until(value: object) -> object:
@@ -16,7 +17,13 @@ def _require_valid_until(value: object) -> object:
 QuoteValidityEdit = Annotated[date | None, BeforeValidator(_require_valid_until)]
 
 
+class StockQuoteLine(BaseModel):
+    sku_id: int = Field(gt=0)
+    quantity: Decimal = Field(gt=0, max_digits=16, decimal_places=3)
+
+
 class QuoteCreate(BaseModel):
+    stock_line: StockQuoteLine | None = None
     opportunity_id: int | None = None
     customer_id: int | None = None
     contact_id: int | None = None
@@ -42,7 +49,7 @@ class QuoteVersionUpdate(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     payment_terms: str | None = Field(default=None, max_length=128)
-    delivery_terms: str | None = None
+    delivery_terms: str | None = Field(default=None, max_length=128)
     remark: str | None = None
     valid_until: QuoteValidityEdit = None
 
@@ -135,6 +142,7 @@ class QuoteChargeInput(BaseModel):
     amount: Decimal = Field(ge=0, max_digits=16, decimal_places=2)
     is_discount: bool = False
     freight_payer: Literal["company", "customer"] | None = None
+    freight_feedback: FreightFeedbackInput | None = None
 
 
 class QuoteChargeUpdate(PatchModel):
@@ -153,6 +161,7 @@ class QuoteChargeUpdate(PatchModel):
     is_discount: bool | None = None
     sort_no: int | None = None
     freight_payer: Literal["company", "customer"] | None = None
+    freight_feedback: FreightFeedbackInput | None = None
 
 
 class ApprovalAction(BaseModel):
@@ -228,3 +237,10 @@ class QuoteVoid(BaseModel):
 
 
 __all__ = ["datetime", "Field"]
+
+
+class QuoteInvoiceInput(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    invoice_type: Literal['none', 'normal', 'special']
+    tax_rate: Decimal = Field(ge=0, le=100, max_digits=5, decimal_places=2, allow_inf_nan=False)
+    replace_manual_tax: bool = False

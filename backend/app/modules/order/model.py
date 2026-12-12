@@ -323,31 +323,3 @@ class OrderDraftItem(Base, IdMixin):
     unit_price: Mapped[Decimal | None] = mapped_column(Numeric(16,4), nullable=True)
     specification: Mapped[str | None] = mapped_column(Text, nullable=True)
     remark: Mapped[str | None] = mapped_column(Text, nullable=True)
-
-
-class JstOrderWritebackJob(Base, IdMixin, TimestampMixin):
-    """订单写回聚水潭的出箱（二期第 2 步，2026-12-09 主人拍板）。
-
-    一行 = 一次写回意图：kind=create 建单 / kind=cancel 未发货同步作废。
-    payload 是上传报文快照（官方 orders.upload 数组里的一个元素），重发同报文
-    按 shop_id+so_id 判更新；cancel 用整单 refund_status=success 语义。
-    成功后 create 箱把对面返回的 o_id 记回 jst_o_id 并自动填订单接号。
-    """
-
-    __tablename__ = "jst_order_writeback_jobs"
-    __table_args__ = (Index("ix_jst_order_writeback_jobs_status", "status"),
-                      Index("ix_jst_order_writeback_jobs_order", "order_id"))
-
-    kind: Mapped[str] = mapped_column(String(8), default="create")
-    order_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("sales_orders.id"))
-    shop_id: Mapped[str] = mapped_column(String(32))
-    shop_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
-    payload: Mapped[dict] = mapped_column(JSONType)
-    #: pending / success / failed（attempts 用完即 failed，人工重试才复活）
-    status: Mapped[str] = mapped_column(String(16), default="pending")
-    attempts: Mapped[int] = mapped_column(BigInteger, default=0)
-    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
-    #: create 成功后对面返回的内部订单号
-    jst_o_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    created_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

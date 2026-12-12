@@ -150,7 +150,7 @@ test('已发送未答复：等客户，不再提示发送', () => {
   assert.equal(currentStage(todos), 'sent')
 })
 
-test('客户已接受：下一步转订单', () => {
+test('客户已接受：提示在聚水潭录单', () => {
   const { quoteTodos, currentStage } = load()
   const todos = quoteTodos({
     ...base,
@@ -158,9 +158,10 @@ test('客户已接受：下一步转订单', () => {
     sentAt: '2026-10-13T02:00:00+00:00',
     acceptedAt: '2026-10-13T03:00:00+00:00',
   })
-  assert.deepEqual(keys(todos), ['convert_to_order'])
+  assert.deepEqual(keys(todos), ['record_in_jst'])
   assert.equal(currentStage(todos), 'accepted')
-  assert.equal(todos[0].action, '转销售订单')
+  assert.equal(todos[0].action, null)
+  assert.match(todos[0].reason, /聚水潭/)
 })
 
 test('客户已拒绝：终态，不再提示任何推进动作', () => {
@@ -244,7 +245,6 @@ test('按钮分层：每个阶段的主动作唯一，且与"下一步"一致', 
     rejected: '新建版本',
     approved: '确认已发给客户',
     sent: '记录客户反馈',
-    accepted: '转销售订单',
   }
   for (const [stage, label] of Object.entries(expected)) {
     const actions = quoteActions(stage)
@@ -255,7 +255,7 @@ test('按钮分层：每个阶段的主动作唯一，且与"下一步"一致', 
 
 test('按钮分层：准备阶段没有页面级主动作（该去处理的是明细里的锚点）', () => {
   const { quoteActions } = load()
-  for (const stage of ['master', 'cost']) {
+  for (const stage of ['master', 'cost', 'accepted']) {
     assert.equal(
       quoteActions(stage).primary,
       null,

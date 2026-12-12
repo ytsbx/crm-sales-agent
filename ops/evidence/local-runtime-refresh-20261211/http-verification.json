@@ -1,0 +1,16 @@
+{
+  "frontend_index_matches_latest": true,
+  "quote_bundle": "QuoteDetailPage-DZT9b5xK.js",
+  "has_three_price_ui": true,
+  "has_invoice_ui": true,
+  "backend_health": {
+    "code": 0,
+    "message": "ok",
+    "data": {
+      "status": "up",
+      "app": "CRM-Sales-Agent",
+      "database": "ok"
+    }
+  },
+  "unauth_invoice_status": 401
+}

@@ -1,10 +1,9 @@
-import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, InputNumber, Modal, Table, Tag, Toast } from '@douyinfe/semi-ui'
+import { useQuery } from '@tanstack/react-query'
+import { Button, Table, Tag } from '@douyinfe/semi-ui'
 
 import { ApiError } from '../../shared/api/client'
-import { getProductBundle, updateSku, type BundleComponent, type ProductBundle } from '../../shared/api/product'
+import { getProductBundle, type BundleComponent } from '../../shared/api/product'
 import { usePermissions } from '../../shared/hooks/permissions'
 import { useTabLabel } from '../../shared/hooks/useTabLabel'
 import DetailHeader from '../../shared/components/DetailHeader'
@@ -23,16 +22,10 @@ import './product-bundle-catalog.css'
 export default function ProductBundleDetailPage() {
   const { id } = useParams()
   const navigate = useNavigate()
-  const queryClient = useQueryClient()
   const { can } = usePermissions()
-  const canManage = can('product:manage')
   const canManagePrice = can('price:manage')
   const bundleId = Number(id)
   const validId = Number.isInteger(bundleId) && bundleId > 0
-  const [editVisible, setEditVisible] = useState(false)
-  const [editWeight, setEditWeight] = useState<number | null>(null)
-  const [editVolume, setEditVolume] = useState<number | null>(null)
-
   const query = useQuery({
     queryKey: ['product-bundle', bundleId],
     queryFn: () => getProductBundle(bundleId),
@@ -40,30 +33,6 @@ export default function ProductBundleDetailPage() {
   })
   const bundle = query.data
   useTabLabel(bundle?.name || bundle?.sku_code)
-
-  const editMutation = useMutation({
-    mutationFn: () => {
-      if (!bundle) throw new Error('请选择组合套装')
-      return updateSku(bundle.id, {
-        weight: editWeight,
-        unit_package_volume: editVolume,
-        expected_fields: {
-          weight: bundle.weight == null ? null : String(bundle.weight),
-          unit_package_volume: bundle.unit_package_volume == null ? null : String(bundle.unit_package_volume),
-        },
-      })
-    },
-    onSuccess: (updated) => {
-      Toast.success('套装资料已保存')
-      queryClient.setQueryData<ProductBundle>(['product-bundle', bundleId], (current) => (
-        current ? { ...current, ...updated } : current
-      ))
-      setEditVisible(false)
-      void queryClient.invalidateQueries({ queryKey: ['product-bundle-catalog'] })
-      void queryClient.invalidateQueries({ queryKey: ['product-bundles'] })
-    },
-    onError: (error: Error) => Toast.error(error.message),
-  })
 
   if (query.isLoading) return <div className="page-container">加载中…</div>
 
@@ -93,12 +62,6 @@ export default function ProductBundleDetailPage() {
         </div>
       </div>
     )
-  }
-
-  const openEdit = () => {
-    setEditWeight(bundle.weight ?? null)
-    setEditVolume(bundle.unit_package_volume ?? null)
-    setEditVisible(true)
   }
 
   const openComponent = (component: BundleComponent) => {
@@ -168,9 +131,6 @@ export default function ProductBundleDetailPage() {
             </span>
           </>
         )}
-        extra={canManage && (
-          <Button type="primary" theme="outline" onClick={openEdit}>编辑套装</Button>
-        )}
       >
         <Link
           className="bundle-detail-price-link"
@@ -221,62 +181,6 @@ export default function ProductBundleDetailPage() {
         />
       </SectionCard>
 
-      <Modal
-        width={520}
-        title="编辑套装"
-        visible={editVisible}
-        onCancel={() => setEditVisible(false)}
-        onOk={() => {
-          if (editWeight != null && editWeight < 0.001) {
-            Toast.warning('整套重量必须大于 0')
-            return
-          }
-          if (editVolume != null && editVolume < 0) {
-            Toast.warning('包装体积不能为负数')
-            return
-          }
-          editMutation.mutate()
-        }}
-        confirmLoading={editMutation.isPending}
-        okText="保存"
-      >
-        <div className="form-cards">
-          <section className="form-card">
-            <div className="form-card-title">套装资料</div>
-            <div className="form-card-grid">
-              <div>
-                <div className="form-field-label">整套重量（kg）</div>
-                <InputNumber
-                  style={{ width: '100%' }}
-                  min={0.001}
-                  max={999999999.999}
-                  step={0.001}
-                  precision={3}
-                  value={editWeight ?? undefined}
-                  placeholder="未维护"
-                  onChange={(value) => setEditWeight(value === '' || value == null ? null : Number(value))}
-                />
-              </div>
-              <div>
-                <div className="form-field-label">包装体积（m³）</div>
-                <InputNumber
-                  style={{ width: '100%' }}
-                  min={0}
-                  max={99999999.9999}
-                  step={0.0001}
-                  precision={4}
-                  value={editVolume ?? undefined}
-                  placeholder="未维护"
-                  onChange={(value) => setEditVolume(value === '' || value == null ? null : Number(value))}
-                />
-              </div>
-              <div className="form-tip full">
-                名称、编码和组成由聚水潭维护；这里只维护整套重量和包装体积。
-              </div>
-            </div>
-          </section>
-        </div>
-      </Modal>
     </div>
   )
 }

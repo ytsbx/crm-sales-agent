@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 
@@ -5,8 +6,10 @@ import pytest
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
-from app.modules.order import jst_order_read
-from app.modules.order.router import get_jst_order_shipment, list_jst_orders
+from app.modules.integration.model import ExternalRecord
+from app.modules.order import jst_order_read, jst_order_sync
+from app.modules.order.jst_after_sales import import_after_sales
+from app.modules.order.router import get_jst_order_detail, get_jst_order_shipment, list_jst_orders
 from app.modules.order.jst_order_store import JstOrder, import_orders, read_orders
 from app.modules.order.model import SalesOrder
 from app.modules.customer.model import Customer
@@ -51,17 +54,19 @@ async def test_order_center_filters_by_confirmed_owner_and_totals_only_confirmed
     JstShipment.__table__.create(engine, checkfirst=True)
     JstShipmentItem.__table__.create(engine, checkfirst=True)
     JstDrpLink.__table__.create(engine, checkfirst=True)
+    ExternalRecord.__table__.create(engine, checkfirst=True)
     with Session(engine) as session:
+        shipped_at = datetime(2026, 12, 10, 5, tzinfo=UTC)
         session.add_all([
-            JstShipment(id=1, io_id=200, o_id=123, shop_id="7", status="Confirmed", sales_owner_id=2,
+            JstShipment(id=1, io_id=200, o_id=123, shop_id="7", status="Confirmed", io_date=shipped_at, sales_owner_id=2,
                         receiver_name="样例收件人", receiver_mobile="13800001234"),
             JstShipment(id=2, io_id=201, o_id=123, shop_id="7", status="WaitConfirm", sales_owner_id=2),
             JstShipment(id=3, io_id=202, o_id=123, shop_id="7", status="Delete", sales_owner_id=3,
                         receiver_name="取消收件人", receiver_mobile="13900005678"),
-            JstShipment(id=4, io_id=203, o_id=124, shop_id="7", status="Confirmed", sales_owner_id=3,
+            JstShipment(id=4, io_id=203, o_id=124, shop_id="7", status="Confirmed", io_date=shipped_at, sales_owner_id=3,
                         receiver_name="下游收件人", receiver_mobile="13900005678"),
-            JstShipment(id=5, io_id=204, o_id=125, shop_id="7", status="Confirmed", sales_owner_id=2),
-            JstShipment(id=6, io_id=205, o_id=125, shop_id="7", status="Confirmed", sales_owner_id=3),
+            JstShipment(id=5, io_id=204, o_id=125, shop_id="7", status="Confirmed", io_date=shipped_at, sales_owner_id=2),
+            JstShipment(id=6, io_id=205, o_id=125, shop_id="7", status="Confirmed", io_date=shipped_at, sales_owner_id=3),
         ])
         session.flush()
         session.add_all([
@@ -76,26 +81,39 @@ async def test_order_center_filters_by_confirmed_owner_and_totals_only_confirmed
                             captured_at=datetime.now(UTC), offline_shop_ids={"7"})
         self_user = SimpleNamespace(id=2, data_scope="self")
         company_user = SimpleNamespace(id=2, data_scope="all")
-        response = await list_jst_orders(DAY, DAY, 1, None, self_user, db)
+        response = await list_jst_orders(DAY, DAY, page=1, page_size=20, online_no=None, user=self_user, session=db)
         row, = response["data"]["items"]
         assert row["order_id"] == "123"
         assert row["receiver_hints"] == [{"name": "样例收件人", "phone_tail": "1234"}]
         assert "13800001234" not in str(row)
-        assert [batch["outbound_no"] for batch in row["shipments"]] == ["200", "201", "202"]
+        assert [batch["outbound_no"] for batch in row["shipments"]] == ["200"]
         assert row["confirmed_goods"] == [{"sku": "S1", "name": "货品", "quantity": "1.5"}]
         assert (await get_jst_order_shipment(123, 1, self_user, db))["data"]["items"][0]["ioi_id"] == 10
-        for oid, shipment_id in ((124, 4), (125, 5), (123, 4)):
+        for oid, shipment_id in ((124, 4), (125, 5), (123, 4), (123, 2), (123, 3)):
             with pytest.raises(AppError) as error:
                 await get_jst_order_shipment(oid, shipment_id, self_user, db)
             assert error.value.http_status == 404
-        all_orders = (await list_jst_orders(DAY, DAY, 1, None, company_user, db))["data"]["items"]
-        assert len(all_orders) == 4
-        by_distributor = (await list_jst_orders(DAY, DAY, 1, "样例分销商", company_user, db))["data"]["items"]
+        await import_after_sales(db, [
+            {"order_id": "123", "case_id": "8001", "status": "Confirmed", "refund_amount": "10"},
+            {"order_id": "124", "case_id": "8002", "status": "WaitConfirm", "refund_amount": "8"},
+            {"order_id": "126", "case_id": "8003", "status": "WaitConfirm", "refund_amount": "8"},
+        ], captured_at=datetime.now(UTC))
+        detail = (await get_jst_order_detail(123, self_user, db))["data"]
+        assert [case["case_id"] for case in detail["after_sales"]] == ["8001"]
+        assert "paid_at" in detail
+        assert [batch["outbound_no"] for batch in detail["shipments"]] == ["200"]
+        with pytest.raises(AppError) as not_shipped:
+            await get_jst_order_detail(126, company_user, db)
+        assert not_shipped.value.http_status == 404
+        all_orders = (await list_jst_orders(DAY, DAY, page=1, page_size=20, online_no=None, user=company_user, session=db))["data"]["items"]
+        assert len(all_orders) == 3
+        assert all(order["first_shipped_at"] == "2026-12-10 13:00:00" for order in all_orders)
+        by_distributor = (await list_jst_orders(DAY, DAY, page=1, page_size=20, online_no="样例分销商", user=company_user, session=db))["data"]["items"]
         distributor_order, = by_distributor
         assert distributor_order["order_id"] == "124" and distributor_order["distributor_id"] == "800"
         assert distributor_order["receiver_hints"] == []
-        assert not (await list_jst_orders(DAY, DAY, 1, "样例分销商", self_user, db))["data"]["items"]
-        mine = (await list_jst_orders(DAY, DAY, 1, None, company_user, db, mine=True))["data"]["items"]
+        assert not (await list_jst_orders(DAY, DAY, page=1, page_size=20, online_no="样例分销商", user=self_user, session=db))["data"]["items"]
+        mine = (await list_jst_orders(DAY, DAY, page=1, page_size=20, online_no=None, user=company_user, session=db, mine=True))["data"]["items"]
         assert [order["order_id"] for order in mine] == ["123"]
     engine.dispose()
 
@@ -167,4 +185,217 @@ async def test_cancelled_filter_applies_before_count_and_preserves_unknown_statu
         assert filtered["items"][0]["order_id"] == "22"
         all_orders = await read_orders(db, DAY, DAY, 1, None, owner_ids=None, sort="newest", include_cancelled=True)
         assert all_orders["total"] == 3
+    engine.dispose()
+
+
+@pytest.mark.anyio
+async def test_shipped_orders_use_first_batch_for_date_search_and_pagination():
+    engine = make_engine()
+    JstOrder.__table__.create(engine)
+    JstShipment.__table__.create(engine)
+    with Session(engine) as session:
+        db = SyncSessionAsAsync(session)
+        before_midnight = datetime(2026, 12, 9, 15, 30, tzinfo=UTC)
+        first_batch = datetime(2026, 12, 9, 16, 30, tzinfo=UTC)
+        later_batch = datetime(2026, 12, 10, 16, 30, tzinfo=UTC)
+        await import_orders(db, [
+            _business_order(order_id, ordered_at="2026-12-01 09:00:00", status=status)
+            for order_id, status in [(301, "WaitConfirm"), (302, "WaitFConfirm"), (303, "Sent"),
+                                     (304, "Sent"), (305, "SentCancelled")]
+        ], captured_at=datetime.now(UTC), offline_shop_ids={"7"})
+        session.add_all([
+            JstShipment(io_id=31, o_id=301, shop_id="7", status="WaitConfirm", io_date=before_midnight),
+            JstShipment(io_id=32, o_id=302, shop_id="7", status="Cancelled", io_date=first_batch),
+            JstShipment(io_id=33, o_id=303, shop_id="7", status="Confirmed", io_date=first_batch),
+            JstShipment(io_id=34, o_id=303, shop_id="7", status="Confirmed", io_date=later_batch),
+            JstShipment(io_id=35, o_id=304, shop_id="7", status="Confirmed", io_date=first_batch),
+            JstShipment(io_id=36, o_id=305, shop_id="7", status="SentCancelled", io_date=first_batch),
+        ])
+        session.commit()
+
+        async def listing(day, number=None, page=1):
+            return await read_orders(db, day, day, page, number, owner_ids=None, sort="newest",
+                                     page_size=1, shipped_only=True)
+
+        result = await listing(DAY)
+        assert result["total"] == 2 and result["has_next"]
+        assert result["items"][0]["order_id"] == "304"
+        second = await listing(DAY, page=2)
+        assert not second["has_next"]
+        assert second["items"][0]["order_id"] == "303"
+        assert second["items"][0]["ordered_at"] == "2026-12-01 09:00:00"
+        assert second["items"][0]["first_shipped_at"] == "2026-12-10 00:30:00"
+        for number in ("301", "302", "305"):
+            assert (await listing(DAY, number))["total"] == 0
+        assert (await listing(DAY + timedelta(days=1), "303"))["total"] == 0
+        assert (await listing(DAY, "303"))["total"] == 1
+        session.query(JstShipment).filter_by(io_id=31).update({"status": "Confirmed", "io_date": first_batch})
+        session.commit()
+        assert (await listing(DAY, "301"))["total"] == 1
+    engine.dispose()
+
+
+def test_payment_date_and_after_sale_fields_are_normalized():
+    raw = {"o_id": 21, "paid_amount": "0", "pay_date": "2026-12-10 08:00:00"}
+    page = {"code": 0, "data": {"page_index": 1, "has_next": False, "orders": [raw]}}
+    assert jst_order_read.parse_page(page, 1)["items"][0]["paid_at"] is None
+    raw["paid_amount"] = "22.50"
+    assert jst_order_read.parse_page(page, 1)["items"][0]["paid_at"] == "2026-12-10 08:00:00"
+    raw["pay_date"] = "1900-01-01 00:00:00"
+    assert jst_order_read.parse_page(page, 1)["items"][0]["paid_at"] is None
+    refund = {"o_id": 21, "as_id": 801, "shop_status": "SUCCESS", "refund": "22.50",
+              "buyer_receive_refund": "20", "modified": "2026-12-11 12:00:00",
+              "receiver_mobile": "private"}
+    reply = {"code": 0, "data": {"page_index": 1, "has_next": False, "datas": [refund]}}
+    case, = jst_order_read.parse_after_sale_page(reply, 1)["items"]
+    assert case["case_id"] == "801" and case["buyer_received_refund"] == "20"
+    assert "receiver_mobile" not in case
+    refund["currency"] = "USD"
+    case, = jst_order_read.parse_after_sale_page(reply, 1)["items"]
+    assert case["refund_amount"] is None and case["buyer_received_refund"] is None
+
+
+@pytest.mark.anyio
+async def test_order_sync_only_stores_shipped_orders_and_backfills_delayed_outbound(monkeypatch):
+    engine = make_engine()
+    for model in (JstOrder, JstShipment, ExternalRecord):
+        model.__table__.create(engine, checkfirst=True)
+    monkeypatch.setattr(jst_order_sync.settings, "jst_order_offline_shop_ids", "7")
+    for key, value in (("_missing_order_cursor", 0), ("_last_success_at", None),
+                       ("_last_after_sale_success_at", None)):
+        monkeypatch.setattr(jst_order_sync, key, value)
+    stamp = datetime(2026, 12, 10, 8, tzinfo=UTC)
+    calls = []
+    with Session(engine) as raw:
+        raw.add_all([
+            JstShipment(io_id=101, o_id=101, shop_id="7", status="Confirmed", io_date=stamp),
+            JstShipment(io_id=102, o_id=102, shop_id="7", status="WaitConfirm", io_date=stamp),
+            JstShipment(io_id=103, o_id=103, so_id="web-103", shop_id="7", status="Confirmed", io_date=stamp),
+            JstShipment(io_id=104, o_id=104, shop_id="7", status="SentCancelled", io_date=stamp),
+            JstShipment(io_id=105, o_id=105, shop_id="7", status="Confirmed", io_date=stamp),
+        ])
+        raw.commit()
+        db = SyncSessionAsAsync(raw)
+        await import_orders(db, [_business_order(105)], captured_at=stamp, offline_shop_ids={"7"})
+        legacy = raw.get(JstOrder, 105)
+        legacy.payload = {key: value for key, value in legacy.payload.items() if key != "paid_at"}
+        raw.commit()
+
+        @asynccontextmanager
+        async def read_session():
+            yield db
+
+        @asynccontextmanager
+        async def write_session():
+            yield db
+            raw.commit()
+
+        class Sessions:
+            begin = staticmethod(write_session)
+            __call__ = staticmethod(read_session)
+
+        monkeypatch.setattr(jst_order_sync, "SessionLocal", Sessions())
+
+        async def reader(params, *, after_sales=False):
+            calls.append((params, after_sales))
+            if after_sales:
+                return {"items": [{"order_id": str(oid), "case_id": str(900 + oid),
+                                   "modified_at": "2026-12-10 12:00:00",
+                                   "status": "WaitConfirm", "refund_amount": "7"} for oid in (101, 102, 104)],
+                        "has_next": False}
+            if params.get("so_ids"):
+                ids = [103, 999]  # Do not import other orders returned under the same online number.
+            elif "o_id" in params:
+                ids = [params["o_id"]]
+            else:
+                ids = [101, 102, 104]
+            return {"items": [_business_order(oid, paid_amount="12", paid_at="2026-12-10 08:00:00") for oid in ids],
+                    "has_next": False}
+
+        monkeypatch.setattr(jst_order_sync, "read_page", reader)
+        sync = await jst_order_sync.sync_recent_orders(max_pages=2)
+        assert sync["changed"] == 3 and sync["after_sale_changed"] == 1
+        assert {item.order_id for item in raw.query(JstOrder).all()} == {101, 103, 105}
+        assert raw.get(JstOrder, 101).payload["paid_at"] == "2026-12-10 08:00:00"
+        stored, = raw.query(ExternalRecord).all()
+        assert stored.order_key == "101"
+        assert any(params.get("o_id") == 105 for params, _ in calls)
+        assert raw.get(JstOrder, 105).payload["paid_at"] == "2026-12-10 08:00:00"
+        stale = {"order_id": "101", "case_id": stored.external_id, "status": "Cancelled",
+                 "modified_at": "2026-12-10 11:00:00"}
+        assert await import_after_sales(db, [stale], captured_at=datetime.now(UTC)) == 0
+        assert await import_after_sales(db, [{**stale, "modified_at": "2026-12-10 13:00:00"}],
+                                        captured_at=datetime.now(UTC)) == 1
+        raw.commit()
+        assert raw.query(ExternalRecord).one().payload["status"] == "Cancelled"
+    engine.dispose()
+
+
+@pytest.mark.anyio
+async def test_shipped_only_order_without_snapshot_lists_once_and_opens_detail():
+    engine = make_engine()
+    for model in (JstOrder, JstShipment, JstShipmentItem, JstDrpLink, ExternalRecord):
+        model.__table__.create(engine, checkfirst=True)
+    with Session(engine) as raw:
+        db = SyncSessionAsAsync(raw)
+        first_shipped_at = datetime(2026, 12, 10, 5, tzinfo=UTC)
+        second_shipped_at = first_shipped_at + timedelta(days=1)
+        order_id = 7169517
+        raw.add_all([
+            JstShipment(id=61, io_id=13839417, o_id=order_id, shop_id="7", shop_name="供销验收店",
+                        order_type="普通订单,供销Plus", status="Confirmed", sales_owner_id=2,
+                        io_date=first_shipped_at),
+            JstShipment(id=62, io_id=13839418, o_id=order_id, shop_id="7", status="Confirmed",
+                        sales_owner_id=2, io_date=second_shipped_at),
+            JstShipment(id=63, io_id=13839419, o_id=order_id, shop_id="7", status="WaitConfirm",
+                        sales_owner_id=2, io_date=second_shipped_at),
+            JstShipment(id=64, io_id=13839420, o_id=None, shop_id="7", status="Confirmed",
+                        sales_owner_id=2, io_date=first_shipped_at),
+        ])
+        raw.flush()
+        raw.add_all([
+            JstShipmentItem(shipment_id=61, ioi_id=610, sku_id="SKU-1", name="隔离商品", qty="2"),
+            JstShipmentItem(shipment_id=62, ioi_id=620, sku_id="SKU-1", name="隔离商品", qty="3"),
+            JstShipmentItem(shipment_id=63, ioi_id=630, sku_id="SKU-1", name="隔离商品", qty="9"),
+            ExternalRecord(system_type="jushuitan", shop_id="*", object_type="supply_order_paid_export",
+                           dedupe_key=str(order_id), external_id=str(order_id), amount=49, currency="CNY",
+                           raw_digest="isolated-test", first_seen_at=first_shipped_at, last_seen_at=first_shipped_at),
+        ])
+        raw.commit()
+        owner = SimpleNamespace(id=2, data_scope="self")
+        stranger = SimpleNamespace(id=3, data_scope="self")
+
+        async def listed(user, day=DAY, keyword=None):
+            return (await list_jst_orders(day, day, page=1, page_size=1, online_no=keyword,
+                                          user=user, session=db, include_cancelled=False))["data"]
+
+        for keyword in (None, str(order_id), "13839417", "供销验收店"):
+            listing = await listed(owner, keyword=keyword)
+            row, = listing["items"]
+            assert listing["total"] == 1 and not listing["has_next"]
+            assert row["order_id"] == str(order_id)
+            assert row["has_order_snapshot"] is False and row["ordered_at"] is None
+            assert row["channel"] == "供销分销" and row["shop"] == "供销验收店"
+            assert [batch["outbound_no"] for batch in row["shipments"]] == ["13839417", "13839418"]
+            assert row["confirmed_goods"] == [{"sku": "SKU-1", "name": "隔离商品", "quantity": "5"}]
+
+        assert (await listed(owner, DAY + timedelta(days=1)))["total"] == 0
+        assert (await listed(stranger, keyword=str(order_id)))["total"] == 0
+        detail = (await get_jst_order_detail(order_id, owner, db))["data"]
+        assert detail["has_order_snapshot"] is False and detail["amount"] is None
+        assert detail["paid_amount"] == "49.0000" and detail["paid_at"] is None
+        assert [batch["outbound_no"] for batch in detail["shipments"]] == ["13839417", "13839418"]
+        assert (await get_jst_order_shipment(order_id, 62, owner, db))["data"]["items"][0]["ioi_id"] == 620
+        for forbidden in (get_jst_order_detail(order_id, stranger, db),
+                          get_jst_order_shipment(order_id, 61, stranger, db),
+                          get_jst_order_shipment(order_id, 63, owner, db)):
+            with pytest.raises(AppError) as denied:
+                await forbidden
+            assert denied.value.http_status == 404
+
+        await import_orders(db, [_business_order(order_id, order_type="普通订单,供销Plus", paid_amount="49")],
+                            captured_at=second_shipped_at, offline_shop_ids={"7"})
+        updated = await listed(owner)
+        assert updated["total"] == 1 and updated["items"][0]["has_order_snapshot"] is True
+        assert updated["items"][0]["first_shipped_at"] == detail["first_shipped_at"]
     engine.dispose()

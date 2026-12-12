@@ -434,7 +434,9 @@ def amount_summary(version: QuoteVersion) -> dict:
     `charge_amount == logistics_amount + other_charge_amount` 是恒等式：
     拆的是同一笔钱，不是又加了一笔。
     """
+    from .tax import tax_values
     return {
+        **tax_values(version),
         "goods_amount": _f(version.subtotal_amount),
         "goods_amount_exact": format(version.subtotal_amount or ZERO, "f"),
         "logistics_amount_exact": format(version.logistics_amount or ZERO, "f"),
@@ -458,7 +460,9 @@ def amount_summary(version: QuoteVersion) -> dict:
 
 
 def serialize_version(version: QuoteVersion, items_total_profit: Decimal | None = None) -> dict:
+    from .tax import tax_values
     return {
+        **tax_values(version),
         "id": version.id,
         "quote_id": version.quote_id,
         "version_no": version.version_no,
@@ -1960,6 +1964,26 @@ async def recalc_version(session: AsyncSession, version: QuoteVersion) -> None:
             .execution_options(populate_existing=True)
         )
     ).scalars().all()
+    if version.invoice_type is not None:
+        if version.currency != 'CNY':
+            raise AppError(ErrorCode.PARAM_ERROR, '仅支持人民币报价', 422)
+        from .tax import CENT, LABELS
+        rate = version.invoice_tax_rate or ZERO
+        tax = (subtotal * rate / 100).quantize(CENT, rounding=ROUND_HALF_UP)
+        _assert_money_in_range(tax, label="税费")
+        tax_rows = [c for c in charges if c.charge_type == 'tax']
+        if len(tax_rows) > 1 or any(c.is_discount for c in tax_rows):
+            raise AppError(ErrorCode.PARAM_ERROR, '税费记录异常，请先核对开票设置', 422)
+        if tax_rows:
+            tax_rows[0].amount = tax
+            tax_rows[0].description = f'{LABELS[version.invoice_type]} · 税点{rate:f}%'
+        elif version.invoice_type != 'none':
+            charge = QuoteCharge(quote_version_id=version.id, charge_type='tax',
+                description=f'{LABELS[version.invoice_type]} · 税点{rate:f}%', amount=tax,
+                currency='CNY', is_discount=False)
+            session.add(charge)
+            charges.append(charge)
+        version.invoice_tax_amount = tax
     discount = sum((charge.amount for charge in charges if charge.is_discount), ZERO)
     # 运费只按**分类码**认，不按说明文字里含"运费"去猜（口径明确要求：
     # 一句写错的说明不该改变金额归属）。
@@ -2161,6 +2185,10 @@ async def copy_version_charges(
     ⚠️ 折扣原样带过来（库里是负数），与 `recalc_version` 的代数相加约定一致；
     这里**不重新归一符号**，否则一个已经是负数的折扣会被翻成正数、把总额加上去。
     """
+    source = await session.get(QuoteVersion, source_id)
+    target_version.invoice_type = source.invoice_type
+    target_version.invoice_tax_rate = source.invoice_tax_rate
+    target_version.invoice_tax_amount = source.invoice_tax_amount
     copied = 0
     for charge in await version_charges(session, source_id):
         session.add(

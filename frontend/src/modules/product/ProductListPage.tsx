@@ -5,24 +5,19 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { emptyText } from '../../shared/hooks/emptyText'
-import { Button, Input, Modal, Select, Table, Tabs, Toast } from '@douyinfe/semi-ui'
+import { Button, Input, Select, Table, Tabs, Toast } from '@douyinfe/semi-ui'
 
 import {
-  createProduct,
   getPendingProductNameChangeCount,
   listProducts,
   getJstProductSync,
   runJstProductSync,
-  updateProduct,
-  type ProductPayload,
 } from '../../shared/api/product'
 import { listDictionaries, type DictionaryItemRow } from '../../shared/api/settings'
 import PageHeader from '../../shared/components/PageHeader'
-import ImageGallery from '../../shared/components/ImageGallery'
 import { usePermissions } from '../../shared/hooks/permissions'
 import type { Product } from '../../shared/types'
 import SectionCard from '../../shared/components/SectionCard'
-import FormLabel from '../../shared/components/FormLabel'
 import { useBlockedNotify } from '../../shared/components/BlockedHint'
 import { getPersistedAuthToken } from '../../shared/auth-token'
 import StatusDot from '../../shared/components/StatusDot'
@@ -31,28 +26,11 @@ import ProductWritebackPanel from './ProductWritebackPanel'
 import ProductSkuOverviewPanel from './ProductSkuOverviewPanel'
 import './product-list-classification.css'
 
-const EMPTY_FORM: ProductPayload = {
-  name: '',
-  product_category_code: null,
-  style_category_code: null,
-}
-
 // 和后端 service.UNCATEGORIZED_FILTER 保持一致：筛出分类字段仍为空的产品。
 const UNCATEGORIZED_FILTER = '__uncategorized__'
 
-/**
- * 业务员（SALES，没有 `product:manage`）在产品中心看到的那句话。
- *
- * 为什么要有这句：产品导出、新建产品都挂在 `product:manage` 上，
- * 从前的写法是**整组不渲染** —— 业务员看到工具栏右侧一片空白，界面上一个字都不说，
- * 只会以为"产品导出这些功能还没做"（主人 2026-10-12：「点又点不了，
- * 又不给提示为什么点不了，类似的情况都要修」）。
- *
- * 同一权限也把着「新建产品」，所以一并写进来：只说一半，用户还得再猜一次。
- * ⚠️ 权限判据没有动，仍然只有 `can('product:manage')` 才渲染那组控件。
- */
 const PRODUCT_MANAGE_PERMISSION_REASON =
-  '产品导出需要「产品管理」权限；请联系管理员开通或由产品负责人操作。「新建产品」同样需要这个权限。'
+  '产品导出需要「产品管理」权限；请联系管理员开通或由产品负责人操作。'
 
 export default function ProductListPage() {
   const navigate = useNavigate()
@@ -92,14 +70,6 @@ export default function ProductListPage() {
   const [styleFilter, setStyleFilter] = useState('')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
-  const [modalVisible, setModalVisible] = useState(false)
-  const [form, setForm] = useState<ProductPayload>(EMPTY_FORM)
-  const [editTarget, setEditTarget] = useState<Product | null>(null)
-  const [editForm, setEditForm] = useState<{ name: string; product_category_code: string; style_category_code: string }>({
-    name: '',
-    product_category_code: '',
-    style_category_code: '',
-  })
   // 页签被复用时组件不会重新挂载，只靠 useState 初值会停在旧搜索词。
   // 这里只跟随 URL 里的 keyword 变化；用户自己输入时 URL 没变，不会被误重置。
   const urlKeyword = (searchParams.get('keyword') ?? '').trim()
@@ -177,37 +147,6 @@ export default function ProductListPage() {
       void queryClient.invalidateQueries({ queryKey: ['product-bundle-catalog'] })
       void queryClient.invalidateQueries({ queryKey: ['product-name-changes'] })
       void queryClient.invalidateQueries({ queryKey: ['product-name-change-count'] })
-    },
-    onError: (error: Error) => Toast.error(error.message),
-  })
-  const createMutation = useMutation({
-    mutationFn: (payload: ProductPayload) => createProduct(payload),
-    onSuccess: (product) => {
-      Toast.success(`产品「${product.name}」已创建`)
-      setModalVisible(false)
-      setForm(EMPTY_FORM)
-      void queryClient.invalidateQueries({ queryKey: ['products'] })
-    },
-    onError: (error: Error) => Toast.error(error.message),
-  })
-  const editMutation = useMutation({
-    mutationFn: () => {
-      if (!editTarget) throw new Error('请选择产品')
-      return updateProduct(editTarget.id, {
-        name: editForm.name.trim(),
-        product_category_code: editForm.product_category_code || null,
-        style_category_code: editForm.style_category_code || null,
-        expected_fields: {
-          name: editTarget.name,
-          product_category_code: editTarget.product_category_code ?? null,
-          style_category_code: editTarget.style_category_code ?? null,
-        },
-      })
-    },
-    onSuccess: () => {
-      Toast.success('产品资料已保存')
-      setEditTarget(null)
-      void queryClient.invalidateQueries({ queryKey: ['products'] })
     },
     onError: (error: Error) => Toast.error(error.message),
   })
@@ -313,30 +252,6 @@ export default function ProductListPage() {
             <span className="product-created">{formatBeijingTime(v)}</span>
           ),
         }]),
-    {
-      title: '操作',
-      width: compact ? '12%' : '7%',
-      render: (_: unknown, record: Product) => canManageProduct ? (
-        <span className="product-row-actions">
-          <button
-            type="button"
-            className="crm-text-action"
-            style={{ color: 'var(--crm-primary)' }}
-            onClick={(event) => {
-              event.stopPropagation()
-              setEditTarget(record)
-              setEditForm({
-                name: record.name,
-                product_category_code: record.product_category_code ?? '',
-                style_category_code: record.style_category_code ?? '',
-              })
-            }}
-          >
-            编辑
-          </button>
-        </span>
-      ) : <span style={{ color: 'var(--crm-text-3)' }}>—</span>,
-    },
   ]
 
   const sync = syncQuery.data
@@ -356,22 +271,13 @@ export default function ProductListPage() {
     <div className="page-container">
       <PageHeader
         title="产品中心"
-        subtitle="产品与 SKU 分开维护：产品是资料，SKU 才是可报价的最小单位"
+        subtitle="产品资料来自聚水潭"
         extra={activeTab === 'products' ? (
           <div className="product-header-extra">
             <span className="product-total">
               <strong>{query.isLoading ? '—' : (query.data?.total ?? 0).toLocaleString('zh-CN')}</strong>
               <span>{hasCategoryFilter ? '个筛选结果' : '个产品'}</span>
             </span>
-            {canManageProduct && (
-              <Button
-                theme="solid"
-                type="primary"
-                onClick={() => setModalVisible(true)}
-              >
-                新建产品
-              </Button>
-            )}
           </div>
         ) : activeTab === 'name-changes' ? (
           <span className="product-total">
@@ -552,156 +458,6 @@ export default function ProductListPage() {
         )}
       </Tabs>
 
-      <Modal
-        width={560}
-        title={
-          <div className="modal-head">
-            <span className="modal-head-icon" aria-hidden>
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M21 8l-9-5-9 5 9 5 9-5z" />
-                <path d="M3 8v8l9 5 9-5V8" />
-                <path d="M12 13v8" />
-              </svg>
-            </span>
-            <div>
-              新建产品
-              <div className="modal-subtitle">先把产品资料建起来，SKU 在详情里单独维护</div>
-            </div>
-          </div>
-        }
-        visible={modalVisible}
-        onCancel={() => setModalVisible(false)}
-        onOk={() => {
-          if (!form.name.trim()) {
-            Toast.warning('产品名称必填')
-            return
-          }
-          createMutation.mutate(form)
-        }}
-        confirmLoading={createMutation.isPending}
-        okText="创建"
-      >
-        <div className="form-cards">
-          <section className="form-card">
-            <div className="form-card-title">产品资料</div>
-            <div className="form-card-grid">
-              <div className="full">
-                <FormLabel required>产品名称</FormLabel>
-                <Input value={form.name} onChange={(v) => setForm({ ...form, name: v })} />
-              </div>
-              <div>
-                <div className="form-field-label">产品大类</div>
-                <Select
-                  style={{ width: '100%' }}
-                  placeholder="选择产品大类"
-                  showClear
-                  value={form.product_category_code ?? undefined}
-                  optionList={categoryOptions(productCategoryQuery.data)}
-                  onChange={(value) => setForm({
-                    ...form,
-                    product_category_code: value ? String(value) : null,
-                  })}
-                />
-              </div>
-              <div>
-                <div className="form-field-label">款式分类</div>
-                <Select
-                  style={{ width: '100%' }}
-                  placeholder="选择款式分类"
-                  showClear
-                  value={form.style_category_code ?? undefined}
-                  optionList={categoryOptions(styleCategoryQuery.data)}
-                  onChange={(value) => setForm({
-                    ...form,
-                    style_category_code: value ? String(value) : null,
-                  })}
-                />
-              </div>
-            </div>
-          </section>
-        </div>
-      </Modal>
-
-      <Modal
-        width={820}
-        className="product-edit-modal"
-        title={
-          <div className="modal-head">
-            <span className="modal-head-icon" aria-hidden>
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M4 7h16M4 12h10M4 17h7" />
-              </svg>
-            </span>
-            <div>
-              编辑产品
-              <div className="modal-subtitle">{editTarget?.name}</div>
-            </div>
-          </div>
-        }
-        visible={editTarget !== null}
-        onCancel={() => setEditTarget(null)}
-        onOk={() => {
-          if (!editForm.name.trim()) {
-            Toast.warning('产品名称必填')
-            return
-          }
-          editMutation.mutate()
-        }}
-        confirmLoading={editMutation.isPending}
-        okText="保存"
-      >
-        <div className="product-edit-layout">
-          <section className="form-card product-edit-form-card">
-            <div className="form-card-title">产品资料</div>
-            <div className="form-card-grid is-single">
-              <div className="full">
-                <FormLabel required>产品名称</FormLabel>
-                <Input value={editForm.name} onChange={(value) => setEditForm({ ...editForm, name: value })} />
-              </div>
-              <div>
-                <div className="form-field-label">产品大类</div>
-                <Select
-                  style={{ width: '100%' }}
-                  placeholder="选择产品大类"
-                  showClear
-                  value={editForm.product_category_code || undefined}
-                  optionList={categoryOptions(productCategoryQuery.data)}
-                  onChange={(value) => setEditForm({
-                    ...editForm,
-                    product_category_code: value ? String(value) : '',
-                  })}
-                />
-              </div>
-              <div>
-                <div className="form-field-label">款式分类</div>
-                <Select
-                  style={{ width: '100%' }}
-                  placeholder="选择款式分类"
-                  showClear
-                  value={editForm.style_category_code || undefined}
-                  optionList={categoryOptions(styleCategoryQuery.data)}
-                  onChange={(value) => setEditForm({
-                    ...editForm,
-                    style_category_code: value ? String(value) : '',
-                  })}
-                />
-              </div>
-            </div>
-          </section>
-          <section className="form-card product-edit-image-card">
-            <div className="form-card-title">产品图片</div>
-            {editTarget && (
-              <ImageGallery
-                compact
-                businessType="product"
-                businessId={editTarget.id}
-                writePermission="product:manage"
-                externalImageUrl={editTarget.source_image_url ?? undefined}
-              />
-            )}
-          </section>
-        </div>
-      </Modal>
     </div>
   )
 }

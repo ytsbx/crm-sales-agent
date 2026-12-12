@@ -2,10 +2,9 @@ import { customerLevelLabel, customerRuleLevelLabel, withCurrentCustomerLevel } 
 import { skuLabel } from '../../shared/sku-label'
 import { formatBeijingTime } from '../../shared/beijing-time'
 import { useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  AutoComplete,
   Button,
   DatePicker,
   Input,
@@ -27,29 +26,24 @@ import {
   invalidNumberMessage,
   optionalQuantityText,
   parseOptionalDecimal,
-  parseOptionalNumber,
   requiredQuantityText,
-  requiredDecimalOrThrow,
 } from '../../shared/number-input'
 import { calendarDayOrToday } from '../../shared/calendar-day'
 import PriceTerm from './PriceTerm'
 import { formatMoney, formatUnitPrice, toTwoDecimals } from '../../shared/components/money'
-import { listCustomers } from '../../shared/api/customer'
-import { createItem, createOpportunity, listOpportunities } from '../../shared/api/opportunity'
+import { getCustomer, listCustomers } from '../../shared/api/customer'
+import { createQuote } from '../../shared/api/quote'
 import {
   createCost,
   expireCost,
   getBusinessPrices,
   createCustomerPriceRule,
-  createLogisticsRate,
   createPriceRule,
   deleteCustomerPriceRule,
-  deleteLogisticsRate,
   disablePriceRule,
   restorePriceRule,
   listCosts,
   listCustomerPriceRules,
-  listLogisticsRates,
   listPricePermissions,
   listPriceRules,
   listSkusForPricing,
@@ -57,11 +51,9 @@ import {
   lookupPrice,
   savePricePermission,
   updateCustomerPriceRule,
-  updateLogisticsRate,
   updatePriceRule,
   type CostRecord,
   type CustomerPriceRow,
-  type LogisticsRateRow,
   type PricePermissionRow,
   type PriceRuleRow,
   type PricingHistoryRow,
@@ -83,12 +75,10 @@ const TABS = [
   { tab: '价格规则', itemKey: 'rules' },
   { tab: '客户特殊价', itemKey: 'customer-prices' },
   { tab: '价格权限', itemKey: 'permissions' },
-  { tab: '运费费率', itemKey: 'logistics' },
   { tab: '算价历史', itemKey: 'history' },
 ]
 
 /** 空值/次要信息统一用三级文字色（与项目其它页面一致）。 */
-const HINT = { color: 'var(--crm-text-3)' }
 
 /** 核价历史里会出现审计日志的 business_type（与后端 /pricing/history 的取值一致）。 */
 const HISTORY_TYPE_LABEL: Record<string, string> = {
@@ -547,6 +537,10 @@ const emptyCustomerPriceForm = {
 
 export default function PriceCenterPage() {
   const [searchParams] = useSearchParams()
+  const navigate = useNavigate()
+  const requestedCustomer = Number(searchParams.get('customer_id'))
+  const requestedSku = Number(searchParams.get('sku_id'))
+  const linkedCustomerId = requestedCustomer > 0 && Number.isSafeInteger(requestedCustomer) ? requestedCustomer : undefined
   const queryClient = useQueryClient()
   const { can } = usePermissions()
   const customerLevelsQuery = useQuery({
@@ -593,7 +587,6 @@ export default function PriceCenterPage() {
   const [cpPage, setCpPage] = useState(1)
   const [cpPageSize, setCpPageSize] = useState(20)
   // 价格规则：新增与修改**共用同一个弹窗**（`ruleEditing` 为空 = 新增），
-  // 与下面运费费率同一范式，避免两套弹窗各自漂移。
   const [ruleEditing, setRuleEditing] = useState<PriceRuleRow | null>(null)
   const [ruleForm, setRuleForm] = useState(emptyRuleForm)
   const [customerPriceVisible, setCustomerPriceVisible] = useState(false)
@@ -602,9 +595,10 @@ export default function PriceCenterPage() {
   const [customerPriceForm, setCustomerPriceForm] = useState(emptyCustomerPriceForm)
 
   // 客户查价（产品报价中心 · 第一批）：选客户+SKU+数量 → 适用价与来源
-  const [lookupCustomerId, setLookupCustomerId] = useState<number | undefined>()
+  const [lookupCustomerId, setLookupCustomerId] = useState<number | undefined>(linkedCustomerId)
   const [lookupCustomerKeyword, setLookupCustomerKeyword] = useState('')
-  const [lookupSkuId, setLookupSkuId] = useState<number | undefined>()
+  const [lookupSkuId, setLookupSkuId] = useState<number | undefined>(() =>
+    requestedSku > 0 && Number.isSafeInteger(requestedSku) ? requestedSku : undefined)
   const [lookupQty, setLookupQty] = useState('1')
   let lookupQuantity: string | null = null
   try { lookupQuantity = requiredQuantityText(lookupQty) } catch { /* 表单下方会提示 */ }
@@ -614,54 +608,22 @@ export default function PriceCenterPage() {
   const isCurrentLookup = lastLookup?.customer_id === lookupCustomerId && lastLookup?.sku_id === lookupSkuId
     && lastLookup?.quantity === lookupQuantity
   const lookupResult = isCurrentLookup ? lookupMutation.data : undefined
-  const canManageOpportunity = can('opportunity:manage')
-  // 选品打通（§7 行 2）：查价结果一键加入商机需求
-  const [lookupOppId, setLookupOppId] = useState<number | undefined>()
-  const [addingToOpp, setAddingToOpp] = useState(false)
-  const [creatingQuickOpp, setCreatingQuickOpp] = useState(false)
+  const stockQuote = useMutation({
+    mutationFn: createQuote,
+    onSuccess: (result) => {
+      for (const warning of [...(result.warnings ?? []), ...(result.master_warnings ?? [])]) Toast.warning(warning)
+      void queryClient.invalidateQueries({ queryKey: ['quotes'] })
+      navigate(`/quotes/${result.quote_id}`)
+    },
+    onError: (error: Error) => Toast.error(error.message),
+  })
   const [permissionTarget, setPermissionTarget] = useState<PricePermissionRow | null>(null)
   const [permissionForm, setPermissionForm] = useState({ minimum_margin: '0.15', can_approve: false })
-  // 运费费率：新增与修改**共用同一个弹窗**（`rateEditing` 为空 = 新增）。
-  // 表单值一律用字符串存（受控输入），提交时再转数字 —— 空串代表"没填"。
-  const [rateVisible, setRateVisible] = useState(false)
-  const [rateEditing, setRateEditing] = useState<LogisticsRateRow | null>(null)
-  const emptyRateForm = {
-    provider: '',
-    origin_region: '',
-    destination_region: '',
-    shipping_method: '陆运',
-    weight_rule: '',
-    volumetric_divisor: '',
-    unit_price_per_kg: '',
-    unit_price_per_volume: '',
-    min_charge: '',
-    eta_days: '',
-    eta_days_max: '',
-    status: 'active' as 'active' | 'inactive',
-    remark: '',
-  }
-  const [rateForm, setRateForm] = useState(emptyRateForm)
   const [historySkuId, setHistorySkuId] = useState<number | undefined>()
   const [historyPage, setHistoryPage] = useState(1)
   const [historyPageSize, setHistoryPageSize] = useState(20)
 
   const skusQuery = useQuery({ queryKey: ['skus-for-pricing'], queryFn: listSkusForPricing })
-  const lookupOppQuery = useQuery({
-    queryKey: ['opportunities-for-lookup', lookupCustomerId],
-    // 同一客户下的进行中商机可能超过一页：循环取全，不能只拿前 100 条。
-    queryFn: async () => {
-      const filter = { customer_id: lookupCustomerId, status: 'open', page_size: 100 }
-      const first = await listOpportunities({ ...filter, page: 1 })
-      const all = [...first.items]
-      for (let page = 2; all.length < first.total; page += 1) {
-        const next = await listOpportunities({ ...filter, page })
-        if (!next.items.length) break
-        all.push(...next.items)
-      }
-      return { ...first, items: all }
-    },
-    enabled: canManageOpportunity && lookupResult?.status === 'ok',
-  })
   const customersQuery = useQuery({
     // 客户选择器必须服务端搜索；只取前 100 条会让合法客户在第 101 条后
     // 永远无法从价格中心发起查价（Issue #19）。
@@ -673,6 +635,14 @@ export default function PriceCenterPage() {
         page_size: 100,
       }),
   })
+  const lookupCustomer = useQuery({
+    queryKey: ['customer', lookupCustomerId],
+    queryFn: () => getCustomer(lookupCustomerId!),
+    enabled: Boolean(lookupCustomerId) && activeKey === 'lookup',
+  })
+  const lookupCustomers = customersQuery.data?.items ?? []
+  const lookupCustomerOptions = lookupCustomer.data && !lookupCustomers.some((item) => item.id === lookupCustomer.data?.id)
+    ? [...lookupCustomers, lookupCustomer.data] : lookupCustomers
   const costsQuery = useQuery({
     queryKey: ['costs', costSkuId],
     queryFn: () => listCosts(costSkuId!),
@@ -697,9 +667,10 @@ export default function PriceCenterPage() {
     placeholderData: (prev) => prev,
   })
   const customerPricesQuery = useQuery({
-    queryKey: ['customer-price-rules', cpKeyword, cpPage, cpPageSize],
+    queryKey: ['customer-price-rules', cpKeyword, cpPage, cpPageSize, linkedCustomerId],
     queryFn: () =>
       listCustomerPriceRules({
+        customer_id: linkedCustomerId,
         keyword: cpKeyword.trim() || undefined,
         page: cpPage,
         page_size: cpPageSize,
@@ -711,11 +682,6 @@ export default function PriceCenterPage() {
     queryKey: ['price-permissions'],
     queryFn: listPricePermissions,
     enabled: activeKey === 'permissions',
-  })
-  const ratesQuery = useQuery({
-    queryKey: ['logistics-rates'],
-    queryFn: listLogisticsRates,
-    enabled: activeKey === 'logistics',
   })
   /* 「客户查价」tab 在还没查价时，下方是一整片空白（结果区只在有 lookupResult 时
      才渲染）。与其留白，不如把「最近发生过几次核价变更」拉出来 —— 用户第一次
@@ -741,7 +707,6 @@ export default function PriceCenterPage() {
     void queryClient.invalidateQueries({ queryKey: ['price-rules'] })
     void queryClient.invalidateQueries({ queryKey: ['customer-price-rules'] })
     void queryClient.invalidateQueries({ queryKey: ['price-permissions'] })
-    void queryClient.invalidateQueries({ queryKey: ['logistics-rates'] })
   }
 
   const applyPriceChange = async (request: Promise<unknown>, success: string) => {
@@ -912,12 +877,6 @@ export default function PriceCenterPage() {
     onError: (error: Error) => Toast.error(error.message),
   })
 
-  const closeRateModal = () => {
-    setRateVisible(false)
-    setRateEditing(null)
-    setRateForm(emptyRateForm)
-  }
-
   /** 价格规则弹窗：传行 = 改（预填可改字段），不传 = 新增。 */
   const closeRuleModal = () => {
     setRuleVisible(false)
@@ -949,7 +908,7 @@ export default function PriceCenterPage() {
   const closeCustomerPriceModal = () => {
     setCustomerPriceVisible(false)
     setCustomerPriceEditing(null)
-    setCustomerPriceForm(emptyCustomerPriceForm)
+    setCustomerPriceForm({ ...emptyCustomerPriceForm, customer_id: linkedCustomerId ?? null })
   }
   const openCustomerPriceModal = (row?: CustomerPriceRow) => {
     setCustomerPriceEditing(row ?? null)
@@ -971,97 +930,6 @@ export default function PriceCenterPage() {
     setCustomerPriceVisible(true)
   }
 
-  /** 打开费率弹窗：传行 = 改（预填），不传 = 新增。 */
-  const openRateModal = (row?: LogisticsRateRow) => {
-    setRateEditing(row ?? null)
-    setRateForm(
-      row
-        ? {
-            provider: row.provider,
-            origin_region: row.origin_region ?? '',
-            destination_region: row.destination_region ?? '',
-            shipping_method: row.shipping_method,
-            weight_rule: row.weight_rule ?? '',
-            volumetric_divisor: String(row.volumetric_divisor ?? ''),
-            unit_price_per_kg: String(row.unit_price_per_kg ?? ''),
-            unit_price_per_volume:
-              row.unit_price_per_volume == null ? '' : String(row.unit_price_per_volume),
-            min_charge: String(row.min_charge ?? ''),
-            eta_days: row.eta_days == null ? '' : String(row.eta_days),
-            eta_days_max: row.eta_days_max == null ? '' : String(row.eta_days_max),
-            status: row.status === 'inactive' ? 'inactive' : 'active',
-            remark: row.remark ?? '',
-          }
-        : emptyRateForm,
-    )
-    setRateVisible(true)
-  }
-
-  const rateMutation = useMutation({
-    mutationFn: () => {
-      // 两个地区字段**显式传 null**（不是不传）：不传 = "保持原值"，改不动。
-      // 留空 = 不限（匹配时视作通配）；写「全国」是一个**具体取值**，两者行为不同。
-      const payload = {
-        provider: rateForm.provider.trim(),
-        origin_region: rateForm.origin_region.trim() || null,
-        destination_region: rateForm.destination_region.trim() || null,
-        shipping_method: rateForm.shipping_method.trim() || '陆运',
-        weight_rule: (rateForm.weight_rule || null) as 'actual' | 'max_actual_volume' | null,
-        volumetric_divisor: parseOptionalDecimal(rateForm.volumetric_divisor),
-        // 公斤单价是必填：原来 Number('' || 0) = 0，清空后保存会静默建一条 0 元/kg
-        // 的费率，所有走这条线路的运费都算成 0（2026-10-14 审查修）。
-        unit_price_per_kg: requiredDecimalOrThrow(rateForm.unit_price_per_kg, '公斤单价'),
-        unit_price_per_volume: parseOptionalDecimal(rateForm.unit_price_per_volume),
-        min_charge: requiredDecimalOrThrow(rateForm.min_charge, '最低收费'),
-        eta_days: parseOptionalNumber(rateForm.eta_days),
-        eta_days_max: parseOptionalNumber(rateForm.eta_days_max),
-        status: rateForm.status,
-        remark: rateForm.remark.trim() || null,
-      }
-      const error = invalidNumberMessage({
-        unit_price_per_volume: payload.unit_price_per_volume,
-        eta_days: payload.eta_days,
-        eta_days_max: payload.eta_days_max,
-      })
-      if (error) throw new Error(error)
-      return rateEditing
-        ? updateLogisticsRate(rateEditing.id, payload)
-        : createLogisticsRate(payload)
-    },
-    onSuccess: () => {
-      Toast.success(rateEditing ? '运费费率已保存' : '运费费率已创建')
-      closeRateModal()
-      refreshAll()
-    },
-    onError: (error: Error) => Toast.error(error.message),
-  })
-
-  const rateDeleteMutation = useMutation({
-    mutationFn: (rateId: number) => deleteLogisticsRate(rateId),
-    onSuccess: () => {
-      Toast.success('运费费率已删除')
-      refreshAll()
-    },
-    onError: (error: Error) => Toast.error(error.message),
-  })
-
-  /**
-   * 起运地 / 目的地 / 运输方式的候选项：**从现有费率里去重取**。
-   *
-   * 为什么要给候选：核价匹配是**字符串完全相等**（空 = 不限）。手写与真实取值
-   * 差一个字（"华东" vs "华东区"）就匹配不上，会掉到"列出全部费率"那一级 ——
-   * 于是最便宜的那条兜底费率胜出，运费被算少。所以既能从已有取值里选，
-   * 也允许现场输入新的（给候选而不是写死下拉，是因为第一条费率没有候选可选）。
-   */
-  const rateOptions = (field: 'origin_region' | 'destination_region' | 'shipping_method') =>
-    Array.from(
-      new Set(
-        (ratesQuery.data ?? [])
-          .map((row) => row[field])
-          .filter((value): value is string => Boolean(value && value.trim())),
-      ),
-    ).sort()
-
   const skuOptions = (skusQuery.data ?? []).map((sku) => ({
     value: sku.id,
     label: skuLabel(sku),
@@ -1070,14 +938,13 @@ export default function PriceCenterPage() {
   const lookupIssue = !lookupCustomerId || !lookupSkuId
     ? '选好客户和产品后才能查价。'
     : !lookupReady ? '数量须大于 0，最多三位小数。' : ''
-  const lookupOpp = lookupOppQuery.data?.items.find((item) => item.id === lookupOppId)
 
   return (
     <div className="page-container">
       <PageHeader
         title="价格中心"
         subtitle={canManage
-          ? '算价的全部依据都在这一页：出厂价、建议零售价与最低保护价、客户特殊价、各角色的让价权限、运费费率'
+          ? '算价的全部依据都在这一页：出厂价、建议零售价与最低保护价、客户特殊价、各角色的让价权限'
           : '看出厂价和建议零售价；采购、生产、包装、加工属于生产 ERP，不在业务端展示'}
         extra={
           <Button type="primary" theme="outline" onClick={() => setPricingVisible(true)}>
@@ -1132,15 +999,12 @@ export default function PriceCenterPage() {
                 <Select
                   placeholder="选择客户"
                   value={lookupCustomerId}
-                  onChange={(value) => {
-                    setLookupCustomerId(value as number)
-                    setLookupOppId(undefined)
-                  }}
+                  onChange={(value) => setLookupCustomerId(value as number)}
                   remote
                   loading={customersQuery.isFetching}
                   onSearch={setLookupCustomerKeyword}
                   optionList={optionsWithCodeOnDuplicate(
-                    customersQuery.data?.items ?? [],
+                    lookupCustomerOptions,
                     (item) => `${item.name}${item.level ? `（${customerLevelLabel(item.level)}）` : ''}`,
                     (item) => item.id,
                   )}
@@ -1339,103 +1203,14 @@ export default function PriceCenterPage() {
                   )}
                 </div>
               )}
-              {lookupResult?.status === 'ok' && canManageOpportunity && (
-                <div className="toolbar">
-                  <span style={{ fontSize: 13, color: 'var(--crm-text-2)' }}>加入商机需求</span>
-                  <Select
-                    placeholder="选择要加入的商机（可选）"
-                    value={lookupOppId}
-                    onChange={(value) => setLookupOppId(value as number)}
-                    optionList={optionsWithCodeOnDuplicate(
-                      lookupOppQuery.data?.items ?? [],
-                      (item) => `${item.title ?? '商机'}（${item.customer_name ?? ''}）`,
-                      (item) => item.id,
-                    )}
-                    filter={optionMatcher}
-                    style={{ width: 320, maxWidth: '100%' }}
-                  />
-                  {/* 同一个页面里同款毛病，一起修：禁用按钮外面包一层，
-                      禁用态下让按钮对点击透明，点击落到外层 span 上给提示。 */}
-                  <span
-                    style={{ cursor: lookupOpp ? undefined : 'not-allowed' }}
-                    onClick={() => {
-                      if (!lookupOpp) {
-                        Toast.warning('请先选择一个商机，或点右边的「新建快捷商机」')
-                      }
-                    }}
-                  >
-                    <Button
-                      disabled={!lookupOpp}
-                      loading={addingToOpp}
-                      style={lookupOpp ? undefined : { pointerEvents: 'none' }}
-                      onClick={async () => {
-                        if (!lookupOpp) return
-                        setAddingToOpp(true)
-                        try {
-                          await createItem(lookupOpp.id, {
-                            sku_id: lookupResult.sku.id,
-                            quantity: lookupQty.trim(),
-                            target_price: lookupResult.unit_price_exact ?? lookupResult.unit_price,
-                          })
-                          void queryClient.invalidateQueries({ queryKey: ['opportunity-items', lookupOpp.id] })
-                          Toast.success(
-                            // toast 里同样是单价：走 formatUnitPrice，别拿金额口径去装单价
-                            `已把 ${lookupResult.sku.sku_code}（${formatUnitPrice(lookupResult.unit_price_exact ?? lookupResult.unit_price, 'CNY')}）加入商机需求`,
-                          )
-                        } catch (error) {
-                          Toast.error(error instanceof Error ? error.message : '加入失败')
-                        } finally {
-                          setAddingToOpp(false)
-                        }
-                      }}
-                    >
-                      加入商机需求
-                    </Button>
-                  </span>
-                  {!lookupOppId && (
-                    <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-                      选一个已有商机，右边也能一键新建
-                    </span>
-                  )}
-                  <Button
-                    loading={creatingQuickOpp}
-                    onClick={async () => {
-                      // D8：报价必须挂商机。没有现成商机时当场一键生成极简商机
-                      //（客户名+日期+询价、首个阶段=初始阶段、SKU/数量写入需求明细），
-                      // 让"合规"比"绕开"更省事，而不是让销售回去填一套表
-                      const d = new Date()
-                      const dateLabel = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-                      setCreatingQuickOpp(true)
-                      try {
-                        const opp = await createOpportunity({
-                          customer_id: lookupResult.customer.id,
-                          title: `${lookupResult.customer.name}-${dateLabel}-询价`,
-                        })
-                        await createItem(opp.id, {
-                          sku_id: lookupResult.sku.id,
-                          quantity: lookupQty.trim(),
-                          target_price: lookupResult.unit_price_exact ?? lookupResult.unit_price,
-                        })
-                        setLookupOppId(opp.id)
-                        void queryClient.invalidateQueries({ queryKey: ['opportunities-for-lookup', lookupResult.customer.id] })
-                        void queryClient.invalidateQueries({ queryKey: ['opportunities'] })
-                        Toast.success(
-                          `快捷商机已创建并加入 ${lookupResult.sku.sku_code}，可直接去报价`,
-                        )
-                      } catch (error) {
-                        Toast.error(error instanceof Error ? error.message : '快捷商机创建失败')
-                      } finally {
-                        setCreatingQuickOpp(false)
-                      }
-                    }}
-                  >
-                    新建快捷商机并加入
-                  </Button>
-                  <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-                    以系统适用价写入需求明细，销售在商机页可再调整目标价
-                  </span>
-                  {lookupOpp && <Link className="price-lookup-opportunity-link" to={`/opportunities/${lookupOpp.id}`}>打开商机</Link>}
-                </div>
+              {lookupResult?.status === 'ok' && can('quote:manage') && lookupQuantity !== null && (
+                <Button type="primary" loading={stockQuote.isPending} disabled={stockQuote.isPending}
+                  onClick={() => stockQuote.mutate({
+                    customer_id: lookupResult.customer.id,
+                    stock_line: { sku_id: lookupResult.sku.id, quantity: lookupQuantity },
+                  })}>
+                  生成现货报价
+                </Button>
               )}
             </div>
           )}
@@ -1957,112 +1732,6 @@ export default function PriceCenterPage() {
             />
           )}
 
-          {activeKey === 'logistics' && (
-            <>
-              <div className="toolbar">
-                <div style={{ color: 'var(--crm-text-3)', fontSize: 13 }}>
-                  运费用于核价里的单件运费估算，也可以核价时手工覆盖
-                </div>
-                <div style={{ flex: 1 }} />
-                {canManage && (
-                  <Button type="primary" theme="outline" onClick={() => openRateModal()}>
-                    新增运费费率
-                  </Button>
-                )}
-              </div>
-              <Table<LogisticsRateRow>
-                columns={[
-                  { title: '承运方式', dataIndex: 'provider' },
-                  // 两个地区字段：**空 = 不限**。这里把"不限"明确写出来，
-                  // 免得与"填了个具体地名"混为一谈（两者在核价匹配里行为不同）。
-                  {
-                    title: '起运地',
-                    dataIndex: 'origin_region',
-                    width: 100,
-                    render: (v: string | null) => (v ? v : <span style={HINT}>不限</span>),
-                  },
-                  {
-                    title: '目的地',
-                    dataIndex: 'destination_region',
-                    width: 100,
-                    render: (v: string | null) => (v ? v : <span style={HINT}>不限</span>),
-                  },
-                  { title: '运输方式', dataIndex: 'shipping_method', width: 100 },
-                  {
-                    title: '公斤单价',
-                    dataIndex: 'unit_price_per_kg',
-                    width: 100,
-                    // 费率同样是单价：保真（0.9 → ¥0.90，4.125 → ¥4.1250 不再被截成 4.13）
-                    className: 'cell-money',
-                    render: (value: number) => formatUnitPrice(value, 'CNY'),
-                  },
-                  {
-                    title: '体积单价',
-                    dataIndex: 'unit_price_per_volume',
-                    width: 100,
-                    className: 'cell-money',
-                    render: (value: number | null) =>
-                      value == null ? <span style={HINT}>-</span> : `${formatUnitPrice(value, 'CNY')}/m³`,
-                  },
-                  {
-                    title: '最低收费',
-                    dataIndex: 'min_charge',
-                    width: 100,
-                    className: 'cell-money',
-                    render: (value: number) => `¥${toTwoDecimals(value)}`,
-                  },
-                  {
-                    title: '时效（天）',
-                    dataIndex: 'eta_days',
-                    width: 100,
-                    render: (v: number | null, record: LogisticsRateRow) =>
-                      v == null
-                        ? '-'
-                        : record.eta_days_max != null && record.eta_days_max !== v
-                          ? `${v}~${record.eta_days_max}`
-                          : String(v),
-                  },
-                  {
-                    title: '状态',
-                    dataIndex: 'status',
-                    width: 90,
-                    render: (v: string) =>
-                      v === 'inactive' ? (
-                        <Tag color="grey">已停用</Tag>
-                      ) : (
-                        <Tag color="green">启用中</Tag>
-                      ),
-                  },
-                  ...(canManage
-                    ? [
-                        {
-                          title: '操作',
-                          width: 130,
-                          render: (_: unknown, record: LogisticsRateRow) => (
-                            <div style={{ display: 'flex', gap: 12 }}>
-                              <button type="button" className="crm-text-action" onClick={() => openRateModal(record)}>修改</button>
-                              <Popconfirm
-                                title={`删除费率「${record.provider}」？`}
-                                content="删掉之后核价不再用它估算运费。已发出的报价不受影响：运费当时已作为快照存进报价明细。"
-                                onConfirm={() => rateDeleteMutation.mutate(record.id)}
-                              >
-                                <button type="button" className="crm-text-action" style={{ color: 'var(--crm-error)' }}>删除</button>
-                              </Popconfirm>
-                            </div>
-                          ),
-                        },
-                      ]
-                    : []),
-                ]}
-                dataSource={ratesQuery.data ?? []}
-                loading={ratesQuery.isLoading}
-                rowKey="id"
-                pagination={false}
-                empty="还没有运费费率"
-              />
-            </>
-          )}
-
           {activeKey === 'history' && (
             <>
               <div className="toolbar">
@@ -2541,159 +2210,6 @@ export default function PriceCenterPage() {
         </div>
       </Modal>
 
-      <Modal
-        width={520}
-        title={rateEditing ? `修改运费费率：${rateEditing.provider}` : '新增运费费率'}
-        visible={rateVisible}
-        onCancel={closeRateModal}
-        onOk={() => {
-          if (!rateForm.provider.trim()) {
-            Toast.warning('请填写承运方式')
-            return
-          }
-          rateMutation.mutate()
-        }}
-        confirmLoading={rateMutation.isPending}
-        okText={rateEditing ? '保存' : '创建'}
-        cancelText="取消"
-        style={{ maxWidth: 'calc(100vw - 48px)' }}
-      >
-        <div style={{ display: 'grid', gap: 12 }}>
-          <div>
-            <FormLabel
-              required
-              hint="就是费率行里一个名字，试算页的承运商下拉由这张表去重得出"
-            >
-              承运方式
-            </FormLabel>
-            <Input
-              value={rateForm.provider}
-              onChange={(value) => setRateForm({ ...rateForm, provider: value })}
-              placeholder="例如：德邦零担"
-            />
-          </div>
-          <div style={{ display: 'flex', gap: 12 }}>
-            <div style={{ flex: 1 }}>
-              <FormLabel hint="留空 = 不限">起运地</FormLabel>
-              <AutoComplete
-                value={rateForm.origin_region}
-                onChange={(value) =>
-                  setRateForm({ ...rateForm, origin_region: String(value ?? '') })
-                }
-                data={rateOptions('origin_region')}
-                placeholder="留空 = 不限，例如：华东"
-                style={{ width: '100%' }}
-              />
-            </div>
-            <div style={{ flex: 1 }}>
-              <FormLabel hint="留空 = 不限；核价按完全相同的写法匹配">目的地</FormLabel>
-              <AutoComplete
-                value={rateForm.destination_region}
-                onChange={(value) =>
-                  setRateForm({ ...rateForm, destination_region: String(value ?? '') })
-                }
-                data={rateOptions('destination_region')}
-                placeholder="留空 = 不限，例如：华东"
-                style={{ width: '100%' }}
-              />
-            </div>
-            <div style={{ flex: 1 }}>
-              <FormLabel hint="试算时按这个筛">运输方式</FormLabel>
-              <AutoComplete
-                value={rateForm.shipping_method}
-                onChange={(value) =>
-                  setRateForm({ ...rateForm, shipping_method: String(value ?? '') })
-                }
-                data={rateOptions('shipping_method')}
-                placeholder="例如：陆运 / 快递 / 专线"
-                style={{ width: '100%' }}
-              />
-            </div>
-          </div>
-          <div style={{ display: 'flex', gap: 12, marginBottom: 12 }}>
-            <div style={{ flex: 1 }}><FormLabel>渠道计费重量规则</FormLabel>
-              <Select style={{ width: '100%' }} value={rateForm.weight_rule} onChange={(value) => setRateForm({ ...rateForm, weight_rule: String(value) })}
-                optionList={[{ value: '', label: '未确认（新包装试算不采用）' }, { value: 'actual', label: '按含包装实际重量' }, { value: 'max_actual_volume', label: '实际重量与体积重取大' }]} />
-            </div>
-            <div style={{ flex: 1 }}><FormLabel>计泡除数（尺寸按厘米计算）</FormLabel>
-              <Input disabled={rateForm.weight_rule !== 'max_actual_volume'} value={rateForm.volumetric_divisor}
-                onChange={(value) => setRateForm({ ...rateForm, volumetric_divisor: value })} placeholder="按承运商规则填写，例如8000" />
-            </div>
-          </div>
-          <div style={{ display: 'flex', gap: 12 }}>
-            <div style={{ flex: 1 }}>
-              <FormLabel required hint="按重量计费">公斤单价（元/kg）</FormLabel>
-              <Input
-                value={rateForm.unit_price_per_kg}
-                onChange={(value) => setRateForm({ ...rateForm, unit_price_per_kg: value })}
-                placeholder="例如：0.9"
-              />
-            </div>
-            <div style={{ flex: 1 }}>
-              <FormLabel hint="留空 = 这家不按体积计费">体积单价（元/m³）</FormLabel>
-              <Input
-                value={rateForm.unit_price_per_volume}
-                onChange={(value) =>
-                  setRateForm({ ...rateForm, unit_price_per_volume: value })
-                }
-                placeholder="抛货要填，留空 = 不计体积"
-              />
-            </div>
-            <div style={{ flex: 1 }}>
-              <FormLabel hint="算出来低于它就按它收">最低收费（元）</FormLabel>
-              <Input
-                value={rateForm.min_charge}
-                onChange={(value) => setRateForm({ ...rateForm, min_charge: value })}
-                placeholder="例如：50"
-              />
-            </div>
-          </div>
-          <div style={{ display: 'flex', gap: 12 }}>
-            <div style={{ flex: 1 }}>
-              <FormLabel>时效（起，天）</FormLabel>
-              <Input
-                value={rateForm.eta_days}
-                onChange={(value) => setRateForm({ ...rateForm, eta_days: value })}
-                placeholder="例如：4"
-              />
-            </div>
-            <div style={{ flex: 1 }}>
-              <FormLabel hint="只填一个数就留空这里">时效（止，天）</FormLabel>
-              <Input
-                value={rateForm.eta_days_max}
-                onChange={(value) => setRateForm({ ...rateForm, eta_days_max: value })}
-                placeholder="例如：6"
-              />
-            </div>
-            <div style={{ flex: 1 }}>
-              <FormLabel hint="停用后核价不再用它，数据留着">状态</FormLabel>
-              <Select
-                value={rateForm.status}
-                onChange={(value) =>
-                  setRateForm({ ...rateForm, status: value === 'inactive' ? 'inactive' : 'active' })
-                }
-                style={{ width: '100%' }}
-                optionList={[
-                  { label: '启用中', value: 'active' },
-                  { label: '已停用', value: 'inactive' },
-                ]}
-              />
-            </div>
-          </div>
-          <div>
-            <FormLabel hint="给自己看的备注，不参与计算">备注</FormLabel>
-            <Input
-              value={rateForm.remark}
-              onChange={(value) => setRateForm({ ...rateForm, remark: value })}
-              placeholder="例如：只走江浙沪，月结"
-            />
-          </div>
-          <div style={{ fontSize: 12, color: 'var(--crm-text-3)', lineHeight: 1.7 }}>
-            核价估算会在「匹配到的」费率里取最便宜的一条。起运地与目的地留空表示不限；
-            填了就得和试算时选的写法完全一致，否则会退化成「列出全部费率」，运费可能算少。
-          </div>
-        </div>
-      </Modal>
     </div>
   )
 }

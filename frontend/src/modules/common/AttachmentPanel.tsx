@@ -72,6 +72,7 @@ interface Props {
    * "按钮能点、接口 403"。删除按钮不看它（删文件本身是文件中心的动作）。
    */
   writePermission?: string
+  readOnly?: boolean
   /**
    * 左侧那句说明。**默认那句是通用的**（合同/图纸/回款凭证）——
    * 但不同场景要的东西不一样：打样那边要的是「产品图片（多方位图片）」，
@@ -110,6 +111,7 @@ export default function AttachmentPanel({
   excludeCategory,
   enabled = true,
   writePermission = 'file:manage',
+  readOnly = false,
   hint,
   compact = false,
   showUpload = true,
@@ -118,7 +120,7 @@ export default function AttachmentPanel({
   const { can } = usePermissions()
   // 上传是两步（先传文件、再挂到业务对象），两道权限都要过：
   // 文件中心那一道（file:manage）+ 目标模块那一道（writePermission）。
-  const canWrite = can('file:manage') && can(writePermission)
+  const canWrite = !readOnly && can('file:manage') && can(writePermission)
 
   // 没有写权限时，界面上从前是**整块上传区不渲染**：空表 + 没有上传按钮 + 界面上
   // 一个字都不说，看着就像"坏了"。主人 2026-10-12：「点又点不了，又不给提示为什么
@@ -270,7 +272,7 @@ export default function AttachmentPanel({
         {/* 没有写权限时，上传按钮的位置上放这段灰字：为什么传不了、缺哪个权限、找谁办。
             行内的「改名 / 删除」用的是同一道权限（file:manage），所以这句话一并说清，
             用户不会误以为"只是这一份文件不给改"（判据没动，那两个链接照旧按权限渲染）。 */}
-        {!canWrite && showUpload && (
+        {!readOnly && !canWrite && showUpload && (
           <div
             data-blocked-click="1"
             className="blocked-hint-click"
@@ -309,7 +311,7 @@ export default function AttachmentPanel({
           {/* 空态那句话跟着真实按钮走：调用方传「上传照片」时，这里也写「上传照片」，
               否则界面左边说照片、右边说附件，像两个功能。
               没给上传入口（showUpload=false）时只说"还没有附件"，不教人去点不存在的按钮。 */}
-          {showUpload ? `还没有附件 —— 点右上角「${uploadLabel}」添加` : '还没有附件'}
+          {!readOnly && showUpload ? `还没有附件 —— 点右上角「${uploadLabel}」添加` : '还没有附件'}
         </div>
       ) : (
       <Table<FileRow>
@@ -387,7 +389,7 @@ export default function AttachmentPanel({
                 >
                   下载
                 </button>
-                {can('file:manage') && (
+                {!readOnly && can('file:manage') && (
                   <button type="button" className="crm-text-action"
                     style={{ color: 'var(--crm-primary)' }}
                     onClick={() => {
@@ -398,7 +400,7 @@ export default function AttachmentPanel({
                     改名
                   </button>
                 )}
-                {can('file:manage') && (
+                {!readOnly && can('file:manage') && (
                   <Popconfirm
                     title="删除后不可恢复，确认？"
                     // 后端还有三道保护会拒绝（合同原件、别处还在引用、一个文件挂了多个

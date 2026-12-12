@@ -46,16 +46,31 @@ interface Batch {
   items: BatchItem[]
 }
 
+interface AfterSale {
+  case_id: string
+  type: string | null
+  status: string | null
+  platform_status: string | null
+  goods_status: string | null
+  refund_amount: string | null
+  buyer_received_refund: string | null
+  modified_at: string | null
+}
+
 interface Detail {
   order_id: string
   online_order_no: string | null
-  ordered_at: string
+  ordered_at: string | null
+  first_shipped_at: string
+  has_order_snapshot: boolean
   shop: string | null
   status: string | null
   channel: string | null
   order_type: string | null
   amount: string | null
   paid_amount: string | null
+  paid_at: string | null
+  after_sales: AfterSale[]
   distributor_name: string | null
   sales_staff_name: string | null
   customer_name: string | null
@@ -78,6 +93,19 @@ const ORDER_TONE: Record<string, 'amber' | 'blue' | 'green' | 'red'> = {
   WaitPay: 'amber', WaitConfirm: 'amber', WaitFConfirm: 'amber', WaitSend: 'blue',
   Delivering: 'blue', WaitOuterSent: 'blue', Sent: 'green', OuterSent: 'green',
   Finished: 'green', Question: 'red',
+}
+
+const AFTER_SALE_STATUS: Record<string, string> = {
+  WaitConfirm: '待确认', Confirmed: '已确认', Cancelled: '已取消', Delete: '已作废',
+  WAIT_SELLER_AGREE: '待卖家同意', WAIT_BUYER_RETURN_GOODS: '待买家退货',
+  WAIT_SELLER_CONFIRM_GOODS: '待卖家收货', SELLER_REFUSE_BUYER: '卖家已拒绝',
+  WAIT_SELLER_DELIVER_GOODS: '待卖家发货', REISSUE_SELLER_DELIVERY: '已补发',
+  CLOSED: '已关闭', SUCCESS: '退款成功',
+}
+
+const GOODS_STATUS: Record<string, string> = {
+  BUYER_NOT_RECEIVED: '买家未收货', BUYER_RECEIVED: '买家已收货',
+  BUYER_RETURNED_GOODS: '买家已退货', SELLER_RECEIVED: '卖家已收到退货',
 }
 
 const money = (value: string | null | undefined) =>
@@ -112,16 +140,19 @@ export default function JstOrderDetailPage() {
     <div className="jst-order-detail-page">
       <PageHeader
         title={`聚水潭订单 ${order.order_id}`}
-        subtitle={[order.shop, order.ordered_at].filter(Boolean).join(' · ')}
+        subtitle={[order.shop, order.first_shipped_at && `首批出库 ${order.first_shipped_at}`].filter(Boolean).join(' · ')}
         extra={<Button theme="light" onClick={() => navigate('/orders')}>返回订单中心</Button>}
       />
 
+      {!order.has_order_snapshot && (
+        <Banner fullMode={false} type="info" description="原订单尚未同步，以下显示已确认出库及已取得的付款信息。" />
+      )}
       <SectionCard title="订单信息" accent="var(--crm-color-primary)">
         <div className="jst-order-kv">
           <div><span>订单号</span><strong>{order.order_id}</strong></div>
           <div><span>线上单号</span><strong>{order.online_order_no || FIELD_EMPTY}</strong></div>
           <div><span>店铺</span><strong>{order.shop || FIELD_EMPTY}</strong></div>
-          <div><span>下单时间</span><strong>{order.ordered_at}</strong></div>
+          <div><span>下单时间</span><strong>{order.ordered_at || '未同步'}</strong></div>
           <div>
             <span>订单状态</span>
             <strong>
@@ -140,8 +171,9 @@ export default function JstOrderDetailPage() {
             </strong>
           </div>
           <div><span>分销商</span><strong>{order.distributor_name || FIELD_EMPTY}</strong></div>
-          <div><span>整单应付</span><strong>{money(order.amount)}</strong></div>
-          <div><span>订单实付</span><strong>{money(order.paid_amount)}</strong></div>
+          <div><span>整单应付</span><strong>{order.has_order_snapshot ? money(order.amount) : '未同步'}</strong></div>
+          <div><span>聚水潭记录实付</span><strong>{money(order.paid_amount)}</strong></div>
+          <div><span>付款时间</span><strong>{order.paid_at || (order.has_order_snapshot ? FIELD_EMPTY : '未同步')}</strong></div>
           <div>
             <span>关联 CRM 单</span>
             <strong>
@@ -153,7 +185,7 @@ export default function JstOrderDetailPage() {
         </div>
       </SectionCard>
 
-      <SectionCard title={`下单明细（${order.items.length} 条）`}>
+      {order.has_order_snapshot && <SectionCard title={`下单明细（${order.items.length} 条）`}>
         {order.items.length ? (
           <Table
             rowKey="key"
@@ -168,7 +200,7 @@ export default function JstOrderDetailPage() {
             ]}
           />
         ) : <p className="jst-orders-muted">聚水潭订单没有商品明细（平台单常见）。</p>}
-      </SectionCard>
+      </SectionCard>}
 
       <SectionCard title={`出库批次（${order.shipments.length} 批）`}>
         {order.shipments.length === 0 && <p className="jst-orders-muted">这张订单还没有同步到出库单。</p>}
@@ -214,6 +246,31 @@ export default function JstOrderDetailPage() {
             </div>
           ))}
         </div>
+      </SectionCard>
+      <SectionCard title="退货与退款">
+        {(order.after_sales ?? []).length === 0 ? (
+          <p className="jst-orders-muted">暂无已同步的售后记录。</p>
+        ) : (
+          <Table<AfterSale>
+            rowKey="case_id"
+            dataSource={order.after_sales}
+            pagination={false}
+            size="small"
+            columns={[
+              { title: '售后单号', dataIndex: 'case_id' },
+              { title: '类型', dataIndex: 'type', render: (v: string | null) => v || FIELD_EMPTY },
+              { title: '处理进度', render: (_: unknown, row: AfterSale) => {
+                const status = row.platform_status || row.status
+                return status ? AFTER_SALE_STATUS[status] ?? status : FIELD_EMPTY
+              } },
+              { title: '退货状态', dataIndex: 'goods_status', render: (v: string | null) =>
+                v ? GOODS_STATUS[v] ?? v : FIELD_EMPTY },
+              { title: '售后退款金额', dataIndex: 'refund_amount', align: 'right' as const, render: money },
+              { title: '买家实退', dataIndex: 'buyer_received_refund', align: 'right' as const, render: money },
+              { title: '更新时间', dataIndex: 'modified_at', render: (v: string | null) => v || FIELD_EMPTY },
+            ]}
+          />
+        )}
       </SectionCard>
     </div>
   )

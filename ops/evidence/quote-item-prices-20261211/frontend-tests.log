@@ -1,0 +1,52 @@
+TAP version 13
+# Subtest: 三个价格同时显示；明确零成本保留，默认报价使用精确专属价
+ok 1 - 三个价格同时显示；明确零成本保留，默认报价使用精确专属价
+  ---
+  duration_ms: 24.582458
+  type: 'test'
+  ...
+# Subtest: 手填、历史报价和主动清空都不会被异步默认价覆盖
+ok 2 - 手填、历史报价和主动清空都不会被异步默认价覆盖
+  ---
+  duration_ms: 17.305083
+  type: 'test'
+  ...
+# Subtest: 没有适用专属价时显示明确提示，并带入基本售价
+ok 3 - 没有适用专属价时显示明确提示，并带入基本售价
+  ---
+  duration_ms: 5.084875
+  type: 'test'
+  ...
+# Subtest: 无图片和未维护价格不伪装成零
+ok 4 - 无图片和未维护价格不伪装成零
+  ---
+  duration_ms: 4.328542
+  type: 'test'
+  ...
+# Subtest: 无效数量不请求适用价；查询键包含客户、SKU、数量和操作者
+ok 5 - 无效数量不请求适用价；查询键包含客户、SKU、数量和操作者
+  ---
+  duration_ms: 7.57425
+  type: 'test'
+  ...
+# Subtest: 价格读取失败提供重试，非人民币不自动带入报价
+ok 6 - 价格读取失败提供重试，非人民币不自动带入报价
+  ---
+  duration_ms: 9.774833
+  type: 'test'
+  ...
+# Subtest: 下拉只保留SKU名称与编码，缺SKU名时回退产品名
+ok 7 - 下拉只保留SKU名称与编码，缺SKU名时回退产品名
+  ---
+  duration_ms: 1.791125
+  type: 'test'
+  ...
+1..7
+# tests 7
+# suites 0
+# pass 7
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 248.957875

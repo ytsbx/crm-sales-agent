@@ -1,0 +1,2180 @@
+[
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B3",
+    "name": "七巧浴桶（常规）70*65通用",
+    "raw": {
+      "C": "72*33*10（气泡袋装）",
+      "D": "74*27.5*12",
+      "E": "2.3kg"
+    },
+    "bulk_dimensions": [
+      "72",
+      "33",
+      "10"
+    ],
+    "express_dimensions": [
+      "74",
+      "27.5",
+      "12"
+    ],
+    "weight_kg": "2.3",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B4",
+    "name": "七巧浴桶（保温款）70*65通用",
+    "raw": {
+      "C": "72*33*10（气泡袋装）",
+      "D": "74*27.5*12",
+      "E": "2.4kg"
+    },
+    "bulk_dimensions": [
+      "72",
+      "33",
+      "10"
+    ],
+    "express_dimensions": [
+      "74",
+      "27.5",
+      "12"
+    ],
+    "weight_kg": "2.4",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B5",
+    "name": "七巧浴桶（保温款）80*65通用",
+    "raw": {
+      "C": "72*37*17（气泡袋装）",
+      "D": "74*27.5*12",
+      "E": "2.75kg"
+    },
+    "bulk_dimensions": [
+      "72",
+      "37",
+      "17"
+    ],
+    "express_dimensions": [
+      "74",
+      "27.5",
+      "12"
+    ],
+    "weight_kg": "2.75",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B6",
+    "name": "七巧浴桶（常规）70*65通用",
+    "raw": {
+      "C": "72*33*10（气泡袋装）",
+      "D": "74*27.5*12",
+      "E": "2.3KG"
+    },
+    "bulk_dimensions": [
+      "72",
+      "33",
+      "10"
+    ],
+    "express_dimensions": [
+      "74",
+      "27.5",
+      "12"
+    ],
+    "weight_kg": "2.3",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B7",
+    "name": "七巧浴桶梦幻星空",
+    "raw": {
+      "C": "40*68*7",
+      "D": "40*68*7"
+    },
+    "bulk_dimensions": [
+      "40",
+      "68",
+      "7"
+    ],
+    "express_dimensions": [
+      "40",
+      "68",
+      "7"
+    ],
+    "weight_kg": null,
+    "issues": [
+      "重量缺失或单位待确认"
+    ]
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B8",
+    "name": "黑色牛津布气圈浴桶 80*70  ",
+    "raw": {
+      "C": "+",
+      "E": "2.8kg "
+    },
+    "bulk_dimensions": null,
+    "express_dimensions": null,
+    "weight_kg": "2.8",
+    "issues": [
+      "bulk_dimensions:无法可靠解析",
+      "无完整三边包装尺寸"
+    ]
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B9",
+    "name": "黑色牛津布气圈浴桶 80*70  （冬天不能用）",
+    "raw": {
+      "C": "68*15*25 （加件)",
+      "E": "具体根据套餐"
+    },
+    "bulk_dimensions": [
+      "68",
+      "15",
+      "25"
+    ],
+    "express_dimensions": null,
+    "weight_kg": null,
+    "issues": [
+      "重量缺失或单位待确认"
+    ]
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B10",
+    "name": "充气绿花",
+    "raw": {
+      "C": "38*15*40"
+    },
+    "bulk_dimensions": [
+      "38",
+      "15",
+      "40"
+    ],
+    "express_dimensions": null,
+    "weight_kg": null,
+    "issues": [
+      "重量缺失或单位待确认"
+    ]
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B11",
+    "name": "折叠椭圆浴桶",
+    "raw": {
+      "C": "59*14*51",
+      "D": "52*61*14.5",
+      "E": "3.85kg"
+    },
+    "bulk_dimensions": [
+      "59",
+      "14",
+      "51"
+    ],
+    "express_dimensions": [
+      "52",
+      "61",
+      "14.5"
+    ],
+    "weight_kg": "3.85",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B12",
+    "name": "折叠椭圆浴桶（狮子专用）",
+    "raw": {
+      "C": "63*15*53（狮子专用）",
+      "E": "3.95kg"
+    },
+    "bulk_dimensions": [
+      "63",
+      "15",
+      "53"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "3.95",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B13",
+    "name": "长方形浴桶G版星空蓝成品",
+    "raw": {
+      "C": "60*14*63 ",
+      "D": "64*15*61",
+      "E": "3.8kg"
+    },
+    "bulk_dimensions": [
+      "60",
+      "14",
+      "63"
+    ],
+    "express_dimensions": [
+      "64",
+      "15",
+      "61"
+    ],
+    "weight_kg": "3.8",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B14",
+    "name": "长方形浴桶G版/按扣星空蓝小包装",
+    "raw": {
+      "C": "52*30*15",
+      "E": "3.7kg"
+    },
+    "bulk_dimensions": [
+      "52",
+      "30",
+      "15"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "3.7",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B15",
+    "name": "长方形浴桶（暮云灰）",
+    "raw": {
+      "C": "60*14*63 ",
+      "D": "64*15*61",
+      "E": "4.65kg"
+    },
+    "bulk_dimensions": [
+      "60",
+      "14",
+      "63"
+    ],
+    "express_dimensions": [
+      "64",
+      "15",
+      "61"
+    ],
+    "weight_kg": "4.65",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B16",
+    "name": "扇形泡澡桶：75*75*55 ",
+    "raw": {
+      "C": "80*11*80",
+      "D": "82*11*82",
+      "E": "4KG"
+    },
+    "bulk_dimensions": [
+      "80",
+      "11",
+      "80"
+    ],
+    "express_dimensions": [
+      "82",
+      "11",
+      "82"
+    ],
+    "weight_kg": "4",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B17",
+    "name": "充气浴缸1.2",
+    "raw": {
+      "C": "29*28*19",
+      "E": "2.3kg"
+    },
+    "bulk_dimensions": [
+      "29",
+      "28",
+      "19"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "2.3",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B18",
+    "name": "充气浴缸1.4",
+    "raw": {
+      "C": "29*28*19",
+      "E": "2.6kg"
+    },
+    "bulk_dimensions": [
+      "29",
+      "28",
+      "19"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "2.6",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B19",
+    "name": "空气浴桶（蒸蒸桶）80*65",
+    "raw": {
+      "C": "35*15*50 ",
+      "D": "35*15*55.5",
+      "E": "2.25kg"
+    },
+    "bulk_dimensions": [
+      "35",
+      "15",
+      "50"
+    ],
+    "express_dimensions": [
+      "35",
+      "15",
+      "55.5"
+    ],
+    "weight_kg": "2.25",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B20",
+    "name": "空气浴桶（蒸蒸桶）90*70",
+    "raw": {
+      "C": "35*15*50 ",
+      "D": "35*15*55.5",
+      "E": "2.85kg"
+    },
+    "bulk_dimensions": [
+      "35",
+      "15",
+      "50"
+    ],
+    "express_dimensions": [
+      "35",
+      "15",
+      "55.5"
+    ],
+    "weight_kg": "2.85",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B21",
+    "name": "毛巾架浴桶",
+    "raw": {
+      "C": "27*27*67",
+      "D": "27.5*27*68",
+      "E": "6.5kg "
+    },
+    "bulk_dimensions": [
+      "27",
+      "27",
+      "67"
+    ],
+    "express_dimensions": [
+      "27.5",
+      "27",
+      "68"
+    ],
+    "weight_kg": "6.5",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B22",
+    "name": "婴儿方块洗澡盆（三脚架）",
+    "raw": {
+      "C": "42*10*31",
+      "E": "1.75kg "
+    },
+    "bulk_dimensions": [
+      "42",
+      "10",
+      "31"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "1.75",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B23",
+    "name": "婴儿方块洗澡盆（三脚架）",
+    "raw": {
+      "C": "42*10*32",
+      "D": "42*10*32",
+      "E": "1.7KG"
+    },
+    "bulk_dimensions": [
+      "42",
+      "10",
+      "32"
+    ],
+    "express_dimensions": [
+      "42",
+      "10",
+      "32"
+    ],
+    "weight_kg": "1.7",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B24",
+    "name": "婴儿方块洗澡盆（三脚架）",
+    "raw": {
+      "C": "42*10*32",
+      "D": "42*10*32",
+      "E": "1.7KG"
+    },
+    "bulk_dimensions": [
+      "42",
+      "10",
+      "32"
+    ],
+    "express_dimensions": [
+      "42",
+      "10",
+      "32"
+    ],
+    "weight_kg": "1.7",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B25",
+    "name": "80萌宠乐园",
+    "raw": {
+      "C": "32*9.5*40",
+      "D": "32*9.5*40",
+      "E": "2.2kg"
+    },
+    "bulk_dimensions": [
+      "32",
+      "9.5",
+      "40"
+    ],
+    "express_dimensions": [
+      "32",
+      "9.5",
+      "40"
+    ],
+    "weight_kg": "2.2",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B26",
+    "name": "折叠浴桶60*55",
+    "raw": {
+      "C": "63*10*62",
+      "E": "2.8kg "
+    },
+    "bulk_dimensions": [
+      "63",
+      "10",
+      "62"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "2.8",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B27",
+    "name": "折叠浴桶 70*65(单包边）",
+    "raw": {
+      "C": "71*7*71",
+      "D": "72*9*72",
+      "E": "3.1kg"
+    },
+    "bulk_dimensions": [
+      "71",
+      "7",
+      "71"
+    ],
+    "express_dimensions": [
+      "72",
+      "9",
+      "72"
+    ],
+    "weight_kg": "3.1",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B28",
+    "name": "折叠浴桶 70*65(G版）  ",
+    "raw": {
+      "C": "71*7*71",
+      "D": "72*9*72",
+      "E": "2.95kg  "
+    },
+    "bulk_dimensions": [
+      "71",
+      "7",
+      "71"
+    ],
+    "express_dimensions": [
+      "72",
+      "9",
+      "72"
+    ],
+    "weight_kg": "2.95",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B29",
+    "name": "折叠浴桶 70*65（双包边） ",
+    "raw": {
+      "C": "71*7*71",
+      "D": "72*9*72",
+      "E": "3.6kg "
+    },
+    "bulk_dimensions": [
+      "71",
+      "7",
+      "71"
+    ],
+    "express_dimensions": [
+      "72",
+      "9",
+      "72"
+    ],
+    "weight_kg": "3.6",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B31",
+    "name": "折叠浴桶 70*65(G版） 半透明",
+    "raw": {
+      "C": "71*7*71",
+      "D": "72*9*72",
+      "E": "2.95kg"
+    },
+    "bulk_dimensions": [
+      "71",
+      "7",
+      "71"
+    ],
+    "express_dimensions": [
+      "72",
+      "9",
+      "72"
+    ],
+    "weight_kg": "2.95",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B32",
+    "name": "折叠浴桶 80*65 ",
+    "raw": {
+      "C": "80*7*80",
+      "D": "82*11*82",
+      "E": "3.55kg"
+    },
+    "bulk_dimensions": [
+      "80",
+      "7",
+      "80"
+    ],
+    "express_dimensions": [
+      "82",
+      "11",
+      "82"
+    ],
+    "weight_kg": "3.55",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B33",
+    "name": "PVC浴桶70*65",
+    "raw": {
+      "C": "68*26*10",
+      "E": "2.1kg "
+    },
+    "bulk_dimensions": [
+      "68",
+      "26",
+      "10"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "2.1",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B34",
+    "name": "布艺牛津布浴桶:70*65  ",
+    "raw": {
+      "C": "68*26*10",
+      "E": "2.1kg "
+    },
+    "bulk_dimensions": [
+      "68",
+      "26",
+      "10"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "2.1",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B35",
+    "name": "七巧浴桶（小怪兽）：55*40",
+    "raw": {
+      "C": "52*29*10",
+      "E": "1.1kg "
+    },
+    "bulk_dimensions": [
+      "52",
+      "29",
+      "10"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "1.1",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B36",
+    "name": "七巧浴桶（如山）：60*55  ",
+    "raw": {
+      "C": "66*28*10（气泡袋装）",
+      "E": "1.6kg"
+    },
+    "bulk_dimensions": [
+      "66",
+      "28",
+      "10"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "1.6",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B37",
+    "name": "七巧泡澡桶：直径70*65 ",
+    "raw": {
+      "C": "72*25*10（气泡袋装）",
+      "D": "74*27.5*12",
+      "E": "2.3kg "
+    },
+    "bulk_dimensions": [
+      "72",
+      "25",
+      "10"
+    ],
+    "express_dimensions": [
+      "74",
+      "27.5",
+      "12"
+    ],
+    "weight_kg": "2.3",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B38",
+    "name": "七巧半透明：直径70*65   ",
+    "raw": {
+      "C": "70*24*14（纸箱包装）",
+      "D": "25*15*71",
+      "E": "3.45kg   "
+    },
+    "bulk_dimensions": [
+      "70",
+      "24",
+      "14"
+    ],
+    "express_dimensions": [
+      "25",
+      "15",
+      "71"
+    ],
+    "weight_kg": "3.45",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B39",
+    "name": "七巧泡澡桶：直径80*65 ",
+    "raw": {
+      "C": "77*25*10（气泡袋装） ",
+      "E": "2.9kg"
+    },
+    "bulk_dimensions": [
+      "77",
+      "25",
+      "10"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "2.9",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B40",
+    "name": "七巧木板浴桶70/80纸箱",
+    "raw": {
+      "C": "68*14.5*25（纸箱包装）",
+      "D": "25*14.5*70",
+      "E": "0.6kg"
+    },
+    "bulk_dimensions": [
+      "68",
+      "14.5",
+      "25"
+    ],
+    "express_dimensions": [
+      "25",
+      "14.5",
+      "70"
+    ],
+    "weight_kg": "0.6",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B41",
+    "name": "折叠浴桶【圆形方管G版】70*65白兔",
+    "raw": {
+      "C": "71*10.5*71",
+      "D": "73.5*11*72",
+      "E": "3.7kg"
+    },
+    "bulk_dimensions": [
+      "71",
+      "10.5",
+      "71"
+    ],
+    "express_dimensions": [
+      "73.5",
+      "11",
+      "72"
+    ],
+    "weight_kg": "3.7",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B42",
+    "name": "折叠浴桶【圆形方管G版】80*65白兔",
+    "raw": {
+      "C": "80*10.5*81",
+      "D": "82*11*82",
+      "E": "4.35kg"
+    },
+    "bulk_dimensions": [
+      "80",
+      "10.5",
+      "81"
+    ],
+    "express_dimensions": [
+      "82",
+      "11",
+      "82"
+    ],
+    "weight_kg": "4.35",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B43",
+    "name": "折叠浴桶【方管伸腿款】霜叶绿70*65",
+    "raw": {
+      "C": "71*10.5*72",
+      "D": "73.5*11*72",
+      "E": "3.65kg"
+    },
+    "bulk_dimensions": [
+      "71",
+      "10.5",
+      "72"
+    ],
+    "express_dimensions": [
+      "73.5",
+      "11",
+      "72"
+    ],
+    "weight_kg": "3.65",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B44",
+    "name": "折叠浴桶【圆形方管G版】70*65嫩嫩粉",
+    "raw": {
+      "C": "71*10.5*72",
+      "D": "73.5*11*72",
+      "E": "3.8kg"
+    },
+    "bulk_dimensions": [
+      "71",
+      "10.5",
+      "72"
+    ],
+    "express_dimensions": [
+      "73.5",
+      "11",
+      "72"
+    ],
+    "weight_kg": "3.8",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B45",
+    "name": "折叠浴桶【圆形方管G版】70*65黑色星空",
+    "raw": {
+      "C": "71*10.5*72",
+      "D": "73.5*11*72",
+      "E": "3.7kg"
+    },
+    "bulk_dimensions": [
+      "71",
+      "10.5",
+      "72"
+    ],
+    "express_dimensions": [
+      "73.5",
+      "11",
+      "72"
+    ],
+    "weight_kg": "3.7",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B46",
+    "name": "折叠浴桶【圆形方管G版】70*65紫色星空",
+    "raw": {
+      "C": "71*10.5*72",
+      "D": "73.5*11*72",
+      "E": "3.85kg"
+    },
+    "bulk_dimensions": [
+      "71",
+      "10.5",
+      "72"
+    ],
+    "express_dimensions": [
+      "73.5",
+      "11",
+      "72"
+    ],
+    "weight_kg": "3.85",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B47",
+    "name": "折叠浴桶【圆形方管G版】70*65黄色狮子",
+    "raw": {
+      "C": "71*10.5*72",
+      "D": "73.5*11*72",
+      "E": "3.9kg"
+    },
+    "bulk_dimensions": [
+      "71",
+      "10.5",
+      "72"
+    ],
+    "express_dimensions": [
+      "73.5",
+      "11",
+      "72"
+    ],
+    "weight_kg": "3.9",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B48",
+    "name": "折叠浴桶【圆形方管G版】70*65怪兽黄太空人",
+    "raw": {
+      "C": "72*10.5*72",
+      "D": "73.5*11*72",
+      "E": "3.8kg"
+    },
+    "bulk_dimensions": [
+      "72",
+      "10.5",
+      "72"
+    ],
+    "express_dimensions": [
+      "73.5",
+      "11",
+      "72"
+    ],
+    "weight_kg": "3.8",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B49",
+    "name": "折叠浴桶【圆形方管G版】70*65黄辛巴",
+    "raw": {
+      "C": "72*10.5*72",
+      "D": "73.5*11*72",
+      "E": "3.8kg"
+    },
+    "bulk_dimensions": [
+      "72",
+      "10.5",
+      "72"
+    ],
+    "express_dimensions": [
+      "73.5",
+      "11",
+      "72"
+    ],
+    "weight_kg": "3.8",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B50",
+    "name": "七巧浴桶方形65*65*60",
+    "raw": {
+      "C": "61*57*8",
+      "D": "61*57*8",
+      "E": "4.35kg"
+    },
+    "bulk_dimensions": [
+      "61",
+      "57",
+      "8"
+    ],
+    "express_dimensions": [
+      "61",
+      "57",
+      "8"
+    ],
+    "weight_kg": "4.35",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B51",
+    "name": "儿童蒸蒸桶",
+    "raw": {
+      "C": "32*13*38",
+      "E": "1.9kg"
+    },
+    "bulk_dimensions": [
+      "32",
+      "13",
+      "38"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "1.9",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B52",
+    "name": "矩形七巧儿童浴盆（带浴网）",
+    "raw": {
+      "C": "30.5*9*40.5 （装好货尺寸）",
+      "E": "2.1kg"
+    },
+    "bulk_dimensions": [
+      "30.5",
+      "9",
+      "40.5"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "2.1",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B53",
+    "name": "折叠浴桶【半透明圆形方管G版】80*65怪兽黄太空人",
+    "raw": {
+      "C": "80*10.5*81",
+      "D": "80*10.5*81",
+      "E": 4.45
+    },
+    "bulk_dimensions": [
+      "80",
+      "10.5",
+      "81"
+    ],
+    "express_dimensions": [
+      "80",
+      "10.5",
+      "81"
+    ],
+    "weight_kg": null,
+    "issues": [
+      "重量缺失或单位待确认"
+    ]
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B55",
+    "name": "中空板PVC泡脚桶【织带手提无盖常规款】30#初遇灵感",
+    "raw": {
+      "D": "35*27*9.5 （气泡袋）",
+      "E": "0.4kg"
+    },
+    "bulk_dimensions": null,
+    "express_dimensions": [
+      "35",
+      "27",
+      "9.5"
+    ],
+    "weight_kg": "0.4",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B56",
+    "name": "【三角支架】方形高低款",
+    "raw": {
+      "C": "52*11*62",
+      "D": "52*11*62",
+      "E": "5KG"
+    },
+    "bulk_dimensions": [
+      "52",
+      "11",
+      "62"
+    ],
+    "express_dimensions": [
+      "52",
+      "11",
+      "62"
+    ],
+    "weight_kg": "5",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025浴桶类",
+    "source_cell": "B57",
+    "name": "【三角支架】方块洗澡1米桶顽皮兔",
+    "raw": {
+      "C": "45*10*53",
+      "D": "45*10*53",
+      "E": "4.5KG"
+    },
+    "bulk_dimensions": [
+      "45",
+      "10",
+      "53"
+    ],
+    "express_dimensions": [
+      "45",
+      "10",
+      "53"
+    ],
+    "weight_kg": "4.5",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B2",
+    "name": "一键折叠60*55",
+    "raw": {
+      "C": "63*10*62",
+      "D": "2.775kg"
+    },
+    "bulk_dimensions": [
+      "63",
+      "10",
+      "62"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "2.775",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B3",
+    "name": "一键折叠70*65",
+    "raw": {
+      "C": "71*7*71",
+      "D": "3.58kg"
+    },
+    "bulk_dimensions": [
+      "71",
+      "7",
+      "71"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "3.58",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B4",
+    "name": "一键折叠70*65\n（2023.10.10后）",
+    "raw": {
+      "C": "71*7*71",
+      "D": "2.8kg"
+    },
+    "bulk_dimensions": [
+      "71",
+      "7",
+      "71"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "2.8",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B5",
+    "name": "一键折叠伸腿款70*65",
+    "raw": {
+      "C": "71*10*71.5",
+      "D": "3.6KG"
+    },
+    "bulk_dimensions": [
+      "71",
+      "10",
+      "71.5"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "3.6",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B6",
+    "name": "一键折叠80*65",
+    "raw": {
+      "C": "80*7*80",
+      "D": "4.05kg"
+    },
+    "bulk_dimensions": [
+      "80",
+      "7",
+      "80"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "4.05",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B7",
+    "name": "一键折叠扇形浴桶",
+    "raw": {
+      "C": "80*7*80",
+      "D": "4.23kg"
+    },
+    "bulk_dimensions": [
+      "80",
+      "7",
+      "80"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "4.23",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B8",
+    "name": "一键折叠椭圆浴桶-内贸",
+    "raw": {
+      "C": "60*15*51",
+      "D": "3.83kg"
+    },
+    "bulk_dimensions": [
+      "60",
+      "15",
+      "51"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "3.83",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B9",
+    "name": "一键折叠椭圆浴桶-外贸",
+    "raw": {
+      "C": "59*14*51",
+      "D": "3.8kg"
+    },
+    "bulk_dimensions": [
+      "59",
+      "14",
+      "51"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "3.8",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B11",
+    "name": "长方形G版星空蓝120*55*55",
+    "raw": {
+      "C": "60*14*63",
+      "D": "3.8KG"
+    },
+    "bulk_dimensions": [
+      "60",
+      "14",
+      "63"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "3.8",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B12",
+    "name": "长方形浴桶120*60*55",
+    "raw": {
+      "C": "52*30*15",
+      "D": "3.325kg"
+    },
+    "bulk_dimensions": [
+      "52",
+      "30",
+      "15"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "3.325",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B13",
+    "name": "长方形浴桶120*60*55",
+    "raw": {
+      "C": "52*30*15",
+      "D": "3.325kg"
+    },
+    "bulk_dimensions": [
+      "52",
+      "30",
+      "15"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "3.325",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B14",
+    "name": "布艺浴桶塑料支架套装",
+    "raw": {
+      "C": "68*26*10",
+      "D": "1.95kg"
+    },
+    "bulk_dimensions": [
+      "68",
+      "26",
+      "10"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "1.95",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B15",
+    "name": "PVC浴桶塑料支架套装",
+    "raw": {
+      "C": "68*26*10",
+      "D": "2kg"
+    },
+    "bulk_dimensions": [
+      "68",
+      "26",
+      "10"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "2",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B16",
+    "name": "布艺浴桶不锈钢支架套装",
+    "raw": {
+      "C": "68*26*10",
+      "D": "2.3kg"
+    },
+    "bulk_dimensions": [
+      "68",
+      "26",
+      "10"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "2.3",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B17",
+    "name": "一键折叠60 DIY款",
+    "raw": {
+      "C": "53*24*10",
+      "D": "2.37KG"
+    },
+    "bulk_dimensions": [
+      "53",
+      "24",
+      "10"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "2.37",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B18",
+    "name": "一键折叠70 DIY款",
+    "raw": {
+      "C": "57*26*13.5",
+      "D": "3.1kg"
+    },
+    "bulk_dimensions": [
+      "57",
+      "26",
+      "13.5"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "3.1",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B19",
+    "name": "一键折叠70 DIY款-缩小版",
+    "raw": {
+      "C": "57*26*13.5",
+      "D": "2.6KG"
+    },
+    "bulk_dimensions": [
+      "57",
+      "26",
+      "13.5"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "2.6",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B20",
+    "name": "一键折叠80 DIY款",
+    "raw": {
+      "C": "57*26*13.5",
+      "D": "3.4kg"
+    },
+    "bulk_dimensions": [
+      "57",
+      "26",
+      "13.5"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "3.4",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B21",
+    "name": "烧烤炉小号（标配3条碳）",
+    "raw": {
+      "C": "30*12*42 ",
+      "D": "1.4kg"
+    },
+    "bulk_dimensions": [
+      "30",
+      "12",
+      "42"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "1.4",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B22",
+    "name": "烧烤炉大号（标配4条碳）",
+    "raw": {
+      "C": "30*12*52 ",
+      "D": "1.775kg"
+    },
+    "bulk_dimensions": [
+      "30",
+      "12",
+      "52"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "1.775",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B23",
+    "name": "120*45圆形木板水池",
+    "raw": {
+      "C": "54*17*22",
+      "D": "6kg"
+    },
+    "bulk_dimensions": [
+      "54",
+      "17",
+      "22"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "6",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B24",
+    "name": "160*45圆形木板水池",
+    "raw": {
+      "C": "54*20*23.5",
+      "D": "8.5kg"
+    },
+    "bulk_dimensions": [
+      "54",
+      "20",
+      "23.5"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "8.5",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B25",
+    "name": "木板泳池",
+    "raw": {
+      "C": "57*23*31.5",
+      "D": "10.05kg"
+    },
+    "bulk_dimensions": [
+      "57",
+      "23",
+      "31.5"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "10.05",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B26",
+    "name": "半透明浴桶-大眼仔",
+    "raw": {
+      "C": "71*7*71",
+      "D": "2.8KG"
+    },
+    "bulk_dimensions": [
+      "71",
+      "7",
+      "71"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "2.8",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B27",
+    "name": "透明海豚气圈浴桶（塑料支架）",
+    "raw": {
+      "C": "68*14*23.5",
+      "D": "2.6kg（标配）"
+    },
+    "bulk_dimensions": [
+      "68",
+      "14",
+      "23.5"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "2.6",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B28",
+    "name": "透明海豚气圈浴桶（不锈钢支架）",
+    "raw": {
+      "C": "68*14*23.5",
+      "D": "3.1kg（标配）"
+    },
+    "bulk_dimensions": [
+      "68",
+      "14",
+      "23.5"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "3.1",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B29",
+    "name": "60*20狗盆",
+    "raw": {
+      "C": "暂定",
+      "D": "暂定"
+    },
+    "bulk_dimensions": null,
+    "express_dimensions": null,
+    "weight_kg": null,
+    "issues": [
+      "bulk_dimensions:无法可靠解析",
+      "重量缺失或单位待确认",
+      "无完整三边包装尺寸"
+    ]
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B30",
+    "name": "120*30狗盆-2023年做",
+    "raw": {
+      "C": "31*10*33",
+      "D": "3.26kg"
+    },
+    "bulk_dimensions": [
+      "31",
+      "10",
+      "33"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "3.26",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B31",
+    "name": "80*30狗盆-2023年做",
+    "raw": {
+      "C": "31*7*33",
+      "D": "2.03kg"
+    },
+    "bulk_dimensions": [
+      "31",
+      "7",
+      "33"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "2.03",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B32",
+    "name": "160*30狗盆-2023年做",
+    "raw": {
+      "C": "31*20*33",
+      "D": "5.21kg"
+    },
+    "bulk_dimensions": [
+      "31",
+      "20",
+      "33"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "5.21",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B33",
+    "name": "分体沙发（含脚蹬）",
+    "raw": {
+      "C": "33*25*10",
+      "D": "1.9kg"
+    },
+    "bulk_dimensions": [
+      "33",
+      "25",
+      "10"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "1.9",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B34",
+    "name": "花边水池80*30",
+    "raw": {
+      "C": "28*16*12（只加电泵",
+      "D": "0.9kg"
+    },
+    "bulk_dimensions": [
+      "28",
+      "16",
+      "12"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "0.9",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B35",
+    "name": "花边水池100*30",
+    "raw": {
+      "C": "28*16*12（只加电泵",
+      "D": "1.2kg "
+    },
+    "bulk_dimensions": [
+      "28",
+      "16",
+      "12"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "1.2",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B36",
+    "name": "花边水池120*30",
+    "raw": {
+      "C": "28*28*15 （只加电泵",
+      "D": "1.45kg  "
+    },
+    "bulk_dimensions": [
+      "28",
+      "28",
+      "15"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "1.45",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B37",
+    "name": "弹簧泡脚桶33*38",
+    "raw": {
+      "C": "44*44*6",
+      "D": "0.5kg"
+    },
+    "bulk_dimensions": [
+      "44",
+      "44",
+      "6"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "0.5",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B38",
+    "name": "蝶形水池6尺-180*53",
+    "raw": {},
+    "bulk_dimensions": null,
+    "express_dimensions": null,
+    "weight_kg": null,
+    "issues": [
+      "重量缺失或单位待确认",
+      "无完整三边包装尺寸"
+    ]
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B39",
+    "name": "蝶形水池8尺-240*76",
+    "raw": {},
+    "bulk_dimensions": null,
+    "express_dimensions": null,
+    "weight_kg": null,
+    "issues": [
+      "重量缺失或单位待确认",
+      "无完整三边包装尺寸"
+    ]
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B40",
+    "name": "蝶形水池10尺-300*76",
+    "raw": {},
+    "bulk_dimensions": null,
+    "express_dimensions": null,
+    "weight_kg": null,
+    "issues": [
+      "重量缺失或单位待确认",
+      "无完整三边包装尺寸"
+    ]
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B41",
+    "name": "蝶形水池12尺-360*76",
+    "raw": {},
+    "bulk_dimensions": null,
+    "express_dimensions": null,
+    "weight_kg": null,
+    "issues": [
+      "重量缺失或单位待确认",
+      "无完整三边包装尺寸"
+    ]
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B42",
+    "name": "蓝小鱼滑梯",
+    "raw": {
+      "C": "27*25*18",
+      "D": "2.95KG"
+    },
+    "bulk_dimensions": [
+      "27",
+      "25",
+      "18"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "2.95",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B43",
+    "name": "充气浴缸 1.2（四环）",
+    "raw": {
+      "C": "29*28*19  只加电泵的内箱尺寸",
+      "D": "2.1kg"
+    },
+    "bulk_dimensions": [
+      "29",
+      "28",
+      "19"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "2.1",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B44",
+    "name": "充气浴缸 1.4（四环）",
+    "raw": {
+      "C": "29*28*19  只加电泵的内箱尺寸",
+      "D": "2.82kg"
+    },
+    "bulk_dimensions": [
+      "29",
+      "28",
+      "19"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "2.82",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B45",
+    "name": "脚泵+海洋球20+游泳圈",
+    "raw": {
+      "C": "28*12.5*16",
+      "D": "0.35kg"
+    },
+    "bulk_dimensions": [
+      "28",
+      "12.5",
+      "16"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "0.35",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B46",
+    "name": "脚泵+海洋球30+座圈+子母鸭+水枪",
+    "raw": {
+      "C": "28*28*15",
+      "D": "0.65kg "
+    },
+    "bulk_dimensions": [
+      "28",
+      "28",
+      "15"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "0.65",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B47",
+    "name": "蒸蒸桶",
+    "raw": {
+      "C": "35*14*48",
+      "D": "2.1kg"
+    },
+    "bulk_dimensions": [
+      "35",
+      "14",
+      "48"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "2.1",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B49",
+    "name": "1.8三环标配",
+    "raw": {
+      "C": "41*26*14.5",
+      "D": "3.55kg"
+    },
+    "bulk_dimensions": [
+      "41",
+      "26",
+      "14.5"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "3.55",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B50",
+    "name": "1.8三环豪华款+遮阳棚",
+    "raw": {
+      "C": "53*36*14",
+      "D": "4.55kg"
+    },
+    "bulk_dimensions": [
+      "53",
+      "36",
+      "14"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "4.55",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B51",
+    "name": "1.8三环豪华款+滑梯+遮阳棚",
+    "raw": {
+      "C": "53*36*14",
+      "D": "6.83kg"
+    },
+    "bulk_dimensions": [
+      "53",
+      "36",
+      "14"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "6.83",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B52",
+    "name": "1.5四环豪华款",
+    "raw": {
+      "C": "36*29*14",
+      "D": "3.18kg"
+    },
+    "bulk_dimensions": [
+      "36",
+      "29",
+      "14"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "3.18",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B53",
+    "name": "1.5三环标配",
+    "raw": {
+      "C": "41*21*9",
+      "D": "2.28kg"
+    },
+    "bulk_dimensions": [
+      "41",
+      "21",
+      "9"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "2.28",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B54",
+    "name": "1.2四环豪华",
+    "raw": {
+      "C": "36*29*13",
+      "D": "2.7kg"
+    },
+    "bulk_dimensions": [
+      "36",
+      "29",
+      "13"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "2.7",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B55",
+    "name": "喷水枪",
+    "raw": {
+      "C": "26*21*9..5",
+      "D": "0.95kg"
+    },
+    "bulk_dimensions": null,
+    "express_dimensions": null,
+    "weight_kg": "0.95",
+    "issues": [
+      "bulk_dimensions:无法可靠解析",
+      "无完整三边包装尺寸"
+    ]
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B56",
+    "name": "救生衣",
+    "raw": {
+      "C": "34*30*6",
+      "D": "0.25kg"
+    },
+    "bulk_dimensions": [
+      "34",
+      "30",
+      "6"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "0.25",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B57",
+    "name": "木板泡脚桶",
+    "raw": {
+      "C": "36*10*19",
+      "D": "0.8kg"
+    },
+    "bulk_dimensions": [
+      "36",
+      "10",
+      "19"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "0.8",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B58",
+    "name": "蒸蒸桶",
+    "raw": {
+      "C": "35*14*48",
+      "D": "2.1kg"
+    },
+    "bulk_dimensions": [
+      "35",
+      "14",
+      "48"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "2.1",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B59",
+    "name": "120毛巾架浴桶",
+    "raw": {
+      "C": "27*26*67",
+      "D": "6.35kg"
+    },
+    "bulk_dimensions": [
+      "27",
+      "26",
+      "67"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "6.35",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B60",
+    "name": "充气足球60#",
+    "raw": {
+      "C": "34.5*11*31.5",
+      "D": "0.8kg"
+    },
+    "bulk_dimensions": [
+      "34.5",
+      "11",
+      "31.5"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "0.8",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B61",
+    "name": "充气足球80#",
+    "raw": {
+      "C": "34.5*11*31.5",
+      "D": "1.15kg"
+    },
+    "bulk_dimensions": [
+      "34.5",
+      "11",
+      "31.5"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "1.15",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B62",
+    "name": "充气足球100#",
+    "raw": {
+      "C": "34.5*11*31.5",
+      "D": "1.6kg"
+    },
+    "bulk_dimensions": [
+      "34.5",
+      "11",
+      "31.5"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "1.6",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B63",
+    "name": "夏日派对1.5三环标配（2025）",
+    "raw": {
+      "C": "32*31*16.5",
+      "D": "2.25kg"
+    },
+    "bulk_dimensions": [
+      "32",
+      "31",
+      "16.5"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "2.25",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B64",
+    "name": "夏日派对1.8-3.0三环标配（2025）",
+    "raw": {
+      "C": "60*26*16"
+    },
+    "bulk_dimensions": [
+      "60",
+      "26",
+      "16"
+    ],
+    "express_dimensions": null,
+    "weight_kg": null,
+    "issues": [
+      "重量缺失或单位待确认"
+    ]
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B65",
+    "name": "夏日派对1.8-3.0三环【滑梯+玩具】（2025）",
+    "raw": {
+      "C": "60*26*22"
+    },
+    "bulk_dimensions": [
+      "60",
+      "26",
+      "22"
+    ],
+    "express_dimensions": null,
+    "weight_kg": null,
+    "issues": [
+      "重量缺失或单位待确认"
+    ]
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B66",
+    "name": "蓝小鱼滑梯",
+    "raw": {
+      "C": "28*28*19",
+      "D": "2.8（含纸箱0.4）"
+    },
+    "bulk_dimensions": [
+      "28",
+      "28",
+      "19"
+    ],
+    "express_dimensions": null,
+    "weight_kg": null,
+    "issues": [
+      "重量缺失或单位待确认"
+    ]
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B68",
+    "name": "儿童充气床（可可）",
+    "raw": {
+      "C": "29*13.5*20",
+      "D": "1.6kg"
+    },
+    "bulk_dimensions": [
+      "29",
+      "13.5",
+      "20"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "1.6",
+    "issues": []
+  },
+  {
+    "source_sheet": "2025杂类",
+    "source_cell": "B70",
+    "name": "小怪兽泡脚桶",
+    "raw": {
+      "C": "33*32*7cm",
+      "D": "0.5kg"
+    },
+    "bulk_dimensions": [
+      "33",
+      "32",
+      "7"
+    ],
+    "express_dimensions": null,
+    "weight_kg": "0.5",
+    "issues": []
+  }
+]

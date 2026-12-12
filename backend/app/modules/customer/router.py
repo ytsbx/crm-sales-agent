@@ -237,7 +237,6 @@ async def create_customer(
                 title=contact_data.get("title"),
                 department=contact_data.get("department"),
                 mobile=contact_data.get("mobile"),
-                phone=contact_data.get("phone"),
                 email=contact_data.get("email"),
                 wechat=contact_data.get("wechat"),
                 wangwang=contact_data.get("wangwang"),
@@ -288,10 +287,12 @@ async def get_customer(
     from app.modules.contact_util import can_view_full_contact
 
     contact_full = await can_view_full_contact(session, user, customer_id=customer.id)
+    historical_orders = await stage.historical_order_counts_map(session, [customer.id])
     return ok(
         svc.serialize_customer(
             customer,
             contact_count=counts.get(customer.id, 0),
+            historical_order_count=historical_orders.get(customer.id, 0),
             tags=tag_map.get(customer.id, []),
             followers=follower_map.get(customer.id, []),
             display_name=remark_names.get(customer.id),

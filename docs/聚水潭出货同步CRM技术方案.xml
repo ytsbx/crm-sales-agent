@@ -1,0 +1,158 @@
+<title>聚水潭出货同步 CRM 技术方案</title>
+<p><span text-color="gray">版本：V1.0　日期：2026-12-09　状态：开发暂停，未改代码、未上线</span></p>
+<p><b>第一版做单向同步。</b>聚水潭负责出库，CRM 保存发货流水、生成每日出货榜，并让业务员把线下出库关联到客户档案。沿用服务器上的 /opt/jst-erp-bridge 和现有授权，由 CRM 后端定时拉取。同步只读聚水潭，出库流水和 CRM 销售订单分别保存。</p>
+
+<h1>1. 具体用哪个 API</h1>
+<p>以下三个接口都已用服务器上的真实授权调用过，走同一个聚水潭正式网关，沿用现有客户端签名。</p>
+<p><span text-color="gray">正式网关：</span><a href="https://open.erp321.com/api/open/query.aspx">https://open.erp321.com/api/open/query.aspx</a></p>
+
+<p><b>表1　聚水潭接口清单</b></p>
+<table>
+<colgroup><col width="235"/><col width="250"/><col width="335"/></colgroup>
+<thead>
+<tr>
+<th background-color="light-gray"><p>聚水潭 API 方法</p></th>
+<th background-color="light-gray"><p>什么时候用</p></th>
+<th background-color="light-gray"><p>主要取什么</p></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td vertical-align="top"><p><b>orders.out.simple.query</b></p><p>销售出库查询</p></td>
+<td vertical-align="top"><p>每天拉前一天出库，再复核最近 7 天的修改。它是发货流水的主数据来源。</p></td>
+<td vertical-align="top"><p>出库单号 io_id、内部订单号 o_id、平台单号 so_id、出库时间 io_date、状态 status、修改时间 modified、店铺 shop_id、录单人 creator_name、订单类型 order_type、分销商编号 drp_co_id_from、标签 labels、运单号及商品明细 items。</p></td>
+</tr>
+<tr>
+<td vertical-align="top"><p><b>orders.single.query</b></p><p>订单查询</p></td>
+<td vertical-align="top"><p>同一平台单号出现多笔出库、金额疑似重复，或需要补核买家和分销信息时，按内部订单号 o_id 回查。按需查询并缓存。</p></td>
+<td vertical-align="top"><p>订单金额、付款明细 pays、外部支付单号 outer_pay_id、买家标识和订单来源。淘系、拼多多等订单存在接口限制；查不到详情时保留出库流水，对应金额标待核。</p></td>
+</tr>
+<tr>
+<td vertical-align="top"><p><b>shops.query</b></p><p>店铺查询</p></td>
+<td vertical-align="top"><p>初始化店铺目录，之后随日同步刷新。按 page_index、page_size 完整分页。</p></td>
+<td vertical-align="top"><p>店铺编号、名称、平台类型。已翻页查到 171 个启用店铺，并核实「视频号分销对接账号」的平台类型是「微信小店供货商」。</p></td>
+</tr>
+</tbody>
+</table>
+
+<p><b>接口文档：</b></p>
+<ul>
+<li><p>销售出库查询：<a href="https://openweb.jushuitan.com/dev-doc?docId=34&amp;docType=8">https://openweb.jushuitan.com/dev-doc?docId=34&amp;docType=8</a></p></li>
+<li><p>订单查询：<a href="https://open.jushuitan.com/document/2125.html">https://open.jushuitan.com/document/2125.html</a></p></li>
+<li><p>店铺查询：<a href="https://open.jushuitan.com/document/14.html">https://open.jushuitan.com/document/14.html</a></p></li>
+</ul>
+
+<h1>2. 怎么同步，怎么落库</h1>
+<p>每天上班前跑一次，北京时间。CRM 沿用现有后台调度器，为这项同步设独立任务。同一配置只允许一个任务在跑。任务分两段。</p>
+
+<h2>2.1　拉前一天出库</h2>
+<p>调用 orders.out.simple.query，传 date_type=2。虽然参数名叫 modified_begin、modified_end，在这个模式下过滤的是 io_date。以下是实测用过的请求体：</p>
+<pre lang="json" wrap="true"><code>{
+  "date_type": 2,
+  "modified_begin": "2026-12-08 00:00:00",
+  "modified_end": "2026-12-08 23:59:59",
+  "page_index": 1,
+  "page_size": 100
+}</code></pre>
+
+<h2>2.2　复核最近 7 天有修改的出库</h2>
+<p>调同一个 API，改用 date_type=0，按最后修改时间查，查询窗口控制在接口允许的 7 天内。复核时要把取消、作废状态也取回来。比如 8 日出库、9 日撤销，更新 8 日的原流水，让它退出 8 日榜单。同步修改日期只决定这条记录何时拉回来，营业日期继续取 io_date。</p>
+<p>两段都按 has_next 翻页，以聚水潭连接标识＋co_id＋io_id 做唯一键。同一张单重跑只更新原记录，已有客户关联保留。单据保留 ts 和 modified，避免较旧响应覆盖新状态。聚水潭提示按时间分页可能受数据变动影响，所以整个批次成功后才标记完成，失败可重跑，按修改时间再复核。后续如果同步量增大，可以用该接口的 start_ts 做增量续拉。</p>
+<p>CRM 侧落四类数据：</p>
+
+<p><b>表2　CRM 落库数据</b></p>
+<table>
+<colgroup><col width="180"/><col width="640"/></colgroup>
+<thead>
+<tr>
+<th background-color="light-gray"><p>数据</p></th>
+<th background-color="light-gray"><p>保存内容</p></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td vertical-align="top"><p>出库主表和明细</p></td>
+<td vertical-align="top"><p>来源单号、日期、状态、渠道、录单人、店铺、订单、运单、商品数量，以及金额字段原值、来源和核对状态</p></td>
+</tr>
+<tr>
+<td vertical-align="top"><p>付款归集记录</p></td>
+<td vertical-align="top"><p>外部支付单号、对应订单和出库单、已确认付款额、批次分摊结果</p></td>
+</tr>
+<tr>
+<td vertical-align="top"><p>客户身份映射</p></td>
+<td vertical-align="top"><p>聚水潭店铺和买家身份、CRM 客户、关联人员和时间</p></td>
+</tr>
+<tr>
+<td vertical-align="top"><p>同步批次记录</p></td>
+<td vertical-align="top"><p>查询窗口、完成状态、拉取数、新增数、更新数和错误摘要，便于追查及补跑</p></td>
+</tr>
+</tbody>
+</table>
+
+<h1>3. 每日出货榜怎么算</h1>
+<h2>3.1　人员</h2>
+<p>人员按聚水潭 creator_name。有且只有一个 CRM 账号同名时自动对应。重名或找不到账号，保留聚水潭原名并标「未映射」，照常纳入管理员可见的汇总。流水预留业绩归属人，第一版默认等于录单人。</p>
+
+<h2>3.2　流水数量和销售单量</h2>
+<p>每个 io_id 对应一行流水。销售单量优先按同一录单人、同一天、同一原订单归集。有可靠的平台原单号时，按店铺和原单号归集；否则回退内部订单号。补发、换货单列，排除在销售单量和销售额之外。</p>
+
+<h2>3.3　金额来源与主合计</h2>
+<p>金额先认来源，再判断是否能计入。客户实付取可核实的付款明细或来源明确的客户实付字段。只有 pay_amount 时标「订单应付」。线上 seller_income_amount 独立显示为「卖家实收」。主合计仅包含线上＋线下的已核实金额，缺金额的单数同步展示。明确的 0 元单单独标，来源无法确认的显示「—」。</p>
+<p><span text-color="gray">金额字段说明：</span><a href="https://open.jushuitan.com/document/2125.html">https://open.jushuitan.com/document/2125.html</a></p>
+
+<h2>3.4　按出库单和支付单号去重</h2>
+<p>流水按出库单去重，付款按支付单号去重。实查一笔 ¥118 订单拆成两张出库单，各返回 ¥118。两个内部订单号、两张运单都不同，但外部支付单号相同。CRM 在对应支付渠道和收款主体下合并这笔付款，两张出库都可查，金额只计一次。同一平台单号也可能对应不同付款，所以平台单号只用于把候选出库聚到一起。</p>
+
+<h2>3.5　跨天分批</h2>
+<p>跨天分批时，能核实本批金额或确认分摊口径的，分别归到实际出库日。无法核实的标「待分摊」，保留流水和整单金额，先排除在每日已核实金额之外。</p>
+
+<h1>4. 线下出库如何关联客户</h1>
+<p>从出库数据保存 shop_id 和线下买家标识，优先使用 shop_buyer_id。按聚水潭连接＋店铺＋稳定买家标识归成一个待关联身份。标识缺失或有冲突的，留在待确认。</p>
+<p>对应店铺的业务员在「待关联客户」里处理。搜索已有客户复用 CRM 的客户搜索和数据权限。确实没有客户档案，再走现有新建客户流程，创建后关联该身份。手机号和昵称只用于提示候选。</p>
+<p>保存身份映射后，过去和以后使用同一身份的出库都能在客户档案里查询。一个客户可关联多个买家身份，一个买家身份只关联一个客户。改绑由管理员处理并留痕。</p>
+<p>这样即使聚水潭显示「汇馨」、CRM 保存的是公司全称，也能确认后复用。实查「汇馨」涉及多个店铺和买家标识，不能只按显示名称批量关联。</p>
+
+<h1>5. 分销怎么识别和统计</h1>
+<p>分销按单据特征识别，不写死成两个入口。第一版按以下顺序匹配，命中多条时只归类一次，并保存原始标签和命中依据：</p>
+
+<p><b>表3　分销识别规则</b></p>
+<table>
+<colgroup><col width="70"/><col width="430"/><col width="320"/></colgroup>
+<thead>
+<tr>
+<th background-color="light-gray"><p>优先级</p></th>
+<th background-color="light-gray"><p>识别规则</p></th>
+<th background-color="light-gray"><p>12 月 8 日实查</p></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td vertical-align="middle"><p>1</p></td>
+<td vertical-align="top"><p>order_type 含「供销Plus」，或有明确的 drp_co_id_from</p></td>
+<td vertical-align="top"><p>220 张正常出库，另有 3 张补发</p></td>
+</tr>
+<tr>
+<td vertical-align="middle"><p>2</p></td>
+<td vertical-align="top"><p>shop_id 命中已核实的微信小店代发店铺。目前已核实的视频号分销对接账号编号为 20749332</p></td>
+<td vertical-align="top"><p>29 张</p></td>
+</tr>
+<tr>
+<td vertical-align="middle"><p>3</p></td>
+<td vertical-align="top"><p>出库 labels 含已核实的「淘宝分销订单」或「微信小店分销」标签</p></td>
+<td vertical-align="top"><p>25 张淘宝分销，1 张微信小店分销</p></td>
+</tr>
+</tbody>
+</table>
+
+<p>第三类有些订单回查不到详情，出库标签仍足以归入「分销」，结算对象保持待核。新增分销店铺或新标签，通过配置扩充识别规则。普通店铺里带分销标签的单按单归类，不需要把整家店设成分销店。</p>
+<p>分销跟其他出库共用流水，榜单单列，暂不进入线上＋线下主合计。已核实的微信小店代发账号两周 1,979 张已确认出库的接口应付金额全返回 0，不能据此得到供货结算额。这一渠道先统计单量及出库明细，结算金额显示「—」。供销Plus 能取到的订单应付可以按原口径展示。分销结算及分销商档案关联放到后续。</p>
+
+<h1>6. CRM 页面与验收</h1>
+<p>页面放在 数据分析 → 每日出货，提供三项操作：</p>
+<ul>
+<li><p><b>出货榜：</b>按日期、人员、渠道查看，点击金额或缺金额单量下钻。</p></li>
+<li><p><b>发货流水账：</b>按出库单号、原订单号或店铺查询，查看商品明细、客户关联和金额来源。</p></li>
+<li><p><b>待关联客户：</b>业务员处理自己负责的店铺，主管按数据范围查看，管理员处理冲突。</p></li>
+</ul>
+<p>验收用四个真实场景：12 月 8 日出库晚更新仍补回原日、¥118 拆批后只计一次、线下客户关联一次后能回填历史、三个分销识别规则都能查到对应出库单。</p>
+<p><b>当前状态：</b>聚水潭的出库、订单回查和店铺 API 已实测。以上是 CRM 的实施方案，开发仍暂停，未改代码、未上线。</p>

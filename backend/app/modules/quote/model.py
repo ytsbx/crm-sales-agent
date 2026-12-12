@@ -84,6 +84,9 @@ class QuoteVersion(Base, IdMixin):
 
     quote_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("quotes.id"))
     version_no: Mapped[int] = mapped_column(BigInteger, default=1)
+    invoice_type: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    invoice_tax_rate: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
+    invoice_tax_amount: Mapped[Decimal | None] = mapped_column(Numeric(16, 2), nullable=True)
     subtotal_amount: Mapped[Decimal] = mapped_column(Numeric(16, 2), default=0)
     charge_amount: Mapped[Decimal] = mapped_column(Numeric(16, 2), default=0)
     discount_amount: Mapped[Decimal] = mapped_column(Numeric(16, 2), default=0)

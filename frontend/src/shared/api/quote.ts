@@ -26,6 +26,11 @@ export interface Quote {
 }
 
 export interface QuoteVersion {
+  invoice_type?: 'none'|'normal'|'special'|null
+  invoice_type_label?: string|null
+  invoice_tax_rate?: string|null
+  invoice_tax_amount_exact?: string
+
   id: number
   quote_id: number
   version_no: number
@@ -65,6 +70,9 @@ export interface QuoteVersion {
  * 必须共用同一份公式，两套公式迟早对不上，而这里对不上就是钱对不上。
  */
 export interface QuoteAmountSummary {
+  invoice_tax_amount_exact?: string
+  other_fee_excluding_tax_exact?: string
+
   goods_amount_exact?: string
   logistics_amount_exact?: string
   other_charge_amount_exact?: string
@@ -84,6 +92,8 @@ export interface QuoteAmountSummary {
 }
 
 export interface QuoteItemRow {
+  tax_inclusive_unit_price_exact?: string
+
   id: number
   opportunity_item_id?: number | null
   /** 定制项（场景09）没有 SKU，此时靠 inquiry_no 溯源 */
@@ -118,6 +128,7 @@ export interface QuoteItemRow {
 }
 
 export interface QuoteChargeRow {
+  freight_feedback?: {message:string;eligible:boolean}
   id: number
   charge_type: string
   type_label?: string | null
@@ -316,6 +327,7 @@ export function listQuotes(query: {
 }
 
 export function createQuote(payload: {
+  stock_line?: { sku_id: number; quantity: string }
   opportunity_id?: number
   customer_id?: number
   /** 负责人：不填 = 当前用户自己 */
@@ -570,4 +582,8 @@ export function rejectApproval(id: number, comment?: string) {
 /** 下载报价单 PDF：接口要带 token，所以先用 axios 取 blob 再触发浏览器下载。 */
 export function downloadQuotePdf(versionId: number, filename: string) {
   return api.download(`/quote-versions/${versionId}/pdf`, filename)
+}
+
+export function setQuoteInvoice(versionId:number,payload:{invoice_type:'none'|'normal'|'special';tax_rate:string;replace_manual_tax:boolean}) {
+  return api.put<QuoteVersion>(`/quote-versions/${versionId}/invoice`,payload)
 }

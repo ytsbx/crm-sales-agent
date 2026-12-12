@@ -2,7 +2,7 @@ import { AppPagination, useRememberedPageSize } from '../../shared/components/Ap
 /** 出货业绩（每日出货榜）：2026-12-09 主人拍板从台账页拆出独立菜单页，
     看业绩在这里、查单去出货台账，互不打扰。
     2026-12-10 补完看单：点人名能看到「哪张单 / 发了什么 / 算了多少钱」三件事，
-    明细不再截断（分页 20 张），货值与榜同口径（明细货值），应付另列。 */
+    明细按出库单分页，金额与榜单汇总一致。 */
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
@@ -10,8 +10,9 @@ import { Button, DatePicker, SideSheet, Spin, Table, Tag, Tooltip } from '@douyi
 import { IconInfoCircle } from '@douyinfe/semi-icons'
 
 import {
-  getShipment, listShipments, shipmentDailyBoard, type BoardRow, type Shipment, type SupplyRow,
+  getShipment, shipmentDailyBoard, type BoardRow, type Shipment, type SupplyRow,
 } from '../../shared/api/shipment'
+import { api } from '../../shared/api/client'
 import SectionCard from '../../shared/components/SectionCard'
 import { formatMoney, toTwoDecimals } from '../../shared/components/money'
 import { AMOUNT_LABEL, BOARD_GRID, STATUS_LABEL, ellipsisCell, numCell, numTitle } from './shipment-shared'
@@ -19,12 +20,9 @@ import './shipment-ledger.css'
 
 const DRILL_PAGE_SIZE = 20
 
-/** 明细全文（tooltip 用）：一件一行，「名称 ×数量」。 */
-function itemsText(record: Shipment): string {
-  const items = record.items ?? []
-  if (items.length === 0) return '没有明细'
-  return items.map((i) => `${i.name || i.sku_id || '未命名'} ×${i.qty ?? '?'}`).join('\n')
-}
+type ShipmentBoardDetail = Pick<Shipment,
+  'id' | 'io_id' | 'amount_status' | 'items_brief' | 'crm_order_no' | 'crm_order_id'
+> & { counted_amount: string | null }
 
 export default function ShipmentBoardPage() {
   const [boardDate, setBoardDate] = useState<string>(() =>
@@ -39,18 +37,10 @@ export default function ShipmentBoardPage() {
     queryFn: () => shipmentDailyBoard(boardDate),
   })
   const drillQuery = useQuery({
-    queryKey: ['shipment-board-drill', boardDate, drillOwner, drillPage],
-    queryFn: () => listShipments({
-      date_from: boardDate, date_to: boardDate, page: drillPage, page_size: drillPageSize,
-      exclude_voided: true,
-      /* 个人榜口径已排除供销单，看单必须同口径，否则张数对不上 */
-      supply_only: false,
-      // 桶编码：u:<用户id> / n:<聚水潭名字> / unassigned（2026-12-11）
-      sales_owner_id: drillOwner?.startsWith('u:') ? Number(drillOwner.slice(2)) : undefined,
-      sales_staff_name: drillOwner?.startsWith('n:') ? drillOwner.slice(2) : undefined,
-      /* 名字桶和未归属桶都要求 CRM 没挂人；未归属桶还要求聚水潭名字为空 */
-      owner_none: drillOwner !== null && !drillOwner.startsWith('u:') ? true : undefined,
-      staff_blank: drillOwner === 'unassigned' ? true : undefined,
+    queryKey: ['shipment-board-drill', boardDate, drillOwner, drillPage, drillPageSize],
+    queryFn: () => api.get<{ items: ShipmentBoardDetail[]; total: number }>('/shipments/board-details', {
+      day: boardDate, view: 'amount', entry: drillOwner ?? undefined, supply_only: false,
+      page: drillPage, page_size: drillPageSize,
     }),
     enabled: drillOwner !== null,
   })
@@ -79,7 +69,7 @@ export default function ShipmentBoardPage() {
             type="date" style={{ width: 160 }} value={boardDate}
             onChange={(_, ds) => { if (typeof ds === 'string' && ds) { setBoardDate(ds); openDrill(null) } }}
           />
-          <Tooltip content="口径 A：当天非作废出库单明细货值加总，只算金额已核；待核/异常/无张数单列、金额不进合计；无＝聚水潭源单未带金额（正常态，不是漏填、无需补价）；未归属桶排最后。供销单＝电商渠道供货，单独成栏统计，仍算在对应业务员头上。">
+          <Tooltip content="按有效出库单计张数。线下累计出库单应付金额；供销按订单已付金额，只计在首批有效出库日期。">
             <IconInfoCircle style={{ color: 'var(--crm-text-3)', fontSize: 16 }} />
           </Tooltip>
           {boardQuery.data && (
@@ -112,58 +102,41 @@ export default function ShipmentBoardPage() {
               openDrill(k)
             }}
             expandedRowRender={() => (
-              drillQuery.isLoading && !drillQuery.data ? <div style={{ padding: 12 }}><Spin />正在读取当日单据…</div> : (
+              drillQuery.isError ? (
+                <Button onClick={() => void drillQuery.refetch()}>读取失败，点击重试</Button>
+              ) : drillQuery.isLoading && !drillQuery.data ? <div style={{ padding: 12 }}><Spin />正在读取当日单据…</div> : (
                 <>
-                  <Table<Shipment>
+                  <Table<ShipmentBoardDetail>
                     rowKey="id" size="small" pagination={false} className="drill-table"
                     dataSource={drillQuery.data?.items ?? []}
                     empty="当天没有单据"
                     columns={[
                       {
                         title: '出库单号', dataIndex: 'io_id', width: BOARD_GRID[0],
-                        render: (v: number, r: Shipment) => (
+                        render: (v: number, r: ShipmentBoardDetail) => (
                           <span className="drill-link" onClick={() => setDetailId(r.id)} title="点开看这单的完整明细">{v}</span>
                         ),
                       },
                       {
-                        title: '金额关', dataIndex: 'amount_status', width: BOARD_GRID[1],
+                        title: '核价状态', dataIndex: 'amount_status', width: BOARD_GRID[1],
                         render: (v: string) => { const m = AMOUNT_LABEL[v]; return m ? <Tag color={m.color} size="small">{m.text}</Tag> : v },
                       },
                       {
-                        title: numTitle('货值（计入榜）'), width: BOARD_GRID[2], align: 'right' as const,
-                        render: (_: unknown, r: Shipment) => {
-                          const counted = r.amount_status === 'verified'
-                          return (
-                            <span style={{ display: 'block', textAlign: 'right' }}>
-                              <span style={{
-                                fontVariantNumeric: 'tabular-nums',
-                                color: counted ? 'var(--crm-text-1)' : 'var(--crm-text-3)',
-                              }}>
-                                {r.goods_amount ? formatMoney(toTwoDecimals(r.goods_amount), 'CNY') : '—'}
-                              </span>
-                              <span className="num-sub">
-                                {r.pay_amount
-                                  ? `${counted ? '' : '未计入 · '}应付 ${formatMoney(toTwoDecimals(r.pay_amount), 'CNY')}`
-                                  : (counted ? '' : '未计入')}
-                              </span>
-                            </span>
-                          )
-                        },
+                        title: numTitle('应付金额'), dataIndex: 'counted_amount', width: BOARD_GRID[2],
+                        align: 'right' as const,
+                        render: (v: string | null) => numCell(v == null ? '—' : formatMoney(toTwoDecimals(v), 'CNY')),
                       },
                       {
-                        title: '发了什么', dataIndex: 'items_brief', width: BOARD_GRID[3],
-                        render: (v: string | null, r: Shipment) => (v ? (
-                          <Tooltip content={<span style={{ whiteSpace: 'pre', lineHeight: 1.7 }}>{itemsText(r)}</span>}>
-                            <span className="drill-items" onClick={() => setDetailId(r.id)}>
-                              {/* 两行截断：一屏能读全第一件货和「等N项」，完整清单在 tooltip 和点开的抽屉里 */}
-                              <span className="drill-items-text">{v}</span>
-                            </span>
-                          </Tooltip>
-                        ) : <span style={{ color: 'var(--crm-text-3)' }}>—</span>),
+                        title: '出货商品', dataIndex: 'items_brief', width: BOARD_GRID[3],
+                        render: (v: string | null, r: ShipmentBoardDetail) => (v ? (
+                          <span className="drill-items" onClick={() => setDetailId(r.id)} title={v}>
+                            <span className="drill-items-text">{v}</span>
+                          </span>
+                        ) : '—'),
                       },
                       {
                         title: '订单', dataIndex: 'crm_order_no', width: BOARD_GRID[4],
-                        render: (v: string | null, r: Shipment) => (v && r.crm_order_id
+                        render: (v: string | null, r: ShipmentBoardDetail) => (v && r.crm_order_id
                           ? <Link to={`/orders/${r.crm_order_id}`} title={v}>{ellipsisCell(v)}</Link>
                           : '—'),
                       },
@@ -185,7 +158,7 @@ export default function ShipmentBoardPage() {
             columns={[
               { title: '业务员', dataIndex: 'sales_name', width: BOARD_GRID[0], render: (v: string | null, r: BoardRow) => (r.owner_key === 'unassigned' ? <Tag color="orange" size="small">未归属</Tag> : (v || `#${r.sales_owner_id}`)) },
               { title: '出库张数', dataIndex: 'shipment_count', width: BOARD_GRID[1], align: 'right' as const, render: (v: number) => numCell(String(v)) },
-              { dataIndex: 'goods_amount', width: BOARD_GRID[2], align: 'right' as const, title: numTitle('出货额（已核）'), render: (v: string) => numCell(formatMoney(toTwoDecimals(v), 'CNY')) },
+              { dataIndex: 'goods_amount', width: BOARD_GRID[2], align: 'right' as const, title: numTitle('应付金额'), render: (v: string) => numCell(formatMoney(toTwoDecimals(v), 'CNY')) },
               { title: '待核 / 异常 / 无', width: BOARD_GRID[3], render: (_: unknown, r: BoardRow) => (
                 <span style={{ display: 'inline-flex', gap: 6 }}>
                   {r.pending_count > 0 && <Tag color="orange" size="small">待核 {r.pending_count}</Tag>}
@@ -231,7 +204,7 @@ export default function ShipmentBoardPage() {
                 },
                 {
                   dataIndex: 'goods_amount', width: BOARD_GRID[2], align: 'right' as const,
-                  title: numTitle('出货额（已核）'),
+                  title: numTitle('已付金额'),
                   render: (v: string) => numCell(formatMoney(toTwoDecimals(v), 'CNY')),
                 },
                 {

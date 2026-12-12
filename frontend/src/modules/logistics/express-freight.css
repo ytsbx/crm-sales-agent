@@ -1,0 +1,133 @@
+.freight-estimator{display:grid;grid-template-columns:minmax(320px,420px) minmax(0,1fr);gap:20px;align-items:start}
+.freight-form{display:flex;flex-direction:column;gap:10px}
+.freight-form>label,.freight-measures label,.freight-locations label,.freight-route-field{font-size:12px;color:var(--crm-text-2);display:flex;flex-direction:column;gap:6px;min-width:0}
+.freight-form>label small{color:var(--crm-text-3);font-size:11px}
+.freight-intro,.freight-hint{font-size:12px;color:var(--crm-text-3);line-height:1.7;margin:0}
+.freight-intro{margin-bottom:4px}
+.freight-measures,.freight-locations{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:8px 0}
+.freight-measures .semi-input{text-align:right;font-variant-numeric:tabular-nums}
+.freight-locations .semi-select{width:100%}
+.freight-reference{display:flex;flex-direction:column;gap:5px;padding:12px;border:1px solid var(--crm-border,#e8edf3);border-radius:8px;background:#f8fafc;font-size:11px;color:var(--crm-text-3);line-height:1.6}
+.freight-reference strong{color:var(--crm-text-2);font-weight:500}
+.freight-results{display:flex;flex-direction:column;gap:14px;min-width:0}
+.freight-result-heading{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.freight-result-heading h3{margin:0;font-size:16px;font-weight:600}
+.freight-result-heading>span{font-size:11px;color:var(--crm-text-3)}
+.freight-empty{padding:48px 20px;text-align:center;border:1px dashed #dce3ed;border-radius:12px;background:#fafbfd;color:var(--crm-text-2)}
+.freight-empty strong{font-size:15px;font-weight:500}
+.freight-empty p{font-size:12px;color:var(--crm-text-3);line-height:1.7}
+.freight-range-card {
+  display: grid;
+  gap: 8px;
+  padding: clamp(16px, 2vw, 24px);
+  border: 1px solid var(--crm-border);
+  border-radius: var(--crm-radius, 12px);
+  background: var(--crm-surface, white);
+}
+.freight-range-label { color: var(--crm-text-2); font-size: 13px; }
+.freight-range-amount {
+  color: var(--crm-primary);
+  font-size: clamp(24px, 3vw, 34px);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+.freight-quote-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.freight-quote-actions .semi-select { width: min(100%, 235px); }
+@media(max-width:1100px){.freight-estimator{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:480px){.freight-result-heading{flex-wrap:wrap}}
+.freight-plan{padding:10px 12px;border-radius:8px;background:#edf4ff;color:#3263af;font-size:12px;line-height:1.7}
+.freight-tail{padding:12px;border:1px solid #eadfc6;border-radius:8px;background:#fffdf7}
+.freight-tail>strong{font-size:12px;color:var(--crm-text-2);font-weight:600;display:block;margin-bottom:6px}
+.freight-route-field:last-child {
+  grid-column: 1 / -1;
+}
+
+.quote-freight-sheet .semi-sidesheet-body {
+  padding: clamp(12px, 2.5vw, 24px);
+  background: var(--crm-bg);
+}
+
+.quote-freight-note {
+  color: var(--crm-text-2);
+  font-size: 13px;
+  line-height: 1.6;
+  margin: 0 0 14px;
+}
+
+.freight-estimator-in-quote {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: 16px;
+}
+
+.freight-estimator-in-quote > .card-block,
+.freight-estimator-in-quote .freight-results {
+  background: var(--crm-surface);
+  border: 1px solid var(--crm-border);
+  border-radius: var(--crm-radius);
+  box-shadow: none;
+  margin: 0;
+  min-width: 0;
+  padding: clamp(14px, 2vw, 20px);
+}
+
+.freight-estimator-in-quote .freight-empty {
+  padding: 22px 12px;
+}
+
+.quote-freight-sheet .semi-sidesheet-body {
+  background: var(--crm-surface);
+}
+
+.freight-estimator-in-quote {
+  gap: 24px;
+}
+
+.freight-estimator-in-quote > .card-block,
+.freight-estimator-in-quote .freight-results {
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+}
+
+.freight-estimator-in-quote .freight-results {
+  padding-inline-start: 24px;
+  border-inline-start: 1px solid var(--crm-border);
+  gap: 8px;
+}
+
+.freight-estimator-in-quote .freight-route {
+  margin: 8px 0 4px;
+  padding-block: 12px;
+  border-block: 1px solid var(--crm-border);
+}
+
+@media (max-width: 900px) {
+  .freight-estimator-in-quote {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
+
+  .freight-estimator-in-quote .freight-results {
+    border-inline-start: 0;
+    border-block-start: 1px solid var(--crm-border);
+    padding: 16px 0 0;
+  }
+}
+.freight-results .freight-next-step {
+  padding: 20px;
+  text-align: left;
+}
+
+.freight-next-step strong + p {
+  margin-top: 6px;
+}
+
+.freight-next-step .semi-button {
+  margin-top: 6px;
+}

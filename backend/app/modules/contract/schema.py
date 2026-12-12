@@ -1,6 +1,7 @@
 """合同模板与文档接口的请求体。"""
 
 from datetime import date
+from decimal import Decimal
 from typing import Literal, Any
 
 from pydantic import BaseModel, Field, field_validator
@@ -149,8 +150,8 @@ class ContractDocxItem(BaseModel):
     产品名称: str = Field(min_length=1, max_length=200)
     产品编码: str | None = Field(default=None, max_length=64)
     规格型号: str | None = Field(default=None, max_length=200)
-    不含税单价: float = Field(ge=0)
-    数量: float = Field(gt=0)
+    不含税单价: Decimal = Field(ge=0, max_digits=16, decimal_places=4, allow_inf_nan=False)
+    数量: Decimal = Field(gt=0, max_digits=16, decimal_places=3, allow_inf_nan=False)
     产品备注: str | None = Field(default=None, max_length=255)
 
 

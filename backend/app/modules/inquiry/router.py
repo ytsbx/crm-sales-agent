@@ -124,9 +124,12 @@ async def create_inquiry(
     request_key = idempotency.request_key_from(request, payload.request_key)
     reservation = None
     if request_key:
+        key_fields = payload.model_dump(exclude={"request_key"})
+        if not payload.requested_delivery_date:
+            key_fields.pop("requested_delivery_date")
         reservation = await idempotency.reserve(
             session, user_id=user.id, action="inquiry:create", request_key=request_key,
-            payload=payload.model_dump(exclude={"request_key"}), result_type="inquiry",
+            payload=key_fields, result_type="inquiry",
         )
         if reservation.should_replay:
             await svc.get_visible_or_404(session, user, reservation.replay_id)
@@ -134,6 +137,11 @@ async def create_inquiry(
     customer_id = await svc.validate_links(session, user, customer_id=payload.customer_id,
                                            opportunity_id=payload.opportunity_id,
                                            contact_id=payload.contact_id)
+    extra = {}
+    if payload.oa_draft:
+        extra["oa_draft"] = payload.oa_draft.model_dump()
+    if payload.requested_delivery_date:
+        extra["requested_delivery_date"] = payload.requested_delivery_date.isoformat()
     inquiry = CustomInquiry(
         # 需求编号（场景09）：定制件在打样投产前没有 SKU，报价与打样要靠
         # 这个编号指向同一条需求，否则"这张报价是从哪来的"无从追溯
@@ -148,7 +156,7 @@ async def create_inquiry(
         remark=payload.remark,
         status="open",
         created_by=user.id,
-        extra={"oa_draft": payload.oa_draft.model_dump()} if payload.oa_draft else None,
+        extra=extra or None,
     )
     session.add(inquiry)
     await session.flush()
@@ -179,7 +187,7 @@ async def create_quote_from_inquiry(
     """从定制需求直接发起报价（§3.1/场景09）。
 
     定制件投产前没有 SKU，报价中心按 SKU 选品选不到它；这个出口把
-    需求 → 商机 → 报价 → 定制明细一步串起，销售只填核价成本与报价。
+    从需求直接生成含定制明细的报价草稿。
     """
     inquiry = await svc.get_visible_or_404(session, user, inquiry_id)
     created = await svc.create_quote_from_inquiry(
@@ -300,9 +308,15 @@ async def update_inquiry(
 
     chain_data = {k: v for k, v in data.items() if k in CHAIN_FIELDS}
     version_data = {k: v for k, v in data.items() if k not in CHAIN_FIELDS}
-    if "oa_draft" in version_data:
-        draft = version_data.pop("oa_draft")
-        version_data["extra"] = {**(inquiry.extra or {}), "oa_draft": draft}
+    extra_fields = {"oa_draft", "requested_delivery_date"} & version_data.keys()
+    if extra_fields:
+        extra = {**(inquiry.extra or {})}
+        for field in extra_fields:
+            value = version_data.pop(field)
+            if field == "requested_delivery_date" and value is not None:
+                value = value.isoformat()
+            extra[field] = value
+        version_data["extra"] = extra
     if version_data and inquiry.superseded_at is not None:
         raise AppError(
             ErrorCode.STATUS_NOT_ALLOWED,

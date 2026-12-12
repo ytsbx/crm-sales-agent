@@ -1173,6 +1173,7 @@ def serialize_shipment(row: JstShipment, *, customer_name: str | None = None,
 async def list_shipments(session: AsyncSession, *, date_from=None, date_to=None,
                          status: str | None = None, amount_status: str | None = None,
                          attribution: str | None = None, customer_id: int | None = None,
+                         jst_o_id: int | None = None,
                          sales_owner_id: int | None = None, shop_id: str | None = None,
                          order_type: str | None = None, owner_none: bool = False,
                          sales_staff_name: str | None = None, staff_blank: bool = False,
@@ -1183,7 +1184,9 @@ async def list_shipments(session: AsyncSession, *, date_from=None, date_to=None,
                          queue_kind: str | None = None,
                          queue_owner_ids: list[int] | None = None,
                          board_sku: str | None = None,
-                         board_owner_ids: list[int] | None = None):
+                         board_only: bool = False,
+                         board_owner_ids: list[int] | None = None,
+                         customer_unassigned: bool = False):
     stmt = select(JstShipment)
     if queue_kind == "customer":
         # 2026-12-11 主人口径：待确认（WaitConfirm）也可以挂客户，后面单子作废再从客户那边取消；
@@ -1196,14 +1199,16 @@ async def list_shipments(session: AsyncSession, *, date_from=None, date_to=None,
             stmt = stmt.where(or_(JstShipment.sales_owner_id.is_(None), JstShipment.sales_owner_id.in_(queue_owner_ids)))
     elif queue_kind == "owner":
         stmt = stmt.where(JstShipment.sales_owner_id.is_(None), JstShipment.status != "SentCancelled")
-    if board_owner_ids is not None:
-        stmt = stmt.where(or_(JstShipment.sales_owner_id.is_(None), JstShipment.sales_owner_id.in_(board_owner_ids)))
+    if board_only:
+        stmt = stmt.where(*_board_filters(board_owner_ids))
+    if customer_unassigned:
+        stmt = stmt.where(JstShipment.customer_id.is_(None))
     if board_sku is not None:
         stmt = stmt.where(select(JstShipmentItem.id).where(
             JstShipmentItem.shipment_id == JstShipment.id, JstShipmentItem.sku_id == board_sku,
             JstShipmentItem.qty > 0,
         ).exists())
-    if exclude_voided:
+    if exclude_voided and not board_only:
         stmt = stmt.where(JstShipment.status.notin_(VOID_STATUSES))
     if date_from:
         stmt = stmt.where(JstShipment.io_date >= date_from)
@@ -1219,6 +1224,8 @@ async def list_shipments(session: AsyncSession, *, date_from=None, date_to=None,
         stmt = stmt.where(JstShipment.attribution_status == attribution)
     if customer_id:
         stmt = stmt.where(JstShipment.customer_id == customer_id)
+    if jst_o_id is not None:
+        stmt = stmt.where(JstShipment.o_id == jst_o_id)
     if sales_owner_id:
         stmt = stmt.where(JstShipment.sales_owner_id == sales_owner_id)
     if owner_none:
@@ -1253,14 +1260,14 @@ async def list_shipments(session: AsyncSession, *, date_from=None, date_to=None,
             stmt = stmt.where(or_(JstShipment.drp_co_id_from.is_(None),
                                   func.trim(JstShipment.drp_co_id_from) == ""))
         else:
-            stmt = stmt.where(JstShipment.drp_co_id_from == drp_co_id)
+            stmt = stmt.where(func.trim(JstShipment.drp_co_id_from) == drp_co_id)
     if order_type:
         stmt = stmt.where(JstShipment.order_type == order_type)
     # 供销/非供销：业绩榜个人口径要排除供销，供销口径只要供销，看单必须跟榜同口径
     if supply_only is True:
-        stmt = stmt.where(func.coalesce(JstShipment.order_type, "").ilike(f"%{SUPPLY_KEYWORD}%"))
+        stmt = stmt.where(_supply_shipment_filter())
     elif supply_only is False:
-        stmt = stmt.where(~func.coalesce(JstShipment.order_type, "").ilike(f"%{SUPPLY_KEYWORD}%"))
+        stmt = stmt.where(~_supply_shipment_filter())
     if keyword:
         like = f"%{keyword}%"
         criteria = [
@@ -1497,6 +1504,7 @@ async def sync_status(session: AsyncSession) -> dict:
 #   未接号的聚水潭订单不猜货款，标待核，绝不把各批 pay_amount 相加冒充货款。
 
 VOID_STATUSES = ("Delete", "Cancelled")
+BOARD_VOID_STATUSES = (*VOID_STATUSES, "SentCancelled")
 #: 供销单＝电商渠道供货（分销商在淘宝/抖音/拼多多等店铺卖，向我们要货）。
 #: 2026-12-10 主人口径：这类单不归某个业务员，业绩榜单列一栏，不进个人排名。
 SUPPLY_KEYWORD = "供销"
@@ -1528,12 +1536,24 @@ async def _shipment_goods_sums(session: AsyncSession, shipment_ids: list[int]) -
     return {int(sid): _dec(total) or Decimal("0") for sid, total in rows}
 
 
+def _supply_shipment_filter():
+    return func.coalesce(JstShipment.order_type, "").ilike(f"%{SUPPLY_KEYWORD}%")
+
+
+def _board_filters(owner_ids: list[int] | None) -> list:
+    filters = [JstShipment.status.notin_(BOARD_VOID_STATUSES)]
+    if owner_ids is not None:
+        filters.append(JstShipment.sales_owner_id.in_(owner_ids))
+    return filters
+
+
 SKU_STATUS_LABELS = {"all": ("Confirmed", "WaitConfirm"), "confirmed": ("Confirmed",), "wait": ("WaitConfirm",)}
 
 
 async def _board_rankings(
     session: AsyncSession,
     user: CurrentUser,
+    owner_ids: list[int] | None,
     rows: list[JstShipment],
     counted_amounts: dict[int, Decimal],
     first_shipments: dict[int, int],
@@ -1561,12 +1581,7 @@ async def _board_rankings(
     if not user.has("customer:view"):
         return result
 
-    owner_ids = await scoped_owner_ids(session, user)
-    owners = None if owner_ids is None else set(owner_ids)
-    # 2026-12-11 主人口径：客户出货额与业务员金额同一金额口径（含待确认，rows 已排除作废态），
-    # 否则两个页签的合计会对不上。
-    visible_rows = [row for row in rows if owners is None or row.sales_owner_id in owners]
-    customer_ids = {row.customer_id for row in visible_rows if row.customer_id is not None}
+    customer_ids = {row.customer_id for row in rows if row.customer_id is not None}
     names = {}
     if customer_ids:
         stmt = select(Customer.id, Customer.name).where(
@@ -1579,9 +1594,8 @@ async def _board_rankings(
 
     channels: dict[str, dict] = {"offline": {}, "supply": {}}
     # 待归属的供销单按分销商记账：客户视图那一行大桶要能说清「几家分销商 · 多少张」（2026-12-11）。
-    drp_subs: dict[str, dict] = {}
-    drp_samples: dict[str, int] = {}
-    for row in visible_rows:
+    unassigned_supply: list[JstShipment] = []
+    for row in rows:
         cid = row.customer_id
         if cid is not None and cid not in names:
             continue
@@ -1598,30 +1612,12 @@ async def _board_rankings(
             bucket["missing_amount_count"] += 1
         # 未归属的供销单：按 drp_co_id_from 拆开，金额沿用「一单只算首张」的口径。
         if cid is None and channel == "supply":
-            drp_id = (row.drp_co_id_from or "").strip() or "未知分销商"
-            sub = drp_subs.setdefault(drp_id, {
-                "drp_co_id": drp_id, "shipment_count": 0, "amount": Decimal("0"),
-            })
-            sub["shipment_count"] += 1
-            if amount is not None:
-                sub["amount"] += amount
-            if row.o_id is not None and drp_id not in drp_samples:
-                drp_samples[drp_id] = row.o_id
+            unassigned_supply.append(row)
 
-    if drp_subs:
-        partner_names = dict((await session.execute(
-            select(JstDrpPartner.drp_co_id, JstDrpPartner.name)
-            .where(JstDrpPartner.drp_co_id.in_(list(drp_subs))),
-        )).all())
-        order_names = await distributor_name_map(session, drp_samples.values())
-        for drp_id, sub in drp_subs.items():
-            sub["name"] = partner_names.get(drp_id) or order_names.get(str(drp_samples.get(drp_id) or ""))
-        unassigned = channels["supply"].get(None)
-        if unassigned is not None:
-            unassigned["distributors"] = sorted(
-                drp_subs.values(), key=lambda s: (-s["shipment_count"], -s["amount"], s["drp_co_id"]),
-            )
-            unassigned["distributor_count"] = len(drp_subs)
+    if unassigned_supply:
+        groups = await _board_distributors(session, unassigned_supply, counted_amounts, first_shipments)
+        channels["supply"][None]["distributors"] = groups
+        channels["supply"][None]["distributor_count"] = len(groups)
 
     result["customers"] = {}
     for channel, buckets in channels.items():
@@ -1630,9 +1626,7 @@ async def _board_rankings(
             -(row["amount"] or Decimal("0")), row["customer_id"] or 0,
         ))
         result["customers"][channel] = [
-            {**row, "amount": str(row["amount"]) if row["amount"] is not None else None,
-             **({"distributors": [{**s, "amount": str(s["amount"])} for s in row["distributors"]]}
-                if row.get("distributors") else {})}
+            {**row, "amount": str(row["amount"]) if row["amount"] is not None else None}
             for row in ranked
         ]
     return result
@@ -1645,13 +1639,13 @@ async def _board_amounts(session: AsyncSession, rows: list[JstShipment]):
     # rows 本身已排除作废/删除态。
     supply_orders = {r.o_id for r in rows if r.o_id is not None
                      and SUPPLY_KEYWORD in (r.order_type or "")}
-    # A split shipment owns the paid amount on its first confirmed dispatch, across days.
+    # 已付金额归到全局第一张有出库日期的有效出库单，跨日或分批只记一次。
     first_shipments = {}
     if supply_orders:
         first_rows = (await session.execute(
             select(JstShipment.o_id, JstShipment.id)
-            .where(JstShipment.o_id.in_(supply_orders), JstShipment.status.notin_(VOID_STATUSES),
-                   JstShipment.order_type.contains(SUPPLY_KEYWORD), JstShipment.io_date.is_not(None))
+            .where(JstShipment.o_id.in_(supply_orders), JstShipment.status.notin_(BOARD_VOID_STATUSES),
+                   _supply_shipment_filter(), JstShipment.io_date.is_not(None))
             .order_by(JstShipment.io_date, JstShipment.id)
         )).all()
         for oid, shipment_id in first_rows:
@@ -1670,23 +1664,12 @@ async def _board_amounts(session: AsyncSession, rows: list[JstShipment]):
     return counted_amounts, first_shipments
 
 
-async def _unassigned_drp_groups(session: AsyncSession, *, start: datetime) -> list[dict]:
-    """待归属供销单按分销商分组（2026-12-12 主人要求）。
-
-    「待归属」原来是一行 290 张的大桶，点进去混着 23 家分销商，业务员不知道从哪家开始认。
-    这里先算清每家多少张、多少钱，前端画成一排可点的分组条；金额沿用「一单只算首张」的口径。
-    """
-    rows = (await session.execute(
-        select(JstShipment).where(
-            JstShipment.io_date >= start, JstShipment.io_date < start + timedelta(days=1),
-            JstShipment.status.in_(("Confirmed", "WaitConfirm")),
-            JstShipment.customer_id.is_(None),
-            func.coalesce(JstShipment.order_type, "").ilike(f"%{SUPPLY_KEYWORD}%"),
-        )
-    )).scalars().all()
+async def _board_distributors(
+    session: AsyncSession, rows: list[JstShipment],
+    counted: dict[int, Decimal], first: dict[int, int],
+) -> list[dict]:
     if not rows:
         return []
-    counted, first = await _board_amounts(session, rows)
     groups: dict[str, dict] = {}
     samples: dict[str, int] = {}
     for row in rows:
@@ -1757,19 +1740,14 @@ async def board_shipments(
     items, total, _ = await list_shipments(
         session, date_from=start, date_to=start + timedelta(days=1, microseconds=-1),
         supply_only=supply_only if not is_product else None,
-        # 2026-12-11 主人口径：待确认（WaitConfirm）也允许先挂客户，后面单子作废再从客户侧取消。
-        # 客户视图片区的张数/金额要跟榜上的客户汇总（daily_board 只排作废）对齐，
-        # 所以这里取「已确认 + 待确认」；作废、撤销仍由 exclude_voided 排除。
-        status_in=(["Confirmed", "WaitConfirm"] if customer_view
-                   else list(SKU_STATUS_LABELS.get(sku_status, SKU_STATUS_LABELS["all"])) if is_product
-                   else None),
+        status_in=list(SKU_STATUS_LABELS.get(sku_status, SKU_STATUS_LABELS["all"])) if is_product else None,
         customer_id=entry_id if customer_view else None,
         sales_owner_id=entry_id if not (customer_view or is_product) else None,
         owner_none=(is_unassigned or staff_name is not None) and not customer_view,
         sales_staff_name=staff_name if not customer_view else None,
         staff_blank=is_unassigned and not customer_view,
-        queue_kind="customer" if customer_view and is_unassigned else None,
-        board_owner_ids=owner_ids, board_sku=entry if is_product else None,
+        customer_unassigned=customer_view and is_unassigned,
+        board_only=True, board_owner_ids=owner_ids, board_sku=entry if is_product else None,
         drp_co_id=(drp_co_id or "").strip() or None,
         page=page, page_size=page_size,
     )
@@ -1781,7 +1759,7 @@ async def board_shipments(
         amounts, first_shipments = await _board_amounts(session, models)
     fields = ("id", "io_id", "o_id", "shop_name", "io_date", "status", "distributor_name",
               "drp_co_id_from", "sales_name", "sales_staff_name", "sales_owner_id", "items_brief",
-              "customer_id", "customer_name")
+              "customer_id", "customer_name", "crm_order_id", "crm_order_no")
     result = []
     for item in items:
         amount = amounts.get(item["id"])
@@ -1811,13 +1789,22 @@ async def board_shipments(
     payload = {"items": result, "total": total, "scoped": owner_ids is not None}
     # 待归属的供销明细附上分销商分组，前端画成分组条，点一家只看一家（2026-12-12）。
     if customer_view and is_unassigned and supply_only:
-        payload["distributors"] = await _unassigned_drp_groups(session, start=start)
+        rows = (await session.execute(
+            select(JstShipment).where(
+                JstShipment.io_date >= start, JstShipment.io_date < start + timedelta(days=1),
+                *_board_filters(owner_ids),
+                JstShipment.customer_id.is_(None),
+                _supply_shipment_filter(),
+            )
+        )).scalars().all()
+        counted, first = await _board_amounts(session, rows)
+        payload["distributors"] = await _board_distributors(session, rows, counted, first)
     return payload
 
 
 async def daily_board(
     session: AsyncSession, *, start: datetime, end: datetime, ranking_user: CurrentUser | None = None,
-    sku_status: str = "all",
+    sku_status: str = "all", include_rankings: bool = True,
 ) -> dict:
     """每日出货榜：按归属业务员聚合 [start, end) 出库日的非作废单。
 
@@ -1825,10 +1812,11 @@ async def daily_board(
     向我们要货），这类单不归某个业务员，单独成「供销渠道」一栏按分销商汇总；
     个人榜只算线下批发等自营单，两个口径的张数、金额都分开给。
     """
+    owner_ids = await scoped_owner_ids(session, ranking_user) if ranking_user is not None else None
     rows = (await session.execute(
         select(JstShipment).where(
             JstShipment.io_date >= start, JstShipment.io_date < end,
-            JstShipment.status.notin_(VOID_STATUSES),
+            *_board_filters(owner_ids),
         )
     )).scalars().all()
     counted_amounts, first_shipments = await _board_amounts(session, rows)
@@ -1836,8 +1824,7 @@ async def daily_board(
     def blank(**keys) -> dict:
         return {**keys, "shipment_count": 0, "goods_amount": Decimal("0"),
                 "pending_count": 0, "anomaly_count": 0, "no_price_count": 0,
-                "counted_amount_count": 0, "shops": set(), "staff_titles": set(),
-                "distributors": {}}
+                "counted_amount_count": 0, "shops": set(), "staff_titles": set()}
 
     def bucket_of(row: JstShipment) -> tuple[str, int | None, str | None]:
         """一个人一桶（2026-12-11 主人口径）。
@@ -1861,8 +1848,7 @@ async def daily_board(
         # 未归属桶记下涉及哪些店铺（去重），前端悬浮「未归属」时能一眼看出是哪些店没归人。
         if bucket.get("owner_key") == "unassigned" and row.shop_name:
             bucket["shops"].add(row.shop_name)
-        # 名字桶记下括号里的工号，合并成一行后仍能看出是哪个工号出的货。
-        if str(bucket.get("owner_key") or "").startswith("n:"):
+        if bucket["owner_key"] != "unassigned":
             label = sales_title_label(row.sales_staff_name)
             if label:
                 bucket["staff_titles"].add(label)
@@ -1880,6 +1866,7 @@ async def daily_board(
 
     buckets: dict[str, dict] = {}
     supply_buckets: dict[str, dict] = {}
+    unassigned_supply = []
     for r in rows:
         owner_key, owner_id, staff_name = bucket_of(r)
         # 供销单照样算在业务员头上，只是单独成一块展示，不和个人榜混在一起看
@@ -1894,7 +1881,7 @@ async def daily_board(
         b["shipment_count"] += 1
         if owner_key == "unassigned" and r.shop_name:
             b["shops"].add(r.shop_name)
-        if str(owner_key).startswith("n:"):
+        if owner_key != "unassigned":
             label = sales_title_label(r.sales_staff_name)
             if label:
                 b["staff_titles"].add(label)
@@ -1908,32 +1895,12 @@ async def daily_board(
                 b["counted_amount_count"] += 1
         elif r.o_id is None and r.status == "Confirmed":
             b["no_price_count"] += 1
-        # 未归属的供销单按分销商拆分，榜单上显示「几家分销商 · 多少张」（2026-12-11）。
         if owner_key == "unassigned":
-            drp_id = (r.drp_co_id_from or "").strip() or "未知分销商"
-            sub = b["distributors"].setdefault(drp_id, {
-                "drp_co_id": drp_id, "shipment_count": 0, "amount": Decimal("0"), "sample_o_id": None,
-            })
-            sub["shipment_count"] += 1
-            if amount is not None:
-                sub["amount"] += amount
-            if sub["sample_o_id"] is None and r.o_id is not None:
-                sub["sample_o_id"] = r.o_id
+            unassigned_supply.append(r)
 
-    # 待归属供销桶的分销商名字：先查档案字典，查不到退回订单上的 drp_from 名字。
-    unassigned_supply = supply_buckets.get("unassigned")
-    if unassigned_supply is not None and unassigned_supply["distributors"]:
-        subs = unassigned_supply["distributors"]
-        partner_names = dict((await session.execute(
-            select(JstDrpPartner.drp_co_id, JstDrpPartner.name)
-            .where(JstDrpPartner.drp_co_id.in_(list(subs))),
-        )).all())
-        order_names = await distributor_name_map(
-            session, {s["sample_o_id"] for s in subs.values() if s["sample_o_id"]},
-        )
-        for drp_id, sub in subs.items():
-            sub["name"] = (partner_names.get(drp_id)
-                           or order_names.get(str(sub.get("sample_o_id") or "")))
+    distributor_groups = await _board_distributors(session, unassigned_supply, counted_amounts, first_shipments)
+    if distributor_groups:
+        supply_buckets["unassigned"]["distributors"] = distributor_groups
 
     uids = [b["sales_owner_id"] for b in {**buckets, **supply_buckets}.values() if b["sales_owner_id"] is not None]
     names = {}
@@ -1941,16 +1908,31 @@ async def daily_board(
         names = {u.id: u.name for u in (await session.execute(
             select(User).where(User.id.in_(uids)))).scalars().all()}
 
+    linked_titles: dict[int, set[str]] = {}
+    if uids:
+        links = (await session.execute(select(JstSalesLink.user_id, JstSalesLink.jst_name)
+                                       .where(JstSalesLink.user_id.in_(uids)))).all()
+        for user_id, source_name in links:
+            title = sales_title_label(source_name)
+            if title:
+                linked_titles.setdefault(user_id, set()).add(title)
+
     def rows_of(source: dict[str, dict]) -> list[dict]:
         out = []
         for owner_key, b in source.items():
             owner_id = b["sales_owner_id"]
             staff_name = b["sales_staff_name"]
+            account_name = names.get(owner_id)
+            titles = set(b["staff_titles"])
+            account_title = sales_title_label(account_name)
+            if account_title:
+                titles.add(account_title)
+            if not titles and owner_id is not None:
+                titles = linked_titles.get(owner_id, set())
             item = {
                 "owner_key": owner_key,
                 "sales_owner_id": owner_id,
-                # 名字桶直接拿聚水潭原文当显示名；账号桶用 CRM 里的姓名。
-                "sales_name": names.get(owner_id) if owner_id is not None else staff_name,
+                "sales_name": sales_base_name(account_name) if owner_id is not None else staff_name,
                 "sales_staff_name": staff_name,
                 "shipment_count": b["shipment_count"],
                 "goods_amount": str(b["goods_amount"]),
@@ -1962,17 +1944,11 @@ async def daily_board(
             # 未归属桶附上涉及店铺，供前端悬浮查看（2026-12-10 主人要求）。
             if owner_key == "unassigned":
                 item["shops"] = sorted(b["shops"])
-            # 名字桶附上括号里的工号：「刘倩倩」后面小字显示「主管号 / 倩倩」。
-            if str(owner_key).startswith("n:") and b["staff_titles"]:
-                item["sales_titles"] = sorted(b["staff_titles"])
+            if titles:
+                item["sales_titles"] = sorted(titles)
             # 未归属的供销桶附上分销商构成，前端显示「23 家分销商 · 290 张」。
-            if owner_key == "unassigned" and b["distributors"]:
-                item["distributors"] = [
-                    {"drp_co_id": s["drp_co_id"], "name": s["name"],
-                     "shipment_count": s["shipment_count"], "amount": str(s["amount"])}
-                    for s in sorted(b["distributors"].values(),
-                                    key=lambda s: (-s["shipment_count"], s["drp_co_id"]))
-                ]
+            if b.get("distributors"):
+                item["distributors"] = b["distributors"]
                 item["distributor_count"] = len(b["distributors"])
             out.append(item)
         # 按出货额降序；未归属桶永远排最后，不参与名次
@@ -1987,8 +1963,9 @@ async def daily_board(
     return {
         "items": items,
         "total_goods_amount": str(total),
-        **({"rankings": await _board_rankings(session, ranking_user, rows, counted_amounts, first_shipments, sku_status)}
-           if ranking_user is not None else {}),
+        **({"rankings": await _board_rankings(
+            session, ranking_user, owner_ids, rows, counted_amounts, first_shipments, sku_status,
+        )} if ranking_user is not None and include_rankings else {}),
         "shipment_count": sum(i["shipment_count"] for i in items),
         "supply": {
             "items": supply_items,

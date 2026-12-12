@@ -19,6 +19,7 @@ class CustomInquiryCreate(BaseModel):
     oa_draft: InquiryOaDraft | None = None
     title: str = Field(min_length=1, max_length=200)
     description: str | None = None
+    requested_delivery_date: date | None = None
     customer_id: int | None = None
     contact_id: int | None = None
     opportunity_id: int | None = None
@@ -42,6 +43,7 @@ class CustomInquiryUpdate(PatchModel):
     expected_updated_at: datetime | None = None
     title: str | None = Field(default=None, min_length=1, max_length=200)
     description: str | None = None
+    requested_delivery_date: date | None = None
     customer_id: int | None = None
     contact_id: int | None = None
     # 数值约束（审查 C3-05）：**与库列精度对齐**

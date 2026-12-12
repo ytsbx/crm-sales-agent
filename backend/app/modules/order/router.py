@@ -10,7 +10,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import write_audit
 from app.core import idempotency
-from app.core.config import settings
 from app.core.data_scope import scoped_owner_ids
 from app.core.database import get_db
 from app.core.deps import CurrentUser, client_ip, require_permission
@@ -31,7 +30,6 @@ from app.core.timebase import today_business
 from app.modules.order import milestones as milestones_svc
 from app.modules.order.model import (
     ORDER_STATUS_LABEL,
-    JstOrderWritebackJob,
     OrderMilestone,
     OrderShipmentBatch,
     OrderStatusHistory,
@@ -44,7 +42,6 @@ from app.modules.order.schema import (
     OrderCancel,
     OrderCreate,
     OrderFromQuote,
-    OrderJstWritebackRequest,
     OrderStatusChange,
     OrderUpdate,
     ScheduleChangeCancel,
@@ -435,14 +432,14 @@ async def list_jst_orders(
     sort: Literal["newest", "oldest"] = "newest",
     include_cancelled: bool = True,
 ):
-    """全公司范围包含未归属单，其余按可确认的订单业务员过滤。"""
-    from app.modules.order.jst_order_store import read_orders
+    """按首批已确认出库时间列出聚水潭订单。"""
+    from app.modules.order.jst_order_store import confirmed_outbound_filters, read_orders, shipment_order_fields
     from app.modules.shipment.model import JstSalesLink, JstShipment, JstShipmentItem
-    from app.modules.shipment.service import VOID_STATUSES, order_link_map, resolve_customer
+    from app.modules.shipment.service import order_link_map, resolve_customer
     from app.modules.user.model import User
 
     if date_from > date_to or date_to == date.max:
-        raise AppError(ErrorCode.PARAM_ERROR, "请选择有效的下单日期区间", 422)
+        raise AppError(ErrorCode.PARAM_ERROR, "请选择有效的首批出库日期区间", 422)
     # 打开订单中心时顺手补一次聚水潭最新状态；后台跑，不拖慢本次列表
     from app.modules.order.jst_order_sync import maybe_refresh_in_background
     maybe_refresh_in_background()
@@ -452,7 +449,7 @@ async def list_jst_orders(
         visible_ids = [user.id] if owner_ids is None or user.id in owner_ids else []
     result = await read_orders(
         session, date_from, date_to, page, online_no, owner_ids=visible_ids, sort=sort,
-        include_cancelled=include_cancelled, page_size=page_size,
+        include_cancelled=include_cancelled, page_size=page_size, shipped_only=True,
     )
     rows = [row for row in result["items"] if row["origin"] == "jst"]
     order_ids = [int(row["order_id"]) for row in rows]
@@ -464,37 +461,32 @@ async def list_jst_orders(
             ),
         )).scalars())
         linked = {key: value for key, value in linked.items() if value[0] in allowed_crm_ids}
-    shipments, customer_ids, sales_ids, confirmed_goods = {}, {}, {}, {}
+    shipments, customer_ids, sales_ids, confirmed_goods, first_batches = {}, {}, {}, {}, {}
     receiver_hints: dict[str, dict[tuple[str, str], dict[str, str]]] = {}
     if order_ids:
-        stmt = (select(JstShipment.id, JstShipment.o_id, JstShipment.io_id, JstShipment.status,
-                       JstShipment.customer_id, JstShipment.sales_owner_id, JstShipment.attribution_status,
-                       JstShipment.receiver_name, JstShipment.receiver_mobile)
-                .where(JstShipment.o_id.in_(order_ids)).order_by(JstShipment.io_date, JstShipment.id))
-        for shipment_id, order_id, outbound_no, status, customer_id, sales_id, attribution, name, mobile in (
-            await session.execute(stmt)
-        ).all():
-            key = str(order_id)
+        stmt = (select(JstShipment).where(JstShipment.o_id.in_(order_ids), *confirmed_outbound_filters())
+                .order_by(JstShipment.io_date, JstShipment.id))
+        for batch in (await session.scalars(stmt)).all():
+            key = str(batch.o_id)
+            first_batches.setdefault(key, batch)
             shipments.setdefault(key, []).append(
-                {"id": shipment_id, "outbound_no": str(outbound_no), "status": status,
-                 "customer_id": customer_id, "attribution_status": attribution},
+                {"id": batch.id, "outbound_no": str(batch.io_id), "status": batch.status,
+                 "customer_id": batch.customer_id, "attribution_status": batch.attribution_status},
             )
-            if status not in (*VOID_STATUSES, "SentCancelled"):
-                name = (name or "").strip()
-                mobile = (mobile or "").strip()
-                tail = mobile[-4:] if len(mobile) == 11 and mobile.isascii() and mobile.isdecimal() else ""
-                if name or tail:
-                    receiver_hints.setdefault(key, {})[(name, tail)] = {"name": name, "phone_tail": tail}
-            if status not in VOID_STATUSES:
-                if customer_id is not None:
-                    customer_ids.setdefault(key, set()).add(customer_id)
-                if sales_id is not None:
-                    sales_ids.setdefault(key, set()).add(sales_id)
+            name = (batch.receiver_name or "").strip()
+            mobile = (batch.receiver_mobile or "").strip()
+            tail = mobile[-4:] if len(mobile) == 11 and mobile.isascii() and mobile.isdecimal() else ""
+            if name or tail:
+                receiver_hints.setdefault(key, {})[(name, tail)] = {"name": name, "phone_tail": tail}
+            if batch.customer_id is not None:
+                customer_ids.setdefault(key, set()).add(batch.customer_id)
+            if batch.sales_owner_id is not None:
+                sales_ids.setdefault(key, set()).add(batch.sales_owner_id)
 
         stmt = (
             select(JstShipment.o_id, JstShipmentItem.sku_id, JstShipmentItem.name, func.sum(JstShipmentItem.qty))
             .join(JstShipment, JstShipment.id == JstShipmentItem.shipment_id)
-            .where(JstShipment.o_id.in_(order_ids), JstShipment.status == "Confirmed",
+            .where(JstShipment.o_id.in_(order_ids), *confirmed_outbound_filters(),
                    JstShipmentItem.qty.is_not(None), JstShipmentItem.sku_id.is_not(None))
             .group_by(JstShipment.o_id, JstShipmentItem.sku_id, JstShipmentItem.name)
             .order_by(JstShipmentItem.sku_id, JstShipmentItem.name)
@@ -506,6 +498,8 @@ async def list_jst_orders(
 
     for row in rows:
         order_id = row["order_id"]
+        if not row["has_order_snapshot"] and order_id in first_batches:
+            row.update(shipment_order_fields(first_batches[order_id]))
         crm_id, crm_no = linked.get(order_id, (None, None))
         buyer_id = row.pop("buyer_id", None)
         shop_id = row.pop("shop_id", None)
@@ -552,10 +546,12 @@ async def get_jst_order_detail(
     2026-12-11 主人：订单号点进去要独立页面，出库信息一次看全，不再挤在列表弹窗里。
     """
     from app.core.timebase import to_business
+    from app.modules.order.jst_after_sales import after_sales_for_order
     from app.modules.order.jst_order_read import assigned_orders_stmt
-    from app.modules.order.jst_order_store import JstOrder
+    from app.modules.order.jst_order_store import JstOrder, confirmed_outbound_filters, shipment_order_fields
+    from app.modules.order.jst_paid import supply_paid_amounts
     from app.modules.shipment.model import JstShipment, JstShipmentItem
-    from app.modules.shipment.service import VOID_STATUSES, order_link_map
+    from app.modules.shipment.service import order_link_map
     from app.modules.user.model import User
 
     def qty_text(value):
@@ -563,10 +559,6 @@ async def get_jst_order_detail(
 
     def money_text(value):
         return str(value) if value is not None else None
-
-    order = await session.get(JstOrder, jst_order_id)
-    if order is None:
-        raise AppError(ErrorCode.NOT_FOUND, "找不到该订单", 404)
 
     owner_ids = await scoped_owner_ids(session, user)
     if owner_ids is not None:
@@ -579,11 +571,19 @@ async def get_jst_order_detail(
         if allowed is None:
             raise AppError(ErrorCode.NOT_FOUND, "找不到该订单", 404)
 
-    payload = dict(order.payload or {})
     batches = (await session.execute(
-        select(JstShipment).where(JstShipment.o_id == jst_order_id)
+        select(JstShipment).where(JstShipment.o_id == jst_order_id, *confirmed_outbound_filters())
         .order_by(JstShipment.io_date, JstShipment.id),
     )).scalars().all()
+
+    if not batches:
+        raise AppError(ErrorCode.NOT_FOUND, "找不到有已确认出库的订单", 404)
+
+    order = await session.get(JstOrder, jst_order_id)
+    payload = (order.payload or {}) if order else shipment_order_fields(batches[0])
+    paid_amount = payload.get("paid_amount")
+    if order is None and payload.get("channel") == "供销分销":
+        paid_amount = money_text((await supply_paid_amounts(session, {jst_order_id})).get(jst_order_id))
 
     items_map: dict[int, list[dict]] = {}
     if batches:
@@ -614,8 +614,8 @@ async def get_jst_order_detail(
             "items": items_map.get(batch.id, []),
         })
 
-    customer_ids = {b.customer_id for b in batches if b.customer_id is not None and b.status not in VOID_STATUSES}
-    sales_ids = {b.sales_owner_id for b in batches if b.sales_owner_id is not None and b.status not in VOID_STATUSES}
+    customer_ids = {b.customer_id for b in batches if b.customer_id is not None}
+    sales_ids = {b.sales_owner_id for b in batches if b.sales_owner_id is not None}
     customer_name = None
     if len(customer_ids) == 1:
         customer = await session.get(Customer, next(iter(customer_ids)))
@@ -629,12 +629,18 @@ async def get_jst_order_detail(
     crm_id, crm_no = linked.get(jst_order_id, (None, None))
 
     return ok({
-        "order_id": str(order.order_id),
-        "online_order_no": order.online_order_no,
-        "ordered_at": to_business(order.ordered_at).strftime("%Y-%m-%d %H:%M:%S"),
+        "order_id": str(jst_order_id),
+        "has_order_snapshot": order is not None,
+        "online_order_no": order.online_order_no if order else payload.get("online_order_no"),
+        "ordered_at": to_business(order.ordered_at).strftime("%Y-%m-%d %H:%M:%S") if order else None,
+        "first_shipped_at": to_business(batches[0].io_date).strftime("%Y-%m-%d %H:%M:%S"),
         "shop": payload.get("shop"), "status": payload.get("status"),
         "channel": payload.get("channel"), "order_type": payload.get("order_type"),
-        "amount": payload.get("amount"), "paid_amount": payload.get("paid_amount"),
+        "amount": payload.get("amount"), "paid_amount": paid_amount,
+        "paid_at": payload.get("paid_at"),
+        "after_sales": await after_sales_for_order(
+            session, jst_order_id, unsupported_currency=bool(payload.get("unsupported_currency")),
+        ),
         "distributor_name": payload.get("distributor_name"),
         "sales_staff_name": payload.get("sales_staff_name"),
         "customer_name": customer_name, "salesperson_name": salesperson_name,
@@ -652,11 +658,11 @@ async def get_jst_order_shipment(
     session: AsyncSession = Depends(get_db),
 ):
     from app.modules.order.jst_order_read import assigned_orders_stmt
-    from app.modules.order.jst_order_store import JstOrder
+    from app.modules.order.jst_order_store import confirmed_outbound_filters
     from app.modules.shipment.model import JstShipment, JstShipmentItem
 
-    visible = select(JstShipment.id).join(JstOrder, JstOrder.order_id == JstShipment.o_id).where(
-        JstShipment.id == shipment_id, JstShipment.o_id == jst_order_id,
+    visible = select(JstShipment.id).where(
+        JstShipment.id == shipment_id, JstShipment.o_id == jst_order_id, *confirmed_outbound_filters(),
     )
     owner_ids = await scoped_owner_ids(session, user)
     if owner_ids is not None:
@@ -668,21 +674,6 @@ async def get_jst_order_shipment(
         .where(JstShipmentItem.shipment_id == shipment_id).order_by(JstShipmentItem.id),
     )).mappings().all()
     return ok({"items": [dict(item) for item in items]})
-
-
-@router.get("/orders/jst-shops")
-async def list_jst_shops(
-    user: CurrentUser = Depends(require_permission("order:manage")),
-    session: AsyncSession = Depends(get_db),
-):
-    """写回／确认下单的店铺下拉（只读桥接）＋该操作人上次用的店（记住上次）。
-
-    2026-12-11 修存量 bug：此路由必须排在 `/orders/{order_id}` 之前注册，
-    否则 "jst-shops" 会被当成 order_id 解析成 40001，店铺下拉一直拿不到数据。
-    """
-    from app.modules.order import jst_writeback as jstwb
-    return ok({"items": await jstwb.list_shops(),
-               "last_shop": await jstwb.last_shop_of(session, user.id)})
 
 
 @router.get("/orders/{order_id}")
@@ -1638,88 +1629,16 @@ async def cancel_order(
         },
         ip=client_ip(request),
     )
-    # 二期第 2 步（2026-12-09 主人拍板）：已写回聚水潭的单，取消时仅"对面未发货"
-    # 才入同步作废箱；已发货/查不到状态只警告＋审计，不拦 CRM 侧取消。
-    from app.modules.order import jst_writeback as jstwb
-    wb_cancel = await jstwb.enqueue_cancel_if_pre_ship(session, order, operator_id=user.id)
-    if wb_cancel.get("warning"):
-        await write_audit(
-            session, operator_id=user.id, action="jst_writeback_cancel_skip",
-            business_type="order", business_id=order.id,
-            before=None, after={"warning": wb_cancel["warning"]}, ip=client_ip(request),
-        )
     await session.commit()
     # 文案里原来写着"**回款未受影响**"—— 那句话是错的，而且把缺陷说成了设计意图：
     # 实际语义是「**已在途/已确认的回款不动**」（不删记录、不回退状态），
     # 但取消之后**不能再新登记、也不能再确认**（C5-01，2026-10-10 修）。
     # 两件事必须分开说，否则下一轮审查还会把它当"设计如此"放过。
-    cancelled_data = svc.serialize_order(order)
-    cancelled_data["jst_writeback_cancel_warning"] = wb_cancel.get("warning")
     return ok(
-        cancelled_data,
+        svc.serialize_order(order),
         "订单已取消（应收计划已同步取消；已有的回款记录保留，"
-        "但不能再新登记或确认回款）"
-        + (f"；{wb_cancel['warning']}" if wb_cancel.get("warning") else ""),
+        "但不能再新登记或确认回款）",
     )
-
-
-@router.post("/orders/{order_id}/jst-writeback")
-async def enqueue_order_writeback(
-    order_id: int,
-    request: Request,
-    payload: OrderJstWritebackRequest,
-    user: CurrentUser = Depends(require_permission("order:manage")),
-    session: AsyncSession = Depends(get_db),
-):
-    """二期第 2 步：人工点按钮入箱；硬闸在 service 里逐条校验。"""
-    from app.modules.order import jst_writeback as jstwb
-    order = await svc.get_visible_order(session, user, order_id, for_update=True)
-    job = await jstwb.enqueue_create(session, order, shop_id=payload.shop_id,
-                                     shop_name=payload.shop_name, operator_id=user.id)
-    await write_audit(
-        session, operator_id=user.id, action="jst_writeback_enqueue",
-        business_type="order", business_id=order.id,
-        before=None, after={"job_id": job.id, "shop_id": job.shop_id},
-        ip=client_ip(request),
-    )
-    await session.commit()
-    msg = ("已入写回队列" if settings.jst_order_writeback_enabled
-           else "已入写回队列；写回开关未开启，批准部署后才会真正发往聚水潭")
-    return ok(jstwb.serialize_job(job), msg)
-
-
-@router.get("/orders/{order_id}/jst-writeback")
-async def list_order_writeback_jobs(
-    order_id: int,
-    user: CurrentUser = Depends(require_permission("order:view")),
-    session: AsyncSession = Depends(get_db),
-):
-    from app.modules.order import jst_writeback as jstwb
-    await svc.get_visible_order(session, user, order_id)
-    jobs = (await session.execute(
-        select(JstOrderWritebackJob).where(JstOrderWritebackJob.order_id == order_id)
-        .order_by(JstOrderWritebackJob.id.desc())
-    )).scalars().all()
-    return ok({"items": [jstwb.serialize_job(j) for j in jobs],
-               "enabled": settings.jst_order_writeback_enabled})
-
-
-@router.post("/orders/jst-writeback-jobs/{job_id}/retry")
-async def retry_order_writeback_job(
-    job_id: int,
-    request: Request,
-    user: CurrentUser = Depends(require_permission("order:manage")),
-    session: AsyncSession = Depends(get_db),
-):
-    from app.modules.order import jst_writeback as jstwb
-    job = await jstwb.retry_job(session, job_id)
-    await write_audit(
-        session, operator_id=user.id, action="jst_writeback_retry",
-        business_type="order", business_id=job.order_id,
-        before=None, after={"job_id": job.id}, ip=client_ip(request),
-    )
-    await session.commit()
-    return ok(jstwb.serialize_job(job), "已重新入队")
 
 
 @router.post("/orders/{order_id}/sync-erp")

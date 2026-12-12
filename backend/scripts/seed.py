@@ -25,7 +25,6 @@ from app.modules.opportunity.model import (
 from app.modules.product.model import Product, Sku
 from app.modules.pricing.model import (
     CustomerPriceRule,
-    LogisticsRate,
     PricePermission,
     PriceRule,
     ProductCost,
@@ -856,7 +855,7 @@ async def seed() -> None:
         # 写法必须是"有则更新"而不是"无则插入"：回归套件为了演示「低价弹审批」会把
         # 业务员权限临时改成 5%/可审批，跑完若没恢复，只插不更的老写法会让这处漂移
         # 永久留在库里（09-业务参数配置说明 §二 就记着这个警告）。就地更新 = 重跑种子
-        # 即可修复，和下面第 12 段运费费率同一套路。
+        # 即可修复。
         permission_defs = [
             {
                 "role_code": "admin",
@@ -902,66 +901,6 @@ async def seed() -> None:
             else:
                 for field, value in fields.items():
                     setattr(permission, field, value)
-
-        # 12. 运费费率（占位值：真实费率待业务给；改过值会同步更新）
-        #
-        # 维护三条而不是一条，是为了让「多方案对比」（PRD §14 输出项之一）有东西可比：
-        # 一条经济陆运、一条快递、一条按体积计费的专线。
-        # 体积计费的专线用来演示抛货场景——只按重量算会低估这类货的运费。
-        rate_defs = [
-            {
-                "provider": "自有合作物流",
-                "origin_region": None,
-                "destination_region": "全国",
-                "shipping_method": "陆运",
-                "unit_price_per_kg": Decimal("0.9"),
-                "unit_price_per_volume": None,
-                "min_charge": Decimal("50"),
-                "eta_days": 4,
-                "eta_days_max": 6,
-                "remark": "演示占位费率，待业务替换",
-            },
-            {
-                "provider": "顺丰速运（示例）",
-                "origin_region": None,
-                "destination_region": "全国",
-                "shipping_method": "快递",
-                "unit_price_per_kg": Decimal("3.5"),
-                "unit_price_per_volume": None,
-                "min_charge": Decimal("12"),
-                "eta_days": 1,
-                "eta_days_max": 3,
-                "remark": "演示占位费率，待业务替换",
-            },
-            {
-                "provider": "德邦专线（示例）",
-                "origin_region": None,
-                "destination_region": "华东",
-                "shipping_method": "专线",
-                "unit_price_per_kg": Decimal("0.7"),
-                # 按体积计费：抛货走这条更合适
-                "unit_price_per_volume": Decimal("180"),
-                "min_charge": Decimal("80"),
-                "eta_days": 3,
-                "eta_days_max": 5,
-                "remark": "演示占位费率：按体积计费，适合抛货",
-            },
-        ]
-
-        for definition in rate_defs:
-            existing_rate = (
-                await session.execute(
-                    select(LogisticsRate).where(
-                        LogisticsRate.provider == definition["provider"],
-                        LogisticsRate.shipping_method == definition["shipping_method"],
-                    )
-                )
-            ).scalar_one_or_none()
-            if existing_rate is None:
-                session.add(LogisticsRate(**definition, status="active"))
-            else:
-                for field, value in definition.items():
-                    setattr(existing_rate, field, value)
 
         # 13. 客户特殊价（宏远包装 3000 件以上执行的一客一价）
         customer_for_price = (
@@ -1201,7 +1140,7 @@ async def seed() -> None:
         print(
             "种子数据完成：3 个角色、权限清单、3 个账号、3 个示例客户、3 个示例产品、"
             "9 个商机阶段、9 类失单原因、2 条示例线索、1 个示例商机"
-            "、成本与价格规则（占位值）、价格权限、运费费率、初始化审批规则"
+            "、成本与价格规则（占位值）、价格权限、初始化审批规则"
         )
         print("登录账号：admin / admin123     zhangsan / 123456     lisi / 123456")
 

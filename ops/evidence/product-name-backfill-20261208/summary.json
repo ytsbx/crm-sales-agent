@@ -1,0 +1,16 @@
+{
+  "applied_at": "2026-12-08 17:39 CST",
+  "candidates": 213,
+  "name_changed": 191,
+  "name_already_equal_parent": 22,
+  "parent_names": 213,
+  "placeholders": 0,
+  "audit_rows": 213,
+  "skipped": [],
+  "backup": "/opt/crm-sales-agent/backup/product-name-backfill-20261208-173907.json",
+  "distribution_after": {
+    "other": 224,
+    "placeholder": 30,
+    "same_as_first_sku": 22
+  }
+}

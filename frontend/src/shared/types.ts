@@ -175,6 +175,7 @@ export interface Customer {
   domain?: string | null
   tax_no?: string | null
   /** 法定代表人（2026-12-07）：开票资料与合同甲方段用 */
+  freight_terms?: string | null
   legal_person?: string | null
   /** 个人客户本人的联系方式；企业客户为 null，联系方式看联系人 */
   phone?: string | null
