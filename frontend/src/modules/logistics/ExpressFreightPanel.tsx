@@ -31,16 +31,16 @@ const fields = [{key:'length_cm',label:'外包装长（cm）'}, {key:'width_cm',
 const money = (value: number | string) => formatMoney(typeof value === 'number' ? value.toFixed(2) : value, 'CNY')
 const kg = (value: number) => Number(value.toFixed(3)).toLocaleString('zh-CN', {maximumFractionDigits:3})
 
-export default function ExpressFreightPanel({ quoteItems, onApply }: {quoteItems?:QuoteFreightItem[];onApply?:(selection:FreightSelection)=>void} = {}) {
+export default function ExpressFreightPanel({ quoteItems, onApply, initialSkuId, initialQuantity }: {quoteItems?:QuoteFreightItem[];onApply?:(selection:FreightSelection)=>void;initialSkuId?:number;initialQuantity?:string} = {}) {
   const userId = useAuthStore(state=>state.user?.id)
   const catalog = useQuery({queryKey:['express-freight-catalog'],queryFn:()=>api.get<Catalog>('/logistics/express-catalog')})
   const skus = useQuery({queryKey:['skus-for-pricing'],queryFn:listSkusForPricing})
-  const [skuId,setSkuId] = useState<number | undefined>(quoteItems?.[0]?.sku_id)
+  const [skuId,setSkuId] = useState<number | undefined>(quoteItems?.[0]?.sku_id ?? initialSkuId)
   const [referenceId,setReferenceId] = useState<number>()
   const [origin,setOrigin] = useState('金华')
   const [province,setProvince] = useState('浙江')
   const [city,setCity] = useState('')
-  const [count,setCount] = useState(quoteItems?.[0]?.quantity ?? '1')
+  const [count,setCount] = useState(quoteItems?.[0]?.quantity ?? initialQuantity ?? '1')
   const [mode,setMode] = useState<FreightMode>('single')
   const [cartonQtyOverride,setCartonQtyOverride] = useState<string>()
   const [tail,setTail] = useState<Partial<Record<keyof Measurements,string>>>({})
