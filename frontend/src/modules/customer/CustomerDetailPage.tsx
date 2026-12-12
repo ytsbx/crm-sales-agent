@@ -1913,12 +1913,12 @@ export default function CustomerDetailPage() {
                               {record.goods_amount ? formatMoney(toTwoDecimals(record.goods_amount), 'CNY') : '—'}
                             </span>
                             <span
-                              className="customer-shipments-sub"
+                              className="customer-shipments-sub customer-shipments-amount-note"
                               style={{ color: counted ? undefined : AMOUNT_SUB_COLOR[record.amount_status] }}
                             >
                               {counted
                                 ? (record.pay_amount
-                                  ? `应付 ${formatMoney(toTwoDecimals(record.pay_amount), 'CNY')}`
+                                  ? <>应付 <span>{formatMoney(toTwoDecimals(record.pay_amount), 'CNY')}</span></>
                                   : '')
                                 : (AMOUNT_LABEL_TEXT[record.amount_status] ?? '未计入')}
                             </span>

@@ -92,15 +92,16 @@
   padding: 10px 12px !important;
   font-size: 13px;
 }
-.customer-shipments-table .semi-table-row-head .semi-table-row-cell {
+.customer-shipments-table .semi-table-row-head {
+  padding-inline: 12px !important;
   font-size: 13px;
 }
 
-.customer-shipments-table .customer-shipments-items-cell {
+.customer-shipments-table .semi-table-row > :is(th, td).customer-shipments-items-cell {
   text-align: left !important;
 }
 
-.customer-shipments-table .customer-shipments-amount {
+.customer-shipments-table .semi-table-row > :is(th, td).customer-shipments-amount {
   text-align: right !important;
 }
 
@@ -122,6 +123,16 @@
 }
 .customer-shipments-link {
   color: var(--crm-primary);
+}
+
+.customer-shipments-amount-note {
+  white-space: normal !important;
+}
+
+.customer-shipments-amount-note > span {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 /* 表脚：左边总数，右边分页（与台账同一套两端对齐，窄屏自动换行） */
