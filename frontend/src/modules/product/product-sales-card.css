@@ -893,3 +893,13 @@
   font-size: 11px;
   letter-spacing: 0.01em;
 }
+
+/* 左右两侧之前只有 4px，内容直接顶到页面边上；给足页面内边距再排版 */
+.product-sales-page {
+  padding: 28px clamp(24px, 3.4vw, 56px) 52px;
+}
+
+/* 话术是长句，给它多分一点宽度，资料和包装收窄，避免每条卖点都折成三行 */
+.product-sales-grid {
+  grid-template-columns: minmax(0, 0.92fr) minmax(0, 0.92fr) minmax(0, 1.26fr);
+}
