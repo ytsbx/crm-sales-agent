@@ -794,3 +794,45 @@
   border-bottom: 0;
   padding-bottom: 0;
 }
+
+/* ============================================================
+   修裁切：之前用负边距把白底撑到页面边，父容器一旦 overflow:hidden
+   就会把左侧内容连标题一起切掉。改成正常盒模型，不出容器边界。
+   ============================================================ */
+.product-sales-page {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 20px 2px 36px;
+  overflow: visible;
+}
+
+/* 窄屏不能硬排三栏，否则每栏被压成一条缝 */
+@media (max-width: 1180px) {
+  .product-sales-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 32px;
+  }
+}
+
+@media (max-width: 860px) {
+  .product-sales-overview {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .product-sales-photo {
+    flex: 0 0 auto;
+    width: min(100%, 260px);
+  }
+
+  .product-sales-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .product-sales-grid .product-sales-section + .product-sales-section {
+    margin-top: 22px;
+    padding-top: 20px;
+    border-top: 1px solid var(--crm-border);
+  }
+}
