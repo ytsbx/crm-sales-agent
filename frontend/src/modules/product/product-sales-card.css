@@ -388,3 +388,81 @@
   justify-content: flex-end;
   gap: 10px;
 }
+
+/* ---------- 待填语义（对齐模板「黄色必填 / 灰色自动算」） ---------- */
+
+/* 必填未填：标签后一个 5px 黄点，一眼看出这张卡还差几项 */
+.product-sales-req {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-left: 5px;
+  border-radius: 50%;
+  background: #f5a623;
+  vertical-align: 1px;
+}
+
+/* 待填的值用琥珀色而不是灰色：它不是「没有」，是「等你填」 */
+.product-sales-todo {
+  color: #b07508;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+/* 分组标题右侧的补齐进度 x/y，全填完转绿 */
+.product-sales-progress {
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--crm-surface-low);
+  color: var(--crm-text-3);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.product-sales-progress.is-done {
+  background: #eaf6ed;
+  color: #1a7f37;
+}
+
+/* 模板 25 列之外的系统字段：默认收起，不干扰销售版口径 */
+.product-sales-extra {
+  padding: 20px 22px;
+  border: 1px solid var(--crm-border);
+  border-radius: var(--crm-radius);
+  background: var(--crm-surface);
+}
+
+.product-sales-extra summary {
+  cursor: pointer;
+  color: var(--crm-text-2);
+  font-size: 13px;
+  font-weight: 600;
+  list-style: none;
+}
+
+.product-sales-extra summary::-webkit-details-marker {
+  display: none;
+}
+
+.product-sales-extra summary::before {
+  content: '＋';
+  margin-right: 6px;
+  color: var(--crm-text-3);
+}
+
+.product-sales-extra[open] summary::before {
+  content: '－';
+}
+
+.product-sales-extra .product-sales-fields {
+  margin-top: 16px;
+}
+
+/* 单列：话术、备注这类长文本横排三列只剩一条缝，竖着排才看得清 */
+.product-sales-fields--col1 {
+  grid-template-columns: 1fr;
+  gap: 14px;
+}
