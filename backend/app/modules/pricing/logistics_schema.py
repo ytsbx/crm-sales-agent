@@ -28,7 +28,7 @@ class LogisticsCalculateRequest(BaseModel):
     """单件体积（m³），覆盖 SKU 上的值。"""
 
     customer_id: int | None = None
-    opportunity_id: int | None = None
+    opportunity_id: None = None
     save: bool = False
     """true 时把选中的方案落成一条 logistics_quotes 记录。"""
     selected_provider: str | None = None

@@ -72,12 +72,12 @@ def estimate_batch(payload: ExpressBatchEstimateRequest):
 
 @lru_cache(maxsize=1)
 def catalog():
-    return json.loads(Path(__file__).with_name('freight_catalog.json').read_text())
+    return json.loads(Path(__file__).with_name('freight_catalog.json').read_text(encoding='utf-8'))
 
 
 @lru_cache(maxsize=1)
 def destinations():
-    return json.loads(Path(__file__).with_name('freight_destinations.json').read_text())
+    return json.loads(Path(__file__).with_name('freight_destinations.json').read_text(encoding='utf-8'))
 
 
 def public_catalog():

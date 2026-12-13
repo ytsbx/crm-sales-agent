@@ -101,21 +101,7 @@ async def test_task_conflict_requires_same_title_and_overlapping_scope(db):
         await settings.save_unrated_rules(settings.UnratedRulesInput(reminder_days=7, reminder_enabled=True), *args)
 
 
-@pytest.mark.anyio
-async def test_logistics_conflict_keeps_specific_and_generic_fallback(db):
-    raw, args = db
-    def payload(origin=None, destination=None):
-        return pricing.LogisticsRateCreate(provider="测试物流", origin_region=origin, destination_region=destination)
-    await pricing.create_logistics_rate(payload(), *args)
-    await pricing.create_logistics_rate(payload(origin="宁波"), *args)
-    await pricing.create_logistics_rate(payload(origin="宁波", destination="天津"), *args)
-    with pytest.raises(AppError, match="路线与已启用费率"):
-        await pricing.create_logistics_rate(payload(origin="宁波", destination="天津"), *args)
-    with pytest.raises(AppError, match="路线与已启用费率"):
-        await pricing.create_logistics_rate(payload(destination="天津"), *args)
-    rate = raw.query(LogisticsRate).filter_by(origin_region="宁波", destination_region="天津").one()
-    await pricing.update_logistics_rate(rate.id, pricing.LogisticsRateUpdate(status="inactive"), *args)
-    await pricing.create_logistics_rate(payload(origin="宁波", destination="天津"), *args)
-    with pytest.raises(AppError, match="路线与已启用费率"):
-        await pricing.update_logistics_rate(rate.id, pricing.LogisticsRateUpdate(status="active"), *args)
-    assert rate.status == "inactive"
+def test_retired_logistics_rate_writes_are_not_exposed():
+    # 已改用实际物流报价表，不能恢复旧的通用费率维护入口。
+    paths={route.path for route in pricing.router.routes if 'POST' in route.methods or 'PATCH' in route.methods}
+    assert not any('logistics-rates' in path for path in paths)

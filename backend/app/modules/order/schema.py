@@ -140,7 +140,7 @@ class OrderCreate(CreateModel):
 
     customer_id: int
     items: list[OrderItemInput] = Field(min_length=1)
-    opportunity_id: int | None = None
+    opportunity_id: None = None
     quote_id: int | None = None
     owner_id: int | None = None
     currency: str = "CNY"
@@ -314,3 +314,7 @@ class OrderDraftCancel(BaseModel):
     """作废草稿：必须说明原因；只改状态，保留明细、审计与已出的文件。"""
 
     reason: str = Field(min_length=1, max_length=255)
+
+
+class RepurchaseQuoteRequest(BaseModel):
+    request_key: str = Field(min_length=1, max_length=MAX_KEY_LENGTH)

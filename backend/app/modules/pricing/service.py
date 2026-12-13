@@ -286,6 +286,22 @@ async def sku_cost_statuses(session: AsyncSession, sku_ids: list[int]) -> dict[i
     return result
 
 
+async def control_price_summary(session: AsyncSession, sku_id: int) -> dict:
+    """产品卡无客户上下文，仅展示当日有效的控价及适用范围。"""
+    today = today_business()
+    rows = (await session.execute(select(PriceRule).where(
+        PriceRule.sku_id == sku_id, PriceRule.status == 'active',
+        or_(PriceRule.effective_from.is_(None), PriceRule.effective_from <= today),
+        or_(PriceRule.effective_to.is_(None), PriceRule.effective_to >= today),
+    ).order_by(PriceRule.id))).scalars().all()
+    levels = [row.customer_level for row in rows]
+    conflict = len(set(levels)) != len(levels)
+    state = 'conflict' if conflict else 'by_customer' if any(levels) else 'single' if rows and rows[0].minimum_price is not None else 'missing'
+    return {'state': state, 'price': rows[0].minimum_price if state == 'single' else None,
+            'rules': [{'id': row.id, 'customer_level': row.customer_level, 'minimum_price': row.minimum_price,
+                       'effective_from': row.effective_from, 'effective_to': row.effective_to} for row in rows]}
+
+
 async def find_price_rule(
     session: AsyncSession,
     *,
@@ -294,13 +310,11 @@ async def find_price_rule(
     customer_level: str | None,
     on_date: date | None = None,
 ) -> PriceRule | None:
-    """按「客户等级 + 数量区间」匹配价格规则；等级专属规则优先于通用规则。"""
+    """按客户等级和有效期匹配控价；不按数量分档，等级专属规则优先。"""
     today = on_date or today_business()
     stmt = select(PriceRule).where(
         PriceRule.sku_id == sku_id,
         PriceRule.status == "active",
-        PriceRule.min_qty <= quantity,
-        or_(PriceRule.max_qty.is_(None), PriceRule.max_qty >= quantity),
         or_(PriceRule.effective_from.is_(None), PriceRule.effective_from <= today),
         or_(PriceRule.effective_to.is_(None), PriceRule.effective_to >= today),
     )
@@ -311,14 +325,13 @@ async def find_price_rule(
     else:
         stmt = stmt.where(PriceRule.customer_level.is_(None))
 
-    rows = (await session.execute(stmt.order_by(PriceRule.min_qty.desc()))).scalars().all()
-    if not rows:
-        return None
-    # 有等级专属规则就优先用它
-    for rule in rows:
-        if rule.customer_level == customer_level:
-            return rule
-    return rows[0]
+    rows = (await session.execute(stmt.order_by(PriceRule.id))).scalars().all()
+    preferred = [row for row in rows if row.customer_level == customer_level]
+    matches = preferred or rows
+    if len(matches) > 1:
+        ids = '、'.join(str(row.id) for row in matches)
+        raise AppError(ErrorCode.DUPLICATE, f'商品 {sku_id} 存在控价规则冲突，多条规则同时生效（编号 {ids}）。请到价格中心→价格规则，停用重复规则或调整有效期', 409)
+    return matches[0] if matches else None
 
 
 async def find_customer_price(
@@ -338,8 +351,6 @@ async def find_customer_price(
             CustomerPriceRule.sku_id == sku_id,
             # A14：historical 是历史资料，不参与取价
             CustomerPriceRule.status == "active",
-            CustomerPriceRule.min_qty <= quantity,
-            or_(CustomerPriceRule.max_qty.is_(None), CustomerPriceRule.max_qty >= quantity),
             or_(
                 CustomerPriceRule.effective_from.is_(None),
                 CustomerPriceRule.effective_from <= today,
@@ -349,10 +360,18 @@ async def find_customer_price(
                 CustomerPriceRule.effective_to >= today,
             ),
         )
-        .order_by(CustomerPriceRule.min_qty.desc())
-        .limit(1)
+        .order_by(CustomerPriceRule.id)
     )
-    return (await session.execute(stmt)).scalar_one_or_none()
+    rows = (await session.execute(stmt)).scalars().all()
+    if len(rows) > 1:
+        ids = '、'.join(str(row.id) for row in rows)
+        customer = await session.get(Customer, customer_id)
+        sku = await session.get(Sku, sku_id)
+        customer_label = customer.name if customer else str(customer_id)
+        sku_label = sku.sku_code if sku else str(sku_id)
+        raise AppError(ErrorCode.DUPLICATE, f'客户「{customer_label}」、商品「{sku_label}」有多条同时生效的特殊价（编号 {ids}）。请到价格中心→客户特殊价，停用重复规则或调整有效期后重试（规则冲突）', 409)
+    return rows[0] if rows else None
+
 
 
 def check_effective_period(
@@ -603,7 +622,7 @@ async def find_price_rule_conflict(
     effective_to: date | None,
     exclude_id: int | None = None,
 ) -> PriceRule | None:
-    """同 SKU、同等级、数量区间与有效期都重叠的现有规则（方案 §4.1 冲突检查）。
+    """同 SKU、同等级、有效期重叠的现有规则（方案 §4.1 冲突检查）。
 
     数量小、规则少，取全量在 Python 里比 NULL 参与的 SQL 比较更不容易写错。
     """
@@ -620,7 +639,7 @@ async def find_price_rule_conflict(
             continue
         if (rule.customer_level or None) != (customer_level or None):
             continue
-        if _ranges_overlap(min_qty, max_qty, rule.min_qty, rule.max_qty) and _ranges_overlap(
+        if _ranges_overlap(
             effective_from, effective_to, rule.effective_from, rule.effective_to
         ):
             return rule
@@ -651,7 +670,7 @@ async def find_customer_price_conflict(
     for rule in rows:
         if exclude_id is not None and rule.id == exclude_id:
             continue
-        if _ranges_overlap(min_qty, max_qty, rule.min_qty, rule.max_qty) and _ranges_overlap(
+        if _ranges_overlap(
             effective_from, effective_to, rule.effective_from, rule.effective_to
         ):
             return rule
@@ -660,9 +679,9 @@ async def find_customer_price_conflict(
 
 # 查价结果的来源标识（方案 §4.1：客户专属价 → 客户等级价 → 通用指导价 → 待定价）
 SOURCE_LABELS = {
-    "customer_specific": "客户专属价",
+    "customer_specific": "客户特殊价",
     "level": "客户等级价",
-    "general": "建议零售价",
+    "general": "基本售价",
 }
 
 
@@ -1249,14 +1268,19 @@ async def calculate_price(
     # 无价格记录继续按 A06/D5 处理；显式 0 属于完整成本。
     cost_incomplete = has_cost and not cost.is_complete
     cost_floor_unreliable = cost_incomplete
+    special_price_exempt = bool(customer_rule is not None and check_price is not None and check_price >= customer_rule.agreed_price)
     approval_required = bool(
-        below_protection
-        or below_authorized
-        or below_profit
-        or below_margin
-        or discount_exceeded
-        or cost_floor_unreliable
+        not special_price_exempt and (
+            below_protection
+            or below_authorized
+            or below_profit
+            or below_margin
+            or discount_exceeded
+            or cost_floor_unreliable
+        )
     )
+    if special_price_exempt:
+        warnings.append("报价不低于当前有效客户特殊价，免价格审批；成本、运费及绝对底价校验仍适用")
 
     # 绝对底价触发器：不算进 approval_required（它根本不是"需审批"，是"不可批"），
     # 提交审批/核价权限检查会单独立拿这个标志做硬拒绝（D7）。
@@ -1381,6 +1405,7 @@ async def calculate_price(
         "recommended_profit": _f(recommended_profit),
         "recommended_profit_rate": _f(recommended_rate),
         "approval_required": approval_required,
+        "special_price_exempt": special_price_exempt,
         "approval_triggers": {
             "below_protection_price": below_protection,
             "below_authorized_price": below_authorized,

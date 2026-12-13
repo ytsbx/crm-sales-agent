@@ -7,6 +7,13 @@ from app.core.patch_schema import PatchModel
 
 
 
+def _reject_quantity_tiers(data):
+    if isinstance(data, dict):
+        if data.get('min_qty') not in (None, 0, '0') or data.get('max_qty') is not None:
+            raise ValueError('数量分档已停用，价格适用于所有数量；请勿设置起订数量或数量上限')
+    return data
+
+
 class SkuPackingCostUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -87,6 +94,9 @@ class PriceRuleCreate(BaseModel):
     remark: str | None = Field(default=None, max_length=255)
 
 
+    _no_quantity_tiers = model_validator(mode='before')(_reject_quantity_tiers)
+
+
 class PriceRuleUpdate(PatchModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -110,6 +120,9 @@ class PriceRuleUpdate(PatchModel):
     #: 与库列 `varchar(255)` 对齐（审查 R07）：从前**没有长度约束**，
     #: 超长会一路走到数据库撞 `value too long`，用户看到 500 而不是提示。
     remark: str | None = Field(default=None, max_length=255)
+
+
+    _no_quantity_tiers = model_validator(mode='before')(_reject_quantity_tiers)
 
 
 class CustomerPriceCreate(BaseModel):
@@ -150,6 +163,9 @@ class CustomerPriceCreate(BaseModel):
         if isinstance(data, dict) and "agreed_price" in data and data["agreed_price"] is None:
             raise ValueError("约定价不能为空。要改就给它一个正数；不打算改这个字段就别传它")
         return data
+
+    _no_quantity_tiers = model_validator(mode='before')(_reject_quantity_tiers)
+
 
 class CustomerPriceUpdate(BaseModel):
     """改客户特殊价（03-API §15 PATCH /customer-price-rules/{id}）。
@@ -195,6 +211,9 @@ class CustomerPriceUpdate(BaseModel):
         if isinstance(data, dict) and "agreed_price" in data and data["agreed_price"] is None:
             raise ValueError("约定价不能为空。要改就给它一个正数；不打算改这个字段就别传它")
         return data
+
+    _no_quantity_tiers = model_validator(mode='before')(_reject_quantity_tiers)
+
 
 class PricePermissionUpdate(BaseModel):
     minimum_margin: Decimal = Field(default=Decimal("0.15"), ge=0, le=1, max_digits=6, decimal_places=4)

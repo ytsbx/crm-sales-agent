@@ -89,11 +89,11 @@ function primaryTaskLink(record: Task): { label: string; to: string } | null {
       to: `/documents?contract=${record.source_business_id}`,
     }
   }
-  if (record.opportunity_id) {
-    return { label: `商机编号 ${record.opportunity_id}`, to: `/opportunities/${record.opportunity_id}` }
-  }
   if (record.customer_id && record.customer_name) {
     return { label: record.customer_name, to: `/customers/${record.customer_id}` }
+  }
+  if (record.source_business_type === 'sales_week_plan') {
+    return { label: '销售周计划', to: '/analytics?view=target' }
   }
   return null
 }

@@ -656,18 +656,8 @@ def ensure_transition(current: str, target: str) -> None:
 async def record_opportunity_touch(
     session: AsyncSession, request: SampleRequest, action: str
 ) -> None:
-    """样品动作回写商机的「下一步动作」，让销售在商机页就能看到样品进展。
-
-    PRD §19 的「样品转商机跟进」：不新建商机，而是把样品进展反映到原商机，
-    避免凭空多出一个商机。
-    """
-    if not request.opportunity_id:
-        return
-    opportunity = await session.get(Opportunity, request.opportunity_id)
-    if opportunity is None or opportunity.deleted_at is not None:
-        return
-    label = SAMPLE_STATUS_LABEL.get(request.status, request.status)
-    opportunity.next_action = f"样品（编号 {request.id}）{action}：当前{label}"
+    """旧调用兼容：样品进展只记录在客户流程，不再改写历史商机。"""
+    return None
 
 
 def now() -> datetime:

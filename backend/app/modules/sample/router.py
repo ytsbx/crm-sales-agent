@@ -53,7 +53,6 @@ from app.modules.user.model import Permission, Role, User, role_permissions, use
 from app.modules.file.model import BusinessFile, FileRecord
 from app.modules.followup import service as followup_service
 from app.modules.notification import service as notification_service
-from app.modules.opportunity import service as opportunity_service
 from app.modules.product.model import Sku
 from app.modules.sample import service as svc
 from app.modules.sample.model import (
@@ -345,21 +344,10 @@ async def create_sample(
         if existing is not None:
             existing = await svc.get_visible_or_404(session, user, existing.id)
             return ok(await svc.detail(session, existing, user), "样品申请已创建")
-    opportunity = None
     customer_id = payload.customer_id
-    if payload.opportunity_id:
-        # 数据范围：此前只判"商机存在"，拿别人的商机 id 就能建打样单（跨人引用）
-        opportunity = await opportunity_service.get_visible_opportunity(
-            session, user, payload.opportunity_id
-        )
-        if customer_id is not None and customer_id != opportunity.customer_id:
-            raise AppError(ErrorCode.PARAM_ERROR, "关联商机不属于该客户", 422)
-        customer_id = customer_id or opportunity.customer_id
-    if customer_id:
-        # 客户同样要过数据范围（公海客户放行，与业务口径一致）
-        await customer_service.get_visible_customer(session, user, customer_id)
-    if not customer_id and not opportunity:
-        raise AppError(ErrorCode.REQUIRED_FIELD_MISSING, "必须指定商机或客户")
+    if not customer_id:
+        raise AppError(ErrorCode.REQUIRED_FIELD_MISSING, "请选择客户", 422)
+    await customer_service.get_visible_customer(session, user, customer_id)
 
     # 负责人：传入 > 当前用户（谁做谁负责，不再继承商机/客户负责人）
     owner_id = payload.owner_id
@@ -830,7 +818,7 @@ async def revise_sample(
     ).scalars().all()
 
     child = SampleRequest(
-        opportunity_id=parent.opportunity_id,
+        opportunity_id=None,
         customer_id=parent.customer_id,
         contact_id=parent.contact_id,
         owner_id=parent.owner_id,
@@ -1057,16 +1045,6 @@ async def ship_sample(
         operator_id=user.id,
         exclude_user_id=user.id,
         event_key=f"sample:ship:{sample.id}",
-    )
-    # 阶段自动推进（2026-12-03 A 口径）：样品真的寄出去了，商机才进「样品已寄出」。
-    # 不在"申请打样"时就推：打样被驳回的情况不少，一建单就标阶段会让漏斗虚高。
-    await opportunity_service.advance_by_fact(
-        session,
-        opportunity_id=sample.opportunity_id,
-        code="sample",
-        operator_id=user.id,
-        remark=f"样品 {sample.id} 已寄出，自动推进",
-        ip=client_ip(request),
     )
     await session.commit()
     await notification_service.dispatch_after_commit(session)
@@ -1791,12 +1769,6 @@ async def _add_item(
         sample = await svc.get_or_404(session, sample_id)
         if inquiry.customer_id and inquiry.customer_id != sample.customer_id:
             raise AppError(ErrorCode.PARAM_ERROR, "定制询价不属于打样客户", 422)
-        if inquiry.opportunity_id:
-            await opportunity_service.get_visible_opportunity(session, user, inquiry.opportunity_id)
-            if sample.opportunity_id is None:
-                sample.opportunity_id = inquiry.opportunity_id
-            elif inquiry.opportunity_id != sample.opportunity_id:
-                raise AppError(ErrorCode.PARAM_ERROR, "定制询价不属于打样商机", 422)
         item = SampleItem(
             sample_request_id=sample_id,
             sku_id=None,

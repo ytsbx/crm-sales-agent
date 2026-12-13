@@ -5,7 +5,6 @@ import { useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
   IconCalendar,
-  IconComment,
   IconRefresh,
 } from '@douyinfe/semi-icons'
 import { Banner, Button, Checkbox, Popconfirm, Select, SideSheet, Table, Tabs, Tag, Toast } from '@douyinfe/semi-ui'
@@ -16,7 +15,6 @@ import {
   getStaleCustomers,
   getDashboardActivities,
   getDashboardFreightDetails,
-  getDashboardRisks,
   getDashboardSummary,
   getDashboardTasks,
   getDashboardTrend,
@@ -27,7 +25,6 @@ import {
   type DashboardTask,
   type TrendRow,
 } from '../../shared/api/analytics'
-import { getFunnel, listOpportunities } from '../../shared/api/opportunity'
 import MaskedContact from '../../shared/components/MaskedContact'
 import PageHeader from '../../shared/components/PageHeader'
 import { formatMoney, toTwoDecimals } from '../../shared/components/money'
@@ -210,7 +207,7 @@ function ShipmentBoardCard({ date }: { date: string }) {
   return (
     <SectionCard title="昨日榜单" extra={
       <div className="wb-rank__meta">
-        <time dateTime={date}>{date.slice(5).replace('-', ' 月 ')} 日</time>
+        <time dateTime={date} title="按出库单建单日期统计，含待出库，作废或取消后扣除">{date.slice(5).replace('-', ' 月 ')} 日</time>
         <Link to="/orders">去订单中心</Link>
       </div>
     }>
@@ -234,7 +231,7 @@ function ShipmentBoardCard({ date }: { date: string }) {
               style={{ width: 168 }}
               onChange={(value) => setSkuStatus(value as SkuStatus)}
               optionList={[
-                { value: 'all', label: '已确认 + 待确认' },
+                { value: 'all', label: '全部有效出库单' },
                 { value: 'confirmed', label: '仅已确认出库' },
                 { value: 'wait', label: '仅待确认' },
               ]}
@@ -439,7 +436,6 @@ export default function WorkbenchPage() {
   const user = useAuthStore((state) => state.user)
   const { can } = usePermissions()
   const canViewCustomers = can('customer:view')
-  const canViewOpportunities = can('opportunity:view')
   const canViewTasks = can('task:view')
   // 经营分析：新客户按首笔出货；毛利按客户/业务员/单据三种粒度汇总
   const [marginTab, setMarginTab] = useState<'by_customer' | 'by_owner' | 'by_shipment'>('by_customer')
@@ -453,21 +449,11 @@ export default function WorkbenchPage() {
 
   const summaryQuery = useQuery({ queryKey: ['dashboard-summary'], queryFn: getDashboardSummary, enabled: canViewCustomers })
   const tasksQuery = useQuery({ queryKey: ['dashboard-tasks'], queryFn: getDashboardTasks, enabled: canViewCustomers })
-  const risksQuery = useQuery({
-    queryKey: ['dashboard-risks'], queryFn: getDashboardRisks,
-    enabled: canViewCustomers && canViewOpportunities && can('agent:use'),
-  })
-  const funnelQuery = useQuery({ queryKey: ['funnel'], queryFn: getFunnel, enabled: canViewOpportunities })
   const trendQuery = useQuery({ queryKey: ['dashboard-trend'], queryFn: () => getDashboardTrend(6), enabled: canViewCustomers })
   const activitiesQuery = useQuery({
     queryKey: ['dashboard-activities'],
     queryFn: () => getDashboardActivities(6),
     enabled: canViewCustomers,
-  })
-  const opportunitiesQuery = useQuery({
-    queryKey: ['workbench-opportunities'],
-    queryFn: () => listOpportunities({ status: 'open', page_size: 5 }),
-    enabled: canViewOpportunities,
   })
   // PRD §4.2 主管视图：数据范围是 self 的人会拿到 is_team_view=false
   const teamQuery = useQuery({ queryKey: ['dashboard-team'], queryFn: getTeamSummary, enabled: canViewCustomers })
@@ -479,17 +465,8 @@ export default function WorkbenchPage() {
     ? disabled : null
   const isTeamView = canViewCustomers && Boolean(team?.is_team_view)
   const tasks = tasksQuery.data ?? []
-  // ⚠️ 不再按 `count > 0` 过滤（2026-10-14 审查修）：`GET /opportunities/funnel`
-  // 返回的是**全部阶段**（含 count=0 的档），把后面的空档滤掉会让下面
-  // `{index + 1}.` 的**序号断档**（1./2./4.），而且「占在谈」的分母
-  // （所有在谈商机）也会算错。空档显示 0 就是事实。
-  const funnel = funnelQuery.data ?? []
-  //: 所有在谈商机数 = 各阶段存量之和（funnel 本身就是 `status == "open"` 的存量分布）
-  const funnelTotal = funnel.reduce((sum, row) => sum + row.count, 0)
   const trend = trendQuery.data ?? []
   const activities = activitiesQuery.data ?? []
-  const opportunities = opportunitiesQuery.data?.items ?? []
-  const risks = risksQuery.data ?? []
 
   const today = new Date()
   // 出库单次日才同步齐，工作台的出货业绩固定看"昨天"
@@ -517,8 +494,6 @@ export default function WorkbenchPage() {
         summaryQuery.refetch(), tasksQuery.refetch(), trendQuery.refetch(),
         activitiesQuery.refetch(), teamQuery.refetch(),
       ] : []),
-      ...(canViewOpportunities ? [funnelQuery.refetch(), opportunitiesQuery.refetch()] : []),
-      ...(risksQuery.isEnabled ? [risksQuery.refetch()] : []),
       ...(staleQuery.isEnabled ? [staleQuery.refetch()] : []),
     ]
     const results = await Promise.allSettled(requests)
@@ -570,13 +545,6 @@ export default function WorkbenchPage() {
       // 筛选项也没有「最近跟进」列 —— 报了警却看不到是哪几个（审查指出）。
       // 现在直接打开清单抽屉，一步到位。
       onClick: () => { setStalePage(1); setStaleOpen(true) },
-    },
-    {
-      label: '进行中商机',
-      value: String(summary?.open_opportunity_count ?? '-'),
-      hint: `估算货值 ${money(summary?.open_opportunity_amount)}`,
-      tone: 'default',
-      onClick: () => navigate('/opportunities'),
     },
     {
       // 名字从「待审批报价」改成「待我审批」：下面团队概览原来也有一张同名的 1，
@@ -661,7 +629,7 @@ export default function WorkbenchPage() {
             {lastRefreshAt && <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
               上次完整刷新：{formatBeijingClock(lastRefreshAt, { hour: '2-digit', minute: '2-digit' })}
             </span>}
-            {(canViewCustomers || canViewOpportunities) && <Button
+            {(canViewCustomers) && <Button
               aria-label="刷新工作台"
               loading={refreshing}
               icon={<IconRefresh />}
@@ -800,13 +768,6 @@ export default function WorkbenchPage() {
                 value: netGoodsDisplay(team.month_net_goods),
                 hint: '货款扣除优惠和本月已结算货款退款，运费另计',
               } satisfies KpiItem] : []),
-              ...(canViewOpportunities ? [{
-                label: '风险商机',
-                value: team.risky_opportunities?.length ?? 0,
-                hint: '临近成交 / 长期未更新',
-                tone: (team.risky_opportunities?.length ?? 0) > 0 ? 'error' : 'default',
-                onClick: () => navigate('/opportunities'),
-              }] satisfies KpiItem[] : []),
             ]}
           />
 
@@ -900,48 +861,10 @@ export default function WorkbenchPage() {
         </SectionCard>
       )}
 
-      {(canViewCustomers || canViewOpportunities) && <><GroupHead index="02" title="业务走势" note="查看有权限的业务数据" />
+      {(canViewCustomers) && <><GroupHead index="02" title="业务走势" note="查看有权限的业务数据" />
       {/* 漏斗 / 趋势 / 动态 */}
-      <div className="wb-tri-grid" style={{ marginTop: 'var(--crm-space-2)' }}>
-        {canViewOpportunities && <SectionCard>
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 14 }}>
-            {/* 标题原本是「全链路销售转化漏斗」，但画的是**存量分布** ——
-                叫"转化漏斗"会让人以为每档是转化来的（2026-10-14 审查修）。
-                要看曾到达各阶段的商机数，可以去分析页。 */}
-            <span className="card-title">各阶段在谈商机分布</span>
-            <Link to="/analytics" style={{ fontSize: 12, color: 'var(--crm-primary)' }}>
-              查看分析
-            </Link>
-          </div>
-          <div style={{ display: 'grid', gap: 14 }}>
-            {funnel.map((row, index) => {
-              // 阶段现存数量占当前全部在谈商机的比例。
-              const rate = funnelTotal > 0 ? Math.round((row.count / funnelTotal) * 100) : null
-              return (
-                <div key={row.stage_id}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
-                    <span style={{ color: 'var(--crm-text-2)' }}>
-                      {index + 1}. {row.stage_name}
-                    </span>
-                    <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                      {rate !== null && (
-                        <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>占在谈 {rate}%</span>
-                      )}
-                      <span style={{ fontWeight: 600 }}>{row.count}</span>
-                    </span>
-                  </div>
-                  <div className="progress-track" style={{ marginTop: 6 }}>
-                    <div
-                      className="progress-fill"
-                      style={{ width: `${rate ?? 0}%` }}
-                    />
-                  </div>
-                </div>
-              )
-            })}
-            {funnel.length === 0 && <div style={{ color: 'var(--crm-text-3)' }}>暂无商机数据</div>}
-          </div>
-        </SectionCard>}
+      <div className="wb-active-grid" style={{ marginTop: 'var(--crm-space-2)' }}>
+
 
         {canViewCustomers && <><SectionCard className="card-fill">
           {/* 标题右边原来手写了一份图例（■ 订单金额 / ● 回款金额）——那是给
@@ -1009,9 +932,9 @@ export default function WorkbenchPage() {
         </SectionCard></>}
       </div></>}
 
-      {(canViewCustomers || canViewTasks || canViewOpportunities) && <><GroupHead index="03" title="待办与安排" note="查看有权限的任务与业务安排" />
+      {(canViewCustomers || canViewTasks) && <><GroupHead index="03" title="待办与安排" note="查看有权限的任务与业务安排" />
       {/* 待办 / 重点商机 / 日程与 AI */}
-      <div className="wb-tri-grid" style={{ marginTop: 'var(--crm-space-2)' }}>
+      <div className="wb-active-grid" style={{ marginTop: 'var(--crm-space-2)' }}>
         {(canViewCustomers || canViewTasks) && <SectionCard>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 12 }}>
             <span className="card-title">我的待办任务</span>
@@ -1085,55 +1008,7 @@ export default function WorkbenchPage() {
           </div>
         </SectionCard>}
 
-        {canViewOpportunities && <SectionCard>
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 12 }}>
-            <span className="card-title">重点跟进商机</span>
-            <Link to="/opportunities" style={{ fontSize: 12, color: 'var(--crm-primary)' }}>
-              查看全部
-            </Link>
-          </div>
-          <div style={{ display: 'grid', gap: 10 }}>
-            {opportunities.map((opp) => (
-              <div
-                key={opp.id}
-                style={{
-                  paddingBottom: 10,
-                  borderBottom: '1px solid var(--crm-surface-high)',
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
-                  <Link
-                    to={`/opportunities/${opp.id}`}
-                    style={{ color: 'var(--crm-primary)', fontSize: 13, flex: 1, minWidth: 0 }}
-                  >
-                    {opp.title}
-                  </Link>
-                  <span style={{ fontWeight: 600, fontSize: 13, whiteSpace: 'nowrap' }}>
-                    {money(opp.expected_amount ?? 0)}
-                  </span>
-                </div>
-                <div style={{ fontSize: 11, color: 'var(--crm-text-3)', marginTop: 2 }}>
-                  {opp.customer_name}
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 8 }}>
-                  <Tag color="blue">{opp.stage_name}</Tag>
-                  <div className="progress-track" style={{ flex: 1 }}>
-                    <div
-                      className="progress-fill"
-                      style={{ width: `${Math.min((opp.item_count || 0) * 25 + 25, 100)}%` }}
-                    />
-                  </div>
-                  <span style={{ fontSize: 11, color: 'var(--crm-text-3)', whiteSpace: 'nowrap' }}>
-                    需求 {opp.item_count} 条
-                  </span>
-                </div>
-              </div>
-            ))}
-            {opportunities.length === 0 && (
-              <div style={{ color: 'var(--crm-text-3)', fontSize: 13 }}>暂无进行中的商机</div>
-            )}
-          </div>
-        </SectionCard>}
+
 
         {canViewCustomers && <div style={{ display: 'grid', gap: 16 }}>
           <SectionCard>
@@ -1174,43 +1049,7 @@ export default function WorkbenchPage() {
             </div>
           </SectionCard>
 
-          {canViewOpportunities && can('agent:use') && <SectionCard>
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 12 }}>
-              <span className="card-title">
-                <IconComment /> AI Sales Agent
-              </span>
-              <span className="chip chip-ai">按需分析</span>
-            </div>
-            <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 10 }}>
-              基于当前销售线为您推荐高频动作：
-            </div>
-            <div style={{ display: 'grid', gap: 8 }}>
-              {risks.slice(0, 3).map((risk) => (
-                <Link
-                  key={risk.id}
-                  to={`/opportunities/${risk.id}`}
-                  className="crm-jump-row"
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    padding: '8px 10px',
-                    border: '1px solid var(--crm-surface-high)',
-                    borderRadius: 'var(--crm-radius-sm)',
-                    fontSize: 12.5,
-                  }}
-                >
-                  <span style={{ color: 'var(--crm-text-2)' }}>
-                    查看「{risk.title}」进展
-                  </span>
-                  <span style={{ color: 'var(--crm-text-3)' }} className="crm-jump-chevron" aria-hidden>›</span>
-                </Link>
-              ))}
-            </div>
-            <div style={{ marginTop: 12, fontSize: 11, color: 'var(--crm-text-3)' }}>
-              点击后查询当前账号有权限查看的业务数据
-            </div>
-          </SectionCard>}
+
         </div>}
       </div></>}
 
@@ -1228,7 +1067,7 @@ export default function WorkbenchPage() {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ fontSize: 12, color: 'var(--crm-text-2)' }}>
             口径：你可见的私海客户里，
-            有<b>在途业务</b>（未结束商机 / 已发送或已接受报价 / 在途打样 /
+            有<b>在途业务</b>（已发送或已接受报价 / 在途打样 /
             未完成订单 / 未收清应收 / 待处理需求），且超过
             <b> {staleQuery.data?.days ?? summary?.stale_customer_days ?? '-'} 天</b>
             没有有效跟进或业务进展。没有在途业务的客户不在这里催。

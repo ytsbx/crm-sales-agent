@@ -208,12 +208,8 @@ async def confirm(session, user, draft_id, payload):
             raise AppError(ErrorCode.STATUS_NOT_ALLOWED, '该草稿已转另一版本订单', 409)
         return order
     require_editable(draft, payload.revision)
-    if draft.opportunity_id is None and draft.source_context.get('type') == 'inquiry':
-        source_inquiry = await session.get(CustomInquiry, draft.source_context['id'])
-        if source_inquiry and source_inquiry.opportunity_id == quote.opportunity_id:
-            draft.opportunity_id = quote.opportunity_id
-    if quote.customer_id != draft.customer_id or quote.opportunity_id != draft.opportunity_id:
-        raise AppError(ErrorCode.PARAM_ERROR, '确认报价必须属于该客户和同一商机需求', 422)
+    if quote.customer_id != draft.customer_id:
+        raise AppError(ErrorCode.PARAM_ERROR, '确认报价必须属于该客户', 422)
     if not version.accepted_at or quote.status != 'accepted':
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, '正式下单须先记录客户接受该报价', 422)
     rows = await quote_service.version_items(session, version.id)

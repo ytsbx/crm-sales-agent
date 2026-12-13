@@ -269,7 +269,7 @@ export default function ProductDetailPage() {
         }
       >
         <Link to={`/prices?tab=${can('price:manage') ? 'costs' : 'business-prices'}`}>
-          {can('price:manage') ? '前往价格中心维护成本与售价' : '前往价格中心查看出厂价与建议零售价'}
+          {can('price:manage') ? '前往价格中心维护成本与售价' : '前往价格中心查看基本售价'}
         </Link>
       </DetailHeader>
 

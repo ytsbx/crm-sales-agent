@@ -32,7 +32,7 @@ from app.modules.customer import service as customer_service
 from app.modules.followup.model import FollowUp
 from app.modules.lead.model import Lead
 from app.modules.lead.service import STATUS_LABEL as LEAD_STATUS_LABEL
-from app.modules.opportunity.model import LossReason, Opportunity, OpportunityItem, OpportunityStage
+from app.modules.opportunity.model import LossReason, Opportunity, OpportunityStage
 from app.modules.opportunity.model import OpportunityStageHistory
 from app.modules.order.milestones import node_label
 from app.modules.order.model import ORDER_STATUS_LABEL
@@ -668,19 +668,7 @@ async def dashboard_summary(session: AsyncSession, user: CurrentUser) -> dict:
         _stale_stmt = _stale_stmt.where(_stale_clause)
     stale_customers = (await session.execute(_stale_stmt)).scalar_one()
 
-    open_count, open_amount = (
-        await session.execute(
-            await _scope_filter(
-                select(
-                    func.count(Opportunity.id),
-                    func.coalesce(func.sum(Opportunity.expected_amount), 0),
-                ).where(Opportunity.deleted_at.is_(None), Opportunity.status == "open"),
-                user,
-                Opportunity.owner_id,
-                session,
-            )
-        )
-    ).one()
+    open_count, open_amount = 0, 0  # 旧响应字段兼容；商机已停用，不再参与工作台。
 
     # ⚠️ 口径必须与审批中心「待我审批」列表一致（2026-12-03）：
     # 原来这里数的是「数据范围内所有 pending 审批」，于是财务在自己的工作台
@@ -1105,10 +1093,14 @@ async def recent_activities(
 
 async def my_tasks(session: AsyncSession, user: CurrentUser, limit: int = 10) -> list[dict]:
     now = datetime.now(UTC)
+    tomorrow = today_business() + timedelta(days=1)
+    daily_end = business_day_start(tomorrow.year, tomorrow.month, tomorrow.day)
     rows = (
         await session.execute(
             select(Task)
             .where(Task.owner_id == user.id, Task.status.in_(["pending", "doing"]))
+            .where(or_(Task.source_business_type.is_(None), Task.source_business_type != "sales_week_plan",
+                       Task.due_at < daily_end))
             # 用 `NULLS LAST` 的可移植写法：先按"有没有到期日"排，再按到期日排。
             # 直接调 .nullslast() 是 PostgreSQL 专有，换库即 500。
             .order_by(Task.due_at.is_(None).asc(), Task.due_at.asc(), Task.id.desc())
@@ -1560,13 +1552,13 @@ async def product_stats(session: AsyncSession, user: CurrentUser, limit: int = 1
 
     现在拆成：
 
-    - `inquiry_times`          需求热度：出现在多少条**商机需求明细**里
+    - `inquiry_times`          历史兼容字段，商机停用后固定为 0
     - `quote_draft_times`      草稿：明细落在**未发送**的报价版本里
     - `quote_formal_times`     正式报价：明细落在**已提交审批或已发送**的版本里，
                                并按**报价单去重**（同一报价的 V2/V3 修订不重复计数）
     - `version_revision_times` 版本修订次数：这个 SKU 涉及多少个报价版本
     - `quote_quantity`         报价数量（正式 + 草稿都算，看清"报了多少量"）
-    - `won_times` / `lost_times` 已成交 / 已失单商机的需求明细条数
+    - `won_times` / `lost_times` 历史兼容字段，商机停用后固定为 0
     - `order_won_quantity`     **实际成交数量**：来自 `sales_order_items`（订单事实，
                                不是商机需求行）—— 这才是真卖出去的量
     - `quote_estimated_profit` **报价预估毛利**：每张报价单、每个产品仅取最新正式版本，
@@ -1577,28 +1569,10 @@ async def product_stats(session: AsyncSession, user: CurrentUser, limit: int = 1
                                就能反推成本）。
     - 已删除的报价整单排除（从前删除报价后统计仍留着那些数字）
     """
-    # 询盘 / 成交 / 失单：都从商机需求明细出发，按商机状态分类
-    inquiry_stmt = (
-        select(OpportunityItem.sku_id, Opportunity.status, func.count(OpportunityItem.id))
-        .join(Opportunity, Opportunity.id == OpportunityItem.opportunity_id)
-        .where(Opportunity.deleted_at.is_(None), OpportunityItem.archived_at.is_(None))
-        .group_by(OpportunityItem.sku_id, Opportunity.status)
-    )
-    inquiry_rows = (
-        await session.execute(
-            await _scope_filter(inquiry_stmt, user, Opportunity.owner_id, session)
-        )
-    ).all()
-
+    # 商机已停用：旧响应字段留零，仅按报价和实际订单统计产品表现。
     inquiry: dict[int, int] = {}
     won: dict[int, int] = {}
     lost: dict[int, int] = {}
-    for sku_id, status, count in inquiry_rows:
-        inquiry[sku_id] = inquiry.get(sku_id, 0) + int(count)
-        if status == "win":
-            won[sku_id] = won.get(sku_id, 0) + int(count)
-        elif status == "loss":
-            lost[sku_id] = lost.get(sku_id, 0) + int(count)
 
     # ---- 报价侧：正式 / 草稿 / 版本修订 / 预估毛利（issue #12 拆列）----
     #
@@ -1803,9 +1777,7 @@ async def sales_user_stats(
             Customer.pool_status == "private",
         )
         .scalar_subquery(),
-        select(func.count(Opportunity.id))
-        .where(Opportunity.owner_id == User.id, Opportunity.deleted_at.is_(None))
-        .scalar_subquery(),
+        literal(0),  # 历史兼容字段，不再统计商机工作量。
         # ⚠️ 报价这一列原来漏了 `deleted_at`（2026-10-14 审查修）：同一个 stmt 里
         # `customer_count` / `opportunity_count` 都带了，只有它没带 —— 人员榜的
         # "报价数"于是把已删除的报价算成业绩过程量。
@@ -2561,7 +2533,7 @@ async def team_summary(session: AsyncSession, user: CurrentUser) -> dict:
 
     is_admin = "admin" in user.roles
     can_view_tasks = is_admin or user.has("task:view")
-    can_view_opportunities = is_admin or user.has("opportunity:view")
+    can_view_opportunities = False  # 商机指标已退出当前业务统计
     can_view_orders = user.has("order:view")
     now = datetime.now(UTC)
     # 团队月度指标与工作台使用同一业务时区。

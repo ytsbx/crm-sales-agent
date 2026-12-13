@@ -42,7 +42,7 @@ interface PageContext {
 
 /** 从路径推出业务上下文与快捷提问。 */
 function resolveContext(pathname: string): PageContext {
-  const detail = pathname.match(/^\/(customers|opportunities|quotes|orders|products)\/(\d+)/)
+  const detail = pathname.match(/^\/(customers|quotes|orders|products)\/(\d+)/)
   if (detail) {
     const id = Number(detail[2])
     const byType: Record<string, PageContext> = {
@@ -50,13 +50,7 @@ function resolveContext(pathname: string): PageContext {
         type: 'customer',
         id,
         title: '客户',
-        questions: ['这个客户的跟进情况怎么样？', '这个客户在跟的商机和报价有哪些？', '下一步该做什么？'],
-      },
-      opportunities: {
-        type: 'opportunity',
-        id,
-        title: '商机',
-        questions: ['这个商机现在卡在哪一步？', '下一步建议动作是什么？', '帮我把下一步动作记下来'],
+        questions: ['这个客户的跟进情况怎么样？', '这个客户有哪些报价和订单？', '下一步该做什么？'],
       },
       quotes: {
         type: 'quote',

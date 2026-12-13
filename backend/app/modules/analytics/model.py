@@ -1,9 +1,7 @@
-"""目标管理（领导模块⑧）：销售目标表。
+"""月度目标与历史口径存档。
 
-- 一行 = 某月某对象（user_id 为空 = 全公司）的目标：新客户数 + 销售额；
-- 实际值不落这里：销售额从订单实时算、新客户从客户档案实时算——
-  将来接聚水潭只换"实际值"的数据源，目标表不动；
-- "老客户增长"口径未定（D 类待领导拍板），先不设列，定了再加。
+目标值按公司、部门或个人保存。assess_basis 区分原财务回款目标与聚水潭
+业务目标；当前业务实绩在 jst_goals 计算，原回款及新老客历史实现保留。
 """
 
 from datetime import datetime
@@ -61,6 +59,8 @@ class SalesTarget(Base, IdMixin):
     )
 
     period: Mapped[str] = mapped_column(String(7))  # YYYY-MM
+    # 历史回款目标不能静默改称聚水潭业绩；新设置时显式选择新口径。
+    assess_basis: Mapped[str] = mapped_column(String(32), default="legacy_received", server_default="legacy_received")
     # 为空 = 全公司目标；否则为该业务员的目标
     user_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     #: 团队维度（文档 §六 :121「目标按团队、业务员、周期设置」）。

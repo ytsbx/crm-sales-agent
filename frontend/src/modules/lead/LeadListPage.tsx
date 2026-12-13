@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { useDebouncedValue } from '../../shared/use-debounced-value'
-import { parseOptionalDecimal } from '../../shared/number-input'
 import { UNRATED_OPTION, customerLevelPayload } from '../../shared/customer-level'
 import { listDictionaries } from '../../shared/api/settings'
 import MaskedContact from '../../shared/components/MaskedContact'
@@ -14,7 +13,6 @@ import {
   Banner,
   Button,
   Checkbox,
-  DatePicker,
   Input,
   Modal,
   Pagination,
@@ -93,7 +91,6 @@ export default function LeadListPage() {
   const { can } = usePermissions()
   const currentUserId = useAuthStore((state) => state.user?.id)
   const canViewCustomers = can('customer:view')
-  const canViewOpportunities = can('opportunity:view')
   const [searchParams, setSearchParams] = useSearchParams()
 
   const [keywordInput, setKeywordInput] = useState('')
@@ -128,11 +125,6 @@ export default function LeadListPage() {
   const [followupTarget, setFollowupTarget] = useState<Lead | null>(null)
 
   const [convertTarget, setConvertTarget] = useState<Lead | null>(null)
-  const [conversionReceipt, setConversionReceipt] = useState<{
-    customerId: number
-    opportunityId: number
-    customerMode: 'new' | 'existing'
-  } | null>(null)
   const [customerMode, setCustomerMode] = useState<'new' | 'existing'>('new')
   const [existingCustomer, setExistingCustomer] = useState<{ label: string; value: number } | null>(null)
   const [customerType, setCustomerType] = useState<'企业' | '个人' | ''>('')
@@ -144,15 +136,8 @@ export default function LeadListPage() {
   const [duplicateBlocked, setDuplicateBlocked] = useState(false)
   const [customerSearch, setCustomerSearch] = useState('')
   const [customerKeyword, setCustomerKeyword] = useState('')
-  const [createOpportunity, setCreateOpportunity] = useState(false)
-  const [opportunityTitle, setOpportunityTitle] = useState('')
-  const [expectedAmount, setExpectedAmount] = useState('')
-  const [expectedCloseDate, setExpectedCloseDate] = useState<Date | null>(null)
-  const opportunityAmount = createOpportunity ? parseOptionalDecimal(expectedAmount) : null
-  const invalidOpportunityAmount = opportunityAmount !== null
-    && (Number.isNaN(Number(opportunityAmount)) || Number(opportunityAmount) < 0)
   const customerName = customerType ? customerNames[customerType].trim() : ''
-  const convertDisabled = invalidOpportunityAmount || (
+  const convertDisabled = (
     customerMode === 'existing' ? !existingCustomer : !customerType || !customerName
   )
 
@@ -265,10 +250,6 @@ export default function LeadListPage() {
     })
     setCustomerSearch('')
     setCustomerKeyword('')
-    setCreateOpportunity(false)
-    setOpportunityTitle('')
-    setExpectedAmount('')
-    setExpectedCloseDate(null)
     setDuplicateConfirmed(false)
     setDuplicateBlocked(false)
     setConvertLevel(UNRATED_OPTION.value)
@@ -354,24 +335,12 @@ export default function LeadListPage() {
             }),
         create_contact: true,
         duplicate_confirmed: duplicateConfirmed,
-        create_opportunity: createOpportunity,
-        opportunity_title: createOpportunity ? opportunityTitle || null : null,
-        expected_amount: opportunityAmount,
-        expected_close_date: createOpportunity && expectedCloseDate
-          ? `${expectedCloseDate.getFullYear()}-${String(expectedCloseDate.getMonth() + 1).padStart(2, '0')}-${String(expectedCloseDate.getDate()).padStart(2, '0')}`
-          : null,
       }),
     onSuccess: (data) => {
-      Toast.success(data.opportunity_id
-        ? '客户和商机已关联。'
-        : can('customer:view') && can('opportunity:manage') && can('opportunity:view')
-          ? '线索已转为客户。有明确采购需求时，可从客户详情的「商机」页开始。'
-          : '线索已转为客户。')
+      Toast.success('线索已转为客户。')
       setConvertTarget(null)
       refresh()
-      if (data.opportunity_id && canViewOpportunities) {
-        setConversionReceipt({ customerId: data.customer_id, opportunityId: data.opportunity_id, customerMode })
-      } else if (data.customer_id && canViewCustomers) {
+      if (data.customer_id && canViewCustomers) {
         navigate(`/customers/${data.customer_id}`)
       }
     },
@@ -458,11 +427,7 @@ export default function LeadListPage() {
           查看客户
         </Button>
       )}
-      {record.status === 'converted' && record.converted_opportunity_id && canViewOpportunities && (
-        <Button theme="borderless" size="small" onClick={() => navigate(`/opportunities/${record.converted_opportunity_id}`)}>
-          查看商机
-        </Button>
-      )}
+
       {(record.followers ?? []).some((item) => item.user_id === currentUserId) && (
         <Popconfirm
           title="退出这条线索的跟进？"
@@ -705,7 +670,7 @@ export default function LeadListPage() {
             fullMode={false}
             description={releasedLead.status === 'pending'
               ? `「${releasedLead.name}」现在可以在线索池领取。`
-              : `「${releasedLead.name}」仍是已转客户，${releasedLead.converted_opportunity_id ? '仍可查看关联客户和商机' : '仍保留关联客户'}。`}
+              : `「${releasedLead.name}」仍是已转客户，${releasedLead.converted_opportunity_id ? '仍可查看关联客户和采购需求' : '仍保留关联客户'}。`}
             onClose={() => setReleasedLead(null)}
             style={{ marginBottom: 12 }}
           >
@@ -1102,60 +1067,8 @@ export default function LeadListPage() {
             </div>
           )}
 
-          <div>
-            <Checkbox
-              checked={createOpportunity}
-              onChange={(event) => setCreateOpportunity(Boolean(event.target.checked))}
-            >
-              同时创建商机
-            </Checkbox>
-            <p className="workflow-guide">已经谈到一笔具体采购时再勾选。暂时只想把客户建档，可以以后从客户详情新建商机。</p>
-            {createOpportunity && (
-              <div style={{ display: 'grid', gap: 8, marginTop: 8 }}>
-                <Input
-                  value={opportunityTitle}
-                  onChange={setOpportunityTitle}
-                  placeholder="商机名称，例如：周转箱年度采购"
-                />
-                <Input
-                  value={expectedAmount}
-                  onChange={setExpectedAmount}
-                  placeholder="预计金额（元）"
-                  aria-invalid={invalidOpportunityAmount}
-                />
-                {invalidOpportunityAmount && <div role="alert" style={{ color: 'var(--crm-error)', fontSize: 12 }}>
-                  预计金额请填大于或等于 0 的数字，单位为元。
-                </div>}
-                <DatePicker
-                  value={expectedCloseDate ?? undefined}
-                  onChange={(date) => setExpectedCloseDate((date as Date) ?? null)}
-                  placeholder="预计成交日期（选填）"
-                  style={{ width: '100%' }}
-                />
-              </div>
-            )}
-          </div>
-
           <p className="workflow-guide">提交后，这条线索会标记为「已转客户」。已有联系人信息会带入客户档案。</p>
         </div>
-      </Modal>
-
-      <Modal
-        title={conversionReceipt?.customerMode === 'existing' ? '客户已关联，商机已创建' : '客户和商机已创建'}
-        visible={Boolean(conversionReceipt)}
-        width="min(460px, calc(100vw - 24px))"
-        onCancel={() => setConversionReceipt(null)}
-        footer={conversionReceipt && (
-          <div className="lead-conversion-actions">
-            <Button size="small" theme="borderless" onClick={() => setConversionReceipt(null)}>留在线索</Button>
-            {canViewCustomers && <Button size="small" theme="outline" onClick={() => navigate(`/customers/${conversionReceipt.customerId}`)}>查看客户</Button>}
-            <Button size="small" type="primary" theme="solid" onClick={() => navigate(`/opportunities/${conversionReceipt.opportunityId}`)}>查看商机</Button>
-          </div>
-        )}
-      >
-        <p>线索已标记为「已转客户」。{canViewCustomers
-          ? '可以打开商机继续跟进采购需求，或到客户档案核对联系人。'
-          : '可以打开商机继续跟进采购需求。'}</p>
       </Modal>
 
       <FollowUpModal

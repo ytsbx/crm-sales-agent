@@ -63,7 +63,6 @@ export default function FollowUpModal({ visible, onClose, target, onCreated }: P
         exemption_reason: exemptionReason,
         customer_id: target.customerId ?? null,
         contact_id: target.contactId ?? null,
-        opportunity_id: target.opportunityId ?? null,
         lead_id: target.leadId ?? null,
         task_due_at: !exemptionReason && taskDue ? taskDue.toISOString() : null,
       }

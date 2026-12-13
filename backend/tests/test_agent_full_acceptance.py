@@ -27,7 +27,6 @@ def full_data(case):
 @pytest.mark.anyio
 async def test_remaining_reads(full_data):
  raw,session,ctx,q,v=full_data
- assert (await tools.list_opportunities(ctx))['count']==2
  tasks=(await tools.list_my_tasks(ctx))['tasks'];assert len(tasks)==1 and tasks[0]['overdue'] is True
  assert (await tools.list_sku_options(ctx,keyword='COST'))['count']==1
  assert (await tools.search_skus(ctx,keyword='回归产品'))['count']==1
@@ -41,11 +40,10 @@ async def test_remaining_reads(full_data):
 async def test_read_scopes(full_data):
  raw,session,ctx,q,v=full_data
  ctx=tools.ToolContext(session,make_user(1,permissions={'customer:view','opportunity:view','lead:view'},data_scope='self'),1)
- assert [x['id'] for x in (await tools.list_opportunities(ctx))['opportunities']]==[1]
  assert [x['id'] for x in (await tools.search_leads(ctx))['leads']]==[1]
  with pytest.raises(AppError):await tools.get_contact(ctx,2)
  assert (await tools.get_contact(ctx,1))['name']=='甲联系人'
-WRITES=[('create_task',{'title':'验收任务','customer_id':1}),('update_opportunity_next_action',{'opportunity_id':1,'next_action':'验收下一步'}),('create_followup',{'customer_id':1,'content':'验收已沟通','exemption_reason':'business_closed'}),('create_quote_draft',{'opportunity_id':1}),('create_quote_version',{'quote_id':1}),('request_quote_approval',{'quote_version_id':1})]
+WRITES=[('create_task',{'title':'验收任务','customer_id':1}),('create_followup',{'customer_id':1,'content':'验收已沟通','exemption_reason':'business_closed'}),('create_quote_draft',{'customer_id':1}),('create_quote_version',{'quote_id':1}),('request_quote_approval',{'quote_version_id':1})]
 @pytest.mark.anyio
 @pytest.mark.parametrize('name,payload',WRITES)
 async def test_write_confirm_replay(full_data,name,payload):

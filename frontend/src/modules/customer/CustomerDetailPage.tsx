@@ -2030,7 +2030,7 @@ export default function CustomerDetailPage() {
             envelope={aiMatchesCustomer ? aiMutation.data ?? null : null}
             empty={aiPendingKind ? '正在分析…' : aiMatchesCustomer && aiMutation.isError
               ? '加载失败，请再次点击按钮重试。'
-              : '点右上角按钮运行：客户总结汇总商机、报价、订单与回款全貌；跟进建议按规则给出下一步动作'}
+              : '点右上角按钮运行：客户总结汇总报价、订单与回款全貌；跟进建议按规则给出下一步动作'}
           />
         </SectionCard>
       )}

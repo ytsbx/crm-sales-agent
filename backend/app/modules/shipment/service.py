@@ -306,10 +306,23 @@ async def upsert_shipment(session: AsyncSession, row: dict, *, now: datetime) ->
     io_id = row.get("io_id")
     if io_id is None:
         raise AppError(ErrorCode.PARAM_ERROR, "出库单缺少 io_id，无法防重落账", 422)
-    digest = _digest(row)
     existing = (
         await session.execute(select(JstShipment).where(JstShipment.io_id == int(io_id)))
     ).scalars().first()
+    row = dict(row)
+    created = _dt(row.get("created"))
+    if row.get("created") and created is None:
+        raise AppError(ErrorCode.PARAM_ERROR, "聚水潭出库单建单时间无效", 422)
+    if created is not None:
+        row["created"] = created.astimezone(LOCAL).strftime(FORMAT)
+    elif existing is not None and (existing.raw or {}).get("created"):
+        # Older readers may omit created; never erase a known source creation time.
+        row["created"] = existing.raw["created"]
+    if "currency" not in row and existing is not None and (existing.raw or {}).get("currency"):
+        row["currency"] = existing.raw["currency"]
+    if str(row.get("currency") or "").strip().upper() not in ("", "CNY", "RMB"):
+        raise AppError(ErrorCode.PARAM_ERROR, "聚水潭出库单仅支持人民币，非人民币单据拒绝同步", 422)
+    digest = _digest(row)
     amount_status, issues, line_ok = amount_check(row)
     if existing is None:
         # shop_id/status 是非空列：先给值再 flush，避免插入瞬间违反约束
@@ -940,7 +953,7 @@ async def rebind_customer(
 async def related_unattributed(session: AsyncSession, *, shipment_id: int,
                                day_start: datetime | None = None,
                                supply_only: bool | None = None,
-                               kind: str | None = None) -> dict:
+                               kind: str | None = None, by_created: bool = False) -> dict:
     """认领弹窗候选：供销单优先「同一家分销商」，其余「同店 + 同买家号」，
     没有买家号时回退「同店 + 同收件人 + 同电话」。
 
@@ -968,8 +981,12 @@ async def related_unattributed(session: AsyncSession, *, shipment_id: int,
               func.coalesce(func.trim(JstShipment.sales_staff_name), "") == "")
              if kind == "owner" else (JstShipment.customer_id.is_(None),))
     if day_start is not None:
-        stmt = stmt.where(JstShipment.io_date >= day_start,
-                          JstShipment.io_date < day_start + timedelta(days=1))
+        if by_created:
+            await _assert_board_dates_ready(session)
+            stmt = stmt.where(*_board_date_filters(day_start, day_start + timedelta(days=1)))
+        else:
+            stmt = stmt.where(JstShipment.io_date >= day_start,
+                              JstShipment.io_date < day_start + timedelta(days=1))
     if supply_only is True:
         stmt = stmt.where(func.coalesce(JstShipment.order_type, "").ilike(f"%{SUPPLY_KEYWORD}%"))
     elif supply_only is False:
@@ -1132,6 +1149,7 @@ def serialize_shipment(row: JstShipment, *, customer_name: str | None = None,
         "crm_order_id": crm_order_id, "crm_order_no": crm_order_no,
         "shop_id": row.shop_id, "shop_name": row.shop_name,
         "io_date": row.io_date.isoformat() if row.io_date else None,
+        "source_created_at": (row.raw or {}).get("created"),
         "status": row.status, "order_type": row.order_type,
         "drp_co_id_from": row.drp_co_id_from, "distributor_name": distributor_name, "labels": row.labels,
         "buyer_id": row.buyer_id, "shop_buyer_id": row.shop_buyer_id,
@@ -1210,10 +1228,11 @@ async def list_shipments(session: AsyncSession, *, date_from=None, date_to=None,
         ).exists())
     if exclude_voided and not board_only:
         stmt = stmt.where(JstShipment.status.notin_(VOID_STATUSES))
+    date_column = _board_created_column() if board_only else JstShipment.io_date
     if date_from:
-        stmt = stmt.where(JstShipment.io_date >= date_from)
+        stmt = stmt.where(date_column >= (_board_time(date_from) if board_only else date_from))
     if date_to:
-        stmt = stmt.where(JstShipment.io_date <= date_to)
+        stmt = stmt.where(date_column <= (_board_time(date_to, microseconds=True) if board_only else date_to))
     if status:
         stmt = stmt.where(JstShipment.status == status)
     if status_in:
@@ -1298,7 +1317,7 @@ async def list_shipments(session: AsyncSession, *, date_from=None, date_to=None,
         .join(filtered, filtered.c.id == JstShipmentItem.shipment_id)
     )).scalar_one()
     rows = (await session.execute(
-        stmt.order_by(JstShipment.io_date.desc(), JstShipment.id.desc())
+        stmt.order_by(date_column.desc(), JstShipment.id.desc())
         .offset((page - 1) * page_size).limit(page_size)
     )).scalars().all()
     customer_ids = {r.customer_id for r in rows if r.customer_id}
@@ -1547,7 +1566,30 @@ def _board_filters(owner_ids: list[int] | None) -> list:
     return filters
 
 
-SKU_STATUS_LABELS = {"all": ("Confirmed", "WaitConfirm"), "confirmed": ("Confirmed",), "wait": ("WaitConfirm",)}
+def _board_created_column():
+    # Canonical JST local time in the existing JSON snapshot; no schema migration.
+    return JstShipment.raw["created"].as_string()
+
+
+def _board_time(value: datetime, *, microseconds: bool = False) -> str:
+    value = value.replace(tzinfo=LOCAL) if value.tzinfo is None else value.astimezone(LOCAL)
+    return value.strftime(FORMAT + (".%f" if microseconds else ""))
+
+
+def _board_date_filters(start: datetime, end: datetime) -> list:
+    return [_board_created_column() >= _board_time(start), _board_created_column() < _board_time(end)]
+
+
+async def _assert_board_dates_ready(session: AsyncSession) -> None:
+    missing = (await session.execute(select(JstShipment.id).where(
+        *_board_filters(None),
+        or_(_board_created_column().is_(None), _board_created_column() == ""),
+    ).limit(1))).scalar_one_or_none()
+    if missing is not None:
+        raise AppError(ErrorCode.VERSION_CONFLICT, "出库单建单日期尚未补齐，请联系管理员完成同步后重试", 409)
+
+
+SKU_STATUS_LABELS = {"all": None, "confirmed": ("Confirmed",), "wait": ("WaitConfirm",)}
 
 
 async def _board_rankings(
@@ -1562,7 +1604,7 @@ async def _board_rankings(
     # 2026-12-11 主人口径：待确认（WaitConfirm）也计入 SKU 汇总，界面可按状态筛选。
     # 只影响「按 SKU 汇总」这一块，客户/业务员榜的张数与金额口径不动。
     statuses = SKU_STATUS_LABELS.get(sku_status, SKU_STATUS_LABELS["all"])
-    confirmed_ids = [row.id for row in rows if row.status in statuses]
+    confirmed_ids = [row.id for row in rows if statuses is None or row.status in statuses]
     sku = JstShipmentItem.sku_id
     qty = func.sum(JstShipmentItem.qty).label("qty")
     products = (await session.execute(
@@ -1639,14 +1681,14 @@ async def _board_amounts(session: AsyncSession, rows: list[JstShipment]):
     # rows 本身已排除作废/删除态。
     supply_orders = {r.o_id for r in rows if r.o_id is not None
                      and SUPPLY_KEYWORD in (r.order_type or "")}
-    # 已付金额归到全局第一张有出库日期的有效出库单，跨日或分批只记一次。
+    # 已付金额归到全局最早建单的有效出库单，确认后不迁日，分批只记一次。
     first_shipments = {}
     if supply_orders:
         first_rows = (await session.execute(
             select(JstShipment.o_id, JstShipment.id)
             .where(JstShipment.o_id.in_(supply_orders), JstShipment.status.notin_(BOARD_VOID_STATUSES),
-                   _supply_shipment_filter(), JstShipment.io_date.is_not(None))
-            .order_by(JstShipment.io_date, JstShipment.id)
+                   _supply_shipment_filter(), _board_created_column().is_not(None))
+            .order_by(_board_created_column(), JstShipment.id)
         )).all()
         for oid, shipment_id in first_rows:
             first_shipments.setdefault(oid, shipment_id)
@@ -1714,6 +1756,7 @@ async def board_shipments(
     customer_view = view == "customers"
     if customer_view and not user.has("customer:view"):
         raise AppError(ErrorCode.FORBIDDEN, "没有查看客户的权限", 403)
+    await _assert_board_dates_ready(session)
     is_product = view == "products"
     is_unassigned = entry == "unassigned" and not is_product
     entry_id = None
@@ -1740,7 +1783,7 @@ async def board_shipments(
     items, total, _ = await list_shipments(
         session, date_from=start, date_to=start + timedelta(days=1, microseconds=-1),
         supply_only=supply_only if not is_product else None,
-        status_in=list(SKU_STATUS_LABELS.get(sku_status, SKU_STATUS_LABELS["all"])) if is_product else None,
+        status_in=SKU_STATUS_LABELS.get(sku_status) if is_product else None,
         customer_id=entry_id if customer_view else None,
         sales_owner_id=entry_id if not (customer_view or is_product) else None,
         owner_none=(is_unassigned or staff_name is not None) and not customer_view,
@@ -1757,7 +1800,7 @@ async def board_shipments(
             select(JstShipment).where(JstShipment.id.in_([item["id"] for item in items])),
         )).scalars().all()
         amounts, first_shipments = await _board_amounts(session, models)
-    fields = ("id", "io_id", "o_id", "shop_name", "io_date", "status", "distributor_name",
+    fields = ("id", "io_id", "o_id", "shop_name", "io_date", "source_created_at", "status", "distributor_name",
               "drp_co_id_from", "sales_name", "sales_staff_name", "sales_owner_id", "items_brief",
               "customer_id", "customer_name", "crm_order_id", "crm_order_no")
     result = []
@@ -1791,7 +1834,7 @@ async def board_shipments(
     if customer_view and is_unassigned and supply_only:
         rows = (await session.execute(
             select(JstShipment).where(
-                JstShipment.io_date >= start, JstShipment.io_date < start + timedelta(days=1),
+                *_board_date_filters(start, start + timedelta(days=1)),
                 *_board_filters(owner_ids),
                 JstShipment.customer_id.is_(None),
                 _supply_shipment_filter(),
@@ -1806,16 +1849,17 @@ async def daily_board(
     session: AsyncSession, *, start: datetime, end: datetime, ranking_user: CurrentUser | None = None,
     sku_status: str = "all", include_rankings: bool = True,
 ) -> dict:
-    """每日出货榜：按归属业务员聚合 [start, end) 出库日的非作废单。
+    """每日出货榜：按源单创建时间归日，待出库计入，作废/取消剔除。
 
     2026-12-10 主人口径：供销单＝电商渠道供货（分销商在淘宝/抖音/拼多多等店卖，
     向我们要货），这类单不归某个业务员，单独成「供销渠道」一栏按分销商汇总；
     个人榜只算线下批发等自营单，两个口径的张数、金额都分开给。
     """
+    await _assert_board_dates_ready(session)
     owner_ids = await scoped_owner_ids(session, ranking_user) if ranking_user is not None else None
     rows = (await session.execute(
         select(JstShipment).where(
-            JstShipment.io_date >= start, JstShipment.io_date < end,
+            *_board_date_filters(start, end),
             *_board_filters(owner_ids),
         )
     )).scalars().all()

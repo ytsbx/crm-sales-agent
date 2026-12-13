@@ -1,0 +1,221 @@
+"""聚水潭业务目标：建单日、已知金额与缺口分开；绝不冒充财务回款或净额。"""
+from datetime import UTC, datetime
+from decimal import Decimal
+
+from sqlalchemy import or_, select
+
+from app.core.audit import write_audit
+from app.core.data_scope import department_member_ids, ensure_in_scope, scoped_owner_ids
+from app.core.errors import AppError, ErrorCode
+from app.core.timebase import to_business
+from app.modules.analytics.model import SalesTarget
+from app.modules.analytics.targets import normalize_period, upsert_target
+from app.modules.shipment.model import JstShipment
+from app.modules.shipment.service import BOARD_VOID_STATUSES, SUPPLY_KEYWORD, _board_amounts, _dt
+from app.modules.user.model import Department, User
+
+BASIS = "jst_created_business"
+NOTE = "按聚水潭出库单建单日计，待出库计入，作废/取消剔除；线下取应付金额，供销另列按订单已付去重。本金额未扣售后退款，不是财务确认回款。"
+
+
+def manager(user):
+    return "admin" in user.roles or ("sales_manager" in user.roles and user.has("task:manage"))
+
+
+def require_manager(user):
+    if not manager(user):
+        raise AppError(ErrorCode.FORBIDDEN, "仅管理员或有任务管理权限的销售主管可维护目标和审核计划", 403)
+
+
+async def owner_scope(session, user):
+    # 与销售任务规则一致：其它角色即便 all 也不能借计划读取全员任务。
+    if not manager(user):
+        return [user.id]
+    return await scoped_owner_ids(session, user)
+
+
+def money(value):
+    return str(Decimal(str(value or 0)).quantize(Decimal("0.01")))
+
+
+def _bucket():
+    return {"known_amount": Decimal(0), "shipment_count": 0, "missing_amount_count": 0,
+            "missing_date_count": 0, "unsupported_currency_count": 0, "unassigned_count": 0,
+            "detail": []}
+
+
+def _merge(buckets):
+    result = _bucket()
+    for bucket in buckets:
+        for key in result:
+            if key == "detail":
+                result[key].extend(bucket[key])
+            else:
+                result[key] += bucket[key]
+    return result
+
+
+async def overview(session, user, period):
+    period = normalize_period(period)
+    scope = await owner_scope(session, user)
+    people_stmt = select(User).where(User.status == "active").order_by(User.name, User.id)
+    if scope is not None:
+        people_stmt = people_stmt.where(User.id.in_(scope))
+    people = list((await session.scalars(people_stmt)).all())
+    people_names = {person.id: person.name for person in people}
+    targets_stmt = select(SalesTarget).where(SalesTarget.period == period, SalesTarget.deleted_at.is_(None))
+    targets = list((await session.scalars(targets_stmt)).all())
+    visible_targets = []
+    department_members = {}
+    for target in targets:
+        if target.user_id is not None:
+            if scope is None or target.user_id in scope:
+                visible_targets.append(target)
+        elif target.department_id is not None and manager(user):
+            members = await department_member_ids(session, target.department_id)
+            if scope is None or (members and set(members).issubset(scope)):
+                visible_targets.append(target)
+                department_members[target.department_id] = members
+        elif scope is None and manager(user):
+            visible_targets.append(target)
+
+    stmt = select(JstShipment).where(JstShipment.status.notin_(BOARD_VOID_STATUSES))
+    if scope is not None:
+        stmt = stmt.where(JstShipment.sales_owner_id.in_(scope))
+    shipments = list((await session.scalars(stmt)).all())
+    # 缺少业务员的单据可能属于任何个人。只返回全局待核状态，不泄露他人明细。
+    unresolved = list((await session.scalars(select(JstShipment.raw).where(
+        JstShipment.status.notin_(BOARD_VOID_STATUSES), JstShipment.sales_owner_id.is_(None),
+        or_(JstShipment.order_type.is_(None), ~JstShipment.order_type.contains(SUPPLY_KEYWORD))))).all())
+    attribution_pending = any(_dt((raw or {}).get("created")) is None
+        or to_business(_dt(raw["created"])).strftime("%Y-%m") == period for raw in unresolved)
+    # 日期缺失不能用 io_date 顶替；先保留缺口，不擅自划入某月。
+    selected = []
+    missing_dates = []
+    for shipment in shipments:
+        created = _dt((shipment.raw or {}).get("created"))
+        if created is None:
+            missing_dates.append(shipment)
+        elif to_business(created).strftime("%Y-%m") == period:
+            selected.append(shipment)
+    counted, first = await _board_amounts(session, selected)
+    offline = {}
+    supply = _bucket()
+    for shipment in selected + missing_dates:
+        is_supply = SUPPLY_KEYWORD in (shipment.order_type or "")
+        bucket = supply if is_supply else offline.setdefault(shipment.sales_owner_id, _bucket())
+        created = _dt((shipment.raw or {}).get("created"))
+        if created is None:
+            bucket["missing_date_count"] += 1
+            continue
+        bucket["shipment_count"] += 1
+        if shipment.sales_owner_id is None:
+            bucket["unassigned_count"] += 1
+        raw = shipment.raw or {}
+        currency_ok = str(raw.get("currency") or "").upper().strip() in ("", "CNY", "RMB")
+        amount = counted.get(shipment.id) if currency_ok else None
+        later_supply_batch = is_supply and shipment.o_id is not None and first.get(shipment.o_id) != shipment.id
+        if not currency_ok:
+            bucket["unsupported_currency_count"] += 1
+        elif amount is None and not later_supply_batch:
+            bucket["missing_amount_count"] += 1
+        if amount is not None:
+            bucket["known_amount"] += amount
+        bucket["detail"].append({"io_id": str(shipment.io_id), "order_id": str(shipment.o_id) if shipment.o_id else None,
+            "created_date": to_business(created).isoformat(), "status": shipment.status,
+            "amount": money(amount) if amount is not None else None,
+            "amount_note": "分批已在首张计入" if later_supply_batch else ("非人民币，拒绝计入" if not currency_ok else None),
+            "sales_owner_id": shipment.sales_owner_id})
+    department_names = dict((await session.execute(select(Department.id, Department.name))).all()) if manager(user) else {}
+    department_options = []
+    for did, name in department_names.items():
+        members = department_members.get(did)
+        if members is None:
+            members = await department_member_ids(session, did)
+        if scope is None or (members and set(members).issubset(scope)):
+            department_options.append({"id": did, "name": name})
+    all_offline = _merge(offline.values())
+    rows = []
+
+    def make_row(target, uid=None, did=None):
+        if uid is not None:
+            data = offline.get(uid, _bucket())
+            name = people_names.get(uid, f"员工编号 {uid}")
+        elif did is not None:
+            data = _merge(offline.get(member, _bucket()) for member in department_members.get(did, []))
+            name = department_names.get(did, f"部门编号 {did}")
+        else:
+            data = all_offline
+            name = "全公司（线下业务）"
+        legacy = target is not None and target.assess_basis != BASIS
+        amount_target = target.sales_target if target is not None and not legacy else None
+        missing = data["missing_date_count"] + data["missing_amount_count"] + data["unsupported_currency_count"]
+        owner_pending = attribution_pending and (uid is not None or did is not None)
+        actual = None if missing or owner_pending else money(data["known_amount"])
+        rows.append({"target_id": target.id if target else None, "period": period,
+            "user_id": uid, "department_id": did, "user_name": name,
+            "target_amount": money(amount_target) if amount_target is not None else None,
+            "known_amount": money(data["known_amount"]), "actual_amount": actual,
+            "remaining_amount": money(max(Decimal(0), amount_target - data["known_amount"])) if amount_target is not None else None,
+            "achievement": float(data["known_amount"] / amount_target) if amount_target and not missing and not owner_pending else None,
+            "complete": not bool(missing or owner_pending), "legacy_target": legacy,
+            "attribution_pending": owner_pending,
+            "updated_at": (target.updated_at or target.created_at).isoformat() if target else None,
+            "new_customer_target": target.new_customer_target if target else 0,
+            "repeat_customer_target": money(target.repeat_customer_target) if target else "0.00",
+            **{key: value for key, value in data.items() if key not in ("known_amount", "detail")}})
+
+    seen = set()
+    for target in visible_targets:
+        make_row(target, target.user_id, target.department_id)
+        seen.add((target.user_id, target.department_id))
+    for uid in sorted(set(people_names) | {uid for uid in offline if uid is not None}):
+        if (uid, None) not in seen:
+            make_row(None, uid)
+    if scope is None and (None, None) not in seen:
+        make_row(None)
+    # 对本人只返回本人能看的单据数据，不泄露全公司未归属数量。
+    details = [item for bucket in offline.values() for item in bucket["detail"]]
+    return {"period": period, "assess_basis": BASIS, "note": NOTE, "computed_at": datetime.now(UTC).isoformat(),
+        "can_manage": manager(user), "rows": rows, "details": details,
+        "people": [{"id": person.id, "name": person.name} for person in people],
+        "departments": department_options, "can_set_company": scope is None and manager(user),
+        "supply": {key: (money(value) if key == "known_amount" else value) for key, value in supply.items() if key != "detail"} if scope is None else None,
+        "unassigned": {key: (money(value) if key == "known_amount" else value) for key, value in offline.get(None, _bucket()).items() if key != "detail"} if scope is None else None,
+        "customer_metrics_note": "历史成交及客户对应尚未核全，新客首单和老客净额暂不计算达成率；原目标保留。",
+        "refund_note": "售后退款未纳入本业绩金额，不能作为扣退款后的净额。"}
+
+
+async def save_goal(session, user, payload):
+    require_manager(user)
+    scope = await owner_scope(session, user)
+    uid, did = payload.user_id, payload.department_id
+    if uid is not None:
+        await ensure_in_scope(session, user, owner_id=uid, label="目标员工")
+    elif did is not None:
+        members = await department_member_ids(session, did)
+        if scope is not None and (not members or not set(members).issubset(scope)):
+            raise AppError(ErrorCode.FORBIDDEN, "目标部门不在你的管理范围内", 403)
+    elif scope is not None:
+        raise AppError(ErrorCode.FORBIDDEN, "全公司目标仅限全公司管理范围", 403)
+    # 锁定同作用域的目标；未设版本的新增请求不能静默覆盖既有目标。
+    from app.modules.task.scanning import _advisory_scan_lock
+    await _advisory_scan_lock(session, f"sales-goal:{payload.period}:{uid}:{did}")
+    existing = (await session.scalars(select(SalesTarget).where(
+        SalesTarget.period == normalize_period(payload.period), SalesTarget.user_id == uid,
+        SalesTarget.department_id == did, SalesTarget.deleted_at.is_(None)).with_for_update()
+        .execution_options(populate_existing=True))).first()
+    if existing is not None and payload.expected_updated_at is None:
+        raise AppError(ErrorCode.VERSION_CONFLICT, "该目标已存在，请刷新后修改", 409)
+    row, created, before = await upsert_target(session, user=user, period=payload.period, user_id=uid,
+        department_id=did, new_customer_target=existing.new_customer_target if existing else 0,
+        repeat_customer_target=existing.repeat_customer_target if existing else Decimal(0),
+        sales_target=payload.amount, remark=existing.remark if existing else None,
+        expected_updated_at=payload.expected_updated_at, assess_basis=BASIS)
+    row.assess_basis = BASIS
+    await write_audit(session, operator_id=user.id, action="create" if created else "update",
+        business_type="sales_target", business_id=row.id, before=before,
+        after={"period": row.period, "user_id": uid, "department_id": did,
+               "amount": money(row.sales_target), "assess_basis": BASIS})
+    await session.flush()
+    return {"id": row.id, "updated_at": row.updated_at.isoformat(), "assess_basis": BASIS}

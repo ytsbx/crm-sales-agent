@@ -116,7 +116,8 @@ async def test_actual_quote_draft_can_be_created_without_oa_and_not_duplicated(c
     result=await service.create_quote_from_inquiry(session,inquiry=inquiry,user=USER,
         unit_cost=Decimal('5'),quoted_price=Decimal('10'))
     assert result['quote'].status=='draft'
-    assert result['quote'].opportunity_id == inquiry.opportunity_id == opportunity_id
+    assert result['quote'].opportunity_id is None
+    assert inquiry.opportunity_id == opportunity_id
     assert result['version'].approval_status=='not_submitted'
     assert result['item'].inquiry_id==42
     with pytest.raises(AppError,match='已关联报价'):

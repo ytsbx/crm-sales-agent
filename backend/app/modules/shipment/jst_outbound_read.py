@@ -12,10 +12,10 @@ from pathlib import Path
 import sys
 
 MAIN_FIELDS = (
-    'io_id', 'o_id', 'so_id', 'shop_id', 'shop_name', 'io_date', 'modified', 'status',
+    'io_id', 'o_id', 'so_id', 'shop_id', 'shop_name', 'created', 'io_date', 'modified', 'status',
     'order_type', 'drp_co_id_from', 'labels', 'buyer_id', 'shop_buyer_id',
     'receiver_name', 'receiver_mobile', 'pay_amount', 'buyer_paid_amount',
-    'freight', 'free_amount', 'ts', 'creator_name', 'order_staff_name', 'logistics_company', 'l_id',
+    'freight', 'free_amount', 'ts', 'creator_name', 'order_staff_name', 'logistics_company', 'l_id', 'currency',
 )
 ITEM_FIELDS = ('ioi_id', 'sku_id', 'name', 'qty', 'sale_price', 'sale_amount',
                'buyer_paid_amount', 'sale_base_price', 'order_base_price')
@@ -58,9 +58,12 @@ def main():
         request = {
             'page_index': page,
             'page_size': 50,
-            'modified_begin': params['modified_begin'],
-            'modified_end': params['modified_end'],
         }
+        for key in ('modified_begin', 'modified_end', 'io_ids'):
+            if key in params:
+                request[key] = params[key]
+        if not request.get('io_ids') and not (request.get('modified_begin') and request.get('modified_end')):
+            raise ValueError('Outbound query requires an ID list or a complete time window')
         if params.get('date_type') is not None:
             request['date_type'] = int(params['date_type'])
         result = client._signed_request('POST', '/open/orders/out/simple/query', request, log_to_db=False)

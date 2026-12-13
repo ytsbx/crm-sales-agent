@@ -353,7 +353,7 @@ async def create_order_from_quote(
     order = SalesOrder(
         order_no=await generate_order_no(session),
         customer_id=quote.customer_id,
-        opportunity_id=quote.opportunity_id,
+        opportunity_id=None,
         quote_id=quote.id,
         quote_version_id=version.id,
         owner_id=owner_id or user_id,

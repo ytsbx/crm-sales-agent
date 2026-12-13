@@ -32,7 +32,6 @@ for (const [file, mutation, action] of [
   ['cases/CasesPage.tsx', 'submitMutation'],
   ['cases/CasesPage.tsx', 'reviseMutation'],
   ['product/ProductInsightsPage.tsx', 'submitMutation'],
-  ['product/ProductDetailPage.tsx', 'toggleMutation'],
   ['order/OrderDetailPage.tsx', 'repurchaseMutation'],
 ]) {
   test(`${file}: ${mutation} requests are reachable only through confirmation`, () => {
@@ -93,25 +92,11 @@ for (const [file, mutation, action] of [
 
 // 产品详情把套装启停的 mutate 作为 onToggle 传给子组件；真正按钮在子组件里，
 // 必须由 Popconfirm 的 onConfirm 包住，不能挂在按钮 onClick 上首击即发。
-test('product/ProductBundlesPanel.tsx: onToggle runs only after confirmation', () => {
-  const file = 'product/ProductBundlesPanel.tsx'
-  const source = ts.createSourceFile(file, readFileSync(new URL(`../frontend/src/modules/${file}`, import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
-  let confirmed = false
-  let firstClick = false
-  function visit(node) {
-    if (ts.isJsxAttribute(node)) {
-      const name = node.name.getText(source)
-      const text = node.getText(source)
-      if (name === 'onConfirm' && text.includes('onToggle')) {
-        if (node.parent.parent.tagName?.getText(source) === 'Popconfirm') confirmed = true
-      }
-      if (name === 'onClick' && text.includes('onToggle')) firstClick = true
-    }
-    ts.forEachChild(node, visit)
+test('JST sourced product status has no writable toggle', () => {
+  for (const file of ['ProductDetailPage.tsx', 'ProductBundlesPanel.tsx']) {
+    const source=readFileSync(new URL(`../frontend/src/modules/product/${file}`,import.meta.url),'utf8')
+    assert.doesNotMatch(source, /toggleMutation|onToggle/)
   }
-  visit(source)
-  assert.ok(confirmed, 'onToggle must be bound to Popconfirm onConfirm')
-  assert.equal(firstClick, false, 'onToggle must not run on the initial click')
 })
 
 // 自动待办扫描的确认按钮搬到了子组件：SettingsPage 只把 `onScan` 回调传下去，

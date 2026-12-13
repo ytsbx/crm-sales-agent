@@ -136,7 +136,7 @@ async def test_zero_permission_user_runs_no_module_query(db_session):
     data = await _search(db_session, user, "宏远")
 
     groups = _groups(data)
-    assert set(groups) == {"customer", "opportunity", "quote", "order", "lead", "contact"}
+    assert set(groups) == {"customer", "quote", "order", "lead", "contact"}
     assert all(group["denied"] is True for group in groups.values())
     assert data["total"] == 0
     assert all(group["items"] == [] for group in groups.values())
@@ -157,7 +157,7 @@ async def test_each_group_requires_its_own_module_permission(db_session):
 
     assert groups["customer"]["denied"] is False and len(groups["customer"]["items"]) == 1
     assert groups["contact"]["denied"] is False and len(groups["contact"]["items"]) == 1
-    for name in ("opportunity", "quote", "order", "lead"):
+    for name in ("quote", "order", "lead"):
         assert groups[name]["denied"] is True, name
         assert groups[name]["items"] == [], name
 

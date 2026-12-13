@@ -20,6 +20,8 @@ def test_only_requested_jobs_are_started(monkeypatch,general,oa,expected):
     monkeypatch.setattr(module.settings,'wecom_callback_token','')
     module.start_scheduler()
     ids=[call.kwargs['id'] for call in fake.add_job.call_args_list]
+    if general:
+        expected = expected | {"sales_week_plan_drafts"}
     assert set(ids)==expected
     assert len(ids)==len(set(ids))
     assert fake.start.call_count==bool(expected)
@@ -83,7 +85,7 @@ def test_jst_order_read_sync_can_run_without_general_scheduler(monkeypatch):
     monkeypatch.setattr(module, 'scheduler', fake)
     for field in (
         'scheduler_enabled', 'scheduler_oa_sync_enabled', 'jst_product_sync_enabled',
-        'jst_shipment_sync_enabled', 'jst_product_writeback_enabled',
+        'jst_shipment_sync_enabled',
     ):
         monkeypatch.setattr(module.settings, field, False)
     monkeypatch.setattr(module.settings, 'wecom_callback_token', '')

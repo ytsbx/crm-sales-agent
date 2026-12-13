@@ -117,7 +117,7 @@ export const MENU_GROUPS: MenuGroup[] = [
         icon: IconBarChartHStroked,
         ready: true,
         // 各分析接口的权限不同，任一可看即给入口
-        permission: ['customer:view', 'opportunity:view', 'quote:view', 'payment:view', 'product:view'],
+        permission: ['customer:view', 'quote:view', 'payment:view', 'product:view'],
       },
     ],
   },

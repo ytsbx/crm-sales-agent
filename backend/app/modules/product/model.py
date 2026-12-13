@@ -121,6 +121,9 @@ class Sku(Base, IdMixin, TimestampMixin):
     # 这一组是「产品身份卡」模板里业务员要填的销售资料，聚水潭没有来源，
     # 只由人在 CRM 里维护；不参与聚水潭同步覆盖判定。
     #: 标配清单：名称 + 外径/长度，不写克重。
+    unit_gross_weight: Mapped[Decimal | None] = mapped_column(Numeric(12, 3), nullable=True)
+    unit_net_weight: Mapped[Decimal | None] = mapped_column(Numeric(12, 3), nullable=True)
+    material_attributes: Mapped[dict | None] = mapped_column(JSONType, nullable=True)
     standard_package: Mapped[str | None] = mapped_column(String(500), nullable=True)
     #: 交期（自然日，下单到出货）。
     lead_time_days: Mapped[int | None] = mapped_column(BigInteger, nullable=True)

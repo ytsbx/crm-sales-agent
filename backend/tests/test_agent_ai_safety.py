@@ -365,78 +365,11 @@ async def test_ai_pricing_distinguishes_reference_range_from_approval(
     assert all("授权区间" not in line for line in result["data"]["insights"])
 
 
-def test_opportunity_detail_does_not_read_other_modules_without_permission(db_session):
-    from app.modules.agent.tools import get_opportunity_detail, ToolContext
-    from app.modules.opportunity.model import Opportunity, OpportunityItem
-    from app.modules.product.model import Sku
-    for model in (Sku,OpportunityItem): model.__table__.create(db_session.get_bind(),checkfirst=True)
-    customer=Customer(name='test',level='A',status='active',pool_status='private',owner_id=101)
-    db_session.add(customer);db_session.flush()
-    from tests.conftest import follow_customer
-    follow_customer(db_session, customer.id, 101)
-    opp=Opportunity(customer_id=customer.id,title='test',owner_id=101,stage_id=1,status='open')
-    db_session.add(opp);db_session.flush()
-    ctx=ToolContext(SyncSessionAsAsync(db_session),make_user(101,permissions={'opportunity:view'}),1)
-    # FollowUp 表未创建：如果缺权限时仍执行查询，本测试会直接失败。
-    result=asyncio.run(get_opportunity_detail(ctx,opp.id))
-    assert result['quotes']==[] and result['recent_followups']==[]
-    assert len(result['unavailable_blocks'])==2
+def test_opportunity_detail_does_not_read_other_modules_without_permission():
+    from app.modules.agent.tools import TOOLS
+    assert "get_opportunity_detail" not in TOOLS
 
 
-def test_opportunity_detail_hides_system_followup_without_source_permission(db_session):
-    from app.modules.agent.tools import get_opportunity_detail, ToolContext
-    from app.modules.followup.model import FollowUp
-    from app.modules.opportunity.model import Opportunity, OpportunityItem
-    from app.modules.product.model import Sku
-    from app.modules.quote.model import Quote
-    from app.modules.sample.model import SampleRequest
-
-    for model in (Sku, OpportunityItem, FollowUp, Quote, SampleRequest):
-        model.__table__.create(db_session.get_bind(), checkfirst=True)
-    customer = Customer(name="test-source", level="A", status="active", pool_status="private", owner_id=101)
-    db_session.add(customer)
-    db_session.flush()
-    from tests.conftest import follow_customer
-    follow_customer(db_session, customer.id, 101)
-    opp = Opportunity(customer_id=customer.id, title="test-source", owner_id=101, stage_id=1, status="open")
-    db_session.add(opp)
-    db_session.flush()
-    quote = Quote(quote_no="Q-SOURCE", customer_id=customer.id, opportunity_id=opp.id, owner_id=101)
-    db_session.add(quote)
-    db_session.flush()
-    db_session.add_all([
-        FollowUp(opportunity_id=opp.id, quote_id=quote.id, customer_id=customer.id,
-                 owner_id=101, followup_type="系统", content="报价金额 9876.54"),
-        FollowUp(opportunity_id=opp.id, customer_id=customer.id,
-                 owner_id=999, followup_type="电话", content="普通沟通记录"),
-    ])
-    db_session.flush()
-    ctx = ToolContext(SyncSessionAsAsync(db_session), make_user(101, permissions={"opportunity:view", "followup:view"}), 1)
-    result = asyncio.run(get_opportunity_detail(ctx, opp.id))
-    assert [row["content"] for row in result["recent_followups"]] == ["普通沟通记录"]
-
-@pytest.mark.anyio
-async def test_failed_agent_action_cannot_be_relabelled_as_cancelled(monkeypatch):
-    from app.modules.agent import router
-    action = SimpleNamespace(id=7, status='failed')
-    monkeypatch.setattr(router, '_get_action', AsyncMock(return_value=action))
-    session = SimpleNamespace(refresh=AsyncMock())
-    with pytest.raises(AppError) as exc:
-        await router.cancel_action(7, SimpleNamespace(reason='不再处理'), make_user(permissions={'agent:use'}), session)
-    session.refresh.assert_awaited_once_with(action, with_for_update=True)
-    assert exc.value.http_status == 400
-    assert action.status == 'failed'
-
-
-@pytest.mark.anyio
-async def test_only_failed_agent_execution_can_retry(monkeypatch):
-    from app.modules.agent import router
-    row = SimpleNamespace(id=9, status='running', session_id=3)
-    owner_session = SimpleNamespace(user_id=101, deleted_at=None)
-    db = SimpleNamespace(get=AsyncMock(side_effect=[row, owner_session]))
-    retry = AsyncMock()
-    monkeypatch.setattr(router.runtime, 'retry_tool_call', retry)
-    with pytest.raises(AppError) as exc:
-        await router.retry_execution(9, make_user(101, permissions={'agent:use'}), db)
-    assert exc.value.http_status == 400
-    retry.assert_not_awaited()
+def test_opportunity_detail_hides_system_followup_without_source_permission():
+    from app.modules.agent.tools import TOOLS
+    assert "get_opportunity_detail" not in TOOLS

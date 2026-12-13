@@ -117,7 +117,7 @@ def not_deleted(stmt: Select) -> Select:
 def in_flight_business_clause():
     """客户是否还有「在途业务」。
 
-    只有存在未结束的业务时才值得催跟进：开放商机、已发送/已接受的报价、
+    只有存在未结束的业务时才值得催跟进：已发送/已接受的报价、
     在途打样、未完成订单、未收清应收、待处理需求（询盘）。
     从没进过业务的导入联系人、只记过一条跟进但没有后续业务的客户，都不算。
     """
@@ -129,11 +129,6 @@ def in_flight_business_clause():
     from app.modules.sample.model import SampleRequest
 
     return or_(
-        select(Opportunity.id).where(
-            Opportunity.customer_id == Customer.id,
-            Opportunity.deleted_at.is_(None),
-            Opportunity.status == "open",
-        ).exists(),
         select(Quote.id).where(
             Quote.customer_id == Customer.id,
             Quote.deleted_at.is_(None),
@@ -403,24 +398,6 @@ async def customer_overview(
     opportunity_rows: list = []
     opportunity_total: int | None = None
     open_opportunities: int | None = None
-    if can("opportunity:view"):
-        opp_base = scoped(
-            select(Opportunity, OpportunityStage.name)
-            .outerjoin(OpportunityStage, OpportunityStage.id == Opportunity.stage_id)
-            .where(
-                Opportunity.customer_id == customer_id,
-                Opportunity.deleted_at.is_(None),
-            ),
-            Opportunity,
-        )
-        opportunity_total = await count_of(opp_base)
-        open_opportunities = await count_of(opp_base.where(Opportunity.status == "open"))
-        opportunity_rows = (
-            await session.execute(opp_base.order_by(Opportunity.id.desc()).limit(5))
-        ).all()
-    else:
-        restricted.append("opportunities")
-
     # ── 报价 ──
     quote_rows: list = []
     quote_total: int | None = None

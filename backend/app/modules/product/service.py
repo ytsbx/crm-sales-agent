@@ -144,6 +144,9 @@ def serialize_sku(sku: Sku, *, product_name: str | None = None) -> dict:
         "package_type": sku.package_type,
         "unit": sku.unit,
         # ==== 产品信息卡 · 销售版（2026-12-12）====
+        "unit_gross_weight": _number(sku.unit_gross_weight),
+        "unit_net_weight": _number(sku.unit_net_weight),
+        "material_attributes": sku.material_attributes,
         "standard_package": sku.standard_package,
         "lead_time_days": sku.lead_time_days,
         "unit_cost": _number(sku.unit_cost),

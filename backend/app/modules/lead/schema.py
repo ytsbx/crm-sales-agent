@@ -83,7 +83,7 @@ class LeadConvert(BaseModel):
     #: 撞到同名/相似公司时前端必须显式勾选「确认新建」，否则 409 拦下。
     #: 2026-12-05 主人口径：公司是客户主体，同名一律人工确认，不自动并入。
     duplicate_confirmed: bool = False
-    create_opportunity: bool = False
+    create_opportunity: Literal[False] = False
     opportunity_title: str | None = None
     # 金额字段必须拒绝 NaN/Infinity，并与 opportunities.expected_amount
     # 的 Numeric(16,2) 列保持同一精度；float 会把非有限值放进请求模型。

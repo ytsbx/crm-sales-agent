@@ -799,10 +799,10 @@ async def create_quote(
     payment_terms: str | None = None,
     delivery_terms: str | None = None,
     remark: str | None = None,
-    enforce_opportunity: bool = True,
+    enforce_opportunity: bool = False,
     unconfirmed_out: set[str] | None = None,
 ) -> dict:
-    """从商机（或直接给客户）生成报价单 + V1 版本 + 明细。
+    """按客户生成报价草稿及 V1 版本；明细由现货选品或定制需求添加。
 
     这段逻辑原本写在路由里；抽到 service 是为了让 Agent 工具
     （`create_quote_draft`）和 HTTP 接口共用同一套实现，
@@ -816,40 +816,8 @@ async def create_quote(
     # 口径变了之后，历史外币报价不该再复制出新的外币报价。
     currency = await ensure_currency_allowed(session, currency, label="报价币种")
 
-    # D8（已确认）：正式报价必须关联商机——成交端点挂在商机上（confirm-win），
-    # 不挂商机的报价只能走 convert-to-order 旧路；漏斗/渠道归因/需求明细/价格来源
-    # 快照也都依赖商机。只约束新建，历史数据不追溯。
-    # 复制（clone）走 enforce_opportunity=False：它先建壳、再挂回商机，
-    # 但挂不回（源报价就没有商机且未指定）时由调用方按同一口径拒绝。
-    if opportunity is None and enforce_opportunity:
-        raise AppError(
-            ErrorCode.PARAM_ERROR,
-            "报价必须关联商机——请选择已有商机，或在查价页「选品下单」一键新建快捷商机",
-            422,
-        )
     if opportunity is not None:
-        from app.modules.opportunity import service as opportunity_service
-        opportunity = await opportunity_service.get_visible_opportunity(session, user, opportunity.id)
-        # 客户以**商机**为准（成交端点挂在商机上，漏斗/归因也按商机算）。
-        #
-        # ⚠️ 但请求里若同时给了 customer_id，那它必须跟商机一致 —— 不一致就是
-        # **调用方填错了**（前端选了 A 客户却挂着 B 的商机，或 Agent 工具参数串了）。
-        # 以前这里是**静默覆盖**：请求里的 customer_id 被无声丢掉，报价按商机建出来，
-        # 界面上看不出任何异常，直到有人发现"这单怎么记在另一家头上"。
-        # 主人 2026-10-12 定的口径：不一致就拒，并说清怎么办（与"联系人不属于客户"
-        # 同一套写法）。
-        #
-        # 核对说明：这一条**不是**在堵"能把 A 的商机挂进 B 的报价" —— 那种情况
-        # 本来就发生不了（客户跟着商机走）。它堵的是**参数互相矛盾还被当成成功**。
-        if customer_id is not None and customer_id != opportunity.customer_id:
-            raise AppError(
-                ErrorCode.PARAM_ERROR,
-                f"这次请求里的客户（id={customer_id}）与所选商机「{opportunity.title}」"
-                f"所属的客户（id={opportunity.customer_id}）不是同一家 —— 报价的客户"
-                "以商机为准，请改选本客户的商机，或确认客户后再提交（两个参数必须一致）。",
-                422,
-            )
-        customer_id = opportunity.customer_id
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "商机流程已停用，请选择客户创建报价", 410)
 
     # 客户/联系人必须存在。放在 service 而不是路由：Agent 工具
     # （`create_quote_draft`）直接调这里，绕开路由校验；漏了就会撞 FK
@@ -901,7 +869,7 @@ async def create_quote(
 
     quote = Quote(
         quote_no=await generate_quote_no(session),
-        opportunity_id=opportunity.id if opportunity else None,
+        opportunity_id=None,
         customer_id=customer_id,
         contact_id=contact_id or (opportunity.primary_contact_id if opportunity else None),
         owner_id=owner_id or user.id,
@@ -944,95 +912,7 @@ async def create_quote(
         raise AppError(ErrorCode.PARAM_ERROR, rate_warning, 422)
 
     item_warnings: list[str] = []
-    if opportunity is not None:
-        customer_obj = await session.get(Customer, customer_id)
-        for opp_item in await opportunity_items(session, opportunity.id):
-            # 商机需求明细的 target_price 是「商机币种」口径（一般是人民币），
-            # 而报价可能以外币计价。不折算就会把人民币价当外币价，利润率算错一个量级。
-            target_price, fx_warning = convert_cny_to(
-                opp_item.target_price,
-                to_currency=version.currency,
-            )
-            if fx_warning:
-                item_warnings.append(fx_warning)
-
-            # 产品报价中心第二批（方案 §5 / A05）：拟报价默认带「系统适用价」，
-            # 客户目标价只是谈判参考、单独留在商机明细上，不再直接变成拟报价。
-            # 无适用价时客户目标价只能作为谈判参考，不能落成拟报价金额。
-            sku = await session.get(Sku, opp_item.sku_id)
-            sku_label = sku.sku_code if sku else str(opp_item.sku_id)
-            if sku is not None and sku.moq and opp_item.quantity < sku.moq:
-                item_warnings.append(
-                    f"SKU {sku_label}：数量 {opp_item.quantity} 低于起订量 {sku.moq}，"
-                    f"请与生产确认能否接单（方案 §4.1 MOQ 校验）"
-                )
-            # 方案 §7：需求里的包装/目的地透传进报价上下文并显式提示，
-            # 但物流/包装费用不计入拟报价（避免与附加费用重复计入），由销售在附加费用里补
-            context_bits = []
-            if opp_item.package_requirement:
-                context_bits.append(f"包装要求「{opp_item.package_requirement}」")
-            if opp_item.destination:
-                context_bits.append(f"目的地「{opp_item.destination}」")
-            if context_bits:
-                item_warnings.append(
-                    f"SKU {sku_label}：需求含 {'、'.join(context_bits)}，"
-                    f"物流/包装费用未计入拟报价，请在附加费用中补充"
-                )
-            lookup_values: dict[str, Decimal | None] = {}
-            lookup = await pricing_service.lookup_applicable_price(
-                session,
-                customer=customer_obj,
-                sku_id=opp_item.sku_id,
-                quantity=opp_item.quantity,
-                snapshot_out=lookup_values,
-                # 公海客户不参与专属价：判据已收进
-                # `pricing_service.customer_specific_allowed`（**全项目只此一处**）——
-                # 不传即按客户自动判。原来这里与查价路由各写一份，
-                # 于是 `price_drift` / `refresh_prices` 两个出口漏了（见该函数说明）。
-            )
-            if lookup["status"] == "ok" and lookup["unit_price"] is not None:
-                quoted_price, _ = convert_cny_to(
-                    lookup_values["unit_price"],
-                    to_currency=version.currency,
-                    )
-                item_warnings.append(
-                    f"SKU {sku_label}：拟报价取系统适用价 ¥{lookup['unit_price']}（{lookup['source_label']}），"
-                    f"客户目标价 ¥{target_price} 已单独记录"
-                )
-            else:
-                item_warnings.append(
-                    f"SKU {sku_label}：无系统适用价（待定价），客户目标价"
-                    f"{target_price if target_price is not None else '未提供'} 仅作参考；"
-                    "未加入报价明细，请在报价页手工定价后添加"
-                )
-                # 目标价不是客户承诺价；如果在这里写入 QuoteItem，后续审批/发送
-                # 会把谈判参考当成正式拟报价。缺价行留在商机需求中，由销售明确
-                # 定价后再添加到报价版本，避免生成金额看似完整的错误报价。
-                continue
-            item = await build_item_snapshot(
-                session,
-                version=version,
-                sku_id=opp_item.sku_id,
-                quantity=opp_item.quantity,
-                customer_id=customer_id,
-                quoted_price=quoted_price,
-                logistics_cost=None,
-                opportunity_item_id=opp_item.id,
-                spec_snapshot=opp_item.specification,
-                remark=opp_item.remark,
-                role_codes=user.roles,
-                package_type=opp_item.package_requirement,
-                country=opp_item.destination,
-                # A09：把"这版当初按哪条规则带的价"落成快照
-                price_source=lookup.get("source"),
-                customer_level_snapshot=(customer_obj.level or "").strip() or None,
-                unconfirmed_out=unconfirmed_out,
-            )
-            session.add(item)
-        await session.flush()
-        await recalc_version(session, version)
-    else:
-        await session.flush()
+    await session.flush()
 
     return {
         "quote_id": quote.id,
@@ -2495,8 +2375,25 @@ async def submit_for_approval(
                 422,
             )
 
+    # 只豁免不低于当前有效约定价的明细。整单额外优惠会使约定价失效。
+    special_exempt = set()
+    if (version.discount_amount or ZERO) >= ZERO:
+        for item in items:
+            if item.sku_id is None:
+                continue
+            agreement = await pricing_service.find_customer_price(
+                session, customer_id=quote.customer_id, sku_id=item.sku_id, quantity=item.quantity,
+            )
+            if agreement is not None and item.quoted_price >= agreement.agreed_price:
+                special_exempt.add(item.id)
+    regular_items = [item for item in items if item.id not in special_exempt]
+
     offending: list[dict] = []
     for item in items:
+        if item.id in special_exempt:
+            item.approval_required = False
+            item.approval_reason = None
+            continue
         base_cost = item_unit_product_cost(item, includes_freight=cost_includes_freight)
         price = item.quoted_price
         price_cny = price
@@ -2575,7 +2472,7 @@ async def submit_for_approval(
 
     # 成本缺失时折扣限制仍有效；所有明细都按申请人的当前角色重新判定。
     if discount_limit_pct is not None:
-        for item in items:
+        for item in regular_items:
             discount_pct = pricing_service.discount_percentage(
                 item.quoted_price, item.standard_price_snapshot
             )
@@ -2590,12 +2487,12 @@ async def submit_for_approval(
             )
             offending.append({"sku_code": item.sku_code_snapshot, "reason": discount_reason})
         # 整单优惠也不得绕过折扣限制。没有标准价的定制项不假定标准价。
-        if all(item.standard_price_snapshot is not None and item.standard_price_snapshot > 0 for item in items):
+        if regular_items and all(item.standard_price_snapshot is not None and item.standard_price_snapshot > 0 for item in regular_items):
             standard_total = sum(
-                (line_amount(item.quantity, item.standard_price_snapshot) for item in items), ZERO
+                (line_amount(item.quantity, item.standard_price_snapshot) for item in regular_items), ZERO
             )
             discount_pct = pricing_service.discount_percentage(
-                version.subtotal_amount + version.discount_amount, standard_total
+                version.subtotal_amount + version.discount_amount - sum((line_amount(item.quantity, item.quoted_price) for item in items if item.id in special_exempt), ZERO), standard_total
             )
             if discount_pct > discount_limit_pct:
                 offending.append({"sku_code": "整单（优惠后）", "reason":
@@ -2640,19 +2537,19 @@ async def submit_for_approval(
     # ⚠️ 老口径（legacy）版本**一个字不改**：那时运费本来就含在产品价里，
     # 收入与成本的重心与今天不同，改了就成了改写历史结论。
     revenue = version.total_amount
-    if revenue and revenue > 0:
+    if revenue and revenue > 0 and regular_items:
         # 存在无成本明细时，整单利润率等于"拿 0 成本算出来的"，不可信——
         # 利润率维度跳过（D5），加权保护价是绝对口径仍生效
         any_missing_cost = any(
             item_unit_product_cost(item, includes_freight=cost_includes_freight) <= 0
-            for item in items
+            for item in regular_items
         )
-        revenue_cny = revenue
+        revenue_cny = revenue - sum((line_amount(item.quantity, item.quoted_price) for item in items if item.id in special_exempt), ZERO)
         cost_total = sum(
             (
                 item_unit_product_cost(item, includes_freight=cost_includes_freight)
                 * item.quantity
-                for item in items
+                for item in regular_items
             ),
             ZERO,
         )
@@ -2662,12 +2559,12 @@ async def submit_for_approval(
                 version.logistics_amount
             ) or ZERO
             revenue_cny = revenue_cny - logistics_cny
-        total_qty = sum((item.quantity for item in items), ZERO)
+        total_qty = sum((item.quantity for item in regular_items), ZERO)
         whole_margin = ((revenue_cny - cost_total) / revenue_cny) if revenue_cny else ZERO
         weighted_floor_hit = False
         if total_qty:
             weighted_min = sum(
-                ((item.minimum_price_snapshot or ZERO) * item.quantity for item in items), ZERO
+                ((item.minimum_price_snapshot or ZERO) * item.quantity for item in regular_items), ZERO
             ) / total_qty
             effective_avg = revenue_cny / total_qty
             weighted_floor_hit = effective_avg < weighted_min - Decimal("0.0001")

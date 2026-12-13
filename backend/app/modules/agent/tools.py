@@ -19,12 +19,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.audit import write_audit
 from app.core.data_scope import ensure_in_scope, scoped_owner_ids
 from app.core.deps import CurrentUser, ensure_permission
-from app.core.draft_visibility import draft_reader, draft_scope, private_draft
+from app.core.draft_visibility import draft_scope
 from app.core.errors import AppError, ErrorCode
 from app.core.timebase import to_business
 from app.modules.customer.model import Contact, Customer
-from app.modules.followup.model import FollowUp
-from app.modules.opportunity.model import Opportunity, OpportunityItem, OpportunityStage
 from app.modules.order.model import ORDER_STATUS_LABEL, SalesOrder, SalesOrderItem
 from app.modules.payment.model import PaymentRecord, ReceivablePlan
 from app.modules.pricing import service as pricing_service
@@ -119,6 +117,8 @@ def tool(
     admin_only: bool = False,
 ):
     def decorator(handler):
+        if business_type == "opportunity" or "opportunity" in name:
+            return handler
         TOOLS[name] = ToolSpec(
             name=name,
             label=tool_label(name),
@@ -215,7 +215,6 @@ def unsupported_quote_diagnostic_reply(text: str) -> str | None:
 # 按业务域缩小工具集；无法识别时保留原有能力，避免因关键词未覆盖而漏答。
 TOOL_GROUPS = (
     (("客户", "联系人"), {"search_customers", "get_customer_overview", "get_contact", "list_my_followup_customers", "create_followup"}),
-    (("商机",), {"list_opportunities", "get_opportunity_detail", "update_opportunity_next_action"}),
     (("任务", "待办", "提醒"), {"list_my_tasks", "create_task"}),
     (("跟进",), {"list_my_followup_customers", "get_customer_overview", "create_followup", "create_task"}),
     (("线索",), {"search_leads", "create_followup"}),
@@ -252,7 +251,7 @@ def openai_tools(user: CurrentUser | None = None, *, query: str | None = None,
                 break
         if selected:
             # 查找业务对象是后续工具的前置步骤；不让模型猜客户、商机或线索编号。
-            selected.update({"search_customers", "get_customer_overview", "list_opportunities", "get_opportunity_detail", "search_leads"})
+            selected.update({"search_customers", "get_customer_overview", "search_leads"})
     return [
         {
             "type": "function",
@@ -560,34 +559,6 @@ async def get_customer_overview(ctx: ToolContext, customer_id: int) -> dict:
         "contact_masked": not full_contact,
     }
 
-    # ---- 商机（opportunity:view）----
-    if ctx.user.has("opportunity:view"):
-        # 与客户页的"商机"标签同一口径：先判模块权限，再按**商机自己的负责人**
-        # 收数据范围（见本函数开头关于"两条路口径"的说明）。
-        opp_stmt = await _scope(
-            select(Opportunity, OpportunityStage.name)
-            .join(OpportunityStage, OpportunityStage.id == Opportunity.stage_id)
-            .where(Opportunity.customer_id == customer_id, Opportunity.deleted_at.is_(None)),
-            ctx,
-            Opportunity.owner_id,
-        )
-        opportunities = (await ctx.session.execute(opp_stmt)).all()
-        result["opportunities"] = [
-            {
-                "id": opp.id,
-                "title": opp.title,
-                "stage": stage_name,
-                "status": opp.status,
-                "expected_amount": _money(opp.expected_amount),
-                "expected_close_date": opp.expected_close_date.isoformat()
-                if opp.expected_close_date
-                else None,
-            }
-            for opp, stage_name in opportunities
-        ]
-    else:
-        unavailable.append("商机（需要 opportunity:view）")
-
     # ---- 报价（quote:view）----
     if ctx.user.has("quote:view"):
         # 同商机：按报价自己的负责人收范围（与客户页的"报价"标签一致）
@@ -691,172 +662,6 @@ async def get_customer_overview(ctx: ToolContext, customer_id: int) -> dict:
     return result
 
 
-@tool(
-    "list_opportunities",
-    "分页查询商机，可按状态和名称关键词筛选。total是当前权限和筛选条件下的准确总数，count仅本页条数；默认第1页，每页5条，继续查询须递增page，不能将本页当全部。",
-    {
-        "type": "object",
-        "properties": {
-            "status": {"type": "string", "enum": ["open", "win", "loss"]},
-            "keyword": {"type": "string"},
-            "page": {"type": "integer", "minimum": 1, "description": "页码，从1开始；翻页时保留原状态与关键词"},
-        },
-    },
-    "L1",
-    permissions=('opportunity:view',),
-)
-async def list_opportunities(ctx: ToolContext, status: str = "open", keyword: str = "", page: int = 1) -> dict:
-    _query_page(page)
-    if status not in ("open", "win", "loss"):
-        raise AppError(ErrorCode.PARAM_ERROR, "商机状态不正确", 422)
-    page_size = 5
-    stmt = (
-        select(Opportunity, OpportunityStage.name, Customer.name)
-        .join(OpportunityStage, OpportunityStage.id == Opportunity.stage_id)
-        .join(Customer, Customer.id == Opportunity.customer_id)
-        .where(Opportunity.deleted_at.is_(None), Opportunity.status == status)
-    )
-    if keyword:
-        stmt = stmt.where(Opportunity.title.ilike(f"%{keyword}%"))
-    stmt = await _scope(stmt, ctx, Opportunity.owner_id)
-    total = int(await ctx.session.scalar(select(func.count()).select_from(stmt.subquery())) or 0)
-    rows = (await ctx.session.execute(stmt.order_by(Opportunity.id.desc()).offset((page - 1) * page_size).limit(page_size))).all()
-    has_more = page * page_size < total
-    status_label = {"open": "进行中", "win": "已成交", "loss": "已失单"}[status]
-    scope_notes = [f"当前权限和筛选条件下，{status_label}商机共 {total} 个，第{page}页展示 {len(rows)} 个；本页条数不是总数。"]
-    if has_more:
-        scope_notes.append(f"还有后续商机，可继续查第{page + 1}页。")
-    return {
-        "total": total,
-        "count": len(rows),
-        "page": page,
-        "page_size": page_size,
-        "has_more": has_more,
-        "scope_notes": scope_notes,
-        "opportunities": [
-            {
-                "id": opp.id,
-                "title": opp.title,
-                "customer": customer_name,
-                "stage": stage_name,
-                "expected_amount": _money(opp.expected_amount),
-                "expected_close_date": opp.expected_close_date.isoformat()
-                if opp.expected_close_date
-                else None,
-                "next_action": opp.next_action,
-            }
-            for opp, stage_name, customer_name in rows
-        ],
-    }
-
-
-@tool(
-    "get_opportunity_detail",
-    "获取商机详情：客户需求明细、最近报价版本、阶段流转与最近跟进。",
-    {"type": "object", "properties": {"opportunity_id": {"type": "integer"}}, "required": ["opportunity_id"]},
-    "L1",
-    permissions=('opportunity:view',),
-)
-async def get_opportunity_detail(ctx: ToolContext, opportunity_id: int) -> dict:
-    opportunity = await ctx.session.get(Opportunity, opportunity_id)
-    if opportunity is None or opportunity.deleted_at is not None:
-        raise AppError(ErrorCode.NOT_FOUND, "商机不存在", 404)
-    await _ensure_in_scope(ctx, Opportunity.owner_id, Opportunity.id, opportunity_id, "商机")
-    items = (
-        await ctx.session.execute(
-            select(OpportunityItem, Sku.sku_code, Sku.specification)
-            .join(Sku, Sku.id == OpportunityItem.sku_id)
-            .where(OpportunityItem.opportunity_id == opportunity_id, OpportunityItem.archived_at.is_(None))
-        )
-    ).all()
-    can_quote = 'admin' in ctx.user.roles or ctx.user.has('quote:view')
-    can_followup = 'admin' in ctx.user.roles or ctx.user.has('followup:view')
-    quotes = []
-    if can_quote:
-        quote_stmt = await _scope(
-            select(Quote).where(Quote.opportunity_id == opportunity_id, Quote.deleted_at.is_(None), draft_scope(Quote, ctx.user.id)),
-            ctx, Quote.owner_id,
-        )
-        quotes = (await ctx.session.execute(quote_stmt)).scalars().all()
-    version_info = []
-    for quote in quotes:
-        versions = (
-            await ctx.session.execute(
-                select(QuoteVersion)
-                .where(QuoteVersion.quote_id == quote.id, or_(
-                    ~private_draft(QuoteVersion), draft_reader(QuoteVersion, ctx.user.id),
-                ))
-                .order_by(QuoteVersion.version_no.desc())
-            )
-        ).scalars().all()
-        version_info.append(
-            {
-                "quote_id": quote.id,
-                "quote_no": quote.quote_no,
-                "status": QUOTE_STATUS_LABEL.get(quote.status, quote.status),
-                "versions": [
-                    {
-                        "version_id": v.id,
-                        "version_no": v.version_no,
-                        "total_amount": _money(v.total_amount),
-                        "approval_status": v.approval_status,
-                    }
-                    for v in versions
-                ],
-            }
-        )
-    followups = []
-    if can_followup:
-        # 跟进记录的负责人不是来源单据的权限边界。系统过程记录可能带报价金额，
-        # 必须按统一规则检查报价/订单等来源权限；人工跟进仍按商机范围协作可见。
-        from app.modules.followup.visibility import followup_visibility_filter
-
-        followup_stmt = (
-            select(FollowUp)
-            .where(
-                FollowUp.opportunity_id == opportunity_id,
-                await followup_visibility_filter(ctx.session, ctx.user),
-            )
-            .order_by(FollowUp.id.desc())
-            .limit(5)
-        )
-        followups = (await ctx.session.execute(followup_stmt)).scalars().all()
-    return {
-        "opportunity": {
-            "id": opportunity.id,
-            "title": opportunity.title,
-            "status": opportunity.status,
-            "expected_amount": _money(opportunity.expected_amount),
-            "expected_close_date": opportunity.expected_close_date.isoformat()
-            if opportunity.expected_close_date
-            else None,
-            "competitor": opportunity.competitor,
-            "next_action": opportunity.next_action,
-            "risk_level": opportunity.risk_level,
-        },
-        "items": [
-            {
-                "id": item.id,
-                "sku_code": code,
-                "specification": item.specification or spec,
-                "quantity": item.quantity,
-                "target_price": _money(item.target_price),
-                "destination": item.destination,
-            }
-            for item, code, spec in items
-        ],
-        "unavailable_blocks": [label for allowed, label in ((can_quote, '报价（需要 quote:view）'), (can_followup, '跟进记录（需要 followup:view）')) if not allowed],
-        "quotes": version_info,
-        "recent_followups": [
-            {
-                "content": f.content,
-                "feedback": f.customer_feedback,
-                "next_action": f.next_action,
-                "at": f.created_at.isoformat(),
-            }
-            for f in followups
-        ],
-    }
 
 
 @tool(
@@ -1312,7 +1117,6 @@ async def get_receivables_summary(ctx: ToolContext, order_id: int | None = None)
         "properties": {
             "content": {"type": "string", "description": "跟进内容"},
             "customer_id": {"type": "integer"},
-            "opportunity_id": {"type": "integer"},
             "followup_type": {"type": "string", "description": "电话 / 微信 / 拜访 / 邮件"},
             "customer_feedback": {"type": "string"},
             "next_action": {"type": "string", "description": "下一动作；普通跟进必填"},
@@ -1350,7 +1154,6 @@ async def create_followup(ctx: ToolContext, **kwargs) -> dict:
             "due_at": {"type": "string", "description": "ISO 时间，例如 2026-09-30T10:00:00+08:00"},
             "priority": {"type": "string", "enum": ["high", "normal", "low"]},
             "customer_id": {"type": "integer"},
-            "opportunity_id": {"type": "integer"},
         },
         "required": ["title"],
     },
@@ -1379,6 +1182,8 @@ async def create_task(ctx: ToolContext, **kwargs) -> dict:
     #
     # `normalize_task_refs` 只读写 `<kind>_id` 这几个键，所以把净化后的引用合并回
     # payload 即可（其余字段保持工具自己的语义：title / due_at / priority / task_type）。
+    if payload.get("opportunity_id") is not None:
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "商机流程已停用，请关联客户或业务单据", 410)
     from app.modules.task.refs import normalize_task_refs
 
     ref_keys = ("customer_id", "lead_id", "opportunity_id", "quote_id", "order_id", "sample_id")
@@ -1425,59 +1230,6 @@ async def create_task(ctx: ToolContext, **kwargs) -> dict:
     return {"task_id": task.id, "message": "任务已创建"}
 
 
-@tool(
-    "update_opportunity_next_action",
-    "更新商机的「下一步动作」。需要用户确认后才会写入。",
-    {
-        "type": "object",
-        "properties": {
-            "opportunity_id": {"type": "integer"},
-            "next_action": {"type": "string"},
-        },
-        "required": ["opportunity_id", "next_action"],
-    },
-    "L2",
-    "opportunity",
-    ("opportunity:manage",),
-)
-async def update_opportunity_next_action(
-    ctx: ToolContext, opportunity_id: int, next_action: str
-) -> dict:
-    opportunity = await ctx.session.get(Opportunity, opportunity_id)
-    if opportunity is None or opportunity.deleted_at is not None:
-        raise AppError(ErrorCode.NOT_FOUND, "商机不存在", 404)
-    # 与同文件其它商机工具同一纪律（get_opportunity_detail 就是这么做的）：
-    # 只判存在的话，改个 id 就能把别人商机的"下一步动作"改掉。
-    await _ensure_in_scope(ctx, Opportunity.owner_id, Opportunity.id, opportunity_id, "商机")
-    before = opportunity.next_action
-    opportunity.next_action = next_action
-    await write_audit(
-        ctx.session,
-        operator_id=ctx.user.id,
-        action="update",
-        business_type="opportunity",
-        business_id=opportunity.id,
-        before={"next_action": before},
-        after={"next_action": next_action},
-        source="AGENT",
-    )
-    # 只 flush 不 commit（C5-04，2026-10-10 修）。
-    #
-    # 原来这里 `await ctx.session.commit()` —— 它会把 Gateway 在
-    # `execute_action` 里持有的**动作行锁提前释放**，而此刻动作状态还没改成
-    # `executed`。受控并发交错下两个请求都读到「待确认」，各自执行一次写动作
-    # （同一张确认卡建出两条任务）。工具成功后如果执行记录那一步再失败，
-    # 还多一个「业务已提交、动作未完成」的窗口。
-    #
-    # 现在业务数据、动作状态、审计、执行记录**由 Gateway 一次提交**：
-    # 要么全成、要么全不成。这也与项目既有约定一致 ——
-    # `write_audit` 的文档就写着「不 commit，由调用方的事务统一提交」，
-    # 这 5 个工具自己 commit 才是异类。
-    await ctx.session.flush()
-    return {"opportunity_id": opportunity.id, "next_action": next_action}
-
-
-# ------------------------------------------------------------------ L3 审批后执行
 
 @tool(
     "request_quote_approval",
@@ -1859,33 +1611,14 @@ async def get_order(ctx: ToolContext, order_id: int) -> dict:
 
 @tool(
     "create_quote_draft",
-    "从商机生成报价草稿（按核价建议价自动带入明细）。生成的是**草稿**，不会自动发送或提交审批。需要用户确认后才会写入。opportunity_id 必填（D8 口径：报价必须挂商机）：用户没指明商机时，先向用户确认用哪个商机，不要猜测商机 id。",
-    {
-        "type": "object",
-        "properties": {
-            "opportunity_id": {"type": "integer"},
-            "currency": {"type": "string", "description": "默认 CNY（内贸）"},
-        },
-        "required": ["opportunity_id"],
-    },
-    "L2",
-    "quote",
-    ("quote:manage",),
+    "为已选客户新建报价草稿，不需要商机。需要用户确认后执行；不会自动发送、确认或转订单。",
+    {"type": "object", "properties": {"customer_id": {"type": "integer"}, "currency": {"type": "string", "description": "仅支持CNY"}}, "required": ["customer_id"]},
+    "L2", "quote", ("quote:manage",),
 )
-async def create_quote_draft(
-    ctx: ToolContext, opportunity_id: int, currency: str = "CNY"
-) -> dict:
+async def create_quote_draft(ctx: ToolContext, customer_id: int, currency: str = "CNY") -> dict:
     from app.modules.quote import service as quote_service
-
-    opportunity = await ctx.session.get(Opportunity, opportunity_id)
-    if opportunity is None or opportunity.deleted_at is not None:
-        raise AppError(ErrorCode.NOT_FOUND, "商机不存在", 404)
-
     quote = await quote_service.create_quote(
-        ctx.session,
-        user=ctx.user,
-        opportunity=opportunity,
-        currency=currency or "CNY",
+        ctx.session, user=ctx.user, customer_id=customer_id, currency=currency or "CNY",
     )
     # 只把标量写进审计与返回值。`_quote` / `_version` 是 ORM 对象，
     # 混进来会让 JSON 列写入直接报 "not JSON serializable"。

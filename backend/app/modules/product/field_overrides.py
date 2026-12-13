@@ -24,10 +24,9 @@ FIELD_LABELS: dict[str, str] = {
     "source_image_url": "图片",
     "jst_enabled": "启停状态",
     "weight": "重量",
-    # 2026-12-12 按《产品身份卡 · 销售版》对齐：factory_cost 是聚水潭 cost_price（成本价），
-    # sale_price 是聚水潭 sale_price（基本售价/分销供货价，即对客的"出厂价"）。
-    "factory_cost": "成本价",
-    "sale_price": "出厂价",
+    # 2026-12-13：出厂价取聚水潭成本价，基本售价单列；只改业务名称，不改来源。
+    "factory_cost": "出厂价（成本价）",
+    "sale_price": "基本售价",
     "market_price": "建议零售价",
     "components": "组合装子件",
 }

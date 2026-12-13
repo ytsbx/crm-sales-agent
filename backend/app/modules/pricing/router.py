@@ -120,15 +120,15 @@ async def get_business_prices(
     user: CurrentUser = Depends(require_permission("product:view")),
     session: AsyncSession = Depends(get_db),
 ):
-    """业务端价格：出厂价 + 建议零售价；单件成本只对价格管理员返回。
+    """业务价格：基本售价 + 建议零售价；出厂成本只对价格管理员返回。
 
     口径按《产品身份卡 · 销售版》（2026-12-12 对齐）：
-    - 出厂价 = 基本售价（分销供货价），聚水潭 ``sale_price``，全员可见；
+    - 基本售价（分销供货价）取聚水潭 ``sale_price``，保留factory_price历史字段名；
     - 建议零售价 = 市场价/吊牌价，聚水潭 ``market_price``，全员可见；
-    - 单件成本 = 聚水潭 ``cost_price``，成本属公司敏感数据，只有 ``price:manage`` 看得到。
+    - 出厂价/成本价取聚水潭 ``cost_price``，只有 ``price:manage`` 看得到。
 
-    ``factory_price`` 这条历史字段名现在装的是**出厂价**（sale_price），
-    以前的实现拿它装 cost_price，属于名实错位；前端已同步切到新口径。
+    ``factory_price`` 是遗留接口名，其值仍为sale_price；前端按基本售价解释，
+    不能为改名将成本塞入此公开字段。成本继续通过受权限控制的cost_price返回。
     """
     sku = await session.get(Sku, sku_id)
     if sku is None or sku.deleted_at is not None:
@@ -139,7 +139,8 @@ async def get_business_prices(
     return ok({
         "sku_id": sku.id,
         "sku_code": sku.sku_code,
-        # 出厂价（基本售价/分销供货价）
+        "control_price": await svc.control_price_summary(session, sku_id) if can_read_cost else {"state": "no_permission", "price": None, "rules": []},
+        # 基本售价（保留factory_price历史接口名）
         "factory_price": cost.sale_price if cost is not None else None,
         "factory_price_complete": cost.sale_price is not None if cost is not None else False,
         "factory_price_effective_from": cost.effective_from if cost is not None else None,
@@ -148,7 +149,7 @@ async def get_business_prices(
         "market_price": cost.market_price if cost is not None else None,
         "market_price_effective_from": cost.effective_from if cost is not None else None,
         "market_price_currency": cost.currency if cost is not None else None,
-        # 单件成本（聚水潭 cost_price）：无权限时连值都不下发
+        # 出厂成本（聚水潭 cost_price）：无权限时连值都不下发
         "cost_price": cost.factory_cost if (cost is not None and can_read_cost) else None,
         "cost_price_visible": can_read_cost,
         "cost_price_currency": cost.currency if (cost is not None and can_read_cost) else None,
@@ -198,6 +199,8 @@ async def create_cost(
     sku, product = locked_sku
     if sku.deleted_at is not None or product.deleted_at is not None:
         raise AppError(ErrorCode.NOT_FOUND, "SKU 不存在或已删除", 404)
+    if sku.jst_id or sku.jst_bundle_code:
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "该商品价格从聚水潭同步，请在聚水潭修改", 409)
     # B03-04：同一天只允许一条成本版本。核价遇到同日多条会直接 409，
     # 写入口先拦住并指出已有记录，避免把歧义留到核价那一刻。
     existing_same_day = (
@@ -272,6 +275,10 @@ async def update_cost(
         raise AppError(ErrorCode.NOT_FOUND, "成本记录不存在", 404)
     before = svc.serialize_cost(cost)
     changes = payload.model_dump(exclude_unset=True)
+    if any(key in changes and changes[key] != getattr(cost, key) for key in ("factory_cost", "sale_price", "market_price")):
+        sku = await session.get(Sku, cost.sku_id)
+        if sku is not None and (sku.jst_id or sku.jst_bundle_code):
+            raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "该商品价格从聚水潭同步，请在聚水潭修改", 409)
     # 允许把某一个价格改成"未维护"（NULL），但不允许两个一起清空 ——
     # 那等于把一条有内容的记录改成"什么都不知道"，核价却仍当它价格已知。
     price_columns = ("factory_cost", "sale_price")
@@ -515,8 +522,7 @@ async def create_price_rule(
     if conflict is not None:
         raise AppError(
             ErrorCode.DUPLICATE,
-            f"与现有规则编号 {conflict.id}（数量 {conflict.min_qty}-{conflict.max_qty or '∞'}、"
-            f"有效期 {conflict.effective_from or '∞'} ~ {conflict.effective_to or '∞'}）区间重叠，请调整数量或有效期",
+            f"与现有规则编号 {conflict.id} 的有效期重叠，请调整有效期或停用旧规则",
         )
     rule = PriceRule(**payload.model_dump(), status="active")
     session.add(rule)
@@ -688,7 +694,7 @@ async def update_price_rule(
         await session.rollback()
         raise AppError(
             ErrorCode.DUPLICATE,
-            f"与现有规则编号 {conflict_id}（数量 {conflict_min}-{conflict_max or '∞'}）区间重叠，请调整数量或有效期",
+            f"与现有规则编号 {conflict_id} 的有效期重叠，请调整有效期或停用旧规则",
         )
     await session.flush()
     await write_audit(
@@ -882,7 +888,7 @@ async def create_customer_price_rule(
     if conflict is not None:
         raise AppError(
             ErrorCode.DUPLICATE,
-            f"该客户此 SKU 已有规则编号 {conflict.id}（数量 {conflict.min_qty}-{conflict.max_qty or '∞'}）区间重叠，请调整数量或有效期",
+            f"该客户此商品已有规则编号 {conflict.id} 的有效期重叠，请调整有效期或停用旧规则",
         )
     session.add(rule)
     await session.flush()
@@ -981,7 +987,7 @@ async def update_customer_price_rule(
         await session.rollback()
         raise AppError(
             ErrorCode.DUPLICATE,
-            f"该客户此 SKU 已有规则编号 {conflict_id}（数量 {conflict_min}-{conflict_max or '∞'}）区间重叠，请调整数量或有效期",
+            f"该客户此商品已有规则编号 {conflict_id} 的有效期重叠，请调整有效期或停用旧规则",
         )
 
     await session.flush()
@@ -1426,6 +1432,8 @@ async def check_price_permission(
         reasons.append("利润率低于你角色的授权下限")
     # D7：绝对底价不是"需审批"而是"不可批"——allowed 直接为 False，
     # 不给任何审批出路（区别于保护价触发的审批流程）
+    if result.get("special_price_exempt"):
+        reasons = []
     hard_rejected = bool(triggers.get("below_hard_floor"))
     if hard_rejected:
         reasons.append("低于公司绝对底价（任何审批都无法通过，提交会被直接拒绝）")
@@ -1568,6 +1576,9 @@ async def simulate_pricing(
             reasons.append("负利润")
         if triggers["below_authorized_margin"]:
             reasons.append("利润率低于你角色的授权下限")
+        if result.get("special_price_exempt"):
+            reasons = []
+
         rows.append(
             {
                 "quoted_price": result["quoted_price"],

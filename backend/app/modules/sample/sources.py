@@ -10,7 +10,6 @@ from app.core.errors import AppError, ErrorCode
 from app.modules.customer import service as customer_service
 from app.modules.inquiry import service as inquiry_service
 from app.modules.inquiry.model import CustomInquiry
-from app.modules.opportunity import service as opportunity_service
 from app.modules.quote import service as quote_service
 from app.modules.sample import service
 from app.modules.sample.model import SampleItem, SampleRequest
@@ -54,14 +53,12 @@ async def load_source(session, user, *, quote_version_id=None, inquiry_id=None):
     if not customer_id:
         raise AppError(ErrorCode.PARAM_ERROR, '来源尚未关联客户，请先补客户再打样', 422)
     customer = await customer_service.get_visible_customer(session, user, customer_id)
-    opportunity = (await opportunity_service.get_visible_opportunity(session, user, opportunity_id)
-                   if opportunity_id else None)
-    if opportunity and opportunity.customer_id != customer_id:
-        raise AppError(ErrorCode.PARAM_ERROR, '来源商机与客户不一致，请先核对来源', 422)
-    await opportunity_service.validate_contact(session, customer_id=customer_id, contact_id=contact_id)
+    opportunity_id = None
+    if contact_id is not None:
+        await quote_service.require_quote_customer_contact(session, customer_id, contact_id)
     return {'source': context, 'customer_id': customer_id, 'customer_name': customer.name,
             'opportunity_id': opportunity_id, 'contact_id': contact_id,
-            'opportunity_title': opportunity.title if opportunity else None,
+            'opportunity_title': None,
             'owner_id': user.id,
             'items': items}
 

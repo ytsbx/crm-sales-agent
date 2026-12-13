@@ -218,7 +218,7 @@ def test_tool_selection_permissions_and_schema():
 @pytest.mark.parametrize("question,required", [
     ("查客户甲的联系人", {"search_customers", "get_customer_overview", "get_contact"}),
     ("为客户创建任务提醒", {"search_customers", "create_task"}),
-    ("把商机的下一步动作改为下周寄样", {"list_opportunities", "update_opportunity_next_action"}),
+    ("给客户安排下周寄样任务", {"search_customers", "create_task"}),
     ("核价并生成报价草稿", {"list_sku_options", "calculate_price", "create_quote_draft"}),
     ("订单还有多少应收和回款", {"get_order", "get_receivables_summary"}),
     ("给客户记录跟进", {"search_customers", "create_followup"}),
@@ -391,21 +391,21 @@ async def test_real_agent_returns_sql_result_with_one_model_call(case, monkeypat
      ("/analytics?view=target", "/tasks", "实际完成情况", "具体的销售待办")),
     ("销售任务这个模块是干嘛的", (), ("销售任务", "缺少该模块的查看权限")),
     ("销售目标怎么建立任务", ("customer:view", "task:view", "task:manage"),
-     ("/analytics?view=target", "/tasks", "新建任务", "不会根据目标自动创建任务")),
+     ("/analytics?view=target", "/tasks", "新建任务", "主管确认后才派发")),
     ("销售目标怎么建立任务", ("customer:view", "task:view"),
      ("/analytics?view=target", "/tasks", "缺少执行该操作的权限")),
     ("销售目标怎么用", ("customer:view",),
-     ("/analytics?view=target", "确认回款", "系统设置管理")),
+     ("/analytics?view=target", "聚水潭", "销售主管")),
     ("销售目标怎么用", ("customer:view", "settings:manage"),
-     ("/analytics?view=target", "查看明细", "设置月度目标")),
+     ("/analytics?view=target", "查看计入明细", "销售主管")),
     ("怎么在销售目标建立目标", ("customer:view", "settings:manage"),
-     ("/analytics?view=target", "设置月度目标", "保存目标")),
+     ("/analytics?view=target", "任务管理权限", "销售主管")),
     ("怎么在销售目标建立目标", ("customer:view",),
-     ("/analytics?view=target", "系统设置管理")),
+     ("/analytics?view=target", "任务管理权限", "销售主管")),
     ("销售目标在这个系统里我怎么建立", ("customer:view", "settings:manage"),
-     ("/analytics?view=target", "设置月度目标", "保存目标")),
+     ("/analytics?view=target", "任务管理权限", "销售主管")),
     ("销售目标在这个系统里我怎么建立", ("customer:view",),
-     ("/analytics?view=target", "系统设置管理")),
+     ("/analytics?view=target", "任务管理权限", "销售主管")),
     ("怎么上传新人培训课件", (), ("有资料库", "缺少「查看订单」权限")),
 ])
 async def test_usage_guidance_answers_real_workflows_without_model(case, monkeypatch, question, permissions, expected):
@@ -440,7 +440,7 @@ def test_usage_guidance_does_not_intercept_data_requests(question):
 
 
 def test_every_sidebar_path_has_usage_guidance_and_matches_display_name():
-    source = (Path(__file__).resolve().parents[2] / "frontend/src/app/menu.ts").read_text()
+    source = (Path(__file__).resolve().parents[2] / "frontend/src/app/menu.ts").read_text(encoding="utf-8")
     menus = source.split("export const MENU_GROUPS", 1)[1].split("export const MENUS", 1)[0]
     entries = re.findall(r"path:\s*'([^']+)',\s*label:\s*'([^']+)'", menus)
     assert {(path, label) for label, path, _, _ in MODULES} == set(entries)
@@ -461,7 +461,7 @@ def test_every_sidebar_path_has_usage_guidance_and_matches_display_name():
     ("admin", (), "订单中心怎么用", "发货批次"),
     ("salesperson", ("order:view", "order:manage"), "在哪登记回款", "应收计划"),
     ("salesperson", ("order:view", "payment:manage"), "在哪登记回款", "应收计划"),
-    ("salesperson", ("quote:view", "quote:manage"), "怎么准备订单", "缺少执行该操作的权限"),
+    ("salesperson", ("quote:view", "quote:manage"), "怎么准备订单", "聚水潭"),
     ("admin", (), "作废报价在哪", "关联订单"),
     ("salesperson", (), "在哪里修改密码", "/settings?tab=profile"),
 ])
@@ -561,7 +561,7 @@ def test_usage_guide_for_changed_permissions_and_different_topic():
     assert "/tasks" in reply and "缺少执行该操作的权限" in reply
     assert "点「新建任务」" not in reply
     explicit = runtime.quick_usage_reply("我看不到设置月度目标按钮", restricted)
-    assert "系统设置管理" in explicit
+    assert "销售主管" in explicit
     assert runtime.followup_usage_reply("我看不到按钮", restricted, ["帮我查回款", "销售目标怎么用"]) is None
     assert runtime.followup_usage_reply("帮我直接建任务", restricted, ["销售目标怎么用"]) is None
     overview = runtime.quick_usage_reply("这个系统怎么用？", restricted)

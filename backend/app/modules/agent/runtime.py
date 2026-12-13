@@ -1017,6 +1017,12 @@ async def action_display(session: AsyncSession, action: AgentAction, *, user: Cu
             fields.append({"label": "商机", "value": title})
         fields.append({"label": "新的下一步动作", "value": payload.get("next_action") or "-"})
 
+    elif action.tool_name == "create_quote_draft":
+        name = await customer_name(payload.get("customer_id"))
+        if name:
+            fields.append({"label": "客户", "value": name})
+        fields.append({"label": "操作", "value": "新建报价草稿，待人工核对明细、运费和客户确认"})
+
     elif action.tool_name == "request_quote_approval":
         version = await session.get(QuoteVersion, int(payload.get("quote_version_id") or 0))
         if version:
@@ -1048,6 +1054,8 @@ async def action_display(session: AsyncSession, action: AgentAction, *, user: Cu
             result_text = f"任务已创建：{task.title}" if task else "任务已创建"
         elif action.tool_name == "update_opportunity_next_action":
             result_text = "商机的下一步动作已更新"
+        elif action.tool_name == "create_quote_draft":
+            result_text = "客户报价草稿已创建，请核对明细和运费"
         elif action.tool_name == "request_quote_approval":
             if result.get("approval_required"):
                 result_text = "已提交审批，等待主管处理"

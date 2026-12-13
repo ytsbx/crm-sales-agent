@@ -116,9 +116,9 @@ export default function OrderDraftsPage() {
   useEffect(() => {
     if (query.data && editingVersion.current?.id !== query.data.id) loadDraftInput(query.data)
   }, [query.data])
-  const quotes = useQuery({ queryKey: ['draft-confirmed-quotes', query.data?.customer_id, query.data?.opportunity_id],
+  const quotes = useQuery({ queryKey: ['draft-confirmed-quotes', query.data?.customer_id],
     queryFn: async () => {
-      const filter = { status: 'accepted', customer_id: query.data!.customer_id, opportunity_id: query.data!.opportunity_id ?? undefined, page_size: 100 }
+      const filter = { status: 'accepted', customer_id: query.data!.customer_id, page_size: 100 }
       const first = await listQuotes({ ...filter, page: 1 })
       const all = [...first.items]
       for (let page = 2; all.length < first.total; page += 1) { const next = await listQuotes({ ...filter, page }); if (!next.items.length) break; all.push(...next.items) }
@@ -396,7 +396,7 @@ export default function OrderDraftsPage() {
       ) : (
         <div className="order-draft-confirm-body">
           <p className="workflow-guide">
-            选择同一客户、同一商机中客户已接受的报价。草稿的全部明细、价格和付款条件须与选定版本一致。
+            选择同一客户中客户已接受的报价。草稿的全部明细、价格和付款条件须与选定版本一致。
           </p>
           <div className="order-draft-quote-picker">
             <FormLabel required>下单依据</FormLabel>

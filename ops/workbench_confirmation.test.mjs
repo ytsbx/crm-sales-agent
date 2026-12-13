@@ -17,7 +17,7 @@ function render({ fail = false } = {}) {
   const jsx = (type, props) => ({ type, props: props ?? {} })
   const components = new Proxy({}, { get: (_, name) => name })
   const query = ({ queryKey }) => ({
-    data: queryKey[0] === 'dashboard-tasks' ? [task]
+    data: queryKey[0] === 'customer-margin' ? undefined : queryKey[0] === 'dashboard-tasks' ? [task]
       : queryKey[0] === 'dashboard-summary' ? {}
         : queryKey[0] === 'dashboard-team' ? { is_team_view: false }
           : queryKey[0] === 'workbench-opportunities' ? { items: [] } : [],
@@ -30,6 +30,7 @@ function render({ fail = false } = {}) {
     '@douyinfe/semi-ui': { ...Object.fromEntries(['Banner', 'Button', 'Checkbox', 'Pagination', 'Popconfirm', 'SideSheet', 'Tag'].map(name => [name, name])),
       Toast: { success() {}, error(message) { calls.errors.push(message) } } },
     'react-router-dom': { Link: 'Link', useNavigate: () => () => {} },
+    '../../shared/components/AppPagination': { useRememberedPageSize: () => [20, () => {}] },
     '../../shared/store/auth': { useAuthStore: selector => selector({ user: { name: '测试用户' } }) },
     '../../shared/store/copilot': { useCopilotStore: selector => selector({ openWith() {} }) },
     '../../shared/hooks/permissions': { usePermissions: () => ({ can: () => true }) },

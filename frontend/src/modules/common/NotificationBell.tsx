@@ -98,7 +98,7 @@ function autoUpdateSummary(view: AutoUpdateView): string {
 const LINK_BY_TYPE: Partial<Record<string, (id: number) => string>> = {
   customer: (id) => `/customers/${id}?tab=logs`,
   lead: (id) => `/leads?lead=${id}`,
-  opportunity: (id) => `/opportunities/${id}`,
+  opportunity: () => `/customers`,
   quote: (id) => `/quotes/${id}`,
   order: (id) => `/orders/${id}`,
   sample: (id) => `/samples/${id}`,

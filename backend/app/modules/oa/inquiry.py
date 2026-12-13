@@ -282,7 +282,7 @@ async def _attachments(session: AsyncSession, user, inquiry: CustomInquiry, file
 
 def require_submittable(inquiry):
     if getattr(inquiry, 'status', 'open') not in {'open', 'developing'}:
-        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, '只有待评估、开发中的需求可以发起询价审批；已归档或已转商机的需求请查看原记录', 409)
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, '只有待评估、开发中的需求可以发起询价审批；已归档或已转出的需求请查看原记录', 409)
 
 
 async def start_inquiry_approval(session: AsyncSession, current_user, inquiry: CustomInquiry,

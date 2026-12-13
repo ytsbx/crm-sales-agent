@@ -22,6 +22,7 @@ import pytest
 from starlette.requests import Request
 
 from app.core.errors import AppError
+from pydantic import ValidationError
 from app.modules.inquiry import router as routes
 from app.modules.inquiry.schema import CustomInquiryUpdate
 
@@ -74,11 +75,12 @@ async def test_explicit_null_customer_keeps_the_one_derived_from_the_opportunity
     _wire(monkeypatch, row, validated=9)
 
     await routes.update_inquiry(
-        7, CustomInquiryUpdate(customer_id=None, opportunity_id=42), _REQUEST, _USER,
+        7, CustomInquiryUpdate(customer_id=None), _REQUEST, _USER,
         _session([row]),
     )
 
     assert row.customer_id == 9
+    assert row.opportunity_id == 42
 
 
 @pytest.mark.anyio
@@ -88,7 +90,7 @@ async def test_validated_customer_wins_over_the_request_value(monkeypatch):
     _wire(monkeypatch, row, validated=77)
 
     await routes.update_inquiry(
-        7, CustomInquiryUpdate(opportunity_id=42), _REQUEST, _USER, _session([row])
+        7, CustomInquiryUpdate(customer_id=77), _REQUEST, _USER, _session([row])
     )
 
     assert row.customer_id == 77
@@ -96,16 +98,8 @@ async def test_validated_customer_wins_over_the_request_value(monkeypatch):
 
 @pytest.mark.anyio
 async def test_opportunity_without_any_customer_is_rejected(monkeypatch):
-    """指定了商机却一个客户都给不出来：明确报错，不静默存 NULL。"""
-    row = _inquiry(customer_id=None, opportunity_id=None)
-    _wire(monkeypatch, row, validated=None)
-
-    with pytest.raises(AppError) as caught:
-        await routes.update_inquiry(
-            7, CustomInquiryUpdate(customer_id=None, opportunity_id=42), _REQUEST, _USER, _session()
-        )
-
-    assert "客户" in caught.value.message
+    with pytest.raises(ValidationError):
+        CustomInquiryUpdate(customer_id=None, opportunity_id=42)
 
 
 @pytest.mark.anyio
@@ -119,3 +113,4 @@ async def test_clearing_the_opportunity_keeps_the_existing_customer(monkeypatch)
     )
 
     assert row.customer_id == 9
+    assert row.opportunity_id == 42

@@ -1,0 +1,385 @@
+"""真实 SQL/业务服务的隔离库回归；无生产、模型或通知外发。"""
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+
+import pytest
+from sqlalchemy import CheckConstraint, MetaData, select
+from sqlalchemy.orm import Session
+
+from app.core.audit import AuditLog
+from app.core.deps import CurrentUser
+from app.core.errors import AppError
+from app.core.timebase import BUSINESS_TZ
+from app.modules.analytics import jst_goals as goals, planning
+from app.modules.analytics.model import SalesTarget
+from app.modules.analytics.planning_model import SalesWeekPlan
+from app.modules.analytics.planning_schema import GoalSave, PlanAction, PlanGenerate, PlanItem, PlanSave
+from app.modules.customer.model import Customer, CustomerFollower
+from app.modules.integration.model import ExternalRecord
+from app.modules.notification.model import Notification
+from app.modules.order.jst_order_store import JstOrder
+from app.modules.quote.model import Quote
+from app.modules.settings.model import SystemSetting
+from app.modules.shipment.model import JstShipment
+from app.modules.task.model import Task
+from app.modules.user.model import Department, Permission, Role, User, role_permissions, user_roles
+from conftest import SyncSessionAsAsync, make_engine
+
+WEEK = date(2026, 12, 14)
+NOW = datetime(2026, 12, 14, 8, tzinfo=BUSINESS_TZ)
+
+
+@pytest.fixture
+def bench(monkeypatch):
+    monkeypatch.setattr(planning, "today_business", lambda: WEEK)
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "agent_commentary_enabled", False)
+    engine = make_engine()
+    for model in (Department, User, Role, Permission, Customer, CustomerFollower, JstShipment,
+                  JstOrder, ExternalRecord, Quote, Task, SalesWeekPlan, AuditLog, SystemSetting, Notification):
+        model.__table__.create(engine, checkfirst=True)
+    for table in (user_roles, role_permissions):
+        table.create(engine, checkfirst=True)
+    # SQLite 不支持 PG 正则 CHECK；仅复制测试表，不更改生产模型元数据。
+    target_table = SalesTarget.__table__.to_metadata(MetaData())
+    for constraint in list(target_table.constraints):
+        if isinstance(constraint, CheckConstraint) and "~" in str(constraint.sqltext):
+            target_table.constraints.remove(constraint)
+    target_table.create(engine)
+    with Session(engine, expire_on_commit=False) as db:
+        db.add_all([Department(id=1, name="一部"), Department(id=2, name="二部")])
+        db.add_all([User(id=i, name=f"人员{i}", username=f"person{i}", password_hash="test-only", department_id=1 if i < 4 else 2)
+                    for i in range(1, 5)])
+        db.add_all([Role(id=1, code="admin", name="管理员", data_scope="all"),
+                    Role(id=2, code="salesperson", name="销售", data_scope="self"),
+                    Role(id=3, code="sales_manager", name="主管", data_scope="department")])
+        permissions = ["customer:view", "task:view", "task:manage", "quote:view"]
+        db.add_all([Permission(id=i, code=code, name=code) for i, code in enumerate(permissions, 1)])
+        db.flush()
+        for uid, rid in ((1, 1), (2, 2), (3, 3), (4, 2)):
+            db.execute(user_roles.insert().values(user_id=uid, role_id=rid))
+        for rid in (2, 3):
+            for pid in range(1, 5):
+                db.execute(role_permissions.insert().values(role_id=rid, permission_id=pid))
+        db.add_all([Customer(id=10, name="真实候选客户", owner_id=2), Customer(id=20, name="二部客户", owner_id=4)])
+        db.commit()
+        contexts = {uid: CurrentUser(db.get(User, uid), set(permissions), ["admin" if uid == 1 else "sales_manager" if uid == 3 else "salesperson"],
+                                    "all" if uid == 1 else "department" if uid == 3 else "self") for uid in range(1, 5)}
+        yield db, SyncSessionAsAsync(db), contexts
+    engine.dispose()
+
+
+def shipment(db, io_id, *, owner=2, created="2026-12-14 10:00:00", status="WaitConfirm", amount="100.00", supply=False, oid=None, currency=None):
+    row = JstShipment(io_id=io_id, o_id=oid or io_id, shop_id="1", io_date=NOW,
+        status=status, order_type="供销Plus" if supply else "普通订单", sales_owner_id=owner,
+        pay_amount=Decimal(amount) if amount is not None else None,
+        raw={"created": created, "currency": currency})
+    db.add(row); db.flush()
+    return row
+
+
+async def goal(bench, *, owner=2, amount="1000", period="2026-12"):
+    db, session, users = bench
+    await goals.save_goal(session, users[1], GoalSave(period=period, user_id=owner, amount=amount))
+    db.commit()
+
+
+async def draft(bench, owner=2, week=WEEK):
+    _, session, users = bench
+    return await planning.generate(session, users[1], PlanGenerate(owner_id=owner, week_start=week))
+
+
+async def submit_issue(bench, plan):
+    db, session, users = bench
+    await planning.action(session, users[2], plan.id, "submit", PlanAction(expected_version=plan.version))
+    await planning.action(session, users[3], plan.id, "issue", PlanAction(expected_version=plan.version))
+    db.commit()
+
+
+@pytest.mark.anyio
+async def test_created_month_wait_confirm_void_and_late_confirmation(bench):
+    db, session, users = bench
+    await goal(bench)
+    original = shipment(db, 1)
+    shipment(db, 2, created="2026-11-30 23:59:59", amount="70")
+    for i, state in enumerate(("Delete", "Cancelled", "SentCancelled"), 3):
+        shipment(db, i, status=state, amount="999")
+    db.commit()
+    data = await goals.overview(session, users[2], "2026-12")
+    own = next(row for row in data["rows"] if row["user_id"] == 2)
+    assert own["known_amount"] == "100.00" and own["achievement"] == .1
+    assert own["shipment_count"] == 1
+    original.status, original.io_date = "Confirmed", NOW + timedelta(days=40)
+    db.commit()
+    assert (await goals.overview(session, users[2], "2026-12"))["rows"][0]["known_amount"] == "100.00"
+    original.status = "Cancelled"; db.commit()
+    assert (await goals.overview(session, users[2], "2026-12"))["rows"][0]["known_amount"] == "0.00"
+
+
+@pytest.mark.anyio
+async def test_missing_dates_amounts_currency_do_not_become_complete_zero(bench):
+    db, session, users = bench
+    await goal(bench)
+    shipment(db, 1, created=None)
+    shipment(db, 2, amount=None)
+    shipment(db, 3, amount="999", currency="USD")
+    shipment(db, 4, amount="2.67")
+    db.commit()
+    row = (await goals.overview(session, users[2], "2026-12"))["rows"][0]
+    assert row["known_amount"] == "2.67"
+    assert row["actual_amount"] is None and row["achievement"] is None and not row["complete"]
+    assert (row["missing_date_count"], row["missing_amount_count"], row["unsupported_currency_count"]) == (1, 1, 1)
+
+
+@pytest.mark.anyio
+async def test_supply_separate_first_created_batch_and_scope(bench):
+    db, session, users = bench
+    shipment(db, 1, supply=True, oid=100, amount="999")
+    shipment(db, 2, supply=True, oid=100, amount="999", created="2026-12-15 10:00:00")
+    shipment(db, 3, amount="5", owner=None)
+    shipment(db, 4, amount="7", owner=4)
+    db.add(JstOrder(order_id=100, ordered_at=NOW, synced_at=NOW,
+                    payload={"channel": "供销分销", "paid_amount": "88.01"}))
+    db.commit()
+    data = await goals.overview(session, users[1], "2026-12")
+    assert data["supply"]["known_amount"] == "88.01" and data["supply"]["missing_amount_count"] == 0
+    assert data["unassigned"]["known_amount"] == "5.00"
+    assert next(row for row in data["rows"] if row["user_id"] is None)["known_amount"] == "12.00"
+    restricted = await goals.overview(session, users[2], "2026-12")
+    assert restricted["supply"] is None and restricted["unassigned"] is None
+    assert not any(row["user_id"] == 4 for row in restricted["rows"])
+
+
+@pytest.mark.anyio
+async def test_goal_optimistic_lock_legacy_preserved_and_permission(bench):
+    db, session, users = bench
+    db.add(SalesTarget(period="2026-12", user_id=2, sales_target=Decimal("123"), new_customer_target=3,
+                       repeat_customer_target=Decimal("456"), created_at=NOW))
+    db.commit()
+    row = (await goals.overview(session, users[2], "2026-12"))["rows"][0]
+    assert row["legacy_target"] and row["target_amount"] is None
+    await goals.save_goal(session, users[1], GoalSave(period="2026-12", user_id=2, amount="1000", expected_updated_at=row["updated_at"]))
+    db.commit()
+    target = db.scalar(select(SalesTarget))
+    assert target.new_customer_target == 3 and target.repeat_customer_target == 456 and target.assess_basis == goals.BASIS
+    with pytest.raises(AppError, match="已存在"):
+        await goals.save_goal(session, users[1], GoalSave(period="2026-12", user_id=2, amount="2"))
+    with pytest.raises(AppError, match="刚被别人改过"):
+        await goals.save_goal(session, users[1], GoalSave(period="2026-12", user_id=2, amount="2", expected_updated_at=row["updated_at"]))
+    with pytest.raises(AppError):
+        await goals.save_goal(session, users[2], GoalSave(period="2026-12", user_id=2, amount="2"))
+    with pytest.raises(AppError):
+        await goals.save_goal(session, users[3], GoalSave(period="2026-12", user_id=4, amount="2"))
+
+
+@pytest.mark.anyio
+async def test_draft_review_issue_replay_and_completion_are_separate(bench):
+    db, session, users = bench
+    await goal(bench)
+    plan = await draft(bench)
+    db.commit()
+    assert len(plan.items) == 1 and plan.items[0]["customer_id"] == 10 and db.query(Task).count() == 0
+    assert (await draft(bench)).id == plan.id
+    with pytest.raises(AppError):
+        await planning.action(session, users[2], plan.id, "issue", PlanAction(expected_version=plan.version))
+    await submit_issue(bench, plan)
+    task = db.scalar(select(Task))
+    assert task.owner_id == 2 and task.source == "agent" and task.opportunity_id is None
+    issued = await planning.action(session, users[3], plan.id, "issue", PlanAction(expected_version=1))
+    assert issued.id == plan.id and db.query(Task).count() == 1
+    task.status = "done"; db.commit()
+    assert (await planning.serialize(session, plan))["completed_count"] == 1
+    assert (await goals.overview(session, users[2], "2026-12"))["rows"][0]["known_amount"] == "0.00"
+    assert db.query(Notification).count() == 1
+
+
+@pytest.mark.anyio
+async def test_return_edit_stale_version_and_no_cross_customer_assignment(bench):
+    db, session, users = bench
+    await goal(bench)
+    plan = await draft(bench)
+    form = PlanSave(expected_version=plan.version, items=[PlanItem(**plan.items[0])])
+    await planning.save(session, users[2], plan.id, form)
+    with pytest.raises(AppError, match="已被修改"):
+        await planning.save(session, users[2], plan.id, form)
+    await planning.action(session, users[2], plan.id, "submit", PlanAction(expected_version=plan.version))
+    with pytest.raises(AppError, match="不能编辑"):
+        await planning.save(session, users[2], plan.id, PlanSave(expected_version=plan.version, items=[]))
+    await planning.action(session, users[3], plan.id, "return", PlanAction(expected_version=plan.version, note="补充具体行动"))
+    bad = PlanItem(**{**plan.items[0], "customer_id": 20})
+    with pytest.raises(AppError):
+        await planning.save(session, users[3], plan.id, PlanSave(expected_version=plan.version, items=[bad]))
+    assert plan.status == "draft" and db.query(Task).count() == 0
+
+
+@pytest.mark.anyio
+async def test_changed_target_blocks_approval_and_updates_after_regeneration(bench):
+    db, session, users = bench
+    await goal(bench)
+    plan = await draft(bench)
+    target = db.scalar(select(SalesTarget)); target.sales_target = Decimal("2000"); db.commit()
+    assert await planning.targets_changed(session, plan)
+    with pytest.raises(AppError, match="月目标已变化"):
+        await planning.action(session, users[2], plan.id, "submit", PlanAction(expected_version=plan.version))
+    plan = await planning.generate(session, users[2], PlanGenerate(owner_id=2, week_start=WEEK, expected_version=plan.version))
+    assert not await planning.targets_changed(session, plan)
+    assert plan.target_snapshot["2026-12"]["target_amount"] == "2000.00"
+
+
+@pytest.mark.anyio
+async def test_customer_transfer_blocks_issue_and_rolls_back(bench):
+    db, session, users = bench
+    await goal(bench)
+    plan = await draft(bench)
+    await planning.action(session, users[2], plan.id, "submit", PlanAction(expected_version=plan.version))
+    db.commit()
+    follower = db.scalar(select(CustomerFollower).where(CustomerFollower.customer_id == 10)); follower.deleted_at = NOW
+    db.commit()
+    with pytest.raises(AppError):
+        await planning.action(session, users[3], plan.id, "issue", PlanAction(expected_version=plan.version))
+    await session.rollback()
+    assert db.query(Task).count() == 0
+
+
+@pytest.mark.anyio
+async def test_customer_transfer_hides_old_plan_customer_text_from_former_sales(bench):
+    db, session, users = bench
+    await goal(bench)
+    plan = await draft(bench)
+    db.commit()
+    assert "真实候选客户" in str(await planning.get_week(session, users[2], WEEK))
+    follower = db.scalar(select(CustomerFollower).where(CustomerFollower.customer_id == 10))
+    follower.deleted_at = NOW; db.commit()
+    result = await planning.get_week(session, users[2], WEEK)
+    assert "真实候选客户" not in str(result)
+    assert result[0]["items"][0]["restricted"] is True
+
+
+@pytest.mark.anyio
+async def test_existing_task_reused_even_if_completed_before_issue(bench):
+    db, session, users = bench
+    await goal(bench)
+    plan = await draft(bench)
+    task = Task(title="不同标题", task_type="followup", owner_id=2, customer_id=10, status="done", due_at=NOW)
+    db.add(task); db.commit()
+    await submit_issue(bench, plan)
+    assert db.query(Task).count() == 1 and plan.items[0]["task_id"] == task.id
+
+
+@pytest.mark.anyio
+async def test_transferred_task_no_longer_reports_other_owners_completion(bench):
+    db, session, users = bench
+    await goal(bench)
+    plan = await draft(bench)
+    await submit_issue(bench, plan)
+    task = db.scalar(select(Task)); task.owner_id = 4; task.status = "done"; db.commit()
+    result = (await planning.get_week(session, users[2], WEEK))[0]
+    assert result["completed_count"] == 0 and result["items"][0]["task_status"] == "unavailable"
+
+
+@pytest.mark.anyio
+async def test_cross_month_requires_both_goals_and_issued_revision_preserves_tasks(bench):
+    db, session, users = bench
+    await goal(bench)
+    week = date(2026, 12, 28)
+    with pytest.raises(AppError, match="2027-01"):
+        await draft(bench, week=week)
+    await goal(bench, period="2027-01")
+    plan = await draft(bench, week=week)
+    assert set(plan.target_snapshot) == {"2026-12", "2027-01"}
+    await submit_issue(bench, plan)
+    old_id = plan.items[0]["task_id"]
+    await planning.action(session, users[3], plan.id, "revise", PlanAction(expected_version=plan.version))
+    altered = {key: value for key, value in plan.items[0].items() if key != "task_id"}
+    altered["title"] = "改写历史"
+    with pytest.raises(AppError, match="已关联任务"):
+        await planning.save(session, users[3], plan.id, PlanSave(expected_version=plan.version, items=[PlanItem(**altered)]))
+    await submit_issue(bench, plan)
+    assert db.query(Task).count() == 1 and plan.items[0]["task_id"] == old_id
+
+
+@pytest.mark.anyio
+async def test_no_goal_no_invented_plan_and_other_department_invisible(bench):
+    _, session, users = bench
+    with pytest.raises(AppError, match="先设置"):
+        await draft(bench)
+    await goal(bench, owner=4)
+    await draft(bench, owner=4)
+    assert await planning.get_week(session, users[2], WEEK) == []
+    assert await planning.get_week(session, users[3], WEEK) == []
+    with pytest.raises(AppError):
+        await planning.generate(session, users[3], PlanGenerate(owner_id=4, week_start=WEEK))
+
+
+@pytest.mark.parametrize("payload", [dict(amount="1", currency="USD"), dict(amount="1.001"), dict(amount="-1"),
+    dict(amount="1", opportunity_id=1), dict(amount="1", user_id=1, department_id=2)])
+def test_goal_input_rejects_unsupported_currency_precision_and_old_flow(payload):
+    from pydantic import ValidationError
+    with pytest.raises(ValidationError):
+        GoalSave(period="2026-12", **payload)
+
+
+@pytest.mark.anyio
+async def test_daily_workbench_releases_plan_tasks_by_beijing_day(bench, monkeypatch):
+    from app.modules.analytics import service
+    monkeypatch.setattr(service, "today_business", lambda: WEEK)
+    db, session, users = bench
+    for i, offset in enumerate((-1, 0, 1), 1):
+        due = datetime.combine(WEEK + timedelta(days=offset), datetime.min.time(), tzinfo=BUSINESS_TZ).replace(hour=23, minute=59)
+        db.add(Task(id=i, title=f"周计划{i}", owner_id=2, due_at=due.astimezone(UTC), source_business_type="sales_week_plan"))
+    db.add(Task(id=4, title="原有未来手工任务", owner_id=2, due_at=NOW+timedelta(days=5)))
+    db.add(Task(id=5, title="别人的任务", owner_id=4, due_at=NOW))
+    db.commit()
+    rows = await service.my_tasks(session, users[2])
+    assert {row["id"] for row in rows} == {1, 2, 4}
+
+
+@pytest.mark.anyio
+async def test_issue_failure_is_atomic_and_pending_target_change_blocks_issue(bench):
+    db, session, users = bench
+    await goal(bench)
+    plan = await draft(bench)
+    extra = PlanItem(id="manual", title="过期行动", due_date=WEEK-timedelta(days=1))
+    # 模拟保存后日期推进：审批端仍要再检查，不能信任旧草稿。
+    plan.items = plan.items + [extra.model_dump(mode="json")]
+    await planning.action(session, users[2], plan.id, "submit", PlanAction(expected_version=plan.version))
+    db.commit()
+    with pytest.raises(AppError, match="日期已经过去"):
+        await planning.action(session, users[3], plan.id, "issue", PlanAction(expected_version=plan.version))
+    await session.rollback()
+    assert db.query(Task).count() == 0
+    target = db.scalar(select(SalesTarget)); target.sales_target = Decimal("999"); db.commit()
+    with pytest.raises(AppError, match="月目标已变化"):
+        await planning.action(session, users[3], plan.id, "issue", PlanAction(expected_version=plan.version))
+
+
+@pytest.mark.anyio
+async def test_ai_unknown_candidate_is_rejected_with_local_fallback(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    import openai
+    from app.core.config import settings
+    from app.modules.analytics.planning_ai import prioritize
+    monkeypatch.setattr(settings, "agent_commentary_enabled", True)
+    monkeypatch.setattr(settings, "deepseek_api_key", "isolated-never-sent")
+    client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=AsyncMock(
+        return_value=SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content='{"items":[{"candidate":"customer:999","reason":"编造"}]}'))])))), close=AsyncMock())
+    monkeypatch.setattr(openai, "AsyncOpenAI", lambda **kwargs: client)
+    candidates = [{"candidate": "customer:10", "title": "真实客户行动", "reason": "真实数据", "priority": "normal"}]
+    result, note = await prioritize(candidates, {})
+    assert result == candidates and "暂不可用" in note
+    client.close.assert_awaited_once()
+
+
+@pytest.mark.anyio
+async def test_outbound_currency_preserved_and_foreign_source_rejected(bench):
+    from app.modules.shipment.jst_outbound_read import parse_page
+    from app.modules.shipment.service import upsert_shipment
+    payload = {"code": 0, "data": {"page_index": 1, "has_next": False,
+        "datas": [{"io_id": 99, "currency": "USD", "items": []}]}}
+    parsed = parse_page(payload, 1)
+    assert parsed["records"][0]["currency"] == "USD"
+    db, session, _ = bench
+    with pytest.raises(AppError, match="仅支持人民币"):
+        await upsert_shipment(session, parsed["records"][0], now=NOW)
+    assert db.query(JstShipment).count() == 0

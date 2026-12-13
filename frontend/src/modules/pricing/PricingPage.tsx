@@ -1,7 +1,7 @@
 import { customerLevelLabel } from '../../shared/customer-level'
 import { skuLabel } from '../../shared/sku-label'
 import { useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Banner, Button, Input, Select, Table, Tag, Toast } from '@douyinfe/semi-ui'
 
@@ -223,12 +223,16 @@ export function PricingTool({ embedded = false }: { embedded?: boolean }) {
             </div>
               : resultQuery.isError ? <div role="alert">
                 <div>{resultQuery.error.message || '暂时无法完成试算。'}</div>
+                {resultQuery.error.message.includes('冲突') && <Link to={resultQuery.error.message.includes('特殊价') ? '/prices?tab=customer-prices' : '/prices?tab=rules'}>查看冲突规则</Link>}
                 <Button size="small" theme="borderless" onClick={() => void resultQuery.refetch()}>重新试算</Button>
               </div> : <div role="status">正在试算…</div>}
         </SectionCard>
       )}
       {result && (
         <SectionCard title="试算结果（元／件）">
+          <div style={{ marginBottom: 12 }}><Tag color={result.special_price_exempt ? 'green' : 'blue'}>
+            {result.customer_price_rule ? result.special_price_exempt ? '客户特殊价 · 免价格审批' : '客户特殊价 · 当前报价需按普通规则校验' : result.cost.sale_price != null ? '基本售价' : '试算建议价（未维护基本售价）'}
+          </Tag></div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '10px 20px' }}>
             {[
               { label: '建议报价', value: result.recommended_price == null ? '暂无可用建议价' : money(result.recommended_price) },
@@ -238,7 +242,7 @@ export function PricingTool({ embedded = false }: { embedded?: boolean }) {
               ...(can('price:manage') ? [
                 { label: '你的最低允许价', help: '按你的报价授权算出的单件底价。低于它需要审批，公司保护价也会单独检查。', value: result.minimum_price == null ? '暂无法计算' : money(result.minimum_price) },
               ] : []),
-              { label: '公司保护价', help: '公司层面的保护底价，所有人都要遵守。它和你按权限算出的「最低允许价」可能不是同一个数。', value: result.protection_price == null ? '暂未配置' : money(result.protection_price) },
+              { label: '公司保护价', help: '普通报价低于控价需审批；达到有效客户特殊价可免价格审批，绝对底价另行检查。', value: result.protection_price == null ? '暂未配置' : money(result.protection_price) },
             ].map(({ label, help, value }) => (
               <div key={label} style={{ minWidth: 0 }}>
                 <div className="crm-help-label" style={{ fontSize: 13, color: 'var(--crm-text-2)' }}>

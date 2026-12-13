@@ -99,7 +99,7 @@ async def test_quote_edit_keeps_existing_source_only(source_case, already_missin
     assert db.query(QuoteItem).filter_by(quote_version_id=20).one().opportunity_item_id == 10
     db.add(QuoteVersion(id=21, quote_id=20, version_no=2, created_at=datetime.now(UTC)))
     db.commit()
-    with pytest.raises(AppError, match="商机需求.*不存在"):
+    with pytest.raises(AppError, match="商机流程已停用"):
         await quote.set_items(21, [item], REQUEST, ACTOR, session)
 
 

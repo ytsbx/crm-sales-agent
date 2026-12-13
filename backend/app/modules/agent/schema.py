@@ -34,8 +34,8 @@ class OpportunityAnalysisIn(BaseModel):
 
 
 class ProductRecommendationIn(BaseModel):
-    customer_id: int | None = None
-    opportunity_id: int | None = None
+    customer_id: int
+    opportunity_id: None = None
     limit: int = Field(default=5, ge=1, le=20)
 
 

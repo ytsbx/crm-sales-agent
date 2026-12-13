@@ -44,7 +44,7 @@ const RISK_TONE: Record<string, TagTone> = { L1: 'green', L2: 'orange', L3: 'red
 
 const EXAMPLES = [
   '我有哪些客户需要尽快跟进？',
-  '我手上最该先跟的商机是哪个？',
+  '我有哪些报价需要继续跟进？',
   '帮我核价，我需要提供哪些信息？',
   '这个月还有多少应收没回来？',
 ]
@@ -758,7 +758,7 @@ export default function AgentPage() {
           </div>
           {/* 说清楚它到底在干什么：这页最容易被误解成「能随便聊的客服机器人」。 */}
           <p className="agent-composer-hint">
-            会直接读系统里的客户、商机、报价、应收数据；涉及改动的动作会先停下来等你确认。
+            会直接读系统里的客户、报价、应收数据；涉及改动的动作会先停下来等你确认。
           </p>
         </div>
       </SectionCard>

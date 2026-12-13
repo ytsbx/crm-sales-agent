@@ -335,7 +335,6 @@ export default function CasesPage() {
               ['quote', row.quote_id],
               ['order', row.order_id],
               ['sample', row.sample_id],
-              ['opportunity', row.opportunity_id],
             ] as [string, number | null][])
               .filter(([, id]) => id != null)
               .map(([kind, id]) => ({

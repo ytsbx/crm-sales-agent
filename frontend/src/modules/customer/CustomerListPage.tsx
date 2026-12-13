@@ -428,12 +428,6 @@ export default function CustomerListPage() {
     },
     // 三个计数列共用：**有值才上色加粗**，0 保持浅灰。
     // 全是同一种灰时，一列扫过去分不出「这家有 3 个商机」和「这家啥也没有」。
-    {
-      title: compact ? '商机' : '当前商机',
-      dataIndex: 'current_opportunity_count',
-      width: compact ? 76 : 90,
-      render: (value: number | undefined) => countCell(value),
-    },
     ...(compact
       ? []
       : [{

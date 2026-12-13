@@ -1,5 +1,6 @@
 import { customerLevelLabel } from '../../shared/customer-level'
 import SurveyResultsPanel from '../satisfaction/SurveyResultsPanel'
+import SalesPlanningPage from './SalesPlanningPage'
 import { surveyLinkRoles } from '../satisfaction/api'
 import { useAuthStore } from '../../shared/store/auth'
 import { useState, type ReactNode } from 'react'
@@ -34,8 +35,6 @@ import {
   getDeliveryStats,
   getFreightReport,
   getLeadStats,
-  getLossStats,
-  getOpportunityStats,
   getPaymentStats,
   getPricingStats,
   getProductStats,
@@ -50,7 +49,6 @@ import {
   type NameValue,
   type DashboardFreightRow,
   type FreightReportKind,
-  type StageConversionRow,
   type DeliveryOwnerRow,
   type DeliveryRiskOrder,
   type DeliveryTrendRow,
@@ -59,8 +57,6 @@ import {
   type SalesUserStat,
 } from '../../shared/api/analytics'
 import { listDepartments, listUsers } from '../../shared/api/system'
-import { listOpportunities } from '../../shared/api/opportunity'
-import { listOrders } from '../../shared/api/order'
 import { usePermissions } from '../../shared/hooks/permissions'
 import { optionMatcher } from '../../shared/components/optionMatch'
 
@@ -228,41 +224,9 @@ function ReportRows({ rows }: { rows: { label: string; detail?: string; value: s
   )
 }
 
-function OpportunityStageChart({ stages }: { stages: StageConversionRow[] }) {
-  if (stages.length === 0) return <NoData />
-  const maxCount = Math.max(...stages.map((stage) => stage.reached_count))
-  const tickUnit = maxCount >= 20 ? 5 : 1
-  const tickStep = Math.max(1, Math.ceil(maxCount / (4 * tickUnit))) * tickUnit
-  const ticks = Array.from({ length: 5 }, (_, index) => index * tickStep)
-  return (
-    <div id="analytics-stage-chart" className="analytics-stage-chart">
-      <div className="analytics-stage-axis" aria-hidden="true">
-        <div>{ticks.map((tick) => <span key={tick}>{tick.toLocaleString('zh-CN')}</span>)}</div>
-      </div>
-      <dl aria-label="到达过各阶段的商机数">
-        {stages.map((stage) => (
-          <div key={stage.stage_id}>
-            <dt>{stage.stage_name}</dt>
-            <dd>
-              <span className="analytics-stage-plot" aria-hidden="true">
-                <span
-                  className={stage.reached_count === 0 ? 'is-zero' : undefined}
-                  style={{ left: `${stage.reached_count / (4 * tickStep) * 100}%` }}
-                />
-              </span>
-              <strong>{asCount('个')(stage.reached_count)}</strong>
-            </dd>
-          </div>
-        ))}
-      </dl>
-    </div>
-  )
-}
 
-/** 横向排名条：名字长、类别多的（业务员、失单原因）用它。 */
-const rankHeight = (rows: number) => Math.max(130, rows * 32 + 26)
+const rankHeight = (count: number) => Math.max(240, count * 36 + 48)
 
-/** 没有数据时给一句话，**不要**画一张空图（空坐标系比空白更像"出错了"）。 */
 function NoData() {
   return <div style={{ color: 'var(--crm-text-3)', fontSize: 13 }}>暂无数据</div>
 }
@@ -300,7 +264,7 @@ const ANALYTICS_REPORTS = [
 
 const ANALYTICS_VIEWS = [
   { id: 'overview', label: '经营概览' },
-  { id: 'sales', label: '商机与报价' },
+  { id: 'sales', label: '报价与成交' },
   { id: 'customers', label: '客户与线索' },
   { id: 'payments', label: '回款与应收' },
   { id: 'delivery', label: '发货与交期' },
@@ -445,6 +409,18 @@ function FreightReport({ canViewOrders, canViewSamples }: {
 }
 
 export default function AnalyticsPage() {
+  const [params, setParams] = useSearchParams()
+  const user = useAuthStore(state => state.user)
+  if (params.get('view') !== 'target') return <AnalyticsLegacyPage />
+  const views = ANALYTICS_VIEWS.filter(item => item.id !== 'satisfaction' || user?.roles.some(role => surveyLinkRoles.includes(role)))
+  return <div className="page-container analytics-page">
+    <PageHeader title="数据分析" subtitle="销售目标、业务进度与行动安排" />
+    <nav className="analytics-view-nav" aria-label="数据分析主题">{views.map(item => <button key={item.id} type="button" aria-current={item.id === 'target' ? 'page' : undefined} onClick={() => setParams({ view: item.id })}>{item.label}</button>)}</nav>
+    <SalesPlanningPage />
+  </div>
+}
+
+function AnalyticsLegacyPage() {
   const { can, dataScopeLabel } = usePermissions()
   // 钩子里的「全部」是给权限配置用的词；报表上写「全公司」才是业务看得懂的话。
   const scopeLabel = dataScopeLabel === '全部' ? '全公司' : dataScopeLabel
@@ -497,7 +473,6 @@ export default function AnalyticsPage() {
     expected_updated_at?: string | null
     remark?: string | null
   }>({ visible: false })
-  const [showStageDetail, setShowStageDetail] = useState(false)
   const [targetForm, setTargetForm] = useState<{ user_id?: number | null; department_id?: number | null; period: string; new_customer_target: string; sales_target: string; repeat_customer_target: string }>({
     user_id: undefined,
     department_id: undefined,
@@ -507,22 +482,11 @@ export default function AnalyticsPage() {
     repeat_customer_target: '',
   })
 
-  const opportunityQuery = useQuery({ queryKey: ['an-opportunities'], queryFn: getOpportunityStats })
-  const createdTotalQuery = useQuery({
-    queryKey: ['an-created-total'],
-    queryFn: () => listOpportunities({ page: 1, page_size: 1 }),
-  })
-  const ordersAllQuery = useQuery({
-    queryKey: ['an-orders-all'],
-    // 只在单页取得全部订单时显示关联单数。
-    queryFn: () => listOrders({ page: 1, page_size: 200 }),
-  })
   const quoteQuery = useQuery({ queryKey: ['an-quotes'], queryFn: getQuoteStats })
   const customerQuery = useQuery({ queryKey: ['an-customers'], queryFn: getCustomerStats })
   const productQuery = useQuery({ queryKey: ['an-products'], queryFn: getProductStats })
   const salesQuery = useQuery({ queryKey: ['an-sales-users'], queryFn: getSalesUserStats })
   const receivableQuery = useQuery({ queryKey: ['an-receivables'], queryFn: getReceivableStats })
-  const lossQuery = useQuery({ queryKey: ['an-losses'], queryFn: getLossStats })
   // PRD §23 补齐的三个维度
   const leadQuery = useQuery({ queryKey: ['an-leads'], queryFn: getLeadStats })
   const pricingQuery = useQuery({ queryKey: ['an-pricing'], queryFn: getPricingStats })
@@ -722,12 +686,6 @@ export default function AnalyticsPage() {
     return <span style={{ fontWeight: 600, color }}>{pct}%</span>
   }
 
-  const opportunity = opportunityQuery.data
-
-  const orders = ordersAllQuery.data
-  const orderCountWithOpportunity = orders && orders.total <= orders.items.length
-    ? orders.items.filter((order) => order.opportunity_id).length
-    : null
   const quote = quoteQuery.data
   const customer = customerQuery.data
   const receivable = receivableQuery.data
@@ -736,7 +694,6 @@ export default function AnalyticsPage() {
   const payment = paymentQuery.data
   const delivery = deliveryQuery.data
   const deliverySummary = delivery?.summary
-  const cycle = opportunity?.cycle
   const money = (value?: number) => `¥${Math.round(value ?? 0).toLocaleString('zh-CN')}`
 
   // 含外币、未折算的提醒（兜底）。正常情况下永远为空 —— 业务口径是"只做国内、
@@ -748,7 +705,6 @@ export default function AnalyticsPage() {
   // 列了是哪几个），不影响整页提示。
   const currencyWarnings = [
     receivableQuery.data?.currency_warnings,
-    opportunityQuery.data?.currency_warnings,
     paymentQuery.data?.currency_warnings,
   ].find((notes) => (notes?.length ?? 0) > 0) ?? []
 
@@ -819,7 +775,6 @@ export default function AnalyticsPage() {
 
       {view === 'overview' && <div className="analytics-view" aria-label="经营概览">
         <dl className="analytics-summary">
-          <div><dt>已成交商机</dt><dd>{readIssue(opportunityQuery) ?? (opportunity ? `${opportunity.won_count} 个` : '—')}</dd></div>
           <div><dt>尚未到账</dt><dd>{readIssue(receivableQuery) ?? (receivable ? money(receivable.unreceived_amount) : '—')}</dd></div>
           <div><dt>逾期应收</dt><dd>{readIssue(paymentQuery) ?? (payment ? money(payment.overdue_amount) : '—')}</dd></div>
           <div><dt>超期未发首批</dt><dd>{readIssue(deliveryQuery) ?? (deliverySummary ? `${deliverySummary.risk_order_count} 单` : '—')}</dd></div>
@@ -853,30 +808,12 @@ export default function AnalyticsPage() {
         </ReportSection>
       </div>}
 
-      {view === 'sales' && <div className="analytics-view" aria-label="商机与报价">
+      {view === 'sales' && <div className="analytics-view" aria-label="报价与成交">
         <ReportSection title="成交与转化">
           <AnalyticsKpis
             tintValues={false}
             className="kpi-grid analytics-metrics"
             items={[
-              {
-                // 7 张卡排 4 + 3，右下永远空一格（主人 2026-11-19：
-                // 「加一个…空一个丑啊」）。补一张"总量"当分母放在最前：
-                // 后面五个都是率，率没有基数就说不清 —— 79 单里成交 11 单，
-                // 比单看 52% 更像一句人话。凑满 8 张，两行正好铺齐。
-                query: createdTotalQuery,
-                label: '累计商机',
-                tone: 'default',
-                value: `${createdTotalQuery.data?.total ?? 0} 单`,
-                hint: '含成交与失单的全部商机',
-              },
-              { query: opportunityQuery, label: '商机成交率',
-                tone: 'primary',
-                value: opportunity && opportunity.won_count + opportunity.loss_count > 0
-                  ? `${(opportunity.win_rate * 100).toFixed(0)}%` : '—',
-                hint: opportunity ? `成交 ${opportunity.won_count} 个 · 失单 ${opportunity.loss_count} 个` : undefined,
-                help: '已成交商机 ÷（已成交 + 已失单）。进行中的商机不参与。',
-              },
               { query: quoteQuery, label: '报价接受率',
                 tone: 'success',
                 value: quote && quote.sent_count !== 0 ? `${(quote.accept_rate * 100).toFixed(0)}%` : '—',
@@ -916,54 +853,10 @@ export default function AnalyticsPage() {
                 help: `以最近一次跟进或业务进展为准，两者都没有时看建档日。最近 ${customer?.active_days ?? 30} 天算活跃；其余客户超过 ${customer?.dormant_days ?? 30} 天算长期未跟进。复购按当前范围内的在册客户统计，一家客户有两张及以上未取消订单即算一次。`,
                 hint: `复购客户 ${customer?.repeat_customer_count ?? 0} 家`,
               },
-              { query: opportunityQuery, label: '平均成交周期',
-                tone: 'default',
-                value: cycle?.average_days != null ? `${cycle.average_days} 天` : '-',
-                hint: cycle?.won_with_history
-                  ? `基于 ${cycle.won_with_history} 个有阶段记录的成交商机`
-                  : '暂无成交商机',
-              },
             ]}
           />
         </ReportSection>
-      <ReportSection title="商机与关联订单" note="前两项数商机，最后一项数订单。一条商机可能关联多张订单。">
-        <AnalyticsKpis
-          tintValues={false}
-          className="kpi-grid analytics-metrics"
-          items={[
-            { query: createdTotalQuery, label: '累计商机', value: createdTotalQuery.data ? `${createdTotalQuery.data.total} 个` : '—' },
-            { query: opportunityQuery, label: '已成交商机', value: opportunity ? `${opportunity.won_count} 个` : '—' },
-            { query: ordersAllQuery, label: '关联商机的订单',
-              value: orderCountWithOpportunity === null ? '—' : `${orderCountWithOpportunity} 张`,
-              hint: orders && orders.total > orders.items.length ? '订单列表未取全，无法统计全部关联订单' : undefined,
-            },
-          ]}
-        />
-        <div className="deal-steps-toggle">
-          <Button className="deal-toggle-btn" theme="borderless" size="small" aria-expanded={showStageDetail}
-            aria-controls={showStageDetail && opportunity?.stage_conversion?.length ? 'analytics-stage-chart' : undefined}
-            onClick={() => setShowStageDetail((open) => !open)}>
-            {showStageDetail ? '收起阶段图' : '查看商机阶段图'}
-          </Button>
-        </div>
-        {showStageDetail && (
-          <>
-            <p className="deal-steps-note">各阶段显示曾经到达过的商机数。同一商机可能经过多个阶段，也可能跳过阶段。</p>
-            {readIssue(opportunityQuery) ?? <OpportunityStageChart stages={opportunity?.stage_conversion ?? []} />}
-          </>
-        )}
-      </ReportSection>
         <div className="analytics-sales-breakdown">
-          <ReportSection title="进行中商机" query={opportunityQuery}>
-            <ReportRows rows={(opportunity?.funnel ?? []).map((row) => ({
-              label: row.stage_name, value: asCount('个')(row.count),
-            }))} />
-          </ReportSection>
-          <ReportSection title="失单原因" query={lossQuery}>
-            <ReportRows rows={(lossQuery.data ?? []).map((row) => ({
-              label: row.name, value: asCount('单')(row.value),
-            }))} />
-          </ReportSection>
           <ReportSection title="各客户等级的平均报价" query={pricingQuery}>
             <ReportRows rows={(pricing?.average_quoted_price_by_level ?? []).map((row) => ({
               label: customerLevelLabel(row.level),
@@ -1336,7 +1229,7 @@ export default function AnalyticsPage() {
           />
         </ReportSection>}
 
-        {activeReport === 'product' && <ReportSection id="detail-product" title="产品表现（询盘 / 报价 / 成交 / 失单 / 利润）" query={productQuery}>
+        {activeReport === 'product' && <ReportSection id="detail-product" title="产品表现（报价 / 成交数量 / 预估毛利）" query={productQuery}>
           <Table<ProductStat>
             // 10 列在 1180px 内排得下（2026-11-21 巡检：原来 12 列，右侧「成交数量/失单/毛利」
             // 被容器直接切掉，页面看不到）。同族指标并成一列用「/」隔开：
@@ -1358,7 +1251,6 @@ export default function AnalyticsPage() {
               },
               { title: '产品', dataIndex: 'product_name', width: 132, ellipsis: true, render: (v: string | null) => v ?? '-' },
               { title: '规格', dataIndex: 'specification', width: 152, ellipsis: true, render: (v: string | null) => v ?? '-' },
-              { title: '询盘', dataIndex: 'inquiry_times', width: 60 },
               {
                 title: '报价（正式/草稿）',
                 width: 104,
@@ -1369,11 +1261,6 @@ export default function AnalyticsPage() {
                 dataIndex: 'quote_quantity',
                 width: 88,
                 render: (v: number) => v.toLocaleString('zh-CN'),
-              },
-              {
-                title: '成交/失单',
-                width: 92,
-                render: (_: unknown, r: ProductStat) => `${r.won_times} / ${r.lost_times}`,
               },
               {
                 title: '实际成交数量',
@@ -1401,13 +1288,10 @@ export default function AnalyticsPage() {
             // 摆十几行 0 只让人以为"系统没数"。有数才上来。
             dataSource={(productQuery.data ?? []).filter(
               (r) =>
-                r.inquiry_times +
-                  r.quote_draft_times +
+                r.quote_draft_times +
                   r.quote_formal_times +
                   r.version_revision_times +
                   r.quote_quantity +
-                  r.won_times +
-                  r.lost_times +
                   (r.order_won_quantity ?? 0) >
                 0,
             ).filter((row) => matches(row.sku_code, row.sku_name, row.product_name, row.specification))}
@@ -1424,7 +1308,6 @@ export default function AnalyticsPage() {
               { title: '姓名', dataIndex: 'name', width: 120 },
               { title: '客户数', dataIndex: 'customer_count', width: 90 },
               { title: '跟进数', dataIndex: 'followup_count', width: 90 },
-              { title: '商机数', dataIndex: 'opportunity_count', width: 90 },
               { title: '报价数', dataIndex: 'quote_count', width: 90 },
               {
                 title: '订单金额',
@@ -1446,7 +1329,6 @@ export default function AnalyticsPage() {
               (r) =>
                 (r.customer_count ?? 0) +
                   (r.followup_count ?? 0) +
-                  (r.opportunity_count ?? 0) +
                   (r.quote_count ?? 0) +
                   (r.order_amount ?? 0) +
                   (r.received_amount ?? 0) >

@@ -36,6 +36,7 @@ export interface Shipment {
   shop_id: string
   shop_name?: string | null
   io_date?: string | null
+  source_created_at?: string | null
   status: string
   order_type?: string | null
   drp_co_id_from?: string | null
@@ -184,6 +185,7 @@ export function listRelatedShipments(id: number, params?: {
   supply_only?: boolean
   /** customer＝认客户（按客户空筛），owner＝认业务员（按业务员空筛） */
   kind?: 'customer' | 'owner'
+  by_created?: boolean
 }) {
   // scope：候选口径——drp=同一家分销商（供销单），buyer=同店同买家号，
   // receiver=同店同收件人同电话（没有买家号时回退）
@@ -307,7 +309,7 @@ export interface BoardPayload {
   }
 }
 
-/** SKU 汇总口径：all=已确认+待确认（默认），confirmed=仅已确认出库，wait=仅待确认。 */
+/** SKU 汇总口径：all=全部有效出库单（默认），confirmed=已确认，wait=待确认。 */
 export type SkuStatus = 'all' | 'confirmed' | 'wait'
 
 export function shipmentDailyBoard(date?: string, includeRankings?: boolean, skuStatus: SkuStatus = 'all') {

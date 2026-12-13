@@ -149,7 +149,7 @@ export default function GlobalSearch() {
             syncPanel()
           }}
           onKeyDown={onKeyDown}
-          placeholder="搜索客户、商机、报价、订单、联系人…"
+          placeholder="搜索客户、报价、订单、联系人…"
           style={{
             flex: 1,
             border: 'none',

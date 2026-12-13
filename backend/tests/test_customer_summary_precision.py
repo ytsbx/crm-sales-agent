@@ -103,7 +103,7 @@ async def test_customer_links_keep_exact_opportunity_and_quote_amounts(customer_
     opportunities = await router.customer_opportunities(1, page=1, page_size=20, user=user, session=session)
     assert opportunities["data"]["items"][0]["expected_amount_exact"] == str(amount)
     overview = await service.customer_overview(session, user, 1)
-    assert overview["opportunities"][0]["expected_amount_exact"] == str(amount)
+    assert overview["opportunities"] == []  # 历史精度由只读档案接口保持，当前概览不再展示商机
     quotes = await router.customer_quotes(1, page=1, page_size=20, user=user, session=session)
     by_no = {row["quote_no"]: row for row in quotes["data"]["items"]}
     assert by_no["ISO-Q1"]["current_version_amount_exact"] == str(amount)

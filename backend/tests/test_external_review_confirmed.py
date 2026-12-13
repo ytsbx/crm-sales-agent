@@ -171,9 +171,9 @@ async def test_team_summary_reports_disabled_employee_subtotal_in_scope(db_sessi
     result = await team_summary(session, user)
     assert result["member_count"] == 1
     assert result["team_task_count"] == 2 and result["team_overdue_count"] == 1
-    assert result["team_won_amount_this_month"] == 100.25
+    assert "team_won_amount_this_month" not in result
     assert result["disabled_members"] == {
-        "todo_count": 1, "overdue_count": 1, "won_amount_this_month": 100.25,
+        "todo_count": 1, "overdue_count": 1,
     }
     company_result = await team_summary(session, make_user(data_scope="all", roles=("admin",)))
     assert company_result["team_task_count"] == 4
@@ -195,9 +195,9 @@ async def test_team_summary_reports_disabled_employee_subtotal_in_scope(db_sessi
         permissions={"customer:view", "quote:view", "opportunity:view"},
     )
     finance_result = await team_summary(session, finance_user)
-    assert finance_result["team_won_count_this_month"] == 1
-    assert finance_result["team_won_amount_this_month"] == 100.25
-    assert "risky_opportunities" in finance_result and "funnel" in finance_result
+    assert "team_won_count_this_month" not in finance_result
+    assert "team_won_amount_this_month" not in finance_result
+    assert {"risky_opportunities", "funnel"}.isdisjoint(finance_result)
     assert {"team_task_count", "team_overdue_count"}.isdisjoint(finance_result)
     assert {"todo_count", "overdue_count"}.isdisjoint(finance_result["members"][0])
 

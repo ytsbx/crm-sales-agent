@@ -34,7 +34,6 @@ from app.core.deps import CurrentUser
 from app.core.errors import AppError, ErrorCode
 from app.modules.customer.model import Contact, Customer
 from app.modules.lead.model import Lead
-from app.modules.opportunity.model import Opportunity
 from app.modules.order.model import SalesOrder
 from app.modules.quote.model import Quote
 from app.modules.sample.model import SampleRequest
@@ -46,7 +45,6 @@ from app.modules.sample.model import SampleRequest
 _REF_SPECS: tuple[tuple[str, str, type, bool], ...] = (
     ("customer", "客户", Customer, True),
     ("lead", "线索", Lead, True),
-    ("opportunity", "商机", Opportunity, False),
     ("quote", "报价单", Quote, False),
     ("order", "订单", SalesOrder, False),
     # 打样比较特殊：任务表**没有 sample 列**，它落在 `source_business_*` 上
@@ -77,6 +75,11 @@ async def normalize_task_refs(
     """
     data = dict(payload)
     skipped: list[str] = []
+    if data.get("opportunity_id") is not None:
+        if strict:
+            raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "商机流程已停用，请关联客户或业务单据", 410)
+        skipped.append("商机关联（流程已停用）")
+        data["opportunity_id"] = None
 
     async def _check(kind: str, label: str, model: type, obj_id: int,
                      allow_unowned: bool) -> tuple[bool, str, int | None]:

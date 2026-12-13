@@ -7,6 +7,8 @@ from datetime import UTC, datetime, timedelta
 
 import anyio
 
+from app.core.retired_opportunity import readonly_legacy_opportunity
+
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy import delete, select, update
@@ -811,7 +813,7 @@ async def customer_summary(
     return ok(await _with_commentary("customer-summary", result))
 
 
-@router.post("/agent/opportunity-analysis")
+@router.post("/agent/opportunity-analysis", dependencies=[Depends(readonly_legacy_opportunity)])
 async def opportunity_analysis(
     payload: OpportunityAnalysisIn,
     user: CurrentUser = Depends(require_permission("agent:use")),
@@ -871,7 +873,7 @@ async def pricing_analysis(
     return ok(await _with_commentary("pricing-analysis", result))
 
 
-@router.post("/agent/quote-draft")
+@router.post("/agent/quote-draft", dependencies=[Depends(readonly_legacy_opportunity)])
 async def quote_draft(
     payload: QuoteDraftIn,
     user: CurrentUser = Depends(require_permission("agent:use")),

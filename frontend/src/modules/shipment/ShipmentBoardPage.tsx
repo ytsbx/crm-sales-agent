@@ -69,7 +69,7 @@ export default function ShipmentBoardPage() {
             type="date" style={{ width: 160 }} value={boardDate}
             onChange={(_, ds) => { if (typeof ds === 'string' && ds) { setBoardDate(ds); openDrill(null) } }}
           />
-          <Tooltip content="按有效出库单计张数。线下累计出库单应付金额；供销按订单已付金额，只计在首批有效出库日期。">
+          <Tooltip content="按出库单建单日期统计，含待出库，作废或取消后扣除。线下累计应付金额；供销按订单已付金额，只计在最早有效出库单的建单日期。">
             <IconInfoCircle style={{ color: 'var(--crm-text-3)', fontSize: 16 }} />
           </Tooltip>
           {boardQuery.data && (
@@ -237,7 +237,7 @@ export default function ShipmentBoardPage() {
         {detailQuery.isLoading ? <Spin /> : detail ? (
           <div style={{ display: 'grid', gap: 12 }}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8, fontSize: 13 }}>
-              <div>出库日期：{detail.io_date ? detail.io_date.slice(0, 10) : '—'}</div>
+              <div>建单日期：{detail.source_created_at ? detail.source_created_at.slice(0, 10) : '—'}</div>
               <div>单据状态：{STATUS_LABEL[detail.status] ?? detail.status}</div>
               <div>业务员：{detail.sales_name || detail.sales_staff_name || '未归属'}</div>
               <div>录单人：{detail.creator_name || '—'}</div>

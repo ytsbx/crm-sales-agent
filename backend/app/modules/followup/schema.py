@@ -23,7 +23,7 @@ class FollowUpCreate(CreateModel):
     customer_id: int | None = None
     contact_id: int | None = None
     lead_id: int | None = None
-    opportunity_id: int | None = None
+    opportunity_id: None = None
     quote_id: int | None = None
     order_id: int | None = None
     customer_feedback: str | None = None

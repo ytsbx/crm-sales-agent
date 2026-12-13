@@ -18,7 +18,7 @@ from app.core.base import Base, IdMixin, JSONType
 STATUS_LABELS = {
     "open": "待评估",
     "developing": "开发中",
-    "converted": "已转商机",
+    "converted": "已转出",
     "archived": "已归档",
 }
 

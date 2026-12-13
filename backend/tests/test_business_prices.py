@@ -79,12 +79,13 @@ async def test_business_prices_only_exposes_two_prices():
         assert response.status_code == 200, response.text
         data = response.json()["data"]
 
-    assert Decimal(str(data["factory_price"])) == Decimal("100")
+    assert Decimal(str(data["factory_price"])) == Decimal("199")
     assert data["factory_price_complete"] is True
     assert data["factory_price_currency"] == "CNY"
     assert Decimal(str(data["suggested_retail_price"])) == Decimal("199")
     assert data["suggested_retail_price_currency"] == "CNY"
-    # 业务端白名单：四项成本明细、标准价、最低保护价都不能出现。
+    # 兼容字段 factory_price 只承载基本售价；成本依照权限继续隐藏。
+    assert data["cost_price"] is None and data["cost_price_visible"] is False
     for forbidden in (
         "purchase_cost",
         "production_cost",

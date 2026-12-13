@@ -23,11 +23,12 @@ export interface CostRecord {
   remark?: string | null
 }
 
-/** 业务端价格视图：只有出厂价和建议零售价，不带四项成本明细。 */
+/** 业务价格视图：基本售价、建议零售价，以及受 price:manage 保护的出厂成本。 */
 export interface BusinessPrice {
+  control_price?: { state: 'single' | 'by_customer' | 'conflict' | 'missing' | 'no_permission'; price: number | null; rules: { id: number; customer_level: string | null; minimum_price: number | null; effective_from: string | null; effective_to: string | null }[] }
   sku_id: number
   sku_code?: string | null
-  /** 出厂价 = 基本售价（分销供货价），聚水潭 sale_price；全员可见。 */
+  /** 遗留接口字段名；实际值是基本售价（聚水潭 sale_price），不是出厂成本。 */
   factory_price?: number | null
   factory_price_complete: boolean
   factory_price_effective_from?: string | null
@@ -36,7 +37,7 @@ export interface BusinessPrice {
   market_price?: number | null
   market_price_effective_from?: string | null
   market_price_currency?: string | null
-  /** 单件成本 = 聚水潭 cost_price；只有 price:manage 才拿得到值。 */
+  /** 出厂价/成本价 = 聚水潭 cost_price；只有 price:manage 才拿得到值。 */
   cost_price?: number | null
   cost_price_visible: boolean
   cost_price_currency?: string | null
@@ -269,6 +270,7 @@ export interface PricingResult {
   profit: number
   profit_rate: number
   approval_required: boolean
+  special_price_exempt?: boolean
   approval_triggers?: {
     below_protection_price: boolean
     below_authorized_price: boolean

@@ -25,8 +25,6 @@ const CustomerListPage = lazyPage(() => import('../modules/customer/CustomerList
 const CustomerDetailPage = lazyPage(() => import('../modules/customer/CustomerDetailPage'))
 const DuplicateCasePage = lazyPage(() => import('../modules/customer/DuplicateCasePage'))
 const LeadListPage = lazyPage(() => import('../modules/lead/LeadListPage'))
-const OpportunityListPage = lazyPage(() => import('../modules/opportunity/OpportunityListPage'))
-const OpportunityDetailPage = lazyPage(() => import('../modules/opportunity/OpportunityDetailPage'))
 const QuoteListPage = lazyPage(() => import('../modules/quote/QuoteListPage'))
 const QuoteDetailPage = lazyPage(() => import('../modules/quote/QuoteDetailPage'))
 const ApprovalPage = lazyPage(() => import('../modules/approval/ApprovalPage'))
@@ -99,9 +97,9 @@ export const router = createBrowserRouter([
       },
       {
         path: 'opportunities',
-        element: <OpportunityListPage />,
+        element: <Navigate to="/customers" replace />,
       },
-      { path: 'opportunities/:id', element: <OpportunityDetailPage /> },
+      { path: 'opportunities/:id', element: <Navigate to="/customers" replace /> },
       {
         path: 'quotes',
         element: <QuoteListPage />,

@@ -184,21 +184,8 @@ async def historical_order_counts_map(
 async def current_opportunity_counts_map(
     session: AsyncSession, customer_ids: list[int]
 ) -> dict[int, int]:
-    """当前开放商机数，单独展示，避免和客户合作阶段混成一个字段。"""
-    if not customer_ids:
-        return {}
-    from app.modules.opportunity.model import Opportunity
-
-    rows = await session.execute(
-        select(Opportunity.customer_id, func.count())
-        .where(
-            Opportunity.customer_id.in_(customer_ids),
-            Opportunity.status == "open",
-            Opportunity.deleted_at.is_(None),
-        )
-        .group_by(Opportunity.customer_id)
-    )
-    return {int(cid): int(count) for cid, count in rows}
+    """旧响应字段兼容：商机已停用，不再作为当前工作量。"""
+    return {cid: 0 for cid in customer_ids}
 
 
 async def stage_distribution(

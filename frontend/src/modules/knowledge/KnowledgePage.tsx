@@ -4,7 +4,7 @@ import ApplicantIdentity from '../../shared/components/ApplicantIdentity'
 import { formatBeijingDate, formatBeijingTime } from '../../shared/beijing-time'
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { useDebouncedValue } from '../../shared/use-debounced-value'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Banner,
@@ -47,7 +47,6 @@ import {
   type CustomInquiryRow,
 } from '../../shared/api/inquiry'
 import { getCustomer, listCustomers } from '../../shared/api/customer'
-import { getOpportunity, listOpportunities } from '../../shared/api/opportunity'
 import {
   listInquiryApprovals,
   getInquirySubmissionOptions,
@@ -60,7 +59,7 @@ import { newRequestKey } from '../../shared/api/requestKey'
 import FormLabel from '../../shared/components/FormLabel'
 import OaFormSnapshot from '../../shared/components/OaFormSnapshot'
 import SyncOaButton from '../../shared/components/SyncOaButton'
-import { useBlockedNotify } from '../../shared/components/BlockedHint'
+
 import RecordSearchSelect from '../../shared/components/RecordSearchSelect'
 
 type TagColor = ComponentProps<typeof Tag>['color']
@@ -74,7 +73,7 @@ const STATUS_TONE: Record<string, TagColor> = {
 const STATUS_OPTIONS = [
   { value: 'open', label: '待评估' },
   { value: 'developing', label: '开发中' },
-  { value: 'converted', label: '已转商机' },
+  { value: 'converted', label: '已转出' },
   { value: 'archived', label: '已归档' },
 ]
 
@@ -83,7 +82,6 @@ interface InquiryForm {
   description: string
   requested_delivery_date: string
   customer_id?: number | null
-  opportunity_id?: number | null
   quantity: string
   target_price: string
   remark: string
@@ -116,8 +114,6 @@ export default function KnowledgePage() {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
-  const rawOpportunityId = Number(searchParams.get('opportunity_id'))
-  const opportunityFilter = Number.isSafeInteger(rawOpportunityId) && rawOpportunityId > 0 ? rawOpportunityId : undefined
   const rawInquiryId = Number(searchParams.get('inquiry_id'))
   const inquiryFilter = Number.isSafeInteger(rawInquiryId) && rawInquiryId > 0 ? rawInquiryId : undefined
   const { can } = usePermissions()
@@ -129,7 +125,6 @@ export default function KnowledgePage() {
   const [submitFields, setSubmitFields] = useState<Record<string, string>>({})
   const [submitResubmit, setSubmitResubmit] = useState(false)
   const [submitQuoteOwner, setSubmitQuoteOwner] = useState<string | undefined>()
-  const [draftSourceId, setDraftSourceId] = useState<number | null>(null)
   const [sampleSourceId, setSampleSourceId] = useState<number | null>(null)
   const [statusFilter, setStatusFilter] = useState<string | undefined>()
   // 深链（第五批 §6.2(6)）：`?keyword=需求编号` 直接从别处跳进来就能筛出那一条。
@@ -263,21 +258,12 @@ export default function KnowledgePage() {
     queryFn: () => customInquiryStatusSummary(),
   })
   const query = useQuery({
-    queryKey: ['custom-inquiries', { statusFilter, keyword, page, pageSize, opportunityFilter, inquiryFilter }],
+    queryKey: ['custom-inquiries', { statusFilter, keyword, page, pageSize, inquiryFilter }],
     refetchInterval: 15000,
     queryFn: () =>
       listCustomInquiries({ status: statusFilter, keyword, page, page_size: pageSize,
-        opportunity_id: opportunityFilter, inquiry_id: inquiryFilter }),
+        inquiry_id: inquiryFilter }),
   })
-  const linkedOpportunity = useQuery({
-    queryKey: ['opportunity', opportunityFilter],
-    queryFn: () => getOpportunity(opportunityFilter!), enabled: Boolean(opportunityFilter),
-  })
-  const selectedOpportunity = useQuery({
-    queryKey: ['opportunity', form.opportunity_id],
-    queryFn: () => getOpportunity(form.opportunity_id!), enabled: editVisible && Boolean(form.opportunity_id),
-  })
-
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ['custom-inquiries'] })
     void queryClient.invalidateQueries({ queryKey: ['custom-inquiry-summary'] })
@@ -399,9 +385,7 @@ export default function KnowledgePage() {
     setSubmitQuoteOwner(undefined)
     setSubmitAttachments([])
     setEditing(null)
-    setForm(opportunityFilter && linkedOpportunity.data ? {
-      ...EMPTY_FORM, customer_id: linkedOpportunity.data.customer_id, opportunity_id: opportunityFilter,
-    } : EMPTY_FORM)
+    setForm(EMPTY_FORM)
     setEditVisible(true)
   }
 
@@ -428,7 +412,6 @@ export default function KnowledgePage() {
       description: row.description ?? '',
       requested_delivery_date: row.requested_delivery_date ?? '',
       customer_id: row.customer_id ?? undefined,
-      opportunity_id: row.opportunity_id ?? undefined,
       quantity: String(row.quantity_exact ?? row.quantity ?? ''),
       target_price: String(row.target_price_exact ?? row.target_price ?? ''),
       remark: row.remark ?? '',
@@ -527,15 +510,6 @@ export default function KnowledgePage() {
     setQuoteTarget(row)
   }
 
-  // 「关联商机」没选客户时是灰的，判据照旧（`disabled={!form.customer_id}`，没动）。
-  // 灰控件点不动、又不说为什么，正是主人 2026-10-12 说的那类毛病，所以这条下面
-  // 常驻一行灰字；灰着的时候点它还会弹同一句话（看得见 + 点得动，见 BlockedHint.tsx）。
-  // ⚠️ 灰着的 Semi Select 要加 pointerEvents:'none'：点击否则落在它内部的 input 上，
-  // 而被禁用的表单控件**根本不派发事件**，外层容器的 onClick 收不到。
-  const notifyOpportunityBlocked = useBlockedNotify(
-    form.customer_id ? [] : ['先选客户，才能关联该客户的商机'],
-  )
-
   const columns = [
     {
       title: '产品名称',
@@ -632,7 +606,7 @@ export default function KnowledgePage() {
     {
       title: '状态',
       dataIndex: 'status',
-      /* 90 放不下「● 已转商机」四个字 + 圆点，一律截成「已转商机…」——
+      /* 90 放不下「● 已生成报价」四个字 + 圆点，一律截成「已生成报价…」——
          状态这一列被截，等于看不出这条需求走到哪一步。104 刚好。 */
       width: compact ? 96 : 102,
       render: (v: string) => (
@@ -680,9 +654,6 @@ export default function KnowledgePage() {
         // 17px 宽、100px 高（"申请打样"四个字竖着一字一行，2026-10-06 实测）。
         // 只把最常用的留在外面，其余进下拉；容器补上 flex-wrap 兜底。
         const moreActions: { key: string; label: string; onClick: () => void }[] = []
-        if (can('order:manage')) {
-          moreActions.push({ key: 'draft', label: '准备订单', onClick: () => setDraftSourceId(record.id) })
-        }
         if (can('sample:manage')) {
           moreActions.push({ key: 'sample', label: '申请打样', onClick: () => setSampleSourceId(record.id) })
         }
@@ -711,7 +682,6 @@ export default function KnowledgePage() {
         // ⚠️ 只是解释：上面哪些项出现、哪些不出现的判据一个字没动。
         const statusLabel = STATUS_OPTIONS.find((item) => item.value === record.status)?.label ?? record.status
         const moreMissing: string[] = []
-        if (!can('order:manage')) moreMissing.push('缺少「订单管理」权限，不能准备订单')
         if (!can('sample:manage')) moreMissing.push('缺少「打样管理」权限，不能申请打样')
         if (!((record.version ?? 1) > 1)) moreMissing.push('这一条还是第 1 版，修订过之后才会有「历史」')
         if (record.status === 'developing') moreMissing.push(`当前状态是「${statusLabel}」，不用再转开发中`)
@@ -967,7 +937,7 @@ export default function KnowledgePage() {
     setSaveIntentState(submit)
     saveMutation.mutate({ title: form.title.trim(), description: form.description.trim() || null,
       requested_delivery_date: form.requested_delivery_date || null,
-      customer_id: form.customer_id ?? null, opportunity_id: form.opportunity_id ?? null,
+      customer_id: form.customer_id ?? null,
       quantity, target_price: targetPrice,
       remark: form.remark.trim() || null, status: editing ? (form.status ?? editing.status) : undefined })
   }
@@ -1003,11 +973,6 @@ export default function KnowledgePage() {
         {inquiryFilter && <div style={{ marginBottom: 12 }}>
           当前查看新品洞察转出的询价及其修订版。
           <Button theme="borderless" onClick={() => resetInquiryFilters(true)}>查看全部询价</Button>
-        </div>}
-        {opportunityFilter && <div style={{ marginBottom: 12 }}>
-          当前商机：{linkedOpportunity.data?.title ?? linkedOpportunity.error?.message ?? `商机编号 ${opportunityFilter}`} ·
-          <Button theme="borderless" onClick={() => resetInquiryFilters(true)}>查看全部询价</Button>
-          <Link to={`/opportunities/${opportunityFilter}`}>返回商机</Link>
         </div>}
         <div className="toolbar">
           {summaryQuery.data?.map((item) => (
@@ -1051,7 +1016,7 @@ export default function KnowledgePage() {
           empty={emptyText(query,
             keyword || statusFilter ? '没有符合筛选条件的定制询价'
               : inquiryFilter ? '找不到这条询价，可能已删除或没有查看权限'
-                : opportunityFilter ? '这笔商机还没有定制询价' : '还没有定制询价记录',
+                : '还没有定制询价记录',
             keyword || statusFilter ? undefined : canManage && !inquiryFilter ? '可以先记录客户要的规格和数量。' : undefined,
             keyword || statusFilter ? <Button size="small" onClick={() => resetInquiryFilters()}>清除筛选</Button>
               : canManage && !inquiryFilter ? <Button size="small" onClick={openCreate}>记录定制询价</Button> : undefined,
@@ -1068,7 +1033,6 @@ export default function KnowledgePage() {
         />
       </SectionCard>
 
-      {draftSourceId != null && <SampleFromSourceModal mode="order" source={{ inquiry_id: draftSourceId }} onClose={() => setDraftSourceId(null)} />}
       {sampleSourceId != null && <SampleFromSourceModal source={{ inquiry_id: sampleSourceId }} onClose={() => setSampleSourceId(null)} />}
       <Modal title="询价照片与附件" visible={Boolean(photoTarget)} width={720}
         bodyStyle={{ maxHeight: '65vh', overflowY: 'auto' }}
@@ -1184,12 +1148,11 @@ export default function KnowledgePage() {
               enabled={editVisible}
               placeholder="按客户名称或编号搜索"
               value={form.customer_id ?? undefined}
-              fallbackLabel={selectedOpportunity.data?.customer_name ?? undefined}
               list={listCustomers}
               lookup={getCustomer}
               labelOf={(customer) => customer.name}
               onChange={(customer) => {
-                setForm({ ...form, customer_id: customer?.id ?? null, opportunity_id: null })
+                setForm({ ...form, customer_id: customer?.id ?? null })
                 // 天初模板要「客户名称、联系人、联系方式」；选了客户先把名称带进去，
                 // 联系人和电话仍可在天初表单里补。老钉钉控件 id 不是这个键，不做。
                 if (nativeFields && customer?.name) {
@@ -1199,46 +1162,12 @@ export default function KnowledgePage() {
               }}
               style={{ width: '100%' }}
             />
-            {!form.customer_id && !form.opportunity_id && (
+            {!form.customer_id && (
               <div className="inline-note" style={{ margin: '8px 0 0' }}>
                 关联后可从客户档案查看这条询价。
               </div>
             )}
           </div>
-          {(editing?.opportunity_id || opportunityFilter) && (<div>
-            <div style={{ marginBottom: 4 }}>关联商机</div>
-            {/* 客户没选时这个框是灰的（判据没动）。灰着的时候外面包一层接点击：
-                点它就弹一句「先选客户，才能关联该客户的商机」，而不是毫无反应。 */}
-            <div className="blocked-hint-click" onClick={notifyOpportunityBlocked} style={{ display: 'block' }}>
-              <RecordSearchSelect
-                key={`inquiry-opportunity-${form.customer_id ?? 'none'}`}
-                scope={`inquiry-opportunity-${form.customer_id ?? 'none'}`}
-                enabled={editVisible && Boolean(form.customer_id)}
-                disabled={!form.customer_id}
-                placeholder="按商机名称搜索，避免重复创建"
-                value={form.opportunity_id ?? undefined}
-                fallbackLabel={selectedOpportunity.data?.title}
-                // 只列「进行中」的商机（已失单/已成交的不该再作为本次采购需求的关联对象）。
-                list={(input) => listOpportunities({
-                  ...input, customer_id: form.customer_id ?? undefined, status: 'open',
-                })}
-                lookup={async (id) => {
-                  const row = await getOpportunity(id)
-                  return row.status === 'open' && row.customer_id === form.customer_id ? row : undefined
-                }}
-                labelOf={(item) => item.title}
-                onChange={(item) => setForm({ ...form, opportunity_id: item?.id ?? null })}
-                style={{ width: '100%', ...(form.customer_id ? {} : { pointerEvents: 'none' }) }}
-              />
-            </div>
-            {/* 常驻灰字：为什么灰、下一步先做哪一步。上面的客户框就在正上方，
-                所以只说"先选客户"，不重复怎么选。 */}
-            {!form.customer_id && (
-              <div style={{ marginTop: 4, fontSize: 12, lineHeight: 1.7, color: 'var(--crm-text-3)' }}>
-                先选客户，才能关联该客户的商机
-              </div>
-            )}
-          </div>)}
           <div>
             <FormLabel><label htmlFor="inquiry-delivery-date">期望交期</label></FormLabel>
             <input id="inquiry-delivery-date" type="date" value={form.requested_delivery_date}
@@ -1334,7 +1263,6 @@ export default function KnowledgePage() {
                   </button>
                 ) : null}
                 {can('sample:manage') && <button type="button" className="crm-text-action" onClick={() => { setHistoryTarget(null); setSampleSourceId(row.id) }}>按此版本申请打样</button>}
-                {can('order:manage') && <button type="button" className="crm-text-action" style={{ display: 'block' }} onClick={() => { setHistoryTarget(null); setDraftSourceId(row.id) }}>按此版本准备订单</button>}
               </div>
             ) },
             {

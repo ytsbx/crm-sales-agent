@@ -528,21 +528,6 @@ async def convert_lead(
             contact_id = contact.id
 
     opportunity_id = None
-    if payload.create_opportunity:
-        from app.modules.opportunity.service import create_opportunity_from_lead
-
-        opportunity = await create_opportunity_from_lead(
-            session,
-            customer_id=customer.id,
-            primary_contact_id=contact_id,
-            title=payload.opportunity_title or f"{customer.name} 商机",
-            owner_id=user.id,
-            created_by=user.id,
-            expected_amount=payload.expected_amount,
-            expected_close_date=payload.expected_close_date,
-        )
-        opportunity_id = opportunity.id
-
     # 企微来的线索：把这个人绑到公司下的那条联系人上，并把企微镜像行回写成
     # 「已关联客户」，否则同一个人下次同步又会以「待归一」冒出来。
     if lead.external_userid:

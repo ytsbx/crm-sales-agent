@@ -6,7 +6,8 @@
 - 复购（老客净额）= 期初固定老客池在本月的订单净额，口径定义在 `target_bases.py`，
   这里只调用不再重写（否则同一口径会出现两个数）。
 
-将来聚水潭接入后，"实际销售额"可切换为出库金额——目标表结构不动。
+这里保留 legacy_received 历史口径；当前聚水潭销售目标入口使用 jst_goals，
+通过 assess_basis 隔离，不能将两种口径的目标或实际值混用。
 """
 
 import re
@@ -223,7 +224,8 @@ async def targets_with_actuals(
 
     # ---- 目标行（按范围过滤：非 all 分三层各按各的归属判）----
     target_stmt = select(SalesTarget).where(
-        SalesTarget.period.like(prefix), SalesTarget.deleted_at.is_(None)
+        SalesTarget.period.like(prefix), SalesTarget.deleted_at.is_(None),
+        SalesTarget.assess_basis == "legacy_received",
     )
     if not admin_view:
         from sqlalchemy import and_, or_
@@ -858,6 +860,7 @@ async def upsert_target(
     department_id: int | None = None,
     remark: str | None = None,
     expected_updated_at: datetime | None = None,
+    assess_basis: str = "legacy_received",
 ) -> tuple[SalesTarget, bool, dict | None]:
     """新建或更新一条目标，返回 `(行, 是否新建, 改前快照)`。
 
@@ -908,6 +911,9 @@ async def upsert_target(
     )).scalars().first()
     before = target_snapshot(row)
 
+    if row is not None and row.assess_basis != "legacy_received" and assess_basis == "legacy_received":
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "该目标已改为聚水潭业绩，请到销售目标页面修改", 409)
+
     if row is not None and expected_updated_at is not None:
         current = row.updated_at or row.created_at
         def utc(value):
@@ -931,6 +937,7 @@ async def upsert_target(
         )
         session.add(row)
     row.new_customer_target = int(new_customer_target)
+    row.assess_basis = assess_basis
     row.sales_target = sales_target
     row.repeat_customer_target = repeat_customer_target
     row.remark = remark

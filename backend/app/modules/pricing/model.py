@@ -18,7 +18,7 @@ class ProductCost(Base, IdMixin):
     2026-12-07 起，业务端只认两个价格：
 
     - `factory_cost`：出厂价（成本价），来自聚水潭 `cost_price`，口径是不含税总成本；
-    - `sale_price`：建议零售价，来自聚水潭 `sale_price`。
+    - `sale_price`：基本售价，来自聚水潭 `sale_price`；建议零售价另存market_price。
 
     原来的采购 / 生产 / 包装 / 加工四项成本已经合并成单一的 `factory_cost`。
     `cost_complete` 只在迁移历史数据时区分「四项都填了」与「只填了一部分」；
@@ -50,11 +50,11 @@ class ProductCost(Base, IdMixin):
     sku_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("skus.id"))
     #: 出厂价（成本价），聚水潭 cost_price；NULL = 聚水潭未维护
     factory_cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 4), nullable=True)
-    #: 出厂价 = 基本售价（分销供货价），聚水潭 sale_price；NULL = 聚水潭未维护。
+    #: 基本售价（分销供货价），聚水潭 sale_price；NULL = 聚水潭未维护。
     #: 注意列名沿用历史叫法 sale_price，语义是"对客供货价"，不是零售价。
     sale_price: Mapped[Decimal | None] = mapped_column(Numeric(14, 4), nullable=True)
     #: 建议零售价（市场价/吊牌价），聚水潭 market_price；2026-12-12 起同步。
-    #: 与 sale_price 分开：模板里"出厂价"和"建议零售价"是两列。
+    #: 与基本售价sale_price和出厂成本factory_cost分开存储。
     market_price: Mapped[Decimal | None] = mapped_column(Numeric(14, 4), nullable=True)
     #: 历史迁移用：四项是否都填全。新同步数据为 True/False，不再由页面维护。
     cost_complete: Mapped[bool | None] = mapped_column(nullable=True)

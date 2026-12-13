@@ -107,6 +107,8 @@ async def _ensure_opportunity_item_same_customer(
     """
     if opportunity_item_id is None:
         return
+    if opportunity_item_id not in existing_refs:
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "商机流程已停用，不能新增商机需求关联；请直接选择商品或定制需求", 410)
     row = (await session.execute(
         select(Opportunity.customer_id, OpportunityItem.archived_at)
         .join(OpportunityItem, OpportunityItem.opportunity_id == Opportunity.id)
@@ -240,7 +242,7 @@ async def create_quote(
     user: CurrentUser = Depends(require_permission("quote:manage")),
     session: AsyncSession = Depends(get_db),
 ):
-    """为客户创建报价 V1。关联已有商机时，从其需求明细带入商品。
+    """为客户创建报价 V1，可直接选现货或从定制需求准备明细。
 
     生成逻辑在 `svc.create_quote`，与 Agent 工具 `create_quote_draft` 共用同一份实现。
 
@@ -287,11 +289,6 @@ async def create_quote(
 
     try:
         opportunity = None
-        if payload.opportunity_id:
-            opportunity = await session.get(Opportunity, payload.opportunity_id)
-            if opportunity is None or opportunity.deleted_at is not None:
-                raise AppError(ErrorCode.NOT_FOUND, "商机不存在", 404)
-
         # 客户/联系人存在性由 svc.create_quote 统一校验（Agent 工具同路）。
         # §8.14：主数据未确认只提示、不阻断（字段权威业务尚未拍板）
         if opportunity is None and payload.customer_id is None:
@@ -782,13 +779,6 @@ async def clone_quote(
     if any(item.inquiry_id is not None for item in source_items):
         raise AppError(ErrorCode.DUPLICATE_CONVERT, "来源报价已包含定制询价，请在原报价中新建版本", 409)
 
-    final_opportunity_id = payload.opportunity_id if payload.opportunity_id is not None else source.opportunity_id
-    if final_opportunity_id is not None:
-        from app.modules.opportunity import service as opportunity_service
-
-        target_opportunity = await opportunity_service.get_visible_opportunity(session, user, final_opportunity_id)
-        if target_opportunity.customer_id != target_customer_id:
-            raise AppError(ErrorCode.PARAM_ERROR, "所选商机与报价客户不一致", 422)
     if target_owner_id is not None and (payload.owner_id is not None or target_customer_id != source.customer_id):
         if target_customer_id != source.customer_id:
             await customer_service.get_visible_customer(session, user, target_customer_id)
@@ -812,9 +802,7 @@ async def clone_quote(
         unconfirmed_out=unconfirmed_master,
     )
     new_quote = created["_quote"]
-    new_quote.opportunity_id = (
-        payload.opportunity_id if payload.opportunity_id is not None else source.opportunity_id
-    )
+    new_quote.opportunity_id = None
     new_quote.owner_id = target_owner_id
 
     copied_items = 0
@@ -824,7 +812,7 @@ async def clone_quote(
             session.add(
                 QuoteItem(
                     quote_version_id=new_version.id,
-                    opportunity_item_id=item.opportunity_item_id,
+                    opportunity_item_id=None,
                     sku_id=item.sku_id,
                     # 复制必须与 create_version 完全对齐，少一个字段就是一条断链：
                     # 这里曾漏 inquiry_id/inquiry_no_snapshot（定制件失去溯源）、

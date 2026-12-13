@@ -9,8 +9,6 @@ from app.core.audit import AuditLog, write_audit
 from app.core.errors import AppError, ErrorCode
 from app.modules.followup.service import record_and_notify
 from app.modules.notification.model import BusinessEvent
-from app.modules.opportunity import service as opportunity_service
-from app.modules.opportunity.model import Opportunity, OpportunityStage
 from app.modules.quote.model import Quote, QuoteSendLog, QuoteVersion
 from app.modules.quote.schema import SendRequest
 from app.modules.quote.service import (
@@ -103,35 +101,8 @@ async def mark_version_sent(
 
 async def advance_quoted_stage(session: AsyncSession, *, quote: Quote, version: QuoteVersion,
                                operator_id: int, ip: str | None = None) -> bool:
-    """本批唯一新增的自动阶段规则：正式发送推进已报价，不回退/重开商机。"""
-    if not quote.opportunity_id:
-        return False
-    opportunity = (await session.execute(select(Opportunity).where(
-        Opportunity.id == quote.opportunity_id
-    ).with_for_update().execution_options(populate_existing=True))).scalar_one_or_none()
-    if (opportunity is None or opportunity.deleted_at is not None
-            or opportunity.status != "open" or opportunity.customer_id != quote.customer_id):
-        return False
-    target = (await session.execute(select(OpportunityStage).where(
-        OpportunityStage.code == "quoted", OpportunityStage.status == "active",
-        OpportunityStage.is_win.is_(False), OpportunityStage.is_loss.is_(False),
-    ))).scalar_one_or_none()
-    current = await session.get(OpportunityStage, opportunity.stage_id)
-    if target is None or current is None or current.is_win or current.is_loss:
-        return False
-    if current.id == target.id or current.sequence >= target.sequence:
-        return False
-    old_stage = current.name
-    await opportunity_service.change_stage(
-        session, opportunity, to_stage=target, operator_id=operator_id,
-        remark=f"正式发送报价 {quote.quote_no} V{version.version_no}，自动推进",
-    )
-    await write_audit(session, operator_id=operator_id, action="change_stage",
-                      business_type="opportunity", business_id=opportunity.id,
-                      before={"stage": old_stage},
-                      after={"stage": target.name, "source": "quote_sent",
-                             "quote_id": quote.id, "quote_version_id": version.id}, ip=ip)
-    return True
+    """历史商机关联仅保留供追溯，不再自动推进商机。"""
+    return False
 
 
 async def accept_version(

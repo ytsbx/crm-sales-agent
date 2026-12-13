@@ -22,7 +22,7 @@ class CustomInquiryCreate(BaseModel):
     requested_delivery_date: date | None = None
     customer_id: int | None = None
     contact_id: int | None = None
-    opportunity_id: int | None = None
+    opportunity_id: None = None
     # 数值约束（审查 C3-05）：**与库列精度对齐**
     #   quantity     numeric(16,3) → 必须 > 0、最多 3 位小数
     #   target_price numeric(16,2) → 必须 >= 0、最多 2 位小数
@@ -58,7 +58,7 @@ class CustomInquiryUpdate(PatchModel):
     target_price: Decimal | None = Field(default=None, ge=0, max_digits=16, decimal_places=2)
     status: str | None = None
     remark: str | None = None
-    opportunity_id: int | None = None
+    opportunity_id: None = None
 
 
 class CustomInquiryStatusUpdate(BaseModel):

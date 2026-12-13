@@ -165,7 +165,7 @@ const SETTING_GROUPS: Array<{
     title: '客户与商机节奏',
     color: '#12b5a0',
     note: '多少天没动静算沉睡 / 停滞，查重多少分算重复',
-    keys: ['customer_active_days', 'customer_stale_days', 'dedup_scoring', 'opportunity_risk_days', 'opportunity_stale_days'],
+    keys: ['customer_active_days', 'customer_stale_days', 'dedup_scoring'],
   },
   // 「审批与外部系统」这一组删掉了（2026-11-19 主人：「是根本就不需要显示呀，
   // 显示这个给用户看做什么」）。组里只有天初 OA 三个模板编号（PROC-…），

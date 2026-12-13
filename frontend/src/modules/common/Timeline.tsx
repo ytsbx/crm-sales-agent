@@ -71,7 +71,7 @@ export default function Timeline({
             )}
             {/* 来源就是本页这个对象时不显示 —— 点了等于原地不动（原因见组件入参注释） */}
             {event.source && !isSelfSource(event) && (
-              <Link style={{ color: 'var(--crm-primary)', fontSize: 13 }} to={`/${{ sample: 'samples', order: 'orders', quote: 'quotes', opportunity: 'opportunities' }[event.source.type]}/${event.source.id}`}>
+              <Link style={{ color: 'var(--crm-primary)', fontSize: 13 }} to={event.source.type === 'opportunity' ? '/customers' : `/${{ sample: 'samples', order: 'orders', quote: 'quotes' }[event.source.type]}/${event.source.id}`}>
                 查看原单
               </Link>
             )}

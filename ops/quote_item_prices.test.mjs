@@ -25,7 +25,7 @@ function component({ business = {}, applicable = {} } = {}) {
     '@tanstack/react-query': { useQuery: options => {
       queries.push(options)
       return options.queryKey[0] === 'quote-item-business-prices'
-        ? { ...ready({ factory_price: 0, suggested_retail_price: 100 }), ...business }
+        ? { ...ready({ factory_price: 100, cost_price: 0, cost_price_visible: true }), ...business }
         : { ...ready({ status: 'ok', source: 'customer_specific', currency: 'CNY', unit_price: 90.1234, unit_price_exact: '90.1234' }), ...applicable }
     } },
     '@douyinfe/semi-ui': {
@@ -46,13 +46,13 @@ function component({ business = {}, applicable = {} } = {}) {
 test('三个价格同时显示；明确零成本保留，默认报价使用精确专属价', () => {
   const html = component().render()
   assert.match(html, /基本售价/)
-  assert.match(html, /客户专属价/)
+  assert.match(html, /客户特殊价/)
   assert.match(html, /成本价/)
   assert.doesNotMatch(html, /只读/)
   assert.match(html, /¥0\.00/)
   assert.match(html, /value="90\.1234"/)
   assert.match(html, /has-special/)
-  assert.match(component({applicable:{data:{status:'ok', source:'customer_specific', currency:'CNY', unit_price_exact:'0'}}}).render(), /客户专属价/)
+  assert.match(component({applicable:{data:{status:'ok', source:'customer_specific', currency:'CNY', unit_price_exact:'0'}}}).render(), /客户特殊价/)
 })
 test('手填、历史报价和主动清空都不会被异步默认价覆盖', () => {
   for (const value of ['77.7777', '0', '']) {
@@ -61,7 +61,7 @@ test('手填、历史报价和主动清空都不会被异步默认价覆盖', ()
 })
 test('没有适用专属价时隐藏该栏，并带入基本售价', () => {
   const html = component({applicable:{data:{status:'ok',source:'general',currency:'CNY',unit_price:100,unit_price_exact:'100.0000'}}}).render()
-  assert.doesNotMatch(html, /客户专属价|无适用专属价/)
+  assert.doesNotMatch(html, /客户特殊价|无适用专属价/)
   assert.doesNotMatch(html, /has-special/)
   assert.match(html, /value="100"/)
 })
@@ -80,7 +80,7 @@ test('无效数量不请求适用价；查询键包含客户、SKU、数量和�
   assert.deepEqual(Array.from(h.queries.at(-1).queryKey), ['quote-item-applicable-price',7,5,1,'10.125'])
 })
 test('价格读取失败提供重试，非人民币不自动带入报价', () => {
-  assert.match(component({business:{isError:true},applicable:{isError:true}}).render(), /重新读取价格/)
+  assert.match(component({business:{isError:true,error:new Error("读取失败")},applicable:{isError:true,error:new Error("读取失败")}}).render(), /重新读取价格/)
   const html = component({applicable:{data:{status:'ok',source:'customer_specific',currency:'USD',unit_price_exact:'90'}}}).render()
   assert.match(html, /仅支持人民币/)
   assert.match(html, /value=""/)

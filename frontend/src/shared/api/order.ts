@@ -320,7 +320,7 @@ export function refreshErpStatus(orderId: number) {
 }
 
 export function repurchase(orderId: number) {
-  return api.post<{ opportunity_id: number }>(`/orders/${orderId}/repurchase`)
+  return createWithRetry<{ quote_id: number; quote_no: string; version_id: number }>(`/orders/${orderId}/repurchase`, {}, orderId)
 }
 
 export function listOrderReceivables(orderId: number) {

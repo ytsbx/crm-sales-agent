@@ -49,7 +49,7 @@ _GROUP_PERMISSION: dict[str, tuple[str, ...]] = {
 }
 
 #: 返回给前端的组顺序（保持既有顺序，前端按顺序渲染）
-GROUP_ORDER: tuple[str, ...] = ("customer", "opportunity", "quote", "order", "lead", "contact")
+GROUP_ORDER: tuple[str, ...] = ("customer", "quote", "order", "lead", "contact")
 
 #: 组的中文名与前端跳转地址（原实现在返回里内联，这里提出来给空结果分支复用）
 _GROUP_LABEL: dict[str, str] = {
@@ -252,27 +252,6 @@ async def global_search(
                 "subtitle": f"{row.company_name or '未填公司'} · {row.status}",
             }
             for row in (await session.execute(lead_stmt)).scalars().all()
-        ]
-
-    if not _group_denied("opportunity", user):
-        opportunity_stmt = await _scope(
-            select(Opportunity, OpportunityStage.name, Customer.name)
-            .join(OpportunityStage, OpportunityStage.id == Opportunity.stage_id)
-            .join(Customer, Customer.id == Opportunity.customer_id)
-            .where(Opportunity.deleted_at.is_(None), Opportunity.title.ilike(like, escape="\\"))
-            .order_by(Opportunity.id.desc())
-            .limit(limit),
-            user,
-            Opportunity.owner_id,
-            session,
-        )
-        items_by_group["opportunity"] = [
-            {
-                "id": opp.id,
-                "title": opp.title,
-                "subtitle": f"{customer_name} · {stage_name}",
-            }
-            for opp, stage_name, customer_name in (await session.execute(opportunity_stmt)).all()
         ]
 
     if not _group_denied("quote", user):

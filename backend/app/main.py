@@ -15,6 +15,7 @@ from app.core.response import ok
 from app.modules.approval.router import router as approval_router
 from app.modules.approval.rules_router import router as approval_rules_router
 from app.modules.analytics.router import router as analytics_router
+from app.modules.analytics.planning_router import router as sales_planning_router
 from app.modules.agent.router import router as agent_router
 from app.modules.auth.router import router as auth_router
 from app.modules.cases.router import router as cases_router
@@ -186,6 +187,7 @@ app.include_router(shipment_router, prefix=settings.api_prefix)
 app.include_router(order_drafts_router, prefix=settings.api_prefix)
 app.include_router(payment_router, prefix=settings.api_prefix)
 app.include_router(analytics_router, prefix=settings.api_prefix)
+app.include_router(sales_planning_router, prefix=f"{settings.api_prefix}/sales-planning")
 app.include_router(notification_router, prefix=settings.api_prefix)
 app.include_router(audit_router, prefix=settings.api_prefix)
 app.include_router(file_router, prefix=settings.api_prefix)

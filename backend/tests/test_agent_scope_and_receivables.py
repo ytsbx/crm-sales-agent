@@ -161,8 +161,6 @@ def test_every_read_tool_declares_its_module_permission():
         "list_my_followup_customers": ("customer:view",),
         "get_customer_overview": ("customer:view",),
         "get_contact": ("customer:view",),
-        "list_opportunities": ("opportunity:view",),
-        "get_opportunity_detail": ("opportunity:view",),
         "search_leads": ("lead:view",),
         "list_sku_options": ("product:view",),
         "get_product": ("product:view",),
@@ -171,7 +169,6 @@ def test_every_read_tool_declares_its_module_permission():
         "calculate_logistics": ("product:view",),
         "get_order": ("order:view",),
         "get_receivables_summary": ("payment:view",),
-        "update_opportunity_next_action": ("opportunity:manage",),
         "create_quote_draft": ("quote:manage",),
         "create_quote_version": ("quote:manage",),
         "request_quote_approval": ("quote:manage",),
@@ -312,7 +309,6 @@ async def test_overview_skips_unauthorised_blocks(db_session):
     for key in ("opportunities", "quotes", "orders", "pending_receivable_amount"):
         assert key not in data, key
     assert data["unavailable_blocks"] == [
-        "商机（需要 opportunity:view）",
         "报价（需要 quote:view）",
         "订单（需要 order:view）",
         "应收与回款（需要 payment:view）",

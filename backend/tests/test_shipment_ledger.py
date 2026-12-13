@@ -54,6 +54,7 @@ def row(io_id=1, **values):
                    'qty': '2', 'sale_price': '50', 'sale_amount': '100'}],
     }
     base.update(values)
+    base.setdefault('created', base['io_date'])
     return base
 
 

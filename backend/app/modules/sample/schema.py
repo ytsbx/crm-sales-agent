@@ -74,7 +74,7 @@ class SampleCreate(BaseModel):
 
     #: B21-13：弱网/双击重试带同一个键，后端认成幂等（模型已有唯一列，无需改库）。
     request_key: str | None = Field(default=None, max_length=36)
-    opportunity_id: int | None = None
+    opportunity_id: None = None
     customer_id: int | None = None
     contact_id: int | None = None
     owner_id: int | None = None

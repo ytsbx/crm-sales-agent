@@ -371,3 +371,17 @@ button.product-sales-photo:focus-visible {
   justify-content: flex-end;
   gap: 10px;
 }
+
+.product-sales-edit-dimensions {
+  display: grid;
+  gap: 6px;
+  color: var(--crm-text-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.product-sales-edit-dimensions > div {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}

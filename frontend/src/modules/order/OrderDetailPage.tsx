@@ -1306,8 +1306,8 @@ export default function OrderDetailPage() {
   const repurchaseMutation = useMutation({
     mutationFn: () => repurchase(orderId),
     onSuccess: (data) => {
-      Toast.success('已生成复购商机')
-      navigate(`/opportunities/${data.opportunity_id}`)
+      Toast.success('返单报价草稿已创建，请核对价格和运费')
+      navigate(`/quotes/${data.quote_id}`)
     },
     onError: (error: Error) => Toast.error(error.message),
   })
@@ -2372,15 +2372,15 @@ export default function OrderDetailPage() {
                 if (primary !== 'repurchase') {
                   more.push({
                     key: 'repurchase',
-                    label: '复购开新商机',
+                    label: '返单报价',
                     node: (
                       <Popconfirm
-                        title="确认创建复购商机？"
-                        content="将按本订单生成一条新的商机记录，避免误点造成重复商机。"
+                        title="确认创建返单报价？"
+                        content="按原订单明细建立新报价，使用当前有效价格；需重新确认运费和客户接受结果。"
                         disabled={repurchaseMutation.isPending}
                         onConfirm={() => repurchaseMutation.mutate()}
                       >
-                        <Button loading={repurchaseMutation.isPending}>复购开新商机</Button>
+                        <Button loading={repurchaseMutation.isPending}>返单报价</Button>
                       </Popconfirm>
                     ),
                   })
@@ -2426,13 +2426,13 @@ export default function OrderDetailPage() {
                     )}
                     {primary === 'repurchase' && (
                       <Popconfirm
-                        title="确认创建复购商机？"
-                        content="将按本订单生成一条新的商机记录，避免误点造成重复商机。"
+                        title="确认创建返单报价？"
+                        content="按原订单明细建立新报价，使用当前有效价格；需重新确认运费和客户接受结果。"
                         disabled={repurchaseMutation.isPending}
                         onConfirm={() => repurchaseMutation.mutate()}
                       >
                         <Button type="primary" theme="solid" loading={repurchaseMutation.isPending}>
-                          复购开新商机
+                          返单报价
                         </Button>
                       </Popconfirm>
                     )}
@@ -4214,23 +4214,6 @@ export default function OrderDetailPage() {
                 </div>
               </dl>
               <p className="workflow-guide">已签合同和已确认回款须先处理。未生效的交期变更会随订单作废。</p>
-              {order.opportunity_id && (
-                can('opportunity:view') ? (
-                  <p className="workflow-guide">
-                    如需撤销商机成交，请先到
-                    <Link
-                      to={`/opportunities/${order.opportunity_id}`}
-                      style={{ margin: '0 4px' }}
-                      onClick={() => setCancelVisible(false)}
-                    >
-                      商机详情
-                    </Link>
-                    核对并处理。
-                  </p>
-                ) : (
-                  <p className="workflow-guide">如需撤销商机成交，请联系商机负责人处理。</p>
-                )
-              )}
               <div className="order-cancel-reason">
                 <p className="workflow-guide" style={{ marginBottom: 6 }}>
                   取消原因{cancelReasonRequired ? '（已完成订单必填，会记入状态变更留痕）' : '（选填）'}

@@ -157,9 +157,10 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
   // 同一买家（没有买家号时回退同收件人）的其它未归属出库单：两个入口都查，勾中的一起算这个业务员。
   // 带当前清单的日期和渠道：同买家历史旧单可能有上千张，不能一次全带出来。
   const related = useQuery({
-    queryKey: ['shipment-related', target?.id, day, channel, kind],
+    queryKey: ['shipment-related', target?.id, day, channel, kind, !!breakdown],
     queryFn: () => listRelatedShipments(target!.id, {
       day,
+      by_created: !!breakdown,
       supply_only: channel === 'all' ? undefined : channel === 'supply',
       // 认客户看「客户还空着」，认业务员看「业务员还空着」：口径要跟着入口走（2026-12-12）
       kind,

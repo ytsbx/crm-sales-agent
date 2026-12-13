@@ -80,6 +80,9 @@ export interface SkuPayload {
   package_type?: string | null
   unit?: string | null
   /** ==== 产品信息卡 · 销售版 ==== */
+  unit_gross_weight?: number | null
+  unit_net_weight?: number | null
+  material_attributes?: Record<string, number> | null
   standard_package?: string | null
   lead_time_days?: number | null
   unit_cost?: number | string | null
@@ -393,24 +396,3 @@ export const getJstProductSync = () => api.get<{ enabled: boolean; status: strin
 export const runJstProductSync = () => api.post<Record<string, never>>('/product-sync/jst/run')
 
 /** 商品资料回写一档出箱（2026-12-09）：看板与人工重试。 */
-export interface WritebackJob {
-  id: number
-  product_id: number
-  sku_id: number
-  jst_sku_id: string
-  jst_i_id: string
-  payload: Record<string, string>
-  status: 'pending' | 'success' | 'failed'
-  attempts: number
-  last_error?: string | null
-  created_at: string
-  finished_at?: string | null
-}
-
-export function listWritebacks(query: { status?: string; page?: number; page_size?: number }) {
-  return api.get<PageResult<WritebackJob>>('/product-writebacks', query)
-}
-
-export function retryWriteback(id: number) {
-  return api.post<{ id: number; status: string }>(`/product-writebacks/${id}/retry`, {})
-}

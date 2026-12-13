@@ -1,7 +1,7 @@
 """产品与 SKU 的入参结构。"""
 
 from decimal import Decimal
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic.fields import FieldInfo
 
@@ -9,6 +9,10 @@ from app.modules.product.field_rules import NUMERIC_RULES
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from app.core.patch_schema import CreateModel, PatchModel
 
+
+
+MaterialAttributeKey = Literal['pvc_thickness', 'fabric_gsm', 'hollow_board_thickness', 'hollow_board_gsm']
+MaterialAttributes = dict[MaterialAttributeKey, Annotated[float, Field(gt=0, le=999999, allow_inf_nan=False)]]
 
 
 class ProductCreate(CreateModel):
@@ -104,6 +108,9 @@ class SkuCreate(CreateModel):
     package_type: str | None = None
     # ==== 产品信息卡 · 销售版（2026-12-12）====
     #: 标配清单：名称 + 外径/长度，不写克重。
+    unit_gross_weight: Decimal | None = Field(default=None, gt=0, max_digits=12, decimal_places=3)
+    unit_net_weight: Decimal | None = Field(default=None, gt=0, max_digits=12, decimal_places=3)
+    material_attributes: MaterialAttributes | None = None
     standard_package: str | None = Field(default=None, max_length=500)
     #: 交期（自然日）。
     lead_time_days: int | None = Field(default=None, ge=0, le=3650)
@@ -157,6 +164,9 @@ class SkuUpdate(PatchModel):
     package_type: str | None = None
     # ==== 产品信息卡 · 销售版（2026-12-12）====
     #: 标配清单：名称 + 外径/长度，不写克重。
+    unit_gross_weight: Decimal | None = Field(default=None, gt=0, max_digits=12, decimal_places=3)
+    unit_net_weight: Decimal | None = Field(default=None, gt=0, max_digits=12, decimal_places=3)
+    material_attributes: MaterialAttributes | None = None
     standard_package: str | None = Field(default=None, max_length=500)
     #: 交期（自然日）。
     lead_time_days: int | None = Field(default=None, ge=0, le=3650)

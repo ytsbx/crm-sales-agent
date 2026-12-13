@@ -34,7 +34,6 @@ import { IconHelpCircle } from '@douyinfe/semi-icons'
 
 import { getCustomer, listCustomers } from '../../shared/api/customer'
 import { listCustomInquiries, type CustomInquiryRow } from '../../shared/api/inquiry'
-import { getOpportunity, listOpportunities } from '../../shared/api/opportunity'
 import { listSkusForPricing } from '../../shared/api/pricing'
 import {
   addSampleItem,
@@ -402,40 +401,13 @@ export default function SampleListPage() {
   const params = useParams()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
-  const rawCreateOpportunityId = Number(searchParams.get('create_opportunity_id'))
-  const createOpportunityId = Number.isSafeInteger(rawCreateOpportunityId) && rawCreateOpportunityId > 0 ? rawCreateOpportunityId : undefined
-  const createOpportunityQuery = useQuery({
-    queryKey: ['opportunity', createOpportunityId],
-    queryFn: () => getOpportunity(createOpportunityId!), enabled: Boolean(createOpportunityId) && canManage,
-  })
   const [oaTarget, setOaTarget] = useState<SampleRequestRow | null>(null)
   const [createVisible, setCreateVisible] = useState(false)
   const [form, setForm] = useState<{
-    opportunity_id?: number
     customer_id?: number
     owner_id?: number
     remark: string
   }>({ remark: '' })
-  const selectedOpportunityQuery = useQuery({
-    queryKey: ['opportunity', form.opportunity_id],
-    queryFn: () => getOpportunity(form.opportunity_id!),
-    enabled: createVisible && Boolean(form.opportunity_id),
-  })
-
-  useEffect(() => {
-    if (!createOpportunityId || !createOpportunityQuery.data || !canManage) return
-    setForm({ opportunity_id: createOpportunityId, customer_id: createOpportunityQuery.data.customer_id,
-      remark: '' })
-    setCreateVisible(true)
-    const next = new URLSearchParams(searchParams)
-    next.delete('create_opportunity_id')
-    setSearchParams(next, { replace: true })
-  }, [createOpportunityId, createOpportunityQuery.data, canManage, searchParams, setSearchParams])
-
-  useEffect(() => {
-    if (createOpportunityQuery.error) Toast.error(createOpportunityQuery.error.message)
-  }, [createOpportunityQuery.error])
-
   const routeId = Number(params.id)
   const detailId = Number.isInteger(routeId) && routeId > 0 ? routeId : null
   const [transferVisible, setTransferVisible] = useState(false)
@@ -557,7 +529,7 @@ export default function SampleListPage() {
   const selectedCustomerQuery = useQuery({
     queryKey: ['customer', form.customer_id],
     queryFn: () => getCustomer(form.customer_id!),
-    enabled: createVisible && Boolean(form.customer_id) && !form.opportunity_id,
+    enabled: createVisible && Boolean(form.customer_id),
   })
   const skusQuery = useQuery({ queryKey: ['skus-for-pricing'], queryFn: listSkusForPricing })
 
@@ -598,10 +570,9 @@ export default function SampleListPage() {
   }
 
   const buildSamplePayload = () => {
-    if (!form.opportunity_id && !form.customer_id) throw new Error('请选择商机或客户')
+    if (!form.customer_id) throw new Error('请选择客户')
     return {
       use_dingtalk: true,
-      opportunity_id: form.opportunity_id ?? null,
       customer_id: form.customer_id ?? null,
       owner_id: form.owner_id,
       remark: form.remark.trim() || null,
@@ -877,7 +848,7 @@ export default function SampleListPage() {
   })
 
   /* 1024 宽内容区约 700px，样品表七列合计 780px+（两列还是自适应），
-     表头「客户 / 商机」和「样品明细」被压到互相重叠、操作列挤成两行。 */
+     表头「客户」和「样品明细」被压到互相重叠、操作列挤成两行。 */
   const [compact, setCompact] = useState(() => window.innerWidth < 1200)
   useEffect(() => {
     const onResize = () => setCompact(window.innerWidth < 1200)
@@ -887,14 +858,14 @@ export default function SampleListPage() {
 
   const columns = [
     {
-      title: '客户 / 商机',
+      title: '客户',
       width: compact ? 186 : undefined,
       dataIndex: 'customer_name',
       render: (value: string | null, record: SampleRequestRow) => (
         <div>
           <div style={{ fontWeight: 600 }}>{value ?? '-'}</div>
           <div style={{ color: 'var(--crm-text-3)', fontSize: 12 }}>
-            {record.opportunity_title ?? '未关联商机'}
+            {record.customer_id ? `客户编号 ${record.customer_id}` : '未关联客户'}
           </div>
         </div>
       ),
@@ -922,7 +893,7 @@ export default function SampleListPage() {
     {
       title: compact ? '样品明细 / 快递' : '样品明细',
       dataIndex: 'items',
-      /* 非紧凑（列表页）也要给宽度：不给的话宽度被「客户 / 商机」抢走，
+      /* 非紧凑（列表页）也要给宽度：不给的话宽度被「客户」抢走，
          明细只剩 ~200，「中空板箱 5mm（汽配线） · A ×3」第一行就被截。
          编码单独一行后 250 够放一整条最长品名。 */
       width: compact ? 186 : 240,
@@ -1014,7 +985,7 @@ export default function SampleListPage() {
         if (!shipment) return <span style={{ color: 'var(--crm-text-3)' }}>-</span>
         // 原来承运商和单号各占一行，整表每行被这两行撑到 75px 左右，
         // 一屏只放得下 12 条。改成一行「承运商 · 单号」+ 省略号（全号放 title 里），
-        // 行高跟着「客户 / 商机」的两行回到 56（2026-11-21 巡检）。
+        // 行高跟着「客户」的两行回到 56（2026-11-21 巡检）。
         return (
           <span
             title={`${shipment.carrier ?? '-'} ${shipment.tracking_no ?? ''}`.trim()}
@@ -1157,7 +1128,7 @@ export default function SampleListPage() {
       />
       <PageHeader
         title="样品管理"
-        subtitle="样品申请、寄样、签收与反馈；样品进展会回写到商机的下一步动作"
+        subtitle="样品申请、寄样、签收与反馈；按客户记录样品进展"
         extra={
           canManage && (
             <Button
@@ -1183,7 +1154,7 @@ export default function SampleListPage() {
         <div className="toolbar">
           <Input
             style={{ width: 220 }}
-            placeholder="搜索客户或商机"
+            placeholder="搜索客户"
             value={keywordInput}
             onChange={setKeywordInput}
             showClear
@@ -1214,7 +1185,7 @@ export default function SampleListPage() {
           dataSource={query.data?.items ?? []}
           empty={emptyNode(query, {
             title: '还没有样品申请',
-            hint: '点右上角「新建样品申请」，登记寄样、签收与反馈，进展会回写到商机的下一步动作。',
+            hint: '点右上角「新建样品申请」，登记寄样、签收与反馈，按客户记录样品进展。',
           })}
           pagination={{
             currentPage: page,
@@ -1274,36 +1245,17 @@ export default function SampleListPage() {
           children: (
         <>
           <section className="sample-request-section" aria-labelledby="sample-request-customer">
-            <h3 id="sample-request-customer" className="oa-form-section-title">客户与商机</h3>
+            <h3 id="sample-request-customer" className="oa-form-section-title">客户</h3>
             <div className="sample-request-grid">
-              <div className="sample-request-wide">
-                <FormLabel>关联商机</FormLabel>
-                <RecordSearchSelect
-                  key={String(createVisible)}
-                  scope="sample-opportunity"
-                  enabled={createVisible}
-                  placeholder="按商机名称、客户名称或商机编号搜索"
-                  value={form.opportunity_id}
-                  fallbackLabel={selectedOpportunityQuery.data?.title}
-                  list={(input) => listOpportunities({ ...input, status: 'open', search_customer_name: true })}
-                  lookup={async (id) => {
-                    const row = await getOpportunity(id)
-                    return row.status === 'open' ? row : undefined
-                  }}
-                  labelOf={(row) => row.customer_name ? `${row.title} · ${row.customer_name}` : row.title}
-                  onChange={(row) => setForm({ ...form, opportunity_id: row?.id, customer_id: row?.customer_id ?? form.customer_id })}
-                />
-              </div>
               <div>
-                <FormLabel required={!form.opportunity_id}>客户</FormLabel>
+                <FormLabel required>客户</FormLabel>
                 <RecordSearchSelect
                   key={String(createVisible)}
                   scope="sample-customer"
                   enabled={createVisible}
                   placeholder="按客户名称或编号搜索"
                   value={form.customer_id}
-                  disabled={Boolean(form.opportunity_id)}
-                  fallbackLabel={selectedOpportunityQuery.data?.customer_name ?? selectedCustomerQuery.data?.name
+                  fallbackLabel={selectedCustomerQuery.data?.name
                     ?? (form.customer_id ? `客户编号 ${form.customer_id}` : undefined)}
                   list={listCustomers}
                   lookup={getCustomer}
@@ -1407,7 +1359,6 @@ export default function SampleListPage() {
               </Tag>
               <span style={{ marginLeft: 8, color: 'var(--crm-text-2)' }}>
                 {detail.customer_name ?? '-'}
-                {detail.opportunity_title ? ` · ${detail.opportunity_title}` : ''}
               </span>
             </div>
             {nextStep && <div className="workflow-next">

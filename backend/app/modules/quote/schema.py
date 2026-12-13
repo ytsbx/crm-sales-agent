@@ -24,7 +24,7 @@ class StockQuoteLine(BaseModel):
 
 class QuoteCreate(BaseModel):
     stock_line: StockQuoteLine | None = None
-    opportunity_id: int | None = None
+    opportunity_id: None = None
     customer_id: int | None = None
     contact_id: int | None = None
     #: 负责人：不填 = 创建人自己（多跟进人下不再继承客户/商机负责人）
@@ -195,7 +195,7 @@ class QuoteClone(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     customer_id: int | None = None
-    opportunity_id: int | None = None
+    opportunity_id: None = None
     contact_id: int | None = None
     owner_id: int | None = None
     valid_until: date | None = None

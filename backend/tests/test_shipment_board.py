@@ -60,6 +60,7 @@ def row(io_id=1, **values):
                    'qty': '2', 'sale_price': '50', 'sale_amount': '100'}],
     }
     base.update(values)
+    base.setdefault('created', base['io_date'])
     return base
 
 
@@ -486,7 +487,7 @@ async def test_board_and_drills_share_visibility_and_status_filters(board, scope
         assert len(filtered['items']) == 1
         assert filtered['distributors'] == drill['distributors']
 
-    for sku_status, eligible in [('all', {501, 503, 504}), ('confirmed', {503, 504}), ('wait', {501})]:
+    for sku_status, eligible in [('all', {501, 502, 503, 504}), ('confirmed', {503, 504}), ('wait', {501})]:
         ranked = await svc.daily_board(
             session, start=DAY8, end=DAY9, ranking_user=user, sku_status=sku_status,
         )

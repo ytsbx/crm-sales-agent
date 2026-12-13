@@ -1,3 +1,4 @@
+from app.core.retired_opportunity import readonly_legacy_opportunity
 """商机中心接口（对齐 03-API §11 / §12 / §13）。"""
 
 from datetime import UTC, datetime
@@ -43,7 +44,7 @@ from app.modules.opportunity.schema import (
     StageUpdate,
 )
 
-router = APIRouter(tags=["Opportunity"])
+router = APIRouter(tags=["Opportunity"], dependencies=[Depends(readonly_legacy_opportunity)])
 
 
 # ---------------------------------------------------------------- 元数据

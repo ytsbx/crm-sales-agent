@@ -13,6 +13,7 @@ from app.core.config import settings
 from app.core.idempotency import RequestKey  # noqa: F401  保证 autogenerate 能看到幂等表
 from app.modules.approval import model as approval_model  # noqa: F401
 from app.modules.analytics import model as analytics_model  # noqa: F401
+from app.modules.analytics import planning_model  # noqa: F401
 from app.modules.agent import model as agent_model  # noqa: F401
 from app.modules.auth import model as auth_model  # noqa: F401  登录会话表
 from app.modules.bizdoc import model as bizdoc_model  # noqa: F401

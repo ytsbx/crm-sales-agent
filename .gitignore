@@ -53,6 +53,10 @@ __pycache__/
 # 本地跑测试用的临时根目录（沙箱下 pytest 的默认临时目录不可用，见交接说明）
 backend/.pytest-work/
 backend/.pytest-tmp/
+# Windows 本地验收产生的临时附件和隔离 SQLite 库
+/pytest-of-Administrator/
+# 本机服务配置、数据库快照、构建及验收运行产物
+/ops/local-runtime/
 # Windows 文件权限诊断留下的报告与备份（不属于代码）
 .acl-recovery/
 

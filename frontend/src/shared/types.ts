@@ -112,6 +112,9 @@ export interface Sku {
   package_type?: string | null
   unit?: string | null
   /** ==== 产品信息卡 · 销售版 ==== */
+  unit_gross_weight?: number | null
+  unit_net_weight?: number | null
+  material_attributes?: Record<string, number> | null
   standard_package?: string | null
   lead_time_days?: number | null
   /** 单件成本（内部）：没有 price:manage 权限时后端返回 null，用 unit_cost_visible 区分「没填」与「无权限」。 */

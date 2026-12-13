@@ -235,8 +235,6 @@ async def test_api_permissions_and_synced_product_read_only(catalog, monkeypatch
     from app.core.jsonio import DecimalJSONResponse
     from app.modules.product.router import router
     import app.core.scheduler as jobs
-    from app.modules.product import writeback
-    monkeypatch.setattr(writeback.settings, 'jst_product_writeback_enabled', False)
     db, session = catalog
     await sync.apply_records(session,[record()]);await session.commit()
     sku=db.scalars(select(Sku)).one();product=db.scalars(select(Product)).one()
@@ -261,6 +259,15 @@ async def test_api_permissions_and_synced_product_read_only(catalog, monkeypatch
         assert result.status_code==409
         assert sku.carton_extra_labor_cost is None and sku.outer_carton_code is None
         assert not sku.manual_fields and not product.manual_fields
+        local_edit = await client.patch(f'/skus/{sku.id}', json={'carton_qty': 24, 'color': '红色', 'unit_gross_weight': '1.250', 'unit_net_weight': '1.100', 'material_attributes': {'pvc_thickness': 0.3}})
+        assert local_edit.status_code == 200
+        assert sku.carton_qty == 24 and sku.color == '红色'
+        assert local_edit.json()['data']['material_attributes'] == {'pvc_thickness': 0.3}
+        await sync.apply_records(session, [record()])
+        assert sku.unit_net_weight == Decimal('1.100')
+        assert sku.material_attributes == {'pvc_thickness': 0.3}
+        assert (await client.get('/product-writebacks')).status_code == 404
+        assert (await client.post('/product-writebacks/1/retry')).status_code == 404
         assert (await client.post('/product-sync/jst/run')).status_code==200
         assert calls==[True]
 

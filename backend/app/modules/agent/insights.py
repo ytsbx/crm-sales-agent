@@ -20,7 +20,7 @@
 from datetime import UTC, datetime
 from decimal import Decimal, ROUND_HALF_UP
 
-from sqlalchemy import false, func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.data_scope import ensure_in_scope, scoped_owner_ids
@@ -94,35 +94,8 @@ def _is_overdue(due_at, today) -> bool:
 async def _visible_open_opportunities(
     session: AsyncSession, user, *, customer_id: int
 ) -> int | None:
-    """某客户名下**当前用户看得见**的进行中商机数。
-
-    与 `_visible_open_tasks` 对称，为什么需要它（2026-10-14 审查）：
-    `followup_suggestion` 与客户摘要两处都在统计"这个客户还有几个商机在谈"，
-    但**既没判 `opportunity:view`、也没按数据范围收窄** —— 而紧邻的任务计数
-    （`_visible_open_tasks`）两道都有，注释还写着"原来这里不按负责人过滤，
-    于是 14 天没跟进的建议里会混进别人负责的逾期任务"。
-
-    触发面（实测过的路径）：`data_scope=self` 的用户对**公海客户**
-    （`owner_id` 为空，任何有 `customer:view` 的人都能打开）调
-    `/agent/followup-suggestion`，就能读到**别人负责**的进行中商机条数，
-    并把它写进建议文案、随 payload 一起送给大模型；没有 `opportunity:view`
-    的账号同样能拿到这个数。
-
-    返回 `None` 表示**没有 `opportunity:view` 权限**（"看不到" ≠ "一条都没有"）。
-    """
-    if not ("admin" in getattr(user, "roles", []) or user.has("opportunity:view")):
-        return None
-
-    stmt = select(func.count(Opportunity.id)).where(
-        Opportunity.customer_id == customer_id,
-        Opportunity.status == "open",
-        Opportunity.deleted_at.is_(None),
-    )
-    owner_ids = await scoped_owner_ids(session, user)
-    if owner_ids is not None:
-        # 与 `_visible_open_tasks` 同口径：`[]` 用恒假条件，不用 `in_([])`。
-        stmt = stmt.where(Opportunity.owner_id.in_(owner_ids) if owner_ids else false())
-    return int((await session.execute(stmt)).scalar_one())
+    """商机流程已停用，不再据此生成客户行动建议。"""
+    return 0
 
 
 async def _visible_open_tasks(

@@ -24,12 +24,12 @@ import SkuPackingCostPanel from './SkuPackingCostPanel'
 import {
   NUMBER_FIELD_LABEL,
   invalidNumberMessage,
-  optionalQuantityText,
   parseOptionalDecimal,
   requiredQuantityText,
 } from '../../shared/number-input'
 import { calendarDayOrToday } from '../../shared/calendar-day'
 import PriceTerm from './PriceTerm'
+import './price-rule-dialog.css'
 import { formatMoney, formatUnitPrice, toTwoDecimals } from '../../shared/components/money'
 import { getCustomer, listCustomers } from '../../shared/api/customer'
 import { createQuote } from '../../shared/api/quote'
@@ -70,7 +70,7 @@ import { listDictionaries } from '../../shared/api/settings'
 
 const TABS = [
   { tab: '客户查价', itemKey: 'lookup' },
-  // 业务端只看出厂价 + 建议零售价；管理员看到的是「价格」维护页签。
+  // 业务端看基本售价；管理员看到的是「价格」维护页签。
   { tab: '业务价格', itemKey: 'business-prices' },
   { tab: '价格规则', itemKey: 'rules' },
   { tab: '客户特殊价', itemKey: 'customer-prices' },
@@ -126,9 +126,9 @@ const HISTORY_FIELD_LABEL: Record<string, string> = {
   sku_id: '产品',
   sku_code: '产品编码',
   sku_name: '产品名称',
-  factory_cost: '成本价',
-  sale_price: '建议零售价',
-  suggested_retail_price: '出厂价',
+  factory_cost: '出厂价（成本价）',
+  sale_price: '基本售价',
+  suggested_retail_price: '基本售价',
   carton_extra_labor_cost: '装箱额外人工成本',
   total_cost: '出厂价（总成本）',
   minimum_price: '最低保护价',
@@ -515,8 +515,6 @@ const formatCost = (value?: number | null) => formatUnitPrice(value, 'CNY')
 const emptyRuleForm = {
   sku_id: null as number | null,
   customer_level: '',
-  min_qty: '0',
-  max_qty: '',
   minimum_price: '',
   target_margin: '',
   effective_from: '',
@@ -526,8 +524,6 @@ const emptyRuleForm = {
 const emptyCustomerPriceForm = {
   customer_id: null as number | null,
   sku_id: null as number | null,
-  min_qty: '0',
-  max_qty: '',
   agreed_price: '',
   minimum_price: '',
   effective_from: '',
@@ -733,7 +729,7 @@ export default function PriceCenterPage() {
       const bad = invalidNumberMessage(prices, '只能填数字（最多 2 位小数）')
       if (bad) throw new Error(bad)
       if (prices.factory_cost == null && prices.sale_price == null) {
-        throw new Error('出厂价和建议零售价至少填一个')
+        throw new Error('出厂价（成本价）和基本售价至少填一个')
       }
       return createCost(costSkuId!, {
         ...prices,
@@ -773,8 +769,6 @@ export default function PriceCenterPage() {
       // 解析 + 校验放一处（R02）：数字字段填了字母必须**当场拒绝**，
       // 不能让它变成 null 提交出去（那等于把上限改成"不限"）。
       const nums = {
-        min_qty: optionalQuantityText(ruleForm.min_qty, '数量下限', true),
-        max_qty: optionalQuantityText(ruleForm.max_qty, '数量上限', true),
         minimum_price: parseOptionalDecimal(ruleForm.minimum_price),
         target_margin: parseOptionalDecimal(ruleForm.target_margin),
       }
@@ -783,8 +777,6 @@ export default function PriceCenterPage() {
         throw new Error(`${NUMBER_FIELD_LABEL[bad[0]] ?? bad[0]}只能填数字（最多 3 位小数）`)
       }
       const common = {
-        min_qty: nums.min_qty ?? 0,
-        max_qty: nums.max_qty,
         effective_from: ruleForm.effective_from || null,
         effective_to: ruleForm.effective_to || null,
         remark: ruleForm.remark || null,
@@ -822,8 +814,6 @@ export default function PriceCenterPage() {
     mutationFn: () => {
       // 同一把尺子（R02）：约定价必填且必须是数字，其余数字字段填字母要当场拒绝
       const nums = {
-        min_qty: optionalQuantityText(customerPriceForm.min_qty, '数量下限', true),
-        max_qty: optionalQuantityText(customerPriceForm.max_qty, '数量上限', true),
         agreed_price: parseOptionalDecimal(customerPriceForm.agreed_price),
         minimum_price: parseOptionalDecimal(customerPriceForm.minimum_price),
       }
@@ -832,8 +822,6 @@ export default function PriceCenterPage() {
         throw new Error(`${NUMBER_FIELD_LABEL[bad[0]] ?? bad[0]}只能填数字`)
       }
       const common = {
-        min_qty: nums.min_qty ?? 0,
-        max_qty: nums.max_qty,
         agreed_price: nums.agreed_price,
         minimum_price: nums.minimum_price,
         effective_from: customerPriceForm.effective_from || null,
@@ -890,8 +878,6 @@ export default function PriceCenterPage() {
         ? {
             sku_id: row.sku_id,
             customer_level: row.customer_level ?? '',
-            min_qty: String(row.min_qty_exact ?? row.min_qty ?? '0'),
-            max_qty: String(row.max_qty_exact ?? row.max_qty ?? ''),
             // 价钱类字段在修改态是只读展示，这里照实填上当前值
             minimum_price: String(row.minimum_price_exact ?? row.minimum_price ?? ''),
             target_margin: row.target_margin == null ? '' : String(row.target_margin),
@@ -917,8 +903,6 @@ export default function PriceCenterPage() {
         ? {
             customer_id: row.customer_id,
             sku_id: row.sku_id,
-            min_qty: String(row.min_qty_exact ?? row.min_qty ?? '0'),
-            max_qty: String(row.max_qty_exact ?? row.max_qty ?? ''),
             agreed_price: String(row.agreed_price_exact ?? row.agreed_price ?? ''),
             minimum_price: String(row.minimum_price_exact ?? row.minimum_price ?? ''),
             effective_from: row.effective_from ?? '',
@@ -944,8 +928,8 @@ export default function PriceCenterPage() {
       <PageHeader
         title="价格中心"
         subtitle={canManage
-          ? '算价的全部依据都在这一页：出厂价、建议零售价与最低保护价、客户特殊价、各角色的让价权限'
-          : '看出厂价和建议零售价；采购、生产、包装、加工属于生产 ERP，不在业务端展示'}
+          ? '算价的全部依据都在这一页：出厂价（成本价）、基本售价与最低保护价、客户特殊价、各角色的让价权限'
+          : '看基本售价；出厂成本按价格管理权限查看'}
         extra={
           <Button type="primary" theme="outline" onClick={() => setPricingVisible(true)}>
             算价
@@ -1074,7 +1058,7 @@ export default function PriceCenterPage() {
                     }}
                   >
                     {[
-                      ['适用单价', '客户专属价或聚水潭建议零售价里，系统自动取用的一档'],
+                      ['适用单价', '客户专属价或聚水潭基本售价里，系统自动取用的一档'],
                       ['价格来源', '标明这价由哪条规则决定，方便向客户解释'],
                       ['有效期', '价格生效区间，避免用了过期的价'],
                     ].map(([title, desc]) => (
@@ -1171,7 +1155,7 @@ export default function PriceCenterPage() {
                       </div>
                       {lookupResult.source === 'general' && lookupResult.fallback_note && lookupResult.customer.level && (
                         <div style={{ color: 'var(--crm-text-2)', fontSize: 13 }}>
-                          当前数量没有适用的客户专属价，本次按建议零售价报价。
+                          当前数量没有适用的客户专属价，本次按基本售价报价。
                         </div>
                       )}
                       {lookupResult.can_see_cost && (
@@ -1198,7 +1182,7 @@ export default function PriceCenterPage() {
                         borderRadius: 6,
                       }}
                     >
-                      当前客户和数量暂无可用售价。请联系价格管理员维护建议零售价或客户专属价。
+                      当前客户和数量暂无可用售价。请联系价格管理员维护基本售价或客户专属价。
                     </div>
                   )}
                 </div>
@@ -1218,7 +1202,7 @@ export default function PriceCenterPage() {
             <>
               <div className="toolbar">
                 <Select
-                  placeholder="选择 SKU 查看出厂价与建议零售价"
+                  placeholder="选择 SKU 查看基本售价"
                   value={costSkuId}
                   onChange={(value) => setCostSkuId(value as number)}
                   optionList={skuOptions}
@@ -1228,7 +1212,7 @@ export default function PriceCenterPage() {
               </div>
               {!costSkuId ? (
                 <div style={{ padding: '28px 0', textAlign: 'center', color: 'var(--crm-text-3)' }}>
-                  先选一个 SKU，才能看出厂价和建议零售价。
+                  先选一个 SKU，才能看基本售价。
                 </div>
               ) : businessPricesQuery.isError ? (
                 <div style={{ padding: '20px 0', color: 'var(--crm-error)' }}>
@@ -1238,14 +1222,14 @@ export default function PriceCenterPage() {
                 <div style={{ padding: '28px 0', textAlign: 'center', color: 'var(--crm-text-3)' }}>正在读取价格…</div>
               ) : businessPricesQuery.data ? (
                 <>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 12 }}>
                     <div style={{
                       padding: '18px 20px',
                       border: '1px solid var(--crm-border)',
                       borderRadius: 10,
                       background: 'var(--crm-surface)',
                     }}>
-                      <div style={{ fontSize: 13, color: 'var(--crm-text-2)' }}>出厂价（分销供货价）</div>
+                      <div style={{ fontSize: 13, color: 'var(--crm-text-2)' }}>基本售价（分销供货价）</div>
                       <div style={{ marginTop: 8, fontSize: 28, fontWeight: 700, color: 'var(--crm-text)' }}>
                         {businessPricesQuery.data.factory_price == null
                           ? '未维护'
@@ -1254,35 +1238,10 @@ export default function PriceCenterPage() {
                       <div style={{ marginTop: 8, fontSize: 12, color: 'var(--crm-text-3)', lineHeight: 1.6 }}>
                         {businessPricesQuery.data.factory_price_effective_from
                           ? `同步日期：${businessPricesQuery.data.factory_price_effective_from}`
-                          : '聚水潭还没同步到出厂价'}
+                          : '聚水潭还没同步到基本售价'}
                         {businessPricesQuery.data.factory_price != null && (
                           <> · {businessPricesQuery.data.factory_price_complete ? '来自聚水潭' : '价格未完整，金额仅供参考'}</>
                         )}
-                      </div>
-                    </div>
-                    <div style={{
-                      padding: '18px 20px',
-                      border: '1px solid var(--crm-border)',
-                      borderRadius: 10,
-                      background: 'var(--crm-surface)',
-                    }}>
-                      <div style={{ fontSize: 13, color: 'var(--crm-text-2)' }}>建议零售价（吊牌价）</div>
-                      <div style={{
-                        marginTop: 8,
-                        fontSize: 28,
-                        fontWeight: 700,
-                        color: businessPricesQuery.data.market_price == null
-                          ? 'var(--crm-text-3)'
-                          : 'var(--crm-primary)',
-                      }}>
-                        {businessPricesQuery.data.market_price == null
-                          ? '未维护'
-                          : formatCost(businessPricesQuery.data.market_price)}
-                      </div>
-                      <div style={{ marginTop: 8, fontSize: 12, color: 'var(--crm-text-3)', lineHeight: 1.6 }}>
-                        {businessPricesQuery.data.market_price == null
-                          ? '聚水潭还没同步到吊牌价'
-                          : `同步日期：${businessPricesQuery.data.market_price_effective_from || '未填'}`}
                       </div>
                     </div>
                   </div>
@@ -1295,8 +1254,8 @@ export default function PriceCenterPage() {
                     fontSize: 12,
                     lineHeight: 1.7,
                   }}>
-                    口径（2026-12-12 按产品信息卡模板对齐）：出厂价 = 聚水潭基本售价（分销供货价），建议零售价 = 聚水潭吊牌价（市场价）；
-                    单件成本 = 聚水潭成本价，只在成本页对价格管理员展示。两者未维护时业务员可手工填写拟报价；
+                    基本售价取聚水潭销售价；
+                    出厂价取聚水潭成本价，按价格管理权限查看。参考售价未维护时业务员可手工填写拟报价；
                     最低保护价（控价）和客户特殊价仍用于报价核价。
                   </div>
                 </>
@@ -1341,7 +1300,7 @@ export default function PriceCenterPage() {
                       : <span style={{ fontWeight: 600 }}>{formatCost(value)}</span>,
                   },
                   {
-                    title: '建议零售价',
+                    title: '基本售价',
                     dataIndex: 'sale_price',
                     width: 150,
                     className: 'cell-money',
@@ -1449,14 +1408,8 @@ export default function PriceCenterPage() {
                     width: 100,
                     render: (v: string | null) => v ? customerRuleLevelLabel(v) : '全部',
                   },
-                  {
-                    title: '数量区间',
-                    width: 160,
-                    render: (_: unknown, record: PriceRuleRow) =>
-                      `${record.min_qty} ~ ${record.max_qty ?? '不限'}`,
-                  },
                   // 最低保护价是**单价**：口径同订单明细，保真不截断。
-                  // 标准价和建议零售价已合并到 SKU 当前价格，不在这里重复维护。
+                  // 基本售价统一取 SKU 当前价格，不在这里重复维护。
                   {
                     title: <PriceTerm term="最低保护价" />,
                     dataIndex: 'minimum_price',
@@ -1491,7 +1444,7 @@ export default function PriceCenterPage() {
                     render: (_: unknown, record: PriceRuleRow) =>
                       canManage ? (
                         <span style={{ display: 'inline-flex', gap: 10 }}>
-                          {/* 「编辑」只改"这条规则在什么条件下适用"（数量区间/有效期/
+                          {/* 「编辑」只改"这条规则在什么条件下适用"（有效期/
                               客户等级/备注）；**价钱不在其中** —— 改价钱走
                               「停用 + 新增」，这样生效时序在单据上看得见。
                               后端也会拒绝改价并点名字段，不是只靠界面挡。 */}
@@ -1510,7 +1463,7 @@ export default function PriceCenterPage() {
                             // 撞区间会被后端拒绝（40901），提示里说清这一点。
                             <Popconfirm
                               title="恢复启用这条价格规则？"
-                              content="恢复后它会重新参与取价；若与现有启用规则的数量区间重叠，后端会拒绝并保持停用。"
+                              content="恢复后它会重新参与取价；若与现有启用规则的有效期重叠，后端会拒绝并保持停用。"
                               onConfirm={() =>
                                 applyPriceChange(restorePriceRule(record.id), '价格规则已恢复启用')
                               }
@@ -1593,15 +1546,10 @@ export default function PriceCenterPage() {
                     ),
                   },
                   {
-                    title: '起订量',
-                    dataIndex: 'min_qty',
-                    width: 110,
-                  },
-                  {
                     title: (
                       <span className="crm-help-label">
                         约定价
-                        <HelpTip forLabel="约定价" text="给这家客户谈定的专属单价。客户查价时优先用它，高于建议零售价。" />
+                        <HelpTip forLabel="约定价" text="给这家客户谈定的专属单价。客户查价时优先于基本售价使用。" />
                       </span>
                     ),
                     dataIndex: 'agreed_price',
@@ -1689,7 +1637,7 @@ export default function PriceCenterPage() {
                   title: (
                     <span className="crm-help-label">
                       最大折扣
-                      <HelpTip forLabel="最大折扣" text="相对建议零售价允许的最大让价比例。超过这个比例，报价会转审批。" />
+                      <HelpTip forLabel="最大折扣" text="相对基本售价允许的最大让价比例。超过这个比例，报价会转审批。" />
                     </span>
                   ),
                   dataIndex: 'discount_limit',
@@ -1852,7 +1800,7 @@ export default function PriceCenterPage() {
           {(
             [
               ['factory_cost', '出厂价（成本价）', '聚水潭同步的成本价，不含税总成本'],
-              ['sale_price', '建议零售价', '聚水潭同步的参考报价，下次同步会覆盖手工填写'],
+              ['sale_price', '基本售价', '聚水潭同步的基本售价，来源商品在 CRM 中只读'],
             ] as const
           ).map(([field, label, hint]) => (
             <div key={field}>
@@ -1884,7 +1832,8 @@ export default function PriceCenterPage() {
       <Modal
         title={ruleEditing ? `编辑价格规则编号 ${ruleEditing.id}` : '新增价格规则'}
         visible={ruleVisible}
-        width={680}
+        width="min(720px, calc(100vw - 32px))"
+        className="price-rule-dialog"
         onCancel={closeRuleModal}
         onOk={() => {
           if (!ruleEditing && !ruleForm.sku_id) {
@@ -1908,14 +1857,14 @@ export default function PriceCenterPage() {
               borderRadius: 6,
             }}
           >
-            这里只改<strong>「这条规则在什么条件下适用」</strong>：数量区间、有效期、客户等级、备注。
+            这里只改<strong>「这条规则在什么条件下适用」</strong>：有效期、客户等级、备注。
             <br />
-            <strong>价钱不能原地改</strong>（建议零售价 / 最低保护价 / 目标利润率）——
+            <strong>价钱不能原地改</strong>（基本售价 / 最低保护价 / 目标利润率）——
             改价钱请「停用这条规则 + 新增一条」，这样"哪条从哪天起生效"在单据上看得见。
             {ruleEditing.status === 'active' && '本条正在生效，保存后立即影响后续取价（草稿报价会提示价格已更新）。'}
           </div>
         )}
-        <div style={{ display: 'grid', gap: 12 }}>
+        <div className="price-rule-form">
           <div>
             <FormLabel required>SKU</FormLabel>
             <Select
@@ -1927,30 +1876,16 @@ export default function PriceCenterPage() {
               disabled={Boolean(ruleEditing)}
             />
           </div>
-          <div style={{ display: 'flex', gap: 12 }}>
+          <div className="price-rule-row">
             <div style={{ flex: 1 }}>
-              <div style={{ marginBottom: 4 }}>客户等级（留空 = 全部等级）</div>
+              <div style={{ marginBottom: 4 }}>客户等级</div>
               <Select
+                placeholder="全部等级"
                 value={ruleForm.customer_level || undefined}
                 onChange={(value) => setRuleForm({ ...ruleForm, customer_level: (value as string) ?? '' })}
                 optionList={withCurrentCustomerLevel(customerLevelsQuery.data, ruleForm.customer_level)}
                 showClear
                 style={{ width: '100%' }}
-              />
-            </div>
-            <div style={{ flex: 1 }}>
-              <div style={{ marginBottom: 4 }}>起订数量</div>
-              <Input
-                value={ruleForm.min_qty}
-                onChange={(value) => setRuleForm({ ...ruleForm, min_qty: value })}
-              />
-            </div>
-            <div style={{ flex: 1 }}>
-              <div style={{ marginBottom: 4 }}>数量上限（留空 = 不限）</div>
-              <Input
-                value={ruleForm.max_qty}
-                onChange={(value) => setRuleForm({ ...ruleForm, max_qty: value })}
-                placeholder="例如 999"
               />
             </div>
           </div>
@@ -1962,10 +1897,10 @@ export default function PriceCenterPage() {
             fontSize: 12,
             lineHeight: 1.6,
           }}>
-            建议零售价不在价格规则里维护，统一取聚水潭的建议零售价；
-            报价折扣直接以建议零售价为分母。本页只维护最低保护价与目标利润率。
+            基本售价不在价格规则里维护，统一取聚水潭的基本售价；
+            报价折扣直接以基本售价为分母。本页只维护最低保护价与目标利润率。
           </div>
-          <div style={{ display: 'flex', gap: 12 }}>
+          <div className="price-rule-row">
             <div style={{ flex: 1 }}>
               <div style={{ marginBottom: 4 }}><PriceTerm term="最低保护价" /></div>
               <Input
@@ -1983,15 +1918,15 @@ export default function PriceCenterPage() {
               />
             </div>
           </div>
-          <div style={{ display: 'flex', gap: 12 }}>
+          <div className="price-rule-row">
             <div style={{ flex: 1 }}>
-              <div style={{ marginBottom: 4 }}>生效起始日（留空 = 立即生效）</div>
+              <div style={{ marginBottom: 4 }}>生效起始日</div>
               <DatePicker
                 type="date"
                 format="yyyy-MM-dd"
                 showClear
                 style={{ width: '100%' }}
-                placeholder="选择起始日"
+                placeholder="留空立即生效"
                 value={ruleForm.effective_from ? new Date(ruleForm.effective_from) : undefined}
                 onChange={(_, dateStr) =>
                   setRuleForm({ ...ruleForm, effective_from: (dateStr as string) || '' })
@@ -1999,13 +1934,13 @@ export default function PriceCenterPage() {
               />
             </div>
             <div style={{ flex: 1 }}>
-              <div style={{ marginBottom: 4 }}>生效截止日（留空 = 长期有效）</div>
+              <div style={{ marginBottom: 4 }}>生效截止日</div>
               <DatePicker
                 type="date"
                 format="yyyy-MM-dd"
                 showClear
                 style={{ width: '100%' }}
-                placeholder="选择截止日"
+                placeholder="留空长期有效"
                 value={ruleForm.effective_to ? new Date(ruleForm.effective_to) : undefined}
                 onChange={(_, dateStr) =>
                   setRuleForm({ ...ruleForm, effective_to: (dateStr as string) || '' })
@@ -2099,24 +2034,6 @@ export default function PriceCenterPage() {
             />
           </div>
           <div style={{ display: 'flex', gap: 12 }}>
-            <div style={{ flex: 1 }}>
-              <FormLabel>起订量</FormLabel>
-              <Input
-                value={customerPriceForm.min_qty}
-                onChange={(value) => setCustomerPriceForm({ ...customerPriceForm, min_qty: value })}
-              />
-            </div>
-            <div style={{ flex: 1 }}>
-              {/* 四个格子并排、每个只有一百来像素宽：「留空 = 不限」这类说明一旦写进
-                  标签就会折行，折行后这一格的输入框被顶下去，整行参差不齐。
-                  所以标签只留字段名，说明挪进占位提示（placeholder）。 */}
-              <FormLabel>数量上限</FormLabel>
-              <Input
-                value={customerPriceForm.max_qty}
-                onChange={(value) => setCustomerPriceForm({ ...customerPriceForm, max_qty: value })}
-                placeholder="留空 = 不限（如 999）"
-              />
-            </div>
             <div style={{ flex: 1 }}>
               <FormLabel required>约定价</FormLabel>
               <Input

@@ -41,7 +41,7 @@ class CaseCreate(BaseModel):
     quote_id: int | None = None
     order_id: int | None = None
     sample_id: int | None = None
-    opportunity_id: int | None = None
+    opportunity_id: None = None
     #: 证据单据列表（多条）。传了就以它为准，旧的四列自动同步成每类的第一条。
     evidences: list[CaseEvidenceItem] = Field(default_factory=list)
 
@@ -94,7 +94,7 @@ class CaseUpdate(PatchModel):
     quote_id: int | None = None
     order_id: int | None = None
     sample_id: int | None = None
-    opportunity_id: int | None = None
+    opportunity_id: None = None
     #: 证据单据列表（多条）。**传了就整体替换**（不是追加）——
     #: 界面提交的是"这一版挂了哪几张单"，逐条增删反而容易漏。
     evidences: list[CaseEvidenceItem] | None = None

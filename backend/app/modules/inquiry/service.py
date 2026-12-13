@@ -90,13 +90,8 @@ async def validate_links(session: AsyncSession, user: CurrentUser, *, customer_i
     """需求的客户、商机、联系人必须指向同一笔客户业务，并校验数据范围。"""
     from app.modules.customer import service as customer_service
     from app.modules.customer.model import Contact
-    from app.modules.opportunity import service as opportunity_service
-
-    if opportunity_id:
-        opportunity = await opportunity_service.get_visible_opportunity(session, user, opportunity_id)
-        if customer_id is not None and customer_id != opportunity.customer_id:
-            raise AppError(ErrorCode.PARAM_ERROR, "关联商机不属于该客户", 422)
-        customer_id = opportunity.customer_id
+    if opportunity_id is not None:
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "商机流程已停用，请选择客户", 410)
     if customer_id:
         await customer_service.get_visible_customer(session, user, customer_id)
     if contact_id:
@@ -269,32 +264,18 @@ async def create_quote_from_inquiry(
     valid_until=None,
 ) -> dict:
     """按需求版本创建定制报价，保留已有来源及询价审批。"""
-    from app.modules.opportunity import service as opportunity_service
     from app.modules.quote import service as quote_service
 
-    root_id = inquiry.root_id or inquiry.id
-    root = await lock_quote_source(session, inquiry, viewer_id=getattr(user, "id", None))
-    chain = (await session.execute(not_deleted(select(CustomInquiry)).where(
-        (CustomInquiry.id == root_id) | (CustomInquiry.root_id == root_id)
-    ).execution_options(populate_existing=True))).scalars().all()
-    existing_ids = {row.opportunity_id for row in chain if row.opportunity_id}
-    if len(existing_ids) > 1:
-        raise AppError(ErrorCode.PARAM_ERROR, "该修订链关联了多个商机，请先统一关联商机再报价", 422)
-    # 兼容旧数据：以前只回写被报价引用的那一版，不丢掉它已有的商机关联。
-    inquiry.opportunity_id = next(iter(existing_ids), root.opportunity_id)
+    await lock_quote_source(session, inquiry, viewer_id=getattr(user, "id", None))
+    # 旧需求的商机关联保留在原记录，新报价只关联客户/联系人/需求版本。
     await validate_links(session, user, customer_id=inquiry.customer_id,
-                         opportunity_id=inquiry.opportunity_id, contact_id=inquiry.contact_id)
+                         opportunity_id=None, contact_id=inquiry.contact_id)
     if not inquiry.customer_id:
         raise AppError(ErrorCode.PARAM_ERROR, "需求还没关联客户，先补客户再报价", 422)
     customer = await session.get(Customer, inquiry.customer_id)
     if customer is None or customer.deleted_at is not None:
         raise AppError(ErrorCode.NOT_FOUND, "需求关联的客户不存在", 404)
-
-    opportunity = (await opportunity_service.get_visible_opportunity(session, user, inquiry.opportunity_id)
-                   if inquiry.opportunity_id else None)
-    if opportunity is not None:
-        for row in chain:
-            row.opportunity_id = opportunity.id
+    opportunity = None
 
     created = await quote_service.create_quote(
         session,

@@ -1297,11 +1297,6 @@ export default function QuoteDetailPage() {
                 {quote.customer_name}
               </Link>
             </span>
-            {quote.opportunity_id && (
-              <span>
-                商机：<Link to={`/opportunities/${quote.opportunity_id}`}>{quote.opportunity_title}</Link>
-              </span>
-            )}
             <span>负责人：{quote.owner_name ?? '-'}</span>
             {detail.active_order && (
               <Link to={`/orders/${detail.active_order.id}`}>
@@ -3189,7 +3184,7 @@ export default function QuoteDetailPage() {
             </div>
             <div className="send-context-hint">
               请在发出本版报价后确认。需要报价文件时，可下载 PDF。
-              登记后，这一版会锁定，商机会推进到「已报价」。
+              登记后，这一版会锁定并记录发送状态。
               <div style={{ marginTop: 6 }}>
                 <GuardedButton
                   size="small"

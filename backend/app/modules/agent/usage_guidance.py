@@ -39,27 +39,31 @@ def _product_learning(user: CurrentUser) -> str:
             f"\n\n{_library(user)}")
 
 
+def _can_setup_targets(user: CurrentUser) -> bool:
+    return "admin" in user.roles or ("sales_manager" in user.roles and _can(user, "task:manage"))
+
+
 def _sales_targets(user: CurrentUser, *, setup: bool) -> str:
     path = "[数据分析 → 销售目标](/analytics?view=target)"
     if not _can(user, "customer:view"):
         return "CRM 的销售目标在「数据分析 → 销售目标」。当前账号缺少「查看客户」权限，无法查看目标数据。"
-    if setup and _can(user, "settings:manage"):
+    if setup and _can_setup_targets(user):
         return (f"打开{path} →「设置月度目标」，选择月份和考核对象（全公司、部门或个人），"
-                "填写新客户首单、财务确认回款、老客户订单净额三个目标，再点「保存目标」。")
+                "填写聚水潭线下业务金额目标，再点「保存目标」。本月个人目标会备好周计划草稿，主管确认后才派发。")
     if not setup:
         return (
-            f"打开{path}，按月查看「确认回款」「新客户首单」「老客户订单净额」的目标和实际完成情况。"
-            "点「查看明细」核对实际数据。"
-            + ("要设置考核值，点「设置月度目标」。" if _can(user, "settings:manage") else
-               "设置目标由有「系统设置管理」权限的同事操作。")
+            f"打开{path}，按月查看聚水潭线下业务目标和实际完成情况。按出库单建单日归期，待出库计入、作废取消剔除，供销单列，金额未扣退款。"
+            "点「查看计入明细」核对数据，缺日期、金额或归属时先看待补齐提示。"
+            + ("要设置考核值，点「设置月度目标」。" if _can_setup_targets(user) else
+               "设置目标由管理员或有任务管理权限的销售主管操作。")
         )
-    return f"打开{path}可查看目标。设置目标需要「系统设置管理」权限，请有权限的管理员操作。"
+    return f"打开{path}可查看目标。设置目标需要管理员或具备任务管理权限的销售主管，请联系主管。"
 
 
 def _sales_target_purpose(user: CurrentUser) -> str:
     return (
         "销售目标用来给全公司、部门或个人设置月度考核，并跟踪实际完成情况，"
-        "包括新客户首单、财务确认回款和老客户订单净额。\n\n"
+        "金额按聚水潭有效出库单建单日的线下业务金额计；新老客目标待历史核全后再启用达成率。\n\n"
         + _sales_targets(user, setup=False)
     )
 
@@ -67,7 +71,7 @@ def _sales_target_purpose(user: CurrentUser) -> str:
 def _sales_target_tasks(user: CurrentUser) -> str:
     return (
         f"{_sales_targets(user, setup=False)}\n\n"
-        "月度目标用于看考核完成情况；任务用于把目标拆成具体行动，系统不会根据目标自动创建任务。\n\n"
+        "月度目标用于看考核完成情况；进入「周计划与每日待办」生成具体行动草稿，主管确认后才派发到销售任务。重复派发复用原任务，完成任务不等于增加业绩。也可手工补充行动。\n\n"
         + _module_guide(
             user, "销售任务",
             "点「新建任务」，填写具体行动和截止时间，再点「创建」。例如「周五前跟进待回款订单」。",
@@ -112,8 +116,8 @@ def _normalize_question(text: str) -> str:
 # Roles order the starting points; the permission check determines what is shown.
 _STARTING_MODULES = {
     "admin": ("系统设置", "数据分析", "企业微信"),
-    "sales_manager": ("审批中心", "商机中心", "销售任务"),
-    "salesperson": ("线索中心", "客户中心", "商机中心", "报价中心"),
+    "sales_manager": ("审批中心", "客户中心", "销售任务"),
+    "salesperson": ("线索中心", "客户中心", "报价中心"),
     "finance": ("回款中心", "订单中心", "审批中心"),
     "product_reviewer": ("新品洞察", "产品中心", "定制需求"),
 }
@@ -147,7 +151,7 @@ def _overview(user: CurrentUser) -> str:
         available.append("[我的](/settings?tab=profile)")
     return (
         "按当前账号，可以先从这些页面入手：\n\n" + _starting_points(user) + "\n\n"
-        "你可以直接问某一步，例如「怎么新建商机」「哪里登记回款」或「销售目标怎么用」。"
+        "你可以直接问某一步，例如「怎么新建报价」「哪里登记回款」或「销售目标怎么用」。"
         "如果某笔单据办不了，可以给我完整单号，或在详情页打开助手。\n\n"
         "当前账号有权限进入的模块包括 " + "、".join(available) + "。"
     )
@@ -215,7 +219,7 @@ def followup_usage_reply(text: str, user: CurrentUser, previous_questions: list[
         is_task = False
     elif "新建任务" in question:
         is_task = True
-    if kind == "missing_entry" and not is_task and _can(user, "customer:view", "settings:manage"):
+    if kind == "missing_entry" and not is_task and _can(user, "customer:view") and _can_setup_targets(user):
         return (
             f"{_sales_targets(user, setup=True)}\n\n"
             "当前账号具备设置权限。如果打开这个页签后仍没有该按钮，请发页面截图，我再帮你核对。"
@@ -250,7 +254,7 @@ def quick_usage_reply(text: str, user: CurrentUser) -> str | None:
         return _overview(user)
     if usage_followup_kind(text) == "missing_entry":
         if "设置月度目标" in text:
-            if not _can(user, "customer:view", "settings:manage"):
+            if not _can(user, "customer:view") or not _can_setup_targets(user):
                 return _sales_targets(user, setup=True)
             return (
                 f"{_sales_targets(user, setup=True)}\n\n"

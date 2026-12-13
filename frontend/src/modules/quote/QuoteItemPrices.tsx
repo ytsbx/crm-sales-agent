@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Image, Input } from '@douyinfe/semi-ui'
 import { getBusinessPrices, lookupPrice, type PricingSkuOption } from '../../shared/api/pricing'
@@ -55,22 +56,25 @@ export default function QuoteItemPrices({ sku, customerId, quantity, value, onCh
       </div>
       <div className={`qie-reference-prices${specialPrice != null ? ' has-special' : ''}`}>
         <div className="qie-reference-price">
-          <span>出厂价</span>
+          <span>基本售价</span>
           <strong>{businessText(business.data?.factory_price, business.data?.factory_price_currency)}</strong>
         </div>
         {specialPrice != null && <div className="qie-reference-price is-special">
-          <span>客户专属价</span>
+          <span>客户特殊价</span>
           <strong>{displayPrice(specialPrice)}</strong>
         </div>}
         {business.data?.cost_price_visible && <div className="qie-reference-price">
-          <span>成本价</span>
+          <span>出厂价（成本价）</span>
           <strong>{businessText(business.data?.cost_price, business.data?.cost_price_currency)}</strong>
+        </div>}
+        {applicable.isError && <div role="alert">{applicable.error.message}
+          {applicable.error.message.includes('冲突') && <Link to={applicable.error.message.includes('特殊价') ? '/prices?tab=customer-prices' : '/prices?tab=rules'}>查看冲突规则</Link>}
         </div>}
         <p className="qie-reference-note">
           {applicable.isError || business.isError
             ? <button type="button" className="crm-text-action" onClick={() => { void applicable.refetch(); void business.refetch() }}>重新读取价格</button>
             : !cny ? '仅支持人民币'
-            : specialPrice != null ? '按当前数量采用客户专属价；报价可手动修改。'
+            : specialPrice != null ? '已采用客户特殊价；达到或高于此价可免价格审批，最终以核价校验为准。'
             : '报价按基本售价带入，可手动修改。'}
         </p>
       </div>

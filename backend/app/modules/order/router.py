@@ -23,8 +23,7 @@ from app.modules.erp.adapter import ErpError, ErpNotConfigured
 from app.modules.erp.router import translate_erp_error as erp_translate
 from app.modules.followup import service as followup_service
 from app.modules.notification import service as notification_service
-from app.modules.opportunity.model import Opportunity, OpportunityItem, OpportunityStageHistory
-from app.modules.opportunity.service import get_first_stage
+from app.modules.opportunity.model import Opportunity
 from app.modules.order import service as svc
 from app.core.timebase import today_business
 from app.modules.order import milestones as milestones_svc
@@ -37,6 +36,7 @@ from app.modules.order.model import (
     SalesOrderItem,
 )
 from app.modules.order.schema import (
+    RepurchaseQuoteRequest,
     MilestoneScopeUpdate,
     MilestoneUpdate,
     OrderCancel,
@@ -1686,101 +1686,55 @@ async def sync_erp(
 @router.post("/orders/{order_id}/repurchase")
 async def repurchase(
     order_id: int,
+    payload: RepurchaseQuoteRequest,
     request: Request,
-    user: CurrentUser = Depends(require_permission("opportunity:manage")),
+    user: CurrentUser = Depends(require_permission("quote:manage")),
     session: AsyncSession = Depends(get_db),
 ):
-    """复购：以老订单的明细为基础，直接开一个新商机（不重建客户）。
-
-    ⚠️ 开商机之前先验一遍明细里的 SKU 还能不能用（第三批审查 P2，2026-10-12）：
-    这条路径原来直接插需求行，停用/删除的 SKU 照样被带进新商机（实测可用性检查
-    调用次数为 0），要到核价/报价才被拦住。放在**创建商机之前**，失败就整次不写。
-    """
+    """历史订单返单：按当前适用价格建立客户报价草稿，不创建商机。"""
+    from app.modules.quote import service as quote_service
+    from app.modules.quote.model import QuoteItem
     from app.core.trade_mode import ensure_currency_allowed
-
     order = await svc.get_visible_order(session, user, order_id)
     await ensure_currency_allowed(session, order.currency, label="原订单币种")
-    order_items = list(
-        (
-            await session.execute(
-                select(SalesOrderItem).where(SalesOrderItem.order_id == order.id)
-            )
-        ).scalars().all()
+    reservation = await idempotency.reserve(
+        session, user_id=user.id, action="order:repurchase", request_key=payload.request_key,
+        payload={"order_id": order.id}, result_type="quote",
     )
+    if reservation.should_replay:
+        await quote_service.get_visible_quote(session, user, reservation.replay_id)
+        return reservation.replay_payload
+    items = (await session.execute(select(SalesOrderItem).where(
+        SalesOrderItem.order_id == order.id).order_by(SalesOrderItem.id))).scalars().all()
+    if not items:
+        raise AppError(ErrorCode.REQUIRED_FIELD_MISSING, "原订单没有可返单明细", 422)
     from app.modules.product.service import ensure_skus_for_new_business
-
-    # 定制件（无 SKU）本来就会跳过，这里只把"有 SKU 的行"送进判据
-    await ensure_skus_for_new_business(
-        session, [item.sku_id for item in order_items if item.sku_id is not None]
+    await ensure_skus_for_new_business(session, [item.sku_id for item in items if item.sku_id is not None])
+    created = await quote_service.create_quote(
+        session, user=user, customer_id=order.customer_id,
+        remark=f"由订单 {order.order_no} 返单；价格按当前有效规则重新核对，运费须重新确认",
     )
-    stage = await get_first_stage(session)
-    opportunity = Opportunity(
-        customer_id=order.customer_id,
-        title=f"{order.order_no} 复购",
-        source="复购",
-        stage_id=stage.id,
-        owner_id=order.owner_id or user.id,
-        status="open",
-        created_by=user.id,
-    )
-    session.add(opportunity)
+    quote, version = created["_quote"], created["_version"]
+    for source in items:
+        original = await session.get(QuoteItem, source.quote_item_id) if source.quote_item_id else None
+        if source.sku_id is None and (source.inquiry_id is None or original is None or original.inquiry_id != source.inquiry_id or original.quote_version_id != order.quote_version_id):
+            raise AppError(ErrorCode.PARAM_ERROR, "原订单定制明细缺少完整需求与核价来源，请从定制需求重新发起报价", 422)
+        item = await quote_service.build_item_snapshot(
+            session, version=version, customer_id=order.customer_id, sku_id=source.sku_id,
+            quantity=source.quantity, quoted_price=None if source.sku_id is not None else source.unit_price,
+            logistics_cost=None, opportunity_item_id=None, spec_snapshot=source.specification,
+            remark=source.remark, role_codes=list(user.roles), inquiry_id=source.inquiry_id,
+            item_name=source.sku_snapshot, unit_cost=original.cost_snapshot if original is not None and source.sku_id is None else None,
+        )
+        session.add(item)
     await session.flush()
-    session.add(
-        OpportunityStageHistory(
-            opportunity_id=opportunity.id,
-            from_stage_id=None,
-            to_stage_id=stage.id,
-            operator_id=user.id,
-            remark="由历史订单复购生成",
-            entered_at=datetime.now(UTC),
-        )
-    )
-    items = order_items  # 上面已经查过并验过可用性，不再查第二遍
-    copied_items = 0
-    skipped_custom = 0
-    for item in items:
-        # 定制件（无 SKU）不能复购进商机明细：opportunity_items.sku_id 是 NOT NULL，
-        # 写 None 直接 IntegrityError → 定制成交单永远复购不了。商机明细是"可复用
-        # 的商品"，本来也承载不了无 SKU 的定制行；跳过并计数，别整单失败。
-        if item.sku_id is None:
-            skipped_custom += 1
-            continue
-        session.add(
-            OpportunityItem(
-                opportunity_id=opportunity.id,
-                sku_id=item.sku_id,
-                quantity=item.quantity,
-                target_price=item.unit_price,
-                specification=item.specification,
-                destination=None,
-                remark="复购带入",
-            )
-        )
-        copied_items += 1
-    if copied_items:
-        # 复购商机一建就带着明细，按"需求已确认"起算；否则会停在「新需求」，
-        # 而它实际已经是老客户点名要同一批货了（2026-12-03 A 口径）。
-        from app.modules.opportunity import service as opportunity_service
-
-        await opportunity_service.advance_by_fact(
-            session, opportunity_id=opportunity.id, code="need_confirm",
-            operator_id=user.id, remark="复购带入需求明细，自动推进", ip=client_ip(request),
-        )
-    await write_audit(
-        session,
-        operator_id=user.id,
-        action="repurchase",
-        business_type="order",
-        business_id=order.id,
-        after={
-            "new_opportunity_id": opportunity.id,
-            "copied_items": copied_items,
-            "skipped_custom_items": skipped_custom,
-        },
-        ip=client_ip(request),
-    )
+    await quote_service.recalc_version(session, version)
+    result = ok({"quote_id": quote.id, "quote_no": quote.quote_no, "version_id": version.id}, "返单报价草稿已创建，请核对价格与运费并取得客户确认")
+    await write_audit(session, operator_id=user.id, action="repurchase", business_type="order",
+                      business_id=order.id, after={"quote_id": quote.id, "quote_no": quote.quote_no}, ip=client_ip(request))
+    await idempotency.complete(session, reservation, result_payload=result, result_id=quote.id)
     await session.commit()
-    return ok({"opportunity_id": opportunity.id}, "已生成复购商机")
+    return result
 
 
 @router.get("/orders/{order_id}/receivables")
