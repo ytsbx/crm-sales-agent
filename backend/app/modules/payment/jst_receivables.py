@@ -211,7 +211,24 @@ async def list_order_receivables(session, user, *, order_no: str | None, page: i
         balance = None if amount is None or received is None or issues else max(
             Decimal(display(amount)) - Decimal(display(received)), ZERO,
         )
+        # Both figures are already included in their respective totals.
+        quoted_freight = None
+        order_freight = None
+        freight_note = None
+        if may_read_payment and not snapshot.get("unsupported_currency"):
+            order_freight = money(snapshot.get("freight"))
+            if legacy_order_id and order.quote_version_id:
+                quoted_freight = money(order.logistics_amount)
+                if quoted_freight is None:
+                    freight_note = "报价运费未留存"
+                elif order_freight is None:
+                    freight_note = "聚水潭原单缺运费"
+                elif display(quoted_freight) != display(order_freight):
+                    freight_note = "报价与原单运费不一致"
         rows.append({
+            "quoted_freight": display(quoted_freight) if quoted_freight is not None else None,
+            "order_freight": display(order_freight) if order_freight is not None else None,
+            "freight_note": freight_note,
             "jst_order_id": str(root), "customer_name": customer_name,
             "confirmed_batches": len(source), "amount": display(amount) if amount is not None else None,
             "received_amount": display(received) if received is not None else None,

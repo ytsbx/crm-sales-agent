@@ -3375,6 +3375,38 @@ button.notice-item-main {
 /* 从组合装组成点进来时，目标 SKU 行短暂高亮，避免用户在一长串 SKU 里找不到。 */
 .product-sku-table .semi-table-row.product-sku-row-target > td { background: #fff8e6; }
 .product-sku-table .semi-table-row.product-sku-row-target > td:first-child { box-shadow: inset 3px 0 0 #e6a23c; }
+
+.product-sku-table .product-sku-remark {
+  display: block;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--crm-text-2);
+  font: inherit;
+  line-height: 1.5;
+  cursor: pointer;
+  width: 100%;
+  white-space: normal;
+  text-align: center;
+}
+
+.product-sku-remark:hover { text-decoration: underline dotted; text-underline-offset: 3px; }
+
+.product-sku-remark > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.product-sku-remark-full {
+  max-height: 60vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
 .bundle-card.product-sku-row-target { border-color: #e6a23c; box-shadow: 0 0 0 2px #fff1d6; }
 
 /* 骑在卡片头上的 tab 条：不带卡片背景，避免出现「一张卡放 tab、一张卡放内容」
@@ -4295,6 +4327,12 @@ table:not(.semi-table) td {
   display: block;
   height: 20px !important;
 }
+/* 搜索层绝对定位，按内容盒的中心对齐已选文字。 */
+.semi-select-single.semi-select-filterable .semi-select-content-wrapper .semi-input-wrapper {
+  top: 50%;
+  transform: translateY(-50%);
+}
+
 .semi-select .semi-input-wrapper,
 .semi-select .semi-input-wrapper:hover,
 .semi-select .semi-input-wrapper-focus,
@@ -12143,3 +12181,27 @@ table:not(.semi-table) td.cell-right {
 /* 去商机后，走势/动态及待办/日程各两栏，避免保留空白第三栏。 */
 .wb-active-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 @media (max-width: 900px) { .wb-active-grid { grid-template-columns: 1fr; } }
+
+/* SKU 长规格和包装尺寸需要完整显示。 */
+.product-sku-table tbody.semi-table-tbody tr.semi-table-row td.semi-table-row-cell,
+.product-sku-table .semi-table-tbody .crm-text-action,
+:is(.sku-overview-table, .product-inventory-table) tbody.semi-table-tbody tr.semi-table-row td.semi-table-row-cell.sku-size-cell {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+  line-height: 1.5;
+}
+.product-sku-table tbody.semi-table-tbody tr.semi-table-row td.semi-table-row-cell {
+  padding-inline: 7px !important;
+  font-size: 13px !important;
+}
+:is(.product-sku-table, .sku-overview-table, .product-inventory-table) tbody.semi-table-tbody tr.semi-table-row td.semi-table-row-cell.sku-size-cell {
+  padding-inline: 5px !important;
+  font-size: 12px !important;
+  font-variant-numeric: tabular-nums;
+}
+.product-sku-table .sku-image-preview {
+  display: inline-flex;
+  padding: 0;
+  vertical-align: middle;
+}

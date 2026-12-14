@@ -14,6 +14,7 @@ import {
   type AgentActionRow,
   type AgentMessageRow,
 } from '../../shared/api/agent'
+import { listProductSkus } from '../../shared/api/product'
 import { refreshAgentActionQueries } from '../../shared/agent-action-refresh'
 import { newRequestKey } from '../../shared/api/requestKey'
 import { currentAuthEpoch, useAuthStore } from '../../shared/store/auth'
@@ -125,7 +126,23 @@ export default function CopilotDrawer() {
   const busyRef = useRef(false)
   const bottomRef = useRef<HTMLDivElement>(null)
 
-  const context = useMemo(() => resolveContext(location.pathname), [location.pathname])
+  const pageContext = useMemo(() => resolveContext(location.pathname), [location.pathname])
+  const params = new URLSearchParams(location.search)
+  const skuCode = params.get('sku')?.trim()
+  const productId = pageContext.type === 'product' && !params.has('bundle') && params.get('tab') !== 'bundles'
+    ? pageContext.id : undefined
+  const skuQuery = useQuery({
+    queryKey: ['product-skus', productId],
+    queryFn: () => listProductSkus(productId!),
+    enabled: open && productId != null,
+  })
+  const regularSkus = productId == null ? [] : skuQuery.data?.filter(sku => !sku.jst_bundle_code) ?? []
+  const selectedSku = skuCode ? regularSkus.find(sku => sku.sku_code === skuCode) : regularSkus[0]
+  const context = selectedSku ? {
+    type: 'sku', id: selectedSku.id, title: `商品 ${selectedSku.sku_code}`,
+    questions: ['这个商品的成本和价格规则是什么？', '这个商品的规格和装箱数是什么？'],
+  } : pageContext
+  const resolvingSku = open && productId != null && skuQuery.isLoading
   const contextKey = `${userId}:${context.type ? `${context.type}:${context.id}` : location.pathname}`
   const pendingContent = pendingTurn?.contextKey === contextKey ? pendingTurn.content : ''
   const turn = userId == null ? null : contextKey in turns ? turns[contextKey] : readCopilotTurn(contextKey)
@@ -190,7 +207,7 @@ export default function CopilotDrawer() {
 
   const send = async (text: string, retryKey?: string) => {
     const content = text.trim()
-    if (!content || userId == null || busyRef.current || (attempt && !retryKey)) return
+    if (!content || userId == null || resolvingSku || busyRef.current || (attempt && !retryKey)) return
     const epoch = currentAuthEpoch()
     busyRef.current = true
     setSending(true)
@@ -244,11 +261,11 @@ export default function CopilotDrawer() {
 
   // 快捷按钮带来的问题：抽屉一打开就自动发出去
   useEffect(() => {
-    if (!open || !seed || busyRef.current || attempt) return
+    if (!open || !seed || resolvingSku || busyRef.current || attempt) return
     clearSeed()
     send(seed)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, seed, sending, attempt])
+  }, [open, seed, sending, attempt, resolvingSku])
 
   // 进出场：关闭后先播 240ms 滑出、再卸载 —— 保住原来「关掉即重置」的语义，
   // 又不至于「说没就没」。这两个 state 与 effect 必须放在下面提前 return 之前。
@@ -362,9 +379,8 @@ export default function CopilotDrawer() {
           <div style={{ minWidth: 0 }}>
             <div style={{ fontWeight: 600, fontSize: 14 }}>Sales Copilot</div>
             <div style={{ fontSize: 11, color: 'var(--crm-text-3)' }}>
-              当前上下文：{context.title}
-              {/* 这个编号是给用户确认「AI 现在看的是哪一条」用的，所以带上是什么的编号 */}
-              {context.id ? ` ${context.title}编号 ${context.id}` : ''}
+              当前上下文：{resolvingSku ? '读取商品中…' : context.title}
+              {!resolvingSku && context.id && context.type !== 'sku' ? ` ${context.title}编号 ${context.id}` : ''}
             </div>
           </div>
           <div style={{ flex: 1 }} />
@@ -496,9 +512,9 @@ export default function CopilotDrawer() {
             onChange={setInput}
             placeholder="问 Copilot，例如：这张报价的利润怎么样"
             onEnterPress={() => send(input)}
-            disabled={sending || Boolean(attempt)}
+            disabled={resolvingSku || sending || Boolean(attempt)}
           />
-          <Button type="primary" theme="outline" loading={sending} disabled={Boolean(attempt)} onClick={() => send(input)}>
+          <Button type="primary" theme="outline" loading={sending} disabled={resolvingSku || Boolean(attempt)} onClick={() => send(input)}>
             发送
           </Button>
         </div>

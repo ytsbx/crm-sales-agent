@@ -265,3 +265,12 @@ def test_doc_pdf_data_carries_frozen_block():
     assert data["items"][0]["unit"] == "套"
     assert data["contact_name"] == "王经理"
     assert data["owner_name"] == "李销售"
+
+def test_sku_blank_unit_stays_blank():
+    quote, version, item = _records(unit_snapshot=None, currency="CNY")
+    version.sent_at = None
+    built = _build(_session(quote, version, item, _charges()))
+    texts = _texts(_xlsx(built))
+    assert built["frozen"]["items"][0]["unit"] == ""
+    assert not any(gap["field"].endswith(".unit") for gap in built["frozen"]["gaps"])
+    assert "个" not in texts and UNIT_PENDING not in texts

@@ -977,10 +977,13 @@ async def build_quote_doc(session: AsyncSession, quote_version_id: int) -> dict:
             ) or "（定制项）"
         else:
             name = row.sku_name_snapshot or row.sku_code_snapshot or "（未命名）"
-        # 计价单位取**版本行上的快照**。旧版本行没有这个字段（None）时印"待核实"，
-        # 绝不回查当前 SKU 的 unit——那会把今天的单位写成当时发出去的事实。
+        # SKU 计量单位允许为空。历史已发送版本缺少快照时仍显示待核实。
         unit = getattr(row, "unit_snapshot", None)
-        if unit is None or not str(unit).strip():
+        if row.sku_id is not None and (
+            unit is not None or getattr(version_row, "sent_at", False) is None
+        ):
+            unit = (unit or "").strip()
+        elif unit is None or not str(unit).strip():
             unit = UNIT_PENDING
             gaps.append(
                 {

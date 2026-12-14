@@ -31,14 +31,9 @@
   font-variant-numeric: tabular-nums;
   line-height: 1.2;
 }
-.freight-quote-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-top: 8px;
-}
-.freight-quote-actions .semi-select { width: min(100%, 235px); }
+.freight-bill-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
+.freight-bill-row > details { flex: 1 1 310px; min-width: 0; }
+.freight-bill-row > button { margin-inline-start: auto; }
 @media(max-width:1100px){.freight-estimator{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:480px){.freight-result-heading{flex-wrap:wrap}}
 .freight-plan{padding:10px 12px;border-radius:8px;background:#edf4ff;color:#3263af;font-size:12px;line-height:1.7}

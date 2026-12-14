@@ -1,5 +1,5 @@
 import QuoteInvoiceEditor from './QuoteInvoiceEditor'
-import ExpressFreightPanel, { type FreightFeedback, type FreightSelection } from '../logistics/ExpressFreightPanel'
+import ExpressFreightPanel, { type FreightSelection } from '../logistics/ExpressFreightPanel'
 import { customerLevelLabel } from '../../shared/customer-level'
 import { displayName } from '../../shared/display-name'
 import { showDownloadResult } from '../../shared/download-feedback'
@@ -110,13 +110,19 @@ const PAYMENT_TERMS_MAX_LENGTH = 128
  */
 const MANUAL_RECEIVER = '\u0000manual'
 
-const CUSTOMER_FREIGHT_LABEL = '向客户代收运费'
+const CUSTOMER_FREIGHT_LABEL = '运费'
 type QuoteFreightPayer = '' | 'company' | 'customer'
 const QUOTE_FREIGHT_PAYERS = [
   { value: 'customer', label: '客户承担' },
   { value: 'company', label: '公司承担' },
 ]
-const CUSTOMER_FREIGHT_HINT = '客户承担时由公司代收代付。公司承担时，本报价向客户计收运费为 0。实际运费在订单发货批次登记。'
+const QUOTE_FREIGHT_GUIDE = '客户接受报价后，请在聚水潭录单时核对运费。'
+
+function quoteFreightHint(payer: QuoteFreightPayer) {
+  if (payer === 'company') return '公司承担运费，本次报价向客户收取 0 元。'
+  if (payer === 'customer') return '填写约定向客户收取的运费，计入报价应付合计。'
+  return '请先选择运费承担方。客户承担时填写代收金额，公司承担时自动填 0。'
+}
 
 function quoteFreightAmount(payer: QuoteFreightPayer, amount: string) {
   if (!payer) throw new Error('请选择运费承担方')
@@ -127,7 +133,7 @@ function quoteFreightAmount(payer: QuoteFreightPayer, amount: string) {
 }
 
 const CHARGE_TYPES = [
-  { value: 'logistics', label: '订单运费' },
+  { value: 'logistics', label: '报价运费' },
   { value: 'packaging', label: '包装' },
   { value: 'tax', label: '税费' },
   { value: 'service', label: '服务费' },
@@ -302,7 +308,9 @@ export default function QuoteDetailPage() {
   const [chargeVisible, setChargeVisible] = useState(false)
   const [invoiceVisible,setInvoiceVisible] = useState(false)
   const [freightPanelVisible, setFreightPanelVisible] = useState(false)
-  const [freightFeedback, setFreightFeedback] = useState<FreightFeedback>()
+  const [freightDraft, setFreightDraft] = useState<{
+    version: number; chargeId?: number; payer: QuoteFreightPayer; amount: string; description: string; source?: string
+  }>()
   const [chargeForm, setChargeForm] = useState({ charge_type: 'logistics', description: '', amount: '', payer: '' as QuoteFreightPayer })
   /**
    * 正在改的那条费用（`null` = 没在改）。
@@ -798,6 +806,25 @@ export default function QuoteDetailPage() {
     onError: (error: Error) => Toast.error(error.message),
   })
 
+  const saveFreight = useMutation({
+    mutationFn: async (draft: NonNullable<typeof freightDraft>) => {
+      const values = {
+        amount: quoteFreightAmount(draft.payer, draft.amount),
+        freight_payer: draft.payer,
+        description: draft.description,
+      }
+      if (draft.chargeId) await updateQuoteCharge(draft.chargeId, values)
+      else await addQuoteCharge(draft.version, { ...values, charge_type: 'logistics', is_discount: false })
+    },
+    onSuccess: async (_, draft) => {
+      await queryClient.invalidateQueries({ queryKey: ['quote-version'] })
+      refresh()
+      setFreightDraft(current => current === draft ? undefined : current)
+      Toast.success('运费已保存')
+    },
+    onError: (error: Error) => Toast.error(error.message),
+  })
+
   const chargeMutation = useMutation({
     mutationFn: () => {
       const isDiscount = chargeForm.charge_type === 'discount'
@@ -808,7 +835,7 @@ export default function QuoteDetailPage() {
         charge_type: chargeForm.charge_type,
         description: chargeForm.description,
         amount,
-        ...(chargeForm.charge_type === 'logistics' ? { freight_payer: chargeForm.payer, freight_feedback: freightFeedback } : {}),
+        ...(chargeForm.charge_type === 'logistics' ? { freight_payer: chargeForm.payer } : {}),
         // 折扣：前端传**正数**，后端负责归一成负数入库（库里恒为负数）
         is_discount: isDiscount,
       })
@@ -816,7 +843,6 @@ export default function QuoteDetailPage() {
     onSuccess: (saved) => {
       Toast.success('已添加附加费用')
       if(saved.freight_feedback) Toast.info(saved.freight_feedback.message)
-      setFreightFeedback(undefined)
       setChargeVisible(false)
       setChargeForm({ charge_type: 'logistics', description: '', amount: '', payer: '' as QuoteFreightPayer })
       refresh()
@@ -839,13 +865,12 @@ export default function QuoteDetailPage() {
       return updateQuoteCharge(editCharge.id, {
         description: editChargeForm.description,
         amount,
-        ...(editCharge.is_logistics ? { freight_payer: editChargeForm.payer, freight_feedback: freightFeedback } : {}),
+        ...(editCharge.is_logistics ? { freight_payer: editChargeForm.payer } : {}),
       })
     },
     onSuccess: (saved) => {
       Toast.success('已保存并重算合计')
       if(saved.freight_feedback) Toast.info(saved.freight_feedback.message)
-      setFreightFeedback(undefined)
       setEditCharge(null)
       refresh()
     },
@@ -861,7 +886,6 @@ export default function QuoteDetailPage() {
    */
   const openChargeEditor = (record: QuoteChargeRow) => {
     if(record.charge_type==='tax') {setInvoiceVisible(true);return}
-    setFreightFeedback(undefined)
     const amount = record.amount_exact ?? String(record.amount)
     setEditCharge(record)
     setEditChargeForm({
@@ -916,7 +940,19 @@ export default function QuoteDetailPage() {
   const cny = (value: number | string) => formatMoney(toTwoDecimals(value), 'CNY')
   const otherFees = summary.other_fee_excluding_tax_exact ?? summary.other_charge_amount_exact ?? summary.other_charge_amount
   const invoiceTax = summary.invoice_tax_amount_exact ?? version.invoice_tax_amount_exact ?? '0'
-  const additionalCharges = detail.charges.filter(charge => !version.invoice_type || charge.charge_type !== 'tax')
+  const freights = detail.charges.filter(charge => charge.is_logistics)
+  const singleFreight = freights.length === 1 ? freights[0] : undefined
+  const additionalCharges = detail.charges.filter(charge =>
+    charge !== singleFreight && (!version.invoice_type || charge.charge_type !== 'tax')
+  )
+  const removeCharge = async (record: QuoteChargeRow) => {
+    try {
+      await deleteQuoteCharge(record.id)
+      refresh()
+    } catch (error) {
+      Toast.error(`费用删除失败：${error instanceof Error ? error.message : '请重试'}`)
+    }
+  }
 
   /** 运费未确认的人话原因（后端给）；有值就要一直显示 */
   const freightUnconfirmed = detail.freight_unconfirmed_reason ?? null
@@ -956,30 +992,25 @@ export default function QuoteDetailPage() {
   const canFillFreight = canManage && (editable || canEditFreightOnly)
   const canEstimateFreight = can('product:view')
   const canApplyFreightEstimate = canFillFreight && detail.items.length === 1 && detail.items[0]?.sku_id != null
+  const draft = freightDraft?.version === version.id && freightDraft?.chargeId === singleFreight?.id
+    ? freightDraft : undefined
+  const payer = draft?.payer ?? singleFreight?.freight_payer_code ?? ''
+  const freightAmount = draft?.amount ?? (singleFreight && Number(singleFreight.amount) > 0 ? String(singleFreight.amount_exact ?? singleFreight.amount).replace(/(\.\d{2})0+$/, '$1') : '')
+  const freightValues = {
+    version: version.id, chargeId: singleFreight?.id, payer, amount: freightAmount,
+    description: draft?.description ?? singleFreight?.description ?? '', source: draft?.source,
+  }
   const openFreightEditor = (selection?: FreightSelection) => {
-    const freights = detail.charges.filter(item=>item.is_logistics)
-    if(freights.length>1) { Toast.warning('已有多条运费，请先在附加费用明细核对，避免改错。'); return }
-    setFreightFeedback(undefined)
-    if (freights[0]) {
-      openChargeEditor(freights[0])
-      if(selection) setEditChargeForm(form=>({...form,amount:String(selection.amount)}))
-    } else {
-      setChargeForm(form=>({...form,charge_type:'logistics',amount:selection?String(selection.amount):''}))
-      setChargeVisible(true)
+    if (freights.length > 1) {
+      document.querySelector('.quote-document-fees')?.scrollIntoView({ block: 'center' })
+      return
     }
-    if(selection) {
-      setFreightFeedback({...selection.feedback,quote_version_id:version.id})
+    if (selection) {
+      setFreightDraft({ ...freightValues, payer: 'customer', amount: String(selection.amount), source: selection.source })
       setFreightPanelVisible(false)
     }
+    document.getElementById('quote-freight-row')?.scrollIntoView({ block: 'center' })
   }
-  const freightFeedbackFields = freightFeedback && <div className="freight-reference">
-    <strong>已关联 {freightFeedback.provider} 的本次试算</strong>
-    <span>请填写向快递确认后的金额。保存后留存差异；只有明确确认、覆盖整单商品的记录参与后续校正。</span>
-    <Select aria-label="运费差异依据" value={freightFeedback.reason}
-      optionList={[{value:'unknown',label:'尚未向快递核实（暂不用于校正）'},{value:'carrier_confirmed',label:'已向快递确认的实际运费'},{value:'packing_changed',label:'包装/重量已变化，条件不可直接比较'},{value:'temporary_discount',label:'临时优惠或补贴，不用于常规校正'}]}
-      onChange={value=>setFreightFeedback({...freightFeedback,reason:value as FreightFeedback['reason']})} />
-  </div>
-
 
   const itemColumns = [
     {
@@ -1636,11 +1667,10 @@ export default function QuoteDetailPage() {
           <div className="qmw-main">
             <div className="qmw-title">这几条明细缺少商品资料</div>
             {detail.master_warnings!.map((warning, index) => {
-              // 后端 warning 的格式是「SKU编码：缺单位 / 缺名称、单位」。
               // 编码正好能直接喂给产品中心的关键字搜索（产品列表支持按 SKU 编码搜）。
               const skuCode = warning.split('：')[0]?.trim() ?? ''
               const canSearchProduct = skuCode.length > 0 && !skuCode.startsWith('SKU编号')
-              const fillLabel = warning.includes('名称') ? '去产品中心补资料' : '去产品中心补单位'
+              const fillLabel = '去产品中心补资料'
               return (
                 <div className="qmw-item" key={index}>
                   {warning}
@@ -1914,64 +1944,93 @@ export default function QuoteDetailPage() {
       {(!emptyDraft || detail.charges.length > 0 || version.invoice_type) && <div className="quote-document-money" id="quote-charges">
         <SectionCard title="金额汇总" className="quote-document-section quote-document-summary" extra={
           canManage && editable && <Button size="small" theme="borderless" onClick={() => {
-            setFreightFeedback(undefined)
+            setChargeForm({ charge_type: 'packaging', amount: '', description: '', payer: '' })
             setChargeVisible(true)
           }}>添加费用</Button>
         }>
-          <div className="quote-document-totals">
-            <div className="quote-summary-lines">
-              <div className="quote-summary-line">
-                <span className="quote-summary-label">产品货款</span>
-                <span>{cny(detail.summary?.goods_amount_exact ?? summary.goods_amount)}</span>
-              </div>
-              <div className="quote-summary-line">
-                <span className="crm-help-label quote-summary-label">
-                  {CUSTOMER_FREIGHT_LABEL}
-                  <HelpTip forLabel={CUSTOMER_FREIGHT_LABEL} text={freightUnconfirmed ?? '客户需支付的运费，已计入应付合计。公司实际承担的金额在订单的发货批次登记。'} />
-                </span>
-                <span>
-                  {(!freightUnconfirmed || existingFreight) && cny(detail.summary?.logistics_amount_exact ?? summary.logistics_amount)}
-                  {freightUnconfirmed && <span className="quote-freight-pending">{existingFreight ? ' · 待确认' : '待确认'}</span>}
-                </span>
-                {(canEstimateFreight || canFillFreight) && <div className="quote-summary-actions">
-                  {canEstimateFreight && <button type="button" className="crm-text-action" aria-haspopup="dialog" onClick={() => setFreightPanelVisible(true)}>运费试算</button>}
-                  {canFillFreight && <button type="button" className="crm-text-action" aria-haspopup="dialog" onClick={() => openFreightEditor()}>{existingFreight ? '修改运费' : '填写运费'}</button>}
-                </div>}
-              </div>
-              {(version.invoice_type || (canManage && editable)) && <div className="quote-summary-line">
-                <span className="quote-summary-label">{version.invoice_type ? `税费 · ${version.invoice_type_label}（${version.invoice_tax_rate}%）` : '税费'}</span>
-                <span>{version.invoice_type ? cny(invoiceTax) : '—'}</span>
-                {canManage && editable && <div className="quote-summary-actions">
-                  <button type="button" className="crm-text-action" aria-haspopup="dialog" onClick={() => setInvoiceVisible(true)}>开票与税费</button>
-                </div>}
-              </div>}
-              {Number(otherFees) !== 0 && <div className="quote-summary-line">
-                <span className="quote-summary-label">其他费用</span>
-                <span>{cny(otherFees)}</span>
-              </div>}
-              {Number(detail.summary?.discount_amount_exact ?? summary.discount_amount) !== 0 && <div className="quote-summary-line">
-                <span className="quote-summary-label">优惠</span>
-                <span>{cny(detail.summary?.discount_amount_exact ?? summary.discount_amount)}</span>
-              </div>}
+          <div className="quote-summary-lines">
+            <div className="quote-summary-line">
+              <span className="quote-summary-label">产品货款</span>
+              <span className="quote-summary-amount">{cny(detail.summary?.goods_amount_exact ?? summary.goods_amount)}</span>
             </div>
-            <div className="quote-summary-total">
-              <div className="qst-main">
-                <span className="qst-label">应付合计</span>
-                <span className="qst-amount">{cny(version.total_amount_exact ?? summary.total_amount)}</span>
+            <div className="quote-summary-line" id="quote-freight-row">
+              <span className="crm-help-label quote-summary-label">
+                运费
+                <HelpTip forLabel="运费" text="客户承担的运费计入应付合计，公司承担时向客户收取 0 元。" />
+                {!canFillFreight && singleFreight && <small>{singleFreight.freight_payer}</small>}
+              </span>
+              <div className="quote-summary-actions">
+                {canFillFreight && freights.length <= 1 && <>
+                  <div className="quote-payer" role="group" aria-label="运费承担方">
+                    {QUOTE_FREIGHT_PAYERS.map(option => (
+                      <button key={option.value} type="button" aria-pressed={payer === option.value}
+                        disabled={saveFreight.isPending}
+                        onClick={() => setFreightDraft({ ...freightValues, payer: option.value as QuoteFreightPayer })}>
+                        {option.label}
+                      </button>
+                    ))}
+                  </div>
+                  {payer === 'customer' && <Input aria-label="客户承担运费（元）" prefix="¥" style={{ width: 128 }}
+                    value={freightAmount} placeholder="填写金额" disabled={saveFreight.isPending}
+                    onChange={amount => setFreightDraft({ ...freightValues, amount })} />}
+                </>}
+                {canEstimateFreight && <button type="button" className="crm-text-action" disabled={saveFreight.isPending}
+                  onClick={() => setFreightPanelVisible(true)}>运费试算</button>}
+                {canFillFreight && draft && <>
+                  <Button size="small" loading={saveFreight.isPending} onClick={() => saveFreight.mutate(draft)}>保存运费</Button>
+                  <button type="button" className="crm-text-action" disabled={saveFreight.isPending} onClick={() => setFreightDraft(undefined)}>取消</button>
+                </>}
+                {canFillFreight && singleFreight && !draft && <Popconfirm title="删除这条费用？" onConfirm={() => removeCharge(singleFreight)}>
+                  <button type="button" className="crm-text-action quote-remove-freight">删除运费</button>
+                </Popconfirm>}
+                {draft && <div className="quote-freight-note-inline">
+                  <Input aria-label="运费说明" placeholder="运费说明" value={draft.description} disabled={saveFreight.isPending}
+                    onChange={description => setFreightDraft({ ...freightValues, description })} />
+                  {draft.source && <span>{draft.source}，请核对金额和承担方。</span>}
+                  {version.sent_at && <span>保存后需要重新登记发送。</span>}
+                </div>}
+                {!draft && singleFreight?.description && <small className="quote-freight-note-inline">{singleFreight.description}</small>}
               </div>
-              <div className="quote-document-profit">
-                <span style={{ color: 'var(--crm-text-3)', flexShrink: 0 }}>预计利润合计</span>
-                {/* ⚠️ 无 `price:manage` 时后端会把 `total_profit` 置 null
-                    （2026-10-14 审查修）—— 原来写 `?? 0` 会显示成「¥0.00」，
-                    看着像"这单不赚钱"，而不是"你没权限看"。 */}
-                <span style={{ textAlign: 'right', minWidth: 0, flex: '1 1 auto' }}>
-                  {version.total_profit == null
-                    ? can('price:manage') && (detail.cost_problems ?? []).length > 0
-                      ? '待补成本'
-                      : '无价格权限，不显示利润'
-                    : cny(version.total_profit)}
-                </span>
-              </div>
+              <span className="quote-summary-amount">
+                {draft ? (payer === 'company' ? '¥0.00' : '待保存') : <>
+                  {(!freightUnconfirmed || existingFreight) && cny(summary.logistics_amount_exact ?? summary.logistics_amount)}
+                  {freightUnconfirmed && <span className="quote-freight-pending">{existingFreight ? ' · 待确认' : '待确认'}</span>}
+                </>}
+              </span>
+            </div>
+            {(version.invoice_type || (canManage && editable)) && <div className="quote-summary-line">
+              <span className="quote-summary-label">{version.invoice_type ? `税费 · ${version.invoice_type_label}（${version.invoice_tax_rate}%）` : '税费'}</span>
+              {canManage && editable && <div className="quote-summary-actions">
+                <button type="button" className="crm-text-action" aria-haspopup="dialog" onClick={() => setInvoiceVisible(true)}>开票与税费</button>
+              </div>}
+              <span className="quote-summary-amount">{version.invoice_type ? cny(invoiceTax) : '—'}</span>
+            </div>}
+            {Number(otherFees) !== 0 && <div className="quote-summary-line">
+              <span className="quote-summary-label">其他费用</span>
+              <span className="quote-summary-amount">{cny(otherFees)}</span>
+            </div>}
+            {Number(detail.summary?.discount_amount_exact ?? summary.discount_amount) !== 0 && <div className="quote-summary-line">
+              <span className="quote-summary-label">优惠</span>
+              <span className="quote-summary-amount">{cny(detail.summary?.discount_amount_exact ?? summary.discount_amount)}</span>
+            </div>}
+          </div>
+          <div className="quote-summary-total">
+            <div className="qst-main">
+              <span className="qst-label">应付合计</span>
+              <span className="qst-amount">{cny(version.total_amount_exact ?? summary.total_amount)}</span>
+            </div>
+            <div className="quote-document-profit">
+              <span className="qst-label">预计利润合计</span>
+              {/* ⚠️ 无 `price:manage` 时后端会把 `total_profit` 置 null
+                  （2026-10-14 审查修）—— 原来写 `?? 0` 会显示成「¥0.00」，
+                  看着像"这单不赚钱"，而不是"你没权限看"。 */}
+              <span>
+                {version.total_profit == null
+                  ? can('price:manage') && (detail.cost_problems ?? []).length > 0
+                    ? '待补成本'
+                    : '无价格权限，不显示利润'
+                  : cny(version.total_profit)}
+              </span>
             </div>
           </div>
         </SectionCard>
@@ -1986,7 +2045,7 @@ export default function QuoteDetailPage() {
                   dataIndex: 'type_label',
                   width: 110,
                   render: (label: string, record: QuoteChargeRow) => record.is_logistics
-                    ? (record.freight_payer ?? '订单运费') : label,
+                    ? (record.freight_payer ?? '报价运费') : label,
                 },
                 {
                   // 运费要能一眼看出"确认了没有"：金额 0 不等于已确认零运费，
@@ -2038,14 +2097,7 @@ export default function QuoteDetailPage() {
                         <button type="button" className="crm-text-action" onClick={() => openChargeEditor(record)}>改</button>
                         {!(record.charge_type==='tax' && version.invoice_type) && <Popconfirm
                           title="删除这条费用？"
-                          onConfirm={async () => {
-                            try {
-                              await deleteQuoteCharge(record.id)
-                              refresh()
-                            } catch (error) {
-                              Toast.error(`费用删除失败：${error instanceof Error ? error.message : '请重试'}`)
-                            }
-                          }}
+                          onConfirm={() => removeCharge(record)}
                         >
                           <button type="button" className="crm-text-action" style={{ color: 'var(--crm-error)' }}>删除</button>
                         </Popconfirm>}
@@ -2090,7 +2142,7 @@ export default function QuoteDetailPage() {
         className="quote-freight-sheet"
       >
         {!canFillFreight && <p className="quote-freight-note">此报价的运费当前不可修改，试算结果供参考。</p>}
-        {canFillFreight && !canApplyFreightEstimate && <p className="quote-freight-note">多商品或定制报价请与快递核对整单运费，再填写代收运费。</p>}
+        {canFillFreight && !canApplyFreightEstimate && <p className="quote-freight-note">多商品或定制报价请与物流公司核对整单运费，再填写代收运费。</p>}
         <ExpressFreightPanel
           key={version.id}
           quoteItems={detail.items.flatMap(item => item.sku_id == null ? [] : [{
@@ -2509,13 +2561,13 @@ export default function QuoteDetailPage() {
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><path d="M4 7h16v10H4z" /><path d="M4 11h16" /><path d="M8 15h3" /></svg>
             </span>
             <div>
-              {editable ? '添加附加费用' : '补填运费'}
-              <div className="modal-subtitle">{editable ? '费用会加进这份报价的总额' : '运费不进产品价，补它不用重走审批'}</div>
+              {editable ? '添加附加费用' : '填写报价运费'}
+              <div className="modal-subtitle">{chargeForm.charge_type === 'logistics' ? QUOTE_FREIGHT_GUIDE : '费用或优惠计入报价总额'}</div>
             </div>
           </div>
         }
         visible={chargeVisible}
-        onCancel={() => {setChargeVisible(false);setFreightFeedback(undefined)}}
+        onCancel={() => {setChargeVisible(false)}}
         onOk={() => chargeMutation.mutate()}
         confirmLoading={chargeMutation.isPending}
         okText={editable ? '添加' : '保存运费'}
@@ -2526,7 +2578,6 @@ export default function QuoteDetailPage() {
           {/* 锁版之后只允许运费（后端 `ensure_charge_change_allowed` 也是这个判据）：
               这里把选项直接收敛成一项，而不是让用户选完再被拒 —— 少一次白填。
               顺带说明**为什么只有它**、以及补完之后还要做什么。 */}
-          {chargeForm.charge_type==='logistics' && freightFeedbackFields}
           {!editable && (existingFreight ? (
             // 已经有一条了：说清"不该再加"，并指出"去哪里改" —— 这一支正是
             // 2026-10-14 那张「订单 501 / 报价 581」踩的坑：当时没有这一支，
@@ -2538,7 +2589,7 @@ export default function QuoteDetailPage() {
                 ，不能再新增第二条。
               </div>
               <div className="send-context-hint">
-                一个版本只能有一条运费（两条会各自累加进总额）；改金额请去上面「附加费用」点「改」，补错了点「删除」。
+                请在「金额汇总」的运费行修改或删除。
               </div>
             </div>
           ) : (
@@ -2563,7 +2614,7 @@ export default function QuoteDetailPage() {
                 <Select
                   value={chargeForm.charge_type}
                   onChange={(value) => {if(value==='tax'){setChargeVisible(false);setInvoiceVisible(true)}else setChargeForm({ ...chargeForm, charge_type: value as string })}}
-                  optionList={editable ? CHARGE_TYPES : CHARGE_TYPES.filter((item) => item.value === 'logistics')}
+                  optionList={editable ? CHARGE_TYPES.filter(item => item.value !== 'logistics') : CHARGE_TYPES.filter((item) => item.value === 'logistics')}
                   disabled={!editable}
                   style={{ width: '100%' }}
                 />
@@ -2612,7 +2663,7 @@ export default function QuoteDetailPage() {
                 />
                 {chargeForm.charge_type === 'logistics' && (
                   <div className="form-row-hint" style={{ lineHeight: 1.6 }}>
-                    {CUSTOMER_FREIGHT_HINT}
+                    {quoteFreightHint(chargeForm.payer)}
                   </div>
                 )}
               </div>
@@ -2630,17 +2681,15 @@ export default function QuoteDetailPage() {
         width={520}
         title={editCharge?.is_logistics ? '修改运费' : '改这条费用'}
         visible={Boolean(editCharge)}
-        onCancel={() => {setEditCharge(null);setFreightFeedback(undefined)}}
+        onCancel={() => {setEditCharge(null)}}
         onOk={() => updateChargeMutation.mutate()}
         confirmLoading={updateChargeMutation.isPending}
         okText="保存"
       >
         <div style={{ display: 'grid', gap: 12 }}>
-          {editCharge?.is_logistics && freightFeedbackFields}
-          {editCharge?.is_logistics && !freightFeedback && <p className="freight-hint">如需记录试算差异，请先在「运费试算」中带入本次结果，再填写向快递确认的金额。</p>}
           {editCharge?.is_logistics && (
             <div className="send-context">
-              <div className="send-context-line">{CUSTOMER_FREIGHT_HINT}</div>
+              <div className="send-context-line">{QUOTE_FREIGHT_GUIDE}</div>
               {version?.sent_at && (
                 <div className="send-context-hint">保存后，这一版需要重新登记发送。</div>
               )}
@@ -2674,6 +2723,7 @@ export default function QuoteDetailPage() {
                 : editCharge?.is_logistics ? '填写向客户代收的运费' : '填写金额'
             }
           />
+          {editCharge?.is_logistics && <div className="form-row-hint">{quoteFreightHint(editChargeForm.payer)}</div>}
         </div>
       </Modal>
 

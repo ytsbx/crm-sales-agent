@@ -2168,8 +2168,8 @@ def saved_quote_fields(sku: Sku, product: Product | None) -> dict[str, str | Non
 
 
 def missing_quote_fields(values: dict) -> list[str]:
-    # 部分商品没有规格；名称与单位必须足以识别正式报价中的商品。
-    return [MASTER_FIELDS[field] for field in ("name", "unit") if not _norm_text(values.get(field)).strip()]
+    # 规格、计量单位均可留空，禁止猜测商品单位。
+    return [] if _norm_text(values.get("name")).strip() else [MASTER_FIELDS["name"]]
 
 
 async def saved_quote_fields_by_sku(session: AsyncSession, sku_ids: set[int]) -> dict[int, dict]:

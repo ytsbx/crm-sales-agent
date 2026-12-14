@@ -229,7 +229,7 @@ export default function JstOrderDetailPage() {
                     : FIELD_EMPTY}</span>
                   <span>应付：{money(batch.pay_amount)}</span>
                   {batch.buyer_paid_amount != null && <span>买家实付：{money(batch.buyer_paid_amount)}</span>}
-                  <span>运费：{money(batch.freight)}</span>
+                  <span>买家支付运费：{money(batch.freight)}</span>
                 </div>
               </div>
               {batch.items.length ? (

@@ -96,7 +96,7 @@
 }
 
 .quote-document-content:has(#quote-items) > .quote-document-section {
-  padding-block: 10px clamp(22px, 3.8vh, 36px);
+  padding-block: 10px 0;
 }
 
 .quote-empty-draft {
@@ -128,50 +128,85 @@
 }
 
 .quote-document-money {
-  border-top: 1px solid var(--crm-border);
   padding-top: 20px;
 }
 
 .quote-document-money > .quote-document-summary {
-  padding-block: 2px 18px;
+  container-type: inline-size;
+  padding-block: 2px 16px;
 }
 
-.quote-document-totals {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(210px, 30%);
-  gap: clamp(20px, 4vw, 56px);
-  align-items: start;
+.quote-document-summary > div:first-child {
+  justify-content: flex-start !important;
 }
+
+.quote-document-summary > div:first-child > span:last-child { margin-left: 0 !important; }
 
 .quote-document-summary .quote-summary-lines {
   gap: 0;
 }
 
 .quote-document-summary .quote-summary-line {
-  padding-block: 10px;
-  border-bottom: 1px solid var(--crm-border);
+  grid-template-columns: minmax(175px, 16%) minmax(0, 1fr) max-content;
+  align-items: center;
+  gap: 4px 20px;
+  min-block-size: 46px;
+  padding-block: 6px;
+  border-block-end: 1px solid var(--crm-border);
 }
 
-.quote-document-summary .quote-summary-line:first-child { padding-top: 4px; }
-.quote-document-summary .quote-summary-line:last-child { border-bottom: 0; }
+.quote-document-summary .crm-help-label {
+  flex-wrap: wrap;
+  min-width: 0;
+}
 
-.quote-document-summary .quote-summary-line > span:nth-child(2) {
+.quote-freight-note-inline {
+  flex-basis: 100%;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--crm-text-3);
+  overflow-wrap: anywhere;
+}
+
+.quote-summary-actions .quote-remove-freight { color: var(--crm-text-3); }
+.quote-summary-actions .quote-remove-freight:hover { color: var(--crm-error); }
+
+.quote-document-summary .quote-summary-line:last-child { border-block-end: 0; }
+
+.quote-document-summary .quote-summary-actions {
+  grid-column: 2;
+  grid-row: 1;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 4px 16px;
+}
+
+.quote-document-summary .quote-summary-amount {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
+  text-align: end;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   color: var(--crm-text);
 }
 
 .quote-document-summary .quote-summary-total {
-  margin: 0;
-  padding: 14px 0 0;
-  border-top: 2px solid var(--crm-border);
+  display: grid;
+  gap: 6px;
+  margin: 4px 0 0;
+  padding: 16px 0 0;
+  border-block-start: 1px solid var(--crm-border);
   border-radius: 0;
   background: transparent;
-  gap: 12px;
 }
 
-.quote-document-summary .qst-main {
-  display: grid;
-  gap: 2px;
+.quote-document-summary .qst-main,
+.quote-document-profit {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
 }
 
 .quote-document-summary .qst-label {
@@ -180,22 +215,23 @@
 }
 
 .quote-document-summary .qst-amount {
-  font-size: clamp(23px, 2.5vw, 32px);
+  font-size: clamp(22px, 2.3vw, 28px);
   font-weight: 700;
   color: var(--crm-text);
   letter-spacing: -.025em;
+  font-variant-numeric: tabular-nums;
 }
 
 .quote-document-profit {
-  display: flex;
   flex-wrap: wrap;
-  gap: 3px 8px;
   font-size: 12px;
 }
 
+.quote-document-profit > span:last-child { margin-inline-start: auto; }
+
 .quote-document-fees {
-  border-top: 1px solid var(--crm-border);
-  padding-top: 10px;
+  border-block-start: 1px solid var(--crm-border);
+  padding-block-start: 10px;
 }
 
 .quote-document-price-heading small {
@@ -222,10 +258,18 @@
   border: 0;
 }
 
-@media (max-width: 930px) {
-  .quote-document-totals { grid-template-columns: minmax(0, 1fr); }
-  .quote-document-summary .quote-summary-total {
-    padding: 12px 0 0;
+@container (max-width: 550px) {
+  .quote-document-summary .quote-summary-line {
+    grid-template-columns: minmax(0, 1fr) max-content;
+    column-gap: 8px;
+  }
+
+  .quote-document-summary .quote-summary-amount { grid-column: 2; }
+
+  .quote-document-summary .quote-summary-actions {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    justify-content: flex-start;
   }
 }
 
@@ -282,3 +326,26 @@
 .quote-document-fees h3 { margin: 4px 0 10px; font-size: 14px; }
 
 .quote-freight-pending { color: var(--crm-warning-text, #8b5300); font-size: 14px; }
+
+.quote-payer {
+  display: inline-flex;
+  padding: 3px;
+  background: var(--crm-surface-low);
+  border-radius: 7px;
+}
+.quote-payer button {
+  background: transparent;
+  color: var(--crm-text-2);
+  border: 0;
+  padding: 6px 12px;
+  border-radius: 5px;
+  font: inherit;
+  cursor: pointer;
+}
+.quote-payer button[aria-pressed="true"] {
+  background: var(--crm-surface);
+  color: var(--crm-primary);
+  box-shadow: 0 1px 4px rgba(18, 44, 82, .15);
+  font-weight: 600;
+}
+#quote-freight-row .quote-freight-note-inline { display: grid; gap: 4px; max-width: 410px; }

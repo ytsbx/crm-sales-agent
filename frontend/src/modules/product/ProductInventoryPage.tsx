@@ -41,10 +41,10 @@ export default function ProductInventoryPage(){
  {title:'产品图片',width:72,render:(_:unknown,row:Row)=>row.source_image_url?<img src={row.source_image_url} alt="" referrerPolicy="no-referrer" style={{width:44,height:44,objectFit:'contain',borderRadius:8,display:'block',margin:'0 auto'}}/>:<div style={{width:44,height:44,borderRadius:8,background:'var(--crm-bg)',margin:'0 auto'}}/>},
  {title:'产品名称',width:210,ellipsis:true,render:(_:unknown,row:Row)=>{const name=displayName(row.product_name||row.name)||'未命名产品';return <Link to={`/products/${row.product_id}`} title={name} onClick={e=>e.stopPropagation()}>{name}</Link>}},
  {title:'产品编码',dataIndex:'sku_code',width:112,ellipsis:true,render:(v:string)=><span style={{fontVariantNumeric:'tabular-nums',color:'var(--crm-text-2)'}}>{v}</span>},
- {title:'产品内箱箱规',width:130,render:(_:unknown,row:Row)=><span style={{fontVariantNumeric:'tabular-nums',color:row.bulk_length==null&&row.bulk_width==null&&row.bulk_height==null?'var(--crm-text-3)':'var(--crm-text-1)'}}>{dims(row.bulk_length,row.bulk_width,row.bulk_height)}</span>},
+ {title:'内箱箱规',className:'sku-size-cell',width:130,render:(_:unknown,row:Row)=><span style={{fontVariantNumeric:'tabular-nums',color:row.bulk_length==null&&row.bulk_width==null&&row.bulk_height==null?'var(--crm-text-3)':'var(--crm-text-1)'}}>{dims(row.bulk_length,row.bulk_width,row.bulk_height)}</span>},
  {title:'重量',width:88,align:'right',render:(_:unknown,row:Row)=><span style={{fontVariantNumeric:'tabular-nums'}}>{row.weight==null?'—':`${row.weight} kg`}</span>},
- {title:'外箱箱规',width:130,render:(_:unknown,row:Row)=><span style={{fontVariantNumeric:'tabular-nums',color:row.carton_length==null&&row.carton_width==null&&row.carton_height==null?'var(--crm-text-3)':'var(--crm-text-1)'}}>{dims(row.carton_length,row.carton_width,row.carton_height)}</span>},
- {title:'装箱数',width:90,align:'right',render:(_:unknown,row:Row)=><span style={{fontVariantNumeric:'tabular-nums'}}>{row.carton_qty==null?'—':`${row.carton_qty} 个/箱`}</span>},
+ {title:'外箱箱规',className:'sku-size-cell',width:130,render:(_:unknown,row:Row)=><span style={{fontVariantNumeric:'tabular-nums',color:row.carton_length==null&&row.carton_width==null&&row.carton_height==null?'var(--crm-text-3)':'var(--crm-text-1)'}}>{dims(row.carton_length,row.carton_width,row.carton_height)}</span>},
+ {title:'装箱数',width:90,align:'right',render:(_:unknown,row:Row)=><span style={{fontVariantNumeric:'tabular-nums'}}>{row.carton_qty==null?'—':`${row.carton_qty} ${row.unit?.trim() || ''}/箱`}</span>},
  {title:'山东仓库',width:80,align:'right',render:(_:unknown,row:Row)=>{const stock=row.warehouses['13673110'];return <span style={{fontSize:16,fontWeight:600,fontVariantNumeric:'tabular-nums',color:stock.qty==null?'var(--crm-text-3)':'var(--crm-text-1)'}}>{stockLabel(stock)}</span>}},
  {title:'金华仓库库存',width:95,align:'right',render:(_:unknown,row:Row)=>{const stock=row.warehouses['13708115'];return <span style={{fontSize:16,fontWeight:600,fontVariantNumeric:'tabular-nums',color:stock.qty==null?'var(--crm-text-3)':'var(--crm-text-1)'}}>{stockLabel(stock)}</span>}},
  {title:'库存更新时间',width:110,render:(_:unknown,row:Row)=><span style={{fontSize:12,fontVariantNumeric:'tabular-nums',color:'var(--crm-text-2)'}}>{latestStockTime(row)}</span>}
@@ -76,7 +76,7 @@ export default function ProductInventoryPage(){
     </div>
     <div className="inventory-pack-grid" style={{gridTemplateColumns:'1fr'}}>
      <div className="inventory-pack">
-      <div className="inventory-pack-title">内箱箱规（大货）</div>
+      <div className="inventory-pack-title">内箱箱规</div>
       <div className="inventory-kv"><span>尺寸</span><b className={[detail.bulk_length,detail.bulk_width,detail.bulk_height].every(v=>v!=null)?'':'is-empty'}>{[detail.bulk_length,detail.bulk_width,detail.bulk_height].every(v=>v!=null)?[detail.bulk_length,detail.bulk_width,detail.bulk_height].map(v=>Number((Number(v)/10).toFixed(2))).join(' × ')+' cm':'未维护'}</b></div>
       <div className="inventory-kv"><span>含包装重量</span><b className={detail.bulk_gross_weight!=null?'':'is-empty'}>{detail.bulk_gross_weight!=null?`${detail.bulk_gross_weight} kg`:'未维护'}</b></div>
      </div>
@@ -84,7 +84,7 @@ export default function ProductInventoryPage(){
     <div className="inventory-summary">
      {[
       ['外箱箱规',[detail.carton_length,detail.carton_width,detail.carton_height].every(v=>v!=null)?`${Number((Number(detail.carton_length)/10).toFixed(2))} × ${Number((Number(detail.carton_width)/10).toFixed(2))} × ${Number((Number(detail.carton_height)/10).toFixed(2))} cm`:null],
-      ['装箱数',detail.carton_qty!=null?`${detail.carton_qty} 个/箱`:null],
+      ['装箱数',detail.carton_qty!=null?`${detail.carton_qty} ${detail.unit?.trim() || ''}/箱`:null],
      ].map(([label,value])=><div className="inventory-kv" key={label as string}>
       <span>{label}</span>
       <b className={value?'':'is-empty'}>{value||'未维护'}</b>

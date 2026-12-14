@@ -24,6 +24,9 @@ interface JstReceivable {
   jst_paid_amount: string | null
   crm_confirmed_amount: string | null
   outstanding_amount: string | null
+  quoted_freight: string | null
+  order_freight: string | null
+  freight_note: string | null
   legacy_order_id: number | null
   legacy_plan_amount: string | null
   issues: string[]
@@ -87,8 +90,10 @@ export default function JstReceivables({ canViewOrder }: { canViewOrder: boolean
             {row?.received_source && <small>{receivedLabel(row)}</small>}
           </> },
         { title: '待收', dataIndex: 'outstanding_amount', align: 'right', render: money },
-        { title: '核对状态', dataIndex: 'issues', render: (issues: string[]) =>
-          issues.length ? <span role="status">{issues.join('、')}</span> : '已核对' },
+        { title: '核对状态', dataIndex: 'issues', render: (issues: string[], row?: JstReceivable) =>
+          issues.length || row?.freight_note
+            ? <span role="status">{[...issues, row?.freight_note].filter(Boolean).join('、')}</span>
+            : '已核对' },
       ]}
     />
     {detail && <Modal title={`订单 ${detail.jst_order_id} · 出库应收`} visible footer={null}
@@ -98,12 +103,17 @@ export default function JstReceivables({ canViewOrder }: { canViewOrder: boolean
       </p>
       {detail.crm_confirmed_amount != null && detail.jst_paid_amount !== detail.crm_confirmed_amount &&
         <p className="workflow-guide">聚水潭实付 {money(detail.jst_paid_amount)}</p>}
+      {(detail.order_freight != null || detail.freight_note) && <p className="workflow-guide">
+        {detail.quoted_freight != null && <>报价代收运费 {money(detail.quoted_freight)}　</>}
+        聚水潭原单运费 {detail.order_freight == null ? '未提供' : money(detail.order_freight)}
+        {detail.freight_note && <>　{detail.freight_note}</>}
+      </p>}
       <Table<Batch> size="small" rowKey="outbound_no" pagination={false} dataSource={detail.batches}
         columns={[
           { title: '出库单号', dataIndex: 'outbound_no' },
           { title: '出库日期', dataIndex: 'confirmed_date' },
           { title: '本批金额（不含运费）', dataIndex: 'amount_excluding_freight', align: 'right', render: money },
-          { title: '出库单原报运费', dataIndex: 'source_freight', align: 'right', render: money },
+          { title: '买家支付运费', dataIndex: 'source_freight', align: 'right', render: money },
         ]}
       />
       {detail.legacy_plan_amount != null && <p className="workflow-guide">

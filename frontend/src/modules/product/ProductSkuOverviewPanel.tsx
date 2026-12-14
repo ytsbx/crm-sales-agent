@@ -264,7 +264,7 @@ export default function ProductSkuOverviewPanel() {
       render: (value: string | null) => value?.trim() ?? '',
     },
     {
-      title: '单件净重 (kg)',
+      title: '单件净重（kg）',
       dataIndex: 'unit_net_weight',
       width: 108,
       className: 'sku-number-cell',
@@ -278,13 +278,15 @@ export default function ProductSkuOverviewPanel() {
       render: (value: number | null) => (value === null || value === undefined ? '—' : numberText(value, 0)),
     },
     {
-      title: '内箱箱规 (cm)',
+      title: '内箱箱规（cm）',
+      className: 'sku-size-cell',
       dataIndex: 'bulk_length',
       width: 130,
       render: (_: unknown, row: SkuOverview) => boxText(row.bulk_length, row.bulk_width, row.bulk_height),
     },
     {
-      title: '外箱箱规 (cm)',
+      title: '外箱箱规（cm）',
+      className: 'sku-size-cell',
       dataIndex: 'carton_length',
       width: 130,
       render: (_: unknown, row: SkuOverview) => boxText(row.carton_length, row.carton_width, row.carton_height),

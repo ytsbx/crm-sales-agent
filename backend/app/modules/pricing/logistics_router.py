@@ -18,7 +18,7 @@ from app.modules.pricing import logistics as svc
 from app.modules.pricing.logistics_schema import (
     LogisticsCalculateRequest,
 )
-from app.modules.pricing.express_freight import ExpressEstimateRequest, ExpressBatchEstimateRequest
+from app.modules.pricing.express_freight import ExpressEstimateRequest, ExpressBatchEstimateRequest, WeightEstimateRequest
 
 router = APIRouter(tags=["Logistics"])
 
@@ -68,7 +68,7 @@ async def freight_history(
 
 
 @router.post("/logistics/express-estimate")
-async def express_estimate(payload: ExpressEstimateRequest,
+async def express_estimate(payload: ExpressEstimateRequest | WeightEstimateRequest,
                            _: CurrentUser = Depends(require_permission("product:view"))):
     from app.modules.pricing.express_freight import estimate
     return ok(estimate(payload))
@@ -79,12 +79,16 @@ async def express_packaging(sku_id: int,
                             _: CurrentUser = Depends(require_permission("product:view")),
                             session: AsyncSession = Depends(get_db)):
     from app.modules.product.service import require_available_sku
+    from app.modules.pricing.express_freight import parcel_contract, parcel_adjustment
     sku = await require_available_sku(session, sku_id)
     return ok({
         'length_cm': sku.express_length / 10 if sku.express_length is not None else None,
         'width_cm': sku.express_width / 10 if sku.express_width is not None else None,
         'height_cm': sku.express_height / 10 if sku.express_height is not None else None,
         'weight_kg': sku.express_gross_weight,
+        'sku_weight_kg': sku.weight,
+        'parcel_adjustment': parcel_adjustment(sku),
+        'parcel_contract': parcel_contract(getattr(sku, 'sku_code', None)),
         'unit': sku.unit,
         'carton_qty': sku.carton_qty,
         'carton': {

@@ -1988,7 +1988,7 @@ async def ensure_items_cost_complete(session: AsyncSession, *, version_id: int, 
 
 
 async def ensure_items_master_confirmed(session: AsyncSession, *, version_id: int) -> None:
-    """Require the customer-facing name and unit on saved SKU lines."""
+    """Require the customer-facing name on saved SKU lines."""
     problems = await master_confirmation_problems(session, version_id=version_id)
     if not problems:
         return

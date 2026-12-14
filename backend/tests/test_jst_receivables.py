@@ -61,7 +61,8 @@ async def test_confirmed_batches_update_one_receivable_and_keep_existing_confirm
     assert {batch["outbound_no"] for batch in item["batches"]} == {"101", "102"}
     assert (await listing("self"))["total"] == 0
 
-    order = SalesOrder(order_no="QA-legacy", jst_o_id="701", customer_id=31, total_amount=236)
+    order = SalesOrder(order_no="QA-legacy", jst_o_id="701", customer_id=31, total_amount=236,
+                       quote_version_id=123, logistics_amount=20)
     db.add(order)
     db.flush()
     db.add(ReceivablePlan(order_id=order.id, plan_name="原应收", due_date=date(2026, 12, 14), amount=236,
@@ -78,6 +79,20 @@ async def test_confirmed_batches_update_one_receivable_and_keep_existing_confirm
         "236.00", "100.00", "136.00",
     )
     assert db.query(ReceivablePlan).count() == 1
+    assert (item["quoted_freight"], item["order_freight"], item["freight_note"]) == ("20.00", "20.00", None)
+    root = db.get(JstOrder, 700)
+    root.payload = {**root.payload, "freight": "25"}
+    db.flush()
+    item, = (await listing())["items"]
+    assert item["freight_note"] == "报价与原单运费不一致"
+    assert item["outstanding_amount"] == "136.00"
+    root.payload = {**root.payload, "freight": None}
+    db.flush()
+    item, = (await listing())["items"]
+    assert item["order_freight"] is None and item["quoted_freight"] == "20.00"
+    assert item["freight_note"] == "聚水潭原单缺运费"
+    root.payload = {**root.payload, "freight": "20"}
+    db.flush()
 
     await upsert_shipment(session, {**second, "pay_amount": "110",
                                    "items": [{"ioi_id": 1020, "sale_price": "50", "qty": "2", "sale_amount": "100"}]},
