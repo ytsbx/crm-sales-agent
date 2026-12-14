@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy import func, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import write_audit
@@ -491,13 +491,23 @@ async def _oa_dingtalk_callback(state: str, browser: str | None, code: str | Non
         result = {"error": "钉钉授权未完成，请从 OA 重新进入客户管理"}
     else:
         try:
-            user, reason = await dingtalk_service.resolve_login_user(session, code=code, provision=False)
+            user, reason = await dingtalk_service.resolve_login_user(
+                session, code=code, oa_binding_attempt=attempt,
+            )
             if user is None:
                 result = {"error": dingtalk_service.LOGIN_REASON_LABEL.get(reason, "CRM 钉钉账号不可用")}
             else:
                 result = {"crm_user_id": user.id, "dingtalk_user_id": user.dingtalk_userid, "name": user.name}
+                # Commit the account before OA can persist a link or exchange a login ticket.
+                await session.commit()
         except (DingTalkDisabled, DingTalkError):
             result = {"error": "无法确认 CRM 钉钉企业成员资格，请联系管理员或稍后重试"}
+        except oa_client.OaError as exc:
+            result = {"error": exc.message[:250]}
+        except SQLAlchemyError:
+            await session.rollback()
+            logger.exception("OA CRM 钉钉账号未能保存")
+            result = {"error": "暂时无法保存 CRM 账号，请返回天初 OA 重试"}
     try:
         await oa_client.finish_dingtalk_binding(attempt, **result)
     except oa_client.OaError:

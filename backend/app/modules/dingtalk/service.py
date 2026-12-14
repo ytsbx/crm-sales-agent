@@ -1907,6 +1907,7 @@ LOGIN_REASON_LABEL: dict[str, str] = {
 
 async def resolve_login_user(
     session: AsyncSession, *, code: str, provision: bool = True,
+    oa_binding_attempt: str | None = None,
 ) -> tuple[User | None, str]:
     """用一次性授权码换出 CRM 用户，返回 `(user, reason)`。
 
@@ -1935,22 +1936,26 @@ async def resolve_login_user(
         .scalars()
         .all()
     )
-    if not provision:
-        if not rows:
-            return None, "not_bound"
-        member = await api.get_login_contact_user(userid)
-        if member.get("active") is not True or str(member.get("userid") or "") != str(userid):
-            return None, "not_in_contact"
-        if member.get("unionid") and str(member["unionid"]) != unionid:
-            return None, "invalid_profile"
-    if not rows:
+    if not provision and not rows:
+        return None, "not_bound"
+    require_active_member = oa_binding_attempt is not None or not provision
+    if require_active_member or not rows:
         # 已有账号由管理员绑定，不根据扫码昵称自动认领。企业资料只用来
         # 排除已有账号/冲突，以及给真正的新员工建立最低默认角色。
         member = await api.get_login_contact_user(userid)
+        if require_active_member and (
+            member.get("active") is not True or str(member.get("userid") or "") != str(userid)
+        ):
+            return None, "not_in_contact"
         if str(member.get("userid") or "").strip() != str(userid):
             return None, "invalid_profile"
         if member.get("unionid") and str(member["unionid"]) != unionid:
             return None, "invalid_profile"
+    if not rows:
+        if oa_binding_attempt is not None:
+            from app.modules.oa import client as oa_client
+
+            await oa_client.check_dingtalk_binding(oa_binding_attempt)
         return await _signup_login_user(session, userid=str(userid), member=member)
     if len(rows) > 1:
         return None, "ambiguous"
