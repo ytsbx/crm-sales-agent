@@ -172,12 +172,24 @@ def normalize_record(raw, *, kind="sku"):
     # 市场价/吊牌价：产品信息卡的「建议零售价」来源。
     if 'market_price' in raw:
         record['market_price'] = _optional_price(raw.get('market_price'))
-    # 组合装的“重量”没有可靠口径，只同步普通 SKU 的单重。
-    if kind == 'sku' and 'weight' in raw:
+    # 普通 SKU 的商品重量对应单件净重。既有试算仍读取原重量字段。
+    if 'weight' in raw:
         record['weight'] = _optional_weight(raw.get('weight'))
-    specification = raw.get('properties_value')
-    if kind == 'sku' and isinstance(specification, str) and 0 < len(specification.strip()) <= 200:
-        record['specification'] = specification.strip()
+        if kind == 'sku' and record['weight'] is not None:
+            record['unit_net_weight'] = record['weight']
+    if kind == 'sku':
+        for source, target, max_length in (
+            ('properties_value', 'specification', 200),
+            ('color', 'color', 64),
+            ('unit', 'unit', 16),
+        ):
+            raw_value = raw.get(source)
+            if isinstance(raw_value, str):
+                cleaned = raw_value.strip()
+                if cleaned and len(cleaned) <= max_length and '\0' not in cleaned:
+                    record[target] = '个' if target == 'unit' and cleaned == '一个' else cleaned
+    if 'remark' in raw and (raw['remark'] is None or isinstance(raw['remark'], str)):
+        record['jst_remark'] = (raw['remark'] or '').replace('\0', '').strip() or None
     return record
 
 
@@ -422,14 +434,23 @@ async def apply_records(session, records, *, kind="sku", image_checker=None):
             if remaining is None:
                 moved_from.deleted_at = datetime.now(UTC)
 
-        # ---- 产品图：聚水潭款图优先；人工维护过的产品图不覆盖，挂待确认。
+        style_name = (item['style_name'] or '').strip() or None
+        style_candidates = item['style_image_candidates']
+        verified_style_image = product.jst_style_image_url
+        if style_candidates and style_candidates[0] != verified_style_image:
+            resolved = await _resolved_image(style_candidates, image_checker)
+            if resolved:
+                product.jst_style_image_url = resolved
+        elif not style_candidates and style_name and verified_style_image:
+            # 只有实际返回父级记录且没有主图时，才清掉已确认的款式主图。
+            product.jst_style_image_url = None
+
+        # ---- 产品通用预览图：保留人工图的待确认逻辑。
         style_image_changed = False
         product_pending = False
-        if item['style_image_candidates'] and item['style_image_candidates'][0] != product.source_image_url:
-            resolved = await _resolved_image(
-                item['style_image_candidates'], image_checker, fallback=product.source_image_url,
-            )
-            if resolved != product.source_image_url:
+        if style_candidates:
+            resolved = product.jst_style_image_url
+            if resolved in style_candidates and resolved != product.source_image_url:
                 if has_manual_override(product, 'source_image_url'):
                     product_pending = await add_pending(
                         product.id, 'product', product.id, 'source_image_url',
@@ -444,7 +465,6 @@ async def apply_records(session, records, *, kind="sku", image_checker=None):
                                  'source_image_url', old_image, resolved)
 
         # ---- 产品名称：首次只建基线，不制造历史差异；之后聚水潭改名默认覆盖。
-        style_name = (item['style_name'] or '').strip() or None
         name_filled = False
         if style_name:
             placeholder_name = f"款式 {product.jst_style_code}"
@@ -494,9 +514,11 @@ async def apply_records(session, records, *, kind="sku", image_checker=None):
         sku_pending = False
         previous_code = None
         if sku is None:
-            # Unit is intentionally unknown: importing catalog fields does not approve a quote.
-            sku = Sku(product_id=product.id, sku_code=item['code'], unit='',
-                      weight=item.get('weight'), specification=item.get('specification'), **{identity_key: item['uid']})
+            sku = Sku(product_id=product.id, sku_code=item['code'], unit=item.get('unit', ''),
+                      color=item.get('color'),
+                      weight=item.get('weight'), specification=item.get('specification'),
+                      unit_net_weight=item.get('unit_net_weight'),
+                      jst_remark=item.get('jst_remark'), **{identity_key: item['uid']})
             session.add(sku)
             applied_code = item['code']
             applied_name = item['name']
@@ -514,7 +536,7 @@ async def apply_records(session, records, *, kind="sku", image_checker=None):
             old_image = sku.source_image_url
             old_enabled = sku.jst_enabled
             old_weight = sku.weight
-            old_specification = sku.specification
+            old_remark = sku.jst_remark
 
             # 名称
             applied_name = old_name
@@ -584,7 +606,7 @@ async def apply_records(session, records, *, kind="sku", image_checker=None):
                     applied_enabled = item['enabled']
                     add_auto(product.id, 'sku', old_code, 'jst_enabled', old_enabled, item['enabled'])
 
-            # 单重：默认覆盖；人工维护时不覆盖。空值/旧脏值(<=0)直接补，不打扰。
+            # 商品重量：默认覆盖；人工维护的有效值进入资料待确认。
             if item.get('weight') is not None:
                 incoming_weight = item['weight']
                 if old_weight is None or old_weight <= 0:
@@ -598,16 +620,25 @@ async def apply_records(session, records, *, kind="sku", image_checker=None):
                         sku.weight = incoming_weight
                         add_auto(product.id, 'sku', old_code, 'weight', old_weight, incoming_weight)
 
-            if item.get('specification') and not (old_specification or '').strip() and not has_manual_override(sku, 'specification'):
-                sku.specification = item['specification']
-                add_auto(product.id, 'sku', old_code, 'specification', old_specification, sku.specification)
+            # 普通 SKU 的这些字段由聚水潭维护，空值保留上次的有效数据。
+            catalog_fields_changed = False
+            for field in ('specification', 'color', 'unit', 'unit_net_weight'):
+                incoming = item.get(field)
+                previous = getattr(sku, field)
+                if incoming and incoming != previous:
+                    setattr(sku, field, incoming)
+                    add_auto(product.id, 'sku', old_code, field, previous, incoming)
+                    catalog_fields_changed = True
+
+            if 'jst_remark' in item:
+                sku.jst_remark = item['jst_remark']
 
             changed = (
-                old_code, old_name, old_image, old_enabled, old_weight, old_specification
+                old_code, old_name, old_image, old_enabled, old_weight, old_remark
             ) != (
-                applied_code, applied_name, applied_image, applied_enabled, sku.weight, sku.specification
+                applied_code, applied_name, applied_image, applied_enabled, sku.weight, sku.jst_remark
             )
-            if changed or sku_pending:
+            if changed or sku_pending or catalog_fields_changed:
                 counts['updated'] += 1
 
         if item['image_invalid']:
@@ -700,7 +731,6 @@ async def _notify_auto_changes(session, changes_by_product: dict[int, list[dict]
         more = f" 等 {len(changes)} 项" if len(changes) > 5 else ""
         content = (
             f"「{product_name}」聚水潭资料已自动更新：{'；'.join(labels)}{more}。"
-            "如不希望被覆盖，请在产品中心手工修改对应字段；手工改过的字段以后会进入资料待确认。"
         )
         sent += await notification_service.notify_approvers(
             session,

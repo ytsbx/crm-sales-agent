@@ -1,0 +1,146 @@
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from types import SimpleNamespace
+
+import pytest
+
+from app.modules.customer.model import Customer
+from app.modules.order.jst_order_store import JstOrder, import_shipped_orders
+from app.modules.order.model import SalesOrder
+from app.modules.payment.jst_receivables import list_order_receivables, summarize_batches
+from app.modules.payment.model import PaymentRecord, ReceivablePlan
+from app.modules.shipment.model import JstBuyerLink
+from app.modules.shipment.service import upsert_shipment
+from test_shipment_ledger import ledger, row
+
+MOMENT = datetime(2026, 12, 14, tzinfo=UTC)
+
+
+@pytest.mark.anyio
+async def test_confirmed_batches_update_one_receivable_and_keep_existing_confirmed_payments(ledger):
+    db, session = ledger
+    for model in (JstOrder, PaymentRecord, ReceivablePlan):
+        model.__table__.create(session.get_bind(), checkfirst=True)
+    db.add(Customer(id=31, name="隔离客户"))
+    db.add(JstBuyerLink(buyer_id="qa-buyer", shop_id="1001", customer_id=31))
+    db.add_all([
+        JstOrder(order_id=700, ordered_at=MOMENT, synced_at=MOMENT,
+                 payload={"amount": "236", "freight": "20", "paid_amount": "100"}),
+        JstOrder(order_id=701, ordered_at=MOMENT, synced_at=MOMENT,
+                 payload={"original_order_id": 700, "paid_amount": "40"}),
+        JstOrder(order_id=702, ordered_at=MOMENT, synced_at=MOMENT,
+                 payload={"original_order_id": 700, "paid_amount": "60"}),
+    ])
+    db.commit()
+
+    def source(io_id, o_id, **changes):
+        return row(io_id, o_id=o_id, buyer_id="qa-buyer", freight="10", pay_amount="118",
+                   items=[{"ioi_id": io_id * 10, "sale_price": "54", "qty": "2", "sale_amount": "108"}],
+                   **changes)
+
+    async def listing(scope="all"):
+        return await list_order_receivables(session, SimpleNamespace(id=99, data_scope=scope),
+                                           order_no="700", page=1, page_size=20)
+
+    first, second = source(101, 701), source(102, 702)
+    await upsert_shipment(session, {**first, "status": "WaitConfirm"}, now=MOMENT)
+    assert (await listing())["total"] == 0
+    await upsert_shipment(session, first, now=MOMENT)
+    item, = (await listing())["items"]
+    assert (item["amount"], item["confirmed_batches"], item["outstanding_amount"]) == ("118.00", 1, "18.00")
+    assert (item["received_amount"], item["received_source"]) == ("100.00", "jst_legacy_readonly")
+
+    await upsert_shipment(session, second, now=MOMENT)
+    _, replay = await upsert_shipment(session, second, now=MOMENT)
+    assert replay == "duplicate"
+    results = await listing()
+    item, = results["items"]
+    assert results["total"] == 1
+    assert (item["amount"], item["confirmed_batches"]) == ("236.00", 2)
+    assert item["outstanding_amount"] == "136.00"
+    assert {batch["outbound_no"] for batch in item["batches"]} == {"101", "102"}
+    assert (await listing("self"))["total"] == 0
+
+    order = SalesOrder(order_no="QA-legacy", jst_o_id="701", customer_id=31, total_amount=236)
+    db.add(order)
+    db.flush()
+    db.add(ReceivablePlan(order_id=order.id, plan_name="原应收", due_date=date(2026, 12, 14), amount=236,
+                          created_at=MOMENT))
+    receipt = PaymentRecord(order_id=order.id, received_amount=100, status="confirmed",
+                            received_date=date(2026, 12, 14), created_at=MOMENT)
+    db.add(receipt)
+    for amount, status in [(50, "pending"), (15, "voided")]:
+        db.add(PaymentRecord(order_id=order.id, received_amount=amount, status=status,
+                             received_date=date(2026, 12, 14), created_at=MOMENT))
+    db.flush()
+    item, = (await listing())["items"]
+    assert (item["legacy_plan_amount"], item["received_amount"], item["outstanding_amount"]) == (
+        "236.00", "100.00", "136.00",
+    )
+    assert db.query(ReceivablePlan).count() == 1
+
+    await upsert_shipment(session, {**second, "pay_amount": "110",
+                                   "items": [{"ioi_id": 1020, "sale_price": "50", "qty": "2", "sale_amount": "100"}]},
+                          now=MOMENT)
+    item, = (await listing())["items"]
+    assert (item["amount"], item["outstanding_amount"]) == ("228.00", "128.00")
+    await upsert_shipment(session, {**second, "status": "Cancelled"}, now=MOMENT)
+    item, = (await listing())["items"]
+    assert (item["amount"], item["outstanding_amount"]) == ("118.00", "18.00")
+
+    db.get(JstOrder, 701).payload = {"is_split": True}
+    db.flush()
+    unresolved = await list_order_receivables(
+        session, SimpleNamespace(id=99, data_scope="all"), order_no="701", page=1, page_size=20,
+    )
+    item, = unresolved["items"]
+    assert item["amount"] is None and item["outstanding_amount"] is None
+    assert item["received_amount"] is None
+    assert "拆单尚未核对到聚水潭原订单" in item["issues"]
+
+    db.get(JstOrder, 701).payload = {"original_order_id": 700}
+    db.flush()
+    original = {"order_id": "700", "ordered_at": MOMENT.isoformat(), "shop_id": "1001", "shop": "线下批发",
+                "status": "Split", "amount": "236", "freight": "20", "paid_amount": "236"}
+    updated_at = MOMENT + timedelta(minutes=1)
+    assert (await import_shipped_orders(
+        session, [original], captured_at=updated_at, offline_shop_ids={"1001"},
+    ))["changed"] == 1
+    assert (await import_shipped_orders(
+        session, [original], captured_at=updated_at, offline_shop_ids={"1001"},
+    ))["changed"] == 0
+    assert (await import_shipped_orders(
+        session, [{**original, "paid_amount": "100"}], captured_at=MOMENT, offline_shop_ids={"1001"},
+    ))["changed"] == 0
+    item, = (await listing())["items"]
+    assert (item["crm_confirmed_amount"], item["jst_paid_amount"], item["outstanding_amount"]) == (
+        "100.00", "236.00", None,
+    )
+    db.delete(receipt)
+    db.flush()
+    item, = (await listing())["items"]
+    assert (item["received_amount"], item["outstanding_amount"]) == ("236.00", "0.00")
+    for source_amount, expected in [(None, None), ("-1", None), ("0", "118.00")]:
+        updated_at += timedelta(minutes=1)
+        await import_shipped_orders(
+            session, [{**original, "paid_amount": source_amount}], captured_at=updated_at,
+            offline_shop_ids={"1001"},
+        )
+        item, = (await listing())["items"]
+        assert item["outstanding_amount"] == expected
+
+
+def test_repeated_order_freight_counted_once_and_unknown_freight_flagged():
+    batches = [
+        SimpleNamespace(io_id=io_id, io_date=MOMENT, raw={}, amount_status="verified",
+                        pay_amount=Decimal(118), freight=Decimal(10))
+        for io_id in (101, 102)
+    ]
+    amount, issues, _ = summarize_batches(batches, {"freight": "10", "amount": "226"})
+    assert amount == Decimal(226)
+    assert not issues
+    amount, issues, _ = summarize_batches(batches, {})
+    assert amount == Decimal(216)
+    assert issues == ["多批运费的分摊金额待核"]
+    assert summarize_batches(batches, {"unsupported_currency": True})[0] is None
+    assert summarize_batches(batches, {"freight": "20", "amount": "230"})[0] is None

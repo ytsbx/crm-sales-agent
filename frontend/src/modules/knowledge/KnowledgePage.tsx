@@ -161,7 +161,12 @@ export default function KnowledgePage() {
   }
   const [editVisible, setEditVisible] = useState(() => canManage && searchParams.get('new') === '1')
   const [editing, setEditing] = useState<CustomInquiryRow | null>(null)
-  const [form, setForm] = useState<InquiryForm>(EMPTY_FORM)
+  const [form, setForm] = useState<InquiryForm>(() => {
+    const customerId = Number(searchParams.get('customer_id'))
+    return editVisible && Number.isSafeInteger(customerId) && customerId > 0
+      ? { ...EMPTY_FORM, customer_id: customerId }
+      : EMPTY_FORM
+  })
   const [pendingPhotos, setPendingPhotos] = useState<FileItem[]>([])
   const [pendingAttachments, setPendingAttachments] = useState<FileItem[]>([])
   const saveIntent = useRef(false)
@@ -394,6 +399,7 @@ export default function KnowledgePage() {
     setSearchParams((params) => {
       const next = new URLSearchParams(params)
       next.delete('new')
+      next.delete('customer_id')
       return next
     }, { replace: true })
   }, [searchParams, setSearchParams])

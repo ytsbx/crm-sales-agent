@@ -183,6 +183,11 @@ async def list_costs(
     return ok([svc.serialize_cost(row, sku.sku_code) for row in rows])
 
 
+def _require_local_price(sku: Sku | None) -> None:
+    if sku is not None and (sku.jst_id or sku.jst_bundle_code):
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "该商品价格从聚水潭同步，请在聚水潭修改", 409)
+
+
 @router.post("/skus/{sku_id}/costs")
 async def create_cost(
     sku_id: int,
@@ -199,8 +204,7 @@ async def create_cost(
     sku, product = locked_sku
     if sku.deleted_at is not None or product.deleted_at is not None:
         raise AppError(ErrorCode.NOT_FOUND, "SKU 不存在或已删除", 404)
-    if sku.jst_id or sku.jst_bundle_code:
-        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "该商品价格从聚水潭同步，请在聚水潭修改", 409)
+    _require_local_price(sku)
     # B03-04：同一天只允许一条成本版本。核价遇到同日多条会直接 409，
     # 写入口先拦住并指出已有记录，避免把歧义留到核价那一刻。
     existing_same_day = (
@@ -275,10 +279,8 @@ async def update_cost(
         raise AppError(ErrorCode.NOT_FOUND, "成本记录不存在", 404)
     before = svc.serialize_cost(cost)
     changes = payload.model_dump(exclude_unset=True)
-    if any(key in changes and changes[key] != getattr(cost, key) for key in ("factory_cost", "sale_price", "market_price")):
-        sku = await session.get(Sku, cost.sku_id)
-        if sku is not None and (sku.jst_id or sku.jst_bundle_code):
-            raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "该商品价格从聚水潭同步，请在聚水潭修改", 409)
+    if any(value != getattr(cost, key) for key, value in changes.items()):
+        _require_local_price(await session.get(Sku, cost.sku_id))
     # 允许把某一个价格改成"未维护"（NULL），但不允许两个一起清空 ——
     # 那等于把一条有内容的记录改成"什么都不知道"，核价却仍当它价格已知。
     price_columns = ("factory_cost", "sale_price")
@@ -332,6 +334,7 @@ async def expire_cost(
     cost = await session.get(ProductCost, cost_id)
     if cost is None:
         raise AppError(ErrorCode.NOT_FOUND, "成本记录不存在", 404)
+    _require_local_price(await session.get(Sku, cost.sku_id))
     # **人工立即停用**（第十一批 11.5，口径 2026-10-08 与主人确认）：写 `stopped_at`，
     # **不动 `effective_to`**。取价那边只多加一条"没被人工停用"，区间判据
     # （"截止日含当天"）一个字不改 —— 否则会连累另一类正常设置的有效期。
@@ -1967,6 +1970,7 @@ async def products_for_pricing(
                 "moq": sku.moq,
                 "unit": sku.unit,
                 "weight": sku.weight if sku.weight is not None else None,
+                "source_price_readonly": bool(sku.jst_id or sku.jst_bundle_code),
             }
             for sku, product_name, product_image_url in rows
         ]

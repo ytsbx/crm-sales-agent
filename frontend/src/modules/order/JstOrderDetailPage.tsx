@@ -34,6 +34,7 @@ interface BatchItem {
 interface Batch {
   id: number
   outbound_no: string
+  internal_order_no?: string
   status: string
   io_date: string | null
   express_company: string | null
@@ -63,6 +64,7 @@ interface Detail {
   ordered_at: string | null
   first_shipped_at: string
   has_order_snapshot: boolean
+  order_snapshot_restricted?: boolean
   shop: string | null
   status: string | null
   channel: string | null
@@ -145,7 +147,9 @@ export default function JstOrderDetailPage() {
       />
 
       {!order.has_order_snapshot && (
-        <Banner fullMode={false} type="info" description="原订单尚未同步，以下显示已确认出库及已取得的付款信息。" />
+        <Banner fullMode={false} type="info" description={order.order_snapshot_restricted
+          ? '以下显示当前权限范围内已确认的出库批次。'
+          : '原订单尚未同步，以下显示已确认出库及已取得的付款信息。'} />
       )}
       <SectionCard title="订单信息" accent="var(--crm-color-primary)">
         <div className="jst-order-kv">
@@ -210,6 +214,9 @@ export default function JstOrderDetailPage() {
               <div className="jst-order-batch-head">
                 <div className="jst-order-batch-title">
                   <strong>出库单 {batch.outbound_no}</strong>
+                  {batch.internal_order_no && batch.internal_order_no !== order.order_id && (
+                    <span className="jst-orders-muted">子单 {batch.internal_order_no}</span>
+                  )}
                   <StatusDot label={STATUS_LABEL[batch.status] ?? batch.status} tone={batch.status === 'Confirmed' ? 'green' : 'blue'} />
                   {batch.io_date && <span className="jst-orders-muted">{batch.io_date}</span>}
                 </div>

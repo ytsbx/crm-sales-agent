@@ -77,3 +77,40 @@ async def test_sku_overview_searches_filters_and_exposes_three_prices(catalog):
 
         # 没有 price:manage 也能看到三个基础价格（2026-12-08 口径）。
         assert row['price_visible'] is True
+
+
+@pytest.mark.anyio
+async def test_sku_overview_preserves_source_status_and_filters_each_disabled_state(catalog):
+    db, session = catalog
+    SkuWarehouseStock.__table__.create(db.get_bind(), checkfirst=True)
+    product = Product(name='测试商品')
+    session.add(product)
+    await session.flush()
+    states = {
+        'SOURCE-ENABLED': (1, 'active'),
+        'SOURCE-STANDBY': (0, 'disabled'),
+        'SOURCE-DISABLED': (-1, 'disabled'),
+        'LOCAL-DISABLED': (None, 'disabled'),
+    }
+    for code, (enabled, status) in states.items():
+        session.add(Sku(product_id=product.id, sku_code=code, jst_enabled=enabled, status=status))
+    await session.commit()
+
+    async with _client(session) as client:
+        page = (await client.get('/skus/overview', params={'status': 'all'})).json()['data']
+        assert {row['sku_code']: row['jst_enabled'] for row in page['items']} == {
+            code: enabled for code, (enabled, _) in states.items()
+        }
+
+        for status, code in {
+            'active': 'SOURCE-ENABLED',
+            'standby': 'SOURCE-STANDBY',
+            'jst_disabled': 'SOURCE-DISABLED',
+            'local_disabled': 'LOCAL-DISABLED',
+        }.items():
+            page = (await client.get('/skus/overview', params={'status': status})).json()['data']
+            assert page['total'] == 1
+            assert page['items'][0]['sku_code'] == code
+
+        page = (await client.get('/skus/overview', params={'status': 'disabled'})).json()['data']
+        assert page['total'] == 3

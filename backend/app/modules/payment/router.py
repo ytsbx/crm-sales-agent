@@ -46,6 +46,19 @@ router = APIRouter(tags=["Payment"])
 logger = logging.getLogger(__name__)
 
 
+@router.get("/receivables/jst")
+async def list_jst_receivables(
+    order_no: str | None = Query(None, max_length=19),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    user: CurrentUser = Depends(require_permission("payment:view")),
+    session: AsyncSession = Depends(get_db),
+):
+    from app.modules.payment.jst_receivables import list_order_receivables
+
+    return ok(await list_order_receivables(session, user, order_no=order_no, page=page, page_size=page_size))
+
+
 @router.get("/receivables")
 async def list_receivables(
     status: str | None = None,

@@ -7,6 +7,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import {
   Button,
+  Image,
   Modal,
   Table,
   Tabs,
@@ -17,14 +18,14 @@ import { getProduct, listProductSkus } from '../../shared/api/product'
 import { usePermissions } from '../../shared/hooks/permissions'
 import DetailHeader from '../../shared/components/DetailHeader'
 import ProductBundlesPanel from './ProductBundlesPanel'
-import AttachmentPanel from '../common/AttachmentPanel'
 import ImageGallery from '../../shared/components/ImageGallery'
 import SkuImageCell from './SkuImageCell'
-import { listBusinessFilesBatch, type FileRow } from '../../shared/api/file'
+import SkuStatusDot from './SkuStatusDot'
+import { listBusinessFiles, listBusinessFilesBatch, type FileRow } from '../../shared/api/file'
+import AttachmentPanel from '../common/AttachmentPanel'
 import ProductSalesCard from './ProductSalesCard'
 import SectionCard from '../../shared/components/SectionCard'
 import type { Sku, SkuWarehouseStock, SkuWithWarehouses } from '../../shared/types'
-import './sku-editor.css'
 
 export default function ProductDetailPage() {
   const params = useParams()
@@ -32,6 +33,10 @@ export default function ProductDetailPage() {
   const [searchParams] = useSearchParams()
   const productId = Number(params.id)
   const targetSkuCode = (searchParams.get('sku') ?? '').trim()
+  const requestedBundleId = Number(searchParams.get('bundle'))
+  const bundleId = Number.isSafeInteger(requestedBundleId) && requestedBundleId > 0 ? requestedBundleId : undefined
+  const openBundles = bundleId !== undefined || searchParams.get('tab') === 'bundles'
+  const tabTarget = bundleId ? `bundle:${bundleId}` : openBundles ? 'bundles' : targetSkuCode
   const { can } = usePermissions()
 
   const [productTab, setProductTab] = useState<{ target: string; tab: string }>()
@@ -42,6 +47,11 @@ export default function ProductDetailPage() {
     queryKey: ['product', productId],
     queryFn: () => getProduct(productId),
     enabled: Number.isFinite(productId),
+  })
+  const filesQuery = useQuery({
+    queryKey: ['business-files', 'product', productId],
+    queryFn: () => listBusinessFiles('product', productId),
+    enabled: Boolean(productQuery.data),
   })
   // 页签标题用产品名，而不是所有产品都叫「产品详情」
   useTabLabel(productQuery.data?.display_name || productQuery.data?.name)
@@ -55,8 +65,8 @@ export default function ProductDetailPage() {
     [skuQuery.data, targetSkuCode],
   )
   const bundleCode = targetSku?.jst_bundle_code ? targetSku.sku_code : undefined
-  const defaultTab = bundleCode || (skuQuery.data?.length && skuQuery.data.every(sku => sku.jst_bundle_code)) ? 'bundles' : 'card'
-  const activeTab = productTab?.target === targetSkuCode ? productTab.tab : defaultTab
+  const defaultTab = openBundles || bundleCode || (skuQuery.data?.length && skuQuery.data.every(sku => sku.jst_bundle_code)) ? 'bundles' : 'card'
+  const activeTab = productTab?.target === tabTarget ? productTab.tab : defaultTab
   useEffect(() => {
     if (!bundleCode || activeTab !== 'bundles') return
     const timer = window.setTimeout(() => {
@@ -146,7 +156,6 @@ export default function ProductDetailPage() {
   const selectedSkuId = cardSelection?.target === targetSkuCode ? cardSelection.id : targetSku?.id
   const cardSku = regularSkus.find(sku => sku.id === selectedSkuId) ?? regularSkus[0]
   const cartonSize = cardSku && dimsCm(cardSku.carton_length, cardSku.carton_width, cardSku.carton_height)
-  const innerCartonSize = cardSku && dimsCm(cardSku.bulk_length, cardSku.bulk_width, cardSku.bulk_height)
 
   const skuColumns = [
     {
@@ -174,19 +183,45 @@ export default function ProductDetailPage() {
       render: (_: unknown, record: SkuWithWarehouses) => {
         const name = displayName(record.name || product.name) || '未命名产品'
         const title = record.name && record.name !== product.name ? `${displayName(product.name)} / ${displayName(record.name)}` : name
-        return <span title={title}>{name}</span>
+        return (
+          <button
+            type="button"
+            className="crm-text-action"
+            title={title}
+            onClick={() => {
+              setCardSelection({ target: targetSkuCode, id: record.id })
+              setProductTab({ target: tabTarget, tab: 'card' })
+            }}
+          >
+            {name}
+          </button>
+        )
       },
     },
     {
-      title: '产品编码',
+      title: '商品编码',
       width: 104,
       ellipsis: true,
       render: (_: unknown, record: SkuWithWarehouses) => (
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5, whiteSpace: 'nowrap' }}>
-          <span style={{ fontVariantNumeric: 'tabular-nums' }}>{record.sku_code}</span>
-          {record.status !== 'active' && <span style={{ fontSize: 10.5, color: 'var(--crm-text-3)' }}>不可用</span>}
-        </div>
+        <span style={{ fontVariantNumeric: 'tabular-nums' }}>{record.sku_code}</span>
       ),
+    },
+    {
+      title: '状态',
+      width: 78,
+      render: (_: unknown, record: SkuWithWarehouses) => <SkuStatusDot sku={record} />,
+    },
+    {
+      title: '颜色及规格',
+      dataIndex: 'specification',
+      width: 110,
+      ellipsis: true,
+    },
+    {
+      title: '单位',
+      dataIndex: 'unit',
+      width: 60,
+      ellipsis: true,
     },
     {
       title: '产品内箱箱规',
@@ -198,11 +233,12 @@ export default function ProductDetailPage() {
       ),
     },
     {
-      title: '重量',
-      width: 74,
-      render: (_: unknown, record: SkuWithWarehouses) => (
-        <span style={{ fontVariantNumeric: 'tabular-nums' }}>{record.weight == null ? '—' : `${record.weight} kg`}</span>
-      ),
+      title: '单件净重',
+      width: 90,
+      render: (_: unknown, record: SkuWithWarehouses) => {
+        const netWeight = record.unit_net_weight
+        return <span style={{ fontVariantNumeric: 'tabular-nums' }}>{netWeight == null ? '—' : `${netWeight} kg`}</span>
+      },
     },
     {
       title: '外箱箱规',
@@ -217,7 +253,7 @@ export default function ProductDetailPage() {
       title: '装箱数',
       width: 82,
       render: (_: unknown, record: SkuWithWarehouses) => (
-        <span style={{ fontVariantNumeric: 'tabular-nums' }}>{record.carton_qty == null ? '—' : `${record.carton_qty} 个/箱`}</span>
+        <span style={{ fontVariantNumeric: 'tabular-nums' }}>{record.carton_qty == null ? '—' : `${record.carton_qty} ${record.unit || '个'}/箱`}</span>
       ),
     },
     {
@@ -244,14 +280,11 @@ export default function ProductDetailPage() {
       ),
     },
     {
-      title: '操作',
-      width: 140,
-      fixed: 'right' as const,
+      title: '聚水潭备注',
+      width: 132,
+      ellipsis: true,
       render: (_: unknown, record: SkuWithWarehouses) => (
-        <span className="product-row-actions">
-          <button type="button" className="crm-text-action" onClick={() => { setCardSelection({ target: targetSkuCode, id: record.id }); setProductTab({ target: targetSkuCode, tab: 'card' }) }}>查看资料</button>
-          <button type="button" className="crm-text-action" onClick={() => setImageSku(record)}>图片</button>
-        </span>
+        <span title={record.jst_remark || undefined}>{record.jst_remark || '—'}</span>
       ),
     },
   ]
@@ -269,21 +302,21 @@ export default function ProductDetailPage() {
         }
       >
         <Link to={`/prices?tab=${can('price:manage') ? 'costs' : 'business-prices'}`}>
-          {can('price:manage') ? '前往价格中心维护成本与售价' : '前往价格中心查看基本售价'}
+          {can('price:manage') ? '前往价格中心查看成本与售价' : '前往价格中心查看基本售价'}
         </Link>
       </DetailHeader>
 
-      <Tabs type="line" activeKey={activeTab} onChange={tab => setProductTab({ target: targetSkuCode, tab })}>
+      <Tabs type="line" activeKey={activeTab} onChange={tab => setProductTab({ target: tabTarget, tab })}>
       <Tabs.TabPane tab="产品信息卡" itemKey="card">
         {skuQuery.isError ? (
           <EmptyState title="产品规格读取失败" action={<Button onClick={() => void skuQuery.refetch()}>重试</Button>} />
-        ) : skuQuery.isLoading ? <div role="status">正在读取产品规格…</div> : (
+        ) : skuQuery.isLoading ? <div role="status">正在读取产品规格…</div> : null}
+        {(skuQuery.isError || !skuQuery.isLoading) && (
           <ProductSalesCard
             product={product}
             skus={regularSkus}
             sku={cardSku}
             cartonSize={cartonSize ? `${cartonSize} cm` : undefined}
-            innerCartonSize={innerCartonSize ? `${innerCartonSize} cm` : undefined}
             onSkuChange={id => setCardSelection({ target: targetSkuCode, id })}
             onImages={setImageSku}
           />
@@ -302,36 +335,23 @@ export default function ProductDetailPage() {
           rowClassName={(record: SkuWithWarehouses) => record.sku_code === targetSkuCode ? 'product-sku-row-target' : ''}
           pagination={false}
           empty={emptyTextNode(skuQuery, '暂无已同步 SKU')}
-          // 与上面各列 width **之和一致**（1192）。1600 窗口可整表放下；
-          // 更窄的窗口横向滚动，操作列固定在右侧。
-          scroll={{ x: 1192 }}
+          scroll={{ x: skuColumns.reduce((width, column) => width + column.width, 0) }}
         />
       </SectionCard>
 
       </Tabs.TabPane>
       <Tabs.TabPane tab="组合套装" itemKey="bundles">
-        <ProductBundlesPanel productId={productId} onImages={setImageSku} />
-      </Tabs.TabPane>
-      <Tabs.TabPane tab="图片资料" itemKey="images">
-      <SectionCard title="产品资料与图片">
-        {(product.short_name || product.remark) && <dl className="sku-readonly-details">
-          {product.short_name && <div><dt>简称</dt><dd>{product.short_name}</dd></div>}
-          {product.remark && <div><dt>备注</dt><dd>{product.remark}</dd></div>}
-        </dl>}
-        {product.source_image_url && <div style={{ marginBottom: 16 }}>
-          <h3>聚水潭产品图片</h3>
-          <img src={product.source_image_url} alt={product.name} loading="lazy" referrerPolicy="no-referrer"
-            style={{ maxWidth: '100%', maxHeight: 240, objectFit: 'contain' }} />
-        </div>}
-        <AttachmentPanel
-          businessType="product"
-          businessId={productId}
-          readOnly
-        />
-      </SectionCard>
-
+        <ProductBundlesPanel productId={productId} bundleId={bundleId} onImages={setImageSku} />
       </Tabs.TabPane>
       </Tabs>
+
+      {Boolean(filesQuery.data?.length) && (
+        <SectionCard key={productId} title="资料附件">
+          <div style={{ overflowX: 'auto' }}>
+            <AttachmentPanel businessType="product" businessId={productId} readOnly compact />
+          </div>
+        </SectionCard>
+      )}
 
       {/* SKU 图片弹窗：产品挂主图/系列图，SKU 挂各型号实拍图（2026-10-10 主人拍板 B）。
           SKU 行可能很多，所以这一级用弹窗而不是常驻区块。 */}
@@ -353,6 +373,19 @@ export default function ProductDetailPage() {
               readOnly
               externalImageUrl={imageSku.source_image_url ?? undefined}
             />
+            {imageSku.product_id === productId && product.jst_style_image_url && (
+              <>
+                <h3>所属款式图片</h3>
+                <Image
+                  src={product.jst_style_image_url}
+                  alt={`${displayName(product.name)}的款式图片`}
+                  referrerPolicy="no-referrer"
+                  width={120}
+                  height={100}
+                  style={{ objectFit: 'contain' }}
+                />
+              </>
+            )}
             <h3>包装图片</h3>
             <ImageGallery businessType="sku" businessId={imageSku.id} category="packaging_photo" readOnly />
           </>

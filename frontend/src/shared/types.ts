@@ -54,11 +54,12 @@ export interface Product {
   product_category_code?: string | null
   style_category_code?: string | null
   source_image_url?: string | null
+  jst_style_image_url?: string | null
   /** 字段级人工维护标记；聚水潭同步只跳过这里列出的字段。 */
   manual_fields?: { fields?: Record<string, { by?: number | null; at?: string }> } | null
   id: number
   name: string
-  /** 一档回写字段（2026-12-09）：简称/备注，改了就回写聚水潭。 */
+  /** CRM 款式简称。 */
   short_name?: string | null
   remark?: string | null
   description?: string | null
@@ -72,6 +73,7 @@ export interface Product {
 }
 
 export interface Sku {
+  jst_remark?: string | null
   jst_enabled?: number | null
   bulk_length?: number | null
   bulk_width?: number | null

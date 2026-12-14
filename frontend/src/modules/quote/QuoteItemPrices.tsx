@@ -75,6 +75,7 @@ export default function QuoteItemPrices({ sku, customerId, quantity, value, onCh
             ? <button type="button" className="crm-text-action" onClick={() => { void applicable.refetch(); void business.refetch() }}>重新读取价格</button>
             : !cny ? '仅支持人民币'
             : specialPrice != null ? '已采用客户特殊价；达到或高于此价可免价格审批，最终以核价校验为准。'
+            : result?.status === 'pending' ? result.fallback_note || '请手工填写报价。'
             : '报价按基本售价带入，可手动修改。'}
         </p>
       </div>

@@ -13,14 +13,16 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 import logging
 
-from sqlalchemy import exists, func, select
+from sqlalchemy import exists, func, or_, select
+from sqlalchemy.orm import aliased
 
 from app.core.config import settings
 from app.core.database import SessionLocal
 from app.core.timebase import BUSINESS_TZ
 from app.modules.order.jst_after_sales import import_after_sales
+from app.modules.order.jst_order_read import with_original_orders
 from app.modules.order.jst_order_store import (
-    JstOrder, confirmed_outbound_filters, import_shipped_orders, read_page,
+    JstOrder, confirmed_outbound_filters, import_shipped_orders, original_order_id, read_page,
 )
 from app.modules.shipment.model import JstShipment
 
@@ -48,20 +50,39 @@ def _sync_window(now: datetime) -> tuple[datetime, datetime]:
 
 
 async def _fetch_missing_orders(shops: set[str]) -> int:
-    """Recover delayed orders and fill the payment field on old shipped snapshots."""
+    """Recover delayed orders and verify the source relationships of split shipments."""
     global _missing_order_cursor
 
     async with SessionLocal() as session:
-        if session.get_bind().dialect.name == "sqlite":
-            has_payment_field = func.json_type(JstOrder.payload, "$.paid_at").is_not(None)
-        else:
-            has_payment_field = JstOrder.payload.op("->")("paid_at").is_not(None)
+        parent = aliased(JstOrder)
+        sqlite = session.get_bind().dialect.name == "sqlite"
+
+        def has_field(order, key):
+            if sqlite:
+                return func.json_type(order.payload, f"$.{key}").is_not(None)
+            return order.payload.op("->")(key).is_not(None)
+
+        source_parent = original_order_id()
+        parent_cached = exists(select(parent.order_id).where(
+            parent.order_id == source_parent, has_field(parent, "paid_amount"),
+        ))
+        sibling = aliased(JstShipment)
+        has_sibling = exists(select(sibling.id).where(
+            sibling.shop_id == JstShipment.shop_id, sibling.so_id == JstShipment.so_id,
+            sibling.o_id != JstShipment.o_id, sibling.status == "Confirmed",
+        ))
+        split_unchecked = JstOrder.payload["split_checked"].as_boolean().is_not(True)
+        complete = exists(select(JstOrder.order_id).where(
+            JstOrder.order_id == JstShipment.o_id, has_field(JstOrder, "paid_at"),
+            has_field(JstOrder, "paid_amount"),
+            or_(source_parent.is_(None), parent_cached),
+            or_(~split_unchecked, JstShipment.so_id.is_(None), JstShipment.so_id == "",
+                (JstOrder.payload["is_split"].as_boolean().is_not(True) & ~has_sibling)),
+        ))
         missing = (
             select(JstShipment.o_id, func.min(JstShipment.so_id).label("online_no"))
             .where(*confirmed_outbound_filters(), JstShipment.o_id > _missing_order_cursor,
-                   ~exists(select(JstOrder.order_id).where(
-                       JstOrder.order_id == JstShipment.o_id, has_payment_field,
-                   )))
+                   ~complete)
             .group_by(JstShipment.o_id).order_by(JstShipment.o_id).limit(20)
         )
         batches = (await session.execute(missing)).all()
@@ -75,8 +96,17 @@ async def _fetch_missing_orders(shops: set[str]) -> int:
     records = {}
     captured = datetime.now(UTC)
     if online_nos:
-        response = await read_page({"so_ids": online_nos, "page_index": 1, "page_size": 100})
-        records = {int(row["order_id"]): row for row in response["items"] if int(row["order_id"]) in order_ids}
+        group = []
+        for page in range(1, 6):
+            response = await read_page({"so_ids": online_nos, "page_index": page, "page_size": 100})
+            group.extend(row for row in response["items"] if row.get("online_order_no") in online_nos
+                         or int(row["order_id"]) in order_ids)
+            if not response["has_next"]:
+                group = with_original_orders(group)
+                break
+        # Include sibling and parent metadata from the verified response. import_shipped_orders
+        # still admits only shipped orders and the proven originals of shipped children.
+        records = {int(row["order_id"]): row for row in group}
 
     # A split order may not be in the first response for a shared online number.
     for order_id in sorted(order_ids - records.keys()):

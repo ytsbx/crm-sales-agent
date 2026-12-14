@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from decimal import Decimal
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -9,13 +10,16 @@ from sqlalchemy import func, select
 
 from app.core.database import get_db
 from app.core.deps import get_current_user
-from app.core.errors import register_exception_handlers
+from app.core.errors import AppError, register_exception_handlers
 from app.core.jsonio import DecimalJSONResponse
 from app.modules.product.model import Product, Sku, SkuBundleComponent
 from app.modules.product.bundles import normalize_components, list_related_bundles, list_bundles
 from app.modules.product.jst_catalog_read import parse_page
+from app.modules.product.field_overrides import mark_manual_override
 from app.modules.product import jst_sync as sync
 from app.modules.integration.model import ExternalSyncWatermark
+from app.modules.pricing import service as pricing
+from app.modules.pricing.model import PriceRule
 from conftest import make_user
 from test_jst_product_sync import catalog, record
 
@@ -41,15 +45,38 @@ def test_invalid_components_reject_page(items):
     with pytest.raises(ValueError): normalize_components(bundle(items=items))
 
 
-def test_reader_does_not_emit_source_amounts_or_weights():
+def test_reader_keeps_bundle_prices_and_weight_but_only_component_identity_and_quantity():
     raw = bundle(cost_price='666', sale_price='999', weight=50,
                  items=[{'src_sku_id':'x','qty':10, 'sale_price':100}])
     result = parse_page({'page_index':1,'has_next':False,'datas':[raw]},1,kind='bundle')
     output = result['records'][0]
     assert output['items'] == [{'src_sku_id':'x','qty':10}]
-    assert not {'weight'} & output.keys()
+    assert output['weight'] == 50
     # 聚水潭两个价格现在要导入，组合商品也一样
     assert output['cost_price'] == '666' and output['sale_price'] == '999'
+
+
+@pytest.mark.anyio
+async def test_bundle_with_unmatched_component_does_not_supply_automatic_price(bundles):
+    db, session = bundles
+    PriceRule.__table__.create(db.get_bind(), checkfirst=True)
+    await sync.apply_records(session, [record()])
+    await sync.apply_records(session, [
+        bundle(cost_price='8', sale_price='12'),
+        bundle('PACK-2', cost_price='8', sale_price='12', items=[{'src_sku_id': 'SKU-1', 'qty': 1}]),
+    ], kind='bundle')
+    await session.commit()
+    incomplete, complete = db.scalars(select(Sku).where(Sku.jst_bundle_code.is_not(None)).order_by(Sku.id)).all()
+    customer = SimpleNamespace(id=1, level=None)
+    lookup = dict(customer=customer, quantity=Decimal(1), include_customer_specific=False)
+    result = await pricing.lookup_applicable_price(session, sku_id=incomplete.id, **lookup)
+    assert result['status'] == 'pending' and result['unit_price'] is None
+    assert 'UNKNOWN' in result['fallback_note']
+    quote_price = await pricing.lookup_applicable_price(session, sku_id=complete.id, **lookup)
+    assert Decimal(quote_price['unit_price_exact']) == Decimal('12')
+    with pytest.raises(AppError, match='人工核价') as error:
+        await pricing.calculate_price(session, sku_id=incomplete.id, quantity=Decimal(1))
+    assert error.value.http_status == 409
 
 
 @pytest.mark.anyio
@@ -59,12 +86,15 @@ async def test_bundle_replay_manual_data_and_composition_change(bundles):
     assert (await sync.apply_records(session,[bundle(cost_price=999,weight=88)],kind='bundle'))['created'] == 1
     await session.commit()
     sku=db.scalars(select(Sku).where(Sku.jst_bundle_code=='PACK-1')).one()
-    assert sku.unit=='' and sku.weight is None and sku.carton_extra_labor_cost is None
+    assert sku.unit=='' and sku.weight==Decimal('88') and sku.carton_extra_labor_cost is None
+    assert (await sync.apply_records(session,[bundle(cost_price=999,weight=89)],kind='bundle'))['updated'] == 1
+    assert sku.weight == Decimal('89')
     sku.weight=Decimal('1.234');sku.unit_package_volume=Decimal('0.0123');sku.carton_extra_labor_cost=Decimal('7.89')
+    mark_manual_override(sku, 'weight', user_id=1)
     await session.commit()
     result=await sync.apply_records(session,[bundle(cost_price=888,weight=99)],kind='bundle');await session.commit()
     # 组成没变、手工字段没被覆盖，但聚水潭成本从 999 变 888 要计一次价格更新
-    assert result == {'created':0,'updated':1,'skipped':0}
+    assert result == {'created':0,'updated':2,'skipped':0}
     assert db.scalar(select(func.count()).select_from(SkuBundleComponent))==2
     assert sku.weight==Decimal('1.234') and sku.unit_package_volume==Decimal('0.0123') and sku.carton_extra_labor_cost==Decimal('7.89')
     changed=bundle(items=[{'src_sku_id':'SKU-1','qty':'10'}])
@@ -120,7 +150,7 @@ async def test_bad_page_rolls_back_components_and_does_not_restore_deleted(bundl
 async def test_bundle_api_permissions_and_source_guard(bundles):
     from app.modules.product.router import router
     db,session=bundles
-    await sync.apply_records(session,[bundle()],kind='bundle');await session.commit()
+    await sync.apply_records(session,[bundle(cost_price='9.45', sale_price='11.50')],kind='bundle');await session.commit()
     sku=db.scalars(select(Sku)).one()
     app=FastAPI(default_response_class=DecimalJSONResponse);app.include_router(router);register_exception_handlers(app)
     app.dependency_overrides[get_db]=lambda:session
@@ -132,6 +162,13 @@ async def test_bundle_api_permissions_and_source_guard(bundles):
         permissions('product:view','product:manage')
         result=await client.get(f'/products/{sku.product_id}/bundles?page=1&page_size=1')
         assert result.status_code==200 and result.json()['data']['total']==1
+        row = result.json()['data']['items'][0]
+        assert row['factory_cost'] is None and Decimal(str(row['sale_price'])) == Decimal('11.50')
+        permissions('product:view','product:manage','price:manage')
+        focused=await client.get(f'/products/{sku.product_id}/bundles?bundle_id={sku.id}')
+        assert Decimal(str(focused.json()['data']['items'][0]['factory_cost'])) == Decimal('9.45')
+        unrelated=await client.get(f'/products/{sku.product_id}/bundles?bundle_id={sku.id+1}')
+        assert unrelated.json()['data']['items'] == []
         assert (await client.patch(f'/skus/{sku.id}',json={'sku_code':'x'})).status_code==409
         assert (await client.patch(f'/skus/{sku.id}',json={'name':'x'})).status_code==409
         assert (await client.patch(f'/skus/{sku.id}',json={'weight':'3.45'})).status_code==409

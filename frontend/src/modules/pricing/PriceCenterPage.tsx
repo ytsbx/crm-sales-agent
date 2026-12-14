@@ -620,6 +620,8 @@ export default function PriceCenterPage() {
   const [historyPageSize, setHistoryPageSize] = useState(20)
 
   const skusQuery = useQuery({ queryKey: ['skus-for-pricing'], queryFn: listSkusForPricing })
+  const selectedCostSku = skusQuery.data?.find(sku => sku.id === costSkuId)
+  const canEditCost = canManage && selectedCostSku?.source_price_readonly === false
   const customersQuery = useQuery({
     // 客户选择器必须服务端搜索；只取前 100 条会让合法客户在第 101 条后
     // 永远无法从价格中心发起查价（Issue #19）。
@@ -1274,16 +1276,13 @@ export default function PriceCenterPage() {
                   filter={optionMatcher}
                   style={{ width: 360 }}
                 />
-                {canManage && (
-                  <>
-                    <Button type="primary"
-                      theme="outline"
-                      disabled={!costSkuId}
-                      onClick={() => setCostVisible(true)}
-                    >
-                      新增价格
-                    </Button>
-                  </>
+                {canEditCost && (
+                  <Button type="primary" theme="outline" onClick={() => setCostVisible(true)}>
+                    新增价格
+                  </Button>
+                )}
+                {selectedCostSku?.source_price_readonly && (
+                  <span>出厂价和基本售价由聚水潭同步，请在聚水潭修改。</span>
                 )}
               </div>
               {costSkuId && canManage && <SkuPackingCostPanel key={costSkuId} skuId={costSkuId} />}
@@ -1338,7 +1337,7 @@ export default function PriceCenterPage() {
                       if (alreadyStopped || naturallyExpired) {
                         return <span style={{ color: 'var(--semi-color-text-2)' }}>-</span>
                       }
-                      if (!canManage) return <span style={{ color: 'var(--semi-color-text-2)' }}>-</span>
+                      if (!canEditCost) return <span style={{ color: 'var(--semi-color-text-2)' }}>-</span>
                       return (
                         <Popconfirm
                           title="停用这条价格？"
@@ -1790,7 +1789,7 @@ export default function PriceCenterPage() {
       <Modal
         width={520}
         title="新增价格"
-        visible={costVisible}
+        visible={costVisible && canEditCost}
         onCancel={() => setCostVisible(false)}
         onOk={() => costMutation.mutate()}
         confirmLoading={costMutation.isPending}

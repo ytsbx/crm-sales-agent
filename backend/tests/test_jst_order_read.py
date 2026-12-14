@@ -6,17 +6,104 @@ import pytest
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
+from app.modules.customer.stage import historical_order_counts_map
 from app.modules.integration.model import ExternalRecord
 from app.modules.order import jst_order_read, jst_order_sync
 from app.modules.order.jst_after_sales import import_after_sales
 from app.modules.order.router import get_jst_order_detail, get_jst_order_shipment, list_jst_orders
-from app.modules.order.jst_order_store import JstOrder, import_orders, read_orders
+from app.modules.order.jst_order_store import JstOrder, import_orders, import_shipped_orders, read_orders
 from app.modules.order.model import SalesOrder
 from app.modules.customer.model import Customer
 from app.modules.shipment.model import JstDrpLink, JstShipment, JstShipmentItem
+from app.modules.shipment.service import list_shipments
 from conftest import SyncSessionAsAsync, make_engine
 
 DAY = date(2026, 12, 10)
+
+
+@pytest.mark.anyio
+async def test_verified_jst_split_counts_original_once_and_keeps_visible_batches(monkeypatch):
+    engine = make_engine()
+    for model in (JstOrder, JstShipment, JstShipmentItem, ExternalRecord):
+        model.__table__.create(engine, checkfirst=True)
+    root, first, second = 7108383, 7108480, 7108481
+    first_stamp = datetime(2026, 12, 10, 1, tzinfo=UTC)
+    rows = [
+        {"o_id": oid, "status": status, "is_split": split, "shop_id": "7", "so_id": "source-order",
+         "outer_pay_id": payment, "order_date": "2026-12-10 00:15:00", "type": "普通订单",
+         "pay_amount": amount, "paid_amount": amount}
+        for oid, status, split, payment, amount in [
+            (root, "Split", None, "same-payment", "118"),
+            (first, "Sent", True, "same-payment", "0"),
+            (second, "Sent", True, "same-payment", "118"),
+            (7108490, "Sent", False, "same-payment", "22"),
+            (7108491, "Sent", True, "another-payment", "33"),
+        ]
+    ]
+    response = {"code": 0, "page_index": 1, "has_next": False, "orders": rows}
+    records = jst_order_read.parse_page(response, 1)["items"]
+    verified = jst_order_read.with_original_orders(records)
+    assert [row.get("original_order_id") for row in verified] == [None, root, root, None, None]
+    ambiguous = jst_order_read.with_original_orders(records + [
+        {**records[0], "order_id": "7108384"},
+    ])
+    assert all(row.get("original_order_id") is None for row in ambiguous)
+    assert all(row.get("original_order_id") is None
+               for row in jst_order_read.with_original_orders(records[1:]))
+
+    with Session(engine) as raw:
+        db = SyncSessionAsAsync(raw)
+        raw.add(Customer(id=10, name="隔离拆单客户"))
+        raw.add_all([
+            JstShipment(id=1, io_id=13791856, o_id=first, so_id="source-order", shop_id="7",
+                        status="Confirmed", io_date=first_stamp, sales_owner_id=2, customer_id=10),
+            JstShipment(id=2, io_id=13791857, o_id=second, so_id="source-order", shop_id="7",
+                        status="Confirmed", io_date=first_stamp + timedelta(days=1), sales_owner_id=3, customer_id=10),
+            JstShipment(id=3, io_id=13791858, o_id=first, so_id="source-order", shop_id="7",
+                        status="Delete", io_date=first_stamp, sales_owner_id=2, customer_id=10),
+        ])
+        raw.commit()
+        assert (await import_shipped_orders(db, verified, captured_at=first_stamp,
+                                           offline_shop_ids={"7"}))["changed"] == 3
+        # A newer incremental response without the parent cannot erase the verified link.
+        await import_shipped_orders(db, records[1:3], captured_at=first_stamp + timedelta(minutes=1),
+                                   offline_shop_ids={"7"})
+        raw.commit()
+        assert raw.get(JstOrder, first).payload["original_order_id"] == root
+        assert raw.get(JstOrder, first).payload["split_checked"] is True
+        assert "source_payment_id" not in raw.get(JstOrder, first).payload
+        monkeypatch.setattr(jst_order_sync.settings, "jst_order_sync_enabled", False)
+        full = SimpleNamespace(id=2, data_scope="all")
+        scoped = SimpleNamespace(id=2, data_scope="self")
+        later = DAY + timedelta(days=1)
+
+        listing = (await list_jst_orders(DAY, DAY, page=1, page_size=1, online_no=str(second),
+                                         user=full, session=db))["data"]
+        order, = listing["items"]
+        assert listing["total"] == 1
+        assert order["order_id"] == str(root) and order["paid_amount"] == "118"
+        assert [batch["outbound_no"] for batch in order["shipments"]] == ["13791856", "13791857"]
+        assert (await list_jst_orders(later, later, page=1, page_size=20, online_no=None,
+                                      user=full, session=db))["data"]["total"] == 0
+        detail = (await get_jst_order_detail(second, full, db))["data"]
+        assert detail["order_id"] == str(root)
+        assert [batch["internal_order_no"] for batch in detail["shipments"]] == [str(first), str(second)]
+        assert (await get_jst_order_shipment(root, 2, full, db))["data"]["items"] == []
+        restricted = (await get_jst_order_detail(root, scoped, db))["data"]
+        assert [batch["outbound_no"] for batch in restricted["shipments"]] == ["13791856"]
+        assert restricted["paid_amount"] is None and restricted["order_snapshot_restricted"]
+        with pytest.raises(AppError):
+            await get_jst_order_detail(second, scoped, db)
+        with pytest.raises(AppError):
+            await get_jst_order_shipment(root, 2, scoped, db)
+        assert (await historical_order_counts_map(db, [10])) == {10: 1}
+        items, count, _ = await list_shipments(db, customer_id=10, jst_o_id=root)
+        assert count == 2 and {item["io_id"] for item in items} == {13791856, 13791857}
+        assert {item["original_order_id"] for item in items} == {root}
+        raw.add(SalesOrder(order_no="old-linked-crm-order", customer_id=10, jst_o_id=str(second)))
+        raw.flush()
+        assert (await historical_order_counts_map(db, [10])) == {10: 1}
+    engine.dispose()
 
 
 def test_order_page_accepts_waiting_orders_and_drops_personal_fields():

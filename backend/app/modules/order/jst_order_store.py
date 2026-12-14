@@ -7,7 +7,8 @@ from pathlib import Path
 from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 
-from sqlalchemy import BigInteger, DateTime, JSON, String, cast, exists, func, literal, or_, select
+from sqlalchemy import BigInteger, DateTime, JSON, String, Text, case, cast, exists, func, literal, or_, select
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Mapped, mapped_column
@@ -54,7 +55,8 @@ class JstOrder(Base):
 
 ORDER_FIELDS = (
     "shop", "shop_id", "status", "order_type", "buyer_id", "distributor_id", "sales_staff_name",
-    "amount", "paid_amount", "paid_at", "unsupported_currency", "distributor_name",
+    "amount", "freight", "paid_amount", "paid_at", "unsupported_currency", "distributor_name",
+    "is_split",
 )
 
 
@@ -74,6 +76,9 @@ async def import_orders(session, records: list[dict], *, captured_at: datetime, 
         if ordered_at.tzinfo is None:
             ordered_at = ordered_at.replace(tzinfo=BUSINESS_TZ)
         payload = {field: row.get(field) for field in ORDER_FIELDS}
+        for field in ("original_order_id", "split_checked"):
+            if row.get(field):
+                payload[field] = row[field]
         payload["items"] = [
             {field: item.get(field) for field in ("sku", "name", "quantity")} for item in row.get("items", [])
         ]
@@ -88,11 +93,25 @@ async def import_orders(session, records: list[dict], *, captured_at: datetime, 
     changed = 0
     for offset in range(0, len(db_rows), 500):
         stmt = insert(JstOrder).values(db_rows[offset:offset + 500])
+        payload = stmt.excluded.payload
+        for field in ("original_order_id", "split_checked"):
+            old = JstOrder.payload[field].as_string()
+            if insert is sqlite_insert:
+                copied = func.json_set(payload, f"$.{field}", func.json(JstOrder.payload.op("->")(field)))
+            else:
+                copied = cast(func.jsonb_set(
+                    cast(payload, JSONB), cast([field], ARRAY(Text)),
+                    cast(JstOrder.payload[field], JSONB),
+                ), JSON)
+            payload = case(
+                (stmt.excluded.payload[field].as_string().is_(None) & old.is_not(None), copied),
+                else_=payload,
+            )
         result = await session.execute(stmt.on_conflict_do_update(
             index_elements=[JstOrder.order_id],
             set_={field: getattr(stmt.excluded, field) for field in (
-                "ordered_at", "online_order_no", "synced_at", "payload",
-            )},
+                "ordered_at", "online_order_no", "synced_at",
+            )} | {"payload": payload},
             where=JstOrder.synced_at < stmt.excluded.synced_at,
         ))
         changed += result.rowcount
@@ -101,6 +120,27 @@ async def import_orders(session, records: list[dict], *, captured_at: datetime, 
 
 def confirmed_outbound_filters():
     return JstShipment.status == "Confirmed", JstShipment.io_date.is_not(None)
+
+
+def original_order_id(order=JstOrder):
+    return cast(order.payload["original_order_id"].as_string(), BigInteger)
+
+
+def shipment_order_key():
+    return func.coalesce(original_order_id(), JstShipment.o_id)
+
+
+def grouped_outbound(roots, *, owner_ids=None, include_cancelled=True):
+    """Read visible physical batches for logical orders, retaining child IDs."""
+    key = shipment_order_key()
+    stmt = (select(key, JstShipment).outerjoin(JstOrder, JstOrder.order_id == JstShipment.o_id)
+            .where(key.in_(roots), *confirmed_outbound_filters()))
+    if owner_ids is not None:
+        stmt = stmt.where(JstShipment.o_id.in_(assigned_orders_stmt(owner_ids)))
+    if not include_cancelled:
+        status = JstOrder.payload["status"].as_string()
+        stmt = stmt.where(or_(status.is_(None), status.not_in(("Cancelled", "SentCancelled", "Delete"))))
+    return stmt.order_by(JstShipment.io_date, JstShipment.id)
 
 
 async def shipped_order_ids(session, order_ids: list[int]) -> set[int]:
@@ -112,9 +152,21 @@ async def shipped_order_ids(session, order_ids: list[int]) -> set[int]:
 
 
 async def import_shipped_orders(session, records: list[dict], *, captured_at: datetime, offline_shop_ids: set[str]) -> dict:
-    eligible = await shipped_order_ids(session, [int(row["order_id"]) for row in records])
+    incoming_ids = {int(row["order_id"]) for row in records}
+    eligible = await shipped_order_ids(session, list(incoming_ids))
+    roots = {row["original_order_id"] for row in records if int(row["order_id"]) in eligible
+             and row.get("original_order_id")}
+    # A payment-only update may contain the original without any of its shipped children.
+    remaining = incoming_ids - eligible - roots
+    if remaining:
+        parent = original_order_id()
+        roots.update((await session.scalars(
+            select(parent).join(JstShipment, JstShipment.o_id == JstOrder.order_id)
+            .where(parent.in_(remaining), *confirmed_outbound_filters()).distinct(),
+        )).all())
+    accepted = eligible | roots
     return await import_orders(
-        session, [row for row in records if int(row["order_id"]) in eligible],
+        session, [row for row in records if int(row["order_id"]) in accepted],
         captured_at=captured_at, offline_shop_ids=offline_shop_ids,
     )
 
@@ -186,25 +238,28 @@ async def read_orders(
         crm_match = None
     if shipped_only:
         # Apply the date range after picking the first batch so a later batch cannot re-list the order.
-        first_outbound = (
-            select(JstShipment.o_id, func.min(JstShipment.io_date).label("first_shipped_at"))
-            .where(*confirmed_outbound_filters(), JstShipment.o_id.is_not(None), JstShipment.io_date < end_at)
-            .group_by(JstShipment.o_id)
-            .subquery()
-        )
-        listing = (
-            select(first_outbound.c.o_id.label("record_id"), first_outbound.c.first_shipped_at.label("ordered_at"),
-                   literal("jst").label("origin"))
-            .outerjoin(JstOrder, first_outbound.c.o_id == JstOrder.order_id)
-            .where(*external_scope, first_outbound.c.first_shipped_at >= start_at)
-        )
+        key = shipment_order_key()
+        batches = (select(key.label("order_key"), JstShipment.o_id, JstShipment.io_date)
+                   .outerjoin(JstOrder, JstOrder.order_id == JstShipment.o_id)
+                   .where(*confirmed_outbound_filters(), JstShipment.o_id.is_not(None), *external_scope))
         if assigned_ids is not None:
-            listing = listing.where(first_outbound.c.o_id.in_(assigned_ids))
+            batches = batches.where(JstShipment.o_id.in_(assigned_ids))
+        batch_rows = batches.cte()
+        listing = (
+            select(batch_rows.c.order_key.label("record_id"), func.min(batch_rows.c.io_date).label("ordered_at"),
+                   literal("jst").label("origin"))
+            .where(batch_rows.c.io_date < end_at)
+            .group_by(batch_rows.c.order_key)
+            .having(func.min(batch_rows.c.io_date) >= start_at)
+        )
         if kw:
+            metadata_match = select(JstOrder.order_id).where(jst_metadata_match)
+            matching_roots = select(batch_rows.c.order_key).where(or_(
+                cast(batch_rows.c.o_id, String).ilike(kw), batch_rows.c.o_id.in_(metadata_match),
+                batch_rows.c.order_key.in_(metadata_match), batch_rows.c.o_id.in_(shipment_match),
+            ))
             listing = listing.where(or_(
-                cast(first_outbound.c.o_id, String).ilike(kw),
-                jst_metadata_match,
-                first_outbound.c.o_id.in_(shipment_match),
+                cast(batch_rows.c.order_key, String).ilike(kw), batch_rows.c.order_key.in_(matching_roots),
             ))
     else:
         if assigned_ids is not None:
@@ -257,6 +312,8 @@ async def read_orders(
     for key in keys:
         if key.origin == "jst":
             order = by_external.get(key.record_id)
+            if shipped_only and owner_ids is not None and order and order.payload.get("status") == "Split":
+                order = None  # A parent snapshot can include goods from children outside the viewer's scope.
             payload = (order.payload or {}) if order else {}
             result.append({
                 **payload, "origin": "jst", "order_id": str(key.record_id),

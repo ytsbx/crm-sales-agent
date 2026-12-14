@@ -1,13 +1,10 @@
-import { Link } from 'react-router-dom'
-import { customerRuleLevelLabel } from '../../shared/customer-level'
 import { useMemo, useState, type ReactNode } from 'react'
-import { Button, Input, InputNumber, Select, SideSheet, Toast } from '@douyinfe/semi-ui'
+import { Button, Image, Input, InputNumber, Select, SideSheet, Toast } from '@douyinfe/semi-ui'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { getBusinessPrices } from '../../shared/api/pricing'
 import { updateProduct, updateSku } from '../../shared/api/product'
 import { listDepartments } from '../../shared/api/system'
-import { formatBeijingTime } from '../../shared/beijing-time'
 import { displayName } from '../../shared/display-name'
 import { formatUnitPrice } from '../../shared/components/money'
 import { usePermissions } from '../../shared/hooks/permissions'
@@ -40,25 +37,20 @@ function isEmptyValue(value: FieldValue) {
   return false
 }
 
-function Field({ label, value }: { label: string; value: FieldValue }) {
-  const empty = isEmptyValue(value)
+function Field({ label, value, wide = false }: { label: string; value: FieldValue; wide?: boolean }) {
   return (
-    <div className="product-sales-field">
+    <div className={wide ? 'product-sales-field is-wide' : 'product-sales-field'}>
       <dt>{label}</dt>
-      <dd className={empty ? 'product-sales-empty' : undefined}>
-        {empty ? '未填写' : value}
-      </dd>
+      <dd>{isEmptyValue(value) ? null : value}</dd>
     </div>
   )
 }
 
-function FieldGroup({ title, children, cols = 3 }: {
-  title: string; children: ReactNode; cols?: 1 | 2 | 3
-}) {
+function FieldGroup({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="product-sales-section" aria-label={title}>
       <h3>{title}</h3>
-      <dl className={`product-sales-fields product-sales-fields--col${cols}`}>{children}</dl>
+      <dl className="product-sales-fields">{children}</dl>
     </section>
   )
 }
@@ -123,18 +115,17 @@ export default function ProductSalesCard({
   onSkuChange: (id: number) => void
   onImages: (sku: Sku) => void
   cartonSize?: string
-  innerCartonSize?: string
 }) {
   const { can } = usePermissions()
   const queryClient = useQueryClient()
   const [editing, setEditing] = useState(false)
-  const [controlDetails, setControlDetails] = useState(false)
   const [form, setForm] = useState<CardForm>(EMPTY_FORM)
 
   const canReadCost = can('price:manage')
   const canEdit = can('product:manage')
   const skuId = sku?.id
-  const sourceSku = Boolean(sku?.jst_id || sku?.jst_bundle_code)
+  const sourceCatalogSku = Boolean(sku?.jst_id)
+  const sourceSku = sourceCatalogSku || Boolean(sku?.jst_bundle_code)
 
   const prices = useQuery({
     queryKey: ['business-prices', skuId],
@@ -228,8 +219,8 @@ export default function ProductSalesCard({
           if (!equal) patch[key] = next === '' ? null : next
         }
         if (!sourceSku) put('specification', form.specification.trim(), sku.specification)
+        if (!sourceCatalogSku) put('color', form.color.trim(), sku.color)
         {
-          put('color', form.color.trim(), sku.color)
           put('material', form.material.trim(), sku.material)
           put('carton_qty', form.carton_qty, sku.carton_qty)
           for (const key of ['carton_length', 'carton_width', 'carton_height'] as const) {
@@ -240,7 +231,7 @@ export default function ProductSalesCard({
           put('moq', form.moq, sku.moq)
         }
         put('unit_gross_weight', form.unit_gross_weight, sku.unit_gross_weight)
-        put('unit_net_weight', form.unit_net_weight, sku.unit_net_weight)
+        if (!sourceCatalogSku) put('unit_net_weight', form.unit_net_weight, sku.unit_net_weight)
         const attributes = Object.fromEntries(Object.entries(form.material_attributes).filter(([, value]) => value != null)) as Record<string, number>
         const previous = sku.material_attributes ?? {}
         if (Object.keys(attributes).length !== Object.keys(previous).length || Object.entries(attributes).some(([key, value]) => value !== previous[key])) {
@@ -282,141 +273,110 @@ export default function ProductSalesCard({
   return (
     <div className="product-sales-page">
       <div className="product-sales-card">
-        <div className="product-sales-head">
-          <span className="card-title">产品信息卡</span>
-          <div className="product-sales-head-actions">
-            {skus.length > 1 && <Select
-            aria-label="选择产品规格"
-            className="product-sales-select"
-            value={skuId}
-            optionList={skus.map(item => ({
-              value: item.id,
-              label: item.name && item.name !== item.sku_code ? `${item.sku_code} · ${displayName(item.name)}` : item.sku_code,
-            }))}
-              onChange={value => onSkuChange(Number(value))}
-            />}
-            {canEdit && sku && <Button theme="borderless" size="small" onClick={openEditor}>编辑资料</Button>}
+        <aside className="product-sales-summary" aria-label="商品概况">
+          {photo && sku ? (
+            <button
+              type="button"
+              className="product-sales-photo"
+              onClick={() => onImages(sku)}
+              aria-label="查看产品图片"
+            >
+              <img src={photo} alt={skuName || productName} loading="lazy" referrerPolicy="no-referrer" />
+            </button>
+          ) : (
+            <div className="product-sales-photo">
+              {photo
+                ? <Image src={photo} alt={productName} referrerPolicy="no-referrer" width="100%" height="100%" />
+                : <span>暂无图片</span>}
+            </div>
+          )}
+          <div className="product-sales-identity">
+            <h2>{skuName || productName}</h2>
+            <p className="product-sales-code">{sku ? `商品编码 ${sku.sku_code}` : '商品编码未维护'}</p>
+            {sku && skuName && skuName !== productName && (
+              <p className="product-sales-code">所属款式 {productName}</p>
+            )}
           </div>
-        </div>
-        <div className="product-sales-hero">
-        <div className="product-sales-overview">
-        {photo && (sku ? (
-          <button
-            type="button"
-            className="product-sales-photo"
-            onClick={() => onImages(sku)}
-            title="查看产品图片"
-            aria-label="查看产品图片"
-          >
-            <img src={photo} alt={skuName || productName} loading="lazy" referrerPolicy="no-referrer" />
-          </button>
-        ) : (
-          <div className="product-sales-photo">
-            <img src={photo} alt={productName} loading="lazy" referrerPolicy="no-referrer" />
-          </div>
-        ))}
-        <div className="product-sales-summary">
-          <p className="product-sales-code">
-            {sku ? `产品编码 ${sku.sku_code}` : '产品编码未维护'}
-            {sku && skuName && skuName !== productName ? `　·　所属款式 ${productName}` : ''}
-          </p>
-          <h2>{skuName || productName}</h2>
           {sku && (
             <dl className="product-sales-prices" aria-label="销售价格">
               {canReadCost && (
                 <div className={`is-internal${costPrice == null ? ' is-empty' : ''}`}>
                   <dt>出厂价</dt>
-                  <dd>
-                    {costPrice == null ? (priceStatus ?? '未维护') : formatUnitPrice(costPrice, 'CNY')}
-                    <small>聚水潭 · 成本价</small>
-                  </dd>
+                  <dd>{costPrice == null ? (priceStatus ?? '未维护') : formatUnitPrice(costPrice, 'CNY')}</dd>
                 </div>
               )}
-              <div className={basicPrice == null ? 'is-empty' : undefined}>
+              <div className={`product-sales-basic-price${basicPrice == null ? ' is-empty' : ''}`}>
                 <dt>基本售价</dt>
-                <dd>
-                  {basicPrice == null ? (priceStatus ?? '未维护') : formatUnitPrice(basicPrice, 'CNY')}
-                  <small>聚水潭 · 基本售价</small>
-                </dd>
+                <dd>{basicPrice == null ? (priceStatus ?? '未维护') : formatUnitPrice(basicPrice, 'CNY')}</dd>
               </div>
               <div className={control?.state === 'single' ? undefined : 'is-empty'}>
-                <dt>
-                  控价（最低保护价）
-                </dt>
-                <dd>
-                  {controlLabel}
-                  <small>当前有效控价</small>
-                  {canReadCost && <Button size="small" theme="borderless" onClick={() => setControlDetails(true)}>查看控价规则</Button>}
-                </dd>
+                <dt>控价（最低保护价）</dt>
+                <dd>{controlLabel}</dd>
               </div>
               {canReadCost && (
                 <div className={`is-internal${grossMargin == null ? ' is-empty' : ''}`}>
                   <dt>毛利率</dt>
                   <dd className={grossMargin != null && grossMargin < 0.2 ? 'is-danger' : undefined}>
                     {grossMargin == null ? '未维护' : `${(grossMargin * 100).toFixed(1)}%`}
-                    <small>自动算</small>
                   </dd>
                 </div>
               )}
             </dl>
           )}
-        </div>
-        </div>
-        </div>
+          {(skus.length > 1 || (canEdit && sku)) && (
+            <div className="product-sales-head-actions">
+              {skus.length > 1 && <Select
+                aria-label="选择产品规格"
+                className="product-sales-select"
+                value={skuId}
+                optionList={skus.map(item => ({
+                  value: item.id,
+                  label: item.name && item.name !== item.sku_code ? `${item.sku_code} · ${displayName(item.name)}` : item.sku_code,
+                }))}
+                onChange={value => onSkuChange(Number(value))}
+              />}
+              {canEdit && sku && <Button theme="outline" onClick={openEditor}>编辑资料</Button>}
+            </div>
+          )}
+        </aside>
 
         <div className="product-sales-grid">
-          <FieldGroup title="产品资料" cols={1}>
+          <FieldGroup title="产品资料">
+            {product.short_name && <Field label="简称" value={product.short_name} />}
             <Field label="归属部门" value={departmentName} />
-            <Field label="尺寸规格" value={sku?.specification} />
-            <Field label="颜色" value={sku?.color} />
-            <Field label="材质（只写卖点式描述）" value={sku?.material} />
-            <Field label="标配清单（名称+外径/长度，不写克重）" value={sku?.standard_package} />
+            {!sourceSku && <Field label="尺寸规格" value={sku?.specification} />}
+            {!sourceCatalogSku && <Field label="颜色" value={sku?.color} />}
+            <Field label="材质" value={sku?.material} />
+            <Field label="标配清单" value={sku?.standard_package} wide />
+            {MATERIAL_OPTIONS.filter(option => sku?.material_attributes?.[option.value] != null).map(option => (
+              <Field key={option.value} label={`${option.label}(${option.unit})`} value={sku?.material_attributes?.[option.value]} />
+            ))}
           </FieldGroup>
 
-          <FieldGroup
-            title="包装与交付"
-            cols={1}
-          >
-            <Field label="装箱数(个/箱)" value={sku?.carton_qty == null ? null : `${sku.carton_qty} ${sku.unit || '个'}/箱`} />
-            <Field label="箱规 长*宽*高(cm)" value={cartonSize || null} />
+          <FieldGroup title="包装与交付">
+            <Field label="装箱数" value={sku?.carton_qty == null ? null : `${sku.carton_qty} ${sku.unit || '个'}/箱`} />
+            <Field label="箱规（长 × 宽 × 高）" value={cartonSize || null} />
             <Field label="整箱毛重(kg)" value={sku?.carton_weight == null ? null : `${sku.carton_weight} kg`} />
             <Field label="单件毛重(kg)" value={sku?.unit_gross_weight} />
-            <Field label="单件净重(kg)" value={sku?.unit_net_weight} />
+            {!sourceCatalogSku && <Field label="单件净重(kg)" value={sku?.unit_net_weight} />}
             <Field label="起订量" value={sku?.moq} />
             <Field label="交期(天)" value={sku?.lead_time_days == null ? null : `${sku.lead_time_days} 天`} />
           </FieldGroup>
 
-          {Object.keys(sku?.material_attributes ?? {}).length > 0 && <FieldGroup title="材料属性" cols={1}>
-            {MATERIAL_OPTIONS.filter(option => sku?.material_attributes?.[option.value] != null).map(option => <Field key={option.value} label={`${option.label}(${option.unit})`} value={sku?.material_attributes?.[option.value]} />)}
-          </FieldGroup>}
-
-          <FieldGroup title="销售话术" cols={1}>
+          <FieldGroup title="销售话术">
             <Field label="卖点1" value={sku?.selling_point_1} />
             <Field label="卖点2" value={sku?.selling_point_2} />
             <Field label="卖点3" value={sku?.selling_point_3} />
-            <Field label="适用场景" value={sku?.usage_scenario} />
-            <Field label="对标竞品/差异点" value={sku?.competitor_diff} />
+            <Field label="适用场景" value={sku?.usage_scenario} wide />
+            <Field label="对标竞品/差异点" value={sku?.competitor_diff} wide />
           </FieldGroup>
 
-          <FieldGroup title="更新与备注" cols={1}>
-            <Field label="最后更新" value={product.updated_at ? formatBeijingTime(product.updated_at) : null} />
+          <FieldGroup title="审核与备注">
             <Field label="审核人" value={sku?.reviewer} />
-            <Field label="备注" value={product.remark} />
+            <Field label="产品备注" value={product.remark} wide />
           </FieldGroup>
         </div>
       </div>
-
-      <SideSheet title="当前有效控价" visible={controlDetails} onCancel={() => setControlDetails(false)} width="min(560px, 100vw)">
-        <p>仅显示当前有效规则；客户专属等级的控价在选定客户后匹配。</p>
-        {control?.state === 'conflict' && <p role="alert">存在重复生效规则，请先到价格中心处理冲突。</p>}
-        {(control?.rules ?? []).map(rule => <div key={rule.id} style={{ padding: '12px 0', borderBottom: '1px solid var(--crm-card-border)' }}>
-          <strong>规则 #{rule.id} · {rule.customer_level ? customerRuleLevelLabel(rule.customer_level) : '全部客户等级'}</strong>
-          <p>控价：{rule.minimum_price == null ? '未维护' : formatUnitPrice(rule.minimum_price, 'CNY')}</p>
-          <span>{rule.effective_from || '立即生效'} ～ {rule.effective_to || '长期有效'}</span>
-        </div>)}
-        {!control?.rules.length && <p>暂无当前有效控价。</p>}
-        <p><Link to="/prices?tab=rules">前往价格中心管理控价规则</Link></p>
-      </SideSheet>
 
       <SideSheet
         title="编辑产品信息卡"
@@ -432,9 +392,6 @@ export default function ProductSalesCard({
         )}
       >
         <div className="product-sales-edit-form">
-          {sourceSku && <p className="product-sales-edit-note">产品编码、名称、图片、尺寸规格和价格由聚水潭同步，在 CRM 中只读。</p>}
-          <label><span>产品编码</span><Input value={sku?.sku_code ?? ''} readOnly /></label>
-          <label><span>产品名称（对外叫法）</span><Input value={skuName || productName} readOnly /></label>
           <label>
             <span>归属部门</span>
             <Select
@@ -445,8 +402,8 @@ export default function ProductSalesCard({
               onChange={value => set('department_id', value == null ? null : Number(value))}
             />
           </label>
-          <label><span>尺寸规格</span><Input value={form.specification} readOnly={sourceSku} onChange={value => set('specification', value)} /></label>
-          <label><span>颜色</span><Input value={form.color} onChange={value => set('color', value)} /></label>
+          {!sourceSku && <label><span>尺寸规格</span><Input value={form.specification} onChange={value => set('specification', value)} /></label>}
+          {!sourceCatalogSku && <label><span>颜色</span><Input value={form.color} onChange={value => set('color', value)} /></label>}
           <label><span>材质（只写卖点式描述）</span><Input value={form.material} onChange={value => set('material', value)} /></label>
           <label>
             <span>标配清单（名称+外径/长度，不写克重）</span>
@@ -463,8 +420,9 @@ export default function ProductSalesCard({
             <div>{(['carton_length', 'carton_width', 'carton_height'] as const).map((key, index) => <InputNumber key={key} aria-label={['箱长(cm)', '箱宽(cm)', '箱高(cm)'][index]} placeholder={['长', '宽', '高'][index]} value={form[key] ?? undefined} min={0} max={99999999.9999} precision={4} onChange={value => set(key, typeof value === 'number' ? value : null)} />)}</div>
           </div>
           <label><span>整箱毛重(kg)</span><InputNumber value={form.carton_weight ?? undefined} min={0} max={999999999.999} precision={3} onChange={value => set('carton_weight', typeof value === 'number' ? value : null)} /></label>
-          <p className="product-sales-edit-note">单件毛重含单件包装；单件净重仅指产品本身。箱规为外箱尺寸。</p>
-          {(['unit_gross_weight', 'unit_net_weight'] as const).map((key, index) => <label key={key}><span>{index === 0 ? '单件毛重(kg)' : '单件净重(kg)'}</span><InputNumber value={form[key] ?? undefined} min={0.001} max={999999999.999} precision={3} onChange={value => set(key, typeof value === 'number' ? value : null)} /></label>)}
+          <p className="product-sales-edit-note">单件毛重含单件包装。箱规为外箱尺寸。{!sourceCatalogSku && '单件净重仅指产品本身。'}</p>
+          <label><span>单件毛重(kg)</span><InputNumber value={form.unit_gross_weight ?? undefined} min={0.001} max={999999999.999} precision={3} onChange={value => set('unit_gross_weight', typeof value === 'number' ? value : null)} /></label>
+          {!sourceCatalogSku && <label><span>单件净重(kg)</span><InputNumber value={form.unit_net_weight ?? undefined} min={0.001} max={999999999.999} precision={3} onChange={value => set('unit_net_weight', typeof value === 'number' ? value : null)} /></label>}
           <div className="product-sales-edit-form">
             <span>材料属性（选填，空项不保存）</span>
             <Select aria-label="添加材料属性" placeholder="添加材料属性" value={undefined} optionList={MATERIAL_OPTIONS.filter(option => !(option.value in form.material_attributes)).map(option => ({ value: option.value, label: option.label }))} onChange={value => { if (typeof value === 'string') set('material_attributes', { ...form.material_attributes, [value]: null }) }} />
@@ -509,7 +467,6 @@ export default function ProductSalesCard({
             <Input value={form.competitor_diff}
               onChange={value => set('competitor_diff', value)} />
           </label>
-          <label><span>最后更新</span><Input value={product.updated_at ? formatBeijingTime(product.updated_at) : ''} readOnly /></label>
           <label>
             <span>审核人</span>
             <Input value={form.reviewer} maxLength={64}
@@ -517,9 +474,6 @@ export default function ProductSalesCard({
           </label>
           <label><span>备注</span><Input value={form.remark} onChange={value => set('remark', value)} /></label>
 
-          <p className="product-sales-edit-note">
-            出厂价取聚水潭成本价，基本售价取聚水潭销售价；控价为系统最低保护价，在价格中心维护。毛利率 =（基本售价 − 出厂价）÷ 基本售价。
-          </p>
         </div>
       </SideSheet>
     </div>

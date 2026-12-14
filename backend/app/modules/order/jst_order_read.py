@@ -58,7 +58,11 @@ def parse_page(result, page):
             "distributor_name": (str(row.get("drp_from") or "").strip() or None),
             "sales_staff_name": row.get("order_staff_name"),
             "status": row.get("status"), "order_type": row.get("type"),
+            "is_split": row.get("is_split") is True,
+            # Used only while verifying a complete source lookup. Never stored or returned by CRM.
+            "source_payment_id": str(row.get("outer_pay_id") or "").strip() or None,
             "amount": _decimal(row.get("pay_amount")) if cny else None,
+            "freight": _decimal(row.get("freight")) if cny else None,
             "paid_amount": paid_amount,
             "paid_at": _timestamp(row.get("pay_date")) if paid_amount is not None and Decimal(paid_amount) > 0 else None,
             "unsupported_currency": not cny,
@@ -69,6 +73,23 @@ def parse_page(result, page):
             ],
         })
     return {"items": orders, "has_next": data["has_next"]}
+
+
+def with_original_orders(records):
+    """Resolve split children only against a unique original in a complete source lookup."""
+    originals = {}
+    for row in records:
+        key = (row.get("shop_id"), row.get("online_order_no"), row.get("source_payment_id"))
+        if all(key) and key[0] != "0" and row.get("status") == "Split" and not row.get("is_split"):
+            originals.setdefault(key, set()).add(int(row["order_id"]))
+    result = []
+    for row in records:
+        key = (row.get("shop_id"), row.get("online_order_no"), row.get("source_payment_id"))
+        parents = originals.get(key, set())
+        if row.get("is_split") and len(parents) == 1:
+            row = {**row, "original_order_id": next(iter(parents))}
+        result.append({**row, "split_checked": True})
+    return result
 
 
 def parse_after_sale_page(result, page):

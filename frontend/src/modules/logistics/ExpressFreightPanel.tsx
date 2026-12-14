@@ -10,9 +10,10 @@ import SectionCard from '../../shared/components/SectionCard'
 import { useDebouncedValue } from '../../shared/use-debounced-value'
 import { useAuthStore } from '../../shared/store/auth'
 import { freightQuantityPlan, type FreightMode } from './freight-quantity'
+import FreightHistory from './FreightHistory'
 import './express-freight.css'
 
-type Catalog = { version: string; notice: string; origins: string[]; provinces: string[]; destination_cities: Record<string, string[]> }
+type Catalog = { version: string; notice: string; origins: string[]; provinces: string[]; destination_cities: Record<string, string[]>; freight_history_available?: boolean; freight_projection_available?: boolean }
 type Measurements = { length_cm: number | null; width_cm: number | null; height_cm: number | null; weight_kg: number | null }
 type Option = { provider: string; total: string | number; calibration?: {baseline_total: number | string} }
 export type FreightFeedback = {
@@ -61,6 +62,10 @@ export default function ExpressFreightPanel({ quoteItems, onApply, initialSkuId,
     ...(plan.full ? [{label:mode==='carton'?`整箱（${cartonQty}${unit}/箱）`:mode==='manual'?'手填包裹':'单件包裹',...measurements,package_count:plan.full}] : []),
     ...(plan.tail ? [{label:`尾箱（${plan.tail}${unit}）`,...tailMeasurements,package_count:1}] : []),
   ]
+  const hasPackedVolume = !plan.error && packages.length > 0 && packages.every(pkg =>
+    [pkg.length_cm, pkg.width_cm, pkg.height_cm].every(value => Number(value) > 0 && Number(value) <= 1000))
+  const packedVolume = hasPackedVolume ? packages.reduce((total, pkg) =>
+    total + Number(pkg.length_cm) * Number(pkg.width_cm) * Number(pkg.height_cm) * pkg.package_count / 1_000_000, 0) : undefined
   const cities = catalog.data?.destination_cities?.[province] ?? []
   const destination = cities.length === 1 ? cities[0] : city
   const validDestination = cities.includes(destination)
@@ -142,7 +147,10 @@ export default function ExpressFreightPanel({ quoteItems, onApply, initialSkuId,
       </div>
     </SectionCard>
     <div className="freight-results">
-      <div className="freight-result-heading"><h3>运费参考</h3><span>人民币 · {catalog.data?.version || '参考报价表'}</span></div>
+      {catalog.data && catalog.data.freight_history_available !== false && <FreightHistory skuId={mode === 'manual' ? undefined : skuId} origin={origin} province={province}
+        city={validDestination ? destination : ''} quantity={count} userId={userId} packedVolume={packedVolume}
+        projectionAvailable={catalog.data.freight_projection_available !== false} />}
+      <div className="freight-result-heading"><h3>快递试算</h3><span>人民币 · {catalog.data?.version || '参考报价表'}</span></div>
       {!result && <div className="freight-empty freight-next-step" role="status">
         <strong>{resultStatus}</strong>
         {validDestination && packagingBlocked && !packaging.isFetching && <>

@@ -137,7 +137,6 @@ async def start_inquiry_approval(
     from app.modules.inquiry import service as inquiry_service
 
     inquiry = await inquiry_service.get_visible_or_404(session, user, inquiry_id)
-    oa_inquiry.require_submittable(inquiry)
 
     # 提交前的必填项检查（2026-10-16 补，后端侧）：判据见 `missing_submit_fields`。
     # 只拦**提交**，不拦保存草稿：草稿本来就允许暂缺（同一份文档的明确要求）。

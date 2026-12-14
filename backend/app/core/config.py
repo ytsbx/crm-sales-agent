@@ -6,7 +6,7 @@
 from functools import lru_cache
 from secrets import token_urlsafe
 
-from pydantic import Field, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     satisfaction_public_origin: str = ""
     # 生产默认关闭调试；本地需要文档时显式设置 DEBUG=1。
     debug: bool = False
+    freight_history_file: str = ""
+    freight_projection_file: str = ""
 
     # 数据库。默认 PostgreSQL；改 MySQL 只需换这一行连接串。
     database_url: str = "postgresql+asyncpg://zhaorongkai@127.0.0.1:5432/crm_sales_agent"
@@ -203,6 +205,12 @@ class Settings(BaseSettings):
     jst_order_sync_enabled: bool = False
     jst_order_sync_minutes: int = Field(default=5, ge=1, le=1440)
     jst_order_sync_lookback_minutes: int = Field(default=60, ge=1, le=10080)
+    # Explicitly scoped to one synthetic order under the legacy sandbox host.
+    jst_legacy_sandbox_order_id: int = 0
+    jst_legacy_sandbox_shop_id: int = 0
+    jst_legacy_sandbox_partner_id: str = ""
+    jst_legacy_sandbox_partner_key: SecretStr = SecretStr("")
+    jst_legacy_sandbox_token: SecretStr = SecretStr("")
     jst_shipment_business_label: str = "月结"
     jst_shipment_max_pages: int = Field(default=200, ge=1, le=2000)
     erp_base_url: str = ""

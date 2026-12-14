@@ -280,9 +280,28 @@ async def _attachments(session: AsyncSession, user, inquiry: CustomInquiry, file
     return uploaded
 
 
-def require_submittable(inquiry):
-    if getattr(inquiry, 'status', 'open') not in {'open', 'developing'}:
-        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, '只有待评估、开发中的需求可以发起询价审批；已归档或已转出的需求请查看原记录', 409)
+async def require_submittable(session: AsyncSession, inquiry: CustomInquiry):
+    status = getattr(inquiry, "status", "open")
+    if status in {"open", "developing"}:
+        return
+    if status == "converted" and inquiry.superseded_at is None:
+        from app.modules.quote.model import Quote, QuoteItem, QuoteVersion
+
+        draft = await session.scalar(
+            select(Quote.id)
+            .join(QuoteVersion, QuoteVersion.id == Quote.current_version_id)
+            .join(QuoteItem, QuoteItem.quote_version_id == QuoteVersion.id)
+            .where(QuoteItem.inquiry_id == inquiry.id, Quote.status == "draft",
+                   Quote.deleted_at.is_(None), QuoteVersion.sent_at.is_(None))
+            .limit(1)
+        )
+        if draft is not None:
+            return
+    raise AppError(
+        ErrorCode.STATUS_NOT_ALLOWED,
+        "待评估、开发中或仍关联内部报价草稿的询价可以提交 OA；请在当前需求版本操作",
+        409,
+    )
 
 
 async def start_inquiry_approval(session: AsyncSession, current_user, inquiry: CustomInquiry,
@@ -301,7 +320,7 @@ async def start_inquiry_approval(session: AsyncSession, current_user, inquiry: C
 
     # Lock the business row as well: two first submissions have no approval row to lock.
     await session.get(CustomInquiry, inquiry.id, with_for_update=True, populate_existing=True)
-    require_submittable(inquiry)
+    await require_submittable(session, inquiry)
     latest = await latest_inquiry_row(session, inquiry.id, for_update=True)
     if await review_stuck_submission(session, latest):
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "上一次 OA 发起结果待核对，请先到 OA 核对", 409)

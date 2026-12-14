@@ -47,6 +47,7 @@ def serialize_product(product: Product, *, sku_count: int = 0) -> dict:
         "product_category_code": product.product_category_code,
         "style_category_code": product.style_category_code,
         "source_image_url": product.source_image_url,
+        "jst_style_image_url": product.jst_style_image_url,
         "manual_fields": product.manual_fields or {},
         "description": product.description,
         "knowledge": product.knowledge,
@@ -118,6 +119,7 @@ def serialize_sku(sku: Sku, *, product_name: str | None = None) -> dict:
         "manual_fields": sku.manual_fields or {},
         "name": sku.name,
         "specification": sku.specification,
+        "jst_remark": sku.jst_remark,
         "color": sku.color,
         "material": sku.material,
         "length": _number(sku.length),
@@ -289,7 +291,11 @@ def build_sku_overview_stmt(
                         Sku.name.ilike(like),
                         Sku.specification.ilike(like),
                     ))
-    if status and status != "all":
+    if status in ("standby", "jst_disabled"):
+        stmt = stmt.where(Sku.jst_enabled == (0 if status == "standby" else -1))
+    elif status == "local_disabled":
+        stmt = stmt.where(Sku.status == "disabled", Sku.jst_enabled.is_(None))
+    elif status and status != "all":
         stmt = stmt.where(Sku.status == status)
     if sku_type == "single":
         stmt = stmt.where(Sku.jst_bundle_code.is_(None))

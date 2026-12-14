@@ -44,6 +44,7 @@ function render({city='杭州',count='27',mode='carton',tail={length_cm:'50',wid
   '../../shared/use-debounced-value':{useDebouncedValue:value=>value},
   '../../shared/store/auth':{useAuthStore:select=>select({user:{id:7}})},
   './freight-quantity':quantity,
+  './FreightHistory':()=>null,
   './express-freight.css':{},
  })
  const html=renderToStaticMarkup(React.createElement(Panel,props))

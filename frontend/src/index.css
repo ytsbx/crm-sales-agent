@@ -2634,12 +2634,6 @@ button.notice-item-main {
   border-bottom: 0 !important;
 }
 
-.product-row-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  white-space: nowrap;
-}
 /* 产品编辑弹窗把图片墙并进同一张表单：左边资料，右边图片；窄屏再竖排。 */
 .product-edit-modal .semi-modal {
   max-width: calc(100vw - 32px);
@@ -12103,17 +12097,25 @@ table:not(.semi-table) td.cell-right {
 .bundle-total { color: var(--crm-text-3); font-size: 12px; }
 .bundle-list { display: flex; flex-direction: column; gap: 18px; }
 .bundle-card { border: 1px solid var(--crm-border); border-radius: 12px; overflow: hidden; background: var(--crm-bg-container, #fff); }
-.bundle-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; padding: 18px 22px; background: #f8faff; border-bottom: 1px solid #edf0f6; }
-.bundle-card-heading { min-width: 0; flex: 1; }
+.bundle-card-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 24px; padding: 18px 22px; background: #f8faff; border-bottom: 1px solid #edf0f6; }
+.bundle-card-heading { min-width: min(210px, 100%); flex: 1; }
 .bundle-card-title { display: flex; align-items: flex-start; gap: 12px; }
 .bundle-card-title h3 { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.7; color: var(--crm-text); overflow-wrap: anywhere; }
 .bundle-card-title .semi-tag { flex: none; margin-top: 3px; }
 .bundle-card-meta { display: flex; flex-wrap: wrap; column-gap: 24px; row-gap: 5px; margin-top: 7px; color: var(--crm-text-3); font-size: 12px; line-height: 1.6; }
-.bundle-card-actions { display: flex; align-items: center; gap: 16px; flex: none; padding-top: 4px; }
+.bundle-card-actions { display: flex; align-items: center; gap: 12px; flex: none; }
 .bundle-card-body { padding: 16px 22px 20px; }
+.bundle-card-summary { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 12px 20px; margin-bottom: 12px; }
+.bundle-card-summary .bundle-image-list { flex: 0 1 auto; max-width: 100%; margin-bottom: 0; }
+.bundle-card-facts { flex: 1 1 300px; min-width: 0; }
+.bundle-card-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr)); gap: 10px; margin: 0; }
+.bundle-card-metrics > div { padding: 10px 12px; border-radius: 8px; background: var(--crm-surface-low); }
+.bundle-card-metrics dt { color: var(--crm-text-3); font-size: 12px; }
+.bundle-card-metrics dd { margin: 4px 0 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.bundle-card-remark { margin: 10px 0 0; color: var(--crm-text-2); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .bundle-components-heading { color: var(--crm-text-2); font-size: 12px; font-weight: 500; margin-bottom: 12px; }
 .bundle-components-heading span { color: var(--crm-text-3); font-weight: 400; margin-left: 8px; }
-.bundle-components { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.bundle-components { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; }
 .bundle-component { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 0; border: 1px solid #e9edf4; border-radius: 8px; background: #fff; transition: border-color .15s ease, box-shadow .15s ease; }
 .bundle-component:hover { border-color: #c9d7ee; box-shadow: 0 2px 8px rgba(49, 88, 149, .06); }
 .bundle-component-link { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; min-width: 0; padding: 12px 14px; color: inherit; text-decoration: none; border-radius: inherit; }

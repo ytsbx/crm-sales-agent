@@ -224,6 +224,7 @@ export interface PricingSkuOption {
   moq?: number | null
   unit?: string | null
   weight?: number | null
+  source_price_readonly?: boolean
 }
 
 export interface PricingResult {

@@ -1205,6 +1205,8 @@ async def list_shipments(session: AsyncSession, *, date_from=None, date_to=None,
                          board_only: bool = False,
                          board_owner_ids: list[int] | None = None,
                          customer_unassigned: bool = False):
+    from app.modules.order.jst_order_store import JstOrder, original_order_id, shipment_order_key
+
     stmt = select(JstShipment)
     if queue_kind == "customer":
         # 2026-12-11 主人口径：待确认（WaitConfirm）也可以挂客户，后面单子作废再从客户那边取消；
@@ -1244,7 +1246,10 @@ async def list_shipments(session: AsyncSession, *, date_from=None, date_to=None,
     if customer_id:
         stmt = stmt.where(JstShipment.customer_id == customer_id)
     if jst_o_id is not None:
-        stmt = stmt.where(JstShipment.o_id == jst_o_id)
+        root = await session.scalar(select(original_order_id()).where(JstOrder.order_id == jst_o_id))
+        stmt = stmt.outerjoin(JstOrder, JstOrder.order_id == JstShipment.o_id).where(
+            shipment_order_key() == (root or jst_o_id),
+        )
     if sales_owner_id:
         stmt = stmt.where(JstShipment.sales_owner_id == sales_owner_id)
     if owner_none:
@@ -1333,12 +1338,20 @@ async def list_shipments(session: AsyncSession, *, date_from=None, date_to=None,
     orders = await order_link_map(session, [r.o_id for r in rows])
     distributors = await distributor_name_map(session, [r.o_id for r in rows])
     item_map = await shipment_items_map(session, [r.id for r in rows])
+    originals = {}
+    order_ids = {r.o_id for r in rows if r.o_id}
+    if customer_id and order_ids:
+        parent = original_order_id()
+        originals = dict((await session.execute(select(JstOrder.order_id, parent).where(
+            JstOrder.order_id.in_(order_ids), parent.is_not(None),
+        ))).all())
     return [
-        serialize_shipment(r, customer_name=customers.get(r.customer_id), sales_name=users.get(r.sales_owner_id),
+        {**serialize_shipment(r, customer_name=customers.get(r.customer_id), sales_name=users.get(r.sales_owner_id),
                            crm_order_id=(orders.get(str(r.o_id)) or (None, None))[0],
                            crm_order_no=(orders.get(str(r.o_id)) or (None, None))[1],
                            distributor_name=distributors.get(str(r.o_id)),
-                           items=item_map.get(r.id, []))
+                           items=item_map.get(r.id, [])),
+         **({"original_order_id": originals[r.o_id]} if r.o_id in originals else {})}
         for r in rows
     ], total, Decimal(str(goods_amount_total)).quantize(Decimal("0.01"))
 
@@ -1675,24 +1688,39 @@ async def _board_rankings(
 
 
 async def _board_amounts(session: AsyncSession, rows: list[JstShipment]):
+    from app.modules.order.jst_order_store import JstOrder, original_order_id, shipment_order_key
     from app.modules.order.jst_paid import supply_paid_amounts
 
     # 2026-12-11 主人口径：待确认（WaitConfirm）也按已付金额计入，不再只算已确认；
     # rows 本身已排除作废/删除态。
     supply_orders = {r.o_id for r in rows if r.o_id is not None
                      and SUPPLY_KEYWORD in (r.order_type or "")}
-    # 已付金额归到全局最早建单的有效出库单，确认后不迁日，分批只记一次。
+    order_keys = {}
     first_shipments = {}
+    supply_amounts = {}
     if supply_orders:
+        parent = original_order_id()
+        verified = dict((await session.execute(
+            select(JstOrder.order_id, parent)
+            .where(JstOrder.order_id.in_(supply_orders), parent.is_not(None)),
+        )).all())
+        order_keys = {oid: verified.get(oid, oid) for oid in supply_orders}
+        roots = set(order_keys.values())
+        children = select(JstOrder.order_id).where(parent.in_(roots))
+        # 供销实付取原单，归到所有子单中源建单最早的有效出库批次。
         first_rows = (await session.execute(
-            select(JstShipment.o_id, JstShipment.id)
-            .where(JstShipment.o_id.in_(supply_orders), JstShipment.status.notin_(BOARD_VOID_STATUSES),
+            select(shipment_order_key(), JstShipment.id)
+            .outerjoin(JstOrder, JstOrder.order_id == JstShipment.o_id)
+            .where(or_(JstShipment.o_id.in_(roots), JstShipment.o_id.in_(children)),
+                   JstShipment.status.notin_(BOARD_VOID_STATUSES),
                    _supply_shipment_filter(), _board_created_column().is_not(None))
             .order_by(_board_created_column(), JstShipment.id)
         )).all()
-        for oid, shipment_id in first_rows:
-            first_shipments.setdefault(oid, shipment_id)
-    supply_amounts = await supply_paid_amounts(session, supply_orders)
+        first_by_root = {}
+        for root, shipment_id in first_rows:
+            first_by_root.setdefault(root, shipment_id)
+        first_shipments = {oid: first_by_root[root] for oid, root in order_keys.items() if root in first_by_root}
+        supply_amounts = await supply_paid_amounts(session, roots)
 
     counted_amounts = {}
     for row in rows:
@@ -1701,8 +1729,10 @@ async def _board_amounts(session: AsyncSession, rows: list[JstShipment]):
             # 聚水潭单上的 pay_amount 已经是商品+运费-优惠后的应收，和供销的已付金额同一"钱"的口径。
             if row.pay_amount is not None:
                 counted_amounts[row.id] = row.pay_amount
-        elif first_shipments.get(row.o_id) == row.id and row.o_id in supply_amounts:
-            counted_amounts[row.id] = supply_amounts[row.o_id]
+        elif first_shipments.get(row.o_id) == row.id:
+            amount = supply_amounts.get(order_keys[row.o_id])
+            if amount is not None:
+                counted_amounts[row.id] = amount
     return counted_amounts, first_shipments
 
 
