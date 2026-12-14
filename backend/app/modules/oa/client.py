@@ -198,9 +198,16 @@ async def validate_sso_session(grant_id: str) -> dict:
     return result
 
 
-async def finish_dingtalk_binding(attempt: str, **result) -> None:
+async def finish_dingtalk_binding(attempt: str, **result) -> dict:
     body = json.dumps({"attempt": attempt, **result}, separators=(",", ":")).encode()
-    await _request("POST", "/sso/binding-result/", body=body, content_type="application/json")
+    return await _request("POST", "/sso/binding-result/", body=body, content_type="application/json")
+
+
+async def check_dingtalk_binding(attempt: str) -> None:
+    """建号前确认 OA 仍接受本次授权。"""
+    result = await finish_dingtalk_binding(attempt, check_only=True)
+    if not isinstance(result, dict) or result.get("accepted") is not True:
+        raise OaError("天初 OA 未确认本次授权，请重新打开客户管理")
 
 
 async def unlink_sso_session(grant_id: str) -> None:
