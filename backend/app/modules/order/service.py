@@ -1341,35 +1341,6 @@ async def ship_shipment_batch(
     )
 
 
-async def cancel_shipment_batch(
-    session: AsyncSession, batch: OrderShipmentBatch
-) -> None:
-    """取消一个还没发货的批次。
-
-    第九批 §9.6：这里原来**没有加锁**，和排批次 / 实发并发时会读到过期状态。
-    现在按统一顺序拿锁（先订单、后批次），再判状态。
-    """
-    await _lock_order_row(session, batch.order_id)
-    batch = (
-        await session.execute(
-            select(OrderShipmentBatch)
-            .where(OrderShipmentBatch.id == batch.id)
-            .with_for_update()
-            .execution_options(populate_existing=True)
-        )
-    ).scalar_one()
-    if batch.status == "shipped":
-        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "已发货的批次不能取消，请走退换流程")
-    if batch.status == "cancelled":
-        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "该批次已取消")
-    batch.status = "cancelled"
-    # 批次取消 → 撤掉它的动态节点，否则会凭空冒出个逾期的"第 N 批发货"
-    from app.modules.order import milestones as milestones_svc
-
-    await milestones_svc.drop_batch_node(session, batch.order_id, batch.batch_no)
-    await session.flush()
-
-
 async def record_external_order_id(
     session: AsyncSession, *, order_id: int, external_id: str, system_type: str = "MES"
 ) -> None:
@@ -1452,9 +1423,3 @@ async def order_context(session: AsyncSession, orders: list[SalesOrder]) -> dict
         "return_offsets": return_offsets,
         "counts": counts,
     }
-
-
-async def plan_summary(session: AsyncSession, plan: ReceivablePlan) -> dict:
-    from app.modules.payment import service as payment_service
-
-    return await payment_service.serialize_plan(session, plan)

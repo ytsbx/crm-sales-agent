@@ -51,7 +51,7 @@ from app.core.database import get_db
 from app.core.deps import CurrentUser, client_ip, require_permission
 from app.core.data_scope import ensure_in_scope, scoped_owner_ids
 from app.core.errors import AppError, ErrorCode
-from app.core.response import ok, page_data, paginate
+from app.core.response import ok, page_data
 from app.modules.customer.model import Customer
 from app.modules.erp import collection as collect_svc
 from app.modules.erp import reconcile as recon_svc
@@ -64,7 +64,6 @@ from app.modules.erp.schema import (
     MappingReplayRequest,
     OrderPushRequest,
     ReconcileRunRequest,
-    ReconcileRequest,
     SourceVerifyRequest,
     StatusWebhookRequest,
 )
@@ -80,7 +79,7 @@ from app.modules.integration.vocab import (
     MATCH_CONFLICT,
     MATCH_PENDING,
 )
-from app.modules.integration.model import ExternalObjectMapping, FinancialAdjustment
+from app.modules.integration.model import ExternalObjectMapping
 from app.modules.order import service as order_service
 from app.modules.order.model import SalesOrder, SalesOrderItem
 from app.modules.product.model import Sku
@@ -105,41 +104,6 @@ def _translate(error: Exception) -> AppError:
             return AppError(ErrorCode.ERP_SYNC_FAILED, str(error), status)
         return AppError(ErrorCode.ERP_SYNC_FAILED, str(error), 502)
     return AppError(ErrorCode.ERP_SYNC_FAILED, f"ERP/MES 同步失败：{error}", 502)
-
-
-@legacy_orders.get("/integrations/erp/financial-adjustments")
-async def list_financial_adjustments(
-    order_id: int | None = None,
-    status: str | None = None,
-    page: int = Query(1, ge=1),
-    page_size: int = Query(20, ge=1, le=200),
-    user: CurrentUser = Depends(require_permission("order:view")),
-    session: AsyncSession = Depends(get_db),
-):
-    """退款/应收调整台账；只读，原始回款记录不在此接口被改写。"""
-    stmt = select(FinancialAdjustment).outerjoin(
-        SalesOrder, SalesOrder.id == FinancialAdjustment.order_id
-    )
-    owner_ids = await scoped_owner_ids(session, user)
-    if owner_ids is not None:
-        # 未匹配订单的调整没有可验证的负责人，只能由全量数据范围用户处理。
-        # 有限范围用户不得借此接口读取全公司的退款金额和原因。
-        stmt = stmt.where(SalesOrder.owner_id.in_(owner_ids))
-    if order_id is not None:
-        stmt = stmt.where(FinancialAdjustment.order_id == order_id)
-    if status:
-        stmt = stmt.where(FinancialAdjustment.status == status)
-    rows, total = await paginate(
-        session, stmt.order_by(FinancialAdjustment.id.desc()), page, page_size
-    )
-    return ok(
-        page_data(
-            [recon_svc.serialize_financial_adjustment(row) for row in rows],
-            total,
-            page,
-            page_size,
-        )
-    )
 
 
 def translate_erp_error(error: Exception) -> AppError:
@@ -306,41 +270,6 @@ async def sync_order(
         business_id=order.id,
         after={"pushed": result["pushed"], "erp_order_id": result.get("erp_order_id")},
         ip=None,
-    )
-    await session.commit()
-    return ok(result, result["message"])
-
-
-@legacy_orders.post("/integrations/erp/orders/{order_id}/reconcile")
-async def reconcile_order(
-    order_id: int,
-    payload: ReconcileRequest,
-    request: Request,
-    user: CurrentUser = Depends(require_permission("order:manage")),
-    session: AsyncSession = Depends(get_db),
-):
-    """推单结果未知的恢复出口：人工在外部系统核对到单号后登记回来。
-
-    为什么不自动查询：按我方单号反查"对方是否已建单"要依赖真实的接口合同
-    （聚水潭 / 企业 erp-bridge 的资料还没拿到），猜一个查询端点比不做更危险。
-    登记之后订单变成"已同步"，遗留的 sending/unknown 记录一并了结。
-    """
-    order = await order_service.get_visible_order(session, user, order_id, for_update=True)
-    try:
-        result = await svc.reconcile_push(
-            session, order=order, external_id=payload.external_id, operator_id=user.id
-        )
-    except (ErpNotConfigured, ErpError) as error:
-        await session.rollback()
-        raise _translate(error) from error
-    await write_audit(
-        session,
-        operator_id=user.id,
-        action="erp_reconcile_order",
-        business_type="order",
-        business_id=order.id,
-        after={"erp_order_id": result["erp_order_id"], "cleared": result["cleared"]},
-        ip=client_ip(request),
     )
     await session.commit()
     return ok(result, result["message"])

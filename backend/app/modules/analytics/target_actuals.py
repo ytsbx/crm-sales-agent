@@ -70,18 +70,6 @@ async def frozen_for(session: AsyncSession, period: str) -> dict[tuple[str, str]
     return {(row.scope_key, row.metric): row.actual_value for row in rows}
 
 
-async def frozen_periods(session: AsyncSession, year: int) -> set[str]:
-    """这一年已经结过账的期间（给界面标"这一期是存档值"）。"""
-    rows = (
-        await session.execute(
-            select(ActualSnapshot.period)
-            .where(ActualSnapshot.period.like(f"{year}-%"))
-            .distinct()
-        )
-    ).scalars().all()
-    return set(rows)
-
-
 async def frozen_map(
     session: AsyncSession, year: int
 ) -> dict[str, dict[tuple[str, str], Decimal]]:

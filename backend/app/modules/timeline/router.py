@@ -7,7 +7,6 @@
 """
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.data_scope import ensure_in_scope
@@ -17,18 +16,10 @@ from app.core.errors import AppError, ErrorCode
 from app.core.response import ok
 from app.modules.customer.model import Contact, Customer
 from app.modules.lead.model import Lead
-from app.modules.opportunity.model import Opportunity
-from app.modules.order.model import SalesOrder
 from app.modules.quote.model import Quote
 from app.modules.timeline.service import build_timeline
 
 router = APIRouter(tags=["Timeline"])
-
-
-async def _ensure_exists(session: AsyncSession, model, object_id: int, label: str) -> None:
-    row = (await session.execute(select(model.id).where(model.id == object_id))).first()
-    if row is None:
-        raise AppError(ErrorCode.NOT_FOUND, f"{label}不存在", 404)
 
 
 @router.get("/customers/{customer_id}/timeline")
@@ -49,18 +40,6 @@ async def customer_timeline(
 
     await assert_customer_in_scope(session, user, customer)
     return ok(await build_timeline(session, "customer", customer_id, user=user))
-
-
-async def opportunity_timeline(
-    opportunity_id: int,
-    user: CurrentUser = Depends(require_permission("opportunity:view")),
-    session: AsyncSession = Depends(get_db),
-):
-    opportunity = await session.get(Opportunity, opportunity_id)
-    if opportunity is None or opportunity.deleted_at is not None:
-        raise AppError(ErrorCode.NOT_FOUND, "商机不存在", 404)
-    await ensure_in_scope(session, user, owner_id=opportunity.owner_id, label="商机")
-    return ok(await build_timeline(session, "opportunity", opportunity_id, user=user))
 
 
 @router.get("/leads/{lead_id}/timeline")
@@ -92,18 +71,6 @@ async def quote_timeline(
         raise AppError(ErrorCode.NOT_FOUND, "报价单不存在", 404)
     await ensure_in_scope(session, user, owner_id=quote.owner_id, label="报价单")
     return ok(await build_timeline(session, "quote", quote_id, user=user))
-
-
-async def order_timeline(
-    order_id: int,
-    user: CurrentUser = Depends(require_permission("order:view")),
-    session: AsyncSession = Depends(get_db),
-):
-    order = await session.get(SalesOrder, order_id)
-    if order is None:
-        raise AppError(ErrorCode.NOT_FOUND, "订单不存在", 404)
-    await ensure_in_scope(session, user, owner_id=order.owner_id, label="订单")
-    return ok(await build_timeline(session, "order", order_id, user=user))
 
 
 @router.get("/contacts/{contact_id}/timeline")

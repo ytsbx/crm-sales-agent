@@ -259,7 +259,6 @@ export default function LeadListPage() {
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ['leads'] })
     void queryClient.invalidateQueries({ queryKey: ['customers'] })
-    void queryClient.invalidateQueries({ queryKey: ['opportunities'] })
   }
 
   const createMutation = useMutation({

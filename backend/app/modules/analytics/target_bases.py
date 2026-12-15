@@ -31,7 +31,6 @@ from datetime import UTC, datetime
 from decimal import Decimal
 
 from sqlalchemy import func, select, text
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.data_scope import scoped_owner_ids
@@ -272,31 +271,6 @@ async def _store_basis(
     row.computed_by = operator_id
     await session.flush()
     return row
-
-
-async def _freeze_basis(
-    year: int, *, replace: bool = False, operator_id: int | None = None
-) -> BasisSnapshot:
-    """把某年的基准算好并落库。
-
-    为什么用**自己的会话**：这是 GET 里的惰性写入，而请求会话（`get_db`）不提交，
-    写在请求会话里会随请求结束被回滚。并发两个请求同时冻结同一年时靠主键冲突兜底：
-    谁先落谁赢，后到的重读。
-    """
-    from app.core.database import SessionLocal
-
-    async with SessionLocal() as own:
-        try:
-            row = await _store_basis(own, year, replace=replace, operator_id=operator_id)
-            await own.commit()
-        except IntegrityError:
-            await own.rollback()
-            existing = await own.get(BasisSnapshot, year)
-            if existing is None:
-                raise
-            return existing
-        await own.refresh(row)
-        return row
 
 
 async def basis_for(

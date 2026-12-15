@@ -6,7 +6,6 @@ from datetime import UTC, datetime
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, File, Query, Request, UploadFile
-from fastapi.responses import FileResponse
 from sqlalchemy import delete, func, not_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -31,7 +30,6 @@ from app.modules.payment.model import (
     ReceivablePlan,
 )
 from app.modules.payment.schema import (
-    PaymentAction,
     PaymentAllocationUpdate,
     PaymentConfirm,
     PaymentCreate,
@@ -115,16 +113,6 @@ async def create_receivable(
     if not payload.order_id:
         raise AppError(ErrorCode.REQUIRED_FIELD_MISSING, "请指定 order_id")
     return await _create_plan(session, payload.order_id, payload, request, user)
-
-
-@router.get("/receivables/{plan_id}")
-async def get_receivable(
-    plan_id: int,
-    user: CurrentUser = Depends(require_permission("payment:view")),
-    session: AsyncSession = Depends(get_db),
-):
-    plan = await svc.get_visible_plan(session, user, plan_id)
-    return ok(await svc.serialize_plan(session, plan))
 
 
 async def _create_plan(session, order_id, payload, request, user):
@@ -627,65 +615,6 @@ async def mark_overdue(
     return ok(await svc.serialize_plan(session, plan), "已标记为逾期")
 
 
-@router.get("/payments")
-async def list_payments(
-    status: str | None = None,
-    order_id: int | None = None,
-    page: int = Query(1, ge=1),
-    page_size: int = Query(20, ge=1, le=200),
-    user: CurrentUser = Depends(require_permission("payment:view")),
-    session: AsyncSession = Depends(get_db),
-):
-    stmt = select(PaymentRecord)
-    # 同 list_receivables：可见性跟着订单走。
-    visible = await svc.visible_order_ids_stmt(session, user)
-    if visible is not None:
-        stmt = stmt.where(PaymentRecord.order_id.in_(visible))
-    if status:
-        stmt = stmt.where(PaymentRecord.status == status)
-    if order_id:
-        stmt = stmt.where(PaymentRecord.order_id == order_id)
-    rows, total = await paginate(session, stmt.order_by(PaymentRecord.id.desc()), page, page_size)
-    items = [await svc.serialize_payment(session, row) for row in rows]
-    return ok(page_data(items, total, page, page_size))
-
-
-@router.get("/payments/{payment_id}")
-async def get_payment(
-    payment_id: int,
-    user: CurrentUser = Depends(require_permission("payment:view")),
-    session: AsyncSession = Depends(get_db),
-):
-    record = await svc.get_visible_payment(session, user, payment_id)
-    return ok(await svc.serialize_payment(session, record))
-
-
-@router.get("/payments/{payment_id}/voucher")
-async def download_payment_voucher(
-    payment_id: int,
-    user: CurrentUser = Depends(require_permission("payment:view")),
-    session: AsyncSession = Depends(get_db),
-):
-    """下载回款凭证；权限与回款记录相同，销售与财务都按订单数据范围校验。"""
-    record = await svc.get_visible_payment(session, user, payment_id)
-    if not record.voucher_file_id:
-        raise AppError(ErrorCode.NOT_FOUND, "该回款还没有凭证", 404)
-    voucher = await session.get(FileRecord, record.voucher_file_id)
-    if voucher is None:
-        raise AppError(ErrorCode.NOT_FOUND, "回款凭证文件不存在", 404)
-    path = storage.absolute_path(voucher.object_key)
-    if not path.exists():
-        raise AppError(ErrorCode.NOT_FOUND, "回款凭证文件内容已丢失", 404)
-    from urllib.parse import quote
-
-    return FileResponse(
-        path,
-        media_type=voucher.mime_type or "application/octet-stream",
-        filename=voucher.file_name,
-        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(voucher.file_name)}"},
-    )
-
-
 @router.post("/payments/{payment_id}/voucher")
 async def upload_payment_voucher(
     payment_id: int,
@@ -742,95 +671,6 @@ async def upload_payment_voucher(
         await file_service.discard_unregistered_upload(session, object_key)
         raise
     return ok({"voucher_file_id": voucher.id, "voucher_file_name": voucher.file_name}, "凭证已上传")
-
-
-@router.delete("/payments/{payment_id}/voucher")
-async def delete_payment_voucher(
-    payment_id: int,
-    request: Request,
-    user: CurrentUser = Depends(require_permission("payment:manage")),
-    session: AsyncSession = Depends(get_db),
-):
-    """删掉待确认回款的凭证：**解除这条回款的关联**，文件本体只在没人再用它时才删。
-
-    第十一批 11.2 修：这个入口原先直接 `session.delete(FileRecord)` + 删磁盘文件，
-    **一道保护都没过**（通用删除入口那三道：已签/生成的原件、多对象引用、打样依据）。
-    于是同一份文件先当回款凭证、又被关联成"合同已签文件"时，删凭证会让**已签合同
-    的原件连带消失**，合同还显示"已签署"、已签文件列表却空了。
-
-    现在判据统一走 `file.service.inspect_file_usage`：有受保护引用直接拒；
-    别处还在用的**只解绑、不删文件**；只有确实没人用了才把文件记录和磁盘文件一起删。
-    """
-    record = await svc.get_visible_payment(session, user, payment_id, for_update=True)
-    if record.status != "pending":
-        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "回款确认、驳回或作废后不能删除凭证")
-    if not record.voucher_file_id:
-        raise AppError(ErrorCode.NOT_FOUND, "该回款还没有凭证", 404)
-
-    old_file_id = record.voucher_file_id
-    # 文件行**带锁**取：检查与删除之间不能让别的入口（例如合同登记签署）把这份
-    # 文件挂过去 —— 那正是"检查时没有引用、真正删除前又被人关联"的来路。
-    voucher = (
-        await session.execute(
-            select(FileRecord).where(FileRecord.id == old_file_id).with_for_update()
-        )
-    ).scalars().first()
-
-    usage = await file_service.inspect_file_usage(
-        session, old_file_id, exclude_payment_id=payment_id
-    )
-    if usage.protected is not None:
-        raise AppError(
-            ErrorCode.STATUS_NOT_ALLOWED,
-            f"这份文件同时是{usage.protected}，不能删除；"
-            "确需纠错请走对应的作废/修订流程，或先解除那一处关联",
-            422,
-        )
-
-    object_key = voucher.object_key if voucher is not None else None
-    record.voucher_file_id = None
-    # 别处还在用（业务附件 / 合同生成稿 / 单据生成稿 / 打样依据 / 另一条回款的凭证）
-    # 时**只解绑**：删文件等于一次影响好几个业务对象。
-    file_removed = not usage.shared
-    if file_removed and voucher is not None:
-        await session.delete(voucher)
-    await write_audit(
-        session,
-        operator_id=user.id,
-        action="remove_voucher",
-        business_type="payment",
-        business_id=record.id,
-        before={
-            "voucher_file_id": old_file_id,
-            "file_name": voucher.file_name if voucher else None,
-            # 记清这次是"解绑"还是"连文件一起删"——事后翻账要分得出来
-            "file_removed": file_removed,
-            "still_used_by": usage.other_holders,
-        },
-        ip=client_ip(request),
-    )
-    await session.commit()
-    if file_removed and object_key is not None:
-        # 数据库删除已提交。磁盘清理失败只能留下孤儿文件，不能把已成功的
-        # 删除返回成 500，否则客户端重试时只会得到“凭证不存在”。
-        try:
-            storage.delete_object(object_key)
-        except Exception:  # noqa: BLE001 —— 与通用文件删除保持相同的提交后清理语义
-            logger.warning(
-                "回款凭证 %s 已从库中删除，但磁盘原件清理失败：%s",
-                old_file_id,
-                object_key,
-                exc_info=True,
-            )
-    if file_removed:
-        return ok(
-            {"detached_only": False, "file_deleted": True},
-            "凭证已删除（该文件没有其他引用，文件本体一并清除）",
-        )
-    return ok(
-        {"detached_only": True, "file_deleted": False},
-        "已解除这条回款的凭证关联；该文件仍被其他业务使用，未删除",
-    )
 
 
 @router.put("/payments/{payment_id}/allocations")
@@ -1312,43 +1152,6 @@ async def confirm_payment(
     return ok(serialized, "财务已确认回款")
 
 
-@router.post("/payments/{payment_id}/reject")
-async def reject_payment(
-    payment_id: int,
-    payload: PaymentAction,
-    request: Request,
-    user: CurrentUser = Depends(require_permission("payment:manage")),
-    session: AsyncSession = Depends(get_db),
-):
-    """驳回回款。
-
-    同样走带锁的取记录：驳回不重算节点，但要与同一笔/同一节点的并发确认串行，
-    否则"一个确认一个驳回"会各自基于 pending 判断，两个都成功（终态被覆盖）。
-    """
-    record = await svc.get_visible_payment(session, user, payment_id, for_update=True)
-    svc.ensure_payment_pending(record)
-    record.status = "rejected"
-    await session.flush()
-    await write_audit(
-        session,
-        operator_id=user.id,
-        action="reject",
-        business_type="payment",
-        business_id=record.id,
-        before={"status": "pending"},
-        after={
-            "status": "rejected",
-            "comment": payload.comment,
-            "amount": record.received_amount,
-            "order_id": record.order_id,
-            "receivable_plan_id": record.receivable_plan_id,
-        },
-        ip=client_ip(request),
-    )
-    await session.commit()
-    return ok(await svc.serialize_payment(session, record), "已驳回该回款")
-
-
 @router.post("/payments/{payment_id}/void")
 async def void_payment(
     payment_id: int,
@@ -1525,14 +1328,3 @@ async def plan_payments(
         item["plan_allocated_amount_exact"] = str(amount)
         items.append(item)
     return ok(items)
-
-
-@router.get("/orders/{order_id}/finance-summary")
-async def finance_summary(
-    order_id: int,
-    user: CurrentUser = Depends(require_permission("payment:view")),
-    session: AsyncSession = Depends(get_db),
-):
-    await get_order_or_404(session, order_id)
-    await svc.assert_order_visible(session, user, order_id)
-    return ok(await svc.order_finance_summary(session, order_id))

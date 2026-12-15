@@ -41,7 +41,6 @@ export default function SampleFromSourceModal({ source, onClose }: { source: Sam
     }, sourceScope),
     onSuccess: row => {
       void client.invalidateQueries({ queryKey: ['samples'] })
-      void client.invalidateQueries({ queryKey: ['opportunity-records'] })
       Toast.success('打样申请已创建')
       onClose(); navigate(`/samples/${row.id}?oa=1`)
     },

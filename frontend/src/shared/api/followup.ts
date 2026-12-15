@@ -50,10 +50,6 @@ export function getCustomerTimeline(customerId: number) {
   return api.get<TimelineEvent[]>(`/customers/${customerId}/timeline`)
 }
 
-export function getOpportunityTimeline(opportunityId: number) {
-  return api.get<TimelineEvent[]>(`/opportunities/${opportunityId}/timeline`)
-}
-
 export function getLeadTimeline(leadId: number) {
   return api.get<TimelineEvent[]>(`/leads/${leadId}/timeline`)
 }

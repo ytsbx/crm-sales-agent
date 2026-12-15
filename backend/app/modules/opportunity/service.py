@@ -101,45 +101,6 @@ async def lock_stages(session: AsyncSession) -> None:
     await session.execute(select(OpportunityStage.id).with_for_update())
 
 
-async def ensure_stage_config_ok(session: AsyncSession, *, require_winner: bool = False) -> None:
-    """保存阶段配置**之前**，确认"存完之后整体还能被业务正确使用"（第十二批 12.3）。
-
-    当前业务按**单一销售流程**运行：成交阶段必须明确且唯一 —— 取成交阶段的代码
-    只会用一个。若配置里出现两个"成交标记"的阶段，业务入口一找就找到两条直接
-    500，而管理员那边保存是"成功"的，最难查。
-
-    规则：
-    - 成交标记（`is_win`）**最多一个**；
-    - 同一个阶段**不能既是成交又是失单**。
-
-    并发：调用方必须先 `lock_stages()`，否则两个管理员各自检查都通过、
-    提交后仍会合成冲突。
-    """
-    rows = (
-        await session.execute(select(OpportunityStage).order_by(OpportunityStage.id.asc()))
-    ).scalars().all()
-    wins = [row for row in rows if row.is_win]
-    if require_winner and not wins:
-        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "不能取消唯一的成交阶段", 422)
-    if len(wins) > 1:
-        names = "、".join(f"「{row.name}」" for row in wins)
-        raise AppError(
-            ErrorCode.PARAM_ERROR,
-            f"只能有一个成交阶段，现在是 {len(wins)} 个（{names}）；"
-            f"请先取消多余的成交标记再保存",
-            422,
-        )
-    for row in rows:
-        if row.is_win and row.status != "active":
-            raise AppError(ErrorCode.STATUS_NOT_ALLOWED, f"成交阶段「{row.name}」须保持启用", 422)
-        if row.is_win and row.is_loss:
-            raise AppError(
-                ErrorCode.PARAM_ERROR,
-                f"阶段「{row.name}」不能同时是成交和失单",
-                422,
-            )
-
-
 async def stage_map(session: AsyncSession) -> dict[int, OpportunityStage]:
     rows = (await session.execute(select(OpportunityStage))).scalars().all()
     return {stage.id: stage for stage in rows}
@@ -154,30 +115,6 @@ def serialize_stage(stage: OpportunityStage) -> dict:
         "is_win": stage.is_win,
         "is_loss": stage.is_loss,
         "status": stage.status,
-    }
-
-
-def serialize_stage_history_row(
-    row: "OpportunityStageHistory", stages: dict[int, OpportunityStage]
-) -> dict:
-    """阶段历史的一行（第十二批 12.4）。
-
-    `*_stage_missing`：这一步引用的阶段**现在不在配置里**（早年被物理删除留下的）。
-    按口径**不猜**一个名字补进去，但要如实说出来 —— 只给 `null` 的话前端只能显示空白，
-    看着像"系统把数据弄丢了"。新发生的不会再出现这种行：删除入口已改成停用。
-    """
-    from_stage = stages.get(row.from_stage_id) if row.from_stage_id else None
-    to_stage = stages.get(row.to_stage_id) if row.to_stage_id else None
-    return {
-        "id": row.id,
-        "from_stage": from_stage.name if from_stage else None,
-        "from_stage_missing": row.from_stage_id is not None and from_stage is None,
-        "to_stage": to_stage.name if to_stage else None,
-        "to_stage_missing": row.to_stage_id is not None and to_stage is None,
-        "remark": row.remark,
-        "entered_at": row.entered_at,
-        "left_at": row.left_at,
-        "duration_seconds": row.duration_seconds,
     }
 
 

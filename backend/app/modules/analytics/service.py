@@ -32,7 +32,7 @@ from app.modules.customer import service as customer_service
 from app.modules.followup.model import FollowUp
 from app.modules.lead.model import Lead
 from app.modules.lead.service import STATUS_LABEL as LEAD_STATUS_LABEL
-from app.modules.opportunity.model import LossReason, Opportunity, OpportunityStage
+from app.modules.opportunity.model import Opportunity, OpportunityStage
 from app.modules.opportunity.model import OpportunityStageHistory
 from app.modules.order.milestones import node_label
 from app.modules.order.model import ORDER_STATUS_LABEL
@@ -47,8 +47,6 @@ from app.modules.order.schedule import suggested_ship_date
 # 业务时间基准（第九批 §9.10）：归月 / 归年 / "今天"都收在 core/timebase
 from app.core.timebase import (
     business_day_start,
-    business_month,
-    business_year,
     month_key,
     now_business,
     to_business,
@@ -320,15 +318,6 @@ def _complete_order_amounts():
 
 def _month_order_terms(month_start: datetime):
     return SalesOrder.status != "cancelled", SalesOrder.created_at >= month_start
-
-
-def _settled_returns(month_start: datetime):
-    settled_date = func.coalesce(SalesReturn.refunded_at, SalesReturn.settled_at)
-    return (
-        select().select_from(SalesReturn)
-        .join(SalesOrder, SalesOrder.id == SalesReturn.order_id)
-        .where(SalesReturn.status.in_(("settled", "refunded")), settled_date >= month_start)
-    )
 
 
 def _goods_refund_expr():
@@ -989,151 +978,6 @@ async def my_tasks(session: AsyncSession, user: CurrentUser, limit: int = 10) ->
     ]
 
 
-async def risk_opportunities(
-    session: AsyncSession, user: CurrentUser, limit: int = 10
-) -> list[dict]:
-    """风险商机：预计成交日临近，或超过 14 天没更新。"""
-    today = today_business()
-    from app.modules.settings import service as settings_service
-
-    soon = today + timedelta(
-        days=int(
-            await settings_service.get_number(session, "opportunity_risk_days", "days", 7)
-        )
-    )
-    #: 念给用户看的"多久没更新"就用这个数（`risk_reason` 里引用），别再写死 14
-    stale_days = int(
-        await settings_service.get_number(session, "opportunity_stale_days", "days", 14)
-    )
-    stale = datetime.now(UTC) - timedelta(days=stale_days)
-    stmt = await _scope_filter(
-        select(Opportunity, OpportunityStage.name, Customer.name)
-        .join(OpportunityStage, OpportunityStage.id == Opportunity.stage_id)
-        .join(Customer, Customer.id == Opportunity.customer_id)
-        .where(
-            Opportunity.deleted_at.is_(None),
-            Opportunity.status == "open",
-            or_(
-                Opportunity.expected_close_date <= soon,
-                Opportunity.updated_at < stale,
-            ),
-        )
-        .order_by(
-            Opportunity.expected_close_date.is_(None).asc(),
-            Opportunity.expected_close_date.asc(),
-            Opportunity.id.desc(),
-        )
-        .limit(limit),
-        user,
-        Opportunity.owner_id,
-        session,
-    )
-    rows = (await session.execute(stmt)).all()
-    return [
-        {
-            "id": opp.id,
-            "title": opp.title,
-            "customer_name": customer_name,
-            "stage_name": stage_name,
-            "expected_amount": _f(opp.expected_amount),
-            "expected_close_date": opp.expected_close_date,
-            "days_left": (opp.expected_close_date - today).days
-            if opp.expected_close_date
-            else None,
-            "stale": bool(opp.updated_at and opp.updated_at < stale),
-            # ⚠️ 阈值必须**念出实际用的那个数**（2026-10-14 审查修）：原来写死
-            # "超过 14 天没有更新"，而阈值来自可配的 `opportunity_stale_days`
-            # （默认 14，管理员能改）。调成 7 天之后，10 天没更新的商机会被标成
-            # "超过 14 天" —— 文案与事实不符，用户按它判断紧急程度会被误导。
-            "risk_reason": (
-                "预计成交日临近"
-                if opp.expected_close_date and opp.expected_close_date <= soon
-                else f"超过 {stale_days} 天没有更新"
-            ),
-        }
-        for opp, stage_name, customer_name in rows
-    ]
-
-
-async def funnel(session: AsyncSession, user: CurrentUser) -> list[dict]:
-    stages = (
-        await session.execute(
-            # 只统计启用中的阶段：停用阶段（例如被合并掉的「核价」）留着行是为了
-            # 历史与审计能解析名称，但**不该再出现在漏斗里**占一根 0 柱
-            # （2026-12-03 阶段合并）。
-            select(OpportunityStage)
-            .where(OpportunityStage.status == "active")
-            .order_by(OpportunityStage.sequence.asc())
-        )
-    ).scalars().all()
-    stmt = await _scope_filter(
-        select(
-            Opportunity.stage_id,
-            func.count(Opportunity.id),
-            func.coalesce(func.sum(Opportunity.expected_amount), 0),
-        )
-        .where(Opportunity.deleted_at.is_(None), Opportunity.status == "open")
-        .group_by(Opportunity.stage_id),
-        user,
-        Opportunity.owner_id,
-        session,
-    )
-    rows = (await session.execute(stmt)).all()
-    stats = {int(sid): (int(count), _f(amount)) for sid, count, amount in rows}
-    return [
-        {
-            "stage_id": stage.id,
-            "stage_name": stage.name,
-            "sequence": stage.sequence,
-            "count": stats.get(stage.id, (0, 0.0))[0],
-            "amount": stats.get(stage.id, (0, 0.0))[1],
-        }
-        for stage in stages
-        # 进行中商机的阶段分布：`status='open'` 已过滤成交商机，这里再把
-        # **成交阶段**本身剔掉，否则图上永远挂一根「成交 0」的空柱
-        # （2026-11-21 巡检；与工作台「各阶段在谈商机分布」同一口径）。
-        if not stage.is_win
-    ]
-
-
-async def opportunity_stats(session: AsyncSession, user: CurrentUser) -> dict:
-    won_count = (
-        await session.execute(
-            await _scope_filter(
-                select(func.count(Opportunity.id)).where(
-                    Opportunity.status == "win", Opportunity.deleted_at.is_(None)
-                ),
-                user,
-                Opportunity.owner_id,
-                session,
-            )
-        )
-    ).scalar_one()
-    loss_count = (
-        await session.execute(
-            await _scope_filter(
-                select(func.count(Opportunity.id)).where(
-                    Opportunity.status == "loss", Opportunity.deleted_at.is_(None)
-                ),
-                user,
-                Opportunity.owner_id,
-                session,
-            )
-        )
-    ).scalar_one()
-    settled = int(won_count) + int(loss_count)
-
-    return {
-        "won_count": int(won_count),
-        "loss_count": int(loss_count),
-        "win_rate": round(int(won_count) / settled, 4) if settled else 0,
-        "loss_rate": round(int(loss_count) / settled, 4) if settled else 0,
-        "funnel": await funnel(session, user),
-        "stage_conversion": await stage_conversion(session, user),
-        "cycle": await opportunity_cycle(session, user),
-    }
-
-
 async def stage_conversion(session: AsyncSession, user: CurrentUser) -> list[dict]:
     """按阶段统计曾经到达过的商机数。允许跳阶段，每个阶段独立去重。"""
     stages = (
@@ -1175,65 +1019,6 @@ async def stage_conversion(session: AsyncSession, user: CurrentUser) -> list[dic
             }
         )
     return result
-
-
-async def opportunity_cycle(session: AsyncSession, user: CurrentUser) -> dict:
-    """PRD §23「商机：周期」。
-
-    成交周期 = 从首次进入阶段历史 到 成交 的天数。
-    `opportunity_stage_history.duration_seconds` 记录的是在某一阶段的停留时长，
-    这里需要的是整单时长，所以取「最早 entered_at → 最新 entered_at」。
-    """
-    stmt = (
-        select(
-            OpportunityStageHistory.opportunity_id,
-            func.min(OpportunityStageHistory.entered_at),
-            func.max(OpportunityStageHistory.entered_at),
-        )
-        .join(Opportunity, Opportunity.id == OpportunityStageHistory.opportunity_id)
-        .where(Opportunity.deleted_at.is_(None), Opportunity.status == "win")
-        .group_by(OpportunityStageHistory.opportunity_id)
-    )
-    rows = (
-        await session.execute(
-            await _scope_filter(stmt, user, Opportunity.owner_id, session)
-        )
-    ).all()
-
-    durations: list[float] = []
-    for _, first_at, last_at in rows:
-        if first_at is None or last_at is None:
-            continue
-        days = (last_at - first_at).total_seconds() / 86400
-        durations.append(days)
-
-    if not durations:
-        # ⚠️ 键必须与非空分支**完全一致**（2026-10-14 审查修）：原来少了 `median_days`，
-        # 于是接口形状随"有没有样本"变 —— 前端 TS 把它声明成可选所以现在不炸，
-        # 但任何按类型直接读 `cycle["median_days"]` 的调用方会 `KeyError`。
-        # 空样本给 `None` 而不是 0：0 天会被读成"当天就成交"。
-        return {
-            "won_with_history": 0,
-            "average_days": None,
-            "median_days": None,
-            "min_days": None,
-            "max_days": None,
-        }
-
-    durations.sort()
-    mid = len(durations) // 2
-    median = (
-        durations[mid]
-        if len(durations) % 2
-        else (durations[mid - 1] + durations[mid]) / 2
-    )
-    return {
-        "won_with_history": len(durations),
-        "average_days": round(sum(durations) / len(durations), 1),
-        "median_days": round(median, 1),
-        "min_days": round(durations[0], 1),
-        "max_days": round(durations[-1], 1),
-    }
 
 
 async def quote_stats(session: AsyncSession, user: CurrentUser) -> dict:
@@ -1750,25 +1535,6 @@ async def receivable_stats(session: AsyncSession, user: CurrentUser) -> dict:
             {"name": PLAN_LABEL.get(k, k), "value": v} for k, v in by_status.items()
         ],
     }
-
-
-async def loss_reason_stats(session: AsyncSession, user: CurrentUser) -> list[dict]:
-    rows = (
-        await session.execute(
-            await _scope_filter(
-                select(LossReason.name, func.count(Opportunity.id))
-                .join(Opportunity, Opportunity.loss_reason_id == LossReason.id)
-                .where(Opportunity.status == "loss", Opportunity.deleted_at.is_(None))
-                .group_by(LossReason.name),
-                user,
-                Opportunity.owner_id,
-                session,
-            )
-        )
-    ).all()
-    result = [{"name": name, "value": int(count)} for name, count in rows]
-    result.sort(key=lambda x: -x["value"])
-    return result
 
 
 # ================================================================== 新增分析维度
@@ -2319,35 +2085,6 @@ async def delivery_stats(
 TEAM_SCOPES = {"department", "department_and_sub", "all"}
 
 
-def _won_this_month_cte(month_start):
-    """「本月成交」的**唯一判据**：本月**进入赢单阶段**的商机。
-
-    ⚠️ 不能用 `Opportunity.updated_at`：它由 TimestampMixin 的 `onupdate` 在任何一次
-    编辑时刷新，回答的是"最后一次被改动的时间"。用它会把 8 月成交、10 月被改一次
-    跟进的单算进 10 月，也会让本月成交的单在次月被编辑后**滚出**当月统计
-    （2026-10-14 审查）。`Opportunity` 没有 `won_at` 列，正确来源是阶段历史
-    `entered_at` —— 与 `opportunity_cycle`（用 max(entered_at)）同一份数据。
-
-    抽成一处的原因：`team_summary` 的团队合计与成员明细各写了一遍同样的条件，
-    口径必然漂移（这正是"同一个判据铺了 N 处只改 M 处"的老毛病）。
-    """
-    win_stage_ids = select(OpportunityStage.id).where(OpportunityStage.is_win.is_(True))
-    return (
-        select(Opportunity.id)
-        .join(
-            OpportunityStageHistory,
-            OpportunityStageHistory.opportunity_id == Opportunity.id,
-        )
-        .where(
-            Opportunity.deleted_at.is_(None),
-            Opportunity.status == "win",
-            OpportunityStageHistory.to_stage_id.in_(win_stage_ids),
-            OpportunityStageHistory.entered_at >= month_start,
-        )
-        .distinct()
-    )
-
-
 async def team_summary(session: AsyncSession, user: CurrentUser) -> dict:
     """主管工作台汇总。
 
@@ -2359,7 +2096,6 @@ async def team_summary(session: AsyncSession, user: CurrentUser) -> dict:
 
     is_admin = "admin" in user.roles
     can_view_tasks = is_admin or user.has("task:view")
-    can_view_opportunities = False  # 商机指标已退出当前业务统计
     can_view_orders = user.has("order:view")
     now = datetime.now(UTC)
     # 团队月度指标与工作台使用同一业务时区。
@@ -2423,37 +2159,6 @@ async def team_summary(session: AsyncSession, user: CurrentUser) -> dict:
         )
     ).scalar_one()
 
-    # 团队成交情况（本月）
-    #
-    # ⚠️ 「本月**成交**」的判据必须是"**进入赢单阶段的时间**"
-    # （`opportunity_stage_history.entered_at`），**不能**用 `Opportunity.updated_at`：
-    # `updated_at` 由 TimestampMixin 的 `onupdate` 在任何一次编辑时刷新，它回答的是
-    # "最后一次被改动的时间"。用它的后果（2026-10-14 审查）：
-    #   · 8 月成交的单在 10 月被改一次跟进/需求明细，就被算进 **10 月**的成交；
-    #   · 本月成交的单次月被编辑，就**滚出**当月统计。
-    # 这两个数字是考核口径（前端渲染成"本月团队成交"计数与成交额）。
-    # `Opportunity` 没有 `won_at` 列，正确来源就是阶段历史 —— 与
-    # `opportunity_cycle`（:896 用 max(entered_at)）同一份数据。
-    disabled_won_count = 0
-    if can_view_opportunities:
-        won_ids = _won_this_month_cte(month_start)
-        won_count, won_amount, disabled_won_count, disabled_won_amount = (
-            await session.execute(
-                scoped(
-                    select(
-                        func.count(Opportunity.id),
-                        func.coalesce(func.sum(Opportunity.expected_amount), 0),
-                        func.count(Opportunity.id).filter(disabled),
-                        func.coalesce(func.sum(Opportunity.expected_amount).filter(disabled), 0),
-                    )
-                    .select_from(Opportunity)
-                    .outerjoin(User, User.id == Opportunity.owner_id)
-                    .where(Opportunity.id.in_(won_ids)),
-                    Opportunity.owner_id,
-                )
-            )
-        ).one()
-
     # 团队成员明细：各自的待办 / 逾期 / 本月成交额 / 待跟进客户
     stale_date = now - timedelta(
         days=int(await settings_service.get_number(session, "customer_stale_days", "days", 30))
@@ -2461,7 +2166,7 @@ async def team_summary(session: AsyncSession, user: CurrentUser) -> dict:
     # 按负责人批量聚合，避免成员数 × 4 次查询（团队 50 人时会变成约 200 次）。
     # 结果按 member_id 建索引，成员没有数据时仍返回 0，保持原接口结构和口径。
     member_stats: dict[int, dict[str, object]] = {
-        member_id: {"todo": 0, "overdue": 0, "amount": ZERO, "stale": 0}
+        member_id: {"todo": 0, "overdue": 0, "stale": 0}
         for member_id in member_ids
     }
     if member_ids and can_view_tasks:
@@ -2490,23 +2195,6 @@ async def team_summary(session: AsyncSession, user: CurrentUser) -> dict:
         for owner_id, todo, overdue in task_rows:
             member_stats[owner_id]["todo"] = int(todo or 0)
             member_stats[owner_id]["overdue"] = int(overdue or 0)
-
-    if member_ids and can_view_opportunities:
-        won_rows = (
-            await session.execute(
-                select(
-                    Opportunity.owner_id,
-                    func.coalesce(func.sum(Opportunity.expected_amount), 0).label("amount"),
-                )
-                .where(
-                    Opportunity.owner_id.in_(member_ids),
-                    Opportunity.id.in_(won_ids),
-                )
-                .group_by(Opportunity.owner_id)
-            )
-        ).all()
-        for owner_id, amount in won_rows:
-            member_stats[owner_id]["amount"] = amount or ZERO
 
     if member_ids:
         stale_rows = (
@@ -2563,7 +2251,6 @@ async def team_summary(session: AsyncSession, user: CurrentUser) -> dict:
                     "todo_count": int(stats["todo"]),
                     "overdue_count": int(stats["overdue"]),
                 } if can_view_tasks else {}),
-                **({"won_amount_this_month": _f(stats["amount"])} if can_view_opportunities else {}),
                 **({"month_order_amount": format(member_amounts.get(member.id, ZERO), ".2f")} if can_view_orders else {}),
                 "stale_customer_count": int(stats["stale"]),
             }
@@ -2579,12 +2266,6 @@ async def team_summary(session: AsyncSession, user: CurrentUser) -> dict:
         } if can_view_tasks else {}),
         "pending_approval_count": int(pending_approval),
         "unassigned_customer_count": int(unassigned_customers),
-        **({
-            "team_won_count_this_month": int(won_count),
-            "team_won_amount_this_month": _f(won_amount),
-            "risky_opportunities": await risk_opportunities(session, user, limit=10),
-            "funnel": await funnel(session, user),
-        } if can_view_opportunities else {}),
         **order_metrics,
         "members": per_member,
         "disabled_members": {
@@ -2592,7 +2273,6 @@ async def team_summary(session: AsyncSession, user: CurrentUser) -> dict:
                 "todo_count": int(disabled_task_count),
                 "overdue_count": int(disabled_overdue_count),
             } if can_view_tasks else {}),
-            **({"won_amount_this_month": _f(disabled_won_amount)} if can_view_opportunities else {}),
             **disabled_orders,
-        } if disabled_task_count or disabled_won_count or disabled_orders else None,
+        } if disabled_task_count or disabled_orders else None,
     }

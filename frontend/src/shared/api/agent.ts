@@ -281,10 +281,6 @@ export function agentCustomerSummary(payload: { customer_id: number }) {
   return api.post<AnalysisEnvelope>('/agent/customer-summary', payload)
 }
 
-export function agentOpportunityAnalysis(payload: { opportunity_id: number }) {
-  return api.post<AnalysisEnvelope>('/agent/opportunity-analysis', payload)
-}
-
 export function agentProductRecommendation(payload: {
   customer_id?: number
   opportunity_id?: number
@@ -305,15 +301,6 @@ export function agentPricingAnalysis(payload: {
   return api.post<AnalysisEnvelope>('/agent/pricing-analysis', payload)
 }
 
-export function agentQuoteDraft(payload: { opportunity_id: number; customer_id?: number }) {
-  return api.post<AnalysisEnvelope>('/agent/quote-draft', payload)
-}
-
 export function agentFollowupSuggestion(payload: { customer_id?: number; lead_id?: number }) {
   return api.post<AnalysisEnvelope>('/agent/followup-suggestion', payload)
 }
-
-export function agentRiskAnalysis(payload: { order_id?: number } = {}) {
-  return api.post<AnalysisEnvelope>('/agent/risk-analysis', payload)
-}
-

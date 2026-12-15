@@ -428,33 +428,6 @@ async def refreeze_sales_actuals(
     )
 
 
-@router.get("/sales-targets/drilldown")
-async def sales_target_drilldown(
-    period: str = Query(..., description="YYYY-MM"),
-    metric: str = Query(..., description="signed / shipped / received / new_customer / repeat_net"),
-    user_id: int | None = None,
-    department_id: int | None = None,
-    user: CurrentUser = Depends(require_permission("customer:view")),
-    session: AsyncSession = Depends(get_db),
-):
-    """把某个指标的某个（期间, 作用域）拆到**具体业务记录**（§4.3 可追溯明细）。
-
-    目标页给出的差额要能一路点回到是哪几张单、哪几个发货批次、哪几笔回款——
-    文档要求"所有断言应定位到业务记录或批次，而不是只比汇总数字"。
-    合计与 `sales-targets` / `sales-targets/bases` 用同一套口径与筛选。
-    """
-    return ok(
-        await _with_fx_note(
-            session,
-            user,
-            await targets_svc.drilldown(
-                session, user, period=period, metric=metric,
-                user_id=user_id, department_id=department_id,
-            ),
-        )
-    )
-
-
 @router.post("/sales-targets/upsert")
 async def upsert_sales_target(
     payload: SalesTargetUpsert,
@@ -545,16 +518,6 @@ async def dashboard_stale_customers(
     return ok(await svc.stale_customers(session, user, page=page, page_size=page_size))
 
 
-@router.get("/dashboard/risks")
-async def dashboard_risks(
-    user: CurrentUser = Depends(require_permission("customer:view")),
-    session: AsyncSession = Depends(get_db),
-):
-    # 返回是数组，挂不了「含外币未折算」那句话（见 _with_fx_note 的注释）；
-    # 同页的 /dashboard/summary 已带，整页照常提示
-    return ok(await svc.risk_opportunities(session, user))
-
-
 @live_router.get("/dashboard/trend")
 async def dashboard_trend(
     months: int = Query(6, ge=1, le=12),
@@ -587,14 +550,6 @@ async def dashboard_team(
     return ok(await _with_fx_note(session, user, await svc.team_summary(session, user)))
 
 
-@router.get("/analytics/opportunities")
-async def analytics_opportunities(
-    user: CurrentUser = Depends(require_permission("opportunity:view")),
-    session: AsyncSession = Depends(get_db),
-):
-    return ok(await _with_fx_note(session, user, await svc.opportunity_stats(session, user)))
-
-
 @live_router.get("/analytics/quotes")
 async def analytics_quotes(
     user: CurrentUser = Depends(require_permission("quote:view")),
@@ -609,51 +564,6 @@ async def analytics_customers(
     session: AsyncSession = Depends(get_db),
 ):
     return ok(await svc.customer_stats(session, user))
-
-
-@router.get("/analytics/products")
-async def analytics_products(
-    limit: int = Query(10, ge=1, le=50),
-    user: CurrentUser = Depends(require_permission("product:view")),
-    session: AsyncSession = Depends(get_db),
-):
-    # 返回是数组，挂不了提醒（见 _with_fx_note 的注释）
-    return ok(await svc.product_stats(session, user, limit))
-
-
-@router.get("/analytics/sales-users")
-async def analytics_sales_users(
-    limit: int = Query(20, ge=1, le=100),
-    user: CurrentUser = Depends(require_permission("customer:view")),
-    session: AsyncSession = Depends(get_db),
-):
-    # 返回是数组，挂不了提醒（见 _with_fx_note 的注释）
-    return ok(await svc.sales_user_stats(session, user, limit))
-
-
-@router.get("/analytics/receivables")
-async def analytics_receivables(
-    user: CurrentUser = Depends(require_permission("payment:view")),
-    session: AsyncSession = Depends(get_db),
-):
-    return ok(await _with_fx_note(session, user, await svc.receivable_stats(session, user)))
-
-
-@router.get("/analytics/losses")
-async def analytics_losses(
-    user: CurrentUser = Depends(require_permission("opportunity:view")),
-    session: AsyncSession = Depends(get_db),
-):
-    return ok(await svc.loss_reason_stats(session, user))
-
-
-@router.get("/analytics/funnel")
-async def analytics_funnel(
-    user: CurrentUser = Depends(require_permission("opportunity:view")),
-    session: AsyncSession = Depends(get_db),
-):
-    # 返回是数组，挂不了提醒（见 _with_fx_note 的注释）；这个接口前端暂时没用到
-    return ok(await svc.funnel(session, user))
 
 
 @live_router.get("/analytics/leads")
@@ -674,15 +584,6 @@ async def analytics_pricing(
     return ok(await svc.pricing_stats(session, user))
 
 
-@router.get("/analytics/payments")
-async def analytics_payments(
-    user: CurrentUser = Depends(require_permission("payment:view")),
-    session: AsyncSession = Depends(get_db),
-):
-    """回款分析：按期状态、逾期账龄分布、回款方式分布。"""
-    return ok(await _with_fx_note(session, user, await svc.payment_stats(session, user)))
-
-
 @live_router.get("/analytics/freight-details")
 async def analytics_freight_details(
     kind: SampleFreightKind,
@@ -696,19 +597,6 @@ async def analytics_freight_details(
     return ok(await svc.freight_details(session, user, kind, page, page_size, start, end))
 
 
-@router.get("/analytics/delivery")
-async def analytics_delivery(
-    risk_limit: int = Query(20, ge=1, le=100),
-    user: CurrentUser = Depends(require_permission("order:view")),
-    session: AsyncSession = Depends(get_db),
-):
-    """交期履约：准时交付率、延迟天数、逾期节点分布、在跟风险单。
-
-    数据源是跟单里程碑与发货批次（此前只写不读）；看板里的"逾期节点"
-    与销售每天收到的逾期提醒是同一口径。
-    """
-    return ok(await svc.delivery_stats(session, user, risk_limit))
-
 @live_router.get("/customer-margin")
 async def customer_margin_report(
     date_from: date = Query(...),
@@ -719,4 +607,3 @@ async def customer_margin_report(
     """客户/业务员/单据三种粒度的毛利与新客户（只读汇总，不改任何金额）。"""
     from app.modules.analytics.customer_margin import margin_report
     return ok(await margin_report(session, date_from=date_from, date_to=date_to, user=user))
-

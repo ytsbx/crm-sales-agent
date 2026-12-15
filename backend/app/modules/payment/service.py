@@ -212,11 +212,6 @@ async def serialize_voided_allocations(session: AsyncSession, payment_id: int) -
     ]
 
 
-async def _plan_allocated(session: AsyncSession, plan_id: int) -> Decimal:
-    """某一期已被分配掉的**全部**确认金额（含自动与人工）。"""
-    return await confirmed_amount(session, plan_id)
-
-
 async def allocate_payment(
     session: AsyncSession, record: PaymentRecord, *, operator_id: int | None
 ) -> Decimal:

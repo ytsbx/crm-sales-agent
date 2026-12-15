@@ -20,7 +20,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import write_audit
-from app.core.data_scope import ensure_in_scope, scoped_owner_ids
+from app.core.data_scope import ensure_in_scope
 from app.core.errors import AppError, ErrorCode
 from app.core.timebase import today_business
 from app.modules.customer.model import Customer
@@ -1566,33 +1566,3 @@ async def serialize_return(session: AsyncSession, row: SalesReturn) -> dict:
             for item in items
         ],
     }
-
-
-async def list_returns_for_order(session: AsyncSession, order_id: int) -> list[dict]:
-    rows = (
-        await session.execute(
-            select(SalesReturn)
-            .where(SalesReturn.order_id == order_id)
-            .order_by(SalesReturn.id.desc())
-        )
-    ).scalars().all()
-    return [await serialize_return(session, row) for row in rows]
-
-
-async def list_returns(
-    session: AsyncSession, user, *, status: str | None = None, limit: int = 100
-) -> list[dict]:
-    stmt = select(SalesReturn, SalesOrder).join(
-        SalesOrder, SalesOrder.id == SalesReturn.order_id
-    )
-    if status:
-        stmt = stmt.where(SalesReturn.status == status)
-    owners = await scoped_owner_ids(session, user)
-    if owners is not None:
-        stmt = stmt.where(SalesOrder.owner_id.in_(owners))
-    rows = (
-        await session.execute(
-            stmt.order_by(SalesReturn.id.desc()).limit(min(max(limit, 1), 200))
-        )
-    ).all()
-    return [await serialize_return(session, row[0]) for row in rows]

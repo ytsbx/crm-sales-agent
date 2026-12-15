@@ -1018,48 +1018,6 @@ async def customer_quotes(
     return ok(page_data(items, total, page, page_size))
 
 
-async def customer_orders(
-    customer_id: int,
-    status: str | None = None,
-    page: int = Query(1, ge=1),
-    page_size: int = Query(20, ge=1, le=200),
-    user: CurrentUser = Depends(require_permission("customer:view")),
-    session: AsyncSession = Depends(get_db),
-):
-    """该客户的销售订单（03-API §7）。
-
-    第九批 §9.1：补 `order:view`（数据范围过滤原本就有，缺的是模块权限本身）。
-    """
-    from app.modules.order import service as order_svc
-    from app.modules.order.model import SalesOrder
-
-    ensure_permission(user, "order:view")
-    await svc.get_visible_customer(session, user, customer_id)
-    stmt = select(SalesOrder).where(SalesOrder.customer_id == customer_id)
-    if status:
-        stmt = stmt.where(SalesOrder.status == status)
-    rows, total = await paginate(session, stmt.order_by(SalesOrder.id.desc()), page, page_size)
-    ctx = await order_svc.order_context(session, rows)
-    return ok(
-        page_data(
-            [
-                order_svc.serialize_order(
-                    row,
-                    customer_name=ctx["customers"].get(row.customer_id),
-                    owner_name=ctx["owners"].get(row.owner_id) if row.owner_id else None,
-                    received_amount=ctx["received"].get(row.id),
-                    item_count=ctx["counts"].get(row.id, 0),
-                    return_offset_amount=ctx["return_offsets"].get(row.id, 0),
-                )
-                for row in rows
-            ],
-            total,
-            page,
-            page_size,
-        )
-    )
-
-
 @router.post("/customers/{customer_id}/assign")
 async def assign_customer(
     customer_id: int,
