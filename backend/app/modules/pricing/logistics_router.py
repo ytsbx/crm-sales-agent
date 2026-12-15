@@ -15,12 +15,14 @@ from app.core.deps import CurrentUser, client_ip, require_permission
 from app.core.errors import AppError, ErrorCode
 from app.core.response import ok
 from app.modules.pricing import logistics as svc
+from app.modules.pricing.freight_inquiry import router as inquiry_router
 from app.modules.pricing.logistics_schema import (
     LogisticsCalculateRequest,
 )
 from app.modules.pricing.express_freight import ExpressEstimateRequest, ExpressBatchEstimateRequest, WeightEstimateRequest
 
 router = APIRouter(tags=["Logistics"])
+router.include_router(inquiry_router)
 
 
 @router.get("/logistics/express-catalog")
@@ -54,7 +56,7 @@ async def freight_history(
     bills, companies = await run_in_threadpool(find_freight_bills, path, sku_codes, province, city, quantity, origin, company)
     projection = await run_in_threadpool(
         estimate_from_file, settings.freight_projection_file, sku_codes=sku_codes,
-        sku_name=sku.name or "", province=province, city=city, quantity=quantity, volume=volume_m3,
+        sku_name=sku.name or "", province=province, city=city, quantity=quantity, volume=volume_m3, origin=origin,
     )
     return ok({
         "available": True,

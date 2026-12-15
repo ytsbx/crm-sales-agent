@@ -31,7 +31,17 @@ def test_yunda_half_kg_and_zhongtong_ceil_have_different_results():
     assert option('金华中通')['amount'] == D('10.40')
 
 
-def test_each_carrier_compares_its_own_volumetric_weight():
+def test_unconfirmed_divisors_do_not_change_shipping_weight():
+    for carrier in ('金华申通', '金华极兔'):
+        result = option(carrier, length_cm=30, width_cm=40, height_cm=40, weight_kg=2)
+        assert result['volumetric_weight'] is None and result['chargeable_weight'] == 2
+
+
+def test_each_carrier_compares_its_own_volumetric_weight(monkeypatch):
+    for c in catalog()['carriers']:
+        if c['name'] in ('金华申通', '金华极兔'):
+            monkeypatch.setitem(c, 'divisor_confirmed', True)
+            monkeypatch.setitem(c, 'divisor', '6000' if c['name']=='金华极兔' else '8000')
     dims = dict(length_cm='30', width_cm='40', height_cm='40', weight_kg='2')
     assert option('金华申通', **dims)['volumetric_weight'] == 6
     assert option('金华申通', **dims)['amount'] == D('8.30')
@@ -67,8 +77,7 @@ def test_no_fallback_to_other_origin_or_other_province_and_size_limits_visible()
     assert [o['provider'] for o in r['options']] == ['山东中通']
     assert any(u['provider']=='山东申通' for u in r['unavailable'])
     r = estimate(request(length_cm='81', width_cm='10', height_cm='10', weight_kg='2'))
-    assert all(o['provider']!='金华极兔' for o in r['options'])
-    assert any(u['provider']=='金华极兔' and '长度限制' in u['reason'] for u in r['unavailable'])
+    assert any(o['provider']=='金华极兔' and '长度限制' in o['size_warning'] for o in r['options'])
     with pytest.raises(AppError):
         estimate(request(province='不存在的省份'))
 
@@ -203,7 +212,8 @@ def test_parcel_adjustment_scope_and_holdout():
 
 def test_yto_verified_routes_and_volume_limits():
     assert option('金华圆通', province='山西', weight_kg='2', package_count=3)['total'] == D('7.05')
-    for changes in [dict(weight_kg='2.001'), dict(weight_kg='1.75', length_cm=50, width_cm=20, height_cm=20),
+    assert option('金华圆通', weight_kg='1.75', length_cm=50, width_cm=20, height_cm=20)['chargeable_weight'] == D('1.75')
+    for changes in [dict(weight_kg='2.001'),
                     dict(weight_kg='1.75', province='北京')]:
         assert not any(o['provider'] == '金华圆通' for o in estimate(request(**changes))['options'])
 
@@ -221,6 +231,8 @@ def test_dominant_billing_tier_scoped_to_valid_routes_and_source_weight():
 
     sku = SimpleNamespace(sku_code='3203FZYSG', weight=D('4.2'), express_gross_weight=None)
     result = parcel_adjustment(sku)
+    assert result['provider'] == '山东申通'
+    assert result['route_counts']['江苏'] == 5 and '山西' not in result['route_counts']
     assert result['weight_kg'] == 5 and result['samples'] == 24
     assert '河南' in result['provinces'] and '山西' not in result['provinces']
     sku.express_gross_weight = D('4.31')
@@ -231,3 +243,38 @@ def test_dominant_billing_tier_scoped_to_valid_routes_and_source_weight():
     assert parcel_contract(sku.sku_code) is None
     assert parcel_contract('0030504')['reference_kg'] == '1.03'
     assert parcel_contract('N0171YG')['reference_kg'] == '0.8'
+
+
+def test_overweight_rejected_oversize_warned():
+    """超重拒绝，超长提醒。"""
+    big = estimate(request(length_cm='120', width_cm='80', height_cm='100', weight_kg='300'))
+    assert big['options'] == []
+    capped = {u['provider']: u['reason'] for u in big['unavailable']}
+    for provider in ('金华申通', '金华韵达', '金华圆通'):
+        assert '超过表内单包计费重量范围' in capped[provider]
+    # 常规小件照旧出价，限制不能误伤
+    small = option('金华申通', length_cm='40', width_cm='30', height_cm='20', weight_kg='2')
+    assert small['amount'] == D('2.50')
+    # 超长件仍显示参考价
+    long = estimate(request(length_cm='200', width_cm='10', height_cm='10', weight_kg='3'))
+    assert any(u['provider'] == '金华申通' and '长度限制' in u['size_warning'] for u in long['options'])
+    # 山东中通的 50kg 口径：40kg 可发、55kg 不出价
+    assert any(o['provider'] == '山东中通'
+               for o in estimate(request(origin='山东', province='广东', length_cm='60', width_cm='50',
+                                         height_cm='40', weight_kg='40'))['options'])
+    assert not any(o['provider'] == '山东中通'
+                   for o in estimate(request(origin='山东', province='广东', length_cm='60', width_cm='50',
+                                             height_cm='40', weight_kg='55'))['options'])
+
+
+def test_shandong_oversize_reference_and_tail_warning():
+    from app.modules.pricing.express_freight import ExpressBatchEstimateRequest, estimate_batch
+    pack = dict(length_cm=100,width_cm=100,height_cm=150,weight_kg=1,package_count=1,label='整箱')
+    batch = ExpressBatchEstimateRequest(origin='山东',province='浙江',city='金华',
+        packages=[pack,dict(pack,height_cm=200,label='尾箱')])
+    result = estimate_batch(batch)
+    assert len(result['options']) == 2
+    for opt in result['options']:
+        assert opt['total'] > 0 and not opt['parts'][0]['size_warning']
+        assert '尾箱' in opt['size_warning'] and '200 cm' in opt['size_warning']
+        assert '150 cm' in opt['size_warning']

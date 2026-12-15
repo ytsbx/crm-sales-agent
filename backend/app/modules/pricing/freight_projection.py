@@ -21,14 +21,17 @@ def fit_rates(observations):
     levels = {"province": {}, "city": {}}
     for level in levels:
         residuals = defaultdict(list)
+        sizes = defaultdict(list)
         for row in observations:
             key = row["province"] if level == "province" else f'{row["province"]}/{row["city"]}'
             residual = math.log(row["amount"]) - intercept - slope * math.log(row["volume"])
             if level == "city":
                 residual -= levels["province"].get(row["province"], {}).get("offset", 0)
             residuals[key].append(residual)
+            sizes[key].append(row["volume"])
         levels[level] = {
-            key: {"count": len(values), "offset": median(values) * len(values) / (len(values) + 8)}
+            key: {"count": len(values), "min_volume": min(sizes[key]), "max_volume": max(sizes[key]),
+                  "offset": median(values) * len(values) / (len(values) + 8)}
             for key, values in residuals.items()
         }
     fit = {"slope": slope, "intercept": intercept, "count": len(observations), **levels,
@@ -76,10 +79,12 @@ def build_packing(observations):
     return {"sku": exact, "family": families}
 
 
-def estimate_from_file(path, *, sku_codes, sku_name, province, city, quantity, volume=None):
+def estimate_from_file(path, *, sku_codes, sku_name, province, city, quantity, volume=None, origin=None):
     if not path:
         return None
     model = json.loads(Path(path).read_text(encoding="utf-8"))
+    if model.get("origin") and model["origin"] != origin:
+        return {"status": "origin_mismatch"}
     source = "填写的整票方数"
     size = {"median": volume, "lower": volume, "upper": volume, "count": 0}
     if volume is None:
@@ -104,13 +109,20 @@ def estimate_from_file(path, *, sku_codes, sku_name, province, city, quantity, v
     city_count = fit["city"].get(f"{province}/{city}", {}).get("count", 0)
     province_count = fit["province"].get(province, {}).get("count", 0)
     route_level = "本市样本" if city_count >= 3 else "省内样本" if province_count >= 3 else "跨地区粗估"
+    scope = (fit["city"][f"{province}/{city}"] if city_count >= 3 else
+             fit["province"][province] if province_count >= 3 else {})
+    bounds = None
+    if "min_volume" in scope and "max_volume" in scope:
+        bounds = [scope["min_volume"], scope["max_volume"]]
+    outside = None if bounds is None else not bounds[0] <= size["median"] <= bounds[1]
     point = point_estimate(fit, province, city, max(size["median"], fit["min_volume"]))
     low = point_estimate(fit, province, city, max(size["lower"], fit["min_volume"])) * fit["lower_ratio"]
     high = point_estimate(fit, province, city, max(size["upper"], fit["min_volume"])) * fit["upper_ratio"]
     if route_level == "跨地区粗估" or extrapolated:
         low *= .85
         high *= 1.2
-    return {"status": "estimated", "volume": round(size["median"], 3), "volume_source": source,
+    return {"status": "estimated", "origin": model.get("origin"), "volume": round(size["median"], 3), "volume_source": source,
+            "route_volume_bounds": bounds, "outside_route_volume": outside,
             "packing_samples": size["count"], "extrapolated": extrapolated, "route_level": route_level, "route_samples": (
                 city_count if city_count >= 3 else province_count if province_count >= 3 else 0
             ), "amount": round(point), "lower": math.floor(low / 5) * 5, "upper": math.ceil(high / 5) * 5}

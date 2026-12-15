@@ -20,6 +20,7 @@ from app.core.data_scope import scoped_owner_ids
 from app.core.deps import CurrentUser
 from app.core.errors import AppError, ErrorCode
 from app.modules.pricing.model import LogisticsQuote, LogisticsRate
+from app.modules.pricing.freight_inquiry import METHOD as INQUIRY_METHOD
 from app.modules.product.model import Sku
 from app.modules.settings import service as settings_service
 
@@ -681,7 +682,7 @@ async def list_quotes(
 ) -> tuple[list[LogisticsQuote], int]:
     from app.core.response import paginate
 
-    stmt = select(LogisticsQuote)
+    stmt = select(LogisticsQuote).where(LogisticsQuote.shipping_method != INQUIRY_METHOD)
     if customer_id:
         stmt = stmt.where(LogisticsQuote.customer_id == customer_id)
     if opportunity_id:
@@ -714,7 +715,7 @@ async def list_quotes(
 
 async def get_quote_or_404(session: AsyncSession, quote_id: int) -> LogisticsQuote:
     quote = await session.get(LogisticsQuote, quote_id)
-    if quote is None:
+    if quote is None or quote.shipping_method == INQUIRY_METHOD:
         raise AppError(ErrorCode.NOT_FOUND, "物流试算记录不存在", 404)
     return quote
 

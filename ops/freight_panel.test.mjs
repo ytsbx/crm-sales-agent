@@ -9,7 +9,7 @@ const {renderToStaticMarkup}=require('react-dom/server')
 function load(path,mocks={}) {
  const exports={}
  const js=ts.transpileModule(readFileSync(new URL(path,import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText
- runInNewContext(js,{exports,require:name=>Object.hasOwn(mocks,name)?mocks[name]:require(name)})
+ runInNewContext(js,{exports,URLSearchParams,require:name=>Object.hasOwn(mocks,name)?mocks[name]:require(name)})
  return exports
 }
 const quantity=load('../frontend/src/modules/logistics/freight-quantity.ts')
@@ -52,7 +52,7 @@ function render({useBillWeight=false,overrides={},rates=[{total:11.69}],city='�
 }
 test('整箱加尾箱按各自包装累计方数，缺少尾箱资料时仍可查历史单',()=>{
  const {request,html}=render()
- assert.equal(request.quantity,'27')
+ assert.equal(request.quantity,'27');assert.equal(request.packageCount,3)
  assert.equal(request.packedVolume,0.24+0.045)
  assert.match(html,/尾箱：7 件合装1箱/)
  assert.equal(render({tail:{}}).request.packedVolume,undefined)
@@ -145,4 +145,43 @@ test('单件提示缺失尺寸，全部留空仍可按重量算',()=>{
  const options={mode:'single',packaging:{sku_weight_kg:1}}
  assert.match(render({...options,overrides:{length_cm:'20'}}).html,/请补齐单件包裹外包装宽、高/)
  assert.ok(render(options).payload)
+})
+
+test('整票账单只允许同仓同线路同数量单品带入，综合区间不带入', () => {
+  const bill = {origin:'山东', province:'浙江', city:'金华', quantity:30, total:190, source_row:2}
+  function history(change, projection={}) {
+    const data = {available:true, records:[{...bill,...change}], projection:{
+      status:'estimated',amount:150,lower:100,upper:200,route_samples:10,packing_samples:0,...projection}}
+    const page = load('../frontend/src/modules/logistics/FreightHistory.tsx', {
+      './FreightInquiry':()=>null,
+      '@tanstack/react-query':{useQuery:()=>({data})},
+      '../../shared/use-debounced-value':{useDebouncedValue:x=>x},
+      '../../shared/api/client':{}, '../../shared/components/money':money,
+      '@douyinfe/semi-ui':{Button:'button',Input:()=>null},
+    })
+    return renderToStaticMarkup(React.createElement(page.default,{...bill,quantity:'30',
+      skuId:1,projectionAvailable:true,onApply:()=>{}}))
+  }
+  assert.match(history({}),/使用此运费/)
+  assert.match(history({}, {route_samples:0}), /借用其他地区估算/)
+  assert.match(history({}, {route_level:'省内样本'}), /按省内账单估算/)
+  assert.match(history({}, {origin:'山东',route_level:'本市样本',outside_route_volume:true,
+    route_volume_bounds:[1,3]}), /超出金华历史范围（1–3 m³）/)
+  assert.doesNotMatch(history({}, {route_level:'本市样本',outside_route_volume:false}), /超出/)
+  for (const item of [{origin:null},{origin:'金华'},{province:'江苏'},{city:'杭州'},{quantity:29},
+    {mixed_items:[{sku_code:'abc',quantity:30}]}]) {
+    assert.doesNotMatch(history(item),/使用此运费|使用估算值/)
+  }
+})
+
+test('询价总毛重按包汇总，尾箱缺重不当零，快递建议计费重不代入',()=>{
+  assert.equal(render().request.grossKg,87.7)
+  assert.equal(render({tail:{}}).request.grossKg,undefined)
+  assert.equal(render({count:'20'}).request.grossKg,65)
+  assert.equal(render({count:'7'}).request.grossKg,22.7)
+  assert.equal(render({mode:'manual',overrides:{weight_kg:'2.125'}}).request.grossKg,4.25)
+  const item={mode:'single',count:'3',packaging:{sku_weight_kg:1.1,parcel_adjustment:{origin:'金华',provinces:['浙江'],weight_kg:0.01}}}
+  assert.equal(render(item).request.grossKg,3.3)
+  assert.equal(render({...item,overrides:{weight_kg:'2'}}).request.grossKg,6)
+  assert.equal(render({...item,useBillWeight:true}).request.grossKg,undefined)
 })

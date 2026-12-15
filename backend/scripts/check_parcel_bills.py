@@ -1,5 +1,8 @@
 """Run from backend with python -m scripts.check_parcel_bills reviewed.jsonl.
 
+Optional --validation-from YYYY-MM-DD separates prior data and known calibration
+exposure from validation. It does not train a model or alter rates.
+
 One CNY single-item, adopted, weight-priced bill per line. Required fields:
 shipment_key (opaque stable key), date, sku_code, origin, province, provider,
 weight_kg, billed_kg, amount, currency. Do not include customer details.
@@ -7,12 +10,15 @@ weight_kg, billed_kg, amount, currency. Do not include customer details.
 import argparse
 import json
 from collections import defaultdict
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from statistics import mean
 from typing import NamedTuple
 
-from app.modules.pricing.express_freight import WeightEstimateRequest, estimate, parcel_contract
+from app.modules.pricing.express_freight import (
+    WeightEstimateRequest, estimate, jinhua_yto, parcel_contract, weight_samples,
+)
 
 
 class BillResult(NamedTuple):
@@ -67,7 +73,7 @@ def groups(row):
     billed = Decimal(str(row['billed_kg']))
     flag = '系统重量的0.5至2倍' if weight / 2 <= billed <= weight * 2 else '超出0.5至2倍，待核实'
     return [('全部', '单件'), ('账单重量', flag), ('月份', row['date'][:7]), ('商品', row['sku_code']),
-            ('线路', row['origin'] + '→' + row['province']), ('重量kg', band)]
+            ('仓库', row['origin']), ('线路', row['origin'] + '→' + row['province']), ('重量kg', band)]
 
 
 def metrics(results):
@@ -77,13 +83,29 @@ def metrics(results):
             round(mean(r.difference for r in results), 2)]
 
 
+def partition(row, validation_from):
+    if date.fromisoformat(row['date']) < validation_from:
+        return '前期'
+    # The YTO first tier enters the range for any matching parcel, even
+    # when the special single-SKU contract does not apply.
+    contract = jinhua_yto()
+    route_used = (row['origin'] == contract['origin']
+                  and row['province'] in contract['routes']
+                  and Decimal(str(row['weight_kg'])) <= Decimal(contract['first_kg']))
+    if route_used or row['sku_code'] in contract['sku_weights'] or row['sku_code'] in weight_samples():
+        return '已校准范围'
+    return '验证'
+
+
 def main():
     parser = argparse.ArgumentParser(description='按发货月份回测已核实的单件快递账单')
     parser.add_argument('bills', type=Path)
+    parser.add_argument('--validation-from', type=date.fromisoformat,
+                        help='从指定日期（含）验证，单列此前账单及已用于校准的商品和首重线路')
     args = parser.parse_args()
     grouped = defaultdict(list)
     seen = {}
-    missing = 0
+    missing = defaultdict(int)
     with args.bills.open(encoding='utf-8') as source:
         for line in source:
             row = json.loads(line)
@@ -94,15 +116,20 @@ def main():
                 continue
             seen[key] = row
             result = evaluate(row)
+            group = (partition(row, args.validation_from),) if args.validation_from else ()
             if result is None:
-                missing += 1
+                missing[group] += 1
             else:
-                for key in groups(row):
-                    grouped[key].append(result)
-    print('维度', '分组', '有报价笔数', '区间内笔数', '中点误差≤10%笔数', '平均绝对误差元', '平均偏差元', sep='\t')
+                for dimension in groups(row):
+                    grouped[group + dimension].append(result)
+    prefix = ('样本',) if args.validation_from else ()
+    print(*prefix, '维度', '分组', '有报价笔数', '区间内笔数', '中点误差≤10%笔数', '平均绝对误差元', '平均偏差元', '平均区间宽度元', sep='\t')
     for key, results in grouped.items():
-        print(*key, *metrics(results), sep='\t')
-    print('无可用费率', missing)
+        print(*key, *metrics(results), round(mean(r.high - r.low for r in results), 2), sep='\t')
+    if args.validation_from:
+        for group, count in missing.items():
+            print(*group, '无可用费率', count, sep='\t')
+    print('无可用费率', sum(missing.values()))
 
 
 if __name__ == '__main__':

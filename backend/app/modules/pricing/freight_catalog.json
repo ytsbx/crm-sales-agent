@@ -157,6 +157,9 @@
       },
       "rounding": "integer_half_up",
       "divisor": "8000",
+      "max_weight": "30",
+      "max_side": "150",
+      "limit_basis": "原表未写限重；30kg／单边1.5m 暂按快递常规单票上限设定，待业务确认后调整。",
       "source": "运费报价 · 金华申通",
       "notes": [],
       "volume_trigger": "sum90"
@@ -236,9 +239,12 @@
       },
       "rounding": "half_kg_up",
       "divisor": "8000",
+      "max_weight": "30",
+      "max_side": "150",
+      "limit_basis": "原表未写限重；30kg／单边1.5m 暂按快递常规单票上限设定，待业务确认后调整。",
       "source": "运费报价 · 金华韵达",
       "notes": [
-        "原表仅列3kg以上价格；计泡系数暂按8000估算。"
+        "原表仅列3kg以上价格。"
       ],
       "minimum_exclusive": "3"
     },
@@ -316,6 +322,9 @@
       },
       "rounding": "integer_up",
       "divisor": "8000",
+      "max_weight": "30",
+      "max_side": "150",
+      "limit_basis": "原表未写限重；30kg／单边1.5m 暂按快递常规单票上限设定，待业务确认后调整。",
       "source": "运费报价 · 金华圆通",
       "notes": [
         "采用10月13日修改列；重量按整公斤向上取整估算，原表未注明进位规则。",
@@ -505,6 +514,9 @@
       },
       "rounding": "none",
       "divisor": "8000",
+      "max_weight": "30",
+      "max_side": "150",
+      "limit_basis": "原表备注「超过30kg不出价」；限长按快递常规单票口径设定。",
       "source": "运费报价 · 山东申通",
       "notes": [
         "3kg以上按原表示例：面单费＋完整计费重量×单价，不减首重。",
@@ -669,10 +681,10 @@
         "西藏": "偏远"
       },
       "rounding": "integer_up",
-      "divisor": "6000",
+      "divisor": null,
       "source": "运费报价 · 金华极兔",
       "notes": [
-        "价格按单元格取值；计泡门槛及6000系数、限长限重来自附图。"
+        "价格按单元格取值。"
       ],
       "volume_trigger": "side50_sum90",
       "max_weight": "20",
@@ -1308,6 +1320,9 @@
       },
       "rounding": "none",
       "divisor": "8000",
+      "max_weight": "50",
+      "max_side": "150",
+      "limit_basis": "原表未写限重；按金华中通合同的50kg同口径设定，待业务确认后调整。",
       "source": "运费报价 · 山东中通",
       "notes": [
         "3kg以上按原表3.08kg示例保留实际计费重量，不减首重。",

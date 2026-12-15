@@ -161,5 +161,21 @@
 .freight-history-bill dt { color: var(--crm-text-3); }
 .freight-history-retry { border: 0; background: none; color: var(--crm-primary); cursor: pointer; }
 
-.freight-projection-volume { display: grid; grid-template-columns: auto minmax(0, 180px); align-items: center; gap: 10px; font-size: 12px; }
+.freight-projection-volume { display: flex; flex-wrap: wrap; gap: 8px 28px; align-items: baseline; font-size: 13px; }
+.freight-projection-volume strong { margin-left: 6px; font-variant-numeric: tabular-nums; }
 .freight-projection-amount { color: var(--crm-primary); font-size: 24px; line-height: 1.25; font-variant-numeric: tabular-nums; }
+
+.freight-comparison { margin:12px 0; font-variant-numeric:tabular-nums }
+.freight-comparison-line { display:grid; grid-template-columns:minmax(70px, 1fr) repeat(2,minmax(0,1.6fr)); gap:8px; font-size:13px; align-items:baseline; overflow-wrap:anywhere }
+.freight-comparison-line > :not(:first-child) { text-align:right }
+.freight-comparison-item { margin-top:8px; padding-top:10px; border-top:1px solid var(--semi-color-border) }
+.freight-comparison-item strong { color:var(--crm-primary) }
+
+.freight-projection .freight-result-heading { flex-wrap: wrap; gap: 4px 12px; }
+.freight-projection .freight-result-heading > span { font-size: 12px; }
+
+
+.freight-provider-prices { width:100%; border-collapse:collapse; font-size:13px; font-variant-numeric:tabular-nums; }
+.freight-provider-prices :is(th,td) { text-align:left; padding:9px 4px; border-bottom:1px solid var(--crm-border); }
+.freight-provider-prices :is(th,td):last-child { text-align:right; }
+.freight-provider-prices th { font-weight:600; }

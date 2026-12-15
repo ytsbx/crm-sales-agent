@@ -72,7 +72,9 @@ def estimate_batch(payload: ExpressBatchEstimateRequest):
             # 只报整批都可发的方案，不能漏掉尾箱后把部分费用当成整批总价。
             unavailable.append({'provider': provider, 'reason': '；'.join(reasons)})
         else:
-            options.append({'provider': provider, 'total': sum((p['total'] for p in parts), D(0)), 'parts': parts})
+            options.append({'provider': provider, 'total': sum((p['total'] for p in parts), D(0)), 'parts': parts,
+                            'size_warning': '；'.join(p['label'] + '：' + p['size_warning']
+                                                     for p in parts if p['size_warning'])})
     options.sort(key=lambda option: (option['total'], option['provider']))
     return {'currency': 'CNY', 'options': options, 'unavailable': unavailable,
             'notice': catalog()['notice'],
@@ -132,15 +134,18 @@ def estimate(payload: WeightEstimateRequest):
         zone = carrier['provinces'].get(payload.province)
         if not zone:
             reason = '表内没有该目的地报价'
-        volume_weight = cubic_cm / D(carrier['divisor']) if sides else None
+        # Only explicitly confirmed contract rules may affect a quote.
+        divisor = carrier.get('divisor') if carrier.get('divisor_confirmed') is True else None
+        volume_weight = cubic_cm / D(divisor) if sides and divisor else None
         trigger = carrier.get('volume_trigger')
-        use_volume = bool(sides) and (sum(sides) > 90 if trigger == 'sum90' else
+        use_volume = volume_weight is not None and (sum(sides) > 90 if trigger == 'sum90' else
                       max(sides) > 50 or sum(sides) > 90 if trigger == 'side50_sum90' else True)
         raw_weight = max(payload.weight_kg, volume_weight) if use_volume else payload.weight_kg
+        size_warnings = []
         if sides and carrier.get('max_side') and max(sides) > D(carrier['max_side']):
-            reason = '超过该快递单边长度限制'
+            size_warnings.append(f"最长边 {max(sides):f} cm，超过系统单边长度限制 {carrier['max_side']} cm")
         if carrier.get('max_sum') and sum(sides) > D(carrier['max_sum']):
-            reason = '超过该快递三边之和限制'
+            size_warnings.append(f"三边合计 {sum(sides):f} cm，超过系统限值 {carrier['max_sum']} cm")
         if carrier.get('max_weight') and raw_weight > D(carrier['max_weight']):
             reason = '超过表内单包计费重量范围'
         contract = jinhua_yto()
@@ -190,9 +195,9 @@ def estimate(payload: WeightEstimateRequest):
             notes.append('海南小件价格在原表中存在倒挂，当前按原值估算，建议向快递核实。')
         if first_tier:
             notes = ['按聚水潭圆通首重档计费，历史账单可能有附加费。']
-        options.append({'provider': name, 'amount': amount, 'total': amount * payload.package_count,
+        options.append({'provider': name, 'size_warning': '；'.join(size_warnings), 'amount': amount, 'total': amount * payload.package_count,
                         'chargeable_weight': raw_weight, 'billed_weight': billed,
-                        'volumetric_weight': volume_weight, 'divisor': carrier['divisor'],
+                        'volumetric_weight': volume_weight, 'divisor': divisor,
                         'weight_basis': '体积重' if use_volume and volume_weight > payload.weight_kg else '实际重量',
                         'base_amount': base, 'weight_fee': weight_fee, 'per_kg': rate,
                         'surcharge': surcharge, 'pricing_mode': '固定重量档' if flat is not None else '面单费＋完整计费重×单价',
@@ -252,6 +257,9 @@ def parcel_adjustment(sku):
         return None
     return {
         'origin': sample['origin'],
+        'provider': sample.get('provider'),
+        # A pooled tier is only a carrier reference where that route actually billed it.
+        'route_counts': dict(Counter(row[0] for row in valid if D(row[1]) == weight)),
         'provinces': sorted({row[0] for row in valid}),
         'weight_kg': weight,
         'samples': len(valid),
