@@ -32,7 +32,7 @@ type Bill = {
 type Projection =
   | { status: 'need_volume' | 'origin_mismatch' }
   | { status: 'outside_volume_range'; volume: number; max_volume: number }
-  | { status: 'estimated'; origin?: string | null; volume: number; volume_source: string; route_level: string; route_samples: number
+  | { status: 'estimated'; packages_used?: number | null; origin?: string | null; volume: number; volume_source: string; route_level: string; route_samples: number
       route_volume_bounds?: [number, number] | null; outside_route_volume?: boolean | null
       packing_samples: number; amount: number; lower: number; upper: number; extrapolated: boolean }
 
@@ -48,7 +48,8 @@ export default function FreightHistory({ quoteTrial, skuId, origin, province, ci
   const count = Number(quantity)
   const ready = Boolean(skuId && city && /^\d+(?:\.0{1,3})?$/.test(quantity) && count > 0 && count <= 1_000_000)
   const params = ready
-    ? new URLSearchParams({ sku_id: String(skuId), origin, province, city, quantity: String(count), ...(company ? { company } : {}), ...(packedVolume && packedVolume <= 100_000 ? { volume_m3: String(packedVolume) } : {}) }).toString()
+    ? new URLSearchParams({ sku_id: String(skuId), origin, province, city, quantity: String(count), ...(company ? { company } : {}), ...(packedVolume && packedVolume <= 100_000 ? { volume_m3: String(packedVolume),
+        ...(packageCount && packageCount <= 100_000 ? { package_count: String(packageCount) } : {}) } : {}) }).toString()
     : ''
   const debouncedParams = useDebouncedValue(params)
   const current = ready && params === debouncedParams
@@ -79,7 +80,8 @@ export default function FreightHistory({ quoteTrial, skuId, origin, province, ci
   if (!historyAvailable || data?.available === false) return <>{inquiry}<p>尚未接入汇馨恒辉物流对账表。</p></>
   return <>
     {projectionAvailable && ready && !history.isError && <section className="freight-history freight-projection" aria-label="线下大件物流试算">
-      <div className="freight-result-heading"><h3>线下大件物流试算</h3><span>按体积和线路估算</span></div>
+      <div className="freight-result-heading"><h3>线下大件物流试算</h3><span>{projection?.status === 'estimated' && projection.packages_used
+        ? `按体积、线路和 ${projection.packages_used} 包估算` : '按体积和线路估算'}</span></div>
       <div className="freight-projection-volume" aria-live="polite">
         <span>总体积 <strong>{packedVolume ? displayVolume(packedVolume) : '待补尺寸'}</strong></span>
         <span>总毛重 <strong>{grossKg ? grossKg + ' kg' : '—'}</strong></span>

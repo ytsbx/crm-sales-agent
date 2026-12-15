@@ -220,7 +220,8 @@ const ACTION_LABEL: Record<string, string> = {
   add_item: '新增明细',
   delete_item: '删除明细',
   update_item: '修改明细',
-  set_items: '整批替换明细',
+  set_items: '更新报价明细',
+  set_invoice: '设置开票与税费',
   price_refresh: '按最新价重算',
   refresh_prices: '按最新价重算',
   quote_link_master: '接入主数据',
@@ -252,10 +253,10 @@ const ACTION_LABEL: Record<string, string> = {
   void: '作废',
 }
 
-/** 动作名的中文（认不出就退回原值，至少不空白）。 */
+/** 未登记的动作不展示内部标识。 */
 function actionLabel(action: string | null | undefined): string {
   if (!action) return '-'
-  return ACTION_LABEL[action] ?? action
+  return ACTION_LABEL[action] ?? '其他操作'
 }
 
 /**
@@ -315,6 +316,9 @@ function fmtField(key: string, value: unknown): string {
   if (key === 'carton_extra_labor_cost' && (typeof value === 'string' || typeof value === 'number')) return `${formatMoney(value, 'CNY')}/箱`
   if (typeof value === 'boolean') return value ? '是' : '否'
   if (typeof value === 'string' && VALUE_LABEL[value]) return VALUE_LABEL[value]
+  if (typeof value === 'string' && MONEY_FIELDS.has(key) && /^-?\d+(?:\.\d+)?$/.test(value)) {
+    return formatMoney(toTwoDecimals(value), 'CNY')
+  }
   if (typeof value === 'number') {
     // 价格中心里全是单价/报价，两位小数且带千分位（¥14,316.00），
     // 不能用 `¥${toTwoDecimals(v)}` —— 那个不带千分位。
@@ -359,6 +363,30 @@ function summaryOfSnapshot(
 function historySummary(row: PricingHistoryRow): string {
   const before = (row.before ?? {}) as Record<string, unknown>
   const after = (row.after ?? {}) as Record<string, unknown>
+
+  if (row.action === 'set_invoice') {
+    const invoice = (snap: Record<string, unknown>) => {
+      const kind = snap.invoice_type
+      if (kind === 'none') return '不开票'
+      const label = kind === 'normal' ? '普票' : kind === 'special' ? '专票' : ''
+      const rate = snap.invoice_tax_rate
+      return label && rate != null && rate !== '' && Number.isFinite(Number(rate))
+        ? `${label} ${Number(rate)}%` : label
+    }
+    const oldType = invoice(before)
+    const newType = invoice(after)
+    const parts = [oldType && newType && oldType !== newType
+      ? `${oldType} → ${newType}` : newType || '更新开票设置']
+    const tax = after.invoice_tax_amount_exact ?? after.invoice_tax_amount
+    const oldTax = before.invoice_tax_amount_exact ?? before.invoice_tax_amount
+    if (tax != null && (Number(tax) || Number(oldTax))) {
+      const previous = oldTax != null && Number(oldTax) !== Number(tax)
+        ? fmtField('amount', oldTax) + ' → ' : ''
+      parts.push(`税费 ${previous}${fmtField('amount', tax)}`)
+    }
+    if (after.total_amount != null) parts.push(`应付合计 ${fmtField('total_amount', after.total_amount)}`)
+    return parts.join('　·　')
+  }
 
   /**
    * 后端**已经把结果写成一句话**时，直接用它，不要再拿字段名去比对。
@@ -441,7 +469,7 @@ function historySummary(row: PricingHistoryRow): string {
   }
   if (row.action === 'set_items') {
     const n = after.count
-    return n === null || n === undefined ? '明细整批替换' : `明细整批替换为 ${n} 条`
+    return n === null || n === undefined ? '更新了报价明细' : `更新了报价明细，现有 ${n} 条`
   }
   if (row.action === 'refresh_prices') {
     // 历史记录里这个动作还有过 `refresh_prices` 这个名字，措辞与上面保持一致
@@ -472,7 +500,7 @@ function historySummary(row: PricingHistoryRow): string {
   const label = (key: string) => HISTORY_FIELD_LABEL[key] ?? key
   for (const key of keys) {
     // 技术字段（内部编号、时间戳）一律不展示：用户看不懂，还会挤掉有用信息
-    if (SKIP_FIELDS.has(key)) continue
+    if (SKIP_FIELDS.has(key) || !Object.hasOwn(HISTORY_FIELD_LABEL, key)) continue
     const oldValue = before[key]
     const newValue = after[key]
     if (String(oldValue ?? '') === String(newValue ?? '')) continue
@@ -501,7 +529,7 @@ function historySummary(row: PricingHistoryRow): string {
 
   // 没字段差异（如 recalculate 只记了重算后的金额）：退回用快照说结果
   const fallback = summaryOfSnapshot(row.business_type, after)
-  return fallback ? `重算：${fallback}` : '无字段变化'
+  return fallback ? `${actionLabel(row.action)} · ${fallback}` : actionLabel(row.action)
 }
 
 const formatCost = (value?: number | null) => formatUnitPrice(value, 'CNY')
@@ -1121,7 +1149,7 @@ export default function PriceCenterPage() {
                   {(recentHistoryQuery.data?.items ?? []).map((row) => (
                     <div
                       key={row.id}
-                      style={{ display: 'flex', gap: 14, fontSize: 13, alignItems: 'baseline' }}
+                      style={{ display: 'flex', flexWrap: 'wrap', columnGap: 14, rowGap: 3, fontSize: 13, alignItems: 'baseline' }}
                     >
                       <span style={{ width: 148, flexShrink: 0, color: 'var(--crm-text-3)' }}>
                         {formatBeijingTime(row.created_at)}
@@ -1129,7 +1157,12 @@ export default function PriceCenterPage() {
                       <span style={{ width: 72, flexShrink: 0, color: 'var(--crm-text-3)' }}>
                         {row.operator_name ?? '-'}
                       </span>
-                      <span style={{ color: 'var(--crm-text-2)' }}>{historySummary(row)}</span>
+                      <span style={{ flex: '1 1 320px', overflowWrap: 'anywhere', color: 'var(--crm-text-2)' }}>
+                        {row.target_label && <span style={{ marginRight: 12 }}>
+                          {row.target_link ? <Link to={row.target_link}>{row.target_label}</Link> : row.target_label}
+                        </span>}
+                        {historySummary(row)}
+                      </span>
                     </div>
                   ))}
                 </div>

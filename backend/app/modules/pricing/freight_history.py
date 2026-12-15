@@ -40,14 +40,16 @@ class FreightBill(BaseModel):
     mixed_items: list[FreightBillItem] = Field(default_factory=list)
 
 
+def read_bills(path):
+    return TypeAdapter(list[FreightBill]).validate_python(json.loads(Path(path).read_text(encoding="utf-8")))
+
+
 def find_freight_bills(
     path: str, sku_codes: set[str], province: str, city: str, quantity: int, origin: str, company: str | None = None,
 ) -> tuple[list[FreightBill], list[str]]:
     if not path:
         return [], []
-    bills = TypeAdapter(list[FreightBill]).validate_python(
-        json.loads(Path(path).read_text(encoding="utf-8"))
-    )
+    bills = read_bills(path)
     single = []
     mixed = []
     for bill in bills:

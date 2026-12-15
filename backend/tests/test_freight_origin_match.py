@@ -39,3 +39,32 @@ def test_local_volume_bounds_without_price_changes(tmp_path):
     assert legacy["outside_route_volume"] is None
     for field in ("amount", "lower", "upper"):
         assert legacy[field] == large[field]
+
+
+def test_package_projection_uses_parcels_not_products(tmp_path):
+    from app.modules.pricing.freight_history import read_bills
+    from app.modules.pricing.freight_projection import package_observations
+
+    path, history = tmp_path / "model.json", tmp_path / "bills.json"
+    route = dict(origin="山东", province="浙江", city="金华")
+    rows = [dict(**route, volume=v, total=100*v*n, package_quantity=f"{n}件",
+                 quantity=99, sku_code="A", billed_carrier="物流", source_row=i)
+            for i, (v, n) in enumerate([(1, 2), (1, 4), (2, 2), (2, 4), (3, 4)], 2)]
+    history.write_text(json.dumps(rows + [rows[0], dict(rows[1], source_row=22, origin="金华"),
+                                          dict(rows[0], source_row=23, package_quantity="欠差价35")]))
+    assert len(list(package_observations(read_bills(history), "山东"))) == 5
+    path.write_text(json.dumps(dict(origin="山东", rates=fit_rates([
+        dict(**route, volume=v, amount=v*100) for v in (1, 2, 3)]))))
+
+    def estimate(n=None, quantity=99):
+        return estimate_from_file(path, **route, package_count=n, history_path=history,
+                                  quantity=quantity, volume=2, sku_codes=["A"], sku_name="")
+
+    assert estimate(2)["packages_used"] == 2
+    assert estimate(4)["amount"] > estimate(2)["amount"]
+    assert estimate(2, 20) == estimate(2)
+    assert estimate(99) == estimate()
+    history.write_text(json.dumps(rows[:2]))
+    assert estimate(2) == estimate()
+    assert fit_rates([dict(**route, volume=v, amount=100*v, packages=2*v)
+                      for v in range(1, 8)], use_packages=True) is None

@@ -1562,16 +1562,16 @@ export default function QuoteDetailPage() {
                   ? `当前由「${assignedApprover}」处理。`
                   : guideTodo.stage === 'cost' ? '补齐成本后才能继续确认报价。' : guideTodo.reason}
             </span>
-            <span className="quote-todo-side">
-              {guideTodo.key !== 'freight_unconfirmed' && guideTodo.anchor && (
+            {guideTodo.key !== 'freight_unconfirmed' && guideTodo.anchor && guideTodo.anchor !== 'quote-items' && (
+              <span className="quote-todo-side">
                 <button type="button" className="crm-text-action qt-link" onClick={() => {
                   const section = document.getElementById(guideTodo.anchor!)
                   section?.scrollIntoView({ behavior: 'smooth', block: 'center' })
                 }}>
-                  {guideTodo.anchor === 'quote-items' ? '查看报价明细' : guideTodo.action}
+                  {guideTodo.action}
                 </button>
-              )}
-            </span>
+              </span>
+            )}
           </div>
         </div>
       )}
@@ -1991,12 +1991,10 @@ export default function QuoteDetailPage() {
                 {canFillFreight && singleFreight && !draft && <Popconfirm title="删除这条费用？" onConfirm={() => removeCharge(singleFreight)}>
                   <button type="button" className="crm-text-action quote-remove-freight">删除运费</button>
                 </Popconfirm>}
-                {payer === 'company' && <small className="quote-freight-note-inline">
-                  {!canFillFreight && singleFreight?.company_freight != null && <>预计运费 {cny(singleFreight.company_freight)} · </>}
-                  {!draft && singleFreight?.company_freight == null
-                    ? '客户运费为 ¥0.00，公司预计运费未填写，利润暂未扣运费'
-                    : '客户运费为 ¥0.00，预计运费从整单利润中扣除'}
-                </small>}
+                {payer === 'company' && !canFillFreight && singleFreight?.company_freight != null &&
+                  <small className="quote-freight-note-inline">预计运费 {cny(singleFreight.company_freight)}</small>}
+                {payer === 'company' && !draft && singleFreight?.company_freight == null &&
+                  <small className="quote-freight-note-inline">公司预计运费未填写，利润暂未扣运费</small>}
                 {draft && <div className="quote-freight-note-inline">
                   <Input aria-label="运费说明" placeholder="运费说明" value={draft.description} disabled={saveFreight.isPending}
                     onChange={description => setFreightDraft({ ...freightValues, description })} />

@@ -40,6 +40,7 @@ async def freight_history(
     city: str,
     origin: str,
     quantity: int = Query(gt=0, le=1_000_000),
+    package_count: int | None = Query(default=None, gt=0, le=100_000),
     volume_m3: float | None = Query(default=None, gt=0, le=100_000),
     company: str | None = Query(default=None, max_length=100),
     _: CurrentUser = Depends(require_permission("product:view")),
@@ -56,6 +57,7 @@ async def freight_history(
     bills, companies = await run_in_threadpool(find_freight_bills, path, sku_codes, province, city, quantity, origin, company)
     projection = await run_in_threadpool(
         estimate_from_file, settings.freight_projection_file, sku_codes=sku_codes,
+        package_count=package_count, history_path=path,
         sku_name=sku.name or "", province=province, city=city, quantity=quantity, volume=volume_m3, origin=origin,
     )
     return ok({
