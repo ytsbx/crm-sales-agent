@@ -23,12 +23,12 @@ class FreightFeedbackInput(BaseModel):
     source_version: str = Field(min_length=1, max_length=32)
     quote_version_id: int = Field(gt=0)
     baseline_total: Decimal = Field(ge=0, max_digits=16, decimal_places=2, allow_inf_nan=False)
-    reason: Literal['carrier_confirmed', 'packing_changed', 'temporary_discount', 'unknown'] = 'unknown'
+    reason: Literal['carrier_confirmed', 'packing_changed', 'temporary_discount', 'estimate_only', 'unknown'] = 'unknown'
 
 
 def context_key(payload, provider):
     def number(value): return format(D(value).normalize(), 'f')
-    packages = sorted((p.label, number(p.length_cm), number(p.width_cm), number(p.height_cm),
+    packages = sorted((p.label, number(getattr(p, 'length_cm', 0)), number(getattr(p, 'width_cm', 0)), number(getattr(p, 'height_cm', 0)),
                        number(p.weight_kg), p.package_count) for p in payload.packages)
     rules = next(c for c in catalog()['carriers'] if c['name'] == provider)
     context = [catalog()['version'], rules, payload.sku_id,
@@ -90,24 +90,35 @@ async def apply_feedback(session, user, payload, result):
                Quote.deleted_at.is_(None), Quote.status != 'voided', Customer.deleted_at.is_(None),
                Quote.customer_id == LogisticsQuote.customer_id,
                QuoteCharge.charge_type == 'logistics', QuoteCharge.is_discount.is_(False),
-               QuoteCharge.freight_payer == 'customer', QuoteCharge.currency == 'CNY',
+               QuoteCharge.freight_payer.in_(['customer', 'company']), QuoteCharge.currency == 'CNY',
                QuoteCharge.logistics_confirmed_at.is_not(None))
         .order_by(LogisticsQuote.id.desc()).limit(500))
     if owner_ids is not None:
         stmt = stmt.where(customer_scope_clause_from(owner_ids))
     rows = (await session.execute(stmt)).all()
+    from app.core.config import settings
+    from app.modules.pricing.freight_bills import verified_totals
+    actual = await verified_totals(session, rows, payload) if settings.jst_freight_start else {}
     for option in result['options']:
         key = context_key(payload, option['provider'])
-        samples, seen = [], set()
+        samples, billed, seen = [], [], set()
         for row, charge, quote_id in rows:
             feedback = (row.raw_data or {}).get('feedback', {})
             if quote_id in seen:
                 continue
             seen.add(quote_id)
-            if (feedback.get('eligible') and feedback.get('context_key') == key
+            if row.id in actual and feedback.get('context_key') == key:
+                billed.append(dict(feedback, confirmed_total=str(actual[row.id])))
+            elif (charge.freight_payer == 'customer' and feedback.get('eligible') and feedback.get('context_key') == key
                     and D(feedback['confirmed_total']) == charge.amount):
                 samples.append(feedback)
-        option['total'], option['calibration'] = correction(option['total'], samples)
+        total, info = correction(option['total'], billed)
+        if info['used']:
+            info['message'] = f"参考 {info['consistent_count']} 笔同条件快递账单校正"
+            info['source'] = 'bill'
+        else:
+            total, info = correction(option['total'], samples)
+        option['total'], option['calibration'] = total, info
     result['options'].sort(key=lambda o: (o['total'], o['provider']))
     return result
 
@@ -140,6 +151,8 @@ async def record_feedback(session, user, version, charge, feedback):
     snapshot = {'charge_id': charge.id, 'quote_id': quote.id, 'context_key': context_key(feedback.estimate, feedback.provider),
                 'eligible': eligible, 'reason': feedback.reason,
                 'baseline_total': format(option['total'], 'f'), 'confirmed_total': format(charge.amount, 'f')}
+    if feedback.reason == 'estimate_only':
+        reason = '已保存本次试算条件，待快递账单核实。'
     packages = feedback.estimate.packages
     session.add(LogisticsQuote(customer_id=quote.customer_id, sku_id=feedback.estimate.sku_id if covers_quote else None,
         quantity=feedback.estimate.sku_quantity, origin=feedback.estimate.origin,
@@ -147,7 +160,7 @@ async def record_feedback(session, user, version, charge, feedback):
         amount=option['total'], currency='CNY', created_by=user.id, created_at=datetime.now(UTC),
         actual_weight=sum((p.weight_kg * p.package_count for p in packages), D(0)),
         chargeable_weight=sum((p['billed_weight'] * p['package_count'] for p in option['parts']), D(0)),
-        volume=sum((p.length_cm*p.width_cm*p.height_cm*p.package_count / D('1000000') for p in packages), D(0)),
+        volume=sum((p.length_cm*p.width_cm*p.height_cm*p.package_count / D('1000000') for p in packages if hasattr(p, 'length_cm')), D(0)),
         raw_data=_json_safe({'feedback': snapshot, 'estimate': feedback.estimate.model_dump(),
                              'source_version': feedback.source_version, 'option': option})))
     await session.flush()

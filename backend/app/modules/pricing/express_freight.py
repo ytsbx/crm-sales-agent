@@ -41,13 +41,17 @@ class NamedExpressPackage(ExpressPackage):
     label: str = Field(min_length=1, max_length=64)
 
 
+class NamedWeightPackage(WeightedPackage):
+    label: str = Field(min_length=1, max_length=64)
+
+
 class ExpressBatchEstimateRequest(BaseModel):
     model_config = ConfigDict(extra='forbid')
     origin: Literal['金华', '山东']
     province: str = Field(min_length=1, max_length=20)
     city: str = Field(default='', max_length=40)
     currency: Literal['CNY'] = 'CNY'
-    packages: list[NamedExpressPackage] = Field(min_length=1, max_length=2)
+    packages: list[NamedExpressPackage | NamedWeightPackage] = Field(min_length=1, max_length=2)
     sku_id: int | None = Field(default=None, gt=0)
     sku_quantity: Decimal | None = Field(default=None, gt=0, max_digits=16, decimal_places=3, allow_inf_nan=False)
     packaging_mode: Literal['single', 'carton', 'manual'] | None = None
@@ -55,8 +59,10 @@ class ExpressBatchEstimateRequest(BaseModel):
 
 def estimate_batch(payload: ExpressBatchEstimateRequest):
     common = payload.model_dump(exclude={'packages', 'sku_id', 'sku_quantity', 'packaging_mode'})
-    results = [(package, estimate(ExpressEstimateRequest(**common, **package.model_dump(exclude={'label'}))))
-               for package in payload.packages]
+    results = []
+    for package in payload.packages:
+        request_type = ExpressEstimateRequest if isinstance(package, NamedExpressPackage) else WeightEstimateRequest
+        results.append((package, estimate(request_type(**common, **package.model_dump(exclude={'label'})))))
     providers = [c['name'] for c in catalog()['carriers'] if c['origin'] == payload.origin]
     options, unavailable = [], []
     for provider in providers:

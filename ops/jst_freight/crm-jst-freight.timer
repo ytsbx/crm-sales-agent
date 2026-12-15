@@ -1,0 +1,11 @@
+[Unit]
+Description=CRM JST overnight freight checks
+
+[Timer]
+OnCalendar=*-*-01..10,15,25 02:00:00 Asia/Shanghai
+Persistent=false
+AccuracySec=1min
+Unit=crm-jst-freight.service
+
+[Install]
+WantedBy=timers.target

@@ -660,7 +660,16 @@ async def get_jst_order_detail(
         for case in await after_sales_for_order(session, order_id, unsupported_currency=bool(payload.get("unsupported_currency"))):
             after_sales.setdefault(case["case_id"], case)
 
+    from app.core.config import settings
+    freight_result = None
+    if settings.jst_freight_start and user.has("price:manage") and not snapshot_restricted:
+        from app.modules.order.jst_freight import summary
+        freight_result = await summary(
+            session, order, batches, shipments,
+            has_service=bool(after_sales or replacements or service_parent),
+        )
     return ok({
+        "freight_result": freight_result,
         "order_id": str(root),
         "payment_warning": payment_warning({**payload, "paid_amount": paid_amount}) if order else None,
         "has_order_snapshot": order is not None,

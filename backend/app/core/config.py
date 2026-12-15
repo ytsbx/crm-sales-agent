@@ -192,6 +192,8 @@ class Settings(BaseSettings):
     # 默认关：本地/未批准环境绝不向聚水潭写资料；批准部署时才开。
     # 出货台账（2026-12-09 主人口径）：每天拉昨天出库 + 回看 7 天修正；
     # 范围=线下批发店 ∪ 供销Plus ∪ 月结（业务用）标签；默认关，批准后才开。
+    jst_freight_browser: str = ""
+    jst_freight_start: str = ""
     jst_shipment_sync_enabled: bool = False
     jst_supply_paid_api_sync_enabled: bool = False
     jst_supply_paid_export_dir: str = ""

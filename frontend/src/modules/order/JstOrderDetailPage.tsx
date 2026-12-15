@@ -88,6 +88,7 @@ function change(value: string | null, price = false) {
 }
 
 interface Detail {
+  freight_result?: { state: string; expense?: string; income?: string; difference?: string; profit?: string } | null
   repeat?: { matches: PurchaseComparison[] } | null
   order_id: string
   online_order_no: string | null
@@ -207,6 +208,13 @@ export default function JstOrderDetailPage() {
           {order.crm_order_id != null && <div><span>历史订单</span>
             <Link to={`/orders/${order.crm_order_id}`}>{order.crm_order_no || order.crm_order_id}</Link>
           </div>}
+          {order.freight_result && <>
+            <div><span>实际运费</span><strong>{order.freight_result.expense == null
+              ? order.freight_result.state : money(order.freight_result.expense)}</strong></div>
+            {order.freight_result.income != null && <div><span>向客户收取运费</span><strong>{money(order.freight_result.income)}</strong></div>}
+            {order.freight_result.difference != null && <div><span>运费差额</span><strong>{money(order.freight_result.difference)}</strong></div>}
+            {order.freight_result.profit != null && <div><span>整单利润（按报价成本）</span><strong>{money(order.freight_result.profit)}</strong></div>}
+          </>}
         </div>
       </SectionCard>
 

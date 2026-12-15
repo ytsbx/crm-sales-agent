@@ -221,3 +221,50 @@ async def test_quote_charge_route_updates_same_fee_and_feedback_atomically(db):
     await session.rollback()
     assert raw.get(QuoteCharge,cid).amount==D(32)
     assert len(list(raw.scalars(select(LogisticsQuote))))==2
+
+
+@pytest.mark.anyio
+async def test_verified_carrier_bills_only_adjust_after_three_independent_quotes(db, monkeypatch):
+    from app.core.config import settings
+    from app.modules.order.jst_order_store import JstOrder
+    from app.modules.shipment.model import JstFreightBill, JstShipment, JstShipmentItem
+    raw, session = db
+    for table in (JstOrder,JstShipment,JstShipmentItem,JstFreightBill):
+        table.__table__.create(raw.get_bind(),checkfirst=True)
+    monkeypatch.setattr(settings,'jst_freight_start','2026-12-15')
+    request = payload(city='杭州')
+    request.packages[0].package_count = 1
+    request.packaging_mode = 'carton'
+    base = selected(estimate_batch(request))['total']
+    now = datetime.now(UTC)
+
+    async def price():
+        return selected(await apply_feedback(session,make_user(),request,estimate_batch(request)))
+
+    for i in range(1,4):
+        version,charge = make_charge(raw,i)
+        charge.freight_payer = 'company'
+        charge.amount = D(0)
+        charge.company_freight = D('99')
+        raw.scalar(select(QuoteItem).where(QuoteItem.quote_version_id == i)).sku_code_snapshot = 'TEST'
+        await record_feedback(session,make_user(),version,charge,
+                              feedback(version,estimate=request,baseline_total=base,reason='estimate_only'))
+        raw.add(JstOrder(order_id=i,ordered_at=now,synced_at=now,quote_customer_id=1,
+                         quote_version_id=i,payload={'status':'Sent'}))
+        raw.add(JstShipment(id=i,io_id=i,o_id=i,shop_id='1',io_date=now,
+                            customer_id=1,status='Confirmed',raw={'l_id':str(i)}))
+        raw.add(JstShipmentItem(id=i,shipment_id=i,ioi_id=i,sku_id='TEST',qty=10))
+        raw.add(JstFreightBill(io_id=i,o_id=i,shop_id='1',tracking=str(i),amount=D('7.25'),
+                               shipped_on=now.date(),checked_at=now,
+                               route={'发货仓':'金华仓','系统收货省市区':'浙江省杭州市','账单物流公司':'申通快递'}))
+        raw.flush()
+        if i < 3:
+            assert (await price())['total'] == base
+    assert (await price())['total'] == D('7.25')
+    assert (await price())['calibration']['source']=='bill'
+    assert charge.company_freight==D(99)
+    raw.get(JstFreightBill,3).amount = None
+    assert (await price())['total']==base
+    raw.get(JstFreightBill,3).amount = D('7.25')
+    raw.get(JstFreightBill,3).route = {'发货仓':'山东仓'}
+    assert (await price())['total']==base

@@ -296,6 +296,13 @@ def start_scheduler() -> None:
         scheduler.add_job(run_jst_product_sync_job, 'interval', minutes=settings.jst_product_catalog_sync_minutes,
                           id='jst_product_sync', name='聚水潭产品同步', max_instances=1,
                           coalesce=True, misfire_grace_time=300, next_run_time=datetime.now(UTC))
+    freight_enabled = bool(settings.jst_freight_start and settings.jst_freight_browser)
+    if freight_enabled:
+        from app.modules.order.jst_freight import sync_previous_month
+        scheduler.add_job(sync_previous_month, 'cron', day='1-10,15,25', hour=2, minute=0,
+                          id='jst_freight_bills',
+                          name='聚水潭已采用运费账单', max_instances=1, coalesce=True,
+                          misfire_grace_time=3600)
     if settings.jst_shipment_sync_enabled:
         scheduler.add_job(run_jst_shipment_sync_job, 'cron', hour=settings.jst_shipment_sync_hour,
                           minute=0, id='jst_shipment_sync', name='出货台账同步（每日）',
@@ -320,7 +327,7 @@ def start_scheduler() -> None:
         if settings.scheduler_oa_sync_enabled:
             _register_oa_sync_job()
             _register_oa_template_watch_job()
-        if settings.scheduler_oa_sync_enabled or wecom_events_enabled or settings.jst_product_sync_enabled or settings.jst_shipment_sync_enabled or settings.jst_order_sync_enabled:
+        if freight_enabled or settings.scheduler_oa_sync_enabled or wecom_events_enabled or settings.jst_product_sync_enabled or settings.jst_shipment_sync_enabled or settings.jst_order_sync_enabled:
             scheduler.start()
         logger.info("通用定时任务已关闭；OA 自动同步：%s；企微变更同步：%s",
                     settings.scheduler_oa_sync_enabled, wecom_events_enabled)

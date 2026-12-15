@@ -8,10 +8,10 @@
 - 认领一次，同买家（店铺+买家编号）或同分销商前后所有未归属单自动挂。
 """
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import JSON, BigInteger, DateTime, ForeignKey, Index, Numeric, String, UniqueConstraint
+from sqlalchemy import Date, JSON, BigInteger, DateTime, ForeignKey, Index, Numeric, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.base import Base, IdMixin, TimestampMixin
@@ -170,3 +170,17 @@ class JstSalesLink(Base, IdMixin, TimestampMixin):
     source: Mapped[str] = mapped_column(String(16), default="auto")
     confirmed_by: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("users.id"), nullable=True)
     confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class JstFreightBill(Base):
+    """已核对的聚水潭账单，一个出库单最多使用一条，金额为空表示未采用。"""
+    __tablename__ = "jst_freight_bills"
+
+    io_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    o_id: Mapped[int] = mapped_column(BigInteger)
+    route: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    shipped_on: Mapped[date] = mapped_column(Date, index=True)
+    tracking: Mapped[str] = mapped_column(String(128), index=True)
+    shop_id: Mapped[str] = mapped_column(String(32))
+    amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 4))
+    checked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

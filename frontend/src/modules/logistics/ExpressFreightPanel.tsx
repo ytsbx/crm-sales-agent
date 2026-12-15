@@ -15,7 +15,10 @@ import './express-freight.css'
 
 type Catalog = { version: string; notice: string; origins: string[]; provinces: string[]; destination_cities: Record<string, string[]>; freight_history_available?: boolean; freight_projection_available?: boolean }
 type Measurements = { length_cm: number | null; width_cm: number | null; height_cm: number | null; weight_kg: number | null }
-export type FreightSelection = { amount: string | number; source: string }
+export type FreightSelection = {
+  amount: string | number; source: string
+  feedback?: {estimate: object; provider: string; source_version: string; baseline_total: number; reason: 'estimate_only'}
+}
 type QuoteFreightItem = {sku_id:number;quantity:string;label:string}
 type Packaging = Measurements & {
   parcel_contract?: {
@@ -100,20 +103,22 @@ export default function ExpressFreightPanel({ quoteItems, onApply, initialSkuId,
     : undefined
   const canEstimate = validDestination && !plan.error && packages.length > 0 &&
     (hasPackedVolume || weightOnly) && !invalidWeight
-  const request = canEstimate ? JSON.stringify({origin, province, city: destination, packages}) : ''
+  const estimate = {
+    origin, province, city: destination,
+    packages: weightOnly ? packages.map(({label,weight_kg,package_count}) => ({label,weight_kg,package_count})) : packages,
+    ...(mode !== 'manual' && skuId ? {sku_id: skuId, sku_quantity: count, packaging_mode: mode} : {}),
+  }
+  const request = canEstimate ? JSON.stringify(estimate) : ''
   const settled = useDebouncedValue(request, 350)
   const express = useQuery({
     queryKey: ['parcel-rate', userId, settled],
     enabled: !!request && request === settled,
     retry: false,
     queryFn: () => {
-      const route = {origin, province, city: destination}
-      type Result = { options: {provider: string; total: number; size_warning?:string; billed_weight?:number; parts?: {label:string;billed_weight:number;package_count:number}[]}[]; unavailable?: {provider: string; reason: string}[] }
-      if (weightOnly) {
-        const {weight_kg, package_count} = packages[0]
-        return api.post<Result>('/logistics/express-estimate', {...route, weight_kg, package_count})
-      }
-      return api.post<Result>('/logistics/express-batch-estimate', {...route, packages})
+      type Result = { options: {provider: string; total: number; size_warning?:string; billed_weight?:number;
+        calibration?: {baseline_total:number; used:boolean; message:string};
+        parts?: {label:string;billed_weight:number;package_count:number}[]}[]; unavailable?: {provider: string; reason: string}[] }
+      return api.post<Result>('/logistics/express-batch-estimate', estimate)
     },
   })
   // Compare only the matched carrier. Never replace gross weight or the default quote.
@@ -206,13 +211,18 @@ export default function ExpressFreightPanel({ quoteItems, onApply, initialSkuId,
                 </td>
                 <td>{o.parts?.map(part => <div key={part.label}>{o.parts!.length > 1 && part.label + ' '}{Number(part.billed_weight)} kg</div>) ?? (o.billed_weight != null ? `${Number(o.billed_weight)} kg` : '—')}</td>
                 <td>{formatMoney(Number(o.total).toFixed(2), 'CNY')}
+                  {o.calibration?.used && <div className="freight-hint">{o.calibration.message}</div>}
                   {billWeight != null && suggestion?.provider === o.provider && <div className="freight-hint">
                     同省 {suggestion.route_counts?.[province]} 笔按 {billWeight} kg 计费 · {billQuote.isError ? '参考价读取失败' :
                       billQuote.isPending ? '试算中…' : billQuote.data ? `账单重试算 ${formatMoney(Number(billQuote.data.total).toFixed(2), 'CNY')}` : '暂无对应费率'}
                   </div>}
                 </td>
                 {canApply && onApply && <td><Button size="small" aria-label={`带入${o.provider}运费`}
-                  onClick={() => onApply({ amount: Number(o.total), source: o.provider })}>带入运费</Button></td>}
+                  onClick={() => onApply({ amount: Number(o.total), source: o.provider,
+                    feedback: catalog.data && mode !== 'manual' ? {
+                      estimate, provider: o.provider, source_version: catalog.data.version,
+                      baseline_total: Number(o.calibration?.baseline_total ?? o.total), reason: 'estimate_only',
+                    } : undefined })}>带入运费</Button></td>}
               </tr>)}</tbody>
           </table>
           {options.some(o=>o.size_warning) && <p className="freight-hint" role="status">超长件仅供参考，未含超长附加费。请先确认能否承运及最终运费。</p>}

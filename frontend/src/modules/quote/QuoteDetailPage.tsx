@@ -314,7 +314,7 @@ export default function QuoteDetailPage() {
   const [invoiceVisible,setInvoiceVisible] = useState(false)
   const [freightPanelVisible, setFreightPanelVisible] = useState(false)
   const [freightDraft, setFreightDraft] = useState<{
-    version: number; chargeId?: number; payer: QuoteFreightPayer; amount: string; description: string; source?: string
+    version: number; chargeId?: number; payer: QuoteFreightPayer; amount: string; description: string; source?: string; feedback?: FreightSelection['feedback']
   }>()
   const [chargeForm, setChargeForm] = useState({ charge_type: 'logistics', description: '', amount: '', payer: '' as QuoteFreightPayer })
   /**
@@ -815,6 +815,7 @@ export default function QuoteDetailPage() {
     mutationFn: async (draft: NonNullable<typeof freightDraft>) => {
       const values = {
         ...quoteFreightFields(draft.payer, draft.amount),
+        ...(draft.feedback ? {freight_feedback: {...draft.feedback, quote_version_id: draft.version}} : {}),
         description: draft.description,
       }
       if (draft.chargeId) await updateQuoteCharge(draft.chargeId, values)
@@ -1002,7 +1003,7 @@ export default function QuoteDetailPage() {
     : singleFreight && Number(singleFreight.amount) > 0 ? Number(singleFreight.amount).toFixed(2) : '')
   const freightValues = {
     version: version.id, chargeId: singleFreight?.id, payer, amount: freightAmount,
-    description: draft?.description ?? singleFreight?.description ?? '', source: draft?.source,
+    description: draft?.description ?? singleFreight?.description ?? '', source: draft?.source, feedback: draft?.feedback,
   }
   const openFreightEditor = (selection?: FreightSelection) => {
     if (freights.length > 1) {
@@ -1010,7 +1011,7 @@ export default function QuoteDetailPage() {
       return
     }
     if (selection) {
-      setFreightDraft({ ...freightValues, payer: payer || 'customer', amount: Number(selection.amount).toFixed(2), source: selection.source })
+      setFreightDraft({ ...freightValues, payer: payer || 'customer', amount: Number(selection.amount).toFixed(2), source: selection.source, feedback: selection.feedback })
       setFreightPanelVisible(false)
     }
     document.getElementById('quote-freight-row')?.scrollIntoView({ block: 'center' })
