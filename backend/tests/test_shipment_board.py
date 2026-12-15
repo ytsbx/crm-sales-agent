@@ -359,6 +359,15 @@ async def test_claim_queue_public_unowned_and_scoped_owned(board):
     await svc.claim_shipment(session, shipment_id=mine.id, customer_id=None, sales_owner_id=None,
                              operator_id=9, queue_user=current, queue_kind='owner')
     assert mine.sales_owner_id == 9 and mine.customer_id == 21
+    basis = mine.attribution_basis
+    db.commit()
+    refreshed, outcome = await svc.upsert_shipment(
+        session, row(102, buyer_id='mine', order_staff_name='', modified='2026-12-09 10:00:00'),
+        now=NOW,
+    )
+    assert outcome == 'updated'
+    assert (refreshed.sales_owner_id, refreshed.customer_id) == (9, 21)
+    assert refreshed.attribution_basis == basis and refreshed.claimed_by == 9
 
 
 @pytest.mark.anyio
@@ -502,3 +511,28 @@ async def test_board_and_drills_share_visibility_and_status_filters(board, scope
 
     queue, _, _ = await svc.list_shipments(session, queue_kind='customer', queue_owner_ids=[9])
     assert {item['io_id'] for item in queue} == {501, 504}
+
+
+@pytest.mark.anyio
+async def test_claim_buyer_account_distinct_receivers(board):
+    from app.modules.shipment.router import list_claim_queue
+
+    db, session = board
+    viewer = User(id=99, username='admin', name='管理员', password_hash='x')
+    db.add_all([viewer, Customer(id=21, name='采购客户', pool_status='public')])
+    db.commit()
+    current = CurrentUser(viewer, {'customer:view', 'customer:update', 'order:view'}, [], 'all')
+    account = dict(shop_buyer_id='采购店', buyer_id='buyer-1')
+    one = await _seed(db, session, 811, receiver_name='收件甲', **account)
+    two = await _seed(db, session, 812, receiver_name='收件乙', **account)
+    other = await _seed(db, session, 813, receiver_name='收件甲', shop_buyer_id='采购店', buyer_id='buyer-2')
+    queue = await list_claim_queue(kind='customer', session=session, user=current, keyword='采购店', page=1, page_size=20)
+    assert {r['receiver_name'] for r in queue['data']['items']} == {'收件甲', '收件乙'}
+    assert all(r['shop_buyer_id'] == '采购店' and 'receiver_mobile' not in r for r in queue['data']['items'])
+    detail = await svc.board_shipments(session, user=current, start=DAY8, view='amount',
+                                       entry='unassigned', supply_only=False, page=1)
+    assert [r['shop_buyer_id'] for r in detail['items']] == ['采购店'] * 3
+    await svc.claim_shipment(session, shipment_id=one.id, customer_id=21, sales_owner_id=99,
+                             operator_id=99, queue_user=current, queue_kind='customer')
+    assert two.customer_id == 21 and other.customer_id is None
+    assert await svc.resolve_customer(session, dict(account, receiver_name='收件丙')) == (21, 'buyer_link')

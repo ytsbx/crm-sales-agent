@@ -10,6 +10,7 @@ from app.core.timebase import to_business
 from app.modules.customer.model import Customer
 from app.modules.order.jst_order_store import JstOrder, confirmed_outbound_filters, original_order_id, shipment_order_key
 from app.modules.order.jst_paid import paid_value
+from app.modules.order.jst_overpayment import payment_warning
 from app.modules.order.model import SalesOrder
 from app.modules.payment import jst_legacy_sandbox
 from app.modules.payment.model import PaymentRecord, ReceivablePlan
@@ -134,6 +135,11 @@ async def list_order_receivables(session, user, *, order_no: str | None, page: i
     snapshots = dict((await session.execute(select(JstOrder.order_id, JstOrder.payload)
                      .where(JstOrder.order_id.in_(ids)))).all())
 
+    linked_quotes = {root: (customer, freight) for root, customer, freight in (await session.execute(
+        select(JstOrder.order_id, JstOrder.quote_customer_id, JstOrder.quote_freight)
+        .where(JstOrder.order_id.in_(ids), JstOrder.quote_version_id.is_not(None))
+    )).all()}
+
     # Explicit historical links are the only basis for including CRM-confirmed receipts.
     # A child previously linked by finance resolves to the same root as its shipments.
     linked_root = func.coalesce(original_order_id(), JstOrder.order_id)
@@ -197,6 +203,8 @@ async def list_order_receivables(session, user, *, order_no: str | None, page: i
                     pass
             else:
                 jst_received = paid_value(snapshot.get("paid_amount"))
+                if warning := payment_warning(snapshot):
+                    issues.append(warning)
 
             if crm_received is not None:
                 received = crm_received
@@ -217,8 +225,10 @@ async def list_order_receivables(session, user, *, order_no: str | None, page: i
         freight_note = None
         if may_read_payment and not snapshot.get("unsupported_currency"):
             order_freight = money(snapshot.get("freight"))
-            if legacy_order_id and order.quote_version_id:
-                quoted_freight = money(order.logistics_amount)
+            quote_customer, frozen_freight = linked_quotes.get(root, (None, None))
+            legacy_quote = legacy_order_id and order.quote_version_id
+            if legacy_quote or (not linked[root] and quote_customer == customer_id):
+                quoted_freight = money(order.logistics_amount if legacy_quote else frozen_freight)
                 if quoted_freight is None:
                     freight_note = "报价运费未留存"
                 elif order_freight is None:

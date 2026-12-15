@@ -1,3 +1,4 @@
+import { PurchaseTags, useSignals } from '../order/PurchaseSignals'
 import { AppPagination, useRememberedPageSize } from '../../shared/components/AppPagination'
 import { formatBeijingTime } from '../../shared/beijing-time'
 import { UNRATED_OPTION, customerLevelValue, customerLevelPayload, customerLevelLabel, withCurrentCustomerLevel } from '../../shared/customer-level'
@@ -622,6 +623,9 @@ export default function CustomerDetailPage() {
     enabled: Number.isFinite(customerId) && showShipments && can('order:view'),
   })
 
+  const signals = useSignals(showShipments && can('order:view') ? (shipmentsQuery.data?.items ?? [])
+    .filter(row => row.status === 'Confirmed' && row.o_id != null)
+    .map(row => String(row.original_order_id ?? row.o_id)) : [])
   const customerError = customerQuery.error
   const customerUnavailable = customerError instanceof ApiError && (customerError.status === 403 || customerError.status === 404)
   const customer = customerUnavailable ? undefined : customerQuery.data
@@ -1866,6 +1870,7 @@ export default function CustomerDetailPage() {
                         return (
                           <>
                             {row.status === 'Confirmed' ? <Link to={`/orders/jst/${orderId}`}>{orderId}</Link> : orderId}
+                            {row.status === 'Confirmed' && <PurchaseTags detail info={signals.data?.[String(orderId)]} />}
                             {row.original_order_id && value !== orderId && (
                               <span className="customer-shipments-sub">子单 {value}</span>
                             )}

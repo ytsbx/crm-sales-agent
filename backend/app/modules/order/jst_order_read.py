@@ -1,7 +1,7 @@
 """聚水潭 read-only order payload and attribution helpers."""
 import contextlib
 
-from sqlalchemy import distinct, func, select
+from sqlalchemy import distinct, func, or_, select
 from decimal import Decimal, InvalidOperation
 from datetime import datetime
 import io
@@ -33,6 +33,32 @@ def _timestamp(value):
     return None
 
 
+SERVICE_TYPES = ("换货订单", "补发订单")
+
+
+def service_order_filter(column):
+    types = "," + func.replace(func.coalesce(column, ""), " ", "") + ","
+    return or_(*(types.contains(f",{kind},") for kind in SERVICE_TYPES))
+
+
+def service_kind(value):
+    types = {part.strip() for part in str(value or "").split(",")}
+    kinds = types.intersection(SERVICE_TYPES)
+    return next(iter(kinds)) if len(kinds) == 1 else None
+
+
+def service_link(row):
+    # Keep separate from split-order grouping: this is a new physical order.
+    if not service_kind(row.get("type")):
+        return {}
+    ids = [str(row.get(k) or "") for k in ("link_o_id", "as_id")]
+    if not all(v.isascii() and v.isdecimal() and len(v) <= 19 and 0 < int(v) < 2**63 for v in ids):
+        return {}
+    if int(ids[0]) == int(row["o_id"]):
+        return {}
+    return {"service_parent_id": str(int(ids[0])), "service_case_id": str(int(ids[1]))}
+
+
 def parse_page(result, page):
     data = result.get("data") if isinstance(result.get("data"), dict) else result
     rows = data.get("orders")
@@ -49,6 +75,7 @@ def parse_page(result, page):
         cny = currency in ("", "CNY", "RMB")
         paid_amount = _decimal(row.get("paid_amount")) if cny else None
         orders.append({
+            **service_link(row),
             "order_id": order_id, "online_order_no": row.get("so_id"),
             "shop": row.get("shop_name"), "ordered_at": row.get("order_date"),
             "shop_id": str(row.get("shop_id") or "0"), "labels": row.get("labels"),
@@ -63,12 +90,15 @@ def parse_page(result, page):
             "source_payment_id": str(row.get("outer_pay_id") or "").strip() or None,
             "amount": _decimal(row.get("pay_amount")) if cny else None,
             "freight": _decimal(row.get("freight")) if cny else None,
+            **{k: _decimal(row.get(k)) if cny else None
+               for k in ("free_amount", "shop_free_amount", "platform_free_amount")},
             "paid_amount": paid_amount,
             "paid_at": _timestamp(row.get("pay_date")) if paid_amount is not None and Decimal(paid_amount) > 0 else None,
             "unsupported_currency": not cny,
             "items": [
                 {"sku": item.get("sku_id"), "name": item.get("name"),
-                 "quantity": _decimal(item.get("qty"))}
+                 "quantity": _decimal(item.get("qty")), "price": _decimal(item.get("price")) if cny else None,
+                 "bundle": item.get("src_combine_sku_id"), "gift": item.get("is_gift")}
                 for item in row.get("items") or []
             ],
         })

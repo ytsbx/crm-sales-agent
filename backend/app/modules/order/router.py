@@ -559,9 +559,11 @@ async def get_jst_order_detail(
     """
     from app.core.timebase import to_business
     from app.modules.order.jst_after_sales import after_sales_for_order
+    from app.modules.order.jst_repeat import repeat_info
     from app.modules.order.jst_order_read import assigned_orders_stmt
     from app.modules.order.jst_order_store import JstOrder, grouped_outbound, original_order_id, shipment_order_fields
     from app.modules.order.jst_paid import supply_paid_amounts
+    from app.modules.order.jst_overpayment import payment_warning
     from app.modules.shipment.model import JstShipment, JstShipmentItem
     from app.modules.shipment.service import order_link_map
     from app.modules.user.model import User
@@ -646,6 +648,8 @@ async def get_jst_order_detail(
     linked = set((await order_link_map(session, physical_ids | ({root} if owner_ids is None else set()))).values())
     crm_id, crm_no = next(iter(linked)) if len(linked) == 1 else (None, None)
     case_order_ids = physical_ids | ({root} if owner_ids is None else set())
+    from app.modules.order.jst_after_sales import service_orders
+    service_parent, replacements = await service_orders(session, case_order_ids, owner_ids)
     after_sales = {}
     for order_id in sorted(case_order_ids):
         for case in await after_sales_for_order(session, order_id, unsupported_currency=bool(payload.get("unsupported_currency"))):
@@ -653,8 +657,11 @@ async def get_jst_order_detail(
 
     return ok({
         "order_id": str(root),
+        "payment_warning": payment_warning(payload) if order else None,
         "has_order_snapshot": order is not None,
         "order_snapshot_restricted": snapshot_restricted,
+        "repeat": await repeat_info(session, order, batches[0].customer_id, owner_ids)
+        if customer_name and all(b.customer_id for b in batches) else None,
         "online_order_no": order.online_order_no if order else payload.get("online_order_no"),
         "ordered_at": to_business(order.ordered_at).strftime("%Y-%m-%d %H:%M:%S") if order else None,
         "first_shipped_at": to_business(batches[0].io_date).strftime("%Y-%m-%d %H:%M:%S"),
@@ -663,6 +670,7 @@ async def get_jst_order_detail(
         "amount": payload.get("amount"), "paid_amount": paid_amount,
         "paid_at": payload.get("paid_at"),
         "after_sales": list(after_sales.values()),
+        "service_parent": service_parent, "replacements": replacements,
         "distributor_name": payload.get("distributor_name"),
         "sales_staff_name": payload.get("sales_staff_name"),
         "customer_name": customer_name, "salesperson_name": salesperson_name,
@@ -2020,3 +2028,48 @@ async def delete_shipment(
     )
     await session.commit()
     return ok(None, "批次已取消")
+
+
+@router.get("/orders/jst/{root}/quote-link", dependencies=[Depends(require_permission("quote:view"))])
+async def jst_quote_link(root: int, user: CurrentUser = Depends(require_permission("order:view")),
+                         session: AsyncSession = Depends(get_db)):
+    from app.modules.order.jst_quotes import resolve
+    return ok(await resolve(session, root, user=user))
+
+
+@router.post("/orders/jst/{root}/quote-link/{version_id}", dependencies=[
+    Depends(require_permission("quote:view")), Depends(require_permission("order:view")),
+])
+async def confirm_jst_quote_link(root: int, version_id: int,
+                                 user: CurrentUser = Depends(require_permission("order:manage")),
+                                 session: AsyncSession = Depends(get_db)):
+    from app.modules.order.jst_quotes import resolve, unavailable
+    result = await resolve(session, root, user=user, confirm=version_id)
+    if not result['linked']:
+        unavailable()
+    await session.commit()
+    return ok(result)
+
+
+@router.get("/quote-versions/{version_id}/jst-orders", dependencies=[Depends(require_permission("quote:view"))])
+async def quote_jst_orders(version_id: int, user: CurrentUser = Depends(require_permission("order:view")),
+                           session: AsyncSession = Depends(get_db)):
+    from app.modules.order.jst_quotes import linked_orders
+    return ok(await linked_orders(session, version_id, user))
+
+
+@router.get("/orders/insights/purchases")
+async def purchase_indicators(
+    ids: str | None = Query(None, max_length=4500),
+    user: CurrentUser = Depends(require_permission("order:view")),
+    session: AsyncSession = Depends(get_db),
+):
+    from app.modules.order.jst_repeat import order_indicators
+    keys = None
+    if ids is not None:
+        parts = ids.split(',')
+        if len(parts) > 200 or any(not x.isascii() or not x.isdigit() or len(x) > 19
+                                   or int(x) >= 2**63 for x in parts):
+            raise AppError(ErrorCode.PARAM_ERROR, '订单编号无效', 422)
+        keys = {int(x) for x in parts}
+    return ok(await order_indicators(session, user, await scoped_owner_ids(session, user), keys))

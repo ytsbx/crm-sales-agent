@@ -1,3 +1,4 @@
+import { PurchaseTags, useSignals } from '../order/PurchaseSignals'
 import { useEffect, useState } from 'react'
 import {
   Banner, Button, Checkbox, DatePicker, Input, Modal, Select, Table, Toast,
@@ -12,10 +13,10 @@ import { api } from '../../shared/api/client'
 import { AppPagination, useRememberedPageSize } from '../../shared/components/AppPagination'
 import { listCustomers } from '../../shared/api/customer'
 import CustomerCreateModal from '../customer/CustomerCreateModal'
-import { claimShipment, exportShipments, listRelatedShipments } from '../../shared/api/shipment'
+import { exportShipments } from '../../shared/api/shipment'
 import OrderLinksSheet from './OrderLinksSheet'
 import ShipmentClaimQueue from '../shipment/ShipmentClaimQueue'
-import type { RelatedShipment } from '../../shared/api/shipment'
+import { useCustomerClaim } from '../shipment/CustomerClaimPreview'
 import { listUsers } from '../../shared/api/system'
 import { usePermissions } from '../../shared/hooks/permissions'
 import { useAuthStore } from '../../shared/store/auth'
@@ -157,8 +158,6 @@ export default function JstOrdersPage() {
   const canClaim = can('customer:update') || can('customer:assign')
   // 认领：可以单张点「待确认」，也可以勾选多张一次挂同一个客户
   const [claimRows, setClaimRows] = useState<JstOrder[] | null>(null)
-  const [relatedRows, setRelatedRows] = useState<RelatedShipment[]>([])
-  const [relatedChecked, setRelatedChecked] = useState<number[]>([])
   const [linksOpen, setLinksOpen] = useState(false)
   const [queueOpen, setQueueOpen] = useState(false)
   const [selectedKeys, setSelectedKeys] = useState<(string | number)[]>([])
@@ -189,6 +188,7 @@ export default function JstOrdersPage() {
     }),
     retry: false, refetchOnWindowFocus: false,
   })
+  const signals = useSignals((orders.data?.items ?? []).filter(r => r.origin === 'jst').map(r => r.order_id))
   // 输入即查：停止输入 300ms 后自动查询，日期区间变更同样立即生效
   useEffect(() => {
     if (!range) return
@@ -205,26 +205,7 @@ export default function JstOrdersPage() {
     return () => clearTimeout(timer)
   }, [onlineNo, range])
 
-  const singleClaimShipmentId = claimRows?.length === 1
-    ? claimableBatches(claimRows[0])[0]?.id ?? null
-    : null
-  useEffect(() => {
-    if (singleClaimShipmentId == null) {
-      setRelatedRows([])
-      setRelatedChecked([])
-      return
-    }
-    let alive = true
-    void listRelatedShipments(singleClaimShipmentId)
-      .then((res) => {
-        if (!alive) return
-        const items = res.items ?? []
-        setRelatedRows(items)
-        setRelatedChecked(items.map((item) => item.shipment_id))
-      })
-      .catch(() => { if (alive) { setRelatedRows([]); setRelatedChecked([]) } })
-    return () => { alive = false }
-  }, [singleClaimShipmentId])
+  const preview = useCustomerClaim((claimRows ?? []).flatMap(row => claimableBatches(row).map(batch => batch.id)))
 
   const users = useQuery({
     queryKey: ['jst-order-owner-options'],
@@ -235,8 +216,6 @@ export default function JstOrdersPage() {
   if (currentUser && !ownerOptions.some((option) => option.value === currentUser.id)) {
     ownerOptions.unshift({ label: currentUser.name || currentUser.username, value: currentUser.id })
   }
-  /* 每张订单认一批就够：认领会建买家对照，同买家其余批次和历史单由后端自动回填，
-     所以勾 50 单只需要 50 次调用，不再按批次翻倍。 */
   const claim = useMutation({
     mutationFn: async () => {
       const rows = claimRows ?? []
@@ -245,41 +224,20 @@ export default function JstOrdersPage() {
         sales_owner_id: claimOwner,
         preserve_sales_owner: !claimOwnerEdited,
       }
-      let rowDone = 0
-      let relatedDone = 0
-      let backfilled = 0
-      const claimedIds = new Set<number>()
-      for (const row of rows) {
-        const pending = claimableBatches(row)
-        if (!pending.length) continue
-        const res = await claimShipment(pending[0].id, payload)
-        claimedIds.add(pending[0].id)
-        rowDone += 1
-        backfilled += res.backfilled
-      }
-      // 勾中的相关单沿用本次认领的客户和业务员设置。
-      for (const sid of relatedChecked) {
-        if (claimedIds.has(sid)) continue
-        const res = await claimShipment(sid, payload)
-        relatedDone += 1
-        backfilled += res.backfilled
-      }
-      const done = rowDone + relatedDone
-      const sourceOrderId = rows.length === 1 && rows[0].origin === 'jst' && rowDone === 1 && done === 1 && !backfilled
-        ? rows[0].order_id : undefined
-      return { done, backfilled, skipped: rows.length - rowDone, customerId: payload.customer_id, sourceOrderId }
+      const { done, backfilled } = await preview.confirm(payload)
+      const sourceOrderId = rows.length === 1 && rows[0].origin === 'jst' && !backfilled ? rows[0].order_id : undefined
+      return { done, backfilled, customerId: payload.customer_id, sourceOrderId }
     },
-    onSuccess: ({ done, backfilled, skipped, customerId, sourceOrderId }) => {
-      const tail = skipped > 0 ? `，${skipped} 单本来就有主或没有可挂批次` : ''
-      Toast.success(backfilled > 0
-        ? `已挂 ${done} 单，并回填同买家历史未归属单 ${backfilled} 张${tail}`
-        : `已挂 ${done} 单，之后这些买家的新单自动挂到该客户${tail}`)
+    onSuccess: ({ done, backfilled, customerId, sourceOrderId }) => {
+      Toast.success(`已关联 ${done + backfilled} 批出库，其中历史出库 ${backfilled} 批`)
+      void queryClient.invalidateQueries({ queryKey: ['purchase-signals'] })
+      void queryClient.invalidateQueries({ queryKey: ['shipment-claim-queue'] })
+      void queryClient.invalidateQueries({ queryKey: ['customer-shipments'] })
+      void queryClient.invalidateQueries({ queryKey: ['workbench-shipment-board'] })
       const orderFilter = sourceOrderId ? `&jst_order=${encodeURIComponent(sourceOrderId)}` : ''
       setClaimResultLink(done && can('customer:view') ? `/customers/${customerId}?tab=orders${orderFilter}` : undefined)
       setClaimRows(null)
       setSelectedKeys([])
-      setRelatedRows([])
-      setRelatedChecked([])
       void queryClient.invalidateQueries({ queryKey: ['jst-orders'] })
     },
     onError: (e: Error) => Toast.error(e.message || '认领失败'),
@@ -368,10 +326,10 @@ export default function JstOrdersPage() {
             ? '当前条件下没有归属给你的订单'
             : includeCancelled ? '当前条件下没有已出库订单' : '当前条件下没有已出库订单，可勾选「含已取消」查询'}
           columns={[
-            { title: '订单号', dataIndex: 'order_id', width: 108,
+            { title: '订单号', dataIndex: 'order_id', width: 162,
               render: (value: string, row: JstOrder) => row.origin === 'jst'
                 // 2026-12-11 主人：订单号点进去是独立详情页，出库信息一页看全
-                ? <Link className="jst-orders-number-link" to={`/orders/jst/${row.order_id}`}>{value}</Link>
+                ? <><Link className="jst-orders-number-link" to={`/orders/jst/${row.order_id}`}>{value}</Link><PurchaseTags info={signals.data?.[row.order_id]} /></>
                 : <Link className="jst-orders-number-link" to={`/orders/${row.crm_order_id}`}>{row.order_no}</Link> },
             { title: <span className="jst-orders-shop">店铺</span>, dataIndex: 'shop', width: 140,
               render: (name: string | null) => <span className="jst-orders-shop" title={name ?? undefined}>{name || '—'}</span> },
@@ -383,9 +341,9 @@ export default function JstOrdersPage() {
                 return <StatusDot label={cancelled ?? '已出库'} tone={cancelled ? 'grey' : 'green'} />
               } },
             { title: '业务类型', dataIndex: 'channel', width: 88 },
-            { title: '客户', dataIndex: 'customer_name', width: 174,
+            { title: <div style={{ width: '100%', textAlign: 'left' }}>客户</div>, dataIndex: 'customer_name', align: 'left' as const, width: 174,
               render: (_: string | null, row: JstOrder) => {
-                if (row.customer_name) return <span title={row.customer_name}>{row.customer_name}</span>
+                if (row.customer_name) return <div style={{ textAlign: 'left' }} title={row.customer_name}>{row.customer_name}</div>
                 if (row.origin !== 'jst') return <span className="jst-orders-muted">—</span>
                 const hints = orderCustomerHints(row)
                 const hasBatch = claimableBatches(row).length > 0
@@ -429,9 +387,9 @@ export default function JstOrdersPage() {
         visible={claimRows != null}
         okText="确认认领"
         confirmLoading={claim.isPending}
-        okButtonProps={{ disabled: claimNewOpen || claimCustomer == null }}
+        okButtonProps={{ disabled: !preview.ready || claimNewOpen || claimCustomer == null }}
         onOk={() => {
-          if (!claimNewOpen && claimCustomer != null) claim.mutate()
+          if (preview.ready && !claimNewOpen && claimCustomer != null) claim.mutate()
         }}
         onCancel={() => {
           if (!claimNewOpen && !claim.isPending) setClaimRows(null)
@@ -471,29 +429,7 @@ export default function JstOrdersPage() {
               <span className="jst-orders-claim-hint">默认本人，已填写的业务员照常保留。</span>
             )}
           </div>
-          {relatedRows.length > 0 && (
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-                <span style={{ fontSize: 13 }}>
-                  同一收件人的相关单（已勾 {relatedChecked.length}/{relatedRows.length} 张，勾中的算这个业务员）
-                </span>
-                <Button theme="borderless" size="small" onClick={() => setRelatedChecked(
-                  relatedChecked.length === relatedRows.length ? [] : relatedRows.map((item) => item.shipment_id),
-                )}>{relatedChecked.length === relatedRows.length ? '取消全选' : '一键全选'}</Button>
-              </div>
-              <div style={{ maxHeight: 180, overflowY: 'auto', display: 'grid', gap: 4 }}>
-                {relatedRows.map((item) => (
-                  <Checkbox key={item.shipment_id}
-                    checked={relatedChecked.includes(item.shipment_id)}
-                    onChange={() => setRelatedChecked((prev) => prev.includes(item.shipment_id)
-                      ? prev.filter((id) => id !== item.shipment_id)
-                      : [...prev, item.shipment_id])}>
-                    <span style={{ fontSize: 12 }}>{item.io_id} · {(item.io_date ?? '').slice(0, 10)} · {item.shop_name ?? '—'}</span>
-                  </Checkbox>
-                ))}
-              </div>
-            </div>
-          )}
+          {preview.notice}
         </div>
       </Modal>
       {can('customer:create') && (

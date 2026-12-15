@@ -159,3 +159,55 @@ def test_repeated_order_freight_counted_once_and_unknown_freight_flagged():
     assert issues == ["多批运费的分摊金额待核"]
     assert summarize_batches(batches, {"unsupported_currency": True})[0] is None
     assert summarize_batches(batches, {"freight": "20", "amount": "230"})[0] is None
+
+
+@pytest.mark.anyio
+async def test_pure_jst_split_order_and_receivable_share_root_through_final_payment(ledger):
+    """同一客户、两个子单、两次出库，在订单中心和应收中均只记一笔。"""
+    from app.modules.order.jst_order_store import read_orders
+    from app.modules.shipment.model import JstShipment
+
+    db, session = ledger
+    for model in (JstOrder, PaymentRecord, ReceivablePlan):
+        model.__table__.create(session.get_bind(), checkfirst=True)
+    db.add(Customer(id=31, name='隔离客户'))
+    db.add(JstBuyerLink(buyer_id='qa-buyer', shop_id='1001', customer_id=31))
+    db.add_all([JstOrder(order_id=i, ordered_at=MOMENT, synced_at=MOMENT, payload=(
+        {'status': 'Split', 'amount': '236', 'paid_amount': '100', 'freight': '20'}
+        if i == 700 else {'original_order_id': 700, 'paid_amount': '100'}
+    )) for i in (700, 701, 702)])
+    db.commit()
+
+    async def check(batches, amount, paid, due):
+        day = date(2026, 12, 8)
+        orders = await read_orders(session, day, day, 1, None, owner_ids=None, sort='newest', shipped_only=True)
+        bills = await list_order_receivables(session, SimpleNamespace(id=99, data_scope='all'),
+                                             order_no=None, page=1, page_size=20)
+        assert orders['total'] == bills['total'] == 1
+        bill, = bills['items']
+        assert orders['items'][0]['order_id'] == bill['jst_order_id'] == '700'
+        assert db.query(JstShipment).filter_by(customer_id=31).count() == bill['confirmed_batches'] == batches
+        assert (bill['amount'], bill['received_amount'], bill['outstanding_amount']) == (amount, paid, due)
+        assert bill['crm_confirmed_amount'] is None
+        assert db.query(SalesOrder).count() == db.query(PaymentRecord).count() == 0
+
+    for i in (1, 2):
+        batch = row(i, o_id=700+i, buyer_id='qa-buyer', freight='10', pay_amount='118',
+                    items=[{'ioi_id': i*10, 'sale_price': '54', 'qty': '2', 'sale_amount': '108'}])
+        await upsert_shipment(session, batch, now=MOMENT)
+        await upsert_shipment(session, batch, now=MOMENT)
+        await check(i, '118.00' if i == 1 else '236.00', '100.00', '18.00' if i == 1 else '136.00')
+    paid = dict(order_id='700', ordered_at=MOMENT.isoformat(), shop_id='1001', shop='线下批发',
+                status='Split', amount='236', freight='20', paid_amount='236')
+    for _ in range(2):
+        await import_shipped_orders(session, [paid], captured_at=MOMENT+timedelta(minutes=1),
+                                    offline_shop_ids={'1001'})
+        await check(2, '236.00', '236.00', '0.00')
+
+    for minute, actual, due in [(2, '250', None), (3, '236', '0.00')]:
+        await import_shipped_orders(session, [dict(paid, paid_amount=actual)],
+                                    captured_at=MOMENT+timedelta(minutes=minute), offline_shop_ids={'1001'})
+        await check(2, '236.00', actual + '.00', due)
+        bills = await list_order_receivables(session, SimpleNamespace(id=99, data_scope='all'),
+                                             order_no=None, page=1, page_size=20)
+        assert any("实付超过整单应付 ¥14.00" in issue for issue in bills['items'][0]['issues']) == (due is None)

@@ -59,7 +59,7 @@ import {
   type QuoteItemRow,
 } from '../../shared/api/quote'
 import { getCustomer, listContacts } from '../../shared/api/customer'
-import { ApiError } from '../../shared/api/client'
+import { api, ApiError } from '../../shared/api/client'
 import { newRequestKey } from '../../shared/api/requestKey'
 import { useAuthStore } from '../../shared/store/auth'
 import { listCustomInquiries, type CustomInquiryRow } from '../../shared/api/inquiry'
@@ -294,6 +294,11 @@ export default function QuoteDetailPage() {
   const versionId = requestedVersionId !== null && allVersionIds.includes(requestedVersionId)
     ? requestedVersionId : allVersionIds[0]
 
+  const linkedOrders = useQuery({
+    queryKey: ['quote-jst-orders', versionId],
+    queryFn: () => api.get<string[]>(`/quote-versions/${versionId}/jst-orders`),
+    enabled: Boolean(versionId) && can('order:view') && can('quote:view'),
+  })
   const detailQuery = useQuery({
     queryKey: ['quote-version', versionId],
     queryFn: () => getQuoteVersion(versionId!),
@@ -1443,6 +1448,9 @@ export default function QuoteDetailPage() {
                 <span className="quote-meta-label">有效期至</span>
                 <span>{quote.valid_until ?? '—'}</span>
               </span>
+              {can('order:view') && linkedOrders.data?.map(root => (
+                <Link key={root} to={`/orders/jst/${root}`}>聚水潭订单 {root}</Link>
+              ))}
               {detail.active_order && (
                 <Link to={`/orders/${detail.active_order.id}`}>查看订单 {detail.active_order.order_no}</Link>
               )}

@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Banner, Button, Table } from '@douyinfe/semi-ui'
 
 import './jst-orders.css'
+import JstQuoteLink from './JstQuoteLink'
 import PageHeader from '../../shared/components/PageHeader'
 import SectionCard from '../../shared/components/SectionCard'
 import StatusDot from '../../shared/components/StatusDot'
@@ -47,6 +48,14 @@ interface Batch {
   items: BatchItem[]
 }
 
+interface Replacement {
+  order_id: string
+  original_id: string
+  case_id: string
+  kind: string
+  slips: string[]
+}
+
 interface AfterSale {
   case_id: string
   type: string | null
@@ -58,7 +67,27 @@ interface AfterSale {
   modified_at: string | null
 }
 
+interface PurchaseComparison {
+  sku: string
+  date: string
+  order_id: string
+  previous_qty: string
+  qty: string
+  qty_change: string
+  previous_price: string | null
+  price: string | null
+  price_change: string | null
+}
+
+function change(value: string | null, price = false) {
+  if (value == null) return '—'
+  const n = Number(value)
+  if (!n) return '不变'
+  return (n > 0 ? '+' : '−') + (price ? money(String(Math.abs(n))) : String(Math.abs(n)))
+}
+
 interface Detail {
+  repeat?: { matches: PurchaseComparison[] } | null
   order_id: string
   online_order_no: string | null
   ordered_at: string | null
@@ -71,8 +100,11 @@ interface Detail {
   order_type: string | null
   amount: string | null
   paid_amount: string | null
+  payment_warning?: string | null
   paid_at: string | null
   after_sales: AfterSale[]
+  service_parent?: Replacement | null
+  replacements?: Replacement[]
   distributor_name: string | null
   sales_staff_name: string | null
   customer_name: string | null
@@ -146,6 +178,12 @@ export default function JstOrderDetailPage() {
         extra={<Button theme="light" onClick={() => navigate('/orders')}>返回订单中心</Button>}
       />
 
+      {order.service_parent && (
+        <Banner fullMode={false} type="info" closeIcon={null} description={<>
+          {order.service_parent.kind} · <Link to={`/orders/jst/${order.service_parent.original_id}`}>原订单 {order.service_parent.original_id}</Link>
+          {' · '}售后单 {order.service_parent.case_id} · 不重复计入业绩
+        </>} />
+      )}
       {!order.has_order_snapshot && (
         <Banner fullMode={false} type="info" description={order.order_snapshot_restricted
           ? '以下显示当前权限范围内已确认的出库批次。'
@@ -189,6 +227,25 @@ export default function JstOrderDetailPage() {
         </div>
       </SectionCard>
 
+      {order.payment_warning && (
+        <Banner type="warning" fullMode={false} closeIcon={null} description={order.payment_warning} />
+      )}
+      <JstQuoteLink key={order.order_id} root={order.order_id} />
+      {order.repeat && <SectionCard title={order.repeat.matches.length
+        ? `老客户复购 · ${order.repeat.matches.length} 个相同 SKU` : '老客户再次下单'}>
+        {order.repeat.matches.length > 0 ? <Table
+          rowKey="sku" dataSource={order.repeat.matches} pagination={false} size="small"
+          columns={[
+            { title: 'SKU', dataIndex: 'sku' },
+            { title: '上次订单', render: (_, r: PurchaseComparison) =>
+              <Link to={`/orders/jst/${r.order_id}`}>{r.order_id} · {r.date}</Link> },
+            { title: '上次 → 本次数量', render: (_, r: PurchaseComparison) =>
+              `${Number(r.previous_qty)} → ${Number(r.qty)}（${change(r.qty_change)}）` },
+            { title: '上次 → 本次单价', render: (_, r: PurchaseComparison) =>
+              `${money(r.previous_price)} → ${money(r.price)}（${change(r.price_change, true)}）` },
+          ]} /> : <p>有历史订单，未找到可直接对比的相同 SKU。</p>}
+        <p className="jst-orders-muted">按可见的已出库订单逐款对比聚水潭下单单价和数量。赠品、套装拆行不参与，多种单价不计算差额。</p>
+      </SectionCard>}
       {order.has_order_snapshot && <SectionCard title={`下单明细（${order.items.length} 条）`}>
         {order.items.length ? (
           <Table
@@ -254,6 +311,19 @@ export default function JstOrderDetailPage() {
           ))}
         </div>
       </SectionCard>
+      {!!order.replacements?.length && (
+        <SectionCard title="换货与补发">
+          <Table<Replacement> rowKey="order_id" pagination={false} size="small" dataSource={order.replacements}
+            columns={[
+              { title: '类型', dataIndex: 'kind' },
+              { title: '售后单号', dataIndex: 'case_id' },
+              { title: '关联订单', dataIndex: 'order_id', render: (id: string) => <Link to={`/orders/jst/${id}`}>{id}</Link> },
+              { title: '已确认出库单号', dataIndex: 'slips', render: (ids: string[]) => ids.join('、') },
+              { title: '业绩', render: () => '不重复计入' },
+            ]}
+          />
+        </SectionCard>
+      )}
       <SectionCard title="退货与退款">
         {(order.after_sales ?? []).length === 0 ? (
           <p className="jst-orders-muted">暂无已同步的售后记录。</p>

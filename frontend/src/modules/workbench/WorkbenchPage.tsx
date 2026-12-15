@@ -1,3 +1,4 @@
+import { OrderReview } from '../order/PurchaseSignals'
 import { AppPagination, useRememberedPageSize } from '../../shared/components/AppPagination'
 import { customerLevelLabel } from '../../shared/customer-level'
 import { formatBeijingDate, formatBeijingDateTime, formatBeijingClock, formatBeijingWeekdayCN } from '../../shared/beijing-time'
@@ -249,7 +250,7 @@ function ShipmentBoardCard({ date }: { date: string }) {
           {channels.map(({ key, tone, title, rows, count, amount }) => {
             const isSupply = key === 'supply'
             const moneyView = activeView !== 'count'
-            const amountLabel = isSupply ? '已付金额' : '应付金额'
+            const amountLabel = '净业绩'
             const entries: RankRow[] = activeView === 'customers'
               ? (data?.rankings?.customers?.[key] ?? []).map((row) => {
                 // 待归属那一行不是一个人，是一堆没挂客户的单：说出它由几家分销商构成，
@@ -290,7 +291,7 @@ function ShipmentBoardCard({ date }: { date: string }) {
                 const missing = row.no_price_count + row.pending_count + row.anomaly_count
                 const hasAmount = row.counted_amount_count !== 0
                 const note = moneyView ? `${row.shipment_count} 张出库单` : ''
-                const paid = !moneyView && isSupply && hasAmount ? `已付 ${rankMoney(row.goods_amount)}` : ''
+                const paid = !moneyView && isSupply && hasAmount ? `净业绩 ${rankMoney(row.goods_amount)}` : ''
                 const missingText = (moneyView || isSupply) && missing > 0
                   ? (isSupply ? `${missing} 单尚未取得已付金额` : `${missing} 张金额待核`) : ''
                 return {
@@ -312,7 +313,7 @@ function ShipmentBoardCard({ date }: { date: string }) {
                   unassigned,
                 }
               })
-            // 出库单数页也带上金额合计（2026-12-11 主人要求）：线下=应付金额，供销=已付金额。
+            // 出库单数页也带上金额合计（2026-12-11 主人要求）：线下和供销均展示扣减售后后的业绩。
             // 合计后面标出没算进金额的单数：只看总额的人不会去读每行小字，容易把
             // 「已算出来的钱」当成全额（2026-12-12 主人反馈）。
             const missingTotal = rows.reduce((sum, r) => sum
@@ -942,6 +943,8 @@ export default function WorkbenchPage() {
               查看任务
             </Link>}
           </div>
+          {can('order:view') && <OrderReview canClaim={can('customer:update') || can('customer:assign')}
+            canReview={can('quote:view') && can('order:manage')} />}
           <div style={{ display: 'grid', gap: 10 }}>
             {canViewCustomers && tasks.slice(0, 5).map((task: DashboardTask) => (
               <div
@@ -998,7 +1001,7 @@ export default function WorkbenchPage() {
               </div>
             ))}
             {canViewCustomers && tasksQuery.isSuccess && tasks.length === 0 && (
-              <div style={{ color: 'var(--crm-text-3)', fontSize: 13 }}>今天没有待办，轻松一下</div>
+              <div style={{ color: 'var(--crm-text-3)', fontSize: 13 }}>暂无其他销售任务</div>
             )}
             {!canViewCustomers && (
               <div className="workflow-guide">

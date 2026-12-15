@@ -98,7 +98,7 @@ export default function SalesPlanningPage() {
             <div><dt>达成率</dt><dd>{row.achievement === null ? (row.target_amount === null ? '未设目标' : '数据待补齐') : `${(row.achievement * 100).toFixed(1)}%`}</dd></div></dl>
           {!row.complete && <p className="sales-plan-warning">缺建单日期 {row.missing_date_count} 张 · 缺金额 {row.missing_amount_count} 张{row.unsupported_currency_count ? ` · 拒绝非人民币 ${row.unsupported_currency_count} 张` : ''}</p>}
           {row.attribution_pending && <p className="sales-plan-warning">仍有线下单据未明确业务员，当前仅展示已归属金额，个人/部门达成率待核全。</p>}
-          <div className="sales-plan-card-actions"><span>有效出库单 {row.shipment_count} 张 · 未扣退款</span>
+          <div className="sales-plan-card-actions"><span>有效出库单 {row.shipment_count} 张 · 已扣退货及仅退款</span>
             {!row.department_id && <Button size="small" onClick={() => setDetails(row)}>查看计入明细</Button>}
             {row.user_id && row.target_amount !== null && can('task:manage') && <Button size="small" onClick={() => { setOwner(String(row.user_id)); setTab('weeks') }}>安排周计划</Button>}</div>
         </article>)}</div>
@@ -165,7 +165,7 @@ export default function SalesPlanningPage() {
     </Modal>
     <Modal title="计入业绩明细" visible={details !== null} footer={null} onCancel={() => setDetails(null)} width={880}>
       <p>仅展示已取得建单日期的单据；缺日期的单独提示，不用出库日期代替。</p>
-      <div className="sales-plan-detail-table"><table><thead><tr><th>出库单号</th><th>建单日期</th><th>状态</th><th>计入金额</th></tr></thead><tbody>{detailRows.map(row => <tr key={row.io_id}><td>{row.io_id}</td><td>{formatBeijingDate(row.created_date)}</td><td>{row.status === 'Confirmed' ? '已确认' : row.status === 'WaitConfirm' ? '待出库' : row.status}</td><td>{row.amount === null ? row.amount_note ?? '金额待补齐' : cny(row.amount)}</td></tr>)}</tbody></table></div>
+      <div className="sales-plan-detail-table"><table><thead><tr><th>出库单号</th><th>建单日期</th><th>状态</th><th>计入金额</th></tr></thead><tbody>{detailRows.map(row => <tr key={row.io_id}><td>{row.io_id}</td><td>{formatBeijingDate(row.created_date)}</td><td>{row.status === 'Confirmed' ? '已确认' : row.status === 'WaitConfirm' ? '待出库' : row.status}</td><td>{row.amount === null ? row.amount_note ?? '金额待补齐' : <>{cny(row.amount)}{row.amount_note && <div>{row.amount_note}</div>}</>}</td></tr>)}</tbody></table></div>
     </Modal>
   </div>
 }

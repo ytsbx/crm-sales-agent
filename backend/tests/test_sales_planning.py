@@ -383,3 +383,78 @@ async def test_outbound_currency_preserved_and_foreign_source_rejected(bench):
     with pytest.raises(AppError, match="仅支持人民币"):
         await upsert_shipment(session, parsed["records"][0], now=NOW)
     assert db.query(JstShipment).count() == 0
+
+
+def test_performance_requires_confirmed_return_not_cash_receipt():
+    from app.modules.order.jst_after_sales import performance_refund
+
+    case = dict(status="Confirmed", type="普通退货", refund_amount="644", buyer_received_refund=None)
+    for kind in ("普通退货", "拒收退货", "仅退款", "退货退款"):
+        assert performance_refund(dict(case, type=kind)) == Decimal("644")
+    for change in (dict(type="换货"), dict(type="补发"), dict(type="其它"), dict(status="Cancelled"),
+                   dict(status="WaitConfirm"), dict(currency="USD"), dict(refund_amount="NaN"),
+                   dict(refund_amount=None), dict(refund_amount="-1"), dict(refund_amount="0")):
+        assert performance_refund({**case, **change}) is None
+
+
+@pytest.mark.anyio
+async def test_returns_restate_original_month_once_and_reverse(bench):
+    from app.modules.order.jst_after_sales import import_after_sales
+    from app.modules.shipment.service import _board_amounts
+
+    db, session, users = bench
+    first = shipment(db, 11, oid=6406651, status="Confirmed", created="2026-11-01 10:00:00", amount="10000")
+    later = shipment(db, 12, oid=6406651, status="Confirmed", created="2026-11-04 10:00:00", amount="5680")
+    db.commit()
+    case = dict(order_id="6406651", status="Confirmed", type="普通退货", modified_at="2026-12-14 14:03:35")
+    cases = [dict(case, case_id="1481284123", refund_amount="644"),
+             dict(case, case_id="1481284117", refund_amount="2744"),
+             dict(case, case_id="3", type="换货", refund_amount="118")]
+    for _ in range(2):
+        await import_after_sales(session, cases, captured_at=NOW)
+        db.commit()
+    async def total(period):
+        return (await goals.overview(session, users[2], period))["rows"][0]["known_amount"]
+
+    assert await total("2026-11") == "12292.00"
+    assert await total("2026-12") == "0.00"
+    assert (await _board_amounts(session, [later]))[0][later.id] == 5680
+    assert (await _board_amounts(session, [first]))[0][first.id] == 6612
+    assert first.pay_amount == 10000
+    await import_after_sales(session, [dict(cases[0], status="Cancelled", modified_at="2026-12-15 11:00:00")],
+                             captured_at=NOW)
+    await import_after_sales(session, cases, captured_at=NOW)
+    db.commit()
+    assert await total("2026-11") == "12936.00"
+
+
+@pytest.mark.anyio
+async def test_supply_refunds_on_parent_and_split_children(bench):
+    from app.modules.order.jst_after_sales import import_after_sales
+
+    db, session, users = bench
+    for child in (701, 702):
+        shipment(db, child, oid=child, supply=True, status="Confirmed")
+        db.add(JstOrder(order_id=child, ordered_at=NOW, synced_at=NOW, payload={"original_order_id": 700}))
+    db.add(JstOrder(order_id=700, ordered_at=NOW, synced_at=NOW,
+                    payload={"channel": "供销分销", "paid_amount": "100"}))
+    db.commit()
+    await import_after_sales(session, [
+        dict(order_id=str(i), case_id=str(i), type="仅退款", status="Confirmed", refund_amount="10")
+        for i in (700, 701, 702)], captured_at=NOW)
+    db.commit()
+    view = await goals.overview(session, users[1], "2026-12")
+    assert view["supply"]["known_amount"] == "70.00"
+
+
+@pytest.mark.anyio
+async def test_replacement_shipments_do_not_raise_goals(bench):
+    db, session, users = bench
+    shipment(db, 10, amount="118")
+    shipment(db, 11, amount="118").order_type = "换货订单"
+    shipment(db, 12, amount="0").order_type = "补发订单"
+    shipment(db, 13, supply=True).order_type = "补发订单,供销Plus"
+    db.commit()
+    view = await goals.overview(session, users[1], "2026-12")
+    assert view["supply"]["shipment_count"] == 0
+    assert [item["amount"] for item in view["details"]] == ["118.00"]

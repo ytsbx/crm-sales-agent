@@ -69,7 +69,7 @@ export default function ShipmentBoardPage() {
             type="date" style={{ width: 160 }} value={boardDate}
             onChange={(_, ds) => { if (typeof ds === 'string' && ds) { setBoardDate(ds); openDrill(null) } }}
           />
-          <Tooltip content="按出库单建单日期统计，含待出库，作废或取消后扣除。线下累计应付金额；供销按订单已付金额，只计在最早有效出库单的建单日期。">
+          <Tooltip content="按出库单建单日期统计，含待出库，作废或取消后扣除。线下累计应付金额；供销按订单已付金额，只计在最早有效出库单的建单日期。已确认退货及仅退款扣回原销售日。">
             <IconInfoCircle style={{ color: 'var(--crm-text-3)', fontSize: 16 }} />
           </Tooltip>
           {boardQuery.data && (
@@ -122,7 +122,7 @@ export default function ShipmentBoardPage() {
                         render: (v: string) => { const m = AMOUNT_LABEL[v]; return m ? <Tag color={m.color} size="small">{m.text}</Tag> : v },
                       },
                       {
-                        title: numTitle('应付金额'), dataIndex: 'counted_amount', width: BOARD_GRID[2],
+                        title: numTitle('净业绩'), dataIndex: 'counted_amount', width: BOARD_GRID[2],
                         align: 'right' as const,
                         render: (v: string | null) => numCell(v == null ? '—' : formatMoney(toTwoDecimals(v), 'CNY')),
                       },
@@ -158,7 +158,7 @@ export default function ShipmentBoardPage() {
             columns={[
               { title: '业务员', dataIndex: 'sales_name', width: BOARD_GRID[0], render: (v: string | null, r: BoardRow) => (r.owner_key === 'unassigned' ? <Tag color="orange" size="small">未归属</Tag> : (v || `#${r.sales_owner_id}`)) },
               { title: '出库张数', dataIndex: 'shipment_count', width: BOARD_GRID[1], align: 'right' as const, render: (v: number) => numCell(String(v)) },
-              { dataIndex: 'goods_amount', width: BOARD_GRID[2], align: 'right' as const, title: numTitle('应付金额'), render: (v: string) => numCell(formatMoney(toTwoDecimals(v), 'CNY')) },
+              { dataIndex: 'goods_amount', width: BOARD_GRID[2], align: 'right' as const, title: numTitle('净业绩'), render: (v: string) => numCell(formatMoney(toTwoDecimals(v), 'CNY')) },
               { title: '待核 / 异常 / 无', width: BOARD_GRID[3], render: (_: unknown, r: BoardRow) => (
                 <span style={{ display: 'inline-flex', gap: 6 }}>
                   {r.pending_count > 0 && <Tag color="orange" size="small">待核 {r.pending_count}</Tag>}
@@ -204,7 +204,7 @@ export default function ShipmentBoardPage() {
                 },
                 {
                   dataIndex: 'goods_amount', width: BOARD_GRID[2], align: 'right' as const,
-                  title: numTitle('已付金额'),
+                  title: numTitle('净业绩'),
                   render: (v: string) => numCell(formatMoney(toTwoDecimals(v), 'CNY')),
                 },
                 {
@@ -258,7 +258,7 @@ export default function ShipmentBoardPage() {
               ]}
             />
             <div className="num-sub" style={{ textAlign: 'left' }}>
-              共 {detail.items_count ?? 0} 项 / {detail.qty_total ?? '—'} 件；货值＝明细金额合计，与榜上口径一致；应付是单上金额，两者本来不同。
+              共 {detail.items_count ?? 0} 项 / {detail.qty_total ?? '—'} 件；货值为商品明细合计，净业绩已扣除确认的退货及仅退款。
             </div>
           </div>
         ) : <Button onClick={() => void detailQuery.refetch()}>读取失败，点击重试</Button>}

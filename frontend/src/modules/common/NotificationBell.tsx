@@ -100,6 +100,7 @@ const LINK_BY_TYPE: Partial<Record<string, (id: number) => string>> = {
   lead: (id) => `/leads?lead=${id}`,
   opportunity: () => `/customers`,
   quote: (id) => `/quotes/${id}`,
+  jst_order: (id) => `/orders/jst/${id}`,
   order: (id) => `/orders/${id}`,
   sample: (id) => `/samples/${id}`,
   approval: (id) => `/quotes/${id}`,
@@ -286,6 +287,7 @@ export default function NotificationBell() {
             : (build && item.business_id ? build(item.business_id) : undefined)
           const actionLabel = !destination ? '标为已读'
             : isRecycle ? '去回收复核'
+            : type === 'jst_order' ? '查看聚水潭订单'
             : type === 'lead' ? '查看线索'
             : type === 'contract' ? '查看合同'
             : type === 'task' ? '打开销售任务'

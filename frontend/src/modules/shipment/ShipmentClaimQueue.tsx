@@ -11,7 +11,8 @@ import { STATUS_LABEL } from './shipment-shared'
 import { formatBeijingDate } from '../../shared/beijing-time'
 import './shipment-claim-queue.css'
 import { listCustomers } from '../../shared/api/customer'
-import { claimShipment, listRelatedShipments } from '../../shared/api/shipment'
+import { useCustomerClaim } from './CustomerClaimPreview'
+import { listRelatedShipments } from '../../shared/api/shipment'
 import { listUsers } from '../../shared/api/system'
 import { usePermissions } from '../../shared/hooks/permissions'
 import { useAuthStore } from '../../shared/store/auth'
@@ -45,6 +46,7 @@ interface PendingShipment {
   o_id?: number | null
   shop_name?: string | null
   io_date?: string | null
+  shop_buyer_id?: string | null
   receiver_name?: string | null
   /** 终端买家号：供销单收件人常为空，退一档用它区分每一行（2026-12-12） */
   buyer_id?: string | null
@@ -58,6 +60,7 @@ interface PendingShipment {
   customer_name?: string | null
   items_brief?: string | null
   status?: string
+  refund_deduction?: string
   counted_amount?: string | null
   amount_status?: string
   amount_basis?: 'paid' | 'goods'
@@ -127,6 +130,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
     setClaimOwner(row.sales_owner_id == null && !row.sales_staff_name?.trim() ? (user?.id ?? null) : null)
     setClaimOwnerEdited(false)
     setRelatedChecked([])
+    setRelatedInitFor(null)
     setRebinding(false)
     setRebindCustomer(null)
   }
@@ -154,8 +158,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
     queryFn: () => listCustomers({ keyword: keyword || undefined, page: 1, page_size: 20 }),
     enabled: (needsCustomer || rebinding) && can('customer:view'),
   })
-  // 同一买家（没有买家号时回退同收件人）的其它未归属出库单：两个入口都查，勾中的一起算这个业务员。
-  // 带当前清单的日期和渠道：同买家历史旧单可能有上千张，不能一次全带出来。
+  const preview = useCustomerClaim(needsCustomer && target ? [target.id] : [])
   const related = useQuery({
     queryKey: ['shipment-related', target?.id, day, channel, kind, !!breakdown],
     queryFn: () => listRelatedShipments(target!.id, {
@@ -165,7 +168,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
       // 认客户看「客户还空着」，认业务员看「业务员还空着」：口径要跟着入口走（2026-12-12）
       kind,
     }),
-    enabled: target != null,
+    enabled: target != null && kind === 'owner',
   })
   const relatedRows = related.data?.items ?? []
   // 候选第一次拿到时默认全选（主人要"点一次清一批"）；同一张单只初始化一次，取消勾选后不会被重置。
@@ -175,7 +178,6 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
     setRelatedChecked(related.data.items.map((item) => item.shipment_id))
     setRelatedInitFor(target.id)
   }, [target, related.data, relatedInitFor])
-  const mobileTail = relatedRows[0]?.receiver_mobile?.slice(-4) ?? ''
   const users = useQuery({
     queryKey: ['claim-owner-options'],
     queryFn: () => listUsers({ page: 1, page_size: 200, status: 'active' }),
@@ -195,7 +197,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
     mutationFn: async (row: PendingShipment) => {
       if (kind === 'owner') {
         // 管理员可以帮别人指定（claimOwner 改选别人）；不改就是认领给自己
-        const payload = { kind, customer_id: customer, sales_owner_id: claimOwner }
+        const payload = { kind, customer_id: customer, sales_owner_id: claimOwner, version: preview.version }
         const res = await api.post<{ backfilled: number }>(`/shipments/claim-queue/${row.id}`, payload)
         // 勾中的同买家未归属单逐张认领：第一张挂好客户后，后端已按买家回填其余单的客户，
         // 后续每张都走「客户已挂、只写业务员」的快速路径。
@@ -220,28 +222,8 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
         customer_id: customer,
         sales_owner_id: staffFilled ? null : claimOwner,
         preserve_sales_owner: staffFilled ? true : !claimOwnerEdited,
-      // 只回填勾中的同买家/同分销商单；一张没勾就不回填，避免"点一张挂一片"（2026-12-11）。
-      // 但勾选还没为该单初始化时（候选还在加载）不能传空数组：空数组＝后端一张都不回填，
-      // 会把批量认领卡死；不传则由后端按分销商/买家默认全量回填，等于默认全选（2026-12-12）。
-      backfill_ids: relatedInitFor === row.id
-        ? relatedChecked.filter((sid) => sid !== row.id)
-        : undefined,
       }
-      const first = await claimShipment(row.id, payload)
-      let done = 1
-      let backfilled = first.backfilled
-      const picked = relatedChecked.filter((sid) => sid !== row.id)
-      // 聚水潭已经写了业务员的单，回填只挂客户、不动业务员：第一张的 backfill_ids 已经把
-      // 勾中的单一起挂好了，再逐张发请求纯属空转（供销一批 80 张要转十几秒）。
-      // 只有需要补业务员（聚水潭没写名字）时才逐张走一遍（2026-12-12）。
-      const covered = staffFilled && backfilled >= picked.length
-      if (!covered) {
-        for (const sid of picked) {
-          const next = await claimShipment(sid, { ...payload, backfill_ids: [] })
-          done += 1
-          backfilled += next.backfilled
-        }
-      }
+      const { done, backfilled } = await preview.confirm(payload)
       return { done, backfilled, skipped: 0, customerId: customer }
     },
     onSuccess: ({ done, backfilled, skipped, customerId }, row) => {
@@ -253,6 +235,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
       setClaimResultLink(customerId && can('customer:view') ? `/customers/${customerId}?tab=orders${orderFilter}` : undefined)
       setTarget(null)
       if (queue.data?.items.length === 1 && page > 1) setPage(page - 1)
+      void queryClient.invalidateQueries({ queryKey: ['purchase-signals'] })
       void queryClient.invalidateQueries({ queryKey: ['shipment-claim-queue'] })
       void queryClient.invalidateQueries({ queryKey: ['shipment-related'] })
       void queryClient.invalidateQueries({ queryKey: ['workbench-shipment-board'] })
@@ -262,6 +245,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
       void queryClient.invalidateQueries({ queryKey: ['customer-shipments'] })
     },
     onError: (error: Error) => {
+      if (kind === 'owner' && needsCustomer) void preview.refresh()
       Toast.error(error.message)
       void queryClient.invalidateQueries({ queryKey: ['shipment-claim-queue'] })
       void queryClient.invalidateQueries({ queryKey: ['customers'] })
@@ -290,26 +274,12 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
   // 以「聚水潭已记录业务员，请先核对业务员映射」拒绝，不如不给按钮（2026-12-11）。
   const showClaimActions = !breakdown || (breakdown.view !== 'products' && breakdown.entry === 'unassigned')
   const showAmount = breakdown?.view === 'amount' || breakdown?.view === 'customers' 
-  // 两行结构（2026-12-12 主人口径）：第一行固定是归属主体，第二行是买家小字。
-  // 第一行：分销商 → 收件人 → 买家尾号 → 店铺，回答「这单归谁」；
-  // 第二行：有分销商时写买家（收件人 → 买家尾号 → 店铺），没分销商时写店铺，
-  // 回答「这一批里是哪一张」。买家号只露尾四位，悬浮给完整号便于和聚水潭核对。
-  const buyerTail = (row: PendingShipment) => (row.buyer_id ? `买家尾号 ${row.buyer_id.slice(-4)}` : '')
-  const clue = (row: PendingShipment) => {
-    if (row.distributor_name) return row.distributor_name
-    if (row.receiver_name) return row.receiver_name
-    const tail = buyerTail(row)
-    if (tail) return tail
-    if (row.drp_co_id_from) return '分销商待核对'
-    return showClaimActions ? '暂无买家信息' : ''
-  }
-  const subClue = (row: PendingShipment, shop: string) => {
-    // 第一行已经是分销商，第二行才写买家；线下单第一行就是买家本人，第二行写店铺。
-    if (!row.distributor_name) return shop
-    if (row.receiver_name) return row.receiver_name
-    const tail = buyerTail(row)
-    return tail || shop
-  }
+  // 买家账号仅用于识别，认领沿用后端的分销商编号或买家编号。
+  const buyerLabel = (row: PendingShipment) =>
+    row.shop_buyer_id?.trim() || (row.buyer_id ? `买家尾号 ${row.buyer_id.slice(-4)}` : '')
+  const clue = (row: PendingShipment) =>
+    row.distributor_name || (row.drp_co_id_from ? '分销商待核对' : buyerLabel(row))
+    || (showClaimActions ? '暂无买家信息' : '')
 
   return (
     <>
@@ -372,7 +342,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
             }} />
           <DatePicker type="date" aria-label="出库日期" value={day ?? ''} placeholder="全部出库日期"
             onChange={(_, value) => { setDay(typeof value === 'string' && value ? value : undefined); setPage(1) }} />
-          <Input aria-label="搜索待认领出库单" placeholder="单号 / 店铺 / 商品 / 收件人"
+          <Input aria-label="搜索待认领出库单" placeholder="单号 / 买家账号 / 店铺 / 商品 / 收件人"
             value={search} style={{ width: 220 }} maxLength={100} showClear
             onChange={(value) => {
               setSearch(value)
@@ -400,18 +370,14 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
                   </div>
                 ) },
                 { title: '分销商 / 买家', dataIndex: 'shop_name', width: 210, render: (name: string | null, row: PendingShipment) => {
-                  // 主人 2026-12-12：第一行固定分销商（回答「这单归谁」），买家放下面小字
-                  // （回答「这一批里是哪一张」）。线下单没有分销商，第一行就是买家本人，第二行写店铺。
                   const shop = name || ''
                   const primary = clue(row)
-                  const sub = subClue(row, shop)
-                  const showSub = Boolean(sub) && sub !== primary
                   const primaryTitle = primary.startsWith('买家尾号') && row.buyer_id ? `买家号 ${row.buyer_id}` : primary
-                  const subTitle = sub.startsWith('买家尾号') && row.buyer_id ? `买家号 ${row.buyer_id}` : sub
                   return (
-                    <div className="claim-queue__stack">
-                      <span className="claim-queue__ellipsis" title={primaryTitle || shop}>{primary || shop || '—'}</span>
-                      {showSub && <span className="claim-queue__sub claim-queue__ellipsis" title={subTitle}>{sub}</span>}
+                    <div className="claim-queue__stack claim-queue__buyer">
+                      <span className="claim-queue__primary" title={primaryTitle || shop}>{primary || shop || '—'}</span>
+                      {row.receiver_name && <span className="claim-queue__sub">收件人 {row.receiver_name}</span>}
+                      {primary && shop && primary !== shop && <span className="claim-queue__sub">{shop}</span>}
                     </div>
                   )
                 } },
@@ -435,7 +401,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
                   render: (_: unknown, row: PendingShipment) => row.sku_quantity == null ? '—'
                     : Number(row.sku_quantity).toLocaleString('zh-CN', { maximumFractionDigits: 4 }),
                 }] : []),
-                ...(showAmount ? [{ title: breakdown?.channel === 'supply' ? '已付金额' : '应付金额',
+                ...(showAmount ? [{ title: '净业绩',
                   width: 200, render: (_: unknown, row: PendingShipment) => {
                     const money = (value: string) => formatMoney(toTwoDecimals(value), 'CNY')
                     const note = row.amount_basis === 'goods' ? [
@@ -449,6 +415,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
                         : row.later_batch ? '同单已计'
                         : row.amount_basis === 'paid' ? (row.status === 'Confirmed' ? '尚未取得已付金额' : '出库待确认')
                         : row.amount_status === 'anomaly' ? '金额待核对' : '货值待核实'}</span>
+                      {row.refund_deduction && Number(row.refund_deduction) > 0 && <span className="claim-queue__sub">已扣售后 {money(row.refund_deduction)}</span>}
                       {note && <span className="claim-queue__sub">{note}</span>}
                     </div>
                   } }] : []),
@@ -478,25 +445,20 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
       <Modal title={kind === 'customer' ? '关联客户' : '认领归属'} visible={target !== null}
         okText="确认" cancelText="取消"
         confirmLoading={claim.isPending}
-        okButtonProps={{ disabled: !needsCustomer || customer == null }}
+        okButtonProps={{ disabled: !needsCustomer || customer == null || !preview.ready }}
         onCancel={() => {
           if (claim.isPending) return
           setTarget(null)
         }}
         onOk={() => {
-          if (!needsCustomer) return
+          if (!needsCustomer || !preview.ready) return
           if (target) claim.mutate(target)
         }}>
         {target && (
           <div className="claim-queue__context">
-            <strong>出库单 {target.io_id} · {target.shop_name || clue(target)}</strong>
-            {kind === 'customer' && target.distributor_name && <span>分销商：{target.distributor_name}</span>}
-            {kind === 'customer' && !target.distributor_name && target.receiver_name && (
-              <span>收件人：{target.receiver_name}{mobileTail ? ` · 尾号 ${mobileTail}` : ''}</span>
-            )}
-            {kind === 'customer' && !target.distributor_name && !target.receiver_name && (
-              <span>暂无客户线索，请核对原订单。</span>
-            )}
+            <strong>{target.distributor_name || target.drp_co_id_from ? '分销商' : '买家账号'}：{clue(target)}</strong>
+            <span>出库单 {target.io_id}{target.shop_name && ` · ${target.shop_name}`}</span>
+            {target.receiver_name && <span>收件人：{target.receiver_name}</span>}
             {!needsCustomer && (
               <span>当前客户：{target.customer_name || `#${target.customer_id ?? '—'}`}</span>
             )}
@@ -577,11 +539,12 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
                 )}
               </div>
             )}
-            {relatedRows.length > 0 && (
+            {preview.notice}
+            {kind === 'owner' && relatedRows.length > 0 && (
               <div className="claim-queue__field">
                 <div className="claim-queue__field-heading">
-                  <span>{related.data?.scope === 'drp' ? '同分销商未归属单'
-                    : related.data?.scope === 'buyer' ? '同买家未归属单' : '同收件人单据'}<em>{relatedChecked.length}/{relatedRows.length}</em></span>
+                  <span>{related.data?.scope === 'drp' ? '同分销商待认领业务员'
+                    : related.data?.scope === 'buyer' ? '同买家待认领业务员' : '同收件人单据'}<em>{relatedChecked.length}/{relatedRows.length}</em></span>
                   <Button size="small" theme="borderless" onClick={() => setRelatedChecked(
                     relatedChecked.length === relatedRows.length ? [] : relatedRows.map((item) => item.shipment_id),
                   )}>{relatedChecked.length === relatedRows.length ? '取消全选' : '一键全选'}</Button>

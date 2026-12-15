@@ -31,6 +31,7 @@ logger = logging.getLogger(__name__)
 #: 进程内记住上次成功同步的时刻：重启后第一轮把中间的空档一起补上
 _last_success_at: datetime | None = None
 _last_after_sale_success_at: datetime | None = None
+_quote_cursor = 0
 _missing_order_cursor = 0
 _sync_lock = asyncio.Lock()
 
@@ -51,6 +52,7 @@ def _sync_window(now: datetime) -> tuple[datetime, datetime]:
 
 async def _fetch_missing_orders(shops: set[str]) -> int:
     """Recover delayed orders and verify the source relationships of split shipments."""
+    from app.modules.order.jst_order_read import service_order_filter
     global _missing_order_cursor
 
     async with SessionLocal() as session:
@@ -74,6 +76,9 @@ async def _fetch_missing_orders(shops: set[str]) -> int:
         split_unchecked = JstOrder.payload["split_checked"].as_boolean().is_not(True)
         complete = exists(select(JstOrder.order_id).where(
             JstOrder.order_id == JstShipment.o_id, has_field(JstOrder, "paid_at"),
+            or_(~service_order_filter(JstShipment.order_type) &
+                ~service_order_filter(JstOrder.payload["order_type"].as_string()),
+                has_field(JstOrder, "service_parent_id")),
             has_field(JstOrder, "paid_amount"),
             or_(source_parent.is_(None), parent_cached),
             or_(~split_unchecked, JstShipment.so_id.is_(None), JstShipment.so_id == "",
@@ -186,6 +191,20 @@ async def _sync_orders(*, max_pages: int | None) -> dict:
         changed += await _fetch_missing_orders(shops)
     except Exception:
         logger.exception("聚水潭已出库订单补查失败")
+    try:
+        from app.modules.order.jst_overpayment import sync_overpayment_alerts
+        async with SessionLocal.begin() as session:
+            await sync_overpayment_alerts(session)
+    except Exception:
+        logger.exception("聚水潭实付超额检查失败，下轮重试")
+    global _quote_cursor
+    try:
+        from app.modules.order.jst_quotes import match_pending
+        async with SessionLocal.begin() as session:
+            next_cursor = await match_pending(session, _quote_cursor)
+        _quote_cursor = next_cursor
+    except Exception:
+        logger.exception("聚水潭成交报价关联失败，下轮重试")
     after_sale_changed = None
     try:
         after_sale_changed = await _sync_after_sales(now, page_limit)

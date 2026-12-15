@@ -1,5 +1,6 @@
 """Persist 聚水潭 order records independently of CRM accounting orders."""
 
+from decimal import Decimal
 import asyncio
 import json
 import os
@@ -7,7 +8,7 @@ from pathlib import Path
 from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 
-from sqlalchemy import BigInteger, DateTime, JSON, String, Text, case, cast, exists, func, literal, or_, select
+from sqlalchemy import ForeignKey, Numeric, BigInteger, DateTime, JSON, String, Text, case, cast, exists, func, literal, or_, select
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -51,12 +52,19 @@ class JstOrder(Base):
     online_order_no: Mapped[str | None] = mapped_column(String(256), index=True)
     synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     payload: Mapped[dict] = mapped_column(JSON)
+    # CRM-only association. Upstream snapshot upserts must never replace these columns.
+    quote_version_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("quote_versions.id"), index=True)
+    quote_customer_id: Mapped[int | None] = mapped_column(BigInteger)
+    quote_linked_by: Mapped[int | None] = mapped_column(BigInteger)
+    quote_linked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    quote_freight: Mapped[Decimal | None] = mapped_column(Numeric(16, 2))
 
 
 ORDER_FIELDS = (
     "shop", "shop_id", "status", "order_type", "buyer_id", "distributor_id", "sales_staff_name",
     "amount", "freight", "paid_amount", "paid_at", "unsupported_currency", "distributor_name",
-    "is_split",
+    "service_parent_id", "service_case_id",
+    "is_split", "free_amount", "shop_free_amount", "platform_free_amount",
 )
 
 
@@ -80,7 +88,7 @@ async def import_orders(session, records: list[dict], *, captured_at: datetime, 
             if row.get(field):
                 payload[field] = row[field]
         payload["items"] = [
-            {field: item.get(field) for field in ("sku", "name", "quantity")} for item in row.get("items", [])
+            {field: item.get(field) for field in ("sku", "name", "quantity", "price", "bundle", "gift")} for item in row.get("items", [])
         ]
         payload["channel"] = channel
         dedup[order_id] = {
@@ -316,7 +324,8 @@ async def read_orders(
                 order = None  # A parent snapshot can include goods from children outside the viewer's scope.
             payload = (order.payload or {}) if order else {}
             result.append({
-                **payload, "origin": "jst", "order_id": str(key.record_id),
+                **{k: v for k, v in payload.items() if k not in ("service_parent_id", "service_case_id")},
+                "origin": "jst", "order_id": str(key.record_id),
                 "order_no": str(key.record_id), "online_order_no": order.online_order_no if order else None,
                 "ordered_at": to_business(order.ordered_at).strftime("%Y-%m-%d %H:%M:%S") if order else None,
                 "has_order_snapshot": order is not None,

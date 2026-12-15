@@ -195,3 +195,31 @@ def test_outbound_reader_keeps_source_creation_time():
         {'io_id': 1, 'created': '2026-12-08 09:00:00', 'io_date': '2026-12-09 10:00:00', 'items': []},
     ]}}, 1)
     assert result['records'][0]['created'] == '2026-12-08 09:00:00'
+
+
+@pytest.mark.anyio
+async def test_replacement_links_and_net_sales(board):
+    from app.modules.order.jst_order_read import parse_page
+    from app.modules.order.jst_order_store import import_shipped_orders
+    from app.modules.order.jst_after_sales import service_orders
+
+    db, session = board
+    orders = []
+    for oid, kind, owner in [(7147296, "普通订单", 2), (7171343, "换货订单", 2), (7152104, "补发订单", 3)]:
+        await _seed(db, session, oid, o_id=oid, owner=owner, pay_amount="118",
+                    order_type=kind if oid != 7171343 else "普通订单")
+        orders.append(dict(o_id=oid, shop_id=1001, type=kind, order_date="2026-12-08 10:00:00",
+                           link_o_id=7147296, as_id=oid+100, status="Sent", pay_amount=118))
+    await _seed(db, session, 999, o_id=7171343, owner=2, order_type="换货订单")
+    records = parse_page(dict(code=0, page_index=1, has_next=False, orders=orders), 1)["items"]
+    for _ in range(2):
+        await import_shipped_orders(session, records, captured_at=NOW, offline_shop_ids={"1001"})
+        db.commit()
+    parent, children = await service_orders(session, {7147296}, None)
+    assert parent is None and len(children) == 2
+    assert (await service_orders(session, {7171343}, None))[0]["original_id"] == "7147296"
+    assert (await service_orders(session, {7152104}, [3])) == (None, [])
+    visible = (await service_orders(session, {7147296}, [2]))[1]
+    assert len(visible) == 1 and set(visible[0]["slips"]) == {"7171343", "999"}
+    result = await svc.daily_board(session, start=DAY8, end=DAY9, ranking_user=viewer())
+    assert result["shipment_count"] == 1 and Decimal(result["total_goods_amount"]) == 118

@@ -11,11 +11,11 @@ from app.core.timebase import to_business
 from app.modules.analytics.model import SalesTarget
 from app.modules.analytics.targets import normalize_period, upsert_target
 from app.modules.shipment.model import JstShipment
-from app.modules.shipment.service import BOARD_VOID_STATUSES, SUPPLY_KEYWORD, _board_amounts, _dt
+from app.modules.shipment.service import _board_filters, SUPPLY_KEYWORD, _board_amounts, _dt
 from app.modules.user.model import Department, User
 
 BASIS = "jst_created_business"
-NOTE = "按聚水潭出库单建单日计，待出库计入，作废/取消剔除；线下取应付金额，供销另列按订单已付去重。本金额未扣售后退款，不是财务确认回款。"
+NOTE = "按聚水潭出库单建单日计，待出库计入，作废/取消剔除；线下取应付金额，供销另列按订单已付去重。已确认退货及仅退款扣回原销售月。"
 
 
 def manager(user):
@@ -79,13 +79,13 @@ async def overview(session, user, period):
         elif scope is None and manager(user):
             visible_targets.append(target)
 
-    stmt = select(JstShipment).where(JstShipment.status.notin_(BOARD_VOID_STATUSES))
+    stmt = select(JstShipment).where(*_board_filters(None))
     if scope is not None:
         stmt = stmt.where(JstShipment.sales_owner_id.in_(scope))
     shipments = list((await session.scalars(stmt)).all())
     # 缺少业务员的单据可能属于任何个人。只返回全局待核状态，不泄露他人明细。
     unresolved = list((await session.scalars(select(JstShipment.raw).where(
-        JstShipment.status.notin_(BOARD_VOID_STATUSES), JstShipment.sales_owner_id.is_(None),
+        *_board_filters(None), JstShipment.sales_owner_id.is_(None),
         or_(JstShipment.order_type.is_(None), ~JstShipment.order_type.contains(SUPPLY_KEYWORD))))).all())
     attribution_pending = any(_dt((raw or {}).get("created")) is None
         or to_business(_dt(raw["created"])).strftime("%Y-%m") == period for raw in unresolved)
@@ -98,7 +98,7 @@ async def overview(session, user, period):
             missing_dates.append(shipment)
         elif to_business(created).strftime("%Y-%m") == period:
             selected.append(shipment)
-    counted, first = await _board_amounts(session, selected)
+    counted, first, deductions = await _board_amounts(session, selected)
     offline = {}
     supply = _bucket()
     for shipment in selected + missing_dates:
@@ -124,7 +124,8 @@ async def overview(session, user, period):
         bucket["detail"].append({"io_id": str(shipment.io_id), "order_id": str(shipment.o_id) if shipment.o_id else None,
             "created_date": to_business(created).isoformat(), "status": shipment.status,
             "amount": money(amount) if amount is not None else None,
-            "amount_note": "分批已在首张计入" if later_supply_batch else ("非人民币，拒绝计入" if not currency_ok else None),
+            "amount_note": f"已扣售后 ¥{money(deductions[shipment.id])}" if shipment.id in deductions else
+                           "分批已在首张计入" if later_supply_batch else ("非人民币，拒绝计入" if not currency_ok else None),
             "sales_owner_id": shipment.sales_owner_id})
     department_names = dict((await session.execute(select(Department.id, Department.name))).all()) if manager(user) else {}
     department_options = []
@@ -183,7 +184,7 @@ async def overview(session, user, period):
         "supply": {key: (money(value) if key == "known_amount" else value) for key, value in supply.items() if key != "detail"} if scope is None else None,
         "unassigned": {key: (money(value) if key == "known_amount" else value) for key, value in offline.get(None, _bucket()).items() if key != "detail"} if scope is None else None,
         "customer_metrics_note": "历史成交及客户对应尚未核全，新客首单和老客净额暂不计算达成率；原目标保留。",
-        "refund_note": "售后退款未纳入本业绩金额，不能作为扣退款后的净额。"}
+        "refund_note": "已按聚水潭确认的退货及仅退款扣减原销售月业绩，资金到账另计。"}
 
 
 async def save_goal(session, user, payload):
