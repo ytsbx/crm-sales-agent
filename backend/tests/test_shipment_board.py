@@ -261,7 +261,7 @@ async def test_board_no_price_bucket_separate(board):
     assert Decimal(by_owner[9]['goods_amount']) == Decimal('100')
     assert Decimal(result['total_goods_amount']) == Decimal('100')
 @pytest.mark.anyio
-async def test_supply_board_counts_paid_export_once_across_days(board, tmp_path):
+async def test_supply_board_counts_due_export_once_across_days(board, tmp_path):
     from openpyxl import Workbook
     from app.modules.order.jst_order_store import JstOrder
     from app.modules.order.jst_paid import ingest_export
@@ -278,13 +278,13 @@ async def test_supply_board_counts_paid_export_once_across_days(board, tmp_path)
                 io_date='2026-12-09 10:00:00')
     await _seed(db, session, 4, o_id=7169051, order_type=order_type, pay_amount='80')
     db.add(JstOrder(order_id=7169051, ordered_at=DAY8, synced_at=NOW,
-                    payload={'channel': '供销分销', 'paid_amount': '61.95'}))
+                    payload={'channel': '供销分销', 'amount': '61.95', 'paid_amount': '12998.70'}))
     db.commit()
 
     workbook = Workbook()
-    workbook.active.append(['内部订单号', '已付金额', '分销结算金额'])
-    workbook.active.append([7164937, 91, 0])
-    workbook.active.append([7164937, 91, 0])
+    workbook.active.append(['内部订单号', '已付金额', '应付金额'])
+    workbook.active.append([7164937, 12998.70, 91])
+    workbook.active.append([7164937, 12998.70, 91])
     workbook.active.append([7169051, 55, 0])
     path = tmp_path / '订单.xlsx'
     workbook.save(path)

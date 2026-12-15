@@ -1,3 +1,4 @@
+import { getDashboardSummary, getDashboardTrend } from '../../shared/api/analytics'
 import { customerLevelLabel } from '../../shared/customer-level'
 import SurveyResultsPanel from '../satisfaction/SurveyResultsPanel'
 import SalesPlanningPage from './SalesPlanningPage'
@@ -253,7 +254,7 @@ function targetMoney(raw: unknown, label: string): number | string {
 }
 
 const ANALYTICS_REPORTS = [
-  { id: 'basis', label: '月度业绩' },
+  { id: 'basis', label: '历史月度业绩' },
   { id: 'delivery', label: '首批发货', search: '负责人' },
   { id: 'freight', label: '运费明细' },
   { id: 'risk-order', label: '延迟未发货', search: '订单号、客户或负责人', limited: true },
@@ -266,8 +267,8 @@ const ANALYTICS_VIEWS = [
   { id: 'overview', label: '经营概览' },
   { id: 'sales', label: '报价与成交' },
   { id: 'customers', label: '客户与线索' },
-  { id: 'payments', label: '回款与应收' },
-  { id: 'delivery', label: '发货与交期' },
+  { id: 'payments', label: '历史回款与应收' },
+  { id: 'delivery', label: '历史发货与交期' },
   { id: 'reports', label: '明细报表' },
   { id: 'target', label: '销售目标' },
   { id: 'satisfaction', label: '客户满意度' },
@@ -482,25 +483,28 @@ function AnalyticsLegacyPage() {
     repeat_customer_target: '',
   })
 
-  const quoteQuery = useQuery({ queryKey: ['an-quotes'], queryFn: getQuoteStats })
-  const customerQuery = useQuery({ queryKey: ['an-customers'], queryFn: getCustomerStats })
-  const productQuery = useQuery({ queryKey: ['an-products'], queryFn: getProductStats })
-  const salesQuery = useQuery({ queryKey: ['an-sales-users'], queryFn: getSalesUserStats })
-  const receivableQuery = useQuery({ queryKey: ['an-receivables'], queryFn: getReceivableStats })
+  const overviewEnabled = view === 'overview' && can('customer:view') && can('order:view')
+  const overviewQuery = useQuery({ queryKey: ['dashboard-summary'], queryFn: getDashboardSummary, enabled: overviewEnabled })
+  const netTrend = useQuery({ queryKey: ['dashboard-trend'], queryFn: () => getDashboardTrend(6), enabled: overviewEnabled })
+  const quoteQuery = useQuery({ queryKey: ['an-quotes'], queryFn: getQuoteStats, enabled: view !== 'overview' })
+  const customerQuery = useQuery({ queryKey: ['an-customers'], queryFn: getCustomerStats, enabled: view !== 'overview' })
+  const productQuery = useQuery({ queryKey: ['an-products'], queryFn: getProductStats, enabled: view !== 'overview' })
+  const salesQuery = useQuery({ queryKey: ['an-sales-users'], queryFn: getSalesUserStats, enabled: view !== 'overview' })
+  const receivableQuery = useQuery({ queryKey: ['an-receivables'], queryFn: getReceivableStats, enabled: view !== 'overview' })
   // PRD §23 补齐的三个维度
-  const leadQuery = useQuery({ queryKey: ['an-leads'], queryFn: getLeadStats })
-  const pricingQuery = useQuery({ queryKey: ['an-pricing'], queryFn: getPricingStats })
-  const paymentQuery = useQuery({ queryKey: ['an-payments'], queryFn: getPaymentStats })
+  const leadQuery = useQuery({ queryKey: ['an-leads'], queryFn: getLeadStats, enabled: view !== 'overview' })
+  const pricingQuery = useQuery({ queryKey: ['an-pricing'], queryFn: getPricingStats, enabled: view !== 'overview' })
+  const paymentQuery = useQuery({ queryKey: ['an-payments'], queryFn: getPaymentStats, enabled: view !== 'overview' })
   // 交期整维此前是空的（跟单里程碑与发货批次只写不读）
-  const deliveryQuery = useQuery({ queryKey: ['an-delivery'], queryFn: () => getDeliveryStats() })
+  const deliveryQuery = useQuery({ queryKey: ['an-delivery'], queryFn: () => getDeliveryStats(), enabled: view !== 'overview' })
   const targetsQuery = useQuery({
     queryKey: ['sales-targets', targetYear],
-    queryFn: () => listSalesTargets(targetYear),
+    queryFn: () => listSalesTargets(targetYear), enabled: view !== 'overview',
   })
   // 目标口径（场景17）：签单/发货/回款三个口径刻意分开显示，不互相顶替
   const basesQuery = useQuery({
     queryKey: ['sales-target-bases', targetYear],
-    queryFn: () => getSalesTargetBases(targetYear),
+    queryFn: () => getSalesTargetBases(targetYear), enabled: view !== 'overview',
   })
   const usersQuery = useQuery({
     queryKey: ['assignable-users'],
@@ -708,24 +712,9 @@ function AnalyticsLegacyPage() {
     paymentQuery.data?.currency_warnings,
   ].find((notes) => (notes?.length ?? 0) > 0) ?? []
 
-  // 业绩趋势：四个口径拼到一条横轴上。**全为零的月份不画** —— 十二个月里只有两三个月
-  // 有数时，剩下十条贴地的线只会让图看着像坏了。
-  const bases = basesQuery.data
-  const basisValue = (rows: { month: string; value: number }[] | undefined, month: string) =>
-    (rows ?? []).find((row) => row.month === month)?.value ?? 0
-  const trendMonths = (bases?.signed ?? [])
-    .map((row) => row.month)
-    .filter(
-      (month) =>
-        basisValue(bases?.signed, month) ||
-        basisValue(bases?.shipped, month) ||
-        basisValue(bases?.received, month) ||
-        basisValue(bases?.repeat_net, month),
-    )
-
-  // X 轴月份补「月」字：后端给的是 "10"，画出来轴上只有「10」「11」，
-  // 旁边交期趋势的表格里写的却是「10月」—— 同屏两处口径不一致（2026-11-20 实拍）。
-  const monthLabel = (month: string) => (/^\d{1,2}$/.test(month) ? `${month}月` : month)
+  const jst = overviewQuery.data
+  const jstMoney = (value?: number | null) => value == null ? '—'
+    : '¥' + Number(value).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
   // 交期趋势：单量柱 + 准时率线，只用有发货记录的那几个月
   const deliveryTrend = (delivery?.trend ?? []).filter((row) => row.on_time + row.late > 0)
@@ -773,39 +762,31 @@ function AnalyticsLegacyPage() {
         {(view === 'reports' || view === 'target') && <span>月度业绩和目标金额按签单归属统计，发货风险按当前负责人统计。</span>}
       </p>}
 
+      {['payments', 'delivery', 'reports', 'sales'].includes(view) && (
+        <p className="analytics-scope-note">本页的 CRM 成交、回款与发货统计仅供历史查询。当前销售业绩请查看
+          <button type="button" onClick={() => selectView('overview')}>聚水潭经营概览</button>。
+        </p>
+      )}
       {view === 'overview' && <div className="analytics-view" aria-label="经营概览">
-        <dl className="analytics-summary">
-          <div><dt>尚未到账</dt><dd>{readIssue(receivableQuery) ?? (receivable ? money(receivable.unreceived_amount) : '—')}</dd></div>
-          <div><dt>逾期应收</dt><dd>{readIssue(paymentQuery) ?? (payment ? money(payment.overdue_amount) : '—')}</dd></div>
-          <div><dt>超期未发首批</dt><dd>{readIssue(deliveryQuery) ?? (deliverySummary ? `${deliverySummary.risk_order_count} 单` : '—')}</dd></div>
-        </dl>
-        <ReportSection title={`${targetYear} 年业绩走势`} query={basesQuery} note="签单看建单月，发货看实际发货月，回款看财务确认月。">
-          {trendMonths.length === 0 ? (
-            <NoData />
-          ) : (
-            <EChart
-              height={264}
-              ariaLabel="月度签单、发货、回款与老客净额的折线图"
+        {!overviewEnabled ? <p>查看聚水潭经营概览需要客户和订单查看权限。</p> : <>
+          <dl className="analytics-summary">
+            <div><dt>本月订单净额</dt><dd>{jstMoney(jst?.jst_month?.amount)}</dd></div>
+            <div><dt>已计原单</dt><dd>{jst?.jst_month?.count ?? '—'}</dd></div>
+            {can('payment:view') && <div><dt>本月订单累计实付（参考）</dt><dd>{jstMoney(jst?.month_received_amount)}</dd></div>}
+          </dl>
+          {overviewQuery.isError && <p role="alert">经营概览读取失败</p>}
+          <ReportSection title="近六个月聚水潭订单净额" query={netTrend}
+            note="按原单下单月统计最终应付，分批只计一次，已确认退货和仅退款扣回原单。实付只作参考。">
+            {netTrend.data?.length ? <EChart height={264} ariaLabel="聚水潭订单净额趋势"
               option={lineChartOption({
-                categories: trendMonths.map(monthLabel),
-                series: [
-                  { name: '签单', values: trendMonths.map((m) => basisValue(bases?.signed, m)) },
-                  { name: '发货', values: trendMonths.map((m) => basisValue(bases?.shipped, m)) },
-                  { name: '回款', values: trendMonths.map((m) => basisValue(bases?.received, m)) },
-                  {
-                    name: '老客净额',
-                    values: trendMonths.map((m) => basisValue(bases?.repeat_net, m)),
-                  },
-                ],
-                format: asMoney,
-                axisFormat: compactMoney,
-              })}
-            />
-          )}
-          <div style={{ marginTop: 10, fontSize: 12, color: 'var(--crm-text-3)', lineHeight: 1.8 }}>
-            <Button size="small" theme="borderless" onClick={() => selectView('reports', 'basis')}>查看各月金额</Button>
-          </div>
-        </ReportSection>
+                categories: netTrend.data.map(r => r.month),
+                series: [{ name: '订单净额', values: netTrend.data.map(r => r.order_amount) }],
+                format: asMoney, axisFormat: compactMoney,
+              })} /> : <NoData />}
+            <Link to="/orders">查看聚水潭订单</Link>
+            {can('payment:view') && <Link style={{ marginLeft: 16 }} to="/receivables">查看回款记录</Link>}
+          </ReportSection>
+        </>}
       </div>}
 
       {view === 'sales' && <div className="analytics-view" aria-label="报价与成交">

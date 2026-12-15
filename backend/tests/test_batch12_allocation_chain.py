@@ -27,6 +27,7 @@ from app.modules.analytics import service as analytics
 from app.modules.settings import service as settings_service
 from app.modules.settings.model import SystemSetting
 from app.modules.task.model import Task
+from app.modules.integration.model import ExternalRecord
 from app.modules.order.jst_order_store import JstOrder
 from app.modules.shipment.model import JstShipment
 from app.modules.followup.model import FollowUp
@@ -42,7 +43,7 @@ class AsyncSession(SyncSessionAsAsync):
 @pytest.fixture
 def case():
     engine=make_engine()
-    for model in (JstOrder,JstShipment,OrderShipmentBatch,AuditLog,ApprovalInstance,SystemSetting,Task,FollowUp,FileRecord):
+    for model in (ExternalRecord,JstOrder,JstShipment,OrderShipmentBatch,AuditLog,ApprovalInstance,SystemSetting,Task,FollowUp,FileRecord):
         model.__table__.create(engine,checkfirst=True)
     with engine.connect() as conn:
         conn.connection.create_function('timezone',2,lambda tz,val: val)

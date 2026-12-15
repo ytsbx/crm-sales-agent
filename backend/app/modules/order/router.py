@@ -594,7 +594,6 @@ async def get_jst_order_detail(
     from app.modules.order.jst_order_read import assigned_orders_stmt
     from app.modules.order.jst_order_store import JstOrder, fill_distributor_names, grouped_outbound, original_order_id, shipment_order_fields
     from app.modules.order.jst_paid import exported_supply_totals, needs_supply_export
-    from app.modules.order.jst_overpayment import payment_warning
     from app.modules.shipment.model import JstShipment, JstShipmentItem
     from app.modules.shipment.service import order_link_map
     from app.modules.user.model import User
@@ -703,7 +702,7 @@ async def get_jst_order_detail(
     return ok({
         "freight_result": freight_result,
         "order_id": str(root),
-        "payment_warning": payment_warning({**payload, "paid_amount": paid_amount}) if order else None,
+
         "has_order_snapshot": order is not None,
         "order_snapshot_restricted": snapshot_restricted,
         "repeat": await repeat_info(session, order, batches[0].customer_id, owner_ids)

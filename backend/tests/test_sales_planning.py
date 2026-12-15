@@ -139,7 +139,7 @@ async def test_supply_separate_first_created_batch_and_scope(bench):
     shipment(db, 3, amount="5", owner=None)
     shipment(db, 4, amount="7", owner=4)
     db.add(JstOrder(order_id=100, ordered_at=NOW, synced_at=NOW,
-                    payload={"channel": "供销分销", "paid_amount": "88.01"}))
+                    payload={"channel": "供销分销", "amount": "88.01", "paid_amount": "12998.70"}))
     db.commit()
     data = await goals.overview(session, users[1], "2026-12")
     assert data["supply"]["known_amount"] == "88.01" and data["supply"]["missing_amount_count"] == 0
@@ -437,7 +437,7 @@ async def test_supply_refunds_on_parent_and_split_children(bench):
         shipment(db, child, oid=child, supply=True, status="Confirmed")
         db.add(JstOrder(order_id=child, ordered_at=NOW, synced_at=NOW, payload={"original_order_id": 700}))
     db.add(JstOrder(order_id=700, ordered_at=NOW, synced_at=NOW,
-                    payload={"channel": "供销分销", "paid_amount": "100"}))
+                    payload={"channel": "供销分销", "amount": "100", "paid_amount": "12998.70"}))
     db.commit()
     await import_after_sales(session, [
         dict(order_id=str(i), case_id=str(i), type="仅退款", status="Confirmed", refund_amount="10")

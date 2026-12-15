@@ -261,18 +261,15 @@ async def confirm_sales_link(
 
 
 async def match_order_link(session: AsyncSession, row: dict):
-    """路 B（2026-12-09 主人拍板）：按聚水潭 o_id 找接了号的 CRM 订单。
-
-    只在一号一单人工填错时可能多匹配，取最早建的那张；取消单不排除——
-    货真发了就该有归属，取消与否是订单侧状态，不改发货事实。
-    """
-    o_id = row.get("o_id")
-    if o_id in (None, ""):
-        return None
+    """Only use an unambiguous existing link. Conflicts require manual review."""
     from app.modules.order.model import SalesOrder
-    return (await session.execute(
-        select(SalesOrder).where(SalesOrder.jst_o_id == str(o_id)).order_by(SalesOrder.id).limit(1)
-    )).scalars().first()
+    oid = row.get("o_id")
+    if oid in (None, ""):
+        return None, False
+    orders = (await session.execute(
+        select(SalesOrder).where(SalesOrder.jst_o_id == str(oid)).limit(2)
+    )).scalars().all()
+    return (orders[0], False) if len(orders) == 1 else (None, bool(orders))
 
 
 def _without_distributor_key():
@@ -285,6 +282,32 @@ def _without_distributor_key():
 
 def _distributor_key_present():
     return or_(~_without_distributor_key(), func.coalesce(JstShipment.buyer_id, "") == "")
+
+
+async def _unique_named_customer(session, row):
+    """Only match a buyer identity, never a store, salesperson or shipping recipient."""
+    drp = _text(row.get("drp_co_id_from"))
+    if drp:
+        name = await session.scalar(select(JstDrpPartner.name).where(JstDrpPartner.drp_co_id == drp))
+        basis = "distributor_name"
+    elif (_text(row.get("buyer_id")) and SUPPLY_KEYWORD not in (row.get("order_type") or "")
+          and any((_text(row.get("shop_name")) or "").startswith(p.strip())
+                  for p in settings.jst_shipment_offline_prefixes.split(",") if p.strip())):
+        name = row.get("shop_buyer_id")
+        basis = "buyer_name"
+    else:
+        return None, None
+    name = _text(name)
+    if (not name or len(name) < 2 or name.isdecimal() or "*" in name
+            or name in {"未知", "匿名", "散客", "个人", "默认客户", "零售客户", "线下客户",
+                        _text(row.get("shop_name")), _text(row.get("order_staff_name"))}):
+        return None, None
+    candidates = (await session.execute(select(Customer.id, Customer.name, Customer.status)
+        .where(Customer.deleted_at.is_(None), or_(Customer.name == name, Customer.short_name == name))
+        .limit(2))).all()
+    if len(candidates) == 1 and candidates[0][1:] == (name, "active"):
+        return candidates[0][0], basis
+    return None, None
 
 
 async def resolve_customer(session: AsyncSession, row: dict) -> tuple[int | None, str | None]:
@@ -398,11 +421,13 @@ async def upsert_shipment(session: AsyncSession, row: dict, *, now: datetime) ->
         customer_id, basis = await resolve_customer(session, row)
         # 路 B：面单没写业务员、或买家/分销对照认不出客户时，按接了号的 CRM 订单兜底。
         # 面单写了业务员（哪怕字典认不出）仍走字典/待指认，不被订单改判。
-        linked = None
+        linked, conflict = None, False
         if customer_id is None or not (existing.sales_staff_name or "").strip():
-            linked = await match_order_link(session, row)
+            linked, conflict = await match_order_link(session, row)
         if customer_id is None and linked is not None:
             customer_id, basis = linked.customer_id, "order_link"
+        if customer_id is None and not conflict and outcome == "inserted" and existing.status not in BOARD_VOID_STATUSES:
+            customer_id, basis = await _unique_named_customer(session, row)
         # 已归属的批次不随新建对照改挂。更正客户走人工改挂入口。
         if existing.customer_id is None:
             existing.customer_id = customer_id
@@ -1785,7 +1810,7 @@ async def _board_rankings(
         amount = counted_amounts.get(row.id)
         if amount is not None:
             bucket["amount"] = (bucket["amount"] or Decimal("0")) + amount
-        elif channel == "offline" or row.o_id is None or first_shipments.get(row.o_id) == row.id:
+        elif first_shipments.get(row.o_id, row.id) == row.id:
             bucket["missing_amount_count"] += 1
         # 未归属的供销单：按 drp_co_id_from 拆开，金额沿用「一单只算首张」的口径。
         if cid is None and channel == "supply":
@@ -1811,50 +1836,55 @@ async def _board_rankings(
 
 async def _board_amounts(session: AsyncSession, rows: list[JstShipment]):
     from app.modules.order.jst_order_store import JstOrder, original_order_id, shipment_order_key
-    from app.modules.order.jst_paid import supply_paid_amounts
+    from app.modules.order.jst_paid import performance_due, exported_supply_totals
 
-    # 2026-12-11 主人口径：待确认（WaitConfirm）也按已付金额计入，不再只算已确认；
-    # rows 本身已排除作废/删除态。
-    supply_orders = {r.o_id for r in rows if r.o_id is not None
-                     and SUPPLY_KEYWORD in (r.order_type or "")}
-    order_keys = {}
+    ids = {r.o_id for r in rows if r.o_id}
+    parent = original_order_id()
+    snapshots = dict((await session.execute(select(JstOrder.order_id, JstOrder.payload)
+        .where(JstOrder.order_id.in_(ids)))).all()) if ids else {}
+    # Keep legacy offline slip totals only where there is no original-order snapshot.
+    order_keys = {oid: int(data.get("original_order_id") or oid) for oid, data in snapshots.items()}
+    supply = {r.o_id for r in rows if r.o_id and SUPPLY_KEYWORD in (r.order_type or "")}
+    for oid in supply:
+        order_keys.setdefault(oid, oid)
+    roots = set(order_keys.values())
     first_shipments = {}
-    supply_amounts = {}
-    if supply_orders:
-        parent = original_order_id()
-        verified = dict((await session.execute(
-            select(JstOrder.order_id, parent)
-            .where(JstOrder.order_id.in_(supply_orders), parent.is_not(None)),
-        )).all())
-        order_keys = {oid: verified.get(oid, oid) for oid in supply_orders}
-        roots = set(order_keys.values())
+    counted_amounts = {}
+    amounts = {}
+    if roots:
+        missing = roots - snapshots.keys()
+        if missing:
+            snapshots.update((await session.execute(select(JstOrder.order_id, JstOrder.payload)
+                .where(JstOrder.order_id.in_(missing)))).all())
+        for root in roots:
+            amounts[root] = performance_due(snapshots.get(root, {}))
+        export_ids = {order_keys[oid] for oid in supply
+                      if snapshots.get(order_keys[oid], {}).get("amount") is None}
+        for root, (_, due) in (await exported_supply_totals(session, export_ids)).items():
+            amounts[root] = performance_due({**snapshots.get(root, {}), "amount": due})
         children = select(JstOrder.order_id).where(parent.in_(roots))
-        # 供销实付取原单，归到所有子单中源建单最早的有效出库批次。
-        first_rows = (await session.execute(
+        batches = (await session.execute(
             select(shipment_order_key(), JstShipment.id)
             .outerjoin(JstOrder, JstOrder.order_id == JstShipment.o_id)
             .where(or_(JstShipment.o_id.in_(roots), JstShipment.o_id.in_(children)),
-                   *_board_filters(None),
-                   _supply_shipment_filter(), func.trim(func.coalesce(_board_created_column(), "")) != "")
+                   *_board_filters(None), func.trim(func.coalesce(_board_created_column(), "")) != "")
             .order_by(_board_created_column(), JstShipment.id)
         )).all()
         first_by_root = {}
-        for root, shipment_id in first_rows:
-            first_by_root.setdefault(root, shipment_id)
+        for root, sid in batches:
+            first_by_root.setdefault(root, sid)
         first_shipments = {oid: first_by_root[root] for oid, root in order_keys.items() if root in first_by_root}
-        supply_amounts = await supply_paid_amounts(session, roots)
 
-    counted_amounts = {}
     for row in rows:
-        if SUPPLY_KEYWORD not in (row.order_type or ""):
-            # 线下批发改取出库单应付金额（2026-12-11 主人口径）：
-            # 聚水潭单上的 pay_amount 已经是商品+运费-优惠后的应收，和供销的已付金额同一"钱"的口径。
-            if row.pay_amount is not None:
-                counted_amounts[row.id] = row.pay_amount
-        elif first_shipments.get(row.o_id) == row.id:
-            amount = supply_amounts.get(order_keys[row.o_id])
-            if amount is not None:
-                counted_amounts[row.id] = amount
+        if str((row.raw or {}).get("currency") or "").strip().upper() not in ("", "CNY", "RMB"):
+            continue
+        if row.o_id in order_keys:
+            if first_shipments.get(row.o_id) == row.id:
+                amount = amounts[order_keys[row.o_id]]
+                if amount is not None:
+                    counted_amounts[row.id] = amount
+        elif SUPPLY_KEYWORD not in (row.order_type or "") and row.pay_amount is not None:
+            counted_amounts[row.id] = row.pay_amount
     from app.modules.order.jst_after_sales import performance_deductions
     deductions = await performance_deductions(session, rows, counted_amounts, order_keys, first_shipments)
     for sid, deduction in deductions.items():
@@ -1962,7 +1992,7 @@ async def board_shipments(
     for item in items:
         amount = amounts.get(item["id"])
         is_supply = SUPPLY_KEYWORD in (item.get("order_type") or "")
-        later = (is_supply and item.get("o_id") in first_shipments
+        later = (item.get("o_id") in first_shipments
                  and first_shipments[item["o_id"]] != item["id"])
         quantity = None
         if is_product:
@@ -1980,7 +2010,7 @@ async def board_shipments(
             "refund_deduction": str(deductions.get(item["id"], 0)),
             "counted_amount": str(amount) if amount is not None else None,
             "amount_status": item["amount_status"],
-            "amount_basis": "paid" if is_supply else "goods",
+            "amount_basis": "due" if is_supply else "goods",
             "outbound_payable": str(item["pay_amount"]) if not is_supply and item["pay_amount"] is not None else None,
             "outbound_freight": str(item["freight"]) if not is_supply and item["freight"] is not None else None,
             "outbound_discount": str(item["free_amount"]) if not is_supply and item["free_amount"] is not None else None,
@@ -2059,7 +2089,7 @@ async def daily_board(
         if amount is not None:
             bucket["goods_amount"] += amount
             bucket["counted_amount_count"] += 1
-        else:
+        elif first_shipments.get(row.o_id, row.id) == row.id:
             bucket["no_price_count"] += 1
         # 核价状态计数保留，只作提示，不参与金额（金额口径已改为应付金额）。
         if row.id in reconciled:

@@ -10,10 +10,9 @@ from app.core.timebase import to_business
 from app.modules.customer.model import Customer
 from app.modules.order.jst_order_store import JstOrder, confirmed_outbound_filters, original_order_id, shipment_order_key
 from app.modules.order.jst_paid import exported_supply_totals, needs_supply_export, paid_value
-from app.modules.order.jst_overpayment import payment_warning
 from app.modules.order.model import SalesOrder
 from app.modules.payment import jst_legacy_sandbox
-from app.modules.payment.model import PaymentRecord, ReceivablePlan
+from app.modules.payment.model import ReceivablePlan
 from app.modules.shipment.model import AMOUNT_VERIFIED, JstShipment
 
 
@@ -167,9 +166,6 @@ async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details):
     for order in (await session.scalars(orders_stmt)).all():
         linked[linked_keys[order.jst_o_id]].append(order)
     crm_order_ids = [order.id for orders in linked.values() for order in orders]
-    payments = {} if not crm_order_ids else dict((await session.execute(select(PaymentRecord.order_id, func.sum(PaymentRecord.received_amount))
-                    .where(PaymentRecord.order_id.in_(crm_order_ids), PaymentRecord.status == "confirmed",
-                           PaymentRecord.currency == "CNY").group_by(PaymentRecord.order_id))).all())
     plans = {} if not details or not crm_order_ids else dict((await session.execute(select(ReceivablePlan.order_id, func.sum(ReceivablePlan.amount))
                  .where(ReceivablePlan.order_id.in_(crm_order_ids), ReceivablePlan.status != "cancelled",
                         ReceivablePlan.currency == "CNY").group_by(ReceivablePlan.order_id))).all())
@@ -211,8 +207,6 @@ async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details):
             issues.append("出库客户归属待核")
         order = linked[root][0] if len(linked[root]) == 1 else None
         may_read_payment = bool(customer_name) and root not in unlinked_roots and not invalid_currency
-        crm_received = None
-        overpaid = None
         jst_received = None
         received = None
         received_source = None
@@ -223,12 +217,10 @@ async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details):
                 or customer_id != order.customer_id
                 or (owner_ids is not None and order.owner_id not in owner_ids)):
                 may_read_payment = False
-                issues.append("已有 CRM 订单关联待财务核对")
+                issues.append("历史订单关联不明确，未显示付款信息")
             else:
                 legacy_order_id = order.id
                 legacy_amount = plans.get(order.id)
-                if may_read_payment:
-                    crm_received = payments.get(order.id)
         if may_read_payment and not snapshot.get("unsupported_currency"):
             jst_source = "jst_legacy_readonly"
             if jst_legacy_sandbox.is_test_order(root, snapshot):
@@ -242,17 +234,12 @@ async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details):
                 if snapshot.get("paid_amount") is None and root in exports:
                     jst_received = exports[root][0]
                     jst_source = "jst_supply_export"
-                if warning := payment_warning({**snapshot, "amount": amount, "paid_amount": jst_received}):
-                    overpaid = jst_received - amount
-                    issues.append(warning)
 
             if jst_received is not None:
                 received = jst_received
                 received_source = jst_source
             if jst_received is None:
                 issues.append("聚水潭沙箱实付待核" if jst_source == "jst_legacy_sandbox" else "聚水潭实付待核")
-            elif crm_received is not None and display(crm_received) != display(jst_received):
-                issues.append("聚水潭实付与 CRM 确认回款不一致")
         balance = None if amount is None or received is None or issues else max(
             Decimal(display(amount)) - Decimal(display(received)), ZERO,
         )
@@ -284,8 +271,8 @@ async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details):
             "received_amount": display(received) if received is not None else None,
             "received_source": received_source,
             "jst_paid_amount": display(jst_received) if jst_received is not None else None,
-            "crm_confirmed_amount": display(crm_received) if crm_received is not None else None,
-            "overpaid_amount": display(overpaid) if overpaid is not None else None,
+
+
             "outstanding_amount": display(balance) if balance is not None else None,
             "legacy_order_id": legacy_order_id,
             "legacy_plan_amount": display(legacy_amount) if legacy_amount is not None else None,

@@ -290,41 +290,20 @@ async def test_discount_and_freight(ledger, free, shop, platform, approved, frei
 
 
 @pytest.mark.anyio
-async def test_overpayment_episode(ledger):
-    from app.modules.order.jst_overpayment import sync_overpayment_alerts
+async def test_retired_overpayment_hidden_without_erasing_history(ledger):
     from app.modules.notification.model import Notification
-    from app.modules.user.model import Role, User, user_roles
+    from app.modules.notification.visibility import process_notification_filter, BusinessEvent, Lead, Opportunity, SalesOrder, SampleRequest
+    from types import SimpleNamespace
     db, session = await setup_case(ledger)
-    db.add(Role(id=12, code='admin', name='管理员'))
-    for uid in [101, 102, 103]:
-        db.add(User(id=uid, name=str(uid), username=str(uid), password_hash='x',
-                    status='inactive' if uid == 102 else 'active'))
+    user = SimpleNamespace(id=99, data_scope="all", roles=["admin"], has=lambda p: True)
+    for model in (BusinessEvent, Lead, Opportunity, SalesOrder, SampleRequest):
+        model.__table__.create(db.get_bind(), checkfirst=True)
+    for kind in ("jst_overpaid", "jst_overpaid_resolved", "normal"):
+        db.add(Notification(user_id=99, type=kind, title="test", content="test"))
     db.flush()
-    for uid in [101, 102]:
-        db.execute(user_roles.insert().values(user_id=uid, role_id=12))
-    order = db.get(JstOrder, 700)
-    async def sync(paid):
-        order.payload = dict(PAYLOAD, paid_amount=paid)
-        db.flush()
-        await sync_overpayment_alerts(session)
-        return db.query(Notification).order_by(Notification.id).all()
-
-    assert not await sync("200")
-    first, = await sync("250")
-    assert first.user_id == 101 and first.business_id == 700 and "40.00" in first.content
-    first.read_at = NOW
-    first.dismissed_at = NOW
-    assert await sync("250") == [first]
-    assert await sync("230") == [first] and "20.00" in first.content
-    await sync(None)
-    assert first.type == "jst_overpaid"
-    await sync("210")
-    assert first.type == "jst_overpaid_resolved" and first.read_at
-    assert await sync("210") == [first]
-    _, second = await sync("250")
-    assert second.type == "jst_overpaid" and not second.read_at
-    await sync("100")
-    assert second.read_at and second.type == "jst_overpaid_resolved"
+    visible = await process_notification_filter(session, user)
+    assert [n.type for n in db.query(Notification).filter(visible)] == ["normal"]
+    assert db.query(Notification).count() == 3
 
 
 @pytest.mark.anyio
@@ -357,14 +336,15 @@ async def test_quote_split_payment_and_later_refund_replay(ledger):
         await check_bill('210.00', '0.00')
     # 榜单按应付金额统计，含两批各 5 元运费。
     board = await daily_board(session, start=DAY8, end=DAY9)
-    assert board['total_goods_amount'] == '210.0000'
+    from decimal import Decimal
+    assert Decimal(board['total_goods_amount']) == 210
     refund = dict(case_id='98765', order_id='701', status='Confirmed', type='仅退款',
                   refund_amount='20', buyer_received_refund='0')
     for _ in range(2):
         await import_after_sales(session, [refund], captured_at=NOW+timedelta(days=31))
         db.commit()
         board = await daily_board(session, start=DAY8, end=DAY9)
-        assert board['total_goods_amount'] == '190.0000'
+        assert Decimal(board['total_goods_amount']) == 190
 
 
 @pytest.mark.anyio

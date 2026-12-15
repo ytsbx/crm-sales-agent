@@ -715,5 +715,5 @@ async def customer_margin_report(
 ):
     """客户/业务员/单据三种粒度的毛利与新客户（只读汇总，不改任何金额）。"""
     from app.modules.analytics.customer_margin import margin_report
-    return ok(await margin_report(session, date_from=date_from, date_to=date_to))
+    return ok(await margin_report(session, date_from=date_from, date_to=date_to, user=user))
 

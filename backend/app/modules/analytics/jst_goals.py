@@ -15,7 +15,7 @@ from app.modules.shipment.service import _board_filters, SUPPLY_KEYWORD, _board_
 from app.modules.user.model import Department, User
 
 BASIS = "jst_created_business"
-NOTE = "按聚水潭出库单建单日计，待出库计入，作废/取消剔除；线下取应付金额，供销另列按订单已付去重。已确认退货及仅退款扣回原销售月。"
+NOTE = "按聚水潭出库单建单日计，待出库计入，作废/取消剔除；按原单最终应付去重，线下缺原单时取出库单应付。已确认退货及仅退款扣回原销售月。"
 
 
 def manager(user):
@@ -114,10 +114,10 @@ async def overview(session, user, period):
         raw = shipment.raw or {}
         currency_ok = str(raw.get("currency") or "").upper().strip() in ("", "CNY", "RMB")
         amount = counted.get(shipment.id) if currency_ok else None
-        later_supply_batch = is_supply and shipment.o_id is not None and first.get(shipment.o_id) != shipment.id
+        later_batch = first.get(shipment.o_id, shipment.id) != shipment.id
         if not currency_ok:
             bucket["unsupported_currency_count"] += 1
-        elif amount is None and not later_supply_batch:
+        elif amount is None and not later_batch:
             bucket["missing_amount_count"] += 1
         if amount is not None:
             bucket["known_amount"] += amount
@@ -125,7 +125,7 @@ async def overview(session, user, period):
             "created_date": to_business(created).isoformat(), "status": shipment.status,
             "amount": money(amount) if amount is not None else None,
             "amount_note": f"已扣售后 ¥{money(deductions[shipment.id])}" if shipment.id in deductions else
-                           "分批已在首张计入" if later_supply_batch else ("非人民币，拒绝计入" if not currency_ok else None),
+                           "分批已在首张计入" if later_batch else ("非人民币，拒绝计入" if not currency_ok else None),
             "sales_owner_id": shipment.sales_owner_id})
     department_names = dict((await session.execute(select(Department.id, Department.name))).all()) if manager(user) else {}
     department_options = []

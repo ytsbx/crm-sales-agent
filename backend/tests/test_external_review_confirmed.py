@@ -212,7 +212,8 @@ async def test_team_summary_reports_disabled_employee_subtotal_in_scope(db_sessi
 async def test_team_orders_use_jst_originals_and_scoped_owners(db_session):
     from app.modules.order.jst_order_store import JstOrder
     from app.modules.shipment.model import JstShipment
-    for model in (ApprovalInstance, SystemSetting, JstOrder, JstShipment):
+    from app.modules.integration.model import ExternalRecord
+    for model in (ApprovalInstance, SystemSetting, JstOrder, JstShipment, ExternalRecord):
         model.__table__.create(db_session.get_bind(), checkfirst=True)
     today = today_business()
     start = business_day_start(today.year, today.month, 1)

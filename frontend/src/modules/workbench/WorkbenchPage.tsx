@@ -63,7 +63,7 @@ function greeting() {
 }
 
 /**
- * 聚水潭订单趋势：柱=原单应付、线=累计实付，**同一根纵轴**（都是金额，同轴才能直接比）。
+ * 聚水潭订单净额趋势：柱=订单净额、线=累计实付，**同一根纵轴**（都是金额，同轴才能直接比）。
  *
  * 走全项目共用的图表组件（`shared/components/charts`），不再自己手写 SVG ——
  * 手写版没有悬浮提示、不跟主题色、缩放也要自己算，分析页那批图同样用它。
@@ -73,12 +73,12 @@ function TrendChart({ data }: { data: TrendRow[] }) {
     return <div style={{ color: 'var(--crm-text-3)', fontSize: 13 }}>暂无数据</div>
   }
   const categories = data.map(row => row.label)
-  const bars = [{ name: '原单应付', values: data.map(row => row.order_amount) }]
+  const bars = [{ name: '订单净额', values: data.map(row => row.order_amount) }]
   const paid = data.flatMap(row => row.received_amount == null ? [] : [row.received_amount])
   return (
-    <EChart height="100%" ariaLabel="近六个月聚水潭订单趋势"
+    <EChart height="100%" ariaLabel="近六个月聚水潭订单净额趋势"
       option={paid.length === data.length
-        ? comboBarLineOption({ categories, bars, line: { name: '累计实付', values: paid }, barFormat: asMoney, axisFormat: compactMoney })
+        ? comboBarLineOption({ categories, bars, line: { name: '累计实付（参考）', values: paid }, barFormat: asMoney, axisFormat: compactMoney })
         : columnChartOption({ categories, series: bars, format: asMoney, axisFormat: compactMoney })}
     />
   )
@@ -160,11 +160,11 @@ function ShipmentBoardCard({ date }: { date: string }) {
   if (!allowed) return null
   const data = query.data
   const tabs = [
-    { itemKey: 'count', tab: '出库单数' },
+    { itemKey: 'count', tab: '建单张数' },
     { itemKey: 'amount', tab: '业务员金额' },
-    { itemKey: 'products', tab: '产品出货量' },
+    { itemKey: 'products', tab: '产品建单数量' },
   ]
-  if (showCustomers) tabs.push({ itemKey: 'customers', tab: '客户出货额' })
+  if (showCustomers) tabs.push({ itemKey: 'customers', tab: '客户建单金额' })
   const activeView = view === 'customers' && !showCustomers ? 'count' : view
   const channels = [
     { key: 'offline', tone: 'local', title: '线下批发', rows: data?.items ?? [],
@@ -174,9 +174,10 @@ function ShipmentBoardCard({ date }: { date: string }) {
   ] as const
 
   return (
-    <SectionCard title="昨日榜单" extra={
+    <SectionCard title="昨日建单榜（出库单）" extra={
       <div className="wb-rank__meta">
-        <time dateTime={date} title="按出库单建单日期统计，含待出库，作废或取消后扣除">{date.slice(5).replace('-', ' 月 ')} 日</time>
+        <span>含待出库</span>
+        <time dateTime={date} title="按出库单建单日期统计，含待出库，确认后不换日期，作废或取消后扣除">{date.slice(5).replace('-', ' 月 ')} 日</time>
         <Link to="/orders">去订单中心</Link>
       </div>
     }>
@@ -264,7 +265,7 @@ function ShipmentBoardCard({ date }: { date: string }) {
                 const note = moneyView ? `${row.shipment_count} 张出库单` : ''
                 const paid = !moneyView && isSupply && hasAmount ? `净业绩 ${rankMoney(row.goods_amount)}` : ''
                 const missingText = (moneyView || isSupply) && missing > 0
-                  ? (isSupply ? `${missing} 单尚未取得已付金额` : `${missing} 张金额未计入`) : ''
+                  ? (isSupply ? `${missing} 单尚未取得应付金额` : `${missing} 张金额未计入`) : ''
                 return {
                   key: row.owner_key,
                   // 未归属的供销大桶也标出由几家分销商构成，悬浮能看清单家张数。
@@ -284,7 +285,7 @@ function ShipmentBoardCard({ date }: { date: string }) {
                   unassigned,
                 }
               })
-            // 出库单数页也带上金额合计（2026-12-11 主人要求）：线下和供销均展示扣减售后后的业绩。
+            // 建单张数页也带上金额合计（2026-12-11 主人要求）：线下和供销均展示扣减售后后的业绩。
             // 合计后面标出没算进金额的单数：只看总额的人不会去读每行小字，容易把
             // 「已算出来的钱」当成全额（2026-12-12 主人反馈）。
             const missingTotal = rows.reduce((sum, r) => sum
@@ -296,7 +297,7 @@ function ShipmentBoardCard({ date }: { date: string }) {
                  reviews ? `${reviews} 张已计入，待核对` : '',
                 ].filter(Boolean).join(' · ')
             return <RankGroup key={`${activeView}-${date}-${key}`} title={title} tone={tone} summary={summary}
-              rows={[...entries.filter(row => !row.unassigned), ...entries.filter(row => row.unassigned)]} empty="暂无出货数据" />
+              rows={[...entries.filter(row => !row.unassigned), ...entries.filter(row => row.unassigned)]} empty="暂无建单数据" />
           })}
         </div>
       )}
@@ -418,7 +419,7 @@ export default function WorkbenchPage() {
   const marginQuery = useQuery({
     queryKey: ['customer-margin', monthStartBJ, todayBJ],
     queryFn: () => getCustomerMargin(monthStartBJ, todayBJ),
-    enabled: canViewCustomers,
+    enabled: canViewCustomers && can('order:view'),
   })
 
   const summaryQuery = useQuery({ queryKey: ['dashboard-summary'], queryFn: getDashboardSummary, enabled: canViewCustomers })
@@ -529,9 +530,9 @@ export default function WorkbenchPage() {
       onClick: () => navigate('/approvals'),
     },
     {
-      label: '本月订单金额',
+      label: '本月订单净额',
       value: money(summary?.jst_month?.amount),
-      help: '按聚水潭下单日期汇总已同步的原单应付，分批只计一次，取消、换货和补发不计入。',
+      help: '按聚水潭下单日期汇总原单最终应付，扣除已确认退货及仅退款，分批只计一次，取消、换货和补发不计入。',
       hint: summary?.jst_month ? [
         `聚水潭 · 已计 ${summary.jst_month.count} 单`,
         summary.jst_month.missing ? `${summary.jst_month.missing} 单金额待核` : '',
@@ -541,7 +542,7 @@ export default function WorkbenchPage() {
       onClick: can('order:view') ? () => navigate('/orders') : undefined,
     },
     {
-      label: can('order:view') ? '本月订单累计实付' : '已出库待收',
+      label: can('order:view') ? '本月订单累计实付（参考）' : '已出库待收',
       value: money(can('order:view') ? summary?.month_received_amount : summary?.pending_receivable_amount),
       help: '按聚水潭原单下单月汇总当前累计实付，后续付款会更新原月份。已出库待收按回款中心全部可见订单统计，排除待核订单。',
       hint: <div>
@@ -631,7 +632,7 @@ export default function WorkbenchPage() {
         tintValues={false}
         style={{ marginTop: 'var(--crm-space-2)' }}
       />
-      {/* 昨日榜单 */}
+      {/* 昨日建单榜（出库单） */}
       <div className="wb-board-wrap">
         <ShipmentBoardCard date={formatBeijingDate(yesterday)} />
       </div>
@@ -694,9 +695,9 @@ export default function WorkbenchPage() {
                 onClick: () => navigate('/customers?scope=pool'),
               },
               ...(team.month_order_amount !== undefined ? [{
-                label: '本月团队订单金额',
+                label: '本月团队订单净额',
                 value: teamOrderDisplay(team.month_order_amount),
-                hint: team.month_order_unverified ? `聚水潭原单 · ${team.month_order_unverified} 单金额待核，未计入` : '按聚水潭下单月汇总原单应付，分批只计一次',
+                hint: team.month_order_unverified ? `聚水潭原单 · ${team.month_order_unverified} 单金额待核，未计入` : '按下单月汇总原单最终应付，扣除已确认售后，分批只计一次',
               } satisfies KpiItem] : []),
             ]}
           />
@@ -721,7 +722,7 @@ export default function WorkbenchPage() {
                       !important 规则会把这里的内联右对齐压掉（2026-11-19 实测
                       computed 仍是 center），必须靠 index.css 里同名的豁免拿回来。 */}
                   {team.month_order_amount !== undefined && <th className="cell-right" style={{ textAlign: 'right', padding: '6px 12px', fontWeight: 500, width: '17%' }}>
-                    本月订单金额
+                    本月订单净额
                   </th>}
                 </tr>
               </thead>
@@ -801,7 +802,7 @@ export default function WorkbenchPage() {
               老的手写 SVG 补的（它自己画不出图例）。换成 ECharts 之后图例由图表
               自己出、还能点选隐藏，留着这份就成了两行重复的图例。 */}
           <div style={{ marginBottom: 8 }}>
-            <span className="card-title">聚水潭订单趋势（按下单月）</span>
+            <span className="card-title">聚水潭订单净额趋势（按下单月）</span>
           </div>
           <div className="card-fill-body">
             <TrendChart data={trend} />
@@ -818,10 +819,10 @@ export default function WorkbenchPage() {
             }}
           >
             <span>
-              近 6 个月订单合计：{money(trend.reduce((sum, row) => sum + row.order_amount, 0))}
+              近 6 个月订单净额合计：{money(trend.reduce((sum, row) => sum + row.order_amount, 0))}
             </span>
             <span>
-              {trend.some(row => row.received_amount != null) && `累计实付 ${money(trend.reduce((sum, row) => sum + (row.received_amount ?? 0), 0))}`}
+              {trend.some(row => row.received_amount != null) && `累计实付（参考） ${money(trend.reduce((sum, row) => sum + (row.received_amount ?? 0), 0))}`}
               {trend.some(row => row.unverified) && ' · 部分金额待核'}
             </span>
           </div>
@@ -1070,9 +1071,9 @@ export default function WorkbenchPage() {
             />
           )}
         </div>
-        {canViewCustomers && <SectionCard style={{ marginBottom: 16 }}>
+        {canViewCustomers && can('order:view') && <SectionCard style={{ marginBottom: 16 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-            <span className="card-title">客户毛利 / 新客户</span>
+            <span className="card-title">客户毛利 / 新客户（按建单日）</span>
             <div style={{ display: 'flex', gap: 6 }}>
               {([
                 ['by_customer', '按客户'], ['by_owner', '按业务员'], ['by_shipment', '按单据'],
@@ -1085,8 +1086,10 @@ export default function WorkbenchPage() {
           {marginQuery.isLoading ? <div style={{ fontSize: 13 }}>加载中…</div> : marginQuery.data ? (
             <div>
               <div style={{ display: 'flex', gap: 18, marginBottom: 10, fontSize: 13 }}>
-                <span>本期出库 <strong>{marginQuery.data.shipment_count}</strong> 单</span>
+                <span>本期建单 <strong>{marginQuery.data.shipment_count}</strong> 单</span>
                 <span>新客户 <strong>{marginQuery.data.new_customer_count}</strong> 家</span>
+                {!!marginQuery.data.missing_created_count && <span>缺建单日期 {marginQuery.data.missing_created_count} 张，暂未计入</span>}
+                {!!marginQuery.data.missing_margin_count && <span>毛利待核实 {marginQuery.data.missing_margin_count} 张</span>}
                 <span>退款合计 <strong>{marginQuery.data.refund_total.toFixed(2)}</strong></span>
               </div>
               <div style={{ maxHeight: 260, overflowY: 'auto' }}>
@@ -1095,9 +1098,9 @@ export default function WorkbenchPage() {
                   <tbody>
                     {(marginQuery.data[marginTab] ?? []).slice(0, 30).map((r: MarginReport['by_customer'][number], idx: number) => (
                       <tr key={idx}>
-                        <td>{r.name}</td><td>{r.sales.toFixed(2)}</td><td>{r.cost.toFixed(2)}</td>
-                        <td>{r.freight.toFixed(2)}</td><td>{r.refund.toFixed(2)}</td>
-                        <td>{r.gross.toFixed(2)}</td>
+                        <td>{r.name}</td><td>{r.sales?.toFixed(2) ?? '待核实'}</td><td>{r.cost?.toFixed(2) ?? '待核实'}</td>
+                        <td>{r.freight?.toFixed(2) ?? '待核实'}</td><td>{r.refund.toFixed(2)}</td>
+                        <td>{r.gross?.toFixed(2) ?? '待核实'}</td>
                         <td>{r.margin_rate == null ? '—' : `${(r.margin_rate * 100).toFixed(1)}%`}</td>
                       </tr>
                     ))}

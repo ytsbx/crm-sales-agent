@@ -131,20 +131,13 @@ async def ingest_export(session, path: Path) -> int:
     return count
 
 
-async def supply_paid_amounts(session, order_ids: set[int]) -> dict[int, Decimal]:
-    if not order_ids:
-        return {}
-    rows = (await session.execute(select(JstOrder.order_id, JstOrder.payload).where(
-        JstOrder.order_id.in_(order_ids),
-    ))).all()
-    amounts = {}
-    for oid, payload in rows:
-        if payload.get("channel") == "供销分销" and not payload.get("unsupported_currency"):
-            value = paid_value(payload.get("paid_amount"))
-            if value is not None:
-                amounts[oid] = value
-    amounts.update(await exported_supply_payments(session, order_ids - amounts.keys()))
-    return amounts
+def performance_due(snapshot):
+    """Never substitute payment records for the final order total."""
+    if (snapshot.get("unsupported_currency") or snapshot.get("currency") not in (None, "", "CNY")
+            or snapshot.get("status") in ("Cancelled", "SentCancelled", "Delete", "Merged")
+            or snapshot.get("is_split") or snapshot.get("original_order_id")):
+        return None
+    return paid_value(snapshot.get("amount"))
 
 
 def needs_supply_export(snapshot, slips):

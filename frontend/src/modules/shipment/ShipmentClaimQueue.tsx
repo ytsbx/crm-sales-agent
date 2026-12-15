@@ -63,7 +63,7 @@ interface PendingShipment {
   refund_deduction?: string
   counted_amount?: string | null
   amount_status?: string
-  amount_basis?: 'paid' | 'goods'
+  amount_basis?: 'due' | 'goods'
   outbound_payable?: string | null
   outbound_freight?: string | null
   outbound_discount?: string | null
@@ -413,7 +413,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
                       <span title={row.later_batch ? '同一订单分多次出库，货款已在第一批那张单上计入，本张不重复计' : undefined}>
                         {row.counted_amount != null ? money(row.counted_amount)
                         : row.later_batch ? '同单已计'
-                        : row.amount_basis === 'paid' ? (row.status === 'Confirmed' ? '尚未取得已付金额' : '出库待确认')
+                        : row.amount_basis === 'due' ? '尚未取得应付金额'
                         : row.amount_status === 'anomaly' ? '金额待核对' : '货值待核实'}</span>
                       {row.refund_deduction && Number(row.refund_deduction) > 0 && <span className="claim-queue__sub">已扣售后 {money(row.refund_deduction)}</span>}
                       {note && <span className="claim-queue__sub">{note}</span>}

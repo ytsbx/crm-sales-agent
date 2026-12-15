@@ -622,14 +622,15 @@ async def _monthly_originals(session, start, end, owner_ids):
     """Month card, trend and team use one original-order scope and amount validator."""
     from app.modules.order.jst_order_read import order_owners_stmt, service_order_filter
     from app.modules.order.jst_order_store import JstOrder
-    from app.modules.order.jst_paid import paid_value
+    from app.modules.order.jst_paid import paid_value, exported_supply_totals
+    from app.modules.order.jst_after_sales import order_deductions
 
     owners = order_owners_stmt().subquery()
     payload = JstOrder.payload
     stmt = select(
-        owners.c.owner_id, payload["amount"].as_string(), payload["paid_amount"].as_string(),
+        JstOrder.order_id, owners.c.owner_id, payload["amount"].as_string(), payload["paid_amount"].as_string(),
         payload["unsupported_currency"].as_boolean(), payload["currency"].as_string(),
-        payload["is_split"].as_boolean(),
+        payload["channel"].as_string(), payload["is_split"].as_boolean(),
     ).select_from(JstOrder).outerjoin(owners, owners.c.o_id == JstOrder.order_id).where(
         JstOrder.ordered_at >= start, JstOrder.ordered_at < end,
         func.coalesce(payload["status"].as_string(), "").notin_(("Cancelled", "SentCancelled", "Delete", "Merged")),
@@ -638,11 +639,19 @@ async def _monthly_originals(session, start, end, owner_ids):
     )
     if owner_ids is not None:
         stmt = stmt.where(owners.c.owner_id.in_(owner_ids))
-    for owner, value, paid, invalid, currency, child in (await session.execute(stmt)).all():
+    rows = (await session.execute(stmt)).all()
+    deductions = await order_deductions(session, [row[0] for row in rows if not row[-1]])
+    missing = {oid for oid, _, value, _, _, _, channel, child in rows
+               if not child and value is None and channel == "供销分销"}
+    exports = await exported_supply_totals(session, missing)
+    for oid, owner, value, paid, invalid, currency, _, child in rows:
         if child:
             continue
         unsupported = invalid or currency not in (None, "", "CNY")
-        yield owner, None if unsupported else paid_value(value), paid, unsupported
+        if oid in exports:
+            value = exports[oid][1]
+        due = None if unsupported else paid_value(value)
+        yield owner, None if due is None else due - deductions.get(oid, 0), paid, unsupported
 
 
 async def monthly_jst_orders(session, start, end, owner_ids, *, include_paid=False):

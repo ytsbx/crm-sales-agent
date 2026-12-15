@@ -191,12 +191,6 @@ async def _sync_orders(*, max_pages: int | None) -> dict:
         changed += await _fetch_missing_orders(shops)
     except Exception:
         logger.exception("聚水潭已出库订单补查失败")
-    try:
-        from app.modules.order.jst_overpayment import sync_overpayment_alerts
-        async with SessionLocal.begin() as session:
-            await sync_overpayment_alerts(session)
-    except Exception:
-        logger.exception("聚水潭实付超额检查失败，下轮重试")
     global _quote_cursor
     try:
         from app.modules.order.jst_quotes import match_pending

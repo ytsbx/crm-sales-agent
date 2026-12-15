@@ -8,7 +8,7 @@ from app.core.errors import AppError
 from app.modules.customer.model import Customer
 from app.modules.customer.visibility import customer_scope_clause_from
 from app.modules.lead.model import Lead
-from app.modules.notification.model import BusinessEvent, Notification
+from app.modules.notification.model import BusinessEvent, Notification, RETIRED_TYPES
 from app.modules.opportunity.model import Opportunity
 from app.modules.order.model import SalesOrder
 from app.modules.quote.model import Quote
@@ -17,6 +17,8 @@ from app.modules.sample.model import SampleRequest
 
 async def direct_notification_visible(session: AsyncSession, user: CurrentUser, row: Notification) -> bool:
     """推送前按原单详情的权限复核，没有关联单据的系统消息沿用原规则。"""
+    if row.type in RETIRED_TYPES:
+        return False
     if row.business_id is None:
         return True
     from app.modules.contract.router import _ensure_doc_in_scope
@@ -103,4 +105,5 @@ async def process_notification_filter(session: AsyncSession, user: CurrentUser):
         customer_visible,
         or_(required.is_(None), required == 'followup:view' if admin or user.has('followup:view') else False),
     )
-    return or_(Notification.business_event_id.is_(None), and_(or_(False, *allowed), event.exists()))
+    return and_(Notification.type.notin_(RETIRED_TYPES),
+                or_(Notification.business_event_id.is_(None), and_(or_(False, *allowed), event.exists())))

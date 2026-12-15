@@ -22,6 +22,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.notification.model import (
+    RETIRED_TYPES,
     CHANNEL_BOTH,
     CHANNEL_INAPP,
     LEVEL_DIGEST,
@@ -522,7 +523,7 @@ async def dispatch_pending(
             await own.commit()
         policy = await retry_policy(own)
         now = datetime.now(UTC)
-        stmt = select(Notification)
+        stmt = select(Notification).where(Notification.type.notin_(RETIRED_TYPES))
         # 分级（验收 24）：**待投递**的日报级不进即时通道——它要攒起来合成一条。
         # 已经 failed 的日报行不在这个限制里：宁可让它按既有重投机制单独补发，
         # 也不能卡在日报里永远出不去（"别把消息攒丢了"比"别多推一条"重要）。
@@ -665,7 +666,7 @@ async def send_digest(
     async with SessionLocal() as own:
         policy = await retry_policy(own)
         now = datetime.now(UTC)
-        pending = (Notification.wecom_status == "pending", Notification.level == LEVEL_DIGEST)
+        pending = (Notification.type.notin_(RETIRED_TYPES), Notification.wecom_status == "pending", Notification.level == LEVEL_DIGEST)
         recipients = (
             select(Notification.user_id).where(*pending).distinct()
             .order_by(Notification.user_id).limit(max(limit_users, 0))
@@ -788,6 +789,7 @@ async def requeue_for_redispatch(
     `attempts` 归零：人工补投是"重新开始"，不该被自动重试的配额拦住。
     """
     stmt = select(Notification).where(
+        Notification.type.notin_(RETIRED_TYPES),
         Notification.wecom_status.in_(("failed", "skipped"))
     )
     if ids:

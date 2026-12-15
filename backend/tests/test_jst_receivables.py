@@ -133,9 +133,8 @@ async def test_confirmed_batches_update_one_receivable_and_keep_existing_confirm
         session, [{**original, "paid_amount": "100"}], captured_at=MOMENT, offline_shop_ids={"1001"},
     ))["changed"] == 0
     item, = (await listing())["items"]
-    assert (item["crm_confirmed_amount"], item["jst_paid_amount"], item["outstanding_amount"]) == (
-        "100.00", "236.00", None,
-    )
+    assert "crm_confirmed_amount" not in item
+    assert (item["jst_paid_amount"], item["outstanding_amount"]) == ("236.00", "0.00")
     db.delete(receipt)
     db.flush()
     item, = (await listing())["items"]
@@ -193,7 +192,7 @@ async def test_pure_jst_split_order_and_receivable_share_root_through_final_paym
         assert orders['items'][0]['order_id'] == bill['jst_order_id'] == '700'
         assert db.query(JstShipment).filter_by(customer_id=31).count() == bill['confirmed_batches'] == batches
         assert (bill['amount'], bill['received_amount'], bill['outstanding_amount']) == (amount, paid, due)
-        assert bill['crm_confirmed_amount'] is None
+        assert 'crm_confirmed_amount' not in bill
         assert db.query(SalesOrder).count() == db.query(PaymentRecord).count() == 0
 
     for i in (1, 2):
@@ -209,14 +208,14 @@ async def test_pure_jst_split_order_and_receivable_share_root_through_final_paym
                                     offline_shop_ids={'1001'})
         await check(2, '236.00', '236.00', '0.00')
 
-    for minute, actual, due in [(2, '250', None), (3, '236', '0.00')]:
+    for minute, actual, due in [(2, '250', '0.00'), (3, '236', '0.00')]:
         await import_shipped_orders(session, [dict(paid, paid_amount=actual)],
                                     captured_at=MOMENT+timedelta(minutes=minute), offline_shop_ids={'1001'})
         await check(2, '236.00', actual + '.00', due)
         bills = await list_order_receivables(session, SimpleNamespace(id=99, data_scope='all'),
                                              order_no=None, page=1, page_size=20)
-        assert bills["items"][0]["overpaid_amount"] == ("14.00" if due is None else None)
-        assert any("实付超过整单应付 ¥14.00" in issue for issue in bills['items'][0]['issues']) == (due is None)
+        assert "overpaid_amount" not in bills["items"][0]
+        assert not bills["items"][0]["issues"]
 
 
 @pytest.mark.anyio

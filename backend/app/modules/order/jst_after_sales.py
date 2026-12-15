@@ -94,58 +94,52 @@ def performance_refund(case):
     return value if value and value > 0 else None
 
 
-async def performance_deductions(session, rows, counted, supply_roots, supply_first):
-    """Attach each case once, independent of the selected period, salesperson and page."""
+async def order_deductions(session, ids):
+    """Attribute each confirmed case to its original order, including split children."""
     from collections import defaultdict
     from decimal import Decimal
-    from sqlalchemy import String, cast
-    from app.modules.order.jst_order_store import JstOrder, original_order_id, shipment_order_key
-    from app.modules.shipment.model import JstShipment
-    from app.modules.shipment.service import _board_filters, _board_created_column
+    from app.modules.order.jst_order_store import JstOrder, original_order_id
 
-    ids = list({r.o_id for r in rows if r.o_id and r.id in counted})
-    deductions = defaultdict(Decimal)
-    parent = original_order_id()
-    # A supply order is credited only on its first shipment, even across split children.
-    first = {supply_roots[oid]: sid for oid, sid in supply_first.items()}
+    totals = defaultdict(Decimal)
     seen = set()
+    parent = original_order_id()
     for start in range(0, len(ids), 3000):
-        chunk = ids[start:start + 3000]
-        roots = {supply_roots.get(oid, oid) for oid in chunk}
-        roots.update((await session.scalars(select(parent).where(
-            JstOrder.order_id.in_(chunk), parent.is_not(None)))).all())
-        children = select(cast(JstOrder.order_id, String)).where(parent.in_(roots))
-        keys = [str(oid) for oid in roots]
-        cases = (await session.execute(select(ExternalRecord.order_key, ExternalRecord.payload)
-            .where(ExternalRecord.system_type == SYSTEM, ExternalRecord.object_type == KIND,
-                   ExternalRecord.shop_id == "*",
-                   or_(ExternalRecord.order_key.in_(keys), ExternalRecord.order_key.in_(children))))).all()
-        refunds = defaultdict(Decimal)
+        roots = ids[start:start + 3000]
+        children = {str(child): root for child, root in (await session.execute(
+            select(JstOrder.order_id, parent).where(parent.in_(roots)))).all()}
+        keys = [str(oid) for oid in roots] + list(children)
+        cases = await session.execute(select(ExternalRecord.order_key, ExternalRecord.payload).where(
+            ExternalRecord.system_type == SYSTEM, ExternalRecord.object_type == KIND,
+            ExternalRecord.shop_id == "*", ExternalRecord.order_key.in_(keys)))
         for key, case in cases:
             amount = performance_refund(case or {})
             if amount and case.get("case_id") and case["case_id"] not in seen:
                 seen.add(case["case_id"])
-                refunds[int(key)] += amount
-        if not refunds:
-            continue
-        parents = dict((await session.execute(select(JstOrder.order_id, parent).where(
-            JstOrder.order_id.in_(refunds), parent.is_not(None)))).all())
-        affected = set(refunds) | set(parents.values())
+                totals[children.get(key, int(key))] += amount
+    return totals
+
+
+async def performance_deductions(session, rows, counted, order_keys, first_shipments):
+    """Deduct once on the same batch that received the order amount."""
+    from app.modules.shipment.model import JstShipment
+    from app.modules.shipment.service import _board_filters, _board_created_column
+    from sqlalchemy import func
+
+    roots = {order_keys.get(r.o_id, r.o_id) for r in rows if r.o_id and r.id in counted}
+    refunds = await order_deductions(session, list(roots))
+    anchors = {order_keys[oid]: sid for oid, sid in first_shipments.items()}
+    # Offline slips without a snapshot have per-batch amounts. Anchor their refund
+    # globally so a page, date or salesperson filter cannot claim it a second time.
+    missing = refunds.keys() - anchors.keys()
+    if missing:
         created = _board_created_column()
-        batches = (await session.execute(select(JstShipment.id, JstShipment.o_id, shipment_order_key())
-            .outerjoin(JstOrder, JstOrder.order_id == JstShipment.o_id)
-            .where(shipment_order_key().in_(affected), *_board_filters(None),
-                   created.is_not(None), created != "", JstShipment.pay_amount.is_not(None))
-            .order_by(created, JstShipment.id))).all()
-        anchors = {}
-        for sid, oid, root in batches:
-            anchors.setdefault(root, sid)
+        batches = await session.execute(select(JstShipment.o_id, JstShipment.id).where(
+            JstShipment.o_id.in_(missing), *_board_filters(None),
+            func.trim(func.coalesce(created, "")) != "", JstShipment.pay_amount.is_not(None))
+            .order_by(created, JstShipment.id))
+        for oid, sid in batches:
             anchors.setdefault(oid, sid)
-        for oid, amount in refunds.items():
-            sid = first.get(parents.get(oid, oid), anchors.get(oid))
-            if sid in counted:
-                deductions[sid] += amount
-    return deductions
+    return {anchors[root]: value for root, value in refunds.items() if anchors.get(root) in counted}
 
 
 async def service_orders(session, visible_ids, owner_ids):

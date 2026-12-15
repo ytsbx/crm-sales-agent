@@ -790,16 +790,18 @@ export function upsertSalesTarget(payload: {
 /** 客户 / 业务员 / 单据三种粒度的毛利与新客户（只读汇总）。 */
 export interface MarginRow {
   name: string
-  sales: number
+  sales: number | null
   refund: number
-  cost: number
-  freight: number
-  gross: number
+  cost: number | null
+  freight: number | null
+  gross: number | null
   margin_rate: number | null
   count: number
 }
 export interface MarginReport {
   period: { date_from: string; date_to: string }
+  missing_margin_count: number
+  missing_created_count: number
   shipment_count: number
   new_customer_count: number
   new_customers: { id: number; name: string }[]

@@ -13,6 +13,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.base import Base, IdMixin, JSONType
 
+RETIRED_TYPES = ("jst_overpaid", "jst_overpaid_resolved")
+
 #: 通知渠道
 CHANNEL_INAPP = "inapp"
 CHANNEL_BOTH = "both"

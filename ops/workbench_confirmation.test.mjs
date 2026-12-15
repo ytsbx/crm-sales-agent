@@ -95,10 +95,10 @@ test('workbench uses JST monthly totals, preserves cents and distinguishes unkno
     month_won_amount: 999, month_received_amount: 12.34, pending_unverified: 3,
     pending_receivable_amount: 40.25,
   } })
-  const strip = find(tree, node => node.props?.items?.some?.(item => item.label === '本月订单金额'))
+  const strip = find(tree, node => node.props?.items?.some?.(item => item.label === '本月订单净额'))
   const cards = strip.props.items
-  assert.equal(cards.find(item => item.label === '本月订单金额').value, '¥123.45')
-  const paid = cards.find(item => item.label === '本月订单累计实付')
+  assert.equal(cards.find(item => item.label === '本月订单净额').value, '¥123.45')
+  const paid = cards.find(item => item.label === '本月订单累计实付（参考）')
   assert.equal(paid.value, '¥12.34')
   assert.match(JSON.stringify(paid.hint), /¥40.25/)
   assert.match(JSON.stringify(paid.hint), /3 单待核/)
@@ -113,8 +113,8 @@ test('supervisor sees JST orders, unassigned orders and complete shipment action
       disabled_members: { month_order_amount: '38.00' }, unattributed_month_order_amount: '20.00' },
     activities: ['shipment_claim 记录', 'shipment_unknown 记录'].map((title, id) => ({ title, id, operator: '测试' })),
   })
-  const strip = find(tree, node => node.props?.items?.some?.(item => item.label === '本月团队订单金额'))
-  assert.equal(strip.props.items.find(item => item.label === '本月团队订单金额').value, 'CNY392.03')
+  const strip = find(tree, node => node.props?.items?.some?.(item => item.label === '本月团队订单净额'))
+  assert.equal(strip.props.items.find(item => item.label === '本月团队订单净额').value, 'CNY392.03')
   const rendered = JSON.stringify(tree)
   for (const value of ['136.03', '38.00', '20.00', '出库单认领', 'shipment_unknown']) {
     assert.ok(rendered.includes(value), value)

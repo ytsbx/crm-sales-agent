@@ -56,10 +56,10 @@ async def test_rescan_void_removes_from_original_created_day(board, status):
 
 
 @pytest.mark.anyio
-async def test_supply_paid_uses_first_created_batch_not_first_actual_outbound(board):
+async def test_supply_due_uses_first_created_batch_not_first_actual_outbound(board):
     db, session = board
     db.add(JstOrder(order_id=100, ordered_at=DAY8, synced_at=NOW,
-                    payload={'channel': '供销分销', 'paid_amount': '91'}))
+                    payload={'channel': '供销分销', 'paid_amount': '12998.70', 'amount': '91'}))
     db.commit()
     for number, created, outbound in [(1, '2026-12-08 10:00:00', '2026-12-10 10:00:00'),
                                      (2, '2026-12-09 10:00:00', '2026-12-09 10:00:00')]:
@@ -72,12 +72,12 @@ async def test_supply_paid_uses_first_created_batch_not_first_actual_outbound(bo
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("original_paid", ["118", None])
-async def test_supply_split_counts_original_paid_only_on_first_effective_batch(board, original_paid):
+@pytest.mark.parametrize("original_due", ["118", None])
+async def test_supply_split_counts_original_due_only_on_first_effective_batch(board, original_due):
     db, session = board
     db.add_all([
         JstOrder(order_id=100, ordered_at=DAY8, synced_at=NOW,
-                 payload={"channel": "供销分销", "paid_amount": original_paid}),
+                 payload={"channel": "供销分销", "amount": original_due, "paid_amount": "12998.70"}),
         *[
             JstOrder(order_id=oid, ordered_at=DAY8, synced_at=NOW,
                      payload={"channel": "供销分销", "original_order_id": 100, "paid_amount": "118"})
@@ -93,11 +93,11 @@ async def test_supply_split_counts_original_paid_only_on_first_effective_batch(b
     first = (await svc.daily_board(session, start=DAY8, end=DAY9))["supply"]
     later = (await svc.daily_board(session, start=DAY9, end=DAY9 + timedelta(days=1)))["supply"]
     assert first["shipment_count"] == later["shipment_count"] == 1
-    assert Decimal(first["total_goods_amount"]) == Decimal(original_paid or "0")
+    assert Decimal(first["total_goods_amount"]) == Decimal(original_due or "0")
     assert Decimal(later["total_goods_amount"]) == 0
     first_bucket, = first["items"]
     later_bucket, = later["items"]
-    assert first_bucket["no_price_count"] == (original_paid is None)
+    assert first_bucket["no_price_count"] == (original_due is None)
     assert later_bucket["no_price_count"] == 0
     detail = await svc.board_shipments(session, user=viewer(), start=DAY9, view="amount",
                                        entry="unassigned", supply_only=True, page=1)
@@ -107,7 +107,7 @@ async def test_supply_split_counts_original_paid_only_on_first_effective_batch(b
     await svc.upsert_shipment(session, row(1, o_id=101, order_type="普通订单,供销Plus", status="Cancelled",
                                           created="2026-12-08 10:00:00"), now=NOW)
     corrected = (await svc.daily_board(session, start=DAY9, end=DAY9 + timedelta(days=1)))["supply"]
-    assert Decimal(corrected["total_goods_amount"]) == Decimal(original_paid or "0")
+    assert Decimal(corrected["total_goods_amount"]) == Decimal(original_due or "0")
 
 
 @pytest.mark.anyio
@@ -230,3 +230,84 @@ async def test_replacement_links_and_net_sales(board):
     assert len(visible) == 1 and set(visible[0]["slips"]) == {"7171343", "999"}
     result = await svc.daily_board(session, start=DAY8, end=DAY9, ranking_user=viewer())
     assert result["shipment_count"] == 1 and Decimal(result["total_goods_amount"]) == 118
+
+
+@pytest.mark.anyio
+async def test_final_due_not_payment_and_confirmed_refund_once_across_months(board):
+    from app.modules.analytics.service import monthly_jst_orders
+    from app.modules.order.jst_after_sales import import_after_sales
+    db, session = board
+    for oid, due, paid in [(100, "36.50", "12998.70"), (200, "15960", "25560")]:
+        db.add(JstOrder(order_id=oid, ordered_at=DAY8, synced_at=NOW,
+                        payload={"amount": due, "paid_amount": paid}))
+        for offset in (0, 1):
+            await _seed(db, session, oid+offset, o_id=oid, pay_amount="38",
+                        order_type="普通订单,供销Plus" if oid == 100 else "普通订单")
+    db.commit()
+    for _ in range(2):
+        await import_after_sales(session, [
+            {"case_id": str(i), "order_id": "100", "status": status,
+             "type": "仅退款", "refund_amount": "5.00"}
+            for i, status in enumerate(("Confirmed", "WaitConfirm", "Cancelled"), 1)
+        ], captured_at=NOW+timedelta(days=35))
+    db.commit()
+    daily = await svc.daily_board(session, start=DAY8, end=DAY9)
+    assert Decimal(daily["total_goods_amount"]) == 15960
+    assert Decimal(daily["supply"]["total_goods_amount"]) == Decimal("31.50")
+    month = await monthly_jst_orders(session, DAY8, DAY9, None, include_paid=True)
+    assert Decimal(str(month["amount"])) == Decimal("15991.50")
+    assert month["paid"] == Decimal("38558.70")
+
+
+@pytest.mark.anyio
+async def test_unique_customer_not_sales_alias_or_ambiguous_identity(board):
+    from app.modules.customer.model import Customer
+    from app.modules.shipment.model import JstDrpPartner, JstBuyerLink
+    db, session = board
+    db.add_all([Customer(id=21, name="木棉"), Customer(id=22, name="测试采购公司"),
+                Customer(id=23, name="甲公司"), Customer(id=24, name="乙公司", short_name="甲公司"),
+                Customer(id=25, name="已删除", deleted_at=NOW),
+                JstDrpPartner(drp_co_id="765", name="测试采购公司")])
+    db.commit()
+    for index, name in enumerate((None, "甲公司", "已删除", "测试采购公司"), 1):
+        s = await _seed(db, session, index, shop_name="线下批发-木棉（Sally）", shop_buyer_id=name)
+        assert s.customer_id == (22 if index == 4 else None)
+    supply = await _seed(db, session, 5, order_type="普通订单,供销Plus",
+                         drp_co_id_from="765", shop_buyer_id="木棉")
+    assert (supply.customer_id, supply.attribution_basis) == (22, "distributor_name")
+    db.add(JstBuyerLink(shop_id="1001", buyer_id="1346530", customer_id=21))
+    db.commit()
+    linked = await _seed(db, session, 6, shop_buyer_id="测试采购公司")
+    assert (linked.customer_id, linked.attribution_basis) == (21, "buyer_link")
+
+
+@pytest.mark.anyio
+async def test_margin_same_confirmed_refund_as_board_and_scope(board):
+    from types import SimpleNamespace
+    from app.modules.analytics.customer_margin import margin_report
+    from app.modules.order.jst_after_sales import import_after_sales
+    from app.modules.product.model import Sku
+    from app.modules.pricing.model import ProductCost
+    from app.modules.shipment.model import JstFreightBill
+    db, session = board
+    for model in (Sku, ProductCost, JstFreightBill):
+        model.__table__.create(db.get_bind(), checkfirst=True)
+    db.add(Sku(id=5, product_id=1, sku_code="SKU-1"))
+    db.add(ProductCost(sku_id=5, factory_cost=10, effective_from=DAY8.date()))
+    db.add(JstFreightBill(io_id=10, o_id=100, shop_id="1001", tracking="track",
+                           amount=5, checked_at=NOW, shipped_on=DAY9.date()))
+    await _seed(db, session, 10, owner=8, o_id=100, l_id="track",
+                created="2026-12-08 23:59:59", io_date="2026-12-09 08:00:00")
+    await _seed(db, session, 11, owner=9, o_id=101)
+    await import_after_sales(session, [{"case_id":"33", "order_id":"100", "type":"仅退款",
+        "refund_amount":"7", "status":"Confirmed"}], captured_at=NOW+timedelta(days=35))
+    db.commit()
+    async def check(day, uid):
+        return await margin_report(session, date_from=day.date(), date_to=day.date(),
+                                   user=SimpleNamespace(data_scope="self", id=uid))
+    result = await check(DAY8, 8)
+    assert result["shipment_count"] == 1 and result["refund_total"] == 7
+    for key in ("by_customer", "by_owner", "by_shipment"):
+        assert result[key][0]["gross"] == 68 and result[key][0]["refund"] == 7
+    assert (await check(DAY9, 8))["shipment_count"] == 0
+    assert (await check(DAY8, 9))["by_owner"][0]["gross"] is None

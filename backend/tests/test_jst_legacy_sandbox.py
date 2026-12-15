@@ -86,8 +86,8 @@ async def test_only_sandbox_row_uses_legacy_paid_and_crm_receipts_do_not_double_
     receipt.received_amount = Decimal(90)
     db.flush()
     result, = await read("700")
-    assert result["received_amount"] == "100.00" and result["crm_confirmed_amount"] == "90.00" and result["outstanding_amount"] is None
-    assert "聚水潭实付与 CRM 确认回款不一致" in result["issues"]
+    assert result["received_amount"] == "100.00" and result["outstanding_amount"] == "136.00"
+    assert "crm_confirmed_amount" not in result
 
     db.delete(receipt)
     db.flush()

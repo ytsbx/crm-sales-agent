@@ -25,8 +25,8 @@ type ShipmentBoardDetail = Pick<Shipment,
 > & { counted_amount: string | null }
 
 export default function ShipmentBoardPage() {
-  const [boardDate, setBoardDate] = useState<string>(() =>
-    new Date(Date.now() + 8 * 3600_000 - 86400_000).toISOString().slice(0, 10))
+  const yesterday = new Date(Date.now() + 8 * 3600_000 - 86400_000).toISOString().slice(0, 10)
+  const [boardDate, setBoardDate] = useState(yesterday)
   const [drillOwner, setDrillOwner] = useState<string | null>(null)
   const [drillPage, setDrillPage] = useState(1)
   const [drillPageSize, setDrillPageSize] = useRememberedPageSize(DRILL_PAGE_SIZE)
@@ -60,7 +60,7 @@ export default function ShipmentBoardPage() {
 
   return (
     <SectionCard
-      title="出货业绩"
+      title={boardDate === yesterday ? '昨日建单榜（出库单）' : boardDate + ' 建单榜（出库单）'}
       extra={<Link to="/orders"><Button size="small" theme="light" type="primary">去订单中心</Button></Link>}
     >
       {!!boardQuery.data?.missing_created_count && (
@@ -68,11 +68,13 @@ export default function ShipmentBoardPage() {
       )}
       <div className="shipment-ledger">
         <div className="filter-row">
+          <span>建单日期</span>
           <DatePicker
             type="date" style={{ width: 160 }} value={boardDate}
             onChange={(_, ds) => { if (typeof ds === 'string' && ds) { setBoardDate(ds); openDrill(null) } }}
           />
-          <Tooltip content="按出库单建单日期统计，含待出库，作废或取消后扣除。线下累计应付金额；供销按订单已付金额，只计在最早有效出库单的建单日期。已确认退货及仅退款扣回原销售日。">
+          <span>含待出库，确认后不换日期</span>
+          <Tooltip content="按出库单建单日期统计，含待出库，作废或取消后扣除。按聚水潭原单最终应付计入首张有效出库单，线下缺原单时取出库单应付。已确认退货及仅退款扣回原销售日。">
             <IconInfoCircle style={{ color: 'var(--crm-text-3)', fontSize: 16 }} />
           </Tooltip>
           {boardQuery.data && (
@@ -90,7 +92,7 @@ export default function ShipmentBoardPage() {
         {boardQuery.isError ? (
           <Button onClick={() => void boardQuery.refetch()}>读取失败，点击重试</Button>
         ) : boardQuery.isLoading ? (
-          <div role="status" style={{ padding: 24, textAlign: 'center' }}><Spin />正在汇总当日出货…</div>
+          <div role="status" style={{ padding: 24, textAlign: 'center' }}><Spin />正在汇总当日建单数据…</div>
         ) : (
           <Table<BoardRow>
             rowKey={(r) => (r ? r.owner_key : '')}
@@ -130,7 +132,7 @@ export default function ShipmentBoardPage() {
                         render: (v: string | null) => numCell(v == null ? '—' : formatMoney(toTwoDecimals(v), 'CNY')),
                       },
                       {
-                        title: '出货商品', dataIndex: 'items_brief', width: BOARD_GRID[3],
+                        title: '单内商品', dataIndex: 'items_brief', width: BOARD_GRID[3],
                         render: (v: string | null, r: ShipmentBoardDetail) => (v ? (
                           <span className="drill-items" onClick={() => setDetailId(r.id)} title={v}>
                             <span className="drill-items-text">{v}</span>
@@ -160,7 +162,7 @@ export default function ShipmentBoardPage() {
             )}
             columns={[
               { title: '业务员', dataIndex: 'sales_name', width: BOARD_GRID[0], render: (v: string | null, r: BoardRow) => (r.owner_key === 'unassigned' ? <Tag color="orange" size="small">未归属</Tag> : (v || `#${r.sales_owner_id}`)) },
-              { title: '出库张数', dataIndex: 'shipment_count', width: BOARD_GRID[1], align: 'right' as const, render: (v: number) => numCell(String(v)) },
+              { title: '建单张数', dataIndex: 'shipment_count', width: BOARD_GRID[1], align: 'right' as const, render: (v: number) => numCell(String(v)) },
               { dataIndex: 'goods_amount', width: BOARD_GRID[2], align: 'right' as const, title: numTitle('净业绩'), render: (v: string) => numCell(formatMoney(toTwoDecimals(v), 'CNY')) },
               { title: '待核 / 异常 / 无', width: BOARD_GRID[3], render: (_: unknown, r: BoardRow) => (
                 <span style={{ display: 'inline-flex', gap: 6 }}>
@@ -202,7 +204,7 @@ export default function ShipmentBoardPage() {
                     : (v || `#${r.sales_owner_id}`)),
                 },
                 {
-                  title: '出库张数', dataIndex: 'shipment_count', width: BOARD_GRID[1],
+                  title: '建单张数', dataIndex: 'shipment_count', width: BOARD_GRID[1],
                   align: 'right' as const, render: (v: number) => numCell(String(v)),
                 },
                 {

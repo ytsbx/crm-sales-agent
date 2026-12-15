@@ -102,7 +102,6 @@ interface Detail {
   order_type: string | null
   amount: string | null
   paid_amount: string | null
-  payment_warning?: string | null
   paid_at: string | null
   after_sales: AfterSale[]
   service_parent?: Replacement | null
@@ -197,7 +196,7 @@ export default function JstOrderDetailPage() {
           <div><span>客户</span><strong>{order.customer_name || '待认领'}</strong></div>
           <div><span>业务员</span><strong>{order.salesperson_name || '待确认'}</strong></div>
           <div><span>整单应付</span><strong>{order.amount == null ? '待核实' : money(order.amount)}</strong></div>
-          <div><span>聚水潭实付</span><strong>{money(order.paid_amount)}</strong>
+          <div><span>聚水潭实付（参考）</span><strong>{money(order.paid_amount)}</strong>
             {can('payment:view') && <Link to={`/receivables?order=${order.order_id}`}>查待收</Link>}
           </div>
           {order.status && <div><span>订单状态</span>
@@ -218,9 +217,6 @@ export default function JstOrderDetailPage() {
         </div>
       </SectionCard>
 
-      {order.payment_warning && (
-        <Banner type="warning" fullMode={false} closeIcon={null} description={order.payment_warning} />
-      )}
       <JstQuoteLink key={order.order_id} root={order.order_id} />
       {order.repeat && <SectionCard title={order.repeat.matches.length
         ? `老客户复购 · ${order.repeat.matches.length} 个相同 SKU` : '老客户再次下单'}>
