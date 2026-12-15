@@ -32,7 +32,6 @@ for (const [file, mutation, action] of [
   ['cases/CasesPage.tsx', 'submitMutation'],
   ['cases/CasesPage.tsx', 'reviseMutation'],
   ['product/ProductInsightsPage.tsx', 'submitMutation'],
-  ['order/OrderDetailPage.tsx', 'repurchaseMutation'],
 ]) {
   test(`${file}: ${mutation} requests are reachable only through confirmation`, () => {
     const source = ts.createSourceFile(file, readFileSync(new URL(`../frontend/src/modules/${file}`, import.meta.url), 'utf8'), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)

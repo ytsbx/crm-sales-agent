@@ -434,7 +434,7 @@ export default function CustomerListPage() {
           title: (
             <span className="crm-help-label">
               近12月项目
-              <HelpTip forLabel="近12月项目" text="最近 12 个月的有效订单数，同一商机拆成多张订单只算一个项目，取消单不算。" />
+              <HelpTip forLabel="近12月项目" text="按聚水潭原单下单时间统计近 12 个月已关联的有效订单。拆单只算一次，未取得原单日期的暂不计入。" />
             </span>
           ),
           dataIndex: 'recent_order_count',
@@ -445,7 +445,7 @@ export default function CustomerListPage() {
       title: compact ? '项目 / 订单' : (
         <span className="crm-help-label">
           历史有效订单
-          <HelpTip forLabel="历史有效订单" text="含 CRM 销售订单和已关联的聚水潭订单。分批出库、已与 CRM 接号的同一单只算一次，取消单不算。" />
+          <HelpTip forLabel="历史有效订单" text="只统计已关联的聚水潭订单。分批出库、拆单只算一次，取消单不算。" />
         </span>
       ),
       dataIndex: 'historical_order_count',

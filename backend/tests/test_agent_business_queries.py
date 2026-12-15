@@ -609,7 +609,7 @@ async def test_agent_shipment_checks_visible_order_and_batch_without_mutation(
     user = make_user(1, permissions=("order:view", "order:manage") if may_manage else ("order:view",))
     monkeypatch.setattr(runtime, "_client", Mock(side_effect=AssertionError("发货诊断无需模型")))
     result = await runtime.run_turn(session, agent_session=chat, user=user, text=question)
-    assert expected in result["reply"]
+    assert "聚水潭" in result["reply"] and "/orders" in result["reply"]
     assert result["actions"] == []
     assert result["tool_calls"][0]["tool"] == "explain_shipment_blocker"
     assert order.status == status

@@ -35,7 +35,6 @@ import {
   type CaseRow,
 } from '../../shared/api/cases'
 import { listQuotes } from '../../shared/api/quote'
-import { listOrders } from '../../shared/api/order'
 import { listSamples } from '../../shared/api/sample'
 import { getCustomer, listCustomers } from '../../shared/api/customer'
 import { getCustomerTimeline } from '../../shared/api/followup'
@@ -61,9 +60,7 @@ const STAGES = ['understanding', 'quote', 'sample', 'first_order', 'repeat', 'st
 /** 证据类别 → 详情页的跳转路径（点开原单核对）。 */
 const EVIDENCE_PATH: Record<string, string> = {
   quote: '/quotes/',
-  order: '/orders/',
   sample: '/samples/',
-  opportunity: '/opportunities/',
 }
 
 const STAGE_LABEL: Record<string, string> = {
@@ -216,7 +213,7 @@ export default function CasesPage() {
     }
   }
 
-  // 证据单据（§3.7）：选了客户才去拉这个客户的报价/订单/打样。
+  // 证据单据（§3.7）：选了客户才去拉这个客户的报价/打样。
   // 同一客户下单据可能超过一页，循环取全，避免第 101 条以后选不到。
   const evidenceCustomerId = editVisible ? form.customer_id : undefined
   const fetchAll = async <T extends { id: number }>(
@@ -236,11 +233,6 @@ export default function CasesPage() {
     queryFn: () => fetchAll((page) => listQuotes({ customer_id: evidenceCustomerId, page, page_size: 100 })),
     enabled: Boolean(evidenceCustomerId),
   })
-  const ordersQuery = useQuery({
-    queryKey: ['case-orders', evidenceCustomerId],
-    queryFn: () => fetchAll((page) => listOrders({ customer_id: evidenceCustomerId, page, page_size: 100 })),
-    enabled: Boolean(evidenceCustomerId),
-  })
   const samplesQuery = useQuery({
     queryKey: ['case-samples', evidenceCustomerId],
     queryFn: () => fetchAll((page) => listSamples({ customer_id: evidenceCustomerId, page, page_size: 100 })),
@@ -255,7 +247,6 @@ export default function CasesPage() {
 
   const evidenceSources = [
     { kind: 'quote', label: '报价单', query: quotesQuery },
-    { kind: 'order', label: '订单', query: ordersQuery },
     { kind: 'sample', label: '打样单', query: samplesQuery },
   ]
 
@@ -972,13 +963,13 @@ export default function CasesPage() {
                 )}
               </div>
 
-              {/* 添加入口一：按单据挑（下拉会列出该客户名下的报价/订单/打样） */}
+              {/* 添加入口一：按单据挑（下拉会列出该客户名下的报价/打样） */}
               <div>
                 <FormLabel hint="可多选，选完点右侧「添加」">按单据挑</FormLabel>
                 <div style={{ display: 'flex', gap: 8 }}>
                   <Select
                     style={{ flex: 1 }}
-                    placeholder="选择这个客户的报价单 / 订单 / 打样单"
+                    placeholder="选择这个客户的报价单 / 打样单"
                     value={evidencePick}
                     filter={optionMatcher}
                     loading={evidenceSources.some(({ query }) => query.isFetching)}
@@ -987,10 +978,6 @@ export default function CasesPage() {
                       ...(quotesQuery.isError ? [] : quotesQuery.data?.items ?? []).map((q) => ({
                         value: `quote:${q.id}`,
                         label: `报价 ${q.quote_no} · ${q.status_label ?? q.status}`,
-                      })),
-                      ...(ordersQuery.isError ? [] : ordersQuery.data?.items ?? []).map((o) => ({
-                        value: `order:${o.id}`,
-                        label: `订单 ${o.order_no} · ¥${o.total_amount ?? 0}`,
                       })),
                       ...(samplesQuery.isError ? [] : samplesQuery.data?.items ?? []).map((sp) => ({
                         value: `sample:${sp.id}`,
@@ -1291,10 +1278,10 @@ export default function CasesPage() {
                 </span>
                 {(detail.evidences ?? []).map((item) => (
                   <div key={`${item.kind}:${item.business_id}`}>
-                    <Link to={EVIDENCE_PATH[item.kind] ? `${EVIDENCE_PATH[item.kind]}${item.business_id}` : '#'}>
+                    {EVIDENCE_PATH[item.kind] ? <Link to={`${EVIDENCE_PATH[item.kind]}${item.business_id}`}>
                       {item.label || `${item.kind_label}（暂无编号）`}
                       <span style={{ color: 'var(--crm-text-3)' }}> · {item.kind_label}</span>
-                    </Link>
+                    </Link> : <span>{item.label || item.kind_label}</span>}
                     {item.note && (
                       <div style={{ whiteSpace: 'pre-wrap', color: 'var(--crm-text-2)' }}>{item.note}</div>
                     )}
@@ -1306,7 +1293,7 @@ export default function CasesPage() {
                 <div style={{ display: 'flex', gap: 12, fontSize: 13, flexWrap: 'wrap' }}>
                   <span style={{ color: 'var(--crm-text-3)' }}>证据单据：</span>
                   {detail.quote_id && <Link to={`/quotes/${detail.quote_id}`}>报价单 #{detail.quote_id}</Link>}
-                  {detail.order_id && <Link to={`/orders/${detail.order_id}`}>订单 #{detail.order_id}</Link>}
+                  {detail.order_id && <span>原订单 #{detail.order_id}</span>}
                   {detail.sample_id && (
                     <Link to={`/samples/${detail.sample_id}`}>打样单编号 {detail.sample_id}</Link>
                   )}

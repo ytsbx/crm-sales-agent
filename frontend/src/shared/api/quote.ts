@@ -483,21 +483,6 @@ export function setQuoteVersionItems(versionId: number, items: Record<string, un
   return api.post<WithMasterWarnings<QuoteVersion>>(`/quote-versions/${versionId}/items/batch`, items)
 }
 
-export function getQuoteItemOpportunitySource(itemId: number) {
-  return api.get<{
-    opportunity_title: string
-    archived: boolean
-    specification: string | null
-    quantity: string
-    target_price: string | null
-    delivery_date: string | null
-    package_requirement: string | null
-    color: string | null
-    destination: string | null
-    remark: string | null
-  }>(`/quote-items/${itemId}/opportunity-source`)
-}
-
 export function addQuoteCharge(versionId: number, payload: Record<string, unknown>) {
   return api.post<QuoteChargeRow>(`/quote-versions/${versionId}/charges`, payload)
 }

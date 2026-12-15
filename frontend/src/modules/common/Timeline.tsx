@@ -70,8 +70,8 @@ export default function Timeline({
               <div style={{ color: 'var(--crm-text-2)', fontSize: 13, marginTop: 2 }}>{event.detail}</div>
             )}
             {/* 来源就是本页这个对象时不显示 —— 点了等于原地不动（原因见组件入参注释） */}
-            {event.source && !isSelfSource(event) && (
-              <Link style={{ color: 'var(--crm-primary)', fontSize: 13 }} to={event.source.type === 'opportunity' ? '/customers' : `/${{ sample: 'samples', order: 'orders', quote: 'quotes' }[event.source.type]}/${event.source.id}`}>
+            {event.source && (event.source.type === 'quote' || event.source.type === 'sample') && !isSelfSource(event) && (
+              <Link style={{ color: 'var(--crm-primary)', fontSize: 13 }} to={`/${event.source.type === 'sample' ? 'samples' : 'quotes'}/${event.source.id}`}>
                 查看原单
               </Link>
             )}

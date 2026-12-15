@@ -248,8 +248,6 @@ const SETTING_FIELD_META: Record<string, SettingFieldMeta> = {
   company_name: { kind: 'text', placeholder: '例如：杭州天初科技有限公司' },
   customer_active_days: { unit: '天', presets: [7, 15, 30] },
   customer_stale_days: { unit: '天', presets: [30, 60, 90] },
-  opportunity_risk_days: { unit: '天', presets: [7, 14, 30] },
-  opportunity_stale_days: { unit: '天', presets: [15, 30, 60] },
   quote_valid_days: { unit: '天', presets: [7, 15, 30, 60] },
   pool_recycle_defer_days: { unit: '天', presets: [15, 30, 60], min: 0, max: 365 },
   pool_recycle_notice_days: { unit: '天', presets: [0, 3, 7, 15], min: 0, max: 365 },

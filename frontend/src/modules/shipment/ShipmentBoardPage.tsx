@@ -21,7 +21,7 @@ import './shipment-ledger.css'
 const DRILL_PAGE_SIZE = 20
 
 type ShipmentBoardDetail = Pick<Shipment,
-  'id' | 'io_id' | 'amount_status' | 'items_brief' | 'crm_order_no' | 'crm_order_id'
+  'id' | 'io_id' | 'amount_status' | 'items_brief' | 'o_id' | 'status'
 > & { counted_amount: string | null }
 
 export default function ShipmentBoardPage() {
@@ -140,10 +140,10 @@ export default function ShipmentBoardPage() {
                         ) : '—'),
                       },
                       {
-                        title: '订单', dataIndex: 'crm_order_no', width: BOARD_GRID[4],
-                        render: (v: string | null, r: ShipmentBoardDetail) => (v && r.crm_order_id
-                          ? <Link to={`/orders/${r.crm_order_id}`} title={v}>{ellipsisCell(v)}</Link>
-                          : '—'),
+                        title: '聚水潭订单', dataIndex: 'o_id', width: BOARD_GRID[4],
+                        render: (v: number | null, r: ShipmentBoardDetail) => !v ? '—' : r.status === 'Confirmed'
+                          ? <Link to={`/orders/jst/${v}`} title={String(v)}>{ellipsisCell(String(v))}</Link>
+                          : ellipsisCell(String(v)),
                       },
                     ]}
                   />

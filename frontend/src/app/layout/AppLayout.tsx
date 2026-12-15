@@ -21,7 +21,6 @@ import { readLocalStorage, writeLocalStorage } from '../../shared/browser-storag
    没登记名字时页签会退回上次的「工作台」，看着像点错了页面（2026-11-20 实拍）。 */
 const EXTRA_TABS: Record<string, string> = {
   '/pricing': '算价',
-  '/order-drafts': '订单准备',
   '/pool-recycle': '公海回收',
 }
 
@@ -104,7 +103,7 @@ export default function AppLayout() {
   const menuGroups = visibleMenuGroups(user)
   const detailMatch = location.pathname.match(
     // `jst/\d+`：聚水潭订单详情 /orders/jst/:orderId，也要开独立页签
-    /^\/(customers|products|opportunities|quotes|orders|order-drafts|samples)\/(?:\d+|jst\/\d+)$/,
+    /^\/(customers|products|quotes|orders|samples)\/(?:\d+|jst\/\d+)$/,
   )
   const detailLabel = detailMatch
     ? (detailMatch[1] === 'orders' && location.pathname.startsWith('/orders/jst/')
@@ -113,10 +112,8 @@ export default function AppLayout() {
         : {
           customers: '客户详情',
           products: '产品详情',
-          opportunities: '商机详情',
           quotes: '报价详情',
           orders: '订单详情',
-          'order-drafts': '订单准备详情',
           samples: '样品详情',
         }[detailMatch[1]])
     : null

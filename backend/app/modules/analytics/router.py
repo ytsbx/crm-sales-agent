@@ -1,6 +1,7 @@
 """工作台与数据分析接口。"""
 
 import re
+from typing import Literal
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -21,6 +22,8 @@ from app.modules.analytics import targets as targets_svc
 from app.modules.analytics import usage as usage_svc
 
 router = APIRouter(tags=["Analytics"])
+SampleFreightKind = Literal["sample_company", "sample_customer", "sample_unknown"]
+live_router = APIRouter(tags=["Analytics"])
 
 
 async def _with_fx_note(session: AsyncSession, user: CurrentUser, payload):
@@ -68,7 +71,7 @@ class TimingReport(BaseModel):
     rework_count: int = Field(default=0, le=2**31 - 1)
 
 
-@router.post("/usage/timings")
+@live_router.post("/usage/timings")
 async def report_operation_timing(
     payload: TimingReport,
     user: CurrentUser = Depends(require_permission("customer:view")),
@@ -93,7 +96,7 @@ async def report_operation_timing(
     return ok(usage_svc.serialize_timing(row), "已记录")
 
 
-@router.get("/usage/timings/summary")
+@live_router.get("/usage/timings/summary")
 async def operation_timing_summary(
     days: int = Query(30, ge=1, le=365),
     user: CurrentUser = Depends(require_permission("customer:view")),
@@ -500,7 +503,7 @@ async def upsert_sales_target(
         "目标已保存",
     )
 
-@router.get("/dashboard/summary")
+@live_router.get("/dashboard/summary")
 async def dashboard_summary(
     user: CurrentUser = Depends(require_permission("customer:view")),
     session: AsyncSession = Depends(get_db),
@@ -508,9 +511,9 @@ async def dashboard_summary(
     return ok(await _with_fx_note(session, user, await svc.dashboard_summary(session, user)))
 
 
-@router.get("/dashboard/freight-details")
+@live_router.get("/dashboard/freight-details")
 async def dashboard_freight_details(
-    kind: svc.FreightKind,
+    kind: SampleFreightKind,
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     user: CurrentUser = Depends(require_permission("customer:view")),
@@ -519,7 +522,7 @@ async def dashboard_freight_details(
     return ok(await svc.dashboard_freight_details(session, user, kind, page, page_size))
 
 
-@router.get("/dashboard/tasks")
+@live_router.get("/dashboard/tasks")
 async def dashboard_tasks(
     user: CurrentUser = Depends(require_permission("customer:view")),
     session: AsyncSession = Depends(get_db),
@@ -527,7 +530,7 @@ async def dashboard_tasks(
     return ok(await svc.my_tasks(session, user))
 
 
-@router.get("/dashboard/stale-customers")
+@live_router.get("/dashboard/stale-customers")
 async def dashboard_stale_customers(
     page: int = Query(1, ge=1),
     page_size: int = Query(200, ge=1, le=200),
@@ -552,7 +555,7 @@ async def dashboard_risks(
     return ok(await svc.risk_opportunities(session, user))
 
 
-@router.get("/dashboard/trend")
+@live_router.get("/dashboard/trend")
 async def dashboard_trend(
     months: int = Query(6, ge=1, le=12),
     user: CurrentUser = Depends(require_permission("customer:view")),
@@ -562,7 +565,7 @@ async def dashboard_trend(
     return ok(await svc.order_payment_trend(session, user, months))
 
 
-@router.get("/dashboard/activities")
+@live_router.get("/dashboard/activities")
 async def dashboard_activities(
     limit: int = Query(8, ge=1, le=30),
     user: CurrentUser = Depends(require_permission("customer:view")),
@@ -571,7 +574,7 @@ async def dashboard_activities(
     return ok(await svc.recent_activities(session, user, limit))
 
 
-@router.get("/dashboard/team")
+@live_router.get("/dashboard/team")
 async def dashboard_team(
     user: CurrentUser = Depends(require_permission("customer:view")),
     session: AsyncSession = Depends(get_db),
@@ -592,7 +595,7 @@ async def analytics_opportunities(
     return ok(await _with_fx_note(session, user, await svc.opportunity_stats(session, user)))
 
 
-@router.get("/analytics/quotes")
+@live_router.get("/analytics/quotes")
 async def analytics_quotes(
     user: CurrentUser = Depends(require_permission("quote:view")),
     session: AsyncSession = Depends(get_db),
@@ -600,7 +603,7 @@ async def analytics_quotes(
     return ok(await svc.quote_stats(session, user))
 
 
-@router.get("/analytics/customers")
+@live_router.get("/analytics/customers")
 async def analytics_customers(
     user: CurrentUser = Depends(require_permission("customer:view")),
     session: AsyncSession = Depends(get_db),
@@ -653,7 +656,7 @@ async def analytics_funnel(
     return ok(await svc.funnel(session, user))
 
 
-@router.get("/analytics/leads")
+@live_router.get("/analytics/leads")
 async def analytics_leads(
     user: CurrentUser = Depends(require_permission("lead:view")),
     session: AsyncSession = Depends(get_db),
@@ -662,7 +665,7 @@ async def analytics_leads(
     return ok(await svc.lead_stats(session, user))
 
 
-@router.get("/analytics/pricing")
+@live_router.get("/analytics/pricing")
 async def analytics_pricing(
     user: CurrentUser = Depends(require_permission("quote:view")),
     session: AsyncSession = Depends(get_db),
@@ -680,14 +683,14 @@ async def analytics_payments(
     return ok(await _with_fx_note(session, user, await svc.payment_stats(session, user)))
 
 
-@router.get("/analytics/freight-details")
+@live_router.get("/analytics/freight-details")
 async def analytics_freight_details(
-    kind: svc.FreightReportKind,
+    kind: SampleFreightKind,
     start: date,
     end: date,
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
-    user: CurrentUser = Depends(require_permission("order:view", "sample:view")),
+    user: CurrentUser = Depends(require_permission("sample:view")),
     session: AsyncSession = Depends(get_db),
 ):
     return ok(await svc.freight_details(session, user, kind, page, page_size, start, end))
@@ -706,7 +709,7 @@ async def analytics_delivery(
     """
     return ok(await svc.delivery_stats(session, user, risk_limit))
 
-@router.get("/customer-margin")
+@live_router.get("/customer-margin")
 async def customer_margin_report(
     date_from: date = Query(...),
     date_to: date = Query(...),

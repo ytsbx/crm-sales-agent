@@ -310,15 +310,9 @@ function ShipmentBoardCard({ date }: { date: string }) {
 
 
 const FREIGHT_DETAILS: Record<FreightDetailKind, { title: string; date: string; part: string }> = {
-  order_collected: { title: '订单运费 · 向客户代收', date: '下单日期', part: '费用项目' },
-  order_customer: { title: '订单运费 · 客户承担', date: '发货日期', part: '发货批次' },
-  order_company: { title: '订单运费 · 公司实际承担', date: '发货日期', part: '发货批次' },
-  order_unrecorded: { title: '订单运费 · 未登记', date: '发货日期', part: '发货批次' },
   sample_customer: { title: '寄样运费 · 客户承担', date: '寄出日期', part: '快递单号' },
   sample_company: { title: '寄样运费 · 公司承担', date: '寄出日期', part: '快递单号' },
   sample_unknown: { title: '寄样运费 · 承担方待确认', date: '寄出日期', part: '快递单号' },
-  goods_net: { title: '货款 · 净货款构成', date: '订单/退款日期', part: '类型' },
-  goods_refunded: { title: '货款 · 货款退款', date: '退款/结清日期', part: '类型' },
 }
 
 function FreightDetails({ kind, onClose }: { kind: FreightDetailKind; onClose: () => void }) {
@@ -328,17 +322,9 @@ function FreightDetails({ kind, onClose }: { kind: FreightDetailKind; onClose: (
     queryFn: () => getDashboardFreightDetails(kind, page),
   })
   const meta = FREIGHT_DETAILS[kind]
-  const isSample = kind.startsWith('sample_')
-  const isGoods = kind.startsWith('goods_')
   return (
     <SideSheet title={`本月${meta.title}`} visible onCancel={onClose} width="min(720px, 100vw)">
       {kind === 'sample_unknown' && <p>承担方待确认，以下金额暂未计入客户或公司合计。</p>}
-      {kind === 'goods_net' && (
-        <p>净货款 = 本月订单货款 + 整单优惠 − 本月已结算货款退款；下面按单据逐笔列出，金额相加等于上面的净货款。</p>
-      )}
-      {kind === 'goods_refunded' && (
-        <p>以下为按退款/结清时间归入本月的货款退款；点击单号可回到对应订单核对。</p>
-      )}
       {query.isError ? (
         <Banner type="warning" title="明细加载失败" closeIcon={null}
           description={<Button size="small" theme="borderless" loading={query.isFetching}
@@ -348,7 +334,7 @@ function FreightDetails({ kind, onClose }: { kind: FreightDetailKind; onClose: (
           size="small"
           loading={query.isPending}
           dataSource={query.data?.items.map((row, index) => ({ ...row, key: index }))}
-          empty={isGoods ? '本月暂无此类货款记录' : '本月暂无此类运费记录'}
+          empty="本月暂无此类运费记录"
           pagination={query.data && {
             currentPage: page,
             pageSize: query.data.page_size,
@@ -358,7 +344,7 @@ function FreightDetails({ kind, onClose }: { kind: FreightDetailKind; onClose: (
           }}
           columns={[
             {
-              title: isGoods ? '来源单据' : isSample ? '寄样来源' : '订单号',
+              title: '寄样来源',
               render: (_, row) => row.href ? (
                 <Link to={row.href} onClick={onClose}>{row.document || '查看来源单据'}</Link>
               ) : '来源单据不在查看范围',
@@ -366,21 +352,11 @@ function FreightDetails({ kind, onClose }: { kind: FreightDetailKind; onClose: (
             {
               title: meta.part,
               render: (_, row) => {
-                if (isGoods) {
-                  return (
-                    <span>
-                      {row.category ?? '—'}
-                      {row.part ? <span style={{ color: 'var(--crm-text-3)' }}> · {row.part}</span> : null}
-                    </span>
-                  )
-                }
                 if (!row.href) return '—'
-                if (kind === 'order_collected') return '代收运费'
-                if (!isSample) return `第 ${row.part} 批`
                 return row.part || '—'
               },
             },
-            { title: meta.date, dataIndex: 'date', render: (value: string) => isSample ? formatBeijingDateTime(value) : formatBeijingDate(value) },
+            { title: meta.date, dataIndex: 'date', render: (value: string) => formatBeijingDateTime(value) },
             {
               title: '金额',
               align: 'right',

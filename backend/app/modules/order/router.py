@@ -58,6 +58,7 @@ from app.modules.quote.model import Quote, QuoteVersion
 from app.modules.user.model import User
 
 router = APIRouter(tags=["Order"])
+jst_router = APIRouter(tags=["Order"])
 
 
 @router.get("/orders")
@@ -419,7 +420,7 @@ async def convert_to_order(
     return ok({"order_id": order.id, "order_no": order.order_no}, "已生成销售订单")
 
 
-@router.get("/orders/jst")
+@jst_router.get("/orders/jst")
 async def list_jst_orders(
     date_from: date,
     date_to: date,
@@ -578,7 +579,7 @@ async def list_jst_orders(
     return ok(result)
 
 
-@router.get("/orders/jst/{jst_order_id}")
+@jst_router.get("/orders/jst/{jst_order_id}")
 async def get_jst_order_detail(
     jst_order_id: int,
     user: CurrentUser = Depends(require_permission("order:view")),
@@ -725,7 +726,7 @@ async def get_jst_order_detail(
     })
 
 
-@router.get("/orders/jst/{jst_order_id}/shipments/{shipment_id}")
+@jst_router.get("/orders/jst/{jst_order_id}/shipments/{shipment_id}")
 async def get_jst_order_shipment(
     jst_order_id: int,
     shipment_id: int,
@@ -2075,14 +2076,14 @@ async def delete_shipment(
     return ok(None, "批次已取消")
 
 
-@router.get("/orders/jst/{root}/quote-link", dependencies=[Depends(require_permission("quote:view"))])
+@jst_router.get("/orders/jst/{root}/quote-link", dependencies=[Depends(require_permission("quote:view"))])
 async def jst_quote_link(root: int, user: CurrentUser = Depends(require_permission("order:view")),
                          session: AsyncSession = Depends(get_db)):
     from app.modules.order.jst_quotes import resolve
     return ok(await resolve(session, root, user=user))
 
 
-@router.post("/orders/jst/{root}/quote-link/{version_id}", dependencies=[
+@jst_router.post("/orders/jst/{root}/quote-link/{version_id}", dependencies=[
     Depends(require_permission("quote:view")), Depends(require_permission("order:view")),
 ])
 async def confirm_jst_quote_link(root: int, version_id: int,
@@ -2096,14 +2097,14 @@ async def confirm_jst_quote_link(root: int, version_id: int,
     return ok(result)
 
 
-@router.get("/quote-versions/{version_id}/jst-orders", dependencies=[Depends(require_permission("quote:view"))])
+@jst_router.get("/quote-versions/{version_id}/jst-orders", dependencies=[Depends(require_permission("quote:view"))])
 async def quote_jst_orders(version_id: int, user: CurrentUser = Depends(require_permission("order:view")),
                            session: AsyncSession = Depends(get_db)):
     from app.modules.order.jst_quotes import linked_orders
     return ok(await linked_orders(session, version_id, user))
 
 
-@router.get("/orders/insights/purchases")
+@jst_router.get("/orders/insights/purchases")
 async def purchase_indicators(
     ids: str | None = Query(None, max_length=4500),
     user: CurrentUser = Depends(require_permission("order:view")),

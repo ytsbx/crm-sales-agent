@@ -86,6 +86,7 @@ from app.modules.order.model import SalesOrder, SalesOrderItem
 from app.modules.product.model import Sku
 
 router = APIRouter(tags=["ERP"])
+legacy_orders = APIRouter()
 
 
 def _translate(error: Exception) -> AppError:
@@ -106,7 +107,7 @@ def _translate(error: Exception) -> AppError:
     return AppError(ErrorCode.ERP_SYNC_FAILED, f"ERP/MES 同步失败：{error}", 502)
 
 
-@router.get("/integrations/erp/financial-adjustments")
+@legacy_orders.get("/integrations/erp/financial-adjustments")
 async def list_financial_adjustments(
     order_id: int | None = None,
     status: str | None = None,
@@ -233,7 +234,7 @@ async def erp_readiness(
     return ok(await svc.readiness(session, user=user))
 
 
-@router.post("/integrations/erp/orders")
+@legacy_orders.post("/integrations/erp/orders")
 async def push_by_order_no(
     payload: OrderPushRequest,
     confirm: bool = False,
@@ -278,7 +279,7 @@ async def push_by_order_no(
     return ok(result, result["message"])
 
 
-@router.post("/integrations/erp/orders/{order_id}/sync")
+@legacy_orders.post("/integrations/erp/orders/{order_id}/sync")
 async def sync_order(
     order_id: int,
     confirm: bool = False,
@@ -310,7 +311,7 @@ async def sync_order(
     return ok(result, result["message"])
 
 
-@router.post("/integrations/erp/orders/{order_id}/reconcile")
+@legacy_orders.post("/integrations/erp/orders/{order_id}/reconcile")
 async def reconcile_order(
     order_id: int,
     payload: ReconcileRequest,
@@ -345,7 +346,7 @@ async def reconcile_order(
     return ok(result, result["message"])
 
 
-@router.get("/integrations/erp/orders/{order_id}/status")
+@legacy_orders.get("/integrations/erp/orders/{order_id}/status")
 async def order_status(
     order_id: int,
     user: CurrentUser = Depends(require_permission("order:manage")),

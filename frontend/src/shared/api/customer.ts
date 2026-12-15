@@ -84,20 +84,6 @@ export interface DocumentTransfer {
 /** 转移/分配的返回：客户本体 + 这次单据跟着走的结果。 */
 export type CustomerTransferResult = Customer & { document_transfer?: DocumentTransfer }
 
-export interface CustomerOpportunity {
-  id: number
-  title: string
-  stage_id: number | null
-  stage_name: string | null
-  status: string
-  expected_amount: number | null
-  expected_amount_exact?: string | null
-  expected_close_date: string | null
-  owner_id: number | null
-  owner_name: string | null
-  item_count: number
-}
-
 export interface CustomerQuote {
   id: number
   quote_no: string
@@ -110,21 +96,6 @@ export interface CustomerQuote {
   current_version_amount: number | null
   current_version_amount_exact?: string | null
   approval_status: string | null
-  created_at: string
-}
-
-export interface CustomerOrder {
-  id: number
-  order_no: string
-  status: string
-  status_label: string
-  total_amount: number | null
-  received_amount: number | null
-  unreceived_amount: number | null
-  currency: string
-  erp_order_id: string | null
-  delivery_date: string | null
-  item_count: number
   created_at: string
 }
 
@@ -270,25 +241,11 @@ export function removeCustomerFollower(customerId: number, userId: number) {
 
 // ---------------------------------------------------------------- 客户子资源（API §7）
 
-export function listCustomerOpportunities(
-  customerId: number,
-  query: { status?: string; page?: number; page_size?: number } = {},
-) {
-  return api.get<PageResult<CustomerOpportunity>>(`/customers/${customerId}/opportunities`, query)
-}
-
 export function listCustomerQuotes(
   customerId: number,
   query: { status?: string; page?: number; page_size?: number } = {},
 ) {
   return api.get<PageResult<CustomerQuote>>(`/customers/${customerId}/quotes`, query)
-}
-
-export function listCustomerOrders(
-  customerId: number,
-  query: { status?: string; page?: number; page_size?: number } = {},
-) {
-  return api.get<PageResult<CustomerOrder>>(`/customers/${customerId}/orders`, query)
 }
 
 /** 按筛选条件导出客户 CSV（API §7 POST /customers/export）。 */

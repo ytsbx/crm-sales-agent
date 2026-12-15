@@ -514,7 +514,7 @@ async def list_task_rules(
     _: CurrentUser = Depends(require_permission("task:view", "settings:manage")),
     session: AsyncSession = Depends(get_db),
 ):
-    rows = (await session.execute(select(TaskRule).order_by(TaskRule.id.asc()))).scalars().all()
+    rows = (await session.execute(select(TaskRule).where(TaskRule.trigger_type != "receivable_due").order_by(TaskRule.id.asc()))).scalars().all()
     return ok([serialize_task_rule(row) for row in rows])
 
 

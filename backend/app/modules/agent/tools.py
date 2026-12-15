@@ -580,83 +580,15 @@ async def get_customer_overview(ctx: ToolContext, customer_id: int) -> dict:
     else:
         unavailable.append("报价（需要 quote:view）")
 
-    # ---- 订单（order:view）----
-    orders = []
+    # 当前业务只在聚水潭查询，不能将旧 CRM 订单和收款数据传给模型。
     if ctx.user.has("order:view"):
-        # 同商机/报价：按订单自己的负责人收范围（与客户页的"订单"标签一致）
-        order_stmt = await _scope(
-            select(SalesOrder).where(SalesOrder.customer_id == customer_id),
-            ctx,
-            SalesOrder.owner_id,
-        )
-        orders = (await ctx.session.execute(order_stmt)).scalars().all()
-        result["orders"] = [
-            {
-                "id": o.id,
-                "order_no": o.order_no,
-                "status": ORDER_STATUS_LABEL.get(o.status, o.status),
-                "total_amount": _money(o.total_amount),
-                "delivery_date": o.delivery_date.isoformat() if o.delivery_date else None,
-            }
-            for o in orders
-        ]
+        result["orders_url"] = "/orders"
     else:
         unavailable.append("订单（需要 order:view）")
-
-    # ---- 待回款（payment:view）----
-    # 原实现无条件算，且用 float 逐单累加、把已取消订单也算进去。
-    # 这里①没有 payment:view 就不算（连数字都不出现）；②**复用
-    # `_receivables_by_currency`**（与应收汇总同一套 Decimal + 币种分组口径）；
-    # ③订单集合走 `_active_order_ids`（排除取消单、按订单当前负责人过滤）。
-    #
-    # ⚠️ 这个字段仍然是**参考口径**（未取消订单的整单金额 − 已确认回款），
-    # 不等于正式应收：正式应收以应收计划为准。口径混用正是 §8.4 点名的风险，
-    # 所以把差别写进 `receivable_note` 一起交给模型。
-    if ctx.user.has("payment:view") and ctx.user.has("order:view"):
-        # 按币种分别累加"未取消订单的整单金额"与"已确认回款"，**不跨币种相加**
-        order_total: dict[str, Decimal] = {}
-        for order in orders:
-            if order.status == "cancelled":
-                continue
-            code = _currency_of(order.currency)
-            order_total[code] = order_total.get(code, Decimal(0)) + Decimal(
-                order.total_amount or 0
-            )
-        by_currency, _plans = await _receivables_by_currency(
-            ctx, await _active_order_ids(ctx, customer_id=customer_id)
-        )
-        pending = {
-            code: order_total.get(code, Decimal(0))
-            - Decimal(str(by_currency.get(code, {}).get("received_amount", 0)))
-            for code in sorted(set(order_total) | set(by_currency))
-        }
-        # 单币种给标量（既有调用方读的就是这个键）；多币种只给分组列表——
-        # 合计数在多币种下必然错，宁可不给。
-        if len(pending) <= 1:
-            only_code = next(iter(pending), "CNY")
-            result["pending_receivable_amount"] = round(pending.get(only_code, Decimal(0)), 2)
-            result["pending_receivable_currency"] = only_code
-        else:
-            result["pending_receivable_by_currency"] = [
-                {
-                    "currency": code,
-                    "order_total_amount": round(order_total.get(code, Decimal(0)), 2),
-                    "received_amount": round(
-                        Decimal(str(by_currency.get(code, {}).get("received_amount", 0))), 2
-                    ),
-                    "pending_amount": round(pending[code], 2),
-                }
-                for code in sorted(pending)
-            ]
-        result["receivable_note"] = (
-            "待回款为「未取消订单的整单金额 − 已确认回款」的参考值，不等于正式应收；"
-            "正式应收以应收计划为准（可让「查应收与回款」按计划口径再看一次）"
-        )
-    elif ctx.user.has("payment:view"):
-        unavailable.append("待回款参考金额（需要 order:view，可以使用「查应收与回款」查看正式应收）")
+    if ctx.user.has("payment:view"):
+        result["receivables_url"] = "/receivables"
     else:
         unavailable.append("应收与回款（需要 payment:view）")
-
     if unavailable:
         result["unavailable_blocks"] = unavailable
     return result

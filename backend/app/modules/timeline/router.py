@@ -51,7 +51,6 @@ async def customer_timeline(
     return ok(await build_timeline(session, "customer", customer_id, user=user))
 
 
-@router.get("/opportunities/{opportunity_id}/timeline")
 async def opportunity_timeline(
     opportunity_id: int,
     user: CurrentUser = Depends(require_permission("opportunity:view")),
@@ -95,7 +94,6 @@ async def quote_timeline(
     return ok(await build_timeline(session, "quote", quote_id, user=user))
 
 
-@router.get("/orders/{order_id}/timeline")
 async def order_timeline(
     order_id: int,
     user: CurrentUser = Depends(require_permission("order:view")),

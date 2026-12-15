@@ -51,7 +51,6 @@ export const PERMISSION_SECTIONS: PermissionSection[] = [
     resources: [
       'lead',
       'customer',
-      'opportunity',
       'quote',
       'order',
       'sample',
@@ -70,7 +69,6 @@ export const PERMISSION_SECTIONS: PermissionSection[] = [
 export const PERMISSION_RESOURCE_LABEL: Record<string, string> = {
   lead: '线索',
   customer: '客户',
-  opportunity: '商机',
   quote: '报价',
   order: '订单',
   sample: '样品',
@@ -109,7 +107,8 @@ interface Props {
  * 而一个永远没人传的 `disabled` 只会让下一个人以为"这里会被禁"。
  * 真需要只读展示时再加，并想好它对用户说什么。
  */
-export default function PermissionPicker({ options, value, onChange, loading }: Props) {
+export default function PermissionPicker({ options: allOptions, value, onChange, loading }: Props) {
+  const options = useMemo(() => allOptions.filter(p => !p.code.startsWith('opportunity:')), [allOptions])
   const [keyword, setKeyword] = useState('')
   const selected = useMemo(() => new Set(value), [value])
 

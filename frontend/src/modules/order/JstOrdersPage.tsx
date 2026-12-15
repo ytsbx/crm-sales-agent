@@ -27,7 +27,7 @@ import HelpTip from '../../shared/components/HelpTip'
 import { formatMoney, toTwoDecimals } from '../../shared/components/money'
 
 interface JstOrder {
-  origin: 'crm' | 'jst'
+  origin: 'jst'
   order_id: string
   order_no: string
   online_order_no: string | null
@@ -48,8 +48,6 @@ interface JstOrder {
   amount: string | null
   paid_amount?: string | null
   unsupported_currency: boolean
-  crm_order_id: number | null
-  crm_order_no: string | null
   items: { sku: string | null; name: string | null; quantity: string | null }[]
   shipments: {
     id: number
@@ -326,14 +324,10 @@ export default function JstOrdersPage() {
             : includeCancelled ? '当前条件下没有已出库订单' : '当前条件下没有已出库订单，可勾选「含已取消」查询'}
           columns={[
             { title: '订单号', dataIndex: 'order_id', width: 158,
-              render: (value: string, row: JstOrder) => row.origin === 'jst'
-                // 2026-12-11 主人：订单号点进去是独立详情页，出库信息一页看全
-                ? <><Link className="jst-orders-number-link" to={`/orders/jst/${row.order_id}`}>{value}</Link><PurchaseTags info={signals.data?.[row.order_id]} /></>
-                : <Link className="jst-orders-number-link" to={`/orders/${row.crm_order_id}`}>{row.order_no}</Link> },
+              render: (value: string, row: JstOrder) => <><Link className="jst-orders-number-link" to={`/orders/jst/${row.order_id}`}>{value}</Link><PurchaseTags info={signals.data?.[row.order_id]} /></> },
             { title: <div style={{ width: '100%', textAlign: 'left' }}>客户</div>, dataIndex: 'customer_name', align: 'left' as const, width: 190,
               render: (_: string | null, row: JstOrder) => {
                 if (row.customer_name) return <div style={{ textAlign: 'left' }} title={row.customer_name}>{row.customer_name}</div>
-                if (row.origin !== 'jst') return <span className="jst-orders-muted">—</span>
                 const hints = orderCustomerHints(row)
                 const hasBatch = claimableBatches(row).length > 0
                 return (

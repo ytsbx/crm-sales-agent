@@ -184,6 +184,9 @@ async def test_granted_module_sees_only_own_scope(db_session):
 
     for name, group in groups.items():
         assert group["denied"] is False, name
+        if name == "order":
+            assert group["route"] == "/orders/jst" and group["items"] == []
+            continue
         titles = " ".join(str(item["title"]) for item in group["items"])
         assert "自有" in titles, name
     assert all(item["title"] != "宏远科技" for item in groups["customer"]["items"])
@@ -276,3 +279,20 @@ async def test_contact_response_masks_only_for_people_without_the_right(db_sessi
     assert masked["mobile"] == "139****2222"
     assert masked["email"] == "l***@hongyuan.example"
     assert masked["contact_masked"] is True
+
+
+@pytest.mark.anyio
+async def test_global_search_uses_scoped_jst_orders(db_session):
+    from app.modules.shipment.model import JstShipment
+    from app.modules.order.jst_order_store import JstOrder
+    for model in (JstShipment, JstOrder):
+        model.__table__.create(db_session.get_bind(), checkfirst=True)
+    for i, owner, status in [(1, 101, "Confirmed"), (2, 102, "Confirmed"), (3, 101, "Cancelled")]:
+        db_session.add(JstShipment(id=i, io_id=700+i, shop_id="7", o_id=715000+i,
+                                   status=status, sales_owner_id=owner, io_date=NOW))
+    db_session.commit()
+    for scope, expected in [("self", {715001}), ("all", {715001, 715002})]:
+        user = make_user(101, permissions={"order:view"}, roles=["salesperson"], data_scope=scope)
+        group = _groups(await _search(db_session, user, "71500"))["order"]
+        assert group["route"] == "/orders/jst"
+        assert {item["id"] for item in group["items"]} == expected

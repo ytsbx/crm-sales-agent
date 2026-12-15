@@ -131,7 +131,7 @@ async def test_stage_reach_counts_survive_skipping_stages(db_session):
 
 
 @pytest.mark.anyio
-async def test_repeat_count_follows_active_customer_scope_after_handover(db_session):
+async def test_customer_stats_exclude_legacy_order_repeat_count(db_session):
     from app.modules.analytics.service import customer_stats
     from app.modules.settings.model import SystemSetting
 
@@ -157,4 +157,4 @@ async def test_repeat_count_follows_active_customer_scope_after_handover(db_sess
     db_session.flush()
     result = await customer_stats(SyncSessionAsAsync(db_session), make_user())
     assert result["total"] == 2
-    assert result["repeat_customer_count"] == 1
+    assert "repeat_customer_count" not in result

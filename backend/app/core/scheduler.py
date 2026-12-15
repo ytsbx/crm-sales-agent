@@ -57,7 +57,6 @@ async def run_auto_tasks_job() -> None:
     from app.modules.contract import service as contract_service
     from app.modules.contract.support import remind_countersigns
     from app.modules.notification import service as notification_service
-    from app.modules.payment import service as payment_service
     from app.modules.quote import service as quote_service
     from app.modules.task.scanning import lock_task_scan
 
@@ -76,7 +75,6 @@ async def run_auto_tasks_job() -> None:
             logger.exception("每日自动任务步骤失败：%s", name)
             return None
 
-    refreshed = await run_step("应收逾期刷新", payment_service.refresh_overdue_plans, commit_per_order=True)
     result = await run_step("生成自动任务", settings_service.run_auto_tasks, operator_id=None, source="SCHEDULER")
     if result and result.get("failed_rule_count"):
         logger.warning("自动任务规则配置错误，已跳过：%s", result.get("rule_errors"))
@@ -91,35 +89,15 @@ async def run_auto_tasks_job() -> None:
         business_type="task_rule", business_id=None,
         after={"expired_quotes_count": expired_quotes, "due_followups_count": due_followups,
                "monthly_expiring_count": expired, "countersign_due_count": countersigns,
-               "overdue_plans_refreshed": refreshed, "failed_steps": list(failed_steps)},
+               "failed_steps": list(failed_steps)},
     )
     await run_step("通知投递", notification_service.dispatch_pending)
     logger.info(
-        "定时自动任务结束：刷新逾期应收 %s 个节点，生成 %s 条任务（约定跟进豁免 %s 个客户），"
+        "定时自动任务结束：生成 %s 条任务（约定跟进豁免 %s 个客户），"
         "合同回签提醒 %s 条，月结到期提醒 %s 条，报价到期提醒 %s 条，约定跟进到期提醒 %s 条，失败步骤：%s",
-        refreshed, result.get("created_count") if result is not None else None,
+        result.get("created_count") if result is not None else None,
         result.get("agreed_skipped_count") if result is not None else None,
         countersigns, expired, expired_quotes, due_followups, failed_steps,
-    )
-
-
-async def run_milestone_overdue_job() -> None:
-    """每天定时：扫逾期未完成的**跟单节点**与**发货批次**，推负责人与业务主管。
-
-    两者都在这里跑，但去重凭证各自一张表（milestone.overdue_notified_at /
-    batch.overdue_notified_at）：节点与批次是两套对象，混用一个凭证会让
-    "节点推了、批次就不推了"这种错沉默地发生。
-    """
-    from app.modules.notification import service as notification_service
-    from app.modules.order import milestones as milestones_svc
-
-    async with SessionLocal() as session:
-        count = await milestones_svc.notify_overdue_milestones(session)
-        batch_count = await milestones_svc.notify_overdue_batches(session)
-        await session.commit()
-        await notification_service.dispatch_pending(session)
-    logger.info(
-        "跟单逾期扫描完成：推送 %s 个逾期节点、%s 个逾期批次", count, batch_count
     )
 
 
@@ -355,17 +333,6 @@ def start_scheduler() -> None:
         minute=10,
         id="auto_task_rules",
         name="自动任务规则（每日）",
-        max_instances=1,
-        coalesce=True,
-        misfire_grace_time=3600,
-    )
-    scheduler.add_job(
-        run_milestone_overdue_job,
-        "cron",
-        hour=settings.scheduler_task_rules_hour,
-        minute=20,
-        id="milestone_overdue",
-        name="跟单逾期提醒（每日）",
         max_instances=1,
         coalesce=True,
         misfire_grace_time=3600,

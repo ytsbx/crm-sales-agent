@@ -367,7 +367,6 @@ async def delete_followup(
     return ok(None, "已删除")
 
 
-@router.get("/opportunities/{opportunity_id}/followups")
 async def list_opportunity_followups(
     opportunity_id: int,
     user: CurrentUser = Depends(require_permission("followup:view")),

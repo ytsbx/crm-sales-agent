@@ -501,15 +501,15 @@ def _link_order(db, *, sales_owner_id=9, jst_o_id='7155032'):
 
 
 @pytest.mark.anyio
-async def test_order_link_fallback_attribution(ledger):
-    """路 B（2026-12-09 主人拍板）：面单业务员空＋o_id 接号 → 按订单客户/业务员兜底。"""
+async def test_legacy_order_cannot_assign_new_shipment(ledger):
+    """旧单可追溯，不参与新单客户及人员归属。"""
     db, session = ledger
     _link_order(db)
     pages = {2: [row(1, order_staff_name='', o_id=7155032, buyer_id='888')], 0: []}
     await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
     r = db.scalar(select(JstShipment).where(JstShipment.io_id == 1))
-    assert r.customer_id == 55 and r.sales_owner_id == 9
-    assert r.attribution_basis == 'order_link' and r.attribution_status == ATTR_AUTO
+    assert r.customer_id is None and r.sales_owner_id is None
+    assert r.attribution_basis is None and r.attribution_status == ATTR_UNATTRIBUTED
     items = await svc.list_shipments_of_order(session, 77)
     assert len(items) == 1 and items[0]['crm_order_no'] == 'HT-1'
 
@@ -537,6 +537,11 @@ async def test_claimed_survives_order_link_resync(ledger):
     pages = {2: [row(4, order_staff_name='', o_id=7155032)], 0: []}
     await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
     r = db.scalar(select(JstShipment).where(JstShipment.io_id == 4))
+    r.customer_id, r.sales_owner_id = 55, 9
+    r.attribution_status, r.attribution_basis = ATTR_AUTO, 'order_link'
+    db.commit()
+    await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
+    assert (r.customer_id, r.sales_owner_id) == (55, 9)
     from app.core.errors import AppError
     with pytest.raises(AppError, match='已有客户'):
         await svc.claim_shipment(session, shipment_id=r.id, customer_id=56,

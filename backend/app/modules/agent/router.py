@@ -813,7 +813,6 @@ async def customer_summary(
     return ok(await _with_commentary("customer-summary", result))
 
 
-@router.post("/agent/opportunity-analysis", dependencies=[Depends(readonly_legacy_opportunity)])
 async def opportunity_analysis(
     payload: OpportunityAnalysisIn,
     user: CurrentUser = Depends(require_permission("agent:use")),
@@ -873,7 +872,6 @@ async def pricing_analysis(
     return ok(await _with_commentary("pricing-analysis", result))
 
 
-@router.post("/agent/quote-draft", dependencies=[Depends(readonly_legacy_opportunity)])
 async def quote_draft(
     payload: QuoteDraftIn,
     user: CurrentUser = Depends(require_permission("agent:use")),
@@ -909,7 +907,6 @@ async def followup_suggestion(
     return ok(await _with_commentary("followup-suggestion", result))
 
 
-@router.post("/agent/risk-analysis")
 async def risk_analysis(
     payload: RiskAnalysisIn,
     user: CurrentUser = Depends(require_permission("agent:use")),

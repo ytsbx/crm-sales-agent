@@ -168,7 +168,7 @@ export default function LoginPage() {
         </div>
 
         <div className="crm-login-story-footer">
-          <span>连接业务的每一步</span><span>客户 · 商机 · 报价 · 订单</span>
+          <span>连接业务的每一步</span><span>线索 · 客户 · 报价 · 订单</span>
         </div>
       </aside>
 

@@ -77,12 +77,6 @@ function primaryTaskLink(record: Task): { label: string; to: string } | null {
       to: `/quotes/${record.quote_id}`,
     }
   }
-  if (record.order_id) {
-    return {
-      label: `订单 ${record.order_no}`,
-      to: `/orders/${record.order_id}`,
-    }
-  }
   if (record.source_business_type === 'contract' && record.source_business_id) {
     return {
       label: `${record.task_type === 'contract_signed_upload' ? '合同' : '月结协议'} ${record.source_doc_no || ''}`,

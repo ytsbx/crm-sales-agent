@@ -260,18 +260,6 @@ async def confirm_sales_link(
     return {"id": link.id, "backfilled": len(rows)}
 
 
-async def match_order_link(session: AsyncSession, row: dict):
-    """Only use an unambiguous existing link. Conflicts require manual review."""
-    from app.modules.order.model import SalesOrder
-    oid = row.get("o_id")
-    if oid in (None, ""):
-        return None, False
-    orders = (await session.execute(
-        select(SalesOrder).where(SalesOrder.jst_o_id == str(oid)).limit(2)
-    )).scalars().all()
-    return (orders[0], False) if len(orders) == 1 else (None, bool(orders))
-
-
 def _without_distributor_key():
     """有分销商编号的供销单不能按终端买家或收件人补挂。"""
     return or_(
@@ -419,22 +407,15 @@ async def upsert_shipment(session: AsyncSession, row: dict, *, now: datetime) ->
     # 归属：人工认领过的客户/业务员不被重拉覆盖；其余按单上字段+对照表重算
     if existing.attribution_status != ATTR_CLAIMED:
         customer_id, basis = await resolve_customer(session, row)
-        # 路 B：面单没写业务员、或买家/分销对照认不出客户时，按接了号的 CRM 订单兜底。
-        # 面单写了业务员（哪怕字典认不出）仍走字典/待指认，不被订单改判。
-        linked, conflict = None, False
-        if customer_id is None or not (existing.sales_staff_name or "").strip():
-            linked, conflict = await match_order_link(session, row)
-        if customer_id is None and linked is not None:
-            customer_id, basis = linked.customer_id, "order_link"
-        if customer_id is None and not conflict and outcome == "inserted" and existing.status not in BOARD_VOID_STATUSES:
+        if customer_id is None and outcome == "inserted" and existing.status not in BOARD_VOID_STATUSES:
             customer_id, basis = await _unique_named_customer(session, row)
         # 已归属的批次不随新建对照改挂。更正客户走人工改挂入口。
         if existing.customer_id is None:
             existing.customer_id = customer_id
             existing.attribution_basis = basis
-        existing.sales_owner_id = await match_sales_user(session, existing.sales_staff_name)
-        if existing.sales_owner_id is None and not (existing.sales_staff_name or "").strip() and linked is not None:
-            existing.sales_owner_id = linked.sales_owner_id
+        # 旧单已分配的业务员不因缺少聚水潭姓名而被回扫清空。
+        if existing.sales_owner_id is None or (existing.sales_staff_name or "").strip():
+            existing.sales_owner_id = await match_sales_user(session, existing.sales_staff_name)
         # 归属状态只认「有没有客户」（2026-12-11 主人口径）：客户挂上了才算自动归属，
         # 客户空着就保持未归属。业务员认没认出来不影响这一栏——榜单/待认领按
         # sales_owner_id、customer_id 各自分桶，本来就不看这个字段，旧写法把它当业务员标记用

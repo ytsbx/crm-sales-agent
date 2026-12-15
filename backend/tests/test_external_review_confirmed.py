@@ -359,7 +359,7 @@ async def test_price_analysis_only_counts_live_quotes(db_session):
 
 
 @pytest.mark.anyio
-async def test_one_receivable_task_per_order_with_each_installment(db_session):
+async def test_retired_receivable_tasks_not_created_and_history_still_scoped(db_session):
     for model in (AuditLog, Task, TaskRule):
         model.__table__.create(db_session.get_bind(), checkfirst=True)
     day = today_business()
@@ -374,8 +374,11 @@ async def test_one_receivable_task_per_order_with_each_installment(db_session):
     ])
     db_session.commit()
     session = SyncSessionAsAsync(db_session)
-    assert (await run_auto_tasks(session, 101))["created_count"] == 1
     assert (await run_auto_tasks(session, 101))["created_count"] == 0
+    assert db_session.query(Task).count() == 0
+    # 保留已存在的历史任务，继续验证明细按权限可见。
+    db_session.add(Task(title="历史催收", source="system", task_type="payment", order_id=1, customer_id=1, owner_id=101))
+    db_session.commit()
     task = db_session.query(Task).one()
     data = (await get_task(task.id, make_user(permissions={"payment:view"}), session))["data"]
     assert [row["plan_name"] for row in data["receivable_plans"]] == ["首款", "尾款"]
@@ -407,7 +410,13 @@ async def test_inactive_staff_tasks_wait_for_scoped_batch_handover(db_session, m
     ])
     db_session.commit()
     session = SyncSessionAsAsync(db_session)
-    assert (await run_auto_tasks(session, 101))["created_count"] == 2
+    assert (await run_auto_tasks(session, 101))["created_count"] == 0
+    db_session.add_all([
+        Task(title="历史待接手", task_type="payment", order_id=1, owner_id=None,
+             source_business_type=HANDOVER_SOURCE, source_business_id=5),
+        Task(title="历史在办", task_type="payment", order_id=2, owner_id=6),
+    ])
+    db_session.commit()
     generated = db_session.query(Task).filter_by(order_id=1).one()
     assert generated.owner_id is None and generated.source_business_type == HANDOVER_SOURCE
     assert db_session.query(Task).filter_by(order_id=2).one().owner_id == 6

@@ -328,7 +328,7 @@ async def test_overview_skips_unauthorised_blocks(db_session):
         data_scope="self",
     )
     data_full = await get_customer_overview(_ctx(db_session, full), customer.id)
-    assert data_full["orders"][0]["order_no"] == "SO-1"
+    assert data_full["orders_url"] == "/orders" and "orders" not in data_full
     assert "unavailable_blocks" not in data_full
 
 
@@ -390,7 +390,7 @@ async def test_overview_masks_contact_for_non_owner(db_session):
 
 
 @pytest.mark.anyio
-async def test_overview_pending_receivable_excludes_cancelled_and_is_decimal(db_session):
+async def test_overview_never_reports_crm_receivables(db_session):
     """待回款：排除取消单、Decimal 累加（不出现 0.30000000000000004 这类尾巴）。"""
     customer = _customer(db_session)
     live = _order(db_session, customer_id=customer.id, owner_id=101, order_no="SO-A", total="0.1")
@@ -418,11 +418,8 @@ async def test_overview_pending_receivable_excludes_cancelled_and_is_decimal(db_
         data_scope="self",
     )
     data = await get_customer_overview(_ctx(db_session, user), customer.id)
-    # 取消单（SO-B）不进待回款；SO-A：0.1 - 0 = 0.1
-    assert data["pending_receivable_amount"] == Decimal("0.1")
-    assert data["pending_receivable_currency"] == "CNY"
-    assert [o["order_no"] for o in data["orders"]] == ["SO-A", "SO-B"]
-    assert "正式应收" in data["receivable_note"]
+    assert "orders" not in data and "pending_receivable_amount" not in data
+    assert data["receivables_url"] == "/receivables"
 
 
 # ---------------------------------------------------------------- 8.4 应收口径
@@ -598,4 +595,4 @@ async def test_overview_without_order_access_omits_order_based_receivable_estima
     user = make_user(101, permissions={"customer:view", "payment:view"})
     result = await get_customer_overview(_ctx(db_session, user), customer.id)
     assert "pending_receivable_amount" not in result
-    assert any("查看正式应收" in block for block in result["unavailable_blocks"])
+    assert "orders_url" not in result and result["receivables_url"] == "/receivables"

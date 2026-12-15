@@ -1368,25 +1368,11 @@ async def customer_stats(session: AsyncSession, user: CurrentUser) -> dict:
         elif last < dormant_cutoff:
             dormant_count += 1
 
-    # 按在册客户归属统计其全部有效订单，交接客户后仍保留复购事实。
-    repeat_customer_ids = (
-        await session.execute(
-            select(SalesOrder.customer_id)
-            .where(
-                SalesOrder.status != "cancelled",
-                SalesOrder.customer_id.in_(customer_scope.with_only_columns(Customer.id)),
-            )
-            .group_by(SalesOrder.customer_id)
-            .having(func.count(SalesOrder.id) >= 2)
-        )
-    ).scalars().all()
-
     return {
         "total": len(customers),
         "new_this_month": new_this_month,
         "active_count": active_count,
         "dormant_count": dormant_count,
-        "repeat_customer_count": len(repeat_customer_ids),
         "active_days": active_days,
         "dormant_days": dormant_days,
         "by_source": [

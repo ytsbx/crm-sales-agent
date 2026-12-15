@@ -249,11 +249,6 @@ export function saveSalesLink(payload: { jst_name: string; user_id: number }) {
   return api.post<{ id: number; backfilled: number }>('/shipments/links/sales', payload)
 }
 
-/** 订单详情「出货记录」页签：本订单接的聚水潭号对应的出库单（二期第 1 步）。 */
-export function listOrderShipments(orderId: number) {
-  return api.get<{ items: Shipment[] }>(`/shipments/of-order/${orderId}`)
-}
-
 /** 每日出货榜行（2026-12-09 主人拍板 A 出货额口径）。
  *  2026-12-11 起一人一桶：owner_key 是桶的唯一标识——
  *  "u:<用户id>" 有 CRM 账号、"n:<聚水潭名字>" 只有单上名字、"unassigned" 两者都没有。 */
@@ -319,23 +314,4 @@ export function shipmentDailyBoard(date?: string, includeRankings?: boolean, sku
   return api.get<BoardPayload>('/shipments/daily-board', {
     date, include_rankings: includeRankings, sku_status: skuStatus,
   })
-}
-
-/** 订单核账行：货款一单只算一次（CRM 订单总额单源）；未接号标待核。 */
-export interface ReconcileRow {
-  crm_order_id: number | null
-  crm_order_no: string | null
-  jst_o_id: number | null
-  shop_id: string
-  customer_id: number | null
-  customer_name: string | null
-  batch_count: number
-  io_ids: number[]
-  goods_amount: string
-  order_amount: string | null
-  amount_note: string | null
-}
-
-export function shipmentOrderReconcile(query: { date_from?: string; date_to?: string }) {
-  return api.get<{ items: ReconcileRow[] }>('/shipments/order-reconcile', query)
 }

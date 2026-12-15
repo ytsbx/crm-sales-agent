@@ -26,7 +26,6 @@ interface JstReceivable {
   quoted_freight: string | null
   order_freight: string | null
   freight_note: string | null
-  legacy_order_id: number | null
   legacy_plan_amount: string | null
   issues: string[]
   batches: Batch[]
@@ -115,7 +114,6 @@ export default function JstReceivables({ canViewOrder }: { canViewOrder: boolean
       />
       {detail.legacy_plan_amount != null && <p className="workflow-guide">
         原应收计划 {money(detail.legacy_plan_amount)}
-        {canViewOrder && detail.legacy_order_id && <Link to={`/orders/${detail.legacy_order_id}`}> 查看原计划</Link>}
       </p>}
       {!!detail.issues.length && <p className="workflow-guide">{detail.issues.join('、')}</p>}
     </Modal>}

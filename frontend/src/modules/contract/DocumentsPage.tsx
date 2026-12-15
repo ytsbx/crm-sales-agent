@@ -33,7 +33,6 @@ import { useBlockedNotify } from '../../shared/components/BlockedHint'
 import GuardedButton from '../../shared/components/GuardedButton'
 import { blockedReasons } from '../../shared/components/blocked-hint-reasons'
 import { listCustomers } from '../../shared/api/customer'
-import { listOrders } from '../../shared/api/order'
 import { listQuoteVersions, listQuotes } from '../../shared/api/quote'
 import { downloadFile, listBusinessFiles, uploadFile } from '../../shared/api/file'
 import { downloadContractDoc } from '../../shared/download-contract'
@@ -248,7 +247,6 @@ export default function DocumentsPage() {
   const [uploadForm, setUploadForm] = useState({
     customer_id: undefined as number | undefined,
     // 正式依据（业务口径：条款可以先备，但登记签署前必须挂上订单或已发出的报价）
-    order_id: undefined as number | undefined,
     quote_id: undefined as number | undefined,
     // 合同钉死的报价版本。报价能出 V2/V3，不指定就没法证明金额依据的是哪一版。
     quote_version_id: undefined as number | undefined,
@@ -258,21 +256,6 @@ export default function DocumentsPage() {
   // 订单 / 报价 / 报价版本三级联动，全部跟着所选客户走——
   // 不这么做的话，跨客户把别家的单子挂上来，只能等提交时被后端拒掉。
   // 同一客户下单据可能超过一页：循环取全，不能只取前 50 条。
-  const genOrdersQuery = useQuery({
-    queryKey: ['contract-gen-orders', uploadForm.customer_id],
-    queryFn: async () => {
-      const filter = { customer_id: uploadForm.customer_id, page_size: 100 }
-      const first = await listOrders({ ...filter, page: 1 })
-      const all = [...first.items]
-      for (let page = 2; all.length < first.total; page += 1) {
-        const next = await listOrders({ ...filter, page })
-        if (!next.items.length) break
-        all.push(...next.items)
-      }
-      return { ...first, items: all }
-    },
-    enabled: Boolean(uploadForm.customer_id) && uploadVisible,
-  })
   const genQuotesQuery = useQuery({
     queryKey: ['contract-gen-quotes', uploadForm.customer_id],
     queryFn: async () => {
@@ -299,14 +282,11 @@ export default function DocumentsPage() {
     enabled: uploadVisible,
     staleTime: 60_000,
   })
-  const genOrders = genOrdersQuery.data?.items ?? []
   const genQuotes = genQuotesQuery.data?.items ?? []
   const genVersions = genVersionsQuery.data ?? []
-  const selectedOrder = genOrders.find((o) => o.id === uploadForm.order_id)
   const basisVersion = genVersions.find(version => version.id === uploadForm.quote_version_id)
-  const orderBasisAmount = selectedOrder?.total_amount_exact ?? selectedOrder?.total_amount
   const quoteBasisAmount = basisVersion?.total_amount_exact ?? basisVersion?.total_amount
-  const basisAmount = quoteBasisAmount ?? orderBasisAmount
+  const basisAmount = quoteBasisAmount
   const newTemplate = contractOaFieldsQuery.data
   const oaFieldId = (current: string, previous: string) =>
     newTemplate?.fields.some(field => field.id === current) ? current : previous
@@ -365,7 +345,6 @@ export default function DocumentsPage() {
         contract_number_rule_type: numberRuleType,
         contract_number_rule_fix: numberRuleType === 'rule' ? '系统默认规则' : undefined,
         customer_id: uploadForm.customer_id!,
-        order_id: uploadForm.order_id ?? null,
         quote_id: uploadForm.quote_id ?? null,
         quote_version_id: uploadForm.quote_version_id ?? null,
         expiry_date: String(extras[endDateId] ?? uploadForm.expiry_date ?? '') || null,
@@ -502,7 +481,7 @@ export default function DocumentsPage() {
     setSavedNewContract(null)
     pendingContractCreate.current = null
     setContractCreateUnconfirmed(false)
-    setUploadForm({ customer_id: undefined, order_id: undefined, quote_id: undefined,
+    setUploadForm({ customer_id: undefined, quote_id: undefined,
       quote_version_id: undefined, expiry_date: '', effective_date: '' })
     setUploadRequestKey(newRequestKey())
     setUploadVisible(true)
@@ -1330,7 +1309,6 @@ export default function DocumentsPage() {
                 setUploadForm({
                   ...uploadForm,
                   customer_id: v as number,
-                  order_id: undefined,
                   quote_id: undefined,
                   quote_version_id: undefined,
                 })
@@ -1445,27 +1423,6 @@ export default function DocumentsPage() {
           </div>
           </>}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: 12 }}>
-            <div>
-              <div style={{ marginBottom: 4 }}>关联订单（可选）</div>
-              <Select
-                style={{ width: '100%' }}
-                placeholder={uploadForm.customer_id ? '这张客户下的正式订单' : '先选客户'}
-                filter={optionMatcher}
-                disabled={!uploadForm.customer_id}
-                loading={genOrdersQuery.isFetching}
-                value={uploadForm.order_id}
-                onChange={(v) => setUploadForm({ ...uploadForm, order_id: v as number })}
-                optionList={genOrders.map((o) => ({
-                  value: o.id,
-                  label: `${o.order_no} · ¥${o.total_amount}`,
-                }))}
-              />
-              {selectedOrder?.quote_version_id && (
-                <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginTop: 4 }}>
-                  这张订单是照某个报价版本转过来的，关联时会自动采用那一版（不用再选）
-                </div>
-              )}
-            </div>
             <div>
               <div style={{ marginBottom: 4 }}>关联报价（可选）</div>
               <Select
@@ -1740,7 +1697,7 @@ export default function DocumentsPage() {
           {/* 光把按钮禁用会变成"点不动也没说为什么"，原因必须写在脸上 */}
           {signNeedsBasis && (
             <div role="alert" style={{ color: 'var(--crm-danger, #d45)', fontSize: 12 }}>
-              这份合同还没绑业务依据，现在归档会被拦。先关掉弹窗，在详情页下方「业务依据」里输入订单号或报价单号绑上，再回来归档。
+              这份合同还没绑业务依据，现在归档会被拦。先关掉弹窗，在详情页下方「业务依据」里输入报价单号绑上，再回来归档。
             </div>
           )}
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>

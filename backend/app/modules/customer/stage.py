@@ -7,9 +7,8 @@
 - 客户身上的阶段永远不在表单里出现——满足"不要重复做同一件事"的验收标准。
 
 事实口径：
-- 订单：status != cancelled（取消单不算成交）
-- 稳定复购：只看最近 12 个月；同一商机下拆成多张订单只算一个采购项目，
-  没有关联商机的订单才按订单本身计数
+- 订单：已关联的有效聚水潭原单，分批和拆单按原单去重。
+- 稳定复购：只看最近 12 个月，按原单下单时间判断。
 - 打样：sample_requests.status != rejected（被驳回的打样不算推进）
 - 报价：未删除，且有正式发送/客户接受事实；草稿与内部审批不算对客报价
 
@@ -18,7 +17,7 @@
 
 from datetime import timedelta
 
-from sqlalchemy import String, cast, func, or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -48,15 +47,6 @@ STABLE_ORDER_THRESHOLD = 3
 REPURCHASE_LOOKBACK_DAYS = 365
 
 
-def repurchase_project_key(opportunity_id: int | None, order_id: int) -> str:
-    """Return the stable key used to count one purchasing project once.
-
-    Split orders keep the same opportunity key; legacy orders without an
-    opportunity remain individually countable.
-    """
-    return f"opportunity:{opportunity_id}" if opportunity_id else f"order:{order_id}"
-
-
 def derive_stage(order_count: int, sample_count: int, quote_count: int) -> str:
     """由事实数量推导客户阶段。纯函数，不查库。"""
     if order_count >= STABLE_ORDER_THRESHOLD:
@@ -82,28 +72,17 @@ async def stage_counts_map(
     if not customer_ids:
         return {}
 
-    from app.modules.order.model import SalesOrder
     from app.modules.quote.model import Quote, QuoteVersion
     from app.modules.sample.model import SampleRequest
 
     counts: dict[int, list[int]] = {cid: [0, 0, 0] for cid in customer_ids}
 
-    # 不能直接 count(*)：同一采购项目可能拆成多张订单。优先用商机作为
-    # 项目标识；没有商机的历史订单才退回订单自身。时间窗口与客户阶段的
-    # “最近 12 个月”口径集中在这里，列表和分布统计共用。
-    order_rows = await session.execute(
-        select(SalesOrder.customer_id, SalesOrder.opportunity_id, SalesOrder.id)
-        .where(
-            SalesOrder.customer_id.in_(customer_ids),
-            SalesOrder.status != "cancelled",
-            SalesOrder.created_at >= now_business() - timedelta(days=REPURCHASE_LOOKBACK_DAYS),
-        )
+    # 按聚水潭原订单下单时间计入近一年，分批、拆单仅算一次。
+    recent = await historical_order_counts_map(
+        session, customer_ids, since=now_business() - timedelta(days=REPURCHASE_LOOKBACK_DAYS),
     )
-    project_ids: dict[int, set[str]] = {cid: set() for cid in customer_ids}
-    for cid, opportunity_id, order_id in order_rows:
-        project_ids[cid].add(repurchase_project_key(opportunity_id, order_id))
-    for cid, projects in project_ids.items():
-        counts[cid][0] = len(projects)
+    for cid, count in recent.items():
+        counts[cid][0] = count
 
     sample_rows = await session.execute(
         select(SampleRequest.customer_id, func.count())
@@ -137,37 +116,20 @@ async def stage_counts_map(
 
 
 async def historical_order_counts_map(
-    session: AsyncSession, customer_ids: list[int]
+    session: AsyncSession, customer_ids: list[int], *, since=None
 ) -> dict[int, int]:
-    """累计 CRM 订单和已关联的聚水潭订单，不参与最近复购阶段。"""
+    """仅统计聚水潭有效原单。未提供起始日时包含仍缺原单快照的已关联记录。"""
     if not customer_ids:
         return {}
-    from app.modules.order.model import SalesOrder
-    from app.modules.order.jst_order_store import JstOrder, original_order_id, shipment_order_key
+    from app.modules.order.jst_order_store import JstOrder, shipment_order_key
     from app.modules.shipment.model import JstShipment
     from app.modules.shipment.service import VOID_STATUSES
 
-    rows = await session.execute(
-        select(SalesOrder.customer_id, func.count())
-        .where(
-            SalesOrder.customer_id.in_(customer_ids),
-            SalesOrder.status != "cancelled",
-        )
-        .group_by(SalesOrder.customer_id)
-    )
-    counts = {int(cid): int(count) for cid, count in rows}
     cancelled = (*VOID_STATUSES, "SentCancelled")
     key = shipment_order_key()
-    linked_snapshot = aliased(JstOrder)
-    counted_in_crm = select(SalesOrder.id).outerjoin(
-        linked_snapshot, cast(linked_snapshot.order_id, String) == SalesOrder.jst_o_id,
-    ).where(
-        SalesOrder.customer_id == JstShipment.customer_id,
-        or_(SalesOrder.jst_o_id == cast(key, String), original_order_id(linked_snapshot) == key),
-        SalesOrder.status != "cancelled",
-    ).correlate(JstOrder, JstShipment).exists()
     status = JstOrder.payload["status"].as_string()
-    external_rows = await session.execute(
+    root = aliased(JstOrder)
+    stmt = (
         select(JstShipment.customer_id, func.count(key.distinct()))
         .outerjoin(JstOrder, JstOrder.order_id == JstShipment.o_id)
         .where(
@@ -175,13 +137,14 @@ async def historical_order_counts_map(
             JstShipment.o_id > 0,
             JstShipment.status.notin_(cancelled),
             or_(status.is_(None), status.not_in(cancelled)),
-            ~counted_in_crm,
         )
         .group_by(JstShipment.customer_id)
     )
-    for cid, count in external_rows:
-        counts[int(cid)] = counts.get(int(cid), 0) + int(count)
-    return counts
+    if since is not None:
+        root_status = root.payload["status"].as_string()
+        stmt = stmt.join(root, root.order_id == key).where(
+            root.ordered_at >= since, or_(root_status.is_(None), root_status.not_in(cancelled)))
+    return {int(cid): int(count) for cid, count in await session.execute(stmt)}
 
 
 async def current_opportunity_counts_map(

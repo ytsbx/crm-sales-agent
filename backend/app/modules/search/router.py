@@ -26,8 +26,9 @@ from app.core.deps import CurrentUser, get_current_user
 from app.core.response import ok
 from app.modules.customer.model import Contact, Customer
 from app.modules.lead.model import Lead
-from app.modules.opportunity.model import Opportunity, OpportunityStage
-from app.modules.order.model import ORDER_STATUS_LABEL, SalesOrder
+from app.modules.order.jst_order_read import assigned_orders_stmt
+from app.modules.order.jst_order_store import confirmed_outbound_filters, shipment_order_key, JstOrder
+from app.modules.shipment.model import JstShipment
 from app.modules.quote.model import QUOTE_STATUS_LABEL, Quote
 
 router = APIRouter(tags=["Search"])
@@ -35,7 +36,6 @@ router = APIRouter(tags=["Search"])
 #: 各组搜索所需的查看权限码。**与各业务模块路由上的原字符串逐字一致**：
 #:   customer  → app/modules/customer/router.py 列表/详情：`customer:view`
 #:   lead      → app/modules/lead/router.py    列表/详情：`lead:view`
-#:   opportunity → app/modules/opportunity/router.py 列表/详情：`opportunity:view`
 #:   quote     → app/modules/quote/router.py   列表/详情：`quote:view`
 #:   order     → app/modules/order/router.py   列表/详情：`order:view`
 #: 联系人没有独立权限码：它始终是"客户下的联系人"，与客户详情页同一口径。
@@ -43,7 +43,6 @@ _GROUP_PERMISSION: dict[str, tuple[str, ...]] = {
     "customer": ("customer:view",),
     "contact": ("customer:view",),
     "lead": ("lead:view",),
-    "opportunity": ("opportunity:view",),
     "quote": ("quote:view",),
     "order": ("order:view",),
 }
@@ -54,7 +53,6 @@ GROUP_ORDER: tuple[str, ...] = ("customer", "quote", "order", "lead", "contact")
 #: 组的中文名与前端跳转地址（原实现在返回里内联，这里提出来给空结果分支复用）
 _GROUP_LABEL: dict[str, str] = {
     "customer": "客户",
-    "opportunity": "商机",
     "quote": "报价单",
     "order": "订单",
     "lead": "线索",
@@ -62,9 +60,8 @@ _GROUP_LABEL: dict[str, str] = {
 }
 _GROUP_ROUTE: dict[str, str] = {
     "customer": "/customers",
-    "opportunity": "/opportunities",
     "quote": "/quotes",
-    "order": "/orders",
+    "order": "/orders/jst",
     "lead": "/leads",
     "contact": "/customers",
 }
@@ -274,24 +271,22 @@ async def global_search(
             for quote, customer_name in (await session.execute(quote_stmt)).all()
         ]
 
-    if not _group_denied("order", user):
-        order_stmt = await _scope(
-            select(SalesOrder, Customer.name)
-            .join(Customer, Customer.id == SalesOrder.customer_id)
-            .where(SalesOrder.order_no.ilike(like, escape="\\"))
-            .order_by(SalesOrder.id.desc())
-            .limit(limit),
-            user,
-            SalesOrder.owner_id,
-            session,
-        )
+    if not _group_denied("order", user) and keyword_key.isascii() and keyword_key.isdecimal():
+        # 与聚水潭订单详情共用首批有效出库和数据范围，拆单跳回原单。
+        from sqlalchemy import String, cast
+        key = shipment_order_key()
+        stmt = (select(key.label("root")).select_from(JstShipment)
+                .outerjoin(JstOrder, JstOrder.order_id == JstShipment.o_id)
+                .where(*confirmed_outbound_filters(), key.is_not(None),
+                       or_(cast(key, String).contains(keyword_key),
+                           cast(JstShipment.o_id, String).contains(keyword_key)))
+                .distinct().order_by(key.desc()).limit(limit))
+        owner_ids = await scoped_owner_ids(session, user)
+        if owner_ids is not None:
+            stmt = stmt.where(JstShipment.o_id.in_(assigned_orders_stmt(owner_ids)))
         items_by_group["order"] = [
-            {
-                "id": order.id,
-                "title": order.order_no,
-                "subtitle": f"{customer_name} · {ORDER_STATUS_LABEL.get(order.status, order.status)}",
-            }
-            for order, customer_name in (await session.execute(order_stmt)).all()
+            {"id": root, "title": str(root), "subtitle": "聚水潭订单"}
+            for root in (await session.execute(stmt)).scalars()
         ]
 
     return ok(

@@ -17,11 +17,6 @@ const ruleCopy = {
     label: '多久没联系就提醒',
     detail: '重点客户一直没有跟进或业务进展时，提醒客户负责人。已约好未来跟进时间的客户会跳过。',
   },
-  receivable_due: {
-    icon: IconCalendarClock,
-    label: '到期前提前几天',
-    detail: '应收将到期或已逾期，且款项还没收齐时，提醒订单负责人。',
-  },
 } as const
 
 function TaskRuleItem({ rule, saving, onSave, onToggle }: {

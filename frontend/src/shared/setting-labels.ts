@@ -21,8 +21,6 @@ export const SETTING_LABELS: Record<string, { label: string; description: string
   logistics_volumetric_ratio: { label: '物流体积重系数', description: '按体积换算计费重量的系数，0 表示不启用。' },
   customer_stale_days: { label: '客户沉睡天数', description: '超过此天数没有有效跟进时标记为沉睡。' },
   customer_active_days: { label: '客户活跃天数', description: '最近多少天内有跟进算作活跃客户。' },
-  opportunity_risk_days: { label: '商机风险天数', description: '距离预计成交日小于此天数时提示风险。' },
-  opportunity_stale_days: { label: '商机停滞天数', description: '超过此天数没有推进时标记为停滞。' },
   approval_levels: { label: '报价审批分级', description: '按报价金额决定审批级别和可审批角色。' },
   dedup_scoring: {
     label: '客户查重规则',

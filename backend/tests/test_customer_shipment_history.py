@@ -21,6 +21,7 @@ async def test_claimed_order_history_and_exact_order_lookup(ledger):
         Customer(id=10, name="第一家"),
         Customer(id=20, name="第二家"),
         SalesOrder(order_no="CRM-1", customer_id=10, jst_o_id="202"),
+        SalesOrder(order_no="CRM-ONLY", customer_id=10),
         SalesOrder(order_no="CRM-2", customer_id=10, status="cancelled"),
         JstOrder(order_id=303, ordered_at=NOW, synced_at=NOW, payload={"status": "Cancelled"}),
     ])
@@ -38,6 +39,9 @@ async def test_claimed_order_history_and_exact_order_lookup(ledger):
     db.commit()
     assert await historical_order_counts_map(session, [10, 20]) == {10: 1, 20: 2}
 
+    db.add(JstOrder(order_id=202, ordered_at=NOW, synced_at=NOW, payload={}))
+    db.commit()
+    assert await historical_order_counts_map(session, [10, 20], since=NOW) == {10: 1}
     result = await claim_shipment(session, shipment_id=first.id, customer_id=10,
                                   sales_owner_id=1, operator_id=1, now=NOW)
     assert result["backfilled"] == 1

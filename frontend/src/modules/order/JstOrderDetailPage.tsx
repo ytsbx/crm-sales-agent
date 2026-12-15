@@ -110,8 +110,6 @@ interface Detail {
   sales_staff_name: string | null
   customer_name: string | null
   salesperson_name: string | null
-  crm_order_id: number | null
-  crm_order_no: string | null
   items: DetailItem[]
   shipments: Batch[]
 }
@@ -204,9 +202,6 @@ export default function JstOrderDetailPage() {
           </div>}
           {order.distributor_name && <div><span>分销商</span><strong>{order.distributor_name}</strong></div>}
           {order.online_order_no && <div><span>线上单号</span><strong>{order.online_order_no}</strong></div>}
-          {order.crm_order_id != null && <div><span>历史订单</span>
-            <Link to={`/orders/${order.crm_order_id}`}>{order.crm_order_no || order.crm_order_id}</Link>
-          </div>}
           {order.freight_result && <>
             <div><span>实际运费</span><strong>{order.freight_result.expense == null
               ? order.freight_result.state : money(order.freight_result.expense)}</strong></div>

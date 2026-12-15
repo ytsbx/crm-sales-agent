@@ -1131,7 +1131,7 @@ export default function CustomerDetailPage() {
                         Modal.confirm({
                           title: `删除客户「${customer.name}」？`,
                           content:
-                            '删除后客户从列表和详情中消失，名下的联系人、商机、报价、订单等资料会保留；可在回收站恢复。',
+                            '删除后客户从列表和详情中消失，名下的联系人、报价、订单等资料会保留；可在回收站恢复。',
                           okText: '删除',
                           okButtonProps: { type: 'danger' },
                           onOk: () => deleteMutation.mutate(),
@@ -1901,18 +1901,9 @@ export default function CustomerDetailPage() {
                       dataIndex: 'io_id',
                       className: 'customer-shipments-number',
                       width: '15%',
-                      render: (v: number, record: Shipment) => (
+                      render: (v: number) => (
                         <span style={{ display: 'block' }}>
                           <span style={{ fontVariantNumeric: 'tabular-nums' }}>{v}</span>
-                          {record.crm_order_id ? (
-                            <Link
-                              to={`/orders/${record.crm_order_id}`}
-                              className="customer-shipments-sub customer-shipments-link"
-                              title={record.crm_order_no ?? undefined}
-                            >
-                              {record.crm_order_no ?? '已接号'}
-                            </Link>
-                          ) : null}
                         </span>
                       ),
                     },
@@ -2590,7 +2581,7 @@ export default function CustomerDetailPage() {
           </div>
           <div className="customer-handover-context">
             <strong>随客户交接</strong>
-            <div>{transferFrom?.name ?? '你'} 名下未完成的待办、商机、报价、打样、订单和生成文件会跟着交给接手人。</div>
+            <div>{transferFrom?.name ?? '你'} 名下未完成的待办、报价、打样、订单和生成文件会跟着交给接手人。</div>
             <div>其他同事负责的单据、已完成的待办和历史业绩归属保留。</div>
           </div>
           {transferMutation.isError && <Banner type="warning" fullMode={false} closeIcon={null} description={transferMutation.error.message} />}
@@ -2654,7 +2645,7 @@ export default function CustomerDetailPage() {
             marginBottom: 12,
           }}
         >
-          合并不可逆：「{customer.name}」的联系人、商机、报价、订单、跟进、任务、标签、
+          合并不可逆：「{customer.name}」的联系人、报价、订单、跟进、任务、标签、
           定制需求、打样单、订单草稿、合同、案例、物流报价、专属价格、企微映射与附件
           会全部转移到目标客户，然后本客户被删除。
           <br />

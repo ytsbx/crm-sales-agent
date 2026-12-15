@@ -265,7 +265,6 @@ export const MENU_ACCENT: Record<string, MenuAccent> = {
   leads: { fg: '#0d7d74', bg: '#e4f5f2' },
   customers: { fg: '#0e7490', bg: '#e3f4f9' },
   'duplicate-cases': { fg: '#6b5b95', bg: '#f1eefb' },
-  opportunities: { fg: '#7431d3', bg: '#f2e9fe' },
   quotes: { fg: '#0369a1', bg: '#e6f3fb' },
   samples: { fg: '#c2417a', bg: '#fdeef4' },
   orders: { fg: '#15803d', bg: '#e9f7ee' },

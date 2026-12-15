@@ -911,7 +911,6 @@ async def customer_files(
 
 # ---------------------------------------------------------------- 客户子资源
 
-@router.get("/customers/{customer_id}/opportunities")
 async def customer_opportunities(
     customer_id: int,
     status: str | None = None,
@@ -1019,7 +1018,6 @@ async def customer_quotes(
     return ok(page_data(items, total, page, page_size))
 
 
-@router.get("/customers/{customer_id}/orders")
 async def customer_orders(
     customer_id: int,
     status: str | None = None,

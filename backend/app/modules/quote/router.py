@@ -1367,7 +1367,6 @@ async def set_items(
     )
 
 
-@router.get("/quote-items/{item_id}/opportunity-source")
 async def get_item_opportunity_source(
     item_id: int,
     user: CurrentUser = Depends(require_permission("quote:view")),

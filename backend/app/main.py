@@ -4,17 +4,17 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.auth_host_guard import auth_callback_host_guard
 from app.core.config import settings
-from app.core.errors import AppError, ErrorCode, register_exception_handlers
+from app.core.errors import register_exception_handlers
 from app.core.jsonio import DecimalJSONResponse
 from app.core.response import ok
 from app.modules.approval.router import router as approval_router
 from app.modules.approval.rules_router import router as approval_rules_router
-from app.modules.analytics.router import router as analytics_router
+from app.modules.analytics.router import live_router as analytics_router
 from app.modules.analytics.planning_router import router as sales_planning_router
 from app.modules.agent.router import router as agent_router
 from app.modules.auth.router import router as auth_router
@@ -36,13 +36,10 @@ from app.modules.file.router import router as file_router
 from app.modules.lead.router import router as lead_router
 from app.modules.lead.io_router import router as lead_io_router
 from app.modules.library.router import router as library_router
-from app.modules.opportunity.router import router as opportunity_router
-from app.modules.order.router import confirm_jst_quote_link, router as order_router
-from app.modules.order.drafts_router import router as order_drafts_router
-from app.modules.returns.router import router as returns_router
+from app.modules.order.router import jst_router as order_router
 from app.modules.shipment.router import router as shipment_router
 from app.modules.notification.router import router as notification_router
-from app.modules.payment.router import router as payment_router
+from app.modules.payment.router import jst_router as payment_router
 from app.modules.pricing.logistics_router import router as logistics_router
 from app.modules.pricing.router import router as pricing_router
 from app.modules.product.router import router as product_router
@@ -164,7 +161,6 @@ app.include_router(user_router, prefix=settings.api_prefix)
 # /leads/export 必须在 /leads/{lead_id} 之前
 app.include_router(lead_io_router, prefix=settings.api_prefix)
 app.include_router(lead_router, prefix=settings.api_prefix)
-app.include_router(opportunity_router, prefix=settings.api_prefix)
 app.include_router(followup_router, prefix=settings.api_prefix)
 app.include_router(inquiry_router, prefix=settings.api_prefix)
 app.include_router(task_router, prefix=settings.api_prefix)
@@ -183,20 +179,9 @@ app.include_router(approval_router, prefix=settings.api_prefix)
 app.include_router(approval_rules_router, prefix=settings.api_prefix)  # 规则接口自带静态/动态顺序，见 rules_router 模块注释
 
 
-async def historical_sales_readonly(request: Request) -> None:
-    """Keep historical sales documents readable. Only JST quote association is writable."""
-    if request.method in {"GET", "HEAD", "OPTIONS"}:
-        return
-    if request.method == "POST" and request.scope["route"].endpoint is confirm_jst_quote_link:
-        return
-    raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "历史订单和回款仅供查阅，请在聚水潭办理业务", 410)
-
-
-app.include_router(order_router, prefix=settings.api_prefix, dependencies=[Depends(historical_sales_readonly)])
-app.include_router(returns_router, prefix=settings.api_prefix, dependencies=[Depends(historical_sales_readonly)])
+app.include_router(order_router, prefix=settings.api_prefix)
 app.include_router(shipment_router, prefix=settings.api_prefix)
-app.include_router(order_drafts_router, prefix=settings.api_prefix, dependencies=[Depends(historical_sales_readonly)])
-app.include_router(payment_router, prefix=settings.api_prefix, dependencies=[Depends(historical_sales_readonly)])
+app.include_router(payment_router, prefix=settings.api_prefix)
 app.include_router(analytics_router, prefix=settings.api_prefix)
 app.include_router(sales_planning_router, prefix=f"{settings.api_prefix}/sales-planning")
 app.include_router(notification_router, prefix=settings.api_prefix)

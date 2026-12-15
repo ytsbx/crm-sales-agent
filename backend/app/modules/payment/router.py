@@ -43,10 +43,11 @@ from app.modules.payment.schema import (
 )
 
 router = APIRouter(tags=["Payment"])
+jst_router = APIRouter(tags=["Payment"])
 logger = logging.getLogger(__name__)
 
 
-@router.get("/receivables/jst")
+@jst_router.get("/receivables/jst")
 async def list_jst_receivables(
     order_no: str | None = Query(None, max_length=19),
     page: int = Query(1, ge=1),

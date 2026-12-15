@@ -43,7 +43,7 @@ interface PageContext {
 
 /** 从路径推出业务上下文与快捷提问。 */
 function resolveContext(pathname: string): PageContext {
-  const detail = pathname.match(/^\/(customers|quotes|orders|products)\/(\d+)/)
+  const detail = pathname.match(/^\/(customers|quotes|products)\/(\d+)/)
   if (detail) {
     const id = Number(detail[2])
     const byType: Record<string, PageContext> = {
@@ -59,12 +59,6 @@ function resolveContext(pathname: string): PageContext {
         title: '报价单',
         questions: ['这张报价的利润情况怎么样？', '价格有没有低于权限、要不要审批？', '帮我生成一封商务函'],
       },
-      orders: {
-        type: 'order',
-        id,
-        title: '订单',
-        questions: ['这个订单的履约进度怎么样？', '回款还有多少没到账？'],
-      },
       products: {
         type: 'product',
         id,
@@ -76,12 +70,11 @@ function resolveContext(pathname: string): PageContext {
   }
 
   const byList: Array<[RegExp, PageContext]> = [
-    [/^\/workbench/, { title: '工作台', questions: ['我手上最该先跟的商机是哪个？', '这个月还有多少应收没回来？'] }],
+    [/^\/workbench/, { title: '工作台', questions: ['今天有哪些待办？', '哪些客户需要跟进？'] }],
     [/^\/customers/, { title: '客户中心', questions: ['我手上有哪些客户很久没跟进了？', '怎么查一个客户的跟进记录和待办？'] }],
     [/^\/leads/, { title: '线索中心', questions: ['有哪些新线索还没分配？'] }],
-    [/^\/opportunities/, { title: '商机中心', questions: ['我手上最该先跟的商机是哪个？', '这个月能成几单？'] }],
     [/^\/quotes/, { title: '报价中心', questions: ['有哪些报价还在等审批？'] }],
-    [/^\/orders/, { title: '订单中心', questions: ['这个月还有多少货要发？'] }],
+    [/^\/orders/, { title: '订单中心', questions: ['怎么查看聚水潭订单？'] }],
     [/^\/(?:pricing|prices)(?:\/|$)/, { title: '核价', questions: ['帮我核价，我需要提供哪些信息？'] }],
     [/^\/analytics/, { title: '数据分析', questions: ['本月销售概况怎么样？', '团队里谁业绩最好？'] }],
   ]
@@ -90,7 +83,7 @@ function resolveContext(pathname: string): PageContext {
   }
   return {
     title: '通用问答',
-    questions: ['我手上最该先跟的商机是哪个？', '这个月还有多少应收没回来？'],
+    questions: ['今天有哪些待办？', '哪些客户需要跟进？'],
   }
 }
 

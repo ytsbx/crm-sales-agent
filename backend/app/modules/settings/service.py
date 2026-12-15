@@ -1910,7 +1910,7 @@ async def _has_open_task(session: AsyncSession, rule_id: int, **filters) -> bool
 
 
 def validate_task_rule(rule: TaskRule) -> None:
-    if rule.trigger_type not in ("quote_no_followup", "customer_silent", "receivable_due"):
+    if rule.trigger_type not in ("quote_no_followup", "customer_silent"):
         raise AppError(ErrorCode.PARAM_ERROR, "自动任务触发类型无效", 422)
     config = rule.trigger_config or {}
     if not isinstance(config, dict):
@@ -1921,10 +1921,7 @@ def validate_task_rule(rule: TaskRule) -> None:
         if isinstance(raw_days, bool) or days < 0 or str(days) != str(raw_days):
             raise ValueError
         delta = timedelta(days=days)
-        if rule.trigger_type == "receivable_due":
-            today_business() + delta
-        else:
-            datetime.now(UTC) - delta
+        datetime.now(UTC) - delta
     except (TypeError, ValueError, OverflowError):
         raise AppError(ErrorCode.PARAM_ERROR, "自动任务天数必须为可计算的非负整数", 422) from None
     if rule.trigger_type == "customer_silent":
@@ -1963,7 +1960,9 @@ async def run_auto_tasks(
     """按规则生成自动任务。同一个对象不会重复生成（按规则去重）。"""
     await lock_task_scan(session)
     rules = (
-        await session.execute(select(TaskRule).where(TaskRule.status == "active"))
+        await session.execute(select(TaskRule).where(
+            TaskRule.status == "active", TaskRule.trigger_type != "receivable_due"
+        ))
     ).scalars().all()
     created: list[dict] = []
     # 被"已约定下次跟进"豁免的客户（§2.3 第三个时钟）：随结果返回，
@@ -1986,7 +1985,7 @@ async def run_auto_tasks(
         config = rule.trigger_config or {}
         action = rule.action_config or {}
         if (not isinstance(config, dict) or not isinstance(action, dict)
-                or rule.trigger_type not in {"quote_no_followup", "customer_silent", "receivable_due"}):
+                or rule.trigger_type not in {"quote_no_followup", "customer_silent"}):
             errors.append({"rule_id": rule.id, "code": rule.code, "error": "规则类型或配置格式无效"})
             continue
         title_template = action.get("title") or rule.name
@@ -2002,10 +2001,7 @@ async def run_auto_tasks(
         # 天数能转整数，不代表日期可计算；与其它坏配置一样只跳过本规则。
         try:
             delta = timedelta(days=days_ahead)
-            if rule.trigger_type == "receivable_due":
-                due_before = today_business() + delta
-            else:
-                cutoff = now - delta
+            cutoff = now - delta
         except OverflowError:
             errors.append({"rule_id": rule.id, "code": rule.code, "error": "days 超出日期可计算范围"})
             continue
@@ -2133,50 +2129,6 @@ async def run_auto_tasks(
                     await session.flush()
                     followup_customer_ids.add(customer.id)
                     created.append({"task_id": task.id, "title": task.title})
-        elif rule.trigger_type == "receivable_due":
-            # 应收到期前 N 天 → 提醒负责人跟进回款
-            # 已取消订单的应收不再派催收（整改审计点：取消订单必须全链路安静）
-            # "今天 + 提前 N 天"的"今天"必须是**业务日期（北京时间）**（第十二批 12.7）。
-            # 原来取的是 `now.date()`，而 now 是 UTC —— 北京时间凌晨 0-8 点会比业务日
-            # 早一天，而默认的自动任务调度正好是凌晨跑：当天到期的提醒要等到第二天
-            # 才发得出来。存储不变（due_date 本来就是 date 列），只换"今天"的取法。
-            open_reminder = select(Task.id).where(
-                Task.order_id == SalesOrder.id, Task.task_type == "payment",
-                Task.source == "system", Task.status.in_(("pending", "doing")),
-            ).exists()
-            rows = (
-                await session.execute(
-                    select(SalesOrder, func.min(ReceivablePlan.due_date))
-                    .select_from(ReceivablePlan)
-                    .join(SalesOrder, SalesOrder.id == ReceivablePlan.order_id)
-                    .where(
-                        ReceivablePlan.status.in_(["pending", "partial", "overdue"]),
-                        ReceivablePlan.due_date <= due_before,
-                        SalesOrder.status != "cancelled",
-                        SalesOrder.owner_id.is_not(None),
-                        ~open_reminder,
-                    )
-                    .group_by(SalesOrder.id)
-                    .order_by(SalesOrder.id)
-                )
-            ).all()
-            for order, due_date in rows:
-                task = Task(
-                    title=f"{title_template}：{order.order_no}",
-                    task_type="payment",
-                    customer_id=order.customer_id,
-                    order_id=order.id,
-                    **task_owner(order.owner_id),
-                    priority="high",
-                    status="pending",
-                    due_at=datetime.combine(due_date, datetime.min.time(), tzinfo=UTC),
-                    source="system",
-                    source_rule_id=rule.id,
-                )
-                session.add(task)
-                await session.flush()
-                created.append({"task_id": task.id, "title": task.title})
-
     from app.modules.customer.service import refresh_next_followup_at
     for customer_id in sorted(followup_customer_ids):
         await refresh_next_followup_at(session, customer_id)

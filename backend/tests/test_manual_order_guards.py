@@ -75,7 +75,7 @@ async def test_erp_status_sync_requires_order_management_in_scope(manual_order_d
     app = FastAPI(default_response_class=DecimalJSONResponse)
     register_exception_handlers(app)
     app.include_router(router.router)
-    app.include_router(erp_router.router)
+    app.include_router(erp_router.legacy_orders)
     app.dependency_overrides[get_current_user] = lambda: actor
     app.dependency_overrides[get_db] = lambda: session
 

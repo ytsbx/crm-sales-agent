@@ -41,7 +41,6 @@ import {
   deleteQuoteCharge,
   downloadQuotePdf,
   getPriceDrift,
-  getQuoteItemOpportunitySource,
   getQuoteVersion,
   listQuoteVersions,
   markSent,
@@ -169,38 +168,12 @@ function parseChargeAmount(raw: string, isDiscount: boolean): string {
 type ItemDraftRow = {
   mode: 'sku' | 'custom'
   sku_id?: number
-  opportunity_item_id?: number
   inquiry_id?: number
   quantity: string
   quoted_price: string
   price_edited?: boolean
   unit_cost: string
   remark: string
-}
-
-function QuoteOpportunitySource({ itemId }: { itemId: number }) {
-  const source = useQuery({
-    queryKey: ['quote-opportunity-source', itemId],
-    queryFn: () => getQuoteItemOpportunitySource(itemId),
-    staleTime: 0,
-    retry: false,
-  })
-  if (source.isPending) return <span>正在读取商机需求…</span>
-  if (source.isError) return <span>{source.error.message}{' '}
-    <Button size="small" theme="borderless" onClick={() => void source.refetch()}>重试</Button>
-  </span>
-  const row = source.data
-  const details = [
-    `需求数量 ${row.quantity}`,
-    row.target_price != null ? `客户目标价 ${formatUnitPrice(row.target_price, 'CNY')}` : null,
-    row.specification, row.color, row.package_requirement,
-    row.delivery_date ? `交期 ${formatBeijingDate(row.delivery_date)}` : null,
-    row.destination, row.remark,
-  ].filter(Boolean)
-  return <div style={{ flexBasis: '100%', overflowWrap: 'anywhere' }}>
-    <strong>{row.archived ? '已归档的商机需求' : '关联商机需求'}</strong>
-    {' · '}{row.opportunity_title}{' · '}{details.join(' · ')}
-  </div>
 }
 
 export default function QuoteDetailPage() {
@@ -416,7 +389,6 @@ export default function QuoteDetailPage() {
     const rows = (detail?.items ?? []).map<ItemDraftRow>((item) => ({
       mode: item.is_custom ? 'custom' : 'sku',
       sku_id: item.sku_id ?? undefined,
-      opportunity_item_id: item.opportunity_item_id ?? undefined,
       inquiry_id: item.inquiry_id ?? undefined,
       quantity: item.quantity_exact ?? String(item.quantity ?? ''),
       quoted_price: item.quoted_price_exact ?? String(item.quoted_price ?? ''),
@@ -439,7 +411,6 @@ export default function QuoteDetailPage() {
           if (row.mode === 'custom') {
             return {
               inquiry_id: row.inquiry_id,
-              opportunity_item_id: row.opportunity_item_id,
               quantity,
               quoted_price: price,
               unit_cost: row.unit_cost.trim() === '' ? null : row.unit_cost.trim(),
@@ -448,7 +419,6 @@ export default function QuoteDetailPage() {
           }
           return {
             sku_id: row.sku_id,
-            opportunity_item_id: row.opportunity_item_id,
             quantity,
             quoted_price: price,
             remark: row.remark.trim() || null,
@@ -484,7 +454,6 @@ export default function QuoteDetailPage() {
   }
 
   const refresh = () => {
-    void queryClient.invalidateQueries({ queryKey: ['opportunity'] })
     void queryClient.invalidateQueries({ queryKey: ['opportunities'] })
     void queryClient.invalidateQueries({ queryKey: ['funnel'] })
     void queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] })
@@ -1451,9 +1420,6 @@ export default function QuoteDetailPage() {
               {can('order:view') && linkedOrders.data?.map(root => (
                 <Link key={root} to={`/orders/jst/${root}`}>聚水潭订单 {root}</Link>
               ))}
-              {detail.active_order && (
-                <Link to={`/orders/${detail.active_order.id}`}>查看订单 {detail.active_order.order_no}</Link>
-              )}
             </div>
             <div className="quote-meta-row quote-meta-terms">
               <span className={`quote-meta-field quote-payment-terms${flashPaymentTerms ? ' flash-updated' : ''}`}>
@@ -2142,7 +2108,6 @@ export default function QuoteDetailPage() {
         {detail.cost_problems?.filter(problem => problem.item_id === basisItem.id).map(problem => (
           <p key={problem.item_id} className="quote-basis-warning">{problem.reason}</p>
         ))}
-        {basisItem.opportunity_item_id != null && can('opportunity:view') && <QuoteOpportunitySource itemId={basisItem.id} />}
       </Modal>}
 
       <SideSheet
@@ -2453,7 +2418,6 @@ export default function QuoteDetailPage() {
                           mode: value as ItemDraftRow['mode'],
                           sku_id: undefined,
                           inquiry_id: undefined,
-                          opportunity_item_id: undefined,
                         })
                       }
                       optionList={[
@@ -2475,7 +2439,7 @@ export default function QuoteDetailPage() {
                         labelOf={(item) => `${item.inquiry_no ?? `编号 ${item.id}`} · ${item.title}`}
                         accept={inquiryAccepted}
                         onChange={(item) => {
-                          if (item?.id !== row.inquiry_id) patchRow(index, { inquiry_id: item?.id, opportunity_item_id: undefined })
+                          if (item?.id !== row.inquiry_id) patchRow(index, { inquiry_id: item?.id })
                         }}
                         style={{ width: '100%' }}
                       />
@@ -2497,7 +2461,7 @@ export default function QuoteDetailPage() {
                         filter={optionMatcher}
                         value={row.sku_id}
                         onChange={(value) => {
-                          if (value !== row.sku_id) patchRow(index, { sku_id: value as number, quoted_price: '', price_edited: false, opportunity_item_id: undefined })
+                          if (value !== row.sku_id) patchRow(index, { sku_id: value as number, quoted_price: '', price_edited: false })
                         }}
                         optionList={skuOptions}
                       />

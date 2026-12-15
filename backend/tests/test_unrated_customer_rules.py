@@ -161,7 +161,7 @@ def test_recycle_candidate_rechecks_rating(db, level, status):
     assert run(s.get(Customer,1)).owner_id==1
 
 
-@pytest.mark.parametrize('kind', ['quote_no_followup', 'customer_silent', 'receivable_due'])
+@pytest.mark.parametrize('kind', ['quote_no_followup', 'customer_silent'])
 @pytest.mark.parametrize('days', [4000000, 1000000000])
 def test_unrepresentable_rule_date_is_reported_without_aborting_scan(db, kind, days):
     s, user = db

@@ -157,7 +157,7 @@ async def test_tools_directory_matches_permissions_and_no_business_writes(query_
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("name,args,question,expected", [
-    ("list_order_progress",'{"mine":true}',"我的订单进度","ORDER-OWN"),
+    ("list_order_progress",'{"mine":true}',"我的订单进度","聚水潭"),
     ("get_sample_progress",'{"sample_id":31}',"查打样单31现在什么状态","ISOLATED-31"),
     ("find_library_materials",'{"keyword":"产品"}',"找产品培训资料","产品培训"),
     ("find_sales_cases",'{"case_id":51}',"看看案例51的做法","提前核对交付日期"),

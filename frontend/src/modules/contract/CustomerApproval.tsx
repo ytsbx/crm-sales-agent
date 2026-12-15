@@ -38,7 +38,6 @@ export function ContractBasis({ doc }: { doc: ContractDocument }) {
     setSelectedLabel('')
   }, [doc.id])
   const cache = useQueryClient()
-  // 业务依据改为服务端按单号搜索：订单搜 order_no，报价搜 quote_no/客户名。
   // 同一客户下的历史单据可能很多，不能只拉首页，也不把整家客户的单据全塞进前端。
   const choices = useInfiniteQuery({
     queryKey: ['contract-basis-search', doc.customer_id, keyword],
@@ -50,19 +49,13 @@ export function ContractBasis({ doc }: { doc: ContractDocument }) {
         page: pageParam,
         page_size: 10,
       }
-      const [orders, quotes] = await Promise.all([
-        api.get<{ items: { id: number; order_no: string; status: string }[]; total: number; page: number; page_size: number }>('/orders', params),
-        api.get<{ items: { id: number; quote_no: string; status: string }[]; total: number; page: number; page_size: number }>('/quotes', params),
-      ])
+      const quotes = await api.get<{ items: { id: number; quote_no: string; status: string }[]; total: number; page: number; page_size: number }>('/quotes', params)
       return {
         items: [
-          ...orders.items.filter((order) => order.status !== 'cancelled')
-            .map((order) => ({ value: `order:${order.id}`, label: `订单 ${order.order_no}` })),
           ...quotes.items.filter((quote) => quote.status === 'sent' || quote.status === 'accepted')
             .map((quote) => ({ value: `quote:${quote.id}`, label: `报价 ${quote.quote_no}` })),
         ],
         hasMore:
-          orders.page * orders.page_size < orders.total ||
           quotes.page * quotes.page_size < quotes.total,
       }
     },
@@ -73,19 +66,17 @@ export function ContractBasis({ doc }: { doc: ContractDocument }) {
     options.push({ value: choice, label: selectedLabel || '已选单据' })
   }
   const save = useMutation({ mutationFn: () => {
-    const [kind, id] = choice.split(':')
-    return api.post(`/contract-documents/${doc.id}/basis`, { [kind === 'order' ? 'order_id' : 'quote_id']: Number(id) })
+    const [, id] = choice.split(':')
+    return api.post(`/contract-documents/${doc.id}/basis`, { quote_id: Number(id) })
   }, onSuccess: () => { Toast.success('业务依据已保存'); void cache.invalidateQueries({ queryKey: ['contract-detail', doc.id] }); void cache.invalidateQueries({ queryKey: ['contract-documents'] }) }, onError: (e: Error) => Toast.error(e.message) })
   return <div style={{ display: 'grid', gap: 10 }}>
-    {/* 2026-12-08 主人先问"去哪填"、后嫌"一堆小字"：说明只留一行，
-        讲清填什么（订单号 / 报价单号）+ 后果（签不了），操作路径交给输入框自己说。 */}
     <div style={{ fontSize: 13, color: 'var(--crm-text-2)', lineHeight: '20px' }}>
-      这张合同对应哪一单生意：输入<b>订单号</b>或<b>报价单号</b>搜索，选中后保存。签署前必须绑上。
+      这张合同对应哪一单生意：输入<b>报价单号</b>搜索，选中后保存。签署前必须绑上。
     </div>
     {/* 原生 <select> 的边框、字号、高度都和同页 Semi 控件对不上（V2-12），换成 Semi Select */}
     <Select
       aria-label="合同业务依据"
-      placeholder={keyword ? '输入单号搜索' : '点这里输入订单号或报价单号'}
+      placeholder={keyword ? '输入单号搜索' : '点这里输入报价单号'}
       value={choice || undefined}
       onChange={(value) => {
         const key = String(value ?? '')
@@ -120,7 +111,7 @@ export function ContractBasis({ doc }: { doc: ContractDocument }) {
       <p className="workflow-guide">
         {keyword
           ? '没搜到：单号可能输错，或这单不属于本客户。'
-          : '本客户名下暂时没有可绑的单（未取消的订单、已发出或已接受的报价才算）。先去建单，再回来绑。'}
+          : '本客户暂时没有已发出或已接受的报价。'}
       </p>
     )}
   </div>
