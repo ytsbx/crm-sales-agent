@@ -269,6 +269,7 @@ export interface BoardRow {
   pending_count: number
   anomaly_count: number
   no_price_count: number
+  counted_review_count?: number
   /** 仅未归属桶返回：涉及哪些店铺（去重），悬浮「未归属」时展示 */
   shops?: string[]
   /** 仅名字桶返回：括号里的工号（「主管号」「倩倩」），同一本名多个工号并成一行后小字展示 */

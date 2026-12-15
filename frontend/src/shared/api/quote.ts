@@ -152,6 +152,7 @@ export interface QuoteChargeRow {
    */
   logistics_confirmed_at?: string | null
   freight_payer?: string
+  company_freight?: string
   freight_payer_code?: 'company' | 'customer'
 }
 

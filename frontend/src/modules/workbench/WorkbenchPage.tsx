@@ -288,12 +288,12 @@ function ShipmentBoardCard({ date }: { date: string }) {
                 const drpHover = (row.distributors ?? [])
                   .map((drp) => `${drp.name ?? drp.drp_co_id} · ${drp.shipment_count} 张`)
                   .join('\n')
-                const missing = row.no_price_count + row.pending_count + row.anomaly_count
+                const missing = row.no_price_count
                 const hasAmount = row.counted_amount_count !== 0
                 const note = moneyView ? `${row.shipment_count} 张出库单` : ''
                 const paid = !moneyView && isSupply && hasAmount ? `净业绩 ${rankMoney(row.goods_amount)}` : ''
                 const missingText = (moneyView || isSupply) && missing > 0
-                  ? (isSupply ? `${missing} 单尚未取得已付金额` : `${missing} 张金额待核`) : ''
+                  ? (isSupply ? `${missing} 单尚未取得已付金额` : `${missing} 张金额未计入`) : ''
                 return {
                   key: row.owner_key,
                   // 未归属的供销大桶也标出由几家分销商构成，悬浮能看清单家张数。
@@ -309,7 +309,7 @@ function ShipmentBoardCard({ date }: { date: string }) {
                   }),
                   value: moneyView ? (hasAmount ? Number(row.goods_amount) : null) : row.shipment_count,
                   text: moneyView ? (hasAmount ? rankMoney(row.goods_amount) : '—') : `${row.shipment_count} 张`,
-                  note: [note, paid, missingText].filter(Boolean).join(' · '),
+                  note: [note, paid, missingText, row.counted_review_count ? `${row.counted_review_count} 张已计入，待核对` : ''].filter(Boolean).join(' · '),
                   unassigned,
                 }
               })
@@ -317,10 +317,12 @@ function ShipmentBoardCard({ date }: { date: string }) {
             // 合计后面标出没算进金额的单数：只看总额的人不会去读每行小字，容易把
             // 「已算出来的钱」当成全额（2026-12-12 主人反馈）。
             const missingTotal = rows.reduce((sum, r) => sum
-              + (r.no_price_count ?? 0) + (r.pending_count ?? 0) + (r.anomaly_count ?? 0), 0)
+              + (r.no_price_count ?? 0), 0)
+            const reviews = rows.reduce((sum, r) => sum + (r.counted_review_count ?? 0), 0)
             const summary = activeView === 'customers' ? amountLabel
               : [`${count} 张出库单`, amount ? `${amountLabel} ${rankMoney(amount)}` : '',
-                 missingTotal > 0 ? `其中 ${missingTotal} ${isSupply ? '单' : '张'}未计入` : '',
+                 missingTotal > 0 ? `其中 ${missingTotal} ${isSupply ? '单' : '张'}金额未计入` : '',
+                 reviews ? `${reviews} 张已计入，待核对` : '',
                 ].filter(Boolean).join(' · ')
             return <RankGroup key={`${activeView}-${date}-${key}`} title={title} tone={tone} summary={summary}
               rows={[...entries.filter(row => !row.unassigned), ...entries.filter(row => row.unassigned)]} empty="暂无出货数据" />

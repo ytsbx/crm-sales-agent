@@ -198,7 +198,7 @@ export default function ExpressFreightPanel({ quoteItems, onApply, initialSkuId,
         <div className="freight-result-heading"><h3>线上快递试算</h3><span>按包计费 · 共 {plan.totalPackages} 包</span></div>
         {prices.length > 0 ? <>
           <table className="freight-provider-prices">
-            <thead><tr><th scope="col">快递公司</th><th scope="col">每包计费重</th><th scope="col">参考运费</th></tr></thead>
+            <thead><tr><th scope="col">快递公司</th><th scope="col">每包计费重</th><th scope="col">参考运费</th>{canApply && onApply && <th scope="col">操作</th>}</tr></thead>
             <tbody>{[...options].sort((a,b)=>Number(a.total)-Number(b.total)).map(o =>
               <tr key={o.provider}>
                 <td>{o.provider.replace(/^(金华|山东)/, '') || o.provider}
@@ -211,6 +211,8 @@ export default function ExpressFreightPanel({ quoteItems, onApply, initialSkuId,
                       billQuote.isPending ? '试算中…' : billQuote.data ? `账单重试算 ${formatMoney(Number(billQuote.data.total).toFixed(2), 'CNY')}` : '暂无对应费率'}
                   </div>}
                 </td>
+                {canApply && onApply && <td><Button size="small" aria-label={`带入${o.provider}运费`}
+                  onClick={() => onApply({ amount: Number(o.total), source: o.provider })}>带入运费</Button></td>}
               </tr>)}</tbody>
           </table>
           {options.some(o=>o.size_warning) && <p className="freight-hint" role="status">超长件仅供参考，未含超长附加费。请先确认能否承运及最终运费。</p>}
@@ -219,8 +221,6 @@ export default function ExpressFreightPanel({ quoteItems, onApply, initialSkuId,
             整票计费
              · 按重量估算，未计泡
           </p>
-          {canApply && onApply && Math.min(...prices) === Math.max(...prices) &&
-            <Button onClick={() => onApply({amount: prices[0], source: preferred?.provider ?? '快递预估'})}>带入运费</Button>}
         </> : <span className="freight-hint">{!canEstimate
           ? invalidWeight
             ? (invalidWeight.weight_kg.trim() ? `${invalidWeight.label}毛重须大于 0 且不超过 10000 kg，最多三位小数。` : `请填写${invalidWeight.label}毛重。`)

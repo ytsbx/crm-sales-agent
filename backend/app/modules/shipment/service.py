@@ -1213,6 +1213,47 @@ async def shipment_items_map(session: AsyncSession, shipment_ids: list[int]) -> 
     return out
 
 
+def _matches_non_delivery(row, items, order):
+    """只核对同店原单，实物逐行匹配，无需发货项目只解释差额。"""
+    if (not order or order.get("unsupported_currency") or order.get("is_split")
+            or order.get("original_order_id") or not row.shop_id or order.get("shop_id") != row.shop_id
+            or _dec(order.get("amount")) != row.pay_amount or not items):
+        return False
+    physical, extra = [], Decimal(0)
+    for line in order.get("verification_lines") or []:
+        qty, price, amount = (_dec(line.get(k)) for k in ("qty", "price", "amount"))
+        if (not line.get("sku") or any(v is None or not v.is_finite() or v < 0 for v in (qty, price, amount))
+                or not qty or abs(qty * price - amount) > TOLERANCE):
+            return False
+        if line.get("type") == "no_deliver":
+            extra += amount
+        elif line.get("type") == "normal":
+            physical.append((line["sku"], qty, price, amount))
+        else:
+            return False
+    if not extra or not physical:
+        return False
+    from collections import Counter
+    if Counter(physical) != Counter((i["sku_id"], i["qty"], i["sale_price"], i["sale_amount"]) for i in items):
+        return False
+    total = sum(i["sale_amount"] for i in items) + (row.freight or 0) - (row.free_amount or 0)
+    return abs(total + extra - row.pay_amount) <= TOLERANCE
+
+
+async def _board_reconciled(session, rows, item_map=None):
+    # 原单可能晚于出库单到达。按最新快照批量复核，不修改出库原始记录。
+    from app.modules.order.jst_order_store import JstOrder
+    candidates = [r for r in rows if r.amount_status == AMOUNT_ANOMALY and r.o_id
+                  and r.pay_amount is not None and SUPPLY_KEYWORD not in (r.order_type or "")]
+    if not candidates:
+        return set()
+    orders = dict((await session.execute(select(JstOrder.order_id, JstOrder.payload).where(
+        JstOrder.order_id.in_({r.o_id for r in candidates})))).all())
+    if item_map is None:
+        item_map = await shipment_items_map(session, [r.id for r in candidates if r.o_id in orders])
+    return {r.id for r in candidates if _matches_non_delivery(r, item_map.get(r.id), orders.get(r.o_id))}
+
+
 def serialize_shipment(row: JstShipment, *, customer_name: str | None = None,
                        sales_name: str | None = None,
                        crm_order_id: int | None = None, crm_order_no: str | None = None,
@@ -1413,6 +1454,7 @@ async def list_shipments(session: AsyncSession, *, date_from=None, date_to=None,
     orders = await order_link_map(session, [r.o_id for r in rows])
     distributors = await distributor_name_map(session, [r.o_id for r in rows])
     item_map = await shipment_items_map(session, [r.id for r in rows])
+    reconciled = await _board_reconciled(session, rows, item_map) if board_only else set()
     originals = {}
     order_ids = {r.o_id for r in rows if r.o_id}
     if customer_id and order_ids:
@@ -1426,6 +1468,7 @@ async def list_shipments(session: AsyncSession, *, date_from=None, date_to=None,
                            crm_order_no=(orders.get(str(r.o_id)) or (None, None))[1],
                            distributor_name=distributors.get(str(r.o_id)),
                            items=item_map.get(r.id, [])),
+         **({"amount_status": AMOUNT_VERIFIED, "amount_issues": []} if r.id in reconciled else {}),
          **({"original_order_id": originals[r.o_id]} if r.o_id in originals else {})}
         for r in rows
     ], total, Decimal(str(goods_amount_total)).quantize(Decimal("0.01"))
@@ -1983,9 +2026,11 @@ async def daily_board(
     )).scalars().all()
     counted_amounts, first_shipments, _ = await _board_amounts(session, rows)
 
+    reconciled = await _board_reconciled(session, rows)
+
     def blank(**keys) -> dict:
         return {**keys, "shipment_count": 0, "goods_amount": Decimal("0"),
-                "pending_count": 0, "anomaly_count": 0, "no_price_count": 0,
+                "counted_review_count": 0, "pending_count": 0, "anomaly_count": 0, "no_price_count": 0,
                 "counted_amount_count": 0, "shops": set(), "staff_titles": set()}
 
     def bucket_of(row: JstShipment) -> tuple[str, int | None, str | None]:
@@ -2021,6 +2066,10 @@ async def daily_board(
         else:
             bucket["no_price_count"] += 1
         # 核价状态计数保留，只作提示，不参与金额（金额口径已改为应付金额）。
+        if row.id in reconciled:
+            return
+        if amount is not None and row.amount_status in (AMOUNT_PENDING, AMOUNT_ANOMALY):
+            bucket["counted_review_count"] += 1
         if row.amount_status == AMOUNT_PENDING:
             bucket["pending_count"] += 1
         elif row.amount_status == AMOUNT_ANOMALY:
@@ -2099,6 +2148,7 @@ async def daily_board(
                 "shipment_count": b["shipment_count"],
                 "goods_amount": str(b["goods_amount"]),
                 "counted_amount_count": b["counted_amount_count"],
+                "counted_review_count": b["counted_review_count"],
                 "pending_count": b["pending_count"],
                 "anomaly_count": b["anomaly_count"],
                 "no_price_count": b["no_price_count"],

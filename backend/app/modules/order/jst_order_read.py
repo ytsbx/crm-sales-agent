@@ -95,6 +95,11 @@ def parse_page(result, page):
             "paid_amount": paid_amount,
             "paid_at": _timestamp(row.get("pay_date")) if paid_amount is not None and Decimal(paid_amount) > 0 else None,
             "unsupported_currency": not cny,
+            **({"verification_lines": [
+                {"sku": i.get("sku_id"), "type": i.get("sku_type"), "qty": _decimal(i.get("qty")),
+                 "price": _decimal(i.get("price")), "amount": _decimal(i.get("amount"))}
+                for i in row["items"]
+            ]} if cny and any(i.get("sku_type") == "no_deliver" for i in row.get("items") or []) else {}),
             "items": [
                 {"sku": item.get("sku_id"), "name": item.get("name"),
                  "quantity": _decimal(item.get("qty")), "price": _decimal(item.get("price")) if cny else None,

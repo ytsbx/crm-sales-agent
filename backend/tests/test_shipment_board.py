@@ -536,3 +536,28 @@ async def test_claim_buyer_account_distinct_receivers(board):
                              operator_id=99, queue_user=current, queue_kind='customer')
     assert two.customer_id == 21 and other.customer_id is None
     assert await svc.resolve_customer(session, dict(account, receiver_name='收件丙')) == (21, 'buyer_link')
+
+
+@pytest.mark.anyio
+async def test_board_non_delivery_reconciliation(board):
+    from app.modules.order.jst_order_read import parse_page
+    from app.modules.order.jst_order_store import import_orders
+    db, session = board
+    await _seed(db, session, 13851087, o_id=7183283, pay_amount='3590', items=[
+        dict(ioi_id=1, sku_id='3343GP-B', qty=100, sale_price=35, sale_amount=3500)])
+    await _seed(db, session, 2, pay_amount=None, buyer_paid_amount=None)
+    source = dict(o_id=7183283, shop_id='1001', order_date=DAY8.isoformat(), pay_amount=3590, items=[
+        dict(sku_id='3343GP-B', sku_type='normal', qty=100, price=35, amount=3500),
+        dict(sku_id='GSYP', sku_type='no_deliver', qty=10, price=9, amount=90)])
+    for i, (kind, review) in enumerate([(None, 1), ('no_deliver', 0), ('normal', 1), ('no_deliver', 1)]):
+        if kind:
+            source['items'][1]['sku_type'] = kind
+            if i == 3:
+                source['items'][0]['sku_id'] = 'other'
+            records = parse_page(dict(code=0, orders=[source], page_index=1, has_next=False), 1)['items']
+            await import_orders(session, records, captured_at=NOW + timedelta(seconds=i), offline_shop_ids={'1001'})
+        result = await svc.daily_board(session, start=DAY8, end=DAY9)
+        bucket = result['items'][0]
+        assert bucket['counted_review_count'] == bucket['anomaly_count'] == review
+        assert bucket['no_price_count'] == bucket['counted_amount_count'] == 1
+        assert Decimal(bucket['goods_amount']) == 3590

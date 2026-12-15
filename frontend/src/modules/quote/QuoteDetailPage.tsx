@@ -119,17 +119,17 @@ const QUOTE_FREIGHT_PAYERS = [
 const QUOTE_FREIGHT_GUIDE = '客户接受报价后，请在聚水潭录单时核对运费。'
 
 function quoteFreightHint(payer: QuoteFreightPayer) {
-  if (payer === 'company') return '公司承担运费，本次报价向客户收取 0 元。'
+  if (payer === 'company') return '公司预计运费从整单预计利润中扣除，客户运费为 0 元。'
   if (payer === 'customer') return '填写约定向客户收取的运费，计入报价应付合计。'
-  return '请先选择运费承担方。客户承担时填写代收金额，公司承担时自动填 0。'
+  return '请选择承担方，再填写运费。没有运费时选公司承担并填 0。'
 }
 
-function quoteFreightAmount(payer: QuoteFreightPayer, amount: string) {
+function quoteFreightFields(payer: QuoteFreightPayer, amount: string) {
   if (!payer) throw new Error('请选择运费承担方')
-  if (payer === 'company') return '0'
   const value = parseChargeAmount(amount.trim(), false)
+  if (payer === 'company') return { freight_payer: payer, amount: '0', company_freight: value }
   if (Number(value) <= 0) throw new Error('请填写向客户代收的运费金额')
-  return value
+  return { freight_payer: payer, amount: value }
 }
 
 const CHARGE_TYPES = [
@@ -814,8 +814,7 @@ export default function QuoteDetailPage() {
   const saveFreight = useMutation({
     mutationFn: async (draft: NonNullable<typeof freightDraft>) => {
       const values = {
-        amount: quoteFreightAmount(draft.payer, draft.amount),
-        freight_payer: draft.payer,
+        ...quoteFreightFields(draft.payer, draft.amount),
         description: draft.description,
       }
       if (draft.chargeId) await updateQuoteCharge(draft.chargeId, values)
@@ -833,14 +832,13 @@ export default function QuoteDetailPage() {
   const chargeMutation = useMutation({
     mutationFn: () => {
       const isDiscount = chargeForm.charge_type === 'discount'
-      const amount = chargeForm.charge_type === 'logistics'
-        ? quoteFreightAmount(chargeForm.payer, chargeForm.amount)
-        : parseChargeAmount(chargeForm.amount.trim(), isDiscount)
+      const fields = chargeForm.charge_type === 'logistics'
+        ? quoteFreightFields(chargeForm.payer, chargeForm.amount)
+        : { amount: parseChargeAmount(chargeForm.amount.trim(), isDiscount) }
       return addQuoteCharge(versionId!, {
         charge_type: chargeForm.charge_type,
         description: chargeForm.description,
-        amount,
-        ...(chargeForm.charge_type === 'logistics' ? { freight_payer: chargeForm.payer } : {}),
+        ...fields,
         // 折扣：前端传**正数**，后端负责归一成负数入库（库里恒为负数）
         is_discount: isDiscount,
       })
@@ -864,13 +862,12 @@ export default function QuoteDetailPage() {
   const updateChargeMutation = useMutation({
     mutationFn: () => {
       if (!editCharge) throw new Error('没有选中要修改的费用')
-      const amount = editCharge.is_logistics
-        ? quoteFreightAmount(editChargeForm.payer, editChargeForm.amount)
-        : parseChargeAmount(editChargeForm.amount.trim(), editCharge.is_discount)
+      const fields = editCharge.is_logistics
+        ? quoteFreightFields(editChargeForm.payer, editChargeForm.amount)
+        : { amount: parseChargeAmount(editChargeForm.amount.trim(), editCharge.is_discount) }
       return updateQuoteCharge(editCharge.id, {
         description: editChargeForm.description,
-        amount,
-        ...(editCharge.is_logistics ? { freight_payer: editChargeForm.payer } : {}),
+        ...fields,
       })
     },
     onSuccess: (saved) => {
@@ -891,7 +888,7 @@ export default function QuoteDetailPage() {
    */
   const openChargeEditor = (record: QuoteChargeRow) => {
     if(record.charge_type==='tax') {setInvoiceVisible(true);return}
-    const amount = record.amount_exact ?? String(record.amount)
+    const amount = record.freight_payer_code === 'company' ? record.company_freight ?? '' : record.amount_exact ?? String(record.amount)
     setEditCharge(record)
     setEditChargeForm({
       description: record.description ?? '',
@@ -1000,7 +997,9 @@ export default function QuoteDetailPage() {
   const draft = freightDraft?.version === version.id && freightDraft?.chargeId === singleFreight?.id
     ? freightDraft : undefined
   const payer = draft?.payer ?? singleFreight?.freight_payer_code ?? ''
-  const freightAmount = draft?.amount ?? (singleFreight && Number(singleFreight.amount) > 0 ? String(singleFreight.amount_exact ?? singleFreight.amount).replace(/(\.\d{2})0+$/, '$1') : '')
+  const freightAmount = draft?.amount ?? (payer === 'company'
+    ? singleFreight?.company_freight ?? ''
+    : singleFreight && Number(singleFreight.amount) > 0 ? Number(singleFreight.amount).toFixed(2) : '')
   const freightValues = {
     version: version.id, chargeId: singleFreight?.id, payer, amount: freightAmount,
     description: draft?.description ?? singleFreight?.description ?? '', source: draft?.source,
@@ -1011,7 +1010,7 @@ export default function QuoteDetailPage() {
       return
     }
     if (selection) {
-      setFreightDraft({ ...freightValues, payer: 'customer', amount: String(selection.amount), source: selection.source })
+      setFreightDraft({ ...freightValues, payer: payer || 'customer', amount: Number(selection.amount).toFixed(2), source: selection.source })
       setFreightPanelVisible(false)
     }
     document.getElementById('quote-freight-row')?.scrollIntoView({ block: 'center' })
@@ -1978,8 +1977,8 @@ export default function QuoteDetailPage() {
                       </button>
                     ))}
                   </div>
-                  {payer === 'customer' && <Input aria-label="客户承担运费（元）" prefix="¥" style={{ width: 128 }}
-                    value={freightAmount} placeholder="填写金额" disabled={saveFreight.isPending}
+                  {payer && <Input aria-label={payer === 'company' ? '公司预计运费（元）' : '客户承担运费（元）'} prefix="¥" style={{ width: 128 }}
+                    value={freightAmount} placeholder={payer === 'company' ? '预计运费' : '代收运费'} disabled={saveFreight.isPending}
                     onChange={amount => setFreightDraft({ ...freightValues, amount })} />}
                 </>}
                 {canEstimateFreight && <button type="button" className="crm-text-action" disabled={saveFreight.isPending}
@@ -1991,6 +1990,12 @@ export default function QuoteDetailPage() {
                 {canFillFreight && singleFreight && !draft && <Popconfirm title="删除这条费用？" onConfirm={() => removeCharge(singleFreight)}>
                   <button type="button" className="crm-text-action quote-remove-freight">删除运费</button>
                 </Popconfirm>}
+                {payer === 'company' && <small className="quote-freight-note-inline">
+                  {!canFillFreight && singleFreight?.company_freight != null && <>预计运费 {cny(singleFreight.company_freight)} · </>}
+                  {!draft && singleFreight?.company_freight == null
+                    ? '客户运费为 ¥0.00，公司预计运费未填写，利润暂未扣运费'
+                    : '客户运费为 ¥0.00，预计运费从整单利润中扣除'}
+                </small>}
                 {draft && <div className="quote-freight-note-inline">
                   <Input aria-label="运费说明" placeholder="运费说明" value={draft.description} disabled={saveFreight.isPending}
                     onChange={description => setFreightDraft({ ...freightValues, description })} />
@@ -2150,7 +2155,7 @@ export default function QuoteDetailPage() {
         className="quote-freight-sheet"
       >
         {!canFillFreight && <p className="quote-freight-note">此报价的运费当前不可修改，试算结果供参考。</p>}
-        {canFillFreight && !canApplyFreightEstimate && <p className="quote-freight-note">多商品或定制报价请与物流公司核对整单运费，再填写代收运费。</p>}
+        {canFillFreight && !canApplyFreightEstimate && <p className="quote-freight-note">多商品或定制报价请与物流公司核对整单运费，再填写运费。</p>}
         <ExpressFreightPanel
           key={version.id}
           quoteItems={detail.items.flatMap(item => item.sku_id == null ? [] : [{
@@ -2603,10 +2608,10 @@ export default function QuoteDetailPage() {
           ) : (
             <div className="send-context">
               <div className="send-context-line">
-                这一版{version?.sent_at ? '已经发送给客户' : version?.approval_status === 'pending' ? '正在审批' : confirmedVersionLabel}，还可以补填客户承担的运费。
+                这一版{version?.sent_at ? '已经发送给客户' : version?.approval_status === 'pending' ? '正在审批' : confirmedVersionLabel}，还可以补填运费。
               </div>
               <div className="send-context-hint">
-                补填客户承担运费无需重走审批。修改其他费用和优惠请新建版本。
+                补填运费无需重走审批。修改其他费用和优惠请新建版本。
                 {version?.sent_at ? '补完运费后，这一版的「已发送」会被清掉，需要重新登记发送。' : ''}
               </div>
             </div>
@@ -2652,22 +2657,22 @@ export default function QuoteDetailPage() {
             )}
             <div className="form-row">
               <label htmlFor="quote-charge-amount" className="form-row-label">
-                {chargeForm.charge_type === 'logistics' ? CUSTOMER_FREIGHT_LABEL + '（元）' : '金额'}
+                {chargeForm.charge_type === 'logistics' ? (chargeForm.payer === 'company' ? '公司预计运费' : CUSTOMER_FREIGHT_LABEL) + '（元）' : '金额'}
               </label>
               <div className="form-row-control">
                 <Input
                   id="quote-charge-amount"
-                  value={chargeForm.charge_type === 'logistics' && chargeForm.payer === 'company' ? '0' : chargeForm.amount}
+                  value={chargeForm.amount}
                   onChange={(value) => setChargeForm({ ...chargeForm, amount: value })}
                   placeholder={
                     chargeForm.charge_type === 'discount'
                       ? '填正数，系统自动扣减'
                       : chargeForm.charge_type === 'logistics'
-                        ? '填写向客户代收的运费'
+                        ? '填写运费金额'
                         : '填写金额'
                   }
                   disabled={(!editable && Boolean(existingFreight))
-                    || (chargeForm.charge_type === 'logistics' && chargeForm.payer !== 'customer')}
+                    || (chargeForm.charge_type === 'logistics' && !chargeForm.payer)}
                 />
                 {chargeForm.charge_type === 'logistics' && (
                   <div className="form-row-hint" style={{ lineHeight: 1.6 }}>
@@ -2718,17 +2723,17 @@ export default function QuoteDetailPage() {
             </div>
           )}
           <label htmlFor="quote-edit-charge-amount">
-            {editCharge?.is_logistics ? CUSTOMER_FREIGHT_LABEL + '（元）' : editCharge?.is_discount ? '优惠金额' : '金额'}
+            {editCharge?.is_logistics ? (editChargeForm.payer === 'company' ? '公司预计运费' : CUSTOMER_FREIGHT_LABEL) + '（元）' : editCharge?.is_discount ? '优惠金额' : '金额'}
           </label>
           <Input
             id="quote-edit-charge-amount"
-            value={editCharge?.is_logistics && editChargeForm.payer === 'company' ? '0' : editChargeForm.amount}
-            disabled={editCharge?.is_logistics && editChargeForm.payer !== 'customer'}
+            value={editChargeForm.amount}
+            disabled={editCharge?.is_logistics && !editChargeForm.payer}
             onChange={(value) => setEditChargeForm({ ...editChargeForm, amount: value })}
             placeholder={
               editCharge?.is_discount
                 ? '优惠金额（填正数，系统自动扣减）'
-                : editCharge?.is_logistics ? '填写向客户代收的运费' : '填写金额'
+                : editCharge?.is_logistics ? '填写运费金额' : '填写金额'
             }
           />
           {editCharge?.is_logistics && <div className="form-row-hint">{quoteFreightHint(editChargeForm.payer)}</div>}

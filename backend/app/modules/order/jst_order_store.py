@@ -87,6 +87,11 @@ async def import_orders(session, records: list[dict], *, captured_at: datetime, 
         for field in ("original_order_id", "split_checked"):
             if row.get(field):
                 payload[field] = row[field]
+        if row.get("verification_lines") and not row.get("unsupported_currency"):
+            payload["verification_lines"] = [
+                {k: line.get(k) for k in ("sku", "type", "qty", "price", "amount")}
+                for line in row["verification_lines"]
+            ]
         payload["items"] = [
             {field: item.get(field) for field in ("sku", "name", "quantity", "price", "bundle", "gift")} for item in row.get("items", [])
         ]

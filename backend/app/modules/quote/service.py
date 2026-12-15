@@ -217,6 +217,9 @@ async def ensure_single_logistics_charge(
     )
 
 
+COMPANY_DELIVERY_TERMS = "运费由本公司承担，客户无需另付运费。"
+
+
 def mark_logistics_confirmed(charge: QuoteCharge, *, at: datetime | None = None) -> None:
     """把这条费用标成"运费已由业务确认"；不是物流费用则清空确认时刻。
 
@@ -228,6 +231,8 @@ def mark_logistics_confirmed(charge: QuoteCharge, *, at: datetime | None = None)
     - 不是物流费用（含折扣、或从物流改成了别的分类）→ 清空。留着旧的确认时刻
       会让一条**已经不是运费**的费用继续被当成"已确认的运费"，进而把正式发送放过去。
     """
+    if not is_logistics_charge(charge) or charge.freight_payer != "company":
+        charge.company_freight = None
     if is_logistics_charge(charge):
         if charge.freight_payer == "company" and charge.amount != ZERO:
             raise AppError(ErrorCode.PARAM_ERROR, "公司承担运费时，向客户计收运费应为 0", 422)
@@ -393,7 +398,7 @@ def quote_charge_freight_payer(charge: QuoteCharge) -> str | None:
     return "customer" if charge.amount > ZERO else "company"
 
 
-def serialize_charge(charge: QuoteCharge) -> dict:
+def serialize_charge(charge: QuoteCharge, *, internal: bool = False) -> dict:
     is_logistics = is_logistics_charge(charge)
     data = {
         "id": charge.id,
@@ -412,6 +417,8 @@ def serialize_charge(charge: QuoteCharge) -> dict:
             else None
         ),
     }
+    if internal and is_logistics and charge.freight_payer == "company" and charge.company_freight is not None:
+        data["company_freight"] = format(charge.company_freight, ".2f")
     payer = quote_charge_freight_payer(charge)
     if payer:
         data["freight_payer_code"] = payer
@@ -1889,6 +1896,10 @@ async def recalc_version(session: AsyncSession, version: QuoteVersion) -> None:
         _assert_money_in_range(amount, label=label)
     version.subtotal_amount = subtotal.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     version.charge_amount = charge_amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    # 只切换系统预置条款，保留业务员与客户另行约定的内容。
+    if version.delivery_terms in (settings_service.DEFAULT_DELIVERY_TERMS, COMPANY_DELIVERY_TERMS):
+        company_paid = any(is_logistics_charge(c) and c.freight_payer == "company" for c in charges)
+        version.delivery_terms = COMPANY_DELIVERY_TERMS if company_paid else settings_service.DEFAULT_DELIVERY_TERMS
     version.logistics_amount = logistics.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     version.other_charge_amount = other_charge.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     version.discount_amount = discount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
@@ -2082,6 +2093,7 @@ async def copy_version_charges(
                 sort_no=charge.sort_no,
                 logistics_confirmed_at=charge.logistics_confirmed_at,
                 freight_payer=charge.freight_payer,
+                company_freight=charge.company_freight,
             )
         )
         copied += 1

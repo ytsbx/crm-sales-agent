@@ -233,6 +233,8 @@ class QuoteCharge(Base, IdMixin):
     currency: Mapped[str] = mapped_column(String(8), default="CNY")
     is_discount: Mapped[bool] = mapped_column(Boolean, default=False)
     sort_no: Mapped[int] = mapped_column(BigInteger, default=0)
+    # 内部预计运费，amount 只记录向客户收取的金额。
+    company_freight: Mapped[Decimal | None] = mapped_column(Numeric(16, 2), nullable=True)
     freight_payer: Mapped[str | None] = mapped_column(String(8), nullable=True)
     #: 物流费用被业务确认的时刻（口径：运费按**已确认的实际金额**代收代付）。
     #:

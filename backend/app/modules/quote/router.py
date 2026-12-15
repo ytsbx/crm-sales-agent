@@ -1154,9 +1154,14 @@ async def get_version(
     charges = await svc.version_charges(session, version_id)
     instance = await svc.latest_approval(session, version_id)
     records = await svc.approval_records(session, instance.id) if instance else []
+    company_freight = sum(
+        (charge.company_freight for charge in charges
+         if svc.is_logistics_charge(charge) and charge.freight_payer == "company"
+         and charge.company_freight is not None), Decimal(0)
+    )
     total_profit = sum(
         (item.profit_snapshot * item.quantity for item in items), Decimal(0)
-    )
+    ) - company_freight
     quote = await session.get(Quote, version.quote_id)
     ctx = await _quote_context(session, [quote]) if quote else None
     cost_problems = svc.item_cost_problems(items)
@@ -1208,7 +1213,7 @@ async def get_version(
                 for item in items
             ],
             "charges": [
-                {**svc.serialize_charge(charge), "type_label": CHARGE_LABEL.get(charge.charge_type)}
+                {**svc.serialize_charge(charge, internal=True), "type_label": CHARGE_LABEL.get(charge.charge_type)}
                 for charge in charges
             ],
             "approval": (
@@ -1603,6 +1608,7 @@ async def add_charge(
         amount=payload.amount,
         is_discount=payload.is_discount,
         freight_payer=payload.freight_payer,
+        company_freight=payload.company_freight,
     )
     # 折扣在库里的形态恒为负数（recalc_version 直接代数相加）。用户填正数时
     # 自动取负——不强制的话，"折扣 500"会静默把总额加 500。
@@ -1639,13 +1645,13 @@ async def add_charge(
         business_type="quote_charge",
         business_id=charge.id,
         after={
-            **svc.serialize_charge(charge),
+            **svc.serialize_charge(charge, internal=True),
             "total_amount": version.total_amount,
         },
         ip=client_ip(request),
     )
     await session.commit()
-    return ok({**svc.serialize_charge(charge), **({'freight_feedback': feedback_receipt} if feedback_receipt else {})}, "附加费用已添加")
+    return ok({**svc.serialize_charge(charge, internal=True), **({'freight_feedback': feedback_receipt} if feedback_receipt else {})}, "附加费用已添加")
 
 
 @router.delete("/quote-charges/{charge_id}")
@@ -1667,7 +1673,7 @@ async def delete_charge(
         raise AppError(ErrorCode.PARAM_ERROR, '税费由开票设置生成，如不需要请改为不开票', 422)
     # 锁版之后**删掉运费**是放行的（补错了要能撤），删别的费用照样拒绝。
     await svc.ensure_charge_change_allowed(version, before=charge, after=None)
-    before = svc.serialize_charge(charge)
+    before = svc.serialize_charge(charge, internal=True)
     await session.delete(charge)
     await session.flush()
     await svc.recalc_version(session, version)
@@ -2093,7 +2099,7 @@ async def list_version_charges(
     charges = await svc.version_charges(session, version_id)
     return ok(
         [
-            {**svc.serialize_charge(charge), "type_label": CHARGE_LABEL.get(charge.charge_type)}
+            {**svc.serialize_charge(charge, internal=True), "type_label": CHARGE_LABEL.get(charge.charge_type)}
             for charge in charges
         ]
     )
@@ -2130,7 +2136,7 @@ async def update_charge(
         raise AppError(ErrorCode.PARAM_ERROR, '税额按开票设置自动计算，请修改票种或税点', 422)
     if payload.charge_type == 'tax' and charge.charge_type != 'tax':
         raise AppError(ErrorCode.PARAM_ERROR, '请通过开票设置填写税点', 422)
-    before = svc.serialize_charge(charge)
+    before = svc.serialize_charge(charge, internal=True)
     # 「改之前」是不是运费：**必须在赋值之前**取下来。
     # 校验要看前后两边（把运费改成服务费同样要拒），而赋值之后就拿不到旧分类了。
     was_logistics = svc.is_logistics_charge(charge)
@@ -2149,7 +2155,7 @@ async def update_charge(
     # （`was_logistics` 为真才传，而传的对象又恰好还是 logistics，永远为真）。
     # 现在传上面取好的 before 快照，after 也给快照，两边口径一致。
     await svc.ensure_charge_change_allowed(
-        version, before=before, after=svc.serialize_charge(charge)
+        version, before=before, after=svc.serialize_charge(charge, internal=True)
     )
     # 只有"原本不是运费、现在改成运费"才可能把条数顶成 2 —— 在一条运费上改金额或
     # 改说明不算（`keep_id` 把这条自己排除掉了）。判据与新增共用同一个 helper，
@@ -2171,11 +2177,11 @@ async def update_charge(
         business_type="quote",
         business_id=version.quote_id,
         before=before,
-        after=svc.serialize_charge(charge),
+        after=svc.serialize_charge(charge, internal=True),
         ip=client_ip(request),
     )
     await session.commit()
-    return ok({**svc.serialize_charge(charge), **({'freight_feedback': feedback_receipt} if feedback_receipt else {})}, "已保存并重算合计")
+    return ok({**svc.serialize_charge(charge, internal=True), **({'freight_feedback': feedback_receipt} if feedback_receipt else {})}, "已保存并重算合计")
 
 
 @router.post("/quote-versions/{version_id}/recalculate")
