@@ -43,6 +43,7 @@ interface JstOrder {
   receiver_hints?: { name: string; phone_tail: string }[]
   salesperson_name: string | null
   /** 聚水潭「导入订单」操作账号：只作待认领提示，不代表业绩归属。 */
+  unmatched_staff_name?: string | null
   import_operator?: string | null
   amount: string | null
   paid_amount?: string | null
@@ -348,6 +349,9 @@ export default function JstOrdersPage() {
             { title: '业务员', dataIndex: 'salesperson_name', width: 112,
               render: (name: string | null, row: JstOrder) => name
                 ? assignee(name)
+                : row.unmatched_staff_name
+                  ? <div><div>{row.unmatched_staff_name}</div>
+                    <Button size="small" theme="borderless" onClick={() => setLinksOpen(true)}>待匹配</Button></div>
                 : row.import_operator
                   ? <span className="jst-orders-muted" title={`聚水潭导入账号：${row.import_operator}；只是提示，不代表业绩归属`}>导入：{row.import_operator}</span>
                   : assignee(null) },

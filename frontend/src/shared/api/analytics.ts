@@ -21,6 +21,7 @@ export interface DashboardSummary extends WithCurrencyWarnings {
   open_opportunity_count: number
   open_opportunity_amount: number
   pending_approval_count: number
+  jst_month?: { amount: number; count: number; missing: number; unsupported: number } | null
   month_won_amount: number
   month_order_goods_amount: number
   month_order_logistics_amount: number

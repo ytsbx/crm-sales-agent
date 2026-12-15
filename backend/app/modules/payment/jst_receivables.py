@@ -196,6 +196,7 @@ async def list_order_receivables(session, user, *, order_no: str | None, page: i
         order = linked[root][0] if len(linked[root]) == 1 else None
         may_read_payment = bool(customer_name) and root not in unlinked_roots and not invalid_currency
         crm_received = None
+        overpaid = None
         jst_received = None
         received = None
         received_source = None
@@ -226,6 +227,7 @@ async def list_order_receivables(session, user, *, order_no: str | None, page: i
                     jst_received = exports[root][0]
                     jst_source = "jst_supply_export"
                 if warning := payment_warning({**snapshot, "amount": amount, "paid_amount": jst_received}):
+                    overpaid = jst_received - amount
                     issues.append(warning)
 
             if jst_received is not None:
@@ -264,6 +266,7 @@ async def list_order_receivables(session, user, *, order_no: str | None, page: i
             "received_source": received_source,
             "jst_paid_amount": display(jst_received) if jst_received is not None else None,
             "crm_confirmed_amount": display(crm_received) if crm_received is not None else None,
+            "overpaid_amount": display(overpaid) if overpaid is not None else None,
             "outstanding_amount": display(balance) if balance is not None else None,
             "legacy_order_id": legacy_order_id,
             "legacy_plan_amount": display(legacy_amount) if legacy_amount is not None else None,

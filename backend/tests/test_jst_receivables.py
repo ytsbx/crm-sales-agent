@@ -210,6 +210,7 @@ async def test_pure_jst_split_order_and_receivable_share_root_through_final_paym
         await check(2, '236.00', actual + '.00', due)
         bills = await list_order_receivables(session, SimpleNamespace(id=99, data_scope='all'),
                                              order_no=None, page=1, page_size=20)
+        assert bills["items"][0]["overpaid_amount"] == ("14.00" if due is None else None)
         assert any("实付超过整单应付 ¥14.00" in issue for issue in bills['items'][0]['issues']) == (due is None)
 
 

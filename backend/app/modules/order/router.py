@@ -466,6 +466,7 @@ async def list_jst_orders(
         linked = {key: value for key, value in linked.items() if value[0] in allowed_crm_ids}
     shipments, customer_ids, sales_ids, confirmed_goods, first_batches = {}, {}, {}, {}, {}
     receiver_hints: dict[str, dict[tuple[str, str], dict[str, str]]] = {}
+    staff_hints = {}
     if batches:
         batch_roots = {}
         child_links = {}
@@ -475,6 +476,8 @@ async def list_jst_orders(
             if str(batch.o_id) in linked:
                 child_links.setdefault(key, set()).add(linked[str(batch.o_id)])
             first_batches.setdefault(key, batch)
+            if (batch.sales_staff_name or "").strip():
+                staff_hints.setdefault(key, set()).add(batch.sales_staff_name.strip())
             shipments.setdefault(key, []).append(
                 {"id": batch.id, "outbound_no": str(batch.io_id), "status": batch.status,
                  "internal_order_no": str(batch.o_id),
@@ -528,6 +531,11 @@ async def list_jst_orders(
             })
             if customer_id is not None:
                 customers = {customer_id}
+        hints = staff_hints.get(order_id, set()).copy()
+        if (staff_name or "").strip():
+            hints.add(staff_name.strip())
+        if not salespeople and len(hints) == 1 and row.get("channel") == "线下批发":
+            row["unmatched_staff_name"] = next(iter(hints))
         if not salespeople and staff_name:
             user_id = await session.scalar(
                 select(JstSalesLink.user_id).where(JstSalesLink.jst_name == staff_name),

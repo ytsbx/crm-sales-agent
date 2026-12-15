@@ -23,6 +23,7 @@ interface JstReceivable {
   received_source: 'crm' | 'jst_legacy_sandbox' | 'jst_legacy_readonly' | 'jst_supply_export' | null
   jst_paid_amount: string | null
   crm_confirmed_amount: string | null
+  overpaid_amount?: string | null
   outstanding_amount: string | null
   quoted_freight: string | null
   order_freight: string | null
@@ -92,7 +93,10 @@ export default function JstReceivables({ canViewOrder }: { canViewOrder: boolean
             <div>{money(value)}</div>
 
           </> },
-        { title: '待收', dataIndex: 'outstanding_amount', align: 'right', render: money },
+        { title: '待收', dataIndex: 'outstanding_amount', align: 'right',
+          render: (value: string | null, row?: JstReceivable) => row?.overpaid_amount
+            ? <strong style={{ color: 'var(--semi-color-danger)' }}>超付 {money(row.overpaid_amount)}</strong>
+            : money(value) },
         { title: '核对状态', dataIndex: 'issues', render: (issues: string[], row?: JstReceivable) =>
           issues.length || row?.freight_note
             ? <Button size="small" theme="borderless" type="warning" onClick={() => row && setSelectedOrder(row.jst_order_id)}>待核对</Button>
@@ -102,7 +106,9 @@ export default function JstReceivables({ canViewOrder }: { canViewOrder: boolean
     {detail && <Modal title={`订单 ${detail.jst_order_id} · 整单应付`} visible footer={null}
       width={Math.min(780, window.innerWidth - 24)} onCancel={() => setSelectedOrder(null)}>
       <p className="workflow-guide">
-        应付 {money(detail.amount)}　{receivedLabel(detail)} {money(detail.received_amount)}　待收 {money(detail.outstanding_amount)}
+        应付 {money(detail.amount)}　{receivedLabel(detail)} {money(detail.received_amount)}　{detail.overpaid_amount
+          ? <strong style={{ color: 'var(--semi-color-danger)' }}>超付 {money(detail.overpaid_amount)}</strong>
+          : <>待收 {money(detail.outstanding_amount)}</>}
       </p>
       {detail.crm_confirmed_amount != null && detail.jst_paid_amount !== detail.crm_confirmed_amount &&
         <p className="workflow-guide">CRM 历史回款 {money(detail.crm_confirmed_amount)}</p>}

@@ -1,3 +1,4 @@
+import { ApiError } from '../../shared/api/client'
 import { OrderReview } from '../order/PurchaseSignals'
 import { AppPagination, useRememberedPageSize } from '../../shared/components/AppPagination'
 import { customerLevelLabel } from '../../shared/customer-level'
@@ -21,7 +22,6 @@ import {
   getDashboardTrend,
   getTeamSummary,
   type DashboardFreightRow,
-  type DashboardSummary,
   type FreightDetailKind,
   type DashboardTask,
   type TrendRow,
@@ -49,35 +49,8 @@ import { usePermissions } from '../../shared/hooks/permissions'
 const PRIORITY_LABEL: Record<string, string> = { high: '高优先级', normal: '普通', low: '低' }
 
 const money = (value?: number) => value === undefined ? '—' : `¥${Math.round(value).toLocaleString('zh-CN')}`
-const exactMoney = (value?: number) => formatMoney(toTwoDecimals(value ?? 0), 'CNY')
 const netGoodsDisplay = (value: string | null | undefined) =>
   value === null ? '待核实' : value === undefined ? '—' : formatMoney(value, 'CNY')
-
-function orderAmountBreakdown(summary: DashboardSummary): ReactNode {
-  if (summary.month_order_unverified_count > 0) {
-    return `${summary.month_order_unverified_count} 笔订单金额组成待核实`
-  }
-  return (
-    <span className="kpi-order-breakdown">
-      <span className="chip">订单签约额 · 货款 {exactMoney(summary.month_order_goods_amount)}</span>
-      <span className="kpi-order-breakdown__extra">
-        <span className="kpi-order-breakdown__term">
-          + 代收运费 {exactMoney(summary.month_order_logistics_amount)}
-        </span>
-        {summary.month_order_other_charge_amount ? (
-          <span className="kpi-order-breakdown__term">
-            + 其他 {exactMoney(summary.month_order_other_charge_amount)}
-          </span>
-        ) : null}
-        {summary.month_order_discount_amount ? (
-          <span className="kpi-order-breakdown__term">
-            + 优惠 {exactMoney(summary.month_order_discount_amount)}
-          </span>
-        ) : null}
-      </span>
-    </span>
-  )
-}
 
 function greeting() {
   const hour = Number(formatBeijingClock(new Date(), { hour: '2-digit' }))
@@ -215,7 +188,7 @@ function ShipmentBoardCard({ date }: { date: string }) {
       <Tabs type="line" activeKey={activeView} onChange={setView} tabList={tabs} />
       {query.isError ? (
         <div role="alert" className="wb-board__empty">
-          榜单加载失败
+          {query.error instanceof ApiError && query.error.status === 409 ? query.error.message : '榜单加载失败'}
           <Button size="small" theme="borderless" loading={query.isFetching} onClick={() => void query.refetch()}>
             重试
           </Button>
@@ -560,11 +533,13 @@ export default function WorkbenchPage() {
     },
     {
       label: '本月订单金额',
-      // 统计卡金额走整数（主人 2026-11-17 拍板的口径）：概览大数字只用来看量级，
-      // 加 .00 只会让六张卡显得啰嗦；带小数的账在单据页看。`money` 就是整数写法。
-      value: money(summary?.month_won_amount),
-      help: '本月创建的订单金额，按签约口径统计；不是商机的预估金额。',
-      hint: summary ? orderAmountBreakdown(summary) : '订单签约额 · —',
+      value: money(summary?.jst_month?.amount),
+      help: '按聚水潭下单日期汇总已同步的原单应付，分批只计一次，取消、换货和补发不计入。',
+      hint: summary?.jst_month ? [
+        `聚水潭 · 已计 ${summary.jst_month.count} 单`,
+        summary.jst_month.missing ? `${summary.jst_month.missing} 单金额待核` : '',
+        summary.jst_month.unsupported ? `${summary.jst_month.unsupported} 单币种不支持` : '',
+      ].filter(Boolean).join(' · ') : '—',
       tone: 'default',
       onClick: () => navigate('/orders'),
     },

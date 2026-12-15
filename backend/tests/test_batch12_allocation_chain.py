@@ -27,6 +27,8 @@ from app.modules.analytics import service as analytics
 from app.modules.settings import service as settings_service
 from app.modules.settings.model import SystemSetting
 from app.modules.task.model import Task
+from app.modules.order.jst_order_store import JstOrder
+from app.modules.shipment.model import JstShipment
 from app.modules.followup.model import FollowUp
 from app.modules.file.model import FileRecord
 
@@ -40,7 +42,7 @@ class AsyncSession(SyncSessionAsAsync):
 @pytest.fixture
 def case():
     engine=make_engine()
-    for model in (AuditLog,ApprovalInstance,SystemSetting,Task,FollowUp,FileRecord):
+    for model in (JstOrder,JstShipment,OrderShipmentBatch,AuditLog,ApprovalInstance,SystemSetting,Task,FollowUp,FileRecord):
         model.__table__.create(engine,checkfirst=True)
     with engine.connect() as conn:
         conn.connection.create_function('timezone',2,lambda tz,val: val)
@@ -541,3 +543,27 @@ async def test_payment_stats_node_count_matches_shared_rule(case, status, days, 
     assert responsible['overdue_count']==expected
     assert aging['overdue_amount']==100*expected
     assert aging['overdue_node_count']==responsible['overdue_count']
+
+
+@pytest.mark.anyio
+async def test_dashboard_jst_order_month_ignores_crm_children_and_service_orders(case):
+    raw, session, _, _ = case
+    for oid, fields in enumerate([
+        {"amount": "500", "paid_amount": "620"},
+        {"amount": "2000", "status": "Split"},
+        {"amount": "1000", "original_order_id": 2, "is_split": True},
+        {"amount": "500", "order_type": "补发订单,供销Plus"},
+        {"amount": "500", "order_type": "换货订单"},
+        {"amount": "500", "status": "Cancelled"},
+        {"amount": None}, {"amount": "1", "unsupported_currency": True},
+        {"amount": "1200"},
+    ], 1):
+        raw.add(JstOrder(order_id=oid, ordered_at=NOW, synced_at=NOW, payload=fields))
+    for i in (1, 2):
+        raw.add(JstShipment(shop_id="7", io_id=i, o_id=1, sales_owner_id=1, status="Confirmed", io_date=NOW))
+    raw.commit()
+    result = await analytics.dashboard_summary(session, make_user(1, data_scope="all", permissions=("order:view",)))
+    assert result["jst_month"] == {"amount": D(3700), "count": 3, "missing": 1, "unsupported": 1}
+    own = await analytics.monthly_jst_orders(session, NOW-timedelta(days=1), NOW+timedelta(days=1), [1])
+    assert own["amount"] == 500 and own["count"] == 1
+    assert (await analytics.dashboard_summary(session, USER))["jst_month"] is None

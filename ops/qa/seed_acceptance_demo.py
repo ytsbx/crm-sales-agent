@@ -16,6 +16,7 @@ from decimal import Decimal
 from sqlalchemy import delete, select, text
 
 from app.core.database import SessionLocal
+from app.core.timebase import to_business
 import app.modules.quote.model  # noqa: F401  注册 quote_versions，否则 jst_orders 外键解析失败
 from app.modules.order.jst_order_store import JstOrder
 from app.modules.shipment.model import JstShipment, JstShipmentItem
@@ -76,7 +77,8 @@ async def main():
                               sales_staff_name="张海涛", creator_name="系统同步",
                               attribution_status=row.get("attr", "unattributed"),
                               attribution_basis="店铺映射（验收模拟）" if row.get("attr") else None,
-                              raw={"io_id": row["io_id"], "status": "Confirmed"}))
+                              raw={"io_id": row["io_id"], "status": "Confirmed",
+                                   "created": to_business(shipped).strftime("%Y-%m-%d %H:%M:%S")}))
             s.add(JstShipmentItem(shipment_id=row["id"], ioi_id=row["id"] * 10, sku_id=DEMO_SKUS[0][0],
                                   name=DEMO_SKUS[0][1], qty=Decimal(row["qty"]),
                                   sale_price=Decimal(row["price"]),

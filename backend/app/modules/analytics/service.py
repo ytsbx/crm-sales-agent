@@ -618,6 +618,39 @@ async def freight_details(
     return result
 
 
+async def monthly_jst_orders(session, start, end, owner_ids):
+    """Sum only original orders in the viewer's scope, independent of shipment count."""
+    from app.modules.order.jst_order_read import assigned_orders_stmt, service_order_filter
+    from app.modules.order.jst_order_store import JstOrder
+    from app.modules.order.jst_paid import paid_value
+
+    payload = JstOrder.payload
+    stmt = select(payload["amount"].as_string(), payload["unsupported_currency"].as_boolean(),
+                  payload["currency"].as_string(), payload["is_split"].as_boolean()).where(
+        JstOrder.ordered_at >= start, JstOrder.ordered_at < end,
+        func.coalesce(payload["status"].as_string(), "").notin_(("Cancelled", "SentCancelled", "Delete", "Merged")),
+        ~service_order_filter(payload["order_type"].as_string()),
+        payload["original_order_id"].as_string().is_(None),
+    )
+    if owner_ids is not None:
+        stmt = stmt.where(JstOrder.order_id.in_(assigned_orders_stmt(owner_ids)))
+    total = Decimal(0)
+    counted = missing = unsupported = 0
+    for value, invalid_currency, currency, split_child in (await session.execute(stmt)).all():
+        if split_child:
+            continue
+        if invalid_currency or currency not in (None, "", "CNY"):
+            unsupported += 1
+            continue
+        amount = paid_value(value)
+        if amount is None:
+            missing += 1
+        else:
+            total += amount
+            counted += 1
+    return {"amount": _f(total), "count": counted, "missing": missing, "unsupported": unsupported}
+
+
 async def dashboard_summary(session: AsyncSession, user: CurrentUser) -> dict:
     now = datetime.now(UTC)
     # "本月"按**业务时区**取（§9.10 复审）：原来用 UTC 月初，北京时间凌晨那 8 小时
@@ -705,7 +738,12 @@ async def dashboard_summary(session: AsyncSession, user: CurrentUser) -> dict:
     ).one()
 
     month_sales_and_freight = None
+    jst_month = None
     if user.has("order:view"):
+        next_month = today.replace(day=1) + timedelta(days=32)
+        jst_month = await monthly_jst_orders(
+            session, month_start, business_day_start(next_month.year, next_month.month, 1), _dash_owner_ids,
+        )
         # 新单使用登记的货款退款；旧单没有拆分货款字段，从结算总额扣除已知运费。
         refund_goods = _goods_refund_expr()
         refund_query = _settled_returns(month_start).with_only_columns(
@@ -884,6 +922,7 @@ async def dashboard_summary(session: AsyncSession, user: CurrentUser) -> dict:
         "open_opportunity_count": int(open_count),
         "open_opportunity_amount": _f(open_amount),
         "pending_approval_count": int(pending_approval),
+        "jst_month": jst_month,
         "month_won_amount": _f(month_won_amount),
         "month_order_goods_amount": _f(month_order_goods_amount),
         "month_order_logistics_amount": _f(month_order_logistics_amount),

@@ -512,3 +512,26 @@ async def test_distributor_lookup_preserves_order_name_and_other_channels():
         ]
         await fill_distributor_names(SyncSessionAsAsync(raw), rows)
         assert [r.get("distributor_name") for r in rows] == ["订单名称", "名单名称", None]
+
+
+@pytest.mark.anyio
+async def test_unassigned_offline_staff_hint_requires_consistent_visible_batches():
+    engine = make_engine()
+    for model in (JstOrder, JstShipment, JstShipmentItem):
+        model.__table__.create(engine, checkfirst=True)
+    with Session(engine) as raw:
+        db = SyncSessionAsAsync(raw)
+        await import_orders(db, [_business_order(501), _business_order(502)],
+                            captured_at=datetime.now(UTC), offline_shop_ids={"7"})
+        for i, (oid, name) in enumerate([(501, "甲"), (502, "甲"), (502, "乙")], 1):
+            raw.add(JstShipment(id=i, io_id=i, o_id=oid, shop_id="7", status="Confirmed",
+                                io_date=datetime(2026, 12, 10, 5, tzinfo=UTC), sales_staff_name=name))
+        raw.commit()
+        result = await list_jst_orders(DAY, DAY, page=1, page_size=20, online_no=None,
+                                       user=SimpleNamespace(id=1, data_scope="all"), session=db)
+        rows = {row["order_id"]: row for row in result["data"]["items"]}
+        assert rows["501"]["unmatched_staff_name"] == "甲"
+        assert rows["501"]["salesperson_name"] is None
+        assert not rows["502"].get("unmatched_staff_name")
+        assert raw.get(JstShipment, 1).sales_owner_id is None
+    engine.dispose()
