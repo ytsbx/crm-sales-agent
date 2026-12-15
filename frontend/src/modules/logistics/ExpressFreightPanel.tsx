@@ -102,7 +102,7 @@ export default function ExpressFreightPanel({ quoteItems, onApply, initialSkuId,
     retry: false,
     queryFn: () => {
       const route = {origin, province, city: destination}
-      type Result = { options: {provider: string; total: number}[] }
+      type Result = { options: {provider: string; total: number}[]; unavailable?: {provider: string; reason: string}[] }
       if (weightOnly) {
         const {weight_kg, package_count} = packages[0]
         return api.post<Result>('/logistics/express-estimate', {...route, weight_kg, package_count})
@@ -111,6 +111,9 @@ export default function ExpressFreightPanel({ quoteItems, onApply, initialSkuId,
     },
   })
   const options = request && request === settled ? express.data?.options ?? [] : []
+  // 全部快递都不出价时，说明原因（超单票限重/限长），避免业务员误以为系统故障。
+  const rejectedReasons = request && request === settled
+    ? [...new Set((express.data?.unavailable ?? []).map(u => u.reason.replace(/^[^：]*：/, '')))] : []
   const contract = single?.parcel_contract
   const route = contract?.origin === origin && mode === 'single' ? contract.routes[province] : undefined
   const preferred = route && contract && Number(measurements.weight_kg) === Number(contract.reference_kg)
@@ -191,7 +194,9 @@ export default function ExpressFreightPanel({ quoteItems, onApply, initialSkuId,
             ? (invalidWeight.weight_kg.trim() ? `${invalidWeight.label}毛重须大于 0 且不超过 10000 kg，最多三位小数。` : `请填写${invalidWeight.label}毛重。`)
             : sizeError
           : request !== settled || express.isFetching ? '试算中…'
-          : express.isError ? '试算失败，请检查重量和尺寸。' : '当前包装和线路没有可用快递报价。'}</span>}
+          : express.isError ? '试算失败，请检查重量和尺寸。'
+          : rejectedReasons.length ? `${rejectedReasons.join('；')}。这票请按下方大件物流估算。`
+          : '当前包装和线路没有可用快递报价。'}</span>}
       </section>}
       {catalog.data?.freight_history_available === false
         ? <p className="freight-hint">当前环境尚未接入汇馨恒辉物流对账表。</p>

@@ -231,3 +231,25 @@ def test_dominant_billing_tier_scoped_to_valid_routes_and_source_weight():
     assert parcel_contract(sku.sku_code) is None
     assert parcel_contract('0030504')['reference_kg'] == '1.03'
     assert parcel_contract('N0171YG')['reference_kg'] == '0.8'
+
+
+def test_over_limit_parcels_are_rejected_instead_of_quoted():
+    """大件货不能出快递价：超单票限重、限长时必须给出原因而不是报价。"""
+    big = estimate(request(length_cm='120', width_cm='80', height_cm='100', weight_kg='300'))
+    assert big['options'] == []
+    capped = {u['provider']: u['reason'] for u in big['unavailable']}
+    for provider in ('金华申通', '金华韵达', '金华圆通'):
+        assert '超过表内单包计费重量范围' in capped[provider]
+    # 常规小件照旧出价，限制不能误伤
+    small = option('金华申通', length_cm='40', width_cm='30', height_cm='20', weight_kg='2')
+    assert small['amount'] == D('2.50')
+    # 超长件按单边限制挡下
+    long = estimate(request(length_cm='200', width_cm='10', height_cm='10', weight_kg='3'))
+    assert any(u['provider'] == '金华申通' and '长度限制' in u['reason'] for u in long['unavailable'])
+    # 山东中通的 50kg 口径：40kg 可发、55kg 不出价
+    assert any(o['provider'] == '山东中通'
+               for o in estimate(request(origin='山东', province='广东', length_cm='60', width_cm='50',
+                                         height_cm='40', weight_kg='40'))['options'])
+    assert not any(o['provider'] == '山东中通'
+                   for o in estimate(request(origin='山东', province='广东', length_cm='60', width_cm='50',
+                                             height_cm='40', weight_kg='55'))['options'])
