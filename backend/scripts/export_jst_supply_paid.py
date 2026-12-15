@@ -16,8 +16,9 @@ from sqlalchemy import select
 
 from app.core.database import SessionLocal, engine
 from app.core.timebase import business_day_start, today_business
-from app.modules.order.jst_paid import read_export, supply_paid_amounts
+from app.modules.order.jst_paid import read_export
 from app.modules.shipment.model import JstShipment
+from scripts.jst_paid_preflight import browser_candidates
 
 
 def bsk(*parts):
@@ -29,8 +30,18 @@ def bsk(*parts):
 
 
 def get_view(session):
-    state = json.loads(bsk("cooperate", "sync", "--session", session))
-    return state["context_id"], state["observation"]["text"]
+    # 切换页签时浏览器可能尚未生成新观察，只重读页面，不重放导出。
+    for attempt in range(6):
+        try:
+            state = json.loads(bsk("cooperate", "sync", "--session", session))
+        except RuntimeError as error:
+            if "still finishing" not in str(error) or attempt == 5:
+                raise
+        else:
+            if state.get("observation"):
+                return state["context_id"], state["observation"]["text"]
+        time.sleep(0.5)
+    raise RuntimeError("浏览器未返回可核对的页面")
 
 
 def wait_view(session, check, timeout=15):
@@ -71,7 +82,17 @@ def navigate_orders(session):
     time.sleep(1.5)
 
 
+def result_count(page):
+    match = re.search(r'总共 \d+ 页 (\d+) 条记录|每页记录数 共 (\d+)条 \d+/\d+页', page)
+    return int(match[1] or match[2]) if match else None
+
+
 def run_export(session, order_ids, downloads, inbox, dry_run):
+    context, page = get_view(session)
+    tabs = refs(page, r'tab "订单" \[unselected\]')
+    if tabs:
+        input_action(session, context, "click", tabs[0])
+        wait_view(session, lambda p: refs(p, r'tab "订单" \[selected\]'))
     context, field = wait_view(session, lambda p: refs(p, r'textbox "内部订单号"'))
     value = ",".join(map(str, sorted(order_ids)))
     try:
@@ -84,25 +105,26 @@ def run_export(session, order_ids, downloads, inbox, dry_run):
     bsk("press", "Enter", "--ref", field[0], "--session", session, "--context", context)
 
     def verify_scope(page):
-        count = re.search(r'总共 1 页 (\d+) 条记录', page)
+        count = result_count(page)
+        # Edge 只展示前 200 个字符。最终按完整 Excel 单号集合校验。
         filter_matches = any(
-            line.rstrip().endswith(f'="{value}"')
+            line.rstrip().endswith((f'="{value}"', f'="{value[:200]}"'))
             for line in page.splitlines() if 'textbox "内部订单号"' in line
         )
-        if count is None or not filter_matches or not 0 < int(count[1]) <= len(order_ids):
+        if count != len(order_ids) or not filter_matches:
             return None
         found = {int(n) for n in re.findall(r'(?m)^\s*StaticText "(\d{7,})"\s*$', page)}
         visible_matches = found & order_ids
-        return (int(count[1]), visible_matches) if visible_matches else None
+        return (count, visible_matches) if visible_matches else None
 
-    _, (matched_count, visible_matches) = wait_view(session, verify_scope)
+    _, (matched_count, _) = wait_view(session, verify_scope)
     print(f"筛出 {matched_count}/{len(order_ids)} 单", flush=True)
-    context, launch = wait_view(session, lambda p: refs(p, r'button "导出订单"\s*$'))
+    context, launch = wait_view(session, lambda p: refs(p, r'button "导出订单"(?: \[ctx: .*\])?\s*$'))
     input_action(session, context, "click", launch[-1])
 
     def expected_export(page):
         buttons = refs(page, r'button "导出所有符合条件的订单"\s*$')
-        return buttons if f"总共 1 页 {matched_count} 条记录" in page else None
+        return buttons if result_count(page) == matched_count else None
 
     context, trigger = wait_view(session, expected_export)
     input_action(session, context, "click", trigger[0])
@@ -121,7 +143,7 @@ def run_export(session, order_ids, downloads, inbox, dry_run):
                 values = read_export(path)
             except (BadZipFile, ValueError, OSError):
                 continue
-            if len(values) != matched_count or not visible_matches <= values.keys() <= order_ids:
+            if set(values) != order_ids:
                 continue
             print("已验文件", path.name, f"{len(values)} 单，已付合计 {sum(values.values()):.2f}", flush=True)
             if dry_run:
@@ -144,15 +166,21 @@ def run_export(session, order_ids, downloads, inbox, dry_run):
 
 async def missing_orders(day):
     end = day + timedelta(days=1)
-    try:
-        async with SessionLocal() as session:
-            ids = set((await session.execute(select(JstShipment.o_id).where(
+    async with SessionLocal() as session:
+        ids = set((await session.execute(select(JstShipment.o_id).where(
                 JstShipment.status == "Confirmed", JstShipment.order_type.contains("供销"),
                 JstShipment.io_date >= business_day_start(day.year, day.month, day.day),
                 JstShipment.io_date < business_day_start(end.year, end.month, end.day),
                 JstShipment.o_id.is_not(None),
             ).distinct())).scalars())
-            return ids - (await supply_paid_amounts(session, ids)).keys()
+        return ids
+
+
+async def plan(args):
+    try:
+        ids = set(args.orders) if args.orders else await missing_orders(
+            args.date or today_business() - timedelta(days=1))
+        return await browser_candidates(ids, persist=not (args.list_only or args.dry_run))
     finally:
         await engine.dispose()
 
@@ -172,21 +200,21 @@ def main():
     if not args.list_only and (not args.browser or not args.inbox or not args.inbox.is_dir()
                                or not args.download_dir.is_dir()):
         parser.error("导出需提供已连接的浏览器和现有的本地目录")
-    orders = sorted(set(args.orders) if args.orders else asyncio.run(missing_orders(
-        args.date or today_business() - timedelta(days=1),
-    )))
-    if orders and orders[0] <= 0:
+    if any(not 0 < oid < 2**63 for oid in args.orders):
         parser.error("内部订单号必须是正整数")
+    orders = asyncio.run(plan(args))
     print(f"本次待核对 {len(orders)} 单", flush=True)
     if args.list_only:
         return
-    for offset in range(0, len(orders), 20):
-        session = json.loads(bsk("session", "start", "--browser", args.browser, "--json"))["session_id"]
-        try:
-            navigate_orders(session)
-            run_export(session, set(orders[offset:offset + 20]), args.download_dir, args.inbox, args.dry_run)
-        finally:
-            bsk("session", "stop", session)
+    if not orders:
+        return
+    session = json.loads(bsk("session", "start", "--browser", args.browser, "--json"))["session_id"]
+    try:
+        navigate_orders(session)
+        for offset in range(0, len(orders), 100):
+            run_export(session, set(orders[offset:offset + 100]), args.download_dir, args.inbox, args.dry_run)
+    finally:
+        bsk("session", "stop", session)
 
 
 if __name__ == "__main__":

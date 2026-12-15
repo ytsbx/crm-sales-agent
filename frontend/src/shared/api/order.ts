@@ -726,10 +726,6 @@ export interface OrderDraft {
 }
 export function listOrderDrafts(query: { opportunity_id?: number; status?: string; page?: number; page_size?: number } = {}) { return api.get<PageResult<OrderDraft>>('/order-drafts', query) }
 export function getOrderDraft(id: number) { return api.get<OrderDraft>(`/order-drafts/${id}`) }
-export function getOrderDraftSource(source: { quote_version_id?: number; inquiry_id?: number }) { return api.get<import('./sample').SampleSourcePreview>('/order-drafts/source', source) }
-export function createOrderDraft(payload: Record<string, unknown> | null, sourceId: string) {
-  return createWithRetry<OrderDraft>('/order-drafts', payload, sourceId)
-}
 export function updateOrderDraft(id: number, payload: Record<string, unknown>) { return api.patch<OrderDraft>(`/order-drafts/${id}`, payload) }
 /** 作废草稿：软作废，明细/审计/已生成文件都保留。 */
 export function cancelOrderDraft(id: number, reason: string) {

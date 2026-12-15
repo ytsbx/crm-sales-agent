@@ -93,7 +93,7 @@
 }
 
 .jst-orders-table {
-  min-width: 1042px;
+  min-width: 884px;
 }
 
 /* 列宽按定义分配，不让长文案把表体撑宽（否则表头表体错位、底部多出横向滚动条） */

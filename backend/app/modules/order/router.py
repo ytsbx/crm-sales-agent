@@ -562,7 +562,7 @@ async def get_jst_order_detail(
     from app.modules.order.jst_repeat import repeat_info
     from app.modules.order.jst_order_read import assigned_orders_stmt
     from app.modules.order.jst_order_store import JstOrder, grouped_outbound, original_order_id, shipment_order_fields
-    from app.modules.order.jst_paid import supply_paid_amounts
+    from app.modules.order.jst_paid import exported_supply_totals, needs_supply_export
     from app.modules.order.jst_overpayment import payment_warning
     from app.modules.shipment.model import JstShipment, JstShipmentItem
     from app.modules.shipment.service import order_link_map
@@ -600,8 +600,13 @@ async def get_jst_order_detail(
         order = None
     payload = (order.payload or {}) if order else shipment_order_fields(batches[0])
     paid_amount = payload.get("paid_amount")
-    if order is None and not snapshot_restricted and payload.get("channel") == "供销分销":
-        paid_amount = money_text((await supply_paid_amounts(session, {root})).get(root))
+    if not snapshot_restricted and needs_supply_export(payload if order else {}, batches):
+        totals = (await exported_supply_totals(session, {root})).get(root)
+        if totals:
+            if paid_amount is None:
+                paid_amount = money_text(totals[0])
+            if payload.get("amount") is None:
+                payload = {**payload, "amount": money_text(totals[1])}
 
     items_map: dict[int, list[dict]] = {}
     if batches:
@@ -657,7 +662,7 @@ async def get_jst_order_detail(
 
     return ok({
         "order_id": str(root),
-        "payment_warning": payment_warning(payload) if order else None,
+        "payment_warning": payment_warning({**payload, "paid_amount": paid_amount}) if order else None,
         "has_order_snapshot": order is not None,
         "order_snapshot_restricted": snapshot_restricted,
         "repeat": await repeat_info(session, order, batches[0].customer_id, owner_ids)

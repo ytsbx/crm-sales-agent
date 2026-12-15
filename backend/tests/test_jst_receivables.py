@@ -47,7 +47,7 @@ async def test_confirmed_batches_update_one_receivable_and_keep_existing_confirm
     assert (await listing())["total"] == 0
     await upsert_shipment(session, first, now=MOMENT)
     item, = (await listing())["items"]
-    assert (item["amount"], item["confirmed_batches"], item["outstanding_amount"]) == ("118.00", 1, "18.00")
+    assert (item["amount"], item["confirmed_batches"], item["outstanding_amount"]) == ("236.00", 1, "136.00")
     assert (item["received_amount"], item["received_source"]) == ("100.00", "jst_legacy_readonly")
 
     await upsert_shipment(session, second, now=MOMENT)
@@ -98,10 +98,10 @@ async def test_confirmed_batches_update_one_receivable_and_keep_existing_confirm
                                    "items": [{"ioi_id": 1020, "sale_price": "50", "qty": "2", "sale_amount": "100"}]},
                           now=MOMENT)
     item, = (await listing())["items"]
-    assert (item["amount"], item["outstanding_amount"]) == ("228.00", "128.00")
+    assert (item["amount"], item["outstanding_amount"]) == ("236.00", "136.00")
     await upsert_shipment(session, {**second, "status": "Cancelled"}, now=MOMENT)
     item, = (await listing())["items"]
-    assert (item["amount"], item["outstanding_amount"]) == ("118.00", "18.00")
+    assert (item["amount"], item["outstanding_amount"]) == ("236.00", "136.00")
 
     db.get(JstOrder, 701).payload = {"is_split": True}
     db.flush()
@@ -135,7 +135,7 @@ async def test_confirmed_batches_update_one_receivable_and_keep_existing_confirm
     db.flush()
     item, = (await listing())["items"]
     assert (item["received_amount"], item["outstanding_amount"]) == ("236.00", "0.00")
-    for source_amount, expected in [(None, None), ("-1", None), ("0", "118.00")]:
+    for source_amount, expected in [(None, None), ("-1", None), ("0", "236.00")]:
         updated_at += timedelta(minutes=1)
         await import_shipped_orders(
             session, [{**original, "paid_amount": source_amount}], captured_at=updated_at,
@@ -196,7 +196,7 @@ async def test_pure_jst_split_order_and_receivable_share_root_through_final_paym
                     items=[{'ioi_id': i*10, 'sale_price': '54', 'qty': '2', 'sale_amount': '108'}])
         await upsert_shipment(session, batch, now=MOMENT)
         await upsert_shipment(session, batch, now=MOMENT)
-        await check(i, '118.00' if i == 1 else '236.00', '100.00', '18.00' if i == 1 else '136.00')
+        await check(i, '236.00', '100.00', '136.00')
     paid = dict(order_id='700', ordered_at=MOMENT.isoformat(), shop_id='1001', shop='线下批发',
                 status='Split', amount='236', freight='20', paid_amount='236')
     for _ in range(2):
@@ -211,3 +211,49 @@ async def test_pure_jst_split_order_and_receivable_share_root_through_final_paym
         bills = await list_order_receivables(session, SimpleNamespace(id=99, data_scope='all'),
                                              order_no=None, page=1, page_size=20)
         assert any("实付超过整单应付 ¥14.00" in issue for issue in bills['items'][0]['issues']) == (due is None)
+
+
+@pytest.mark.anyio
+async def test_supply_export_once_per_root_and_api_zero_wins(ledger, tmp_path):
+    from openpyxl import Workbook
+    from app.modules.integration.model import ExternalRecord
+    from app.modules.order.jst_paid import ingest_export
+    from app.modules.shipment.model import JstShipment
+
+    db, session = ledger
+    for model in (JstOrder, PaymentRecord, ReceivablePlan, ExternalRecord):
+        model.__table__.create(session.get_bind(), checkfirst=True)
+    db.add(Customer(id=31, name="隔离供销客户"))
+    for io in (901, 902, 902):
+        await upsert_shipment(session, row(io, o_id=800, order_type="供销Plus"), now=MOMENT)
+    db.query(JstShipment).update({"customer_id": 31})
+    db.commit()
+    book = Workbook()
+    book.active.append(["内部订单号", "已付金额", "币种", "应付金额"])
+    book.active.append([800, 65, "CNY", 200])
+    path = tmp_path / "supply.xlsx"
+    book.save(path)
+    for _ in range(2):
+        await ingest_export(session, path)
+
+    async def current():
+        result = await list_order_receivables(session, SimpleNamespace(id=99, data_scope="all"),
+                                              order_no="800", page=1, page_size=20)
+        item, = result["items"]
+        return item
+
+    item = await current()
+    assert item["received_source"] == "jst_supply_export"
+    assert (item["confirmed_batches"], item["received_amount"], item["outstanding_amount"]) == (2, "65.00", "135.00")
+    order = JstOrder(order_id=800, ordered_at=MOMENT, synced_at=MOMENT,
+                     payload={"channel": "供销分销", "paid_amount": "0"})
+    db.add(order)
+    db.commit()
+    assert (await current())["outstanding_amount"] == "200.00"
+    order.payload = {"channel": "供销分销", "paid_amount": "200"}
+    db.commit()
+    assert (await current())["outstanding_amount"] == "0.00"
+    order.payload = {"channel": "供销分销", "amount": "200"}
+    db.query(ExternalRecord).update({"currency": "USD"})
+    db.commit()
+    assert (await current())["received_amount"] is None

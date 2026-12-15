@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Button, Input, Modal, Table } from '@douyinfe/semi-ui'
 import { useQuery } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../../shared/api/client'
 import { emptyTextNode } from '../../shared/components/EmptyState'
 import { formatMoney } from '../../shared/components/money'
@@ -20,7 +20,7 @@ interface JstReceivable {
   confirmed_batches: number
   amount: string | null
   received_amount: string | null
-  received_source: 'crm' | 'jst_legacy_sandbox' | 'jst_legacy_readonly' | null
+  received_source: 'crm' | 'jst_legacy_sandbox' | 'jst_legacy_readonly' | 'jst_supply_export' | null
   jst_paid_amount: string | null
   crm_confirmed_amount: string | null
   outstanding_amount: string | null
@@ -33,10 +33,11 @@ interface JstReceivable {
   batches: Batch[]
 }
 
-const money = (value: string | null) => value == null ? '待核对' : formatMoney(value, 'CNY')
+const money = (value: string | null) => value == null ? '—' : formatMoney(value, 'CNY')
 const RECEIVED_LABEL = {
   crm: 'CRM 已确认回款',
   jst_legacy_sandbox: '聚水潭沙箱实付',
+  jst_supply_export: '聚水潭实付（网页补查）',
   jst_legacy_readonly: '聚水潭实付',
 }
 
@@ -44,8 +45,10 @@ const receivedLabel = (row?: JstReceivable) =>
   row?.received_source ? RECEIVED_LABEL[row.received_source] : '已收'
 
 export default function JstReceivables({ canViewOrder }: { canViewOrder: boolean }) {
-  const [input, setInput] = useState('')
-  const [orderNo, setOrderNo] = useState('')
+  const [params] = useSearchParams()
+  const initial = params.get('order') ?? ''
+  const [input, setInput] = useState(initial)
+  const [orderNo, setOrderNo] = useState(initial)
   const [page, setPage] = useState(1)
   const [selectedOrder, setSelectedOrder] = useState<string | null>(null)
   const query = useQuery({
@@ -73,36 +76,36 @@ export default function JstReceivables({ canViewOrder }: { canViewOrder: boolean
       dataSource={query.data?.items ?? []}
       loading={query.isFetching}
       pagination={{ currentPage: page, pageSize: 20, total: query.data?.total ?? 0, onPageChange: setPage }}
-      empty={emptyTextNode(query, '没有符合条件的出库应收', '已确认的出库会自动计入对应订单。')}
+      empty={emptyTextNode(query, '没有符合条件的整单应付', '首次确认出库后，按原订单显示金额。')}
       columns={[
         { title: '聚水潭订单号', dataIndex: 'jst_order_id', render: (id: string) =>
           canViewOrder ? <Link to={`/orders/jst/${id}`}>{id}</Link> : id },
         { title: '客户', dataIndex: 'customer_name', render: (name: string | null) => name ?? '待认领' },
-        { title: '已确认出库', dataIndex: 'confirmed_batches', render: (count: number, row?: JstReceivable) =>
+        { title: '明细', dataIndex: 'confirmed_batches', render: (count: number, row?: JstReceivable) =>
           <Button theme="borderless" onClick={() => row && setSelectedOrder(row.jst_order_id)}>
             查看 {count} 批
           </Button> },
-        { title: '出库应收', dataIndex: 'amount', align: 'right', render: (value: string | null) =>
+        { title: '整单应付', dataIndex: 'amount', align: 'right', render: (value: string | null) =>
           <strong>{money(value)}</strong> },
-        { title: '已收金额', dataIndex: 'received_amount', align: 'right',
-          render: (value: string | null, row?: JstReceivable) => <>
+        { title: '聚水潭实付', dataIndex: 'received_amount', align: 'right',
+          render: (value: string | null) => <>
             <div>{money(value)}</div>
-            {row?.received_source && <small>{receivedLabel(row)}</small>}
+
           </> },
         { title: '待收', dataIndex: 'outstanding_amount', align: 'right', render: money },
         { title: '核对状态', dataIndex: 'issues', render: (issues: string[], row?: JstReceivable) =>
           issues.length || row?.freight_note
-            ? <span role="status">{[...issues, row?.freight_note].filter(Boolean).join('、')}</span>
+            ? <Button size="small" theme="borderless" type="warning" onClick={() => row && setSelectedOrder(row.jst_order_id)}>待核对</Button>
             : '已核对' },
       ]}
     />
-    {detail && <Modal title={`订单 ${detail.jst_order_id} · 出库应收`} visible footer={null}
+    {detail && <Modal title={`订单 ${detail.jst_order_id} · 整单应付`} visible footer={null}
       width={Math.min(780, window.innerWidth - 24)} onCancel={() => setSelectedOrder(null)}>
       <p className="workflow-guide">
-        应收 {money(detail.amount)}　{receivedLabel(detail)} {money(detail.received_amount)}　待收 {money(detail.outstanding_amount)}
+        应付 {money(detail.amount)}　{receivedLabel(detail)} {money(detail.received_amount)}　待收 {money(detail.outstanding_amount)}
       </p>
       {detail.crm_confirmed_amount != null && detail.jst_paid_amount !== detail.crm_confirmed_amount &&
-        <p className="workflow-guide">聚水潭实付 {money(detail.jst_paid_amount)}</p>}
+        <p className="workflow-guide">CRM 历史回款 {money(detail.crm_confirmed_amount)}</p>}
       {(detail.order_freight != null || detail.freight_note) && <p className="workflow-guide">
         {detail.quoted_freight != null && <>报价代收运费 {money(detail.quoted_freight)}　</>}
         聚水潭原单运费 {detail.order_freight == null ? '未提供' : money(detail.order_freight)}

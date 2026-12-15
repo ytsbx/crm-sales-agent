@@ -152,7 +152,7 @@ export default function JstOrdersPage() {
   const [pageSize, setPageSize] = useRememberedPageSize()
   const [mine, setMine] = useState(false)
   const [includeCancelled, setIncludeCancelled] = useState(false)
-  const [sort, setSort] = useState<'newest' | 'oldest'>('newest')
+  const sort = 'newest'
   const queryClient = useQueryClient()
   const { can } = usePermissions()
   const canClaim = can('customer:update') || can('customer:assign')
@@ -251,10 +251,10 @@ export default function JstOrdersPage() {
   return (
     <div className="page-container">
       {queueOpen && <ShipmentClaimQueue initial={{ kind: 'customer' }} onClose={() => setQueueOpen(false)} />}
-      <PageHeader title="订单中心" subtitle="聚水潭已确认出库的业务订单"
+      <PageHeader title="订单中心" subtitle="按首批出库日期查询，点击订单号查看报价和出库明细"
         extra={<div style={{ display: 'flex', gap: 8 }}>
           <Button size="small" theme="light" type="primary" onClick={() => setQueueOpen(true)}>待认领</Button>
-          <Button size="small" theme="light" onClick={() => setLinksOpen(true)}>对照维护</Button>
+          <Button size="small" theme="light" onClick={() => setLinksOpen(true)}>归属设置</Button>
           <Button size="small" theme="light"
             onClick={() => exportShipments({ date_from: filters.date_from, date_to: filters.date_to, status: 'Confirmed' })}>导出出货明细</Button>
         </div>} />
@@ -297,9 +297,6 @@ export default function JstOrdersPage() {
             onChange={(event) => { setMine(!!event.target.checked); setPage(1) }}>只看我的</Checkbox>
           <Checkbox checked={includeCancelled}
             onChange={(event) => { setIncludeCancelled(!!event.target.checked); setPage(1) }}>含已取消</Checkbox>
-          <Select aria-label="首批出库时间排序" value={sort} style={{ width: 142 }}
-            optionList={[{ label: '出库时间从新到旧', value: 'newest' }, { label: '出库时间从旧到新', value: 'oldest' }]}
-            onChange={(value) => { setSort(value === 'oldest' ? 'oldest' : 'newest'); setPage(1) }} />
         </form>
         {orders.isError && <Banner type="warning" description={orders.error.message} />}
         {orders.data && <div className="jst-orders-meta">
@@ -309,39 +306,29 @@ export default function JstOrdersPage() {
             <Button size="small" theme="light" type="primary" onClick={() => {
               const rows = (orders.data?.items ?? []).filter((row) => selectedKeys.includes(row.order_id))
               openClaim(rows)
-            }}>批量挂客户</Button>
+            }}>批量认领</Button>
             <Button size="small" theme="borderless" onClick={() => setSelectedKeys([])}>清空</Button>
           </div>}
         </div>}
         {!orders.isError && <div className="jst-orders-scroll"><Table<JstOrder> className="jst-orders-table" size="small" rowKey="order_id" dataSource={orders.data?.items ?? []}
-          rowSelection={{
+          rowSelection={canClaim ? {
             selectedRowKeys: selectedKeys,
             onChange: (keys) => setSelectedKeys(keys as (string | number)[]),
             getCheckboxProps: (row: JstOrder) => ({
               // 已经有客户的单不用勾：勾了也不会重复挂
               disabled: !canClaim || row.customer_name != null || claimableBatches(row).length === 0,
             }),
-          }}
+          } : undefined}
           loading={orders.isFetching} pagination={false} empty={mine || scope === 'self'
             ? '当前条件下没有归属给你的订单'
             : includeCancelled ? '当前条件下没有已出库订单' : '当前条件下没有已出库订单，可勾选「含已取消」查询'}
           columns={[
-            { title: '订单号', dataIndex: 'order_id', width: 162,
+            { title: '订单号', dataIndex: 'order_id', width: 158,
               render: (value: string, row: JstOrder) => row.origin === 'jst'
                 // 2026-12-11 主人：订单号点进去是独立详情页，出库信息一页看全
                 ? <><Link className="jst-orders-number-link" to={`/orders/jst/${row.order_id}`}>{value}</Link><PurchaseTags info={signals.data?.[row.order_id]} /></>
                 : <Link className="jst-orders-number-link" to={`/orders/${row.crm_order_id}`}>{row.order_no}</Link> },
-            { title: <span className="jst-orders-shop">店铺</span>, dataIndex: 'shop', width: 140,
-              render: (name: string | null) => <span className="jst-orders-shop" title={name ?? undefined}>{name || '—'}</span> },
-            { title: '首批出库时间', dataIndex: 'first_shipped_at', width: 182,
-              render: (value: string | null) => <time className="jst-orders-time">{value || '—'}</time> },
-            { title: '出库状态', dataIndex: 'status', width: 118,
-              render: (value: string | null) => {
-                const cancelled = value ? CANCELLED_STATUS[value] : undefined
-                return <StatusDot label={cancelled ?? '已出库'} tone={cancelled ? 'grey' : 'green'} />
-              } },
-            { title: '业务类型', dataIndex: 'channel', width: 88 },
-            { title: <div style={{ width: '100%', textAlign: 'left' }}>客户</div>, dataIndex: 'customer_name', align: 'left' as const, width: 174,
+            { title: <div style={{ width: '100%', textAlign: 'left' }}>客户</div>, dataIndex: 'customer_name', align: 'left' as const, width: 190,
               render: (_: string | null, row: JstOrder) => {
                 if (row.customer_name) return <div style={{ textAlign: 'left' }} title={row.customer_name}>{row.customer_name}</div>
                 if (row.origin !== 'jst') return <span className="jst-orders-muted">—</span>
@@ -364,6 +351,12 @@ export default function JstOrdersPage() {
                 : row.import_operator
                   ? <span className="jst-orders-muted" title={`聚水潭导入账号：${row.import_operator}；只是提示，不代表业绩归属`}>导入：{row.import_operator}</span>
                   : assignee(null) },
+            { title: '首批出库', dataIndex: 'first_shipped_at', width: 124,
+              render: (value: string | null, row: JstOrder) => <div title={value ?? undefined}>
+                {value?.slice(0, 10) || '—'}
+                {row.status && CANCELLED_STATUS[row.status] &&
+                  <StatusDot label={CANCELLED_STATUS[row.status]} tone="grey" />}
+              </div> },
             { title: <span className="jst-orders-column-title">整单应付 <HelpTip forLabel="整单应付"
               text="聚水潭原订单的应付金额。每笔订单显示一次，空值表示接口未提供。" /></span>, width: 102, align: 'right',
               render: (_: unknown, row: JstOrder) => numCell(
@@ -371,7 +364,12 @@ export default function JstOrdersPage() {
               ) },
             { title: <span className="jst-orders-column-title">出库进度 <HelpTip forLabel="出库进度"
               text="批次和商品数量均按已确认出库统计。" /></span>,
-              width: 114, render: (_: unknown, row: JstOrder) => <OutboundProgress {...row} /> },
+              width: 150, render: (_: unknown, row: JstOrder) => <OutboundProgress {...row} /> },
+            ...(can('payment:view') ? [{
+              title: '回款', width: 88, render: (_: unknown, row: JstOrder) =>
+                row.origin === 'jst' && !CANCELLED_STATUS[row.status ?? '']
+                  ? <Link to={`/receivables?order=${row.order_id}`}>查待收</Link> : '—',
+            }] : []),
           ]} /></div>}
         {/* 2026-12-11 主人：分页常驻，不管多少条都要显示（含总数），不再以 20 条为门槛 */}
         {orders.data && <div className="jst-orders-pagination">

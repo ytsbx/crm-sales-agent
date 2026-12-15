@@ -9,7 +9,7 @@ from app.core.data_scope import scoped_owner_ids
 from app.core.timebase import to_business
 from app.modules.customer.model import Customer
 from app.modules.order.jst_order_store import JstOrder, confirmed_outbound_filters, original_order_id, shipment_order_key
-from app.modules.order.jst_paid import paid_value
+from app.modules.order.jst_paid import exported_supply_totals, needs_supply_export, paid_value
 from app.modules.order.jst_overpayment import payment_warning
 from app.modules.order.model import SalesOrder
 from app.modules.payment import jst_legacy_sandbox
@@ -159,13 +159,32 @@ async def list_order_receivables(session, user, *, order_no: str | None, page: i
                  .where(ReceivablePlan.order_id.in_(crm_order_ids), ReceivablePlan.status != "cancelled",
                         ReceivablePlan.currency == "CNY").group_by(ReceivablePlan.order_id))).all())
 
+    # Only an exact original order may use an export. Never sum payments across slips.
+    export_ids = set()
+    for root, slips in batch_map.items():
+        data = snapshots.get(root) or {}
+        if root not in unlinked_roots and needs_supply_export(data, slips):
+            export_ids.add(root)
+    exports = await exported_supply_totals(session, export_ids)
+
     rows = []
     for root in ids:
         source = batch_map[root]
         if not source:  # A concurrent cancellation can remove this order between the reads.
             continue
         snapshot = snapshots.get(root) or {}
-        amount, issues, entries = summarize_batches(source, snapshot)
+        _, _, entries = summarize_batches(source, snapshot)
+        issues = []
+        amount = paid_value(snapshot.get("amount"))
+        invalid_currency = (snapshot.get("unsupported_currency") or snapshot.get("currency") not in (None, "CNY", "RMB")
+                            or any((batch.raw or {}).get("currency") not in (None, "", "CNY", "RMB") for batch in source))
+        if invalid_currency:
+            amount = None
+            issues.append("订单币种不支持，仅接受人民币")
+        elif snapshot.get("amount") is None and root in exports:
+            amount = exports[root][1]
+        if amount is None and not issues:
+            issues.append("聚水潭整单应付待核")
         if root in unlinked_roots:
             amount = None
             issues.append("拆单尚未核对到聚水潭原订单")
@@ -175,7 +194,7 @@ async def list_order_receivables(session, user, *, order_no: str | None, page: i
         if not customer_name:
             issues.append("出库客户归属待核")
         order = linked[root][0] if len(linked[root]) == 1 else None
-        may_read_payment = bool(customer_name) and root not in unlinked_roots
+        may_read_payment = bool(customer_name) and root not in unlinked_roots and not invalid_currency
         crm_received = None
         jst_received = None
         received = None
@@ -203,13 +222,13 @@ async def list_order_receivables(session, user, *, order_no: str | None, page: i
                     pass
             else:
                 jst_received = paid_value(snapshot.get("paid_amount"))
-                if warning := payment_warning(snapshot):
+                if snapshot.get("paid_amount") is None and root in exports:
+                    jst_received = exports[root][0]
+                    jst_source = "jst_supply_export"
+                if warning := payment_warning({**snapshot, "amount": amount, "paid_amount": jst_received}):
                     issues.append(warning)
 
-            if crm_received is not None:
-                received = crm_received
-                received_source = "crm"
-            elif jst_received is not None:
+            if jst_received is not None:
                 received = jst_received
                 received_source = jst_source
             if jst_received is None:

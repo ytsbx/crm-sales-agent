@@ -1,3 +1,4 @@
+import { usePermissions } from '../../shared/hooks/permissions'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Banner, Button, Table } from '@douyinfe/semi-ui'
@@ -149,6 +150,7 @@ const FIELD_EMPTY = '—'
 
 export default function JstOrderDetailPage() {
   const { orderId } = useParams<{ orderId: string }>()
+  const { can } = usePermissions()
   const navigate = useNavigate()
   const detail = useQuery({
     queryKey: ['jst-order-detail', orderId],
@@ -191,39 +193,20 @@ export default function JstOrderDetailPage() {
       )}
       <SectionCard title="订单信息" accent="var(--crm-color-primary)">
         <div className="jst-order-kv">
-          <div><span>订单号</span><strong>{order.order_id}</strong></div>
-          <div><span>线上单号</span><strong>{order.online_order_no || FIELD_EMPTY}</strong></div>
-          <div><span>店铺</span><strong>{order.shop || FIELD_EMPTY}</strong></div>
-          <div><span>下单时间</span><strong>{order.ordered_at || '未同步'}</strong></div>
-          <div>
-            <span>订单状态</span>
-            <strong>
-              {order.status
-                ? <StatusDot label={ORDER_STATUS[order.status] ?? order.status} tone={ORDER_TONE[order.status]} />
-                : FIELD_EMPTY}
-            </strong>
+          <div><span>客户</span><strong>{order.customer_name || '待认领'}</strong></div>
+          <div><span>业务员</span><strong>{order.salesperson_name || '待确认'}</strong></div>
+          <div><span>整单应付</span><strong>{money(order.amount)}</strong></div>
+          <div><span>聚水潭实付</span><strong>{money(order.paid_amount)}</strong>
+            {can('payment:view') && <Link to={`/receivables?order=${order.order_id}`}>查待收</Link>}
           </div>
-          <div><span>业务类型</span><strong>{order.channel || FIELD_EMPTY}</strong></div>
-          <div><span>客户</span><strong>{order.customer_name || '暂无客户线索'}</strong></div>
-          <div>
-            <span>业务员</span>
-            <strong>
-              {order.salesperson_name
-                || (order.sales_staff_name ? `导入：${order.sales_staff_name}` : '待确认')}
-            </strong>
-          </div>
-          <div><span>分销商</span><strong>{order.distributor_name || FIELD_EMPTY}</strong></div>
-          <div><span>整单应付</span><strong>{order.has_order_snapshot ? money(order.amount) : '未同步'}</strong></div>
-          <div><span>聚水潭记录实付</span><strong>{money(order.paid_amount)}</strong></div>
-          <div><span>付款时间</span><strong>{order.paid_at || (order.has_order_snapshot ? FIELD_EMPTY : '未同步')}</strong></div>
-          <div>
-            <span>关联 CRM 单</span>
-            <strong>
-              {order.crm_order_id != null
-                ? <Link to={`/orders/${order.crm_order_id}`}>{order.crm_order_no}</Link>
-                : FIELD_EMPTY}
-            </strong>
-          </div>
+          {order.status && <div><span>订单状态</span>
+            <StatusDot label={ORDER_STATUS[order.status] ?? order.status} tone={ORDER_TONE[order.status]} />
+          </div>}
+          {order.distributor_name && <div><span>分销商</span><strong>{order.distributor_name}</strong></div>}
+          {order.online_order_no && <div><span>线上单号</span><strong>{order.online_order_no}</strong></div>}
+          {order.crm_order_id != null && <div><span>历史订单</span>
+            <Link to={`/orders/${order.crm_order_id}`}>{order.crm_order_no || order.crm_order_id}</Link>
+          </div>}
         </div>
       </SectionCard>
 
@@ -324,10 +307,7 @@ export default function JstOrderDetailPage() {
           />
         </SectionCard>
       )}
-      <SectionCard title="退货与退款">
-        {(order.after_sales ?? []).length === 0 ? (
-          <p className="jst-orders-muted">暂无已同步的售后记录。</p>
-        ) : (
+      {!!order.after_sales?.length && <SectionCard title="退货与退款">
           <Table<AfterSale>
             rowKey="case_id"
             dataSource={order.after_sales}
@@ -347,8 +327,7 @@ export default function JstOrderDetailPage() {
               { title: '更新时间', dataIndex: 'modified_at', render: (v: string | null) => v || FIELD_EMPTY },
             ]}
           />
-        )}
-      </SectionCard>
+      </SectionCard>}
     </div>
   )
 }

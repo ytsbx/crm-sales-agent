@@ -33,7 +33,7 @@ def paid_value(value):
     return parsed if parsed.is_finite() and 0 <= parsed < 10**14 and parsed == round(parsed, 4) else None
 
 
-def read_export(path: Path) -> dict[int, Decimal]:
+def read_export(path: Path, *, dues: dict[int, Decimal] | None = None) -> dict[int, Decimal]:
     amounts = {}
     workbook = load_workbook(path, read_only=True, data_only=True)
     try:
@@ -43,6 +43,7 @@ def read_export(path: Path) -> dict[int, Decimal]:
             if "内部订单号" not in headings or "已付金额" not in headings:
                 raise ValueError("导出表缺少内部订单号或已付金额")
             id_col, amount_col = headings.index("内部订单号"), headings.index("已付金额")
+            due_col = headings.index("应付金额") if "应付金额" in headings else None
             type_col = headings.index("订单类型") if "订单类型" in headings else None
             currency_col = headings.index("币种") if "币种" in headings else None
             for row in rows:
@@ -59,6 +60,11 @@ def read_export(path: Path) -> dict[int, Decimal]:
                 order_id = int(key)
                 if order_id in amounts and amounts[order_id] != amount:
                     raise ValueError(f"订单 {order_id} 的已付金额存在冲突")
+                if dues is not None and due_col is not None and row[due_col] is not None:
+                    due = paid_value(row[due_col])
+                    if due is None or dues.get(order_id, due) != due:
+                        raise ValueError(f"订单 {order_id} 的应付金额无效或冲突")
+                    dues[order_id] = due
                 amounts[order_id] = amount
     finally:
         workbook.close()
@@ -67,7 +73,8 @@ def read_export(path: Path) -> dict[int, Decimal]:
 
 async def ingest_export(session, path: Path) -> int:
     captured = datetime.fromtimestamp(path.stat().st_mtime, UTC)
-    amounts = read_export(path)
+    dues = {}
+    amounts = read_export(path, dues=dues)
     # 只保存本地已有供销出库凭据的订单金额。
     insert = sqlite_insert if session.get_bind().dialect.name == "sqlite" else pg_insert
     order_ids = list(amounts)
@@ -79,6 +86,8 @@ async def ingest_export(session, path: Path) -> int:
         facts = []
         for oid in ids:
             payload = {"order_id": str(oid), "paid_amount": str(amounts[oid]), "file_name": path.name}
+            if oid in dues:
+                payload["amount"] = str(dues[oid])
             fact = dict(system_type=SYSTEM, shop_id="*", object_type=EXPORT_KIND, dedupe_key=str(oid),
                         external_id=str(oid), amount=amounts[oid], currency="CNY", payload=payload,
                         first_seen_at=captured, last_seen_at=captured)
@@ -106,15 +115,33 @@ async def supply_paid_amounts(session, order_ids: set[int]) -> dict[int, Decimal
             value = paid_value(payload.get("paid_amount"))
             if value is not None:
                 amounts[oid] = value
-    missing = order_ids - amounts.keys()
-    if missing:
-        exported = (await session.execute(select(ExternalRecord.external_id, ExternalRecord.amount).where(
-            ExternalRecord.system_type == SYSTEM, ExternalRecord.object_type == EXPORT_KIND,
-            ExternalRecord.external_id.in_([str(oid) for oid in missing]),
-            ExternalRecord.amount.is_not(None),
-        ))).all()
-        amounts.update((int(oid), value) for oid, value in exported)
+    amounts.update(await exported_supply_payments(session, order_ids - amounts.keys()))
     return amounts
+
+
+def needs_supply_export(snapshot, slips):
+    types = [slip.order_type for slip in slips if slip.order_type]
+    return ((snapshot.get("paid_amount") is None or snapshot.get("amount") is None)
+            and snapshot.get("channel") in (None, "供销分销")
+            and not snapshot.get("unsupported_currency") and snapshot.get("currency") in (None, "CNY", "RMB")
+            and bool(types) and all("供销" in kind for kind in types))
+
+
+async def exported_supply_payments(session, ids: set[int]) -> dict[int, Decimal]:
+    return {oid: pair[0] for oid, pair in (await exported_supply_totals(session, ids)).items()}
+
+
+async def exported_supply_totals(session, ids: set[int]) -> dict[int, tuple[Decimal, Decimal | None]]:
+    if not ids:
+        return {}
+    rows = (await session.execute(select(ExternalRecord.external_id, ExternalRecord.amount, ExternalRecord.payload).where(
+        ExternalRecord.system_type == SYSTEM, ExternalRecord.object_type == EXPORT_KIND,
+        ExternalRecord.shop_id == "*", ExternalRecord.currency == "CNY",
+        ExternalRecord.dedupe_key == ExternalRecord.external_id,
+        ExternalRecord.external_id.in_([str(oid) for oid in ids]),
+    ))).all()
+    return {int(oid): (value, paid_value((payload or {}).get("amount")))
+            for oid, raw, payload in rows if (value := paid_value(raw)) is not None}
 
 
 async def refresh_supply_orders() -> None:

@@ -1468,7 +1468,7 @@ export default function OrderDetailPage() {
   })()
   const hasUnreceived = Number(unreceivedAmount) > 0
   const waitingForPayment = `待收款 ${formatMoney(unreceivedAmount, order.currency)}`
-  const canRegisterPayment = canManage || canPayment
+  const canRegisterPayment = !order.jst_o_id && (canManage || canPayment)
   const receivableTotal = order.total_amount_exact ?? order.total_amount
   const generateBlocked = planBlockedReasons('installments', generateRows, receivableTotal)
   const generationError = generateMutation.error
@@ -1476,7 +1476,7 @@ export default function OrderDetailPage() {
     && (generationError.status === 400 || generationError.status === 422)
   const generationUnconfirmed = generationError?.message.startsWith('暂未确认这次保存的结果。')
   const hasReceivablePlan = Boolean(receivables?.length)
-  const canGenerateReceivables = canPayment && !orderCancelled && receivablesQuery.isSuccess && !receivables?.length
+  const canGenerateReceivables = !order.jst_o_id && canPayment && !orderCancelled && receivablesQuery.isSuccess && !receivables?.length
   const unplannedReceivableCents = (() => {
     try {
       return paymentCents(receivableTotal) - (receivables ?? []).reduce(
@@ -1486,7 +1486,7 @@ export default function OrderDetailPage() {
       return 0n
     }
   })()
-  const canAddReceivable = canPayment && !orderCancelled && receivablesQuery.isSuccess
+  const canAddReceivable = !order.jst_o_id && canPayment && !orderCancelled && receivablesQuery.isSuccess
     && Boolean(receivables?.length) && unplannedReceivableCents > 0n
   const newReceivableDay = calendarDay(newReceivable?.date)
   const newReceivableAmount = newReceivable?.amount.trim() ?? ''
@@ -2598,7 +2598,8 @@ export default function OrderDetailPage() {
             <>
               <div className="toolbar">
                 <p className="workflow-guide">
-                  {orderCancelled ? '订单已取消，不能新增应收或登记回款。'
+                  {order.jst_o_id ? <Link to={`/receivables?order=${order.jst_o_id}`}>查看聚水潭订单应收和实付</Link>
+                    : orderCancelled ? '订单已取消，不能新增应收或登记回款。'
                     : !receivablesQuery.isSuccess ? '应收计划记录每期应收多少钱、什么时候收。'
                       : !receivables?.length ? (canPayment ? '先按客户约定生成各期应收。' : '请财务先建立应收计划。')
                         : '客户打款后，在对应期点「登记回款」。同一期可以分多次收，财务确认后才计入已收金额。'}

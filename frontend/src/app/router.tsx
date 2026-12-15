@@ -15,8 +15,6 @@ import { loginUrl } from '../shared/safe-url'
 // 成块（`app/lazyPage.tsx` 里统一带了加载态、失败重试与"发版后旧资源"的处理），
 // 图表、Excel 等重依赖只跟着用到它们的页面走。
 //
-// 注意：同一个页面组件被多条路由复用（例：`OrderListPage` 同时服务
-// `/orders` 与 `/receivables`），`lazyPage` 对同一个 loader 只会取一次块。
 // ---------------------------------------------------------------------------
 const CustomerSurveyPage = lazyPage(() => import('../modules/satisfaction/CustomerSurveyPage'))
 const LoginPage = lazyPage(() => import('../modules/auth/LoginPage'))
@@ -117,7 +115,7 @@ export const router = createBrowserRouter([
       { path: 'shipment-board', element: <Navigate to="/orders?section=performance" replace /> },
       { path: 'order-drafts', element: <OrderDraftsPage /> },
       { path: 'order-drafts/:id', element: <OrderDraftsPage /> },
-      { path: 'receivables', element: <OrderListPage initialTab="jst-receivables" /> },
+      { path: 'receivables', element: <OrderListPage /> },
       { path: 'inquiries', element: <KnowledgePage /> },
       { path: 'documents', element: <DocumentsPage /> },
       { path: 'documents/generate', element: <ContractBuilderPage /> },
