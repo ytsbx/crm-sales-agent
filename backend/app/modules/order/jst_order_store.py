@@ -184,6 +184,21 @@ async def import_shipped_orders(session, records: list[dict], *, captured_at: da
     )
 
 
+async def fill_distributor_names(session, rows):
+    from app.modules.shipment.model import JstDrpPartner
+
+    missing = [row for row in rows if row.get("channel") == "供销分销"
+               and row.get("distributor_id") and not (row.get("distributor_name") or "").strip()]
+    if not missing:
+        return
+    ids = {str(row["distributor_id"]) for row in missing}
+    names = dict((await session.execute(
+        select(JstDrpPartner.drp_co_id, JstDrpPartner.name).where(JstDrpPartner.drp_co_id.in_(ids))
+    )).all())
+    for row in missing:
+        row["distributor_name"] = (names.get(str(row["distributor_id"])) or "").strip() or None
+
+
 def shipment_order_fields(batch: JstShipment) -> dict:
     fields = {
         "online_order_no": batch.so_id,

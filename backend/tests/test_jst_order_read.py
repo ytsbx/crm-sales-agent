@@ -420,8 +420,9 @@ async def test_order_sync_only_stores_shipped_orders_and_backfills_delayed_outbo
 
 @pytest.mark.anyio
 async def test_shipped_only_order_without_snapshot_lists_once_and_opens_detail():
+    from app.modules.shipment.model import JstDrpPartner
     engine = make_engine()
-    for model in (JstOrder, JstShipment, JstShipmentItem, JstDrpLink, ExternalRecord):
+    for model in (JstOrder, JstShipment, JstShipmentItem, JstDrpLink, ExternalRecord, JstDrpPartner):
         model.__table__.create(engine, checkfirst=True)
     with Session(engine) as raw:
         db = SyncSessionAsAsync(raw)
@@ -429,7 +430,7 @@ async def test_shipped_only_order_without_snapshot_lists_once_and_opens_detail()
         second_shipped_at = first_shipped_at + timedelta(days=1)
         order_id = 7169517
         raw.add_all([
-            JstShipment(id=61, io_id=13839417, o_id=order_id, shop_id="7", shop_name="供销验收店",
+            JstShipment(id=61, io_id=13839417, drp_co_id_from="11180715", o_id=order_id, shop_id="7", shop_name="供销验收店",
                         order_type="普通订单,供销Plus", status="Confirmed", sales_owner_id=2,
                         io_date=first_shipped_at),
             JstShipment(id=62, io_id=13839418, o_id=order_id, shop_id="7", status="Confirmed",
@@ -456,11 +457,16 @@ async def test_shipped_only_order_without_snapshot_lists_once_and_opens_detail()
             return (await list_jst_orders(day, day, page=1, page_size=1, online_no=keyword,
                                           user=user, session=db, include_cancelled=False))["data"]
 
+        unknown, = (await listed(owner))["items"]
+        assert unknown["distributor_id"] == "11180715" and not unknown.get("distributor_name")
+        raw.add(JstDrpPartner(drp_co_id="11180715", name="测试分销商"))
+        raw.commit()
         for keyword in (None, str(order_id), "13839417", "供销验收店"):
             listing = await listed(owner, keyword=keyword)
             row, = listing["items"]
             assert listing["total"] == 1 and not listing["has_next"]
             assert row["order_id"] == str(order_id)
+            assert row["distributor_name"] == "测试分销商"
             assert row["has_order_snapshot"] is False and row["ordered_at"] is None
             assert row["channel"] == "供销分销" and row["shop"] == "供销验收店"
             assert [batch["outbound_no"] for batch in row["shipments"]] == ["13839417", "13839418"]
@@ -469,6 +475,7 @@ async def test_shipped_only_order_without_snapshot_lists_once_and_opens_detail()
         assert (await listed(owner, DAY + timedelta(days=1)))["total"] == 0
         assert (await listed(stranger, keyword=str(order_id)))["total"] == 0
         detail = (await get_jst_order_detail(order_id, owner, db))["data"]
+        assert detail["distributor_name"] == "测试分销商"
         assert detail["has_order_snapshot"] is False and detail["amount"] is None
         assert detail["paid_amount"] == "49.0000" and detail["paid_at"] is None
         assert [batch["outbound_no"] for batch in detail["shipments"]] == ["13839417", "13839418"]
@@ -486,3 +493,22 @@ async def test_shipped_only_order_without_snapshot_lists_once_and_opens_detail()
         assert updated["total"] == 1 and updated["items"][0]["has_order_snapshot"] is True
         assert updated["items"][0]["first_shipped_at"] == detail["first_shipped_at"]
     engine.dispose()
+
+
+@pytest.mark.anyio
+async def test_distributor_lookup_preserves_order_name_and_other_channels():
+    from app.modules.order.jst_order_store import fill_distributor_names
+    from app.modules.shipment.model import JstDrpPartner
+
+    engine = make_engine()
+    JstDrpPartner.__table__.create(engine, checkfirst=True)
+    with Session(engine) as raw:
+        raw.add(JstDrpPartner(drp_co_id="123", name="名单名称"))
+        raw.flush()
+        rows = [
+            dict(channel="供销分销", distributor_id=123, distributor_name="订单名称"),
+            dict(channel="供销分销", distributor_id=123, distributor_name=" "),
+            dict(channel="线下批发", distributor_id="123"),
+        ]
+        await fill_distributor_names(SyncSessionAsAsync(raw), rows)
+        assert [r.get("distributor_name") for r in rows] == ["订单名称", "名单名称", None]

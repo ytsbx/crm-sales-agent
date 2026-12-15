@@ -433,7 +433,7 @@ async def list_jst_orders(
     include_cancelled: bool = True,
 ):
     """按首批已确认出库时间列出聚水潭订单。"""
-    from app.modules.order.jst_order_store import grouped_outbound, read_orders, shipment_order_fields
+    from app.modules.order.jst_order_store import fill_distributor_names, grouped_outbound, read_orders, shipment_order_fields
     from app.modules.shipment.model import JstSalesLink, JstShipmentItem
     from app.modules.shipment.service import order_link_map, resolve_customer
     from app.modules.user.model import User
@@ -508,6 +508,9 @@ async def list_jst_orders(
         order_id = row["order_id"]
         if not row["has_order_snapshot"] and order_id in first_batches:
             row.update(shipment_order_fields(first_batches[order_id]))
+    await fill_distributor_names(session, rows)
+    for row in rows:
+        order_id = row["order_id"]
         crm_id, crm_no = linked.get(order_id, (None, None))
         buyer_id = row.pop("buyer_id", None)
         row.pop("original_order_id", None)
@@ -561,7 +564,7 @@ async def get_jst_order_detail(
     from app.modules.order.jst_after_sales import after_sales_for_order
     from app.modules.order.jst_repeat import repeat_info
     from app.modules.order.jst_order_read import assigned_orders_stmt
-    from app.modules.order.jst_order_store import JstOrder, grouped_outbound, original_order_id, shipment_order_fields
+    from app.modules.order.jst_order_store import JstOrder, fill_distributor_names, grouped_outbound, original_order_id, shipment_order_fields
     from app.modules.order.jst_paid import exported_supply_totals, needs_supply_export
     from app.modules.order.jst_overpayment import payment_warning
     from app.modules.shipment.model import JstShipment, JstShipmentItem
@@ -598,7 +601,8 @@ async def get_jst_order_detail(
     snapshot_restricted = owner_ids is not None and any(batch.o_id != root for batch in batches)
     if snapshot_restricted:
         order = None
-    payload = (order.payload or {}) if order else shipment_order_fields(batches[0])
+    payload = dict(order.payload or {}) if order else shipment_order_fields(batches[0])
+    await fill_distributor_names(session, [payload])
     paid_amount = payload.get("paid_amount")
     if not snapshot_restricted and needs_supply_export(payload if order else {}, batches):
         totals = (await exported_supply_totals(session, {root})).get(root)
