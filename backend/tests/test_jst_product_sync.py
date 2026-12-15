@@ -23,6 +23,7 @@ from app.modules.product import name_changes as name_svc
 from app.modules.product.field_overrides import has_manual_override, mark_manual_override
 from app.modules.product.schema import SkuCreate
 from app.modules.product.jst_catalog_read import parse_page
+from app.modules.product.service import serialize_sku
 from conftest import make_engine, SyncSessionAsAsync
 from conftest import make_user
 
@@ -51,7 +52,7 @@ async def test_import_replay_and_three_field_allowlist_preserve_manual_data(cata
     await session.commit()
     sku = db.scalars(select(Sku)).one()
     product = db.scalars(select(Product)).one()
-    assert sku.unit == '' and sku.weight == Decimal('999') and sku.carton_extra_labor_cost is None
+    assert sku.unit == '箱' and sku.weight == Decimal('999') and sku.carton_extra_labor_cost is None
     assert product.name == '款式 STYLE-A'
     assert sku.source_image_url == raw['pic']
     price = db.scalars(select(ProductCost)).one()
@@ -87,6 +88,9 @@ async def test_weight_default_overwrites_and_manual_flag_goes_pending(catalog):
     await session.commit()
     sku = db.scalars(select(Sku)).one()
     assert sku.weight == Decimal('3.800')
+    assert sku.unit_net_weight == Decimal('3.800')
+    sku.unit_gross_weight = Decimal('4.500')
+    sku.carton_weight = Decimal('20.000')
 
     mark_manual_override(sku, 'weight', user_id=9)
     await session.commit()
@@ -94,6 +98,7 @@ async def test_weight_default_overwrites_and_manual_flag_goes_pending(catalog):
     await session.commit()
     assert result == {'created': 0, 'updated': 1, 'skipped': 0}
     assert sku.weight == Decimal('3.800')
+    assert sku.unit_net_weight == Decimal('3.900')
     pending = db.scalars(select(ProductNameChange)).one()
     assert pending.field_name == 'weight' and pending.status == 'pending'
 
@@ -107,6 +112,10 @@ async def test_weight_default_overwrites_and_manual_flag_goes_pending(catalog):
     assert (await sync.apply_records(session, [record(weight='4.0')]))['updated'] == 1
     await session.commit()
     assert sku.weight == Decimal('4.000')
+    assert sku.unit_net_weight == Decimal('4.000')
+    assert (await sync.apply_records(session, [record(weight=''), record()]))['updated'] == 0
+    assert sku.unit_net_weight == Decimal('4.000')
+    assert (sku.unit_gross_weight, sku.carton_weight) == (Decimal('4.500'), Decimal('20.000'))
 
 
 @pytest.mark.anyio
@@ -163,7 +172,7 @@ def test_missing_or_repeated_pagination_is_not_treated_as_empty_success():
 
 
 @pytest.mark.anyio
-async def test_jst_specification_fills_missing_value_without_overwriting(catalog):
+async def test_jst_specification_refreshes_existing_value_and_preserves_on_blank(catalog):
     db, session = catalog
     await sync.apply_records(session, [record()])
     rows = parse_page({'page_index': 1, 'has_next': False, 'datas': [record(properties_value=' 65*50CM ')]}, 1)['records']
@@ -171,8 +180,77 @@ async def test_jst_specification_fills_missing_value_without_overwriting(catalog
     await session.commit()
     sku = db.scalars(select(Sku)).one()
     assert sku.specification == '65*50CM'
-    await sync.apply_records(session, [record(properties_value='70*50CM')])
-    assert sku.specification == '65*50CM'
+    mark_manual_override(sku, 'specification', user_id=9)
+    await session.commit()
+    updated = record(properties_value=' 70*50CM ')
+    assert (await sync.apply_records(session, [updated]))['updated'] == 1
+    await session.commit()
+    assert sku.specification == '70*50CM'
+    assert (await sync.apply_records(session, [updated, record(), record(properties_value='  ')]))['updated'] == 0
+    await session.commit()
+    assert sku.specification == '70*50CM'
+
+
+@pytest.mark.anyio
+async def test_jst_catalog_sku_color_and_unit_follow_source(catalog):
+    db, session = catalog
+    initial = record(color='蓝色', short_name=' 小号 ', unit=' 一个 ')
+    page = parse_page({'page_index': 1, 'has_next': False, 'datas': [initial]}, 1)
+    assert 'short_name' not in page['records'][0]
+    assert (await sync.apply_records(session, page['records']))['created'] == 1
+    await session.commit()
+    sku = db.scalars(select(Sku)).one()
+    product = db.get(Product, sku.product_id)
+    product.short_name = '款式简称'
+    mark_manual_override(sku, 'material', user_id=9)
+    await session.commit()
+    assert (sku.color, sku.unit) == ('蓝色', '个')
+
+    changed = record(color='绿色', short_name='中号', unit='套')
+    assert (await sync.apply_records(session, [changed]))['updated'] == 1
+    await session.commit()
+    assert (await sync.apply_records(session, [
+        changed, record(), record(color=' ', short_name=None, unit='无' * 17),
+    ]))['updated'] == 0
+    db.expire(sku)
+    payload = serialize_sku(sku)
+    assert (payload['color'], payload['unit']) == ('绿色', '套')
+    assert 'jst_short_name' not in payload
+    assert product.short_name == '款式简称'
+    assert has_manual_override(sku, 'material')
+
+
+def test_jst_bundle_does_not_adopt_regular_sku_fields():
+    bundle = record(color='绿色', short_name='中号', unit='套', items=[])
+    data = {'page_index': 1, 'has_next': False, 'datas': [bundle]}
+    rows = parse_page(data, 1, kind='bundle')['records']
+    normalized = sync.normalize_record(bundle, kind='bundle')
+    for field in ('color', 'unit'):
+        assert field not in rows[0]
+        assert field not in normalized
+
+
+@pytest.mark.anyio
+async def test_jst_sku_remark_is_independent_and_respects_missing_source_field(catalog):
+    db, session = catalog
+    await sync.apply_records(session, [record()])
+    sku = db.scalars(select(Sku)).one()
+    product = db.get(Product, sku.product_id)
+    product.remark = '产品备注'
+    await session.commit()
+
+    source = {'page_index': 1, 'has_next': False, 'datas': [record(remark=' SKU 分规格说明 ')]}
+    rows = parse_page(source, 1)['records']
+    assert (await sync.apply_records(session, rows))['updated'] == 1
+    await session.commit()
+    assert sku.jst_remark == 'SKU 分规格说明'
+    assert product.remark == '产品备注'
+
+    await sync.apply_records(session, [record()])
+    assert sku.jst_remark == 'SKU 分规格说明'
+    await sync.apply_records(session, [record(remark=None)])
+    assert sku.jst_remark is None
+    assert product.remark == '产品备注'
 
 
 @pytest.mark.parametrize('field', ['unit_package_volume','carton_length','carton_width','carton_height','carton_weight'])
@@ -254,16 +332,26 @@ async def test_api_permissions_and_synced_product_read_only(catalog, monkeypatch
         app.dependency_overrides[get_current_user]=lambda:make_user(101,roles=('salesperson',),permissions=('product:view','product:manage'))
         assert (await client.patch(f'/skus/{sku.id}',json={'name':'不允许覆盖来源名称'})).status_code==409
         assert (await client.patch(f'/skus/{sku.id}',json={'sku_code':'MANUAL'})).status_code==409
+        assert (await client.patch(f'/skus/{sku.id}', json={'color': '红色'})).status_code == 409
+        assert (await client.patch(f'/skus/{sku.id}', json={'unit': '箱'})).status_code == 409
+        assert (await client.patch(f'/skus/{sku.id}', json={'unit_net_weight': '1.100'})).status_code == 409
         assert (await client.patch(f'/products/{product.id}',json={'name':'商品通用名称'})).status_code==409
         result=await client.patch(f'/skus/{sku.id}',json={'weight':'0.123','outer_carton_code':'BOX-1'})
         assert result.status_code==409
         assert sku.carton_extra_labor_cost is None and sku.outer_carton_code is None
         assert not sku.manual_fields and not product.manual_fields
-        local_edit = await client.patch(f'/skus/{sku.id}', json={'carton_qty': 24, 'color': '红色', 'unit_gross_weight': '1.250', 'unit_net_weight': '1.100', 'material_attributes': {'pvc_thickness': 0.3}})
+        local_edit = await client.patch(f'/skus/{sku.id}', json={'carton_qty': 24, 'unit_gross_weight': '1.250', 'material_attributes': {'pvc_thickness': 0.3}})
         assert local_edit.status_code == 200
-        assert sku.carton_qty == 24 and sku.color == '红色'
+        assert sku.carton_qty == 24
         assert local_edit.json()['data']['material_attributes'] == {'pvc_thickness': 0.3}
-        await sync.apply_records(session, [record()])
+        await sync.apply_records(session, [record(color='蓝色', short_name='蓝款', unit='一个', weight='1.100')])
+        await session.commit()
+        detail = await client.get(f'/skus/{sku.id}')
+        assert detail.status_code == 200
+        synced = detail.json()['data']
+        assert (synced['color'], synced['unit']) == ('蓝色', '个')
+        assert 'jst_short_name' not in synced
+        assert Decimal(str(synced['unit_net_weight'])) == Decimal('1.100')
         assert sku.unit_net_weight == Decimal('1.100')
         assert sku.material_attributes == {'pvc_thickness': 0.3}
         assert (await client.get('/product-writebacks')).status_code == 404
@@ -380,5 +468,6 @@ async def test_auto_override_groups_notification_by_product(catalog, monkeypatch
     assert call['business_type'] == 'product_jst_auto_update'
     assert 'SKU 名称' in call['content']
     assert 'SKU 图片' in call['content']
+    assert '手工修改' not in call['content']
     # 2026-12-12 口径对齐：cost_price 的显示名从「出厂价」更正为「成本价」。
     assert '成本价' in call['content']

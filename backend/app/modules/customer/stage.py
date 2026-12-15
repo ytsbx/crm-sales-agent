@@ -20,6 +20,7 @@ from datetime import timedelta
 
 from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.core.draft_visibility import private_draft
 from app.core.timebase import now_business
@@ -142,7 +143,7 @@ async def historical_order_counts_map(
     if not customer_ids:
         return {}
     from app.modules.order.model import SalesOrder
-    from app.modules.order.jst_order_store import JstOrder
+    from app.modules.order.jst_order_store import JstOrder, original_order_id, shipment_order_key
     from app.modules.shipment.model import JstShipment
     from app.modules.shipment.service import VOID_STATUSES
 
@@ -156,22 +157,24 @@ async def historical_order_counts_map(
     )
     counts = {int(cid): int(count) for cid, count in rows}
     cancelled = (*VOID_STATUSES, "SentCancelled")
-    counted_in_crm = select(SalesOrder.id).where(
+    key = shipment_order_key()
+    linked_snapshot = aliased(JstOrder)
+    counted_in_crm = select(SalesOrder.id).outerjoin(
+        linked_snapshot, cast(linked_snapshot.order_id, String) == SalesOrder.jst_o_id,
+    ).where(
         SalesOrder.customer_id == JstShipment.customer_id,
-        SalesOrder.jst_o_id == cast(JstShipment.o_id, String),
+        or_(SalesOrder.jst_o_id == cast(key, String), original_order_id(linked_snapshot) == key),
         SalesOrder.status != "cancelled",
-    ).exists()
-    cancelled_source_order = select(JstOrder.order_id).where(
-        JstOrder.order_id == JstShipment.o_id,
-        JstOrder.payload["status"].as_string().in_(cancelled),
-    ).exists()
+    ).correlate(JstOrder, JstShipment).exists()
+    status = JstOrder.payload["status"].as_string()
     external_rows = await session.execute(
-        select(JstShipment.customer_id, func.count(JstShipment.o_id.distinct()))
+        select(JstShipment.customer_id, func.count(key.distinct()))
+        .outerjoin(JstOrder, JstOrder.order_id == JstShipment.o_id)
         .where(
             JstShipment.customer_id.in_(customer_ids),
             JstShipment.o_id > 0,
             JstShipment.status.notin_(cancelled),
-            ~cancelled_source_order,
+            or_(status.is_(None), status.not_in(cancelled)),
             ~counted_in_crm,
         )
         .group_by(JstShipment.customer_id)

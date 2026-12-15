@@ -81,6 +81,7 @@ from app.modules.integration.vocab import (
     RESOLUTION_TAKE_EXTERNAL,
 )
 from app.modules.product.model import Product, Sku, SkuFieldAuthority, SkuIdentitySource, SkuMasterVersion
+from app.modules.product.source_fields import require_source_readonly
 
 #: SKU 的**关键字段**白名单。只有这里的字段允许被确认动作写回 `skus`。
 #: 为什么必须是白名单而不是"来什么写什么"：外部系统多给一个字段（比如 id、
@@ -1633,6 +1634,9 @@ async def confirm_sku_diff(
                 )
             incoming = normalize_field_value(diff.field_name, diff.incoming_value)
             _ensure_sku_text_fits(diff.field_name, incoming)
+            if ((sku.jst_id or sku.jst_bundle_code)
+                    and _normalize_for_compare(incoming) != _normalize_for_compare(local_value(sku, diff.field_name))):
+                require_source_readonly([diff.field_name], is_sku=True, is_catalog_sku=bool(sku.jst_id))
             row, _changed = await _confirm_field(
                 session,
                 sku=sku,
@@ -1655,6 +1659,8 @@ async def confirm_sku_diff(
             if not new_code:
                 raise AppError(ErrorCode.PARAM_ERROR, "差异里没有新编码，无法改码", 422)
             _ensure_sku_text_fits("sku_code", new_code)
+            if (sku.jst_id or sku.jst_bundle_code) and new_code != sku.sku_code:
+                require_source_readonly(["sku_code"], is_sku=True)
             clash = (
                 await session.execute(
                     select(Sku).where(Sku.sku_code == new_code, Sku.id != sku.id)
@@ -1672,6 +1678,8 @@ async def confirm_sku_diff(
             applied = True
             detail = {"old_code": old_code, "new_code": new_code}
         elif resolution == RESOLUTION_DISABLE_LOCAL:
+            if (sku.jst_id or sku.jst_bundle_code) and sku.status != "disabled":
+                require_source_readonly(["status"], is_sku=True)
             sku.status = "disabled"
             await session.flush()
             applied = True
@@ -2160,8 +2168,8 @@ def saved_quote_fields(sku: Sku, product: Product | None) -> dict[str, str | Non
 
 
 def missing_quote_fields(values: dict) -> list[str]:
-    # 部分商品没有规格；名称与单位必须足以识别正式报价中的商品。
-    return [MASTER_FIELDS[field] for field in ("name", "unit") if not _norm_text(values.get(field)).strip()]
+    # 规格、计量单位均可留空，禁止猜测商品单位。
+    return [] if _norm_text(values.get("name")).strip() else [MASTER_FIELDS["name"]]
 
 
 async def saved_quote_fields_by_sku(session: AsyncSession, sku_ids: set[int]) -> dict[int, dict]:

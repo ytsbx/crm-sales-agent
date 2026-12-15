@@ -5,13 +5,14 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { emptyText } from '../../shared/hooks/emptyText'
-import { Button, Input, Select, Table, Tabs, Toast } from '@douyinfe/semi-ui'
+import { Button, Input, Modal, Select, Table, Tabs, Toast } from '@douyinfe/semi-ui'
 
 import {
   getPendingProductNameChangeCount,
   listProducts,
   getJstProductSync,
   runJstProductSync,
+  updateProduct,
 } from '../../shared/api/product'
 import { listDictionaries, type DictionaryItemRow } from '../../shared/api/settings'
 import PageHeader from '../../shared/components/PageHeader'
@@ -30,6 +31,14 @@ const UNCATEGORIZED_FILTER = '__uncategorized__'
 
 const PRODUCT_MANAGE_PERMISSION_REASON =
   '产品导出需要「产品管理」权限；请联系管理员开通或由产品负责人操作。'
+
+const CATEGORY_FIELDS = [
+  { field: 'product_category_code', label: '产品大类' },
+  { field: 'style_category_code', label: '款式分类' },
+] as const
+
+type Categories = Record<typeof CATEGORY_FIELDS[number]['field'], string | null>
+type ClassificationEdit = { product: Product; values: Categories }
 
 export default function ProductListPage() {
   const navigate = useNavigate()
@@ -55,6 +64,7 @@ export default function ProductListPage() {
   // 但要有一行灰字说清它们为什么不在、找谁能开；点这行灰字会弹一句同样的话
   // （看得见 + 点得动，见 shared/components/BlockedHint.tsx）。
   const canManageProduct = can('product:manage')
+  const [classification, setClassification] = useState<ClassificationEdit | null>(null)
   const notifyManageBlocked = useBlockedNotify(
     canManageProduct ? [] : [PRODUCT_MANAGE_PERMISSION_REASON],
   )
@@ -129,6 +139,29 @@ export default function ProductListPage() {
   const styleCategoryQuery = useQuery({
     queryKey: ['dictionaries', 'product_style_category'],
     queryFn: () => listDictionaries('product_style_category', false),
+  })
+  const categoryQueries = [productCategoryQuery, styleCategoryQuery] as const
+  const saveClassification = useMutation({
+    mutationFn: ({ product, values }: ClassificationEdit) => {
+      const patch: Partial<Categories> = {}
+      const expected: Record<string, string | null> = {}
+      for (const { field } of CATEGORY_FIELDS) {
+        const original = product[field] ?? null
+        if (values[field] !== original) {
+          patch[field] = values[field]
+          expected[field] = original
+        }
+      }
+      return updateProduct(product.id, { ...patch, expected_fields: expected })
+    },
+    onSuccess: product => {
+      setClassification(null)
+      void queryClient.invalidateQueries({ queryKey: ['products'] })
+      void queryClient.invalidateQueries({ queryKey: ['sku-overview'] })
+      void queryClient.invalidateQueries({ queryKey: ['product', product.id] })
+      Toast.success('分类已保存')
+    },
+    onError: error => Toast.error(error instanceof Error ? error.message : '分类保存失败'),
   })
   const nameChangeCountQuery = useQuery({
     queryKey: ['product-name-change-count'],
@@ -218,6 +251,19 @@ export default function ProductListPage() {
               <span className="product-category-main is-empty">未分类</span>
             )}
             {sub && <span className="product-category-sub" title={sub}>{sub}</span>}
+            {canManageProduct && (
+              <button
+                type="button"
+                className="crm-text-action product-classification-edit"
+                onClick={event => {
+                  event.stopPropagation()
+                  setClassification({ product: record, values: {
+                    product_category_code: record.product_category_code ?? null,
+                    style_category_code: record.style_category_code ?? null,
+                  } })
+                }}
+              >编辑分类</button>
+            )}
           </span>
         )
       },
@@ -450,6 +496,50 @@ export default function ProductListPage() {
           </Tabs.TabPane>
         )}
       </Tabs>
+
+      {classification && (
+        <Modal
+          visible
+          title="编辑分类"
+          okText="保存"
+          cancelText="取消"
+          onOk={() => saveClassification.mutate(classification)}
+          confirmLoading={saveClassification.isPending}
+          okButtonProps={{ disabled: CATEGORY_FIELDS.every(({ field }) =>
+            classification.values[field] === (classification.product[field] ?? null)) }}
+          onCancel={() => { if (!saveClassification.isPending) setClassification(null) }}
+        >
+          <div className="product-classification-form">
+            <p>{displayName(classification.product.display_name || classification.product.name)}</p>
+            {CATEGORY_FIELDS.map(({ field, label }, index) => {
+              const query = categoryQueries[index]
+              const current = classification.values[field]
+              const options = (query.data ?? []).filter(item => item.enabled || item.code === current)
+                .map(item => ({ value: item.code, label: item.label, disabled: !item.enabled }))
+              if (current && !options.some(item => item.value === current)) {
+                options.push({ value: current, label: current, disabled: true })
+              }
+              return (
+                <label key={field}>
+                  <span>{label}</span>
+                  <Select
+                    aria-label={label}
+                    placeholder={query.isError ? '分类选项读取失败' : `选择${label}`}
+                    value={current ?? undefined}
+                    loading={query.isLoading}
+                    disabled={query.isLoading || query.isError || saveClassification.isPending}
+                    optionList={options}
+                    showClear
+                    onChange={value => setClassification({ ...classification, values: {
+                      ...classification.values, [field]: typeof value === 'string' ? value : null,
+                    } })}
+                  />
+                </label>
+              )
+            })}
+          </div>
+        </Modal>
+      )}
 
     </div>
   )

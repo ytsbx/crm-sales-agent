@@ -1,0 +1,153 @@
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+
+import pytest
+
+from app.core.errors import AppError
+from app.modules.customer.model import Customer
+from app.modules.order.jst_order_store import JstOrder, import_shipped_orders
+from app.modules.order.jst_quotes import linked_orders, match_pending, resolve
+from app.modules.payment.jst_receivables import list_order_receivables
+from app.modules.payment.model import PaymentRecord, ReceivablePlan
+from app.modules.quote.model import Quote, QuoteItem, QuoteVersion
+from app.modules.shipment.model import JstBuyerLink, JstShipment
+from app.modules.shipment.service import upsert_shipment
+from test_shipment_ledger import ledger, row
+
+NOW = datetime(2026, 12, 8, tzinfo=UTC)
+USER = SimpleNamespace(id=99, data_scope='all')
+PAYLOAD = dict(status='Split', amount='210', freight='10', paid_amount='100',
+               items=[dict(sku='SKU-1', quantity='4', price='50')])
+
+
+def add_quote(db, qid, customer=31):
+    db.add(Quote(id=qid, quote_no=f'Q{qid}', customer_id=customer, owner_id=99,
+                 status='accepted', current_version_id=qid*10+2))
+    for n in (1, 2):
+        vid = qid*10+n
+        db.add(QuoteVersion(id=vid, quote_id=qid, version_no=n, created_at=NOW,
+                            accepted_at=NOW, total_amount=210, logistics_amount=10))
+        db.add(QuoteItem(quote_version_id=vid, sku_code_snapshot='SKU-1', sku_id=1,
+                         quantity=4, quoted_price=50))
+    db.flush()
+
+
+async def setup_case(ledger):
+    db, session = ledger
+    for model in (JstOrder, Quote, QuoteVersion, QuoteItem, PaymentRecord, ReceivablePlan):
+        model.__table__.create(db.get_bind(), checkfirst=True)
+    db.add(Customer(id=31, name='隔离客户'))
+    db.add(JstBuyerLink(buyer_id='qa-buyer', shop_id='1001', customer_id=31))
+    db.add_all([JstOrder(order_id=i, ordered_at=NOW, synced_at=NOW,
+                         payload=PAYLOAD.copy() if i == 700 else {'original_order_id':700, 'is_split':True})
+                for i in (700,701,702)])
+    add_quote(db, 1)
+    add_quote(db, 2, customer=32)
+    for i in (1,2):
+        await upsert_shipment(session, row(i, o_id=700+i, buyer_id='qa-buyer',
+                                           pay_amount='105', freight='5'), now=NOW)
+    db.commit()
+    return db, session
+
+
+@pytest.mark.anyio
+async def test_match_current_and_freeze_across_sync_and_new_version(ledger):
+    db, session = await setup_case(ledger)
+    await match_pending(session)
+    order = db.get(JstOrder, 700)
+    assert order.quote_version_id == 12 and order.quote_linked_by is None
+    assert db.get(JstOrder, 701).quote_version_id is None
+    db.get(Quote, 1).status = 'draft'
+    db.get(Quote, 1).current_version_id = 13
+    db.flush()
+    await import_shipped_orders(session, [{**PAYLOAD, 'order_id':'700', 'shop_id':'1001',
+        'ordered_at':NOW.isoformat(), 'freight':'12'}], captured_at=NOW+timedelta(minutes=1),
+        offline_shop_ids={'1001'})
+    await match_pending(session)
+    assert await linked_orders(session, 12, USER) == ['700']
+    assert await linked_orders(session, 11, USER) == []
+    bill, = (await list_order_receivables(session, USER, order_no='700', page=1, page_size=20))['items']
+    assert bill['quoted_freight'] == '10.00' and bill['order_freight'] == '12.00'
+    assert bill['freight_note'] and bill['amount'] == '210.00'
+
+
+@pytest.mark.anyio
+async def test_tie_manual_recheck_and_scope(ledger):
+    db, session = await setup_case(ledger)
+    add_quote(db, 3)
+    await match_pending(session)
+    assert db.get(JstOrder, 700).quote_version_id is None
+    assert len((await resolve(session,700,user=USER))['candidates']) == 2
+    assert not (await resolve(session,700,user=SimpleNamespace(id=98,data_scope='self')))['candidates']
+    for invalid in (11,22):
+        with pytest.raises(AppError):
+            await resolve(session,700,user=USER,confirm=invalid)
+    for _ in range(2):
+        assert (await resolve(session,700,user=USER,confirm=32))['linked']['version_no'] == 2
+    with pytest.raises(AppError):
+        await resolve(session,700,user=USER,confirm=12)
+    assert db.get(JstOrder,700).quote_linked_by == USER.id
+    db.query(JstShipment).filter_by(o_id=701).update({'customer_id':32})
+    assert not await linked_orders(session,32,USER)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize('change', [dict(amount='200'),dict(items=[]),dict(unsupported_currency=True),
+                                    dict(is_split=True),dict(status='Cancelled')])
+async def test_no_guessing(ledger,change):
+    db, session = await setup_case(ledger)
+    db.get(JstOrder,700).payload = {**PAYLOAD,**change}
+    db.flush()
+    await match_pending(session)
+    assert db.get(JstOrder,700).quote_version_id is None
+
+
+@pytest.mark.anyio
+async def test_second_original_needs_confirmation_even_with_identical_details(ledger):
+    db, session = await setup_case(ledger)
+    await match_pending(session)
+    db.add(JstOrder(order_id=800, ordered_at=NOW, synced_at=NOW, payload={**PAYLOAD, 'status':'Sent'}))
+    await upsert_shipment(session, row(3, o_id=800, buyer_id='qa-buyer'), now=NOW)
+    db.flush()
+    await match_pending(session)
+    assert db.get(JstOrder,800).quote_version_id is None
+    choice, = (await resolve(session,800,user=USER))['candidates']
+    assert choice['already_used']
+    await resolve(session,800,user=USER,confirm=12)
+    assert await linked_orders(session, 12, USER) == ['700', '800']
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize('extra', [dict(price=None),dict(price='49'),dict(bundle='KIT'),dict(gift=True)])
+async def test_price_and_bundle_are_not_guessed(ledger,extra):
+    db, session = await setup_case(ledger)
+    db.get(JstOrder,700).payload = {**PAYLOAD,'items':[{**PAYLOAD['items'][0],**extra}]}
+    db.flush()
+    await match_pending(session)
+    assert db.get(JstOrder,700).quote_version_id is None
+
+
+@pytest.mark.anyio
+async def test_confirmation_after_order_or_unassigned_customer_stays_manual(ledger):
+    db, session = await setup_case(ledger)
+    db.get(QuoteVersion, 12).accepted_at = NOW + timedelta(hours=1)
+    db.flush()
+    await match_pending(session)
+    result = await resolve(session, 700, user=USER)
+    assert result['linked'] is None and result['candidates'][0]['accepted_later']
+    db.query(JstShipment).filter_by(o_id=702).update({'customer_id': None})
+    assert '客户归属' in (await resolve(session, 700, user=USER))['notice']
+    assert not (await resolve(session, 700, user=USER, confirm=12))['linked']
+
+
+def test_reader_preserves_price_bundle_and_gift_without_non_cny_amounts():
+    from app.modules.order.jst_order_read import parse_page
+    items = [dict(sku_id='SKU-1', qty=2, price='50.00', src_combine_sku_id='KIT', is_gift=False)]
+    result = parse_page(dict(code=0, page_index=1, has_next=False, orders=[
+        dict(o_id=1, currency='CNY', items=items), dict(o_id=2, currency='USD', items=items),
+    ]), 1)
+    first, other = result['items']
+    assert first['items'][0]['price'] == '50.00'
+    assert first['items'][0]['bundle'] == 'KIT'
+    assert first['items'][0]['gift'] is False
+    assert other['unsupported_currency'] and other['items'][0]['price'] is None

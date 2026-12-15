@@ -72,6 +72,45 @@ async def test_supply_paid_uses_first_created_batch_not_first_actual_outbound(bo
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("original_paid", ["118", None])
+async def test_supply_split_counts_original_paid_only_on_first_effective_batch(board, original_paid):
+    db, session = board
+    db.add_all([
+        JstOrder(order_id=100, ordered_at=DAY8, synced_at=NOW,
+                 payload={"channel": "供销分销", "paid_amount": original_paid}),
+        *[
+            JstOrder(order_id=oid, ordered_at=DAY8, synced_at=NOW,
+                     payload={"channel": "供销分销", "original_order_id": 100, "paid_amount": "118"})
+            for oid in (101, 102)
+        ],
+    ])
+    db.commit()
+    await _seed(db, session, 1, o_id=101, order_type="普通订单,供销Plus",
+                created="2026-12-08 10:00:00", io_date="2026-12-10 10:00:00")
+    await _seed(db, session, 2, o_id=102, order_type="普通订单,供销Plus",
+                created="2026-12-09 10:00:00", io_date="2026-12-09 10:00:00")
+
+    first = (await svc.daily_board(session, start=DAY8, end=DAY9))["supply"]
+    later = (await svc.daily_board(session, start=DAY9, end=DAY9 + timedelta(days=1)))["supply"]
+    assert first["shipment_count"] == later["shipment_count"] == 1
+    assert Decimal(first["total_goods_amount"]) == Decimal(original_paid or "0")
+    assert Decimal(later["total_goods_amount"]) == 0
+    first_bucket, = first["items"]
+    later_bucket, = later["items"]
+    assert first_bucket["no_price_count"] == (original_paid is None)
+    assert later_bucket["no_price_count"] == 0
+    detail = await svc.board_shipments(session, user=viewer(), start=DAY9, view="amount",
+                                       entry="unassigned", supply_only=True, page=1)
+    assert detail["items"][0]["later_batch"]
+    assert detail["items"][0]["counted_amount"] is None
+
+    await svc.upsert_shipment(session, row(1, o_id=101, order_type="普通订单,供销Plus", status="Cancelled",
+                                          created="2026-12-08 10:00:00"), now=NOW)
+    corrected = (await svc.daily_board(session, start=DAY9, end=DAY9 + timedelta(days=1)))["supply"]
+    assert Decimal(corrected["total_goods_amount"]) == Decimal(original_paid or "0")
+
+
+@pytest.mark.anyio
 async def test_missing_legacy_creation_is_explicit_and_backfill_preserves_business_data(board):
     db, session = board
     shipment = await _seed(db, session, 1)

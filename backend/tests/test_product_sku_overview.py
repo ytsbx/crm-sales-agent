@@ -10,11 +10,43 @@ from fastapi import FastAPI
 from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.core.jsonio import DecimalJSONResponse
-from app.modules.pricing.model import ProductCost
+from app.modules.pricing.model import PriceRule, ProductCost
+from app.modules.agent import runtime, tools
+from app.modules.agent.model import AgentSession
 from app.modules.product.model import Product, Sku, SkuWarehouseStock
 from app.modules.product.router import router
 from conftest import make_user
 from test_jst_product_sync import catalog
+
+
+@pytest.mark.anyio
+async def test_agent_sku_context_uses_exact_sku_and_price_permissions(catalog):
+    db, session = catalog
+    PriceRule.__table__.create(db.get_bind(), checkfirst=True)
+    product = Product(name='充气泵')
+    session.add(product)
+    await session.flush()
+    first = Sku(product_id=product.id, sku_code='0010101', name='脚泵')
+    second = Sku(product_id=product.id, sku_code='0010102', name='手泵')
+    session.add(first)
+    session.add(second)
+    await session.flush()
+    for sku, factory, sale in ((first, '1.50', '3.50'), (second, '8', '12')):
+        session.add(ProductCost(sku_id=sku.id, factory_cost=Decimal(factory), sale_price=Decimal(sale),
+                                cost_complete=True, currency='CNY', effective_from=date.today()))
+    await session.commit()
+
+    prompt = runtime.render_context(AgentSession(context_type='sku', context_id=first.id))
+    assert f'sku_id={first.id}' in prompt and 'get_sku' in prompt
+    reader = make_user(1, permissions={'product:view'})
+    manager = make_user(2, permissions={'product:view', 'price:manage'})
+    offered = tools.openai_tools(reader, query='这个产品的成本和价格规则是什么？')
+    assert 'get_sku' in {item['function']['name'] for item in offered}
+    result = await tools.get_sku(tools.ToolContext(session, reader, 1), first.id)
+    assert result['sku_code'] == '0010101' and result['basic_sale_price'] == Decimal('3.50')
+    assert 'factory_cost' not in result and 'control_price' not in result
+    result = await tools.get_sku(tools.ToolContext(session, manager, 1), first.id)
+    assert result['factory_cost'] == Decimal('1.50') and result['control_price']['state'] == 'missing'
 
 
 def _client(session):
@@ -77,3 +109,40 @@ async def test_sku_overview_searches_filters_and_exposes_three_prices(catalog):
 
         # 没有 price:manage 也能看到三个基础价格（2026-12-08 口径）。
         assert row['price_visible'] is True
+
+
+@pytest.mark.anyio
+async def test_sku_overview_preserves_source_status_and_filters_each_disabled_state(catalog):
+    db, session = catalog
+    SkuWarehouseStock.__table__.create(db.get_bind(), checkfirst=True)
+    product = Product(name='测试商品')
+    session.add(product)
+    await session.flush()
+    states = {
+        'SOURCE-ENABLED': (1, 'active'),
+        'SOURCE-STANDBY': (0, 'disabled'),
+        'SOURCE-DISABLED': (-1, 'disabled'),
+        'LOCAL-DISABLED': (None, 'disabled'),
+    }
+    for code, (enabled, status) in states.items():
+        session.add(Sku(product_id=product.id, sku_code=code, jst_enabled=enabled, status=status))
+    await session.commit()
+
+    async with _client(session) as client:
+        page = (await client.get('/skus/overview', params={'status': 'all'})).json()['data']
+        assert {row['sku_code']: row['jst_enabled'] for row in page['items']} == {
+            code: enabled for code, (enabled, _) in states.items()
+        }
+
+        for status, code in {
+            'active': 'SOURCE-ENABLED',
+            'standby': 'SOURCE-STANDBY',
+            'jst_disabled': 'SOURCE-DISABLED',
+            'local_disabled': 'LOCAL-DISABLED',
+        }.items():
+            page = (await client.get('/skus/overview', params={'status': status})).json()['data']
+            assert page['total'] == 1
+            assert page['items'][0]['sku_code'] == code
+
+        page = (await client.get('/skus/overview', params={'status': 'disabled'})).json()['data']
+        assert page['total'] == 3

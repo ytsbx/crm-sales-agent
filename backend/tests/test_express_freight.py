@@ -154,3 +154,80 @@ async def test_packaging_reads_carton_and_express_separately_without_net_weight_
 def test_city_must_match_province(city):
     with pytest.raises(AppError, match='请选择与目的省份匹配的城市或地区'):
         estimate(request(province='河南', city=city))
+
+
+@pytest.mark.parametrize("province,city,billed_weight,bill", [
+    ("四川", "遂宁", "4.71", "11.48"),
+    ("吉林", "长春", "4.80", "11.64"),
+    ("四川", "泸州", "4.26", "10.67"),
+])
+def test_shandong_weight_only_matches_template_and_bills(province, city, billed_weight, bill):
+    from app.modules.pricing.express_freight import WeightEstimateRequest
+
+    for weight, expected in [("4.83", "11.69"), (billed_weight, bill)]:
+        result = estimate(WeightEstimateRequest(origin="山东", province=province, city=city, weight_kg=weight))
+        assert result["volume_m3"] is None
+        assert {option["amount"] for option in result["options"]} == {D(expected)}
+
+
+def test_parcel_adjustment_scope_and_holdout():
+    from types import SimpleNamespace
+    from app.modules.pricing.express_freight import (
+        WeightEstimateRequest, corrected_weight, parcel_adjustment, parcel_sample,
+    )
+
+    sku = SimpleNamespace(sku_code='3183Q', weight=D('4.83'), express_gross_weight=None)
+    assert parcel_adjustment(sku)['weight_kg'] == D('4.794')
+    sku.express_gross_weight = D('5')
+    assert parcel_adjustment(sku) is None
+    sku.express_gross_weight = None
+    sku.weight = D('5')
+    assert parcel_adjustment(sku) is None
+    sku.weight = D('4.83')
+    sku.sku_code = 'other'
+    assert parcel_adjustment(sku) is None
+
+    bills = parcel_sample()['bills']
+    for fold in range(5):
+        train = [D(row[1]) for i, row in enumerate(bills) if i % 5 != fold]
+        errors = [D(0), D(0)]
+        for province, _, template, bill in bills[fold::5]:
+            for index, weight in enumerate([sku.weight, corrected_weight(sku.weight, train)]):
+                result = estimate(WeightEstimateRequest(origin='山东', province=province, weight_kg=weight))
+                prices = [option['amount'] for option in result['options']]
+                if index == 0:
+                    assert D(template).quantize(D('.01')) in prices
+                errors[index] += max(min(prices) - D(bill), D(bill) - max(prices), D(0))
+        assert errors[1] < errors[0]
+
+
+def test_yto_verified_routes_and_volume_limits():
+    assert option('金华圆通', province='山西', weight_kg='2', package_count=3)['total'] == D('7.05')
+    for changes in [dict(weight_kg='2.001'), dict(weight_kg='1.75', length_cm=50, width_cm=20, height_cm=20),
+                    dict(weight_kg='1.75', province='北京')]:
+        assert not any(o['provider'] == '金华圆通' for o in estimate(request(**changes))['options'])
+
+
+def test_weight_correction_discards_large_discrepancies():
+    from app.modules.pricing.express_freight import corrected_weight
+    reference = D('7.05')
+    assert corrected_weight(reference, [D('0.01')] * 10) == reference
+    assert corrected_weight(reference, [D('7')] * 5 + [D('0.01')] * 10) == D('7.038')
+
+
+def test_dominant_billing_tier_scoped_to_valid_routes_and_source_weight():
+    from types import SimpleNamespace
+    from app.modules.pricing.express_freight import parcel_adjustment, parcel_contract
+
+    sku = SimpleNamespace(sku_code='3203FZYSG', weight=D('4.2'), express_gross_weight=None)
+    result = parcel_adjustment(sku)
+    assert result['weight_kg'] == 5 and result['samples'] == 24
+    assert '河南' in result['provinces'] and '山西' not in result['provinces']
+    sku.express_gross_weight = D('4.31')
+    assert parcel_adjustment(sku) is None
+    sku.express_gross_weight = None
+    sku.weight = D('4.3')
+    assert parcel_adjustment(sku) is None
+    assert parcel_contract(sku.sku_code) is None
+    assert parcel_contract('0030504')['reference_kg'] == '1.03'
+    assert parcel_contract('N0171YG')['reference_kg'] == '0.8'

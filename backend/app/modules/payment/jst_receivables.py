@@ -1,0 +1,250 @@
+"""One current receivable per original ERP order, calculated from its unique outbound slips."""
+
+from collections import defaultdict
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+
+from sqlalchemy import case, func, select
+
+from app.core.data_scope import scoped_owner_ids
+from app.core.timebase import to_business
+from app.modules.customer.model import Customer
+from app.modules.order.jst_order_store import JstOrder, confirmed_outbound_filters, original_order_id, shipment_order_key
+from app.modules.order.jst_paid import paid_value
+from app.modules.order.model import SalesOrder
+from app.modules.payment import jst_legacy_sandbox
+from app.modules.payment.model import PaymentRecord, ReceivablePlan
+from app.modules.shipment.model import AMOUNT_VERIFIED, JstShipment
+
+
+ZERO = Decimal(0)
+CENT = Decimal(".01")
+CANCELLED = ("Cancelled", "SentCancelled", "Delete")
+
+
+def money(value) -> Decimal | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        number = Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        return None
+    return number if number.is_finite() and number >= ZERO else None
+
+
+def display(amount: Decimal) -> str:
+    return format(amount.quantize(CENT, rounding=ROUND_HALF_UP), "f")
+
+
+def summarize_batches(batches, snapshot: dict) -> tuple[Decimal | None, list[str], list[dict]]:
+    issues = []
+    entries = []
+    freight_parts = []
+    goods_after_discount = ZERO
+    if snapshot.get("unsupported_currency"):
+        return None, ["订单币种不支持，仅接受人民币"], []
+    for batch in batches:
+        raw = batch.raw or {}
+        currency = str(raw.get("currency") or "CNY").strip().upper()
+        pay = money(batch.pay_amount)
+        freight = money(batch.freight) if batch.freight is not None else ZERO
+        verified = (currency in {"CNY", "RMB"} and batch.amount_status == AMOUNT_VERIFIED
+                    and pay is not None and freight is not None and pay >= freight)
+        entries.append({
+            "outbound_no": str(batch.io_id),
+            "confirmed_date": to_business(batch.io_date).date().isoformat(),
+            "amount_excluding_freight": display(pay - freight) if verified else None,
+            "source_freight": display(freight) if verified else None,
+        })
+        if not verified:
+            issues.append(f"出库单 {batch.io_id} 的金额待核")
+            continue
+        goods_after_discount += pay - freight
+        if freight > ZERO:
+            freight_parts.append(freight)
+
+    freight = sum(freight_parts, ZERO)
+    order_freight = money(snapshot.get("freight"))
+    if len(freight_parts) > 1 and order_freight is not None and all(
+        part == order_freight for part in freight_parts
+    ):
+        freight = order_freight
+    elif ((len(freight_parts) > 1 and order_freight is None)
+          or (order_freight is not None and freight > order_freight)):
+        issues.append("多批运费的分摊金额待核")
+        freight = ZERO
+
+    amount = goods_after_discount + freight
+    order_total = money(snapshot.get("amount"))
+    if order_total is not None and Decimal(display(amount)) > Decimal(display(order_total)):
+        issues.append("已出库金额超过聚水潭原订单应付")
+        return None, issues, entries
+    if all(entry["amount_excluding_freight"] is None for entry in entries):
+        return None, issues, entries
+    return amount, issues, entries
+
+
+async def list_order_receivables(session, user, *, order_no: str | None, page: int, page_size: int) -> dict:
+    owner_ids = await scoped_owner_ids(session, user)
+    key = shipment_order_key()
+    physical_status = JstOrder.payload["status"].as_string()
+    batches = (select(
+        key.label("root"), JstShipment.id.label("batch_id"), JstShipment.io_date,
+        JstShipment.sales_owner_id,
+        (JstOrder.payload["is_split"].as_boolean().is_(True) & original_order_id().is_(None)).label("unlinked_split"),
+    ).outerjoin(JstOrder, JstOrder.order_id == JstShipment.o_id)
+        .where(*confirmed_outbound_filters(), JstShipment.o_id.is_not(None),
+               physical_status.is_(None) | physical_status.not_in(CANCELLED)))
+    if order_no:
+        if not order_no.isascii() or not order_no.isdecimal() or len(order_no) > 19 or int(order_no) >= 2**63:
+            return {"items": [], "total": 0, "page": page, "page_size": page_size}
+        batches = batches.where(key == int(order_no))
+
+    batch_rows = batches.cte("receivable_batches")
+    root_status = JstOrder.payload["status"].as_string()
+    roots = (select(batch_rows.c.root, func.max(batch_rows.c.io_date).label("last_shipment"))
+             .outerjoin(JstOrder, JstOrder.order_id == batch_rows.c.root)
+             .where(root_status.is_(None) | root_status.not_in(CANCELLED))
+             .group_by(batch_rows.c.root))
+    if owner_ids is not None:
+        # Showing a partial order would disclose or understate the full balance.
+        allowed = case((batch_rows.c.sales_owner_id.in_(owner_ids), 1), else_=0)
+        roots = roots.having(func.min(allowed) == 1)
+    groups = roots.subquery()
+    total = await session.scalar(select(func.count()).select_from(groups))
+    ids = (await session.scalars(select(groups.c.root).order_by(groups.c.last_shipment.desc(), groups.c.root.desc())
+                                .offset((page - 1) * page_size).limit(page_size))).all()
+    if not ids:
+        return {"items": [], "total": total, "page": page, "page_size": page_size}
+
+    batch_map = defaultdict(list)
+    customer_ids = set()
+    unlinked_roots = set()
+    for root, unlinked_split, row in (await session.execute(
+        select(batch_rows.c.root, batch_rows.c.unlinked_split, JstShipment)
+        .join(JstShipment, JstShipment.id == batch_rows.c.batch_id)
+        .where(batch_rows.c.root.in_(ids)).order_by(JstShipment.io_date, JstShipment.io_id)
+    )).all():
+        batch_map[root].append(row)
+        if unlinked_split:
+            unlinked_roots.add(root)
+        if row.customer_id is not None:
+            customer_ids.add(row.customer_id)
+    customers = dict((await session.execute(select(Customer.id, Customer.name)
+                     .where(Customer.id.in_(customer_ids), Customer.deleted_at.is_(None)))).all())
+    snapshots = dict((await session.execute(select(JstOrder.order_id, JstOrder.payload)
+                     .where(JstOrder.order_id.in_(ids)))).all())
+
+    linked_quotes = {root: (customer, freight) for root, customer, freight in (await session.execute(
+        select(JstOrder.order_id, JstOrder.quote_customer_id, JstOrder.quote_freight)
+        .where(JstOrder.order_id.in_(ids), JstOrder.quote_version_id.is_not(None))
+    )).all()}
+
+    # Explicit historical links are the only basis for including CRM-confirmed receipts.
+    # A child previously linked by finance resolves to the same root as its shipments.
+    linked_root = func.coalesce(original_order_id(), JstOrder.order_id)
+    linked_keys = {str(root): root for root in ids}
+    for child, root in (await session.execute(select(JstOrder.order_id, linked_root)
+                        .where(original_order_id().in_(ids)))).all():
+        linked_keys[str(child)] = root
+    linked = defaultdict(list)
+    orders_stmt = select(SalesOrder).where(SalesOrder.jst_o_id.in_(linked_keys))
+    for order in (await session.scalars(orders_stmt)).all():
+        linked[linked_keys[order.jst_o_id]].append(order)
+    crm_order_ids = [order.id for orders in linked.values() for order in orders]
+    payments = dict((await session.execute(select(PaymentRecord.order_id, func.sum(PaymentRecord.received_amount))
+                    .where(PaymentRecord.order_id.in_(crm_order_ids), PaymentRecord.status == "confirmed",
+                           PaymentRecord.currency == "CNY").group_by(PaymentRecord.order_id))).all())
+    plans = dict((await session.execute(select(ReceivablePlan.order_id, func.sum(ReceivablePlan.amount))
+                 .where(ReceivablePlan.order_id.in_(crm_order_ids), ReceivablePlan.status != "cancelled",
+                        ReceivablePlan.currency == "CNY").group_by(ReceivablePlan.order_id))).all())
+
+    rows = []
+    for root in ids:
+        source = batch_map[root]
+        if not source:  # A concurrent cancellation can remove this order between the reads.
+            continue
+        snapshot = snapshots.get(root) or {}
+        amount, issues, entries = summarize_batches(source, snapshot)
+        if root in unlinked_roots:
+            amount = None
+            issues.append("拆单尚未核对到聚水潭原订单")
+        ids_for_customer = {batch.customer_id for batch in source}
+        customer_id = next(iter(ids_for_customer)) if len(ids_for_customer) == 1 else None
+        customer_name = customers.get(customer_id)
+        if not customer_name:
+            issues.append("出库客户归属待核")
+        order = linked[root][0] if len(linked[root]) == 1 else None
+        may_read_payment = bool(customer_name) and root not in unlinked_roots
+        crm_received = None
+        jst_received = None
+        received = None
+        received_source = None
+        legacy_amount = None
+        legacy_order_id = None
+        if linked[root]:
+            if (order is None or order.status == "cancelled" or order.currency != "CNY"
+                or customer_id != order.customer_id
+                or (owner_ids is not None and order.owner_id not in owner_ids)):
+                may_read_payment = False
+                issues.append("已有 CRM 订单关联待财务核对")
+            else:
+                legacy_order_id = order.id
+                legacy_amount = plans.get(order.id)
+                if may_read_payment:
+                    crm_received = payments.get(order.id)
+        if may_read_payment and not snapshot.get("unsupported_currency"):
+            jst_source = "jst_legacy_readonly"
+            if jst_legacy_sandbox.is_test_order(root, snapshot):
+                jst_source = "jst_legacy_sandbox"
+                try:
+                    jst_received = await jst_legacy_sandbox.read_test_payment(root, snapshot)
+                except jst_legacy_sandbox.SandboxPaymentUnavailable:
+                    pass
+            else:
+                jst_received = paid_value(snapshot.get("paid_amount"))
+
+            if crm_received is not None:
+                received = crm_received
+                received_source = "crm"
+            elif jst_received is not None:
+                received = jst_received
+                received_source = jst_source
+            if jst_received is None:
+                issues.append("聚水潭沙箱实付待核" if jst_source == "jst_legacy_sandbox" else "聚水潭实付待核")
+            elif crm_received is not None and display(crm_received) != display(jst_received):
+                issues.append("聚水潭实付与 CRM 确认回款不一致")
+        balance = None if amount is None or received is None or issues else max(
+            Decimal(display(amount)) - Decimal(display(received)), ZERO,
+        )
+        # Both figures are already included in their respective totals.
+        quoted_freight = None
+        order_freight = None
+        freight_note = None
+        if may_read_payment and not snapshot.get("unsupported_currency"):
+            order_freight = money(snapshot.get("freight"))
+            quote_customer, frozen_freight = linked_quotes.get(root, (None, None))
+            legacy_quote = legacy_order_id and order.quote_version_id
+            if legacy_quote or (not linked[root] and quote_customer == customer_id):
+                quoted_freight = money(order.logistics_amount if legacy_quote else frozen_freight)
+                if quoted_freight is None:
+                    freight_note = "报价运费未留存"
+                elif order_freight is None:
+                    freight_note = "聚水潭原单缺运费"
+                elif display(quoted_freight) != display(order_freight):
+                    freight_note = "报价与原单运费不一致"
+        rows.append({
+            "quoted_freight": display(quoted_freight) if quoted_freight is not None else None,
+            "order_freight": display(order_freight) if order_freight is not None else None,
+            "freight_note": freight_note,
+            "jst_order_id": str(root), "customer_name": customer_name,
+            "confirmed_batches": len(source), "amount": display(amount) if amount is not None else None,
+            "received_amount": display(received) if received is not None else None,
+            "received_source": received_source,
+            "jst_paid_amount": display(jst_received) if jst_received is not None else None,
+            "crm_confirmed_amount": display(crm_received) if crm_received is not None else None,
+            "outstanding_amount": display(balance) if balance is not None else None,
+            "legacy_order_id": legacy_order_id,
+            "legacy_plan_amount": display(legacy_amount) if legacy_amount is not None else None,
+            "issues": issues, "batches": entries,
+        })
+    return {"items": rows, "total": total, "page": page, "page_size": page_size}

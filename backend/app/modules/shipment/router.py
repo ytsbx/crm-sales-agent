@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -342,6 +342,7 @@ async def list_claim_queue(
 
 
 class QueueClaim(BaseModel):
+    version: str | None = None
     kind: Literal["customer", "owner"]
     customer_id: int | None = None
     # 认领到别人名下（管理员帮人指定）；不传就是认领给操作人自己
@@ -357,10 +358,15 @@ async def claim_queue_shipment(
 ):
     if not user.has("order:view"):
         raise AppError(ErrorCode.FORBIDDEN, "没有查看订单的权限", 403)
+    history = None
+    if body.version is not None:
+        plan, history = await svc.customer_claim_plan(session, [shipment_id], lock=True)
+        if plan["version"] != body.version:
+            raise AppError(ErrorCode.VERSION_CONFLICT, "关联范围已变化，请重新核对数量", 409)
     result = await svc.claim_shipment(
         session, shipment_id=shipment_id, customer_id=body.customer_id,
         sales_owner_id=body.sales_owner_id,
-        operator_id=user.id, preserve_sales_owner=True, queue_user=user, queue_kind=body.kind,
+        operator_id=user.id, preserve_sales_owner=True, queue_user=user, queue_kind=body.kind, backfill_ids=history,
     )
     await session.commit()
     return ok({"backfilled": result["backfilled"]})
@@ -483,5 +489,37 @@ async def save_sales_link(
 ):
     result = await svc.confirm_sales_link(session, jst_name=body.jst_name, user_id=body.user_id,
                                           operator_id=user.id)
+    await session.commit()
+    return ok(result)
+
+
+class CustomerClaimSelection(BaseModel):
+    ids: list[int] = Field(min_length=1)
+
+
+class CustomerClaimConfirmation(CustomerClaimSelection):
+    version: str
+    customer_id: int = Field(gt=0)
+    sales_owner_id: int | None = Field(default=None, gt=0)
+    preserve_sales_owner: bool = True
+
+
+@router.post("/shipments/customer-claim/preview")
+async def preview_customer_claim(
+    body: CustomerClaimSelection,
+    user: CurrentUser = Depends(require_permission("customer:update", "customer:assign")),
+    session: AsyncSession = Depends(get_db),
+):
+    plan, _ = await svc.customer_claim_plan(session, body.ids)
+    return ok(plan)
+
+
+@router.post("/shipments/customer-claim/confirm")
+async def confirm_customer_claim(
+    body: CustomerClaimConfirmation,
+    user: CurrentUser = Depends(require_permission("customer:update", "customer:assign")),
+    session: AsyncSession = Depends(get_db),
+):
+    result = await svc.confirm_customer_claim(session, body, user.id)
     await session.commit()
     return ok(result)

@@ -137,7 +137,7 @@ async def get_product_bundle(
     _: CurrentUser = Depends(require_permission("product:view")),
     session: AsyncSession = Depends(get_db),
 ):
-    """组合套装详情页。套装按 SKU 独立成页，不再用右侧抽屉。"""
+    """读取套装与所属产品，供历史链接定位。"""
     from app.modules.product.bundles import get_bundle
     bundle = await get_bundle(session, bundle_id)
     if bundle is None:
@@ -578,7 +578,7 @@ async def update_sku(
     if (sku.jst_id or sku.jst_bundle_code) and any(field in data and data[field] != getattr(sku, field) for field in ('sku_code', 'name')):
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, '此商品编码和名称由聚水潭维护，请在聚水潭修改', 409)
     if sku.jst_id or sku.jst_bundle_code:
-        require_source_readonly(changed_fields, is_sku=True)
+        require_source_readonly(changed_fields, is_sku=True, is_catalog_sku=bool(sku.jst_id))
     _check_edit_baseline(sku, data, payload.expected_fields)
     await master_svc.require_local_editable(session, sku, data)
     if "sku_code" in data:
@@ -1298,12 +1298,16 @@ async def product_bundles(
     product_id: int,
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
-    _: CurrentUser = Depends(require_permission("product:view")),
+    bundle_id: int | None = Query(None, ge=1),
+    user: CurrentUser = Depends(require_permission("product:view")),
     session: AsyncSession = Depends(get_db),
 ):
     await svc.get_product_or_404(session, product_id)
     from app.modules.product.bundles import list_related_bundles
-    return ok(await list_related_bundles(session, product_id, page, page_size))
+    return ok(await list_related_bundles(
+        session, product_id, page, page_size,
+        bundle_id=bundle_id, can_read_cost="price:manage" in user.permissions,
+    ))
 
 
 @router.get("/product-name-changes")

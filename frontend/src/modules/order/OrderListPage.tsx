@@ -32,6 +32,7 @@ import StatusDot from '../../shared/components/StatusDot'
 import SectionCard from '../../shared/components/SectionCard'
 import PaymentVoucherControl from '../common/PaymentVoucherControl'
 import PaymentConfirmButton from '../common/PaymentConfirmButton'
+import JstReceivables from './JstReceivables'
 import FormLabel from '../../shared/components/FormLabel'
 import { optionMatcher } from '../../shared/components/optionMatch'
 import RecordSearchSelect from '../../shared/components/RecordSearchSelect'
@@ -42,6 +43,7 @@ import { formatMoney, toTwoDecimals } from '../../shared/components/money'
 
 const TABS = [
   { tab: '销售订单', itemKey: 'orders', permission: 'order:view' },
+  { tab: '出库应收', itemKey: 'jst-receivables', permission: 'payment:view' },
   { tab: '应收计划', itemKey: 'receivables', permission: 'payment:view' },
   { tab: '回款记录', itemKey: 'payments', permission: 'payment:view' },
 ]
@@ -632,15 +634,15 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
           菜单项）。标题跟着入口走 —— 以前从「回款中心」进来，页头还写「订单
           中心」，页签又写「应收计划」，三个名字打架（2026-11-16 巡检发现）。 */}
       <PageHeader
-        title={initialTab === 'receivables' ? '回款中心' : '订单中心'}
+        title={initialTab === 'orders' ? '订单中心' : '回款中心'}
         extra={
-          initialTab === 'receivables' ? undefined : (
+          initialTab !== 'orders' ? undefined : (
             <Link to="/order-drafts"><Button>订单准备</Button></Link>
           )
         }
         subtitle={
-          initialTab === 'receivables'
-            ? '按应收计划看每笔订单该收多少、已收多少、逾期多少；回款由财务确认'
+          initialTab !== 'orders'
+            ? '查看订单应收和已确认回款'
             : '成交报价转成订单后，履约由 ERP/MES 负责、回款由财务确认；CRM 只保留关键节点'
         }
       />
@@ -770,6 +772,8 @@ export default function OrderListPage({ initialTab = 'orders' }: { initialTab?: 
               />
             </>
           )}
+
+          {activeKey === 'jst-receivables' && <JstReceivables canViewOrder={can('order:view')} />}
 
           {activeKey === 'receivables' && (
             <>

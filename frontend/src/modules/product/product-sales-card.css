@@ -1,330 +1,224 @@
-/**
- * 产品信息卡（销售版）—— 顶部横幅 + 双栏
- *
- * 版式（2026-12-12 定稿）：
- * 整页是一张白纸。顶部浅蓝渐变横幅放产品图、名称和五项价格，
- * 下面左右两栏字段（左：产品资料 / 包装与交付，右：销售话术 / 更新与备注），
- * 分组之间只靠小标题 + 一条 1px 细线分隔，不再一张张白卡罗列。
- *
- * 两条硬约束：
- * 1. 不用负边距撑满——外层 .semi-tabs-pane 带 overflow:hidden，负边距会把左右两边裁掉。
- *    改成：纸面不留左右内边距，各区块自己带 44px，横幅背景自然铺到边。
- * 2. 不用 .card-block——它自带白底 + 阴影 + 24px 内边距，一上就是"卡片感"。
- */
-
 .product-sales-page {
-  background: var(--crm-surface);
-  padding: 0;
   min-width: 0;
+  padding: 12px clamp(8px, 0.85vw, 14px) 20px;
+  container-type: inline-size;
 }
 
 .product-sales-card {
-  background: linear-gradient(180deg, #e6efff 0%, #f4f8ff 220px, #fff 360px);
-  padding-bottom: 8px;
+  --sales-inset: clamp(16px, 1.65vw, 26px);
+  display: grid;
+  grid-template-columns: clamp(220px, 23%, 310px) minmax(0, 1fr);
+  align-items: start;
+  border: 1px solid var(--crm-card-border);
+  border-radius: 12px;
+  background: var(--crm-surface);
 }
 
-/* ---------- 页头：标题 + 规格切换 + 编辑 ---------- */
-
-.product-sales-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-  padding: 20px 44px 0;
+.product-sales-summary,
+.product-sales-grid {
+  min-width: 0;
+  padding: var(--sales-inset);
 }
 
-.product-sales-head .card-title {
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  color: var(--crm-text-2);
-}
-
-.product-sales-head-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.product-sales-select {
-  min-width: 220px;
-}
-
-/* ---------- 横幅：产品图 + 名称 + 五项价格 ---------- */
-
-.product-sales-hero {
-  padding: 18px 44px 26px;
-}
-
-.product-sales-overview {
-  display: flex;
-  align-items: center;
-  gap: 26px;
+.product-sales-summary {
+  display: grid;
+  align-content: start;
+  gap: 14px;
 }
 
 .product-sales-photo {
-  flex: none;
-  width: 168px;
-  height: 168px;
+  display: block;
+  justify-self: start;
+  width: fit-content;
+  max-width: 100%;
   padding: 0;
   border: 1px solid var(--crm-card-border);
-  border-radius: 10px;
-  background: var(--crm-surface);
+  border-radius: 8px;
+  background: var(--crm-surface-low);
+  color: var(--crm-text-3);
+  font-size: 12px;
   overflow: hidden;
-  display: block;
 }
 
-button.product-sales-photo {
-  cursor: zoom-in;
+.product-sales-photo.is-empty {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 5 / 4;
 }
 
-button.product-sales-photo:hover {
-  border-color: var(--crm-outline);
-}
+button.product-sales-photo { cursor: zoom-in; }
+
+button.product-sales-photo:hover { border-color: var(--crm-outline); }
 
 button.product-sales-photo:focus-visible {
   outline: 2px solid var(--crm-primary);
   outline-offset: 2px;
 }
 
+.product-sales-photo > .semi-image {
+  display: block;
+  max-width: 100%;
+}
+
 .product-sales-photo img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
   display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 220px;
 }
 
-.product-sales-summary {
-  flex: 1;
-  min-width: 0;
-}
+.product-sales-identity { min-width: 0; }
 
-.product-sales-code {
-  font-size: 12.5px;
-  color: var(--crm-text-3);
-  letter-spacing: 0.02em;
-}
-
-.product-sales-summary h2 {
-  margin: 6px 0 0;
-  font-size: 25px;
-  line-height: 1.3;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  color: var(--crm-text);
-}
-
-.product-sales-parent {
-  margin-top: 4px;
-  font-size: 13px;
-  color: var(--crm-text-3);
-}
-
-/* 五项价格横排：出厂价 / 建议零售价 / 最低折扣 / 单件成本 / 毛利率。
-   每项下面一行来源小字，回答"这个数是怎么来的"。 */
-.product-sales-prices {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px 34px;
-  margin: 16px 0 0;
-  padding: 0;
-}
-
-.product-sales-prices > div {
-  min-width: 92px;
-}
-
-.product-sales-prices dt {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11.5px;
-  color: var(--crm-text-3);
-}
-
-.product-sales-prices dt em {
-  font-style: normal;
-  font-size: 10.5px;
-  font-weight: 600;
-  color: var(--crm-caution);
-  background: var(--crm-warning-bg);
-  border-radius: 3px;
-  padding: 1px 4px;
-}
-
-.product-sales-prices dd {
-  margin: 3px 0 0;
-  font-size: 19px;
-  font-weight: 700;
-  line-height: 1.25;
-  color: var(--crm-text);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.product-sales-prices small {
-  display: block;
-  margin-top: 4px;
-  font-size: 10.5px;
-  font-weight: 400;
-  color: var(--crm-text-3);
-}
-
-.product-sales-prices .is-empty dd {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--crm-text-3);
-}
-
-.product-sales-prices .is-danger {
-  color: var(--crm-error);
-}
-
-/* ---------- 双栏字段 ---------- */
-
-.product-sales-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 30px 56px;
-  padding: 28px 44px 44px;
-}
-
-.product-sales-section {
-  min-width: 0;
-}
-
-.product-sales-section h3 {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 16px;
-  padding-bottom: 9px;
-  border-bottom: 1px solid var(--crm-card-border);
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  color: var(--crm-text-2);
-}
-
-/* 色条保留 DOM 但不显示：分组靠标题和细线区分就够了 */
-.product-sales-section-bar {
-  display: none;
-}
-
-.product-sales-hint {
-  font-size: 11.5px;
-  font-weight: 400;
-  letter-spacing: 0;
-  color: var(--crm-text-3);
-}
-
-.product-sales-progress {
-  margin-left: auto;
-  font-size: 11.5px;
-  font-weight: 500;
-  letter-spacing: 0;
-  color: var(--crm-text-3);
-}
-
-.product-sales-progress.is-done {
-  color: var(--crm-success);
-}
-
-.product-sales-fields {
-  display: grid;
-  margin: 0;
-}
-
-.product-sales-fields--col1 {
-  grid-template-columns: 104px minmax(0, 1fr);
-  gap: 11px 18px;
-}
-
-.product-sales-fields--col2 {
-  grid-template-columns: 104px minmax(0, 1fr) 104px minmax(0, 1fr);
-  gap: 11px 18px;
-}
-
-.product-sales-fields--col3 {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 11px 24px;
-}
-
-/* dt/dd 直接落进 dl 的网格，少一层 div 才不会错位 */
-.product-sales-field {
-  display: contents;
-}
-
-.product-sales-fields dt {
-  font-size: 12px;
-  line-height: 1.6;
-  color: var(--crm-text-3);
-  padding-top: 1px;
-}
-
-.product-sales-fields dd {
-  margin: 0;
-  font-size: 14.5px;
-  line-height: 1.55;
+.product-sales-identity h2 {
+  margin: 0 0 6px;
+  font-size: clamp(20px, 1.6vw, 25px);
+  line-height: 1.35;
   color: var(--crm-text);
   overflow-wrap: anywhere;
 }
 
-/* 必填未填：标签后一个 5px 黄点 */
-.product-sales-req {
-  display: inline-block;
-  width: 5px;
-  height: 5px;
-  margin-left: 5px;
-  border-radius: 50%;
-  background: var(--crm-caution);
-  vertical-align: 3px;
-}
-
-.product-sales-todo {
-  color: var(--crm-caution);
-}
-
-.product-sales-empty {
+.product-sales-code {
+  margin: 3px 0 0;
   color: var(--crm-text-3);
+  font-size: 12px;
+  overflow-wrap: anywhere;
 }
 
-/* ---------- 闸门：窄屏先收成单栏，再收横幅 ---------- */
-
-@media (max-width: 1180px) {
-  .product-sales-head,
-  .product-sales-hero,
-  .product-sales-grid {
-    padding-left: 28px;
-    padding-right: 28px;
-  }
-
-  .product-sales-grid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 26px;
-  }
+.product-sales-prices {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--crm-card-border);
+  border-radius: 8px;
+  background: var(--crm-primary-soft);
 }
 
-@media (max-width: 860px) {
-  .product-sales-overview {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 18px;
+.product-sales-prices > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px 7px;
+  min-width: 0;
+}
+
+.product-sales-prices dt,
+.product-sales-prices dd {
+  margin: 0;
+  color: var(--crm-text-2);
+  font-size: 13px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.product-sales-prices dd { font-weight: 600; }
+
+.product-sales-basic-price dt,
+.product-sales-basic-price dd {
+  color: var(--crm-primary);
+  font-weight: 650;
+}
+
+.product-sales-basic-price dd { font-size: 20px; }
+.product-sales-prices .is-empty dd { color: var(--crm-text-3); }
+.product-sales-prices .is-danger { color: var(--crm-error); }
+
+.product-sales-head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+
+.product-sales-select {
+  width: 100%;
+  min-width: 0;
+}
+
+.product-sales-grid {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  border-inline-start: 1px solid var(--crm-card-border);
+}
+
+.product-sales-section { min-width: 0; }
+
+.product-sales-section h3 {
+  margin: 0;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--crm-card-border);
+  color: var(--crm-text);
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.product-sales-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px clamp(14px, 2.2vw, 30px);
+  margin: 0;
+  padding-top: 10px;
+}
+
+.product-sales-field { min-width: 0; }
+.product-sales-field.is-wide { grid-column: span 2; }
+
+.product-sales-fields dt,
+.product-sales-fields dd {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.product-sales-fields dt { color: var(--crm-text-3); }
+
+.product-sales-fields dd {
+  margin-top: 3px;
+  color: var(--crm-text);
+  white-space: pre-wrap;
+}
+
+@container (max-width: 790px) {
+  .product-sales-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@container (max-width: 620px) {
+  .product-sales-card { grid-template-columns: minmax(0, 1fr); }
+  .product-sales-grid {
+    border-inline-start: 0;
+    border-top: 1px solid var(--crm-card-border);
   }
 
-  .product-sales-photo {
-    width: 140px;
-    height: 140px;
+  .product-sales-summary {
+    grid-template-columns: 92px minmax(0, 1fr);
+    gap: 12px;
+    align-items: start;
   }
 
-  .product-sales-summary h2 {
-    font-size: 21px;
-  }
+  .product-sales-identity { align-self: center; }
+
+  .product-sales-photo img { max-height: 110px; }
+
+  .product-sales-prices,
+  .product-sales-head-actions { grid-column: 1 / -1; }
 
   .product-sales-prices {
-    gap: 12px 24px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 12px;
   }
+}
+
+@container (max-width: 248px) {
+  .product-sales-fields { grid-template-columns: minmax(0, 1fr); }
+  .product-sales-field.is-wide { grid-column: 1 / -1; }
 }
 
 /* ---------- 编辑抽屉 ---------- */

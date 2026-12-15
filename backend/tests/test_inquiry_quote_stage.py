@@ -104,6 +104,7 @@ async def test_unreviewed_quote_document_is_watermarked_draft(monkeypatch):
 async def test_actual_quote_draft_can_be_created_without_oa_and_not_duplicated(case, opportunity_id):
     from decimal import Decimal
     from app.modules.inquiry.model import CustomInquiry
+    from app.modules.oa.inquiry import require_submittable
     from test_batch7_cost_lifecycle import USER
     raw, session, old_quote, old_version = case
     from app.modules.opportunity.model import OpportunityItem
@@ -120,11 +121,21 @@ async def test_actual_quote_draft_can_be_created_without_oa_and_not_duplicated(c
     assert inquiry.opportunity_id == opportunity_id
     assert result['version'].approval_status=='not_submitted'
     assert result['item'].inquiry_id==42
+    assert inquiry.status == "converted"
+    await require_submittable(session, inquiry)
+    result["version"].sent_at = datetime.now(UTC)
+    await session.flush()
+    with pytest.raises(AppError, match="内部报价草稿"):
+        await require_submittable(session, inquiry)
+    result["version"].sent_at = None
+    await session.flush()
     with pytest.raises(AppError,match='已关联报价'):
         await service.create_quote_from_inquiry(session,inquiry=inquiry,user=USER,
             unit_cost=Decimal('6'),quoted_price=Decimal('12'))
     inquiry.superseded_at = datetime.now(UTC)
     await session.flush()
+    with pytest.raises(AppError, match="当前需求版本"):
+        await require_submittable(session, inquiry)
     with pytest.raises(AppError, match="最新询价"):
         await service.lock_quote_source(session, inquiry, quote_id=old_quote.id)
     assert (await service.lock_quote_source(session, inquiry, quote_id=result["quote"].id)).id == inquiry.id

@@ -9,14 +9,15 @@ import { listDictionaries, type DictionaryItemRow } from '../../shared/api/setti
 import { listSkuOverview } from '../../shared/api/product'
 import { formatUnitPrice } from '../../shared/components/money'
 import SectionCard from '../../shared/components/SectionCard'
-import StatusDot from '../../shared/components/StatusDot'
 import { useAuthStore } from '../../shared/store/auth'
 import type { SkuOverview, SkuWarehouseStock } from '../../shared/types'
+import SkuStatusDot from './SkuStatusDot'
 import './product-sku-overview.css'
 
 const UNCATEGORIZED_FILTER = '__uncategorized__'
 const PAGE_SIZE_OPTIONS = [10, 20, 30, 50, 100]
 const DEFAULT_PAGE_SIZE = 30
+type SkuStatusFilter = 'active' | 'all' | 'standby' | 'jst_disabled' | 'local_disabled'
 
 const categoryLabel = (rows: DictionaryItemRow[] | undefined, code?: string | null) =>
   code ? ((rows ?? []).find((row) => row.code === code)?.label ?? code) : ''
@@ -105,7 +106,7 @@ export default function ProductSkuOverviewPanel() {
   const [categoryFilter, setCategoryFilter] = useState('')
   const [styleFilter, setStyleFilter] = useState('')
   const [skuType, setSkuType] = useState<'all' | 'single' | 'bundle'>('all')
-  const [statusFilter, setStatusFilter] = useState<'active' | 'all' | 'disabled'>('active')
+  const [statusFilter, setStatusFilter] = useState<SkuStatusFilter>('active')
   const [sort, setSort] = useState<'series' | 'code' | 'newest'>('series')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(() => readStoredPageSize(userId))
@@ -154,8 +155,10 @@ export default function ProductSkuOverviewPanel() {
 
   const hasFilter = Boolean(categoryFilter || styleFilter || skuType !== 'all' || statusFilter !== 'active')
   const openSku = (row: SkuOverview) => {
-    // 产品详情已经支持 ?sku= 定位：单品切「规格 SKU」并高亮，组合装切「组合套装」。
-    void navigate(`/products/${row.product_id}?sku=${encodeURIComponent(row.sku_code)}`)
+    const route = row.sku_type === 'bundle'
+      ? `/products/${row.product_id}?bundle=${row.id}`
+      : `/products/${row.product_id}?sku=${encodeURIComponent(row.sku_code)}`
+    void navigate(route)
   }
 
   const columns = [
@@ -241,13 +244,13 @@ export default function ProductSkuOverviewPanel() {
       render: (value: string | null) => value || '—',
     },
     {
-      title: 'SKU 编码',
+      title: '商品编码',
       dataIndex: 'sku_code',
       width: 135,
       render: (value: string) => <span className="sku-code">{value}</span>,
     },
     {
-      title: '规格',
+      title: '颜色及规格',
       dataIndex: 'specification',
       width: 150,
       render: (value: string | null) => (
@@ -258,12 +261,12 @@ export default function ProductSkuOverviewPanel() {
       title: '单位',
       dataIndex: 'unit',
       width: 55,
-      render: (value: string | null) => value || '个',
+      render: (value: string | null) => value?.trim() ?? '',
     },
     {
-      title: '单重 (kg)',
-      dataIndex: 'weight',
-      width: 80,
+      title: '单件净重（kg）',
+      dataIndex: 'unit_net_weight',
+      width: 108,
       className: 'sku-number-cell',
       render: (value: number | null) => numberText(value, 3),
     },
@@ -275,13 +278,15 @@ export default function ProductSkuOverviewPanel() {
       render: (value: number | null) => (value === null || value === undefined ? '—' : numberText(value, 0)),
     },
     {
-      title: '内箱箱规 (cm)',
+      title: '内箱箱规（cm）',
+      className: 'sku-size-cell',
       dataIndex: 'bulk_length',
       width: 130,
       render: (_: unknown, row: SkuOverview) => boxText(row.bulk_length, row.bulk_width, row.bulk_height),
     },
     {
-      title: '外箱箱规 (cm)',
+      title: '外箱箱规（cm）',
+      className: 'sku-size-cell',
       dataIndex: 'carton_length',
       width: 130,
       render: (_: unknown, row: SkuOverview) => boxText(row.carton_length, row.carton_width, row.carton_height),
@@ -290,13 +295,11 @@ export default function ProductSkuOverviewPanel() {
       title: '状态',
       dataIndex: 'status',
       width: 70,
-      render: (value: string) => (
-        <StatusDot label={value === 'active' ? '在售' : '停用'} tone={value === 'active' ? 'green' : 'grey'} />
-      ),
+      render: (_: unknown, row: SkuOverview) => <SkuStatusDot sku={row} />,
     },
     {
       title: '操作',
-      width: 80,
+      width: 96,
       render: (_: unknown, row: SkuOverview) => (
         <button
           type="button"
@@ -306,7 +309,7 @@ export default function ProductSkuOverviewPanel() {
             openSku(row)
           }}
         >
-          查看
+          {row.sku_type === 'bundle' ? '查看套装' : '查看'}
         </button>
       ),
     },
@@ -318,7 +321,7 @@ export default function ProductSkuOverviewPanel() {
         <div className="product-search">
           <Input
             className="product-search-input"
-            placeholder="搜索产品 / 款号 / SKU 编码 / 规格"
+            placeholder="搜索产品 / 款号 / 商品编码 / 颜色及规格"
             value={keywordInput}
             onChange={setKeywordInput}
             onEnterPress={() => {
@@ -375,14 +378,16 @@ export default function ProductSkuOverviewPanel() {
           showClear
         />
         <Select
-          value={statusFilter === 'active' ? undefined : statusFilter}
-          placeholder="在售"
+          value={statusFilter}
           optionList={[
             { value: 'all', label: '全部状态' },
-            { value: 'disabled', label: '停用' },
+            { value: 'active', label: '启用 / 在售' },
+            { value: 'standby', label: '备用' },
+            { value: 'jst_disabled', label: '禁用' },
+            { value: 'local_disabled', label: '停用' },
           ]}
           onChange={(value) => {
-            setStatusFilter((value as 'all' | 'disabled') || 'active')
+            setStatusFilter((value as SkuStatusFilter) || 'active')
             setPage(1)
           }}
           style={{ width: 110 }}

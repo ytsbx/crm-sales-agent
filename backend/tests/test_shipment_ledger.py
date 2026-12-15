@@ -537,8 +537,13 @@ async def test_claimed_survives_order_link_resync(ledger):
     pages = {2: [row(4, order_staff_name='', o_id=7155032)], 0: []}
     await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
     r = db.scalar(select(JstShipment).where(JstShipment.io_id == 4))
-    await svc.claim_shipment(session, shipment_id=r.id, customer_id=56,
-                             sales_owner_id=None, operator_id=None)
+    from app.core.errors import AppError
+    with pytest.raises(AppError, match='已有客户'):
+        await svc.claim_shipment(session, shipment_id=r.id, customer_id=56,
+                                 sales_owner_id=None, operator_id=None)
+    assert r.customer_id == 55
+    user = make_user(5, permissions={'customer:assign'}, roles=('admin',), data_scope='all')
+    await svc.rebind_customer(session, shipment_id=r.id, customer_id=56, user=user)
     await svc.run_sync(session, reader=reader_factory(pages), now=NOW)
     again = db.scalar(select(JstShipment).where(JstShipment.io_id == 4))
     assert again.attribution_status == ATTR_CLAIMED and again.customer_id == 56
@@ -941,3 +946,74 @@ async def test_rebind_supply_shipment_moves_drp_link(ledger):
     assert db.scalar(select(JstShipment).where(JstShipment.io_id == 1)).customer_id == 56
     link = db.scalar(select(JstDrpLink).where(JstDrpLink.drp_co_id == 'DRP-1'))
     assert link.customer_id == 56
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize('mode', ['claim', 'mapping'])
+async def test_distributor_is_not_terminal_buyer(ledger, mode):
+    db, session = ledger
+    db.add_all([Customer(id=55, name='普通客户'), Customer(id=56, name='分销客户')])
+    db.commit()
+    supply = dict(order_type='普通订单,供销Plus', drp_co_id_from='D1')
+    direct, _ = await svc.upsert_shipment(session, row(1), now=NOW)
+    old, _ = await svc.upsert_shipment(session, row(2, **supply), now=NOW)
+    candidates = await svc.related_unattributed(session, shipment_id=direct.id)
+    if mode == 'claim':
+        await svc.claim_shipment(session, shipment_id=direct.id, customer_id=55,
+                                 sales_owner_id=None, operator_id=None)
+    else:
+        await svc.upsert_buyer_link(session, shop_id='1001', buyer_id='1346530',
+                                    customer_id=55, buyer_name=None, operator_id=None)
+    new, _ = await svc.upsert_shipment(session, row(3, **supply), now=NOW)
+    assert (old.customer_id, new.customer_id, candidates['total']) == (None, None, 0)
+    await svc.claim_shipment(session, shipment_id=old.id, customer_id=56,
+                             sales_owner_id=None, operator_id=None)
+    assert new.customer_id == 56
+    for i, data, expected in [(4, {}, 55), (5, supply, 56), (6, dict(supply, drp_co_id_from='D2'), None)]:
+        result, _ = await svc.upsert_shipment(session, row(i, **data), now=NOW)
+        assert result.customer_id == expected
+
+
+@pytest.mark.anyio
+async def test_customer_claim_preview_and_confirmation(ledger):
+    from app.modules.shipment.router import router
+    db, session = ledger
+    db.add_all([Customer(id=55, name='本次客户'), Customer(id=56, name='原客户')])
+    db.commit()
+    async def add(i, **kw):
+        return (await svc.upsert_shipment(session, row(i, **kw), now=NOW))[0]
+    a = await add(1)
+    b = await add(2, shop_id='2002', io_date='2026-01-01 10:00:00')
+    old = await add(3)
+    old.customer_id = 56
+    cancelled = await add(4, status='SentCancelled')
+    supply = dict(order_type='供销Plus', drp_co_id_from='D1')
+    d = await add(5, **supply)
+    e = await add(6, buyer_id='other', **supply)
+    unknown = await add(7, buyer_id='')
+    other = await add(8, buyer_id='')
+    db.commit()
+    app = FastAPI(default_response_class=DecimalJSONResponse)
+    app.include_router(router)
+    register_exception_handlers(app)
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[get_current_user] = lambda: make_user(101, permissions=['order:view', 'customer:update'])
+    ids = [a.id, a.id, d.id, unknown.id]
+    base = '/shipments/customer-claim/'
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://test') as client:
+        async def preview():
+            return (await client.post(base+'preview', json={'ids': ids})).json()['data']
+        plan = await preview()
+        assert (plan['selected'], plan['history'], plan['unkeyed']) == (3, 2, 1)
+        late = await add(9)
+        body = dict(ids=ids, customer_id=55, version=plan['version'])
+        assert (await client.post(base+'confirm', json=body)).status_code == 409
+        assert a.customer_id is None
+        body['version'] = (await preview())['version']
+        assert (await client.post(base+'confirm', json=body)).json()['data'] == {'done': 3, 'backfilled': 3}
+        assert (await client.post(base+'confirm', json=body)).status_code == 409
+        assert all(r.customer_id == 55 for r in (a, b, d, e, unknown, late))
+        assert cancelled.customer_id is None and other.customer_id is None
+        assert (await add(3)).customer_id == 56
+        assert (await add(10, **supply)).customer_id == 55
+        assert (await add(11)).customer_id == 55

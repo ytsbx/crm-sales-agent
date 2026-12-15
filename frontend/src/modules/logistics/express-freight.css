@@ -31,14 +31,9 @@
   font-variant-numeric: tabular-nums;
   line-height: 1.2;
 }
-.freight-quote-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-top: 8px;
-}
-.freight-quote-actions .semi-select { width: min(100%, 235px); }
+.freight-bill-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
+.freight-bill-row > details { flex: 1 1 310px; min-width: 0; }
+.freight-bill-row > button { margin-inline-start: auto; }
 @media(max-width:1100px){.freight-estimator{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:480px){.freight-result-heading{flex-wrap:wrap}}
 .freight-plan{padding:10px 12px;border-radius:8px;background:#edf4ff;color:#3263af;font-size:12px;line-height:1.7}
@@ -131,3 +126,40 @@
 .freight-next-step .semi-button {
   margin-top: 6px;
 }
+
+.freight-history { display: grid; gap: 10px; padding-block-end: 16px; margin-block-end: 6px; border-bottom: 1px solid var(--crm-border); }
+.freight-company-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  font-size: 13px;
+}
+.freight-company-filter select {
+  width: min(210px, 100%);
+  min-height: 32px;
+  padding-inline: 8px;
+  border: 1px solid var(--crm-border);
+  border-radius: var(--crm-radius-sm);
+  background: var(--crm-surface);
+  color: var(--crm-text);
+  font: inherit;
+}
+.freight-company-filter select:focus-visible { outline: 2px solid var(--crm-primary); }
+.freight-history-bill { border-block-start: 1px solid var(--crm-border); }
+.freight-history-bill summary { cursor: pointer; display: flex; align-items: center; gap: 12px; padding: 10px 2px; }
+.freight-history-bill summary::marker { content: ''; }
+.freight-history-bill summary::-webkit-details-marker { display: none; }
+.freight-history-show, .freight-history-hide { color: var(--crm-primary); font-size: 12px; flex-shrink: 0; }
+.freight-history-hide, .freight-history-bill[open] .freight-history-show { display: none; }
+.freight-history-bill[open] .freight-history-hide { display: inline; }
+.freight-history-bill summary small { display: block; margin-top: 3px; color: var(--crm-text-3); }
+.freight-history-amount { margin-inline-start: auto; white-space: nowrap; font-weight: 600; font-variant-numeric: tabular-nums; }
+.freight-history-bill dl { display: grid; gap: 6px; margin: 0; padding: 8px 2px; font-size: 12px; }
+.freight-history-bill dl div { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 8px; }
+.freight-history-bill dd { margin: 0; overflow-wrap: anywhere; }
+.freight-history-bill dt { color: var(--crm-text-3); }
+.freight-history-retry { border: 0; background: none; color: var(--crm-primary); cursor: pointer; }
+
+.freight-projection-volume { display: grid; grid-template-columns: auto minmax(0, 180px); align-items: center; gap: 10px; font-size: 12px; }
+.freight-projection-amount { color: var(--crm-primary); font-size: 24px; line-height: 1.25; font-variant-numeric: tabular-nums; }

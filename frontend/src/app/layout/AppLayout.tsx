@@ -104,12 +104,10 @@ export default function AppLayout() {
   const menuGroups = visibleMenuGroups(user)
   const detailMatch = location.pathname.match(
     // `jst/\d+`：聚水潭订单详情 /orders/jst/:orderId，也要开独立页签
-    /^\/(customers|products|opportunities|quotes|orders|order-drafts|samples)\/(?:\d+|bundles\/\d+|jst\/\d+)$/,
+    /^\/(customers|products|opportunities|quotes|orders|order-drafts|samples)\/(?:\d+|jst\/\d+)$/,
   )
   const detailLabel = detailMatch
-    ? (detailMatch[1] === 'products' && location.pathname.startsWith('/products/bundles/')
-      ? '套装详情'
-      : detailMatch[1] === 'orders' && location.pathname.startsWith('/orders/jst/')
+    ? (detailMatch[1] === 'orders' && location.pathname.startsWith('/orders/jst/')
         // 聚水潭订单详情：页签直接带订单号，多开几个详情也分得清
         ? `订单 ${location.pathname.slice('/orders/jst/'.length)}`
         : {

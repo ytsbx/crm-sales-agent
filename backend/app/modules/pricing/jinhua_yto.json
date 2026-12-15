@@ -1,0 +1,93 @@
+{
+  "origin": "金华",
+  "provider": "金华圆通",
+  "first_kg": "2",
+  "first_fee": "2.35",
+  "source": "聚水潭订单运费查询 · 金华天初仓库 · 圆通速递-金华 · 2026-10",
+  "routes": {
+    "安徽": {
+      "samples": 7,
+      "max_bill": "2.35"
+    },
+    "江苏": {
+      "samples": 20,
+      "max_bill": "2.35"
+    },
+    "广东": {
+      "samples": 20,
+      "max_bill": "2.5"
+    },
+    "江西": {
+      "samples": 6,
+      "max_bill": "2.35"
+    },
+    "河北": {
+      "samples": 6,
+      "max_bill": "2.35"
+    },
+    "四川": {
+      "samples": 10,
+      "max_bill": "2.35"
+    },
+    "浙江": {
+      "samples": 15,
+      "max_bill": "2.35"
+    },
+    "陕西": {
+      "samples": 4,
+      "max_bill": "2.35"
+    },
+    "湖北": {
+      "samples": 7,
+      "max_bill": "2.35"
+    },
+    "广西": {
+      "samples": 1,
+      "max_bill": "2.35"
+    },
+    "辽宁": {
+      "samples": 2,
+      "max_bill": "2.35"
+    },
+    "福建": {
+      "samples": 3,
+      "max_bill": "2.35"
+    },
+    "贵州": {
+      "samples": 3,
+      "max_bill": "2.35"
+    },
+    "云南": {
+      "samples": 6,
+      "max_bill": "2.35"
+    },
+    "山西": {
+      "samples": 2,
+      "max_bill": "2.35"
+    },
+    "河南": {
+      "samples": 9,
+      "max_bill": "2.35"
+    },
+    "湖南": {
+      "samples": 6,
+      "max_bill": "2.35"
+    },
+    "山东": {
+      "samples": 3,
+      "max_bill": "2.35"
+    },
+    "内蒙古": {
+      "samples": 1,
+      "max_bill": "2.35"
+    }
+  },
+  "sku_weights": {
+    "3442MTS-B": "1.75",
+    "0030504": "1.03",
+    "0030502": "1.45",
+    "N0171ZF": "0.8",
+    "N0151HTY": "0.8",
+    "N0171YG": "0.8"
+  }
+}

@@ -17,7 +17,7 @@ from app.modules.order.model import SalesOrder
 from app.modules.order.schema import OrderUpdate
 from app.modules.pricing import router as pricing_router
 from app.modules.pricing.model import PriceRule, ProductCost
-from app.modules.pricing.schema import CostCreate, PriceRuleCreate
+from app.modules.pricing.schema import CostCreate, CostUpdate, PriceRuleCreate
 from app.modules.product.model import Product, Sku
 from app.modules.user.model import User
 from tests.conftest import SyncSessionAsAsync, _register_sqlite_bigint_as_integer, make_user
@@ -78,6 +78,35 @@ async def test_cost_create_rejects_same_day_duplicate():
                 await pricing_router.create_cost(1, payload, _request(), actor, SyncSessionAsAsync(raw))
             assert caught.value.http_status == 409
             assert "同一天" in caught.value.message
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("identity_field", ["jst_id", "jst_bundle_code"])
+async def test_source_price_rejects_edit_and_expiry(identity_field):
+    engine = _pricing_engine()
+    try:
+        with Session(engine, expire_on_commit=False) as raw:
+            raw.add(Product(id=1, name="产品"))
+            raw.add(Sku(id=1, product_id=1, sku_code="JST-1", **{identity_field: "JST-1"}))
+            cost = ProductCost(id=1, sku_id=1, factory_cost=D("10"), effective_from=date(2026, 1, 1))
+            raw.add(cost)
+            raw.commit()
+            actor = make_user(1, permissions=("price:manage",), data_scope="all")
+            session = SyncSessionAsAsync(raw)
+            with pytest.raises(AppError, match="请在聚水潭修改"):
+                await pricing_router.create_cost(
+                    1, CostCreate(factory_cost=D("11"), effective_from=date(2026, 2, 1)), _request(), actor, session
+                )
+            with pytest.raises(AppError, match="请在聚水潭修改"):
+                await pricing_router.update_cost(
+                    1, CostUpdate(effective_to=date(2026, 2, 1)), _request(), actor, session
+                )
+            with pytest.raises(AppError, match="请在聚水潭修改"):
+                await pricing_router.expire_cost(1, _request(), actor, session)
+            assert cost.factory_cost == D("10")
+            assert cost.effective_to is None and cost.stopped_at is None
     finally:
         engine.dispose()
 

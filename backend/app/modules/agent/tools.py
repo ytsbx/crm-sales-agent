@@ -218,7 +218,7 @@ TOOL_GROUPS = (
     (("任务", "待办", "提醒"), {"list_my_tasks", "create_task"}),
     (("跟进",), {"list_my_followup_customers", "get_customer_overview", "create_followup", "create_task"}),
     (("线索",), {"search_leads", "create_followup"}),
-    (("产品", "商品", "sku", "核价", "价格", "成本"), {"list_sku_options", "get_product", "search_skus", "calculate_price"}),
+    (("产品", "商品", "sku", "核价", "价格", "成本"), {"list_sku_options", "get_product", "get_sku", "search_skus", "calculate_price"}),
     (("物流", "运费"), {"calculate_logistics", "list_sku_options", "search_skus"}),
     (("订单", "发货", "交期"), {"get_order"}),
     (("发货",), {"explain_shipment_blocker"}),
@@ -232,7 +232,7 @@ TOOL_GROUPS = (
     (("报价", "审批", "报批", "版本", "导出", "pdf", "作废"), {
         "get_approval_progress", "compare_quote_versions", "explain_quote_blocker",
         "create_quote_draft", "create_quote_version", "request_quote_approval",
-        "list_sku_options", "calculate_price", "calculate_logistics",
+        "list_sku_options", "get_sku", "calculate_price", "calculate_logistics",
     }),
 )
 
@@ -1385,6 +1385,44 @@ async def get_contact(ctx: ToolContext, contact_id: int) -> dict:
     from app.modules.customer.service import serialize_contact_masked
 
     return await serialize_contact_masked(ctx.session, ctx.user, contact)
+
+
+@tool(
+    "get_sku",
+    "按内部 sku_id 查看单个商品的规格、基本售价及有权限查看的出厂价和控价。",
+    {"type": "object", "properties": {"sku_id": {"type": "integer"}}, "required": ["sku_id"]},
+    "L1",
+    permissions=('product:view',),
+)
+async def get_sku(ctx: ToolContext, sku_id: int) -> dict:
+    row = (await ctx.session.execute(
+        select(Sku, Product.name).join(Product, Product.id == Sku.product_id).where(
+            Sku.id == sku_id, Sku.deleted_at.is_(None), Product.deleted_at.is_(None),
+        )
+    )).one_or_none()
+    if row is None:
+        raise AppError(ErrorCode.NOT_FOUND, "商品不存在或已删除", 404)
+    sku, product_name = row
+    cost = await pricing_service.get_effective_cost(ctx.session, sku.id)
+    data = {
+        "sku_id": sku.id,
+        "sku_code": sku.sku_code,
+        "name": sku.name,
+        "product_name": product_name,
+        "specification": sku.specification,
+        "unit": sku.unit,
+        "unit_net_weight": sku.unit_net_weight,
+        "carton_qty": sku.carton_qty,
+        "moq": sku.moq,
+        "status": sku.status,
+        "basic_sale_price": cost.sale_price if cost else None,
+        "currency": cost.currency if cost else None,
+        "cost_visible": 'price:manage' in ctx.user.permissions,
+    }
+    if data["cost_visible"]:
+        data["factory_cost"] = cost.factory_cost if cost else None
+        data["control_price"] = await pricing_service.control_price_summary(ctx.session, sku.id)
+    return data
 
 
 @tool(

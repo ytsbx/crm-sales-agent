@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 from sqlalchemy import or_, select
 
 from app.core.response import page_data, paginate
+from app.modules.pricing.service import effective_costs_for_skus, sku_cost_statuses
 from app.modules.product.model import Product, Sku, SkuBundleComponent, SkuIdentitySource
 from app.modules.product.service import product_display_details, serialize_sku
 
@@ -81,7 +82,20 @@ async def _components_by_bundle(session, bundles: list[Sku]) -> dict[int, list[d
     return grouped
 
 
-async def list_related_bundles(session, product_id: int, page: int, page_size: int):
+async def bundle_auto_price_issue(session, sku: Sku) -> str | None:
+    if not sku.jst_bundle_code:
+        return None
+    components = (await _components_by_bundle(session, [sku])).get(sku.id, [])
+    if not components:
+        return f"套装 {sku.sku_code} 缺少组成资料，请人工核价"
+    missing = [item['code'] for item in components if item['sku_id'] is None]
+    if missing:
+        return f"套装 {sku.sku_code} 有未匹配子件（{'、'.join(missing)}），请人工核价"
+    return None
+
+
+async def list_related_bundles(session, product_id: int, page: int, page_size: int, *,
+                               bundle_id: int | None = None, can_read_cost: bool = False):
     own_codes = select(Sku.sku_code).where(Sku.product_id == product_id, Sku.deleted_at.is_(None))
     own_aliases = select(SkuIdentitySource.external_code).join(Sku, Sku.id == SkuIdentitySource.sku_id).where(
         Sku.product_id == product_id, Sku.deleted_at.is_(None),
@@ -96,14 +110,30 @@ async def list_related_bundles(session, product_id: int, page: int, page_size: i
         Sku.jst_bundle_code.is_not(None), Sku.deleted_at.is_(None), Product.deleted_at.is_(None),
         or_(Sku.product_id == product_id, Sku.id.in_(related)),
     ).order_by(Sku.id)
+    if bundle_id is not None:
+        stmt = stmt.where(Sku.id == bundle_id)
     bundles, total = await paginate(session, stmt, page, page_size)
     if not bundles:
         return page_data([], total, page, page_size)
     grouped = await _components_by_bundle(session, bundles)
-    return page_data([
-        {**serialize_sku(sku), 'components': grouped.get(sku.id, [])}
-        for sku in bundles
-    ], total, page, page_size)
+    ids = [sku.id for sku in bundles]
+    prices = await effective_costs_for_skus(session, ids)
+    price_states = await sku_cost_statuses(session, ids)
+    owners = dict((await session.execute(select(Product.id, Product.name).where(
+        Product.id.in_({sku.product_id for sku in bundles})
+    ))).all())
+    items = []
+    for sku in bundles:
+        price_state = price_states[sku.id]['state']
+        price = prices.get(sku.id) if price_state not in ('conflict', 'invalid') else None
+        items.append({
+            **serialize_sku(sku, product_name=owners.get(sku.product_id)),
+            'components': grouped.get(sku.id, []),
+            'sale_price': price.sale_price if price is not None else None,
+            'factory_cost': price.factory_cost if price is not None and can_read_cost else None,
+            'price_issue': price_state if price_state in ('conflict', 'invalid') else None,
+        })
+    return page_data(items, total, page, page_size)
 
 
 async def get_bundle(session, bundle_id: int):

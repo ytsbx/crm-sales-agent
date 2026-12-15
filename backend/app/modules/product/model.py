@@ -73,6 +73,20 @@ class Product(Base, IdMixin, TimestampMixin):
     created_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
+    @property
+    def jst_style_image_url(self) -> str | None:
+        # 历史 source_image_url 可能是 SKU 图片，款式主图单独记录来源。
+        return (self.manual_fields or {}).get("jst_style_image_url")
+
+    @jst_style_image_url.setter
+    def jst_style_image_url(self, url: str | None) -> None:
+        metadata = dict(self.manual_fields or {})
+        if url is None:
+            metadata.pop("jst_style_image_url", None)
+        else:
+            metadata["jst_style_image_url"] = url
+        self.manual_fields = metadata
+
 
 class Sku(Base, IdMixin, TimestampMixin):
     __tablename__ = "skus"
@@ -91,6 +105,7 @@ class Sku(Base, IdMixin, TimestampMixin):
     manual_fields: Mapped[dict | None] = mapped_column(JSONType, nullable=True)
     name: Mapped[str | None] = mapped_column(String(200), nullable=True)
     specification: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    jst_remark: Mapped[str | None] = mapped_column(Text, nullable=True)
     color: Mapped[str | None] = mapped_column(String(64), nullable=True)
     material: Mapped[str | None] = mapped_column(String(64), nullable=True)
     length: Mapped[Decimal | None] = mapped_column(Numeric(12, 3), nullable=True)
@@ -141,7 +156,6 @@ class Sku(Base, IdMixin, TimestampMixin):
     reviewer: Mapped[str | None] = mapped_column(String(64), nullable=True)
     status: Mapped[str] = mapped_column(String(32), default="active")
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-
 
 # ==================================================================== §8.14
 

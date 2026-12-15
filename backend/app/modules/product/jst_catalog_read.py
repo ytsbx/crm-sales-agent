@@ -20,15 +20,16 @@ def parse_page(result, expected_page, *, kind="sku"):
     page, next_page = data.get('page_index'), data.get('has_next')
     if page != expected_page or type(next_page) is not bool or (next_page and not data['datas']):
         raise ValueError('Invalid catalog pagination')
-    fields = ('autoid','sku_id','i_id','name','pic','pic_big','enabled','cost_price','sale_price','market_price')
-    if kind == 'sku':
-        # 单重是 SKU 级物理属性；组合装不取，避免把子件/包装重量误当套装重量。
-        fields += ('weight',)
+    fields = ('autoid','sku_id','i_id','name','pic','pic_big','enabled','cost_price','sale_price','market_price','weight')
     records = [{key:row.get(key) for key in fields} for row in data['datas']]
+    for raw, record in zip(data['datas'], records):
+        if 'remark' in raw:
+            record['remark'] = raw['remark']
     if kind == 'sku':
         for raw, record in zip(data['datas'], records):
-            if 'properties_value' in raw:
-                record['properties_value'] = raw['properties_value']
+            for key in ('properties_value', 'color', 'unit'):
+                if key in raw:
+                    record[key] = raw[key]
     if kind == 'bundle':
         for raw, record in zip(data['datas'], records):
             items = raw.get('items')
@@ -56,12 +57,7 @@ def _style_images(row):
 
 
 def read_style_info(client, style_ids):
-    """Read style name and style-level image together.
-
-    The image belongs to the product/style, not to one child SKU. Keeping it
-    separate lets the product page show the style picture first and fall back
-    to a child SKU picture only when the style has none.
-    """
+    """Read the parent style name and main image from the mall item record."""
     ids = list(dict.fromkeys(style_ids))
     info = {}
     for offset in range(0, len(ids), 20):

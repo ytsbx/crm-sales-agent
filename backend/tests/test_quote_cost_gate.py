@@ -59,18 +59,19 @@ async def test_saved_product_data_is_ready_to_quote_without_master_confirmation(
 
 
 @pytest.mark.anyio
-async def test_missing_unit_is_reported_and_optional_specification_is_allowed(case):
+async def test_blank_unit_and_specification_allow_formal_quote(case):
     raw, session, _, version = case
     sku = raw.get(Sku, 1)
     sku.unit = "  "
     sku.specification = None
     raw.flush()
     item = await build(raw, session, version, cost="complete")
-    assert await quotes.master_confirmation_problems(session, version_id=version.id) == ["COST：缺单位"]
-    with pytest.raises(AppError, match="缺单位"):
-        await quotes.ensure_items_master_confirmed(session, version_id=version.id)
+    assert not (item.unit_snapshot or "").strip()
+    assert await quotes.master_confirmation_problems(session, version_id=version.id) == []
+    await quotes.ensure_items_master_confirmed(session, version_id=version.id)
+    assert master.missing_quote_fields({"name": " ", "unit": None}) == [master.MASTER_FIELDS["name"]]
     preview = await master.quote_master_refresh_preview(session, version=version, items=[item])
-    assert preview["items"][0]["unconfirmed_labels"] == ["单位"]
+    assert preview["items"][0]["unconfirmed_labels"] == []
     assert preview["items"][0]["changes"] == []
 
     sku.unit = "件"

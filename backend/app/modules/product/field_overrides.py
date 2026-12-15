@@ -17,13 +17,17 @@ from app.modules.product.model import Product, Sku
 ENTITY_PRODUCT = "product"
 ENTITY_SKU = "sku"
 
-#: 聚水潭同步会写的字段；未列出的字段（单位、箱规等）聚水潭没有来源，不走这套。
+#: 聚水潭同步变更通知中的字段名称。
 FIELD_LABELS: dict[str, str] = {
     "name": "名称",
     "sku_code": "SKU 编码",
     "source_image_url": "图片",
     "jst_enabled": "启停状态",
     "weight": "重量",
+    "unit_net_weight": "单件净重",
+    "specification": "规格",
+    "color": "颜色",
+    "unit": "单位",
     # 2026-12-13：出厂价取聚水潭成本价，基本售价单列；只改业务名称，不改来源。
     "factory_cost": "出厂价（成本价）",
     "sale_price": "基本售价",

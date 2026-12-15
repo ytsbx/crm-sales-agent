@@ -146,6 +146,8 @@ CONTEXT_LABEL = {
     "lead": "线索",
     "sample": "样品申请",
     "task": "任务",
+    "product": "产品款式",
+    "sku": "商品 SKU",
 }
 
 
@@ -158,6 +160,13 @@ def render_context(agent_session: AgentSession) -> str:
     if not agent_session.context_type or not agent_session.context_id:
         return ""
     label = CONTEXT_LABEL.get(agent_session.context_type, agent_session.context_type)
+    if agent_session.context_type == "sku":
+        return (
+            f"\n用户当前正在查看商品 SKU，内部 sku_id={agent_session.context_id}。"
+            "用户问‘这个产品’、‘这个商品’或当前页面资料时，默认指这个 SKU。"
+            "先用 get_sku 查询它的商品编码、基本售价、出厂价和控价规则，再结合权限回答。"
+            "客户专属价与具体报价审批按实际客户和报价条件核算。"
+        )
     return (
         f"\n用户当前正在查看：{label} id={agent_session.context_id}。"
         "相关提问默认指这条记录，先用工具查它再回答。"

@@ -10,7 +10,7 @@ export default function LogisticsPage() {
 
   return (
     <div className="page-container">
-      <PageHeader title="物流试算" subtitle="按实际外包装比较快递参考价，最终以承运商账单为准" />
+      <PageHeader title="物流试算" subtitle="按重量估算快递费，按体积和历史账单估算大件物流费" />
       <ExpressFreightPanel key={initialSkuId} initialSkuId={initialSkuId} initialQuantity={searchParams.get('quantity') ?? undefined} />
     </div>
   )

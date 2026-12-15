@@ -275,14 +275,27 @@ async def match_order_link(session: AsyncSession, row: dict):
     )).scalars().first()
 
 
+def _without_distributor_key():
+    """有分销商编号的供销单不能按终端买家或收件人补挂。"""
+    return or_(
+        ~func.coalesce(JstShipment.order_type, "").contains(settings.jst_shipment_drp_keyword),
+        func.trim(func.coalesce(JstShipment.drp_co_id_from, "")) == "",
+    )
+
+
+def _distributor_key_present():
+    return or_(~_without_distributor_key(), func.coalesce(JstShipment.buyer_id, "") == "")
+
+
 async def resolve_customer(session: AsyncSession, row: dict) -> tuple[int | None, str | None]:
     drp_key = _text(row.get("drp_co_id_from"))
-    if drp_key and settings.jst_shipment_drp_keyword in (_text(row.get("order_type")) or ""):
+    if drp_key and (settings.jst_shipment_drp_keyword in (_text(row.get("order_type")) or "") or not _text(row.get("buyer_id"))):
         link = (
             await session.execute(select(JstDrpLink).where(JstDrpLink.drp_co_id == drp_key))
         ).scalars().first()
         if link is not None:
             return link.customer_id, "drp_link"
+        return None, None  # 分销商未认领，不能沿用终端买家的客户
     buyer_id = _text(row.get("buyer_id"))
     if buyer_id:
         # 买家号是聚水潭全局买家档案，跨店同一个（2026-12-11 主人拍板）：只按买家号认。
@@ -390,8 +403,10 @@ async def upsert_shipment(session: AsyncSession, row: dict, *, now: datetime) ->
             linked = await match_order_link(session, row)
         if customer_id is None and linked is not None:
             customer_id, basis = linked.customer_id, "order_link"
-        existing.customer_id = customer_id
-        existing.attribution_basis = basis
+        # 已归属的批次不随新建对照改挂。更正客户走人工改挂入口。
+        if existing.customer_id is None:
+            existing.customer_id = customer_id
+            existing.attribution_basis = basis
         existing.sales_owner_id = await match_sales_user(session, existing.sales_staff_name)
         if existing.sales_owner_id is None and not (existing.sales_staff_name or "").strip() and linked is not None:
             existing.sales_owner_id = linked.sales_owner_id
@@ -399,7 +414,7 @@ async def upsert_shipment(session: AsyncSession, row: dict, *, now: datetime) ->
         # 客户空着就保持未归属。业务员认没认出来不影响这一栏——榜单/待认领按
         # sales_owner_id、customer_id 各自分桶，本来就不看这个字段，旧写法把它当业务员标记用
         # 会让「已自动归属」里混进一批没挂客户的单，回填与统计都对不上。
-        existing.attribution_status = ATTR_AUTO if customer_id else ATTR_UNATTRIBUTED
+        existing.attribution_status = ATTR_AUTO if existing.customer_id else ATTR_UNATTRIBUTED
     # 明细整单替换（ioi_id 全局唯一，先删后插不会串单）
     await session.execute(
         JstShipmentItem.__table__.delete().where(JstShipmentItem.shipment_id == existing.id)
@@ -702,6 +717,56 @@ async def run_drp_sync_job() -> None:
 # ---------------------------------------------------------------- 认领与对照
 
 
+async def customer_claim_plan(session, ids: list[int], *, lock=False):
+    """按全局买家或分销商去重，预览与确认使用相同范围。"""
+    ids = sorted(set(ids))
+    stmt = select(JstShipment).where(JstShipment.id.in_(ids)).order_by(JstShipment.id)
+    rows = (await session.execute(stmt.with_for_update() if lock else stmt)).scalars().all()
+    if len(rows) != len(ids) or any(r.customer_id is not None or r.status in BOARD_VOID_STATUSES for r in rows):
+        raise AppError(ErrorCode.VERSION_CONFLICT, "所选出库记录已变更，请刷新列表重新选择", 409)
+    buyers, distributors, keys = set(), set(), []
+    for r in rows:
+        if r.drp_co_id_from and (settings.jst_shipment_drp_keyword in (r.order_type or "") or not r.buyer_id):
+            distributors.add(r.drp_co_id_from)
+            keys.append(("drp", r.drp_co_id_from))
+        elif r.buyer_id:
+            buyers.add(r.buyer_id)
+            keys.append(("buyer", r.buyer_id))
+        else:
+            keys.append(None)
+    stmt = select(JstShipment.id).where(
+        JstShipment.id.notin_(ids), JstShipment.customer_id.is_(None),
+        JstShipment.status.notin_(BOARD_VOID_STATUSES),
+        or_(
+            _without_distributor_key() & JstShipment.buyer_id.in_(buyers),
+            _distributor_key_present() & JstShipment.drp_co_id_from.in_(distributors),
+        ),
+    ).order_by(JstShipment.id)
+    history = (await session.execute(stmt.with_for_update() if lock else stmt)).scalars().all()
+    return {
+        "selected": len(ids), "history": len(history), "unkeyed": keys.count(None),
+        "buyers": len(buyers), "distributors": len(distributors),
+        "version": _digest({"ids": ids, "keys": keys, "history": history}),
+    }, history
+
+
+async def confirm_customer_claim(session, body, operator_id):
+    plan, history = await customer_claim_plan(session, body.ids, lock=True)
+    if plan["version"] != body.version:
+        raise AppError(ErrorCode.VERSION_CONFLICT, "关联范围已变化，请重新核对数量", 409)
+    count = 0
+    for sid in sorted(set(body.ids)):
+        result = await claim_shipment(
+            session, shipment_id=sid, customer_id=body.customer_id, operator_id=operator_id,
+            sales_owner_id=body.sales_owner_id, preserve_sales_owner=body.preserve_sales_owner,
+            backfill_ids=history,
+        )
+        count += result["backfilled"]
+    if count != len(history):
+        raise AppError(ErrorCode.VERSION_CONFLICT, "关联范围已变化，请重新核对数量", 409)
+    return {"done": plan["selected"], "backfilled": count}
+
+
 async def claim_shipment(
     session: AsyncSession,
     *,
@@ -728,6 +793,10 @@ async def claim_shipment(
     )).scalars().first()
     if row is None:
         raise AppError(ErrorCode.NOT_FOUND, f"出货记录 {shipment_id} 不存在", 404)
+    if row.status in BOARD_VOID_STATUSES:
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "已作废的出库记录不能认领", 422)
+    if queue_kind != "owner" and row.customer_id is not None:
+        raise AppError(ErrorCode.VERSION_CONFLICT, "该出库记录已有客户，请刷新列表", 409)
     if queue_user is not None:
         owner_ids = await scoped_owner_ids(session, queue_user)
         if row.sales_owner_id is not None and owner_ids is not None and row.sales_owner_id not in owner_ids:
@@ -781,14 +850,14 @@ async def claim_shipment(
     # 没有分销商编号才退回按买家号。线下批发等非供销单仍按买家号（终端买家就是客户本人）。
     backfill_key: tuple[str, str] | None = None
     drp_key = (row.drp_co_id_from or "").strip()
-    if SUPPLY_KEYWORD in (row.order_type or "") and drp_key:
+    if settings.jst_shipment_drp_keyword in (row.order_type or "") and drp_key:
         link = (await session.execute(
             select(JstDrpLink).where(JstDrpLink.drp_co_id == drp_key).with_for_update()
         )).scalars().first()
         if link is None:
             link = JstDrpLink(drp_co_id=drp_key)
             session.add(link)
-        if queue_user is not None and link.customer_id not in (None, customer_id):
+        if link.customer_id not in (None, customer_id):
             raise AppError(ErrorCode.VERSION_CONFLICT, "这家分销商已有客户对照，请先核对客户档案", 409)
         link.customer_id = customer_id
         # 对照表带上分销商名字，界面上不再只有一串编号（字典同步后才查得到）
@@ -809,7 +878,7 @@ async def claim_shipment(
         if link is None:
             link = JstBuyerLink(shop_id=row.shop_id, buyer_id=row.buyer_id)
             session.add(link)
-        if queue_user is not None and link.customer_id not in (None, customer_id):
+        if link.customer_id not in (None, customer_id):
             raise AppError(ErrorCode.VERSION_CONFLICT, "这位买家已有客户对照，请先核对客户档案", 409)
         link.customer_id = customer_id
         link.buyer_name = row.shop_buyer_id or row.receiver_name
@@ -824,7 +893,7 @@ async def claim_shipment(
         if link is None:
             link = JstDrpLink(drp_co_id=row.drp_co_id_from)
             session.add(link)
-        if queue_user is not None and link.customer_id not in (None, customer_id):
+        if link.customer_id not in (None, customer_id):
             raise AppError(ErrorCode.VERSION_CONFLICT, "这家分销商已有客户对照，请先核对客户档案", 409)
         link.customer_id = customer_id
         link.confirmed_by = operator_id
@@ -841,18 +910,18 @@ async def claim_shipment(
             # 分销商认一次就清不干净（2026-12-11）。
             JstShipment.customer_id.is_(None), JstShipment.id != row.id,
             # 作废单不算数：不拿被撤的旧单去给同买家历史单挂客户（2026-12-10）
-            JstShipment.status.notin_(VOID_STATUSES),
+            JstShipment.status.notin_(BOARD_VOID_STATUSES),
         )
         if queue_user is not None:
             stmt = stmt.where(JstShipment.customer_id.is_(None), JstShipment.status != "SentCancelled").with_for_update()
         if kind == "buyer":
-            stmt = stmt.where(JstShipment.buyer_id == key)
+            stmt = stmt.where(JstShipment.buyer_id == key, _without_distributor_key())
         else:
-            stmt = stmt.where(JstShipment.drp_co_id_from == key)
+            stmt = stmt.where(JstShipment.drp_co_id_from == key, _distributor_key_present())
         if backfill_ids is not None:
             # 勾选范围：空列表＝一张都不回填（in_([]) 生成恒假条件），避免"点一张挂一片"。
             stmt = stmt.where(JstShipment.id.in_(backfill_ids))
-        for other in (await session.execute(stmt)).scalars().all():
+        for other in (await session.execute(stmt.with_for_update())).scalars().all():
             if other.id in seen:
                 continue
             seen.add(other.id)
@@ -916,7 +985,7 @@ async def rebind_customer(
         # 供销单几乎都带 buyer_id，原来先看买家号会去改一条根本不存在的买家对照，
         # 分销商对照仍指着老客户，下次同步又把这单挂回旧客户，等于改挂/取消都白做。
         drp_key = (row.drp_co_id_from or "").strip()
-        if SUPPLY_KEYWORD in (row.order_type or "") and drp_key:
+        if settings.jst_shipment_drp_keyword in (row.order_type or "") and drp_key:
             link = (await session.execute(
                 select(JstDrpLink).where(JstDrpLink.drp_co_id == drp_key).with_for_update()
             )).scalars().first()
@@ -992,7 +1061,7 @@ async def related_unattributed(session: AsyncSession, *, shipment_id: int,
     elif supply_only is False:
         stmt = stmt.where(~func.coalesce(JstShipment.order_type, "").ilike(f"%{SUPPLY_KEYWORD}%"))
     drp_key = (row.drp_co_id_from or "").strip()
-    if SUPPLY_KEYWORD in (row.order_type or "") and drp_key:
+    if settings.jst_shipment_drp_keyword in (row.order_type or "") and drp_key:
         # 2026-12-11 主人口径：供销单按分销商成批认领，不限店铺——一家分销商可能挂在多个供货店铺下。
         # 2026-12-12 修正：判「客户还空着」，不再判「业务员空」。这批供销单聚水潭几乎都写了业务员
         # （12-10 的 274 张、12-11 的 273 张全部有），按业务员空筛候选恒为空，前端拿不到可勾选的单，
@@ -1011,6 +1080,8 @@ async def related_unattributed(session: AsyncSession, *, shipment_id: int,
             JstShipment.receiver_mobile == mobile,
             JstShipment.receiver_name == name,
         )
+    if scope in ("buyer", "receiver") and kind != "owner":
+        stmt = stmt.where(_without_distributor_key())
     items: list[dict] = []
     if scope:
         for other in (await session.execute(
@@ -1040,14 +1111,14 @@ async def _backfill_link(session: AsyncSession, *, kind: str, key: str,
     # 否则带业务员的单（状态已被标成自动归属）永远补不上客户。
     stmt = select(JstShipment).where(
         JstShipment.customer_id.is_(None),
-        JstShipment.status.notin_(VOID_STATUSES),
+        JstShipment.status.notin_(BOARD_VOID_STATUSES),
     )
     if kind == "buyer":
-        stmt = stmt.where(JstShipment.buyer_id == key)
+        stmt = stmt.where(JstShipment.buyer_id == key, _without_distributor_key())
     else:
-        stmt = stmt.where(JstShipment.drp_co_id_from == key)
+        stmt = stmt.where(JstShipment.drp_co_id_from == key, _distributor_key_present())
     n = 0
-    for other in (await session.execute(stmt)).scalars().all():
+    for other in (await session.execute(stmt.with_for_update())).scalars().all():
         other.customer_id = customer_id
         other.attribution_status = ATTR_AUTO
         other.attribution_basis = "buyer_link" if kind == "buyer" else "drp_link"
@@ -1205,6 +1276,8 @@ async def list_shipments(session: AsyncSession, *, date_from=None, date_to=None,
                          board_only: bool = False,
                          board_owner_ids: list[int] | None = None,
                          customer_unassigned: bool = False):
+    from app.modules.order.jst_order_store import JstOrder, original_order_id, shipment_order_key
+
     stmt = select(JstShipment)
     if queue_kind == "customer":
         # 2026-12-11 主人口径：待确认（WaitConfirm）也可以挂客户，后面单子作废再从客户那边取消；
@@ -1244,7 +1317,10 @@ async def list_shipments(session: AsyncSession, *, date_from=None, date_to=None,
     if customer_id:
         stmt = stmt.where(JstShipment.customer_id == customer_id)
     if jst_o_id is not None:
-        stmt = stmt.where(JstShipment.o_id == jst_o_id)
+        root = await session.scalar(select(original_order_id()).where(JstOrder.order_id == jst_o_id))
+        stmt = stmt.outerjoin(JstOrder, JstOrder.order_id == JstShipment.o_id).where(
+            shipment_order_key() == (root or jst_o_id),
+        )
     if sales_owner_id:
         stmt = stmt.where(JstShipment.sales_owner_id == sales_owner_id)
     if owner_none:
@@ -1333,12 +1409,20 @@ async def list_shipments(session: AsyncSession, *, date_from=None, date_to=None,
     orders = await order_link_map(session, [r.o_id for r in rows])
     distributors = await distributor_name_map(session, [r.o_id for r in rows])
     item_map = await shipment_items_map(session, [r.id for r in rows])
+    originals = {}
+    order_ids = {r.o_id for r in rows if r.o_id}
+    if customer_id and order_ids:
+        parent = original_order_id()
+        originals = dict((await session.execute(select(JstOrder.order_id, parent).where(
+            JstOrder.order_id.in_(order_ids), parent.is_not(None),
+        ))).all())
     return [
-        serialize_shipment(r, customer_name=customers.get(r.customer_id), sales_name=users.get(r.sales_owner_id),
+        {**serialize_shipment(r, customer_name=customers.get(r.customer_id), sales_name=users.get(r.sales_owner_id),
                            crm_order_id=(orders.get(str(r.o_id)) or (None, None))[0],
                            crm_order_no=(orders.get(str(r.o_id)) or (None, None))[1],
                            distributor_name=distributors.get(str(r.o_id)),
-                           items=item_map.get(r.id, []))
+                           items=item_map.get(r.id, [])),
+         **({"original_order_id": originals[r.o_id]} if r.o_id in originals else {})}
         for r in rows
     ], total, Decimal(str(goods_amount_total)).quantize(Decimal("0.01"))
 
@@ -1675,24 +1759,39 @@ async def _board_rankings(
 
 
 async def _board_amounts(session: AsyncSession, rows: list[JstShipment]):
+    from app.modules.order.jst_order_store import JstOrder, original_order_id, shipment_order_key
     from app.modules.order.jst_paid import supply_paid_amounts
 
     # 2026-12-11 主人口径：待确认（WaitConfirm）也按已付金额计入，不再只算已确认；
     # rows 本身已排除作废/删除态。
     supply_orders = {r.o_id for r in rows if r.o_id is not None
                      and SUPPLY_KEYWORD in (r.order_type or "")}
-    # 已付金额归到全局最早建单的有效出库单，确认后不迁日，分批只记一次。
+    order_keys = {}
     first_shipments = {}
+    supply_amounts = {}
     if supply_orders:
+        parent = original_order_id()
+        verified = dict((await session.execute(
+            select(JstOrder.order_id, parent)
+            .where(JstOrder.order_id.in_(supply_orders), parent.is_not(None)),
+        )).all())
+        order_keys = {oid: verified.get(oid, oid) for oid in supply_orders}
+        roots = set(order_keys.values())
+        children = select(JstOrder.order_id).where(parent.in_(roots))
+        # 供销实付取原单，归到所有子单中源建单最早的有效出库批次。
         first_rows = (await session.execute(
-            select(JstShipment.o_id, JstShipment.id)
-            .where(JstShipment.o_id.in_(supply_orders), JstShipment.status.notin_(BOARD_VOID_STATUSES),
+            select(shipment_order_key(), JstShipment.id)
+            .outerjoin(JstOrder, JstOrder.order_id == JstShipment.o_id)
+            .where(or_(JstShipment.o_id.in_(roots), JstShipment.o_id.in_(children)),
+                   JstShipment.status.notin_(BOARD_VOID_STATUSES),
                    _supply_shipment_filter(), _board_created_column().is_not(None))
             .order_by(_board_created_column(), JstShipment.id)
         )).all()
-        for oid, shipment_id in first_rows:
-            first_shipments.setdefault(oid, shipment_id)
-    supply_amounts = await supply_paid_amounts(session, supply_orders)
+        first_by_root = {}
+        for root, shipment_id in first_rows:
+            first_by_root.setdefault(root, shipment_id)
+        first_shipments = {oid: first_by_root[root] for oid, root in order_keys.items() if root in first_by_root}
+        supply_amounts = await supply_paid_amounts(session, roots)
 
     counted_amounts = {}
     for row in rows:
@@ -1701,8 +1800,10 @@ async def _board_amounts(session: AsyncSession, rows: list[JstShipment]):
             # 聚水潭单上的 pay_amount 已经是商品+运费-优惠后的应收，和供销的已付金额同一"钱"的口径。
             if row.pay_amount is not None:
                 counted_amounts[row.id] = row.pay_amount
-        elif first_shipments.get(row.o_id) == row.id and row.o_id in supply_amounts:
-            counted_amounts[row.id] = supply_amounts[row.o_id]
+        elif first_shipments.get(row.o_id) == row.id:
+            amount = supply_amounts.get(order_keys[row.o_id])
+            if amount is not None:
+                counted_amounts[row.id] = amount
     return counted_amounts, first_shipments
 
 

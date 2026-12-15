@@ -14,10 +14,9 @@ function load(path,mocks={}) {
 }
 const quantity=load('../frontend/src/modules/logistics/freight-quantity.ts')
 const money=load('../frontend/src/shared/components/money.ts')
-const fixture=JSON.parse(readFileSync(new URL('./evidence/freight-quantity-20261211/mixed-result.json',import.meta.url),'utf8'))
-function render({city='杭州',count='27',mode='carton',tail={length_cm:'50',width_cm:'30',height_cm:'30',weight_kg:'22.7'},props={},result=fixture,quoteCarrier,packaging={unit:'件',length_cm:36,width_cm:28,height_cm:16,weight_kg:3.2,carton_qty:10,carton:{length_cm:60,width_cm:40,height_cm:50,weight_kg:32.5}}}={}) {
- const states=[1,'金华','浙江',city,count,mode,undefined,tail,{},quoteCarrier]
- let index=0;let request;const buttons=[]
+function render({useBillWeight=false,overrides={},rates=[{total:11.69}],city='杭州',count='27',mode='carton',tail={length_cm:'50',width_cm:'30',height_cm:'30',weight_kg:'22.7'},props={},packaging={unit:'件',length_cm:36,width_cm:28,height_cm:16,weight_kg:3.2,carton_qty:10,carton:{length_cm:60,width_cm:40,height_cm:50,weight_kg:32.5}}}={}) {
+ const states=[1,'金华','浙江',city,count,'2',mode,undefined,tail,overrides,useBillWeight]
+ let payload;let index=0;let request;const buttons=[]
  const ready=data=>({data,isError:false,isFetching:false})
  const {default:Panel}=load('../frontend/src/modules/logistics/ExpressFreightPanel.tsx',{
   react:{...React,useState:()=>[states[index++],()=>{}]},
@@ -26,8 +25,9 @@ function render({city='杭州',count='27',mode='carton',tail={length_cm:'50',wid
    if(key==='express-freight-catalog')return ready({origins:['金华','山东'],provinces:['浙江'],destination_cities:{浙江:['杭州','宁波']},version:'2026-12-11'})
    if(key==='skus-for-pricing')return ready([{id:1,name:'隔离SKU',sku_code:'S1',unit:'件'}])
    if(key==='express-freight-packaging')return ready(packaging)
-   request={enabled:options.enabled,payload:JSON.parse(options.queryKey.at(-1))}
-   return ready(options.enabled?result:undefined)
+   if(key==='parcel-rate' && options.enabled)payload=JSON.parse(options.queryKey[2])
+   if(key==='parcel-rate')return ready({options:options.enabled?rates:[]})
+   throw new Error('未知请求：'+key)
   }},
   '@douyinfe/semi-ui':{
    Input:props=>React.createElement('input',{value:props.value,'aria-label':props['aria-label'],readOnly:true}),
@@ -44,115 +44,105 @@ function render({city='杭州',count='27',mode='carton',tail={length_cm:'50',wid
   '../../shared/use-debounced-value':{useDebouncedValue:value=>value},
   '../../shared/store/auth':{useAuthStore:select=>select({user:{id:7}})},
   './freight-quantity':quantity,
+  './FreightHistory':props=>{request=props;return null},
   './express-freight.css':{},
  })
  const html=renderToStaticMarkup(React.createElement(Panel,props))
- return {html,request,buttons}
+ return {html,request,buttons,payload}
 }
-test('整箱加尾箱把两种真实包装都送往自动计算，不点按钮',()=>{
- const {html,request}=render()
- assert.equal(request.enabled,true)
- assert.equal(request.payload.packages.length,2)
- assert.equal(request.payload.packages[0].package_count,2)
- assert.equal(request.payload.packages[0].weight_kg,'32.5')
- assert.equal(request.payload.packages[1].package_count,1)
- assert.equal(request.payload.packages[1].weight_kg,'22.7')
- assert.match(html,/80.90/)
- assert.doesNotMatch(html,/查看计算明细|其他渠道为什么未报价/)
+test('整箱加尾箱按各自包装累计方数，缺少尾箱资料时仍可查历史单',()=>{
+ const {request,html}=render()
+ assert.equal(request.quantity,'27')
+ assert.equal(request.packedVolume,0.24+0.045)
  assert.match(html,/尾箱：7 件合装1箱/)
- assert.doesNotMatch(html,/查包装尺寸参考表/)
+ assert.equal(render({tail:{}}).request.packedVolume,undefined)
+ assert.equal(render({count:'20',tail:{}}).request.packedVolume,0.24)
+ assert.equal(render({count:'7'}).request.packedVolume,0.045)
 })
-test('缺尾箱资料停算，不套整箱数据，也不显示旧总价',()=>{
- const {html,request}=render({tail:{}})
- assert.equal(request.enabled,false)
- assert.equal(request.payload.packages[1].weight_kg,'')
- assert.match(html,/请补齐尾箱/)
- assert.doesNotMatch(html,/80.90/)
+test('按包手填时包数和商品数分开，按件发货支持整数小数形式',()=>{
+ assert.equal(render({mode:'manual'}).request.quantity,'27')
+ assert.equal(render({mode:'manual'}).request.packedVolume,0.032256)
+ assert.equal(render({mode:'single',count:'27.000'}).request.quantity,'27.000')
 })
-test('整20件只算2整箱；少于一箱只送尾箱数据',()=>{
- const whole=render({count:'20',tail:{}}).request
- assert.equal(whole.enabled,true);assert.equal(whole.payload.packages.length,1)
- assert.equal(whole.payload.packages[0].package_count,2)
- const tail=render({count:'7'}).request
- assert.equal(tail.enabled,true);assert.equal(tail.payload.packages.length,1)
- assert.match(tail.payload.packages[0].label,/尾箱/)
- assert.equal(tail.payload.packages[0].weight_kg,'22.7')
+test('仅允许与报价商品数量一致的单商品报价带入',()=>{
+ const item={sku_id:1,quantity:'27',label:'报价SKU'}
+ const props={quoteItems:[item],onApply:()=>{}}
+ assert.equal(render({props}).request.onApply,props.onApply)
+ assert.equal(render({props,count:'28'}).request.onApply,undefined)
+ assert.equal(render({props:{...props,quoteItems:[item,item]}}).request.onApply,undefined)
 })
-test('单件模式按商品数量发单件包装，不借用整箱毛重',()=>{
- const {request}=render({mode:'single'})
- assert.equal(request.enabled,true)
- assert.equal(request.payload.packages.length,1)
- assert.equal(request.payload.packages[0].package_count,27)
- assert.equal(request.payload.packages[0].weight_kg,'3.2')
-})
-
-test('单件发货缺包装时，结果区列明缺项并提示多件装箱的入口',()=>{
- const {html,request,buttons}=render({count:'13333',mode:'single',packaging:{unit:'个'}})
- assert.equal(request.enabled,false)
- assert.equal(request.payload.packages[0].package_count,13333)
- assert.match(html,/多件装在一箱，发货方式选「整箱发货」/)
- assert.match(html,/每包还缺外包装长（cm）、外包装宽（cm）、外包装高（cm）、单包毛重（kg）/)
- assert.ok(buttons.some(button=>button.children==='填写包装资料' && !button.disabled))
-})
-
-test('报价带入使用校正建议金额，但反馈保留原表基准且默认尚未核实',()=>{
- let applied
- const result=structuredClone(fixture)
- const first=result.options[0]
- first.calibration={used:true,sample_count:3,baseline_total:first.total,adjustment:'10',message:'参考3笔快递确认价'}
- const baseline=first.total
- first.total='90.90'
- const props={quoteItems:[{sku_id:1,quantity:'27',label:'报价SKU'}],onApply:value=>{applied=value}}
- const initial=render({result,props})
- assert.equal(initial.buttons.find(b=>b.children==='带入待确认运费').disabled,true)
- const quoteCarrier={provider:first.provider,payloadKey:JSON.stringify(initial.request.payload)}
- const {html,request,buttons}=render({result,props,quoteCarrier})
- assert.doesNotMatch(html,/查包装尺寸参考表/)
- const button=buttons.find(b=>b.children==='带入待确认运费')
- assert.equal(button.disabled,false)
- button.onClick()
- assert.equal(applied.amount,'90.90')
- assert.equal(applied.feedback.provider,first.provider)
- assert.equal(applied.feedback.baseline_total,baseline)
- assert.equal(applied.feedback.reason,'unknown')
- assert.equal(applied.feedback.estimate.sku_id,1)
- assert.equal(applied.feedback.estimate.sku_quantity,'27')
- assert.deepEqual(JSON.parse(JSON.stringify(applied.feedback.estimate.packages)),request.payload.packages)
-})
-test('多商品报价不能把所选一行运费带作整单价',()=>{
- const {html,buttons}=render({props:{quoteItems:[{sku_id:1,quantity:'27',label:'A'},{sku_id:2,quantity:'10',label:'B'}],onApply:()=>{throw Error('不能调用')}}})
- assert.match(html,/多商品运费请核对整单/)
- assert.ok(buttons.every(b=>b.children!=='带入待确认运费'))
-})
-
-test('有多个渠道时只显示总价区间，单渠道显示一个金额',()=>{
- const options=[
-  {provider:'高价渠道',total:'4.80'},
-  {provider:'低价渠道',total:'2.00'},
-  {provider:'中间渠道',total:'2.30'},
- ]
- const {html}=render({result:{options}})
- assert.match(html,/¥2\.00 – ¥4\.80/)
- assert.match(html,/参考 3 个可用渠道/)
- assert.doesNotMatch(html,/中间渠道|2\.30/)
- const single=render({result:{options:[options[1]]}}).html
- assert.match(single,/¥2\.00<\/strong>/)
- assert.match(single,/仅 1 个渠道有参考价/)
- assert.match(render({result:{options:[]}}).html,/暂无运费参考价/)
-})
-test('继承报价的三位精确整数数量可直接自动试算',()=>{
- const {html,request}=render({count:'27.000'})
- assert.equal(request.enabled,true)
- assert.equal(request.payload.sku_quantity,'27.000')
- assert.equal(request.payload.packages[0].package_count,2)
- assert.match(html,/尾箱：7 件合装1箱/)
-})
-
-test('无效目的城市或未选城市不触发试算',()=>{
- for (const city of ['', '22223', '深圳']) {
+test('非法目的地不传给历史查询，旧快递价格不展示',()=>{
+ for(const city of ['','22223','深圳']){
   const {html,request}=render({city})
-  assert.equal(request.enabled,false)
-  assert.match(html,/请选择目的城市/)
-  assert.doesNotMatch(html,/80.90/)
+  assert.equal(request.city,'')
+  assert.doesNotMatch(html,/快递试算|金华极兔|可用渠道/)
  }
+})
+
+test('单件缺包装毛重时取聚水潭单重，缺尺寸标明按重量估算',()=>{
+ const {html}=render({mode:'single',count:'1',packaging:{sku_weight_kg:4.83}})
+ assert.match(html,/聚水潭单重 4.83 kg/)
+ assert.match(html,/仅按重量估算/)
+ assert.match(html,/11.69/)
+})
+test('账单参考重只在匹配线路提示，默认仍按产品单重',()=>{
+ const packaging={sku_weight_kg:4.83,parcel_adjustment:{origin:'山东',provinces:['浙江'],weight_kg:4.791,samples:68}}
+ const options={mode:'single',count:'1',packaging}
+ assert.doesNotMatch(render(options).html,/采用账单参考重/)
+ packaging.parcel_adjustment.origin='金华'
+ assert.match(render(options).html,/采用账单参考重 4.791 kg/)
+ assert.equal(render(options).payload.packages[0].weight_kg,'4.83')
+ packaging.parcel_adjustment.provinces=['福建']
+ assert.doesNotMatch(render(options).html,/采用账单参考重/)
+})
+test('金华圆通只在核对过的商品和线路按首重试算，并保留历史账单上限',()=>{
+ const contract={origin:'金华',provider:'金华圆通',reference_kg:'1.75',first_fee:'2.35',routes:{浙江:{samples:11,max_bill:'2.50'}}}
+ const packaging={sku_weight_kg:1.75,parcel_contract:contract}
+ const rates=[{provider:'金华圆通',total:'4.70'},{provider:'金华中通',total:14}]
+ const options={mode:'single',count:'2',packaging,rates}
+ const {html}=render(options)
+ assert.match(html,/金华圆通/)
+ assert.match(html,/¥4\.7 – ¥5</)
+ assert.doesNotMatch(html,/¥14/)
+ packaging.sku_weight_kg=3
+ assert.match(render(options).html,/¥14/)
+})
+test('单件优先产品单重，报价与独立试算均允许手改和清空',()=>{
+ for(const props of [{},{quoteItems:[{sku_id:1,quantity:'1',label:'商品'}]}]){
+  const options={props,mode:'single',count:'1',packaging:{sku_weight_kg:4.2,weight_kg:5}}
+  assert.equal(render(options).payload.packages[0].weight_kg,'4.2')
+  const edited=render({...options,overrides:{weight_kg:'3.7'}})
+  assert.equal(edited.payload.packages[0].weight_kg,'3.7')
+  assert.match(edited.html,/恢复原重 4.2 kg/)
+  assert.equal(render({...options,overrides:{weight_kg:''}}).payload,undefined)
+ }
+})
+test('账单重不跨线路，手改重量仍优先',()=>{
+ const packaging={sku_weight_kg:4.2,parcel_adjustment:{origin:'金华',provinces:['浙江'],weight_kg:5,samples:24}}
+ const options={mode:'single',count:'1',packaging,useBillWeight:true}
+ assert.equal(render(options).payload.packages[0].weight_kg,'5')
+ packaging.parcel_adjustment.origin='山东'
+ assert.equal(render(options).payload.packages[0].weight_kg,'4.2')
+ assert.equal(render({...options,overrides:{weight_kg:'3.5'}}).payload.packages[0].weight_kg,'3.5')
+})
+test('无效重量不请求报价，缺重量时明确提示',()=>{
+ const options={mode:'single',count:'1',packaging:{}}
+ assert.match(render(options).html,/请填写单件包裹毛重/)
+ for(const weight_kg of ['0','-2','1.2345','10001','0x10']){
+  const result=render({...options,overrides:{weight_kg}})
+  assert.equal(result.payload,undefined)
+  assert.match(result.html,/最多三位小数/)
+ }
+ assert.ok(render({...options,overrides:{weight_kg:'1.2300'}}).payload)
+})
+test('尾箱尺寸超精度时不发送快递请求，也不使用错误方数',()=>{
+ const result=render({tail:{length_cm:'50',width_cm:'30.1234',height_cm:'30',weight_kg:'22.7'}})
+ assert.equal(result.payload,undefined)
+ assert.equal(result.request.packedVolume,undefined)
+ assert.match(result.html,/尾箱（7件）外包装宽.*最多三位小数/)
+})
+test('单件提示缺失尺寸，全部留空仍可按重量算',()=>{
+ const options={mode:'single',packaging:{sku_weight_kg:1}}
+ assert.match(render({...options,overrides:{length_cm:'20'}}).html,/请补齐单件包裹外包装宽、高/)
+ assert.ok(render(options).payload)
 })

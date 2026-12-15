@@ -1875,7 +1875,7 @@ async def accept_quote(
                                    operator_id=user.id, ip=client_ip(request))
     await session.commit()
     await notification_service.dispatch_after_commit(session)
-    return ok(svc.serialize_version(version), "客户已接受，可以转订单了")
+    return ok(svc.serialize_version(version), "已记录客户接受，请在聚水潭录入正式订单")
 
 
 @router.post("/quote-versions/{version_id}/reject")

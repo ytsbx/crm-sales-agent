@@ -27,6 +27,7 @@ export interface ShipmentItem {
 }
 
 export interface Shipment {
+  original_order_id?: number
   id: number
   io_id: number
   o_id?: number | null

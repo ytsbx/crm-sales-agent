@@ -214,6 +214,16 @@ def test_taking_external_sku_text_requires_it_to_fit_the_local_field():
         m._ensure_sku_text_fits("specification", incoming)
 
 
+def test_differences_cannot_replace_jst_owned_fields():
+    session = _session()
+    sku_id = _sku(session, code="A-1", name="甲件", jst_id="source-1", specification="600×400")
+    _ingest(session, fields={"specification": "700×400"})
+    diff = next(row for row in _diffs(session)[0] if row["field_name"] == "specification")
+    with pytest.raises(AppError, match="请在聚水潭修改"):
+        _confirm(session, diff["id"], RESOLUTION_TAKE_EXTERNAL, note="其他来源")
+    assert _get(session, Sku, sku_id).specification == "600×400"
+
+
 def test_null_increment_does_not_erase_manual_data_and_needs_evidence():
     """增量空值不抹人工资料；要采纳空值必须显式确认并写依据。"""
     session = _session()

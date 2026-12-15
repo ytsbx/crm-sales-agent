@@ -2,11 +2,15 @@
 
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import write_audit
 from app.core.database import get_db
+from app.core.config import get_settings
+from app.modules.pricing.freight_history import billed_company, find_freight_bills
+from app.modules.pricing.freight_projection import estimate_from_file
 from app.core.deps import CurrentUser, client_ip, require_permission
 from app.core.errors import AppError, ErrorCode
 from app.core.response import ok
@@ -14,7 +18,7 @@ from app.modules.pricing import logistics as svc
 from app.modules.pricing.logistics_schema import (
     LogisticsCalculateRequest,
 )
-from app.modules.pricing.express_freight import ExpressEstimateRequest, ExpressBatchEstimateRequest
+from app.modules.pricing.express_freight import ExpressEstimateRequest, ExpressBatchEstimateRequest, WeightEstimateRequest
 
 router = APIRouter(tags=["Logistics"])
 
@@ -22,11 +26,49 @@ router = APIRouter(tags=["Logistics"])
 @router.get("/logistics/express-catalog")
 async def express_catalog(_: CurrentUser = Depends(require_permission("product:view"))):
     from app.modules.pricing.express_freight import public_catalog
-    return ok(public_catalog())
+    settings = get_settings()
+    return ok({**public_catalog(), "freight_history_available": bool(settings.freight_history_file),
+               "freight_projection_available": bool(settings.freight_projection_file)})
+
+
+@router.get("/logistics/freight-history")
+async def freight_history(
+    sku_id: int,
+    province: str,
+    city: str,
+    origin: str,
+    quantity: int = Query(gt=0, le=1_000_000),
+    volume_m3: float | None = Query(default=None, gt=0, le=100_000),
+    company: str | None = Query(default=None, max_length=100),
+    _: CurrentUser = Depends(require_permission("product:view")),
+    session: AsyncSession = Depends(get_db),
+):
+    from app.modules.product.service import require_available_sku
+
+    settings = get_settings()
+    path = settings.freight_history_file
+    if not path:
+        return ok({"available": False, "records": []})
+    sku = await require_available_sku(session, sku_id)
+    sku_codes = {code for code in (sku.sku_code, sku.jst_id) if code}
+    bills, companies = await run_in_threadpool(find_freight_bills, path, sku_codes, province, city, quantity, origin, company)
+    projection = await run_in_threadpool(
+        estimate_from_file, settings.freight_projection_file, sku_codes=sku_codes,
+        sku_name=sku.name or "", province=province, city=city, quantity=quantity, volume=volume_m3,
+    )
+    return ok({
+        "available": True,
+        "records": [
+            {**bill.model_dump(mode="json"), "billed_company": billed_company(bill.billed_carrier)}
+            for bill in bills
+        ],
+        "companies": companies,
+        "projection": projection,
+    })
 
 
 @router.post("/logistics/express-estimate")
-async def express_estimate(payload: ExpressEstimateRequest,
+async def express_estimate(payload: ExpressEstimateRequest | WeightEstimateRequest,
                            _: CurrentUser = Depends(require_permission("product:view"))):
     from app.modules.pricing.express_freight import estimate
     return ok(estimate(payload))
@@ -37,12 +79,16 @@ async def express_packaging(sku_id: int,
                             _: CurrentUser = Depends(require_permission("product:view")),
                             session: AsyncSession = Depends(get_db)):
     from app.modules.product.service import require_available_sku
+    from app.modules.pricing.express_freight import parcel_contract, parcel_adjustment
     sku = await require_available_sku(session, sku_id)
     return ok({
         'length_cm': sku.express_length / 10 if sku.express_length is not None else None,
         'width_cm': sku.express_width / 10 if sku.express_width is not None else None,
         'height_cm': sku.express_height / 10 if sku.express_height is not None else None,
         'weight_kg': sku.express_gross_weight,
+        'sku_weight_kg': sku.weight,
+        'parcel_adjustment': parcel_adjustment(sku),
+        'parcel_contract': parcel_contract(getattr(sku, 'sku_code', None)),
         'unit': sku.unit,
         'carton_qty': sku.carton_qty,
         'carton': {

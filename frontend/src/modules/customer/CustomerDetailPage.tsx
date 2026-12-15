@@ -1714,6 +1714,7 @@ export default function CustomerDetailPage() {
             {can('quote:manage') && (
               <div className="toolbar">
                 <Button type="primary" onClick={() => navigate(`/quotes?customer_id=${customerId}`)}>新建现货报价</Button>
+                <Button onClick={() => navigate(`/inquiries?new=1&customer_id=${customerId}`)}>登记定制需求</Button>
               </div>
             )}
             <Table<Quote>
@@ -1859,8 +1860,18 @@ export default function CustomerDetailPage() {
                       dataIndex: 'o_id',
                       className: 'customer-shipments-number',
                       width: '15%',
-                      render: (value: number | null, row: Shipment) => value == null ? '—'
-                        : row.status === 'Confirmed' ? <Link to={`/orders/jst/${value}`}>{value}</Link> : value,
+                      render: (value: number | null, row: Shipment) => {
+                        const orderId = row.original_order_id ?? value
+                        if (orderId == null) return '—'
+                        return (
+                          <>
+                            {row.status === 'Confirmed' ? <Link to={`/orders/jst/${orderId}`}>{orderId}</Link> : orderId}
+                            {row.original_order_id && value !== orderId && (
+                              <span className="customer-shipments-sub">子单 {value}</span>
+                            )}
+                          </>
+                        )
+                      },
                     },
                     {
                       title: '出库日期',

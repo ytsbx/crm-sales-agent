@@ -16,6 +16,7 @@ from app.modules.quote.service import (
     ensure_freight_confirmed,
     ensure_items_master_confirmed,
     quote_is_expired,
+    version_items,
 )
 
 
@@ -82,6 +83,11 @@ async def mark_version_sent(
         return False
     await ensure_version_sendable(session, quote=quote, version=version)
     now = datetime.now(UTC)
+    if version.sent_at is None:
+        # 空串表示本次明确留空，历史已发送的 NULL 仍表示没有快照。
+        for item in await version_items(session, version.id):
+            if item.sku_id is not None and item.unit_snapshot is None:
+                item.unit_snapshot = ""
     version.sent_at = now
     quote.status = "sent"
     log = QuoteSendLog(quote_version_id=version.id, channel=payload.channel,

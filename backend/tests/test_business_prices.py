@@ -71,6 +71,22 @@ def _client(session, *, permissions):
 
 
 @pytest.mark.anyio
+async def test_pricing_sku_options_report_readonly_source_price():
+    session = _session()
+    local_sku_id = await _add_fixture(session)
+    local_sku = await session.get(Sku, local_sku_id)
+    session.add(Sku(product_id=local_sku.product_id, sku_code="JST-SKU", jst_id="source"))
+    session.add(Sku(product_id=local_sku.product_id, sku_code="JST-BUNDLE", jst_bundle_code="bundle"))
+    await session.flush()
+
+    async with _client(session, permissions=("product:view", "price:manage")) as client:
+        response = await client.get("/pricing/sku-options")
+    assert response.status_code == 200, response.text
+    flags = {row["sku_code"]: row["source_price_readonly"] for row in response.json()["data"]}
+    assert flags == {"BIZ-1": False, "JST-SKU": True, "JST-BUNDLE": True}
+
+
+@pytest.mark.anyio
 async def test_business_prices_only_exposes_two_prices():
     session = _session()
     sku_id = await _add_fixture(session)

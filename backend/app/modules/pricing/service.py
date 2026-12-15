@@ -734,9 +734,19 @@ async def lookup_applicable_price(
         include_customer_specific = customer_specific_allowed(customer)
     # 停用/删除的 SKU 不给有效价（issue #7 实测：停用后查价仍返回
     # `status=ok` + 有效适用价，销售照拿它去报价）。
+    from app.modules.product.bundles import bundle_auto_price_issue
     from app.modules.product.service import require_available_sku
 
-    await require_available_sku(session, sku_id)
+    sku = await require_available_sku(session, sku_id)
+    bundle_issue = await bundle_auto_price_issue(session, sku)
+    if bundle_issue:
+        return {
+            "status": "pending",
+            "source": None,
+            "source_label": None,
+            "unit_price": None,
+            "fallback_note": bundle_issue,
+        }
 
     cost = await get_effective_cost(session, sku_id, on_date)
     suggested = cost.sale_price if cost is not None else None
@@ -986,11 +996,15 @@ async def calculate_price(
         )
     # 停用/删除的 SKU 不接新业务（issue #7：从前只判 `deleted_at`，
     # 停用之后查价照样返回 status=ok 与有效适用价，"停售"对销售完全失效）。
+    from app.modules.product.bundles import bundle_auto_price_issue
     from app.modules.product.service import require_available_sku
 
     sku = await require_available_sku(session, sku_id)
+    bundle_issue = await bundle_auto_price_issue(session, sku)
+    if bundle_issue and quoted_price is None:
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, bundle_issue, 409)
 
-    warnings: list[str] = []
+    warnings: list[str] = [bundle_issue] if bundle_issue else []
     customer = await session.get(Customer, customer_id) if customer_id else None
     # 显式传入的等级优先，否则按客户档案推
     resolved_level = customer_level or (customer.level if customer else None)
@@ -1123,7 +1137,9 @@ async def calculate_price(
             profit_target_met = recommended >= target_profit_price
             if not profit_target_met:
                 warnings.append("当前适用价达不到目标单件利润，请查看达标试算价")
-    if recommended is None:
+    if bundle_issue:
+        recommended = None
+    elif recommended is None:
         warnings.append("暂无可用建议价，请先在聚水潭维护 sale_price，或由业务员手工填写拟报价")
 
     min_margin, can_approve = await resolve_min_margin(session, role_codes or [])

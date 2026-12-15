@@ -11,7 +11,8 @@ import { STATUS_LABEL } from './shipment-shared'
 import { formatBeijingDate } from '../../shared/beijing-time'
 import './shipment-claim-queue.css'
 import { listCustomers } from '../../shared/api/customer'
-import { claimShipment, listRelatedShipments } from '../../shared/api/shipment'
+import { useCustomerClaim } from './CustomerClaimPreview'
+import { listRelatedShipments } from '../../shared/api/shipment'
 import { listUsers } from '../../shared/api/system'
 import { usePermissions } from '../../shared/hooks/permissions'
 import { useAuthStore } from '../../shared/store/auth'
@@ -127,6 +128,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
     setClaimOwner(row.sales_owner_id == null && !row.sales_staff_name?.trim() ? (user?.id ?? null) : null)
     setClaimOwnerEdited(false)
     setRelatedChecked([])
+    setRelatedInitFor(null)
     setRebinding(false)
     setRebindCustomer(null)
   }
@@ -154,8 +156,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
     queryFn: () => listCustomers({ keyword: keyword || undefined, page: 1, page_size: 20 }),
     enabled: (needsCustomer || rebinding) && can('customer:view'),
   })
-  // 同一买家（没有买家号时回退同收件人）的其它未归属出库单：两个入口都查，勾中的一起算这个业务员。
-  // 带当前清单的日期和渠道：同买家历史旧单可能有上千张，不能一次全带出来。
+  const preview = useCustomerClaim(needsCustomer && target ? [target.id] : [])
   const related = useQuery({
     queryKey: ['shipment-related', target?.id, day, channel, kind, !!breakdown],
     queryFn: () => listRelatedShipments(target!.id, {
@@ -165,7 +166,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
       // 认客户看「客户还空着」，认业务员看「业务员还空着」：口径要跟着入口走（2026-12-12）
       kind,
     }),
-    enabled: target != null,
+    enabled: target != null && kind === 'owner',
   })
   const relatedRows = related.data?.items ?? []
   // 候选第一次拿到时默认全选（主人要"点一次清一批"）；同一张单只初始化一次，取消勾选后不会被重置。
@@ -195,7 +196,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
     mutationFn: async (row: PendingShipment) => {
       if (kind === 'owner') {
         // 管理员可以帮别人指定（claimOwner 改选别人）；不改就是认领给自己
-        const payload = { kind, customer_id: customer, sales_owner_id: claimOwner }
+        const payload = { kind, customer_id: customer, sales_owner_id: claimOwner, version: preview.version }
         const res = await api.post<{ backfilled: number }>(`/shipments/claim-queue/${row.id}`, payload)
         // 勾中的同买家未归属单逐张认领：第一张挂好客户后，后端已按买家回填其余单的客户，
         // 后续每张都走「客户已挂、只写业务员」的快速路径。
@@ -220,28 +221,8 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
         customer_id: customer,
         sales_owner_id: staffFilled ? null : claimOwner,
         preserve_sales_owner: staffFilled ? true : !claimOwnerEdited,
-      // 只回填勾中的同买家/同分销商单；一张没勾就不回填，避免"点一张挂一片"（2026-12-11）。
-      // 但勾选还没为该单初始化时（候选还在加载）不能传空数组：空数组＝后端一张都不回填，
-      // 会把批量认领卡死；不传则由后端按分销商/买家默认全量回填，等于默认全选（2026-12-12）。
-      backfill_ids: relatedInitFor === row.id
-        ? relatedChecked.filter((sid) => sid !== row.id)
-        : undefined,
       }
-      const first = await claimShipment(row.id, payload)
-      let done = 1
-      let backfilled = first.backfilled
-      const picked = relatedChecked.filter((sid) => sid !== row.id)
-      // 聚水潭已经写了业务员的单，回填只挂客户、不动业务员：第一张的 backfill_ids 已经把
-      // 勾中的单一起挂好了，再逐张发请求纯属空转（供销一批 80 张要转十几秒）。
-      // 只有需要补业务员（聚水潭没写名字）时才逐张走一遍（2026-12-12）。
-      const covered = staffFilled && backfilled >= picked.length
-      if (!covered) {
-        for (const sid of picked) {
-          const next = await claimShipment(sid, { ...payload, backfill_ids: [] })
-          done += 1
-          backfilled += next.backfilled
-        }
-      }
+      const { done, backfilled } = await preview.confirm(payload)
       return { done, backfilled, skipped: 0, customerId: customer }
     },
     onSuccess: ({ done, backfilled, skipped, customerId }, row) => {
@@ -262,6 +243,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
       void queryClient.invalidateQueries({ queryKey: ['customer-shipments'] })
     },
     onError: (error: Error) => {
+      if (kind === 'owner' && needsCustomer) void preview.refresh()
       Toast.error(error.message)
       void queryClient.invalidateQueries({ queryKey: ['shipment-claim-queue'] })
       void queryClient.invalidateQueries({ queryKey: ['customers'] })
@@ -478,13 +460,13 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
       <Modal title={kind === 'customer' ? '关联客户' : '认领归属'} visible={target !== null}
         okText="确认" cancelText="取消"
         confirmLoading={claim.isPending}
-        okButtonProps={{ disabled: !needsCustomer || customer == null }}
+        okButtonProps={{ disabled: !needsCustomer || customer == null || !preview.ready }}
         onCancel={() => {
           if (claim.isPending) return
           setTarget(null)
         }}
         onOk={() => {
-          if (!needsCustomer) return
+          if (!needsCustomer || !preview.ready) return
           if (target) claim.mutate(target)
         }}>
         {target && (
@@ -577,11 +559,12 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
                 )}
               </div>
             )}
-            {relatedRows.length > 0 && (
+            {preview.notice}
+            {kind === 'owner' && relatedRows.length > 0 && (
               <div className="claim-queue__field">
                 <div className="claim-queue__field-heading">
-                  <span>{related.data?.scope === 'drp' ? '同分销商未归属单'
-                    : related.data?.scope === 'buyer' ? '同买家未归属单' : '同收件人单据'}<em>{relatedChecked.length}/{relatedRows.length}</em></span>
+                  <span>{related.data?.scope === 'drp' ? '同分销商待认领业务员'
+                    : related.data?.scope === 'buyer' ? '同买家待认领业务员' : '同收件人单据'}<em>{relatedChecked.length}/{relatedRows.length}</em></span>
                   <Button size="small" theme="borderless" onClick={() => setRelatedChecked(
                     relatedChecked.length === relatedRows.length ? [] : relatedRows.map((item) => item.shipment_id),
                   )}>{relatedChecked.length === relatedRows.length ? '取消全选' : '一键全选'}</Button>

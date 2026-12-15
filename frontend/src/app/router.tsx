@@ -117,7 +117,7 @@ export const router = createBrowserRouter([
       { path: 'shipment-board', element: <Navigate to="/orders?section=performance" replace /> },
       { path: 'order-drafts', element: <OrderDraftsPage /> },
       { path: 'order-drafts/:id', element: <OrderDraftsPage /> },
-      { path: 'receivables', element: <OrderListPage initialTab="receivables" /> },
+      { path: 'receivables', element: <OrderListPage initialTab="jst-receivables" /> },
       { path: 'inquiries', element: <KnowledgePage /> },
       { path: 'documents', element: <DocumentsPage /> },
       { path: 'documents/generate', element: <ContractBuilderPage /> },

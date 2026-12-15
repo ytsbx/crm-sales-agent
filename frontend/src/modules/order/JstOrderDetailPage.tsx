@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Banner, Button, Table } from '@douyinfe/semi-ui'
 
 import './jst-orders.css'
+import JstQuoteLink from './JstQuoteLink'
 import PageHeader from '../../shared/components/PageHeader'
 import SectionCard from '../../shared/components/SectionCard'
 import StatusDot from '../../shared/components/StatusDot'
@@ -34,6 +35,7 @@ interface BatchItem {
 interface Batch {
   id: number
   outbound_no: string
+  internal_order_no?: string
   status: string
   io_date: string | null
   express_company: string | null
@@ -63,6 +65,7 @@ interface Detail {
   ordered_at: string | null
   first_shipped_at: string
   has_order_snapshot: boolean
+  order_snapshot_restricted?: boolean
   shop: string | null
   status: string | null
   channel: string | null
@@ -145,7 +148,9 @@ export default function JstOrderDetailPage() {
       />
 
       {!order.has_order_snapshot && (
-        <Banner fullMode={false} type="info" description="原订单尚未同步，以下显示已确认出库及已取得的付款信息。" />
+        <Banner fullMode={false} type="info" description={order.order_snapshot_restricted
+          ? '以下显示当前权限范围内已确认的出库批次。'
+          : '原订单尚未同步，以下显示已确认出库及已取得的付款信息。'} />
       )}
       <SectionCard title="订单信息" accent="var(--crm-color-primary)">
         <div className="jst-order-kv">
@@ -185,6 +190,7 @@ export default function JstOrderDetailPage() {
         </div>
       </SectionCard>
 
+      <JstQuoteLink key={order.order_id} root={order.order_id} />
       {order.has_order_snapshot && <SectionCard title={`下单明细（${order.items.length} 条）`}>
         {order.items.length ? (
           <Table
@@ -210,6 +216,9 @@ export default function JstOrderDetailPage() {
               <div className="jst-order-batch-head">
                 <div className="jst-order-batch-title">
                   <strong>出库单 {batch.outbound_no}</strong>
+                  {batch.internal_order_no && batch.internal_order_no !== order.order_id && (
+                    <span className="jst-orders-muted">子单 {batch.internal_order_no}</span>
+                  )}
                   <StatusDot label={STATUS_LABEL[batch.status] ?? batch.status} tone={batch.status === 'Confirmed' ? 'green' : 'blue'} />
                   {batch.io_date && <span className="jst-orders-muted">{batch.io_date}</span>}
                 </div>
@@ -222,7 +231,7 @@ export default function JstOrderDetailPage() {
                     : FIELD_EMPTY}</span>
                   <span>应付：{money(batch.pay_amount)}</span>
                   {batch.buyer_paid_amount != null && <span>买家实付：{money(batch.buyer_paid_amount)}</span>}
-                  <span>运费：{money(batch.freight)}</span>
+                  <span>买家支付运费：{money(batch.freight)}</span>
                 </div>
               </div>
               {batch.items.length ? (

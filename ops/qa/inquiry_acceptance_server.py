@@ -31,6 +31,7 @@ settings.oa_inquiry_template_id = ''
 settings.oa_inquiry_template_code = 'key-account-product-inquiry'
 settings.oa_inquiry_submission_enabled = True
 from app.main import app
+from scripts.seed import SALES_PERMISSIONS
 from app.core.database import get_db
 from app.core.deps import CurrentUser, get_current_user, get_stream_user
 from tests.conftest import SyncSessionAsAsync
@@ -71,7 +72,8 @@ raw.add_all([Department(id=1,name='隔离销售部'),account])
 c=raw.get(Customer,1);c.name='隔离验收客户';c.pool_status='private'
 raw.add_all([Contact(customer_id=1,name='隔离联系人',mobile='13800000000')])
 raw.commit()
-permissions={'customer:view','quote:view','quote:manage','product:view','price:manage','file:view','file:manage','sample:view','sample:manage','order:manage','task:view','followup:create'}
+# 复用业务员默认权限，另保留隔离核价验收所需的成本查看权限。
+permissions = set(SALES_PERMISSIONS) | {'price:manage'}
 actor=CurrentUser(account,permissions,['salesperson'],'all')
 class SessionAdapter(SyncSessionAsAsync):
     async def delete(self,obj): self._session.delete(obj)

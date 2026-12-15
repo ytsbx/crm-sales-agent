@@ -35,7 +35,9 @@ async def test_lookup_applicable_price_decimal_and_exact_fields(monkeypatch):
     monkeypatch.setattr(pricing_svc, "find_price_rule", AsyncMock(return_value=rule))
     monkeypatch.setattr(pricing_svc, "find_customer_price", AsyncMock(return_value=None))
     monkeypatch.setattr(pricing_svc, "get_effective_cost", AsyncMock(return_value=cost))
-    monkeypatch.setattr(product_svc, "require_available_sku", AsyncMock())
+    monkeypatch.setattr(product_svc, "require_available_sku", AsyncMock(
+        return_value=Sku(id=1, sku_code="SKU-1"),
+    ))
     snapshot = {}
     customer = SimpleNamespace(id=1, level=None)
     data = await pricing_svc.lookup_applicable_price(

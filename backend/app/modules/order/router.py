@@ -5,7 +5,7 @@ from decimal import Decimal
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query, Request
-from sqlalchemy import func, select
+from sqlalchemy import func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import write_audit
@@ -433,8 +433,8 @@ async def list_jst_orders(
     include_cancelled: bool = True,
 ):
     """按首批已确认出库时间列出聚水潭订单。"""
-    from app.modules.order.jst_order_store import confirmed_outbound_filters, read_orders, shipment_order_fields
-    from app.modules.shipment.model import JstSalesLink, JstShipment, JstShipmentItem
+    from app.modules.order.jst_order_store import grouped_outbound, read_orders, shipment_order_fields
+    from app.modules.shipment.model import JstSalesLink, JstShipmentItem
     from app.modules.shipment.service import order_link_map, resolve_customer
     from app.modules.user.model import User
 
@@ -453,7 +453,10 @@ async def list_jst_orders(
     )
     rows = [row for row in result["items"] if row["origin"] == "jst"]
     order_ids = [int(row["order_id"]) for row in rows]
-    linked = await order_link_map(session, order_ids)
+    batches = (await session.execute(grouped_outbound(
+        order_ids, owner_ids=visible_ids, include_cancelled=include_cancelled,
+    ))).all() if order_ids else []
+    linked = await order_link_map(session, {*order_ids, *(batch.o_id for _, batch in batches)})
     if owner_ids is not None and linked:
         allowed_crm_ids = set((await session.execute(
             select(SalesOrder.id).where(
@@ -463,14 +466,18 @@ async def list_jst_orders(
         linked = {key: value for key, value in linked.items() if value[0] in allowed_crm_ids}
     shipments, customer_ids, sales_ids, confirmed_goods, first_batches = {}, {}, {}, {}, {}
     receiver_hints: dict[str, dict[tuple[str, str], dict[str, str]]] = {}
-    if order_ids:
-        stmt = (select(JstShipment).where(JstShipment.o_id.in_(order_ids), *confirmed_outbound_filters())
-                .order_by(JstShipment.io_date, JstShipment.id))
-        for batch in (await session.scalars(stmt)).all():
-            key = str(batch.o_id)
+    if batches:
+        batch_roots = {}
+        child_links = {}
+        for root, batch in batches:
+            key = str(root)
+            batch_roots[batch.id] = key
+            if str(batch.o_id) in linked:
+                child_links.setdefault(key, set()).add(linked[str(batch.o_id)])
             first_batches.setdefault(key, batch)
             shipments.setdefault(key, []).append(
                 {"id": batch.id, "outbound_no": str(batch.io_id), "status": batch.status,
+                 "internal_order_no": str(batch.o_id),
                  "customer_id": batch.customer_id, "attribution_status": batch.attribution_status},
             )
             name = (batch.receiver_name or "").strip()
@@ -483,18 +490,19 @@ async def list_jst_orders(
             if batch.sales_owner_id is not None:
                 sales_ids.setdefault(key, set()).add(batch.sales_owner_id)
 
+        for key, links in child_links.items():
+            if len(links) == 1:
+                linked.setdefault(key, next(iter(links)))
         stmt = (
-            select(JstShipment.o_id, JstShipmentItem.sku_id, JstShipmentItem.name, func.sum(JstShipmentItem.qty))
-            .join(JstShipment, JstShipment.id == JstShipmentItem.shipment_id)
-            .where(JstShipment.o_id.in_(order_ids), *confirmed_outbound_filters(),
+            select(JstShipmentItem.shipment_id, JstShipmentItem.sku_id, JstShipmentItem.name, func.sum(JstShipmentItem.qty))
+            .where(JstShipmentItem.shipment_id.in_(batch_roots),
                    JstShipmentItem.qty.is_not(None), JstShipmentItem.sku_id.is_not(None))
-            .group_by(JstShipment.o_id, JstShipmentItem.sku_id, JstShipmentItem.name)
+            .group_by(JstShipmentItem.shipment_id, JstShipmentItem.sku_id, JstShipmentItem.name)
             .order_by(JstShipmentItem.sku_id, JstShipmentItem.name)
         )
-        for order_id, sku, name, quantity in (await session.execute(stmt)).all():
-            confirmed_goods.setdefault(str(order_id), []).append({
-                "sku": sku, "name": name, "quantity": format(quantity.normalize(), "f"),
-            })
+        for batch_id, sku, name, quantity in (await session.execute(stmt)).all():
+            items = confirmed_goods.setdefault(batch_roots[batch_id], {})
+            items[sku, name] = items.get((sku, name), 0) + quantity
 
     for row in rows:
         order_id = row["order_id"]
@@ -502,6 +510,9 @@ async def list_jst_orders(
             row.update(shipment_order_fields(first_batches[order_id]))
         crm_id, crm_no = linked.get(order_id, (None, None))
         buyer_id = row.pop("buyer_id", None)
+        row.pop("original_order_id", None)
+        row.pop("split_checked", None)
+        row.pop("is_split", None)
         shop_id = row.pop("shop_id", None)
         distributor_id = row.pop("distributor_id", None)
         staff_name = row.pop("sales_staff_name", None)
@@ -524,7 +535,8 @@ async def list_jst_orders(
         salesperson = await session.get(User, next(iter(salespeople))) if len(salespeople) == 1 else None
         row.update(
             crm_order_id=crm_id, crm_order_no=crm_no, shipments=shipments.get(order_id, []),
-            confirmed_goods=confirmed_goods.get(order_id, []),
+            confirmed_goods=[{"sku": sku, "name": name, "quantity": format(quantity.normalize(), "f")}
+                             for (sku, name), quantity in confirmed_goods.get(order_id, {}).items()],
             receiver_hints=(
                 [] if row.get("channel") == "供销分销" else list(receiver_hints.get(order_id, {}).values())
             ),
@@ -548,7 +560,7 @@ async def get_jst_order_detail(
     from app.core.timebase import to_business
     from app.modules.order.jst_after_sales import after_sales_for_order
     from app.modules.order.jst_order_read import assigned_orders_stmt
-    from app.modules.order.jst_order_store import JstOrder, confirmed_outbound_filters, shipment_order_fields
+    from app.modules.order.jst_order_store import JstOrder, grouped_outbound, original_order_id, shipment_order_fields
     from app.modules.order.jst_paid import supply_paid_amounts
     from app.modules.shipment.model import JstShipment, JstShipmentItem
     from app.modules.shipment.service import order_link_map
@@ -561,7 +573,8 @@ async def get_jst_order_detail(
         return str(value) if value is not None else None
 
     owner_ids = await scoped_owner_ids(session, user)
-    if owner_ids is not None:
+    root = await session.scalar(select(original_order_id()).where(JstOrder.order_id == jst_order_id))
+    if root is not None and owner_ids is not None:
         allowed = await session.scalar(
             select(JstShipment.id).where(
                 JstShipment.o_id == jst_order_id,
@@ -571,19 +584,22 @@ async def get_jst_order_detail(
         if allowed is None:
             raise AppError(ErrorCode.NOT_FOUND, "找不到该订单", 404)
 
-    batches = (await session.execute(
-        select(JstShipment).where(JstShipment.o_id == jst_order_id, *confirmed_outbound_filters())
-        .order_by(JstShipment.io_date, JstShipment.id),
-    )).scalars().all()
+    root = root or jst_order_id
+    batches = [batch for _, batch in (await session.execute(grouped_outbound(
+        [root], owner_ids=owner_ids,
+    ))).all()]
 
     if not batches:
         raise AppError(ErrorCode.NOT_FOUND, "找不到有已确认出库的订单", 404)
 
-    order = await session.get(JstOrder, jst_order_id)
+    order = await session.get(JstOrder, root)
+    snapshot_restricted = owner_ids is not None and any(batch.o_id != root for batch in batches)
+    if snapshot_restricted:
+        order = None
     payload = (order.payload or {}) if order else shipment_order_fields(batches[0])
     paid_amount = payload.get("paid_amount")
-    if order is None and payload.get("channel") == "供销分销":
-        paid_amount = money_text((await supply_paid_amounts(session, {jst_order_id})).get(jst_order_id))
+    if order is None and not snapshot_restricted and payload.get("channel") == "供销分销":
+        paid_amount = money_text((await supply_paid_amounts(session, {root})).get(root))
 
     items_map: dict[int, list[dict]] = {}
     if batches:
@@ -605,6 +621,7 @@ async def get_jst_order_detail(
         mobile = (batch.receiver_mobile or "").strip()
         shipments.append({
             "id": batch.id, "outbound_no": str(batch.io_id), "status": batch.status,
+            "internal_order_no": str(batch.o_id),
             "io_date": to_business(batch.io_date).strftime("%Y-%m-%d %H:%M") if batch.io_date else None,
             "express_company": raw.get("logistics_company"), "express_no": raw.get("l_id"),
             "receiver_name": batch.receiver_name,
@@ -625,12 +642,19 @@ async def get_jst_order_detail(
     if len(sales_ids) == 1:
         salesperson = await session.get(User, next(iter(sales_ids)))
         salesperson_name = salesperson.name if salesperson else None
-    linked = await order_link_map(session, [jst_order_id])
-    crm_id, crm_no = linked.get(jst_order_id, (None, None))
+    physical_ids = {batch.o_id for batch in batches}
+    linked = set((await order_link_map(session, physical_ids | ({root} if owner_ids is None else set()))).values())
+    crm_id, crm_no = next(iter(linked)) if len(linked) == 1 else (None, None)
+    case_order_ids = physical_ids | ({root} if owner_ids is None else set())
+    after_sales = {}
+    for order_id in sorted(case_order_ids):
+        for case in await after_sales_for_order(session, order_id, unsupported_currency=bool(payload.get("unsupported_currency"))):
+            after_sales.setdefault(case["case_id"], case)
 
     return ok({
-        "order_id": str(jst_order_id),
+        "order_id": str(root),
         "has_order_snapshot": order is not None,
+        "order_snapshot_restricted": snapshot_restricted,
         "online_order_no": order.online_order_no if order else payload.get("online_order_no"),
         "ordered_at": to_business(order.ordered_at).strftime("%Y-%m-%d %H:%M:%S") if order else None,
         "first_shipped_at": to_business(batches[0].io_date).strftime("%Y-%m-%d %H:%M:%S"),
@@ -638,9 +662,7 @@ async def get_jst_order_detail(
         "channel": payload.get("channel"), "order_type": payload.get("order_type"),
         "amount": payload.get("amount"), "paid_amount": paid_amount,
         "paid_at": payload.get("paid_at"),
-        "after_sales": await after_sales_for_order(
-            session, jst_order_id, unsupported_currency=bool(payload.get("unsupported_currency")),
-        ),
+        "after_sales": list(after_sales.values()),
         "distributor_name": payload.get("distributor_name"),
         "sales_staff_name": payload.get("sales_staff_name"),
         "customer_name": customer_name, "salesperson_name": salesperson_name,
@@ -658,15 +680,19 @@ async def get_jst_order_shipment(
     session: AsyncSession = Depends(get_db),
 ):
     from app.modules.order.jst_order_read import assigned_orders_stmt
-    from app.modules.order.jst_order_store import confirmed_outbound_filters
+    from app.modules.order.jst_order_store import JstOrder, confirmed_outbound_filters, original_order_id, shipment_order_key
     from app.modules.shipment.model import JstShipment, JstShipmentItem
 
-    visible = select(JstShipment.id).where(
-        JstShipment.id == shipment_id, JstShipment.o_id == jst_order_id, *confirmed_outbound_filters(),
-    )
+    root = await session.scalar(select(original_order_id()).where(JstOrder.order_id == jst_order_id))
+    key = shipment_order_key()
+    visible = (select(JstShipment.id).outerjoin(JstOrder, JstOrder.order_id == JstShipment.o_id)
+               .where(JstShipment.id == shipment_id, key == (root or jst_order_id), *confirmed_outbound_filters()))
     owner_ids = await scoped_owner_ids(session, user)
     if owner_ids is not None:
-        visible = visible.where(JstShipment.o_id.in_(assigned_orders_stmt(owner_ids)))
+        allowed = assigned_orders_stmt(owner_ids)
+        visible = visible.where(JstShipment.o_id.in_(allowed))
+        if root is not None:
+            visible = visible.where(literal(jst_order_id).in_(allowed))
     if await session.scalar(visible) is None:
         raise AppError(ErrorCode.NOT_FOUND, "找不到该订单的出库批次", 404)
     items = (await session.execute(
@@ -1994,3 +2020,31 @@ async def delete_shipment(
     )
     await session.commit()
     return ok(None, "批次已取消")
+
+
+@router.get("/orders/jst/{root}/quote-link", dependencies=[Depends(require_permission("quote:view"))])
+async def jst_quote_link(root: int, user: CurrentUser = Depends(require_permission("order:view")),
+                         session: AsyncSession = Depends(get_db)):
+    from app.modules.order.jst_quotes import resolve
+    return ok(await resolve(session, root, user=user))
+
+
+@router.post("/orders/jst/{root}/quote-link/{version_id}", dependencies=[
+    Depends(require_permission("quote:view")), Depends(require_permission("order:view")),
+])
+async def confirm_jst_quote_link(root: int, version_id: int,
+                                 user: CurrentUser = Depends(require_permission("order:manage")),
+                                 session: AsyncSession = Depends(get_db)):
+    from app.modules.order.jst_quotes import resolve, unavailable
+    result = await resolve(session, root, user=user, confirm=version_id)
+    if not result['linked']:
+        unavailable()
+    await session.commit()
+    return ok(result)
+
+
+@router.get("/quote-versions/{version_id}/jst-orders", dependencies=[Depends(require_permission("quote:view"))])
+async def quote_jst_orders(version_id: int, user: CurrentUser = Depends(require_permission("order:view")),
+                           session: AsyncSession = Depends(get_db)):
+    from app.modules.order.jst_quotes import linked_orders
+    return ok(await linked_orders(session, version_id, user))
