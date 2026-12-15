@@ -11,19 +11,23 @@ const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
 }).outputText
 
-function render({ fail = false } = {}) {
+function render({ fail = false, summary = {}, trend = [], team = { is_team_view: false }, activities = [] } = {}) {
   const calls = { completed: [], refreshed: 0, errors: [] }
   const task = { id: 7, title: '需确认的任务', due_at: new Date().toISOString(), priority: 'normal' }
   const jsx = (type, props) => ({ type, props: props ?? {} })
   const components = new Proxy({}, { get: (_, name) => name })
   const query = ({ queryKey }) => ({
     data: queryKey[0] === 'customer-margin' ? undefined : queryKey[0] === 'dashboard-tasks' ? [task]
-      : queryKey[0] === 'dashboard-summary' ? {}
-        : queryKey[0] === 'dashboard-team' ? { is_team_view: false }
+      : queryKey[0] === 'dashboard-summary' ? summary
+        : queryKey[0] === 'dashboard-trend' ? trend
+        : queryKey[0] === 'dashboard-team' ? team
+        : queryKey[0] === 'dashboard-activities' ? activities
           : queryKey[0] === 'workbench-opportunities' ? { items: [] } : [],
     refetch: async () => { calls.refreshed++ },
   })
   const mocks = {
+    '../../shared/audit-labels': { AUDIT_ACTION_LABEL: JSON.parse(readFileSync(
+      new URL('../backend/app/core/audit_action_labels.json', import.meta.url), 'utf8')) },
     'react/jsx-runtime': { jsx, jsxs: jsx },
     react: { useState: (value) => [value, () => {}] },
     '@tanstack/react-query': { useQuery: query },
@@ -83,3 +87,37 @@ for (const fail of [false, true]) {
     assert.equal(calls.errors.length, fail ? 1 : 0)
   })
 }
+
+
+test('workbench uses JST monthly totals, preserves cents and distinguishes unknown balances', () => {
+  const { tree } = render({ summary: {
+    jst_month: { amount: 123.45, count: 2, paid_missing: 1 },
+    month_won_amount: 999, month_received_amount: 12.34, pending_unverified: 3,
+    pending_receivable_amount: 40.25,
+  } })
+  const strip = find(tree, node => node.props?.items?.some?.(item => item.label === '本月订单金额'))
+  const cards = strip.props.items
+  assert.equal(cards.find(item => item.label === '本月订单金额').value, '¥123.45')
+  const paid = cards.find(item => item.label === '本月订单累计实付')
+  assert.equal(paid.value, '¥12.34')
+  assert.match(JSON.stringify(paid.hint), /¥40.25/)
+  assert.match(JSON.stringify(paid.hint), /3 单待核/)
+  assert.match(paid.help, /下单月/)
+})
+
+
+test('supervisor sees JST orders, unassigned orders and complete shipment action labels', () => {
+  const { tree } = render({
+    team: { is_team_view: true, data_scope: 'all', month_order_amount: '392.03',
+      members: [{ user_id: 1, name: '测试', month_order_amount: '136.03' }],
+      disabled_members: { month_order_amount: '38.00' }, unattributed_month_order_amount: '20.00' },
+    activities: ['shipment_claim 记录', 'shipment_unknown 记录'].map((title, id) => ({ title, id, operator: '测试' })),
+  })
+  const strip = find(tree, node => node.props?.items?.some?.(item => item.label === '本月团队订单金额'))
+  assert.equal(strip.props.items.find(item => item.label === '本月团队订单金额').value, 'CNY392.03')
+  const rendered = JSON.stringify(tree)
+  for (const value of ['136.03', '38.00', '20.00', '出库单认领', 'shipment_unknown']) {
+    assert.ok(rendered.includes(value), value)
+  }
+  assert.ok(!rendered.includes('发货 · ment'))
+})

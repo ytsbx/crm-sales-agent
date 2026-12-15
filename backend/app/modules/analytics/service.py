@@ -618,37 +618,59 @@ async def freight_details(
     return result
 
 
-async def monthly_jst_orders(session, start, end, owner_ids):
-    """Sum only original orders in the viewer's scope, independent of shipment count."""
-    from app.modules.order.jst_order_read import assigned_orders_stmt, service_order_filter
+async def _monthly_originals(session, start, end, owner_ids):
+    """Month card, trend and team use one original-order scope and amount validator."""
+    from app.modules.order.jst_order_read import order_owners_stmt, service_order_filter
     from app.modules.order.jst_order_store import JstOrder
     from app.modules.order.jst_paid import paid_value
 
+    owners = order_owners_stmt().subquery()
     payload = JstOrder.payload
-    stmt = select(payload["amount"].as_string(), payload["unsupported_currency"].as_boolean(),
-                  payload["currency"].as_string(), payload["is_split"].as_boolean()).where(
+    stmt = select(
+        owners.c.owner_id, payload["amount"].as_string(), payload["paid_amount"].as_string(),
+        payload["unsupported_currency"].as_boolean(), payload["currency"].as_string(),
+        payload["is_split"].as_boolean(),
+    ).select_from(JstOrder).outerjoin(owners, owners.c.o_id == JstOrder.order_id).where(
         JstOrder.ordered_at >= start, JstOrder.ordered_at < end,
         func.coalesce(payload["status"].as_string(), "").notin_(("Cancelled", "SentCancelled", "Delete", "Merged")),
         ~service_order_filter(payload["order_type"].as_string()),
         payload["original_order_id"].as_string().is_(None),
     )
     if owner_ids is not None:
-        stmt = stmt.where(JstOrder.order_id.in_(assigned_orders_stmt(owner_ids)))
+        stmt = stmt.where(owners.c.owner_id.in_(owner_ids))
+    for owner, value, paid, invalid, currency, child in (await session.execute(stmt)).all():
+        if child:
+            continue
+        unsupported = invalid or currency not in (None, "", "CNY")
+        yield owner, None if unsupported else paid_value(value), paid, unsupported
+
+
+async def monthly_jst_orders(session, start, end, owner_ids, *, include_paid=False):
+    from app.modules.order.jst_paid import paid_value
+
     total = Decimal(0)
     counted = missing = unsupported = 0
-    for value, invalid_currency, currency, split_child in (await session.execute(stmt)).all():
-        if split_child:
-            continue
-        if invalid_currency or currency not in (None, "", "CNY"):
+    paid_total = Decimal(0)
+    paid_missing = 0
+    async for _, amount, paid, invalid in _monthly_originals(session, start, end, owner_ids):
+        if invalid:
             unsupported += 1
             continue
-        amount = paid_value(value)
         if amount is None:
             missing += 1
         else:
             total += amount
             counted += 1
-    return {"amount": _f(total), "count": counted, "missing": missing, "unsupported": unsupported}
+            if include_paid:
+                received = paid_value(paid)
+                if received is None:
+                    paid_missing += 1
+                else:
+                    paid_total += received
+    result = {"amount": _f(total), "count": counted, "missing": missing, "unsupported": unsupported}
+    if include_paid:
+        result.update(paid=paid_total, paid_missing=paid_missing)
+    return result
 
 
 async def dashboard_summary(session: AsyncSession, user: CurrentUser) -> dict:
@@ -711,68 +733,13 @@ async def dashboard_summary(session: AsyncSession, user: CurrentUser) -> dict:
 
     pending_approval = await count_pending_for_me(session, user)
 
-    complete_order_amounts = _complete_order_amounts()
-    (
-        month_won_amount,
-        month_order_goods_amount,
-        month_order_logistics_amount,
-        month_order_other_charge_amount,
-        month_order_discount_amount,
-        month_order_unverified_count,
-    ) = (
-        await session.execute(
-            await _scope_filter(
-                select(
-                    func.coalesce(func.sum(SalesOrder.total_amount), 0),
-                    func.coalesce(func.sum(case((complete_order_amounts, SalesOrder.goods_amount), else_=0)), 0),
-                    func.coalesce(func.sum(case((complete_order_amounts, SalesOrder.logistics_amount), else_=0)), 0),
-                    func.coalesce(func.sum(case((complete_order_amounts, SalesOrder.other_charge_amount), else_=0)), 0),
-                    func.coalesce(func.sum(case((complete_order_amounts, SalesOrder.discount_amount), else_=0)), 0),
-                    func.coalesce(func.sum(case((complete_order_amounts, 0), else_=1)), 0),
-                ).where(*_month_order_terms(month_start)),
-                user,
-                _sales_owner_col(),
-                session,
-            )
-        )
-    ).one()
-
-    month_sales_and_freight = None
     jst_month = None
     if user.has("order:view"):
         next_month = today.replace(day=1) + timedelta(days=32)
         jst_month = await monthly_jst_orders(
-            session, month_start, business_day_start(next_month.year, next_month.month, 1), _dash_owner_ids,
+            session, month_start, business_day_start(next_month.year, next_month.month, 1),
+            _dash_owner_ids, include_paid=user.has("payment:view"),
         )
-        # 新单使用登记的货款退款；旧单没有拆分货款字段，从结算总额扣除已知运费。
-        refund_goods = _goods_refund_expr()
-        refund_query = _settled_returns(month_start).with_only_columns(
-            func.coalesce(func.sum(refund_goods), 0),
-        )
-        unrecorded = _unrecorded_shipment_freight()
-        shipment_query = _monthly_shipments(today.replace(day=1)).with_only_columns(
-            func.sum(case((~unrecorded, func.coalesce(OrderShipmentBatch.company_freight_amount, 0)))),
-            func.sum(case((~unrecorded, func.coalesce(OrderShipmentBatch.customer_freight_amount, 0)))),
-            func.count().filter(unrecorded),
-        )
-        sales_owner = _sales_owner_col()
-        goods_refunded = (
-            await session.execute(await _scope_filter(refund_query, user, sales_owner, session))
-        ).scalar_one()
-        company_freight, customer_freight, unrecorded_shipments = (
-            await session.execute(await _scope_filter(shipment_query, user, sales_owner, session))
-        ).one()
-        net_goods = month_order_goods_amount + month_order_discount_amount - goods_refunded
-        month_sales_and_freight = {
-            "net_goods": None if month_order_unverified_count else format(net_goods, ".2f"),
-            "goods_refunded": format(goods_refunded, ".2f"),
-            "collected_freight": (
-                None if month_order_unverified_count else format(month_order_logistics_amount, ".2f")
-            ),
-            "customer_freight": None if customer_freight is None else format(customer_freight, ".2f"),
-            "company_freight": None if company_freight is None else format(company_freight, ".2f"),
-            "unrecorded_shipments": unrecorded_shipments,
-        }
 
     month_sample_freight = None
     if user.has("sample:view"):
@@ -792,114 +759,10 @@ async def dashboard_summary(session: AsyncSession, user: CurrentUser) -> dict:
             "unknown_count": unknown_count,
         }
 
-    # 待回款 = 未结清节点的（应收金额 − 财务已确认回款）
-    paid_sub = payment_service.plan_received_totals()
-    pending_receivable = (
-        await session.execute(
-            await _scope_filter(
-                select(
-                    func.coalesce(
-                        func.sum(case((ReceivablePlan.amount > func.coalesce(paid_sub.c.paid, 0), ReceivablePlan.amount - func.coalesce(paid_sub.c.paid, 0)), else_=0)), 0
-                    )
-                )
-                .select_from(ReceivablePlan)
-                .join(SalesOrder, SalesOrder.id == ReceivablePlan.order_id)
-                .outerjoin(paid_sub, paid_sub.c.plan_id == ReceivablePlan.id)
-                # 待回款 = 还指望收得回来的钱，必须**两道都排除**（N04，2026-10-09 修）：
-                #   ① 节点本身已取消（随订单取消，或人工取消）；
-                #   ② 订单已取消（节点状态有可能还没同步过来，不能只信节点状态）。
-                # 从前只写 `status != "paid"` —— 而取消的节点状态是 `cancelled`、
-                # **不是 `paid`**，于是照样被算进待回款：实测取消一笔 4321 元的
-                # 应收后，应收模块减了、工作台一分没减。
-                .where(
-                    ReceivablePlan.status != "cancelled",
-                    SalesOrder.status != "cancelled",
-                ),
-                user,
-                SalesOrder.owner_id,
-                session,
-            )
-        )
-    ).scalar_one()
-
-    # 本月回款（财务已确认）
-    # 归月依据 = **财务确认时间**，与目标页同一口径（返工单第 2 条）。
-    # "本月"也交给数据库判（`extract(now())` 与 `extract(confirmed_at)` 同源），
-    # 不用 Python 算的月初日期做下界：那要经过 UTC↔会话时区换算，
-    # 月初那几个小时会算错月份。
-    month_received = (
-        await session.execute(
-            await _scope_filter(
-                select(func.coalesce(func.sum(PaymentRecord.received_amount), 0))
-                .select_from(PaymentRecord)
-                .join(SalesOrder, SalesOrder.id == PaymentRecord.order_id)
-                .where(
-                    PaymentRecord.status == "confirmed",
-                    PaymentRecord.confirmed_at.is_not(None),
-                    business_year(PaymentRecord.confirmed_at)
-                    == business_year(func.now()),
-                    business_month(PaymentRecord.confirmed_at)
-                    == business_month(func.now()),
-                ),
-                user,
-                _sales_owner_col(),
-                session,
-            )
-        )
-    ).scalar_one()
-
-    # 本月回款（按**实际到账日**统计）—— 供工作台在"按确认时间"的主数字下补一行小字。
-    # 两个数的差 = 上月末到账、本月才确认的那几笔，不是算错（2026-11-21 主人要求显式并列）。
-    # ⚠️ `received_date` 是 `date` 列，不能用 `business_month()`（它只给 timestamptz 用，
-    # 对 date 再套时区会整月偏移），直接 `extract` 即可。
-    month_received_by_arrival = (
-        await session.execute(
-            await _scope_filter(
-                select(func.coalesce(func.sum(PaymentRecord.received_amount), 0))
-                .select_from(PaymentRecord)
-                .join(SalesOrder, SalesOrder.id == PaymentRecord.order_id)
-                .where(
-                    PaymentRecord.status == "confirmed",
-                    func.extract("year", PaymentRecord.received_date)
-                    == func.extract("year", func.now()),
-                    func.extract("month", PaymentRecord.received_date)
-                    == func.extract("month", func.now()),
-                ),
-                user,
-                _sales_owner_col(),
-                session,
-            )
-        )
-    ).scalar_one()
-
-    # 逾期口径（2026-10-13 主人拍板统一）：**到期日已过且没收齐**即逾期，
-    # 收过部分款也算。从前这里比的是 `status == "overdue"`，而状态列既会被
-    # "收过 1 元"挡住（旧口径），也可能因"时间自己走过、没人写库"而过期没刷新
-    # —— 按余额 + 到期日现算才是唯一可靠的判据。
-    overdue_receivable = (
-        await session.execute(
-            # **必须走数据范围**（N05，2026-10-09 修）：这个查询从前是裸的
-            # `select(count(id)).where(status == "overdue")`，**没有 `_scope_filter`** ——
-            # 而紧挨着的 `pending_receivable` 是有的。实测张三在应收列表里只能看到
-            # 1 条逾期，工作台却报 3（全公司数）。
-            # 数据范围按**订单负责人**判：应收节点的可见性就等于订单的可见性
-            # （与 `payment/service.assert_order_visible` 同一口径），所以 join 订单、
-            # 过滤 `SalesOrder.owner_id`。取消的订单不再出现在逾期口径里，
-            # 与上面的待回款保持一致。
-            await _scope_filter(
-                select(func.count(ReceivablePlan.id))
-                .select_from(ReceivablePlan)
-                .join(SalesOrder, SalesOrder.id == ReceivablePlan.order_id)
-                .where(
-                    payment_service.plan_overdue_expression(),
-                    SalesOrder.status != "cancelled",
-                ),
-                user,
-                SalesOrder.owner_id,
-                session,
-            )
-        )
-    ).scalar_one()
+    pending = None
+    if user.has("payment:view"):
+        from app.modules.payment.jst_receivables import outstanding_summary
+        pending = await outstanding_summary(session, user)
 
     from app.modules.lead.followers import lead_scope_clause
 
@@ -923,18 +786,12 @@ async def dashboard_summary(session: AsyncSession, user: CurrentUser) -> dict:
         "open_opportunity_amount": _f(open_amount),
         "pending_approval_count": int(pending_approval),
         "jst_month": jst_month,
-        "month_won_amount": _f(month_won_amount),
-        "month_order_goods_amount": _f(month_order_goods_amount),
-        "month_order_logistics_amount": _f(month_order_logistics_amount),
-        "month_order_other_charge_amount": _f(month_order_other_charge_amount),
-        "month_order_discount_amount": _f(month_order_discount_amount),
-        "month_order_unverified_count": int(month_order_unverified_count),
-        "month_sales_and_freight": month_sales_and_freight,
+        "month_won_amount": jst_month["amount"] if jst_month else None,
+        "month_sales_and_freight": None,
         "month_sample_freight": month_sample_freight,
-        "month_received_amount": _f(month_received),
-        "month_received_by_arrival_amount": _f(month_received_by_arrival),
-        "pending_receivable_amount": _f(pending_receivable),
-        "overdue_receivable_count": int(overdue_receivable),
+        "month_received_amount": jst_month.get("paid") if jst_month else None,
+        "pending_receivable_amount": pending["amount"] if pending else None,
+        "pending_unverified": pending["unverified"] if pending else None,
         "open_lead_count": int(open_leads),
     }
 
@@ -956,65 +813,23 @@ async def order_payment_trend(
             month = 12
             year -= 1
     series.reverse()
-    # 窗口下界 = 业务时区下第一个月的月初（换算成 UTC 瞬时后再和库里的列比较）。
-    # 此前是"UTC 月初再往前多留一天"：因为 Python 侧按宿主机时区归月、SQL 侧按
-    # 数据库会话时区，两边差 8 小时，要靠多取一天来兜。第九批 §9.10 把两处
-    # 基准统一之后，这个补丁不再需要 —— 边界本身就是精确的。
-    start = business_day_start(int(series[0][:4]), int(series[0][5:7]))
-
-    order_rows = (
-        await session.execute(
-            await _scope_filter(
-                select(SalesOrder.created_at, SalesOrder.total_amount).where(
-                    SalesOrder.status != "cancelled", SalesOrder.created_at >= start
-                ),
-                user,
-                _sales_owner_col(),
-                session,
-            )
+    if not user.has("order:view"):
+        return []
+    owner_ids = await scoped_owner_ids(session, user)
+    rows = []
+    for m in series:
+        start = date.fromisoformat(m + "-01")
+        end = (start + timedelta(days=32)).replace(day=1)
+        metrics = await monthly_jst_orders(
+            session, business_day_start(start.year, start.month, 1),
+            business_day_start(end.year, end.month, 1), owner_ids, include_paid=user.has("payment:view"),
         )
-    ).all()
-    payment_rows = (
-        await session.execute(
-            await _scope_filter(
-                # 归月依据 = **财务确认时间**，与目标页、工作台同一口径（返工单第 2 条）
-                select(PaymentRecord.confirmed_at, PaymentRecord.received_amount)
-                .select_from(PaymentRecord)
-                .join(SalesOrder, SalesOrder.id == PaymentRecord.order_id)
-                .where(
-                    PaymentRecord.status == "confirmed",
-                    PaymentRecord.confirmed_at.is_not(None),
-                    PaymentRecord.confirmed_at >= start,
-                ),
-                user,
-                _sales_owner_col(),
-                session,
-            )
-        )
-    ).all()
-
-    # 在 Python 里按月累加。数据量是「近 N 个月的订单/回款条数」，
-    # 比引入方言相关的日期格式化函数更划算（见模块 docstring 的例外说明）。
-    orders: dict[str, Decimal] = {}
-    for created_at, amount in order_rows:
-        key = _month_key(created_at)
-        if key:
-            orders[key] = orders.get(key, Decimal(0)) + _f(amount)
-    payments: dict[str, Decimal] = {}
-    for received_date, amount in payment_rows:
-        key = _month_key(received_date)
-        if key:
-            payments[key] = payments.get(key, Decimal(0)) + _f(amount)
-
-    return [
-        {
-            "month": m,
-            "label": f"{int(m[5:7])}月",
-            "order_amount": round(orders.get(m, 0.0), 2),
-            "received_amount": round(payments.get(m, 0.0), 2),
-        }
-        for m in series
-    ]
+        rows.append({
+            "month": m, "label": f"{start.month}月", "order_amount": metrics["amount"],
+            "received_amount": metrics.get("paid"),
+            "unverified": metrics["missing"] + metrics["unsupported"] + metrics.get("paid_missing", 0),
+        })
+    return rows
 
 
 async def recent_activities(
@@ -1120,7 +935,8 @@ async def recent_activities(
         {
             "id": row.id,
             "operator": name or "系统",
-            "title": f"{action_label.get(row.action, row.action)} {label.get(row.business_type or '', '记录')}",
+            "title": "出库单认领" if row.action == "shipment_claim" else
+                     f"{action_label.get(row.action, row.action)} {label.get(row.business_type or '', '记录')}",
             "business_type": row.business_type,
             "business_id": row.business_id,
             "source": row.source,
@@ -2537,30 +2353,6 @@ def _won_this_month_cte(month_start):
     )
 
 
-def _team_net_goods_rows(month_start: datetime, owner_ids: list[int] | None):
-    owner = _sales_owner_col()
-    complete = _complete_order_amounts()
-    orders = (
-        select(
-            owner.label("owner_id"),
-            case((complete, SalesOrder.goods_amount + SalesOrder.discount_amount), else_=0).label("amount"),
-            case((complete, 0), else_=1).label("unverified"),
-        )
-        .select_from(SalesOrder)
-        .where(*_month_order_terms(month_start))
-    )
-    refund = _goods_refund_expr()
-    refunds = _settled_returns(month_start).with_only_columns(owner, -refund, literal(0)).where(refund != 0)
-    if owner_ids is not None:
-        orders, refunds = orders.where(owner.in_(owner_ids)), refunds.where(owner.in_(owner_ids))
-    rows = union_all(orders, refunds).subquery()
-    return (
-        select(rows.c.owner_id, User.status, func.sum(rows.c.amount), func.sum(rows.c.unverified))
-        .outerjoin(User, User.id == rows.c.owner_id)
-        .group_by(rows.c.owner_id, User.status)
-    )
-
-
 async def team_summary(session: AsyncSession, user: CurrentUser) -> dict:
     """主管工作台汇总。
 
@@ -2742,27 +2534,28 @@ async def team_summary(session: AsyncSession, user: CurrentUser) -> dict:
         for owner_id, stale in stale_rows:
             member_stats[owner_id]["stale"] = int(stale or 0)
 
-    member_net_goods = {}
-    team_net_goods = {}
-    disabled_net_goods = {}
-    unattributed_net_goods = {}
+    member_amounts = {}
+    order_metrics = {}
+    disabled_orders = {}
     if can_view_orders:
-        net_rows = (await session.execute(_team_net_goods_rows(month_start, owner_ids))).all()
-
-        def net_goods(amount, unverified):
-            return None if unverified else format(amount, ".2f")
-
-        def subtotal(rows):
-            return net_goods(sum((row[2] for row in rows), ZERO), any(row[3] for row in rows))
-
-        member_net_goods = {owner_id: net_goods(amount, unverified) for owner_id, _, amount, unverified in net_rows}
-        team_net_goods["month_net_goods"] = subtotal(net_rows)
-        inactive_rows = [row for row in net_rows if row[1] in ("disabled", "archived")]
-        if inactive_rows:
-            disabled_net_goods["month_net_goods"] = subtotal(inactive_rows)
-        unattributed_rows = [row for row in net_rows if row[1] not in ("active", "disabled", "archived")]
-        if unattributed_rows:
-            unattributed_net_goods["unattributed_month_net_goods"] = subtotal(unattributed_rows)
+        next_month = today.replace(day=1) + timedelta(days=32)
+        end = business_day_start(next_month.year, next_month.month, 1)
+        missing = 0
+        async for owner_id, amount, _, _ in _monthly_originals(session, month_start, end, owner_ids):
+            if amount is None:
+                missing += 1
+                continue
+            member_amounts[owner_id] = member_amounts.get(owner_id, ZERO) + amount
+        order_metrics["month_order_amount"] = format(sum(member_amounts.values(), ZERO), ".2f")
+        order_metrics["month_order_unverified"] = missing
+        inactive = set((await session.scalars(select(User.id).where(
+            User.id.in_([key for key in member_amounts if key is not None]), disabled,
+        ))).all())
+        if inactive:
+            disabled_orders["month_order_amount"] = format(sum(member_amounts[key] for key in inactive), ".2f")
+        unresolved = member_amounts.keys() - inactive - set(member_ids)
+        if unresolved:
+            order_metrics["unattributed_month_order_amount"] = format(sum(member_amounts[key] for key in unresolved), ".2f")
 
     per_member: list[dict] = []
     for member in members:
@@ -2776,7 +2569,7 @@ async def team_summary(session: AsyncSession, user: CurrentUser) -> dict:
                     "overdue_count": int(stats["overdue"]),
                 } if can_view_tasks else {}),
                 **({"won_amount_this_month": _f(stats["amount"])} if can_view_opportunities else {}),
-                **({"month_net_goods": member_net_goods.get(member.id, "0.00")} if can_view_orders else {}),
+                **({"month_order_amount": format(member_amounts.get(member.id, ZERO), ".2f")} if can_view_orders else {}),
                 "stale_customer_count": int(stats["stale"]),
             }
         )
@@ -2797,8 +2590,7 @@ async def team_summary(session: AsyncSession, user: CurrentUser) -> dict:
             "risky_opportunities": await risk_opportunities(session, user, limit=10),
             "funnel": await funnel(session, user),
         } if can_view_opportunities else {}),
-        **team_net_goods,
-        **unattributed_net_goods,
+        **order_metrics,
         "members": per_member,
         "disabled_members": {
             **({
@@ -2806,6 +2598,6 @@ async def team_summary(session: AsyncSession, user: CurrentUser) -> dict:
                 "overdue_count": int(disabled_overdue_count),
             } if can_view_tasks else {}),
             **({"won_amount_this_month": _f(disabled_won_amount)} if can_view_opportunities else {}),
-            **disabled_net_goods,
-        } if disabled_task_count or disabled_won_count or disabled_net_goods else None,
+            **disabled_orders,
+        } if disabled_task_count or disabled_won_count or disabled_orders else None,
     }

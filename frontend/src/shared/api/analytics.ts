@@ -21,31 +21,16 @@ export interface DashboardSummary extends WithCurrencyWarnings {
   open_opportunity_count: number
   open_opportunity_amount: number
   pending_approval_count: number
-  jst_month?: { amount: number; count: number; missing: number; unsupported: number } | null
-  month_won_amount: number
-  month_order_goods_amount: number
-  month_order_logistics_amount: number
-  month_order_other_charge_amount: number
-  month_order_discount_amount: number
-  month_order_unverified_count: number
-  month_sales_and_freight?: {
-    net_goods: string | null
-    goods_refunded: string
-    collected_freight: string | null
-    customer_freight: string | null
-    company_freight: string | null
-    unrecorded_shipments: number
-  } | null
+  jst_month?: { amount: number; count: number; missing: number; unsupported: number; paid_missing?: number } | null
+  month_won_amount: number | null
   month_sample_freight?: {
     company: string
     customer: string
     unknown_count: number
   } | null
-  month_received_amount: number
-  /** 同一口径下按「实际到账日」统计的本月回款，与按确认时间的主数字并列展示 */
-  month_received_by_arrival_amount: number
-  pending_receivable_amount: number
-  overdue_receivable_count: number
+  month_received_amount: number | null
+  pending_receivable_amount: number | null
+  pending_unverified: number | null
   open_lead_count: number
 }
 
@@ -53,7 +38,8 @@ export interface TrendRow {
   month: string
   label: string
   order_amount: number
-  received_amount: number
+  received_amount: number | null
+  unverified: number
 }
 
 export interface ActivityRow {
@@ -337,7 +323,7 @@ export interface TeamMemberRow {
   name: string
   todo_count?: number
   overdue_count?: number
-  month_net_goods?: string | null
+  month_order_amount?: string | null
   stale_customer_count: number
 }
 
@@ -349,10 +335,11 @@ export interface TeamSummary {
   team_overdue_count?: number
   pending_approval_count?: number
   unassigned_customer_count?: number
-  month_net_goods?: string | null
-  unattributed_month_net_goods?: string | null
+  month_order_amount?: string | null
+  month_order_unverified?: number
+  unattributed_month_order_amount?: string | null
   members?: TeamMemberRow[]
-  disabled_members?: Pick<TeamMemberRow, 'todo_count' | 'overdue_count' | 'month_net_goods'> | null
+  disabled_members?: Pick<TeamMemberRow, 'todo_count' | 'overdue_count' | 'month_order_amount'> | null
   risky_opportunities?: RiskOpportunity[]
   funnel?: FunnelRow[]
 }

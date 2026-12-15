@@ -752,10 +752,17 @@ def test_oa_inquiry_attachments_follow_configured_business_type(monkeypatch, tmp
 
 
 @pytest.mark.parametrize('business_status', ['archived', 'converted'])
-def test_closed_inquiry_cannot_submit(monkeypatch, business_status):
+@pytest.mark.anyio
+async def test_closed_inquiry_cannot_submit(business_status):
     from app.core.errors import AppError
-    with pytest.raises(AppError, match='只有待评估'):
-        oa_inquiry.require_submittable(SimpleNamespace(status=business_status))
+    session = SimpleNamespace(scalar=AsyncMock(return_value=None))
+    inquiry = SimpleNamespace(id=1, status=business_status, superseded_at=None)
+    with pytest.raises(AppError, match='待评估、开发中') as error:
+        await oa_inquiry.require_submittable(session, inquiry)
+    assert error.value.http_status == 409
+    if business_status == 'converted':
+        session.scalar.return_value = 7
+        await oa_inquiry.require_submittable(session, inquiry)
 
 
 @pytest.mark.parametrize('previous,resubmit,rejected', [

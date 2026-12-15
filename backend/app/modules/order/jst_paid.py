@@ -83,23 +83,51 @@ async def ingest_export(session, path: Path) -> int:
         ids = (await session.execute(select(JstShipment.o_id).where(
             JstShipment.o_id.in_(order_ids[offset:offset + 500]), JstShipment.order_type.contains("供销"),
         ).distinct())).scalars().all()
+        # 已付和应付可能分两次导出。按字段保留来源，旧文件只能补缺，不能回滚已付。
+        existing = {row.external_id: row for row in (await session.scalars(
+            select(ExternalRecord).where(
+                ExternalRecord.system_type == SYSTEM, ExternalRecord.shop_id == "*",
+                ExternalRecord.object_type == EXPORT_KIND, ExternalRecord.currency == "CNY",
+                ExternalRecord.dedupe_key == ExternalRecord.external_id,
+                ExternalRecord.external_id.in_([str(oid) for oid in ids]),
+            ).with_for_update().execution_options(populate_existing=True)
+        )).all()}
         facts = []
         for oid in ids:
+            old = existing.get(str(oid))
             payload = {"order_id": str(oid), "paid_amount": str(amounts[oid]), "file_name": path.name}
             if oid in dues:
-                payload["amount"] = str(dues[oid])
+                payload.update(amount=str(dues[oid]), amount_file=path.name)
+            if old is not None:
+                previous = old.payload or {}
+                seen = old.last_seen_at
+                if seen.tzinfo is None:
+                    seen = seen.replace(tzinfo=UTC)
+                if captured <= seen:
+                    if oid not in dues or previous.get("amount") is not None or old.amount != amounts[oid]:
+                        continue
+                    old.payload = {**previous, "amount": str(dues[oid]), "amount_file": path.name}
+                else:
+                    if oid not in dues and paid_value(previous.get("amount")) is not None:
+                        payload.update(amount=previous["amount"], amount_file=previous.get("amount_file", previous.get("file_name")))
+                    old.payload = payload
+                    old.amount = amounts[oid]
+                    old.last_seen_at = captured
+                old.raw_digest = record_digest(dict(system_type=SYSTEM, shop_id="*", object_type=EXPORT_KIND,
+                    dedupe_key=str(oid), external_id=str(oid), amount=old.amount, currency="CNY",
+                    payload=old.payload, first_seen_at=old.first_seen_at, last_seen_at=old.last_seen_at))
+                count += 1
+                continue
             fact = dict(system_type=SYSTEM, shop_id="*", object_type=EXPORT_KIND, dedupe_key=str(oid),
                         external_id=str(oid), amount=amounts[oid], currency="CNY", payload=payload,
                         first_seen_at=captured, last_seen_at=captured)
             facts.append(dict(fact, raw_digest=record_digest(fact)))
         if facts:
-            stmt = insert(ExternalRecord).values(facts)
-            result = await session.execute(stmt.on_conflict_do_update(
+            result = await session.execute(insert(ExternalRecord).values(facts).on_conflict_do_nothing(
                 index_elements=["system_type", "shop_id", "object_type", "dedupe_key"],
-                set_={key: getattr(stmt.excluded, key) for key in ("amount", "payload", "raw_digest", "last_seen_at")},
-                where=ExternalRecord.last_seen_at < stmt.excluded.last_seen_at,
             ))
             count += result.rowcount
+        await session.flush()
     return count
 
 

@@ -20,7 +20,7 @@ export default function PaymentVoucherControl({ payment, onChanged }: Props) {
   const inputRef = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const filename = payment.voucher_file_name || `回款凭证-${payment.id}`
-  const canManage = can('payment:manage') && payment.status === 'pending'
+  const canManage = Boolean(onChanged) && can('payment:manage') && payment.status === 'pending'
 
   const upload = async (file: File) => {
     setBusy(true)

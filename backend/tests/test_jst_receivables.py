@@ -60,6 +60,11 @@ async def test_confirmed_batches_update_one_receivable_and_keep_existing_confirm
     assert item["outstanding_amount"] == "136.00"
     assert {batch["outbound_no"] for batch in item["batches"]} == {"101", "102"}
     assert (await listing("self"))["total"] == 0
+    from app.modules.payment.jst_receivables import outstanding_summary
+    restricted = await outstanding_summary(session, SimpleNamespace(id=99, data_scope="self"))
+    assert restricted == {"amount": 0, "unverified": 0}
+    all_orders = await outstanding_summary(session, SimpleNamespace(id=99, data_scope="all"))
+    assert str(all_orders["amount"]) == "136.00"
 
     order = SalesOrder(order_no="QA-legacy", jst_o_id="701", customer_id=31, total_amount=236,
                        quote_version_id=123, logistics_amount=20)
@@ -246,6 +251,27 @@ async def test_supply_export_once_per_root_and_api_zero_wins(ledger, tmp_path):
     item = await current()
     assert item["received_source"] == "jst_supply_export"
     assert (item["confirmed_batches"], item["received_amount"], item["outstanding_amount"]) == (2, "65.00", "135.00")
+    from app.modules.payment.jst_receivables import outstanding_summary
+    import os
+    totals = await outstanding_summary(session, SimpleNamespace(id=99, data_scope="all"))
+    assert str(totals["amount"]) == "135.00" and totals["unverified"] == 0
+    # 旧版只写入已付，使用相同文件重跑也应补缺。再导入只有已付的新版不能丢掉应付。
+    record = db.query(ExternalRecord).one()
+    record.payload = {"paid_amount": "65"}
+    db.commit()
+    assert await ingest_export(session, path) == 1
+    assert await ingest_export(session, path) == 0
+    assert (await current())["amount"] == "200.00"
+    simple = Workbook()
+    simple.active.append(["内部订单号", "已付金额"])
+    simple.active.append([800, 80])
+    later = tmp_path / "simple.xlsx"
+    simple.save(later)
+    stamp = path.stat().st_mtime + 60
+    os.utime(later, (stamp, stamp))
+    assert await ingest_export(session, later) == 1
+    assert await ingest_export(session, path) == 0
+    assert (await current())["outstanding_amount"] == "120.00"
     order = JstOrder(order_id=800, ordered_at=MOMENT, synced_at=MOMENT,
                      payload={"channel": "供销分销", "paid_amount": "0"})
     db.add(order)

@@ -7,7 +7,7 @@ import subprocess
 import sys
 import tempfile
 from collections import deque
-from datetime import timedelta
+from datetime import date, timedelta
 from resource_guard import check_capacity
 
 APP = Path("/opt/crm-sales-agent/app/backend").resolve()
@@ -69,11 +69,20 @@ def export_batch(batch):
     return raw
 
 
+def supply_window(today, days, through=None):
+    """Historical runs use the same bounded window, never a partial business day."""
+    if through is not None and through >= today:
+        raise ValueError("供销补查截止日必须早于今天")
+    end = through + timedelta(days=1) if through else today
+    return end - timedelta(days=days), end
+
+
 async def main():
     cli = argparse.ArgumentParser()
     cli.add_argument("--plan", action="store_true")
     cli.add_argument("--verify", type=int)
     cli.add_argument("--defer-first", action="store_true")
+    cli.add_argument("--through", type=date.fromisoformat, help="历史补查截止日（含），默认昨天，沿用日常回扫天数")
     args = cli.parse_args()
     check_capacity()
     load_crm_environment()
@@ -87,12 +96,12 @@ async def main():
     from jst_paid_preflight import browser_candidates, unresolved
 
     try:
-        today = today_business()
-        lower = today - timedelta(days=settings.jst_shipment_lookback_days)
+        lower, end = supply_window(today_business(), settings.jst_shipment_lookback_days, args.through)
+        print(f"出库日期 {lower} 至 {end - timedelta(days=1)}")
         async with SessionLocal() as session:
             ids = set((await session.scalars(select(JstShipment.o_id).where(
                 JstShipment.io_date >= business_day_start(lower.year, lower.month, lower.day),
-                JstShipment.io_date < business_day_start(today.year, today.month, today.day),
+                JstShipment.io_date < business_day_start(end.year, end.month, end.day),
                 JstShipment.status == "Confirmed", JstShipment.order_type.contains("供销"),
                 JstShipment.o_id.is_not(None),
             ).distinct())).all())

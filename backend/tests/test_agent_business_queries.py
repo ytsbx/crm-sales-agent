@@ -158,15 +158,17 @@ async def test_diagnostic_matches_actual_business_gate_without_writes(case, oper
         event.remove(raw.get_bind(), "before_cursor_execute", watch)
     assert not writes
     assert version.sent_at is None and quote.status == "approved"
+    # 正式报价已允许普通 SKU 留空单位。允许的场景只运行对应校验，不发送、不生成文件。
+    blocked = failure not in {"none", "unit"}
     try:
         if operation == "pdf":
             # Real HTTP handler rejects before rendering when blocked.
-            if failure != "none":
+            if blocked:
                 await quotes.download_pdf(version.id, USER, session)
             else:
                 await service.ensure_version_pdf_exportable(session, version)
         else:
-            if failure != "none":
+            if blocked:
                 from app.modules.notification.model import BusinessEvent
                 BusinessEvent.__table__.create(raw.get_bind(), checkfirst=True)
                 await lifecycle.mark_version_sent(session, quote=quote, version=version,
@@ -174,9 +176,9 @@ async def test_diagnostic_matches_actual_business_gate_without_writes(case, oper
             else:
                 await lifecycle.ensure_version_sendable(session, quote=quote, version=version)
     except AppError as exc:
-        assert failure != "none" and result["reason"] == exc.message
+        assert blocked and result["reason"] == exc.message
     else:
-        assert failure == "none" and result["reason"] is None
+        assert not blocked and result["reason"] is None
 
 
 @pytest.mark.anyio

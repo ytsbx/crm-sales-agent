@@ -369,12 +369,12 @@ export default function OrderDetailPage() {
   const queryClient = useQueryClient()
   const { can } = usePermissions()
   const currentUser = useAuthStore((state) => state.user)
-  const canManage = can('order:manage')
-  const canPayment = can('payment:manage')
+  // 旧单只保留查看、下载，当前业务在聚水潭办理。
+  const canManage = false
+  const canPayment = false
   const canViewPayment = can('payment:view')
-  const canReviewReturn = can('order:assign')
-  // 收货确认：业务员或主管；财务也有 order:manage，不能只看 canManage。
-  const canConfirmReceipt = canReviewReturn || Boolean(currentUser?.roles?.includes('salesperson'))
+  const canReviewReturn = false
+  const canConfirmReceipt = false
 
   const [activeKey, setActiveKey] = useState('items')
   const orderTabsRef = useRef<HTMLDivElement>(null)
@@ -1446,7 +1446,7 @@ export default function OrderDetailPage() {
   const summary = summaryQuery.data
   const receivables = receivablesQuery.data
   const payments = paymentsQuery.data
-  const pendingPayments = payments?.filter((payment) => payment.status === 'pending').length ?? 0
+  const pendingPayments = payments?.filter(payment => payment.status === 'pending').length ?? 0
   const confirmedPayments = payments?.filter((payment) => payment.status === 'confirmed').length ?? 0
   const cancellationBlocked = confirmedPayments > 0
     ? `有 ${confirmedPayments} 笔已确认回款。请财务先在「回款记录」作废，再回来取消订单。`
@@ -1492,10 +1492,6 @@ export default function OrderDetailPage() {
   const newReceivableAmount = newReceivable?.amount.trim() ?? ''
   const validNewReceivableAmount = /^\d+(?:\.\d{1,2})?$/.test(newReceivableAmount)
     && paymentCents(newReceivableAmount) > 0n && paymentCents(newReceivableAmount) <= unplannedReceivableCents
-  const hasOpenReceivables = receivables?.some((plan) => !['paid', 'cancelled'].includes(plan.status))
-  const showPaymentRetry = !orderCancelled && canRegisterPayment && pendingPayments === 0 &&
-    payments?.some((payment) => payment.status === 'rejected' && receivables?.some((plan) =>
-      plan.id === payment.receivable_plan_id && !['paid', 'cancelled'].includes(plan.status)))
   const shipment = shipmentsQuery.data
   const returns = returnsQuery.data ?? []
   const returnable = returnableQuery.data
@@ -1625,23 +1621,6 @@ export default function OrderDetailPage() {
       : shipment?.items.length && shipment.items.every((item) => Number(item.unplanned_exact ?? item.unplanned) <= 0)
         ? '剩余数量已安排到待发批次。实际发出后，请在对应批次点「登记发货」。'
         : ''
-  const financeNext = !orderCancelled && !receivablesQuery.isError && !paymentsQuery.isError && receivables && payments
-    ? pendingPayments > 0
-      ? { tab: 'payments', label: '打开回款记录', hint: `有 ${pendingPayments} 笔回款待财务确认。确认后才计入已回款。` }
-      : !receivables.length
-        ? { tab: 'receivables', label: '查看应收计划', hint: canPayment
-            ? '还没有应收计划。先按约定的收款时间和比例生成各期应收。'
-            : '还没有应收计划。请财务先按约定的收款时间建立应收计划。' }
-        : unplannedReceivableCents > 0n
-          ? { tab: 'receivables', label: '查看应收计划',
-              hint: `还有 ${formatMoney(paymentMoney(unplannedReceivableCents), order.currency)} 未安排应收期。` }
-          : hasOpenReceivables
-            ? { tab: 'receivables', label: '查看应收计划', hint: canRegisterPayment
-                ? '客户实际打款后，到「应收计划」的对应期登记回款。'
-                : '可在「应收计划」查看各期金额、到期日和已收金额。' }
-            : null
-    : null
-
   // §9.9 复审：详情页原来只取"币种前缀"再自己拼，币种为空（历史订单）时就成了
   // 一个**裸金额** —— 而列表页早就用 `formatMoney`（空币种会写「币种待核实」）。
   // 同一个数在两个页面口径不同，这里统一成 formatMoney。
@@ -1758,7 +1737,7 @@ export default function OrderDetailPage() {
             )
           }
           if (hasPayment) return paymentRecordHint
-          return '请由订单负责人或财务登记'
+          return '历史记录仅供查阅'
         }
         return (
           <div style={{ display: 'grid', gap: 4, justifyItems: 'center', textAlign: 'center' }}>
@@ -2165,7 +2144,7 @@ export default function OrderDetailPage() {
          真正的逾期由「回款中心」的逾期红字承担。 */
       tone: 'default',
       hintVariant: 'link' as const,
-      hint: <button type="button" className="crm-text-action" onClick={() => jumpToTab('payments')}>去确认回款</button>,
+      hint: <button type="button" className="crm-text-action" onClick={() => jumpToTab('payments')}>查看回款记录</button>,
     },
     ...(Number(order.overpayment_amount_exact ?? order.overpayment_amount ?? 0) > 0
       ? [{
@@ -2200,7 +2179,7 @@ export default function OrderDetailPage() {
             ),
             tone: 'warning' as const,
             hintVariant: 'link' as const,
-            hint: <button type="button" className="crm-text-action" onClick={() => jumpToTab('payments')}>去调整分配</button>,
+            hint: <button type="button" className="crm-text-action" onClick={() => jumpToTab('payments')}>查看分配记录</button>,
           },
         ]
       : []),
@@ -2213,7 +2192,7 @@ export default function OrderDetailPage() {
               order.currency,
             ),
             hintVariant: 'link' as const,
-            hint: <button type="button" className="crm-text-action" onClick={() => jumpToTab('payments')}>去确认回款</button>,
+            hint: <button type="button" className="crm-text-action" onClick={() => jumpToTab('payments')}>查看回款记录</button>,
           },
         ]
       : []),
@@ -2267,7 +2246,7 @@ export default function OrderDetailPage() {
     <div className="page-container">
       {/* 与客户/商机/报价详情页同排布：标题 + 标签一行，关键信息行在标题下方左对齐 */}
       <DetailHeader
-        title={order.order_no}
+        title={`历史订单 · ${order.order_no}（只读）`}
         tags={
           <>
             <Tag color={STATUS_TONE[order.status] ?? 'grey'}>{order.status_label}</Tag>
@@ -2484,15 +2463,6 @@ export default function OrderDetailPage() {
           style={{ marginTop: 16, marginBottom: 0 }}
           items={orderKpis}
         />
-        {financeNext && activeKey !== financeNext.tab && (
-          <div className="workflow-next" style={{ marginTop: 12 }}>
-            <strong>收款下一步</strong>
-            <p className="workflow-guide">{financeNext.hint}</p>
-            {/* 原来是默认 primary 的浅蓝实底药丸 —— 主人不喜欢蓝色整块填充，
-                这里推进到主按钮语言：白底 + 主色描边 + 主色字。 */}
-            <Button size="small" type="primary" theme="outline" onClick={() => jumpToTab(financeNext.tab)}>{financeNext.label}</Button>
-          </div>
-        )}
         {/* 订单应付包括向客户代收的运费，实际运费在发货批次登记。 */}
         {order.goods_amount != null ? (
           <div
@@ -2599,10 +2569,7 @@ export default function OrderDetailPage() {
               <div className="toolbar">
                 <p className="workflow-guide">
                   {order.jst_o_id ? <Link to={`/receivables?order=${order.jst_o_id}`}>查看聚水潭订单应收和实付</Link>
-                    : orderCancelled ? '订单已取消，不能新增应收或登记回款。'
-                    : !receivablesQuery.isSuccess ? '应收计划记录每期应收多少钱、什么时候收。'
-                      : !receivables?.length ? (canPayment ? '先按客户约定生成各期应收。' : '请财务先建立应收计划。')
-                        : '客户打款后，在对应期点「登记回款」。同一期可以分多次收，财务确认后才计入已收金额。'}
+                    : '历史应收计划仅供查阅，实际待收请查看聚水潭订单。'}
                 </p>
                 <div style={{ flex: 1 }} />
                 {canAddReceivable && (
@@ -2640,19 +2607,7 @@ export default function OrderDetailPage() {
 
           {activeKey === 'payments' && (
             <>
-            {paymentsQuery.isSuccess && (showPaymentRetry ? (
-              <div className="workflow-next" style={{ marginBottom: 12 }}>
-                <strong>已驳回的回款</strong>
-                <p className="workflow-guide">驳回的记录不计入已收金额。如需重新登记，请先核对到账金额和凭证。</p>
-                <Button size="small" type="primary" theme="outline" onClick={() => setActiveKey('receivables')}>
-                  去应收计划
-                </Button>
-              </div>
-            ) : <p className="workflow-guide">
-              {orderCancelled ? '订单已取消，这里保留原回款记录。' : pendingPayments > 0
-                ? canPayment ? '请核对银行到账和凭证，再确认待处理的回款。' : '待确认的回款由财务核对，确认后计入已收金额。需要补凭证时，请交给财务处理。'
-                : '已确认的款项计入已收金额。要查看客户还欠哪一期，可切到「应收计划」。'}
-            </p>)}
+            <p className="workflow-guide">历史回款仅供查阅，实际收款以聚水潭为准。</p>
             <Table<Payment>
               className="order-tab-table"
               scroll={{ x: 'max(100%, 1050px)' }}
@@ -2673,13 +2628,7 @@ export default function OrderDetailPage() {
                   title: '回款凭证',
                   width: narrowScreen ? 130 : 150,
                   render: (_: unknown, record: Payment) => (
-                    <PaymentVoucherControl
-                      payment={record}
-                      onChanged={() => {
-                        void queryClient.invalidateQueries({ queryKey: ['order-payments', orderId] })
-                        void queryClient.invalidateQueries({ queryKey: ['payments'] })
-                      }}
-                    />
+                    <PaymentVoucherControl payment={record} />
                   ),
                 },
                 {
@@ -2766,7 +2715,7 @@ export default function OrderDetailPage() {
                   通过「交期与计划」预览自然日倒排建议，责任人确认后生效。实际完成另行登记。
                 </span>
                 <div style={{ flex: 1 }} />
-                {can('order:manage') && (
+                {canManage && (
                   <Button type="primary"
                     size="small"
                     theme="outline"
@@ -2832,7 +2781,7 @@ export default function OrderDetailPage() {
                               <strong>{row.new_delivery_date ?? '未设'}</strong>
                             </span>
                           </div>
-                          {row.status === 'pending' && can('order:manage') && (
+                          {row.status === 'pending' && canManage && (
                             <div className="order-schedule-change-actions">
                               {/* 重排会真的改计划交期，同排的「作废」早有确认，这个也该有 */}
                               <Popconfirm
@@ -3129,7 +3078,7 @@ export default function OrderDetailPage() {
                           </span>
                         )
                       }
-                      if (!can('order:manage') || order.status === 'cancelled') return '未登记'
+                      if (!canManage || order.status === 'cancelled') return '未登记'
                       return (
                         <button type="button" className="crm-text-action" onClick={() => {
                           setFreightInput('')
@@ -3196,7 +3145,7 @@ export default function OrderDetailPage() {
                       return text ? <span title={text}>{text}</span> : '-'
                     },
                   },
-                  ...(can('order:manage')
+                  ...(canManage
                     ? [
                         {
                           title: '操作',

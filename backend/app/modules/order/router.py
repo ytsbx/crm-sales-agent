@@ -507,10 +507,30 @@ async def list_jst_orders(
             items = confirmed_goods.setdefault(batch_roots[batch_id], {})
             items[sku, name] = items.get((sku, name), 0) + quantity
 
+    from app.modules.order.jst_paid import exported_supply_totals, needs_supply_export
+
+    batches_by_root = {}
+    for root, batch in batches:
+        batches_by_root.setdefault(str(root), []).append(batch)
+    export_ids = set()
+    for row in rows:
+        root = int(row["order_id"])
+        slips = batches_by_root.get(str(root), [])
+        if visible_ids is not None and any(slip.o_id != root for slip in slips):
+            continue  # 切勿从导出恢复权限范围外的拆单金额
+        if needs_supply_export(row if row["has_order_snapshot"] else {}, slips):
+            export_ids.add(root)
+    exports = await exported_supply_totals(session, export_ids)
     for row in rows:
         order_id = row["order_id"]
         if not row["has_order_snapshot"] and order_id in first_batches:
             row.update(shipment_order_fields(first_batches[order_id]))
+        totals = exports.get(int(order_id))
+        if totals:
+            if row.get("amount") is None and totals[1] is not None:
+                row["amount"] = str(totals[1])
+            if row.get("paid_amount") is None:
+                row["paid_amount"] = str(totals[0])
     await fill_distributor_names(session, rows)
     for row in rows:
         order_id = row["order_id"]

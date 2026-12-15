@@ -63,6 +63,9 @@ export default function ShipmentBoardPage() {
       title="出货业绩"
       extra={<Link to="/orders"><Button size="small" theme="light" type="primary">去订单中心</Button></Link>}
     >
+      {!!boardQuery.data?.missing_created_count && (
+        <p role="alert" className="workflow-guide">统计不完整。可见范围内有 {boardQuery.data.missing_created_count} 张出库单缺建单日期，暂未计入任何日期。</p>
+      )}
       <div className="shipment-ledger">
         <div className="filter-row">
           <DatePicker

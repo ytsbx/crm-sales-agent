@@ -196,7 +196,7 @@ export default function JstOrderDetailPage() {
         <div className="jst-order-kv">
           <div><span>客户</span><strong>{order.customer_name || '待认领'}</strong></div>
           <div><span>业务员</span><strong>{order.salesperson_name || '待确认'}</strong></div>
-          <div><span>整单应付</span><strong>{money(order.amount)}</strong></div>
+          <div><span>整单应付</span><strong>{order.amount == null ? '待核实' : money(order.amount)}</strong></div>
           <div><span>聚水潭实付</span><strong>{money(order.paid_amount)}</strong>
             {can('payment:view') && <Link to={`/receivables?order=${order.order_id}`}>查待收</Link>}
           </div>

@@ -87,7 +87,7 @@ export default function JstReceivables({ canViewOrder }: { canViewOrder: boolean
             查看 {count} 批
           </Button> },
         { title: '整单应付', dataIndex: 'amount', align: 'right', render: (value: string | null) =>
-          <strong>{money(value)}</strong> },
+          <strong>{value == null ? '待核实' : money(value)}</strong> },
         { title: '聚水潭实付', dataIndex: 'received_amount', align: 'right',
           render: (value: string | null) => <>
             <div>{money(value)}</div>
@@ -106,7 +106,7 @@ export default function JstReceivables({ canViewOrder }: { canViewOrder: boolean
     {detail && <Modal title={`订单 ${detail.jst_order_id} · 整单应付`} visible footer={null}
       width={Math.min(780, window.innerWidth - 24)} onCancel={() => setSelectedOrder(null)}>
       <p className="workflow-guide">
-        应付 {money(detail.amount)}　{receivedLabel(detail)} {money(detail.received_amount)}　{detail.overpaid_amount
+        应付 {detail.amount == null ? '待核实' : money(detail.amount)}　{receivedLabel(detail)} {money(detail.received_amount)}　{detail.overpaid_amount
           ? <strong style={{ color: 'var(--semi-color-danger)' }}>超付 {money(detail.overpaid_amount)}</strong>
           : <>待收 {money(detail.outstanding_amount)}</>}
       </p>

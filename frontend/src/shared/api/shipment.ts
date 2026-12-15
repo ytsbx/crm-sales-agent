@@ -301,6 +301,7 @@ export interface CustomerRankRow {
 }
 
 export interface BoardPayload {
+  missing_created_count?: number
   items: BoardRow[]
   total_goods_amount: string
   shipment_count: number

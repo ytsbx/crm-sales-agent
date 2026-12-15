@@ -39,6 +39,7 @@ import EChart from '../../shared/components/charts/EChart'
 import {
   asMoney,
   comboBarLineOption,
+  columnChartOption,
   compactMoney,
 } from '../../shared/components/charts/options'
 import { shipmentDailyBoard, type SkuStatus } from '../../shared/api/shipment'
@@ -48,8 +49,8 @@ import { usePermissions } from '../../shared/hooks/permissions'
 
 const PRIORITY_LABEL: Record<string, string> = { high: '高优先级', normal: '普通', low: '低' }
 
-const money = (value?: number) => value === undefined ? '—' : `¥${Math.round(value).toLocaleString('zh-CN')}`
-const netGoodsDisplay = (value: string | null | undefined) =>
+const money = (value?: number | null) => value == null ? '—' : `¥${value.toLocaleString('zh-CN', { maximumFractionDigits: 2 })}`
+const teamOrderDisplay = (value: string | null | undefined) =>
   value === null ? '待核实' : value === undefined ? '—' : formatMoney(value, 'CNY')
 
 function greeting() {
@@ -62,7 +63,7 @@ function greeting() {
 }
 
 /**
- * 订单与回款趋势：柱=订单金额、线=回款金额，**同一根纵轴**（都是金额，同轴才能直接比）。
+ * 聚水潭订单趋势：柱=原单应付、线=累计实付，**同一根纵轴**（都是金额，同轴才能直接比）。
  *
  * 走全项目共用的图表组件（`shared/components/charts`），不再自己手写 SVG ——
  * 手写版没有悬浮提示、不跟主题色、缩放也要自己算，分析页那批图同样用它。
@@ -71,20 +72,14 @@ function TrendChart({ data }: { data: TrendRow[] }) {
   if (!data.length) {
     return <div style={{ color: 'var(--crm-text-3)', fontSize: 13 }}>暂无数据</div>
   }
+  const categories = data.map(row => row.label)
+  const bars = [{ name: '原单应付', values: data.map(row => row.order_amount) }]
+  const paid = data.flatMap(row => row.received_amount == null ? [] : [row.received_amount])
   return (
-    <EChart
-      // 卡片会被同一行的「阶段分布」拉着等高，固定 240 就会在下面留一大块白。
-      // 这里交给父级的 flex 决定：图表吃掉剩余高度，图会跟着变高，
-      // 而不是留一块空白（2026-11-18）。
-      height="100%"
-      ariaLabel="近 6 个月订单金额与回款金额趋势图"
-      option={comboBarLineOption({
-        categories: data.map((row) => row.label),
-        bars: [{ name: '订单金额', values: data.map((row) => row.order_amount) }],
-        line: { name: '回款金额', values: data.map((row) => row.received_amount) },
-        barFormat: asMoney,
-        axisFormat: compactMoney,
-      })}
+    <EChart height="100%" ariaLabel="近六个月聚水潭订单趋势"
+      option={paid.length === data.length
+        ? comboBarLineOption({ categories, bars, line: { name: '累计实付', values: paid }, barFormat: asMoney, axisFormat: compactMoney })
+        : columnChartOption({ categories, series: bars, format: asMoney, axisFormat: compactMoney })}
     />
   )
 }
@@ -185,6 +180,9 @@ function ShipmentBoardCard({ date }: { date: string }) {
         <Link to="/orders">去订单中心</Link>
       </div>
     }>
+      {!!data?.missing_created_count && (
+        <p role="alert" className="workflow-guide">统计不完整。可见范围内有 {data.missing_created_count} 张出库单缺建单日期，暂未计入任何日期。</p>
+      )}
       <Tabs type="line" activeKey={activeView} onChange={setView} tabList={tabs} />
       {query.isError ? (
         <div role="alert" className="wb-board__empty">
@@ -437,7 +435,7 @@ export default function WorkbenchPage() {
   const summary = summaryQuery.data
   const team = teamQuery.data
   const disabled = team?.disabled_members
-  const disabledMembers = disabled && ((disabled.todo_count ?? 0) > 0 || disabled.month_net_goods !== undefined)
+  const disabledMembers = disabled && ((disabled.todo_count ?? 0) > 0 || disabled.month_order_amount !== undefined)
     ? disabled : null
   const isTeamView = canViewCustomers && Boolean(team?.is_team_view)
   const tasks = tasksQuery.data ?? []
@@ -492,7 +490,6 @@ export default function WorkbenchPage() {
      （2026-11-19 巡检，主人确认按这个改） */
   const myRow = (team?.members ?? []).find((m) => m.user_id === user?.id)
 
-  const salesAndFreight = summary?.month_sales_and_freight
   const sampleFreight = summary?.month_sample_freight
   const reportedMoney = (value: string | null) => value === null ? '待核实' : formatMoney(value, 'CNY')
   const freightLink = (kind: FreightDetailKind, value: string | null, missingLabel = '待核实') => (
@@ -541,26 +538,19 @@ export default function WorkbenchPage() {
         summary.jst_month.unsupported ? `${summary.jst_month.unsupported} 单币种不支持` : '',
       ].filter(Boolean).join(' · ') : '—',
       tone: 'default',
-      onClick: () => navigate('/orders'),
+      onClick: can('order:view') ? () => navigate('/orders') : undefined,
     },
     {
-      label: '本月回款金额',
-      value: money(summary?.month_received_amount),
-      // 两个日子会算出两个数（2026-11-21 主人要求显式并列）：
-      // 主数字按**财务确认时间**归月（会计确认口径，与目标页一致）；
-      // 下面小字按**实际到账日**归月（现金流口径）。差额 = 上月已到账、本月才点确认的那几笔。
-      // 不并列的话，财务和出纳各报一个数会像"系统算错"。
-      help: '本月财务已确认到账的金额，按财务确认时间归属。「按到账日」是同一笔钱按实际到账日统计，差额来自上月到账、本月才确认的笔数。「应收未结」含已到账待分配。',
-      hint: (
-        <div style={{ display: 'grid', gap: 2 }}>
-          <span className="chip">
-            按到账日 {money(summary?.month_received_by_arrival_amount)}
-          </span>
-          <span className="chip">应收未结 {money(summary?.pending_receivable_amount)}</span>
-        </div>
-      ),
+      label: can('order:view') ? '本月订单累计实付' : '已出库待收',
+      value: money(can('order:view') ? summary?.month_received_amount : summary?.pending_receivable_amount),
+      help: '按聚水潭原单下单月汇总当前累计实付，后续付款会更新原月份。已出库待收按回款中心全部可见订单统计，排除待核订单。',
+      hint: <div>
+        {summary?.jst_month?.paid_missing ? <div>{summary.jst_month.paid_missing} 单实付待核</div> : null}
+        {can('order:view') && <>已出库待收 {money(summary?.pending_receivable_amount)}</>}
+        {summary?.pending_unverified ? ` · ${summary.pending_unverified} 单待核` : ''}
+      </div>,
       tone: 'default',
-      onClick: () => navigate('/receivables?tab=payments'),
+      onClick: can('payment:view') ? () => navigate('/receivables') : undefined,
     },
   ]
 
@@ -645,46 +635,8 @@ export default function WorkbenchPage() {
       <div className="wb-board-wrap">
         <ShipmentBoardCard date={formatBeijingDate(yesterday)} />
       </div>
-      {(salesAndFreight || sampleFreight) && (
-        <div className="workbench-month-summary" role="group" aria-label="本月货款和运费">
-          {salesAndFreight && (
-            <>
-              <section className="workbench-month-summary__group workbench-month-summary__group--sales">
-                <h3 className="crm-help-label">
-                  本月货款
-                  <HelpTip forLabel="净货款" text="本月订单货款扣除整单优惠，再减本月已结算的货款退款。按原签单人统计。" />
-                </h3>
-                <dl>
-                  <div><dt>净货款</dt><dd>{salesAndFreight.net_goods === null
-                    ? reportedMoney(null)
-                    : freightLink('goods_net', salesAndFreight.net_goods)}</dd></div>
-                  <div><dt>货款退款</dt><dd>{freightLink('goods_refunded', salesAndFreight.goods_refunded)}</dd></div>
-                </dl>
-                {salesAndFreight.net_goods === null && <p className="workbench-month-summary__hint">有订单金额组成待核实</p>}
-              </section>
-              <section className="workbench-month-summary__group workbench-month-summary__group--orders">
-                <h3 className="crm-help-label">
-                  订单运费
-                  <HelpTip forLabel="订单运费" text="向客户代收按下单月统计。公司实际承担按发货月统计。客户承担的实际运费可在订单的发货批次核对。" />
-                </h3>
-                <dl>
-                  <div><dt>向客户代收</dt><dd>{salesAndFreight.collected_freight === null
-                    ? <span className="workbench-month-summary__status workbench-month-summary__status--warn">待核实</span>
-                    : freightLink('order_collected', salesAndFreight.collected_freight)}</dd></div>
-                  <div><dt>公司实际承担</dt><dd>{salesAndFreight.company_freight === null
-                    ? (salesAndFreight.unrecorded_shipments > 0
-                      ? <span className="workbench-month-summary__status workbench-month-summary__status--warn">未登记</span>
-                      : <span className="workbench-month-summary__status">暂无发货</span>)
-                    : freightLink('order_company', salesAndFreight.company_freight)}</dd></div>
-                </dl>
-                {salesAndFreight.unrecorded_shipments > 0 && (
-                  <p><button type="button" className="workbench-month-summary__notice" onClick={() => setFreightKind('order_unrecorded')}>
-                    {salesAndFreight.unrecorded_shipments} 个发货批次未登记运费
-                  </button></p>
-                )}
-              </section>
-            </>
-          )}
+      {sampleFreight && (
+        <div className="workbench-month-summary" role="group" aria-label="本月寄样运费">
           {sampleFreight && (
             <section className="workbench-month-summary__group workbench-month-summary__group--samples">
               <h3 className="crm-help-label">
@@ -741,10 +693,10 @@ export default function WorkbenchPage() {
                 hint: '没有跟进人，可领取',
                 onClick: () => navigate('/customers?scope=pool'),
               },
-              ...(team.month_net_goods !== undefined ? [{
-                label: '本月团队净货款',
-                value: netGoodsDisplay(team.month_net_goods),
-                hint: '货款扣除优惠和本月已结算货款退款，运费另计',
+              ...(team.month_order_amount !== undefined ? [{
+                label: '本月团队订单金额',
+                value: teamOrderDisplay(team.month_order_amount),
+                hint: team.month_order_unverified ? `聚水潭原单 · ${team.month_order_unverified} 单金额待核，未计入` : '按聚水潭下单月汇总原单应付，分批只计一次',
               } satisfies KpiItem] : []),
             ]}
           />
@@ -768,8 +720,8 @@ export default function WorkbenchPage() {
                   {/* 金额列挂 .cell-right：2246 行那条「原生表格一律居中」的
                       !important 规则会把这里的内联右对齐压掉（2026-11-19 实测
                       computed 仍是 center），必须靠 index.css 里同名的豁免拿回来。 */}
-                  {team.month_net_goods !== undefined && <th className="cell-right" style={{ textAlign: 'right', padding: '6px 12px', fontWeight: 500, width: '17%' }}>
-                    本月净货款
+                  {team.month_order_amount !== undefined && <th className="cell-right" style={{ textAlign: 'right', padding: '6px 12px', fontWeight: 500, width: '17%' }}>
+                    本月订单金额
                   </th>}
                 </tr>
               </thead>
@@ -796,8 +748,8 @@ export default function WorkbenchPage() {
                     >
                       {member.stale_customer_count}
                     </td>
-                    {team.month_net_goods !== undefined && <td className="cell-right" style={{ textAlign: 'right', padding: '8px 12px' }}>
-                      {netGoodsDisplay(member.month_net_goods)}
+                    {team.month_order_amount !== undefined && <td className="cell-right" style={{ textAlign: 'right', padding: '8px 12px' }}>
+                      {teamOrderDisplay(member.month_order_amount)}
                     </td>}
                   </tr>
                 ))}
@@ -814,21 +766,21 @@ export default function WorkbenchPage() {
                       {disabledMembers.overdue_count}
                     </td>}
                     <td style={{ padding: '8px 12px' }}>—</td>
-                    {team.month_net_goods !== undefined && <td className="cell-right" style={{ textAlign: 'right', padding: '8px 12px' }}>
-                      {netGoodsDisplay(disabledMembers.month_net_goods === undefined ? '0.00' : disabledMembers.month_net_goods)}
+                    {team.month_order_amount !== undefined && <td className="cell-right" style={{ textAlign: 'right', padding: '8px 12px' }}>
+                      {teamOrderDisplay(disabledMembers.month_order_amount === undefined ? '0.00' : disabledMembers.month_order_amount)}
                     </td>}
                   </tr>
                 )}
-                {team.unattributed_month_net_goods !== undefined && (
+                {team.unattributed_month_order_amount !== undefined && (
                   <tr style={{ borderTop: '1px solid var(--crm-surface-high)' }}>
-                    <th scope="row" style={{ padding: '8px 12px' }}>签单人待核实</th>
+                    <th scope="row" style={{ padding: '8px 12px' }}>业务员待归属</th>
                     <td colSpan={canViewTasks ? 3 : 1} />
-                    <td className="cell-right" style={{ padding: '8px 12px' }}>{netGoodsDisplay(team.unattributed_month_net_goods)}</td>
+                    <td className="cell-right" style={{ padding: '8px 12px' }}>{teamOrderDisplay(team.unattributed_month_order_amount)}</td>
                   </tr>
                 )}
-                {(team.members ?? []).length === 0 && !disabledMembers && team.unattributed_month_net_goods === undefined && (
+                {(team.members ?? []).length === 0 && !disabledMembers && team.unattributed_month_order_amount === undefined && (
                   <tr>
-                    <td colSpan={2 + (canViewTasks ? 2 : 0) + (team.month_net_goods !== undefined ? 1 : 0)} style={{ padding: '12px 0', color: 'var(--crm-text-3)' }}>
+                    <td colSpan={2 + (canViewTasks ? 2 : 0) + (team.month_order_amount !== undefined ? 1 : 0)} style={{ padding: '12px 0', color: 'var(--crm-text-3)' }}>
                       数据范围内没有成员
                     </td>
                   </tr>
@@ -849,7 +801,7 @@ export default function WorkbenchPage() {
               老的手写 SVG 补的（它自己画不出图例）。换成 ECharts 之后图例由图表
               自己出、还能点选隐藏，留着这份就成了两行重复的图例。 */}
           <div style={{ marginBottom: 8 }}>
-            <span className="card-title">订单与回款趋势</span>
+            <span className="card-title">聚水潭订单趋势（按下单月）</span>
           </div>
           <div className="card-fill-body">
             <TrendChart data={trend} />
@@ -869,7 +821,8 @@ export default function WorkbenchPage() {
               近 6 个月订单合计：{money(trend.reduce((sum, row) => sum + row.order_amount, 0))}
             </span>
             <span>
-              已确认回款：{money(trend.reduce((sum, row) => sum + row.received_amount, 0))}
+              {trend.some(row => row.received_amount != null) && `累计实付 ${money(trend.reduce((sum, row) => sum + (row.received_amount ?? 0), 0))}`}
+              {trend.some(row => row.unverified) && ' · 部分金额待核'}
             </span>
           </div>
         </SectionCard>
@@ -1172,9 +1125,10 @@ export default function WorkbenchPage() {
 const ACTIVITY_ACTION_CODES = Object.keys(AUDIT_ACTION_LABEL).sort((a, b) => b.length - a.length)
 
 function humanizeActivityTitle(title: string): string {
-  const code = ACTIVITY_ACTION_CODES.find((item) => title.startsWith(item))
+  const code = ACTIVITY_ACTION_CODES.find((item) =>
+    title.startsWith(item) && !/[A-Za-z0-9_]/.test(title.charAt(item.length)))
   if (!code) return title
-  const rest = title.slice(code.length).replace(/^记录/, '').trim()
+  const rest = title.slice(code.length).trim().replace(/^记录/, '').trim()
   const label = AUDIT_ACTION_LABEL[code]
   return rest ? `${label} · ${rest}` : label
 }

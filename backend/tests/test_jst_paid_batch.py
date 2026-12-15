@@ -111,7 +111,7 @@ def test_resource_guard(monkeypatch):
              'cgroup': '0::/system.slice/crm-jst-paid-export.service', 'memory.max': '1073741824'}
     monkeypatch.setattr(Path, 'read_text', lambda p: files[p.name])
     monkeypatch.setattr(resource_guard, 'disk_usage', lambda _: SimpleNamespace(free=3 * 1024**3))
-    monkeypatch.setattr(resource_guard.os, 'getloadavg', lambda: (0, 0, 0))
+    monkeypatch.setattr(resource_guard.os, 'getloadavg', lambda: (0, 0, 0), raising=False)
     resource_guard.check_capacity(browser=True)
     files['memory.max'] = 'max'
     with pytest.raises(RuntimeError, match='上限'):
@@ -123,3 +123,37 @@ def test_resource_guard(monkeypatch):
     files['meminfo'] = files['meminfo'].replace('900000', '0')
     with pytest.raises(RuntimeError, match='交换空间'):
         resource_guard.check_capacity()
+
+
+@pytest.mark.anyio
+async def test_supply_preflight_needs_due_even_before_claim(monkeypatch):
+    from contextlib import asynccontextmanager
+    from decimal import Decimal
+    from scripts import jst_paid_preflight as guard
+
+    @asynccontextmanager
+    async def session():
+        rows = Mock()
+        rows.all.return_value = [(1, "a", {}), (2, "b", {"amount": "0", "paid_amount": "0"}),
+                                 (3, "c", {"status": "Cancelled"})]
+        yield Mock(execute=AsyncMock(return_value=rows))
+
+    monkeypatch.setattr(guard, "SessionLocal", session)
+    monkeypatch.setattr(guard, "exported_supply_totals", AsyncMock(return_value={1: (Decimal(10), None)}))
+    assert await guard.unresolved({1, 2, 3}) == {1: {"a"}}
+
+
+def test_supply_history_window_preserves_daily_scope(monkeypatch):
+    from datetime import date
+    from pathlib import Path
+    import importlib.util
+    folder = Path(__file__).resolve().parents[2] / "ops/jst_paid"
+    monkeypatch.syspath_prepend(str(folder))
+    spec = importlib.util.spec_from_file_location("supply_run", folder / "run.py")
+    run = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(run)
+    today = date(2026, 12, 15)
+    assert run.supply_window(today, 7) == (date(2026, 12, 8), today)
+    assert run.supply_window(today, 7, date(2026, 6, 23)) == (date(2026, 6, 17), date(2026, 6, 24))
+    with pytest.raises(ValueError):
+        run.supply_window(today, 7, today)

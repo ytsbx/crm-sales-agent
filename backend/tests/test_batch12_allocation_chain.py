@@ -138,45 +138,32 @@ async def test_complete_allocation_all_consumers(case):
     assert (await analytics.receivable_stats(s,USER))['overdue_count']==0
     assert (await analytics.payment_stats(s,USER))['overdue_amount']==0
     dash=await analytics.dashboard_summary(s,USER)
-    assert dash['pending_receivable_amount']==0 and dash['overdue_receivable_count']==0
+    assert dash['pending_receivable_amount']==0 and dash['pending_unverified']==0
     assert await settings_service.confirmed_not_paid_count(s)==0
     overdue=await router.list_receivables('overdue',1,1,20,USER,s)
     assert overdue['data']['total']==0
 
 @pytest.mark.anyio
-async def test_dashboard_order_total_keeps_separate_amounts(case):
-    raw, s, _, _ = case
-    order = raw.get(SalesOrder, 1)
-    order.goods_amount = D(90)
-    order.logistics_amount = D(10)
-    order.other_charge_amount = D(0)
-    order.discount_amount = D(0)
-    order.total_amount = D(100)
+async def test_dashboard_excludes_crm_orders_and_restricts_payment_data(case):
+    raw, session, _, _ = case
+    assert raw.get(SalesOrder, 1) is not None
+    raw.add(JstOrder(order_id=90, ordered_at=NOW, synced_at=NOW, payload={"amount":"118.25", "paid_amount":"0"}))
+    raw.add(JstOrder(order_id=91, ordered_at=NOW, synced_at=NOW, payload={"amount":"2", "paid_amount":"1.10"}))
+    raw.add(JstOrder(order_id=92, ordered_at=NOW, synced_at=NOW, payload={"amount":"1"}))
+    raw.add(JstOrder(order_id=93, ordered_at=NOW, synced_at=NOW, payload={"amount":"99","currency":"USD"}))
     raw.commit()
-    summary = await analytics.dashboard_summary(s, USER)
-    assert summary['month_won_amount'] == 100
-    assert summary['month_order_goods_amount'] == 90
-    assert summary['month_order_logistics_amount'] == 10
-    assert summary['month_order_other_charge_amount'] == 0
-    assert summary['month_order_discount_amount'] == 0
-    assert summary['month_order_unverified_count'] == 0
-    order.goods_amount = D(91)
-    raw.commit()
-    summary = await analytics.dashboard_summary(s, USER)
-    assert summary['month_won_amount'] == 100
-    assert summary['month_order_unverified_count'] == 1
-    order.goods_amount = D(90)
-    order.logistics_amount = None
-    raw.commit()
-    summary = await analytics.dashboard_summary(s, USER)
-    assert summary['month_won_amount'] == 100
-    assert summary['month_order_goods_amount'] == 0
-    assert summary['month_order_unverified_count'] == 1
-    order.status = 'cancelled'
-    raw.commit()
-    summary = await analytics.dashboard_summary(s, USER)
-    assert summary['month_won_amount'] == 0
-    assert summary['month_order_unverified_count'] == 0
+    user = make_user(1, data_scope="all", permissions=("order:view", "payment:view"))
+    summary = await analytics.dashboard_summary(session, user)
+    trend = await analytics.order_payment_trend(session, user)
+    assert len(trend) == 6
+    assert summary["month_won_amount"] == trend[-1]["order_amount"] == D("121.25")
+    assert summary["month_received_amount"] == trend[-1]["received_amount"] == D("1.10")
+    assert summary["jst_month"]["paid_missing"] == 1
+    assert trend[-1]["unverified"] == 2
+    assert await analytics.order_payment_trend(session, USER) == []
+    view = make_user(1, data_scope="all", permissions=("order:view",))
+    assert (await analytics.order_payment_trend(session, view))[-1]["received_amount"] is None
+    assert (await analytics.dashboard_summary(session, view))["pending_receivable_amount"] is None
 
 
 @pytest.mark.anyio
@@ -234,15 +221,8 @@ async def test_dashboard_separates_net_goods_and_freight_by_business_month(case)
 
     user = make_user(1, permissions=("order:view",))
     summary = await analytics.dashboard_summary(session, user)
-    assert summary["month_won_amount"] == D("1097")
-    assert summary["month_sales_and_freight"] == {
-        "net_goods": "790.00",
-        "goods_refunded": "200.00",
-        "collected_freight": "100.00",
-        "customer_freight": "18.00",
-        "company_freight": "80.13",
-        "unrecorded_shipments": 1,
-    }
+    assert summary["month_won_amount"] == 0
+    assert summary["month_sales_and_freight"] is None
     assert (await analytics.dashboard_summary(session, USER))["month_sales_and_freight"] is None
 
     charged = await analytics.dashboard_freight_details(session, user, "order_customer", 1, 20)
@@ -253,7 +233,7 @@ async def test_dashboard_separates_net_goods_and_freight_by_business_month(case)
 
     collected = await analytics.dashboard_freight_details(session, user, "order_collected", 1, 20)
     assert collected["total"] == 1
-    assert collected["items"][0]["amount"] == summary["month_sales_and_freight"]["collected_freight"]
+    assert collected["items"][0]["amount"] == "100.00"
     assert collected["items"][0]["href"] is None
 
     order.owner_id = user.id

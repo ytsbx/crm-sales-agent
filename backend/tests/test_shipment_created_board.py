@@ -116,8 +116,14 @@ async def test_missing_legacy_creation_is_explicit_and_backfill_preserves_busine
     shipment = await _seed(db, session, 1)
     shipment.raw = {k: v for k, v in shipment.raw.items() if k != 'created'}
     db.commit()
-    with pytest.raises(AppError, match='建单日期尚未补齐'):
-        await svc.daily_board(session, start=DAY8, end=DAY9)
+    await _seed(db, session, 2, created='2026-12-08 10:00:00')
+    result = await svc.daily_board(session, start=DAY8, end=DAY9)
+    assert result['missing_created_count'] == 1 and result['shipment_count'] == 1
+    detail = await svc.board_shipments(session, user=viewer(), start=DAY8, view='count',
+                                       entry='unassigned', supply_only=False, page=1)
+    assert detail['missing_created_count'] == 1 and detail['total'] == 1
+    scoped = CurrentUser(User(id=99, username='sales', name='业务员'), {'order:view'}, [], 'self')
+    assert (await svc.daily_board(session, start=DAY8, end=DAY9, ranking_user=scoped))['missing_created_count'] == 0
     original_status, original_io_date = shipment.status, shipment.io_date
     async def reader(params):
         assert params == {'page_index': 1, 'io_ids': [1]}
@@ -128,7 +134,8 @@ async def test_missing_legacy_creation_is_explicit_and_backfill_preserves_busine
     assert unresolved == [] and 'created' not in shipment.raw  # dry-run does not write
     await apply_plan(session, plan)
     assert shipment.status == original_status and shipment.io_date == original_io_date
-    assert (await svc.daily_board(session, start=DAY8, end=DAY9))['shipment_count'] == 1
+    restored = await svc.daily_board(session, start=DAY8, end=DAY9)
+    assert restored['shipment_count'] == 2 and restored['missing_created_count'] == 0
     with pytest.raises(ValueError, match='已变化'):
         await apply_plan(session, plan)
 

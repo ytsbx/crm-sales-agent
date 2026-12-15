@@ -84,8 +84,7 @@ def summarize_batches(batches, snapshot: dict) -> tuple[Decimal | None, list[str
     return amount, issues, entries
 
 
-async def list_order_receivables(session, user, *, order_no: str | None, page: int, page_size: int) -> dict:
-    owner_ids = await scoped_owner_ids(session, user)
+def _visible_roots(owner_ids, order_no=None):
     key = shipment_order_key()
     physical_status = JstOrder.payload["status"].as_string()
     batches = (select(
@@ -96,8 +95,6 @@ async def list_order_receivables(session, user, *, order_no: str | None, page: i
         .where(*confirmed_outbound_filters(), JstShipment.o_id.is_not(None),
                physical_status.is_(None) | physical_status.not_in(CANCELLED)))
     if order_no:
-        if not order_no.isascii() or not order_no.isdecimal() or len(order_no) > 19 or int(order_no) >= 2**63:
-            return {"items": [], "total": 0, "page": page, "page_size": page_size}
         batches = batches.where(key == int(order_no))
 
     batch_rows = batches.cte("receivable_batches")
@@ -110,21 +107,39 @@ async def list_order_receivables(session, user, *, order_no: str | None, page: i
         # Showing a partial order would disclose or understate the full balance.
         allowed = case((batch_rows.c.sales_owner_id.in_(owner_ids), 1), else_=0)
         roots = roots.having(func.min(allowed) == 1)
-    groups = roots.subquery()
+    return batch_rows, roots.subquery()
+
+
+async def list_order_receivables(session, user, *, order_no: str | None, page: int, page_size: int) -> dict:
+    owner_ids = await scoped_owner_ids(session, user)
+    if order_no and (not order_no.isascii() or not order_no.isdecimal() or len(order_no) > 19 or int(order_no) >= 2**63):
+        return {"items": [], "total": 0, "page": page, "page_size": page_size}
+    batch_rows, groups = _visible_roots(owner_ids, order_no)
     total = await session.scalar(select(func.count()).select_from(groups))
     ids = (await session.scalars(select(groups.c.root).order_by(groups.c.last_shipment.desc(), groups.c.root.desc())
                                 .offset((page - 1) * page_size).limit(page_size))).all()
     if not ids:
         return {"items": [], "total": total, "page": page, "page_size": page_size}
 
+    rows = await _resolve_orders(session, batch_rows, ids, owner_ids, details=True)
+    return {"items": rows, "total": total, "page": page, "page_size": page_size}
+
+
+async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details):
     batch_map = defaultdict(list)
     customer_ids = set()
     unlinked_roots = set()
-    for root, unlinked_split, row in (await session.execute(
-        select(batch_rows.c.root, batch_rows.c.unlinked_split, JstShipment)
+    # 工作台只取归属、供销类型和币种，不加载全量出库原文及商品。
+    projection = [JstShipment] if details else [
+        JstShipment.customer_id, JstShipment.order_type, JstShipment.raw["currency"].as_string().label("currency"),
+    ]
+    for result in (await session.execute(
+        select(batch_rows.c.root, batch_rows.c.unlinked_split, *projection)
         .join(JstShipment, JstShipment.id == batch_rows.c.batch_id)
         .where(batch_rows.c.root.in_(ids)).order_by(JstShipment.io_date, JstShipment.io_id)
     )).all():
+        root, unlinked_split = result[0], result[1]
+        row = result[2] if details else result
         batch_map[root].append(row)
         if unlinked_split:
             unlinked_roots.add(root)
@@ -135,7 +150,7 @@ async def list_order_receivables(session, user, *, order_no: str | None, page: i
     snapshots = dict((await session.execute(select(JstOrder.order_id, JstOrder.payload)
                      .where(JstOrder.order_id.in_(ids)))).all())
 
-    linked_quotes = {root: (customer, freight) for root, customer, freight in (await session.execute(
+    linked_quotes = {} if not details else {root: (customer, freight) for root, customer, freight in (await session.execute(
         select(JstOrder.order_id, JstOrder.quote_customer_id, JstOrder.quote_freight)
         .where(JstOrder.order_id.in_(ids), JstOrder.quote_version_id.is_not(None))
     )).all()}
@@ -152,10 +167,10 @@ async def list_order_receivables(session, user, *, order_no: str | None, page: i
     for order in (await session.scalars(orders_stmt)).all():
         linked[linked_keys[order.jst_o_id]].append(order)
     crm_order_ids = [order.id for orders in linked.values() for order in orders]
-    payments = dict((await session.execute(select(PaymentRecord.order_id, func.sum(PaymentRecord.received_amount))
+    payments = {} if not crm_order_ids else dict((await session.execute(select(PaymentRecord.order_id, func.sum(PaymentRecord.received_amount))
                     .where(PaymentRecord.order_id.in_(crm_order_ids), PaymentRecord.status == "confirmed",
                            PaymentRecord.currency == "CNY").group_by(PaymentRecord.order_id))).all())
-    plans = dict((await session.execute(select(ReceivablePlan.order_id, func.sum(ReceivablePlan.amount))
+    plans = {} if not details or not crm_order_ids else dict((await session.execute(select(ReceivablePlan.order_id, func.sum(ReceivablePlan.amount))
                  .where(ReceivablePlan.order_id.in_(crm_order_ids), ReceivablePlan.status != "cancelled",
                         ReceivablePlan.currency == "CNY").group_by(ReceivablePlan.order_id))).all())
 
@@ -173,11 +188,12 @@ async def list_order_receivables(session, user, *, order_no: str | None, page: i
         if not source:  # A concurrent cancellation can remove this order between the reads.
             continue
         snapshot = snapshots.get(root) or {}
-        _, _, entries = summarize_batches(source, snapshot)
+        if details:
+            _, _, entries = summarize_batches(source, snapshot)
         issues = []
         amount = paid_value(snapshot.get("amount"))
         invalid_currency = (snapshot.get("unsupported_currency") or snapshot.get("currency") not in (None, "CNY", "RMB")
-                            or any((batch.raw or {}).get("currency") not in (None, "", "CNY", "RMB") for batch in source))
+                            or any(((batch.raw or {}).get("currency") if details else batch.currency) not in (None, "", "CNY", "RMB") for batch in source))
         if invalid_currency:
             amount = None
             issues.append("订单币种不支持，仅接受人民币")
@@ -240,6 +256,9 @@ async def list_order_receivables(session, user, *, order_no: str | None, page: i
         balance = None if amount is None or received is None or issues else max(
             Decimal(display(amount)) - Decimal(display(received)), ZERO,
         )
+        if not details:
+            rows.append(balance)
+            continue
         # Both figures are already included in their respective totals.
         quoted_freight = None
         order_freight = None
@@ -272,4 +291,20 @@ async def list_order_receivables(session, user, *, order_no: str | None, page: i
             "legacy_plan_amount": display(legacy_amount) if legacy_amount is not None else None,
             "issues": issues, "batches": entries,
         })
-    return {"items": rows, "total": total, "page": page, "page_size": page_size}
+    return rows
+
+
+async def outstanding_summary(session, user):
+    """Resolve the same roots once, avoiding offset drift when new shipments arrive."""
+    owner_ids = await scoped_owner_ids(session, user)
+    batch_rows, groups = _visible_roots(owner_ids)
+    ids = (await session.scalars(select(groups.c.root))).all()
+    amount, unverified = ZERO, 0
+    for offset in range(0, len(ids), 1000):
+        balances = await _resolve_orders(session, batch_rows, ids[offset:offset + 1000], owner_ids, details=False)
+        for balance in balances:
+            if balance is None:
+                unverified += 1
+            else:
+                amount += balance
+    return {"amount": amount, "unverified": unverified}

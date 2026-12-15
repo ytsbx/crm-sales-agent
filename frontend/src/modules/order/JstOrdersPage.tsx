@@ -69,7 +69,8 @@ const orderMoney = (value: string | null | undefined, unsupported: boolean) => {
   return value == null ? '未提供' : formatMoney(toTwoDecimals(value), 'CNY')
 }
 
-const orderAmount = (order: JstOrder) => order.has_order_snapshot ? orderMoney(order.amount, order.unsupported_currency) : '未同步'
+const orderAmount = (order: JstOrder) => order.amount != null || order.unsupported_currency
+  ? orderMoney(order.amount, order.unsupported_currency) : '待核实'
 const assignee = (name: string | null) => name || <span className="jst-orders-muted">待确认</span>
 
 /** 认领弹窗的客户远程搜索选择器，交互与出货台账保持一致。 */
@@ -362,7 +363,7 @@ export default function JstOrdersPage() {
                   <StatusDot label={CANCELLED_STATUS[row.status]} tone="grey" />}
               </div> },
             { title: <span className="jst-orders-column-title">整单应付 <HelpTip forLabel="整单应付"
-              text="聚水潭原订单的应付金额。每笔订单显示一次，空值表示接口未提供。" /></span>, width: 102, align: 'right',
+              text="优先取聚水潭原单应付，供销原单缺金额时按同一内部订单号读取导出应付。未取得金额的订单标为待核实。" /></span>, width: 102, align: 'right',
               render: (_: unknown, row: JstOrder) => numCell(
                 ['Cancelled', 'SentCancelled', 'Delete', 'cancelled'].includes(row.status ?? '') ? '—' : orderAmount(row),
               ) },

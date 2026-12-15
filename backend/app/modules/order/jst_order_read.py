@@ -168,18 +168,23 @@ def business_channel(row: dict, offline_shop_ids: set[str]) -> str | None:
     return None
 
 
-def assigned_orders_stmt(owner_ids: list[int]):
+def order_owners_stmt():
     """只有一位可确认业务员的订单才可按个人或部门授权查看。"""
     from app.modules.shipment.model import JstShipment
     from app.modules.shipment.service import VOID_STATUSES
 
     owner = JstShipment.sales_owner_id
     return (
-        select(JstShipment.o_id)
+        select(JstShipment.o_id, func.min(owner).label("owner_id"))
         .where(JstShipment.o_id.is_not(None), JstShipment.status.notin_(VOID_STATUSES), owner.is_not(None))
         .group_by(JstShipment.o_id)
-        .having(func.count(distinct(owner)) == 1, func.min(owner).in_(owner_ids))
+        .having(func.count(distinct(owner)) == 1)
     )
+
+
+def assigned_orders_stmt(owner_ids: list[int]):
+    owners = order_owners_stmt().subquery()
+    return select(owners.c.o_id).where(owners.c.owner_id.in_(owner_ids))
 
 
 if __name__ == "__main__":

@@ -202,6 +202,18 @@ async def test_order_center_filters_by_confirmed_owner_and_totals_only_confirmed
         assert not (await list_jst_orders(DAY, DAY, page=1, page_size=20, online_no="样例分销商", user=self_user, session=db))["data"]["items"]
         mine = (await list_jst_orders(DAY, DAY, page=1, page_size=20, online_no=None, user=company_user, session=db, mine=True))["data"]["items"]
         assert [order["order_id"] for order in mine] == ["123"]
+        session.add(JstShipment(id=7, io_id=206, o_id=127, shop_id="7", status="Confirmed",
+                                io_date=shipped_at, order_type="供销Plus", sales_owner_id=2))
+        for oid in (124,127):
+            session.add(ExternalRecord(system_type="jushuitan", shop_id="*", object_type="supply_order_paid_export",
+                dedupe_key=str(oid), external_id=str(oid), currency="CNY", amount=0, raw_digest="a"*64,
+                payload={"amount":"80.15"}, first_seen_at=shipped_at, last_seen_at=shipped_at))
+        session.commit()
+        listing = (await list_jst_orders(DAY, DAY, page=1, page_size=20, online_no=None,
+                                         user=company_user, session=db))["data"]["items"]
+        by_id = {r["order_id"]:r for r in listing}
+        assert by_id["127"]["amount"] == "80.15" and not by_id["127"]["has_order_snapshot"]
+        assert by_id["124"]["amount"] == "12"  # 原单优先
     engine.dispose()
 
 
@@ -478,6 +490,13 @@ async def test_shipped_only_order_without_snapshot_lists_once_and_opens_detail()
         assert detail["distributor_name"] == "测试分销商"
         assert detail["has_order_snapshot"] is False and detail["amount"] is None
         assert detail["paid_amount"] == "49.0000" and detail["paid_at"] is None
+        raw.query(ExternalRecord).one().payload = {"amount": "85.20"}
+        raw.commit()
+        enriched, = (await listed(owner))["items"]
+        detail = (await get_jst_order_detail(order_id, owner, db))["data"]
+        assert enriched["amount"] == detail["amount"] == "85.20"
+        assert not enriched["has_order_snapshot"] and not detail["has_order_snapshot"]
+        assert (await listed(stranger))["total"] == 0
         assert [batch["outbound_no"] for batch in detail["shipments"]] == ["13839417", "13839418"]
         assert (await get_jst_order_shipment(order_id, 62, owner, db))["data"]["items"][0]["ioi_id"] == 620
         for forbidden in (get_jst_order_detail(order_id, stranger, db),

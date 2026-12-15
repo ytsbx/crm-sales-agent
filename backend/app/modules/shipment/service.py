@@ -1055,7 +1055,6 @@ async def related_unattributed(session: AsyncSession, *, shipment_id: int,
              if kind == "owner" else (JstShipment.customer_id.is_(None),))
     if day_start is not None:
         if by_created:
-            await _assert_board_dates_ready(session)
             stmt = stmt.where(*_board_date_filters(day_start, day_start + timedelta(days=1)))
         else:
             stmt = stmt.where(JstShipment.io_date >= day_start,
@@ -1718,13 +1717,11 @@ def _board_date_filters(start: datetime, end: datetime) -> list:
     return [_board_created_column() >= _board_time(start), _board_created_column() < _board_time(end)]
 
 
-async def _assert_board_dates_ready(session: AsyncSession) -> None:
-    missing = (await session.execute(select(JstShipment.id).where(
-        *_board_filters(None),
-        or_(_board_created_column().is_(None), _board_created_column() == ""),
-    ).limit(1))).scalar_one_or_none()
-    if missing is not None:
-        raise AppError(ErrorCode.VERSION_CONFLICT, "出库单建单日期尚未补齐，请联系管理员完成同步后重试", 409)
+async def _missing_board_dates(session, owner_ids):
+    # 无日期的单据无法归到某一天，按当前可见范围单独提示，不能当作当天缺单数。
+    return await session.scalar(select(func.count(JstShipment.id)).where(
+        *_board_filters(owner_ids), func.trim(func.coalesce(_board_created_column(), "")) == "",
+    ))
 
 
 SKU_STATUS_LABELS = {"all": None, "confirmed": ("Confirmed",), "wait": ("WaitConfirm",)}
@@ -1838,7 +1835,7 @@ async def _board_amounts(session: AsyncSession, rows: list[JstShipment]):
             .outerjoin(JstOrder, JstOrder.order_id == JstShipment.o_id)
             .where(or_(JstShipment.o_id.in_(roots), JstShipment.o_id.in_(children)),
                    *_board_filters(None),
-                   _supply_shipment_filter(), _board_created_column().is_not(None))
+                   _supply_shipment_filter(), func.trim(func.coalesce(_board_created_column(), "")) != "")
             .order_by(_board_created_column(), JstShipment.id)
         )).all()
         first_by_root = {}
@@ -1915,7 +1912,6 @@ async def board_shipments(
     customer_view = view == "customers"
     if customer_view and not user.has("customer:view"):
         raise AppError(ErrorCode.FORBIDDEN, "没有查看客户的权限", 403)
-    await _assert_board_dates_ready(session)
     is_product = view == "products"
     is_unassigned = entry == "unassigned" and not is_product
     entry_id = None
@@ -1990,7 +1986,8 @@ async def board_shipments(
             "outbound_discount": str(item["free_amount"]) if not is_supply and item["free_amount"] is not None else None,
             "later_batch": later, "sku_quantity": str(quantity) if quantity is not None else None,
         })
-    payload = {"items": result, "total": total, "scoped": owner_ids is not None}
+    payload = {"items": result, "total": total, "scoped": owner_ids is not None,
+               "missing_created_count": await _missing_board_dates(session, owner_ids)}
     # 待归属的供销明细附上分销商分组，前端画成分组条，点一家只看一家（2026-12-12）。
     if customer_view and is_unassigned and supply_only:
         rows = (await session.execute(
@@ -2016,7 +2013,6 @@ async def daily_board(
     向我们要货），这类单不归某个业务员，单独成「供销渠道」一栏按分销商汇总；
     个人榜只算线下批发等自营单，两个口径的张数、金额都分开给。
     """
-    await _assert_board_dates_ready(session)
     owner_ids = await scoped_owner_ids(session, ranking_user) if ranking_user is not None else None
     rows = (await session.execute(
         select(JstShipment).where(
@@ -2174,6 +2170,7 @@ async def daily_board(
     supply_total = sum((Decimal(i["goods_amount"]) for i in supply_items), Decimal("0"))
     return {
         "items": items,
+        "missing_created_count": await _missing_board_dates(session, owner_ids),
         "total_goods_amount": str(total),
         **({"rankings": await _board_rankings(
             session, ranking_user, owner_ids, rows, counted_amounts, first_shipments, sku_status,

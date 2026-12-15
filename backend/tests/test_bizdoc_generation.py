@@ -459,6 +459,7 @@ def test_missing_unit_snapshot_is_marked_pending_not_current_sku_unit():
                 select(QuoteItem).where(QuoteItem.quote_version_id == version.id)
             )
         ).scalars().one()
+        version.sent_at = datetime.now(UTC)  # 已发送的旧版本缺快照，与新报价主动留空不同
         row.unit_snapshot = None  # 模拟历史版本行
         sku.unit = "箱"  # 当前 SKU 单位已经改了
         await session.commit()

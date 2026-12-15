@@ -1,15 +1,14 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Button, Popconfirm, Table, Toast } from '@douyinfe/semi-ui'
-import { listPayments, rejectPayment, type Payment } from '../../shared/api/order'
+import { Table } from '@douyinfe/semi-ui'
+import { listPayments, type Payment } from '../../shared/api/order'
 import PageHeader from '../../shared/components/PageHeader'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { emptyTextNode } from '../../shared/components/EmptyState'
 import { usePermissions } from '../../shared/hooks/permissions'
 import StatusDot from '../../shared/components/StatusDot'
 import SectionCard from '../../shared/components/SectionCard'
 import PaymentVoucherControl from '../common/PaymentVoucherControl'
-import PaymentConfirmButton from '../common/PaymentConfirmButton'
 import JstReceivables from './JstReceivables'
 import { formatMoney, toTwoDecimals } from '../../shared/components/money'
 
@@ -27,7 +26,6 @@ export default function OrderListPage() {
 
 function PaymentHistory() {
   const { can } = usePermissions()
-  const queryClient = useQueryClient()
   const [compact, setCompact] = useState(() => window.innerWidth < 1200)
   useEffect(() => {
     const onResize = () => setCompact(window.innerWidth < 1200)
@@ -39,26 +37,6 @@ function PaymentHistory() {
     queryKey: ['payments', paymentsPage],
     queryFn: () => listPayments({ page: paymentsPage, page_size: 20 }),
   })
-  const refresh = () => {
-    void queryClient.invalidateQueries({ queryKey: ['timeline', 'customer'] })
-    void queryClient.invalidateQueries({ queryKey: ['jst-receivables'] })
-    void queryClient.invalidateQueries({ queryKey: ['receivables'] })
-    void queryClient.invalidateQueries({ queryKey: ['payments'] })
-  }
-
-  const rejectMutation = useMutation({
-    mutationFn: (id: number) => rejectPayment(id, '金额或凭证有误'),
-    onSuccess: () => {
-      Toast.success('回款已驳回。')
-      refresh()
-      void queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] })
-      void queryClient.invalidateQueries({ queryKey: ['dashboard-team'] })
-      void queryClient.invalidateQueries({ queryKey: ['dashboard-freight-details'] })
-      void queryClient.invalidateQueries({ queryKey: ['analytics-freight-details'] })
-    },
-    onError: (error: Error) => Toast.error(error.message),
-  })
-
   const paymentColumns = [
     {
       title: '订单号',
@@ -100,10 +78,7 @@ function PaymentHistory() {
       width: compact ? 120 : 170,
       render: (_: unknown, record: Payment) => (
         <div style={{ display: 'grid', gap: 2, justifyItems: 'center', minWidth: 0 }}>
-          <PaymentVoucherControl
-            payment={record}
-            onChanged={() => void queryClient.invalidateQueries({ queryKey: ['payments'] })}
-          />
+          <PaymentVoucherControl payment={record} />
           {compact && (
             <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>{record.payment_method ?? '-'}</span>
           )}
@@ -139,32 +114,11 @@ function PaymentHistory() {
           width: 100,
           render: (v: string | null) => v ?? '-',
         }]),
-    {
-      title: '操作',
-      width: compact ? 100 : 130,
-      render: (_: unknown, record: Payment) =>
-        record.status === 'pending' && can('payment:manage') ? (
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-            {/* 回款确认/驳回是财务动作、点一下立即生效，必须二次确认
-                （主人 2026-10-06：表格里的动作「点一下就转换成功了，有点儿戏」）。 */}
-            <PaymentConfirmButton payment={record} label="确认" onChanged={refresh} />
-            <Popconfirm
-              title="驳回这笔回款？"
-              content="驳回后，这笔记录不计入实收。请告知登记人核对金额和凭证，再从订单对应期重新登记。"
-              onConfirm={() => rejectMutation.mutate(record.id)}
-            >
-              <Button size="small" theme="borderless" type="danger">驳回</Button>
-            </Popconfirm>
-          </div>
-        ) : (
-          '-'
-        ),
-    },
   ]
 
   return (
     <div className="page-container">
-      <PageHeader title="历史回款记录" extra={<Link to="/receivables">返回回款中心</Link>} />
+      <PageHeader title="历史回款记录" subtitle="仅供查阅，收款请在聚水潭办理" extra={<Link to="/receivables">返回回款中心</Link>} />
       <SectionCard>
         <Table<Payment>
           className="payments-table"

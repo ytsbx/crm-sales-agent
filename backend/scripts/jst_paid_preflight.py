@@ -12,25 +12,25 @@ from app.modules.shipment.model import JstShipment
 
 
 async def unresolved(ids):
-    """Only confirmed supply shipments without either valid payment source."""
+    """Check both amounts even before CRM customer assignment."""
     if not ids:
         return {}
     async with SessionLocal() as session:
         rows = (await session.execute(
-            select(JstShipment.o_id, JstShipment.so_id, JstOrder.payload, JstShipment.customer_id)
+            select(JstShipment.o_id, JstShipment.so_id, JstOrder.payload)
             .outerjoin(JstOrder, JstOrder.order_id == JstShipment.o_id)
             .where(JstShipment.status == 'Confirmed', JstShipment.io_date.is_not(None),
                    JstShipment.order_type.contains('供销'), JstShipment.o_id.in_(ids))
         )).all()
         known = await exported_supply_totals(session, set(ids))
     result = {}
-    for oid, number, payload, customer in rows:
+    for oid, number, payload in rows:
         snapshot = payload or {}
         if snapshot.get('unsupported_currency') or snapshot.get('currency') not in (None, '', 'CNY', 'RMB'):
             raise ValueError('仅支持人民币，已停止本批补查')
         paid, due = known.get(oid, (None, None))
         if ((paid is not None or paid_value(snapshot.get('paid_amount')) is not None)
-                and (customer is None or due is not None or paid_value(snapshot.get('amount')) is not None)):
+                and (due is not None or paid_value(snapshot.get('amount')) is not None)):
             continue
         if snapshot.get('status') in ('Delete', 'Cancelled', 'SentCancelled'):
             continue
