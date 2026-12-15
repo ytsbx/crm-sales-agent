@@ -1,7 +1,10 @@
 """本地开发库「只加列」补丁：让库结构与当前代码对齐，供页面验收使用。
 
-为什么需要：本地 dev 库停在较早的迁移状态，代码新增的列（如 customers.freight_terms、
+为什么需要：本地 dev 库可能停在较早的迁移状态，代码新增的列（如 customers.freight_terms、
 jst_orders.quote_version_id）在库里没有，接口直接 500（前端显示「错误码 50001」）。
+
+**正规做法是先 `alembic upgrade head`**（2026-12-15 本地库已迁到 head b417dcd1a681）。
+本脚本只作为「迁移跑不动时的应急诊断/兜底」，它能告诉你到底缺哪几列，但不会改版本号。
 
 做法：扫 app.modules 下所有模型 → 与 information_schema 比对 → 缺的列 ADD COLUMN（可空、无默认）。
 只加不删不改，重复执行安全。默认 dry-run，加 --apply 才真正执行。
