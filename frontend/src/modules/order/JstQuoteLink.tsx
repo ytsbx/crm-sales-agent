@@ -23,7 +23,7 @@ interface Candidate {
   goods_match: boolean
   amount_match: boolean
 }
-interface Match { notice?: string; linked: Candidate | null; candidates: Candidate[] }
+interface Match { missing_items?: boolean; notice?: string; linked: Candidate | null; candidates: Candidate[] }
 
 export default function JstQuoteLink({ root }: { root: string }) {
   const { can } = usePermissions()
@@ -50,8 +50,9 @@ export default function JstQuoteLink({ root }: { root: string }) {
   if (!query.data) return null
   const { linked, candidates } = query.data
   if (query.data.notice) return <p className="jst-orders-muted">{query.data.notice}</p>
-  if (!linked && !candidates.length) return null
+  if (!linked && !candidates.length) return <p className="jst-orders-muted">当前没有可查看的成交报价。</p>
   return <SectionCard title={linked ? '成交报价' : '待确认报价'}>
+    {query.data.missing_items && <p className="jst-orders-muted">聚水潭原订单缺少商品明细，暂时无法核对报价。</p>}
     {(linked ? [linked] : candidates).map(item => {
       const title = `${item.quote_no} · V${item.version_no}`
       return <div key={item.version_id} style={{display:'flex', alignItems:'center', gap:16, flexWrap:'wrap', padding:'6px 0'}}>

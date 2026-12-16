@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import PageHeader from '../../shared/components/PageHeader'
 import HelpTip from '../../shared/components/HelpTip'
 import GuardedButton from '../../shared/components/GuardedButton'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { emptyNode } from '../../shared/components/EmptyState'
@@ -147,9 +147,13 @@ export default function TaskListPage() {
   const [handoverVisible, setHandoverVisible] = useState(false)
   const [candidateKeyword, setCandidateKeyword] = useState('')
 
+  const { oaTaskId } = useParams()
   const query = useQuery({
-    queryKey: ['tasks', { handover, mine, status, overdue, page, pageSize }],
-    queryFn: () => listTasks({
+    ...(oaTaskId ? { gcTime: 0, retry: false } : {}),
+    queryKey: ['tasks', { oaTaskId, handover, mine, status, overdue, page, pageSize }],
+    queryFn: async () => oaTaskId
+      ? { items: [await getTask(Number(oaTaskId), true)], total: 1, page: 1, page_size: 1 }
+      : listTasks({
       ...(handover ? { handover: true } : { mine, status, overdue: overdue || undefined }),
       page,
       page_size: pageSize,
@@ -581,7 +585,10 @@ export default function TaskListPage() {
 
       {/* 只有几行任务时，卡片不该被拉满整屏（详见 .card-block.auto-height） */}
       <SectionCard className={(query.data?.items?.length ?? 0) <= 8 ? 'auto-height' : undefined}>
-        <div className="toolbar">
+        {oaTaskId ? <div className="toolbar">
+          <Link to="/tasks">返回销售任务</Link>
+          {query.isError && <span role="alert">任务不可用，请核对任务归属或访问权限。</span>}
+        </div> : <div className="toolbar">
           {/* 「待办交接」是个筛选开关，不是主操作 —— 原来和「新建任务」并排
               两个白底描边，看不出谁主谁次。改成文字按钮，打开时加粗变主色。 */}
           {canHandover && (
@@ -669,7 +676,7 @@ export default function TaskListPage() {
           </>}
           </>
           )}
-        </div>
+        </div>}
 
         <Table<Task>
           rowClassName={(row?: Task) => (row && row.id === flashTaskId ? 'flash-updated' : '')}
@@ -683,7 +690,7 @@ export default function TaskListPage() {
             const employee = query.data?.items.find((row) => `employee-${row.handover_from_user_id}` === key)
             return <span>原负责人 · {employee?.handover_from_user_name ?? `员工编号 ${employee?.handover_from_user_id}`}</span>
           } : undefined}
-          dataSource={query.data?.items ?? []}
+          dataSource={oaTaskId && query.isError ? [] : query.data?.items ?? []}
           loading={query.isLoading}
           rowKey="id"
           empty={emptyNode(query, {

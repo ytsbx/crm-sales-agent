@@ -361,3 +361,19 @@ async def test_sales_can_follow_quote_to_split_original(ledger):
     batches[1].sales_owner_id = 98
     db.commit()
     assert not await linked_orders(session, 12, sales)
+
+
+@pytest.mark.anyio
+async def test_missing_snapshot_items_and_no_visible_quote_are_distinct(ledger):
+    db, session = await setup_case(ledger)
+    order = db.get(JstOrder, 700)
+    order.payload = {**order.payload, 'items': []}
+    db.flush()
+    result = await resolve(session, 700, user=USER)
+    assert result['missing_items'] and not result['candidates'][0]['comparable']
+    await resolve(session, 700, automatic=True)
+    assert order.quote_version_id is None
+    db.get(Quote, 1).status = 'draft'
+    db.flush()
+    result = await resolve(session, 700, user=USER)
+    assert not result['candidates'] and '仅记录成交' in result['notice']

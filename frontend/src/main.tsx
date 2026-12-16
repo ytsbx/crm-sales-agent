@@ -19,7 +19,8 @@ import './shared/styles/system-weight.css'
 import { router } from './app/router'
 import { installToastGuard } from './shared/toast-guard'
 import { queryClient } from './shared/query-client'
-import { ApiError } from './shared/api/client'
+import { loginReturnPath } from "./shared/safe-url"
+import { api, ApiError } from './shared/api/client'
 import { oaExchange } from './shared/api/auth'
 import { useAuthStore } from './shared/store/auth'
 
@@ -29,6 +30,21 @@ installToastGuard()
 /** OA 软件内嵌打开时，URL 片段带一次性票据；先用它换登录凭证，再把票据从地址栏去掉。 */
 async function consumeOaTicket() {
   const params = new URLSearchParams(window.location.search)
+  if (window.location.pathname === '/sso/callback') {
+    window.history.replaceState({}, '', '/login')
+    useAuthStore.getState().clear()
+    try {
+      const result = await api.post<{ access_token: string; next: string }>('/auth/oidc/exchange', {
+        code: params.get('code') ?? '', state: params.get('state') ?? '',
+      })
+      useAuthStore.getState().setAuth(result.access_token, null)
+      window.location.replace(loginReturnPath(result.next))
+    } catch {
+      sessionStorage.setItem('crm-oa-sso-error', 'OA 登录失败，请确认账号已绑定并重新登录')
+      window.location.replace('/login?oa_error=1')
+    }
+    return
+  }
   const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''))
   const ticket = params.get('oa_ticket') ?? hashParams.get('oa_ticket')
   if (!ticket) return
@@ -63,7 +79,9 @@ if (publicSurvey) {
   document.querySelector<HTMLLinkElement>('link[rel="icon"]')?.setAttribute('href', '/tianchu-logo.svg?v=tc1')
 }
 
+const isOidcCallback = window.location.pathname === '/sso/callback'
 void (publicSurvey ? Promise.resolve() : consumeOaTicket()).finally(() => {
+  if (isOidcCallback) return
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <QueryClientProvider client={queryClient}>

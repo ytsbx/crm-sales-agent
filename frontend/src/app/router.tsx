@@ -143,7 +143,7 @@ export const router = createBrowserRouter([
       // 深链：点样品编号 / 从案例证据跳进来时直接打开该条详情
       { path: 'samples/:id', element: <SampleListPage /> },
       {
-        path: 'tasks',
+        path: 'tasks/:oaTaskId?',
         element: <TaskListPage />,
       },
       {

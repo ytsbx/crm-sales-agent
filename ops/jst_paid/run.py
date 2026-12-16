@@ -1,11 +1,13 @@
 """Export unpriced confirmed supply orders and import their paid amounts."""
 import argparse
+import json
 import asyncio
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 from collections import deque
 from datetime import date, timedelta
 from resource_guard import check_capacity
@@ -43,9 +45,9 @@ class BatchScopeError(RuntimeError):
 def export_batch(batch):
     # Capture the path only; website logs can include business data.
     result = subprocess.run(
-        ["runuser", "-u", OWNER, "--", "env", "HOME=/var/lib/crm-jst-browser",
+        ["/usr/sbin/runuser", "-u", OWNER, "--", "env", "HOME=/var/lib/crm-jst-browser",
          "/usr/bin/node", str(EXPORTER), *map(str, batch)],
-        text=True, capture_output=True, timeout=150,
+        text=True, capture_output=True, timeout=300,
     )
     if result.returncode:
         message = result.stderr
@@ -77,24 +79,78 @@ def supply_window(today, days, through=None):
     return end - timedelta(days=days), end
 
 
+def check_probe_time(hour):
+    if not 2 <= hour < 5:
+        raise RuntimeError("供销只读核验仅限凌晨 2 至 5 点")
+
+
+def wait_capacity(*, browser=False):
+    # Stay inside the service time limit. Never bypass resource or cgroup checks.
+    for attempt in range(9):
+        try:
+            check_capacity(browser=browser)
+            return
+        except RuntimeError as exc:
+            if attempt == 8 or not any(word in str(exc) for word in ("负载", "可用内存", "交换空间")):
+                raise
+            time.sleep(15)
+
+
+async def verify_adjusted_sales(factory):
+    """Order API sync has already identified adjustments. Only review those missing proof."""
+    from sqlalchemy import select
+    from app.modules.order.jst_order_store import JstOrder
+    from app.modules.order.jst_sales_review import save_report, pending_refs
+    async with factory() as session:
+        rows = (await session.execute(select(JstOrder.order_id, JstOrder.payload).where(
+            JstOrder.payload["sales_review"]["ref"].as_string().is_not(None)))).all()
+    versions = {oid: data["sales_review"]["version"] for oid, data in rows}
+    refs = pending_refs(rows)
+    for start in range(0, len(refs), 15):
+        wait_capacity(browser=True)
+        batch = refs[start:start+15]
+        result = subprocess.run([
+            "/usr/sbin/runuser", "-u", OWNER, "--", "env", "HOME=/var/lib/crm-jst-browser",
+            "/usr/bin/node", str(Path(__file__).with_name("sales_report.cjs")), *batch,
+        ], capture_output=True, text=True, timeout=120)
+        if result.returncode:
+            raise RuntimeError("聚胜算核实失败，调账单保留待核")
+        report = json.loads(result.stdout)
+        async with factory.begin() as session:
+            count = await save_report(session, batch, report, versions)
+        print(f"聚胜算查询 {len(batch)} 个原单，已核实 {count} 笔业绩", flush=True)
+
+
 async def main():
     cli = argparse.ArgumentParser()
     cli.add_argument("--plan", action="store_true")
     cli.add_argument("--verify", type=int)
     cli.add_argument("--defer-first", action="store_true")
     cli.add_argument("--through", type=date.fromisoformat, help="历史补查截止日（含），默认昨天，沿用日常回扫天数")
+    cli.add_argument("--verify-window", action="store_true")
     args = cli.parse_args()
-    check_capacity()
+    if args.verify_window and (args.through or args.verify is not None or args.plan):
+        cli.error("只读核验只能使用日常窗口")
+    readonly = args.verify_window or args.verify is not None
+    if not args.verify_window and Path("/proc/self/cgroup").read_text().strip().endswith("/crm-jst-paid-probe.service"):
+        cli.error("核验服务必须只读")
+    wait_capacity()
     load_crm_environment()
-    from sqlalchemy import select
+    from sqlalchemy import select, event
     from openpyxl import Workbook
     from app.core.config import settings
     from app.core.database import SessionLocal, engine
-    from app.core.timebase import business_day_start, today_business
+    from app.core.timebase import business_day_start, today_business, now_business
     from app.modules.order.jst_paid import ingest_export, read_export
     from app.modules.shipment.model import JstShipment
     from jst_paid_preflight import browser_candidates, unresolved
 
+    if args.verify_window:
+        check_probe_time(now_business().hour)
+        @event.listens_for(engine.sync_engine, "begin")
+        def read_only(connection):
+            connection.exec_driver_sql("SET TRANSACTION READ ONLY")
+    checked = missing_due = 0
     try:
         lower, end = supply_window(today_business(), settings.jst_shipment_lookback_days, args.through)
         print(f"出库日期 {lower} 至 {end - timedelta(days=1)}")
@@ -107,26 +163,61 @@ async def main():
             ).distinct())).all())
         if args.verify:
             ids &= {args.verify}
-        missing = await unresolved(ids)
+        if not (readonly or args.plan or args.through):
+            from jst_paid_preflight import refresh_receivable_evidence, refresh_split_tracking
+            from app.modules.order.jst_order_read import service_order_filter
+            # Include older unresolved shipments so an outage does not age them out.
+            async with SessionLocal() as session:
+                history = set((await session.scalars(select(JstShipment.o_id).where(
+                    JstShipment.io_date < business_day_start(end.year, end.month, end.day),
+                    JstShipment.status == "Confirmed", JstShipment.o_id.is_not(None),
+                    (~service_order_filter(JstShipment.order_type) | JstShipment.order_type.contains('补发订单')),
+                    (JstShipment.order_type.contains("供销") | JstShipment.shop_name.startswith("线下批发")),
+                ).distinct())).all())
+            history = sorted(history)
+            for offset in range(0, len(history), 1000):
+                changed = await refresh_receivable_evidence(history[offset:offset+1000], check=wait_capacity)
+                changed += await refresh_split_tracking(history[offset:offset+1000], check=wait_capacity)
+                if changed:
+                    print(f"核实线下订单或拆单凭证 {changed} 笔", flush=True)
+            ids.update(history)
+        missing = set()
+        ordered_ids = sorted(ids)
+        for offset in range(0, len(ordered_ids), 1000):
+            missing.update(await unresolved(set(ordered_ids[offset:offset+1000])))
         print(f"范围 {len(ids)} 笔，缺应付或实付 {len(missing)} 笔", flush=True)
-        pending = await browser_candidates(set(missing), persist=not (args.plan or args.verify),
-                                           check=check_capacity)
-        print(f"接口核实后待网页补查 {len(pending)} 笔", flush=True)
-        if args.plan or not pending:
-            return
-        batches = deque(pending[i:i+BATCH_SIZE] for i in range(0, len(pending), BATCH_SIZE))
+        # Finish each checked group before moving on. On restart unresolved() skips committed groups.
+        keys = sorted(missing, reverse=True)
+        groups = deque(keys[i:i+100] for i in range(0, len(keys), 100))
         if args.defer_first:
-            batches.rotate(-1)
-        while batches:
+            groups.rotate(-1)
+        batches = deque()
+        deferred = 0
+        while groups or batches:
+            if not batches:
+                if args.verify_window:
+                    check_probe_time(now_business().hour)
+                group = groups.popleft()
+                pending = await browser_candidates(set(group), persist=not (args.plan or readonly),
+                                                   check=wait_capacity, reuse_client=True)
+                print(f"接口核实后待网页补查 {len(pending)} 笔", flush=True)
+                if args.plan or not pending:
+                    continue
+                batches.extend(pending[i:i+BATCH_SIZE] for i in range(0, len(pending), BATCH_SIZE))
             batch = sorted(await unresolved(set(batches.popleft())))
             if not batch:
                 continue
-            check_capacity(browser=True)
+            if args.verify_window:
+                check_probe_time(now_business().hour)
+            wait_capacity(browser=True)
+            print(f"开始网页核对 {len(batch)} 笔", flush=True)
             try:
                 raw = await asyncio.to_thread(export_batch, batch)
             except BatchScopeError:
                 if len(batch) <= FALLBACK_BATCH_SIZE:
-                    raise
+                    deferred += len(batch)
+                    print(f"网页返回范围不符，保留 {len(batch)} 笔待核", flush=True)
+                    continue
                 batches.extendleft(reversed([batch[i:i+FALLBACK_BATCH_SIZE]
                                              for i in range(0, len(batch), FALLBACK_BATCH_SIZE)]))
                 continue
@@ -136,10 +227,21 @@ async def main():
                 amounts = read_export(raw, dues=dues)
                 if set(amounts) != set(batch):
                     raise RuntimeError("聚水潭导出文件订单号或金额不完整")
-                if args.verify:
-                    print("网页核验成功，未入库")
-                    return
-                remaining = await unresolved(set(batch))
+                if readonly:
+                    checked += len(batch)
+                    missing_due += len(set(batch) - dues.keys())
+                    print(f"只读核验 {len(batch)} 笔，导出含应付 {len(dues)} 笔", flush=True)
+                    continue
+                from jst_paid_preflight import validate_web_scope
+                from app.modules.order.jst_paid import exported_supply_totals, paid_value
+                async with SessionLocal() as session:
+                    replacements = set(await session.scalars(select(JstShipment.o_id).where(
+                        JstShipment.o_id.in_(batch), JstShipment.order_type.contains("补发订单"))))
+                validate_web_scope(raw, set(batch), replacements)
+                if any(dues.get(k) != amounts[k] for k in replacements):
+                    raise ValueError("补发金额不一致，不自动计入待收")
+                cached = {}
+                remaining = await unresolved(set(batch), cached=cached)
                 if not remaining:
                     continue
                 with tempfile.TemporaryDirectory(prefix='crm-verified-paid-') as folder:
@@ -151,12 +253,33 @@ async def main():
                         sheet.append((str(oid), str(amounts[oid]), "CNY", str(dues[oid]) if oid in dues else None))
                     workbook.save(output)
                     async with SessionLocal.begin() as session:
+                        known = await exported_supply_totals(session, set(remaining))
+                        for oid in remaining:
+                            snapshot, _ = cached[oid]
+                            previous_paid, previous_due = known.get(oid, (None, None))
+                            for old, new in ((previous_paid, amounts[oid]), (previous_due, dues.get(oid)),
+                                             (paid_value(snapshot.get("paid_amount")), amounts[oid]),
+                                             (paid_value(snapshot.get("amount")), dues.get(oid))):
+                                if old is not None and new is not None and old != new:
+                                    raise ValueError("网页与已核金额冲突，未写入")
                         count = await ingest_export(session, output)
                     print(f"核对 {len(batch)} 笔，写入 {count} 笔", flush=True)
             finally:
                 raw.unlink(missing_ok=True)
-        if await unresolved(set(pending)):
-            raise RuntimeError("仍有待补金额，请查看任务日志")
+        if not (readonly or args.plan or args.through or args.verify):
+            await verify_adjusted_sales(SessionLocal)
+        if deferred:
+            raise RuntimeError(f"有 {deferred} 笔网页范围未核实，未写入")
+        if args.plan:
+            return
+        if readonly:
+            print(f"只读核验完成 {checked} 笔，导出缺应付 {missing_due} 笔，未入库")
+            if missing_due:
+                raise RuntimeError("导出应付不完整")
+            return
+        for offset in range(0, len(keys), 1000):
+            if await unresolved(set(keys[offset:offset+1000])):
+                raise RuntimeError("仍有待补金额，请查看任务日志")
     finally:
         await engine.dispose()
 

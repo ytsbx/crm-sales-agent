@@ -175,6 +175,7 @@ class OaInstance(Base, IdMixin):
     process_code: Mapped[str | None] = mapped_column(String(128), nullable=True)
     originator_user_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     #: 提交给钉钉的表单值快照：事后能回答"当初到底填进去什么"
+    oa_evidence: Mapped[dict | None] = mapped_column(JSONType, nullable=True)
     form_snapshot: Mapped[dict | None] = mapped_column(JSONType, nullable=True)
 
     instance_id: Mapped[str | None] = mapped_column(String(128), nullable=True)

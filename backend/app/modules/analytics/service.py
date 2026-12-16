@@ -671,6 +671,38 @@ async def monthly_jst_orders(session, start, end, owner_ids, *, include_paid=Fal
     return result
 
 
+async def _performance_entries(session, start, end, owner_ids):
+    """Use the shipment board's dates, visibility, first-batch and adjustment rules."""
+    from app.modules.shipment.model import JstShipment
+    from app.modules.shipment.service import _board_amounts, _board_filters, _board_date_filters
+
+    # First-shipment and refund anchors are resolved globally, including across pages.
+    query = select(JstShipment).where(
+        *_board_filters(owner_ids), *_board_date_filters(start, end)
+    ).order_by(JstShipment.id).limit(1000)
+    page = query
+    while rows := (await session.scalars(page)).all():
+        counted, first, _ = await _board_amounts(session, rows)
+        for row in rows:
+            if row.id in counted or first.get(row.o_id, row.id) == row.id:
+                yield row.sales_owner_id, counted.get(row.id), row.raw["created"][:7]
+        if len(rows) < 1000:
+            break
+        page = query.where(JstShipment.id > rows[-1].id)
+
+
+async def _performance_totals(session, start, end, owner_ids):
+    totals = {}
+    async for _, amount, month in _performance_entries(session, start, end, owner_ids):
+        entry = totals.setdefault(month, dict(amount=ZERO, count=0, missing=0))
+        if amount is None:
+            entry["missing"] += 1
+        else:
+            entry["amount"] += amount
+            entry["count"] += 1
+    return totals
+
+
 async def dashboard_summary(session: AsyncSession, user: CurrentUser) -> dict:
     now = datetime.now(UTC)
     # "本月"按**业务时区**取（§9.10 复审）：原来用 UTC 月初，北京时间凌晨那 8 小时
@@ -734,10 +766,9 @@ async def dashboard_summary(session: AsyncSession, user: CurrentUser) -> dict:
     jst_month = None
     if user.has("order:view"):
         next_month = today.replace(day=1) + timedelta(days=32)
-        jst_month = await monthly_jst_orders(
-            session, month_start, business_day_start(next_month.year, next_month.month, 1),
-            _dash_owner_ids, include_paid=user.has("payment:view"),
-        )
+        totals = await _performance_totals(
+            session, month_start, business_day_start(next_month.year, next_month.month, 1), _dash_owner_ids)
+        jst_month = totals.get(today.strftime("%Y-%m"), dict(amount=ZERO, count=0, missing=0))
 
     month_sample_freight = None
     if user.has("sample:view"):
@@ -787,7 +818,7 @@ async def dashboard_summary(session: AsyncSession, user: CurrentUser) -> dict:
         "month_won_amount": jst_month["amount"] if jst_month else None,
         "month_sales_and_freight": None,
         "month_sample_freight": month_sample_freight,
-        "month_received_amount": jst_month.get("paid") if jst_month else None,
+        "month_received_amount": None,
         "pending_receivable_amount": pending["amount"] if pending else None,
         "pending_unverified": pending["unverified"] if pending else None,
         "open_lead_count": int(open_leads),
@@ -797,7 +828,7 @@ async def dashboard_summary(session: AsyncSession, user: CurrentUser) -> dict:
 async def order_payment_trend(
     session: AsyncSession, user: CurrentUser, months: int = 6
 ) -> list[dict]:
-    """近 N 个月的订单金额与回款金额，用于工作台趋势图。"""
+    """按出库单建单月汇总近 N 个月的销售业绩。"""
     months = max(1, min(months, 12))
     # 业务时区的"现在"（第九批 §9.10）：原来取 UTC，月初 0-8 点时序列会差一个月
     now = now_business()
@@ -814,18 +845,16 @@ async def order_payment_trend(
     if not user.has("order:view"):
         return []
     owner_ids = await scoped_owner_ids(session, user)
+    first = date.fromisoformat(series[0] + "-01")
+    end = (date.fromisoformat(series[-1] + "-01") + timedelta(days=32)).replace(day=1)
+    totals = await _performance_totals(session, business_day_start(first.year, first.month, 1),
+                                       business_day_start(end.year, end.month, 1), owner_ids)
     rows = []
     for m in series:
-        start = date.fromisoformat(m + "-01")
-        end = (start + timedelta(days=32)).replace(day=1)
-        metrics = await monthly_jst_orders(
-            session, business_day_start(start.year, start.month, 1),
-            business_day_start(end.year, end.month, 1), owner_ids, include_paid=user.has("payment:view"),
-        )
+        metrics = totals.get(m, {})
         rows.append({
-            "month": m, "label": f"{start.month}月", "order_amount": metrics["amount"],
-            "received_amount": metrics.get("paid"),
-            "unverified": metrics["missing"] + metrics["unsupported"] + metrics.get("paid_missing", 0),
+            "month": m, "label": f"{int(m[5:])}月", "order_amount": metrics.get("amount", ZERO),
+            "received_amount": None, "unverified": metrics.get("missing", 0),
         })
     return rows
 
@@ -2224,7 +2253,7 @@ async def team_summary(session: AsyncSession, user: CurrentUser) -> dict:
         next_month = today.replace(day=1) + timedelta(days=32)
         end = business_day_start(next_month.year, next_month.month, 1)
         missing = 0
-        async for owner_id, amount, _, _ in _monthly_originals(session, month_start, end, owner_ids):
+        async for owner_id, amount, _ in _performance_entries(session, month_start, end, owner_ids):
             if amount is None:
                 missing += 1
                 continue

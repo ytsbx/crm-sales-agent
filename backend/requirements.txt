@@ -8,7 +8,7 @@ alembic>=1.13
 pydantic>=2.7
 pydantic-settings>=2.3
 python-multipart>=0.0.9
-PyJWT>=2.8
+PyJWT[crypto]>=2.10
 bcrypt>=4.1
 reportlab>=4.0
 # 对客 Excel 报价单（文档 §3.5 / 场景10）：统一的 Excel 模板由系统按报价版本出图。
@@ -31,3 +31,7 @@ pypinyin>=0.53,<1
 dingtalk-stream==0.24.3
 # WebSocket 使用系统 SOCKS 代理时需要，保留现有代理配置。
 python-socks[asyncio]>=2.4,<3
+
+Authlib>=1.6.6,<2
+rfc8785>=0.1.4
+httpx2>=2.16

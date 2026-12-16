@@ -38,14 +38,17 @@ REASON_ACCOUNT_DISABLED = "disabled"
 
 
 async def open_session(
-    session: AsyncSession, user_id: int, *, oa_grant_id: UUID | None = None,
+    session: AsyncSession, user_id: int, *, oa_grant_id: UUID | None = None, oa_identity: dict | None = None,
 ) -> LoginSession:
     """登录成功时开一个会话，返回它（令牌里要带上它的 `sid`）。
 
     调用方负责提交事务：这样"登录成功"和"会话存在"是同一次提交，
     不会出现"审计里有一条登录、会话表里却没有"的半成品状态。
     """
+    if settings.oa_oidc_required and not oa_identity:
+        raise AppError(ErrorCode.FORBIDDEN, "请使用 OA 统一登录", 403)
     row = LoginSession(
+        oa_identity=oa_identity,
         sid=f"oa:{oa_grant_id.hex}" if oa_grant_id else uuid4().hex,
         user_id=user_id,
         status=SESSION_ACTIVE,
@@ -92,6 +95,15 @@ async def load_active_session(
         raise AppError(ErrorCode.UNAUTHORIZED, "登录凭据已更换，请使用新的登录凭据", 401)
     if _session_deadline(row) <= datetime.now(UTC):
         raise AppError(ErrorCode.TOKEN_EXPIRED, "本次登录已达到最长有效期，请重新登录", 401)
+    if not skip_oa_validation and (row.oa_identity or settings.oa_oidc_required):
+        from app.modules.oa.oidc import check_session
+        try:
+            await check_session(row.oa_identity, user_id)
+        except AppError as exc:
+            if exc.http_status == 401:
+                await revoke_session(session, sid, reason="oa_revoked")
+                await session.commit()
+            raise
     if not skip_oa_validation and row.sid.startswith("oa:"):
         from app.modules.oa import client as oa_client
 

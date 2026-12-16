@@ -13,9 +13,9 @@
  */
 
 import { contractTotals } from './contract-totals'
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
+import { useRef, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Button,
   Checkbox,
@@ -40,7 +40,7 @@ import {
   createContractDraft,
   downloadContractExport,
   exportContractDocx,
-  listContractDrafts,
+  listContractDrafts, getContractDraft,
   listContractExports,
   previewContractDocx,
   updateContractDraft,
@@ -243,6 +243,16 @@ function fmtDate(value: Date | Date[] | string | undefined): string {
 
 export default function ContractBuilderPage() {
   const navigate = useNavigate()
+  const [params] = useSearchParams()
+  const requestedId = Number(params.get('draft'))
+  const opened = useRef<number | null>(null)
+  const queryClient = useQueryClient()
+  const requestedDraft = useQuery({
+    queryKey: ['contract-builder-open', requestedId],
+    queryFn: () => getContractDraft(requestedId),
+    enabled: Number.isSafeInteger(requestedId) && requestedId > 0,
+    gcTime: 0,
+  })
 
   const [customerId, setCustomerId] = useState<number | null>(null)
   const [customerKeyword, setCustomerKeyword] = useState('')
@@ -358,6 +368,7 @@ export default function ContractBuilderPage() {
       | { items?: Array<Record<string, unknown>> }
       | undefined
     if (!detail?.items) return
+    if (versionQuery.data?.version.quote_id) setQuoteId(versionQuery.data.version.quote_id)
     setItems(
       detail.items.map((row) => ({
         产品名称: String(row.sku_name ?? '定制件'),
@@ -444,6 +455,7 @@ export default function ContractBuilderPage() {
       const saved = draftId
         ? await updateContractDraft(draftId, body)
         : await createContractDraft(body)
+      void queryClient.invalidateQueries({ queryKey: ['contract-documents'] })
       setDraftId(saved.id)
       setDocNo(saved.doc_no ?? '')
       Toast.success(saved.doc_no ? `草稿已保存，合同编号 ${saved.doc_no}` : '草稿已保存，下次打开可以接着填')
@@ -522,6 +534,7 @@ export default function ContractBuilderPage() {
         notices.push(`把 ${subjectBackfilled} 项乙方信息存回主体档案（只补空）`)
       }
       if (hints > 0) notices.push(`还有 ${hints} 处红字要在 Word 里确认`)
+      void queryClient.invalidateQueries({ queryKey: ['contract-documents'] })
       Toast.success(notices.join('，'))
       draftsQuery.refetch()
       exportsQuery.refetch()
@@ -535,6 +548,7 @@ export default function ContractBuilderPage() {
   const loadDraft = (draft: ContractDraft) => {
     setDraftId(draft.id)
     setCustomerId(draft.customer_id)
+    setQuoteId(null)
     setSubjectId(draft.subject_id)
     setDocNo(draft.doc_no ?? '')
     setSignDate(draft.sign_date ?? '')
@@ -554,9 +568,21 @@ export default function ContractBuilderPage() {
     Toast.success('已打开草稿')
   }
 
+  useEffect(() => {
+    if (!requestedDraft.data || opened.current === requestedId || requestedDraft.isFetching) return
+    opened.current = requestedId
+    loadDraft(requestedDraft.data)
+  }, [requestedId, requestedDraft.data, requestedDraft.isFetching])
+
   // 明细一旦来自报价版本，就按审批快照锁死：改价改量等于绕过审批（2026-12-07 主人）。
   // 没选报价时（手工起草）才允许手写。
   const itemsLocked = Boolean(versionId)
+  if (requestedId > 0 && opened.current !== requestedId) {
+    return <div className="page-container">
+      {requestedDraft.isError ? '无法打开这份草稿，请核对访问权限。' : '正在打开合同草稿…'}
+      <Button onClick={() => navigate('/documents')}>返回合同管理</Button>
+    </div>
+  }
 
   const patchItem = (index: number, patch: Partial<ItemDraft>) => {
     setItems((rows) => rows.map((row, i) => (i === index ? { ...row, ...patch } : row)))

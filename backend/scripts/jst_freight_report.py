@@ -11,11 +11,9 @@ from decimal import Decimal
 def extract_page(run, start, end):
     targets = json.loads(run('extract', 'discover', '--json'))['targets']
     heads = [n for n, t in enumerate(targets) if '物流单号' in t['columns'] and '发货时间' in t['columns']]
-    if len(heads) != 1 or heads[0]+1 >= len(targets):
+    if len(heads) != 1:
         raise ValueError('未识别唯一运费表')
-    header, body = targets[heads[0]:heads[0]+2]
-    if header['frame_id'] != body['frame_id'] or body['kind'] != 'table':
-        raise ValueError('运费表与表头不一致')
+    header = targets[heads[0]]
 
     def table(target):
         data = json.loads(run('extract', 'table', '--target', target['target_id'],
@@ -24,8 +22,16 @@ def extract_page(run, start, end):
             raise ValueError('账单读取被截断')
         return data
 
-    head, data = table(header), table(body)
-    if len(head['columns']) != len(data['columns']) or head['rows']:
+    head = table(header)
+    if head['rows']:
+        return parse_page(head['columns'], head['rows'], start, end)
+    if heads[0] + 1 >= len(targets):
+        raise ValueError('未识别账单明细')
+    body = targets[heads[0]+1]
+    if header['frame_id'] != body['frame_id'] or body['kind'] != 'table':
+        raise ValueError('运费表与表头不一致')
+    data = table(body)
+    if len(head['columns']) != len(data['columns']):
         raise ValueError('运费表列数不匹配')
     return parse_page(head['columns'], data['rows'], start, end)
 

@@ -225,7 +225,7 @@ async def test_team_orders_use_jst_originals_and_scoped_owners(db_session):
     ])
     for oid, owners, amount, extra in [
         (1, [101,101], "136.03", {}), (2, [102], "38", {}), (3, [103], "198", {}),
-        (4, [], "15", {}), (5, [101,103], "5", {}), (6, [101], "200", {"status":"Cancelled"}),
+        (4, [None], "15", {}), (5, [101,103], "5", {}), (6, [101], "200", {"status":"Cancelled"}),
         (7, [101], "50", {"original_order_id":1}), (8, [101], "80", {"order_type":"补发订单"}),
         (9, [101], None, {}), (10, [101], "11", {"currency":"USD"}),
     ]:
@@ -233,20 +233,20 @@ async def test_team_orders_use_jst_originals_and_scoped_owners(db_session):
                                 payload={"amount": amount, **extra}))
         for i, owner in enumerate(owners):
             db_session.add(JstShipment(io_id=oid*10+i, o_id=oid, shop_id="7", status="Confirmed",
-                                       sales_owner_id=owner, io_date=start))
+                                       sales_owner_id=owner, io_date=start, raw={"created": f"{today} 10:00:00"}))
     db_session.flush()
     session = SyncSessionAsAsync(db_session)
     supervisor = make_user(data_scope="department", permissions={"order:view"})
     supervisor.department_id = 1
     result = await team_summary(session, supervisor)
-    assert result["month_order_amount"] == "174.03"
+    assert result["month_order_amount"] == "179.03"
     assert result["month_order_unverified"] == 2
-    assert [(r["user_id"], r["month_order_amount"]) for r in result["members"]] == [(101, "136.03")]
+    assert [(r["user_id"], r["month_order_amount"]) for r in result["members"]] == [(101, "141.03")]
     assert result["disabled_members"]["month_order_amount"] == "38.00"
     assert "unattributed_month_order_amount" not in result
     result = await team_summary(session, make_user(data_scope="all", permissions={"order:view"}))
     assert result["month_order_amount"] == "392.03"
-    assert result["unattributed_month_order_amount"] == "20.00"
+    assert result["unattributed_month_order_amount"] == "15.00"
     result = await team_summary(session, make_user(data_scope="all"))
     assert "month_order_amount" not in result
     assert all("month_order_amount" not in row for row in result["members"])

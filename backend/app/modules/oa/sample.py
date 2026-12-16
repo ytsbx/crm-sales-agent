@@ -342,6 +342,14 @@ async def _apply_sample_summary(session, row, summary):
             milestone = stages.get("sample")
             # 有摘要却缺打样段：异常回包，保持 pending 等同步（防呆）。
             released = new_status in {"pending", "approved"} and isinstance(milestone, dict) and milestone.get("status") == "approved"
+        if new_status in {"pending","approved"} and (row.oa_evidence or row.process_code in settings.oa_approval_evidence_templates):
+            from app.modules.oa.evidence import verify
+            try:
+                released = await verify(row, "sample")
+            except AppError:
+                released = False
+                row.error = "本轮打样审批证据待核对"
+                row.status = "pending"
         sample_status = "approved" if released else new_status if new_status in {"rejected", "withdrawn"} else "pending"
         before_status = sample.status
         if sample.status == "pending" and sample_status in {"approved", "rejected", "withdrawn"}:

@@ -38,6 +38,8 @@ def _request_fingerprint(payload) -> str:
     旧合同。指纹放进上传快照的内部字段，不新增迁移，且不暴露给前端。
     """
     data = payload.model_dump(mode="json", exclude={"request_key"})
+    if data.get("ledger_export_id") is None:
+        data.pop("ledger_export_id", None)
     raw = json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
@@ -157,6 +159,7 @@ def serialize_document(
     return {
         "id": doc.id,
         "doc_no": doc.doc_no,
+        "ledger_number": filled.get("_ledger_number"),
         "doc_type": doc.doc_type,
         "doc_type_label": DOC_TYPE_LABEL.get(doc.doc_type, doc.doc_type),
         "title": doc.title,
@@ -626,6 +629,8 @@ async def generate_document(
         SOURCE_KEY: _amount_source,
         "_original_file_id": original_id,
     }
+    from .ledger import bind_export
+    await bind_export(session, payload, filled)
     if payload.contract_origin:
         filled["_contract_origin"] = payload.contract_origin
     if (payload.contract_number or "").strip():
@@ -1072,6 +1077,7 @@ async def void_document(session: AsyncSession, doc: ContractDocument, *, reason:
 async def list_documents(
     session: AsyncSession,
     *,
+    include_preparation: bool = False,
     owner_ids: list[int] | None,
     customer_id: int | None,
     status: str | None,
@@ -1153,9 +1159,16 @@ async def list_documents(
         stmt = stmt.where(draft_scope(ContractDocument, viewer_id, scope))
     elif scope is not None:
         stmt = stmt.where(scope)
-    docs, total = await paginate(
-        session, stmt.order_by(ContractDocument.created_at.desc()), page, page_size
-    )
+    keys = None
+    if include_preparation and not (customer_id or status or order_id or quote_id or deleted_only or keyword):
+        from .ledger import ledger_page
+        keys, prepared, total = await ledger_page(session, stmt, owner_ids, page, page_size)
+        doc_ids = [key for kind, key in keys if kind == "doc"]
+        docs = (await session.scalars(stmt.where(ContractDocument.id.in_(doc_ids)))).all() if doc_ids else []
+    else:
+        docs, total = await paginate(
+            session, stmt.order_by(ContractDocument.created_at.desc()), page, page_size
+        )
     # 客户名单独批量取：paginate 内部走 scalars()，双列查询会把第二列丢掉
     names: dict[int, str] = {}
     customer_ids = {doc.customer_id for doc in docs}
@@ -1197,7 +1210,7 @@ async def list_documents(
                 )
             ).all()
         )
-    return [
+    records = [
         serialize_document(
             doc,
             customer_name=names.get(doc.customer_id),
@@ -1205,7 +1218,11 @@ async def list_documents(
             media_link_count=media_counts.get(doc.id, 0),
         )
         for doc in docs
-    ], total
+    ]
+    if keys is not None:
+        prepared.update({("doc", item["id"]): item for item in records})
+        records = [prepared[key] for key in keys if key in prepared]
+    return records, total
 
 
 async def list_amendments(session: AsyncSession, doc_id: int, *, viewer_id: int) -> list[dict]:

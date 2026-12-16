@@ -225,7 +225,7 @@ async def test_self_oa_manual_sync_always_queries(monkeypatch, age, error):
     monkeypatch.setattr(router, 'ensure_oa_type_scope', scope)
     lock = AsyncMock(return_value=row)
     monkeypatch.setattr(service, 'lock_oa_business_then_instance', lock)
-    sync = AsyncMock()
+    sync = AsyncMock(return_value=row)
     monkeypatch.setattr(own, 'sync_self_oa_row', sync)
     monkeypatch.setattr(own, 'serialize', lambda row: {'id':row.id})
     await router.sync_oa_instance(7,Obj(),session)

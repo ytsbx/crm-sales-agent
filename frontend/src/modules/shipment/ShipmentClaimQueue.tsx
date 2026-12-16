@@ -98,18 +98,20 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
   const [filter, setFilter] = useState('')
   const [target, setTarget] = useState<PendingShipment | null>(null)
   const [claimResultLink, setClaimResultLink] = useState<string>()
-  const [customer, setCustomer] = useState<number | null>(null)
+  type CustomerOption = { label: string; value: number }
+  const [selected, setSelected] = useState<CustomerOption | null>(null)
+  const customer = selected?.value ?? null
   const [keyword, setKeyword] = useState('')
   // 新建客户走客户中心的同一个弹窗（CustomerCreateModal），这里不再自建表单
   const [createVisible, setCreateVisible] = useState(false)
-  const [created, setCreated] = useState<{ id: number; name: string } | null>(null)
   // 认领客户的同时定业务员：默认本人，已归属的照常保留，改动下拉才覆盖（与订单中心认领口径一致）。
   const [claimOwner, setClaimOwner] = useState<number | null>(null)
   const [claimOwnerEdited, setClaimOwnerEdited] = useState(false)
   const [relatedChecked, setRelatedChecked] = useState<number[]>([])
   // 已挂客户的单：改挂/取消归属
   const [rebinding, setRebinding] = useState(false)
-  const [rebindCustomer, setRebindCustomer] = useState<number | null>(null)
+  const [replacement, setReplacement] = useState<CustomerOption | null>(null)
+  const rebindCustomer = replacement?.value ?? null
   // 待归属供销明细按分销商下钻：空＝看全部，选了某家只看那一家的单（2026-12-12）
   const [drp, setDrp] = useState<string | null>(null)
   const drpMode = Boolean(breakdown && breakdown.view === 'customers' && breakdown.entry === 'unassigned'
@@ -122,9 +124,8 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
   /** 打开认领弹窗：清空上一次选择，按行的归属状态给业务员默认值。 */
   function openClaim(row: PendingShipment) {
     setTarget(row)
-    setCustomer(null)
+    setSelected(null)
     setKeyword('')
-    setCreated(null)
     setCreateVisible(false)
     // 聚水潭填报了业务员的单不再认领业务员，只有两边都空才默认本人。
     setClaimOwner(row.sales_owner_id == null && !row.sales_staff_name?.trim() ? (user?.id ?? null) : null)
@@ -132,7 +133,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
     setRelatedChecked([])
     setRelatedInitFor(null)
     setRebinding(false)
-    setRebindCustomer(null)
+    setReplacement(null)
   }
   const queue = useQuery({
     queryKey: ['shipment-claim-queue', breakdown, kind, day, channel, page, pageSize, filter, drp],
@@ -190,9 +191,10 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
     ownerOptions.unshift({ label: user.name || user.username, value: user.id })
   }
   const options = (customers.data?.items ?? []).map((item) => ({ label: item.name, value: item.id }))
-  if (created && !options.some((option) => option.value === created.id)) {
-    options.unshift({ label: created.name, value: created.id })
-  }
+  // 远程搜索清空后，默认页不一定包含刚选中的客户。
+  const pinned = rebinding ? replacement : selected
+  if (pinned && !options.some(option => option.value === pinned.value)) options.unshift(pinned)
+  const selection = (value: unknown) => options.find(option => option.value === value) ?? null
   const claim = useMutation({
     mutationFn: async (row: PendingShipment) => {
       if (kind === 'owner') {
@@ -492,7 +494,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
                 <Select aria-label="改挂客户" filter remote showClear placeholder="搜索要改挂的客户"
                   style={{ width: '100%' }} onSearch={setKeyword} loading={customers.isLoading}
                   value={rebindCustomer ?? undefined}
-                  onChange={(value) => setRebindCustomer(typeof value === 'number' ? value : null)}
+                  onChange={(value) => setReplacement(selection(value))}
                   optionList={options} />
                 <div style={{ marginTop: 8, textAlign: 'right' }}>
                   <Button size="small" theme="solid" type="primary" disabled={!rebindCustomer}
@@ -516,7 +518,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
               </div>
               <Select aria-label="客户" filter remote showClear placeholder="搜索已有客户档案" style={{ width: '100%' }}
                 onSearch={setKeyword} loading={customers.isLoading} value={customer ?? undefined}
-                onChange={(value) => setCustomer(typeof value === 'number' ? value : null)} optionList={options} />
+                onChange={(value) => setSelected(selection(value))} optionList={options} />
             </div>
             {/* 聚水潭填了业务员的单，业务员整栏不显示（没得选也不必提示） */}
             {!target?.sales_staff_name?.trim() && (
@@ -579,8 +581,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
           visible={createVisible}
           onCancel={() => setCreateVisible(false)}
           onCreated={(item) => {
-            setCreated({ id: item.id, name: item.name })
-            setCustomer(item.id)
+            setSelected({ value: item.id, label: item.name })
             setCreateVisible(false)
             void queryClient.invalidateQueries({ queryKey: ['shipment-claim-customer-search'] })
           }}

@@ -42,6 +42,10 @@ class OaUnknownOutcome(OaError):
 def approval_external_ref(kind: str, business_id: int, round_no: int) -> str:
     reference = f"crm-{kind}:{business_id}:{round_no}"
     namespace = settings.oa_external_ref_namespace
+    if kind in ("sample", "inquiry"):
+        template = getattr(settings, f"oa_{kind}_template_id").strip() or getattr(settings, f"oa_{kind}_template_code").strip()
+        if template in settings.oa_approval_evidence_templates:
+            return "-".join(filter(None, (namespace, "crm", kind, str(business_id), str(round_no))))
     return f"{namespace}:{reference}" if namespace else reference
 
 

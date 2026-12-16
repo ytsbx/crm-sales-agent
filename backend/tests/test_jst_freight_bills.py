@@ -211,3 +211,45 @@ async def test_previous_february_only(monkeypatch, year, last_day):
     monkeypatch.setattr(settings, 'jst_freight_browser', 'isolated')
     await sync_previous_month()
     reader.assert_called_once_with('isolated', date(year,2,1), date(year,2,last_day))
+
+
+def test_server_reader_uses_absolute_runuser_with_restricted_path(monkeypatch):
+    from pathlib import Path
+    import importlib.util
+    from types import SimpleNamespace
+    path = Path(__file__).resolve().parents[2] / 'ops/jst_freight/run.py'
+    monkeypatch.syspath_prepend(str(path.parents[2] / 'backend/scripts'))
+    spec = importlib.util.spec_from_file_location('freight_server', path)
+    reader = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(reader)
+    monkeypatch.setattr(reader, 'guard', lambda: None)
+    monkeypatch.setattr(reader, 'check_night_window', lambda: None)
+
+    def run(argv, **kwargs):
+        assert argv[:4] == ['/usr/sbin/runuser', '-u', 'crm-jst-browser', '--']
+        assert kwargs['env']['PATH'] == '/usr/local/bin:/usr/bin:/bin'
+        assert argv[-2:] == ['2026-11-01', '2026-11-30']
+        return SimpleNamespace(stdout='{"total":0}\n')
+
+    monkeypatch.setattr(reader.subprocess, 'run', run)
+    assert reader.read_server(None, date(2026, 11, 1), date(2026, 11, 30)) == []
+
+
+@pytest.mark.parametrize('merged', [True, False])
+def test_freight_table_layouts(merged):
+    import json
+    from scripts.jst_freight_report import extract_page
+    names = ['发货时间', '物流单号', '内部订单号', '出库单号', '账单运费支出', '运费', '店铺ID']
+    columns = [{'name': n, 'key': n} for n in names]
+    row = dict(zip(names, ['2026-11-12', 'A', '2', '3', '4.50 已采用 修改运费', '4.50', '5']))
+
+    def run(*args):
+        if args[1] == 'discover':
+            return json.dumps({'targets': [
+                dict(columns=names, target_id='header', frame_id='f'),
+                dict(columns=[], target_id='body', frame_id='f', kind='table')]})
+        assert not merged or args[3] == 'header'
+        return json.dumps(dict(columns=columns, coverage=dict(truncated=False),
+                               rows=[row] if merged or args[3] == 'body' else []))
+
+    assert extract_page(run, date(2026, 11, 1), date(2026, 11, 30))[0][5] == Decimal('4.50')

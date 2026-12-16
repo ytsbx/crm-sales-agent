@@ -244,10 +244,12 @@ async def list_documents(
     page_size: int = Query(20, ge=1, le=200),
     user: CurrentUser = Depends(require_permission("order:view")),
     session: AsyncSession = Depends(get_db),
+    include_preparation: bool = False,
 ):
     owner_ids = await scoped_owner_ids(session, user)
     items, total = await svc.list_documents(
         session,
+        include_preparation=include_preparation is True and user.has("order:manage"),
         owner_ids=owner_ids,
         viewer_id=user.id,
         customer_id=customer_id,
@@ -313,6 +315,8 @@ async def create_document_record(payload: DocumentCreate, request: Request, user
     if payload.order_id is not None and payload.quote_id is not None:
         if order.quote_id is not None and order.quote_id != quote.id:
             raise AppError(ErrorCode.PARAM_ERROR, "所选报价与订单不匹配", 422)
+    if payload.ledger_export_id:
+        await ensure_in_scope(session, user, owner_id=customer.owner_id, label="合同导出记录")
     if payload.original_file_id:
         from app.modules.contract.support import verify_original
         await verify_original(session, user, payload.original_file_id)
@@ -1071,8 +1075,7 @@ async def export_contract_docx(
                 # 这次现取的号要落到草稿上，否则下次打开草稿又没号，会再发一个新号
                 if not draft.doc_no:
                     draft.doc_no = payload.doc_no
-                draft.last_exported_at = datetime.now(UTC)
-                draft.updated_at = datetime.now(UTC)
+                draft.last_exported_at = draft.updated_at = datetime.now(UTC)
         # 回写客户档案要业务员勾选（2026-12-07）：合同上的送达地址不一定是
         # 客户注册地址，让他自己决定要不要存回，别默认替人做主。
         backfilled = (
@@ -1416,7 +1419,7 @@ async def download_contract_export(
 # ===== 合同草稿（2026-12-06） =====
 #
 # 口径：业务员先在系统里把合同要填的东西填完、存下来，再从草稿出 Word。
-# 草稿**不占合同号、不进台账、不进审批**——它只是"填到一半的工作台"。
+# 草稿在合同管理中展示，保存草稿不会触发审批。
 # 删除是软删（deleted_at），因为草稿可能是别人正在用的那一份，硬删后排查不了。
 
 def _draft_brief(draft) -> dict:

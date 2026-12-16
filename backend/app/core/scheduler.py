@@ -301,11 +301,14 @@ def start_scheduler() -> None:
         scheduler.add_job(sync_wecom_events, "interval", minutes=1, id="wecom_contact_events",
                           name="企微联系人变更同步", max_instances=1, coalesce=True)
 
+    if settings.oa_task_source:
+        from app.modules.oa.tasks import deliver
+        scheduler.add_job(deliver, "interval", seconds=20, id="oa_followup", max_instances=1, coalesce=True)
     if not settings.scheduler_enabled:
         if settings.scheduler_oa_sync_enabled:
             _register_oa_sync_job()
             _register_oa_template_watch_job()
-        if freight_enabled or settings.scheduler_oa_sync_enabled or wecom_events_enabled or settings.jst_product_sync_enabled or settings.jst_shipment_sync_enabled or settings.jst_order_sync_enabled:
+        if settings.oa_task_source or freight_enabled or settings.scheduler_oa_sync_enabled or wecom_events_enabled or settings.jst_product_sync_enabled or settings.jst_shipment_sync_enabled or settings.jst_order_sync_enabled:
             scheduler.start()
         logger.info("通用定时任务已关闭；OA 自动同步：%s；企微变更同步：%s",
                     settings.scheduler_oa_sync_enabled, wecom_events_enabled)

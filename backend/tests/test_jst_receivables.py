@@ -283,3 +283,85 @@ async def test_supply_export_once_per_root_and_api_zero_wins(ledger, tmp_path):
     db.query(ExternalRecord).update({"currency": "USD"})
     db.commit()
     assert (await current())["received_amount"] is None
+
+
+@pytest.mark.anyio
+async def test_unclaimed_orders_compute_balance_without_claim_or_quote(ledger):
+    from app.modules.payment.jst_receivables import outstanding_summary
+    db, session = ledger
+    for model in (JstOrder, PaymentRecord, ReceivablePlan):
+        model.__table__.create(session.get_bind(), checkfirst=True)
+    db.add(JstOrder(order_id=900, ordered_at=MOMENT, synced_at=MOMENT,
+                    payload={"amount": "236", "paid_amount": "100"}))
+    db.commit()
+    for batch in (201, 202):
+        await upsert_shipment(session, row(batch, o_id=900), now=MOMENT)
+    user = SimpleNamespace(id=99, data_scope="all")
+    bill, = (await list_order_receivables(session, user, order_no="900", page=1, page_size=20))["items"]
+    assert bill["customer_name"] is None and not bill["issues"] and not bill["freight_note"]
+    assert bill["confirmed_batches"] == 2 and bill["outstanding_amount"] == "136.00"
+    assert await outstanding_summary(session, user) == {"amount": Decimal("136"), "unverified": 0}
+    assert await outstanding_summary(session, SimpleNamespace(id=99, data_scope="self")) == {"amount": 0, "unverified": 0}
+    db.get(JstOrder, 900).payload = {"amount": "236"}
+    db.commit()
+    assert await outstanding_summary(session, user) == {"amount": 0, "unverified": 1}
+
+
+@pytest.mark.anyio
+async def test_verified_split_only_once_then_rolls_up_to_original(ledger):
+    from app.modules.payment.jst_receivables import outstanding_summary
+    db, session = ledger
+    for model in (JstOrder, PaymentRecord, ReceivablePlan):
+        model.__table__.create(session.get_bind(), checkfirst=True)
+    user = SimpleNamespace(id=99, data_scope="all")
+    for oid in (81, 82):
+        await upsert_shipment(session, row(oid, o_id=oid, l_id=str(oid), order_type="供销Plus"), now=MOMENT)
+        db.add(JstOrder(order_id=oid, ordered_at=MOMENT, synced_at=MOMENT,
+            payload=dict(amount="10",paid_amount="10",is_split=True,status="Sent",shop_id="1001",
+                         split_tracking=str(oid),split_receipt=str(oid),source_group="group")))
+    db.commit()
+    async def bills():
+        db.commit()
+        return (await list_order_receivables(session,user,order_no=None,page=1,page_size=20))["items"]
+    assert [b['outstanding_amount'] for b in await bills()] == ['0.00', '0.00']
+    second = db.get(JstOrder,82)
+    second.payload = dict(second.payload, split_receipt='81')
+    assert all(b['outstanding_amount'] is None for b in await bills())
+    second.payload = dict(second.payload, split_receipt='82')
+    db.add(JstOrder(order_id=80, ordered_at=MOMENT, synced_at=MOMENT,
+                    payload=dict(amount='20', paid_amount='15', status='Split',source_group='group')))
+    for oid in (81,82):
+        obj = db.get(JstOrder,oid)
+        obj.payload = dict(obj.payload,original_order_id=80)
+        assert await bills()
+        assert (await outstanding_summary(session,user))["amount"] == Decimal("5")
+    assert len(await bills()) == 1
+
+
+@pytest.mark.anyio
+async def test_replacement_excluded_and_split_conflict_clears_with_verified_payment(ledger):
+    db, session = ledger
+    for model in (JstOrder, PaymentRecord, ReceivablePlan):
+        model.__table__.create(session.get_bind(), checkfirst=True)
+    user = SimpleNamespace(id=99, data_scope="all")
+    for oid in (31,32,33):
+        kind = "补发订单,供销Plus" if oid == 31 else "普通订单,供销Plus"
+        await upsert_shipment(session, row(oid, o_id=oid, l_id=str(oid), order_type=kind), now=MOMENT)
+        payload = dict(shop_id="1001", status="Sent", order_type=kind)
+        if oid == 31:
+            payload.update(replacement_only=True,service_parent_id="30",service_case_id="66",amount="-35",paid_amount="0")
+        else:
+            payload.update(is_split=True, amount="36.5", paid_amount="12998.7", source_group="shared")
+        db.add(JstOrder(order_id=oid,ordered_at=MOMENT,synced_at=MOMENT,payload=payload))
+    async def bills():
+        db.commit()
+        return (await list_order_receivables(session,user,order_no=None,page=1,page_size=20))["items"]
+    items = await bills()
+    assert len(items) == 2
+    assert all(x["received_amount"] is None and "拆单实付异常" in x["issues"][0] for x in items)
+    for oid in (32,33):
+        obj = db.get(JstOrder,oid)
+        obj.payload = dict(obj.payload,split_receipt=str(oid),split_tracking=str(oid),paid_amount="36.5")
+    assert all(x["outstanding_amount"] == "0.00" for x in await bills())
+    obj.payload = dict(obj.payload,merged_split=True)
+    assert all(x["outstanding_amount"] is None for x in await bills())

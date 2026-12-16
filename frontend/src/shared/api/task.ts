@@ -72,8 +72,8 @@ export function listHandoverCandidates(keyword: string) {
   )
 }
 
-export function getTask(id: number) {
-  return api.get<Task>(`/tasks/${id}`)
+export function getTask(id: number, oaEntry = false) {
+  return api.get<Task>(`/tasks/${id}`, oaEntry ? { oa_entry: true } : undefined)
 }
 
 export function batchHandoverTasks(taskIds: number[], ownerId: number) {

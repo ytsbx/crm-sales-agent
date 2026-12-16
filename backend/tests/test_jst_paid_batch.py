@@ -60,7 +60,7 @@ def test_same_count_different_ids_not_published(monkeypatch, tmp_path):
 async def test_only_missing_after_both_queries_reaches_browser(monkeypatch):
     from scripts import jst_paid_preflight as guard
     # 1 已有有效金额，2 接口明确 0，3 按线上单号查到，4 缺失，5 在查询期间同步。
-    async def gaps(ids):
+    async def gaps(ids, **kwargs):
         if 1 in ids:
             return {2: {'A'}, 3: {'B'}, 4: set(), 5: set()}
         return {i: set() for i in ids if i != 5}
@@ -70,6 +70,8 @@ async def test_only_missing_after_both_queries_reaches_browser(monkeypatch):
         {'items': [{'order_id': '3', 'paid_amount': None}], 'has_next': False},
         {'items': [{'order_id': '3', 'paid_amount': '10', 'amount': '10'}, {'order_id': '6', 'paid_amount': '5'}],
          'has_next': False},
+        {'items': [], 'has_next': False},
+        {'items': [], 'has_next': False},
     ])
     monkeypatch.setattr(guard, 'read_page', reader)
     assert await guard.browser_candidates({1, 2, 3, 4, 5}, persist=False) == [4]
@@ -113,6 +115,11 @@ def test_resource_guard(monkeypatch):
     monkeypatch.setattr(resource_guard, 'disk_usage', lambda _: SimpleNamespace(free=3 * 1024**3))
     monkeypatch.setattr(resource_guard.os, 'getloadavg', lambda: (0, 0, 0), raising=False)
     resource_guard.check_capacity(browser=True)
+    files['memory.max'] = str(3 * 1024**3)
+    resource_guard.check_capacity(browser=True)
+    files['memory.max'] = str(3 * 1024**3 + 1)
+    with pytest.raises(RuntimeError, match='上限'):
+        resource_guard.check_capacity(browser=True)
     files['memory.max'] = 'max'
     with pytest.raises(RuntimeError, match='上限'):
         resource_guard.check_capacity(browser=True)
@@ -157,3 +164,220 @@ def test_supply_history_window_preserves_daily_scope(monkeypatch):
     assert run.supply_window(today, 7, date(2026, 6, 23)) == (date(2026, 6, 17), date(2026, 6, 24))
     with pytest.raises(ValueError):
         run.supply_window(today, 7, today)
+
+
+@pytest.mark.anyio
+async def test_probe_window_checks_all_batches_without_ingest(monkeypatch, tmp_path):
+    import importlib.util
+    from pathlib import Path
+    from contextlib import asynccontextmanager
+    from app.core import database, timebase
+    from app.modules.order import jst_paid
+    from scripts import jst_paid_preflight as preflight
+    folder = Path(__file__).resolve().parents[2] / "ops/jst_paid"
+    monkeypatch.syspath_prepend(str(folder))
+    spec = importlib.util.spec_from_file_location("probe", folder / "run.py")
+    probe = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(probe)
+    for hour in (1, 5, 9):
+        with pytest.raises(RuntimeError):
+            probe.check_probe_time(hour)
+    monkeypatch.setattr(sys, "argv", ["run", "--verify-window"])
+    monkeypatch.setitem(sys.modules, "jst_paid_preflight", preflight)
+    monkeypatch.setattr(probe, "check_capacity", Mock())
+    monkeypatch.setattr(probe, "load_crm_environment", Mock())
+    monkeypatch.setattr(timebase, "now_business", lambda: __import__("datetime").datetime(2026, 12, 17, 2))
+    monkeypatch.setattr(database, "engine", Mock(dispose=AsyncMock()))
+    monkeypatch.setattr("sqlalchemy.event.listens_for", lambda *a: lambda fn: fn)
+    ids = list(range(1, 52))
+
+    @asynccontextmanager
+    async def fake_session():
+        yield Mock(scalars=AsyncMock(return_value=Mock(all=lambda: ids)))
+
+    monkeypatch.setattr(database, "SessionLocal", fake_session)
+    monkeypatch.setattr(preflight, "unresolved", AsyncMock(side_effect=lambda group: group))
+    api = AsyncMock(return_value=ids)
+    monkeypatch.setattr(preflight, "browser_candidates", api)
+    ingest = AsyncMock()
+    monkeypatch.setattr(jst_paid, "ingest_export", ingest)
+    batches = []
+
+    def export_batch(batch):
+        batches.append(batch)
+        f = tmp_path / "test.xlsx"
+        f.touch()
+        return f
+
+    def read_export(path, dues):
+        dues.update(dict.fromkeys(batches[-1], 0))
+        return dues.copy()
+
+    monkeypatch.setattr(probe, "export_batch", export_batch)
+    monkeypatch.setattr(jst_paid, "read_export", read_export)
+    await probe.main()
+    assert api.await_args.kwargs["persist"] is False
+    assert list(map(len, batches)) == [50, 1]
+    ingest.assert_not_awaited()
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.anyio
+async def test_single_api_rechecks_only_remaining_before_browser(monkeypatch):
+    from scripts import jst_paid_preflight as guard
+
+    async def gaps(ids, cached=None):
+        if cached is not None:
+            cached[1] = ({"paid_amount": "0"}, set())
+        return {i: set() for i in ids}
+
+    monkeypatch.setattr(guard, "unresolved", gaps)
+    reader = AsyncMock(side_effect=[
+        {"items": [{"order_id": "1", "amount": "5"}], "has_next": False},
+        {"items": [{"order_id": "2", "amount": "0", "paid_amount": "0"}], "has_next": False},
+        {"items": [{"order_id": "3", "is_split": True}], "has_next": False},
+        {"items": [], "has_next": False},
+    ])
+    monkeypatch.setattr(guard, "read_page", reader)
+    assert await guard.browser_candidates({1, 2, 3, 4}, persist=False) == [4]
+    assert [c.args[0].get("o_id") for c in reader.await_args_list] == [None, 2, 3, 4]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("last", [TimeoutError(), {"items": [], "has_next": True},
+    {"items": [{"order_id": "42", "invalid_payment_fields": True}], "has_next": False},
+    {"items": [{"order_id": "42", "amount": "55"}], "has_next": False}])
+async def test_single_api_failure_or_conflict_blocks_web(monkeypatch, last):
+    from scripts import jst_paid_preflight as guard
+    monkeypatch.setattr(guard, "unresolved", AsyncMock(return_value={42: set()}))
+    monkeypatch.setattr(guard, "read_page", AsyncMock(side_effect=[
+        {"items": [{"order_id": "42", "amount": "50"}], "has_next": False}, last]))
+    with pytest.raises((TimeoutError, ValueError)):
+        await guard.browser_candidates({42}, persist=False)
+
+
+@pytest.mark.anyio
+async def test_single_rechecks_bounded_and_fail_closed(monkeypatch):
+    import asyncio
+    from scripts import jst_paid_preflight as guard
+
+    calls = []
+    active = peak = 0
+
+    async def query(params):
+        nonlocal active, peak
+        if "o_id" in params:
+            calls.append(params["o_id"])
+            active += 1
+            peak = max(peak, active)
+            await asyncio.sleep(0)
+            active -= 1
+            if params["o_id"] == 3:
+                raise TimeoutError
+        return {"items": [], "has_next": False}
+
+    ids = set(range(1, 8))
+    monkeypatch.setattr(guard, 'unresolved', AsyncMock(return_value={i: set() for i in ids}))
+    monkeypatch.setattr(guard, 'read_page', query)
+    with pytest.raises(TimeoutError):
+        await guard.browser_candidates(ids, persist=False)
+    assert peak == 2 and active == 0
+    assert calls == [1, 2, 3, 4]
+
+
+def test_verify_single_orders_complete_only():
+    from app.modules.order.jst_order_read import verify_single_orders
+    client = Mock()
+    client._signed_request.return_value = dict(code=0, orders=[], page_index=1, has_next=False)
+    assert verify_single_orders(client, [5, 6])["checked_ids"] == [5, 6]
+    assert client._signed_request.call_count == 2
+    for bad in ([1, 1], [0], list(range(1, 12))):
+        with pytest.raises(ValueError):
+            verify_single_orders(client, bad)
+    client._signed_request.return_value.update(has_next=True)
+    with pytest.raises(ValueError):
+        verify_single_orders(client, [5])
+
+
+@pytest.mark.anyio
+async def test_reuse_single_order_requires_complete_id_ack(monkeypatch):
+    from scripts import jst_paid_preflight as guard
+    monkeypatch.setattr(guard, "unresolved", AsyncMock(return_value={1: set(), 2: set()}))
+    mock = AsyncMock(side_effect=[dict(items=[],has_next=False),
+                                  dict(items=[],has_next=False,checked_ids=[1])])
+    monkeypatch.setattr(guard, "read_page", mock)
+    with pytest.raises(ValueError, match="逐单核对"):
+        await guard.browser_candidates({1,2}, persist=False, reuse_client=True)
+
+
+def test_supply_web_scope_rejects_cancelled_mixed_and_foreign(tmp_path):
+    from scripts.jst_paid_preflight import validate_web_scope
+    from openpyxl import Workbook
+    path = tmp_path / 'check.xlsx'
+    for kind, status, currency in [('普通订单','已发货','人民币'), ('补发订单','已发货','CNY'),
+                                   ('普通订单','已合并','CNY'), ('普通订单','已发货','USD')]:
+        w = Workbook()
+        w.active.append(['内部订单号','订单类型','订单状态','币种'])
+        w.active.append(['123',kind,status,currency])
+        w.save(path)
+        if currency == '人民币':
+            validate_web_scope(path, {123})
+            with pytest.raises(ValueError):
+                validate_web_scope(path, {124})
+        else:
+            with pytest.raises(ValueError):
+                validate_web_scope(path, {123})
+
+
+def test_standalone_paid_script_registers_quote_fk():
+    import subprocess
+    from pathlib import Path
+    subprocess.run([sys.executable, "-c",
+                    "from scripts.jst_paid_preflight import JstOrder; "
+                    "assert {fk.column.table.name for fk in JstOrder.__table__.foreign_keys} >= {'quote_versions'}"],
+                   cwd=Path(__file__).resolve().parents[1], check=True)
+
+
+@pytest.mark.anyio
+async def test_recheck_after_transient_failure_never_skips_api(monkeypatch):
+    from scripts import jst_paid_preflight as guard
+    monkeypatch.setattr(guard.asyncio, "sleep", AsyncMock())
+    reader = AsyncMock(side_effect=[ValueError('聚水潭订单页读取失败，未导入本批'),
+                                    dict(items=[],has_next=False,checked_ids=[1])])
+    monkeypatch.setattr(guard, "read_page", reader)
+    assert await guard.lookup({"verify_o_ids":[1]}, {1}, lambda: None) == {}
+    assert reader.await_count == 2
+
+
+@pytest.mark.anyio
+async def test_negative_replacement_does_not_trigger_browser_or_block_other_receipts(monkeypatch):
+    from scripts import jst_paid_preflight as guard
+    reader = AsyncMock(side_effect=[dict(items=[dict(order_id=1, order_type="补发订单,供销Plus",
+                                                    amount="-35", paid_amount="0")],has_next=False),
+                                    dict(items=[],has_next=False,checked_ids=[2])])
+    monkeypatch.setattr(guard,"read_page",reader)
+    async def gaps(ids, cached=None):
+        return {k:set() for k in ids}
+    monkeypatch.setattr(guard,"unresolved",gaps)
+    assert await guard.browser_candidates({1,2},persist=False,reuse_client=True) == [2]
+
+
+@pytest.mark.anyio
+async def test_missing_tracking_only_accepts_matching_outbound(monkeypatch):
+    from contextlib import asynccontextmanager
+    from scripts import jst_paid_preflight as guard
+    from app.modules.shipment import service
+    slip = Mock(raw={})
+    @asynccontextmanager
+    async def session():
+        yield Mock(execute=AsyncMock(return_value=Mock(all=lambda:[(1,2,'3','way')])),
+                   scalar=AsyncMock(return_value=slip))
+    session.begin=session
+    monkeypatch.setattr(guard,'SessionLocal',session)
+    for tracking in ['wrong','way','way']:
+        reader = AsyncMock(return_value=dict(page=1,has_next=False,records=[
+            dict(io_id=1,o_id=2,shop_id='3',status='Confirmed',l_id=tracking)]))
+        monkeypatch.setattr(service,'_read_page_default',reader)
+        expected = int(tracking == 'way' and not slip.raw)
+        assert await guard.refresh_split_tracking([2]) == expected
+    assert slip.raw == {'l_id':'way'}

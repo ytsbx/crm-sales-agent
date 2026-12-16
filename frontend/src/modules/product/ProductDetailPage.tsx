@@ -154,6 +154,7 @@ export default function ProductDetailPage() {
   }
 
   const regularSkus = skuQuery.isError ? [] : (skuQuery.data ?? []).filter(sku => !sku.jst_bundle_code)
+  const bundleSkuCount = skuQuery.isSuccess ? skuQuery.data.length - regularSkus.length : 0
   const cardSku = regularSkus.find(sku => sku.id === targetSku?.id) ?? regularSkus[0]
   const changeTab = (tab: string, sku?: Sku) => {
     const next = new URLSearchParams(searchParams)
@@ -307,7 +308,8 @@ export default function ProductDetailPage() {
         title={displayName(product.display_name || product.name)}
         meta={
           <>
-            <span>SKU 数：{product.sku_count}</span>
+            {skuQuery.isSuccess && <span>规格 SKU：{regularSkus.length}</span>}
+            {bundleSkuCount > 0 && <span>套装 SKU：{bundleSkuCount}</span>}
             <span>创建时间：{formatBeijingTime(product.created_at)}</span>
           </>
         }
@@ -352,7 +354,7 @@ export default function ProductDetailPage() {
           rowKey="id"
           rowClassName={(record: SkuWithWarehouses) => record.sku_code === targetSkuCode ? 'product-sku-row-target' : ''}
           pagination={false}
-          empty={emptyTextNode(skuQuery, '暂无已同步 SKU')}
+          empty={emptyTextNode(skuQuery, bundleSkuCount > 0 ? '该产品仅有套装，请查看「组合套装」' : '暂无已同步 SKU')}
           scroll={{ x: skuColumns.reduce((width, column) => width + column.width, 0) }}
         />
       </SectionCard>

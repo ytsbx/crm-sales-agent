@@ -61,6 +61,7 @@ class JstOrder(Base):
 
 
 ORDER_FIELDS = (
+    "sales_review", "source_group", "split_receipt", "split_tracking", "merged_split", "replacement_only",
     "shop", "shop_id", "status", "order_type", "buyer_id", "distributor_id", "sales_staff_name",
     "amount", "freight", "paid_amount", "paid_at", "unsupported_currency", "distributor_name",
     "service_parent_id", "service_case_id",
@@ -103,6 +104,15 @@ async def import_orders(session, records: list[dict], *, captured_at: datetime, 
         }
     insert = sqlite_insert if session.get_bind().dialect.name == "sqlite" else pg_insert
     db_rows = list(dedup.values())
+    # Keep independently verified figures across identical order refreshes.
+    reviewing = [oid for oid, item in dedup.items() if item["payload"].get("sales_review")]
+    for offset in range(0, len(reviewing), 500):
+        previous = await session.execute(select(JstOrder.order_id, JstOrder.payload).where(
+            JstOrder.order_id.in_(reviewing[offset:offset+500])))
+        for oid, old in previous.all():
+            new = dedup[oid]["payload"]
+            if old.get("sales_review") == new["sales_review"] and old.get("verified_sales"):
+                new["verified_sales"] = old["verified_sales"]
     changed = 0
     for offset in range(0, len(db_rows), 500):
         stmt = insert(JstOrder).values(db_rows[offset:offset + 500])

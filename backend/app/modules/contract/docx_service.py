@@ -68,6 +68,14 @@ def _fmt(value: Decimal) -> str:
     return f"{value:,.2f}"
 
 
+def _format_quantity(value: Decimal) -> str:
+    """只清理小数位的尾零，保留整数位。"""
+    if not value:
+        return "0"
+    text = format(value, "f")
+    return text.rstrip("0").rstrip(".") if "." in text else text
+
+
 def build_items(raw_items: list[dict]) -> list[dict]:
     """把明细整理成模板行需要的七列，并算出每行金额。
 
@@ -85,7 +93,7 @@ def build_items(raw_items: list[dict]) -> list[dict]:
                 "产品编码": (item.get("产品编码") or "").strip(),
                 "规格型号": (item.get("规格型号") or "").strip(),
                 "不含税单价": format(price, "f"),
-                "数量": f"{qty.normalize():f}".rstrip("0").rstrip(".") if qty else "0",
+                "数量": _format_quantity(qty),
                 "单项金额": _fmt(amount),
                 "产品备注": (item.get("产品备注") or "").strip(),
                 "_amount": amount,
@@ -169,7 +177,7 @@ def build_context(
     sources["合同编号"] = "手填"
     calc(
         "合计数量",
-        f"{total_qty.normalize():f}".rstrip("0").rstrip(".") if total_qty else "0",
+        _format_quantity(total_qty),
     )
     calc("不含税总金额", _fmt(total_amount))
     calc("税费金额", _fmt(tax))

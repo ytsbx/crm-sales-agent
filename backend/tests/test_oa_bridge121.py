@@ -1,0 +1,366 @@
+import json
+import time
+from datetime import UTC, datetime
+from types import SimpleNamespace as NS
+from urllib.parse import parse_qs, urlsplit
+from uuid import uuid4
+from hashlib import sha256
+
+import httpx
+import httpx2
+import jwt
+import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
+from pydantic import SecretStr
+from sqlalchemy import select
+
+from app.core.config import settings as cfg
+from app.core.errors import AppError
+from app.modules.oa import evidence, oidc, tasks
+from app.modules.task.model import Task, OaTaskEvent
+from tests.conftest import SyncSessionAsAsync
+
+pytestmark = pytest.mark.anyio
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "ok",
+        "state",
+        "nonce",
+        "issuer",
+        "aud",
+        "expired",
+        "tenant_id",
+        "sub",
+        "version",
+        "revoked",
+        "timeout",
+        "signature",
+    ],
+)
+async def test_login(monkeypatch, case):
+    issuer, tenant, subject = "https://oa.invalid", str(uuid4()), str(uuid4())
+    for k, v in dict(
+        oa_oidc_enabled=True,
+        oa_oidc_client_id="crm-web-test",
+        oa_oidc_issuer=issuer,
+        oa_oidc_client_secret=SecretStr("secret"),
+        oa_sso_service_token=SecretStr("s05"),
+        oa_tenant_id=tenant,
+        oa_oidc_callback="https://crm.invalid/sso/callback",
+        oa_oidc_bindings={f"{issuer}|{tenant}|{subject}": 123},
+    ).items():
+        monkeypatch.setattr(cfg, k, v)
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    public = jwt.algorithms.RSAAlgorithm.to_jwk(key.public_key(), as_dict=True)
+
+    def serve(req):
+        if req.url.path == "/.well-known/openid-configuration":
+            body = dict(
+                issuer=issuer,
+                authorization_endpoint=issuer + "/authorize",
+                token_endpoint=issuer + "/token",
+                jwks_uri=issuer + "/keys",
+            )
+        elif req.url.path == "/token":
+            assert req.headers["authorization"].startswith("Basic ")
+            assert b"code_verifier=" in req.content
+            claims = dict(
+                sub=subject,
+                sid=str(uuid4()),
+                tenant_id=tenant,
+                auth_version=1,
+                nonce=query["nonce"][0],
+                iat=int(time.time()),
+                exp=int(time.time()) + 60,
+                iss=issuer,
+                aud="crm-web-test",
+            )
+            if case in ("nonce", "issuer", "aud", "tenant_id", "sub"):
+                claims["iss" if case == "issuer" else case] = "wrong"
+            if case == "expired":
+                claims["exp"] = 1
+            signing = (
+                key
+                if case != "signature"
+                else rsa.generate_private_key(public_exponent=65537, key_size=2048)
+            )
+            body = dict(
+                access_token="demo",
+                token_type="Bearer",
+                id_token=jwt.encode(claims, signing, algorithm="RS256", headers={"kid": "1"}),
+            )
+        elif req.url.path == "/keys":
+            body = dict(keys=[dict(public, kid="1")])
+        else:
+            assert req.url.path == "/api/v1/sso/session-check"
+            assert req.headers["authorization"] == "Bearer s05"
+            assert json.loads(req.content)["subject"] == subject
+            if case == "timeout":
+                raise httpx.ReadTimeout("timeout")
+            body = dict(active=case != "revoked", current_version=2 if case == "version" else 1)
+        return httpx.Response(200, json=body)
+
+    async def handle(self, request):
+        return serve(request)
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", handle)
+
+    async def exchange(self, request):
+        result = serve(request)
+        return httpx2.Response(200, json=result.json())
+
+    monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", exchange)
+    response = await oidc.start("/tasks/7")
+    query = parse_qs(urlsplit(response.headers["location"]).query)
+    assert query["code_challenge_method"] == ["S256"]
+    request = NS(cookies={oidc.COOKIE: response.headers["set-cookie"].split(";")[0].split("=", 1)[1]})
+    call = oidc.exchange(request, "code", "wrong" if case == "state" else query["state"][0])
+    if case == "ok":
+        user, identity, path = await call
+        assert (user, path) == (123, "/tasks/7")
+        assert identity["subject"] == subject
+    else:
+        with pytest.raises(AppError) as err:
+            await call
+        assert err.value.http_status == (503 if case == "timeout" else 401)
+
+
+async def test_followup(db_session, monkeypatch):
+    monkeypatch.setattr(cfg, "oa_task_source", "urn:tongxu:demo:crm")
+    monkeypatch.setattr(cfg, "oa_task_scope", "sales")
+    monkeypatch.setattr(cfg, "oa_task_lookup_token", SecretStr("lookup"))
+    for table in (Task, OaTaskEvent):
+        table.__table__.create(db_session.get_bind(), checkfirst=True)
+    task = Task(id=7, task_type="followup", customer_id=9, title="private", owner_id=8, status="pending")
+    db_session.add(task)
+    db_session.flush()
+    task.owner_id = 9
+    db_session.flush()
+    task.status = "done"
+    db_session.flush()
+    rows = db_session.scalars(select(OaTaskEvent).order_by(OaTaskEvent.id)).all()
+    assert [r.revision for r in rows] == [1, 2, 3]
+    assert len({r.body["id"] for r in rows}) == 3
+    assert "private" not in json.dumps(rows[-1].body)
+    request = NS(headers={"authorization": "Bearer lookup"})
+    assert await tasks.lookup(7, request, SyncSessionAsAsync(db_session)) == rows[-1].body["data"]
+    assert rows[-1].body["data"]["result_ref"] == "task-7-r3"
+    row = rows[0]
+    sent = []
+
+    def serve(req):
+        if req.method == "POST":
+            assert req.headers["Idempotency-Key"] == row.body["id"]
+            sent.append(req.content)
+            status = "received"
+        else:
+            if len(sent) == 1:
+                return httpx.Response(404)
+            status = "applied"
+        return httpx.Response(
+            200,
+            json=dict(
+                source=cfg.oa_task_source,
+                tenant_id="demo",
+                id=row.body["id"],
+                processing_status=status,
+                receipt_id="receipt",
+            ),
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(serve)) as client:
+        for i in range(3):
+            await tasks.transmit(client, row)
+    assert len(sent) == 2 and sent[0] == sent[1] and row.state == "applied"
+    db_session.rollback()
+    assert db_session.scalar(select(OaTaskEvent)) is None
+
+
+@pytest.mark.parametrize(
+    "case", ["whole", "staged", "missing", "duplicate", "wrong", "withdrawn", "stale", "other", "timeout", "version", "expired", "future", "wrong_ref"]
+)
+async def test_release(monkeypatch, case):
+    mode = "whole" if case == "whole" else "staged"
+    policy = dict(
+        kind="inquiry",
+        mode=mode,
+        template_version=1,
+        stages=[] if mode == "whole" else ["sample", "quotation"],
+    )
+    template = str(uuid4())
+    for k, v in dict(
+        oa_base_url="https://oa.invalid",
+        oa_approval_evidence_token=SecretStr("demo"),
+        oa_tenant_id="demo",
+        oa_approval_evidence_templates={template: policy},
+        oa_design_bindings={
+            "inquiry-5-v2": dict(
+                design_id="d",
+                design_version=2,
+                round_no=1,
+                unit="套",
+                request_source="crm",
+                file_sha256=[sha256(b"design").hexdigest()],
+            )
+        },
+    ).items():
+        monkeypatch.setattr(cfg, k, v)
+    row = NS(
+        oa_type="inquiry",
+        inquiry_id=5,
+        inquiry_version=2,
+        submit_round=3,
+        instance_id=str(uuid4()),
+        process_code=template,
+        oa_evidence=None,
+        status="pending",
+        idempotency_key="crm-inquiry-5-3",
+    )
+    payload = {}
+    await evidence.prepare(
+        None,
+        NS(id=5, title="T", description="demo", quantity=2, customer_id=7),
+        row,
+        payload,
+        NS(files={"f": (1, "demo", b"design", None)}),
+    )
+    assert row.oa_evidence["snapshot"]["round_no"] == 1 and payload["evidence"]["round_no"] == 3
+    result = dict(
+        **payload["evidence"],
+        approval_id=row.instance_id,
+        external_ref=row.idempotency_key,
+        revision=4,
+        mode=mode,
+        evidence_ref="demo",
+        verified_at=datetime.now(UTC).isoformat(),
+        state="approved" if mode == "whole" else "pending",
+        stages=[
+            dict(stage_code=k, state="approved" if k == "quotation" else "pending")
+            for k in policy["stages"]
+        ],
+    )
+    if case == "missing":
+        result["stages"].pop()
+    if case == "duplicate":
+        result["stages"].append(result["stages"][1])
+    if case == "wrong":
+        result["intent_hash"] = "0" * 64
+    if case == "withdrawn":
+        result["state"] = "withdrawn"
+    if case == "stale":
+        result["round_no"] = 1
+
+    if case == "version":
+        result["business_version"] += 1
+    if case in ("expired", "future"):
+        result["verified_at"] = datetime.fromtimestamp(
+            time.time() + (180 if case == "future" else -180), UTC
+        ).isoformat()
+    if case == "wrong_ref":
+        result["external_ref"] = "crm-inquiry-5-1"
+
+    async def handle(self, req):
+        assert req.url.params["intent_hash"] == payload["evidence"]["intent_hash"]
+        if case == "timeout":
+            raise httpx.ReadTimeout("timeout")
+        return httpx.Response(200, json=result)
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", handle)
+    call = evidence.verify(row, "sample" if case == "other" else "quotation")
+    if case in ("whole", "staged"):
+        assert await call
+    else:
+        with pytest.raises(AppError):
+            await call
+
+
+@pytest.mark.parametrize("required", [False, True])
+async def test_old_login_and_session_cutover(db_session, monkeypatch, required):
+    from app.modules.auth.model import LoginSession
+    from app.modules.auth.session import open_session, load_active_session
+    LoginSession.__table__.create(db_session.get_bind(), checkfirst=True)
+    db = SyncSessionAsAsync(db_session)
+    old = await open_session(db, 7)
+    sid = old.sid
+    monkeypatch.setattr(cfg, "oa_oidc_required", required)
+    if required:
+        with pytest.raises(AppError):
+            await open_session(db, 7)
+        with pytest.raises(AppError):
+            await load_active_session(db, sid, 7)
+        assert old.status == "revoked"
+    else:
+        assert await load_active_session(db, sid, 7) == old
+
+
+async def test_two_devices(db_session, monkeypatch):
+    from app.modules.auth.model import LoginSession
+    from app.modules.auth.session import open_session, load_active_session
+    LoginSession.__table__.create(db_session.get_bind(), checkfirst=True)
+    db = SyncSessionAsAsync(db_session)
+    a = await open_session(db, 7, oa_identity={"sid": "a"})
+    b = await open_session(db, 7, oa_identity={"sid": "b"})
+    revoked = {"a"}
+
+    async def check(identity, user_id):
+        if identity["sid"] in revoked:
+            raise oidc.denied()
+
+    monkeypatch.setattr(oidc, "check_session", check)
+    with pytest.raises(AppError):
+        await load_active_session(db, a.sid, 7, for_refresh=True)
+    assert a.status == "revoked"
+    assert await load_active_session(db, b.sid, 7) == b
+    revoked.add("b")
+    with pytest.raises(AppError):
+        await load_active_session(db, b.sid, 7)
+    assert b.status == "revoked"
+
+
+async def test_registered_kind_never_falls_back(monkeypatch):
+    monkeypatch.setattr(cfg, "oa_approval_evidence_templates", {"current": {"kind": "sample"}})
+    with pytest.raises(AppError):
+        await evidence.verify(NS(process_code="old", oa_type="sample", oa_evidence=None), "sample")
+    assert not await evidence.verify(NS(process_code="other", oa_type="inquiry", oa_evidence=None), "quotation")
+
+
+async def test_task_link_rechecks_assignee_even_with_team_scope(db_session, monkeypatch):
+    from app.modules.task import router
+    task = Task(id=7, task_type="followup", customer_id=9, title="test", owner_id=9, status="pending")
+
+    async def visible(*args):
+        return task
+
+    monkeypatch.setattr(router, "_visible_task", visible)
+    with pytest.raises(AppError) as exc:
+        await router.get_task(7, NS(id=8), SyncSessionAsAsync(db_session), oa_entry=True)
+    assert exc.value.http_status == 404
+
+
+@pytest.mark.parametrize("state", ["doing", "cancelled"])
+async def test_lookup_permissions_and_latest_state(db_session, monkeypatch, state):
+    from fastapi import HTTPException
+    monkeypatch.setattr(cfg, "oa_task_source", "urn:tongxu:demo:crm")
+    monkeypatch.setattr(cfg, "oa_task_scope", "sales")
+    monkeypatch.setattr(cfg, "oa_task_lookup_token", SecretStr("lookup"))
+    for model in (Task, OaTaskEvent):
+        model.__table__.create(db_session.get_bind(), checkfirst=True)
+    task = Task(id=7, task_type="followup", customer_id=9, title="private", owner_id=8, status="pending")
+    db_session.add(task)
+    db_session.flush()
+    task.status = state
+    db_session.flush()
+    session = SyncSessionAsAsync(db_session)
+    with pytest.raises(HTTPException) as exc:
+        await tasks.lookup(7, NS(headers={}), session)
+    assert exc.value.status_code == 401
+    req = NS(headers={"authorization": "Bearer lookup"})
+    data = await tasks.lookup(7, req, session)
+    assert (data["revision"], data["status"]) == (2, tasks.STATUSES[state])
+    monkeypatch.setattr(cfg, "oa_task_assignees", {8: "changed"})
+    with pytest.raises(HTTPException) as exc:
+        await tasks.lookup(7, req, session)
+    assert exc.value.status_code == 409

@@ -1,5 +1,6 @@
 """Formal business actions require the latest approval, never a cached UI status."""
 from sqlalchemy import select
+from app.modules.oa.evidence import verify
 from app.core.errors import AppError, ErrorCode
 from app.modules.dingtalk.model import OaInstance
 
@@ -12,6 +13,8 @@ async def require_latest_approved(session, *, kind, business_id, version=None, r
         query = query.where(OaInstance.provider == provider)
     row = (await session.execute(query.order_by(OaInstance.submit_round.desc(), OaInstance.id.desc()).limit(1))).scalars().first()
     label = {'inquiry': '定制询价', 'sample': '打样', 'contract': '合同'}[kind]
+    if row and release_stage and await verify(row, release_stage):
+        return row
     if row and release_stage:
         # 实测结论（2026-11-25）：现行天初模板是单节点/两节点流程，不产出
         # business_stages 摘要（无 sample_review 节点、"是否通过+报价方案"字段），
@@ -46,6 +49,14 @@ async def require_inquiry_items_approved(session, items):
             row = (await session.execute(select(OaInstance).where(
                 OaInstance.oa_type == 'inquiry', OaInstance.inquiry_id == identity
             ).order_by(OaInstance.submit_round.desc(), OaInstance.id.desc()).limit(1))).scalars().first()
+            if row and (row.oa_evidence or row.process_code in settings.oa_approval_evidence_templates):
+                from app.modules.inquiry.model import CustomInquiry
+                inquiry = await session.get(CustomInquiry, identity)
+                if (not inquiry or inquiry.deleted_at or inquiry.superseded_at
+                        or inquiry.version != row.inquiry_version):
+                    raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "询价已失效，请核对最新版本", 422)
+            if row and await verify(row, "quotation"):
+                continue
             stages = (row.result or {}).get('business_stages') if row else None
             if not isinstance(stages, dict) or not stages:
                 # 现行模板无阶段摘要：整单通过即可（2026-11-25 实测）。

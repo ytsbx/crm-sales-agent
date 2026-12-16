@@ -5690,6 +5690,34 @@ table:not(.semi-table) td {
   background: var(--crm-surface-low);
 }
 .settings-content .settings-toolbar > * { max-width: 100%; }
+/* 审计日期区间：两端均能完整显示 YYYY-MM-DD，空间不足时整体换行。 */
+.settings-toolbar .audit-log-range {
+  width: 288px;
+  flex: none;
+}
+.audit-log-range .semi-datepicker-range-input {
+  height: 36px;
+  align-items: center;
+  background: var(--crm-surface);
+  border: 1px solid var(--crm-outline);
+}
+.audit-log-range .semi-datepicker-range-input:focus-within {
+  border-color: var(--crm-primary);
+}
+.audit-log-range .semi-datepicker-range-input-wrapper {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  align-items: center;
+}
+.audit-log-range .semi-input-wrapper {
+  min-height: 0;
+  height: 100%;
+}
+.audit-log-range .semi-input-wrapper .semi-input {
+  padding-inline: 2px;
+  text-align: center;
+}
 .settings-content .settings-list-table {
   border: 1px solid var(--crm-border);
   border-radius: 8px;
@@ -10855,10 +10883,6 @@ table:not(.semi-table) td.cell-right {
   from { opacity: 0; transform: translateY(-3px) scale(.985); }
   to   { opacity: 1; transform: none; }
 }
-@keyframes crm-sheet-in {
-  from { opacity: 0; transform: translateX(18px); }
-  to   { opacity: 1; transform: none; }
-}
 @keyframes crm-toast-in {
   from { opacity: 0; transform: translateY(-8px) scale(.985); }
   to   { opacity: 1; transform: none; }
@@ -10875,11 +10899,6 @@ table:not(.semi-table) td.cell-right {
 .semi-select-option-list {
   animation: crm-pop-in 160ms cubic-bezier(.22, 1, .36, 1) both;
   transform-origin: center top;
-}
-
-/* 右滑抽屉（审计日志、AI 助手）：从右侧滑入，和「划出来」的预期一致 */
-.semi-sidesheet-inner {
-  animation: crm-sheet-in 220ms cubic-bezier(.22, 1, .36, 1) both;
 }
 
 /* 站内提示：从页签栏下方落下来，而不是凭空盖在标题上 */
@@ -12204,4 +12223,27 @@ table:not(.semi-table) td.cell-right {
   display: inline-flex;
   padding: 0;
   vertical-align: middle;
+}
+
+/* 工作台概览：金额卡比任务卡多留一列数字的空间。 */
+.wb-overview.kpi-grid > .kpi-card {
+  min-width: 0;
+  padding: 18px 16px;
+  container-type: inline-size;
+}
+.wb-overview .kpi-value {
+  font-size: clamp(18px, 13cqi, 28px);
+  letter-spacing: -.5px;
+  white-space: nowrap;
+}
+.wb-overview .kpi-value-long { font-size: min(11cqi, 24px); }
+.wb-overview .kpi-value-xlong { font-size: min(9cqi, 21px); }
+.wb-overview .chip { white-space: normal; }
+@media (min-width: 1501px) {
+  .wb-overview.kpi-cols-6 {
+    grid-template-columns: .85fr 1fr .85fr 1.2fr 1.2fr 1fr;
+  }
+}
+.wb-overview.kpi-cols-3 {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
 }

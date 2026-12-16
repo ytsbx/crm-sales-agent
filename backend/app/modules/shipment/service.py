@@ -272,33 +272,8 @@ def _distributor_key_present():
     return or_(~_without_distributor_key(), func.coalesce(JstShipment.buyer_id, "") == "")
 
 
-async def _unique_named_customer(session, row):
-    """Only match a buyer identity, never a store, salesperson or shipping recipient."""
-    drp = _text(row.get("drp_co_id_from"))
-    if drp:
-        name = await session.scalar(select(JstDrpPartner.name).where(JstDrpPartner.drp_co_id == drp))
-        basis = "distributor_name"
-    elif (_text(row.get("buyer_id")) and SUPPLY_KEYWORD not in (row.get("order_type") or "")
-          and any((_text(row.get("shop_name")) or "").startswith(p.strip())
-                  for p in settings.jst_shipment_offline_prefixes.split(",") if p.strip())):
-        name = row.get("shop_buyer_id")
-        basis = "buyer_name"
-    else:
-        return None, None
-    name = _text(name)
-    if (not name or len(name) < 2 or name.isdecimal() or "*" in name
-            or name in {"未知", "匿名", "散客", "个人", "默认客户", "零售客户", "线下客户",
-                        _text(row.get("shop_name")), _text(row.get("order_staff_name"))}):
-        return None, None
-    candidates = (await session.execute(select(Customer.id, Customer.name, Customer.status)
-        .where(Customer.deleted_at.is_(None), or_(Customer.name == name, Customer.short_name == name))
-        .limit(2))).all()
-    if len(candidates) == 1 and candidates[0][1:] == (name, "active"):
-        return candidates[0][0], basis
-    return None, None
-
-
 async def resolve_customer(session: AsyncSession, row: dict) -> tuple[int | None, str | None]:
+    # 首次关联由业务员或管理员确认，同名不能代替已确认的编号绑定。
     drp_key = _text(row.get("drp_co_id_from"))
     if drp_key and (settings.jst_shipment_drp_keyword in (_text(row.get("order_type")) or "") or not _text(row.get("buyer_id"))):
         link = (
@@ -407,8 +382,6 @@ async def upsert_shipment(session: AsyncSession, row: dict, *, now: datetime) ->
     # 归属：人工认领过的客户/业务员不被重拉覆盖；其余按单上字段+对照表重算
     if existing.attribution_status != ATTR_CLAIMED:
         customer_id, basis = await resolve_customer(session, row)
-        if customer_id is None and outcome == "inserted" and existing.status not in BOARD_VOID_STATUSES:
-            customer_id, basis = await _unique_named_customer(session, row)
         # 已归属的批次不随新建对照改挂。更正客户走人工改挂入口。
         if existing.customer_id is None:
             existing.customer_id = customer_id
@@ -1701,9 +1674,12 @@ def _board_filters(owner_ids: list[int] | None) -> list:
     from app.modules.order.jst_order_read import service_order_filter
 
     # Both sources can arrive first. Keep physical movements in the ledger only.
-    replacements = select(JstOrder.order_id).where(service_order_filter(JstOrder.payload["order_type"].as_string()))
+    excluded = select(JstOrder.order_id).where(or_(
+        service_order_filter(JstOrder.payload["order_type"].as_string()),
+        JstOrder.payload["status"].as_string().in_((*BOARD_VOID_STATUSES, "Merged")),
+    ))
     filters = [JstShipment.status.notin_(BOARD_VOID_STATUSES), ~service_order_filter(JstShipment.order_type),
-               or_(JstShipment.o_id.is_(None), JstShipment.o_id.notin_(replacements))]
+               or_(JstShipment.o_id.is_(None), JstShipment.o_id.notin_(excluded))]
     if owner_ids is not None:
         filters.append(JstShipment.sales_owner_id.in_(owner_ids))
     return filters
@@ -1815,6 +1791,51 @@ async def _board_rankings(
     return result
 
 
+async def _verified_split_dues(session, rows, snapshots, first, supply):
+    from app.modules.order.jst_order_store import JstOrder
+    from app.modules.order.jst_paid import paid_value
+    candidates = {}
+    for r in rows:
+        d = snapshots.get(r.o_id, {})
+        if (r.o_id in supply and first.get(r.o_id) == r.id and r.status == "Confirmed"
+                and r.io_date and d.get("is_split") and not d.get("original_order_id")
+                and d.get("status") == "Sent" and not d.get("unsupported_currency")
+                and d.get("currency") in (None, "", "CNY", "RMB") and not d.get("service_parent_id")
+                and d.get("source_group") and d.get("split_receipt") and d.get("split_tracking")
+                and d["split_tracking"] == str((r.raw or {}).get("l_id") or "")
+                and str(r.shop_id) == str(d.get("shop_id"))
+                and paid_value(d.get("amount")) is not None
+                and paid_value(d["amount"]) == paid_value(d.get("paid_amount"))):
+            candidates[r.o_id] = d
+    if not candidates:
+        return {}
+    # Check outside the requested day as well. A linked sibling replaces fallback counting.
+    receipts = {d["split_receipt"] for d in candidates.values()}
+    groups = {d["source_group"] for d in candidates.values()}
+    tracking = {d["split_tracking"] for d in candidates.values()}
+    p = JstOrder.payload
+    others = (await session.execute(select(JstOrder.order_id, p).where(or_(
+        p["split_receipt"].as_string().in_(receipts), p["source_group"].as_string().in_(groups)
+    )))).all()
+    parents = {oid for oid, v in others if not v.get("is_split")}
+    shipped_parents = set((await session.scalars(select(JstShipment.o_id).where(
+        JstShipment.o_id.in_(parents), *_board_filters(None),
+        func.trim(func.coalesce(_board_created_column(), "")) != ""
+    ))).all()) if parents else set()
+    shipments = (await session.execute(select(JstShipment.o_id, JstShipment.raw["l_id"].as_string())
+        .where(JstShipment.raw["l_id"].as_string().in_(tracking), *_board_filters(None)))).all()
+    result = {}
+    for oid, d in candidates.items():
+        if any(other != oid and number == d["split_tracking"] for other, number in shipments):
+            continue
+        if any(other != oid and (v.get("split_receipt") == d["split_receipt"] or
+               (v.get("source_group") == d["source_group"] and
+                (d.get("merged_split") or v.get("merged_split") or v.get("original_order_id") or other in shipped_parents))) for other, v in others):
+            continue
+        result[oid] = paid_value(d["amount"])
+    return result
+
+
 async def _board_amounts(session: AsyncSession, rows: list[JstShipment]):
     from app.modules.order.jst_order_store import JstOrder, original_order_id, shipment_order_key
     from app.modules.order.jst_paid import performance_due, exported_supply_totals
@@ -1856,6 +1877,9 @@ async def _board_amounts(session: AsyncSession, rows: list[JstShipment]):
             first_by_root.setdefault(root, sid)
         first_shipments = {oid: first_by_root[root] for oid, root in order_keys.items() if root in first_by_root}
 
+    amounts.update(await _verified_split_dues(session, rows, snapshots, first_shipments, supply))
+    from app.modules.order.jst_sales_review import apply_sales
+    await apply_sales(session, snapshots, amounts)
     for row in rows:
         if str((row.raw or {}).get("currency") or "").strip().upper() not in ("", "CNY", "RMB"):
             continue

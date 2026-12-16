@@ -17,7 +17,7 @@ def guard():
     if not group.endswith('/crm-jst-freight.service'):
         raise RuntimeError('运费采集必须在限额服务中运行')
     cap = (Path('/sys/fs/cgroup') / group.lstrip('/') / 'memory.max').read_text().strip()
-    if not cap.isdigit() or not 0 < int(cap) <= 1024**3:
+    if not cap.isdigit() or not 0 < int(cap) <= 3 * 1024**3:
         raise RuntimeError('运费采集内存上限未生效')
     sys.path.insert(0, '/opt/crm-jst-browser-login')
     from resource_guard import check_capacity
@@ -28,7 +28,7 @@ def read_server(_browser, start, end):
     guard()
     check_night_window()
     result = subprocess.run(
-        ['runuser','-u','crm-jst-browser','--','env','HOME=/var/lib/crm-jst-browser',
+        ['/usr/sbin/runuser','-u','crm-jst-browser','--','env','HOME=/var/lib/crm-jst-browser',
          '/usr/bin/node',str(HERE/'report.cjs'),str(start),str(end)],
         cwd=HERE,env={'PATH':'/usr/local/bin:/usr/bin:/bin','LANG':'C.UTF-8'},
         capture_output=True, timeout=2400, check=True)

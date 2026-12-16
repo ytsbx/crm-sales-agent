@@ -92,6 +92,10 @@ def _visible_roots(owner_ids, order_no=None):
         (JstOrder.payload["is_split"].as_boolean().is_(True) & original_order_id().is_(None)).label("unlinked_split"),
     ).outerjoin(JstOrder, JstOrder.order_id == JstShipment.o_id)
         .where(*confirmed_outbound_filters(), JstShipment.o_id.is_not(None),
+               ~((JstOrder.payload["replacement_only"].as_boolean().is_(True))
+                 & func.coalesce(JstShipment.order_type, "").contains("补发订单")
+                 & (JstOrder.payload["service_parent_id"].as_string().is_not(None))
+                 & (JstOrder.payload["service_case_id"].as_string().is_not(None))),
                physical_status.is_(None) | physical_status.not_in(CANCELLED)))
     if order_no:
         batches = batches.where(key == int(order_no))
@@ -154,6 +158,19 @@ async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details):
         .where(JstOrder.order_id.in_(ids), JstOrder.quote_version_id.is_not(None))
     )).all()}
 
+    # Only accept the same independent payment and tracking proof as the sales board.
+    # A real parent link always takes priority. Never add up child or shipment payments.
+    if unlinked_roots:
+        from app.modules.shipment.service import _verified_split_dues
+        singles = {oid for oid in unlinked_roots if len(batch_map[oid]) == 1}
+        slips = (await session.scalars(select(JstShipment).where(
+            JstShipment.o_id.in_(singles), *confirmed_outbound_filters(),
+            JstShipment.order_type.contains("供销"),
+        ))).all()
+        verified = await _verified_split_dues(session, slips, snapshots,
+                                              {row.o_id: row.id for row in slips}, singles)
+        unlinked_roots.difference_update(verified)
+
     # Explicit historical links are the only basis for including CRM-confirmed receipts.
     # A child previously linked by finance resolves to the same root as its shipments.
     linked_root = func.coalesce(original_order_id(), JstOrder.order_id)
@@ -199,21 +216,24 @@ async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details):
             issues.append("聚水潭整单应付待核")
         if root in unlinked_roots:
             amount = None
-            issues.append("拆单尚未核对到聚水潭原订单")
+            due = paid_value(snapshot.get("amount"))
+            paid = paid_value(snapshot.get("paid_amount"))
+            if not invalid_currency and due is not None and paid is not None and paid > due:
+                issues.append(f"拆单实付异常，应付 ¥{due:,.2f}，聚水潭实付 ¥{paid:,.2f}，未计入回款")
+            else:
+                issues.append("拆单尚未核对到聚水潭原订单")
         ids_for_customer = {batch.customer_id for batch in source}
         customer_id = next(iter(ids_for_customer)) if len(ids_for_customer) == 1 else None
         customer_name = customers.get(customer_id)
-        if not customer_name:
-            issues.append("出库客户归属待核")
         order = linked[root][0] if len(linked[root]) == 1 else None
-        may_read_payment = bool(customer_name) and root not in unlinked_roots and not invalid_currency
+        may_read_payment = root not in unlinked_roots and not invalid_currency
         jst_received = None
         received = None
         received_source = None
         legacy_amount = None
         legacy_order_id = None
         if linked[root]:
-            if (order is None or order.status == "cancelled" or order.currency != "CNY"
+            if (not customer_name or order is None or order.status == "cancelled" or order.currency != "CNY"
                 or customer_id != order.customer_id
                 or (owner_ids is not None and order.owner_id not in owner_ids)):
                 may_read_payment = False
@@ -254,7 +274,7 @@ async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details):
             order_freight = money(snapshot.get("freight"))
             quote_customer, frozen_freight = linked_quotes.get(root, (None, None))
             legacy_quote = legacy_order_id and order.quote_version_id
-            if legacy_quote or (not linked[root] and quote_customer == customer_id):
+            if legacy_quote or (customer_name and not linked[root] and quote_customer == customer_id):
                 quoted_freight = money(order.logistics_amount if legacy_quote else frozen_freight)
                 if quoted_freight is None:
                     freight_note = "报价运费未留存"

@@ -223,6 +223,10 @@ async def _guard_task_field(
             f"请刷新后重试；本次{action}未生效",
         )
     await session.refresh(task)
+    from app.core.config import settings
+    from app.modules.oa.tasks import capture
+    if settings.oa_task_source and task.task_type == "followup":
+        await session.run_sync(lambda db: capture(None, db.connection(), task))
 
 
 async def _reserialize_fresh(session: AsyncSession, task: Task, owner_name=None) -> dict:
@@ -843,9 +847,12 @@ async def get_task(
     task_id: int,
     user: CurrentUser = Depends(require_permission("task:view")),
     session: AsyncSession = Depends(get_db),
+    oa_entry: bool = False,
 ):
-    """单条任务详情。"""
+    """单条任务详情。OA 外部待办仅允许当前经办人从原链接办理。"""
     task = await _visible_task(session, user, task_id)
+    if oa_entry and (task.owner_id != user.id or task.task_type != "followup" or not task.customer_id):
+        raise AppError(ErrorCode.NOT_FOUND, "待办已改派或不可用", 404)
     owners = (
         await session.execute(select(User.name).where(User.id == task.owner_id))
     ).scalar_one_or_none() if task.owner_id else None

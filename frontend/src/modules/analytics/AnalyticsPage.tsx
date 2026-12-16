@@ -332,7 +332,7 @@ export default function AnalyticsPage() {
 
   return (
     <div className="page-container analytics-page">
-      <PageHeader title="数据分析" subtitle="聚水潭订单净额、报价、客户与销售目标" />
+      <PageHeader title="数据分析" subtitle="聚水潭销售业绩、报价、客户与销售目标" />
       <nav id="analytics-view-nav" className="analytics-view-nav" aria-label="数据分析主题">
         {views.map(({ id, label }) => (
           <button key={id} type="button" aria-current={view === id ? 'page' : undefined}
@@ -357,17 +357,17 @@ export default function AnalyticsPage() {
       {view === 'overview' && <div className="analytics-view" aria-label="经营概览">
         {!overviewEnabled ? <p>查看聚水潭经营概览需要客户和订单查看权限。</p> : <>
           <dl className="analytics-summary">
-            <div><dt>本月订单净额</dt><dd>{jstMoney(jst?.jst_month?.amount)}</dd></div>
-            <div><dt>已计原单</dt><dd>{jst?.jst_month?.count ?? '—'}</dd></div>
-            {can('payment:view') && <div><dt>本月订单累计实付（参考）</dt><dd>{jstMoney(jst?.month_received_amount)}</dd></div>}
+            <div><dt>本月销售业绩</dt><dd>{jstMoney(jst?.jst_month?.amount)}</dd></div>
+            <div><dt>已计笔数</dt><dd>{jst?.jst_month?.count ?? '—'}</dd></div>
+            <div><dt>金额待核</dt><dd>{jst?.jst_month?.missing ?? '—'}</dd></div>
           </dl>
           {overviewQuery.isError && <p role="alert">经营概览读取失败</p>}
-          <ReportSection title="近六个月聚水潭订单净额" query={netTrend}
-            note="按原单下单月统计最终应付，分批只计一次，已确认退货和仅退款扣回原单。实付只作参考。">
-            {netTrend.data?.length ? <EChart height={264} ariaLabel="聚水潭订单净额趋势"
+          <ReportSection title="近六个月聚水潭销售业绩" query={netTrend}
+            note="按出库单建单月统计，分批不重复，含已核实调账和售后扣减。">
+            {netTrend.data?.length ? <EChart height={264} ariaLabel="聚水潭销售业绩趋势"
               option={lineChartOption({
                 categories: netTrend.data.map(r => r.month),
-                series: [{ name: '订单净额', values: netTrend.data.map(r => r.order_amount) }],
+                series: [{ name: '销售业绩', values: netTrend.data.map(r => r.order_amount) }],
                 format: asMoney, axisFormat: compactMoney,
               })} /> : <NoData />}
             <Link to="/orders">查看聚水潭订单</Link>

@@ -72,6 +72,8 @@ export interface ContractMediaLink {
 }
 
 export interface ContractDocument {
+  ledger_number?: string | null
+  preparation?: { draft_id: number | null; export_id: number | null; subject: string }
   id: number
   doc_no: string
   our_company?: string | null
@@ -164,6 +166,7 @@ export function restoreContractTemplate(templateId: number) {
 
 export function listContractDocuments(
   query: {
+    include_preparation?: boolean
     customer_id?: number
     /** 业务详情页用：只看挂在某一单下面的合同 */
     order_id?: number
@@ -179,6 +182,7 @@ export function listContractDocuments(
 /** 合同入口只接收用户上传的原文件，不提供系统模板生成。 */
 export function uploadContractDocument(payload: {
   original_file_id: number
+  ledger_export_id?: number
   contract_origin?: 'company' | 'customer'
   customer_id: number
   order_id?: number | null
@@ -393,6 +397,6 @@ export function listContractExports(query: {
 }
 
 /** 按留底记录下载当初那份字节（后端会核对 sha256，损坏件不下发）。 */
-export function downloadContractExport(row: ContractExport) {
+export function downloadContractExport(row: Pick<ContractExport, 'id' | 'file_name'>) {
   return api.download(`/contracts/docx/exports/${row.id}/download`, row.file_name)
 }

@@ -16,25 +16,48 @@ async function readPage(frame) {
     if (index < 0) return null
     const headers = all[index]
     const ids = headers.flatMap((h,i)=>names.includes(h)?[i]:[])
-    const container = tables[index].closest('.ant-table') || tables[index].parentElement.parentElement.parentElement
-    const rows = Array.from(container.querySelectorAll('tbody tr[data-row-key]')).filter(r=>r.getClientRects().length)
-    if (!rows.length || rows.some(r => r.cells.length !== headers.length)) return null
+    // JST may split the header and body and omit data-row-key entirely.
+    const visibleRows = table => Array.from(table.querySelectorAll('tbody tr'))
+      .filter(r=>r.getClientRects().length && r.cells.length === headers.length && r.innerText.trim())
+    const rows = visibleRows(tables[index])
+    if (!rows.length && tables[index+1] && !all[index+1].length)
+      rows.push(...visibleRows(tables[index+1]))
+    if (!rows.length) return null
     return rows.map(r=>Object.fromEntries(ids.map(i=>[headers[i], r.cells[i].innerText.trim()])))
   })
 }
 
 async function collect(page) {
-  await page.goto('https://www.erp321.com/epaas', {waitUntil:'domcontentloaded', timeout:35000})
+  await page.goto('https://www.erp321.com/epaas', {waitUntil:'domcontentloaded', timeout:60000})
   const data = page.getByText('数据',{exact:true}).filter({visible:true}).first()
-  await data.click({timeout:20000})
+  await data.click({timeout:45000})
   await page.getByText(/订单运费查询/).filter({visible:true}).first().click()
   const frame = page.frameLocator('iframe[name="iframe-DinDanYunFeiChaXun"],iframe[id="iframe-DinDanYunFeiChaXun"],iframe[title="iframe-DinDanYunFeiChaXun"]').first()
   await frame.getByText('订单发货时间',{exact:true}).first().waitFor()
   const first = frame.getByPlaceholder('开始日期').first()
   const last = frame.getByPlaceholder('结束日期').first()
-  await first.click()
+  // The first visit can show a Reactour walkthrough over the date picker.
+  await first.waitFor()
+  async function dismissTour() {
+    for (const owner of page.frames()) {
+      const mask = owner.locator('.reactour__mask rect:visible').first()
+      if (!await mask.count().catch(()=>0)) continue
+      const helper = owner.locator('.reactour__popover').first()
+      const skip = helper.getByText(/^(跳过引导|跳过|我知道了|知道了|关闭引导|不再提示|结束引导)$/).first()
+      if (await skip.isVisible()) await skip.click({timeout:3500})
+      else await owner.locator('body').press('Escape')
+      await mask.waitFor({state:'hidden',timeout:5000})
+    }
+  }
+  await page.waitForTimeout(2500)
+  await dismissTour()
   for (const [box, day] of [[first,start],[last,end]]) {
-    await box.fill(day)
+    await box.click({timeout:3000}).catch(async e=>{
+      if (!String(e).includes('reactour__mask')) throw e
+      await dismissTour()
+      await box.click({timeout:4000})
+    })
+    await box.fill(day,{timeout:5000})
     await box.press('Enter')
   }
   const toggle = frame.getByText('只看有账单',{exact:true}).first()
@@ -95,12 +118,12 @@ async function main() {
   checkWindow()
   if (![start,end].every(s=>/^\d{4}-\d\d-\d\d$/.test(s)) || start>end) throw Error('dates')
   const context=await chromium.launchPersistentContext('/var/lib/crm-jst-browser/profile',{
-    executablePath:'/usr/bin/google-chrome',headless:true,chromiumSandbox:true,acceptDownloads:false,
+    executablePath:'/usr/bin/google-chrome',args:['--restore-last-session'],headless:true,chromiumSandbox:true,acceptDownloads:false,
     viewport:{width:1600,height:950}
   })
   try {
     const page=context.pages()[0] ?? await context.newPage()
-    page.setDefaultTimeout(15000)
+    page.setDefaultTimeout(45000)
     await collect(page)
   } finally { await context.close() }
 }

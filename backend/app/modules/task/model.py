@@ -5,7 +5,7 @@ from datetime import datetime
 from sqlalchemy import BigInteger, DateTime, Index, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.base import Base, IdMixin, TimestampMixin
+from app.core.base import Base, JSONType, IdMixin, TimestampMixin
 
 HANDOVER_SOURCE = "task_handover"
 
@@ -50,3 +50,17 @@ class Task(Base, IdMixin, TimestampMixin):
     source_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     completion_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class OaTaskEvent(Base, IdMixin, TimestampMixin):
+    """Immutable outbound snapshot and the latest OA receipt."""
+    __tablename__ = "oa_task_events"
+    __table_args__ = (
+        Index("uq_oa_task_revision", "task_id", "revision", unique=True),
+        Index("ix_oa_task_delivery", "state", "updated_at"),
+    )
+    task_id: Mapped[int] = mapped_column(BigInteger)
+    revision: Mapped[int] = mapped_column(BigInteger)
+    body: Mapped[dict] = mapped_column(JSONType)
+    state: Mapped[str] = mapped_column(String(32))
+    receipt: Mapped[dict | None] = mapped_column(JSONType, nullable=True)

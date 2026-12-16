@@ -91,6 +91,8 @@ class ApprovalUploads:
 
 async def send_prepared_approval(session, business, row, payload, uploads: ApprovalUploads):
     """Commit the reservation before crossing the network. Reacquire locks before applying the receipt."""
+    from app.modules.oa.evidence import prepare
+    await prepare(session, business, row, payload, uploads)
     model, business_id, row_id, attempt = type(business), business.id, row.id, row.attempt_count
     business_status = business.status
     superseded_at = getattr(business, "superseded_at", None)

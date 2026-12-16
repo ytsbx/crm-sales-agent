@@ -207,6 +207,8 @@ async def resolve(session, root, *, user=None, confirm=None, automatic=False):
         stmt = stmt.with_for_update().execution_options(populate_existing=True)
     pairs = (await session.execute(stmt.order_by(Quote.id))).all()
     if not pairs:
+        if not linked and not writing:
+            return {**empty, 'notice': '未找到可关联的已接受报价，本单仅记录成交。'}
         return empty
     versions = [v.id for _, v in pairs]
     used = set((await session.scalars(select(JstOrder.quote_version_id).where(
@@ -265,7 +267,7 @@ async def resolve(session, root, *, user=None, confirm=None, automatic=False):
         if selected.id in used:
             raise AppError(ErrorCode.VERSION_CONFLICT, '这版报价已成交，不能用于新订单', 409)
     else:
-        return {'linked': None, 'candidates': sorted(choices, key=lambda c: (
+        return {'linked': None, 'missing_items': not source, 'candidates': sorted(choices, key=lambda c: (
             c['goods_match'], c['amount_match'], c['prices_match'], c['version_id']), reverse=True)}
     if confirm is not None:
         candidate = next(c for c in choices if c['version_id'] == confirm)

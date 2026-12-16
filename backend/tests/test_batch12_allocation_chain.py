@@ -148,7 +148,10 @@ async def test_complete_allocation_all_consumers(case):
 async def test_dashboard_excludes_crm_orders_and_restricts_payment_data(case):
     raw, session, _, _ = case
     assert raw.get(SalesOrder, 1) is not None
-    raw.add(JstOrder(order_id=90, ordered_at=NOW, synced_at=NOW, payload={"amount":"118.25", "paid_amount":"0"}))
+    for oid in range(90, 94):
+        raw.add(JstShipment(shop_id="7", io_id=oid, o_id=oid, status="Confirmed", io_date=NOW,
+                            raw={"created": f"{today_business()} 09:00:00"}))
+    raw.add(JstOrder(order_id=90, ordered_at=NOW-timedelta(days=35), synced_at=NOW, payload={"amount":"118.25", "paid_amount":"0"}))
     raw.add(JstOrder(order_id=91, ordered_at=NOW, synced_at=NOW, payload={"amount":"2", "paid_amount":"1.10"}))
     raw.add(JstOrder(order_id=92, ordered_at=NOW, synced_at=NOW, payload={"amount":"1"}))
     raw.add(JstOrder(order_id=93, ordered_at=NOW, synced_at=NOW, payload={"amount":"99","currency":"USD"}))
@@ -158,9 +161,9 @@ async def test_dashboard_excludes_crm_orders_and_restricts_payment_data(case):
     trend = await analytics.order_payment_trend(session, user)
     assert len(trend) == 6
     assert summary["month_won_amount"] == trend[-1]["order_amount"] == D("121.25")
-    assert summary["month_received_amount"] == trend[-1]["received_amount"] == D("1.10")
-    assert summary["jst_month"]["paid_missing"] == 1
-    assert trend[-1]["unverified"] == 2
+    assert summary["month_received_amount"] is None and trend[-1]["received_amount"] is None
+    assert summary["jst_month"]["count"] == 3
+    assert trend[-1]["unverified"] == 1
     assert await analytics.order_payment_trend(session, USER) == []
     view = make_user(1, data_scope="all", permissions=("order:view",))
     assert (await analytics.order_payment_trend(session, view))[-1]["received_amount"] is None
@@ -541,10 +544,12 @@ async def test_dashboard_jst_order_month_ignores_crm_children_and_service_orders
     ], 1):
         raw.add(JstOrder(order_id=oid, ordered_at=NOW, synced_at=NOW, payload=fields))
     for i in (1, 2):
-        raw.add(JstShipment(shop_id="7", io_id=i, o_id=1, sales_owner_id=1, status="Confirmed", io_date=NOW))
+        raw.add(JstShipment(shop_id="7", io_id=i, o_id=1, sales_owner_id=1, status="Confirmed", io_date=NOW, raw={"created": f"{today_business()} 10:00:00"}))
     raw.commit()
     result = await analytics.dashboard_summary(session, make_user(1, data_scope="all", permissions=("order:view",)))
-    assert result["jst_month"] == {"amount": D(3700), "count": 3, "missing": 1, "unsupported": 1}
+    assert result["jst_month"] == {"amount": D(500), "count": 1, "missing": 0}
+    originals = await analytics.monthly_jst_orders(session, NOW-timedelta(days=1), NOW+timedelta(days=1), None)
+    assert originals == {"amount": D(3700), "count": 3, "missing": 1, "unsupported": 1}
     own = await analytics.monthly_jst_orders(session, NOW-timedelta(days=1), NOW+timedelta(days=1), [1])
     assert own["amount"] == 500 and own["count"] == 1
     assert (await analytics.dashboard_summary(session, USER))["jst_month"] is None

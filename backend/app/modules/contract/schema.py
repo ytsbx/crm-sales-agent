@@ -24,6 +24,7 @@ class DocumentCreate(BaseModel):
     """上传合同原文件；历史模板字段保留用于兼容，新增入口只接受上传。"""
 
     template_id: int | None = None
+    ledger_export_id: int | None = Field(default=None, gt=0)
     original_file_id: int | None = Field(default=None, gt=0)
     contract_origin: Literal["company", "customer"] | None = None
     customer_id: int

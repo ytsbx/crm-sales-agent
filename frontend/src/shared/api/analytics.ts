@@ -19,7 +19,7 @@ export interface DashboardSummary extends WithCurrencyWarnings {
   stale_customer_count: number
   stale_customer_days: number
   pending_approval_count: number
-  jst_month?: { amount: number; count: number; missing: number; unsupported: number; paid_missing?: number } | null
+  jst_month?: { amount: number; count: number; missing: number } | null
   month_won_amount: number | null
   month_sample_freight?: {
     company: string

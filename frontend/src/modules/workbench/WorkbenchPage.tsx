@@ -38,7 +38,6 @@ import { AUDIT_ACTION_LABEL } from '../../shared/audit-labels'
 import EChart from '../../shared/components/charts/EChart'
 import {
   asMoney,
-  comboBarLineOption,
   columnChartOption,
   compactMoney,
 } from '../../shared/components/charts/options'
@@ -62,24 +61,15 @@ function greeting() {
   return '晚上好'
 }
 
-/**
- * 聚水潭订单净额趋势：柱=订单净额、线=累计实付，**同一根纵轴**（都是金额，同轴才能直接比）。
- *
- * 走全项目共用的图表组件（`shared/components/charts`），不再自己手写 SVG ——
- * 手写版没有悬浮提示、不跟主题色、缩放也要自己算，分析页那批图同样用它。
- */
 function TrendChart({ data }: { data: TrendRow[] }) {
   if (!data.length) {
     return <div style={{ color: 'var(--crm-text-3)', fontSize: 13 }}>暂无数据</div>
   }
   const categories = data.map(row => row.label)
-  const bars = [{ name: '订单净额', values: data.map(row => row.order_amount) }]
-  const paid = data.flatMap(row => row.received_amount == null ? [] : [row.received_amount])
+  const bars = [{ name: '销售业绩', values: data.map(row => row.order_amount) }]
   return (
-    <EChart height="100%" ariaLabel="近六个月聚水潭订单净额趋势"
-      option={paid.length === data.length
-        ? comboBarLineOption({ categories, bars, line: { name: '累计实付（参考）', values: paid }, barFormat: asMoney, axisFormat: compactMoney })
-        : columnChartOption({ categories, series: bars, format: asMoney, axisFormat: compactMoney })}
+    <EChart height="100%" ariaLabel="近六个月销售业绩趋势"
+      option={columnChartOption({ categories, series: bars, format: asMoney, axisFormat: compactMoney })}
     />
   )
 }
@@ -400,7 +390,7 @@ export default function WorkbenchPage() {
 
   const summaryQuery = useQuery({ queryKey: ['dashboard-summary'], queryFn: getDashboardSummary, enabled: canViewCustomers })
   const tasksQuery = useQuery({ queryKey: ['dashboard-tasks'], queryFn: getDashboardTasks, enabled: canViewCustomers })
-  const trendQuery = useQuery({ queryKey: ['dashboard-trend'], queryFn: () => getDashboardTrend(6), enabled: canViewCustomers })
+  const trendQuery = useQuery({ queryKey: ['dashboard-trend'], queryFn: () => getDashboardTrend(6), enabled: canViewCustomers && can('order:view') })
   const activitiesQuery = useQuery({
     queryKey: ['dashboard-activities'],
     queryFn: () => getDashboardActivities(6),
@@ -442,7 +432,7 @@ export default function WorkbenchPage() {
     setRefreshing(true)
     const requests = [
       ...(canViewCustomers ? [
-        summaryQuery.refetch(), tasksQuery.refetch(), trendQuery.refetch(),
+        summaryQuery.refetch(), tasksQuery.refetch(), ...(trendQuery.isEnabled ? [trendQuery.refetch()] : []),
         activitiesQuery.refetch(), teamQuery.refetch(),
       ] : []),
       ...(staleQuery.isEnabled ? [staleQuery.refetch()] : []),
@@ -505,31 +495,18 @@ export default function WorkbenchPage() {
       tone: (summary?.pending_approval_count ?? 0) > 0 ? 'warning' : 'default',
       onClick: () => navigate('/approvals'),
     },
-    {
-      label: '本月订单净额',
-      value: money(summary?.jst_month?.amount),
-      help: '按聚水潭下单日期汇总原单最终应付，扣除已确认退货及仅退款，分批只计一次，取消、换货和补发不计入。',
-      hint: summary?.jst_month ? [
-        `聚水潭 · 已计 ${summary.jst_month.count} 单`,
-        summary.jst_month.missing ? `${summary.jst_month.missing} 单金额待核` : '',
-        summary.jst_month.unsupported ? `${summary.jst_month.unsupported} 单币种不支持` : '',
-      ].filter(Boolean).join(' · ') : '—',
-      tone: 'default',
-      onClick: can('order:view') ? () => navigate('/orders') : undefined,
-    },
-    {
-      label: can('order:view') ? '本月订单累计实付（参考）' : '已出库待收',
-      value: money(can('order:view') ? summary?.month_received_amount : summary?.pending_receivable_amount),
-      help: '按聚水潭原单下单月汇总当前累计实付，后续付款会更新原月份。已出库待收按回款中心全部可见订单统计，排除待核订单。',
-      hint: <div>
-        {summary?.jst_month?.paid_missing ? <div>{summary.jst_month.paid_missing} 单实付待核</div> : null}
-        {can('order:view') && <>已出库待收 {money(summary?.pending_receivable_amount)}</>}
-        {summary?.pending_unverified ? ` · ${summary.pending_unverified} 单待核` : ''}
-      </div>,
-      tone: 'default',
-      onClick: can('payment:view') ? () => navigate('/receivables') : undefined,
-    },
   ]
+  if (can('order:view')) cards.push({
+    label: '本月销售业绩',
+    value: money(summary?.jst_month?.amount),
+    help: '与出货榜一致，按出库单建单月统计。分批不重复，采用核实后的调账金额，确认退款扣回原销售月。',
+    hint: summary?.jst_month
+      ? [`已计 ${summary.jst_month.count.toLocaleString('zh-CN')} 笔`,
+         summary.jst_month.missing ? `${summary.jst_month.missing} 笔待核` : '已扣售后'].join(' · ')
+      : '—',
+    tone: summary?.jst_month?.missing ? 'warning' : 'primary',
+    onClick: () => document.getElementById('sales-trend')?.scrollIntoView({ block: 'center' }),
+  })
 
   return (
     <div className="page-container">
@@ -601,10 +578,10 @@ export default function WorkbenchPage() {
           description={<Button size="small" theme="borderless" loading={summaryQuery.isFetching}
             onClick={() => void summaryQuery.refetch()}>重试</Button>} />
       )}
-      {/* 6 张 KPI 卡：与列表页/分析页共用一套；数值保持黑色，颜色只给状态标签（主人选甲） */}
+      {/* 工作台 KPI 卡：与列表页/分析页共用一套；数值保持黑色，颜色只给状态标签（主人选甲） */}
       <KpiStrip
         items={cards}
-        className="kpi-grid kpi-cols-6"
+        className={`kpi-grid wb-overview kpi-cols-${cards.length}`}
         tintValues={false}
         style={{ marginTop: 'var(--crm-space-2)' }}
       />
@@ -671,9 +648,9 @@ export default function WorkbenchPage() {
                 onClick: () => navigate('/customers?scope=pool'),
               },
               ...(team.month_order_amount !== undefined ? [{
-                label: '本月团队订单净额',
+                label: '本月团队销售业绩',
                 value: teamOrderDisplay(team.month_order_amount),
-                hint: team.month_order_unverified ? `聚水潭原单 · ${team.month_order_unverified} 单金额待核，未计入` : '按下单月汇总原单最终应付，扣除已确认售后，分批只计一次',
+                hint: team.month_order_unverified ? `${team.month_order_unverified} 单金额待核，未计入` : '按出库单建单月统计，含已核实调账和售后扣减',
               } satisfies KpiItem] : []),
             ]}
           />
@@ -698,7 +675,7 @@ export default function WorkbenchPage() {
                       !important 规则会把这里的内联右对齐压掉（2026-11-19 实测
                       computed 仍是 center），必须靠 index.css 里同名的豁免拿回来。 */}
                   {team.month_order_amount !== undefined && <th className="cell-right" style={{ textAlign: 'right', padding: '6px 12px', fontWeight: 500, width: '17%' }}>
-                    本月订单净额
+                    本月销售业绩
                   </th>}
                 </tr>
               </thead>
@@ -773,15 +750,14 @@ export default function WorkbenchPage() {
       <div className="wb-active-grid" style={{ marginTop: 'var(--crm-space-2)' }}>
 
 
-        {canViewCustomers && <><SectionCard className="card-fill">
-          {/* 标题右边原来手写了一份图例（■ 订单金额 / ● 回款金额）——那是给
-              老的手写 SVG 补的（它自己画不出图例）。换成 ECharts 之后图例由图表
-              自己出、还能点选隐藏，留着这份就成了两行重复的图例。 */}
+        {canViewCustomers && <>{can('order:view') && <SectionCard className="card-fill">
           <div style={{ marginBottom: 8 }}>
-            <span className="card-title">聚水潭订单净额趋势（按下单月）</span>
+            <span id="sales-trend" className="card-title">销售业绩趋势（按出库单建单月）</span>
           </div>
           <div className="card-fill-body">
-            <TrendChart data={trend} />
+            {trendQuery.isError
+              ? <Button theme="borderless" onClick={() => void trendQuery.refetch()}>趋势加载失败，点击重试</Button>
+              : trendQuery.isPending ? '加载中…' : <TrendChart data={trend} />}
           </div>
           <div
             style={{
@@ -794,15 +770,14 @@ export default function WorkbenchPage() {
               color: 'var(--crm-text-2)',
             }}
           >
+            {trendQuery.isSuccess && <span>
+              近 6 个月销售业绩合计：{money(trend.reduce((sum, row) => sum + row.order_amount, 0))}
+            </span>}
             <span>
-              近 6 个月订单净额合计：{money(trend.reduce((sum, row) => sum + row.order_amount, 0))}
-            </span>
-            <span>
-              {trend.some(row => row.received_amount != null) && `累计实付（参考） ${money(trend.reduce((sum, row) => sum + (row.received_amount ?? 0), 0))}`}
-              {trend.some(row => row.unverified) && ' · 部分金额待核'}
+              {trend.some(row => row.unverified) && '部分金额待核'}
             </span>
           </div>
-        </SectionCard>
+        </SectionCard>}
 
         <SectionCard>
           <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 12 }}>

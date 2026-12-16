@@ -15,6 +15,7 @@ import {
   IconUserStroked,
 } from '@douyinfe/semi-icons'
 
+import { api } from '../../shared/api/client'
 import { dingtalkAuthorize, dingtalkExchange, fetchMe, login } from '../../shared/api/auth'
 import { currentAuthEpoch, useAuthStore } from '../../shared/store/auth'
 import { loginReturnPath } from '../../shared/safe-url'
@@ -36,6 +37,28 @@ export default function LoginPage() {
   const [dingtalkLoading, setDingtalkLoading] = useState(false)
   const [searchParams, setSearchParams] = useSearchParams()
   const returnTo = loginReturnPath(searchParams.get('next'))
+  const [oaMode, setOaMode] = useState({ enabled: false, required: false })
+  const oidcUrl = '/api/v1/auth/oidc/start?next=' + encodeURIComponent(returnTo)
+  useEffect(() => {
+    let active = true
+    const task = /^\/tasks\/[1-9]\d*\/?$/.test(returnTo)
+    void api.get<typeof oaMode>('/auth/oidc/mode').then(mode => {
+      if (!active) return
+      setOaMode(mode)
+      if (!mode.enabled || !task || useAuthStore.getState().token ||
+          searchParams.has('dingtalk_ticket') || searchParams.has('dingtalk_error') ||
+          searchParams.has('oa_error')) return
+      // 如果换码后会话立即失效，保留手动重试入口，避免浏览器循环跳转。
+      const key = 'crm-oa-task-attempt'
+      const last = Number(sessionStorage.getItem(key))
+      if (searchParams.has('session') && Date.now() - last < 30000) return
+      sessionStorage.setItem(key, String(Date.now()))
+      location.replace(oidcUrl)
+    }).catch(() => {
+      if (active && task) Toast.error('暂时无法启动 OA 登录，请稍后重试')
+    })
+    return () => { active = false }
+  }, [returnTo, oidcUrl, searchParams])
   const sessionState = searchParams.get('session')
   const reloginMessage = sessionState === 'expired' ? '登录已过期，请重新登录。'
     : sessionState === 'invalid' ? '登录状态已失效，请重新登录。' : undefined
@@ -200,6 +223,11 @@ export default function LoginPage() {
               }}>重试读取权限</button>
             </div>
           )}
+          {oaMode.enabled && <button className="crm-login-dingtalk" type="button"
+            onClick={() => location.assign(oidcUrl)}>
+            OA 统一登录
+          </button>}
+          {!oaMode.required && <>
           <form
             className="crm-login-form"
             aria-label="账号登录"
@@ -277,6 +305,7 @@ export default function LoginPage() {
             <span>{dingtalkLoading ? '正在前往钉钉…' : '用钉钉扫码登录'}</span>
           </button>
 
+          </>}
           <p className="crm-login-admin-note"><IconShieldStroked aria-hidden="true" />账号由管理员统一分配</p>
         </div>
         <span className="crm-login-footer">销售协作平台 · SALES CRM</span>

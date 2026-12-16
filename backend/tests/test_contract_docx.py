@@ -138,3 +138,21 @@ def test_render_fills_rows_and_amounts():
     assert blob[:2] == b"PK"  # docx 本质是 zip
     assert leftover == []
     assert len(rows) == 2
+
+
+def test_quantity_zeroes_survive_preview_and_word():
+    from io import BytesIO
+    from docx import Document
+
+    for qty, expected in [('10', '10'), ('20.000', '20'), ('100.000', '100'),
+                          ('1010', '1010'), ('10.500', '10.5'), ('0.050', '0.05')]:
+        context, rows, _, _ = build_context(
+            doc_no='TEST', sign_date=date(2026, 12, 16), customer=CUSTOMER, subject=SUBJECT,
+            raw_items=[{**ITEMS[0], '数量': qty, '不含税单价': '20'}], fields=FORM_FIELDS,
+        )
+        assert rows[0]['数量'] == context['合计数量'] == expected
+        assert context['不含税总金额'] == f'{Decimal(qty) * 20:,.2f}'
+        blob, _, _ = render_contract(context, rows)
+        table = [r for t in Document(BytesIO(blob)).tables for r in t.rows
+                 if len(r.cells) > 4 and r.cells[0].text in (ITEMS[0]['产品名称'], '不含税合计')]
+        assert [r.cells[4].text for r in table] == [expected, expected]

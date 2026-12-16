@@ -117,6 +117,23 @@ class Settings(BaseSettings):
     dingtalk_base_url: str = "https://api.dingtalk.com"
     # 自研 OA 服务端对接（CRM → OA）。密钥只放环境变量，不进数据库。
     oa_base_url: str = "http://127.0.0.1:8781"
+    oa_oidc_enabled: bool = False
+    oa_oidc_required: bool = False
+    oa_oidc_issuer: str = ""
+    oa_oidc_client_id: str = ""
+    oa_oidc_client_secret: SecretStr = SecretStr("")
+    oa_oidc_callback: str = ""
+    oa_tenant_id: str = ""
+    oa_sso_service_token: SecretStr = SecretStr("")
+    oa_oidc_bindings: dict[str, int] = {}
+    oa_design_bindings: dict[str, dict] = {}
+    oa_approval_evidence_templates: dict[str, dict] = {}
+    oa_approval_evidence_token: SecretStr = SecretStr("")
+    oa_task_source: str = Field(default="", pattern=r"^(?:urn:tongxu:[a-z0-9][a-z0-9._-]*:crm)?$")
+    oa_task_scope: str = ""
+    oa_task_token: SecretStr = SecretStr("")
+    oa_task_lookup_token: SecretStr = SecretStr("")
+    oa_task_assignees: dict[int, str] = {}
     oa_integration_secret: str = ""
     # Existing approvals keep their original server after a local OA cutover.
     oa_legacy_base_url: str = ""

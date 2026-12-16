@@ -364,10 +364,7 @@ export default function AuditLogPanel({ active }: AuditLogPanelProps) {
         />
         <DatePicker
           type="dateRange"
-          /* 260 而不是 220：dateRange 是两个输入框并排，220 时每个只剩 70 上下，
-             「开始日期」四个字放不下，被截成「开始…」，看着不知道这框选什么。
-             flexShrink:0 —— 不加的话它还会被前四个控件继续压缩，宁可换行也不缩。 */
-          style={{ width: 260, flexShrink: 0 }}
+          className="audit-log-range"
           placeholder={['开始日期', '结束日期']}
           value={range}
           onChange={(v) => {

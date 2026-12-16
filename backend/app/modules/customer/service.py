@@ -1263,7 +1263,8 @@ async def transfer_customer(
 
         from app.modules.task.model import Task
 
-        await session.execute(
+        from app.modules.oa.tasks import bulk_change
+        await bulk_change(session,
             update(Task)
             .where(
                 Task.customer_id == customer.id,
@@ -1358,7 +1359,8 @@ async def claim_customer(
 
         from app.modules.task.model import Task
 
-        await session.execute(
+        from app.modules.oa.tasks import bulk_change
+        await bulk_change(session,
             update(Task)
             .where(
                 Task.customer_id == row.id,
@@ -1430,12 +1432,12 @@ async def delete_customer(session: AsyncSession, customer: Customer) -> int:
     from app.modules.task.model import Task
 
     customer.deleted_at = datetime.now(UTC)
-    result = await session.execute(
+    from app.modules.oa.tasks import bulk_change
+    return await bulk_change(session,
         update(Task)
         .where(Task.customer_id == customer.id, Task.status.in_(("pending", "doing")))
         .values(status="cancelled", completion_note="客户已删除，自动取消")
     )
-    return result.rowcount or 0
 
 
 async def lock_deleted_customer(

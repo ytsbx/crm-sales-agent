@@ -31,7 +31,7 @@ from datetime import datetime
 from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.core.base import Base, IdMixin, TimestampMixin
+from app.core.base import JSONType, Base, IdMixin, TimestampMixin
 
 #: 会话仍然有效：令牌可以用它访问接口、也可以拿它续期。
 SESSION_ACTIVE = "active"
@@ -51,6 +51,7 @@ class LoginSession(Base, IdMixin, TimestampMixin):
         Index("ix_login_sessions_user", "user_id"),
     )
 
+    oa_identity: Mapped[dict | None] = mapped_column(JSONType, nullable=True)
     #: 令牌里的 `sid`。（随机 32 位十六进制串）
     sid: Mapped[str] = mapped_column(String(64))
     # NULL until the next refresh for sessions issued before token rotation was introduced.

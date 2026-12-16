@@ -37,7 +37,7 @@ import { listQuoteVersions, listQuotes } from '../../shared/api/quote'
 import { downloadFile, listBusinessFiles, uploadFile } from '../../shared/api/file'
 import { downloadContractDoc } from '../../shared/download-contract'
 import {
-  uploadContractDocument,
+  uploadContractDocument, downloadContractExport,
   getContractDocument,
   getContractOaFieldOptions,
   listContractDocuments,
@@ -156,8 +156,8 @@ export default function DocumentsPage() {
   const [docPage, setDocPage] = useState(1)
   const [docPageSize, setDocPageSize] = useState(20)
   const documentsQuery = useQuery({
-    queryKey: ['contract-documents', docPage, docPageSize],
-    queryFn: () => listContractDocuments({ page: docPage, page_size: docPageSize }),
+    queryKey: ['contract-documents', docPage, docPageSize, canManage, currentUserId],
+    queryFn: () => listContractDocuments({ include_preparation: canManage, page: docPage, page_size: docPageSize }),
   })
   // 客户下拉改成服务端搜索：原来只拉前 200 个客户，第 201 个以后根本选不到
   const [customerKeyword, setCustomerKeyword] = useState('')
@@ -228,6 +228,7 @@ export default function DocumentsPage() {
   // 幂等键：打开弹窗时生成一个，同一张弹窗里的重复提交带的是同一个值。
   // 后端据此把第二次请求认成"刚才那份"，不再多建一份带独立编号的草稿。
   const [uploadRequestKey, setUploadRequestKey] = useState('')
+  const [originRow, setOriginRow] = useState<ContractDocument | null>(null)
   const [originalFile, setOriginalFile] = useState<File | null>(null)
   const [originalFileId, setOriginalFileId] = useState<number | null>(null)
   const [contractTitle, setContractTitle] = useState('')
@@ -337,6 +338,7 @@ export default function DocumentsPage() {
       }
       const createPayload: Parameters<typeof uploadContractDocument>[0] = {
         original_file_id: sourceId,
+        ledger_export_id: originRow?.preparation?.export_id ?? undefined,
         contract_origin: contractOrigin,
         title: contractTitle.trim(),
         our_company: ourCompany.trim(),
@@ -370,6 +372,7 @@ export default function DocumentsPage() {
         }
       }
       setSavedNewContract(doc)
+      refresh()
       if (!submit) return { doc }
       const approval = await startContractOaApproval(doc.id, {
         our_company: ourCompany.trim(),
@@ -467,7 +470,8 @@ export default function DocumentsPage() {
     })
   }
 
-  const openUploadModal = () => {
+  const openUploadModal = (source: ContractDocument | null = null) => {
+    setOriginRow(source)
     setOriginalFile(null)
     setOriginalFileId(null)
     setContractTitle('')
@@ -484,6 +488,15 @@ export default function DocumentsPage() {
     setUploadForm({ customer_id: undefined, quote_id: undefined,
       quote_version_id: undefined, expiry_date: '', effective_date: '' })
     setUploadRequestKey(newRequestKey())
+    if (source?.preparation) {
+      setContractTitle(source.title.replace(/\.docx$/i, ''))
+      setOurCompany(source.preparation.subject)
+      setCounterparty(source.customer_name ?? '')
+      setContractOrigin('company')
+      setContractNumber(source.doc_no === '待编号' ? '' : source.doc_no)
+      setUploadForm({ customer_id: source.customer_id, quote_id: source.quote_id ?? undefined,
+        quote_version_id: source.quote_version_id ?? undefined, expiry_date: '', effective_date: '' })
+    }
     setUploadVisible(true)
   }
 
@@ -875,6 +888,9 @@ export default function DocumentsPage() {
                 render: (v: string, record: ContractDocument) => (
                   <div>
                     <div>{v}</div>
+                    {record.ledger_number && record.ledger_number !== v && (
+                      <small>原稿 {record.ledger_number}</small>
+                    )}
                     <div style={{
                       marginTop: 2,
                       display: 'flex',
@@ -995,7 +1011,10 @@ export default function DocumentsPage() {
                   const inApproval = oa === 'pending' || oa === 'submitting';
                   return (
                     <StatusChip
-                      label={inApproval ? '审批中' : v}
+                      label={record.preparation ? v : record.status === 'signed' ? '已归档'
+                        : record.status !== 'draft' ? v : inApproval ? '审批中'
+                        : oa === 'approved' ? '待回签' : oa === 'rejected' ? '已驳回'
+                        : oa === 'needs_review' ? '待核对' : '待提交'}
                       tone={inApproval ? 'blue' : (STATUS_TONE[record.status] ?? 'grey')}
                     />
                   );
@@ -1018,6 +1037,7 @@ export default function DocumentsPage() {
                    「Q202610120001 …」（2026-11-20 实拍）。 */
                 width: compact ? 170 : 160,
                 render: (_: unknown, record: ContractDocument) => {
+                  if (record.preparation) return record.quote_version_id ? '报价生成' : '手工起草'
                   const header = record.header_snapshot
                   const basis = record.quote_version_no
                     ? `${header?.quote_no ?? '报价'} V${record.quote_version_no}`
@@ -1119,6 +1139,19 @@ export default function DocumentsPage() {
                 // 判据一个没动：能不能点、点了会失败还是成功，仍走原来的权限与状态判断；
                 // 只是把"入口摆在哪"改了。作废被复核人挡住时，条目仍给，点一下弹原因。
                 render: (_: unknown, record: ContractDocument) => {
+                  if (record.preparation) {
+                    const { draft_id, export_id } = record.preparation
+                    return <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 8 }}>
+                      {draft_id && <button className="crm-text-action" type="button"
+                        onClick={() => navigate('/documents/generate?draft=' + draft_id)}>继续编辑</button>}
+                      {export_id && <>
+                        <button className="crm-text-action" type="button"
+                          onClick={() => void downloadContractExport({ id: export_id, file_name: record.title })}>下载 Word</button>
+                        {record.status_label !== '待重新导出' && <button className="crm-text-action" type="button"
+                          onClick={() => openUploadModal(record)}>发起审批</button>}
+                      </>}
+                    </div>
+                  }
                   const oaPending = (record.dingtalk_oa_row?.status ?? record.dingtalk_oa?.status) === 'pending'
                   const { action, hint } = contractStage(record)
                   const stageAction = canManage && record.status === 'draft' ? {
@@ -1303,7 +1336,7 @@ export default function DocumentsPage() {
               remote
               loading={customersQuery.isFetching}
               onSearch={setCustomerKeyword}
-              disabled={Boolean(savedNewContract)}
+              disabled={Boolean(savedNewContract || originRow)}
               value={uploadForm.customer_id}
               onChange={(v) =>
                 setUploadForm({
@@ -1313,13 +1346,14 @@ export default function DocumentsPage() {
                   quote_version_id: undefined,
                 })
               }
-              optionList={optionsWithCodeOnDuplicate(
-                customersQuery.data?.items ?? [],
+              optionList={optionsWithCodeOnDuplicate<{ id: number; name: string }>(
+                originRow ? [{ id: originRow.customer_id, name: originRow.customer_name ?? '' }] : customersQuery.data?.items ?? [],
                 (c) => c.name,
                 (c) => c.id,
               )}
             />
           </div>
+          {originRow && <p className="workflow-guide">已关联 {originRow.doc_no}，旧版 Word 的数量可能缺少末尾的零。请核对明细和合计数量，上传确认后的最终原件。</p>}
           {newContractError && <p role="alert" className="oa-form-error">{newContractError}</p>}
           {savedNewContract && <p role="status" className="workflow-guide">合同 {savedNewContract.doc_no} 已保存，可以核对审批字段后重试。</p>}
           {nativeContract && newTemplate && <>
@@ -1429,7 +1463,7 @@ export default function DocumentsPage() {
                 style={{ width: '100%' }}
                 placeholder={uploadForm.customer_id ? '这张客户下的报价单' : '先选客户'}
                 filter={optionMatcher}
-                disabled={!uploadForm.customer_id}
+                disabled={Boolean(originRow) || !uploadForm.customer_id}
                 loading={genQuotesQuery.isFetching}
                 value={uploadForm.quote_id}
                 onChange={(v) =>
@@ -1453,7 +1487,7 @@ export default function DocumentsPage() {
               <Select
                 style={{ width: '100%' }}
                 placeholder={uploadForm.quote_id ? '选具体版本' : '先选报价单'}
-                disabled={!uploadForm.quote_id}
+                disabled={Boolean(originRow) || !uploadForm.quote_id}
                 loading={genVersionsQuery.isFetching}
                 value={uploadForm.quote_version_id}
                 onChange={(v) => setUploadForm({ ...uploadForm, quote_version_id: v as number })}

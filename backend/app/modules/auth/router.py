@@ -758,3 +758,32 @@ async def update_personal_account(
                       ip=client_ip(request))
     await session.commit()
     return ok({"username": target.username, "require_relogin": True}, "账号已保存，请重新登录")
+
+
+@router.get("/oidc/mode")
+async def oidc_mode():
+    return ok({"enabled": settings.oa_oidc_enabled, "required": settings.oa_oidc_required})
+
+
+@router.get("/oidc/start")
+async def oidc_start(next: str = "/workbench"):
+    from app.modules.oa import oidc
+    return await oidc.start(next)
+
+
+@router.post("/oidc/exchange")
+async def oidc_exchange(payload: dict[str, str], request: Request, response: Response,
+                        session: AsyncSession = Depends(get_db)):
+    from app.modules.oa import oidc
+    user_id, identity, path = await oidc.exchange(request, payload.get("code", ""), payload.get("state", ""))
+    user = await session.get(User, user_id)
+    if not user or user.status != "active":
+        raise oidc.denied()
+    row = await open_session(session, user.id, oa_identity=identity)
+    token = issue_session_token(row, user.name)
+    await write_audit(session, operator_id=user.id, action="login", business_type="user",
+                      business_id=user.id, after={"via": "oa_oidc"}, ip=client_ip(request))
+    await session.commit()
+    response.delete_cookie(oidc.COOKIE, secure=True, httponly=True)
+    response.headers["Cache-Control"] = "no-store"
+    return ok({"access_token": token, "token_type": "Bearer", "next": path})

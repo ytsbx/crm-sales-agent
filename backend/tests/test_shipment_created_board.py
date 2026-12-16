@@ -260,9 +260,9 @@ async def test_final_due_not_payment_and_confirmed_refund_once_across_months(boa
 
 
 @pytest.mark.anyio
-async def test_unique_customer_not_sales_alias_or_ambiguous_identity(board):
+async def test_first_claim_required_even_for_unique_buyer_and_distributor_names(board):
     from app.modules.customer.model import Customer
-    from app.modules.shipment.model import JstDrpPartner, JstBuyerLink
+    from app.modules.shipment.model import JstDrpPartner, JstBuyerLink, JstDrpLink
     db, session = board
     db.add_all([Customer(id=21, name="木棉"), Customer(id=22, name="测试采购公司"),
                 Customer(id=23, name="甲公司"), Customer(id=24, name="乙公司", short_name="甲公司"),
@@ -271,14 +271,21 @@ async def test_unique_customer_not_sales_alias_or_ambiguous_identity(board):
     db.commit()
     for index, name in enumerate((None, "甲公司", "已删除", "测试采购公司"), 1):
         s = await _seed(db, session, index, shop_name="线下批发-木棉（Sally）", shop_buyer_id=name)
-        assert s.customer_id == (22 if index == 4 else None)
+        assert s.customer_id is None and s.attribution_basis is None
     supply = await _seed(db, session, 5, order_type="普通订单,供销Plus",
                          drp_co_id_from="765", shop_buyer_id="木棉")
-    assert (supply.customer_id, supply.attribution_basis) == (22, "distributor_name")
+    assert (supply.customer_id, supply.attribution_basis) == (None, None)
     db.add(JstBuyerLink(shop_id="1001", buyer_id="1346530", customer_id=21))
     db.commit()
     linked = await _seed(db, session, 6, shop_buyer_id="测试采购公司")
     assert (linked.customer_id, linked.attribution_basis) == (21, "buyer_link")
+    # 终端买家已绑定也不能替分销商决定归属。
+    pending = await _seed(db, session, 7, order_type="普通订单,供销Plus", drp_co_id_from="765")
+    assert pending.customer_id is None
+    db.add(JstDrpLink(drp_co_id="765", customer_id=23, confirmed_by=1))
+    db.commit()
+    bound = await _seed(db, session, 8, order_type="普通订单,供销Plus", drp_co_id_from="765")
+    assert (bound.customer_id, bound.attribution_basis) == (23, "drp_link")
 
 
 @pytest.mark.anyio

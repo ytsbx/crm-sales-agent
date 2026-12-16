@@ -34,7 +34,7 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       // 开发期把 /api 代理到后端，避免跨域配置
-      '/api': {
+      '^/(api/|integration/v1/tasks/)': {
         target: process.env.VITE_API_PROXY_TARGET ?? 'http://127.0.0.1:8008',
         changeOrigin: true,
       },

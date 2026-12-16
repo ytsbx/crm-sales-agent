@@ -116,14 +116,14 @@ interface Detail {
 
 /** 聚水潭订单状态中文（与列表页保持同一套口径）。 */
 const ORDER_STATUS: Record<string, string> = {
-  WaitPay: '待付款', WaitConfirm: '已付款待审核', WaitFConfirm: '待财务审核',
+  Confirmed: '已确认', WaitPay: '待付款', WaitConfirm: '已付款待审核', WaitFConfirm: '待财务审核',
   WaitSend: '待发货', Delivering: '发货中', WaitOuterSent: '待外仓发货',
   Sent: '已发货', OuterSent: '外仓已发货', SentCancelled: '发货后取消',
   Cancelled: '已取消', Question: '异常', Merged: '已合并', Split: '已拆分',
   Delete: '已作废', Archive: '已归档', Finished: '已完成',
 }
 const ORDER_TONE: Record<string, 'amber' | 'blue' | 'green' | 'red'> = {
-  WaitPay: 'amber', WaitConfirm: 'amber', WaitFConfirm: 'amber', WaitSend: 'blue',
+  Confirmed: 'green', WaitPay: 'amber', WaitConfirm: 'amber', WaitFConfirm: 'amber', WaitSend: 'blue',
   Delivering: 'blue', WaitOuterSent: 'blue', Sent: 'green', OuterSent: 'green',
   Finished: 'green', Question: 'red',
 }

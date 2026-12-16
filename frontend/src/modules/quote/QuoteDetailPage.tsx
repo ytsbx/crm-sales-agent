@@ -963,7 +963,7 @@ export default function QuoteDetailPage() {
   const guideTodo = quoteTodoList.find((todo) => todo.key === 'approval_pending') ?? quoteTodoList[0]
   const canFillFreight = canManage && (editable || canEditFreightOnly)
   const canEstimateFreight = can('product:view')
-  const canApplyFreightEstimate = canFillFreight && detail.items.length === 1 && detail.items[0]?.sku_id != null
+  const canApplyFreightEstimate = canFillFreight && freights.length <= 1 && detail.items.length === 1 && detail.items[0]?.sku_id != null
   const draft = freightDraft?.version === version.id && freightDraft?.chargeId === singleFreight?.id
     ? freightDraft : undefined
   const payer = draft?.payer ?? singleFreight?.freight_payer_code ?? ''
@@ -2119,7 +2119,11 @@ export default function QuoteDetailPage() {
         className="quote-freight-sheet"
       >
         {!canFillFreight && <p className="quote-freight-note">此报价的运费当前不可修改，试算结果供参考。</p>}
-        {canFillFreight && !canApplyFreightEstimate && <p className="quote-freight-note">多商品或定制报价请与物流公司核对整单运费，再填写运费。</p>}
+        {canFillFreight && !canApplyFreightEstimate && <p className="quote-freight-note">
+          {freights.length > 1
+            ? '已有多笔运费，试算结果仅供参考。请到费用明细中逐笔核对。'
+            : '多商品或定制报价请与物流公司核对整单运费，再填写运费。'}
+        </p>}
         <ExpressFreightPanel
           key={version.id}
           quoteItems={detail.items.flatMap(item => item.sku_id == null ? [] : [{

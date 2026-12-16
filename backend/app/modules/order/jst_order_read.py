@@ -1,5 +1,7 @@
 """聚水潭 read-only order payload and attribution helpers."""
 import contextlib
+import hashlib
+import re
 
 from sqlalchemy import distinct, func, or_, select
 from decimal import Decimal, InvalidOperation
@@ -59,6 +61,84 @@ def service_link(row):
     return {"service_parent_id": str(int(ids[0])), "service_case_id": str(int(ids[1]))}
 
 
+def replacement_only(row):
+    """An explicitly linked free replacement with a negative discount artefact."""
+    if (service_kind(row.get("type")) != "补发订单" or not service_link(row)
+            or row.get("status") != "Sent" or row.get("is_merge") or row.get("is_split")
+            or row.get("pays") or not row.get("items")
+            or str(row.get("currency") or "").strip().upper() not in ("", "CNY", "RMB")):
+        return False
+    values = [_decimal(v) for v in [row.get("pay_amount"), row.get("free_amount"),
+              row.get("paid_amount"), 0 if row.get("freight") is None else row["freight"],
+              *(i.get("amount") for i in row["items"])]]
+    if None in values:
+        return False
+    due, discount, *rest = map(Decimal, values)
+    return due < 0 and -due == discount and all(v == 0 for v in rest)
+
+
+def split_evidence(row):
+    """Keep non-reversible identifiers only. A split flag alone proves no allocation."""
+    shop = str(row.get("shop_id") or "")
+    items = row.get("items") or []
+    raw = {str(i.get("raw_so_id") or "") for i in items}
+    if not shop or shop == "0" or len(raw) != 1 or "" in raw:
+        return {}
+    key = hashlib.sha256(json.dumps([shop, raw.pop()]).encode()).hexdigest()
+    result = {"source_group": key}
+    pays = row.get("pays") or []
+    merged = row.get("is_merge") is True
+    if merged:
+        if {s.strip() for s in str(row.get("type") or "").split(",")} != {"普通订单", "供销Plus"}:
+            return result
+        result["merged_split"] = True
+    if (row.get("is_split") is not True or row.get("status") != "Sent"
+            or (row.get("is_merge") and not merged) or len(pays) not in (1, 3, 5) or not row.get("l_id")
+            or str(row.get("currency") or "").strip().upper() not in ("", "CNY", "RMB")):
+        return result
+    if any(not pay.get("pay_id") or pay.get("status") != "Confirmed"
+           or pay.get("is_order_pay") is not True or str(pay.get("o_id")) != str(row["o_id"])
+           for pay in pays):
+        return result
+    if len({str(pay["pay_id"]) for pay in pays}) != len(pays):
+        return result
+    # Only exact consecutive reversal pairs may precede the last positive payment.
+    if len(pays) > 1:
+        entries = [_decimal(pay.get("amount")) for pay in pays]
+        if None in entries or any(Decimal(entries[i]) <= 0 or Decimal(entries[i]) != -Decimal(entries[i+1])
+                                  for i in range(0, len(entries)-1, 2)):
+            return result
+        dates = [_timestamp(pay.get("pay_date")) for pay in pays]
+        if None in dates or dates != sorted(dates):
+            return result
+    pay = pays[-1]
+    values = [_decimal(v) for v in [row.get("pay_amount"), row.get("paid_amount"),
+              pay.get("amount"), 0 if row.get("freight") is None else row["freight"],
+              *(i.get("amount") for i in items)]]
+    if None in values:
+        return result
+    due, paid, payment, freight, *lines = map(Decimal, values)
+    if due > 0 and due == paid == payment == sum(lines) + freight and min(freight, *lines) >= 0:
+        result["split_receipt"] = hashlib.sha256(str(pay["pay_id"]).encode()).hexdigest()
+        result["split_tracking"] = str(row["l_id"])
+    return result
+
+
+def sales_review(row):
+    # A note identifies a correction, but does not establish the accounting amount.
+    note = str(row.get("node") or "")
+    if "胜算" not in note or not any(word in note for word in ("修改", "调账", "调整")):
+        return {}
+    raw = {str(i.get("raw_so_id") or "").strip() for i in row.get("items") or []}
+    ref = next(iter(raw)) if len(raw) == 1 else ""
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", ref):
+        ref = ""
+    version = hashlib.sha256(json.dumps([row.get(k) for k in (
+        "o_id", "shop_id", "modified", "pay_amount", "status", "currency", "items", "node"
+    )], sort_keys=True, default=str).encode()).hexdigest()
+    return {"sales_review": {"ref": ref, "version": version}}
+
+
 def parse_page(result, page):
     data = result.get("data") if isinstance(result.get("data"), dict) else result
     rows = data.get("orders")
@@ -76,6 +156,9 @@ def parse_page(result, page):
         paid_amount = _decimal(row.get("paid_amount")) if cny else None
         orders.append({
             **service_link(row),
+            **({"replacement_only": True} if replacement_only(row) else {}),
+            **split_evidence(row),
+            **sales_review(row),
             "order_id": order_id, "online_order_no": row.get("so_id"),
             "shop": row.get("shop_name"), "ordered_at": row.get("order_date"),
             "shop_id": str(row.get("shop_id") or "0"), "labels": row.get("labels"),
@@ -92,6 +175,10 @@ def parse_page(result, page):
             "freight": _decimal(row.get("freight")) if cny else None,
             **{k: _decimal(row.get(k)) if cny else None
                for k in ("free_amount", "shop_free_amount", "platform_free_amount")},
+            **({"invalid_payment_fields": True} if any(
+                row.get(field) not in (None, "") and _decimal(row[field]) is None
+                for field in ("pay_amount", "paid_amount")
+            ) else {}),
             "paid_amount": paid_amount,
             "paid_at": _timestamp(row.get("pay_date")) if paid_amount is not None and Decimal(paid_amount) > 0 else None,
             "unsupported_currency": not cny,
@@ -161,6 +248,8 @@ def business_channel(row: dict, offline_shop_ids: set[str]) -> str | None:
     labels = {value.strip() for value in str(row.get("labels") or "").split(",")}
     if "供销Plus" in types:
         return "供销分销"
+    if str(row.get("shop") or "").strip().startswith("线下批发"):
+        return "线下批发"
     if row.get("shop_id") in offline_shop_ids or (row.get("shop_id") == "0" and row.get("shop") == "{线下}"):
         return "线下批发"
     if "月结（业务用）" in labels:
@@ -187,6 +276,22 @@ def assigned_orders_stmt(owner_ids: list[int]):
     return select(owners.c.o_id).where(owners.c.owner_id.in_(owner_ids))
 
 
+def verify_single_orders(client, ids):
+    """Reuse the same read-only client for a bounded set of individual checks."""
+    if not isinstance(ids, list) or not 1 <= len(ids) <= 10 or any(
+            type(k) is not int or not 0 < k < 2**63 for k in ids) or len(set(ids)) != len(ids):
+        raise ValueError("Invalid verification batch")
+    items = []
+    for oid in ids:
+        data = client._signed_request("POST", "/open/orders/single/query",
+            {"o_id": oid, "page_index": 1, "page_size": 100}, log_to_db=False)
+        page = parse_page(data, 1)
+        if page["has_next"] or any(int(x["order_id"]) != oid for x in page["items"]):
+            raise ValueError("Incomplete single order check")
+        items.extend(page["items"])
+    return {"items": items, "has_next": False, "checked_ids": ids}
+
+
 if __name__ == "__main__":
     bridge_root = Path(sys.argv[1]).resolve()
     params = json.loads(sys.argv[2])
@@ -197,5 +302,10 @@ if __name__ == "__main__":
     parser = parse_after_sale_page if after_sale else parse_page
     with contextlib.redirect_stdout(io.StringIO()):
         from app.clients.jst_client import JSTClient
-        result = JSTClient(db=None)._signed_request("POST", route, params, log_to_db=False)
-    print(json.dumps(parser(result, params["page_index"]), ensure_ascii=False, default=str))
+        client = JSTClient(db=None)
+        if not after_sale and "verify_o_ids" in params:
+            page = verify_single_orders(client, params["verify_o_ids"])
+        else:
+            result = client._signed_request("POST", route, params, log_to_db=False)
+            page = parser(result, params["page_index"])
+    print(json.dumps(page, ensure_ascii=False, default=str))
