@@ -1237,8 +1237,10 @@ async def _notify_contract_review_outcome(
             ).limit(1)
         )
     ).scalars().first()
-    if task is None:
+    owner_id = task.owner_id if task else getattr(doc, "created_by", None)
+    if owner_id is None or (task is None and new_status != "rejected"):
         return
+    platform = "天初 OA" if (doc.filled_data or {}).get("_dingtalk_oa", {}).get("provider") == "self_oa" else "钉钉"
 
     approver_label = '已通过' if new_status == 'approved' else '已被驳回'
     if new_status == 'approved':
@@ -1251,20 +1253,20 @@ async def _notify_contract_review_outcome(
         task.due_at = business_day_end(today_business() + timedelta(days=days))
         task.priority = 'high'
     content = (
-        f'合同 {doc.doc_no} 的钉钉签署审批{approver_label}。'
+        f'合同 {doc.doc_no} 的{platform}签署审批{approver_label}。'
         + (
             '请跟进客户盖章并登记回签文件，登记后这条待办会自动完成。'
             if new_status == 'approved'
-            else '请到钉钉查看处理意见；要重新发起请回到合同台账。'
+            else f'请到{platform}查看处理意见；要重新发起请回到合同台账。'
         )
     )
     from app.modules.notification import service as notification_service
 
     await notification_service.notify(
         session,
-        user_id=task.owner_id,
+        user_id=owner_id,
         type_='system',
-        title=f'合同 {doc.doc_no} 的钉钉审批{approver_label}',
+        title=f'合同 {doc.doc_no} 的{platform}审批{approver_label}',
         content=content,
         business_type='contract',
         business_id=doc.id,

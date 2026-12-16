@@ -517,8 +517,34 @@ async def start_contract_approval(
                 "result": summary,
             },
         }
+    if doc is not None:
+        await _contract_outcome(session, doc, row)
     await session.flush()
     return row, "已发起 OA 合同审批"
+
+
+async def _contract_outcome(session, doc, row):
+    """Called with the contract locked for both immediate and polled decisions."""
+    if row.status not in {"approved", "rejected"} or doc.deleted_at or doc.status != "draft":
+        return
+    marker = f"{row.id}:{row.status}"
+    if (doc.filled_data or {}).get("_oa_notified") == marker:
+        return
+    from app.modules.dingtalk.service import _notify_contract_review_outcome
+    from app.modules.task.model import Task
+
+    if row.status == "approved":
+        key = f"contract:signed-upload:{doc.id}"
+        if await session.scalar(select(Task.id).where(Task.source_key == key)) is None:
+            session.add(Task(
+                title=f"上传客户回签合同：{doc.doc_no}", task_type="contract_signed_upload",
+                customer_id=doc.customer_id, owner_id=doc.created_by or row.created_by,
+                priority="high", status="pending", source="system",
+                source_business_type="contract", source_business_id=doc.id, source_key=key,
+            ))
+            await session.flush()
+    await _notify_contract_review_outcome(session, doc, row.status)
+    doc.filled_data = {**(doc.filled_data or {}), "_oa_notified": marker}
 
 
 async def sync_contract_row(session: AsyncSession, row: OaInstance) -> OaInstance | None:
@@ -545,12 +571,7 @@ async def apply_contract_summary(session: AsyncSession, row: OaInstance, summary
                 "result": summary,
             },
         }
-        marker = f"{row.id}:{row.status}"
-        if row.status in {"approved", "rejected"} and (doc.filled_data or {}).get("_oa_notified") != marker:
-            from app.modules.dingtalk.service import _notify_contract_review_outcome
-
-            await _notify_contract_review_outcome(session, doc, row.status)
-            doc.filled_data = {**doc.filled_data, "_oa_notified": marker}
+        await _contract_outcome(session, doc, row)
     await session.flush()
     return row
 

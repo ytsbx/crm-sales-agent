@@ -107,8 +107,8 @@ async def test_original_contract_has_no_generated_template_or_content(sql_sessio
 
 @pytest.mark.anyio
 @pytest.mark.parametrize('origin', [None, 'company'])
-async def test_upload_creates_original_link_task_and_audit(sql_session,monkeypatch,origin):
-    """删掉模板生成后，上传原文件这条主路径仍要完整：合同 + 原件关联 + 回签待办 + 审计。"""
+async def test_upload_defers_task_until_approval(sql_session,monkeypatch,origin):
+    """删掉模板生成后，上传原文件这条主路径仍要完整：合同 + 原件关联 + 审计，获批后创建回签待办。"""
     from app.modules.contract import router as contract_router
     from app.modules.customer.model import Customer
     from app.modules.file.model import BusinessFile
@@ -134,7 +134,23 @@ async def test_upload_creates_original_link_task_and_audit(sql_session,monkeypat
     files=(await sql_session.execute(__import__('sqlalchemy').select(BusinessFile))).scalars().all()
     tasks=(await sql_session.execute(__import__('sqlalchemy').select(Task))).scalars().all()
     assert len(files)==1 and files[0].category=='contract_original' and files[0].file_id==88
-    assert len(tasks)==1 and tasks[0].task_type=='contract_signed_upload'
+    assert not tasks
+    from app.modules.oa.service import apply_contract_summary
+    from sqlalchemy import select
+    notify = AsyncMock()
+    monkeypatch.setattr("app.modules.notification.service.notify", notify)
+    row = Obj(id=72, inquiry_id=doc["data"]["id"], instance_id="OA-72", created_by=2)
+    for status in ("pending", "rejected"):
+        await apply_contract_summary(sql_session, row, {"status":status})
+        assert not (await sql_session.scalars(select(Task))).all()
+    assert notify.await_count == 1
+    row.id = 73
+    for _ in range(2):
+        await apply_contract_summary(sql_session, row, {"status":"approved"})
+    task, = (await sql_session.scalars(select(Task))).all()
+    assert task.owner_id == 1 and task.status == "pending" and task.due_at
+    assert task.task_type == "contract_signed_upload"
+    assert notify.await_count == 2
     assert doc['data']['id'] and doc['data']['original_file_id']==88
     assert doc['data']['contract_origin'] == origin
 

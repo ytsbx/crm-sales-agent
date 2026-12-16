@@ -339,25 +339,6 @@ async def create_document_record(payload: DocumentCreate, request: Request, user
             svc.serialize_document(doc, customer_name=customer.name),
             "这份合同刚才已经生成过了，返回的是同一份",
         )
-    # 唯一键保证重试不会重复创建“上传客户回签文件”待办。
-    from app.modules.task.model import Task
-    owner_id = doc.created_by or user.id
-    exists = await session.execute(
-        select(Task.id).where(Task.source_key == f"contract:signed-upload:{doc.id}").limit(1)
-    )
-    if exists.scalar_one_or_none() is None:
-        session.add(Task(
-            title=f"上传客户回签合同：{doc.doc_no}",
-            task_type="contract_signed_upload",
-            customer_id=doc.customer_id,
-            owner_id=owner_id,
-            priority="high",
-            status="pending",
-            source="system",
-            source_business_type="contract",
-            source_business_id=doc.id,
-            source_key=f"contract:signed-upload:{doc.id}",
-        ))
     from app.modules.file.model import BusinessFile
     session.add(BusinessFile(business_type="contract", business_id=doc.id,
                              file_id=payload.original_file_id, category="contract_original"))
@@ -379,7 +360,7 @@ async def create_document_record(payload: DocumentCreate, request: Request, user
     await session.commit()
 
     result = svc.serialize_document(doc, customer_name=customer.name)
-    return ok(result, "合同已上传，已创建客户回签待办")
+    return ok(result, "合同已上传，审批通过后将生成回签待办")
 
 
 @router.get("/contract-documents/oa-field-options")
