@@ -268,6 +268,8 @@ async def main():
                 raw.unlink(missing_ok=True)
         if not (readonly or args.plan or args.through or args.verify):
             await verify_adjusted_sales(SessionLocal)
+            from check_cost import refresh_costs
+            await refresh_costs(SessionLocal, lower, end, wait_capacity)
         if deferred:
             raise RuntimeError(f"有 {deferred} 笔网页范围未核实，未写入")
         if args.plan:

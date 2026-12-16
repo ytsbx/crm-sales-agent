@@ -177,24 +177,16 @@ async def export_customers_filtered(
     筛选条件放 body，参数与列表页一致 —— "列表页筛出什么就导出什么"。
     数据范围仍然强制生效。
     """
-    stmt = await svc.apply_data_scope(
-        svc.not_deleted(
-            svc.build_list_stmt(
-                keyword=payload.keyword,
-                level=payload.level,
-                status=payload.status,
-                source=payload.source,
-                owner_id=payload.owner_id,
-                follower_id=user.id if payload.mine else None,
-                pool_status=payload.pool_status,
-            )
-        ),
-        user,
-        session,
+    stmt = await svc.filtered_customers(
+        session, user, keyword=payload.keyword, level=payload.level, status=payload.status,
+        source=payload.source, owner_id=payload.owner_id, mine=payload.mine,
+        pool_status=payload.pool_status, activity=payload.activity, stage=payload.stage,
     )
     filters = {
         "keyword_applied": bool(payload.keyword and payload.keyword.strip()),
         "level": payload.level,
+        "stage": payload.stage,
+        "activity": payload.activity,
         "status": payload.status,
         "source": payload.source,
         "owner_id": payload.owner_id,

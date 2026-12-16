@@ -300,10 +300,12 @@ async def test_margin_same_confirmed_refund_as_board_and_scope(board):
     for model in (Sku, ProductCost, JstFreightBill):
         model.__table__.create(db.get_bind(), checkfirst=True)
     db.add(Sku(id=5, product_id=1, sku_code="SKU-1"))
-    db.add(ProductCost(sku_id=5, factory_cost=10, effective_from=DAY8.date()))
+    db.add(ProductCost(sku_id=5, factory_cost=10, effective_from=DAY8.date(), effective_to=DAY8.date()))
+    db.add(ProductCost(sku_id=5, factory_cost=15, effective_from=DAY9.date()))
     db.add(JstFreightBill(io_id=10, o_id=100, shop_id="1001", tracking="track",
                            amount=5, checked_at=NOW, shipped_on=DAY9.date()))
     await _seed(db, session, 10, owner=8, o_id=100, l_id="track",
+                items=[dict(row(10)["items"][0], cost_price="10")],
                 created="2026-12-08 23:59:59", io_date="2026-12-09 08:00:00")
     await _seed(db, session, 11, owner=9, o_id=101)
     await import_after_sales(session, [{"case_id":"33", "order_id":"100", "type":"仅退款",
@@ -318,3 +320,18 @@ async def test_margin_same_confirmed_refund_as_board_and_scope(board):
         assert result[key][0]["gross"] == 68 and result[key][0]["refund"] == 7
     assert (await check(DAY9, 8))["shipment_count"] == 0
     assert (await check(DAY8, 9))["by_owner"][0]["gross"] is None
+
+    async def both_days():
+        return await margin_report(session, date_from=DAY8.date(), date_to=DAY9.date(),
+                                   user=SimpleNamespace(data_scope="self", id=8))
+    assert (await both_days())["by_owner"][0]["gross"] == 68
+    from app.modules.order.jst_order_store import JstOrder
+    db.add(JstOrder(order_id=100, ordered_at=DAY8, synced_at=NOW,
+                    payload={"status": "Sent", "amount": "100"}))
+    await _seed(db, session, 12, owner=8, o_id=100,
+                items=[dict(row(12)["items"][0], cost_price="15")],
+                created="2026-12-09 00:00:00", io_date="2026-12-09 12:00:00")
+    combined = await both_days()
+    assert {r["name"]: r["cost"] for r in combined["by_shipment"]} == {"10": 20, "12": 30}
+    assert combined["by_owner"][0]["sales"] == 100
+    assert combined["by_owner"][0]["gross"] is None

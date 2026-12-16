@@ -321,6 +321,15 @@ async def upsert_shipment(session: AsyncSession, row: dict, *, now: datetime) ->
         row["currency"] = existing.raw["currency"]
     if str(row.get("currency") or "").strip().upper() not in ("", "CNY", "RMB"):
         raise AppError(ErrorCode.PARAM_ERROR, "聚水潭出库单仅支持人民币，非人民币单据拒绝同步", 422)
+    if existing is not None:
+        from .outbound_cost import fill_missing
+        row = fill_missing(row, existing.raw)
+    row.pop("_web_cost", None)
+    if existing and (existing.raw or {}).get("_web_cost"):
+        old = dict(existing.raw)
+        proof = old.pop("_web_cost")
+        if _digest(old) == _digest(row):
+            row["_web_cost"] = proof
     digest = _digest(row)
     amount_status, issues, line_ok = amount_check(row)
     if existing is None:
@@ -498,6 +507,8 @@ async def run_sync(
     `io_dates` 传了就只补这些出库日期（后台人工补拉），不跑默认窗口。
     """
     moment = now or _now()
+    retry_cost = reader is None
+    attempted = set()
     reader = reader or _read_page_default
     lookback = lookback_days if lookback_days is not None else settings.jst_shipment_lookback_days
     page_cap = max_pages if max_pages is not None else settings.jst_shipment_max_pages
@@ -518,13 +529,16 @@ async def run_sync(
                 data = await reader({**window, "page_index": page})
                 if data.get("page") != page or type(data.get("has_next")) is not bool:
                     raise ValueError(f"出库分页返回不完整（{window['label']} 第{page}页），本轮不推进水位")
+                records = data.get("records") or []
+                included = [row for row in records if in_scope(row)]
+                summary["out_of_scope"] += len(records) - len(included)
+                if retry_cost:
+                    from .outbound_cost import retry_missing
+                    included = await retry_missing(included, reader, attempted)
                 cursor = await erp_collection._lock_owned_cursor(
                     session, cursor_id, token, lease_seconds=LEASE_SECONDS
                 )
-                for row in data.get("records") or []:
-                    if not in_scope(row):
-                        summary["out_of_scope"] += 1
-                        continue
+                for row in included:
                     _, outcome = await upsert_shipment(session, row, now=moment)
                     summary[{"inserted": "inserted", "updated": "updated", "duplicate": "duplicates"}[outcome]] += 1
                 summary["pages"] += 1
@@ -1563,7 +1577,15 @@ async def get_shipment(session: AsyncSession, shipment_id: int) -> dict:
                               sales_name=owner.name if owner else None,
                               crm_order_id=link[0], crm_order_no=link[1],
                               items=item_rows)
-    data["raw"] = row.raw
+    # 成本凭证仅供内部核算，不能经出库详情绕过成本权限
+    from .jst_outbound_read import ITEM_FIELDS, MAIN_FIELDS
+    raw = row.raw or {}
+    data["raw"] = {key: raw[key] for key in MAIN_FIELDS if key in raw}
+    if isinstance(raw.get("items"), list):
+        fields = (*ITEM_FIELDS, "oi_id", "unit", "combine_sku_id", "combine_sku_qty")
+        data["raw"]["items"] = [
+            {key: item[key] for key in fields if key in item} for item in raw["items"]
+        ]
     return data
 
 

@@ -1,0 +1,88 @@
+{
+  "F01b": {
+    "order_no": "SO-MIX",
+    "revision": 7,
+    "as_of": "2026-12-15T10:00:00+08:00",
+    "complete": true,
+    "lines": [
+      {
+        "crm_line_id": 501,
+        "unit": "件",
+        "effective_qty": "1000",
+        "unassigned": "0",
+        "portions": [
+          {
+            "portion_ref": "P1",
+            "source": "mes",
+            "scope_ref": "F01",
+            "allocated": "800",
+            "shipped": "800",
+            "signed": "800",
+            "replacement_signed": "0",
+            "waived": "0",
+            "confirmed": true,
+            "evidence_refs": [
+              "R-MES"
+            ]
+          },
+          {
+            "portion_ref": "P2",
+            "source": "external",
+            "scope_ref": "W02",
+            "allocated": "200",
+            "shipped": "100",
+            "signed": "100",
+            "replacement_signed": "0",
+            "waived": "0",
+            "confirmed": true,
+            "evidence_refs": [
+              "R-WMS"
+            ]
+          }
+        ],
+        "shipped": "900",
+        "signed": "900",
+        "outstanding": "100"
+      }
+    ],
+    "finance_cleared": false,
+    "commercial_status": "shipped"
+  },
+  "F03e": {
+    "quote_ref": "Q-01",
+    "base_version": 1,
+    "current_version": 2,
+    "revision": 1,
+    "comparable": true,
+    "reason": null,
+    "base": {
+      "item_ref": "SKU-1",
+      "version": 1,
+      "lot_ref": "B-1",
+      "basis": "actual",
+      "unit": "米",
+      "material_per_unit": "2",
+      "unit_cost": "3.00",
+      "currency": "CNY",
+      "tax_mode": "TAX_INCLUSIVE",
+      "evidence_refs": [
+        "E-71"
+      ]
+    },
+    "current": {
+      "item_ref": "SKU-1",
+      "version": 2,
+      "lot_ref": null,
+      "basis": "estimate",
+      "unit": "米",
+      "material_per_unit": "2.2",
+      "unit_cost": "3.20",
+      "currency": "CNY",
+      "tax_mode": "TAX_INCLUSIVE",
+      "evidence_refs": [
+        "E-72"
+      ]
+    },
+    "as_of": "2026-12-15T10:00:00+08:00"
+  }
+}

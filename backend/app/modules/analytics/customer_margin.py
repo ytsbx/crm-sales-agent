@@ -7,9 +7,9 @@ from sqlalchemy import select
 from app.core.data_scope import scoped_owner_ids
 from app.modules.customer.model import Customer
 from app.modules.order.jst_freight import matches
-from app.modules.pricing.model import ProductCost
-from app.modules.product.model import Sku
-from app.modules.shipment.model import JstFreightBill, JstShipment, JstShipmentItem
+from app.modules.shipment.outbound_cost import web_totals
+from .return_cost import apply_after_sales, outbound_total
+from app.modules.shipment.model import JstFreightBill, JstShipment
 from app.modules.shipment.service import (
     _board_amounts, _board_created_column, _board_date_filters, _board_filters,
     _board_time, _missing_board_dates,
@@ -36,49 +36,41 @@ async def margin_report(session, *, date_from: date, date_to: date, user) -> dic
         _board_created_column() > "").distinct())).all()) if customer_ids else set()
     new = sorted(names.keys() - old)
 
-    costs = {}
+    costs = {s.id: outbound_total(s) for s in ships}
+    costs.update(await web_totals(session, ships))
     bills = {}
     for offset in range(0, len(ships), 3000):
         batch = ships[offset:offset+3000]
-        items = (await session.scalars(select(JstShipmentItem).where(
-            JstShipmentItem.shipment_id.in_([s.id for s in batch])))).all()
-        prices = {}
-        if items:
-            for code, price, currency in await session.execute(select(Sku.sku_code, ProductCost.factory_cost, ProductCost.currency)
-                    .join(ProductCost, ProductCost.sku_id == Sku.id)
-                    .where(Sku.sku_code.in_({i.sku_id for i in items if i.sku_id}),
-                           ProductCost.effective_from <= date_to, ProductCost.stopped_at.is_(None),
-                           (ProductCost.effective_to.is_(None) | (ProductCost.effective_to >= date_to)))
-                    .order_by(ProductCost.effective_from.desc(), ProductCost.id.desc())):
-                prices.setdefault(code, price if currency == "CNY" else None)
-        for item in items:
-            cost = prices.get(item.sku_id)
-            total = costs.get(item.shipment_id, Decimal(0))
-            costs[item.shipment_id] = (total + cost * item.qty
-                if total is not None and cost is not None and item.qty is not None else None)
         bills.update({b.io_id: b for b in (await session.scalars(select(JstFreightBill).where(
             JstFreightBill.io_id.in_([s.io_id for s in batch])))).all()})
 
+    fees = {s.id: bills[s.io_id].amount if s.io_id in bills and matches(s, bills[s.io_id]) else None
+            for s in ships}
+    personal = await apply_after_sales(session, ships, costs, fees)
     customers, sellers, details = {}, {}, []
-    missing = 0
+    missing = owner_missing = 0
     for s in ships:
         refund = refunds.get(s.id, Decimal(0))
         later = first.get(s.o_id, s.id) != s.id
         sales = net[s.id] + refund if s.id in net else (Decimal(0) if later else None)
         cost = costs.get(s.id)
-        bill = bills.get(s.io_id)
-        freight = bill.amount if bill and matches(s, bill) else None
+        freight = fees[s.id]
         gross = None if None in (sales, cost, freight) else sales - refund - cost - freight
         missing += int(gross is None)
         amounts = dict(sales=sales, cost=cost, freight=freight, refund=refund, gross=gross)
         details.append(dict(name=str(s.io_id), count=1, **amounts))
+        owner_cost, owner_fee = personal.get(s.id, (cost, freight))
+        owner_gross = (None if None in (sales, owner_cost, owner_fee)
+                       else sales - refund - owner_cost - owner_fee)
+        owner_missing += int(owner_gross is None)
+        owner_amounts = dict(amounts, cost=owner_cost, freight=owner_fee, gross=owner_gross)
         for table, key, label in (
             (customers, s.customer_id, names.get(s.customer_id)),
             (sellers, s.sales_owner_id, users.get(s.sales_owner_id)),
         ):
             row = table.setdefault(key, dict(name=label or "未归属", count=0))
             row["count"] += 1
-            for field, value in amounts.items():
+            for field, value in (owner_amounts if table is sellers else amounts).items():
                 current = row.get(field, Decimal(0))
                 row[field] = current + value if current is not None and value is not None else None
 
@@ -93,11 +85,12 @@ async def margin_report(session, *, date_from: date, date_to: date, user) -> dic
     return {
         "period": {"date_from": date_from.isoformat(), "date_to": date_to.isoformat()},
         "shipment_count": len(ships), "missing_margin_count": missing,
+        "owner_missing_margin_count": owner_missing,
         "missing_created_count": await _missing_board_dates(session, owners),
         "new_customer_count": len(new),
         "new_customers": [{"id": cid, "name": names[cid]} for cid in new[:20]],
         "refund_total": float(sum(refunds.values())),
         "by_customer": render(customers.values()), "by_owner": render(sellers.values()),
         "by_shipment": render(details)[:50],
-        "note": "按出库单建单日统计，含待出库。原单应付和已确认售后归首张有效单，分批成本按各批计算。毛利＝销售－退款－出厂成本－实际账单运费。缺金额、成本或账单时对应项显示待核实。新客户按首次有效建单计算。",
+        "note": "按出库单建单日统计，含待出库。原单应付和已确认售后归首张有效单，退货冲回成本，换货和补发成本及运费计入原单。毛利＝销售－退款－商品净成本－实际账单运费。缺金额、成本或账单时对应项显示待核实。新客户按首次有效建单计算",
     }

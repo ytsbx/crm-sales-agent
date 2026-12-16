@@ -219,9 +219,9 @@ export interface VersionComparisonRow {
   charge_amount: number
   discount_amount: number
   total_amount: number
-  cost_total: number
-  profit_total: number
-  margin: number
+  cost_total: number | null
+  profit_total: number | null
+  margin: number | null
   avg_price: number | null
   avg_cost: number | null
   /** 单件成本口径（= 商品成本 + 运费；与核价 base_cost 一致）。 */
@@ -256,9 +256,9 @@ export interface VersionComparisonDiff {
   to_version_no: number
   amount_delta: number
   amount_delta_exact?: string | null
-  profit_delta: number
+  profit_delta: number | null
   profit_delta_exact?: string | null
-  margin_delta: number
+  margin_delta: number | null
   changes: VersionComparisonChange[]
 }
 

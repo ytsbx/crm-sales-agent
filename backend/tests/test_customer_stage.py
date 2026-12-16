@@ -78,3 +78,46 @@ def test_stage_distribution_counts_all_stages_in_order():
         "understanding", "quote", "sample", "first_order", "repeat", "stable",
     ]
     assert [r["count"] for r in result] == [1, 1, 1, 1, 1, 2]
+
+
+@pytest.mark.anyio
+async def test_stage_filters_before_paging_and_preserves_scope(monkeypatch):
+    from sqlalchemy.orm import Session
+    from conftest import make_engine, make_user, SyncSessionAsAsync
+    from app.modules.customer import router, stage
+    from app.modules.customer.model import Customer, CustomerFollower
+
+    facts = [(0, 0, 0), (0, 0, 1), (0, 1, 0), (1, 0, 0), (2, 0, 0), (3, 0, 0)]
+    async def counts(session, ids):
+        return {cid: facts[(cid - 1) % 6] for cid in ids}
+    monkeypatch.setattr(stage, 'stage_counts_map', counts)
+    from app.core.base import Base
+    from app.modules.settings.model import SystemSetting
+    from app.modules.customer.model import Tag, customer_tags
+    from app.modules.order.jst_order_store import JstOrder
+    from app.modules.shipment.model import JstShipment
+    engine = make_engine()
+    Base.metadata.create_all(engine, tables=[
+        SystemSetting.__table__, JstOrder.__table__, JstShipment.__table__, Tag.__table__, customer_tags,
+    ])
+    try:
+        with Session(engine) as raw:
+            for i in range(1, 15):
+                raw.add(Customer(id=i, name=f"客户{i}" if i != 13 else "其他", level="A"))
+                if i != 14:
+                    raw.add(CustomerFollower(customer_id=i, user_id=1, source="manual"))
+            raw.flush()
+            args = dict(user=make_user(1, permissions=("customer:view",)), session=SyncSessionAsAsync(raw),
+                        keyword="客户", level="A")
+            dist = (await router.customers_stage_distribution(**args))["data"]
+            assert len(dist) == 6
+            for i, entry in enumerate(dist, 1):
+                assert entry["count"] == 2
+                for page in (1, 2):
+                    data = (await router.list_customers(**args, stage=entry["stage"], page=page, page_size=1))["data"]
+                    assert data["total"] == entry["count"]
+                    assert [item["id"] for item in data["items"]] == [i + (6 if page == 1 else 0)]
+            args["keyword"] = "其他"
+            assert (await router.list_customers(**args, stage="quote", page=1, page_size=20))["data"]["total"] == 0
+    finally:
+        engine.dispose()

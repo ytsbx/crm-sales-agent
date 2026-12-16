@@ -17,6 +17,7 @@ from app.modules.approval.rules_router import router as approval_rules_router
 from app.modules.analytics.router import live_router as analytics_router
 from app.modules.analytics.planning_router import router as sales_planning_router
 from app.modules.agent.router import router as agent_router
+from app.modules.oa.metric_router import router as oa_metrics_router
 from app.modules.oa.tasks import router as oa_tasks_router
 from app.modules.auth.router import router as auth_router
 from app.modules.cases.router import router as cases_router
@@ -142,6 +143,7 @@ app.add_middleware(
 register_exception_handlers(app)
 
 app.include_router(oa_tasks_router)
+app.include_router(oa_metrics_router)
 app.include_router(auth_router, prefix=settings.api_prefix)
 # 注意顺序：/customers/export 必须注册在 /customers/{id} 之前，
 # 否则会被动态路由抢先匹配（这个坑在 /products/for-pricing 上踩过一次）

@@ -1,0 +1,175 @@
+"""只接受聚水潭同一张出库、同一行的单位成本。"""
+from decimal import Decimal, InvalidOperation
+
+
+def number(value):
+    try:
+        n = Decimal(str(value))
+    except InvalidOperation:
+        return None
+    return n if n.is_finite() and 0 <= n < 10**14 else None
+
+
+def fill_missing(row, source):
+    if (not source or row.get("status") != "Confirmed" or source.get("status") != "Confirmed"
+            or any(not row.get(k) or str(row[k]) != str(source.get(k)) for k in ("io_id", "shop_id", "o_id"))
+            or str(source.get("currency") or "").strip().upper() not in ("", "CNY", "RMB")):
+        return row
+    lines = source.get("items") or []
+    by_id = {str(i.get("ioi_id")): i for i in lines}
+    items = row.get("items") or []
+    if len(lines) != len(by_id) or len({str(i.get("ioi_id")) for i in items}) != len(items):
+        return row
+    result = []
+    for item in items:
+        prev = by_id.get(str(item.get("ioi_id")))
+        if (prev and item.get("ioi_id") and item.get("sku_id") and prev.get("sku_id") == item["sku_id"]
+                and number(item.get("qty")) and number(prev.get("qty")) == number(item["qty"])
+                and item.get("cost_price") is None and number(prev.get("cost_price")) is not None):
+            item = {**item, "cost_price": prev["cost_price"]}
+        result.append(item)
+    return {**row, "items": result}
+
+
+async def retry_missing(rows, reader, attempted):
+    missing = {int(r["io_id"]) for r in rows if r.get("status") == "Confirmed"
+               and any(i.get("cost_price") is None for i in r.get("items") or [])} - attempted
+    if not missing:
+        return rows
+    source = {}
+    keys = sorted(missing)
+    for offset in range(0, len(keys), 50):
+        batch = keys[offset:offset+50]
+        data = await reader({"io_ids": batch, "page_index": 1})
+        if data.get("page") != 1 or data.get("has_next") is not False:
+            raise ValueError("出库成本补查分页不完整")
+        for r in data["records"]:
+            key = int(r["io_id"])
+            if key not in batch or key in source:
+                raise ValueError("出库成本补查返回重复或无关单据")
+            source[key] = r
+        attempted.update(batch)
+    return [fill_missing(row, source.get(int(row["io_id"]))) for row in rows]
+
+
+def verified_web_costs(rows, expected_due):
+    """核对聚水潭国内利润（应付）。仅返回商品成本，网页运费是模板估算。"""
+    import re
+
+    if not isinstance(rows, list) or not rows or len(rows) != len(expected_due):
+        raise ValueError("网页订单数量不一致")
+    amount = r"([0-9]{1,14}(?:\.[0-9]{1,6})?)"
+    pattern = re.compile(r"(-?[0-9]{1,14}(?:\.[0-9]{1,6})?)\(" + "-".join([amount]*3) + r"\)")
+    verified = {}
+    seen = set()
+    for key, formula in rows:
+        if not isinstance(key, str) or not re.fullmatch("[1-9][0-9]{0,17}", key):
+            raise ValueError("网页订单号无效")
+        oid = int(key)
+        if oid not in expected_due or oid in seen:
+            raise ValueError("网页订单重复或超出范围")
+        seen.add(oid)
+        match = pattern.fullmatch(formula.strip()) if isinstance(formula, str) else None
+        if match:
+            profit, due, cost, estimated = map(Decimal, match.groups())
+            if due == number(expected_due[oid]) and due - cost - estimated == profit:
+                verified[oid] = cost
+    return verified
+
+
+async def single_batch_dues(session, keys):
+    """一张有效出库，非拆合单，所有已知应付必须一致。实付不用于代推。"""
+    from collections import Counter
+    from sqlalchemy import select
+    from app.modules.order.jst_order_store import JstOrder, original_order_id
+    from app.modules.order.jst_paid import exported_supply_totals
+    from app.modules.shipment.model import JstShipment
+
+    if not keys:
+        return {}
+    batches = (await session.scalars(select(JstShipment).where(
+        JstShipment.o_id.in_(keys), JstShipment.status == "Confirmed"))).all()
+    counts = Counter(b.o_id for b in batches)
+    snapshots = dict((await session.execute(select(JstOrder.order_id, JstOrder.payload)
+        .where(JstOrder.order_id.in_(keys)))).all())
+    parents = set((await session.scalars(select(original_order_id())
+        .where(original_order_id().in_(keys)))).all())
+    exported = await exported_supply_totals(session, keys)
+    expected = {}
+    for b in batches:
+        data = snapshots.get(b.o_id) or {}
+        if (counts[b.o_id] != 1 or b.o_id in parents or data.get("is_split") or data.get("is_merge")
+                or data.get("merged_split") or data.get("original_order_id") or data.get("unsupported_currency")
+                or data.get("currency") not in (None, "", "CNY", "RMB")
+                or str((b.raw or {}).get("currency") or "").upper() not in ("", "CNY", "RMB")
+                or data.get("status") in ("Merged", "Split", "Cancelled", "Delete", "SentCancelled")):
+            continue
+        amounts = {number(v) for v in (data.get("amount"), exported.get(b.o_id, (None, None))[1],
+                                       b.pay_amount) if v is not None}
+        if len(amounts) == 1 and None not in amounts:
+            expected[b.o_id] = (b.io_id, amounts.pop())
+    return expected
+
+
+def needs_cost(row):
+    return bool(row.get("items")) and any(i.get("cost_price") is None for i in row["items"])
+
+
+async def web_totals(session, ships):
+    pending = [s for s in ships if s.o_id and (s.raw or {}).get("_web_cost") and needs_cost(s.raw)]
+    result = {}
+    for start in range(0, len(pending), 1000):
+        chunk = pending[start:start+1000]
+        dues = await single_batch_dues(session, {s.o_id for s in chunk})
+        for ship in chunk:
+            proof = ship.raw["_web_cost"]
+            if dues.get(ship.o_id) == (ship.io_id, number(proof.get("due"))):
+                result[ship.id] = number(proof.get("cost"))
+    return result
+
+
+async def reconcile_costs(session, rows, *, verified=None):
+    """按出库单更新成本快照，不触碰客户归属、订单金额或商品主档。"""
+    from sqlalchemy import select
+    from app.modules.shipment.model import JstShipment
+    from app.modules.shipment.service import _digest
+
+    source = {int(r["io_id"]): r for r in rows}
+    if len(source) != len(rows):
+        raise ValueError("重复出库单")
+    batches = (await session.scalars(select(JstShipment).where(
+        JstShipment.io_id.in_(source), JstShipment.status == "Confirmed")
+        .order_by(JstShipment.io_id).with_for_update())).all()
+    candidates = {}
+    for b in batches:
+        ref = source[b.io_id]
+        if (not b.o_id or not b.raw or str(b.o_id) != str(ref.get("o_id"))
+                or b.shop_id != str(ref.get("shop_id")) or ref.get("status") != "Confirmed"
+                or str(ref.get("currency") or "").upper() not in ("", "CNY", "RMB")):
+            continue
+        def signature(items):
+            return sorted((str(i.get("ioi_id")), str(i.get("sku_id")), str(i.get("qty")))
+                          for i in items)
+        if signature(b.raw.get("items") or []) != signature(ref.get("items") or []):
+            continue
+        raw = fill_missing(b.raw, ref)
+        if raw != b.raw:
+            raw.pop("_web_cost", None)
+            b.raw, b.raw_digest = raw, _digest(raw)
+        if needs_cost(raw) and needs_cost(ref):
+            candidates[b.o_id] = b
+    dues = await single_batch_dues(session, set(candidates))
+    result = {}
+    for oid, b in candidates.items():
+        if oid not in dues or dues[oid][0] != b.io_id:
+            continue
+        due = dues[oid][1]
+        if verified is not None:
+            proof = verified.get(oid)
+            if not proof or proof[:3] != (b.io_id, b.raw_digest, due):
+                continue
+            raw = {**b.raw, "_web_cost": {"cost": str(proof[3]), "due": str(due)}}
+            b.raw, b.raw_digest = raw, _digest(raw)
+        elif number((b.raw.get("_web_cost") or {}).get("due")) != due:
+            result[oid] = (b.io_id, b.raw_digest, due)
+    return result

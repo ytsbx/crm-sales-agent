@@ -36,7 +36,13 @@ def parse_page(result, expected_page):
         items = row.get('items')
         if not isinstance(items, list):
             raise ValueError('Outbound record missing items list')
-        record['items'] = [{key: item.get(key) for key in ITEM_FIELDS} for item in items]
+        record['items'] = [
+            {**{key: item.get(key) for key in ITEM_FIELDS},
+             **({'cost_price': item['inout_item_flds'].get('cost_price')}
+                if isinstance(item.get('inout_item_flds'), dict) else {}),
+             **{key: item[key] for key in ('oi_id', 'unit', 'combine_sku_id', 'combine_sku_qty') if item.get(key) is not None}}
+            for item in items
+        ]
         records.append(record)
     return {'page': page, 'has_next': has_next, 'data_count': data.get('data_count'), 'records': records}
 
@@ -58,6 +64,7 @@ def main():
         request = {
             'page_index': page,
             'page_size': 50,
+            'inout_item_flds': ['cost_price', 'cost_amount', 'lock_cost_price'],
         }
         for key in ('modified_begin', 'modified_end', 'io_ids'):
             if key in params:

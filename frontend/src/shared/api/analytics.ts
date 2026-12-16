@@ -397,6 +397,7 @@ export interface MarginRow {
 export interface MarginReport {
   period: { date_from: string; date_to: string }
   missing_margin_count: number
+  owner_missing_margin_count?: number
   missing_created_count: number
   shipment_count: number
   new_customer_count: number

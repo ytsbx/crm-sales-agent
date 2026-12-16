@@ -1,0 +1,4 @@
+# 测试环境复用已验证的 ops/deploy/oa-task-lookup.inc
+# 若测试服务端口为 18010，先复制一份，将副本中的 8010 替换为 18010。
+# 在独立测试 HTTPS server 中引用副本，先 nginx -t，后由运维加载。
+include /etc/nginx/snippets/oa-task-lookup.inc;

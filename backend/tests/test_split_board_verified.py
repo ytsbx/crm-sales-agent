@@ -110,3 +110,64 @@ async def test_merged_reversal_repeat_and_late_parent(board):
     assert await total() == 114
     child.payload = dict(child.payload, original_order_id=43)
     assert await total() == 114
+
+
+@pytest.mark.anyio
+async def test_three_settled_splits_match_monthly_sales_after_replay(board):
+    """同批销售事实用于 OA 对账，分批、重复同步不增加金额或笔数。"""
+    from app.modules.analytics.service import _performance_totals
+
+    db, session = board
+    for oid, amount in enumerate(("36.50", "38.00", "114.00"), 1):
+        pay = dict(status="Confirmed", is_order_pay=True, o_id=oid)
+        entries = [114, -114, 114, -114, 114] if oid == 3 else [amount]
+        evidence = split_evidence(dict(
+            o_id=oid, shop_id=1001, type="普通订单,供销Plus", status="Sent",
+            is_merge=True, is_split=True, l_id=str(oid), pay_amount=amount, paid_amount=amount,
+            items=[dict(amount=amount, raw_so_id=f"source-{oid}")],
+            pays=[dict(pay, pay_id=f"{oid}-{idx}", amount=value, pay_date=f"2026-12-08 09:00:0{idx}")
+                  for idx, value in enumerate(entries)],
+        ))
+        db.add(JstOrder(order_id=oid, ordered_at=DAY8, synced_at=NOW,
+                        payload=dict(evidence, shop_id="1001", status="Sent", is_split=True,
+                                     amount=amount, paid_amount=amount)))
+    for _ in range(2):
+        for slip, oid in enumerate((1, 2, 3, 3), 1):
+            await _seed(db, session, slip, o_id=oid, order_type="供销Plus", l_id=str(oid))
+        daily = await service.daily_board(session, start=DAY8, end=DAY9)
+        months = await _performance_totals(session, DAY8, DAY9, None)
+        month = months["2026-12"]
+        assert Decimal(daily["supply"]["total_goods_amount"]) == Decimal("188.50")
+        assert month["amount"] == Decimal("188.50")
+        assert month["count"] == 3
+
+        from types import SimpleNamespace
+        from app.modules.oa.sales_facts import sales_facts
+
+        facts = await sales_facts(session, user=SimpleNamespace(data_scope="all"),
+                                  period_start=DAY8.date(), period_end=DAY9.date())
+        assert facts["status"] == "complete" and facts["count"] == 3
+        assert Decimal(facts["value"]) == Decimal("188.50")
+
+
+@pytest.mark.anyio
+async def test_sales_facts_scope_zero_end_and_unverified(board):
+    from types import SimpleNamespace
+    from app.modules.oa.sales_facts import sales_facts
+
+    db, session = board
+    async def read(owner):
+        return await sales_facts(session, user=SimpleNamespace(data_scope="self", id=owner),
+                                 period_start=DAY8.date(), period_end=DAY9.date())
+
+    await _seed(db, session, 10, owner=8, pay_amount="0", items=[])
+    await _seed(db, session, 11, owner=9, pay_amount="100")
+    await _seed(db, session, 12, owner=8, created="2026-12-09 00:00:00")
+    result = await read(8)
+    assert result["count"] == 1 and result["status"] == "complete"
+    assert Decimal(result["value"]) == 0
+    assert (await read(7))["status"] == "missing"
+    await _seed(db, session, 13, owner=8, order_type="供销Plus", o_id=13)
+    partial = await read(8)
+    assert partial["value"] is None and partial["status"] == "partial"
+    assert Decimal((await read(9))["value"]) == 100

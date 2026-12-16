@@ -1,0 +1,225 @@
+from datetime import timedelta
+from decimal import Decimal
+from types import SimpleNamespace
+
+import pytest
+
+from app.modules.analytics.customer_margin import margin_report
+from app.modules.order.jst_after_sales import import_after_sales
+from app.modules.order.jst_order_read import parse_after_sale_page
+from app.modules.shipment.jst_outbound_read import parse_page
+from app.modules.shipment.model import JstFreightBill
+from app.modules.shipment.outbound_cost import retry_missing
+from app.modules.shipment.service import upsert_shipment
+from test_shipment_board import board, row, DAY8, NOW
+
+
+def outbound(idx, price):
+    data = row(idx, o_id=idx, l_id=str(idx), created='2026-12-08 10:00:00')
+    data["items"][0]["inout_item_flds"] = {"cost_price": price}
+    return parse_page(dict(code=0, page_index=1, has_next=False, datas=[data]), 1)["records"][0]
+
+
+@pytest.mark.anyio
+async def test_retry_only_same_lines():
+    calls = []
+    async def reader(params):
+        calls.append(params["io_ids"])
+        return dict(page=1, has_next=False, records=[outbound(i, 40.2) for i in params["io_ids"]])
+    rows = [outbound(i, None) for i in range(1, 73)]
+    rows[0]['items'][0]['sku_id'] = 'other'
+    result = await retry_missing(rows, reader, set())
+    assert [len(c) for c in calls] == [50, 22]
+    assert result[0]["items"][0]["cost_price"] is None
+    assert result[-1]["items"][0]["cost_price"] == 40.2
+
+
+@pytest.mark.anyio
+async def test_real_shape_repeat_return_correction(board):
+    db, session = board
+    JstFreightBill.__table__.create(db.get_bind(), checkfirst=True)
+    db.add(JstFreightBill(io_id=1, o_id=1, shop_id="1001", tracking="1", amount=5,
+                           checked_at=NOW, shipped_on=DAY8.date()))
+    for price in (40.2, None):
+        await upsert_shipment(session, outbound(1, price), now=NOW)
+        db.commit()
+
+    async def check():
+        result = await margin_report(session, date_from=DAY8.date(), date_to=DAY8.date(),
+                                     user=SimpleNamespace(data_scope="all", id=1))
+        return result["by_shipment"][0]
+
+    assert (await check())["cost"] == 80.4
+    for n, (qty, expected) in enumerate([(1, 40.2), (1, 40.2), (3, None), (0, 80.4)]):
+        case = dict(o_id=1, as_id=123, type="普通退货", good_status="SELLER_RECEIVED",
+                    status="Confirmed", refund=45, items=[dict(sku_id="SKU-1", qty=0, r_qty=qty)])
+        cases = parse_after_sale_page(dict(code=0, page_index=1, has_next=False, datas=[case]), 1)
+        await import_after_sales(session, cases["items"], captured_at=NOW+timedelta(days=31+n))
+        db.commit()
+        data = await check()
+        assert data["cost"] == expected and data["refund"] == 45
+        if qty == 1:
+            assert data["gross"] == 9.8
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("kind", ["补发订单", "换货订单"])
+@pytest.mark.parametrize("source", ["order", "shipment", "case", "unrelated", "negative", "missing_bill"])
+async def test_service_billed_to_original_month(board, kind, source):
+    from app.modules.order.jst_order_store import JstOrder
+    db, session = board
+    JstFreightBill.__table__.create(db.get_bind(), checkfirst=True)
+    for idx in (1, 2):
+        day = DAY8 if idx == 1 else DAY8 + timedelta(days=31)
+        data = dict(outbound(idx, 10), created=day.strftime("%Y-%m-%d 10:00:00"),
+                    io_date=day.strftime("%Y-%m-%d 11:00:00"))
+        payload = dict(status="Sent", amount="100")
+        if idx == 2:
+            data["order_type"] = kind
+            if source in ("order", "missing_bill"):
+                payload["labels"] = "HX,质量问题❗❗❗"
+            if source == "shipment":
+                data["labels"] = "供应商补发"
+            if source == "negative":
+                payload["labels"] = "非质量问题"
+            payload.update(order_type=kind, service_parent_id="1", service_case_id="80", amount="0")
+        db.add(JstOrder(order_id=idx, ordered_at=day, synced_at=day, payload=payload))
+        if idx == 1 or source != "missing_bill":
+            db.add(JstFreightBill(io_id=idx, o_id=idx, shop_id="1001", tracking=str(idx), amount=5,
+                                  checked_at=day, shipped_on=day.date()))
+        await upsert_shipment(session, data, now=day)
+    if (source == "case" and kind == "补发订单") or source == "unrelated":
+        await import_after_sales(session, [dict(order_id="1", case_id="81" if source == "unrelated" else "80",
+            status="Confirmed", type="补发", labels="供应商补发")], captured_at=day)
+    if kind == "换货订单":
+        await import_after_sales(session, [dict(order_id="1", case_id="80", status="Confirmed",
+            type="换货", labels="质量问题" if source == "case" else None, goods_status="SELLER_RECEIVED",
+            return_lines=[dict(sku="SKU-1", received="1")])], captured_at=day)
+    db.commit()
+    for end in [DAY8, day]:
+        result = await margin_report(session, date_from=DAY8.date(), date_to=end.date(),
+                                     user=SimpleNamespace(data_scope="all", id=1))
+        item, = result["by_shipment"]
+        company = 60 if kind == "换货订单" else 50
+        assert item["sales"] == 100
+        assert item["gross"] == (None if source == "missing_bill" else company)
+        assert result["by_customer"][0]["gross"] == item["gross"]
+        exempt = source not in ("negative", "unrelated")
+        assert result["by_owner"][0]["gross"] == company + (25 if exempt else 0)
+        assert result["by_owner"][0]["freight"] == (5 if exempt else 10)
+        assert result["owner_missing_margin_count"] == 0
+
+    for _ in range(2):
+        await import_after_sales(session, [dict(order_id="1", case_id="82", status="Confirmed",
+            type="仅退款", refund_amount="7", labels="质量问题")], captured_at=day)
+        db.commit()
+        result = await margin_report(session, date_from=DAY8.date(), date_to=DAY8.date(),
+                                     user=SimpleNamespace(data_scope="all", id=1))
+        assert result["refund_total"] == 7
+        assert result["by_owner"][0]["gross"] == company - 7 + (25 if exempt else 0)
+        assert result["by_customer"][0]["gross"] == (None if source == "missing_bill" else company - 7)
+
+
+@pytest.mark.anyio
+async def test_monthly_cost_replay(board):
+    db, session = board
+    JstFreightBill.__table__.create(db.get_bind(), checkfirst=True)
+    amounts = [63]*59 + [75]*5 + [65]*5 + [100]*3
+    for n, amount in enumerate(amounts, 1):
+        ship = dict(outbound(n, "40.20"), pay_amount=str(amount))
+        ship["items"][0].update(qty=1, sale_price=amount, sale_amount=amount)
+        await upsert_shipment(session, ship, now=NOW)
+        db.add(JstFreightBill(io_id=n, o_id=n, shop_id="1001", tracking=str(n),
+            amount=Decimal("10.90") if n < 72 else Decimal("16.80"), checked_at=NOW, shipped_on=DAY8.date()))
+    db.commit()
+    for offset in (31, 32):
+        await import_after_sales(session, [dict(order_id=str(key), case_id=str(key), status="Confirmed",
+            type="普通退货", goods_status="SELLER_RECEIVED", refund_amount=str(amounts[key-1]-6),
+            return_lines=[dict(sku="SKU-1", received="1")]) for key in [1, 2, 60]],
+            captured_at=NOW+timedelta(days=offset))
+        db.commit()
+        result = await margin_report(session, date_from=DAY8.date(), date_to=DAY8.date(),
+                                     user=SimpleNamespace(data_scope="all", id=1))
+        item, = result["by_customer"]
+        assert (item["sales"], item["refund"], item["cost"], item["freight"], item["gross"]) == (
+            4717, 183, 2773.80, 790.70, 969.50)
+
+
+def test_web_formula_checks_order_due_without_using_template_freight():
+    from app.modules.shipment.outbound_cost import verified_web_costs
+
+    rows = [["1", "7.94(57.3-41.7-7.66)"], ["2", "-2.04(0-0-2.04)"]]
+    assert verified_web_costs(rows, {1: "57.30", 2: 0}) == {1: Decimal("41.7"), 2: 0}
+    assert verified_web_costs(rows, {1: 55, 2: None}) == {}
+    assert verified_web_costs([["1", "5(57.3-41.7-7.66)"]], {1: "57.30"}) == {}
+    with pytest.raises(ValueError):
+        verified_web_costs([rows[0], rows[0]], {1: "57.30", 2: 0})
+
+
+@pytest.mark.anyio
+async def test_cost_job_api_first_and_recheck_batch(board, monkeypatch):
+    from contextlib import asynccontextmanager
+    from pathlib import Path
+    from app.modules.shipment.model import JstShipment
+    from app.modules.shipment.outbound_cost import web_totals
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / 'ops/jst_paid'))
+    from check_cost import refresh_costs
+    db, session = board
+    for idx, price in [(1, None), (2, 0), (3, None)]:
+        await upsert_shipment(session, outbound(idx, price), now=NOW)
+    db.commit()
+
+    @asynccontextmanager
+    async def factory():
+        yield session
+        db.commit()
+    factory.begin = factory
+    calls = []
+    async def reader(params):
+        return dict(records=[outbound(i, 8 if i == 3 else None) for i in params['io_ids']],
+                    page=1, has_next=False)
+    def web(keys):
+        calls.append(keys)
+        return [['1', '95(100-0-5)']]
+    for _ in range(2):
+        await refresh_costs(factory, DAY8.date(), NOW.date(), lambda **kw: None, reader=reader, web=web)
+    assert calls == [[1]]
+    ship = db.query(JstShipment).filter_by(io_id=1).one()
+    assert await web_totals(session, [ship]) == {ship.id: Decimal('0')}
+    await upsert_shipment(session, dict(outbound(4, None), o_id=1), now=NOW)
+    db.commit()
+    assert await web_totals(session, [ship]) == {}
+
+    async def partial(params):
+        return dict(records=[], page=1, has_next=True)
+    with pytest.raises(ValueError, match='范围不完整'):
+        await refresh_costs(factory, DAY8.date(), NOW.date(), lambda **kw: None, reader=partial, web=web)
+    assert calls == [[1]]
+
+
+@pytest.mark.anyio
+async def test_return_conflict_outside_month_does_not_reassign_exchange(board):
+    """首批在上月，同 SKU 跨两批退回不明，本月查看不能重扣换货或报错。"""
+    from app.modules.order.jst_order_store import JstOrder
+
+    db, session = board
+    JstFreightBill.__table__.create(db.get_bind(), checkfirst=True)
+    later = DAY8 + timedelta(days=31)
+    for idx in (1, 2, 3):
+        day = DAY8 if idx == 1 else later
+        data = dict(outbound(idx, 10), o_id=1 if idx < 3 else 3,
+                    created=day.strftime("%Y-%m-%d 10:00:00"),
+                    io_date=day.strftime("%Y-%m-%d 11:00:00"))
+        if idx == 3:
+            data["order_type"] = "换货订单"
+            db.add(JstOrder(order_id=3, ordered_at=day, synced_at=day, payload=dict(
+                order_type="换货订单", service_parent_id="1", service_case_id="80", status="Sent")))
+        await upsert_shipment(session, data, now=day)
+    await import_after_sales(session, [dict(order_id="1", case_id="80", status="Confirmed",
+        type="换货", goods_status="SELLER_RECEIVED", return_lines=[dict(sku="SKU-1", received="1")])],
+        captured_at=later)
+    db.commit()
+    result = await margin_report(session, date_from=later.date(), date_to=later.date(),
+                                 user=SimpleNamespace(data_scope="all", id=1))
+    item, = result["by_shipment"]
+    assert item["name"] == "2" and item["cost"] is None and item["gross"] is None

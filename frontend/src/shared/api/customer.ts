@@ -3,6 +3,7 @@ import { createWithRetry } from './create-with-retry'
 import type { Contact, ContactWecomRemark, Customer, PageResult } from '../types'
 
 export interface CustomerQuery {
+  stage?: string
   keyword?: string
   level?: string
   status?: string
@@ -165,8 +166,8 @@ export interface CustomerStageCount {
 }
 
 /** 六阶段分布：当前数据范围内各阶段客户数（阶段由后端自动推导） */
-export function listStageDistribution() {
-  return api.get<CustomerStageCount[]>('/customers/stage-distribution')
+export function listStageDistribution(filters: Omit<CustomerQuery, 'page' | 'page_size' | 'stage'> = {}) {
+  return api.get<CustomerStageCount[]>('/customers/stage-distribution', filters)
 }
 
 export function getCustomer(id: number) {
@@ -259,6 +260,8 @@ export type CustomerExportPurpose =
 
 export function exportCustomersFiltered(
   payload: {
+    stage?: string
+    activity?: string
     purpose: CustomerExportPurpose
     purpose_note?: string
     keyword?: string

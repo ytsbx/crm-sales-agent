@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime
 from enum import Enum
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator, field_validator
 from app.core.idempotency import MAX_KEY_LENGTH
@@ -187,12 +188,17 @@ class CustomerExportPurpose(str, Enum):
     OTHER = "other"
 
 
+CustomerStage = Literal["understanding", "quote", "sample", "first_order", "repeat", "stable"]
+
+
 class CustomerExportFilter(BaseModel):
     """导出筛选条件，与列表页参数保持一致。"""
 
     purpose: CustomerExportPurpose
     purpose_note: str | None = Field(default=None, max_length=200)
     keyword: str | None = None
+    stage: CustomerStage | None = None
+    activity: str | None = None
     level: str | None = None
     status: str | None = None
     source: str | None = None

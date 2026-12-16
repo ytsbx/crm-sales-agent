@@ -7,15 +7,15 @@ require.extensions['.ts'] = (module, filename) => module._compile(ts.transpileMo
 const { formatBeijingTime, formatBeijingDate, formatDingTalkTime } = require('../src/shared/beijing-time.ts')
 const { formatApprovalTime, formatApprovalEventTime } = require('../src/modules/knowledge/approval-progress.ts')
 for (const value of ['2026-10-17T02:14:31Z', '2026-10-17T02:14:31', '2026-10-17 02:14:31', '2026-10-17T10:14:31+08:00', Date.parse('2026-10-17T02:14:31Z')]) {
-  assert.match(formatBeijingTime(value), /10:14:31/, String(value))
+  assert.equal(formatBeijingTime(value), '2026-10-17 10:14', String(value))
 }
-assert.match(formatDingTalkTime('2026-10-17T10:14Z'), /10:14:00/)
-assert.match(formatApprovalEventTime('2026-10-17T10:14Z'), /10:14:00/)
+assert.match(formatDingTalkTime('2026-10-17T10:14Z'), /10:14$/)
+assert.match(formatApprovalEventTime('2026-10-17T10:14Z'), /10:14$/)
 // CRM 的标准 UTC 不能套用钉钉特例；秒精度也保持标准语义。
-assert.match(formatApprovalTime('2026-10-17T10:14Z'), /18:14:00/)
-assert.match(formatDingTalkTime('2026-10-17T10:14:00Z'), /18:14:00/)
-assert.match(formatBeijingTime('2026-10-17T18:00:00Z'), /2026\/10\/18 02:00:00/)
-assert.equal(formatBeijingDate('2026-10-17'), '2026/10/17')
+assert.match(formatApprovalTime('2026-10-17T10:14Z'), /18:14$/)
+assert.match(formatDingTalkTime('2026-10-17T10:14:00Z'), /18:14$/)
+assert.match(formatBeijingTime('2026-10-17T18:00:00Z'), /2026-10-18 02:00$/)
+assert.equal(formatBeijingDate('2026-10-17'), '2026-10-17')
 assert.equal(formatBeijingTime(null), '-')
 assert.equal(formatBeijingTime('bad date'), '-')
 assert.equal(formatApprovalEventTime(null), '尚未返回')

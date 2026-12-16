@@ -114,10 +114,11 @@ function CustomerMargin() {
     queryFn: () => getCustomerMargin(start, today),
   })
   const report = query.data
+  const assessment = view === 'by_owner' && report?.owner_missing_margin_count != null
   const amount = (value: number | null) => value == null
     ? <span className="margin-pending">待核实</span> : formatMoney(value, 'CNY')
   return (
-    <ReportSection title="本月毛利与新客户" note={report?.note} query={query}
+    <ReportSection title="本月毛利与新客户" note={assessment ? '质量问题、供应商补发产生的补换货商品成本及运费由公司承担，退款仍冲减原销售额' : report?.note} query={query}
       extra={<div className="margin-views" role="group" aria-label="查看毛利">
         {(Object.keys(marginViews) as MarginView[]).map(key =>
           <button type="button" key={key} aria-pressed={view === key}
@@ -128,7 +129,7 @@ function CustomerMargin() {
           <div><dt>出库单</dt><dd>{report.shipment_count.toLocaleString('zh-CN')} 张</dd></div>
           <div><dt>新客户</dt><dd>{report.new_customer_count} 家</dd></div>
           <div><dt>退款合计</dt><dd>{amount(report.refund_total)}</dd></div>
-          <div><dt>毛利待核实</dt><dd>{report.missing_margin_count.toLocaleString('zh-CN')} 张</dd></div>
+          <div><dt>毛利待核实</dt><dd>{(assessment ? report.owner_missing_margin_count ?? report.missing_margin_count : report.missing_margin_count).toLocaleString('zh-CN')} 张</dd></div>
         </dl>
         {report.missing_created_count > 0 && <p>另有 {report.missing_created_count} 张出库单缺少建单日期，暂未计入</p>}
         <div className="margin-grid">
@@ -142,8 +143,8 @@ function CustomerMargin() {
               { title: '成本', dataIndex: 'cost', align: 'right', render: amount },
               { title: '运费', dataIndex: 'freight', align: 'right', render: amount },
               { title: '退款', dataIndex: 'refund', align: 'right', render: amount },
-              { title: '毛利', dataIndex: 'gross', align: 'right', render: amount },
-              { title: '毛利率', dataIndex: 'margin_rate', align: 'right',
+              { title: assessment ? '考核毛利' : '毛利', dataIndex: 'gross', align: 'right', render: amount },
+              { title: assessment ? '考核毛利率' : '毛利率', dataIndex: 'margin_rate', align: 'right',
                 render: (rate: number | null) => rate == null ? '—' : (rate * 100).toFixed(1) + '%' },
             ]} />
         </div>

@@ -17,7 +17,8 @@ from app.core.response import ok, page_data, paginate
 from app.core.timebase import now_business, to_business
 from app.modules.contact_util import create_contact_for_customer, is_masked_contact_value, take_primary_slot
 from app.modules.customer import service as svc
-from app.modules.customer import stage, tags as tag_svc
+from app.modules.customer import stage as stages, tags as tag_svc
+from app.modules.customer.schema import CustomerStage
 from app.modules.customer.model import Contact, Customer
 from app.modules.customer.schema import (
     ContactBindCustomer,
@@ -71,6 +72,7 @@ async def list_customers(
     mine: bool = False,
     pool_status: str | None = None,
     activity: str | None = None,
+    stage: CustomerStage | None = None,
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=200),
     user: CurrentUser = Depends(require_permission("customer:view")),
@@ -81,28 +83,19 @@ async def list_customers(
     stale_days = int(await settings_service.get_number(session, "customer_stale_days", "days", 30))
     active_cutoff = now - timedelta(days=active_days)
     stale_cutoff = now - timedelta(days=stale_days)
-    stmt = await svc.apply_data_scope(svc.not_deleted(svc.build_list_stmt(
-        keyword=keyword,
-        level=level,
-        status=status,
-        source=source,
-        owner_id=owner_id,
-        follower_id=user.id if mine else None,
-        pool_status=pool_status,
-        activity=activity,
-        stale_before=stale_cutoff,
-        prioritize_exact_name=True,
-        # 标题显示我的企微备注名后，搜索也要能按备注名命中（2026-12-04）
-        remark_owner_userid=await svc.my_wecom_userid(session, user.id),
-    )), user, session)
+    stmt = await svc.filtered_customers(
+        session, user, keyword=keyword, level=level, status=status, source=source,
+        owner_id=owner_id, mine=mine, pool_status=pool_status, activity=activity,
+        stale_before=stale_cutoff, stage=stage,
+    )
     rows, total = await paginate(session, stmt, page, page_size)
 
     counts = await svc.contact_counts(session, [c.id for c in rows])
     tag_map = await tag_svc.tags_of_customers(session, [c.id for c in rows])
     # 领导六阶段：算出来的字段（订单/打样/报价事实推导），不占人一分钟
-    stage_map = await stage.stage_counts_map(session, [c.id for c in rows])
-    historical_orders = await stage.historical_order_counts_map(session, [c.id for c in rows])
-    current_opportunities = await stage.current_opportunity_counts_map(session, [c.id for c in rows])
+    stage_map = await stages.stage_counts_map(session, [c.id for c in rows])
+    historical_orders = await stages.historical_order_counts_map(session, [c.id for c in rows])
+    current_opportunities = await stages.current_opportunity_counts_map(session, [c.id for c in rows])
     from app.modules.customer.followers import followers_map
 
     follower_map = await followers_map(session, [c.id for c in rows])
@@ -131,7 +124,7 @@ async def list_customers(
             c,
             contact_count=counts.get(c.id, 0),
             tags=tag_map.get(c.id, []),
-            stage=stage.derive_stage(*stage_map.get(c.id, (0, 0, 0))),
+            stage=stages.derive_stage(*stage_map.get(c.id, (0, 0, 0))),
             historical_order_count=historical_orders.get(c.id, 0),
             recent_order_count=stage_map.get(c.id, (0, 0, 0))[0],
             current_opportunity_count=current_opportunities.get(c.id, 0),
@@ -148,15 +141,24 @@ async def list_customers(
 
 @router.get("/customers/stage-distribution")
 async def customers_stage_distribution(
+    keyword: str | None = None,
+    level: str | None = None,
+    status: str | None = None,
+    source: str | None = None,
+    owner_id: int | None = None,
+    mine: bool = False,
+    pool_status: str | None = None,
+    activity: str | None = None,
     user: CurrentUser = Depends(require_permission("customer:view")),
     session: AsyncSession = Depends(get_db),
 ):
     """六阶段分布：当前数据范围内各阶段客户数（了解/报价/打样/首单/返单/稳定复购）。"""
-    stmt = await svc.apply_data_scope(
-        svc.not_deleted(select(Customer.id)), user, session
+    stmt = await svc.filtered_customers(
+        session, user, keyword=keyword, level=level, status=status, source=source,
+        owner_id=owner_id, mine=mine, pool_status=pool_status, activity=activity,
     )
-    ids = list((await session.execute(stmt)).scalars().all())
-    return ok(await stage.stage_distribution(session, ids))
+    ids = list(await session.scalars(stmt.with_only_columns(Customer.id).order_by(None)))
+    return ok(await stages.stage_distribution(session, ids))
 
 
 @router.post("/customers")
@@ -287,7 +289,7 @@ async def get_customer(
     from app.modules.contact_util import can_view_full_contact
 
     contact_full = await can_view_full_contact(session, user, customer_id=customer.id)
-    historical_orders = await stage.historical_order_counts_map(session, [customer.id])
+    historical_orders = await stages.historical_order_counts_map(session, [customer.id])
     return ok(
         svc.serialize_customer(
             customer,

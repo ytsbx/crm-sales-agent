@@ -93,6 +93,13 @@ async def import_orders(session, records: list[dict], *, captured_at: datetime, 
                 {k: line.get(k) for k in ("sku", "type", "qty", "price", "amount")}
                 for line in row["verification_lines"]
             ]
+        if row.get("is_merge"):
+            payload["is_merge"] = True
+        if row.get("fulfillment_lines"):
+            payload["fulfillment_lines"] = [
+                {key: item.get(key) for key in ("oi_id", "unit", "sku", "quantity", "type")}
+                for item in row["fulfillment_lines"]
+            ]
         payload["items"] = [
             {field: item.get(field) for field in ("sku", "name", "quantity", "price", "bundle", "gift")} for item in row.get("items", [])
         ]

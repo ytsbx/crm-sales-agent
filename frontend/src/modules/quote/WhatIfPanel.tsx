@@ -125,18 +125,11 @@ export default function WhatIfPanel({ quoteId, versionId, items }: Props) {
 
   // 本版数量与成本基线（拖动滑杆时用它做实时估算）
   //
-  // 成本口径坑：`cost_snapshot` 只是**商品成本**，单件总成本还要加
-  // 新报价的产品利润只使用商品成本，运费单列且不进入对客报价利润。
-  // 这里优先用接口给的单件口径，回退计算也必须遵守同一规则。
   const baseline = useMemo(() => {
     const quantity = items.reduce((sum, item) => sum + item.quantity, 0)
     const amountTotal = items.reduce((sum, item) => sum + item.quantity * item.quoted_price, 0)
-    const costTotal = items.some((item) => item.cost_snapshot === null) ? null : items.reduce(
-      (sum, item) => sum + (item.cost_snapshot ?? 0) * item.quantity,
-      0,
-    )
-    const unitCost =
-      currentVersion?.unit_cost ?? (quantity > 0 && costTotal !== null ? costTotal / quantity : null)
+    // 接口已按快照完整性和权限处理，不能用明细中的占位零重算。
+    const unitCost = currentVersion?.unit_cost ?? null
     const unitPrice =
       currentVersion?.unit_price ?? (quantity > 0 ? amountTotal / quantity : 0)
     return { quantity, unitCost, unitPrice, amountTotal }
@@ -237,7 +230,7 @@ export default function WhatIfPanel({ quoteId, versionId, items }: Props) {
       width: 110,
       align: 'right' as const,
       className: 'cell-money',
-      render: (value: number) => money(value),
+      render: (value: number | null) => money(value),
     },
     {
       title: '毛利',
@@ -245,8 +238,8 @@ export default function WhatIfPanel({ quoteId, versionId, items }: Props) {
       width: 110,
       align: 'right' as const,
       className: 'cell-money',
-      render: (value: number) => (
-        <span style={{ color: value < 0 ? 'var(--crm-error)' : 'var(--crm-text)' }}>
+      render: (value: number | null) => (
+        <span style={{ color: value == null ? undefined : value < 0 ? 'var(--crm-error)' : 'var(--crm-text)' }}>
           {money(value)}
         </span>
       ),
@@ -256,8 +249,8 @@ export default function WhatIfPanel({ quoteId, versionId, items }: Props) {
       dataIndex: 'margin',
       width: 100,
       align: 'right' as const,
-      render: (value: number) => (
-        <span style={{ color: value < 0 ? 'var(--crm-error)' : 'var(--crm-success)', fontWeight: 600 }}>
+      render: (value: number | null) => (
+        <span style={{ color: value == null ? undefined : value < 0 ? 'var(--crm-error)' : 'var(--crm-success)', fontWeight: 600 }}>
           {percent(value)}
         </span>
       ),
@@ -343,7 +336,7 @@ export default function WhatIfPanel({ quoteId, versionId, items }: Props) {
                         所以只补可读性（千分位 + 两位 + 符号前置），不动断言口径。 */}
                     {(() => {
                       const amount = Number(diff.amount_delta_exact ?? diff.amount_delta ?? 0)
-                      const profit = Number(diff.profit_delta_exact ?? diff.profit_delta ?? 0)
+                      const profit = diff.profit_delta_exact != null ? Number(diff.profit_delta_exact) : diff.profit_delta
                       const plain = (value: number) =>
                         Math.abs(value).toLocaleString('zh-CN', {
                           minimumFractionDigits: 2,
@@ -352,9 +345,8 @@ export default function WhatIfPanel({ quoteId, versionId, items }: Props) {
                       return (
                         <>
                           金额 {amount >= 0 ? '+' : '-'}
-                          {plain(amount)}，毛利 {profit >= 0 ? '+' : '-'}
-                          {plain(profit)}，毛利率 {diff.margin_delta >= 0 ? '+' : ''}
-                          {(diff.margin_delta * 100).toFixed(2)}%
+                          {plain(amount)}，毛利 {profit == null ? '-' : (profit >= 0 ? '+' : '-') + plain(profit)}
+                          ，毛利率 {diff.margin_delta == null ? '-' : (diff.margin_delta >= 0 ? '+' : '') + percent(diff.margin_delta)}
                         </>
                       )
                     })()}
@@ -473,7 +465,8 @@ export default function WhatIfPanel({ quoteId, versionId, items }: Props) {
                     ['建议零售价（整版加权）', recommended],
                   ] as Array<[string, number | null]>
                 ).map(([label, value]) => {
-                  const reached = value !== null && basePrice >= value
+                  if (value == null) return null
+                  const reached = basePrice >= value
                   // 四条基准线以前是"各写各的宽度"，标签、金额、标签签、差额
                   // 每一行的起点都不一样。改成四列固定网格，数字列右对齐，
                   // 竖着扫能直接比大小。
@@ -485,9 +478,7 @@ export default function WhatIfPanel({ quoteId, versionId, items }: Props) {
                         {reached ? '已满足' : '未达到'}
                       </Tag>
                       <span className="wi-bench-delta">
-                        {value === null
-                          ? '本版快照没有这一项'
-                          : basePrice >= value
+                        {reached
                             ? `高出 ${money(basePrice - value, 4)}`
                             : `还差 ${money(value - basePrice, 4)}`}
                       </span>
@@ -496,7 +487,7 @@ export default function WhatIfPanel({ quoteId, versionId, items }: Props) {
                 })}
               </div>
 
-              {belowAuthorized || (projected.profitTotal ?? 0) < 0 ? (
+              {baseline.unitCost == null ? null : belowAuthorized || (projected.profitTotal ?? 0) < 0 ? (
                 <div
                   style={{
                     marginTop: 12,

@@ -258,6 +258,9 @@ MERGE_TARGETS: list[tuple[str, str, str]] = [
     ("app.modules.opportunity.model", "Opportunity", "商机"),
     ("app.modules.quote.model", "Quote", "报价单"),
     ("app.modules.order.model", "SalesOrder", "销售订单"),
+    ("app.modules.shipment.model", "JstShipment", "聚水潭出库单"),
+    ("app.modules.shipment.model", "JstBuyerLink", "聚水潭买家绑定"),
+    ("app.modules.shipment.model", "JstDrpLink", "聚水潭分销商绑定"),
     ("app.modules.followup.model", "FollowUp", "跟进记录"),
     ("app.modules.task.model", "Task", "任务"),
     ("app.modules.inquiry.model", "CustomInquiry", "定制需求"),
@@ -283,6 +286,7 @@ MERGE_TARGETS: list[tuple[str, str, str]] = [
 #: 字段名不叫 `customer_id` 的关联，得单独写。放这儿是为了让
 #: "到底有哪些东西要跟着走"一眼能看全，而不是散在函数体里。
 SPECIAL_LINK_LABELS = {
+    "jst_quote": "聚水潭订单报价关联",
     "wecom_mapping": "企微客户映射",
     "attachments": "客户附件",
 }
@@ -314,6 +318,10 @@ async def _count_special_links(session: AsyncSession, *, source_id: int) -> list
     from app.modules.file.model import BusinessFile
     from app.modules.wecom.model import WeComExternalContact
 
+    from app.modules.order.jst_order_store import JstOrder
+
+    orders = await session.scalar(select(func.count()).select_from(JstOrder).where(
+        JstOrder.quote_customer_id == source_id))
     wecom = (
         await session.execute(
             select(func.count())
@@ -332,6 +340,7 @@ async def _count_special_links(session: AsyncSession, *, source_id: int) -> list
         )
     ).scalar_one()
     return [
+        {"key": "jst_quote", "label": SPECIAL_LINK_LABELS["jst_quote"], "count": int(orders or 0)},
         {"key": "wecom_mapping", "label": SPECIAL_LINK_LABELS["wecom_mapping"],
          "count": int(wecom or 0)},
         {"key": "attachments", "label": SPECIAL_LINK_LABELS["attachments"],
@@ -591,7 +600,14 @@ async def _move_special_links(
     from app.modules.file.model import BusinessFile
     from app.modules.wecom.model import WeComExternalContact
 
+    from app.modules.order.jst_order_store import JstOrder
+
     moved: dict[str, int] = {}
+    result = await session.execute(
+        update(JstOrder).where(JstOrder.quote_customer_id == source.id)
+        .values(quote_customer_id=target.id)
+    )
+    moved[SPECIAL_LINK_LABELS["jst_quote"]] = int(result.rowcount or 0)
     result = await session.execute(
         update(WeComExternalContact)
         .where(WeComExternalContact.crm_customer_id == source.id)

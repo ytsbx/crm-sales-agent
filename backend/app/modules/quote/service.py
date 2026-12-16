@@ -2903,7 +2903,6 @@ async def version_comparison(session: AsyncSession, quote_id: int, *,
         charges_by_version.setdefault(charge.quote_version_id, []).append(charge)
 
     rows: list[dict] = []
-    profit_totals: dict[int, Decimal] = {}
     for version in versions:
         v_items = items_by_version.get(version.id, [])
         v_charges = charges_by_version.get(version.id, [])
@@ -2925,7 +2924,6 @@ async def version_comparison(session: AsyncSession, quote_id: int, *,
         profit_total = sum((item.profit_snapshot * item.quantity for item in v_items), ZERO)
         if not v_items:
             profit_total = amount_total - cost_total
-        profit_totals[version.id] = profit_total
         margin = (profit_total / amount_total) if amount_total else ZERO
         skus = {item.sku_id for item in v_items}
         rows.append(
@@ -3005,6 +3003,13 @@ async def version_comparison(session: AsyncSession, quote_id: int, *,
                 "charges": [serialize_charge(charge) for charge in v_charges],
             }
         )
+
+        # 缺项会让整版成本和利润失真。历史快照沿用原判据，完整的零成本仍有效。
+        if not v_items or not all(
+            item.cost_present_snapshot is not False and item_cost_is_complete(item)
+            for item in v_items
+        ):
+            rows[-1].update(dict.fromkeys(_COMPARISON_COST_FIELDS))
 
     diffs: list[dict] = []
     for previous, current, previous_version, current_version in zip(
@@ -3124,9 +3129,12 @@ async def version_comparison(session: AsyncSession, quote_id: int, *,
         amount_delta = (
             Decimal(current["amount_total_exact"]) - Decimal(previous["amount_total_exact"])
         ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        profit_delta = (
-            profit_totals[current["version_id"]] - profit_totals[previous["version_id"]]
-        ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        profit_delta = margin_delta = None
+        if current["profit_total"] is not None and previous["profit_total"] is not None:
+            profit_delta = (current["profit_total"] - previous["profit_total"]).quantize(
+                Decimal("0.01"), rounding=ROUND_HALF_UP
+            )
+            margin_delta = round(current["margin"] - previous["margin"], 6)
         diffs.append(
             {
                 "from_version_no": previous["version_no"],
@@ -3134,8 +3142,8 @@ async def version_comparison(session: AsyncSession, quote_id: int, *,
                 "amount_delta": _f(amount_delta),
                 "amount_delta_exact": str(amount_delta),
                 "profit_delta": _f(profit_delta),
-                "profit_delta_exact": str(profit_delta),
-                "margin_delta": round(current["margin"] - previous["margin"], 6),
+                "profit_delta_exact": str(profit_delta) if profit_delta is not None else None,
+                "margin_delta": margin_delta,
                 "changes": changes,
             }
         )

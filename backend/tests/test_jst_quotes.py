@@ -32,7 +32,7 @@ def add_quote(db, qid, customer=31):
     db.flush()
 
 
-async def setup_case(ledger):
+async def setup_case(ledger, *, bound=True):
     db, session = ledger
     from app.modules.notification.model import Notification
     from app.modules.settings.model import SystemSetting
@@ -42,7 +42,8 @@ async def setup_case(ledger):
     for model in (JstOrder, Quote, QuoteVersion, QuoteItem, PaymentRecord, ReceivablePlan):
         model.__table__.create(db.get_bind(), checkfirst=True)
     db.add(Customer(id=31, name='隔离客户'))
-    db.add(JstBuyerLink(buyer_id='qa-buyer', shop_id='1001', customer_id=31))
+    if bound:
+        db.add(JstBuyerLink(buyer_id='qa-buyer', shop_id='1001', customer_id=31))
     db.add_all([JstOrder(order_id=i, ordered_at=NOW, synced_at=NOW,
                          payload=PAYLOAD.copy() if i == 700 else {'original_order_id':700, 'is_split':True})
                 for i in (700,701,702)])
@@ -315,8 +316,38 @@ async def test_quote_split_payment_and_later_refund_replay(ledger):
 
     from app.modules.integration.model import ExternalRecord
 
-    db, session = await setup_case(ledger)
+    from app.modules.shipment.service import claim_shipment
+    from app.modules.user.model import User
+
+    db, session = await setup_case(ledger, bound=False)
     ExternalRecord.__table__.create(db.get_bind(), checkfirst=True)
+    db.add(User(id=99, username="seller", name="验收业务员", password_hash="x"))
+    db.commit()
+    first, second = db.query(JstShipment).order_by(JstShipment.io_id).all()
+    await match_pending(session)
+    assert db.get(JstOrder, 700).quote_version_id is None
+    assert first.customer_id is None and second.customer_id is None
+    before = await daily_board(session, start=DAY8, end=DAY9)
+    result = await claim_shipment(session, shipment_id=first.id, customer_id=31,
+        operator_id=99, sales_owner_id=99, backfill_ids=[second.id], now=NOW)
+    db.commit()
+    assert result["backfilled"] == 1
+    assert first.customer_id == second.customer_id == 31
+    assert before["total_goods_amount"] == (await daily_board(
+        session, start=DAY8, end=DAY9))["total_goods_amount"]
+    from app.modules.oa.result_archive import archive, history
+    from app.modules.oa.sales_metric import read_sales_metric
+    from sqlalchemy import select
+
+    history.create(db.get_bind())
+
+    async def archive_day(seq):
+        result = await read_sales_metric(session, user=USER, tenant_id="demo",
+            entity_ref="company", period_start=DAY8.date(), period_end=DAY9.date(),
+            rule_version=1, as_of=NOW + timedelta(days=seq),
+            result_id=f"day-{seq}", evidence_refs=("fixture-order-700",))
+        return await archive(session, "demo", result)
+
     await match_pending(session)
 
     async def check_bill(received, due):
@@ -338,13 +369,31 @@ async def test_quote_split_payment_and_later_refund_replay(ledger):
     board = await daily_board(session, start=DAY8, end=DAY9)
     from decimal import Decimal
     assert Decimal(board['total_goods_amount']) == 210
+    verified = await archive_day(1)
+    assert Decimal(verified.value) == 210 and verified.correction_of is None
     refund = dict(case_id='98765', order_id='701', status='Confirmed', type='仅退款',
                   refund_amount='20', buyer_received_refund='0')
-    for _ in range(2):
+    for seq in (32, 33):
         await import_after_sales(session, [refund], captured_at=NOW+timedelta(days=31))
         db.commit()
         board = await daily_board(session, start=DAY8, end=DAY9)
         assert Decimal(board['total_goods_amount']) == 190
+        adjusted = await archive_day(seq)
+        assert Decimal(adjusted.value) == 190
+        assert adjusted.result_id == "day-32" and adjusted.correction_of == "day-1"
+    assert len(db.execute(select(history)).all()) == 2
+
+    # 同一买家再下单，客户沿用，已成交的报价不自动重用。
+    db.add(JstOrder(order_id=800, ordered_at=NOW + timedelta(days=35), synced_at=NOW + timedelta(days=35),
+                    payload={**PAYLOAD, "status": "Sent"}))
+    batch, _ = await upsert_shipment(session, row(3, o_id=800, buyer_id="qa-buyer",
+        created="2027-01-12 10:00:00", io_date="2027-01-12 10:00:00"), now=NOW + timedelta(days=35))
+    db.commit()
+    await match_pending(session)
+    assert batch.customer_id == 31 and db.get(JstOrder, 800).quote_version_id is None
+    assert await linked_orders(session, 12, USER) == ["700"]
+    assert await archive_day(36) == adjusted
+
 
 
 @pytest.mark.anyio

@@ -46,19 +46,47 @@ async def replay(board, orders, report):
         assert sum(m['amount'] for m in totals.values()) == amount
         return amount
 
+    from types import SimpleNamespace
+    from app.modules.oa.sales_facts import sales_facts
+
+    async def facts():
+        return await sales_facts(session, user=SimpleNamespace(data_scope="all"),
+                                 period_start=DAY8.date(), period_end=DAY9.date())
+
+    from app.modules.oa.result_archive import history, archive
+    from app.modules.oa.sales_metric import read_sales_metric
+    history.create(db.get_bind())
+
+    async def snapshot(n):
+        row = await read_sales_metric(session, user=SimpleNamespace(data_scope="all"),
+            tenant_id="demo", entity_ref="company", period_start=DAY8.date(), period_end=DAY9.date(),
+            rule_version=1, as_of=NOW + timedelta(minutes=n), result_id=f"result-{n}",
+            evidence_refs=("test-report",))
+        return await archive(session, "demo", row)
+
     await sync(0)
+    assert (await snapshot(0)).value is None
     assert await total() == 0
+    assert (await facts())["value"] is None
     refs = {r[0] for r in report}
     versions = {int(r['order_id']): r['sales_review']['version'] for r in records}
     assert await save_report(session, refs, report, versions) == 16
     db.commit()
     assert await total() == 584
+    assert Decimal((await facts())["value"]) == 584
+    verified = await snapshot(1)
+    assert Decimal(verified.value) == 584 and verified.correction_of == "result-0"
     await sync(1)
+    assert await snapshot(2) == verified
     assert await total() == 584
+    assert Decimal((await facts())["value"]) == 584
     assert all(Decimal(db.get(JstOrder, oid).payload['paid_amount']) == Decimal('12998.70') for oid in ids)
     records[0]['sales_review'] = dict(records[0]['sales_review'], version='changed')
     await sync(2)
     assert await total() == 511
+    disputed = await snapshot(3)
+    assert disputed.value is None and disputed.correction_of == "result-1"
+    assert (await facts())["value"] is None
     await save_report(session, refs, report, versions)
     assert await total() == 511
 

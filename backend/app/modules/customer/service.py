@@ -158,6 +158,29 @@ def in_flight_business_clause():
     )
 
 
+async def filtered_customers(session, user, *, mine=False, stage=None, activity=None,
+                             keyword=None, stale_before=None, **filters):
+    """列表、阶段分布与导出共用同一可见范围，阶段筛选先于分页。"""
+    if activity == "stale" and stale_before is None:
+        from datetime import timedelta
+        from app.core.timebase import now_business
+        from app.modules.settings import service as settings_service
+        days = int(await settings_service.get_number(session, "customer_stale_days", "days", 30))
+        stale_before = now_business() - timedelta(days=days)
+    stmt = await apply_data_scope(not_deleted(build_list_stmt(
+        **filters, keyword=keyword, activity=activity, stale_before=stale_before,
+        follower_id=user.id if mine else None, prioritize_exact_name=True,
+        remark_owner_userid=await my_wecom_userid(session, user.id) if keyword else None,
+    )), user, session)
+    if stage is not None:
+        from app.modules.customer.stage import derive_stage, stage_counts_map
+        ids = await session.scalars(stmt.with_only_columns(Customer.id).order_by(None))
+        counts = await stage_counts_map(session, list(ids))
+        stmt = stmt.where(Customer.id.in_([cid for cid, facts in counts.items()
+                                          if derive_stage(*facts) == stage]))
+    return stmt
+
+
 def build_list_stmt(
     keyword: str | None = None,
     level: str | None = None,

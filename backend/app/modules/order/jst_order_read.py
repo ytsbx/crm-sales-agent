@@ -187,6 +187,13 @@ def parse_page(result, page):
                  "price": _decimal(i.get("price")), "amount": _decimal(i.get("amount"))}
                 for i in row["items"]
             ]} if cny and any(i.get("sku_type") == "no_deliver" for i in row.get("items") or []) else {}),
+            **({"is_merge": True} if row.get("is_merge") else {}),
+            **({"fulfillment_lines": [
+                {"oi_id": item.get("oi_id"), "unit": item.get("unit"),
+                 "sku": item.get("sku_id"), "quantity": _decimal(item.get("qty")),
+                 "type": item.get("sku_type")}
+                for item in row["items"]
+            ]} if any(item.get("oi_id") for item in row.get("items") or []) else {}),
             "items": [
                 {"sku": item.get("sku_id"), "name": item.get("name"),
                  "quantity": _decimal(item.get("qty")), "price": _decimal(item.get("price")) if cny else None,
@@ -236,6 +243,15 @@ def parse_after_sale_page(result, page):
             "status": row.get("status"),
             "platform_status": row.get("shop_status"),
             "goods_status": row.get("good_status"),
+            **({"labels": row["labels"]} if row.get("labels") else {}),
+            "return_lines": [
+                {"sku": str(item.get("sku_id") or "").strip(),
+                 "received": _decimal(item.get("r_qty")),
+                 "defective": _decimal(item.get("defective_qty")),
+                 "bundle": item.get("combine_sku_id")}
+                for item in row["items"]
+            ] if cny and isinstance(row.get("items"), list) else None,
+            **({"unsupported_currency": True} if not cny else {}),
             "refund_amount": _decimal(row.get("refund")) if cny else None,
             "buyer_received_refund": _decimal(row.get("buyer_receive_refund")) if cny else None,
             "modified_at": _timestamp(row.get("modified")),

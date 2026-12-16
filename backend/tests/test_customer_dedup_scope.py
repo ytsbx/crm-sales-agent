@@ -98,10 +98,13 @@ async def test_merge_preview_applies_price_visibility_and_resolution_permissions
 async def test_customer_merge_closes_its_pair_and_checks_other_cases(
     db_session, owner_status, third_pair, keep_existing, case_mode,
 ):
+    from app.modules.shipment.model import JstShipment, JstBuyerLink, JstDrpLink
+    from app.modules.order.jst_order_store import JstOrder
+
     tables = [tags._load_model(path, model).__table__ for path, model, _ in tags.MERGE_TARGETS]
     tables.extend(model.__table__ for model in (
         AuditLog, CustomerMergeLog, CustomerOwnerHistory, Tag, FileRecord, BusinessFile,
-        WeComExternalContact, Product, Sku,
+        WeComExternalContact, Product, Sku, JstOrder,
     ))
     Base.metadata.create_all(db_session.bind, tables=[*tables, customer_tags])
     db_session.execute(CreateTable(CustomerDuplicateCase.__table__))
@@ -127,6 +130,14 @@ async def test_customer_merge_closes_its_pair_and_checks_other_cases(
             User(id=204, name="来源档案停用跟进人", username="skipped-follower", password_hash="x", status="disabled"),
         ])
     db_session.flush()
+    now = datetime.now(UTC)
+    db_session.add_all([
+        JstShipment(io_id=10, o_id=100, shop_id="1", customer_id=41, sales_owner_id=202,
+                    pay_amount=100, raw={"created": "2026-12-08 12:00:00"}),
+        JstBuyerLink(shop_id="1", buyer_id="buyer", customer_id=41),
+        JstDrpLink(drp_co_id="765", customer_id=41),
+        JstOrder(order_id=100, ordered_at=now, synced_at=now, payload={}, quote_customer_id=41),
+    ])
     follow_customer(db_session, 41, 202)
     if keep_existing:
         follow_customer(db_session, 42, 203)
@@ -158,6 +169,13 @@ async def test_customer_merge_closes_its_pair_and_checks_other_cases(
         return
 
     await tags_router.merge_customers(payload, request, user, session)
+    db_session.expire_all()
+    ship = db_session.query(JstShipment).one()
+    assert (ship.customer_id, ship.sales_owner_id, ship.pay_amount) == (42, 202, 100)
+    assert ship.raw["created"] == "2026-12-08 12:00:00"
+    assert db_session.query(JstBuyerLink).one().customer_id == 42
+    assert db_session.query(JstDrpLink).one().customer_id == 42
+    assert db_session.get(JstOrder, 100).quote_customer_id == 42
     target = db_session.get(Customer, 42)
     # 来源没有在职跟进人，公海目标继续留在公海。
     assert target.name == "保留档案"

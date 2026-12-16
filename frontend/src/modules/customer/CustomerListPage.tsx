@@ -90,6 +90,7 @@ export default function CustomerListPage() {
   const [keywordInput, setKeywordInput] = useState('')
   const [keyword, setKeyword] = useState('')
   const [level, setLevel] = useState<string | undefined>()
+  const [stage, setStage] = useState<string>()
   const [activity, setActivity] = useState<string | undefined>()
   const [searchParams, setSearchParams] = useSearchParams()
   const requestedScope = searchParams.get('scope')
@@ -164,13 +165,25 @@ export default function CustomerListPage() {
     stable: '#7a4fd3',        // 稳定复购：紫（周期最长的阶段）
   }
 
-  // 六阶段分布（后端按当前数据范围自动推导）
+  const filters = {
+    keyword: keyword || undefined, level, activity,
+    mine: scope === 'mine' ? true : undefined,
+    pool_status: scope === 'pool' ? 'public' : undefined,
+  }
   const stageDistQuery = useQuery({
-    queryKey: ['customer-stage-distribution'],
-    queryFn: () => listStageDistribution(),
+    queryKey: ['customer-stage-distribution', filters, currentUser?.id],
+    queryFn: () => listStageDistribution(filters),
+    enabled: view === 'list',
   })
+  const selectStage = (next?: string) => {
+    setStage(next === stage ? undefined : next)
+    setPage(1)
+    setSelectedIds([])
+    setSelectedNames({})
+  }
 
   const refreshList = () => {
+    void queryClient.invalidateQueries({ queryKey: ['customer-stage-distribution'] })
     void queryClient.invalidateQueries({ queryKey: ['customers'] })
     setSelectedIds([])
     setSelectedNames({})
@@ -204,17 +217,8 @@ export default function CustomerListPage() {
 
 
   const query = useQuery({
-    queryKey: ['customers', { keyword, level, activity, scope, page, pageSize, userId: currentUser?.id }],
-    queryFn: () =>
-      listCustomers({
-        keyword,
-        level,
-        activity,
-        page,
-        page_size: pageSize,
-        mine: scope === 'mine' ? true : undefined,
-        pool_status: scope === 'pool' ? 'public' : undefined,
-      }),
+    queryKey: ['customers', { ...filters, stage, page, pageSize, userId: currentUser?.id }],
+    queryFn: () => listCustomers({ ...filters, stage, page, page_size: pageSize }),
   })
 
   // 非企微的历史导入、联系时间未知的客户只在列表顶部汇总，不再逐行重复「待补核」；
@@ -240,6 +244,7 @@ export default function CustomerListPage() {
   /** 新建弹窗建完之后：关窗 + 把列表里刚建的那一行亮一下（表单与查重都在弹窗组件内部） */
   const handleCustomerCreated = (customer: Pick<Customer, 'id'>) => {
     setModalVisible(false)
+    refreshList()
     setFlashCustomerId(customer.id)
     window.setTimeout(() => setFlashCustomerId((cur) => (cur === customer.id ? null : cur)), 1500)
   }
@@ -260,10 +265,8 @@ export default function CustomerListPage() {
     setExporting(true)
     try {
       await exportCustomersFiltered({
-        keyword: keyword || undefined,
-        level,
-        mine: scope === 'mine' ? true : undefined,
-        pool_status: scope === 'pool' ? 'public' : undefined,
+        ...filters,
+        stage,
         purpose: exportPurpose,
         purpose_note: exportPurpose === 'other' ? exportPurposeNote.trim() : undefined,
       })
@@ -629,41 +632,28 @@ export default function CustomerListPage() {
           </div>
         )}
 
-        {stageDistQuery.data && (
-          <div
-            className="toolbar"
-            style={{
-              background: 'var(--crm-surface-high)',
-              padding: '8px 12px',
-              borderRadius: 4,
-              alignItems: 'center',
-              marginBottom: 12,
-            }}
-          >
-            <span style={{ fontSize: 13, color: 'var(--crm-text-3)' }}>客户阶段分布</span>
-            {stageDistQuery.data.map((item, idx) => (
-              // 颜色只落在数字上（标签保持灰字），六个阶段六种色相：
-              // 2026-11-16 那版把六个数字统一成主色蓝，主人 2026-11-17 反馈
-              // 「怎么变一个色了，以前好几种颜色吧」—— 一排数字全同色等于没区分。
-              // 现在按阶段给色相，仍不做色块。
-              <span key={item.stage} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                {idx > 0 && (
-                  <span style={{ width: 1, height: 12, background: 'var(--crm-border, #e3e5ea)' }} />
-                )}
-                <span style={{ fontSize: 13, color: 'var(--crm-text-3)' }}>
-                  {item.label}
-                  <strong style={{ marginLeft: 4, color: STAGE_COLOR[item.stage] ?? 'var(--crm-text-2)' }}>
-                    {item.count}
-                  </strong>
-                </span>
-              </span>
-            ))}
-            <div style={{ flex: 1 }} />
-            <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-              由订单 / 打样 / 正式报价事实自动推导，无需人工维护
-            </span>
-          </div>
-        )}
+        <div role="group" aria-label="客户阶段筛选"
+          style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
+          <span style={{ color: 'var(--crm-text-2)', marginRight: 6 }}>客户阶段</span>
+          <Button size="small" theme={!stage ? 'solid' : 'borderless'} aria-pressed={!stage}
+            onClick={() => selectStage()}>
+            全部 {stageDistQuery.data?.reduce((sum, item) => sum + item.count, 0)}
+          </Button>
+          {stageDistQuery.data?.map(item => (
+            <Button key={item.stage} size="small" theme={stage === item.stage ? 'solid' : 'light'}
+              aria-pressed={stage === item.stage} onClick={() => selectStage(item.stage)}>
+              {item.label}
+              <strong style={{ marginLeft: 6, color: stage === item.stage ? 'inherit' : STAGE_COLOR[item.stage] }}>
+                {item.count}
+              </strong>
+            </Button>
+          ))}
+          {stageDistQuery.isError && (
+            <Button size="small" theme="borderless" onClick={() => void stageDistQuery.refetch()}>
+              重新加载阶段分布
+            </Button>
+          )}
+        </div>
 
         {batchReceipt && (
           <Banner fullMode={false} type={batchReceipt.unavailable || batchReceipt.documents_skipped ? 'warning' : 'success'}
@@ -729,7 +719,7 @@ export default function CustomerListPage() {
           // 「操作」被切一半（2026-11-16 全站表格扫描抓到）。
           // 改成跟容器走：列多时按比例压缩，宁可略微挤一点也不横滚。
           scroll={{ x: '100%' }}
-          empty={emptyText(query, '没有符合条件的客户', '换个筛选条件试试，或点右上角「新建客户」')}
+          empty={emptyText(query, '没有符合条件的客户', '请调整筛选条件或新建客户')}
           rowSelection={can('customer:update') || can('customer:assign') ? {
             selectedRowKeys: selectedIds,
             onChange: (keys) => {
@@ -775,7 +765,7 @@ export default function CustomerListPage() {
       >
         <div style={{ display: 'grid', gap: 12 }}>
           <div style={{ fontSize: 13, color: 'var(--crm-text-2)' }}>
-            导出的数据受你的客户数据权限范围限制，用途会记录在审计日志中
+            仅导出当前筛选范围内有权查看的客户，导出用途将记录在审计日志中
           </div>
           <Select
             value={exportPurpose}
