@@ -5,18 +5,18 @@ export default function ContactPreviewPanel({ plan, selected, choose }: {
   selected?: number
   choose: (id: number) => void
 }) {
-  if (plan.action === 'personal') return <p className="workflow-guide">个人客户直接关联本人，不另建联系人。</p>
+  if (plan.action === 'personal') return <p className="workflow-guide">个人客户直接关联本人，不另建联系人</p>
   const contacts = plan.contacts
   const matched = contacts.find(c => c.id === selected)
   const multiple = plan.action === 'reuse' && contacts.filter(c => c.reasons.length).length > 1
-  const message = plan.action === 'skip' ? '线索未填联系人姓名和手机号，仅关联公司。'
-    : plan.action === 'create' ? '将在这家公司下新增联系人'
+  const message = plan.action === 'skip' ? '联系人姓名和手机号均为空，仅关联公司'
+    : plan.action === 'create' ? '将在该公司新增联系人'
     : matched ? `将关联已有联系人「${matched.name}」，保留原资料`
-    : '匹配到多位联系人，请选择本次要关联的人'
+    : '匹配到多位联系人，请选择关联对象'
   return <section aria-label="联系人核对" style={{fontSize:13, lineHeight:1.65, overflowWrap:'anywhere'}}>
     <strong>已有联系人（{contacts.length}）</strong>
     <div style={{maxHeight:160, overflowY:'auto', marginTop:5}}>
-      {!contacts.length && <span className="workflow-guide">公司档案里还没有联系人</span>}
+      {!contacts.length && <span className="workflow-guide">该公司暂无联系人</span>}
       {[...contacts].sort((a,b) => b.reasons.length - a.reasons.length).map(c => (
         <label key={c.id} style={{display:'flex', alignItems:'center', flexWrap:'wrap', gap:'2px 10px',
           padding:'6px 8px', borderRadius:5, background:selected === c.id ? 'var(--semi-color-primary-light-default)' : undefined}}>

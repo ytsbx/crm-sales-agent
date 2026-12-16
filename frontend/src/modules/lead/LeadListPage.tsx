@@ -1098,7 +1098,7 @@ export default function LeadListPage() {
             ? <Button theme="borderless" onClick={() => void preview.refetch()}>联系人读取失败，点击重试</Button>
             : plan ? <ContactPreviewPanel plan={plan} selected={reuseId} choose={setChosenContact} />
               : <p role="status">正在核对公司联系人…</p>)}
-          <p className="workflow-guide">提交后，这条线索会标记为「已转客户」。</p>
+          <p className="workflow-guide">提交后，线索状态将更新为「已转客户」</p>
         </div>
       </Modal>
 
