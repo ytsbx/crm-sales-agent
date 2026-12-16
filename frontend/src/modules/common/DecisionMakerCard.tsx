@@ -71,7 +71,7 @@ export default function DecisionMakerCard({
         }}
       >
         <span style={{ color: 'var(--crm-text-2)', fontWeight: 600 }}>{title}</span>
-        <span>该客户还没有登记联系人 — 加上之后都会显示在这里。</span>
+        <span>该客户暂无联系人</span>
         <Button
           size="small"
           theme="borderless"
@@ -98,7 +98,7 @@ export default function DecisionMakerCard({
 
       {contactsQuery.isError ? (
         <div role="alert">
-          联系人加载失败。
+          联系人加载失败
           <Button size="small" theme="borderless" loading={contactsQuery.isFetching} onClick={() => void contactsQuery.refetch()}>
             重试
           </Button>
@@ -108,7 +108,7 @@ export default function DecisionMakerCard({
       ) : contacts.length === 0 ? (
         <div>
           <div style={{ color: 'var(--crm-text-3)', fontSize: 12.5, lineHeight: 1.7 }}>
-            该客户还没有登记联系人。这里只会出现客户单位的人，加上之后都会显示出来。
+            该客户暂无联系人
           </div>
           <Button
             size="small"

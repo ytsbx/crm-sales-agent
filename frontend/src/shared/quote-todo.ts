@@ -103,7 +103,7 @@ export function quoteTodos(input: QuoteTodoInput): QuoteTodo[] {
     return [{
       key: 'converted',
       stage: 'converted',
-      reason: '这张报价已有销售订单，后续请到订单页办理。',
+      reason: '这张报价已有销售订单，后续请到订单页办理',
       source: 'detail.has_active_order',
       anchor: null,
       action: null,
@@ -115,7 +115,7 @@ export function quoteTodos(input: QuoteTodoInput): QuoteTodo[] {
     return [{
       key: 'items_missing',
       stage: 'master',
-      reason: '请先添加商品和数量，再核对报价单价。',
+      reason: '请先添加商品和数量，再核对报价单价',
       source: 'detail.items.length',
       anchor: null,
       action: '添加明细',
@@ -135,7 +135,7 @@ export function quoteTodos(input: QuoteTodoInput): QuoteTodo[] {
     todos.push({
       key: 'master_unconfirmed',
       stage: 'master',
-      reason: `有 ${master.length} 条明细缺少商品资料，正式发送前请补齐。`,
+      reason: `有 ${master.length} 条明细缺少商品资料，正式发送前请补齐`,
       source: 'detail.master_warnings（后端 §8.14 快照判据）',
       anchor: 'quote-items',
       action: '刷新商品资料',
@@ -161,7 +161,7 @@ export function quoteTodos(input: QuoteTodoInput): QuoteTodo[] {
       {
         key: 'declined',
         stage: 'declined',
-        reason: '客户已拒绝这一版；要再谈请新建一版报价，或按失单流程处理商机。',
+        reason: '客户已拒绝本版报价，请新建报价版本或按失单流程处理商机',
         source: 'version.declined_at',
         anchor: null,
         action: null,
@@ -172,7 +172,7 @@ export function quoteTodos(input: QuoteTodoInput): QuoteTodo[] {
     todos.push({
       key: 'record_in_jst',
       stage: 'accepted',
-      reason: '客户已接受。请在聚水潭录入正式订单，CRM 订单中心会显示同步记录。',
+      reason: '客户已接受报价，请在聚水潭录入订单，随后可在 CRM 订单中心查看同步记录',
       source: 'version.accepted_at',
       anchor: null,
       action: null,
@@ -183,7 +183,7 @@ export function quoteTodos(input: QuoteTodoInput): QuoteTodo[] {
     todos.push({
       key: 'await_customer',
       stage: 'sent',
-      reason: '已发给客户。收到答复后，记录客户接受或拒绝。',
+      reason: '已发给客户。收到答复后，记录客户接受或拒绝',
       source: 'version.sent_at',
       anchor: null,
       action: '记录客户反馈',
@@ -194,7 +194,7 @@ export function quoteTodos(input: QuoteTodoInput): QuoteTodo[] {
     todos.push({
       key: 'approval_pending',
       stage: 'approving',
-      reason: '审批通过后，可将本版报价发给客户。',
+      reason: '审批通过后，可将本版报价发给客户',
       source: 'version.approval_status = pending',
       anchor: null,
       action: '撤回审批',
@@ -205,7 +205,7 @@ export function quoteTodos(input: QuoteTodoInput): QuoteTodo[] {
     todos.push({
       key: 'approval_rejected',
       stage: 'rejected',
-      reason: '审批未通过，请按驳回意见调整价格后新建一版重新提交。',
+      reason: '审批未通过，请按驳回意见调整价格后新建一版重新提交',
       source: 'version.approval_status = rejected',
       anchor: null,
       action: '新建版本',
@@ -216,7 +216,7 @@ export function quoteTodos(input: QuoteTodoInput): QuoteTodo[] {
     todos.push({
       key: 'send_to_customer',
       stage: 'approved',
-      reason: '用企微、邮件等方式发出本版报价后，点「确认已发给客户」。',
+      reason: '通过企微或邮件等渠道发送本版报价后，请点击「确认已发给客户」',
       source: 'version.approval_status = approved',
       anchor: null,
       action: '确认已发给客户',
@@ -226,16 +226,16 @@ export function quoteTodos(input: QuoteTodoInput): QuoteTodo[] {
   // not_submitted（或未知）：提交审批是下一步。前面若还有主数据/运费未处理，
   // 页面会把它们排在这个前面（数组顺序即优先级）。
   const approvalItemCount = input.approvalItemCount ?? 0
-  let reason = '核对商品、单价和费用后，点上方「确认报价」。系统会按整单价格判断是否需要审批。'
+  let reason = '核对商品、单价和费用后，请点击「确认报价」，系统将按整单价格判断是否需要审批'
   if (approvalItemCount > 0) {
-    reason = `有 ${approvalItemCount} 条明细标记为需审批。需要调整时，去明细点「改价」。如保留当前价格，点上方「确认报价」，由系统校验能否送审。`
+    reason = `有 ${approvalItemCount} 条明细需审批，请调整单价或点击「确认报价」校验送审条件`
   } else if (input.approvalRequired) {
-    reason = '这版报价标记为需审批。请核对单价和优惠，再点上方「确认报价」，由系统校验能否送审。'
+    reason = '当前报价需审批，请核对单价和优惠后点击「确认报价」校验送审条件'
   }
   todos.push({
     key: 'submit_approval',
     stage: 'draft',
-    reason: todos.length > 0 ? '补齐资料后再确认报价。' : reason,
+    reason: todos.length > 0 ? '补齐资料后再确认报价' : reason,
     source: 'version.approval_status = not_submitted',
     anchor: 'quote-items',
     action: '确认报价',

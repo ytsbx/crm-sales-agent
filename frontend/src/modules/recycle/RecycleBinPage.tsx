@@ -240,7 +240,7 @@ function LeadsPanel() {
               <Popconfirm
                 title="确认恢复这条线索？"
                 content={record.status === 'invalid'
-                  ? (record.owner_id != null ? '恢复后由原跟进人继续跟进。' : '恢复后回到待领取的线索池。')
+                  ? (record.owner_id != null ? '恢复后由原跟进人继续跟进' : '恢复后回到待领取的线索池')
                   : undefined}
                 onConfirm={() => restoreMutation.mutate(record.id)}
               >
@@ -269,7 +269,7 @@ function LeadsPanel() {
         dataSource={query.data?.items ?? []}
         loading={query.isLoading}
         rowKey="id"
-        empty={emptyText(query, '回收站里没有线索', '被删除的线索会落在这里，随时能取回；客户类只读、不能恢复。')}
+        empty={emptyText(query, '回收站里没有线索', '被删除的线索会落在这里，随时能取回；客户类只读、不能恢复')}
         pagination={((query.data?.total ?? 0) <= pager.pageSize) ? false : {
           currentPage: pager.page,
           pageSize: pager.pageSize,
@@ -608,7 +608,7 @@ function CustomersPanel() {
     }
     Modal.confirm({
       title: `确认恢复客户「${record.name}」？`,
-      content: '恢复后客户将重新出现在客户中心，并按原归属恢复。',
+      content: '恢复后客户将重新出现在客户中心，并按原归属恢复',
       onOk: () => restoreMutation.mutate({ id: record.id }),
     })
   }
@@ -668,7 +668,7 @@ function CustomersPanel() {
       title: (
         <span className="crm-help-label">
           操作方式
-          <HelpTip forLabel="操作方式" text="这条客户是怎么没的：有人直接删除，还是被合并到了另一个客户。" />
+          <HelpTip forLabel="操作方式" text="这条客户是怎么没的：有人直接删除，还是被合并到了另一个客户" />
         </span>
       ),
       dataIndex: 'removed_via',
@@ -684,7 +684,7 @@ function CustomersPanel() {
       title: (
         <span className="crm-help-label">
           去向
-          <HelpTip forLabel="去向" text="客户被并到了哪里。显示「-」表示是直接删除、没有接收方。" />
+          <HelpTip forLabel="去向" text="客户被并到了哪里。显示「-」表示是直接删除、没有接收方" />
         </span>
       ),
       dataIndex: 'merged_into',
@@ -757,11 +757,11 @@ function CustomersPanel() {
             真正要紧的两句（不可恢复 / 要先指定接手人）单独加一点色重，而不是整段加粗。 */}
         <p className="card-hint">
           被合并掉的客户会显示「已并入某某」，可点进合并后的客户，那一类不提供恢复；
-          直接删除的可以恢复。
+          直接删除的可以恢复
           <span style={{ color: 'var(--crm-text-2)' }}>
-            原跟进人已停用的，恢复时要先指定一位在职的接手人。
+            原跟进人已停用的，恢复时要先指定一位在职的接手人
           </span>
-          {canRestoreOwn && !canRestoreAny ? '你只能恢复自己负责的客户。' : ''}
+          {canRestoreOwn && !canRestoreAny ? '你只能恢复自己负责的客户' : ''}
         </p>
         <div className="list-search-row">
           <Input showClear value={pager.input} onChange={pager.search} placeholder="搜索客户名称或简称" style={{ width: 380 }} />
@@ -831,7 +831,7 @@ function CustomersPanel() {
           </div>
           <div style={{ fontSize: 12, color: 'var(--crm-text-3)', lineHeight: 1.7 }}>
             恢复后，原本挂在这位原跟进人名下的未完成待办、报价、订单等会跟着一起接过去；
-            其他同事手里的活、订单的历史业绩归属一个字不动。
+            其他同事手里的活、订单的历史业绩归属一个字不动
           </div>
         </div>
       </Modal>
@@ -879,7 +879,7 @@ function ContractsPanel() {
       { title: '合同编号', dataIndex: 'doc_no' }, { title: '合同名称', dataIndex: 'title' },
       { title: '客户', dataIndex: 'customer_name' }, { title: '原状态', dataIndex: 'status_label' },
       { title: '删除时间', dataIndex: 'deleted_at', render: fmt },
-      ...(can('order:manage') ? [{ title: '操作', render: (_: unknown, row: RecycleContract) => <Popconfirm title="确认恢复这份合同？相关自动待办可能随之恢复。" onConfirm={() => restore.mutate(row.id)}><button type="button" className="crm-text-action">恢复</button></Popconfirm> }] : []),
+      ...(can('order:manage') ? [{ title: '操作', render: (_: unknown, row: RecycleContract) => <Popconfirm title="确认恢复这份合同？相关自动待办可能随之恢复" onConfirm={() => restore.mutate(row.id)}><button type="button" className="crm-text-action">恢复</button></Popconfirm> }] : []),
     ]} pagination={((query.data?.total ?? 0) <= pager.pageSize) ? false : { currentPage: pager.page, pageSize: pager.pageSize, total: query.data?.total ?? 0, showSizeChanger: true, onPageChange: pager.setPage, onPageSizeChange: pager.changePageSize }} /></SectionCard>
 }
 
@@ -986,7 +986,7 @@ export default function RecycleBinPage() {
         subtitle="这里放的是删掉的东西，能捡回来；被合并掉的客户只做查看"
       />
       {tabs.length === 0 ? (
-        <SectionCard>你没有查看任何回收站分区的权限。</SectionCard>
+        <SectionCard>你没有查看任何回收站分区的权限</SectionCard>
       ) : (
         // 原来 tab 条自己占一张卡、下面的内容又是一张卡，两张卡上下叠着，
         // 中间还留一条缝 —— 看着像「半截卡片」（2026-11-16 巡检）。

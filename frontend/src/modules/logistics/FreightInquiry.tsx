@@ -51,7 +51,7 @@ function range(band?:Band|null) {
 }
 
 function ComparisonRows({rows, volume, grossKg}:{rows:Comparison[];volume?:number;grossKg?:number}) {
-  if (!rows.length) return <p className="freight-hint">同线路暂无询价对比。</p>
+  if (!rows.length) return <p className="freight-hint">同线路暂无询价对比</p>
   return <div className="freight-comparison">
     <div className="freight-comparison-line">
       <strong>物流公司</strong><strong>按方参考</strong><strong>按重参考</strong>
@@ -70,7 +70,7 @@ function ComparisonRows({rows, volume, grossKg}:{rows:Comparison[];volume?:numbe
       </p>
       {r.adjusted && <p>询价修正参考 <strong>{range(r.adjusted)}</strong></p>}
     </div>)}
-    <p className="freight-hint">按同商品、同仓、同目的城市的历史询价估算，实际费用请向承运商确认。</p>
+    <p className="freight-hint">按同商品、同仓、同目的城市的历史询价估算，实际费用请向承运商确认</p>
   </div>
 }
 
@@ -151,10 +151,10 @@ export default function FreightInquiry(p: Props) {
         setDraft({provider:'',amount:'',volume:p.volume ? String(p.volume) : '',packages:p.packages ? String(p.packages) : ''})
       }}>{quick ? '记录询价（选填）' : '录入物流询价'}</Button>
     </div>
-    {comparison.isPending ? <p className="freight-hint">正在比较物流询价…</p> : comparison.isError ? <p role="alert">询价对比读取失败。<Button onClick={()=>void comparison.refetch()}>重试</Button></p>
+    {comparison.isPending ? <p className="freight-hint">正在比较物流询价…</p> : comparison.isError ? <p role="alert">询价对比读取失败<Button onClick={()=>void comparison.refetch()}>重试</Button></p>
       : <ComparisonRows rows={comparison.data ?? []} volume={p.volume} grossKg={p.grossKg} />}
     {saved && <p role="status">已保存 {saved.provider} · {formatMoney(saved.amount,'CNY')}</p>}
-    {history.isError ? <p role="alert">历史询价读取失败，仍可录入。<Button onClick={()=>void history.refetch()}>重试</Button></p>
+    {history.isError ? <p role="alert">历史询价读取失败，仍可录入<Button onClick={()=>void history.refetch()}>重试</Button></p>
       : history.data?.length ? <>
         <p className="freight-hint">同商品 · {p.origin}仓到{p.province}{p.city} · 最近询价</p>
         {history.data.map(row=><div className="freight-result-heading" key={row.id}>
@@ -189,7 +189,7 @@ export default function FreightInquiry(p: Props) {
         <label>整票运费（元）<Input inputMode="decimal" placeholder="物流公司报价" value={draft.amount} onChange={v=>update('amount',v)}/></label>
       </div>
       {p.reference && Number(draft.volume)===p.volume && <p>本次参考区间 {p.reference.map(v=>formatMoney(v,'CNY')).join(' – ')}</p>}
-      <p className="freight-hint">有相应数据权限的同事可查看。保存不改变客户报价或结算金额。</p>
+      <p className="freight-hint">有相应数据权限的同事可查看。保存不改变客户报价或结算金额</p>
       {error && <p role="alert" style={{color:'var(--semi-color-danger)'}}>{error}</p>}
     </Modal>}
   </section>

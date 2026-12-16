@@ -87,7 +87,7 @@ class PageBoundary extends Component<
       return (
         <div className="page-container">
           <div style={{ padding: '48px 0', textAlign: 'center' }}>
-            <div style={{ marginBottom: 8 }}>这个页面没能加载出来，可能是系统刚更新过。</div>
+            <div style={{ marginBottom: 8 }}>这个页面没能加载出来，可能是系统刚更新过</div>
             <div
               style={{
                 color: 'var(--crm-text-3)',
@@ -95,7 +95,7 @@ class PageBoundary extends Component<
                 marginBottom: 16,
               }}
             >
-              你刚才填的内容没有被提交，重新加载后需要再操作一次。
+              内容尚未提交，重新加载后请再次操作
             </div>
             <button
               type="button"

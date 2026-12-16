@@ -92,7 +92,7 @@ function RegionCase() {
     <div className="page-container">
       <h2 className="page-title">自测：按需加载区域的局部兜底</h2>
       <p className="page-subtitle">
-        验证「页面已经打开、内容填了一半时，某一块按需加载失败不能把整页顶掉」。
+        验证「页面已经打开、内容填了一半时，某一块按需加载失败不能把整页顶掉」
       </p>
 
       <div style={{ display: 'grid', gap: 14, maxWidth: 560 }}>

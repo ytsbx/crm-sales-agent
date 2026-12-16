@@ -23,7 +23,7 @@ export default function ProductBundleDetailPage() {
   return <div className="page-container">
     <EmptyState
       title={missing ? '组合套装不存在或已下线' : '读取组合套装失败'}
-      hint={missing ? '可返回产品中心重新查询。' : query.error?.message}
+      hint={missing ? '可返回产品中心重新查询' : query.error?.message}
       action={query.isError && !missing ? <Button onClick={() => void query.refetch()}>重新加载</Button> : undefined}
     />
   </div>

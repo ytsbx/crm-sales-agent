@@ -67,10 +67,10 @@ export default function OrderLinksSheet({ visible, onClose }: { visible: boolean
     <SideSheet title="对照维护" visible={visible} onCancel={onClose} width={720}>
       <Tabs activeKey={tab} onChange={(k) => setTab(String(k))}>
         <Tabs.TabPane tab="买家对照" itemKey="buyer">
-          <div style={{ marginBottom: 8, fontSize: 13 }}>认领一次自动建立；这里也能手工补。同店铺同买家的出货自动挂该客户。</div>
+          <div style={{ marginBottom: 8, fontSize: 13 }}>认领一次自动建立；这里也能手工补。同店铺同买家的出货自动挂该客户</div>
           <Button size="small" onClick={() => setModal('buyer')}>新增对照</Button>
           <Table<BuyerLink> rowKey="id" size="small" pagination={false} style={{ marginTop: 8 }}
-            dataSource={buyers.data?.items ?? []} empty="还没有买家对照"
+            dataSource={buyers.data?.items ?? []} empty="暂无买家对照"
             columns={[
               { title: '店铺', dataIndex: 'shop_id' }, { title: '买家编号', dataIndex: 'buyer_id' },
               { title: '买家名', dataIndex: 'buyer_name', render: (v: string | null) => v || '—' },
@@ -78,10 +78,10 @@ export default function OrderLinksSheet({ visible, onClose }: { visible: boolean
             ]} />
         </Tabs.TabPane>
         <Tabs.TabPane tab="分销商对照" itemKey="drp">
-          <div style={{ marginBottom: 8, fontSize: 13 }}>供销单按分销商编号认客户。</div>
+          <div style={{ marginBottom: 8, fontSize: 13 }}>供销单按分销商编号认客户</div>
           <Button size="small" onClick={() => setModal('drp')}>新增对照</Button>
           <Table<DrpLink> rowKey="id" size="small" pagination={false} style={{ marginTop: 8 }}
-            dataSource={drps.data?.items ?? []} empty="还没有分销商对照"
+            dataSource={drps.data?.items ?? []} empty="暂无分销商对照"
             columns={[
               { title: '分销商编号', dataIndex: 'drp_co_id' },
               { title: '分销商名', dataIndex: 'drp_name', render: (v: string | null) => v || '—' },
@@ -89,10 +89,10 @@ export default function OrderLinksSheet({ visible, onClose }: { visible: boolean
             ]} />
         </Tabs.TabPane>
         <Tabs.TabPane tab="业务员映射" itemKey="sales">
-          <div style={{ marginBottom: 8, fontSize: 13 }}>聚水潭单上的人名 → CRM 员工；指认后同名历史单一起回填。</div>
+          <div style={{ marginBottom: 8, fontSize: 13 }}>聚水潭单上的人名 → CRM 员工；指认后同名历史单一起回填</div>
           <Button size="small" onClick={() => setModal('sales')}>指认业务员</Button>
           <Table<SalesLink> rowKey="id" size="small" pagination={false} style={{ marginTop: 8 }}
-            dataSource={sales.data?.items ?? []} empty="还没有映射"
+            dataSource={sales.data?.items ?? []} empty="暂无映射"
             columns={[
               { title: '聚水潭人名', dataIndex: 'jst_name' },
               { title: 'CRM 员工', dataIndex: 'user_name', render: (v: string | null) => v || '待指认' },

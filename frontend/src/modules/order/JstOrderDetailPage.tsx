@@ -163,7 +163,7 @@ export default function JstOrderDetailPage() {
   if (detail.isError || !detail.data) {
     return (
       <div className="jst-order-detail-page">
-        <Banner type="danger" description="订单加载失败，可能已过同步范围或没有查看权限。" />
+        <Banner type="danger" description="订单加载失败，可能已过同步范围或没有查看权限" />
         <Button theme="borderless" onClick={() => navigate('/orders')}>返回订单中心</Button>
       </div>
     )
@@ -186,8 +186,8 @@ export default function JstOrderDetailPage() {
       )}
       {!order.has_order_snapshot && (
         <Banner fullMode={false} type="info" description={order.order_snapshot_restricted
-          ? '以下显示当前权限范围内已确认的出库批次。'
-          : '原订单尚未同步，以下显示已确认出库及已取得的付款信息。'} />
+          ? '以下显示当前权限范围内已确认的出库批次'
+          : '原订单尚未同步，以下显示已确认出库及已取得的付款信息'} />
       )}
       <SectionCard title="订单信息" accent="var(--crm-color-primary)">
         <div className="jst-order-kv">
@@ -225,8 +225,8 @@ export default function JstOrderDetailPage() {
               `${Number(r.previous_qty)} → ${Number(r.qty)}（${change(r.qty_change)}）` },
             { title: '上次 → 本次单价', render: (_, r: PurchaseComparison) =>
               `${money(r.previous_price)} → ${money(r.price)}（${change(r.price_change, true)}）` },
-          ]} /> : <p>有历史订单，未找到可直接对比的相同 SKU。</p>}
-        <p className="jst-orders-muted">按可见的已出库订单逐款对比聚水潭下单单价和数量。赠品、套装拆行不参与，多种单价不计算差额。</p>
+          ]} /> : <p>有历史订单，未找到可直接对比的相同 SKU</p>}
+        <p className="jst-orders-muted">按可见的已出库订单逐款对比聚水潭下单单价和数量。赠品、套装拆行不参与，多种单价不计算差额</p>
       </SectionCard>}
       {order.has_order_snapshot && <SectionCard title={`下单明细（${order.items.length} 条）`}>
         {order.items.length ? (
@@ -242,11 +242,11 @@ export default function JstOrderDetailPage() {
                 render: (v: string | null) => v ?? FIELD_EMPTY },
             ]}
           />
-        ) : <p className="jst-orders-muted">聚水潭订单没有商品明细（平台单常见）。</p>}
+        ) : <p className="jst-orders-muted">聚水潭订单没有商品明细（平台单常见）</p>}
       </SectionCard>}
 
       <SectionCard title={`出库批次（${order.shipments.length} 批）`}>
-        {order.shipments.length === 0 && <p className="jst-orders-muted">这张订单还没有同步到出库单。</p>}
+        {order.shipments.length === 0 && <p className="jst-orders-muted">该订单的出库单尚未同步</p>}
         <div className="jst-order-batches">
           {order.shipments.map((batch) => (
             <div className="jst-order-batch" key={batch.id}>
@@ -288,7 +288,7 @@ export default function JstOrderDetailPage() {
                       render: (v: string | null) => money(v) },
                   ]}
                 />
-              ) : <p className="jst-orders-muted">这批出库单没有商品明细。</p>}
+              ) : <p className="jst-orders-muted">这批出库单没有商品明细</p>}
             </div>
           ))}
         </div>

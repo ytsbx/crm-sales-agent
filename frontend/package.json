@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "lint": "oxlint",
+    "lint": "oxlint && node scripts/check_ui_copy.mjs",
+    "check:copy": "node scripts/check_ui_copy.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

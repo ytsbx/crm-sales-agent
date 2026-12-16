@@ -206,7 +206,7 @@ export default function NotificationBell() {
           <Button size="small" theme="borderless" disabled={!count || dismissMutation.isPending} loading={readAllMutation.isPending} onClick={() => readAllMutation.mutate()}>
             全部已读
           </Button>
-          <Popconfirm title="清除所有已读通知？" content="会从你的通知列表移除所有已读通知，包括当前筛选之外的通知。" onConfirm={() => dismissMutation.mutate(null)}>
+          <Popconfirm title="清除所有已读通知？" content="会从你的通知列表移除所有已读通知，包括当前筛选之外的通知" onConfirm={() => dismissMutation.mutate(null)}>
             <Button size="small" theme="borderless" disabled={dismissMutation.isPending || readAllMutation.isPending}>清除已读</Button>
           </Popconfirm>
         </div>
@@ -364,7 +364,7 @@ export default function NotificationBell() {
                 {item.can_redispatch && (
                   <>
                     <span onClick={(event) => event.stopPropagation()}>
-                      <Popconfirm title="确认补投这条通知？" content="将尝试重新向接收人发送通知。" onConfirm={() => redispatchMutation.mutate(item.id)} disabled={redispatchMutation.isPending}>
+                      <Popconfirm title="确认补投这条通知？" content="将尝试重新向接收人发送通知" onConfirm={() => redispatchMutation.mutate(item.id)} disabled={redispatchMutation.isPending}>
                         <button type="button" className="crm-text-action" style={{ color: 'var(--crm-primary)' }}>{redispatchMutation.isPending ? '补投中…' : '补投'}</button>
                       </Popconfirm>
                     </span>

@@ -420,7 +420,7 @@ export default function ProductSalesCard({
             <div>{(['carton_length', 'carton_width', 'carton_height'] as const).map((key, index) => <InputNumber key={key} aria-label={['箱长(cm)', '箱宽(cm)', '箱高(cm)'][index]} placeholder={['长', '宽', '高'][index]} value={form[key] ?? undefined} min={0} max={99999999.9999} precision={4} onChange={value => set(key, typeof value === 'number' ? value : null)} />)}</div>
           </div>
           <label><span>整箱毛重(kg)</span><InputNumber value={form.carton_weight ?? undefined} min={0} max={999999999.999} precision={3} onChange={value => set('carton_weight', typeof value === 'number' ? value : null)} /></label>
-          <p className="product-sales-edit-note">单件毛重含单件包装。{!sourceCatalogSku && '单件净重仅指产品本身。'}</p>
+          <p className="product-sales-edit-note">单件毛重含单件包装{!sourceCatalogSku && '单件净重仅指产品本身'}</p>
           <label><span>单件毛重(kg)</span><InputNumber value={form.unit_gross_weight ?? undefined} min={0.001} max={999999999.999} precision={3} onChange={value => set('unit_gross_weight', typeof value === 'number' ? value : null)} /></label>
           {!sourceCatalogSku && <label><span>单件净重（kg）</span><InputNumber value={form.unit_net_weight ?? undefined} min={0.001} max={999999999.999} precision={3} onChange={value => set('unit_net_weight', typeof value === 'number' ? value : null)} /></label>}
           <div className="product-sales-edit-form">

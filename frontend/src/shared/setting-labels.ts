@@ -5,45 +5,45 @@
  * 会在 CI 中检查新增配置没有漏翻译。
  */
 export const SETTING_LABELS: Record<string, { label: string; description: string }> = {
-  company_name: { label: '公司名称', description: '用于系统生成的报价单及其他业务单据的抬头。' },
-  quote_valid_days: { label: '报价有效期', description: '新报价默认有效天数。' },
+  company_name: { label: '公司名称', description: '用于系统生成的报价单及其他业务单据的抬头' },
+  quote_valid_days: { label: '报价有效期', description: '新报价默认有效天数' },
   default_payment_terms: {
     label: '默认付款条件',
-    description: '只给新报价预填。单笔约定不同，可在报价草稿的「付款条件」旁点「修改」。已有报价不会随这里更新。',
+    description: '仅用于新报价，已有报价不受影响，单笔付款条件可在报价草稿中修改',
   },
-  default_delivery_terms: { label: '默认交货条款', description: '新报价默认使用的交货与运费说明。' },
-  default_target_margin: { label: '默认目标利润率', description: '核价未指定目标利润率时使用的比例。' },
-  default_min_margin: { label: '默认最低利润率', description: '没有角色专属规则时使用的最低利润率。' },
-  price_range_ratio: { label: '建议报价浮动范围', description: '建议报价上下浮动的比例。' },
-  hard_floor: { label: '绝对底价规则', description: '启用后，系统会拦截低于底价的报价。' },
-  export: { label: '导出限制', description: '单次导出上限和异常批量导出告警阈值。' },
-  notification_retry: { label: '通知重试', description: '通知失败后的自动重试次数与间隔。' },
-  logistics_volumetric_ratio: { label: '物流体积重系数', description: '按体积换算计费重量的系数，0 表示不启用。' },
-  customer_stale_days: { label: '客户沉睡天数', description: '超过此天数没有有效跟进时标记为沉睡。' },
-  customer_active_days: { label: '客户活跃天数', description: '最近多少天内有跟进算作活跃客户。' },
-  approval_levels: { label: '报价审批分级', description: '按报价金额决定审批级别和可审批角色。' },
+  default_delivery_terms: { label: '默认交货条款', description: '新报价默认使用的交货与运费说明' },
+  default_target_margin: { label: '默认目标利润率', description: '核价未指定目标利润率时使用的比例' },
+  default_min_margin: { label: '默认最低利润率', description: '没有角色专属规则时使用的最低利润率' },
+  price_range_ratio: { label: '建议报价浮动范围', description: '建议报价上下浮动的比例' },
+  hard_floor: { label: '绝对底价规则', description: '启用后，系统会拦截低于底价的报价' },
+  export: { label: '导出限制', description: '单次导出上限和异常批量导出告警阈值' },
+  notification_retry: { label: '通知重试', description: '通知失败后的自动重试次数与间隔' },
+  logistics_volumetric_ratio: { label: '物流体积重系数', description: '按体积换算计费重量的系数，0 表示不启用' },
+  customer_stale_days: { label: '客户沉睡天数', description: '超过此天数没有有效跟进时标记为沉睡' },
+  customer_active_days: { label: '客户活跃天数', description: '最近多少天内有跟进算作活跃客户' },
+  approval_levels: { label: '报价审批分级', description: '按报价金额决定审批级别和可审批角色' },
   dedup_scoring: {
     label: '客户查重规则',
-    description: '查重会比较客户名称（忽略末尾的「有限公司」等后缀）、联系人手机号、统一社会信用代码和官网域名。候选客户的地址一致也会加分。总分达到这里设定的分数时，会提示疑似重复。',
+    description: '查重会比较客户名称（忽略末尾的「有限公司」等后缀）、联系人手机号、统一社会信用代码和官网域名。候选客户的地址一致也会加分。总分达到这里设定的分数时，会提示疑似重复',
   },
-  trade_mode: { label: '贸易模式', description: '保留历史贸易模式配置；当前核价只支持人民币。' },
-  default_currency: { label: '默认币种', description: '系统默认使用的币种。' },
-  export_tax_refund_rate: { label: '出口退税率', description: '历史出口数据使用的默认退税率。' },
-  pool_recycle_notice_days: { label: '公海回收预告期', description: '客户进入待复核前的预告天数。' },
-  pool_recycle_defer_days: { label: '公海回收暂缓期', description: '主管暂缓回收后再次可复核前的等待天数。' },
+  trade_mode: { label: '贸易模式', description: '保留历史贸易模式配置；当前核价只支持人民币' },
+  default_currency: { label: '默认币种', description: '系统默认使用的币种' },
+  export_tax_refund_rate: { label: '出口退税率', description: '历史出口数据使用的默认退税率' },
+  pool_recycle_notice_days: { label: '公海回收预告期', description: '客户进入待复核前的预告天数' },
+  pool_recycle_defer_days: { label: '公海回收暂缓期', description: '主管暂缓回收后再次可复核前的等待天数' },
   pool_recycle_max_protect_days: {
     label: '履约保护期上限（天）',
     description:
-      '适用于还有有效报价、在途订单、打样或未结应收的客户。从最近一次跟进或业务进展中较晚的那天起算。达到天数且符合回收规则时，才会进入主管复核。如果业务仍未完，主管须填写例外原因才能批准回收。填 0 表示只要还有这些事项，系统就跳过回收提名。',
+      '适用于还有有效报价、在途订单、打样或未结应收的客户。从最近一次跟进或业务进展中较晚的那天起算。达到天数且符合回收规则时，才会进入主管复核。如果业务仍未完，主管须填写例外原因才能批准回收。填 0 表示只要还有这些事项，系统就跳过回收提名',
   },
-  notification_channels: { label: '通知渠道', description: '站内通知和企业微信通知的开关与适用类型。' },
-  notification_levels: { label: '通知分级', description: '不同通知类型采用即时发送或日报汇总。' },
-  dingtalk_sample_oa: { label: '天初 OA 独立打样审批', description: '独立打样审批模板编号；沿用原询价时不发新单。' },
+  notification_channels: { label: '通知渠道', description: '站内通知和企业微信通知的开关与适用类型' },
+  notification_levels: { label: '通知分级', description: '不同通知类型采用即时发送或日报汇总' },
+  dingtalk_sample_oa: { label: '天初 OA 独立打样审批', description: '独立打样审批模板编号；沿用原询价时不发新单' },
   dingtalk_contract_oa: {
     label: '天初 OA 合同签署审批',
-    description: '客户起草合同发起天初 OA 签署时用的模板编号与控件映射；只有客户起草的合同能发起。',
+    description: '客户起草合同发起天初 OA 签署时用的模板编号与控件映射；只有客户起草的合同能发起',
   },
-  dingtalk_oa: { label: '天初 OA 审批配置', description: '天初 OA 审批模板、字段映射和发起人来源。' },
+  dingtalk_oa: { label: '天初 OA 审批配置', description: '天初 OA 审批模板、字段映射和发起人来源' },
 }
 
 export function settingLabel(key: string): string {
@@ -70,7 +70,7 @@ export function settingDescription(key: string, fallback?: string | null): strin
 export const SETTING_NOTES: Record<string, { tag: string; text: string }> = {
   logistics_volumetric_ratio: {
     tag: '默认关闭',
-    text: '0 表示不按体积折算，计费重只取实际重量；拿到业务口径后填上系数即生效。',
+    text: '0 表示不按体积折算，计费重只取实际重量；拿到业务口径后填上系数即生效',
   },
   // 这两条「开发默认值」提示删掉了（2026-11-19 主人：「把开发默认值这种提示删了」）：
   // 管理员打开系统设置，不需要知道"这个数是程序员先拍的"——那是给他自己看的免责声明，

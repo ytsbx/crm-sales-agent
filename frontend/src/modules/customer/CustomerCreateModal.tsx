@@ -189,9 +189,9 @@ function CustomerCreateForm({ onCancel, onCreated }: Omit<CustomerCreateModalPro
 
   const createMutation = useMutation({
     mutationFn: async ({ payload, requestKey }: { payload: CustomerPayload; requestKey: string; retry: boolean }) => {
-      if (currentAuthEpoch() !== authEpoch) throw new Error('登录状态已变化，请重新打开表单。')
+      if (currentAuthEpoch() !== authEpoch) throw new Error('登录状态已变化，请重新打开表单')
       const customer = await createCustomer(payload, requestKey)
-      if (currentAuthEpoch() !== authEpoch) throw new Error('登录状态已变化，请重新打开表单。')
+      if (currentAuthEpoch() !== authEpoch) throw new Error('登录状态已变化，请重新打开表单')
       return customer
     },
     onSuccess: (customer) => {
@@ -206,7 +206,7 @@ function CustomerCreateForm({ onCancel, onCreated }: Omit<CustomerCreateModalPro
       void queryClient.invalidateQueries({ queryKey: ['customers'] })
       if (currentAuthEpoch() !== authEpoch) {
         setRetryState('blocked')
-        Toast.error('登录状态已变化，请重新打开表单。')
+        Toast.error('登录状态已变化，请重新打开表单')
         return
       }
       if (error instanceof ApiError) {
@@ -357,7 +357,7 @@ function CustomerCreateForm({ onCancel, onCreated }: Omit<CustomerCreateModalPro
       >
         {retryState && (
           <div className="form-tip" role="status">
-            {retryState === 'retry' ? '暂未确认保存结果，请重试。' : '暂时无法继续保存，请到客户列表查看。'}
+            {retryState === 'retry' ? '暂未确认保存结果，请重试' : '暂时无法继续保存，请到客户列表查看'}
           </div>
         )}
         <div className="form-cards" inert={createMutation.isPending || !!retryState}>
@@ -397,7 +397,7 @@ function CustomerCreateForm({ onCancel, onCreated }: Omit<CustomerCreateModalPro
 
               {duplicateCheckFailed && (
                 <div className="full">
-                  <Banner type="warning" fullMode={false} closeIcon={null} description="客户查重未完成，请重试后再创建。">
+                  <Banner type="warning" fullMode={false} closeIcon={null} description="客户查重未完成，请重试后再创建">
                     <Button size="small" onClick={() => dedupMutation.mutate(duplicateCheck())}>重试查重</Button>
                   </Banner>
                 </div>
@@ -418,7 +418,7 @@ function CustomerCreateForm({ onCancel, onCreated }: Omit<CustomerCreateModalPro
                     </div>
                   ))}
                   <div style={{ fontSize: 12, marginTop: 4 }}>
-                    如确认是同一家，建议先取消，去已有客户里补资料；确实不同再继续创建。
+                    如确认是同一家，建议先取消，去已有客户里补资料；确实不同再继续创建
                   </div>
                 </div>
               )}
@@ -502,7 +502,7 @@ function CustomerCreateForm({ onCancel, onCreated }: Omit<CustomerCreateModalPro
               </div>
               {customerType === '企业' && (
                 <div className="full form-tip">
-                  企业客户本身不填联系方式；联系人信息请在下方「联系人信息」里填写。
+                  企业客户本身不填联系方式；联系人信息请在下方「联系人信息」里填写
                 </div>
               )}
               <div className="full">
@@ -575,7 +575,7 @@ function CustomerCreateForm({ onCancel, onCreated }: Omit<CustomerCreateModalPro
                   </div>
                 </div>
                 <div className="full form-tip">
-                  手机号、微信号、阿里巴巴、旺旺名称至少填一项；本次不填也可以，创建后到客户详情的联系人里补。
+                  手机号、微信号、阿里巴巴、旺旺名称至少填一项；本次不填也可以，创建后到客户详情的联系人里补
                 </div>
               </div>
             </section>
@@ -586,7 +586,7 @@ function CustomerCreateForm({ onCancel, onCreated }: Omit<CustomerCreateModalPro
       <Modal
         title={
           exactDuplicate
-            ? '这家企业已经存在'
+            ? '该企业已存在'
             : dupMatches.length ? '发现疑似重复客户' : '企业微信里有同名待处理好友'
         }
         visible={dupConfirmVisible}
@@ -628,7 +628,7 @@ function CustomerCreateForm({ onCancel, onCreated }: Omit<CustomerCreateModalPro
                   </span>
                 </div>
               </div>
-              <p className="dup-exact__hint">分公司请返回并把全称写完整，如「××有限公司苏州分公司」。</p>
+              <p className="dup-exact__hint">分公司请返回并把全称写完整，如「××有限公司苏州分公司」</p>
             </div>
           ) : dupMatches.length > 0 ? (
             <>
@@ -660,7 +660,7 @@ function CustomerCreateForm({ onCancel, onCreated }: Omit<CustomerCreateModalPro
               fullMode={false}
               closeIcon={null}
               title={`企业微信里还有 ${wecomPendingCount} 位同名/相似待处理好友`}
-              description="可以先去企业微信核对；这些好友需要先生成线索，再在「线索中心」转成客户。确定是新的，也可以先新建这家客户。"
+              description="请先核对企微好友信息，生成线索后可在「线索中心」转为客户。确认无重复记录后也可直接新建客户"
             >
               <Button size="small" theme="outline" onClick={() => {
                 setDupConfirmVisible(false)
@@ -672,7 +672,7 @@ function CustomerCreateForm({ onCancel, onCreated }: Omit<CustomerCreateModalPro
             </Banner>
           )}
           {!exactDuplicate && (
-            <p className="receivable-picker-guide">确认不是同一家，再点「仍然新建」；新建客户不会自动关联企微好友。</p>
+            <p className="receivable-picker-guide">确认不是同一家，再点「仍然新建」；新建客户不会自动关联企微好友</p>
           )}
         </div>
       </Modal>

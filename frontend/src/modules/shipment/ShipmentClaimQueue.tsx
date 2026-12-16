@@ -326,7 +326,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
             )}
             {drpMode && drp !== null && (
               <p className="claim-queue__drpHint">
-                只显示这一家分销商的单；认领任意一张时，会把同分销商还没挂客户的单一起回填到所选客户。
+                仅显示该分销商的订单。认领时，同一分销商未关联客户的订单将一并关联至所选客户
               </p>
             )}
           </>
@@ -431,7 +431,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
                 } }] : []),
               ]} />
             {showAmount && <p className="claim-queue__footnote">
-              金额按订单计一次：同一订单分多次出库时，货款只计入第一批那张出库单，其余批次显示「同单已计」，并非漏算。
+              金额按订单计一次：同一订单分多次出库时，货款只计入第一批那张出库单，其余批次显示「同单已计」，并非漏算
             </p>}
             {total > 0 && <div className="claim-queue__footer">
               <span>共 {total} 张出库单</span>
@@ -480,7 +480,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
                     onClick={() => {
                       Modal.confirm({
                         title: '取消客户归属',
-                        content: `确认取消出库单 ${target.io_id} 的客户归属？取消后恢复为未归属。`,
+                        content: `确认取消出库单 ${target.io_id} 的客户归属？取消后恢复为未归属`,
                         okText: '确定取消',
                         cancelText: '再想想',
                         onOk: () => rebind.mutate({ shipmentId: target.id, customerId: null }),
@@ -535,8 +535,8 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
                 {!claimOwnerEdited && claimOwner != null && (
                   <span className="claim-queue__hint">
                     {kind === 'owner'
-                      ? '默认本人；可指定其他业务员（需分配权限）。'
-                      : '默认本人；已有业务员保持不变。'}
+                      ? '默认本人；可指定其他业务员（需分配权限）'
+                      : '默认本人；已有业务员保持不变'}
                   </span>
                 )}
               </div>

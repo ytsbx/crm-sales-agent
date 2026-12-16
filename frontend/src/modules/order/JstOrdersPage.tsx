@@ -357,12 +357,12 @@ export default function JstOrdersPage() {
                   <StatusDot label={CANCELLED_STATUS[row.status]} tone="grey" />}
               </div> },
             { title: <span className="jst-orders-column-title">整单应付 <HelpTip forLabel="整单应付"
-              text="优先取聚水潭原单应付，供销原单缺金额时按同一内部订单号读取导出应付。未取得金额的订单标为待核实。" /></span>, width: 102, align: 'right',
+              text="优先取聚水潭原单应付，供销原单缺金额时按同一内部订单号读取导出应付。未取得金额的订单标为待核实" /></span>, width: 102, align: 'right',
               render: (_: unknown, row: JstOrder) => numCell(
                 ['Cancelled', 'SentCancelled', 'Delete', 'cancelled'].includes(row.status ?? '') ? '—' : orderAmount(row),
               ) },
             { title: <span className="jst-orders-column-title">出库进度 <HelpTip forLabel="出库进度"
-              text="批次和商品数量均按已确认出库统计。" /></span>,
+              text="批次和商品数量均按已确认出库统计" /></span>,
               width: 150, render: (_: unknown, row: JstOrder) => <OutboundProgress {...row} /> },
             ...(can('payment:view') ? [{
               title: '回款', width: 88, render: (_: unknown, row: JstOrder) =>
@@ -397,11 +397,11 @@ export default function JstOrdersPage() {
             <div className="jst-orders-claim-context">
               {claimRows[0].shop && <strong>{claimRows[0].shop}</strong>}
               {orderCustomerHints(claimRows[0]).map((hint) => <span key={hint}>{hint}</span>)}
-              {!orderCustomerHints(claimRows[0]).length && <span>暂无客户线索，请核对原订单。</span>}
+              {!orderCustomerHints(claimRows[0]).length && <span>暂无客户线索，请核对原订单</span>}
             </div>
           )}
           {(claimRows?.length ?? 0) > 1 && (
-            <p className="jst-orders-claim-hint">请确认选中的订单属于同一个客户。</p>
+            <p className="jst-orders-claim-hint">请确认选中的订单属于同一个客户</p>
           )}
           <div className="jst-orders-claim-field">
             <div className="jst-orders-claim-field-heading">
@@ -423,7 +423,7 @@ export default function JstOrdersPage() {
               }}
               optionList={ownerOptions} />
             {!claimOwnerEdited && claimOwner != null && (
-              <span className="jst-orders-claim-hint">默认本人，已填写的业务员照常保留。</span>
+              <span className="jst-orders-claim-hint">默认本人，已填写的业务员照常保留</span>
             )}
           </div>
           {preview.notice}

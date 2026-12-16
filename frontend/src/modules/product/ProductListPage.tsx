@@ -30,7 +30,7 @@ import './product-list-classification.css'
 const UNCATEGORIZED_FILTER = '__uncategorized__'
 
 const PRODUCT_MANAGE_PERMISSION_REASON =
-  '产品导出需要「产品管理」权限；请联系管理员开通或由产品负责人操作。'
+  '产品导出需要「产品管理」权限；请联系管理员开通或由产品负责人操作'
 
 const CATEGORY_FIELDS = [
   { field: 'product_category_code', label: '产品大类' },
@@ -465,7 +465,7 @@ export default function ProductListPage() {
             },
             style: { cursor: 'pointer' },
           })}
-          empty={emptyText(query, hasCategoryFilter ? '没有符合分类筛选的产品' : '还没有产品资料')}
+          empty={emptyText(query, hasCategoryFilter ? '没有符合分类筛选的产品' : '暂无产品资料')}
           pagination={{
             currentPage: page,
             pageSize,

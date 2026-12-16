@@ -18,11 +18,11 @@ import './DuplicateCasePage.css'
 const DECISIONS = {
   keep_both: {
     label: '不同客户，各自保留',
-    description: '结案后，两条档案各自的跟进人、待办和单据保持不变。',
+    description: '结案后，两条档案各自的跟进人、待办和单据保持不变',
   },
   merge: {
     label: '同一客户，合并档案',
-    description: '请选择保留的档案，再核对合并影响。',
+    description: '请选择保留的档案，再核对合并影响',
   },
 }
 type Decision = keyof typeof DECISIONS
@@ -56,7 +56,7 @@ function CaseEvidence({ record }: { record: DuplicateCase }) {
   return (
     <div className="duplicate-case-evidence">
       <strong>{record.score == null ? '查重依据' : `相似度 ${record.score} 分`}</strong>
-      <span>{record.evidence?.reasons?.join('、') || '这条记录没有保存具体的匹配依据。'}</span>
+      <span>{record.evidence?.reasons?.join('、') || '这条记录没有保存具体的匹配依据'}</span>
     </div>
   )
 }
@@ -166,7 +166,7 @@ export default function DuplicateCasePage() {
 
   return (
     <div className="page-container duplicate-case-page">
-      <PageHeader title="撞单裁定" subtitle="核对疑似重复的客户档案，确认是否属于同一客户。"
+      <PageHeader title="撞单裁定" subtitle="核对疑似重复的客户档案，确认是否属于同一客户"
         extra={returnToTransfer || undefined} />
 
       <SectionCard style={{ flex: '0 0 auto' }} title={query.isSuccess ? `撞单记录（${query.data.total} 条）` : '撞单记录'} extra={
@@ -199,8 +199,8 @@ export default function DuplicateCasePage() {
           <EmptyState title={status === 'pending' ? '没有待裁定的撞单' : '没有已裁定的记录'}
             hint={status === 'pending'
               ? transferOrigin?.fromWeComTransfer
-                ? '可返回离职交接重新看清单。如果客户仍冻结，请联系能查看两条档案的管理员。'
-                : '新建、导入或手动检查时发现疑似重复的档案，会列在这里。'
+                ? '可返回离职交接重新看清单。如果客户仍冻结，请联系能查看两条档案的管理员'
+                : '新建、导入或手动检查时发现疑似重复的档案，会列在这里'
               : undefined} />
         ) : (
           <ul className="duplicate-case-list">
@@ -253,14 +253,14 @@ export default function DuplicateCasePage() {
               <strong>{record.decision_label ?? '已裁定'}</strong>
               {record.resolved_at && <span>{formatBeijingTime(record.resolved_at)}</span>}
               {record.resolved_owner_id && <span>裁定接手人 员工编号 {record.resolved_owner_id}</span>}
-              <div>{record.remark || '没有登记备注。'}</div>
-              {transferOrigin?.fromWeComTransfer && <span>返回离职交接，重新核对清单和接手人后再执行。</span>}
+              <div>{record.remark || '没有登记备注'}</div>
+              {transferOrigin?.fromWeComTransfer && <span>返回离职交接，重新核对清单和接手人后再执行</span>}
             </div>
           ) : isReviewing ? (
             <>
               {customersQuery.isPending && <div role="status">正在读取客户资料…</div>}
               {customersQuery.isError && <Banner type="warning" closeIcon={null} description={
-                <span>暂时无法读取两条客户资料。<Button size="small" onClick={() => void customersQuery.refetch()}>重新读取资料</Button></span>
+                <span>暂时无法读取两条客户资料<Button size="small" onClick={() => void customersQuery.refetch()}>重新读取资料</Button></span>
               } />}
               <div>
                 <FormLabel required>裁定方式</FormLabel>
@@ -271,7 +271,7 @@ export default function DuplicateCasePage() {
                     setForm({ ...form, decision: value as Decision, targetId: undefined })
                     setResolutions({})
                   }} style={{ width: '100%' }} />
-                {!canMerge && <p className="duplicate-case-hint">合并档案需要「编辑客户」权限。</p>}
+                {!canMerge && <p className="duplicate-case-hint">合并档案需要「编辑客户」权限</p>}
                 {form.decision && <p className="duplicate-case-hint">{DECISIONS[form.decision].description}</p>}
               </div>
               {isMerging && <>
@@ -290,11 +290,11 @@ export default function DuplicateCasePage() {
                 </div>
                 {form.targetId && mergePreviewQuery.isFetching && <div role="status">正在读取合并影响…</div>}
                 {mergePreviewQuery.isError && <Banner type="warning" closeIcon={null} description={
-                  <span>暂时无法读取合并影响。<Button size="small" onClick={() => void mergePreviewQuery.refetch()}>重试</Button></span>
+                  <span>暂时无法读取合并影响<Button size="small" onClick={() => void mergePreviewQuery.refetch()}>重试</Button></span>
                 } />}
                 {preview && <div className="duplicate-case-summary">
                   <strong>合并后保留「{preview.target.name}」</strong>
-                  <span>「{preview.source.name}」的关联资料将转入保留档案，共 {preview.total_links} 条。合并不可撤销。</span>
+                  <span>「{preview.source.name}」的关联资料将转入保留档案，共 {preview.total_links} 条。合并不可撤销</span>
                   {movedItems.length > 0 && (
                     <span>{movedItems.map((item) => `${item.label} ${item.count}`).join('、')}</span>
                   )}
@@ -318,7 +318,7 @@ export default function DuplicateCasePage() {
                 description={resolveMutation.error.message} />}
             </>
           ) : (
-            <div className="duplicate-case-hint">请联系有「分配客户」权限的同事核对并登记裁定。</div>
+            <div className="duplicate-case-hint">请联系有「分配客户」权限的同事核对并登记裁定</div>
           )}
         </div>}
       </Modal>

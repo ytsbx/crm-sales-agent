@@ -215,7 +215,7 @@ export default function ImageGallery({
       Toast.success(`已上传 ${uploaded} 张图片`)
     } catch (error) {
       if (uploaded > 0) {
-        Toast.warning(`已上传 ${uploaded} 张，${list.length - uploaded} 张未确认。请核对列表后再补传。`)
+        Toast.warning(`已上传 ${uploaded} 张，${list.length - uploaded} 张未确认。请核对列表后再补传`)
       } else {
         Toast.error(error instanceof Error ? error.message : '上传失败')
       }
@@ -264,7 +264,7 @@ export default function ImageGallery({
         {!compact && !readOnly && (
           <div style={{ color: 'var(--crm-text-3)', fontSize: 12 }}>
             这里只收图片（jpg / png / webp / gif），单张不超过 {maxSizeMb} MB；
-            规格书、图纸等资料请到产品详情页的「图片资料」上传。
+            规格书、图纸等资料请到产品详情页的「图片资料」上传
           </div>
         )}
         {canWrite && (
@@ -297,7 +297,7 @@ export default function ImageGallery({
 
       {query.isError && (
         <div role="alert">
-          图片加载失败。
+          图片加载失败
           <Button size="small" theme="borderless" loading={query.isFetching}
             onClick={() => void query.refetch()}>重试</Button>
         </div>
@@ -320,8 +320,8 @@ export default function ImageGallery({
             borderRadius: 6,
           }}
         >
-          还没有产品图片
-          {canWrite ? '，点右上角「上传图片」加几张' : ''}
+          暂无产品图片
+          {canWrite ? '，请上传图片' : ''}
         </div>
       ) : (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
@@ -469,7 +469,7 @@ export default function ImageGallery({
             />
           ) : (
             <div role="alert">
-              图片加载失败。
+              图片加载失败
               <Button size="small" theme="borderless" onClick={() => {
                 setViewerResult(null)
                 setViewerRetry((retry) => retry + 1)

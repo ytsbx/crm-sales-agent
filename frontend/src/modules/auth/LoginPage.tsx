@@ -60,8 +60,8 @@ export default function LoginPage() {
     return () => { active = false }
   }, [returnTo, oidcUrl, searchParams])
   const sessionState = searchParams.get('session')
-  const reloginMessage = sessionState === 'expired' ? '登录已过期，请重新登录。'
-    : sessionState === 'invalid' ? '登录状态已失效，请重新登录。' : undefined
+  const reloginMessage = sessionState === 'expired' ? '登录已过期，请重新登录'
+    : sessionState === 'invalid' ? '登录状态已失效，请重新登录' : undefined
   // 回调只处理一次：换票是**一次性**的，重复跑必然失败，
   // 还会把刚拿到的登录态顶掉。
   const handledCallback = useRef(false)
@@ -76,7 +76,7 @@ export default function LoginPage() {
       navigate(path, { replace: true })
     } catch {
       if (epoch === currentAuthEpoch()) setProfileRetry({ path, epoch })
-      else Toast.warning('登录状态已失效，请重新登录。')
+      else Toast.warning('登录状态已失效，请重新登录')
     }
   }, [navigate, setUser])
 
@@ -166,8 +166,8 @@ export default function LoginPage() {
 
         <div className="crm-login-message">
           <div className="crm-login-eyebrow"><span aria-hidden="true" />从线索，到长期合作</div>
-          <h1>每一次跟进，<br />都有下一步。</h1>
-          <p>让客户、报价与订单彼此连接，<br />把精力留给真正重要的合作。</p>
+          <h1>每一次跟进，<br />都有下一步</h1>
+          <p>让客户、报价与订单彼此连接，<br />把精力留给真正重要的合作</p>
         </div>
 
         <div className="crm-login-art" aria-hidden="true">
@@ -202,16 +202,16 @@ export default function LoginPage() {
           <h2>登录你的工作台</h2>
           {reloginMessage && <p className="crm-login-session-notice" role="status">{reloginMessage}</p>}
           {(returnTo !== '/workbench' || !reloginMessage) && (
-            <p className="crm-login-description">{returnTo !== '/workbench' ? '登录后将返回你刚才打开的页面。' : '从这里，继续今天的业务。'}</p>
+            <p className="crm-login-description">{returnTo !== '/workbench' ? '登录后返回原页面' : '登录企业协同工作平台'}</p>
           )}
 
           {profileRetry && (
             <div className="crm-login-session-notice" role="alert">
-              登录已验证，暂时无法读取账号权限。
+              登录已验证，暂时无法读取账号权限
               <button type="button" className="crm-text-action" disabled={loading || dingtalkLoading} onClick={async () => {
                 if (currentAuthEpoch() !== profileRetry.epoch) {
                   setProfileRetry(null)
-                  Toast.warning('登录状态已失效，请重新登录。')
+                  Toast.warning('登录状态已失效，请重新登录')
                   return
                 }
                 setLoading(true)

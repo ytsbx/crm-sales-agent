@@ -66,7 +66,7 @@ export default function QuoteSendLogsPanel({
           color: 'var(--crm-text-3)',
         }}
       >
-        还没有发送记录
+        暂无发送记录
       </div>
     )
   }

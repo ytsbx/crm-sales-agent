@@ -40,7 +40,7 @@ export default function ProductNameChangePanel() {
       extra={query.data ? <span className="name-change-total">共 {query.data.total} 条</span> : undefined}
     >
       <p className="name-change-intro">
-        采用聚水潭值后，该字段恢复自动同步。
+        采用聚水潭值后，该字段恢复自动同步
       </p>
       {query.isError ? (
         <div className="name-change-empty">
@@ -80,7 +80,7 @@ export default function ProductNameChangePanel() {
                 <div className="name-change-actions">
                   <Popconfirm
                     title="采用聚水潭值？"
-                    content={`CRM 会把该字段改成「${row.external_name}」。`}
+                    content={`CRM 会把该字段改成「${row.external_name}」`}
                     onConfirm={() => resolve.mutate(row.id)}
                   >
                     <Button

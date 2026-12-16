@@ -10,12 +10,12 @@ const ruleCopy = {
   quote_no_followup: {
     icon: IconComment,
     label: '报价发出后等几天',
-    detail: '报价仍在等回复，且这段时间没有跟进记录时，提醒报价负责人。',
+    detail: '报价仍在等回复，且这段时间没有跟进记录时，提醒报价负责人',
   },
   customer_silent: {
     icon: IconUser,
     label: '多久没联系就提醒',
-    detail: '重点客户一直没有跟进或业务进展时，提醒客户负责人。已约好未来跟进时间的客户会跳过。',
+    detail: '重点客户一直没有跟进或业务进展时，提醒客户负责人。已约好未来跟进时间的客户会跳过',
   },
 } as const
 
@@ -74,7 +74,7 @@ function TaskRuleItem({ rule, saving, onSave, onToggle }: {
           <Button type="primary" theme="outline" disabled={!dirty || !valid || saving}
             onClick={() => void save()}>保存</Button>
         </div>
-        {dirty && !valid && <p className="auto-task-rule-error" role="status">请输入 0 或更大的整数。</p>}
+        {dirty && !valid && <p className="auto-task-rule-error" role="status">请输入 0 或更大的整数</p>}
       </div>
     </li>
   )
@@ -95,24 +95,24 @@ export default function AutoTaskRulesPanel({ rules, pending, failed, saving, sca
     <section className="auto-task-panel" aria-labelledby="auto-task-heading">
       <header className="auto-task-heading">
         <h3 id="auto-task-heading">自动待办</h3>
-        <p>系统每天检查已启用的规则，符合条件时生成内部待办。</p>
+        <p>系统每天检查已启用的规则，符合条件时生成内部待办</p>
       </header>
       {pending ? <p className="auto-task-empty">正在读取规则…</p> : failed ? (
-        <div className="auto-task-empty">无法读取自动任务规则。 <Button onClick={onReload}>重新读取</Button></div>
+        <div className="auto-task-empty">无法读取自动任务规则 <Button onClick={onReload}>重新读取</Button></div>
       ) : rules.length ? (
         <ul className="auto-task-rule-list">
           {rules.map((rule) => <TaskRuleItem key={rule.id} rule={rule} saving={saving} onSave={onSave} onToggle={onToggle} />)}
         </ul>
-      ) : <p className="auto-task-empty">暂无自动任务规则。</p>}
+      ) : <p className="auto-task-empty">暂无自动任务规则</p>}
       <footer className="auto-task-footer">
         <div>
           <h4>现在检查一次</h4>
-          <p>按已保存的规则扫描。已有同类待办时会跳过。</p>
+          <p>按已保存的规则扫描。已有同类待办时会跳过</p>
         </div>
         <div className="auto-task-footer-actions">
           <Link to="/tasks">查看任务中心</Link>
           <Popconfirm title="确认立即扫描自动待办？"
-            content="系统会按已保存、已启用的规则生成待办。"
+            content="系统会按已保存、已启用的规则生成待办"
             onConfirm={onScan} disabled={saving || scanning}>
             <Button type="primary" theme="outline" loading={scanning} disabled={saving}>立即扫描</Button>
           </Popconfirm>

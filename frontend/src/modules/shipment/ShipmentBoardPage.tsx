@@ -64,7 +64,7 @@ export default function ShipmentBoardPage() {
       extra={<Link to="/orders"><Button size="small" theme="light" type="primary">去订单中心</Button></Link>}
     >
       {!!boardQuery.data?.missing_created_count && (
-        <p role="alert" className="workflow-guide">统计不完整。可见范围内有 {boardQuery.data.missing_created_count} 张出库单缺建单日期，暂未计入任何日期。</p>
+        <p role="alert" className="workflow-guide">有 {boardQuery.data.missing_created_count} 张出库单缺少建单日期，暂未计入</p>
       )}
       <div className="shipment-ledger">
         <div className="filter-row">
@@ -73,8 +73,8 @@ export default function ShipmentBoardPage() {
             type="date" style={{ width: 160 }} value={boardDate}
             onChange={(_, ds) => { if (typeof ds === 'string' && ds) { setBoardDate(ds); openDrill(null) } }}
           />
-          <span>含待出库，确认后不换日期</span>
-          <Tooltip content="按出库单建单日期统计，含待出库，作废或取消后扣除。按聚水潭原单最终应付计入首张有效出库单，线下缺原单时取出库单应付。已确认退货及仅退款扣回原销售日。">
+          <span>含待出库，按建单日统计</span>
+          <Tooltip content="按出库单建单日期统计，含待出库，作废或取消后扣除。按聚水潭原单最终应付计入首张有效出库单，线下缺原单时取出库单应付。已确认退货及仅退款扣回原销售日">
             <IconInfoCircle style={{ color: 'var(--crm-text-3)', fontSize: 16 }} />
           </Tooltip>
           {boardQuery.data && (
@@ -119,7 +119,7 @@ export default function ShipmentBoardPage() {
                       {
                         title: '出库单号', dataIndex: 'io_id', width: BOARD_GRID[0],
                         render: (v: number, r: ShipmentBoardDetail) => (
-                          <span className="drill-link" onClick={() => setDetailId(r.id)} title="点开看这单的完整明细">{v}</span>
+                          <span className="drill-link" onClick={() => setDetailId(r.id)} title="查看订单明细">{v}</span>
                         ),
                       },
                       {
@@ -263,7 +263,7 @@ export default function ShipmentBoardPage() {
               ]}
             />
             <div className="num-sub" style={{ textAlign: 'left' }}>
-              共 {detail.items_count ?? 0} 项 / {detail.qty_total ?? '—'} 件；货值为商品明细合计，净业绩已扣除确认的退货及仅退款。
+              共 {detail.items_count ?? 0} 项 / {detail.qty_total ?? '—'} 件；货值为商品明细合计，净业绩已扣除确认的退货及仅退款
             </div>
           </div>
         ) : <Button onClick={() => void detailQuery.refetch()}>读取失败，点击重试</Button>}

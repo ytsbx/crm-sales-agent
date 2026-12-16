@@ -13,8 +13,8 @@ export default function QuoteInvoiceEditor({version,goods,hasManualTax,onClose,o
   const rateError = kind === 'none' ? undefined : invoiceTaxRateError(rate)
   const tax = previewInvoiceTax(goods, rate)
   const blockedReason = rateError
-    ?? (tax === undefined ? '产品货款暂时无法用于计算税费。' : undefined)
-    ?? (hasManualTax && !replace ? '请确认替换已有手填税费。' : undefined)
+    ?? (tax === undefined ? '产品货款暂时无法用于计算税费' : undefined)
+    ?? (hasManualTax && !replace ? '请确认替换手动填写的税费' : undefined)
   const mutation=useMutation({mutationFn:()=>setQuoteInvoice(version.id,{invoice_type:kind,tax_rate:rate,replace_manual_tax:replace}),
     onSuccess:()=>{Toast.success('开票设置已保存，税费已自动计算');onSaved()},onError:(e:Error)=>Toast.error(e.message)})
   return <Modal visible title="开票与税费" width={520} onCancel={()=>{if(!mutation.isPending)onClose()}} onOk={()=>{ if (!blockedReason) mutation.mutate() }} confirmLoading={mutation.isPending}
@@ -37,8 +37,8 @@ export default function QuoteInvoiceEditor({version,goods,hasManualTax,onClose,o
       </div>
       {tax !== undefined && <p>产品不含税货款 {formatMoney(goods,'CNY')} × 税点 {rate}%<br/>税费：<strong>{formatMoney(tax,'CNY')}</strong></p>}
       {blockedReason && !rateError && <p id={`${rateId}-error`} role="status" style={{ color: 'var(--crm-error)' }}>{blockedReason}</p>}
-      <p className="freight-hint">税费自动计算并计入应付合计。运费、其他费用和优惠不参与计税；产品数量或单价变化后税额自动更新。票种不预设税点，请按实际约定填写。</p>
-      {hasManualTax && <Banner type="warning" description={<><p>已有手填税费。保存后会替换为本次按税点计算的税费，不会叠加。</p><Checkbox checked={replace} onChange={e=>setReplace(Boolean(e.target.checked))}>确认替换已有手填税费</Checkbox></>} closeIcon={null}/>}
+      <p className="freight-hint">税费自动计算并计入应付合计。运费、其他费用和优惠不参与计税；产品数量或单价变化后税额自动更新。票种不预设税点，请按实际约定填写</p>
+      {hasManualTax && <Banner type="warning" description={<><p>保存后将按税率重新计算并替换原税费，不重复计费</p><Checkbox checked={replace} onChange={e=>setReplace(Boolean(e.target.checked))}>确认替换手动填写的税费</Checkbox></>} closeIcon={null}/>}
     </div>
   </Modal>
 }

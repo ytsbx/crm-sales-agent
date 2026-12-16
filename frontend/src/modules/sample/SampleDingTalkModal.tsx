@@ -110,15 +110,15 @@ export default function SampleDingTalkModal({sampleId: existingId, creation, cus
   // 结果未知（needs_review）不在此列——那边可能已经建了单，字段保持只读，先到 OA 核对。
   const retryable = Boolean(submitted && approval?.allowed_actions?.includes('retry'))
   const locked = legacyInquiry || (submitted && !retryable)
-  let nextStep = '填好这版打样资料后提交天初 OA。暂时没填完，可以先保存草稿。'
+  let nextStep = '填好这版打样资料后提交天初 OA。暂时没填完，可以先保存草稿'
   if (submitted) {
-    if (approval?.status === 'approved') nextStep = '审批已通过。返回样品详情，在车间实际做完后登记制作完成。'
-    else if (approval?.status === 'pending') nextStep = '正在等天初 OA 审批。可以关闭弹窗，之后从样品详情回来查看进度。'
-    else if (approval?.status === 'rejected') nextStep = '先查看驳回意见。处理后，如有「修改后重新提交」按钮，可从这里继续办理。'
-    else if (retryable) nextStep = '上次没有发出去或被天初 OA 拒收（确定没建单）。改好上面的内容后，点「重新提交」即可。'
+    if (approval?.status === 'approved') nextStep = '审批已通过。返回样品详情，在车间实际做完后登记制作完成'
+    else if (approval?.status === 'pending') nextStep = '正在等天初 OA 审批。可以关闭弹窗，之后从样品详情回来查看进度'
+    else if (approval?.status === 'rejected') nextStep = '先查看驳回意见。处理后，如有「修改后重新提交」按钮，可从这里继续办理'
+    else if (retryable) nextStep = '上次没有发出去或被天初 OA 拒收（确定没建单）。改好上面的内容后，点「重新提交」即可'
     else if (approval?.status === 'needs_review' || approval?.status === 'submitting') {
-      nextStep = '请先在天初 OA 核对审批是否已收到，确认结果后再继续操作。'
-    } else nextStep = '请先查看下方审批记录，再按当前可用的按钮处理。'
+      nextStep = '请先在天初 OA 核对审批是否已收到，确认结果后再继续操作'
+    } else nextStep = '请先查看下方审批记录，再按当前可用的按钮处理'
   }
 
   // ---- 预计工时 → 本次打样积分：**自动同步**（2026-10-16 主人）----
@@ -194,7 +194,7 @@ export default function SampleDingTalkModal({sampleId: existingId, creation, cus
             throw error
           }
           setCreateUnconfirmed(true)
-          throw new Error('打样草稿保存结果尚未确认，请在当前窗口重试原提交。')
+          throw new Error('打样草稿保存结果尚未确认，请在当前窗口重试原提交')
         }
       }
       if (!targetId) throw new Error('请先创建打样草稿')
@@ -211,9 +211,9 @@ export default function SampleDingTalkModal({sampleId: existingId, creation, cus
       return api.put<null>(`/samples/${targetId}/dingtalk-draft`,payload)
     },
     onSuccess:(result,send)=>{
-      if(!send)Toast.success('草稿已保存。填齐资料后，可从样品详情回来提交。')
-      else if(result?.status==='pending'&&result.instance_id)Toast.success('已提交天初 OA 审批，可回样品详情查看进度。')
-      else if(result?.status==='approved')Toast.success('审批已通过，可回样品详情登记制作完成。')
+      if(!send)Toast.success('草稿已保存。填齐资料后，可从样品详情回来提交')
+      else if(result?.status==='pending'&&result.instance_id)Toast.success('已提交天初 OA 审批，可回样品详情查看进度')
+      else if(result?.status==='approved')Toast.success('审批已通过，可回样品详情登记制作完成')
       else Toast.warning('请查看审批状态；结果不明时先核对天初 OA，不要重复发起')
       if (creation && (!send || result?.status === 'approved' || (result?.status === 'pending' && result.instance_id))) {
         creation.onSaved()
@@ -254,7 +254,7 @@ export default function SampleDingTalkModal({sampleId: existingId, creation, cus
       {approval?.status === 'approved' && onMade && <Button type="primary" theme="outline" onClick={onMade}>登记制作完成</Button>}
       {submitted && approval?.allowed_actions?.includes('resubmit') && <Button disabled={mutate.isPending} onClick={()=>setEdited({...draft,resubmit:true})}>修改后重新提交</Button>}
       {submitted && draft.mode==='standalone' && approval?.provider==='self_oa' && approval.status==='pending' && approval.instance_id &&
-        <Button type="danger" disabled={mutate.isPending||withdraw.isPending} onClick={()=>Modal.confirm({title:'撤回天初 OA 打样审批？',content:'只对仍在审批中的天初 OA 流程生效。',onOk:()=>withdraw.mutate(approval.id)})}>撤回天初 OA 审批</Button>}
+        <Button type="danger" disabled={mutate.isPending||withdraw.isPending} onClick={()=>Modal.confirm({title:'撤回天初 OA 打样审批？',content:'只对仍在审批中的天初 OA 流程生效',onOk:()=>withdraw.mutate(approval.id)})}>撤回天初 OA 审批</Button>}
       {!legacyInquiry && !submitted&&<Button theme={creation ? 'outline' : undefined} disabled={(!query.data && !creation) || (Boolean(sampleId) && query.isPending)} loading={mutate.isPending} onClick={()=>save(false)}>保存草稿</Button>}
       {!legacyInquiry && (!submitted||approval?.allowed_actions?.includes('retry'))&&<Button theme="solid" className="oa-form-primary"
         disabled={!query.data || mutate.isPending || (Boolean(creation) && query.isError)}
@@ -266,10 +266,10 @@ export default function SampleDingTalkModal({sampleId: existingId, creation, cus
       {creation.children}
     </fieldset>}
     {!creation && formError && <p role="alert" style={{color:'var(--crm-error)'}}>{formError}</p>}
-    {creation && sampleId && !submitted && <p role="status">打样草稿已保存，可以在这里继续处理审批资料。</p>}
+    {creation && sampleId && !submitted && <p role="status">打样草稿已保存，可以在这里继续处理审批资料</p>}
     {query.isLoading && <p className="workflow-guide">正在读取打样资料…</p>}
     {query.isError&&<div role="alert" style={{color:'var(--crm-error)'}}>
-      <p className="workflow-guide">{query.data ? '暂时读不到最新审批状态。' : '审批资料未能加载，请重新读取后再操作。'}</p>
+      <p className="workflow-guide">{query.data ? '暂时读不到最新审批状态' : '审批资料未能加载，请重新读取后再操作'}</p>
       <Button size="small" onClick={()=>void query.refetch()}>重新读取审批资料</Button>
     </div>}
     <div className={creation ? 'sample-request-approval sample-request-section' : undefined} style={{display:'grid',gridTemplateColumns:'minmax(0,1fr)',gap:12}}>
@@ -282,7 +282,7 @@ export default function SampleDingTalkModal({sampleId: existingId, creation, cus
         <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:12,
           padding:'10px 12px',border:'1px solid var(--crm-warning-border)',
           background:'var(--crm-warning-bg)',color:'var(--crm-text-2)'}}>
-          <span>当前还没有打样明细；仍可提交天初 OA 审批，但自动生成的 Excel 中产品名称和数量会留空。如需完整申请表，请在样品详情的「样品明细」区域添加产品；本窗口下方的「产品名称」是申请表内容，不是明细行。</span>
+          <span>暂无打样明细，仍可提交天初 OA 审批，导出的 Excel 将缺少产品名称和数量。请在样品详情的「样品明细」中添加产品，本页填写的产品名称不会生成明细</span>
           <Button size="small" onClick={onClose}>关闭并添加明细</Button>
         </div>
       )}
@@ -293,14 +293,14 @@ export default function SampleDingTalkModal({sampleId: existingId, creation, cus
       {!query.isError && query.data && !query.data.template_error && (!query.data.configured || !query.data.enabled) &&
         <div style={{color:'var(--crm-hint, var(--crm-text-3))'}}>
           {requiresSelfOa
-            ? '此修订版须单独提交天初 OA。打样模板尚未配置，可以先保存草稿。'
+            ? '此修订版须单独提交天初 OA。打样模板尚未配置，可以先保存草稿'
             : query.data.configured
-            ? '天初 OA 推送当前是关闭的，独立发起会失败；可以保存草稿。'
-            : '尚未配置天初 OA 打样模板，可以先保存草稿。'}
+            ? '天初 OA 推送当前是关闭的，独立发起会失败；可以保存草稿'
+            : '尚未配置天初 OA 打样模板，可以先保存草稿'}
         </div>}
-      {requiresSelfOa && query.data?.configured && <div>此修订版将单独提交天初 OA 审批。</div>}
-      {legacyInquiry ? <p role="status" className="workflow-guide">这张历史单关联的是询价审批。新的打样请单独申请天初 OA 审批。</p> : <>
-        {query.data&&!query.data.configured&&<div>独立打样模板尚未配置，可先保存草稿，请联系管理员。</div>}
+      {requiresSelfOa && query.data?.configured && <div>此修订版将单独提交天初 OA 审批</div>}
+      {legacyInquiry ? <p role="status" className="workflow-guide">这张历史单关联的是询价审批。新的打样请单独申请天初 OA 审批</p> : <>
+        {query.data&&!query.data.configured&&<div>独立打样模板尚未配置，可先保存草稿，请联系管理员</div>}
         {!creation && <h3 className="oa-form-section-title">天初 OA 审批资料</h3>}
         <div className={query.data?.native_form ? 'sample-request-grid sample-request-grid-native' : 'sample-request-grid'}>
           {oaFields.map(field =>
@@ -317,7 +317,7 @@ export default function SampleDingTalkModal({sampleId: existingId, creation, cus
                   optionList={(query.data?.detail_files ?? []).map(file=>({value:file.id,label:file.file_name}))}
                   onChange={value=>setSelectedDetailFileIds(value as number[])}/>}
                 {!locked && <div className="oa-form-upload">
-                  <p className="sample-request-hint">单独发起天初 OA 审批时，请按模板填写 Excel 明细表，并选择随审批提交的文件。</p>
+                  <p className="sample-request-hint">单独发起天初 OA 审批时，请按模板填写 Excel 明细表，并选择随审批提交的文件</p>
                   <div className="sample-request-file-actions">
                   <Upload action="" uploadTrigger="custom" multiple fileList={detailFiles}
                     disabled={mutate.isPending||createUnconfirmed}
@@ -327,7 +327,7 @@ export default function SampleDingTalkModal({sampleId: existingId, creation, cus
                   <Button type="tertiary" theme="borderless" onClick={()=>exportSampleApplicationTemplate()}>下载 Excel 模板</Button>
                   </div>
                 </div>}
-                {locked && <div>已提交的资料已冻结，请在天初 OA 查看本轮附件。</div>}
+                {locked && <div>已提交的资料已冻结，请在天初 OA 查看本轮附件</div>}
               </div>
               :field.type==='DDSelectField'?<Select style={{width:'100%'}} placeholder='请选择' value={draft.fields[field.id]||undefined} disabled={locked||mutate.isPending||createUnconfirmed}
                 optionList={field.options.map(value=>({value,label:value}))} onChange={value=>setEdited({...draft,fields:{...draft.fields,[field.id]:value as string}})}/>
@@ -348,7 +348,7 @@ export default function SampleDingTalkModal({sampleId: existingId, creation, cus
           {sampleId && <Button size="small" onClick={()=>exportSampleApplicationForm(sampleId)}>下载 CRM 打样申请单</Button>}
         </div>
         <div style={{fontSize:12,lineHeight:1.7,color:'var(--crm-text-3)'}}>
-          这些内容只用于 CRM 导出/打印《打样申请单》，不再随天初 OA 审批上传；送审用的样品明细表请在上方上传。
+          这些内容只用于 CRM 导出/打印《打样申请单》，不再随天初 OA 审批上传；送审用的样品明细表请在上方上传
         </div>
         <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit, minmax(min(100%, 260px), 1fr))',gap:'10px 12px'}}>
           {([['sample_purpose','打样目的',['客审确认样','报价核算样','定制改款样','送检上架样']],
@@ -368,7 +368,7 @@ export default function SampleDingTalkModal({sampleId: existingId, creation, cus
                   onChange={value=>{setHoursMissing(false);setEdited({...draft,fields:{...draft.fields,['_estimated_hours']:value}})}}/>
                 {/* 这句是"照着做"的提示：告诉人填哪个、系统会替他算什么 */}
                 <div style={{marginTop:4,fontSize:12,color:hoursMissing?'var(--crm-error)':'var(--crm-text-3)'}}>
-                  {hoursMissing?'请填写预计工时，系统会自动换算打样积分':`按小时填；打样积分由系统按「工时 × 10」自动换算，不用手填`}
+                  {hoursMissing?'请填写预计工时，系统会自动换算打样积分':`工时单位为小时，打样积分按工时 × 10 自动计算`}
                 </div>
               </Field>
               {points !== null && <Field label="打样积分">
@@ -404,7 +404,7 @@ export default function SampleDingTalkModal({sampleId: existingId, creation, cus
           category="sample_product_image" onlyCategory="sample_product_image" includeUncategorizedImages maxFiles={4}
           accept=".png,.jpg,.jpeg,.gif,.bmp,.webp,.tif,.tiff" uploadLabel="上传产品图片"
           hint="最多4张，仅放入Excel的四个产品图片框，不会作为独立附件传到天初 OA。单个文件不超过20 MB"/>}
-        {locked && <div>已提交的资料已冻结，请在天初 OA 查看本轮附件。</div>}
+        {locked && <div>已提交的资料已冻结，请在天初 OA 查看本轮附件</div>}
         </div>
         </>)}
       </>}
@@ -430,7 +430,7 @@ export default function SampleDingTalkModal({sampleId: existingId, creation, cus
             onDone={()=>void query.refetch()}/>
         </div>
       </div>)}
-      {sampleId&&query.data&&!legacyInquiry&&!records.length&&<div>{submitted?'尚未返回可查看的审批记录，请核对原天初 OA 单或稍后刷新。':'尚未提交天初 OA 打样审批。'}</div>}
+      {sampleId&&query.data&&!legacyInquiry&&!records.length&&<div>{submitted?'尚未返回可查看的审批记录，请核对原天初 OA 单或稍后刷新':'尚未提交天初 OA 打样审批'}</div>}
       <AdoptOaInstanceModal target={adoptTarget} requestKey={adoptKey}
         invalidateKeys={[['sample-dingtalk',sampleId],['samples'],['sample-detail',sampleId]]}
         onClose={()=>{setAdoptTarget(null);setAdoptKey(null)}}/>

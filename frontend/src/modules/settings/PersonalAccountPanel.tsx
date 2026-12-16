@@ -63,7 +63,7 @@ export default function PersonalAccountPanel({ onClose }: { onClose: () => void 
       mutation.mutate({ username: name, current_password: currentPassword, ...(password ? { new_password: password } : {}) })
     }}>
       {user?.initial_password_pending && (
-        <Banner type="info" description="首次使用账号密码时，请尽快修改初始密码。如需获取或重置密码，请联系管理员。" />
+        <Banner type="info" description="首次使用账号密码时，请尽快修改初始密码。如需获取或重置密码，请联系管理员" />
       )}
       <div className="settings-account-fields">
         <div>
@@ -71,7 +71,7 @@ export default function PersonalAccountPanel({ onClose }: { onClose: () => void 
           <Input aria-label="个人登录名" autoComplete="username" value={username ?? user?.username ?? ''}
             onChange={updateField(setUsername)} disabled={mutation.isPending} aria-invalid={Boolean(username !== null && invalidName)} />
           {username !== null && invalidName && (
-            <div className="settings-account-error">请以字母开头，只使用字母、数字和下划线，最多 64 位。</div>
+            <div className="settings-account-error">请以字母开头，只使用字母、数字和下划线，最多 64 位</div>
           )}
         </div>
         <div>
@@ -83,19 +83,19 @@ export default function PersonalAccountPanel({ onClose }: { onClose: () => void 
           <FormLabel>新密码（选填）</FormLabel>
           <Input aria-label="新密码" mode="password" autoComplete="new-password" value={password}
             onChange={updateField(setPassword)} disabled={mutation.isPending} aria-invalid={invalidPassword} />
-          {invalidPassword && <div className="settings-account-error">至少 6 个字符，最多 72 字节。</div>}
+          {invalidPassword && <div className="settings-account-error">至少 6 个字符，最多 72 字节</div>}
         </div>
         <div>
           <FormLabel>确认新密码</FormLabel>
           <Input aria-label="确认新密码" mode="password" autoComplete="new-password" value={confirmation}
             onChange={updateField(setConfirmation)} disabled={mutation.isPending} aria-invalid={Boolean(confirmation && mismatch)} />
-          {confirmation && mismatch && <div className="settings-account-error">两次输入的新密码不一致。</div>}
+          {confirmation && mismatch && <div className="settings-account-error">两次输入的新密码不一致</div>}
         </div>
       </div>
       {mutation.isError && <div role="alert" className="settings-account-error">{mutation.error.message}</div>}
       <div className="settings-help">
         {changing && !currentPassword
-          ? '请输入当前密码以确认修改。'
+          ? '请输入当前密码以确认修改'
           : '修改成功后需要重新登录'}
       </div>
       <div className="settings-account-actions">

@@ -190,10 +190,10 @@ export default function FollowUpModal({ visible, onClose, target, onCreated }: P
                   style={{ width: '100%' }}
                 />
               </div>
-              <div className="full form-tip">保存后自动生成后续待办。可在「销售任务」里查看，所选时间是待办的截止时间。</div>
+              <div className="full form-tip">保存后自动生成后续待办。可在「销售任务」里查看，所选时间是待办的截止时间</div>
             </>}
             {exemptionReason && (
-              <div className="full form-tip">原因随跟进记录保存，本次不创建待办。</div>
+              <div className="full form-tip">原因随跟进记录保存，本次不创建待办</div>
             )}
           </div>
         </section>

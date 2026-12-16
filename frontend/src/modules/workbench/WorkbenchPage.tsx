@@ -6,6 +6,7 @@ import { formatBeijingDate, formatBeijingDateTime, formatBeijingClock, formatBei
 import { useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
+  IconArrowRight,
   IconCalendar,
   IconTickCircle,
   IconRefresh,
@@ -167,12 +168,12 @@ function ShipmentBoardCard({ date }: { date: string }) {
     <SectionCard title="昨日建单榜（出库单）" extra={
       <div className="wb-rank__meta">
         <span>含待出库</span>
-        <time dateTime={date} title="按出库单建单日期统计，含待出库，确认后不换日期，作废或取消后扣除">{date.slice(5).replace('-', ' 月 ')} 日</time>
-        <Link to="/orders">去订单中心</Link>
+        <time dateTime={date} title="按出库单建单日期统计，确认出库后日期不变，作废或取消后扣除">{date.slice(5).replace('-', ' 月 ')} 日</time>
+        <Link className="wb-orders-link" to="/orders">订单中心<IconArrowRight aria-hidden="true" /></Link>
       </div>
     }>
       {!!data?.missing_created_count && (
-        <p role="alert" className="workflow-guide">统计不完整。可见范围内有 {data.missing_created_count} 张出库单缺建单日期，暂未计入任何日期。</p>
+        <p role="alert" className="workflow-guide">有 {data.missing_created_count} 张出库单缺少建单日期，暂未计入</p>
       )}
       <Tabs type="line" activeKey={activeView} onChange={setView} tabList={tabs} />
       {query.isError ? (
@@ -314,7 +315,7 @@ function FreightDetails({ kind, onClose }: { kind: FreightDetailKind; onClose: (
   const meta = FREIGHT_DETAILS[kind]
   return (
     <SideSheet title={`本月${meta.title}`} visible onCancel={onClose} width="min(720px, 100vw)">
-      {kind === 'sample_unknown' && <p>承担方待确认，以下金额暂未计入客户或公司合计。</p>}
+      {kind === 'sample_unknown' && <p>承担方待确认，以下金额暂未计入客户或公司合计</p>}
       {query.isError ? (
         <Banner type="warning" title="明细加载失败" closeIcon={null}
           description={<Button size="small" theme="borderless" loading={query.isFetching}
@@ -434,9 +435,9 @@ export default function WorkbenchPage() {
       setLastRefreshAt(new Date())
       Toast.success('已刷新')
     } else if (failed === results.length) {
-      Toast.error('工作台刷新失败，请重试。')
+      Toast.error('工作台刷新失败，请重试')
     } else {
-      Toast.warning('部分工作台数据未刷新，请重试。')
+      Toast.warning('部分工作台数据未刷新，请重试')
     }
   }
 
@@ -468,7 +469,7 @@ export default function WorkbenchPage() {
     {
       label: '待跟进客户',
       value: String(summary?.stale_customer_count ?? '-'),
-      help: '超过设定天数没有有效跟进或业务进展的客户。点这张卡可以直接看是哪几家。',
+      help: '查看超过设定天数无跟进或业务进展的客户',
       hint: `有在途业务但 ${summary?.stale_customer_days ?? '-'} 天无进展`,
       tone: (summary?.stale_customer_count ?? 0) > 0 ? 'warning' : 'default',
       // ⚠️ 从前这里跳 `/customers`（不带任何筛选），而客户列表既没有「待跟进」
@@ -489,7 +490,7 @@ export default function WorkbenchPage() {
   if (can('order:view')) cards.push({
     label: '本月销售业绩',
     value: money(summary?.jst_month?.amount),
-    help: '与出货榜一致，按出库单建单月统计。分批不重复，采用核实后的调账金额，确认退款扣回原销售月。',
+    help: '与出货榜一致，按出库单建单月统计。分批不重复，采用核实后的调账金额，确认退款扣回原销售月',
     hint: summary?.jst_month
       ? [`已计 ${summary.jst_month.count.toLocaleString('zh-CN')} 笔`,
          summary.jst_month.missing ? `${summary.jst_month.missing} 笔待核` : '已扣售后'].join(' · ')
@@ -555,7 +556,7 @@ export default function WorkbenchPage() {
       />
 
       {!canViewCustomers && <Banner closeIcon={null} type="info"
-        description="当前账号没有客户查看权限，工作台的业务概览不显示。你仍可从左侧菜单打开已授权的功能。"
+        description="当前账号没有客户查看权限，工作台的业务概览不显示。你仍可从左侧菜单打开已授权的功能"
       />}
       {canViewCustomers && <><GroupHead
         index="01"
@@ -585,7 +586,7 @@ export default function WorkbenchPage() {
             <section className="workbench-month-summary__group workbench-month-summary__group--samples">
               <h3 className="crm-help-label">
                 寄样运费
-                <HelpTip forLabel="寄样运费" text="按实际寄出月统计寄样快递的运费，客户承担与公司承担分开汇总。" />
+                <HelpTip forLabel="寄样运费" text="按实际寄出月统计寄样快递的运费，客户承担与公司承担分开汇总" />
               </h3>
               <dl>
                 <div><dt>客户承担</dt><dd>{freightLink('sample_customer', sampleFreight.customer)}</dd></div>
@@ -795,7 +796,7 @@ export default function WorkbenchPage() {
             ))}
             {activitiesQuery.isError && (
               <div role="alert">
-                业务动态加载失败。
+                业务动态加载失败
                 <Button size="small" theme="borderless" loading={activitiesQuery.isFetching}
                   onClick={() => void activitiesQuery.refetch()}>重试</Button>
               </div>
@@ -832,7 +833,7 @@ export default function WorkbenchPage() {
               >
                 {can('task:manage') && <Popconfirm
                   title={`确认完成「${task.title}」？`}
-                  content="完成后任务会从未完成列表中移除。"
+                  content="完成后任务会从未完成列表中移除"
                   disabled={completingId === task.id}
                   onConfirm={async () => {
                     setCompletingId(task.id)
@@ -877,7 +878,7 @@ export default function WorkbenchPage() {
             )}
             {!canViewCustomers && (
               <div className="workflow-guide">
-                还没有客户查看权限，<Link to="/tasks">去「销售任务」</Link>查看自己的待办。
+                无客户查看权限，<Link to="/tasks">去「销售任务」</Link>查看自己的待办
               </div>
             )}
           </div>

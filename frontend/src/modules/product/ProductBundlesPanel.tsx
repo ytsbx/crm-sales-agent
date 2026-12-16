@@ -46,7 +46,7 @@ export default function ProductBundlesPanel({ productId, bundleId, onImages }: {
     : query.data && <span className="bundle-total">共 {query.data.total} 个套装</span>}>
     {query.isError ? <Button onClick={() => void query.refetch()}>读取失败，点击重试</Button>
       : query.isLoading ? <div className="bundle-empty" role="status"><Spin />正在读取套装…</div>
-      : !query.data?.items.length ? <div className="bundle-empty">{bundleId ? '这个套装已下线或不再关联当前产品' : '还没有已同步的相关套装'}</div>
+      : !query.data?.items.length ? <div className="bundle-empty">{bundleId ? '这个套装已下线或不再关联当前产品' : '暂无已同步的关联套装'}</div>
       : <>
         <div className="bundle-list">
           {query.data.items.map((row) => {
@@ -92,7 +92,7 @@ export default function ProductBundlesPanel({ productId, bundleId, onImages }: {
                   <div><dt>聚水潭套装重量</dt><dd>{row.weight == null ? '未维护' : `${row.weight} kg`}</dd></div>
                   <div><dt>包装体积</dt><dd>{row.unit_package_volume == null ? '未维护' : `${row.unit_package_volume} m³`}</dd></div>
                 </dl>
-                {row.price_issue && <p className="bundle-card-remark">{row.price_issue === 'conflict' ? '当前价格版本有冲突，请在价格中心核对。' : '当前价格币种异常，请在价格中心核对。'}</p>}
+                {row.price_issue && <p className="bundle-card-remark">{row.price_issue === 'conflict' ? '当前价格版本有冲突，请在价格中心核对' : '当前价格币种异常，请在价格中心核对'}</p>}
                 {row.jst_remark && <p className="bundle-card-remark"><strong>聚水潭备注</strong> {row.jst_remark}</p>}
               </div>
               </div>

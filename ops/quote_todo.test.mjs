@@ -71,7 +71,7 @@ test('材料齐全的草稿：提示确认报价', () => {
   const todos = quoteTodos(base)
   assert.deepEqual(keys(todos), ['submit_approval'])
   assert.equal(currentStage(todos), 'draft')
-  assert.match(todos[0].reason, /点上方「确认报价」/)
+  assert.match(todos[0].reason, /点击「确认报价」/)
 })
 
 test('明细标记需审批时给出改价入口及确认报价步骤', () => {
@@ -79,8 +79,8 @@ test('明细标记需审批时给出改价入口及确认报价步骤', () => {
   const [todo] = quoteTodos({ ...base, approvalItemCount: 1, approvalRequired: false })
   assert.equal(todo.key, 'submit_approval')
   assert.equal(todo.anchor, 'quote-items')
-  assert.match(todo.reason, /1 条明细标记为需审批/)
-  assert.match(todo.reason, /改价.*确认报价.*校验能否送审/)
+  assert.match(todo.reason, /1 条明细需审批/)
+  assert.match(todo.reason, /调整单价.*确认报价.*校验送审条件/)
 
   const [wholeQuote] = quoteTodos({ ...base, approvalRequired: true })
   assert.match(wholeQuote.reason, /请核对单价和优惠/)
@@ -136,7 +136,7 @@ test('审批已通过：提示发出报价后确认', () => {
   assert.deepEqual(keys(todos), ['send_to_customer'])
   assert.equal(currentStage(todos), 'approved')
   assert.equal(todos[0].action, '确认已发给客户')
-  assert.equal(todos[0].reason, '用企微、邮件等方式发出本版报价后，点「确认已发给客户」。')
+  assert.equal(todos[0].reason, '通过企微或邮件等渠道发送本版报价后，请点击「确认已发给客户」')
 })
 
 test('已发送未答复：等客户，不再提示发送', () => {

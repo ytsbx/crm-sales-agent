@@ -39,12 +39,12 @@ function dimensionIssue(packages: Array<Record<keyof Measurements,string> & {lab
     for (const [key, name] of dimensions) {
       if (!pkg[key].trim()) missing.push(name)
       else if (!validMeasurement(pkg[key], 1000)) {
-        return `${pkg.label}外包装${name}须大于 0 且不超过 1000 cm，最多三位小数。`
+        return `${pkg.label}外包装${name}须大于 0 且不超过 1000 cm，最多三位小数`
       }
     }
     if (missing.length) {
       const alternative = packages.length === 1 ? '，或全部留空按重量试算' : ''
-      return `请补齐${pkg.label}外包装${missing.join('、')}${alternative}。`
+      return `请补齐${pkg.label}外包装${missing.join('、')}${alternative}`
     }
   }
 }
@@ -83,7 +83,7 @@ export default function ExpressFreightPanel({ quoteItems, onApply, initialSkuId,
   const cartonQty = cartonQtyOverride ?? (packaging.data?.carton_qty == null ? '' : String(packaging.data.carton_qty))
   const plan = freightQuantityPlan(mode,mode === 'manual' ? manualPackages : count,cartonQty,unit)
   const packages = [
-    ...(plan.full ? [{label:mode==='carton'?`整箱（${cartonQty}${unit}/箱）`:mode==='manual'?'手填包裹':'单件包裹',...measurements,package_count:plan.full}] : []),
+    ...(plan.full ? [{label:mode==='carton'?`整箱（${cartonQty}${unit}/箱）`:mode==='manual'?'手动填写包裹':'单件包裹',...measurements,package_count:plan.full}] : []),
     ...(plan.tail ? [{label:`尾箱（${plan.tail}${unit}）`,...tailMeasurements,package_count:1}] : []),
   ]
   const sizeError = dimensionIssue(packages)
@@ -152,16 +152,16 @@ export default function ExpressFreightPanel({ quoteItems, onApply, initialSkuId,
   const canApply = selectedItem && selectedItem.sku_id === skuId && Number(selectedItem.quantity) === Number(count)
   const isQuoteEstimate = quoteItems !== undefined
   return <div className={isQuoteEstimate ? 'freight-estimator freight-estimator-in-quote' : 'freight-estimator'}>
-    <SectionCard title={isQuoteEstimate ? '发货资料' : '这批货怎么发'}>
+    <SectionCard title={isQuoteEstimate ? '发货资料' : '发货信息'}>
       <div className="freight-form">
-        {!isQuoteEstimate && <p className="freight-intro">选择商品、数量和目的地，按包裹重量估快递，按体积估大件物流。</p>}
+        {!isQuoteEstimate && <p className="freight-intro">选择商品、数量和目的地，快递按重量估算，大件物流按体积估算</p>}
         <label>商品</label>
         <Select aria-label="商品" placeholder="搜索商品名称或编码" filter={optionMatcher} showClear value={skuId}
           optionList={quoteItems?.length ? quoteItems.map(s=>({value:s.sku_id,label:s.label})) : (skus.data??[]).map(s=>({value:s.id,label:quoteSkuLabel(s)}))}
           onChange={v=>{setSkuId(v as number|undefined);setOverrides({});setTail({});setCartonQtyOverride(undefined);const item=quoteItems?.find(i=>i.sku_id===v);if(item)setCount(item.quantity)}} style={{width:'100%'}} />
-        {quoteItems && quoteItems.length>1 && <p className="freight-hint">本次只试算所选商品；多商品运费请核对整单后手填，暂不自动带入整单。</p>}
+        {quoteItems && quoteItems.length>1 && <p className="freight-hint">仅试算所选商品，多商品订单请核对后手动填写整单运费</p>}
         <div className="freight-locations">
-          <label>发货方式<Select aria-label="发货方式" value={mode} optionList={[{value:'single',label:'单件发货（每件1包）'},{value:'carton',label:'整箱发货'},{value:'manual',label:'按包手填'}]}
+          <label>发货方式<Select aria-label="发货方式" value={mode} optionList={[{value:'single',label:'单件发货（每件1包）'},{value:'carton',label:'整箱发货'},{value:'manual',label:'手动填写包裹'}]}
             onChange={v=>{setMode(v as FreightMode);setOverrides({});setTail({})}}/></label>
           <label>{`商品数量（${unit}）`}<Input autoComplete="off" aria-label="发货数量" value={count} onChange={v=>{setCount(v);setTail({})}} inputMode="numeric"/></label>
           {mode==='manual' && <label>相同包装包数<Input autoComplete="off" value={manualPackages} onChange={setManualPackages} inputMode="numeric" /></label>}
@@ -177,12 +177,12 @@ export default function ExpressFreightPanel({ quoteItems, onApply, initialSkuId,
             onChange={v=>setCity(typeof v === 'string' ? v : '')}/></div>
         </div>
         {packaging.isFetching && <span className="freight-hint">正在读取商品包装…</span>}
-        {packaging.isError && <Banner type="warning" description="未能读取商品包装，请重新读取或手工补填。" closeIcon={null}><Button onClick={()=>void packaging.refetch()}>重新读取</Button></Banner>}
+        {packaging.isError && <Banner type="warning" description="未能读取商品包装，请重新读取或手工补填" closeIcon={null}><Button onClick={()=>void packaging.refetch()}>重新读取</Button></Banner>}
         {plan.full>0 && <><label>{mode==='carton'?'每整箱外包装与毛重':mode==='manual'?'每包实际包装与毛重':'每单件包裹外包装与毛重'}</label>
         <div className="freight-measures">{fields.map(({key,label})=><label key={key}>{label}<Input autoComplete="off" id={`${formId}-package-${key}`} aria-label={label} value={inputs[key]} onChange={v=>{setOverrides(current=>({...current,[key]:v}))}} placeholder="可补填" inputMode="decimal" /></label>)}</div>
         {mode === 'single' && <div className="freight-hint">
           {overrides.weight_kg != null ? <>
-            仅本次试算使用手填重量
+            本次试算使用手动填写的重量
             {Number(selectedPackaging?.weight_kg) > 0 && <Button size="small" theme="borderless"
               onClick={()=>{setOverrides(({weight_kg, ...rest})=>rest)}}>恢复原重 {selectedPackaging?.weight_kg} kg</Button>}
           </> : <>
@@ -191,7 +191,7 @@ export default function ExpressFreightPanel({ quoteItems, onApply, initialSkuId,
             {suggestion && !suggestion.provider && <span> · 历史参考重 {suggestion.weight_kg} kg，承运商未核实，未用于计费</span>}
           </>}
         </div>}</>}
-        {plan.tail>0 && <div className="freight-tail"><strong>尾箱：{plan.tail} {unit}合装1箱</strong><p className="freight-hint">填写实际尾箱外尺寸和毛重，不自动套整箱或单件尺寸。</p>
+        {plan.tail>0 && <div className="freight-tail"><strong>尾箱：{plan.tail} {unit}合装1箱</strong><p className="freight-hint">填写实际尾箱外尺寸和毛重，不自动套整箱或单件尺寸</p>
           <div className="freight-measures">{fields.map(({key,label})=><label key={key}>{label.replace('单包','尾箱')}<Input autoComplete="off" id={`${formId}-tail-${key}`} aria-label={`尾箱${label}`} value={tail[key] ?? ''} onChange={v=>setTail(current=>({...current,[key]:v}))} placeholder="实际值" inputMode="decimal"/></label>)}</div>
         </div>}
         {plan.error && <span className="freight-hint">{plan.error}</span>}
@@ -225,7 +225,7 @@ export default function ExpressFreightPanel({ quoteItems, onApply, initialSkuId,
                     } : undefined })}>带入运费</Button></td>}
               </tr>)}</tbody>
           </table>
-          {options.some(o=>o.size_warning) && <p className="freight-hint" role="status">超长件仅供参考，未含超长附加费。请先确认能否承运及最终运费。</p>}
+          {options.some(o=>o.size_warning) && <p className="freight-hint" role="status">超长件仅供参考，未含超长附加费。请先确认能否承运及最终运费</p>}
           {preferred && route && <span className="freight-hint">{preferred.provider} · 同省 {route.samples} 单最高价折算 {formatMoney((Number(route.max_bill) * plan.totalPackages).toFixed(2), 'CNY')}</span>}
           <p className="freight-hint">
             整票计费
@@ -233,12 +233,12 @@ export default function ExpressFreightPanel({ quoteItems, onApply, initialSkuId,
           </p>
         </> : <span className="freight-hint">{!canEstimate
           ? invalidWeight
-            ? (invalidWeight.weight_kg.trim() ? `${invalidWeight.label}毛重须大于 0 且不超过 10000 kg，最多三位小数。` : `请填写${invalidWeight.label}毛重。`)
+            ? (invalidWeight.weight_kg.trim() ? `${invalidWeight.label}毛重须大于 0 且不超过 10000 kg，最多三位小数` : `请填写${invalidWeight.label}毛重`)
             : sizeError
           : request !== settled || express.isFetching ? '试算中…'
-          : express.isError ? '试算失败，请检查重量和尺寸。'
-          : rejectedReasons.length ? `${rejectedReasons.join('；')}。请查看线下大件物流试算或向物流公司询价。`
-          : '当前包装和线路没有可用快递报价。'}</span>}
+          : express.isError ? '试算失败，请检查重量和尺寸'
+          : rejectedReasons.length ? `${rejectedReasons.join('；')}。请查看线下大件物流试算或向物流公司询价`
+          : '当前包装和线路没有可用快递报价'}</span>}
       </section>}
       <FreightHistory quoteTrial={isQuoteEstimate ? {
         product: quoteItems?.find(item=>item.sku_id===skuId)?.label || '当前商品',
@@ -254,7 +254,7 @@ export default function ExpressFreightPanel({ quoteItems, onApply, initialSkuId,
         historyAvailable={catalog.data?.freight_history_available !== false}
         packedVolume={packedVolume} projectionAvailable={catalog.data?.freight_projection_available !== false}
         onApply={canApply ? onApply : undefined} />
-      {selectedItem && onApply && !canApply && <p className="freight-hint">请按报价单的商品和数量试算后再带入运费。</p>}
+      {selectedItem && onApply && !canApply && <p className="freight-hint">请按报价单的商品和数量试算后再带入运费</p>}
     </div>
   </div>
 }

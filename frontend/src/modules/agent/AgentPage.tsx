@@ -180,7 +180,7 @@ export default function AgentPage() {
   const runStream = async (id: number, content: string, controller: AbortController, requestKey = newRequestKey()) => {
     saveAttempt(id, { requestKey, content })
     const aborted = new Promise<void>((resolve) => controller.signal.addEventListener('abort', () => resolve(), { once: true }))
-    const idleReason = '一段时间没有收到回复，正在核对这次提问的状态。'
+    const idleReason = '一段时间没有收到回复，正在核对这次提问的状态'
     let idleTimer: ReturnType<typeof setTimeout> | undefined
     const resetIdleTimer = () => {
       clearTimeout(idleTimer)
@@ -468,7 +468,7 @@ export default function AgentPage() {
             clearMutation.mutate()
           }}
         >
-          将删除你账号下的全部 AI 会话、消息和待确认操作，包括尚未加载的会话。已执行的业务操作照常保留。清空后无法恢复。
+          将删除你账号下的全部 AI 会话、消息和待确认操作，包括尚未加载的会话。已执行的业务操作照常保留。清空后无法恢复
         </Modal>
         {/* 会话列表自己滚，把卡片中间那块空间占住；列表短的时候也不至于空一片。 */}
         <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', marginBottom: 4 }}>
@@ -502,7 +502,7 @@ export default function AgentPage() {
             </span>
             <Popconfirm
               title="删除这个会话？"
-              content="聊天和待确认操作会删除，已执行的记录会保留。"
+              content="聊天和待确认操作会删除，已执行的记录会保留"
               onConfirm={() => deleteMutation.mutate(item.id)}
             >
               <span style={{ color: 'var(--crm-text-3)', fontSize: 12 }} onClick={(e) => e.stopPropagation()}>
@@ -578,7 +578,7 @@ export default function AgentPage() {
           )}
           {sessionId && detailQuery.isError && (
             <div role="alert" className="agent-empty">
-              <p>会话加载失败，请重试。</p>
+              <p>会话加载失败，请重试</p>
               <Button loading={detailQuery.isFetching} onClick={() => void detailQuery.refetch()}>重新加载会话</Button>
             </div>
           )}
@@ -587,8 +587,8 @@ export default function AgentPage() {
               {/* 这页通体白卡 + 灰块，进来第一眼分不出「这是个助手」还是「一张空表」。
                   加一枚小小的品牌标识，给这页一个能认的身份。 */}
               <div className="agent-empty-mark" aria-hidden>AI</div>
-              <h2>{sessionId ? '这段对话还没有消息' : '开始新对话'}</h2>
-              <p>直接描述你想查询或处理的业务，也可以试试下面的问题。</p>
+              <h2>{sessionId ? '当前会话暂无消息' : '开始新对话'}</h2>
+              <p>请输入业务问题或选择以下示例</p>
               <div className="agent-examples">
                 {(() => {
                   /* 有客户上下文时优先使用已读取的客户名称。 */
@@ -690,11 +690,11 @@ export default function AgentPage() {
         <div className="agent-composer">
           {attempt && !streaming && sessionId && (
             <div role="status" className="agent-composer-hint" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              {recovery.isError ? '暂时查不到这次提问的状态。'
-                : recoveryStatus === 'done' ? '已找回这次回复，可继续提问。'
-                  : recoveryStatus === 'interrupted' ? '这次提问已中断。已保存的回复和待确认操作可在上方查看。'
-                    : recoveryStatus === 'not_received' ? '暂未查到这次提问，可用原编号重试。'
-                      : '正在核对这次提问的状态，请稍等。'}
+              {recovery.isError ? '暂时查不到这次提问的状态'
+                : recoveryStatus === 'done' ? '已找回这次回复，可继续提问'
+                  : recoveryStatus === 'interrupted' ? '这次提问已中断。已保存的回复和待确认操作可在上方查看'
+                    : recoveryStatus === 'not_received' ? '暂未查到这次提问，可用原编号重试'
+                      : '正在核对这次提问的状态，请稍等'}
               {recovery.isError && <Button size="small" onClick={() => void recovery.refetch()}>重新查询</Button>}
               {!recovery.isError && recoveryStatus === 'not_received' && (
                 <Button size="small" onClick={() => {
@@ -758,7 +758,7 @@ export default function AgentPage() {
           </div>
           {/* 说清楚它到底在干什么：这页最容易被误解成「能随便聊的客服机器人」。 */}
           <p className="agent-composer-hint">
-            会直接读系统里的客户、报价、应收数据；涉及改动的动作会先停下来等你确认。
+            可查询客户、报价和应收数据，修改前需确认
           </p>
         </div>
       </SectionCard>

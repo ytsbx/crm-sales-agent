@@ -284,8 +284,8 @@ export default function RulesPanel() {
               Modal.confirm({
                 title: `${checked ? '启用' : '停用'}审批规则？`,
                 content: checked
-                  ? `启用后，符合「${row.name}」条件的新报价审批会按此规则处理。`
-                  : `停用后，符合「${row.name}」条件的新报价审批将不再使用此规则。`,
+                  ? `启用后，符合「${row.name}」条件的新报价审批会按此规则处理`
+                  : `停用后，符合「${row.name}」条件的新报价审批将不再使用此规则`,
                 onOk: () => toggleMutation.mutate({ id: row.id, enabled: checked }),
               })
             }}
@@ -364,7 +364,7 @@ export default function RulesPanel() {
           {conflictNotice?.message}
         </div>
         <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginTop: 10 }}>
-          这次没有写入任何配置：开关/发布状态保持原样，草稿也还在。
+          这次没有写入任何配置：开关/发布状态保持原样，草稿也还在
         </div>
       </Modal>
       <ConfirmRequiredModal
@@ -396,7 +396,7 @@ export default function RulesPanel() {
         </div>
         {rulesQuery.isError && (
           <div role="alert">
-            审批规则加载失败。
+            审批规则加载失败
             <Button size="small" theme="borderless" loading={rulesQuery.isFetching}
               onClick={() => void rulesQuery.refetch()}>重试</Button>
           </div>
@@ -407,7 +407,7 @@ export default function RulesPanel() {
           loading={rulesQuery.isLoading}
           rowKey="id"
           pagination={false}
-          empty={rulesQuery.isSuccess ? '还没有规则' : null}
+          empty={rulesQuery.isSuccess ? '暂无规则' : null}
           // 默认是 auto 布局：写死的列宽只是"起步宽度"，长文案会把列顶开，
           // 「操作」整列被推到卡片外、只剩横向滚动条（2026-11-18）。
           // 固定布局让表格按卡片宽度摊平；不要再挂 scroll.x，
@@ -460,7 +460,7 @@ export default function RulesPanel() {
                   {editorError}
                 </div>
                 <div style={{ fontSize: 12, color: '#a8071a', marginTop: 4, opacity: 0.85 }}>
-                  表单内容已保留。
+                  表单内容已保留
                 </div>
               </div>
             )}
@@ -477,7 +477,7 @@ export default function RulesPanel() {
                 <div style={labelStyle}>
                   <span className="crm-help-label">
                     优先级（小者先）
-                    <HelpTip forLabel="优先级" text="数字越小越先判断。一条规则命中后，就不会再往下看优先级更低的规则。" />
+                    <HelpTip forLabel="优先级" text="数字越小越先判断。一条规则命中后，就不会再往下看优先级更低的规则" />
                   </span>
                 </div>
                 <InputNumber
@@ -636,13 +636,13 @@ export default function RulesPanel() {
               <div style={{ display: 'flex', gap: 12 }}>
                 <div style={{ flex: 1 }}>
                   <div style={labelStyle}>会签权限</div>
-                  <div style={{ fontSize: 13, color: 'var(--crm-text-2)' }}>拥有「财务会签」权限即可，不限制角色。授权在「系统设置 → 角色与数据范围」维护。</div>
+                  <div style={{ fontSize: 13, color: 'var(--crm-text-2)' }}>拥有「财务会签」权限即可，不限制角色。授权在「系统设置 → 角色与数据范围」维护</div>
                 </div>
                 <div style={{ flex: 1 }}>
                   <div style={labelStyle}>
                     <span className="crm-help-label">
                       会签节点名称
-                      <HelpTip forLabel="会签节点" text="会签是审批通过后追加的一道否决节点，由有「财务会签」权限的人处理。这个名字只是显示给人看的。" />
+                      <HelpTip forLabel="会签节点" text="会签是审批通过后追加的一道否决节点，由有「财务会签」权限的人处理。这个名字只是显示给人看的" />
                     </span>
                   </div>
                   <Input
@@ -700,7 +700,7 @@ function VersionDrawer({
       title={rule ? (
         <span className="crm-help-label">
           版本历史：{rule.name}
-          <HelpTip forLabel="版本历史" text="规则每次发布或停用都会留一版，可以在这里对比改了哪些条件和动作。" />
+          <HelpTip forLabel="版本历史" text="规则每次发布或停用都会留一版，可以在这里对比改了哪些条件和动作" />
         </span>
       ) : ''}
       visible={Boolean(rule)}
@@ -715,7 +715,7 @@ function VersionDrawer({
       <div style={{ display: 'grid', gap: 12, maxHeight: 440, overflow: 'auto', paddingRight: 2 }}>
         {versionsQuery.isError && (
           <div role="alert">
-            规则版本历史加载失败。
+            规则版本历史加载失败
             <Button size="small" theme="borderless" loading={versionsQuery.isFetching}
               onClick={() => void versionsQuery.refetch()}>重试</Button>
           </div>
@@ -822,7 +822,7 @@ function VersionDrawer({
           </div>
         ))}
         {versionsQuery.isSuccess && versionsQuery.data.length === 0 && (
-          <div style={{ color: 'var(--crm-text-3)', fontSize: 13 }}>还没有发布过版本</div>
+          <div style={{ color: 'var(--crm-text-3)', fontSize: 13 }}>暂无已发布版本</div>
         )}
       </div>
     </Modal>
@@ -855,9 +855,9 @@ function SandboxPanel({ fields: _fields }: { fields: ConditionFieldMeta[] }) {
 
   // 主人 2026-10-12 反馈（原话）：「这种我点又点不了，又不给提示为什么点不了，这种体验很不好，
   // 类似的情况都要修」。这里的「试算」原来就是这样：没选报价单时它灰着，「选版本」下拉也是空的
-  // 且**照样能点开**（点开还是空的），整块区域一句话都不说；选了报价单但那张报价还没有版本时同样。
+  // 且**照样能点开**（点开还是空的），整块区域一句话都不说；选了报价单但那张报价暂无版本时同样。
   // 判据一个字没动（按钮仍是 `!versionId` 才灰）。空态说明照同文件 VersionDrawer 的
-  // 「还没有发布过版本」那一处补，规矩见 shared/components/BlockedHint.tsx。
+  // 「暂无已发布版本」那一处补，规矩见 shared/components/BlockedHint.tsx。
   const versions = versionsQuery.data ?? []
   const versionsLoading = Boolean(quoteId) && versionsQuery.isPending
   const versionsFailed = Boolean(quoteId) && versionsQuery.isError
@@ -867,20 +867,20 @@ function SandboxPanel({ fields: _fields }: { fields: ConditionFieldMeta[] }) {
     // 顺序就是用户的操作顺序：先选报价单 → 等版本读出来 → 再挑一个版本
     {
       ok: Boolean(quoteId),
-      reason: quotesQuery.isError ? '报价列表加载失败，请重试。' : '请先选择报价单，再选版本试算。',
+      reason: quotesQuery.isError ? '报价列表加载失败，请重试' : '请先选择报价单，再选版本试算',
     },
     { ok: !versionsLoading, reason: '正在读取这张报价的版本，请稍候…' },
-    // 读失败不能算成「还没有版本」：那会让人白跑一趟去建一版，问题却还在
+    // 读失败不能算成「暂无版本」：那会让人白跑一趟去建一版，问题却还在
     {
       ok: !versionsEmpty && !versionsFailed,
       reason: versionsFailed
-        ? '这张报价的版本列表没读出来，请重新读取版本。'
-        : '这张报价还没有版本，先打开这张报价建一版再回来试算。',
+        ? '报价版本加载失败，请重试'
+        : '请先创建报价版本，再进行试算',
     },
     // 报价单和版本列表都就绪、只是还没挑版本：按钮同样是灰的，一并说清楚
     {
       ok: Boolean(versionId) || !quoteId || versionsLoading || versionsEmpty || versionsFailed,
-      reason: '请在「选版本」里选一个版本，再点试算。',
+      reason: '请在「选版本」里选一个版本，再点试算',
     },
   ])
   // ① 看得见（按钮下面常驻一段说明）+ ② 点得动（灰按钮外面包一层接点击）。
@@ -896,7 +896,7 @@ function SandboxPanel({ fields: _fields }: { fields: ConditionFieldMeta[] }) {
       <div style={{ fontWeight: 600, fontSize: 14 }}>
         <span className="crm-help-label">
           规则沙盒
-          <HelpTip forLabel="规则沙盒" text="发布前拿真实报价试算：命中并生效 = 这条规则会被执行；命中但未启用/被截先 = 条件满足，但没轮到它；不动任何数据。" />
+          <HelpTip forLabel="规则沙盒" text="发布前拿真实报价试算：命中并生效 = 这条规则会被执行；命中但未启用/被截先 = 条件满足，但没轮到它；不动任何数据" />
         </span>
       </div>
       <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginTop: 4, marginBottom: 12 }}>
@@ -951,7 +951,7 @@ function SandboxPanel({ fields: _fields }: { fields: ConditionFieldMeta[] }) {
 
       {quotesQuery.isError && (
         <div role="alert">
-          试算报价列表加载失败。
+          试算报价列表加载失败
           <Button size="small" theme="borderless" loading={quotesQuery.isFetching}
             onClick={() => void quotesQuery.refetch()}>重试报价列表</Button>
         </div>

@@ -11,7 +11,7 @@ interface EmptyQuery {
 /**
  * 列表空态。
  *
- * 从前全站空态都是一行灰字（「还没有线索」），既没有落点、也没有下一步 ——
+ * 从前全站空态都是一行灰字（「暂无线索」），既没有落点、也没有下一步 ——
  * 新用户第一次进来看到的就是这些，最像半成品。
  * 统一成「图标 + 一句结论 + 一句怎么开始」，其中 hint 要指向**具体动作**
  * （点哪个按钮），而不是重复页面副标题里已经说过的话。
@@ -58,7 +58,7 @@ export function emptyTextNode(
       ? <Button size="small" theme="outline" loading={query.isFetching}
           onClick={() => void query.refetch?.()}>重新加载</Button>
       : undefined
-    return <EmptyState title="列表加载失败" hint={err.message || '请稍后再试。'} action={retry} />
+    return <EmptyState title="列表加载失败" hint={err.message || '请稍后再试'} action={retry} />
   }
   return <EmptyState title={fallback} hint={hint} action={action} />
 }

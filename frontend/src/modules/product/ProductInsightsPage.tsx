@@ -344,7 +344,7 @@ export default function ProductInsightsPage() {
               title: (
                 <span className="crm-help-label">
                   产品方向
-                  <HelpTip forLabel="产品方向" text="一条待评估的产品机会或方向，不是已经上架的产品。" />
+                  <HelpTip forLabel="产品方向" text="一条待评估的产品机会或方向，不是已经上架的产品" />
                 </span>
               ),
               dataIndex: 'title',
@@ -415,7 +415,7 @@ export default function ProductInsightsPage() {
               title: (
                 <span className="crm-help-label">
                   状态
-                  <HelpTip forLabel="洞察状态" text="已转需求 = 这条洞察已经变成一张定制需求单，后续到「定制需求」里跟进。" />
+                  <HelpTip forLabel="洞察状态" text="已转需求 = 这条洞察已经变成一张定制需求单，后续到「定制需求」里跟进" />
                 </span>
               ),
               width: compact ? 110 : 170,
@@ -525,8 +525,8 @@ export default function ProductInsightsPage() {
           }}
           empty={emptyNode(query, {
             title: status === 'under_review' && !keyword ? '暂无待评审的新品洞察'
-              : status || keyword ? '没有符合筛选条件的新品洞察' : '还没有新品洞察',
-            hint: status || keyword ? undefined : '记录值得评估的产品方向。评审通过后，可以转成定制需求。',
+              : status || keyword ? '没有符合筛选条件的新品洞察' : '暂无新品洞察',
+            hint: status || keyword ? undefined : '记录值得评估的产品方向。评审通过后，可以转成定制需求',
             action: status || keyword ? (
               <Button size="small" onClick={() => { setStatus(undefined); setKeyword(''); setPage(1) }}>查看全部洞察</Button>
             ) : canManage ? <Button size="small" onClick={openCreate}>记录新品洞察</Button> : undefined,
@@ -702,9 +702,9 @@ export default function ProductInsightsPage() {
         <div style={{ display: 'grid', gap: 12 }}>
           <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
             {convertCustomerId
-              ? '已选客户 → 转成正常的客户询价，会校验客户是不是你的。'
-              : '没选客户 → 转成「内部开发需求」：明确标注来源是市场研究，'
-                + '不冒充「客户已提出采购需求」，而且不会因为没挂客户就变成人人可见。'}
+              ? '已选客户 → 转成正常的客户询价，会校验客户是不是你的'
+              : '未选择客户时，转为「内部开发需求」，来源标记为市场研究，'
+                + '不计为客户采购需求，原有可见范围不变'}
           </div>
           <div>
             <div style={{ marginBottom: 4 }}>客户（可不选）</div>
@@ -785,7 +785,7 @@ export default function ProductInsightsPage() {
             <div>需求单号：{convertResult.inquiry_no ?? '-'}</div>
             {convertResult.origin === 'internal_dev' && (
               <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-                这是内部开发需求，不是客户提出的采购需求 —— 对外报价、承诺交期前先确认客户。
+                这是内部开发需求，不是客户提出的采购需求 —— 对外报价、承诺交期前先确认客户
               </div>
             )}
           </div>
@@ -807,7 +807,7 @@ export default function ProductInsightsPage() {
         )}
         {!roundsQuery.isLoading && (roundsQuery.data ?? []).length === 0 && (
           <div style={{ color: 'var(--crm-text-3)', fontSize: 13 }}>
-            还没有评审记录。提交评审之后，每一轮报了什么、谁批的都会逐条留在这里。
+            暂无评审记录，提交后可查看各轮报价和审批人
           </div>
         )}
         <div style={{ display: 'grid', gap: 10 }}>

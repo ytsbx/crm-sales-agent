@@ -220,7 +220,7 @@ export default function AppLayout() {
               // 普通成员看「我的」，能改密码），这里也必须跟着放行，否则菜单上
               // 挂着"没有权限"、点进去却能打开，两个口径又打架。
               const denied = item.key !== 'settings' && !hasPermission(user, item.permission)
-              const hint = denied ? `${label}（当前角色没有权限，点开有说明）` : label
+              const hint = denied ? `${label}（当前角色无权访问，点击查看说明）` : label
               const link = (
                 <Link
                   key={item.key}
@@ -339,7 +339,7 @@ export default function AppLayout() {
         footer={<><Button onClick={dismissCredentials}>我知道了</Button>
           <Button theme="solid" onClick={() => { dismissCredentials(); navigate('/settings?tab=profile') }}>去修改账号密码</Button></>}>
         <p>登录名：<strong style={{ overflowWrap: 'anywhere' }}>{user?.username}</strong></p>
-        <p>可继续用钉钉扫码登录 CRM。如需使用账号密码登录，请联系管理员并尽快修改初始密码。</p>
+        <p>可继续用钉钉扫码登录 CRM。如需使用账号密码登录，请联系管理员并尽快修改初始密码</p>
       </Modal>
     </div>
   )

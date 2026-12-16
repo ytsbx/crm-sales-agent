@@ -324,7 +324,7 @@ export default function TaskListPage() {
           )}
         </div>
         {selectedIds.length === 0 ? (
-          <p className="crm-batch-empty">{batchCompleteVisible && batchOutcome ? '当前没有选中可继续完成的任务。' : '已取消所有勾选，返回列表可重新选择。'}</p>
+          <p className="crm-batch-empty">{batchCompleteVisible && batchOutcome ? '当前没有选中可继续完成的任务' : '已取消所有勾选，返回列表可重新选择'}</p>
         ) : (
         <ul className="crm-batch-rows">
           {selectedTasks.map((task) => (
@@ -460,7 +460,7 @@ export default function TaskListPage() {
       title: (
         <span className="crm-help-label">
           优先级
-          <HelpTip forLabel="优先级" text="建任务时选的轻重缓急，和截止时间无关。优先级越高越该先做。" />
+          <HelpTip forLabel="优先级" text="建任务时选的轻重缓急，和截止时间无关。优先级越高越该先做" />
         </span>
       ),
       dataIndex: 'priority',
@@ -532,7 +532,7 @@ export default function TaskListPage() {
           >
             <Popconfirm
               title="确认完成这条任务？"
-              content="完成后任务会从未完成列表中移除。"
+              content="完成后任务会从未完成列表中移除"
               onConfirm={() => completeMutation.mutate(record.id)}
             >
               {/* 一条任务只有一个"了结"的动作（完成），延期和转交只是把它推给别处，
@@ -587,7 +587,7 @@ export default function TaskListPage() {
       <SectionCard className={(query.data?.items?.length ?? 0) <= 8 ? 'auto-height' : undefined}>
         {oaTaskId ? <div className="toolbar">
           <Link to="/tasks">返回销售任务</Link>
-          {query.isError && <span role="alert">任务不可用，请核对任务归属或访问权限。</span>}
+          {query.isError && <span role="alert">任务不可用，请核对任务归属或访问权限</span>}
         </div> : <div className="toolbar">
           {/* 「待办交接」是个筛选开关，不是主操作 —— 原来和「新建任务」并排
               两个白底描边，看不出谁主谁次。改成文字按钮，打开时加粗变主色。 */}
@@ -609,7 +609,7 @@ export default function TaskListPage() {
             <>
               <span className="crm-help-label">
                 停用员工的未完成待办
-                <HelpTip forLabel="待办交接" text="员工停用后，他名下没做完的任务要交给别人继续做。这里可以勾选一批，统一转交。" />
+                <HelpTip forLabel="待办交接" text="员工停用后，他名下没做完的任务要交给别人继续做。这里可以勾选一批，统一转交" />
               </span>
               <div style={{ flex: 1 }} />
               <Button type="primary" theme="outline" disabled={selectedIds.length === 0} onClick={() => {
@@ -699,7 +699,7 @@ export default function TaskListPage() {
                 : status === 'pending' ? '没有待处理的任务'
                   : status ? '当前状态下没有任务' : '没有任务',
             hint: !handover && status === 'pending' && !overdue
-              ? '「待处理」只看还没开始的任务。处理中和待处理的任务都可以在「未完成」里查看。'
+              ? '「待处理」仅显示未开始的任务，选择「未完成」可同时查看处理中的任务'
               : undefined,
             action: handover ? undefined : overdue ? (
               <Button size="small" onClick={() => setFilter('overdue', 'false')}>取消逾期筛选</Button>
@@ -797,10 +797,10 @@ export default function TaskListPage() {
               </div>
               <p className="crm-batch-guide">
                 {batchNeedsReview
-                  ? `${needsReviewCount === batchOutcome.skipped.length ? '被跳过的任务' : `还有 ${needsReviewCount} 条任务`}在你勾选后被改过，先核对最新内容，再决定是否完成。`
+                  ? `${needsReviewCount === batchOutcome.skipped.length ? '被跳过的任务' : `还有 ${needsReviewCount} 条任务`}在你勾选后被改过，先核对最新内容，再决定是否完成`
                   : selectedIds.length > 0
-                    ? '最新内容已核对完，确认后按现在这一版完成。'
-                    : '本次没有需要继续处理的任务。'}
+                    ? '最新内容已核对完，确认后按现在这一版完成'
+                    : '本次没有需要继续处理的任务'}
               </p>
               {otherSkipped.length > 0 && (
                 <>
@@ -822,9 +822,9 @@ export default function TaskListPage() {
           )}
           {selectedTaskList}
           {reviewMutation.isError && selected[reviewMutation.variables ?? -1]?.needsReview && (
-            <Banner type="danger" closeIcon={null} description="最新任务加载失败，请再次点击「查看最新任务」。" />
+            <Banner type="danger" closeIcon={null} description="最新任务加载失败，请再次点击「查看最新任务」" />
           )}
-          {selectedIds.length > 200 && <p role="alert" className="crm-batch-alert">每次最多完成 200 条，请取消勾选部分任务。</p>}
+          {selectedIds.length > 200 && <p role="alert" className="crm-batch-alert">每次最多完成 200 条，请取消勾选部分任务</p>}
           {batchCompleteMutation.isError && (
             <Banner type="danger" closeIcon={null} description={batchCompleteMutation.error.message} />
           )}
@@ -845,7 +845,7 @@ export default function TaskListPage() {
         okText="确认交接"
       >
         {selectedTaskList}
-        {selectedIds.length > 100 && <p role="alert">每次最多交接 100 条，请取消勾选部分任务。</p>}
+        {selectedIds.length > 100 && <p role="alert">每次最多交接 100 条，请取消勾选部分任务</p>}
         <FormLabel required>接手人</FormLabel>
         <Select
           placeholder="输入姓名搜索在职同事"
@@ -935,7 +935,7 @@ export default function TaskListPage() {
                 />
               </div>
               <div className="full form-tip">
-                优先级只是轻重标记，不影响排序和提醒；列表按「状态 → 截止时间」排。
+                优先级只是轻重标记，不影响排序和提醒；列表按「状态 → 截止时间」排
               </div>
             </div>
           </section>
@@ -995,7 +995,7 @@ export default function TaskListPage() {
           style={{ width: '100%' }}
         />
         <div style={{ marginTop: 8, color: 'var(--crm-text-secondary)', fontSize: 12 }}>
-          转交只改「谁来做」；这条任务原来是谁的、什么时候建的，审计里都留着。
+          转交只改「谁来做」；这条任务原来是谁的、什么时候建的，审计里都留着
         </div>
       </Modal>
     </div>

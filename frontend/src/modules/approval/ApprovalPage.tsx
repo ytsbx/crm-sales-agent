@@ -30,10 +30,10 @@ const TABS = [
 ]
 
 const APPROVAL_GUIDE: Record<string, { empty: string; next: string }> = {
-  pending: { empty: '暂无待你处理的审批', next: '先核对单据内容，再决定通过或拒绝；报价审批还可以转交其他主管处理。' },
-  mine: { empty: '还没有你提交的审批', next: '在报价或样品详情提交审批后，回这里看进度。' },
-  approved: { empty: '暂无已通过的审批', next: '通过后，经办人可回原单据继续办理（报价发送 / 登记寄样）。' },
-  rejected: { empty: '暂无已拒绝的审批', next: '打开原单据查看审批意见，按意见调整后再提交。' },
+  pending: { empty: '暂无待审批事项', next: '先核对单据内容，再决定通过或拒绝；报价审批还可以转交其他主管处理' },
+  mine: { empty: '暂无已提交的审批', next: '提交报价或样品审批后，可在此查看进度' },
+  approved: { empty: '暂无已通过的审批', next: '通过后，经办人可回原单据继续办理（报价发送 / 登记寄样）' },
+  rejected: { empty: '暂无已拒绝的审批', next: '打开原单据查看审批意见，按意见调整后再提交' },
 }
 
 export default function ApprovalPage() {
@@ -97,8 +97,8 @@ export default function ApprovalPage() {
     mutationFn: (id: number) => approveApproval(id),
     onSuccess: (data) => {
       Toast.success(data?.current_node === 'co_sign'
-        ? '本级已通过，接下来等待会签。'
-        : '审批已通过，经办人可回原单据继续办理。')
+        ? '本级已通过，接下来等待会签'
+        : '审批已通过，经办人可回原单据继续办理')
       refresh()
     },
     onError: (error: Error) => Toast.error(error.message),
@@ -107,7 +107,7 @@ export default function ApprovalPage() {
   const transferMutation = useMutation({
     mutationFn: () => transferApproval(transferTarget!.id, transferUserId!, transferComment || undefined),
     onSuccess: () => {
-      Toast.success('已转交，由接收人继续处理当前审批。')
+      Toast.success('已转交，由接收人继续处理当前审批')
       setTransferTarget(null)
       setTransferUserId(null)
       setTransferComment('')
@@ -119,7 +119,7 @@ export default function ApprovalPage() {
   const rejectMutation = useMutation({
     mutationFn: () => rejectApproval(rejectTarget!.id, rejectComment),
     onSuccess: () => {
-      Toast.success('已拒绝，申请人可以查看你的审批意见。')
+      Toast.success('已拒绝，申请人可以查看你的审批意见')
       setRejectTarget(null)
       setRejectComment('')
       refresh()
@@ -203,7 +203,7 @@ export default function ApprovalPage() {
       title: (
         <span className="crm-help-label">
           状态
-          <HelpTip forLabel="状态" text="待审批 = 正在等人处理；待财务会签 = 本级已通过，停在追加的财务会签节点；规则免审 = 满足规则条件，系统自动放行。" />
+          <HelpTip forLabel="状态" text="待审批 = 正在等人处理；待财务会签 = 本级已通过，停在追加的财务会签节点；规则免审 = 满足规则条件，系统自动放行" />
         </span>
       ),
       dataIndex: 'status_label',
@@ -300,8 +300,8 @@ export default function ApprovalPage() {
                 <Popconfirm
                   title={isSample ? '通过这笔寄样申请？' : '通过这份报价的审批？'}
                   content={isSample
-                    ? '通过后业务员即可登记寄样，运费按申请金额记录。'
-                    : '确认已核对金额和优惠。需要会签的报价会先交给会签人，全部审批通过后才能发送。'}
+                    ? '通过后业务员即可登记寄样，运费按申请金额记录'
+                    : '确认已核对金额和优惠。需要会签的报价会先交给会签人，全部审批通过后才能发送'}
                   onConfirm={() => approveMutation.mutate(record.id)}
                 >
                   <Button type="tertiary" theme="borderless" size="small">通过</Button>
@@ -433,7 +433,7 @@ export default function ApprovalPage() {
         okText="确认转交"
       >
         <div style={{ display: 'grid', gap: 12 }}>
-          <p className="workflow-guide">转交后，由接收人继续处理当前审批。请从下方选择接收人。</p>
+          <p className="workflow-guide">转交后，由接收人继续处理当前审批。请从下方选择接收人</p>
           <Select
             placeholder="选择有权限处理当前审批的接收人"
             filter={optionMatcher}
@@ -447,10 +447,10 @@ export default function ApprovalPage() {
           />
           {usersQuery.isLoading && <p className="workflow-guide">正在查找可接收的同事…</p>}
           {usersQuery.isError && <div role="alert">
-            <p className="workflow-guide">未能读取接收人。{usersQuery.error.message}</p>
+            <p className="workflow-guide">未能读取接收人{usersQuery.error.message}</p>
             <Button size="small" theme="outline" onClick={() => void usersQuery.refetch()}>重新查询接收人</Button>
           </div>}
-          {usersQuery.isSuccess && !usersQuery.data.length && <p className="workflow-guide">当前没有可接收这笔审批的同事。</p>}
+          {usersQuery.isSuccess && !usersQuery.data.length && <p className="workflow-guide">暂无可转交的审批人</p>}
           <Input
             value={transferComment}
             onChange={setTransferComment}
@@ -476,8 +476,8 @@ export default function ApprovalPage() {
       >
         <p className="workflow-guide">
           {rejectTarget?.business_type === 'sample_shipment'
-            ? '拒绝后业务员可以修改承运商/运费重新提交，样品单保持原状态。请写清需要调整的地方。'
-            : '拒绝后，这个版本无法正式发送。写清需调整的地方，申请人会收到审批意见。'}
+            ? '拒绝后业务员可以修改承运商/运费重新提交，样品单保持原状态。请写清需要调整的地方'
+            : '拒绝后，这个版本无法正式发送。写清需调整的地方，申请人会收到审批意见'}
         </p>
         <Input
           value={rejectComment}

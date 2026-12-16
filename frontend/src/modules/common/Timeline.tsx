@@ -41,7 +41,7 @@ export default function Timeline({
     event.source?.id === currentId
 
   if (loading) return <div style={{ color: 'var(--crm-text-3)' }}>加载中…</div>
-  if (!events.length) return <div className="placeholder-box">还没有动态</div>
+  if (!events.length) return <div className="placeholder-box">暂无动态</div>
 
   return (
     <div>

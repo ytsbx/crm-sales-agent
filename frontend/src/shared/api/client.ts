@@ -13,7 +13,7 @@ export class ApiError extends Error {
   status?: number
 
   constructor(message: string, code: number, status?: number) {
-    super(message)
+    super(message.replace(/。+$/, ''))
     this.name = 'ApiError'
     this.code = code
     this.status = status

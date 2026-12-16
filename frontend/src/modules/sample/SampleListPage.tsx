@@ -329,53 +329,53 @@ function sampleNextStep(row: SampleRequestRow) {
   const oa = (row.source_context as unknown as { dingtalk_oa?: { submitted?: boolean; requires_self_oa?: boolean } } | null)?.dingtalk_oa
   if (row.revision_locked || row.superseded_by) {
     return { hint: row.superseded_by
-      ? '原版的制作与寄送记录已保留。审批和后续操作请到新版本办理。'
-      : '原版记录已锁定，可查看制作与寄送记录。如需继续办理，请联系负责人。' }
+      ? '原版的制作与寄送记录已保留。审批和后续操作请到新版本办理'
+      : '原版记录已锁定，可查看制作与寄送记录。如需继续办理，请联系负责人' }
   }
   if (row.status === 'pending') {
     if (row.is_custom === false) {
       if (row.ship_approval_status === 'pending') {
-        return { hint: '寄样申请已提交，等主管批准后即可登记寄样。', action: 'work', label: '查看寄样审批' }
+        return { hint: '寄样申请已提交，等主管批准后即可登记寄样', action: 'work', label: '查看寄样审批' }
       }
       if (row.ship_approval_status === 'rejected') {
-        return { hint: '寄样申请被驳回，按驳回原因修改后可重新提交。', action: 'work', label: '重新提交寄样申请' }
+        return { hint: '寄样申请被驳回，按驳回原因修改后可重新提交', action: 'work', label: '重新提交寄样申请' }
       }
-      return { hint: '现有产品寄样需要主管批准：先提交寄样申请（承运商、运费），批准后登记寄样。', action: 'work', label: '提交寄样申请' }
+      return { hint: '现有产品寄样需要主管批准：先提交寄样申请（承运商、运费），批准后登记寄样', action: 'work', label: '提交寄样申请' }
     }
     return oa?.submitted
-      ? { hint: '打开天初 OA 进度确认当前审批阶段。审批通过后，再登记制作完成。', action: 'oa', label: '查看 OA 进度' }
+      ? { hint: '打开天初 OA 进度确认当前审批阶段。审批通过后，再登记制作完成', action: 'oa', label: '查看 OA 进度' }
       : { hint: oa?.requires_self_oa
-          ? '这个修订版需要单独审批。补齐本版打样资料后，提交天初 OA。'
-          : '还没提交打样审批。请填写资料并提交天初 OA。',
+          ? '这个修订版需要单独审批。补齐本版打样资料后，提交天初 OA'
+          : '请填写打样资料并提交天初 OA 审批',
         action: 'oa', label: '填写或提交 OA 申请' }
   }
   if (row.status === 'rejected') return {
-    hint: '先查看天初 OA 的处理意见，再按页面提供的操作修改或重提。',
+    hint: '先查看天初 OA 的处理意见，再按页面提供的操作修改或重提',
     action: 'oa',
     label: '查看 OA 审批意见',
   }
   if (row.status === 'approved') {
     const custom = row.is_custom !== false
     if (custom && !row.made_at) {
-      return { hint: '等车间完成实物制作后，登记制作完成并选取实际使用的图纸或确认件。', action: 'work', label: '去登记制作' }
+      return { hint: '等车间完成实物制作后，登记制作完成并选取实际使用的图纸或确认件', action: 'work', label: '去登记制作' }
     }
     if (row.ship_approval_status === 'approved') {
-      return { hint: '寄样已批准。寄出后登记承运商与快递单号（运费按批准金额记录）。', action: 'work', label: '去登记寄样' }
+      return { hint: '寄样已批准。寄出后登记承运商与快递单号（运费按批准金额记录）', action: 'work', label: '去登记寄样' }
     }
     if (row.ship_approval_status === 'pending') {
-      return { hint: '寄样申请已提交，等主管在审批中心批准后即可登记寄样。', action: 'work', label: '查看寄样审批' }
+      return { hint: '寄样申请已提交，等主管在审批中心批准后即可登记寄样', action: 'work', label: '查看寄样审批' }
     }
     if (row.ship_approval_status === 'rejected') {
-      return { hint: '寄样申请被驳回，按驳回原因修改后可重新提交。', action: 'work', label: '重新提交寄样申请' }
+      return { hint: '寄样申请被驳回，按驳回原因修改后可重新提交', action: 'work', label: '重新提交寄样申请' }
     }
-    return { hint: '寄样前需要主管批准：先提交寄样申请（收件人、运费谁承担），批准后登记寄样。', action: 'work', label: '提交寄样申请' }
+    return { hint: '寄样前需要主管批准：先提交寄样申请（收件人、运费谁承担），批准后登记寄样', action: 'work', label: '提交寄样申请' }
   }
-  if (row.status === 'shipped') return { hint: '客户收到样品后，登记签收。客户对样品的最终决定在「客户确认」另记。', action: 'work', label: '去登记签收' }
+  if (row.status === 'shipped') return { hint: '客户收到样品后，登记签收。客户对样品的最终决定在「客户确认」另记', action: 'work', label: '去登记签收' }
   if (row.status === 'signed' && row.confirm_status === 'pending') {
-    return { hint: '样品已经签收。等客户明确接受或未通过，到「客户确认」登记结论。', action: 'confirm', label: '去登记客户确认' }
+    return { hint: '样品已经签收。等客户明确接受或未通过，到「客户确认」登记结论', action: 'confirm', label: '去登记客户确认' }
   }
-  if (row.confirm_status === 'accepted') return { hint: '已登记客户接受。可核对本版的制作、寄送和确认记录。' }
-  if (row.confirm_status === 'rejected') return { hint: '已登记客户未通过。若需修改打样要求，可从生产资料处开新修订版。' }
+  if (row.confirm_status === 'accepted') return { hint: '已登记客户接受。可核对本版的制作、寄送和确认记录' }
+  if (row.confirm_status === 'rejected') return { hint: '已登记客户未通过。若需修改打样要求，可从生产资料处开新修订版' }
   return null
 }
 
@@ -622,7 +622,7 @@ export default function SampleListPage() {
         }
       })()),
     onSuccess: () => {
-      Toast.success('已登记寄样，客户收到后可登记签收。')
+      Toast.success('已登记寄样，客户收到后可登记签收')
       void queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] })
       void queryClient.invalidateQueries({ queryKey: ['dashboard-freight-details'] })
       setShipForm({ carrier: '', tracking_no: '', shipping_fee: '' })
@@ -634,7 +634,7 @@ export default function SampleListPage() {
   const signMutation = useMutation({
     mutationFn: () => signSample(detailId!),
     onSuccess: () => {
-      Toast.success('已登记签收，等客户给出结论后再登记客户确认。')
+      Toast.success('已登记签收，等客户给出结论后再登记客户确认')
       void refresh()
     },
     onError,
@@ -788,8 +788,8 @@ export default function SampleListPage() {
     onSuccess: () => {
       Toast.success(
         madeForm.fileIds.length
-          ? `已记录 ${madeForm.fileIds.length} 份制作依据，样品寄出后可登记寄样。`
-          : '已登记制作完成，样品寄出后可登记寄样。',
+          ? `已记录 ${madeForm.fileIds.length} 份制作依据，样品寄出后可登记寄样`
+          : '已登记制作完成，样品寄出后可登记寄样',
       )
       setMadeModal(false)
       setMadeForm({ remark: '', fileIds: [] })
@@ -874,7 +874,7 @@ export default function SampleListPage() {
       title: (
         <span className="crm-help-label">
           状态
-          <HelpTip forLabel="打样状态" text="已寄样 = 样品寄出、等客户签收；已签收 = 客户收到但还没表态；客户接受或未通过，在「客户确认」单独登记；已终止 = 客户不要了/项目取消，流程结束，制作与寄送记录保留。" />
+          <HelpTip forLabel="打样状态" text="已寄样表示等待签收，已签收表示等待客户反馈。请在「客户确认」中登记结果。终止申请后保留制作与寄送记录" />
         </span>
       ),
       dataIndex: 'status_label',
@@ -1044,7 +1044,7 @@ export default function SampleListPage() {
           // 恢复要走 `sample:manage`（与删除共用同一把钥匙），没权限就不摆按钮
           return canManage && !record.revision_locked ? (
             <Popconfirm
-              title="恢复这张打样单？恢复后会重新出现在列表里。"
+              title="恢复这张打样单？恢复后会重新出现在列表里"
               onConfirm={() => restoreMutation.mutate(record.id)}
             >
               <Button theme="borderless" size="small">
@@ -1069,7 +1069,7 @@ export default function SampleListPage() {
                 规则挪到表头问号，行内只剩「详情」，能删的加一个红字「删除」。 */}
             {canManage && record.can_delete && (
               <Popconfirm
-                title="这张打样单将移入回收站，可在“回收站 → 样品”中恢复。"
+                title="这张打样单将移入回收站，可在“回收站 → 样品”中恢复"
                 onConfirm={() => deleteMutation.mutate(record.id)}
               >
                 <Button theme="borderless" size="small" type="danger">
@@ -1184,8 +1184,8 @@ export default function SampleListPage() {
           columns={columns}
           dataSource={query.data?.items ?? []}
           empty={emptyNode(query, {
-            title: '还没有样品申请',
-            hint: '点右上角「新建样品申请」，登记寄样、签收与反馈，按客户记录样品进展。',
+            title: '暂无样品申请',
+            hint: '点击「新建样品申请」，按客户登记寄样、签收及反馈',
           })}
           pagination={{
             currentPage: page,
@@ -1220,7 +1220,7 @@ export default function SampleListPage() {
           <div style={{ fontSize: 12, color: 'var(--crm-text-3)', lineHeight: 1.7 }}>
             客户不要了或项目取消时用。终止后这条单不能再往下办理；
             <strong>已经发生的制作、寄送、签收记录都会保留</strong>，
-            不会删除，也不会生成费用记录。终止后不能改回，请确认。
+            不会删除，也不会生成费用记录。终止后不能改回，请确认
           </div>
           <div>
             <div style={{ marginBottom: 4 }}>终止原因（必填）</div>
@@ -1304,7 +1304,7 @@ export default function SampleListPage() {
         okText="确认转交"
         okButtonProps={{ disabled: !transferOwner, loading: transferMutation.isPending }}
       >
-        <p className="workflow-guide">接手人可查看和跟进这张打样单，客户归属和天初 OA 审批照常。</p>
+        <p className="workflow-guide">接手人可查看和跟进这张打样单，客户归属和天初 OA 审批照常</p>
         <Select
           aria-label="接手人"
           placeholder="输入姓名查找接手人"
@@ -1338,7 +1338,7 @@ export default function SampleListPage() {
         {!detail && detailQuery.isError && (
           <div style={{ paddingTop: 20 }}>
             <EmptyState
-              title="这份样品申请没读出来"
+              title="样品申请加载失败"
               hint={detailQuery.error instanceof Error ? detailQuery.error.message : '接口没有返回数据'}
             />
             <div style={{ textAlign: 'center' }}>
@@ -1433,7 +1433,7 @@ export default function SampleListPage() {
             <DetailCard title="样品明细" extra="产品名称 *，打样数量 *">
               {detail.items.length === 0 && (
                 <div style={{ padding: '10px 0', color: 'var(--crm-text-3)', fontSize: 13 }}>
-                  还没有样品明细；在下面添加产品名称和打样数量。
+                  暂无样品明细，请添加产品名称和打样数量
                 </div>
               )}
               {detail.items.length > 0 && (
@@ -1495,7 +1495,7 @@ export default function SampleListPage() {
                     title: (
                       <span className="crm-help-label">
                         车间依据
-                        <HelpTip forLabel="车间依据" text="做这件样品时交给车间的依据：材质、工艺和图纸版本。同一单里不同明细可能不一样。" />
+                        <HelpTip forLabel="车间依据" text="做这件样品时交给车间的依据：材质、工艺和图纸版本。同一单里不同明细可能不一样" />
                       </span>
                     ),
                     width: 150,
@@ -1605,12 +1605,12 @@ export default function SampleListPage() {
                     记录里就少了一笔"什么时候做完的"，后续追质量问题没有锚点。 */}
                 {canUpdateSample && detail.is_custom !== false && detail.status === 'approved' && (detail.made_at ? (
                   <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-                    已登记制作完成；寄样需先在下方「寄样审批」提交申请并由主管批准，批准后再登记寄样。
+                    已登记制作完成；寄样需先在下方「寄样审批」提交申请并由主管批准，批准后再登记寄样
                   </div>
                 ) : (
                   <>
                     <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-                      打样已批准，下一步登记制作完成；登记后才能登记寄样。
+                      打样已批准，下一步登记制作完成；登记后才能登记寄样
                     </div>
                     <div style={{ display: 'flex', gap: 8 }}>
                       <Button
@@ -1629,7 +1629,7 @@ export default function SampleListPage() {
 
                 {canUpdateSample && detail.is_custom !== false && detail.status === 'pending' && (
                   <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-                    定制/新品：先在「查看天初 OA 记录」完成审批；通过后在下方提交寄样申请，由主管批准后再寄出。
+                    定制/新品：先在「查看天初 OA 记录」完成审批；通过后在下方提交寄样申请，由主管批准后再寄出
                   </div>
                 )}
 
@@ -1639,7 +1639,7 @@ export default function SampleListPage() {
                 ) && (
                   <DetailCard title="寄样审批" extra="寄样前主管批准">
                     <div style={{ fontSize: 12, color: 'var(--crm-text-3)', lineHeight: 1.7 }}>
-                      所有样品寄出前都需主管批准；承运商与运费在审批时确定，登记寄样时按批准金额记录。
+                      所有样品寄出前都需主管批准；承运商与运费在审批时确定，登记寄样时按批准金额记录
                     </div>
                     {detail.ship_approval?.status === 'pending' && (
                       <div style={{ background: 'var(--crm-warning-bg, #FFF7E6)', border: '1px solid var(--crm-warning-border, #FFE7BA)', borderRadius: 4, padding: 10, fontSize: 13, display: 'grid', gap: 8 }}>
@@ -1652,7 +1652,7 @@ export default function SampleListPage() {
                         </div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                           <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-                            主管在「审批中心」处理；批准后这里会显示可登记寄样。
+                            主管在「审批中心」处理；批准后这里会显示可登记寄样
                           </span>
                           <Link to="/approvals"><Button size="small" theme="outline">去审批中心</Button></Link>
                         </div>
@@ -1660,19 +1660,19 @@ export default function SampleListPage() {
                     )}
                     {detail.ship_approval?.status === 'rejected' && (
                       <div style={{ color: 'var(--crm-error)', fontSize: 13 }}>
-                        上次申请被驳回：{detail.ship_approval.comment || '未填原因'}。修改后可重新提交。
+                        上次申请被驳回：{detail.ship_approval.comment || '未填原因'}。修改后可重新提交
                       </div>
                     )}
                     {detail.ship_approval?.status === 'approved' ? (
                       detail.is_custom !== false && !detail.made_at ? (
                         <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-                          寄样已批准；请先在详情登记制作完成，之后再回来登记寄样。
+                          寄样已获批，请先在详情中登记制作完成，再登记寄样
                         </div>
                       ) : (
                       <>
                         <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
                           已由主管批准，运费 {formatMoney(toTwoDecimals(String(detail.ship_approval.shipping_fee ?? '0')), 'CNY')}
-                          （{detail.ship_approval.payer_label || '-'}）；收件 {detail.ship_approval.recipient || '-'}；寄出后登记单号即可。
+                          （{detail.ship_approval.payer_label || '-'}）；收件 {detail.ship_approval.recipient || '-'}；寄出后登记单号即可
                         </div>
                         <div className="sample-shipping-fields">
                           <label htmlFor="ship-approved-carrier">承运商
@@ -1687,7 +1687,7 @@ export default function SampleListPage() {
                             <Input id="ship-approved-fee" value={String(detail.ship_approval.shipping_fee ?? '0')} disabled />
                           </label>
                         </div>
-                        <Popconfirm title="确认登记寄样？" content="请在样品实际寄出后登记。客户收到样品时，再登记签收。" onConfirm={() => shipMutation.mutate()}>
+                        <Popconfirm title="确认登记寄样？" content="请在样品实际寄出后登记。客户收到样品时，再登记签收" onConfirm={() => shipMutation.mutate()}>
                           <Button theme="outline" type="primary" loading={shipMutation.isPending}>登记寄样</Button>
                         </Popconfirm>
                       </>
@@ -1747,7 +1747,7 @@ export default function SampleListPage() {
                 {/* 页顶「下一步」条上的「去登记签收」只是把视线带到这一段，
                     真正的登记动作在这里执行 —— 所以按钮必须留着。 */}
                 {canUpdateSample && detail.status === 'shipped' && (
-                  <Popconfirm title="确认登记客户已签收？" content="这里只记录客户收到样品。客户接受或未通过，请在「客户确认」登记。" onConfirm={() => signMutation.mutate()}>
+                  <Popconfirm title="确认登记客户已签收？" content="这里只记录客户收到样品。客户接受或未通过，请在「客户确认」登记" onConfirm={() => signMutation.mutate()}>
                     <Button theme="borderless" type="primary" style={{ alignSelf: 'flex-start' }} loading={signMutation.isPending}>登记签收</Button>
                   </Popconfirm>
                 )}
@@ -1770,7 +1770,7 @@ export default function SampleListPage() {
                     </Button>
                     {!feedback.trim() && (
                       <div style={{ color: 'var(--crm-text-3)', fontSize: 12 }}>
-                        先在上面写一句客户怎么说，再登记反馈。
+                        先在上面写一句客户怎么说，再登记反馈
                       </div>
                     )}
                   </>
@@ -1790,7 +1790,7 @@ export default function SampleListPage() {
                       终止打样
                     </Button>
                     <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-                      客户不要了/项目取消时用；制作与寄送记录会保留。
+                      客户不要了/项目取消时用；制作与寄送记录会保留
                     </span>
                   </div>
                 )}
@@ -1958,7 +1958,7 @@ export default function SampleListPage() {
                               ? ` ${Number(prodForm.estimated_hours) * 10} `
                               : ' — '}
                           </b>
-                          分（系统算，不手填）
+                          分（自动计算）
                         </span>
                       </div>
                       {/* 2026-10-16：申请单上的**产品名称 + 打样具体要求 6 项**在这里
@@ -1969,8 +1969,7 @@ export default function SampleListPage() {
                           「打样类型 / 产品大类 / 制作单位 / 预计工时」是**这里独有**的
                           （天初 OA 模板上没有对应格），所以留在本页。 */}
                       <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-                        材质、工艺、图纸版本在「样品明细」里逐行填——它们每个商品可能都不一样。
-                        改这几项（或这里的交期、验收标准）会让已批准的单子退回「待审批」。
+                        请在「样品明细」中逐项填写材质、工艺和图纸版本。修改上述信息、交期或验收标准，已批准的申请将退回「待审批」
                       </div>
                       <div style={{ display: 'flex', gap: 8 }}>
                         <Button
@@ -2055,7 +2054,7 @@ export default function SampleListPage() {
                     </div>
                   ) : (
                     <div style={{ fontSize: 13, color: 'var(--crm-text-3)' }}>
-                      还没有填写生产打样资料。
+                      生产打样资料待填写
                     </div>
                   )}
 
@@ -2069,7 +2068,7 @@ export default function SampleListPage() {
                   {canUpdateSample
                     && (detail.made_at || detail.status === 'shipped'
                         || detail.status === 'signed') && (
-                    <Popconfirm title="确认开新修订版？原版将冻结只读。" onConfirm={() => reviseMutation.mutate()}>
+                    <Popconfirm title="确认开新修订版？原版将冻结只读" onConfirm={() => reviseMutation.mutate()}>
                       <Button style={{ marginTop: 8, marginLeft: 8 }} loading={reviseMutation.isPending}>
                         开新修订版（改车间依据）
                       </Button>
@@ -2086,7 +2085,7 @@ export default function SampleListPage() {
                 >
                   <div ref={customerConfirmRef} tabIndex={-1}>
                     <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 8 }}>
-                      客户收到样品不等于样品被接受，结果以客户明确表态为准。
+                      客户收到样品不等于样品被接受，结果以客户明确表态为准
                     </div>
                   {canUpdateSample && detail.status === 'signed' && detail.confirm_status === 'pending' && (
                     <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -2137,7 +2136,7 @@ export default function SampleListPage() {
                           （`file/access.py`：「打样申请已提交或关联钉钉，制作资料已经冻结」）。
                           过一层 humanize：平台名按现在实际用的「天初 OA」显示，
                           冒号也换成句号，别让两句话粘成一句。 */}
-                      {humanizeBackendText(detail.attachment_lock)}。新上传的附件自动归入「后续补充资料」，与制作依据分开记录。
+                      {humanizeBackendText(detail.attachment_lock)}。新上传的附件自动归入「后续补充资料」，与制作依据分开记录
                     </div>
                   )}
                   {/* 默认说明是「合同、图纸、回款凭证」—— 那是合同页的语境，
@@ -2161,7 +2160,7 @@ export default function SampleListPage() {
                     canManage={canManage}
                     compact
                     emptyInline
-                    compactEmptyText="还没有生成过打样需求单 —— 点右上「生成一份」，按本次申请内容出一份 PDF。"
+                    compactEmptyText="尚未生成打样需求单 —— 点右上「生成一份」，按本次申请内容出一份 PDF"
                   />
                 </DetailCard>
               </div>
@@ -2187,7 +2186,7 @@ export default function SampleListPage() {
         cancelText="取消"
       >
         <div style={{ display: 'grid', gap: 12 }}>
-          <p className="workflow-guide">请在样品实际制作完成后登记。保存后可填写寄样信息。</p>
+          <p className="workflow-guide">请在样品实际制作完成后登记。保存后可填写寄样信息</p>
           <div>
             <div style={{ fontSize: 12, color: 'var(--crm-text-2)', marginBottom: 4 }}>
               制作说明（可选）
@@ -2204,21 +2203,21 @@ export default function SampleListPage() {
               这次照哪几份文件做的？
             </div>
             <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 6 }}>
-              从本单附件里选取实际使用的图纸或确认件，便于日后核对。也可以不选，直接登记制作完成。
+              从本单附件里选取实际使用的图纸或确认件，便于日后核对。也可以不选，直接登记制作完成
             </div>
             {madeFilesQuery.isLoading && (
               <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>正在读附件…</div>
             )}
             {madeFilesQuery.isError && (
               <div role="alert">
-                制作依据附件加载失败。
+                制作依据附件加载失败
                 <Button size="small" theme="borderless" loading={madeFilesQuery.isFetching}
                   onClick={() => void madeFilesQuery.refetch()}>重试</Button>
               </div>
             )}
             {madeFilesQuery.isSuccess && madeFilesQuery.data.length === 0 && (
               <div style={{ display: 'grid', gap: 6, justifyItems: 'start', fontSize: 12, color: 'var(--crm-warning)' }}>
-                <span>这张单子上还没有附件。请先在上面的「附件」区上传图纸/确认件，再回来登记依据。</span>
+                <span>请先在「附件」中上传图纸或确认件，再登记依据</span>
                 <Button
                   size="small"
                   theme="borderless"
@@ -2306,7 +2305,7 @@ export default function SampleListPage() {
             />
             <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
               留空表示「未填」。这三项是车间干活的依据，改完已批准的单子会退回「待审批」，
-              需要主管重新审批；已寄样 / 已签收的单子不能再改。
+              需要主管重新审批；已寄样 / 已签收的单子不能再改
             </div>
           </div>
         )}

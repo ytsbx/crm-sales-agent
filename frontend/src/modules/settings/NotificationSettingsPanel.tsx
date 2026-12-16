@@ -53,7 +53,7 @@ export default function NotificationSettingsPanel() {
         // 先保存发送方式，再开启渠道，避免新通知按旧方式发送。
         for (const { key } of EVENT_ROWS) by_type[key] ??= levelDraft.default_level
         const saved = await updateLevelPolicy({ ...levelDraft, by_type }).catch(() => {
-          throw new Error('发送方式未保存，请重试。')
+          throw new Error('发送方式未保存，请重试')
         })
         client.setQueryData<NotificationLevelPolicy>(['level-policy'], (previous) => previous && { ...previous, ...saved })
         setLevelDraft(null)
@@ -61,7 +61,7 @@ export default function NotificationSettingsPanel() {
       if (channelDraft) {
         const { inapp_enabled, wecom_enabled, wecom_events } = channelDraft
         const saved = await updateNotificationSettings({ inapp_enabled, wecom_enabled, wecom_events }).catch(() => {
-          throw new Error(levelDraft ? '发送方式已保存，通知渠道未保存。请重试。' : '通知渠道未保存，请重试。')
+          throw new Error(levelDraft ? '发送方式已保存，通知渠道未保存。请重试' : '通知渠道未保存，请重试')
         })
         client.setQueryData(['notification-settings'], saved)
         setChannelDraft(null)
@@ -75,8 +75,8 @@ export default function NotificationSettingsPanel() {
     mutationFn: () => retryFailedNotifications(),
     onSuccess: (result) => {
       const retrySummary = result.requeued
-        ? `企微补发结果：已送达 ${result.sent} 条，发送失败 ${result.failed} 条，跳过 ${result.skipped} 条。`
-        : '没有需要补发的企微通知。'
+        ? `企微补发结果：已送达 ${result.sent} 条，发送失败 ${result.failed} 条，跳过 ${result.skipped} 条`
+        : '没有需要补发的企微通知'
       const events = result.business_events
       const message = events?.processed || events?.failed
         ? `已生成主管通知 ${events.notifications} 条，生成失败 ${events.failed} 项。${retrySummary}`
@@ -122,10 +122,10 @@ export default function NotificationSettingsPanel() {
               </div>
             </div>
             {channels.wecom_enabled && !channels.wecom_ready && (
-              <Banner type="warning" closeIcon={null} description="企业微信对接尚未就绪，当前无法发送企微通知。" />
+              <Banner type="warning" closeIcon={null} description="企业微信对接尚未就绪，当前无法发送企微通知" />
             )}
             {hasNoChannel && (
-              <Banner type="danger" closeIcon={null} description="请至少保留一个通知渠道。" />
+              <Banner type="danger" closeIcon={null} description="请至少保留一个通知渠道" />
             )}
           </>
         )}
@@ -163,25 +163,25 @@ export default function NotificationSettingsPanel() {
             ))}
           </tbody>
         </table>
-        {channels && !channels.wecom_enabled && <p className="settings-help">开启企业微信通知后，可选择要发到企微的提醒。</p>}
+        {channels && !channels.wecom_enabled && <p className="settings-help">开启企业微信通知后，可选择要发到企微的提醒</p>}
         {channels?.wecom_enabled && !EVENT_ROWS.some(({ key }) => channels.wecom_events[key]) && (
-          <p className="settings-help">这四类提醒都未开启，不会新发到企业微信。</p>
+          <p className="settings-help">这四类提醒都未开启，不会新发到企业微信</p>
         )}
       </section>
 
       <aside className="settings-notice-card settings-notice-side">
         <section className="settings-delivery-card">
           <h4><IconHistogram aria-hidden="true" />企微送达情况</h4>
-          <p className="settings-help">这里统计企业微信推送。站内通知可在 CRM 顶部铃铛查看。</p>
+          <p className="settings-help">这里统计企业微信推送。站内通知可在 CRM 顶部铃铛查看</p>
           {channelsQuery.isError ? (
-            <p className="settings-help">通知渠道读取失败，可在上方「通知设置」重新读取。</p>
+            <p className="settings-help">通知渠道读取失败，可在上方「通知设置」重新读取</p>
           ) : !appliedChannels ? <p className="settings-help">正在读取通知渠道…</p>
             : !appliedChannels.wecom_enabled ? (
               <>
                 <p className="settings-delivery-status">
-                  {channelDraft?.wecom_enabled ? '保存设置后启用企微通知。' : '企业微信通知当前已关闭。'}
+                  {channelDraft?.wecom_enabled ? '保存设置后启用企微通知' : '企业微信通知当前已关闭'}
                 </p>
-                {pendingEvents > 0 && <p className="settings-help">另有 {pendingEvents} 项主管通知待生成。</p>}
+                {pendingEvents > 0 && <p className="settings-help">另有 {pendingEvents} 项主管通知待生成</p>}
               </>
             )
             : failuresQuery.isError ? (
@@ -196,18 +196,18 @@ export default function NotificationSettingsPanel() {
                     <div><dt>已跳过</dt><dd>{failures.skipped} 条</dd></div>
                   </dl>
                   <p className="settings-help">
-                    {failures.auto_retry_enabled === false ? '自动重试已关闭。' : retrying > 0
-                      ? `目前有 ${retrying} 条失败通知已到重试时间，等待系统处理。`
-                      : '目前没有到重试时间的失败通知。'}
-                    {failures.skipped > 0 && '未绑定企微、账号停用或推送未配置都可能导致跳过。'}
+                    {failures.auto_retry_enabled === false ? '自动重试已关闭' : retrying > 0
+                      ? `目前有 ${retrying} 条失败通知已到重试时间，等待系统处理`
+                      : '目前没有到重试时间的失败通知'}
+                    {failures.skipped > 0 && '未绑定企微、账号停用或推送未配置都可能导致跳过'}
                   </p>
                 </>
-              ) : <p className="settings-delivery-status">当前没有发送失败或已跳过的企微通知。</p>}
-              {pendingEvents > 0 && <p className="settings-help">另有 {pendingEvents} 项主管通知待生成。</p>}
+              ) : <p className="settings-delivery-status">当前没有发送失败或已跳过的企微通知</p>}
+              {pendingEvents > 0 && <p className="settings-help">另有 {pendingEvents} 项主管通知待生成</p>}
               {(undelivered > 0 || pendingEvents > 0) && (
                 <div className="settings-action-row">
                   <Popconfirm title="确认重新处理这些通知？"
-                    content="系统会先处理待生成的主管通知，再尝试补发此前失败或跳过的企微通知，每次最多各处理 200 条。"
+                    content="系统会先处理待生成的主管通知，再尝试补发此前失败或跳过的企微通知，每次最多各处理 200 条"
                     onConfirm={() => retryDelivery.mutate()}>
                     <Button theme="outline" loading={retryDelivery.isPending}>{undelivered > 0 ? '补发企微通知' : '处理主管通知'}</Button>
                   </Popconfirm>

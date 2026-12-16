@@ -1,6 +1,8 @@
 """线索中心接口（对齐 03-API §6）。"""
 
 from datetime import UTC, datetime
+from hashlib import sha256
+import json
 
 from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import select
@@ -364,6 +366,55 @@ async def deduplicate_lead(
     return ok({"candidates": candidates})
 
 
+async def _contact_preview(session, lead, customer):
+    from app.modules.contact_util import mask_contact_value
+
+    personal = customer.customer_type == "个人"
+    contacts = []
+    if not personal:
+        rows = (await session.execute(
+            select(Contact).where(Contact.customer_id == customer.id, Contact.deleted_at.is_(None))
+            .order_by(Contact.id).execution_options(populate_existing=True)
+        )).scalars().all()
+        mobile = (lead.mobile or "").strip()
+        email = (lead.email or "").strip().lower()
+        for row in rows:
+            reasons = []
+            if mobile and mobile == row.mobile:
+                reasons.append("手机号")
+            if email and email == row.email:
+                reasons.append("邮箱")
+            contacts.append(dict(id=row.id, name=row.name, title=row.title,
+                                 mobile=mask_contact_value(row.mobile),
+                                 email=mask_contact_value(row.email, "email"), reasons=reasons))
+    if personal:
+        action = "personal"
+    elif not (lead.contact_name or lead.mobile):
+        action = "skip"
+    elif any(c["reasons"] for c in contacts):
+        action = "reuse"
+    else:
+        action = "create"
+    result = dict(action=action, contacts=contacts, name=lead.contact_name or "待补姓名",
+                  mobile=mask_contact_value(lead.mobile), email=mask_contact_value(lead.email, "email"))
+    result["revision"] = sha256(json.dumps([lead.id, customer.id, result], sort_keys=True).encode()).hexdigest()
+    return result
+
+
+@router.get("/leads/{lead_id}/contact-preview")
+async def preview_lead_contacts(
+    lead_id: int, customer_id: int,
+    user: CurrentUser = Depends(require_permission("lead:convert")),
+    session: AsyncSession = Depends(get_db),
+):
+    from app.modules.customer.service import get_visible_customer
+
+    ensure_permission(user, "customer:view")
+    lead = await svc.get_visible_lead(session, user, lead_id)
+    customer = await get_visible_customer(session, user, customer_id)
+    return ok(await _contact_preview(session, lead, customer))
+
+
 @router.post("/leads/{lead_id}/convert")
 async def convert_lead(
     lead_id: int,
@@ -462,6 +513,14 @@ async def convert_lead(
         customer = await customer_service.get_visible_customer(
             session, user, customer.id, for_update=True
         )
+        if payload.contact_preview is not None:
+            ensure_permission(user, "customer:view")
+            plan = await _contact_preview(session, lead, customer)
+            matches = [c["id"] for c in plan["contacts"] if c["reasons"]]
+            if (plan["revision"] != payload.contact_preview or
+                    (plan["action"] == "reuse" and payload.reuse_contact_id not in matches) or
+                    (plan["action"] != "reuse" and payload.reuse_contact_id is not None)):
+                raise AppError(ErrorCode.VERSION_CONFLICT, "联系人信息已变化，请重新核对", 409)
     from app.modules.customer.followers import add_followers
 
     # 线索上的全部跟进人（负责人 + 共同跟进人 + 转化人）同步成客户跟进人。

@@ -256,7 +256,7 @@ export default function QuoteListPage() {
     <div className="page-container">
       <PageHeader
         title="报价中心"
-        subtitle="查看报价进度，或选择客户新建报价。"
+        subtitle="查看报价进度，或选择客户新建报价"
       />
 
       <SectionCard>
@@ -341,7 +341,7 @@ export default function QuoteListPage() {
           loading={query.isLoading}
           rowKey="id"
           size="middle"
-          empty={emptyText(query, listScope === 'history' ? '还没有客户拒绝的报价' : '还没有报价单')}
+          empty={emptyText(query, listScope === 'history' ? '暂无客户拒绝的报价' : '暂无报价单')}
           pagination={{
             currentPage: page,
             pageSize,
@@ -416,7 +416,7 @@ export default function QuoteListPage() {
             }}>加载更多客户</Button>
           ) : undefined}
           style={{ width: '100%' }}
-                /> : <p className="workflow-guide">当前账号没有查看客户的权限。</p>}
+                /> : <p className="workflow-guide">当前账号没有查看客户的权限</p>}
               </div>
               <div className="full">
                 <div className="form-field-label">负责人</div>
@@ -432,7 +432,7 @@ export default function QuoteListPage() {
               {canViewCustomers && !quoteCustomer && (
                 <div className="full">
                   <p className="workflow-guide" style={{ margin: 0 }}>
-                    请选择客户后新建报价。
+                    请选择客户后新建报价
                   </p>
                 </div>
               )}

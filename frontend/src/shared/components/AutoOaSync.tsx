@@ -20,6 +20,6 @@ export default function AutoOaSync({ row, invalidateKeys, enabled = true }: { en
       ? false : query.state.status === 'error' ? 30000 : 10000,
   })
   return enabled && sync.isError ? <div role="status" style={{ color: 'var(--crm-text-3)', margin: '8px 0' }}>
-    暂未取得最新审批进度，稍后会自动重试，也可点击“立即同步”。
+    暂未取得最新审批进度，稍后会自动重试，也可点击“立即同步”
   </div> : null
 }

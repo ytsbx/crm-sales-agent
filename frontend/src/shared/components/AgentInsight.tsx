@@ -176,7 +176,7 @@ const LIST_FIELDS = ['suggestions', 'recommendations', 'warnings', 'insights', '
 
 export default function AgentInsight({
   envelope,
-  empty = '还没有运行分析',
+  empty = '尚未运行分析',
 }: {
   envelope: AnalysisEnvelope | null
   empty?: string

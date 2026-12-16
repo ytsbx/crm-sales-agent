@@ -86,7 +86,7 @@ export default function PersonalProfilePanel() {
           />
         </div>
         <div style={{ marginTop: 10, fontSize: 12, color: 'var(--crm-text-3)' }}>
-          {user?.initial_password_pending ? '请尽快修改初始密码。' : '姓名、部门和角色由管理员维护。'}
+          {user?.initial_password_pending ? '请尽快修改初始密码' : '姓名、部门和角色由管理员维护'}
         </div>
       </SectionCard>
 

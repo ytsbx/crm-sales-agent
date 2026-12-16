@@ -267,8 +267,8 @@ export function InsightImageEditor({
       </div>
       <div style={{ marginTop: 6, fontSize: 12, color: 'var(--crm-text-3)' }}>
         {canUpload
-          ? `支持 jpg/png/webp，单张不超过 ${MAX_MB}MB，最多 ${MAX_COUNT} 张。`
-          : '当前账号没有上传文件的权限，参考图只能查看不能新增。'}
+          ? `支持 jpg/png/webp，单张不超过 ${MAX_MB}MB，最多 ${MAX_COUNT} 张`
+          : '当前账号没有上传文件的权限，参考图只能查看不能新增'}
       </div>
       <input
         ref={inputRef}

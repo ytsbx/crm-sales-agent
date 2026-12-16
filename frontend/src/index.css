@@ -8491,17 +8491,47 @@ table:not(.semi-table) td.cell-right {
    只有一块时吃满整宽，两块时左右各一半。 */
 .analytics-status-summary {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
   gap: 14px 32px;
   padding: 2px 0 16px;
   border-bottom: 1px solid var(--crm-border);
 }
 
-.analytics-status-summary + .row-1,
-.analytics-status-summary + .row-2,
-.analytics-status-summary + .row-3,
-.analytics-status-summary + .row-4 {
-  margin-top: 16px;
+/* 首行与状态栏共用一条分隔线，下一行按实际列数分隔。 */
+.analytics-status-summary + .row-2 {
+  margin-top: 0;
+  gap: 16px 32px;
+}
+
+.analytics-status-summary + .row-2 > .analytics-section {
+  padding-top: 20px;
+}
+
+.analytics-status-summary + .row-2 > .analytics-section:nth-child(-n+2) {
+  border-top: 0;
+}
+
+.analytics-status-summary + .row-2 .analytics-section-heading h3 {
+  line-height: 24px;
+  min-height: 24px;
+}
+
+.analytics-donut {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  min-width: 0;
+}
+
+@media (max-width: 1180px) {
+  .analytics-status-summary + .row-2 > .analytics-section:nth-child(2) {
+    border-top: 1px solid var(--crm-border);
+  }
+}
+
+@media (max-width: 600px) {
+  .analytics-donut { display: grid; justify-items: center; gap: 12px; }
+  .analytics-donut > :last-child { width: 100%; }
 }
 
 .analytics-status-group {

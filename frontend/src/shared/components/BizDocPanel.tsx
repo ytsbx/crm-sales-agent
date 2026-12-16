@@ -38,8 +38,8 @@ interface Props {
   quoteVersionId?: number
   canManage: boolean
   /**
-   * 紧凑模式：一份都没生成过时，只留一行「还没有生成过 + 生成一份」，
-   * 不画那张 9 列的空表头。9 列表头 + 一行"还没有生成过"占 90px、
+   * 紧凑模式：一份都没生成过时，只留一行「尚未生成 + 生成一份」，
+   * 不画那张 9 列的空表头。9 列表头 + 一行"尚未生成"占 90px、
    * 信息量为零 —— 就是主人说的"内容少却给大卡"。
    * 默认关，只有调用方确认自己要紧凑时才开。
    */
@@ -67,7 +67,7 @@ export default function BizDocPanel({
   quoteVersionId,
   canManage,
   compact = false,
-  compactEmptyText = '还没有生成过',
+  compactEmptyText = '尚未生成',
   emptyInline = false,
 }: Props) {
   const queryClient = useQueryClient()
@@ -115,7 +115,7 @@ export default function BizDocPanel({
     <div>
       {listQuery.isError && (
         <div role="alert">
-          对外单据加载失败。
+          对外单据加载失败
           <Button size="small" theme="borderless" loading={listQuery.isFetching}
             onClick={() => void listQuery.refetch()}>重试</Button>
         </div>
@@ -142,9 +142,7 @@ export default function BizDocPanel({
             compactEmptyText
           ) : (
             <>
-              正文取生成时的快照：之后改客户资料、价格或交期，已出的文件不会跟着变。
-              需要更新请再生成一份，旧版会保留（不覆盖）。下载默认给「生成时存档的原件」，
-              重复下载内容一致；标了「无存档原件」的历史件拿到的是按快照重建的副本。
+              已生成的文件不随客户资料、价格或交期变更，更新时请重新生成，旧版将保留。默认下载存档原件，标注「无存档原件」的文件按生成时的资料重建
             </>
           )}
         </span>
@@ -165,7 +163,7 @@ export default function BizDocPanel({
         pagination={false}
         loading={listQuery.isLoading}
         dataSource={rows}
-        empty={listQuery.isSuccess ? '还没有生成过' : ''}
+        empty={listQuery.isSuccess ? '尚未生成' : ''}
         columns={[
           { title: '单号', dataIndex: 'doc_no', width: 170 },
           { title: '版本', dataIndex: 'version', width: 70, render: (v: number) => `V${v}` },

@@ -76,27 +76,27 @@ function contractStage(doc: ContractDocument) {
   const needsApproval = Boolean(doc.original_file_id || doc.dingtalk_oa || doc.dingtalk_oa_row)
   const provider = doc.dingtalk_oa_row?.provider ?? doc.dingtalk_oa?.provider
   const historical = Boolean(doc.dingtalk_oa_row || doc.dingtalk_oa) && provider !== 'self_oa'
-  if (doc.status === 'signed') return { action: 'read', hint: '回签已归档，可在「签署原件」查看双方签好的合同。' }
-  if (doc.status !== 'draft') return { action: 'read', hint: '可在详情核对合同和已归档的文件。' }
+  if (doc.status === 'signed') return { action: 'read', hint: '回签已归档，可在「签署原件」查看双方签好的合同' }
+  if (doc.status !== 'draft') return { action: 'read', hint: '可在详情核对合同和已归档的文件' }
   if (historical && oaStatus !== 'approved') {
-    return { action: 'review', hint: '这份合同的历史审批仅供查看。' }
+    return { action: 'review', hint: '这份合同的历史审批仅供查看' }
   }
   if (oaStatus === 'pending' || oaStatus === 'submitting') {
-    return { action: 'review', hint: '等待天初 OA 审批。通过后，再把双方签好的合同登记回签。' }
+    return { action: 'review', hint: '等待天初 OA 审批。通过后，再把双方签好的合同登记回签' }
   }
   if (oaStatus === 'needs_review') {
-    return { action: 'review', hint: '请按合同编号到天初 OA 核对上次是否发起成功，确认结果后再处理。' }
+    return { action: 'review', hint: '请按合同编号到天初 OA 核对上次是否发起成功，确认结果后再处理' }
   }
   if (oaStatus === 'rejected') {
-    return { action: 'start', hint: '先查看天初 OA 的驳回意见，按意见处理合同后再发起审批。' }
+    return { action: 'start', hint: '先查看天初 OA 的驳回意见，按意见处理合同后再发起审批' }
   }
   if (needsApproval && oaStatus !== 'approved') {
-    return { action: 'start', hint: '核对合同原件和双方主体后，发起天初 OA 审批。' }
+    return { action: 'start', hint: '核对合同原件和双方主体后，发起天初 OA 审批' }
   }
   if (doc.original_file_id && doc.doc_type !== 'monthly' && !doc.order_id && !doc.quote_id) {
-    return { action: 'basis', hint: '先补上正式订单或已发出的报价，再登记回签。' }
+    return { action: 'basis', hint: '先补上正式订单或已发出的报价，再登记回签' }
   }
-  return { action: 'sign', hint: '收到双方签好的合同后，点「登记回签」上传并归档签署件。' }
+  return { action: 'sign', hint: '收到双方签好的合同后，点「登记回签」上传并归档签署件' }
 }
 
 const DETAIL_VALUE = { fontSize: 14, lineHeight: '22px', color: 'var(--crm-text-1)' }
@@ -368,7 +368,7 @@ export default function DocumentsPage() {
             throw error
           }
           setContractCreateUnconfirmed(true)
-          throw new Error('合同保存结果尚未确认。请在当前窗口重试，系统会用原来的提交编号核对结果。')
+          throw new Error('合同保存结果尚未确认。请在当前窗口重试，系统会用原来的提交编号核对结果')
         }
       }
       setSavedNewContract(doc)
@@ -385,7 +385,7 @@ export default function DocumentsPage() {
       if (!approval) Toast.success(`合同 ${doc.doc_no} 已保存为草稿`)
       else if (approval.status === 'approved') Toast.success('天初 OA 审批已通过')
       else if (approval.status === 'pending' && approval.instance_id) Toast.success('已提交天初 OA 审批')
-      else Toast.warning('请在合同详情核对审批进度，确认结果前请勿重复提交。')
+      else Toast.warning('请在合同详情核对审批进度，确认结果前请勿重复提交')
       setUploadVisible(false)
       setDetailTarget(doc)
       refresh()
@@ -426,9 +426,9 @@ export default function DocumentsPage() {
         extra_fields: vars.extra_fields,
       }),
     onSuccess: (row, { id }) => {
-      if (row.status === 'approved') Toast.success('审批已通过，收到双方签署件后可登记回签。')
-      else if (row.status === 'pending' && row.instance_id) Toast.success('已进入天初 OA 审批，可在合同详情查看进度。')
-      else Toast.warning('请在合同详情核对审批进度，确认结果前请勿重复提交。')
+      if (row.status === 'approved') Toast.success('审批已通过，收到双方签署件后可登记回签')
+      else if (row.status === 'pending' && row.instance_id) Toast.success('已进入天初 OA 审批，可在合同详情查看进度')
+      else Toast.warning('请在合同详情核对审批进度，确认结果前请勿重复提交')
       if (oaStartTarget?.id === id) setDetailTarget(oaStartTarget)
       setOaStartTarget(null)
       void queryClient.invalidateQueries({ queryKey: ['contract-detail', id] })
@@ -580,7 +580,7 @@ export default function DocumentsPage() {
       reuse_reason: signReuseWarning ? signReuseReason.trim() : undefined,
     }),
     onSuccess: () => {
-      Toast.success('回签已归档，可在合同详情的「签署原件」查看。')
+      Toast.success('回签已归档，可在合同详情的「签署原件」查看')
       closeSignModal()
       refresh()
     },
@@ -742,7 +742,7 @@ export default function DocumentsPage() {
 
   const canUploadSignFile = can('file:manage')
   const noFileManageReason =
-    '你没有「文件管理」权限，无法上传签署件；请让有该权限的同事上传，或请管理员为你开通后重试。'
+    '你没有「文件管理」权限，无法上传签署件；请让有该权限的同事上传，或请管理员为你开通后重试'
   /* 依据没绑时，后端在「确认归档」那一刻才抛 422（service._ensure_signable_source）。
      原先前端不判，用户填完扫描件、点确认、被一句后端报错弹回来，还得自己猜去哪补。
      判据与后端第一条完全对齐：非月结、既没挂订单也没挂报价 = 一定过不去。
@@ -751,18 +751,18 @@ export default function DocumentsPage() {
   const signNeedsBasis = Boolean(signTarget) && signTarget!.doc_type !== 'monthly'
     && !signTarget!.order_id && !signTarget!.quote_id
   const signBlocked = [
-    { ok: !signNeedsBasis, reason: '这份合同还没绑业务依据（对应哪张订单/哪份报价）。先关掉弹窗，在详情页下方「业务依据」里输入单号绑上，再回来归档。' },
+    { ok: !signNeedsBasis, reason: '归档前请在合同详情的「业务依据」中关联订单或报价' },
     // 已经选到签署件时不再说权限：这时确认键是**能点**的（从已上传的文件里选一份照样能登记），
     // 说了就变成「明明能签却告诉我还不能」的假话。只有选不出文件时这条才是真原因。
     { ok: canUploadSignFile || Boolean(signFileId), reason: noFileManageReason },
     // 上传中确认键也是灰的：这时说「请先选择或上传签署件」是句假话（文件正在传），要分开说
-    { ok: !signUploading, reason: '签署件正在上传，等上传完成后再确认签署。' },
-    { ok: Boolean(signFileId) || signUploading, reason: '请先选择或上传要登记的签署件。' },
-    { ok: !signReuseWarning || Boolean(signReuseReason.trim()), reason: '请先填写复用这份文件的说明。' },
+    { ok: !signUploading, reason: '签署件正在上传，等上传完成后再确认签署' },
+    { ok: Boolean(signFileId) || signUploading, reason: '请先选择或上传要登记的签署件' },
+    { ok: !signReuseWarning || Boolean(signReuseReason.trim()), reason: '请先填写复用这份文件的说明' },
   ]
   const signBlockedReasons = blockedReasons(signBlocked)
   const voidNeedsReviewerReason =
-    '已签合同的作废需要复核人（主管）操作；请联系主管处理，或请管理员为你开通复核权限后重试。'
+    '已签合同的作废需要复核人（主管）操作；请联系主管处理，或请管理员为你开通复核权限后重试'
   const notifyVoidBlocked = useBlockedNotify([voidNeedsReviewerReason], '作废')
 
   const contractFileControl = <>
@@ -1026,7 +1026,7 @@ export default function DocumentsPage() {
                 title: compact ? '依据' : (
                   <span className="crm-help-label">
                     依据 / 来源
-                    <HelpTip forLabel="依据 / 来源" text="这份合同是照哪一版报价或哪张订单签的。报价会有 V2、V3，写清版本才能对上金额。" />
+                    <HelpTip forLabel="依据 / 来源" text="这份合同是照哪一版报价或哪张订单签的。报价会有 V2、V3，写清版本才能对上金额" />
                   </span>
                 ),
                 /* 130：13 位的 SO202611180001（13px 约 101）+ 内边距 24 = 125，刚好放下；
@@ -1188,7 +1188,7 @@ export default function DocumentsPage() {
                         onClick: () =>
                           Modal.confirm({
                             title: '撤回 OA 合同审批？',
-                            content: '撤回只对仍在审批中的 OA 流程生效，已完成的审批不能撤回。',
+                            content: '撤回只对仍在审批中的 OA 流程生效，已完成的审批不能撤回',
                             onOk: () => withdrawOaMutation.mutate(record.id),
                           }),
                       })
@@ -1223,7 +1223,7 @@ export default function DocumentsPage() {
                       onClick: () =>
                         Modal.confirm({
                           title: `删除合同 ${record.doc_no}？`,
-                          content: '合同将移入回收站，可在"回收站 → 合同"中恢复。',
+                          content: '合同将移入回收站，可在"回收站 → 合同"中恢复',
                           okButtonProps: { type: 'danger' },
                           onOk: () => deleteMutation.mutate(record.id),
                         }),
@@ -1292,8 +1292,8 @@ export default function DocumentsPage() {
             empty={
               documentsQuery.isSuccess
                 ? canManage
-                  ? '还没有合同，点击「发起审批」填写信息并添加原文件'
-                  : '还没有合同文档。上传合同需要「订单管理」权限，请联系管理员或合同负责人。'
+                  ? '暂无合同，点击「发起审批」填写信息并添加原文件'
+                  : '暂无合同，上传需具备「订单管理」权限'
                 : ''
             }
           />}
@@ -1353,9 +1353,9 @@ export default function DocumentsPage() {
               )}
             />
           </div>
-          {originRow && <p className="workflow-guide">已关联 {originRow.doc_no}，旧版 Word 的数量可能缺少末尾的零。请核对明细和合计数量，上传确认后的最终原件。</p>}
+          {originRow && <p className="workflow-guide">已关联 {originRow.doc_no}，旧版 Word 的数量可能缺少末尾的零。请核对明细和合计数量，上传确认后的最终原件</p>}
           {newContractError && <p role="alert" className="oa-form-error">{newContractError}</p>}
-          {savedNewContract && <p role="status" className="workflow-guide">合同 {savedNewContract.doc_no} 已保存，可以核对审批字段后重试。</p>}
+          {savedNewContract && <p role="status" className="workflow-guide">合同 {savedNewContract.doc_no} 已保存，可以核对审批字段后重试</p>}
           {nativeContract && newTemplate && <>
             <ContractOaFields
               data={{ ...newTemplate, fields: newOaDefinitions, defaults: newOaDefaults }}
@@ -1395,7 +1395,7 @@ export default function DocumentsPage() {
               optionList={[{ value: 'company', label: '我方合同' }, { value: 'customer', label: '客户合同' }]}
             />
             <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginTop: 4 }}>
-              我方合同：使用我方提供的条款版本；客户合同：使用客户提供的条款版本。
+              我方合同：使用我方提供的条款版本；客户合同：使用客户提供的条款版本
             </div>
           </div>
           {!nativeContract && <>
@@ -1450,7 +1450,7 @@ export default function DocumentsPage() {
             <div style={{ marginBottom: 4 }}>
               <span className="crm-help-label">
                 合同原文件（Word / PDF）
-                <HelpTip forLabel="合同原文件" text="我方准备、还没盖章签署的合同文本。客户签回来的那一份叫「签署原件」，两者分开保存。" />
+                <HelpTip forLabel="合同原文件" text="未签署的合同原稿与回签后的「签署原件」分开保存" />
               </span>
             </div>
             {contractFileControl}
@@ -1461,7 +1461,7 @@ export default function DocumentsPage() {
               <div style={{ marginBottom: 4 }}>关联报价（可选）</div>
               <Select
                 style={{ width: '100%' }}
-                placeholder={uploadForm.customer_id ? '这张客户下的报价单' : '先选客户'}
+                placeholder={uploadForm.customer_id ? '该客户的报价单' : '先选客户'}
                 filter={optionMatcher}
                 disabled={Boolean(originRow) || !uploadForm.customer_id}
                 loading={genQuotesQuery.isFetching}
@@ -1498,7 +1498,7 @@ export default function DocumentsPage() {
               />
               <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginTop: 4 }}>
                 合同会钉死这一版：报价之后出 V2、V3 都不会改动已保存的合同。
-                不选也能先备条款，但登记签署前必须补上正式依据。
+                不选也能先备条款，但登记签署前必须补上正式依据
               </div>
             </div>
             {!newTemplate?.fields.length && <div>
@@ -1521,7 +1521,7 @@ export default function DocumentsPage() {
                 'number_method', 'contract_number_rule_type', 'manual_number', 'contract_number', 'number_rule', 'contract_number_rule_fix']}
             /> : <div role="status">
               {contractOaFieldsQuery.isPending ? '正在读取天初 OA 合同模板…' :
-                newTemplate?.message || '暂时无法读取天初 OA 合同模板。可以先保存草稿。'}
+                newTemplate?.message || '暂时无法读取天初 OA 合同模板。可以先保存草稿'}
               {!contractOaFieldsQuery.isPending && <Button onClick={() => void contractOaFieldsQuery.refetch()}>重新读取</Button>}
             </div>}
           </div>}
@@ -1532,10 +1532,10 @@ export default function DocumentsPage() {
         <SectionCard className="auto-height">
         <div style={{ display: 'grid', gap: 14 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--crm-text-3)' }}>
-            <span>同一份资料再存一次会自动成为新版本，旧版本保留可追溯；同一份文件重复保存不会建重复版本。</span>
+            <span>同一份资料再存一次会自动成为新版本，旧版本保留可追溯；同一份文件重复保存不会建重复版本</span>
             <HelpTip
               forLabel="合同资料库"
-              text="公司标准合同 / 月结协议等文件的存放处，不挂客户。业务员下载后按客户填写，再新建合同并发起天初 OA 审批；这里只存档，不参与系统自动生成。"
+              text="公司标准合同 / 月结协议等文件的存放处，不挂客户。业务员下载后按客户填写，再新建合同并发起天初 OA 审批；这里只存档，不参与系统自动生成"
             />
           </div>
           {canUploadTemplateFile ? (
@@ -1597,7 +1597,7 @@ export default function DocumentsPage() {
             </div>
           ) : (
             <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-              上传资料需要「订单管理」和「文件管理」权限；没有权限时只能查看和下载已有资料。
+              上传资料需要「订单管理」和「文件管理」权限；没有权限时只能查看和下载已有资料
             </div>
           )}
           <Table<ContractTemplate>
@@ -1679,7 +1679,7 @@ export default function DocumentsPage() {
                       return (
                         <Popconfirm
                           title="把这份合同资料移入回收站？"
-                          content="原文件会保留，可在回收站恢复。"
+                          content="原文件会保留，可在回收站恢复"
                           onConfirm={() => deleteTemplateMutation.mutate(record.id)}
                         >
                           <button type="button" className="crm-text-action" style={{ color: 'var(--crm-danger)' }}>
@@ -1701,7 +1701,7 @@ export default function DocumentsPage() {
         title={
           <span className="crm-help-label">
             登记回签：{signTarget?.doc_no ?? ''}
-            <HelpTip forLabel="登记回签" text="把客户盖章后寄回的合同扫描件上传归档。回签完成，这份合同才算正式生效。" />
+            <HelpTip forLabel="登记回签" text="把客户盖章后寄回的合同扫描件上传归档。回签完成，这份合同才算正式生效" />
           </span>
         }
         style={{ maxWidth: 'calc(100vw - 32px)' }}
@@ -1719,7 +1719,7 @@ export default function DocumentsPage() {
       >
         <div style={{ display: 'grid', gap: 12 }}>
           <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-            上传或选择双方签好的合同。确认归档后，在合同详情的「签署原件」可以找到这份文件。
+            上传或选择双方签好的合同。确认归档后，在合同详情的「签署原件」可以找到这份文件
           </div>
           {/* 光一个单号不足以确认"签的是哪份"——把客户、合同名、双方主体摆出来对一眼 */}
           <div className="inline-note" style={{ margin: 0, display: 'grid', gap: 2 }}>
@@ -1731,7 +1731,7 @@ export default function DocumentsPage() {
           {/* 光把按钮禁用会变成"点不动也没说为什么"，原因必须写在脸上 */}
           {signNeedsBasis && (
             <div role="alert" style={{ color: 'var(--crm-danger, #d45)', fontSize: 12 }}>
-              这份合同还没绑业务依据，现在归档会被拦。先关掉弹窗，在详情页下方「业务依据」里输入报价单号绑上，再回来归档。
+              归档前请在合同详情的「业务依据」中关联报价
             </div>
           )}
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -1783,17 +1783,17 @@ export default function DocumentsPage() {
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <b>签署视频（选填）</b>
               <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-                {signVideoCount > 0 ? `已登记 ${signVideoCount} 个` : '还没有传'}
+                {signVideoCount > 0 ? `已登记 ${signVideoCount} 个` : '未上传'}
               </span>
             </div>
             <div style={{ fontSize: 12, color: 'var(--crm-text-3)', margin: '4px 0 8px' }}>
-              签约现场录像传上来留档，单个不超过 500 MB。不传也能归档。
+              签约现场录像传上来留档，单个不超过 500 MB。不传也能归档
             </div>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
               <GuardedButton
                 loading={signVideoUploading}
                 disabled={signMutation.isPending || signUploading}
-                blockedReasons={signUploading ? ['签署件正在上传，等它传完再传视频。'] : []}
+                blockedReasons={signUploading ? ['请等待签署件上传完成后再上传视频'] : []}
                 action="上传视频"
                 onClick={() => signVideoInput.current?.click()}
               >上传签约视频</GuardedButton>
@@ -1852,12 +1852,12 @@ export default function DocumentsPage() {
             CRM 关联客户 <strong>{oaStartTarget?.customer_name || '客户名称暂不可显示'}</strong>
           </div>
           <p className="workflow-guide">
-            下方列出天初 OA 合同审批字段。CRM 已有的信息会预填，带 * 的是本次必填项。
+            下方列出天初 OA 合同审批字段。CRM 已有的信息会预填，带 * 的是本次必填项
           </p>
           <div>我方主体：{oaStartTarget?.our_company || '未填写'}</div>
           <div>对方签约主体：{oaStartTarget?.counterparty_name || '未填写'}</div>
           {(!oaStartTarget?.our_company?.trim() || !oaStartTarget?.counterparty_name?.trim()) &&
-            <p className="workflow-guide">这份合同缺少签约主体。请联系管理员补齐信息后再提交。</p>}
+            <p className="workflow-guide">这份合同缺少签约主体。请联系管理员补齐信息后再提交</p>}
           {oaStartTarget && (
             <ContractOaForm
               key={oaStartTarget.id}
@@ -1885,7 +1885,7 @@ export default function DocumentsPage() {
         <div style={{ display: 'grid', gap: 8 }}>
           <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
             作废后不可恢复，已上传或存档的原件仍保留。原因会写进台账和审计，请写清楚真实原因
-            —— 原来这里固定写死「页面作废」，等于什么也没说。
+            —— 原来这里固定写死「页面作废」，等于什么也没说
           </div>
           <TextArea
             placeholder="作废原因（必填）"
@@ -1987,15 +1987,15 @@ export default function DocumentsPage() {
                 <span style={DETAIL_ROW_LABEL}>
                   <span className="crm-help-label">
                     签署原件
-                    <HelpTip forLabel="签署原件" text="客户盖章后寄回、登记回签时上传的那一份。它是合同生效的凭据，不能拿未签原稿代替。" />
+                    <HelpTip forLabel="签署原件" text="请上传客户盖章后的回签件，未签署的原稿不可替代" />
                   </span>
                 </span>
                 <div style={{ display: 'grid', gap: 6 }}>
                   {signedFiles.length === 0 ? (
                     <span style={{ color: 'var(--crm-danger, #d45)', fontSize: 12 }}>
                       {detail.status === 'signed'
-                        ? '没有找到签署原件：登记时挂上的文件可能已被删除或解绑。不能拿未签原稿当签署件用，请向经手人确认原件去向。'
-                        : '还没有登记签署。'}
+                        ? '没有找到签署原件：登记时挂上的文件可能已被删除或解绑。不能拿未签原稿当签署件用，请向经手人确认原件去向'
+                        : '尚未签署'}
                     </span>
                   ) : (
                     signedFiles.map((row) => (
@@ -2023,14 +2023,14 @@ export default function DocumentsPage() {
                     签署视频
                     <HelpTip
                       forLabel="签署视频"
-                      text="点「上传视频」选文件，直接传进 CRM（单个不超过 500 MB），传完自动登记，点「播放」就能看。历史上登记过的共享路径（反斜杠开头）浏览器打不开，只能复制到资源管理器里粘。"
+                      text="视频上传后自动登记，单个文件不超过 500 MB。历史共享路径请复制到文件资源管理器打开"
                     />
                   </span>
                 </span>
                 <div style={{ display: 'grid', gap: 8, minWidth: 0 }}>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
                     <span style={{ fontSize: 13, color: mediaLinks.length ? 'var(--crm-text-2)' : 'var(--crm-text-3)' }}>
-                      {mediaLinks.length ? `已登记 ${mediaLinks.length} 条录像` : '还没有登记签约录像'}
+                      {mediaLinks.length ? `已登记 ${mediaLinks.length} 条录像` : '暂无签约录像'}
                     </span>
                     {canManage && (
                       <>
@@ -2125,7 +2125,7 @@ export default function DocumentsPage() {
                     ))}
                   </ul>
                 ) : (detail.dingtalk_oa_row?.status ?? approvalSnapshot?.status) === 'rejected' && (
-                  <p className="workflow-guide">CRM 还没有收到处理意见，可到天初 OA 查看。</p>
+                  <p className="workflow-guide">处理意见待同步，可在天初 OA 查看</p>
                 ))}
               </div>
             )}

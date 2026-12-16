@@ -59,7 +59,7 @@ export default function ContractDocsPanel({
   quoteId,
   title = '合同文档',
   pageSize = 5,
-  empty = '还没有挂着这家客户的合同文档',
+  empty = '该客户暂无关联合同',
   style,
   boxed = true,
 }: Props) {
@@ -107,7 +107,7 @@ export default function ContractDocsPanel({
         }}
       >
         <span>
-          {empty}。如果合同是从订单发起的、当时没关联报价，按报价筛就看不到。
+          {empty}，按报价筛选时仅显示已关联该报价的合同
         </span>
         <Link to="/documents">
           <Button size="small" theme="borderless">
@@ -168,7 +168,7 @@ export default function ContractDocsPanel({
     <>
       {query.isError && (
         <div role="alert">
-          关联合同加载失败。
+          关联合同加载失败
           <Button size="small" theme="borderless" loading={query.isFetching}
             onClick={() => void query.refetch()}>重试</Button>
         </div>

@@ -78,3 +78,35 @@ def test_free_replacement_requires_parent_case_and_zero_goods():
     for change in (dict(link_o_id=42),dict(as_id=None),dict(type="普通订单"),dict(items=[dict(amount=1)]),
                    dict(free_amount=34),dict(paid_amount=1),dict(freight=2),dict(currency="USD")):
         assert not replacement_only(dict(row,**change))
+
+
+@pytest.mark.anyio
+async def test_merged_reversal_repeat_and_late_parent(board):
+    db, session = board
+    pay = dict(status="Confirmed", is_order_pay=True, o_id=42)
+    row = dict(o_id=42, shop_id=1001, type="普通订单,供销Plus", status="Sent", is_merge=True,
+               is_split=True, l_id="tracking", pay_amount=114, paid_amount=114,
+               items=[dict(amount=38, raw_so_id="one") for _ in range(3)],
+               pays=[dict(pay, pay_id=i+1, amount=v, pay_date=f"2026-12-03 14:19:0{i}")
+                     for i, v in enumerate([114, -114, 114, -114, 114])])
+    evidence = split_evidence(row)
+    child = JstOrder(order_id=42, ordered_at=DAY8, synced_at=NOW,
+                     payload=dict(evidence, shop_id='1001', status='Sent', is_split=True,
+                                  amount='114', paid_amount='114'))
+    db.add(child)
+    await _seed(db, session, 42, o_id=42, order_type='供销Plus', l_id='tracking')
+
+    async def total():
+        db.commit()
+        result = await service.daily_board(session, start=DAY8, end=DAY9)
+        return Decimal(result['supply']['total_goods_amount'])
+
+    assert await total() == 114
+    child.payload = dict(child.payload, **split_evidence(row))
+    assert await total() == 114
+    db.add(JstOrder(order_id=43, ordered_at=DAY8, synced_at=NOW,
+                    payload=dict(source_group=evidence["source_group"], status="Sent", amount="114")))
+    await _seed(db, session, 43, o_id=43, order_type='供销Plus', l_id='parent')
+    assert await total() == 114
+    child.payload = dict(child.payload, original_order_id=43)
+    assert await total() == 114

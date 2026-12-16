@@ -72,7 +72,7 @@ function resolveContext(pathname: string): PageContext {
   const byList: Array<[RegExp, PageContext]> = [
     [/^\/workbench/, { title: '工作台', questions: ['今天有哪些待办？', '哪些客户需要跟进？'] }],
     [/^\/customers/, { title: '客户中心', questions: ['我手上有哪些客户很久没跟进了？', '怎么查一个客户的跟进记录和待办？'] }],
-    [/^\/leads/, { title: '线索中心', questions: ['有哪些新线索还没分配？'] }],
+    [/^\/leads/, { title: '线索中心', questions: ['哪些新线索尚未分配？'] }],
     [/^\/quotes/, { title: '报价中心', questions: ['有哪些报价还在等审批？'] }],
     [/^\/orders/, { title: '订单中心', questions: ['怎么查看聚水潭订单？'] }],
     [/^\/(?:pricing|prices)(?:\/|$)/, { title: '核价', questions: ['帮我核价，我需要提供哪些信息？'] }],
@@ -400,7 +400,7 @@ export default function CopilotDrawer() {
           )}
           {detailQuery.isError && (
             <div role="alert" style={{ marginBottom: 12 }}>
-              会话加载失败，重试后可查看消息和待确认操作。
+              会话加载失败，重试后可查看消息和待确认操作
               <Button size="small" theme="borderless" loading={detailQuery.isFetching} onClick={() => void detailQuery.refetch()}>
                 重试
               </Button>
@@ -471,10 +471,10 @@ export default function CopilotDrawer() {
 
           {attempt && !sending && (
             <div role="status" style={{ marginBottom: 12 }}>
-              {recovery.isError ? '暂时查不到这次提问的状态。'
-                : recoveryStatus === 'done' ? '已找回这次回复，可继续提问。'
-                  : recoveryStatus === 'interrupted' ? '这次提问已中断，已保存的内容可在上方查看。'
-                    : recoveryStatus === 'not_received' ? '暂未查到这次提问，可用原编号重试。'
+              {recovery.isError ? '暂时查不到这次提问的状态'
+                : recoveryStatus === 'done' ? '已找回这次回复，可继续提问'
+                  : recoveryStatus === 'interrupted' ? '这次提问已中断，已保存的内容可在上方查看'
+                    : recoveryStatus === 'not_received' ? '暂未查到这次提问，可用原编号重试'
                       : '正在核对这次提问的状态…'}
               {recovery.isError && <Button size="small" onClick={() => void recovery.refetch()}>重新查询</Button>}
               {!recovery.isError && recoveryStatus === 'not_received' && (

@@ -85,7 +85,7 @@ export default function SurveyResultsPanel({ userId, personal = false }: { userI
 
   return (
     <section className="analytics-view satisfaction-results" aria-label="客户满意度">
-      {personal && <p className="analytics-scope-note">仅显示通过你的专属链接提交的客户评价。</p>}
+      {personal && <p className="analytics-scope-note">仅显示通过你的专属链接提交的客户评价</p>}
       <div className="toolbar">
         <label>统计月份 <input type="month" value={month} onChange={(event) => {
           if (!event.target.value) return

@@ -50,9 +50,9 @@ export default function JstQuoteLink({ root }: { root: string }) {
   if (!query.data) return null
   const { linked, candidates } = query.data
   if (query.data.notice) return <p className="jst-orders-muted">{query.data.notice}</p>
-  if (!linked && !candidates.length) return <p className="jst-orders-muted">当前没有可查看的成交报价。</p>
+  if (!linked && !candidates.length) return <p className="jst-orders-muted">当前没有可查看的成交报价</p>
   return <SectionCard title={linked ? '成交报价' : '待确认报价'}>
-    {query.data.missing_items && <p className="jst-orders-muted">聚水潭原订单缺少商品明细，暂时无法核对报价。</p>}
+    {query.data.missing_items && <p className="jst-orders-muted">聚水潭原订单缺少商品明细，暂时无法核对报价</p>}
     {(linked ? [linked] : candidates).map(item => {
       const title = `${item.quote_no} · V${item.version_no}`
       return <div key={item.version_id} style={{display:'flex', alignItems:'center', gap:16, flexWrap:'wrap', padding:'6px 0'}}>
@@ -72,7 +72,7 @@ export default function JstQuoteLink({ root }: { root: string }) {
           !item.discount_alert && !item.discount_review && can('order:manage') && <Button size="small" disabled={confirm.isPending}
           onClick={() => Modal.confirm({
             title: `将订单 ${root} 关联到 ${title}？`,
-            content: '确认后，所有出库批次共用这版报价。不会修改聚水潭订单或应收金额。',
+            content: '确认后，所有出库批次共用这版报价。不会修改聚水潭订单或应收金额',
             okText: '确认关联', cancelText: '取消', onOk: () => confirm.mutateAsync(item.version_id).then(() => undefined),
           })}>关联这版</Button>}
       </div>

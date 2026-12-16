@@ -12,8 +12,8 @@ type Attempt = {
 function confirmOriginal(): Promise<boolean> {
   return new Promise((resolve) => {
     Modal.confirm({
-      title: '先核对上一次提交',
-      content: '上次保存的结果还没有确认。这次修改的内容会留在表单里。先用原来填写的内容核对上一次保存，确认后再提交现在的内容。',
+      title: '核对上次提交',
+      content: '上次保存结果暂未确认，请先核对原提交记录，再提交本次修改。当前表单内容将保留',
       okText: '核对原提交',
       cancelText: '返回编辑',
       onOk: () => resolve(true),
@@ -37,7 +37,7 @@ export function hasPendingCreate(url: string, sourceId?: number | string): boole
 
 export async function createWithRetry<T>(url: string, payload: object | null, sourceId?: number | string): Promise<T> {
   const user = useAuthStore.getState().user
-  if (!user) throw new Error('登录信息尚未加载，请稍后再试。')
+  if (!user) throw new Error('登录信息尚未加载，请稍后再试')
   const epoch = currentAuthEpoch()
   const storageKey = attemptStorageKey(user.id, url, sourceId)
   const body = payload === null ? null : JSON.stringify(payload)
@@ -55,9 +55,9 @@ export async function createWithRetry<T>(url: string, payload: object | null, so
       attempt = null
     }
   } catch {
-    throw new Error('浏览器无法保存防重复编号，本次未提交。')
+    throw new Error('浏览器无法保存防重复编号，本次未提交')
   }
-  if (!attempt) throw new Error('没有待核对的提交，请刷新列表。')
+  if (!attempt) throw new Error('没有待核对的提交，请刷新列表')
   const clear = () => {
     try {
       const raw = sessionStorage.getItem(storageKey)
@@ -69,8 +69,8 @@ export async function createWithRetry<T>(url: string, payload: object | null, so
     }
   }
   const changed = body !== null && attempt.body !== body
-  if (changed && !(await confirmOriginal())) throw new Error('已返回编辑，上一次提交仍待核对。')
-  if (currentAuthEpoch() !== epoch) throw new Error('登录状态已变化，请重新打开表单。')
+  if (changed && !(await confirmOriginal())) throw new Error('已返回编辑，上一次提交仍待核对')
+  if (currentAuthEpoch() !== epoch) throw new Error('登录状态已变化，请重新打开表单')
   const record = JSON.parse(attempt.body)
   let result: T
   try {
@@ -85,24 +85,24 @@ export async function createWithRetry<T>(url: string, payload: object | null, so
       // 40902：这把编号对应的上一次提交「没有正常结束」（超时/进程崩溃被后端标成失败），
       // 或者同键内容不一致。两种情况都意味着编号已作废、永远核对不成功。
       // 以前只在「非核对模式」下清编号，核对模式里会被这个 409 一直挡住：
-      // 点一次弹一次「先核对上一次提交」，核对又失败 —— 用户彻底建不了东西。
+      // 点一次弹一次「核对上次提交」，核对又失败 —— 用户彻底建不了东西。
       // 现在统一清掉；结果仍未知，须先由用户核对列表再决定是否重新提交。
       if (error.code === 40902) {
         clear()
-        throw new Error('上一次提交结果仍未知，无法继续自动核对。已解除本次提交阻塞，当前表单内容保留。请先到列表确认是否已建成，确认没有后再重新提交。')
+        throw new Error('上次提交结果未知，表单内容已保留。请在列表确认记录未创建后再提交')
       }
       // 40901：同一把编号还在服务器处理中，编号仍有效，保留着等用户稍后重试。
       if (error.code === 40901) {
-        throw new Error('上一次提交还在服务器处理中，请等几秒再点一次，先不要改动表单内容。')
+        throw new Error('上次提交正在处理中，请保留表单内容并稍后重试')
       }
       if (!recovering) {
         clear()
         throw error
       }
     }
-    throw new Error('暂未确认这次保存的结果。请保留原表单并再次保存，系统会用同一个编号核对。')
+    throw new Error('保存结果暂未确认，请保留表单内容并再次保存，系统将按原编号核对')
   }
   clear()
-  if (changed) throw new Error('上一次保存已确认。请先在列表核对原记录，再决定是否新建当前内容。')
+  if (changed) throw new Error('上一次保存已确认。请先在列表核对原记录，再决定是否新建当前内容')
   return result
 }

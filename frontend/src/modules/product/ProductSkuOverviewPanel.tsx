@@ -422,7 +422,7 @@ export default function ProductSkuOverviewPanel() {
           onClick: () => { if (row) openSku(row) },
           style: { cursor: 'pointer' },
         })}
-        empty={emptyText(query, hasFilter ? '没有符合筛选条件的 SKU' : '还没有 SKU 资料')}
+        empty={emptyText(query, hasFilter ? '没有符合筛选条件的 SKU' : '暂无 SKU 资料')}
         scroll={{ x: 1770, y: 'calc(100vh - 470px)' }}
         pagination={{
           currentPage: page,

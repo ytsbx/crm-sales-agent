@@ -42,9 +42,9 @@ export function useCustomerClaim(ids: number[]) {
         <Button size="small" theme="borderless" onClick={() => void query.refetch()}>重试</Button></>} />
     : <Banner type="info" closeIcon={null} description={ready && plan ? <>
         <strong>本次关联 {plan.selected + plan.history} 批出库</strong>
-        <div>已选 {plan.selected} 批，另有 {plan.history} 批未关联的历史出库。已有客户的记录保持不变。</div>
-        {!!(plan.buyers || plan.distributors) && <div>确认后，相同{label}编号的后续订单将自动关联到该客户。</div>}
-        {!!plan.unkeyed && <div>其中 {plan.unkeyed} 批缺少编号，仅关联所选记录。</div>}
+        <div>已选 {plan.selected} 批，另有 {plan.history} 批未关联的历史出库。已有客户的记录保持不变</div>
+        {!!(plan.buyers || plan.distributors) && <div>确认后，相同{label}编号的后续订单将自动关联到该客户</div>}
+        {!!plan.unkeyed && <div>其中 {plan.unkeyed} 批缺少编号，仅关联所选记录</div>}
       </> : '正在核对历史出库数量…'} />
   return { ready, confirm, notice, version: plan?.version, refresh: query.refetch }
 }

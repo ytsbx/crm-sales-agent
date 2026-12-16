@@ -133,7 +133,7 @@ function SurveyForm({ token, survey }: { token: string; survey: Survey }) {
         </fieldset>
         <footer className="satisfaction-footer">
           {submission.isError && <p role="alert">{submission.error.message}</p>}
-          <p className="satisfaction-footer-note">感谢您的时间，每一份反馈都很重要。</p>
+          <p className="satisfaction-footer-note">感谢您的时间，每一份反馈都很重要</p>
           <button type="submit" disabled={submission.isPending}>
             {submission.isPending ? '提交中' : submission.isError ? '重试提交' : '提交评价'}
           </button>

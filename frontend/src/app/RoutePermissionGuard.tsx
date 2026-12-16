@@ -56,11 +56,11 @@ export default function RoutePermissionGuard() {
         <div className="permission-denied-title">没有访问「{label}」的权限</div>
         <p className="permission-denied-body">
           你的账号当前没有开通这个模块的权限（也可能是刚被收回）。
-          这不是系统故障 —— 该功能存在，只是你这个角色看不到它。
+          当前角色无权访问此功能
         </p>
         <p className="permission-denied-hint">
           需要用的话，请找管理员在「系统设置 › 角色与数据范围」里给你所在的角色勾上；
-          权限改完「刷新本页」即可生效，不需要重新登录。
+          权限改完「刷新本页」即可生效，不需要重新登录
         </p>
         <div className="permission-denied-actions">
           <Link to="/workbench">

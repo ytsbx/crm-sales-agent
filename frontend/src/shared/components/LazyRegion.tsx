@@ -192,7 +192,7 @@ export function LazyRegion<P extends object>({
       setExhausted(failuresRef.current >= 3)
       setNote(
         !isGone && failuresRef.current >= 2
-          ? '试着又取了一次还是没成。如果系统刚更新过，刷新页面才能拿到新的代码（未提交的内容会丢）。'
+          ? '试着又取了一次还是没成。如果系统刚更新过，刷新页面才能拿到新的代码（未提交的内容会丢）'
           : null,
       )
       setPhase('failed')
@@ -224,7 +224,7 @@ export function LazyRegion<P extends object>({
     failuresRef.current += 1
     setGone(false)
     setExhausted(failuresRef.current >= 3)
-    setNote('这一块内容自己在渲染时出错了，可以点「重新加载这一块」重挂一次。')
+    setNote('当前区域加载失败，请重新加载')
     setPhase('failed')
   }, [])
 
@@ -274,13 +274,13 @@ function RegionErrorUI({
   const suggestReload = gone || exhausted
   return (
     <div className="lazy-region-error" role="alert">
-      <div>{gone ? `${label}在当前版本里已经没有了。` : `${label}没能加载出来。`}</div>
+      <div>{gone ? `${label}在当前版本里已经没有了` : `${label}没能加载出来`}</div>
       <div className="lazy-region-hint">
         {gone
-          ? '这块内容的代码已经被新版本替换掉了，点重试不会成功 —— 需要刷新页面才能拿到新版本。页面其他内容、以及你已经填的东西都还在。'
+          ? '这块内容的代码已经被新版本替换掉了，点重试不会成功 —— 需要刷新页面才能拿到新版本。页面其他内容、以及你已经填的东西都还在'
           : suggestReload
-            ? '连着取了几次都没成。刷新页面能拿到最新的代码，但你没提交的内容会丢。页面其他内容、以及你已经填的东西都还在。'
-            : '可能是网络暂时不通，或者系统刚更新过。页面其他内容、以及你已经填的东西都还在，不用整页刷新。'}
+            ? '连着取了几次都没成。刷新页面能拿到最新的代码，但你没提交的内容会丢。页面其他内容、以及你已经填的东西都还在'
+            : '请重试，已填写的内容将保留'}
       </div>
       {note && !suggestReload && <div className="lazy-region-hint">{note}</div>}
       <div>

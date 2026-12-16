@@ -78,15 +78,15 @@ export default function LibraryPage() {
     <div className="page-container">
       <PageHeader
         title="资料库"
-        subtitle="培训资料集中存放；上传后全公司有资料查看权限的同事都能下载。删除的资料会进回收站，可恢复。"
+        subtitle="培训资料集中存放；上传后全公司有资料查看权限的同事都能下载。删除的资料会进回收站，可恢复"
       />
       <Modal title={linkedMaterial?.title ?? '查看资料'} visible={materialParam !== null}
         onCancel={() => setSearchParams((current) => { const next = new URLSearchParams(current); next.delete('material'); return next }, { replace: true })}
         footer={null} width={560}>
-        {materialId === null ? <p>资料链接无效，请重新打开。</p>
+        {materialId === null ? <p>资料链接无效，请重新打开</p>
           : materialsQuery.isPending ? <p>正在读取资料…</p>
-          : materialsQuery.isError ? <p>读取资料失败。<Button onClick={() => void materialsQuery.refetch()}>重试</Button></p>
-          : !linkedMaterial ? <p>资料已删除或当前账号无权查看。</p>
+          : materialsQuery.isError ? <p>读取资料失败<Button onClick={() => void materialsQuery.refetch()}>重试</Button></p>
+          : !linkedMaterial ? <p>资料已删除或当前账号无权查看</p>
           : <div style={{ display: 'grid', gap: 12 }}>
             <p>版本：{linkedMaterial.version} · 上传人：{linkedMaterial.uploader_name ?? '未记录'}</p>
             <p>{linkedMaterial.file?.file_name ?? '未关联文件'}</p>
@@ -98,10 +98,10 @@ export default function LibraryPage() {
       <SectionCard className="auto-height">
         <div style={{ display: 'grid', gap: 14 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--crm-text-3)' }}>
-            <span>支持 PDF / Word / PPT / Excel / 图片 / 文本 / ZIP，单个文件不超过系统上传上限。</span>
+            <span>支持 PDF / Word / PPT / Excel / 图片 / 文本 / ZIP，单个文件不超过系统上传上限</span>
             <HelpTip
               forLabel="资料库"
-              text="这里放培训课件、产品资料、流程说明等内部资料；合同模板和月结协议在「合同管理 → 合同资料库」里，不混在一起。删除只移入回收站，原文件会保留。"
+              text="这里放培训课件、产品资料、流程说明等内部资料；合同模板和月结协议在「合同管理 → 合同资料库」里，不混在一起。删除只移入回收站，原文件会保留"
             />
           </div>
 
@@ -151,9 +151,9 @@ export default function LibraryPage() {
                 disabled={!title.trim() || !file || saveMutation.isPending}
                 blockedReasons={
                   !title.trim()
-                    ? ['请先填写资料名称（选文件后会自动带出，可再改）。']
+                    ? ['请先填写资料名称（选文件后会自动带出，可再改）']
                     : !file
-                      ? ['请先点「选择文件」挑一份要上传的资料。']
+                      ? ['请先点「选择文件」挑一份要上传的资料']
                       : []
                 }
                 onClick={() => saveMutation.mutate()}
@@ -163,7 +163,7 @@ export default function LibraryPage() {
             </div>
           ) : (
             <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-              上传资料需要「订单管理」和「文件管理」权限；没有权限时只能查看和下载已有资料。
+              上传资料需要「订单管理」和「文件管理」权限；没有权限时只能查看和下载已有资料
             </div>
           )}
 
@@ -241,7 +241,7 @@ export default function LibraryPage() {
                       {canDelete(record) && (
                         <Popconfirm
                           title="把这份资料移入回收站？"
-                          content="原文件会保留，可在回收站恢复。"
+                          content="原文件会保留，可在回收站恢复"
                           onConfirm={() => deleteMutation.mutate(record.id)}
                         >
                           <button type="button" className="crm-text-action" style={{ color: 'var(--crm-danger)' }}>

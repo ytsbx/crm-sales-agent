@@ -118,7 +118,7 @@ export default function ProductDetailPage() {
       <div className="page-container">
         <EmptyState
           title="产品不存在或已下线"
-          hint="可能是链接里的产品编号有误，或这条产品已从产品库移除；回产品列表重新选择即可。"
+          hint="可能是链接里的产品编号有误，或这条产品已从产品库移除；回产品列表重新选择即可"
         />
         <div style={{ display: 'flex', justifyContent: 'center', paddingBottom: 24 }}>
           <Button type="primary" theme="solid" onClick={() => navigate('/products')}>返回产品列表</Button>
@@ -343,7 +343,7 @@ export default function ProductDetailPage() {
         title="规格 SKU"
       >
         <div style={{ color: 'var(--crm-text-2)', fontSize: 13, marginBottom: 12 }}>
-          CRM 维护内箱箱规、外箱箱规和装箱数。已同步商品的基础资料、单件净重、库存和备注来自聚水潭。
+          CRM 维护内箱箱规、外箱箱规和装箱数。已同步商品的基础资料、单件净重、库存和备注来自聚水潭
         </div>
         {packingSku && <SkuPackingEditor sku={packingSku} close={() => setPackingSku(null)} />}
         <Table<SkuWithWarehouses>

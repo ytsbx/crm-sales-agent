@@ -135,7 +135,7 @@ export default function CompanySubjectsPanel() {
 
   const submit = async () => {
     if (!form.name.trim()) {
-      Toast.warning('公司全称必须填：合同抬头上没有全称就没法用')
+      Toast.warning('请填写合同抬头所需的公司全称')
       return
     }
     const payload: CompanySubjectInput = {
@@ -228,8 +228,8 @@ export default function CompanySubjectsPanel() {
             title={row.status === 'active' ? '停用这个主体？' : '重新启用这个主体？'}
             content={
               row.status === 'active'
-                ? '停用后合同页不再出现在下拉里，已导出的合同不受影响。'
-                : '启用后合同页可以重新选到这一家。'
+                ? '停用后合同页不再出现在下拉里，已导出的合同不受影响'
+                : '启用后合同页可以重新选到这一家'
             }
             onConfirm={() => statusMutation.mutate(row)}
           >
@@ -270,7 +270,7 @@ export default function CompanySubjectsPanel() {
         size="small"
         empty={
           <div style={{ padding: '24px 0', color: 'var(--crm-text-3)', fontSize: 13 }}>
-            还没有签约主体。点右上角「新增主体」，或让管理员跑一次《公司主体信息》导入。
+            暂无签约主体，请新增主体或联系管理员导入公司主体信息
           </div>
         }
       />

@@ -74,6 +74,7 @@ class LeadConvert(BaseModel):
     #: 新客户直接分级（2026-12-08 主人口径：转客户时就把等级带上，省得建完再回客户中心改）。
     level: str | None = Field(default=None, max_length=16)
     create_contact: bool = True
+    contact_preview: str | None = Field(default=None, max_length=64)
     reuse_contact_id: int | None = None
     """**复用**这个已经挂在目标客户下的联系人，不再新建一条。
 

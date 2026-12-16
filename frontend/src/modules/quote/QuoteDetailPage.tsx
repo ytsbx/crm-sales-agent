@@ -115,12 +115,12 @@ const QUOTE_FREIGHT_PAYERS = [
   { value: 'customer', label: '客户承担' },
   { value: 'company', label: '公司承担' },
 ]
-const QUOTE_FREIGHT_GUIDE = '客户接受报价后，请在聚水潭录单时核对运费。'
+const QUOTE_FREIGHT_GUIDE = '客户接受报价后，请在聚水潭录单时核对运费'
 
 function quoteFreightHint(payer: QuoteFreightPayer) {
-  if (payer === 'company') return '公司预计运费从整单预计利润中扣除，客户运费为 0 元。'
-  if (payer === 'customer') return '填写约定向客户收取的运费，计入报价应付合计。'
-  return '请选择承担方，再填写运费。没有运费时选公司承担并填 0。'
+  if (payer === 'company') return '公司预计运费从整单预计利润中扣除，客户运费为 0 元'
+  if (payer === 'customer') return '填写约定向客户收取的运费，计入报价应付合计'
+  return '请选择承担方，再填写运费。没有运费时选公司承担并填 0'
 }
 
 function quoteFreightFields(payer: QuoteFreightPayer, amount: string) {
@@ -605,11 +605,11 @@ export default function QuoteDetailPage() {
   const versionEditBlockedReason = !version || !canManage
     ? ''
     : !isCurrentVersion
-      ? `历史版本（V${version.version_no}）不能再提交审批、录入明细或加费用；要改请切到当前版本或新建一版。`
+      ? `历史版本（V${version.version_no}）不能再提交审批、录入明细或加费用；要改请切到当前版本或新建一版`
       : version.sent_at
-        ? '已发送给客户，明细和费用不可改（运费例外）；要改请新建一版。'
+        ? '已发送给客户，明细和费用不可改（运费例外）；要改请新建一版'
         : version.approval_status === 'approved'
-          ? `${confirmedVersionLabel}，明细和费用不可改（运费例外）；要改请新建一版。`
+          ? `${confirmedVersionLabel}，明细和费用不可改（运费例外）；要改请新建一版`
           : ''
 
   // A09 后半：草稿版本检测"价格已有更新"（系统带价的明细与当前适用价比对）
@@ -688,7 +688,7 @@ export default function QuoteDetailPage() {
       if (requestKey && error instanceof ApiError && (error.status === 400 || error.status === 422)) {
         sessionStorage.removeItem(versionAttemptKey)
       } else if (requestKey && (!(error instanceof ApiError) || !error.status || error.status >= 500 || error.status === 409)) {
-        Toast.error('暂未确认创建结果。请再点「新建版本」找回上次结果。')
+        Toast.error('创建结果待确认，请再次点击「新建版本」查询')
         return
       }
       Toast.error(error.message)
@@ -704,7 +704,7 @@ export default function QuoteDetailPage() {
         sessionStorage.setItem(versionAttemptKey, requestKey)
       }
     } catch {
-      Toast.error('暂时无法保存提交编号，请刷新后重试。')
+      Toast.error('暂时无法保存提交编号，请刷新后重试')
       return
     }
     versionMutation.mutate(requestKey)
@@ -754,7 +754,7 @@ export default function QuoteDetailPage() {
   function submitSend() {
     setSendTouched(true)
     if (!sendForm.receiver.trim()) {
-      Toast.error('请填写发给了谁（可从客户联系人里选，也可以手填）')
+      Toast.error('请选择或填写接收人')
       return
     }
     sendMutation.mutate()
@@ -878,7 +878,7 @@ export default function QuoteDetailPage() {
       <div className="page-container">
         <EmptyState
           title={quoteLoadFailed ? '报价加载失败' : '报价单不存在或无权查看'}
-          hint={quoteLoadFailed ? '请重试加载这张报价。' : '请核对报价链接，或回报价中心重新选择。'}
+          hint={quoteLoadFailed ? '请重试加载这张报价' : '请核对报价链接，或回报价中心重新选择'}
         />
         <div style={{ display: 'flex', justifyContent: 'center', paddingBottom: 24 }}>
           {quoteLoadFailed && <Button type="primary" theme="solid" onClick={() => void failedQuoteQuery.refetch()}>重试</Button>}
@@ -929,11 +929,11 @@ export default function QuoteDetailPage() {
   /** 运费未确认的人话原因（后端给）；有值就要一直显示 */
   const freightUnconfirmed = detail.freight_unconfirmed_reason ?? null
   const pdfBlockedReasons = version.approval_status !== 'approved'
-    ? [version.approval_status === 'pending' ? '审批通过后可下载报价 PDF。' : '请先确认报价。']
+    ? [version.approval_status === 'pending' ? '审批通过后可下载报价 PDF' : '请先确认报价']
     : [
-        ...(detail.cost_problems?.length ? ['请先补齐报价成本。'] : []),
-        ...(!version.sent_at && detail.master_warnings?.length ? ['请先补齐商品资料。'] : []),
-        ...(freightUnconfirmed ? ['请先确认运费。'] : []),
+        ...(detail.cost_problems?.length ? ['请先补齐报价成本'] : []),
+        ...(!version.sent_at && detail.master_warnings?.length ? ['请先补齐商品资料'] : []),
+        ...(freightUnconfirmed ? ['请先确认运费'] : []),
       ]
   const downloadCurrentPdf = () => void showDownloadResult(
     downloadQuotePdf(version.id, `${quote.quote_no}-V${version.version_no}.pdf`),
@@ -1111,7 +1111,7 @@ export default function QuoteDetailPage() {
       title: (
         <span className="crm-help-label">
           利润率
-          <HelpTip forLabel="利润率" text="单件毛利 ÷ 单件报价（不含运费）。头部的毛利率是整单合计口径，两者算法相同、取数范围不同。" />
+          <HelpTip forLabel="利润率" text="单件毛利 ÷ 单件报价（不含运费）。头部的毛利率是整单合计口径，两者算法相同、取数范围不同" />
         </span>
       ),
       dataIndex: 'profit_rate_snapshot',
@@ -1235,7 +1235,7 @@ export default function QuoteDetailPage() {
               element: (
                 <Popconfirm
                   title="确认撤回当前版本的报价审批？"
-                  content="撤回后本次审批结束，报价回到草稿；需要审批时须重新提交。"
+                  content="撤回后本次审批结束，报价回到草稿；需要审批时须重新提交"
                   onConfirm={() => withdrawMutation.mutate()}
                   disabled={withdrawMutation.isPending}
                 >
@@ -1467,19 +1467,19 @@ export default function QuoteDetailPage() {
         )}
 
         {isCurrentVersion && detail.version_order_cancelled && (
-          <p className="workflow-guide">此版原关联的订单已取消。需要重新报价时，请新建报价版本。</p>
+          <p className="workflow-guide">此版原关联的订单已取消。需要重新报价时，请新建报价版本</p>
         )}
         {rejection && (
           <div className="workflow-next quote-approval-rejection">
             <div>
               <strong>报价审批已拒绝</strong>
-              <p className="quote-approval-opinion">{rejectionRecord?.comment?.trim() || '审批人未填写意见。'}</p>
+              <p className="quote-approval-opinion">{rejectionRecord?.comment?.trim() || '审批人未填写意见'}</p>
               {rejectionRecord && (
                 <p className="workflow-guide">
                   {[rejectionRecord.approver_name, formatBeijingTime(rejectionRecord.created_at)].filter(Boolean).join(' · ')}
                 </p>
               )}
-              {isCurrentVersion && canManage && !hasActiveOrder && <p className="workflow-guide">新建版本后，在新版修改并重新提交审批。</p>}
+              {isCurrentVersion && canManage && !hasActiveOrder && <p className="workflow-guide">新建版本后，在新版修改并重新提交审批</p>}
             </div>
             {!isCurrentVersion && quote.current_version_id && allVersionIds.includes(quote.current_version_id) && (
               <Button theme="outline"
@@ -1523,10 +1523,10 @@ export default function QuoteDetailPage() {
           <div className={guideTodo.key === 'approval_pending' ? 'quote-todo-row quote-approval-stage' : 'quote-todo-row'}>
             <span className="quote-todo-reason">
               {guideTodo.key === 'submit_approval' && (!canManage || !editable)
-                ? '这一版报价尚未确认。'
+                ? '这一版报价尚未确认'
                 : guideTodo.key === 'approval_pending' && assignedApprover
-                  ? `当前由「${assignedApprover}」处理。`
-                  : guideTodo.stage === 'cost' ? '补齐成本后才能继续确认报价。' : guideTodo.reason}
+                  ? `当前由「${assignedApprover}」处理`
+                  : guideTodo.stage === 'cost' ? '补齐成本后才能继续确认报价' : guideTodo.reason}
             </span>
             {guideTodo.key !== 'freight_unconfirmed' && guideTodo.anchor && guideTodo.anchor !== 'quote-items' && (
               <span className="quote-todo-side">
@@ -1583,7 +1583,7 @@ export default function QuoteDetailPage() {
         <TextArea aria-label="本版交付条款" rows={4} value={deliveryTermsDraft?.text ?? ''}
           onChange={(text) => setDeliveryTermsDraft((draft) => draft ? { ...draft, text } : null)}
           disabled={saveDeliveryTerms.isPending} />
-        <p className="settings-help">最多 128 个字。交付条款会显示在对客报价单，运费金额在费用项中填写。</p>
+        <p className="settings-help">最多 128 个字。交付条款会显示在对客报价单，运费金额在费用项中填写</p>
       </Modal>
 
       <Modal
@@ -1616,7 +1616,7 @@ export default function QuoteDetailPage() {
           onChange={(text) => setPaymentTermsDraft((draft) => draft ? { ...draft, text } : null)}
         />
         <p className="settings-help" id="quote-payment-terms-help">
-          仅修改这版报价，所填内容会出现在对客报价单上。最多 {PAYMENT_TERMS_MAX_LENGTH} 个字。
+          仅修改这版报价，所填内容会出现在对客报价单上。最多 {PAYMENT_TERMS_MAX_LENGTH} 个字
         </p>
       </Modal>
       <Modal
@@ -1633,13 +1633,13 @@ export default function QuoteDetailPage() {
         onOk={() => { if (!deleteMutation.isPending) deleteMutation.mutate() }}
       >
         删除的是整张报价单，包含所有版本，不是仅删除当前查看的版本。
-        删除后将从报价列表移除，历史版本和审计记录仍保留。已关联订单，或已有版本发送、被客户接受/拒绝的报价不能删除。
+        删除后将从报价列表移除，历史版本和审计记录仍保留。已关联订单，或已有版本发送、被客户接受/拒绝的报价不能删除
       </Modal>
 
       {(detail.master_warnings ?? []).length > 0 && (
         <div className="quote-master-warning">
           <div className="qmw-main">
-            <div className="qmw-title">这几条明细缺少商品资料</div>
+            <div className="qmw-title">以下明细缺少商品资料</div>
             {detail.master_warnings!.map((warning, index) => {
               // 编码正好能直接喂给产品中心的关键字搜索（产品列表支持按 SKU 编码搜）。
               const skuCode = warning.split('：')[0]?.trim() ?? ''
@@ -1712,7 +1712,7 @@ export default function QuoteDetailPage() {
             <span className="crm-mp-icon" aria-hidden="true">⟳</span>
             <div>
               <div className="crm-mp-title">刷新商品资料</div>
-              <div className="crm-mp-sub">将产品中心已保存的名称、规格和单位同步到这版报价。</div>
+              <div className="crm-mp-sub">将产品中心已保存的名称、规格和单位同步到这版报价</div>
             </div>
           </div>
         }
@@ -1720,7 +1720,7 @@ export default function QuoteDetailPage() {
         {masterPreviewQuery.isLoading && <div className="crm-mp-loading">正在比对…</div>}
         {masterPreviewQuery.isError && (
           <div role="alert">
-            商品资料预览加载失败。
+            商品资料预览加载失败
             <Button size="small" theme="borderless" onClick={() => void masterPreviewQuery.refetch()}>重试</Button>
           </div>
         )}
@@ -1760,7 +1760,7 @@ export default function QuoteDetailPage() {
                     <span className="crm-mp-item-tag">明细</span>
                   </div>
                   {it.unconfirmed_labels.length > 0 && (
-                    <div className="crm-mp-note">请到产品中心核对：{it.unconfirmed_labels.join('、')}。这条明细暂不更新。</div>
+                    <div className="crm-mp-note">请到产品中心核对：{it.unconfirmed_labels.join('、')}。这条明细暂不更新</div>
                   )}
                   {it.changes.length > 0 && (
                     <div className="crm-mp-rows">
@@ -1784,7 +1784,7 @@ export default function QuoteDetailPage() {
                 <span className="crm-mp-empty-icon" aria-hidden="true">✓</span>
                 <div>
                   <div className="crm-mp-empty-title">商品资料已是最新</div>
-                  <div className="crm-mp-empty-hint">产品中心保存的名称、规格和单位与这版报价一致，无需刷新。</div>
+                  <div className="crm-mp-empty-hint">产品中心保存的名称、规格和单位与这版报价一致，无需刷新</div>
                 </div>
               </div>
             )}
@@ -1795,7 +1795,7 @@ export default function QuoteDetailPage() {
               {masterPreviewQuery.data.changed_count > 0 && (
                 <Popconfirm
                   title="更新这版报价的商品资料？"
-                  content="按预览更新名称、规格和单位，报价单价保持原值。"
+                  content="按预览更新名称、规格和单位，报价单价保持原值"
                   onConfirm={() => refreshProductInfo.mutate()}
                 >
                   <Button
@@ -1849,9 +1849,9 @@ export default function QuoteDetailPage() {
       )}
       {emptyDraft ? (
         <section id="quote-items" className="quote-empty-draft" aria-labelledby="quote-empty-draft-title">
-          <h2 id="quote-empty-draft-title">这份报价还没有商品</h2>
+          <h2 id="quote-empty-draft-title">当前报价暂无商品</h2>
           {canManage && <>
-            <p>添加商品和数量后，即可核对单价、运费和税费。</p>
+            <p>添加商品和数量后，即可核对单价、运费和税费</p>
             <Button type="primary" theme="solid" onClick={openItemsEditor}>添加明细</Button>
           </>}
         </section>
@@ -1905,11 +1905,11 @@ export default function QuoteDetailPage() {
         {Boolean(detail.cost_problems?.length) && <div id="quote-cost-status" className="quote-cost-strip">
           <span>共 {detail.cost_problems!.length} 条商品缺少成本</span>
           {canManage && editable ? (
-            <Popconfirm title="用当前成本更新草稿？报价单价、数量保持不变。"
+            <Popconfirm title="用当前成本更新草稿？报价单价、数量保持不变"
               onConfirm={() => costRefreshMutation.mutate()}>
               <Button size="small" theme="borderless" loading={costRefreshMutation.isPending}>更新草稿成本</Button>
             </Popconfirm>
-          ) : <span>如需更新成本，请新建版本。</span>}
+          ) : <span>如需更新成本，请新建版本</span>}
         </div>}
       </SectionCard>}
 
@@ -1930,7 +1930,7 @@ export default function QuoteDetailPage() {
             <div className="quote-summary-line" id="quote-freight-row">
               <span className="crm-help-label quote-summary-label">
                 运费
-                <HelpTip forLabel="运费" text="客户承担的运费计入应付合计，公司承担时向客户收取 0 元。" />
+                <HelpTip forLabel="运费" text="客户承担的运费计入应付合计，公司承担时向客户收取 0 元" />
                 {!canFillFreight && singleFreight && <small>{singleFreight.freight_payer}</small>}
               </span>
               <div className="quote-summary-actions">
@@ -1964,8 +1964,8 @@ export default function QuoteDetailPage() {
                 {draft && <div className="quote-freight-note-inline">
                   <Input aria-label="运费说明" placeholder="运费说明" value={draft.description} disabled={saveFreight.isPending}
                     onChange={description => setFreightDraft({ ...freightValues, description })} />
-                  {draft.source && <span>{draft.source}，请核对金额和承担方。</span>}
-                  {version.sent_at && <span>保存后需要重新登记发送。</span>}
+                  {draft.source && <span>{draft.source}，请核对金额和承担方</span>}
+                  {version.sent_at && <span>保存后需要重新登记发送</span>}
                 </div>}
                 {!draft && singleFreight?.description && <small className="quote-freight-note-inline">{singleFreight.description}</small>}
               </div>
@@ -2103,7 +2103,7 @@ export default function QuoteDetailPage() {
             <dd>{basisItem.cost_snapshot == null ? '—' : formatUnitPrice(basisItem.cost_snapshot + (legacyBasis ? basisItem.logistics_cost_snapshot ?? 0 : 0), 'CNY')}</dd>
           </div>
           <div><dt>建议价</dt><dd>{basisItem.recommended_price_snapshot == null ? '—' : formatUnitPrice(basisItem.recommended_price_snapshot_exact ?? basisItem.recommended_price_snapshot, 'CNY')}</dd></div>
-          <div><dt className="crm-help-label">本版核价底价 <HelpTip forLabel="本版核价底价" text="本版保存的核价底价。现货核价时，系统会按成本和角色最低利润率计算；有适用保护价时，取两者中较高的金额。" /></dt><dd>{basisItem.minimum_price_snapshot == null ? '—' : formatUnitPrice(basisItem.minimum_price_snapshot, 'CNY')}</dd></div>
+          <div><dt className="crm-help-label">本版核价底价 <HelpTip forLabel="本版核价底价" text="本版保存的核价底价。现货核价时，系统会按成本和角色最低利润率计算；有适用保护价时，取两者中较高的金额" /></dt><dd>{basisItem.minimum_price_snapshot == null ? '—' : formatUnitPrice(basisItem.minimum_price_snapshot, 'CNY')}</dd></div>
         </dl>
         {detail.cost_problems?.filter(problem => problem.item_id === basisItem.id).map(problem => (
           <p key={problem.item_id} className="quote-basis-warning">{problem.reason}</p>
@@ -2118,11 +2118,11 @@ export default function QuoteDetailPage() {
         width="min(960px, 100vw)"
         className="quote-freight-sheet"
       >
-        {!canFillFreight && <p className="quote-freight-note">此报价的运费当前不可修改，试算结果供参考。</p>}
+        {!canFillFreight && <p className="quote-freight-note">此报价的运费当前不可修改，试算结果供参考</p>}
         {canFillFreight && !canApplyFreightEstimate && <p className="quote-freight-note">
           {freights.length > 1
-            ? '已有多笔运费，试算结果仅供参考。请到费用明细中逐笔核对。'
-            : '多商品或定制报价请与物流公司核对整单运费，再填写运费。'}
+            ? '已有多笔运费，试算结果仅供参考。请到费用明细中逐笔核对'
+            : '多商品或定制报价请与物流公司核对整单运费，再填写运费'}
         </p>}
         <ExpressFreightPanel
           key={version.id}
@@ -2215,14 +2215,14 @@ export default function QuoteDetailPage() {
       {/* 关联询价的审批：只有明细里带 inquiry_id 才出现，纯现货报价看不到这张卡 */}
       {linkedInquiries.length > 0 && (
         <SectionCard title={<span className="crm-help-label">关联询价的审批进度
-          <HelpTip forLabel="关联询价的审批进度" text="正式发送前，关联询价须完成核价和报价复核。后续打样、采购、备货可以继续进行。" />
+          <HelpTip forLabel="关联询价的审批进度" text="正式发送前，关联询价须完成核价和报价复核。后续打样、采购、备货可以继续进行" />
         </span>} className="oa-inquiry-card quote-document-section">
           <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 12 }}>
-            「核价 / 报价复核」在天初 OA 的询价单上办理；这一层没通过时，正式对外发送仍会被拦。
+            「核价 / 报价复核」在天初 OA 的询价单上办理；这一层没通过时，正式对外发送仍会被拦
           </div>
           {inquiryApprovalsQuery.isError && (
             <div className="inline-note" role="status" style={{ display: 'grid', gap: 6, justifyItems: 'start' }}>
-              <span>暂时无法确认关联询价的审批进度；这不影响保存草稿。</span>
+              <span>暂时无法确认关联询价的审批进度；这不影响保存草稿</span>
               <Button
                 size="small"
                 theme="borderless"
@@ -2266,13 +2266,13 @@ export default function QuoteDetailPage() {
                         {` · 第 ${row.latest.submit_round ?? 1} 轮 · 最近同步 ${row.latest.synced_at ? formatBeijingTime(row.latest.synced_at) : '从未同步'}`}
                       </>
                     ) : (
-                      '还没有发起天初 OA 审批'
+                      '尚未发起天初 OA 审批'
                     )}
                   </span>
                   {row.quotation?.approved && (
                     <span className="oa-stage-approved crm-help-label">
                       ✓ 核价 / 报价复核已通过
-                      <HelpTip forLabel="核价与报价复核" text="天初 OA 里核价和报价复核两个节点都通过了；之后这份报价才能正式发给客户。" />
+                      <HelpTip forLabel="核价与报价复核" text="天初 OA 里核价和报价复核两个节点都通过了；之后这份报价才能正式发给客户" />
                     </span>
                   )}
                 </div>
@@ -2358,7 +2358,7 @@ export default function QuoteDetailPage() {
             </div>
           </div>
           <div style={{ color: 'var(--crm-text-3)', fontSize: 12 }}>
-            保存后会按你的价格权限重新判断是否需要审批。
+            保存后会按你的价格权限重新判断是否需要审批
           </div>
         </div>
       </Modal>
@@ -2378,11 +2378,11 @@ export default function QuoteDetailPage() {
             <span className="qie-note-icon" aria-hidden>i</span>
             <p>
               {hasQuoteItems ? (
-                <>保存后以这里的清单为准，<strong>删除的明细会从当前版本移除</strong>。</>
+                <>保存后将更新当前版本，<strong>已删除的明细将被移除</strong></>
               ) : (
-                <>这里填写的明细会追加到当前报价。</>
-              )}{' '}
-              选商品后可查看图片和三种参考价，报价可修改；定制件需要填写成本和报价。
+                <>新增明细将追加至当前报价</>
+              )}<br />
+              选择商品可查看图片及参考价，报价可修改，定制件需填写成本和报价
             </p>
           </div>
           <div className="qie-list">
@@ -2453,7 +2453,7 @@ export default function QuoteDetailPage() {
                       {!inquiriesCountQuery.isLoading && !customerHasInquiries && !row.inquiry_id && (
                         <span className="qie-inline-hint">
                           请到<Link to="/inquiries" style={{ margin: '0 4px' }}>「定制需求」</Link>
-                          选择客户的当前版本，或打开该需求已经关联的原报价。
+                          选择客户的当前版本，或打开该需求已经关联的原报价
                         </span>
                       )}
                     </ItemField>
@@ -2566,20 +2566,20 @@ export default function QuoteDetailPage() {
               <div className="send-context-line">
                 这一版已经有一条运费 {formatMoney(existingFreight.amount_exact ?? existingFreight.amount, 'CNY')}
                 {existingFreight.description ? `（${existingFreight.description}）` : '（没写说明）'}
-                ，不能再新增第二条。
+                ，不能再新增第二条
               </div>
               <div className="send-context-hint">
-                请在「金额汇总」的运费行修改或删除。
+                请在「金额汇总」的运费行修改或删除
               </div>
             </div>
           ) : (
             <div className="send-context">
               <div className="send-context-line">
-                这一版{version?.sent_at ? '已经发送给客户' : version?.approval_status === 'pending' ? '正在审批' : confirmedVersionLabel}，还可以补填运费。
+                这一版{version?.sent_at ? '已经发送给客户' : version?.approval_status === 'pending' ? '正在审批' : confirmedVersionLabel}，还可以补填运费
               </div>
               <div className="send-context-hint">
-                补填运费无需重走审批。修改其他费用和优惠请新建版本。
-                {version?.sent_at ? '补完运费后，这一版的「已发送」会被清掉，需要重新登记发送。' : ''}
+                补填运费无需重走审批。修改其他费用和优惠请新建版本
+                {version?.sent_at ? '补完运费后，这一版的「已发送」会被清掉，需要重新登记发送' : ''}
               </div>
             </div>
           ))}
@@ -2671,7 +2671,7 @@ export default function QuoteDetailPage() {
             <div className="send-context">
               <div className="send-context-line">{QUOTE_FREIGHT_GUIDE}</div>
               {version?.sent_at && (
-                <div className="send-context-hint">保存后，这一版需要重新登记发送。</div>
+                <div className="send-context-hint">保存后，这一版需要重新登记发送</div>
               )}
             </div>
           )}
@@ -2744,7 +2744,7 @@ export default function QuoteDetailPage() {
             </div>
           )}
           <div style={{ color: 'var(--crm-text-2)', fontSize: 13 }}>
-            系统会先校验价格。通过校验后，权限内的报价直接确认，需要审批的报价按规则送审。
+            系统会先校验价格。通过校验后，权限内的报价直接确认，需要审批的报价按规则送审
           </div>
           <Input
             value={submitReason}
@@ -2766,7 +2766,7 @@ export default function QuoteDetailPage() {
       >
         <div style={{ display: 'grid', gap: 10 }}>
           <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-            作废后报价仍保留在列表（状态“已作废”），不能再发送、改版或转订单；删除只对草稿等内部状态开放。
+            作废后报价仍保留在列表（状态“已作废”），不能再发送、改版或转订单；删除只对草稿等内部状态开放
           </div>
           <TextArea
             value={voidReason}
@@ -2794,7 +2794,7 @@ export default function QuoteDetailPage() {
           </div>
         )}
       >
-        请按客户实际答复登记。客户接受后，请在聚水潭录入正式订单。
+        请按客户实际答复登记。客户接受后，请在聚水潭录入正式订单
       </Modal>
 
       <Modal
@@ -2838,7 +2838,7 @@ export default function QuoteDetailPage() {
             </div>
             <div className="send-context-hint">
               请在发出本版报价后确认。需要报价文件时，可下载 PDF。
-              登记后，这一版会锁定并记录发送状态。
+              登记后，这一版会锁定并记录发送状态
               <div style={{ marginTop: 6 }}>
                 <GuardedButton
                   size="small"
@@ -2919,12 +2919,12 @@ export default function QuoteDetailPage() {
             )}
             {sendTouched && !sendForm.receiver.trim() && (
               <div className="send-field-error">
-                必须填"发给了谁" —— 这条记录是将来对账"到底发出去没有"的依据。
+                必须填"发给了谁" —— 这条记录是将来对账"到底发出去没有"的依据
               </div>
             )}
             {contactOptions.length === 0 && (
               <div className="send-field-hint">
-                这个客户还没有登记联系人，直接手填姓名也可以。
+                暂无联系人，可手动填写姓名
               </div>
             )}
           </div>
@@ -2951,7 +2951,7 @@ export default function QuoteDetailPage() {
             <ContractDocsPanel
               quoteId={quoteId}
               boxed={false}
-              empty="这份报价还没有关联的合同文档"
+              empty="当前报价暂无关联合同"
             />
           </div>
 
@@ -2967,7 +2967,7 @@ export default function QuoteDetailPage() {
               quoteVersionId={versionId}
               canManage={canManage}
               compact
-              compactEmptyText="还没有生成过对客报价 Excel —— 生成的是这一刻的快照，之后改价或改模板不影响已出的文件。"
+              compactEmptyText="尚未生成对客报价 Excel，后续价格或模板变更不影响已生成的文件"
             />
           </div>
         </div>

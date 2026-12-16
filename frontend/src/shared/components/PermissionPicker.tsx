@@ -194,7 +194,7 @@ export default function PermissionPicker({ options: allOptions, value, onChange,
 
       {!loading && unlistedCount > 0 && (
         <div role="status" className="permission-picker-empty">
-          有 {unlistedCount} 项已选权限未在当前目录显示，保存时会保留。
+          有 {unlistedCount} 项已选权限未在当前目录显示，保存时会保留
         </div>
       )}
 
@@ -206,7 +206,7 @@ export default function PermissionPicker({ options: allOptions, value, onChange,
           <>
             {matched.length === 0 ? (
               <div className="permission-picker-empty">
-                没有匹配「{keyword.trim()}」的权限。换个词试试，或者清空搜索看全部。
+                没有匹配「{keyword.trim()}」的权限。换个词试试，或者清空搜索看全部
               </div>
             ) : (
               matched.map((option) => (

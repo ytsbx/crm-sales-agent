@@ -271,7 +271,7 @@ export default function WhatIfPanel({ quoteId, versionId, items }: Props) {
           均价
           <HelpTip
             forLabel="均价"
-            text="本版整版加权单价 = 报价金额 ÷ 本版总数量，按件计，不含运费。只有一条明细时它就等于那一行的实际报价；多个版本并排时，才用它横向比价。"
+            text="加权单价为报价金额除以商品总件数，不含运费，可用于比较不同版本"
           />
         </span>
       ),
@@ -315,7 +315,7 @@ export default function WhatIfPanel({ quoteId, versionId, items }: Props) {
           pagination={false}
           size="small"
           loading={comparisonQuery.isLoading}
-          empty="还没有版本"
+          empty="暂无版本"
           scroll={{ x: 'max(100%, 1000px)' }}
         />
 
@@ -387,7 +387,7 @@ export default function WhatIfPanel({ quoteId, versionId, items }: Props) {
           <div style={{ fontWeight: 600 }}>
             <span className="crm-help-label">
               边际测算（What-if）
-              <HelpTip forLabel="边际测算" text="拖一个整版均价，系统按各明细数量加权重算利润。下面几条「整版加权」的基准线用的是同一算法，所以能和均价直接比。" />
+              <HelpTip forLabel="边际测算" text="拖一个整版均价，系统按各明细数量加权重算利润。下面几条「整版加权」的基准线用的是同一算法，所以能和均价直接比" />
             </span>
           </div>
           <div style={{ flex: 1 }} />
@@ -399,7 +399,7 @@ export default function WhatIfPanel({ quoteId, versionId, items }: Props) {
         </div>
 
         {items.length === 0 ? (
-          <div style={{ color: 'var(--crm-text-3)', fontSize: 13 }}>本版还没有明细，无法测算</div>
+          <div style={{ color: 'var(--crm-text-3)', fontSize: 13 }}>当前版本暂无明细，无法测算</div>
         ) : (
           // 比例保持 1.4:1；最小宽度放开，避免列被内容固有宽度顶破
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: 20 }}>
@@ -510,11 +510,11 @@ export default function WhatIfPanel({ quoteId, versionId, items }: Props) {
                   红线提醒：当前均价 {money(basePrice, 4)}
                   {(projected.profitTotal ?? 0) < 0 ? ' 已经亏损' : ''}
                   {belowAuthorized ? ' 已低于你的授权底价' : ''}
-                  ，提交后会转主管审批，不要承诺客户可以特批。
+                  ，提交后会转主管审批，不要承诺客户可以特批
                 </div>
               ) : (
                 <div style={{ marginTop: 12, color: 'var(--crm-text-3)', fontSize: 12.5 }}>
-                  当前均价未触发红线，提交审批会直接通过（以你的价格权限为准）。
+                  当前均价未触发红线，提交审批会直接通过（以你的价格权限为准）
                 </div>
               )}
 
@@ -542,8 +542,7 @@ export default function WhatIfPanel({ quoteId, versionId, items }: Props) {
                   读起来像"数据丢了"。没记就直接说怎么记（2026-11-20 截图）。 */}
               {scenarios.every((price) => price === null) ? (
                 <div style={{ color: 'var(--crm-text-3)', fontSize: 12.5, lineHeight: 1.8 }}>
-                  还没记录方案。拖上面的滑杆定好价，再点「记为方案 A / B / C」，
-                  这里会把几个价格并排比金额、利润和利润率。
+                  暂无方案，调整单价后请选择「记为方案 A / B / C」，即可比较金额、利润及利润率
                 </div>
               ) : (
               <Table
@@ -607,7 +606,7 @@ export default function WhatIfPanel({ quoteId, versionId, items }: Props) {
               />
               )}
               <div style={{ color: 'var(--crm-text-3)', fontSize: 12, marginTop: 8 }}>
-                结果仅供内部测算，不要直接发给客户。
+                结果仅供内部测算，不要直接发给客户
               </div>
               <Button
                 size="small"

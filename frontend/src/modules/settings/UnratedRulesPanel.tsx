@@ -33,7 +33,7 @@ export default function UnratedRulesPanel() {
       if (!raw.trim() && !enabled) return null
       // 开了开关却没填天数：原来只报「天数须为 1～36500 的整数」，用户看不出
       // 病根在哪（他刚点的是开关，不是天数）。这里把病根直说（2026-11-19）。
-      if (!raw.trim()) throw new Error(`「${label}」已打开，但还没填天数 —— 先填 1～36500 的整数再保存`)
+      if (!raw.trim()) throw new Error(`「${label}」已启用，请填写 1 至 36500 之间的整数天数`)
       const value = Number(raw)
       if (!Number.isInteger(value) || value < 1 || value > 36500) throw new Error(`${label}天数须为 1～36500 的整数`)
       return value
@@ -49,7 +49,7 @@ export default function UnratedRulesPanel() {
   return <div className="rule-block">
     <div className="rule-block-title">未分级客户规则</div>
     <div style={{ color: 'var(--crm-text-2)', fontSize: 12, lineHeight: 1.65, marginBottom: 14 }}>
-      新客户默认未分级。两项规则默认关闭，填写天数并保存后可启用；回收仍需预告与主管复核。
+      新客户默认未分级。两项规则默认关闭，填写天数并保存后可启用；回收仍需预告与主管复核
     </div>
     {/* 两条规则原来并排挤在一行：输入框、单位「天」、开关、保存按钮全连成一条，
         读者要靠位置猜"这个开关是管哪条的"。改成两行，一行一条规则，
@@ -98,6 +98,6 @@ export default function UnratedRulesPanel() {
         <Button onClick={save} loading={mutation.isPending} disabled={pools.isPending || tasks.isPending || pools.isError || tasks.isError}>保存未分级规则</Button>
       </div>
     </div>
-    {(pools.isError || tasks.isError) && <div role="alert">规则加载失败，请刷新后重试。</div>}
+    {(pools.isError || tasks.isError) && <div role="alert">规则加载失败，请刷新后重试</div>}
   </div>
 }

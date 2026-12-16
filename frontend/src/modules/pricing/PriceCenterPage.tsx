@@ -740,7 +740,7 @@ export default function PriceCenterPage() {
       await request
       Toast.success(success)
     } catch (error) {
-      Toast.error(error instanceof Error ? error.message : '操作未完成，请重试。')
+      Toast.error(error instanceof Error ? error.message : '操作未完成，请重试')
     } finally {
       refreshAll()
     }
@@ -950,8 +950,8 @@ export default function PriceCenterPage() {
   }))
 
   const lookupIssue = !lookupCustomerId || !lookupSkuId
-    ? '选好客户和产品后才能查价。'
-    : !lookupReady ? '数量须大于 0，最多三位小数。' : ''
+    ? '选好客户和产品后才能查价'
+    : !lookupReady ? '数量须大于 0，最多三位小数' : ''
 
   return (
     <div className="page-container">
@@ -992,9 +992,9 @@ export default function PriceCenterPage() {
         >
           报价前在这里先算一遍：拿这个 SKU 的商品成本加上运费，按价格规则加成之后，
           得到<strong>建议报价</strong>、<strong>你能报到的最低允许价</strong>，
-          再判断这个价你自己能不能报、还是得交上去审批。
+          再判断这个价你自己能不能报、还是得交上去审批
           <span style={{ color: 'var(--crm-text-3)' }}>
-            {' '}它只算数、不写任何单据 —— 真要对外报，还是去报价单里填。
+            {' '}它只算数、不写任何单据 —— 真要对外报，还是去报价单里填
           </span>
         </div>
         {pricingVisible && <PricingTool embedded />}
@@ -1058,10 +1058,10 @@ export default function PriceCenterPage() {
                 </GuardedButton>
               </div>
               {lastLookup && !isCurrentLookup && (
-                <p className="workflow-guide" role="status">查价条件已修改，请重新查价。</p>
+                <p className="workflow-guide" role="status">查价条件已修改，请重新查价</p>
               )}
               {isCurrentLookup && lookupMutation.isError && (
-                <p className="workflow-guide" role="alert">查价失败。{lookupMutation.error.message} 可再次点「查价」。</p>
+                <p className="workflow-guide" role="alert">查价失败{lookupMutation.error.message} 可再次点「查价」</p>
               )}
               {/* 查价前下方整片是空的（结果区只在有 lookupResult 时渲染）。
                   放一个朴素的说明块：告诉用户这个工具算什么、算完会看到什么，
@@ -1190,7 +1190,7 @@ export default function PriceCenterPage() {
                       </div>
                       {lookupResult.source === 'general' && lookupResult.fallback_note && lookupResult.customer.level && (
                         <div style={{ color: 'var(--crm-text-2)', fontSize: 13 }}>
-                          当前数量没有适用的客户专属价，本次按基本售价报价。
+                          当前数量没有适用的客户专属价，本次按基本售价报价
                         </div>
                       )}
                       {lookupResult.can_see_cost && (
@@ -1206,7 +1206,7 @@ export default function PriceCenterPage() {
                         </div>
                       )}
                       <div style={{ color: 'var(--crm-text-3)', fontSize: 12 }}>
-                        可用这个单价准备报价。改价时，系统会检查你的报价权限。
+                        可用这个单价准备报价。改价时，系统会检查你的报价权限
                       </div>
                     </>
                   ) : (
@@ -1217,7 +1217,7 @@ export default function PriceCenterPage() {
                         borderRadius: 6,
                       }}
                     >
-                      当前客户和数量暂无可用售价。请联系价格管理员维护基本售价或客户专属价。
+                      当前客户和数量暂无可用售价。请联系价格管理员维护基本售价或客户专属价
                     </div>
                   )}
                 </div>
@@ -1247,7 +1247,7 @@ export default function PriceCenterPage() {
               </div>
               {!costSkuId ? (
                 <div style={{ padding: '28px 0', textAlign: 'center', color: 'var(--crm-text-3)' }}>
-                  先选一个 SKU，才能看基本售价。
+                  先选一个 SKU，才能看基本售价
                 </div>
               ) : businessPricesQuery.isError ? (
                 <div style={{ padding: '20px 0', color: 'var(--crm-error)' }}>
@@ -1273,7 +1273,7 @@ export default function PriceCenterPage() {
                       <div style={{ marginTop: 8, fontSize: 12, color: 'var(--crm-text-3)', lineHeight: 1.6 }}>
                         {businessPricesQuery.data.factory_price_effective_from
                           ? `同步日期：${businessPricesQuery.data.factory_price_effective_from}`
-                          : '聚水潭还没同步到基本售价'}
+                          : '聚水潭基本售价尚未同步'}
                         {businessPricesQuery.data.factory_price != null && (
                           <> · {businessPricesQuery.data.factory_price_complete ? '来自聚水潭' : '价格未完整，金额仅供参考'}</>
                         )}
@@ -1291,7 +1291,7 @@ export default function PriceCenterPage() {
                   }}>
                     基本售价取聚水潭销售价；
                     出厂价取聚水潭成本价，按价格管理权限查看。参考售价未维护时业务员可手工填写拟报价；
-                    最低保护价（控价）和客户特殊价仍用于报价核价。
+                    最低保护价（控价）和客户特殊价仍用于报价核价
                   </div>
                 </>
               ) : null}
@@ -1315,7 +1315,7 @@ export default function PriceCenterPage() {
                   </Button>
                 )}
                 {selectedCostSku?.source_price_readonly && (
-                  <span>出厂价和基本售价由聚水潭同步，请在聚水潭修改。</span>
+                  <span>出厂价和基本售价由聚水潭同步，请在聚水潭修改</span>
                 )}
               </div>
               {costSkuId && canManage && <SkuPackingCostPanel key={costSkuId} skuId={costSkuId} />}
@@ -1374,7 +1374,7 @@ export default function PriceCenterPage() {
                       return (
                         <Popconfirm
                           title="停用这条价格？"
-                          content="停用后当天起不再参与核价，且不能撤销；要改回来请新增一条价格记录。"
+                          content="停用后当天起不再参与核价，且不能撤销；要改回来请新增一条价格记录"
                           onConfirm={() => expireMutation.mutate(record.id)}
                         >
                           <button type="button" className="crm-text-action">停用</button>
@@ -1387,7 +1387,7 @@ export default function PriceCenterPage() {
                 loading={costsQuery.isLoading}
                 rowKey="id"
                 pagination={false}
-                empty={costSkuId ? '该 SKU 还没有价格记录' : '请先选择 SKU'}
+                empty={costSkuId ? '该 SKU 暂无价格记录' : '请先选择 SKU'}
               />
             </>
           )}
@@ -1495,7 +1495,7 @@ export default function PriceCenterPage() {
                             // 撞区间会被后端拒绝（40901），提示里说清这一点。
                             <Popconfirm
                               title="恢复启用这条价格规则？"
-                              content="恢复后它会重新参与取价；若与现有启用规则的有效期重叠，后端会拒绝并保持停用。"
+                              content="恢复后它会重新参与取价；若与现有启用规则的有效期重叠，后端会拒绝并保持停用"
                               onConfirm={() =>
                                 applyPriceChange(restorePriceRule(record.id), '价格规则已恢复启用')
                               }
@@ -1529,7 +1529,7 @@ export default function PriceCenterPage() {
                 empty={
                   ruleKeyword.trim()
                     ? `没有匹配「${ruleKeyword.trim()}」的价格规则`
-                    : '还没有价格规则'
+                    : '暂无价格规则'
                 }
                 scroll={{ x: 'max(100%, 1100px)' }}
               />
@@ -1581,7 +1581,7 @@ export default function PriceCenterPage() {
                     title: (
                       <span className="crm-help-label">
                         约定价
-                        <HelpTip forLabel="约定价" text="给这家客户谈定的专属单价。客户查价时优先于基本售价使用。" />
+                        <HelpTip forLabel="约定价" text="客户查价时优先使用约定单价" />
                       </span>
                     ),
                     dataIndex: 'agreed_price',
@@ -1593,7 +1593,7 @@ export default function PriceCenterPage() {
                     title: (
                       <span className="crm-help-label">
                         最低价
-                        <HelpTip forLabel="最低价" text="这家客户专属的底价。拟报价低于它时，不能直接按专属价报，需要走审批。" />
+                        <HelpTip forLabel="最低价" text="拟报价低于客户专属底价时需提交审批" />
                       </span>
                     ),
                     dataIndex: 'minimum_price',
@@ -1643,7 +1643,7 @@ export default function PriceCenterPage() {
                 empty={
                   cpKeyword.trim()
                     ? `没有匹配「${cpKeyword.trim()}」的客户特殊价`
-                    : '还没有客户特殊价'
+                    : '暂无客户特殊价'
                 }
               />
             </>
@@ -1658,7 +1658,7 @@ export default function PriceCenterPage() {
                   title: (
                     <span className="crm-help-label">
                       最低利润率
-                      <HelpTip forLabel="最低利润率" text="这个角色能批准的最低利润率。低于它的报价，需要更高层级审批。" />
+                      <HelpTip forLabel="最低利润率" text="这个角色能批准的最低利润率。低于它的报价，需要更高层级审批" />
                     </span>
                   ),
                   dataIndex: 'minimum_margin',
@@ -1669,7 +1669,7 @@ export default function PriceCenterPage() {
                   title: (
                     <span className="crm-help-label">
                       最大折扣
-                      <HelpTip forLabel="最大折扣" text="相对基本售价允许的最大让价比例。超过这个比例，报价会转审批。" />
+                      <HelpTip forLabel="最大折扣" text="相对基本售价允许的最大让价比例。超过这个比例，报价会转审批" />
                     </span>
                   ),
                   dataIndex: 'discount_limit',
@@ -1812,7 +1812,7 @@ export default function PriceCenterPage() {
                   pageSizeOpts: [10, 20, 50, 100],
                   onPageSizeChange: (size: number) => { setHistoryPageSize(size); setHistoryPage(1) },
                 }}
-                empty="还没有变更记录"
+                empty="暂无变更记录"
               />
             </>
           )}
@@ -1889,11 +1889,11 @@ export default function PriceCenterPage() {
               borderRadius: 6,
             }}
           >
-            这里只改<strong>「这条规则在什么条件下适用」</strong>：有效期、客户等级、备注。
+            这里只改<strong>「这条规则在什么条件下适用」</strong>：有效期、客户等级、备注
             <br />
             <strong>价钱不能原地改</strong>（基本售价 / 最低保护价 / 目标利润率）——
-            改价钱请「停用这条规则 + 新增一条」，这样"哪条从哪天起生效"在单据上看得见。
-            {ruleEditing.status === 'active' && '本条正在生效，保存后立即影响后续取价（草稿报价会提示价格已更新）。'}
+            改价钱请「停用这条规则 + 新增一条」，这样"哪条从哪天起生效"在单据上看得见
+            {ruleEditing.status === 'active' && '本条正在生效，保存后立即影响后续取价（草稿报价会提示价格已更新）'}
           </div>
         )}
         <div className="price-rule-form">
@@ -1930,7 +1930,7 @@ export default function PriceCenterPage() {
             lineHeight: 1.6,
           }}>
             基本售价不在价格规则里维护，统一取聚水潭的基本售价；
-            报价折扣直接以基本售价为分母。本页只维护最低保护价与目标利润率。
+            报价折扣直接以基本售价为分母。本页只维护最低保护价与目标利润率
           </div>
           <div className="price-rule-row">
             <div style={{ flex: 1 }}>
@@ -2033,9 +2033,9 @@ export default function PriceCenterPage() {
               borderRadius: 6,
             }}
           >
-            就地修改这条专属价（约定价、最低价、起订量、有效期、备注）。
+            就地修改这条专属价（约定价、最低价、起订量、有效期、备注）
             <br />
-            <strong>客户与 SKU 不给改</strong>：改归属等于换一条规则，请删掉重录。
+            <strong>客户与 SKU 不给改</strong>：改归属等于换一条规则，请删掉重录
           </div>
         )}
         <div style={{ display: 'grid', gap: 12 }}>

@@ -73,7 +73,7 @@ export default function JstReceivables({ canViewOrder }: { canViewOrder: boolean
       dataSource={query.data?.items ?? []}
       loading={query.isFetching}
       pagination={{ currentPage: page, pageSize: 20, total: query.data?.total ?? 0, onPageChange: setPage }}
-      empty={emptyTextNode(query, '没有符合条件的整单应付', '首次确认出库后，按原订单显示金额。')}
+      empty={emptyTextNode(query, '没有符合条件的整单应付', '首次确认出库后，按原订单显示金额')}
       columns={[
         { title: '聚水潭订单号', dataIndex: 'jst_order_id', render: (id: string) =>
           canViewOrder ? <Link to={`/orders/jst/${id}`}>{id}</Link> : id },

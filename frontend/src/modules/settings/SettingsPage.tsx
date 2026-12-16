@@ -80,18 +80,18 @@ import { settingDescription, settingLabel, settingNote } from '../../shared/sett
 
 const TAG_GROUP_LABELS: Record<string, string> = { custom: '自定义', region: '区域', industry: '行业', grade: '等级', channel: '渠道' }
 
-const PROFILE_TAB = { tab: '我的', itemKey: 'profile', icon: IconIdCard, description: '查看个人资料和权限，修改登录名或密码。' }
+const PROFILE_TAB = { tab: '我的', itemKey: 'profile', icon: IconIdCard, description: '查看个人资料和权限，修改登录名或密码' }
 const TABS = [
-  { tab: '用户', itemKey: 'users', permission: 'user:manage', icon: IconUser, description: '维护员工账号，分配部门和角色。' },
-  { tab: '角色与数据范围', itemKey: 'roles', permission: 'user:manage', icon: IconUserGroup, description: '设置各岗位能做什么、能查看哪些数据。' },
-  { tab: '部门', itemKey: 'departments', permission: 'user:manage', icon: IconApartment, description: '维护部门及上下级关系。' },
-  { tab: '客户标签', itemKey: 'tags', permission: 'customer:update', icon: IconBookmark, description: '维护客户详情中可选的标签。' },
-  { tab: '数据字典', itemKey: 'dictionaries', permission: 'settings:manage', icon: IconList, description: '维护客户等级、产品大类与款式分类等下拉选项。' },
+  { tab: '用户', itemKey: 'users', permission: 'user:manage', icon: IconUser, description: '维护员工账号，分配部门和角色' },
+  { tab: '角色与数据范围', itemKey: 'roles', permission: 'user:manage', icon: IconUserGroup, description: '设置各岗位能做什么、能查看哪些数据' },
+  { tab: '部门', itemKey: 'departments', permission: 'user:manage', icon: IconApartment, description: '维护部门及上下级关系' },
+  { tab: '客户标签', itemKey: 'tags', permission: 'customer:update', icon: IconBookmark, description: '维护客户详情中可选的标签' },
+  { tab: '数据字典', itemKey: 'dictionaries', permission: 'settings:manage', icon: IconList, description: '维护客户等级、产品大类与款式分类等下拉选项' },
   // 我方签约主体（2026-12-06）：合同抬头的乙方信息从这儿取，不再每次手打。
-  { tab: '签约主体', itemKey: 'subjects', permission: 'settings:manage', icon: IconHome, description: '维护我方签约主体的名称、税号、开户行和账号。' },
-  { tab: '业务规则', itemKey: 'rules', permission: 'settings:manage', icon: IconSetting, description: '在这里设置公海回收、待办提醒、报价和其他业务规则。' },
-  { tab: '通知', itemKey: 'notifications', permission: 'settings:manage', icon: IconBell, description: '设置通知渠道和发送方式，查看企微送达情况。' },
-  { tab: '审计日志', itemKey: 'audit', permission: 'audit:view', icon: IconHistory, description: '查看谁在什么时候做了哪些操作。' },
+  { tab: '签约主体', itemKey: 'subjects', permission: 'settings:manage', icon: IconHome, description: '维护我方签约主体的名称、税号、开户行和账号' },
+  { tab: '业务规则', itemKey: 'rules', permission: 'settings:manage', icon: IconSetting, description: '在这里设置公海回收、待办提醒、报价和其他业务规则' },
+  { tab: '通知', itemKey: 'notifications', permission: 'settings:manage', icon: IconBell, description: '设置通知渠道和发送方式，查看企微送达情况' },
+  { tab: '审计日志', itemKey: 'audit', permission: 'audit:view', icon: IconHistory, description: '查看谁在什么时候做了哪些操作' },
 ]
 
 /**
@@ -143,7 +143,7 @@ const SETTING_GROUPS: Array<{
 }> = [
   {
     id: 'company',
-    hint: '合同请到「文档管理」上传 Word 或 PDF 原稿。已上传的合同按原文件保留。',
+    hint: '合同请到「文档管理」上传 Word 或 PDF 原稿。已上传的合同按原文件保留',
     title: '公司与单据',
     color: '#2f6df6',
     note: '设置单据抬头和新报价的默认条款',
@@ -153,7 +153,7 @@ const SETTING_GROUPS: Array<{
   },
   {
     id: 'pricing',
-    hint: '核价时按这里算；角色专属规则优先于这里的默认值。',
+    hint: '核价时按这里算；角色专属规则优先于这里的默认值',
     title: '报价与定价',
     color: '#6b5ce7',
     note: '核价时的默认口径；绝对底价是最后一道闸',
@@ -161,7 +161,7 @@ const SETTING_GROUPS: Array<{
   },
   {
     id: 'customer',
-    hint: '这里设置客户活跃、沉睡和商机预警的判断天数，以及客户查重阈值。生成待办使用「自动任务」里单独设置的天数。',
+    hint: '这里设置客户活跃、沉睡和商机预警的判断天数，以及客户查重阈值。生成待办使用「自动任务」里单独设置的天数',
     title: '客户与商机节奏',
     color: '#12b5a0',
     note: '多少天没动静算沉睡 / 停滞，查重多少分算重复',
@@ -173,7 +173,7 @@ const SETTING_GROUPS: Array<{
   // 实际发不出单"。报价审批分级在「报价与定价」单独编辑。
   {
     id: 'notify',
-    hint: '这两项是安全阈值和计费口径，改由实施来定；页面上只读，值随时看得见。',
+    hint: '这两项是安全阈值和计费口径，改由实施来定；页面上只读，值随时看得见',
     title: '导出与物流',
     color: '#00b42a',
     /* 2026-11-19 主人：「按你建议恢复」—— 组回来了，但两行改只读：
@@ -217,9 +217,9 @@ const SETTINGS_SEARCH = [
   ...RULE_PANELS.map((panel) => ({
     label: panel.label,
     description: {
-      unrated: '设置未分级客户的提醒与处理方式。',
-      pool: '设置公海回收、未跟进天数、预告期和暂缓期。',
-      auto: '设置报价未跟进和应收即将到期的待办提醒。',
+      unrated: '设置未分级客户的提醒与处理方式',
+      pool: '设置公海回收、未跟进天数、预告期和暂缓期',
+      auto: '设置报价未跟进和应收即将到期的待办提醒',
     }[panel.key] ?? SETTING_GROUPS.find((group) => `g-${group.id}` === panel.key)?.note ?? '',
     place: '业务规则',
     to: `/settings?tab=rules&section=${panel.key}`,
@@ -235,11 +235,11 @@ const SETTINGS_SEARCH = [
     to: '/settings?tab=rules&section=pool',
   })),
   {
-    label: '恢复公海客户', description: '在角色里选择哪些岗位有权恢复已回收的客户。',
+    label: '恢复公海客户', description: '在角色里选择哪些岗位有权恢复已回收的客户',
     place: '角色与数据范围', to: '/settings?tab=roles',
   },
   {
-    label: '企业微信提醒怎么发', description: '选择逐条即时推送或每天汇总发送。',
+    label: '企业微信提醒怎么发', description: '选择逐条即时推送或每天汇总发送',
     place: '通知', to: '/settings?tab=notifications',
   },
 ]
@@ -495,8 +495,8 @@ function SettingValueField({
             />
             <div className="settings-help">
               {validMarkup
-                ? `成本 100 元时，绝对底价为 ${(100 + markupPercent).toLocaleString('zh-CN', { maximumFractionDigits: 4 })} 元。`
-                : '请输入 0 到 100 之间的百分比。'}
+                ? `成本 100 元时，绝对底价为 ${(100 + markupPercent).toLocaleString('zh-CN', { maximumFractionDigits: 4 })} 元`
+                : '请输入 0 到 100 之间的百分比'}
             </div>
           </div>
         )}
@@ -585,10 +585,10 @@ function CustomerScoreRule({ details }: { details?: SystemSettingRow['customer_s
   return (
     <>
       <span className="setting-field-rule">
-        计分：名称一致 {p.weight_name_exact} · 名称包含 {p.weight_name_contains} · 税号 {p.weight_tax_no} · 手机 {p.weight_mobile} · 域名 {p.weight_domain} · 地址 {p.weight_address}；达到 {p.threshold} 分提示。
+        计分：名称一致 {p.weight_name_exact} · 名称包含 {p.weight_name_contains} · 税号 {p.weight_tax_no} · 手机 {p.weight_mobile} · 域名 {p.weight_domain} · 地址 {p.weight_address}；达到 {p.threshold} 分提示
       </span>
       <span className="setting-field-rule">
-        任一方为个人时，姓名最多 {details.personal_name_max_points ?? 30} 分，须有其他匹配项；双方有效税号不同时，名称不单独提示。
+        任一方为个人时，姓名最多 {details.personal_name_max_points ?? 30} 分，须有其他匹配项；双方有效税号不同时，名称不单独提示
       </span>
     </>
   )
@@ -1131,8 +1131,8 @@ export default function SettingsPage() {
     Modal.confirm({
       title: archive ? `离职归档「${record.name}」？` : `删除空账号「${record.name}」？`,
       content: archive
-        ? '归档后该员工无法登录，历史记录会保留。请核对名下的客户和订单，未办事项可到「销售任务 → 待办交接」处理。'
-        : '仅从未登录、没有业务记录且没有绑定外部身份的账号可以删除。删除后无法恢复。',
+        ? '归档后该员工无法登录，历史记录会保留。请核对名下的客户和订单，未办事项可到「销售任务 → 待办交接」处理'
+        : '仅从未登录、没有业务记录且没有绑定外部身份的账号可以删除。删除后无法恢复',
       okText: archive ? '离职归档' : '删除账号',
       onOk: () => accountRemoval.mutateAsync({ id: record.id, archive }),
     })
@@ -1374,7 +1374,7 @@ export default function SettingsPage() {
           )}
           <Popconfirm
             title={`确认${record.status === 'active' ? '停用' : '启用'}账号「${record.name}」？`}
-            content={record.status === 'active' ? '停用后该账号将无法继续使用系统。' : '启用后该账号可按现有权限使用系统。'}
+            content={record.status === 'active' ? '停用后该账号将无法继续使用系统' : '启用后该账号可按现有权限使用系统'}
             onConfirm={() => userStatusMutation.mutate({ id: record.id, enable: record.status !== 'active' })}
           >
             {/* 停用是危险动作，但一屏九行每行一个红字，等于每行都在喊「我是危险
@@ -1527,7 +1527,7 @@ export default function SettingsPage() {
             编辑
           </Button>
           <Popconfirm
-            title={`删除部门「${record.name}」？下级部门或用户非空时会拒绝。`}
+            title={`删除部门「${record.name}」？下级部门或用户非空时会拒绝`}
             onConfirm={() => deleteDeptMutation.mutate(record.id)}
           >
             <Button theme="borderless" type="tertiary" size="small" className="crm-danger-hover">
@@ -1567,7 +1567,7 @@ export default function SettingsPage() {
                     {entry.description && <p>{entry.description}</p>}
                   </li>
                 ))}
-              </ul> : <p role="status">没有找到相关设置。可以试试「权限」「通知」或「付款条件」。</p>}
+              </ul> : <p role="status">没有找到相关设置。可以试试「权限」「通知」或「付款条件」</p>}
             </div>
           )}
           {hasManagementTabs && (
@@ -1658,12 +1658,12 @@ export default function SettingsPage() {
                   optionList={deptOptions}
                 />
                 <div style={{ flex: 1 }} />
-                <Popconfirm title="确认同步钉钉账号？" content="系统会从钉钉通讯录匹配已有的 CRM 账号，用于钉钉扫码登录。" onConfirm={() => dtSyncMutation.mutate()}>
+                <Popconfirm title="确认同步钉钉账号？" content="系统会从钉钉通讯录匹配已有的 CRM 账号，用于钉钉扫码登录" onConfirm={() => dtSyncMutation.mutate()}>
                   <Button loading={dtSyncMutation.isPending}>同步钉钉账号</Button>
                 </Popconfirm>
                 <Popconfirm
                   title="按天初 OA 部门覆盖现有账号归属？"
-                  content="只改部门，不改角色。数据范围是「本部门」的账号，可见数据会跟着部门变化，请核对结果。"
+                  content="只改部门，不改角色。数据范围是「本部门」的账号，可见数据会跟着部门变化，请核对结果"
                   onConfirm={() => deptAlignMutation.mutate()}
                 >
                   <Button loading={deptAlignMutation.isPending}>按天初 OA 对齐部门</Button>
@@ -1697,7 +1697,7 @@ export default function SettingsPage() {
                 loading={usersQuery.isLoading}
                 rowKey="id"
                 empty={emptyTextNode(usersQuery, userKeyword || userStatus || userDeptId
-                  ? '没有符合条件的用户，试试放宽筛选条件' : '还没有用户')}
+                  ? '没有符合条件的用户，试试放宽筛选条件' : '暂无用户')}
                 pagination={{
                   currentPage: userPage,
                   pageSize: userPageSize,
@@ -1745,7 +1745,7 @@ export default function SettingsPage() {
                 dataSource={rolesQuery.isError ? [] : filteredRoles}
                 loading={rolesQuery.isLoading}
                 rowKey="id"
-                empty={emptyTextNode(rolesQuery, roleKeyword ? '没有匹配的角色' : '还没有角色')}
+                empty={emptyTextNode(rolesQuery, roleKeyword ? '没有匹配的角色' : '暂无角色')}
                 pagination={false}
               />
             </>
@@ -1778,7 +1778,7 @@ export default function SettingsPage() {
                 dataSource={deptsQuery.isError ? [] : filteredDepts}
                 loading={deptsQuery.isLoading}
                 rowKey="id"
-                empty={emptyTextNode(deptsQuery, deptKeyword ? '没有匹配的部门' : '还没有部门')}
+                empty={emptyTextNode(deptsQuery, deptKeyword ? '没有匹配的部门' : '暂无部门')}
                 pagination={false}
               />
             </>
@@ -1899,7 +1899,7 @@ export default function SettingsPage() {
                 loading={tagsQuery.isLoading}
                 rowKey="id"
                 pagination={false}
-                empty={emptyTextNode(tagsQuery, '还没有标签', '创建后可在客户详情选择。')}
+                empty={emptyTextNode(tagsQuery, '暂无标签', '创建后可在客户详情选择')}
               />
             </>
           )}
@@ -1908,7 +1908,7 @@ export default function SettingsPage() {
               {/* 原来顶着一整段说明书，还夹了一句"产品分类在别处维护" —— 那是别的页的事，
                   读者在这儿只需要知道"我停用一个选项会发生什么"。只留这一句。 */}
               <div style={{ color: 'var(--crm-text-3)', fontSize: 12, marginBottom: 10 }}>
-                业务表单只能选择启用的选项；停用只是不再可选，历史数据不会被改写。
+                业务表单只能选择启用的选项；停用只是不再可选，历史数据不会被改写
               </div>
               {/* 类型现在有三种：客户等级、产品大类、款式分类。
                   产品选择框读的是同一张 dictionary_items，不另做一套字典。 */}
@@ -2001,7 +2001,7 @@ export default function SettingsPage() {
                             const label = await notePrompt.ask({
                               title: '修改显示名称',
                               label: '显示名称',
-                              description: `改的是业务表单里看到的名字（当前：${record.label}），不影响编码。`,
+                              description: `改的是业务表单里看到的名字（当前：${record.label}），不影响编码`,
                               defaultValue: record.label,
                               required: true,
                               maxLength: 40,
@@ -2023,7 +2023,7 @@ export default function SettingsPage() {
                             const enabled = !record.enabled
                             Modal.confirm({
                               title: `${enabled ? '启用' : '停用'}字典项？`,
-                              content: `${enabled ? '启用后' : '停用后'}，后续业务表单${enabled ? '可以' : '不再'}选择「${record.label}」；历史数据不会被改写。`,
+                              content: `${enabled ? '启用后' : '停用后'}，后续业务表单${enabled ? '可以' : '不再'}选择「${record.label}」；历史数据不会被改写`,
                               onOk: () => dictionaryUpdateMutation.mutate({ id: record.id, changes: { enabled } }),
                             })
                           }}
@@ -2039,8 +2039,8 @@ export default function SettingsPage() {
                             onClick={() => Modal.confirm({
                               title: `删除「${record.label}」？`,
                               content: record.type === 'customer_level'
-                                ? '系统会核对客户、报价和规则是否仍在使用该等级。删除后无法恢复。'
-                                : `系统会核对是否还有产品（含回收站）在使用「${record.label}」；有引用时不能删除。删除后无法恢复。`,
+                                ? '系统会核对客户、报价和规则是否仍在使用该等级。删除后无法恢复'
+                                : `系统会核对是否还有产品（含回收站）在使用「${record.label}」；有引用时不能删除。删除后无法恢复`,
                               okText: '删除',
                               okButtonProps: { type: 'danger' },
                               onOk: () => dictionaryDeleteMutation.mutateAsync(record.id),
@@ -2057,7 +2057,7 @@ export default function SettingsPage() {
                 loading={dictionariesQuery.isLoading}
                 rowKey="id"
                 pagination={false}
-                empty={emptyTextNode(dictionariesQuery, '还没有数据字典项')}
+                empty={emptyTextNode(dictionariesQuery, '暂无数据字典项')}
               />
             </>
           )}
@@ -2098,7 +2098,7 @@ export default function SettingsPage() {
             <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'minmax(0, 1fr)' }}>
               {settingsQuery.isError && (
                 <p className="settings-help" role="status">
-                  无法读取业务设置。 <Button theme="borderless" onClick={() => void settingsQuery.refetch()}>重新读取</Button>
+                  无法读取业务设置 <Button theme="borderless" onClick={() => void settingsQuery.refetch()}>重新读取</Button>
                 </p>
               )}
               {canManageSettings && (
@@ -2124,7 +2124,7 @@ export default function SettingsPage() {
                   客户超过设定天数没有跟进记录，就会被提名成回收候选。
                   回收不会自动发生 —— 要先预告、再由主管逐条或批量批准；
                   批准时还会再检查一遍这期间有没有新的跟进、报价、订单或回款。
-                  客户手上还有在途订单、未结应收、有效正式报价或在途打样时会被保护。
+                  客户手上还有在途订单、未结应收、有效正式报价或在途打样时会被保护
                 </Typography.Paragraph>
                 <Table<PublicPoolRuleRow> className="table-center pool-rule-table"
                   columns={[
@@ -2174,16 +2174,16 @@ export default function SettingsPage() {
                   ]}
                   dataSource={(poolRulesQuery.isError ? [] : poolRulesQuery.data ?? []).filter((row) => row.level !== 'UNRATED' && (row.level !== 'D' || row.enabled))}
                   loading={poolRulesQuery.isFetching}
-                  empty={emptyTextNode(poolRulesQuery, '还没有公海回收规则')}
+                  empty={emptyTextNode(poolRulesQuery, '暂无公海回收规则')}
                   rowKey="id"
                   pagination={false}
                 />
                 <div className="pool-scan-toolbar">
-                  <Popconfirm title="确认扫描并生成回收预告？" content="会按当前规则生成待复核候选，不会直接回收客户。" onConfirm={() => recycleMutation.mutate()}>
+                  <Popconfirm title="确认扫描并生成回收预告？" content="会按当前规则生成待复核候选，不会直接回收客户" onConfirm={() => recycleMutation.mutate()}>
                     <Button loading={recycleMutation.isPending}>扫描并生成回收预告</Button>
                   </Popconfirm>
                   <span>
-                    定时任务也会按这些规则生成回收预告，由主管复核。
+                    定时任务也会按这些规则生成回收预告，由主管复核
                   </span>
                 </div>
                 {poolScan && (
@@ -2194,9 +2194,9 @@ export default function SettingsPage() {
                         : '本次没有新增回收预告'}</strong>
                       <Link to="/pool-recycle">打开公海回收复核</Link>
                     </div>
-                    {poolScan.enabled_rule_count === 0 && <div>当前没有启用的回收规则。</div>}
+                    {poolScan.enabled_rule_count === 0 && <div>当前没有启用的回收规则</div>}
                     {Boolean(poolScan.protection_overridden_count) && (
-                      <div>其中 {poolScan.protection_overridden_count} 位客户仍有履约事项，请复核时重点核对。</div>
+                      <div>其中 {poolScan.protection_overridden_count} 位客户仍有履约事项，请复核时重点核对</div>
                     )}
                     {poolScanReasons.length > 0 && <ul>
                       {poolScanReasons.map(({ label, count }) => <li key={label}>{label} · {count} 位</li>)}
@@ -2216,7 +2216,7 @@ export default function SettingsPage() {
                     style={{ color: 'var(--crm-text-2)', fontSize: 12, lineHeight: 1.65, marginBottom: 12 }}
                   >
                     保存预告期或暂缓期后，待复核、已暂缓的候选会按对应的新天数重算到期时间。
-                    修改与重算记录可在审计日志查看。
+                    修改与重算记录可在审计日志查看
                   </div>
                   {/* 三项原来横排成三列，每列下面挂一段三四行的灰色说明 ——
                       三段说明离得远、又都压在下沿，读起来像三张便签贴在一起。
@@ -2233,7 +2233,7 @@ export default function SettingsPage() {
                       />
                       <div style={{ color: 'var(--crm-text-3)', fontSize: 12, marginTop: 4 }}>
                         扫描命中后先预告这么多天，期间业务员仍可跟进自救；
-                        没满之前主管只能走「提前回收」例外。0 = 不设缓冲。
+                        没满之前主管只能走「提前回收」例外。0 = 不设缓冲
                       </div>
                     </div>
                     <div className="recycle-pace-row">
@@ -2246,7 +2246,7 @@ export default function SettingsPage() {
                       />
                       <div style={{ color: 'var(--crm-text-3)', fontSize: 12, marginTop: 4 }}>
                         主管点「暂缓」之后要等这么多天才能再批准回收
-                        （暂缓期内随时可以驳回结案）。
+                        （暂缓期内随时可以驳回结案）
                       </div>
                     </div>
                     <div className="recycle-pace-row">
@@ -2266,7 +2266,7 @@ export default function SettingsPage() {
               {/* 复核已经搬成独立页（/pool-recycle）。这里只留一句指路：
                   规则页改的是"多少天算冷落、保护多久"，批不批是另一件事。 */}
               <div className={`rule-block-hint${panelKey === 'pool' ? '' : ' panel-hidden'}`}>
-                <span>候选的复核在「客户中心 → 回收复核」页签里处理，这里只改规则。</span>
+                <span>候选的复核在「客户中心 → 回收复核」页签里处理，这里只改规则</span>
                 <Link to="/customers">去客户中心 →</Link>
               </div>
 
@@ -2405,17 +2405,17 @@ export default function SettingsPage() {
         {dtSyncMutation.isError ? (
           <p role="alert">
             {dtSyncErrorStatus === 503
-              ? '钉钉通讯录连接尚未配置好，请联系管理员检查后再试。'
+              ? '钉钉通讯录连接尚未配置好，请联系管理员检查后再试'
               : dtSyncErrorStatus === 502
-                ? '这次没有读到钉钉通讯录，请稍后重试。'
-                : '暂时无法确认同步结果。请稍后重试，如果仍然失败，请联系管理员。'}
+                ? '这次没有读到钉钉通讯录，请稍后重试'
+                : '暂时无法确认同步结果。请稍后重试，如果仍然失败，请联系管理员'}
           </p>
         ) : dtSyncResult?.disabled ? (
-          <p>当前环境未开启钉钉账号同步，本次没有更新账号绑定。</p>
+          <p>当前环境未开启钉钉账号同步，本次没有更新账号绑定</p>
         ) : dtSyncResult && (
           <>
             <p>
-              钉钉通讯录共 {dtSyncResult.total} 人，本次绑定 {dtSyncResult.bound} 人，之前已绑定 {dtSyncResult.already_bound} 人。
+              钉钉通讯录共 {dtSyncResult.total} 人，本次绑定 {dtSyncResult.bound} 人，之前已绑定 {dtSyncResult.already_bound} 人
             </p>
 
             {(dtSyncResult?.unmatched ?? []).length > 0 ? (
@@ -2466,10 +2466,10 @@ export default function SettingsPage() {
         {deptAlignResult && <>
           <p>
             数据来源：天初 OA 目录；
-            匹配 {deptAlignResult.matched} 人，本次变更 {deptAlignResult.changes.length} 人。
+            匹配 {deptAlignResult.matched} 人，本次变更 {deptAlignResult.changes.length} 人
           </p>
           {deptAlignResult.changes.length === 0 ? (
-            <p style={{ color: 'var(--crm-text-3)' }}>所有已匹配账号的部门都已经和天初 OA 一致。</p>
+            <p style={{ color: 'var(--crm-text-3)' }}>所有已匹配账号的部门都已经和天初 OA 一致</p>
           ) : (
             <Table
               columns={[
@@ -2499,7 +2499,7 @@ export default function SettingsPage() {
           : !oaBindingTarget?.oa_user_id }}
         confirmLoading={oaBindingMutation.isPending}
       >
-        <p>请核对姓名和工号。保存后会按天初 OA 更新该员工的 CRM 部门，并以所选人员的身份发起合同、打样和询价审批。按部门查看的数据会随归属变化。</p>
+        <p>请核对姓名和工号。保存后会按天初 OA 更新该员工的 CRM 部门，并以所选人员的身份发起合同、打样和询价审批。按部门查看的数据会随归属变化</p>
         <Select
           style={{ width: '100%' }}
           aria-label="天初 OA 人员"
@@ -2515,7 +2515,7 @@ export default function SettingsPage() {
         />
         {oaMembersQuery.isError && (
           <div style={{ display: 'grid', gap: 6, justifyItems: 'start' }}>
-            <p style={{ color: 'var(--crm-error)', margin: 0 }}>暂时读不到天初 OA 人员列表。</p>
+            <p style={{ color: 'var(--crm-error)', margin: 0 }}>暂时读不到天初 OA 人员列表</p>
             <Button
               size="small"
               theme="borderless"
@@ -2528,7 +2528,7 @@ export default function SettingsPage() {
         )}
         {oaBindingTarget?.oa_user_id && !oaMembersQuery.isError && !oaMembersQuery.isPending
           && !oaMembersQuery.data?.some((member) => member.id === oaBindingTarget.oa_user_id)
-          && <p>原绑定的天初 OA 人员已不在在职名单。请选择新的天初 OA 人员。</p>}
+          && <p>原绑定的天初 OA 人员已不在在职名单。请选择新的天初 OA 人员</p>}
       </Modal>
 
       {/* 用户新增/编辑 */}
@@ -2571,11 +2571,11 @@ export default function SettingsPage() {
               />
               {oaMembersQuery.isError && (
                 <div style={{ color: 'var(--crm-error)', fontSize: 12, marginTop: 4 }}>
-                  暂时读不到天初 OA 通讯录，仍可手动填写姓名和部门。
+                  暂时读不到天初 OA 通讯录，仍可手动填写姓名和部门
                 </div>
               )}
               <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginTop: 4 }}>
-                选择后账号会绑定这个天初 OA 身份；所在部门按通讯录带入，CRM 没有时会按需补建，不导入整棵部门树。
+                选择后账号会绑定这个天初 OA 身份；所在部门按通讯录带入，CRM 没有时会按需补建，不导入整棵部门树
               </div>
             </div>
           )}
@@ -2614,7 +2614,7 @@ export default function SettingsPage() {
             />
             {userEditTarget && (
               <div style={{ color: 'var(--crm-text-3)', fontSize: 12, marginTop: 6 }}>
-                为当前选中的用户设置新密码，无需原密码。修改自己的密码也可从右上角头像进入「个人设置」。
+                为当前选中的用户设置新密码，无需原密码。修改自己的密码也可从右上角头像进入「个人设置」
               </div>
             )}
           </div>
@@ -2655,7 +2655,7 @@ export default function SettingsPage() {
             {/* 这句原来塞在「角色」标签的括号里，把标签撑成 18 个字、跟上面几行
                 标签长度全不一样。说明本来该在下拉框下面。 */}
             <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginTop: 6 }}>
-              可多选；数据范围取所选角色里最大的一个。
+              可多选；数据范围取所选角色里最大的一个
             </div>
           </div>
         </div>
@@ -2726,7 +2726,7 @@ export default function SettingsPage() {
                 展开；现在按模块成组、整组可勾、顶部可搜，并且自带滚动不撑长弹窗。 */}
             {permissionsQuery.isError ? (
               <div role="alert">
-                权限目录加载失败。重试成功后才能保存角色。
+                权限目录加载失败。重试成功后才能保存角色
                 <Button size="small" theme="borderless" loading={permissionsQuery.isFetching} onClick={() => void permissionsQuery.refetch()}>
                   重试
                 </Button>
@@ -2745,9 +2745,9 @@ export default function SettingsPage() {
                   // 「用户管理」是能改别人账号和权限的钥匙：勾上时在选项下面说清它到底能做什么，
                   // 只作说明，不拦保存（2026-11-18 主人要求）
                   note: perm.code === 'customer:pool_restore'
-                    ? '与「公海回收复核」一起使用。可将数据范围内已回收的客户交还原负责人。'
+                    ? '与「公海回收复核」一起使用。可将数据范围内已回收的客户交还原负责人'
                     : perm.code === 'user:manage'
-                    ? '授予后，此人可以重置他人密码、分配管理员角色，以及修改角色权限和数据范围。请确认授权对象。'
+                    ? '授予后，此人可以重置他人密码、分配管理员角色，以及修改角色权限和数据范围。请确认授权对象'
                     : undefined,
                 }))}
               />
@@ -2797,7 +2797,7 @@ export default function SettingsPage() {
               optionList={deptOptions.filter((d) => d.value !== deptEditTarget?.id)}
             />
             <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginTop: 4 }}>
-              不能选它自己，也不能选它的下级 —— 否则层级会绕成一个圈。
+              上级部门不能选择本部门或其下级部门
             </div>
           </div>
           <div>
@@ -2982,7 +2982,7 @@ function ApprovalLevelsEditor({
       const row = drafts[i]
       const label = row.label.trim()
       if (!label) {
-        Toast.warning(`第 ${i + 1} 档还没填级别名称`)
+        Toast.warning(`第 ${i + 1} 档未填写级别名称`)
         return
       }
       const text = row.maxText.trim()
@@ -3001,7 +3001,7 @@ function ApprovalLevelsEditor({
       if (!AMOUNT_TEXT_PATTERN.test(text)) {
         Toast.warning(
           `第 ${i + 1} 档的「金额上限」填的是「${text}」，不是有效金额：` +
-            '请输入最多 14 位整数、两位小数的金额。最后一档留空表示不限金额。',
+            '请输入最多 14 位整数、两位小数的金额。最后一档留空表示不限金额',
         )
         return
       }
@@ -3009,7 +3009,7 @@ function ApprovalLevelsEditor({
       if (prevMax !== null && cents <= prevMax) {
         Toast.warning(
           `第 ${i + 1} 档的金额上限（${text}）必须大于第 ${i} 档「${prevLabel}」的 ${prevText}：` +
-            `审批按顺序匹配，上限不大于上一档时，第 ${i + 1} 档不会被使用。`,
+            `审批按顺序匹配，上限不大于上一档时，第 ${i + 1} 档不会被使用`,
         )
         return
       }
@@ -3098,9 +3098,9 @@ function ApprovalLevelsEditor({
 
       <div className="approval-chain-hint">
         <b>怎么匹配：</b>从第一档往下找，第一个「报价金额 ≤ 上限」的档就是它。
-        所以上限必须逐档递增 —— 相等或倒挂时当前这档会先命中，上面那档永远用不到。
+        所以上限必须逐档递增 —— 相等或倒挂时当前这档会先命中，上面那档永远用不到
         <b>两档留空规则：</b>「不限」只能放最后一档；角色留空不是没人能批，
-        而是有报价审批权限的人都能批。
+        而是有报价审批权限的人都能批
       </div>
     </div>
   )

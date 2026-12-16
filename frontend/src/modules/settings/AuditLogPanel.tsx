@@ -622,7 +622,7 @@ export default function AuditLogPanel({ active }: AuditLogPanelProps) {
               />
             ) : (
               <Typography.Text type="tertiary">
-                {auditChangeSummary(detail) ?? '这条记录没有可展示的业务字段变更。'}
+                {auditChangeSummary(detail) ?? '这条记录没有可展示的业务字段变更'}
               </Typography.Text>
             )}
           </div>

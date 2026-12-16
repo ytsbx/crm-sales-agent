@@ -5,7 +5,7 @@
  *
  * 三条不能破的口径：
  * 1) **客户开票信息不自动带**：87 家客户税号全空，带个空值进来等于告诉业务员
- *    "已经填好了"，比让他从头打更危险。信用代码 / 法人 / 地址一律手填。
+ *    "已经填好了"，比让他从头打更危险。信用代码 / 法人 / 地址一律手动填写。
  * 2) **能带的一定标来源**：我方主体五项、客户名称、金额是系统给的；
  *    导出前那张核对表要让业务员一眼看出"哪些是我该负责的"。
  * 3) **缺一项就不出文件**：后端会一次性列出缺哪几项，前端只负责把话原样说出来，
@@ -171,12 +171,12 @@ const CHECK_GROUPS: Array<{
   {
     title: '甲方（客户抬头）',
     keys: ['甲方名称'],
-    hint: '只带名称；税号、法人、地址按开票资料手填，系统不猜。',
+    hint: '自动填入名称，税号、法人及地址请按开票资料填写',
   },
   {
     title: '乙方（我方签约主体）',
     keys: ['乙方名称', '乙方信用代码', '乙方法定代表人', '乙方电话', '乙方地址'],
-    hint: '这五项决定这份合同是谁在签。选错主体等于整份合同作废——导出前逐项对一遍营业执照。',
+    hint: '导出前请对照营业执照核实签约主体信息',
     danger: true,
   },
   {
@@ -195,7 +195,7 @@ const CHECK_GROUPS: Array<{
       '尾款金额',
       '尾款大写',
     ],
-    hint: '定金 = 含税总价 × 20%，保证金 = × 10%，预付款 = 两者之和（30%），尾款 = 含税总价 − 预付款；金额四舍五入到分。',
+    hint: '定金 = 含税总价 × 20%，保证金 = × 10%，预付款 = 两者之和（30%），尾款 = 含税总价 − 预付款；金额四舍五入到分',
   },
   {
     title: '签订日期',
@@ -504,9 +504,9 @@ export default function ContractBuilderPage() {
           }
         }
         Modal.confirm({
-          title: '这一版报价还没批',
-          content: `V${selectedVersion.version_no} 现在的状态是「${statusText}」。导出的合同会照这一版的单价和金额算钱，客户签了就是按这个价成交。确定用这版？`,
-          okText: '确认用这版价',
+          title: '当前报价版本尚未获批',
+          content: `V${selectedVersion.version_no} 审批状态为「${statusText}」，合同将采用该版本的单价和金额。确认使用该版本？`,
+          okText: '确认使用该版本',
           cancelText: '回去换一版',
           onOk: () => finish(true),
           onCancel: () => finish(false),
@@ -579,7 +579,7 @@ export default function ContractBuilderPage() {
   const itemsLocked = Boolean(versionId)
   if (requestedId > 0 && opened.current !== requestedId) {
     return <div className="page-container">
-      {requestedDraft.isError ? '无法打开这份草稿，请核对访问权限。' : '正在打开合同草稿…'}
+      {requestedDraft.isError ? '无法打开这份草稿，请核对访问权限' : '正在打开合同草稿…'}
       <Button onClick={() => navigate('/documents')}>返回合同管理</Button>
     </div>
   }
@@ -599,7 +599,7 @@ export default function ContractBuilderPage() {
     <div className="page-container">
       <PageHeader
         title="生成合同"
-        subtitle="先填完保存，核对无误再导出 Word；蓝色是系统带入，灰色是必须自己填。"
+        subtitle="蓝色字段自动填入，灰色字段需手动填写，保存并核对后可导出 Word"
         extra={
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <Button theme="borderless" onClick={() => navigate('/documents')}>返回合同管理</Button>
@@ -689,7 +689,7 @@ export default function ContractBuilderPage() {
               <Select
                 filter
                 placeholder={
-                  subjectsQuery.data?.length ? '选这次用哪家公司签' : '还没有主体，先去设置里加'
+                  subjectsQuery.data?.length ? '选择签约主体' : '请先在设置中添加签约主体'
                 }
                 style={{ width: '100%' }}
                 loading={subjectsQuery.isLoading}
@@ -722,7 +722,7 @@ export default function ContractBuilderPage() {
                 <div style={{ fontSize: 13, marginBottom: 10, lineHeight: 1.6 }}>
                   「{currentSubject.name}」的档案里缺{' '}
                   <b>{missingSubjectInfo.map((row) => row.label).join('、')}</b>
-                  ，合同乙方段会空着、导不出去。这次填上就能出合同。
+                  ，请补齐后再导出合同
                 </div>
                 <div style={GRID_2}>
                   {missingSubjectInfo.map((row) => (
@@ -741,7 +741,7 @@ export default function ContractBuilderPage() {
                   style={{ marginTop: 10 }}
                 >
                   <span style={{ fontSize: 13 }}>
-                    填完存回主体档案（只补空、不覆盖，下次自动带出来）
+                    补充至主体档案（仅填写空白字段）
                   </span>
                 </Checkbox>
               </div>
@@ -781,7 +781,7 @@ export default function ContractBuilderPage() {
           extra={
             <HelpTip
               forLabel="客户开票信息"
-              text="这几格系统不带：客户档案里 87 家税号一家没填。带个空值进来，业务员会以为已经填好了。"
+              text="请根据客户开票资料填写以下信息"
             />
           }
         >
@@ -799,7 +799,7 @@ export default function ContractBuilderPage() {
                   <Field
                     label={row.label}
                     required
-                    hint={archive ? '客户档案已带出，可直接改' : '客户档案里没有，请手填'}
+                    hint={archive ? '客户档案已带出，可直接改' : '客户档案未登记，请手动填写'}
                   >
                     <Input
                       value={fields[row.key] ?? archive}
@@ -817,7 +817,7 @@ export default function ContractBuilderPage() {
             style={{ marginTop: 12 }}
           >
             <span style={{ fontSize: 13 }}>
-              把这三项存回客户档案（只补空、不覆盖，下次自动带出来）
+              补充至客户档案（仅填写空白字段）
             </span>
           </Checkbox>
         </SectionCard>
@@ -827,7 +827,7 @@ export default function ContractBuilderPage() {
           accent="var(--crm-teal)"
           extra={
             <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-              带出来的是报价那一版的审批快照，单价数量已锁定
+              已导入该报价版本的审批快照，单价和数量已锁定
             </span>
           }
         >
@@ -844,10 +844,10 @@ export default function ContractBuilderPage() {
                 quotesQuery.isError ? (
                   '报价没取到，刷新一下再试'
                 ) : quotesQuery.isLoading ? (
-                  '正在取这家的报价…'
+                  '正在加载客户报价…'
                 ) : (
                   <div style={{ padding: '4px 2px', fontSize: 12, lineHeight: 1.7 }}>
-                    这家公司名下没有你能查看的报价单
+                    该客户暂无可查看的报价
                     <br />
                     （草稿状态的报价，只有创建人自己看得到）
                   </div>
@@ -905,9 +905,9 @@ export default function ContractBuilderPage() {
                 color: 'var(--crm-text-2)',
               }}
             >
-              这张单显示「草稿」，是因为它还有一版更新的、你看不到——没提交审批的版本只有创建人自己可见。
+              该报价有更新的草稿版本，提交审批前仅创建人可见
               {selectedVersion && isVersionSafe(selectedVersion) && (
-                <> 你现在选的这一版是批过的、也发给过客户，可以据此出合同。</>
+                <> 该版本已获批并发送给客户，可用于生成合同</>
               )}
             </div>
           )}
@@ -925,10 +925,9 @@ export default function ContractBuilderPage() {
                 color: 'var(--crm-text-1)',
               }}
             >
-              你选的是 <b>V{selectedVersion.version_no}</b>，审批状态是
+              当前版本 <b>V{selectedVersion.version_no}</b>，审批状态为
               <b>「{VERSION_STATUS_LABEL[selectedVersion.approval_status] ?? selectedVersion.approval_status}」</b>
-              ，这个价格还没批。导出的合同会照这一版的数字算钱——要么回去换一版已审批的，
-              要么确认这版就是要用的价。
+              。合同将采用该版本价格，请核实或选择已获批版本
             </div>
           )}
 
@@ -944,7 +943,7 @@ export default function ContractBuilderPage() {
           </div>
           {items.length === 0 && (
             <div style={{ padding: '18px 0', fontSize: 13, color: 'var(--crm-text-3)' }}>
-              还没有明细。选一张报价单的版本自动带出来，或者点「加一行」手工写。
+              暂无明细，请选择报价版本导入或手动添加
             </div>
           )}
           {items.map((row, index) => (
@@ -1036,11 +1035,11 @@ export default function ContractBuilderPage() {
           extra={
             <HelpTip
               forLabel="开票税率"
-              text="只影响明细表里「税费」那一格（不含税合计 × 税率）。模板上的红字（生产天数、包装、公差等）导出后在 Word 里补。"
+              text="税费按不含税合计乘以税率计算，仅影响明细表税费栏，生产天数、包装、公差等红字内容请在导出后补充"
             />
           }
         >
-          {versionQuery.data?.version?.invoice_type && <p>已继承报价：{versionQuery.data.version.invoice_type_label}，税点 {versionQuery.data.version.invoice_tax_rate}%。税费按原不含税明细计算一次；修改请回报价新建版本。</p>}
+          {versionQuery.data?.version?.invoice_type && <p>已继承报价：{versionQuery.data.version.invoice_type_label}，税点 {versionQuery.data.version.invoice_tax_rate}%。税费按原不含税明细计算一次；修改请回报价新建版本</p>}
           <div style={GRID_2}>
             {RISK_FIELDS.map((row) => (
               <Field key={row.key} label={row.label} required hint={row.hint}>
@@ -1091,8 +1090,7 @@ export default function ContractBuilderPage() {
                     fontSize: 13,
                   }}
                 >
-                  还缺 {preview.missing.length} 项：「{preview.missing.join('、')}」。这几项会以红字留在
-                  Word 里，可以导出手动补，也可以先回表单填好再导。
+                  还缺 {preview.missing.length} 项：「{preview.missing.join('、')}」，可在表单中补充，或导出后在 Word 中补充红字内容
                 </div>
               )}
               <CheckOverview preview={preview} itemCount={items.length} />
@@ -1121,9 +1119,9 @@ export default function ContractBuilderPage() {
 
         {/* 历史导出：文件下到本机就脱离系统了，这里按客户留一份可再下载的底。 */}
         {(exportsQuery.data?.items.length ?? 0) > 0 && (
-          <SectionCard title="这家客户导出过的合同">
+          <SectionCard title="客户合同导出记录">
             <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 8 }}>
-              每次导出都留一份原件；点下载拿到的是当初那一份，不会因为后来改草稿而变。
+              每次导出均保留原件，后续修改不影响已导出的文件
             </div>
             <Table
               rowKey="id"
@@ -1328,7 +1326,7 @@ function CheckOverview({
           系统自动带入 <b>{auto + calc}</b> 项（档案 {auto} · 公式 {calc}）
         </span>
         <span>
-          你填了 <b>{manual}</b> 项
+          已填写 <b>{manual}</b> 项
         </span>
         <span>
           明细 <b>{itemCount}</b> 行

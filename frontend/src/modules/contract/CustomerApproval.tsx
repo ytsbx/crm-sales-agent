@@ -71,12 +71,12 @@ export function ContractBasis({ doc }: { doc: ContractDocument }) {
   }, onSuccess: () => { Toast.success('业务依据已保存'); void cache.invalidateQueries({ queryKey: ['contract-detail', doc.id] }); void cache.invalidateQueries({ queryKey: ['contract-documents'] }) }, onError: (e: Error) => Toast.error(e.message) })
   return <div style={{ display: 'grid', gap: 10 }}>
     <div style={{ fontSize: 13, color: 'var(--crm-text-2)', lineHeight: '20px' }}>
-      这张合同对应哪一单生意：输入<b>报价单号</b>搜索，选中后保存。签署前必须绑上。
+      签署前请通过<b>报价单号</b>关联报价并保存
     </div>
     {/* 原生 <select> 的边框、字号、高度都和同页 Semi 控件对不上（V2-12），换成 Semi Select */}
     <Select
       aria-label="合同业务依据"
-      placeholder={keyword ? '输入单号搜索' : '点这里输入报价单号'}
+      placeholder={keyword ? '输入单号搜索' : '输入报价单号'}
       value={choice || undefined}
       onChange={(value) => {
         const key = String(value ?? '')
@@ -110,8 +110,8 @@ export function ContractBasis({ doc }: { doc: ContractDocument }) {
     {choices.isSuccess && options.length === 0 && (
       <p className="workflow-guide">
         {keyword
-          ? '没搜到：单号可能输错，或这单不属于本客户。'
-          : '本客户暂时没有已发出或已接受的报价。'}
+          ? '没搜到：单号可能输错，或这单不属于本客户'
+          : '本客户暂时没有已发出或已接受的报价'}
       </p>
     )}
   </div>

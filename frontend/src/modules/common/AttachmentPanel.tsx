@@ -129,7 +129,7 @@ export default function AttachmentPanel({
   const missingWriteReasons: string[] = []
   if (!can('file:manage')) {
     missingWriteReasons.push(
-      '你没有上传/修改附件的权限（需要「文件管理」权限），请联系有权限的同事或管理员。',
+      '你没有上传/修改附件的权限（需要「文件管理」权限），请联系有权限的同事或管理员',
     )
   } else if (!can(writePermission)) {
     // 两道权限分开说：缺文件中心那道和缺业务模块那道，要去办的事不一样
@@ -137,8 +137,8 @@ export default function AttachmentPanel({
     const label = WRITE_PERMISSION_LABEL[writePermission]
     missingWriteReasons.push(
       label
-        ? `这个对象的附件要「${label}」权限才能上传或修改，请联系有权限的同事或管理员。`
-        : '这个对象的附件要所属模块的管理权限才能上传或修改，请联系有权限的同事或管理员。',
+        ? `这个对象的附件要「${label}」权限才能上传或修改，请联系有权限的同事或管理员`
+        : '这个对象的附件要所属模块的管理权限才能上传或修改，请联系有权限的同事或管理员',
     )
   }
   // 那段灰字本身可点：点了弹一句同样的原因（看得见 + 点得动，见 shared/components/BlockedHint.tsx）
@@ -287,12 +287,12 @@ export default function AttachmentPanel({
       </div>
       {query.isError && (
         <div role="alert">
-          附件加载失败。
+          附件加载失败
           <Button size="small" theme="borderless" loading={query.isFetching}
             onClick={() => void query.refetch()}>重试</Button>
         </div>
       )}
-      {/* 一个附件都没有的时候不要再画"表头 + 一行『还没有附件』"：
+      {/* 一个附件都没有的时候不要再画"表头 + 一行『暂无附件』"：
           六列空表头配一行灰字，像一张没加载完的表（报价、产品、客户、订单
           四处都共用这个组件，四张页面底部都挂着这么一条空壳）。
           改成一块虚线空框，说的是"这里就是放附件的地方，点右上角传"。 */}
@@ -310,8 +310,8 @@ export default function AttachmentPanel({
         >
           {/* 空态那句话跟着真实按钮走：调用方传「上传照片」时，这里也写「上传照片」，
               否则界面左边说照片、右边说附件，像两个功能。
-              没给上传入口（showUpload=false）时只说"还没有附件"，不教人去点不存在的按钮。 */}
-          {!readOnly && showUpload ? `还没有附件 —— 点右上角「${uploadLabel}」添加` : '还没有附件'}
+              没给上传入口（showUpload=false）时只说"暂无附件"，不教人去点不存在的按钮。 */}
+          {!readOnly && showUpload ? `暂无附件 —— 点右上角「${uploadLabel}」添加` : '暂无附件'}
         </div>
       ) : (
       <Table<FileRow>
@@ -405,7 +405,7 @@ export default function AttachmentPanel({
                     title="删除后不可恢复，确认？"
                     // 后端还有三道保护会拒绝（合同原件、别处还在引用、一个文件挂了多个
                     // 对象），拒绝时会把原因说清楚——这里不必替它预判，也预判不准。
-                    description="如果它是合同原件、或还被别处引用着，系统会拒绝并说明原因。"
+                    description="如果它是合同原件、或还被别处引用着，系统会拒绝并说明原因"
                     onConfirm={() => deleteMutation.mutate(record.id)}
                   >
                     <button type="button" className="crm-text-action" style={{ color: 'var(--crm-error)' }}>删除</button>
@@ -420,7 +420,7 @@ export default function AttachmentPanel({
         loading={query.isLoading}
         rowKey="id"
         pagination={false}
-        empty="还没有附件"
+        empty="暂无附件"
       />
       )}
 
@@ -441,7 +441,7 @@ export default function AttachmentPanel({
         okText="保存"
       >
         <div style={{ marginBottom: 8, color: 'var(--crm-text-3)', fontSize: 12 }}>
-          改的是「这个文件在列表里显示的名字」和「别人下载时拿到的名字」；文件内容与存放位置都不变。
+          仅修改显示名称和下载文件名，文件内容和存储位置不变
         </div>
         <Input
           value={renameValue}
@@ -505,7 +505,7 @@ export default function AttachmentPanel({
           </div>
         )}
         <div style={{ marginTop: 8, color: 'var(--crm-text-3)', fontSize: 12 }}>
-          预览在浏览器内进行；如需存档请用「下载」。当前会话 {previewing ? '正在加载…' : '已就绪'}。
+          预览在浏览器内进行；如需存档请用「下载」。当前会话 {previewing ? '正在加载…' : '已就绪'}
         </div>
       </Modal>
     </>

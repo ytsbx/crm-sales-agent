@@ -72,8 +72,8 @@ export function ResolveOaActions({
       {actions.includes('resolve_adopt') && <button type="button" className="crm-text-action" onClick={() => onAdopt(row)}>认领</button>}
       {actions.includes('resolve_resend') && (
         <Popconfirm
-          title="确认天初 OA 那边没有这张单？"
-          content="重发会再向天初 OA 发起一次；若其实已经建过，就会多出一张审批单。"
+          title="确认天初 OA 中无对应审批单？"
+          content="重新发起可能导致天初 OA 重复审批，请先核实原审批单"
           onConfirm={() => resolve.mutate({ action: 'resend', requestKey: newRequestKey() })}
         >
           <button type="button" className="crm-text-action">重发</button>
@@ -82,7 +82,7 @@ export function ResolveOaActions({
       {actions.includes('resolve_abandon') && (
         <Popconfirm
           title="作废本轮记录？"
-          content="仅在本系统里作废，不会动天初 OA 那边。"
+          content="仅在本系统里作废，不会动天初 OA 那边"
           onConfirm={() => resolve.mutate({ action: 'abandon', requestKey: newRequestKey() })}
         >
           <button type="button" className="crm-text-action" style={{ color: 'var(--crm-error)' }}>作废</button>
@@ -164,7 +164,7 @@ export function AdoptOaInstanceModal({
     >
       <div style={{ marginBottom: 8 }}>
         请先到天初 OA 找到这张审批单，把它右上角的<strong>审批单编号</strong>填在下面。
-        系统会核对模板、发起人和来源单据，对不上不会采纳。
+        系统会核对模板、发起人和来源单据，对不上不会采纳
       </div>
       <Input
         value={instanceId}

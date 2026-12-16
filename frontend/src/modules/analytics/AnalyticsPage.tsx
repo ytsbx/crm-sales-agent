@@ -61,7 +61,7 @@ function readIssue(query?: AnalyticsRead): ReactNode {
     if (query.error instanceof ApiError && query.error.status === 403) {
       return <span role="status">没有权限查看这项数据</span>
     }
-    return <span role="status">数据加载失败。 <Button size="small" theme="borderless"
+    return <span role="status">数据加载失败 <Button size="small" theme="borderless"
       loading={query.isFetching} onClick={() => void query.refetch()}>重试</Button></span>
   }
   return query?.isPending ? <span role="status">正在读取数据…</span> : null
@@ -130,7 +130,7 @@ function CustomerMargin() {
           <div><dt>退款合计</dt><dd>{amount(report.refund_total)}</dd></div>
           <div><dt>毛利待核实</dt><dd>{report.missing_margin_count.toLocaleString('zh-CN')} 张</dd></div>
         </dl>
-        {report.missing_created_count > 0 && <p>另有 {report.missing_created_count} 张出库单缺少建单日期，暂未计入。</p>}
+        {report.missing_created_count > 0 && <p>另有 {report.missing_created_count} 张出库单缺少建单日期，暂未计入</p>}
         <div className="margin-grid">
           <Table<MarginRow> key={view} size="small" scroll={{ x: 900 }}
             dataSource={report[view].map((row, key) => ({ ...row, key }))}
@@ -173,7 +173,7 @@ function Donut({
   return (
     /* 环图与图例左右并排：这个区改成 2 列后卡宽 570，图例有 400 可用，
        名字 / 数量 / 占比三样都放得下，不需要再堆成上下两块（那会把卡撑高）。 */
-    <div style={{ display: 'flex', alignItems: 'center', gap: 18, minWidth: 0 }}>
+    <div className="analytics-donut">
       <div style={{ width: 150, flex: 'none' }}>
         <EChart
           height={150}
@@ -297,7 +297,7 @@ function FreightReport() {
         }}>上月</Button>
       </div>
       <ReportSection title={selected.label} query={validDates ? query : undefined}
-        note="按实际寄出日期统计。"
+        note="按实际寄出日期统计"
         extra={validDates && query.isSuccess && (
           <span className="an-card-note">共 {query.data.total} 条
             {query.data.totals.map(({ currency, amount }) => <strong key={currency}>
@@ -338,7 +338,7 @@ function FreightReport() {
               },
             ]}
           />
-        ) : <p role="status">请选择开始和结束日期，结束日期须晚于或等于开始日期。</p>}
+        ) : <p role="status">请选择开始和结束日期，结束日期须晚于或等于开始日期</p>}
       </ReportSection>
     </>
   )
@@ -399,13 +399,13 @@ export default function AnalyticsPage() {
           统计范围：{scopeLabel}
           <HelpTip
             forLabel="统计范围"
-            text="数据范围由你的角色决定：全公司＝所有人的记录；本部门＝同部门同事；本部门及下级＝本部门连同所有下级部门；仅本人＝只看自己。可在「设置 → 我的 → 我的信息」查看自己的数据范围。两个同事看到不同数字，正是因为范围不同。"
+            text="按角色授权范围统计，具体范围可在「设置 → 我的 → 我的信息」查看"
           />
         </span>
       </p>}
 
       {view === 'overview' && <div className="analytics-view" aria-label="经营概览">
-        {!overviewEnabled ? <p>查看聚水潭经营概览需要客户和订单查看权限。</p> : <>
+        {!overviewEnabled ? <p>查看聚水潭经营概览需要客户和订单查看权限</p> : <>
           <dl className="analytics-summary">
             <div><dt>本月销售业绩</dt><dd>{jstMoney(jst?.jst_month?.amount)}</dd></div>
             <div><dt>已计笔数</dt><dd>{jst?.jst_month?.count ?? '—'}</dd></div>
@@ -413,7 +413,7 @@ export default function AnalyticsPage() {
           </dl>
           {overviewQuery.isError && <p role="alert">经营概览读取失败</p>}
           <ReportSection title="近六个月聚水潭销售业绩" query={netTrend}
-            note="按出库单建单月统计，分批不重复，含已核实调账和售后扣减。">
+            note="按出库单建单月统计，分批不重复，含已核实调账和售后扣减">
             {netTrend.data?.length ? <EChart height={264} ariaLabel="聚水潭销售业绩趋势"
               option={lineChartOption({
                 categories: netTrend.data.map(r => r.month),
@@ -440,7 +440,7 @@ export default function AnalyticsPage() {
                   ? undefined
                   : `已接受 ${quote.accepted_count} / 已发出 ${quote.sent_count} 张`
                     + (quote.voided_count ? `（其中我方作废 ${quote.voided_count} 张）` : ''),
-                help: '客户已接受的报价 ÷ 已发出的报价。已发出包括等待答复、已接受和已拒绝。',
+                help: '客户已接受的报价 ÷ 已发出的报价。已发出包括等待答复、已接受和已拒绝',
               },
               {
                 // 让价为负 = 整体报得比建议价还高，写成「-0.20%」像算错了 —— 按符号切「让价 / 加价」。
@@ -448,7 +448,7 @@ export default function AnalyticsPage() {
                 label: (quote?.average_discount ?? 0) >= 0 ? '平均让价幅度' : '平均加价幅度',
                 tone: 'warning',
                 value: `${Math.abs((quote?.average_discount ?? 0) * 100).toFixed(2)}%`,
-                help: '让价 =（建议价 − 实际报价）÷ 建议价，按报价明细逐行平均。它反映实际让了多少，不是折扣权限。',
+                help: '让价 =（建议价 − 实际报价）÷ 建议价，按报价明细逐行平均。它反映实际让了多少，不是折扣权限',
                 hint: `平均版本数 ${quote?.average_versions ?? 0}`,
               },
               { query: pricingQuery, label: '低价审批比例',
@@ -456,7 +456,7 @@ export default function AnalyticsPage() {
                 // 同页下方「低价审批率」是按报价明细行算的（3/44），这张卡原来用报价版本口径
                 // （12/36），两个数打架。统一按明细行 —— help 文案本来就写的"报价明细占比"。
                 value: `${((pricing?.low_price_approval_rate ?? 0) * 100).toFixed(0)}%`,
-                help: '需要走审批的报价明细占比。拟报价低于授权底价或公司保护价的行，会被标成需要审批。',
+                help: '需要走审批的报价明细占比。拟报价低于授权底价或公司保护价的行，会被标成需要审批',
                 hint: `${pricing?.approval_required_count ?? 0} 条触发低价审批 / 共 ${pricing?.item_count ?? 0} 条`,
               },
 
@@ -464,12 +464,12 @@ export default function AnalyticsPage() {
                 tone: 'primary',
                 value: lead?.total ? `${(lead.conversion_rate * 100).toFixed(0)}%` : '—',
                 hint: lead ? `已转客户 ${lead.converted_count} / 线索 ${lead.total} 条` : undefined,
-                help: '已转成客户的线索 ÷ 统计范围内的全部线索，含线索池中未分配的线索；企业微信来源的线索不计入（企微好友是通讯录，不是市场线索，看客户中心即可）。',
+                help: '已转成客户的线索 ÷ 统计范围内的全部线索，含线索池中未分配的线索；企业微信来源的线索不计入（企微好友是通讯录，不是市场线索，看客户中心即可）',
               },
               { query: customerQuery, label: '近期活跃 / 长期未跟进',
                 tone: 'success',
                 value: `${customer?.active_count ?? 0} / ${customer?.dormant_count ?? 0}`,
-                help: `以最近一次跟进或业务进展为准，两者都没有时看建档日。最近 ${customer?.active_days ?? 30} 天算活跃；其余客户超过 ${customer?.dormant_days ?? 30} 天算长期未跟进。`,
+                help: `以最近一次跟进或业务进展为准，两者都没有时看建档日。最近 ${customer?.active_days ?? 30} 天算活跃；其余客户超过 ${customer?.dormant_days ?? 30} 天算长期未跟进`,
               },
             ]}
           />
@@ -504,14 +504,12 @@ export default function AnalyticsPage() {
           {(lead?.invalid_reasons.length ?? 0) > 0 && (
             <StatusCounts
               title="线索废弃原因"
-              note="统计仍为无效的线索。已移入回收站的线索只在这里统计原因。"
+              note="统计仍为无效的线索。已移入回收站的线索只在这里统计原因"
               data={lead?.invalid_reasons ?? []}
               unit="条"
             />
           )}
         </div>
-        {/* 两张环图一行；第三张（客户等级）横跨两列整宽。
-            三张挤一行图例会截断，两张一行又会剩半格空着（2026-12-05 主人：没排版好）。 */}
         <Row columns={2}>
           <ReportSection title="客户来源分布" query={customerQuery}>
             <Donut data={customer?.by_source ?? []} format={asCount('家')} centerLabel="家客户" />
@@ -523,10 +521,8 @@ export default function AnalyticsPage() {
             <Donut data={(customer?.by_level ?? []).map((row) => ({ ...row, name: customerLevelLabel(row.name) }))}
               format={asCount('家')} centerLabel="家客户" />
           </ReportSection>
-          {/* 第四张：把右下角那半格补上 —— 活跃 / 沉睡 / 未跟进本来就在数据里，
-              顺带把「客户是不是在凉」这件事摊开看。 */}
           <ReportSection title="客户活跃情况" query={customerQuery}
-            note={`活跃＝最近 ${customer?.active_days ?? 30} 天内有跟进或业务进展；沉睡＝超过 ${customer?.dormant_days ?? 30} 天没有任何动静。`}>
+            note={`活跃＝最近 ${customer?.active_days ?? 30} 天内有跟进或业务进展；沉睡＝超过 ${customer?.dormant_days ?? 30} 天无跟进或业务进展`}>
             <Donut
               data={[
                 { name: '活跃', value: customer?.active_count ?? 0 },

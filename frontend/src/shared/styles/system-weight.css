@@ -1436,3 +1436,22 @@ body:has(.semi-modal-content) .semi-toast-wrapper,
 body:has(.semi-sidesheet-inner) .semi-toast-wrapper {
   top: 12px !important;
 }
+
+/* 正文跳转与说明文字区分，保留按钮、卡片、标签页自己的样式 */
+:is(.page-container, .semi-sidesheet-body, .semi-modal-body) a[href]:not([class], [role], [aria-disabled="true"]):not(:has(button, img, .semi-button)),
+.wb-rank__meta .wb-orders-link {
+  color: var(--semi-color-primary);
+  text-underline-offset: 3px;
+}
+:is(.page-container, .semi-sidesheet-body, .semi-modal-body) a[href]:not([role]):not(:has(button, img, .semi-button)):is(:hover, :focus-visible) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.wb-rank__meta .wb-orders-link {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.wb-orders-link .semi-icon { align-self: center; }

@@ -163,7 +163,7 @@ export default function CasesPage() {
     const id = Number(caseParam)
     setDetail(null)
     if (!/^\d+$/.test(caseParam) || !Number.isSafeInteger(id) || id <= 0) {
-      setLinkedCaseStatus('案例链接无效，请重新打开。'); return
+      setLinkedCaseStatus('案例链接无效，请重新打开'); return
     }
     let cancelled = false
     setLinkedCaseStatus('正在打开案例…')
@@ -172,7 +172,7 @@ export default function CasesPage() {
         setDetail((current) => current && current.id !== id ? current : row)
         setLinkedCaseStatus(null)
       }
-    }).catch(() => { if (!cancelled) setLinkedCaseStatus('案例已删除、无权查看或读取失败，请重新打开。') })
+    }).catch(() => { if (!cancelled) setLinkedCaseStatus('案例已删除、无权查看或读取失败，请重新打开') })
     return () => { cancelled = true }
   }, [caseParam])
   // 驳回意见改成**真弹窗填写**。原先写死一句"请补充关键动作与可复用做法"，
@@ -373,8 +373,8 @@ export default function CasesPage() {
     mutationFn: (id: number) => submitCase(id),
     onSuccess: () => {
       Toast.success(isReviewer
-        ? '已提交审核。在「案例库」筛选「待审核」，可对这条案例点「通过」或「驳回」。'
-        : '已提交审核。请有审核权限的同事在「案例库」筛选「待审核」处理。')
+        ? '已提交审核。在「案例库」筛选「待审核」，可对这条案例点「通过」或「驳回」'
+        : '已提交审核。请有审核权限的同事在「案例库」筛选「待审核」处理')
       refresh()
     },
     onError: (error: Error) => Toast.error(error.message),
@@ -417,8 +417,8 @@ export default function CasesPage() {
     onSuccess: (result) => {
       const version = `第 ${result.version ?? 2} 版`
       Toast.success(result.status === 'pending_review'
-        ? `${version}正在等审核。通过前，原版仍可供培训。`
-        : `新版草稿（${version}）已就绪。请在列表找到这版，点「编辑」，改完再点「提交审核」。`)
+        ? `${version}正在等审核。通过前，原版仍可供培训`
+        : `新版草稿（${version}）已就绪。请在列表找到这版，点「编辑」，改完再点「提交审核」`)
       refresh()
     },
     onError: (error: Error) => Toast.error(error.message),
@@ -666,7 +666,7 @@ export default function CasesPage() {
                     (isReviewer || record.author_id === currentUserId) && (
                       <Popconfirm
                         title="删除这份案例？"
-                        content={`「${record.title}」将从案例库移除。`}
+                        content={`「${record.title}」将从案例库移除`}
                         okText="删除"
                         onConfirm={() => deleteMutation.mutate(record.id)}
                       >
@@ -684,7 +684,7 @@ export default function CasesPage() {
                     (isReviewer || record.author_id === currentUserId) && (
                       <Popconfirm
                         title="修改已发布的案例？"
-                        content="系统会准备一份新版草稿。编辑并提交审核后，新版通过才会替换当前发布版。在此期间，大家仍可查看和使用原版。"
+                        content="新草稿审核通过后替换当前版本，审核期间原版本仍可使用"
                         okText="准备新版草稿"
                         onConfirm={() => reviseMutation.mutate(record.id)}
                       >
@@ -697,7 +697,7 @@ export default function CasesPage() {
                           「驳回」本来就走原因弹窗，那条不用加。 */}
                       <Popconfirm
                         title="通过这份案例的审核？"
-                        content="通过后案例立即发布，可以用于培训。以后可通过「修改案例」提交新版。"
+                        content="通过后案例立即发布，可以用于培训。以后可通过「修改案例」提交新版"
                         onConfirm={() => reviewMutation.mutate({ id: record.id, approve: true })}
                       >
                         <Button type="tertiary" theme="borderless" size="small">通过</Button>
@@ -718,7 +718,7 @@ export default function CasesPage() {
                   {isReviewer && (record.status === 'published' || record.status === 'superseded') && (
                     <Popconfirm
                       title="撤下这个案例版本？"
-                      content="撤下后退出学习列表，作者和审核人仍可查看历史版本与审核记录。"
+                      content="撤下后退出学习列表，作者和审核人仍可查看历史版本与审核记录"
                       onConfirm={() => withdrawMutation.mutate(record.id)}
                     >
                       <Button type="danger" theme="borderless" size="small">撤下</Button>
@@ -746,8 +746,8 @@ export default function CasesPage() {
             onPageSizeChange: (size: number) => { setPageSize(size); setPage(1) },
           }}
           empty={emptyNode(casesQuery, {
-            title: onlyPendingReview ? '暂无待审核案例' : hasFilters ? '没有符合筛选条件的案例' : '还没有案例',
-            hint: hasFilters ? undefined : '可以把一次有效的做法整理成案例，提交审核后供团队学习。',
+            title: onlyPendingReview ? '暂无待审核案例' : hasFilters ? '没有符合筛选条件的案例' : '暂无案例',
+            hint: hasFilters ? undefined : '可以把一次有效的做法整理成案例，提交审核后供团队学习',
             action: hasFilters ? <Button size="small" onClick={() => resetFilters()}>查看全部案例</Button>
               : can('quote:view') ? <Button size="small" onClick={openCreate}>新建案例</Button> : undefined,
           })}
@@ -783,7 +783,7 @@ export default function CasesPage() {
             rows={4}
             value={reviewNote}
             onChange={setReviewNote}
-            placeholder="例如：关键动作只写了结果，看不到具体怎么谈的；证据单据挂错了订单"
+            placeholder="例如：缺少沟通过程记录，或凭证关联的订单有误"
           />
         </div>
       </Modal>
@@ -806,7 +806,7 @@ export default function CasesPage() {
                 (isReviewer || editMeta.author_id === currentUserId) && (
                   <Popconfirm
                     title="删除这份案例？"
-                    content={`「${editMeta.title}」将从案例库移除。`}
+                    content={`「${editMeta.title}」将从案例库移除`}
                     okText="删除"
                     onConfirm={() =>
                       deleteMutation.mutate(editMeta.id, {
@@ -837,7 +837,7 @@ export default function CasesPage() {
         <div style={{ display: 'grid', gap: 10 }}>
           {saveMutation.error instanceof ApiError && saveMutation.error.code === 40902 && (
             <Banner type="warning" closeIcon={null} description={(
-              <>同事已修改这份草稿，当前输入已保留。请在新标签页找到同一份案例，把你的改动合并到最新版后保存。
+              <>同事已修改这份草稿，当前输入已保留。请在新标签页找到同一份案例，把你的改动合并到最新版后保存
                 {' '}<Link to="/cases" target="_blank" rel="noreferrer">打开案例库核对</Link>
               </>
             )} />
@@ -918,7 +918,7 @@ export default function CasesPage() {
               <div style={{ display: 'grid', gap: 4 }}>
                 {form.evidences.length === 0 ? (
                   <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-                    还没有挂证据
+                    暂无关联凭证
                   </div>
                 ) : (
                   form.evidences.map((item) => (
@@ -965,7 +965,7 @@ export default function CasesPage() {
 
               {/* 添加入口一：按单据挑（下拉会列出该客户名下的报价/打样） */}
               <div>
-                <FormLabel hint="可多选，选完点右侧「添加」">按单据挑</FormLabel>
+                <FormLabel hint="支持多选，选择后点击「添加」">按单据挑</FormLabel>
                 <div style={{ display: 'flex', gap: 8 }}>
                   <Select
                     style={{ flex: 1 }}
@@ -1000,7 +1000,7 @@ export default function CasesPage() {
                 </div>
                 {evidenceSources.map(({ label, query }) => query.isError && (
                   <div key={label} role="alert">
-                    {label}加载失败。
+                    {label}加载失败
                     <Button size="small" theme="borderless" loading={query.isFetching} onClick={() => void query.refetch()}>
                       重试读取{label}
                     </Button>
@@ -1027,7 +1027,7 @@ export default function CasesPage() {
                 >
                   {formTimelineQuery.isError && (
                     <div role="alert">
-                      客户时间线加载失败。
+                      客户时间线加载失败
                       <Button size="small" theme="borderless" loading={formTimelineQuery.isFetching} onClick={() => void formTimelineQuery.refetch()}>
                         重试读取时间线
                       </Button>
@@ -1091,7 +1091,7 @@ export default function CasesPage() {
                     )
                   })}
                   {formTimelineQuery.isSuccess && formTimelineQuery.data.length === 0 && (
-                    <div style={{ color: 'var(--crm-text-3)' }}>这个客户还没有时间线事件</div>
+                    <div style={{ color: 'var(--crm-text-3)' }}>该客户暂无业务动态</div>
                   )}
                 </div>
               </div>
@@ -1165,7 +1165,7 @@ export default function CasesPage() {
         {detail && (
           <div style={{ display: 'grid', gap: 10, fontSize: 14 }}>
             {detail.status === 'withdrawn' && (
-              <Banner type="info" closeIcon={null} description="此版本已撤下，内容与审核记录保留供查阅。" />
+              <Banner type="info" closeIcon={null} description="此版本已撤下，内容与审核记录保留供查阅" />
             )}
             {/* 已被取代的旧版：**内容照常可读**（培训资料不断档），但必须说清
                 "这是历史版本、且不能再改"，否则读者会照着过时的做法用，
@@ -1177,7 +1177,7 @@ export default function CasesPage() {
                 description={
                   <span>
                     这是<b>历史版本</b>（V{detail.version ?? 1}），已被更新的一版取代，
-                    内容保留供查阅、不能再修改。
+                    内容保留供查阅、不能再修改
                     {detail.superseded_by ? (
                       <>
                         {' '}
@@ -1201,13 +1201,13 @@ export default function CasesPage() {
                   detail.status === 'published' ? (
                     <span>
                       本版是第 {detail.version ?? 2} 版（从第 {(detail.version ?? 2) - 1} 版改出），
-                      已替换原版成为当前版本；原版转为只读的历史版本，仍可查阅。
+                      已替换原版成为当前版本；原版转为只读的历史版本，仍可查阅
                     </span>
                   ) : (
                     <span>
                       本版是第 {detail.version ?? 2} 版（从第 {(detail.version ?? 2) - 1} 版改出）的
                       {detail.status === 'pending_review' ? '待审稿' : '草稿'}。
-                      原版仍可供培训。新版审核通过后才会替换原版。
+                      原版仍可供培训。新版审核通过后才会替换原版
                     </span>
                   )
                 }
@@ -1219,21 +1219,21 @@ export default function CasesPage() {
               <Banner
                 type="info"
                 closeIcon={null}
-                description={`分享版已脱敏：${(detail.redaction_summary ?? []).join('、')}。做法可学，具体价格与联系方式不外泄。`}
+                description={`分享版已脱敏：${(detail.redaction_summary ?? []).join('、')}。做法可学，具体价格与联系方式不外泄`}
               />
             )}
             {!detail.share_view && (detail.redaction_summary ?? []).length > 0 && (
               <Banner
                 type="warning"
                 closeIcon={null}
-                description={`本案例正文含受限信息（${(detail.redaction_summary ?? []).join('、')}），分享版会自动替换成占位。建议先把正文里的数字改写后再发布，培训价值不受影响。`}
+                description={`本案例正文含受限信息（${(detail.redaction_summary ?? []).join('、')}），分享版会自动替换成占位。建议先把正文里的数字改写后再发布，培训价值不受影响`}
               />
             )}
             {!detail.share_view && (detail.hidden_evidence ?? []).length > 0 && (
               <Banner
                 type="warning"
                 closeIcon={null}
-                description="注意：这条案例关联的原始单据，部分读者没有查看权限——分享版不会向他们下发单据入口（原单据仍按业务权限访问）。"
+                description="注意：这条案例关联的原始单据，部分读者没有查看权限——分享版不会向他们下发单据入口（原单据仍按业务权限访问）"
               />
             )}
             <div>
@@ -1257,9 +1257,9 @@ export default function CasesPage() {
               if (sections.length === 0) {
                 return (
                   <div className="case-empty-body">
-                    <div>这条案例的正文还没有填写：客户目标、关键动作、结果、可复用做法都是空的。</div>
+                    <div>请补充客户目标、关键操作、结果及可复用做法</div>
                     <div className="case-empty-hint">
-                      点右上角「编辑」把这几段补上，审核通过后它才会成为可培训的案例。
+                      请补充案例内容，审核通过后可用于培训
                     </div>
                   </div>
                 )
@@ -1274,7 +1274,7 @@ export default function CasesPage() {
             {(detail.evidences ?? []).length > 0 ? (
               <div style={{ display: 'grid', gap: 4, fontSize: 13 }}>
                 <span style={{ color: 'var(--crm-text-3)' }}>
-                  证据单据（{(detail.evidences ?? []).length} 条，可点开原单）：
+                  证据单据（{(detail.evidences ?? []).length} 条，可查看原单）：
                 </span>
                 {(detail.evidences ?? []).map((item) => (
                   <div key={`${item.kind}:${item.business_id}`}>
@@ -1348,7 +1348,7 @@ export default function CasesPage() {
             )}
             {detail.share_view && (detail.hidden_evidence ?? []).length > 0 && (
               <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-                该案例关联的原始单据对当前账号不可见——案例只引用单据，打开仍需原单据权限。
+                该案例关联的原始单据对当前账号不可见——案例只引用单据，打开仍需原单据权限
               </div>
             )}
             {(detail.problem_tags ?? []).length > 0 && (

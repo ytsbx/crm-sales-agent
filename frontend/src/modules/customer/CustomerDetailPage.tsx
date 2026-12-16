@@ -309,7 +309,7 @@ export default function CustomerDetailPage() {
   const unlinkWeComMutation = useMutation({
     mutationFn: (contact: WeComLinkedContact) => unlinkWeComCustomer(customerId, contact),
     onSuccess: () => {
-      Toast.success('已解除企微关联。这位好友会回到企业微信「待处理好友」，需先生成线索，再在线索中心转客户。')
+      Toast.success('已解除企微关联。这位好友会回到企业微信「待处理好友」，需先生成线索，再在线索中心转客户')
       void queryClient.invalidateQueries({ queryKey: ['wecom-linked-contacts', customerId] })
       void queryClient.invalidateQueries({ queryKey: ['wecom-unbound'] })
       void queryClient.invalidateQueries({ queryKey: ['wecom-candidates'] })
@@ -641,9 +641,9 @@ export default function CustomerDetailPage() {
         <strong>已转交给{receipt.ownerName}</strong>
         {receipt.documents && <div>
           {receipt.documents.moved_total > 0
-            ? `已交接 ${receipt.documents.moved_total} 项单据或生成文件。`
-            : '本次没有需要转交的单据或生成文件。'}
-          {receipt.documents.skipped_total > 0 && `另有 ${receipt.documents.skipped_total} 项（${receipt.documents.skipped_labels.join('、')}）已由其他同事接手，保留其归属。`}
+            ? `已交接 ${receipt.documents.moved_total} 项单据或生成文件`
+            : '本次没有需要转交的单据或生成文件'}
+          {receipt.documents.skipped_total > 0 && `另有 ${receipt.documents.skipped_total} 项（${receipt.documents.skipped_labels.join('、')}）已由其他同事接手，保留其归属`}
         </div>}
       </div>} />
   )
@@ -666,7 +666,7 @@ export default function CustomerDetailPage() {
         {handoverNotice}
         <EmptyState
           title={receipt ? '这位客户已离开你的查看范围' : '客户不存在或无权查看'}
-          hint="可能链接里的编号有误，或这条客户属于你数据范围之外的人；回客户中心重新选择即可。"
+          hint="客户编号有误或无查看权限，请在客户中心重新选择"
         />
         <div style={{ display: 'flex', justifyContent: 'center', paddingBottom: 24 }}>
           <Button type="primary" theme="solid" onClick={() => navigate('/customers')}>返回客户中心</Button>
@@ -949,7 +949,7 @@ export default function CustomerDetailPage() {
             </button>
             <Popconfirm
               title="删除这个联系人？"
-              content="删除后不再出现在列表与决策人卡片里；历史跟进记录会保留。"
+              content="删除后不再出现在列表与决策人卡片里；历史跟进记录会保留"
               onConfirm={() => contactDeleteMutation.mutate(row.id)}
             >
               <button type="button" className="crm-text-action" style={{ color: 'var(--crm-error)' }}>删除</button>
@@ -1065,7 +1065,7 @@ export default function CustomerDetailPage() {
                 onClick={() =>
                   Modal.confirm({
                     title: `确认领取客户「${customer.name}」？`,
-                    content: '领取后客户将归到你名下，由你负责跟进。',
+                    content: '领取后客户将归到你名下，由你负责跟进',
                     onOk: () => poolMutation.mutate({ action: 'claim' }),
                   })
                 }
@@ -1131,7 +1131,7 @@ export default function CustomerDetailPage() {
                         Modal.confirm({
                           title: `删除客户「${customer.name}」？`,
                           content:
-                            '删除后客户从列表和详情中消失，名下的联系人、报价、订单等资料会保留；可在回收站恢复。',
+                            '删除后客户从列表和详情中消失，名下的联系人、报价、订单等资料会保留；可在回收站恢复',
                           okText: '删除',
                           okButtonProps: { type: 'danger' },
                           onOk: () => deleteMutation.mutate(),
@@ -1166,8 +1166,8 @@ export default function CustomerDetailPage() {
           navigate(`/duplicate-cases?customer_id=${customerId}`)
         }}
       >
-        <p>该客户有 {duplicateCaseCount} 条疑似撞单待裁定。重复检查会复用已有的待裁定记录。</p>
-        <p>客户归属保持原样，由有权限的人员核对证据后裁定。</p>
+        <p>该客户有 {duplicateCaseCount} 条疑似撞单待裁定。重复检查会复用已有的待裁定记录</p>
+        <p>客户归属保持原样，由有权限的人员核对证据后裁定</p>
       </Modal>
 
       <SectionCard>
@@ -1268,7 +1268,7 @@ export default function CustomerDetailPage() {
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
                   {(customer.tags ?? []).length === 0 && (
-                    <span style={{ color: 'var(--crm-text-3)', fontSize: 13 }}>还没有标签</span>
+                    <span style={{ color: 'var(--crm-text-3)', fontSize: 13 }}>暂无标签</span>
                   )}
                   {(customer.tags ?? []).map((tag) => (
                     <Tag
@@ -1356,7 +1356,7 @@ export default function CustomerDetailPage() {
                 <ContractDocsPanel
                   customerId={customerId}
                   boxed={false}
-                  empty="这家客户还没有合同文档——去合同台账上传合同"
+                  empty="暂无合同，可在合同台账上传"
                 />
               </div>
             </div>
@@ -1409,7 +1409,7 @@ export default function CustomerDetailPage() {
                               </button>
                             </div>
                             {remarks.length === 0 ? (
-                              <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>还没有人填备注</div>
+                              <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>暂无备注</div>
                             ) : (
                               <Table<ContactWecomRemark>
                                 size="small"
@@ -1490,14 +1490,14 @@ export default function CustomerDetailPage() {
 
                   empty={contactsQuery.isError ? (
                     <div role="alert">
-                      联系人加载失败。
+                      联系人加载失败
                       <Button size="small" theme="borderless" loading={contactsQuery.isFetching} onClick={() => void contactsQuery.refetch()}>
                         重试
                       </Button>
                     </div>
                   ) : customer.customer_type === '个人'
                     ? '个人客户就是本人，联系方式记在客户档案上，这里不需要再建联系人'
-                    : '这家客户还没有登记联系人（加的是对方公司的人）'}
+                    : '暂无客户联系人'}
                   // 行上带出联系人 id：UI 取证脚本要能**精确定位某一行**去点
                   // 编辑/删除（按"第一条"或按姓名找会误伤别人的数据，实测踩过）
                   onRow={(row) => ({ 'data-contact-id': String((row as Contact).id) })}
@@ -1530,7 +1530,7 @@ export default function CustomerDetailPage() {
                           </span>
                           <Popconfirm
                             title="解除这个企微联系人的关联？"
-                            content="解除后，这位企微好友会回到「待处理好友」，需先生成线索，再在线索中心转客户。这家客户的 CRM 联系人档案和历史记录会保留。"
+                            content="解除关联后，企微好友将返回「待处理好友」，可生成线索后转为客户，原客户的联系人及历史记录将保留"
                             okText="解除关联"
                             onConfirm={() => unlinkWeComMutation.mutate(contact)}
                           >
@@ -1580,7 +1580,7 @@ export default function CustomerDetailPage() {
                       ))}
                     </div>
                     <div style={{ fontSize: 12, fontWeight: 500, color: 'var(--crm-text-3)' }}>
-                      按企微资料里的公司简称相同匹配，仅供参考；确认是同一家公司时，可把这些客户合并。
+                      按企微资料里的公司简称相同匹配，仅供参考；确认是同一家公司时，可把这些客户合并
                     </div>
                   </section>
                 )}
@@ -1598,7 +1598,7 @@ export default function CustomerDetailPage() {
                 <div style={{ flex: 1 }} />
                 <GuardedButton
                   disabled={!can('followup:create')}
-                  blockedReasons={['需要「记录跟进」权限。']}
+                  blockedReasons={['需要「记录跟进」权限']}
                   onClick={() => setFollowupVisible(true)}
                 >记录跟进</GuardedButton>
               </div>
@@ -1698,8 +1698,8 @@ export default function CustomerDetailPage() {
                   onPageSizeChange: (size: number) => { setListPageSize(size); setFollowupPage(1) },
                 } : false}
                 empty={can('followup:view')
-                  ? emptyHint(followupsQuery.isError, '还没有跟进记录', followupsQuery.error)
-                  : '需要「查看跟进」权限才能查看已有记录。'}
+                  ? emptyHint(followupsQuery.isError, '暂无跟进记录', followupsQuery.error)
+                  : '需要「查看跟进」权限才能查看已有记录'}
               />
             </>
           )}
@@ -1756,7 +1756,7 @@ export default function CustomerDetailPage() {
                 onPageChange: (nextPage: number) => setQuotePage(nextPage),
                 onPageSizeChange: (size: number) => { setListPageSize(size); setQuotePage(1) },
               }}
-              empty={emptyHint(quotesQuery.isError, '该客户还没有报价', quotesQuery.error)}
+              empty={emptyHint(quotesQuery.isError, '该客户暂无报价', quotesQuery.error)}
             />
             </>
           )}
@@ -1784,7 +1784,7 @@ export default function CustomerDetailPage() {
                 rowKey="id"
                 loading={customerPrices.isLoading}
                 dataSource={customerPrices.data?.items ?? []}
-                empty={emptyHint(customerPrices.isError, '该客户还没有约定价', customerPrices.error)}
+                empty={emptyHint(customerPrices.isError, '该客户暂无约定价', customerPrices.error)}
                 columns={[
                   { title: '商品 / 配件', render: (_: unknown, row: CustomerPriceRow) => (
                     <span>{row.sku_name || row.sku_code || '—'}{row.sku_name && row.sku_code ? ` · ${row.sku_code}` : ''}</span>
@@ -1827,7 +1827,7 @@ export default function CustomerDetailPage() {
                 <TextArea aria-label="客户运费约定" rows={3} value={freightTermsDraft ?? ''}
                   placeholder="例如：单笔满 5,000 元包邮，偏远地区另议"
                   onChange={setFreightTermsDraft} disabled={saveFreightTerms.isPending} />
-                <p className="settings-help">最多 100 个字。清空后保存可移除约定。</p>
+                <p className="settings-help">最多 100 个字。清空后保存可移除约定</p>
               </Modal>
             </>
           )}
@@ -1857,7 +1857,7 @@ export default function CustomerDetailPage() {
                   pagination={false}
                   dataSource={shipmentsQuery.data?.items ?? []}
                   loading={shipmentsQuery.isLoading}
-                  empty={emptyHint(shipmentsQuery.isError, '该客户还没有出货记录', shipmentsQuery.error)}
+                  empty={emptyHint(shipmentsQuery.isError, '该客户暂无出货记录', shipmentsQuery.error)}
                   columns={[
                     {
                       title: '聚水潭订单号',
@@ -1930,7 +1930,7 @@ export default function CustomerDetailPage() {
                       title: (
                         <span className="crm-help-label">
                           货值
-                          <HelpTip forLabel="货值" text="这张出库单里各商品金额的合计，也是业绩榜上计入的钱。下面灰字是聚水潭源单的应付金额。" />
+                          <HelpTip forLabel="货值" text="货值为出库商品金额合计，下方显示聚水潭源单应付金额" />
                         </span>
                       ),
                       dataIndex: 'goods_amount',
@@ -2036,8 +2036,8 @@ export default function CustomerDetailPage() {
           <AgentInsight
             envelope={aiMatchesCustomer ? aiMutation.data ?? null : null}
             empty={aiPendingKind ? '正在分析…' : aiMatchesCustomer && aiMutation.isError
-              ? '加载失败，请再次点击按钮重试。'
-              : '点右上角按钮运行：客户总结汇总报价、订单与回款全貌；跟进建议按规则给出下一步动作'}
+              ? '加载失败，请再次点击按钮重试'
+              : '「客户总结」汇总报价、订单与回款，「跟进建议」提供下一步操作建议'}
           />
         </SectionCard>
       )}
@@ -2118,8 +2118,8 @@ export default function CustomerDetailPage() {
           {/* 联系方式整块：脱敏时**锁住并说明**，而不是显示星号让人以为库里就是星号 */}
           {contactEditing?.contact_masked && (
             <BlockedHint reasons={[
-              '你对这条联系人的手机号、微信号、阿里巴巴、旺旺名称没有完整查看权限（显示为星号），所以这里不能改，也不会把这几个字段提交上去。',
-              '要改联系方式：请让客户跟进人本人操作，或请管理员为你开通「客户联系方式完整查看」权限后重试。',
+              '当前账号无完整查看权限，已脱敏的手机号、微信号、阿里巴巴及旺旺名称不可编辑',
+              '请由客户跟进人修改，或联系管理员开通「客户联系方式完整查看」权限',
             ]} action="修改联系方式" />
           )}
           <div style={{ display: 'flex', gap: 12 }}>
@@ -2215,7 +2215,7 @@ export default function CustomerDetailPage() {
                     </div>
                   ))}
                   <div style={{ color: 'var(--crm-text-3)', fontSize: 12 }}>
-                    如确认是同一人，建议取消后到已有客户下补录；确实不同再继续保存。
+                    如确认是同一人，建议取消后到已有客户下补录；确实不同再继续保存
                   </div>
                 </div>
               ))}
@@ -2238,7 +2238,7 @@ export default function CustomerDetailPage() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
               <span style={{ color: 'var(--crm-text-3)', fontSize: 12 }}>
-                共 {wecomSheet.remarks.length} 位跟进人填写。备注按人展示，未共享的只有本人可见。
+                共 {wecomSheet.remarks.length} 位跟进人填写。备注按人展示，未共享的只有本人可见
               </span>
               <button
                 type="button"
@@ -2333,7 +2333,7 @@ export default function CustomerDetailPage() {
       <Modal
         width={520} title="客户评级" visible={ratingModal} onCancel={() => setRatingModal(false)}
         onOk={() => ratingMutation.mutate()} confirmLoading={ratingMutation.isPending}>
-        <div style={{ marginBottom: 12 }}>了解客户后再评级；也可以恢复为未分级。评级会影响后续等级定价和管理规则。</div>
+        <div style={{ marginBottom: 12 }}>了解客户后再评级；也可以恢复为未分级。评级会影响后续等级定价和管理规则</div>
         <Select value={rating} onChange={(value) => setRating(String(value))} style={{ width: '100%' }}
           optionList={[UNRATED_OPTION, ...withCurrentCustomerLevel(customerLevelsQuery.data, rating)]} />
       </Modal>
@@ -2469,7 +2469,7 @@ export default function CustomerDetailPage() {
                 onChange={(v) => setEditForm({ ...editForm, wangwang: v })}
               />
               <div style={{ marginTop: 4, fontSize: 12, color: 'var(--crm-text-3)' }}>
-                联系方式（手机）、微信号、旺旺名称至少填一项。
+                联系方式（手机）、微信号、旺旺名称至少填一项
               </div>
             </div>
           )}
@@ -2575,14 +2575,14 @@ export default function CustomerDetailPage() {
               style={{ width: '100%' }}
             />
             {usersQuery.isError && <div role="alert">
-              暂时无法读取员工。<Button size="small" theme="borderless" onClick={() => void usersQuery.refetch()}>重新读取</Button>
+              暂时无法读取员工<Button size="small" theme="borderless" onClick={() => void usersQuery.refetch()}>重新读取</Button>
             </div>}
-            {usersQuery.isSuccess && transferUsers.length === 0 && <div>没有符合条件的在职员工。</div>}
+            {usersQuery.isSuccess && transferUsers.length === 0 && <div>没有符合条件的在职员工</div>}
           </div>
           <div className="customer-handover-context">
             <strong>随客户交接</strong>
-            <div>{transferFrom?.name ?? '你'} 名下未完成的待办、报价、打样、订单和生成文件会跟着交给接手人。</div>
-            <div>其他同事负责的单据、已完成的待办和历史业绩归属保留。</div>
+            <div>{transferFrom?.name ?? '你'} 名下未完成的待办、报价、打样、订单和生成文件会跟着交给接手人</div>
+            <div>其他同事负责的单据、已完成的待办和历史业绩归属保留</div>
           </div>
           {transferMutation.isError && <Banner type="warning" fullMode={false} closeIcon={null} description={transferMutation.error.message} />}
         </div>
@@ -2600,7 +2600,7 @@ export default function CustomerDetailPage() {
         okButtonProps={{ disabled: pendingTagIds.length === 0 }}
       >
         <div style={{ marginBottom: 8, color: 'var(--crm-text-3)', fontSize: 12 }}>
-          标签是受控字典，可在<Link className="crm-text-action customer-tag-settings-link" to="/settings?tab=tags" style={{ margin: '0 4px' }}>「系统设置 › 客户标签」</Link>里维护。
+          标签是受控字典，可在<Link className="crm-text-action customer-tag-settings-link" to="/settings?tab=tags" style={{ margin: '0 4px' }}>「系统设置 › 客户标签」</Link>里维护
         </div>
         <Select
           multiple
@@ -2616,7 +2616,7 @@ export default function CustomerDetailPage() {
         />
         {(tagsQuery.data ?? []).length === 0 && !tagsQuery.isLoading && (
           <div style={{ marginTop: 8, color: 'var(--crm-text-3)', fontSize: 12 }}>
-            还没有任何标签，先在上面建一个。
+            暂无标签，请先创建
           </div>
         )}
       </Modal>
@@ -2647,9 +2647,9 @@ export default function CustomerDetailPage() {
         >
           合并不可逆：「{customer.name}」的联系人、报价、订单、跟进、任务、标签、
           定制需求、打样单、订单草稿、合同、案例、物流报价、专属价格、企微映射与附件
-          会全部转移到目标客户，然后本客户被删除。
+          会全部转移到目标客户，然后本客户被删除
           <br />
-          历史报价、合同签署文件、打样图纸与确认记录的<b>内容</b>不会改写，只换档案归属。
+          历史报价、合同签署文件、打样图纸与确认记录的<b>内容</b>不会改写，只换档案归属
         </div>
 
         <Input
@@ -2667,7 +2667,7 @@ export default function CustomerDetailPage() {
               (mergeCandidatesQuery.data?.items ?? []).filter((m) => m.id !== customerId)
                 .length === 0 && (
                 <div style={{ color: 'var(--crm-text-3)', fontSize: 12 }}>
-                  没有找到匹配的客户，换个关键词试试。
+                  没有找到匹配的客户，换个关键词试试
                 </div>
               )}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -2773,7 +2773,7 @@ export default function CustomerDetailPage() {
                               </div>
                             ))}
                             {conflict.items.length < conflict.count && (
-                              <span>已列出前 {conflict.items.length} 对，共 {conflict.count} 对。所选处理方式适用于全部冲突。</span>
+                              <span>已列出前 {conflict.items.length} 对，共 {conflict.count} 对。所选处理方式适用于全部冲突</span>
                             )}
                           </div>
                         )}

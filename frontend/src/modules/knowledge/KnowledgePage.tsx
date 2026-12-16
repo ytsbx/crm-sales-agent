@@ -292,7 +292,7 @@ export default function KnowledgePage() {
         try {
           await uploadFile(photo.fileInstance, { businessType: 'inquiry', businessId: row.id })
         } catch (error) {
-          throw new Error(`询价已保存，照片尚未全部上传：${error instanceof Error ? error.message : '上传失败'}。请在当前窗口重试保存。`)
+          throw new Error(`询价已保存，照片尚未全部上传：${error instanceof Error ? error.message : '上传失败'}。请在当前窗口重试保存`)
         }
         setPendingPhotos((current) => current.filter((item) => item.uid !== photo.uid))
         void queryClient.invalidateQueries({ queryKey: ['business-files', 'inquiry', row.id] })
@@ -301,7 +301,7 @@ export default function KnowledgePage() {
       for (const file of pendingAttachments) {
         if (!file.fileInstance) throw new Error('附件内容已失效，请重新选择')
         const uploaded = await uploadFile(file.fileInstance, { businessType: 'inquiry', businessId: row.id, category: 'oa_attachment' }).catch((error: Error) => {
-          throw new Error(`草稿已保存，附件「${file.name}」上传失败：${error.message}。未发起审批，请在当前窗口重试。`)
+          throw new Error(`草稿已保存，附件「${file.name}」上传失败：${error.message}。未发起审批，请在当前窗口重试`)
         })
         ids.push(uploaded.id)
         setSubmitAttachments([...ids])
@@ -320,7 +320,7 @@ export default function KnowledgePage() {
         const result = await startInquiryApproval(row.id, false, draft.quote_owner_user_id || undefined, submitFields, ids)
         if (result.status !== 'pending' || !result.instance_id) {
           setApprovalTarget(row)
-          throw new Error(`询价已保存；天初 OA 状态：${result.status_label}。请查看审批记录，结果不明时不要重复提交。`)
+          throw new Error(`询价已保存；天初 OA 状态：${result.status_label}。请查看审批记录，结果不明时不要重复提交`)
         }
         Toast.success('已提交到天初 OA，生产部将在天初 OA 处理')
         setApprovalTarget(row)
@@ -690,7 +690,7 @@ export default function KnowledgePage() {
         const moreMissing: string[] = []
         if (!can('sample:manage')) moreMissing.push('缺少「打样管理」权限，不能申请打样')
         if (!((record.version ?? 1) > 1)) moreMissing.push('这一条还是第 1 版，修订过之后才会有「历史」')
-        if (record.status === 'developing') moreMissing.push(`当前状态是「${statusLabel}」，不用再转开发中`)
+        if (record.status === 'developing') moreMissing.push(`当前状态是「${statusLabel}」，无需再次转为开发中`)
         if (record.status === 'converted') moreMissing.push(`当前状态是「${statusLabel}」，不能转开发中`)
         if (record.status === 'archived') moreMissing.push(`当前状态是「${statusLabel}」，不能再归档`)
         if (record.source_insight_id != null && record.status !== 'archived') {
@@ -767,8 +767,8 @@ export default function KnowledgePage() {
 
   const nativeFields = submissionOptions.data?.template_fields
   const renderSubmissionFields = (target: CustomInquiryRow | null, only?: string) => <>
-    {!only && submissionOptions.isPending && <div>正在读取天初 OA 询价表单……保存草稿不受影响。</div>}
-    {!only && submissionOptions.isError && <div style={{ color: 'var(--crm-error)' }}>天初 OA 表单读取失败，仍可保存草稿；请稍后重试提交。</div>}
+    {!only && submissionOptions.isPending && <div>正在读取天初 OA 询价表单……保存草稿不受影响</div>}
+    {!only && submissionOptions.isError && <div style={{ color: 'var(--crm-error)' }}>天初 OA 表单读取失败，仍可保存草稿；请稍后重试提交</div>}
     {!only && submissionOptions.data?.message && <div style={{ color: 'var(--crm-text-3)' }}>{submissionOptions.data.message}</div>}
     {(!only || only === 'quoter') && submissionOptions.data?.quote_owner_required && <div>
       <FormLabel required>对接报价员</FormLabel>
@@ -785,7 +785,7 @@ export default function KnowledgePage() {
       <FormLabel required={field.required}>{field.label}</FormLabel>
       {field.type === 'DDAttachment' ? (
         <section className="oa-form-upload">
-          <p className="oa-form-hint">图纸、PDF、表格等补充资料，最多 10 个，每个不超过 20 MB。</p>
+          <p className="oa-form-hint">图纸、PDF、表格等补充资料，最多 10 个，每个不超过 20 MB</p>
           {editVisible ? <div>
             <Upload action="" uploadTrigger="custom" multiple fileList={pendingAttachments}
               disabled={saveMutation.isPending || !can('file:manage')} maxSize={20 * 1024}
@@ -793,10 +793,10 @@ export default function KnowledgePage() {
               onChange={({ fileList }) => setPendingAttachments(fileList)}>
               <Button disabled={saveMutation.isPending || !can('file:manage')}>＋ 选择附件</Button>
             </Upload>
-            {!can('file:manage') && <p className="oa-form-hint">暂无上传权限，请联系管理员开通文件管理权限。</p>}
+            {!can('file:manage') && <p className="oa-form-hint">暂无上传权限，请联系管理员开通文件管理权限</p>}
           </div> : target && <AttachmentPanel businessType={submissionOptions.data!.file_business_type} businessId={target.id}
             category="oa_attachment" onlyCategory="oa_attachment" writePermission="quote:manage"
-            compact hint="先上传文件，再选择本次随申请提交的附件。" />}
+            compact hint="先上传文件，再选择本次随申请提交的附件" />}
           {editVisible && target && (submissionFiles.data ?? []).some(file => file.category === 'oa_attachment') && <details>
             <summary style={{ cursor: 'pointer', color: 'var(--crm-primary)', fontSize: 13 }}>查看或管理已上传文件</summary>
             <div style={{ marginTop: 12 }}><AttachmentPanel businessType={submissionOptions.data!.file_business_type} businessId={target.id}
@@ -815,7 +815,7 @@ export default function KnowledgePage() {
                 setSubmitAttachments(ids)
               }} />
           </div>}
-          {submissionFiles.isError && <div style={{ color: 'var(--crm-error)', fontSize: 12 }}>附件列表读取失败，请重试。</div>}
+          {submissionFiles.isError && <div style={{ color: 'var(--crm-error)', fontSize: 12 }}>附件列表读取失败，请重试</div>}
         </section>
       ) : field.type === 'DDSelectField' ? (
         <Select style={{ width: '100%' }} placeholder="请选择" disabled={submitMutation.isPending || saveMutation.isPending}
@@ -838,7 +838,7 @@ export default function KnowledgePage() {
       {field.help_text && <small>{field.help_text}</small>}
       {field.id === 'customer_contact' && (
         <div style={{ marginTop: 4, fontSize: 12, color: 'var(--crm-text-3)' }}>
-          {editVisible && '在下方关联 CRM 客户可带入客户名称。'}这里的修改只用于本次审批。
+          {editVisible && '在下方关联 CRM 客户可带入客户名称'}这里的修改只用于本次审批
         </div>
       )}
     </div>)}
@@ -860,10 +860,10 @@ export default function KnowledgePage() {
           setPendingPhotos(fileList)
         }}
           onAcceptInvalid={() => Toast.warning('请选择 JPG 或 PNG 图片')}
-          prompt="先选择照片；点「保存草稿」仅保存，点「提交到天初 OA」才会发出审批。">
+          prompt="先选择照片；点「保存草稿」仅保存，点「提交到天初 OA」才会发出审批">
           <Button theme="solid" disabled={saveMutation.isPending || !can('file:manage') || !can('quote:manage')}>选择照片（可多选）</Button>
         </Upload>
-        {(!can('file:manage') || !can('quote:manage')) && <div>上传照片需要文件管理和报价管理权限，请联系管理员。</div>}
+        {(!can('file:manage') || !can('quote:manage')) && <div>上传照片需要文件管理和报价管理权限，请联系管理员</div>}
       </>}
       {editing && (
         <AttachmentPanel
@@ -952,7 +952,7 @@ export default function KnowledgePage() {
     <div className="page-container">
       <PageHeader
         title="定制需求"
-        subtitle="客户想做的规格在现有产品里找不到时，可以先在这里记录需求，再准备询价和报价。"
+        subtitle="客户想做的规格在现有产品里找不到时，可以先在这里记录需求，再准备询价和报价"
       />
 
       {/* 审批暂停要**在页面上先说**，不能等点了提交失败才弹一句 toast。
@@ -961,23 +961,23 @@ export default function KnowledgePage() {
           · 接口取不到 → 只说"不确定"，不擅自判定暂停，也不挡草稿保存。 */}
       {submissionOptions.isError && (
         <div className="inline-note" role="status">
-          暂时无法确认询价审批是否可用；保存需求和内部报价草稿不受影响，请稍后重试。
+          暂时无法确认询价审批是否可用；保存需求和内部报价草稿不受影响，请稍后重试
         </div>
       )}
       {submissionOptions.data && !submissionOptions.data.configured && (
         <div className="inline-note" role="status">
-          {submissionOptions.data.message || '天初 OA 询价模板尚未配置，可先保存需求和内部报价草稿'}；正式对外报价仍需通过核价及报价复核。
+          {submissionOptions.data.message || '天初 OA 询价模板尚未配置，可先保存需求和内部报价草稿'}；正式对外报价仍需通过核价及报价复核
         </div>
       )}
       {submissionOptions.data && submissionOptions.data.configured && !submissionOptions.data.enabled && (
         <div className="inline-note" role="status">
-          {submissionOptions.data.message || '询价审批暂未启用，可先保存需求和内部报价草稿'}；正式对外报价仍需通过核价及报价复核。
+          {submissionOptions.data.message || '询价审批暂未启用，可先保存需求和内部报价草稿'}；正式对外报价仍需通过核价及报价复核
         </div>
       )}
 
       <SectionCard>
         {inquiryFilter && <div style={{ marginBottom: 12 }}>
-          当前查看新品洞察转出的询价及其修订版。
+          当前查看新品洞察转出的询价及其修订版
           <Button theme="borderless" onClick={() => resetInquiryFilters(true)}>查看全部询价</Button>
         </div>}
         <div className="toolbar">
@@ -1022,8 +1022,8 @@ export default function KnowledgePage() {
           empty={emptyText(query,
             keyword || statusFilter ? '没有符合筛选条件的定制询价'
               : inquiryFilter ? '找不到这条询价，可能已删除或没有查看权限'
-                : '还没有定制询价记录',
-            keyword || statusFilter ? undefined : canManage && !inquiryFilter ? '可以先记录客户要的规格和数量。' : undefined,
+                : '暂无定制询价记录',
+            keyword || statusFilter ? undefined : canManage && !inquiryFilter ? '可以先记录客户要的规格和数量' : undefined,
             keyword || statusFilter ? <Button size="small" onClick={() => resetInquiryFilters()}>清除筛选</Button>
               : canManage && !inquiryFilter ? <Button size="small" onClick={openCreate}>记录定制询价</Button> : undefined,
           )}
@@ -1043,7 +1043,7 @@ export default function KnowledgePage() {
       <Modal title="询价照片与附件" visible={Boolean(photoTarget)} width={720}
         bodyStyle={{ maxHeight: '65vh', overflowY: 'auto' }}
         onCancel={() => setPhotoTarget(null)} footer={<Button onClick={() => setPhotoTarget(null)}>完成</Button>}>
-        <div style={{ marginBottom: 12 }}>{photoTarget?.title}：上传的照片会用于这条询价的天初 OA 审批。</div>
+        <div style={{ marginBottom: 12 }}>{photoTarget?.title}：上传的照片会用于这条询价的天初 OA 审批</div>
         {photoTarget && <AttachmentPanel businessType="inquiry" businessId={photoTarget.id} writePermission="quote:manage" excludeCategory="oa_attachment" uploadLabel="上传照片" accept="image/jpeg,image/png,image/gif,image/webp,image/bmp" />}
       </Modal>
       <Modal
@@ -1068,23 +1068,23 @@ export default function KnowledgePage() {
           {submitTarget && <div className="inline-note" style={{ margin: 0, overflowWrap: 'anywhere' }}>
             {submitTarget.customer_id
               ? <>CRM 关联客户 <strong>{submitTarget.customer_name || '客户名称暂不可显示'}</strong></>
-              : '尚未关联 CRM 客户。审批只挂在这条询价上，填写天初 OA 表单里的客户名称不会自动关联 CRM 客户档案。'}
+              : '尚未关联 CRM 客户。审批只挂在这条询价上，填写天初 OA 表单里的客户名称不会自动关联 CRM 客户档案'}
           </div>}
           {nativeFields && submissionOptions.data?.message && (
             <div className="inline-note" role="status">{submissionOptions.data.message}</div>
           )}
           {nativeFields ? renderNativeFields(submitTarget, false) : <>
             <ApplicantIdentity prefill={submissionOptions.data?.prefill} />
-            <div>提交后按天初 OA 模板流转，可在 CRM 查看审批进度。</div>
+            <div>提交后按天初 OA 模板流转，可在 CRM 查看审批进度</div>
             <div><strong>{submitTarget?.title}</strong>（第 {submitTarget?.version ?? 1} 版）</div>
             <div style={{ whiteSpace: 'pre-wrap' }}>{submitTarget?.description || '尚未填写需求描述'}</div>
             <div>数量：{submitTarget?.quantity ?? '未填写'}</div>
             {submissionOptions.isError && <div style={{ color: 'var(--crm-error)' }}>{submissionOptions.error.message}</div>}
-            {submissionOptions.data && !submissionOptions.data.configured && <div>尚未配置天初 OA 询价模板，请联系管理员。</div>}
-            {submissionOptions.data && !submissionOptions.data.enabled && <div>天初 OA 询价提交暂未开启，请联系管理员。</div>}
+            {submissionOptions.data && !submissionOptions.data.configured && <div>尚未配置天初 OA 询价模板，请联系管理员</div>}
+            {submissionOptions.data && !submissionOptions.data.enabled && <div>天初 OA 询价提交暂未开启，请联系管理员</div>}
             {submitTarget && submissionOptions.data && <div>
               <FormLabel required={submissionOptions.data.image_required}>产品参考图片</FormLabel>
-              <div style={{ marginBottom: 8, color: 'var(--crm-text-3)', fontSize: 12 }}>上传真实产品参考图片后再提交；审批结果可在「审批记录」查看，可点击「立即同步」查询最新结果。</div>
+              <div style={{ marginBottom: 8, color: 'var(--crm-text-3)', fontSize: 12 }}>上传真实产品参考图片后再提交；审批结果可在「审批记录」查看，可点击「立即同步」查询最新结果</div>
               <AttachmentPanel businessType={submissionOptions.data.file_business_type} businessId={submitTarget.id}
                 writePermission="quote:manage" excludeCategory="oa_attachment" uploadLabel="上传照片" accept="image/jpeg,image/png,image/gif,image/webp,image/bmp" />
             </div>}
@@ -1111,7 +1111,7 @@ export default function KnowledgePage() {
         <div className="oa-form-stack">
           {saveMutation.error instanceof ApiError && saveMutation.error.code === 40902 && editing && (
             <div className="inline-note" role="alert">
-              同事已修改这份草稿，当前输入已保留。请在新标签页把你的改动合并到最新版后保存。
+              同事已修改这份草稿，当前输入已保留。请在新标签页把你的改动合并到最新版后保存
               {' '}<a href={`/inquiries?inquiry_id=${editing.id}`} target="_blank" rel="noreferrer">打开最新版核对</a>
             </div>
           )}
@@ -1170,7 +1170,7 @@ export default function KnowledgePage() {
             />
             {!form.customer_id && (
               <div className="inline-note" style={{ margin: '8px 0 0' }}>
-                关联后可从客户档案查看这条询价。
+                关联后可从客户档案查看这条询价
               </div>
             )}
           </div>
@@ -1298,7 +1298,7 @@ export default function KnowledgePage() {
         ]} />}
         <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 10 }}>
           审批进度会自动更新，也可点击「立即同步」查询。
-          展开记录可查看节点、处理意见和时间。结果未知时先核对审批系统，避免重复发起。
+          展开记录可查看节点、处理意见和时间。结果未知时先核对审批系统，避免重复发起
         </div>
 
         <Table<OaApprovalInstance>
@@ -1325,7 +1325,7 @@ export default function KnowledgePage() {
                   <div>{v ? '已创建审批' : row.status === 'needs_review' ? '是否建单待核对' : row.status === 'submitting' ? '正在发起' : '尚未创建审批'}</div>
                   <div style={{ color: 'var(--crm-text-3)' }}>第 {row.submit_round ?? 1} 轮</div>
                   {row.error && <div style={{ color: 'var(--crm-text-3)' }}>{row.error}</div>}
-                  {row.result?.withdraw_snapshot_pending === true && <div>撤回已确认，正在等待审批系统 最终过程记录；下方为此前同步的快照。</div>}
+                  {row.result?.withdraw_snapshot_pending === true && <div>撤回已确认，正在等待审批系统 最终过程记录；下方为此前同步的快照</div>}
                 </div>
               ),
             },
@@ -1359,8 +1359,8 @@ export default function KnowledgePage() {
                   buttons.push(
                     <Popconfirm
                       key="resend"
-                      title="确认审批系统没有这张单？"
-                      content="重发会再向审批系统 发起一次；若其实已经建过，就会多出一张审批单。"
+                      title="确认审批系统中无对应审批单？"
+                      content="重发会再向审批系统 发起一次；若其实已经建过，就会多出一张审批单"
                       onConfirm={() =>
                         resolveMutation.mutate({
                           oaId: row.id,
@@ -1378,7 +1378,7 @@ export default function KnowledgePage() {
                     <Popconfirm
                       key="abandon"
                       title="作废本轮记录？"
-                      content="仅在本系统里作废，不会动审批系统。"
+                      content="仅在本系统里作废，不会动审批系统"
                       onConfirm={() =>
                         resolveMutation.mutate({
                           oaId: row.id,
@@ -1396,7 +1396,7 @@ export default function KnowledgePage() {
                     <Popconfirm
                       key="resubmit"
                       title="驳回或撤回后重新提交？"
-                      content="会向审批系统「新建一轮」审批（旧轮次保留在记录里）。"
+                      content="会向审批系统「新建一轮」审批（旧轮次保留在记录里）"
                       onConfirm={() => {
                         if (!approvalTarget) return
                         const target = approvalTarget
@@ -1413,7 +1413,7 @@ export default function KnowledgePage() {
                     <Popconfirm
                       key="retry"
                       title="重新发起？"
-                      content="重新提交本轮申请；请先确认审批系统没有已存在的申请。"
+                      content="重新提交本轮申请；请先确认审批系统没有已存在的申请"
                       onConfirm={() => {
                         if (!approvalTarget) return
                         const target = approvalTarget
@@ -1430,7 +1430,7 @@ export default function KnowledgePage() {
                     <Popconfirm
                       key="withdraw"
                       title="撤回这张审批？"
-                      content="只对仍在审批中的审批系统 流程生效；已完成的审批不能撤回。"
+                      content="只对仍在审批中的审批系统 流程生效；已完成的审批不能撤回"
                       onConfirm={() => withdrawMutation.mutate(row.id)}
                     >
                       <button type="button" className="crm-text-action" style={{ color: 'var(--crm-error)' }}>撤回审批</button>
@@ -1465,7 +1465,7 @@ export default function KnowledgePage() {
                     return formatApprovalEventTime(value).replace('尚未返回', '未返回')
                   } },
                   { title: '处理意见', dataIndex: 'remark', render: (value: string) => value || '—' },
-                ]} /> : <div>审批系统 尚未返回节点或操作记录，稍后再查看；最终结果以本轮审批总状态为准。</div>}
+                ]} /> : <div>审批系统 尚未返回节点或操作记录，稍后再查看；最终结果以本轮审批总状态为准</div>}
               <OaFormSnapshot result={row.result} />
             </div>
           }}
@@ -1501,7 +1501,7 @@ export default function KnowledgePage() {
         <div style={{ display: 'grid', gap: 10 }}>
           <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
             到审批系统中找到这张审批单，把它的单号填进来——系统会先核实模板、发起人和来源需求，
-            对不上就拒绝采纳，然后才接着它回收审批结果。
+            对不上就拒绝采纳，然后才接着它回收审批结果
           </div>
           <Input
             placeholder="审批单号"
@@ -1539,12 +1539,12 @@ export default function KnowledgePage() {
                 }}>刷新询价</Button>
             </Banner>
           )}
-          <div style={{ padding: 12, borderRadius: 8, background: 'var(--crm-surface-low)', color: 'var(--crm-text-2)', lineHeight: 1.7 }}>发给客户前须通过核价及报价复核。打样、采购和备货可以继续办理。</div>
+          <div style={{ padding: 12, borderRadius: 8, background: 'var(--crm-surface-low)', color: 'var(--crm-text-2)', lineHeight: 1.7 }}>发给客户前须通过核价及报价复核。打样、采购和备货可以继续办理</div>
 
           <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
             {quoteTarget?.customer_name
               ? `客户：${quoteTarget.customer_name}`
-              : '这条需求还没关联客户——先去「编辑」补上客户再转报价。'}
+              : '请先编辑需求并关联客户，再转为报价'}
             {!quoteTarget?.customer_name && (
               <button
                 type="button"
@@ -1564,7 +1564,7 @@ export default function KnowledgePage() {
           <div>
             <FormLabel
               required
-              help="填核价人员确认的单件成本。系统用它计算利润和审批门槛，运费单独计算。"
+              help="填核价人员确认的单件成本。系统用它计算利润和审批门槛，运费单独计算"
               helpLabel="核价成本"
             >
               核价成本（元/件，不含运费）

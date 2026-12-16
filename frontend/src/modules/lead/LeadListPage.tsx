@@ -30,6 +30,7 @@ import {
   assignLead,
   claimLead,
   convertLead,
+  previewLeadContacts,
   createLead,
   deduplicateLead,
   discardLead,
@@ -38,6 +39,7 @@ import {
   releaseLead,
   type Lead,
 } from '../../shared/api/lead'
+import ContactPreviewPanel from './ContactPreviewPanel'
 import { listCustomers } from '../../shared/api/customer'
 import { ApiError } from '../../shared/api/client'
 import { listUsers } from '../../shared/api/system'
@@ -137,7 +139,23 @@ export default function LeadListPage() {
   const [customerSearch, setCustomerSearch] = useState('')
   const [customerKeyword, setCustomerKeyword] = useState('')
   const customerName = customerType ? customerNames[customerType].trim() : ''
-  const convertDisabled = (
+  const [chosenContact, setChosenContact] = useState<number>()
+  const previewEnabled = !!convertTarget && customerMode === 'existing' && !!existingCustomer && canViewCustomers
+  const preview = useQuery({
+    queryKey: ['lead-contact-preview', convertTarget?.id, existingCustomer?.value],
+    queryFn: () => previewLeadContacts(convertTarget!.id, existingCustomer!.value),
+    enabled: previewEnabled,
+    gcTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+  })
+  const plan = previewEnabled ? preview.data : undefined
+  const matches = plan?.contacts.filter(c => c.reasons.length) ?? []
+  const reuseId = plan?.action === 'reuse'
+    ? (matches.length === 1 ? matches[0].id : matches.find(c => c.id === chosenContact)?.id)
+    : undefined
+  const convertDisabled = (previewEnabled && (!plan || preview.isError || preview.isFetching ||
+    (plan.action === 'reuse' && !reuseId))) || (
     customerMode === 'existing' ? !existingCustomer : !customerType || !customerName
   )
 
@@ -193,13 +211,13 @@ export default function LeadListPage() {
   )
   const selectedAssignee = availableAssignees.find(item => item.id === assignTo)
   const assignBlocked = usersQuery.isError
-    ? '请先重新读取同事名单。'
+    ? '请先重新读取同事名单'
     : usersQuery.isPending
-      ? '正在读取同事名单。'
+      ? '正在读取同事名单'
       : !availableAssignees.length
-        ? '没有可加入的在职账号。'
+        ? '没有可加入的在职账号'
         : !selectedAssignee
-          ? '先选择要加入的人。'
+          ? '先选择要加入的人'
           : ''
 
   const candidatesQuery = useQuery({
@@ -240,6 +258,7 @@ export default function LeadListPage() {
 
   const openConvert = (lead: Lead) => {
     convertMutation.reset()
+    setChosenContact(undefined)
     setCustomerMode('new')
     setExistingCustomer(null)
     const companyDraft = lead.company_name?.trim() || lead.suggested_company?.trim() || ''
@@ -264,7 +283,7 @@ export default function LeadListPage() {
   const createMutation = useMutation({
     mutationFn: () => createLead(form),
     onSuccess: () => {
-      Toast.success(can('followup:create') ? '线索已创建。联系到对方后，可在该线索的操作列记录跟进。' : '线索已创建')
+      Toast.success(can('followup:create') ? '线索已创建。联系到对方后，可在该线索的操作列记录跟进' : '线索已创建')
       closeCreate()
       setForm({ ...EMPTY_FORM })
       refresh()
@@ -277,8 +296,8 @@ export default function LeadListPage() {
     onSuccess: (lead) => {
       setReleasedLead(current => current?.id === lead.id ? null : current)
       Toast.success(onlyUnassigned || status === 'pending'
-        ? `已领取「${lead.name}」。取消当前筛选后，找到该线索并记录跟进。`
-        : `已领取「${lead.name}」，可在本行点「跟进」。`)
+        ? `已领取「${lead.name}」。取消当前筛选后，找到该线索并记录跟进`
+        : `已领取「${lead.name}」，可在本行点「跟进」`)
       refresh()
     },
     onError: (error: Error) => {
@@ -291,7 +310,7 @@ export default function LeadListPage() {
     mutationFn: ({ leadId, ownerId }: { leadId: number; ownerId: number }) => assignLead(leadId, ownerId),
     onSuccess: (lead, { ownerId }) => {
       const owner = usersQuery.data?.find(item => item.id === ownerId)?.name
-      Toast.success(owner ? `已把${owner}加入「${lead.name}」的跟进人。` : `已加入「${lead.name}」的跟进人。`)
+      Toast.success(owner ? `已把${owner}加入「${lead.name}」的跟进人` : `已加入「${lead.name}」的跟进人`)
       setAssignTarget(null)
       setAssignTo(null)
       refresh()
@@ -326,7 +345,7 @@ export default function LeadListPage() {
       convertLead(convertTarget!.id, {
         customer_mode: customerMode,
         ...(customerMode === 'existing'
-          ? { customer_id: existingCustomer?.value }
+          ? { customer_id: existingCustomer?.value, contact_preview: plan?.revision, reuse_contact_id: reuseId }
           : {
               customer_name: customerName,
               customer_type: customerType,
@@ -336,7 +355,7 @@ export default function LeadListPage() {
         duplicate_confirmed: duplicateConfirmed,
       }),
     onSuccess: (data) => {
-      Toast.success('线索已转为客户。')
+      Toast.success('线索已转为客户')
       setConvertTarget(null)
       refresh()
       if (data.customer_id && canViewCustomers) {
@@ -345,8 +364,14 @@ export default function LeadListPage() {
     },
     onError: (error: Error) => {
       if (error instanceof ApiError && error.status === 409) {
+        if (customerMode === 'existing') {
+          Toast.warning(error.message)
+          setChosenContact(undefined)
+          if (previewEnabled) void preview.refetch()
+          return
+        }
         setDuplicateBlocked(true)
-        Toast.warning('已查到同名或高度相似的客户，请先核对，确认不是同一家再重试。')
+        Toast.warning('已查到同名或高度相似的客户，请先核对，确认不是同一家再重试')
         return
       }
       Toast.error(error.message)
@@ -374,7 +399,7 @@ export default function LeadListPage() {
       {(record.followers?.length ?? 0) === 0 && record.status === 'pending' && (
         <Popconfirm
           title={`确认参与线索「${record.name}」？`}
-          content="加入后你会出现在这条线索的跟进人名单里。"
+          content="加入后你会出现在这条线索的跟进人名单里"
           onConfirm={() => claimMutation.mutate(record.id)}
           disabled={claimMutation.isPending}
         >
@@ -430,7 +455,7 @@ export default function LeadListPage() {
       {(record.followers ?? []).some((item) => item.user_id === currentUserId) && (
         <Popconfirm
           title="退出这条线索的跟进？"
-          content={`退出后「${record.name}」不再出现在你的列表里，其他跟进人不受影响。`}
+          content={`退出后「${record.name}」不再出现在你的列表里，其他跟进人不受影响`}
           okText="确认退出"
           cancelText="继续跟进"
           disabled={releaseMutation.isPending}
@@ -563,8 +588,8 @@ export default function LeadListPage() {
 
   const isFiltered = Boolean(keyword || status || onlyUnassigned || onlyMine)
   const leadEmpty = emptyNode(query, {
-    title: isFiltered ? '没有符合条件的线索' : '还没有线索',
-    hint: isFiltered ? undefined : can('lead:create') ? '点「新建线索」记下第一条。' : undefined,
+    title: isFiltered ? '没有符合条件的线索' : '暂无线索',
+    hint: isFiltered ? undefined : can('lead:create') ? '点「新建线索」记下第一条' : undefined,
     action: isFiltered ? (
       <Button size="small" theme="outline" onClick={() => {
         setKeywordInput('')
@@ -586,7 +611,7 @@ export default function LeadListPage() {
 
   return (
     <div className="page-container">
-      <PageHeader title="线索中心" subtitle="还在了解情况时，点「跟进」记录进展。确认对方是哪家客户后，再点「转客户」。" />
+      <PageHeader title="线索中心" subtitle="点击「跟进」记录进展，确认客户身份后点击「转客户」" />
 
       <SectionCard className={mobile ? 'auto-height' : undefined}>
         {focusedLead ? (
@@ -668,8 +693,8 @@ export default function LeadListPage() {
             type="success"
             fullMode={false}
             description={releasedLead.status === 'pending'
-              ? `「${releasedLead.name}」现在可以在线索池领取。`
-              : `「${releasedLead.name}」仍是已转客户，${releasedLead.converted_opportunity_id ? '仍可查看关联客户和采购需求' : '仍保留关联客户'}。`}
+              ? `「${releasedLead.name}」现在可以在线索池领取`
+              : `「${releasedLead.name}」仍是已转客户，${releasedLead.converted_opportunity_id ? '仍可查看关联客户和采购需求' : '仍保留关联客户'}`}
             onClose={() => setReleasedLead(null)}
             style={{ marginBottom: 12 }}
           >
@@ -895,10 +920,10 @@ export default function LeadListPage() {
             />
           </div>
           <p className="receivable-picker-guide">
-            加入后，对方会和你一起在这条线索的跟进人名单里。
+            加入后，对方会和你一起在这条线索的跟进人名单里
           </p>
           {usersQuery.isError && (
-            <Banner type="danger" fullMode={false} closeIcon={null} description="同事名单暂时读不到。">
+            <Banner type="danger" fullMode={false} closeIcon={null} description="同事名单暂时读不到">
               <Button size="small" onClick={() => void usersQuery.refetch()}>重新读取</Button>
             </Banner>
           )}
@@ -952,15 +977,15 @@ export default function LeadListPage() {
               <Radio value="existing">关联已有客户</Radio>
             </RadioGroup>
             <p className="workflow-guide">
-              {customerMode === 'new' ? '确认是新客户时，创建一份客户档案。' : '已建档的客户直接关联，避免新增重复档案。'}
+              {customerMode === 'new' ? '确认是新客户时，创建一份客户档案' : '已建档的客户直接关联，避免新增重复档案'}
             </p>
             {candidatesQuery.isLoading && <p className="workflow-guide">正在查找疑似客户…</p>}
-            {candidatesQuery.isSuccess && candidates.length > 0 && (
-              <p className="workflow-guide">查到 {candidates.length} 个疑似客户，建议先打开「关联已有客户」核对。</p>
+            {customerMode === 'new' && candidatesQuery.isSuccess && candidates.length > 0 && (
+              <p className="workflow-guide">查到 {candidates.length} 个疑似客户，建议先打开「关联已有客户」核对</p>
             )}
             {candidatesQuery.isError && (
               <p className="workflow-guide" role="alert">
-                暂时查不到疑似客户。<Button theme="borderless" onClick={() => void candidatesQuery.refetch()}>重试查重</Button>
+                暂时查不到疑似客户<Button theme="borderless" onClick={() => void candidatesQuery.refetch()}>重试查重</Button>
               </p>
             )}
           </div>
@@ -989,7 +1014,7 @@ export default function LeadListPage() {
               )}
               {customerType === '个人' && (
                 <p className="workflow-guide">
-                  个人客户就是本人，手机号、微信记在客户档案上，不再单独建一张联系人名片。
+                  个人客户就是本人，手机号、微信记在客户档案上，不再单独建一张联系人名片
                 </p>
               )}
               {/* 转客户时顺手分级：不然建完还得回客户中心再改一次。 */}
@@ -1023,8 +1048,8 @@ export default function LeadListPage() {
               </div>
               <div>
                 {duplicateBlocked
-                  ? '请先改选「关联已有客户」核对；确认确实不是同一家，再勾选下面的确认后提交。'
-                  : '若是同一家，请改选「关联已有客户」；确认不是同一家，勾选下面的确认。'}
+                  ? '请先改选「关联已有客户」核对；确认确实不是同一家，再勾选下面的确认后提交'
+                  : '若是同一家，请改选「关联已有客户」；确认不是同一家，勾选下面的确认'}
               </div>
               <Checkbox
                 checked={duplicateConfirmed}
@@ -1038,12 +1063,15 @@ export default function LeadListPage() {
           {customerMode === 'existing' && (
             <div>
               <p className="workflow-guide">{canViewCustomers
-                ? '可选查重建议里的客户，也可输入客户名称搜索。'
-                : '可选择查重建议里的客户。手动搜索需要客户查看权限。'}</p>
+                ? '可选查重建议里的客户，也可输入客户名称搜索'
+                : '可选择查重建议里的客户。手动搜索需要客户查看权限'}</p>
               <Select
                 placeholder={canViewCustomers ? '输入客户名称或选择查重建议' : '选择查重建议'}
                 value={existingCustomer?.value}
-                onChange={(value) => setExistingCustomer(customerOptions.find((option) => option.value === value) ?? null)}
+                onChange={(value) => {
+                  setChosenContact(undefined)
+                  setExistingCustomer(customerOptions.find((option) => option.value === value) ?? null)
+                }}
                 optionList={customerOptions}
                 filter={canViewCustomers}
                 remote={canViewCustomers}
@@ -1066,7 +1094,11 @@ export default function LeadListPage() {
             </div>
           )}
 
-          <p className="workflow-guide">提交后，这条线索会标记为「已转客户」。已有联系人信息会带入客户档案。</p>
+          {previewEnabled && (preview.isError
+            ? <Button theme="borderless" onClick={() => void preview.refetch()}>联系人读取失败，点击重试</Button>
+            : plan ? <ContactPreviewPanel plan={plan} selected={reuseId} choose={setChosenContact} />
+              : <p role="status">正在核对公司联系人…</p>)}
+          <p className="workflow-guide">提交后，这条线索会标记为「已转客户」。</p>
         </div>
       </Modal>
 

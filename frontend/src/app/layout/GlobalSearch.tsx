@@ -185,7 +185,7 @@ export default function GlobalSearch() {
           )}
           {!waiting && query.isError && (
             <div style={{ padding: 12 }}>
-              <p role="status" className="workflow-guide">搜索暂时不可用，请重试。</p>
+              <p role="status" className="workflow-guide">搜索暂时不可用，请重试</p>
               <Button size="small" loading={query.isFetching} onClick={() => {
                 inputRef.current?.focus()
                 void query.refetch()
@@ -194,7 +194,7 @@ export default function GlobalSearch() {
           )}
           {!waiting && !query.isError && groups.length === 0 && (
             <div role="status" style={{ padding: 12, color: 'var(--crm-text-3)', fontSize: 13 }}>
-              没有找到「{term}」相关记录。可以试试客户名称或业务单号。
+              没有找到「{term}」相关记录。可以试试客户名称或业务单号
             </div>
           )}
           {flat.length > 0 && <div id="global-search-results" role="listbox" aria-label="搜索结果">{groups.map((group) => {

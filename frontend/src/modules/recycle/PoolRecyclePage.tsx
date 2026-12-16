@@ -38,9 +38,9 @@ const REVIEW_GUIDE: Record<RecycleStatus, string> = {
   // 待复核这一页上面已经有「扫描只提名，批准才真回收；未满等待期要走「提前回收」」
   // 那一行，再复述一遍怎么操作就是同一句话说了两遍，还把表格又往下压了一行（2026-11-21 巡检）。
   pending: '',
-  deferred: '暂缓保留原候选。到「最早可回收」的时间后，可以决定是否批准；也可以随时驳回结案。',
-  executed: '符合恢复条件时，有权限的同事可以把客户交还原跟进人。',
-  rejected: '驳回已结案。满 30 天后，系统按客户当时的跟进和业务情况重新判断。',
+  deferred: '暂缓保留原候选。到「最早可回收」的时间后，可以决定是否批准；也可以随时驳回结案',
+  executed: '符合恢复条件时，有权限的同事可以把客户交还原跟进人',
+  rejected: '驳回已结案。满 30 天后，系统按客户当时的跟进和业务情况重新判断',
 }
 
 /**
@@ -110,9 +110,9 @@ export function PoolRecyclePanel() {
       setReceipt({ ...row, customer_name: candidate.customer_name, owner_name: candidate.owner_name })
       setSelectedCandidateIds((ids) => ids.filter((id) => id !== candidate.id))
       void queryClient.invalidateQueries({ queryKey: ['customer', candidate.customer_id] })
-      Toast.success(row.status === 'rejected' ? '已驳回，可在「已驳回」查看再次评估时间。' :
-        row.status === 'deferred' ? '已暂缓，到期后在「已暂缓」继续复核。' :
-          row.status === 'executed' ? '客户已进入公海，可在「已回收」查看。' : row.status_label)
+      Toast.success(row.status === 'rejected' ? '已驳回，可在「已驳回」查看再次评估时间' :
+        row.status === 'deferred' ? '已暂缓，到期后在「已暂缓」继续复核' :
+          row.status === 'executed' ? '客户已进入公海，可在「已回收」查看' : row.status_label)
       refreshCandidates()
     },
     onError: (error: Error) => Toast.error(error.message),
@@ -186,12 +186,12 @@ export function PoolRecyclePanel() {
       title: `${label}「${row.customer_name ?? `客户 ${row.customer_id}`}」`,
       label: `${label}原因`,
       description: early
-        ? `确认后立即回收，早于原定时间 ${fmtDay(row.earliest_action_at)}。请说明提前回收的依据。`
+        ? `确认后立即回收，早于原定时间 ${fmtDay(row.earliest_action_at)}。请说明提前回收的依据`
         : decision === 'approve' && protected_
-          ? `当前记录有履约事项（${(row.protection ?? []).join('、')}）。确需例外回收，请说明依据。`
-          : decision === 'approve' ? '符合条件的客户会立即进入公海。若系统提示有新的履约保护，核对后确需例外回收，可补填依据。'
-            : decision === 'reject' ? '客户继续由原跟进人负责。本次复核结案，30 天内系统不会重新提名。'
-              : '客户继续由原跟进人负责。到「已暂缓」查看具体可批准时间。',
+          ? `当前记录有履约事项（${(row.protection ?? []).join('、')}）。确需例外回收，请说明依据`
+          : decision === 'approve' ? '符合条件的客户会立即进入公海。若系统提示有新的履约保护，核对后确需例外回收，可补填依据'
+            : decision === 'reject' ? '客户继续由原跟进人负责。本次复核结案，30 天内系统不会重新提名'
+              : '客户继续由原跟进人负责。到「已暂缓」查看具体可批准时间',
       placeholder: decision === 'approve'
         ? '例如：已核实客户结束合作，同意回收'
         : '例如：客户明确表示需要延长跟进周期',
@@ -209,7 +209,7 @@ export function PoolRecyclePanel() {
     const note = await notePrompt.ask({
       title: `恢复「${row.customer_name ?? `客户 ${row.customer_id}`}」给原跟进人`,
       label: '恢复原因',
-      description: '客户会从公海回到原跟进人名下，其他同事不再能领取。',
+      description: '客户会从公海回到原跟进人名下，其他同事不再能领取',
       placeholder: '例如：客户回访后确认继续合作',
       required: true,
       maxLength: 255,
@@ -266,7 +266,7 @@ export function PoolRecyclePanel() {
   const receiptStatus = receipt?.status === 'executed' || receipt?.status === 'deferred' || receipt?.status === 'rejected'
     ? receipt.status : undefined
   const empty = emptyText(candidatesQuery, `没有${STATUS_LABEL[candidateStatus]}的候选`,
-    candidateStatus === 'pending' ? '符合条件的客户在生成回收预告后会出现在这里。' : '切到「待复核」可查看新的候选。')
+    candidateStatus === 'pending' ? '符合条件的客户在生成回收预告后会出现在这里' : '切到「待复核」可查看新的候选')
 
   return (
     <>
@@ -283,7 +283,7 @@ export function PoolRecyclePanel() {
           <div
             style={{ color: 'var(--crm-text-2)', fontSize: 12, lineHeight: 1.65, marginBottom: 12 }}
           >
-            扫描只提名，批准才真回收；未满等待期要走「提前回收」并填原因。
+            扫描只提名，批准才真回收；未满等待期要走「提前回收」并填原因
             <button
               type="button"
               className="workflow-help-toggle"
@@ -294,9 +294,9 @@ export function PoolRecyclePanel() {
             </button>
             {rulesOpen && (
               <div style={{ marginTop: 6, paddingLeft: 10, borderLeft: '2px solid var(--crm-surface-high)' }}>
-                · 批准前<b>必须等预告期 / 暂缓期满</b>；没满只能走「提前回收」（例外动作，要填原因）。<br />
-                · 随时可以驳回结案。30 天内不会重新提名，到期后按当时的情况重新判断。<br />
-                · 有在途订单、未结应收、有效正式报价或在途打样时，确需回收要填写例外原因。
+                · 批准前<b>必须等预告期 / 暂缓期满</b>；没满只能走「提前回收」（例外动作，要填原因）<br />
+                · 随时可以驳回结案。30 天内不会重新提名，到期后按当时的情况重新判断<br />
+                · 有在途订单、未结应收、有效正式报价或在途打样时，确需回收要填写例外原因
               </div>
             )}
           </div>
@@ -338,7 +338,7 @@ export function PoolRecyclePanel() {
             </div>
           )}
           {isReviewQueue && compactLayout && !selectedCandidateIds.length && (!candidatesQuery.isError && Boolean(candidatesQuery.data?.items.length)) && (
-            <p className="recycle-batch-hint">勾选客户后可批量处理。</p>
+            <p className="recycle-batch-hint">勾选客户后可批量处理</p>
           )}
           {isReviewQueue && (!compactLayout || selectedCandidateIds.length > 0) && (
             <div className="recycle-batch-toolbar">
@@ -350,7 +350,7 @@ export function PoolRecyclePanel() {
                   （主人 2026-10-06 定的范围：批量与不可逆的动作都要确认）。 */}
               <Popconfirm
                 title={`批准选中的 ${selectedCandidateIds.length} 条回收候选？`}
-                content="符合条件的客户会立即进入公海。未到可回收时间或仍受保护的客户会留在复核名单中。"
+                content="符合条件的客户会立即进入公海。未到可回收时间或仍受保护的客户会留在复核名单中"
                 onConfirm={() => batchMutation.mutate({ decision: 'approve' })}
               >
                 <Button
@@ -363,7 +363,7 @@ export function PoolRecyclePanel() {
               </Popconfirm>
               <Popconfirm
                 title={`暂缓选中的 ${selectedCandidateIds.length} 条回收候选？`}
-                content="保留原候选，暂缓到期后继续复核。"
+                content="保留原候选，暂缓到期后继续复核"
                 onConfirm={() => batchMutation.mutate({ decision: 'defer' })}
               >
                 <Button
@@ -376,7 +376,7 @@ export function PoolRecyclePanel() {
               </Popconfirm>
               <Popconfirm
                 title={`驳回选中的 ${selectedCandidateIds.length} 条回收候选？`}
-                content="结束本次复核，30 天内系统不会重新提名这些客户。"
+                content="结束本次复核，30 天内系统不会重新提名这些客户"
                 onConfirm={() => batchMutation.mutate({ decision: 'reject' })}
               >
                 <Button
@@ -400,7 +400,7 @@ export function PoolRecyclePanel() {
                 borderRadius: 6,
               }}
             >
-              <div>成功 {batchResult.done.length} 条；未处理 {batchResult.failed.length} 条。</div>
+              <div>成功 {batchResult.done.length} 条；未处理 {batchResult.failed.length} 条</div>
               {batchResult.failed.map((row) => (
                 <div key={row.candidate_id} style={{ color: 'var(--crm-danger, #d45)' }}>
                   {batchResult.names.get(row.candidate_id) ?? `候选编号 ${row.candidate_id}`} · {row.reason}
@@ -518,7 +518,7 @@ export function PoolRecyclePanel() {
                             title: (
                               <span className="crm-help-label">
                                 保护事项
-                                <HelpTip forLabel="保护事项" text="客户名下还在进行的合同、订单等履约事项。有保护事项的客户通常不回收；超过最长保护期仍可能被提名。" />
+                                <HelpTip forLabel="保护事项" text="客户名下还在进行的合同、订单等履约事项。有保护事项的客户通常不回收；超过最长保护期仍可能被提名" />
                               </span>
                             ),
                             dataIndex: 'protection',
@@ -547,7 +547,7 @@ export function PoolRecyclePanel() {
                       title: (
                         <span className="crm-help-label">
                           最早可回收
-                          <HelpTip forLabel="最早可回收" text="这条候选最早能被批准回收的日期。预告期和主管暂缓期取较晚的那个，两个都过了才能批。" />
+                          <HelpTip forLabel="最早可回收" text="这条候选最早能被批准回收的日期。预告期和主管暂缓期取较晚的那个，两个都过了才能批" />
                         </span>
                       ),
                       dataIndex: 'earliest_action_at',

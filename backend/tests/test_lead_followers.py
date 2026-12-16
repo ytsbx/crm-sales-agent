@@ -146,3 +146,62 @@ async def test_new_wecom_follower_joins_existing_lead(db_session):
     assert added == 1
     rows = db_session.query(LeadFollower).all()
     assert [(row.lead_id, row.user_id) for row in rows] == [(lead.id, 102)]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize('case', ['create', 'reuse', 'conflict', 'stale', 'skip', 'personal'])
+async def test_company_contact_preview_and_conversion(db_session, case):
+    from app.modules.customer.model import Contact
+    from app.modules.lead.router import preview_lead_contacts
+    from app.modules.settings.model import SystemSetting
+    from app.core.errors import AppError
+
+    for model in (AuditLog, SystemSetting, Contact):
+        model.__table__.create(db_session.get_bind(), checkfirst=True)
+    from sqlalchemy import text
+    # 内存 SQLite 需要显式模拟 PostgreSQL 的主联系人部分唯一索引。
+    assert db_session.get_bind().dialect.name == "sqlite"
+    db_session.execute(text("DROP INDEX uq_contacts_primary_per_customer"))
+    db_session.execute(text("CREATE UNIQUE INDEX uq_contacts_primary_per_customer ON contacts(customer_id) "
+                            "WHERE is_primary=1 AND deleted_at IS NULL"))
+    customer = Customer(id=9001, name="测试公司", customer_type="个人" if case == 'personal' else "企业",
+                        pool_status="private")
+    lead = Lead(name="测试线索", owner_id=102, status="assigned", contact_name="王先生",
+                mobile="13812345678", email="demo@example.com")
+    if case == 'skip':
+        lead.contact_name = lead.mobile = None
+    db_session.add_all([customer, lead])
+    db_session.flush()
+    follow_customer(db_session, customer.id, 102)
+    db_session.add_all([
+        Contact(id=11, customer_id=9001, name="张先生", mobile="13812345678" if case in ('reuse', 'conflict') else None),
+        Contact(id=12, customer_id=9001, name="王先生", email="demo@example.com" if case == 'conflict' else None),
+    ])
+    session = SyncSessionAsAsync(db_session)
+    await add_lead_followers(session, lead.id, [102], source="wecom")
+    db_session.commit()
+    user = make_user(102, permissions={"lead:convert", "lead:view", "customer:view"})
+    with pytest.raises(AppError):
+        await preview_lead_contacts(lead.id, 9001, make_user(102, permissions={"lead:convert"}), session)
+    plan = (await preview_lead_contacts(lead.id, 9001, user, session))["data"]
+    assert plan["action"] == {"conflict":"reuse", "stale":"create"}.get(case, case)
+    assert "13812345678" not in str(plan) and "demo@example.com" not in str(plan)
+    req = Request({"type": "http", "headers": []})
+    payload = LeadConvert(customer_mode="existing", customer_id=9001, contact_preview=plan["revision"])
+    if case == 'stale':
+        db_session.get(Contact, 11).mobile = lead.mobile
+        db_session.commit()
+    if case in ('stale', 'conflict'):
+        with pytest.raises(AppError) as exc:
+            await convert_lead(lead.id, payload, req, user, session)
+        assert exc.value.http_status == 409 and lead.status == 'assigned'
+        if case == 'stale':
+            return
+    payload.reuse_contact_id = {'reuse':11, 'conflict':12}.get(case)
+    result = (await convert_lead(lead.id, payload, req, user, session))["data"]
+    assert result["customer_id"] == 9001
+    assert db_session.query(Contact).count() == (3 if case == 'create' else 2)
+    if case == 'create':
+        assert db_session.get(Contact, result["contact_id"]).mobile == lead.mobile
+    else:
+        assert result["contact_id"] == payload.reuse_contact_id

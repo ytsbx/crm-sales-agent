@@ -119,3 +119,23 @@ export function exportLeadsFiltered(
 ) {
   return api.downloadPost('/leads/export', payload, filename)
 }
+
+export interface ContactPreview {
+  action: 'personal' | 'skip' | 'create' | 'reuse'
+  revision: string
+  name: string
+  mobile?: string | null
+  email?: string | null
+  contacts: Array<{
+    id: number
+    name: string
+    title?: string | null
+    mobile?: string | null
+    email?: string | null
+    reasons: string[]
+  }>
+}
+
+export function previewLeadContacts(id: number, customerId: number) {
+  return api.get<ContactPreview>(`/leads/${id}/contact-preview`, { customer_id: customerId })
+}

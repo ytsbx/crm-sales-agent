@@ -56,7 +56,7 @@ const CUSTOMER_EXPORT_PURPOSES: Array<{ value: CustomerExportPurpose; label: str
  * 权限本身没有放松（判据仍是同一个 `can('customer:export')`），只是把"为什么没有"说出来。
  */
 const CUSTOMER_EXPORT_PERMISSION_REASON =
-  '导出需要单独授权，请联系管理员开通「客户导出」权限。'
+  '导出需要单独授权，请联系管理员开通「客户导出」权限'
 
 // 领导六阶段（自动推导，非人工填写）：了解 → 报价 → 打样 → 首单 → 返单 → 稳定复购
 // 阶段原本每个占一个彩色块，一列扫过去像彩灯；改成小圆点 + 文字：
@@ -120,11 +120,11 @@ export default function CustomerListPage() {
   const canPoolReview = can('customer:pool_review')
   const view = canPoolReview && searchParams.get('tab') === 'review' ? 'review' : 'list'
   const exportBlockedReasons = [
-    ...(!exportPurpose ? ['请选择导出用途。'] : []),
+    ...(!exportPurpose ? ['请选择导出用途'] : []),
     // 用途选「其他」时后端要求写清具体用途（schema 里有最小长度校验），
     // 只把「其他」两个字交上去会被拒 —— 先说清楚，别让人白点一次。
     ...(exportPurpose === 'other' && !exportPurposeNote.trim()
-      ? ['选择「其他」时必须填写导出用途说明。']
+      ? ['选择「其他」时必须填写导出用途说明']
       : []),
   ]
 
@@ -339,7 +339,7 @@ export default function CustomerListPage() {
             </button>
             {duplicate > 1 && (
               <span
-                title={`你有 ${duplicate} 个客户都叫「${shown}」。建议在企微里给每个客户补上能区分的备注名（公司 / 地区 / 职位），这里就能自动分开。`}
+                title={`你有 ${duplicate} 个客户都叫「${shown}」，请在企微备注中补充公司、地区或职位，以便系统区分同名客户`}
                 style={{
                   flex: 'none', padding: '0 4px', fontSize: 12, fontWeight: 500, lineHeight: '18px',
                   color: '#b26a00', background: '#fff4e5', border: '1px solid #ffd8a8',
@@ -370,7 +370,7 @@ export default function CustomerListPage() {
       title: (
         <span className="crm-help-label">
           等级
-          <HelpTip forLabel="等级" text="根据合作价值分为核心、重要和一般。尚未评定的客户显示未分级。" />
+          <HelpTip forLabel="等级" text="根据合作价值分为核心、重要和一般。尚未评定的客户显示未分级" />
         </span>
       ),
       dataIndex: 'level',
@@ -403,7 +403,7 @@ export default function CustomerListPage() {
       title: (
         <span className="crm-help-label">
           阶段
-          <HelpTip forLabel="阶段" text="由报价、打样、订单等已发生的事实自动推进，不用手填：了解 → 报价 → 打样 → 首单 → 返单 → 稳定复购。" />
+          <HelpTip forLabel="阶段" text="客户阶段根据业务记录自动更新，依次为了解、报价、打样、首单、返单、稳定复购" />
         </span>
       ),
       dataIndex: 'stage',
@@ -434,7 +434,7 @@ export default function CustomerListPage() {
           title: (
             <span className="crm-help-label">
               近12月项目
-              <HelpTip forLabel="近12月项目" text="按聚水潭原单下单时间统计近 12 个月已关联的有效订单。拆单只算一次，未取得原单日期的暂不计入。" />
+              <HelpTip forLabel="近12月项目" text="按聚水潭原单下单时间统计近 12 个月已关联的有效订单。拆单只算一次，未取得原单日期的暂不计入" />
             </span>
           ),
           dataIndex: 'recent_order_count',
@@ -445,7 +445,7 @@ export default function CustomerListPage() {
       title: compact ? '项目 / 订单' : (
         <span className="crm-help-label">
           历史有效订单
-          <HelpTip forLabel="历史有效订单" text="只统计已关联的聚水潭订单。分批出库、拆单只算一次，取消单不算。" />
+          <HelpTip forLabel="历史有效订单" text="只统计已关联的聚水潭订单。分批出库、拆单只算一次，取消单不算" />
         </span>
       ),
       dataIndex: 'historical_order_count',
@@ -558,7 +558,7 @@ export default function CustomerListPage() {
           >
             <span>
               有 <strong style={{ color: 'var(--crm-text)' }}>{unknownContactCount}</strong>{' '}
-              位历史导入客户没有联系时间（待补核），不参与自动回收；补录真实跟进后自动恢复。
+              位历史导入客户没有联系时间（待补核），不参与自动回收；补录真实跟进后自动恢复
             </span>
             <button
               type="button"
@@ -625,7 +625,7 @@ export default function CustomerListPage() {
 
         {activity === 'unknown_contact' && (
           <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 10 }}>
-            历史导入待补核：只显示非企业微信来源、联系时间未知、且还没有任何跟进或业务进展的客户；补一条真实跟进或导入带日期后自动移出。
+            仅显示非企微来源、联系时间未知且无跟进或业务进展的历史导入客户，补录跟进或导入联系日期后自动移出
           </div>
         )}
 
@@ -671,10 +671,10 @@ export default function CustomerListPage() {
               <strong>{batchReceipt.affected
                 ? `已将 ${batchReceipt.affected} 个客户转给${batchReceipt.ownerName}`
                 : '本次没有变更客户跟进人'}</strong>
-              {batchReceipt.already_assigned > 0 && <div>{batchReceipt.already_assigned} 个客户原本已有该同事跟进。</div>}
-              {batchReceipt.unavailable > 0 && <div>{batchReceipt.unavailable} 个客户已不可用。</div>}
-              {batchReceipt.documents_moved > 0 && <div>随同交接了 {batchReceipt.documents_moved} 项单据或生成文件。</div>}
-              {batchReceipt.documents_skipped > 0 && <div>{batchReceipt.documents_skipped} 项单据或生成文件已由其他同事接手，保留其归属。</div>}
+              {batchReceipt.already_assigned > 0 && <div>{batchReceipt.already_assigned} 个客户原本已有该同事跟进</div>}
+              {batchReceipt.unavailable > 0 && <div>{batchReceipt.unavailable} 个客户已不可用</div>}
+              {batchReceipt.documents_moved > 0 && <div>随同交接了 {batchReceipt.documents_moved} 项单据或生成文件</div>}
+              {batchReceipt.documents_skipped > 0 && <div>{batchReceipt.documents_skipped} 项单据或生成文件已由其他同事接手，保留其归属</div>}
             </div>} />
         )}
         {selectedIds.length > 0 && (
@@ -729,7 +729,7 @@ export default function CustomerListPage() {
           // 「操作」被切一半（2026-11-16 全站表格扫描抓到）。
           // 改成跟容器走：列多时按比例压缩，宁可略微挤一点也不横滚。
           scroll={{ x: '100%' }}
-          empty={emptyText(query, '没有符合条件的客户', '换个筛选条件试试，或点右上角「新建客户」。')}
+          empty={emptyText(query, '没有符合条件的客户', '换个筛选条件试试，或点右上角「新建客户」')}
           rowSelection={can('customer:update') || can('customer:assign') ? {
             selectedRowKeys: selectedIds,
             onChange: (keys) => {
@@ -775,7 +775,7 @@ export default function CustomerListPage() {
       >
         <div style={{ display: 'grid', gap: 12 }}>
           <div style={{ fontSize: 13, color: 'var(--crm-text-2)' }}>
-            导出的数据受你的客户数据权限范围限制，用途会记录在审计日志中。
+            导出的数据受你的客户数据权限范围限制，用途会记录在审计日志中
           </div>
           <Select
             value={exportPurpose}
@@ -840,7 +840,7 @@ export default function CustomerListPage() {
             />
             {(tagsQuery.data ?? []).length === 0 && !tagsQuery.isLoading && (
               <div style={{ marginTop: 6, fontSize: 12, color: 'var(--crm-text-3)' }}>
-                还没有标签，先去<button type="button" className="crm-text-action" style={{ margin: '0 4px' }} onClick={() => { setBatchTagOpen(false); navigate('/settings?tab=tags') }}>「系统设置 › 客户标签」</button>建一个。
+                暂无标签，请前往<button type="button" className="crm-text-action" style={{ margin: '0 4px' }} onClick={() => { setBatchTagOpen(false); navigate('/settings?tab=tags') }}>「系统设置 › 客户标签」</button>建一个
               </div>
             )}
           </div>
@@ -881,7 +881,7 @@ export default function CustomerListPage() {
           />
           <div className="customer-handover-context">
             只转交你名下的客户：接手人会加入跟进人，你从跟进人里移除；
-            你名下未完成的待办和单据会跟着交给接手人。
+            你名下未完成的待办和单据会跟着交给接手人
           </div>
           {batchTransferMutation.isError && <Banner type="warning" closeIcon={null} fullMode={false} description={batchTransferMutation.error.message} />}
         </div>

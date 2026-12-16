@@ -89,20 +89,23 @@ for (const fail of [false, true]) {
 }
 
 
-test('workbench uses JST monthly totals, preserves cents and distinguishes unknown balances', () => {
+test('workbench uses JST monthly totals, preserves cents and distinguishes unverified sales', () => {
   const { tree } = render({ summary: {
-    jst_month: { amount: 123.45, count: 2, paid_missing: 1 },
+    jst_month: { amount: 123.45, count: 2, missing: 3 },
     month_won_amount: 999, month_received_amount: 12.34, pending_unverified: 3,
     pending_receivable_amount: 40.25,
   } })
-  const strip = find(tree, node => node.props?.items?.some?.(item => item.label === '本月订单净额'))
+  const strip = find(tree, node => node.props?.items?.some?.(item => item.label === '本月销售业绩'))
   const cards = strip.props.items
-  assert.equal(cards.find(item => item.label === '本月订单净额').value, '¥123.45')
-  const paid = cards.find(item => item.label === '本月订单累计实付（参考）')
-  assert.equal(paid.value, '¥12.34')
-  assert.match(JSON.stringify(paid.hint), /¥40.25/)
-  assert.match(JSON.stringify(paid.hint), /3 单待核/)
-  assert.match(paid.help, /下单月/)
+  assert.equal(cards.find(item => item.label === '本月销售业绩').value, '¥123.45')
+  const sales = cards.find(item => item.label === '本月销售业绩')
+  assert.match(sales.hint, /已计 2 笔.*3 笔待核/)
+  assert.equal(sales.tone, 'warning')
+  assert.match(sales.help, /出库单建单月/)
+  assert.match(sales.help, /退款扣回原销售月/)
+  assert.ok(!cards.some(item => item.label.includes('累计实付')))
+  assert.doesNotMatch(JSON.stringify(sales), /40\.25|12\.34/)
+
 })
 
 
@@ -113,8 +116,8 @@ test('supervisor sees JST orders, unassigned orders and complete shipment action
       disabled_members: { month_order_amount: '38.00' }, unattributed_month_order_amount: '20.00' },
     activities: ['shipment_claim 记录', 'shipment_unknown 记录'].map((title, id) => ({ title, id, operator: '测试' })),
   })
-  const strip = find(tree, node => node.props?.items?.some?.(item => item.label === '本月团队订单净额'))
-  assert.equal(strip.props.items.find(item => item.label === '本月团队订单净额').value, 'CNY392.03')
+  const strip = find(tree, node => node.props?.items?.some?.(item => item.label === '本月团队销售业绩'))
+  assert.equal(strip.props.items.find(item => item.label === '本月团队销售业绩').value, 'CNY392.03')
   const rendered = JSON.stringify(tree)
   for (const value of ['136.03', '38.00', '20.00', '出库单认领', 'shipment_unknown']) {
     assert.ok(rendered.includes(value), value)

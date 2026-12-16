@@ -71,14 +71,14 @@ export function PricingTool({ embedded = false }: { embedded?: boolean }) {
   const skusQuery = useQuery({ queryKey: ['skus-for-pricing'], queryFn: listSkusForPricing })
   const amountError = (value: string, wholeDigits: number, decimals: number, allowZero: boolean) =>
     value.trim() && !validPricingDecimal(value.trim(), wholeDigits, decimals, allowZero)
-      ? `请输入${allowZero ? '非负' : '大于 0 的'}数字，整数最多 ${wholeDigits} 位，小数最多 ${decimals} 位。`
+      ? `请输入${allowZero ? '非负' : '大于 0 的'}数字，整数最多 ${wholeDigits} 位，小数最多 ${decimals} 位`
       : ''
 
-  const quantityError = quantity.trim() ? amountError(quantity, 13, 3, false) : '请填写数量。'
+  const quantityError = quantity.trim() ? amountError(quantity, 13, 3, false) : '请填写数量'
   const logisticsError = amountError(logisticsCost, 12, 4, true)
   const margin = targetMargin.trim()
   const marginError = margin && (!validPricingDecimal(margin, 2, 4) || Number(margin) > 1)
-    ? '请输入大于 0 且不超过 1 的小数，最多四位小数。' : ''
+    ? '请输入大于 0 且不超过 1 的小数，最多四位小数' : ''
   const profitError = can('price:manage') && !margin ? amountError(targetProfitAmount, 14, 2, true) : ''
   const quotedError = amountError(quotedPrice, 12, 4, false)
   const canCalculate = Boolean(skuId && !quantityError && !logisticsError && !marginError && !profitError && !quotedError)
@@ -111,7 +111,7 @@ export function PricingTool({ embedded = false }: { embedded?: boolean }) {
     mutationFn: (_inputKey: string) => {
       const candidates = candidatesText.split(/[,，]/).map(item => item.trim()).filter(Boolean)
       if (candidates.length > 50 || candidates.some(item => !validPricingDecimal(item, 12, 4))) {
-        throw new Error('最多输入 50 个候选价，每个须大于 0，整数最多 12 位，小数最多 4 位。')
+        throw new Error('最多输入 50 个候选价，每个须大于 0，整数最多 12 位，小数最多 4 位')
       }
       return simulatePricing({ base: payload, candidates })
     },
@@ -177,7 +177,7 @@ export function PricingTool({ embedded = false }: { embedded?: boolean }) {
             <Input aria-label="拟报价" inputMode="decimal" value={quotedPrice} onChange={setQuotedPrice}
               placeholder="填入想报的单价" validateStatus={quotedError ? 'error' : 'default'} />
             <small style={{ color: quotedError ? 'var(--crm-error)' : 'var(--crm-text-3)' }}>
-              {quotedError || '填写后可查看该价格的利润和审批要求。'}
+              {quotedError || '填写后可查看该价格的利润和审批要求'}
             </small>
           </div>
         </div>
@@ -190,7 +190,7 @@ export function PricingTool({ embedded = false }: { embedded?: boolean }) {
               <Input aria-label="单件运费估算" inputMode="decimal" value={logisticsCost} onChange={setLogisticsCost}
                 placeholder="例如 1.62" validateStatus={logisticsError ? 'error' : 'default'} />
               <small style={{ color: logisticsError ? 'var(--crm-error)' : 'var(--crm-text-3)' }}>
-                {logisticsError || '仅供参考，产品建议价和利润按商品成本计算。'}
+                {logisticsError || '仅供参考，产品建议价和利润按商品成本计算'}
               </small>
             </div>
             <div>
@@ -214,15 +214,15 @@ export function PricingTool({ embedded = false }: { embedded?: boolean }) {
 
       {!result && (
         <SectionCard title="试算结果">
-          {!skuId ? <div role="status">选择产品并填写数量，系统会自动试算。</div>
+          {!skuId ? <div role="status">选择产品并填写数量，系统会自动试算</div>
             : !canCalculate ? <div role="status" style={{ color: 'var(--crm-error)' }}>
-              {quantityError ? '请检查数量。'
-                : quotedError ? '请检查拟报价，也可以清空它继续试算。'
-                  : logisticsError ? '请检查单件运费，也可以清空它继续试算。'
-                    : '请检查目标利润。'}
+              {quantityError ? '请检查数量'
+                : quotedError ? '请检查拟报价，也可以清空它继续试算'
+                  : logisticsError ? '请检查单件运费，也可以清空它继续试算'
+                    : '请检查目标利润'}
             </div>
               : resultQuery.isError ? <div role="alert">
-                <div>{resultQuery.error.message || '暂时无法完成试算。'}</div>
+                <div>{resultQuery.error.message || '暂时无法完成试算'}</div>
                 {resultQuery.error.message.includes('冲突') && <Link to={resultQuery.error.message.includes('特殊价') ? '/prices?tab=customer-prices' : '/prices?tab=rules'}>查看冲突规则</Link>}
                 <Button size="small" theme="borderless" onClick={() => void resultQuery.refetch()}>重新试算</Button>
               </div> : <div role="status">正在试算…</div>}
@@ -240,9 +240,9 @@ export function PricingTool({ embedded = false }: { embedded?: boolean }) {
               // 「你的最低允许价」是按权限由成本推算的授权底价，仍只给价格管理员，
               // 否则能反推成本；「公司保护价」来自价格规则，可以公开。
               ...(can('price:manage') ? [
-                { label: '你的最低允许价', help: '按你的报价授权算出的单件底价。低于它需要审批，公司保护价也会单独检查。', value: result.minimum_price == null ? '暂无法计算' : money(result.minimum_price) },
+                { label: '你的最低允许价', help: '按你的报价授权算出的单件底价。低于它需要审批，公司保护价也会单独检查', value: result.minimum_price == null ? '暂无法计算' : money(result.minimum_price) },
               ] : []),
-              { label: '公司保护价', help: '普通报价低于控价需审批；达到有效客户特殊价可免价格审批，绝对底价另行检查。', value: result.protection_price == null ? '暂未配置' : money(result.protection_price) },
+              { label: '公司保护价', help: '普通报价低于控价需审批；达到有效客户特殊价可免价格审批，绝对底价另行检查', value: result.protection_price == null ? '暂未配置' : money(result.protection_price) },
             ].map(({ label, help, value }) => (
               <div key={label} style={{ minWidth: 0 }}>
                 <div className="crm-help-label" style={{ fontSize: 13, color: 'var(--crm-text-2)' }}>
@@ -352,7 +352,7 @@ export function PricingTool({ embedded = false }: { embedded?: boolean }) {
         >
           <AgentInsight
             envelope={aiEnvelope}
-            empty="填写商品、数量后可解读建议价。填写拟报价时，将解读这笔报价的审批要求。"
+            empty="填写商品、数量后可解读建议价。填写拟报价时，将解读这笔报价的审批要求"
           />
         </SectionCard>
       )}
@@ -418,7 +418,7 @@ export function PricingTool({ embedded = false }: { embedded?: boolean }) {
           </div>
         ) : (
           <div style={{ color: 'var(--crm-text-3)', fontSize: 13 }}>
-            填好上方「拟报价」后，可核对允许报价的范围和审批原因。
+            填好上方「拟报价」后，可核对允许报价的范围和审批原因
           </div>
         )}
       </SectionCard>
@@ -448,7 +448,7 @@ export function PricingTool({ embedded = false }: { embedded?: boolean }) {
         >
           {!simulation ? (
             <div style={{ color: 'var(--crm-text-3)', fontSize: 13 }}>
-              输入多个单价，用逗号隔开，比较各档利润和审批要求。留空可比较建议报价、最低允许价和公司保护价。
+              输入多个单价，用逗号隔开，比较各档利润和审批要求。留空可比较建议报价、最低允许价和公司保护价
             </div>
           ) : (
             <Table<PricingScenario>

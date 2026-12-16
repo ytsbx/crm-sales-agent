@@ -92,3 +92,13 @@ python3 /tmp/crm-release-<commit>/release.py deploy --bundle /tmp/crm-release-<c
 正式分享前使用与 CRM 无关的独立 HTTPS 域名，通过独立入口同源提供问卷页、构建静态资源和 `/api/v1/satisfaction/public/`。入口只允许问卷页面与匿名问卷 API，不发布 CRM 登录页、认证 API、管理 API 或调试文档。反代不得对客户端返回 CRM 源站的重定向、绝对地址或代理调试头。独立问卷域名应解析到隔离代理或边缘服务，源站仅允许受信入口访问。
 
 部署并从外网验证后，在 CRM 服务中设置 `SATISFACTION_PUBLIC_ORIGIN=https://独立问卷域名`。未配置时业务员只能预览，系统不会把 CRM 地址当成客户链接。上线验收时检查匿名网络响应没有业务员姓名，且 DNS、证书、跳转和 API 地址均未暴露 CRM 源站。
+
+### 聚水潭双机核验
+
+涉及聚水潭的发布应在目标版本检出目录执行以下只读检查，使用本机 SSH 配置中的主机别名，必要时通过 `--crm-key` 指定新机密钥路径
+
+```sh
+python3 ops/jst_relay/check_versions.py --reader "$JST_READER_HOST" --crm "$CRM_HOST"
+```
+
+发布前记录差异，发布后应返回 0。检查覆盖实际执行接口请求的读取机、新机 API 读取副本、转发程序、订单导入、独立供销及运费脚本与运费定时单元。非零退出时逐项核对，勿直接覆盖线上改动。脚本不检查登录状态、业务数据和仓库外的浏览器程序
