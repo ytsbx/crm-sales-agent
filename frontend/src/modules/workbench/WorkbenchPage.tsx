@@ -7,10 +7,10 @@ import { useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
   IconCalendar,
+  IconTickCircle,
   IconRefresh,
 } from '@douyinfe/semi-icons'
 import { Banner, Button, Checkbox, Popconfirm, Select, SideSheet, Table, Tabs, Tag, Toast } from '@douyinfe/semi-ui'
-import { getCustomerMargin, type MarginReport } from '../../shared/api/analytics'
 import { Link, useNavigate } from 'react-router-dom'
 
 import {
@@ -378,16 +378,6 @@ export default function WorkbenchPage() {
   const { can } = usePermissions()
   const canViewCustomers = can('customer:view')
   const canViewTasks = can('task:view')
-  // 经营分析：新客户按首笔出货；毛利按客户/业务员/单据三种粒度汇总
-  const [marginTab, setMarginTab] = useState<'by_customer' | 'by_owner' | 'by_shipment'>('by_customer')
-  const todayBJ = formatBeijingDate(new Date())
-  const monthStartBJ = `${todayBJ.slice(0, 8)}01`
-  const marginQuery = useQuery({
-    queryKey: ['customer-margin', monthStartBJ, todayBJ],
-    queryFn: () => getCustomerMargin(monthStartBJ, todayBJ),
-    enabled: canViewCustomers && can('order:view'),
-  })
-
   const summaryQuery = useQuery({ queryKey: ['dashboard-summary'], queryFn: getDashboardSummary, enabled: canViewCustomers })
   const tasksQuery = useQuery({ queryKey: ['dashboard-tasks'], queryFn: getDashboardTasks, enabled: canViewCustomers })
   const trendQuery = useQuery({ queryKey: ['dashboard-trend'], queryFn: () => getDashboardTrend(6), enabled: canViewCustomers && can('order:view') })
@@ -947,40 +937,28 @@ export default function WorkbenchPage() {
         title={`待跟进客户${staleQuery.data ? `（${staleQuery.data.total} 个）` : ''}`}
         visible={staleOpen && canViewCustomers}
         onCancel={() => setStaleOpen(false)}
-        width={680}
+        width="min(580px, 100vw)"
       >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div style={{ fontSize: 12, color: 'var(--crm-text-2)' }}>
-            口径：你可见的私海客户里，
-            有<b>在途业务</b>（已发送或已接受报价 / 在途打样 /
-            未完成订单 / 未收清应收 / 待处理需求），且超过
-            <b> {staleQuery.data?.days ?? summary?.stale_customer_days ?? '-'} 天</b>
-            没有有效跟进或业务进展。没有在途业务的客户不在这里催。
-          </div>
-          {staleQuery.isLoading && <div style={{ color: 'var(--crm-text-3)' }}>正在加载…</div>}
-          {staleQuery.isError && (
-            <div style={{ color: 'var(--crm-danger, #d92c20)' }}>
-              加载失败：{(staleQuery.error as Error).message}
+        <div className="wb-follow">
+          {staleQuery.isPending ? <div role="status">正在加载…</div> : staleQuery.isError ? (
+            <Banner type="warning" closeIcon={null} title="客户列表加载失败"
+              description={<Button size="small" loading={staleQuery.isFetching}
+                onClick={() => void staleQuery.refetch()}>重试</Button>} />
+          ) : staleQuery.data.total === 0 ? (
+            <div className="wb-follow-empty" role="status">
+              <IconTickCircle size="extra-large" />
+              <strong>暂无待跟进客户</strong>
             </div>
+          ) : (
+            <div className="wb-follow-caption">有在途业务，且超过 {staleQuery.data.days} 天无进展</div>
           )}
-          {staleQuery.data && staleQuery.data.total === 0 && (
-            <div style={{ color: 'var(--crm-text-3)' }}>没有在途业务停滞的客户，保持得很好。</div>
-          )}
-          {(staleQuery.data?.items ?? []).map((row) => (
+          {staleQuery.isSuccess && (staleQuery.data?.items ?? []).map((row) => (
             <div
               key={row.id}
               className="workbench-stale-item"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 12,
-                padding: '10px 12px',
-                border: '1px solid var(--crm-border, #f0f0f0)',
-                borderRadius: 6,
-              }}
             >
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
                   <Link to={`/customers/${row.id}`} style={{ fontWeight: 500 }}>
                     {row.name}
                   </Link>
@@ -1006,12 +984,12 @@ export default function WorkbenchPage() {
               {/* 直接跳到该客户的跟进页签，落地就能记录 */}
               <Link to={`/customers/${row.id}?tab=followups`}>
                 <Button size="small" theme="outline" type="primary">
-                  去记录跟进
+                  记录跟进
                 </Button>
               </Link>
             </div>
           ))}
-          {staleQuery.data && staleQuery.data.total > 0 && (
+          {staleQuery.isSuccess && staleQuery.data.total > 0 && (
             <AppPagination
               page={stalePage}
               pageSize={stalePageSize}
@@ -1022,46 +1000,6 @@ export default function WorkbenchPage() {
             />
           )}
         </div>
-        {canViewCustomers && can('order:view') && <SectionCard style={{ marginBottom: 16 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-            <span className="card-title">客户毛利 / 新客户（按建单日）</span>
-            <div style={{ display: 'flex', gap: 6 }}>
-              {([
-                ['by_customer', '按客户'], ['by_owner', '按业务员'], ['by_shipment', '按单据'],
-              ] as const).map(([key, label]) => (
-                <Button key={key} size="small" theme={marginTab === key ? 'solid' : 'light'}
-                  onClick={() => setMarginTab(key)}>{label}</Button>
-              ))}
-            </div>
-          </div>
-          {marginQuery.isLoading ? <div style={{ fontSize: 13 }}>加载中…</div> : marginQuery.data ? (
-            <div>
-              <div style={{ display: 'flex', gap: 18, marginBottom: 10, fontSize: 13 }}>
-                <span>本期建单 <strong>{marginQuery.data.shipment_count}</strong> 单</span>
-                <span>新客户 <strong>{marginQuery.data.new_customer_count}</strong> 家</span>
-                {!!marginQuery.data.missing_created_count && <span>缺建单日期 {marginQuery.data.missing_created_count} 张，暂未计入</span>}
-                {!!marginQuery.data.missing_margin_count && <span>毛利待核实 {marginQuery.data.missing_margin_count} 张</span>}
-                <span>退款合计 <strong>{marginQuery.data.refund_total.toFixed(2)}</strong></span>
-              </div>
-              <div style={{ maxHeight: 260, overflowY: 'auto' }}>
-                <table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse' }}>
-                  <thead><tr><th>名称</th><th>销售</th><th>成本</th><th>运费</th><th>退款</th><th>毛利</th><th>毛利率</th></tr></thead>
-                  <tbody>
-                    {(marginQuery.data[marginTab] ?? []).slice(0, 30).map((r: MarginReport['by_customer'][number], idx: number) => (
-                      <tr key={idx}>
-                        <td>{r.name}</td><td>{r.sales?.toFixed(2) ?? '待核实'}</td><td>{r.cost?.toFixed(2) ?? '待核实'}</td>
-                        <td>{r.freight?.toFixed(2) ?? '待核实'}</td><td>{r.refund.toFixed(2)}</td>
-                        <td>{r.gross?.toFixed(2) ?? '待核实'}</td>
-                        <td>{r.margin_rate == null ? '—' : `${(r.margin_rate * 100).toFixed(1)}%`}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <div style={{ marginTop: 8, fontSize: 12, color: 'var(--crm-text-3)' }}>{marginQuery.data.note}</div>
-            </div>
-          ) : <div style={{ fontSize: 13 }}>暂无数据</div>}
-        </SectionCard>}
       </SideSheet>
     </div>
   )

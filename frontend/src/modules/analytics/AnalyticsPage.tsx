@@ -1,4 +1,4 @@
-import { getDashboardSummary, getDashboardTrend } from '../../shared/api/analytics'
+import { getCustomerMargin, type MarginRow, getDashboardSummary, getDashboardTrend } from '../../shared/api/analytics'
 import { customerLevelLabel } from '../../shared/customer-level'
 import SurveyResultsPanel from '../satisfaction/SurveyResultsPanel'
 import SalesPlanningPage from './SalesPlanningPage'
@@ -99,6 +99,56 @@ function ReportSection({ title, note, children, extra, id, query }: {
       </div>
       {readIssue(query) ?? children}
     </section>
+  )
+}
+
+const marginViews = { by_customer: '客户', by_owner: '业务员', by_shipment: '单据' } as const
+type MarginView = keyof typeof marginViews
+
+function CustomerMargin() {
+  const [view, setView] = useState<MarginView>('by_customer')
+  const today = formatBeijingDate(new Date())
+  const start = today.slice(0, 8) + '01'
+  const query = useQuery({
+    queryKey: ['customer-margin', start, today],
+    queryFn: () => getCustomerMargin(start, today),
+  })
+  const report = query.data
+  const amount = (value: number | null) => value == null
+    ? <span className="margin-pending">待核实</span> : formatMoney(value, 'CNY')
+  return (
+    <ReportSection title="本月毛利与新客户" note={report?.note} query={query}
+      extra={<div className="margin-views" role="group" aria-label="查看毛利">
+        {(Object.keys(marginViews) as MarginView[]).map(key =>
+          <button type="button" key={key} aria-pressed={view === key}
+            onClick={() => setView(key)}>按{marginViews[key]}</button>)}
+      </div>}>
+      {report && <>
+        <dl className="margin-summary">
+          <div><dt>出库单</dt><dd>{report.shipment_count.toLocaleString('zh-CN')} 张</dd></div>
+          <div><dt>新客户</dt><dd>{report.new_customer_count} 家</dd></div>
+          <div><dt>退款合计</dt><dd>{amount(report.refund_total)}</dd></div>
+          <div><dt>毛利待核实</dt><dd>{report.missing_margin_count.toLocaleString('zh-CN')} 张</dd></div>
+        </dl>
+        {report.missing_created_count > 0 && <p>另有 {report.missing_created_count} 张出库单缺少建单日期，暂未计入。</p>}
+        <div className="margin-grid">
+          <Table<MarginRow> key={view} size="small" scroll={{ x: 900 }}
+            dataSource={report[view].map((row, key) => ({ ...row, key }))}
+            pagination={{ pageSize: 10, hideOnSinglePage: true }}
+            empty="本月暂无记录"
+            columns={[
+              { title: marginViews[view], dataIndex: 'name', width: 220, fixed: 'left' },
+              { title: '销售额', dataIndex: 'sales', align: 'right', render: amount },
+              { title: '成本', dataIndex: 'cost', align: 'right', render: amount },
+              { title: '运费', dataIndex: 'freight', align: 'right', render: amount },
+              { title: '退款', dataIndex: 'refund', align: 'right', render: amount },
+              { title: '毛利', dataIndex: 'gross', align: 'right', render: amount },
+              { title: '毛利率', dataIndex: 'margin_rate', align: 'right',
+                render: (rate: number | null) => rate == null ? '—' : (rate * 100).toFixed(1) + '%' },
+            ]} />
+        </div>
+      </>}
+    </ReportSection>
   )
 }
 
@@ -373,6 +423,7 @@ export default function AnalyticsPage() {
             <Link to="/orders">查看聚水潭订单</Link>
             {can('payment:view') && <Link style={{ marginLeft: 16 }} to="/receivables">查看回款记录</Link>}
           </ReportSection>
+          <CustomerMargin />
         </>}
       </div>}
 
