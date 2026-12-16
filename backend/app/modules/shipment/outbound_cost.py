@@ -12,7 +12,10 @@ def number(value):
 
 def fill_missing(row, source):
     if (not source or row.get("status") != "Confirmed" or source.get("status") != "Confirmed"
-            or any(not row.get(k) or str(row[k]) != str(source.get(k)) for k in ("io_id", "shop_id", "o_id"))
+            or any(not row.get(k) or str(row[k]) != str(source.get(k)) for k in ("io_id", "o_id"))
+            # 供销店铺编号可以是数字 0，双方仍须明确且一致
+            or row.get("shop_id") is None or not str(row["shop_id"]).strip()
+            or source.get("shop_id") is None or str(row["shop_id"]) != str(source["shop_id"])
             or str(source.get("currency") or "").strip().upper() not in ("", "CNY", "RMB")):
         return row
     lines = source.get("items") or []

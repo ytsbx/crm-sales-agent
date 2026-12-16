@@ -223,3 +223,22 @@ async def test_return_conflict_outside_month_does_not_reassign_exchange(board):
                                  user=SimpleNamespace(data_scope="all", id=1))
     item, = result["by_shipment"]
     assert item["name"] == "2" and item["cost"] is None and item["gross"] is None
+
+
+@pytest.mark.anyio
+async def test_numeric_zero_shop_cost_idempotent(board):
+    from app.modules.shipment.model import JstShipment
+    from app.modules.shipment.outbound_cost import reconcile_costs, fill_missing
+    db, session = board
+    before = dict(outbound(1, None), shop_id=0)
+    source = dict(outbound(1, 28), shop_id=0)
+    for bad in (None, "", " ", 2):
+        assert fill_missing(before, dict(source, shop_id=bad)) == before
+    await upsert_shipment(session, before, now=NOW)
+    db.commit()
+    for _ in range(2):
+        assert await reconcile_costs(session, [source]) == {}
+        db.commit()
+        ship = db.query(JstShipment).one()
+        assert ship.raw["items"][0]["cost_price"] == 28
+        assert ship.raw["shop_id"] == 0
