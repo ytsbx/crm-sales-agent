@@ -420,8 +420,11 @@ async def test_daily_paid_evidence_uses_same_bounds_as_export(monkeypatch):
 
     monkeypatch.setattr(database, "SessionLocal", fake_session)
     await daily.main()
-    assert len(queries) == 2
-    for sql in queries:
+    assert len(queries) == 3
+    pending = queries[-1]
+    assert "WaitConfirm" in pending and "created" in pending
+    assert "2026-12-14" in pending and "2026-12-17" in pending
+    for sql in queries[:2]:
         assert "io_date >= " in sql and "io_date < " in sql
         for day in (14, 17):
             assert str(timebase.business_day_start(2026, 12, day)) in sql

@@ -1903,6 +1903,8 @@ async def _board_amounts(session: AsyncSession, rows: list[JstShipment]):
     amounts.update(await _verified_split_dues(session, rows, snapshots, first_shipments, supply))
     from app.modules.order.jst_sales_review import apply_sales
     await apply_sales(session, snapshots, amounts)
+    from app.modules.order.pending_sales import apply_pending
+    await apply_pending(session, rows, first_shipments, snapshots, amounts)
     for row in rows:
         if str((row.raw or {}).get("currency") or "").strip().upper() not in ("", "CNY", "RMB"):
             continue

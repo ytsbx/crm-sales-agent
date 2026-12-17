@@ -176,6 +176,11 @@ async def main():
                     (~service_order_filter(JstShipment.order_type) | JstShipment.order_type.contains('补发订单')),
                     (JstShipment.order_type.contains("供销") | JstShipment.shop_name.startswith("线下批发")),
                 ).distinct())).all())
+            if not args.verify:
+                try:
+                    print("待出库业绩", await pending_sales(SessionLocal, lower, end, deadline=started + 180), flush=True)
+                except Exception as exc:
+                    print("待出库业绩核对中止", type(exc).__name__, flush=True)
             history = sorted(history)
             for offset in range(0, len(history), 1000):
                 changed = await refresh_receivable_evidence(history[offset:offset+1000], check=wait_capacity)
@@ -290,6 +295,85 @@ async def main():
                 raise RuntimeError("仍有待补金额，请查看任务日志")
     finally:
         await engine.dispose()
+
+
+async def pending_sales(factory, lower, end, *, expected=None, deadline=None):
+    from sqlalchemy import select
+    from app.modules.shipment import service as svc
+    from app.modules.shipment.model import JstShipment as S
+    from app.modules.order.jst_order_store import JstOrder
+    from app.modules.order.pending_sales import eligible, verified, save
+    from app.modules.order.jst_paid import read_export
+    from jst_paid_preflight import lookup, validate_web_scope
+
+    async with factory() as session:
+        rows = (await session.scalars(select(S).where(
+            *svc._board_filters(None), S.status == "WaitConfirm", S.order_type.contains("供销"),
+            svc._board_created_column() >= lower.isoformat(), svc._board_created_column() < end.isoformat(),
+            ~S.o_id.in_(select(JstOrder.order_id))))).all()
+        net, first, _ = await svc._board_amounts(session, rows)
+        todo = {r.o_id: r for r in rows if eligible(r) and first.get(r.o_id) == r.id and r.id not in net}
+    if expected is not None and len(todo) != expected:
+        raise ValueError(f"出库范围已变化 {len(todo)}")
+    keys = sorted(todo, reverse=True)
+    written = split = missing = 0
+    for offset in range(0, len(keys), 100):
+        if deadline and time.monotonic() >= deadline:
+            break
+        group = keys[offset:offset+100]
+        found = await lookup({"o_ids": group}, set(group), wait_capacity)
+        online = sorted({todo[k].so_id for k in group if k not in found and todo[k].so_id})
+        for i in range(0, len(online), 20):
+            found.update(await lookup({"so_ids": online[i:i+20]}, set(group)-found.keys(), wait_capacity))
+        left = sorted(set(group)-found.keys())
+        for i in range(0, len(left), 10):
+            part = left[i:i+10]
+            found.update(await lookup({"verify_o_ids": part}, set(part), wait_capacity))
+        async with factory() as session:
+            async with session.begin():
+                for k, data in found.items():
+                    due = verified(todo[k], data)
+                    if due is not None:
+                        written += await save(session, todo[k], due, "api")
+                    elif data.get("is_split"):
+                        split += 1
+        left = sorted(set(group)-found.keys())
+        missing += len(left)
+        if expected is not None:
+            continue  # one-off reconciliation is API only
+        for i in range(0, len(left), FALLBACK_BATCH_SIZE):
+            if deadline and time.monotonic() >= deadline:
+                break
+            batch = left[i:i+FALLBACK_BATCH_SIZE]
+            wait_capacity(browser=True)
+            raw = await asyncio.to_thread(export_batch, batch)
+            try:
+                validate_web_scope(raw, set(batch))
+                dues = {}
+                if set(read_export(raw, dues=dues)) != set(batch):
+                    raise ValueError("网页订单范围不完整")
+                from openpyxl import load_workbook
+                book = load_workbook(raw, read_only=True, data_only=True)
+                try:
+                    trusted = set()
+                    for sheet in book.worksheets:
+                        values = sheet.values
+                        headers = list(next(values, ()))
+                        for line in values:
+                            data = dict(zip(headers, line))
+                            if (data.get("是否拆单") == "否" and data.get("是否合并") == "否"
+                                    and "供销" in str(data.get("订单类型"))
+                                    and data.get("订单状态") in ("已发货", "待发货", "发货中")):
+                                trusted.add(int(data["内部订单号"]))
+                finally:
+                    book.close()
+                async with factory() as session:
+                    async with session.begin():
+                        for k in trusted & dues.keys():
+                            written += await save(session, todo[k], dues[k], "web")
+            finally:
+                raw.unlink(missing_ok=True)
+    return dict(scope=len(todo), written=written, split=split, api_missing=missing)
 
 
 if __name__ == "__main__":
