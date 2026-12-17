@@ -1,0 +1,200 @@
+"""Submit a confirmed offline quote to JST without creating a second sales ledger."""
+
+import asyncio
+from datetime import datetime
+from decimal import Decimal
+from hashlib import sha256
+import json
+import os
+import re
+from pathlib import Path
+
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+
+from app.core.audit import AuditLog, write_audit
+from app.core.config import settings
+from app.core.errors import AppError, ErrorCode
+from app.core.jsonio import exact_json_dumps
+from app.core.money import line_amount
+from app.core.timebase import BUSINESS_TZ
+from app.modules.order.jst_order_store import JstOrder, read_page
+from app.modules.customer.model import Customer
+from . import service
+from .model import QuoteVersion
+
+RESERVED = "jst_order_submission_reserved"
+VERIFIED = "jst_order_submission_verified"
+UPLOAD = "/open/jushuitan/orders/upload"
+
+
+class OrderInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    kind: str = Field(pattern=r"^(offline_bulk|custom)$")
+    shop_id: str = Field(pattern=r"^[1-9][0-9]{0,17}$")
+    receiver_name: str = Field(min_length=1, max_length=50)
+    receiver_phone: str = Field(pattern=r"^[0-9+() -]{7,24}$")
+    province: str = Field(min_length=1, max_length=50)
+    city: str = Field(min_length=1, max_length=50)
+    district: str = Field(min_length=1, max_length=50)
+    address: str = Field(min_length=1, max_length=200)
+
+
+class ConfirmOrder(OrderInput):
+    fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
+    confirm_unpaid: bool
+
+
+def require(ok, message):
+    if not ok:
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, message, 422)
+
+
+def configured_shops():
+    return {key.strip() for key in settings.jst_quote_write_shop_ids.split(",") if key.strip()}
+
+
+async def gateway(path, payload):
+    process = await asyncio.create_subprocess_exec(
+        settings.jst_quote_writer_python, str(Path(__file__).with_name("jst_quote_upload.py")),
+        settings.jst_product_bridge_root, path,
+        stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+        env={k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "LC_ALL", "TZ")},
+    )
+    try:
+        output, _ = await asyncio.wait_for(process.communicate(exact_json_dumps(payload).encode()), timeout=25)
+        if process.returncode or len(output) > 2_000_000:
+            raise ValueError
+        result = json.loads(output)
+        if not isinstance(result, dict) or str(result.get("code")) != "0":
+            raise ValueError
+    except (TimeoutError, ValueError):
+        raise AppError(ErrorCode.EXTERNAL_ERROR, "聚水潭未返回可确认的结果", 502) from None
+    finally:
+        if process.returncode is None:
+            process.kill()
+            await process.wait()
+    return result
+
+
+async def history(session, quote_id, action):
+    return await session.scalar(select(AuditLog.after_data).where(
+        AuditLog.business_type == "quote", AuditLog.business_id == quote_id, AuditLog.action == action,
+    ).order_by(AuditLog.id.desc()).limit(1))
+
+
+async def prepare(session, user, quote_id, version_id):
+    quote = await service.get_visible_quote(session, user, quote_id, for_update=True)
+    require(quote.status == "accepted" and quote.current_version_id == version_id and not quote.in_archive,
+            "请选择未归档且客户已接受的最新报价")
+    version = await session.get(QuoteVersion, version_id)
+    require(version and version.quote_id == quote_id and version.currency == "CNY"
+            and version.approval_status == "approved" and version.sent_at and version.accepted_at,
+            "仅可使用审批通过、已发送且客户已接受的人民币报价")
+    require(not version.invoice_tax_amount and not version.other_charge_amount,
+            "这份报价含税费或其他费用，暂不能在聚水潭保持相同的费用明细")
+    await service.ensure_freight_confirmed(session, version_id=version_id)
+    freight = sum((charge.amount for charge in await service.version_charges(session, version_id)
+                   if service.quote_charge_freight_payer(charge) == "customer"), Decimal(0))
+    goods = []
+    for line in await service.version_items(session, version_id):
+        require(line.sku_id and line.sku_code_snapshot, "请先为报价商品关联聚水潭商品编码")
+        require(line.quantity > 0 and line.quantity == int(line.quantity) and line.quoted_price > 0,
+                "下单商品数量须为正整数，单价须大于零")
+        goods.append({"sku_id": line.sku_code_snapshot, "qty": int(line.quantity), "price": line.quoted_price,
+                      "amount": line_amount(line.quantity, line.quoted_price)})
+    require(goods and sum(item["amount"] for item in goods) + freight + (version.discount_amount or Decimal(0)) == version.total_amount
+            and version.total_amount > 0, "商品、运费和优惠与报价应付金额不一致")
+    return quote, dict(items=goods, freight=freight, pay_amount=version.total_amount)
+
+
+async def preview(session, user, quote_id, version_id):
+    quote, data = await prepare(session, user, quote_id, version_id)
+    record = await history(session, quote_id, VERIFIED) or await history(session, quote_id, RESERVED)
+    shops = [
+        {"id": key, "name": settings.jst_quote_write_shop_names.get(key, "").strip() or None}
+        for key in sorted(configured_shops())
+    ] if settings.jst_quote_writer_python else []
+    return {**data, "shops": shops, "record": record, "customer_id": quote.customer_id,
+            "fingerprint": sha256(exact_json_dumps({
+                "quote_id": quote.id, "version_id": version_id, "customer_id": quote.customer_id, **data,
+            }).encode()).hexdigest()}
+
+
+async def reconcile(session, user_id, quote_id, reservation):
+    so_id = reservation["so_id"]
+    try:
+        page = await read_page({"so_ids": [so_id], "page_index": 1, "page_size": 20})
+    except (ValueError, OSError, TimeoutError):
+        page = {"items": [], "has_next": False}
+    rows = [row for row in page["items"] if row["online_order_no"] == so_id
+            and row["shop_id"] == reservation["shop_id"]]
+    if page["has_next"] or len(rows) != 1 or not rows[0].get("order_id"):
+        raise AppError(ErrorCode.EXTERNAL_ERROR, "聚水潭订单待核对，请回查原单号，系统不会重复提交", 502)
+    row = rows[0]
+    expected = sorted((item["sku_id"], Decimal(item["qty"]), Decimal(item["price"]))
+                      for item in reservation["items"])
+    actual = sorted((str(item.get("sku") or ""), Decimal(item.get("quantity") or 0),
+                     Decimal(item.get("price") or 0)) for item in row.get("items", []))
+    require(row.get("amount") is not None and Decimal(row["amount"]) == Decimal(reservation["pay_amount"])
+            and row.get("freight") is not None and Decimal(row["freight"]) == Decimal(reservation["freight"])
+            and actual == expected, "聚水潭商品、价格或费用与报价不一致，请核对原单")
+    receipt = {**reservation, "order_id": row["order_id"]}
+    await write_audit(session, operator_id=user_id, action=VERIFIED, business_type="quote", business_id=quote_id,
+                      after=receipt)
+    await session.commit()
+    return receipt
+
+
+async def submit(session, user, quote_id, version_id, form):
+    data = await preview(session, user, quote_id, version_id)
+    if data["record"]:
+        require(data["record"]["version_id"] == version_id, "该报价曾用其他版本下单，请查看原单")
+        if data["record"].get("order_id"):
+            return data["record"]
+        return await reconcile(session, user.id, quote_id, data["record"])
+    require(form.fingerprint == data["fingerprint"], "报价有变化，请重新打开下单页面")
+    require(settings.jst_quote_writer_python and form.shop_id in configured_shops(),
+            "该店铺的正式写单授权尚未验收")
+    require(form.confirm_unpaid, "请确认按待付款订单登记")
+    require(not await session.scalar(select(JstOrder.order_id).where(
+        JstOrder.quote_version_id == version_id).limit(1)), "当前报价已关联聚水潭订单")
+    require(os.access(settings.jst_quote_writer_python, os.X_OK), "聚水潭写单服务尚未就绪")
+    so_id = f"CRM-Q{quote_id}-V{version_id}"
+    stamp = datetime.now(BUSINESS_TZ).strftime("%Y-%m-%d %H:%M:%S")
+    order = dict(so_id=so_id, shop_id=form.shop_id, order_date=stamp, shop_modified=stamp,
+                 shop_status="WAIT_BUYER_PAY", shop_buyer_id=so_id,
+                 receiver_name=form.receiver_name, receiver_phone=form.receiver_phone,
+                 receiver_state=form.province, receiver_city=form.city, receiver_district=form.district,
+                 receiver_address=form.address, remark=f"CRM 报价 {quote_id} {form.kind}",
+                 freight=data["freight"], pay_amount=data["pay_amount"],
+                 items=[dict(**item, base_price=item["price"], shop_sku_id=item["sku_id"],
+                             outer_oi_id=f"{so_id}-{n}") for n, item in enumerate(data["items"], 1)])
+    reservation = dict(so_id=so_id, version_id=version_id, shop_id=form.shop_id,
+                       kind=form.kind, pay_amount=str(data["pay_amount"]), freight=str(data["freight"]),
+                       customer_id=data["customer_id"],
+                       items=[{**item, "price": str(item["price"]), "amount": str(item["amount"])}
+                              for item in data["items"]])
+    uid = user.id
+    await write_audit(session, operator_id=uid, action=RESERVED, business_type="quote", business_id=quote_id,
+                      after=reservation)
+    await session.commit()
+    try:
+        await gateway(UPLOAD, [order])
+    except (AppError, OSError):
+        # A request can reach JST even if the caller sees a timeout.
+        pass
+    return await reconcile(session, uid, quote_id, reservation)
+
+async def verified_link(session, so_id, shop_id, order_id):
+    """Match only the exact returned order, shop and CRM reference."""
+    match = re.fullmatch(r"CRM-Q([1-9][0-9]{0,17})-V([1-9][0-9]{0,17})", str(so_id or ""))
+    if not match:
+        return None
+    record = await history(session, int(match[1]), VERIFIED)
+    if (not record or record["so_id"] != so_id or record["version_id"] != int(match[2])
+            or str(record["shop_id"]) != str(shop_id) or str(record["order_id"]) != str(order_id)):
+        return None
+    customer = await session.scalar(select(Customer.id).where(
+        Customer.id == record["customer_id"], Customer.deleted_at.is_(None)))
+    return record if customer else None

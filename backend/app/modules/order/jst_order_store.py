@@ -216,10 +216,29 @@ async def import_shipped_orders(session, records: list[dict], *, captured_at: da
             .where(parent.in_(remaining), *confirmed_outbound_filters()).distinct(),
         )).all())
     accepted = eligible | roots
-    return await import_orders(
-        session, [row for row in records if int(row["order_id"]) in accepted],
-        captured_at=captured_at, offline_shop_ids=offline_shop_ids,
+    visible = [row for row in records if int(row["order_id"]) in accepted]
+    submitted_shops = set()
+    linked = {}
+    for row in visible:
+        if not str(row.get("online_order_no") or "").startswith("CRM-Q") or row.get("original_order_id"):
+            continue
+        from app.modules.quote.jst_order_submit import verified_link
+
+        receipt = await verified_link(session, row["online_order_no"], row.get("shop_id"), row["order_id"])
+        if receipt:
+            linked[int(row["order_id"])] = receipt
+            submitted_shops.add(str(row["shop_id"]))
+    outcome = await import_orders(
+        session, visible, captured_at=captured_at, offline_shop_ids=offline_shop_ids | submitted_shops,
     )
+    if linked:
+        from sqlalchemy import update
+        for order_id, receipt in linked.items():
+            await session.execute(update(JstOrder).where(
+                JstOrder.order_id == order_id, JstOrder.quote_version_id.is_(None),
+            ).values(quote_version_id=receipt["version_id"], quote_customer_id=receipt["customer_id"],
+                     quote_freight=Decimal(receipt["freight"])))
+    return outcome
 
 
 async def fill_distributor_names(session, rows):

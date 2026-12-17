@@ -175,7 +175,7 @@ export function quoteTodos(input: QuoteTodoInput): QuoteTodo[] {
       stage: 'accepted',
       reason: input.canCreateSandboxOrder
         ? '核对商品、数量、运费和付款状态后，可从 CRM 生成聚水潭沙箱订单。'
-        : '线下大货单和定制单将从 CRM 发起建单。正式入口开放前，请在聚水潭录单。',
+        : '线下大货和定制订单可从这里核对报价、收货信息及下单店铺',
       source: 'version.accepted_at',
       anchor: null,
       action: null,

@@ -28,6 +28,7 @@ from app.modules.order.model import SalesOrder
 from app.modules.followup import service as followup_service
 from app.modules.notification import service as notification_service
 from app.modules.quote import service as svc
+from app.modules.quote import jst_order_submit
 from app.modules.quote import lifecycle, sandbox_order
 from app.modules.quote.tax import invoice_note
 from app.modules.quote.model import (
@@ -2535,3 +2536,27 @@ async def sandbox_order_confirm(quote_id: int, version_id: int, payload: Sandbox
     if "admin" not in user.roles:
         raise AppError(ErrorCode.DATA_SCOPE_DENIED, "仅管理员可操作测试订单", 403)
     return ok(await sandbox_order.submit(session, user, quote_id, version_id, payload.fingerprint, payload.payment_mode))
+
+
+@router.get("/quotes/{quote_id}/versions/{version_id}/jst-order-submission")
+async def jst_order_submission_preview(quote_id: int, version_id: int,
+                                       user: CurrentUser = Depends(require_permission("quote:manage")),
+                                       session: AsyncSession = Depends(get_db)):
+    return ok(await jst_order_submit.preview(session, user, quote_id, version_id))
+
+
+@router.post("/quotes/{quote_id}/versions/{version_id}/jst-order-submission")
+async def jst_order_submission_confirm(quote_id: int, version_id: int,
+                                       payload: jst_order_submit.ConfirmOrder,
+                                       user: CurrentUser = Depends(require_permission("quote:manage")),
+                                       session: AsyncSession = Depends(get_db)):
+    return ok(await jst_order_submit.submit(session, user, quote_id, version_id, payload))
+
+@router.post("/quotes/{quote_id}/versions/{version_id}/jst-order-submission/recheck")
+async def jst_order_submission_recheck(quote_id: int, version_id: int,
+                                       user: CurrentUser = Depends(require_permission("quote:manage")),
+                                       session: AsyncSession = Depends(get_db)):
+    data = await jst_order_submit.preview(session, user, quote_id, version_id)
+    record = data["record"]
+    jst_order_submit.require(record and record["version_id"] == version_id, "这个报价版本没有待回查的订单")
+    return ok(record if record.get("order_id") else await jst_order_submit.reconcile(session, user.id, quote_id, record))

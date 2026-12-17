@@ -64,6 +64,7 @@ from app.modules.sample.model import (
     SampleShipment,
 )
 from app.modules.sample.schema import (
+    SampleArchive,
     SampleConfirm,
     SampleCreate,
     SampleFeedback,
@@ -218,6 +219,7 @@ async def list_samples(
     include_deleted: bool = Query(
         False, description="只看已软删的（默认只看没删的）"
     ),
+    archived: bool | None = None,
     ship_approval_status: str | None = Query(
         None, description="按寄样审批状态筛（如 pending = 待主管审批）"
     ),
@@ -233,6 +235,7 @@ async def list_samples(
         opportunity_id=opportunity_id,
         owner_id=owner_id,
         include_deleted=include_deleted,
+        archived=archived,
         ship_approval_status=ship_approval_status,
     )
     if not include_history:
@@ -248,6 +251,35 @@ async def list_samples(
     rows, total = await paginate(session, stmt.order_by(SampleRequest.id.desc()), page, page_size)
 
     return ok(page_data(await svc.list_payload(session, rows, user), total, page, page_size))
+
+
+@router.put("/samples/{sample_id}/archive")
+async def set_sample_archive(
+    sample_id: int,
+    payload: SampleArchive,
+    request: Request,
+    user: CurrentUser = Depends(require_permission("sample:manage")),
+    session: AsyncSession = Depends(get_db),
+):
+    """Exclude or restore a sample in the everyday list without changing its workflow."""
+    sample = await svc.get_visible_or_404(
+        session, user, sample_id, for_update=True, allow_external_flow=True,
+    )
+    if (sample.archived_at is not None) != payload.archived:
+        before = sample.archived_at
+        sample.archived_at = datetime.now(UTC) if payload.archived else None
+        await write_audit(
+            session,
+            operator_id=user.id,
+            action="archive_sample" if payload.archived else "unarchive_sample",
+            business_type="sample",
+            business_id=sample.id,
+            before={"archived_at": before.isoformat() if before else None},
+            after={"archived_at": sample.archived_at.isoformat() if sample.archived_at else None},
+            ip=client_ip(request),
+        )
+        await session.commit()
+    return ok(None, "样品已归档" if payload.archived else "样品已取消归档")
 
 
 @router.delete("/samples/{sample_id}")

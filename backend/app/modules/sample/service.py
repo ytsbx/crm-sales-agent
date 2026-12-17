@@ -290,6 +290,7 @@ def serialize_request(
         # 不让前端自己解析或猜状态。
         "is_deleted": request.deleted_at is not None,
         "deleted_at": request.deleted_at.isoformat() if request.deleted_at else None,
+        "archived_at": request.archived_at.isoformat() if request.archived_at else None,
         "items": items or [],
         "shipments": shipments or [],
     }
@@ -318,6 +319,7 @@ def build_list_stmt(
     opportunity_id: int | None = None,
     owner_id: int | None = None,
     include_deleted: bool = False,
+    archived: bool | None = None,
     ship_approval_status: str | None = None,
 ) -> Select:
     stmt = base_query()
@@ -329,6 +331,9 @@ def build_list_stmt(
         if include_deleted
         else SampleRequest.deleted_at.is_(None)
     )
+    if not include_deleted and archived is not None:
+        archive_time = SampleRequest.archived_at
+        stmt = stmt.where(archive_time.is_not(None) if archived else archive_time.is_(None))
     if status:
         stmt = stmt.where(SampleRequest.status == status)
     if customer_id:

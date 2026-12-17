@@ -283,6 +283,12 @@ async def resolve_customer(session: AsyncSession, row: dict) -> tuple[int | None
         if link is not None:
             return link.customer_id, "drp_link"
         return None, None  # 分销商未认领，不能沿用终端买家的客户
+    if str(row.get("so_id") or "").startswith("CRM-Q"):
+        from app.modules.quote.jst_order_submit import verified_link
+
+        receipt = await verified_link(session, row.get("so_id"), row.get("shop_id"), row.get("o_id"))
+        if receipt:
+            return receipt["customer_id"], "quote_order"
     buyer_id = _text(row.get("buyer_id"))
     if buyer_id:
         # 买家号是聚水潭全局买家档案，跨店同一个（2026-12-11 主人拍板）：只按买家号认。

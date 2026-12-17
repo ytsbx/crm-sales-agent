@@ -1,3 +1,4 @@
+import QuoteOrderButton from './QuoteOrderButton'
 import SandboxOrderButton from './SandboxOrderButton'
 import './quote-new.css'
 import { formatBeijingDate } from '../../shared/beijing-time'
@@ -273,6 +274,8 @@ export default function QuoteListPage() {
       <>
         {listScope === 'active' && row.status === 'draft' && (isAdmin || row.owner_id === userId) &&
           <Button size="small" theme="borderless" type="danger" onClick={() => setAction({kind:'删除', ids:[row.id], label:row.quote_no})}>删除</Button>}
+        {listScope === 'active' && row.status === 'accepted' && row.current_version_id &&
+          <QuoteOrderButton quoteId={row.id} versionId={row.current_version_id} />}
         <Button size="small" theme="borderless" onClick={() => setAction({kind:archiveAction, ids:[row.id], label:row.quote_no})}>{archiveAction}</Button>
       </>
     )}] : []),

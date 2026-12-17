@@ -48,6 +48,7 @@ import {
   listSampleTransferOptions,
   madeSample,
   restoreSample,
+  setSampleArchived,
   reviseSample,
   shipSample,
   signSample,
@@ -92,6 +93,7 @@ const STATUS_COLOR: Record<string, TagTone> = {
  * 用一个一眼认得出的哨兵值，别拿 `'deleted'` 冒充状态 —— 那会和真状态混起来。
  */
 const DELETED_STATUS_OPTION = '__deleted__'
+const ARCHIVED_STATUS_OPTION = '__archived__'
 /** 「寄样待审批」也不是状态值：选中时按 `ship_approval_status=pending` 筛。 */
 const SHIP_PENDING_STATUS_OPTION = '__ship_pending__'
 
@@ -102,6 +104,7 @@ const STATUS_OPTIONS = [
   { value: 'shipped', label: '已寄样' },
   { value: 'signed', label: '已签收' },
   { value: 'terminated', label: '已终止' },
+  { value: ARCHIVED_STATUS_OPTION, label: '已归档样品' },
   { value: DELETED_STATUS_OPTION, label: '已删除' },
 ]
 
@@ -452,12 +455,14 @@ export default function SampleListPage() {
 
   // 选了「已删除」就换一套参数：走 `include_deleted`，而不是拿它当状态传给后端
   const deletedOnly = status === DELETED_STATUS_OPTION
+  const archivedOnly = status === ARCHIVED_STATUS_OPTION
   const shipPendingOnly = status === SHIP_PENDING_STATUS_OPTION
   const query = useQuery({
     queryKey: ['samples', { status, keyword, page, pageSize }],
     queryFn: () =>
       listSamples({
-        status: deletedOnly || shipPendingOnly ? undefined : status,
+        status: deletedOnly || archivedOnly || shipPendingOnly ? undefined : status,
+        archived: deletedOnly ? undefined : archivedOnly,
         include_deleted: deletedOnly || undefined,
         ship_approval_status: shipPendingOnly ? 'pending' : undefined,
         keyword: keyword.trim() || undefined,
@@ -551,6 +556,15 @@ export default function SampleListPage() {
     mutationFn: (id: number) => restoreSample(id),
     onSuccess: () => {
       Toast.success('样品申请已恢复')
+      void refresh()
+    },
+    onError,
+  })
+
+  const archiveMutation = useMutation({
+    mutationFn: ({ id, archived }: { id: number; archived: boolean }) => setSampleArchived(id, archived),
+    onSuccess: (_, { archived }) => {
+      Toast.success(archived ? '已归档，可在「已归档样品」查看' : '已取消归档')
       void refresh()
     },
     onError,
@@ -1028,7 +1042,7 @@ export default function SampleListPage() {
           </Tooltip>
         </span>
       ),
-      width: compact ? 108 : 118,
+      width: compact ? 152 : 185,
       render: (_: unknown, record: SampleRequestRow) => {
         // 已删除的行只给「恢复」：后端对已删的单子查详情一律 404，
         // 摆一个「详情」也是死的，点了只会报错。
@@ -1054,6 +1068,17 @@ export default function SampleListPage() {
             >
               详情
             </Button>
+            {canManage && (
+              <Popconfirm
+                title={record.archived_at ? '取消归档这张样品单？' : '归档这张样品单？'}
+                content={record.archived_at ? '样品单会回到日常列表。' : '原状态、审批及寄样记录都会保留。'}
+                onConfirm={() => archiveMutation.mutate({ id: record.id, archived: !record.archived_at })}
+              >
+                <Button theme="borderless" size="small" disabled={archiveMutation.isPending}>
+                  {record.archived_at ? '取消归档' : '归档'}
+                </Button>
+              </Popconfirm>
+            )}
             {/* 能不能删由后端下发（`can_delete`）：只有还没走流程的（待审批 / 已驳回）
                 才给「删除」—— 已批准之后的单子连着审批留痕与车间依据。判据别在前端再写一份。 */}
             {/* 不能删的行什么也不摆（主人 2026-11-21「这个难道没有删除的地方吗」：
@@ -1176,8 +1201,8 @@ export default function SampleListPage() {
           columns={columns}
           dataSource={query.data?.items ?? []}
           empty={emptyNode(query, {
-            title: '暂无样品申请',
-            hint: '点击「新建样品申请」，按客户登记寄样、签收及反馈',
+            title: archivedOnly ? '暂无已归档样品' : '暂无样品申请',
+            hint: archivedOnly ? undefined : '点击「新建样品申请」，按客户登记寄样、签收及反馈',
           })}
           pagination={{
             currentPage: page,

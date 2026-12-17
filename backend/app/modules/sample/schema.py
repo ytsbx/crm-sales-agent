@@ -347,3 +347,7 @@ class SampleFeedback(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     feedback: str
+
+
+class SampleArchive(BaseModel):
+    archived: bool

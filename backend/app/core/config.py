@@ -219,6 +219,9 @@ class Settings(BaseSettings):
     jst_order_offline_shop_ids: str = "16367943,16609339,17921617,18291345,18441363,20746590"
     # 订单状态增量同步（订单中心尽量实时）：按修改时间窗拉最近改过的单回写状态。
     # 默认关，本地验证后由主人决定生产是否开。
+    jst_quote_write_shop_ids: str = ""
+    jst_quote_writer_python: str = ""
+    jst_quote_write_shop_names: dict[str, str] = Field(default_factory=dict)
     jst_order_sync_enabled: bool = False
     jst_order_sync_minutes: int = Field(default=5, ge=1, le=1440)
     jst_order_sync_lookback_minutes: int = Field(default=60, ge=1, le=10080)

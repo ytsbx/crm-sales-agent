@@ -315,6 +315,7 @@ class SampleRequest(Base, IdMixin):
     # **软删，不是物理删**：行还在、审计还在；列表默认看不见，需要时按「已删除」
     # 筛出来还能恢复（对齐客户回收站的做法）。
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class SampleItem(Base, IdMixin):

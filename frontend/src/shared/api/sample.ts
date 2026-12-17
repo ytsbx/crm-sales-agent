@@ -138,6 +138,7 @@ export interface SampleRequestRow {
    * 软删（2026-10-15）：这一条是不是已经被删掉、正躺在「已删除」里。
    * 操作列据此在「详情」和「恢复」之间切换 —— 已删的单子后端查详情一律 404。
    */
+  archived_at?: string | null
   is_deleted?: boolean
   deleted_at?: string | null
   /**
@@ -186,6 +187,7 @@ export function listSamples(query: {
   owner_id?: number
   /** 只看已软删的（「已删除」那个筛选项用）；不传 = 只看没删的 */
   include_deleted?: boolean
+  archived?: boolean
   /** 按寄样审批状态筛（主管找"待我批"的用 pending） */
   ship_approval_status?: string
   page?: number
@@ -215,6 +217,10 @@ export function updateSample(id: number, payload: Record<string, unknown>) {
  */
 export function deleteSample(id: number) {
   return api.delete<null>(`/samples/${id}`)
+}
+
+export function setSampleArchived(id: number, archived: boolean) {
+  return api.put<null>(`/samples/${id}/archive`, { archived })
 }
 
 /** 把一张被软删的样品申请捡回来（与删除共用 `sample:manage` 权限）。 */
