@@ -38,6 +38,7 @@ export type QuoteStage =
   | 'converted'   // 已关联订单（终态）
 
 export interface QuoteTodoInput {
+  canCreateSandboxOrder?: boolean
   itemCount: number
   costProblems?: readonly string[]
   /** 版本详情接口附带的 `master_warnings`（后端按快照算） */
@@ -170,9 +171,11 @@ export function quoteTodos(input: QuoteTodoInput): QuoteTodo[] {
   }
   if (input.acceptedAt) {
     todos.push({
-      key: 'record_in_jst',
+      key: input.canCreateSandboxOrder ? 'sandbox_order' : 'record_in_jst',
       stage: 'accepted',
-      reason: '客户已接受报价，请在聚水潭录入订单，随后可在 CRM 订单中心查看同步记录',
+      reason: input.canCreateSandboxOrder
+        ? '核对商品、数量和运费后，可生成聚水潭沙箱订单。'
+        : '正式订单请在聚水潭录入。同步后可在 CRM 订单中心查看。',
       source: 'version.accepted_at',
       anchor: null,
       action: null,

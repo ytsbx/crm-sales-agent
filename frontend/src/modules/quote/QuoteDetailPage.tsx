@@ -1,3 +1,4 @@
+import SandboxOrderButton from './SandboxOrderButton'
 import { ProductChoice } from '../../shared/components/ProductChoice'
 import { costingTrial, CostingTrialLink } from './CostingTrialLink'
 import QuoteInvoiceEditor from './QuoteInvoiceEditor'
@@ -117,7 +118,7 @@ const QUOTE_FREIGHT_PAYERS = [
   { value: 'customer', label: '客户承担' },
   { value: 'company', label: '公司承担' },
 ]
-const QUOTE_FREIGHT_GUIDE = '客户接受报价后，请在聚水潭录单时核对运费'
+const QUOTE_FREIGHT_GUIDE = '建单前请核对运费'
 
 function quoteFreightHint(payer: QuoteFreightPayer) {
   if (payer === 'company') return '公司预计运费从整单预计利润中扣除，客户运费为 0 元'
@@ -776,7 +777,7 @@ export default function QuoteDetailPage() {
   const acceptMutation = useMutation({
     mutationFn: () => acceptQuote(versionId!),
     onSuccess: () => {
-      Toast.success('已记录客户接受，请在聚水潭录入正式订单')
+      Toast.success('已记录客户接受')
       refresh()
     },
     onError: (error: Error) => Toast.error(error.message),
@@ -954,7 +955,10 @@ export default function QuoteDetailPage() {
 
 
   // 「这一步还差什么」的清单（判据在 shared/quote-todo.ts，单一真源）
+  const canCreateSandboxOrder = quote.sandbox_order_enabled === true
+    && quote.status === 'accepted' && quote.current_version_id === version.id
   const quoteTodoList = quoteTodos({
+    canCreateSandboxOrder,
     itemCount: detail.items.length,
     costProblems: detail.cost_problems?.map((p) => `${p.label}：${p.reason}`),
     masterWarnings: detail?.master_warnings,
@@ -1556,6 +1560,7 @@ export default function QuoteDetailPage() {
                   ? `当前由「${assignedApprover}」处理`
                   : guideTodo.stage === 'cost' ? '补齐成本后才能继续确认报价' : guideTodo.reason}
             </span>
+            {guideTodo.key === 'sandbox_order' && <SandboxOrderButton rows={[quote]} />}
             {guideTodo.key !== 'freight_unconfirmed' && guideTodo.anchor && guideTodo.anchor !== 'quote-items' && (
               <span className="quote-todo-side">
                 <button type="button" className="crm-text-action qt-link" onClick={() => {
@@ -2822,7 +2827,7 @@ export default function QuoteDetailPage() {
           </div>
         )}
       >
-        请按客户实际答复登记。客户接受后，请在聚水潭录入正式订单
+        请按客户实际答复登记。
       </Modal>
 
       <Modal

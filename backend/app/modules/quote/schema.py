@@ -256,3 +256,9 @@ class QuoteInvoiceInput(BaseModel):
     invoice_type: Literal['none', 'normal', 'special']
     tax_rate: Decimal = Field(ge=0, le=100, max_digits=5, decimal_places=2, allow_inf_nan=False)
     replace_manual_tax: bool = False
+
+
+class SandboxOrderConfirm(BaseModel):
+    model_config = {"extra": "forbid"}
+    fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
+    confirm: Literal[True]

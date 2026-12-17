@@ -1,3 +1,4 @@
+import SandboxOrderButton from './SandboxOrderButton'
 import './quote-new.css'
 import { formatBeijingDate } from '../../shared/beijing-time'
 import QuoteItemPrices from './QuoteItemPrices'
@@ -327,6 +328,8 @@ export default function QuoteListPage() {
               showClear
             />
           )}
+          {isAdmin && listScope === 'active' && query.data?.items.some(row => row.sandbox_order_enabled) &&
+            <SandboxOrderButton rows={query.data.items.filter(row => selected.includes(row.id))} />}
           {selected.length > 0 && <Button theme="light" onClick={() => setAction({kind:archiveAction, ids:selected, label:selected.length + ' 份报价'})}>
             批量{archiveAction}（{selected.length}）
           </Button>}

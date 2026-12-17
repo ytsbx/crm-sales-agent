@@ -3,6 +3,7 @@ import { createWithRetry } from './create-with-retry'
 import type { PageResult } from '../types'
 
 export interface Quote {
+  sandbox_order_enabled?: boolean
   archive_reason?: string | null
   customer_address?: string | null
   product_summary?: string[]

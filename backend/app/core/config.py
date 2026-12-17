@@ -222,6 +222,8 @@ class Settings(BaseSettings):
     jst_order_sync_enabled: bool = False
     jst_order_sync_minutes: int = Field(default=5, ge=1, le=1440)
     jst_order_sync_lookback_minutes: int = Field(default=60, ge=1, le=10080)
+    # Opt-in for one synthetic quote in an isolated test database only.
+    jst_sandbox_quote_no: str = ""
     # Explicitly scoped to one synthetic order under the legacy sandbox host.
     jst_legacy_sandbox_order_id: int = 0
     jst_legacy_sandbox_shop_id: int = 0

@@ -28,7 +28,7 @@ from app.modules.order.model import SalesOrder
 from app.modules.followup import service as followup_service
 from app.modules.notification import service as notification_service
 from app.modules.quote import service as svc
-from app.modules.quote import lifecycle
+from app.modules.quote import lifecycle, sandbox_order
 from app.modules.quote.tax import invoice_note
 from app.modules.quote.model import (
     QUOTE_STATUS_LABEL,
@@ -48,6 +48,7 @@ from app.modules.quote.schema import (
     QuoteClone,
     QuoteCreate,
     QuoteArchive,
+    SandboxOrderConfirm,
     QuoteExpire,
     QuoteItemInput,
     QuoteItemUpdate,
@@ -263,6 +264,8 @@ async def list_quotes(
         for quote in rows
     ]
     for item, quote in zip(items, rows):
+        if _can_preview_sandbox_order(quote, user):
+            item["sandbox_order_enabled"] = True
         item["archive_reason"] = (quote.archive_reason or "客户已拒绝") if quote.in_archive else None
         profile = profiles.get(quote.customer_id)
         if profile:
@@ -424,6 +427,14 @@ async def create_quote(
     if request_key:
         return ok(body, message)
     return ok(body, message + "（本次未带请求键，弱网重试可能产生重复报价）")
+
+
+def _can_preview_sandbox_order(quote: Quote, user: CurrentUser) -> bool:
+    return (
+        "admin" in user.roles
+        and not quote.in_archive
+        and sandbox_order.enabled(quote)
+    )
 
 
 @router.get("/quotes/{quote_id}")
@@ -1272,15 +1283,18 @@ async def get_version(
             # 不让前端再实现一套（两套公式迟早对不上，而这里对不上就是钱对不上）。
             "summary": svc.amount_summary(version),
             "quote": (
-                svc.serialize_quote(
-                    quote,
-                    version=version,
-                    customer_name=ctx["customers"].get(quote.customer_id),
-                    owner_name=ctx["owners"].get(quote.owner_id) if quote.owner_id else None,
-                    opportunity_title=(
-                        ctx["titles"].get(quote.opportunity_id) if quote.opportunity_id else None
+                {
+                    **svc.serialize_quote(
+                        quote,
+                        version=version,
+                        customer_name=ctx["customers"].get(quote.customer_id),
+                        owner_name=ctx["owners"].get(quote.owner_id) if quote.owner_id else None,
+                        opportunity_title=(
+                            ctx["titles"].get(quote.opportunity_id) if quote.opportunity_id else None
+                        ),
                     ),
-                )
+                    "sandbox_order_enabled": _can_preview_sandbox_order(quote, user),
+                }
                 if quote
                 else None
             ),
@@ -1956,7 +1970,7 @@ async def accept_quote(
                                    operator_id=user.id, ip=client_ip(request))
     await session.commit()
     await notification_service.dispatch_after_commit(session)
-    return ok(svc.serialize_version(version), "已记录客户接受，请在聚水潭录入正式订单")
+    return ok(svc.serialize_version(version), "已记录客户接受")
 
 
 @router.post("/quote-versions/{version_id}/reject")
@@ -2504,3 +2518,20 @@ def _invoice_item_fields(version, item):
     if version.invoice_type is None:
         return {}
     return {'tax_inclusive_unit_price_exact': format(inclusive_price(item.quoted_price, version.invoice_tax_rate), 'f')}
+
+@router.get("/quotes/{quote_id}/versions/{version_id}/sandbox-order")
+async def sandbox_order_preview(quote_id: int, version_id: int,
+                                user: CurrentUser = Depends(require_permission("quote:manage")),
+                                session: AsyncSession = Depends(get_db)):
+    if "admin" not in user.roles:
+        raise AppError(ErrorCode.DATA_SCOPE_DENIED, "仅管理员可操作测试订单", 403)
+    return ok(await sandbox_order.preview(session, user, quote_id, version_id))
+
+
+@router.post("/quotes/{quote_id}/versions/{version_id}/sandbox-order")
+async def sandbox_order_confirm(quote_id: int, version_id: int, payload: SandboxOrderConfirm,
+                                user: CurrentUser = Depends(require_permission("quote:manage")),
+                                session: AsyncSession = Depends(get_db)):
+    if "admin" not in user.roles:
+        raise AppError(ErrorCode.DATA_SCOPE_DENIED, "仅管理员可操作测试订单", 403)
+    return ok(await sandbox_order.submit(session, user, quote_id, version_id, payload.fingerprint))
