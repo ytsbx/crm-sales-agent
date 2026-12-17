@@ -37,7 +37,7 @@ const money = (value: string | null) => value == null ? '—' : formatMoney(valu
 const RECEIVED_LABEL = {
   jst_legacy_sandbox: '聚水潭沙箱实付',
   jst_supply_export: '聚水潭实付（网页补查）',
-  jst_legacy_readonly: '聚水潭实付（参考）',
+  jst_legacy_readonly: '聚水潭已付',
 }
 
 const receivedLabel = (row?: JstReceivable) =>
@@ -92,7 +92,7 @@ export default function JstReceivables({ canViewOrder }: { canViewOrder: boolean
           </Button> },
         { title: '整单应付', dataIndex: 'amount', align: 'right', render: (value: string | null) =>
           <strong>{value == null ? '待核实' : money(value)}</strong> },
-        { title: '聚水潭实付（参考）', dataIndex: 'received_amount', align: 'right',
+        { title: '聚水潭已付', dataIndex: 'received_amount', align: 'right',
           render: (value: string | null) => money(value) },
         { title: '待收', dataIndex: 'outstanding_amount', align: 'right',
           render: (value: string | null) => <strong style={{color: Number(value) > 0 ? 'var(--semi-color-warning)' : undefined}}>{money(value)}</strong> },

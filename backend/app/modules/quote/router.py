@@ -2534,4 +2534,4 @@ async def sandbox_order_confirm(quote_id: int, version_id: int, payload: Sandbox
                                 session: AsyncSession = Depends(get_db)):
     if "admin" not in user.roles:
         raise AppError(ErrorCode.DATA_SCOPE_DENIED, "仅管理员可操作测试订单", 403)
-    return ok(await sandbox_order.submit(session, user, quote_id, version_id, payload.fingerprint))
+    return ok(await sandbox_order.submit(session, user, quote_id, version_id, payload.fingerprint, payload.payment_mode))

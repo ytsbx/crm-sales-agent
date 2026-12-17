@@ -262,3 +262,4 @@ class SandboxOrderConfirm(BaseModel):
     model_config = {"extra": "forbid"}
     fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
     confirm: Literal[True]
+    payment_mode: Literal["unpaid", "paid_in_full"] = "unpaid"

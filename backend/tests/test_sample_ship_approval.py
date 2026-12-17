@@ -65,6 +65,8 @@ def _mock_sample_for(monkeypatch, row):
 @pytest.mark.anyio
 async def test_apply_creates_pending_approval_in_center(approval_db, monkeypatch):
     row = sample()
+    approval_db.add(SampleItem(sample_request_id=row.id, item_name="样品", quantity=1))
+    approval_db.flush()
     _mock_sample_for(monkeypatch, row)
     audit = AsyncMock()
     monkeypatch.setattr(sample_router, 'write_audit', audit)
@@ -95,6 +97,8 @@ async def test_apply_creates_pending_approval_in_center(approval_db, monkeypatch
 async def test_custom_sample_needs_oa_then_ship_approval(approval_db, monkeypatch):
     """定制/新品：OA 审批通过前不能提寄样申请；通过后仍需寄样审批。"""
     row = sample(status='pending')
+    approval_db.add(SampleItem(sample_request_id=row.id, item_name="样品", quantity=1))
+    approval_db.flush()
     _mock_sample_for(monkeypatch, row)
     monkeypatch.setattr(sample_router.svc, 'sample_is_custom', AsyncMock(return_value=True))
     monkeypatch.setattr(sample_router, 'write_audit', AsyncMock())
@@ -138,6 +142,8 @@ def _pending_instance(db, applicant_id=1) -> ApprovalInstance:
 @pytest.mark.anyio
 async def test_manager_approves_in_center_and_sample_becomes_approved(approval_db, monkeypatch):
     row = sample()
+    approval_db.add(SampleItem(sample_request_id=row.id, item_name="样品", quantity=1))
+    approval_db.flush()
     _mock_sample_for(monkeypatch, row)
     audit = AsyncMock()
     monkeypatch.setattr(approval_router, 'write_audit', audit)
@@ -219,6 +225,8 @@ async def test_applicant_can_withdraw_ship_application(approval_db, monkeypatch)
 @pytest.mark.anyio
 async def test_ship_requires_approved_instance_and_freezes_fee(approval_db, monkeypatch):
     row = sample(status='approved')
+    approval_db.add(SampleItem(sample_request_id=row.id, item_name="样品", quantity=1))
+    approval_db.flush()
     monkeypatch.setattr(sample_router.svc, 'sample_is_custom', AsyncMock(return_value=False))
     with pytest.raises(AppError) as caught:
         await sample_router._require_ship_approved(SyncSessionAsAsync(approval_db), row)
@@ -245,6 +253,8 @@ async def test_custom_ship_needs_oa_and_ship_approval(approval_db, monkeypatch):
     monkeypatch.setattr(business_gates, 'require_sample_approved', gate)
     monkeypatch.setattr(sample_router.svc, 'sample_is_custom', AsyncMock(return_value=True))
     row = sample(status='approved')
+    approval_db.add(SampleItem(sample_request_id=row.id, item_name="样品", quantity=1))
+    approval_db.flush()
 
     with pytest.raises(AppError) as caught:
         await sample_router._require_ship_approved(SyncSessionAsAsync(approval_db), row)
@@ -319,3 +329,26 @@ async def test_approval_center_lists_sample_ship_with_category(approval_db):
     assert row['payer_label'] == '客户承担'
     assert row['recipient'] == '张三 13800000000 宁波市江北区'
     assert row['can_approve'] is True
+
+
+@pytest.mark.anyio
+async def test_empty_sample_cannot_apply_approve_or_register_shipment(approval_db, monkeypatch):
+    row = sample()
+    _mock_sample_for(monkeypatch, row)
+    session = SyncSessionAsAsync(approval_db)
+    payload = SampleShipApprovalApply(recipient='验收收件人', payer='customer', shipping_fee='0')
+
+    with pytest.raises(AppError, match='样品明细'):
+        await sample_router.apply_ship_approval(row.id, payload, request(), salesperson(), session)
+
+    instance = _pending_instance(approval_db)
+    with pytest.raises(AppError, match='样品明细'):
+        await approval_router.approve(instance.id, request(), manager(), session)
+    assert instance.status == 'pending'
+    assert row.status == 'pending'
+
+    instance.status = 'approved'
+    row.status = 'approved'
+    with pytest.raises(AppError, match='样品明细'):
+        await sample_router._require_ship_approved(session, row)
+    assert approval_db.query(SampleShipment).count() == 0

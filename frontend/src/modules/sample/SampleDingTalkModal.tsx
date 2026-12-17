@@ -103,6 +103,8 @@ export default function SampleDingTalkModal({sampleId: existingId, creation, cus
   }, [creation, query.data?.detail_files, query.data?.draft?.sample_detail_file_ids])
   const submitted=Boolean(query.data?.draft.submitted) && !edited?.resubmit
   const requiresSelfOa = query.data?.draft.requires_self_oa
+  const hasForm = Boolean(query.data?.configured && (!creation || query.data.native_form))
+  const canSubmitToOa = hasForm && Boolean(query.data?.enabled) && !query.isError
   const legacyInquiry = query.data?.draft.mode === 'inquiry'
   const records = query.data?.records.filter(row => row.oa_type !== 'inquiry') ?? []
   const approval = records[0]
@@ -151,7 +153,7 @@ export default function SampleDingTalkModal({sampleId: existingId, creation, cus
   const mutate=useMutation({
     mutationFn:async(send:boolean)=>{
       if (send) {
-        if(!query.data?.configured||!query.data.enabled)throw new Error(query.data?.template_error || '暂不能发起天初 OA 打样，可先保存草稿')
+        if (!canSubmitToOa || !query.data) throw new Error(query.data?.template_error || '暂不能发起天初 OA 打样，可先保存草稿')
         // 通用必填先按顺序挡（**排除积分那一格**：页面上没有它的输入框）。
         const missing=query.data.fields.find(f=>!f.system&&f.required&&f.id!==pointsFieldId&&!draft.fields[f.id]?.trim())
         if(missing)throw new Error(`请填写${missing.id === 'score' ? '打样积分' : missing.label}`)
@@ -243,7 +245,7 @@ export default function SampleDingTalkModal({sampleId: existingId, creation, cus
     onSuccess:()=>{Toast.success('已撤回天初 OA 打样审批');void query.refetch()},
     onError:(error:Error)=>Toast.error(error.message),
   })
-  const oaFields = query.data?.fields.filter(field => query.data?.native_form || (!field.system && field.label !== '本次打样积分')) ?? []
+  const oaFields = hasForm ? (query.data?.fields.filter(field => query.data?.native_form || (!field.system && field.label !== '本次打样积分')) ?? []) : []
   return <Modal
     visible title={creation?.title ?? "天初 OA 打样流程"} width={720} className="oa-form-modal" centered
     onCancel={()=>{if(canClose)onClose()}} maskClosable={canClose && !creation}
@@ -257,7 +259,7 @@ export default function SampleDingTalkModal({sampleId: existingId, creation, cus
         <Button type="danger" disabled={mutate.isPending||withdraw.isPending} onClick={()=>Modal.confirm({title:'撤回天初 OA 打样审批？',content:'只对仍在审批中的天初 OA 流程生效',onOk:()=>withdraw.mutate(approval.id)})}>撤回天初 OA 审批</Button>}
       {!legacyInquiry && !submitted&&<Button theme={creation ? 'outline' : undefined} disabled={(!query.data && !creation) || (Boolean(sampleId) && query.isPending)} loading={mutate.isPending} onClick={()=>save(false)}>保存草稿</Button>}
       {!legacyInquiry && (!submitted||approval?.allowed_actions?.includes('retry'))&&<Button theme="solid" className="oa-form-primary"
-        disabled={!query.data || mutate.isPending || (Boolean(creation) && query.isError)}
+        disabled={!canSubmitToOa || mutate.isPending}
         loading={mutate.isPending} onClick={()=>save(true)}>
         {submitted?(retryable?'重新提交':'重试原申请'):creation?'提交天初 OA 审批':'提交打样到天初 OA'}
       </Button>}
@@ -300,7 +302,8 @@ export default function SampleDingTalkModal({sampleId: existingId, creation, cus
         </div>}
       {requiresSelfOa && query.data?.configured && <div>此修订版将单独提交天初 OA 审批</div>}
       {legacyInquiry ? <p role="status" className="workflow-guide">这张历史单关联的是询价审批。新的打样请单独申请天初 OA 审批</p> : <>
-        {query.data&&!query.data.configured&&<div>独立打样模板尚未配置，可先保存草稿，请联系管理员</div>}
+        {creation && query.data?.configured && !query.data.native_form &&
+          <div role="status">请配置正式的天初 OA 打样模板。当前可以保存草稿</div>}
         {!creation && <h3 className="oa-form-section-title">天初 OA 审批资料</h3>}
         <div className={query.data?.native_form ? 'sample-request-grid sample-request-grid-native' : 'sample-request-grid'}>
           {oaFields.map(field =>
@@ -339,7 +342,7 @@ export default function SampleDingTalkModal({sampleId: existingId, creation, cus
                 value={draft.fields[field.id]||''} disabled={locked||mutate.isPending||createUnconfirmed} onChange={value=>setEdited({...draft,fields:{...draft.fields,[field.id]:value}})}/>}
             </Field>)}
         </div>
-        {query.data && !query.data.native_form && (<>
+        {hasForm && !creation && query.data && !query.data.native_form && (<>
         {/* 天初原生模板没有这些“Excel 补充资料”格：样品明细表改为上传，
             这些字段只服务于旧的钉钉/CRM 导出申请表，不再在原生天初 OA 表单里追问。 */}
         <div style={{borderTop:'1px solid var(--crm-border)', paddingTop:14, marginTop:4, display:'grid', gap:10}}>

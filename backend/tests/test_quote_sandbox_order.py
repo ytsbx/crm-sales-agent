@@ -128,3 +128,36 @@ async def test_quote_detail_shows_sandbox_entry_only_when_configured(local, monk
         response = await http.get("/quote-versions/20")
         assert response.json()["data"]["quote"]["sandbox_order_enabled"] is False
     assert not calls
+
+
+@pytest.mark.anyio
+async def test_full_payment_creates_once_and_locks_payment_mode(local, monkeypatch):
+    _, session, calls = local
+    base_gateway = sb.gateway
+
+    async def paid_gateway(method, body):
+        if method == "orders.single.query":
+            result = await base_gateway(method, body)
+            result["orders"][0].update(
+                status="WaitConfirm", paid_amount=32,
+                pays=[dict(amount=32, status="Confirmed", is_order_pay=True)],
+            )
+            return result
+        return await base_gateway(method, body)
+
+    monkeypatch.setattr(sb, "gateway", paid_gateway)
+    async with client(session) as http:
+        info = (await http.get(PATH)).json()["data"]
+        payload = dict(fingerprint=info["fingerprint"], confirm=True, payment_mode="paid_in_full")
+        for _ in range(2):
+            receipt = (await http.post(PATH, json=payload)).json()["data"]
+            assert (receipt["o_id"], receipt["status"], receipt["paid_amount"]) == (88, "WaitConfirm", 32)
+        assert (await http.get(PATH)).json()["data"]["payment_mode"] == "paid_in_full"
+        with pytest.raises(AppError, match="付款状态已随原单提交"):
+            await http.post(PATH, json={**payload, "payment_mode": "unpaid"})
+
+    orders = [body[0] for method, body in calls if method == "jushuitan.orders.upload"]
+    assert len(orders) == 1
+    assert orders[0]["shop_status"] == "WAIT_SELLER_SEND_GOODS"
+    assert orders[0]["pay"]["amount"] == orders[0]["pay_amount"] == 32
+    assert orders[0]["pay"]["outer_pay_id"] == f'{orders[0]["so_id"]}-PAY'

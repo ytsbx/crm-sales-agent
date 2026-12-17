@@ -118,6 +118,21 @@ def item_is_custom(item: SampleItem) -> bool:
     return item.inquiry_id is not None or item.sku_id is None
 
 
+async def require_shipping_items(session: AsyncSession, sample_id: int) -> None:
+    """Require a product and a positive quantity before processing shipment."""
+    items = await items_of(session, sample_id)
+    if not items or any(
+        item.quantity is None or item.quantity <= 0
+        or (item.sku_id is None and not (item.item_name or "").strip())
+        for item in items
+    ):
+        raise AppError(
+            ErrorCode.REQUIRED_FIELD_MISSING,
+            "请先补齐样品明细，填写产品名称和有效的打样数量",
+            422,
+        )
+
+
 async def sample_is_custom(session: AsyncSession, sample: SampleRequest) -> bool:
     """这张打样单是不是定制件/新品（寄样凭原询价或打样审批，不走内部寄样审批）。
 

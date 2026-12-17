@@ -186,14 +186,15 @@ async def display_options(session, user, *, self_oa_only=False):
             options = await oa_sample.native_form(await session.get(User, user.id))
         else:
             options,_=await template(session,for_display=True,self_oa_only=self_oa_only)
+            if not options.get('configured'):
+                options = {**options, 'fields': []}
     except AppError as error:
-        # 天初读不到也不能把整个表单清空：按天初打样的字段继续展示，
-        # 用户可以先把资料存草稿，等 OA 恢复后再提交。
+        # 保留 CRM 草稿入口，审批字段等读取到有效的 OA 模板再展示。
         from app.modules.user.model import User
         from app.modules.oa.inquiry import _department_name
         account = await session.get(User, user.id)
         options={'configured':False,'enabled':False,'native_form': True,
-                 'fields': oa_sample.oa_template_fields() if self_oa_available() else [],
+                 'fields': [],
                  'prefill': {'applicant_name': getattr(account, 'name', '') or '',
                              'department': await _department_name(session, account)
                              if getattr(account, 'department_id', None) else ''},

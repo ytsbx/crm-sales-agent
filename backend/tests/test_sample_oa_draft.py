@@ -255,3 +255,15 @@ async def test_needs_review_retry_still_refused(setup, monkeypatch):
             'sample_type': '外协厂打样'}), request(), user, session)
     assert '核对' in caught.value.message
     start.assert_not_awaited()
+
+
+@pytest.mark.anyio
+async def test_unconfigured_form_only_supports_crm_draft(monkeypatch):
+    monkeypatch.setattr(routes, 'self_oa_available', lambda: False)
+    response = await routes.new_sample_oa_form(Obj(id=1), Obj())
+    data = response['data']
+    assert not data['configured']
+    assert not data['enabled']
+    assert data['fields'] == []
+    assert data['draft'] == {}
+    assert '保存草稿' in data['template_error']

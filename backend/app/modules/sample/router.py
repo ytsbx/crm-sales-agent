@@ -905,6 +905,7 @@ async def _require_ship_approved(session, sample):
     2. 所有样品：还要 CRM 审批中心里的寄样审批通过（管"寄不寄、谁收、运费谁出"）。
     OA 审批里没有寄样字段，不能拿它当寄样许可。
     """
+    await svc.require_shipping_items(session, sample.id)
     if await svc.sample_is_custom(session, sample):
         from app.modules.oa.business_gates import require_sample_approved
 
@@ -938,6 +939,7 @@ async def apply_ship_approval(
     from app.modules.approval import sample_ship as ship_approval_service
 
     sample = await svc.get_visible_or_404(session, user, sample_id, for_update=True)
+    await svc.require_shipping_items(session, sample.id)
     if await svc.sample_is_custom(session, sample) and sample.status == "pending":
         raise AppError(
             ErrorCode.STATUS_NOT_ALLOWED,

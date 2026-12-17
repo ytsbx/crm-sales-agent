@@ -290,23 +290,9 @@ function DetailCard({
   return (
     <section
       id={id}
-      style={{
-        border: '1px solid var(--crm-border)',
-        borderRadius: 10,
-        background: 'var(--crm-surface, #fff)',
-        overflow: 'hidden',
-      }}
+      className="sample-detail-card"
     >
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 8,
-          padding: '10px 14px',
-          borderBottom: '1px solid var(--crm-border)',
-          background: 'var(--crm-surface-low)',
-        }}
-      >
+      <div className="sample-detail-card-heading">
         <div style={{ fontWeight: 600, fontSize: 14, color: 'var(--crm-text-1)' }}>{title}</div>
         {extra && (
           <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>{extra}</span>
@@ -314,7 +300,7 @@ function DetailCard({
         <div style={{ flex: 1 }} />
         {action}
       </div>
-      <div style={{ padding: '12px 14px' }}>{children}</div>
+      <div className="sample-detail-card-body">{children}</div>
     </section>
   )
 }
@@ -335,6 +321,9 @@ function sampleNextStep(row: SampleRequestRow) {
     return { hint: row.superseded_by
       ? '原版的制作与寄送记录已保留。审批和后续操作请到新版本办理'
       : '原版记录已锁定，可查看制作与寄送记录。如需继续办理，请联系负责人' }
+  }
+  if (['pending', 'approved'].includes(row.status) && !row.items.length) {
+    return { hint: '添加样品和数量后才能办理寄样审批', action: 'items', label: '去添加明细' }
   }
   if (row.status === 'pending') {
     if (row.is_custom === false) {
@@ -671,6 +660,7 @@ export default function SampleListPage() {
 
   const applyShipApprovalMutation = useMutation({
     mutationFn: () => {
+      if (!detail?.items.length) throw new Error('请先添加样品明细')
       const recipient = shipApprovalForm.recipient.trim()
       if (!recipient) throw new Error('请填写收件信息（姓名 / 电话 / 详细地址）')
       if (!shipApprovalForm.payer) throw new Error('请选择运费由谁承担')
@@ -865,14 +855,9 @@ export default function SampleListPage() {
       title: '客户',
       width: compact ? 186 : undefined,
       dataIndex: 'customer_name',
-      render: (value: string | null, record: SampleRequestRow) => (
-        <div>
-          <div style={{ fontWeight: 600 }}>{value ?? '-'}</div>
-          <div style={{ color: 'var(--crm-text-3)', fontSize: 12 }}>
-            {record.customer_id ? `客户编号 ${record.customer_id}` : '未关联客户'}
-          </div>
-        </div>
-      ),
+      render: (value: string | null, record: SampleRequestRow) => record.customer_id
+        ? <span style={{ fontWeight: 600 }}>{value?.trim() || '客户名称未维护'}</span>
+        : <span style={{ color: 'var(--crm-text-3)' }}>未关联客户</span>,
     },
     {
       title: (
@@ -882,11 +867,14 @@ export default function SampleListPage() {
         </span>
       ),
       dataIndex: 'status_label',
-      width: compact ? 96 : 100,
+      width: compact ? 128 : 144,
       render: (value: string, record: SampleRequestRow) => (
         // 十二行彩色 Tag 一屏下来像一面色块墙（打样草稿橙、已寄样青、已签收绿…），
         // 眼睛先被颜色吃掉。改成「圆点 + 状态文字」，与产品中心「● 在售」同一套语言。
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+        <span style={{
+          display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap',
+          maxWidth: '100%', whiteSpace: 'normal', overflowWrap: 'anywhere',
+        }}>
           <StatusDot label={value} tone={STATUS_COLOR[record.status] ?? 'grey'} />
           {record.ship_approval_status === 'pending' && (
             <Tag size="small" color="orange">寄样待审批</Tag>
@@ -1356,14 +1344,12 @@ export default function SampleListPage() {
           <div style={{ color: 'var(--crm-text-3)' }}>正在读取样品申请…</div>
         )}
         {detail && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            <div>
+          <div className="sample-detail-layout">
+            <div className="sample-detail-heading">
+              <strong>{detail.customer_name ?? '未关联客户'}</strong>
               <Tag size="small" color={STATUS_COLOR[detail.status] ?? 'grey'}>
                 {detail.status_label}
               </Tag>
-              <span style={{ marginLeft: 8, color: 'var(--crm-text-2)' }}>
-                {detail.customer_name ?? '-'}
-              </span>
             </div>
             {nextStep && <div className="workflow-next">
               <strong>{revisionLocked ? '原版只读' : '下一步'}</strong>
@@ -1372,7 +1358,9 @@ export default function SampleListPage() {
                 onClick={() => navigate(`/samples/${detail.superseded_by}`)}>打开下一版</Button>}
               {canUpdateSample && nextStep.action && <Button size="small" onClick={() => {
                 if (nextStep.action === 'oa') setOaTarget(detail)
-                else {
+                else if (nextStep.action === 'items') {
+                  document.getElementById('sample-detail-items')?.scrollIntoView({ block: 'start' })
+                } else {
                   const section = (nextStep.action === 'confirm' ? customerConfirmRef : workActionsRef).current
                   section?.scrollIntoView({ block: 'start' })
                   section?.focus({ preventScroll: true })
@@ -1380,17 +1368,7 @@ export default function SampleListPage() {
               }}>{nextStep.label}</Button>}
             </div>}
 
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
-                gap: 10,
-                padding: '10px 12px',
-                border: '1px solid var(--crm-border)',
-                borderRadius: 8,
-                background: 'var(--crm-surface-low)',
-              }}
-            >
+            <div className="sample-detail-meta">
               <MetaItem label="负责人">
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                   {detail.owner_name ?? '-'}
@@ -1434,10 +1412,11 @@ export default function SampleListPage() {
               <div style={{ fontSize: 13, color: 'var(--crm-text-2)' }}>备注：{detail.remark}</div>
             )}
 
-            <DetailCard title="样品明细" extra="产品名称 *，打样数量 *">
+            <DetailCard title="样品明细" id="sample-detail-items" extra={detail.items.length ? `${detail.items.length} 项` : undefined}>
               {detail.items.length === 0 && (
-                <div style={{ padding: '10px 0', color: 'var(--crm-text-3)', fontSize: 13 }}>
-                  暂无样品明细，请添加产品名称和打样数量
+                <div className="sample-detail-empty">
+                  <strong>暂无样品明细</strong>
+                  <span>请添加产品和数量，再办理寄样审批</span>
                 </div>
               )}
               {detail.items.length > 0 && (
@@ -1651,25 +1630,26 @@ export default function SampleListPage() {
                   (detail.is_custom === false && ['pending', 'approved'].includes(detail.status))
                   || (detail.is_custom !== false && detail.status === 'approved')
                 ) && (
-                  <DetailCard title="寄样审批" extra="寄样前主管批准">
-                    <div style={{ fontSize: 12, color: 'var(--crm-text-3)', lineHeight: 1.7 }}>
-                      所有样品寄出前都需主管批准；承运商与运费在审批时确定，登记寄样时按批准金额记录
-                    </div>
+                  <DetailCard title="寄样审批">
+                    {!detail.items.length ? (
+                      <div className="sample-detail-empty" role="status">
+                        <strong>待补样品明细</strong>
+                        <span>有待审批的申请也须补齐明细后才能批准</span>
+                      </div>
+                    ) : <>
                     {detail.ship_approval?.status === 'pending' && (
-                      <div style={{ background: 'var(--crm-warning-bg, #FFF7E6)', border: '1px solid var(--crm-warning-border, #FFE7BA)', borderRadius: 4, padding: 10, fontSize: 13, display: 'grid', gap: 8 }}>
-                        <div>
-                          寄样申请待主管审批：收件 {detail.ship_approval.recipient || '-'}；
-                          付款方 {detail.ship_approval.payer_label || '-'}；
-                          承运商 {detail.ship_approval.carrier || '待定'}；
-                          运费 {formatMoney(toTwoDecimals(String(detail.ship_approval.shipping_fee ?? '0')), 'CNY')}
-                          {detail.ship_approval.note ? `；说明：${detail.ship_approval.note}` : ''}
+                      <div className="sample-ship-summary">
+                        <div className="sample-ship-summary-heading">
+                          <strong>待主管审批</strong>
+                          <Link to="/approvals"><Button size="small" theme="outline">查看审批</Button></Link>
                         </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                          <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-                            主管在「审批中心」处理；批准后这里会显示可登记寄样
-                          </span>
-                          <Link to="/approvals"><Button size="small" theme="outline">去审批中心</Button></Link>
+                        <div className="sample-ship-summary-fields">
+                          <MetaItem label="收件信息">{detail.ship_approval.recipient || '-'}</MetaItem>
+                          <MetaItem label="运费承担">{detail.ship_approval.payer_label || '-'}</MetaItem>
+                          <MetaItem label="承运商">{detail.ship_approval.carrier || '待定'}</MetaItem>
+                          <MetaItem label="运费">{formatMoney(toTwoDecimals(String(detail.ship_approval.shipping_fee ?? '0')), 'CNY')}</MetaItem>
                         </div>
+                        {detail.ship_approval.note && <MetaItem label="说明">{detail.ship_approval.note}</MetaItem>}
                       </div>
                     )}
                     {detail.ship_approval?.status === 'rejected' && (
@@ -1755,6 +1735,7 @@ export default function SampleListPage() {
                         <Button theme="outline" type="primary" style={{ alignSelf: 'flex-start', justifySelf: 'start', width: 'auto' }} loading={applyShipApprovalMutation.isPending} onClick={() => applyShipApprovalMutation.mutate()}>提交寄样申请</Button>
                       </>
                     )}
+                    </>}
                   </DetailCard>
                 )}
 

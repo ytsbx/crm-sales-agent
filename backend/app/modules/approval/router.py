@@ -476,6 +476,10 @@ async def _decide_sample_shipment(
         session, user, instance.business_id, for_update=True
     )
     before_status = sample.status
+    if approved:
+        await sample_service.require_shipping_items(session, sample.id)
+        if sample.status == "pending" and await sample_service.sample_is_custom(session, sample):
+            raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "请先完成定制样品的天初 OA 审批，再批准寄样", 422)
     sample_ship_service.decide(instance, user, approved=approved, comment=comment)
     session.add(
         ApprovalRecord(

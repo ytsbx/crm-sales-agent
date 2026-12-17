@@ -101,7 +101,11 @@ async def preview(db, user, quote_id, version_id):
     info = await prepare(db, user, quote_id, version_id)
     prior = await previous(db, quote_id)
     require(not prior or prior["fingerprint"] == info["fingerprint"], "此报价已有其他版本的沙箱记录，请核对")
-    return {**info, "so_id": prior["so_id"] if prior else None}
+    return {
+        **info,
+        "so_id": prior["so_id"] if prior else None,
+        "payment_mode": prior.get("payment_mode", "unpaid") if prior else None,
+    }
 
 
 async def verify(db, user_id, quote_id, info):
@@ -111,24 +115,36 @@ async def verify(db, user_id, quote_id, info):
     if len(rows) != 1:
         raise AppError(ErrorCode.EXTERNAL_ERROR, f"沙箱单号 {so_id} 待核对，再次点击只回查，不重复建单", 502)
     row = rows[0]
+    paid_in_full = info["payment_mode"] == "paid_in_full"
+    expected_status = "WaitConfirm" if paid_in_full else "WaitPay"
+    expected_paid = info["pay_amount"] if paid_in_full else 0
+    if paid_in_full:
+        payments = [payment for payment in row.get("pays") or []
+                    if payment.get("status") == "Confirmed" and payment.get("is_order_pay") is True]
+        require(len(payments) == 1 and payments[0].get("amount") == expected_paid,
+                "沙箱未返回预期的全款记录，请核对原单")
+
     def lines(items):
         return sorted((str(x.get("sku_id")), x.get("qty"), x.get("price"), x.get("amount")) for x in items)
     require(row.get("o_id") and row.get("pay_amount") == info["pay_amount"]
-            and row.get("freight") == info["freight"] and row.get("paid_amount") == 0
-            and row.get("status") == "WaitPay" and lines(row.get("items", [])) == lines(info["items"]),
+            and row.get("freight") == info["freight"] and row.get("paid_amount") == expected_paid
+            and row.get("status") == expected_status and lines(row.get("items", [])) == lines(info["items"]),
             "沙箱返回的金额、状态或商品不一致，请人工核对原单")
     receipt = dict(so_id=so_id, o_id=row["o_id"], version_id=info["version_id"], shop_id=SHOP,
-                   pay_amount=info["pay_amount"], status="WaitPay")
+                   pay_amount=info["pay_amount"], paid_amount=expected_paid, status=expected_status)
     await write_audit(db, operator_id=user_id, action="sandbox_order_verified",
                       business_type="quote", business_id=quote_id, after=receipt)
     await db.commit()
     return receipt
 
 
-async def submit(db, user, quote_id, version_id, fingerprint):
+async def submit(db, user, quote_id, version_id, fingerprint, payment_mode):
     uid = user.id
     info = await preview(db, user, quote_id, version_id)
     require(fingerprint == info["fingerprint"], "报价信息发生变化，请重新预览")
+    require(info["payment_mode"] in (None, payment_mode),
+            "付款状态已随原单提交，请按原付款状态回查")
+    info["payment_mode"] = payment_mode
     if not info["so_id"]:
         shops = await gateway("shops.query", dict(page_index=1, page_size=100))
         require(any(s.get("shop_id") == SHOP and s.get("shop_site") == "线下店铺" and s.get("enabled")
@@ -141,11 +157,12 @@ async def submit(db, user, quote_id, version_id, fingerprint):
         info["so_id"] = so_id
         # Commit the reservation under the quote lock BEFORE the external request.
         await write_audit(db, operator_id=uid, action=ACTION, business_type="quote", business_id=quote_id,
-                          after=dict(so_id=so_id, version_id=version_id, fingerprint=fingerprint))
+                          after=dict(so_id=so_id, version_id=version_id, fingerprint=fingerprint,
+                                     payment_mode=payment_mode))
         await db.commit()
         stamp = datetime.now(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m-%d %H:%M:%S")
         order = dict(shop_id=SHOP, so_id=so_id, order_date=stamp, shop_modified=stamp,
-                     shop_status="WAIT_BUYER_PAY", shop_buyer_id="CRM-SANDBOX",
+                     shop_status="WAIT_BUYER_PAY", shop_buyer_id=so_id,
                      receiver_state="浙江省", receiver_city="金华市", receiver_district="义乌市",
                      receiver_address="沙箱模拟地址禁止发货", receiver_name="沙箱测试",
                      receiver_phone="13800000000", remark="沙箱接口验证 禁止审核发货",
@@ -153,6 +170,11 @@ async def submit(db, user, quote_id, version_id, fingerprint):
                      items=[dict(**x, base_price=x["price"], shop_sku_id=x["sku_id"],
                                  name="沙箱测试商品", outer_oi_id=f"{so_id}{n:03}")
                             for n, x in enumerate(info["items"], 1)])
+        if payment_mode == "paid_in_full":
+            order["shop_status"] = "WAIT_SELLER_SEND_GOODS"
+            order["pay"] = dict(outer_pay_id=f"{so_id}-PAY", pay_date=stamp, payment="银行转账",
+                                seller_account="CRM-SANDBOX-SELLER", buyer_account=so_id,
+                                amount=info["pay_amount"])
         try:
             await gateway("jushuitan.orders.upload", [order])
         except AppError:
