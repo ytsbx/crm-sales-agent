@@ -178,6 +178,7 @@ class ContractExport(Base, IdMixin):
     """
 
     __tablename__ = "contract_exports"
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     __table_args__ = (
         # 生成页按客户翻"这个客户导出过几份"
         Index("ix_contract_export_customer", "customer_id"),

@@ -871,7 +871,7 @@ function ContractsPanel() {
   const query = useQuery({ queryKey: ['recycle', 'contracts', pager.page, pager.pageSize, pager.keyword],
     queryFn: () => api.get<PageResult<RecycleContract>>('/recycle-bin/contracts', { page: pager.page, page_size: pager.pageSize, keyword: pager.keyword }) })
   useClampPage(query.data?.total, pager.page, pager.pageSize, pager.setPage)
-  const restore = useMutation({ mutationFn: (id: number) => api.post(`/contract-documents/${id}/restore`),
+  const restore = useMutation({ mutationFn: (id: number) => api.post(id < 0 ? `/contracts/preparations/${id}/restore` : `/contract-documents/${id}/restore`),
     onSuccess: () => { Toast.success('合同已恢复'); void cache.invalidateQueries({ queryKey: ['recycle', 'contracts'] }); void cache.invalidateQueries({ queryKey: ['contract-documents'] }) },
     onError: (error: Error) => Toast.error(error.message) })
   return <SectionCard style={HUG}><div className="list-search-row"><Input showClear value={pager.input} onChange={pager.search} placeholder="搜索合同编号、名称或客户" style={{ width: 380 }} /><span className="list-search-note">共 {query.data?.total ?? 0} 条 · 只列自己有权查看的删除记录</span></div><Table<RecycleContract> className="recycle-table" rowKey="id" dataSource={query.data?.items ?? []} loading={query.isLoading}

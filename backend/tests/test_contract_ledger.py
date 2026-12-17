@@ -70,4 +70,56 @@ async def test_ledger_lifecycle(db_session):
         await bind_export(db, source, {})
     doc.deleted_at = now
     raw.flush()
-    assert (await page(index=2))[0][0]["preparation"]["export_id"] == 2
+    rows, total = await page()
+    assert total == 1 and rows[0]["preparation"]["export_id"] == 3
+    with pytest.raises(AppError):
+        await bind_export(db, source, {})
+    doc.deleted_at = None
+    raw.flush()
+    rows, total = await page()
+    assert total == 2 and rows[0]["id"] == 1 and "preparation" not in rows[0]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("kind", ["draft", "standalone", "multiple"])
+async def test_preparation_trash(db_session, kind):
+    from fastapi import Request
+    from app.core.audit import AuditLog
+    from app.modules.contract.router import change_preparation
+    raw = db_session
+    for cls in (ContractDocument, ContractDraft, ContractExport, ContractMediaLink, CompanySubject, OaInstance, AuditLog):
+        cls.__table__.create(raw.get_bind(), checkfirst=True)
+    db = SyncSessionAsAsync(raw)
+    now = datetime.now(UTC)
+    raw.add(Customer(id=1, name="隔离客户", owner_id=7))
+    raw.add(CompanySubject(id=1, name="隔离主体"))
+    if kind != "standalone":
+        raw.add(ContractDraft(id=1, customer_id=1, subject_id=1, created_by=7, created_at=now, updated_at=now))
+    if kind != "draft":
+        for n in ([1, 2] if kind == "multiple" else [1]):
+            raw.add(ContractExport(id=n, customer_id=1, subject_id=1, file_id=n, file_name="test.docx",
+                                   draft_id=1 if kind=="multiple" else None, created_at=now))
+    raw.flush()
+    async def page(trash=False):
+        return await list_documents(db, owner_ids=[7], customer_id=None, status=None, viewer_id=7,
+                                    include_preparation=True, deleted_only=trash, keyword="隔离" if trash else None,
+                                    page=1, page_size=10)
+    rows,total = await page()
+    assert total == 1
+    key = rows[0]["id"]
+    async def change(method, uid=7):
+        return await change_preparation(key, Request({"type":"http","method":method,"headers":[]}),
+                                        SimpleNamespace(id=uid,data_scope="self"), db)
+    with pytest.raises(AppError):
+        await change("DELETE",8)
+    await change("DELETE")
+    assert (await page())[1] == 0
+    assert (await page(True))[0][0]["id"] == key
+    with pytest.raises(AppError):
+        await change("DELETE")
+    if kind != "draft":
+        with pytest.raises(AppError):
+            await bind_export(db, SimpleNamespace(ledger_export_id=(-key)//2,customer_id=1,quote_version_id=None), {})
+    await change("POST")
+    assert (await page(True))[1] == 0
+    assert (await page())[0][0]["id"] == key

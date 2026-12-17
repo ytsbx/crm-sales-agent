@@ -1160,9 +1160,9 @@ async def list_documents(
     elif scope is not None:
         stmt = stmt.where(scope)
     keys = None
-    if include_preparation and not (customer_id or status or order_id or quote_id or deleted_only or keyword):
+    if include_preparation and not (customer_id or status or order_id or quote_id or (keyword and not deleted_only)):
         from .ledger import ledger_page
-        keys, prepared, total = await ledger_page(session, stmt, owner_ids, page, page_size)
+        keys, prepared, total = await ledger_page(session, stmt, owner_ids, page, page_size, trash=deleted_only, keyword=keyword)
         doc_ids = [key for kind, key in keys if kind == "doc"]
         docs = (await session.scalars(stmt.where(ContractDocument.id.in_(doc_ids)))).all() if doc_ids else []
     else:

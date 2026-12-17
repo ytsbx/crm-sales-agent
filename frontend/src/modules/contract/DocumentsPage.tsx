@@ -1150,6 +1150,14 @@ export default function DocumentsPage() {
                         {record.status_label !== '待重新导出' && <button className="crm-text-action" type="button"
                           onClick={() => openUploadModal(record)}>发起审批</button>}
                       </>}
+                      {canManage && <button type="button" className="crm-text-action"
+                        style={{ color: 'var(--semi-color-danger)' }}
+                        onClick={() => Modal.confirm({
+                          title: `删除${export_id ? '导出记录' : '合同草稿'}？`,
+                          content: `${record.title} 将移入回收站${draft_id && export_id ? '，关联草稿一并移入' : ''}，可在回收站中恢复`,
+                          okButtonProps: { type: 'danger' },
+                          onOk: () => deleteMutation.mutate(record.id),
+                        })}>删除</button>}
                     </div>
                   }
                   const oaPending = (record.dingtalk_oa_row?.status ?? record.dingtalk_oa?.status) === 'pending'

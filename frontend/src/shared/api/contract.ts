@@ -268,7 +268,7 @@ export function voidContractDocument(docId: number, reason: string) {
 }
 
 export function deleteContractDocument(docId: number) {
-  return api.delete(`/contract-documents/${docId}`)
+  return api.delete(docId < 0 ? `/contracts/preparations/${docId}` : `/contract-documents/${docId}`)
 }
 
 // ===== 合同生成（草稿 → Word，2026-12-06） =====

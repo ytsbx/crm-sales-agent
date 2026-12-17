@@ -10,7 +10,8 @@ from .model import ContractDocument as Doc, ContractDraft as Draft, ContractExpo
 
 def linked(field, identity):
     return select(Doc.id).where(
-        Doc.deleted_at.is_(None), Doc.filled_data[field].as_integer() == identity
+        # 回收站中的正式合同仍保留来源，防止导出记录重新出现或再次发起审批。
+        Doc.filled_data[field].as_integer() == identity
     ).exists()
 
 
@@ -19,7 +20,7 @@ async def bind_export(session, payload, filled):
     if not key:
         return
     export = await session.get(Export, key, with_for_update=True)
-    if (not export or export.customer_id != payload.customer_id
+    if (not export or export.deleted_at or export.customer_id != payload.customer_id
             or export.quote_version_id != payload.quote_version_id):
         raise AppError(ErrorCode.PARAM_ERROR, "请核对导出记录的客户和报价版本", 422)
     filled["_ledger_number"] = export.doc_no
@@ -40,14 +41,14 @@ async def bind_export(session, payload, filled):
     filled["_ledger_export_id"] = key
 
 
-async def ledger_page(session, documents, owner_ids, page, size):
+async def ledger_page(session, documents, owner_ids, page, size, *, trash=False, keyword=None):
     formal = documents.with_only_columns(
-        literal("doc").label("kind"), Doc.id.label("key"), Doc.created_at.label("stamp"),
+        literal("doc").label("kind"), Doc.id.label("key"), (Doc.deleted_at if trash else Doc.created_at).label("stamp"),
         maintain_column_froms=True,
     )
     # 每份草稿展示最后一次导出，未关联草稿的独立导出按自身 ID 区分。
     ranked = select(
-        Export.id, Export.customer_id, Export.draft_id, Export.created_at,
+        Export.id, Export.customer_id, Export.draft_id, Export.created_at, Export.deleted_at, Export.file_name, Export.doc_no,
         func.row_number().over(
             partition_by=(Export.customer_id, func.coalesce(Export.draft_id, -Export.id)),
             order_by=(Export.created_at.desc(), Export.id.desc()),
@@ -56,14 +57,19 @@ async def ledger_page(session, documents, owner_ids, page, size):
     scope = [Customer.deleted_at.is_(None)]
     if owner_ids is not None:
         scope.append(Customer.owner_id.in_(owner_ids))
-    drafts = select(literal("draft"), Draft.id, Draft.updated_at).join(
+    drafts = select(literal("draft"), Draft.id, Draft.deleted_at if trash else Draft.updated_at).join(
         Customer, Customer.id == Draft.customer_id
-    ).where(*scope, Draft.deleted_at.is_(None), ~linked("_ledger_draft_id", Draft.id),
+    ).where(*scope, Draft.deleted_at.is_not(None) if trash else Draft.deleted_at.is_(None), ~linked("_ledger_draft_id", Draft.id),
             ~select(Export.id).where(Export.draft_id == Draft.id, Export.customer_id == Draft.customer_id).exists())
-    exports = select(literal("export"), ranked.c.id, ranked.c.created_at).join(
+    exports = select(literal("export"), ranked.c.id, ranked.c.deleted_at if trash else ranked.c.created_at).join(
         Customer, Customer.id == ranked.c.customer_id
-    ).where(*scope, ranked.c.rn == 1, ~linked("_ledger_export_id", ranked.c.id),
+    ).where(*scope, ranked.c.rn == 1, ranked.c.deleted_at.is_not(None) if trash else ranked.c.deleted_at.is_(None), ~linked("_ledger_export_id", ranked.c.id),
             ~linked("_ledger_draft_id", ranked.c.draft_id))
+    if keyword and keyword.strip():
+        def matches(column):
+            return column.icontains(keyword.strip(), autoescape=True)
+        drafts = drafts.where(matches(Customer.name) | matches(Draft.doc_no))
+        exports = exports.where(matches(Customer.name) | matches(ranked.c.doc_no) | matches(ranked.c.file_name))
     ledger = union_all(formal, drafts, exports).subquery()
     total = await session.scalar(select(func.count()).select_from(ledger))
     keys = (await session.execute(select(ledger.c.kind, ledger.c.key).order_by(
@@ -94,7 +100,7 @@ async def ledger_page(session, documents, owner_ids, page, size):
                 title=row.file_name if exported else f"{name} · 销售合同", customer_name=name,
                 customer_id=row.customer_id, quote_version_id=row.quote_version_id, quote_id=quote_id,
                 status=kind, status_label="待重新导出" if changed else "已导出" if exported else "草稿",
-                created_at=row.created_at if exported else row.updated_at,
+                deleted_at=row.deleted_at, created_at=row.created_at if exported else row.updated_at,
                 preparation=dict(draft_id=draft_id, export_id=row.id if exported else None, subject=subject),
             )
     return keys, rows, total

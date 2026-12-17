@@ -835,7 +835,7 @@ async def _apply_draft(payload: ContractDocxDraft, session: AsyncSession) -> Con
 
     from app.modules.contract.model import ContractDraft
 
-    draft = await session.get(ContractDraft, payload.draft_id)
+    draft = await session.get(ContractDraft, payload.draft_id, with_for_update=True)
     if draft is None or draft.deleted_at is not None:
         raise AppError(ErrorCode.NOT_FOUND, "草稿不存在或已删除", 404)
     if draft.customer_id != payload.customer_id:
@@ -1321,6 +1321,7 @@ async def list_contract_exports(
         .join(Customer, Customer.id == ContractExport.customer_id)
         .join(CompanySubject, CompanySubject.id == ContractExport.subject_id)
         .outerjoin(User, User.id == ContractExport.created_by)
+        .where(ContractExport.deleted_at.is_(None))
         .where(Customer.deleted_at.is_(None))
     )
     if owner_ids is not None:
@@ -1374,7 +1375,7 @@ async def download_contract_export(
     from app.modules.file.model import FileRecord
 
     row = await session.get(ContractExport, export_id)
-    if row is None:
+    if row is None or row.deleted_at is not None:
         raise AppError(ErrorCode.NOT_FOUND, "导出记录不存在", 404)
     customer = await session.get(Customer, row.customer_id)
     if customer is None or customer.deleted_at is not None:
@@ -1542,7 +1543,7 @@ async def update_contract_draft(
     from app.modules.company.model import CompanySubject
     from app.modules.contract.model import ContractDraft
 
-    draft = await session.get(ContractDraft, draft_id)
+    draft = await session.get(ContractDraft, draft_id, with_for_update=True)
     if draft is None or draft.deleted_at is not None:
         raise AppError(ErrorCode.NOT_FOUND, "草稿不存在或已删除", 404)
     await _ensure_customer_readable(session, user, draft.customer_id)
@@ -1577,7 +1578,7 @@ async def delete_contract_draft(
 ):
     from app.modules.contract.model import ContractDraft
 
-    draft = await session.get(ContractDraft, draft_id)
+    draft = await session.get(ContractDraft, draft_id, with_for_update=True)
     if draft is None or draft.deleted_at is not None:
         raise AppError(ErrorCode.NOT_FOUND, "草稿不存在或已删除", 404)
     await _ensure_customer_readable(session, user, draft.customer_id)
@@ -1586,3 +1587,44 @@ async def delete_contract_draft(
     draft.updated_at = datetime.now(UTC)
     await session.commit()
     return ok({"id": draft_id, "deleted": True})
+
+
+@router.delete("/contracts/preparations/{row_id}")
+@router.post("/contracts/preparations/{row_id}/restore")
+async def change_preparation(row_id: int, request: Request,
+                             user: CurrentUser = Depends(require_permission("order:manage")),
+                             session: AsyncSession = Depends(get_db)):
+    from .ledger import Draft, Export, linked
+
+    restore = request.method == "POST"
+    # 与 ledger_page 的负数行号对应。仅操作选中行，禁止按合同编号查找。
+    key, exported = divmod(-row_id, 2)
+    if key <= 0:
+        raise AppError(ErrorCode.PARAM_ERROR, "合同记录无效", 422)
+    row = await session.get(Export if exported else Draft, key, with_for_update=True)
+    if not row or (row.deleted_at is not None) != restore:
+        raise AppError(ErrorCode.NOT_FOUND, "合同记录不存在或状态已变更", 404)
+    await _ensure_customer_readable(session, user, row.customer_id)
+    conflict = AppError(ErrorCode.VERSION_CONFLICT, "合同已更新或登记，请刷新列表", 409)
+    if exported and await session.scalar(select(linked("_ledger_export_id", key))):
+        raise conflict
+    draft_id = row.draft_id if exported else key
+    stamp = None if restore else datetime.now(UTC)
+    if draft_id:
+        draft = await session.get(Draft, draft_id, with_for_update=True)
+        if await session.scalar(select(linked("_ledger_draft_id", draft_id))):
+            raise conflict
+        latest = await session.scalar(select(Export.id).where(
+            Export.draft_id == draft_id, Export.customer_id == row.customer_id
+        ).order_by(Export.created_at.desc(), Export.id.desc()).limit(1))
+        if latest != (key if exported else None):
+            raise conflict
+        # 仅同步同客户、同次删除的底稿，恢复时不复活此前已删除的草稿。
+        if draft and draft.customer_id == row.customer_id and draft.deleted_at == row.deleted_at:
+            draft.deleted_at = stamp
+    row.deleted_at = stamp
+    await write_audit(session, operator_id=user.id, action="restore" if restore else "delete",
+                      business_type="contract_export" if exported else "contract_draft",
+                      business_id=key, ip=client_ip(request))
+    await session.commit()
+    return ok({"id": row_id})
