@@ -5,8 +5,9 @@
 
 from functools import lru_cache
 from secrets import token_urlsafe
+from urllib.parse import urlsplit
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -117,6 +118,7 @@ class Settings(BaseSettings):
     oa_base_url: str = "http://127.0.0.1:8781"
     oa_oidc_enabled: bool = False
     oa_oidc_required: bool = False
+    identity_platform_bindings_enabled: bool = False
     oa_oidc_issuer: str = ""
     oa_oidc_client_id: str = ""
     oa_oidc_client_secret: SecretStr = SecretStr("")
@@ -124,6 +126,11 @@ class Settings(BaseSettings):
     oa_tenant_id: str = ""
     oa_sso_service_token: SecretStr = SecretStr("")
     oa_oidc_bindings: dict[str, int] = {}
+    oa_approval_read_enabled: bool = False
+    oa_approval_read_client_id: str = ""
+    oa_approval_read_client_secret: SecretStr = SecretStr("")
+    oa_approval_read_callback: str = ""
+    oa_approval_read_encryption_key: SecretStr = SecretStr("")
     oa_design_bindings: dict[str, dict] = {}
     oa_approval_evidence_templates: dict[str, dict] = {}
     oa_approval_evidence_token: SecretStr = SecretStr("")
@@ -131,6 +138,9 @@ class Settings(BaseSettings):
     oa_task_scope: str = ""
     oa_task_token: SecretStr = SecretStr("")
     oa_task_lookup_token: SecretStr = SecretStr("")
+    oa_archive_enabled: bool = False
+    oa_archive_token: SecretStr = SecretStr("")
+    oa_archive_scope: dict = {}
     oa_task_assignees: dict[int, str] = {}
     oa_integration_secret: str = ""
     # Existing approvals keep their original server after a local OA cutover.
@@ -242,10 +252,37 @@ class Settings(BaseSettings):
     erp_webhook_secret: str = ""
 
     @property
+    def requires_oa_login(self) -> bool:
+        return self.oa_oidc_required
+
+    @model_validator(mode="after")
+    def validate_required_oa_login(self):
+        if not self.oa_oidc_required:
+            return self
+        required = {
+            "OA_OIDC_ENABLED": self.oa_oidc_enabled,
+            "OA_OIDC_CLIENT_ID": self.oa_oidc_client_id.strip(),
+            "OA_OIDC_CLIENT_SECRET": self.oa_oidc_client_secret.get_secret_value().strip(),
+            "OA_TENANT_ID": self.oa_tenant_id.strip(),
+            "OA_SSO_SERVICE_TOKEN": self.oa_sso_service_token.get_secret_value().strip(),
+        }
+        for key, value in (("OA_OIDC_ISSUER", self.oa_oidc_issuer), ("OA_OIDC_CALLBACK", self.oa_oidc_callback)):
+            try:
+                url = urlsplit(value)
+                required[key] = (url.scheme == "https" and url.hostname
+                                 and not any((url.username, url.password, url.query, url.fragment)))
+            except ValueError:
+                required[key] = False
+        missing = [key for key, valid in required.items() if not valid]
+        if missing:
+            raise ValueError("强制 OA 登录配置未就绪：" + "、".join(missing))
+        return self
+
+    @property
     def dingtalk_login_ready(self) -> bool:
         """「钉钉扫码登录」能不能用：凭据齐 **且** 登录自己那把闸开着。
 
-        **只看登录闸（`dingtalk_login_off`），不看审批总闸**（2026-10-14 拆开）：
+        还未启用 OA 统一登录时，钉钉登录闸（`dingtalk_login_off`）独立于审批总闸。
         两件事性质不同 —— 登录是用户自己要把自己放进来，总闸管的是
         "系统主动去打扰钉钉 / 同事"。拆开之后可以「只开登录、不开放审批」。
         """
@@ -253,6 +290,7 @@ class Settings(BaseSettings):
             self.dingtalk_app_key
             and self.dingtalk_app_secret
             and not self.dingtalk_login_off
+            and not self.requires_oa_login
         )
 
     @property

@@ -61,6 +61,7 @@ export default function AppLayout() {
     previousPathRef.current = location.pathname
   }, [location.pathname, navigationType])
   const user = useAuthStore((state) => state.user)
+  const canExitCrm = Boolean(user && !user.oa_embedded)
   const clear = useAuthStore((state) => state.clear)
   // 弹窗在改成密码之前一直有效；「我知道了」按用户记住，刷新后不再重复弹。
   const credentialsStorageKey = user?.id
@@ -149,6 +150,7 @@ export default function AppLayout() {
   }, [location.pathname, currentMenu, detailLabel, detailParent, openTab])
 
   const handleLogout = () => {
+    if (!canExitCrm) return
     // 先取 token、再清状态：清完之后请求拦截器就取不到它了，
     // 而"让服务端作废这次登录"恰恰要靠它（第十批 10.12）。
     const token = useAuthStore.getState().token
@@ -262,13 +264,15 @@ export default function AppLayout() {
 
         <div className="sider-version" style={{ marginTop: 'auto', padding: '16px 18px', fontSize: 11, color: 'var(--crm-text-3)' }}>
           {/* 移动端顶栏收起退出链接，登出入口放这里（桌面仍走顶栏） */}
-          <button type="button"
-            className="crm-text-action sider-logout"
-            onClick={handleLogout}
-            style={{ display: 'none', fontSize: 13, color: 'var(--crm-text-2)', cursor: 'pointer', marginBottom: 8 }}
-          >
-            退出登录
-          </button>
+          {canExitCrm && (
+            <button type="button"
+              className="crm-text-action sider-logout"
+              onClick={handleLogout}
+              style={{ display: 'none', fontSize: 13, color: 'var(--crm-text-2)', cursor: 'pointer', marginBottom: 8 }}
+            >
+              退出登录
+            </button>
+          )}
           {/* 侧栏底部原来印「Semi Design 风格 · v1.1」—— 技术栈版本信息，
               跟业务同事每天的工作无关，还稀释了整块界面的完整度（V-01）。删掉不补装饰。 */}
         </div>
@@ -304,11 +308,11 @@ export default function AppLayout() {
                   <Dropdown.Item onClick={() => navigate('/settings?tab=profile')}>
                     个人设置
                   </Dropdown.Item>
-                  <Dropdown.Item onClick={handleLogout}>退出登录</Dropdown.Item>
+                  {canExitCrm && <Dropdown.Item onClick={handleLogout}>退出登录</Dropdown.Item>}
                 </Dropdown.Menu>
               }
             >
-              <div className="header-user-trigger" title="个人设置与退出">
+              <div className="header-user-trigger" title={canExitCrm ? "个人设置与退出" : "个人设置"}>
                 <div className="header-user-meta" style={{ lineHeight: 1.25 }}>
                   <div style={{ fontSize: 13, fontWeight: 600 }}>{user?.name ?? '未登录'}</div>
                   <div style={{ fontSize: 11, color: 'var(--crm-text-3)' }}>
@@ -334,7 +338,7 @@ export default function AppLayout() {
 
       {/* 全局 Copilot 抽屉：任何页面都能拉开，自动带上当前页面的业务上下文 */}
       <CopilotDrawer />
-      <Modal title="你的登录账号已生成" visible={Boolean(user?.initial_password_pending && !credentialsDismissed)}
+      <Modal title="你的登录账号已生成" visible={Boolean(canExitCrm && user?.initial_password_pending && !credentialsDismissed)}
         onCancel={dismissCredentials}
         footer={<><Button onClick={dismissCredentials}>我知道了</Button>
           <Button theme="solid" onClick={() => { dismissCredentials(); navigate('/settings?tab=profile') }}>去修改账号密码</Button></>}>

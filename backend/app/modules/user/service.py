@@ -13,6 +13,7 @@ from sqlalchemy import Integer, Select, delete, func, literal, or_, select, unio
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.errors import AppError, ErrorCode
 from app.core.base import Base
 from app.core.security import hash_password
@@ -118,7 +119,7 @@ def serialize_user(user: User, *, department_name: str | None = None, roles: lis
         "mobile": user.mobile,
         "email": user.email,
         "department_id": user.department_id,
-        "department_managed_by_oa": bool(user.oa_user_id),
+        "department_managed_by_oa": bool(user.oa_user_id) and not settings.identity_platform_bindings_enabled,
         "department": department_name,
         "wecom_userid": user.wecom_userid,
         # 钉钉身份：**列表页要靠它显示「已绑定 / 未绑定」**。
@@ -277,11 +278,16 @@ async def update_user(session: AsyncSession, user: User, data: dict) -> User:
         if not await lock_user_row(session, user.id):
             raise AppError(ErrorCode.NOT_FOUND, "用户不存在", 404)
         await session.refresh(user)
-        if user.oa_user_id:
-            if data["department_id"] != user.department_id:
-                raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "该员工的部门以天初 OA 为准，请在天初 OA 调整后同步", 422)
+        if data["department_id"] == user.department_id:
             data = {key: value for key, value in data.items() if key != "department_id"}
         else:
+            is_oa_managed = bool(user.oa_user_id)
+            if settings.identity_platform_bindings_enabled:
+                from app.modules.oa import identity_platform
+
+                is_oa_managed = await identity_platform.resolve(account_id=user.id) is not None
+            if is_oa_managed:
+                raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "该员工的部门以天初 OA 为准，请在天初 OA 调整后同步", 422)
             await _validate_department(session, data["department_id"])
     for field in ("name", "mobile", "email", "department_id", "wecom_userid"):
         if field in data:
@@ -379,6 +385,11 @@ async def delete_unused_user(session: AsyncSession, user: User) -> None:
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "请先停用账号。仅停用且从未使用的账号可以删除", 422)
     if user.dingtalk_userid or user.oa_user_id or user.wecom_userid:
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "账号已绑定外部身份，请使用离职归档", 422)
+    if settings.identity_platform_bindings_enabled:
+        from app.modules.oa import identity_platform
+
+        if await identity_platform.resolve(account_id=user.id):
+            raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "账号已绑定外部身份，请使用离职归档", 422)
 
     # CRM 的历史业务表很多没有外键，需同时检查负责人和经办人列。
     user_columns = {"applicant_id", "approver_id", "author_id", "operator_id", "reviewer_id", "user_id"}

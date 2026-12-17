@@ -15,6 +15,9 @@ import uuid
 import httpx
 
 from app.core.config import settings
+from app.core.errors import AppError, ErrorCode
+
+from . import identity_platform
 
 
 class OaError(Exception):
@@ -58,13 +61,33 @@ def applicant_identity(account) -> uuid.UUID | str | None:
     return uuid.UUID(oa_user_id) if oa_user_id else getattr(account, "dingtalk_userid", None)
 
 
+async def resolve_applicant(account, *, actor=None) -> uuid.UUID | str | None:
+    if not settings.identity_platform_bindings_enabled:
+        return applicant_identity(account)
+    if account is None or getattr(account, "status", "active") != "active":
+        return None
+    link = await identity_platform.resolve(account_id=account.id)
+    actor_identity = getattr(actor, "oa_identity", None)
+    if actor_identity and (
+        link is None or actor.id != link.account_id or actor_identity["subject"] != link.subject
+        or actor_identity.get("platform_binding_revision") != link.revision
+    ):
+        raise AppError(ErrorCode.UNAUTHORIZED, "天初 OA 身份已变更，请重新登录", 401)
+    return uuid.UUID(link.subject) if link else None
+
+
 def applicant_fields(identity: uuid.UUID | str) -> dict[str, str]:
     key = "applicant_oa_user_id" if isinstance(identity, uuid.UUID) else "applicant_dingtalk_user_id"
     return {key: str(identity)}
 
 
-def owns_approval(account, row) -> bool:
+async def owns_approval(account, row, *, actor=None) -> bool:
     creator_id = getattr(row, "created_by", None)
+    if settings.identity_platform_bindings_enabled:
+        if account is None or (creator_id is not None and account.id != creator_id):
+            return False
+        applicant = await resolve_applicant(account, actor=actor)
+        return applicant is not None and str(applicant) == row.originator_user_id
     if creator_id is not None:
         return account is not None and account.id == creator_id
     return bool(account and row.originator_user_id and row.originator_user_id in {
@@ -139,6 +162,30 @@ async def _request(
 
 def _json_body(data: dict) -> bytes:
     return json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
+
+
+TEMPLATE_VERSION_CHANGED = "天初 OA 表单版本已更新，请重新打开表单核对后再提交"
+
+
+def template_metadata(template: dict) -> dict:
+    version = template.get("version")
+    if type(version) is not int or version < 1:
+        return {}
+    result = {"template_version": version}
+    declared = template.get("submit_preconditions")
+    if isinstance(declared, list) and "expected_template_version" in declared:
+        result["expected_template_version"] = version
+    return result
+
+
+def template_precondition(metadata: dict, viewed_version: int | None) -> dict:
+    if viewed_version is None:
+        return {}
+    if "expected_template_version" not in metadata:
+        raise AppError(ErrorCode.VERSION_CONFLICT, TEMPLATE_VERSION_CHANGED, 409)
+    # Forward the viewed version even if OA now lists a newer one. OA must
+    # resolve an existing external_ref before validating a new submission.
+    return {"expected_template_version": viewed_version}
 
 
 async def create_approval(payload: dict) -> dict:

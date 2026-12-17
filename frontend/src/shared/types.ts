@@ -37,6 +37,8 @@ export interface LoginResult {
 }
 
 export interface CurrentUser {
+  oa_embedded?: boolean
+  identity_platform_bindings_enabled?: boolean
   initial_password_pending?: boolean
   id: number
   name: string

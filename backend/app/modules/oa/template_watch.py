@@ -228,6 +228,24 @@ def _candidate_identity(value: str):
 
 async def _candidate_identities(session) -> list:
     """最近提交过 OA 的人最可能仍有模板发起权限。"""
+    from app.modules.user.model import User
+
+    if settings.identity_platform_bindings_enabled:
+        recent = (await session.scalars(
+            select(OaInstance.created_by).where(OaInstance.provider == "self_oa", OaInstance.created_by.is_not(None))
+            .order_by(OaInstance.created_at.desc()).limit(10)
+        )).all()
+        active = (await session.scalars(select(User.id).where(User.status == "active").order_by(User.id))).all()
+        identities = []
+        for account_id in dict.fromkeys([*recent, *active]):
+            account = await session.get(User, account_id)
+            value = await client.resolve_applicant(account)
+            if value:
+                identities.append(value)
+            if len(identities) == 5:
+                break
+        return identities
+
     recent = (await session.execute(
         select(OaInstance.originator_user_id)
         .where(OaInstance.originator_user_id.is_not(None))
@@ -240,8 +258,6 @@ async def _candidate_identities(session) -> list:
             identities.append(value)
     if identities:
         return identities
-    from app.modules.user.model import User
-
     bound = (await session.execute(
         select(User.oa_user_id, User.dingtalk_userid)
         .where(User.status == "active")

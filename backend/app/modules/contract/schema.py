@@ -71,6 +71,7 @@ class ContractOaStart(BaseModel):
     """
 
     extra_fields: dict[str, Any] = Field(default_factory=dict)
+    expected_template_version: int | None = Field(default=None, strict=True, ge=1)
 
     our_company: str = Field(min_length=1, max_length=200)
     counterparty_name: str = Field(min_length=1, max_length=200)

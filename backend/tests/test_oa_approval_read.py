@@ -1,0 +1,241 @@
+import time
+from datetime import UTC, datetime, timedelta
+from hashlib import sha256
+from base64 import urlsafe_b64encode
+from urllib.parse import parse_qs, urlsplit
+from uuid import uuid4
+
+import httpx
+import httpx2
+import jwt
+import pytest
+from cryptography.fernet import Fernet
+from cryptography.hazmat.primitives.asymmetric import rsa
+from pydantic import SecretStr
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core import deps
+from app.core.config import settings as cfg
+from app.core.database import get_db
+from app.main import app
+from app.modules.auth.model import LoginSession, SESSION_REVOKED
+from app.modules.auth.session import issue_session_token, open_session
+from app.modules.oa import approval_read, oidc
+from app.modules.oa.approval_read_state import ApprovalReadState
+from app.modules.user.model import User
+from tests.conftest import SyncSessionAsAsync, make_engine
+
+pytestmark = pytest.mark.anyio
+BASE = "/api/v1/oa/approval-read"
+ISSUER = "https://oa.invalid"
+OA_BEARER = "test-read-access-token"
+
+
+@pytest.fixture
+async def candidate(monkeypatch):
+    tenant, alice, bob = (str(uuid4()) for _ in range(3))
+    for setting, value in {
+        "oa_oidc_enabled": True,
+        "oa_oidc_required": False,
+        "oa_oidc_issuer": ISSUER,
+        "oa_tenant_id": tenant,
+        "oa_oidc_client_id": "crm-login",
+        "oa_sso_service_token": SecretStr("s05-test"),
+        "oa_oidc_bindings": {},
+        "oa_approval_read_enabled": True,
+        "oa_approval_read_client_id": "crm-read",
+        "oa_approval_read_client_secret": SecretStr("test-client-secret"),
+        "oa_approval_read_encryption_key": SecretStr(Fernet.generate_key().decode()),
+        "oa_approval_read_callback": "https://crm.invalid" + BASE + "/callback",
+    }.items():
+        monkeypatch.setattr(cfg, setting, value)
+
+    async def roles(*_):
+        return [], set()
+
+    monkeypatch.setattr(deps, "get_user_roles_and_permissions", roles)
+    engine = make_engine()
+    LoginSession.__table__.create(engine)
+    ApprovalReadState.__table__.create(engine)
+    with Session(engine) as db:
+        db.add_all([User(id=i, name=f"User {i}", username=f"user{i}", password_hash="synthetic",
+                         oa_user_id=subject) for i, subject in ((1, alice), (2, bob))])
+        db.flush()
+        credentials = []
+        for user_id, subject in ((1, alice), (1, alice), (2, bob)):
+            identity = dict(issuer=ISSUER, tenant_id=tenant, subject=subject,
+                            sid=str(uuid4()), client_id="crm-login", auth_version=2)
+            row = await open_session(SyncSessionAsAsync(db), user_id, oa_identity=identity)
+            credentials.append((row.sid, {"Authorization": "Bearer " + issue_session_token(row, str(user_id))}))
+        db.commit()
+
+    async def fresh_session():
+        with Session(engine) as db:
+            yield SyncSessionAsAsync(db)
+
+    monkeypatch.setitem(app.dependency_overrides, get_db, fresh_session)
+    remote = dict(form=str(uuid4()), native=str(uuid4()), crm=str(uuid4()), foreign=str(uuid4()),
+                  token_calls=0, read_calls=0, read_status=200, claim_version=1,
+                  claim_subject=alice, scope=approval_read.SCOPE)
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    public = jwt.algorithms.RSAAlgorithm.to_jwk(key.public_key(), as_dict=True)
+
+    def record(approval_id):
+        stamp = datetime.now(UTC).isoformat()
+        return dict(id=approval_id, title="合成审批", template_id=remote["form"], template_code="test-form",
+                    template_version=1, status="in_progress", stage="sample", revision=2,
+                    submitted_at=stamp, updated_at=stamp,
+                    pending_nodes=[dict(stage="sample", name="审核", internal_comment="HIDDEN")],
+                    external_ref="HIDDEN")
+
+    async def serve(self, req):
+        assert req.url.host == "oa.invalid"
+        path = req.url.path
+        if path == "/.well-known/openid-configuration":
+            return httpx.Response(200, json=dict(issuer=ISSUER, authorization_endpoint=ISSUER + "/authorize",
+                                                 token_endpoint=ISSUER + "/token", jwks_uri=ISSUER + "/keys"))
+        if path == "/keys":
+            return httpx.Response(200, json={"keys": [dict(public, kid="test")]})
+        if path == "/api/v1/sso/session-check":
+            assert req.headers["authorization"] == "Bearer s05-test"
+            return httpx.Response(200, json={"active": True, "current_version": 2})
+        assert req.headers["authorization"] == "Bearer " + OA_BEARER
+        remote["read_calls"] += 1
+        if remote["read_status"] != 200:
+            return httpx.Response(remote["read_status"], json={"detail": "HIDDEN"})
+        if path == "/api/v1/integrations/approval-forms/":
+            form = dict(id=remote["form"], code="test-form", name="表单", version=1,
+                        fields=[dict(id="sku", label="产品", type="text", required=True)])
+            return httpx.Response(200, json={"results": [form]})
+        if path == "/api/v1/integrations/approvals/":
+            assert req.url.params["template_code"] == "test-form"
+            results = [record(remote["native"]), record(remote["crm"])]
+            return httpx.Response(200, json=dict(count=2, next=None, previous=None, results=results))
+        assert path.startswith("/api/v1/integrations/approvals/")
+        identifier = path.rstrip("/").rsplit("/", 1)[1]
+        if identifier == remote["foreign"]:
+            return httpx.Response(404, json={"detail": "HIDDEN"})
+        assert identifier in (remote["native"], remote["crm"])
+        return httpx.Response(200, json=dict(record(identifier), fields={"sku": "合成产品"}))
+
+    async def tokens(self, req):
+        assert req.url.path == "/token"
+        assert req.headers["authorization"].startswith("Basic ")
+        form = parse_qs(req.content.decode())
+        challenge = urlsafe_b64encode(sha256(form["code_verifier"][0].encode()).digest()).decode().rstrip("=")
+        assert challenge == remote["query"]["code_challenge"][0]
+        remote["token_calls"] += 1
+        now = int(time.time())
+        claims = dict(sub=remote["claim_subject"], tenant_id=tenant, sid=str(uuid4()),
+                      auth_version=remote["claim_version"], nonce=remote["query"]["nonce"][0],
+                      iss=ISSUER, aud="crm-read", iat=now, exp=now + 60)
+        return httpx2.Response(200, json=dict(
+            access_token=OA_BEARER, token_type="Bearer", scope=remote["scope"], expires_in=3600,
+            id_token=jwt.encode(claims, key, algorithm="RS256", headers={"kid": "test"}),
+        ))
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", serve)
+    monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", tokens)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="https://crm.invalid") as browser:
+        yield browser, engine, credentials, remote
+    engine.dispose()
+
+
+async def start(browser, headers, remote):
+    response = await browser.post(BASE + "/authorize", headers=headers)
+    assert response.status_code == 200, response.text
+    cookie = response.headers["set-cookie"]
+    for part in ("Secure", "HttpOnly", "SameSite=lax", "Path=/"):
+        assert part in cookie
+    assert response.headers["cache-control"] == "no-store"
+    query = parse_qs(urlsplit(response.json()["data"]["authorization_url"]).query)
+    assert query["client_id"] == ["crm-read"]
+    assert query["scope"] == ["openid approvals.read"]
+    assert query["prompt"] == ["consent"]
+    assert query["code_challenge_method"] == ["S256"]
+    remote["query"] = query
+    return dict(code="synthetic-oauth-code", state=query["state"][0])
+
+
+async def test_shared_flow_and_employee_projection(candidate):
+    browser, engine, credentials, remote = candidate
+    sid, headers = credentials[0]
+    url = BASE + "/forms"
+    assert (await browser.get(url)).status_code == 401
+    assert (await browser.get(url, headers=headers)).json()["code"] == 40304
+    params = await start(browser, headers, remote)
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="https://crm.invalid") as other:
+        assert (await other.get(BASE + "/callback", params=params)).status_code == 403
+    assert remote["token_calls"] == 0
+    invalid = await browser.get(BASE + "/callback", params={**params, "code": "sensitive" * 300})
+    assert invalid.status_code == 400 and "sensitive" not in invalid.text
+    callback = await browser.get(BASE + "/callback", params=params)
+    assert callback.status_code == 200, callback.text
+    assert callback.json()["data"] == {"authorized": True}
+    assert callback.headers["referrer-policy"] == "no-referrer"
+    assert (await browser.get(BASE + "/callback", params=params)).status_code == 403
+    assert remote["token_calls"] == 1
+    with Session(engine) as db:
+        row = db.get(ApprovalReadState, sid)
+        assert row.flow_payload is None
+        assert OA_BEARER not in row.grant_payload
+        assert row.grant_expires_at.replace(tzinfo=UTC) <= datetime.now(UTC) + timedelta(seconds=600)
+    directory = await browser.get(url, headers=headers)
+    assert directory.json()["data"]["results"][0]["fields"][0]["id"] == "sku"
+    for _, other_headers in credentials[1:]:
+        assert (await browser.get(url, headers=other_headers)).json()["code"] == 40304
+    listing = await browser.get(BASE + "/approvals?template_code=test-form", headers=headers)
+    assert [r["id"] for r in listing.json()["data"]["results"]] == [remote["native"], remote["crm"]]
+    assert "HIDDEN" not in listing.text
+    for source in ("native", "crm"):
+        detail = await browser.get(BASE + "/approvals/" + remote[source], headers=headers)
+        assert detail.json()["data"]["fields"] == {"sku": "合成产品"}
+        assert OA_BEARER not in detail.text and "HIDDEN" not in detail.text
+    assert (await browser.get(BASE + "/approvals/" + remote["foreign"], headers=headers)).status_code == 404
+    assert (await browser.get(url + "?employee=2", headers=headers)).status_code == 400
+    remote["read_status"] = 503
+    assert (await browser.get(url, headers=headers)).status_code == 503
+    remote["read_status"] = 401
+    assert (await browser.get(url, headers=headers)).json()["code"] == 40304
+    previous_calls = remote["read_calls"]
+    assert (await browser.get(url, headers=headers)).json()["code"] == 40304
+    assert remote["read_calls"] == previous_calls
+
+
+@pytest.mark.parametrize("case", ["employee", "scope", "malformed_version"])
+async def test_reject_mismatched_authorization(candidate, case):
+    browser, _, credentials, remote = candidate
+    _, headers = credentials[0]
+    params = await start(browser, headers, remote)
+    if case == "employee":
+        remote["claim_subject"] = str(uuid4())
+    elif case == "scope":
+        remote["scope"] = "openid"
+    else:
+        remote["claim_version"] = 0
+    assert (await browser.get(BASE + "/callback", params=params)).json()["code"] == 40304
+    assert (await browser.get(BASE + "/forms", headers=headers)).json()["code"] == 40304
+
+
+async def test_expiry_and_crm_revocation(candidate, monkeypatch):
+    browser, engine, credentials, remote = candidate
+    sid, headers = credentials[0]
+    url = BASE + "/forms"
+    monkeypatch.setattr(cfg, "oa_approval_read_enabled", False)
+    assert (await browser.get(url, headers=headers)).status_code == 503
+    monkeypatch.setattr(cfg, "oa_approval_read_enabled", True)
+    params = await start(browser, headers, remote)
+    assert (await browser.get(BASE + "/callback", params=params)).status_code == 200
+    with Session(engine) as db:
+        db.get(ApprovalReadState, sid).grant_expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        db.commit()
+    assert (await browser.get(url, headers=headers)).json()["code"] == 40304
+    params = await start(browser, headers, remote)
+    with Session(engine) as db:
+        login = db.scalar(select(LoginSession).where(LoginSession.sid == sid))
+        login.status = SESSION_REVOKED
+        db.commit()
+    assert (await browser.get(BASE + "/callback", params=params)).status_code == 401
+    assert (await browser.get(url, headers=headers)).status_code == 401
+    assert remote["read_calls"] == 0

@@ -37,6 +37,7 @@ class CurrentUser:
         *,
         sid: str | None = None,
         token_id: str | None = None,
+        oa_identity: dict | None = None,
     ):
         self.id = user.id
         self.name = user.name
@@ -48,6 +49,7 @@ class CurrentUser:
         self.data_scope = data_scope
         self.sid = sid
         self.token_id = token_id
+        self.oa_identity = oa_identity
 
     def has(self, code: str) -> bool:
         return code in self.permissions
@@ -72,7 +74,7 @@ async def _user_from_token(
     # 在过期前依旧畅通 —— 这正是无状态 JWT 的经典缺口。
     sid = payload.get(SID_CLAIM)
     token_id = payload.get("jti")
-    await load_active_session(
+    login = await load_active_session(
         session, sid, user_id, token_id=token_id,
         skip_oa_validation=skip_oa_validation,
     )
@@ -85,6 +87,7 @@ async def _user_from_token(
         data_scope=resolve_data_scope(roles),
         sid=sid,
         token_id=token_id,
+        oa_identity=login.oa_identity,
     )
 
 

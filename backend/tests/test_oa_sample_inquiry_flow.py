@@ -485,16 +485,26 @@ def test_sample_oa_payload_uses_human_fields_and_template_routing(monkeypatch, t
 
 
 @pytest.mark.anyio
-async def test_native_sample_department_comes_from_oa_identity(monkeypatch):
+@pytest.mark.parametrize("managed", [False, True])
+async def test_native_sample_department_comes_from_oa_identity(monkeypatch, managed):
     """天初模板的申请人部门是完整的；CRM 这边没挂部门也不能挡住或发空值。"""
     engine = _engine()
+    from app.modules.oa import identity_platform
+
     monkeypatch.setattr(settings, "oa_sample_template_code", oa_sample.SOURCE_CODE)
     monkeypatch.setattr(oa_client, "configured", lambda: True)
+    central_subject = str(uuid.uuid4())
+    if managed:
+        monkeypatch.setattr(settings, "identity_platform_bindings_enabled", True)
+        monkeypatch.setattr(identity_platform, "resolve", AsyncMock(return_value=identity_platform.Binding(
+            central_subject, 1, 1,
+        )))
     captured = []
 
     async def fake_templates(_user):
         return [{
-            "id": "tpl", "code": oa_sample.SOURCE_CODE, "version": 1,
+            "id": "tpl", "code": oa_sample.SOURCE_CODE, "version": 2,
+            "submit_preconditions": ["expected_template_version"],
             "applicant": {"id": "person-1", "name": "业务员",
                           "department_id": "dept-1", "department_name": "天初销售部"},
             "fields": [
@@ -531,9 +541,13 @@ async def test_native_sample_department_comes_from_oa_identity(monkeypatch):
         raw.commit()
         await oa_sample.start_sample_approval(
             SyncSessionAsAsync(raw), _actor(user), sample, dict(SAMPLE_FIELDS),
-            sample_detail_file_ids=[1],
+            sample_detail_file_ids=[1], expected_template_version=1,
         )
+    assert captured[0]["expected_template_version"] == 1
     assert captured[0]["fields"]["department"] == "天初销售部"
+    if managed:
+        assert captured[0]["applicant_oa_user_id"] == central_subject
+        assert "applicant_dingtalk_user_id" not in captured[0]
 
 
 @pytest.mark.anyio
@@ -557,15 +571,23 @@ async def test_inquiry_revision_keeps_saved_quote_owner():
     engine.dispose()
 
 
-@pytest.mark.parametrize("template_routing", [False, True, "native"])
+@pytest.mark.parametrize("template_routing", [False, True, "native", "native-managed"])
 @pytest.mark.parametrize("customer_id", [1, None])
 def test_inquiry_oa_payload_keeps_quote_fields_for_handler(monkeypatch, tmp_path, template_routing, customer_id):
-    native = template_routing == "native"
+    from app.modules.oa import identity_platform
+
+    native = template_routing in {"native", "native-managed"}
     quoter = str(uuid.uuid4())
     identity = {"id": str(uuid.uuid4()), "department_id": str(uuid.uuid4())}
+    if template_routing == "native-managed":
+        monkeypatch.setattr(settings, "identity_platform_bindings_enabled", True)
+        monkeypatch.setattr(identity_platform, "resolve", AsyncMock(return_value=identity_platform.Binding(
+            identity["id"], 1, 1,
+        )))
     engine = _engine()
     async def fake_templates(_user):
-        return [{"code": oa_inquiry.NATIVE_INQUIRY_CODE, "version": 1,
+        return [{"code": oa_inquiry.NATIVE_INQUIRY_CODE, "version": 2,
+                 "submit_preconditions": ["expected_template_version"],
                  "fields": [{"id": "quoter", "user_scope": [quoter]}],
                  "people": [{"id": quoter}], "applicant": identity}]
     monkeypatch.setattr(oa_client, "list_templates", fake_templates)
@@ -610,6 +632,7 @@ def test_inquiry_oa_payload_keeps_quote_fields_for_handler(monkeypatch, tmp_path
                           "product_model": "M-1", "delivery_date": "2027-01-30",
                           "special_note": "注意"},
             quote_owner_user_id=None if native else quoter, attachment_file_ids=[],
+            expected_template_version=1 if native else None,
         )
         row, message = asyncio.run(oa_inquiry.start_inquiry_approval(
             SyncSessionAsAsync(raw), _actor(user), inquiry, payload,
@@ -620,6 +643,9 @@ def test_inquiry_oa_payload_keeps_quote_fields_for_handler(monkeypatch, tmp_path
         assert message == "已发起 OA 定制询价审批"
         sent = captured[0]
         assert sent["fields"]["customer" if native else "customer_contact"] == "客户A / 张三"
+        assert sent.get("expected_template_version") == (1 if native else None)
+        if template_routing == "native-managed":
+            assert sent["applicant_oa_user_id"] == identity["id"] and "applicant_dingtalk_user_id" not in sent
         if native:
             assert sent["template_code"] == oa_inquiry.NATIVE_INQUIRY_CODE
             assert sent["fields"]["quoter"] == quoter

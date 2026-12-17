@@ -264,7 +264,7 @@ export default function KnowledgePage() {
   }
 
   const saveMutation = useMutation({
-    mutationFn: async (payload: CustomInquiryPayload) => {
+    mutationFn: async ({ viewedTemplateVersion, ...payload }: CustomInquiryPayload & { viewedTemplateVersion?: number }) => {
       const existing = editing ?? savedInquiry.current
       const draft = { fields: submitFields, quote_owner_user_id: selectedAllowedQuoteOwner ?? null, attachment_file_ids: submitAttachments }
       const data = { ...payload, oa_draft: draft }
@@ -306,7 +306,7 @@ export default function KnowledgePage() {
         setEditing(row)
       }
       if (saveIntent.current) {
-        const result = await startInquiryApproval(row.id, false, draft.quote_owner_user_id || undefined, submitFields, ids)
+        const result = await startInquiryApproval(row.id, false, draft.quote_owner_user_id || undefined, submitFields, ids, viewedTemplateVersion)
         if (result.status !== 'pending' || !result.instance_id) {
           setApprovalTarget(row)
           throw new Error(`询价已保存；天初 OA 状态：${result.status_label}。请查看审批记录，结果不明时不要重复提交`)
@@ -446,8 +446,9 @@ export default function KnowledgePage() {
     enabled: Boolean(submitTarget || (editVisible && editing)) && can('file:view'),
   })
   const submitMutation = useMutation({
-    mutationFn: ({ inquiryId, quoteOwner, resubmit, fields }: { inquiryId: number; quoteOwner?: string; resubmit: boolean; fields: Record<string, string> }) =>
-      startInquiryApproval(inquiryId, resubmit, quoteOwner, fields, submitAttachments),
+    mutationFn: ({ inquiryId, quoteOwner, resubmit, fields, viewedTemplateVersion }: {
+      inquiryId: number; quoteOwner?: string; resubmit: boolean; fields: Record<string, string>; viewedTemplateVersion?: number
+    }) => startInquiryApproval(inquiryId, resubmit, quoteOwner, fields, submitAttachments, viewedTemplateVersion),
     onSuccess: (result) => {
       if (result.status === 'pending' && result.instance_id) {
         Toast.success('询价已提交到天初 OA，后续由生产部在天初 OA 处理')
@@ -938,7 +939,8 @@ export default function KnowledgePage() {
     }
     saveIntent.current = submit
     setSaveIntentState(submit)
-    saveMutation.mutate({ title: form.title.trim(), description: form.description.trim() || null,
+    saveMutation.mutate({ viewedTemplateVersion: submit ? submissionOptions.data?.expected_template_version : undefined,
+      title: form.title.trim(), description: form.description.trim() || null,
       requested_delivery_date: form.requested_delivery_date || null,
       customer_id: form.customer_id ?? null,
       quantity, target_price: targetPrice,
@@ -1058,7 +1060,8 @@ export default function KnowledgePage() {
           if (submissionOptions.data.quote_owner_required && !quoteOwner) { Toast.warning('请选择对接报价员'); return }
           const missing = submissionOptions.data.fields.find((field) => field.required && (field.type === 'DDAttachment' ? !submitAttachments.length : !submitFields[field.id]?.trim()))
           if (missing) { Toast.warning(`请填写${missing.label}`); return }
-          submitMutation.mutate({ inquiryId: submitTarget.id, quoteOwner, resubmit: submitResubmit, fields: submitFields })
+          submitMutation.mutate({ inquiryId: submitTarget.id, quoteOwner, resubmit: submitResubmit, fields: submitFields,
+            viewedTemplateVersion: submissionOptions.data.expected_template_version })
         }}
       >
         <div className="oa-form-stack">

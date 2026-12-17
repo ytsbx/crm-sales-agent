@@ -92,7 +92,7 @@ async def withdraw_before_void(session, user, doc):
     from app.modules.user.model import User
 
     actor = await session.get(User, user.id)
-    if not owns_approval(actor, row):
+    if not await owns_approval(actor, row, actor=user):
         fail("请由该 OA 审批的发起人先撤回，确认后再作废合同", 403)
     row = await oa.lock_oa_business_then_instance(session, row)
     if row is None or row.status != "pending":
@@ -164,9 +164,12 @@ async def remind_countersigns(session):
 
 async def named_history(session, meta):
     """只使用已绑定的 CRM 姓名补充审批显示，保留原始快照。"""
+    from app.core.config import settings
     from app.modules.user.model import User
 
     output = copy.deepcopy(meta)
+    if settings.identity_platform_bindings_enabled:
+        return output
     payload = ((output or {}).get("result") or {}).get("payload") or {}
     entries = [
         item

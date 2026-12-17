@@ -378,6 +378,7 @@ export default function DocumentsPage() {
         our_company: ourCompany.trim(),
         counterparty_name: counterparty.trim(),
         extra_fields: extras,
+        expected_template_version: newTemplate?.expected_template_version,
       })
       return { doc, approval }
     },
@@ -417,13 +418,15 @@ export default function DocumentsPage() {
   // 天初 OA 模板字段的当前值（打开弹窗时由 ContractOaForm 按后端默认值初始化）。
   const [oaFields, setOaFields] = useState<Record<string, unknown>>({})
   const [oaFormBusy, setOaFormBusy] = useState(true)
+  const [oaFormVersion, setOaFormVersion] = useState<number>()
   const [missingOaField, setMissingOaField] = useState('')
   const startOaMutation = useMutation({
-    mutationFn: (vars: { id: number; our_company: string; counterparty_name: string; extra_fields: Record<string, unknown> }) =>
+    mutationFn: (vars: { id: number; our_company: string; counterparty_name: string; extra_fields: Record<string, unknown>; expected_template_version?: number }) =>
       startContractOaApproval(vars.id, {
         our_company: vars.our_company,
         counterparty_name: vars.counterparty_name,
         extra_fields: vars.extra_fields,
+        expected_template_version: vars.expected_template_version,
       }),
     onSuccess: (row, { id }) => {
       if (row.status === 'approved') Toast.success('审批已通过，收到双方签署件后可登记回签')
@@ -438,6 +441,7 @@ export default function DocumentsPage() {
   })
 
   const openOaStart = (record: ContractDocument) => {
+    setOaFormVersion(undefined)
     setOaFields({})
     setOaFormBusy(true)
     setOaStartTarget(record)
@@ -464,6 +468,7 @@ export default function DocumentsPage() {
       id: oaStartTarget.id,
       our_company: our,
       counterparty_name: other,
+      expected_template_version: oaFormVersion,
       extra_fields: (oaFields.amount_type ?? oaFields.contract_amount_type) === '无金额'
         ? { ...oaFields, contract_amount: '' }
         : oaFields,
@@ -1874,6 +1879,7 @@ export default function DocumentsPage() {
               onChange={setOaFields}
               onBusy={setOaFormBusy}
               onMissing={setMissingOaField}
+              onTemplateVersion={setOaFormVersion}
             />
           )}
         </div>

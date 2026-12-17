@@ -39,6 +39,13 @@ SESSION_ACTIVE = "active"
 SESSION_REVOKED = "revoked"
 
 
+class OaOidcUnboundSubject(Base):
+    """A deliberately removed OA binding must not fall back to static OIDC configuration."""
+    __tablename__ = "oa_oidc_unbound_subjects"
+
+    subject: Mapped[str] = mapped_column(String(36), primary_key=True)
+
+
 class LoginSession(Base, IdMixin, TimestampMixin):
     __tablename__ = "login_sessions"
 

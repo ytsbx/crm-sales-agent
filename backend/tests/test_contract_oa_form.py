@@ -176,3 +176,16 @@ def test_native_contract_allows_incomplete_additional_party_in_draft_but_not_for
     assert form.contract_party_rows(rows, '首个主体')[1] == {'name': '', 'contact': '新联系人'}
     with pytest.raises(AppError, match='第 2 条签约主体名称'):
         form.contract_party_rows(rows, '首个主体', require_names=True)
+
+
+def test_template_version_capability_is_opt_in():
+    from app.modules.oa import client
+
+    legacy = client.template_metadata({"version": 1})
+    assert legacy == {"template_version": 1}
+    assert client.template_precondition(legacy, None) == {}
+    ready = client.template_metadata({"version": 2, "submit_preconditions": ["expected_template_version"]})
+    assert ready == {"template_version": 2, "expected_template_version": 2}
+    assert client.template_precondition(ready, 1) == {"expected_template_version": 1}
+    with pytest.raises(AppError, match="表单版本已更新"):
+        client.template_precondition(legacy, 1)

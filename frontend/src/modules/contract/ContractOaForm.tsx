@@ -49,17 +49,20 @@ export function missingContractOaField(fields: ContractOaField[], values: Record
   })
 }
 
-export default function ContractOaForm({ docId, values, onChange, onBusy, onMissing }: { docId: number; values: Record<string, unknown>; onChange: (v: Record<string, unknown>) => void; onBusy: (busy: boolean) => void; onMissing: (label: string) => void }) {
+export default function ContractOaForm({ docId, values, onChange, onBusy, onMissing, onTemplateVersion }: { docId: number; values: Record<string, unknown>; onChange: (v: Record<string, unknown>) => void; onBusy: (busy: boolean) => void; onMissing: (label: string) => void; onTemplateVersion: (version: number | undefined) => void }) {
   const query = useQuery({ queryKey: ['contract-oa-form', docId], queryFn: () => api.get<ContractOaDefinition>(`/contract-documents/${docId}/oa-form`) })
   const [uploading, setUploading] = useState(false)
   const initialized = useRef(false)
   useEffect(() => {
-    if (!query.data || initialized.current) return
+    if (!query.data || query.isFetching || initialized.current) return
     initialized.current = true
+    onTemplateVersion(query.data.expected_template_version)
     onChange(Object.fromEntries(query.data.fields.filter(field => (!field.locked || field.editable_contact) && query.data.defaults[field.id] !== undefined)
       .map(field => [field.id, query.data.defaults[field.id]])))
-  }, [query.data, onChange])
-  useEffect(() => { onBusy(query.isPending || query.isError || uploading) }, [query.isPending, query.isError, uploading, onBusy])
+  }, [query.data, query.isFetching, onChange, onTemplateVersion])
+  useEffect(() => {
+    onBusy(query.isPending || query.isError || uploading || !initialized.current)
+  }, [query.data, query.isFetching, query.isPending, query.isError, uploading, onBusy])
   const missing = query.data && missingContractOaField(query.data.fields, { ...query.data.defaults, ...values })
   useEffect(() => { onMissing(missing?.label ?? '') }, [missing?.label, onMissing])
   if (query.isPending) return <div>正在读取天初 OA 合同表单…</div>

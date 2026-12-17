@@ -89,7 +89,7 @@ class ApprovalUploads:
         return replace(payload)
 
 
-async def send_prepared_approval(session, business, row, payload, uploads: ApprovalUploads):
+async def send_prepared_approval(session, business, row, payload, uploads: ApprovalUploads, *, actor=None):
     """Commit the reservation before crossing the network. Reacquire locks before applying the receipt."""
     from app.modules.oa.evidence import prepare
     await prepare(session, business, row, payload, uploads)
@@ -116,6 +116,21 @@ async def send_prepared_approval(session, business, row, payload, uploads: Appro
             current.error = "上传期间原单状态已变化，本次未发起 OA"
             await session.commit()
             raise AppError(ErrorCode.STATUS_NOT_ALLOWED, current.error, 409)
+        if settings.identity_platform_bindings_enabled:
+            from app.modules.user.model import User
+
+            try:
+                account = (
+                    await session.get(User, current.created_by, populate_existing=True) if current.created_by else None
+                )
+                identity = await client.resolve_applicant(account, actor=actor)
+                if identity is None or str(identity) != payload.get("applicant_oa_user_id"):
+                    raise AppError(ErrorCode.FORBIDDEN, "天初 OA 员工绑定已变更，本次未发起审批", 403)
+            except AppError as exc:
+                current.status = "not_sent"
+                current.error = exc.message
+                await session.commit()
+                raise
         current.form_snapshot = payload["fields"]
         current.last_attempt_at = datetime.now(UTC)
         await session.commit()
@@ -127,6 +142,11 @@ async def send_prepared_approval(session, business, row, payload, uploads: Appro
             raise client.OaUnknownOutcome("OA 返回的审批单与本轮编号不匹配")
     except client.OaError as exc:
         _, current = await lock_receipt()
+        if exc.code == "template_version_conflict":
+            current.status = "failed"
+            current.error = client.TEMPLATE_VERSION_CHANGED
+            await session.commit()
+            raise AppError(ErrorCode.VERSION_CONFLICT, current.error, 409) from exc
         if exc.code == "external_ref_conflict":
             current.status = "needs_review"
             current.error = _REUSED_REF_MESSAGE
@@ -286,8 +306,11 @@ async def _build_payload(
     extra_fields: dict | None = None,
     uploads: ApprovalUploads | None = None,
     prepared_template: dict | None = None,
+    applicant=None,
 ) -> dict:
     template_id, template_code = _template_config()
+    if applicant is None:
+        applicant = await client.resolve_applicant(user)
     customer = await session.get(Customer, doc.customer_id)
     if customer is None or customer.deleted_at is not None:
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "合同所属客户不存在或已删除", 422)
@@ -319,7 +342,7 @@ async def _build_payload(
     record, data = await _load_contract_file(session, doc)
     upload = uploads.stage if uploads is not None else client.upload_file
     attachment = await upload(
-        client.applicant_identity(user),
+        applicant,
         record.file_name,
         data,
         record.mime_type,
@@ -351,15 +374,18 @@ async def _build_payload(
     template = prepared_template
     if template is None:
         try:
-            template = await active_template(user)
+            template = await active_template(user, applicant=applicant)
         except AppError:
             # 读不到模板不是归属部门的问题：后面 create_approval 会给出准确报错。
             template = None
-    applicant = (template or {}).get("applicant") or {}
+    applicant_profile = (template or {}).get("applicant") or {}
+    if (settings.identity_platform_bindings_enabled and applicant_profile.get("id")
+            and str(applicant_profile["id"]) != str(applicant)):
+        raise AppError(ErrorCode.VERSION_CONFLICT, "天初 OA 员工绑定已变更，请重新打开审批表单", 409)
     fields: dict = {
-        "applicant_name": applicant.get("name") or user.name,
+        "applicant_name": applicant_profile.get("name") or user.name,
         # 归属部门以天初申请人资料为准，CRM 部门表缺项时不再把空值发过去。
-        "department": applicant.get("department_name") or await _department_name(session, user),
+        "department": applicant_profile.get("department_name") or await _department_name(session, user),
         "contract_name": doc.title,
         # 合同编号：手动模式用经办人填的（没填用 CRM 编号）；规则模式由 OA 按规则生成，不回传编号
         "contract_number": ((doc.filled_data or {}).get("_contract_number") or doc.doc_no)
@@ -397,7 +423,7 @@ async def _build_payload(
         fields["contract_period_end_date"] = doc.expiry_date.isoformat()
     payload = {
         "external_ref": external_ref,
-        **client.applicant_fields(client.applicant_identity(user)),
+        **client.applicant_fields(applicant),
         "title": doc.title,
         "reason": f"合同 {doc.doc_no} 审批",
         "amount": f"{amount:.2f}" if amount is not None else "0",
@@ -407,7 +433,7 @@ async def _build_payload(
     if effective_extra:
         from app.modules.oa.contract_form import apply_extra_fields
         await apply_extra_fields(
-            session, user, doc, payload, effective_extra, uploads=uploads, template=prepared_template,
+            session, user, doc, payload, effective_extra, uploads=uploads, template=prepared_template, applicant=applicant,
         )
     if template_id:
         payload["template_id"] = template_id
@@ -425,6 +451,7 @@ async def start_contract_approval(
     counterparty_name: str,
     extra_fields: dict | None = None,
     prepared_template: dict | None = None,
+    expected_template_version: int | None = None,
 ) -> tuple[OaInstance, str]:
     """发起合同 OA 审批，返回 (行, 给用户看的结果说明)。"""
     from app.modules.user.model import User
@@ -433,7 +460,7 @@ async def start_contract_approval(
         raise AppError(ErrorCode.PARAM_ERROR, "还没配置自研 OA 对接，请联系管理员", 422)
     # 回表读取当前账号保存的天初身份。
     user = await session.get(User, current_user.id)
-    identity = client.applicant_identity(user)
+    identity = await client.resolve_applicant(user, actor=current_user)
     if not identity:
         raise AppError(ErrorCode.PARAM_ERROR, "请联系管理员为当前账号绑定天初 OA 人员后再提交", 422)
     _template_config()
@@ -454,6 +481,8 @@ async def start_contract_approval(
 
     if latest is not None and latest.status in {"failed", "not_sent", "skipped"}:
         row = latest
+        if settings.identity_platform_bindings_enabled and row.originator_user_id != str(identity):
+            raise AppError(ErrorCode.VERSION_CONFLICT, "原审批使用另一 OA 身份，请先核对原申请", 409)
         row.status = "submitting"
         row.error = None
         row.attempt_count = int(row.attempt_count or 0) + 1
@@ -481,13 +510,17 @@ async def start_contract_approval(
         session.add(row)
         await session.flush()
 
+    precondition = client.template_precondition(
+        client.template_metadata(prepared_template or {}), expected_template_version,
+    )
     uploads = ApprovalUploads()
     payload = await _build_payload(
         session, doc, user, external_ref,
         our_company=our_company, counterparty_name=counterparty_name,
-        extra_fields=extra_fields, uploads=uploads, prepared_template=prepared_template,
+        extra_fields=extra_fields, uploads=uploads, prepared_template=prepared_template, applicant=identity,
     )
-    doc, row, summary = await send_prepared_approval(session, doc, row, payload, uploads)
+    payload.update(precondition)
+    doc, row, summary = await send_prepared_approval(session, doc, row, payload, uploads, actor=current_user)
 
 
     row.instance_id = str(summary["id"])
