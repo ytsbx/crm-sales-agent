@@ -75,7 +75,7 @@ async def test_contract_delete_waits_until_approval_withdrawal():
         assert doc.deleted_at is not None
 
 
-@pytest.mark.parametrize("outcome", ["success", "unknown", "failed", "upload_unknown", "version_conflict"])
+@pytest.mark.parametrize("outcome", ["success", "unknown", "failed", "upload_unknown", "version_conflict", "managed", "managed_revoked"])
 def test_start_contract_creates_self_oa_row_and_sign_gate(tmp_path, monkeypatch, outcome):
     from sqlalchemy.orm import Session
 
@@ -95,6 +95,22 @@ def test_start_contract_creates_self_oa_row_and_sign_gate(tmp_path, monkeypatch,
         return {"id": str(uuid.uuid4()), "name": "contract.pdf", "size": 14}
 
     captured = []
+    central_subject = str(uuid.uuid4())
+    managed = outcome in {"managed", "managed_revoked"}
+    if managed:
+        from app.modules.oa import identity_platform
+
+        monkeypatch.setattr(settings, "identity_platform_bindings_enabled", True)
+        resolved = []
+
+        async def resolve(*, account_id):
+            assert account_id == 1
+            resolved.append(account_id)
+            if outcome == "managed_revoked" and len(resolved) > 1:
+                return None
+            return identity_platform.Binding(central_subject, account_id, 1)
+
+        monkeypatch.setattr(identity_platform, "resolve", resolve)
 
     async def fake_create(payload):
         assert not raw.in_transaction()
@@ -107,7 +123,11 @@ def test_start_contract_creates_self_oa_row_and_sign_gate(tmp_path, monkeypatch,
             assert payload["expected_template_version"] == 1
             raise oa_client.OaError("换版", code="template_version_conflict", status=409)
         assert "expected_template_version" not in payload
-        assert payload["applicant_dingtalk_user_id"] == "ding-user-1"
+        if managed:
+            assert payload["applicant_oa_user_id"] == central_subject
+            assert "applicant_dingtalk_user_id" not in payload
+        else:
+            assert payload["applicant_dingtalk_user_id"] == "ding-user-1"
         assert payload["attachment_ids"]
         assert "approver_dingtalk_user_id" not in payload  # 审批人由 OA 模板决定，CRM 不点名
         return {
@@ -156,7 +176,14 @@ def test_start_contract_creates_self_oa_row_and_sign_gate(tmp_path, monkeypatch,
             assert rejected.status == "failed" and rejected.instance_id is None
             return
 
-        if outcome != "success":
+        if outcome == "managed_revoked":
+            with pytest.raises(AppError) as rejected:
+                start()
+            assert rejected.value.http_status == 403
+            assert raw.query(OaInstance).one().status == "not_sent" and not captured
+            return
+
+        if outcome != "success" and not managed:
             with pytest.raises(AppError, match="结果未知" if outcome == "unknown" else "发起失败"):
                 start()
             assert raw.query(OaInstance).one().status == ("needs_review" if outcome == "unknown" else "failed")

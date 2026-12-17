@@ -120,6 +120,7 @@ class Settings(BaseSettings):
     oa_base_url: str = "http://127.0.0.1:8781"
     oa_oidc_enabled: bool = False
     oa_oidc_required: bool = False
+    identity_platform_bindings_enabled: bool = False
     oa_oidc_issuer: str = ""
     oa_oidc_client_id: str = ""
     oa_oidc_client_secret: SecretStr = SecretStr("")
@@ -127,6 +128,11 @@ class Settings(BaseSettings):
     oa_tenant_id: str = ""
     oa_sso_service_token: SecretStr = SecretStr("")
     oa_oidc_bindings: dict[str, int] = {}
+    oa_approval_read_enabled: bool = False
+    oa_approval_read_client_id: str = ""
+    oa_approval_read_client_secret: SecretStr = SecretStr("")
+    oa_approval_read_callback: str = ""
+    oa_approval_read_encryption_key: SecretStr = SecretStr("")
     oa_design_bindings: dict[str, dict] = {}
     oa_approval_evidence_templates: dict[str, dict] = {}
     oa_approval_evidence_token: SecretStr = SecretStr("")
@@ -246,10 +252,14 @@ class Settings(BaseSettings):
     erp_webhook_secret: str = ""
 
     @property
+    def requires_oa_login(self) -> bool:
+        return self.oa_oidc_required or self.identity_platform_bindings_enabled
+
+    @property
     def dingtalk_login_ready(self) -> bool:
         """「钉钉扫码登录」能不能用：凭据齐 **且** 登录自己那把闸开着。
 
-        **只看登录闸（`dingtalk_login_off`），不看审批总闸**（2026-10-14 拆开）：
+        还未启用 OA 统一登录时，钉钉登录闸（`dingtalk_login_off`）独立于审批总闸。
         两件事性质不同 —— 登录是用户自己要把自己放进来，总闸管的是
         "系统主动去打扰钉钉 / 同事"。拆开之后可以「只开登录、不开放审批」。
         """
@@ -257,6 +267,7 @@ class Settings(BaseSettings):
             self.dingtalk_app_key
             and self.dingtalk_app_secret
             and not self.dingtalk_login_off
+            and not self.requires_oa_login
         )
 
     @property

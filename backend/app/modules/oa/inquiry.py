@@ -238,7 +238,7 @@ async def submission_prefill(session: AsyncSession, inquiry) -> dict[str, str]:
     return {key: value for key, value in values.items() if value}
 
 
-async def _attachments(session: AsyncSession, user, inquiry: CustomInquiry, file_ids: list[int], *, images: bool = False, max_count: int = 30, uploads=None) -> list[dict]:
+async def _attachments(session: AsyncSession, user, inquiry: CustomInquiry, file_ids: list[int], *, images: bool = False, max_count: int = 30, uploads=None, applicant=None) -> list[dict]:
     if not file_ids and not images:
         return []
     # B10-02：附件挂载类型与钉钉侧共用同一份配置（`inquiry_file_business_type`），
@@ -269,13 +269,15 @@ async def _attachments(session: AsyncSession, user, inquiry: CustomInquiry, file
         raise AppError(ErrorCode.PARAM_ERROR, "所选附件不属于这条询价，请重新选择", 422)
     upload = uploads.stage if uploads is not None else client.upload_file
     uploaded = []
+    if file_ids and applicant is None:
+        applicant = await client.resolve_applicant(user)
     for file_id in file_ids:
         record = by_id[file_id]
         path = absolute_path(record.object_key)
         if not path.is_file() or path.stat().st_size != record.size:
             raise AppError(ErrorCode.PARAM_ERROR, f"附件「{record.file_name}」缺失或不完整，请重新上传", 422)
         uploaded.append(await upload(
-            client.applicant_identity(user), record.file_name, path if uploads is not None else path.read_bytes(), record.mime_type
+            applicant, record.file_name, path if uploads is not None else path.read_bytes(), record.mime_type
         ))
     return uploaded
 
@@ -312,7 +314,7 @@ async def start_inquiry_approval(session: AsyncSession, current_user, inquiry: C
     if not client.configured():
         raise AppError(ErrorCode.PARAM_ERROR, "还没配置自研 OA 对接，请联系管理员", 422)
     user = await session.get(User, current_user.id)
-    applicant = client.applicant_identity(user)
+    applicant = await client.resolve_applicant(user, actor=current_user)
     if not applicant:
         raise AppError(ErrorCode.PARAM_ERROR, "请联系管理员为当前账号绑定天初 OA 人员后再提交", 422)
     template_id = _template_id()
@@ -338,6 +340,8 @@ async def start_inquiry_approval(session: AsyncSession, current_user, inquiry: C
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, '只有已驳回或已撤回的审批可以重新提交', 409)
     if latest is not None and latest.status in {'failed', 'not_sent', 'skipped'}:
         row = latest
+        if settings.identity_platform_bindings_enabled and row.originator_user_id != str(applicant):
+            raise AppError(ErrorCode.VERSION_CONFLICT, "原审批使用另一 OA 身份，请先核对原申请", 409)
         row.status = 'submitting'
         row.error = None
         row.attempt_count = int(row.attempt_count or 0) + 1
@@ -402,8 +406,8 @@ async def start_inquiry_approval(session: AsyncSession, current_user, inquiry: C
     )
     selected_files = list(getattr(payload, "attachment_file_ids", []) or [])
     image_ids = [str(item["id"]) for item in await _attachments(
-        session, user, inquiry, [], images=True, max_count=min(9 if native else 30, 30-len(set(selected_files))), uploads=uploads)]
-    file_ids = [str(item["id"]) for item in await _attachments(session, user, inquiry, selected_files, uploads=uploads)]
+        session, user, inquiry, [], images=True, max_count=min(9 if native else 30, 30-len(set(selected_files))), uploads=uploads, applicant=applicant)]
+    file_ids = [str(item["id"]) for item in await _attachments(session, user, inquiry, selected_files, uploads=uploads, applicant=applicant)]
     attachment_ids = list(dict.fromkeys(image_ids + file_ids))
     if native:
         fields = native_inquiry_fields(fields, identity, quoter, image_ids, file_ids)
@@ -421,7 +425,7 @@ async def start_inquiry_approval(session: AsyncSession, current_user, inquiry: C
         "fields": fields,
         "attachment_ids": attachment_ids,
     }
-    inquiry, row, summary = await send_prepared_approval(session, inquiry, row, payload_data, uploads)
+    inquiry, row, summary = await send_prepared_approval(session, inquiry, row, payload_data, uploads, actor=current_user)
 
     row.instance_id = str(summary["id"])
     row.status = _map_status(summary.get("status"))

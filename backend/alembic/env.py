@@ -50,6 +50,7 @@ config.set_main_option("sqlalchemy.url", settings.database_url)
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
+from app.modules.oa import approval_read_state  # noqa: F401
 from app.modules.oa.result_archive import history as oa_result_history
 
 target_metadata = [Base.metadata, oa_result_history.metadata]

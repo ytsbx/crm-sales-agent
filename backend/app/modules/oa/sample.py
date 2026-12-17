@@ -57,8 +57,9 @@ SOURCE_IDS = {"applicant": "applicant_name", "production_unit": "maker_unit", "d
               "points": "score", "sample_details": "sample_items", "requirements": "sample_note"}
 
 
-async def native_form(account):
-    applicant = client.applicant_identity(account)
+async def native_form(account, *, applicant=None, actor=None):
+    if applicant is None:
+        applicant = await client.resolve_applicant(account, actor=actor)
     if not applicant:
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "请先对应天初 OA 申请人员", 422)
     try:
@@ -114,7 +115,7 @@ async def _department_name(session: AsyncSession, user) -> str:
 
 
 async def _selected_detail_files(session: AsyncSession, user, sample: SampleRequest,
-                                 file_ids: list[int], *, uploads=None) -> list[dict]:
+                                 file_ids: list[int], *, uploads=None, applicant=None) -> list[dict]:
     """上传经办人自己填好并选择的《样品明细明细表》，不再由 CRM 生成 Excel。"""
     ids = list(dict.fromkeys(int(item) for item in file_ids))
     if not ids:
@@ -128,6 +129,8 @@ async def _selected_detail_files(session: AsyncSession, user, sample: SampleRequ
     by_id = {row.id: row for row in rows}
     if set(by_id) != set(ids):
         raise AppError(ErrorCode.PARAM_ERROR, "所选样品明细表不属于当前打样单，请重新选择", 422)
+    if applicant is None:
+        applicant = await client.resolve_applicant(user)
     upload = uploads.stage if uploads is not None else client.upload_file
     attachments = []
     for file_id in ids:
@@ -137,7 +140,7 @@ async def _selected_detail_files(session: AsyncSession, user, sample: SampleRequ
             raise AppError(ErrorCode.PARAM_ERROR, f"样品明细表「{row.file_name}」缺失或不完整，请重新上传", 422)
         try:
             attachments.append(await upload(
-                client.applicant_identity(user), row.file_name,
+                applicant, row.file_name,
                 path if uploads is not None else path.read_bytes(), row.mime_type,
             ))
         except (client.OaError, OSError) as exc:
@@ -145,7 +148,7 @@ async def _selected_detail_files(session: AsyncSession, user, sample: SampleRequ
     return attachments
 
 
-async def _attachments(session: AsyncSession, user, sample: SampleRequest, payload_fields: dict, *, uploads=None) -> list[dict]:
+async def _attachments(session: AsyncSession, user, sample: SampleRequest, payload_fields: dict, *, uploads=None, applicant=None) -> list[dict]:
     """把打样申请表 + 随单资料上传到 OA，返回附件元数据。"""
     from app.modules.sample.application_form import render_application_form, TEMPLATE_FILENAME
     from app.modules.sample.oa_content import submission_summary, validated_sample_details
@@ -212,14 +215,16 @@ async def _attachments(session: AsyncSession, user, sample: SampleRequest, paylo
         )
     except ValueError as exc:
         raise AppError(ErrorCode.PARAM_ERROR, str(exc), 422) from exc
+    if applicant is None:
+        applicant = await client.resolve_applicant(user)
     upload = uploads.stage if uploads is not None else client.upload_file
     try:
         attachments = [await upload(
-            client.applicant_identity(user), TEMPLATE_FILENAME, content,
+            applicant, TEMPLATE_FILENAME, content,
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         )]
         for filename, path in prepared:
-            attachments.append(await upload(client.applicant_identity(user), filename, path if uploads is not None else path.read_bytes()))
+            attachments.append(await upload(applicant, filename, path if uploads is not None else path.read_bytes()))
     except (client.OaError, OSError) as exc:
         raise AppError(ErrorCode.EXTERNAL_ERROR, f"打样资料未能上传到 OA，尚未发起审批：{exc}", 502) from exc
     return attachments
@@ -235,7 +240,7 @@ async def start_sample_approval(
     if not client.configured():
         raise AppError(ErrorCode.PARAM_ERROR, "还没配置自研 OA 对接，请联系管理员", 422)
     user = await session.get(User, current_user.id)
-    identity = client.applicant_identity(user)
+    identity = await client.resolve_applicant(user, actor=current_user)
     if not identity:
         raise AppError(ErrorCode.PARAM_ERROR, "请联系管理员为当前账号绑定天初 OA 人员后再提交", 422)
     template_id = _template_id()
@@ -251,7 +256,7 @@ async def start_sample_approval(
         return latest, "这张打样单的 OA 审批已经通过"
 
     native = settings.oa_sample_template_code.strip() == SOURCE_CODE
-    native_options = await native_form(user) if native else None
+    native_options = await native_form(user, applicant=identity) if native else None
     precondition = client.template_precondition(native_options or {}, expected_template_version)
     # 归属部门以天初申请人资料为准：天初里每位申请人都有完整部门，
     # CRM 的部门表可能没有对应项，不能因此挡住提交。
@@ -286,9 +291,9 @@ async def start_sample_approval(
     uploads = ApprovalUploads()
     if native:
         attachments = await _selected_detail_files(
-            session, user, sample, sample_detail_file_ids or [], uploads=uploads)
+            session, user, sample, sample_detail_file_ids or [], uploads=uploads, applicant=identity)
     else:
-        attachments = await _attachments(session, user, sample, {**payload_fields, **fields}, uploads=uploads)
+        attachments = await _attachments(session, user, sample, {**payload_fields, **fields}, uploads=uploads, applicant=identity)
     attachment_ids = [str(item["id"]) for item in attachments]
     if not attachment_ids:
         raise AppError(ErrorCode.REQUIRED_FIELD_MISSING, "打样申请表未上传成功，请重试", 422)
@@ -304,7 +309,7 @@ async def start_sample_approval(
         "fields": fields,
         "attachment_ids": attachment_ids,
     }
-    sample, row, summary = await send_prepared_approval(session, sample, row, payload, uploads)
+    sample, row, summary = await send_prepared_approval(session, sample, row, payload, uploads, actor=current_user)
 
     row.instance_id = str(summary["id"])
     row.status = _map_status(summary.get("status"))

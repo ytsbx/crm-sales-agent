@@ -23,6 +23,7 @@ from app.core.response import ok
 from app.modules.dingtalk import service as svc
 from app.modules.oa import client as oa_client
 from app.modules.oa import inquiry as oa_inquiry
+from app.modules.oa.identity_platform import require_local_binding_management
 from app.modules.dingtalk.model import OaInstance, allowed_actions
 
 router = APIRouter(tags=["DingTalk"])
@@ -306,7 +307,8 @@ async def resolve_oa_instance(
     await ensure_oa_type_scope(session, user, row)
     if _legacy_contract_readonly(row):
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "历史钉钉合同审批仅供查看，新合同审批请使用天初 OA", 409)
-    if app_settings.dingtalk_push_off and getattr(row, "provider", "dingtalk") != "self_oa":
+    if (app_settings.dingtalk_push_off or app_settings.identity_platform_bindings_enabled
+            ) and getattr(row, "provider", "dingtalk") != "self_oa":
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "历史审批仅供查看，新审批请使用天初 OA", 409)
 
     if getattr(row, "provider", None) == "self_oa" and payload.action == "resend":
@@ -484,7 +486,7 @@ async def sync_oa_instance(
         )
         await session.commit()
         return ok(oa_service.serialize(row), '已查询 OA 最新记录')
-    if app_settings.dingtalk_push_off:
+    if app_settings.dingtalk_push_off or app_settings.identity_platform_bindings_enabled:
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, '历史审批仅供查看，新审批请使用天初 OA', 422)
     if not row.instance_id:
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, '尚无钉钉审批单，请先核对提交状态', 422)
@@ -548,6 +550,10 @@ async def withdraw_oa_instance(
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, f"当前审批状态为「{row.status}」，不能撤回", 422)
     if getattr(row, "provider", "dingtalk") == "self_oa":
         from app.modules.oa import service as oa_service
+        if app_settings.identity_platform_bindings_enabled:
+            account = await session.get(User, user.id)
+            if not await oa_client.resolve_applicant(account, actor=user):
+                raise AppError(ErrorCode.FORBIDDEN, "请先在天初 OA 绑定当前 CRM 账号", 403)
         row = await oa_service.withdraw_self_oa_row(session, row, "CRM 撤回 OA 审批")
         await ensure_oa_type_scope(session, user, row)
         await write_audit(
@@ -557,7 +563,7 @@ async def withdraw_oa_instance(
         )
         await session.commit()
         return ok(svc.serialize(row), "已撤回 OA 审批")
-    if app_settings.dingtalk_push_off:
+    if app_settings.dingtalk_push_off or app_settings.identity_platform_bindings_enabled:
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "历史审批仅供查看，新审批请使用天初 OA", 422)
     account = await session.get(User, user.id)
     bound_id = account.dingtalk_userid if account else None
@@ -630,6 +636,7 @@ async def sync_dingtalk_users(
     需要 `settings:manage` 权限：这是管理员动作，
     而且界面就挂在系统设置里。
     """
+    require_local_binding_management()
     result = await svc.sync_users(session)
     if result.get("disabled"):
         # 登录和审批都关闭时，没有读取通讯录或写入绑定。
@@ -743,6 +750,7 @@ async def list_oa_members(
     user: CurrentUser = Depends(_require_oa_account_admin),
     session: AsyncSession = Depends(get_db),
 ):
+    require_local_binding_management()
     from app.modules.user.model import User
 
     members, _ = await _oa_directory()
@@ -764,6 +772,7 @@ async def set_oa_binding(
     user: CurrentUser = Depends(_require_oa_account_admin),
     session: AsyncSession = Depends(get_db),
 ):
+    require_local_binding_management()
     from app.modules.user import service as users
     from app.modules.user.model import User
 
@@ -780,6 +789,13 @@ async def set_oa_binding(
     old = account.oa_user_id
     old_department_id = account.department_id
     await _save_oa_binding(session, account, identity)
+    if old and old != identity:
+        from app.modules.auth.model import OaOidcUnboundSubject
+        from app.modules.auth.session import revoke_user_sessions
+
+        if await session.get(OaOidcUnboundSubject, old) is None:
+            session.add(OaOidcUnboundSubject(subject=old))
+        await revoke_user_sessions(session, user_id, reason="oa_unbound", oa_subject=old)
     oa_department_id = str(member.get("department_id") or "") if member else ""
     if oa_department_id:
         department, _ = await svc.ensure_oa_department(session, departments, oa_department_id)
@@ -800,6 +816,7 @@ async def provision_oa_user(
     user: CurrentUser = Depends(_require_oa_account_admin),
     session: AsyncSession = Depends(get_db),
 ):
+    require_local_binding_management()
     from app.modules.user import service as users
 
     members, departments = await _oa_directory()
@@ -831,6 +848,7 @@ async def list_dingtalk_members(
     session: AsyncSession = Depends(get_db),
 ):
     """给「新建用户」用的天初 OA 人员列表，只列尚未绑定 CRM 的人员。"""
+    require_local_binding_management()
     from app.modules.user.model import User
 
     users, _departments = await _oa_directory()
@@ -857,6 +875,7 @@ async def provision_dingtalk_user(
     session: AsyncSession = Depends(get_db),
 ):
     """用天初 OA 身份建 CRM 账号：自动带姓名和所在部门，角色由管理员选。"""
+    require_local_binding_management()
     from app.modules.user import service as user_service
     from app.modules.user.model import User
 
@@ -956,7 +975,7 @@ async def _submission_options(session, selected_quote_owner=None, *, applicant=N
                 session, applicant, inquiry, "天初 OA 对接还没完成，可先保存草稿；请联系管理员"))
         from app.modules.user.model import User
         account = await session.get(User, applicant.id) if applicant is not None else None
-        identity = oa_client.applicant_identity(account)
+        identity = await oa_client.resolve_applicant(account, actor=applicant)
         if not identity:
             return ok(await _fallback_submission_options(
                 session, applicant, inquiry,
@@ -993,7 +1012,7 @@ async def _submission_options(session, selected_quote_owner=None, *, applicant=N
             "template_fields": template["fields"],
             "message": "" if enabled else "天初 OA 模板缺少可选的对接报价员或申请人部门，请联系管理员",
         })
-    if app_settings.dingtalk_push_off:
+    if app_settings.dingtalk_push_off or app_settings.identity_platform_bindings_enabled:
         return ok(await _fallback_submission_options(
             session, applicant, inquiry, "尚未配置天初 OA 询价审批，可先保存草稿"))
     from app.modules.settings.service import get_setting

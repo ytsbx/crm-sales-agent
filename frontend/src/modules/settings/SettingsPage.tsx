@@ -1,4 +1,5 @@
 import PersonalProfilePanel from './PersonalProfilePanel'
+import { useAuthStore } from '../../shared/store/auth'
 import UnratedRulesPanel from './UnratedRulesPanel'
 import AutoTaskRulesPanel from './AutoTaskRulesPanel'
 import { customerRuleLevelLabel } from '../../shared/customer-level'
@@ -617,6 +618,8 @@ export default function SettingsPage() {
   // 支持深链：/settings?tab=rules
   const [searchParams, setSearchParams] = useSearchParams()
   const { can, isAdmin } = usePermissions()
+  const identityPlatformEnabled = useAuthStore((state) => state.user?.identity_platform_bindings_enabled)
+  const canManageLocalOaBinding = isAdmin && identityPlatformEnabled === false
   const canManageUsers = can('user:manage')
   const canManageSettings = can('settings:manage')
   const canManageTags = can('customer:view') && can('customer:update')
@@ -1036,7 +1039,7 @@ export default function SettingsPage() {
   const oaMembersQuery = useQuery({
     queryKey: ['settings-oa-members'],
     queryFn: listOaMembers,
-    enabled: isAdmin && ((userModal && !userEditTarget) || Boolean(oaBindingTarget)),
+    enabled: canManageLocalOaBinding && ((userModal && !userEditTarget) || Boolean(oaBindingTarget)),
     staleTime: 60_000,
   })
 
@@ -1068,7 +1071,7 @@ export default function SettingsPage() {
 
   const userSaveMutation = useMutation<{ id: number }, Error, void>({
     mutationFn: () => {
-      if (!userEditTarget && userForm.oa_user_id) {
+      if (canManageLocalOaBinding && !userEditTarget && userForm.oa_user_id) {
         // 选了天初身份：姓名和部门由通讯录决定，后端会在缺部门时按需补建。
         return provisionOaUser({
           oa_user_id: userForm.oa_user_id,
@@ -1096,7 +1099,7 @@ export default function SettingsPage() {
       })
     },
     onSuccess: () => {
-      Toast.success(userEditTarget ? '用户已保存' : userForm.oa_user_id ? '已按天初 OA 身份创建 CRM 账号' : '用户已创建')
+      Toast.success(userEditTarget ? '用户已保存' : canManageLocalOaBinding && userForm.oa_user_id ? '已按天初 OA 身份创建 CRM 账号' : '用户已创建')
       setUserModal(false)
       refreshUsers()
       void queryClient.invalidateQueries({ queryKey: ['settings-oa-members'] })
@@ -1364,7 +1367,7 @@ export default function SettingsPage() {
           >
             编辑
           </Button>
-          {isAdmin && (
+          {canManageLocalOaBinding && (
             <Button theme="borderless" size="small" onClick={() => {
               setOaBindingTarget(record)
               setSelectedOaMember(record.oa_user_id ?? null)
@@ -1658,9 +1661,11 @@ export default function SettingsPage() {
                   optionList={deptOptions}
                 />
                 <div style={{ flex: 1 }} />
-                <Popconfirm title="确认同步钉钉账号？" content="系统会从钉钉通讯录匹配已有的 CRM 账号，用于钉钉扫码登录" onConfirm={() => dtSyncMutation.mutate()}>
-                  <Button loading={dtSyncMutation.isPending}>同步钉钉账号</Button>
-                </Popconfirm>
+                {identityPlatformEnabled === false && (
+                  <Popconfirm title="确认同步钉钉账号？" content="系统会从钉钉通讯录匹配已有的 CRM 账号，用于钉钉扫码登录" onConfirm={() => dtSyncMutation.mutate()}>
+                    <Button loading={dtSyncMutation.isPending}>同步钉钉账号</Button>
+                  </Popconfirm>
+                )}
                 <Popconfirm
                   title="按天初 OA 部门覆盖现有账号归属？"
                   content="只改部门，不改角色。数据范围是「本部门」的账号，可见数据会跟着部门变化，请核对结果"
@@ -2393,7 +2398,7 @@ export default function SettingsPage() {
 
       <Modal
         title="钉钉账号同步"
-        visible={dtSyncVisible}
+        visible={identityPlatformEnabled === false && dtSyncVisible}
         onCancel={() => setDtSyncVisible(false)}
         footer={
           <Button theme="solid" onClick={() => setDtSyncVisible(false)}>
@@ -2488,7 +2493,7 @@ export default function SettingsPage() {
 
       <Modal
         title={`绑定天初 OA 人员 · ${oaBindingTarget?.name ?? ''}`}
-        visible={Boolean(oaBindingTarget)}
+        visible={canManageLocalOaBinding && Boolean(oaBindingTarget)}
         onCancel={() => setOaBindingTarget(null)}
         onOk={() => {
           if (oaBindingTarget) oaBindingMutation.mutate({ userId: oaBindingTarget.id, oaUserId: selectedOaMember })
@@ -2542,7 +2547,7 @@ export default function SettingsPage() {
         okText="保存"
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          {isAdmin && !userEditTarget && (
+          {canManageLocalOaBinding && !userEditTarget && (
             <div>
               <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 4 }}>
                 天初 OA 身份（可选）
@@ -2586,7 +2591,7 @@ export default function SettingsPage() {
               <FormLabel required style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>姓名</FormLabel>
               <Input
                 value={userForm.name}
-                disabled={Boolean(userForm.oa_user_id)}
+                disabled={canManageLocalOaBinding && Boolean(userForm.oa_user_id)}
                 onChange={(value) => setUserForm({ ...userForm, name: value })}
               />
             </div>
@@ -2623,11 +2628,11 @@ export default function SettingsPage() {
               不会把库里已有的手机号顺手清空。 */}
           <div>
             <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginBottom: 4 }}>
-              部门{userForm.oa_user_id || userEditTarget?.department_managed_by_oa ? '（以天初 OA 为准）' : ''}
+              部门{(canManageLocalOaBinding && userForm.oa_user_id) || userEditTarget?.department_managed_by_oa ? '（以天初 OA 为准）' : ''}
             </div>
             {userEditTarget?.department_managed_by_oa ? (
               <Input readOnly value={userEditTarget.department || '未设置部门'} />
-            ) : userForm.oa_user_id ? (
+            ) : canManageLocalOaBinding && userForm.oa_user_id ? (
               <Input readOnly value={userForm.oa_department || '天初 OA 身份未设部门'} />
             ) : (
               <Select

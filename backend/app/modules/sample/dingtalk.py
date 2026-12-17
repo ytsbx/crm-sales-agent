@@ -183,7 +183,7 @@ async def display_options(session, user, *, self_oa_only=False):
     try:
         if self_oa_available() and settings.oa_sample_template_code.strip() == oa_sample.SOURCE_CODE:
             from app.modules.user.model import User
-            options = await oa_sample.native_form(await session.get(User, user.id))
+            options = await oa_sample.native_form(await session.get(User, user.id), actor=user)
         else:
             options,_=await template(session,for_display=True,self_oa_only=self_oa_only)
     except AppError as error:

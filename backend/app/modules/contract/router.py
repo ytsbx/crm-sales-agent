@@ -40,7 +40,6 @@ async def start_oa_contract_approval(
     session: AsyncSession = Depends(get_db),
 ):
     """发起自研 OA 合同审批；审批在 OA 完成，CRM 负责同步与回签。"""
-    from app.modules.oa import client as oa_client
     from app.modules.oa import service as oa_service
 
     prepared_template = None
@@ -53,9 +52,7 @@ async def start_oa_contract_approval(
         if draft.status != "draft":
             raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "只有待签草稿合同可以发起审批", 422)
         account = await session.get(User, user.id)
-        if not oa_client.applicant_identity(account):
-            raise AppError(ErrorCode.PARAM_ERROR, "请联系管理员为当前账号绑定天初 OA 人员后再提交", 422)
-        prepared_template = await active_template(account)
+        prepared_template = await active_template(account, actor=user)
     doc = await svc.get_doc_or_404(session, doc_id, for_update=True, protect_transfer=True)
     await _ensure_doc_in_scope(session, user, doc)
     if doc.status != "draft":
@@ -111,7 +108,7 @@ async def withdraw_contract_oa_approval(
         from app.modules.oa import service as oa_service
         from app.modules.user.model import User
         actor = await session.get(User, user.id)
-        if not oa_client.owns_approval(actor, row):
+        if not await oa_client.owns_approval(actor, row, actor=user):
             raise AppError(ErrorCode.FORBIDDEN, "请由该 OA 审批的发起人先撤回，确认后再作废合同", 403)
         row = await oa_service.withdraw_contract_row(session, row, "CRM 撤回合同审批")
         await _ensure_doc_in_scope(session, user, doc)
@@ -378,10 +375,8 @@ async def contract_oa_field_options(
     from app.modules.user.model import User
 
     account = await session.get(User, user.id)
-    if not oa_client.applicant_identity(account):
-        return ok({"fields": [], "message": "当前账号还没绑定天初 OA，上传后可先保存，审批前再补字段"})
     try:
-        template = await active_template(account)
+        template = await active_template(account, actor=user)
     except AppError as exc:
         return ok({"fields": [], "message": exc.message})
     return ok({**oa_client.template_metadata(template), "fields": form_fields(template),

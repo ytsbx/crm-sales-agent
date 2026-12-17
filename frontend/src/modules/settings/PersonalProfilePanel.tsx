@@ -67,7 +67,7 @@ export default function PersonalProfilePanel() {
   return (
     <div className="settings-profile">
       <SectionCard title="我的信息" className="settings-profile-info" extra={
-        <Button theme="outline" onClick={() => setAccountOpen(true)}>修改登录名或密码</Button>
+        user && !user.oa_embedded && <Button theme="outline" onClick={() => setAccountOpen(true)}>修改登录名或密码</Button>
       }>
         <div className="settings-profile-facts">
           <Row label="姓名" value={user?.name ?? '-'} />
@@ -86,11 +86,11 @@ export default function PersonalProfilePanel() {
           />
         </div>
         <div style={{ marginTop: 10, fontSize: 12, color: 'var(--crm-text-3)' }}>
-          {user?.initial_password_pending ? '请尽快修改初始密码' : '姓名、部门和角色由管理员维护'}
+          {user?.initial_password_pending && !user.oa_embedded ? '请尽快修改初始密码' : '姓名、部门和角色由管理员维护'}
         </div>
       </SectionCard>
 
-      {accountOpen && <PersonalAccountPanel onClose={() => setAccountOpen(false)} />}
+      {accountOpen && !user?.oa_embedded && <PersonalAccountPanel onClose={() => setAccountOpen(false)} />}
 
       {user?.roles.some((role) => surveyLinkRoles.includes(role)) && <SurveyLinkPanel />}
 

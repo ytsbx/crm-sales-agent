@@ -4,7 +4,7 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.auth_host_guard import auth_callback_host_guard
@@ -17,6 +17,7 @@ from app.modules.approval.rules_router import router as approval_rules_router
 from app.modules.analytics.router import live_router as analytics_router
 from app.modules.analytics.planning_router import router as sales_planning_router
 from app.modules.agent.router import router as agent_router
+from app.modules.oa.approval_read_router import router as oa_approval_read_router
 from app.modules.oa.archive_access import configure_archive_access, router as oa_archive_router
 from app.modules.oa.metric_router import router as oa_metrics_router
 from app.modules.oa.tasks import router as oa_tasks_router
@@ -82,6 +83,7 @@ class DingTalkAuthorizationAccessLog(logging.Filter):
             if path in {
                 f'{settings.api_prefix}/auth/dingtalk/callback',
                 f'{settings.api_prefix}/auth/dingtalk/oa-authorize',
+                f'{settings.api_prefix}/oa/approval-read/callback',
             }:
                 record.args = (*args[:2], path, *args[3:])
         return True
@@ -147,11 +149,21 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+@app.middleware("http")
+async def protect_approval_read_responses(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith(f"{settings.api_prefix}/oa/approval-read/"):
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
+    return response
+
+
 register_exception_handlers(app)
 
 app.include_router(oa_tasks_router)
 app.include_router(oa_metrics_router)
 app.include_router(oa_archive_router)
+app.include_router(oa_approval_read_router, prefix=settings.api_prefix)
 app.include_router(auth_router, prefix=settings.api_prefix)
 # 注意顺序：/customers/export 必须注册在 /customers/{id} 之前，
 # 否则会被动态路由抢先匹配（这个坑在 /products/for-pricing 上踩过一次）

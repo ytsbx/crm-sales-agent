@@ -67,9 +67,10 @@ def source_defaults(template, defaults):
             and (field['id'] != 'file_category' or mapped['file_category'] in field.get('options', []))}
 
 
-async def active_template(user):
+async def active_template(user, *, applicant=None, actor=None):
     identity, code = service._template_config()
-    applicant = client.applicant_identity(user)
+    if applicant is None:
+        applicant = await client.resolve_applicant(user, actor=actor)
     if not applicant:
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "请联系管理员为当前账号绑定天初 OA 人员", 422)
     try:
@@ -95,7 +96,7 @@ async def submission_form(session, actor, doc):
     from app.modules.user.model import User
     from app.modules.oa.inquiry import _department_name
     user = await session.get(User, actor.id)
-    template = await active_template(user)
+    template = await active_template(user, actor=actor)
     # 归属部门以天初为准：天初里每位申请人都有完整部门，CRM 的部门表可能没有对应项。
     identity = template.get('applicant') or {}
     department = identity.get('department_name') or await _department_name(session, user)
@@ -134,8 +135,8 @@ async def submission_form(session, actor, doc):
             'people': template.get('people', [])}
 
 
-async def apply_extra_fields(session, user, doc, payload, extras, *, uploads=None, template=None):
-    template = template if template is not None else await active_template(user)
+async def apply_extra_fields(session, user, doc, payload, extras, *, uploads=None, template=None, applicant=None):
+    template = template if template is not None else await active_template(user, applicant=applicant)
     definitions = {f['id']: f for f in template['fields']}
     editable_parties = set(PARTIES) & set(definitions) if template.get('code') == SOURCE_CODE else set()
     invalid = set(extras) - ((set(definitions) - locked_fields(template)) | editable_parties)
@@ -156,14 +157,16 @@ async def apply_extra_fields(session, user, doc, payload, extras, *, uploads=Non
             if {row.id for row in rows} != set(ids):
                 raise AppError(ErrorCode.PARAM_ERROR, '所选附件不属于当前合同', 422)
             attachments = []
+            if rows and applicant is None:
+                applicant = await client.resolve_applicant(user)
             for row in rows:
                 path = absolute_path(row.object_key)
                 if not path.is_file() or path.stat().st_size != row.size:
                     raise AppError(ErrorCode.PARAM_ERROR, '合同附件缺失或不完整，请重新上传', 422)
                 if uploads is None:
-                    saved = await client.upload_file(client.applicant_identity(user), row.file_name, path.read_bytes(), row.mime_type)
+                    saved = await client.upload_file(applicant, row.file_name, path.read_bytes(), row.mime_type)
                 else:
-                    saved = await uploads.stage(client.applicant_identity(user), row.file_name, path, row.mime_type)
+                    saved = await uploads.stage(applicant, row.file_name, path, row.mime_type)
                 attachments.append(str(saved['id']))
             payload['attachment_ids'].extend(attachments)
             value = attachments

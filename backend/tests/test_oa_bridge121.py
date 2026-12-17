@@ -27,6 +27,11 @@ pytestmark = pytest.mark.anyio
     "case",
     [
         "ok",
+        "native",
+        "embedded",
+        "managed_browser",
+        "managed_embedded",
+        "managed_unbound",
         "state",
         "nonce",
         "issuer",
@@ -40,9 +45,13 @@ pytestmark = pytest.mark.anyio
         "signature",
     ],
 )
-async def test_login(monkeypatch, case):
+async def test_login(monkeypatch, db_session, case):
     issuer, tenant, subject = "https://oa.invalid", str(uuid4()), str(uuid4())
+    managed = case.startswith("managed_")
+    embedded = case in {"embedded", "managed_embedded", "managed_unbound"}
+    target = "/workbench" if case in {"managed_browser", "managed_unbound"} else "/tasks/7"
     for k, v in dict(
+        identity_platform_bindings_enabled=managed,
         oa_oidc_enabled=True,
         oa_oidc_client_id="crm-web-test",
         oa_oidc_issuer=issuer,
@@ -50,7 +59,7 @@ async def test_login(monkeypatch, case):
         oa_sso_service_token=SecretStr("s05"),
         oa_tenant_id=tenant,
         oa_oidc_callback="https://crm.invalid/sso/callback",
-        oa_oidc_bindings={f"{issuer}|{tenant}|{subject}": 123},
+        oa_oidc_bindings={} if case == "native" else {f"{issuer}|{tenant}|{subject}": 123},
     ).items():
         monkeypatch.setattr(cfg, k, v)
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
@@ -94,7 +103,14 @@ async def test_login(monkeypatch, case):
             )
         elif req.url.path == "/keys":
             body = dict(keys=[dict(public, kid="1")])
+        elif req.url.path == "/api/v1/identity-platform/bindings/resolve/":
+            assert managed and req.headers["authorization"] == "Bearer s05"
+            assert json.loads(req.content) == {"client_id": "crm-web-test", "subject": subject}
+            if case == "managed_unbound":
+                return httpx.Response(404, json={"detail": "no new binding"})
+            body = {"subject": subject, "account_id": "124", "revision": 3}
         else:
+            assert case != "managed_unbound"
             assert req.url.path == "/api/v1/sso/session-check"
             assert req.headers["authorization"] == "Bearer s05"
             assert json.loads(req.content)["subject"] == subject
@@ -113,15 +129,27 @@ async def test_login(monkeypatch, case):
         return httpx2.Response(200, json=result.json())
 
     monkeypatch.setattr(httpx2.AsyncHTTPTransport, "handle_async_request", exchange)
-    response = await oidc.start("/tasks/7")
+    response = await oidc.start(target, embedded=embedded)
     query = parse_qs(urlsplit(response.headers["location"]).query)
     assert query["code_challenge_method"] == ["S256"]
     request = NS(cookies={oidc.COOKIE: response.headers["set-cookie"].split(";")[0].split("=", 1)[1]})
-    call = oidc.exchange(request, "code", "wrong" if case == "state" else query["state"][0])
-    if case == "ok":
+    from app.modules.auth.model import OaOidcUnboundSubject
+    from app.modules.user.model import User
+
+    OaOidcUnboundSubject.__table__.create(db_session.get_bind(), checkfirst=True)
+    db_session.add(User(id=123, name="OIDC", username="oidc", password_hash="synthetic",
+                        oa_user_id=subject if case == "native" or managed else None))
+    if managed:
+        db_session.add(User(id=124, name="OA 平台", username="managed", password_hash="synthetic"))
+    db_session.flush()
+    call = oidc.exchange(SyncSessionAsAsync(db_session), request, "code",
+                         "wrong" if case == "state" else query["state"][0])
+    if case in {"ok", "native", "embedded", "managed_browser", "managed_embedded"}:
         user, identity, path = await call
-        assert (user, path) == (123, "/tasks/7")
+        assert (user, path) == (124 if managed else 123, target)
         assert identity["subject"] == subject
+        assert identity.get("embedded", False) is embedded
+        assert identity.get("platform_binding_revision") == (3 if managed else None)
     else:
         with pytest.raises(AppError) as err:
             await call
@@ -305,7 +333,7 @@ async def test_two_devices(db_session, monkeypatch):
     b = await open_session(db, 7, oa_identity={"sid": "b"})
     revoked = {"a"}
 
-    async def check(identity, user_id):
+    async def check(session, identity, user_id):
         if identity["sid"] in revoked:
             raise oidc.denied()
 

@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import write_audit
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.deps import CurrentUser, client_ip, require_permission
 from app.core.errors import AppError, ErrorCode
@@ -89,7 +90,7 @@ async def list_users(
                 department_name=dept_map.get(row.department_id) if row.department_id else None,
                 roles=role_map.get(row.id, []),
             ),
-            **({"oa_user_id": row.oa_user_id} if is_admin else {}),
+            **({"oa_user_id": row.oa_user_id} if is_admin and not settings.identity_platform_bindings_enabled else {}),
         }
         for row in rows
     ]
