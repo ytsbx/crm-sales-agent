@@ -59,7 +59,7 @@ async def verified_totals(session, rows, payload):
         return {}
     bills = {r.io_id: r for r in (await session.scalars(select(JstFreightBill).where(
         JstFreightBill.io_id.in_([b.io_id for b in batches])))).all()}
-    key = func.trim(JstShipment.raw['l_id'].as_string())
+    key = func.trim(JstShipment.q_l_id)
     shared = set((await session.scalars(select(key).where(
         key.in_([tracking(b) for b in batches]), JstShipment.status == 'Confirmed'
     ).group_by(key).having(func.count() > 1))).all())

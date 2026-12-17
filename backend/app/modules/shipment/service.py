@@ -1717,8 +1717,8 @@ def _board_filters(owner_ids: list[int] | None) -> list:
 
     # Both sources can arrive first. Keep physical movements in the ledger only.
     excluded = select(JstOrder.order_id).where(or_(
-        service_order_filter(JstOrder.payload["order_type"].as_string()),
-        JstOrder.payload["status"].as_string().in_((*BOARD_VOID_STATUSES, "Merged")),
+        service_order_filter(JstOrder.q_order_type),
+        JstOrder.q_status.in_((*BOARD_VOID_STATUSES, "Merged")),
     ))
     filters = [JstShipment.status.notin_(BOARD_VOID_STATUSES), ~service_order_filter(JstShipment.order_type),
                or_(JstShipment.o_id.is_(None), JstShipment.o_id.notin_(excluded))]
@@ -1729,7 +1729,7 @@ def _board_filters(owner_ids: list[int] | None) -> list:
 
 def _board_created_column():
     # Canonical JST local time in the existing JSON snapshot; no schema migration.
-    return JstShipment.raw["created"].as_string()
+    return JstShipment.q_created
 
 
 def _board_time(value: datetime, *, microseconds: bool = False) -> str:
@@ -1866,15 +1866,15 @@ async def _verified_split_dues(session, rows, snapshots, first, supply):
     tracking = {d["split_tracking"] for d in candidates.values()}
     p = JstOrder.payload
     others = (await session.execute(select(JstOrder.order_id, p).where(or_(
-        _board_ids(session, p["split_receipt"].as_string(), receipts), _board_ids(session, p["source_group"].as_string(), groups)
+        _board_ids(session, JstOrder.q_split_receipt, receipts), _board_ids(session, JstOrder.q_source_group, groups)
     )))).all()
     parents = {oid for oid, v in others if not v.get("is_split")}
     shipped_parents = set((await session.scalars(select(JstShipment.o_id).where(
         JstShipment.o_id.in_(parents), *_board_filters(None),
         func.trim(func.coalesce(_board_created_column(), "")) != ""
     ))).all()) if parents else set()
-    shipments = (await session.execute(select(JstShipment.o_id, JstShipment.raw["l_id"].as_string())
-        .where(JstShipment.raw["l_id"].as_string().in_(tracking), *_board_filters(None)))).all()
+    shipments = (await session.execute(select(JstShipment.o_id, JstShipment.q_l_id)
+        .where(JstShipment.q_l_id.in_(tracking), *_board_filters(None)))).all()
     result = {}
     for oid, d in candidates.items():
         if any(other != oid and number == d["split_tracking"] for other, number in shipments):

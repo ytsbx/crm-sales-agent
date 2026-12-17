@@ -148,7 +148,7 @@ async def service_orders(session, visible_ids, owner_ids):
     from app.modules.order.jst_order_store import JstOrder, confirmed_outbound_filters
     from app.modules.shipment.model import JstShipment
 
-    source = JstOrder.payload["service_parent_id"].as_string()
+    source = JstOrder.q_service_parent_id
     links = (await session.execute(select(JstOrder.order_id, JstOrder.payload).where(
         or_(source.in_([str(i) for i in visible_ids]),
             and_(JstOrder.order_id.in_(visible_ids), source.is_not(None)))))).all()

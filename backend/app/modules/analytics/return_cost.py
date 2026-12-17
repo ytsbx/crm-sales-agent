@@ -111,7 +111,7 @@ async def apply_after_sales(session, ships, costs, freight):
                     and case.get("type") in ("普通退货", "退货退款", "拒收退货", "换货")):
                 returns[owners[key]].append((int(key), case))
         # 关联只用聚水潭明确给出的原单号及售后单号，不按买家、金额或日期猜测
-        origin = JstOrder.payload["service_parent_id"].as_string()
+        origin = JstOrder.q_service_parent_id
         services = defaultdict(list)
         records = await session.execute(select(JstOrder.payload, JstShipment, JstFreightBill)
             .join_from(JstOrder, JstShipment, JstShipment.o_id == JstOrder.order_id)

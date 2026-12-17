@@ -8,6 +8,7 @@ import KpiStrip, { type KpiItem } from '../../shared/components/KpiStrip'
 import SectionCard from '../../shared/components/SectionCard'
 import { shipmentDailyBoard, type SkuStatus } from '../../shared/api/shipment'
 import ShipmentClaimQueue, { type BoardBreakdown } from '../shipment/ShipmentClaimQueue'
+import { useAuthStore } from '../../shared/store/auth'
 import { usePermissions } from '../../shared/hooks/permissions'
 import { IconArrowRight } from '@douyinfe/semi-icons'
 import { Button, Select, Tabs } from '@douyinfe/semi-ui'
@@ -86,8 +87,16 @@ export function ShipmentBoardCard({ date, endDay, yesterday = false }: {
   const [view, setView] = useState('amount')
   const [breakdown, setBreakdown] = useState<BoardBreakdown | null>(null)
   const [skuStatus, setSkuStatus] = useState<SkuStatus>('all')
+  const viewer = useAuthStore(state => state.user)
   const query = useQuery({
-    queryKey: [...boardKey(date, endDay), skuStatus],
+    queryKey: [...boardKey(date, endDay), skuStatus, yesterday, viewer?.id, viewer?.roles,
+      viewer?.department, viewer?.data_scope, viewer?.permissions],
+    // 08:00 Beijing is UTC midnight. Manual refresh still bypasses staleTime.
+    ...(yesterday ? {
+      gcTime: 86_400_000,
+      staleTime: (q: { state: { dataUpdatedAt: number } }) => 86_400_000 - q.state.dataUpdatedAt % 86_400_000,
+      refetchOnWindowFocus: true,
+    } : {}),
     queryFn: () => shipmentDailyBoard(date, true, skuStatus, endDay),
     enabled: allowed,
   })

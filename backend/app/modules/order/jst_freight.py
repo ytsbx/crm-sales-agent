@@ -70,7 +70,7 @@ async def summary(session, order, batches, shipments, *, has_service):
     bills = {b.io_id: b for b in (await session.scalars(select(JstFreightBill).where(
         JstFreightBill.io_id.in_([s.io_id for s in batches])))).all()}
     numbers = {tracking(b) for b in batches}
-    key = func.trim(JstShipment.raw['l_id'].as_string())
+    key = func.trim(JstShipment.q_l_id)
     shared = await session.scalar(select(key).where(
         key.in_(numbers), JstShipment.status == 'Confirmed'
     ).group_by(key).having(func.count() > 1).limit(1))

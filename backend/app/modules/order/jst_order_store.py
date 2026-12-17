@@ -8,7 +8,7 @@ from pathlib import Path
 from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 
-from sqlalchemy import ForeignKey, Numeric, BigInteger, DateTime, JSON, String, Text, case, cast, exists, func, literal, or_, select
+from sqlalchemy import Computed, ForeignKey, Numeric, BigInteger, DateTime, JSON, String, Text, case, cast, exists, func, literal, or_, select
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -52,6 +52,27 @@ class JstOrder(Base):
     online_order_no: Mapped[str | None] = mapped_column(String(256), index=True)
     synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     payload: Mapped[dict] = mapped_column(JSON)
+    # 仅用于检索。数据库随原始快照同步更新，业务写入仍只保存原文。
+    q_original_order_id: Mapped[int | None] = mapped_column(
+        BigInteger, Computed("CAST((payload ->> 'original_order_id') AS bigint)", persisted=True), deferred=True, index=True)
+    q_status: Mapped[str | None] = mapped_column(
+        Text, Computed("payload ->> 'status'", persisted=True), deferred=True)
+    q_channel: Mapped[str | None] = mapped_column(
+        Text, Computed("payload ->> 'channel'", persisted=True), deferred=True)
+    q_order_type: Mapped[str | None] = mapped_column(
+        Text, Computed("payload ->> 'order_type'", persisted=True), deferred=True)
+    q_service_parent_id: Mapped[str | None] = mapped_column(
+        Text, Computed("payload ->> 'service_parent_id'", persisted=True), deferred=True, index=True)
+    q_service_case_id: Mapped[str | None] = mapped_column(
+        Text, Computed("payload ->> 'service_case_id'", persisted=True), deferred=True)
+    q_replacement_only: Mapped[str | None] = mapped_column(
+        Text, Computed("payload ->> 'replacement_only'", persisted=True), deferred=True)
+    q_is_split: Mapped[str | None] = mapped_column(
+        Text, Computed("payload ->> 'is_split'", persisted=True), deferred=True)
+    q_split_receipt: Mapped[str | None] = mapped_column(
+        Text, Computed("payload ->> 'split_receipt'", persisted=True), deferred=True)
+    q_source_group: Mapped[str | None] = mapped_column(
+        Text, Computed("payload ->> 'source_group'", persisted=True), deferred=True)
     # CRM-only association. Upstream snapshot upserts must never replace these columns.
     quote_version_id: Mapped[int | None] = mapped_column(BigInteger, ForeignKey("quote_versions.id"), index=True)
     quote_customer_id: Mapped[int | None] = mapped_column(BigInteger)
@@ -153,7 +174,7 @@ def confirmed_outbound_filters():
 
 
 def original_order_id(order=JstOrder):
-    return cast(order.payload["original_order_id"].as_string(), BigInteger)
+    return order.q_original_order_id
 
 
 def shipment_order_key():
@@ -168,7 +189,7 @@ def grouped_outbound(roots, *, owner_ids=None, include_cancelled=True):
     if owner_ids is not None:
         stmt = stmt.where(JstShipment.o_id.in_(assigned_orders_stmt(owner_ids)))
     if not include_cancelled:
-        status = JstOrder.payload["status"].as_string()
+        status = JstOrder.q_status
         stmt = stmt.where(or_(status.is_(None), status.not_in(("Cancelled", "SentCancelled", "Delete"))))
     return stmt.order_by(JstShipment.io_date, JstShipment.id)
 
@@ -243,7 +264,7 @@ async def read_orders(
     assigned_ids = assigned_orders_stmt(owner_ids) if owner_ids is not None else None
     external_scope = []
     if not include_cancelled:
-        status = JstOrder.payload["status"].as_string()
+        status = JstOrder.q_status
         external_scope.append(or_(status.is_(None), status.not_in(("Cancelled", "SentCancelled", "Delete"))))
     kw = f"%{order_no.strip()}%" if order_no and order_no.strip() else None
     if kw:
@@ -292,13 +313,13 @@ async def read_orders(
         if business_only or distribution:
             # 按整单判断，保留首批日期和拆单归并。缺少订单快照时用出库单识别分销。
             supply = or_(
-                func.coalesce(JstOrder.payload["channel"].as_string(), "") == "供销分销",
+                func.coalesce(JstOrder.q_channel, "") == "供销分销",
                 func.coalesce(JstShipment.order_type, "").contains("供销Plus"),
             )
             batches = batches.add_columns(case(
                 (or_(~supply, JstOrder.quote_version_id.is_not(None),
                      func.coalesce(JstShipment.labels, "").contains("月结（业务用）"),
-                     func.coalesce(JstOrder.payload["channel"].as_string(), "") == "业务月结"), 1),
+                     func.coalesce(JstOrder.q_channel, "") == "业务月结"), 1),
                 else_=0,
             ).label("business"))
         batch_rows = batches.cte()
@@ -310,7 +331,7 @@ async def read_orders(
         )
         if business_only or distribution:
             quoted = select(JstOrder.order_id).where(or_(JstOrder.quote_version_id.is_not(None),
-                JstOrder.payload["channel"].as_string() == "业务月结"))
+                JstOrder.q_channel == "业务月结"))
             business = or_(func.max(batch_rows.c.business) == 1, batch_rows.c.order_key.in_(quoted))
             if distribution:
                 from .distribution import distributor_summary

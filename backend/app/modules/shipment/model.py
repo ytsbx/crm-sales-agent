@@ -11,7 +11,7 @@
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import Date, JSON, BigInteger, DateTime, ForeignKey, Index, Numeric, String, UniqueConstraint
+from sqlalchemy import Computed, Text, Date, JSON, BigInteger, DateTime, ForeignKey, Index, Numeric, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.base import Base, IdMixin, TimestampMixin
@@ -37,7 +37,7 @@ class JstShipment(Base, IdMixin, TimestampMixin):
     __tablename__ = "jst_shipments"
 
     io_id: Mapped[int] = mapped_column(BigInteger, unique=True, index=True)
-    o_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    o_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
     so_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     shop_id: Mapped[str] = mapped_column(String(32), index=True)
     shop_name: Mapped[str | None] = mapped_column(String(128), nullable=True)
@@ -71,6 +71,13 @@ class JstShipment(Base, IdMixin, TimestampMixin):
     claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     #: 聚水潭原始报文快照（作废争议时翻原单）
     raw: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # 仅用于检索。数据库随原始快照同步更新，业务写入仍只保存原文。
+    q_created: Mapped[str | None] = mapped_column(
+        Text, Computed("raw ->> 'created'", persisted=True), deferred=True, index=True)
+    q_l_id: Mapped[str | None] = mapped_column(
+        Text, Computed("raw ->> 'l_id'", persisted=True), deferred=True, index=True)
+    q_currency: Mapped[str | None] = mapped_column(
+        Text, Computed("raw ->> 'currency'", persisted=True), deferred=True)
     raw_digest: Mapped[str | None] = mapped_column(String(64), nullable=True)
     jst_modified: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     jst_ts: Mapped[int | None] = mapped_column(BigInteger, nullable=True)

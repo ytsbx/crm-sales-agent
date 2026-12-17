@@ -55,7 +55,7 @@ async def margin_report(session, *, date_from: date, date_to: date, user, custom
             raise AppError(ErrorCode.NOT_FOUND, "客户不存在或无权查看", 404)
         # 连同同一原单的其他可见批次一起核算，在返回前再按客户筛选。
         key = shipment_order_key()
-        roots = select(key).outerjoin(JstOrder, JstOrder.order_id == JstShipment.o_id).where(
+        roots = select(key).select_from(JstShipment).outerjoin(JstOrder, JstOrder.order_id == JstShipment.o_id).where(
             *scope, JstShipment.customer_id == customer_id, *_board_date_filters(start, end)
         ).correlate(None)
         related = select(JstShipment.id).outerjoin(JstOrder, JstOrder.order_id == JstShipment.o_id).where(

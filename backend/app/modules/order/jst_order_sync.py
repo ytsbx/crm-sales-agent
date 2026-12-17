@@ -77,7 +77,7 @@ async def _fetch_missing_orders(shops: set[str]) -> int:
         complete = exists(select(JstOrder.order_id).where(
             JstOrder.order_id == JstShipment.o_id, has_field(JstOrder, "paid_at"),
             or_(~service_order_filter(JstShipment.order_type) &
-                ~service_order_filter(JstOrder.payload["order_type"].as_string()),
+                ~service_order_filter(JstOrder.q_order_type),
                 has_field(JstOrder, "service_parent_id")),
             has_field(JstOrder, "paid_amount"),
             or_(source_parent.is_(None), parent_cached),

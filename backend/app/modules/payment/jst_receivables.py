@@ -3,7 +3,7 @@
 from collections import defaultdict
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
-from sqlalchemy import case, func, select
+from sqlalchemy import Boolean, cast, case, func, select
 
 from app.core.data_scope import scoped_owner_ids
 from app.core.timebase import to_business
@@ -103,23 +103,23 @@ def summarize_batches(batches, snapshot: dict) -> tuple[Decimal | None, list[str
 
 def _visible_roots(owner_ids, order_no=None):
     key = shipment_order_key()
-    physical_status = JstOrder.payload["status"].as_string()
+    physical_status = JstOrder.q_status
     batches = (select(
         key.label("root"), JstShipment.id.label("batch_id"), JstShipment.io_date,
         JstShipment.sales_owner_id,
-        (JstOrder.payload["is_split"].as_boolean().is_(True) & original_order_id().is_(None)).label("unlinked_split"),
+        (cast(JstOrder.q_is_split, Boolean).is_(True) & original_order_id().is_(None)).label("unlinked_split"),
     ).outerjoin(JstOrder, JstOrder.order_id == JstShipment.o_id)
         .where(*confirmed_outbound_filters(), JstShipment.o_id.is_not(None),
-               ~((JstOrder.payload["replacement_only"].as_boolean().is_(True))
+               ~((cast(JstOrder.q_replacement_only, Boolean).is_(True))
                  & func.coalesce(JstShipment.order_type, "").contains("补发订单")
-                 & (JstOrder.payload["service_parent_id"].as_string().is_not(None))
-                 & (JstOrder.payload["service_case_id"].as_string().is_not(None))),
+                 & (JstOrder.q_service_parent_id.is_not(None))
+                 & (JstOrder.q_service_case_id.is_not(None))),
                physical_status.is_(None) | physical_status.not_in(CANCELLED)))
     if order_no:
         batches = batches.where(key == int(order_no))
 
     batch_rows = batches.cte("receivable_batches")
-    root_status = JstOrder.payload["status"].as_string()
+    root_status = JstOrder.q_status
     roots = (select(batch_rows.c.root, func.max(batch_rows.c.io_date).label("last_shipment"))
              .outerjoin(JstOrder, JstOrder.order_id == batch_rows.c.root)
              .where(root_status.is_(None) | root_status.not_in(CANCELLED))
@@ -162,12 +162,18 @@ async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details, pendi
     unlinked_roots = set()
     # 工作台只取归属、供销类型和币种，不加载全量出库原文及商品。
     projection = [JstShipment] if details else [
-        JstShipment.customer_id, JstShipment.order_type, JstShipment.raw["currency"].as_string().label("currency"),
+        JstShipment.customer_id, JstShipment.order_type, JstShipment.q_currency.label("currency"),
     ]
+    roots = ids
+    if len(ids) > 100 and session.get_bind().dialect.name == "postgresql":
+        # A semi-join avoids checking every parameter for every computed root.
+        from sqlalchemy import BigInteger
+        from sqlalchemy.dialects.postgresql import ARRAY
+        roots = select(func.unnest(cast(ids, ARRAY(BigInteger))))
     for result in (await session.execute(
         select(batch_rows.c.root, batch_rows.c.unlinked_split, *projection)
         .join(JstShipment, JstShipment.id == batch_rows.c.batch_id)
-        .where(batch_rows.c.root.in_(ids)).order_by(JstShipment.io_date, JstShipment.io_id)
+        .where(batch_rows.c.root.in_(roots)).order_by(JstShipment.io_date, JstShipment.io_id)
     )).all():
         root, unlinked_split = result[0], result[1]
         row = result[2] if details else result
