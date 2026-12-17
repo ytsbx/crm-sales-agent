@@ -224,11 +224,19 @@ async def test_formal_quote_requires_approved_shop_before_write(monkeypatch):
 
 
 @pytest.mark.anyio
-async def test_formal_quote_http_preview_and_confirm(local, monkeypatch):
+@pytest.mark.parametrize("taxed", [False, True])
+async def test_formal_quote_http_preview_and_confirm(local, monkeypatch, taxed):
     from unittest.mock import AsyncMock
     from app.modules.quote import jst_order_submit as formal
 
     db, session, _ = local
+    if taxed:
+        version = db.get(QuoteVersion, 20)
+        version.invoice_type = "normal"
+        version.invoice_tax_rate = Decimal("10")
+        version.other_charge_amount = version.invoice_tax_amount = Decimal("3")
+        version.total_amount = Decimal("35")
+        db.commit()
     path = "/quotes/20/versions/20/jst-order-submission"
     monkeypatch.setattr(formal.settings, "jst_quote_writer_python", "/bin/sh")
     monkeypatch.setattr(formal.settings, "jst_quote_write_shop_ids", "123")
@@ -243,12 +251,25 @@ async def test_formal_quote_http_preview_and_confirm(local, monkeypatch):
     async with client(session) as http:
         data = (await http.get(path)).json()["data"]
         assert data["pay_amount"] == 32 and data["shops"] == [{"id": "123", "name": "验收线下店铺"}]
+        if taxed:
+            from app.modules.order.jst_order_read import parse_page
+            assert data["gross_total"] == 35 and data["tax_amount"] == 3
+            assert "含税应收 35.00" in data["tax_note"]
+            page = parse_page(dict(code=0, page_index=1, has_next=False, orders=[
+                dict(o_id=55, node=data["tax_note"] + "\n其他便签", items=[])]), 1)
+            formal.read_page.return_value["items"][0]["crm_tax_note"] = page["items"][0]["crm_tax_note"]
         upload.assert_not_called()
         body["fingerprint"] = data["fingerprint"]
         for _ in range(2):
             response = await http.post(path, json=body)
             assert response.json()["data"]["order_id"] == "55"
         upload.assert_awaited_once()
+        from app.modules.quote.jst_quote_upload import validate
+        from app.core.jsonio import exact_json_dumps
+        orders = upload.await_args.args[1]
+        validate(exact_json_dumps(orders), {"123"})
+        assert orders[0].get("node") == data.get("tax_note")
+        assert orders[0]["pay_amount"] == 32
         assert (await http.post(path + "/recheck", json={})).json()["data"]["order_id"] == "55"
         assert (await formal.verified_link(session, "CRM-Q20-V20", "123", 55))["customer_id"] == db.get(Quote, 20).customer_id
         assert await formal.verified_link(session, "CRM-Q20-V20", "124", 55) is None

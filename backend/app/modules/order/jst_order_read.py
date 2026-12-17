@@ -154,7 +154,12 @@ def parse_page(result, page):
         currency = str(row.get("currency") or "").strip().upper()
         cny = currency in ("", "CNY", "RMB")
         paid_amount = _decimal(row.get("paid_amount")) if cny else None
+        # Only retain the standardized CRM line, never unrelated staff notes.
+        tax_notes = [line.strip() for line in str(row.get("node") or "").splitlines()
+                     if re.fullmatch(r"CRM报价 [A-Za-z0-9_-]+｜货款 [0-9.]+｜运费 [0-9.]+｜优惠 -?[0-9.]+"
+                                     r"｜税率 [0-9.]+%｜税额 [0-9.]+｜含税应收 [0-9.]+", line.strip())]
         orders.append({
+            **({"crm_tax_note": tax_notes[0]} if len(tax_notes) == 1 and cny else {}),
             **service_link(row),
             **({"replacement_only": True} if replacement_only(row) else {}),
             **split_evidence(row),

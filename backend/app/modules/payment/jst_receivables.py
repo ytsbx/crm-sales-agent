@@ -376,7 +376,9 @@ async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details, pendi
                     freight_note = "聚水潭原单缺运费"
                 elif display(quoted_freight) != display(order_freight):
                     freight_note = "报价与原单运费不一致"
+        quote_tax = snapshot.get("quote_tax") if may_read_payment else None
         rows.append({
+            "quote_tax": quote_tax,
             "quoted_freight": display(quoted_freight) if quoted_freight is not None else None,
             "order_freight": display(order_freight) if order_freight is not None else None,
             "freight_note": freight_note,

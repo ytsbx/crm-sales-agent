@@ -23,7 +23,10 @@ def validate(payload, shops):
     if not isinstance(orders, list) or len(orders) != 1 or not isinstance(orders[0], dict):
         raise ValueError("Exactly one quote order is required")
     order = orders[0]
-    if set(order) != ORDER_FIELDS:
+    if "node" in order and (not isinstance(order["node"], str)
+                            or not order["node"].startswith("CRM报价 ") or len(order["node"]) > 256):
+        raise ValueError("Invalid tax note")
+    if set(order) - {"node"} != ORDER_FIELDS:
         raise ValueError("Unsupported order fields")
     reference = order["so_id"]
     if (not isinstance(reference, str) or not re.fullmatch(r"CRM-Q[1-9][0-9]{0,17}-V[1-9][0-9]{0,17}", reference)

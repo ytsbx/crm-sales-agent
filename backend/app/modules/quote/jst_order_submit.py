@@ -2,7 +2,7 @@
 
 import asyncio
 from datetime import datetime
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from hashlib import sha256
 import json
 import os
@@ -91,8 +91,10 @@ async def prepare(session, user, quote_id, version_id):
     require(version and version.quote_id == quote_id and version.currency == "CNY"
             and version.approval_status == "approved" and version.sent_at and version.accepted_at,
             "仅可使用审批通过、已发送且客户已接受的人民币报价")
-    require(not version.invoice_tax_amount and not version.other_charge_amount,
-            "这份报价含税费或其他费用，暂不能在聚水潭保持相同的费用明细")
+    tax = version.invoice_tax_amount or Decimal(0)
+    rate = version.invoice_tax_rate or Decimal(0)
+    require((version.other_charge_amount or 0) == tax,
+            "报价含税费以外的附加费用，请先核对费用明细")
     await service.ensure_freight_confirmed(session, version_id=version_id)
     freight = sum((charge.amount for charge in await service.version_charges(session, version_id)
                    if service.quote_charge_freight_payer(charge) == "customer"), Decimal(0))
@@ -104,9 +106,20 @@ async def prepare(session, user, quote_id, version_id):
         goods.append({"sku_id": line.sku_code_snapshot, "qty": int(line.quantity), "price": line.quoted_price,
                       "amount": line_amount(line.quantity, line.quoted_price),
                       "name": line.sku_name_snapshot or line.sku_code_snapshot})
-    require(goods and sum(item["amount"] for item in goods) + freight + (version.discount_amount or Decimal(0)) == version.total_amount
-            and version.total_amount > 0, "商品、运费和优惠与报价应付金额不一致")
-    return quote, dict(items=goods, freight=freight, pay_amount=version.total_amount)
+    subtotal = sum((item["amount"] for item in goods), Decimal(0))
+    discount = version.discount_amount or Decimal(0)
+    payable = subtotal + freight + discount
+    require(goods and payable > 0 and payable + tax == version.total_amount,
+            "商品、运费、优惠和税费与报价总额不一致")
+    require(rate >= 0 and tax == (subtotal * rate / 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+            "税额与报价税率不一致，请核对开票设置")
+    data = dict(items=goods, freight=freight, pay_amount=payable)
+    if tax:
+        require(version.invoice_type in ("normal", "special"), "请核对开票类型")
+        note = (f"CRM报价 {quote.quote_no}｜货款 {subtotal:.2f}｜运费 {freight:.2f}｜优惠 {-discount:.2f}"
+                f"｜税率 {rate:.2f}%｜税额 {tax:.2f}｜含税应收 {version.total_amount:.2f}")
+        data.update(tax_note=note, tax_amount=tax, tax_rate=rate, gross_total=version.total_amount)
+    return quote, data
 
 
 async def preview(session, user, quote_id, version_id):
@@ -140,6 +153,9 @@ async def reconcile(session, user_id, quote_id, reservation):
     require(row.get("amount") is not None and Decimal(row["amount"]) == Decimal(reservation["pay_amount"])
             and row.get("freight") is not None and Decimal(row["freight"]) == Decimal(reservation["freight"])
             and actual == expected, "聚水潭商品、价格或费用与报价不一致，请核对原单")
+    if reservation.get("tax_note"):
+        require(row.get("crm_tax_note") == reservation["tax_note"],
+                "聚水潭订单已存在，含税便签未核对通过，请回查原单")
     receipt = {**reservation, "order_id": row["order_id"]}
     await write_audit(session, operator_id=user_id, action=VERIFIED, business_type="quote", business_id=quote_id,
                       after=receipt)
@@ -176,6 +192,11 @@ async def submit(session, user, quote_id, version_id, form):
                        customer_id=data["customer_id"],
                        items=[{**item, "price": str(item["price"]), "amount": str(item["amount"])}
                               for item in data["items"]])
+    if data.get("tax_note"):
+        order["node"] = data["tax_note"]
+        reservation["tax_note"] = data["tax_note"]
+        for field in ("tax_amount", "tax_rate", "gross_total"):
+            reservation[field] = str(data[field])
     uid = user.id
     await write_audit(session, operator_id=uid, action=RESERVED, business_type="quote", business_id=quote_id,
                       after=reservation)

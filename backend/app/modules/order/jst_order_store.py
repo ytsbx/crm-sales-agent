@@ -90,7 +90,8 @@ ORDER_FIELDS = (
 )
 
 
-async def import_orders(session, records: list[dict], *, captured_at: datetime, offline_shop_ids: set[str]) -> dict:
+async def import_orders(session, records: list[dict], *, captured_at: datetime, offline_shop_ids: set[str],
+                        verified_receipts: dict | None = None) -> dict:
     """A complete collection is written atomically. Older collections cannot overwrite newer ones."""
     if captured_at.tzinfo is None:
         raise ValueError("captured_at must include a time zone")
@@ -106,6 +107,14 @@ async def import_orders(session, records: list[dict], *, captured_at: datetime, 
         if ordered_at.tzinfo is None:
             ordered_at = ordered_at.replace(tzinfo=BUSINESS_TZ)
         payload = {field: row.get(field) for field in ORDER_FIELDS}
+        receipt = (verified_receipts or {}).get(order_id)
+        if receipt and receipt.get("tax_note"):
+            # Only a verified CRM submission can supply tax facts. Staff notes are not payments.
+            payload["quote_tax"] = {
+                "tax_amount": receipt["tax_amount"],
+                "gross_total": receipt["gross_total"],
+                "note_matches": row.get("crm_tax_note") == receipt["tax_note"],
+            }
         for field in ("original_order_id", "split_checked"):
             if row.get(field):
                 payload[field] = row[field]
@@ -230,6 +239,7 @@ async def import_shipped_orders(session, records: list[dict], *, captured_at: da
             submitted_shops.add(str(row["shop_id"]))
     outcome = await import_orders(
         session, visible, captured_at=captured_at, offline_shop_ids=offline_shop_ids | submitted_shops,
+        verified_receipts=linked,
     )
     if linked:
         from sqlalchemy import update

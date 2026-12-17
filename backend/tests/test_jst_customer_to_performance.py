@@ -67,3 +67,24 @@ async def test_claim_quote_payment_and_next_month_refund(ledger):
         assert month["paid"] == 210
         assert db.query(JstShipment).count() == 2
         assert db.query(SalesOrder).count() == 0
+
+
+@pytest.mark.anyio
+async def test_tax_receipt_is_separate_from_split_payment(ledger, monkeypatch):
+    from unittest.mock import AsyncMock
+    from app.modules.quote import jst_order_submit
+
+    db, session = await setup_case(ledger, bound=True)
+    receipt = dict(tax_note="CRM报价 Q1", tax_amount="20.00", gross_total="230.00",
+                   version_id=12, customer_id=31, freight="10")
+    monkeypatch.setattr(jst_order_submit, "verified_link", AsyncMock(return_value=receipt))
+    source = dict(PAYLOAD, order_id="700", shop_id="1001", ordered_at=NOW.isoformat(),
+                  online_order_no="CRM-Q1-V12", crm_tax_note=receipt["tax_note"])
+    for minute, paid, due in [(5, "100", "110.00"), (6, "210", "0.00"), (7, "210", "0.00")]:
+        await import_shipped_orders(session, [dict(source, paid_amount=paid)],
+                                    captured_at=NOW + timedelta(minutes=minute), offline_shop_ids={"1001"})
+        db.commit()
+        result = await list_order_receivables(session, USER, order_no="700", page=1, page_size=20)
+        item, = result["items"]
+        assert item["quote_tax"] == dict(tax_amount="20.00", gross_total="230.00", note_matches=True)
+        assert item["amount"] == "210.00" and item["outstanding_amount"] == due

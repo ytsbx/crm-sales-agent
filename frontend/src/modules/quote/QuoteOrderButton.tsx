@@ -12,6 +12,9 @@ type Receiver = Record<typeof receiverFields[number][0], string>
 type Receipt = { so_id: string; order_id?: string }
 type Preview = {
   items: { sku_id: string; qty: number; price: string; amount: string }[]
+  tax_note?: string
+  tax_amount?: string
+  gross_total?: string
   pay_amount: string
   freight: string
   fingerprint: string
@@ -71,7 +74,13 @@ export default function QuoteOrderButton({ quoteId, versionId }: { quoteId: numb
               <span>{formatMoney(row.amount, 'CNY')}</span>
             </div>)}
           </div>
-          <div>运费 {formatMoney(data.freight, 'CNY')}　<strong>应付 {formatMoney(data.pay_amount, 'CNY')}</strong></div>
+          <div>运费 {formatMoney(data.freight, 'CNY')}　<strong>聚水潭应付 {formatMoney(data.pay_amount, 'CNY')}</strong></div>
+          {data.tax_note && data.tax_amount && data.gross_total && (
+            <div style={{ padding: '12px 16px', borderRadius: 8, background: 'var(--semi-color-fill-0)' }}>
+              税额 {formatMoney(data.tax_amount, 'CNY')}　<strong>客户含税应收 {formatMoney(data.gross_total, 'CNY')}</strong>
+              <div style={{ marginTop: 6, color: 'var(--semi-color-text-2)', fontSize: 12 }}>税额和含税应收将写入聚水潭便签</div>
+            </div>
+          )}
           {!data.shops.length ? <p role="status">正式店铺的下单权限尚未启用</p> : <>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px),1fr))', gap: 12 }}>
               <label>订单类型<Select aria-label="订单类型" style={{ width: '100%' }} value={kind || undefined}
