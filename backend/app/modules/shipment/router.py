@@ -313,10 +313,12 @@ async def list_claim_queue(
         supply_only=supply_only, keyword=keyword, page=page, page_size=page_size,
         queue_kind=kind, queue_owner_ids=await scoped_owner_ids(session, user),
     )
+    if user.has("product:view"):
+        await svc.add_item_previews(session, items)
     # 公共认领池只显示识别所需的线索。
     fields = ("id", "io_id", "o_id", "shop_name", "io_date", "status", "distributor_name",
               "drp_co_id_from", "shop_buyer_id", "receiver_name", "sales_name", "sales_staff_name",
-              "sales_owner_id", "items_brief", "order_type", "customer_id")
+              "sales_owner_id", "items_brief", "item_previews", "order_type", "customer_id")
     # 已挂客户的单也要带出客户名：认领弹窗里要显示「当前客户」并支持改挂/取消归属
     customer_ids = {item.get("customer_id") for item in items if item.get("customer_id")}
     customer_names = {}

@@ -83,11 +83,12 @@ async def catalog(db: DB, user: Reader):
         grouped.setdefault(e.material_id, []).append(info(e))
     links = {}
     if user.has("product:view") or admin:
-        for b, name, code in await db.execute(select(Binding, Product.name, Sku.sku_code)
+        for b, product, code, image in await db.execute(select(Binding, Product, Sku.sku_code, Sku.source_image_url)
                 .join(Product, Product.id == Binding.product_id)
                 .outerjoin(Sku, Sku.id == Binding.sku_id)):
             links.setdefault(b.material_id, []).append(dict(product=b.product_id, sku=b.sku_id,
-                                                             label=name, code=code))
+                                                             label=product.name, code=code,
+                                                             image=image if b.sku_id else product.jst_style_image_url))
     rows = []
     for m in await db.scalars(select(Material).where(Material.deleted_at.is_(None))
                               .order_by(Material.updated_at.desc(), Material.id.desc())):

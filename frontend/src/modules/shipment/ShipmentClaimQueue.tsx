@@ -1,3 +1,4 @@
+import { ProductChoice } from '../../shared/components/ProductChoice'
 import { useEffect, useState } from 'react'
 import { Banner, Button, Checkbox, DatePicker, Input, Modal, Select, SideSheet, Table, Toast } from '@douyinfe/semi-ui'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -42,6 +43,7 @@ export interface BoardBreakdown {
 }
 
 interface PendingShipment {
+  item_previews?: { label: string; image?: string | null }[] | null
   id: number
   io_id: number
   o_id?: number | null
@@ -398,7 +400,13 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
                 // SKU 维度下整页都是同一个 SKU，商品名列没有信息量，不显示
                 ...(breakdown?.view !== 'products' ? [{ title: '出货商品',
                   render: (_: unknown, row: PendingShipment) => (
-                    <span className="claim-queue__ellipsis" title={row.items_brief || ''}>{row.items_brief || '—'}</span>
+                    row.item_previews?.length ? (
+                      <div style={{ display: 'grid', gap: 4 }}>
+                        {row.item_previews.map((item, index) => (
+                          <ProductChoice key={index} src={item.image}>{item.label}</ProductChoice>
+                        ))}
+                      </div>
+                    ) : <span className="claim-queue__ellipsis" title={row.items_brief || ''}>{row.items_brief || '—'}</span>
                   ),
                 }] : []),
                 { title: '业务员', width: 130, render: (_: unknown, row: PendingShipment) => {

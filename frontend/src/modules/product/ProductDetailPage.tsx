@@ -24,6 +24,7 @@ import SkuImageCell from './SkuImageCell'
 import SkuStatusDot from './SkuStatusDot'
 import { listBusinessFiles, listBusinessFilesBatch, type FileRow } from '../../shared/api/file'
 import AttachmentPanel from '../common/AttachmentPanel'
+import { ProductMaterials } from '../library/SharedMaterials'
 import ProductSalesCard from './ProductSalesCard'
 import SectionCard from '../../shared/components/SectionCard'
 import type { Sku, SkuWarehouseStock, SkuWithWarehouses } from '../../shared/types'
@@ -370,6 +371,12 @@ export default function ProductDetailPage() {
           <div style={{ overflowX: 'auto' }}>
             <AttachmentPanel businessType="product" businessId={productId} readOnly compact />
           </div>
+        </SectionCard>
+      )}
+
+      {!skuQuery.isLoading && (
+        <SectionCard>
+          <ProductMaterials key={`${product.id}:${cardSku?.id ?? 'all'}`} product={product.id} sku={cardSku?.id} />
         </SectionCard>
       )}
 

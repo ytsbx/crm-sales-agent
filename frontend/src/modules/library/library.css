@@ -93,3 +93,9 @@
 @media (max-width:760px) {
   .lib-home .as-list .lib-maintain {border-left:0;padding-left:0;width:100%}
 }
+
+.lib-picker-tabs {max-height:112px;overflow:auto}
+.lib-picker-tabs button {padding:6px 10px;overflow-wrap:anywhere}
+.lib-picker .lib-picker-heading {display:block;background:#f4f7fc;padding:7px 10px;color:#49617e;border-radius:6px;font-size:13px}
+.lib-picker .lib-picker-file {display:grid;flex:1;min-width:0;gap:3px;overflow-wrap:anywhere}
+.lib-picker .lib-empty {margin:0;padding:26px 12px;font-size:13px}

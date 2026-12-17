@@ -1190,6 +1190,27 @@ def _qty_text(value) -> str:
     return format(qty.normalize(), "f")
 
 
+async def add_item_previews(session: AsyncSession, rows: list[dict]) -> None:
+    """按当前页摘要的商品编码批量取图，只返回摘要文案与图片。"""
+    from app.modules.product.model import Sku
+
+    codes = {line["sku_id"] for row in rows for line in (row.get("items") or [])[:3]
+             if line.get("sku_id")}
+    if not codes:
+        return
+    images = dict((await session.execute(
+        select(Sku.sku_code, Sku.source_image_url).where(Sku.sku_code.in_(codes), Sku.deleted_at.is_(None))
+    )).all())
+    for row in rows:
+        lines = row.get("items") or []
+        row["item_previews"] = [
+            {"label": items_brief([line]), "image": images.get(line.get("sku_id"))}
+            for line in lines[:3]
+        ]
+        if len(lines) > 3:
+            row["item_previews"][-1]["label"] += f" 等{len(lines)}项"
+
+
 def items_brief(items: list[dict], limit: int = 3) -> str | None:
     """明细摘要：「白色T恤×2、黑裤×1 等5项」，给列表一格看得下，全文放 tooltip。"""
     if not items:
@@ -2055,6 +2076,8 @@ async def board_shipments(
         drp_co_id=(drp_co_id or "").strip() or None,
         page=page, page_size=page_size,
     )
+    if not is_product and user.has("product:view"):
+        await add_item_previews(session, items)
     amounts, first_shipments, deductions = {}, {}, {}
     if items and view in ("amount", "customers"):
         models = (await session.execute(
@@ -2062,7 +2085,7 @@ async def board_shipments(
         )).scalars().all()
         amounts, first_shipments, deductions = await snapshot_amounts(session, models)
     fields = ("id", "io_id", "o_id", "shop_name", "io_date", "source_created_at", "status", "distributor_name",
-              "drp_co_id_from", "sales_name", "sales_staff_name", "sales_owner_id", "items_brief",
+              "drp_co_id_from", "sales_name", "sales_staff_name", "sales_owner_id", "items_brief", "item_previews",
               "customer_id", "customer_name", "crm_order_id", "crm_order_no")
     result = []
     for item in items:

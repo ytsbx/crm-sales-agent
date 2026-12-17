@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { displayName } from '../../shared/display-name'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Button, Input, Select, Table } from '@douyinfe/semi-ui'
+import { Input, Select, Table } from '@douyinfe/semi-ui'
 
 import { emptyText } from '../../shared/hooks/emptyText'
 import { listDictionaries, type DictionaryItemRow } from '../../shared/api/settings'
@@ -117,7 +117,7 @@ export default function ProductSkuOverviewPanel() {
     setPage(1)
   }, [userId])
 
-  // 与产品页签同一个 300ms 防抖：输入停下再查，回车/查询仍然立即查。
+  // 与产品页签同一个 300ms 防抖：输入停下再查，回车立即查。
   useEffect(() => {
     const next = keywordInput.trim()
     if (next === keyword) return
@@ -330,16 +330,6 @@ export default function ProductSkuOverviewPanel() {
             }}
             showClear
           />
-          <Button
-            type="tertiary"
-            theme="borderless"
-            onClick={() => {
-              setKeyword(keywordInput.trim())
-              setPage(1)
-            }}
-          >
-            查询
-          </Button>
         </div>
         <Select
           value={categoryFilter || undefined}

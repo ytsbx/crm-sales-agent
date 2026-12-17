@@ -1,3 +1,4 @@
+import { ProductChoice } from '../../shared/components/ProductChoice'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useSearchParams, Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -10,7 +11,7 @@ import { Media, bytes, type Edition } from './PublicMaterial'
 import './library.css'
 
 type Target = { product: number; sku?: number }
-type Binding = Target & { label: string; code?: string }
+type Binding = Target & { image?: string | null; label: string; code?: string }
 type Material = { id: number; title: string; category: number; editions: Edition[]; links: Binding[] }
 type Category = { id: number; name: string }
 type Catalog = { can_delete: boolean; categories: Category[]; rows: Material[] }
@@ -154,13 +155,19 @@ function Preview({ row, close }: { row: Material; close: () => void }) {
         {file === row.editions[0] && <ShareButton row={row} />}</div>
       <div className="lib-preview">{src || !file.mime ? <Media file={file} src={src} /> : failed ? '预览失败，请尝试下载' : '正在加载…'}</div>
       <div className="lib-pills">{row.editions.map((e, i) => <button key={e.version} aria-pressed={file === e} onClick={() => select(e.version)}>V{e.version} · {date(e.created)}{i ? '' : ' 最新'}</button>)}</div>
-      {row.links.length > 0 && <div className="lib-line">关联产品{row.links.map(l => <Link key={l.product + '-' + l.sku} to={'/products/' + l.product + (l.code ? '?sku=' + encodeURIComponent(l.code) : '')}>{l.label} {l.code}</Link>)}</div>}
+      {row.links.length > 0 && <div className="lib-line">关联产品{row.links.map(l => <Link key={l.product + '-' + l.sku} to={'/products/' + l.product + (l.code ? '?sku=' + encodeURIComponent(l.code) : '')}><ProductChoice src={l.image}>{l.label} {l.code}</ProductChoice></Link>)}</div>}
     </div>
   </Modal>
 }
 
+function matchingProducts(row: Material, query: string) {
+  const term = query.trim().toLowerCase()
+  return term ? row.links.filter(link =>
+    [link.label, link.code].some(value => value?.toLowerCase().includes(term))) : []
+}
+
 function match(row: Material, query: string) {
-  return [row.title, row.editions[0]?.name, ...row.links.flatMap(l => [l.label, l.code])]
+  return matchingProducts(row, query).length > 0 || [row.title, row.editions[0]?.name]
     .some(v => v?.toLowerCase().includes(query.trim().toLowerCase()))
 }
 
@@ -216,7 +223,9 @@ export function ProductMaterials({ product, sku }: Target) {
 export function ProductMaterialEditor({ product, sku }: Target) {
   const { data, isError } = useCatalog()
   const [upload, add] = useState(false)
-  const [scope, choose] = useState(0)
+  const [scope, choose] = useState(sku ?? 0)
+  const [category, selectCategory] = useState(0)
+  const [limit, setLimit] = useState(10)
   const [query, search] = useState('')
   const { busy, run } = useAction()
   const pasted = query.trim().startsWith(location.origin + '/share/material/') ? query.trim().slice(external('').length).split(/[?#]/)[0] : ''
@@ -234,6 +243,24 @@ export function ProductMaterialEditor({ product, sku }: Target) {
     const url = new URL(query)
     if (url.origin === location.origin && url.pathname === '/library') linkedId = Number(url.searchParams.get('shared'))
   } catch { /* 名称搜索 */ }
+  const isLink = /^https?:\/\//i.test(query.trim())
+  const terms = query.normalize('NFKC').trim().toLowerCase().split(/\s+/).filter(Boolean)
+  const linkedOnly = !category && !terms.length
+  const linkedCount = rows.filter(r => bound(r, scope)).length
+  const results = rows.filter(r => {
+    if (isLink) return r.id === linkedId
+    if (linkedOnly) return bound(r, scope)
+    if (category && r.category !== category) return false
+    const text = [r.title, r.editions[0]?.name, group(data, r), ...r.links.flatMap(l => [l.label, l.code])]
+      .join(' ').normalize('NFKC').toLowerCase()
+    return terms.every(term => text.includes(term))
+  }).sort((a,b) => Number(bound(b, scope)) - Number(bound(a, scope))
+    || a.category - b.category)
+  const changeSearch = (value: string) => {
+    search(value)
+    setLimit(10)
+    if (/^https?:\/\//i.test(value.trim())) selectCategory(0)
+  }
   return <section className="lib-product">
       <div className="lib-form">
         <small>关联和解除关联后自动保存，原文件保留在资料库。</small>
@@ -241,12 +268,30 @@ export function ProductMaterialEditor({ product, sku }: Target) {
           <button aria-pressed={!scope} onClick={() => choose(0)}>整个款式</button>
           {sku && <button aria-pressed={scope === sku} onClick={() => choose(sku)}>仅当前 SKU</button>}
         </div><Button icon={<IconUpload />} onClick={() => add(true)}>直接上传</Button></div>
-        <Input prefix={<IconSearch />} showClear value={query} onChange={search} placeholder="搜索资料或粘贴资料库链接" />
-        <div className="lib-scroll">{rows.filter(r => linkedId ? r.id === linkedId : match(r, query)).sort((a,b) => Number(bound(b, scope)) - Number(bound(a, scope))).map(r =>
-          <div className="lib-line" key={r.id}><small>{group(data, r)}</small><b>{r.title}</b>
-            <Button disabled={busy} theme={bound(r, scope) ? 'borderless' : 'light'} onClick={() => toggle(r)}>{bound(r, scope) ? '解除关联' : '关联'}</Button>
+        <Input prefix={<IconSearch />} showClear value={query} onChange={changeSearch}
+          placeholder="搜资料名、文件名、商品编码，或粘贴链接" />
+        <div className="lib-pills lib-picker-tabs" role="group" aria-label="资料分类">
+          <button type="button" aria-pressed={linkedOnly} onClick={() => { selectCategory(0); changeSearch('') }}>已关联 {linkedCount}</button>
+          {data.categories.map(c => <button key={c.id} type="button" aria-pressed={category === c.id}
+            onClick={() => { selectCategory(category === c.id ? 0 : c.id); setLimit(10); if (isLink) search('') }}>
+            {c.name}
+          </button>)}
+        </div>
+        <div className="lib-scroll lib-picker" key={JSON.stringify([scope, category, query])}>
+          {results.slice(0, limit).map((r, index) => <div key={r.id}>
+            {(!index || results[index - 1].category !== r.category) && <strong className="lib-picker-heading">{group(data, r)}</strong>}
+            <div className="lib-line">
+              <div className="lib-picker-file"><b>{r.title}</b>
+                {r.editions[0]?.name !== r.title && <small>{r.editions[0]?.name}</small>}
+              </div>
+              <Button disabled={busy} theme={bound(r, scope) ? 'borderless' : 'light'} onClick={() => toggle(r)}>{bound(r, scope) ? '解除关联' : '关联'}</Button>
+            </div>
           </div>)}
-          {!rows.some(r => linkedId ? r.id === linkedId : match(r, query)) && <div className="lib-empty">未找到资料，请检查链接或直接上传</div>}
+          {results.length > limit && <Button theme="borderless" onClick={() => setLimit(limit + 10)}>查看更多（剩余 {results.length - limit} 份）</Button>}
+          {!results.length && <div className="lib-empty" role="status">{linkedOnly ? '暂无关联资料，选择分类或搜索添加' :
+            isLink ? (resolve.isFetching ? '正在查找资料…' : '未找到资料，请检查链接是否有效') :
+            category && terms.length ? <>当前分类没有匹配资料<Button theme="borderless" onClick={() => selectCategory(0)}>搜索所有分类</Button></> :
+            terms.length ? '未找到匹配资料，试试其他关键词' : '该分类暂无资料'}</div>}
         </div>
       </div>
     {upload && <Upload data={data} target={{product, sku: scope}} close={() => add(false)} />}
@@ -360,6 +405,11 @@ export function LibraryHome({ internal: old }: { internal: ReactNode }) {
               <div><small>{group(data,r)} · V{r.editions[0].version}</small><strong>{r.title}</strong>
                 <small>{bytes(r.editions[0].size)} · {date(r.editions[0].created)}{r.links.length ? ' · 关联 ' + r.links.length + ' 处' : ''}</small></div>
             </button>
+            {matchingProducts(r, query).map(link => (
+              <Link key={link.product + '-' + link.sku} to={'/products/' + link.product + (link.code ? '?sku=' + encodeURIComponent(link.code) : '')}>
+                <ProductChoice src={link.image}>{link.label} {link.code}</ProductChoice>
+              </Link>
+            ))}
             <div className="lib-actions">
               <Button theme="borderless" icon={<IconLink />} onClick={() => copy(location.origin + internal(r.id))}>内部链接</Button>
               <ShareButton row={r} /><Download row={r} />
