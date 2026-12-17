@@ -1,0 +1,101 @@
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
+import { Button, Input, Select, Table } from '@douyinfe/semi-ui'
+import { api } from '../../shared/api/client'
+import { formatMoney, formatUnitPrice } from '../../shared/components/money'
+import { usePermissions } from '../../shared/hooks/permissions'
+import './customer-orders.css'
+
+type Amount = string | null
+type Figures = { net_sales: Amount; gross: Amount }
+type Product = { code: string; name: string; qty: Amount; price: Amount; quote: Amount; difference: Amount }
+type Summary = Product & Figures & { date: string; count: number }
+type Order = Figures & { id: string; date: string; products: Product[]; freight: Amount; batches: number }
+type Report = Figures & { latest: string; orders: Order[]; products: Summary[]; months: { month: string; value: Amount }[] }
+const money = (n: Amount) => n == null ? '—' : formatMoney(n, 'CNY')
+const qty = (n: Amount) => n == null ? '—' : Number(n).toLocaleString('zh-CN', { maximumFractionDigits: 4 })
+const price = (n: Amount) => n == null ? '—' : formatUnitPrice(n, 'CNY')
+const unit = (p: Product) => <span className={p.price != null && p.quote != null && Number(p.price) < Number(p.quote) ? 'co-lower' : ''}>{price(p.price)}</span>
+const difference = (p: Product) => p.difference == null ? null :
+  <small className={Number(p.difference) < 0 ? 'co-lower' : ''}>
+    {Number(p.difference) === 0 ? '同价' : (Number(p.difference) > 0 ? '高 ' : '低 ') + price(p.difference.replace(/^-/, ''))}
+  </small>
+const figures = [
+  { title: '销售净额', dataIndex: 'net_sales', render: money, align: 'right' as const },
+  { title: '毛利', dataIndex: 'gross', render: money, align: 'right' as const },
+]
+function startDate(today: string, months: number) {
+  if (!months) return '1970-01-01'
+  const date = new Date(today)
+  date.setUTCDate(1)
+  date.setUTCMonth(date.getUTCMonth() - months + 1)
+  return date.toISOString().slice(0, 10)
+}
+
+export default function CustomerOrders({ customerId, batches }: { customerId: number; batches: () => void }) {
+  const [period, setPeriod] = useState(0)
+  const [selected, select] = useState<Summary | null>(null)
+  const [search, setSearch] = useState('')
+  const { can } = usePermissions()
+  const quotes = can('quote:view')
+  const today = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10)
+  const query = useQuery({
+    queryKey: ['customer-orders', customerId, period, today, quotes],
+    queryFn: () => api.get<Report>('/customer-orders', {
+      customer_id: customerId, date_from: startDate(today, period), date_to: today,
+    }),
+    staleTime: 60000, retry: false,
+  })
+  const d = query.data
+  const peak = Math.max(1, ...(d?.months ?? []).map(m => Math.abs(Number(m.value))))
+  const products = d?.products.filter(p => [p.code,p.name].some(v => v.toLowerCase().includes(search.trim().toLowerCase()))) ?? []
+  const orders = selected ? d?.orders.filter(o => o.products.some(p => p.code === selected.code)) : d?.orders
+  return <div className="co-view">
+    <div className="co-row">
+      <strong>客户采购概览</strong>
+      <Select aria-label="建单期间" value={period} onChange={v => { setPeriod(Number(v)); select(null) }}
+        optionList={[{value:0,label:'全部期间'},{value:1,label:'本月'},{value:3,label:'近 3 个月'},{value:6,label:'近 6 个月'},{value:12,label:'近 12 个月'}]} />
+      <Button theme="borderless" onClick={batches}>查看出库记录 →</Button>
+    </div>
+    {query.isError ? <Button onClick={() => void query.refetch()}>读取失败，重新加载</Button> :
+      !d ? <p role="status">正在汇总订单</p> : !d.orders.length ? <p>所选期间暂无销售记录</p> : <>
+      <div className="co-metrics">
+        <div>销售净额<b>{money(d.net_sales)}</b></div>
+        <div>毛利<b>{money(d.gross)}</b></div>
+        <div>订单数<b>{d.orders.filter(o => !o.id.startsWith('io-')).length}</b></div>
+        <div>最近建单<b>{d.latest}</b></div>
+      </div>
+      <div className="co-row"><strong>月度销售净额</strong><small>按出库单建单日统计 · 含待出库</small></div>
+      <div className="co-trend">{d.months.map(m => <div key={m.month}>
+        <span>{money(m.value)}</span>
+        <div><i style={{height:m.value == null ? 0 : Math.abs(Number(m.value)) / peak * 74, background:Number(m.value) < 0 ? 'var(--semi-color-danger)' : undefined}} /></div>
+        <small>{m.month}</small>
+      </div>)}</div>
+      <div className="co-row"><strong>采购产品 · {d.products.length} 款</strong>
+        <Input showClear style={{width:220}} placeholder="搜索产品名称或编码" value={search} onChange={setSearch} /></div>
+      <Table<Summary> key={period+'-'+search} size="small" rowKey="code" dataSource={products} pagination={products.length > 8 ? {pageSize:8} : false}
+        columns={[
+          {title:'产品', render: (_, p) => <button className="co-link" onClick={() => { select(p); document.getElementById('co-records')?.scrollIntoView({block:'center'}) }}>{p.name}<small>{p.code}</small></button>},
+          {title:'累计数量',dataIndex:'qty',render:qty},
+          {title:'最近建单',dataIndex:'date'},
+          {title:'最近下单单价',render:(_,p) => unit(p)},
+          ...(quotes ? [{title:'对应报价单价',render:(_: unknown,p: Product) => <>{price(p.quote)} {difference(p)}</>}] : []),
+          ...figures,
+        ]} />
+      <small>多款商品同单时，销售净额和毛利仅在订单中展示{quotes && ' · 价差按下单单价减报价单价计算，运费单列'}</small>
+      <div className="co-row" id="co-records"><strong>订单记录{selected && ' · '+selected.name}</strong>
+        {selected && <Button size="small" onClick={() => select(null)}>查看全部订单</Button>}</div>
+      <Table<Order> key={period+'-'+selected?.code} size="small" rowKey="id" dataSource={orders} pagination={(orders?.length ?? 0)>10 ? {pageSize:10}:false}
+        columns={[
+          {title:'首批建单日',dataIndex:'date'},
+          {title:'原订单号',render:(_,o) => o.id.startsWith('io-') ? '出库单 '+o.id.slice(3) : <Link to={'/orders/jst/'+o.id}>{o.id}</Link>},
+          {title:'产品 × 数量',render:(_,o) => o.products.filter(p=>!selected || p.code===selected.code).map(p=>
+            <div key={p.code}>{p.name} × {qty(p.qty)}{selected && <>　下单 {unit(p)}{quotes && <>　报价 {price(p.quote)} {difference(p)}</>}</>}</div>)},
+          {title:'批次',dataIndex:'batches'},
+          {title:'实际运费',dataIndex:'freight',render:money,align:'right'},
+          ...figures.map(c => ({...c,title:(period ? '期间' : '订单')+c.title})),
+        ]} />
+    </>}
+  </div>
+}

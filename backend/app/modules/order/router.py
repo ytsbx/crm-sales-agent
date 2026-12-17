@@ -328,6 +328,26 @@ async def refresh_status(
     return ok(result, "状态已同步" if result["changed"] else "状态没有变化")
 
 
+@jst_router.get("/orders/distributors")
+async def distribution_orders(
+    date_from: date, date_to: date, page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    keyword: str | None = Query(None, max_length=100),
+    mine: bool = False, include_cancelled: bool = False,
+    user: CurrentUser = Depends(require_permission("order:view")),
+    session: AsyncSession = Depends(get_db),
+):
+    from app.modules.order.jst_order_store import read_orders
+    if date_from > date_to or date_to == date.max:
+        raise AppError(ErrorCode.PARAM_ERROR, "请选择有效的首批出库日期区间", 422)
+    owners = await scoped_owner_ids(session, user)
+    if mine:
+        owners = [user.id] if owners is None or user.id in owners else []
+    return ok(await read_orders(session, date_from, date_to, page, keyword, owner_ids=owners,
+                               sort="newest", page_size=page_size, include_cancelled=include_cancelled,
+                               shipped_only=True, distribution=True))
+
+
 @jst_router.get("/orders/jst")
 async def list_jst_orders(
     date_from: date,
@@ -338,6 +358,7 @@ async def list_jst_orders(
     user: CurrentUser = Depends(require_permission("order:view")),
     session: AsyncSession = Depends(get_db),
     mine: bool = False,
+    business_only: bool = False,
     sort: Literal["newest", "oldest"] = "newest",
     include_cancelled: bool = True,
 ):
@@ -358,7 +379,7 @@ async def list_jst_orders(
         visible_ids = [user.id] if owner_ids is None or user.id in owner_ids else []
     result = await read_orders(
         session, date_from, date_to, page, online_no, owner_ids=visible_ids, sort=sort,
-        include_cancelled=include_cancelled, page_size=page_size, shipped_only=True,
+        include_cancelled=include_cancelled, page_size=page_size, shipped_only=True, business_only=business_only,
     )
     rows = [row for row in result["items"] if row["origin"] == "jst"]
     order_ids = [int(row["order_id"]) for row in rows]

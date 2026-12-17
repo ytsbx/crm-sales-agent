@@ -19,7 +19,6 @@ from app.modules.product.model import (
 )
 from app.modules.pricing.model import ProductCost
 from app.modules.product import jst_sync as sync
-from app.modules.product import name_changes as name_svc
 from app.modules.product.field_overrides import has_manual_override, mark_manual_override
 from app.modules.product.schema import SkuCreate
 from app.modules.product.jst_catalog_read import parse_page
@@ -82,7 +81,7 @@ async def test_import_replay_and_three_field_allowlist_preserve_manual_data(cata
 
 
 @pytest.mark.anyio
-async def test_weight_default_overwrites_and_manual_flag_goes_pending(catalog):
+async def test_weight_from_jst_ignores_old_override(catalog):
     db, session = catalog
     await sync.apply_records(session, [record(weight='3.8')])
     await session.commit()
@@ -97,17 +96,8 @@ async def test_weight_default_overwrites_and_manual_flag_goes_pending(catalog):
     result = await sync.apply_records(session, [record(weight='3.9')])
     await session.commit()
     assert result == {'created': 0, 'updated': 1, 'skipped': 0}
-    assert sku.weight == Decimal('3.800')
-    assert sku.unit_net_weight == Decimal('3.900')
-    pending = db.scalars(select(ProductNameChange)).one()
-    assert pending.field_name == 'weight' and pending.status == 'pending'
-
-    applied, _ = await name_svc.resolve_name_change(
-        session, change_id=pending.id, resolution='use_external', note=None, user_id=9,
-    )
-    await session.commit()
-    assert sku.weight == Decimal('3.900')
-    assert not has_manual_override(sku, 'weight')
+    assert sku.weight == sku.unit_net_weight == Decimal('3.900')
+    assert not db.scalars(select(ProductNameChange)).all()
 
     assert (await sync.apply_records(session, [record(weight='4.0')]))['updated'] == 1
     await session.commit()
@@ -380,7 +370,7 @@ async def test_parent_name_is_independent_of_sku_color_and_size(catalog):
 
 
 @pytest.mark.anyio
-async def test_manual_field_is_pending_then_use_external_restores_auto_override(catalog):
+async def test_jst_enabled_follows_source_after_legacy_override(catalog):
     db, session = catalog
     await sync.apply_records(session, [record(enabled=1)])
     await session.commit()
@@ -388,31 +378,17 @@ async def test_manual_field_is_pending_then_use_external_restores_auto_override(
     mark_manual_override(sku, 'jst_enabled', user_id=9)
     await session.commit()
 
-    # 人工维护过启停：聚水潭新值不覆盖，只登记待确认。
     assert (await sync.apply_records(session, [record(enabled=0)]))['updated'] == 1
     await session.commit()
-    assert sku.jst_enabled == 1 and sku.status == 'active'
-    pending = db.scalars(select(ProductNameChange)).one()
-    assert pending.field_name == 'jst_enabled' and pending.status == 'pending'
-
-    # 采用聚水潭：写回启停、清掉人工标记。
-    applied, _ = await name_svc.resolve_name_change(
-        session, change_id=pending.id, resolution='use_external', note=None, user_id=9,
-    )
-    await session.commit()
-    assert applied.status == 'applied'
     assert sku.jst_enabled == 0 and sku.status == 'disabled'
-    assert not has_manual_override(sku, 'jst_enabled')
-
-    # 标记清掉后，下一次聚水潭新值直接覆盖。
     assert (await sync.apply_records(session, [record(enabled=1)]))['updated'] == 1
     await session.commit()
     assert sku.jst_enabled == 1 and sku.status == 'active'
-    assert db.scalars(select(ProductNameChange)).all() == [applied]
+    assert db.scalars(select(ProductNameChange)).all() == []
 
 
 @pytest.mark.anyio
-async def test_keep_local_keeps_manual_flag_and_does_not_repeat_same_value(catalog):
+async def test_source_name_change_never_creates_pending(catalog):
     db, session = catalog
     await sync.apply_records(session, [record(name='商品1')])
     await session.commit()
@@ -420,26 +396,11 @@ async def test_keep_local_keeps_manual_flag_and_does_not_repeat_same_value(catal
     mark_manual_override(sku, 'name', user_id=9)
     await sync.apply_records(session, [record(name='来源A')])
     await session.commit()
-    pending = db.scalars(select(ProductNameChange)).one()
-
-    kept, _ = await name_svc.resolve_name_change(
-        session, change_id=pending.id, resolution='keep_local', note=None, user_id=9,
-    )
+    assert sku.name == '来源A'
+    await sync.apply_records(session, [record(name='来源B')])
     await session.commit()
-    assert kept.status == 'kept'
-    assert sku.name == '商品1'
-    assert has_manual_override(sku, 'name')
-
-    # 聚水潭仍是来源A：不再生成新的待确认。
-    assert (await sync.apply_records(session, [record(name='来源A')]))['updated'] == 0
-    await session.commit()
-    assert db.scalars(select(ProductNameChange)).all() == [kept]
-
-    # 聚水潭换成来源B：重新问一次。
-    assert (await sync.apply_records(session, [record(name='来源B')]))['updated'] == 1
-    await session.commit()
-    rows = db.scalars(select(ProductNameChange).order_by(ProductNameChange.id)).all()
-    assert [row.status for row in rows] == ['kept', 'pending']
+    assert sku.name == '来源B'
+    assert db.scalars(select(ProductNameChange)).all() == []
 
 
 @pytest.mark.anyio

@@ -27,11 +27,11 @@ function endOfWeek(week: string) {
 const cny = (value: string | null) => value === null ? '未设置' : formatMoney(value, 'CNY')
 const failure = (error: unknown) => Toast.error(error instanceof Error ? error.message : '操作失败，请重试')
 
-export default function SalesPlanningPage() {
+export default function SalesPlanningPage({initialMonth}: {initialMonth?: string}) {
   const { can } = usePermissions()
   const me = useAuthStore(state => state.user)
   const queryClient = useQueryClient()
-  const [period, setPeriod] = useState(currentDay().slice(0, 7))
+  const [period, setPeriod] = useState(initialMonth ?? currentDay().slice(0, 7))
   const [week, setWeek] = useState(weekOf(currentDay()))
   const [tab, setTab] = useState<'goals' | 'weeks'>('goals')
   const [owner, setOwner] = useState(String(me?.id ?? ''))

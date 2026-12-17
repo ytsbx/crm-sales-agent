@@ -218,6 +218,10 @@ async def test_price_notice_admin_only_once(ledger):
     for uid in [101, 102]:
         db.execute(user_roles.insert().values(user_id=uid, role_id=12))
     order = db.get(JstOrder, 700)
+    order.payload = dict(PAYLOAD, items=[dict(sku='SKU-1', quantity=2, price='45')])
+    db.flush()
+    await match_pending(session)
+    assert db.query(Notification).count() == 0
     for price in ['45', '45']:
         order.payload = dict(PAYLOAD, items=[dict(sku='SKU-1', quantity=4, price=price)])
         db.flush()
@@ -250,14 +254,14 @@ async def test_price_notice_admin_only_once(ledger):
 
 @pytest.mark.anyio
 @pytest.mark.parametrize('free,shop,platform,approved,freight,price,kind,expected', [
-    (5, None, 0, 0, 15, 50, '普通订单', '额外优惠'),
+    (5, None, 0, 0, 15, 50, '普通订单', None),
     (5, 5, 0, 5, 10, 50, '普通订单', None),
     (5, 0, 5, 0, 10, 50, '普通订单', None),
     (0, 0, 0, 0, 30, 45, '普通订单', '¥45.00'),
     (5, 5, 0, 0, 10, 45, '补发订单', None),
     (0, 0, 0, 0, 0, 50, '普通订单', None),
     (0, 0, 0, 0, 5, 55, '普通订单', None),
-    (5, 5, 0, 0, 15, 45, '普通订单', '额外优惠'),
+    (5, 5, 0, 0, 15, 45, '普通订单', '¥45.00'),
 ])
 async def test_discount_and_freight(ledger, free, shop, platform, approved, freight, price, kind, expected):
     from app.modules.notification.model import Notification

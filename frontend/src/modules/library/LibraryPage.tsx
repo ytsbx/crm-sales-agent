@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button, Input, Modal, Popconfirm, Table, Toast } from '@douyinfe/semi-ui'
 import { useSearchParams } from 'react-router-dom'
 
-import PageHeader from '../../shared/components/PageHeader'
+import { LibraryHome } from './SharedMaterials'
 import SectionCard from '../../shared/components/SectionCard'
 import HelpTip from '../../shared/components/HelpTip'
 import GuardedButton from '../../shared/components/GuardedButton'
@@ -20,6 +20,10 @@ import { usePermissions } from '../../shared/hooks/permissions'
 import { useAuthStore } from '../../shared/store/auth'
 
 export default function LibraryPage() {
+  return <LibraryHome internal={<InternalMaterials />} />
+}
+
+function InternalMaterials() {
   const [searchParams, setSearchParams] = useSearchParams()
   const materialParam = searchParams.get('material')
   const materialId = materialParam && /^\d+$/.test(materialParam) && Number.isSafeInteger(Number(materialParam)) && Number(materialParam) > 0 ? Number(materialParam) : null
@@ -76,10 +80,6 @@ export default function LibraryPage() {
 
   return (
     <div className="page-container">
-      <PageHeader
-        title="资料库"
-        subtitle="培训资料集中存放；上传后全公司有资料查看权限的同事都能下载。删除的资料会进回收站，可恢复"
-      />
       <Modal title={linkedMaterial?.title ?? '查看资料'} visible={materialParam !== null}
         onCancel={() => setSearchParams((current) => { const next = new URLSearchParams(current); next.delete('material'); return next }, { replace: true })}
         footer={null} width={560}>

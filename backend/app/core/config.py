@@ -55,12 +55,9 @@ class Settings(BaseSettings):
     # 文件存储：先用本地磁盘，接口按对象存储的形状写，将来换 OSS/MinIO 只改这里
     storage_provider: str = "local"
     file_root: str = "data/files"
-    #: 视频专用存储根（通常指向公司 NAS 的挂载点）。
-    #: 留空 = 不启用分流，所有文件仍落 file_root —— 老部署行为完全不变。
-    #: 启用后只有视频进这里，图片/PDF/Office 等仍留服务器本地：
-    #: 视频占了附件体积的绝大部分，又不参与业务查询，把它们挪走即可腾空服务器，
-    #: 而小文件的读写仍走本地盘，不受 NAS 掉线影响。
+    # 两个目录须位于已挂载的 NAS。未配置或掉线时禁止降级到系统盘。
     video_file_root: str = ""
+    shared_file_root: str = "/mnt/nas/CRM-共享资料"
     max_upload_mb: int = 500
 
     # Sales Agent 用的模型（与公司现有知识库项目保持同一套配置）

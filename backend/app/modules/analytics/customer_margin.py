@@ -21,7 +21,22 @@ from app.modules.shipment.service import (
 from app.modules.user.model import User
 
 
-async def margin_report(session, *, date_from: date, date_to: date, user, customer_id: int | None = None) -> dict:
+async def shipment_costs(session, ships):
+    costs = {s.id: outbound_total(s) for s in ships}
+    costs.update(await web_totals(session, ships))
+    bills = {}
+    for offset in range(0, len(ships), 3000):
+        batch = ships[offset:offset+3000]
+        bills.update({b.io_id: b for b in (await session.scalars(select(JstFreightBill).where(
+            JstFreightBill.io_id.in_([s.io_id for s in batch])))).all()})
+
+    fees = {s.id: bills[s.io_id].amount if s.io_id in bills and matches(s, bills[s.io_id]) else None
+            for s in ships}
+    personal = await apply_after_sales(session, ships, costs, fees)
+    return costs, fees, personal
+
+
+async def margin_report(session, *, date_from: date, date_to: date, user, customer_id: int | None = None, order_view: bool = False) -> dict:
     if date_from > date_to or date_to == date.max:
         raise AppError(ErrorCode.PARAM_ERROR, "请检查统计日期", 422)
     period = {"date_from": date_from.isoformat(), "date_to": date_to.isoformat()}
@@ -29,8 +44,27 @@ async def margin_report(session, *, date_from: date, date_to: date, user, custom
     end = datetime.combine(date_to + timedelta(days=1), time.min)
     owners = await scoped_owner_ids(session, user)
     scope = _board_filters(owners)
+    if order_view:
+        from app.modules.order.jst_order_store import JstOrder, shipment_order_key
+        from .customer_orders import customer_orders
+        visible = select(Customer.id).where(Customer.id == customer_id, Customer.deleted_at.is_(None))
+        clause = customer_scope_clause_from(owners)
+        if clause is not None:
+            visible = visible.where(clause)
+        if not customer_id or not user.has("customer:view") or not await session.scalar(visible):
+            raise AppError(ErrorCode.NOT_FOUND, "客户不存在或无权查看", 404)
+        # 连同同一原单的其他可见批次一起核算，在返回前再按客户筛选。
+        key = shipment_order_key()
+        roots = select(key).outerjoin(JstOrder, JstOrder.order_id == JstShipment.o_id).where(
+            *scope, JstShipment.customer_id == customer_id, *_board_date_filters(start, end)
+        ).correlate(None)
+        related = select(JstShipment.id).outerjoin(JstOrder, JstOrder.order_id == JstShipment.o_id).where(
+            key.in_(roots)).correlate(None)
+        scope.append((JstShipment.customer_id == customer_id) | JstShipment.id.in_(related))
     ships = (await session.scalars(select(JstShipment).where(
         *scope, *_board_date_filters(start, end)).order_by(JstShipment.id))).all()
+    if order_view and not ships:
+        return await customer_orders(session, [], [], customer_id, owners, user)
     net, first, refunds = await snapshot_amounts(session, ships)
     customer_ids = {s.customer_id for s in ships if s.customer_id}
     owner_ids = {s.sales_owner_id for s in ships if s.sales_owner_id}
@@ -51,17 +85,7 @@ async def margin_report(session, *, date_from: date, date_to: date, user, custom
         _board_created_column() > "").distinct())).all()) if customer_ids else set()
     new = sorted(names.keys() - old)
 
-    costs = {s.id: outbound_total(s) for s in ships}
-    costs.update(await web_totals(session, ships))
-    bills = {}
-    for offset in range(0, len(ships), 3000):
-        batch = ships[offset:offset+3000]
-        bills.update({b.io_id: b for b in (await session.scalars(select(JstFreightBill).where(
-            JstFreightBill.io_id.in_([s.io_id for s in batch])))).all()})
-
-    fees = {s.id: bills[s.io_id].amount if s.io_id in bills and matches(s, bills[s.io_id]) else None
-            for s in ships}
-    personal = await apply_after_sales(session, ships, costs, fees)
+    costs, fees, personal = await shipment_costs(session, ships)
     customers, sellers, details = {}, {}, []
     missing = owner_missing = 0
     # 先在与汇总相同的数据范围内确定整单首批、退款和售后成本，再筛客户。
@@ -102,6 +126,8 @@ async def margin_report(session, *, date_from: date, date_to: date, user, custom
                 current = row.get(field, Decimal(0))
                 row[field] = current + value if current is not None and value is not None else None
 
+    if order_view:
+        return await customer_orders(session, ships, details, customer_id, owners, user)
     if customer_id is not None:
         return {"period": period, "customer": {"id": customer_id, "name": names[customer_id]},
                 "items": sorted(details, key=lambda r: (r["created"], r["io_id"]), reverse=True)}

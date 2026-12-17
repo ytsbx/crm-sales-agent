@@ -11,8 +11,10 @@ from app.core.deps import CurrentUser, client_ip, require_permission
 from app.core.response import ok, page_data
 from app.modules.library import service as svc
 from app.modules.library.schema import LibraryMaterialCreate
+from app.modules.library.shared import router as shared_router
 
 router = APIRouter(tags=["Library"])
+router.include_router(shared_router)
 
 
 def _is_admin(user: CurrentUser) -> bool:
@@ -125,11 +127,12 @@ async def list_recycle_templates(
     keyword: str | None = Query(None, max_length=128),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=200),
-    _: CurrentUser = Depends(require_permission("order:view")),
+    user: CurrentUser = Depends(require_permission("order:view", "product:view")),
     session: AsyncSession = Depends(get_db),
 ):
-    """回收站里的资料文件：合同模板、月结协议、培训资料。"""
-    items, total = await svc.list_deleted_templates(
-        session, page=page, page_size=page_size, keyword=keyword
+    """回收站里的资料文件：合同模板、月结协议、培训资料及授权管理的共享资料。"""
+    items, total = await svc.recycle_materials(
+        session, page=page, page_size=page_size, keyword=keyword,
+        internal=_is_admin(user) or user.has("order:view"), shared=_is_admin(user),
     )
     return ok(page_data(items, total, page, page_size))

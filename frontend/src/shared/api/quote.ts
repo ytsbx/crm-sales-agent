@@ -3,6 +3,9 @@ import { createWithRetry } from './create-with-retry'
 import type { PageResult } from '../types'
 
 export interface Quote {
+  customer_address?: string | null
+  product_summary?: string[]
+  estimated_freight?: { payer: string | null; amount: string | null }[]
   id: number
   quote_no: string
   opportunity_id?: number | null

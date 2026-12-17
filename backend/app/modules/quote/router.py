@@ -193,8 +193,6 @@ async def list_quotes(
     stmt = select(Quote).where(Quote.deleted_at.is_(None))
     if keyword:
         # 单号或客户名都能搜（规则沙盒按客户挑单就是走这里）
-        from app.modules.customer.model import Customer
-
         stmt = stmt.where(
             or_(
                 Quote.quote_no.ilike(f"%{keyword.strip()}%"),
@@ -222,6 +220,37 @@ async def list_quotes(
 
     rows, total = await paginate(session, stmt.order_by(Quote.id.desc()), page, page_size)
     ctx = await _quote_context(session, rows)
+    # 仅查询本页当前版本的商品摘要，不加载成本和历史版本。
+    profiles = {}
+    if rows and user.has("customer:view"):
+        from app.modules.customer.service import apply_data_scope
+        stmt = select(Customer.id, Customer.address).where(
+            Customer.id.in_({q.customer_id for q in rows}), Customer.deleted_at.is_(None)
+        )
+        profiles = {r.id: r for r in (await session.execute(await apply_data_scope(stmt, user, session))).all()}
+    products = {}
+    freight = {}
+    versions = list(ctx["versions"])
+    if versions:
+        lines = select(
+            QuoteItem.quote_version_id, QuoteItem.sku_name_snapshot,
+            QuoteItem.inquiry_no_snapshot, QuoteItem.sku_code_snapshot,
+            QuoteItem.quantity, QuoteItem.unit_snapshot,
+        ).where(QuoteItem.quote_version_id.in_(versions)).order_by(QuoteItem.id)
+        for vid, name, inquiry, code, qty, unit in (await session.execute(lines)).all():
+            quantity = format(qty, "f").rstrip("0").rstrip(".") if qty.as_tuple().exponent < 0 else str(qty)
+            products.setdefault(vid, []).append(f"{name or inquiry or code or '定制产品'} × {quantity}{unit or ''}")
+        charges = select(QuoteCharge).where(QuoteCharge.quote_version_id.in_(versions))
+        for charge in (await session.execute(charges)).scalars():
+            if not svc.is_logistics_charge(charge):
+                continue
+            payer = svc.quote_charge_freight_payer(charge)
+            if charge.currency != "CNY":
+                raise AppError(ErrorCode.PARAM_ERROR, "报价运费仅支持人民币", 422)
+            amount = charge.company_freight if payer == "company" else charge.amount if payer == "customer" else None
+            freight.setdefault(charge.quote_version_id, []).append({
+                "payer": payer, "amount": format(amount, ".2f") if amount is not None else None,
+            })
     items = [
         svc.serialize_quote(
             quote,
@@ -232,6 +261,12 @@ async def list_quotes(
         )
         for quote in rows
     ]
+    for item, quote in zip(items, rows):
+        profile = profiles.get(quote.customer_id)
+        if profile:
+            item["customer_address"] = profile.address
+        item["product_summary"] = products.get(quote.current_version_id, [])
+        item["estimated_freight"] = freight.get(quote.current_version_id, [])
     return ok(page_data(items, total, page, page_size))
 
 

@@ -25,7 +25,6 @@ from app.core.patch_schema import FIELD_LABELS
 from app.core.response import ok, page_data, paginate
 from app.modules.integration.model import IntegrationDiff
 from app.modules.product import master as master_svc
-from app.modules.product import name_changes as name_change_svc
 from app.modules.product import service as svc
 from app.modules.product.source_fields import require_source_readonly
 from app.modules.product.field_overrides import mark_manual_override
@@ -33,7 +32,6 @@ from app.modules.product.model import Product, Sku
 from app.modules.product.stocks import warehouse_payloads
 from app.modules.product.schema import (
     ProductCreate,
-    ProductNameChangeResolve,
     ProductUpdate,
     SkuAuthorityRequest,
     SkuCreate,
@@ -249,7 +247,6 @@ async def update_product(
     for field, value in changes.items():
         setattr(product, field, value)
     for field in changed_fields:
-        # 手工改过的产品字段，聚水潭同步不再直接覆盖。
         mark_manual_override(product, field, user_id=user.id)
     await session.flush()
     await write_audit(
@@ -587,7 +584,6 @@ async def update_sku(
     for field, value in data.items():
         setattr(sku, field, value)
     for field in changed_fields:
-        # 管理员手工保存过的字段，聚水潭再来新值时不覆盖，改走资料待确认。
         mark_manual_override(sku, field, user_id=user.id)
     try:
         await session.flush()
@@ -1309,55 +1305,6 @@ async def product_bundles(
         bundle_id=bundle_id, can_read_cost="price:manage" in user.permissions,
     ))
 
-
-@router.get("/product-name-changes")
-async def list_product_name_changes(
-    status: str = Query("pending"),
-    page: int = Query(1, ge=1),
-    page_size: int = Query(20, ge=1, le=100),
-    _: CurrentUser = Depends(require_permission("product:manage")),
-    session: AsyncSession = Depends(get_db),
-):
-    """聚水潭资料待确认队列。只有产品管理权限能看，避免普通业务员误点。"""
-    return ok(await name_change_svc.list_name_changes(
-        session, status=status, page=page, page_size=page_size,
-    ))
-
-
-@router.get("/product-name-changes/pending-count")
-async def product_name_change_count(
-    _: CurrentUser = Depends(require_permission("product:manage")),
-    session: AsyncSession = Depends(get_db),
-):
-    return ok({"count": await name_change_svc.count_pending_name_changes(session)})
-
-
-@router.post("/product-name-changes/{change_id}/resolve")
-async def resolve_product_name_change(
-    change_id: int,
-    payload: ProductNameChangeResolve,
-    request: Request,
-    user: CurrentUser = Depends(require_permission("product:manage")),
-    session: AsyncSession = Depends(get_db),
-):
-    """管理员拍板：采用聚水潭值，或保留 CRM 当前值。"""
-    change, before = await name_change_svc.resolve_name_change(
-        session, change_id=change_id, resolution=payload.resolution,
-        note=payload.note, user_id=user.id,
-    )
-    await write_audit(
-        session,
-        operator_id=user.id,
-        action="product_name_change_resolve",
-        business_type="product_name_change",
-        business_id=change.id,
-        before=before,
-        after=name_change_svc.serialize_name_change(change),
-        ip=client_ip(request),
-    )
-    await session.commit()
-    message = "已采用聚水潭名称" if payload.resolution == "use_external" else "已保留 CRM 名称"
-    return ok(name_change_svc.serialize_name_change(change), message)
 
 
 from app.modules.product.inventory_api import router as inventory_router

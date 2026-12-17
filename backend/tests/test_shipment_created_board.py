@@ -491,3 +491,43 @@ async def test_month_query_stays_within_asyncpg_parameter_budget(board):
             for i in range(1, 23361)]
     assert await svc._board_amounts(session, rows) == ({}, {}, {})
     assert max(sizes) >= len(rows)
+
+
+@pytest.mark.anyio
+async def test_board_interval_inclusive_and_details_paged(board):
+    from app.modules.shipment import router
+
+    db, session = board
+    for i, created in enumerate(["2026-12-07 23:59:59", "2026-12-08 00:00:00",
+                                 "2026-12-09 23:59:59", "2026-12-10 00:00:00"], 1):
+        await _seed(db, session, i, created=created, io_date="2026-12-11 11:00:00")
+    args = dict(user=viewer(), session=session)
+    legacy = await router.daily_board(**args, date="2026-12-08")
+    assert legacy["data"]["shipment_count"] == 1
+    args.update(day=DAY8.date(), end_day=DAY9.date())
+    summary = (await router.daily_board(**args, include_rankings=True))["data"]
+    assert summary["shipment_count"] == 2
+    details = []
+    for page in (1, 2):
+        result = (await router.shipment_board_details(**args, view="amount", entry="unassigned",
+                  page=page, page_size=1, drp_co_id=None, supply_only=False))["data"]
+        assert result["total"] == 2
+        details.extend(result["items"])
+    assert {int(item["io_id"]) for item in details} == {2, 3}
+    assert sum(Decimal(item["counted_amount"]) for item in details) == Decimal(summary["total_goods_amount"])
+    with pytest.raises(AppError):
+        await router.daily_board(**args, date="2026-12-07")
+    with pytest.raises(AppError):
+        await router.daily_board(user=viewer(), session=session, day=DAY9.date(), end_day=DAY8.date())
+
+
+def test_large_board_ranking_uses_single_postgres_bind():
+    from unittest.mock import Mock
+    from sqlalchemy.dialects.postgresql.asyncpg import PGDialect_asyncpg
+
+    session = Mock()
+    session.get_bind.return_value.dialect.name = "postgresql"
+    stmt = select(JstShipment.id).where(svc._board_ids(session, JstShipment.id, range(40000)))
+    compiled = stmt.compile(dialect=PGDialect_asyncpg(), compile_kwargs={"render_postcompile": True})
+    assert "ANY" in str(compiled)
+    assert len(compiled.positiontup) == 1

@@ -7,7 +7,6 @@ import { useDebouncedValue } from '../../shared/use-debounced-value'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Banner,
   Button,
   Dropdown,
   DatePicker,
@@ -36,7 +35,6 @@ import type { TagTone } from '../../shared/types'
 import { emptyText } from '../../shared/hooks/emptyText'
 import {
   createCustomInquiry,
-  createQuoteFromInquiry,
   customInquiryStatusSummary,
   deleteCustomInquiry,
   listCustomInquiries,
@@ -187,14 +185,8 @@ export default function KnowledgePage() {
   const [adoptInstanceId, setAdoptInstanceId] = useState('')
   /** 当前这次人工核定的请求键：打开对话框时生成，成功后清掉（重试复用同一个） */
   const resolveKeyRef = useRef<string | null>(null)
-  // 转报价（§3.1/场景09）：定制件投产前没有 SKU，报价中心选不到它，
-  // 这里给一条"填两个数就成单"的出口
-  const [quoteTarget, setQuoteTarget] = useState<CustomInquiryRow | null>(null)
-  const [quoteForm, setQuoteForm] = useState({
-    unit_cost: '',
-    quoted_price: '',
-    quantity: '',
-  })
+  const [priceTarget, setPriceTarget] = useState<CustomInquiryRow | null>(null)
+  const [factoryPrice, setFactoryPrice] = useState('')
   const historyQuery = useQuery({
     queryKey: ['inquiry-history', historyTarget?.id],
     queryFn: () => customInquiryHistory(historyTarget!.id),
@@ -243,18 +235,15 @@ export default function KnowledgePage() {
     0,
   )
 
-  const quoteMutation = useMutation({
-    mutationFn: () =>
-      createQuoteFromInquiry(quoteTarget!.id, {
-        unit_cost: requiredDecimalOrThrow(quoteForm.unit_cost, '核价成本'),
-        quoted_price: requiredDecimalOrThrow(quoteForm.quoted_price, '报价'),
-        quantity: optionalQuantityText(quoteForm.quantity) ?? undefined,
-      }),
-    onSuccess: (data) => {
-      setQuoteTarget(null)
+  const savePrice = useMutation({
+    mutationFn: () => updateCustomInquiry(priceTarget!.id, {
+      factory_price: String(requiredDecimalOrThrow(factoryPrice, '出厂单价')),
+      expected_updated_at: priceTarget!.updated_at ?? priceTarget!.created_at,
+    }),
+    onSuccess: () => {
+      setPriceTarget(null)
       refresh()
-      Toast.success(`报价 ${data.quote_no} 已创建`)
-      navigate(`/quotes/${data.quote_id}`)
+      Toast.success('出厂单价已保存')
     },
   })
 
@@ -489,9 +478,12 @@ export default function KnowledgePage() {
     setSubmitTarget(row)
   }
 
-  /** 场景09：定制件没有 SKU，报价中心选不到它，这里给一条"填两个数就成单"的出口。
-   *  耗时埋点（场景18）的起点在"用户点开转报价那一刻"——服务端只看得到单据落库
-   *  时间，那是流程跨度，不是他真正花的工夫。 */
+  const registerPrice = (row: CustomInquiryRow) => {
+    if (!row.oa_price_approved) return setApprovalTarget(row)
+    savePrice.reset()
+    setFactoryPrice(row.extra?.factory_price ?? '')
+    setPriceTarget(row)
+  }
   const openQuote = (row: CustomInquiryRow) => {
     if (row.linked_quotes?.length) {
       navigate(`/quotes/${row.linked_quotes[0].id}`)
@@ -507,13 +499,14 @@ export default function KnowledgePage() {
       openRevise(row)
       return
     }
-    quoteMutation.reset()
-    setQuoteForm({
-      unit_cost: '',
-      quoted_price: '',
-      quantity: String(row.quantity_exact ?? row.quantity ?? ''),
-    })
-    setQuoteTarget(row)
+    if (!row.oa_price_approved) return setApprovalTarget(row)
+    if (!row.extra?.factory_price) return registerPrice(row)
+    if (!row.customer_id) {
+      Toast.warning('请先关联客户')
+      openEdit(row)
+      return
+    }
+    navigate(`/quotes?inquiry_id=${row.id}`)
   }
 
   const columns = [
@@ -708,13 +701,17 @@ export default function KnowledgePage() {
             }}
           >
             {canManage && <button type="button" className="crm-text-action" onClick={() => openEdit(record)}>编辑</button>}
-            {/* 定制件没有 SKU，报价中心选不到它——这里直接转报价（场景09） */}
+            {canManage && record.oa_price_approved && !record.is_superseded && record.status !== 'archived' && !record.linked_quotes?.length && record.extra?.factory_price && (
+              <button type="button" className="crm-text-action" onClick={() => registerPrice(record)}>
+                出厂价 ¥{record.extra.factory_price}
+              </button>
+            )}
             {(record.linked_quotes?.length || record.is_superseded || can('quote:manage')) ? (
-              <button type="button" className="crm-text-action" onClick={() => openQuote(record)} title={record.status === 'archived' && !record.linked_quotes?.length ? '已归档，先修订为新版再报价' : '新建报价后，先核对价格再发给客户'}>
+              <button type="button" className="crm-text-action" onClick={() => openQuote(record)} title={record.status === 'archived' && !record.linked_quotes?.length ? '已归档，先修订为新版再报价' : '查看报价或登记出厂价'}>
                 {record.linked_quotes?.length ? '查看原报价'
                   : record.is_superseded ? '查看新版'
                   : record.status === 'archived' ? '修订后报价'
-                  : '新建报价'}
+                  : !record.oa_price_approved ? '查看审批' : record.extra?.factory_price ? '去报价' : '登记出厂价'}
               </button>
             ) : null}
             {canManage && record.source_insight_id == null && <Popconfirm title="删除这条定制询价？" onConfirm={() => deleteMutation.mutate(record.id)}>
@@ -1265,7 +1262,7 @@ export default function KnowledgePage() {
               <div>
                 {!row.is_deleted && (row.linked_quotes?.length || (can('quote:manage') && !row.is_superseded)) ? (
                   <button type="button" className="crm-text-action" style={{ display: 'block' }} onClick={() => { setHistoryTarget(null); openQuote(row) }}>
-                    {row.linked_quotes?.length ? '查看原报价' : row.status === 'archived' ? '修订后报价' : '按此版本新建报价'}
+                    {row.linked_quotes?.length ? '查看原报价' : row.status === 'archived' ? '修订后报价' : !row.oa_price_approved ? '查看审批' : row.extra?.factory_price ? '去报价' : '登记出厂价'}
                   </button>
                 ) : null}
                 {can('sample:manage') && <button type="button" className="crm-text-action" onClick={() => { setHistoryTarget(null); setSampleSourceId(row.id) }}>按此版本申请打样</button>}
@@ -1511,94 +1508,15 @@ export default function KnowledgePage() {
         </div>
       </Modal>
 
-      {/* 转报价（§3.1/场景09）：只填两个数——核价成本与报价。
-          成本必填不是啰嗦：按 0 记成本会算出 100% 毛利、低价审批永不触发 */}
-      <Modal
-        title={`新建报价：${quoteTarget?.title ?? ''}`}
-        cancelText="取消"
-        visible={Boolean(quoteTarget)}
-        onCancel={() => setQuoteTarget(null)}
-        onOk={() => {
-          if (!quoteForm.unit_cost.trim() || !quoteForm.quoted_price.trim()) {
-            Toast.warning('请填写核价成本与报价')
-            return
-          }
-          quoteMutation.mutate()
-        }}
-        confirmLoading={quoteMutation.isPending}
-        okText="新建报价"
-        width={520}
-      >
-        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 12 }}>
-          {quoteMutation.error && (
-            <Banner type="danger" fullMode={false} closeIcon={null} description={quoteMutation.error.message}>
-                <Button theme="borderless" onClick={() => {
-                  refresh()
-                  void queryClient.invalidateQueries({ queryKey: ['inquiry-history'] })
-                  setQuoteTarget(null)
-                }}>刷新询价</Button>
-            </Banner>
-          )}
-          <div style={{ padding: 12, borderRadius: 8, background: 'var(--crm-surface-low)', color: 'var(--crm-text-2)', lineHeight: 1.7 }}>发给客户前须通过核价及报价复核。打样、采购和备货可以继续办理</div>
-
-          <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-            {quoteTarget?.customer_name
-              ? `客户：${quoteTarget.customer_name}`
-              : '请先编辑需求并关联客户，再转为报价'}
-            {!quoteTarget?.customer_name && (
-              <button
-                type="button"
-                className="crm-text-action"
-                style={{ marginLeft: 4 }}
-                onClick={() => {
-                  const target = quoteTarget
-                  setQuoteTarget(null)
-                  if (target) openEdit(target)
-                }}
-              >
-                去编辑补客户
-              </button>
-            )}
-            {quoteTarget?.inquiry_no ? ` · 需求编号 ${quoteTarget.inquiry_no}` : ''}
-          </div>
-          <div>
-            <FormLabel
-              required
-              help="填核价人员确认的单件成本。系统用它计算利润和审批门槛，运费单独计算"
-              helpLabel="核价成本"
-            >
-              核价成本（元/件，不含运费）
-            </FormLabel>
-            <Input
-              style={{ width: '100%' }}
-              inputMode="decimal"
-              value={quoteForm.unit_cost}
-              onChange={(value) => setQuoteForm({ ...quoteForm, unit_cost: value })}
-            />
-          </div>
-          <div>
-            <FormLabel required>报价（元/件）</FormLabel>
-            <Input
-              style={{ width: '100%' }}
-              inputMode="decimal"
-              value={quoteForm.quoted_price}
-              onChange={(value) =>
-                setQuoteForm({ ...quoteForm, quoted_price: value })
-              }
-            />
-          </div>
-          <div>
-            <div style={{ marginBottom: 4 }}>数量</div>
-            <Input
-              style={{ width: '100%' }}
-              inputMode="decimal"
-              value={quoteForm.quantity}
-              onChange={(value) => setQuoteForm({ ...quoteForm, quantity: value })}
-            />
-            <div style={{ fontSize: 12, color: 'var(--crm-text-3)', marginTop: 2 }}>
-              不填就用需求上记的数量
-            </div>
-          </div>
+      <Modal title="登记出厂价" visible={Boolean(priceTarget)} width={440}
+        onCancel={() => setPriceTarget(null)} cancelText="取消" okText="保存"
+        onOk={() => savePrice.mutate()} confirmLoading={savePrice.isPending}>
+        <div style={{ display: 'grid', gap: 12 }}>
+          <strong>{priceTarget?.title}</strong>
+          <FormLabel required>出厂单价（元/件，不含税运）</FormLabel>
+          <Input inputMode="decimal" value={factoryPrice} onChange={setFactoryPrice}
+            placeholder="按 OA 审批意见填写" />
+          {savePrice.error && <span role="alert">{savePrice.error.message}</span>}
         </div>
       </Modal>
     </div>

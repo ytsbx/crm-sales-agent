@@ -896,11 +896,14 @@ function TemplatesPanel() {
 
   const restore = useMutation({
     mutationFn: (row: LibraryMaterial) =>
-      row.doc_type === 'training'
+      row.doc_type === 'shared'
+        ? api.post('/library/shared/' + row.id + '/trash?restore=true')
+        : row.doc_type === 'training'
         ? api.post(`/library/materials/${row.id}/restore`)
         : api.post(`/contract-templates/${row.id}/restore`),
     onSuccess: () => {
       Toast.success('资料已恢复')
+      void cache.invalidateQueries({queryKey: ['shared-library']})
       void cache.invalidateQueries({ queryKey: ['recycle', 'templates'] })
       void cache.invalidateQueries({ queryKey: ['library-materials'] })
       void cache.invalidateQueries({ queryKey: ['contract-templates'] })
@@ -912,12 +915,12 @@ function TemplatesPanel() {
     <SectionCard style={HUG}>
       <div className="list-search-row">
         <Input showClear value={pager.input} onChange={pager.search} placeholder="搜索资料名称" style={{ width: 380 }} />
-        <span className="list-search-note">共 {query.data?.total ?? 0} 条 · 仅上传人或管理员可恢复</span>
+        <span className="list-search-note">共 {query.data?.total ?? 0} 条</span>
       </div>
       <Table<LibraryMaterial>
         className="recycle-table"
-        rowKey="id"
-        dataSource={query.data?.items ?? []}
+        rowKey="recycleKey"
+        dataSource={query.data?.items.map(row => ({...row, recycleKey: row.doc_type + '-' + row.id})) ?? []}
         loading={query.isLoading}
         empty={emptyText(query, '回收站里没有资料文件')}
         columns={[
@@ -927,7 +930,7 @@ function TemplatesPanel() {
             title: '原文件',
             dataIndex: 'file',
             ellipsis: true,
-            render: (file: LibraryMaterial['file']) => file?.file_name ?? '—',
+            render: (file: LibraryMaterial['file'], row: LibraryMaterial & {file_name?: string}) => row.file_name ?? file?.file_name ?? '—',
           },
           { title: '上传人', dataIndex: 'uploader_name', width: 110, render: (value: string | null) => value ?? '—' },
           { title: '删除时间', dataIndex: 'deleted_at', width: 160, render: fmt },
@@ -935,6 +938,11 @@ function TemplatesPanel() {
             title: '操作',
             width: 90,
             render: (_: unknown, row: LibraryMaterial) => {
+              if (row.doc_type === 'shared') return (
+                <Popconfirm title="恢复到共享资料？旧分享链接仍会失效" onConfirm={() => restore.mutate(row)}>
+                  <button type="button" className="crm-text-action">恢复</button>
+                </Popconfirm>
+              )
               if (!can('order:manage')) return <span style={HINT}>无维护权限</span>
               if (!isAdmin && row.created_by !== currentUserId) return <span style={HINT}>仅上传人可恢复</span>
               return (
@@ -969,7 +977,7 @@ export default function RecycleBinPage() {
         can('product:view') ? { tab: '产品', itemKey: 'products' } : null,
         can('customer:view') ? { tab: '客户', itemKey: 'customers' } : null,
         can('order:view') ? { tab: '合同', itemKey: 'contracts' } : null,
-        can('order:view') ? { tab: '资料文件', itemKey: 'templates' } : null,
+        can('order:view') || can('product:view') ? { tab: '资料文件', itemKey: 'templates' } : null,
         can('sample:view') ? { tab: '样品', itemKey: 'samples' } : null,
       ].filter((item): item is { itemKey: string; tab: string } => item !== null),
     [can],

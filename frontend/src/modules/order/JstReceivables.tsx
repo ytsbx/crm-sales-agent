@@ -43,12 +43,12 @@ const RECEIVED_LABEL = {
 const receivedLabel = (row?: JstReceivable) =>
   row?.received_source ? RECEIVED_LABEL[row.received_source] : '已收'
 
-export function useJstReceivables(orderNo: string, page: number, enabled = true) {
+export function useJstReceivables(orderNo: string, page: number, enabled = true, outstandingOnly = false) {
   return useQuery({
     enabled: enabled,
-    queryKey: ['jst-receivables', orderNo, page],
+    queryKey: ['jst-receivables', orderNo, page, outstandingOnly],
     queryFn: () => api.get<PageResult<JstReceivable>>('/receivables/jst', {
-      order_no: orderNo || undefined, page, page_size: 20,
+      outstanding_only: outstandingOnly, order_no: orderNo || undefined, page, page_size: 20,
     }),
   })
 }
@@ -60,7 +60,7 @@ export default function JstReceivables({ canViewOrder }: { canViewOrder: boolean
   const [orderNo, setOrderNo] = useState(initial)
   const [page, setPage] = useState(1)
   const [selectedOrder, setSelectedOrder] = useState<string | null>(null)
-  const query = useJstReceivables(orderNo, page)
+  const query = useJstReceivables(orderNo, page, true, !orderNo)
   const detail = query.data?.items.find((row) => row.jst_order_id === selectedOrder)
 
   function search() {
@@ -80,7 +80,7 @@ export default function JstReceivables({ canViewOrder }: { canViewOrder: boolean
       dataSource={query.data?.items ?? []}
       loading={query.isFetching}
       pagination={{ currentPage: page, pageSize: 20, total: query.data?.total ?? 0, onPageChange: setPage }}
-      empty={emptyTextNode(query, '没有符合条件的整单应付', '首次确认出库后，按原订单显示金额')}
+      empty={emptyTextNode(query, '没有符合条件的记录', orderNo ? '请核对原订单号' : '暂无已核实的待收款项')}
       columns={[
         { title: '聚水潭订单号', dataIndex: 'jst_order_id', render: (id: string) =>
           canViewOrder ? <Link to={`/orders/jst/${id}`}>{id}</Link> : id },
@@ -94,7 +94,7 @@ export default function JstReceivables({ canViewOrder }: { canViewOrder: boolean
         { title: '聚水潭实付（参考）', dataIndex: 'received_amount', align: 'right',
           render: (value: string | null) => money(value) },
         { title: '待收', dataIndex: 'outstanding_amount', align: 'right',
-          render: (value: string | null) => money(value) },
+          render: (value: string | null) => <strong style={{color: Number(value) > 0 ? 'var(--semi-color-warning)' : undefined}}>{money(value)}</strong> },
         { title: '付款状态', dataIndex: 'payment_status', render: (status: string) => status || '—' },
         { title: '数据状态', dataIndex: 'issues', render: (issues: string[], row?: JstReceivable) =>
           issues.length || row?.freight_note

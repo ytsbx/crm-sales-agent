@@ -24,6 +24,7 @@ from app.modules.customer import model as customer_model  # noqa: F401
 from app.modules.dingtalk import model as dingtalk_model  # noqa: F401
 from app.modules.followup import model as followup_model  # noqa: F401
 from app.modules.inquiry import model as inquiry_model  # noqa: F401
+from app.modules.library import shared_model  # noqa: F401
 from app.modules.file import model as file_model  # noqa: F401
 from app.modules.integration import model as integration_model  # noqa: F401
 from app.modules.lead import model as lead_model  # noqa: F401

@@ -393,3 +393,14 @@
   color: var(--crm-primary);
   text-decoration: underline;
 }
+
+.sales-period {
+  display:flex; align-items:center; flex-wrap:wrap; gap:12px;
+  background:var(--crm-surface,#fff); border:1px solid var(--crm-border,#dae3ef);
+  border-radius:12px; padding:14px 20px; font-size:13px; color:var(--crm-text-2);
+}
+.sales-period [role=group] {display:flex; padding:3px; border-radius:8px; background:var(--crm-surface-low,#eff4fa)}
+.sales-period button {background:none;cursor:pointer;border:0;border-radius:6px;padding:6px 12px;color:var(--crm-primary);font:inherit}
+.sales-period [aria-pressed=false] {color:var(--crm-text-2)}
+.sales-period [aria-pressed=true],.sales-period button:hover {background:#fff;box-shadow:0 1px 4px #203a6024}
+.sales-period input {font:inherit;color:var(--crm-text-1);border-radius:6px;border:1px solid var(--crm-border,#c3d2e9);padding:6px 10px}

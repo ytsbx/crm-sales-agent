@@ -40,6 +40,7 @@ class CustomInquiryUpdate(PatchModel):
     oa_draft: InquiryOaDraft | None = None
     model_config = ConfigDict(extra="ignore")
 
+    factory_price: Decimal | None = Field(default=None, ge=0, max_digits=16, decimal_places=4)
     expected_updated_at: datetime | None = None
     title: str | None = Field(default=None, min_length=1, max_length=200)
     description: str | None = None

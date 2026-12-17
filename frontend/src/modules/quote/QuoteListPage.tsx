@@ -1,3 +1,5 @@
+import { formatBeijingDate } from '../../shared/beijing-time'
+import InquiryQuoteDialog from "./InquiryQuoteDialog"
 import { useEffect, useState } from 'react'
 import PageHeader from '../../shared/components/PageHeader'
 import { formatMoney } from '../../shared/components/money'
@@ -49,6 +51,7 @@ const STATUS_TONE: Record<string, TagTone> = {
 export default function QuoteListPage() {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
+  const inquiryId = Number(searchParams.get("inquiry_id"))
   const requestedCustomer = Number(searchParams.get('customer_id'))
   const customerFromLink = Number.isSafeInteger(requestedCustomer) && requestedCustomer > 0 ? requestedCustomer : undefined
   const queryClient = useQueryClient()
@@ -77,15 +80,7 @@ export default function QuoteListPage() {
   const [customerSearch, setCustomerSearch] = useState('')
   const [customerKeyword, setCustomerKeyword] = useState('')
 
-  /* 1024 宽时内容区约 704px，七列固定宽度合计 825px，「有效期 / 负责人」
-     两列被裁到卡片外（2026-11-18）。窄屏切紧凑档：列宽收紧，负责人并进
-     客户/商机的第二行小字，七列变六列 —— 不出现横向滚动条。 */
-  const [compact, setCompact] = useState(() => window.innerWidth < 1200)
-  useEffect(() => {
-    const onResize = () => setCompact(window.innerWidth < 1200)
-    window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
-  }, [])
+  const [validUntil, setValidUntil] = useState('')
 
   const query = useQuery({
     queryKey: ['quotes', { keyword, status, page, pageSize, scope: listScope }],
@@ -120,6 +115,7 @@ export default function QuoteListPage() {
   const quoteCustomer = selectedCustomer ?? (initialCustomer ? { label: initialCustomer.name, value: initialCustomer.id } : null)
 
   const closeCreate = () => {
+    setValidUntil('')
     setCreateVisible(false)
     setSelectedCustomer(null)
     if (customerFromLink) setSearchParams({}, { replace: true })
@@ -139,6 +135,7 @@ export default function QuoteListPage() {
       createQuote({
         customer_id: customerId,
         owner_id: quoteOwnerId,
+        valid_until: validUntil || undefined,
       }),
     onSuccess: (data) => {
       // 缺少已维护售价的需求行不会自动写入报价；服务端会在 warnings 中提示人工定价。
@@ -162,72 +159,61 @@ export default function QuoteListPage() {
     },
   })
 
+  const cell = (value?: string | null) => (
+    <div title={value || undefined} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+      {value || '—'}
+    </div>
+  )
+  const fields = [
+    { title: '产品及数量', width: 190, render: (row: Quote) => cell(row.product_summary?.join('、')) },
+    { title: '预估运费', width: 120, render: (row: Quote) => row.estimated_freight?.length
+      ? row.estimated_freight.map(({amount, payer}, index) => (
+        <div key={index} style={{textAlign:'right', fontVariantNumeric:'tabular-nums'}}>
+          <strong>{amount == null ? '—' : formatMoney(amount, 'CNY')}</strong>
+          <small style={{display:'block', marginTop:4, color:'var(--crm-text-3)'}}>
+            {payer === 'company' ? '公司承担' : payer === 'customer' ? '客户承担' : '待确认'}
+          </small>
+        </div>
+      )) : '—' },
+    { title: '负责人', width: 124, render: (row: Quote) => cell(row.owner_name) },
+    { title: '有效期至', width: 116, render: (row: Quote) => cell(row.valid_until) },
+    { title: '创建日期', width: 116, render: (row: Quote) => cell(formatBeijingDate(row.created_at)) },
+    { title: '客户档案地址', width: 210, render: (row: Quote) => cell(row.customer_address) },
+  ]
   const columns = [
-
     {
-      // 版本号并到单号下面一行小字：V1/V2 单独占一整列（100px 放两个字）太奢侈，
-      // 而看单子又必须知道是第几版 —— 和单号放一起最省地方
-      title: '报价单号',
-      dataIndex: 'quote_no',
-      width: compact ? 124 : 145,
+      title: '报价单号', dataIndex: 'quote_no', width: 172,
       render: (text: string, record: Quote) => (
-        <div>
-          <Link to={`/quotes/${record.id}`} style={{ color: 'var(--crm-primary)' }}>
-            {text}
-          </Link>
-          <div style={{ marginTop: 2, fontSize: 12, color: 'var(--crm-text-3)' }}>
+        <div style={{ display:'inline-block', verticalAlign:'middle', marginLeft:4 }}>
+          <Link to={`/quotes/${record.id}`} style={{ color: 'var(--crm-primary)' }}>{text}</Link>
+          <div style={{ marginTop: 4, fontSize: 12, color: 'var(--crm-text-3)' }}>
             {record.current_version_no ? `第 ${record.current_version_no} 版` : '无版本'}
           </div>
         </div>
       ),
     },
     {
-      // 商机名同理：并到客户名下面做小字，省掉一整个自适应列
-      title: '客户',
-      dataIndex: 'customer_name',
-      width: compact ? 168 : 175,
-      render: (v: string | null, record: Quote) => (
-        <div style={{ minWidth: 0 }}>
-          <div className="cell-strong" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={v ?? '-'}>
-            {v ?? '-'}
-          </div>
-          {(record.opportunity_title || compact) && <div
-            title={[record.opportunity_title, compact ? `负责人 ${record.owner_name ?? '-'}` : null].filter(Boolean).join(' · ')}
-            style={{
-              marginTop: 2,
-              fontSize: 12,
-              color: 'var(--crm-text-3)',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {[record.opportunity_title, compact ? `负责人 ${record.owner_name ?? '-'}` : null].filter(Boolean).join(' · ')}
-          </div>}
-        </div>
+      title: '客户名称', dataIndex: 'customer_name', width: 190,
+      render: (name: string | null, row: Quote) => (
+        canViewCustomers && row.customer_id && name
+          ? <Link to={`/customers/${row.customer_id}`}>{cell(name)}</Link> : cell(name)
       ),
     },
+    {title: fields[0].title, width: fields[0].width,
+      render: (_: unknown, row: Quote) => fields[0].render(row)},
     {
-      title: '报价总额',
-      dataIndex: 'current_version_amount',
-      /* 窄屏 640 下这一列被压到 90 出头，"¥135,000.00" 会被省略号吞掉
-         尾巴（金额被截断比文字截断更糟：读者无法判断量级）。加宽并禁掉省略。 */
-      width: compact ? 124 : 115,
-      ellipsis: false,
-      /* 金额右对齐：位数不同的报价左对齐时右边界参差，
-         ¥100.00 和 ¥34,343.00 摆一起读不出量级（与回款中心一致）。 */
-      align: 'right' as const,
-      className: 'cell-right',
+      title: '报价总额', dataIndex: 'current_version_amount', width: 142,
+      align: 'right' as const, className: 'cell-right',
       render: (v: number | null, record: Quote) => (
-        <span style={{ whiteSpace: 'nowrap', fontSize: compact ? 12 : undefined }}>
+        <strong style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
           {formatMoney(record.current_version_amount_exact ?? v, record.currency)}
-        </span>
+        </strong>
       ),
     },
     {
       title: '报价状态',
       dataIndex: 'status_label',
-      width: compact ? 92 : 112,
+      width: 104,
       render: (value: string, record: Quote) => (
         <div style={{ display: 'grid', gap: 2, justifyItems: 'center' }}>
           <StatusDot label={value} tone={(STATUS_TONE[record.status] ?? 'grey') as TagTone} />
@@ -237,23 +223,21 @@ export default function QuoteListPage() {
         </div>
       ),
     },
-    /* 窄屏（640）不放有效期：五列挤在 590px 里，日期只露出「20」两个字符，
-       还不如不给 —— 报价单号、客户、金额、状态四个才是列表里要扫的东西。 */
-    ...(compact
-      ? []
-      : [{
-          title: '有效期',
-          dataIndex: 'valid_until',
-          width: 105,
-          render: (v: string | null) => v ?? '-',
-        }]),
-    ...(compact
-      ? []
-      : [{ title: '负责人', dataIndex: 'owner_name', width: 90, render: (v: string | null) => v ?? '-' }]),
+    ...fields.slice(1).map(field => ({
+      title: field.title, width: field.width,
+      align: field.title === '预估运费' ? 'right' as const : 'center' as const,
+      render: (_: unknown, row: Quote) => field.render(row),
+    })),
   ]
 
   return (
     <div className="page-container">
+      {can("quote:manage") && Number.isSafeInteger(inquiryId) && inquiryId > 0 && (
+        <InquiryQuoteDialog key={inquiryId} id={inquiryId} close={() => setSearchParams(prev => {
+          prev.delete("inquiry_id")
+          return prev
+        }, { replace: true })} />
+      )}
       <PageHeader
         title="报价中心"
         subtitle="查看报价进度，或选择客户新建报价"
@@ -331,9 +315,9 @@ export default function QuoteListPage() {
           )}
         </div>
 
+        <div style={{minWidth:0, overflowX:'auto'}}>
+        <div style={{minWidth: columns.reduce((sum, col) => sum + col.width, 0)}}>
         <Table<Quote>
-          /* 固定列宽：不设的话表格按内容撑宽，商机那行小字会把客户列顶到 220px，
-             「审批 / 有效期」被挤出卡片（1024 宽）。 */
           tableLayout="fixed"
           className="quotes-table"
           columns={columns}
@@ -354,6 +338,8 @@ export default function QuoteListPage() {
             },
           }}
         />
+        </div>
+        </div>
       </SectionCard>
 
       <Modal
@@ -436,6 +422,10 @@ export default function QuoteListPage() {
                   </p>
                 </div>
               )}
+              <label className="full">
+                <div className="form-field-label">有效期至（选填）</div>
+                <Input type="date" aria-label="报价有效期至" value={validUntil} onChange={setValidUntil} />
+              </label>
             </div>
           </section>
         </div>

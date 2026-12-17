@@ -1,14 +1,13 @@
-import { PurchaseTags, useSignals } from '../order/PurchaseSignals'
+import DistributorOrders from './DistributorOrders'
 import { useEffect, useState } from 'react'
 import {
-  Banner, Button, Checkbox, DatePicker, Input, Modal, Select, Table, Toast,
+  Tabs, Banner, Button, Checkbox, DatePicker, Input, Modal, Select, Table, Toast,
 } from '@douyinfe/semi-ui'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import './jst-orders.css'
 
 import { formatBeijingDate } from '../../shared/beijing-time'
-import { numCell } from '../shipment/shipment-shared'
 import { api } from '../../shared/api/client'
 import { AppPagination, useRememberedPageSize } from '../../shared/components/AppPagination'
 import { listCustomers } from '../../shared/api/customer'
@@ -119,7 +118,7 @@ function claimableBatches(order: JstOrder) {
   )
 }
 
-function OutboundProgress({ shipments, confirmed_goods }: JstOrder) {
+function OutboundProgress({ shipments }: JstOrder) {
   if (!shipments.length) return <span className="jst-orders-muted">暂无记录</span>
   const confirmed = shipments.filter(batch => batch.status === 'Confirmed').length
   const pending = shipments.filter(batch => ['WaitConfirm', 'OuterConfirming'].includes(batch.status)).length
@@ -129,14 +128,15 @@ function OutboundProgress({ shipments, confirmed_goods }: JstOrder) {
     pending ? `待确认 ${pending} 批` : '',
     other ? `其他状态 ${other} 批` : '',
   ].filter(Boolean).join(' · ')
-  const first = confirmed_goods[0]
-  const item = first && `${first.name || first.sku} × ${first.quantity}`
-  return <div className="jst-orders-progress">
-    <span>{headline}</span>
-    {first && <span className="jst-orders-progress-quantity"
-      title={confirmed_goods.map(goods => `${goods.name || goods.sku} × ${goods.quantity}`).join('、')}>
-      {item}{confirmed_goods.length > 1 ? ` 等 ${confirmed_goods.length} 种` : ''}
-    </span>}
+  return <span className="jst-orders-progress">{headline}</span>
+}
+
+function ShippedProducts({ goods }: { goods: JstOrder['confirmed_goods'] }) {
+  const labels = goods.map(item => `${item.name || item.sku || '未命名产品'} × ${item.quantity}`)
+  if (!labels.length) return <span className="jst-orders-muted">—</span>
+  return <div className="jst-orders-products" title={labels.join('、')}>
+    <span>{labels[0]}</span>
+    {labels.length > 1 && <small>共 {labels.length} 种</small>}
   </div>
 }
 
@@ -148,6 +148,7 @@ export default function JstOrdersPage() {
   const [range, setRange] = useState<[string, string] | null>([yesterday, today])
   const [onlineNo, setOnlineNo] = useState('')
   const [filters, setFilters] = useState({ date_from: yesterday, date_to: today, online_no: '' })
+  const [distribution, setDistribution] = useState(false)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useRememberedPageSize()
   const [mine, setMine] = useState(false)
@@ -177,18 +178,18 @@ export default function JstOrdersPage() {
     setClaimNewOpen(false)
   }
   const orders = useQuery({
-    queryKey: ['jst-orders', filters, page, pageSize, mine, sort, includeCancelled],
+    enabled: !distribution,
+    queryKey: ['jst-orders', filters, page, pageSize, mine, sort, includeCancelled, 'business'],
     queryFn: () => api.get<{
       items: JstOrder[]
       has_next: boolean
       total: number
     }>('/orders/jst', {
       ...filters, online_no: filters.online_no || undefined, page, page_size: pageSize, mine, sort,
-      include_cancelled: includeCancelled,
+      include_cancelled: includeCancelled, business_only: true,
     }),
     retry: false, refetchOnWindowFocus: false,
   })
-  const signals = useSignals((orders.data?.items ?? []).filter(r => r.origin === 'jst').map(r => r.order_id))
   // 输入即查：停止输入 300ms 后自动查询，日期区间变更同样立即生效
   useEffect(() => {
     if (!range) return
@@ -251,12 +252,12 @@ export default function JstOrdersPage() {
   return (
     <div className="page-container">
       {queueOpen && <ShipmentClaimQueue initial={{ kind: 'customer' }} onClose={() => setQueueOpen(false)} />}
-      <PageHeader title="订单中心" subtitle="按首批出库日期查询，点击订单号查看报价和出库明细"
+      <PageHeader title="订单中心" subtitle="按首批出库日期查询，关联报价和业务月结订单归入业务订单"
         extra={<div style={{ display: 'flex', gap: 8 }}>
           <Button size="small" theme="light" type="primary" onClick={() => setQueueOpen(true)}>待认领</Button>
           <Button size="small" theme="light" onClick={() => setLinksOpen(true)}>归属设置</Button>
           <Button size="small" theme="light"
-            onClick={() => exportShipments({ date_from: filters.date_from, date_to: filters.date_to, status: 'Confirmed' })}>导出出货明细</Button>
+            onClick={() => exportShipments({ date_from: filters.date_from, date_to: filters.date_to, status: 'Confirmed' })}>导出全部出货明细</Button>
         </div>} />
       {claimResultLink && (
         <Banner type="success" fullMode={false}
@@ -264,6 +265,16 @@ export default function JstOrdersPage() {
           description={<Link to={claimResultLink} onClick={() => setClaimResultLink(undefined)}>在客户档案查看已认领订单</Link>} />
       )}
       <SectionCard className="jst-orders-card auto-height">
+        <Tabs activeKey={distribution ? 'distribution' : 'business'} onChange={key => {
+          setDistribution(key === 'distribution')
+          setSelectedKeys([])
+          setPage(1)
+          setOnlineNo('')
+          setFilters(f => ({...f, online_no:''}))
+        }} style={{marginBottom:16}}>
+          <Tabs.TabPane itemKey="business" tab="业务订单" />
+          <Tabs.TabPane itemKey="distribution" tab="分销订单" />
+        </Tabs>
         <form className="jst-orders-filters"
           onSubmit={(event) => {
             event.preventDefault()
@@ -272,7 +283,8 @@ export default function JstOrdersPage() {
             const online_no = onlineNo.trim()
             const next = { date_from, date_to, online_no }
             if (page === 1 && date_from === filters.date_from && date_to === filters.date_to && online_no === filters.online_no) {
-              void orders.refetch()
+              if (distribution) void queryClient.invalidateQueries({queryKey:['jst-distributors']})
+              else void orders.refetch()
             }
             setFilters(next)
             setPage(1)
@@ -290,7 +302,7 @@ export default function JstOrdersPage() {
           <div className="jst-orders-filter-field">
             <label htmlFor="jst-order-search">搜索</label>
             <Input id="jst-order-search" value={onlineNo} onChange={setOnlineNo}
-              maxLength={100} placeholder="订单号 / 收件人 / 分销商 / 店铺 / 业务员" showClear />
+              maxLength={100} placeholder={distribution ? '分销商名称 / 编号 / 原订单号' : '订单号 / 收件人 / 分销商 / 店铺 / 业务员'} showClear />
           </div>
           <Button htmlType="submit" type="primary" theme="light" loading={orders.isFetching} disabled={!range}>查询</Button>
           <Checkbox checked={scope === 'self' || mine} disabled={scope === 'self'}
@@ -298,6 +310,9 @@ export default function JstOrdersPage() {
           <Checkbox checked={includeCancelled}
             onChange={(event) => { setIncludeCancelled(!!event.target.checked); setPage(1) }}>含已取消</Checkbox>
         </form>
+        {distribution ? <DistributorOrders params={{date_from:filters.date_from,date_to:filters.date_to,
+          keyword:filters.online_no || undefined, mine, include_cancelled:includeCancelled, page, page_size:pageSize}}
+          change={setPage} resize={size => {setPageSize(size); setPage(1)}} /> : <>
         {orders.isError && <Banner type="warning" description={orders.error.message} />}
         {orders.data && <div className="jst-orders-meta">
           <span>共 <strong>{orders.data.total}</strong> 单</span>
@@ -323,11 +338,18 @@ export default function JstOrdersPage() {
             ? '当前条件下没有归属给你的订单'
             : includeCancelled ? '当前条件下没有已出库订单' : '当前条件下没有已出库订单，可勾选「含已取消」查询'}
           columns={[
-            { title: '订单号', dataIndex: 'order_id', width: 158,
-              render: (value: string, row: JstOrder) => <><Link className="jst-orders-number-link" to={`/orders/jst/${row.order_id}`}>{value}</Link><PurchaseTags info={signals.data?.[row.order_id]} /></> },
-            { title: <div style={{ width: '100%', textAlign: 'left' }}>客户</div>, dataIndex: 'customer_name', align: 'left' as const, width: 190,
+            { title: '订单号', dataIndex: 'order_id', width: 96,
+              render: (value: string, row: JstOrder) =>
+                <Link className="jst-orders-number-link" to={`/orders/jst/${row.order_id}`}>{value}</Link> },
+            { title: '客户', dataIndex: 'customer_name',
               render: (_: string | null, row: JstOrder) => {
-                if (row.customer_name) return <div style={{ textAlign: 'left' }} title={row.customer_name}>{row.customer_name}</div>
+                if (row.customer_name) {
+                  const ids = new Set(row.shipments.map(batch => batch.customer_id).filter(Boolean))
+                  const id = ids.size === 1 ? [...ids][0] : null
+                  return <div className="jst-business-customer" title={row.customer_name}>
+                    {id && can('customer:view') ? <Link to={`/customers/${id}?tab=orders`}>{row.customer_name}</Link> : row.customer_name}
+                  </div>
+                }
                 const hints = orderCustomerHints(row)
                 const hasBatch = claimableBatches(row).length > 0
                 return (
@@ -341,7 +363,9 @@ export default function JstOrdersPage() {
                   </div>
                 )
               } },
-            { title: '业务员', dataIndex: 'salesperson_name', width: 112,
+            { title: '出库产品及数量', width: 174,
+              render: (_: unknown, row: JstOrder) => <ShippedProducts goods={row.confirmed_goods} /> },
+            { title: '业务员', dataIndex: 'salesperson_name', width: 88,
               render: (name: string | null, row: JstOrder) => name
                 ? assignee(name)
                 : row.unmatched_staff_name
@@ -350,32 +374,32 @@ export default function JstOrdersPage() {
                 : row.import_operator
                   ? <span className="jst-orders-muted" title={`聚水潭导入账号：${row.import_operator}；只是提示，不代表业绩归属`}>导入：{row.import_operator}</span>
                   : assignee(null) },
-            { title: '首批出库', dataIndex: 'first_shipped_at', width: 124,
+            { title: '首批出库', dataIndex: 'first_shipped_at', width: 112,
               render: (value: string | null, row: JstOrder) => <div title={value ?? undefined}>
                 {value?.slice(0, 10) || '—'}
                 {row.status && CANCELLED_STATUS[row.status] &&
                   <StatusDot label={CANCELLED_STATUS[row.status]} tone="grey" />}
               </div> },
             { title: <span className="jst-orders-column-title">整单应付 <HelpTip forLabel="整单应付"
-              text="优先取聚水潭原单应付，供销原单缺金额时按同一内部订单号读取导出应付。未取得金额的订单标为待核实" /></span>, width: 102, align: 'right',
-              render: (_: unknown, row: JstOrder) => numCell(
-                ['Cancelled', 'SentCancelled', 'Delete', 'cancelled'].includes(row.status ?? '') ? '—' : orderAmount(row),
+              text="优先取聚水潭原单应付，供销原单缺金额时按同一内部订单号读取导出应付。未取得金额的订单标为待核实" /></span>, width: 116, align: 'center',
+              render: (_: unknown, row: JstOrder) => (
+                ['Cancelled', 'SentCancelled', 'Delete', 'cancelled'].includes(row.status ?? '') ? '—' : orderAmount(row)
               ) },
             { title: <span className="jst-orders-column-title">出库进度 <HelpTip forLabel="出库进度"
-              text="批次和商品数量均按已确认出库统计" /></span>,
-              width: 150, render: (_: unknown, row: JstOrder) => <OutboundProgress {...row} /> },
+              text="按出库单状态汇总批次，产品数量仅统计已确认出库" /></span>,
+              width: 104, render: (_: unknown, row: JstOrder) => <OutboundProgress {...row} /> },
             ...(can('payment:view') ? [{
-              title: '回款', width: 88, render: (_: unknown, row: JstOrder) =>
+              title: '回款', width: 78, render: (_: unknown, row: JstOrder) =>
                 row.origin === 'jst' && !CANCELLED_STATUS[row.status ?? '']
-                  ? <Link to={`/receivables?order=${row.order_id}`}>查待收</Link> : '—',
+                  ? <Link to={`/receivables?order=${row.order_id}`}>查看回款</Link> : '—',
             }] : []),
           ]} /></div>}
-        {/* 2026-12-11 主人：分页常驻，不管多少条都要显示（含总数），不再以 20 条为门槛 */}
-        {orders.data && <div className="jst-orders-pagination">
+        {orders.data && orders.data.total > pageSize && <div className="jst-orders-pagination">
           <AppPagination page={page} pageSize={pageSize} total={orders.data.total} showTotal
             onPageChange={(next) => setPage(next)}
             onPageSizeChange={(size) => { setPageSize(size); setPage(1) }} />
         </div>}
+        </>}
       </SectionCard>
       <Modal
         title={claimRows && claimRows.length > 1

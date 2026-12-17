@@ -8,7 +8,6 @@ import { emptyText } from '../../shared/hooks/emptyText'
 import { Button, Input, Modal, Select, Table, Tabs, Toast } from '@douyinfe/semi-ui'
 
 import {
-  getPendingProductNameChangeCount,
   listProducts,
   getJstProductSync,
   runJstProductSync,
@@ -22,7 +21,6 @@ import SectionCard from '../../shared/components/SectionCard'
 import { useBlockedNotify } from '../../shared/components/BlockedHint'
 import { getPersistedAuthToken } from '../../shared/auth-token'
 import StatusDot from '../../shared/components/StatusDot'
-import ProductNameChangePanel from './ProductNameChangePanel'
 import ProductSkuOverviewPanel from './ProductSkuOverviewPanel'
 import './product-list-classification.css'
 
@@ -45,18 +43,13 @@ export default function ProductListPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const queryClient = useQueryClient()
   const { can } = usePermissions()
-  // 聚水潭的层级是「款式 → 单品 SKU / 组合装 SKU」。
-  // 款式本身就是产品列表的主对象，组合装只在款式详情里展开，不再做平行的
-  // 「组合套装」一级页签。URL 里保留 tabs 是为了「资料待确认」可刷新/分享。
   const tabParam = searchParams.get('tab')
   const activeTab = tabParam === 'products'
     ? 'products'
-    : tabParam === 'name-changes' ? 'name-changes'
     : 'sku-overview'
   const changeTab = (key: string) => {
     const next = new URLSearchParams(searchParams)
-    if (key === 'name-changes') next.set('tab', 'name-changes')
-    else if (key === 'products') next.set('tab', 'products')
+    if (key === 'products') next.set('tab', 'products')
     else next.delete('tab')
     setSearchParams(next, { replace: true })
   }
@@ -163,12 +156,6 @@ export default function ProductListPage() {
     },
     onError: error => Toast.error(error instanceof Error ? error.message : '分类保存失败'),
   })
-  const nameChangeCountQuery = useQuery({
-    queryKey: ['product-name-change-count'],
-    queryFn: getPendingProductNameChangeCount,
-    enabled: canManageProduct,
-    refetchInterval: 60_000,
-  })
 
   const syncQuery = useQuery({ queryKey: ['jst-product-sync'], queryFn: getJstProductSync, enabled: can('product:view'), refetchInterval: 15000 })
   const syncMutation = useMutation({ mutationFn: runJstProductSync,
@@ -176,8 +163,6 @@ export default function ProductListPage() {
       Toast.success('已安排产品同步')
       void syncQuery.refetch()
       void queryClient.invalidateQueries({ queryKey: ['product-bundle-catalog'] })
-      void queryClient.invalidateQueries({ queryKey: ['product-name-changes'] })
-      void queryClient.invalidateQueries({ queryKey: ['product-name-change-count'] })
     },
     onError: (error: Error) => Toast.error(error.message),
   })
@@ -323,11 +308,6 @@ export default function ProductListPage() {
               <span>{hasCategoryFilter ? '个筛选结果' : '个产品'}</span>
             </span>
           </div>
-        ) : activeTab === 'name-changes' ? (
-          <span className="product-total">
-            <strong>{(nameChangeCountQuery.data?.count ?? 0).toLocaleString('zh-CN')}</strong>
-            <span>条待确认</span>
-          </span>
         ) : undefined}
       />
 
@@ -480,21 +460,6 @@ export default function ProductListPage() {
         />
       </SectionCard>
         </Tabs.TabPane>
-        {canManageProduct && (
-          <Tabs.TabPane
-            itemKey="name-changes"
-            tab={(
-              <span>
-                资料待确认
-                {(nameChangeCountQuery.data?.count ?? 0) > 0 && (
-                  <span className="product-tab-count">{nameChangeCountQuery.data?.count}</span>
-                )}
-              </span>
-            )}
-          >
-            <ProductNameChangePanel />
-          </Tabs.TabPane>
-        )}
       </Tabs>
 
       {classification && (

@@ -10,21 +10,7 @@
   text-overflow: ellipsis;
 }
 
-.product-tab-count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 16px;
-  height: 16px;
-  margin-left: 5px;
-  padding: 0 5px;
-  border-radius: 999px;
-  background: var(--crm-primary);
-  color: #fff;
-  font-size: 10px;
-  line-height: 1;
-  vertical-align: 1px;
-}
+
 
 .product-classification-edit {
   align-self: flex-start;

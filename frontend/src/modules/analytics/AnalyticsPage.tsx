@@ -1,5 +1,7 @@
+import { ShipmentBoardCard, TeamOverview } from './SalesBoard'
+import { PeriodFilter, usePeriod } from './PeriodFilter'
 import { detailFields, downloadContribution } from './contributionCsv'
-import { type ContributionDetailItem, getContributionDetail, type ContributionRow, getCustomerMargin, type MarginRow, getDashboardSummary, getDashboardTrend } from '../../shared/api/analytics'
+import { type ContributionDetailItem, getContributionDetail, type ContributionRow, getCustomerMargin, type MarginRow, getTeamSummary, getDashboardTrend } from '../../shared/api/analytics'
 import { customerLevelLabel } from '../../shared/customer-level'
 import SurveyResultsPanel from '../satisfaction/SurveyResultsPanel'
 import SalesPlanningPage from './SalesPlanningPage'
@@ -138,14 +140,9 @@ function ContributionDrill({ id, start, end, close }: {
   </Modal>
 }
 
-function CustomerMargin() {
+function CustomerMargin({start, end: today}: {start: string; end: string}) {
   const [drill, setDrill] = useState<{ id: number; start: string; end: string } | null>(null)
   const [view, setView] = useState<MarginView>('contribution')
-  const [period, setPeriod] = useState('本月')
-  const today = formatBeijingDate(new Date())
-  const month = Number(today.slice(5, 7))
-  const firstMonth = period === '本年' ? 1 : period === '本季度' ? month - (month - 1) % 3 : month
-  const start = today.slice(0, 5) + String(firstMonth).padStart(2, '0') + '-01'
   const query = useQuery({
     queryKey: ['customer-margin', start, today],
     queryFn: () => getCustomerMargin(start, today),
@@ -161,8 +158,6 @@ function CustomerMargin() {
       ? '按出库建单日统计，含待出库，销售净额已扣确认退款。占比以可见范围全部销售净额为基数，含未关联订单。期内复购为本期净额为正的不同订单除首单外的次数，退款率为退款额除以退款前销售额'
       : assessment ? '质量问题、供应商补发产生的补换货商品成本及运费由公司承担，退款仍冲减原销售额' : report?.note} query={query}
       extra={<div className="contribution-controls">
-        <Select aria-label="统计期间" value={period} onChange={value => setPeriod(String(value))}
-          optionList={['本月', '本季度', '本年'].map(value => ({ value, label: value }))} />
         <div className="margin-views" role="group" aria-label="查看毛利">
         {(Object.keys(marginViews) as MarginView[]).map(key =>
           <button type="button" key={key} aria-pressed={view === key}
@@ -319,6 +314,7 @@ const ANALYTICS_VIEWS = [
   { id: 'sales', label: '报价与转化' },
   { id: 'customers', label: '客户与线索' },
   { id: 'reports', label: '寄样运费' },
+  { id: 'team', label: '团队概览' },
   { id: 'target', label: '销售目标' },
   { id: 'satisfaction', label: '客户满意度' },
 ] as const
@@ -424,7 +420,9 @@ export default function AnalyticsPage() {
   const [params, setParams] = useSearchParams()
   const user = useAuthStore((state) => state.user)
   const canViewSatisfaction = user?.roles.some((role) => surveyLinkRoles.includes(role)) ?? false
-  const views = ANALYTICS_VIEWS.filter(({ id }) => (id !== 'satisfaction' || canViewSatisfaction) && (id !== 'reports' || can('sample:view')))
+  const {start, end} = usePeriod()
+  const team = useQuery({queryKey:['dashboard-team'],queryFn:getTeamSummary,enabled:can('customer:view')})
+  const views = ANALYTICS_VIEWS.filter(({ id }) => (id !== 'team' || team.data?.is_team_view) && (id !== 'satisfaction' || canViewSatisfaction) && (id !== 'reports' || can('sample:view')))
   const retiredReport = params.get('view') === 'reports' && params.has('report') && params.get('report') !== 'freight'
   const view = retiredReport ? 'overview' : views.find(({ id }) => id === params.get('view'))?.id ?? 'overview'
   const selectView = (nextView: AnalyticsView) => {
@@ -437,9 +435,8 @@ export default function AnalyticsPage() {
     })
     document.getElementById('analytics-view-nav')?.scrollIntoView({ block: 'nearest' })
   }
-  const overviewEnabled = view === 'overview' && can('customer:view') && can('order:view')
-  const overviewQuery = useQuery({ queryKey: ['dashboard-summary'], queryFn: getDashboardSummary, enabled: overviewEnabled })
-  const netTrend = useQuery({ queryKey: ['dashboard-trend'], queryFn: () => getDashboardTrend(6), enabled: overviewEnabled })
+  const overviewEnabled = view === 'overview' && can('order:view')
+  const netTrend = useQuery({ queryKey: ['dashboard-trend'], queryFn: () => getDashboardTrend(6), enabled: overviewEnabled && can('customer:view') })
   const quoteQuery = useQuery({ queryKey: ['an-quotes'], queryFn: getQuoteStats, enabled: view === 'sales' })
   const customerQuery = useQuery({ queryKey: ['an-customers'], queryFn: getCustomerStats, enabled: view === 'sales' || view === 'customers' })
   const leadQuery = useQuery({ queryKey: ['an-leads'], queryFn: getLeadStats, enabled: view === 'sales' || view === 'customers' })
@@ -448,10 +445,6 @@ export default function AnalyticsPage() {
   const customer = customerQuery.data
   const lead = leadQuery.data
   const pricing = pricingQuery.data
-
-  const jst = overviewQuery.data
-  const jstMoney = (value?: number | null) => value == null ? '—'
-    : '¥' + Number(value).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
   return (
     <div className="page-container analytics-page">
@@ -478,15 +471,11 @@ export default function AnalyticsPage() {
       </p>}
 
       {view === 'overview' && <div className="analytics-view" aria-label="经营概览">
-        {!overviewEnabled ? <p>查看聚水潭经营概览需要客户和订单查看权限</p> : <>
-          {jst?.performance_updated_at && <small>业绩更新于 {jst.performance_updated_at.slice(0,16).replace('T', ' ')}</small>}
-          <dl className="analytics-summary">
-            <div><dt>本月销售业绩</dt><dd>{jstMoney(jst?.jst_month?.amount)}</dd></div>
-            <div><dt>已计笔数</dt><dd>{jst?.jst_month?.count ?? '—'}</dd></div>
-            <div><dt>金额待核</dt><dd>{jst?.jst_month?.missing ?? '—'}</dd></div>
-          </dl>
-          {overviewQuery.isError && <p role="alert">经营概览读取失败</p>}
-          <ReportSection title="近六个月聚水潭销售业绩" query={netTrend}
+        {!overviewEnabled ? <p>查看销售业绩需要订单查看权限</p> : <>
+          <PeriodFilter />
+          <ShipmentBoardCard key={start + end} date={start} endDay={end} />
+          {can('customer:view') && <CustomerMargin key={'margin'+start+end} start={start} end={end} />}
+          {can('customer:view') && <ReportSection title="近六个月聚水潭销售业绩" query={netTrend}
             note="按出库单建单月统计，分批不重复，含已核实调账和售后扣减">
             {netTrend.data?.length ? <EChart height={264} ariaLabel="聚水潭销售业绩趋势"
               option={lineChartOption({
@@ -496,8 +485,7 @@ export default function AnalyticsPage() {
               })} /> : <NoData />}
             <Link to="/orders">查看聚水潭订单</Link>
             {can('payment:view') && <Link style={{ marginLeft: 16 }} to="/receivables">查看回款记录</Link>}
-          </ReportSection>
-          <CustomerMargin />
+          </ReportSection>}
         </>}
       </div>}
 
@@ -614,7 +602,8 @@ export default function AnalyticsPage() {
       </div>}
 
       {view === 'reports' && <FreightReport />}
-      {view === 'target' && <SalesPlanningPage />}
+      {view === 'team' && <TeamOverview />}
+      {view === 'target' && <SalesPlanningPage initialMonth={start.slice(0, 7)} />}
     </div>
   )
 }

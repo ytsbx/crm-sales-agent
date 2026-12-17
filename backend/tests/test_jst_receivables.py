@@ -389,3 +389,28 @@ def test_payment_status_is_not_financial_clearance(due, paid, expected):
     assert payment_status(Decimal(100), Decimal(100), [], refund=Decimal(1)) == '有退款'
     assert payment_status(Decimal(100), Decimal(100), [], adjusted=True) == '涉及调账'
     assert payment_status(Decimal(100), Decimal(100), ['缺依据']) == '待核实'
+
+
+@pytest.mark.anyio
+async def test_sales_centers_filter_before_pagination(ledger):
+    from app.modules.order.jst_order_store import read_orders
+    db, session = ledger
+    for model in (JstOrder, PaymentRecord, ReceivablePlan):
+        model.__table__.create(session.get_bind(), checkfirst=True)
+    for oid, paid in enumerate(('0', '50', '100', '120', None), 1):
+        db.add(JstOrder(order_id=oid, ordered_at=MOMENT, synced_at=MOMENT,
+                        quote_version_id=1 if oid == 4 else None,
+                        payload={'amount': '100', 'paid_amount': paid}))
+        await upsert_shipment(session, row(oid, o_id=oid, order_type='供销Plus' if oid >= 3 else '普通订单'), now=MOMENT)
+    db.commit()
+    orders = await read_orders(session, date(2026, 12, 1), date(2026, 12, 31), 1, None,
+                               owner_ids=None, sort='newest', shipped_only=True, business_only=True)
+    assert orders['total'] == 3
+    assert {int(o['order_id']) for o in orders['items']} == {1, 2, 4}
+    user = SimpleNamespace(id=99, data_scope='all')
+    for page, oid in [(1, '2'), (2, '1')]:
+        bills = await list_order_receivables(session, user, order_no=None, page=page,
+                                             page_size=1, outstanding_only=True)
+        assert bills['total'] == 2
+        assert bills['items'][0]['jst_order_id'] == oid
+    assert (await list_order_receivables(session, user, order_no='3', page=1, page_size=1))['total'] == 1

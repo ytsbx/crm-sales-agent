@@ -1032,3 +1032,76 @@ async def test_customer_claim_preview_and_confirmation(ledger):
         assert (await add(3)).customer_id == 56
         assert (await add(10, **supply)).customer_id == 55
         assert (await add(11)).customer_id == 55
+
+
+@pytest.mark.anyio
+async def test_partner_archive_by_number(ledger):
+    from app.modules.shipment.drp_archive import archive_partners
+    db, session = ledger
+    for key in ('A', 'B', 'C'):
+        db.add(JstDrpPartner(drp_co_id=key, name='同名商家'))
+    db.add(Customer(id=55, name='原客户'))
+    db.add(JstDrpLink(drp_co_id='C', customer_id=55, confirmed_by=None))
+    db.commit()
+    for i, key in enumerate(('A', 'A', 'C'), 1):
+        await svc.upsert_shipment(session, row(i, order_type='供销Plus', drp_co_id_from=key), now=NOW)
+    partner_ids = set('ABC')
+    first = await archive_partners(session, partner_ids=partner_ids, include_history=True)
+    assert first == dict(created=2, linked=1, skipped=0, archived=2)
+    assert await archive_partners(session, partner_ids=partner_ids, include_history=True) == dict(
+        created=0, linked=3, skipped=0, archived=0)
+    db.expire_all()
+    links = {r.drp_co_id: r.customer_id for r in db.scalars(select(JstDrpLink))}
+    assert links['C'] == 55 and len(set(links.values())) == 3
+    assert db.get(Customer, links['A']).pool_status == 'public'
+    new, _ = await svc.upsert_shipment(session, row(4, order_type='供销Plus', drp_co_id_from='A'), now=NOW)
+    assert new.customer_id == links['A']
+
+
+@pytest.mark.anyio
+async def test_partner_sync_does_not_assign_salesman_or_merge_by_name(ledger):
+    db, session = ledger
+    db.add(Customer(id=55, name='同名客户'))
+    db.commit()
+
+    async def reader():
+        partner = dict(drp_co_id='A', name='同名客户', salesman='张三')
+        return [partner, partner, dict(drp_co_id='B', name='甲'), dict(drp_co_id='B', name='乙')]
+
+    await svc.sync_drp_partners(session, reader=reader)
+    await svc.sync_drp_partners(session, reader=reader)
+    link = db.scalars(select(JstDrpLink)).one()
+    assert link.drp_co_id == 'A' and link.customer_id != 55
+    customer = db.get(Customer, link.customer_id)
+    assert customer.owner_id is None and customer.pool_status == 'public'
+    assert '张三' in customer.remark
+    assert len(db.scalars(select(Customer)).all()) == 2
+
+
+@pytest.mark.anyio
+async def test_daily_partner_archive_customer_orders(ledger):
+    from app.modules.order.jst_order_store import JstOrder
+    db, session = ledger
+    JstOrder.__table__.create(db.get_bind(), checkfirst=True)
+    db.add(Customer(id=55, name='保留归属'))
+    db.commit()
+
+    async def reader():
+        return [dict(drp_co_id='123', name='CYJ2', salesman='张三')]
+
+    for i in (1, 2, 3):
+        shipment, _ = await svc.upsert_shipment(session, row(
+            i, order_type='供销Plus', drp_co_id_from='123', o_id=i
+        ), now=NOW)
+    shipment.customer_id = 55
+    await svc.sync_drp_partners(session, reader=reader)
+    new, _ = await svc.upsert_shipment(session, row(
+        4, order_type='供销Plus', drp_co_id_from='123', o_id=4
+    ), now=NOW)
+    cid = new.customer_id
+    assert cid and cid != 55
+    await svc.sync_drp_partners(session, reader=reader)
+    db.expire_all()
+    assert db.scalar(select(JstShipment.customer_id).where(JstShipment.o_id == 3)) == 55
+    items, count, _ = await svc.list_shipments(session, customer_id=cid)
+    assert count == len(items) == 3

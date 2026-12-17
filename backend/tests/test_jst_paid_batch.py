@@ -384,7 +384,7 @@ async def test_missing_tracking_only_accepts_matching_outbound(monkeypatch):
 
 
 @pytest.mark.anyio
-async def test_daily_paid_evidence_uses_same_bounds_as_export(monkeypatch):
+async def test_daily_paid_evidence_uses_same_bounds_as_export(monkeypatch, tmp_path):
     from contextlib import asynccontextmanager
     from datetime import date
     from pathlib import Path
@@ -399,6 +399,7 @@ async def test_daily_paid_evidence_uses_same_bounds_as_export(monkeypatch):
     spec.loader.exec_module(daily)
     monkeypatch.setattr(sys, "argv", ["run"])
     monkeypatch.setitem(sys.modules, "jst_paid_preflight", preflight)
+    monkeypatch.setattr(daily, "RETRY_DIR", tmp_path / "retry")
     monkeypatch.setattr(daily, "Path", Mock(return_value=Mock(read_text=lambda: "daily")))
     monkeypatch.setattr(daily, "wait_capacity", Mock())
     monkeypatch.setattr(daily, "load_crm_environment", Mock())
@@ -429,3 +430,91 @@ async def test_daily_paid_evidence_uses_same_bounds_as_export(monkeypatch):
         for day in (14, 17):
             assert str(timebase.business_day_start(2026, 12, day)) in sql
     cost.assert_awaited_once()
+
+
+def test_pending_export_requires_consistent_evidence_on_every_row(monkeypatch, tmp_path):
+    from pathlib import Path
+    import importlib.util
+    from openpyxl import Workbook
+    from scripts import jst_paid_preflight as guard
+
+    folder = Path(__file__).resolve().parents[2] / "ops/jst_paid"
+    monkeypatch.syspath_prepend(str(folder))
+    monkeypatch.setitem(sys.modules, "jst_paid_preflight", guard)
+    spec = importlib.util.spec_from_file_location("daily_paid", folder / "run.py")
+    daily = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(daily)
+    path = tmp_path / "pending.xlsx"
+    book = Workbook()
+    sheet = book.active
+    sheet.append(["内部订单号", "应付金额", "已付金额", "订单类型", "订单状态", "是否拆单", "是否合并"])
+    sheet.append([1, 10, 10, "供销Plus", "待发货", "否", "否"])
+    sheet.append([2, 0, 0, "供销Plus", "已发货", "否", "否"])
+    sheet.append([1, 10, 10, "供销Plus", "待发货", "是", "否"])
+    sheet.append([3, 15, 15, "供销Plus", "发货中", None, "否"])
+    book.save(path)
+    assert daily.pending_export(path, {1, 2, 3}) == {2: 0}
+    sheet.cell(1, 7).value = "是否拆单"
+    book.save(path)
+    assert not daily.pending_export(path, {1, 2, 3})
+
+
+@pytest.mark.anyio
+async def test_pending_due_rechecks_paid_only_but_not_zero_or_split(monkeypatch):
+    import importlib.util
+    from pathlib import Path
+    from scripts import jst_paid_preflight as guard
+    folder = Path(__file__).resolve().parents[2] / "ops/jst_paid"
+    monkeypatch.syspath_prepend(str(folder))
+    monkeypatch.setitem(sys.modules, "jst_paid_preflight", guard)
+    spec = importlib.util.spec_from_file_location("paid_daily", folder / "run.py")
+    daily = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(daily)
+    todo = {k: Mock(so_id="online", shop_id="3") for k in (1, 2, 3, 4)}
+    partial = dict(paid_amount=49, shop_id="3", status="Sent", is_split=False, order_type="供销Plus")
+    reader = AsyncMock(side_effect=[
+        {1: partial, 2: dict(partial, amount=0), 3: dict(partial, is_split=True)}, {},
+        {1: dict(partial, amount=49)}])
+    monkeypatch.setattr(guard, "lookup", reader)
+    found, missing = await daily.pending_lookup(list(todo), todo)
+    assert found[1]["amount"] == 49 and missing == [4]
+    assert reader.await_args_list[1].args[1] == {1, 4}
+    assert reader.await_args_list[2].args[0] == {"verify_o_ids": [1, 4]}
+
+
+@pytest.mark.anyio
+async def test_pending_sales_api_only_and_timeout(monkeypatch):
+    import importlib.util
+    from contextlib import asynccontextmanager
+    from datetime import date
+    from pathlib import Path
+    from app.modules.order import pending_sales
+    from app.modules.shipment import service
+    from scripts import jst_paid_preflight as guard
+
+    folder = Path(__file__).resolve().parents[2] / "ops/jst_paid"
+    monkeypatch.syspath_prepend(str(folder))
+    monkeypatch.setitem(sys.modules, "jst_paid_preflight", guard)
+    spec = importlib.util.spec_from_file_location("paid_daily", folder / "run.py")
+    daily = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(daily)
+    rows = [Mock(o_id=k, id=k, status="WaitConfirm", order_type="普通订单,供销Plus",
+                 raw={}, shop_id="3", pay_amount=None) for k in range(1,42)]
+    @asynccontextmanager
+    async def factory():
+        yield Mock(scalars=AsyncMock(return_value=Mock(all=lambda:rows)), begin=factory)
+    monkeypatch.setattr(service, "_board_amounts", AsyncMock(return_value=({}, {i:i for i in range(1,42)}, {})))
+    found = {k:dict(order_id=k, shop_id="3", status="Sent", order_type="供销Plus",
+                    is_split=k>19, amount=10) for k in range(1,30)}
+    monkeypatch.setattr(daily, "pending_lookup", AsyncMock(return_value=(found,list(range(30,42)))))
+    web = Mock(side_effect=AssertionError("不允许网页补查"))
+    monkeypatch.setattr(daily, "export_batch", web)
+    save = AsyncMock(return_value=1)
+    monkeypatch.setattr(pending_sales, "save", save)
+    args = factory, date(2026,12,16), date(2026,12,17)
+    stats = await daily.pending_sales(*args, expected=41)
+    assert stats == dict(scope=41,written=19,split=10,api_missing=12,deferred=0,remaining=22)
+    expired = await daily.pending_sales(*args, deadline=-1)
+    assert expired["deferred"] == expired["remaining"] == 41
+    assert save.await_count == 19
+    web.assert_not_called()

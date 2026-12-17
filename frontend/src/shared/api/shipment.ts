@@ -310,8 +310,8 @@ export interface BoardPayload {
 /** SKU 汇总口径：all=全部有效出库单（默认），confirmed=已确认，wait=待确认。 */
 export type SkuStatus = 'all' | 'confirmed' | 'wait'
 
-export function shipmentDailyBoard(date?: string, includeRankings?: boolean, skuStatus: SkuStatus = 'all') {
+export function shipmentDailyBoard(date?: string, includeRankings?: boolean, skuStatus: SkuStatus = 'all', endDay?: string) {
   return api.get<BoardPayload>('/shipments/daily-board', {
-    date, include_rankings: includeRankings, sku_status: skuStatus,
+    date, end_day: endDay, include_rankings: includeRankings, sku_status: skuStatus,
   })
 }

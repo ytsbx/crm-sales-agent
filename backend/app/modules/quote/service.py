@@ -1242,10 +1242,12 @@ async def _build_custom_item_snapshot(
             f"定制项「{inquiry.title}」请人工填写报价（无系统适用价可查）",
             422,
         )
+    from app.modules.inquiry.service import require_price_approval
+    await require_price_approval(session, inquiry)
     if unit_cost is None:
         raise AppError(
             ErrorCode.PARAM_ERROR,
-            f"定制项「{inquiry.title}」请填写核价成本（人民币；缺成本无法判断毛利与低价审批）",
+            f"定制项「{inquiry.title}」请填写出厂单价（人民币）",
             422,
         )
 

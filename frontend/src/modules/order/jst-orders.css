@@ -93,7 +93,7 @@
 }
 
 .jst-orders-table {
-  min-width: 884px;
+  min-width: 960px;
 }
 
 /* 列宽按定义分配，不让长文案把表体撑宽（否则表头表体错位、底部多出横向滚动条） */
@@ -113,7 +113,7 @@
 .jst-orders-column-title {
   display: inline-flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: center;
   gap: 5px;
   white-space: nowrap;
   width: 100%;
@@ -171,17 +171,30 @@
 }
 
 .jst-orders-progress {
-  display: grid;
-  gap: 2px;
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.jst-orders-products {
+  display: flex;
+  gap: 6px;
+  align-items: center;
   text-align: left;
 }
 
-.jst-orders-progress-quantity {
+.jst-orders-products span {
   overflow: hidden;
-  color: var(--crm-text-3);
-  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.jst-orders-products small {
+  flex: none;
+  color: var(--crm-text-3);
+}
+
+.jst-orders-table .semi-table-row-cell {
+  padding-block: 14px;
 }
 
 /* 客户列「待确认」即认领入口：正常是灰字，可点时变主色 */
@@ -340,4 +353,23 @@
   gap: 6px 20px;
   color: var(--crm-text-2);
   font-size: 12px;
+}
+
+.jst-orders-table .jst-orders-products,
+.jst-orders-table .jst-orders-customer-context {
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+}
+.jst-orders-table .jst-business-customer {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.jst-orders-table :is(.semi-table-row-head,.semi-table-row-cell) {
+  padding-inline: 6px;
+  vertical-align: middle;
+}
+.jst-orders-table [style*="text-align: right"] .jst-orders-column-title {
+  justify-content: flex-end;
 }

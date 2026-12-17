@@ -242,3 +242,88 @@ async def test_numeric_zero_shop_cost_idempotent(board):
         ship = db.query(JstShipment).one()
         assert ship.raw["items"][0]["cost_price"] == 28
         assert ship.raw["shop_id"] == 0
+
+
+@pytest.mark.anyio
+async def test_customer_order_view(board):
+    from app.modules.customer.model import Customer
+    from app.modules.order.jst_order_store import JstOrder
+    from app.modules.quote.model import Quote, QuoteVersion, QuoteItem
+    from app.core.errors import AppError
+    db, session = board
+    for model in (JstFreightBill, JstOrder, Quote, QuoteVersion, QuoteItem):
+        model.__table__.create(db.get_bind(), checkfirst=True)
+    db.add_all([Customer(id=71, name='客户'), Customer(id=72, name='空档案'),
+                Quote(id=1, customer_id=71, owner_id=1, quote_no='Q1', created_at=NOW),
+                QuoteVersion(id=1, quote_id=1, accepted_at=NOW, created_at=NOW, version_no=1),
+                QuoteItem(id=1, quote_version_id=1, quantity=4, sku_code_snapshot='SKU-1', quoted_price=55),
+                JstOrder(order_id=1, ordered_at=NOW, synced_at=NOW, quote_version_id=1, quote_customer_id=71,
+                         payload={'amount':'200','items':[{'sku':'SKU-1','price':'50','quantity':4}]})])
+    for i in (1, 2):
+        ship, _ = await upsert_shipment(session, dict(outbound(i, 40), o_id=1), now=NOW)
+        ship.customer_id = 71
+    db.commit()
+
+    async def view(cid=71, quotes=True):
+        user = SimpleNamespace(data_scope='all', id=1, has=lambda code: quotes or code != 'quote:view')
+        return await margin_report(session, date_from=DAY8.date(), date_to=DAY8.date(),
+                                   user=user, customer_id=cid, order_view=True)
+    data = await view()
+    order, = data['orders']
+    assert order['batches'] == 2 and Decimal(data['net_sales']) == 200 and data['gross'] is None
+    item, = order['products']
+    assert Decimal(item['qty']) == 4 and Decimal(item['quote']) == 55 and Decimal(item['price']) == 50
+    assert Decimal(item["difference"]) == -5
+    assert (await view(quotes=False))["orders"][0]["products"][0]["difference"] is None
+    assert (await view(quotes=False))['orders'][0]['products'][0]['quote'] is None
+    assert (await view(72))['orders'] == []
+    with pytest.raises(AppError):
+        await view(73)
+    assert Decimal(data['products'][0]['net_sales']) == 200
+    original = db.get(JstOrder, 1)
+    original.payload = {'amount': '200', 'items': [
+        {'sku': 'SKU-1', 'price': '50', 'quantity': 2},
+        {'sku': 'SKU-2', 'price': '50', 'quantity': 2},
+    ]}
+    db.commit()
+    mixed = await view()
+    assert mixed['products'][0]['net_sales'] is None
+    assert mixed['products'][0]['quote'] is None
+    assert Decimal(mixed['net_sales']) == 200
+
+
+@pytest.mark.anyio
+async def test_distribution_tab(board):
+    from app.modules.order.jst_order_store import JstOrder, read_orders
+    from app.modules.shipment.model import JstDrpPartner
+    db, session = board
+    for model in (JstFreightBill, JstOrder, JstDrpPartner):
+        model.__table__.create(db.get_bind(), checkfirst=True)
+    db.add(JstDrpPartner(id=1, drp_co_id='123', name='CYJ2'))
+    for i in range(1, 6):
+        db.add(JstOrder(order_id=i, ordered_at=NOW, synced_at=NOW, quote_version_id=1 if i == 3 else None,
+            payload={'amount':'100','channel':'业务月结' if i == 4 else '供销分销',
+                     'distributor_id':'123' if i != 5 else None}))
+        await upsert_shipment(session, dict(outbound(i, 40), order_type='供销Plus'), now=NOW)
+    await upsert_shipment(session, dict(outbound(6, 40), o_id=1, order_type='供销Plus', io_date='2026-12-09 10:00:00'), now=NOW)
+    db.commit()
+    async def read(term=None, **kw):
+        return await read_orders(session, DAY8.date(), DAY8.date(), 1, term, owner_ids=None, sort='newest', shipped_only=True, **kw)
+    dist = await read(distribution=True)
+    assert dist['count'] == 3 and dist['total'] == 2
+    assert {str(r['order_id']) for r in (await read(business_only=True))['items']} == {'3','4'}
+    group = (await read('CYJ2', distribution=True))['items'][0]
+    assert {r['id']:r['batches'] for r in group['orders']} == {'1':2,'2':1}
+    assert Decimal(group['net']) == 200 and group['gross'] is None
+
+    assert next(g for g in dist['items'] if not g['code'])['orders'][0]['id'] == '5'
+    tomorrow = DAY8.date() + timedelta(days=1)
+    later = await read_orders(session, tomorrow, tomorrow, 1, None, owner_ids=None, sort='newest',
+                              shipped_only=True, distribution=True)
+    assert later['count'] == 0
+    await upsert_shipment(session, dict(outbound(7, 40), o_id=2, order_type='供销Plus',
+                                      drp_co_id_from='999'), now=NOW)
+    db.commit()
+    conflict = await read(distribution=True)
+    assert {o['id'] for g in conflict['items'] if not g['code'] for o in g['orders']} == {'2', '5'}
+    assert (await read('123', distribution=True))['count'] == 1

@@ -1,58 +1,38 @@
-import { ApiError } from '../../shared/api/client'
 import { OrderReview } from '../order/PurchaseSignals'
 import { AppPagination, useRememberedPageSize } from '../../shared/components/AppPagination'
 import { customerLevelLabel } from '../../shared/customer-level'
 import { formatBeijingDate, formatBeijingDateTime, formatBeijingClock, formatBeijingWeekdayCN } from '../../shared/beijing-time'
-import { useState, type ReactNode } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  IconArrowRight,
-  IconCalendar,
   IconTickCircle,
   IconRefresh,
 } from '@douyinfe/semi-icons'
-import { Banner, Button, Checkbox, Popconfirm, Select, SideSheet, Table, Tabs, Tag, Toast } from '@douyinfe/semi-ui'
+import { Banner, Button, Checkbox, Popconfirm, SideSheet, Tag, Toast } from '@douyinfe/semi-ui'
 import { Link, useNavigate } from 'react-router-dom'
 
 import {
   getStaleCustomers,
   getDashboardActivities,
-  getDashboardFreightDetails,
   getDashboardSummary,
   getDashboardTasks,
-  getDashboardTrend,
   getTeamSummary,
-  type DashboardFreightRow,
-  type FreightDetailKind,
   type DashboardTask,
-  type TrendRow,
 } from '../../shared/api/analytics'
 import MaskedContact from '../../shared/components/MaskedContact'
 import PageHeader from '../../shared/components/PageHeader'
-import { formatMoney, toTwoDecimals } from '../../shared/components/money'
 import './workbench-summary.css'
 import GroupHead from '../../shared/components/SectionGroupHead'
 import KpiStrip, { type KpiItem } from '../../shared/components/KpiStrip'
 import SectionCard from '../../shared/components/SectionCard'
-import HelpTip from '../../shared/components/HelpTip'
 import { AUDIT_ACTION_LABEL } from '../../shared/audit-labels'
-import EChart from '../../shared/components/charts/EChart'
-import {
-  asMoney,
-  columnChartOption,
-  compactMoney,
-} from '../../shared/components/charts/options'
-import { shipmentDailyBoard, type SkuStatus } from '../../shared/api/shipment'
-import ShipmentClaimQueue, { type BoardBreakdown } from '../shipment/ShipmentClaimQueue'
+import { ShipmentBoardCard, boardKey } from '../analytics/SalesBoard'
 import { useAuthStore } from '../../shared/store/auth'
 import { usePermissions } from '../../shared/hooks/permissions'
 
 const PRIORITY_LABEL: Record<string, string> = { high: '高优先级', normal: '普通', low: '低' }
 
 const money = (value?: number | null) => value == null ? '—' : `¥${value.toLocaleString('zh-CN', { maximumFractionDigits: 2 })}`
-const teamOrderDisplay = (value: string | null | undefined) =>
-  value === null ? '待核实' : value === undefined ? '—' : formatMoney(value, 'CNY')
-
 function greeting() {
   const hour = Number(formatBeijingClock(new Date(), { hour: '2-digit' }))
   if (hour < 6) return '凌晨好'
@@ -60,312 +40,6 @@ function greeting() {
   if (hour < 14) return '中午好'
   if (hour < 18) return '下午好'
   return '晚上好'
-}
-
-function TrendChart({ data }: { data: TrendRow[] }) {
-  if (!data.length) {
-    return <div style={{ color: 'var(--crm-text-3)', fontSize: 13 }}>暂无数据</div>
-  }
-  const categories = data.map(row => row.label)
-  const bars = [{ name: '销售业绩', values: data.map(row => row.order_amount) }]
-  return (
-    <EChart height="100%" ariaLabel="近六个月销售业绩趋势"
-      option={columnChartOption({ categories, series: bars, format: asMoney, axisFormat: compactMoney })}
-    />
-  )
-}
-
-const rankQuantity = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 4 })
-const rankMoney = (amount: string) => formatMoney(toTwoDecimals(amount), 'CNY')
-
-type RankRow = {
-  key: string | number
-  label: ReactNode
-  onOpen: () => void
-  value: number | null
-  text: string
-  note?: string
-  unassigned?: boolean
-}
-
-function RankGroup({ title, summary, tone, rows, empty, extra }: {
-  title: string
-  summary?: string
-  tone: 'local' | 'supply'
-  rows: RankRow[]
-  empty: string
-  extra?: ReactNode
-}) {
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useRememberedPageSize(10)
-  const max = rows.reduce((peak, row) => row.unassigned ? peak : Math.max(peak, row.value ?? 0), 0)
-  const currentPage = Math.min(page, Math.max(1, Math.ceil(rows.length / pageSize)))
-  return (
-    <section className={`wb-rank wb-rank--${tone}`}>
-      <header className="wb-rank__head">
-        <h3>{title}</h3>
-        <div className="wb-rank__head-side">
-          {summary && <span>{summary}</span>}
-          {extra}
-        </div>
-      </header>
-      {rows.length === 0 ? <div className="wb-board__empty">{empty}</div> : (
-        <ul className="wb-rank__rows">
-          {rows.slice((currentPage - 1) * pageSize, currentPage * pageSize).map((row) => (
-            <li className={`wb-rank__row${row.unassigned ? ' wb-rank__row--unassigned' : ''}`} key={row.key}>
-              <button className="wb-rank__label wb-rank__drill" type="button" onClick={row.onOpen}>{row.label}</button>
-              <span className="wb-rank__track" aria-hidden="true">
-                {max > 0 && (row.value ?? 0) > 0 && !row.unassigned && (
-                  <span style={{ width: `${(row.value ?? 0) / max * 100}%` }} />
-                )}
-              </span>
-              <span className="wb-rank__value">
-                <strong>{row.text}</strong>
-                {row.note && <small>{row.note}</small>}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {/* 2026-12-11 主人更正：榜单要分页，每个分组都摆出分页条（哪怕只有 1 页）。 */}
-      {rows.length > 0 && <AppPagination className="wb-rank__pages"
-        page={currentPage} pageSize={pageSize} total={rows.length}
-        onPageChange={setPage}
-        onPageSizeChange={(size) => { setPageSize(size); setPage(1) }} />}
-    </section>
-  )
-}
-
-function ShipmentBoardCard({ date }: { date: string }) {
-  const { can } = usePermissions()
-  const allowed = can('order:view')
-  const showCustomers = can('customer:view')
-  const [view, setView] = useState('count')
-  const [breakdown, setBreakdown] = useState<BoardBreakdown | null>(null)
-  const [skuStatus, setSkuStatus] = useState<SkuStatus>('all')
-  const query = useQuery({
-    queryKey: ['workbench-shipment-board', date, 'rankings', skuStatus],
-    queryFn: () => shipmentDailyBoard(date, true, skuStatus),
-    enabled: allowed,
-  })
-  if (!allowed) return null
-  const data = query.data
-  const tabs = [
-    { itemKey: 'count', tab: '建单张数' },
-    { itemKey: 'amount', tab: '业务员金额' },
-    { itemKey: 'products', tab: '产品建单数量' },
-  ]
-  if (showCustomers) tabs.push({ itemKey: 'customers', tab: '客户建单金额' })
-  const activeView = view === 'customers' && !showCustomers ? 'count' : view
-  const channels = [
-    { key: 'offline', tone: 'local', title: '线下批发', rows: data?.items ?? [],
-      amount: data?.total_goods_amount, count: data?.shipment_count ?? 0 },
-    { key: 'supply', tone: 'supply', title: '供销渠道', rows: data?.supply?.items ?? [],
-      amount: data?.supply?.total_goods_amount, count: data?.supply?.shipment_count ?? 0 },
-  ] as const
-
-  return (
-    <SectionCard title="昨日建单榜（出库单）" extra={
-      <div className="wb-rank__meta">
-        <span>含待出库</span>
-        <time dateTime={date} title="按出库单建单日期统计，确认出库后日期不变，作废或取消后扣除">{date.slice(5).replace('-', ' 月 ')} 日</time>
-        <Link className="wb-orders-link" to="/orders">订单中心<IconArrowRight aria-hidden="true" /></Link>
-      </div>
-    }>
-      {!!data?.missing_created_count && (
-        <p role="alert" className="workflow-guide">有 {data.missing_created_count} 张出库单缺少建单日期，暂未计入</p>
-      )}
-      <Tabs type="line" activeKey={activeView} onChange={setView} tabList={tabs} />
-      {query.isError ? (
-        <div role="alert" className="wb-board__empty">
-          {query.error instanceof ApiError && query.error.status === 409 ? query.error.message : '榜单加载失败'}
-          <Button size="small" theme="borderless" loading={query.isFetching} onClick={() => void query.refetch()}>
-            重试
-          </Button>
-        </div>
-      ) : query.isPending ? (
-        <div role="status" className="wb-board__empty">正在汇总榜单…</div>
-      ) : activeView === 'products' ? (
-        <RankGroup key={`products-${date}`} title="按 SKU 汇总" tone="local" empty="暂无可统计的产品出库明细"
-          summary="线下与供销合计"
-          extra={(
-            <Select
-              size="small"
-              value={skuStatus}
-              style={{ width: 168 }}
-              onChange={(value) => setSkuStatus(value as SkuStatus)}
-              optionList={[
-                { value: 'all', label: '全部有效出库单' },
-                { value: 'confirmed', label: '仅已确认出库' },
-                { value: 'wait', label: '仅待确认' },
-              ]}
-            />
-          )}
-          rows={(data?.rankings?.products ?? []).map(({ sku, name, qty, shipment_count }) => ({
-            key: sku, label: <><span title={name || sku}>{name || sku}</span>{name && <small title={sku}>{sku}</small>}</>,
-            onOpen: () => setBreakdown({
-              view: 'products', label: name || sku, entry: sku, day: date, skuStatus,
-            }),
-            value: Number(qty), text: rankQuantity.format(Number(qty)), note: `${shipment_count} 张出库单`,
-          }))} />
-      ) : (
-        <div className="wb-rank__groups">
-          {channels.map(({ key, tone, title, rows, count, amount }) => {
-            const isSupply = key === 'supply'
-            const moneyView = activeView !== 'count'
-            const amountLabel = '净业绩'
-            const entries: RankRow[] = activeView === 'customers'
-              ? (data?.rankings?.customers?.[key] ?? []).map((row) => {
-                // 待归属那一行不是一个人，是一堆没挂客户的单：说出它由几家分销商构成，
-                // 悬浮能看清每家多少张，业务员才知道从哪家开始认（2026-12-11 主人要求）。
-                const drpCount = row.distributor_count ?? row.distributors?.length ?? 0
-                const drpHover = (row.distributors ?? [])
-                  .map((drp) => `${drp.name ?? drp.drp_co_id} · ${drp.shipment_count} 张`)
-                  .join('\n')
-                return {
-                  key: row.customer_id ?? 'unassigned',
-                  label: row.customer_id === null
-                    ? <span title={drpHover || undefined}>
-                      待归属{drpCount > 0 && <small>{drpCount} 家分销商</small>}
-                    </span>
-                    : <span>{row.customer_name ?? '待归属'}</span>,
-                  onOpen: () => setBreakdown({
-                    view: 'customers', channel: key, day: date, entry: String(row.customer_id ?? 'unassigned'),
-                    label: row.customer_name ?? '待归属客户',
-                  }),
-                  value: row.amount === null ? null : Number(row.amount),
-                  text: row.amount === null ? '—' : rankMoney(row.amount),
-                  note: `${row.shipment_count} 张出库单${row.missing_amount_count ? ` · ${row.missing_amount_count} 张金额未计入` : ''}`,
-                  unassigned: row.customer_id === null,
-                }
-              })
-              : [...rows].sort((a, b) => moneyView
-                ? Number(a.counted_amount_count === 0) - Number(b.counted_amount_count === 0)
-                  || Number(b.goods_amount) - Number(a.goods_amount)
-                : b.shipment_count - a.shipment_count).map((row) => {
-                const unassigned = row.owner_key === 'unassigned'
-                const label = unassigned ? '未归属' : (row.sales_name ?? `#${row.sales_owner_id}`)
-                // 同一本名的多个聚水潭工号已并成一行，工号用括号里那段当小字区分。
-                const titles = row.sales_titles ?? []
-                const drpCount = row.distributor_count ?? row.distributors?.length ?? 0
-                const drpHover = (row.distributors ?? [])
-                  .map((drp) => `${drp.name ?? drp.drp_co_id} · ${drp.shipment_count} 张`)
-                  .join('\n')
-                const missing = row.no_price_count
-                const hasAmount = row.counted_amount_count !== 0
-                const note = moneyView ? `${row.shipment_count} 张出库单` : ''
-                const paid = !moneyView && isSupply && hasAmount ? `净业绩 ${rankMoney(row.goods_amount)}` : ''
-                const missingText = (moneyView || isSupply) && missing > 0
-                  ? (isSupply ? `${missing} 单尚未取得应付金额` : `${missing} 张金额未计入`) : ''
-                return {
-                  key: row.owner_key,
-                  // 未归属的供销大桶也标出由几家分销商构成，悬浮能看清单家张数。
-                  label: <span title={unassigned && drpHover ? drpHover : undefined}>
-                    {label}
-                    {titles.length > 0 && <small>{titles.join(' / ')}</small>}
-                    {unassigned && drpCount > 0 && <small>{drpCount} 家分销商</small>}
-                  </span>,
-                  onOpen: () => setBreakdown({
-                    view: moneyView ? 'amount' : 'count', channel: key, day: date,
-                    entry: row.owner_key,
-                    label: unassigned ? '未归属业务员' : label,
-                  }),
-                  value: moneyView ? (hasAmount ? Number(row.goods_amount) : null) : row.shipment_count,
-                  text: moneyView ? (hasAmount ? rankMoney(row.goods_amount) : '—') : `${row.shipment_count} 张`,
-                  note: [note, paid, missingText, row.counted_review_count ? `${row.counted_review_count} 张已计入，待核对` : ''].filter(Boolean).join(' · '),
-                  unassigned,
-                }
-              })
-            // 建单张数页也带上金额合计（2026-12-11 主人要求）：线下和供销均展示扣减售后后的业绩。
-            // 合计后面标出没算进金额的单数：只看总额的人不会去读每行小字，容易把
-            // 「已算出来的钱」当成全额（2026-12-12 主人反馈）。
-            const missingTotal = rows.reduce((sum, r) => sum
-              + (r.no_price_count ?? 0), 0)
-            const reviews = rows.reduce((sum, r) => sum + (r.counted_review_count ?? 0), 0)
-            const summary = activeView === 'customers' ? amountLabel
-              : [`${count} 张出库单`, amount ? `${amountLabel} ${rankMoney(amount)}` : '',
-                 missingTotal > 0 ? `其中 ${missingTotal} ${isSupply ? '单' : '张'}金额未计入` : '',
-                 reviews ? `${reviews} 张已计入，待核对` : '',
-                ].filter(Boolean).join(' · ')
-            return <RankGroup key={`${activeView}-${date}-${key}`} title={title} tone={tone} summary={summary}
-              rows={[...entries.filter(row => !row.unassigned), ...entries.filter(row => row.unassigned)]} empty="暂无建单数据" />
-          })}
-        </div>
-      )}
-      {breakdown && <ShipmentClaimQueue breakdown={breakdown}
-        initial={{ kind: breakdown.view === 'customers' ? 'customer' : 'owner', channel: breakdown.channel, day: breakdown.day }}
-        onClose={() => setBreakdown(null)} />}
-    </SectionCard>
-  )
-}
-
-
-const FREIGHT_DETAILS: Record<FreightDetailKind, { title: string; date: string; part: string }> = {
-  sample_customer: { title: '寄样运费 · 客户承担', date: '寄出日期', part: '快递单号' },
-  sample_company: { title: '寄样运费 · 公司承担', date: '寄出日期', part: '快递单号' },
-  sample_unknown: { title: '寄样运费 · 承担方待确认', date: '寄出日期', part: '快递单号' },
-}
-
-function FreightDetails({ kind, onClose }: { kind: FreightDetailKind; onClose: () => void }) {
-  const [page, setPage] = useState(1)
-  const query = useQuery({
-    queryKey: ['dashboard-freight-details', kind, page],
-    queryFn: () => getDashboardFreightDetails(kind, page),
-  })
-  const meta = FREIGHT_DETAILS[kind]
-  return (
-    <SideSheet title={`本月${meta.title}`} visible onCancel={onClose} width="min(720px, 100vw)">
-      {kind === 'sample_unknown' && <p>承担方待确认，以下金额暂未计入客户或公司合计</p>}
-      {query.isError ? (
-        <Banner type="warning" title="明细加载失败" closeIcon={null}
-          description={<Button size="small" theme="borderless" loading={query.isFetching}
-            onClick={() => void query.refetch()}>重试</Button>} />
-      ) : (
-        <Table<DashboardFreightRow>
-          size="small"
-          loading={query.isPending}
-          dataSource={query.data?.items.map((row, index) => ({ ...row, key: index }))}
-          empty="本月暂无此类运费记录"
-          pagination={query.data && {
-            currentPage: page,
-            pageSize: query.data.page_size,
-            total: query.data.total,
-            hideOnSinglePage: true,
-            onChange: setPage,
-          }}
-          columns={[
-            {
-              title: '寄样来源',
-              render: (_, row) => row.href ? (
-                <Link to={row.href} onClick={onClose}>{row.document || '查看来源单据'}</Link>
-              ) : '来源单据不在查看范围',
-            },
-            {
-              title: meta.part,
-              render: (_, row) => {
-                if (!row.href) return '—'
-                return row.part || '—'
-              },
-            },
-            { title: meta.date, dataIndex: 'date', render: (value: string) => formatBeijingDateTime(value) },
-            {
-              title: '金额',
-              align: 'right',
-              render: (_, row) => {
-                if (row.amount === null) return '未登记'
-                // formatMoney 的币种前缀在负号前（¥-10.00）；货款明细里的
-                // 整单优惠是负数，改成 -¥10.00，读起来才像"减掉"。
-                if (row.amount.startsWith('-')) {
-                  return `-${formatMoney(row.amount.slice(1), row.currency)}`
-                }
-                return formatMoney(row.amount, row.currency)
-              },
-            },
-          ]}
-        />
-      )}
-    </SideSheet>
-  )
 }
 
 export default function WorkbenchPage() {
@@ -381,7 +55,6 @@ export default function WorkbenchPage() {
   const canViewTasks = can('task:view')
   const summaryQuery = useQuery({ queryKey: ['dashboard-summary'], queryFn: getDashboardSummary, enabled: canViewCustomers })
   const tasksQuery = useQuery({ queryKey: ['dashboard-tasks'], queryFn: getDashboardTasks, enabled: canViewCustomers })
-  const trendQuery = useQuery({ queryKey: ['dashboard-trend'], queryFn: () => getDashboardTrend(6), enabled: canViewCustomers && can('order:view') })
   const activitiesQuery = useQuery({
     queryKey: ['dashboard-activities'],
     queryFn: () => getDashboardActivities(6),
@@ -392,25 +65,17 @@ export default function WorkbenchPage() {
 
   const summary = summaryQuery.data
   const team = teamQuery.data
-  const disabled = team?.disabled_members
-  const disabledMembers = disabled && ((disabled.todo_count ?? 0) > 0 || disabled.month_order_amount !== undefined)
-    ? disabled : null
-  const isTeamView = canViewCustomers && Boolean(team?.is_team_view)
   const tasks = tasksQuery.data ?? []
-  const trend = trendQuery.data ?? []
   const activities = activitiesQuery.data ?? []
 
   const today = new Date()
   // 出库单次日才同步齐，工作台的出货业绩固定看"昨天"
   const yesterday = new Date(today.getTime() - 24 * 60 * 60 * 1000)
-  const todayTasks = tasks.filter((task) => {
-    if (!task.due_at) return false
-    return formatBeijingDate(task.due_at) === formatBeijingDate(today)
-  })
 
   // 待跟进客户清单抽屉（审查指出：卡片只报数、看不到是哪几个）
   const [staleOpen, setStaleOpen] = useState(false)
-  const [freightKind, setFreightKind] = useState<FreightDetailKind | null>(null)
+  const day = formatBeijingDate(yesterday)
+  const client = useQueryClient()
   const [stalePage, setStalePage] = useState(1)
   const [stalePageSize, setStalePageSize] = useRememberedPageSize(100)
   const staleQuery = useQuery({
@@ -423,14 +88,17 @@ export default function WorkbenchPage() {
     setRefreshing(true)
     const requests = [
       ...(canViewCustomers ? [
-        summaryQuery.refetch(), tasksQuery.refetch(), ...(trendQuery.isEnabled ? [trendQuery.refetch()] : []),
+        summaryQuery.refetch(), tasksQuery.refetch(),
+        ...(can('order:view') ? [client.refetchQueries(
+          { queryKey: boardKey(day, day), type: 'active' }, { throwOnError: true },
+        )] : []),
         activitiesQuery.refetch(), teamQuery.refetch(),
       ] : []),
       ...(staleQuery.isEnabled ? [staleQuery.refetch()] : []),
     ]
     const results = await Promise.allSettled(requests)
     setRefreshing(false)
-    const failed = results.filter((result) => result.status === 'rejected' || result.value.isError).length
+    const failed = results.filter((result) => result.status === 'rejected' || result.value?.isError).length
     if (failed === 0) {
       setLastRefreshAt(new Date())
       Toast.success('已刷新')
@@ -444,19 +112,10 @@ export default function WorkbenchPage() {
   /* 「今日待办」原来取的是 summary.todo_count —— 那是**全团队** 11 个人的未完成待办
      之和（实测 83），卡片却叫"今日待办"，看着像我一个人今天要干 83 件。
      我自己其实只有 15 件（成员明细里那一行）。这里改成从成员明细里取"我"的那一行，
-     并改名叫「我的待办」；团队口径留在下面「团队概览 › 团队待办 83」，不再重复。
+     并改名叫「我的待办」；团队口径保留在数据分析，不再重复。
      （2026-11-19 巡检，主人确认按这个改） */
   const myRow = (team?.members ?? []).find((m) => m.user_id === user?.id)
 
-  const sampleFreight = summary?.month_sample_freight
-  const reportedMoney = (value: string | null) => value === null ? '待核实' : formatMoney(value, 'CNY')
-  const freightLink = (kind: FreightDetailKind, value: string | null, missingLabel = '待核实') => (
-    <button type="button" className="workbench-month-summary__value-link"
-      aria-label={`查看${FREIGHT_DETAILS[kind].title}明细`}
-      onClick={() => setFreightKind(kind)}>
-      {value === null ? missingLabel : reportedMoney(value)}
-    </button>
-  )
   const cards: KpiItem[] = [
     {
       label: '我的待办',
@@ -470,7 +129,7 @@ export default function WorkbenchPage() {
       label: '待跟进客户',
       value: String(summary?.stale_customer_count ?? '-'),
       help: '查看超过设定天数无跟进或业务进展的客户',
-      hint: `有在途业务但 ${summary?.stale_customer_days ?? '-'} 天无进展`,
+      hint: summary?.stale_customer_days ? `在途业务连续 ${summary.stale_customer_days} 天无进展` : '查看跟进清单',
       tone: (summary?.stale_customer_count ?? 0) > 0 ? 'warning' : 'default',
       // ⚠️ 从前这里跳 `/customers`（不带任何筛选），而客户列表既没有「待跟进」
       // 筛选项也没有「最近跟进」列 —— 报了警却看不到是哪几个（审查指出）。
@@ -482,7 +141,7 @@ export default function WorkbenchPage() {
       // 两张卡摆在同一屏、数字一样，看着像重复计数。这里明确是"轮到我处理的"。
       label: '待我审批',
       value: String(summary?.pending_approval_count ?? '-'),
-      hint: '需要你处理',
+      hint: '查看待审批事项',
       tone: (summary?.pending_approval_count ?? 0) > 0 ? 'warning' : 'default',
       onClick: () => navigate('/approvals'),
     },
@@ -490,13 +149,13 @@ export default function WorkbenchPage() {
   if (can('order:view')) cards.push({
     label: '本月销售业绩',
     value: money(summary?.jst_month?.amount),
-    help: '与出货榜一致，按出库单建单月统计。分批不重复，采用核实后的调账金额，确认退款扣回原销售月',
+    help: '按出库单建单月统计，分批不重复，采用核实后的调账金额，确认退款扣回原销售月',
     hint: summary?.jst_month
       ? [`已计 ${summary.jst_month.count.toLocaleString('zh-CN')} 笔`,
          summary.jst_month.missing ? `${summary.jst_month.missing} 笔待核` : summary.performance_updated_at ? summary.performance_updated_at.slice(5,16).replace('T', ' ') + ' 更新' : '已扣售后'].join(' · ')
       : '—',
     tone: summary?.jst_month?.missing ? 'warning' : 'primary',
-    onClick: () => document.getElementById('sales-trend')?.scrollIntoView({ block: 'center' }),
+    onClick: () => navigate('/analytics?month=' + formatBeijingDate(today).slice(0, 7)),
   })
 
   return (
@@ -536,7 +195,7 @@ export default function WorkbenchPage() {
             </span>
           </span>
         }
-        subtitle={`这里是您今天的工作概览 · ${formatBeijingDate(today)} ${formatBeijingWeekdayCN(today)}`}
+        subtitle={`${formatBeijingDate(today)} ${formatBeijingWeekdayCN(today)}`}
         extra={
           <>
             {lastRefreshAt && <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
@@ -556,12 +215,11 @@ export default function WorkbenchPage() {
       />
 
       {!canViewCustomers && <Banner closeIcon={null} type="info"
-        description="当前账号没有客户查看权限，工作台的业务概览不显示。你仍可从左侧菜单打开已授权的功能"
+        description="当前账号无客户查看权限"
       />}
       {canViewCustomers && <><GroupHead
         index="01"
-        title="今天要做什么"
-        note="先看要处理的数，再看下面的走势和安排"
+        title="今日概览"
         primary
       />
       {summaryQuery.isError && (
@@ -576,237 +234,11 @@ export default function WorkbenchPage() {
         tintValues={false}
         style={{ marginTop: 'var(--crm-space-2)' }}
       />
-      {/* 昨日建单榜（出库单） */}
-      <div className="wb-board-wrap">
-        <ShipmentBoardCard date={formatBeijingDate(yesterday)} />
-      </div>
-      {sampleFreight && (
-        <div className="workbench-month-summary" role="group" aria-label="本月寄样运费">
-          {sampleFreight && (
-            <section className="workbench-month-summary__group workbench-month-summary__group--samples">
-              <h3 className="crm-help-label">
-                寄样运费
-                <HelpTip forLabel="寄样运费" text="按实际寄出月统计寄样快递的运费，客户承担与公司承担分开汇总" />
-              </h3>
-              <dl>
-                <div><dt>客户承担</dt><dd>{freightLink('sample_customer', sampleFreight.customer)}</dd></div>
-                <div><dt>公司承担</dt><dd>{freightLink('sample_company', sampleFreight.company)}</dd></div>
-              </dl>
-              {sampleFreight.unknown_count > 0 && (
-                <p><button type="button" className="workbench-month-summary__notice" onClick={() => setFreightKind('sample_unknown')}>
-                  {sampleFreight.unknown_count} 笔寄样缺少承担方，金额暂未计入
-                </button></p>
-              )}
-            </section>
-          )}
-        </div>
-      )}</>}
 
-      {/* PRD §4.2 主管视图：只有数据范围 ≥ 部门的人才会拿到 is_team_view */}
-      {isTeamView && team && (
-        <SectionCard style={{ marginBottom: 16 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 14 }}>
-            <div style={{ fontWeight: 600 }}>
-              团队概览
-              <span style={{ marginLeft: 8, color: 'var(--crm-text-3)', fontSize: 12, fontWeight: 400 }}>
-                {team.member_count} 名成员 ·{' '}
-                {(
-                  {
-                    department: '本部门',
-                    department_and_sub: '本部门及下级',
-                    all: '全部',
-                  } as Record<string, string>
-                )[team.data_scope] ?? team.data_scope}
-              </span>
-            </div>
-          </div>
-
-          {/* kpi-inline：这四格是"一张卡里的统计"，不是四张卡（2026-11-21 巡检） */}
-          <KpiStrip
-            className="kpi-grid kpi-cols-4 kpi-inline"
-            tintValues={false}
-            items={[
-              ...(canViewTasks ? [{
-                label: '团队待办',
-                value: team.team_task_count ?? 0,
-                hint: `逾期 ${team.team_overdue_count ?? 0} 项`,
-                tone: (team.team_overdue_count ?? 0) > 0 ? 'error' : 'default',
-              } satisfies KpiItem] : []),
-              {
-                label: '公海客户',
-                value: team.unassigned_customer_count ?? 0,
-                hint: '没有跟进人，可领取',
-                onClick: () => navigate('/customers?scope=pool'),
-              },
-              ...(team.month_order_amount !== undefined ? [{
-                label: '本月团队销售业绩',
-                value: teamOrderDisplay(team.month_order_amount),
-                hint: team.month_order_unverified ? `${team.month_order_unverified} 单金额待核，未计入` : '按出库单建单月统计，含已核实调账和售后扣减',
-              } satisfies KpiItem] : []),
-            ]}
-          />
-
-          {/* 成员明细：谁忙、谁逾期、谁没跟客户 */}
-          <div style={{ marginTop: 18 }}>
-            <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 10 }}>成员明细</div>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }} className="team-table">
-              <thead>
-                <tr style={{ color: 'var(--crm-text-3)', fontSize: 12 }}>
-                  {/* 数字列给固定宽：整表只有 5 列，不给宽度就会五等分，
-                      「待跟进客户」占 170px 只放一个数，中间空得厉害 */}
-                  {/* 列宽按比例给：原来是「成员」列不设宽、把剩下的 670px 全吃了，
-                      右边四个数字列挤在 480px 里，一左一右失衡（2026-11-21 巡检）。 */}
-                  <th style={{ textAlign: 'left', padding: '6px 12px', fontWeight: 500, width: '32%' }}>成员</th>
-                  {canViewTasks && <th style={{ textAlign: 'right', padding: '6px 12px', fontWeight: 500, width: '17%' }}>待办</th>}
-                  {canViewTasks && <th style={{ textAlign: 'right', padding: '6px 12px', fontWeight: 500, width: '17%' }}>逾期</th>}
-                  <th style={{ textAlign: 'right', padding: '6px 12px', fontWeight: 500, width: '17%' }}>
-                    待跟进客户
-                  </th>
-                  {/* 金额列挂 .cell-right：2246 行那条「原生表格一律居中」的
-                      !important 规则会把这里的内联右对齐压掉（2026-11-19 实测
-                      computed 仍是 center），必须靠 index.css 里同名的豁免拿回来。 */}
-                  {team.month_order_amount !== undefined && <th className="cell-right" style={{ textAlign: 'right', padding: '6px 12px', fontWeight: 500, width: '17%' }}>
-                    本月销售业绩
-                  </th>}
-                </tr>
-              </thead>
-              <tbody>
-                {(team.members ?? []).map((member) => (
-                  <tr key={member.user_id} style={{ borderTop: '1px solid var(--crm-surface-high)' }}>
-                    <td style={{ padding: '8px 12px' }}>{member.name}</td>
-                    {canViewTasks && <td style={{ textAlign: 'right', padding: '8px 12px' }}>{member.todo_count}</td>}
-                    {canViewTasks && <td
-                      style={{
-                        textAlign: 'right',
-                        padding: '8px 12px',
-                        color: (member.overdue_count ?? 0) > 0 ? 'var(--crm-error)' : undefined,
-                      }}
-                    >
-                      {member.overdue_count}
-                    </td>}
-                    <td
-                      style={{
-                        textAlign: 'right',
-                        padding: '8px 12px',
-                        color: member.stale_customer_count > 0 ? 'var(--crm-warning)' : undefined,
-                      }}
-                    >
-                      {member.stale_customer_count}
-                    </td>
-                    {team.month_order_amount !== undefined && <td className="cell-right" style={{ textAlign: 'right', padding: '8px 12px' }}>
-                      {teamOrderDisplay(member.month_order_amount)}
-                    </td>}
-                  </tr>
-                ))}
-                {disabledMembers && (
-                  <tr style={{ borderTop: '1px solid var(--crm-surface-high)', fontWeight: 600 }}>
-                    <th scope="row" style={{ padding: '8px 12px' }}>停用员工合计</th>
-                    {canViewTasks && <td style={{ padding: '8px 12px' }}>{disabledMembers.todo_count}</td>}
-                    {canViewTasks && <td
-                      style={{
-                        padding: '8px 12px',
-                        color: (disabledMembers.overdue_count ?? 0) > 0 ? 'var(--crm-error)' : undefined,
-                      }}
-                    >
-                      {disabledMembers.overdue_count}
-                    </td>}
-                    <td style={{ padding: '8px 12px' }}>—</td>
-                    {team.month_order_amount !== undefined && <td className="cell-right" style={{ textAlign: 'right', padding: '8px 12px' }}>
-                      {teamOrderDisplay(disabledMembers.month_order_amount === undefined ? '0.00' : disabledMembers.month_order_amount)}
-                    </td>}
-                  </tr>
-                )}
-                {team.unattributed_month_order_amount !== undefined && (
-                  <tr style={{ borderTop: '1px solid var(--crm-surface-high)' }}>
-                    <th scope="row" style={{ padding: '8px 12px' }}>业务员待归属</th>
-                    <td colSpan={canViewTasks ? 3 : 1} />
-                    <td className="cell-right" style={{ padding: '8px 12px' }}>{teamOrderDisplay(team.unattributed_month_order_amount)}</td>
-                  </tr>
-                )}
-                {(team.members ?? []).length === 0 && !disabledMembers && team.unattributed_month_order_amount === undefined && (
-                  <tr>
-                    <td colSpan={2 + (canViewTasks ? 2 : 0) + (team.month_order_amount !== undefined ? 1 : 0)} style={{ padding: '12px 0', color: 'var(--crm-text-3)' }}>
-                      数据范围内没有成员
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </SectionCard>
-      )}
-
-      {(canViewCustomers) && <><GroupHead index="02" title="业务走势" note="查看有权限的业务数据" />
-      {/* 漏斗 / 趋势 / 动态 */}
-      <div className="wb-active-grid" style={{ marginTop: 'var(--crm-space-2)' }}>
-
-
-        {canViewCustomers && <>{can('order:view') && <SectionCard className="card-fill">
-          <div style={{ marginBottom: 8 }}>
-            <span id="sales-trend" className="card-title">销售业绩趋势（按出库单建单月）</span>
-          </div>
-          <div className="card-fill-body">
-            {trendQuery.isError
-              ? <Button theme="borderless" onClick={() => void trendQuery.refetch()}>趋势加载失败，点击重试</Button>
-              : trendQuery.isPending ? '加载中…' : <TrendChart data={trend} />}
-          </div>
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              marginTop: 10,
-              paddingTop: 12,
-              borderTop: '1px solid var(--crm-surface-high)',
-              fontSize: 12,
-              color: 'var(--crm-text-2)',
-            }}
-          >
-            {trendQuery.isSuccess && <span>
-              近 6 个月销售业绩合计：{money(trend.reduce((sum, row) => sum + row.order_amount, 0))}
-            </span>}
-            <span>
-              {trend.some(row => row.unverified) && '部分金额待核'}
-            </span>
-          </div>
-        </SectionCard>}
-
-        <SectionCard>
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 12 }}>
-            <span className="card-title">团队与业务动态</span>
-          </div>
-          {/* 动态卡在两个断点下会横跨整行，一行一条会剩半张白纸。
-              网格按 280px 最小列宽自动分列：宽时三列、三栏布局时一列。 */}
-          <div className="activity-list">
-            {activities.map((row) => (
-              <div key={row.id} style={{ display: 'flex', gap: 10 }}>
-                {/* 头像方块去掉了（2026-11-17）：26px 灰色小方块里放操作人姓名的第一个字，
-                    一个方框包一个字，既不像头像也不提供任何信息。
-                    操作人本身就在下一行加粗显示，直接去掉更干净。 */}
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 13 }}>
-                    <span style={{ fontWeight: 600 }}>{row.operator}</span> {humanizeActivityTitle(row.title)}
-                  </div>
-                  <div style={{ fontSize: 11, color: 'var(--crm-text-3)', marginTop: 2 }}>
-                    {/* 原来是 month/day 数字，zh-CN 输出 `11/16 16:38`；
-                        站内其它页都是 `2026-11-16`，统一成 YYYY-MM-DD HH:mm */}
-                    {formatBeijingDateTime(row.at)}
-                  </div>
-                </div>
-              </div>
-            ))}
-            {activitiesQuery.isError && (
-              <div role="alert">
-                业务动态加载失败
-                <Button size="small" theme="borderless" loading={activitiesQuery.isFetching}
-                  onClick={() => void activitiesQuery.refetch()}>重试</Button>
-              </div>
-            )}
-            {activitiesQuery.isSuccess && activities.length === 0 && <div style={{ color: 'var(--crm-text-3)' }}>暂无动态</div>}
-          </div>
-        </SectionCard></>}
-      </div></>}
-
-      {(canViewCustomers || canViewTasks) && <><GroupHead index="03" title="待办与安排" note="查看有权限的任务与业务安排" />
+      {can('order:view') && <div className="wb-board-wrap">
+        <ShipmentBoardCard key={day} date={day} endDay={day} yesterday />
+      </div>}</>}
+      {(canViewCustomers || canViewTasks) && <><GroupHead index="02" title="任务与动态"  />
       {/* 待办 / 重点商机 / 日程与 AI */}
       <div className="wb-active-grid" style={{ marginTop: 'var(--crm-space-2)' }}>
         {(canViewCustomers || canViewTasks) && <SectionCard>
@@ -883,54 +315,42 @@ export default function WorkbenchPage() {
             )}
           </div>
         </SectionCard>}
-
-
-
-        {canViewCustomers && <div style={{ display: 'grid', gap: 16 }}>
-          <SectionCard>
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 12 }}>
-              <span className="card-title">
-                <IconCalendar /> 今日日程 ({todayTasks.length})
-              </span>
-              <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-                {/* 卡片右上角原来是 `11/17`，缺年份；统一成 2026-11-17 */}
-                {formatBeijingDate(today)}
-              </span>
-            </div>
-            <div style={{ display: 'grid', gap: 8 }}>
-              {todayTasks.slice(0, 4).map((task) => (
-                <div
-                  key={task.id}
-                  style={{
-                    padding: '8px 10px',
-                    background: 'var(--crm-surface-low)',
-                    borderRadius: 'var(--crm-radius-sm)',
-                    fontSize: 12.5,
-                  }}
-                >
-                  <span style={{ color: 'var(--crm-primary)', marginRight: 8 }}>
-                    {task.due_at
-                      ? formatBeijingClock(task.due_at, {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })
-                      : '--:--'}
-                  </span>
-                  {task.title}
+        {canViewCustomers && (
+        <SectionCard>
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 12 }}>
+            <span className="card-title">团队与业务动态</span>
+          </div>
+          {/* 动态卡在两个断点下会横跨整行，一行一条会剩半张白纸。
+              网格按 280px 最小列宽自动分列：宽时三列、三栏布局时一列。 */}
+          <div className="activity-list">
+            {activities.map((row) => (
+              <div key={row.id} style={{ display: 'flex', gap: 10 }}>
+                {/* 头像方块去掉了（2026-11-17）：26px 灰色小方块里放操作人姓名的第一个字，
+                    一个方框包一个字，既不像头像也不提供任何信息。
+                    操作人本身就在下一行加粗显示，直接去掉更干净。 */}
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 13 }}>
+                    <span style={{ fontWeight: 600 }}>{row.operator}</span> {humanizeActivityTitle(row.title)}
+                  </div>
+                  <div style={{ fontSize: 11, color: 'var(--crm-text-3)', marginTop: 2 }}>
+                    {/* 原来是 month/day 数字，zh-CN 输出 `11/16 16:38`；
+                        站内其它页都是 `2026-11-16`，统一成 YYYY-MM-DD HH:mm */}
+                    {formatBeijingDateTime(row.at)}
+                  </div>
                 </div>
-              ))}
-              {todayTasks.length === 0 && (
-                <div style={{ color: 'var(--crm-text-3)', fontSize: 13 }}>今天没有安排</div>
-              )}
-            </div>
-          </SectionCard>
-
-
-        </div>}
+              </div>
+            ))}
+            {activitiesQuery.isError && (
+              <div role="alert">
+                业务动态加载失败
+                <Button size="small" theme="borderless" loading={activitiesQuery.isFetching}
+                  onClick={() => void activitiesQuery.refetch()}>重试</Button>
+              </div>
+            )}
+            {activitiesQuery.isSuccess && activities.length === 0 && <div style={{ color: 'var(--crm-text-3)' }}>暂无动态</div>}
+          </div>
+        </SectionCard>)}
       </div></>}
-
-      {freightKind && <FreightDetails key={freightKind} kind={freightKind} onClose={() => setFreightKind(null)} />}
-
       {/* 待跟进客户清单（审查指出：卡片只报数、点进去看不到是哪几个）。
           口径与卡片数字**同源**（同一个 `/dashboard/stale-customers` 背后的条件），
           所以不会出现"卡片说 2 个、这里列出 3 个"。 */}

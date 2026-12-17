@@ -195,6 +195,17 @@ export default function QuoteDetailPage() {
   const currentUser = useAuthStore((state) => state.user)
   const { can } = usePermissions()
   const canManage = can('quote:manage')
+  const [expiry, setExpiry] = useState<{id:number; date:string} | null>(null)
+  const saveExpiry = useMutation({
+    mutationFn: ({id, date}: {id:number; date:string}) => updateQuoteVersion(id, {valid_until: date}),
+    onSuccess: async () => {
+      await Promise.all(['quote-version', 'quote-versions', 'quotes', 'customer-quotes'].map(key =>
+        queryClient.invalidateQueries({queryKey:[key]})))
+      setExpiry(null)
+      Toast.success('报价有效期已更新')
+    },
+    onError: (error: Error) => Toast.error(error.message),
+  })
   const [paymentTermsDraft, setPaymentTermsDraft] = useState<{ versionId: number; text: string } | null>(null)
   const [flashPaymentTerms, setFlashPaymentTerms] = useState(false)
   const savePaymentTerms = useMutation({
@@ -378,9 +389,9 @@ export default function QuoteDetailPage() {
   })
   const customerHasInquiries = (inquiriesCountQuery.data?.total ?? 0) > 0
   /** 与原来本地筛的判据一致：本报价关联过的需求，或未被取代/归档且未挂别家报价的需求。 */
-  const inquiryAccepted = (row: { linked_quotes?: { id: number }[]; is_superseded?: boolean; status?: string }) =>
+  const inquiryAccepted = (row: { oa_price_approved?: boolean; linked_quotes?: { id: number }[]; is_superseded?: boolean; status?: string }) =>
     Boolean(row.linked_quotes?.some((link) => link.id === quoteId)) ||
-    (!row.linked_quotes?.length && !row.is_superseded && row.status !== 'archived')
+    (row.oa_price_approved === true && !row.linked_quotes?.length && !row.is_superseded && row.status !== 'archived')
 
   const patchRow = (index: number, patch: Partial<ItemDraftRow>) => {
     setItemRows((rows) => rows.map((row, i) => (i === index ? { ...row, ...patch } : row)))
@@ -393,7 +404,7 @@ export default function QuoteDetailPage() {
       inquiry_id: item.inquiry_id ?? undefined,
       quantity: item.quantity_exact ?? String(item.quantity ?? ''),
       quoted_price: item.quoted_price_exact ?? String(item.quoted_price ?? ''),
-      // 定制件的成本快照就是当初人工填的核价成本，回填出来方便改
+      // 定制件的成本快照就是当初人工填的出厂单价，回填出来方便改
       unit_cost: item.is_custom ? String(item.cost_snapshot_exact ?? item.cost_snapshot ?? '') : '',
       remark: item.remark ?? '',
     }))
@@ -1419,7 +1430,19 @@ export default function QuoteDetailPage() {
               </span>
               <span className="quote-meta-field">
                 <span className="quote-meta-label">有效期至</span>
-                <span>{quote.valid_until ?? '—'}</span>
+                {canManage && editable && expiry?.id === version.id ? <>
+                  <input type="date" aria-label="报价有效期至" value={expiry.date}
+                    onChange={e => setExpiry({id:version.id, date:e.target.value})} />
+                  <Button size="small" loading={saveExpiry.isPending} disabled={!expiry.date}
+                    onClick={() => saveExpiry.mutate(expiry)}>保存</Button>
+                  <Button size="small" disabled={saveExpiry.isPending} onClick={() => setExpiry(null)}>取消</Button>
+                </> : <>
+                  <span>{quote.valid_until ?? '—'}</span>
+                  {canManage && editable && <button type="button" className="quote-payment-terms-edit" aria-label="修改有效期"
+                    onClick={() => setExpiry({id:version.id, date:quote.valid_until ?? ''})}>
+                    <IconEditStroked size="small" aria-hidden="true" />修改
+                  </button>}
+                </>}
               </span>
               {can('order:view') && linkedOrders.data?.map(root => (
                 <Link key={root} to={`/orders/jst/${root}`}>聚水潭订单 {root}</Link>
@@ -2447,7 +2470,7 @@ export default function QuoteDetailPage() {
                         labelOf={(item) => `${item.inquiry_no ?? `编号 ${item.id}`} · ${item.title}`}
                         accept={inquiryAccepted}
                         onChange={(item) => {
-                          if (item?.id !== row.inquiry_id) patchRow(index, { inquiry_id: item?.id })
+                          if (item?.id !== row.inquiry_id) patchRow(index, { inquiry_id: item?.id, unit_cost: item?.extra?.factory_price ?? '', quoted_price: '' })
                         }}
                         style={{ width: '100%' }}
                       />
@@ -2491,15 +2514,15 @@ export default function QuoteDetailPage() {
                       onChange={(value) => patchRow(index, { quoted_price: value, price_edited: true })}
                     />
                   ) : (
-                    <ItemField label="报价单价（元）" className="qie-field-price">
-                      <Input placeholder="报价单价" value={row.quoted_price}
+                    <ItemField label="对客单价（元）" className="qie-field-price">
+                      <Input placeholder="对客单价" inputMode="decimal" value={row.quoted_price}
                         onChange={(value) => patchRow(index, { quoted_price: value })} />
                     </ItemField>
                   )}
                   {row.mode === 'custom' && (
-                    <ItemField label="成本（元，必填）" className="qie-field-cost">
+                    <ItemField label="出厂单价（元，必填）" className="qie-field-cost">
                       <Input
-                        placeholder="成本(必填)"
+                        placeholder="不含税运" inputMode="decimal"
                         value={row.unit_cost}
                         onChange={(value) => patchRow(index, { unit_cost: value })}
                       />

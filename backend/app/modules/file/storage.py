@@ -1,6 +1,8 @@
 """存储适配器：本地磁盘实现。"""
 
 import hashlib
+import os
+from contextlib import contextmanager
 import shutil
 from datetime import UTC, datetime
 from pathlib import Path
@@ -19,6 +21,7 @@ from app.core.errors import AppError, ErrorCode
 #: 让它自己说明归属，就不必要求每个调用点都把 provider 一路传下来；
 #: 老数据全部没有前缀，天然被解释成「本地」，历史文件不用迁移、不用回填。
 NAS_PREFIX = "nas/"
+SHARED_PREFIX = "shared-nas/"
 
 #: 按后缀兜底的视频类型。MIME 由客户端给，可能为空或谎报，
 #: 所以后缀也要认一遍 —— 宁可多认几个视频，也别把视频写进服务器本地盘。
@@ -50,27 +53,59 @@ def file_root() -> Path:
     return root
 
 
-def nas_enabled() -> bool:
-    """视频分流是否启用。留空就是不启用，行为和改造前完全一致。"""
-    return bool((settings.video_file_root or "").strip())
+def _nas_error():
+    return AppError(ErrorCode.EXTERNAL_ERROR, "NAS 存储暂不可用，请联系管理员后重试", 503)
+
+
+def _on_network_disk(fd: int) -> bool:
+    """核对打开目录的 Linux 挂载 ID，避免掉线后同名目录被误当成 NAS。"""
+    info = Path(f"/proc/self/fdinfo/{fd}").read_text()
+    mount_id = next((v.split()[1] for v in info.splitlines() if v.startswith("mnt_id:")), None)
+    for line in Path("/proc/self/mountinfo").read_text().splitlines():
+        if line.split(" ", 1)[0] == mount_id:
+            return line.partition(" - ")[2].split(" ", 1)[0] in {"cifs", "smb3", "nfs", "nfs4"}
+    return False
+
+
+@contextmanager
+def _nas_directory(shared: bool):
+    value = settings.shared_file_root if shared else settings.video_file_root
+    if not value or not Path(value).is_absolute():
+        raise _nas_error()
+    root = Path(value)
+    try:
+        if root.resolve(strict=True) != root:
+            raise _nas_error()
+        fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            if not _on_network_disk(fd):
+                raise _nas_error()
+            yield root, fd
+        finally:
+            os.close(fd)
+    except OSError as exc:
+        raise _nas_error() from exc
+
+
+def _pinned_root(fd: int) -> Path:
+    return Path(f"/proc/self/fd/{fd}")
 
 
 def video_root() -> Path:
-    """视频专用根目录；未配置时退回主根，保证任何部署都不会因为缺配置而写不进去。"""
-    if not nas_enabled():
-        return file_root()
-    root = _resolve_root(settings.video_file_root)
-    root.mkdir(parents=True, exist_ok=True)
-    return root
+    with _nas_directory(False) as (root, _):
+        return root
 
 
 def provider_of(object_key: str) -> str:
     """这条记录实际落在哪个存储后端。"""
-    return "nas" if object_key.startswith(NAS_PREFIX) else "local"
+    return "nas" if object_key.startswith((NAS_PREFIX, SHARED_PREFIX)) else "local"
 
 
 def _split_key(object_key: str) -> tuple[Path, str]:
     """把 object_key 拆成 (根目录, 根内相对键)。"""
+    if object_key.startswith(SHARED_PREFIX):
+        with _nas_directory(True) as (root, _):
+            return root, object_key[len(SHARED_PREFIX):]
     if object_key.startswith(NAS_PREFIX):
         return video_root(), object_key[len(NAS_PREFIX) :]
     return file_root(), object_key
@@ -124,7 +159,7 @@ def _discard_partial(target: Path) -> None:
         pass
 
 
-async def save_upload(file: UploadFile) -> tuple[str, int, str]:
+async def save_upload(file: UploadFile, *, shared: bool = False) -> tuple[str, int, str]:
     """保存上传文件，返回 (object_key, size, checksum)。
 
     任何异常路径（读取中断、超限、写盘失败）都必须清掉本次的半成品：
@@ -134,14 +169,25 @@ async def save_upload(file: UploadFile) -> tuple[str, int, str]:
     limit = settings.max_upload_mb * 1024 * 1024
     today = datetime.now(UTC).strftime("%Y/%m")
     suffix = Path(file.filename or "").suffix[:16]
-    # 视频加 `nas/` 前缀 → 落到视频专用根；其余文件保持原样，仍进服务器本地盘。
-    # 前缀必须在**生成键的那一刻**决定：落盘和入库用的是同一个 object_key，
-    # 一旦这里和 absolute_path 的解析规则对不上，文件就会写到一个地方、从另一个地方读。
-    prefix = NAS_PREFIX if nas_enabled() and is_video_upload(file) else ""
-    object_key = f"{prefix}{today}/{uuid4().hex}{suffix}"
-    target = absolute_path(object_key)
+    if "/" in suffix or "\\" in suffix or "\x00" in suffix:
+        raise AppError(ErrorCode.PARAM_ERROR, "文件后缀不合法", 422)
+    rel = f"{today}/{uuid4().hex}{suffix}"
+    if shared or is_video_upload(file):
+        prefix = SHARED_PREFIX if shared else NAS_PREFIX
+        # 固定已核验的挂载目录，在该目录描述符下创建年月子目录。
+        # 即使发生延迟卸载或重挂载，也不会重新按原路径写到系统盘。
+        with _nas_directory(shared) as (root, fd):
+            target = _pinned_root(fd) / rel
+            if not target.resolve().is_relative_to(root):
+                raise _nas_error()
+            target.parent.mkdir(parents=True, exist_ok=True)
+            return await _write_upload(file, target, prefix + rel, limit)
+    target = absolute_path(rel)
     target.parent.mkdir(parents=True, exist_ok=True)
+    return await _write_upload(file, target, rel, limit)
 
+
+async def _write_upload(file, target, object_key, limit):
     digest = hashlib.sha256()
     size = 0
     try:

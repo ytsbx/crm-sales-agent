@@ -122,10 +122,7 @@ async def _alert_price(session, order, customer, choice, quoted, actual):
     from app.modules.user.model import Role, User, user_roles
 
     changes = _lower_prices(quoted, actual)
-    title = '成交单价低于报价' if changes else '成交优惠超出报价'
-    if choice.get('discount_alert'):
-        changes.append(choice['discount_alert'])
-    if not changes:
+    if not choice['comparable'] or not changes:
         return
     event = 'jst_price_mismatch'
     root = order.order_id
@@ -142,7 +139,7 @@ async def _alert_price(session, order, customer, choice, quoted, actual):
     name = (await session.get(Customer, customer)).name
     for uid in admins:
         await notify(session, user_id=uid, type_=event, business_type='jst_order', business_id=root,
-                     title=f'{title} · {name}'[:200], content=body,
+                     title=f'成交单价低于报价 · {name}'[:200], content=body,
                      level_override='urgent', channel_settings_override={'inapp_enabled': settings.get('inapp_enabled', True)})
     await session.flush()
 

@@ -30,6 +30,14 @@ from app.modules.sample.schema import SampleCreate
 from app.modules.task.refs import normalize_task_refs
 from test_batch7_cost_lifecycle import case, USER, build, NOW  # noqa: F401
 
+def approve_inquiry(raw, inquiry):
+    from app.modules.dingtalk.model import OaInstance
+    OaInstance.__table__.create(raw.get_bind(), checkfirst=True)
+    raw.add(OaInstance(id=inquiry.id, inquiry_id=inquiry.id, inquiry_version=1, provider="self_oa",
+        instance_id=str(inquiry.id), idempotency_key=str(inquiry.id), status="approved", created_at=NOW))
+    raw.flush()
+
+
 REQUEST = Request({'type': 'http', 'method': 'POST', 'headers': [], 'client': ('127.0.0.1', 1)})
 
 @pytest.mark.parametrize('schema,payload', [
@@ -119,6 +127,7 @@ async def test_inquiry_with_old_link_creates_customer_quote_without_rewriting_hi
     inquiry = CustomInquiry(id=41, inquiry_no='CLEAN-41', title='定制需求', customer_id=1,
         opportunity_id=1, quantity=10, created_by=1, version=1, status='open')
     raw.add(inquiry); raw.flush()
+    approve_inquiry(raw, inquiry)
     made = await inquiries.create_quote_from_inquiry(session, inquiry=inquiry, user=USER,
         unit_cost=Decimal('3'), quoted_price=Decimal('8'))
     assert made['quote'].opportunity_id is None
@@ -195,3 +204,24 @@ async def test_clone_old_quote_creates_customer_only_quote_and_keeps_original(ca
     assert cloned.opportunity_id is None and cloned.customer_id == old.customer_id
     assert old.opportunity_id == 1 and item.opportunity_item_id == 123
     assert all(i.opportunity_item_id is None for i in await quotes.version_items(session, cloned.current_version_id))
+
+
+@pytest.mark.anyio
+async def test_custom_style_prices_are_independent(case):
+    raw, session, _, _ = case
+    for key, style, cost, price, margin in [
+        (41, '100#', '36', '45', '0.20'),
+        (42, '140#', '50.60', '65', '0.221538'),
+    ]:
+        inquiry = CustomInquiry(id=key, inquiry_no=f'STYLE-{key}', title=style,
+            customer_id=1, quantity=100, created_by=1, version=1, status='open')
+        raw.add(inquiry)
+        raw.flush()
+        approve_inquiry(raw, inquiry)
+        made = await inquiries.create_quote_from_inquiry(session, inquiry=inquiry, user=USER,
+            unit_cost=Decimal(cost), quoted_price=Decimal(price))
+        item = made['item']
+        assert item.inquiry_id == key
+        assert item.cost_snapshot == Decimal(cost)
+        assert item.quoted_price == Decimal(price)
+        assert item.profit_rate_snapshot == Decimal(margin)

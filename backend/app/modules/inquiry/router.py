@@ -40,9 +40,11 @@ async def _ctx_names(session: AsyncSession, rows: list[CustomInquiry], *, viewer
     if creator_ids:
         rows_ = await session.execute(select(User.id, User.name).where(User.id.in_(creator_ids)))
         creator_names = {uid: name for uid, name in rows_.all()}
+    approved = await svc.approved_prices(session, rows)
     quote_links = await svc.linked_quotes_for(session, [r.id for r in rows], viewer_id=viewer_id) if rows else {}
     return {
         r.id: {
+            "oa_price_approved": r.id in approved,
             "customer_name": customer_names.get(r.customer_id),
             "creator_name": creator_names.get(r.created_by),
             "linked_quotes": quote_links.get(r.id, []),
@@ -267,6 +269,8 @@ async def update_inquiry(
     ):
         raise AppError(ErrorCode.VERSION_CONFLICT, "同事已修改这份草稿。请核对最新内容后再保存。", 409)
     data = payload.model_dump(exclude_unset=True, exclude={"expected_updated_at", "opportunity_id"})
+    if "factory_price" in data:
+        await svc.require_price_approval(session, inquiry)
     if "status" in data and data["status"] is not None:
         svc.ensure_status(data["status"])
     # 改归属同样要过数据范围：不然先把需求建在自己客户上、再 PATCH 客户/商机编号，
@@ -294,13 +298,15 @@ async def update_inquiry(
 
     chain_data = {k: v for k, v in data.items() if k in CHAIN_FIELDS}
     version_data = {k: v for k, v in data.items() if k not in CHAIN_FIELDS}
-    extra_fields = {"oa_draft", "requested_delivery_date"} & version_data.keys()
+    extra_fields = {"oa_draft", "requested_delivery_date", "factory_price"} & version_data.keys()
     if extra_fields:
         extra = {**(inquiry.extra or {})}
         for field in extra_fields:
             value = version_data.pop(field)
             if field == "requested_delivery_date" and value is not None:
                 value = value.isoformat()
+            if field == "factory_price" and value is not None:
+                value = format(value, "f")
             extra[field] = value
         version_data["extra"] = extra
     if version_data and inquiry.superseded_at is not None:
@@ -478,7 +484,7 @@ async def revise_inquiry(
         # `extra` 里存的是结构化来源（insight_id / insight_source /
         # insight_target_customer）。不复制的话，修订后的版本看不出它是从哪条
         # 洞察转来的，而"这条需求怎么来的"正是内部开发需求唯一的价值锚点。
-        extra=old.extra,
+        extra={k: v for k, v in (old.extra or {}).items() if k != "factory_price"} or None,
         # `source_insight_id` **刻意不复制**：它在迁移 a3f7c1e5b9d2 里带
         # 部分唯一索引（一个洞察只能转出一条需求），复制过来会直接撞唯一约束。
         # 它属于**链级**属性，留在链条首版上；回链要显示时通过 `extra.insight_id`

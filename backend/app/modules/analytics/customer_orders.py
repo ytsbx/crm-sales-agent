@@ -1,0 +1,126 @@
+"""客户订单页。金额取自同一批次的毛利报表，单价只取原单。"""
+from collections import defaultdict
+from decimal import Decimal
+
+from sqlalchemy import select
+
+from app.modules.order.jst_order_store import JstOrder, grouped_outbound
+from app.modules.order.jst_quotes import priced_quantities, quantities
+from app.modules.quote.model import Quote, QuoteItem, QuoteVersion
+from app.modules.shipment.model import JstShipmentItem
+
+
+def prices(lines):
+    result = defaultdict(set)
+    for sku, price in priced_quantities(lines) or {}:
+        result[sku].add(price)
+    return {k: next(iter(v)) for k, v in result.items() if len(v) == 1}
+
+
+def total(rows, key):
+    if not rows or any(r[key] is None for r in rows):
+        return None
+    return str(sum(Decimal(r[key]) for r in rows))
+
+
+async def order_prices(session, roots, customer_id, owners, can_quote):
+    actual, quoted, single = {}, {}, {}
+    for pos in range(0, len(roots), 500):
+        chunk = roots[pos:pos+500]
+        orders = (await session.scalars(select(JstOrder).where(JstOrder.order_id.in_(chunk)))).all()
+        if not orders:
+            continue
+        batches = (await session.execute(grouped_outbound(chunk, include_cancelled=False))).all()
+        blocked = set(chunk) - {key for key, _ in batches}
+        blocked.update(key for key, batch in batches if batch.customer_id != customer_id
+                       or (owners is not None and batch.sales_owner_id not in owners))
+        if owners is not None:
+            visible = {batch.id for _, batch in await session.execute(
+                grouped_outbound(chunk, owner_ids=owners, include_cancelled=False))}
+            blocked.update(key for key, batch in batches if batch.id not in visible)
+        versions = {o.quote_version_id for o in orders if can_quote and o.quote_customer_id == customer_id
+                    and o.quote_version_id and o.order_id not in blocked}
+        lines = defaultdict(list)
+        if versions:
+            stmt = select(QuoteItem).join(QuoteVersion, QuoteVersion.id == QuoteItem.quote_version_id).join(
+                Quote, Quote.id == QuoteVersion.quote_id).where(
+                QuoteVersion.id.in_(versions), QuoteVersion.accepted_at.is_not(None),
+                QuoteVersion.currency == 'CNY', Quote.customer_id == customer_id, Quote.deleted_at.is_(None))
+            if owners is not None:
+                stmt = stmt.where(Quote.owner_id.in_(owners))
+            for line in await session.scalars(stmt):
+                lines[line.quote_version_id].append((line.sku_code_snapshot, line.quantity, line.quoted_price))
+        for order in orders:
+            root, p = order.order_id, order.payload
+            items = p.get('items') or []
+            if (root in blocked or p.get('unsupported_currency') or p.get('currency') not in (None, 'RMB', 'CNY')
+                    or p.get('is_split') or p.get('original_order_id')
+                    or any(i.get('bundle') or i.get('gift') not in (False, 0, '0', None) for i in items)):
+                continue
+            goods = [(i.get('sku'), i.get('quantity'), i.get('price')) for i in items]
+            counts = quantities((k, n) for k, n, _ in goods)
+            if counts and len(counts) == 1:
+                single[root] = next(iter(counts))
+            actual[root] = prices(goods)
+            ref = lines.get(order.quote_version_id)
+            if (ref and order.quote_customer_id == customer_id and actual[root]
+                    and quantities((k, n) for k, n, _ in goods) == quantities((k, n) for k, n, _ in ref)):
+                quoted[root] = prices(ref)
+    return actual, quoted, single
+
+
+async def customer_orders(session, ships, details, customer_id, owners, user):
+    by_id = {s.id: s for s in ships if s.customer_id == customer_id}
+    orders, months, parents = defaultdict(list), defaultdict(list), {}
+    ids = list(by_id)
+    items = defaultdict(list)
+    for pos in range(0, len(ids), 1000):
+        chunk = ids[pos:pos+1000]
+        for line in await session.scalars(select(JstShipmentItem).where(JstShipmentItem.shipment_id.in_(chunk))):
+            items[line.shipment_id].append(line)
+        for oid, payload in await session.execute(select(JstOrder.order_id, JstOrder.payload).where(
+                JstOrder.order_id.in_([by_id[k].o_id for k in chunk]))):
+            parents[oid] = int(payload.get('original_order_id') or oid)
+    for ship, detail in zip(by_id.values(), details, strict=True):
+        root = parents.get(ship.o_id, ship.o_id) or f'io-{ship.io_id}'
+        orders[root].append(detail)
+        months[detail['created'][:7]].append(detail)
+    actual, quoted, single = await order_prices(session, [k for k in orders if isinstance(k, int)],
+                                        customer_id, owners, user.has('quote:view'))
+    records = []
+    attributable = set()
+    by_io = {str(s.io_id): s.id for s in by_id.values()}
+    for root, rows in orders.items():
+        products = defaultdict(list)
+        for r in rows:
+            for line in items[by_io[r['io_id']]]:
+                products[(line.sku_id or '').strip() or f'#{line.id}'].append(line)
+        if len(products) == 1 and single.get(root) in products:
+            attributable.add(str(root))
+        goods = []
+        for code, lines in products.items():
+            qty = None if any(i.qty is None for i in lines) else str(sum(i.qty for i in lines))
+            price = actual.get(root, {}).get(code)
+            quote = quoted.get(root, {}).get(code)
+            goods.append(dict(code=code, name=lines[0].name or code, qty=qty,
+                              price=str(price) if price is not None else None,
+                              difference=str(price - quote) if price is not None and quote is not None else None,
+                              quote=str(quote) if quote is not None and price is not None else None))
+        records.append(dict(id=str(root), date=min(r['created'] for r in rows)[:10], batches=len(rows),
+                            products=goods, **{k: total(rows, k) for k in ('net_sales', 'gross', 'freight')}))
+    records.sort(key=lambda r: (r['date'], r['id']), reverse=True)
+    grouped = defaultdict(list)
+    for record in records:
+        for product in record['products']:
+            grouped[product['code']].append((record, product))
+    summaries = []
+    for pairs in grouped.values():
+        latest, product = pairs[0]
+        standalone = all(rec['id'] in attributable for rec, _ in pairs)
+        amounts = [rec for rec, _ in pairs] if standalone else []
+        summaries.append({**product, 'date': latest['date'], 'count': len(pairs),
+                          'qty': total([item for _, item in pairs], 'qty'),
+                          'net_sales': total(amounts, 'net_sales'), 'gross': total(amounts, 'gross')})
+    return dict(latest=max((d["created"][:10] for d in details), default="—"), products=summaries, net_sales=total(details, 'net_sales'), gross=total(details, 'gross'),
+                months=[dict(month=k, value=total(months[k], 'net_sales')) for k in sorted(months)],
+                orders=records)

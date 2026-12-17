@@ -274,7 +274,7 @@ def _distributor_key_present():
 
 
 async def resolve_customer(session: AsyncSession, row: dict) -> tuple[int | None, str | None]:
-    # 首次关联由业务员或管理员确认，同名不能代替已确认的编号绑定。
+    # 分销商按编号对照归档，普通买家沿用人工确认的对照。
     drp_key = _text(row.get("drp_co_id_from"))
     if drp_key and (settings.jst_shipment_drp_keyword in (_text(row.get("order_type")) or "") or not _text(row.get("buyer_id"))):
         link = (
@@ -661,37 +661,53 @@ async def _read_all_drp_partners() -> list[dict]:
     return json.loads(stdout).get("items") or []
 
 
-async def sync_drp_partners(session: AsyncSession, *, reader=None) -> dict:
-    """把聚水潭分销商档案同步成字典（2026-12-11 主人口径）。
+async def sync_drp_partners(session: AsyncSession, *, reader=None, include_history: bool = True) -> dict:
+    """同步分销商档案，按编号建公海客户并归档未关联出库。
 
     为什么单独同步：奇门分销单（淘宝/拼多多）在订单接口是盲区，出库单上只有
     drp_co_id_from 一串编号，名字和负责业务员只能从「我的分销商」档案取。
     这里按 drp_co_id 幂等 upsert，档案里没有的人不删（历史单仍要显示名字）。
     """
     items = await (reader or _read_all_drp_partners)()
+    from .drp_archive import archive_partners
+
     inserted = updated = skipped = 0
+    partners = {}
     for item in items:
         drp_id = _text(item.get("drp_co_id"))
-        if not drp_id:
+        if not drp_id or drp_id == "0":
             skipped += 1
             continue
-        row = (await session.execute(
-            select(JstDrpPartner).where(JstDrpPartner.drp_co_id == drp_id)
-        )).scalars().first()
+        partners.setdefault(drp_id, []).append(item)
+    existing = {p.drp_co_id: p for p in (await session.execute(
+        select(JstDrpPartner).where(JstDrpPartner.drp_co_id.in_(partners))
+        .order_by(JstDrpPartner.drp_co_id).with_for_update()
+    )).scalars()}
+    eligible = set()
+    for drp_id, records in partners.items():
+        names = {_text(r.get("name")) for r in records} - {None, ""}
+        if len(names) > 1:
+            skipped += len(records)
+            continue
+        item = records[-1]
+        skipped += len(records) - 1
+        row = existing.get(drp_id)
         if row is None:
             row = JstDrpPartner(drp_co_id=drp_id)
             session.add(row)
             inserted += 1
         else:
             updated += 1
-        row.name = _text(item.get("name")) or row.name
+        eligible.add(drp_id)
+        row.name = next(iter(names), row.name)
         row.salesman = _text(item.get("salesman")) or row.salesman
         row.status = _text(item.get("status"))
         row.modified = _dt(item.get("modified"))
+    archive = await archive_partners(session, partner_ids=eligible, include_history=include_history)
     session.add(IntegrationLog(
         integration_type="jst_drp_partner", provider="jushuitan", direction="inbound",
         business_type="drp_partner_sync", status="success",
-        response_data={"fetched": len(items), "inserted": inserted, "updated": updated, "skipped": skipped},
+        response_data={"archive": archive, "fetched": len(items), "inserted": inserted, "updated": updated, "skipped": skipped},
     ))
     await session.commit()
     return {"fetched": len(items), "inserted": inserted, "updated": updated, "skipped": skipped}
@@ -1234,6 +1250,11 @@ def _matches_non_delivery(row, items, order):
 
 
 async def _board_reconciled(session, rows, item_map=None):
+    if len(rows) > 30000:
+        matched = set()
+        for offset in range(0, len(rows), 8000):
+            matched.update(await _board_reconciled(session, rows[offset:offset + 8000], item_map))
+        return matched
     # 原单可能晚于出库单到达。按最新快照批量复核，不修改出库原始记录。
     from app.modules.order.jst_order_store import JstOrder
     candidates = [r for r in rows if r.amount_status == AMOUNT_ANOMALY and r.o_id
@@ -1470,9 +1491,7 @@ async def list_shipments(session: AsyncSession, *, date_from=None, date_to=None,
 async def distributor_name_map(session: AsyncSession, o_ids) -> dict:
     """o_id(字符串) → 分销商名字。
 
-    出库单上只有 drp_co_id_from 一串编号（14795775 这种），名字只有聚水潭订单上有
-    （订单接口的 drp_from 字段）。2026-12-10 主人定的口径：分销商按单带出来，
-    不为每家分销商单独建 CRM 客户档案。
+    优先取订单上的分销商名称，缺失时按编号查询分销商档案和客户对照。
     """
     from app.modules.order.jst_order_store import JstOrder
     keys = {int(o) for o in o_ids if str(o or "").strip().isdigit()}
@@ -1483,7 +1502,7 @@ async def distributor_name_map(session: AsyncSession, o_ids) -> dict:
     else:
         column = func.json_extract(JstOrder.payload, "$.distributor_name")
     rows = (await session.execute(
-        select(JstOrder.order_id, column).where(JstOrder.order_id.in_(keys))
+        select(JstOrder.order_id, column).where(_board_ids(session, JstOrder.order_id, keys))
     )).all()
     names = {str(order_id): name for order_id, name in rows if name}
     # 订单没落库（或聚水潭订单已归档查不到）时，退回人工对照表里的名字，
@@ -1491,16 +1510,16 @@ async def distributor_name_map(session: AsyncSession, o_ids) -> dict:
     missing = {int(oid) for oid in keys if str(oid) not in names}
     if missing:
         drp_ids = {str(r.o_id): r.drp_co_id_from for r in (await session.execute(
-            select(JstShipment.o_id, JstShipment.drp_co_id_from).where(JstShipment.o_id.in_(missing))
+            select(JstShipment.o_id, JstShipment.drp_co_id_from).where(_board_ids(session, JstShipment.o_id, missing))
         )).all() if r.drp_co_id_from}
         wanted = set(drp_ids.values())
         if wanted:
             from app.modules.shipment.model import JstDrpLink, JstDrpPartner
             partner = {p.drp_co_id: p.name for p in (await session.execute(
-                select(JstDrpPartner).where(JstDrpPartner.drp_co_id.in_(wanted))
+                select(JstDrpPartner).where(_board_ids(session, JstDrpPartner.drp_co_id, wanted))
             )).scalars().all() if p.name}
             linked = {link.drp_co_id: link.drp_name for link in (await session.execute(
-                select(JstDrpLink).where(JstDrpLink.drp_co_id.in_(wanted))
+                select(JstDrpLink).where(_board_ids(session, JstDrpLink.drp_co_id, wanted))
             )).scalars().all() if link.drp_name}
             for oid, drp_id in drp_ids.items():
                 if drp_id in partner:
@@ -1732,6 +1751,15 @@ async def _missing_board_dates(session, owner_ids):
 SKU_STATUS_LABELS = {"all": None, "confirmed": ("Confirmed",), "wait": ("WaitConfirm",)}
 
 
+def _board_ids(session, column, values):
+    # A single PostgreSQL array preserves aggregate ordering over large windows.
+    if len(values) > 12000 and session.get_bind().dialect.name == "postgresql":
+        from sqlalchemy import any_, literal
+        from sqlalchemy.dialects.postgresql import ARRAY
+        return column == any_(literal(list(values), type_=ARRAY(column.type)))
+    return column.in_(values)
+
+
 async def _board_rankings(
     session: AsyncSession,
     user: CurrentUser,
@@ -1750,7 +1778,7 @@ async def _board_rankings(
     products = (await session.execute(
         select(sku, func.max(JstShipmentItem.name), qty,
                func.count(func.distinct(JstShipmentItem.shipment_id)))
-        .where(JstShipmentItem.shipment_id.in_(confirmed_ids), sku.is_not(None),
+        .where(_board_ids(session, JstShipmentItem.shipment_id, confirmed_ids), sku.is_not(None),
                sku != "", JstShipmentItem.qty > 0)
         .group_by(sku)
         .order_by(qty.desc(), sku)
@@ -1767,7 +1795,7 @@ async def _board_rankings(
     names = {}
     if customer_ids:
         stmt = select(Customer.id, Customer.name).where(
-            Customer.id.in_(customer_ids), Customer.deleted_at.is_(None),
+            _board_ids(session, Customer.id, customer_ids), Customer.deleted_at.is_(None),
         )
         scope = customer_scope_clause_from(owner_ids)
         if scope is not None:
@@ -1838,7 +1866,7 @@ async def _verified_split_dues(session, rows, snapshots, first, supply):
     tracking = {d["split_tracking"] for d in candidates.values()}
     p = JstOrder.payload
     others = (await session.execute(select(JstOrder.order_id, p).where(or_(
-        p["split_receipt"].as_string().in_(receipts), p["source_group"].as_string().in_(groups)
+        _board_ids(session, p["split_receipt"].as_string(), receipts), _board_ids(session, p["source_group"].as_string(), groups)
     )))).all()
     parents = {oid for oid, v in others if not v.get("is_split")}
     shipped_parents = set((await session.scalars(select(JstShipment.o_id).where(
@@ -1863,6 +1891,14 @@ _BOARD_ROOT_BATCH = 4000
 
 
 async def _board_amounts(session: AsyncSession, rows: list[JstShipment]):
+    if len(rows) > 30000:
+        net, first, deductions = {}, {}, {}
+        for offset in range(0, len(rows), 8000):
+            group = await _board_amounts(session, rows[offset:offset + 8000])
+            net.update(group[0])
+            first.update(group[1])
+            deductions.update(group[2])
+        return net, first, deductions
     from app.modules.order.jst_order_store import JstOrder, original_order_id, shipment_order_key
     from app.modules.order.jst_paid import performance_due, exported_supply_totals
 
@@ -1956,7 +1992,7 @@ async def _board_distributors(
             samples[key] = row.o_id
     partner_names = dict((await session.execute(
         select(JstDrpPartner.drp_co_id, JstDrpPartner.name)
-        .where(JstDrpPartner.drp_co_id.in_(list(groups))),
+        .where(_board_ids(session, JstDrpPartner.drp_co_id, list(groups))),
     )).all())
     order_names = await distributor_name_map(session, samples.values())
     out = []
@@ -1975,8 +2011,9 @@ async def _board_distributors(
 async def board_shipments(
     session: AsyncSession, *, user: CurrentUser, start: datetime, view: str,
     entry: str, supply_only: bool | None, page: int, page_size: int = 20,
-    sku_status: str = "all", drp_co_id: str | None = None,
+    sku_status: str = "all", drp_co_id: str | None = None, end: datetime | None = None,
 ) -> dict:
+    end = end or start + timedelta(days=1)
     owner_ids = await scoped_owner_ids(session, user)
     customer_view = view == "customers"
     if customer_view and not user.has("customer:view"):
@@ -2005,7 +2042,7 @@ async def board_shipments(
             raise AppError(ErrorCode.NOT_FOUND, "客户档案不存在", 404)
         await assert_customer_in_scope(session, user, customer)
     items, total, _ = await list_shipments(
-        session, date_from=start, date_to=start + timedelta(days=1, microseconds=-1),
+        session, date_from=start, date_to=end - timedelta(microseconds=1),
         supply_only=supply_only if not is_product else None,
         status_in=SKU_STATUS_LABELS.get(sku_status) if is_product else None,
         customer_id=entry_id if customer_view else None,
@@ -2061,7 +2098,7 @@ async def board_shipments(
     if customer_view and is_unassigned and supply_only:
         rows = (await session.execute(
             select(JstShipment).where(
-                *_board_date_filters(start, start + timedelta(days=1)),
+                *_board_date_filters(start, end),
                 *_board_filters(owner_ids),
                 JstShipment.customer_id.is_(None),
                 _supply_shipment_filter(),
@@ -2182,12 +2219,12 @@ async def daily_board(
     names = {}
     if uids:
         names = {u.id: u.name for u in (await session.execute(
-            select(User).where(User.id.in_(uids)))).scalars().all()}
+            select(User).where(_board_ids(session, User.id, uids)))).scalars().all()}
 
     linked_titles: dict[int, set[str]] = {}
     if uids:
         links = (await session.execute(select(JstSalesLink.user_id, JstSalesLink.jst_name)
-                                       .where(JstSalesLink.user_id.in_(uids)))).all()
+                                       .where(_board_ids(session, JstSalesLink.user_id, uids)))).all()
         for user_id, source_name in links:
             title = sales_title_label(source_name)
             if title:

@@ -494,15 +494,20 @@ async def test_quote_delete_blocks_historical_customer_evidence_and_declined():
 async def test_quote_list_scope_splits_declined_into_history():
     """B02-04：报价中不含客户拒绝，历史报价只含客户拒绝；不传 scope 保持旧行为。"""
     from app.modules.quote import router as quote_router
-    from app.modules.quote.model import Quote, QuoteVersion
+    from app.modules.quote.model import Quote, QuoteVersion, QuoteItem, QuoteCharge
 
-    engine = _engine([User, Customer, Quote, QuoteVersion, SalesOrder, AuditLog])
+    engine = _engine([User, Customer, Quote, QuoteVersion, QuoteItem, QuoteCharge, SalesOrder, AuditLog])
     try:
         with Session(engine, expire_on_commit=False) as raw:
             raw.add_all([
                 User(id=1, name="业务员", username="u1", password_hash="x", status="active"),
-                Customer(id=1, name="客户", owner_id=1),
-                Quote(id=1, quote_no="BJ-1", customer_id=1, owner_id=1, created_by=1,
+                Customer(id=1, name="客户", owner_id=1, source="企业微信", address="档案地址"),
+                QuoteVersion(id=10, quote_id=1, version_no=1, created_at=datetime.now(UTC)),
+                QuoteItem(id=10, quote_version_id=10, sku_name_snapshot="浴桶", quantity=100,
+                          unit_snapshot="个", quoted_price=30),
+                QuoteCharge(id=10, quote_version_id=10, charge_type="logistics", amount=20,
+                            freight_payer="customer", logistics_confirmed_at=datetime.now(UTC)),
+                Quote(id=1, current_version_id=10, quote_no="BJ-1", customer_id=1, owner_id=1, created_by=1,
                       status="draft", created_at=datetime.now(UTC)),
                 Quote(id=2, quote_no="BJ-2", customer_id=1, owner_id=1,
                       status="declined", created_at=datetime.now(UTC)),
@@ -515,6 +520,21 @@ async def test_quote_list_scope_splits_declined_into_history():
             active = await quote_router.list_quotes(
                 scope="active", page=1, page_size=20, user=actor, session=SyncSessionAsAsync(raw)
             )
+            draft = next(item for item in active["data"]["items"] if item["status"] == "draft")
+            assert draft["product_summary"] == ["浴桶 × 100个"]
+            assert draft["estimated_freight"] == [{"payer": "customer", "amount": "20.00"}]
+            assert "customer_address" not in draft and "customer_source" not in draft
+            charge = raw.get(QuoteCharge, 10)
+            charge.freight_payer, charge.amount, charge.company_freight = "company", 0, 12
+            raw.flush()
+            visible = await quote_router.list_quotes(
+                scope="active", page=1, page_size=20,
+                user=make_user(1, permissions=("quote:view", "customer:view"), data_scope="all"),
+                session=SyncSessionAsAsync(raw),
+            )
+            full = next(item for item in visible["data"]["items"] if item["status"] == "draft")
+            assert full["customer_address"] == "档案地址" and "customer_source" not in full
+            assert full["estimated_freight"] == [{"payer": "company", "amount": "12.00"}]
             assert active["data"]["total"] == 2
             assert {item["status"] for item in active["data"]["items"]} == {"draft", "sent"}
 

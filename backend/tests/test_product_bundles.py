@@ -93,10 +93,10 @@ async def test_bundle_replay_manual_data_and_composition_change(bundles):
     mark_manual_override(sku, 'weight', user_id=1)
     await session.commit()
     result=await sync.apply_records(session,[bundle(cost_price=888,weight=99)],kind='bundle');await session.commit()
-    # 组成没变、手工字段没被覆盖，但聚水潭成本从 999 变 888 要计一次价格更新
+    # 套装重量和成本跟随聚水潭，包装体积与装箱人工成本由 CRM 维护。
     assert result == {'created':0,'updated':2,'skipped':0}
     assert db.scalar(select(func.count()).select_from(SkuBundleComponent))==2
-    assert sku.weight==Decimal('1.234') and sku.unit_package_volume==Decimal('0.0123') and sku.carton_extra_labor_cost==Decimal('7.89')
+    assert sku.weight==Decimal('99') and sku.unit_package_volume==Decimal('0.0123') and sku.carton_extra_labor_cost==Decimal('7.89')
     changed=bundle(items=[{'src_sku_id':'SKU-1','qty':'10'}])
     assert (await sync.apply_records(session,[changed],kind='bundle'))['updated']==1
     await session.commit()

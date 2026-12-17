@@ -47,6 +47,7 @@ logger = logging.getLogger(__name__)
 
 @jst_router.get("/receivables/jst")
 async def list_jst_receivables(
+    outstanding_only: bool = False,
     order_no: str | None = Query(None, max_length=19),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
@@ -55,7 +56,7 @@ async def list_jst_receivables(
 ):
     from app.modules.payment.jst_receivables import list_order_receivables
 
-    return ok(await list_order_receivables(session, user, order_no=order_no, page=page, page_size=page_size))
+    return ok(await list_order_receivables(session, user, order_no=order_no, page=page, page_size=page_size, outstanding_only=outstanding_only))
 
 
 @router.get("/receivables")

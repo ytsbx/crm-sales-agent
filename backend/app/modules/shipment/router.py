@@ -6,6 +6,7 @@ customer:assign；手动同步=product:manage（与聚水潭产品同步同一�
 
 import logging
 from datetime import date, datetime, timedelta
+from datetime import date as BoardDate
 from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, Response
@@ -238,6 +239,21 @@ async def export_shipments(
     )
 
 
+def _board_window(day: date | None, end_day: date | None, legacy: str | None = None):
+    from zoneinfo import ZoneInfo
+
+    start = _parse_dt(legacy)
+    if legacy is not None and (start is None or (day and start.date() != day)):
+        raise AppError(ErrorCode.PARAM_ERROR, "建单日期无效", 422)
+    if start is None:
+        day = day or (datetime.now(ZoneInfo("Asia/Shanghai")).date() - timedelta(days=1))
+        start = datetime.combine(day, datetime.min.time(), ZoneInfo("Asia/Shanghai"))
+    last = end_day or start.date()
+    if last < start.date() or last == date.max:
+        raise AppError(ErrorCode.PARAM_ERROR, "建单日期范围无效", 422)
+    return start, datetime.combine(last + timedelta(days=1), datetime.min.time(), start.tzinfo)
+
+
 @router.get("/shipments/daily-board")
 async def daily_board(
     user: CurrentUser = Depends(require_permission("order:view")),
@@ -245,17 +261,13 @@ async def daily_board(
     date: str | None = None,
     include_rankings: bool = False,
     sku_status: Literal["all", "confirmed", "wait"] = "all",
+    day: BoardDate | None = None,
+    end_day: BoardDate | None = None,
 ):
-    """每日出货榜（A 出货额口径）：默认前一天；按归属业务员聚合，作废排除。
-    2026-12-11：SKU 汇总默认把「待确认」也算进去，sku_status 供界面筛选。"""
-    from datetime import timedelta
-    from zoneinfo import ZoneInfo
-    start = _parse_dt(date)
-    if start is None:
-        start = (datetime.now(ZoneInfo("Asia/Shanghai")) - timedelta(days=1)).replace(
-            hour=0, minute=0, second=0, microsecond=0)
+    """按出库单建单日期查询，含结束日，默认昨日。"""
+    start, end = _board_window(day, end_day, date)
     return ok(await svc.daily_board(
-        session, start=start, end=start + timedelta(days=1),
+        session, start=start, end=end,
         ranking_user=user, include_rankings=include_rankings, sku_status=sku_status,
     ))
 
@@ -273,9 +285,11 @@ async def shipment_board_details(
     drp_co_id: str | None = Query(None, max_length=32),
     user: CurrentUser = Depends(require_permission("order:view")),
     session: AsyncSession = Depends(get_db),
+    end_day: date | None = None,
 ):
+    start, end = _board_window(day, end_day)
     return ok(await svc.board_shipments(
-        session, user=user, start=_parse_dt(day.isoformat()), view=view,
+        session, user=user, start=start, end=end, view=view,
         entry=entry, supply_only=supply_only, page=page, page_size=page_size,
         sku_status=sku_status, drp_co_id=drp_co_id,
     ))

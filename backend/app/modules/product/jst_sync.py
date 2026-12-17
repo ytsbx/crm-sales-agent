@@ -23,14 +23,9 @@ from app.modules.notification import service as notification_service
 from app.modules.product.field_overrides import (
     display_value,
     field_label,
-    has_manual_override,
     json_value,
 )
 from app.modules.product.model import Product, Sku, SkuIdentitySource, SkuBundleComponent
-from app.modules.product.name_changes import (
-    notify_pending_field_changes,
-    record_field_change,
-)
 from app.modules.pricing.model import ProductCost
 from app.modules.product.service import lock_product, lock_sku_with_product
 
@@ -335,14 +330,12 @@ def _is_placeholder_product(product: Product) -> bool:
 async def apply_records(session, records, *, kind="sku", image_checker=None):
     """Caller owns transaction. A conflicting page rolls back without advancing its cursor.
 
-    默认行为：聚水潭有值就覆盖 CRM；只有带“人工维护”标记的字段不覆盖，
-    改为登记资料待确认。自动覆盖会按产品合并发一条管理员通知。
+    聚水潭来源字段按同步规则更新，CRM 独立维护的资料保留。变更通知按产品合并。
     """
     if kind not in ('sku', 'bundle'):
         raise ValueError('未知商品同步类型')
     identity_key = 'jst_id' if kind == 'sku' else 'jst_bundle_code'
     counts = {'created': 0, 'updated': 0, 'skipped': 0}
-    touched: set[int] = set()
     auto_changes: dict[int, list[dict]] = {}
 
     def add_auto(product_id: int, entity_type: str, entity_code: str, field: str,
@@ -355,21 +348,6 @@ async def apply_records(session, records, *, kind="sku", image_checker=None):
             'old_value': json_value(old_value),
             'new_value': json_value(new_value),
         })
-
-    async def add_pending(product_id: int, entity_type: str, entity_id: int, field: str,
-                          local_value, external_value) -> bool:
-        row, changed = await record_field_change(
-            session,
-            entity_type=entity_type,
-            entity_id=entity_id,
-            product_id=product_id,
-            field_name=field,
-            local_value=local_value,
-            external_value=external_value,
-        )
-        if row is not None:
-            touched.add(product_id)
-        return changed
 
     for raw in records:
         item = normalize_record(raw, kind=kind)
@@ -447,22 +425,15 @@ async def apply_records(session, records, *, kind="sku", image_checker=None):
 
         # ---- 产品通用预览图：保留人工图的待确认逻辑。
         style_image_changed = False
-        product_pending = False
         if style_candidates:
             resolved = product.jst_style_image_url
             if resolved in style_candidates and resolved != product.source_image_url:
-                if has_manual_override(product, 'source_image_url'):
-                    product_pending = await add_pending(
-                        product.id, 'product', product.id, 'source_image_url',
-                        product.source_image_url, resolved,
-                    ) or product_pending
-                else:
-                    old_image = product.source_image_url
-                    product.source_image_url = resolved
-                    style_image_changed = True
-                    if not product_is_new and old_image is not None:
-                        add_auto(product.id, 'product', product.jst_style_code or '',
-                                 'source_image_url', old_image, resolved)
+                old_image = product.source_image_url
+                product.source_image_url = resolved
+                style_image_changed = True
+                if not product_is_new and old_image is not None:
+                    add_auto(product.id, 'product', product.jst_style_code or '',
+                             'source_image_url', old_image, resolved)
 
         # ---- 产品名称：首次只建基线，不制造历史差异；之后聚水潭改名默认覆盖。
         name_filled = False
@@ -480,18 +451,12 @@ async def apply_records(session, records, *, kind="sku", image_checker=None):
                     product.name = style_name
                     name_filled = True
                 elif product.name != style_name:
-                    if has_manual_override(product, 'name'):
-                        product_pending = await add_pending(
-                            product.id, 'product', product.id, 'name',
-                            product.name, style_name,
-                        ) or product_pending
-                    else:
-                        old_name = product.name
-                        product.name = style_name
-                        name_filled = True
-                        if not product_is_new:
-                            add_auto(product.id, 'product', product.jst_style_code or '',
-                                     'name', old_name, style_name)
+                    old_name = product.name
+                    product.name = style_name
+                    name_filled = True
+                    if not product_is_new:
+                        add_auto(product.id, 'product', product.jst_style_code or '',
+                                 'name', old_name, style_name)
             elif product.name == placeholder_name:
                 product.name = style_name
                 name_filled = True
@@ -511,7 +476,6 @@ async def apply_records(session, records, *, kind="sku", image_checker=None):
             )
             previous_external_name = previous_source.external_name if previous_source else None
 
-        sku_pending = False
         previous_code = None
         if sku is None:
             sku = Sku(product_id=product.id, sku_code=item['code'], unit=item.get('unit', ''),
@@ -550,11 +514,6 @@ async def apply_records(session, records, *, kind="sku", image_checker=None):
                 applied_name = old_name
             elif old_name == incoming_name:
                 applied_name = incoming_name
-            elif has_manual_override(sku, 'name'):
-                sku_pending = await add_pending(
-                    product.id, 'sku', sku.id, 'name', old_name, incoming_name,
-                ) or sku_pending
-                applied_name = old_name
             else:
                 applied_name = incoming_name
                 add_auto(product.id, 'sku', old_code, 'name', old_name, incoming_name)
@@ -562,13 +521,8 @@ async def apply_records(session, records, *, kind="sku", image_checker=None):
             # 编码
             applied_code = old_code
             if old_code != item['code']:
-                if has_manual_override(sku, 'sku_code'):
-                    sku_pending = await add_pending(
-                        product.id, 'sku', sku.id, 'sku_code', old_code, item['code'],
-                    ) or sku_pending
-                else:
-                    applied_code = item['code']
-                    add_auto(product.id, 'sku', old_code, 'sku_code', old_code, item['code'])
+                applied_code = item['code']
+                add_auto(product.id, 'sku', old_code, 'sku_code', old_code, item['code'])
 
             # 图片
             applied_image = old_image
@@ -586,39 +540,24 @@ async def apply_records(session, records, *, kind="sku", image_checker=None):
                 item['image_invalid'] = True
             item['image'] = incoming_image
             if incoming_image != old_image:
-                if has_manual_override(sku, 'source_image_url'):
-                    sku_pending = await add_pending(
-                        product.id, 'sku', sku.id, 'source_image_url', old_image, incoming_image,
-                    ) or sku_pending
-                else:
-                    applied_image = incoming_image
-                    if old_image is not None:
-                        add_auto(product.id, 'sku', old_code, 'source_image_url', old_image, incoming_image)
+                applied_image = incoming_image
+                if old_image is not None:
+                    add_auto(product.id, 'sku', old_code, 'source_image_url', old_image, incoming_image)
 
             # 启停
             applied_enabled = old_enabled
             if old_enabled != item['enabled']:
-                if has_manual_override(sku, 'jst_enabled'):
-                    sku_pending = await add_pending(
-                        product.id, 'sku', sku.id, 'jst_enabled', old_enabled, item['enabled'],
-                    ) or sku_pending
-                else:
-                    applied_enabled = item['enabled']
-                    add_auto(product.id, 'sku', old_code, 'jst_enabled', old_enabled, item['enabled'])
+                applied_enabled = item['enabled']
+                add_auto(product.id, 'sku', old_code, 'jst_enabled', old_enabled, item['enabled'])
 
-            # 商品重量：默认覆盖；人工维护的有效值进入资料待确认。
+            # 商品重量由聚水潭维护，缺值不覆盖。
             if item.get('weight') is not None:
                 incoming_weight = item['weight']
                 if old_weight is None or old_weight <= 0:
                     sku.weight = incoming_weight
                 elif old_weight != incoming_weight:
-                    if has_manual_override(sku, 'weight'):
-                        sku_pending = await add_pending(
-                            product.id, 'sku', sku.id, 'weight', old_weight, incoming_weight,
-                        ) or sku_pending
-                    else:
-                        sku.weight = incoming_weight
-                        add_auto(product.id, 'sku', old_code, 'weight', old_weight, incoming_weight)
+                    sku.weight = incoming_weight
+                    add_auto(product.id, 'sku', old_code, 'weight', old_weight, incoming_weight)
 
             # 普通 SKU 的这些字段由聚水潭维护，空值保留上次的有效数据。
             catalog_fields_changed = False
@@ -638,7 +577,7 @@ async def apply_records(session, records, *, kind="sku", image_checker=None):
             ) != (
                 applied_code, applied_name, applied_image, applied_enabled, sku.weight, sku.jst_remark
             )
-            if changed or sku_pending or catalog_fields_changed:
+            if changed or catalog_fields_changed:
                 counts['updated'] += 1
 
         if item['image_invalid']:
@@ -686,19 +625,11 @@ async def apply_records(session, records, *, kind="sku", image_checker=None):
                 await session.execute(delete(SkuBundleComponent).where(SkuBundleComponent.bundle_sku_id == sku.id))
                 for code, qty in components.items():
                     session.add(SkuBundleComponent(bundle_sku_id=sku.id, component_code=code, quantity=qty))
-                if not is_new and not sku_pending:
+                if not is_new:
                     counts['updated'] += 1
-        if style_image_changed or name_filled or product_pending:
+        if style_image_changed or name_filled:
             counts['updated'] += 1
 
-    if touched:
-        # 通知失败不能把整页商品同步回滚；待确认记录已落库，下次同步会补发。
-        try:
-            async with session.begin_nested():
-                await notify_pending_field_changes(session, touched)
-        except Exception as error:
-            import logging
-            logging.getLogger(__name__).warning('聚水潭资料待确认通知生成失败：%s', type(error).__name__)
     if auto_changes:
         try:
             async with session.begin_nested():

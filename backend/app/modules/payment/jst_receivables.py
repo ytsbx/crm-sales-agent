@@ -131,14 +131,24 @@ def _visible_roots(owner_ids, order_no=None):
     return batch_rows, roots.subquery()
 
 
-async def list_order_receivables(session, user, *, order_no: str | None, page: int, page_size: int) -> dict:
+async def list_order_receivables(session, user, *, order_no: str | None, page: int, page_size: int, outstanding_only: bool = False) -> dict:
     owner_ids = await scoped_owner_ids(session, user)
     if order_no and (not order_no.isascii() or not order_no.isdecimal() or len(order_no) > 19 or int(order_no) >= 2**63):
         return {"items": [], "total": 0, "page": page, "page_size": page_size}
     batch_rows, groups = _visible_roots(owner_ids, order_no)
-    total = await session.scalar(select(func.count()).select_from(groups))
-    ids = (await session.scalars(select(groups.c.root).order_by(groups.c.last_shipment.desc(), groups.c.root.desc())
-                                .offset((page - 1) * page_size).limit(page_size))).all()
+    ordered = select(groups.c.root).order_by(groups.c.last_shipment.desc(), groups.c.root.desc())
+    start = (page - 1) * page_size
+    if outstanding_only:
+        candidates = (await session.scalars(ordered)).all()
+        pending = []
+        for offset in range(0, len(candidates), 1000):
+            pending.extend(await _resolve_orders(session, batch_rows, candidates[offset:offset + 1000],
+                                                 owner_ids, details=False, pending_ids=True))
+        total = len(pending)
+        ids = pending[start:start + page_size]
+    else:
+        total = await session.scalar(select(func.count()).select_from(groups))
+        ids = (await session.scalars(ordered.offset(start).limit(page_size))).all()
     if not ids:
         return {"items": [], "total": total, "page": page, "page_size": page_size}
 
@@ -146,7 +156,7 @@ async def list_order_receivables(session, user, *, order_no: str | None, page: i
     return {"items": rows, "total": total, "page": page, "page_size": page_size}
 
 
-async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details):
+async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details, pending_ids=False):
     batch_map = defaultdict(list)
     customer_ids = set()
     unlinked_roots = set()
@@ -284,7 +294,10 @@ async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details):
             Decimal(display(amount)) - Decimal(display(received)), ZERO,
         )
         if not details:
-            rows.append(balance)
+            if not pending_ids:
+                rows.append(balance)
+            elif balance is not None and balance > ZERO:
+                rows.append(root)
             continue
         # Both figures are already included in their respective totals.
         quoted_freight = None

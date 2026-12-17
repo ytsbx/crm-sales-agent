@@ -48,17 +48,17 @@ def test_existing_quote_blocks_second_creation_before_business_writes(monkeypatc
     validate.assert_not_awaited()
 
 
-def test_draft_preparation_does_not_wait_for_oa(monkeypatch):
+def test_draft_blocked_before_writes_without_oa(monkeypatch):
     inquiry=Obj(id=1,root_id=None,opportunity_id=None,customer_id=1,contact_id=None,
                 deleted_at=None,status="open",superseded_at=None,version=1)
-    session=Obj(execute=AsyncMock(side_effect=[Obj(scalar_one=lambda:inquiry),Obj(first=lambda:None),
-                Obj(scalars=lambda:Obj(all=lambda:[inquiry]))]),refresh=AsyncMock())
+    session=Obj(execute=AsyncMock(side_effect=[Obj(scalar_one=lambda:inquiry),Obj(first=lambda:None,all=lambda:[]),
+                Obj(all=lambda:[])]),refresh=AsyncMock())
     monkeypatch.setattr(service,'linked_quotes_for',AsyncMock(return_value={}))
     validate=AsyncMock(side_effect=RuntimeError('reached existing draft validation'))
     monkeypatch.setattr(service,'validate_links',validate)
-    with pytest.raises(RuntimeError,match='existing draft validation'):
+    with pytest.raises(AppError,match='审批通过'):
         asyncio.run(service.create_quote_from_inquiry(session,inquiry=inquiry,user=None,unit_cost=1,quoted_price=2))
-    validate.assert_awaited_once()
+    validate.assert_not_awaited()
 
 @pytest.mark.anyio
 async def test_quote_links_include_history_once_and_ignore_deleted_quotes(case):
@@ -101,7 +101,7 @@ async def test_unreviewed_quote_document_is_watermarked_draft(monkeypatch):
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("opportunity_id", [None, 1])
-async def test_actual_quote_draft_can_be_created_without_oa_and_not_duplicated(case, opportunity_id):
+async def test_actual_quote_draft_requires_approved_oa_and_not_duplicated(case, opportunity_id):
     from decimal import Decimal
     from app.modules.inquiry.model import CustomInquiry
     from app.modules.oa.inquiry import require_submittable
@@ -110,10 +110,17 @@ async def test_actual_quote_draft_can_be_created_without_oa_and_not_duplicated(c
     from app.modules.opportunity.model import OpportunityItem
     OpportunityItem.__table__.create(raw.get_bind(), checkfirst=True)
     CustomInquiry.__table__.create(raw.get_bind(), checkfirst=True)
-    inquiry=CustomInquiry(id=42,title='无需先走OA的内部草稿',inquiry_no='TEST-XQ',
+    inquiry=CustomInquiry(id=42,title='定制询价',inquiry_no='TEST-XQ',
         description='内部准备',quantity=10,customer_id=1,opportunity_id=opportunity_id,created_by=1)
     raw.add(inquiry)
     await session.flush()
+    OaInstance.__table__.create(raw.get_bind(), checkfirst=True)
+    with pytest.raises(AppError, match='审批通过'):
+        await service.create_quote_from_inquiry(session,inquiry=inquiry,user=USER,
+            unit_cost=Decimal('5'),quoted_price=Decimal('10'))
+    raw.add(OaInstance(id=1,provider='self_oa',inquiry_id=42,inquiry_version=1,
+        idempotency_key='test',instance_id='test',status='approved',created_at=datetime.now(UTC)))
+    raw.flush()
     result=await service.create_quote_from_inquiry(session,inquiry=inquiry,user=USER,
         unit_cost=Decimal('5'),quoted_price=Decimal('10'))
     assert result['quote'].status=='draft'
@@ -143,3 +150,20 @@ async def test_actual_quote_draft_can_be_created_without_oa_and_not_duplicated(c
     await session.flush()
     with pytest.raises(AppError, match="已归档"):
         await service.lock_quote_source(session, inquiry)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize('status', ['pending','rejected','withdrawn','needs_review','approved'])
+async def test_price_requires_latest_round_of_current_revision(case, status):
+    raw, session, _, _ = case
+    OaInstance.__table__.create(raw.get_bind(), checkfirst=True)
+    inquiry = Obj(id=7, version=2, deleted_at=None, superseded_at=None)
+    for i, (version, state) in enumerate([(1,'approved'),(2,'approved'),(2,status)],1):
+        raw.add(OaInstance(id=i, provider='self_oa', inquiry_id=7, inquiry_version=version,
+            idempotency_key=str(i), instance_id=str(i), submit_round=i, status=state,
+            created_at=datetime.now(UTC), result={'business_stages':{'quotation':{'status':'approved'}}}))
+    raw.flush()
+    assert await service.approved_prices(session, [inquiry]) == ({7} if status == 'approved' else set())
+    inquiry.version = 3
+    with pytest.raises(AppError, match='审批通过'):
+        await service.require_price_approval(session, inquiry)

@@ -235,7 +235,7 @@ def shipment_order_fields(batch: JstShipment) -> dict:
 async def read_orders(
     session, start: date, end: date, page: int, order_no: str | None,
     *, owner_ids: list[int] | None, sort: Literal["newest", "oldest"], include_cancelled: bool = True,
-    page_size: int = 20, shipped_only: bool = False,
+    page_size: int = 20, shipped_only: bool = False, business_only: bool = False, distribution: bool = False,
 ) -> dict:
     start_at = business_day_start(start.year, start.month, start.day)
     day_after = end + timedelta(days=1)
@@ -289,14 +289,34 @@ async def read_orders(
                    .where(*confirmed_outbound_filters(), JstShipment.o_id.is_not(None), *external_scope))
         if assigned_ids is not None:
             batches = batches.where(JstShipment.o_id.in_(assigned_ids))
+        if business_only or distribution:
+            # 按整单判断，保留首批日期和拆单归并。缺少订单快照时用出库单识别分销。
+            supply = or_(
+                func.coalesce(JstOrder.payload["channel"].as_string(), "") == "供销分销",
+                func.coalesce(JstShipment.order_type, "").contains("供销Plus"),
+            )
+            batches = batches.add_columns(case(
+                (or_(~supply, JstOrder.quote_version_id.is_not(None),
+                     func.coalesce(JstShipment.labels, "").contains("月结（业务用）"),
+                     func.coalesce(JstOrder.payload["channel"].as_string(), "") == "业务月结"), 1),
+                else_=0,
+            ).label("business"))
         batch_rows = batches.cte()
         listing = (
             select(batch_rows.c.order_key.label("record_id"), func.min(batch_rows.c.io_date).label("ordered_at"),
                    literal("jst").label("origin"))
-            .where(batch_rows.c.io_date < end_at)
             .group_by(batch_rows.c.order_key)
-            .having(func.min(batch_rows.c.io_date) >= start_at)
+            .having(func.min(batch_rows.c.io_date) >= start_at, func.min(batch_rows.c.io_date) < end_at)
         )
+        if business_only or distribution:
+            quoted = select(JstOrder.order_id).where(or_(JstOrder.quote_version_id.is_not(None),
+                JstOrder.payload["channel"].as_string() == "业务月结"))
+            business = or_(func.max(batch_rows.c.business) == 1, batch_rows.c.order_key.in_(quoted))
+            if distribution:
+                from .distribution import distributor_summary
+                return await distributor_summary(session, listing.having(~business), owner_ids,
+                                                 include_cancelled, order_no, page, page_size)
+            listing = listing.having(business)
         if kw:
             metadata_match = select(JstOrder.order_id).where(jst_metadata_match)
             matching_roots = select(batch_rows.c.order_key).where(or_(

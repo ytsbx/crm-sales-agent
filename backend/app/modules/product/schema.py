@@ -258,10 +258,3 @@ class SkuMasterDiffConfirmRequest(BaseModel):
 
     resolution: str = Field(min_length=1, max_length=32)
     note: str | None = Field(default=None, max_length=1000)
-
-
-class ProductNameChangeResolve(BaseModel):
-    """管理员处理聚水潭资料：采用来源值，或保留 CRM 当前值。"""
-
-    resolution: Literal["use_external", "keep_local"]
-    note: str | None = Field(default=None, max_length=500)

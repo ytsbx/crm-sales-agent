@@ -125,7 +125,7 @@ class JstBuyerLink(Base, IdMixin, TimestampMixin):
 
 
 class JstDrpLink(Base, IdMixin, TimestampMixin):
-    """分销商对照：聚水潭分销商公司编号 → CRM 客户（编号没有名字，人工对一次）。"""
+    """分销商对照：聚水潭分销商公司编号 → CRM 客户（自动建档或人工绑定）。"""
 
     __tablename__ = "jst_drp_links"
 
@@ -140,7 +140,7 @@ class JstDrpPartner(Base, IdMixin, TimestampMixin):
     """分销商名字字典：聚水潭「我的分销商」列表（drp_co_id → 名字）。
 
     分销商名字本应按订单 drp_from 带出；但淘宝/拼多多的奇门分销单在订单接口
-    查不到（接口盲区），只能靠分销商列表兜底。这里只存名字，不建客户档案。
+    查不到（接口盲区），只能靠分销商列表兜底。客户档案通过 JstDrpLink 关联。
     """
 
     __tablename__ = "jst_drp_partners"

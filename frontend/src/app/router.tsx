@@ -16,6 +16,7 @@ import { loginUrl } from '../shared/safe-url'
 // 图表、Excel 等重依赖只跟着用到它们的页面走。
 //
 // ---------------------------------------------------------------------------
+const PublicMaterial = lazyPage(() => import("../modules/library/PublicMaterial"))
 const CustomerSurveyPage = lazyPage(() => import('../modules/satisfaction/CustomerSurveyPage'))
 const LoginPage = lazyPage(() => import('../modules/auth/LoginPage'))
 const WorkbenchPage = lazyPage(() => import('../modules/workbench/WorkbenchPage'))
@@ -64,6 +65,7 @@ function RequireAuth({ children }: { children: ReactNode }) {
 }
 
 export const router = createBrowserRouter([
+  { path: '/share/material/:token', element: <PublicMaterial /> },
   { path: '/customer-survey/:token', element: <CustomerSurveyPage /> },
   { path: '/login', element: <LoginPage /> },
   {

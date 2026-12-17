@@ -8,9 +8,10 @@ export interface InquiryOaDraft {
   attachment_file_ids: number[]
 }
 export interface CustomInquiryRow {
+  oa_price_approved?: boolean
   source_insight_id?: number | null
   id: number
-  extra?: { oa_draft?: InquiryOaDraft | null; [key: string]: unknown } | null
+  extra?: { factory_price?: string | null; oa_draft?: InquiryOaDraft | null; [key: string]: unknown } | null
   /** 需求编号（场景09）：报价/打样明细引用它溯源，同一条需求的各版本共用一个号 */
   inquiry_no?: string | null
   title: string
@@ -91,7 +92,7 @@ export function createCustomInquiry(payload: CustomInquiryPayload) {
   return createWithRetry<CustomInquiryRow>('/custom-inquiries', payload)
 }
 
-export function updateCustomInquiry(id: number, payload: Partial<CustomInquiryPayload> & { expected_updated_at?: string }) {
+export function updateCustomInquiry(id: number, payload: Partial<CustomInquiryPayload> & { expected_updated_at?: string; factory_price?: string }) {
   return api.patch<CustomInquiryRow>(`/custom-inquiries/${id}`, payload)
 }
 

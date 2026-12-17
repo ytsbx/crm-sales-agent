@@ -598,6 +598,19 @@ async def analytics_freight_details(
     return ok(await svc.freight_details(session, user, kind, page, page_size, start, end))
 
 
+@live_router.get("/customer-orders")
+async def customer_orders_report(
+    customer_id: int = Query(..., gt=0),
+    date_from: date = Query(...),
+    date_to: date = Query(...),
+    user: CurrentUser = Depends(require_permission("order:view")),
+    session: AsyncSession = Depends(get_db),
+):
+    from app.modules.analytics.customer_margin import margin_report
+    return ok(await margin_report(session, date_from=date_from, date_to=date_to, user=user,
+                                  customer_id=customer_id, order_view=True))
+
+
 @live_router.get("/customer-margin")
 async def customer_margin_report(
     date_from: date = Query(...),

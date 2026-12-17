@@ -43,7 +43,7 @@ import { listUsers, type SystemUser } from '../../shared/api/system'
 import { ApiError } from '../../shared/api/client'
 import { listDictionaries } from '../../shared/api/settings'
 import { getCustomerTimeline, listFollowups, type FollowUp } from '../../shared/api/followup'
-import { listCustomerPriceRules, type CustomerPriceRow } from '../../shared/api/pricing'
+import CustomerOrders from './CustomerOrders'
 import { listShipments, type Shipment } from '../../shared/api/shipment'
 import { listQuotes, type Quote } from '../../shared/api/quote'
 import UserSearchSelect from '../../shared/components/UserSearchSelect'
@@ -91,7 +91,6 @@ const TABS = [
   { tab: '联系人', itemKey: 'contacts' },
   { tab: '跟进', itemKey: 'followups' },
   { tab: '报价', itemKey: 'quotes' },
-  { tab: '价目', itemKey: 'prices' },
   { tab: '订单', itemKey: 'orders' },
   { tab: '文件', itemKey: 'files' },
   { tab: '日志', itemKey: 'logs' },
@@ -156,15 +155,13 @@ export default function CustomerDetailPage() {
     if (key === 'orders') next.delete('jst_order')
     return next
   })
-  // 详情页四张业务表都改服务端分页：50 条一页，第 51 条在第 2 页、第 101 条在第 3 页。
+  // 详情页业务表使用服务端分页：50 条一页，第 51 条在第 2 页、第 101 条在第 3 页。
   // 切换客户必须回到第 1 页，否则会停在上一家客户的页码上，看到空页。
   const [listPageSize, setListPageSize] = useRememberedPageSize(50)
-  const [customerPricePage, setCustomerPricePage] = useState(1)
   const [followupPage, setFollowupPage] = useState(1)
   const [quotePage, setQuotePage] = useState(1)
   const [shipmentPage, setShipmentPage] = useState(1)
   useEffect(() => {
-    setCustomerPricePage(1)
     setFollowupPage(1)
     setQuotePage(1)
   }, [customerId])
@@ -255,16 +252,6 @@ export default function CustomerDetailPage() {
     queryKey: ['customer', customerId],
     queryFn: () => getCustomer(customerId),
     enabled: Number.isFinite(customerId),
-  })
-  const [freightTermsDraft, setFreightTermsDraft] = useState<string | null>(null)
-  const saveFreightTerms = useMutation({
-    mutationFn: (text: string) => updateCustomer(customerId, { freight_terms: text.trim() || null }),
-    onSuccess: () => {
-      setFreightTermsDraft(null)
-      void queryClient.invalidateQueries({ queryKey: ['customer', customerId] })
-      Toast.success('运费约定已保存')
-    },
-    onError: (error: Error) => Toast.error(error.message),
   })
   // 页签标题用客户名，而不是所有客户都叫「客户详情」
   useTabLabel(customerQuery.data?.name)
@@ -590,13 +577,6 @@ export default function CustomerDetailPage() {
     enabled: transferModal && can('customer:assign'),
   })
 
-  const customerPrices = useQuery({
-    queryKey: ['customer-price-rules', customerId, customerPricePage, listPageSize],
-    queryFn: () => listCustomerPriceRules({
-      customer_id: customerId, page: customerPricePage, page_size: listPageSize,
-    }),
-    enabled: Number.isFinite(customerId) && activeKey === 'prices' && can('product:view'),
-  })
   const followupsQuery = useQuery({
     queryKey: ['followups', { customer_id: customerId, page: followupPage }],
     queryFn: () => listFollowups({ customer_id: customerId, page: followupPage, page_size: listPageSize }),
@@ -615,15 +595,18 @@ export default function CustomerDetailPage() {
     enabled: Number.isFinite(customerId) && (activeKey === 'quotes' || activeKey === 'overview'),
   })
   // 订单明细按聚水潭出库批次显示，一笔订单可以对应多个批次。
+  const [batchView, setBatchView] = useState(false)
+  const showBatches = showShipments && (batchView || !!shipmentOrder)
+  useEffect(() => setBatchView(false), [customerId, shipmentOrder])
   const shipmentsQuery = useQuery({
     queryKey: ['customer-shipments', customerId, shipmentPage, listPageSize, shipmentOrder],
     queryFn: () => listShipments({
       customer_id: customerId, jst_o_id: shipmentOrder, page: shipmentPage, page_size: listPageSize,
     }),
-    enabled: Number.isFinite(customerId) && showShipments && can('order:view'),
+    enabled: Number.isFinite(customerId) && showBatches && can('order:view'),
   })
 
-  const signals = useSignals(showShipments && can('order:view') ? (shipmentsQuery.data?.items ?? [])
+  const signals = useSignals(showBatches && can('order:view') ? (shipmentsQuery.data?.items ?? [])
     .filter(row => row.status === 'Confirmed' && row.o_id != null)
     .map(row => String(row.original_order_id ?? row.o_id)) : [])
   const customerError = customerQuery.error
@@ -1761,81 +1744,14 @@ export default function CustomerDetailPage() {
             </>
           )}
 
-          {activeKey === 'prices' && (
-            <>
-              <div className="toolbar">
-                <strong>运费约定</strong>
-                <span style={{ whiteSpace: 'pre-line' }}>{customer.freight_terms || '未填写'}</span>
-                {can('customer:update') && (
-                  <Button size="small" theme="outline" onClick={() => setFreightTermsDraft(customer.freight_terms ?? '')}>
-                    编辑运费约定
-                  </Button>
-                )}
-              </div>
-              {can('product:view') ? <>
-              {can('price:manage') && (
-                <div className="toolbar">
-                  <Button theme="outline" onClick={() => navigate(`/prices?tab=customer-prices&customer_id=${customerId}`)}>
-                    维护客户价目
-                  </Button>
-                </div>
-              )}
-              <Table<CustomerPriceRow>
-                rowKey="id"
-                loading={customerPrices.isLoading}
-                dataSource={customerPrices.data?.items ?? []}
-                empty={emptyHint(customerPrices.isError, '该客户暂无约定价', customerPrices.error)}
-                columns={[
-                  { title: '商品 / 配件', render: (_: unknown, row: CustomerPriceRow) => (
-                    <span>{row.sku_name || row.sku_code || '—'}{row.sku_name && row.sku_code ? ` · ${row.sku_code}` : ''}</span>
-                  ) },
-                  { title: '适用数量', render: (_: unknown, row: CustomerPriceRow) =>
-                    `${row.min_qty_exact ?? row.min_qty} – ${row.max_qty_exact ?? row.max_qty ?? '不限'}` },
-                  { title: '约定单价', align: 'right' as const, render: (_: unknown, row: CustomerPriceRow) =>
-                    formatUnitPrice(row.agreed_price_exact ?? row.agreed_price, 'CNY') },
-                  { title: '有效期', render: (_: unknown, row: CustomerPriceRow) =>
-                    row.effective_from || row.effective_to
-                      ? `${row.effective_from ?? '不限'} 至 ${row.effective_to ?? '不限'}` : '不限' },
-                  ...(can('quote:manage') ? [{
-                    title: '操作',
-                    render: (_: unknown, row: CustomerPriceRow) => (
-                      <Button size="small" theme="borderless"
-                        onClick={() => navigate(`/prices?tab=lookup&customer_id=${customerId}&sku_id=${row.sku_id}`)}>
-                        返单查价
-                      </Button>
-                    ),
-                  }] : []),
-                ]}
-                pagination={{
-                  currentPage: customerPricePage, pageSize: listPageSize, total: customerPrices.data?.total ?? 0,
-                  showSizeChanger: true, pageSizeOpts: [10, 20, 50, 100],
-                  onPageChange: setCustomerPricePage,
-                  onPageSizeChange: (size: number) => { setListPageSize(size); setCustomerPricePage(1) },
-                }}
-              />
-              </> : <div role="status">没有查看商品价目的权限</div>}
-              <Modal title="编辑客户运费约定" visible={freightTermsDraft !== null}
-                onCancel={() => { if (!saveFreightTerms.isPending) setFreightTermsDraft(null) }}
-                onOk={() => {
-                  if (freightTermsDraft !== null && [...freightTermsDraft.trim()].length <= 100) {
-                    saveFreightTerms.mutate(freightTermsDraft)
-                  }
-                }}
-                confirmLoading={saveFreightTerms.isPending}
-                okButtonProps={{ disabled: [...(freightTermsDraft?.trim() ?? '')].length > 100 }}
-                okText="保存">
-                <TextArea aria-label="客户运费约定" rows={3} value={freightTermsDraft ?? ''}
-                  placeholder="例如：单笔满 5,000 元包邮，偏远地区另议"
-                  onChange={setFreightTermsDraft} disabled={saveFreightTerms.isPending} />
-                <p className="settings-help">最多 100 个字。清空后保存可移除约定</p>
-              </Modal>
-            </>
-          )}
-
           {showShipments && !can('order:view') && <div role="status">没有查看订单的权限</div>}
-          {showShipments && can('order:view') && (
+          {showShipments && can('order:view') && !showBatches && (
+            <CustomerOrders key={customerId} customerId={customerId} batches={() => setBatchView(true)} />
+          )}
+          {showBatches && can('order:view') && (
             <>
               <div className="customer-shipments-hint">
+                {!shipmentOrder && <Button theme="borderless" onClick={() => setBatchView(false)}>返回订单概览</Button>}
                 {shipmentOrder && (
                   <>
                     聚水潭订单 {shipmentOrder} ·{' '}

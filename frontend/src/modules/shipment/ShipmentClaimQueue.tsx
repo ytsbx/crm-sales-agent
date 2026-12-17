@@ -36,6 +36,7 @@ export interface BoardBreakdown {
   label: string
   channel?: Exclude<Channel, 'all'>
   day: string
+  endDay?: string
   /** 产品维度的状态口径，与工作台筛选保持一致（2026-12-11）。 */
   skuStatus?: 'all' | 'confirmed' | 'wait'
 }
@@ -45,6 +46,7 @@ interface PendingShipment {
   io_id: number
   o_id?: number | null
   shop_name?: string | null
+  source_created_at?: string | null
   io_date?: string | null
   shop_buyer_id?: string | null
   receiver_name?: string | null
@@ -89,8 +91,11 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
   const user = useAuthStore((state) => state.user)
   const canClaim = can('customer:update') || can('customer:assign')
   const [kind, setKind] = useState(initial.kind)
-  const [day, setDay] = useState(initial.day)
-  const [channel, setChannel] = useState<Channel>(initial.channel ?? 'all')
+  const [filterDay, setDay] = useState(initial.day)
+  const day = breakdown?.day ?? filterDay
+  const ranged = !!breakdown?.endDay && breakdown.endDay !== breakdown.day
+  const [filterChannel, setChannel] = useState<Channel>(initial.channel ?? 'all')
+  const channel = breakdown ? breakdown.channel ?? 'all' : filterChannel
   const [page, setPage] = useState(1)
   // 每页条数记住用户上次的选择（localStorage），刷新后沿用
   const [pageSize, setPageSize] = useRememberedPageSize()
@@ -119,7 +124,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
   useEffect(() => {
     setDrp(null)
     setPage(1)
-  }, [breakdown?.entry, breakdown?.channel, breakdown?.day])
+  }, [breakdown?.entry, breakdown?.channel, breakdown?.day, breakdown?.endDay, breakdown?.view, breakdown?.skuStatus])
   const queryClient = useQueryClient()
   /** 打开认领弹窗：清空上一次选择，按行的归属状态给业务员默认值。 */
   function openClaim(row: PendingShipment) {
@@ -143,7 +148,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
     }>(
       breakdown ? '/shipments/board-details' : '/shipments/claim-queue',
       {
-        kind: breakdown ? undefined : kind, view: breakdown?.view, entry: breakdown?.entry, day, page,
+        kind: breakdown ? undefined : kind, view: breakdown?.view, entry: breakdown?.entry, day, end_day: breakdown?.endDay, page,
         page_size: pageSize, sku_status: breakdown?.skuStatus,
         keyword: filter || undefined, supply_only: channel === 'all' ? undefined : channel === 'supply',
         drp_co_id: drp ?? undefined,
@@ -160,16 +165,18 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
     enabled: (needsCustomer || rebinding) && can('customer:view'),
   })
   const preview = useCustomerClaim(needsCustomer && target ? [target.id] : [])
+  // 批量认领仍限定在选中出库单的建单日，避免扩大勾选范围。
+  const relatedDay = ranged ? target?.source_created_at?.slice(0, 10) : day
   const related = useQuery({
-    queryKey: ['shipment-related', target?.id, day, channel, kind, !!breakdown],
+    queryKey: ['shipment-related', target?.id, relatedDay, channel, kind, !!breakdown],
     queryFn: () => listRelatedShipments(target!.id, {
-      day,
+      day: relatedDay,
       by_created: !!breakdown,
       supply_only: channel === 'all' ? undefined : channel === 'supply',
       // 认客户看「客户还空着」，认业务员看「业务员还空着」：口径要跟着入口走（2026-12-12）
       kind,
     }),
-    enabled: target != null && kind === 'owner',
+    enabled: target != null && kind === 'owner' && (!ranged || !!relatedDay),
   })
   const relatedRows = related.data?.items ?? []
   // 候选第一次拿到时默认全选（主人要"点一次清一批"）；同一张单只初始化一次，取消勾选后不会被重置。
@@ -295,7 +302,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
         {breakdown ? (
           <>
             <div className="claim-queue__meta">
-              <span className="claim-queue__chip">{breakdown.day}</span>
+              <span className="claim-queue__chip">{breakdown.day}{ranged && ` 至 ${breakdown.endDay}`}</span>
               {breakdown.channel && (
                 <span className="claim-queue__chip">{breakdown.channel === 'supply' ? '供销渠道' : '线下批发'}</span>
               )}
@@ -366,6 +373,9 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
                   <div className="claim-queue__stack">
                     <span className="claim-queue__primary">{row.o_id || '—'}</span>
                     {/* 跨日期的待认领队列里补日期小字 */}
+                    {ranged && row.source_created_at && (
+                      <span className="claim-queue__sub">{row.source_created_at.slice(0, 10)}</span>
+                    )}
                     {!breakdown && row.io_date && (
                       <span className="claim-queue__sub">{formatBeijingDate(row.io_date).slice(5)}</span>
                     )}

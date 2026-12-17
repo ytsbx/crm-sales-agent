@@ -15,6 +15,33 @@ from app.modules.inquiry.model import ORIGIN_LABELS, STATUS_LABELS, CustomInquir
 VALID_STATUSES = set(STATUS_LABELS)
 
 
+async def approved_prices(session, rows, *, lock=False):
+    """Only a completed native OA round for this exact revision releases pricing."""
+    from app.modules.dingtalk.model import OaInstance as OA
+    current = {(row.id, row.version or 1) for row in rows
+               if not row.deleted_at and not row.superseded_at}
+    if not current:
+        return set()
+    query = select(OA.inquiry_id, OA.inquiry_version, OA.status, OA.instance_id).where(
+        OA.oa_type == "inquiry", OA.provider == "self_oa",
+        OA.inquiry_id.in_([key[0] for key in current]),
+    ).order_by(OA.submit_round.desc(), OA.id.desc())
+    if lock:
+        query = query.with_for_update()
+    approved = set()
+    for identity, version, status, instance in (await session.execute(query)).all():
+        if (identity, version) in current:
+            current.remove((identity, version))
+            if status == "approved" and (instance or "").strip():
+                approved.add(identity)
+    return approved
+
+
+async def require_price_approval(session, inquiry):
+    if inquiry.id not in await approved_prices(session, [inquiry], lock=True):
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "当前版本的 OA 询价审批通过后才能填写出厂价", 422)
+
+
 def not_deleted(stmt: Select) -> Select:
     return stmt.where(CustomInquiry.deleted_at.is_(None))
 
@@ -109,9 +136,11 @@ def serialize(
     customer_name: str | None = None,
     creator_name: str | None = None,
     linked_quotes: list | None = None,
+    oa_price_approved: bool = False,
 ) -> dict:
     return {
         "id": inquiry.id,
+        "oa_price_approved": oa_price_approved,
         # 需求编号：报价/打样明细上要能对回这条需求（场景09）
         "inquiry_no": inquiry.inquiry_no,
         "title": inquiry.title,
@@ -267,6 +296,7 @@ async def create_quote_from_inquiry(
     from app.modules.quote import service as quote_service
 
     await lock_quote_source(session, inquiry, viewer_id=getattr(user, "id", None))
+    await require_price_approval(session, inquiry)
     # 旧需求的商机关联保留在原记录，新报价只关联客户/联系人/需求版本。
     await validate_links(session, user, customer_id=inquiry.customer_id,
                          opportunity_id=None, contact_id=inquiry.contact_id)
