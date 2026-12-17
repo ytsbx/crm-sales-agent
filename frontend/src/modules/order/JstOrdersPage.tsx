@@ -135,7 +135,8 @@ function ShippedProducts({ goods }: { goods: JstOrder['confirmed_goods'] }) {
   const labels = goods.map(item => `${item.name || item.sku || '未命名产品'} × ${item.quantity}`)
   if (!labels.length) return <span className="jst-orders-muted">—</span>
   return <div className="jst-orders-products" title={labels.join('、')}>
-    <span>{labels[0]}</span>
+    <span>{goods[0].name || goods[0].sku || '未命名产品'}</span>
+    <b>× {goods[0].quantity}</b>
     {labels.length > 1 && <small>共 {labels.length} 种</small>}
   </div>
 }
@@ -338,7 +339,7 @@ export default function JstOrdersPage() {
             ? '当前条件下没有归属给你的订单'
             : includeCancelled ? '当前条件下没有已出库订单' : '当前条件下没有已出库订单，可勾选「含已取消」查询'}
           columns={[
-            { title: '订单号', dataIndex: 'order_id', width: 96,
+            { title: '订单号', dataIndex: 'order_id', width: 120,
               render: (value: string, row: JstOrder) =>
                 <Link className="jst-orders-number-link" to={`/orders/jst/${row.order_id}`}>{value}</Link> },
             { title: '客户', dataIndex: 'customer_name',
@@ -363,33 +364,33 @@ export default function JstOrdersPage() {
                   </div>
                 )
               } },
-            { title: '出库产品及数量', width: 174,
+            { title: '出库产品及数量', width: '23%',
               render: (_: unknown, row: JstOrder) => <ShippedProducts goods={row.confirmed_goods} /> },
-            { title: '业务员', dataIndex: 'salesperson_name', width: 88,
+            { title: '业务员', dataIndex: 'salesperson_name', width: 136,
               render: (name: string | null, row: JstOrder) => name
-                ? assignee(name)
+                ? <div className="jst-orders-staff" title={name}>{assignee(name)}</div>
                 : row.unmatched_staff_name
-                  ? <div><div>{row.unmatched_staff_name}</div>
+                  ? <div><div className="jst-orders-staff" title={row.unmatched_staff_name}>{row.unmatched_staff_name}</div>
                     <Button size="small" theme="borderless" onClick={() => setLinksOpen(true)}>待匹配</Button></div>
                 : row.import_operator
                   ? <span className="jst-orders-muted" title={`聚水潭导入账号：${row.import_operator}；只是提示，不代表业绩归属`}>导入：{row.import_operator}</span>
                   : assignee(null) },
-            { title: '首批出库', dataIndex: 'first_shipped_at', width: 112,
+            { title: '首批出库', dataIndex: 'first_shipped_at', width: 124,
               render: (value: string | null, row: JstOrder) => <div title={value ?? undefined}>
                 {value?.slice(0, 10) || '—'}
                 {row.status && CANCELLED_STATUS[row.status] &&
                   <StatusDot label={CANCELLED_STATUS[row.status]} tone="grey" />}
               </div> },
             { title: <span className="jst-orders-column-title">整单应付 <HelpTip forLabel="整单应付"
-              text="优先取聚水潭原单应付，供销原单缺金额时按同一内部订单号读取导出应付。未取得金额的订单标为待核实" /></span>, width: 116, align: 'center',
+              text="优先取聚水潭原单应付，供销原单缺金额时按同一内部订单号读取导出应付。未取得金额的订单标为待核实" /></span>, width: 130, align: 'center',
               render: (_: unknown, row: JstOrder) => (
                 ['Cancelled', 'SentCancelled', 'Delete', 'cancelled'].includes(row.status ?? '') ? '—' : orderAmount(row)
               ) },
             { title: <span className="jst-orders-column-title">出库进度 <HelpTip forLabel="出库进度"
               text="按出库单状态汇总批次，产品数量仅统计已确认出库" /></span>,
-              width: 104, render: (_: unknown, row: JstOrder) => <OutboundProgress {...row} /> },
+              width: 116, render: (_: unknown, row: JstOrder) => <OutboundProgress {...row} /> },
             ...(can('payment:view') ? [{
-              title: '回款', width: 78, render: (_: unknown, row: JstOrder) =>
+              title: '回款', width: 98, render: (_: unknown, row: JstOrder) =>
                 row.origin === 'jst' && !CANCELLED_STATUS[row.status ?? '']
                   ? <Link to={`/receivables?order=${row.order_id}`}>查看回款</Link> : '—',
             }] : []),

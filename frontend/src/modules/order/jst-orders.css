@@ -93,7 +93,7 @@
 }
 
 .jst-orders-table {
-  min-width: 960px;
+  min-width: 1180px;
 }
 
 /* 列宽按定义分配，不让长文案把表体撑宽（否则表头表体错位、底部多出横向滚动条） */
@@ -127,8 +127,7 @@
 
 .jst-orders-number-link {
   font-variant-numeric: tabular-nums;
-  padding-left: 4px;
-  padding-right: 4px;
+  padding: 0;
 }
 
 .jst-orders-shop {
@@ -209,7 +208,8 @@
 
 .jst-orders-customer-context {
   display: grid;
-  justify-items: start;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
   gap: 3px;
   min-width: 0;
   font-size: 12px;
@@ -367,9 +367,28 @@
   white-space: nowrap;
 }
 .jst-orders-table :is(.semi-table-row-head,.semi-table-row-cell) {
-  padding-inline: 6px;
+  padding-inline: 8px !important;
+  text-align: center;
   vertical-align: middle;
 }
 .jst-orders-table [style*="text-align: right"] .jst-orders-column-title {
   justify-content: flex-end;
+}
+
+.jst-orders-filters > .semi-button {
+  height: 36px;
+}
+.jst-orders-filters > .semi-checkbox {
+  min-height: 36px;
+  align-items: center;
+}
+.jst-orders-staff {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.jst-orders-products b {
+  flex: none;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
