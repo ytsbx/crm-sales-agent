@@ -134,6 +134,7 @@ async def test_confirmed_batches_update_one_receivable_and_keep_existing_confirm
     ))["changed"] == 0
     item, = (await listing())["items"]
     assert "crm_confirmed_amount" not in item
+    assert item["payment_status"] == "已付清"
     assert (item["jst_paid_amount"], item["outstanding_amount"]) == ("236.00", "0.00")
     db.delete(receipt)
     db.flush()
@@ -214,8 +215,19 @@ async def test_pure_jst_split_order_and_receivable_share_root_through_final_paym
         await check(2, '236.00', actual + '.00', due)
         bills = await list_order_receivables(session, SimpleNamespace(id=99, data_scope='all'),
                                              order_no=None, page=1, page_size=20)
+        assert bills["items"][0]["payment_status"] == ("超付" if minute == 2 else "已付清")
         assert "overpaid_amount" not in bills["items"][0]
         assert not bills["items"][0]["issues"]
+
+    from app.modules.order.jst_after_sales import import_after_sales
+    case = dict(case_id="101", order_id="701", status="Confirmed", type="仅退款", refund_amount="10")
+    for _ in range(2):
+        await import_after_sales(session, [case], captured_at=MOMENT)
+        bills = await list_order_receivables(session, SimpleNamespace(id=99, data_scope='all'),
+                                             order_no="700", page=1, page_size=20)
+        assert bills["items"][0]["payment_status"] == "有退款"
+        assert bills["items"][0]["confirmed_refund"] == "10.00"
+        assert bills["items"][0]["received_amount"] == "236.00"
 
 
 @pytest.mark.anyio
@@ -365,3 +377,15 @@ async def test_replacement_excluded_and_split_conflict_clears_with_verified_paym
     assert all(x["outstanding_amount"] == "0.00" for x in await bills())
     obj.payload = dict(obj.payload,merged_split=True)
     assert all(x["outstanding_amount"] is None for x in await bills())
+
+
+@pytest.mark.parametrize('due, paid, expected', [
+    (100, 100, '已付清'), (100, 0, '未付款'), (100, 10, '部分付款'),
+    (0, 0, '无需付款'), (100, 120, '超付'), (None, 100, '待核实'),
+])
+def test_payment_status_is_not_financial_clearance(due, paid, expected):
+    from app.modules.payment.jst_receivables import payment_status
+    assert payment_status(None if due is None else Decimal(due), Decimal(paid), []) == expected
+    assert payment_status(Decimal(100), Decimal(100), [], refund=Decimal(1)) == '有退款'
+    assert payment_status(Decimal(100), Decimal(100), [], adjusted=True) == '涉及调账'
+    assert payment_status(Decimal(100), Decimal(100), ['缺依据']) == '待核实'

@@ -244,7 +244,8 @@ export interface VersionComparisonRow {
 export interface VersionComparisonChange {
   sku_id: number | null
   sku_name?: string | null
-  field: 'added' | 'removed' | 'quantity' | 'quoted_price' | 'charge_amount' | 'discount_amount'
+  reason?: string
+  field: 'unmatched' | 'added' | 'removed' | 'quantity' | 'quoted_price' | 'charge_amount' | 'discount_amount'
   before: number | null
   after: number | null
   before_exact?: string | null

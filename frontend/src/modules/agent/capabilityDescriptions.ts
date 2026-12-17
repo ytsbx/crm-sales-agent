@@ -20,7 +20,7 @@ export const CAPABILITY_DESCRIPTIONS: Readonly<Record<string, string>> = {
   create_quote_version: '在已有报价上复制上一版明细，准备新的报价版本。确认后才创建，旧版本保留',
   get_approval_progress: '查看指定审批或报价的审批进度，也可查询待你处理或由你提交的审批。未说清查询范围时会先询问',
   compare_quote_versions: '比较同一报价的两个版本，列出价格、费用等变化。未指定版本时比较最近两个可见版本；结果较多时分批展示',
-  explain_quote_blocker: '查看报价发送、导出、作废或转销售订单受阻的原因',
+  explain_quote_blocker: '核对报价发送、导出和作废条件，说明聚水潭录单流程',
   explain_shipment_blocker: '发货请在聚水潭办理',
   list_order_progress: '前往订单中心查询实际发货情况',
   get_sample_progress: '查看打样进度和已登记的快递单号。不提供实时物流轨迹，未登记也不代表尚未寄出',

@@ -35,6 +35,24 @@ def display(amount: Decimal) -> str:
     return format(amount.quantize(CENT, rounding=ROUND_HALF_UP), "f")
 
 
+def payment_status(amount, received, issues, *, refund=ZERO, adjusted=False):
+    """聚水潭付款状态仅作展示，不作为财务核销凭证。"""
+    if issues or amount is None or received is None:
+        return "待核实"
+    if adjusted:
+        return "涉及调账"
+    if refund > ZERO:
+        return "有退款"
+    due, paid = Decimal(display(amount)), Decimal(display(received))
+    if paid > due:
+        return "超付"
+    if not due:
+        return "无需付款"
+    if paid == due:
+        return "已付清"
+    return "部分付款" if paid else "未付款"
+
+
 def summarize_batches(batches, snapshot: dict) -> tuple[Decimal | None, list[str], list[dict]]:
     issues = []
     entries = []
@@ -196,6 +214,8 @@ async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details):
     exports = await exported_supply_totals(session, export_ids)
 
     rows = []
+    from app.modules.order.jst_after_sales import order_deductions
+    refunds = await order_deductions(session, ids) if details else {}
     for root in ids:
         source = batch_map[root]
         if not source:  # A concurrent cancellation can remove this order between the reads.
@@ -290,6 +310,9 @@ async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details):
             "confirmed_batches": len(source), "amount": display(amount) if amount is not None else None,
             "received_amount": display(received) if received is not None else None,
             "received_source": received_source,
+            "payment_status": payment_status(amount, received, issues, refund=refunds.get(root, ZERO),
+                                             adjusted=bool(snapshot.get("sales_review"))),
+            "confirmed_refund": display(refunds[root]) if root in refunds and may_read_payment else None,
             "jst_paid_amount": display(jst_received) if jst_received is not None else None,
 
 

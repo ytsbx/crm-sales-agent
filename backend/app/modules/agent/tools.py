@@ -1832,6 +1832,9 @@ async def compare_quote_versions(ctx: ToolContext, quote_id: int | None = None,
         scope_notes.append("费用拆分未完整留存或与合计不一致，本次只比较附加费用合计，不推断运费和其他费用变化。")
     lines = [f"{quote.quote_no} V{before['version_no']} → V{after['version_no']}：总额 ¥{_comparison_display(before['total_amount'], 'total_amount')} → ¥{_comparison_display(after['total_amount'], 'total_amount')}。", scope_notes[0]]
     for change in changes[(page-1)*5:page*5]:
+        if change["field"] == "unmatched":
+            lines.append(f"- {change.get('sku_name') or '商品'}：{change['reason']}")
+            continue
         old = change.get("before_exact", change.get("before"))
         new = change.get("after_exact", change.get("after"))
         lines.append(f"- {change.get('sku_name') or '整单'}：{labels.get(change['field'], '其他变化')}，{_comparison_display(old, change['field'])} → {_comparison_display(new, change['field'])}")
@@ -1844,7 +1847,7 @@ async def compare_quote_versions(ctx: ToolContext, quote_id: int | None = None,
 
 @tool(
     "explain_quote_blocker",
-    "只读检查报价为何不能标记已发送、导出正式PDF、作废或转订单，复用实际操作校验。仅支持 mark_sent、pdf、void、convert；不支持提交审批或邮件投递诊断。",
+    "只读检查报价为何不能标记已发送、导出正式PDF、作废，转订单问题仅说明聚水潭录单流程。仅支持 mark_sent、pdf、void、convert；不支持提交审批或邮件投递诊断。",
     {"type": "object", "properties": {
         "quote_id": {"type": "integer"}, "quote_no": {"type": "string"},
         "version_no": {"type": "integer"},
@@ -1882,6 +1885,12 @@ async def explain_quote_blocker(ctx: ToolContext, operation: str, quote_id: int 
     if version_id is None:
         raise AppError(ErrorCode.NOT_FOUND, "报价版本不存在", 404)
     version = await service.get_visible_version(ctx.session, ctx.user, version_id)
+    if operation == "convert":
+        reply = "CRM 仅同步聚水潭订单，客户接受报价后请在聚水潭录单"
+        if ctx.user.has("order:view"):
+            reply += "，同步后可在[订单中心](/orders)核对报价关联"
+        return {"quote_id": quote.id, "version_id": version.id, "operation": operation,
+                "status": "external_only", "reason": "销售订单由聚水潭创建", "reply": reply}
     reason = None
     if operation == "mark_sent" and "admin" not in ctx.user.roles and not ctx.user.has("quote:manage"):
         reason = "当前账号没有管理报价的权限，无法标记已发送。"
@@ -1893,20 +1902,11 @@ async def explain_quote_blocker(ctx: ToolContext, operation: str, quote_id: int 
         try:
             if operation == "mark_sent":
                 await lifecycle.ensure_version_sendable(ctx.session, quote=quote, version=version)
-            elif operation == "convert":
-                from app.modules.order.service import check_quote_conversion
-
-                ensure_permission(ctx.user, "order:manage")
-                await check_quote_conversion(ctx.session, quote=quote, version=version, user=ctx.user)
             else:
                 await service.ensure_version_pdf_exportable(ctx.session, version)
         except AppError as exc:
             reason = exc.message
-    success = (
-        "报价的转单前置检查通过。可在当前版本点「转销售订单」填写资料；提交时会再次校验。"
-        if operation == "convert"
-        else "当前业务前置检查未发现阻碍。实际操作仍会重新校验；文件生成、网络等运行故障不在本次检查范围。"
-    )
+    success = "当前业务前置检查未发现阻碍，实际操作时将重新校验"
     reply = f"{quote.quote_no} V{version.version_no}：{reason or success}"
     if reason:
         reply += "\n这是当前首先遇到的提示，处理后可能还需满足后续条件。"

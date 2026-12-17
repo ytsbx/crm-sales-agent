@@ -17,6 +17,7 @@ async def test_retired_sales_endpoints_unmounted_and_jst_protected():
             ("GET", "/analytics/receivables"), ("GET", "/analytics/payments"),
             ("GET", "/analytics/delivery"), ("GET", "/analytics/products"),
             ("GET", "/analytics/sales-users"), ("GET", "/analytics/funnel"),
+            ("POST", "/opportunities/1/win"), ("POST", "/opportunities/1/confirm-win"),
             ("POST", "/orders"), ("POST", "/quote-versions/1/convert-to-order"),
             ("POST", "/order-drafts"), ("POST", "/order-drafts/1/confirm"),
             ("PATCH", "/orders/1"), ("POST", "/orders/1/shipments/2/ship"),

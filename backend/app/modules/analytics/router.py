@@ -601,9 +601,11 @@ async def analytics_freight_details(
 async def customer_margin_report(
     date_from: date = Query(...),
     date_to: date = Query(...),
+    customer_id: int | None = Query(None, gt=0),
     user: CurrentUser = Depends(require_permission("order:view")),
     session: AsyncSession = Depends(get_db),
 ):
     """客户/业务员/单据三种粒度的毛利与新客户（只读汇总，不改任何金额）。"""
     from app.modules.analytics.customer_margin import margin_report
-    return ok(await margin_report(session, date_from=date_from, date_to=date_to, user=user))
+    return ok(await margin_report(session, date_from=date_from, date_to=date_to, user=user,
+                                  customer_id=customer_id))

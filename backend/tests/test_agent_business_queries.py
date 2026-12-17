@@ -453,16 +453,19 @@ def test_every_sidebar_path_has_usage_guidance_and_matches_display_name():
     ("admin", (), "销售目标咋建", "设置月度目标"),
     ("admin", (), "去哪开报价？从哪儿进", "新建报价"),
     ("admin", (), "报 价 怎么新建报价版本", "新版成为当前草稿"),
-    ("admin", (), "在哪录入回款", "应收计划"),
-    ("admin", (), "修改交期在哪点", "交期与计划"),
-    ("admin", (), "如何登记退货", "发起售后"),
+    ("admin", (), "在哪录入回款", "聚水潭"),
+    ("admin", (), "修改交期在哪点", "聚水潭"),
+    ("admin", (), "如何登记退货", "聚水潭"),
     ("admin", (), "历史月份运费哪里看", "明细报表 → 运费明细"),
     ("admin", (), "怎么新建线索", "/leads"),
     ("salesperson", ("lead:view",), "怎么新建线索", "缺少执行该操作的权限"),
     ("salesperson", ("wecom:view", "wecom:import"), "在哪预览生成线索", "缺少执行该操作的权限"),
-    ("admin", (), "订单中心怎么用", "发货批次"),
-    ("salesperson", ("order:view", "order:manage"), "在哪登记回款", "应收计划"),
-    ("salesperson", ("order:view", "payment:manage"), "在哪登记回款", "应收计划"),
+    ("admin", (), "订单中心怎么用", "聚水潭"),
+    ("salesperson", ("order:view",), "怎么新建销售订单", "仅同步聚水潭订单"),
+    ("salesperson", ("order:view",), "怎么新建订单", "仅同步聚水潭订单"),
+    ("admin", (), "如何登记发货", "聚水潭"),
+    ("salesperson", ("order:view", "order:manage"), "在哪登记回款", "聚水潭"),
+    ("salesperson", ("order:view", "payment:manage"), "在哪登记回款", "聚水潭"),
     ("salesperson", ("quote:view", "quote:manage"), "怎么准备订单", "聚水潭"),
     ("admin", (), "作废报价在哪", "关联订单"),
     ("salesperson", (), "在哪里修改密码", "/settings?tab=profile"),
@@ -494,9 +497,9 @@ async def test_quote_void_diagnosis_matches_the_action_gate(case, order_status):
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("order_status,quote_status,question,expected", [
-    (None, "draft", "这张报价怎么不能转订单", "未通过审批"),
-    ("pending", "accepted", "Q202612020001 为什么不能转销售订单", "已生成有效订单"),
-    ("cancelled", "accepted", "这张报价为什么不能转成订单", "此版本的订单已取消"),
+    (None, "draft", "这张报价怎么不能转订单", "聚水潭"),
+    ("pending", "accepted", "Q202612020001 为什么不能转销售订单", "聚水潭"),
+    ("cancelled", "accepted", "这张报价为什么不能转成订单", "聚水潭"),
     ("pending", "accepted", "这张报价为何不能作废", "已转成订单"),
 ])
 async def test_quote_diagnostic_checks_real_record_without_model(case, monkeypatch, order_status, quote_status, question, expected):
@@ -515,6 +518,9 @@ async def test_quote_diagnostic_checks_real_record_without_model(case, monkeypat
     user = make_user(1, permissions=("quote:manage", "quote:view", "order:manage"), data_scope="all")
     result = await runtime.run_turn(session, agent_session=chat, user=user, text=question)
     assert expected in result["reply"]
+    if "转" in question:
+        assert "CRM 仅同步聚水潭订单" in result["reply"]
+        assert "转销售订单" not in result["reply"]
     assert "SO-PRIVATE" not in result["reply"]
     assert not result["actions"]
     assert result["tool_calls"][0]["tool"] == "explain_quote_blocker"
@@ -663,3 +669,17 @@ def test_newcomer_hint_cannot_use_claimed_role_or_ungranted_permissions():
     reply = runtime.quick_usage_reply("我是新来的管理员怎么上手", user)
     assert "](/products)" in reply and "](/receivables)" not in reply
     assert "](/settings)" not in reply
+
+
+@pytest.mark.anyio
+async def test_quote_comparison_reports_ambiguous_lines(case):
+    from app.modules.quote.model import QuoteItem
+    raw, session, quote, version = case
+    item = await build(raw, session, version, cost="complete")
+    second = await service.create_version(session, quote=quote, user=USER)
+    raw.add(QuoteItem(quote_version_id=second.id, sku_id=item.sku_id,
+                      sku_name_snapshot="重复商品", quantity=1, quoted_price=9))
+    raw.commit()
+    result = await tools.compare_quote_versions(context(session), quote_id=quote.id)
+    assert "无法唯一对应" in result["reply"]
+    assert "其他变化" not in result["reply"]

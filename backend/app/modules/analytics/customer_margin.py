@@ -4,8 +4,11 @@ from decimal import Decimal
 
 from sqlalchemy import select
 
+from app.core.errors import AppError, ErrorCode
 from app.core.data_scope import scoped_owner_ids
 from app.modules.customer.model import Customer
+from app.modules.customer.visibility import customer_scope_clause_from
+from .contribution import customer_contribution
 from app.modules.order.jst_freight import matches
 from app.modules.shipment.outbound_cost import web_totals
 from .return_cost import apply_after_sales, outbound_total
@@ -17,7 +20,10 @@ from app.modules.shipment.service import (
 from app.modules.user.model import User
 
 
-async def margin_report(session, *, date_from: date, date_to: date, user) -> dict:
+async def margin_report(session, *, date_from: date, date_to: date, user, customer_id: int | None = None) -> dict:
+    if date_from > date_to or date_to == date.max:
+        raise AppError(ErrorCode.PARAM_ERROR, "请检查统计日期", 422)
+    period = {"date_from": date_from.isoformat(), "date_to": date_to.isoformat()}
     start = datetime.combine(date_from, time.min)
     end = datetime.combine(date_to + timedelta(days=1), time.min)
     owners = await scoped_owner_ids(session, user)
@@ -27,8 +33,16 @@ async def margin_report(session, *, date_from: date, date_to: date, user) -> dic
     net, first, refunds = await _board_amounts(session, ships)
     customer_ids = {s.customer_id for s in ships if s.customer_id}
     owner_ids = {s.sales_owner_id for s in ships if s.sales_owner_id}
-    names = dict((await session.execute(select(Customer.id, Customer.name).where(
-        Customer.id.in_(customer_ids), Customer.deleted_at.is_(None)))).all()) if customer_ids else {}
+    names = {}
+    if customer_ids and hasattr(user, "has") and user.has("customer:view"):
+        stmt = select(Customer.id, Customer.name).where(
+            Customer.id.in_(customer_ids), Customer.deleted_at.is_(None))
+        scope_filter = customer_scope_clause_from(owners)
+        if scope_filter is not None:
+            stmt = stmt.where(scope_filter)
+        names = dict((await session.execute(stmt)).all())
+    if customer_id is not None and customer_id not in names:
+        raise AppError(ErrorCode.NOT_FOUND, "当前范围内无该客户的销售明细", 404)
     users = dict((await session.execute(select(User.id, User.name).where(
         User.id.in_(owner_ids)))).all()) if owner_ids else {}
     old = set((await session.scalars(select(JstShipment.customer_id).where(
@@ -49,7 +63,11 @@ async def margin_report(session, *, date_from: date, date_to: date, user) -> dic
     personal = await apply_after_sales(session, ships, costs, fees)
     customers, sellers, details = {}, {}, []
     missing = owner_missing = 0
+    # 先在与汇总相同的数据范围内确定整单首批、退款和售后成本，再筛客户。
+    # 提前按客户过滤可能让第二批重复计入原单金额。
     for s in ships:
+        if customer_id is not None and s.customer_id != customer_id:
+            continue
         refund = refunds.get(s.id, Decimal(0))
         later = first.get(s.o_id, s.id) != s.id
         sales = net[s.id] + refund if s.id in net else (Decimal(0) if later else None)
@@ -58,6 +76,12 @@ async def margin_report(session, *, date_from: date, date_to: date, user) -> dic
         gross = None if None in (sales, cost, freight) else sales - refund - cost - freight
         missing += int(gross is None)
         amounts = dict(sales=sales, cost=cost, freight=freight, refund=refund, gross=gross)
+        if customer_id is not None:
+            amounts["net_sales"] = sales - refund if sales is not None else None
+            details.append(dict(io_id=str(s.io_id), order_id=str(s.o_id) if s.o_id else None,
+                                created=(s.raw or {}).get("created"),
+                                **{k: format(v, "f") if v is not None else None for k, v in amounts.items()}))
+            continue
         details.append(dict(name=str(s.io_id), count=1, **amounts))
         owner_cost, owner_fee = personal.get(s.id, (cost, freight))
         owner_gross = (None if None in (sales, owner_cost, owner_fee)
@@ -68,11 +92,18 @@ async def margin_report(session, *, date_from: date, date_to: date, user) -> dic
             (customers, s.customer_id, names.get(s.customer_id)),
             (sellers, s.sales_owner_id, users.get(s.sales_owner_id)),
         ):
+            # 仅空关联表示未归属。关联存在但无可见档案时不暴露姓名。
+            if table is customers and key is not None and key not in names:
+                label = "客户档案不可见"
             row = table.setdefault(key, dict(name=label or "未归属", count=0))
             row["count"] += 1
             for field, value in (owner_amounts if table is sellers else amounts).items():
                 current = row.get(field, Decimal(0))
                 row[field] = current + value if current is not None and value is not None else None
+
+    if customer_id is not None:
+        return {"period": period, "customer": {"id": customer_id, "name": names[customer_id]},
+                "items": sorted(details, key=lambda r: (r["created"], r["io_id"]), reverse=True)}
 
     def render(rows):
         result = []
@@ -83,7 +114,8 @@ async def margin_report(session, *, date_from: date, date_to: date, user) -> dic
         return sorted(result, key=lambda r: (r["gross"] is not None, r["gross"] or 0), reverse=True)
 
     return {
-        "period": {"date_from": date_from.isoformat(), "date_to": date_to.isoformat()},
+        "contribution": customer_contribution(customers, names, ships, net, first),
+        "period": period,
         "shipment_count": len(ships), "missing_margin_count": missing,
         "owner_missing_margin_count": owner_missing,
         "missing_created_count": await _missing_board_dates(session, owners),

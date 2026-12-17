@@ -381,3 +381,48 @@ async def test_missing_tracking_only_accepts_matching_outbound(monkeypatch):
         expected = int(tracking == 'way' and not slip.raw)
         assert await guard.refresh_split_tracking([2]) == expected
     assert slip.raw == {'l_id':'way'}
+
+
+@pytest.mark.anyio
+async def test_daily_paid_evidence_uses_same_bounds_as_export(monkeypatch):
+    from contextlib import asynccontextmanager
+    from datetime import date
+    from pathlib import Path
+    import importlib.util
+    from app.core import database, timebase
+    from app.core.config import settings
+    from scripts import jst_paid_preflight as preflight
+    folder = Path(__file__).resolve().parents[2] / "ops/jst_paid"
+    monkeypatch.syspath_prepend(str(folder))
+    spec = importlib.util.spec_from_file_location("daily_paid", folder / "run.py")
+    daily = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(daily)
+    monkeypatch.setattr(sys, "argv", ["run"])
+    monkeypatch.setitem(sys.modules, "jst_paid_preflight", preflight)
+    monkeypatch.setattr(daily, "Path", Mock(return_value=Mock(read_text=lambda: "daily")))
+    monkeypatch.setattr(daily, "wait_capacity", Mock())
+    monkeypatch.setattr(daily, "load_crm_environment", Mock())
+    monkeypatch.setattr(daily, "verify_adjusted_sales", AsyncMock())
+    cost = AsyncMock()
+    monkeypatch.setitem(sys.modules, "check_cost", Mock(refresh_costs=cost))
+    monkeypatch.setattr(database, "engine", Mock(dispose=AsyncMock()))
+    monkeypatch.setattr(timebase, "today_business", lambda: date(2026, 12, 17))
+    monkeypatch.setattr(settings, "jst_shipment_lookback_days", 3)
+    queries = []
+
+    async def capture(stmt):
+        queries.append(str(stmt.compile(compile_kwargs={"literal_binds": True})))
+        return Mock(all=lambda: [])
+
+    @asynccontextmanager
+    async def fake_session():
+        yield Mock(scalars=capture)
+
+    monkeypatch.setattr(database, "SessionLocal", fake_session)
+    await daily.main()
+    assert len(queries) == 2
+    for sql in queries:
+        assert "io_date >= " in sql and "io_date < " in sql
+        for day in (14, 17):
+            assert str(timebase.business_day_start(2026, 12, day)) in sql
+    cost.assert_awaited_once()

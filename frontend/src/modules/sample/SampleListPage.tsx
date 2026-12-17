@@ -1,3 +1,4 @@
+import { costingTrial, CostingTrialLink } from '../quote/CostingTrialLink'
 import { skuLabel } from '../../shared/sku-label'
 import { requiredQuantityText } from '../../shared/number-input'
 import { humanizeBackendText } from '../../shared/humanize-text'
@@ -1453,6 +1454,16 @@ export default function SampleListPage() {
                       <div style={{ whiteSpace: 'normal', wordBreak: 'break-word' }}>
                         <div>
                           {row.sku_name || v || '未命名产品'}
+                          {costingTrial && detail.source_context?.type === 'quote_version' && !detail.source_context.is_historical &&
+                            detail.source_context.approval_status === 'not_submitted' && row.source_snapshot &&
+                            can('quote:view') && can('quote:manage') && can('price:manage') && (
+                            <div><CostingTrialLink version={detail.source_context.id} item={row.source_snapshot.source_item_id} /></div>
+                          )}
+                          {costingTrial && detail.source_context?.type !== 'quote_version' &&
+                            !detail.superseded_by && !detail.revision_locked &&
+                            can('sample:view') && can('quote:view') && can('quote:manage') && can('price:manage') && (
+                            <div><CostingTrialLink sample version={detail.id} item={row.id} /></div>
+                          )}
                           {row.is_custom && (
                             <Tag size="small" style={{ marginLeft: 6 }}>
                               定制

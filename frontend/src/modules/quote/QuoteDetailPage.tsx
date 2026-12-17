@@ -1,3 +1,4 @@
+import { costingTrial, CostingTrialLink } from './CostingTrialLink'
 import QuoteInvoiceEditor from './QuoteInvoiceEditor'
 import ExpressFreightPanel, { type FreightSelection } from '../logistics/ExpressFreightPanel'
 import { customerLevelLabel } from '../../shared/customer-level'
@@ -439,7 +440,7 @@ export default function QuoteDetailPage() {
     onError: (error: Error) => Toast.error(error.message),
   })
 
-  // 转订单 / 新建版本都需要先确认：后端不带 confirm 会返回 42206 并给出说明，
+  // 新建版本需要先确认：后端不带 confirm 会返回 42206 并给出说明，
   // 这里把它弹出来，用户确认后**带 confirm 重发**（onSuccess 才会照常触发）。
   const [gateMessage, setGateMessage] = useState('')
   const [gateRetry, setGateRetry] = useState<(() => void) | null>(null)
@@ -1151,9 +1152,12 @@ export default function QuoteDetailPage() {
     },
     {
       title: '操作',
-      width: 130,
+      width: costingTrial ? 216 : 130,
       render: (_: unknown, record: QuoteItemRow) => (
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10, whiteSpace: 'nowrap' }}>
+            {canManage && editable && can('price:manage') && (
+              <CostingTrialLink version={version.id} item={record.id} />
+            )}
             {canManage && editable && (
               <button type="button" className="crm-text-action"
                 style={{ color: 'var(--crm-primary)' }}
@@ -1393,7 +1397,7 @@ export default function QuoteDetailPage() {
         tags={
           <>
             <Tag color={STATUS_TONE[hasActiveOrder ? 'converted' : quote.status] ?? 'grey'}>
-              {hasActiveOrder ? '已转订单' : quote.status_label}
+              {hasActiveOrder ? '已关联订单' : quote.status_label}
             </Tag>
             {/* 版本号原来是个实心蓝标签，跟主按钮抢眼、也把页头压得很重。
                 版本号是次要信息，用描边款就够了（2026-11-16）。 */}
@@ -1683,7 +1687,7 @@ export default function QuoteDetailPage() {
         这里如实说明并引导新建版本。
       */}
       {/*
-        转单确认 + 收款方式（2026-10-13 改动三）。
+        新建版本确认
         `gateMessage` 那条路保留：后端返回 42206 时（例如别的入口触发）仍会弹它。
       */}
       <ConfirmRequiredModal
@@ -2766,7 +2770,7 @@ export default function QuoteDetailPage() {
       >
         <div style={{ display: 'grid', gap: 10 }}>
           <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-            作废后报价仍保留在列表（状态“已作废”），不能再发送、改版或转订单；删除只对草稿等内部状态开放
+            作废后报价仍保留在列表（状态“已作废”），不能再发送或改版
           </div>
           <TextArea
             value={voidReason}

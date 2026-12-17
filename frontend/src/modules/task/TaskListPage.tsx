@@ -148,11 +148,13 @@ export default function TaskListPage() {
   const [candidateKeyword, setCandidateKeyword] = useState('')
 
   const { oaTaskId } = useParams()
+  const planTask = searchParams.get('planTask')
+  const taskId = oaTaskId ?? (planTask && /^[1-9]\d*$/.test(planTask) && Number.isSafeInteger(Number(planTask)) ? planTask : null)
   const query = useQuery({
-    ...(oaTaskId ? { gcTime: 0, retry: false } : {}),
-    queryKey: ['tasks', { oaTaskId, handover, mine, status, overdue, page, pageSize }],
-    queryFn: async () => oaTaskId
-      ? { items: [await getTask(Number(oaTaskId), true)], total: 1, page: 1, page_size: 1 }
+    ...(taskId ? { gcTime: 0, retry: false } : {}),
+    queryKey: ['tasks', { taskId, oaTaskId, handover, mine, status, overdue, page, pageSize }],
+    queryFn: async () => taskId
+      ? { items: [await getTask(Number(taskId), Boolean(oaTaskId))], total: 1, page: 1, page_size: 1 }
       : listTasks({
       ...(handover ? { handover: true } : { mine, status, overdue: overdue || undefined }),
       page,
@@ -160,7 +162,9 @@ export default function TaskListPage() {
     }),
   })
 
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ['tasks'] })
+  const refresh = () => Promise.all(['tasks', 'sales-plans', 'dashboard-tasks', 'dashboard-summary'].map(
+    key => queryClient.invalidateQueries({ queryKey: [key] }),
+  ))
 
   const candidatesQuery = useQuery({
     queryKey: ['task-handover-candidates', candidateKeyword],
@@ -585,7 +589,7 @@ export default function TaskListPage() {
 
       {/* 只有几行任务时，卡片不该被拉满整屏（详见 .card-block.auto-height） */}
       <SectionCard className={(query.data?.items?.length ?? 0) <= 8 ? 'auto-height' : undefined}>
-        {oaTaskId ? <div className="toolbar">
+        {taskId ? <div className="toolbar">
           <Link to="/tasks">返回销售任务</Link>
           {query.isError && <span role="alert">任务不可用，请核对任务归属或访问权限</span>}
         </div> : <div className="toolbar">
@@ -690,7 +694,7 @@ export default function TaskListPage() {
             const employee = query.data?.items.find((row) => `employee-${row.handover_from_user_id}` === key)
             return <span>原负责人 · {employee?.handover_from_user_name ?? `员工编号 ${employee?.handover_from_user_id}`}</span>
           } : undefined}
-          dataSource={oaTaskId && query.isError ? [] : query.data?.items ?? []}
+          dataSource={taskId && query.isError ? [] : query.data?.items ?? []}
           loading={query.isLoading}
           rowKey="id"
           empty={emptyNode(query, {

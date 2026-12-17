@@ -2,13 +2,16 @@
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 
+from pydantic import ValidationError
 from sqlalchemy import select
 
+from app.core.draft_visibility import draft_scope
 from app.core.data_scope import scoped_owner_ids
 from app.modules.order.jst_order_read import assigned_orders_stmt, service_kind
 from app.modules.order.jst_order_store import JstOrder
 from app.modules.quote.model import QuoteItem, QuoteVersion
 from app.modules.quote.service import get_visible_quote
+from app.modules.quote.version_lines import sku_groups, unmatched_reason
 from app.modules.shipment.model import JstShipment
 
 from .handoff_models import CommercialLine, Comparison, Cost, Fulfillment, Portion
@@ -20,17 +23,72 @@ class MissingEvidence(ValueError):
 
 async def quote_comparison(session, *, user, quote_id, base_version, current_version, revision, as_of,
                            process_refs=None):
+    quote, rows = await _quote_rows(session, user, quote_id, base_version, current_version)
+    if (len(rows) != 2 or [v.version_no for v, _ in rows] != [base_version, current_version]
+            or rows[1][0].id != quote.current_version_id or base_version >= current_version):
+        raise MissingEvidence("需要历史版本与当前版本各一条可定位的报价明细")
+    return _compare_pair(quote.quote_no, rows, base_version, current_version, revision, as_of, process_refs)
+
+
+async def _quote_rows(session, user, quote_id, base_version, current_version):
     if not user.has("quote:view") or not user.has("price:manage"):
         raise PermissionError("缺少报价或成本权限")
     quote = await get_visible_quote(session, user, quote_id)
     rows = (await session.execute(
         select(QuoteVersion, QuoteItem).join(QuoteItem, QuoteItem.quote_version_id == QuoteVersion.id)
-        .where(QuoteVersion.quote_id == quote.id,
+        .where(QuoteVersion.quote_id == quote.id, draft_scope(QuoteVersion, user.id),
                QuoteVersion.version_no.in_([base_version, current_version]))
         .order_by(QuoteVersion.version_no, QuoteItem.id))).all()
-    if (len(rows) != 2 or [v.version_no for v, _ in rows] != [base_version, current_version]
-            or rows[1][0].id != quote.current_version_id or base_version >= current_version):
-        raise MissingEvidence("需要历史版本与当前版本各一条可定位的报价明细")
+    if any(v.currency != "CNY" for v, _ in rows):
+        raise ValueError("仅支持人民币")
+    return quote, rows
+
+
+@dataclass(frozen=True)
+class LineReview:
+    base_ids: tuple[int, ...]
+    current_ids: tuple[int, ...]
+    comparison: Comparison | None
+    reason: str | None
+
+
+async def quote_line_reviews(session, *, user, quote_id, base_version, current_version,
+                             revision, as_of, process_refs=None):
+    """内部逐项核对。多行不写入按报价版本唯一的单商品归档。"""
+    quote, rows = await _quote_rows(session, user, quote_id, base_version, current_version)
+    versions = {v.version_no: v for v, _ in rows}
+    if (base_version >= current_version or base_version not in versions
+            or current_version not in versions or versions[current_version].id != quote.current_version_id):
+        raise MissingEvidence("需要历史版本和当前版本的报价明细")
+    before = [i for v, i in rows if v.version_no == base_version]
+    after = [i for v, i in rows if v.version_no == current_version]
+    reviews = []
+    for left, right in sku_groups(before, after).values():
+        reason = unmatched_reason(left, right)
+        comparison = None
+        if not reason:
+            try:
+                comparison = _compare_pair(quote.quote_no,
+                    [(versions[base_version], left[0]), (versions[current_version], right[0])],
+                    base_version, current_version, revision, as_of, process_refs)
+                reason = comparison.reason
+            except MissingEvidence as exc:
+                reason = str(exc)
+            except ValidationError as exc:
+                if exc.title != Cost.__name__:
+                    raise
+                reason = "商品或成本凭证格式无效"
+        reviews.append(LineReview(tuple(i.id for i in left), tuple(i.id for i in right),
+                                  comparison, reason))
+    for v, item in rows:
+        if not item.sku_id or item.inquiry_id:
+            old = v.version_no == base_version
+            reviews.append(LineReview((item.id,) if old else (), () if old else (item.id,),
+                                      None, "缺少可核对的标准商品"))
+    return reviews
+
+
+def _compare_pair(quote_no, rows, base_version, current_version, revision, as_of, process_refs):
     costs = []
     for version, item in rows:
         if version.currency != "CNY":
@@ -61,7 +119,7 @@ async def quote_comparison(session, *, user, quote_id, base_version, current_ver
     else:
         for cost, item in zip(costs, (left, right)):
             cost.evidence_refs.append(process_refs[item.id])
-    return Comparison(quote_ref=quote.quote_no, base_version=base_version,
+    return Comparison(quote_ref=quote_no, base_version=base_version,
         current_version=current_version, revision=revision, as_of=as_of, base=costs[0],
         current=costs[1], comparable=reason is None, reason=reason)
 

@@ -174,6 +174,9 @@ app.include_router(pricing_router, prefix=settings.api_prefix)
 # 否则会被动态路由抢先匹配（这个坑在 /customers/export 上踩过两次）
 app.include_router(logistics_router, prefix=settings.api_prefix)
 app.include_router(quote_router, prefix=settings.api_prefix)
+if settings.costing_enabled:
+    from app.modules.quote.costing_router import router as costing_router
+    app.include_router(costing_router, prefix=settings.api_prefix)
 # 回收站：跨模块的"看被删的 + 捡回来"。前缀独立（/recycle-bin），
 # 不会和任何 /xxx/{id} 动态路由抢匹配。
 app.include_router(recycle_router, prefix=settings.api_prefix)

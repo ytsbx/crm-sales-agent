@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import json_safe
 from app.core.textfit import fit_column
+from .version_lines import sku_groups, unmatched_reason
 from app.core.draft_visibility import draft_reader, ensure_draft_access, private_draft
 from app.core.errors import AppError, ErrorCode
 from app.core.money import line_amount, exact_decimal_text
@@ -3015,13 +3016,26 @@ async def version_comparison(session: AsyncSession, quote_id: int, *,
     for previous, current, previous_version, current_version in zip(
         rows, rows[1:], versions, versions[1:], strict=False
     ):
-        # No NULL/int sorting and no collapse of custom or repeated-SKU lines.
-        # Stable source ids match cloned versions; repeated source lines are paired
-        # in their preserved id/order sequence, rather than overwritten in a dict.
+        groups = sku_groups(items_by_version.get(previous["version_id"], []),
+                            items_by_version.get(current["version_id"], []))
+        changes: list[dict] = []
+        ambiguous = set()
+        for sku, (left, right) in groups.items():
+            if len(left) > 1 or len(right) > 1:
+                ambiguous.add(sku)
+                item = (right or left)[0]
+                changes.append({
+                    "sku_id": sku, "sku_name": item.sku_name_snapshot or item.sku_code_snapshot,
+                    "field": "unmatched", "reason": unmatched_reason(left, right),
+                    "before": None, "after": None,
+                })
+
         def index_items(version_id):
             result, occurrences = {}, {}
             for item in items_by_version.get(version_id, []):
-                if item.sku_id is not None:
+                if item.sku_id is not None and not item.inquiry_id:
+                    if item.sku_id in ambiguous:
+                        continue
                     identity = ("sku", item.sku_id)
                 elif item.inquiry_id is not None:
                     identity = ("custom", item.inquiry_id)
@@ -3035,7 +3049,6 @@ async def version_comparison(session: AsyncSession, quote_id: int, *,
             return result
         prev_items = index_items(previous["version_id"])
         curr_items = index_items(current["version_id"])
-        changes: list[dict] = []
         for identity in sorted(set(prev_items) | set(curr_items)):
             before = prev_items.get(identity)
             after = curr_items.get(identity)

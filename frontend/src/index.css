@@ -12299,3 +12299,9 @@ table:not(.semi-table) td.cell-right {
   .margin-summary { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .workbench-stale-item { flex-direction: column; align-items: flex-start; }
 }
+
+.contribution-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.contribution-controls .margin-views { flex-wrap: wrap; }
+.contribution-controls .semi-select { min-width: 96px; }
+.margin-grid a { color: var(--semi-color-primary); font-weight: 500; }
+.margin-grid a:hover { text-decoration: underline; }

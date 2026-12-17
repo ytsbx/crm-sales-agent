@@ -35,7 +35,7 @@ export type QuoteStage =
   | 'sent'        // 等客户答复
   | 'accepted'    // 客户已接受
   | 'declined'    // 客户拒绝（终态）
-  | 'converted'   // 已转订单（终态）
+  | 'converted'   // 已关联订单（终态）
 
 export interface QuoteTodoInput {
   itemCount: number
@@ -79,7 +79,7 @@ export const STAGE_LABEL: Record<QuoteStage, string> = {
   sent: '等客户答复',
   accepted: '客户已接受',
   declined: '客户已拒绝',
-  converted: '已转订单',
+  converted: '已关联订单',
 }
 
 /** 阶段顺序（用于"第几步 / 共几步"与进度感）；终态不进进度条。 */

@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Banner, Button, Table } from '@douyinfe/semi-ui'
 
 import './jst-orders.css'
+import { useJstReceivables } from './JstReceivables'
 import JstQuoteLink from './JstQuoteLink'
 import PageHeader from '../../shared/components/PageHeader'
 import SectionCard from '../../shared/components/SectionCard'
@@ -157,6 +158,11 @@ export default function JstOrderDetailPage() {
     refetchOnWindowFocus: false,
   })
 
+  const root = detail.data?.order_id
+  const showPayment = Boolean(root && can('payment:view') && !detail.data?.order_snapshot_restricted)
+  const bills = useJstReceivables(root ?? '', 1, showPayment)
+  const bill = showPayment ? bills.data?.items.find(row => row.jst_order_id === root) : undefined
+
   if (detail.isLoading) {
     return <div className="jst-order-detail-page"><SectionCard><p className="jst-orders-muted">加载中…</p></SectionCard></div>
   }
@@ -195,7 +201,7 @@ export default function JstOrderDetailPage() {
           <div><span>业务员</span><strong>{order.salesperson_name || '待确认'}</strong></div>
           <div><span>整单应付</span><strong>{order.amount == null ? '待核实' : money(order.amount)}</strong></div>
           <div><span>聚水潭实付（参考）</span><strong>{money(order.paid_amount)}</strong>
-            {can('payment:view') && <Link to={`/receivables?order=${order.order_id}`}>查待收</Link>}
+            {can('payment:view') && <Link to={`/receivables?order=${order.order_id}`}>{bill?.payment_status ?? '查待收'}</Link>}
           </div>
           {order.status && <div><span>订单状态</span>
             <StatusDot label={ORDER_STATUS[order.status] ?? order.status} tone={ORDER_TONE[order.status]} />

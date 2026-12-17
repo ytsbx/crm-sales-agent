@@ -1,4 +1,5 @@
-import { getCustomerMargin, type MarginRow, getDashboardSummary, getDashboardTrend } from '../../shared/api/analytics'
+import { detailFields, downloadContribution } from './contributionCsv'
+import { type ContributionDetailItem, getContributionDetail, type ContributionRow, getCustomerMargin, type MarginRow, getDashboardSummary, getDashboardTrend } from '../../shared/api/analytics'
 import { customerLevelLabel } from '../../shared/customer-level'
 import SurveyResultsPanel from '../satisfaction/SurveyResultsPanel'
 import SalesPlanningPage from './SalesPlanningPage'
@@ -7,7 +8,7 @@ import { useAuthStore } from '../../shared/store/auth'
 import { useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Button, DatePicker, Select, Table } from '@douyinfe/semi-ui'
+import { Button, DatePicker, Modal, Select, Table } from '@douyinfe/semi-ui'
 
 import { formatBeijingDate } from '../../shared/beijing-time'
 import { formatMoney } from '../../shared/components/money'
@@ -102,29 +103,100 @@ function ReportSection({ title, note, children, extra, id, query }: {
   )
 }
 
-const marginViews = { by_customer: '客户', by_owner: '业务员', by_shipment: '单据' } as const
+const marginViews = { contribution: '客户贡献', by_customer: '客户毛利', by_owner: '业务员', by_shipment: '单据' } as const
 type MarginView = keyof typeof marginViews
 
+function ContributionDrill({ id, start, end, close }: {
+  id: number; start: string; end: string; close: () => void
+}) {
+  const userId = useAuthStore(state => state.user?.id)
+  const query = useQuery({
+    queryKey: ['customer-contribution', userId, id, start, end],
+    queryFn: () => getContributionDetail(id, start, end),
+    gcTime: 0,
+    retry: false,
+  })
+  const detail = query.data
+  return <Modal visible title="客户贡献明细" width="min(1180px, 96vw)" footer={null} onCancel={close}>
+    {readIssue(query) ?? (detail && <>
+      <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 16 }}>
+        <strong>{detail.customer.name} · #{id}</strong>
+        <Link to={`/customers/${id}`}>客户档案 →</Link>
+        <span style={{ color: 'var(--crm-text-3)' }}>{start} 至 {end} · {detail.items.length} 张出库单</span>
+        {detail.items.length > 0 && <Button size="small" style={{ marginLeft: 'auto' }}
+          onClick={() => downloadContribution(detail)}>导出本期明细</Button>}
+      </div>
+      <Table<ContributionDetailItem> size="small" rowKey="io_id" dataSource={detail.items}
+        scroll={{ x: 1090, y: '52vh' }} pagination={{ pageSize: 15, hideOnSinglePage: true }}
+        empty="本期暂无出库明细" columns={detailFields.map(([dataIndex, title], index) => ({
+          title, dataIndex, width: index === 0 ? 170 : index < 3 ? 130 : 110,
+          align: index < 3 ? 'left' : 'right',
+          render: (v: string | null) => index < 3 ? v ?? '—' : v == null
+            ? <span className="margin-pending">待核实</span> : formatMoney(v, 'CNY'),
+        }))} />
+    </>)}
+  </Modal>
+}
+
 function CustomerMargin() {
-  const [view, setView] = useState<MarginView>('by_customer')
+  const [drill, setDrill] = useState<{ id: number; start: string; end: string } | null>(null)
+  const [view, setView] = useState<MarginView>('contribution')
+  const [period, setPeriod] = useState('本月')
   const today = formatBeijingDate(new Date())
-  const start = today.slice(0, 8) + '01'
+  const month = Number(today.slice(5, 7))
+  const firstMonth = period === '本年' ? 1 : period === '本季度' ? month - (month - 1) % 3 : month
+  const start = today.slice(0, 5) + String(firstMonth).padStart(2, '0') + '-01'
   const query = useQuery({
     queryKey: ['customer-margin', start, today],
     queryFn: () => getCustomerMargin(start, today),
   })
   const report = query.data
+  const contribution = report?.contribution
+  const rate = (value: string | null) => value == null ? '—' : (Number(value) * 100).toFixed(2) + '%'
   const assessment = view === 'by_owner' && report?.owner_missing_margin_count != null
-  const amount = (value: number | null) => value == null
+  const amount = (value: number | string | null) => value == null
     ? <span className="margin-pending">待核实</span> : formatMoney(value, 'CNY')
   return (
-    <ReportSection title="本月毛利与新客户" note={assessment ? '质量问题、供应商补发产生的补换货商品成本及运费由公司承担，退款仍冲减原销售额' : report?.note} query={query}
-      extra={<div className="margin-views" role="group" aria-label="查看毛利">
+    <ReportSection title="客户贡献与毛利" note={view === 'contribution'
+      ? '按出库建单日统计，含待出库，销售净额已扣确认退款。占比以可见范围全部销售净额为基数，含未关联订单。期内复购为本期净额为正的不同订单除首单外的次数，退款率为退款额除以退款前销售额'
+      : assessment ? '质量问题、供应商补发产生的补换货商品成本及运费由公司承担，退款仍冲减原销售额' : report?.note} query={query}
+      extra={<div className="contribution-controls">
+        <Select aria-label="统计期间" value={period} onChange={value => setPeriod(String(value))}
+          optionList={['本月', '本季度', '本年'].map(value => ({ value, label: value }))} />
+        <div className="margin-views" role="group" aria-label="查看毛利">
         {(Object.keys(marginViews) as MarginView[]).map(key =>
           <button type="button" key={key} aria-pressed={view === key}
-            onClick={() => setView(key)}>按{marginViews[key]}</button>)}
+            onClick={() => setView(key)}>{marginViews[key]}</button>)}
+        </div>
       </div>}>
-      {report && <>
+      {drill && <ContributionDrill {...drill} close={() => setDrill(null)} />}
+      {report && view === 'contribution' && (contribution ? <>
+        <dl className="margin-summary">
+          <div><dt>销售净额</dt><dd>{amount(contribution.total)}</dd></div>
+          <div><dt>已关联客户</dt><dd>{contribution.rows.length} 家</dd></div>
+          <div><dt>未关联销售净额</dt><dd>{amount(contribution.unassigned)}</dd></div>
+          <div><dt>已确认退款</dt><dd>{amount(report.refund_total)}</dd></div>
+        </dl>
+        {Number(contribution.restricted) !== 0 && <p>客户档案不可见的销售净额 {amount(contribution.restricted)}</p>}
+        {report.missing_created_count > 0 && <p>另有 {report.missing_created_count} 张出库单缺少建单日期，暂未计入</p>}
+        {contribution.total == null && <p>部分订单金额待核实，暂不显示贡献占比</p>}
+        <div className="margin-grid">
+          <Table<ContributionRow> rowKey="customer_id" key={start} size="small" scroll={{ x: 930 }}
+            pagination={{ pageSize: 10, hideOnSinglePage: true }} dataSource={contribution.rows}
+            empty="本期暂无已关联的客户订单" columns={[
+              { title: '客户', dataIndex: 'name', width: 240, fixed: 'left', render: (name: string, row) =>
+                row && <button type="button" className="crm-text-action" style={{ color: 'var(--crm-primary)' }}
+                  onClick={() => setDrill({ id: row.customer_id, start, end: today })}>{name} · #{row.customer_id}</button> },
+              { title: '销售净额', dataIndex: 'net_sales', align: 'right', render: amount },
+              { title: '贡献占比', dataIndex: 'share', align: 'right', render: rate },
+              { title: '已核毛利', dataIndex: 'gross', align: 'right', render: amount },
+              { title: '期内复购', dataIndex: 'period_repeats', align: 'right', render: v => v ?? '—' },
+              { title: '退款金额', dataIndex: 'refund', align: 'right', render: amount },
+              { title: '退款率', dataIndex: 'refund_rate', align: 'right', render: rate },
+            ]} />
+        </div>
+      </> : <p>暂无客户贡献数据</p>)}
+      {report && view !== 'contribution' && <>
         <dl className="margin-summary">
           <div><dt>出库单</dt><dd>{report.shipment_count.toLocaleString('zh-CN')} 张</dd></div>
           <div><dt>新客户</dt><dd>{report.new_customer_count} 家</dd></div>
@@ -136,7 +208,7 @@ function CustomerMargin() {
           <Table<MarginRow> key={view} size="small" scroll={{ x: 900 }}
             dataSource={report[view].map((row, key) => ({ ...row, key }))}
             pagination={{ pageSize: 10, hideOnSinglePage: true }}
-            empty="本月暂无记录"
+            empty="本期暂无记录"
             columns={[
               { title: marginViews[view], dataIndex: 'name', width: 220, fixed: 'left' },
               { title: '销售额', dataIndex: 'sales', align: 'right', render: amount },

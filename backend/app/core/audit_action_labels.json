@@ -32,6 +32,8 @@
   "convert": "线索转化",
   "copy_items": "复制明细",
   "copy_version": "复制版本",
+  "costing_confirm": "确认核价单",
+  "costing_save": "保存核价草稿",
   "cost_refresh": "更新草稿成本",
   "create": "创建",
   "create_item": "新增明细",

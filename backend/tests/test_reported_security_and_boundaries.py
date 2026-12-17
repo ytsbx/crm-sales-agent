@@ -188,3 +188,17 @@ async def test_price_permission_writes_share_one_role_and_reject_legacy_duplicat
         await router.upsert_price_permission(88, PricePermissionUpdate(), REQ, actor, session)
     assert error.value.http_status == 409
     assert raw.query(PricePermission).filter_by(role_id=88).count() == 2
+
+
+@pytest.mark.anyio
+async def test_duplicate_sku_does_not_hide_unique_price_change(case):
+    raw, session = case
+    for version, skus in [(1, [1, 1, 2]), (2, [2, 1])]:
+        for sku in skus:
+            raw.add(QuoteItem(quote_version_id=version, sku_id=sku, sku_name_snapshot=f'SKU{sku}',
+                              quantity=D(1), quoted_price=D(version), cost_snapshot=D(1)))
+    raw.commit()
+    result = await quotes.version_comparison(session, 1)
+    changes = result['diffs'][0]['changes']
+    assert [(c['sku_id'], c['field']) for c in changes] == [(1, 'unmatched'), (2, 'quoted_price')]
+    assert '无法唯一对应' in changes[0]['reason']

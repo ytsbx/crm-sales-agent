@@ -129,6 +129,7 @@ async def main():
     cli.add_argument("--through", type=date.fromisoformat, help="历史补查截止日（含），默认昨天，沿用日常回扫天数")
     cli.add_argument("--verify-window", action="store_true")
     args = cli.parse_args()
+    started = time.monotonic()
     if args.verify_window and (args.through or args.verify is not None or args.plan):
         cli.error("只读核验只能使用日常窗口")
     readonly = args.verify_window or args.verify is not None
@@ -166,9 +167,10 @@ async def main():
         if not (readonly or args.plan or args.through):
             from jst_paid_preflight import refresh_receivable_evidence, refresh_split_tracking
             from app.modules.order.jst_order_read import service_order_filter
-            # Include older unresolved shipments so an outage does not age them out.
+            # Keep the evidence query inside the same window as the daily export.
             async with SessionLocal() as session:
                 history = set((await session.scalars(select(JstShipment.o_id).where(
+                    JstShipment.io_date >= business_day_start(lower.year, lower.month, lower.day),
                     JstShipment.io_date < business_day_start(end.year, end.month, end.day),
                     JstShipment.status == "Confirmed", JstShipment.o_id.is_not(None),
                     (~service_order_filter(JstShipment.order_type) | JstShipment.order_type.contains('补发订单')),
@@ -194,6 +196,10 @@ async def main():
         batches = deque()
         deferred = 0
         while groups or batches:
+            # Leave time for the final export and the sales/cost checks.
+            if not (readonly or args.plan) and time.monotonic() - started >= 30 * 60:
+                print("补查达到时间预算，已提交批次保留，剩余按缺额续查", flush=True)
+                break
             if not batches:
                 if args.verify_window:
                     check_probe_time(now_business().hour)

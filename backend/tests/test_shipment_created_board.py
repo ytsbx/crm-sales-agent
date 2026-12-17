@@ -335,3 +335,91 @@ async def test_margin_same_confirmed_refund_as_board_and_scope(board):
     assert {r["name"]: r["cost"] for r in combined["by_shipment"]} == {"10": 20, "12": 30}
     assert combined["by_owner"][0]["sales"] == 100
     assert combined["by_owner"][0]["gross"] is None
+
+
+@pytest.mark.anyio
+async def test_customer_contribution_uses_net_original_order_and_scope(board):
+    from app.modules.analytics.customer_margin import margin_report
+    from app.modules.customer.model import Customer, CustomerFollower
+    from app.modules.order.jst_after_sales import import_after_sales
+    from app.modules.shipment.model import JstFreightBill
+
+    db, session = board
+    for model in (CustomerFollower, JstFreightBill):
+        model.__table__.create(db.get_bind(), checkfirst=True)
+    db.add_all([Customer(id=18, name="同名", pool_status="public"), Customer(id=19, name="同名")])
+    for oid, due, parent in [(100, 200, None), (101, 200, 100), (102, 50, None),
+                             (103, 100, None), (104, 60, None)]:
+        payload = {"amount": str(due)}
+        if parent:
+            payload["original_order_id"] = parent
+        db.add(JstOrder(order_id=oid, ordered_at=DAY8, synced_at=NOW, payload=payload))
+    db.commit()
+    for oid, cid in [(100, 18), (101, 18), (102, 18), (103, 19), (104, None)]:
+        ship = await _seed(db, session, oid, owner=8, o_id=oid)
+        ship.customer_id = cid
+        db.commit()
+    refund = dict(case_id="71", order_id="101", type="仅退款", status="Confirmed", refund_amount="10")
+    for _ in range(2):
+        await import_after_sales(session, [refund], captured_at=NOW+timedelta(days=35))
+    db.commit()
+
+    async def run(user):
+        report = await margin_report(session, date_from=DAY8.date(), date_to=DAY8.date(), user=user)
+        return report["contribution"]
+
+    data = await run(viewer())
+    assert Decimal(data["total"]) == 400
+    assert Decimal(data["unassigned"]) == 60
+    assert [r["customer_id"] for r in data["rows"]] == [18, 19]
+    lead = data["rows"][0]
+    assert Decimal(lead["net_sales"]) == 240 and Decimal(lead["share"]) == Decimal("0.6")
+    assert lead["period_repeats"] == 1 and Decimal(lead["refund_rate"]) == Decimal("0.04")
+    assert lead["gross"] is None
+    actor = CurrentUser(User(id=8, username="sales", name="成员"), {"customer:view"}, [], "self")
+    scoped = await run(actor)
+    assert [r["customer_id"] for r in scoped["rows"]] == [18]
+    assert Decimal(scoped["restricted"]) == 100
+    report = await margin_report(session, date_from=DAY8.date(), date_to=DAY8.date(), user=actor)
+    assert [r["sales"] for r in report["by_customer"] if r["name"] == "未归属"] == [60]
+    assert [r["sales"] for r in report["by_customer"] if r["name"] == "客户档案不可见"] == [100]
+    async def drill(cid, user=actor):
+        return await margin_report(session, date_from=DAY8.date(), date_to=DAY8.date(),
+                                   user=user, customer_id=cid)
+
+    details = await drill(18)
+    assert details["customer"] == {"id": 18, "name": "同名"}
+    assert {r["io_id"] for r in details["items"]} == {"100", "101", "102"}
+    assert sum(Decimal(r["net_sales"]) for r in details["items"]) == Decimal(lead["net_sales"])
+    assert sum(Decimal(r["refund"]) for r in details["items"]) == 10
+    assert all(r["gross"] is None for r in details["items"])
+    assert (await drill(19, viewer()))["items"][0]["order_id"] == "103"
+    for cid in (19, 98765):
+        with pytest.raises(AppError) as err:
+            await drill(cid)
+        assert err.value.http_status == 404
+    with pytest.raises(AppError):
+        await drill(18, CurrentUser(User(id=8, username="sales", name="成员"), set(), [], "self"))
+    db.get(JstOrder, 104).payload = {"unsupported_currency": True}
+    db.commit()
+    partial = await run(viewer())
+    assert partial["total"] is None and all(r["share"] is None for r in partial["rows"])
+
+
+@pytest.mark.anyio
+async def test_drill_covers_more_than_fifty_but_not_other_days(board):
+    from app.modules.analytics.customer_margin import margin_report
+    from app.modules.customer.model import Customer
+    from app.modules.shipment.model import JstFreightBill
+    db, session = board
+    JstFreightBill.__table__.create(db.get_bind(), checkfirst=True)
+    db.add(Customer(id=22, name="大客户"))
+    for i in range(1, 53):
+        ship = await _seed(db, session, i, o_id=1000+i,
+                           created="2026-12-09 00:00:00" if i == 52 else "2026-12-08 23:59:59")
+        ship.customer_id = 22
+    db.commit()
+    result = await margin_report(session, date_from=DAY8.date(), date_to=DAY8.date(),
+                                 user=viewer(), customer_id=22)
+    assert len(result["items"]) == 51
+    assert all(r["created"].startswith("2026-12-08") for r in result["items"])

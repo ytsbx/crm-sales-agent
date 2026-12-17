@@ -33,8 +33,9 @@ NOW = datetime(2026, 12, 9, 6, 0, tzinfo=UTC)
 
 @pytest.fixture
 def ledger():
+    from app.modules.integration.model import ExternalRecord
     engine = make_engine()
-    for model in (JstShipment, JstShipmentItem, JstBuyerLink, JstDrpLink, JstDrpPartner,
+    for model in (ExternalRecord, JstShipment, JstShipmentItem, JstBuyerLink, JstDrpLink, JstDrpPartner,
                   JstSalesLink, JstShipmentPriceChange, ExternalSyncWatermark, IntegrationLog, AuditLog):
         model.__table__.create(engine, checkfirst=True)
     from app.modules.order.model import SalesOrder

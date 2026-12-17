@@ -69,6 +69,7 @@ class Settings(BaseSettings):
     deepseek_model: str = "deepseek-chat"
     # ---- 定时任务调度（公海回收 / 自动任务规则的每日自动执行）----
     # scheduler_enabled=False 可整体关掉（例如多实例部署时只让一台跑）
+    costing_enabled: bool = False
     scheduler_enabled: bool = False
     # 可只开启审批回收，不同时启动公海回收、任务扫描等其它周期任务。
     scheduler_oa_sync_enabled: bool = False

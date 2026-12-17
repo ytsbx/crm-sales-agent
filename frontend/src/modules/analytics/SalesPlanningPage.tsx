@@ -149,7 +149,9 @@ export default function SalesPlanningPage() {
           <div className="sales-plan-snapshots">{Object.entries(plan.target_snapshot).map(([month, snapshot]) => <span key={month}>{month}：目标 {cny(snapshot.target_amount)} · 生成时已知 {cny(snapshot.known_amount)}{!snapshot.complete ? '（待补齐）' : ''}</span>)}</div>
           <ol className="sales-plan-items">{plan.items.map(item => <li key={item.id}>
             <span className="sales-plan-day">{item.due_date.slice(5)}</span><div><strong>{item.title}</strong><p>{item.reason}</p></div>
-            {item.task_id ? <Link to="/tasks">{taskLabels[item.task_status ?? ''] ?? '查看任务'}</Link> : <span>待审核派发</span>}
+            {item.restricted || item.task_status === 'unavailable' ? <span>任务不可用</span> : item.task_id
+              ? <Link to={`/tasks?planTask=${item.task_id}`}>{taskLabels[item.task_status ?? ''] ?? '查看任务'} →</Link>
+              : <span>待审核派发</span>}
           </li>)}</ol>
           <div className="sales-plan-card-actions">
             {can('task:manage') && (plan.status === 'draft' || (plan.status === 'pending' && manager)) && <Button onClick={() => setEditor({ plan, items: plan.items.map(item => ({ ...item })) })}>编辑计划</Button>}

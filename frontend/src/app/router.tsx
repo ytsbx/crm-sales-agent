@@ -24,6 +24,8 @@ const CustomerDetailPage = lazyPage(() => import('../modules/customer/CustomerDe
 const DuplicateCasePage = lazyPage(() => import('../modules/customer/DuplicateCasePage'))
 const LeadListPage = lazyPage(() => import('../modules/lead/LeadListPage'))
 const QuoteListPage = lazyPage(() => import('../modules/quote/QuoteListPage'))
+const CostingPage = import.meta.env.VITE_COSTING_ENABLED === 'true'
+  ? lazyPage(() => import('../modules/quote/CostingPage')) : null
 const QuoteDetailPage = lazyPage(() => import('../modules/quote/QuoteDetailPage'))
 const ApprovalPage = lazyPage(() => import('../modules/approval/ApprovalPage'))
 const OrderListPage = lazyPage(() => import('../modules/order/OrderListPage'))
@@ -100,6 +102,7 @@ export const router = createBrowserRouter([
         path: 'quotes',
         element: <QuoteListPage />,
       },
+      ...(CostingPage ? [{ path: 'costing/:kind/:parent/:item', element: <CostingPage /> }] : []),
       { path: 'quotes/:id', element: <QuoteDetailPage /> },
       { path: 'approvals', element: <ApprovalPage /> },
       {

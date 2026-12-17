@@ -42,6 +42,7 @@ const APPROVAL_LABEL: Record<string, string> = {
 }
 
 const DIFF_LABEL: Record<string, string> = {
+  unmatched: '无法对比',
   added: '新增 SKU',
   removed: '移除 SKU',
   quantity: '数量',
@@ -364,7 +365,9 @@ export default function WhatIfPanel({ quoteId, versionId, items }: Props) {
                     >
                       {DIFF_LABEL[change.field] ?? change.field}
                       {change.sku_name ? `·${change.sku_name}` : ''}：
-                      {change.before_exact ?? change.before ?? '-'} → {change.after_exact ?? change.after ?? '-'}
+                      {change.field === 'unmatched' ? change.reason : (
+                        <>{change.before_exact ?? change.before ?? '-'} → {change.after_exact ?? change.after ?? '-'}</>
+                      )}
                     </span>
                   ))}
                 </div>

@@ -394,7 +394,23 @@ export interface MarginRow {
   margin_rate: number | null
   count: number
 }
+export interface ContributionRow {
+  customer_id: number
+  name: string
+  net_sales: string | null
+  share: string | null
+  gross: string | null
+  refund: string
+  refund_rate: string | null
+  period_repeats: number | null
+}
 export interface MarginReport {
+  contribution?: {
+    total: string | null
+    unassigned: string | null
+    restricted: string | null
+    rows: ContributionRow[]
+  }
   period: { date_from: string; date_to: string }
   missing_margin_count: number
   owner_missing_margin_count?: number
@@ -410,4 +426,33 @@ export interface MarginReport {
 }
 export function getCustomerMargin(dateFrom: string, dateTo: string) {
   return api.get<MarginReport>('/customer-margin', { date_from: dateFrom, date_to: dateTo })
+}
+
+export interface ContributionDetailItem {
+  io_id: string
+  order_id: string | null
+  created: string
+  sales: string | null
+  refund: string
+  net_sales: string | null
+  cost: string | null
+  freight: string | null
+  gross: string | null
+}
+
+export interface ContributionDetail {
+  period: { date_from: string; date_to: string }
+  customer: { id: number; name: string }
+  items: ContributionDetailItem[]
+}
+
+export async function getContributionDetail(customerId: number, start: string, end: string) {
+  const data = await api.get<ContributionDetail>('/customer-margin', {
+    date_from: start, date_to: end, customer_id: customerId,
+  })
+  if (data.customer?.id !== customerId || data.period?.date_from !== start ||
+      data.period?.date_to !== end || !Array.isArray(data.items)) {
+    throw new Error('客户或统计期间不一致')
+  }
+  return data
 }

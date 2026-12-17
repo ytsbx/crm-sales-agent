@@ -19,6 +19,8 @@ interface JstReceivable {
   customer_name: string | null
   confirmed_batches: number
   amount: string | null
+  payment_status: string
+  confirmed_refund: string | null
   received_amount: string | null
   received_source: 'jst_legacy_sandbox' | 'jst_legacy_readonly' | 'jst_supply_export' | null
   jst_paid_amount: string | null
@@ -41,6 +43,16 @@ const RECEIVED_LABEL = {
 const receivedLabel = (row?: JstReceivable) =>
   row?.received_source ? RECEIVED_LABEL[row.received_source] : '已收'
 
+export function useJstReceivables(orderNo: string, page: number, enabled = true) {
+  return useQuery({
+    enabled: enabled,
+    queryKey: ['jst-receivables', orderNo, page],
+    queryFn: () => api.get<PageResult<JstReceivable>>('/receivables/jst', {
+      order_no: orderNo || undefined, page, page_size: 20,
+    }),
+  })
+}
+
 export default function JstReceivables({ canViewOrder }: { canViewOrder: boolean }) {
   const [params] = useSearchParams()
   const initial = params.get('order') ?? ''
@@ -48,12 +60,7 @@ export default function JstReceivables({ canViewOrder }: { canViewOrder: boolean
   const [orderNo, setOrderNo] = useState(initial)
   const [page, setPage] = useState(1)
   const [selectedOrder, setSelectedOrder] = useState<string | null>(null)
-  const query = useQuery({
-    queryKey: ['jst-receivables', orderNo, page],
-    queryFn: () => api.get<PageResult<JstReceivable>>('/receivables/jst', {
-      order_no: orderNo || undefined, page, page_size: 20,
-    }),
-  })
+  const query = useJstReceivables(orderNo, page)
   const detail = query.data?.items.find((row) => row.jst_order_id === selectedOrder)
 
   function search() {
@@ -88,6 +95,7 @@ export default function JstReceivables({ canViewOrder }: { canViewOrder: boolean
           render: (value: string | null) => money(value) },
         { title: '待收', dataIndex: 'outstanding_amount', align: 'right',
           render: (value: string | null) => money(value) },
+        { title: '付款状态', dataIndex: 'payment_status', render: (status: string) => status || '—' },
         { title: '数据状态', dataIndex: 'issues', render: (issues: string[], row?: JstReceivable) =>
           issues.length || row?.freight_note
             ? <Button size="small" theme="borderless" type="warning" onClick={() => row && setSelectedOrder(row.jst_order_id)}>查看说明</Button>
@@ -97,8 +105,9 @@ export default function JstReceivables({ canViewOrder }: { canViewOrder: boolean
     {detail && <Modal title={`订单 ${detail.jst_order_id} · 整单应付`} visible footer={null}
       width={Math.min(780, window.innerWidth - 24)} onCancel={() => setSelectedOrder(null)}>
       <p className="workflow-guide">
-        应付 {detail.amount == null ? '待核实' : money(detail.amount)}　{receivedLabel(detail)} {money(detail.received_amount)}　待收 {money(detail.outstanding_amount)}
+        {detail.payment_status}　应付 {detail.amount == null ? '待核实' : money(detail.amount)}　{receivedLabel(detail)} {money(detail.received_amount)}　待收 {money(detail.outstanding_amount)}
       </p>
+      {detail.confirmed_refund && <p>已确认退款 {money(detail.confirmed_refund)}</p>}
       {(detail.order_freight != null || detail.freight_note) && <p className="workflow-guide">
         {detail.quoted_freight != null && <>报价代收运费 {money(detail.quoted_freight)}　</>}
         聚水潭原单运费 {detail.order_freight == null ? '未提供' : money(detail.order_freight)}
