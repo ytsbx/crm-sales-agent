@@ -102,7 +102,8 @@ async def prepare(session, user, quote_id, version_id):
         require(line.quantity > 0 and line.quantity == int(line.quantity) and line.quoted_price > 0,
                 "下单商品数量须为正整数，单价须大于零")
         goods.append({"sku_id": line.sku_code_snapshot, "qty": int(line.quantity), "price": line.quoted_price,
-                      "amount": line_amount(line.quantity, line.quoted_price)})
+                      "amount": line_amount(line.quantity, line.quoted_price),
+                      "name": line.sku_name_snapshot or line.sku_code_snapshot})
     require(goods and sum(item["amount"] for item in goods) + freight + (version.discount_amount or Decimal(0)) == version.total_amount
             and version.total_amount > 0, "商品、运费和优惠与报价应付金额不一致")
     return quote, dict(items=goods, freight=freight, pay_amount=version.total_amount)
@@ -162,7 +163,7 @@ async def submit(session, user, quote_id, version_id, form):
     require(os.access(settings.jst_quote_writer_python, os.X_OK), "聚水潭写单服务尚未就绪")
     so_id = f"CRM-Q{quote_id}-V{version_id}"
     stamp = datetime.now(BUSINESS_TZ).strftime("%Y-%m-%d %H:%M:%S")
-    order = dict(so_id=so_id, shop_id=form.shop_id, order_date=stamp, shop_modified=stamp,
+    order = dict(so_id=so_id, shop_id=int(form.shop_id), order_date=stamp, shop_modified=stamp,
                  shop_status="WAIT_BUYER_PAY", shop_buyer_id=so_id,
                  receiver_name=form.receiver_name, receiver_phone=form.receiver_phone,
                  receiver_state=form.province, receiver_city=form.city, receiver_district=form.district,
