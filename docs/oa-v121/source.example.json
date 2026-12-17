@@ -1,0 +1,15 @@
+{
+  "source": "urn:tongxu:demo:crm",
+  "name": "CRM",
+  "owner_ref": "crm-test-owner",
+  "routes": [{
+    "key": "crm.followup",
+    "object_kind": "crm_task",
+    "action_code": "followup",
+    "scope_ref": "sales",
+    "status_mapping": {"pending":"open","doing":"in_progress","done":"done","cancelled":"cancelled"},
+    "lookup_url": "https://crm-test.example.invalid/integration/v1/tasks/{task_id}",
+    "open_url": "https://crm-test.example.invalid/tasks/{object_id}",
+    "lookup_token_env": "OA_CONNECTOR_LOOKUP_CRM"
+  }]
+}

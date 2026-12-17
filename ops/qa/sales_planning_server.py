@@ -35,7 +35,18 @@ patch.setattr(timebase, 'today_business', lambda: WEEK)
 from app.modules.analytics import service as analytics_service
 patch.setattr(analytics_service, 'today_business', lambda: WEEK)
 settings.agent_commentary_enabled = False
-shipment(raw, 1, amount='123.45')
+from app.modules.shipment.model import JstFreightBill
+from app.modules.notification.model import BusinessEvent
+from app.modules.pricing.model import PricePermission
+from app.modules.sample.model import SampleShipment
+from app.modules.approval.model import ApprovalInstance, ApprovalDefinition
+from app.modules.payment.model import PaymentRecord, ReceivablePlan
+for model in (JstFreightBill, BusinessEvent, PricePermission, SampleShipment, ApprovalInstance,
+              ApprovalDefinition, PaymentRecord, ReceivablePlan):
+    model.__table__.create(raw.get_bind(), checkfirst=True)
+users[1].permissions.add('order:view')
+shipment(raw, 1, amount='123.45').customer_id = 10
+shipment(raw, 3, amount='98.76', created='2026-11-30 16:00:00').customer_id = 10
 shipment(raw, 2, owner=None, amount='50')
 raw.commit()
 

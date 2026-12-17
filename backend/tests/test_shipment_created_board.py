@@ -445,3 +445,49 @@ async def test_daily_snapshot_reuses_amounts_and_rechecks_owner(board, monkeypat
     assert not await service._performance_totals(session, DAY8, DAY9, [1])
     assert await service._performance_totals(session, DAY8, DAY9, [2]) == expected
     assert snap.current(DAY8 - timedelta(days=365), DAY9) is None
+
+
+@pytest.mark.anyio
+async def test_board_root_batches_preserve_global_first_and_refund(board, monkeypatch):
+    from app.modules.order.jst_after_sales import import_after_sales
+
+    db, session = board
+    for oid, payload in [(100, {"amount": "120"}), (101, {"original_order_id": 100}),
+                         (102, {"original_order_id": 100}), (200, {"amount": "70"})]:
+        db.add(JstOrder(order_id=oid, ordered_at=DAY8, synced_at=NOW, payload=payload))
+    db.commit()
+    for io, oid, day in [(1, 102, 9), (2, 200, 9), (3, 101, 8)]:
+        await _seed(db, session, io, o_id=oid, order_type="普通订单,供销Plus",
+                    created=f"2026-12-{day:02} 12:00:00")
+    await import_after_sales(session, [dict(case_id="71", order_id="102", type="仅退款",
+                                           status="Confirmed", refund_amount="10")], captured_at=NOW)
+    db.commit()
+    rows = db.scalars(select(JstShipment)).all()
+    expected = await svc._board_amounts(session, rows)
+    monkeypatch.setattr(svc, "_BOARD_ROOT_BATCH", 1)
+    actual = await svc._board_amounts(session, rows[::-1])
+    assert actual == expected
+    assert sum(actual[0].values()) == 180
+    assert sum(actual[2].values()) == 10
+    assert sum((await svc._board_amounts(session, [r for r in rows if r.o_id != 101]))[0].values()) == 70
+
+
+@pytest.mark.anyio
+async def test_month_query_stays_within_asyncpg_parameter_budget(board):
+    from sqlalchemy.dialects.postgresql.asyncpg import PGDialect_asyncpg
+
+    db, session = board
+    original = session.execute
+    sizes = []
+
+    async def check(stmt):
+        compiled = stmt.compile(dialect=PGDialect_asyncpg(), compile_kwargs={"render_postcompile": True})
+        sizes.append(len(compiled.positiontup))
+        assert sizes[-1] <= 32767
+        return await original(stmt)
+
+    session.execute = check
+    rows = [JstShipment(id=i, o_id=i, order_type="普通订单,供销Plus", status="Confirmed")
+            for i in range(1, 23361)]
+    assert await svc._board_amounts(session, rows) == ({}, {}, {})
+    assert max(sizes) >= len(rows)

@@ -1,0 +1,220 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>定制核价 · 天初 CRM</title>
+<style>
+a{color:#205dda;text-decoration:none}a:hover{text-decoration:underline}*{box-sizing:border-box}body{margin:0;background:#f3f6fb;color:#182d48;font:14px/1.55 system-ui;font-variant-numeric:tabular-nums}
+main{max-width:1310px;margin:auto;padding:32px 3vw}header,footer,.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1,h2,p{margin:0}h1{font-size:24px}h2{font-size:16px}small,p,label{color:#58708c}small{font-size:13px}
+b{font-size:12px;color:#245bd2;background:#e6efff;padding:4px 9px;border-radius:6px;vertical-align:middle}
+section,footer{background:white;border:1px solid #dce5ef;border-radius:14px;margin-top:18px;padding:22px;box-shadow:0 3px 9px #18355905}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;align-items:center}
+strong{display:block;font-size:25px;letter-spacing:-.6px}strong:first-letter{font-size:18px}
+#batch{color:#1857cc}input,select,button{font:inherit;color:inherit;border-radius:7px;padding:8px;border:1px solid #cedaea;background:white;width:100%;min-width:0}
+label input{display:block;color:#182d48;margin-top:4px}button{width:auto;padding:8px 16px;cursor:pointer;color:#155bd7;font-weight:550}
+button:hover{background:#eef5ff}button.primary{background:#205dda;color:white;border-color:transparent}
+:focus-visible{outline:2px solid #478bfd}button:disabled{opacity:.5;cursor:default}
+.scroll{overflow:auto;margin:16px -10px 0}table{width:100%;border-collapse:collapse;min-width:960px;table-layout:fixed}
+th,td{padding:10px 5px;text-align:left;border-bottom:1px solid #edf1f7}th{background:#f5f8fc;color:#556b85;font-weight:550;font-size:13px}
+th:nth-child(3),th:nth-child(8){width:14%}th:nth-child(4),th:last-child{width:6%}
+td input,td select{border-color:#e2e9f3;padding:7px 5px}td button{border:0;padding:5px;color:#657996}
+td button:hover{color:#c22}td:nth-child(n+5):nth-child(-n+7) input{text-align:right}
+:is(#materials,#totals)>div{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid #edf1f7;padding:10px 0}
+:is(#materials,#totals)>div:first-child{margin-top:14px}
+:is(#materials,#totals) span{overflow-wrap:anywhere}
+:is(#materials,#totals) em{font-style:normal;color:#1857cc;font-weight:600;white-space:nowrap}
+#categories{display:flex;flex-wrap:wrap;gap:8px 24px;color:#435b78;margin-top:14px}
+#categories span{font-weight:550}
+#notes{white-space:pre-line;color:#2a527f;background:#f1f7ff;border-radius:8px;padding:12px 16px;margin-top:16px}
+footer{position:sticky;bottom:8px;padding:14px 20px;box-shadow:0 4px 20px #23395712}
+@media(max-width:800px){.grid{grid-template-columns:1fr 1fr}section{padding:16px}strong{font-size:21px}main{padding:18px 12px}}
+section>.bar{margin-bottom:14px}
+@media(max-width:800px){
+.scroll{margin:12px 0 0}table,tbody{display:block;min-width:0}thead{display:none}
+tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;border-top:1px solid #dce5ef;padding:12px 0}
+td{border:none;padding:0;align-self:end}td:before{content:attr(data-label);display:block;color:#58708c;font-size:12px;margin-bottom:4px}
+td:last-child{text-align:right}footer{position:static}
+}
+.confirmed th:last-child,.confirmed td:last-child{display:none}
+.confirmed input,.confirmed select{background:transparent;color:#182d48;opacity:1;-webkit-text-fill-color:#182d48;border-color:transparent;appearance:none;padding-left:0}
+.confirmed footer{position:static;background:transparent;box-shadow:none;border:0;padding:0}
+#forecast{padding:12px 0 0;color:#1857cc}
+#forecast:before{content:"本行用量　";font-weight:600}
+dialog{width:min(480px,94vw);border:0;border-radius:14px;padding:24px;color:inherit;box-shadow:0 16px 50px #172e4e33}
+dialog::backdrop{background:#13284155}
+#reference{border:0;padding:4px 0}
+#notes:empty{display:none}
+#materials:empty{display:none}
+#totals{margin-top:16px}
+.confirmed #purchase{border-color:#aac3eb;padding-left:8px}
+@media(min-width:801px){.grid.singleOnly{grid-template-columns:repeat(3,1fr)}}
+</style>
+<main>
+<header><nav style="width:100%">{{nav}}</nav><div><h1>定制核价　<b>隔离试用</b></h1><p>{{label}}</p></div><small>{{origin}}</small></header>
+<section class="grid">
+<div><small>预计单件成本</small><strong id="single">—</strong></div>
+<div><small>{{batch_label}}</small><strong id="batch">—</strong></div>
+<label>建议单价（元）<input id="price" inputmode="decimal"></label>
+<div><small>核价状态</small><h2 id="status">草稿</h2></div>
+</section>
+<section><div class="bar"><h2>材料与费用</h2><button id="add">＋ 添加明细</button></div>
+<div class="grid">{{purchase}}<label>工艺<input id="process"></label><label>样品轮次<input id="round" type="number" min="1"></label></div>
+<div class="scroll"><table><thead><tr></tr></thead><tbody></tbody></table></div>
+<div class="bar"><div id="categories"></div><button type="button" aria-haspopup="dialog" id="reference" hidden>查看用量参考</button></div><div id="notes"></div></section>
+<section id="requirements" hidden>
+<div class="bar"><h2>核价进度</h2><small id="coverage"></small></div>
+<div id="materials" role="status"></div>
+</section>
+<footer><small id="msg" role="status">模拟数据，仅保留至服务关闭</small><div><button id="save">保存草稿</button> <button class="primary" id="confirm">确认核价</button></div></footer>
+</main>
+<dialog aria-labelledby="refTitle" id="usage">
+<div class="bar"><h2 id="refTitle">预计材料用量</h2><button id="closeRef">关闭</button></div>
+<p id="forecast" hidden></p><div id="totals"></div>
+</dialog>
+<script>
+const $=s=>document.querySelector(s), body=$('tbody')
+const purchase=$('#purchase')
+$('#reference').onclick=()=>$('#usage').showModal()
+$('#closeRef').onclick=()=>$('#usage').close()
+const batchBox=$('#batch').parentElement
+function displayBatch(r){
+ batchBox.hidden=r.batch==null
+ $('#batch').textContent=r.batch==null?'—':'¥'+r.batch
+ if(purchase || r.confirmed){
+  batchBox.parentElement.classList.toggle('singleOnly',batchBox.hidden)
+  $('#forecast').textContent=(r.needs??[]).map(n=>n.name+' '+Number(n.amount)+' '+n.unit).join('　')
+  $('#forecast').hidden=!$('#forecast').textContent
+  $('#reference').hidden=$('#forecast').hidden
+ }
+}
+if(purchase)displayBatch({})
+async function forecast(token){
+ try{
+  const response=await fetch('forecast',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({quantity:purchase.value.trim()||null})})
+  const r=await response.json()
+  if(token!==seq)return
+  if(!response.ok){$('#msg').textContent='请输入大于零的预计采购量，最多三位小数';return}
+  displayBatch(r)
+  $('#msg').textContent='数量仅用于试算，已确认核价保持不变'
+ }catch{if(token===seq)$('#msg').textContent='试算失败，请重试'}
+}
+const keys=['category','code','name','unit','usage','loss','price','source']
+const labels=['类别','编码','名称','单位','单件用量','损耗 %','单价 ¥','来源','单件成本 ¥','操作']
+labels.forEach(l=>{const th=document.createElement('th');th.textContent=l;$('tr').append(th)})
+let revision=0,seq=0,timer,locked=false
+function add(line={}){
+ const row=body.insertRow()
+ keys.forEach((k,i)=>{
+  const el=document.createElement(i?'input':'select')
+  if(!i)for(const v of ['主料','配件','加工','人工','包装','运费'])el.add(new Option(v,v))
+  if([4,5,6].includes(i))el.inputMode='decimal'
+  el.setAttribute('aria-label',labels[i])
+  el.value=line[k]??({usage:1,loss:0,category:'主料'}[k]??'')
+  row.insertCell().append(el)
+ })
+ row.insertCell().textContent='—'
+ const del=document.createElement('button');del.textContent='移除'
+ del.onclick=()=>{row.remove();refresh()};row.insertCell().append(del)
+ Array.from(row.cells).forEach((cell,i)=>cell.dataset.label=labels[i])
+}
+function refresh(){
+ clearTimeout(timer);seq++
+ if(purchase)displayBatch({})
+ if(locked){const token=seq;timer=setTimeout(()=>forecast(token),160);return}
+ $('#categories').replaceChildren()
+ $('#single').textContent=$('#batch').textContent='—'
+ for(const row of body.rows)row.cells[8].textContent='—'
+ $('#notes').textContent=''
+ timer=setTimeout(()=>run('preview'),180)
+}
+async function requirements(){
+ $('#requirements').hidden=false
+ const list=$('#materials')
+ try{
+  const response=await fetch('requirements')
+  if(!response.ok)throw Error()
+  const {count,pending,needs}=await response.json()
+  $('#coverage').textContent='已确认 '+(count-pending.length)+' / '+count+' 行'
+  if(pending.length){
+   list.replaceChildren(...pending.map(id=>{
+    const row=document.createElement('div'),link=document.createElement('a')
+    link.href='../'+id+'/';link.textContent='核价明细 #'+id+' →'
+    row.append('待确认',link)
+    return row
+   }))
+   return
+  }
+  if(needs.length)$('#reference').hidden=false
+  $('#totals').replaceChildren(...needs.map(n=>{
+   const row=document.createElement('div'),label=document.createElement('span'),amount=document.createElement('em')
+   label.textContent=[n.category,n.code,n.name].join('　')
+   amount.textContent=Number(n.amount)+' '+n.unit;row.append(label,amount)
+   return row
+  }))
+  if(needs.length){
+   const heading=document.createElement('h2')
+   heading.textContent='整单用量'
+   $('#totals').prepend(heading)
+  }
+ }catch{list.textContent='无法读取整单备料数据，请刷新重试'}
+}
+function show(r){
+ $('#single').textContent='¥'+r.single;displayBatch(r)
+ $('#categories').replaceChildren(...Object.entries(r.categories).map(([name,value])=>{
+  const part=document.createElement('span');part.textContent=name+'　¥'+value;return part
+ }))
+ r.rows.forEach((v,i)=>body.rows[i].cells[8].textContent=v)
+ const signed=n=>Number(n)>0?'+'+n:n
+ const lines=r.changes.map(c=>c.kind?
+  ({added:'新增 ',removed:'移除 ',replaced:'替换 '+c.old_name+' → '}[c.kind]+c.name+'　单件成本 '+signed(c.cost)+' 元'):
+  c.name+'　'+[['用量',c.usage,c.unit+'（'+c.percent+'%）'],['单价',c.price,' 元'],['损耗',c.loss,' 个百分点'],['单件成本',c.cost,' 元']].filter(x=>Number(x[1])).map(([k,v,u])=>k+' '+(Number(v)>0?'+':'')+v+u).join('　'))
+ if(lines.length)lines.unshift('与上次保存的同工艺草稿比较')
+ if(r.confirmed){
+  locked=true;document.body.classList.add('confirmed');document.querySelectorAll('main button:not(#reference)').forEach(b=>b.hidden=true);$('#status').textContent='已确认'
+  if(purchase){
+   purchase.parentElement.firstChild.textContent='采购量试算'
+  }else requirements()
+
+ }
+ $('#notes').textContent=lines.join('\n')
+}
+function disable(v){document.querySelectorAll('main button:not(#reference),main input,main select').forEach(el=>el.disabled=v && !(locked && el===purchase))}
+async function run(mode){
+ clearTimeout(timer)
+ const token=++seq
+ if(mode!=='preview')disable(true)
+ const data={...(purchase?{expected_quantity:purchase.value.trim()||null}:{}),currency:'CNY',process:$('#process').value,sample_round:$('#round').value,suggested_price:$('#price').value,
+ lines:Array.from(body.rows,row=>Object.fromEntries(keys.map((k,i)=>[k,row.cells[i].firstChild.value])))}
+ try{
+ const response=await fetch('sheet',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode,data,revision})})
+ const r=await response.json()
+ if(token!==seq)return
+ if(!response.ok){
+ const e=r.detail?.[0],i=e?.loc?.[3],field=labels[keys.indexOf(e?.loc?.[4])]
+ $('#msg').textContent=typeof r.detail==='string'?r.detail:e?.loc?.includes('expected_quantity')?'请输入大于零的预计采购量，最多三位小数':field?'请检查第 '+(i+1)+' 行的'+field:'请检查工艺、轮次、建议单价及明细编码'
+ return
+ }
+ if(mode!=='preview')revision=r.revision
+ show(r)
+ $('#msg').textContent=locked?'核价已确认':mode==='save'?'草稿已保存':'模拟数据，仅保留至服务关闭'
+ }catch{$('#msg').textContent='无法读取核价结果，请重试'}finally{if(token===seq)disable(locked)}
+}
+async function start(){
+ disable(true)
+ const response=await fetch('sheet')
+ if(!response.ok)throw Error()
+ const r=await response.json()
+ const d=r?.data??{process:'高频热合',sample_round:1,suggested_price:100,lines:[
+ {category:'主料',code:'M01',name:'夹网布',unit:'米',usage:2,loss:5,price:10,source:'供应商报价'},
+ {category:'加工',code:'P01',name:'热合加工',unit:'次',usage:1,loss:0,price:3,source:'工艺估算'}]}
+ if(purchase)purchase.value=d.expected_quantity??''
+ $('#process').value=d.process;$('#round').value=d.sample_round;$('#price').value=d.suggested_price
+ d.lines.forEach(add)
+ if(r){revision=r.revision;show(r)}else refresh()
+ disable(locked)
+}
+$('main').oninput=refresh
+$('#add').onclick=()=>{add();refresh()}
+$('#save').onclick=()=>run('save')
+$('#confirm').onclick=()=>{if(window.confirm('确认后将锁定本次核价，是否继续？'))run('confirm')}
+start().catch(()=>{$('#msg').textContent='无法读取核价资料，请刷新重试';disable(true)})
+</script></html>

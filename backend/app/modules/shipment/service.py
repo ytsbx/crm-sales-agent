@@ -1859,6 +1859,9 @@ async def _verified_split_dues(session, rows, snapshots, first, supply):
     return result
 
 
+_BOARD_ROOT_BATCH = 4000
+
+
 async def _board_amounts(session: AsyncSession, rows: list[JstShipment]):
     from app.modules.order.jst_order_store import JstOrder, original_order_id, shipment_order_key
     from app.modules.order.jst_paid import performance_due, exported_supply_totals
@@ -1887,17 +1890,23 @@ async def _board_amounts(session: AsyncSession, rows: list[JstShipment]):
                       if snapshots.get(order_keys[oid], {}).get("amount") is None}
         for root, (_, due) in (await exported_supply_totals(session, export_ids)).items():
             amounts[root] = performance_due({**snapshots.get(root, {}), "amount": due})
-        children = select(JstOrder.order_id).where(parent.in_(roots))
-        batches = (await session.execute(
-            select(shipment_order_key(), JstShipment.id)
-            .outerjoin(JstOrder, JstOrder.order_id == JstShipment.o_id)
-            .where(or_(JstShipment.o_id.in_(roots), JstShipment.o_id.in_(children)),
-                   *_board_filters(None), func.trim(func.coalesce(_board_created_column(), "")) != "")
-            .order_by(_board_created_column(), JstShipment.id)
-        )).all()
+        # Each root is bound twice (direct and child shipments). Query all
+        # dates for each disjoint group so a split never gains a second first batch.
         first_by_root = {}
-        for root, sid in batches:
-            first_by_root.setdefault(root, sid)
+        root_list = sorted(roots)
+        for start in range(0, len(root_list), _BOARD_ROOT_BATCH):
+            part = set(root_list[start:start + _BOARD_ROOT_BATCH])
+            children = select(JstOrder.order_id).where(parent.in_(part))
+            batches = (await session.execute(
+                select(shipment_order_key(), JstShipment.id)
+                .outerjoin(JstOrder, JstOrder.order_id == JstShipment.o_id)
+                .where(or_(JstShipment.o_id.in_(part), JstShipment.o_id.in_(children)),
+                       *_board_filters(None), func.trim(func.coalesce(_board_created_column(), "")) != "")
+                .order_by(_board_created_column(), JstShipment.id)
+            )).all()
+            for root, sid in batches:
+                if root in part:
+                    first_by_root.setdefault(root, sid)
         first_shipments = {oid: first_by_root[root] for oid, root in order_keys.items() if root in first_by_root}
 
     amounts.update(await _verified_split_dues(session, rows, snapshots, first_shipments, supply))
