@@ -22,6 +22,8 @@ interface Options {
   configured: boolean; enabled: boolean
   item_count: number
   native_form?: boolean
+  template_version?: number
+  expected_template_version?: number
   template_error?: string
   prefill?: { applicant_name: string; department: string }
   fields: Array<{id:string;label:string;type:string;required:boolean;system:boolean;options:string[];format?:string;hint?:string;help_text?:string}>
@@ -81,6 +83,12 @@ export default function SampleDingTalkModal({sampleId: existingId, creation, cus
     refetchOnWindowFocus: true,
   })
   const query = sampleId ? detail : preview
+  const viewedTemplate = useRef<{ version?: number } | null>(null)
+  useEffect(() => {
+    if (!query.isFetching && query.data?.enabled && viewedTemplate.current === null) {
+      viewedTemplate.current = { version: query.data.expected_template_version }
+    }
+  }, [query.data, query.isFetching])
   const [edited,setEdited]=useState<Draft | null>(null)
   // 认领弹窗的目标与"同一次核定"的请求键（键由打开弹窗时生成，弹窗里的重试复用它）
   const [adoptTarget,setAdoptTarget]=useState<OaApprovalInstance | null>(null)
@@ -150,6 +158,8 @@ export default function SampleDingTalkModal({sampleId: existingId, creation, cus
 
   const mutate=useMutation({
     mutationFn:async(send:boolean)=>{
+      const expectedTemplateVersion = viewedTemplate.current
+        ? viewedTemplate.current.version : query.data?.expected_template_version
       if (send) {
         if(!query.data?.configured||!query.data.enabled)throw new Error(query.data?.template_error || '暂不能发起天初 OA 打样，可先保存草稿')
         // 通用必填先按顺序挡（**排除积分那一格**：页面上没有它的输入框）。
@@ -207,7 +217,9 @@ export default function SampleDingTalkModal({sampleId: existingId, creation, cus
         setDetailFiles(current => current.filter(item => item.uid !== file.uid))
       }
       const payload={...draft, sample_detail_file_ids: detailIds}
-      if(send)return api.post<OaApprovalInstance|null>(`/samples/${targetId}/dingtalk-submit`,payload)
+      if (send) return api.post<OaApprovalInstance | null>(`/samples/${targetId}/dingtalk-submit`, {
+        ...payload, expected_template_version: expectedTemplateVersion,
+      })
       return api.put<null>(`/samples/${targetId}/dingtalk-draft`,payload)
     },
     onSuccess:(result,send)=>{

@@ -127,6 +127,11 @@ async def send_prepared_approval(session, business, row, payload, uploads: Appro
             raise client.OaUnknownOutcome("OA 返回的审批单与本轮编号不匹配")
     except client.OaError as exc:
         _, current = await lock_receipt()
+        if exc.code == "template_version_conflict":
+            current.status = "failed"
+            current.error = client.TEMPLATE_VERSION_CHANGED
+            await session.commit()
+            raise AppError(ErrorCode.VERSION_CONFLICT, current.error, 409) from exc
         if exc.code == "external_ref_conflict":
             current.status = "needs_review"
             current.error = _REUSED_REF_MESSAGE
@@ -425,6 +430,7 @@ async def start_contract_approval(
     counterparty_name: str,
     extra_fields: dict | None = None,
     prepared_template: dict | None = None,
+    expected_template_version: int | None = None,
 ) -> tuple[OaInstance, str]:
     """发起合同 OA 审批，返回 (行, 给用户看的结果说明)。"""
     from app.modules.user.model import User
@@ -481,12 +487,16 @@ async def start_contract_approval(
         session.add(row)
         await session.flush()
 
+    precondition = client.template_precondition(
+        client.template_metadata(prepared_template or {}), expected_template_version,
+    )
     uploads = ApprovalUploads()
     payload = await _build_payload(
         session, doc, user, external_ref,
         our_company=our_company, counterparty_name=counterparty_name,
         extra_fields=extra_fields, uploads=uploads, prepared_template=prepared_template,
     )
+    payload.update(precondition)
     doc, row, summary = await send_prepared_approval(session, doc, row, payload, uploads)
 
 

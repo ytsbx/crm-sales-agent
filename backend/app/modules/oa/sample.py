@@ -73,7 +73,8 @@ async def native_form(account):
     types = {"text": "TextField", "choice": "DDSelectField", "date": "DDDateField", "number": "NumberField",
              "attachment": "DDAttachment"}
     identity = template.get("applicant") or {}
-    return {"configured": True, "enabled": bool(identity.get("id") and identity.get("department_id")),
+    return {**client.template_metadata(template), "configured": True,
+            "enabled": bool(identity.get("id") and identity.get("department_id")),
             "provider": "self_oa", "native_form": True,
             "prefill": {"applicant_name": identity.get("name", ""), "department": identity.get("department_name", "")},
             "fields": [{**field, "id": SOURCE_IDS.get(field["id"], field["id"]),
@@ -226,7 +227,7 @@ async def _attachments(session: AsyncSession, user, sample: SampleRequest, paylo
 
 async def start_sample_approval(
     session: AsyncSession, current_user, sample: SampleRequest, payload_fields: dict,
-    *, sample_detail_file_ids: list[int] | None = None,
+    *, sample_detail_file_ids: list[int] | None = None, expected_template_version: int | None = None,
 ) -> tuple[OaInstance, str]:
     from app.modules.sample.dingtalk import collect_template_values
     from app.modules.user.model import User
@@ -251,6 +252,7 @@ async def start_sample_approval(
 
     native = settings.oa_sample_template_code.strip() == SOURCE_CODE
     native_options = await native_form(user) if native else None
+    precondition = client.template_precondition(native_options or {}, expected_template_version)
     # 归属部门以天初申请人资料为准：天初里每位申请人都有完整部门，
     # CRM 的部门表可能没有对应项，不能因此挡住提交。
     prefill = (native_options or {}).get("prefill") or {}
@@ -293,6 +295,7 @@ async def start_sample_approval(
     fields["sample_items"] = attachment_ids
     payload = {
         "external_ref": external_ref,
+        **precondition,
         **client.applicant_fields(identity),
         ("template_id" if settings.oa_sample_template_id.strip() else "template_code"): template_id,
         "title": f"打样申请 · {sample.id}",

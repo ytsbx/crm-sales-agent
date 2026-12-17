@@ -44,7 +44,7 @@ async def start_oa_contract_approval(
     from app.modules.oa import service as oa_service
 
     prepared_template = None
-    if payload.extra_fields:
+    if payload.extra_fields or payload.expected_template_version is not None:
         from app.modules.oa.contract_form import active_template
         from app.modules.user.model import User
 
@@ -66,6 +66,7 @@ async def start_oa_contract_approval(
         counterparty_name=payload.counterparty_name,
         extra_fields=payload.extra_fields,
         prepared_template=prepared_template,
+        expected_template_version=payload.expected_template_version,
     )
     await write_audit(
         session,
@@ -383,7 +384,8 @@ async def contract_oa_field_options(
         template = await active_template(account)
     except AppError as exc:
         return ok({"fields": [], "message": exc.message})
-    return ok({"fields": form_fields(template), "people": template.get("people", []),
+    return ok({**oa_client.template_metadata(template), "fields": form_fields(template),
+               "people": template.get("people", []),
                "defaults": {f["id"]: f["default"] for f in template["fields"] if "default" in f}})
 
 

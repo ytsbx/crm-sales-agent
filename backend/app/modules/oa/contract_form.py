@@ -130,7 +130,8 @@ async def submission_form(session, actor, doc):
         for key in PARTIES:
             if key in saved_fields and defaults.get(key):
                 defaults[key] = contract_party_rows(saved_fields[key], defaults[key][0]['name'])
-    return {'fields': fields, 'defaults': defaults, 'people': template.get('people', [])}
+    return {**client.template_metadata(template), 'fields': fields, 'defaults': defaults,
+            'people': template.get('people', [])}
 
 
 async def apply_extra_fields(session, user, doc, payload, extras, *, uploads=None, template=None):

@@ -75,7 +75,7 @@ async def test_contract_delete_waits_until_approval_withdrawal():
         assert doc.deleted_at is not None
 
 
-@pytest.mark.parametrize("outcome", ["success", "unknown", "failed", "upload_unknown"])
+@pytest.mark.parametrize("outcome", ["success", "unknown", "failed", "upload_unknown", "version_conflict"])
 def test_start_contract_creates_self_oa_row_and_sign_gate(tmp_path, monkeypatch, outcome):
     from sqlalchemy.orm import Session
 
@@ -103,6 +103,10 @@ def test_start_contract_creates_self_oa_row_and_sign_gate(tmp_path, monkeypatch,
             raise oa_client.OaUnknownOutcome("发单回执超时")
         if outcome == "failed":
             raise oa_client.OaError("表单遭拒")
+        if outcome == "version_conflict":
+            assert payload["expected_template_version"] == 1
+            raise oa_client.OaError("换版", code="template_version_conflict", status=409)
+        assert "expected_template_version" not in payload
         assert payload["applicant_dingtalk_user_id"] == "ding-user-1"
         assert payload["attachment_ids"]
         assert "approver_dingtalk_user_id" not in payload  # 审批人由 OA 模板决定，CRM 不点名
@@ -139,7 +143,18 @@ def test_start_contract_creates_self_oa_row_and_sign_gate(tmp_path, monkeypatch,
             return asyncio.run(oa_service.start_contract_approval(
                 session, Actor(), doc,
                 our_company="手工填写的我方主体", counterparty_name="手工填写的对方主体",
+                prepared_template={"version": 2, "submit_preconditions": ["expected_template_version"]}
+                if outcome == "version_conflict" else None,
+                expected_template_version=1 if outcome == "version_conflict" else None,
             ))
+
+        if outcome == "version_conflict":
+            with pytest.raises(AppError, match="表单版本已更新") as exc:
+                start()
+            assert exc.value.http_status == 409
+            rejected = raw.query(OaInstance).one()
+            assert rejected.status == "failed" and rejected.instance_id is None
+            return
 
         if outcome != "success":
             with pytest.raises(AppError, match="结果未知" if outcome == "unknown" else "发起失败"):

@@ -124,7 +124,7 @@ async def native_submission_identity(user_id, quoter):
         raise AppError(ErrorCode.REQUIRED_FIELD_MISSING, "请先在天初 OA 完善提报人的所属部门", 422)
     if quoter not in {person["id"] for person in native_quoters(template)}:
         raise AppError(ErrorCode.PARAM_ERROR, "请选择天初 OA 模板允许的对接报价员", 422)
-    return identity
+    return {**identity, **client.template_metadata(template)}
 
 
 def native_inquiry_fields(fields, identity, quoter, image_ids, attachment_ids):
@@ -397,6 +397,9 @@ async def start_inquiry_approval(session: AsyncSession, current_user, inquiry: C
     if missing:
         raise AppError(ErrorCode.REQUIRED_FIELD_MISSING, "请补齐：" + "、".join(missing), 422)
     identity = await native_submission_identity(applicant, quoter) if native else None
+    precondition = client.template_precondition(
+        identity or {}, getattr(payload, "expected_template_version", None),
+    )
     selected_files = list(getattr(payload, "attachment_file_ids", []) or [])
     image_ids = [str(item["id"]) for item in await _attachments(
         session, user, inquiry, [], images=True, max_count=min(9 if native else 30, 30-len(set(selected_files))), uploads=uploads)]
@@ -409,6 +412,7 @@ async def start_inquiry_approval(session: AsyncSession, current_user, inquiry: C
         fields["attachments"] = file_ids
     payload_data = {
         "external_ref": external_ref,
+        **precondition,
         **client.applicant_fields(applicant),
         ("template_id" if settings.oa_inquiry_template_id.strip() else "template_code"): template_id,
         "title": inquiry.title,

@@ -90,6 +90,7 @@ class StartApproval(BaseModel):
     """发起询价审批。`resubmit=True` 用于**驳回后重提**（建新一轮，见 service 注释）。"""
 
     resubmit: bool = False
+    expected_template_version: int | None = Field(default=None, strict=True, ge=1)
     quote_owner_user_id: str | None = Field(default=None, min_length=1, max_length=64)
     extra_fields: dict[str, str] | None = None
     attachment_file_ids: list[PositiveInt] = Field(default_factory=list, max_length=10)
@@ -977,6 +978,7 @@ async def _submission_options(session, selected_quote_owner=None, *, applicant=N
         quote_owners = [{'user_id': p['id'], 'name': p['name']} for p in oa_inquiry.native_quoters(template)]
         enabled = bool(quote_owners and identity.get("id") and identity.get("department_id"))
         return ok({
+            **oa_client.template_metadata(template),
             "prefill": {"applicant_name": identity.get("name", ""), "department": identity.get("department_name", "")},
             "prefill_fields": await oa_inquiry.submission_prefill(session, inquiry),
             "configured": True,

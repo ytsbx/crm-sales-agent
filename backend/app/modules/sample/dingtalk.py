@@ -417,7 +417,7 @@ async def save(session,user,sample,payload,options=None):
     else:ensure_editable(sample)
     if sample.status not in ('pending','rejected') or sample.made_at:
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED,'只有尚未进入制作的待审或驳回申请能配置审批流程',409)
-    draft=payload.model_dump()
+    draft=payload.model_dump(exclude={'expected_template_version'})
     if self_oa_only:
         draft['requires_self_oa']=True
     sample.source_context={**(sample.source_context or {}),META_KEY:draft}
@@ -455,8 +455,12 @@ async def save_draft(sample_id:int,payload:Draft,request:Request,user:CurrentUse
     return ok(None,'草稿已保存，未发起审批')
 
 
+class SubmitDraft(Draft):
+    expected_template_version: int | None = Field(default=None, strict=True, ge=1)
+
+
 @router.post('/samples/{sample_id}/dingtalk-submit')
-async def submit(sample_id:int,payload:Draft,request:Request,user:CurrentUser=Depends(require_permission('sample:manage')),session:AsyncSession=Depends(get_db)):
+async def submit(sample_id:int,payload:SubmitDraft,request:Request,user:CurrentUser=Depends(require_permission('sample:manage')),session:AsyncSession=Depends(get_db)):
     if payload.mode != 'standalone' or payload.source_oa_id is not None:
         raise AppError(ErrorCode.STATUS_NOT_ALLOWED, '打样须单独提交天初 OA 审批', 409)
     sample=await service.get_visible_or_404(session,user,sample_id,for_update=True,allow_external_flow=True)
@@ -499,6 +503,8 @@ async def submit(sample_id:int,payload:Draft,request:Request,user:CurrentUser=De
     row,message=await oa_sample.start_sample_approval(
         session,user,sample,payload.fields,
         sample_detail_file_ids=payload.sample_detail_file_ids,
+        **({'expected_template_version': payload.expected_template_version}
+           if getattr(payload, 'expected_template_version', None) is not None else {}),
     )
     await write_audit(session,operator_id=user.id,action='update',business_type='sample',business_id=sample.id,
                      after={'oa_provider':'self_oa','oa_status':row.status,'instance_id':row.instance_id,
