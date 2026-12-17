@@ -1,3 +1,4 @@
+import { ProductMaterials } from '../library/SharedMaterials'
 import { useMemo, useState, type ReactNode } from 'react'
 import { Button, Image, Input, InputNumber, Select, SideSheet, Toast } from '@douyinfe/semi-ui'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -363,6 +364,7 @@ export default function ProductSalesCard({
             <Field label="交期(天)" value={sku?.lead_time_days == null ? null : `${sku.lead_time_days} 天`} />
           </FieldGroup>
 
+          <ProductMaterials key={sku?.id ?? product.id} product={product.id} sku={sku?.id} />
           <FieldGroup title="销售话术">
             <Field label="卖点1" value={sku?.selling_point_1} />
             <Field label="卖点2" value={sku?.selling_point_2} />

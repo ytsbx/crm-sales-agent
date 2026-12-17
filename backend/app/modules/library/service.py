@@ -11,7 +11,7 @@
 
 from types import SimpleNamespace
 
-from sqlalchemy import select
+from sqlalchemy import func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.response import paginate
@@ -186,3 +186,48 @@ async def restore_material(
         is_admin=is_admin,
         doc_types={TRAINING_DOC_TYPE},
     )
+
+async def recycle_materials(session, *, page, page_size, keyword, internal, shared):
+    """不同来源的资料按删除时间统一分页，先在数据库侧限定可见范围。"""
+    from .shared_model import Edition, Material
+
+    if not shared:
+        if not internal:
+            return [], 0
+        return await list_deleted_templates(session, page=page, page_size=page_size, keyword=keyword)
+
+    stmt = select(Material.id.label("id"), Material.deleted_at.label("removed"),
+                  literal(True).label("shared")).where(Material.deleted_at.is_not(None))
+    if keyword:
+        stmt = stmt.where(Material.title.icontains(keyword.strip(), autoescape=True))
+    if internal:
+        old = select(ContractTemplate.id, ContractTemplate.deleted_at, literal(False)).where(
+            ContractTemplate.deleted_at.is_not(None))
+        if keyword:
+            old = old.where(ContractTemplate.name.icontains(keyword.strip(), autoescape=True)
+                            | ContractTemplate.doc_type.icontains(keyword.strip(), autoescape=True))
+        stmt = stmt.union_all(old)
+    source = stmt.subquery()
+    total = await session.scalar(select(func.count()).select_from(source))
+    keys = (await session.execute(select(source).order_by(
+        source.c.removed.desc(), source.c.shared.desc(), source.c.id.desc()
+    ).offset((page - 1) * page_size).limit(page_size))).all()
+    result = {}
+    ids = [k.id for k in keys if k.shared]
+    if ids:
+        for m, e, name in await session.execute(select(Material, Edition, User.name)
+                .join(Edition, (Edition.material_id == Material.id) & (Edition.version == Material.version))
+                .outerjoin(User, User.id == Edition.uploaded_by)
+                .where(Material.id.in_(ids), Material.deleted_at.is_not(None))):
+            result[True, m.id] = dict(id=m.id, title=m.title, doc_type="shared",
+                doc_type_label="共享资料", version=m.version, uploader_name=name,
+                deleted_at=m.deleted_at, file_name=e.file_name)
+    old_ids = [k.id for k in keys if not k.shared]
+    if old_ids:
+        templates = (await session.scalars(select(ContractTemplate).where(
+            ContractTemplate.id.in_(old_ids), ContractTemplate.deleted_at.is_not(None)))).all()
+        files = await _file_map(session, old_ids)
+        names = await _uploader_names(session, [t.created_by for t in templates])
+        for t in templates:
+            result[False, t.id] = serialize_material(t, file=files.get(t.id), uploader_name=names.get(t.created_by))
+    return [result[k.shared, k.id] for k in keys if (k.shared, k.id) in result], total

@@ -68,8 +68,8 @@ async function consumeOaTicket() {
   }
 }
 
-const publicSurvey = window.location.pathname.startsWith('/customer-survey/')
-if (publicSurvey) {
+const publicPage = window.location.pathname.startsWith('/customer-survey/') || window.location.pathname.startsWith('/share/material/')
+if (publicPage) {
   const policy = document.createElement('meta')
   policy.name = 'referrer'
   policy.content = 'no-referrer'
@@ -80,7 +80,7 @@ if (publicSurvey) {
 }
 
 const isOidcCallback = window.location.pathname === '/sso/callback'
-void (publicSurvey ? Promise.resolve() : consumeOaTicket()).finally(() => {
+void (publicPage ? Promise.resolve() : consumeOaTicket()).finally(() => {
   if (isOidcCallback) return
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
