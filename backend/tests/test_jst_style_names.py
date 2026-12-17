@@ -111,7 +111,7 @@ def test_style_name_response_cannot_update_wrong_or_incomplete_parent(data):
 
 
 @pytest.mark.anyio
-async def test_initial_parent_name_placeholder_backfill_and_manual_name_retained(catalog):
+async def test_initial_parent_name_placeholder_backfill_and_crm_category_retained(catalog):
     db,s=catalog
     await apply_records(s,[record(style_name='聚水潭正式产品名')]);await s.commit()
     p=db.scalars(select(Product)).one();sku=db.scalars(select(Sku)).one()
@@ -122,9 +122,11 @@ async def test_initial_parent_name_placeholder_backfill_and_manual_name_retained
     p.name='款式 STYLE-A';await s.commit()
     result=await apply_records(s,[record(style_name='补齐的正式名称')]);await s.commit()
     assert p.name=='补齐的正式名称' and result['updated']==1
+    p.product_category_code='LOCAL';mark_manual_override(p,'product_category_code',user_id=9)
     p.name='人工确认名称';mark_manual_override(p,'name',user_id=9);await s.commit()
     await apply_records(s,[record(style_name='来源名')]);await s.commit()
-    assert p.name=='人工确认名称'
+    assert p.name=='来源名'
+    assert p.product_category_code=='LOCAL'
     p.deleted_at=datetime.now(UTC);p.name='款式 STYLE-A'
     assert fill_product_style_name(p,'不应恢复') is False
     assert p.name=='款式 STYLE-A'
