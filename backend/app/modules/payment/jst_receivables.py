@@ -131,6 +131,32 @@ def _visible_roots(owner_ids, order_no=None):
     return batch_rows, roots.subquery()
 
 
+async def _possible_pending(session, ordered, groups):
+    """Eliminate only roots that cannot have a positive balance, before split checks."""
+    from app.core.config import settings
+
+    # Read the same JSON scalars as the detail path. A missing figure may come
+    # from a supply export, but a recorded figure is never overridden by it.
+    query = ordered.outerjoin(JstOrder, JstOrder.order_id == groups.c.root).add_columns(
+        JstOrder.payload["amount"], JstOrder.payload["paid_amount"])
+    rows = (await session.execute(query)).all()
+    missing = [oid for oid, due, paid in rows if due is None or paid is None]
+    exports = {}
+    for offset in range(0, len(missing), 1000):
+        exports.update(await exported_supply_totals(session, set(missing[offset:offset + 1000])))
+    candidates = []
+    for oid, due, paid in rows:
+        if oid == settings.jst_legacy_sandbox_order_id:
+            candidates.append(oid)
+            continue
+        export_paid, export_due = exports.get(oid, (None, None))
+        amount = export_due if due is None else paid_value(due)
+        received = export_paid if paid is None else paid_value(paid)
+        if amount is not None and received is not None and amount > received:
+            candidates.append(oid)
+    return candidates
+
+
 async def list_order_receivables(session, user, *, order_no: str | None, page: int, page_size: int, outstanding_only: bool = False) -> dict:
     owner_ids = await scoped_owner_ids(session, user)
     if order_no and (not order_no.isascii() or not order_no.isdecimal() or len(order_no) > 19 or int(order_no) >= 2**63):
@@ -139,7 +165,7 @@ async def list_order_receivables(session, user, *, order_no: str | None, page: i
     ordered = select(groups.c.root).order_by(groups.c.last_shipment.desc(), groups.c.root.desc())
     start = (page - 1) * page_size
     if outstanding_only:
-        candidates = (await session.scalars(ordered)).all()
+        candidates = await _possible_pending(session, ordered, groups)
         pending = []
         for offset in range(0, len(candidates), 1000):
             pending.extend(await _resolve_orders(session, batch_rows, candidates[offset:offset + 1000],

@@ -257,6 +257,9 @@ async def test_supply_export_once_per_root_and_api_zero_wins(ledger, tmp_path):
         result = await list_order_receivables(session, SimpleNamespace(id=99, data_scope="all"),
                                               order_no="800", page=1, page_size=20)
         item, = result["items"]
+        filtered = await list_order_receivables(session, SimpleNamespace(id=99, data_scope="all"),
+                                                order_no="800", page=1, page_size=20, outstanding_only=True)
+        assert filtered["items"] == ([item] if Decimal(item["outstanding_amount"] or "0") > 0 else [])
         return item
 
     item = await current()
@@ -348,6 +351,10 @@ async def test_verified_split_only_once_then_rolls_up_to_original(ledger):
         assert await bills()
         assert (await outstanding_summary(session,user))["amount"] == Decimal("5")
     assert len(await bills()) == 1
+    pending = await list_order_receivables(session, user, order_no=None, page=1, page_size=20,
+                                           outstanding_only=True)
+    assert pending["total"] == 1
+    assert pending["items"][0]["outstanding_amount"] == "5.00"
 
 
 @pytest.mark.anyio
