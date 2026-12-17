@@ -51,7 +51,10 @@ config.set_main_option("sqlalchemy.url", settings.database_url)
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-target_metadata = Base.metadata
+from app.modules.oa import approval_read_state  # noqa: F401
+from app.modules.oa.result_archive import history as oa_result_history
+
+target_metadata = [Base.metadata, oa_result_history.metadata]
 
 #: 已退役、代码不再读写但生产仍有历史值的列。autogenerate 不把它们当成
 #: “模型少写了字段”，否则会生成删列迁移；历史数据仍需保留。

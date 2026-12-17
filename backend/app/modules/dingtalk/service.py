@@ -1762,8 +1762,12 @@ async def align_departments(session: AsyncSession) -> dict:
     }
     by_oa_id = {str(row["id"]): row for row in (data.get("users") or []) if row.get("id")}
     for row in users:
-        oa_user_id = getattr(row, "oa_user_id", None)
-        target = by_oa_id.get(oa_user_id) if oa_user_id else by_identity.get(str(row.dingtalk_userid or ""))
+        if app_settings.identity_platform_bindings_enabled:
+            identity = await oa_client.resolve_applicant(row)
+            target = by_oa_id.get(str(identity)) if identity else None
+        else:
+            oa_user_id = getattr(row, "oa_user_id", None)
+            target = by_oa_id.get(oa_user_id) if oa_user_id else by_identity.get(str(row.dingtalk_userid or ""))
         if target is None:
             continue
         dept, _created = await ensure_oa_department(

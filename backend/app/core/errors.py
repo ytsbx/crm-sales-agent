@@ -18,6 +18,7 @@ class ErrorCode:
     FORBIDDEN = 40301
     DATA_SCOPE_DENIED = 40302
     PRICE_PERMISSION_DENIED = 40303
+    OA_APPROVAL_READ_AUTH_REQUIRED = 40304
     NOT_FOUND = 40401
     #: 路径对但方法不对（405）。以前这种情况会被兜底成 `NOT_FOUND`，
     #: 于是 HTTP 状态 405 与响应里的 `code` 自相矛盾（2026-10-14 审查修）。

@@ -37,13 +37,15 @@ export default function LoginPage() {
   const [dingtalkLoading, setDingtalkLoading] = useState(false)
   const [searchParams, setSearchParams] = useSearchParams()
   const returnTo = loginReturnPath(searchParams.get('next'))
-  const [oaMode, setOaMode] = useState({ enabled: false, required: false })
+  const [oaMode, setOaMode] = useState<{ enabled: boolean; required: boolean } | null>(null)
+  const [oaModeError, setOaModeError] = useState(false)
   const oidcUrl = '/api/v1/auth/oidc/start?next=' + encodeURIComponent(returnTo)
   useEffect(() => {
     let active = true
     const task = /^\/tasks\/[1-9]\d*\/?$/.test(returnTo)
-    void api.get<typeof oaMode>('/auth/oidc/mode').then(mode => {
+    void api.get<NonNullable<typeof oaMode>>('/auth/oidc/mode').then(mode => {
       if (!active) return
+      setOaModeError(false)
       setOaMode(mode)
       if (!mode.enabled || !task || useAuthStore.getState().token ||
           searchParams.has('dingtalk_ticket') || searchParams.has('dingtalk_error') ||
@@ -55,7 +57,7 @@ export default function LoginPage() {
       sessionStorage.setItem(key, String(Date.now()))
       location.replace(oidcUrl)
     }).catch(() => {
-      if (active && task) Toast.error('暂时无法启动 OA 登录，请稍后重试')
+      if (active) setOaModeError(true)
     })
     return () => { active = false }
   }, [returnTo, oidcUrl, searchParams])
@@ -223,11 +225,11 @@ export default function LoginPage() {
               }}>重试读取权限</button>
             </div>
           )}
-          {oaMode.enabled && <button className="crm-login-dingtalk" type="button"
+          {oaMode?.enabled && <button className="crm-login-dingtalk" type="button"
             onClick={() => location.assign(oidcUrl)}>
             OA 统一登录
           </button>}
-          {!oaMode.required && <>
+          {oaMode?.required === false && <>
           <form
             className="crm-login-form"
             aria-label="账号登录"
@@ -306,7 +308,12 @@ export default function LoginPage() {
           </button>
 
           </>}
-          <p className="crm-login-admin-note"><IconShieldStroked aria-hidden="true" />账号由管理员统一分配</p>
+          <p className="crm-login-admin-note"><IconShieldStroked aria-hidden="true" />
+            {oaModeError ? '暂时无法读取登录方式' : oaMode ? '账号由管理员统一分配' : '正在确认可用的登录方式'}
+          </p>
+          {oaModeError && <button type="button" className="crm-text-action" onClick={() => location.reload()}>
+            重新读取
+          </button>}
         </div>
         <span className="crm-login-footer">销售协作平台 · SALES CRM</span>
       </main>

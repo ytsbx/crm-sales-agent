@@ -17,21 +17,26 @@ from app.modules.task.model import OaTaskEvent as Event, Task
 router = APIRouter()
 STATUSES = {"pending": "open", "doing": "in_progress", "done": "done", "cancelled": "cancelled"}
 WAIT = ("queued", "received", "retry_wait", "unknown")
+PLATFORM_ASSIGNEE_HINT = "crm.identity-platform.v1"
+
+
+def assignee_ref(owner_id):
+    reference = f"crm-user-{owner_id}" if owner_id else "unassigned"
+    if cfg.identity_platform_bindings_enabled:
+        return reference
+    return cfg.oa_task_assignees.get(owner_id, reference)
 
 
 def snapshot(task, revision, object_version):
-    owner = cfg.oa_task_assignees.get(
-        task.owner_id, f"crm-user-{task.owner_id}" if task.owner_id else "unassigned"
-    )
     due = task.due_at
     if due and not due.tzinfo:
         due = due.replace(tzinfo=UTC)
-    return dict(
+    data = dict(
         tenant_id=cfg.oa_task_source.split(":")[2],
         task_id=str(task.id),
         revision=revision,
         object_ref=dict(kind="crm_task", id=str(task.id), version=object_version),
-        assignee_ref=owner,
+        assignee_ref=assignee_ref(task.owner_id),
         scope_ref=cfg.oa_task_scope,
         status=STATUSES[task.status],
         source_status=task.status,
@@ -41,6 +46,9 @@ def snapshot(task, revision, object_version):
         due_at=due.isoformat(timespec="milliseconds") if due else None,
         result_ref=f"task-{task.id}-r{revision}" if task.status in ("done", "cancelled") else None,
     )
+    if cfg.identity_platform_bindings_enabled:
+        data["optional_hint"] = PLATFORM_ASSIGNEE_HINT
+    return data
 
 
 def make_event(data):
@@ -136,6 +144,11 @@ async def transmit(client, row):
     if body["source"] != cfg.oa_task_source or body["data"]["scope_ref"] != cfg.oa_task_scope:
         row.state = "needs_attention"
         return
+    managed_snapshot = body["data"].get("optional_hint") == PLATFORM_ASSIGNEE_HINT
+    if managed_snapshot != cfg.identity_platform_bindings_enabled:
+        row.state = "needs_attention"
+        row.receipt = {"reason": "assignee_identity_mode_changed"}
+        return
     response = None
     if row.state != "queued":
         response = await client.get(
@@ -177,14 +190,18 @@ async def transmit(client, row):
     row.state = result["processing_status"]
 
 
-async def deliver():
-    if not (
+def delivery_configured():
+    return bool(
         cfg.oa_task_source
         and cfg.oa_task_scope
         and cfg.oa_task_token.get_secret_value()
         and cfg.oa_task_lookup_token.get_secret_value()
         and cfg.oa_base_url.startswith("https://")
-    ):
+    )
+
+
+async def deliver():
+    if not delivery_configured():
         return
     async with SessionLocal() as session, httpx.AsyncClient(timeout=4) as client:
         frontier = select(func.min(Event.id)).where(Event.state.in_(WAIT)).group_by(Event.task_id)

@@ -1,4 +1,4 @@
-"""隔离验证用追加式归档，独立元数据，不随 CRM 初始化建表。"""
+"""OA 业务凭证的追加式归档，由 Alembic 创建。"""
 import hashlib
 import json
 from uuid import uuid4

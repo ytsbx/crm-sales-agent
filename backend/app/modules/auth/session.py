@@ -45,7 +45,7 @@ async def open_session(
     调用方负责提交事务：这样"登录成功"和"会话存在"是同一次提交，
     不会出现"审计里有一条登录、会话表里却没有"的半成品状态。
     """
-    if settings.oa_oidc_required and not oa_identity:
+    if settings.requires_oa_login and not oa_identity:
         raise AppError(ErrorCode.FORBIDDEN, "请使用 OA 统一登录", 403)
     row = LoginSession(
         oa_identity=oa_identity,
@@ -95,16 +95,20 @@ async def load_active_session(
         raise AppError(ErrorCode.UNAUTHORIZED, "登录凭据已更换，请使用新的登录凭据", 401)
     if _session_deadline(row) <= datetime.now(UTC):
         raise AppError(ErrorCode.TOKEN_EXPIRED, "本次登录已达到最长有效期，请重新登录", 401)
-    if not skip_oa_validation and (row.oa_identity or settings.oa_oidc_required):
+    if not skip_oa_validation and (row.oa_identity or settings.requires_oa_login):
         from app.modules.oa.oidc import check_session
         try:
-            await check_session(row.oa_identity, user_id)
+            await check_session(session, row.oa_identity, user_id)
         except AppError as exc:
             if exc.http_status == 401:
                 await revoke_session(session, sid, reason="oa_revoked")
                 await session.commit()
             raise
     if not skip_oa_validation and row.sid.startswith("oa:"):
+        if settings.identity_platform_bindings_enabled:
+            await revoke_session(session, sid, reason="oa_oidc_required")
+            await session.commit()
+            raise AppError(ErrorCode.UNAUTHORIZED, "请从天初 OA 统一登录重新进入 CRM", 401)
         from app.modules.oa import client as oa_client
 
         try:
@@ -165,7 +169,9 @@ async def revoke_session(session: AsyncSession, sid: str | None, *, reason: str)
     return True
 
 
-async def revoke_user_sessions(session: AsyncSession, user_id: int, *, reason: str) -> int:
+async def revoke_user_sessions(
+    session: AsyncSession, user_id: int, *, reason: str, oa_subject: str | None = None,
+) -> int:
     """吊销某人的**全部**有效会话（改密码 / 离职归档 / 停用），返回作废条数。
 
     调用方必须把它和账号状态变更放在**同一个事务**里：要么
@@ -175,11 +181,12 @@ async def revoke_user_sessions(session: AsyncSession, user_id: int, *, reason: s
     用一条 UPDATE 而不是"先查出来再逐条改"：判据（`status = active`）
     跟着写语句一起下去，并发下不会被同一条会话的另一次吊销挤成重复动作。
     """
+    scope = update(LoginSession).where(LoginSession.user_id == user_id, LoginSession.status == SESSION_ACTIVE)
+    if oa_subject is not None:
+        scope = scope.where(LoginSession.oa_identity["subject"].as_string() == oa_subject)
     now = datetime.now(UTC)
     result = await session.execute(
-        update(LoginSession)
-        .where(LoginSession.user_id == user_id, LoginSession.status == SESSION_ACTIVE)
-        .values(status=SESSION_REVOKED, revoked_reason=reason, revoked_at=now)
+        scope.values(status=SESSION_REVOKED, revoked_reason=reason, revoked_at=now)
         .execution_options(synchronize_session=False)
     )
     await session.flush()

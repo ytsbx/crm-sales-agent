@@ -210,7 +210,7 @@ export interface ContractOaField {
   editable_contact?: boolean
   columns?: { id: string; label: string; required?: boolean }[]
 }
-export interface ContractOaDefinition { fields: ContractOaField[]; defaults: Record<string, unknown>; people: { id: string; name: string }[] }
+export interface ContractOaDefinition { template_version?: number; expected_template_version?: number; fields: ContractOaField[]; defaults: Record<string, unknown>; people: { id: string; name: string }[] }
 
 export function getContractOaFieldOptions() {
   return api.get<ContractOaDefinition & { message?: string }>(
@@ -221,7 +221,7 @@ export function getContractOaFieldOptions() {
 /** 发起自研 OA 合同审批（2026-11-13 起新入口；审批在 OA 完成）。 */
 export function startContractOaApproval(
   docId: number,
-  payload: { our_company: string; counterparty_name: string; extra_fields?: Record<string, unknown> },
+  payload: { our_company: string; counterparty_name: string; extra_fields?: Record<string, unknown>; expected_template_version?: number },
 ) {
   return api.post<OaApprovalInstance>(`/contract-documents/${docId}/oa-approval`, payload)
 }

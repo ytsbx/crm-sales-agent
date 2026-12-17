@@ -47,12 +47,18 @@ router = APIRouter(prefix="/auth", tags=["Auth"])
 logger = logging.getLogger(__name__)
 
 
+def _require_legacy_login_available():
+    if settings.requires_oa_login:
+        raise AppError(ErrorCode.FORBIDDEN, "请使用天初 OA 统一登录", 403)
+
+
 @router.post("/login")
 async def login(
     payload: LoginRequest,
     request: Request,
     session: AsyncSession = Depends(get_db),
 ):
+    _require_legacy_login_available()
     # 防爆破：同一（用户名+IP）在窗口内连续失败到上限直接拒绝，
     # 不再执行 bcrypt 校验（既防猜密码，也防拿登录接口耗 CPU）
     throttle_key = f"{payload.username.lower()}|{client_ip(request) or 'unknown'}"
@@ -159,6 +165,8 @@ async def oa_exchange(
     """OA 软件内嵌 CRM 时，用 OA 签发的一次性票据换取 CRM 登录凭证。"""
     from app.modules.oa import client as oa_client
 
+    if settings.requires_oa_login or settings.identity_platform_bindings_enabled:
+        raise AppError(ErrorCode.UNAUTHORIZED, "请从天初 OA 统一登录重新进入 CRM", 401)
     try:
         identity = await oa_client.exchange_sso_ticket(payload.ticket)
     except oa_client.OaNotConfigured as exc:
@@ -215,21 +223,23 @@ async def oa_exchange(
     return ok(result)
 
 
-def _oa_members_request(request: Request) -> None:
+def _verify_oa_directory_signature(request: Request, purpose: str) -> None:
     timestamp = request.headers.get("X-CRM-Timestamp", "")
     supplied = request.headers.get("X-CRM-Signature", "")
     secret = settings.oa_integration_secret
     if (not secret or not timestamp.isascii() or not timestamp.isdigit()
             or len(timestamp) > 12 or abs(time.time() - int(timestamp)) > 90):
         raise AppError(ErrorCode.UNAUTHORIZED, "人员目录认证失败", 401)
-    expected = hmac.new(secret.encode(), f"oa-crm-members-v1\n{timestamp}".encode(), hashlib.sha256).hexdigest()
+    expected = hmac.new(secret.encode(), f"{purpose}\n{timestamp}".encode(), hashlib.sha256).hexdigest()
     if not supplied.isascii() or not hmac.compare_digest(expected, supplied):
         raise AppError(ErrorCode.UNAUTHORIZED, "人员目录认证失败", 401)
 
 
 @router.get("/oa/members")
 async def oa_members(request: Request, session: AsyncSession = Depends(get_db)):
-    _oa_members_request(request)
+    _verify_oa_directory_signature(request, "oa-crm-members-v1")
+    if settings.identity_platform_bindings_enabled:
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "请使用天初 OA 身份平台的 CRM 账号目录", 410)
     unique = select(User.dingtalk_userid).where(
         User.dingtalk_userid.is_not(None), User.dingtalk_userid != "",
     ).group_by(User.dingtalk_userid).having(func.count(User.id) == 1)
@@ -242,6 +252,26 @@ async def oa_members(request: Request, session: AsyncSession = Depends(get_db)):
         for user in users
     ]})
     return result
+
+
+@router.get("/oa/identity-accounts")
+async def oa_identity_accounts(request: Request, response: Response, session: AsyncSession = Depends(get_db)):
+    _verify_oa_directory_signature(request, "oa-crm-identity-accounts-v1")
+    # CRM is a single-enterprise instance and the service credential is scoped to that instance.
+    rows = (await session.execute(
+        select(User.id, User.name, User.username, Department.name.label("department"), User.status)
+        .outerjoin(Department, Department.id == User.department_id)
+        .order_by(User.id)
+    )).all()
+    accounts = [
+        {
+            "id": str(row.id), "name": row.name, "username": row.username, "department": row.department or "",
+            "active": row.status == "active",
+        }
+        for row in rows
+    ]
+    response.headers["Cache-Control"] = "no-store"
+    return ok({"accounts": accounts})
 
 
 async def _oa_active_member(userid: str) -> None:
@@ -393,6 +423,7 @@ _CALLBACK_FLOW_ERROR: dict[str, str] = {
     "state": "这次登录凭据已失效（页面停留过久或重复提交），请重新扫码",
     "disabled_gate": "钉钉扫码登录的闸关着，暂不可用，请联系管理员",
     "external": "和钉钉通讯时出错了，请稍后重试或改用账号密码登录",
+    "oa_required": "请使用天初 OA 统一登录",
 }
 
 
@@ -408,6 +439,7 @@ async def dingtalk_authorize(request: Request, response: Response):
     cookie，回调时两值必须对得上。只校验 state 存在过，挡不住攻击者拿自己的
     合法 state 诱导受害者回调、把受害者登进攻击者账号。
     """
+    _require_legacy_login_available()
     if not settings.dingtalk_login_ready:
         reason = (
             "登录闸关着（DINGTALK_LOGIN_OFF=1）"
@@ -449,6 +481,8 @@ _OA_BIND_PREFIX = "oa-bind."
 
 @router.get("/dingtalk/oa-authorize")
 async def dingtalk_oa_authorize(request: Request, oa_bind: str = ""):
+    if settings.identity_platform_bindings_enabled:
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "请从天初 OA 统一登录进入 CRM", 410)
     if not _OA_BIND_TOKEN.fullmatch(oa_bind):
         return RedirectResponse(f"{settings.api_prefix}/auth/dingtalk/oa-done", status_code=303)
     from app.modules.oa import client as oa_client
@@ -482,6 +516,8 @@ async def _oa_dingtalk_callback(state: str, browser: str | None, code: str | Non
 
     finish = RedirectResponse(f"{settings.api_prefix}/auth/dingtalk/oa-done", status_code=303,
                               headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+    if settings.requires_oa_login or settings.identity_platform_bindings_enabled:
+        return finish
     attempt, separator, nonce = state.removeprefix(_OA_BIND_PREFIX).partition(".")
     if not browser or not separator or not _OA_BIND_TOKEN.fullmatch(attempt) or not (
         dingtalk_service.consume_login_state(nonce, f"{browser}:{attempt}")
@@ -543,6 +579,8 @@ async def dingtalk_callback(
     browser_token = request.cookies.get(dingtalk_service.LOGIN_STATE_COOKIE_NAME)
     if state and state.startswith(_OA_BIND_PREFIX):
         return await _oa_dingtalk_callback(state, browser_token, authCode or code, session)
+    if settings.requires_oa_login:
+        return back("oa_required")
     if not dingtalk_service.consume_login_state(state, browser_token):
         return back("state")
 
@@ -581,6 +619,7 @@ async def dingtalk_exchange(
     session: AsyncSession = Depends(get_db),
 ):
     """扫码登录第三步：前端拿一次性 ticket 换令牌（走请求体，不进 URL）。"""
+    _require_legacy_login_available()
     token = dingtalk_service.consume_login_ticket(payload.ticket)
     if not token:
         raise AppError(ErrorCode.UNAUTHORIZED, "登录凭据已失效，请重新扫码", 401)
@@ -667,6 +706,8 @@ async def me(
             "name": user.name,
             "username": user.username,
             "initial_password_pending": user.initial_password_pending,
+            "oa_embedded": (user.oa_identity or {}).get("embedded") is True,
+            "identity_platform_bindings_enabled": settings.identity_platform_bindings_enabled,
             "department": dept_name,
             "roles": user.roles,
             "data_scope": user.data_scope,
@@ -762,21 +803,28 @@ async def update_personal_account(
 
 @router.get("/oidc/mode")
 async def oidc_mode():
-    return ok({"enabled": settings.oa_oidc_enabled, "required": settings.oa_oidc_required})
+    return ok({"enabled": settings.oa_oidc_enabled, "required": settings.requires_oa_login,
+               "identity_platform_bindings_enabled": settings.identity_platform_bindings_enabled})
 
 
 @router.get("/oidc/start")
-async def oidc_start(next: str = "/workbench"):
+async def oidc_start(next: str = "/workbench", embed: str = ""):
     from app.modules.oa import oidc
-    return await oidc.start(next)
+    return await oidc.start(next, embedded=embed == "1")
 
 
 @router.post("/oidc/exchange")
 async def oidc_exchange(payload: dict[str, str], request: Request, response: Response,
                         session: AsyncSession = Depends(get_db)):
     from app.modules.oa import oidc
-    user_id, identity, path = await oidc.exchange(request, payload.get("code", ""), payload.get("state", ""))
-    user = await session.get(User, user_id)
+    from app.modules.user.service import lock_user_row
+
+    user_id, identity, path = await oidc.exchange(
+        session, request, payload.get("code", ""), payload.get("state", ""),
+    )
+    if not await lock_user_row(session, user_id) or await oidc.binding(session, identity) != user_id:
+        raise oidc.denied()
+    user = await session.get(User, user_id, populate_existing=True)
     if not user or user.status != "active":
         raise oidc.denied()
     row = await open_session(session, user.id, oa_identity=identity)

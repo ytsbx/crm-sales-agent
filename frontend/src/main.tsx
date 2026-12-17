@@ -57,6 +57,7 @@ async function consumeOaTicket() {
     '',
     `${window.location.pathname}${query ? `?${query}` : ''}${hash ? '#' + hash : ''}`,
   )
+  useAuthStore.getState().clear()
   try {
     const result = await oaExchange(ticket)
     useAuthStore.getState().setAuth(result.access_token, null)
@@ -65,6 +66,7 @@ async function consumeOaTicket() {
       'crm-oa-sso-error',
       error instanceof ApiError ? error.message : '天初 OA 登录失败，请重新打开',
     )
+    window.history.replaceState({}, '', '/login?oa_error=1')
   }
 }
 
