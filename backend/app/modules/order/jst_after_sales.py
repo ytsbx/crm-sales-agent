@@ -62,7 +62,8 @@ async def import_after_sales(session, rows: list[dict], *, captured_at: datetime
             "order_key", "payload", "raw_digest", "external_updated_at", "last_seen_at",
         )},
         where=or_(newer_source, and_(same_or_unknown_source,
-                                     stmt.excluded.last_seen_at > ExternalRecord.last_seen_at)),
+                                     stmt.excluded.last_seen_at > ExternalRecord.last_seen_at,
+                                     stmt.excluded.raw_digest.is_distinct_from(ExternalRecord.raw_digest))),
     ))
     return result.rowcount
 

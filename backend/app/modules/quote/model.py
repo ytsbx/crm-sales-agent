@@ -72,6 +72,14 @@ class Quote(Base, IdMixin, TimestampMixin):
     current_version_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     valid_until: Mapped[date | None] = mapped_column(Date, nullable=True)
     created_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    # NULL follows legacy declined-state filing. False is an explicit restore.
+    archived: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    archive_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    @property
+    def in_archive(self) -> bool:
+        return self.archived if self.archived is not None else self.status == "declined"
+
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 

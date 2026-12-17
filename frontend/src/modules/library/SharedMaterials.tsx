@@ -179,9 +179,20 @@ function isBound(row: Material, product: number, scope: number) {
   return row.links.some(link => link.product === product && link.sku === scope)
 }
 
+function confirmUnlink(row: Material, scope: number, remove: () => Promise<void>) {
+  Modal.confirm({
+    title: '移除「' + row.title + '」的关联？',
+    content: (scope ? '仅移除当前 SKU 的关联。' : '该款式下所有 SKU 都会失去这条共用关联。') + '资料库原文件保留。',
+    okText: '确认移除', cancelText: '取消', onOk: remove,
+  })
+}
+
 export function ProductMaterials({ product, sku }: Target) {
   const { data, isError } = useCatalog()
   const [previewId, preview] = useState<number>()
+  const { can } = usePermissions()
+  const { run, busy } = useAction()
+  const [editing, edit] = useState<{row: Material; scope: number}>()
   const linked = (data?.rows ?? []).filter(r => isBound(r, product, 0) || (sku && isBound(r, product, sku)))
   const current = linked.find(r => r.id === previewId)
   const groups = new Map<number, Material[]>()
@@ -193,37 +204,46 @@ export function ProductMaterials({ product, sku }: Target) {
     <div className="lib-line"><strong>相关资料</strong>{linked.length > 0 && <small>{linked.length} 份</small>}</div>
     {isError ? <small>相关资料暂时无法读取</small> : !linked.length && <small>{data ? '暂无关联资料' : '正在读取…'}</small>}
     {data && linked.length > 0 && <div className="lib-docs">
-      <div className="lib-docs-head"><span>资料类型</span><span>文件名称</span><span>适用范围</span><span>操作</span></div>
+      <div className="lib-docs-head"><span>资料类型</span><span>文件名称</span><span>操作</span></div>
       {Array.from(groups, ([category, rows]) => <div key={category} className="lib-doc-group">
         <strong>{group(data, rows[0])}</strong>
         <div>{rows.map(r => {
           const file = r.editions[0]
-          const video = file.mime?.startsWith('video/')
+          const scopes = (sku ? [sku, 0] : [0]).filter(id => isBound(r, product, id))
           const sameTitle = file.name === r.title || file.name.replace(/\.[^.]+$/, '') === r.title
           return <div key={r.id} className="lib-ref">
             <div className="lib-doc-title">
-              {video ? <IconVideo /> : <IconFile />}
-              <div><Link to={internal(r.id)}>{sameTitle ? file.name : r.title}</Link>
+              {file.mime?.startsWith('video/') ? <IconVideo /> : <IconFile />}
+              <div><button type="button" className="lib-doc-name" onClick={() => preview(r.id)}>{sameTitle ? file.name : r.title}</button>
                 {!sameTitle && <small>{file.name}</small>}
               </div>
             </div>
-            <small>{isBound(r, product, 0) ? '款式共用' : '当前 SKU'}</small>
             <div className="lib-doc-actions">
-              {file.mime && <Button theme="borderless" onClick={() => preview(r.id)}>{video ? '播放' : '预览'}</Button>}
-              <Download row={r} /><ShareButton row={r} />
+              <Button theme="borderless" icon={<IconLink />} onClick={() => copy(location.origin + internal(r.id))}>内部链接</Button>
+              <ShareButton row={r} />
+              <Download row={r} />
+              {can('product:view') && <Button theme="borderless" onClick={() => edit({row: r, scope: scopes[0]})}>编辑关联</Button>}
+              {can('product:view') && scopes.map(id => <Button key={id} theme="borderless" type="danger" disabled={busy}
+                onClick={() => confirmUnlink(r, id, () => run(
+                  () => api.post(root + '/' + r.id + '/bind?product=' + product + '&sku=' + id + '&enabled=false'),
+                  () => Toast.success('已移除关联')
+                ))}>{scopes.length === 1 ? '移除关联' : id ? '移除当前 SKU 关联' : '移除款式共用关联'}</Button>)}
             </div>
           </div>
         })}</div>
       </div>)}
     </div>}
+    {editing && <Modal visible title={'编辑关联 · ' + editing.row.title} width={580} footer={null} onCancel={() => edit(undefined)}>
+      <ProductMaterialEditor product={product} sku={sku} initialScope={editing.scope} focusId={editing.row.id} />
+    </Modal>}
     {current && <Preview key={current.id} row={current} close={() => preview(undefined)} />}
   </section>
 }
 
-export function ProductMaterialEditor({ product, sku }: Target) {
+export function ProductMaterialEditor({ product, sku, initialScope, focusId }: Target & { initialScope?: number; focusId?: number }) {
   const { data, isError } = useCatalog()
   const [upload, add] = useState(false)
-  const [scope, choose] = useState(sku ?? 0)
+  const [scope, choose] = useState(initialScope ?? sku ?? 0)
   const [category, selectCategory] = useState(0)
   const [limit, setLimit] = useState(10)
   const [query, search] = useState('')
@@ -237,7 +257,11 @@ export function ProductMaterialEditor({ product, sku }: Target) {
   const bound = (r: Material, id: number) => isBound(r, product, id)
   const rows = data.rows
 
-  const toggle = (r: Material) => run(() => api.post(root + '/' + r.id + '/bind?product=' + product + '&sku=' + scope + '&enabled=' + !bound(r, scope)), () => Toast.success(bound(r, scope) ? '已解除关联' : '已关联资料'))
+  const toggle = (r: Material) => {
+    const apply = () => run(() => api.post(root + '/' + r.id + '/bind?product=' + product + '&sku=' + scope + '&enabled=' + !bound(r, scope)), () => Toast.success(bound(r, scope) ? '已解除关联' : '已关联资料'))
+    if (bound(r, scope)) confirmUnlink(r, scope, apply)
+    else void apply()
+  }
   let linkedId = resolve.data ?? 0
   try {
     const url = new URL(query)
@@ -249,7 +273,7 @@ export function ProductMaterialEditor({ product, sku }: Target) {
   const linkedCount = rows.filter(r => bound(r, scope)).length
   const results = rows.filter(r => {
     if (isLink) return r.id === linkedId
-    if (linkedOnly) return bound(r, scope)
+    if (linkedOnly) return focusId ? r.id === focusId : bound(r, scope)
     if (category && r.category !== category) return false
     const text = [r.title, r.editions[0]?.name, group(data, r), ...r.links.flatMap(l => [l.label, l.code])]
       .join(' ').normalize('NFKC').toLowerCase()
@@ -271,7 +295,7 @@ export function ProductMaterialEditor({ product, sku }: Target) {
         <Input prefix={<IconSearch />} showClear value={query} onChange={changeSearch}
           placeholder="搜资料名、文件名、商品编码，或粘贴链接" />
         <div className="lib-pills lib-picker-tabs" role="group" aria-label="资料分类">
-          <button type="button" aria-pressed={linkedOnly} onClick={() => { selectCategory(0); changeSearch('') }}>已关联 {linkedCount}</button>
+          <button type="button" aria-pressed={linkedOnly} onClick={() => { selectCategory(0); changeSearch('') }}>{focusId ? '当前资料' : '已关联 ' + linkedCount}</button>
           {data.categories.map(c => <button key={c.id} type="button" aria-pressed={category === c.id}
             onClick={() => { selectCategory(category === c.id ? 0 : c.id); setLimit(10); if (isLink) search('') }}>
             {c.name}

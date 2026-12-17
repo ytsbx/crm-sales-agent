@@ -1369,7 +1369,7 @@ export default function QuoteDetailPage() {
           const more = SECONDARY_ACTIONS
             .filter(label => label !== '新建版本' && byLabel.has(label) && !used.has(label))
             .map(label => byLabel.get(label)!)
-          if (canManage && !hasActiveOrder && !['sent', 'accepted', 'declined', 'voided'].includes(quote.status)) {
+          if (canManage && !hasOrderHistory && quote.status === 'draft' && (currentUser?.roles.includes('admin') || currentUser?.id === quote.owner_id)) {
             more.push({
               label: '删除报价',
               element: <Button type="danger" theme="borderless" onClick={() => setDeleteVisible(true)}>删除报价</Button>,

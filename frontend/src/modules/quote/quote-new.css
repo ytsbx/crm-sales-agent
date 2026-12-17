@@ -1,0 +1,16 @@
+.quote-new-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 100px 160px auto;
+  align-items: end;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.quote-new-line > .quote-new-remove { grid-area: 1 / 4; }
+.quote-new-line > .qie-field { min-width: 0; }
+.quote-new-line > .qie-product-preview { grid-row: 2; }
+@media (max-width: 700px) {
+  .quote-new-line { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; }
+  .quote-new-line > div:first-child { grid-column: 1 / -1; }
+  .quote-new-line > .quote-new-remove { grid-area: 2 / 3; }
+  .quote-new-line > .qie-product-preview { grid-row: 3; }
+}

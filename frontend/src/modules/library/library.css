@@ -51,24 +51,26 @@
 .lib-product {min-width:0;container-type:inline-size}
 .lib-docs {--category:clamp(100px,18%,176px);font-size:14px;line-height:1.5}
 .lib-docs-head,.lib-doc-group,.lib-ref {display:grid;gap:12px;align-items:center;padding:0 10px}
-.lib-docs-head {grid-template-columns:var(--category) minmax(0,1fr) 80px 194px;background:#f4f7fc;color:#536783;font-size:13px;padding-block:8px}
+.lib-docs-head {grid-template-columns:var(--category) minmax(0,1fr) 390px;background:#f4f7fc;color:#536783;font-size:13px;padding-block:8px}
 .lib-docs-head span:last-child {text-align:center}
 .lib-doc-group {grid-template-columns:var(--category) minmax(0,1fr);border-bottom:1px solid #e7edf6}
 .lib-doc-group>strong {font-weight:500;color:#364e70;overflow-wrap:anywhere}
-.lib-ref {grid-template-columns:minmax(0,1fr) 80px 194px;padding:10px 0}
+.lib-ref {grid-template-columns:minmax(0,1fr) 390px;padding:10px 0}
 .lib-ref+.lib-ref {border-top:1px solid #eef2f8}
 .lib-doc-title,.lib-doc-actions {display:flex;align-items:center;gap:8px;color:#2463d5}
+.lib-doc-name {border:0;background:none;padding:0;color:inherit;font:inherit;text-align:left;overflow-wrap:anywhere;cursor:pointer}
+.lib-doc-name:hover {text-decoration:underline}
 .lib-doc-title>div {min-width:0;overflow-wrap:anywhere}
 .lib-doc-title>span {flex:none}
 .lib-doc-title small {display:block;font-size:12px}
-.lib-doc-actions {justify-content:flex-end;gap:0}
+.lib-doc-actions {justify-content:center;flex-wrap:wrap;gap:0 4px}
 .lib-doc-actions button.semi-button {font-size:13px;padding-inline:6px}
-@container (max-width: 650px) {
+@container (max-width: 800px) {
   .lib-docs-head {display:none}
   .lib-doc-group {display:block;padding:10px 0 0}
-  .lib-ref {grid-template-columns:1fr auto;gap:5px}
+  .lib-ref {grid-template-columns:minmax(0,1fr);gap:5px}
   .lib-doc-title {grid-column:1/-1}
-  .lib-doc-actions {flex-wrap:wrap}
+  .lib-doc-actions {display:none}
 }
 
 .lib-public {background:#f1f5fb;min-height:100dvh;overflow:auto;padding:clamp(10px,4vw,48px);box-sizing:border-box}

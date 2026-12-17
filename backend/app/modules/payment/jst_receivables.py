@@ -1,5 +1,6 @@
 """One current receivable per original ERP order, calculated from its unique outbound slips."""
 
+import asyncio
 from collections import defaultdict
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
@@ -157,6 +158,34 @@ async def _possible_pending(session, ordered, groups):
     return candidates
 
 
+# Coalesce only simultaneous unrestricted list scans. Never share ORM sessions,
+# resolved payment details, scoped queries, or results after a scan finishes.
+_pending_scans: dict[tuple, asyncio.Future] = {}
+
+
+async def _pending_candidates(session, ordered, groups, owner_ids, order_no):
+    if owner_ids is not None or order_no or session.get_bind().dialect.name != "postgresql":
+        return await _possible_pending(session, ordered, groups)
+    loop = asyncio.get_running_loop()
+    key = (loop, session.get_bind())
+    running = _pending_scans.get(key)
+    if running is not None:
+        result = await asyncio.shield(running)
+        if result is not None:
+            return result
+        # The first request failed or disconnected. Use this request's own session.
+        return await _possible_pending(session, ordered, groups)
+    running = _pending_scans[key] = loop.create_future()
+    try:
+        result = await _possible_pending(session, ordered, groups)
+        running.set_result(result)
+        return result
+    finally:
+        _pending_scans.pop(key, None)
+        if not running.done():
+            running.set_result(None)
+
+
 async def list_order_receivables(session, user, *, order_no: str | None, page: int, page_size: int, outstanding_only: bool = False) -> dict:
     owner_ids = await scoped_owner_ids(session, user)
     if order_no and (not order_no.isascii() or not order_no.isdecimal() or len(order_no) > 19 or int(order_no) >= 2**63):
@@ -165,7 +194,7 @@ async def list_order_receivables(session, user, *, order_no: str | None, page: i
     ordered = select(groups.c.root).order_by(groups.c.last_shipment.desc(), groups.c.root.desc())
     start = (page - 1) * page_size
     if outstanding_only:
-        candidates = await _possible_pending(session, ordered, groups)
+        candidates = await _pending_candidates(session, ordered, groups, owner_ids, order_no)
         pending = []
         for offset in range(0, len(candidates), 1000):
             pending.extend(await _resolve_orders(session, batch_rows, candidates[offset:offset + 1000],

@@ -47,6 +47,7 @@ from app.modules.quote.schema import (
     QuoteChargeUpdate,
     QuoteClone,
     QuoteCreate,
+    QuoteArchive,
     QuoteExpire,
     QuoteItemInput,
     QuoteItemUpdate,
@@ -203,12 +204,12 @@ async def list_quotes(
         )
     if status:
         stmt = stmt.where(Quote.status == status)
-    # 报价中心分两个标签：报价中不含客户拒绝，历史报价只放客户拒绝。
+    archived = func.coalesce(Quote.archived, Quote.status == "declined")
     # 默认不传 scope 时保持旧行为（客户详情、规则面板等调用仍能看到全部状态）。
     if scope == "active":
-        stmt = stmt.where(Quote.status != "declined")
+        stmt = stmt.where(~archived)
     elif scope == "history":
-        stmt = stmt.where(Quote.status == "declined")
+        stmt = stmt.where(archived)
     if opportunity_id:
         stmt = stmt.where(Quote.opportunity_id == opportunity_id)
     if customer_id:
@@ -262,6 +263,7 @@ async def list_quotes(
         for quote in rows
     ]
     for item, quote in zip(items, rows):
+        item["archive_reason"] = (quote.archive_reason or "客户已拒绝") if quote.in_archive else None
         profile = profiles.get(quote.customer_id)
         if profile:
             item["customer_address"] = profile.address
@@ -290,6 +292,12 @@ async def create_quote(
     from app.core import idempotency
 
     data = payload.model_dump()
+    if payload.stock_lines and payload.stock_line:
+        raise AppError(ErrorCode.PARAM_ERROR, "不能重复提交商品明细", 422)
+    if payload.stock_lines is None:
+        data.pop("stock_lines")
+    if payload.stock_line and payload.stock_line.quoted_price is None:
+        data["stock_line"].pop("quoted_price")
     if payload.stock_line is None:
         data.pop("stock_line")
     request_key = idempotency.request_key_from(request, data.pop("request_key", None))
@@ -357,20 +365,21 @@ async def create_quote(
         )
         quote = created["_quote"]
         version = created["_version"]
-        if line := payload.stock_line:
+        lines = payload.stock_lines or ([payload.stock_line] if payload.stock_line else [])
+        for line in lines:
             item = await svc.build_item_snapshot(
                 session, version=version, sku_id=line.sku_id, quantity=line.quantity,
-                customer_id=quote.customer_id, quoted_price=None, logistics_cost=None,
+                customer_id=quote.customer_id, quoted_price=line.quoted_price, logistics_cost=None,
                 opportunity_item_id=None, spec_snapshot=None, remark=None,
                 role_codes=user.roles, unconfirmed_out=unconfirmed_master,
             )
             session.add(item)
-            await session.flush()
-            await svc.recalc_version(session, version)
             hint = await svc.moq_warning(session, line.sku_id, line.quantity)
             if hint:
                 created["warnings"].append(hint)
-        # 业务进展时钟（§2.3）：建报价算客户活跃，冷落/回收不该盯着手工跟进单看
+        if lines:
+            await session.flush()
+            await svc.recalc_version(session, version)
         await customer_service.touch_progress(session, quote.customer_id)
 
         await write_audit(
@@ -536,6 +545,29 @@ async def update_quote(
     return ok(svc.serialize_quote(quote), "已保存")
 
 
+@router.post("/quotes/archive")
+async def archive_quotes(payload: QuoteArchive, request: Request,
+                         user: CurrentUser = Depends(require_permission("quote:manage")),
+                         session: AsyncSession = Depends(get_db)):
+    reason = (payload.reason or "").strip()
+    if not payload.restore and not reason:
+        raise AppError(ErrorCode.PARAM_ERROR, "请选择或填写归档原因", 422)
+    rows = [await svc.get_visible_quote(session, user, qid, for_update=True)
+            for qid in sorted(set(payload.ids))]
+    for quote in rows:
+        if quote.in_archive != payload.restore:
+            raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "归档状态已变化，请刷新列表", 409)
+    for quote in rows:
+        before = {"archived": quote.in_archive, "reason": quote.archive_reason}
+        quote.archived = not payload.restore
+        quote.archive_reason = None if payload.restore else reason
+        await write_audit(session, operator_id=user.id, action="restore" if payload.restore else "archive",
+                          business_type="quote", business_id=quote.id, before=before,
+                          after={"archived": quote.archived, "reason": quote.archive_reason}, ip=client_ip(request))
+    await session.commit()
+    return ok(None)
+
+
 @router.delete("/quotes/{quote_id}")
 async def delete_quote(
     quote_id: int,
@@ -591,6 +623,15 @@ async def delete_quote(
             "该报价的历史版本已发送、被客户接受或拒绝，不能删除（需要保留对客证据）",
             422,
         )
+    if quote.status != "draft" or quote.in_archive:
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "仅可删除未归档的草稿", 422)
+    if "admin" not in user.roles and quote.owner_id != user.id:
+        raise AppError(ErrorCode.DATA_SCOPE_DENIED, "仅可删除自己负责的草稿", 403)
+    from app.modules.order.jst_order_store import JstOrder
+    versions = select(QuoteVersion.id).where(QuoteVersion.quote_id == quote.id)
+    if (await session.scalar(select(JstOrder.order_id).where(JstOrder.quote_version_id.in_(versions)).limit(1)) is not None
+            or await session.scalar(select(SalesOrder.id).where(SalesOrder.quote_version_id.in_(versions)).limit(1)) is not None):
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "该报价已关联订单，不能删除", 422)
     before = svc.serialize_quote(quote)
     quote.deleted_at = datetime.now(UTC)
     await write_audit(

@@ -132,27 +132,42 @@ async def _fetch_missing_orders(shops: set[str]) -> int:
     return changed
 
 
+# Protected by _sync_lock. A restart intentionally replays the seven-day window.
+_after_sale_cursor: tuple[datetime, datetime, int] | None = None
+
+
 async def _sync_after_sales(now: datetime, page_limit: int) -> int:
-    global _last_after_sale_success_at
-    begin = max(now - timedelta(days=7),
-                _last_after_sale_success_at - timedelta(minutes=2) if _last_after_sale_success_at
-                else now - timedelta(days=7))
+    global _last_after_sale_success_at, _after_sale_cursor
+    if _after_sale_cursor is None:
+        begin = now - timedelta(days=7)
+        if _last_after_sale_success_at:
+            begin = max(begin, _last_after_sale_success_at - timedelta(minutes=2))
+        _after_sale_cursor = (begin, now, 1)
     changed = 0
-    for page in range(1, page_limit + 1):
+    for _ in range(page_limit):
+        begin, target, page = _after_sale_cursor
+        end = min(begin + timedelta(days=1), target)
         captured = datetime.now(UTC)
         response = await read_page({
             "modified_begin": begin.strftime("%Y-%m-%d %H:%M:%S"),
-            "modified_end": now.strftime("%Y-%m-%d %H:%M:%S"),
-            "page_index": page,
-            "page_size": 20,
+            "modified_end": end.strftime("%Y-%m-%d %H:%M:%S"),
+            "page_index": page, "page_size": 100,
         }, after_sales=True)
         if response["items"]:
             async with SessionLocal.begin() as session:
                 changed += await import_after_sales(session, response["items"], captured_at=captured)
-        if not response["has_next"]:
-            _last_after_sale_success_at = now
+        # Advance only after commit. Filtered pages may be empty despite has_next.
+        if response["has_next"]:
+            _after_sale_cursor = (begin, target, page + 1)
+        elif end < target:
+            _after_sale_cursor = (end, target, 1)
+        else:
+            _last_after_sale_success_at = target
+            _after_sale_cursor = None
+            logger.info("聚水潭售后同步完成，截至 %s，本轮变更 %d", target, changed)
             return changed
-    raise ValueError("聚水潭售后分页超出上限")
+    logger.info("聚水潭售后同步下轮继续，起点 %s，第 %d 页", _after_sale_cursor[0], _after_sale_cursor[2])
+    return changed
 
 
 async def sync_recent_orders(*, max_pages: int | None = None) -> dict:
@@ -202,6 +217,8 @@ async def _sync_orders(*, max_pages: int | None) -> dict:
     after_sale_changed = None
     try:
         after_sale_changed = await _sync_after_sales(now, page_limit)
+        if _after_sale_cursor is not None:
+            after_sale_changed = None
     except Exception:
         logger.exception("聚水潭售后同步失败")
     return {

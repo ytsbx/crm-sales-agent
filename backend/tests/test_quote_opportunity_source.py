@@ -188,3 +188,67 @@ async def test_custom_requirement_can_record_and_clear_delivery_date(source_case
     updated = await inquiry_router.update_inquiry(row["id"], CustomInquiryUpdate(requested_delivery_date=None),
                                                   REQUEST, ACTOR, session)
     assert updated["data"]["requested_delivery_date"] is None
+
+
+@pytest.mark.anyio
+async def test_stock_lines_and_archive(source_case):
+    from app.modules.quote.schema import QuoteArchive
+    db, session = source_case
+    db.execute(text("CREATE UNIQUE INDEX test_number_sequence ON number_sequences (rule_code, period_key)"))
+    db.add(Sku(id=2, product_id=1, sku_code="QA-2", name="第二件"))
+    db.commit()
+    payload = QuoteCreate(customer_id=1, stock_lines=[
+        StockQuoteLine(sku_id=1, quantity=3, quoted_price="12.1234"),
+        StockQuoteLine(sku_id=2, quantity=2, quoted_price="10")])
+    result = (await quote.create_quote(payload, REQUEST, ACTOR, session))["data"]
+    items = await quotes.version_items(session, result["version_id"])
+    assert [(i.sku_id, i.quoted_price) for i in items] == [(1, Decimal("12.1234")), (2, Decimal("10"))]
+    old = db.get(Quote, 20)
+    old.status = "declined"
+    db.commit()
+    ids = [result["quote_id"], 20]
+    with pytest.raises(AppError):
+        await quote.archive_quotes(QuoteArchive(ids=ids, reason="客户长期未回复"), REQUEST, ACTOR, session)
+    new = db.get(Quote, ids[0])
+    assert not new.in_archive
+    await quote.archive_quotes(QuoteArchive(ids=ids[:1], reason="客户长期未回复"), REQUEST, ACTOR, session)
+    assert new.in_archive and new.archive_reason == "客户长期未回复"
+    await quote.archive_quotes(QuoteArchive(ids=ids, restore=True), REQUEST, ACTOR, session)
+    assert not new.in_archive and not old.in_archive
+    assert (old.status, new.status) == ("declined", "draft")
+
+
+@pytest.mark.anyio
+async def test_archive_visibility_and_delete_policy(source_case):
+    from app.modules.order.jst_order_store import JstOrder
+    from app.modules.quote.schema import QuoteArchive
+    db, session = source_case
+    row = db.get(Quote, 20)
+    row.current_version_id = 20
+    db.commit()
+    with pytest.raises(AppError):
+        await quote.archive_quotes(QuoteArchive(ids=[20], reason="  "), REQUEST, ACTOR, session)
+    stranger = make_user(2, permissions=("quote:manage",), data_scope="all")
+    with pytest.raises(AppError) as exc:
+        await quote.delete_quote(20, REQUEST, stranger, session)
+    assert exc.value.http_status == 404  # 其他员工不可见草稿
+    await quote.archive_quotes(QuoteArchive(ids=[20], reason="客户觉得价格高"), REQUEST, ACTOR, session)
+    async def listing(scope):
+        return (await quote.list_quotes(scope=scope, page=1, page_size=20, user=ACTOR, session=session))["data"]["items"]
+    assert not await listing("active")
+    assert (await listing("history"))[0]["archive_reason"] == "客户觉得价格高"
+    with pytest.raises(AppError):
+        await quote.delete_quote(20, REQUEST, ACTOR, session)
+    await quote.archive_quotes(QuoteArchive(ids=[20], restore=True), REQUEST, ACTOR, session)
+    assert len(await listing("active")) == 1
+    assert not await listing("history")
+    row.status = "approved"
+    db.commit()
+    with pytest.raises(AppError):
+        await quote.delete_quote(20, REQUEST, ACTOR, session)
+    row.status = "draft"
+    db.add(JstOrder(order_id=7, ordered_at=datetime.now(UTC), synced_at=datetime.now(UTC), payload={}, quote_version_id=20))
+    db.commit()
+    with pytest.raises(AppError, match="关联订单"):
+        await quote.delete_quote(20, REQUEST, ACTOR, session)
+    assert row.deleted_at is None

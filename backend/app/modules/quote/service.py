@@ -1120,6 +1120,7 @@ async def create_version(
     await recalc_version(session, version)
     quote.current_version_id = version.id
     quote.status = "draft"
+    quote.archived = quote.archive_reason = None
     await close_superseded_approvals(session, quote=quote, new_version=version, user=user)
     return version
 

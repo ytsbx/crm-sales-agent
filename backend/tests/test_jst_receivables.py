@@ -421,3 +421,42 @@ async def test_sales_centers_filter_before_pagination(ledger):
         assert bills['total'] == 2
         assert bills['items'][0]['jst_order_id'] == oid
     assert (await list_order_receivables(session, user, order_no='3', page=1, page_size=1))['total'] == 1
+
+
+@pytest.mark.anyio
+async def test_simultaneous_pending_scans_are_scoped_and_short_lived(monkeypatch):
+    import asyncio
+    from app.modules.payment import jst_receivables as jr
+
+    engine = SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
+    bind = type("Bind", (), {"dialect": engine.dialect})()
+    session = SimpleNamespace(get_bind=lambda: bind)
+    gate = asyncio.Event()
+    calls = []
+
+    async def scan(*args):
+        calls.append(args)
+        n = len(calls)
+        await gate.wait()
+        return [n]
+
+    monkeypatch.setattr(jr, "_possible_pending", scan)
+
+    def start(scope=None, order=None):
+        return asyncio.create_task(jr._pending_candidates(session, None, None, scope, order))
+
+    tasks = [start(), start(), start([3]), start([]), start(None, "123"), start()]
+    await asyncio.sleep(0)
+    tasks[-1].cancel()
+    gate.set()
+    assert await asyncio.gather(*tasks[:-1]) == [[1], [1], [2], [3], [4]]
+    assert await start() == [5]
+    gate.clear()
+    first, second = start(), start()
+    await asyncio.sleep(0)
+    first.cancel()
+    gate.set()
+    with pytest.raises(asyncio.CancelledError):
+        await first
+    assert await second == [7]
+    assert not jr._pending_scans

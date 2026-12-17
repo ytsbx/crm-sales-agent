@@ -1,4 +1,6 @@
+import './quote-new.css'
 import { formatBeijingDate } from '../../shared/beijing-time'
+import QuoteItemPrices from './QuoteItemPrices'
 import InquiryQuoteDialog from "./InquiryQuoteDialog"
 import { useEffect, useState } from 'react'
 import PageHeader from '../../shared/components/PageHeader'
@@ -11,10 +13,14 @@ import { emptyText } from '../../shared/hooks/emptyText'
 import { Button, Input, Modal, Select, Table, Tabs, Toast } from '@douyinfe/semi-ui'
 
 import { getCustomer, listCustomers } from '../../shared/api/customer'
-import { createQuote, listQuotes, type Quote } from '../../shared/api/quote'
+import { useAuthStore } from '../../shared/store/auth'
+import { listSkusForPricing } from '../../shared/api/pricing'
+import { ProductChoice } from '../../shared/components/ProductChoice'
+import { quoteSkuLabel } from '../../shared/sku-label'
+import { archiveQuotes, deleteQuote, createQuote, listQuotes, type Quote } from '../../shared/api/quote'
 import { usePermissions } from '../../shared/hooks/permissions'
 import type { TagTone } from '../../shared/types'
-import { optionsWithCodeOnDuplicate } from '../../shared/components/optionMatch'
+import { optionMatcher, optionsWithCodeOnDuplicate } from '../../shared/components/optionMatch'
 import StatusDot from '../../shared/components/StatusDot'
 import UserSearchSelect from '../../shared/components/UserSearchSelect'
 
@@ -29,12 +35,12 @@ const STATUS_OPTIONS = [
   { value: 'voided', label: '已作废' },
 ]
 
-/** 「报价中」不提供客户拒绝选项；客户拒绝只在「客户已拒绝」标签出现。 */
-const ACTIVE_STATUS_OPTIONS = STATUS_OPTIONS.filter(({ value }) => value !== 'declined')
+const reasons = ['客户觉得价格高', '客户长期未回复', '客户暂无下单需求', '客户选择其他供应商', '其他']
+const blankLine = () => ({ sku: undefined as number | undefined, qty: '1', price: undefined as string | undefined })
 
 const QUOTE_TABS = [
   { itemKey: 'active', tab: '报价中' },
-  { itemKey: 'history', tab: '客户已拒绝' },
+  { itemKey: 'history', tab: '已归档报价' },
 ]
 
 const STATUS_TONE: Record<string, TagTone> = {
@@ -55,7 +61,12 @@ export default function QuoteListPage() {
   const requestedCustomer = Number(searchParams.get('customer_id'))
   const customerFromLink = Number.isSafeInteger(requestedCustomer) && requestedCustomer > 0 ? requestedCustomer : undefined
   const queryClient = useQueryClient()
-  const { can } = usePermissions()
+  const { can, isAdmin } = usePermissions()
+  const userId = useAuthStore(state => state.user?.id)
+  const [lines, setLines] = useState([blankLine()])
+  const [action, setAction] = useState<{kind: '归档' | '恢复' | '删除'; ids: number[]; label: string}>()
+  const [reason, setReason] = useState('')
+  const [other, setOther] = useState('')
   const canViewCustomers = can('customer:view')
 
   const [keywordInput, setKeywordInput] = useState('')
@@ -114,7 +125,11 @@ export default function QuoteListPage() {
   const initialCustomer = initialCustomerQuery.data
   const quoteCustomer = selectedCustomer ?? (initialCustomer ? { label: initialCustomer.name, value: initialCustomer.id } : null)
 
+  const skus = useQuery({queryKey: ['skus-for-pricing'], queryFn: listSkusForPricing, enabled: createVisible && can('quote:manage')})
+  const options = (skus.data ?? []).map(sku => ({value: sku.id, label: <ProductChoice src={sku.source_image_url}>{quoteSkuLabel(sku)}</ProductChoice>}))
   const closeCreate = () => {
+    setLines([blankLine()])
+    setQuoteOwnerId(undefined)
     setValidUntil('')
     setCreateVisible(false)
     setSelectedCustomer(null)
@@ -135,6 +150,7 @@ export default function QuoteListPage() {
       createQuote({
         customer_id: customerId,
         owner_id: quoteOwnerId,
+        stock_lines: lines.map(line => ({sku_id: line.sku!, quantity: line.qty.trim(), quoted_price: line.price?.trim() || undefined})),
         valid_until: validUntil || undefined,
       }),
     onSuccess: (data) => {
@@ -159,6 +175,29 @@ export default function QuoteListPage() {
     },
   })
 
+  const selectionKey = JSON.stringify([userId, listScope, page, pageSize, keyword, status])
+  const [selection, setSelection] = useState<{key: string; ids: number[]}>()
+  const select = (ids: number[]) => setSelection({key: selectionKey, ids})
+  const selected = selection?.key === selectionKey
+    ? selection.ids.filter(id => query.data?.items.some(row => row.id === id)) : []
+  const archiveReason = reason === '其他' ? other.trim() : reason
+  const resetAction = () => { setAction(undefined); setReason(''); setOther('') }
+  const change = useMutation({
+    mutationFn: async () => {
+      if (!action) return
+      if (action.kind === '删除') await deleteQuote(action.ids[0])
+      else await archiveQuotes(action.ids, action.kind === '恢复', action.kind === '归档' ? archiveReason : undefined)
+    },
+    onSuccess: async () => {
+      Toast.success('已' + action?.kind)
+      if (action && action.ids.length === query.data?.items.length && page > 1) setPage(page - 1)
+      select([])
+      resetAction()
+      await queryClient.invalidateQueries({queryKey: ['quotes']})
+    },
+    onError: (err: Error) => Toast.error(err.message),
+  })
+  const archiveAction = listScope === 'active' ? '归档' : '恢复'
   const cell = (value?: string | null) => (
     <div title={value || undefined} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
       {value || '—'}
@@ -228,6 +267,14 @@ export default function QuoteListPage() {
       align: field.title === '预估运费' ? 'right' as const : 'center' as const,
       render: (_: unknown, row: Quote) => field.render(row),
     })),
+    ...(listScope === 'history' ? [{title: '归档原因', width: 180, render: (_: unknown, row: Quote) => cell(row.archive_reason)}] : []),
+    ...(can('quote:manage') ? [{title: '操作', width: 136, fixed: 'right' as const, render: (_: unknown, row: Quote) => (
+      <>
+        {listScope === 'active' && row.status === 'draft' && (isAdmin || row.owner_id === userId) &&
+          <Button size="small" theme="borderless" type="danger" onClick={() => setAction({kind:'删除', ids:[row.id], label:row.quote_no})}>删除</Button>}
+        <Button size="small" theme="borderless" onClick={() => setAction({kind:archiveAction, ids:[row.id], label:row.quote_no})}>{archiveAction}</Button>
+      </>
+    )}] : []),
   ]
 
   return (
@@ -275,26 +322,14 @@ export default function QuoteListPage() {
                 setStatus(value as string | undefined)
                 setPage(1)
               }}
-              optionList={ACTIVE_STATUS_OPTIONS}
+              optionList={STATUS_OPTIONS}
               style={{ width: 150 }}
               showClear
             />
           )}
-          {listScope === 'history' && (
-            <span style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-              这里只放客户拒绝的报价，可查不可删
-            </span>
-          )}
-          <Button
-            type="primary"
-            theme="outline"
-            onClick={() => {
-            setKeyword(keywordInput.trim())
-            setPage(1)
-            }}
-          >
-            查询
-          </Button>
+          {selected.length > 0 && <Button theme="light" onClick={() => setAction({kind:archiveAction, ids:selected, label:selected.length + ' 份报价'})}>
+            批量{archiveAction}（{selected.length}）
+          </Button>}
           <div style={{ flex: 1 }} />
           {can('quote:manage') && (
             <Button type="primary"
@@ -316,16 +351,17 @@ export default function QuoteListPage() {
         </div>
 
         <div style={{minWidth:0, overflowX:'auto'}}>
-        <div style={{minWidth: columns.reduce((sum, col) => sum + col.width, 0)}}>
+        <div style={{minWidth: columns.reduce((sum, col) => sum + col.width, can('quote:manage') ? 48 : 0)}}>
         <Table<Quote>
           tableLayout="fixed"
           className="quotes-table"
+          rowSelection={can('quote:manage') ? {selectedRowKeys: selected, onChange: keys => select((keys ?? []).map(Number))} : undefined}
           columns={columns}
           dataSource={query.data?.items ?? []}
           loading={query.isLoading}
           rowKey="id"
           size="middle"
-          empty={emptyText(query, listScope === 'history' ? '暂无客户拒绝的报价' : '暂无报价单')}
+          empty={emptyText(query, listScope === 'history' ? '暂无已归档报价' : '暂无报价单')}
           pagination={{
             currentPage: page,
             pageSize,
@@ -342,6 +378,16 @@ export default function QuoteListPage() {
         </div>
       </SectionCard>
 
+      {action && <Modal visible title={action.kind + ' · ' + action.label} width={440}
+        onCancel={() => { if (!change.isPending) resetAction() }} confirmLoading={change.isPending}
+        okText={'确认' + action.kind} okButtonProps={{type:action.kind === '删除' ? 'danger' : 'primary', disabled:action.kind === '归档' && !archiveReason}}
+        onOk={() => change.mutate()}>
+        {action.kind === '归档' ? <div style={{display:'grid', gap:12}}>
+          <Select aria-label="归档原因" placeholder="请选择归档原因" optionList={reasons.map(value => ({value,label:value}))}
+            value={reason || undefined} onChange={v => setReason(String(v))}/>
+          {reason === '其他' && <Input placeholder="填写其他原因" maxLength={300} value={other} onChange={setOther}/>}
+        </div> : action.kind === '删除' ? '确认删除这份报价草稿？历史记录将保留。' : '恢复到「报价中」，原报价状态保持不变。'}
+      </Modal>}
       <Modal
         title={
           <div className="modal-head">
@@ -354,12 +400,12 @@ export default function QuoteListPage() {
             </span>
             <div>
               新建报价
-              <div className="modal-subtitle">选择客户，建立报价草稿</div>
+              <div className="modal-subtitle">选择已有客户，填写商品和单价</div>
             </div>
           </div>
         }
-        // 不写 width 时 Semi 用 448（比全站小表单还窄 72）
-        width={560}
+        width="min(860px, 96vw)"
+        bodyStyle={{maxHeight:"70vh", overflowY:"auto"}}
         visible={createVisible}
         onCancel={() => { if (!createMutation.isPending) closeCreate() }}
         onOk={() => {
@@ -368,11 +414,15 @@ export default function QuoteListPage() {
             Toast.warning('请选择客户')
             return
           }
+          if (lines.some(l => !l.sku || !(Number(l.qty) > 0) || (l.price?.trim() && !(Number(l.price) > 0)))) {
+            Toast.warning('请选择商品，数量和已填写的单价须大于零')
+            return
+          }
           createMutation.mutate(quoteCustomer.value)
         }}
         confirmLoading={createMutation.isPending}
         okButtonProps={{ disabled: !canViewCustomers || !quoteCustomer }}
-        okText="新建报价"
+        okText="保存报价草稿"
       >
         <div className="form-cards">
           <section className="form-card">
@@ -415,18 +465,30 @@ export default function QuoteListPage() {
                   style={{ width: '100%' }}
                 />
               </div>
-              {canViewCustomers && !quoteCustomer && (
-                <div className="full">
-                  <p className="workflow-guide" style={{ margin: 0 }}>
-                    请选择客户后新建报价
-                  </p>
-                </div>
-              )}
               <label className="full">
                 <div className="form-field-label">有效期至（选填）</div>
                 <Input type="date" aria-label="报价有效期至" value={validUntil} onChange={setValidUntil} />
               </label>
             </div>
+          </section>
+          <section className="form-card">
+            <div className="form-card-title">商品明细</div>
+            <p className="workflow-guide">单价留空时按客户约定价或基本售价取价，无可用价格时请手填。</p>
+            {lines.map((line, i) => {
+              const patch = (values: Partial<typeof line>) => setLines(prev => prev.map((item, n) => n === i ? {...item,...values} : item))
+              return <div key={i} className="quote-new-line">
+                <div style={{minWidth:0}}>商品
+                  <Select style={{width:'100%'}} aria-label={'商品'+(i+1)} placeholder="搜索商品名称或编码" filter={optionMatcher}
+                    optionList={options} loading={skus.isFetching} value={line.sku} onChange={v => patch({sku:Number(v), price:undefined})}/>
+                </div>
+                <label style={{minWidth:0}}>数量<Input value={line.qty} onChange={qty => patch({qty})}/></label>
+                <QuoteItemPrices sku={skus.data?.find(s => s.id === line.sku)} customerId={quoteCustomer?.value}
+                  quantity={line.qty} value={line.price} onChange={price => patch({price})}/>
+                <Button className="quote-new-remove" type="danger" theme="borderless" disabled={lines.length === 1} onClick={() => setLines(lines.filter((_, n) => n !== i))}>移除</Button>
+              </div>
+            })}
+            {skus.isError && <Button onClick={() => void skus.refetch()}>商品加载失败，重试</Button>}
+            <Button disabled={lines.length >= 100} onClick={() => setLines([...lines,blankLine()])}>＋ 添加商品</Button>
           </section>
         </div>
       </Modal>

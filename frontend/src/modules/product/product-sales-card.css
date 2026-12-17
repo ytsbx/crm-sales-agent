@@ -8,7 +8,7 @@
   --sales-inset: clamp(16px, 1.65vw, 26px);
   display: grid;
   grid-template-columns: clamp(220px, 23%, 310px) minmax(0, 1fr);
-  align-items: start;
+  align-items: stretch;
   border: 1px solid var(--crm-card-border);
   border-radius: 12px;
   background: var(--crm-surface);
@@ -26,9 +26,20 @@
   gap: 14px;
 }
 
+.product-sales-summary-head {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 16px;
+  color: var(--crm-text);
+}
+
 .product-sales-photo {
   display: block;
-  justify-self: start;
+  justify-self: center;
   width: fit-content;
   max-width: 100%;
   padding: 0;
@@ -44,7 +55,11 @@
   display: grid;
   place-items: center;
   width: 100%;
-  aspect-ratio: 5 / 4;
+  height: 104px;
+  align-content: center;
+  gap: 6px;
+  border: 0;
+  background: var(--crm-surface-low);
 }
 
 button.product-sales-photo { cursor: zoom-in; }
@@ -73,8 +88,10 @@ button.product-sales-photo:focus-visible {
 
 .product-sales-identity h2 {
   margin: 0 0 6px;
-  font-size: clamp(20px, 1.6vw, 25px);
-  line-height: 1.35;
+  font-size: 17px;
+  line-height: 1.5;
+  font-weight: 600;
+  text-wrap: pretty;
   color: var(--crm-text);
   overflow-wrap: anywhere;
 }
@@ -88,12 +105,10 @@ button.product-sales-photo:focus-visible {
 
 .product-sales-prices {
   display: grid;
-  gap: 6px;
+  gap: 10px;
   margin: 0;
-  padding: 12px;
-  border: 1px solid var(--crm-card-border);
-  border-radius: 8px;
-  background: var(--crm-primary-soft);
+  padding-top: 14px;
+  border-top: 1px solid var(--crm-card-border);
 }
 
 .product-sales-prices > div {
@@ -117,14 +132,14 @@ button.product-sales-photo:focus-visible {
 
 .product-sales-prices dd { font-weight: 600; }
 
-.product-sales-basic-price dt,
-.product-sales-basic-price dd {
+.product-sales-basic-price:not(.is-empty) dt,
+.product-sales-basic-price:not(.is-empty) dd {
   color: var(--crm-primary);
   font-weight: 650;
 }
 
-.product-sales-basic-price dd { font-size: 20px; }
-.product-sales-prices .is-empty dd { color: var(--crm-text-3); }
+.product-sales-basic-price:not(.is-empty) dd { font-size: 18px; }
+.product-sales-prices .is-empty dd { color: var(--crm-text-3); font-weight: 400; }
 .product-sales-prices .is-danger { color: var(--crm-error); }
 
 .product-sales-head-actions {

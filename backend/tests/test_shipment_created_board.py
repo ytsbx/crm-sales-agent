@@ -531,3 +531,17 @@ def test_large_board_ranking_uses_single_postgres_bind():
     compiled = stmt.compile(dialect=PGDialect_asyncpg(), compile_kwargs={"render_postcompile": True})
     assert "ANY" in str(compiled)
     assert len(compiled.positiontup) == 1
+
+
+@pytest.mark.anyio
+async def test_board_reloads_full_rows_on_snapshot_identity_change(board, monkeypatch):
+    from app.modules.analytics import performance_snapshot as snap
+    db, session = board
+    one = await _seed(db, session, 1, owner=1, created="2026-12-08 10:00:00")
+    frozen = await snap.build(session, NOW)
+    one.raw = {**one.raw, "created": "2026-12-08 11:00:00"}
+    db.commit()
+    expected = await svc.daily_board(session, start=DAY8, end=DAY9, ranking_user=viewer())
+    frozen.net[one.id] = Decimal("9999999")
+    monkeypatch.setattr(snap, "_current", frozen)
+    assert await svc.daily_board(session, start=DAY8, end=DAY9, ranking_user=viewer()) == expected

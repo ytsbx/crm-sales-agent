@@ -1,3 +1,4 @@
+import { IconEdit, IconImage } from '@douyinfe/semi-icons'
 import { optionMatcher } from '../../shared/components/optionMatch'
 import { ProductChoice } from '../../shared/components/ProductChoice'
 import { ProductMaterialEditor } from '../library/SharedMaterials'
@@ -281,6 +282,10 @@ export default function ProductSalesCard({
     <div className="product-sales-page">
       <div className="product-sales-card">
         <aside className="product-sales-summary" aria-label="商品概况">
+          <header className="product-sales-summary-head">
+            <strong>商品概况</strong>
+            {(canEditFields || canLink) && <Button theme="borderless" size="small" icon={<IconEdit />} onClick={openEditor}>编辑资料</Button>}
+          </header>
           {photo && sku ? (
             <button
               type="button"
@@ -294,7 +299,7 @@ export default function ProductSalesCard({
             <div className={photo ? 'product-sales-photo' : 'product-sales-photo is-empty'}>
               {photo
                 ? <Image src={photo} alt={productName} referrerPolicy="no-referrer" />
-                : <span>暂无图片</span>}
+                : <><IconImage size="extra-large" /><span>暂无图片</span></>}
             </div>
           )}
           <div className="product-sales-identity">
@@ -330,9 +335,9 @@ export default function ProductSalesCard({
               )}
             </dl>
           )}
-          {(skus.length > 1 || canEditFields || canLink) && (
+          {skus.length > 1 && (
             <div className="product-sales-head-actions">
-              {skus.length > 1 && <Select
+              <Select
                 aria-label="选择产品规格"
                 filter={optionMatcher}
                 className="product-sales-select"
@@ -344,8 +349,7 @@ export default function ProductSalesCard({
                   </ProductChoice>,
                 }))}
                 onChange={value => onSkuChange(Number(value))}
-              />}
-              {(canEditFields || canLink) && <Button theme="outline" onClick={openEditor}>编辑资料</Button>}
+              />
             </div>
           )}
         </aside>

@@ -443,7 +443,8 @@ async def test_quote_delete_blocks_historical_customer_evidence_and_declined():
     from app.modules.quote import router as quote_router
     from app.modules.quote.model import Quote, QuoteVersion
 
-    engine = _engine([User, Customer, Quote, QuoteVersion, SalesOrder, AuditLog])
+    from app.modules.order.jst_order_store import JstOrder
+    engine = _engine([User, Customer, Quote, QuoteVersion, SalesOrder, AuditLog, JstOrder])
     try:
         with Session(engine, expire_on_commit=False) as raw:
             raw.add_all([

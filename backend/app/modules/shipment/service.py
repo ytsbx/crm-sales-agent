@@ -2143,13 +2143,27 @@ async def daily_board(
     个人榜只算线下批发等自营单，两个口径的张数、金额都分开给。
     """
     owner_ids = await scoped_owner_ids(session, ranking_user) if ranking_user is not None else None
-    rows = (await session.execute(
-        select(JstShipment).where(
-            *_board_date_filters(start, end),
-            *_board_filters(owner_ids),
-        )
-    )).scalars().all()
-    counted_amounts, first_shipments, _ = await snapshot_amounts(session, rows)
+    from app.modules.analytics import performance_snapshot as snapshot
+
+    filters = [*_board_date_filters(start, end), *_board_filters(owner_ids)]
+    data = snapshot.current(start, end)
+    if data is not None:
+        # The ranking uses only scalar fields. Avoid decoding full shipment JSON
+        # unless a source identity changed and amounts must be recomputed.
+        ship = JstShipment
+        rows = (await session.execute(select(
+            ship.id, ship.o_id, ship.q_created, ship.q_currency, ship.status,
+            ship.customer_id, ship.order_type, ship.drp_co_id_from, ship.sales_owner_id,
+            ship.sales_staff_name, ship.shop_name, ship.shop_id, ship.amount_status,
+            ship.pay_amount, ship.freight, ship.free_amount,
+        ).where(*filters))).all()
+        if any(data.identity.get(r.id) != (r.o_id, r.q_created, r.q_currency) for r in rows):
+            data = None
+    if data is None:
+        rows = (await session.execute(select(JstShipment).where(*filters))).scalars().all()
+        counted_amounts, first_shipments, _ = await snapshot_amounts(session, rows)
+    else:
+        counted_amounts, first_shipments, _ = snapshot.project_amounts(data, rows)
 
     reconciled = await _board_reconciled(session, rows)
 

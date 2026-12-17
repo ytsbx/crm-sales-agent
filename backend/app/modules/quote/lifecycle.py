@@ -139,6 +139,8 @@ async def decline_version(
     ensure_customer_response_allowed(quote, version)
     version.declined_at = datetime.now(UTC)
     quote.status = "declined"
+    quote.archived = True
+    quote.archive_reason = (reason or "").strip() or "客户已拒绝"
     await _record(session, quote, version, operator_id, action="decline", label="客户已拒绝报价",
                   content=f"{quote.quote_no} V{version.version_no} 客户已拒绝；原因：{reason or '未填写'}",
                   ip=ip, after={"reason": reason, "total_amount": version.total_amount})

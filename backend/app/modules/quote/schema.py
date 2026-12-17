@@ -22,7 +22,17 @@ class StockQuoteLine(BaseModel):
     quantity: Decimal = Field(gt=0, max_digits=16, decimal_places=3)
 
 
+    quoted_price: Decimal | None = Field(default=None, gt=0, max_digits=16, decimal_places=4)
+
+
+class QuoteArchive(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=100)
+    restore: bool = False
+    reason: str | None = Field(default=None, max_length=300)
+
+
 class QuoteCreate(BaseModel):
+    stock_lines: list[StockQuoteLine] | None = Field(default=None, min_length=1, max_length=100)
     stock_line: StockQuoteLine | None = None
     opportunity_id: None = None
     customer_id: int | None = None

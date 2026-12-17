@@ -361,7 +361,7 @@ async def test_order_sync_only_stores_shipped_orders_and_backfills_delayed_outbo
         model.__table__.create(engine, checkfirst=True)
     monkeypatch.setattr(jst_order_sync.settings, "jst_order_offline_shop_ids", "7")
     for key, value in (("_missing_order_cursor", 0), ("_last_success_at", None),
-                       ("_last_after_sale_success_at", None)):
+                       ("_last_after_sale_success_at", None), ("_after_sale_cursor", None)):
         monkeypatch.setattr(jst_order_sync, key, value)
     stamp = datetime(2026, 12, 10, 8, tzinfo=UTC)
     calls = []
@@ -412,7 +412,7 @@ async def test_order_sync_only_stores_shipped_orders_and_backfills_delayed_outbo
                     "has_next": False}
 
         monkeypatch.setattr(jst_order_sync, "read_page", reader)
-        sync = await jst_order_sync.sync_recent_orders(max_pages=2)
+        sync = await jst_order_sync.sync_recent_orders(max_pages=7)
         assert sync["changed"] == 3 and sync["after_sale_changed"] == 1
         assert {item.order_id for item in raw.query(JstOrder).all()} == {101, 103, 105}
         assert raw.get(JstOrder, 101).payload["paid_at"] == "2026-12-10 08:00:00"
@@ -553,4 +553,69 @@ async def test_unassigned_offline_staff_hint_requires_consistent_visible_batches
         assert rows["501"]["salesperson_name"] is None
         assert not rows["502"].get("unmatched_staff_name")
         assert raw.get(JstShipment, 1).sales_owner_id is None
+    engine.dispose()
+
+
+@pytest.mark.anyio
+async def test_after_sale_resume_filtered_pages_and_failure(monkeypatch):
+    now = datetime(2026, 12, 17, 12, tzinfo=UTC)
+    monkeypatch.setattr(jst_order_sync, "_after_sale_cursor", None)
+    monkeypatch.setattr(jst_order_sync, "_last_after_sale_success_at", None)
+    calls = []
+
+    async def read(params, *, after_sales):
+        assert after_sales and params["page_size"] == 100
+        calls.append(params)
+        if len(calls) == 2:
+            raise TimeoutError()
+        return {"items": [], "has_next": len(calls) == 1}
+
+    monkeypatch.setattr(jst_order_sync, "read_page", read)
+    sync = jst_order_sync._sync_after_sales
+    await sync(now, 1)
+    assert jst_order_sync._last_after_sale_success_at is None
+    with pytest.raises(TimeoutError):
+        await sync(now + timedelta(minutes=1), 2)
+    await sync(now + timedelta(minutes=2), 7)
+    assert calls[1] == calls[2] and calls[2]["page_index"] == 2
+    assert calls[3]["modified_begin"] == calls[2]["modified_end"]
+    assert jst_order_sync._last_after_sale_success_at == now
+    assert jst_order_sync._after_sale_cursor is None
+    await sync(now + timedelta(minutes=3), 1)
+    assert calls[-1]["modified_begin"] == "2026-12-17 11:58:00"
+
+
+@pytest.mark.anyio
+async def test_after_sale_over_200_pages_with_replays(monkeypatch):
+    from app.modules.order.jst_after_sales import order_deductions
+    engine = make_engine()
+    for model in (JstOrder, JstShipment, ExternalRecord):
+        model.__table__.create(engine, checkfirst=True)
+    now = datetime(2026, 12, 17, 12, tzinfo=UTC)
+    monkeypatch.setattr(jst_order_sync, "_last_after_sale_success_at", now - timedelta(minutes=5))
+    monkeypatch.setattr(jst_order_sync, "_after_sale_cursor", None)
+    with Session(engine) as raw:
+        raw.add(JstShipment(io_id=101, o_id=101, shop_id="7", status="Confirmed", io_date=now))
+        raw.commit()
+        db = SyncSessionAsAsync(raw)
+
+        @asynccontextmanager
+        async def begin():
+            yield db
+            raw.commit()
+
+        async def read(params, *, after_sales):
+            n = params["page_index"]
+            items = [{"order_id": "101", "case_id": "41", "status": "Confirmed", "type": "仅退款",
+                      "modified_at": "2026-12-17 11:59:00", "refund_amount": "7"}] if n in (1, 201) else []
+            return {"items": items, "has_next": n < 201}
+
+        monkeypatch.setattr(jst_order_sync, "SessionLocal", SimpleNamespace(begin=begin))
+        monkeypatch.setattr(jst_order_sync, "read_page", read)
+        assert await jst_order_sync._sync_after_sales(now, 200) == 1
+        assert jst_order_sync._after_sale_cursor[2] == 201
+        assert await jst_order_sync._sync_after_sales(now, 200) == 0
+        assert jst_order_sync._after_sale_cursor is None
+        assert raw.query(ExternalRecord).count() == 1
+        assert await order_deductions(db, [101]) == {101: 7}
     engine.dispose()

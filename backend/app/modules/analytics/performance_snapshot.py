@@ -138,6 +138,10 @@ async def amounts(session, rows):
     data = _current
     if data is None or any(data.identity.get(r.id) != identity(r) for r in rows):
         return await _board_amounts(session, rows)
+    return project_amounts(data, rows)
+
+
+def project_amounts(data, rows):
     return ({r.id: data.net[r.id] for r in rows if r.id in data.net},
             {r.o_id: data.first[r.o_id] for r in rows if r.o_id in data.first},
             {r.id: data.refunds[r.id] for r in rows if r.id in data.refunds})

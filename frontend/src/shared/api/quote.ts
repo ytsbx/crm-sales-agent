@@ -3,6 +3,7 @@ import { createWithRetry } from './create-with-retry'
 import type { PageResult } from '../types'
 
 export interface Quote {
+  archive_reason?: string | null
   customer_address?: string | null
   product_summary?: string[]
   estimated_freight?: { payer: string | null; amount: string | null }[]
@@ -331,7 +332,12 @@ export function listQuotes(query: {
   return api.get<PageResult<Quote>>('/quotes', query)
 }
 
+export function archiveQuotes(ids: number[], restore: boolean, reason?: string) {
+  return api.post<null>('/quotes/archive', {ids, restore, reason})
+}
+
 export function createQuote(payload: {
+  stock_lines?: { sku_id: number; quantity: string; quoted_price?: string }[]
   stock_line?: { sku_id: number; quantity: string }
   opportunity_id?: number
   customer_id?: number
