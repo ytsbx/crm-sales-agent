@@ -479,6 +479,7 @@ export default function AnalyticsPage() {
 
       {view === 'overview' && <div className="analytics-view" aria-label="经营概览">
         {!overviewEnabled ? <p>查看聚水潭经营概览需要客户和订单查看权限</p> : <>
+          {jst?.performance_updated_at && <small>业绩更新于 {jst.performance_updated_at.slice(0,16).replace('T', ' ')}</small>}
           <dl className="analytics-summary">
             <div><dt>本月销售业绩</dt><dd>{jstMoney(jst?.jst_month?.amount)}</dd></div>
             <div><dt>已计笔数</dt><dd>{jst?.jst_month?.count ?? '—'}</dd></div>

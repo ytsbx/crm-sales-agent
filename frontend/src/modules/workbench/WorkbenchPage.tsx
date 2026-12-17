@@ -493,7 +493,7 @@ export default function WorkbenchPage() {
     help: '与出货榜一致，按出库单建单月统计。分批不重复，采用核实后的调账金额，确认退款扣回原销售月',
     hint: summary?.jst_month
       ? [`已计 ${summary.jst_month.count.toLocaleString('zh-CN')} 笔`,
-         summary.jst_month.missing ? `${summary.jst_month.missing} 笔待核` : '已扣售后'].join(' · ')
+         summary.jst_month.missing ? `${summary.jst_month.missing} 笔待核` : summary.performance_updated_at ? summary.performance_updated_at.slice(5,16).replace('T', ' ') + ' 更新' : '已扣售后'].join(' · ')
       : '—',
     tone: summary?.jst_month?.missing ? 'warning' : 'primary',
     onClick: () => document.getElementById('sales-trend')?.scrollIntoView({ block: 'center' }),

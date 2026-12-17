@@ -21,6 +21,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from app.modules.analytics.performance_snapshot import amounts as snapshot_amounts
 from sqlalchemy import String, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -2011,7 +2012,7 @@ async def board_shipments(
         models = (await session.execute(
             select(JstShipment).where(JstShipment.id.in_([item["id"] for item in items])),
         )).scalars().all()
-        amounts, first_shipments, deductions = await _board_amounts(session, models)
+        amounts, first_shipments, deductions = await snapshot_amounts(session, models)
     fields = ("id", "io_id", "o_id", "shop_name", "io_date", "source_created_at", "status", "distributor_name",
               "drp_co_id_from", "sales_name", "sales_staff_name", "sales_owner_id", "items_brief",
               "customer_id", "customer_name", "crm_order_id", "crm_order_no")
@@ -2055,7 +2056,7 @@ async def board_shipments(
                 _supply_shipment_filter(),
             )
         )).scalars().all()
-        counted, first, _ = await _board_amounts(session, rows)
+        counted, first, _ = await snapshot_amounts(session, rows)
         payload["distributors"] = await _board_distributors(session, rows, counted, first)
     return payload
 
@@ -2077,7 +2078,7 @@ async def daily_board(
             *_board_filters(owner_ids),
         )
     )).scalars().all()
-    counted_amounts, first_shipments, _ = await _board_amounts(session, rows)
+    counted_amounts, first_shipments, _ = await snapshot_amounts(session, rows)
 
     reconciled = await _board_reconciled(session, rows)
 

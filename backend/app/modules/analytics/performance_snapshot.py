@@ -1,0 +1,143 @@
+"""Process-local daily sales facts. Never store users' permissions or rendered responses."""
+import asyncio
+import logging
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from decimal import Decimal
+
+from sqlalchemy import select, text
+
+from app.core.timebase import now_business
+from app.modules.shipment.model import JstShipment
+
+log = logging.getLogger("crm.scheduler")
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    start: datetime
+    end: datetime
+    captured: datetime
+    # shipment id -> (order id, creation time, currency)
+    identity: dict
+    net: dict[int, Decimal]
+    first: dict[int, int]
+    refunds: dict[int, Decimal]
+
+
+_current: Snapshot | None = None
+_worker: asyncio.Task | None = None
+_ready: asyncio.Event | None = None
+
+
+def identity(row):
+    raw = row.raw or {}
+    return row.o_id, raw.get("created"), raw.get("currency")
+
+
+async def build(session, now):
+    from app.modules.shipment.service import _board_filters, _board_date_filters, _board_amounts
+    start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    end = (start + timedelta(days=32)).replace(day=1)
+    for _ in range(5):
+        start = (start - timedelta(days=1)).replace(day=1)
+    data = Snapshot(start, end, now, {}, {}, {}, {})
+    query = select(JstShipment).where(*_board_filters(None), *_board_date_filters(start, end))
+    cursor = 0
+    while True:
+        rows = (await session.scalars(query.where(JstShipment.id > cursor)
+                                     .order_by(JstShipment.id).limit(1000))).all()
+        if not rows:
+            return data
+        net, first, refunds = await _board_amounts(session, rows)
+        data.identity.update((r.id, identity(r)) for r in rows)
+        data.net.update(net)
+        data.first.update(first)
+        data.refunds.update(refunds)
+        cursor = rows[-1].id
+        await asyncio.sleep(0)
+
+
+async def refresh():
+    global _current
+    from app.core.database import SessionLocal
+    async with SessionLocal() as session, session.begin():
+        await session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"))
+        # One serial reader keeps this refresh out of PostgreSQL parallel shared memory.
+        await session.execute(text("SET LOCAL max_parallel_workers_per_gather = 0"))
+        result = await build(session, now_business())
+    _current = result
+    log.info("业绩统计已更新，共 %d 张出库单", len(result.identity))
+
+
+async def run():
+    # The 07:00 payment export has a 45 minute service limit.
+    while True:
+        try:
+            await refresh()
+        except Exception:
+            log.exception("业绩统计刷新失败，保留上次结果，十分钟后重试")
+            _ready.set()
+            await asyncio.sleep(600)
+            continue
+        _ready.set()
+        now = now_business()
+        target = now.replace(hour=8, minute=0, second=0, microsecond=0)
+        if target <= _current.captured:
+            target += timedelta(days=1)
+        await asyncio.sleep(max(0, (target - now).total_seconds()))
+
+
+def start():
+    global _worker, _ready
+    from app.core.config import settings
+    if settings.scheduler_enabled and settings.jst_shipment_sync_enabled and _worker is None:
+        _ready = asyncio.Event()
+        _worker = asyncio.create_task(run())
+
+
+async def stop():
+    global _worker, _current, _ready
+    if _worker:
+        _worker.cancel()
+        await asyncio.gather(_worker, return_exceptions=True)
+    if _ready:
+        _ready.set()
+    _ready = _worker = _current = None
+
+
+async def wait_for_first_build():
+    if _current is None and _ready is not None:
+        await _ready.wait()
+
+
+def current(start, end):
+    data = _current
+    if data and data.start <= start and end <= data.end:
+        return data
+    return None
+
+
+async def entries(session, data, start, end, owner_ids):
+    # Recheck ownership on every request, including transfers since refresh.
+    from app.modules.shipment.service import _board_time
+    lo, hi = _board_time(start), _board_time(end)
+    stmt = select(JstShipment.id, JstShipment.sales_owner_id, JstShipment.o_id)
+    if owner_ids is not None:
+        stmt = stmt.where(JstShipment.sales_owner_id.in_(owner_ids))
+    for sid, owner, oid in await session.execute(stmt):
+        key = data.identity.get(sid)
+        if key and key[0] == oid and lo <= key[1] < hi:
+            if sid in data.net or data.first.get(oid, sid) == sid:
+                yield owner, data.net.get(sid), key[1][:7]
+
+
+async def amounts(session, rows):
+    from app.modules.shipment.service import _board_amounts
+    await wait_for_first_build()
+    data = _current
+    if data is None or any(data.identity.get(r.id) != identity(r) for r in rows):
+        return await _board_amounts(session, rows)
+    return ({r.id: data.net[r.id] for r in rows if r.id in data.net},
+            {r.o_id: data.first[r.o_id] for r in rows if r.o_id in data.first},
+            {r.id: data.refunds[r.id] for r in rows if r.id in data.refunds})

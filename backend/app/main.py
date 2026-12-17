@@ -96,8 +96,13 @@ async def lifespan(_: FastAPI):
     from app.modules.erp.adapter import reset_adapters
     from app.modules.wecom.client import reset_client
     try:
+        from app.modules.analytics import performance_snapshot
         start_scheduler()
-        yield
+        performance_snapshot.start()
+        try:
+            yield
+        finally:
+            await performance_snapshot.stop()
     finally:
         try:
             stop_scheduler()

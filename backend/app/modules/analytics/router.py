@@ -478,10 +478,11 @@ async def upsert_sales_target(
 
 @live_router.get("/dashboard/summary")
 async def dashboard_summary(
+    include_receivables: bool = True,
     user: CurrentUser = Depends(require_permission("customer:view")),
     session: AsyncSession = Depends(get_db),
 ):
-    return ok(await _with_fx_note(session, user, await svc.dashboard_summary(session, user)))
+    return ok(await _with_fx_note(session, user, await svc.dashboard_summary(session, user, include_receivables=include_receivables)))
 
 
 @live_router.get("/dashboard/freight-details")

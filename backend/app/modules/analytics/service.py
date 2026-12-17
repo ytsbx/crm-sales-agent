@@ -676,6 +676,14 @@ async def _performance_entries(session, start, end, owner_ids):
     from app.modules.shipment.model import JstShipment
     from app.modules.shipment.service import _board_amounts, _board_filters, _board_date_filters
 
+    from . import performance_snapshot
+    await performance_snapshot.wait_for_first_build()
+    snapshot = performance_snapshot.current(start, end)
+    if snapshot is not None:
+        async for entry in performance_snapshot.entries(session, snapshot, start, end, owner_ids):
+            yield entry
+        return
+
     # First-shipment and refund anchors are resolved globally, including across pages.
     query = select(JstShipment).where(
         *_board_filters(owner_ids), *_board_date_filters(start, end)
@@ -692,18 +700,33 @@ async def _performance_entries(session, start, end, owner_ids):
 
 
 async def _performance_totals(session, start, end, owner_ids):
+    from . import performance_snapshot
+    from app.modules.shipment.service import _board_time
+    await performance_snapshot.wait_for_first_build()
+    snapshot = performance_snapshot.current(start, end)
     totals = {}
-    async for _, amount, month in _performance_entries(session, start, end, owner_ids):
+
+    def add(amount, month):
         entry = totals.setdefault(month, dict(amount=ZERO, count=0, missing=0))
         if amount is None:
             entry["missing"] += 1
         else:
             entry["amount"] += amount
             entry["count"] += 1
+
+    if snapshot is not None and owner_ids is None:
+        # Global totals do not depend on assignment. No database round trip.
+        lo, hi = _board_time(start), _board_time(end)
+        for sid, (oid, created, _) in snapshot.identity.items():
+            if lo <= created < hi and (sid in snapshot.net or snapshot.first.get(oid, sid) == sid):
+                add(snapshot.net.get(sid), created[:7])
+    else:
+        async for _, amount, month in _performance_entries(session, start, end, owner_ids):
+            add(amount, month)
     return totals
 
 
-async def dashboard_summary(session: AsyncSession, user: CurrentUser) -> dict:
+async def dashboard_summary(session: AsyncSession, user: CurrentUser, *, include_receivables=True) -> dict:
     now = datetime.now(UTC)
     # "本月"按**业务时区**取（§9.10 复审）：原来用 UTC 月初，北京时间凌晨那 8 小时
     # 会把上个月最后一天的成交算成"本月"。`now` 本身仍用于"已逾期"这类瞬时比较。
@@ -766,6 +789,9 @@ async def dashboard_summary(session: AsyncSession, user: CurrentUser) -> dict:
     jst_month = None
     if user.has("order:view"):
         next_month = today.replace(day=1) + timedelta(days=32)
+        from . import performance_snapshot
+        await performance_snapshot.wait_for_first_build()
+        captured = performance_snapshot.current(month_start, business_day_start(next_month.year, next_month.month, 1))
         totals = await _performance_totals(
             session, month_start, business_day_start(next_month.year, next_month.month, 1), _dash_owner_ids)
         jst_month = totals.get(today.strftime("%Y-%m"), dict(amount=ZERO, count=0, missing=0))
@@ -789,7 +815,7 @@ async def dashboard_summary(session: AsyncSession, user: CurrentUser) -> dict:
         }
 
     pending = None
-    if user.has("payment:view"):
+    if include_receivables and user.has("payment:view"):
         from app.modules.payment.jst_receivables import outstanding_summary
         pending = await outstanding_summary(session, user)
 
@@ -815,6 +841,7 @@ async def dashboard_summary(session: AsyncSession, user: CurrentUser) -> dict:
         "open_opportunity_amount": _f(open_amount),
         "pending_approval_count": int(pending_approval),
         "jst_month": jst_month,
+        "performance_updated_at": captured.captured.isoformat() if jst_month and captured else None,
         "month_won_amount": jst_month["amount"] if jst_month else None,
         "month_sales_and_freight": None,
         "month_sample_freight": month_sample_freight,

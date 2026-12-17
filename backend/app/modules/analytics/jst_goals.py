@@ -2,6 +2,7 @@
 from datetime import UTC, datetime
 from decimal import Decimal
 
+from app.modules.analytics.performance_snapshot import amounts as snapshot_amounts
 from sqlalchemy import or_, select
 
 from app.core.audit import write_audit
@@ -11,7 +12,7 @@ from app.core.timebase import to_business
 from app.modules.analytics.model import SalesTarget
 from app.modules.analytics.targets import normalize_period, upsert_target
 from app.modules.shipment.model import JstShipment
-from app.modules.shipment.service import _board_filters, SUPPLY_KEYWORD, _board_amounts, _dt
+from app.modules.shipment.service import _board_filters, SUPPLY_KEYWORD, _dt
 from app.modules.user.model import Department, User
 
 BASIS = "jst_created_business"
@@ -98,7 +99,7 @@ async def overview(session, user, period):
             missing_dates.append(shipment)
         elif to_business(created).strftime("%Y-%m") == period:
             selected.append(shipment)
-    counted, first, deductions = await _board_amounts(session, selected)
+    counted, first, deductions = await snapshot_amounts(session, selected)
     offline = {}
     supply = _bucket()
     for shipment in selected + missing_dates:

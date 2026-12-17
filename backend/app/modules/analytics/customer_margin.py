@@ -2,6 +2,7 @@
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
+from app.modules.analytics.performance_snapshot import amounts as snapshot_amounts
 from sqlalchemy import select
 
 from app.core.errors import AppError, ErrorCode
@@ -14,7 +15,7 @@ from app.modules.shipment.outbound_cost import web_totals
 from .return_cost import apply_after_sales, outbound_total
 from app.modules.shipment.model import JstFreightBill, JstShipment
 from app.modules.shipment.service import (
-    _board_amounts, _board_created_column, _board_date_filters, _board_filters,
+    _board_created_column, _board_date_filters, _board_filters,
     _board_time, _missing_board_dates,
 )
 from app.modules.user.model import User
@@ -30,7 +31,7 @@ async def margin_report(session, *, date_from: date, date_to: date, user, custom
     scope = _board_filters(owners)
     ships = (await session.scalars(select(JstShipment).where(
         *scope, *_board_date_filters(start, end)).order_by(JstShipment.id))).all()
-    net, first, refunds = await _board_amounts(session, ships)
+    net, first, refunds = await snapshot_amounts(session, ships)
     customer_ids = {s.customer_id for s in ships if s.customer_id}
     owner_ids = {s.sales_owner_id for s in ships if s.sales_owner_id}
     names = {}

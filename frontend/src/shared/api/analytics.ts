@@ -19,6 +19,7 @@ export interface DashboardSummary extends WithCurrencyWarnings {
   stale_customer_count: number
   stale_customer_days: number
   pending_approval_count: number
+  performance_updated_at?: string | null
   jst_month?: { amount: number; count: number; missing: number } | null
   month_won_amount: number | null
   month_sample_freight?: {
@@ -159,7 +160,7 @@ export function getFreightReport(query: { kind: FreightReportKind; start: string
 }
 
 export function getDashboardSummary() {
-  return api.get<DashboardSummary>('/dashboard/summary')
+  return api.get<DashboardSummary>('/dashboard/summary', { include_receivables: false })
 }
 
 /** 待跟进客户清单里的一行（与工作台那个卡片的数字**同口径**）。 */

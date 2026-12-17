@@ -423,3 +423,25 @@ async def test_drill_covers_more_than_fifty_but_not_other_days(board):
                                  user=viewer(), customer_id=22)
     assert len(result["items"]) == 51
     assert all(r["created"].startswith("2026-12-08") for r in result["items"])
+
+
+@pytest.mark.anyio
+async def test_daily_snapshot_reuses_amounts_and_rechecks_owner(board, monkeypatch):
+    from app.modules.analytics import performance_snapshot as snap, service
+    from unittest.mock import AsyncMock
+    db, session = board
+    one = await _seed(db, session, 1, owner=1, created='2026-12-08 10:00:00')
+    await _seed(db, session, 2, owner=2, created='2026-12-08 11:00:00')
+    expected = await service._performance_totals(session, DAY8, DAY9, None)
+    daily = await svc.daily_board(session, start=DAY8, end=DAY9)
+    snapshot = await snap.build(session, NOW)
+    monkeypatch.setattr(snap, "_current", snapshot)
+    monkeypatch.setattr(svc, "_board_amounts", AsyncMock(side_effect=AssertionError("recalculated")))
+    assert await service._performance_totals(session, DAY8, DAY9, None) == expected
+    assert await svc.daily_board(session, start=DAY8, end=DAY9) == daily
+    assert (await service._performance_totals(session, DAY8, DAY9, [1]))["2026-12"]["count"] == 1
+    one.sales_owner_id = 2
+    db.commit()
+    assert not await service._performance_totals(session, DAY8, DAY9, [1])
+    assert await service._performance_totals(session, DAY8, DAY9, [2]) == expected
+    assert snap.current(DAY8 - timedelta(days=365), DAY9) is None
