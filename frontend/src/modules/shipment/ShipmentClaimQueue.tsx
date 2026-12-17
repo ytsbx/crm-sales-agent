@@ -247,8 +247,9 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
       void queryClient.invalidateQueries({ queryKey: ['purchase-signals'] })
       void queryClient.invalidateQueries({ queryKey: ['shipment-claim-queue'] })
       void queryClient.invalidateQueries({ queryKey: ['shipment-related'] })
-      void queryClient.invalidateQueries({ queryKey: ['workbench-shipment-board'] })
-      void queryClient.invalidateQueries({ queryKey: ['jst-orders'] })
+      for (const key of ['jst-orders', 'jst-distributors', 'jst-receivables', 'analysis-board', 'customers']) {
+        void queryClient.invalidateQueries({ queryKey: [key] })
+      }
       void queryClient.invalidateQueries({ queryKey: ['customers'] })
       void queryClient.invalidateQueries({ queryKey: ['customer'] })
       void queryClient.invalidateQueries({ queryKey: ['customer-shipments'] })
@@ -270,8 +271,9 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
       Toast.success('客户归属已更新')
       setTarget(null)
       void queryClient.invalidateQueries({ queryKey: ['shipment-claim-queue'] })
-      void queryClient.invalidateQueries({ queryKey: ['workbench-shipment-board'] })
-      void queryClient.invalidateQueries({ queryKey: ['jst-orders'] })
+      for (const key of ['jst-orders', 'jst-distributors', 'jst-receivables', 'analysis-board', 'customers']) {
+        void queryClient.invalidateQueries({ queryKey: [key] })
+      }
       void queryClient.invalidateQueries({ queryKey: ['customers'] })
       void queryClient.invalidateQueries({ queryKey: ['customer'] })
       void queryClient.invalidateQueries({ queryKey: ['customer-shipments'] })

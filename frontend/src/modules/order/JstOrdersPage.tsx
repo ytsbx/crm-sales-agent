@@ -235,11 +235,13 @@ export default function JstOrdersPage() {
       void queryClient.invalidateQueries({ queryKey: ['purchase-signals'] })
       void queryClient.invalidateQueries({ queryKey: ['shipment-claim-queue'] })
       void queryClient.invalidateQueries({ queryKey: ['customer-shipments'] })
-      void queryClient.invalidateQueries({ queryKey: ['workbench-shipment-board'] })
+      void queryClient.invalidateQueries({ queryKey: ['analysis-board'] })
       const orderFilter = sourceOrderId ? `&jst_order=${encodeURIComponent(sourceOrderId)}` : ''
       setClaimResultLink(done && can('customer:view') ? `/customers/${customerId}?tab=orders${orderFilter}` : undefined)
       setClaimRows(null)
       setSelectedKeys([])
+      void queryClient.invalidateQueries({ queryKey: ['jst-distributors'] })
+      void queryClient.invalidateQueries({ queryKey: ['jst-receivables'] })
       void queryClient.invalidateQueries({ queryKey: ['jst-orders'] })
     },
     onError: (e: Error) => Toast.error(e.message || '认领失败'),
@@ -335,7 +337,7 @@ export default function JstOrdersPage() {
               disabled: !canClaim || row.customer_name != null || claimableBatches(row).length === 0,
             }),
           } : undefined}
-          loading={orders.isFetching} pagination={false} empty={mine || scope === 'self'
+          loading={orders.isLoading} pagination={false} empty={mine || scope === 'self'
             ? '当前条件下没有归属给你的订单'
             : includeCancelled ? '当前条件下没有已出库订单' : '当前条件下没有已出库订单，可勾选「含已取消」查询'}
           columns={[

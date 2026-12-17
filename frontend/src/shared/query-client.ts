@@ -5,3 +5,19 @@ export const queryClient = new QueryClient({
     queries: { retry: 1, refetchOnWindowFocus: false },
   },
 })
+
+// 仅复用相同查询条件的列表，主动刷新和写入后的失效通知不受限制
+for (const key of [
+  'customers', 'customer-stage-distribution', 'quotes', 'leads', 'samples',
+  'products', 'dashboard-team', 'dashboard-activities',
+]) {
+  queryClient.setQueryDefaults([key], { staleTime: 60_000 })
+}
+
+for (const key of [
+  'jst-orders', 'jst-distributors', 'dashboard-trend', 'an-quotes',
+  'an-customers', 'an-leads', 'an-pricing', 'analysis-board',
+]) {
+  queryClient.setQueryDefaults([key], { staleTime: 180_000 })
+}
+queryClient.setQueryDefaults(['dictionaries'], { staleTime: 300_000 })

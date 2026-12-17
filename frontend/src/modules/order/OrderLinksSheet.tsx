@@ -53,7 +53,9 @@ export default function OrderLinksSheet({ visible, onClose }: { visible: boolean
       void queryClient.invalidateQueries({ queryKey: ['shipment-buyer-links'] })
       void queryClient.invalidateQueries({ queryKey: ['shipment-drp-links'] })
       void queryClient.invalidateQueries({ queryKey: ['shipment-sales-links'] })
-      void queryClient.invalidateQueries({ queryKey: ['jst-orders'] })
+      for (const key of ['jst-orders', 'jst-distributors', 'jst-receivables', 'analysis-board', 'customers']) {
+        void queryClient.invalidateQueries({ queryKey: [key] })
+      }
     },
     onError: (e: Error) => Toast.error(e.message || '保存失败'),
   })

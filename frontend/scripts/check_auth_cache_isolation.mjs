@@ -27,6 +27,15 @@ const key = ['quote-version', 10]
 
 try {
   auth.getState().setAuth('A', { id: 1 })
+  for (const list of ['customers', 'jst-orders', 'jst-distributors', 'quotes', 'dashboard-trend']) {
+    let calls = 0
+    const options = {queryKey: [list, {page: 1}], queryFn: async () => ++calls}
+    assert.equal(await queryClient.fetchQuery(options), 1)
+    assert.equal(await queryClient.fetchQuery(options), 1)
+    await queryClient.invalidateQueries({queryKey: [list]})
+    assert.equal(await queryClient.fetchQuery(options), 2)
+    assert.equal(await queryClient.fetchQuery({...options, staleTime: 0}), 3)
+  }
   queryClient.setQueryData(key, { privateOwner: 'A', cost: 70 })
   auth.getState().clear()
   assert.equal(queryClient.getQueryData(key), undefined)

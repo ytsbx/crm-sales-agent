@@ -46,6 +46,7 @@ const receivedLabel = (row?: JstReceivable) =>
 export function useJstReceivables(orderNo: string, page: number, enabled = true, outstandingOnly = false) {
   return useQuery({
     enabled: enabled,
+    staleTime: outstandingOnly ? 180_000 : 0,
     queryKey: ['jst-receivables', orderNo, page, outstandingOnly],
     queryFn: () => api.get<PageResult<JstReceivable>>('/receivables/jst', {
       outstanding_only: outstandingOnly, order_no: orderNo || undefined, page, page_size: 20,
@@ -66,19 +67,19 @@ export default function JstReceivables({ canViewOrder }: { canViewOrder: boolean
   function search() {
     setOrderNo(input.trim())
     setPage(1)
-    if (input.trim() === orderNo && page === 1) void query.refetch()
+    if (input.trim() === orderNo && page === 1) void query.refetch({ cancelRefetch: false })
   }
 
   return <>
     <div className="toolbar">
       <Input aria-label="聚水潭订单号" placeholder="输入聚水潭原订单号" value={input} onChange={setInput}
         onEnterPress={search} maxLength={19} style={{ width: 220 }} />
-      <Button onClick={search}>查询</Button>
+      <Button onClick={search} loading={query.isFetching && input.trim() === orderNo}>查询</Button>
     </div>
     <Table<JstReceivable>
       rowKey="jst_order_id"
       dataSource={query.data?.items ?? []}
-      loading={query.isFetching}
+      loading={query.isLoading}
       pagination={{ currentPage: page, pageSize: 20, total: query.data?.total ?? 0, onPageChange: setPage }}
       empty={emptyTextNode(query, '没有符合条件的记录', orderNo ? '请核对原订单号' : '暂无已核实的待收款项')}
       columns={[

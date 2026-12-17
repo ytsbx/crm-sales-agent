@@ -22,7 +22,7 @@ export default function DistributorOrders({params, change, resize}: {
 }) {
   const [selected, setSelected] = useState<string | null | undefined>()
   const [detailPage, setDetailPage] = useState(1)
-  const {data, isFetching, error} = useQuery({
+  const {data, isLoading, error} = useQuery({
     queryKey: ['jst-distributors', params],
     queryFn: () => api.get<{items: Distributor[]; total: number; count: number}>('/orders/distributors', params),
     retry: false, refetchOnWindowFocus:false,
@@ -36,7 +36,7 @@ export default function DistributorOrders({params, change, resize}: {
   return <>
     <div className="drp-count">{data && <>分销订单 <strong>{data.count}</strong> 单</>}</div>
     <div className="drp-list">
-      <Table<Distributor> rowKey={r => r?.code ?? 'unknown'} loading={isFetching}
+      <Table<Distributor> rowKey={r => r?.code ?? 'unknown'} loading={isLoading}
         pagination={false} dataSource={data?.items ?? []} empty="所选期间暂无分销订单"
         columns={[
           {title:'分销商', render:(_, row) =>
