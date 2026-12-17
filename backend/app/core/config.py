@@ -134,6 +134,9 @@ class Settings(BaseSettings):
     oa_task_scope: str = ""
     oa_task_token: SecretStr = SecretStr("")
     oa_task_lookup_token: SecretStr = SecretStr("")
+    oa_archive_enabled: bool = False
+    oa_archive_token: SecretStr = SecretStr("")
+    oa_archive_scope: dict = {}
     oa_task_assignees: dict[int, str] = {}
     oa_integration_secret: str = ""
     # Existing approvals keep their original server after a local OA cutover.
