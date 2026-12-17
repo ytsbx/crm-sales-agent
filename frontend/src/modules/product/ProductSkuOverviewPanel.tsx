@@ -168,7 +168,7 @@ export default function ProductSkuOverviewPanel() {
       width: 260,
       render: (_: unknown, row: SkuOverview) => (
         <div className="product-cell">
-          <ProductThumb src={row.product_image_url || row.source_image_url} />
+          <ProductThumb src={row.source_image_url || row.product_image_url} />
           <span className="product-cell-copy">
             <span className="product-cell-name" title={displayName(row.product_display_name || row.product_name || '')}>
               {displayName(row.product_display_name || row.product_name) || '未命名产品'}

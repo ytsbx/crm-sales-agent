@@ -6,6 +6,7 @@ from sqlalchemy import select
 
 from app.modules.order.jst_order_store import JstOrder, grouped_outbound
 from app.modules.order.jst_quotes import priced_quantities, quantities
+from app.modules.product.model import Sku
 from app.modules.quote.model import Quote, QuoteItem, QuoteVersion
 from app.modules.shipment.model import JstShipmentItem
 
@@ -113,12 +114,19 @@ async def customer_orders(session, ships, details, customer_id, owners, user):
     for record in records:
         for product in record['products']:
             grouped[product['code']].append((record, product))
+    images = {}
+    if user.has('product:view'):
+        codes = list(grouped)
+        for pos in range(0, len(codes), 500):
+            rows = await session.execute(select(Sku.sku_code, Sku.source_image_url).where(
+                Sku.deleted_at.is_(None), Sku.sku_code.in_(codes[pos:pos + 500])))
+            images.update(dict(rows.all()))
     summaries = []
     for pairs in grouped.values():
         latest, product = pairs[0]
         standalone = all(rec['id'] in attributable for rec, _ in pairs)
         amounts = [rec for rec, _ in pairs] if standalone else []
-        summaries.append({**product, 'date': latest['date'], 'count': len(pairs),
+        summaries.append({**product, 'source_image_url': images.get(product['code']), 'date': latest['date'], 'count': len(pairs),
                           'qty': total([item for _, item in pairs], 'qty'),
                           'net_sales': total(amounts, 'net_sales'), 'gross': total(amounts, 'gross')})
     return dict(latest=max((d["created"][:10] for d in details), default="—"), products=summaries, net_sales=total(details, 'net_sales'), gross=total(details, 'gross'),

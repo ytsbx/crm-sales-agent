@@ -1,3 +1,5 @@
+import { optionMatcher } from '../../shared/components/optionMatch'
+import { ProductChoice } from '../../shared/components/ProductChoice'
 import { ProductMaterials, ProductMaterialEditor } from '../library/SharedMaterials'
 import { useMemo, useState, type ReactNode } from 'react'
 import { Button, Image, Input, InputNumber, Select, SideSheet, Toast, RadioGroup, Radio } from '@douyinfe/semi-ui'
@@ -332,11 +334,14 @@ export default function ProductSalesCard({
             <div className="product-sales-head-actions">
               {skus.length > 1 && <Select
                 aria-label="选择产品规格"
+                filter={optionMatcher}
                 className="product-sales-select"
                 value={skuId}
                 optionList={skus.map(item => ({
                   value: item.id,
-                  label: item.name && item.name !== item.sku_code ? `${item.sku_code} · ${displayName(item.name)}` : item.sku_code,
+                  label: <ProductChoice src={item.source_image_url || product.source_image_url}>
+                    {item.name && item.name !== item.sku_code ? `${item.sku_code} · ${displayName(item.name)}` : item.sku_code}
+                  </ProductChoice>,
                 }))}
                 onChange={value => onSkuChange(Number(value))}
               />}

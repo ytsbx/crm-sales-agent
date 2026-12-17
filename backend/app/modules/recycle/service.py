@@ -291,6 +291,7 @@ def serialize_recycle_product(
         "name": product.name,
         "status": product.status,
         # 恢复这个产品时，会连带把它下面这些 SKU 一起捡回来 —— 先让人知道有几条
+        "source_image_url": product.source_image_url,
         "deleted_sku_count": deleted_sku_count,
         "deleted_at": _iso(product.deleted_at),
         # 【谁删的】同上。产品也只可能是被人直接删的，没有 `removed_via`。
@@ -323,6 +324,7 @@ def serialize_recycle_sku(
         # 前端据此把恢复按钮换成"请先恢复产品"
         "product_deleted": product_deleted,
         # 编码被别的 SKU 占着（当前库里不可能，见 sku_code_occupied 的说明）
+        "source_image_url": sku.source_image_url,
         "code_occupied": code_occupied,
         # 【怎么没的】`direct`＝有人单独删了它；`with_product`＝跟着所属产品一起
         # 被删的。后者要让人看出"不是这条 SKU 被点名删掉，是那个产品连带删的"，

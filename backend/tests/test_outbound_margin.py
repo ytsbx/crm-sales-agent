@@ -247,13 +247,16 @@ async def test_numeric_zero_shop_cost_idempotent(board):
 @pytest.mark.anyio
 async def test_customer_order_view(board):
     from app.modules.customer.model import Customer
+    from app.modules.product.model import Sku, Product
     from app.modules.order.jst_order_store import JstOrder
     from app.modules.quote.model import Quote, QuoteVersion, QuoteItem
     from app.core.errors import AppError
     db, session = board
-    for model in (JstFreightBill, JstOrder, Quote, QuoteVersion, QuoteItem):
+    for model in (Product, Sku, JstFreightBill, JstOrder, Quote, QuoteVersion, QuoteItem):
         model.__table__.create(db.get_bind(), checkfirst=True)
-    db.add_all([Customer(id=71, name='客户'), Customer(id=72, name='空档案'),
+    db.add_all([Product(id=100, name='测试商品'),
+                Sku(product_id=100, sku_code='SKU-1', source_image_url='https://example.com/sku1.jpg'),
+                Customer(id=71, name='客户'), Customer(id=72, name='空档案'),
                 Quote(id=1, customer_id=71, owner_id=1, quote_no='Q1', created_at=NOW),
                 QuoteVersion(id=1, quote_id=1, accepted_at=NOW, created_at=NOW, version_no=1),
                 QuoteItem(id=1, quote_version_id=1, quantity=4, sku_code_snapshot='SKU-1', quoted_price=55),
@@ -264,11 +267,13 @@ async def test_customer_order_view(board):
         ship.customer_id = 71
     db.commit()
 
-    async def view(cid=71, quotes=True):
-        user = SimpleNamespace(data_scope='all', id=1, has=lambda code: quotes or code != 'quote:view')
+    async def view(cid=71, quotes=True, images=True):
+        user = SimpleNamespace(data_scope='all', id=1, has=lambda code: {'quote:view': quotes, 'product:view': images}.get(code, True))
         return await margin_report(session, date_from=DAY8.date(), date_to=DAY8.date(),
                                    user=user, customer_id=cid, order_view=True)
     data = await view()
+    assert data['products'][0]['source_image_url'] == 'https://example.com/sku1.jpg'
+    assert (await view(images=False))['products'][0]['source_image_url'] is None
     order, = data['orders']
     assert order['batches'] == 2 and Decimal(data['net_sales']) == 200 and data['gross'] is None
     item, = order['products']

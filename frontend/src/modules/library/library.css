@@ -48,10 +48,29 @@
 .lib-shares .lib-line>span {width:170px;font-size:13px}
 .lib-shares .lib-line>div:last-child {width:190px}
 .lib-product>.lib-line {border-bottom:1px solid #ccdaef;padding-bottom:6px;font-size:16px}
-.lib-ref {display:grid;grid-template-columns:96px 1fr 82px auto;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid #eef2f8}
-.lib-ref span,.lib-add {font-size:13px;color:#63738b}
-.lib-ref .semi-button span,.lib-ref a,.lib-add:hover {color:#225ee1}
-.lib-add {padding:12px 0}
+.lib-product {min-width:0;container-type:inline-size}
+.lib-docs {--category:clamp(100px,18%,176px);font-size:14px;line-height:1.5}
+.lib-docs-head,.lib-doc-group,.lib-ref {display:grid;gap:12px;align-items:center;padding:0 10px}
+.lib-docs-head {grid-template-columns:var(--category) minmax(0,1fr) 80px 194px;background:#f4f7fc;color:#536783;font-size:13px;padding-block:8px}
+.lib-docs-head span:last-child {text-align:center}
+.lib-doc-group {grid-template-columns:var(--category) minmax(0,1fr);border-bottom:1px solid #e7edf6}
+.lib-doc-group>strong {font-weight:500;color:#364e70;overflow-wrap:anywhere}
+.lib-ref {grid-template-columns:minmax(0,1fr) 80px 194px;padding:10px 0}
+.lib-ref+.lib-ref {border-top:1px solid #eef2f8}
+.lib-doc-title,.lib-doc-actions {display:flex;align-items:center;gap:8px;color:#2463d5}
+.lib-doc-title>div {min-width:0;overflow-wrap:anywhere}
+.lib-doc-title>span {flex:none}
+.lib-doc-title small {display:block;font-size:12px}
+.lib-doc-actions {justify-content:flex-end;gap:0}
+.lib-doc-actions button.semi-button {font-size:13px;padding-inline:6px}
+@container (max-width: 650px) {
+  .lib-docs-head {display:none}
+  .lib-doc-group {display:block;padding:10px 0 0}
+  .lib-ref {grid-template-columns:1fr auto;gap:5px}
+  .lib-doc-title {grid-column:1/-1}
+  .lib-doc-actions {flex-wrap:wrap}
+}
+
 .lib-public {background:#f1f5fb;min-height:100dvh;overflow:auto;padding:clamp(10px,4vw,48px);box-sizing:border-box}
 .lib-public article {max-width:980px;margin:auto}
 .lib-public header {padding-bottom:22px}
@@ -60,7 +79,6 @@
 .lib-public iframe,.lib-preview iframe {height:66vh}
 .lib-public video,.lib-preview video {background:#0e1624}
 @media(max-width:820px){
-  .lib-ref {grid-template-columns:1fr 1fr}
   .lib-home,.lib-public article {padding:16px}
   .lib-public h1 {font-size:19px}
   .lib-public header a {width:100%;justify-content:center}

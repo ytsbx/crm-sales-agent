@@ -1,3 +1,4 @@
+import { ProductChoice } from '../../shared/components/ProductChoice'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
@@ -10,7 +11,7 @@ import './customer-orders.css'
 type Amount = string | null
 type Figures = { net_sales: Amount; gross: Amount }
 type Product = { code: string; name: string; qty: Amount; price: Amount; quote: Amount; difference: Amount }
-type Summary = Product & Figures & { date: string; count: number }
+type Summary = Product & Figures & { source_image_url?: string | null; date: string; count: number }
 type Order = Figures & { id: string; date: string; products: Product[]; freight: Amount; batches: number }
 type Report = Figures & { latest: string; orders: Order[]; products: Summary[]; months: { month: string; value: Amount }[] }
 const money = (n: Amount) => n == null ? '—' : formatMoney(n, 'CNY')
@@ -76,7 +77,7 @@ export default function CustomerOrders({ customerId, batches }: { customerId: nu
         <Input showClear style={{width:220}} placeholder="搜索产品名称或编码" value={search} onChange={setSearch} /></div>
       <Table<Summary> key={period+'-'+search} size="small" rowKey="code" dataSource={products} pagination={products.length > 8 ? {pageSize:8} : false}
         columns={[
-          {title:'产品', render: (_, p) => <button className="co-link" onClick={() => { select(p); document.getElementById('co-records')?.scrollIntoView({block:'center'}) }}>{p.name}<small>{p.code}</small></button>},
+          {title:'产品', render: (_, p) => <button className="co-link" onClick={() => { select(p); document.getElementById('co-records')?.scrollIntoView({block:'center'}) }}><ProductChoice src={p.source_image_url}>{p.name}<small>{p.code}</small></ProductChoice></button>},
           {title:'累计数量',dataIndex:'qty',render:qty},
           {title:'最近建单',dataIndex:'date'},
           {title:'最近下单单价',render:(_,p) => unit(p)},

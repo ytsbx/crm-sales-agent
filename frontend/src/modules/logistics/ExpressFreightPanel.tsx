@@ -1,3 +1,4 @@
+import { ProductChoice } from '../../shared/components/ProductChoice'
 import { useId, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Banner, Button, Input, Select } from '@douyinfe/semi-ui'
@@ -157,7 +158,16 @@ export default function ExpressFreightPanel({ quoteItems, onApply, initialSkuId,
         {!isQuoteEstimate && <p className="freight-intro">选择商品、数量和目的地，快递按重量估算，大件物流按体积估算</p>}
         <label>商品</label>
         <Select aria-label="商品" placeholder="搜索商品名称或编码" filter={optionMatcher} showClear value={skuId}
-          optionList={quoteItems?.length ? quoteItems.map(s=>({value:s.sku_id,label:s.label})) : (skus.data??[]).map(s=>({value:s.id,label:quoteSkuLabel(s)}))}
+          optionList={quoteItems?.length ? quoteItems.map(item => {
+            const sku = skus.data?.find(s => s.id === item.sku_id)
+            return {
+              value: item.sku_id, sku_code: sku?.sku_code,
+              label: <ProductChoice src={sku?.source_image_url}>{item.label}</ProductChoice>,
+            }
+          }) : (skus.data ?? []).map(sku => ({
+            value: sku.id,
+            label: <ProductChoice src={sku.source_image_url}>{quoteSkuLabel(sku)}</ProductChoice>,
+          }))}
           onChange={v=>{setSkuId(v as number|undefined);setOverrides({});setTail({});setCartonQtyOverride(undefined);const item=quoteItems?.find(i=>i.sku_id===v);if(item)setCount(item.quantity)}} style={{width:'100%'}} />
         {quoteItems && quoteItems.length>1 && <p className="freight-hint">仅试算所选商品，多商品订单请核对后手动填写整单运费</p>}
         <div className="freight-locations">

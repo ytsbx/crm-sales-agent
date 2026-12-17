@@ -1,3 +1,4 @@
+import { ProductChoice } from '../../shared/components/ProductChoice'
 import { costingTrial, CostingTrialLink } from '../quote/CostingTrialLink'
 import { skuLabel } from '../../shared/sku-label'
 import { requiredQuantityText } from '../../shared/number-input'
@@ -120,6 +121,7 @@ type ItemDraft = {
 }
 
 type SampleProductChoice = {
+  image?: string | null
   value: string | number
   label: string
   inquiry?: CustomInquiryRow
@@ -135,7 +137,7 @@ type SampleProductChoice = {
  */
 function SampleProductName({ item, skuChoices, scope, enabled, onChange }: {
   item: ItemDraft
-  skuChoices: { value: number; label: string }[]
+  skuChoices: SampleProductChoice[]
   scope: string
   enabled: boolean
   onChange: (fields: Pick<ItemDraft, 'sku_id' | 'inquiry_id' | 'item_name'>) => void
@@ -159,8 +161,7 @@ function SampleProductName({ item, skuChoices, scope, enabled, onChange }: {
   const currentSearch = search.trim()
   const choices: SampleProductChoice[] = [
     ...skuChoices
-      .filter((choice) => optionMatcher(currentSearch, choice))
-      .map((choice) => ({ value: choice.value, label: choice.label })),
+      .filter((choice) => optionMatcher(currentSearch, choice)),
     ...inquiryRows
       .filter((row) => optionMatcher(currentSearch, {
         value: row.inquiry_no ?? row.id,
@@ -199,6 +200,8 @@ function SampleProductName({ item, skuChoices, scope, enabled, onChange }: {
     placeholder="搜索产品或定制需求，未建档可直接填写名称"
     value={text}
     data={choices}
+    renderItem={choice => typeof choice.value === 'number'
+      ? <ProductChoice src={choice.image}>{choice.label}</ProductChoice> : choice.label}
     showClear
     loading={inquiryQuery.isFetching || currentSearch !== keyword}
     defaultActiveFirstOption={false}
@@ -1087,7 +1090,7 @@ export default function SampleListPage() {
   const skuOptions = (skusQuery.data ?? []).map((sku) => ({
     value: sku.id,
     // 下拉里带上 SKU 名称：只有 `编码 · 规格` 时，一个产品下几个 SKU 认不出区别
-    label: skuLabel(sku),
+    label: skuLabel(sku), image: sku.source_image_url,
   }))
 
   useEffect(() => {

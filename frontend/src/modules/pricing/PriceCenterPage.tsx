@@ -1,3 +1,4 @@
+import { ProductChoice } from '../../shared/components/ProductChoice'
 import { customerLevelLabel, customerRuleLevelLabel, withCurrentCustomerLevel } from '../../shared/customer-level'
 import { skuLabel } from '../../shared/sku-label'
 import { formatBeijingTime } from '../../shared/beijing-time'
@@ -944,9 +945,10 @@ export default function PriceCenterPage() {
     setCustomerPriceVisible(true)
   }
 
+  const skuImages = new Map(skusQuery.data?.map(s => [s.id, s.source_image_url]))
   const skuOptions = (skusQuery.data ?? []).map((sku) => ({
     value: sku.id,
-    label: skuLabel(sku),
+    label: <ProductChoice src={sku.source_image_url}>{skuLabel(sku)}</ProductChoice>,
   }))
 
   const lookupIssue = !lookupCustomerId || !lookupSkuId
@@ -1424,14 +1426,10 @@ export default function PriceCenterPage() {
                     // 编码在上、名称在下（与报价/订单明细同一口径）。
                     // 后端 `serialize_price_rule` 现在会带 `sku_name` 回来。
                     render: (v: string | null, record: PriceRuleRow) => (
-                      <div>
-                        <div>{record.sku_name || v || '未命名产品'}</div>
-                        {v && record.sku_name && (
-                          <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-                            {v}
-                          </div>
-                        )}
-                      </div>
+                      <ProductChoice src={skuImages.get(record.sku_id)}>
+                        {record.sku_name || v || '未命名产品'}
+                        {v && record.sku_name && <small style={{display:'block', color:'var(--crm-text-3)'}}>{v}</small>}
+                      </ProductChoice>
                     ),
                   },
                   {
@@ -1567,14 +1565,10 @@ export default function PriceCenterPage() {
                     dataIndex: 'sku_code',
                     width: 200,
                     render: (v: string | null, record: CustomerPriceRow) => (
-                      <div>
-                        <div>{record.sku_name || v || '未命名产品'}</div>
-                        {v && record.sku_name && (
-                          <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-                            {v}
-                          </div>
-                        )}
-                      </div>
+                      <ProductChoice src={skuImages.get(record.sku_id)}>
+                        {record.sku_name || v || '未命名产品'}
+                        {v && record.sku_name && <small style={{display:'block', color:'var(--crm-text-3)'}}>{v}</small>}
+                      </ProductChoice>
                     ),
                   },
                   {

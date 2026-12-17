@@ -41,6 +41,7 @@ export interface RecycleLead extends DeletedByFields {
 
 /** 回收站里的产品。`deleted_sku_count` = 恢复它时会连带捡回来的 SKU 数。 */
 export interface RecycleProduct extends DeletedByFields {
+  source_image_url?: string | null
   id: number
   name: string
   status: string
@@ -51,6 +52,7 @@ export interface RecycleProduct extends DeletedByFields {
 
 /** 回收站里的 SKU。 */
 export interface RecycleSku extends DeletedByFields {
+  source_image_url?: string | null
   id: number
   sku_code: string
   name: string | null

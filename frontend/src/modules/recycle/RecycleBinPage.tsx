@@ -1,3 +1,4 @@
+import { ProductChoice } from '../../shared/components/ProductChoice'
 import { formatBeijingTime } from '../../shared/beijing-time'
 /**
  * 回收站。
@@ -339,7 +340,7 @@ function ProductsPanel() {
   })
 
   const productColumns = [
-    { title: '产品名称', dataIndex: 'name', width: compact ? 200 : 210, ellipsis: true },
+    { title: '产品名称', dataIndex: 'name', width: compact ? 200 : 230, render: (v: string, row: RecycleProduct) => <ProductChoice src={row.source_image_url}>{v}</ProductChoice> },
     {
       title: '附带 SKU',
       dataIndex: 'deleted_sku_count',
@@ -377,7 +378,7 @@ function ProductsPanel() {
   ]
 
   const skuColumns = [
-    { title: '名称', dataIndex: 'name', width: compact ? 110 : 190, ellipsis: true, render: (v: string | null) => v ?? '-' },
+    { title: '名称', dataIndex: 'name', width: compact ? 160 : 210, render: (v: string | null, row: RecycleSku) => <ProductChoice src={row.source_image_url}>{v || row.sku_code}</ProductChoice> },
     ...(compact
       ? []
       : [{ title: '规格', dataIndex: 'specification', width: 140, render: (v: string | null) => v ?? '-' }]),

@@ -174,15 +174,42 @@ function isBound(row: Material, product: number, scope: number) {
 
 export function ProductMaterials({ product, sku }: Target) {
   const { data, isError } = useCatalog()
-  const linked = data?.rows.filter(r => isBound(r, product, 0) || (sku && isBound(r, product, sku)))
-  return <section className="lib-product">
-    <div className="lib-line"><strong>相关资料</strong></div>
-    {isError ? <small>相关资料暂时无法读取</small> : !linked?.length && <small>{data ? '暂无关联资料' : '正在读取…'}</small>}
-    {data && linked?.map(r => <div key={r.id} className="lib-ref">
-      <small>{group(data, r)}</small><Link to={internal(r.id)}>{r.title}</Link>
-      <span>{isBound(r, product, 0) ? '款式共用' : '当前 SKU'}</span>
-      <div><ShareButton row={r} /><Download row={r} /></div>
-    </div>)}
+  const [previewId, preview] = useState<number>()
+  const linked = (data?.rows ?? []).filter(r => isBound(r, product, 0) || (sku && isBound(r, product, sku)))
+  const current = linked.find(r => r.id === previewId)
+  const groups = new Map<number, Material[]>()
+  for (const r of linked) {
+    if (!groups.has(r.category)) groups.set(r.category, [])
+    groups.get(r.category)!.push(r)
+  }
+  return <section className="lib-product" aria-label="相关资料">
+    <div className="lib-line"><strong>相关资料</strong>{linked.length > 0 && <small>{linked.length} 份</small>}</div>
+    {isError ? <small>相关资料暂时无法读取</small> : !linked.length && <small>{data ? '暂无关联资料' : '正在读取…'}</small>}
+    {data && linked.length > 0 && <div className="lib-docs">
+      <div className="lib-docs-head"><span>资料类型</span><span>文件名称</span><span>适用范围</span><span>操作</span></div>
+      {Array.from(groups, ([category, rows]) => <div key={category} className="lib-doc-group">
+        <strong>{group(data, rows[0])}</strong>
+        <div>{rows.map(r => {
+          const file = r.editions[0]
+          const video = file.mime?.startsWith('video/')
+          const sameTitle = file.name === r.title || file.name.replace(/\.[^.]+$/, '') === r.title
+          return <div key={r.id} className="lib-ref">
+            <div className="lib-doc-title">
+              {video ? <IconVideo /> : <IconFile />}
+              <div><Link to={internal(r.id)}>{sameTitle ? file.name : r.title}</Link>
+                {!sameTitle && <small>{file.name}</small>}
+              </div>
+            </div>
+            <small>{isBound(r, product, 0) ? '款式共用' : '当前 SKU'}</small>
+            <div className="lib-doc-actions">
+              {file.mime && <Button theme="borderless" onClick={() => preview(r.id)}>{video ? '播放' : '预览'}</Button>}
+              <Download row={r} /><ShareButton row={r} />
+            </div>
+          </div>
+        })}</div>
+      </div>)}
+    </div>}
+    {current && <Preview key={current.id} row={current} close={() => preview(undefined)} />}
   </section>
 }
 
