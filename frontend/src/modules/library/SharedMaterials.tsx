@@ -168,51 +168,60 @@ function group(data: Catalog, row: Material) {
   return data.categories.find(c => c.id === row.category)?.name ?? '其他'
 }
 
+function isBound(row: Material, product: number, scope: number) {
+  return row.links.some(link => link.product === product && link.sku === scope)
+}
+
 export function ProductMaterials({ product, sku }: Target) {
   const { data, isError } = useCatalog()
-  const [open, set] = useState(false)
+  const linked = data?.rows.filter(r => isBound(r, product, 0) || (sku && isBound(r, product, sku)))
+  return <section className="lib-product">
+    <div className="lib-line"><strong>相关资料</strong></div>
+    {isError ? <small>相关资料暂时无法读取</small> : !linked?.length && <small>{data ? '暂无关联资料' : '正在读取…'}</small>}
+    {data && linked?.map(r => <div key={r.id} className="lib-ref">
+      <small>{group(data, r)}</small><Link to={internal(r.id)}>{r.title}</Link>
+      <span>{isBound(r, product, 0) ? '款式共用' : '当前 SKU'}</span>
+      <div><ShareButton row={r} /><Download row={r} /></div>
+    </div>)}
+  </section>
+}
+
+export function ProductMaterialEditor({ product, sku }: Target) {
+  const { data, isError } = useCatalog()
   const [upload, add] = useState(false)
   const [scope, choose] = useState(0)
   const [query, search] = useState('')
   const { busy, run } = useAction()
   const pasted = query.trim().startsWith(location.origin + '/share/material/') ? query.trim().slice(external('').length).split(/[?#]/)[0] : ''
   const resolve = useQuery({
-    queryKey: ['resolve-material', pasted], enabled: open && /^[A-Za-z0-9_-]{43}$/.test(pasted),
+    queryKey: ['resolve-material', pasted], enabled: /^[A-Za-z0-9_-]{43}$/.test(pasted),
     queryFn: () => api.post<number>(root + '/resolve', {token: pasted}), retry: false, gcTime: 0,
   })
   if (!data) return isError ? <small>产品资料暂时无法读取</small> : null
-  const bound = (r: Material, id: number) => r.links.some(l => l.product === product && l.sku === id)
+  const bound = (r: Material, id: number) => isBound(r, product, id)
   const rows = data.rows
-  const linked = rows.filter(r => bound(r, 0) || (sku && bound(r, sku)))
-  const toggle = (r: Material) => run(() => api.post(root + '/' + r.id + '/bind?product=' + product + '&sku=' + scope + '&enabled=' + !bound(r, scope)))
+
+  const toggle = (r: Material) => run(() => api.post(root + '/' + r.id + '/bind?product=' + product + '&sku=' + scope + '&enabled=' + !bound(r, scope)), () => Toast.success(bound(r, scope) ? '已解除关联' : '已关联资料'))
   let linkedId = resolve.data ?? 0
   try {
     const url = new URL(query)
     if (url.origin === location.origin && url.pathname === '/library') linkedId = Number(url.searchParams.get('shared'))
   } catch { /* 名称搜索 */ }
   return <section className="lib-product">
-    <div className="lib-line"><strong>相关资料</strong><Button theme="borderless" size="small" onClick={() => set(true)}>编辑</Button></div>
-    {linked.map(r => <div key={r.id} className="lib-ref">
-      <small>{group(data, r)}</small><Link to={internal(r.id)}>{r.title}</Link>
-      <span>{bound(r, 0) ? '款式共用' : '当前 SKU'}</span>
-      <div><ShareButton row={r} /><Download row={r} /></div>
-    </div>)}
-    {!linked.length && <button className="lib-add" onClick={() => set(true)}>＋ 关联资料</button>}
-    <Modal visible={open} title="关联产品资料" footer={null} width={640} onCancel={() => set(false)}>
       <div className="lib-form">
+        <small>关联和解除关联后自动保存，原文件保留在资料库。</small>
         <div className="lib-line"><div className="lib-pills">
           <button aria-pressed={!scope} onClick={() => choose(0)}>整个款式</button>
           {sku && <button aria-pressed={scope === sku} onClick={() => choose(sku)}>仅当前 SKU</button>}
         </div><Button icon={<IconUpload />} onClick={() => add(true)}>直接上传</Button></div>
         <Input prefix={<IconSearch />} showClear value={query} onChange={search} placeholder="搜索资料或粘贴资料库链接" />
-        <div className="lib-scroll">{rows.filter(r => linkedId ? r.id === linkedId : match(r, query)).map(r =>
+        <div className="lib-scroll">{rows.filter(r => linkedId ? r.id === linkedId : match(r, query)).sort((a,b) => Number(bound(b, scope)) - Number(bound(a, scope))).map(r =>
           <div className="lib-line" key={r.id}><small>{group(data, r)}</small><b>{r.title}</b>
             <Button disabled={busy} theme={bound(r, scope) ? 'borderless' : 'light'} onClick={() => toggle(r)}>{bound(r, scope) ? '解除关联' : '关联'}</Button>
           </div>)}
           {!rows.some(r => linkedId ? r.id === linkedId : match(r, query)) && <div className="lib-empty">未找到资料，请检查链接或直接上传</div>}
         </div>
       </div>
-    </Modal>
     {upload && <Upload data={data} target={{product, sku: scope}} close={() => add(false)} />}
   </section>
 }

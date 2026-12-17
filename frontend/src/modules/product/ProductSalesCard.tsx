@@ -1,6 +1,6 @@
-import { ProductMaterials } from '../library/SharedMaterials'
+import { ProductMaterials, ProductMaterialEditor } from '../library/SharedMaterials'
 import { useMemo, useState, type ReactNode } from 'react'
-import { Button, Image, Input, InputNumber, Select, SideSheet, Toast } from '@douyinfe/semi-ui'
+import { Button, Image, Input, InputNumber, Select, SideSheet, Toast, RadioGroup, Radio } from '@douyinfe/semi-ui'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { getBusinessPrices } from '../../shared/api/pricing'
@@ -124,6 +124,9 @@ export default function ProductSalesCard({
 
   const canReadCost = can('price:manage')
   const canEdit = can('product:manage')
+  const canEditFields = canEdit && !!sku
+  const canLink = can('product:view')
+  const [materialsTab, setMaterialsTab] = useState(false)
   const skuId = sku?.id
   const sourceCatalogSku = Boolean(sku?.jst_id)
   const sourceSku = sourceCatalogSku || Boolean(sku?.jst_bundle_code)
@@ -173,6 +176,7 @@ export default function ProductSalesCard({
 
 
   const openEditor = () => {
+    setMaterialsTab(!canEditFields)
     setForm({
       department_id: product.department_id ?? null,
       specification: sku?.specification ?? '',
@@ -324,7 +328,7 @@ export default function ProductSalesCard({
               )}
             </dl>
           )}
-          {(skus.length > 1 || (canEdit && sku)) && (
+          {(skus.length > 1 || canEditFields || canLink) && (
             <div className="product-sales-head-actions">
               {skus.length > 1 && <Select
                 aria-label="选择产品规格"
@@ -336,7 +340,7 @@ export default function ProductSalesCard({
                 }))}
                 onChange={value => onSkuChange(Number(value))}
               />}
-              {canEdit && sku && <Button theme="outline" onClick={openEditor}>编辑资料</Button>}
+              {(canEditFields || canLink) && <Button theme="outline" onClick={openEditor}>编辑资料</Button>}
             </div>
           )}
         </aside>
@@ -381,19 +385,31 @@ export default function ProductSalesCard({
       </div>
 
       <SideSheet
-        title="编辑产品信息卡"
+        title={canEditFields ? '编辑产品信息卡' : '相关资料'}
         className="product-sales-edit-sheet"
         width="min(560px, 100vw)"
         visible={editing}
         onCancel={() => setEditing(false)}
-        footer={(
+        footer={materialsTab ? (
+          <div className="product-sales-edit-footer">
+            <Button theme="solid" onClick={() => canEditFields ? setMaterialsTab(false) : setEditing(false)}>
+              {canEditFields ? '返回产品资料' : '完成'}
+            </Button>
+          </div>
+        ) : (
           <div className="product-sales-edit-footer">
             <Button onClick={() => setEditing(false)}>取消</Button>
             <Button theme="solid" type="primary" loading={save.isPending} onClick={() => save.mutate()}>保存</Button>
           </div>
         )}
       >
-        <div className="product-sales-edit-form">
+        {canEditFields && canLink && <RadioGroup type="button" style={{ marginBottom: 18 }}
+          value={materialsTab ? 'materials' : 'fields'} onChange={e => setMaterialsTab(e.target.value === 'materials')}>
+          <Radio value="fields">产品资料</Radio>
+          <Radio value="materials">相关资料</Radio>
+        </RadioGroup>}
+        {editing && materialsTab && canLink && <ProductMaterialEditor key={skuId ?? product.id} product={product.id} sku={skuId} />}
+        {canEditFields && !materialsTab && <div className="product-sales-edit-form">
           <label>
             <span>归属部门</span>
             <Select
@@ -476,7 +492,7 @@ export default function ProductSalesCard({
           </label>
           <label><span>备注</span><Input value={form.remark} onChange={value => set('remark', value)} /></label>
 
-        </div>
+        </div>}
       </SideSheet>
     </div>
   )
