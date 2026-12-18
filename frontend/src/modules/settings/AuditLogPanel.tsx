@@ -1,3 +1,4 @@
+import './audit-log.css'
 import { formatBeijingTime } from '../../shared/beijing-time'
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -143,6 +144,19 @@ const ACTION_LABEL_PATCH: Record<string, string> = {
  * 常用的排前面，配合 `filter` 直接敲字找，不用滚到底。
  */
 const ACTION_OPTION_CODES = [
+  'jst_order_submission_reserved',
+  'jst_order_submission_verified',
+  'jst_order_submission_cancelled',
+  'library_category',
+  'library_label_delete',
+  'library_relabel',
+  'library_upload',
+  'library_bind',
+  'library_trash',
+  'library_download',
+  'library_share',
+  'library_revoke',
+
   'login', 'create', 'update', 'submit_approval', 'set_items', 'accept', 'change_stage',
   'confirm', 'send', 'win', 'approve', 'logout', 'confirm_win', 'price_refresh',
   'quote_link_master', 'redispatch_notification', 'generate', 'change_status',
@@ -159,7 +173,10 @@ const ACTION_OPTIONS = ACTION_OPTION_CODES.map((code) => ({
 }))
 
 /** 动作在界面上的中文名：先看兜底表，再走全站字典（认不出会退回原码，由 CI 兜住）。 */
-function actionLabel(action: string | null | undefined): string {
+function actionLabel(action: string | null | undefined, data?: AuditLogRow['after_data']): string {
+  if (action === 'library_bind' && typeof data?.enabled === 'boolean') return data.enabled ? '关联资料' : '解除关联'
+  if (action === 'library_trash' && typeof data?.restore === 'boolean') return data.restore ? '恢复资料' : '移入回收站'
+  if (action === 'library_category' && data) return data.previous ? '修改资料标签' : '新增资料标签'
   if (!action) return '-'
   return ACTION_LABEL_PATCH[action] ?? auditActionLabel(action)
 }
@@ -410,7 +427,7 @@ export default function AuditLogPanel({ active }: AuditLogPanelProps) {
       </div>
 
       <Table<AuditLogRow>
-        className="settings-list-table"
+        className="settings-list-table audit-log-table"
         loading={query.isFetching}
         dataSource={rows}
         rowKey="id"
@@ -464,17 +481,17 @@ export default function AuditLogPanel({ active }: AuditLogPanelProps) {
             // 对象拆两段：类型正常字重 + 编号小灰字。
             // 原来「报价单 编号 3」整列一种字重，一个两位数是可有可无的定位信息，
             // 却和"这是哪类单据"占一样的分量。
-            title: '对象',
+            title: '操作对象',
             // 165 是量出来的：155 放不下「报价单 Q202611160010」（类型 42 + 空格 6 +
             // 单号 110 ≈ 158），190 让整表 942 超容器 923 多出 19px 横向滚动，
             // 170 仍剩 5px。Semi 摊平列宽时会吃几个像素，最后落在 165 ——
             // 总宽 919，容器 923，留 4px 余量（纵向滚动条一出现就要吃 15px）。
             width: 165,
             render: (_: unknown, record: AuditLogRow) => {
-              if (!record.business_type) return '-'
+              if (!record.business_type) return null
               const label = objectLabel(record)
               return (
-                <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, minWidth: 0 }}>
+                <div className="audit-log-object">
                   <span style={{ whiteSpace: 'nowrap' }}>{auditTypeLabel(record.business_type)}</span>
                   {label && (
                     <span
@@ -496,10 +513,12 @@ export default function AuditLogPanel({ active }: AuditLogPanelProps) {
           },
           {
             // 动作按"有没有结果"上色；登录/退出登录只留浅灰小字（见文件头 ACTION_TONE）
-            title: '动作',
+            title: '操作',
             dataIndex: 'action',
             width: 125,
-            render: (v: string) => {
+            render: (v: string, record: AuditLogRow) => {
+              const label = actionLabel(v, record.after_data)
+              const tone = label === '移入回收站' ? 'red' : v === 'jst_order_submission_verified' ? 'green' : actionTone(v)
               if (!v) return '-'
               if (QUIET_ACTIONS.has(v)) {
                 // 登录/登出不套彩色标签，但给一个 5px 灰圆点：一眼能认出"这是一条
@@ -507,14 +526,14 @@ export default function AuditLogPanel({ active }: AuditLogPanelProps) {
                 return (
                   <span style={{ fontSize: 12, color: 'var(--crm-text-2)', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                     <span style={{ width: 5, height: 5, borderRadius: '50%', background: 'var(--crm-text-3)', flex: '0 0 auto' }} />
-                    {actionLabel(v)}
+                    {label}
                   </span>
                 )
               }
               return (
-                <span title={actionLabel(v)} aria-label={actionLabel(v)}>
-                  <Tag size="small" type="light" color={actionTone(v)}>
-                    {v === 'wecom_sync_follow_relations' ? '同步跟进关系' : actionLabel(v)}
+                <span title={label} aria-label={label}>
+                  <Tag size="small" type="light" color={tone}>
+                    {v === 'wecom_sync_follow_relations' ? '同步跟进关系' : label}
                   </Tag>
                 </span>
               )
@@ -537,28 +556,15 @@ export default function AuditLogPanel({ active }: AuditLogPanelProps) {
             // 必须写死宽度：这一列原来不写 `width`、靠自适应吃剩余空间，
             // 内容短的时候没事，一旦摘要变长（「报价状态 草稿；币种 人民币；…」），
             // 列宽就跟着内容一起长，**整张表被撑出卡片右边界**。
-            title: '变更内容',
+            title: '操作说明',
             // 280 → 270：对象列加宽后总宽 929、容器 923，多出来的 5px 会在表底下
             // 留一条横向滚动条。往下压 10px 后落在 919，留 4px 余量给纵向滚动条。
             width: 270,
+            className: 'audit-log-summary',
             render: (_: unknown, record: AuditLogRow) => {
               const summary = auditChangeSummary(record)
-              const raw = record.after_data ?? record.before_data
               return (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-                  {/* 翻不出中文摘要就留一个短横，**不要写「无变更」** ——
-                      「客户接受」「中标」这类记录的快照里只有 `version_id`、`order_id`
-                      这种内部外键，翻译不出中文，但它们并不是"没改东西"。
-                      写「无变更」再接一个「还有 1 项」，就是当场自相矛盾。
-                      右侧「明细」展示业务字段的前后值。 */}
-                  {/* 摘要可能很长（「报价状态 草稿；币种 人民币；负责人 2；…」），
-                      单行省略、把「明细」按钮固定在右边 —— 否则内容一长，
-                      按钮就被挤出可见区。 */}
-                  {/* 摘要按列宽物理截断（约两行 40 字），不用 CSS 省略号兜：
-                      表格是 table-layout:auto，CSS 的 overflow/ellipsis 管不住
-                      "这一列最少要多宽"，长句照样把表撑到 1399px（真翻过车，
-                      body 得横向拖才能看全）。截断后列宽就真的落在 280 里了；
-                      完整摘要挂 title。 */}
+                <div className="audit-log-copy">
                   <span
                     style={{
                       flex: 1,
@@ -579,9 +585,9 @@ export default function AuditLogPanel({ active }: AuditLogPanelProps) {
                     }}
                     title={summary ?? undefined}
                   >
-                    {summary ? truncateSummary(summary) : '-'}
+                    {summary ? truncateSummary(summary) : null}
                   </span>
-                  {raw && (
+                  {(summary || auditDetailFields(record).length > 0) && (
                     <Button size="small" theme="borderless" onClick={() => setDetail(record)}>
                       明细
                     </Button>
@@ -606,7 +612,7 @@ export default function AuditLogPanel({ active }: AuditLogPanelProps) {
                 detail.operator_name ?? '系统'
               } · ${auditTypeLabel(detail.business_type)}${
                 objectLabel(detail) ? ` ${objectLabel(detail)}` : ''
-              } · ${actionLabel(detail.action)}`}
+              } · ${actionLabel(detail.action, detail.after_data)}`}
             </Typography.Text>
             {detailFields.length ? (
               <Table

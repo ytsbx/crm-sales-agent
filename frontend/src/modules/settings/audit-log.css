@@ -1,0 +1,32 @@
+.audit-log-table .audit-log-object {
+  display: grid;
+  gap: 2px;
+  line-height: 1.45;
+  grid-template-columns: minmax(0, 1fr);
+}
+.audit-log-table .audit-log-object > :first-child {
+  font-weight: 500;
+}
+.audit-log-table .audit-log-copy {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+  line-height: 1.55;
+  text-align: left;
+  font-size: 13px;
+}
+.audit-log-table .audit-log-copy button {
+  flex: none;
+}
+.audit-log-table .semi-table-thead > .semi-table-row > .semi-table-row-head:last-child {
+  text-align: left !important;
+}
+.audit-log-table .semi-table-row-cell:first-child {
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+}
+.audit-log-table .semi-tag {
+  padding-inline: 9px;
+  border-radius: 6px;
+}

@@ -221,5 +221,19 @@
   "product_name_change_resolve": "核定聚水潭资料",
   "add_media_link": "添加合同媒体链接",
   "delete_media_link": "删除合同媒体链接",
-  "shipment_price_change": "出货改价"
+  "shipment_price_change": "出货改价",
+  "jst_order_submission_reserved": "发起下单",
+  "jst_order_submission_verified": "下单成功",
+  "jst_order_submission_cancelled": "取消订单",
+  "library_category": "维护资料标签",
+  "library_label_delete": "删除资料标签",
+  "library_relabel": "更换资料标签",
+  "library_upload": "上传共享资料",
+  "library_bind": "调整资料关联",
+  "library_trash": "移入或移出回收站",
+  "library_download": "下载共享资料",
+  "library_share": "创建分享链接",
+  "library_revoke": "撤销分享链接",
+  "sandbox_order_reserved": "发起测试下单",
+  "sandbox_order_verified": "测试下单成功"
 }

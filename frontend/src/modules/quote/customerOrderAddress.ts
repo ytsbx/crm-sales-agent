@@ -1,3 +1,4 @@
+import divisions from 'china-division/dist/pca.json'
 import destinations from '../../../../backend/app/modules/pricing/freight_destinations.json'
 
 // Only split explicit administrative names. Preserve the original text on ambiguity.
@@ -32,6 +33,24 @@ const cities = Object.entries(destinations).flatMap(([key, names]) => {
     return { key, province, name, city }
   })
 })
+
+// 省内区县唯一时才补市，避免把同名区县寄到错误的城市。
+function omittedCity(text: string) {
+  for (const [province, groups] of Object.entries(divisions)) {
+    const key = cities.find(c => c.province === province)?.key
+    const prefix = text.startsWith(province) ? province : key && text.startsWith(key) ? key : ''
+    if (!prefix) continue
+    const rest = text.slice(prefix.length).replace(/^[\s,，/]+/u, '')
+    const matches = Object.entries(groups as Record<string, string[]>).flatMap(([city, districts]) =>
+      districts.filter(d => d && rest.startsWith(d)).map(district => ({ city, district })))
+    if (!matches.length) return null
+    const { city, district } = matches[0]
+    if (matches.length !== 1 || /直辖县级|直辖行政/u.test(city)) return null
+    return { province, city: province.endsWith('市') ? province : city, district,
+      address: rest.slice(district.length).replace(/^[\s,，/]+/u, '') }
+  }
+  return null
+}
 
 function partialAddress(input: string) {
   const text = input.replace(/^[\s,，/]+|[\s,，/]+$/gu, '')
@@ -69,12 +88,14 @@ export function pastedOrderAddress(value: string) {
   const regionIndex = withoutMobile.search(/北京市|上海市|天津市|重庆市|内蒙古自治区|广西壮族自治区|西藏自治区|宁夏回族自治区|新疆维吾尔自治区|(?:河北|山西|辽宁|吉林|黑龙江|江苏|浙江|安徽|福建|江西|山东|河南|湖北|湖南|广东|海南|四川|贵州|云南|陕西|甘肃|青海|台湾)省/u)
   const input = withoutMobile.slice(Math.max(0, regionIndex)).trim()
   const complete = customerOrderAddress(input)
-  const delivery = complete.district && complete.address ? complete : partialAddress(input)
+  const delivery = omittedCity(input) ?? (complete.district && complete.address ? complete : partialAddress(input))
   if (!delivery) return null
-  const name = withoutMobile.slice(0, Math.max(0, regionIndex)).replace(/^[\s,，;；]+|[\s,，;；]+$/gu, '')
+  const prefix = withoutMobile.slice(0, Math.max(0, regionIndex)).replace(/^[\s,，;；]+|[\s,，;；]+$/gu, '')
+  const fragment = !mobile && prefix.match(/(?:^|[\s,，])(\d{3,10})$/u)
+  const name = fragment ? prefix.slice(0, fragment.index).trim() : prefix
   return {
     ...delivery,
     ...(/^[\p{Script=Han}·]{2,12}$/u.test(name) ? { receiver_name: name } : {}),
-    ...(mobile ? { receiver_phone: mobile[1] } : {}),
+    ...(mobile ? { receiver_phone: mobile[1] } : fragment ? { receiver_phone: '' } : {}),
   }
 }

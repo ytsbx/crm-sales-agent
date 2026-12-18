@@ -1,3 +1,4 @@
+import { formatBeijingTime } from './beijing-time'
 import { customerLevelLabel } from './customer-level'
 import { SHARED_ACTION_LABELS } from './audit-action-labels.generated'
 /**
@@ -50,6 +51,9 @@ export const AUDIT_TYPE_LABEL: Record<string, string> = {
   case: '案例',
   contact: '联系人',
   contract: '合同文档',
+  contract_draft: '合同草稿',
+  contract_export: '合同导出文件',
+  costing_sheet: '成本核算单',
   contract_template: '合同资料',
   custom_inquiry: '定制需求',
   inquiry: '定制需求',
@@ -75,6 +79,7 @@ export const AUDIT_TYPE_LABEL: Record<string, string> = {
   integration_diff: '集成差异',
   lead: '线索',
   library_material: '培训资料',
+  library_shared: '共享资料',
   logistics_quote: '物流试算',
   logistics_rate: '运费费率',
   loss_reason: '失单原因',
@@ -150,14 +155,9 @@ export function auditTypeLabel(type: string | null | undefined): string {
 export const AUDIT_ACTION_LABEL: Record<string, string> = SHARED_ACTION_LABELS
 
 
-/**
- * 动作名的中文。**认不出就退回原值**而不是"其他动作" ——
- * 动作名本身短、且带信息（`erp_xxx` 一眼能看出是 ERP 那摊事），
- * 比笼统的"其他"更有用；而"没登记"这件事由 CI 检查兜住，不靠屏幕。
- */
 export function auditActionLabel(action: string | null | undefined): string {
   if (!action) return '-'
-  return AUDIT_ACTION_LABEL[action] ?? action
+  return AUDIT_ACTION_LABEL[action] ?? (/[一-龥]/u.test(action) ? action : '其他操作')
 }
 
 /**
@@ -356,6 +356,11 @@ export function auditFieldValue(key: string, value: unknown): string {
     return ''
   }
   if (typeof value === 'number') {
+    if (key.endsWith('_id')) return String(value)
+    if (key === 'size' || key === 'file_size') {
+      if (value < 1024) return value + ' 字节'
+      return value < 1048576 ? (value / 1024).toFixed(1) + ' KB' : (value / 1048576).toFixed(1) + ' MB'
+    }
     if (MONEY_FIELDS.has(key)) return `¥${value.toLocaleString('zh-CN')}`
     if (RATIO_FIELDS.has(key)) return `${(value * 100).toFixed(1)}%`
     if (BOOL_FIELDS.has(key)) return value ? '是' : '否'
@@ -363,6 +368,9 @@ export function auditFieldValue(key: string, value: unknown): string {
   }
   if (key === 'contract_origin') return value === 'company' ? '我方合同' : value === 'customer' ? '客户合同' : '来源未标注'
   const text = String(value)
+  if (/^\d{4}-\d\d-\d\dT\d\d:\d\d.*(?:Z|[+-]\d\d:\d\d)$/u.test(text) && Number.isFinite(Date.parse(text))) {
+    return formatBeijingTime(text)
+  }
   if (key === 'customer_level' || key === 'customer_level_snapshot' || (key === 'level' && /^[ABCD]$/.test(text))) {
     return customerLevelLabel(text)
   }
@@ -463,6 +471,28 @@ export function auditChangeSummary(row: {
   const type = row.business_type === 'inquiry' ? 'custom_inquiry' : row.business_type ?? null
   const before = (row.before_data ?? {}) as Record<string, unknown>
   const after = (row.after_data ?? {}) as Record<string, unknown>
+
+  const order = /^\d+$/.test(String(after.order_id ?? '')) ? `聚水潭订单 ${after.order_id}` : '聚水潭订单'
+  switch (row.action) {
+    case 'jst_order_submission_reserved': return '准备向聚水潭提交订单'
+    case 'jst_order_submission_verified': return `${order} 已创建`
+    case 'jst_order_submission_cancelled': return `${order} 已取消`
+    case 'library_bind':
+      if (typeof after.enabled === 'boolean') {
+        const scope = after.sku === 0 ? '整个款式' : '指定商品'
+        return after.enabled ? `已将资料关联到${scope}` : `已解除资料与${scope}的关联`
+      }
+      break
+    case 'library_trash':
+      if (typeof after.restore === 'boolean') return after.restore ? '资料已从回收站恢复' : '资料已移入回收站'
+      break
+    case 'upload':
+      if (type === 'file' && typeof after.file_name === 'string') {
+        const size = typeof after.size === 'number' ? `（${auditFieldValue('size', after.size)}）` : ''
+        return after.file_name + size
+      }
+      break
+  }
 
   // ① 后端已经把结果写成一句中文时，直接端出来（别拿字段名再译一遍）
   const message = typeof after.message === 'string' ? after.message.trim() : ''
