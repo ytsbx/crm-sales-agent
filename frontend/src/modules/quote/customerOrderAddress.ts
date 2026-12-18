@@ -1,3 +1,5 @@
+import destinations from '../../../../backend/app/modules/pricing/freight_destinations.json'
+
 // Only split explicit administrative names. Preserve the original text on ambiguity.
 export function customerOrderAddress(value?: string | null) {
   const address = value?.trim() ?? ''
@@ -16,16 +18,60 @@ export function customerOrderAddress(value?: string | null) {
   return { province, city, district: area[1], address: area[2] }
 }
 
+// 只补全字典中的完整地名，不能从“衡阳”推断收件人所在区县。
+const regions: Record<string, string> = {
+  北京: '北京市', 天津: '天津市', 上海: '上海市', 重庆: '重庆市',
+  广西: '广西壮族自治区', 内蒙古: '内蒙古自治区', 宁夏: '宁夏回族自治区',
+  新疆: '新疆维吾尔自治区', 西藏: '西藏自治区',
+}
+const cities = Object.entries(destinations).flatMap(([key, names]) => {
+  const province = regions[key] ?? key + '省'
+  return names.map(name => {
+    const city = /(?:自治州|地区|盟|自治县|林区)$/u.test(name) ? name
+      : ['定安', '屯昌', '澄迈', '临高'].includes(name) ? name + '县' : name + '市'
+    return { key, province, name, city }
+  })
+})
+
+function partialAddress(input: string) {
+  const text = input.replace(/^[\s,，/]+|[\s,，/]+$/gu, '')
+  const exactCities = cities.filter(item => item.city === text || item.name === text)
+  if (exactCities.length === 1 && !cities.some(item => item.key === text && !item.province.endsWith('市'))) {
+    const { province, city } = exactCities[0]
+    return { province, city, district: '', address: '' }
+  }
+  for (const { key, province, name, city } of cities) {
+    const explicit = text.startsWith(province)
+    const hasProvince = explicit || text.startsWith(key)
+    const rest = text.slice(explicit ? province.length : key.length).replace(/^[\s,，/]+/u, '')
+    const municipality = province.endsWith('市')
+    if (hasProvince && !rest) return { province, city: municipality ? province : '', district: '', address: '' }
+    if (!hasProvince) continue
+    const area = municipality ? rest.replace(new RegExp('^' + province), '')
+      : rest.startsWith(city) ? rest.slice(city.length)
+      : rest.startsWith(name) ? rest.slice(name.length) : null
+    if (area == null) continue
+    const districtText = area.replace(/^[\s,，/]+/u, '')
+    if (/^[县区旗]/u.test(districtText) && !rest.startsWith(city)) return null
+    if (!districtText) return { province, city, district: '', address: '' }
+    const match = districtText.match(/^([\u4e00-\u9fff]{1,12}?(?:区|县|市|旗))[\s,，/]*(.*)$/u)
+    if (match) return { province, city, district: match[1], address: match[2] }
+    return { province, city, district: '', address: districtText }
+  }
+  return null
+}
+
 export function pastedOrderAddress(value: string) {
   const text = value.replace(/[：:]/gu, ' ').replace(/\s+/gu, ' ').trim()
   const mobile = /(?<!\d)(?:\+86[ -]?)?(1[3-9]\d{9})(?!\d)/u.exec(text)
   const cleaned = text.replace(/(?:收货人|收件人|联系人|手机号码|联系电话|手机号|手机|所在地区|收货地址|详细地址|地址)\s+/gu, ' ')
   const withoutMobile = mobile ? cleaned.replace(mobile[0], ' ') : cleaned
   const regionIndex = withoutMobile.search(/北京市|上海市|天津市|重庆市|内蒙古自治区|广西壮族自治区|西藏自治区|宁夏回族自治区|新疆维吾尔自治区|(?:河北|山西|辽宁|吉林|黑龙江|江苏|浙江|安徽|福建|江西|山东|河南|湖北|湖南|广东|海南|四川|贵州|云南|陕西|甘肃|青海|台湾)省/u)
-  if (regionIndex < 0) return null
-  const delivery = customerOrderAddress(withoutMobile.slice(regionIndex))
-  if (!delivery.district || !delivery.address) return null
-  const name = withoutMobile.slice(0, regionIndex).replace(/^[\s,，;；]+|[\s,，;；]+$/gu, '')
+  const input = withoutMobile.slice(Math.max(0, regionIndex)).trim()
+  const complete = customerOrderAddress(input)
+  const delivery = complete.district && complete.address ? complete : partialAddress(input)
+  if (!delivery) return null
+  const name = withoutMobile.slice(0, Math.max(0, regionIndex)).replace(/^[\s,，;；]+|[\s,，;；]+$/gu, '')
   return {
     ...delivery,
     ...(/^[\p{Script=Han}·]{2,12}$/u.test(name) ? { receiver_name: name } : {}),

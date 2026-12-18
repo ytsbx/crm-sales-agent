@@ -146,12 +146,12 @@ async def test_order_center_filters_by_confirmed_owner_and_totals_only_confirmed
         shipped_at = datetime(2026, 12, 10, 5, tzinfo=UTC)
         session.add_all([
             JstShipment(id=1, io_id=200, o_id=123, shop_id="7", status="Confirmed", io_date=shipped_at, sales_owner_id=2,
-                        receiver_name="样例收件人", receiver_mobile="13800001234"),
+                        shop_buyer_id=" 样例买家 ", receiver_name="样例收件人", receiver_mobile="13800001234"),
             JstShipment(id=2, io_id=201, o_id=123, shop_id="7", status="WaitConfirm", sales_owner_id=2),
             JstShipment(id=3, io_id=202, o_id=123, shop_id="7", status="Delete", sales_owner_id=3,
-                        receiver_name="取消收件人", receiver_mobile="13900005678"),
+                        shop_buyer_id="取消买家", receiver_name="取消收件人", receiver_mobile="13900005678"),
             JstShipment(id=4, io_id=203, o_id=124, shop_id="7", status="Confirmed", io_date=shipped_at, sales_owner_id=3,
-                        receiver_name="下游收件人", receiver_mobile="13900005678"),
+                        shop_buyer_id="下游买家", receiver_name="下游收件人", receiver_mobile="13900005678"),
             JstShipment(id=5, io_id=204, o_id=125, shop_id="7", status="Confirmed", io_date=shipped_at, sales_owner_id=2),
             JstShipment(id=6, io_id=205, o_id=125, shop_id="7", status="Confirmed", io_date=shipped_at, sales_owner_id=3),
         ])
@@ -171,6 +171,7 @@ async def test_order_center_filters_by_confirmed_owner_and_totals_only_confirmed
         response = await list_jst_orders(DAY, DAY, page=1, page_size=20, online_no=None, user=self_user, session=db)
         row, = response["data"]["items"]
         assert row["order_id"] == "123"
+        assert row["buyer_accounts"] == ["样例买家"]
         assert row["receiver_hints"] == [{"name": "样例收件人", "phone_tail": "1234"}]
         assert "13800001234" not in str(row)
         assert [batch["outbound_no"] for batch in row["shipments"]] == ["200"]
@@ -199,11 +200,16 @@ async def test_order_center_filters_by_confirmed_owner_and_totals_only_confirmed
         distributor_order, = by_distributor
         assert distributor_order["order_id"] == "124" and distributor_order["distributor_id"] == "800"
         assert distributor_order["receiver_hints"] == []
+        assert distributor_order["buyer_accounts"] == []
         assert not (await list_jst_orders(DAY, DAY, page=1, page_size=20, online_no="样例分销商", user=self_user, session=db))["data"]["items"]
         mine = (await list_jst_orders(DAY, DAY, page=1, page_size=20, online_no=None, user=company_user, session=db, mine=True))["data"]["items"]
         assert [order["order_id"] for order in mine] == ["123"]
         session.add(JstShipment(id=7, io_id=206, o_id=127, shop_id="7", status="Confirmed",
                                 io_date=shipped_at, order_type="供销Plus", sales_owner_id=2))
+        for i, account in enumerate(["店铺甲", "店铺甲", "店铺乙"], 8):
+            session.add(JstShipment(id=i, io_id=200+i, o_id=128, shop_id="7", status="Confirmed",
+                                    shop_name="线下批发-测试", shop_buyer_id=account,
+                                    io_date=shipped_at, sales_owner_id=2))
         for oid in (124,127):
             session.add(ExternalRecord(system_type="jushuitan", shop_id="*", object_type="supply_order_paid_export",
                 dedupe_key=str(oid), external_id=str(oid), currency="CNY", amount=0, raw_digest="a"*64,
@@ -212,6 +218,9 @@ async def test_order_center_filters_by_confirmed_owner_and_totals_only_confirmed
         listing = (await list_jst_orders(DAY, DAY, page=1, page_size=20, online_no=None,
                                          user=company_user, session=db))["data"]["items"]
         by_id = {r["order_id"]:r for r in listing}
+        assert not by_id["128"]["has_order_snapshot"]
+        assert sorted(by_id["128"]["buyer_accounts"]) == ["店铺乙", "店铺甲"]
+        assert by_id["125"]["buyer_accounts"] == []
         assert by_id["127"]["amount"] == "80.15" and not by_id["127"]["has_order_snapshot"]
         assert by_id["124"]["amount"] == "12"  # 原单优先
     engine.dispose()

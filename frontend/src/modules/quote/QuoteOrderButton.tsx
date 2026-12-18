@@ -65,14 +65,17 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
   })
   function applyPastedAddress(text: string) {
     setPastedAddress(text)
+    setConfirmed(false)
     const parsed = pastedOrderAddress(text)
     if (!parsed) {
-      setAddressHint('未识别出完整的省市区和详细地址，请核对格式或手动填写')
+      setAddressHint('未识别到地址，原信息未修改，请补充省市或手动填写')
       return
     }
     setReceiver(previous => ({ ...previous, ...parsed }))
-    setConfirmed(false)
-    setAddressHint('地址已填入，请核对收货人、手机和地址')
+    const missing = [!parsed.city && '市', !parsed.district && '区县', !parsed.address && '详细地址'].filter(Boolean)
+    setAddressHint(missing.length
+      ? `已识别${[...new Set([parsed.province, parsed.city, parsed.district])].join('')}，请补充${missing.join('、')}`
+      : '地址已填入，请核对收货人、手机和地址')
   }
 
   const data = preview.data
