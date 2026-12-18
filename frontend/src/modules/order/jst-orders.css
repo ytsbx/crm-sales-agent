@@ -441,3 +441,16 @@
   flex-wrap: wrap;
   gap: 10px;
 }
+.jst-group-heading { display:flex; align-items:center; gap:16px; padding:12px 0; border-bottom:1px solid var(--semi-color-border); }
+.jst-pending-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: #fff2de;
+  color: #994600;
+  font-size: 12px;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.jst-group-actions { display:flex; align-items:center; justify-content:flex-end; gap:6px; white-space:nowrap; }

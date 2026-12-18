@@ -24,6 +24,11 @@ import StatusDot from '../../shared/components/StatusDot'
 import HelpTip from '../../shared/components/HelpTip'
 import { formatMoney, toTwoDecimals } from '../../shared/components/money'
 
+type CustomerGroup = {
+  code: string; name: string; latest: string; count: number
+  net: string | null; refund: string; gross: string | null
+}
+
 interface JstOrder {
   origin: 'jst'
   order_id: string
@@ -61,7 +66,7 @@ interface JstOrder {
 const CANCELLED_STATUS: Record<string, string> = {
   Cancelled: '已取消', SentCancelled: '发货后取消', Delete: '已作废',
 }
-const orderMoney = (value: string | null | undefined, unsupported: boolean) => {
+const orderMoney = (value: string | null | undefined, unsupported = false) => {
   if (unsupported) return '币种待核'
   return value == null ? '未提供' : formatMoney(toTwoDecimals(value), 'CNY')
 }
@@ -148,7 +153,12 @@ export default function JstOrdersPage() {
   const scope = currentUser?.data_scope
   const [onlineNo, setOnlineNo] = useState('')
   const [filters, setFilters] = useState<{date_from?: string; date_to?: string; online_no: string}>({online_no: ''})
-  const [distribution, setDistribution] = useState(false)
+  const [view, setView] = useState('customers')
+  const distribution = view === 'distribution'
+  const [ownership, setOwnership] = useState('all')
+  const pending = ownership === 'pending'
+  const [group, setGroup] = useState<CustomerGroup>()
+  const [summaryPage, setSummaryPage] = useState(1)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useRememberedPageSize()
   const [mine, setMine] = useState(false)
@@ -177,16 +187,50 @@ export default function JstOrdersPage() {
     setCreatedCustomer(null)
     setClaimNewOpen(false)
   }
+  const params = {...filters, online_no: filters.online_no || undefined, mine, sort,
+    include_cancelled: includeCancelled, group_view: ownership, page, page_size: pageSize}
+  const groups = useQuery({
+    enabled: !distribution && !group,
+    queryKey: ['jst-orders', 'groups', params],
+    queryFn: ({signal}) => api.get<{items: CustomerGroup[]; count: number; total: number}>(
+      '/orders/jst', params, {signal, timeout:60000}),
+    retry:false, refetchOnWindowFocus:false,
+  })
+  const prepareClaim = useMutation({
+    mutationFn: async (row: CustomerGroup) => {
+      const result = await api.get<{items: JstOrder[]}>('/orders/jst', {
+        ...params, group_view:'pending', group_key:row.code, page:1, page_size:1,
+      })
+      const order = result.items[0]
+      if (!order || order.customer_name || !claimableBatches(order).length) {
+        throw new Error('客户归属已变化，请刷新后再试')
+      }
+      return order
+    },
+    onSuccess: order => openClaim([order]),
+    onError: (error: Error) => { Toast.error(error.message); void groups.refetch() },
+  })
+  function showGroup(row: CustomerGroup) {
+    setSummaryPage(page)
+    setGroup(row)
+    setSelectedKeys([])
+    setPage(1)
+  }
+  function backToGroups() {
+    setGroup(undefined)
+    setSelectedKeys([])
+    setPage(summaryPage)
+  }
   const orders = useQuery({
-    enabled: !distribution,
-    queryKey: ['jst-orders', filters, page, pageSize, mine, sort, includeCancelled, 'business'],
+    enabled: !distribution && !!group,
+    queryKey: ['jst-orders', filters, page, pageSize, mine, sort, includeCancelled, ownership, group?.code],
     queryFn: () => api.get<{
       items: JstOrder[]
       has_next: boolean
       total: number
     }>('/orders/jst', {
       ...filters, online_no: filters.online_no || undefined, page, page_size: pageSize, mine, sort,
-      include_cancelled: includeCancelled, business_only: true,
+      include_cancelled: includeCancelled, group_view:ownership, group_key:group?.code,
     }),
     retry: false, refetchOnWindowFocus: false,
   })
@@ -195,6 +239,7 @@ export default function JstOrdersPage() {
     const online_no = onlineNo.trim()
     if (online_no === filters.online_no) return
     const timer = setTimeout(() => {
+      setSelectedKeys([])
       setFilters(prev => ({ ...prev, online_no }))
       setPage(1)
     }, 300)
@@ -239,6 +284,8 @@ export default function JstOrdersPage() {
       const orderFilter = sourceOrderId ? `&jst_order=${encodeURIComponent(sourceOrderId)}` : ''
       setClaimResultLink(done && can('customer:view') ? `/customers/${customerId}?tab=orders${orderFilter}` : undefined)
       setClaimRows(null)
+      setGroup(undefined)
+      setPage(1)
       setSelectedKeys([])
       void queryClient.invalidateQueries({ queryKey: ['jst-distributors'] })
       void queryClient.invalidateQueries({ queryKey: ['jst-receivables'] })
@@ -268,14 +315,15 @@ export default function JstOrdersPage() {
           description={<Link to={claimResultLink} onClick={() => setClaimResultLink(undefined)}>在客户档案查看已认领订单</Link>} />
       )}
       <SectionCard className="jst-orders-card auto-height">
-        <Tabs activeKey={distribution ? 'distribution' : 'business'} onChange={key => {
-          setDistribution(key === 'distribution')
+        <Tabs activeKey={view} onChange={key => {
+          setView(key)
+          setGroup(undefined)
           setSelectedKeys([])
           setPage(1)
           setOnlineNo('')
           setFilters(f => ({...f, online_no:''}))
         }} style={{marginBottom:16}}>
-          <Tabs.TabPane itemKey="business" tab="业务订单" />
+          <Tabs.TabPane itemKey="customers" tab="业务订单" />
           <Tabs.TabPane itemKey="distribution" tab="分销订单" />
         </Tabs>
         <form className="jst-orders-filters"
@@ -286,7 +334,8 @@ export default function JstOrdersPage() {
             const next = { date_from, date_to, online_no }
             if (page === 1 && date_from === filters.date_from && date_to === filters.date_to && online_no === filters.online_no) {
               if (distribution) void queryClient.invalidateQueries({queryKey:['jst-distributors']})
-              else void orders.refetch()
+              else if (group) void orders.refetch()
+              else void groups.refetch()
             }
             setFilters(next)
             setPage(1)
@@ -306,17 +355,65 @@ export default function JstOrdersPage() {
           <div className="jst-orders-filter-field">
             <label htmlFor="jst-order-search">搜索</label>
             <Input id="jst-order-search" value={onlineNo} onChange={setOnlineNo}
-              maxLength={100} placeholder={distribution ? '分销商名称 / 编号 / 原订单号' : '订单号 / 收件人 / 分销商 / 店铺 / 业务员'} showClear />
+              maxLength={100} placeholder={distribution ? '分销商名称 / 编号 / 原订单号' : '客户 / 买家账号 / 订单号 / 收件人'} showClear />
           </div>
-          <Button htmlType="submit" type="primary" theme="light" loading={orders.isFetching}>查询</Button>
+          {!distribution && !group && <div className="jst-orders-filter-field">
+            <span>客户归属</span>
+            <Select aria-label="客户归属" value={ownership} style={{width:128}}
+              optionList={[{value:'all',label:'全部'},{value:'customers',label:'已认领'},{value:'pending',label:'待认领'}]}
+              onChange={value=>{ setOwnership(String(value)); setPage(1); setSelectedKeys([]) }} />
+          </div>}
+          <Button htmlType="submit" type="primary" theme="light" loading={orders.isFetching || groups.isFetching}>查询</Button>
           <Checkbox checked={scope === 'self' || mine} disabled={scope === 'self'}
-            onChange={(event) => { setMine(!!event.target.checked); setPage(1) }}>只看我的</Checkbox>
+            onChange={(event) => { setMine(!!event.target.checked); setSelectedKeys([]); setPage(1) }}>只看我的</Checkbox>
           <Checkbox checked={includeCancelled}
-            onChange={(event) => { setIncludeCancelled(!!event.target.checked); setPage(1) }}>含已取消</Checkbox>
+            onChange={(event) => { setIncludeCancelled(!!event.target.checked); setSelectedKeys([]); setPage(1) }}>含已取消</Checkbox>
         </form>
         {distribution ? <DistributorOrders params={{date_from:filters.date_from,date_to:filters.date_to,
           keyword:filters.online_no || undefined, mine, include_cancelled:includeCancelled, page, page_size:pageSize}}
           change={setPage} resize={size => {setPageSize(size); setPage(1)}} /> : <>
+        {!group ? <>
+          {groups.error && <Banner type="warning" description={groups.error.message} />}
+          {groups.data && <div className="drp-count">
+            共 <strong>{groups.data.total}</strong> {pending ? '组待认领买家' : ownership === 'all' ? '组客户及买家' : '家客户'} · <strong>{groups.data.count}</strong> 单
+            {pending && '　请核对买家账号后再认领，平台共用账号请先确认实际客户。'}
+          </div>}
+          <div className="drp-list">
+            <Table<CustomerGroup> rowKey="code" loading={groups.isFetching} pagination={false}
+              dataSource={groups.data?.items ?? []} empty={pending ? '暂无待认领客户' : '暂无符合条件的业务订单'}
+              columns={[
+                {title:pending ? '买家账号' : '客户名称 / 买家账号',render:(_,row) =>
+                  <button type="button" className="drp-name" onClick={()=>showGroup(row)}>
+                    <span><strong>{row.name}</strong>{!row.code.startsWith('customer:') &&
+                      <span className="jst-pending-badge">待认领</span>}</span>
+                    {row.code.startsWith('order:') && <small>单独核对 · 订单 {row.code.slice(6)}</small>}
+                  </button>},
+                {title:'订单数',width:90,render:(_,row)=>row.count},
+                {title:'销售净额',render:(_,row)=>row.net == null ? '待核实' : orderMoney(row.net)},
+                {title:'退款',render:(_,row)=>orderMoney(row.refund)},
+                {title:'毛利',render:(_,row)=>row.gross == null ? '待核实' : orderMoney(row.gross)},
+                {title:'最近首批出库',width:145,render:(_,row)=>row.latest},
+                {title:'操作',width:176,render:(_,row)=>
+                  <div className="jst-group-actions">
+                    {canClaim && row.code.startsWith('buyer:') && <Button theme="light" size="small"
+                      loading={prepareClaim.isPending && prepareClaim.variables?.code===row.code}
+                      disabled={prepareClaim.isPending} onClick={()=>prepareClaim.mutate(row)}>认领</Button>}
+                    <Button theme="borderless" size="small" onClick={()=>showGroup(row)}>查看订单 →</Button>
+                  </div>},
+              ]} />
+          </div>
+          {groups.data && groups.data.total > pageSize && <div className="jst-orders-pagination">
+            <AppPagination page={page} pageSize={pageSize} total={groups.data.total} showTotal
+              onPageChange={setPage} onPageSizeChange={size=>{setPageSize(size); setPage(1)}} />
+          </div>}
+        </> : <>
+        <div className="jst-group-heading">
+          <Button theme="borderless" size="small" onClick={backToGroups}>← 返回{pending ? '待认领客户' : '客户汇总'}</Button>
+          <strong>{group.name}</strong>
+          {canClaim && group.code.startsWith('buyer:') && orders.data?.items[0] &&
+            claimableBatches(orders.data.items[0]).length > 0 &&
+            <Button size="small" theme="solid" onClick={()=>openClaim([orders.data!.items[0]])}>认领此买家</Button>}
+        </div>
         {orders.isError && <Banner type="warning" description={orders.error.message} />}
         {orders.data && <div className="jst-orders-meta">
           <span>共 <strong>{orders.data.total}</strong> 单</span>
@@ -330,7 +427,7 @@ export default function JstOrdersPage() {
           </div>}
         </div>}
         {!orders.isError && <div className="jst-orders-scroll"><Table<JstOrder> className="jst-orders-table" size="small" rowKey="order_id" dataSource={orders.data?.items ?? []}
-          rowSelection={canClaim ? {
+          rowSelection={canClaim && !group.code.startsWith('buyer:') ? {
             selectedRowKeys: selectedKeys,
             onChange: (keys) => setSelectedKeys(keys as (string | number)[]),
             getCheckboxProps: (row: JstOrder) => ({
@@ -366,9 +463,9 @@ export default function JstOrdersPage() {
                         {secondary[0] || '暂无客户线索'}{secondary.length > 1 ? `（另 ${secondary.length - 1} 条）` : ''}
                       </span>
                     )}
-                    {canClaim && hasBatch
+                    {!group.code.startsWith('buyer:') && (canClaim && hasBatch
                       ? <button type="button" className="jst-orders-claim-link" onClick={() => openClaim([row])}>认领客户</button>
-                      : <span className="jst-orders-muted">{hasBatch ? '待认领' : '暂无可认领批次'}</span>}
+                      : <span className="jst-orders-muted">{hasBatch ? '待认领' : '暂无可认领批次'}</span>)}
                   </div>
                 )
               } },
@@ -405,13 +502,14 @@ export default function JstOrdersPage() {
           ]} /></div>}
         {orders.data && orders.data.total > pageSize && <div className="jst-orders-pagination">
           <AppPagination page={page} pageSize={pageSize} total={orders.data.total} showTotal
-            onPageChange={(next) => setPage(next)}
+            onPageChange={(next) => { setSelectedKeys([]); setPage(next) }}
             onPageSizeChange={(size) => { setPageSize(size); setPage(1) }} />
         </div>}
         </>}
+        </>}
       </SectionCard>
       <Modal
-        title={claimRows && claimRows.length > 1
+        title={group?.code.startsWith('buyer:') ? `认领买家 · ${group.name}` : claimRows && claimRows.length > 1
           ? `认领 ${claimRows.length} 张订单的客户`
           : `认领订单 ${claimRows?.[0]?.order_id ?? ''} 的客户`}
         visible={claimRows != null}
@@ -459,6 +557,7 @@ export default function JstOrdersPage() {
               <span className="jst-orders-claim-hint">默认本人，已填写的业务员照常保留</span>
             )}
           </div>
+          {claimRows?.[0]?.buyer_accounts?.length ? <p className="jst-orders-claim-hint">请先核对下方关联范围。若多人共用此买家账号，请勿直接认领。</p> : null}
           {preview.notice}
         </div>
       </Modal>

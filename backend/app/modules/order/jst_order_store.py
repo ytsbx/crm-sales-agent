@@ -293,6 +293,7 @@ async def read_orders(
     session, start: date | None, end: date | None, page: int, order_no: str | None,
     *, owner_ids: list[int] | None, sort: Literal["newest", "oldest"], include_cancelled: bool = True,
     page_size: int = 20, shipped_only: bool = False, business_only: bool = False, distribution: bool = False,
+    group_view: Literal["all", "customers", "pending"] | None = None, group_key: str | None = None,
     summary_only: bool = False, detail_code: str | None = None, refresh_roots: list[int] | None = None,
 ) -> dict:
     if start is None or end is None:
@@ -330,6 +331,8 @@ async def read_orders(
                 cast(JstShipment.io_id, String).ilike(kw),
                 JstShipment.shop_name.ilike(kw),
                 JstShipment.receiver_name.ilike(kw),
+                JstShipment.shop_buyer_id.ilike(kw),
+                JstShipment.buyer_id.ilike(kw),
                 JstShipment.drp_co_id_from.ilike(kw),
                 JstShipment.sales_staff_name.ilike(kw),
                 JstShipment.customer_id.in_(select(Customer.id).where(Customer.name.ilike(kw))),
@@ -361,6 +364,14 @@ async def read_orders(
             batches = batches.where(key.in_(refresh_roots))
         if assigned_ids is not None:
             batches = batches.where(JstShipment.o_id.in_(assigned_ids))
+        if group_view:
+            from app.modules.shipment.model import JstBuyerLink
+            business_only = True
+            buyer = func.nullif(func.nullif(func.trim(JstShipment.buyer_id), ""), "0")
+            batches = batches.outerjoin(JstBuyerLink, JstBuyerLink.buyer_id == buyer).add_columns(
+                func.coalesce(JstShipment.customer_id, JstOrder.quote_customer_id,
+                              JstBuyerLink.customer_id).label("customer"),
+                buyer.label("buyer"), JstShipment.shop_buyer_id.label("account"))
         if business_only or distribution:
             # 按整单判断，保留首批日期和拆单归并。缺少订单快照时用出库单识别分销。
             supply = or_(
@@ -400,6 +411,12 @@ async def read_orders(
             listing = listing.where(or_(
                 cast(batch_rows.c.order_key, String).ilike(kw), batch_rows.c.order_key.in_(matching_roots),
             ))
+        if group_view:
+            from .distribution import customer_listing
+            listing = await customer_listing(session, listing, batch_rows, group_view, group_key,
+                                             owner_ids, include_cancelled, page, page_size)
+            if group_key is None:
+                return listing
     else:
         if assigned_ids is not None:
             external_scope.append(JstOrder.order_id.in_(assigned_ids))

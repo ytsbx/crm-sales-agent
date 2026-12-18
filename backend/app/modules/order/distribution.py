@@ -77,6 +77,13 @@ async def distributor_summary(session, listing, owners, cancelled, keyword, page
                 selected[root] = groups[code]
                 if refresh_roots is not None:
                     selected[root] = dict(code=code, name=label, orders=groups[code]['orders'])
+    await calculate_groups(session, selected, owners, cancelled, refresh_roots)
+    if detail:
+        return dict(items=next(iter(groups.values()))['orders'] if groups else [], total=count)
+    return summarize(groups, page, size, summary_only, count)
+
+
+async def calculate_groups(session, selected, owners, cancelled, refresh_roots=None):
     roots = list(selected)
     for pos in range(0, len(roots), 2000):
         part = roots[pos:pos + 2000]
@@ -111,8 +118,9 @@ async def distributor_summary(session, listing, owners, cancelled, keyword, page
                 for field, values in (('cost', costs), ('freight', fees)):
                     parts = [values.get(s.id) for s in rows]
                     group['orders'][-1][field] = None if None in parts else str(sum(parts))
-    if detail:
-        return dict(items=next(iter(groups.values()))['orders'] if groups else [], total=count)
+
+
+def summarize(groups, page, size, summary_only, count):
     items = list(groups.values())[(page-1)*size:page*size]
     for item in items:
         for field in ('net', 'gross', 'refund'):
@@ -121,3 +129,49 @@ async def distributor_summary(session, listing, owners, cancelled, keyword, page
             rows = item.pop('orders')
             item.update(count=len(rows), latest=rows[0]['date'] if rows else None)
     return dict(items=items, total=len(groups), count=count)
+
+
+async def customer_listing(session, listing, batches, view, key, owners, cancelled, page, size):
+    """Group visible business roots without changing attribution or distribution rules."""
+    from sqlalchemy import func, literal, case, cast, String
+    from app.modules.customer.model import Customer
+
+    b = batches.c
+    single_customer = func.count(func.distinct(b.customer)) == 1
+    customer = func.min(b.customer)
+    single_buyer = ((func.count(b.buyer) == func.count()) &
+                    (func.count(func.distinct(b.buyer)) == 1))
+    # A missing or contradictory identity must never merge unrelated orders.
+    fallback = literal('order:') + cast(b.order_key, String)
+    code = case(
+        (single_customer, literal('customer:') + cast(customer, String)),
+        ((func.count(b.customer) == 0) & single_buyer, literal('buyer:') + func.min(b.buyer)),
+        else_=fallback)
+    grouped = listing
+    if view != 'all':
+        grouped = grouped.having(single_customer if view == 'customers' else ~single_customer)
+    if key is not None:
+        return grouped.having(code == key)
+    roots = grouped.add_columns(code.label('code'), customer.label('customer'),
+                                func.max(b.account).label('account')).cte()
+    # Page by identity first. Only load orders for the displayed customers.
+    accounts = select(roots.c.code, func.max(roots.c.ordered_at).label('latest'),
+                      func.max(roots.c.record_id).label('tie')).group_by(roots.c.code)
+    visible = accounts.order_by(accounts.selected_columns.latest.desc(),
+                                accounts.selected_columns.tie.desc()).offset((page-1)*size).limit(size).cte()
+    total, count = (await session.execute(select(func.count(func.distinct(roots.c.code)),
+                                                  func.count()).select_from(roots))).one()
+    stmt = (select(roots, Customer.name.label('customer_name'))
+            .join(visible, visible.c.code == roots.c.code)
+            .outerjoin(Customer, (Customer.id == roots.c.customer) & Customer.deleted_at.is_(None))
+            .order_by(visible.c.latest.desc(), visible.c.tie.desc(),
+                      roots.c.ordered_at.desc(), roots.c.record_id.desc()))
+    groups, selected = {}, {}
+    for row in await session.execute(stmt):
+        name = (row.customer_name or '客户名称待核实') if row.code.startswith('customer:') else (
+            row.account or '买家账号待核实')
+        selected[row.record_id] = groups.setdefault(row.code, dict(code=row.code, name=name, orders=[]))
+    await calculate_groups(session, selected, owners, cancelled)
+    result = summarize(groups, 1, size, True, count)
+    result['total'] = total
+    return result

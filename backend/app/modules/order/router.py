@@ -368,6 +368,8 @@ async def list_jst_orders(
     session: AsyncSession = Depends(get_db),
     mine: bool = False,
     business_only: bool = False,
+    group_view: Literal["all", "customers", "pending"] | None = None,
+    group_key: str | None = Query(None, min_length=1, max_length=100),
     sort: Literal["newest", "oldest"] = "newest",
     include_cancelled: bool = True,
 ):
@@ -385,7 +387,10 @@ async def list_jst_orders(
     result = await read_orders(
         session, date_from, date_to, page, online_no, owner_ids=visible_ids, sort=sort,
         include_cancelled=include_cancelled, page_size=page_size, shipped_only=True, business_only=business_only,
+        group_view=group_view, group_key=group_key,
     )
+    if group_view and group_key is None:
+        return ok(result)
     rows = [row for row in result["items"] if row["origin"] == "jst"]
     order_ids = [int(row["order_id"]) for row in rows]
     batches = (await session.execute(grouped_outbound(
