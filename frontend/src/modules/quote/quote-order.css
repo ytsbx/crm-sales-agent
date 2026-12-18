@@ -233,3 +233,15 @@
   font-size: 13px;
   line-height: 20px;
 }
+
+.qo-receipt { display: grid; gap: 16px; line-height: 1.6; padding-bottom: 4px; }
+.qo-receipt p { margin: 0; }
+.qo-review { border-radius: 8px; background: var(--semi-color-warning-light-default); padding: 14px 16px; }
+.qo-review strong { display: block; margin-bottom: 4px; font-size: 15px; }
+.qo-reference, .qo-receipt-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.qo-reference { justify-content: space-between; }
+.qo-reference strong { font-variant-numeric: tabular-nums; }
+.qo-reference span, .qo-receipt-actions small { color: var(--semi-color-text-2); font-size: 13px; }
+.qo-receipt-actions { justify-content: flex-end; border-top: 1px solid var(--semi-color-border); padding-top: 16px; }
+.qo-receipt-actions small { margin-right: auto; }
+@media (max-width: 480px) { .qo-receipt-actions small { width: 100%; } }

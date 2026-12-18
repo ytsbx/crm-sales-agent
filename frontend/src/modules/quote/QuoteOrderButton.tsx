@@ -185,14 +185,19 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
     ) : (
       <Button size="small" theme="borderless" onClick={() => setOpen(true)}>{label}</Button>
     )}
-    {open && <Modal visible title="聚水潭下单" onCancel={close} footer={null} width="min(1180px, 96vw)"
+    {open && <Modal visible title={receipt ? (receipt.order_id ? '聚水潭已接单' : '核对聚水潭订单') : '聚水潭下单'} onCancel={close} footer={null} width={receipt ? 'min(500px, 94vw)' : 'min(1180px, 96vw)'}
       maskClosable={!mutation.isPending}>
       <div className="quote-order-form">
         {preview.isPending && <p role="status">正在核对报价</p>}
         {preview.error && <p role="alert">{preview.error.message}</p>}
-        {receipt && mutation.error && <p role="alert">{mutation.error.message}</p>}
-        {receipt && <div role="status">
-          {receipt.order_id ? <>已确认聚水潭订单 <strong>{receipt.order_id}</strong></> : <>待回查提交编号 <strong>{receipt.so_id}</strong></>}
+        {receipt && <div className="qo-receipt" role="status">
+          {!receipt.order_id && <div className="qo-review">
+            <strong>{mutation.isPending ? '正在查询聚水潭订单' : '订单状态待确认'}</strong>
+            <div role={mutation.error ? 'alert' : undefined}>{mutation.error?.message || '请按提交编号查询下单结果'}</div>
+          </div>}
+          <div className="qo-reference"><span>{receipt.order_id ? '聚水潭单号' : '提交编号'}</span>
+            <strong>{receipt.order_id || receipt.so_id}</strong>
+          </div>
           {receipt.order_id && receipt.manual_amount && <p>已核对{receipt.manual_method}付款 {formatMoney(receipt.manual_amount, 'CNY')}</p>}
           {receipt.order_id && receipt.quick && <p>已核对聚水潭快速支付记录</p>}
           {receipt.order_id && receipt.monthly && <p>已核对月结标签</p>}
@@ -200,7 +205,12 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
           {receipt.staff_mismatch && <p role="alert">聚水潭返回的业务员信息不一致，请核对原单</p>}
           {receipt.order_id && receipt.order_name_verified && !receipt.staff_verified && <p>聚水潭创建人　{receipt.staff_name} · 业务员归属待确认</p>}
           {receipt.carrier_mismatch && <p role="alert">请在聚水潭核对实际快递公司，无需重新下单</p>}
-          {!receipt.order_id && <Button loading={mutation.isPending} onClick={() => mutation.mutate()}>回查原单</Button>}
+          <div className="qo-receipt-actions">
+            {!receipt.order_id && <small>仅查询原单，不会重复下单</small>}
+            <Button theme="borderless" disabled={mutation.isPending} onClick={close}>关闭</Button>
+            {!receipt.order_id && <Button theme="outline" loading={mutation.isPending} disabled={mutation.isPending}
+              onClick={() => mutation.mutate()}>回查原单</Button>}
+          </div>
         </div>}
         {data && !receipt && <>
           <div className="qo-layout">
