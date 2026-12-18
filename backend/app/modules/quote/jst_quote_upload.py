@@ -74,7 +74,13 @@ def validate(payload, shops):
         if (not isinstance(buyer, str) or not buyer.strip() or len(buyer) > 50
                 or not buyer.isprintable() or buyer.startswith("CRM-Q")):
             raise ValueError("Invalid buyer")
-    if set(order) - {"node", "lc_id", "shop_buyer_id", "pay", "labels", "creator_name"} != ORDER_FIELDS:
+    for field, limit in (("buyer_message", 150), ("receiver_mobile", 24), ("receiver_zip", 6)):
+        if field in order and (not isinstance(order[field], str) or not order[field].strip()
+                               or not order[field].isprintable() or len(order[field]) > limit):
+            raise ValueError("Invalid optional field")
+    if "receiver_zip" in order and not re.fullmatch("[0-9]{6}", order["receiver_zip"]):
+        raise ValueError("Invalid postal code")
+    if set(order) - {"receiver_mobile", "receiver_zip", "buyer_message", "node", "lc_id", "shop_buyer_id", "pay", "labels", "creator_name"} != ORDER_FIELDS:
         raise ValueError("Unsupported order fields")
     reference = order["so_id"]
     if (not isinstance(reference, str) or not re.fullmatch(r"CRM-Q[1-9][0-9]{0,17}-V[1-9][0-9]{0,17}", reference)

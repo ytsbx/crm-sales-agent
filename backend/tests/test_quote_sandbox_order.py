@@ -331,7 +331,11 @@ async def test_quote_customer_shop_accounts_and_note(local, monkeypatch):
         assert data["buyer_account"] == "CRM000001" and data["linked_shop_ids"] == ["123"]
         body = dict(shop_id="123", receiver_name="隔离", receiver_phone="13800000000",
                     province="浙江省", city="金华市", district="义乌市", address="模拟地址",
-                    confirm_unpaid=True, fingerprint=data["fingerprint"], offline_note="预约送货")
+                    confirm_unpaid=True, fingerprint=data["fingerprint"], offline_note="预约送货",
+                    buyer_message="下午收货", seller_note="易碎", receiver_zip="322000",
+                    landline="057900000000")
+        assert (await http.post(path, json=dict(body, logistics_company="测试专线"))).status_code == 422
+        body["lc_id"] = "SF"
         for bad in ("CRM000002", "丙", "隐藏"):
             with pytest.raises(AppError, match="买家账号"):
                 await http.post(path, json=dict(body, buyer_account=bad))
@@ -342,6 +346,14 @@ async def test_quote_customer_shop_accounts_and_note(local, monkeypatch):
         assert orders[0]["shop_buyer_id"] == "CRM000001"
         assert db.query(JstBuyerLink).filter_by(buyer_id="b1").one().customer_id == 1
         assert orders[0]["node"] == "预约送货"
+        assert orders[0]["receiver_mobile"] == "13800000000"
+        assert orders[0]["receiver_phone"] == "057900000000"
+        assert orders[0]["receiver_zip"] == "322000"
+        assert orders[0]["buyer_message"] == "下午收货"
+        assert orders[0]["remark"] == "CRM 报价 20 | 易碎"
+        assert orders[0]["lc_id"] == "SF" and "logistics_company" not in orders[0]
+        with pytest.raises(ValueError):
+            validate(exact_json_dumps([dict(orders[0], logistics_company="测试专线")]), {"123"})
 
 
 @pytest.mark.anyio

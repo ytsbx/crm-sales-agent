@@ -224,6 +224,17 @@
   color: var(--crm-text-3);
 }
 
+.wb-rank__scope {
+  padding: 0 8px;
+  border-radius: 6px;
+  background: var(--semi-color-primary-light-default);
+  color: var(--semi-color-primary-active);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 22px;
+  white-space: nowrap;
+}
+
 .wb-rank__meta,
 .wb-rank__head {
   display: flex;

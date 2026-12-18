@@ -1397,6 +1397,12 @@ export default function QuoteDetailPage() {
           return (
             <div className="quote-actions" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               {rendered}
+              {detailView === 'quote' && !emptyDraft && !detail.version_order_cancelled &&
+                guideTodo?.key === 'record_in_jst' && canManage && version.id === quote.current_version_id && (
+                  <QuoteOrderButton prominent quoteNo={quote.quote_no} customerName={quote.customer_name}
+                    customerId={quote.customer_id} customerAddress={customerTermsQuery.data?.address}
+                    quoteId={quote.id} versionId={version.id} />
+                )}
               {more.length === 1 && more[0].element}
               {more.length > 1 && (
                 <Dropdown trigger="click" position="bottomRight" render={
@@ -1562,8 +1568,6 @@ export default function QuoteDetailPage() {
                   : guideTodo.stage === 'cost' ? '补齐成本后才能继续确认报价' : guideTodo.reason}
             </span>
             {guideTodo.key === 'sandbox_order' && <SandboxOrderButton rows={[quote]} />}
-            {guideTodo.key === 'record_in_jst' && canManage && version.id === quote.current_version_id &&
-              <QuoteOrderButton quoteNo={quote.quote_no} customerName={quote.customer_name} customerId={quote.customer_id} customerAddress={customerTermsQuery.data?.address} quoteId={quote.id} versionId={version.id} />}
             {guideTodo.key !== 'freight_unconfirmed' && guideTodo.anchor && guideTodo.anchor !== 'quote-items' && (
               <span className="quote-todo-side">
                 <button type="button" className="crm-text-action qt-link" onClick={() => {

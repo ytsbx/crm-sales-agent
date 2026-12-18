@@ -9,13 +9,14 @@ import { api } from '../../shared/api/client'
 import { formatMoney, formatUnitPrice } from '../../shared/components/money'
 
 const receiverFields = [
-  ['receiver_name', '收货人'], ['receiver_phone', '联系电话'],
+  ['receiver_name', '收货人'], ['receiver_phone', '手机'],
   ['province', '省'], ['city', '市'], ['district', '区县'], ['address', '详细地址'],
 ] as const
 type Receiver = Record<typeof receiverFields[number][0], string>
 type Receipt = { manual_amount?: string; manual_method?: string; so_id: string; order_id?: string; carrier_mismatch?: boolean; staff_name?: string; order_name_verified?: boolean; staff_mismatch?: boolean; staff_verified?: boolean; quick?: boolean; monthly?: boolean }
 type Preview = {
   customer_id: number
+  specs?: (string | null)[]
   items: { name?: string; sku_id: string; qty: number; price: string; amount: string }[]
   tax_in_price?: boolean
   pay_amount: string
@@ -43,6 +44,11 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
   const [staff, setStaff] = useState('')
   const [monthly, setMonthly] = useState(false)
   const [note, setNote] = useState('')
+  const [extra, setExtra] = useState({ landline: '', receiver_zip: '', seller_note: '', buyer_message: '' })
+  const extraInput = (key: keyof typeof extra, label: string, maxLength: number) => <label>{label}
+    <Input aria-label={label} placeholder="选填" disabled={mutation.isPending} maxLength={maxLength}
+      value={extra[key]} onChange={value => { setExtra(prev => ({ ...prev, [key]: value })); setConfirmed(false) }} />
+  </label>
   const [carrier, setCarrier] = useState('')
   const [selectedShop, setShop] = useState('')
   const [edits, setReceiver] = useState<Partial<Receiver>>({})
@@ -96,7 +102,8 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
     mutationFn: () => data?.record
       ? api.post<Receipt>(path + '/recheck', {})
       : api.post<Receipt>(path, {
-        ...receiver, lc_id: carrier || undefined, buyer_account: account || undefined, offline_note: note.trim(),
+        ...receiver, ...extra, lc_id: carrier || undefined,
+        buyer_account: account || undefined, offline_note: note.trim(),
         shop_id: shop, fingerprint: data?.fingerprint, monthly, staff_name: salesperson || undefined,
         confirm_unpaid: confirmed && !quick && !manual, confirm_quick: confirmed && quick,
         confirm_manual: confirmed && manual,
@@ -115,6 +122,7 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
     setStaff('')
     setMonthly(false)
     setCarrier('')
+    setExtra({ landline: '', receiver_zip: '', seller_note: '', buyer_message: '' })
     setShop('')
     setReceiver({})
     setConfirmed(false)
@@ -136,9 +144,9 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
           {receipt.order_id && receipt.manual_amount && <p>已核对{receipt.manual_method}付款 {formatMoney(receipt.manual_amount, 'CNY')}</p>}
           {receipt.order_id && receipt.quick && <p>已核对聚水潭快速支付记录</p>}
           {receipt.order_id && receipt.monthly && <p>已核对月结标签</p>}
-          {receipt.order_id && receipt.order_name_verified && <p>聚水潭订单业务员　{receipt.staff_name}</p>}
+          {receipt.order_id && receipt.staff_verified && <p>聚水潭订单业务员　{receipt.staff_name}</p>}
           {receipt.staff_mismatch && <p role="alert">聚水潭返回的业务员信息不一致，请核对原单</p>}
-          {receipt.order_id && !receipt.order_name_verified && receipt.staff_verified === false && <p>创建人已核对，业务员归属待确认</p>}
+          {receipt.order_id && receipt.order_name_verified && !receipt.staff_verified && <p>聚水潭创建人　{receipt.staff_name} · 业务员归属待确认</p>}
           {receipt.carrier_mismatch && <p role="alert">请在聚水潭核对实际快递公司，无需重新下单</p>}
           {!receipt.order_id && <Button loading={mutation.isPending} onClick={() => mutation.mutate()}>回查原单</Button>}
         </div>}
@@ -191,8 +199,11 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
                     .every(part => (String(option.label) + ' ' + String(option.value)).toLowerCase().includes(part))}
                   optionList={[{ label: '未设定快递公司', value: '' },
                     ...Object.entries(data.carriers).map(([value, label]) => ({ label, value }))]}
-                  onChange={v => setCarrier(String(v ?? ''))} />
+                  onChange={v => { setCarrier(String(v ?? '')); setConfirmed(false) }} />
               </label>}
+              {extraInput('landline', '固话', 24)}
+              {extraInput('receiver_zip', '邮编', 6)}
+              <span aria-hidden />
               {receiverFields.slice(2).map(([key, label]) => <label key={key} className={key === 'address' ? 'qo-address' : undefined}><span>{label}
                 {key === 'address' && address?.trim() && edits.address === undefined &&
                   <small style={{ marginLeft: 8, color: 'var(--semi-color-text-2)' }}>客户档案</small>}
@@ -203,16 +214,35 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
                   }}
                   disabled={mutation.isPending} />
               </label>)}
+              <div className="qo-messages">
+              {extraInput('buyer_message', '买家留言', 150)}
+              {extraInput('seller_note', '卖家备注', 150)}
               <label className="qo-note">线下备注<Input aria-label="线下备注" value={note} maxLength={150}
-              placeholder="选填" disabled={mutation.isPending} onChange={setNote} /></label>
+              placeholder="选填" disabled={mutation.isPending} onChange={v => { setNote(v); setConfirmed(false) }} /></label>
+              </div>
             </div>
+              {manual && <fieldset disabled={mutation.isPending} className="qo-manual-pay">
+                <legend>付款明细</legend>
+                <label>支付方式<Select aria-label="支付方式" placeholder="请选择" style={{ width: '100%' }}
+                  disabled={mutation.isPending} value={pay.payment || undefined}
+                  optionList={data.manual_methods?.map(value => ({ value, label: value }))}
+                  onChange={v => updatePay('payment', String(v ?? ''))} /></label>
+                <label>实付金额（元）<Input aria-label="实付金额" inputMode="decimal" value={pay.amount}
+                  placeholder="实际收款金额" onChange={v => updatePay('amount', v)} /></label>
+                <label>付款时间（北京时间）<input type="datetime-local" step="1" value={pay.pay_date}
+                  onChange={e => updatePay('pay_date', e.target.value)} /></label>
+                <label>支付流水号<Input maxLength={50} value={pay.outer_pay_id} onChange={v => updatePay('outer_pay_id', v)} /></label>
+                <label>付款账号（客户）<Input maxLength={200} value={pay.buyer_account} onChange={v => updatePay('buyer_account', v)} /></label>
+                <label>收款账号（公司）<Input maxLength={50} value={pay.seller_account} onChange={v => updatePay('seller_account', v)} /></label>
+                {pay.amount && (!paid || paid > Number(data.pay_amount)) && <small role="alert">金额须大于零、最多两位小数且不超过应付金额</small>}
+              </fieldset>}
           </>}
             </section>
             <aside className="qo-review">
               <h3>订单明细{data.tax_in_price && '（单价含税）'}</h3>
               <div className="qo-items">
                 {data.items.map((row, i) => <div className="qo-line" key={i}>
-                  <div><strong>{row.name || row.sku_id}</strong>{row.name && row.name !== row.sku_id && <small>{row.sku_id}</small>}<small>{formatUnitPrice(row.price, 'CNY')} × {row.qty}</small></div>
+                  <div><strong>{row.name || row.sku_id}</strong>{row.name && row.name !== row.sku_id && <small>{row.sku_id}</small>}{data.specs?.[i] && <small>{data.specs[i]}</small>}<small>{formatUnitPrice(row.price, 'CNY')} × {row.qty}</small></div>
                   <strong>{formatMoney(row.amount, 'CNY')}</strong>
                 </div>)}
               </div>
@@ -232,20 +262,7 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
               {quick && !manual &&
                 <div role="status">聚水潭将登记已付 {formatMoney(data.pay_amount, 'CNY')}，订单进入待审核状态{monthly && '，月结仍以财务收款标签为准'}</div>
               }
-              {manual && <fieldset disabled={mutation.isPending} className="qo-manual-pay">
-                <label>支付方式<Select aria-label="支付方式" placeholder="请选择" style={{ width: '100%' }}
-                  disabled={mutation.isPending} value={pay.payment || undefined}
-                  optionList={data.manual_methods?.map(value => ({ value, label: value }))}
-                  onChange={v => updatePay('payment', String(v ?? ''))} /></label>
-                <label>实付金额（元）<Input aria-label="实付金额" inputMode="decimal" value={pay.amount}
-                  placeholder="实际收款金额" onChange={v => updatePay('amount', v)} /></label>
-                <label>付款时间（北京时间）<input type="datetime-local" step="1" value={pay.pay_date}
-                  onChange={e => updatePay('pay_date', e.target.value)} /></label>
-                <label>支付流水号<Input maxLength={50} value={pay.outer_pay_id} onChange={v => updatePay('outer_pay_id', v)} /></label>
-                <label>付款账号（客户）<Input maxLength={200} value={pay.buyer_account} onChange={v => updatePay('buyer_account', v)} /></label>
-                <label>收款账号（公司）<Input maxLength={50} value={pay.seller_account} onChange={v => updatePay('seller_account', v)} /></label>
-                {pay.amount && (!paid || paid > Number(data.pay_amount)) && <small role="alert">金额须大于零、最多两位小数且不超过应付金额</small>}
-              </fieldset>}
+
             </div>
               }
             </aside>

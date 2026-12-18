@@ -117,9 +117,11 @@ export function ShipmentBoardCard({ date, endDay, yesterday = false }: {
   ] as const
 
   return (
-    <SectionCard title={yesterday ? '昨日榜单' : '销售排行'} extra={
+    <SectionCard title={<>
+      <span className="card-title">{yesterday ? '昨日榜单' : '销售排行'}</span>
+      <span className="wb-rank__scope">含待出库</span>
+    </>} extra={
       <div className="wb-rank__meta">
-        <span>含待出库</span>
         <span>{date === endDay ? date : date + ' 至 ' + endDay}</span>
         {yesterday && <Link className="wb-orders-link" to={'/analytics?day=' + date}>
           历史榜单<IconArrowRight aria-hidden="true" />

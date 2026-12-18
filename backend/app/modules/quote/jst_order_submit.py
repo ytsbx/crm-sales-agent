@@ -38,6 +38,10 @@ class OrderInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     lc_id: str | None = Field(default=None, max_length=32)
     buyer_account: str | None = Field(default=None, min_length=1, max_length=50)
+    buyer_message: str = Field(default="", max_length=150)
+    seller_note: str = Field(default="", max_length=150)
+    landline: str = Field(default="", pattern=r"^$|^[0-9() +-]{7,24}$")
+    receiver_zip: str = Field(default="", pattern=r"^$|^[0-9]{6}$")
     offline_note: str = Field(default="", max_length=150)
     kind: str | None = Field(default=None, pattern=r"^(offline_bulk|custom)$")
     shop_id: str = Field(pattern=r"^[1-9][0-9]{0,17}$")
@@ -123,11 +127,13 @@ async def prepare(session, user, quote_id, version_id):
     await service.ensure_freight_confirmed(session, version_id=version_id)
     freight = sum((charge.amount for charge in await service.version_charges(session, version_id)
                    if service.quote_charge_freight_payer(charge) == "customer"), Decimal(0))
+    specs = []
     goods = []
     for line in await service.version_items(session, version_id):
         require(line.sku_id and line.sku_code_snapshot, "请先为报价商品关联聚水潭商品编码")
         require(line.quantity > 0 and line.quantity == int(line.quantity) and line.quoted_price > 0,
                 "下单商品数量须为正整数，单价须大于零")
+        specs.append(getattr(line, "spec_snapshot", None))
         goods.append({"sku_id": line.sku_code_snapshot, "qty": int(line.quantity), "price": line.quoted_price,
                       "amount": line_amount(line.quantity, line.quoted_price),
                       "name": line.sku_name_snapshot or line.sku_code_snapshot})
@@ -138,7 +144,7 @@ async def prepare(session, user, quote_id, version_id):
             "商品、运费、优惠和税费与报价总额不一致")
     require(rate >= 0 and tax == goods_tax(subtotal, rate, included=version.price_includes_tax),
             "税额与报价税率不一致，请核对开票设置")
-    data = dict(items=goods, freight=freight, pay_amount=payable)
+    data = dict(specs=specs, items=goods, freight=freight, pay_amount=payable)
     if version.price_includes_tax:
         require(version.invoice_type in ("normal", "special"), "请核对开票类型")
         data["tax_in_price"] = True
@@ -321,6 +327,19 @@ async def submit(session, user, quote_id, version_id, form):
         order["pay"] = pay
         reservation.update(manual_digest=payment_digest(pay), manual_reference=ref,
                            manual_amount=str(pay["amount"]), manual_method=pay["payment"])
+    if form.landline:
+        require(sum(c.isdigit() for c in form.landline) >= 7, "请核对固话号码")
+    require(sum(c.isdigit() for c in form.receiver_phone) >= 7, "请核对手机号码")
+    order["receiver_mobile"] = form.receiver_phone
+    order["receiver_phone"] = form.landline or form.receiver_phone
+    if form.receiver_zip:
+        order["receiver_zip"] = form.receiver_zip
+    require(all(not v or v.isprintable() for v in (form.buyer_message, form.seller_note)),
+            "留言和备注请使用单行文本")
+    if form.buyer_message:
+        order["buyer_message"] = form.buyer_message
+    if form.seller_note:
+        order["remark"] += " | " + form.seller_note
     if form.offline_note:
         require(form.offline_note.isprintable() and not form.offline_note.startswith("CRM报价"),
                 "线下备注请填写单行文本，不可使用系统报价标识")
