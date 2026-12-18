@@ -493,3 +493,55 @@ async def test_staff_defaults_only_to_unambiguous_quote_owner(local):
     db.add(JstSalesLink(jst_name="负责人乙", user_id=3))
     db.commit()
     assert (await preview(session, ACTOR, 20, 20))["default_staff_name"] is None
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("amount,method", [("4.50", "银行转账"), ("32", "微信"), ("32.00", "支付宝")])
+async def test_manual_payment_roundtrip(local, monkeypatch, amount, method):
+    from unittest.mock import AsyncMock
+    from app.modules.quote import jst_order_submit as formal
+    from app.modules.order.jst_order_read import parse_page
+    from app.modules.quote.jst_quote_upload import validate
+    from app.core.jsonio import exact_json_dumps
+    db, session, _ = local
+    for k, val in dict(jst_quote_writer_python="/bin/sh", jst_quote_write_shop_ids="123",
+                       jst_quote_manual_pay_enabled=True).items():
+        monkeypatch.setattr(formal.settings, k, val)
+    monkeypatch.setattr(formal, "gateway", upload := AsyncMock(return_value={"code": 0}))
+    changes = {}
+    async def read(params):
+        order, = upload.await_args.args[1]
+        entry = dict(order['pay'], status='Confirmed', is_order_pay=True)
+        entry.update(changes)
+        return parse_page(dict(code=0, page_index=1, has_next=False, orders=[
+            dict(order, o_id=912, paid_amount=amount, pays=[entry])]), 1)
+    monkeypatch.setattr(formal, "read_page", read)
+    path = "/quotes/20/versions/20/jst-order-submission"
+    pay = dict(payment=method, amount=amount, outer_pay_id='PAY-TEST-123', buyer_account='test-payer',
+               seller_account='test-payee', pay_date='2020-01-02 10:00:00')
+    async with client(session) as http:
+        info = (await http.get(path)).json()["data"]
+        assert method in info["manual_methods"]
+        body = dict(shop_id="123", receiver_name="隔离", receiver_phone="13800000000",
+                    province="浙江省", city="金华市", district="义乌市", address="模拟地址",
+                    confirm_unpaid=False, confirm_manual=True, fingerprint=info["fingerprint"], manual_payment=pay)
+        for invalid in [dict(amount='33'),dict(payment='快速支付'),dict(pay_date='2099-01-01 10:00:00')]:
+            with pytest.raises(AppError):
+                await http.post(path, json=dict(body, manual_payment=dict(pay, **invalid)))
+        with pytest.raises(AppError):
+            await http.post(path, json=dict(body, confirm_quick=True))
+        upload.assert_not_called()
+        for key in pay:
+            changes[key] = '1' if key == 'amount' else 'different'
+            with pytest.raises(AppError, match='支付信息'):
+                await http.post(path, json=body)
+            changes.clear()
+        for _ in range(2):
+            receipt = (await http.post(path, json=body)).json()['data']
+            assert receipt['order_id'] == '912' and Decimal(receipt['manual_amount']) == Decimal(amount)
+            assert all(pay[k] not in str(receipt) for k in ['buyer_account','seller_account','outer_pay_id'])
+        upload.assert_awaited_once()
+        orders = upload.await_args.args[1]
+        validate(exact_json_dumps(orders), {'123'})
+        assert orders[0]['pay'] == dict(pay, amount=Decimal(amount))
+        assert orders[0]['pay_amount'] == 32

@@ -10,7 +10,8 @@ import re
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import select, text
+from app.modules.order.jst_order_read import payment_digest
 
 from app.core.data_scope import scoped_owner_ids
 from app.modules.shipment.model import JstBuyerLink, JstShipment, JstSalesLink
@@ -24,7 +25,7 @@ from app.modules.order.jst_order_store import JstOrder, read_page
 from app.modules.customer.model import Customer
 from app.modules.user.model import User
 from .tax import goods_tax, inclusive_price
-from .jst_quote_upload import CARRIERS, QUICK_ACCOUNT
+from .jst_quote_upload import CARRIERS, QUICK_ACCOUNT, MANUAL_METHODS, validate_manual
 from . import service
 from .model import QuoteVersion
 
@@ -48,7 +49,19 @@ class OrderInput(BaseModel):
     address: str = Field(min_length=1, max_length=200)
 
 
+class ManualPayment(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    payment: str
+    outer_pay_id: str = Field(min_length=1, max_length=50)
+    buyer_account: str = Field(min_length=1, max_length=200)
+    seller_account: str = Field(min_length=1, max_length=50)
+    pay_date: str = Field(min_length=19, max_length=19)
+    amount: Decimal = Field(gt=0, max_digits=16, decimal_places=2, allow_inf_nan=False)
+
+
 class ConfirmOrder(OrderInput):
+    manual_payment: ManualPayment | None = None
+    confirm_manual: bool = False
     fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
     confirm_unpaid: bool
     confirm_quick: bool = False
@@ -180,7 +193,8 @@ async def preview(session, user, quote_id, version_id):
     staff = {name: (uid, display) for name, uid, display in bindings
              if name and name.strip() == name and name.isprintable() and len(name) <= 128}
     owner_names = [name for name, (uid, _) in staff.items() if uid == quote.owner_id]
-    return {**data, "quick_enabled": settings.jst_quote_quick_pay_enabled,
+    return {**data, "manual_methods": list(MANUAL_METHODS) if settings.jst_quote_manual_pay_enabled else [],
+            "quick_enabled": settings.jst_quote_quick_pay_enabled,
             "buyer_account": customer_account(quote.customer_id), "linked_shop_ids": list(buyers), "sales_names": list(staff),
             "staff_display": {name: display for name, (_, display) in staff.items()},
             "default_staff_name": owner_names[0] if len(owner_names) == 1 else None,
@@ -214,6 +228,10 @@ async def reconcile(session, user_id, quote_id, reservation):
     if reservation.get("tax_note"):
         require(row.get("crm_tax_note") == reservation["tax_note"],
                 "聚水潭订单已存在，含税便签未核对通过，请回查原单")
+    if reservation.get("manual_digest"):
+        require(row.get("manual_digest") == reservation["manual_digest"] and row.get("paid_amount") is not None
+                and Decimal(row["paid_amount"]) == Decimal(reservation["manual_amount"]),
+                "聚水潭支付信息与提交内容不一致，请回查原单，勿重复登记")
     if reservation.get("quick"):
         require(row.get("quick_confirmed") is True and row.get("paid_amount") is not None
                 and Decimal(row["paid_amount"]) == Decimal(reservation["pay_amount"]),
@@ -249,7 +267,8 @@ async def submit(session, user, quote_id, version_id, form):
     require(form.fingerprint == data["fingerprint"], "报价有变化，请重新打开下单页面")
     require(settings.jst_quote_writer_python and form.shop_id in configured_shops(),
             "该店铺的正式写单授权尚未验收")
-    require(form.confirm_unpaid != form.confirm_quick, "请确认一种付款方式")
+    require(sum((form.confirm_unpaid, form.confirm_quick, form.confirm_manual)) == 1
+            and form.confirm_manual == (form.manual_payment is not None), "请确认一种付款方式")
     if form.confirm_quick:
         require(settings.jst_quote_quick_pay_enabled, "快速支付尚未启用")
     require(not await session.scalar(select(JstOrder.order_id).where(
@@ -284,6 +303,24 @@ async def submit(session, user, quote_id, version_id, form):
         order["shop_status"] = "WAIT_SELLER_SEND_GOODS"
         order["pay"] = dict(outer_pay_id=f"{so_id}-PAY", pay_date=stamp, payment="快速支付",
                             seller_account=QUICK_ACCOUNT, buyer_account=QUICK_ACCOUNT, amount=data["pay_amount"])
+    if form.manual_payment:
+        require(settings.jst_quote_manual_pay_enabled, "手工支付尚未启用")
+        pay = form.manual_payment.model_dump()
+        try:
+            validate_manual(pay, data["pay_amount"], stamp)
+        except ValueError:
+            raise AppError(ErrorCode.PARAM_ERROR, "请核对支付方式、金额、账号和付款时间", 422) from None
+        ref = sha256(pay["outer_pay_id"].encode()).hexdigest()
+        if session.get_bind().dialect.name == "postgresql":
+            await session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": int(ref[:15], 16)})
+        require(not await session.scalar(select(AuditLog.id).where(
+            AuditLog.business_type == "quote", AuditLog.action == RESERVED,
+            AuditLog.after_data["manual_reference"].as_string() == ref).limit(1)),
+            "该支付流水号已用于其他报价，请核对原单")
+        order["shop_status"] = "WAIT_SELLER_SEND_GOODS"
+        order["pay"] = pay
+        reservation.update(manual_digest=payment_digest(pay), manual_reference=ref,
+                           manual_amount=str(pay["amount"]), manual_method=pay["payment"])
     if form.offline_note:
         require(form.offline_note.isprintable() and not form.offline_note.startswith("CRM报价"),
                 "线下备注请填写单行文本，不可使用系统报价标识")

@@ -139,6 +139,18 @@ def sales_review(row):
     return {"sales_review": {"ref": ref, "version": version}}
 
 
+def payment_digest(pay):
+    # Compare all six fields without returning payment accounts in API or audit records.
+    values = [pay.get(k) for k in ("payment", "outer_pay_id", "pay_date", "buyer_account", "seller_account")]
+    amount = _decimal(pay.get("amount"))
+    if not amount or not all(isinstance(v, str) and v for v in values):
+        return None
+    value = Decimal(amount)
+    if not 0 < value < 10**14 or value != value.quantize(Decimal(".01")):
+        return None
+    return hashlib.sha256(json.dumps([*values, format(value, ".2f")]).encode()).hexdigest()
+
+
 def parse_page(result, page):
     data = result.get("data") if isinstance(result.get("data"), dict) else result
     rows = data.get("orders")
@@ -160,13 +172,18 @@ def parse_page(result, page):
                                      r"｜税率 [0-9.]+%｜税额 [0-9.]+｜含税应收 [0-9.]+", line.strip())]
         payment_rows = row.get("pays")
         quick = False
+        manual_digest = None
         if cny and isinstance(payment_rows, list) and len(payment_rows) == 1 and isinstance(payment_rows[0], dict):
             pay = payment_rows[0]
+            if (pay.get("status") == "Confirmed" and pay.get("is_order_pay") is True
+                    and pay.get("payment") != "快速支付" and re.fullmatch(r"CRM-Q[0-9]+-V[0-9]+", str(row.get("so_id")))):
+                manual_digest = payment_digest(pay)
             quick = bool(pay.get("payment") == "快速支付" and pay.get("status") == "Confirmed"
                          and pay.get("is_order_pay") is True and pay.get("outer_pay_id") == f"{row.get('so_id')}-PAY"
                          and paid_amount is not None and _decimal(pay.get("amount")) is not None
                          and Decimal(_decimal(pay["amount"])) == Decimal(paid_amount) > 0)
         orders.append({
+            **({"manual_digest": manual_digest} if manual_digest else {}),
             **({"quick_confirmed": True} if quick else {}),
             **({"creator_name": row["creator_name"]} if row.get("creator_name") else {}),
             **({"crm_tax_note": tax_notes[0]} if len(tax_notes) == 1 and cny else {}),

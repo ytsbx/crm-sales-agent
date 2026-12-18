@@ -1,5 +1,6 @@
 """Send a single validated CRM quote order through the legacy JST gateway."""
 from decimal import Decimal
+from datetime import datetime
 import contextlib
 import io
 import json
@@ -28,6 +29,26 @@ ORDER_FIELDS = {
     "receiver_district", "receiver_address", "remark", "freight", "pay_amount", "items",
 }
 ITEM_FIELDS = {"sku_id", "qty", "price", "amount", "base_price", "shop_sku_id", "name", "outer_oi_id"}
+
+
+MANUAL_METHODS = ("银行转账", "微信", "支付宝")
+
+
+def validate_manual(pay, total, stamp):
+    limits = {"outer_pay_id": 50, "seller_account": 50, "buyer_account": 200, "pay_date": 19}
+    if (not isinstance(pay, dict) or set(pay) != {*limits, "amount", "payment"}
+            or pay["payment"] not in MANUAL_METHODS
+            or any(not isinstance(pay[k], str) or not pay[k].isprintable() or not pay[k].strip()
+                   or pay[k] != pay[k].strip() or len(pay[k]) > limit for k, limit in limits.items())
+            or any(type(v) not in (int, Decimal) or not Decimal(v).is_finite()
+                   or not 0 < v < 10**14 or Decimal(v).quantize(Decimal(".01")) != v
+                   for v in (pay["amount"], total))
+            or pay["amount"] > total):
+        raise ValueError("Invalid manual payment")
+    fmt = "%Y-%m-%d %H:%M:%S"
+    value = datetime.strptime(pay["pay_date"], fmt)
+    if value.strftime(fmt) != pay["pay_date"] or value.year < 2000 or value > datetime.strptime(stamp, fmt):
+        raise ValueError("Invalid manual payment date")
 
 
 def validate(payload, shops):
@@ -62,7 +83,9 @@ def validate(payload, shops):
         raise ValueError("Unsupported quotation order")
     if order["shop_status"] == "WAIT_SELLER_SEND_GOODS":
         pay = order.get("pay")
-        if (not isinstance(pay, dict) or set(pay) != {"payment", "outer_pay_id", "pay_date", "amount",
+        if isinstance(pay, dict) and pay.get("payment") in MANUAL_METHODS:
+            validate_manual(pay, order["pay_amount"], order["order_date"])
+        elif (not isinstance(pay, dict) or set(pay) != {"payment", "outer_pay_id", "pay_date", "amount",
                                                        "seller_account", "buyer_account"}
                 or pay["payment"] != "快速支付" or pay["outer_pay_id"] != reference + "-PAY"
                 or pay["pay_date"] != order["order_date"]
@@ -91,8 +114,11 @@ def main():
         if len(payload) > 512_000:
             raise ValueError("Request too large")
         validate(payload, set(SHOPS.read_text().split()))
-        if "pay" in json.loads(payload)[0] and not SHOPS.with_name("quick-pay-enabled").is_file():
-            raise ValueError("Quick payment disabled")
+        pay = json.loads(payload)[0].get("pay")
+        if pay:
+            flag = "quick-pay-enabled" if pay["payment"] == "快速支付" else "manual-pay-enabled"
+            if not SHOPS.with_name(flag).is_file():
+                raise ValueError("Payment disabled")
     else:
         raise ValueError("Unsupported command")
     sys.path.insert(0, str(ROOT))

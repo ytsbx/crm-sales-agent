@@ -230,6 +230,7 @@ class Settings(BaseSettings):
     # 订单状态增量同步（订单中心尽量实时）：按修改时间窗拉最近改过的单回写状态。
     # 默认关，本地验证后由主人决定生产是否开。
     jst_quote_write_shop_ids: str = ""
+    jst_quote_manual_pay_enabled: bool = False
     jst_quote_quick_pay_enabled: bool = False
     jst_quote_writer_python: str = ""
     jst_quote_write_shop_names: dict[str, str] = Field(default_factory=dict)
