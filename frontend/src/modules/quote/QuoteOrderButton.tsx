@@ -218,7 +218,7 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
                 optionList={data.shops.map(({ id, name }) => ({ label: name ? `${name} · ${id}` : id, value: id }))}
                 disabled={mutation.isPending} onChange={v => { setShop(String(v ?? '')); setConfirmed(false) }} /></label>
               <label>买家账号（客户编号）<input className="qo-fixed-buyer" aria-label="买家账号" value={account} readOnly /></label>
-              <label><span>业务员{names.length > 0 && requiredMark}</span><Select filter aria-label="聚水潭业务员" style={{ width: '100%' }}
+              <label><span>业务员{names.length > 0 && requiredMark}</span><Select aria-label="聚水潭业务员" style={{ width: '100%' }}
                 value={salesperson || undefined} disabled={mutation.isPending || !names.length}
                 placeholder={names.length ? '搜索姓名或聚水潭账号' : '暂无已绑定业务员'}
                 filter={(input, option) => [option.value, data.staff_display?.[String(option.value)]]
