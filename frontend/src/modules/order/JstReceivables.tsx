@@ -96,9 +96,11 @@ export default function JstReceivables({ canViewOrder }: { canViewOrder: boolean
             {row?.quote_tax && <div style={{ fontSize: 12 }}>报价含税 {money(row.quote_tax.gross_total)}</div>}</> },
         { title: '聚水潭已付', dataIndex: 'received_amount', align: 'right',
           render: (value: string | null) => money(value) },
-        { title: '聚水潭待收', dataIndex: 'outstanding_amount', align: 'right',
+        { title: '待收金额', dataIndex: 'outstanding_amount', align: 'right',
           render: (value: string | null) => <strong style={{color: Number(value) > 0 ? 'var(--semi-color-warning)' : undefined}}>{money(value)}</strong> },
-        { title: '付款状态', dataIndex: 'payment_status', render: (status: string) => status || '—' },
+        { title: '结算状态', dataIndex: 'payment_status', render: (status: string) =>
+          status === '已结清' ? <span style={{ color: 'var(--semi-color-success)' }}>财务已结清</span>
+            : status || '—' },
         { title: '数据状态', dataIndex: 'issues', render: (issues: string[], row?: JstReceivable) =>
           issues.length || row?.freight_note
             ? <Button size="small" theme="borderless" type="warning" onClick={() => row && setSelectedOrder(row.jst_order_id)}>查看说明</Button>
@@ -110,9 +112,10 @@ export default function JstReceivables({ canViewOrder }: { canViewOrder: boolean
       <p className="workflow-guide">
         {detail.payment_status}　应付 {detail.amount == null ? '待核实' : money(detail.amount)}　{receivedLabel(detail)} {money(detail.received_amount)}　待收 {money(detail.outstanding_amount)}
       </p>
+      {detail.payment_status === '已结清' && <p>结清依据　聚水潭原单「已收款（财务用）」标签</p>}
       {detail.quote_tax && <p className="workflow-guide">
         原报价含税应收 {money(detail.quote_tax.gross_total)}　其中税额 {money(detail.quote_tax.tax_amount)}
-        <br />付款状态与待收按聚水潭应付计算，税款到账以财务记录为准
+        <br />税款到账以财务记录为准
         {!detail.quote_tax.note_matches && <strong>　聚水潭便签与原报价不一致</strong>}
       </p>}
       {detail.confirmed_refund && <p>已确认退款 {money(detail.confirmed_refund)}</p>}

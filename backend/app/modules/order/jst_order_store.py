@@ -107,6 +107,11 @@ async def import_orders(session, records: list[dict], *, captured_at: datetime, 
         if ordered_at.tzinfo is None:
             ordered_at = ordered_at.replace(tzinfo=BUSINESS_TZ)
         payload = {field: row.get(field) for field in ORDER_FIELDS}
+        # Only order-level labels are settlement evidence. Replace both flags on
+        # every fresh snapshot so removing a label also revokes its effect.
+        labels = {s.strip() for s in str(row.get("labels") or "").replace("，", ",").split(",")}
+        payload["finance_settled"] = "已收款（财务用）" in labels
+        payload["monthly_billing"] = "月结（业务用）" in labels
         receipt = (verified_receipts or {}).get(order_id)
         if receipt and receipt.get("tax_note"):
             # Only a verified CRM submission can supply tax facts. Staff notes are not payments.

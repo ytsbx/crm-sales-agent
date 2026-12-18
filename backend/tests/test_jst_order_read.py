@@ -619,3 +619,41 @@ async def test_after_sale_over_200_pages_with_replays(monkeypatch):
         assert raw.query(ExternalRecord).count() == 1
         assert await order_deductions(db, [101]) == {101: 7}
     engine.dispose()
+
+
+@pytest.mark.anyio
+async def test_monthly_snapshot_missing_finance_labels_recovered_once(monkeypatch):
+    engine = make_engine()
+    for model in (JstOrder, JstShipment):
+        model.__table__.create(engine, checkfirst=True)
+    monkeypatch.setattr(jst_order_sync, "_missing_order_cursor", 0)
+    stamp = datetime(2026, 1, 1, tzinfo=UTC)
+    with Session(engine) as raw:
+        db = SyncSessionAsAsync(raw)
+        for oid in (110, 111, 112):
+            raw.add(JstShipment(io_id=oid, o_id=oid, shop_id="7", status="Confirmed", io_date=stamp,
+                                labels="月结（业务用）" if oid == 110 else None,
+                                order_type="普通订单,供销Plus" if oid == 111 else "普通订单"))
+            raw.add(JstOrder(order_id=oid, ordered_at=stamp, synced_at=stamp,
+                             payload=dict(paid_amount="12", paid_at=None, status="Sent",
+                                          order_type="普通订单", channel="线下批发")))
+        raw.commit()
+
+        @asynccontextmanager
+        async def scope():
+            yield db
+            raw.commit()
+
+        calls = []
+        async def read(params):
+            calls.append(params["o_id"])
+            return dict(items=[_business_order(110, status="Sent", labels="月结（业务用）,已收款（财务用）")],
+                        has_next=False)
+        monkeypatch.setattr(jst_order_sync, "SessionLocal", type("Sessions", (), {
+            "begin": staticmethod(scope), "__call__": staticmethod(scope)})())
+        monkeypatch.setattr(jst_order_sync, "read_page", read)
+        assert await jst_order_sync._fetch_missing_orders({"7"}) == 1
+        assert raw.get(JstOrder, 110).payload["finance_settled"] is True
+        assert await jst_order_sync._fetch_missing_orders({"7"}) == 0
+        assert calls == [110]
+    engine.dispose()

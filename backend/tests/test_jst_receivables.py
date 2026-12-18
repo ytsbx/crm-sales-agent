@@ -460,3 +460,98 @@ async def test_simultaneous_pending_scans_are_scoped_and_short_lived(monkeypatch
         await first
     assert await second == [7]
     assert not jr._pending_scans
+
+
+@pytest.mark.anyio
+async def test_monthly_finance_label_lifecycle_and_summary(ledger):
+    from app.modules.order.jst_order_read import parse_page
+    from app.modules.payment.jst_receivables import outstanding_summary
+    db, session = ledger
+    for model in (JstOrder, PaymentRecord, ReceivablePlan):
+        model.__table__.create(session.get_bind(), checkfirst=True)
+    user = SimpleNamespace(id=99, data_scope="all")
+    monthly, paid = "月结（业务用）", "已收款（财务用）"
+    for i in (1, 2):
+        await upsert_shipment(session, row(i, o_id=7076099, labels=monthly + "," + paid), now=MOMENT)
+    db.commit()
+
+    async def sync(minute, tags, amount, kind="普通订单", currency="CNY"):
+        record = dict(o_id=7076099, shop_id=1001, shop_name="线下批发-隔离",
+                      type=kind, labels=tags, pay_amount=100, paid_amount=amount,
+                      currency=currency, order_date="2026-11-01 00:00:00", status="Sent")
+        rows = parse_page(dict(code=0, page_index=1, has_next=False, orders=[record]), 1)["items"]
+        await import_shipped_orders(session, rows, captured_at=MOMENT+timedelta(minutes=minute),
+                                    offline_shop_ids=set())
+        db.commit()
+        result = await list_order_receivables(session, user, order_no="7076099", page=1, page_size=20)
+        item, = result["items"]
+        assert item["confirmed_batches"] == 2
+        return item
+
+    async def check(total, unknown, pending):
+        assert await outstanding_summary(session, user) == {"amount": total, "unverified": unknown}
+        data = await list_order_receivables(session, user, order_no=None, page=1, page_size=20,
+                                            outstanding_only=True)
+        assert data["total"] == pending
+
+    for i, value in enumerate((100, 0, 30)):
+        item = await sync(i, monthly + ",未" + paid, value)
+        assert item["payment_status"] == "月结待核实" and item["outstanding_amount"] is None
+        await check(0, 1, 0)
+    for i, value in enumerate((30, None), 3):
+        item = await sync(i, monthly + "， " + paid, value)
+        assert item["payment_status"] == "已结清" and item["outstanding_amount"] == "0.00"
+        assert item["received_amount"] == ("30.00" if value else None)
+        await check(0, 0, 0)
+    assert (await sync(5, monthly, 100))["payment_status"] == "月结待核实"
+    assert (await sync(4, paid, 100))["payment_status"] == "月结待核实"
+    await check(0, 1, 0)
+    assert (await sync(6, monthly, 100, "普通订单,供销Plus"))["payment_status"] == "月结待核实"
+    await check(0, 1, 0)
+    assert (await sync(7, monthly + "," + paid, 100, "普通订单,供销Plus"))["payment_status"] == "已结清"
+    assert (await sync(8, paid, 100, "普通订单,供销Plus"))["payment_status"] == "已付清"
+    await check(0, 0, 0)
+    assert (await sync(9, paid, 30))["outstanding_amount"] == "70.00"
+    await check(70, 0, 1)
+    assert (await sync(10, monthly + "," + paid, 30, currency="USD"))["outstanding_amount"] is None
+    await check(0, 1, 0)
+
+
+@pytest.mark.anyio
+async def test_only_parent_label_closes_split_and_confirmed_partial_balance(ledger):
+    from app.modules.payment.jst_receivables import outstanding_summary
+    db, session = ledger
+    for model in (JstOrder, PaymentRecord, ReceivablePlan):
+        model.__table__.create(session.get_bind(), checkfirst=True)
+    user = SimpleNamespace(id=99, data_scope="all")
+    db.add(Customer(id=31, name="隔离月结"))
+    db.add(JstBuyerLink(buyer_id="qa-monthly", shop_id="1001", customer_id=31))
+    parent = JstOrder(order_id=800, ordered_at=MOMENT, synced_at=MOMENT,
+                      payload=dict(amount="100", paid_amount="30", monthly_billing=True))
+    db.add(parent)
+    for oid in (801, 802):
+        db.add(JstOrder(order_id=oid, ordered_at=MOMENT, synced_at=MOMENT,
+                        payload=dict(original_order_id=800, finance_settled=True)))
+    order = SalesOrder(order_no="QA-monthly", jst_o_id="800", customer_id=31, total_amount=100)
+    db.add(order)
+    db.commit()
+    for oid in (801, 802):
+        await upsert_shipment(session, row(oid, o_id=oid, buyer_id="qa-monthly"), now=MOMENT)
+    db.commit()
+
+    async def check(status, balance, unknown):
+        result = await list_order_receivables(session, user, order_no="800", page=1, page_size=20)
+        item, = result["items"]
+        assert item["payment_status"] == status and item["outstanding_amount"] == balance
+        assert await outstanding_summary(session, user) == dict(amount=Decimal(balance or 0), unverified=unknown)
+        pending = await list_order_receivables(session, user, order_no=None, page=1, page_size=20,
+                                               outstanding_only=True)
+        assert pending["total"] == int(status == "部分付款")
+    await check("月结待核实", None, 1)
+    db.add(PaymentRecord(order_id=order.id, received_amount=30, status="confirmed",
+                         received_date=date(2026, 12, 14), created_at=MOMENT))
+    db.commit()
+    await check("部分付款", "70.00", 0)
+    parent.payload = dict(parent.payload, finance_settled=True)
+    db.commit()
+    await check("已结清", "0.00", 0)

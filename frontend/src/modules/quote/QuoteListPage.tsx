@@ -1,6 +1,7 @@
 import QuoteOrderButton from './QuoteOrderButton'
 import SandboxOrderButton from './SandboxOrderButton'
 import './quote-new.css'
+import './quote-list.css'
 import { formatBeijingDate } from '../../shared/beijing-time'
 import QuoteItemPrices from './QuoteItemPrices'
 import InquiryQuoteDialog from "./InquiryQuoteDialog"
@@ -206,7 +207,6 @@ export default function QuoteListPage() {
     </div>
   )
   const fields = [
-    { title: '产品及数量', width: 190, render: (row: Quote) => cell(row.product_summary?.join('、')) },
     { title: '预估运费', width: 120, render: (row: Quote) => row.estimated_freight?.length
       ? row.estimated_freight.map(({amount, payer}, index) => (
         <div key={index} style={{textAlign:'right', fontVariantNumeric:'tabular-nums'}}>
@@ -223,25 +223,40 @@ export default function QuoteListPage() {
   ]
   const columns = [
     {
-      title: '报价单号', dataIndex: 'quote_no', width: 172,
+      title: '报价单号', dataIndex: 'quote_no', width: 166,
       render: (text: string, record: Quote) => (
-        <div style={{ display:'inline-block', verticalAlign:'middle', marginLeft:4 }}>
-          <Link to={`/quotes/${record.id}`} style={{ color: 'var(--crm-primary)' }}>{text}</Link>
-          <div style={{ marginTop: 4, fontSize: 12, color: 'var(--crm-text-3)' }}>
-            {record.current_version_no ? `第 ${record.current_version_no} 版` : '无版本'}
-          </div>
+        <div className="quote-list-reference">
+          <Link to={`/quotes/${record.id}`}>{text}</Link>
+          {record.current_version_no != null && (
+            <span className="quote-list-version">第 {record.current_version_no} 版</span>
+          )}
         </div>
       ),
     },
     {
-      title: '客户名称', dataIndex: 'customer_name', width: 190,
-      render: (name: string | null, row: Quote) => (
-        canViewCustomers && row.customer_id && name
-          ? <Link to={`/customers/${row.customer_id}`}>{cell(name)}</Link> : cell(name)
-      ),
+      title: '客户名称', dataIndex: 'customer_name', width: 204,
+      render: (name: string | null, row: Quote) => {
+        if (!name) return <span className="quote-list-muted">—</span>
+        return canViewCustomers && row.customer_id
+          ? <Link className="quote-list-wrap quote-list-customer" title={name} to={`/customers/${row.customer_id}`}>{name}</Link>
+          : <span className="quote-list-wrap quote-list-customer" title={name}>{name}</span>
+      },
     },
-    {title: fields[0].title, width: fields[0].width,
-      render: (_: unknown, row: Quote) => fields[0].render(row)},
+    {
+      title: '产品及数量', width: 224,
+      render: (_: unknown, row: Quote) => {
+        const [first, ...remaining] = row.product_summary ?? []
+        if (!first) return <span className="quote-list-muted">—</span>
+        return (
+          <div className="quote-list-products" title={row.product_summary?.join('\n')}>
+            <span className="quote-list-wrap">{first}</span>
+            {remaining.length > 0 && (
+              <small className="quote-list-muted">另有 {remaining.length} 项</small>
+            )}
+          </div>
+        )
+      },
+    },
     {
       title: '报价总额', dataIndex: 'current_version_amount', width: 142,
       align: 'right' as const, className: 'cell-right',
@@ -264,7 +279,7 @@ export default function QuoteListPage() {
         </div>
       ),
     },
-    ...fields.slice(1).map(field => ({
+    ...fields.map(field => ({
       title: field.title, width: field.width,
       align: field.title === '预估运费' ? 'right' as const : 'center' as const,
       render: (_: unknown, row: Quote) => field.render(row),

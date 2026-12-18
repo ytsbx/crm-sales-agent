@@ -65,8 +65,15 @@ async def _fetch_missing_orders(shops: set[str]) -> int:
             return order.payload.op("->")(key).is_not(None)
 
         source_parent = original_order_id()
-        parent_cached = exists(select(parent.order_id).where(
-            parent.order_id == source_parent, has_field(parent, "paid_amount"),
+        # Older order snapshots discarded finance labels. Reuse the bounded
+        # recovery cursor for monthly orders only, never infer payment from a slip.
+        def labels_current(order):
+            return or_(has_field(order, "finance_settled"),
+                       (func.coalesce(order.q_channel, "") != "业务月结")
+                       & ~func.coalesce(JstShipment.labels, "").contains("月结（业务用）"))
+
+        parent_cached = exists(select(parent.order_id).correlate(JstOrder, JstShipment).where(
+            parent.order_id == source_parent, has_field(parent, "paid_amount"), labels_current(parent),
         ))
         sibling = aliased(JstShipment)
         has_sibling = exists(select(sibling.id).where(
@@ -80,6 +87,7 @@ async def _fetch_missing_orders(shops: set[str]) -> int:
                 ~service_order_filter(JstOrder.q_order_type),
                 has_field(JstOrder, "service_parent_id")),
             has_field(JstOrder, "paid_amount"),
+            labels_current(JstOrder),
             or_(source_parent.is_(None), parent_cached),
             or_(~split_unchecked, JstShipment.so_id.is_(None), JstShipment.so_id == "",
                 (JstOrder.payload["is_split"].as_boolean().is_not(True) & ~has_sibling)),
@@ -97,6 +105,10 @@ async def _fetch_missing_orders(shops: set[str]) -> int:
         return 0
 
     order_ids = {order_id for order_id, _ in batches}
+    async with SessionLocal() as session:
+        order_ids.update(await session.scalars(
+            select(source_parent).where(JstOrder.order_id.in_(order_ids), source_parent.is_not(None))
+        ))
     online_nos = sorted({number for _, number in batches if number})
     records = {}
     captured = datetime.now(UTC)

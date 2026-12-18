@@ -1,0 +1,43 @@
+.quotes-table .quote-list-reference,
+.quotes-table .quote-list-products {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
+.quotes-table .quote-list-reference {
+  justify-items: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.quotes-table .quote-list-reference a {
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.quotes-table .quote-list-version {
+  padding-inline: 6px;
+  border-radius: 4px;
+  background: var(--semi-color-fill-0);
+  color: var(--crm-text-3);
+  font-size: 11px;
+  line-height: 17px;
+}
+
+.quotes-table .quote-list-wrap {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+
+.quotes-table .quote-list-customer {
+  font-weight: 500;
+}
+
+.quotes-table .quote-list-muted {
+  color: var(--crm-text-3);
+}
