@@ -13,7 +13,7 @@ from app.modules.order.jst_order_store import JstOrder, confirmed_outbound_filte
 from app.modules.order.jst_paid import exported_supply_totals, needs_supply_export, paid_value
 from app.modules.order.model import SalesOrder
 from app.modules.payment import jst_legacy_sandbox
-from app.modules.payment.model import PaymentRecord, ReceivablePlan
+from app.modules.payment.model import ReceivablePlan
 from app.modules.shipment.model import AMOUNT_VERIFIED, JstShipment
 
 
@@ -283,13 +283,6 @@ async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details, pendi
     for order in (await session.scalars(orders_stmt)).all():
         linked[linked_keys[order.jst_o_id]].append(order)
     crm_order_ids = [order.id for orders in linked.values() for order in orders]
-    monthly_ids = [order.id for root, orders in linked.items()
-                   if monthly_order(snapshots.get(root) or {}, batch_map[root]) for order in orders]
-    confirmed = {} if not monthly_ids else dict((await session.execute(
-        select(PaymentRecord.order_id, func.sum(PaymentRecord.received_amount))
-        .where(PaymentRecord.order_id.in_(monthly_ids), PaymentRecord.status == "confirmed",
-               PaymentRecord.currency == "CNY")
-        .group_by(PaymentRecord.order_id))).all())
     plans = {} if not details or not crm_order_ids else dict((await session.execute(select(ReceivablePlan.order_id, func.sum(ReceivablePlan.amount))
                  .where(ReceivablePlan.order_id.in_(crm_order_ids), ReceivablePlan.status != "cancelled",
                         ReceivablePlan.currency == "CNY").group_by(ReceivablePlan.order_id))).all())
@@ -369,7 +362,7 @@ async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details, pendi
             if jst_received is not None:
                 received = jst_received
                 received_source = jst_source
-            if jst_received is None and not settled:
+            if jst_received is None and not monthly:
                 issues.append("聚水潭沙箱实付待核" if jst_source == "jst_legacy_sandbox" else "聚水潭实付待核")
         balance = None if amount is None or received is None or issues else max(
             Decimal(display(amount)) - Decimal(display(received)), ZERO,
@@ -379,12 +372,9 @@ async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details, pendi
                 and snapshot.get("status") not in CANCELLED):
             if settled:
                 settlement, balance = "已结清", ZERO
-            elif amount > ZERO and monthly:
-                # A quick-payment entry alone does not prove that money arrived.
-                if not (received is not None and ZERO < received < amount
-                        and confirmed.get(legacy_order_id) == received):
-                    settlement, balance = "月结待核实", None
-                    issues.append("未取得原订单的财务结清标签，暂不计入待收")
+            elif monthly:
+                # Partial monthly payments are not registered in JST.
+                settlement, balance = "未结清", None
         if not details:
             if not pending_ids:
                 rows.append(balance)

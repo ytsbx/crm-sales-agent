@@ -494,19 +494,19 @@ async def test_monthly_finance_label_lifecycle_and_summary(ledger):
                                             outstanding_only=True)
         assert data["total"] == pending
 
-    for i, value in enumerate((100, 0, 30)):
+    for i, value in enumerate((100, 0, None)):
         item = await sync(i, monthly + ",未" + paid, value)
-        assert item["payment_status"] == "月结待核实" and item["outstanding_amount"] is None
+        assert item["payment_status"] == "未结清" and item["outstanding_amount"] is None
         await check(0, 1, 0)
     for i, value in enumerate((30, None), 3):
         item = await sync(i, monthly + "， " + paid, value)
         assert item["payment_status"] == "已结清" and item["outstanding_amount"] == "0.00"
         assert item["received_amount"] == ("30.00" if value else None)
         await check(0, 0, 0)
-    assert (await sync(5, monthly, 100))["payment_status"] == "月结待核实"
-    assert (await sync(4, paid, 100))["payment_status"] == "月结待核实"
+    assert (await sync(5, monthly, 100))["payment_status"] == "未结清"
+    assert (await sync(4, paid, 100))["payment_status"] == "未结清"
     await check(0, 1, 0)
-    assert (await sync(6, monthly, 100, "普通订单,供销Plus"))["payment_status"] == "月结待核实"
+    assert (await sync(6, monthly, 100, "普通订单,供销Plus"))["payment_status"] == "未结清"
     await check(0, 1, 0)
     assert (await sync(7, monthly + "," + paid, 100, "普通订单,供销Plus"))["payment_status"] == "已结清"
     assert (await sync(8, paid, 100, "普通订单,供销Plus"))["payment_status"] == "已付清"
@@ -518,7 +518,7 @@ async def test_monthly_finance_label_lifecycle_and_summary(ledger):
 
 
 @pytest.mark.anyio
-async def test_only_parent_label_closes_split_and_confirmed_partial_balance(ledger):
+async def test_monthly_split_requires_parent_label_even_with_confirmed_partial(ledger):
     from app.modules.payment.jst_receivables import outstanding_summary
     db, session = ledger
     for model in (JstOrder, PaymentRecord, ReceivablePlan):
@@ -547,11 +547,11 @@ async def test_only_parent_label_closes_split_and_confirmed_partial_balance(ledg
         pending = await list_order_receivables(session, user, order_no=None, page=1, page_size=20,
                                                outstanding_only=True)
         assert pending["total"] == int(status == "部分付款")
-    await check("月结待核实", None, 1)
+    await check("未结清", None, 1)
     db.add(PaymentRecord(order_id=order.id, received_amount=30, status="confirmed",
                          received_date=date(2026, 12, 14), created_at=MOMENT))
     db.commit()
-    await check("部分付款", "70.00", 0)
+    await check("未结清", None, 1)
     parent.payload = dict(parent.payload, finance_settled=True)
     db.commit()
     await check("已结清", "0.00", 0)
