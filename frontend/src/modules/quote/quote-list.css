@@ -1,8 +1,8 @@
 .quotes-table td.quote-list-link-cell {
-  vertical-align: top;
+  vertical-align: middle;
 }
 
-.quotes-table .quote-list-reference,
+.quotes-table .quote-list-freight,
 .quotes-table .quote-list-products {
   display: grid;
   min-width: 0;
@@ -10,7 +10,16 @@
 }
 
 .quotes-table .quote-list-reference {
-  justify-items: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  vertical-align: middle;
+  font-variant-numeric: tabular-nums;
+}
+
+.quotes-table .quote-list-freight {
+  text-align: center;
   font-variant-numeric: tabular-nums;
 }
 
@@ -20,7 +29,7 @@
 }
 
 .quotes-table .quote-list-version {
-  padding-inline: 6px;
+  padding-inline: 4px;
   border-radius: 4px;
   background: var(--semi-color-fill-0);
   color: var(--crm-text-3);

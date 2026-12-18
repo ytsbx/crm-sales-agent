@@ -276,24 +276,52 @@
 .jst-order-detail-page {
   display: flex;
   flex-direction: column;
-  gap: var(--crm-space-4);
-  padding-bottom: var(--crm-space-6);
+  gap: 22px;
+  padding: 24px clamp(16px, 2.6vw, 40px) 32px;
+}
+
+.jst-order-detail-page > .jst-order-page-header {
+  margin-bottom: 0 !important;
+  padding: 0 0 4px;
+}
+
+.jst-order-detail-page > .card-block {
+  padding: clamp(16px, 2vw, 26px);
+  box-shadow: 0 2px 8px rgb(15 33 56 / 6%);
+}
+
+.jst-order-source-link {
+  color: var(--semi-color-primary);
+  font-size: 13px;
+}
+
+.jst-order-line-table :is(.semi-table-row-head, .semi-table-row-cell) {
+  padding-block: 12px;
+}
+
+.jst-order-empty {
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: 6px;
+  background: var(--semi-color-fill-0);
+  color: var(--crm-text-2);
+  font-size: 13px;
 }
 
 .jst-order-kv {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px 24px;
+  gap: 22px 32px;
 }
 
 .jst-order-kv > div {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
   min-width: 0;
 }
 
-.jst-order-kv span {
+.jst-order-kv > div > span:first-child {
   color: var(--crm-text-3);
   font-size: 12px;
 }
@@ -305,6 +333,21 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.jst-order-kv .jst-order-total strong {
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 560px) {
+  .jst-order-detail-page > .jst-order-page-header {
+    flex-wrap: wrap;
+  }
+  .jst-order-kv > div > strong {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 
 @media (max-width: 960px) {
@@ -395,5 +438,6 @@
 
 .jst-order-actions {
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 10px;
 }

@@ -1,3 +1,4 @@
+import JstCancelOrderButton from '../order/JstCancelOrderButton'
 import QuoteOrderButton from './QuoteOrderButton'
 import SandboxOrderButton from './SandboxOrderButton'
 import { ProductChoice } from '../../shared/components/ProductChoice'
@@ -488,6 +489,13 @@ export default function QuoteDetailPage() {
   }
 
   const detail = detailQuery.data
+  const submittedOrderId = detail?.submitted_jst_order_id
+  const submittedOrder = useQuery({
+    queryKey: ['jst-order-detail', submittedOrderId],
+    queryFn: () => api.get<{ can_cancel?: boolean }>(`/orders/jst/${submittedOrderId}`),
+    enabled: Boolean(submittedOrderId) && can('order:view'),
+    retry: false,
+  })
   const hasActiveOrder = detail?.has_active_order ?? (detail?.quote?.status === 'converted')
   const hasOrderHistory = detail?.has_order_history ?? (hasActiveOrder || detail?.version_order_cancelled === true)
   const version = detail?.version
@@ -1398,21 +1406,31 @@ export default function QuoteDetailPage() {
             <div className="quote-actions" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               {rendered}
               {detailView === 'quote' && detail.cancelled_jst_order_id && (
-                can('order:view')
-                  ? <Link to={`/orders/jst/${detail.cancelled_jst_order_id}`}>已取消订单 {detail.cancelled_jst_order_id}</Link>
-                  : <span>已取消订单 {detail.cancelled_jst_order_id}</span>
+                <span className="quote-order-state quote-order-state--cancelled">
+                  <span>已取消</span>
+                  {can('order:view')
+                    ? <Link to={`/orders/jst/${detail.cancelled_jst_order_id}`} aria-label={`查看已取消订单 ${detail.cancelled_jst_order_id}`}>
+                      {detail.cancelled_jst_order_id}
+                    </Link>
+                    : <span>{detail.cancelled_jst_order_id}</span>}
+                </span>
               )}
               {detailView === 'quote' && detail.submitted_jst_order_id && (
                 <>
-                  <Tag color="green">已下单</Tag>
-                  {can('order:view')
-                    ? <Link to={`/orders/jst/${detail.submitted_jst_order_id}`}>聚水潭订单 {detail.submitted_jst_order_id}</Link>
-                    : <span>聚水潭订单 {detail.submitted_jst_order_id}</span>}
+                  <span className="quote-order-state quote-order-state--submitted">
+                    <span>已下单</span>
+                    {can('order:view')
+                      ? <Link to={`/orders/jst/${detail.submitted_jst_order_id}`} aria-label={`查看聚水潭订单 ${detail.submitted_jst_order_id}`}>
+                        {detail.submitted_jst_order_id}
+                      </Link>
+                      : <span>{detail.submitted_jst_order_id}</span>}
+                  </span>
+                  {submittedOrder.data?.can_cancel && <JstCancelOrderButton orderId={detail.submitted_jst_order_id} />}
                 </>
               )}
               {detailView === 'quote' && !emptyDraft && !detail.version_order_cancelled && !detail.submitted_jst_order_id &&
                 guideTodo?.key === 'record_in_jst' && canManage && version.id === quote.current_version_id && (
-                  <QuoteOrderButton prominent quoteNo={quote.quote_no} customerName={quote.customer_name}
+                  <QuoteOrderButton prominent label={detail.cancelled_jst_order_id ? "重新下单" : "下单"} quoteNo={quote.quote_no} customerName={quote.customer_name}
                     customerId={quote.customer_id} customerAddress={customerTermsQuery.data?.address}
                     quoteId={quote.id} versionId={version.id} />
                 )}

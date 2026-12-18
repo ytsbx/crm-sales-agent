@@ -203,19 +203,19 @@ export default function QuoteListPage() {
   const archiveAction = listScope === 'active' ? '归档' : '恢复'
   const cell = (value?: string | null) => (
     <div title={value || undefined} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-      {value || '—'}
+      {value || ''}
     </div>
   )
   const fields = [
     { title: '预估运费', width: 120, render: (row: Quote) => row.estimated_freight?.length
       ? row.estimated_freight.map(({amount, payer}, index) => (
-        <div key={index} style={{textAlign:'right', fontVariantNumeric:'tabular-nums'}}>
-          <strong>{amount == null ? '—' : formatMoney(amount, 'CNY')}</strong>
-          <small style={{display:'block', marginTop:4, color:'var(--crm-text-3)'}}>
+        <div key={index} className="quote-list-freight">
+          {amount != null && <strong>{formatMoney(amount, 'CNY')}</strong>}
+          <small className="quote-list-muted">
             {payer === 'company' ? '公司承担' : payer === 'customer' ? '客户承担' : '待确认'}
           </small>
         </div>
-      )) : '—' },
+      )) : null },
     { title: '负责人', width: 124, render: (row: Quote) => cell(row.owner_name) },
     { title: '有效期至', width: 116, render: (row: Quote) => cell(row.valid_until) },
     { title: '创建日期', width: 116, render: (row: Quote) => cell(formatBeijingDate(row.created_at)) },
@@ -223,13 +223,13 @@ export default function QuoteListPage() {
   ]
   const columns = [
     {
-      title: '报价单号', dataIndex: 'quote_no', width: 166,
+      title: '报价单号', dataIndex: 'quote_no', width: 194,
       onCell: () => ({ className: 'quote-list-link-cell' }),
       render: (text: string, record: Quote) => (
         <div className="quote-list-reference">
           <Link to={`/quotes/${record.id}`}>{text}</Link>
           {record.current_version_no != null && (
-            <span className="quote-list-version">第 {record.current_version_no} 版</span>
+            <span className="quote-list-version" title={`第 ${record.current_version_no} 版`}>V{record.current_version_no}</span>
           )}
         </div>
       ),
@@ -238,7 +238,7 @@ export default function QuoteListPage() {
       title: '客户名称', dataIndex: 'customer_name', width: 204,
       onCell: () => ({ className: 'quote-list-link-cell' }),
       render: (name: string | null, row: Quote) => {
-        if (!name) return <span className="quote-list-muted">—</span>
+        if (!name) return null
         return canViewCustomers && row.customer_id
           ? <Link className="quote-list-wrap quote-list-customer" title={name} to={`/customers/${row.customer_id}`}>{name}</Link>
           : <span className="quote-list-wrap quote-list-customer" title={name}>{name}</span>
@@ -248,7 +248,7 @@ export default function QuoteListPage() {
       title: '产品及数量', width: 224,
       render: (_: unknown, row: Quote) => {
         const [first, ...remaining] = row.product_summary ?? []
-        if (!first) return <span className="quote-list-muted">—</span>
+        if (!first) return null
         return (
           <div className="quote-list-products" title={row.product_summary?.join('\n')}>
             <span className="quote-list-wrap">{first}</span>
@@ -283,7 +283,7 @@ export default function QuoteListPage() {
     },
     ...fields.map(field => ({
       title: field.title, width: field.width,
-      align: field.title === '预估运费' ? 'right' as const : 'center' as const,
+      align: 'center' as const,
       render: (_: unknown, row: Quote) => field.render(row),
     })),
     ...(listScope === 'history' ? [{title: '归档原因', width: 180, render: (_: unknown, row: Quote) => cell(row.archive_reason)}] : []),

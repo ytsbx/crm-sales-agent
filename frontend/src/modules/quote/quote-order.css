@@ -113,14 +113,54 @@
 }
 
 .quote-actions .quote-place-order {
-  min-width: 84px;
-  margin-inline-end: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 5px 11px 5px 13px;
+  border: 1px solid var(--semi-color-primary);
+  border-radius: 7px;
   background: var(--semi-color-bg-0);
   color: var(--semi-color-primary);
-  border: 1px solid var(--semi-color-primary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+  box-shadow: none;
+  cursor: pointer;
 }
+
 .quote-actions .quote-place-order:hover {
   background: var(--semi-color-primary-light-default);
+}
+
+.quote-actions .quote-place-order:focus-visible {
+  outline: 2px solid var(--semi-color-primary);
+  outline-offset: 2px;
+}
+
+.quote-order-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding-inline: 8px;
+  border-radius: 5px;
+  white-space: nowrap;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.quote-order-state--cancelled {
+  background: var(--semi-color-fill-0);
+  color: var(--semi-color-text-2);
+}
+
+.quote-order-state--submitted {
+  background: var(--semi-color-success-light-default);
+  color: var(--semi-color-success);
 }
 
 .qo-manual-pay {

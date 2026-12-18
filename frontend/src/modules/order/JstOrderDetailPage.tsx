@@ -1,11 +1,12 @@
 import { usePermissions } from '../../shared/hooks/permissions'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Banner, Button, Popconfirm, Table } from '@douyinfe/semi-ui'
+import { useQuery } from '@tanstack/react-query'
+import { Banner, Button, Table } from '@douyinfe/semi-ui'
 
 import './jst-orders.css'
 import { useJstReceivables } from './JstReceivables'
 import JstQuoteLink from './JstQuoteLink'
+import JstCancelOrderButton from './JstCancelOrderButton'
 import PageHeader from '../../shared/components/PageHeader'
 import SectionCard from '../../shared/components/SectionCard'
 import StatusDot from '../../shared/components/StatusDot'
@@ -161,15 +162,6 @@ export default function JstOrderDetailPage() {
     refetchOnWindowFocus: false,
   })
 
-  const queryClient = useQueryClient()
-  const cancelOrder = useMutation({
-    mutationFn: () => api.post(`/orders/jst/${orderId}/cancel`, {}),
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: ['jst-order-detail', orderId] })
-      void queryClient.invalidateQueries({ queryKey: ['quote-version'] })
-      void queryClient.invalidateQueries({ queryKey: ['quotes'] })
-    },
-  })
   const root = detail.data?.order_id
   const showPayment = Boolean(root && can('payment:view') && !detail.data?.order_snapshot_restricted && !detail.data?.submission_receipt)
   const bills = useJstReceivables(root ?? '', 1, showPayment)
@@ -191,18 +183,15 @@ export default function JstOrderDetailPage() {
   return (
     <div className="jst-order-detail-page">
       <PageHeader
+        className="jst-order-page-header"
         title={`聚水潭订单 ${order.order_id}`}
         subtitle={[order.shop, order.first_shipped_at && `首批出库 ${order.first_shipped_at}`].filter(Boolean).join(' · ')}
         extra={<div className="jst-order-actions">
-          {order.can_cancel && <Popconfirm title="取消聚水潭订单"
-            content="确认后将向聚水潭提交取消申请" onConfirm={() => cancelOrder.mutate()}>
-            <Button theme="outline" type="danger" loading={cancelOrder.isPending}>取消订单</Button>
-          </Popconfirm>}
+          {order.can_cancel && <JstCancelOrderButton orderId={order.order_id} />}
           <Button theme="light" onClick={() => navigate('/orders')}>返回订单中心</Button>
         </div>}
       />
 
-      {cancelOrder.error && <Banner type="danger" description={cancelOrder.error.message} />}
       {order.service_parent && (
         <Banner fullMode={false} type="info" closeIcon={null} description={<>
           {order.service_parent.kind} · <Link to={`/orders/jst/${order.service_parent.original_id}`}>原订单 {order.service_parent.original_id}</Link>
@@ -214,11 +203,14 @@ export default function JstOrderDetailPage() {
           ? '以下显示当前权限范围内已确认的出库批次'
           : '原订单尚未同步，以下显示已确认出库及已取得的付款信息'} />
       )}
-      <SectionCard title="订单信息" accent="var(--crm-color-primary)">
+      <SectionCard title="订单信息" accent="var(--crm-color-primary)"
+        extra={order.source_quote_id && (
+          <Link className="jst-order-source-link" to={`/quotes/${order.source_quote_id}`}>查看原报价</Link>
+        )}>
         <div className="jst-order-kv">
           <div><span>客户</span><strong>{order.customer_name || '待认领'}</strong></div>
           <div><span>业务员</span><strong>{order.salesperson_name || '待确认'}</strong></div>
-          <div><span>整单应付</span><strong>{order.amount == null ? '待核实' : money(order.amount)}</strong></div>
+          <div className="jst-order-total"><span>整单应付</span><strong>{order.amount == null ? '待核实' : money(order.amount)}</strong></div>
           <div><span>聚水潭已付</span><strong>{money(order.paid_amount)}</strong>
             {showPayment && <Link to={`/receivables?order=${order.order_id}`}>{bill?.payment_status ?? '查待收'}</Link>}
           </div>
@@ -237,9 +229,7 @@ export default function JstOrderDetailPage() {
         </div>
       </SectionCard>
 
-      {order.source_quote_id
-        ? <SectionCard title="关联报价"><Link to={`/quotes/${order.source_quote_id}`}>查看原报价</Link></SectionCard>
-        : <JstQuoteLink key={order.order_id} root={order.order_id} />}
+      {!order.source_quote_id && <JstQuoteLink key={order.order_id} root={order.order_id} />}
       {order.repeat && <SectionCard title={order.repeat.matches.length
         ? `老客户复购 · ${order.repeat.matches.length} 个相同 SKU` : '老客户再次下单'}>
         {order.repeat.matches.length > 0 ? <Table
@@ -259,6 +249,7 @@ export default function JstOrderDetailPage() {
         {order.items.length ? (
           <Table
             rowKey="key"
+            className="jst-order-line-table"
             dataSource={order.items.map((item, index) => ({ ...item, key: String(index) }))}
             pagination={false}
             size="small"
@@ -273,7 +264,13 @@ export default function JstOrderDetailPage() {
       </SectionCard>}
 
       <SectionCard title={`出库批次（${order.shipments.length} 批）`}>
-        {order.shipments.length === 0 && <p className="jst-orders-muted">该订单的出库单尚未同步</p>}
+        {order.shipments.length === 0 && (
+          <p className="jst-order-empty">
+            {order.status === 'Cancelled' || order.status === 'Delete'
+              ? '订单已取消，无出库记录'
+              : '暂无出库记录'}
+          </p>
+        )}
         <div className="jst-order-batches">
           {order.shipments.map((batch) => (
             <div className="jst-order-batch" key={batch.id}>

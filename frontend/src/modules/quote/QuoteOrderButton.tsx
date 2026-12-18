@@ -1,4 +1,5 @@
 import './quote-order.css'
+import { IconArrowRight } from '@douyinfe/semi-icons'
 import { customerOrderAddress, pastedOrderAddress } from './customerOrderAddress'
 import { getCustomer, listContacts } from '../../shared/api/customer'
 import { usePermissions } from '../../shared/hooks/permissions'
@@ -37,7 +38,7 @@ type Preview = {
 const emptyPay = { payment: '', amount: '', pay_date: '', outer_pay_id: '', buyer_account: '', seller_account: '' }
 const blankReceiver = { receiver_name: '', receiver_phone: '', province: '', city: '', district: '', address: '' }
 
-export default function QuoteOrderButton({ quoteId, versionId, customerAddress, customerId, customerName, quoteNo, prominent = false }: { prominent?: boolean; customerId?: number | null; customerName?: string | null; quoteNo: string; customerAddress?: string | null; quoteId: number; versionId: number }) {
+export default function QuoteOrderButton({ quoteId, versionId, customerAddress, customerId, customerName, quoteNo, prominent = false, label = '下单' }: { prominent?: boolean; label?: string; customerId?: number | null; customerName?: string | null; quoteNo: string; customerAddress?: string | null; quoteId: number; versionId: number }) {
   const path = `/quotes/${quoteId}/versions/${versionId}/jst-order-submission`
   const [open, setOpen] = useState(false)
   const [pay, setPay] = useState(emptyPay)
@@ -154,9 +155,14 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
   }
 
   return <>
-    <Button className={prominent ? 'quote-place-order' : undefined}
-      size={prominent ? 'default' : 'small'} theme="outline"
-      onClick={() => setOpen(true)}>下单</Button>
+    {prominent ? (
+      <button className="quote-place-order" type="button" onClick={() => setOpen(true)}>
+        <span>{label}</span>
+        <IconArrowRight aria-hidden="true" />
+      </button>
+    ) : (
+      <Button size="small" theme="borderless" onClick={() => setOpen(true)}>{label}</Button>
+    )}
     {open && <Modal visible title="聚水潭下单" onCancel={close} footer={null} width="min(1180px, 96vw)"
       maskClosable={!mutation.isPending}>
       <div className="quote-order-form">
