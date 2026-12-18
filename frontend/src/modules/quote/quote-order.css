@@ -208,3 +208,28 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+
+.qo-submit-info { flex: 1 1 290px; min-width: 0; }
+.qo-submit-hint {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+  color: var(--semi-color-text-0);
+  border-left: 3px solid var(--semi-color-warning);
+  padding-left: 8px;
+  margin-bottom: 4px;
+}
+.qo-submit-hint:empty { display: none; }
+
+.qo-required {
+  margin-left: 4px;
+  color: var(--semi-color-danger);
+  font-weight: 600;
+}
+
+.qo-delivery .qo-field-error,
+.qo-submit-info .qo-field-error {
+  color: var(--semi-color-danger);
+  font-size: 13px;
+  line-height: 20px;
+}

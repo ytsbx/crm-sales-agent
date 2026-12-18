@@ -9,6 +9,8 @@ import { Button, Checkbox, Input, Modal, Select, RadioGroup, Radio } from '@douy
 import { api } from '../../shared/api/client'
 import { formatMoney, formatUnitPrice } from '../../shared/components/money'
 
+const requiredMark = <span className="qo-required" aria-label="必填" role="img">*</span>
+
 const receiverFields = [
   ['receiver_name', '收货人'], ['receiver_phone', '手机'],
   ['province', '省'], ['city', '市'], ['district', '区县'], ['address', '详细地址'],
@@ -68,11 +70,11 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
     setConfirmed(false)
     const parsed = pastedOrderAddress(text)
     if (!parsed) {
-      setAddressHint('未识别到地址，原信息未修改，请补充省市或手动填写')
+      setAddressHint('请补充省、市后再识别，原信息已保留')
       return
     }
     setReceiver(previous => ({ ...previous, ...parsed }))
-    const missing = [!parsed.city && '市', !parsed.district && '区县', !parsed.address && '详细地址'].filter(Boolean)
+    const missing = [!parsed.city && '市', !parsed.district && '区县', !parsed.address && '详细地址', parsed.receiver_phone === '' && '完整手机号'].filter(Boolean)
     setAddressHint(missing.length
       ? `已识别${[...new Set([parsed.province, parsed.city, parsed.district])].join('')}，请补充${missing.join('、')}`
       : '地址已填入，请核对收货人、手机和地址')
@@ -114,6 +116,23 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
   const paid = /^\d{1,14}(?:\.\d{1,2})?$/.test(pay.amount) ? Number(pay.amount) : 0
   const manualReady = data?.manual_methods?.includes(pay.payment) && Object.values(pay).every(v => v.trim())
     && paid > 0 && paid <= Number(data.pay_amount)
+  const missingFields = receiverFields.filter(([key]) => !receiver[key].trim()).map(([, label]) => label)
+  const phone = receiver.receiver_phone.trim()
+  const phoneInvalid = Boolean(phone) &&
+    (!/^[0-9+() -]{7,24}$/.test(phone) || phone.replace(/\D/g, '').length < 7)
+  const paymentHint = !payment ? '请选择付款方式'
+    : quick && !data?.quick_enabled ? '请改选其他付款方式'
+    : manual && !manualReady ? '请补全并核对付款明细'
+    : !confirmed ? '请勾选下方的付款确认' : ''
+  const submitHint = profile.isFetching || preview.isFetching ? '正在核对订单信息，请稍候'
+    : [
+        !shop && '请选择店铺',
+        !account.trim() && '缺少买家账号，请核对客户档案',
+        names.length > 0 && !names.includes(salesperson) && '请选择业务员',
+        missingFields.length > 0 && '请填写' + missingFields.join('、'),
+        phoneInvalid && '请填写完整的收货手机号',
+        paymentHint,
+      ].filter(Boolean).join('，')
   const updatePay = (field: keyof typeof pay, value: string) => {
     setPay(current => ({ ...current, [field]: value }))
     setConfirmed(false)
@@ -171,7 +190,7 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
       <div className="quote-order-form">
         {preview.isPending && <p role="status">正在核对报价</p>}
         {preview.error && <p role="alert">{preview.error.message}</p>}
-        {mutation.error && <p role="alert">{mutation.error.message}</p>}
+        {receipt && mutation.error && <p role="alert">{mutation.error.message}</p>}
         {receipt && <div role="status">
           {receipt.order_id ? <>已确认聚水潭订单 <strong>{receipt.order_id}</strong></> : <>待回查提交编号 <strong>{receipt.so_id}</strong></>}
           {receipt.order_id && receipt.manual_amount && <p>已核对{receipt.manual_method}付款 {formatMoney(receipt.manual_amount, 'CNY')}</p>}
@@ -192,14 +211,14 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
               </div>
           {!data.shops.length ? <p role="status">正式店铺的下单权限尚未启用</p> : <>
             <div className="qo-shop">
-              <label>聚水潭店铺<Select aria-label="聚水潭店铺" style={{ width: '100%' }} value={shop || undefined}
+              <label><span>聚水潭店铺{requiredMark}</span><Select aria-label="聚水潭店铺" style={{ width: '100%' }} value={shop || undefined}
                 placeholder="搜索店铺名称或编号"
                 filter={(input, option) => input.trim().toLowerCase().split(/\s+/)
                   .every(part => String(option.label ?? '').toLowerCase().includes(part))}
                 optionList={data.shops.map(({ id, name }) => ({ label: name ? `${name} · ${id}` : id, value: id }))}
                 disabled={mutation.isPending} onChange={v => { setShop(String(v ?? '')); setConfirmed(false) }} /></label>
               <label>买家账号（客户编号）<input className="qo-fixed-buyer" aria-label="买家账号" value={account} readOnly /></label>
-              <label>业务员<Select aria-label="聚水潭业务员" style={{ width: '100%' }}
+              <label><span>业务员{names.length > 0 && requiredMark}</span><Select filter aria-label="聚水潭业务员" style={{ width: '100%' }}
                 value={salesperson || undefined} disabled={mutation.isPending || !names.length}
                 placeholder={names.length ? '搜索姓名或聚水潭账号' : '暂无已绑定业务员'}
                 filter={(input, option) => [option.value, data.staff_display?.[String(option.value)]]
@@ -234,12 +253,19 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
             </div>
             <div className="qo-delivery">
               {receiverFields.slice(0, 2).map(([key, label]) => <label key={key}>
-                {label}
-                <Input aria-label={label} value={receiver[key]} onChange={value => {
+                <span>{label}{requiredMark}</span>
+                <Input aria-label={label} value={receiver[key]}
+                  validateStatus={key === 'receiver_phone' && phoneInvalid ? 'error' : undefined}
+                  aria-describedby={key === 'receiver_phone' && phoneInvalid ? 'qo-receiver-phone-error' : undefined}
+                  onChange={value => {
+                    if (mutation.isError) mutation.reset()
                     setConfirmed(false)
                     setReceiver(x => ({ ...x, [key]: value, ...(key === 'receiver_name' && edits.receiver_phone === undefined ? { receiver_phone: '' } : {}) }))
                   }}
                   disabled={mutation.isPending} />
+                {key === 'receiver_phone' && phoneInvalid && (
+                  <small className="qo-field-error" id="qo-receiver-phone-error">请填写完整的收货手机号</small>
+                )}
               </label>)}
               {data.carriers && <label>快递公司
                 <Select aria-label="快递公司" style={{ width: '100%' }} showClear
@@ -253,7 +279,7 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
               {extraInput('landline', '固话', 24)}
               {extraInput('receiver_zip', '邮编', 6)}
               <span aria-hidden />
-              {receiverFields.slice(2).map(([key, label]) => <label key={key} className={key === 'address' ? 'qo-address' : undefined}><span>{label}
+              {receiverFields.slice(2).map(([key, label]) => <label key={key} className={key === 'address' ? 'qo-address' : undefined}><span>{label}{requiredMark}
                 {key === 'address' && address?.trim() && edits.address === undefined &&
                   <small style={{ marginLeft: 8, color: 'var(--semi-color-text-2)' }}>客户档案</small>}
                 </span>
@@ -272,17 +298,17 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
             </div>
               {manual && <fieldset disabled={mutation.isPending} className="qo-manual-pay">
                 <legend>付款明细</legend>
-                <label>支付方式<Select aria-label="支付方式" placeholder="请选择" style={{ width: '100%' }}
+                <label><span>支付方式{requiredMark}</span><Select aria-label="支付方式" placeholder="请选择" style={{ width: '100%' }}
                   disabled={mutation.isPending} value={pay.payment || undefined}
                   optionList={data.manual_methods?.map(value => ({ value, label: value }))}
                   onChange={v => updatePay('payment', String(v ?? ''))} /></label>
-                <label>实付金额（元）<Input aria-label="实付金额" inputMode="decimal" value={pay.amount}
+                <label><span>实付金额（元）{requiredMark}</span><Input aria-label="实付金额" inputMode="decimal" value={pay.amount}
                   placeholder="实际收款金额" onChange={v => updatePay('amount', v)} /></label>
-                <label>付款时间（北京时间）<input type="datetime-local" step="1" value={pay.pay_date}
+                <label><span>付款时间（北京时间）{requiredMark}</span><input type="datetime-local" step="1" value={pay.pay_date}
                   onChange={e => updatePay('pay_date', e.target.value)} /></label>
-                <label>支付流水号<Input maxLength={50} value={pay.outer_pay_id} onChange={v => updatePay('outer_pay_id', v)} /></label>
-                <label>付款账号（客户）<Input maxLength={200} value={pay.buyer_account} onChange={v => updatePay('buyer_account', v)} /></label>
-                <label>收款账号（公司）<Input maxLength={50} value={pay.seller_account} onChange={v => updatePay('seller_account', v)} /></label>
+                <label><span>支付流水号{requiredMark}</span><Input maxLength={50} value={pay.outer_pay_id} onChange={v => updatePay('outer_pay_id', v)} /></label>
+                <label><span>付款账号（客户）{requiredMark}</span><Input maxLength={200} value={pay.buyer_account} onChange={v => updatePay('buyer_account', v)} /></label>
+                <label><span>收款账号（公司）{requiredMark}</span><Input maxLength={50} value={pay.seller_account} onChange={v => updatePay('seller_account', v)} /></label>
                 {pay.amount && (!paid || paid > Number(data.pay_amount)) && <small role="alert">金额须大于零、最多两位小数且不超过应付金额</small>}
               </fieldset>}
           </>}
@@ -298,7 +324,7 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
               <div className="qo-line">运费<span>{formatMoney(data.freight, 'CNY')}</span></div>
               <div className="qo-line qo-total">聚水潭应付<strong>{formatMoney(data.pay_amount, 'CNY')}</strong></div>
               {!!data.shops.length && <div className="qo-payment">
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}><strong>付款方式</strong>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}><strong>付款方式{requiredMark}</strong>
                 <Checkbox disabled={mutation.isPending} checked={monthly}
                   onChange={e => { setMonthly(Boolean(e.target.checked)); setConfirmed(false) }}>月结（业务用）</Checkbox>
               </div>
@@ -308,6 +334,7 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
                 <Radio disabled={!data.quick_enabled} value="快速支付">快速支付（聚水潭登记已付）</Radio>
                 {!!data.manual_methods?.length && <Radio value="手工添加支付信息">手工添加支付信息</Radio>}
               </RadioGroup>
+              {!data.quick_enabled && <small>快速支付暂未开放，请选择其他付款方式。</small>}
               {quick && !manual &&
                 <div role="status">聚水潭将登记已付 {formatMoney(data.pay_amount, 'CNY')}，订单进入待审核状态{monthly && '，月结仍以财务收款标签为准'}</div>
               }
@@ -318,13 +345,15 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
           </div>
           {!!data.shops.length &&
             <div className="qo-actions">
-              <small>线上单号 CRM-Q{quoteId}-V{versionId}{data.cancelled_order_id && `-R${data.cancelled_order_id}`}　下单时间按提交时生成</small>
+              <div className="qo-submit-info">
+                {mutation.error && <div role="alert" className="qo-field-error">提交未确认，{mutation.error.message}</div>}
+                <div role="status" className="qo-submit-hint">{mutation.isPending ? '正在提交，请稍候' : submitHint}</div>
+                <small>线上单号 CRM-Q{quoteId}-V{versionId}{data.cancelled_order_id && `-R${data.cancelled_order_id}`}　下单时间按提交时生成</small>
+              </div>
               <>{payment && <Checkbox disabled={mutation.isPending || (manual && !manualReady)} checked={confirmed}
-                  onChange={e => setConfirmed(Boolean(e.target.checked))}>{manual ? '确认已收款并登记 ' + (paid ? formatMoney(pay.amount, 'CNY') : '') : quick ? '确认登记整单已付' : '确认按待付款提交'}</Checkbox>}
+                  onChange={e => setConfirmed(Boolean(e.target.checked))}>{manual ? '确认已收款并登记 ' + (paid ? formatMoney(pay.amount, 'CNY') : '') : quick ? '确认登记整单已付' : '确认按待付款提交'}{requiredMark}</Checkbox>}
                 <Button theme="solid" type="primary"
-                  disabled={(manual && !manualReady) || (quick && !data.quick_enabled) || profile.isFetching || preview.isFetching || !shop || !confirmed || !payment || !account.trim() ||
-                    (names.length > 0 && !names.includes(salesperson)) ||
-                    Object.values(receiver).some(v => !v.trim())}
+                  disabled={!!submitHint || mutation.isPending}
                   loading={mutation.isPending} onClick={() => mutation.mutate()}>提交到聚水潭</Button></>
             </div>
           }
