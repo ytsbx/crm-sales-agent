@@ -327,6 +327,13 @@ async def test_distribution_tab(board):
     later = await read_orders(session, tomorrow, tomorrow, 1, None, owner_ids=None, sort='newest',
                               shipped_only=True, distribution=True)
     assert later['count'] == 0
+    async def all_dates(term=None, **kw):
+        return await read_orders(session, None, None, 1, term, owner_ids=None, sort='newest',
+                                 shipped_only=True, **kw)
+    assert (await all_dates(distribution=True))['count'] == 4
+    assert (await all_dates('CYJ2', distribution=True))['count'] == 3
+    assert (await all_dates('3', business_only=True))['total'] == 1
+    assert (await all_dates('999999', business_only=True))['total'] == 0
     await upsert_shipment(session, dict(outbound(7, 40), o_id=2, order_type='供销Plus',
                                       drp_co_id_from='999'), now=NOW)
     db.commit()
