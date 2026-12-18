@@ -12,9 +12,9 @@ async function verify(page) {
   if (await visible(page.getByText(/订购到期或即将到期店铺\/异常提醒/),4500)) await page.mouse.click(1172,162)
   if (await visible(page.getByText('点击Logo图标，可快速搜索菜单！'),1000)) await page.mouse.click(347,36)
   await page.mouse.click(30,82)
-  for(let n=0;n<40;n++) {
+  for(let n=0;n<90;n++) {
     if((await Promise.all(page.frames().map(f=>f.getByText('订单操作',{exact:true}).first().isVisible().catch(()=>false)))).some(Boolean)) break
-    if(n===39) throw Error('未找到订单菜单')
+    if(n===89) throw Error('未找到订单菜单')
     await page.waitForTimeout(250)
   }
   await page.mouse.click(121,67)
@@ -32,29 +32,36 @@ async function verify(page) {
           if (await check(name).isChecked()!==required.includes(name)) return false
         return true
       }
-      const find=async()=> {
-        const found=[]
-        for(const id of ids) {
-          const cell=frame.getByText(id,{exact:true})
-          if(await cell.count()!==1 || !await cell.isVisible()) continue
-          const row=cell.locator('xpath=ancestor::tr[1]')
-          if(await row.getByText(/^供销(?:\+|Plus)?$/i).isVisible()) found.push(id)
+      // 查询条件和订单表在不同框架，聚水潭使用虚拟行而非 tr。
+      const readGrid = (grid, mark=false) => grid.evaluate(({ids,mark})=>{
+        const cells=[...document.querySelectorAll('._jt_row ._jt_cell_o_id .o_id')]
+          .filter(el=>el.getClientRects().length)
+        if(mark){
+          for(const el of cells) el.dataset.crmPreviousOrder=el.innerText.trim()
+          return []
         }
-        return found
-      }
+        const counts=[...document.body.innerText.matchAll(/总共\s*1\s*页\s*(\d+)\s*条记录/g)]
+        if(counts.length!==1 || !cells.length || cells.length!==Number(counts[0][1])) return []
+        const hits=[]
+        for(const el of cells){
+          const id=el.innerText.trim()
+          if(el.dataset.crmPreviousOrder===id || !ids.includes(id) || hits.includes(id)) return []
+          const cell=el.closest('._jt_cell_o_id')
+          if(!/供销(?:Plus|\+)?/i.test(cell.innerText)) return []
+          hits.push(id)
+        }
+        return hits
+      },{ids,mark}).catch(()=>[])
       await filter.fill(ids.join(','))
       for(const name of required) await check(name).check()
       if(!await valid()) throw Error('筛选条件无效')
       // Exclude stale rows until the previous grid has been replaced.
-      const before=await frame.getByText(new RegExp('^(?:'+ids.join('|')+')$')).elementHandles()
-      await role(frame,'button','组合查询').click()
+      await Promise.all(page.frames().map(grid=>readGrid(grid,true)))
+      await filter.press('Enter')
       for(let n=0;n<40;n++) {
         await page.waitForTimeout(350)
-        if ((await Promise.all(before.map(el=>el.evaluate(e=>e.isConnected)))).some(Boolean)) continue
-        const count=await frame.getByText(/总共\s*1\s*页\s*\d+\s*条记录/).first().innerText({timeout:1000}).catch(()=>'')
-        if(!count) continue
-        const hits=await find()
-        if(hits.length && hits.length===Number(count.match(/(\d+)\s*条记录/)[1]) && await valid()) return hits
+        const results=(await Promise.all(page.frames().map(grid=>readGrid(grid)))).filter(ids=>ids.length)
+        if(results.length===1 && await valid()) return results[0]
       }
       return []
     }
@@ -70,4 +77,4 @@ async function verify(page) {
     page.setDefaultTimeout(12000)
     console.log(JSON.stringify(await verify(page)))
   } finally {await ctx.close()}
-})().catch(()=>{console.error('供销订单网页筛选核验失败');process.exitCode=1})
+})().catch(e=>{console.error(e.message==='登录已失效'?'登录已失效':'供销订单网页筛选核验失败');process.exitCode=1})
