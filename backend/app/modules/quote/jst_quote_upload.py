@@ -12,6 +12,8 @@ import sys
 ROOT = Path("/opt/jst-erp-bridge")
 SHOPS = Path("/etc/crm-jst-writer/shops")
 METHOD = "jushuitan.orders.upload"
+CANCEL_METHOD = "jushuitan.orders.cancel"
+ORDER_REFERENCE = r"CRM-Q([1-9][0-9]{0,17})-V([1-9][0-9]{0,17})(?:-R[1-9][0-9]{0,17})?"
 QUICK_ACCOUNT = "未知"
 # ERP 手工下单下拉，2026-12-18。未指定时省略 lc_id。
 CARRIERS = {
@@ -83,7 +85,7 @@ def validate(payload, shops):
     if set(order) - {"receiver_mobile", "receiver_zip", "buyer_message", "node", "lc_id", "shop_buyer_id", "pay", "labels", "creator_name"} != ORDER_FIELDS:
         raise ValueError("Unsupported order fields")
     reference = order["so_id"]
-    if (not isinstance(reference, str) or not re.fullmatch(r"CRM-Q[1-9][0-9]{0,17}-V[1-9][0-9]{0,17}", reference)
+    if (not isinstance(reference, str) or not re.fullmatch(ORDER_REFERENCE, reference)
 
             or type(order["shop_id"]) is not int or str(order["shop_id"]) not in shops):
         raise ValueError("Unsupported quotation order")
@@ -110,9 +112,21 @@ def validate(payload, shops):
         raise ValueError("Invalid quotation items")
 
 
+def validate_cancel(payload, shops):
+    rows = json.loads(payload)
+    if not isinstance(rows, list) or len(rows) != 1:
+        raise ValueError("Expected one order")
+    order = rows[0]
+    if (not isinstance(order, dict) or set(order) != {"shop_id", "so_id"}
+            or type(order["shop_id"]) is not int or str(order["shop_id"]) not in shops
+            or not isinstance(order["so_id"], str) or not re.fullmatch(ORDER_REFERENCE, order["so_id"])):
+        raise ValueError("Unsupported cancellation")
+
+
 def main():
     # The SSH key is forced to this script. Probe sends no order content.
     command = os.environ.get("SSH_ORIGINAL_COMMAND")
+    method = METHOD
     if command == "probe":
         payload = b"[]"
     elif command == "write":
@@ -125,6 +139,14 @@ def main():
             flag = "quick-pay-enabled" if pay["payment"] == "快速支付" else "manual-pay-enabled"
             if not SHOPS.with_name(flag).is_file():
                 raise ValueError("Payment disabled")
+    elif command == "cancel":
+        if not SHOPS.with_name("cancel-enabled").is_file():
+            raise ValueError("Cancellation disabled")
+        payload = sys.stdin.buffer.read(1025)
+        if len(payload) > 1024:
+            raise ValueError("Request too large")
+        validate_cancel(payload, set(SHOPS.read_text().split()))
+        method = CANCEL_METHOD
     else:
         raise ValueError("Unsupported command")
     sys.path.insert(0, str(ROOT))
@@ -134,7 +156,7 @@ def main():
 
         client = JSTClient(db=None)
         response = client._client.post(
-            client.OPEN_GATEWAY, params=client._build_common_params(METHOD),
+            client.OPEN_GATEWAY, params=client._build_common_params(method),
             content=payload, headers={"Content-Type": "application/json"}, timeout=16,
         )
         response.raise_for_status()

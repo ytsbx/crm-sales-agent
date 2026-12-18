@@ -17,6 +17,7 @@ type Receipt = { manual_amount?: string; manual_method?: string; so_id: string; 
 type Preview = {
   customer_id: number
   specs?: (string | null)[]
+  cancelled_order_id?: string | null
   items: { name?: string; sku_id: string; qty: number; price: string; amount: string }[]
   tax_in_price?: boolean
   pay_amount: string
@@ -309,7 +310,7 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
           </div>
           {!!data.shops.length &&
             <div className="qo-actions">
-              <small>线上单号 CRM-Q{quoteId}-V{versionId}　下单时间按提交时生成</small>
+              <small>线上单号 CRM-Q{quoteId}-V{versionId}{data.cancelled_order_id && `-R${data.cancelled_order_id}`}　下单时间按提交时生成</small>
               <>{payment && <Checkbox disabled={mutation.isPending || (manual && !manualReady)} checked={confirmed}
                   onChange={e => setConfirmed(Boolean(e.target.checked))}>{manual ? '确认已收款并登记 ' + (paid ? formatMoney(pay.amount, 'CNY') : '') : quick ? '确认登记整单已付' : '确认按待付款提交'}</Checkbox>}
                 <Button theme="solid" type="primary"

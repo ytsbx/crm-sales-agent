@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select, text
+from sqlalchemy import String, select, text
 from app.modules.order.jst_order_read import payment_digest
 
 from app.core.data_scope import scoped_owner_ids
@@ -25,12 +25,15 @@ from app.modules.order.jst_order_store import JstOrder, read_page
 from app.modules.customer.model import Customer
 from app.modules.user.model import User
 from .tax import goods_tax, inclusive_price
-from .jst_quote_upload import CARRIERS, QUICK_ACCOUNT, MANUAL_METHODS, validate_manual
+from .jst_quote_upload import CARRIERS, QUICK_ACCOUNT, MANUAL_METHODS, ORDER_REFERENCE, validate_manual
 from . import service
 from .model import QuoteVersion
 
 RESERVED = "jst_order_submission_reserved"
 VERIFIED = "jst_order_submission_verified"
+CANCELLED = "jst_order_submission_cancelled"
+CANCEL = "/open/jushuitan/orders/cancel"
+CANCEL_STATUSES = {"Cancelled", "Delete"}
 UPLOAD = "/open/jushuitan/orders/upload"
 
 
@@ -114,15 +117,21 @@ async def history(session, quote_id, action):
 async def confirmed_order_ids(session, quote_versions):
     if not quote_versions:
         return {}
-    rows = await session.execute(select(AuditLog.business_id, AuditLog.after_data).where(
+    rows = await session.execute(select(AuditLog.business_id, AuditLog.action, AuditLog.after_data).where(
         AuditLog.business_type == "quote",
         AuditLog.business_id.in_(quote_versions),
-        AuditLog.action == VERIFIED,
+        AuditLog.action.in_((VERIFIED, CANCELLED)),
     ).order_by(AuditLog.id.desc()))
     result = {}
-    for quote_id, record in rows:
-        if record and record.get("version_id") == quote_versions[quote_id] and record.get("order_id"):
-            result.setdefault(quote_id, str(record["order_id"]))
+    cancelled = set()
+    for quote_id, action, record in rows:
+        if not record or record.get("version_id") != quote_versions[quote_id] or not record.get("order_id"):
+            continue
+        order_id = str(record["order_id"])
+        if action == CANCELLED:
+            cancelled.add(order_id)
+        elif order_id not in cancelled:
+            result.setdefault(quote_id, order_id)
     return result
 
 
@@ -140,7 +149,94 @@ async def receipt_for_order(session, user, order_id):
     version = await service.get_visible_version(session, user, record["version_id"])
     if version.quote_id != quote_id:
         return None
-    return {**record, "quote_id": quote_id}
+    cancelled = await cancelled_receipt(session, quote_id, order_id)
+    can_cancel = (not cancelled and settings.jst_quote_cancel_enabled
+                  and await permitted_to_cancel(session, user, quote_id, record))
+    return {**record, "quote_id": quote_id, "cancelled": bool(cancelled), "can_cancel": bool(can_cancel)}
+
+
+async def cancelled_receipt(session, quote_id, order_id):
+    return await session.scalar(select(AuditLog.id).where(
+        AuditLog.business_type == "quote", AuditLog.business_id == quote_id,
+        AuditLog.action == CANCELLED, AuditLog.after_data["order_id"].as_string() == str(order_id),
+    ).limit(1))
+
+
+async def permitted_to_cancel(session, user, quote_id, receipt):
+    # Quote visibility is checked before evaluating this permission.
+    if set(user.roles).intersection({"sales_manager", "admin"}):
+        return True
+    if receipt.get("staff_name"):
+        owner_id = await session.scalar(select(JstSalesLink.user_id).where(
+            JstSalesLink.jst_name == receipt["staff_name"],
+        ))
+    else:
+        owner_id = await session.scalar(select(AuditLog.operator_id).where(
+            AuditLog.business_type == "quote", AuditLog.business_id == quote_id, AuditLog.action == RESERVED,
+            AuditLog.after_data["so_id"].as_string() == receipt["so_id"],
+        ).order_by(AuditLog.id.desc()).limit(1))
+    return owner_id == user.id
+
+
+async def latest_submission(session, quote_id):
+    event = (await session.execute(select(AuditLog.action, AuditLog.after_data).where(
+        AuditLog.business_type == "quote", AuditLog.business_id == quote_id,
+        AuditLog.action.in_((RESERVED, VERIFIED, CANCELLED)),
+    ).order_by(AuditLog.id.desc()).limit(1))).one_or_none()
+    return event if event is not None else (None, None)
+
+
+async def cancellation_source(receipt):
+    try:
+        page = await read_page({"so_ids": [receipt["so_id"]], "page_index": 1, "page_size": 20})
+    except (ValueError, OSError, TimeoutError):
+        raise AppError(ErrorCode.EXTERNAL_ERROR, "聚水潭订单状态暂不可核对，请稍后再查", 502) from None
+    rows = [row for row in page["items"] if str(row.get("shop_id")) == str(receipt["shop_id"])
+            and row.get("online_order_no") == receipt["so_id"]]
+    require(not page["has_next"] and len(rows) == 1
+            and str(rows[0].get("order_id")) == str(receipt["order_id"]),
+            "聚水潭原单关系尚未核实，请查看原单")
+    return rows[0]
+
+
+async def cancel_order(session, user, order_id):
+    require(settings.jst_quote_cancel_enabled, "聚水潭订单取消尚未启用")
+    receipt = await receipt_for_order(session, user, order_id)
+    if not receipt:
+        raise AppError(ErrorCode.NOT_FOUND, "未找到可见的 CRM 下单回执", 404)
+    quote_id = receipt["quote_id"]
+    await service.get_visible_quote(session, user, quote_id, for_update=True)
+    if not await permitted_to_cancel(session, user, quote_id, receipt):
+        raise AppError(ErrorCode.DATA_SCOPE_DENIED, "仅该单业务员或管理范围内的主管可取消", 403)
+    if await cancelled_receipt(session, quote_id, order_id):
+        return {"order_id": str(order_id), "status": "Cancelled"}
+    action, active = await latest_submission(session, quote_id)
+    require(action == VERIFIED and active and str(active["order_id"]) == str(order_id),
+            "此订单已不是当前有效订单，请回查原单")
+    require(str(receipt["shop_id"]) in configured_shops(), "此店铺未授权取消")
+    require(not await session.scalar(select(JstShipment.id).where(
+        (JstShipment.o_id == order_id) | (JstShipment.so_id == receipt["so_id"]),
+        JstShipment.status == "Confirmed",
+    ).limit(1)), "订单已有确认出库记录，请在聚水潭处理")
+    row = await cancellation_source(receipt)
+    require(not row.get("is_split") and not row.get("is_merge") and not row.get("original_order_id"),
+            "拆合单请在聚水潭处理")
+    if row.get("status") not in CANCEL_STATUSES:
+        require(row.get("status") == "WaitPay" and row.get("paid_amount") is not None
+                and Decimal(row["paid_amount"]) == 0 and not row.get("paid_at")
+                and not row.get("invalid_payment_fields") and not row.get("unsupported_currency"),
+                "仅可取消未收款、未出库的待付款订单")
+        try:
+            await gateway(CANCEL, [{"shop_id": int(receipt["shop_id"]), "so_id": receipt["so_id"]}])
+        except (AppError, OSError):
+            pass
+        row = await cancellation_source(receipt)
+    require(row.get("status") in CANCEL_STATUSES, "聚水潭尚未确认取消，请回查原单")
+    await write_audit(session, operator_id=user.id, action=CANCELLED, business_type="quote",
+                      business_id=quote_id, after={"order_id": str(order_id), "version_id": receipt["version_id"],
+                                                  "so_id": receipt["so_id"]})
+    await session.commit()
+    return {"order_id": str(order_id), "status": row["status"]}
 
 
 async def prepare(session, user, quote_id, version_id):
@@ -217,7 +313,10 @@ async def buyer_accounts(session, user, customer_id, shops):
 
 async def preview(session, user, quote_id, version_id):
     quote, data = await prepare(session, user, quote_id, version_id)
-    record = await history(session, quote_id, VERIFIED) or await history(session, quote_id, RESERVED)
+    action, record = await latest_submission(session, quote_id)
+    cancelled_order_id = record["order_id"] if action == CANCELLED else None
+    if cancelled_order_id:
+        record = None
     shops = [
         {"id": key, "name": settings.jst_quote_write_shop_names.get(key, "").strip() or None}
         for key in sorted(configured_shops())
@@ -237,8 +336,10 @@ async def preview(session, user, quote_id, version_id):
             "staff_display": {name: display for name, (_, display) in staff.items()},
             "default_staff_name": owner_names[0] if len(owner_names) == 1 else None,
             "carriers": CARRIERS, "shops": shops, "record": record, "customer_id": quote.customer_id,
+            "cancelled_order_id": cancelled_order_id,
             "fingerprint": sha256(exact_json_dumps({
-                "quote_id": quote.id, "version_id": version_id, "customer_id": quote.customer_id, "owner": quote.owner_id, "staff": staff, **data,
+                "quote_id": quote.id, "version_id": version_id, "customer_id": quote.customer_id,
+                "owner": quote.owner_id, "staff": staff, "cancelled_order_id": cancelled_order_id, **data,
             }).encode()).hexdigest()}
 
 
@@ -309,10 +410,17 @@ async def submit(session, user, quote_id, version_id, form):
             and form.confirm_manual == (form.manual_payment is not None), "请确认一种付款方式")
     if form.confirm_quick:
         require(settings.jst_quote_quick_pay_enabled, "快速支付尚未启用")
-    require(not await session.scalar(select(JstOrder.order_id).where(
-        JstOrder.quote_version_id == version_id).limit(1)), "当前报价已关联聚水潭订单")
+    linked_order = await session.scalar(select(JstOrder.order_id).where(
+        JstOrder.quote_version_id == version_id,
+        ~JstOrder.order_id.cast(String).in_(select(AuditLog.after_data["order_id"].as_string()).where(
+            AuditLog.business_type == "quote", AuditLog.business_id == quote_id, AuditLog.action == CANCELLED,
+        )),
+    ).limit(1))
+    require(linked_order is None, "当前报价已关联聚水潭订单")
     require(os.access(settings.jst_quote_writer_python, os.X_OK), "聚水潭写单服务尚未就绪")
     so_id = f"CRM-Q{quote_id}-V{version_id}"
+    if data.get("cancelled_order_id"):
+        so_id += f"-R{data['cancelled_order_id']}"
     stamp = datetime.now(BUSINESS_TZ).strftime("%Y-%m-%d %H:%M:%S")
     order = dict(so_id=so_id, shop_id=int(form.shop_id), order_date=stamp, shop_modified=stamp,
                  shop_status="WAIT_BUYER_PAY",
@@ -394,10 +502,13 @@ async def submit(session, user, quote_id, version_id, form):
 
 async def verified_link(session, so_id, shop_id, order_id):
     """Match only the exact returned order, shop and CRM reference."""
-    match = re.fullmatch(r"CRM-Q([1-9][0-9]{0,17})-V([1-9][0-9]{0,17})", str(so_id or ""))
+    match = re.fullmatch(ORDER_REFERENCE, str(so_id or ""))
     if not match:
         return None
-    record = await history(session, int(match[1]), VERIFIED)
+    record = await session.scalar(select(AuditLog.after_data).where(
+        AuditLog.business_type == "quote", AuditLog.business_id == int(match[1]), AuditLog.action == VERIFIED,
+        AuditLog.after_data["so_id"].as_string() == so_id,
+    ).order_by(AuditLog.id.desc()).limit(1))
     if (not record or record["so_id"] != so_id or record["version_id"] != int(match[2])
             or str(record["shop_id"]) != str(shop_id) or str(record["order_id"]) != str(order_id)):
         return None

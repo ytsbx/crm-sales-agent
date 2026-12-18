@@ -1,7 +1,7 @@
 import { usePermissions } from '../../shared/hooks/permissions'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
-import { Banner, Button, Table } from '@douyinfe/semi-ui'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Banner, Button, Popconfirm, Table } from '@douyinfe/semi-ui'
 
 import './jst-orders.css'
 import { useJstReceivables } from './JstReceivables'
@@ -98,6 +98,7 @@ interface Detail {
   has_order_snapshot: boolean
   submission_receipt?: boolean
   source_quote_id?: number
+  can_cancel?: boolean
   order_snapshot_restricted?: boolean
   shop: string | null
   status: string | null
@@ -160,6 +161,15 @@ export default function JstOrderDetailPage() {
     refetchOnWindowFocus: false,
   })
 
+  const queryClient = useQueryClient()
+  const cancelOrder = useMutation({
+    mutationFn: () => api.post(`/orders/jst/${orderId}/cancel`, {}),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ['jst-order-detail', orderId] })
+      void queryClient.invalidateQueries({ queryKey: ['quote-version'] })
+      void queryClient.invalidateQueries({ queryKey: ['quotes'] })
+    },
+  })
   const root = detail.data?.order_id
   const showPayment = Boolean(root && can('payment:view') && !detail.data?.order_snapshot_restricted && !detail.data?.submission_receipt)
   const bills = useJstReceivables(root ?? '', 1, showPayment)
@@ -183,9 +193,16 @@ export default function JstOrderDetailPage() {
       <PageHeader
         title={`聚水潭订单 ${order.order_id}`}
         subtitle={[order.shop, order.first_shipped_at && `首批出库 ${order.first_shipped_at}`].filter(Boolean).join(' · ')}
-        extra={<Button theme="light" onClick={() => navigate('/orders')}>返回订单中心</Button>}
+        extra={<div className="jst-order-actions">
+          {order.can_cancel && <Popconfirm title="取消聚水潭订单"
+            content="确认后将向聚水潭提交取消申请" onConfirm={() => cancelOrder.mutate()}>
+            <Button theme="outline" type="danger" loading={cancelOrder.isPending}>取消订单</Button>
+          </Popconfirm>}
+          <Button theme="light" onClick={() => navigate('/orders')}>返回订单中心</Button>
+        </div>}
       />
 
+      {cancelOrder.error && <Banner type="danger" description={cancelOrder.error.message} />}
       {order.service_parent && (
         <Banner fullMode={false} type="info" closeIcon={null} description={<>
           {order.service_parent.kind} · <Link to={`/orders/jst/${order.service_parent.original_id}`}>原订单 {order.service_parent.original_id}</Link>

@@ -1397,6 +1397,11 @@ export default function QuoteDetailPage() {
           return (
             <div className="quote-actions" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               {rendered}
+              {detailView === 'quote' && detail.cancelled_jst_order_id && (
+                can('order:view')
+                  ? <Link to={`/orders/jst/${detail.cancelled_jst_order_id}`}>已取消订单 {detail.cancelled_jst_order_id}</Link>
+                  : <span>已取消订单 {detail.cancelled_jst_order_id}</span>
+              )}
               {detailView === 'quote' && detail.submitted_jst_order_id && (
                 <>
                   <Tag color="green">已下单</Tag>

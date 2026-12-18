@@ -186,6 +186,7 @@ export interface ApprovalRecordRow {
 export type WithMasterWarnings<T> = T & { master_warnings?: string[] }
 
 export interface QuoteVersionDetail {
+  cancelled_jst_order_id?: string | null
   submitted_jst_order_id?: string | null
   has_active_order?: boolean
   has_order_history?: boolean

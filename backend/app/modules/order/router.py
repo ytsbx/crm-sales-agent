@@ -508,6 +508,17 @@ async def list_jst_orders(
     return ok(result)
 
 
+@jst_router.post("/orders/jst/{jst_order_id}/cancel")
+async def cancel_crm_submitted_jst_order(
+    jst_order_id: int,
+    user: CurrentUser = Depends(require_permission("order:view")),
+    session: AsyncSession = Depends(get_db),
+):
+    from app.modules.quote.jst_order_submit import cancel_order
+
+    return ok(await cancel_order(session, user, jst_order_id))
+
+
 @jst_router.get("/orders/jst/{jst_order_id}")
 async def get_jst_order_detail(
     jst_order_id: int,
@@ -556,7 +567,8 @@ async def get_jst_order_detail(
             "order_id": str(jst_order_id),
             "online_order_no": receipt["so_id"],
             "shop": settings.jst_quote_write_shop_names.get(str(receipt["shop_id"])),
-            "status": payload.get("status"),
+            "status": "Cancelled" if receipt["cancelled"] else payload.get("status"),
+            "can_cancel": receipt["can_cancel"] and payload.get("status") in (None, "WaitPay"),
             "amount": payload.get("amount") or receipt["pay_amount"],
             "paid_amount": payload.get("paid_amount"),
             "customer_name": customer.name if customer and customer.deleted_at is None else None,
