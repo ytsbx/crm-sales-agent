@@ -10,7 +10,7 @@ import { AppPagination } from '../../shared/components/AppPagination'
 type Totals = { net: string | null; refund: string; gross: string | null }
 type Order = Totals & { id: string; date: string; batches: number }
 type Distributor = Totals & { code: string | null; name: string; orders: Order[] }
-type Params = { date_from: string; date_to: string; keyword?: string; page: number; page_size: number; mine: boolean; include_cancelled: boolean }
+type Params = { date_from?: string; date_to?: string; keyword?: string; page: number; page_size: number; mine: boolean; include_cancelled: boolean }
 function money(value: string | null) {
   return value == null
     ? <Tooltip content="销售金额、成本或实际运费尚未核齐"><span className="drp-muted">待核实</span></Tooltip>
@@ -60,7 +60,7 @@ export default function DistributorOrders({params, change, resize}: {
     <SideSheet visible={Boolean(active)} onCancel={() => setSelected(undefined)}
       width={Math.min(560,window.innerWidth)} title={active?.name}>
       {active && <div className="drp-detail">
-        <div className="drp-muted">{active.code && <>编号 {active.code} · </>}{params.date_from} 至 {params.date_to}</div>
+        <div className="drp-muted">{active.code && <>编号 {active.code} · </>}{params.date_from ? `${params.date_from} 至 ${params.date_to}` : '全部日期'}</div>
         <div className="drp-summary">
           <div>销售净额<strong>{money(active.net)}</strong></div>
           <div>退款<strong>{money(active.refund)}</strong></div>

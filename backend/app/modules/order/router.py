@@ -328,9 +328,16 @@ async def refresh_status(
     return ok(result, "状态已同步" if result["changed"] else "状态没有变化")
 
 
+def _validate_order_dates(start: date | None, end: date | None):
+    if start is None and end is None:
+        return
+    if start is None or end is None or start > end or end == date.max:
+        raise AppError(ErrorCode.PARAM_ERROR, "请选择有效的首批出库日期区间", 422)
+
+
 @jst_router.get("/orders/distributors")
 async def distribution_orders(
-    date_from: date, date_to: date, page: int = Query(1, ge=1),
+    date_from: date | None = None, date_to: date | None = None, page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     keyword: str | None = Query(None, max_length=100),
     mine: bool = False, include_cancelled: bool = False,
@@ -338,8 +345,7 @@ async def distribution_orders(
     session: AsyncSession = Depends(get_db),
 ):
     from app.modules.order.jst_order_store import read_orders
-    if date_from > date_to or date_to == date.max:
-        raise AppError(ErrorCode.PARAM_ERROR, "请选择有效的首批出库日期区间", 422)
+    _validate_order_dates(date_from, date_to)
     owners = await scoped_owner_ids(session, user)
     if mine:
         owners = [user.id] if owners is None or user.id in owners else []
@@ -350,8 +356,8 @@ async def distribution_orders(
 
 @jst_router.get("/orders/jst")
 async def list_jst_orders(
-    date_from: date,
-    date_to: date,
+    date_from: date | None = None,
+    date_to: date | None = None,
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     online_no: str | None = Query(None, min_length=1, max_length=100),
@@ -368,8 +374,7 @@ async def list_jst_orders(
     from app.modules.shipment.service import order_link_map, resolve_customer
     from app.modules.user.model import User
 
-    if date_from > date_to or date_to == date.max:
-        raise AppError(ErrorCode.PARAM_ERROR, "请选择有效的首批出库日期区间", 422)
+    _validate_order_dates(date_from, date_to)
     # 打开订单中心时顺手补一次聚水潭最新状态；后台跑，不拖慢本次列表
     from app.modules.order.jst_order_sync import maybe_refresh_in_background
     maybe_refresh_in_background()

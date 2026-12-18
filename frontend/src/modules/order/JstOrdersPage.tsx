@@ -7,7 +7,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import './jst-orders.css'
 
-import { formatBeijingDate } from '../../shared/beijing-time'
 import { api } from '../../shared/api/client'
 import { AppPagination, useRememberedPageSize } from '../../shared/components/AppPagination'
 import { listCustomers } from '../../shared/api/customer'
@@ -147,11 +146,8 @@ function ShippedProducts({ goods }: { goods: JstOrder['confirmed_goods'] }) {
 export default function JstOrdersPage() {
   const currentUser = useAuthStore((state) => state.user)
   const scope = currentUser?.data_scope
-  const today = formatBeijingDate(new Date())
-  const yesterday = formatBeijingDate(new Date(Date.now() - 86_400_000))
-  const [range, setRange] = useState<[string, string] | null>([yesterday, today])
   const [onlineNo, setOnlineNo] = useState('')
-  const [filters, setFilters] = useState({ date_from: yesterday, date_to: today, online_no: '' })
+  const [filters, setFilters] = useState<{date_from?: string; date_to?: string; online_no: string}>({online_no: ''})
   const [distribution, setDistribution] = useState(false)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useRememberedPageSize()
@@ -196,19 +192,20 @@ export default function JstOrdersPage() {
   })
   // 输入即查：停止输入 300ms 后自动查询，日期区间变更同样立即生效
   useEffect(() => {
-    if (!range) return
-    const [date_from, date_to] = range
     const online_no = onlineNo.trim()
+    if (online_no === filters.online_no) return
     const timer = setTimeout(() => {
-      setFilters((prev) =>
-        prev.date_from === date_from && prev.date_to === date_to && prev.online_no === online_no
-          ? prev
-          : { date_from, date_to, online_no },
-      )
+      setFilters(prev => ({ ...prev, online_no }))
       setPage(1)
     }, 300)
     return () => clearTimeout(timer)
-  }, [onlineNo, range])
+  }, [onlineNo, filters.online_no])
+
+  function applyDates(date_from?: string, date_to?: string) {
+    setFilters({date_from, date_to, online_no: onlineNo.trim()})
+    setSelectedKeys([])
+    setPage(1)
+  }
 
   const preview = useCustomerClaim((claimRows ?? []).flatMap(row => claimableBatches(row).map(batch => batch.id)))
 
@@ -284,8 +281,7 @@ export default function JstOrdersPage() {
         <form className="jst-orders-filters"
           onSubmit={(event) => {
             event.preventDefault()
-            if (!range || orders.isFetching) return
-            const [date_from, date_to] = range
+            const {date_from, date_to} = filters
             const online_no = onlineNo.trim()
             const next = { date_from, date_to, online_no }
             if (page === 1 && date_from === filters.date_from && date_to === filters.date_to && online_no === filters.online_no) {
@@ -297,12 +293,14 @@ export default function JstOrdersPage() {
           }}>
           <div className="jst-orders-filter-field jst-orders-filter-date">
             <span id="jst-order-date-label">首批出库日期</span>
-            <DatePicker type="dateRange" value={range ?? undefined} aria-labelledby="jst-order-date-label"
+            <DatePicker type="dateRange" showClear placeholder={['不限开始日期', '不限结束日期']}
+              value={filters.date_from && filters.date_to ? [filters.date_from, filters.date_to] : []}
+              aria-labelledby="jst-order-date-label" onClear={() => applyDates()}
               onChange={(_, value) => {
-                if (Array.isArray(value) && typeof value[0] === 'string' && typeof value[1] === 'string' && value[0] && value[1]) {
-                  setRange([value[0], value[1]])
-                }
-                else setRange(null)
+                const [from, to] = Array.isArray(value) ? value : []
+                if ((from || to) && (!from || !to)) return
+                if (from instanceof Date || to instanceof Date) return
+                applyDates(from || undefined, to || undefined)
               }} />
           </div>
           <div className="jst-orders-filter-field">
@@ -310,7 +308,7 @@ export default function JstOrdersPage() {
             <Input id="jst-order-search" value={onlineNo} onChange={setOnlineNo}
               maxLength={100} placeholder={distribution ? '分销商名称 / 编号 / 原订单号' : '订单号 / 收件人 / 分销商 / 店铺 / 业务员'} showClear />
           </div>
-          <Button htmlType="submit" type="primary" theme="light" loading={orders.isFetching} disabled={!range}>查询</Button>
+          <Button htmlType="submit" type="primary" theme="light" loading={orders.isFetching}>查询</Button>
           <Checkbox checked={scope === 'self' || mine} disabled={scope === 'self'}
             onChange={(event) => { setMine(!!event.target.checked); setPage(1) }}>只看我的</Checkbox>
           <Checkbox checked={includeCancelled}
