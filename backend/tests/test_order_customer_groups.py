@@ -77,11 +77,21 @@ async def test_customer_margin_separates_goods_and_freight(board, monkeypatch):
         item, = result["items"]
         return item
 
+    async def overview(key=None, owners=None):
+        return await read_orders(session, None, None, 1, None, owner_ids=owners, sort="newest",
+                                 shipped_only=True, group_view="all", group_key=key,
+                                 summary_only=True, page_size=1)
+
+    totals = await overview()
+    assert totals["refund"] == "20" and totals["net"] == "100" and totals["product_gross"] == "60"
+    assert (await overview(owners=[]))["net"] == "0"
+    assert (await overview("buyer:other"))["items"] == []
     item = await summary()
     assert item["refund"] == "20" and item["product_gross"] == "60"
     assert item["gross"] is None and item["missing_freight"] == 1
     fees[1] = Decimal("7.50")
     item = await summary()
+    assert (await overview("buyer:same"))["items"][0]["freight"] == "7.50"
     assert item["gross"] == "52.50" and item["product_gross"] == "60"
     costs[1] = None
     item = await summary()
@@ -89,4 +99,6 @@ async def test_customer_margin_separates_goods_and_freight(board, monkeypatch):
     costs[1] = Decimal("40")
     sales[2] = None
     item = await summary()
+    partial = await overview()
+    assert partial["net"] == "80" and partial["net_missing"] == partial["product_gross_missing"] == 1
     assert item["net"] is item["product_gross"] is item["gross"] is None

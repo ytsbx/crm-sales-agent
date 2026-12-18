@@ -120,6 +120,7 @@ async def calculate_groups(session, selected, owners, cancelled, refresh_roots=N
                 refund=str(sum(refunds.get(s.id, Decimal(0)) for s in rows))))
             if 'missing_cost' in group:
                 group['orders'][-1]['product_gross'] = None if product_gross is None else str(product_gross)
+                group['orders'][-1]['freight'] = None if None in freight else str(sum(freight))
                 group['missing_cost'] += goods.count(None)
                 group['missing_freight'] += freight.count(None)
             if refresh_roots is not None:
@@ -137,6 +138,7 @@ def summarize(groups, page, size, summary_only, count):
         if summary_only:
             rows = item.pop('orders')
             if 'latest_order' in item:
+                item['freight'] = total(rows, 'freight')
                 item['product_gross'] = total(rows, 'product_gross')
                 item.update(batch_count=sum(r['batches'] for r in rows),
                             refund_count=sum(Decimal(r['refund']) != 0 for r in rows))
@@ -144,7 +146,27 @@ def summarize(groups, page, size, summary_only, count):
     return dict(items=items, total=len(groups), count=count)
 
 
-async def customer_listing(session, listing, batches, view, key, owners, cancelled, page, size):
+async def customer_overview(session, roots, owners, cancelled):
+    # Use the same original orders as the list, independently of its pagination.
+    ids = (await session.scalars(select(roots.c.record_id))).all()
+    result = {}
+    for field in ('net', 'refund', 'product_gross'):
+        result[field] = Decimal(0)
+        result[field + '_missing'] = 0
+    for pos in range(0, len(ids), 2000):
+        chunk = ids[pos:pos + 2000]
+        bucket = dict(orders=[], missing_cost=0, missing_freight=0)
+        await calculate_groups(session, dict.fromkeys(chunk, bucket), owners, cancelled)
+        for field in ('net', 'refund', 'product_gross'):
+            values = [Decimal(r[field]) for r in bucket['orders'] if r[field] is not None]
+            result[field] += sum(values)
+            result[field + '_missing'] += len(chunk) - len(values)
+    for field in ('net', 'refund', 'product_gross'):
+        result[field] = None if ids and result[field + '_missing'] == len(ids) else str(result[field])
+    return result
+
+
+async def customer_listing(session, listing, batches, view, key, owners, cancelled, page, size, *, overview=False):
     """Group visible business roots without changing attribution or distribution rules."""
     from sqlalchemy import func, literal, case, cast, String
     from app.modules.customer.model import Customer
@@ -164,9 +186,13 @@ async def customer_listing(session, listing, batches, view, key, owners, cancell
     if view != 'all':
         grouped = grouped.having(single_customer if view == 'customers' else ~single_customer)
     if key is not None:
-        return grouped.having(code == key)
+        grouped = grouped.having(code == key)
+        if not overview:
+            return grouped
     roots = grouped.add_columns(code.label('code'), customer.label('customer'),
                                 func.max(b.account).label('account')).cte()
+    if overview and key is None:
+        return await customer_overview(session, roots, owners, cancelled)
     # Page by identity first. Only load orders for the displayed customers.
     accounts = select(roots.c.code, func.max(roots.c.ordered_at).label('latest'),
                       func.max(roots.c.record_id).label('tie')).group_by(roots.c.code)

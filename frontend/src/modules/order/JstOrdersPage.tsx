@@ -26,10 +26,20 @@ import { formatMoney, toTwoDecimals } from '../../shared/components/money'
 
 type CustomerGroup = {
   code: string; name: string; latest: string; count: number
-  product_gross?: string | null; missing_cost?: number; missing_freight?: number
+  freight?: string | null; product_gross?: string | null; missing_cost?: number; missing_freight?: number
   latest_order?: string; shop?: string; staff?: string
   batch_count?: number; refund_count?: number
   net: string | null; refund: string; gross: string | null
+}
+
+type Overview = {
+  net: string | null; refund: string | null; product_gross: string | null
+  net_missing: number; refund_missing: number; product_gross_missing: number
+}
+
+function marginRate(row: CustomerGroup) {
+  if (row.product_gross == null || Number(row.net) <= 0) return '—'
+  return (100 * Number(row.product_gross) / Number(row.net)).toFixed(1) + '%'
 }
 
 function groupMargin(row: CustomerGroup, actual: boolean) {
@@ -212,6 +222,30 @@ export default function JstOrdersPage() {
       '/orders/jst', params, {signal, timeout:60000}),
     retry:false, refetchOnWindowFocus:false,
   })
+  const overviewParams = {...params, page:1, page_size:1, group_overview:true}
+  const overview = useQuery({
+    enabled: !distribution && !group && !!groups.data?.count,
+    queryKey: ['jst-orders', 'overview', overviewParams],
+    queryFn: ({signal}) => api.get<Overview>('/orders/jst', overviewParams, {signal, timeout:60000}),
+    staleTime: 180000, retry:false, refetchOnWindowFocus:false,
+  })
+  const detailParams = {...overviewParams, group_key:group?.code}
+  const customerSummary = useQuery({
+    enabled: !distribution && !!group,
+    queryKey: ['jst-orders', 'customer-summary', detailParams],
+    queryFn: ({signal}) => api.get<{items:CustomerGroup[]}>('/orders/jst', detailParams, {signal, timeout:60000}),
+    retry:false, refetchOnWindowFocus:false,
+  })
+  const current = customerSummary.data?.items[0]
+  function metric(field: 'net' | 'refund' | 'product_gross') {
+    if (!groups.data?.count) return orderMoney('0')
+    if (!overview.data) return overview.isError
+      ? <Button size="small" theme="borderless" onClick={()=>void overview.refetch()}>重试</Button> : '计算中…'
+    const missing = overview.data[(field + '_missing') as 'net_missing' | 'refund_missing' | 'product_gross_missing']
+    const value = overview.data[field]
+    return <>{value == null ? '待核实' : orderMoney(value)}
+      {missing > 0 && <small>{missing} 单未计入</small>}</>
+  }
   const prepareClaim = useMutation({
     mutationFn: async (row: CustomerGroup) => {
       const result = await api.get<{items: JstOrder[]}>('/orders/jst', {
@@ -350,8 +384,8 @@ export default function JstOrdersPage() {
             const next = { date_from, date_to, online_no }
             if (page === 1 && date_from === filters.date_from && date_to === filters.date_to && online_no === filters.online_no) {
               if (distribution) void queryClient.invalidateQueries({queryKey:['jst-distributors']})
-              else if (group) void orders.refetch()
-              else void groups.refetch()
+              else if (group) { void orders.refetch(); void customerSummary.refetch() }
+              else { void groups.refetch(); if (groups.data?.count) void overview.refetch() }
             }
             setFilters(next)
             setPage(1)
@@ -390,39 +424,40 @@ export default function JstOrdersPage() {
           change={setPage} resize={size => {setPageSize(size); setPage(1)}} /> : <>
         {!group ? <>
           {groups.error && <Banner type="warning" description={groups.error.message} />}
-          {groups.data && <div className="drp-count">
-            共 <strong>{groups.data.total}</strong> {pending ? '组待认领买家' : ownership === 'all' ? '组客户及买家' : '家客户'} · <strong>{groups.data.count}</strong> 单
-            {pending && '　请核对买家账号后再认领，平台共用账号请先确认实际客户。'}
+          {groups.data && <div className="customer-overview">
+            <div>客户及买家（组）<strong>{groups.data.total.toLocaleString('zh-CN')}</strong></div>
+            <div>订单数<strong>{groups.data.count.toLocaleString('zh-CN')}</strong></div>
+            <div>销售净额<strong>{metric('net')}</strong></div>
+            <div>退款金额<strong>{metric('refund')}</strong></div>
+            <div>商品毛利<strong>{metric('product_gross')}</strong></div>
           </div>}
+          {pending && <p className="drp-muted">平台共用账号请先确认实际客户，再认领。</p>}
           <div className="customer-ledger">
             <Table<CustomerGroup> rowKey="code" loading={groups.isFetching} pagination={false}
               dataSource={groups.data?.items ?? []} empty={pending ? '暂无待认领客户' : '暂无符合条件的业务订单'}
               columns={[
                 {title:pending ? '买家账号' : '客户名称 / 买家账号',render:(_,row) =>
                   <button type="button" className="drp-name" onClick={()=>showGroup(row)}>
-                    <span><strong>{row.name}</strong>{!row.code.startsWith('customer:') &&
-                      <span className="jst-pending-badge">待认领</span>}</span>
+                    <strong>{row.name}</strong>
                     {row.code.startsWith('order:') && <small>单独核对 · 订单 {row.code.slice(6)}</small>}
                   </button>},
-                {title:'最近店铺 / 业务员',width:202,render:(_,row)=>
-                  <div className="customer-context">{row.shop || '店铺待确认'}<small>{row.staff || '业务员待确认'}</small></div>},
-                {title:'订单数',width:110,render:(_,row)=>
-                  <><strong>{row.count.toLocaleString('zh-CN')}</strong>{row.batch_count != null && <small>出库 {row.batch_count} 批</small>}</>},
-                {title:'销售净额',width:155,render:(_,row)=>row.net == null ? <span className="drp-muted">待核实</span> : <strong>{orderMoney(row.net)}</strong>},
-                {title:'退款',width:132,render:(_,row)=>row.refund_count === 0 ? <span className="drp-muted">无退款</span> :
-                  <>{orderMoney(row.refund)}{row.refund_count != null && <small>涉及 {row.refund_count} 单</small>}</>},
+                {title:'业务员',width:142,render:(_,row)=>row.staff || <span className="drp-muted">待确认</span>},
+                {title:'订单数',width:88,render:(_,row)=>row.count.toLocaleString('zh-CN')},
+                {title:'销售净额',width:155,render:(_,row)=>
+                  <>{row.net == null ? <span className="drp-muted">待核实</span> : <strong>{orderMoney(row.net)}</strong>}
+                    {Number(row.refund) > 0 && <small>已退 {orderMoney(row.refund)}</small>}</>},
                 {title:<Tooltip content="销售净额减去商品成本，尚未扣除运费"><span>商品毛利</span></Tooltip>,
-                  width:135,render:(_,row)=>groupMargin(row,false)},
-                {title:<Tooltip content="商品毛利减去实际运费，运费账单齐全后显示"><span>实际毛利</span></Tooltip>,
-                  width:135,render:(_,row)=>groupMargin(row,true)},
-                {title:'最近首批出库',width:148,render:(_,row)=>
-                  <>{row.latest}{row.latest_order && <small>单号 {row.latest_order}</small>}</>},
-                {title:'操作',width:176,render:(_,row)=>
+                  width:145,render:(_,row)=><>{groupMargin(row,false)}
+                    {Number(row.net)>0 && row.product_gross != null && Number(row.net)===Number(row.product_gross) &&
+                      <small>成本为 0</small>}</>},
+                {title:'商品毛利率',width:112,render:(_,row)=>marginRate(row)},
+                {title:'最近首批出库',width:130,render:(_,row)=>row.latest},
+                {title:'操作',width:146,render:(_,row)=>
                   <div className="jst-group-actions">
-                    {canClaim && row.code.startsWith('buyer:') && <Button theme="light" size="small"
+                    {canClaim && row.code.startsWith('buyer:') && <Button theme="borderless" size="small"
                       loading={prepareClaim.isPending && prepareClaim.variables?.code===row.code}
                       disabled={prepareClaim.isPending} onClick={()=>prepareClaim.mutate(row)}>认领</Button>}
-                    <Button theme="borderless" size="small" onClick={()=>showGroup(row)}>查看订单 →</Button>
+                    <Button theme="borderless" size="small" onClick={()=>showGroup(row)}>查看订单</Button>
                   </div>},
               ]} />
           </div>
@@ -438,6 +473,14 @@ export default function JstOrdersPage() {
             claimableBatches(orders.data.items[0]).length > 0 &&
             <Button size="small" theme="solid" onClick={()=>openClaim([orders.data!.items[0]])}>认领此买家</Button>}
         </div>
+        {customerSummary.isError && <Banner type="warning" description="客户金额汇总加载失败，请重新查询" />}
+        {current && <div className="customer-overview">
+          <div>最近店铺<strong>{current.shop || '待确认'}</strong></div>
+          <div>销售净额<strong>{orderMoney(current.net)}</strong></div>
+          <div>商品毛利<strong>{groupMargin(current,false)}</strong></div>
+          <div>实际运费<strong>{current.freight == null ? '待运费结算' : orderMoney(current.freight)}</strong></div>
+          <div>实际毛利<strong>{groupMargin(current,true)}</strong></div>
+        </div>}
         {orders.isError && <Banner type="warning" description={orders.error.message} />}
         {orders.data && <div className="jst-orders-meta">
           <span>共 <strong>{orders.data.total}</strong> 单</span>

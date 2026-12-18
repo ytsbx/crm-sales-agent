@@ -442,26 +442,31 @@
   gap: 10px;
 }
 .jst-group-heading { display:flex; align-items:center; gap:16px; padding:12px 0; border-bottom:1px solid var(--semi-color-border); }
-.jst-pending-badge {
-  display: inline-block;
-  margin-left: 8px;
-  padding: 1px 7px;
-  border-radius: 6px;
-  background: #fff2de;
-  color: #994600;
-  font-size: 12px;
-  white-space: nowrap;
-  vertical-align: middle;
-}
 .jst-group-actions { display:flex; align-items:center; justify-content:flex-end; gap:6px; white-space:nowrap; }
 
 .customer-ledger { overflow-x:auto; font-variant-numeric:tabular-nums; }
-.customer-ledger .semi-table { min-width:1390px; }
+.customer-ledger .semi-table { min-width:1120px; }
 .customer-ledger :is(th,td):nth-child(-n+2) { text-align:left !important; }
-.customer-ledger :is(th,td):nth-child(n+3):nth-child(-n+7) { text-align:right !important; white-space:nowrap; }
+.customer-ledger :is(th,td):nth-child(n+3):nth-child(-n+6) { text-align:right !important; white-space:nowrap; }
 .customer-ledger :is(th,td):last-child { text-align:right !important; }
 .customer-ledger .semi-table-row-cell { padding-block:12px; line-height:21px; }
 .customer-ledger small { display:block; color:var(--crm-text-3); font-size:12px; line-height:18px; margin-top:3px; }
 .customer-ledger .drp-name, .customer-context { overflow-wrap:anywhere; white-space:normal; }
 .customer-ledger .drp-name strong { font-size:14px; }
-.customer-ledger .jst-pending-badge { font-size:12px; font-weight:400; white-space:nowrap; }
+
+.jst-orders-filter-field:has([aria-label="客户归属"]) { flex-basis:128px; }
+.customer-overview {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(165px,1fr));
+  margin:4px 0 18px;
+  padding:16px 0;
+  gap:14px 0;
+  border:1px solid var(--semi-color-border);
+  background:var(--semi-color-fill-0);
+  border-radius:10px;
+}
+.customer-overview > div { padding:0 18px; font-size:13px; color:var(--crm-text-2); }
+.customer-overview > div + div { border-left:1px solid var(--semi-color-border); }
+.customer-overview strong { display:block; margin-top:6px; font-size:18px; color:var(--semi-color-text-0); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.customer-overview small { display:block; color:var(--crm-text-3); font-size:12px; font-weight:400; }
+.customer-ledger .jst-group-actions { gap:4px; }

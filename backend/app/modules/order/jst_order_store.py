@@ -414,8 +414,8 @@ async def read_orders(
         if group_view:
             from .distribution import customer_listing
             listing = await customer_listing(session, listing, batch_rows, group_view, group_key,
-                                             owner_ids, include_cancelled, page, page_size)
-            if group_key is None:
+                                             owner_ids, include_cancelled, page, page_size, overview=summary_only)
+            if group_key is None or summary_only:
                 return listing
     else:
         if assigned_ids is not None:
