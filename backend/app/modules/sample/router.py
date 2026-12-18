@@ -388,7 +388,8 @@ async def create_sample(
     # 落库前校验关联完整性（审查 C3-02）：以前"不存在的负责人"要到 flush 才炸成 500，
     # "已停用的负责人"更是直接 200 落库
     await _assert_active_owner(session, user, owner_id, "负责人")
-    source_context = {"dingtalk_oa": {"mode": "standalone", "fields": {}}}
+    source_context = ({"type": "direct_shipment"} if payload.direct_shipment
+                      else {"dingtalk_oa": {"mode": "standalone", "fields": {}}})
     if payload.owner_id is not None and owner_id != user.id:
         await _assert_sample_recipient(session, owner_id)
         source_context["handover_owner_id"] = owner_id
@@ -449,6 +450,8 @@ async def create_sample(
             drawing_version=item.drawing_version,
         )
 
+    if payload.direct_shipment:
+        await _submit_shipping(session, sample, payload.direct_shipment, user, request)
     await session.flush()
     await write_audit(
         session,
@@ -937,14 +940,14 @@ async def _require_ship_approved(session, sample):
     2. 所有样品：还要 CRM 审批中心里的寄样审批通过（管"寄不寄、谁收、运费谁出"）。
     OA 审批里没有寄样字段，不能拿它当寄样许可。
     """
-    await svc.require_shipping_items(session, sample.id)
-    if await svc.sample_is_custom(session, sample):
-        from app.modules.oa.business_gates import require_sample_approved
-
-        await require_sample_approved(session, sample)
     from app.modules.approval import sample_ship as ship_approval_service
 
     instance = await ship_approval_service.latest(session, sample.id)
+    lines = (instance.summary or {}).get("shipping_lines") if instance else None
+    await svc.require_shipment_details(session, sample, lines)
+    if not lines and await svc.sample_is_custom(session, sample):
+        from app.modules.oa.business_gates import require_sample_approved
+        await require_sample_approved(session, sample)
     if instance is None or instance.status != "approved":
         raise AppError(
             ErrorCode.STATUS_NOT_ALLOWED,
@@ -968,10 +971,21 @@ async def apply_ship_approval(
     所有样品都走这一道，OA 审批里没有寄样字段，不能拿它当寄样许可。
     驳回过可以改内容重新提交；审批中不能改，防止"批的和寄的不是同一份"。
     """
+    sample = await svc.get_visible_or_404(session, user, sample_id, for_update=True, allow_external_flow=True)
+    await _submit_shipping(session, sample, payload, user, request)
+    await session.commit()
+    after = await svc.detail(session, sample, user)
+    return ok(after, "寄样申请已提交，请在审批中心等待主管审批")
+
+
+async def _submit_shipping(session, sample, payload: SampleShipApprovalApply, user, request):
+    """新建现货寄样、已有样品寄送共用审批及审计，由调用方提交事务。"""
     from app.modules.approval import sample_ship as ship_approval_service
 
-    sample = await svc.get_visible_or_404(session, user, sample_id, for_update=True)
-    await svc.require_shipping_items(session, sample.id)
+    lines = [line.model_dump(mode="json") for line in payload.shipping_lines]
+    await svc.require_shipment_details(session, sample, lines)
+    if svc.has_sampling_flow(sample) and sample.status == "approved" and not sample.made_at:
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "请先登记制作完成，再申请寄样", 422)
     if await svc.sample_is_custom(session, sample) and sample.status == "pending":
         raise AppError(
             ErrorCode.STATUS_NOT_ALLOWED,
@@ -991,7 +1005,7 @@ async def apply_ship_approval(
         payer=payload.payer,
         carrier=payload.carrier,
         shipping_fee=payload.shipping_fee,
-        note=payload.note,
+        note=payload.note, shipping_lines=lines,
     )
     await write_audit(
         session,
@@ -1001,6 +1015,7 @@ async def apply_ship_approval(
         business_id=sample.id,
         after={
             "approval_id": instance.id,
+            "shipping_lines": lines,
             "recipient": payload.recipient.strip(),
             "payer": payload.payer,
             "carrier": payload.carrier,
@@ -1009,9 +1024,6 @@ async def apply_ship_approval(
         },
         ip=client_ip(request),
     )
-    await session.commit()
-    after = await svc.detail(session, sample, user)
-    return ok(after, "寄样申请已提交，请在审批中心等待主管审批")
 
 
 @router.post("/samples/{sample_id}/ship")

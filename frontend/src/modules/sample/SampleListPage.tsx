@@ -1,3 +1,4 @@
+import { newRequestKey } from '../../shared/api/requestKey'
 import { ProductChoice } from '../../shared/components/ProductChoice'
 import { costingTrial, CostingTrialLink } from '../quote/CostingTrialLink'
 import { skuLabel } from '../../shared/sku-label'
@@ -40,6 +41,7 @@ import { listSkusForPricing } from '../../shared/api/pricing'
 import {
   addSampleItem,
   applySampleShipApproval,
+  createSample,
   confirmSample,
   deleteSample,
   feedbackSample,
@@ -319,13 +321,13 @@ function MetaItem({ label, children }: { label: string; children: ReactNode }) {
 }
 
 function sampleNextStep(row: SampleRequestRow) {
-  const oa = (row.source_context as unknown as { dingtalk_oa?: { submitted?: boolean; requires_self_oa?: boolean } } | null)?.dingtalk_oa
+  const oa = row.source_context?.dingtalk_oa
   if (row.revision_locked || row.superseded_by) {
     return { hint: row.superseded_by
       ? '原版的制作与寄送记录已保留。审批和后续操作请到新版本办理'
       : '原版记录已锁定，可查看制作与寄送记录。如需继续办理，请联系负责人' }
   }
-  if (['pending', 'approved'].includes(row.status) && !row.items.length) {
+  if (row.is_custom === false && ['pending', 'approved'].includes(row.status) && !row.items.length) {
     return { hint: '添加样品和数量后才能办理寄样审批', action: 'items', label: '去添加明细' }
   }
   if (row.status === 'pending') {
@@ -364,6 +366,9 @@ function sampleNextStep(row: SampleRequestRow) {
     if (row.ship_approval_status === 'rejected') {
       return { hint: '寄样申请被驳回，按驳回原因修改后可重新提交', action: 'work', label: '重新提交寄样申请' }
     }
+    if (custom) return row.archived_at
+      ? { hint: '打样已完成并归档。如需寄样，请先取消归档。' }
+      : { hint: '无需寄样可直接归档。', action: 'ship', label: '申请寄样' }
     return { hint: '寄样前需要主管批准：先提交寄样申请（收件人、运费谁承担），批准后登记寄样', action: 'work', label: '提交寄样申请' }
   }
   if (row.status === 'shipped') return { hint: '客户收到样品后，登记签收。客户对样品的最终决定在「客户确认」另记', action: 'work', label: '去登记签收' }
@@ -398,6 +403,8 @@ export default function SampleListPage() {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const [oaTarget, setOaTarget] = useState<SampleRequestRow | null>(null)
+  const [directKey, setDirectKey] = useState<string | null>(null)
+  const [directItems, setDirectItems] = useState<ItemDraft[]>([])
   const [createVisible, setCreateVisible] = useState(false)
   const [form, setForm] = useState<{
     customer_id?: number
@@ -443,6 +450,8 @@ export default function SampleListPage() {
     sample_situation: '',
     estimated_hours: '',
   })
+  const [shippingLines, setShippingLines] = useState([{item_name: '', quantity: '1'}])
+  const [shipRequested, setShipRequested] = useState(false)
   const [prodEditing, setProdEditing] = useState(false)
   // 改某一条明细的车间依据（材质 / 工艺 / 图纸版本）
   const [itemEdit, setItemEdit] = useState<{
@@ -473,6 +482,9 @@ export default function SampleListPage() {
 
   useEffect(() => {
     setTransferVisible(false)
+    setShipRequested(false)
+    setShippingLines([{item_name: '', quantity: '1'}])
+    setShipApprovalForm({ recipient: '', payer: '', carrier: '', shipping_fee: '', note: '' })
     setShipForm({ carrier: '', tracking_no: '', shipping_fee: '' })
     setFeedback('')
     setNewItem({ quantity: '1' })
@@ -672,22 +684,56 @@ export default function SampleListPage() {
     onError,
   })
 
+  const shippingPayload = () => {
+    const recipient = shipApprovalForm.recipient.trim()
+    if (!recipient) throw new Error('请填写收件信息（姓名 / 电话 / 详细地址）')
+    if (!shipApprovalForm.payer) throw new Error('请选择运费由谁承担')
+    const raw = shipApprovalForm.shipping_fee.trim()
+    if (raw !== '' && !/^\d+(\.\d{1,2})?$/.test(raw)) {
+      throw new Error('运费最多两位小数')
+    }
+    return {
+      recipient,
+      payer: shipApprovalForm.payer,
+      carrier: shipApprovalForm.carrier.trim() || null,
+      shipping_fee: raw || '0',
+      note: shipApprovalForm.note.trim() || null,
+    }
+  }
+  const directMutation = useMutation({
+    mutationFn: async () => {
+      if (!directKey || !form.customer_id) throw new Error('请选择客户')
+      if (!directItems.length || directItems.some(item => !item.sku_id || !/^\d+(\.\d{1,3})?$/.test(item.quantity) || Number(item.quantity) <= 0)) {
+        throw new Error('请选择已有商品并填写大于零的数量，最多三位小数')
+      }
+      const row = await createSample({
+        request_key: directKey, customer_id: form.customer_id,
+        items: directItems, direct_shipment: shippingPayload(),
+      })
+      if (!row.ship_approval_status) throw new Error('寄样审批尚未提交，请在样品详情中核对')
+      return row
+    },
+    onSuccess: row => {
+      setDirectKey(null)
+      setForm({remark: ''})
+      Toast.success('寄样申请已提交，等待主管审批')
+      void refresh()
+      void queryClient.invalidateQueries({queryKey: ['approvals']})
+      navigate('/samples/' + row.id)
+    },
+    onError,
+  })
+
+  const separateLines = Boolean(detail?.made_at && detail.source_context?.dingtalk_oa?.submitted && !detail.items.length)
   const applyShipApprovalMutation = useMutation({
     mutationFn: () => {
-      if (!detail?.items.length) throw new Error('请先添加样品明细')
-      const recipient = shipApprovalForm.recipient.trim()
-      if (!recipient) throw new Error('请填写收件信息（姓名 / 电话 / 详细地址）')
-      if (!shipApprovalForm.payer) throw new Error('请选择运费由谁承担')
-      const raw = shipApprovalForm.shipping_fee.trim()
-      if (raw !== '' && !/^\d+(\.\d{1,2})?$/.test(raw)) {
-        throw new Error('运费最多两位小数')
+      if (!separateLines && !detail?.items.length) throw new Error('请先添加样品明细')
+      if (separateLines && shippingLines.some(line => !line.item_name.trim() || !/^\d+(\.\d{1,3})?$/.test(line.quantity) || Number(line.quantity) <= 0)) {
+        throw new Error('请填写寄送样品名称和大于零的数量，最多三位小数')
       }
       return applySampleShipApproval(detailId!, {
-        recipient,
-        payer: shipApprovalForm.payer,
-        carrier: shipApprovalForm.carrier.trim() || null,
-        shipping_fee: raw || '0',
-        note: shipApprovalForm.note.trim() || null,
+        ...shippingPayload(),
+        shipping_lines: separateLines ? shippingLines : undefined,
       })
     },
     onSuccess: () => {
@@ -796,8 +842,8 @@ export default function SampleListPage() {
     onSuccess: () => {
       Toast.success(
         madeForm.fileIds.length
-          ? `已记录 ${madeForm.fileIds.length} 份制作依据，样品寄出后可登记寄样`
-          : '已登记制作完成，样品寄出后可登记寄样',
+          ? `已记录 ${madeForm.fileIds.length} 份制作依据`
+          : '已登记制作完成',
       )
       setMadeModal(false)
       setMadeForm({ remark: '', fileIds: [] })
@@ -877,7 +923,7 @@ export default function SampleListPage() {
       title: (
         <span className="crm-help-label">
           状态
-          <HelpTip forLabel="打样状态" text="已寄样表示等待签收，已签收表示等待客户反馈。请在「客户确认」中登记结果。终止申请后保留制作与寄送记录" />
+          <HelpTip forLabel="打样状态" text="打样完成后可直接归档。已寄样表示等待签收，已签收表示等待客户反馈。请在「客户确认」中登记结果。终止申请后保留制作与寄送记录" />
         </span>
       ),
       dataIndex: 'status_label',
@@ -890,7 +936,7 @@ export default function SampleListPage() {
           maxWidth: '100%', whiteSpace: 'normal', overflowWrap: 'anywhere',
         }}>
           <StatusDot label={value} tone={STATUS_COLOR[record.status] ?? 'grey'} />
-          {record.ship_approval_status === 'pending' && (
+          {record.is_custom && record.ship_approval_status === 'pending' && (
             <Tag size="small" color="orange">寄样待审批</Tag>
           )}
         </span>
@@ -1113,6 +1159,53 @@ export default function SampleListPage() {
     }
   }, [detail, searchParams, setSearchParams])
 
+  const shippingFields = <>
+    <div>
+      <div style={{ marginBottom: 4 }}>
+        收件信息（姓名 / 电话 / 详细地址）
+        <span style={{ color: 'var(--crm-error)' }}> *</span>
+      </div>
+      <Input
+        aria-label="收件信息"
+        placeholder="填写收件人、电话和详细地址"
+        value={shipApprovalForm.recipient}
+        onChange={(value) => setShipApprovalForm({ ...shipApprovalForm, recipient: value })}
+      />
+    </div>
+    <div className="sample-shipping-fields">
+      <div>
+        <div style={{ marginBottom: 4 }}>
+          运费承担
+          <span style={{ color: 'var(--crm-error)' }}> *</span>
+        </div>
+        <Select
+          aria-label="运费承担方"
+          style={{ width: '100%' }}
+          placeholder="请选择运费由谁承担"
+          value={shipApprovalForm.payer || undefined}
+          optionList={[
+            { value: 'company', label: '公司承担' },
+            { value: 'customer', label: '客户承担' },
+          ]}
+          onChange={(value) => setShipApprovalForm({
+            ...shipApprovalForm,
+            payer: value as 'company' | 'customer',
+          })}
+        />
+      </div>
+      <label htmlFor="ship-apply-carrier">承运商
+        <Input id="ship-apply-carrier" placeholder="选填" value={shipApprovalForm.carrier}
+          onChange={(value) => setShipApprovalForm({ ...shipApprovalForm, carrier: value })} />
+      </label>
+      <label htmlFor="ship-apply-fee">运费（元）
+        <Input id="ship-apply-fee" inputMode="decimal" placeholder="留空按 0 元" value={shipApprovalForm.shipping_fee}
+          onChange={(value) => setShipApprovalForm({ ...shipApprovalForm, shipping_fee: value })} />
+      </label>
+    </div>
+    <TextArea rows={2} placeholder="给主管的说明（选填）" value={shipApprovalForm.note}
+      onChange={(value) => setShipApprovalForm({ ...shipApprovalForm, note: value })} />
+  </>
+
   return (
     <div className="page-container">
       {oaTarget && (
@@ -1145,18 +1238,18 @@ export default function SampleListPage() {
       />
       <PageHeader
         title="样品管理"
-        subtitle="样品申请、寄样、签收与反馈；按客户记录样品进展"
+        subtitle="现货可直接申请寄样，打样完成后可归档或申请寄样"
         extra={
           canManage && (
-            <Button
-              theme="outline"
-              type="primary"
-              onClick={() => {
-                setCreateVisible(true)
-              }}
-            >
-              新建样品申请
-            </Button>
+            <div style={{display:'flex', gap: 10, flexWrap:'wrap'}}>
+              <Button theme="outline" onClick={() => setCreateVisible(true)}>新建打样申请</Button>
+              <Button theme="solid" onClick={() => {
+                setForm({remark: ''})
+                setShipApprovalForm({recipient:'', payer:'', carrier:'', shipping_fee:'', note:''})
+                setDirectItems([{quantity:'1'}])
+                setDirectKey(newRequestKey())
+              }}>新建寄样申请</Button>
+            </div>
           )
         }
       />
@@ -1202,7 +1295,7 @@ export default function SampleListPage() {
           dataSource={query.data?.items ?? []}
           empty={emptyNode(query, {
             title: archivedOnly ? '暂无已归档样品' : '暂无样品申请',
-            hint: archivedOnly ? undefined : '点击「新建样品申请」，按客户登记寄样、签收及反馈',
+            hint: archivedOnly ? undefined : '需要制作时新建打样申请，已有商品可直接新建寄样申请',
           })}
           pagination={{
             currentPage: page,
@@ -1252,6 +1345,33 @@ export default function SampleListPage() {
           </div>
         </div>
       </Modal>
+
+      {directKey && <Modal title="新建寄样申请" visible width={720} className="sample-detail-dialog direct-sample-dialog"
+        style={{maxWidth:'calc(100vw - 32px)',margin:'16px auto'}} bodyStyle={{minHeight:0,overflowY:'auto'}}
+        okText="提交寄样申请" okButtonProps={{loading:directMutation.isPending}}
+        onOk={() => directMutation.mutate()} onCancel={() => { if (!directMutation.isPending) {setDirectKey(null); setForm({remark:''})} }}>
+        <div className="direct-sample-form">
+          <FormLabel required>客户</FormLabel>
+          <RecordSearchSelect scope="direct-sample-customer" enabled placeholder="按客户名称或编号搜索"
+            value={form.customer_id} list={listCustomers} lookup={getCustomer} labelOf={customer => customer.name}
+            onChange={customer => setForm({...form, customer_id: customer?.id})} />
+          <div className="direct-sample-heading"><strong>寄送商品</strong>
+            <Button theme="borderless" size="small" disabled={directItems.length >= 200}
+              onClick={() => setDirectItems(rows => [...rows,{quantity:'1'}])}>＋ 添加商品</Button>
+          </div>
+          {directItems.map((item,i) => <div className="direct-sample-line" key={i}>
+            <Select aria-label="寄送商品" placeholder="搜索商品名称或编码" filter={optionMatcher}
+              loading={skusQuery.isFetching} value={item.sku_id} style={{width:'100%'}}
+              optionList={skuOptions.map(sku => ({value:sku.value,label:<ProductChoice src={sku.image}>{sku.label}</ProductChoice>}))}
+              onChange={id => setDirectItems(rows => rows.map((r,j)=> i===j ? {...r,sku_id:Number(id)} : r))}/>
+            <Input aria-label="寄送数量" prefix="数量" inputMode="decimal" value={item.quantity}
+              onChange={quantity => setDirectItems(rows => rows.map((r,j)=> i===j ? {...r,quantity} : r))}/>
+            {directItems.length > 1 && <Button theme="borderless" onClick={() => setDirectItems(rows => rows.filter((_,j)=>j!==i))}>移除</Button>}
+          </div>)}
+          <div className="direct-sample-heading"><strong>收件与运费</strong></div>
+          {shippingFields}
+        </div>
+      </Modal>}
 
       {createVisible && <SampleDingTalkModal
         onClose={closeCreateSample}
@@ -1346,8 +1466,9 @@ export default function SampleListPage() {
         onCancel={closeDetail}
         footer={null}
         width={1040}
-        style={{ maxWidth: 'calc(100vw - 32px)', top: 24 }}
-        bodyStyle={{ maxHeight: 'calc(100vh - 140px)', overflowY: 'auto' }}
+        className="sample-detail-dialog"
+        style={{ maxWidth: 'calc(100vw - 32px)', margin: '16px auto' }}
+        bodyStyle={{ minHeight: 0, overflowY: 'auto' }}
       >
         {/* 读不到详情时这里原来只有一个浅蓝药丸按钮挂在左上角，下面整片白 ——
             看不出是"加载完了没数据"还是"接口挂了"（2026-11-20）。
@@ -1377,20 +1498,30 @@ export default function SampleListPage() {
               </Tag>
             </div>
             {nextStep && <div className="workflow-next">
-              <strong>{revisionLocked ? '原版只读' : '下一步'}</strong>
+              <strong>{revisionLocked ? '原版只读' : detail.archived_at ? '已归档' : nextStep.action === 'ship' ? '打样完成' : '下一步'}</strong>
               <p className="workflow-guide">{nextStep.hint}</p>
               {detail.superseded_by && <Button size="small" type="primary" theme="outline"
                 onClick={() => navigate(`/samples/${detail.superseded_by}`)}>打开下一版</Button>}
+              {canUpdateSample && nextStep.action === 'ship' && !shipRequested && (
+                <Popconfirm title="归档这张已完成的打样单？" content="保留打样资料与审批记录，取消归档后仍可申请寄样。"
+                  onConfirm={() => archiveMutation.mutate({id: detail.id, archived: true}, {onSuccess: closeDetail})}>
+                  <Button size="small" theme="solid" loading={archiveMutation.isPending}>归档</Button>
+                </Popconfirm>
+              )}
               {canUpdateSample && nextStep.action && <Button size="small" onClick={() => {
                 if (nextStep.action === 'oa') setOaTarget(detail)
-                else if (nextStep.action === 'items') {
+                else if (nextStep.action === 'ship') {
+                  if (shipRequested) { setShipRequested(false); return }
+                  setShipRequested(true)
+                  requestAnimationFrame(() => workActionsRef.current?.scrollIntoView({block: 'start'}))
+                } else if (nextStep.action === 'items') {
                   document.getElementById('sample-detail-items')?.scrollIntoView({ block: 'start' })
                 } else {
                   const section = (nextStep.action === 'confirm' ? customerConfirmRef : workActionsRef).current
                   section?.scrollIntoView({ block: 'start' })
                   section?.focus({ preventScroll: true })
                 }
-              }}>{nextStep.label}</Button>}
+              }}>{nextStep.action === 'ship' && shipRequested ? '取消申请' : nextStep.label}</Button>}
             </div>}
 
             <div className="sample-detail-meta">
@@ -1437,11 +1568,11 @@ export default function SampleListPage() {
               <div style={{ fontSize: 13, color: 'var(--crm-text-2)' }}>备注：{detail.remark}</div>
             )}
 
-            <DetailCard title="样品明细" id="sample-detail-items" extra={detail.items.length ? `${detail.items.length} 项` : undefined}>
+            {(!detail.is_custom || detail.items.length > 0 || !detail.source_context?.dingtalk_oa?.submitted) && <DetailCard title="样品明细" id="sample-detail-items" extra={detail.items.length ? `${detail.items.length} 项` : undefined}>
               {detail.items.length === 0 && (
                 <div className="sample-detail-empty">
                   <strong>暂无样品明细</strong>
-                  <span>请添加产品和数量，再办理寄样审批</span>
+                  <span>请添加产品和数量</span>
                 </div>
               )}
               {detail.items.length > 0 && (
@@ -1526,7 +1657,7 @@ export default function SampleListPage() {
                     },
                   },
                   // 已寄样/已签收不给改：后端也会拒，这里不显示入口省得点了才报错
-                  ...(canUpdateSample && !['shipped', 'signed'].includes(detail.status)
+                  ...(canUpdateSample && detail.source_context?.type !== 'direct_shipment' && !detail.source_context?.dingtalk_oa?.submitted && !['shipped', 'signed'].includes(detail.status)
                     ? [
                         {
                           title: '操作',
@@ -1551,7 +1682,7 @@ export default function SampleListPage() {
                 ]}
               />
               )}
-              {canUpdateSample && !['shipped', 'signed'].includes(detail.status) && (
+              {canUpdateSample && detail.source_context?.type !== 'direct_shipment' && !detail.source_context?.dingtalk_oa?.submitted && !['shipped', 'signed'].includes(detail.status) && (
                 <div className="sample-add-item">
                   <SampleProductName
                     item={newItem}
@@ -1576,8 +1707,13 @@ export default function SampleListPage() {
                   </GuardedButton>
                 </div>
               )}
-            </DetailCard>
+            </DetailCard>}
 
+            {Boolean(detail.ship_approval?.shipping_lines?.length) && (
+              <DetailCard title="寄送明细">
+                {detail.ship_approval?.shipping_lines?.map((line, i) => <div key={i}>{line.item_name} × {line.quantity}</div>)}
+              </DetailCard>
+            )}
             {detail.shipments.length > 0 && (
               <DetailCard title="寄样记录">
                 <Table
@@ -1609,7 +1745,7 @@ export default function SampleListPage() {
               </DetailCard>
             )}
 
-            {canManage && nextStep?.action !== 'oa' && (
+            {canManage && detail.is_custom && nextStep?.action !== 'oa' && (
               <div style={{ display: 'flex' }}>
                 <Button theme="borderless" size="small" style={{ alignSelf: 'flex-start' }}
                   onClick={() => setOaTarget(detail)}>查看天初 OA 记录</Button>
@@ -1623,12 +1759,12 @@ export default function SampleListPage() {
                     记录里就少了一笔"什么时候做完的"，后续追质量问题没有锚点。 */}
                 {canUpdateSample && detail.is_custom !== false && detail.status === 'approved' && (detail.made_at ? (
                   <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-                    已登记制作完成；寄样需先在下方「寄样审批」提交申请并由主管批准，批准后再登记寄样
+                    已登记制作完成
                   </div>
                 ) : (
                   <>
                     <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-                      打样已批准，下一步登记制作完成；登记后才能登记寄样
+                      打样已通过，等待制作
                     </div>
                     <div style={{ display: 'flex', gap: 8 }}>
                       <Button
@@ -1647,16 +1783,16 @@ export default function SampleListPage() {
 
                 {canUpdateSample && detail.is_custom !== false && detail.status === 'pending' && (
                   <div style={{ fontSize: 12, color: 'var(--crm-text-3)' }}>
-                    定制/新品：先在「查看天初 OA 记录」完成审批；通过后在下方提交寄样申请，由主管批准后再寄出
+                    定制/新品：先在「查看天初 OA 记录」完成审批，通过后再登记制作完成
                   </div>
                 )}
 
                 {canUpdateSample && (
                   (detail.is_custom === false && ['pending', 'approved'].includes(detail.status))
-                  || (detail.is_custom !== false && detail.status === 'approved')
+                  || (detail.is_custom !== false && detail.status === 'approved' && (detail.ship_approval || (detail.made_at && shipRequested)))
                 ) && (
                   <DetailCard title="寄样审批">
-                    {!detail.items.length ? (
+                    {!detail.items.length && !separateLines ? (
                       <div className="sample-detail-empty" role="status">
                         <strong>待补样品明细</strong>
                         <span>有待审批的申请也须补齐明细后才能批准</span>
@@ -1713,50 +1849,19 @@ export default function SampleListPage() {
                       )
                     ) : detail.ship_approval?.status !== 'pending' && (
                       <>
-                        <div>
-                          <div style={{ marginBottom: 4 }}>
-                            收件信息（姓名 / 电话 / 详细地址）
-                            <span style={{ color: 'var(--crm-error)' }}> *</span>
-                          </div>
-                          <Input
-                            aria-label="收件信息"
-                            placeholder="例如：张三 13800000000 宁波市江北区XX路88号"
-                            value={shipApprovalForm.recipient}
-                            onChange={(value) => setShipApprovalForm({ ...shipApprovalForm, recipient: value })}
-                          />
-                        </div>
-                        <div>
-                          <div style={{ marginBottom: 4 }}>
-                            运费承担
-                            <span style={{ color: 'var(--crm-error)' }}> *</span>
-                          </div>
-                          <Select
-                            aria-label="运费承担方"
-                            style={{ width: '100%' }}
-                            placeholder="请选择运费由谁承担"
-                            value={shipApprovalForm.payer || undefined}
-                            optionList={[
-                              { value: 'company', label: '公司承担' },
-                              { value: 'customer', label: '客户承担' },
-                            ]}
-                            onChange={(value) => setShipApprovalForm({
-                              ...shipApprovalForm,
-                              payer: value as 'company' | 'customer',
-                            })}
-                          />
-                        </div>
-                        <div className="sample-shipping-fields">
-                          <label htmlFor="ship-apply-carrier">承运商
-                            <Input id="ship-apply-carrier" placeholder="承运商" value={shipApprovalForm.carrier}
-                              onChange={(value) => setShipApprovalForm({ ...shipApprovalForm, carrier: value })} />
-                          </label>
-                          <label htmlFor="ship-apply-fee">运费（元）
-                            <Input id="ship-apply-fee" inputMode="decimal" placeholder="留空按 0 元" value={shipApprovalForm.shipping_fee}
-                              onChange={(value) => setShipApprovalForm({ ...shipApprovalForm, shipping_fee: value })} />
-                          </label>
-                        </div>
-                        <TextArea rows={2} placeholder="给主管的说明（选填）" value={shipApprovalForm.note}
-                          onChange={(value) => setShipApprovalForm({ ...shipApprovalForm, note: value })} />
+                        {separateLines && <>
+                          <strong>本次寄送明细</strong>
+                          {shippingLines.map((line, i) => <div key={i} className="sample-add-item">
+                            <Input aria-label="寄送样品名称" placeholder="寄送样品名称" maxLength={200} value={line.item_name}
+                              onChange={item_name => setShippingLines(rows => rows.map((r,j) => j === i ? {...r,item_name} : r))} />
+                            <Input aria-label="寄送数量" placeholder="数量" inputMode="decimal" value={line.quantity}
+                              onChange={quantity => setShippingLines(rows => rows.map((r,j) => j === i ? {...r,quantity} : r))} />
+                            {shippingLines.length > 1 && <Button theme="borderless" onClick={() => setShippingLines(rows => rows.filter((_,j) => j !== i))}>移除</Button>}
+                          </div>)}
+                          <Button theme="borderless" style={{alignSelf:'start'}} disabled={shippingLines.length >= 100}
+                            onClick={() => setShippingLines(rows => [...rows,{item_name:'',quantity:'1'}])}>添加一行</Button>
+                        </>}
+                        {shippingFields}
                         <Button theme="outline" type="primary" style={{ alignSelf: 'flex-start', justifySelf: 'start', width: 'auto' }} loading={applyShipApprovalMutation.isPending} onClick={() => applyShipApprovalMutation.mutate()}>提交寄样申请</Button>
                       </>
                     )}
@@ -1829,7 +1934,7 @@ export default function SampleListPage() {
                 {/* 生产打样资料（文档 §3.5）：车间照着这张单子干活——
                     这里放的是**整单属性**（用途 / 交期 / 验收标准 / 费用）；
                     材质、工艺、图纸版本逐行不同，在上面的明细行里改 */}
-                <DetailCard
+                {detail.is_custom && <DetailCard
                   title="生产打样资料"
                   extra={hasProdInfo ? undefined : '未填写'}
                   action={canUpdateSample && !prodEditing ? (
@@ -2094,10 +2199,10 @@ export default function SampleListPage() {
                       </Button>
                     </Popconfirm>
                   )}
-                </DetailCard>
+                </DetailCard>}
 
                 {/* 客户确认：签收是物流事实、确认是业务事实，两者分开（文档 §3.5） */}
-                <DetailCard
+                {(['shipped', 'signed'].includes(detail.status) || detail.customer_confirmed_at) && <DetailCard
                   title="客户确认"
                   extra={`${detail.confirm_status_label}${detail.customer_confirmed_at
                     ? ` · ${formatBeijingDate(detail.customer_confirmed_at)}`
@@ -2131,7 +2236,7 @@ export default function SampleListPage() {
                     </div>
                   )}
                   </div>
-                </DetailCard>
+                </DetailCard>}
 
                 {/* 附件区（2026-10-08 补）。
                     这里原本**没有上传入口**：而「登记制作完成」那个弹窗写着
@@ -2206,7 +2311,7 @@ export default function SampleListPage() {
         cancelText="取消"
       >
         <div style={{ display: 'grid', gap: 12 }}>
-          <p className="workflow-guide">请在样品实际制作完成后登记。保存后可填写寄样信息</p>
+          <p className="workflow-guide">请在样品实际制作完成后登记</p>
           <div>
             <div style={{ fontSize: 12, color: 'var(--crm-text-2)', marginBottom: 4 }}>
               制作说明（可选）

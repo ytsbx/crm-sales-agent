@@ -102,6 +102,7 @@ def serialize(instance: ApprovalInstance | None) -> dict | None:
         "status": instance.status,
         "applicant_id": instance.applicant_id,
         "applied_at": instance.created_at.isoformat() if instance.created_at else None,
+        "shipping_lines": summary.get("shipping_lines", []),
         "recipient": summary.get("recipient"),
         "payer": summary.get("payer"),
         "payer_label": PAYER_LABEL.get(summary.get("payer")),
@@ -135,6 +136,7 @@ async def apply(
     carrier: str | None,
     shipping_fee: Decimal,
     note: str | None,
+    shipping_lines: list[dict] | None = None,
 ) -> ApprovalInstance:
     current = await latest(session, sample.id, for_update=True)
     if current is not None and current.status == "approved":
@@ -154,6 +156,7 @@ async def apply(
         status="pending",
         current_node="manager",
         summary={
+            "shipping_lines": shipping_lines or [],
             "recipient": recipient,
             "payer": payer,
             "carrier": carrier,

@@ -1563,7 +1563,7 @@ export default function QuoteDetailPage() {
             </span>
             {guideTodo.key === 'sandbox_order' && <SandboxOrderButton rows={[quote]} />}
             {guideTodo.key === 'record_in_jst' && canManage && version.id === quote.current_version_id &&
-              <QuoteOrderButton quoteId={quote.id} versionId={version.id} />}
+              <QuoteOrderButton customerAddress={customerTermsQuery.data?.address} quoteId={quote.id} versionId={version.id} />}
             {guideTodo.key !== 'freight_unconfirmed' && guideTodo.anchor && guideTodo.anchor !== 'quote-items' && (
               <span className="quote-todo-side">
                 <button type="button" className="crm-text-action qt-link" onClick={() => {

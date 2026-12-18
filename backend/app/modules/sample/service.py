@@ -118,6 +118,25 @@ def item_is_custom(item: SampleItem) -> bool:
     return item.inquiry_id is not None or item.sku_id is None
 
 
+async def require_shipment_details(session, sample, lines):
+    """附件打样没有 CRM 商品行，寄送清单只随寄样审批保存。"""
+    if not lines:
+        return await require_shipping_items(session, sample.id)
+    from pydantic import TypeAdapter, ValidationError
+    from app.modules.sample.schema import ShippingLine
+    from app.modules.oa.business_gates import require_sample_approved
+
+    meta = (sample.source_context or {}).get("dingtalk_oa") or {}
+    if (not meta.get("submitted") or sample.status != "approved" or not sample.made_at
+            or await items_of(session, sample.id)):
+        raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "单独填写寄送明细仅适用于已完成且无商品行的 OA 打样单", 422)
+    try:
+        TypeAdapter(list[ShippingLine]).validate_python(lines)
+    except ValidationError as exc:
+        raise AppError(ErrorCode.PARAM_ERROR, "请核对寄送商品名称和数量", 422) from exc
+    await require_sample_approved(session, sample)
+
+
 async def require_shipping_items(session: AsyncSession, sample_id: int) -> None:
     """Require a product and a positive quantity before processing shipment."""
     items = await items_of(session, sample_id)
@@ -133,14 +152,16 @@ async def require_shipping_items(session: AsyncSession, sample_id: int) -> None:
         )
 
 
-async def sample_is_custom(session: AsyncSession, sample: SampleRequest) -> bool:
-    """这张打样单是不是定制件/新品（寄样凭原询价或打样审批，不走内部寄样审批）。
+def has_sampling_flow(sample: SampleRequest) -> bool:
+    """OA 附件可独立承载打样明细。现货新单也有空白 standalone 草稿，不能据此认定已打样。"""
+    source = sample.source_context or {}
+    meta = source.get("dingtalk_oa") or {}
+    return bool(source.get("type") == "inquiry" or meta.get("submitted")
+                or meta.get("requires_self_oa") or meta.get("oa_instance_id"))
 
-    判据三处：来源上下文是询价；任一明细挂在定制需求上；或任一明细**没有 SKU**
-    （产品库里还没有的新品，只填了名称）。最后一条是 2026-11-26 补的口子：
-    只填产品名称的新品原先被当成现有产品，绕过了 OA。
-    """
-    if (sample.source_context or {}).get("type") == "inquiry":
+
+async def sample_is_custom(session: AsyncSession, sample: SampleRequest) -> bool:
+    if has_sampling_flow(sample):
         return True
     rows = (
         await session.execute(
@@ -165,6 +186,7 @@ def serialize_request(
     is_custom: bool = False,
     ship_approval: dict | None = None,
 ) -> dict:
+    is_custom = is_custom or has_sampling_flow(request)
     basis = basis_state(request)
     approval = ship_approval or {}
     # 现有产品没有"打样草稿"这一说：它们还没走寄样审批时，状态就叫「待寄样审批」，
@@ -182,6 +204,10 @@ def serialize_request(
             status_label = "待 OA 审批"
         else:
             status_label = SAMPLE_STATUS_LABEL.get(request.status, request.status)
+    elif request.status == "approved" and (request.source_context or {}).get("type") == "direct_shipment" and approval.get("status") == "approved":
+        status_label = "待寄出"
+    elif request.status == "approved" and is_custom:
+        status_label = "打样完成" if request.made_at else "待制作"
     else:
         status_label = SAMPLE_STATUS_LABEL.get(request.status, request.status)
     return {
@@ -602,7 +628,7 @@ async def list_payload(
     payload = []
     for row in rows:
         row_items = items_by_request.get(row.id, [])
-        is_custom = (row.source_context or {}).get("type") == "inquiry" or any(
+        is_custom = has_sampling_flow(row) or any(
             item_is_custom(item) for item in row_items
         )
         data = serialize_request(

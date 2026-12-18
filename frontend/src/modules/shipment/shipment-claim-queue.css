@@ -7,7 +7,7 @@
    - 表头跟着整页滚走，翻到第 2 页就不知道哪列是哪列；
    - 页码条跟着内容跑，97 条要滚到底才看得见。
 
-   现在的做法：列宽按内容分配、商品列单行省略、表头固定、表格体自己滚、
+   现在的做法：列宽按内容分配、商品列按行对齐、表头固定、表格体自己滚、
    页码条贴在底部。只圈 .claim-queue，不动全站表格规则。 */
 
 .claim-queue .semi-sidesheet-header {
@@ -119,9 +119,36 @@
   font-weight: 600;
 }
 
-/* 商品列：单行省略，鼠标悬停看全文（render 里已包 claim-queue__ellipsis） */
-.claim-queue__table .semi-table-tbody .semi-table-row-cell:nth-child(3) {
-  color: #4b5563;
+/* 商品表头和缩略图对齐，长商品名最多两行。 */
+.claim-queue__table .semi-table-row-head.claim-queue__product-column,
+.claim-queue__table .semi-table-row-cell.claim-queue__product-column {
+  text-align: left !important;
+}
+
+.claim-queue__table .semi-table-row-cell.claim-queue__product-column {
+  color: var(--crm-text-2);
+}
+
+.claim-queue__product-list {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.claim-queue__product-list .crm-choice-image {
+  width: 32px;
+  height: 32px;
+}
+
+.claim-queue__product-list .crm-choice-copy {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.claim-queue__product-summary {
+  display: block;
 }
 
 /* 列宽严格按 colgroup 分配，商品列吃剩余宽度并在单元格内省略。

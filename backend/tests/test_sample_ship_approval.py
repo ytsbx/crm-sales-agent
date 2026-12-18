@@ -352,3 +352,42 @@ async def test_empty_sample_cannot_apply_approve_or_register_shipment(approval_d
     with pytest.raises(AppError, match='样品明细'):
         await sample_router._require_ship_approved(session, row)
     assert approval_db.query(SampleShipment).count() == 0
+
+
+@pytest.mark.anyio
+async def test_attachment_only_shipping_keeps_oa_frozen(approval_db, monkeypatch):
+    from app.modules.dingtalk.model import OaInstance
+    from app.modules.sample.dingtalk import ensure_editable
+    from pydantic import ValidationError
+
+    row = sample(status="approved", source_context={"dingtalk_oa": {"submitted": True, "provider": "self_oa"}})
+    OaInstance.__table__.create(approval_db.get_bind(), checkfirst=True)
+    approval_db.add(OaInstance(oa_type="sample", inquiry_id=row.id, inquiry_version=1, status="approved",
+        provider="self_oa", idempotency_key="shipping-test", submit_round=1, created_at=datetime.now(UTC)))
+    approval_db.add(row)
+    approval_db.commit()
+    db = SyncSessionAsAsync(approval_db)
+    monkeypatch.setattr(approval_router, "_context", AsyncMock(return_value={
+        "samples": {row.id: row}, "customers": {}, "users": {}, "versions": {}, "quotes": {}}))
+    monkeypatch.setattr(sample_router.svc, "detail", AsyncMock(return_value={"id": row.id}))
+    monkeypatch.setattr(sample_router.svc, "ensure_draft_access", AsyncMock(return_value=True))
+    payload = dict(recipient="验收收件人", payer="customer")
+    for name, qty in [("  ", 1), ("产品", 0), ("产品", -2)]:
+        with pytest.raises(ValidationError):
+            SampleShipApprovalApply(**payload, shipping_lines=[dict(item_name=name, quantity=qty)])
+    lines = [dict(item_name="样品甲", quantity="2"), dict(item_name="样品乙", quantity="1")]
+    body = SampleShipApprovalApply(**payload, shipping_lines=lines)
+    with pytest.raises(AppError, match="已完成"):
+        await sample_router.apply_ship_approval(row.id, body, request(), salesperson(), db)
+    row.made_at = datetime.now(UTC)
+    approval_db.commit()
+    await sample_router.apply_ship_approval(row.id, body, request(), salesperson(), db)
+    instance = approval_db.query(ApprovalInstance).one()
+    assert instance.summary["shipping_lines"] == lines
+    with pytest.raises(AppError, match="主管审批"):
+        await sample_router._require_ship_approved(db, row)
+    await approval_router.approve(instance.id, request(), manager(), db)
+    assert (await sample_router._require_ship_approved(db, row))["shipping_lines"] == lines
+    assert approval_db.query(SampleItem).count() == 0
+    with pytest.raises(AppError):
+        ensure_editable(row)

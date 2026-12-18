@@ -104,10 +104,10 @@ export function ShipmentBoardCard({ date, endDay, yesterday = false }: {
   const data = query.data
   const tabs = [
     { itemKey: 'count', tab: '建单张数' },
-    { itemKey: 'amount', tab: '业务员业绩' },
+    { itemKey: 'amount', tab: '业务员金额' },
     { itemKey: 'products', tab: '产品销量' },
   ]
-  if (showCustomers) tabs.push({ itemKey: 'customers', tab: '客户业绩' })
+  if (showCustomers) tabs.push({ itemKey: 'customers', tab: '客户建单金额' })
   const activeView = view === 'customers' && !showCustomers ? 'count' : view
   const channels = [
     { key: 'offline', tone: 'local', title: '线下批发', rows: data?.items ?? [],
@@ -131,7 +131,7 @@ export function ShipmentBoardCard({ date, endDay, yesterday = false }: {
         <p role="alert" className="workflow-guide">有 {data.missing_created_count} 张出库单缺少建单日期，暂未计入</p>
       )}
       {data && <dl className="analytics-summary">
-        <div><dt>销售净业绩</dt><dd>{rankMoney((Number(data.total_goods_amount) + Number(data.supply?.total_goods_amount ?? 0)).toFixed(2))}</dd></div>
+        <div><dt>建单金额</dt><dd>{rankMoney((Number(data.total_goods_amount) + Number(data.supply?.total_goods_amount ?? 0)).toFixed(2))}</dd></div>
         <div><dt>有效出库单</dt><dd>{channels.reduce((n,c) => n + c.count, 0).toLocaleString('zh-CN')} 张</dd></div>
         <div><dt>已计订单</dt><dd>{channels.reduce((n,c) => n + c.rows.reduce((a,r) => a + (r.counted_amount_count ?? 0), 0), 0).toLocaleString('zh-CN')} 笔</dd></div>
         <div><dt>金额未计入</dt><dd>{channels.reduce((n,c) => n + c.rows.reduce((a,r) => a + (r.no_price_count ?? 0), 0), 0).toLocaleString('zh-CN')} 笔</dd></div>
@@ -174,7 +174,7 @@ export function ShipmentBoardCard({ date, endDay, yesterday = false }: {
           {channels.map(({ key, tone, title, rows, count, amount }) => {
             const isSupply = key === 'supply'
             const moneyView = activeView !== 'count'
-            const amountLabel = '净业绩'
+            const amountLabel = '建单金额'
             const entries: RankRow[] = activeView === 'customers'
               ? (data?.rankings?.customers?.[key] ?? []).map((row) => {
                 // 待归属那一行不是一个人，是一堆没挂客户的单：说出它由几家分销商构成，
@@ -215,7 +215,7 @@ export function ShipmentBoardCard({ date, endDay, yesterday = false }: {
                 const missing = row.no_price_count
                 const hasAmount = row.counted_amount_count !== 0
                 const note = moneyView ? `${row.shipment_count} 张出库单` : ''
-                const paid = !moneyView && isSupply && hasAmount ? `净业绩 ${rankMoney(row.goods_amount)}` : ''
+                const paid = !moneyView && isSupply && hasAmount ? `建单金额 ${rankMoney(row.goods_amount)}` : ''
                 const missingText = (moneyView || isSupply) && missing > 0
                   ? (isSupply ? `${missing} 单尚未取得应付金额` : `${missing} 张金额未计入`) : ''
                 return {

@@ -26,7 +26,9 @@ RETRY_DIR = Path("/var/lib/crm-jst-paid-retry")
 class RetryQueue:
     """Only the scheduled writer owns this checkpoint. Never store payment data."""
 
-    def __init__(self, folder):
+    def __init__(self, folder, today=None):
+        self.today = today
+        self.attempts = {}
         import fcntl
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         if folder.is_symlink() or folder.stat().st_uid != os.geteuid() or folder.stat().st_mode & 0o077:
@@ -39,10 +41,23 @@ class RetryQueue:
             self.data = {"confirmed": [], "pending": []}
             if self.path.exists():
                 data = json.loads(self.path.read_text())
-                if (not isinstance(data, dict) or data.keys() != self.data.keys()
+                if isinstance(data, dict):
+                    self.attempts = data.pop("_retry", {})
+                if (not isinstance(data, dict) or not (self.data.keys() <= data.keys() <= self.data.keys() | {"cost", "offline"})
                         or any(not isinstance(ids, list) or any(type(k) is not int or not 0 < k < 2**63
                                for k in ids) for ids in data.values())):
                     raise ValueError("供销续查清单格式异常")
+                if not isinstance(self.attempts, dict):
+                    raise ValueError("续查日期格式异常")
+                for kind, records in self.attempts.items():
+                    if kind not in data or not isinstance(records, dict):
+                        raise ValueError("续查类型异常")
+                    allowed = set(map(str, data[kind]))
+                    for key, record in records.items():
+                        if (key not in allowed or not isinstance(record, list) or len(record) != 2
+                                or type(record[0]) is not int or not 1 <= record[0] <= 3
+                                or type(record[1]) is not int or not 1 <= record[1] <= date.max.toordinal()):
+                            raise ValueError("续查次数或日期异常")
                 self.data = data
         except Exception:
             self.close()
@@ -52,13 +67,41 @@ class RetryQueue:
         if self.lock:
             self.lock.close()
 
+    def due(self, kind):
+        if self.today is None:
+            return self.data[kind]
+        records = self.attempts.get(kind, {})
+        ready = []
+        for key in self.data[kind]:
+            count, last = records.get(str(key), (0, 0))
+            if not count or self.today.toordinal() - last >= (7 if count == 3 else 1):
+                ready.append(key)
+        return ready
+
+    def checked(self, kind, ids):
+        # Count completed lookups on distinct business days, never queued or timed-out work.
+        if self.today is None or not ids:
+            return
+        records = self.attempts.setdefault(kind, {})
+        day = self.today.toordinal()
+        for key in ids:
+            count, last = records.get(str(key), (0, 0))
+            if day > last:
+                records[str(key)] = [min(3, count + 1), day]
+        self.save(kind, self.data[kind])
+
     def save(self, kind, ids):
         self.data[kind] = list(dict.fromkeys(ids))
+        if kind in self.attempts:
+            records = self.attempts.pop(kind)
+            kept = {str(k): records[str(k)] for k in self.data[kind] if str(k) in records}
+            if kept:
+                self.attempts[kind] = kept
         tmp = self.path.with_suffix(".tmp")
         try:
             with tmp.open("w") as out:
                 os.fchmod(out.fileno(), 0o600)
-                json.dump(self.data, out)
+                json.dump({**self.data, "_retry": self.attempts} if self.attempts else self.data, out)
                 out.flush()
                 os.fsync(out.fileno())
             os.replace(tmp, self.path)
@@ -68,14 +111,15 @@ class RetryQueue:
     def schedule(self, kind, ids):
         # Give new orders first access, reserving slots for older misses in every batch.
         wanted = set(ids)
-        old = [k for k in self.data[kind] if k in wanted]
+        old = [k for k in self.data.get(kind, []) if k in wanted]
         new = sorted(wanted.difference(old), reverse=True)
         keys = []
-        for i in range(0, max(len(new), len(old)), 50):
-            keys.extend(new[i:i+50])
-            keys.extend(old[i:i+50])
+        width = 25 if kind == "cost" else 50
+        for i in range(0, max(len(new), len(old)), width):
+            keys.extend(new[i:i+width])
+            keys.extend(old[i:i+width])
         self.save(kind, keys)
-        return keys
+        return self.due(kind)
 
     def rotate(self, kind, batch):
         # A timeout must not make the same first group block every following day.
@@ -170,7 +214,7 @@ def wait_capacity(*, browser=False):
             time.sleep(15)
 
 
-async def verify_adjusted_sales(factory):
+async def verify_adjusted_sales(factory, *, deadline=None):
     """Order API sync has already identified adjustments. Only review those missing proof."""
     from sqlalchemy import select
     from app.modules.order.jst_order_store import JstOrder
@@ -181,6 +225,8 @@ async def verify_adjusted_sales(factory):
     versions = {oid: data["sales_review"]["version"] for oid, data in rows}
     refs = pending_refs(rows)
     for start in range(0, len(refs), 15):
+        if deadline and time.monotonic() + 240 >= deadline:
+            raise RuntimeError("调账核实剩余时间不足，待下轮继续")
         wait_capacity(browser=True)
         batch = refs[start:start+15]
         result = subprocess.run([
@@ -193,6 +239,25 @@ async def verify_adjusted_sales(factory):
         async with factory.begin() as session:
             count = await save_report(session, batch, report, versions)
         print(f"聚胜算查询 {len(batch)} 个原单，已核实 {count} 笔业绩", flush=True)
+
+
+async def missing_offline(factory, ids):
+    """Only carry offline orders already eligible for the daily evidence lookup."""
+    from sqlalchemy import select
+    from app.modules.order.jst_order_read import service_order_filter
+    from app.modules.order.jst_order_store import JstOrder
+    from app.modules.shipment.model import JstShipment as S
+
+    missing = set()
+    async with factory() as session:
+        for pos in range(0, len(ids), 1000):
+            missing.update((await session.scalars(select(S.o_id).outerjoin(
+                JstOrder, JstOrder.order_id == S.o_id).where(
+                S.o_id.in_(ids[pos:pos+1000]), S.status == "Confirmed", S.io_date.is_not(None),
+                S.shop_name.startswith("线下批发"), ~S.order_type.contains("供销"),
+                ~service_order_filter(S.order_type),
+                JstOrder.order_id.is_(None)))).all())
+    return missing
 
 
 async def main():
@@ -228,6 +293,7 @@ async def main():
     checked = missing_due = 0
     pending_failed = False
     queue = None
+    costs_ready = False
     try:
         lower, end = supply_window(today_business(), settings.jst_shipment_lookback_days, args.through)
         print(f"出库日期 {lower} 至 {end - timedelta(days=1)}")
@@ -241,12 +307,15 @@ async def main():
         if args.verify:
             ids &= {args.verify}
         if not (readonly or args.plan or args.through):
-            queue = RetryQueue(RETRY_DIR)
+            queue = RetryQueue(RETRY_DIR, today=end)
             # Revalidate prior IDs locally, including pending orders since confirmed.
             ids.update(queue.data["confirmed"])
             ids.update(queue.data["pending"])
             missing = await gaps(ids, unresolved)
             keys = queue.schedule("confirmed", missing)
+            from check_cost import schedule_costs, refresh_costs
+            await schedule_costs(SessionLocal, lower, end, queue)
+            costs_ready = True
             from jst_paid_preflight import refresh_receivable_evidence, refresh_split_tracking
             from app.modules.order.jst_order_read import service_order_filter
             # Keep the evidence query inside the same window as the daily export.
@@ -258,6 +327,11 @@ async def main():
                     (~service_order_filter(JstShipment.order_type) | JstShipment.order_type.contains('补发订单')),
                     (JstShipment.order_type.contains("供销") | JstShipment.shop_name.startswith("线下批发")),
                 ).distinct())).all())
+            offline = await missing_offline(SessionLocal, sorted(history | set(queue.data.get("offline", []))))
+            if offline or "offline" in queue.data:
+                ready = queue.schedule("offline", offline)
+                history = (history - offline) | set(ready)
+            history = sorted(history)
             try:
                 stats = await pending_sales(SessionLocal, lower, end, deadline=started + 180,
                                             queue=queue, confirmed=missing)
@@ -268,12 +342,15 @@ async def main():
             except Exception as exc:
                 pending_failed = True
                 print("待出库业绩核对中止", type(exc).__name__, flush=True)
-            history = sorted(history)
             for offset in range(0, len(history), 1000):
                 changed = await refresh_receivable_evidence(history[offset:offset+1000], check=wait_capacity)
                 changed += await refresh_split_tracking(history[offset:offset+1000], check=wait_capacity)
+                queue.checked("offline", offline.intersection(history[offset:offset+1000]))
                 if changed:
                     print(f"核实线下订单或拆单凭证 {changed} 笔", flush=True)
+            if queue.data.get("offline"):
+                queue.keep("offline", await missing_offline(SessionLocal, queue.data["offline"]))
+                print(f"线下原单待续查 {len(queue.data['offline'])} 笔", flush=True)
         else:
             missing = await gaps(ids, unresolved)
             keys = sorted(missing, reverse=True)
@@ -298,6 +375,8 @@ async def main():
                 pending = await browser_candidates(set(group), persist=not (args.plan or readonly),
                                                    check=wait_capacity, reuse_client=True)
                 print(f"接口核实后待网页补查 {len(pending)} 笔", flush=True)
+                if queue:
+                    queue.checked("confirmed", set(group) - set(pending))
                 if args.plan or not pending:
                     continue
                 batches.extend(pending[i:i+BATCH_SIZE] for i in range(0, len(pending), BATCH_SIZE))
@@ -307,6 +386,8 @@ async def main():
             if args.verify_window:
                 check_probe_time(now_business().hour)
             wait_capacity(browser=True)
+            if queue and time.monotonic() - started >= 30 * 60:
+                break
             print(f"开始网页核对 {len(batch)} 笔", flush=True)
             try:
                 raw = await asyncio.to_thread(export_batch, batch)
@@ -360,16 +441,20 @@ async def main():
                                 if old is not None and new is not None and old != new:
                                     raise ValueError("网页与已核金额冲突，未写入")
                         count = await ingest_export(session, output)
+                    if queue:
+                        queue.checked("confirmed", batch)
                     print(f"核对 {len(batch)} 笔，写入 {count} 笔", flush=True)
             finally:
                 raw.unlink(missing_ok=True)
         if queue:
             remaining = await gaps(keys, unresolved)
-            queue.keep("confirmed", remaining)
-            print(f"供销金额次日续查 {len(remaining)} 笔", flush=True)
-            await verify_adjusted_sales(SessionLocal)
-            from check_cost import refresh_costs
-            await refresh_costs(SessionLocal, lower, end, wait_capacity)
+            queue.keep("confirmed", (missing - set(keys)) | remaining)
+            print(f"供销金额待续查 {len(queue.data['confirmed'])} 笔", flush=True)
+            # A 45-minute service budget includes login, resource waits and final cleanup.
+            await verify_adjusted_sales(SessionLocal, deadline=started + 42 * 60)
+            costs_ready = False
+            await refresh_costs(SessionLocal, lower, end, wait_capacity, queue=queue,
+                                deadline=started + 40 * 60)
         if deferred:
             raise RuntimeError(f"有 {deferred} 笔网页范围未核实，未写入")
         if args.plan:
@@ -385,13 +470,35 @@ async def main():
             raise RuntimeError("仍有待补金额，请查看任务日志")
         if pending_failed:
             raise RuntimeError("待出库业绩补查未完成，请查看任务日志")
+    except Exception:
+        # Never start another browser after a failed export. The outbound API is independent.
+        if costs_ready and queue.data.get("cost"):
+            try:
+                await refresh_costs(SessionLocal, lower, end, wait_capacity, queue=queue,
+                                    deadline=started + 40 * 60, api_only=True)
+            except Exception as exc:
+                print("出库成本接口补查中止，已保留续查队列", type(exc).__name__, flush=True)
+        raise
     finally:
         if queue:
             queue.close()
         await engine.dispose()
 
 
-def pending_export(path, expected):
+def pending_web_scope(expected):
+    result = subprocess.run(
+        ["/usr/sbin/runuser", "-u", OWNER, "--", "env", "HOME=/var/lib/crm-jst-browser",
+         "/usr/bin/node", str(EXPORTER.with_name("pending_scope.cjs")), *map(str, sorted(expected))],
+        text=True, capture_output=True, timeout=120, check=True,
+    )
+    ids = json.loads(result.stdout)
+    if (not isinstance(ids, list) or any(type(k) is not str or k not in set(map(str, expected)) for k in ids)
+            or len(ids) != len(set(ids))):
+        raise ValueError("网页供销核验范围异常")
+    return set(map(int, ids))
+
+
+def pending_export(path, expected, *, verify_scope=None):
     """Every line of an order must independently rule out split/merge ambiguity."""
     from openpyxl import load_workbook
     from app.modules.order.jst_paid import read_export
@@ -403,22 +510,35 @@ def pending_export(path, expected):
         raise ValueError("网页订单范围不完整")
     required = ("内部订单号", "订单类型", "订单状态", "是否拆单", "是否合并", "应付金额", "已付金额")
     book = load_workbook(path, read_only=True, data_only=True)
+    needs_scope = False
     try:
         for sheet in book.worksheets:
             values = sheet.values
             headers = list(next(values, ()))
-            if any(headers.count(key) != 1 for key in required) or headers.count("币种") > 1:
+            core = ("内部订单号", "应付金额", "已付金额")
+            if any(headers.count(k) != 1 for k in core) or any(headers.count(k) > 1 for k in (*required, "币种", "状态")):
                 return {}
+            complete = all(key in headers for key in required)
+            if not complete:
+                if verify_scope is None:
+                    return {}
+                needs_scope = True
             for line in values:
                 if not any(line):
                     continue
                 data = dict(zip(headers, line))
-                if not (data["是否拆单"] == data["是否合并"] == "否"
-                        and "供销" in str(data["订单类型"])
-                        and data["订单状态"] in ("已发货", "待发货", "发货中")):
+                if (any(data.get(k) != "否" for k in ("是否拆单", "是否合并") if k in headers)
+                        or ("订单类型" in headers and "供销" not in str(data.get("订单类型")))
+                        or any(data.get(k) not in ("已发货", "待发货", "发货中")
+                               for k in ("订单状态", "状态") if k in headers)
+                        or str(data.get("币种") or "").strip().upper() not in ("", "CNY", "RMB", "人民币")
+                        or data.get("应付金额") is None or data.get("已付金额") is None):
                     dues.pop(int(data["内部订单号"]), None)
     finally:
         book.close()
+    if needs_scope and dues:
+        checked = verify_scope(set(dues))
+        return {k: v for k, v in dues.items() if k in checked}
     return dues
 
 
@@ -490,6 +610,8 @@ async def pending_sales(factory, lower, end, *, expected=None, deadline=None, qu
                             completed.add(k)
                     elif data.get("is_split"):
                         split += 1
+        if queue:
+            queue.checked("pending", set(group) - set(left))
         missing += len(left)
         if expected is not None:
             continue  # one-off reconciliation is API only
@@ -500,7 +622,7 @@ async def pending_sales(factory, lower, end, *, expected=None, deadline=None, qu
             wait_capacity(browser=True)
             raw = await asyncio.to_thread(export_batch, batch)
             try:
-                dues = pending_export(raw, set(batch))
+                dues = await asyncio.to_thread(pending_export, raw, set(batch), verify_scope=pending_web_scope)
                 checked_web += len(batch)
                 async with factory() as session:
                     async with session.begin():
@@ -508,11 +630,13 @@ async def pending_sales(factory, lower, end, *, expected=None, deadline=None, qu
                             if await save(session, todo[k], dues[k], "web"):
                                 written += 1
                                 completed.add(k)
+                if queue:
+                    queue.checked("pending", batch)
             finally:
                 raw.unlink(missing_ok=True)
     if queue:
         queue.keep("pending", todo.keys() - completed)
-    deferred = len(todo) - reviewed + (missing - checked_web if expected is None else 0)
+    deferred = len(keys) - reviewed + (missing - checked_web if expected is None else 0)
     return dict(scope=len(todo), written=written, split=split, api_missing=missing,
                 deferred=deferred, remaining=len(todo)-written)
 

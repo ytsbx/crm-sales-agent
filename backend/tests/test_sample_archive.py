@@ -67,3 +67,29 @@ async def test_archive_shipped_sample_preserves_history_and_allows_restore(db_se
     assert [item["id"] for item in await rows(False)] == [19]
     entries = db_session.scalars(select(AuditLog).order_by(AuditLog.id)).all()
     assert [entry.action for entry in entries] == ["archive_sample", "unarchive_sample"]
+
+
+@pytest.mark.anyio
+async def test_oa_sample_can_finish_and_archive_without_shipping(db_session, monkeypatch):
+    from unittest.mock import AsyncMock
+    from app.modules.dingtalk.model import OaInstance
+    from app.modules.sample.schema import SampleMade
+
+    for model in (SampleRequest, SampleItem, SampleShipment, ApprovalInstance, AuditLog, OaInstance):
+        model.__table__.create(db_session.get_bind(), checkfirst=True)
+    actor = make_user(101, permissions=("sample:view", "sample:manage"))
+    sample = SampleRequest(id=52, owner_id=101, created_by=101, status="approved", version=1,
+                           source_context={"dingtalk_oa": {"submitted": True, "provider": "self_oa"}})
+    db_session.add_all([sample, OaInstance(oa_type="sample", inquiry_id=52, inquiry_version=1,
+        status="approved", provider="self_oa", submit_round=1, created_at=datetime.now(UTC),
+        idempotency_key="sample-no-shipping")])
+    db_session.commit()
+    monkeypatch.setattr(router.followup_service, "record_and_notify", AsyncMock())
+    monkeypatch.setattr(router.notification_service, "dispatch_after_commit", AsyncMock())
+    session = SyncSessionAsAsync(db_session)
+    request = Request({"type": "http", "headers": []})
+    made = await router.register_sample_made(52, SampleMade(), request, actor, session)
+    assert made["data"]["status_label"] == "打样完成"
+    await router.set_sample_archive(52, SampleArchive(archived=True), request, actor, session)
+    assert sample.archived_at and sample.made_at and not sample.shipped_at
+    assert db_session.query(ApprovalInstance).count() == db_session.query(SampleShipment).count() == 0

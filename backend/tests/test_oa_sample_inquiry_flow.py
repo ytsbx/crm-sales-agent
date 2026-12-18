@@ -24,6 +24,7 @@ from app.core.errors import AppError, register_exception_handlers
 from app.modules.customer.model import Contact, Customer, CustomerFollower
 from app.modules.customer import service as customer_service
 from app.modules.dingtalk.model import OaInstance
+from app.modules.notification.model import Notification
 from app.modules.file.model import BusinessFile, FileRecord
 from app.modules.inquiry.model import CustomInquiry
 from app.modules.inquiry import router as inquiry_router
@@ -50,7 +51,7 @@ def _engine():
         User.__table__, Department.__table__, Customer.__table__, CustomerFollower.__table__, Contact.__table__,
         SampleRequest.__table__, ApprovalInstance.__table__, FileRecord.__table__, BusinessFile.__table__,
         CustomInquiry.__table__, OaInstance.__table__, Opportunity.__table__,
-        SystemSetting.__table__, AuditLog.__table__,
+        SystemSetting.__table__, AuditLog.__table__, Notification.__table__,
     ])
     return engine
 
@@ -862,3 +863,31 @@ def test_sample_detail_upload_requires_files_from_the_same_sample():
             asyncio.run(_selected_detail_files(session, user, sample, []))
         with pytest.raises(AppError, match="不属于当前打样单"):
             asyncio.run(_selected_detail_files(session, user, sample, [1]))
+
+
+@pytest.mark.parametrize("decision,label", [("approved", "已通过"), ("rejected", "已驳回"), ("withdrawn", "已撤回")])
+def test_attachment_only_sampling_result_notifies_submitter_once(decision, label):
+    from app.modules.sample import service
+
+    with Session(_engine()) as raw:
+        sample = SampleRequest(id=52, owner_id=2, status="pending", version=1,
+                               source_context={"dingtalk_oa": {"mode": "standalone", "submitted": True}})
+        row = OaInstance(oa_type="sample", provider="self_oa", inquiry_id=52, inquiry_version=1,
+                         status="pending", created_by=1, idempotency_key="sample-52",
+                         submit_round=1, created_at=datetime.now(UTC))
+        raw.add_all([sample, row])
+        raw.commit()
+        db = SyncSessionAsAsync(raw)
+        assert asyncio.run(service.sample_is_custom(db, sample))
+        assert service.serialize_request(sample)["status_label"] == "待 OA 审批"
+        for _ in range(2):
+            asyncio.run(oa_sample._apply_sample_summary(db, row, {"status": decision}))
+            raw.commit()
+        notice = raw.query(Notification).one()
+        assert (notice.user_id, notice.business_type, notice.business_id) == (1, "sample", 52)
+        assert label in notice.title
+        if decision == "approved":
+            assert service.serialize_request(sample)["status_label"] == "待制作"
+            sample.made_at = datetime.now(UTC)
+            assert service.serialize_request(sample)["status_label"] == "打样完成"
+            assert raw.query(ApprovalInstance).count() == 0

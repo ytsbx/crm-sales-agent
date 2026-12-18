@@ -70,7 +70,7 @@ async def test_daily_carries_order_ids_across_cutoff_and_discards_completed(dail
     monkeypatch.setattr(daily, "wait_capacity", Mock())
     monkeypatch.setattr(daily, "verify_adjusted_sales", AsyncMock())
     monkeypatch.setattr(daily, "Path", Mock(return_value=Mock(read_text=lambda: "daily")))
-    monkeypatch.setitem(sys.modules, "check_cost", Mock(refresh_costs=AsyncMock()))
+    monkeypatch.setitem(sys.modules, "check_cost", Mock(schedule_costs=AsyncMock(), refresh_costs=AsyncMock()))
     monkeypatch.setattr(guard, "refresh_receivable_evidence", AsyncMock(return_value=0))
     monkeypatch.setattr(guard, "refresh_split_tracking", AsyncMock(return_value=0))
     monkeypatch.setattr(guard, "read_page", AsyncMock(side_effect=AssertionError("real API disabled")))
@@ -113,3 +113,277 @@ async def test_daily_carries_order_ids_across_cutoff_and_discards_completed(dail
     await daily.main()
     assert paid.await_count == pending.await_count == 2
     assert not list(daily.RETRY_DIR.glob("*.tmp"))
+
+
+@pytest.mark.anyio
+async def test_cost_checkpoint_restarts_after_timeout_and_skips_verified_zero(daily, board):
+    from check_cost import refresh_costs, schedule_costs
+    from test_outbound_margin import outbound
+    from app.modules.shipment.service import upsert_shipment
+    from app.modules.shipment.model import JstShipment
+    import subprocess
+
+    db, session = board
+    for key in (1, 2, 3, 4):
+        await upsert_shipment(session, outbound(key, 0 if key == 4 else None), now=NOW)
+    db.commit()
+
+    @asynccontextmanager
+    async def factory():
+        yield session
+        db.commit()
+    factory.begin = factory
+    days = date(2026, 12, 8), date(2026, 12, 9)
+    later = date(2026, 12, 16), date(2026, 12, 17)
+    async def reader(params):
+        return dict(records=[outbound(i, 0 if i == 3 else None) for i in params['io_ids']],
+                    page=1, has_next=False)
+    api = AsyncMock(side_effect=reader)
+    web = Mock(side_effect=subprocess.TimeoutExpired('web', 210))
+    q = daily.RetryQueue(daily.RETRY_DIR)
+    assert await schedule_costs(factory, *days, q) == [3, 2, 1]
+    args = dict(reader=api, web=web, wait_capacity=Mock())
+    with pytest.raises(subprocess.TimeoutExpired):
+        await refresh_costs(factory, *days, queue=q, **args)
+    q.close()
+    db.query(JstShipment).filter_by(io_id=2).one().status = 'Cancelled'
+    db.commit()
+    q = daily.RetryQueue(daily.RETRY_DIR)
+    assert await schedule_costs(factory, *later, q) == [1]
+    assert await refresh_costs(factory, *later, queue=q, deadline=-1, **args) == {1}
+    assert api.await_count == 1
+    assert await refresh_costs(factory, *later, queue=q, api_only=True, **args) == {1}
+    assert web.call_count == 1
+    web.side_effect = None
+    web.return_value = [['1', '95(100-0-5)']]
+    assert await refresh_costs(factory, *later, queue=q, **args) == set()
+    assert q.data['cost'] == []
+    assert await schedule_costs(factory, *days, q) == []
+    assert api.await_count == 3
+    q.close()
+
+
+def test_old_checkpoint_adds_separate_cost_ids(daily):
+    q = daily.RetryQueue(daily.RETRY_DIR)
+    q.schedule("confirmed", [70])
+    q.close()
+    q = daily.RetryQueue(daily.RETRY_DIR)
+    q.schedule("cost", range(1, 101))
+    q.rotate("cost", list(range(51, 101)))
+    keys = q.schedule("cost", range(1, 201))
+    assert keys[:50] == list(range(200, 175, -1)) + list(range(50, 25, -1))
+    q.keep("cost", {70})
+    q.close()
+    q = daily.RetryQueue(daily.RETRY_DIR)
+    assert q.data == {"confirmed": [70], "pending": [], "cost": [70]}
+    q.close()
+
+
+@pytest.mark.anyio
+async def test_only_unresolved_offline_shipments_are_carried(daily, board):
+    db, session = board
+    for k, kind in enumerate(["普通订单", "补发订单", "普通订单,供销Plus", "普通订单"], 1):
+        await _seed(db, session, k, o_id=k, order_type=kind, shop_name="线下批发-测试")
+    db.add(JstOrder(order_id=4, ordered_at=NOW, synced_at=NOW, payload=dict(amount=0, paid_amount=0)))
+    db.commit()
+
+    @asynccontextmanager
+    async def factory():
+        yield session
+
+    assert await daily.missing_offline(factory, [1, 2, 3, 4]) == {1}
+    db.add(JstOrder(order_id=1, ordered_at=NOW, synced_at=NOW, payload=dict(amount=10, paid_amount=10)))
+    db.commit()
+    assert not await daily.missing_offline(factory, [1])
+
+
+@pytest.mark.anyio
+async def test_daily_amount_failure_keeps_cost_then_resumes_after_cutoff(daily, board, monkeypatch):
+    import check_cost
+    from app.modules.shipment import service
+    from app.modules.shipment.outbound_cost import web_totals
+    from test_outbound_margin import outbound
+
+    db, session = board
+    source = dict(outbound(70, None), order_type='普通订单,供销Plus', pay_amount=None)
+    await service.upsert_shipment(session, source, now=NOW)
+    db.commit()
+
+    @asynccontextmanager
+    async def factory():
+        yield session
+        db.commit()
+    factory.begin = factory
+    monkeypatch.setattr(database, 'SessionLocal', factory)
+    monkeypatch.setattr(guard, 'SessionLocal', factory)
+    monkeypatch.setattr(database, 'engine', Mock(dispose=AsyncMock()))
+    monkeypatch.setattr(daily, 'load_crm_environment', Mock())
+    monkeypatch.setattr(daily, 'wait_capacity', Mock())
+    monkeypatch.setattr(daily, 'verify_adjusted_sales', AsyncMock())
+    monkeypatch.setattr(daily, 'Path', Mock(return_value=Mock(read_text=lambda: 'daily')))
+    monkeypatch.setattr(guard, 'refresh_receivable_evidence', AsyncMock(return_value=0))
+    monkeypatch.setattr(guard, 'refresh_split_tracking', AsyncMock(return_value=0))
+    monkeypatch.setattr(sys, 'argv', ['run'])
+    monkeypatch.setattr(settings, 'jst_shipment_lookback_days', 1)
+    monkeypatch.setattr(timebase, 'today_business', lambda: date(2026, 12, 9))
+    api = AsyncMock(return_value=dict(records=[source], page=1, has_next=False))
+    web = Mock(return_value=[['70', '60(100-35-5)']])
+    monkeypatch.setattr(service, '_read_page_default', api)
+    monkeypatch.setattr(check_cost, 'read_costs', web)
+    paid = AsyncMock(side_effect=TimeoutError())
+    monkeypatch.setattr(guard, 'browser_candidates', paid)
+    with pytest.raises(TimeoutError):
+        await daily.main()
+    web.assert_not_called()
+    api.assert_awaited_once()
+    path = daily.RETRY_DIR / 'missing.json'
+    state = json.loads(path.read_text())
+    assert state['cost'] == state['confirmed'] == [70]
+
+    async def found(keys, **kwargs):
+        assert keys == {70}
+        db.add(JstOrder(order_id=70, ordered_at=NOW, synced_at=NOW, payload=dict(amount=100, paid_amount=100)))
+        db.commit()
+        return []
+    paid.side_effect = found
+    monkeypatch.setattr(timebase, 'today_business', lambda: date(2026, 12, 18))
+    await daily.main()
+    assert not any(json.loads(path.read_text()).values())
+    ship = db.query(service.JstShipment).filter_by(io_id=70).one()
+    assert await web_totals(session, [ship]) == {ship.id: 35}
+    await daily.main()
+    assert api.await_count == paid.await_count == 2
+    web.assert_called_once_with([70])
+
+
+@pytest.mark.parametrize('kind', ['pending', 'confirmed', 'offline', 'cost'])
+def test_three_daily_checks_then_weekly_after_restart(daily, kind):
+    from datetime import timedelta
+    start = date(2026, 12, 29)
+    checked = []
+    for day in range(18):
+        q = daily.RetryQueue(daily.RETRY_DIR, today=start + timedelta(days=day))
+        keys = q.schedule(kind, [42])
+        if keys:
+            checked.append(day)
+            q.checked(kind, keys)
+            assert not q.schedule(kind, [42])
+        assert q.data[kind] == [42]
+        q.close()
+    assert checked == [0, 1, 2, 9, 16]
+    q = daily.RetryQueue(daily.RETRY_DIR, today=start + timedelta(days=18))
+    assert q.schedule(kind, [42, 43]) == [43]
+    q.keep(kind, [43])
+    assert q.schedule(kind, [42]) == [42]
+    q.close()
+
+
+def test_timeout_before_completion_does_not_delay_retry(daily):
+    for day in range(1, 6):
+        q = daily.RetryQueue(daily.RETRY_DIR, today=date(2026, 12, day))
+        keys = q.schedule('confirmed', [12])
+        assert keys == [12]
+        q.rotate('confirmed', keys)
+        q.close()
+
+
+@pytest.mark.anyio
+async def test_weekly_cost_skip_and_new_cost_is_independent(daily, board):
+    from check_cost import refresh_costs, schedule_costs
+    from test_outbound_margin import outbound
+    from app.modules.shipment.service import upsert_shipment
+    db, session = board
+
+    @asynccontextmanager
+    async def factory():
+        yield session
+        db.commit()
+    factory.begin = factory
+    days = date(2026, 12, 8), date(2026, 12, 9)
+    await upsert_shipment(session, outbound(1, None), now=NOW)
+    db.commit()
+    calls = []
+    async def api(params):
+        calls.append(params['io_ids'])
+        return dict(page=1, has_next=False, records=[
+            outbound(i, None if i == 1 else 0) for i in params['io_ids']])
+    for day in [9, 10, 11, 12, 13, 17, 18]:
+        if day == 12:
+            await upsert_shipment(session, outbound(2, None), now=NOW)
+            db.commit()
+        q = daily.RetryQueue(daily.RETRY_DIR, today=date(2026, 12, day))
+        await schedule_costs(factory, *days, q)
+        web = Mock(return_value=[['1', '未取得成本']])
+        await refresh_costs(factory, *days, Mock(), queue=q, reader=api, web=web)
+        assert q.data['cost'] == [1]
+        assert web.call_count == int(day in (9, 10, 11, 18))
+        q.close()
+    assert calls == [[1], [1], [1], [2], [1]]
+
+
+@pytest.mark.anyio
+async def test_cost_browser_released_and_budget_reserved(daily, monkeypatch):
+    import check_cost
+    lock = Mock()
+    sleep = AsyncMock()
+    monkeypatch.setattr(check_cost, 'PROFILE_LOCK', lock)
+    monkeypatch.setattr(check_cost, 'asyncio', Mock(sleep=sleep))
+    monkeypatch.setattr(check_cost, 'time', Mock(monotonic=Mock(side_effect=[0, 0, 5, 5, 6])))
+    lock.is_symlink.side_effect = [True, True, False]
+    assert await check_cost.browser_available(300)
+    sleep.assert_awaited_once_with(3)
+    lock.is_symlink.side_effect = None
+    lock.is_symlink.return_value = True
+    assert not await check_cost.browser_available(216)
+    assert sleep.await_args.args == (1,)
+    lock.is_symlink.return_value = False
+    assert await check_cost.browser_available(None)
+
+
+@pytest.mark.anyio
+async def test_old_web_cost_lost_on_sync_is_rechecked_only_once(daily, board):
+    from check_cost import schedule_costs, refresh_costs
+    from test_outbound_margin import outbound
+    from app.modules.shipment.service import upsert_shipment
+    from app.modules.shipment.model import JstShipment
+    from app.modules.shipment.outbound_cost import web_totals
+    db, session = board
+
+    @asynccontextmanager
+    async def factory():
+        yield session
+        db.commit()
+    factory.begin = factory
+    early = date(2026, 12, 8), date(2026, 12, 9)
+    late = date(2026, 12, 16), date(2026, 12, 19)
+    source = outbound(1, None)
+    await upsert_shipment(session, source.copy(), now=NOW)
+    db.commit()
+    q = daily.RetryQueue(daily.RETRY_DIR, today=early[1])
+
+    async def read(params):
+        assert params['io_ids'] == [1]
+        return dict(records=[source], page=1, has_next=False)
+    web = Mock(return_value=[['1', '55(100-40-5)']])
+    assert await schedule_costs(factory, *early, q) == [1]
+    assert not await refresh_costs(factory, *early, Mock(), queue=q, reader=read, web=web)
+    q.close()
+    source = dict(source, modified='2026-12-17 13:00:00')
+    await upsert_shipment(session, source.copy(), now=NOW.replace(day=18))
+    await upsert_shipment(session, outbound(2, None), now=NOW.replace(day=18))
+    db.commit()
+    q = daily.RetryQueue(daily.RETRY_DIR, today=late[1])
+    assert await schedule_costs(factory, *late, q) == [1]
+    assert await refresh_costs(factory, *late, Mock(), queue=q, deadline=-1) == {1}
+    q.close()
+    q = daily.RetryQueue(daily.RETRY_DIR, today=late[1])
+    assert await schedule_costs(factory, *late, q) == [1]
+    web.return_value = [['1', '53(100-42-5)']]
+    assert not await refresh_costs(factory, *late, Mock(), queue=q, reader=read, web=web)
+    await upsert_shipment(session, source.copy(), now=NOW.replace(day=19))
+    db.commit()
+    ship = db.query(JstShipment).filter_by(io_id=1).one()
+    assert (await web_totals(session, [ship]))[ship.id] == 42
+    assert not await schedule_costs(factory, *late, q)
+    assert web.call_count == 2
+    q.close()

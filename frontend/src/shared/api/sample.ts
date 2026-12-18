@@ -158,6 +158,7 @@ export interface SampleRequestRow {
   is_custom?: boolean
   /** 现有产品寄样审批快照（申请/批准/驳回），定制件为 null。 */
   ship_approval?: {
+    shipping_lines?: ShippingLine[]
     status: 'pending' | 'approved' | 'rejected' | string
     applicant_id?: number | null
     applied_at?: string | null
@@ -274,9 +275,12 @@ export function terminateSample(id: number, reason: string) {
 
 // ---- 现有产品寄样审批（定制件走原询价审批，不用这三个） ----
 
+export interface ShippingLine { item_name: string; quantity: string }
+
 export function applySampleShipApproval(
   id: number,
   payload: {
+    shipping_lines?: ShippingLine[]
     recipient: string
     payer: 'company' | 'customer'
     carrier?: string | null
@@ -364,7 +368,7 @@ export function updateSampleItem(
 }
 
 export interface SampleSourceRef { quote_version_id?: number; inquiry_id?: number }
-export interface SampleSourceContext { type: string; id: number; quote_id?: number; no: string; version: number; is_historical: boolean; approval_status?: string }
+export interface SampleSourceContext { dingtalk_oa?: { submitted?: boolean; requires_self_oa?: boolean }; type: string; id: number; quote_id?: number; no: string; version: number; is_historical: boolean; approval_status?: string }
 export interface SampleSourceLine {
   unit_price?: string | null
   source_item_id: number; name: string; original_quantity: string | null

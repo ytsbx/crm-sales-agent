@@ -323,6 +323,8 @@ async def start_sample_approval(
             "dingtalk_oa": {**(sample.source_context or {}).get("dingtalk_oa", {}), "submitted": True,
                             "provider": PROVIDER, "oa_instance_id": row.id, "instance_id": row.instance_id},
         }
+    if row.status in {"approved", "rejected", "withdrawn"}:
+        await _apply_sample_summary(session, row, summary)
     await session.flush()
     return row, "已发起 OA 打样审批"
 
@@ -378,6 +380,17 @@ async def _apply_sample_summary(session, row, summary):
         # B22-10：审批结论由 OA 同步回来，也要留一条审计（系统操作，无操作人）
         if sample.status != before_status:
             from app.core.audit import write_audit
+            from app.modules.notification.service import notify
+
+            # 和状态变更、审计同一事务。轮询或手动重复同步不重发。
+            if row.created_by:
+                label = {"approved": "已通过", "withdrawn": "已撤回", "rejected": "已驳回"}[sample_status]
+                await notify(
+                    session, user_id=row.created_by, type_="approval",
+                    title=f"打样审批{label}",
+                    content=f"样品申请 {sample.id} 第 {row.submit_round} 轮打样审批{label}",
+                    business_type="sample", business_id=sample.id,
+                )
 
             await write_audit(
                 session,

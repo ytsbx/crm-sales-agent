@@ -329,7 +329,7 @@ async def _load_pending(session: AsyncSession, approval_id: int, user: CurrentUs
         ):
             raise AppError(ErrorCode.FORBIDDEN, "没有处理样品审批的权限", 403)
         await sample_service.get_visible_or_404(
-            session, user, instance.business_id, for_update=True
+            session, user, instance.business_id, for_update=True, allow_external_flow=True
         )
         instance = (await session.execute(
             select(ApprovalInstance).where(ApprovalInstance.id == approval_id)
@@ -473,11 +473,11 @@ async def _decide_sample_shipment(
     if not approved and comment is None:
         raise AppError(ErrorCode.PARAM_ERROR, "请填写驳回原因", 422)
     sample = await sample_service.get_visible_or_404(
-        session, user, instance.business_id, for_update=True
+        session, user, instance.business_id, for_update=True, allow_external_flow=True
     )
     before_status = sample.status
     if approved:
-        await sample_service.require_shipping_items(session, sample.id)
+        await sample_service.require_shipment_details(session, sample, (instance.summary or {}).get("shipping_lines"))
         if sample.status == "pending" and await sample_service.sample_is_custom(session, sample):
             raise AppError(ErrorCode.STATUS_NOT_ALLOWED, "请先完成定制样品的天初 OA 审批，再批准寄样", 422)
     sample_ship_service.decide(instance, user, approved=approved, comment=comment)

@@ -275,6 +275,7 @@ export interface VersionComparison {
 }
 
 interface ApprovalSummary {
+  shipping_lines?: import('./sample').ShippingLine[]
   quote_no?: string
   version_no?: number
   reason?: string

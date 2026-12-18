@@ -164,13 +164,14 @@ async def test_full_payment_creates_once_and_locks_payment_mode(local, monkeypat
 
 
 @pytest.mark.anyio
-async def test_formal_quote_timeout_recovers_by_reference_without_second_upload(monkeypatch):
+@pytest.mark.parametrize("kind", ["offline_bulk", "custom"])
+async def test_formal_quote_timeout_recovers_by_reference_without_second_upload(monkeypatch, kind):
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
     from app.modules.quote import jst_order_submit as formal
     from app.core.errors import AppError, ErrorCode
 
-    request = formal.ConfirmOrder(kind="offline_bulk", shop_id="123", receiver_name="验收",
+    request = formal.ConfirmOrder(kind=kind, buyer_account="测试账号", shop_id="123", receiver_name="验收",
         receiver_phone="13800000000", province="浙江", city="金华", district="义乌",
         address="仅隔离测试", fingerprint="a" * 64, confirm_unpaid=True)
     draft = dict(record=None, fingerprint=request.fingerprint, freight=Decimal("2"),
@@ -203,6 +204,7 @@ async def test_formal_quote_timeout_recovers_by_reference_without_second_upload(
     assert events[formal.VERIFIED]["so_id"] == "CRM-Q7-V9"
     mocked_upload.assert_awaited_once()
     sent = mocked_upload.await_args.args[1][0]
+    assert sent["remark"] == "CRM 报价 7"
     assert sent["shop_status"] == "WAIT_BUYER_PAY" and "pay" not in sent
 
 
@@ -225,7 +227,8 @@ async def test_formal_quote_requires_approved_shop_before_write(monkeypatch):
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("taxed", [False, True])
-async def test_formal_quote_http_preview_and_confirm(local, monkeypatch, taxed):
+@pytest.mark.parametrize("carrier", [None, "ZTO.1", "ZTO", "wms", "DUMMY.5", "DUMMY"])
+async def test_formal_quote_http_preview_and_confirm(local, monkeypatch, taxed, carrier):
     from unittest.mock import AsyncMock
     from app.modules.quote import jst_order_submit as formal
 
@@ -246,7 +249,7 @@ async def test_formal_quote_http_preview_and_confirm(local, monkeypatch, taxed):
         "order_id": "55", "shop_id": "123", "online_order_no": "CRM-Q20-V20", "amount": "32", "freight": "2",
         "items": [{"sku": SKU, "quantity": "3", "price": "10"}],
     }], "has_next": False}))
-    body = dict(kind="custom", shop_id="123", receiver_name="模拟收件人", receiver_phone="13800000000",
+    body = dict(kind="custom", buyer_account="测试账号", shop_id="123", receiver_name="模拟收件人", receiver_phone="13800000000",
                 province="浙江省", city="金华市", district="义乌市", address="模拟地址", confirm_unpaid=True)
     async with client(session) as http:
         data = (await http.get(path)).json()["data"]
@@ -259,7 +262,18 @@ async def test_formal_quote_http_preview_and_confirm(local, monkeypatch, taxed):
                 dict(o_id=55, node=data["tax_note"] + "\n其他便签", items=[])]), 1)
             formal.read_page.return_value["items"][0]["crm_tax_note"] = page["items"][0]["crm_tax_note"]
         upload.assert_not_called()
+        assert len(data["carriers"]) == 16
+        assert data["carriers"]["ZTO.1"] == "中通速递-山东"
+        assert data["carriers"]["ZTO"] == "中通速递-金华"
+        if taxed:
+            body["offline_note"] = "预约送货"
         body["fingerprint"] = data["fingerprint"]
+        with pytest.raises(formal.AppError, match="请选择有效的快递公司"):
+            await http.post(path, json=dict(body, lc_id="invalid"))
+        upload.assert_not_called()
+        if carrier:
+            body["lc_id"] = carrier
+            formal.read_page.return_value["items"][0]["lc_id"] = carrier
         for _ in range(2):
             response = await http.post(path, json=body)
             assert response.json()["data"]["order_id"] == "55"
@@ -267,9 +281,137 @@ async def test_formal_quote_http_preview_and_confirm(local, monkeypatch, taxed):
         from app.modules.quote.jst_quote_upload import validate
         from app.core.jsonio import exact_json_dumps
         orders = upload.await_args.args[1]
+        assert orders[0].get("lc_id") == carrier
+        assert ("lc_id" in orders[0]) == bool(carrier)
         validate(exact_json_dumps(orders), {"123"})
-        assert orders[0].get("node") == data.get("tax_note")
+        with pytest.raises(ValueError, match="Invalid carrier"):
+            validate(exact_json_dumps([dict(orders[0], lc_id="bad")]), {"123"})
+        assert orders[0].get("node") == (data["tax_note"] + "\n预约送货" if taxed else None)
+        assert orders[0]["shop_buyer_id"] == "测试账号"
         assert orders[0]["pay_amount"] == 32
         assert (await http.post(path + "/recheck", json={})).json()["data"]["order_id"] == "55"
         assert (await formal.verified_link(session, "CRM-Q20-V20", "123", 55))["customer_id"] == db.get(Quote, 20).customer_id
         assert await formal.verified_link(session, "CRM-Q20-V20", "124", 55) is None
+
+
+@pytest.mark.anyio
+async def test_quote_customer_shop_accounts_and_note(local, monkeypatch):
+    from unittest.mock import AsyncMock
+    from app.modules.quote import jst_order_submit as formal
+    from app.modules.shipment.model import JstShipment, JstBuyerLink, JstSalesLink
+    from app.modules.quote.jst_quote_upload import validate
+    from app.core.jsonio import exact_json_dumps
+
+    db, session, _ = local
+    db.add(JstBuyerLink(shop_id="123", buyer_id="b1", confirmed_by=1, customer_id=1))
+    db.add(JstSalesLink(jst_name="业务甲", user_id=1))
+    for i, (buyer, shop, name, owner) in enumerate([
+        ("b1", "123", "甲", 1), ("b1", "123", "乙", 1), ("b1", "123", "甲", 1),
+        ("b1", "999", "丙", 1), ("b1", "123", "CRM-Q20-V20", 1),
+        ("b1", "123", "隐藏", 2), ("b2", "123", "未绑定", 1),
+    ]):
+        db.add(JstShipment(io_id=i+1, shop_id=shop, buyer_id=buyer, customer_id=1,
+                           shop_buyer_id=name, sales_owner_id=owner))
+    db.commit()
+    monkeypatch.setattr(formal.settings, "jst_quote_writer_python", "/bin/sh")
+    monkeypatch.setattr(formal.settings, "jst_quote_write_shop_ids", "123")
+    monkeypatch.setattr(formal, "gateway", upload := AsyncMock(return_value={"code": 0}))
+    monkeypatch.setattr(formal, "read_page", AsyncMock(return_value={"items": [{
+        "order_id": "55", "shop_id": "123", "online_order_no": "CRM-Q20-V20", "amount": "32", "freight": "2",
+        "items": [{"sku": SKU, "quantity": "3", "price": "10"}],
+    }], "has_next": False}))
+    path = "/quotes/20/versions/20/jst-order-submission"
+    assert await formal.buyer_accounts(session, ACTOR, 1, ["123"]) == {}
+    async with client(session, make_user(1, permissions=("quote:manage", "order:view"))) as http:
+        data = (await http.get(path)).json()["data"]
+        assert data["sales_names"] == ["业务甲"]
+        assert set(data["buyer_accounts"]["123"]) == {"甲", "乙"}
+        body = dict(shop_id="123", receiver_name="隔离", receiver_phone="13800000000",
+                    province="浙江省", city="金华市", district="义乌市", address="模拟地址",
+                    confirm_unpaid=True, fingerprint=data["fingerprint"], offline_note="预约送货")
+        for bad in (None, "丙", "隐藏"):
+            with pytest.raises(AppError, match="买家账号"):
+                await http.post(path, json=dict(body, buyer_account=bad))
+        upload.assert_not_called()
+        assert (await http.post(path, json=dict(body, buyer_account="甲"))).json()["data"]["order_id"] == "55"
+        orders = upload.await_args.args[1]
+        validate(exact_json_dumps(orders), {"123"})
+        assert orders[0]["shop_buyer_id"] == "甲"
+        assert orders[0]["node"] == "预约送货"
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("quick,monthly", [(True, True), (False, True), (True, False)])
+async def test_quote_quick_monthly_staff_replay(local, monkeypatch, quick, monthly):
+    from unittest.mock import AsyncMock
+    from app.modules.quote import jst_order_submit as formal
+    from app.modules.quote.jst_quote_upload import validate
+    from app.modules.shipment.model import JstSalesLink
+    from app.modules.order.jst_order_read import parse_page
+    from app.core.jsonio import exact_json_dumps
+    db, session, _ = local
+    db.add(JstSalesLink(jst_name="模拟业务", user_id=1))
+    db.commit()
+    for k, v in dict(jst_quote_writer_python="/bin/sh", jst_quote_write_shop_ids="123",
+                     jst_quote_quick_pay_enabled=False).items():
+        monkeypatch.setattr(formal.settings, k, v)
+    monkeypatch.setattr(formal, "gateway", upload := AsyncMock(return_value={"code": 0}))
+    src = dict(o_id=901, shop_id=123, so_id="CRM-Q20-V20", pay_amount=32, freight=2, creator_name="模拟业务",
+               paid_amount=32 if quick else 0, labels="月结（业务用）" if monthly else None,
+               pays=[dict(status="Confirmed", payment="快速支付", amount=32, outer_pay_id="CRM-Q20-V20-PAY",
+                          is_order_pay=True)] if quick else [],
+               items=[dict(sku_id=SKU, qty=3, price=10, amount=30)])
+    async def read(params):
+        return parse_page(dict(code=0, page_index=1, has_next=False, orders=[src]), 1)
+    monkeypatch.setattr(formal, "read_page", read)
+    path = "/quotes/20/versions/20/jst-order-submission"
+    async with client(session) as http:
+        info = (await http.get(path)).json()["data"]
+        body = dict(fingerprint=info["fingerprint"], shop_id="123", receiver_name="隔离",
+                    receiver_phone="13800000000", province="浙江省", city="金华市", district="义乌市",
+                    address="模拟", buyer_account="买家", staff_name="模拟业务", monthly=monthly,
+                    confirm_unpaid=not quick, confirm_quick=quick)
+        if quick:
+            with pytest.raises(AppError, match="尚未启用"):
+                await http.post(path, json=body)
+            monkeypatch.setattr(formal.settings,"jst_quote_quick_pay_enabled",True)
+            for key in ("payer", "payee"):
+                assert (await http.post(path, json={**body, key: "禁止覆盖"})).status_code == 422
+        with pytest.raises(AppError, match="本人"):
+            await http.post(path, json=dict(body, staff_name="其他员工"))
+        upload.assert_not_called()
+        if quick:
+            src["pays"] *= 2
+            with pytest.raises(AppError, match="快速支付记录"):
+                await http.post(path, json=body)
+            src["pays"].pop()
+        if monthly:
+            src["labels"] = "未月结（业务用）"
+            with pytest.raises(AppError, match="月结标签"):
+                await http.post(path, json=body)
+            src["labels"] = "月结（业务用）"
+        src["creator_name"] = "错误"
+        with pytest.raises(AppError, match="创建人"):
+            await http.post(path, json=body)
+        src["creator_name"] = "模拟业务"
+        for _ in range(2):
+            data = (await http.post(path, json=body)).json()["data"]
+            assert data["staff_verified"] is False and data["order_id"] == "901"
+            assert "模拟付款账号" not in str(data) and "模拟收款账号" not in str(data)
+    upload.assert_awaited_once()
+    order, = upload.await_args.args[1]
+    validate(exact_json_dumps([order]), {"123"})
+    assert order.get("labels") == src["labels"] and order["creator_name"] == "模拟业务"
+    assert ("pay" in order) is quick
+    if quick:
+        assert order["pay"]["amount"] == order["pay_amount"] == 32
+        assert order["pay"]["payment"] == "快速支付"
+        assert order["pay"]["buyer_account"] == order["pay"]["seller_account"] == "未知"
+        assert order["shop_buyer_id"] == "买家"
+        for key in ("buyer_account", "seller_account"):
+            with pytest.raises(ValueError, match="Invalid quick payment"):
+                validate(exact_json_dumps([dict(order, pay={**order["pay"], key: "禁止覆盖"})]), {"123"})
+        with pytest.raises(ValueError):
+            validate(exact_json_dumps([dict(order, pay=dict(order["pay"], amount=1))]), {"123"})
+    with pytest.raises(ValueError):
+        validate(exact_json_dumps([dict(order, labels="已收款（财务用）")]), {"123"})

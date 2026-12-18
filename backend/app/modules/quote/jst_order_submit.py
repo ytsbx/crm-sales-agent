@@ -12,6 +12,8 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
+from app.core.data_scope import scoped_owner_ids
+from app.modules.shipment.model import JstBuyerLink, JstShipment, JstSalesLink
 from app.core.audit import AuditLog, write_audit
 from app.core.config import settings
 from app.core.errors import AppError, ErrorCode
@@ -20,6 +22,7 @@ from app.core.money import line_amount
 from app.core.timebase import BUSINESS_TZ
 from app.modules.order.jst_order_store import JstOrder, read_page
 from app.modules.customer.model import Customer
+from .jst_quote_upload import CARRIERS, QUICK_ACCOUNT
 from . import service
 from .model import QuoteVersion
 
@@ -30,7 +33,10 @@ UPLOAD = "/open/jushuitan/orders/upload"
 
 class OrderInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    kind: str = Field(pattern=r"^(offline_bulk|custom)$")
+    lc_id: str | None = Field(default=None, max_length=32)
+    buyer_account: str | None = Field(default=None, min_length=1, max_length=50)
+    offline_note: str = Field(default="", max_length=150)
+    kind: str | None = Field(default=None, pattern=r"^(offline_bulk|custom)$")
     shop_id: str = Field(pattern=r"^[1-9][0-9]{0,17}$")
     receiver_name: str = Field(min_length=1, max_length=50)
     receiver_phone: str = Field(pattern=r"^[0-9+() -]{7,24}$")
@@ -43,6 +49,9 @@ class OrderInput(BaseModel):
 class ConfirmOrder(OrderInput):
     fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
     confirm_unpaid: bool
+    confirm_quick: bool = False
+    monthly: bool = False
+    staff_name: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 def require(ok, message):
@@ -122,6 +131,25 @@ async def prepare(session, user, quote_id, version_id):
     return quote, data
 
 
+async def buyer_accounts(session, user, customer_id, shops):
+    if not shops or not user.has("order:view"):
+        return {}
+    stmt = (select(JstShipment.shop_id, JstShipment.shop_buyer_id)
+            .join(JstBuyerLink, JstBuyerLink.buyer_id == JstShipment.buyer_id)
+            .where(JstBuyerLink.customer_id == customer_id, JstBuyerLink.confirmed_by.is_not(None),
+                   JstShipment.customer_id == customer_id, JstShipment.shop_id.in_(shops),
+                   JstShipment.status == "Confirmed", JstShipment.shop_buyer_id.is_not(None)))
+    owners = await scoped_owner_ids(session, user)
+    if owners is not None:
+        stmt = stmt.where(JstShipment.sales_owner_id.in_(owners))
+    choices = {}
+    for shop, account in (await session.execute(stmt.distinct().order_by(JstShipment.shop_buyer_id))).all():
+        if (account.strip() == account and 0 < len(account) <= 50 and account.isprintable()
+                and "*" not in account and not account.startswith("CRM-Q")):
+            choices.setdefault(shop, []).append(account)
+    return choices
+
+
 async def preview(session, user, quote_id, version_id):
     quote, data = await prepare(session, user, quote_id, version_id)
     record = await history(session, quote_id, VERIFIED) or await history(session, quote_id, RESERVED)
@@ -129,7 +157,11 @@ async def preview(session, user, quote_id, version_id):
         {"id": key, "name": settings.jst_quote_write_shop_names.get(key, "").strip() or None}
         for key in sorted(configured_shops())
     ] if settings.jst_quote_writer_python else []
-    return {**data, "shops": shops, "record": record, "customer_id": quote.customer_id,
+    buyers = await buyer_accounts(session, user, quote.customer_id, [x["id"] for x in shops])
+    staff = (await session.scalars(select(JstSalesLink.jst_name).where(
+        JstSalesLink.user_id == user.id).order_by(JstSalesLink.jst_name))).all()
+    return {**data, "quick_enabled": settings.jst_quote_quick_pay_enabled,
+            "buyer_accounts": buyers, "sales_names": staff, "carriers": CARRIERS, "shops": shops, "record": record, "customer_id": quote.customer_id,
             "fingerprint": sha256(exact_json_dumps({
                 "quote_id": quote.id, "version_id": version_id, "customer_id": quote.customer_id, **data,
             }).encode()).hexdigest()}
@@ -156,7 +188,21 @@ async def reconcile(session, user_id, quote_id, reservation):
     if reservation.get("tax_note"):
         require(row.get("crm_tax_note") == reservation["tax_note"],
                 "聚水潭订单已存在，含税便签未核对通过，请回查原单")
+    if reservation.get("quick"):
+        require(row.get("quick_confirmed") is True and row.get("paid_amount") is not None
+                and Decimal(row["paid_amount"]) == Decimal(reservation["pay_amount"]),
+                "快速支付记录未核对通过，请回查原单，勿重复支付")
+    if "monthly" in reservation:
+        labels = {v.strip() for v in str(row.get("labels") or "").replace("，", ",").split(",")}
+        require(("月结（业务用）" in labels) == reservation["monthly"],
+                "原单月结标签与提交不一致，请核对聚水潭原单")
     receipt = {**reservation, "order_id": row["order_id"]}
+    if reservation.get("staff_name"):
+        require(row.get("creator_name") == reservation["staff_name"],
+                "聚水潭创建人未核对通过，请回查原单")
+        receipt["staff_verified"] = row.get("sales_staff_name") == reservation["staff_name"]
+    if reservation.get("lc_id") and row.get("lc_id") != reservation["lc_id"]:
+        receipt["carrier_mismatch"] = True
     await write_audit(session, operator_id=user_id, action=VERIFIED, business_type="quote", business_id=quote_id,
                       after=receipt)
     await session.commit()
@@ -173,27 +219,55 @@ async def submit(session, user, quote_id, version_id, form):
     require(form.fingerprint == data["fingerprint"], "报价有变化，请重新打开下单页面")
     require(settings.jst_quote_writer_python and form.shop_id in configured_shops(),
             "该店铺的正式写单授权尚未验收")
-    require(form.confirm_unpaid, "请确认按待付款订单登记")
+    require(form.confirm_unpaid != form.confirm_quick, "请确认一种付款方式")
+    if form.confirm_quick:
+        require(settings.jst_quote_quick_pay_enabled, "快速支付尚未启用")
     require(not await session.scalar(select(JstOrder.order_id).where(
         JstOrder.quote_version_id == version_id).limit(1)), "当前报价已关联聚水潭订单")
     require(os.access(settings.jst_quote_writer_python, os.X_OK), "聚水潭写单服务尚未就绪")
     so_id = f"CRM-Q{quote_id}-V{version_id}"
     stamp = datetime.now(BUSINESS_TZ).strftime("%Y-%m-%d %H:%M:%S")
     order = dict(so_id=so_id, shop_id=int(form.shop_id), order_date=stamp, shop_modified=stamp,
-                 shop_status="WAIT_BUYER_PAY", shop_buyer_id=so_id,
+                 shop_status="WAIT_BUYER_PAY",
                  receiver_name=form.receiver_name, receiver_phone=form.receiver_phone,
                  receiver_state=form.province, receiver_city=form.city, receiver_district=form.district,
-                 receiver_address=form.address, remark=f"CRM 报价 {quote_id} {form.kind}",
+                 receiver_address=form.address, remark=f"CRM 报价 {quote_id}",
                  freight=data["freight"], pay_amount=data["pay_amount"],
                  items=[dict(**item, base_price=item["price"], shop_sku_id=item["sku_id"],
                              outer_oi_id=f"{so_id}-{n}") for n, item in enumerate(data["items"], 1)])
     reservation = dict(so_id=so_id, version_id=version_id, shop_id=form.shop_id,
-                       kind=form.kind, pay_amount=str(data["pay_amount"]), freight=str(data["freight"]),
+                       pay_amount=str(data["pay_amount"]), freight=str(data["freight"]),
                        customer_id=data["customer_id"],
                        items=[{**item, "price": str(item["price"]), "amount": str(item["amount"])}
                               for item in data["items"]])
+    accounts = data.get("buyer_accounts", {}).get(form.shop_id, [])
+    if accounts:
+        require(form.buyer_account in accounts, "请重新选择该店铺的买家账号")
+    require(form.buyer_account and form.buyer_account.isprintable()
+            and not form.buyer_account.startswith("CRM-Q") and "*" not in form.buyer_account,
+            "请填写有效的聚水潭买家账号")
+    order["shop_buyer_id"] = form.buyer_account
+    if form.staff_name:
+        require(form.staff_name in data.get("sales_names", []), "请选择本人已关联的聚水潭业务员")
+        order["creator_name"] = reservation["staff_name"] = form.staff_name
+    reservation["monthly"] = form.monthly
+    if form.monthly:
+        order["labels"] = "月结（业务用）"
+    if form.confirm_quick:
+        reservation["quick"] = True
+        order["shop_status"] = "WAIT_SELLER_SEND_GOODS"
+        order["pay"] = dict(outer_pay_id=f"{so_id}-PAY", pay_date=stamp, payment="快速支付",
+                            seller_account=QUICK_ACCOUNT, buyer_account=QUICK_ACCOUNT, amount=data["pay_amount"])
+    if form.offline_note:
+        require(form.offline_note.isprintable() and not form.offline_note.startswith("CRM报价"),
+                "线下备注请填写单行文本，不可使用系统报价标识")
+        order["node"] = form.offline_note
+    if form.lc_id is not None:
+        require(form.lc_id in CARRIERS, "请选择有效的快递公司")
+        order["lc_id"] = reservation["lc_id"] = form.lc_id
     if data.get("tax_note"):
-        order["node"] = data["tax_note"]
+        order["node"] = (data["tax_note"] + "\n" + form.offline_note).rstrip()
+        require(len(order["node"]) <= 256, "线下备注与税费说明合计不能超过 256 字")
         reservation["tax_note"] = data["tax_note"]
         for field in ("tax_amount", "tax_rate", "gross_total"):
             reservation[field] = str(data[field])

@@ -399,14 +399,15 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
                 } },
                 // SKU 维度下整页都是同一个 SKU，商品名列没有信息量，不显示
                 ...(breakdown?.view !== 'products' ? [{ title: '出货商品',
+                  className: 'claim-queue__product-column', align: 'left' as const,
                   render: (_: unknown, row: PendingShipment) => (
                     row.item_previews?.length ? (
-                      <div style={{ display: 'grid', gap: 4 }}>
+                      <div className="claim-queue__product-list">
                         {row.item_previews.map((item, index) => (
                           <ProductChoice key={index} src={item.image}>{item.label}</ProductChoice>
                         ))}
                       </div>
-                    ) : <span className="claim-queue__ellipsis" title={row.items_brief || ''}>{row.items_brief || '—'}</span>
+                    ) : <span className="claim-queue__ellipsis claim-queue__product-summary" title={row.items_brief || ''}>{row.items_brief || '—'}</span>
                   ),
                 }] : []),
                 { title: '业务员', width: 130, render: (_: unknown, row: PendingShipment) => {
@@ -423,7 +424,7 @@ export default function ShipmentClaimQueue({ initial, breakdown, onClose }: {
                   render: (_: unknown, row: PendingShipment) => row.sku_quantity == null ? '—'
                     : Number(row.sku_quantity).toLocaleString('zh-CN', { maximumFractionDigits: 4 }),
                 }] : []),
-                ...(showAmount ? [{ title: '净业绩',
+                ...(showAmount ? [{ title: '建单金额',
                   width: 200, render: (_: unknown, row: PendingShipment) => {
                     const money = (value: string) => formatMoney(toTwoDecimals(value), 'CNY')
                     const note = row.amount_basis === 'goods' ? [

@@ -32,6 +32,23 @@ interface Options {
 }
 const time = formatApprovalTime
 
+function SampleApprovalHistory({result, label, synced}: {result: unknown; label: string; synced?: string | null}) {
+  const events = approvalProgress(result)
+  if (events.length) return <Table dataSource={events.map((r,index)=>({...r,key:index}))} rowKey="key" pagination={false} scroll={{x:700}}
+    columns={[{title:'处理人',dataIndex:'person',width:180},{title:'节点/操作',dataIndex:'node',width:150},{title:'状态',dataIndex:'status',width:130},
+      {title:'时间',dataIndex:'time',width:180,render:formatApprovalEventTime},{title:'处理意见',dataIndex:'remark'}]}/>
+  const summary = (result ?? {}) as Record<string, unknown>
+  const read = (key: string) => typeof summary[key] === 'string' ? summary[key] : ''
+  const pending = Array.isArray(summary.pending_assignees) && read('status') === 'pending'
+    ? summary.pending_assignees.map(item => typeof item?.name === 'string' ? item.name : '').filter(Boolean) : []
+  return <div className="sample-oa-history">
+    {read('submitted_at') && <div><strong>提交申请</strong><span>{read('owner_name')}</span><time>{time(read('submitted_at'))}</time></div>}
+    <div><strong>{label}</strong><span>{pending.length ? '待处理人 ' + pending.join('、') : ''}</span>
+      <time>{read('updated_at') ? 'OA 更新 ' + time(read('updated_at')) : '同步 ' + time(synced)}</time></div>
+    <small>仅收到审批摘要，逐级处理人和意见请在天初 OA 查看。</small>
+  </div>
+}
+
 /** 表单里一格：**字段名在上、控件在下**，宽度由外层网格决定。
  *
  * 为什么要有这个件（主人 2026-10-16：「排版太丑了」）：这个弹窗原先是
@@ -434,9 +451,7 @@ export default function SampleDingTalkModal({sampleId: existingId, creation, cus
         {row.sync_notice&&<div>{row.sync_notice}</div>}
         <OaFormSnapshot result={row.result}/>
         {row.error&&<div style={{color:'var(--crm-error)'}}>{row.error}</div>}
-        <Table dataSource={approvalProgress(row.result).map((r,index)=>({...r,key:index}))} rowKey="key" pagination={false} scroll={{x:700}}
-          columns={[{title:'处理人',dataIndex:'person',width:180},{title:'节点/操作',dataIndex:'node',width:150},{title:'状态',dataIndex:'status',width:130},
-            {title:'时间',dataIndex:'time',width:180,render:formatApprovalEventTime},{title:'处理意见',dataIndex:'remark'}]}/>
+        <SampleApprovalHistory result={row.result} label={row.status_label} synced={row.synced_at}/>
         {/* 「结果待人工核对」的三个出口（认领/重发/作废）。按钮由服务端的
             allowed_actions 决定 —— 打样这条链原先一个都没有，超时后单据彻底卡死。 */}
         <div style={{marginTop:8,display:'flex',gap:12}}>

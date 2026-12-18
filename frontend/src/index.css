@@ -12381,3 +12381,54 @@ table:not(.semi-table) td.cell-right {
     grid-column: 1 / -1;
   }
 }
+
+.sample-detail-dialog .semi-modal-content {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  overflow: hidden;
+}
+.sample-detail-dialog .semi-modal-header {
+  flex-shrink: 0;
+}
+
+.sample-oa-history { margin-top: 12px; border-top: 1px solid var(--crm-border); }
+.sample-oa-history > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  padding: 10px 0;
+}
+.sample-oa-history time { margin-left: auto; font-variant-numeric: tabular-nums; }
+.sample-oa-history :is(time, small) { color: var(--crm-text-3); font-size: 12px; }
+.direct-sample-form { display: grid; gap: 12px; }
+.direct-sample-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-top: 12px;
+  border-top: 1px solid var(--crm-border);
+}
+.direct-sample-line { display: grid; grid-template-columns: minmax(0,1fr) 120px auto; gap: 8px; }
+@media (max-width: 520px) {
+  .direct-sample-line { grid-template-columns: 1fr auto; }
+  .direct-sample-line > :first-child { grid-column: 1 / -1; }
+}
+.direct-sample-dialog .semi-modal-content { padding: 0; }
+.direct-sample-dialog :is(.semi-modal-header,.semi-modal-body,.semi-modal-footer) {
+  padding-inline: clamp(16px, 4vw, 26px);
+}
+.direct-sample-dialog .semi-modal-body { padding-block: 16px 20px; }
+.direct-sample-dialog .semi-modal-footer { flex-shrink: 0; }
+.direct-sample-form :is(.direct-sample-line,.sample-shipping-fields) { align-items: end; }
+.direct-sample-form .direct-sample-heading strong { font-size: 14px; color: var(--crm-text); }
+.direct-sample-form .semi-select-selection .crm-choice-image { display: grid; width: 22px; height: 22px; }
+.direct-sample-form .semi-select-selection .crm-product-choice { gap: 6px; }
+.direct-sample-form .semi-select { min-width: 0; }
+@media (max-width: 520px) {
+  .direct-sample-form .sample-shipping-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .direct-sample-form .sample-shipping-fields > :first-child { grid-column: 1 / -1; }
+}

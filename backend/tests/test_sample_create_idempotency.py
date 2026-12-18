@@ -6,7 +6,10 @@ from sqlalchemy.orm import Session
 from starlette.requests import Request
 
 from app.core.audit import AuditLog
-from app.modules.approval.model import ApprovalInstance
+from app.modules.approval.model import ApprovalDefinition, ApprovalInstance
+from app.modules.product.model import Sku
+import pytest
+from pydantic import ValidationError
 from app.modules.customer.model import Customer, CustomerFollower
 from app.modules.sample import router as sample_router
 from app.modules.sample.model import SampleItem, SampleRequest, SampleShipment
@@ -19,7 +22,9 @@ from tests.conftest import (
 )
 
 
-def test_manual_sample_create_same_request_key_is_idempotent():
+def test_manual_sample_create_same_request_key_is_idempotent(monkeypatch):
+    from unittest.mock import AsyncMock
+    monkeypatch.setattr(sample_router.notification_service, "dispatch_after_commit", AsyncMock())
     _register_sqlite_bigint_as_integer()
     engine = create_engine("sqlite+pysqlite:///:memory:")
 
@@ -66,4 +71,28 @@ def test_manual_sample_create_same_request_key_is_idempotent():
         assert first["data"]["items"] == []
         assert first["data"]["id"] == second["data"]["id"]
         assert raw.scalar(select(func.count()).select_from(SampleRequest)) == 1
+        raw.commit()
+        for model in (Sku, ApprovalDefinition):
+            model.__table__.create(engine, checkfirst=True)
+        raw.add_all([Sku(id=i, product_id=1, sku_code=f"SKU-{i}", name=f"商品{i}") for i in (1, 2)])
+        raw.commit()
+        direct = SampleCreate(customer_id=1, request_key="stock-shipment",
+            items=[{"sku_id": 1, "quantity": 2}, {"sku_id": 2, "quantity": 1}],
+            direct_shipment={"recipient": "测试收件人", "payer": "company", "shipping_fee": "12.50"})
+        for _ in range(2):
+            result = asyncio.run(sample_router.create_sample(direct, request, manager, session))["data"]
+            assert result["status_label"] == "待寄样审批"
+            assert not result["is_custom"] and result["made_at"] is None
+            assert result["source_context"] == {"type": "direct_shipment"}
+            assert result["ship_approval"]["shipping_fee"] == "12.50"
+            assert len(result["items"]) == 2
+        assert raw.query(ApprovalInstance).one().business_id == result["id"]
+        assert raw.query(SampleRequest).count() == 2
     engine.dispose()
+
+
+@pytest.mark.parametrize("items", [[], [{"item_name":"手写新品"}], [{"sku_id":1, "inquiry_id":5}],
+                                    [{"sku_id":1, "quantity":0}]])
+def test_stock_shipment_requires_existing_sku(items):
+    with pytest.raises(ValidationError):
+        SampleCreate(customer_id=1, items=items, direct_shipment={"recipient":"测试", "payer":"customer"})

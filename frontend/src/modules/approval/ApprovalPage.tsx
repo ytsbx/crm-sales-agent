@@ -246,6 +246,9 @@ export default function ApprovalPage() {
                   title: '寄样申请说明',
                   content: (
                     <dl className="approval-shipment-details">
+                      {record.summary?.shipping_lines?.map((line, index) => (
+                        <div key={index} style={{display:'contents'}}><dt>寄送样品</dt><dd>{line.item_name} × {line.quantity}</dd></div>
+                      ))}
                       <dt>收件信息</dt><dd>{record.recipient || '未填写'}</dd>
                       <dt>付款方</dt><dd>{record.payer_label || '未填写'}</dd>
                       <dt>承运商</dt><dd>{record.carrier || '待定'}</dd>

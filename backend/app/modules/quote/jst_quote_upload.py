@@ -1,4 +1,5 @@
 """Send a single validated CRM quote order through the legacy JST gateway."""
+from decimal import Decimal
 import contextlib
 import io
 import json
@@ -10,8 +11,19 @@ import sys
 ROOT = Path("/opt/jst-erp-bridge")
 SHOPS = Path("/etc/crm-jst-writer/shops")
 METHOD = "jushuitan.orders.upload"
+QUICK_ACCOUNT = "未知"
+# ERP 手工下单下拉，2026-12-18。未指定时省略 lc_id。
+CARRIERS = {
+    "wms": "（由仓库设定）-wms",
+    "ZTO.1": "中通速递-山东", "ZTO": "中通速递-金华", "YTO": "圆通速递-金华",
+    "STO.8": "山东申通-抖音3公斤以上", "STO": "申通E物流-山东", "SF": "顺丰速运",
+    "OTHER.CBERP": "山东-外部系统订单专用", "JTSD": "极兔速递（金华发）", "JD": "京东快递",
+    "DUMMY.7": "金华-外部系统订单专用", "DUMMY.6": "线下物流-平原融辉",
+    "DUMMY.5": "线下物流-货拉拉送货", "DUMMY.2": "线下物流-山东威海专线",
+    "DUMMY.1": "线下物流-山东恒辉", "DUMMY": "无需物流-客户自提",
+}
 ORDER_FIELDS = {
-    "so_id", "shop_id", "order_date", "shop_modified", "shop_status", "shop_buyer_id",
+    "so_id", "shop_id", "order_date", "shop_modified", "shop_status",
     "receiver_name", "receiver_phone", "receiver_state", "receiver_city",
     "receiver_district", "receiver_address", "remark", "freight", "pay_amount", "items",
 }
@@ -19,20 +31,48 @@ ITEM_FIELDS = {"sku_id", "qty", "price", "amount", "base_price", "shop_sku_id", 
 
 
 def validate(payload, shops):
-    orders = json.loads(payload)
+    orders = json.loads(payload, parse_float=Decimal)
     if not isinstance(orders, list) or len(orders) != 1 or not isinstance(orders[0], dict):
         raise ValueError("Exactly one quote order is required")
     order = orders[0]
     if "node" in order and (not isinstance(order["node"], str)
-                            or not order["node"].startswith("CRM报价 ") or len(order["node"]) > 256):
+                            or not order["node"].strip() or len(order["node"]) > 256):
         raise ValueError("Invalid tax note")
-    if set(order) - {"node"} != ORDER_FIELDS:
+    if "lc_id" in order and (not isinstance(order["lc_id"], str) or order["lc_id"] not in CARRIERS):
+        raise ValueError("Invalid carrier")
+    if "labels" in order and order["labels"] != "月结（业务用）":
+        raise ValueError("Invalid order label")
+    if "creator_name" in order and (not isinstance(order["creator_name"], str)
+            or not order["creator_name"].isprintable() or not order["creator_name"].strip()
+            or len(order["creator_name"]) > 128):
+        raise ValueError("Invalid creator")
+    if "shop_buyer_id" not in order:
+        raise ValueError("Missing buyer")
+    if "shop_buyer_id" in order:
+        buyer = order["shop_buyer_id"]
+        if (not isinstance(buyer, str) or not buyer.strip() or len(buyer) > 50
+                or not buyer.isprintable() or buyer.startswith("CRM-Q")):
+            raise ValueError("Invalid buyer")
+    if set(order) - {"node", "lc_id", "shop_buyer_id", "pay", "labels", "creator_name"} != ORDER_FIELDS:
         raise ValueError("Unsupported order fields")
     reference = order["so_id"]
     if (not isinstance(reference, str) or not re.fullmatch(r"CRM-Q[1-9][0-9]{0,17}-V[1-9][0-9]{0,17}", reference)
-            or order["shop_buyer_id"] != reference or order["shop_status"] != "WAIT_BUYER_PAY"
+
             or type(order["shop_id"]) is not int or str(order["shop_id"]) not in shops):
         raise ValueError("Unsupported quotation order")
+    if order["shop_status"] == "WAIT_SELLER_SEND_GOODS":
+        pay = order.get("pay")
+        if (not isinstance(pay, dict) or set(pay) != {"payment", "outer_pay_id", "pay_date", "amount",
+                                                       "seller_account", "buyer_account"}
+                or pay["payment"] != "快速支付" or pay["outer_pay_id"] != reference + "-PAY"
+                or pay["pay_date"] != order["order_date"]
+                or any(type(v) not in (int, Decimal) or not Decimal(v).is_finite() or v <= 0
+                       for v in (order["pay_amount"], pay["amount"]))
+                or pay["amount"] != order["pay_amount"]
+                or pay["seller_account"] != QUICK_ACCOUNT or pay["buyer_account"] != QUICK_ACCOUNT):
+            raise ValueError("Invalid quick payment")
+    elif order["shop_status"] != "WAIT_BUYER_PAY" or "pay" in order:
+        raise ValueError("Invalid payment status")
     items = order["items"]
     if not isinstance(items, list) or not items or any(
             not isinstance(item, dict) or set(item) != ITEM_FIELDS
@@ -51,6 +91,8 @@ def main():
         if len(payload) > 512_000:
             raise ValueError("Request too large")
         validate(payload, set(SHOPS.read_text().split()))
+        if "pay" in json.loads(payload)[0] and not SHOPS.with_name("quick-pay-enabled").is_file():
+            raise ValueError("Quick payment disabled")
     else:
         raise ValueError("Unsupported command")
     sys.path.insert(0, str(ROOT))

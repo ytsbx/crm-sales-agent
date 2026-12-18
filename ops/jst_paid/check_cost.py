@@ -1,14 +1,33 @@
 """定时核对已确认出库商品成本。"""
 import asyncio
 import json
+import os
+import tempfile
+import time
 from pathlib import Path
 import subprocess
 
 OWNER = "crm-jst-browser"
+PROFILE_LOCK = Path("/var/lib/crm-jst-browser/profile/SingletonLock")
+
+
+async def browser_available(deadline):
+    """Wait for another reader without touching its profile or consuming the next batch."""
+    if not PROFILE_LOCK.is_symlink():
+        return True
+    stop = time.monotonic() + 90
+    if deadline is not None:
+        stop = min(stop, deadline - 210)
+    while PROFILE_LOCK.is_symlink():
+        remaining = stop - time.monotonic()
+        if remaining <= 0:
+            return False
+        await asyncio.sleep(min(3, remaining))
+    return True
 
 
 def read_costs(keys):
-    if Path("/var/lib/crm-jst-browser/profile/SingletonLock").is_symlink():
+    if PROFILE_LOCK.is_symlink():
         raise RuntimeError("聚水潭浏览器使用中")
     run = subprocess.run([
         "/usr/sbin/runuser", "-u", OWNER, "--", "env", "HOME=/var/lib/crm-jst-browser",
@@ -17,28 +36,99 @@ def read_costs(keys):
     return json.loads(run.stdout)
 
 
-async def refresh_costs(factory, lower, end, wait_capacity, *, reader=None, web=None):
+async def missing_costs(factory, ids):
+    """Revalidate by outbound ID. A verified zero is complete, even from the web."""
+    from sqlalchemy import select
+    from app.modules.shipment.model import JstShipment as S
+    from app.modules.shipment.outbound_cost import needs_cost, web_totals
+
+    missing = set()
+    for pos in range(0, len(ids), 500):
+        async with factory() as session:
+            ships = list(await session.scalars(select(S).where(
+                S.io_id.in_(ids[pos:pos+500]), S.status == "Confirmed",
+                S.io_date.is_not(None), S.o_id.is_not(None))))
+            verified = await web_totals(session, ships)
+            missing.update(r.io_id for r in ships if needs_cost(r.raw or {}) and verified.get(r.id) is None)
+    return missing
+
+
+def watched(queue):
+    path = queue.path.with_name("verified-web-shipments.json")
+    if not path.exists():
+        return set()
+    data = json.loads(path.read_text())
+    if not isinstance(data, list) or any(type(k) is not int or not 0 < k < 2**63 for k in data):
+        raise ValueError("商品成本凭证清单格式异常")
+    return set(data)
+
+
+def watch(queue, keys):
+    # The RetryQueue writer lock covers this companion file. Never cache amounts.
+    path = queue.path.with_name("verified-web-shipments.json")
+    with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", delete=False) as out:
+        try:
+            json.dump(sorted(keys), out)
+            out.flush()
+            os.fsync(out.fileno())
+            os.replace(out.name, path)
+        finally:
+            Path(out.name).unlink(missing_ok=True)
+
+
+async def schedule_costs(factory, lower, end, queue):
     from sqlalchemy import select
     from app.core.timebase import business_day_start
-    from app.modules.shipment.model import JstShipment
-    from app.modules.shipment.service import _read_page_default
-    from app.modules.shipment.outbound_cost import needs_cost, reconcile_costs, verified_web_costs
+    from app.modules.shipment.model import JstShipment as S
 
-    cursor = 0
-    while True:
-        async with factory() as session:
-            page = (await session.execute(select(JstShipment.io_id, JstShipment.raw).where(
-                JstShipment.io_date >= business_day_start(lower.year, lower.month, lower.day),
-                JstShipment.io_date < business_day_start(end.year, end.month, end.day),
-                JstShipment.status == "Confirmed", JstShipment.o_id.is_not(None),
-                JstShipment.io_id > cursor).order_by(JstShipment.io_id).limit(50))).all()
-        if not page:
+    async with factory() as session:
+        ids = set((await session.scalars(select(S.io_id).where(
+            S.io_date >= business_day_start(lower.year, lower.month, lower.day),
+            S.io_date < business_day_start(end.year, end.month, end.day),
+            S.status == "Confirmed", S.o_id.is_not(None)))).all())
+        if queue:
+            # A changed snapshot can drop the proof even years after shipment.
+            # Include existing proofs too: a split or corrected due can invalidate one.
+            current = set(await session.scalars(select(S.io_id).where(
+                S.status == "Confirmed", S.io_date.is_not(None), S.o_id.is_not(None),
+                S.raw["_web_cost"].as_string().is_not(None))))
+            ids.update(current)
+            ids.update(watched(queue))
+    if queue:
+        ids.update(queue.data.get("cost", []))
+    missing = await missing_costs(factory, sorted(ids))
+    if not queue:
+        return sorted(missing)
+    due = queue.schedule("cost", missing)
+    # Persist retries before forgetting lost proofs, even on process interruption.
+    watch(queue, current)
+    return due
+
+
+async def refresh_costs(factory, lower, end, wait_capacity, *, reader=None, web=None,
+                        queue=None, deadline=None, api_only=False):
+    from app.modules.shipment.service import _read_page_default
+    from app.modules.shipment.outbound_cost import reconcile_costs, verified_web_costs
+
+    keys = (queue.due("cost") if queue is not None
+            else await schedule_costs(factory, lower, end, None))
+    remaining = set(queue.data["cost"] if queue else keys)
+    initial = len(remaining)
+    for pos in range(0, len(keys), 50):
+        if deadline is not None and time.monotonic() >= deadline:
             break
-        cursor = page[-1][0]
-        ids = [key for key, raw in page if needs_cost(raw or {})]
+        group = keys[pos:pos+50]
+        # An amount update or cancellation may have changed eligibility since scheduling.
+        ids = sorted(await missing_costs(factory, group))
+        remaining.difference_update(set(group) - set(ids))
+        if queue:
+            queue.rotate("cost", group)
+            queue.keep("cost", remaining)
         if not ids:
             continue
         wait_capacity()
+        if deadline is not None and time.monotonic() >= deadline:
+            break
         response = await (reader or _read_page_default)(dict(io_ids=ids, page_index=1))
         rows = response["records"]
         if (response.get("page") != 1 or response.get("has_next") is not False
@@ -46,11 +136,27 @@ async def refresh_costs(factory, lower, end, wait_capacity, *, reader=None, web=
             raise ValueError("出库成本补查返回范围不完整")
         async with factory.begin() as session:
             expected = await reconcile_costs(session, rows)
-        if expected:
+        web_checked = False
+        if expected and not api_only and not await browser_available(deadline):
+            print("浏览器仍在使用，保留待查单号，本轮继续核对接口成本", flush=True)
+            api_only = True
+        if expected and not api_only and (deadline is None or time.monotonic() + 210 < deadline):
             wait_capacity(browser=True)
+            if deadline is not None and time.monotonic() + 210 >= deadline:
+                break
             data = await asyncio.to_thread(web or read_costs, sorted(expected))
             costs = verified_web_costs(data, {k: v[2] for k, v in expected.items()})
             verified = {k: (*expected[k], cost) for k, cost in costs.items()}
             async with factory.begin() as session:
                 await reconcile_costs(session, rows, verified=verified)
+            if queue and verified:
+                watch(queue, watched(queue) | {proof[0] for proof in verified.values()})
+            web_checked = True
             print(f"网页商品成本核验 {len(costs)} 笔", flush=True)
+        remaining.difference_update(set(ids) - await missing_costs(factory, ids))
+        if queue:
+            queue.keep("cost", remaining)
+            if not api_only and (not expected or web_checked):
+                queue.checked("cost", remaining.intersection(ids))
+    print(f"商品成本待查 {initial} 张，本轮解决 {initial-len(remaining)} 张，剩余 {len(remaining)} 张", flush=True)
+    return remaining

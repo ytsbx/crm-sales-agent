@@ -405,7 +405,7 @@ async def test_daily_paid_evidence_uses_same_bounds_as_export(monkeypatch, tmp_p
     monkeypatch.setattr(daily, "load_crm_environment", Mock())
     monkeypatch.setattr(daily, "verify_adjusted_sales", AsyncMock())
     cost = AsyncMock()
-    monkeypatch.setitem(sys.modules, "check_cost", Mock(refresh_costs=cost))
+    monkeypatch.setitem(sys.modules, "check_cost", Mock(schedule_costs=AsyncMock(), refresh_costs=cost))
     monkeypatch.setattr(database, "engine", Mock(dispose=AsyncMock()))
     monkeypatch.setattr(timebase, "today_business", lambda: date(2026, 12, 17))
     monkeypatch.setattr(settings, "jst_shipment_lookback_days", 3)
@@ -457,6 +457,16 @@ def test_pending_export_requires_consistent_evidence_on_every_row(monkeypatch, t
     sheet.cell(1, 7).value = "是否拆单"
     book.save(path)
     assert not daily.pending_export(path, {1, 2, 3})
+    assert not daily.pending_export(path, {1, 2, 3}, verify_scope=lambda _: pytest.fail("重复列"))
+    sheet.delete_cols(4, 4)
+    book.save(path)
+    assert not daily.pending_export(path, {1, 2, 3})
+    assert daily.pending_export(path, {1, 2, 3}, verify_scope=lambda ids: ids - {1}) == {2: 0, 3: 15}
+    sheet.cell(1, 4).value = "是否合并"
+    for i, flag in enumerate(["否", "否", "是", None], 2):
+        sheet.cell(i, 4).value = flag
+    book.save(path)
+    assert daily.pending_export(path, {1, 2, 3}, verify_scope=lambda ids: ids) == {2: 0}
 
 
 @pytest.mark.anyio

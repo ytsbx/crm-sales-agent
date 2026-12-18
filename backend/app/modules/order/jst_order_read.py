@@ -158,8 +158,19 @@ def parse_page(result, page):
         tax_notes = [line.strip() for line in str(row.get("node") or "").splitlines()
                      if re.fullmatch(r"CRM报价 [A-Za-z0-9_-]+｜货款 [0-9.]+｜运费 [0-9.]+｜优惠 -?[0-9.]+"
                                      r"｜税率 [0-9.]+%｜税额 [0-9.]+｜含税应收 [0-9.]+", line.strip())]
+        payment_rows = row.get("pays")
+        quick = False
+        if cny and isinstance(payment_rows, list) and len(payment_rows) == 1 and isinstance(payment_rows[0], dict):
+            pay = payment_rows[0]
+            quick = bool(pay.get("payment") == "快速支付" and pay.get("status") == "Confirmed"
+                         and pay.get("is_order_pay") is True and pay.get("outer_pay_id") == f"{row.get('so_id')}-PAY"
+                         and paid_amount is not None and _decimal(pay.get("amount")) is not None
+                         and Decimal(_decimal(pay["amount"])) == Decimal(paid_amount) > 0)
         orders.append({
+            **({"quick_confirmed": True} if quick else {}),
+            **({"creator_name": row["creator_name"]} if row.get("creator_name") else {}),
             **({"crm_tax_note": tax_notes[0]} if len(tax_notes) == 1 and cny else {}),
+            **({"lc_id": row["lc_id"]} if isinstance(row.get("lc_id"), str) else {}),
             **service_link(row),
             **({"replacement_only": True} if replacement_only(row) else {}),
             **split_evidence(row),
