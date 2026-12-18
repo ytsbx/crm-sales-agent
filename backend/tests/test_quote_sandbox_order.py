@@ -52,6 +52,9 @@ def local(source_case, monkeypatch):
     db, session = source_case
     accepted(db)
     monkeypatch.setattr(sb.settings, "jst_sandbox_quote_no", "QA-20")
+    monkeypatch.setattr(sb.settings, "jst_quote_formal_staff_names", [
+        "业务甲", "模拟业务", "操作员", "下单人", "负责人甲", "负责人乙",
+    ])
     monkeypatch.setattr(sb.settings, "jst_legacy_sandbox_partner_id", "test")
     for name in ["token", "partner_key"]:
         monkeypatch.setattr(sb.settings, "jst_legacy_sandbox_" + name, SecretStr("test"))
@@ -502,6 +505,12 @@ async def test_staff_defaults_only_to_unambiguous_quote_owner(local):
     single = await preview(session, ACTOR, 20, 20)
     assert single["default_staff_name"] == "负责人甲"
     assert before["fingerprint"] != single["fingerprint"]
+    db.add(JstSalesLink(jst_name="负责人旧称", user_id=3))
+    db.commit()
+    after_alias = await preview(session, ACTOR, 20, 20)
+    assert after_alias["default_staff_name"] == "负责人甲"
+    assert "负责人旧称" not in after_alias["sales_names"]
+    assert after_alias["fingerprint"] == single["fingerprint"]
     db.add(JstSalesLink(jst_name="负责人乙", user_id=3))
     db.commit()
     assert (await preview(session, ACTOR, 20, 20))["default_staff_name"] is None

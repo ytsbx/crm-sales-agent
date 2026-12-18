@@ -327,8 +327,9 @@ async def preview(session, user, quote_id, version_id):
         .join(User, User.id == JstSalesLink.user_id)
         .where(User.status == "active").order_by(JstSalesLink.jst_name)
     )).all()
-    staff = {name: (uid, display) for name, uid, display in bindings
-             if name and name.strip() == name and name.isprintable() and len(name) <= 128}
+    official_names = set(settings.jst_quote_formal_staff_names)
+    staff = {name: (uid, display) for name, uid, display in bindings if name in official_names
+             and name.strip() == name and name.isprintable() and 0 < len(name) <= 128}
     owner_names = [name for name, (uid, _) in staff.items() if uid == quote.owner_id]
     return {**data, "manual_methods": list(MANUAL_METHODS) if settings.jst_quote_manual_pay_enabled else [],
             "quick_enabled": settings.jst_quote_quick_pay_enabled,

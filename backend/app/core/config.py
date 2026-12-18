@@ -234,6 +234,7 @@ class Settings(BaseSettings):
     jst_quote_quick_pay_enabled: bool = False
     jst_quote_writer_python: str = ""
     jst_quote_cancel_enabled: bool = False
+    jst_quote_formal_staff_names: list[str] = Field(default_factory=list)
     jst_quote_write_shop_names: dict[str, str] = Field(default_factory=dict)
     jst_order_sync_enabled: bool = False
     jst_order_sync_minutes: int = Field(default=5, ge=1, le=1440)

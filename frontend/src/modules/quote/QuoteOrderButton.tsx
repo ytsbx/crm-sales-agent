@@ -199,13 +199,12 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
                 optionList={data.shops.map(({ id, name }) => ({ label: name ? `${name} · ${id}` : id, value: id }))}
                 disabled={mutation.isPending} onChange={v => { setShop(String(v ?? '')); setConfirmed(false) }} /></label>
               <label>买家账号（客户编号）<input className="qo-fixed-buyer" aria-label="买家账号" value={account} readOnly /></label>
-              <label>业务员<Select filter aria-label="聚水潭业务员" style={{ width: '100%' }}
+              <label>业务员<Select aria-label="聚水潭业务员" style={{ width: '100%' }}
                 value={salesperson || undefined} disabled={mutation.isPending || !names.length}
                 placeholder={names.length ? '搜索姓名或聚水潭账号' : '暂无已绑定业务员'}
-                optionList={names.map(value => {
-                  const display = data.staff_display?.[value]
-                  return { label: display && display !== value ? `${display} · ${value}` : value, value }
-                })}
+                filter={(input, option) => [option.value, data.staff_display?.[String(option.value)]]
+                  .some(name => String(name ?? '').toLowerCase().includes(input.trim().toLowerCase()))}
+                optionList={names.map(value => ({ label: value, value }))}
                 onChange={v => { setStaff(String(v ?? '')); setConfirmed(false) }} /></label>
             </div>
             <div className="qo-recipient">
