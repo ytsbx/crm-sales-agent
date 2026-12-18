@@ -2,7 +2,7 @@
 
 import asyncio
 from datetime import datetime
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal
 from hashlib import sha256
 import json
 import os
@@ -22,6 +22,8 @@ from app.core.money import line_amount
 from app.core.timebase import BUSINESS_TZ
 from app.modules.order.jst_order_store import JstOrder, read_page
 from app.modules.customer.model import Customer
+from app.modules.user.model import User
+from .tax import goods_tax, inclusive_price
 from .jst_quote_upload import CARRIERS, QUICK_ACCOUNT
 from . import service
 from .model import QuoteVersion
@@ -102,7 +104,8 @@ async def prepare(session, user, quote_id, version_id):
             "仅可使用审批通过、已发送且客户已接受的人民币报价")
     tax = version.invoice_tax_amount or Decimal(0)
     rate = version.invoice_tax_rate or Decimal(0)
-    require((version.other_charge_amount or 0) == tax,
+    extra_tax = Decimal(0) if version.price_includes_tax else tax
+    require((version.other_charge_amount or 0) == extra_tax,
             "报价含税费以外的附加费用，请先核对费用明细")
     await service.ensure_freight_confirmed(session, version_id=version_id)
     freight = sum((charge.amount for charge in await service.version_charges(session, version_id)
@@ -118,17 +121,28 @@ async def prepare(session, user, quote_id, version_id):
     subtotal = sum((item["amount"] for item in goods), Decimal(0))
     discount = version.discount_amount or Decimal(0)
     payable = subtotal + freight + discount
-    require(goods and payable > 0 and payable + tax == version.total_amount,
+    require(goods and payable > 0 and payable + extra_tax == version.total_amount,
             "商品、运费、优惠和税费与报价总额不一致")
-    require(rate >= 0 and tax == (subtotal * rate / 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+    require(rate >= 0 and tax == goods_tax(subtotal, rate, included=version.price_includes_tax),
             "税额与报价税率不一致，请核对开票设置")
     data = dict(items=goods, freight=freight, pay_amount=payable)
-    if tax:
+    if version.price_includes_tax:
         require(version.invoice_type in ("normal", "special"), "请核对开票类型")
-        note = (f"CRM报价 {quote.quote_no}｜货款 {subtotal:.2f}｜运费 {freight:.2f}｜优惠 {-discount:.2f}"
-                f"｜税率 {rate:.2f}%｜税额 {tax:.2f}｜含税应收 {version.total_amount:.2f}")
-        data.update(tax_note=note, tax_amount=tax, tax_rate=rate, gross_total=version.total_amount)
+        data["tax_in_price"] = True
+    elif tax:
+        require(version.invoice_type in ("normal", "special"), "请核对开票类型")
+        for item in goods:
+            item["price"] = inclusive_price(item["price"], rate)
+            item["amount"] = line_amount(item["qty"], item["price"])
+        require(sum(item["amount"] for item in goods) == subtotal + tax,
+                "含税单价按四位小数计算后与报价总额不一致，请核对报价")
+        data.update(tax_in_price=True, pay_amount=version.total_amount)
     return quote, data
+
+
+def customer_account(customer_id: int) -> str:
+    require(type(customer_id) is int and customer_id > 0, "报价客户编号无效")
+    return f"CRM{customer_id:06d}"
 
 
 async def buyer_accounts(session, user, customer_id, shops):
@@ -158,12 +172,21 @@ async def preview(session, user, quote_id, version_id):
         for key in sorted(configured_shops())
     ] if settings.jst_quote_writer_python else []
     buyers = await buyer_accounts(session, user, quote.customer_id, [x["id"] for x in shops])
-    staff = (await session.scalars(select(JstSalesLink.jst_name).where(
-        JstSalesLink.user_id == user.id).order_by(JstSalesLink.jst_name))).all()
+    bindings = (await session.execute(
+        select(JstSalesLink.jst_name, User.id, User.name)
+        .join(User, User.id == JstSalesLink.user_id)
+        .where(User.status == "active").order_by(JstSalesLink.jst_name)
+    )).all()
+    staff = {name: (uid, display) for name, uid, display in bindings
+             if name and name.strip() == name and name.isprintable() and len(name) <= 128}
+    owner_names = [name for name, (uid, _) in staff.items() if uid == quote.owner_id]
     return {**data, "quick_enabled": settings.jst_quote_quick_pay_enabled,
-            "buyer_accounts": buyers, "sales_names": staff, "carriers": CARRIERS, "shops": shops, "record": record, "customer_id": quote.customer_id,
+            "buyer_account": customer_account(quote.customer_id), "linked_shop_ids": list(buyers), "sales_names": list(staff),
+            "staff_display": {name: display for name, (_, display) in staff.items()},
+            "default_staff_name": owner_names[0] if len(owner_names) == 1 else None,
+            "carriers": CARRIERS, "shops": shops, "record": record, "customer_id": quote.customer_id,
             "fingerprint": sha256(exact_json_dumps({
-                "quote_id": quote.id, "version_id": version_id, "customer_id": quote.customer_id, **data,
+                "quote_id": quote.id, "version_id": version_id, "customer_id": quote.customer_id, "owner": quote.owner_id, "staff": staff, **data,
             }).encode()).hexdigest()}
 
 
@@ -178,6 +201,9 @@ async def reconcile(session, user_id, quote_id, reservation):
     if page["has_next"] or len(rows) != 1 or not rows[0].get("order_id"):
         raise AppError(ErrorCode.EXTERNAL_ERROR, "聚水潭订单待核对，请回查原单号，系统不会重复提交", 502)
     row = rows[0]
+    if "customer_account" in reservation:
+        require(row.get("shop_buyer_id") == reservation["customer_account"],
+                "聚水潭买家账号与报价客户编号不一致，请核对原单")
     expected = sorted((item["sku_id"], Decimal(item["qty"]), Decimal(item["price"]))
                       for item in reservation["items"])
     actual = sorted((str(item.get("sku") or ""), Decimal(item.get("quantity") or 0),
@@ -200,7 +226,11 @@ async def reconcile(session, user_id, quote_id, reservation):
     if reservation.get("staff_name"):
         require(row.get("creator_name") == reservation["staff_name"],
                 "聚水潭创建人未核对通过，请回查原单")
+        # 2137 上传称创建人，2125 查询称业务员。订单回读不证明出库业绩归属。
+        receipt["order_name_verified"] = True
         receipt["staff_verified"] = row.get("sales_staff_name") == reservation["staff_name"]
+        if row.get("sales_staff_name") and not receipt["staff_verified"]:
+            receipt["staff_mismatch"] = True
     if reservation.get("lc_id") and row.get("lc_id") != reservation["lc_id"]:
         receipt["carrier_mismatch"] = True
     await write_audit(session, operator_id=user_id, action=VERIFIED, business_type="quote", business_id=quote_id,
@@ -240,15 +270,11 @@ async def submit(session, user, quote_id, version_id, form):
                        customer_id=data["customer_id"],
                        items=[{**item, "price": str(item["price"]), "amount": str(item["amount"])}
                               for item in data["items"]])
-    accounts = data.get("buyer_accounts", {}).get(form.shop_id, [])
-    if accounts:
-        require(form.buyer_account in accounts, "请重新选择该店铺的买家账号")
-    require(form.buyer_account and form.buyer_account.isprintable()
-            and not form.buyer_account.startswith("CRM-Q") and "*" not in form.buyer_account,
-            "请填写有效的聚水潭买家账号")
-    order["shop_buyer_id"] = form.buyer_account
+    account = customer_account(data["customer_id"])
+    require(form.buyer_account in (None, account), "买家账号须与报价客户编号一致，请刷新页面")
+    order["shop_buyer_id"] = reservation["customer_account"] = account
     if form.staff_name:
-        require(form.staff_name in data.get("sales_names", []), "请选择本人已关联的聚水潭业务员")
+        require(form.staff_name in data.get("sales_names", []), "请选择已绑定的在职业务员")
         order["creator_name"] = reservation["staff_name"] = form.staff_name
     reservation["monthly"] = form.monthly
     if form.monthly:
@@ -265,12 +291,8 @@ async def submit(session, user, quote_id, version_id, form):
     if form.lc_id is not None:
         require(form.lc_id in CARRIERS, "请选择有效的快递公司")
         order["lc_id"] = reservation["lc_id"] = form.lc_id
-    if data.get("tax_note"):
-        order["node"] = (data["tax_note"] + "\n" + form.offline_note).rstrip()
-        require(len(order["node"]) <= 256, "线下备注与税费说明合计不能超过 256 字")
-        reservation["tax_note"] = data["tax_note"]
-        for field in ("tax_amount", "tax_rate", "gross_total"):
-            reservation[field] = str(data[field])
+    if data.get("tax_in_price"):
+        reservation["tax_in_price"] = True
     uid = user.id
     await write_audit(session, operator_id=uid, action=RESERVED, business_type="quote", business_id=quote_id,
                       after=reservation)

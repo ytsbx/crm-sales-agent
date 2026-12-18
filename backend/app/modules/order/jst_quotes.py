@@ -212,10 +212,14 @@ async def resolve(session, root, *, user=None, confirm=None, automatic=False):
         JstOrder.quote_version_id.in_(versions), JstOrder.order_id != root))).all())
     used.update((await session.scalars(select(SalesOrder.quote_version_id).where(
         SalesOrder.quote_version_id.in_(versions)))).all())
+    from app.modules.quote.tax import inclusive_price
+    gross_rates = {v.id: v.invoice_tax_rate for _, v in pairs if not v.price_includes_tax and v.id == p.get("gross_quote_version_id")}
     lines = defaultdict(list)
     for vid, code, qty, price in (await session.execute(select(
             QuoteItem.quote_version_id, QuoteItem.sku_code_snapshot, QuoteItem.quantity, QuoteItem.quoted_price
     ).where(QuoteItem.quote_version_id.in_(versions)))).all():
+        if vid in gross_rates and price is not None:
+            price = inclusive_price(price, gross_rates[vid])
         lines[vid].append((code, qty, price))
     source = p.get('items') or []
     items = quantities((i.get('sku'), i.get('quantity')) for i in source)

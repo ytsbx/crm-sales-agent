@@ -6,7 +6,8 @@ import { formatUnitPrice } from '../../shared/components/money'
 import { requiredQuantityText } from '../../shared/number-input'
 import { useAuthStore } from '../../shared/store/auth'
 
-export default function QuoteItemPrices({ sku, customerId, quantity, value, onChange }: {
+export default function QuoteItemPrices({ includesTax, sku, customerId, quantity, value, onChange }: {
+  includesTax?: boolean
   sku?: PricingSkuOption
   customerId?: number
   quantity: string
@@ -43,7 +44,7 @@ export default function QuoteItemPrices({ sku, customerId, quantity, value, onCh
 
   return <>
     <div className="qie-field qie-field-price">
-      <span className="qie-field-label">报价单价（元）</span>
+      <span className="qie-field-label">{includesTax ? '含税单价（元）' : '报价单价（元）'}</span>
       <Input aria-label="报价单价（元）" placeholder="按适用价带入，可修改"
         value={value ?? defaultPrice} onChange={onChange} />
     </div>

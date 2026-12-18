@@ -345,7 +345,8 @@ def render_quote_pdf(data: dict[str, Any]) -> bytes:
     logistics_amount = _decimal(logistics) if logistics is not None else None
     other_amount = _decimal(other_charge) if other_charge is not None else Decimal("0")
     tax_amount = _decimal(summary.get('invoice_tax_amount_exact', 0))
-    other_amount -= tax_amount
+    if not summary.get("price_includes_tax"):
+        other_amount -= tax_amount
     subtotal_amount = _decimal(data.get("subtotal_amount", 0))
     discount_amount = _decimal(data.get("discount_amount", 0))
 
@@ -361,7 +362,7 @@ def render_quote_pdf(data: dict[str, Any]) -> bytes:
         if charge_amount != 0:
             total_rows.append(["附加费用", _money(charge_amount)])
     if summary.get('invoice_type'):
-        total_rows.append([f"税费（{summary.get('invoice_type_label')} {summary.get('invoice_tax_rate')}%）", _money(tax_amount)])
+        total_rows.append([f"{'其中税费' if summary.get('price_includes_tax') else '税费'}（{summary.get('invoice_type_label')} {summary.get('invoice_tax_rate')}%）", _money(tax_amount)])
     if discount_amount != 0:
         total_rows.append(["优惠", _money(discount_amount)])
     total_rows.append(["合计金额", _money(data.get("total_amount", 0))])

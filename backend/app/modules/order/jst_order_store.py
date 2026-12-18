@@ -113,6 +113,8 @@ async def import_orders(session, records: list[dict], *, captured_at: datetime, 
         payload["finance_settled"] = "已收款（财务用）" in labels
         payload["monthly_billing"] = "月结（业务用）" in labels
         receipt = (verified_receipts or {}).get(order_id)
+        if receipt and receipt.get("tax_in_price"):
+            payload["gross_quote_version_id"] = receipt["version_id"]
         if receipt and receipt.get("tax_note"):
             # Only a verified CRM submission can supply tax facts. Staff notes are not payments.
             payload["quote_tax"] = {

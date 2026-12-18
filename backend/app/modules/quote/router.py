@@ -1250,6 +1250,9 @@ async def get_version(
     total_profit = sum(
         (item.profit_snapshot * item.quantity for item in items), Decimal(0)
     ) - company_freight
+    if version.price_includes_tax:
+        total_profit = (version.subtotal_amount - version.invoice_tax_amount - company_freight
+                        - sum(svc.item_unit_product_cost(i, includes_freight=svc.version_logistics_in_base_cost(version)) * i.quantity for i in items))
     quote = await session.get(Quote, version.quote_id)
     ctx = await _quote_context(session, [quote]) if quote else None
     cost_problems = svc.item_cost_problems(items)
@@ -2501,8 +2504,13 @@ async def set_quote_invoice(version_id: int, payload: QuoteInvoiceInput, request
     if version.invoice_type is None and taxes and not payload.replace_manual_tax:
         raise AppError(ErrorCode.PARAM_ERROR, '已有手填税费，请确认替换为按税点计算', 422)
     before = tax_values(version)
+    if version.price_includes_tax and 'price_includes_tax' not in payload.model_fields_set:
+        raise AppError(ErrorCode.PARAM_ERROR, '请刷新页面并确认商品单价是否含税', 422)
+    if payload.price_includes_tax and payload.invoice_type == 'none':
+        raise AppError(ErrorCode.PARAM_ERROR, '请先选择开票类型', 422)
     for charge in taxes:
         await session.delete(charge)
+    version.price_includes_tax = payload.price_includes_tax
     version.invoice_type = payload.invoice_type
     version.invoice_tax_rate = payload.tax_rate
     await session.flush()
@@ -2516,6 +2524,9 @@ async def set_quote_invoice(version_id: int, payload: QuoteInvoiceInput, request
 
 def _invoice_item_fields(version, item):
     from .tax import inclusive_price
+    if version.price_includes_tax:
+        from .tax import net_unit_price
+        return {'net_unit_price_exact': format(net_unit_price(item.quoted_price, version.invoice_tax_rate), 'f')}
     if version.invoice_type is None:
         return {}
     return {'tax_inclusive_unit_price_exact': format(inclusive_price(item.quoted_price, version.invoice_tax_rate), 'f')}

@@ -911,6 +911,16 @@ async def _prepare_docx(
         if version.currency != 'CNY':
             raise AppError(ErrorCode.PARAM_ERROR, '仅支持人民币报价', 422)
         if version.invoice_type is not None:
+            if version.price_includes_tax:
+                from app.core.money import line_amount
+                from app.modules.quote.tax import goods_tax, net_unit_price
+                if not payload.items:
+                    for item in raw_items:
+                        item['不含税单价'] = str(net_unit_price(Decimal(item['不含税单价']), version.invoice_tax_rate))
+                net = sum((line_amount(Decimal(item['数量']), Decimal(item['不含税单价']))
+                           for item in raw_items), Decimal(0))
+                if net + goods_tax(net, version.invoice_tax_rate) != version.subtotal_amount:
+                    raise AppError(ErrorCode.PARAM_ERROR, '合同明细换算后的含税货款与报价不一致，请核对单价和数量', 422)
             fields['税点'] = format(version.invoice_tax_rate or Decimal(0), 'f')
             fields['开票类型'] = version.invoice_type
 

@@ -1858,19 +1858,26 @@ async def recalc_version(session: AsyncSession, version: QuoteVersion) -> None:
     if version.invoice_type is not None:
         if version.currency != 'CNY':
             raise AppError(ErrorCode.PARAM_ERROR, '仅支持人民币报价', 422)
-        from .tax import CENT, LABELS
+        from .tax import goods_tax, LABELS, net_unit_price
         rate = version.invoice_tax_rate or ZERO
-        tax = (subtotal * rate / 100).quantize(CENT, rounding=ROUND_HALF_UP)
+        tax = goods_tax(subtotal, rate, included=version.price_includes_tax)
+        extra_tax = ZERO if version.price_includes_tax else tax
+        for item in items:
+            price = net_unit_price(item.quoted_price, rate) if version.price_includes_tax else item.quoted_price
+            profit = price - item_unit_product_cost(item, includes_freight=version_logistics_in_base_cost(version))
+            item.profit_snapshot = profit
+            item.profit_rate_snapshot = _stored_profit_rate(profit / price if price else ZERO)
+            item.profit_with_refund_snapshot = profit + (item.tax_refund_snapshot or ZERO)
         _assert_money_in_range(tax, label="税费")
         tax_rows = [c for c in charges if c.charge_type == 'tax']
         if len(tax_rows) > 1 or any(c.is_discount for c in tax_rows):
             raise AppError(ErrorCode.PARAM_ERROR, '税费记录异常，请先核对开票设置', 422)
         if tax_rows:
-            tax_rows[0].amount = tax
+            tax_rows[0].amount = extra_tax
             tax_rows[0].description = f'{LABELS[version.invoice_type]} · 税点{rate:f}%'
-        elif version.invoice_type != 'none':
+        elif version.invoice_type != 'none' and not version.price_includes_tax:
             charge = QuoteCharge(quote_version_id=version.id, charge_type='tax',
-                description=f'{LABELS[version.invoice_type]} · 税点{rate:f}%', amount=tax,
+                description=f'{LABELS[version.invoice_type]} · 税点{rate:f}%', amount=extra_tax,
                 currency='CNY', is_discount=False)
             session.add(charge)
             charges.append(charge)
@@ -2082,6 +2089,7 @@ async def copy_version_charges(
     """
     source = await session.get(QuoteVersion, source_id)
     target_version.invoice_type = source.invoice_type
+    target_version.price_includes_tax = source.price_includes_tax
     target_version.invoice_tax_rate = source.invoice_tax_rate
     target_version.invoice_tax_amount = source.invoice_tax_amount
     copied = 0
@@ -2330,6 +2338,14 @@ async def submit_for_approval(
     total_amount_cny = tier_amount
     # 产品核价是否含运费，由**这一版的口径**决定（见 `item_unit_product_cost`）。
     # 新报价：运费代收代付，不进产品成本与利润；历史版本：沿用含运费的老口径。
+    from .tax import net_unit_price
+    included_tax = (version.invoice_tax_amount or ZERO) if version.price_includes_tax else ZERO
+
+    def assessed_price(item):
+        if version.price_includes_tax:
+            return net_unit_price(item.quoted_price, version.invoice_tax_rate or ZERO)
+        return item.quoted_price
+
     cost_includes_freight = version_logistics_in_base_cost(version)
 
     # ---- 绝对底价（D7 判定层）：命中即 422 硬拒，不生成任何可批的审批单 ----
@@ -2351,7 +2367,7 @@ async def submit_for_approval(
             if item_cost <= 0:
                 # 无成本记录：硬底无从计算，由保护价/利润判定兜住（A06 同口径）
                 continue
-            price_cny = item.quoted_price
+            price_cny = assessed_price(item)
             floor_cny = item_cost * factor
             if price_cny < floor_cny - eps:
                 # 脱敏纪律：底价由成本推出（mode=cost 时就是成本本身），
@@ -2366,7 +2382,7 @@ async def submit_for_approval(
             total_qty += item.quantity
         # 整单优惠摊到单价后的加权均价同样不得低于加权硬底
         if not hard_hits and total_qty:
-            revenue_cny = version.total_amount
+            revenue_cny = version.total_amount - included_tax
             if not cost_includes_freight:
                 revenue_cny -= version.logistics_amount
             # 零/负产品收入也必须硬拒；代收运费不能抵消优惠后的产品亏损。
@@ -2400,7 +2416,7 @@ async def submit_for_approval(
             agreement = await pricing_service.find_customer_price(
                 session, customer_id=quote.customer_id, sku_id=item.sku_id, quantity=item.quantity,
             )
-            if agreement is not None and item.quoted_price >= agreement.agreed_price:
+            if agreement is not None and assessed_price(item) >= agreement.agreed_price:
                 special_exempt.add(item.id)
     regular_items = [item for item in items if item.id not in special_exempt]
 
@@ -2411,7 +2427,7 @@ async def submit_for_approval(
             item.approval_reason = None
             continue
         base_cost = item_unit_product_cost(item, includes_freight=cost_includes_freight)
-        price = item.quoted_price
+        price = assessed_price(item)
         price_cny = price
         # ⚠️ **成本不完整、且这条明细没有保护价可依据 → 必须审批**
         # （第七批 P1-1 的最后一块）。
@@ -2490,7 +2506,7 @@ async def submit_for_approval(
     if discount_limit_pct is not None:
         for item in regular_items:
             discount_pct = pricing_service.discount_percentage(
-                item.quoted_price, item.standard_price_snapshot
+                assessed_price(item), item.standard_price_snapshot
             )
             if discount_pct <= discount_limit_pct:
                 continue
@@ -2508,7 +2524,7 @@ async def submit_for_approval(
                 (line_amount(item.quantity, item.standard_price_snapshot) for item in regular_items), ZERO
             )
             discount_pct = pricing_service.discount_percentage(
-                version.subtotal_amount + version.discount_amount - sum((line_amount(item.quantity, item.quoted_price) for item in items if item.id in special_exempt), ZERO), standard_total
+                version.subtotal_amount - included_tax + version.discount_amount - sum((line_amount(item.quantity, assessed_price(item)) for item in items if item.id in special_exempt), ZERO), standard_total
             )
             if discount_pct > discount_limit_pct:
                 offending.append({"sku_code": "整单（优惠后）", "reason":
@@ -2552,7 +2568,7 @@ async def submit_for_approval(
     #
     # ⚠️ 老口径（legacy）版本**一个字不改**：那时运费本来就含在产品价里，
     # 收入与成本的重心与今天不同，改了就成了改写历史结论。
-    revenue = version.total_amount
+    revenue = version.total_amount - included_tax
     if revenue and revenue > 0 and regular_items:
         # 存在无成本明细时，整单利润率等于"拿 0 成本算出来的"，不可信——
         # 利润率维度跳过（D5），加权保护价是绝对口径仍生效
@@ -2560,7 +2576,7 @@ async def submit_for_approval(
             item_unit_product_cost(item, includes_freight=cost_includes_freight) <= 0
             for item in regular_items
         )
-        revenue_cny = revenue - sum((line_amount(item.quantity, item.quoted_price) for item in items if item.id in special_exempt), ZERO)
+        revenue_cny = revenue - sum((line_amount(item.quantity, assessed_price(item)) for item in items if item.id in special_exempt), ZERO)
         cost_total = sum(
             (
                 item_unit_product_cost(item, includes_freight=cost_includes_freight)
@@ -2928,7 +2944,11 @@ async def version_comparison(session: AsyncSession, quote_id: int, *,
         profit_total = sum((item.profit_snapshot * item.quantity for item in v_items), ZERO)
         if not v_items:
             profit_total = amount_total - cost_total
-        margin = (profit_total / amount_total) if amount_total else ZERO
+        net_amount = amount_total
+        if version.price_includes_tax:
+            net_amount -= version.invoice_tax_amount or ZERO
+            profit_total = net_amount - cost_total
+        margin = (profit_total / net_amount) if net_amount else ZERO
         skus = {item.sku_id for item in v_items}
         rows.append(
             {

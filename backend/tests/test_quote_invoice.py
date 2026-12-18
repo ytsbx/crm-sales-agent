@@ -219,6 +219,67 @@ def test_invoice_migration_preserves_existing_rows_and_null_legacy_values():
             migration['upgrade']()
             row=conn.execute(text('SELECT total_amount,invoice_type,invoice_tax_rate,invoice_tax_amount FROM quote_versions')).one()
             assert tuple(row)==(1060,None,None,None)
+            flag = runpy.run_path(str(Path(__file__).parents[1]/'alembic/versions/121dec18a001_quote_price_includes_tax.py'))
+            flag['upgrade']()
+            assert tuple(conn.execute(text('SELECT total_amount,price_includes_tax FROM quote_versions')).one()) == (1060, 0)
+            flag['downgrade']()
             migration['downgrade']()
             assert conn.execute(text('SELECT total_amount FROM quote_versions')).scalar()==1060
     engine.dispose()
+
+
+@pytest.mark.anyio
+async def test_tax_included_keeps_entered_price_and_reverses(case):
+    raw, session, _, v, item = await setup(case)
+    item.quoted_price = D('110')
+    freight = raw.scalar(select(QuoteCharge).where(QuoteCharge.charge_type == 'logistics'))
+    freight.amount = D('20')
+    await session.flush()
+    async def delete(obj):
+        raw.delete(obj)
+    session.delete = delete
+    for included, total, tax in [(True, 1120, 100), (False, 1230, 110), (True, 1120, 100)]:
+        response = await router.set_quote_invoice(v.id, QuoteInvoiceInput(
+            invoice_type='normal', tax_rate=10, price_includes_tax=included), REQUEST, USER, session)
+        assert response['data']['price_includes_tax'] is included
+        assert v.total_amount == total and v.invoice_tax_amount == tax
+        assert item.quoted_price == 110
+        assert D(service.amount_summary(v)['other_fee_excluding_tax_exact']) == 0
+
+
+@pytest.mark.anyio
+async def test_included_contract_and_excel(case):
+    from app.modules.bizdoc.service import build_quote_doc
+    from app.modules.contract import router as contracts
+    from app.modules.contract.schema import ContractDocxDraft
+    from app.modules.company.model import CompanySubject
+    raw, s, q, v, item = await setup(case)
+    item.quoted_price = D(110)
+    await s.flush()
+    await router.set_quote_invoice(v.id, QuoteInvoiceInput(
+        invoice_type='special', tax_rate=10, price_includes_tax=True), REQUEST, USER, s)
+    doc = await build_quote_doc(s, v.id)
+    assert '已含税' in doc['unit_price_note']
+    assert '含税参考' not in doc['items'][0]['remark']
+    assert not any(c['label'].startswith('税费') for c in doc['charges'])
+    CompanySubject.__table__.create(raw.get_bind(), checkfirst=True)
+    raw.add(CompanySubject(id=1, name='隔离主体'))
+    raw.flush()
+    context, rows, _, _ = await contracts._prepare_docx(ContractDocxDraft(
+        customer_id=1, subject_id=1, quote_version_id=v.id), USER, s)
+    assert D(rows[0]['不含税单价']) == 100
+    assert context['合同总价'].replace(',', '') == '1100.00'
+
+
+@pytest.mark.anyio
+async def test_included_tax_is_not_profit_or_price_floor_allowance(case):
+    from test_batch7_cost_lifecycle import submit
+    raw, s, q, v, item = await setup(case)
+    item.quoted_price = D('11')
+    item.minimum_price_snapshot = D('10.50')
+    await s.flush()
+    await router.set_quote_invoice(v.id, QuoteInvoiceInput(
+        invoice_type='normal', tax_rate=10, price_includes_tax=True), REQUEST, USER, s)
+    assert item.profit_snapshot == 0
+    _, needs = await submit(s, q, v)
+    assert needs

@@ -1079,7 +1079,7 @@ export default function QuoteDetailPage() {
       // `pricing_basis`（版本上冻结的），不在前端猜。
       title: <span className="quote-document-price-heading">
         单价
-        <small>{version.invoice_type ? '不含税及运费' : legacyBasis ? '含运费' : '不含运费'}</small>
+        <small>{version.price_includes_tax ? '含税，不含运费' : version.invoice_type ? '不含税及运费' : legacyBasis ? '含运费' : '不含运费'}</small>
       </span>,
       dataIndex: 'quoted_price',
       // 这一列的表头最长（「实际报价（不含运费）」约 154px），但 1024 下七列
@@ -2013,7 +2013,7 @@ export default function QuoteDetailPage() {
               </span>
             </div>
             {(version.invoice_type || (canManage && editable)) && <div className="quote-summary-line">
-              <span className="quote-summary-label">{version.invoice_type ? `税费 · ${version.invoice_type_label}（${version.invoice_tax_rate}%）` : '税费'}</span>
+              <span className="quote-summary-label">{version.invoice_type ? `${version.price_includes_tax ? '其中税费' : '税费'} · ${version.invoice_type_label}（${version.invoice_tax_rate}%）` : '税费'}</span>
               {canManage && editable && <div className="quote-summary-actions">
                 <button type="button" className="crm-text-action" aria-haspopup="dialog" onClick={() => setInvoiceVisible(true)}>开票与税费</button>
               </div>}
@@ -2516,6 +2516,7 @@ export default function QuoteDetailPage() {
                   </ItemField>
                   {row.mode === 'sku' ? (
                     <QuoteItemPrices
+                      includesTax={version.price_includes_tax}
                       sku={(skusQuery.data ?? []).find((sku) => sku.id === row.sku_id)}
                       customerId={quoteCustomerId}
                       quantity={row.quantity}
@@ -2523,7 +2524,7 @@ export default function QuoteDetailPage() {
                       onChange={(value) => patchRow(index, { quoted_price: value, price_edited: true })}
                     />
                   ) : (
-                    <ItemField label="对客单价（元）" className="qie-field-price">
+                    <ItemField label={version.price_includes_tax ? '含税对客单价（元）' : '对客单价（元）'} className="qie-field-price">
                       <Input placeholder="对客单价" inputMode="decimal" value={row.quoted_price}
                         onChange={(value) => patchRow(index, { quoted_price: value })} />
                     </ItemField>

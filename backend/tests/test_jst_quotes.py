@@ -430,3 +430,18 @@ async def test_missing_snapshot_items_and_no_visible_quote_are_distinct(ledger):
     db.flush()
     result = await resolve(session, 700, user=USER)
     assert not result['candidates'] and '仅记录成交' in result['notice']
+
+
+@pytest.mark.anyio
+async def test_verified_gross_price_matches_without_taxing_freight(ledger):
+    db, session = await setup_case(ledger)
+    version = db.get(QuoteVersion, 12)
+    version.invoice_tax_rate = 10
+    version.invoice_tax_amount = version.other_charge_amount = 20
+    version.total_amount = 230
+    order = db.get(JstOrder, 700)
+    order.payload = dict(PAYLOAD, gross_quote_version_id=12, amount='230',
+                         items=[dict(sku='SKU-1', quantity='4', price='55')])
+    db.commit()
+    await match_pending(session)
+    assert order.quote_version_id == 12

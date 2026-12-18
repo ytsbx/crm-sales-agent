@@ -374,9 +374,7 @@ export default function ContractBuilderPage() {
         产品名称: String(row.sku_name ?? '定制件'),
         产品编码: String(row.sku_code ?? ''),
         规格型号: String(row.specification ?? ''),
-        单价: row.quoted_price_exact
-          ? String(row.quoted_price_exact)
-          : String(row.quoted_price ?? ''),
+        单价: String(row.net_unit_price_exact ?? row.quoted_price_exact ?? row.quoted_price ?? ''),
         数量: row.quantity_exact ? String(row.quantity_exact) : String(row.quantity ?? ''),
         // 报价明细本来就有 remark（quote_items.remark），这里原来写死空串，
         // 等于把模板蓝色变量 {{产品备注}} 的唯一来源掐断了（2026-12-07 主人指出）。

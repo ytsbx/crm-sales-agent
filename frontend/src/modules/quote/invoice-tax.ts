@@ -7,9 +7,11 @@ export function invoiceTaxRateError(rate: string): string | undefined {
   if (!/^\d+(?:\.\d{1,2})?$/.test(rate)) return '请输入数字，例如 8 或 8.5'
 }
 
-export function previewInvoiceTax(goods: string, rate: string): string | undefined {
+export function previewInvoiceTax(goods: string, rate: string, included = false): string | undefined {
   if (!/^\d+(?:\.\d{1,2})?$/.test(goods) || invoiceTaxRateError(rate)) return undefined
   const scale=(s:string)=>{const [a,b='']=s.split('.');return BigInt(a)*100n+BigInt(b.padEnd(2,'0'))}
-  const cents=(scale(goods)*scale(rate)+5000n)/10000n
+  const points = scale(rate)
+  const divisor = included ? 10000n + points : 10000n
+  const cents = (scale(goods) * points + divisor / 2n) / divisor
   return `${cents/100n}.${String(cents%100n).padStart(2,'0')}`
 }

@@ -255,6 +255,7 @@ class QuoteInvoiceInput(BaseModel):
     model_config = ConfigDict(extra='forbid')
     invoice_type: Literal['none', 'normal', 'special']
     tax_rate: Decimal = Field(ge=0, le=100, max_digits=5, decimal_places=2, allow_inf_nan=False)
+    price_includes_tax: bool = False
     replace_manual_tax: bool = False
 
 

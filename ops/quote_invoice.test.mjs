@@ -12,9 +12,9 @@ function load(path,mocks={}){
  return exports
 }
 const money=load('../frontend/src/shared/components/money.ts')
-function harness({kind='special',rate='8',replace=false,manual=false}={}) {
+function harness({kind='special',rate='8',included=false,replace=false,manual=false}={}) {
  let i=0;let config,modal,saved
- const states=[kind,rate,replace]
+ const states=[kind,rate,replace,included]
  const Input=p=>React.createElement('input',{value:p.value,disabled:p.disabled,'aria-label':p['aria-label'],readOnly:true})
  const mod=load('../frontend/src/modules/quote/QuoteInvoiceEditor.tsx',{
   './invoice-tax':load('../frontend/src/modules/quote/invoice-tax.ts'),
@@ -53,4 +53,19 @@ test('合同预览先按行到分，再汇总算税，与报价和后端一致',
  assert.equal(value.subtotal,'0.02');assert.equal(value.tax,'0.01');assert.equal(value.total,'0.03')
  const normal=contractTotals([{单价:'33.3333',数量:'3.000'}],'8')
  assert.equal(normal.subtotal,'100.00');assert.equal(normal.tax,'8.00');assert.equal(normal.total,'108.00')
+})
+test('含税货款反算税额，不对含税金额重复加税',()=>{
+ const calc=load('../frontend/src/modules/quote/invoice-tax.ts').previewInvoiceTax
+ assert.equal(calc('110.00','10',true),'10.00')
+ assert.equal(calc('10000','10',true),'909.09')
+ assert.equal(calc('0.01','100',true),'0.01')
+ assert.equal(calc('106.35','6.35',true),'6.35')
+ assert.equal(calc('100','0',true),'0.00')
+ assert.equal(calc('110','10',false),'11.00')
+})
+test('含税单价仅展示内含税额并提交标记',async()=>{
+ const h=harness({included:true,rate:'10'})
+ assert.match(h.html,/其中税额/)
+ assert.match(h.html,/90.91/)
+ assert.equal((await h.save()).payload.price_includes_tax,true)
 })

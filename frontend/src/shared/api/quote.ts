@@ -33,6 +33,7 @@ export interface Quote {
 export interface QuoteVersion {
   invoice_type?: 'none'|'normal'|'special'|null
   invoice_type_label?: string|null
+  price_includes_tax?: boolean
   invoice_tax_rate?: string|null
   invoice_tax_amount_exact?: string
 
@@ -97,6 +98,7 @@ export interface QuoteAmountSummary {
 }
 
 export interface QuoteItemRow {
+  net_unit_price_exact?: string
   tax_inclusive_unit_price_exact?: string
 
   id: number
@@ -582,6 +584,6 @@ export function downloadQuotePdf(versionId: number, filename: string) {
   return api.download(`/quote-versions/${versionId}/pdf`, filename)
 }
 
-export function setQuoteInvoice(versionId:number,payload:{invoice_type:'none'|'normal'|'special';tax_rate:string;replace_manual_tax:boolean}) {
+export function setQuoteInvoice(versionId:number,payload:{invoice_type:'none'|'normal'|'special';tax_rate:string;price_includes_tax:boolean;replace_manual_tax:boolean}) {
   return api.put<QuoteVersion>(`/quote-versions/${versionId}/invoice`,payload)
 }

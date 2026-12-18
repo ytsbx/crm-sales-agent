@@ -657,3 +657,13 @@ async def test_monthly_snapshot_missing_finance_labels_recovered_once(monkeypatc
         assert await jst_order_sync._fetch_missing_orders({"7"}) == 0
         assert calls == [110]
     engine.dispose()
+
+
+@pytest.mark.parametrize("staff", [None, "销售乙", "创建甲"])
+def test_creator_is_not_evidence_of_sales_assignment(staff):
+    row = dict(o_id=55, creator_name="创建甲", items=[])
+    if staff:
+        row["order_staff_name"] = staff
+    parsed = jst_order_read.parse_page(dict(code=0, page_index=1, has_next=False, orders=[row]), 1)["items"][0]
+    assert parsed["creator_name"] == "创建甲"
+    assert parsed["sales_staff_name"] == staff

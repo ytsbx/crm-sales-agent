@@ -175,6 +175,9 @@ def parse_page(result, page):
             **({"replacement_only": True} if replacement_only(row) else {}),
             **split_evidence(row),
             **sales_review(row),
+            **({"shop_buyer_id": row["shop_buyer_id"]} if
+               re.fullmatch(r"CRM-Q[0-9]+-V[0-9]+", str(row.get("so_id"))) and
+               re.fullmatch(r"CRM[0-9]{6,}", str(row.get("shop_buyer_id"))) else {}),
             "order_id": order_id, "online_order_no": row.get("so_id"),
             "shop": row.get("shop_name"), "ordered_at": row.get("order_date"),
             "shop_id": str(row.get("shop_id") or "0"), "labels": row.get("labels"),
