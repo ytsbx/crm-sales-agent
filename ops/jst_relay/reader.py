@@ -18,7 +18,7 @@ def validate(name, args):
     if name not in READERS:
         return False
     if name in ('jst_catalog_read.py', 'jst_outbound_read.py'):
-        allowed = {'--params'} if name == 'jst_outbound_read.py' else {'--begin','--end','--page','--kind','--style-ids'}
+        allowed = {'--params'} if name == 'jst_outbound_read.py' else {'--begin','--end','--page','--kind','--style-ids','--check-codes'}
         return (args[:2] == ['--bridge-root', ROOT] and len(args) % 2 == 0
                 and set(args[2::2]) <= allowed and not any(s.startswith('-') for s in args[3::2]))
     return args[:1] == [ROOT] and len(args) <= 3

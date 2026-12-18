@@ -343,6 +343,12 @@ async def preview(session, user, quote_id, version_id):
     cancelled_order_id = record["order_id"] if action == CANCELLED else None
     if cancelled_order_id:
         record = None
+    if not record:
+        from app.modules.product.service import require_available_sku
+        for item in await service.version_items(session, version_id):
+            sku = await require_available_sku(session, item.sku_id)
+            if sku.jst_id or sku.jst_bundle_code:
+                require(sku.sku_code == item.sku_code_snapshot, "商品编码已变更，请重新核对报价")
     shops = [
         {"id": key, "name": settings.jst_quote_write_shop_names.get(key, "").strip() or None}
         for key in sorted(configured_shops())

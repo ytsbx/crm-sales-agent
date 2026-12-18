@@ -197,13 +197,28 @@ async def _pending_candidates(session, ordered, groups, owner_ids, order_no):
             running.set_result(None)
 
 
-async def list_order_receivables(session, user, *, order_no: str | None, page: int, page_size: int, outstanding_only: bool = False, review_offset: int | None = None) -> dict:
+async def list_order_receivables(session, user, *, order_no: str | None, page: int, page_size: int, outstanding_only: bool = False, review_offset: int | None = None, review_index: bool = False) -> dict:
     owner_ids = await scoped_owner_ids(session, user)
     if order_no and (not order_no.isascii() or not order_no.isdecimal() or len(order_no) > 19 or int(order_no) >= 2**63):
         return {"items": [], "total": 0, "page": page, "page_size": page_size}
     batch_rows, groups = _visible_roots(owner_ids, order_no)
     ordered = select(groups.c.root).order_by(groups.c.last_shipment.desc(), groups.c.root.desc())
     start = (page - 1) * page_size
+    if review_index:
+        # Return page boundaries only. Detail requests recheck scope and balances.
+        candidates = (await session.scalars(ordered)).all()
+        offsets = [0]
+        count = 0
+        for start_at in range(0, len(candidates), 1000):
+            chunk = candidates[start_at:start_at + 1000]
+            matches = set(await _resolve_orders(session, batch_rows, chunk, owner_ids,
+                                                 details=False, review_ids=True))
+            for index, root in enumerate(chunk):
+                if root in matches:
+                    if count and count % page_size == 0:
+                        offsets.append(start_at + index)
+                    count += 1
+        return {"items": [], "total": count, "offsets": offsets, "page_size": page_size}
     if review_offset is not None:
         # Review uses a continuation offset into the scoped roots. Stop after
         # finding one extra match rather than resolving the whole ledger.

@@ -245,3 +245,13 @@
 .qo-receipt-actions { justify-content: flex-end; border-top: 1px solid var(--semi-color-border); padding-top: 16px; }
 .qo-receipt-actions small { margin-right: auto; }
 @media (max-width: 480px) { .qo-receipt-actions small { width: 100%; } }
+
+.qo-save-address {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--semi-color-text-2);
+}

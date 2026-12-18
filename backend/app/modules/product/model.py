@@ -157,6 +157,12 @@ class Sku(Base, IdMixin, TimestampMixin):
     status: Mapped[str] = mapped_column(String(32), default="active")
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
+    @classmethod
+    def in_catalog(cls):
+        """Keep missing identities for references and later sync, outside live catalogues."""
+        return cls.deleted_at.is_(None) & (cls.status != "jst_missing")
+
+
 # ==================================================================== §8.14
 
 

@@ -21,3 +21,14 @@ assert.deepEqual(parse('湖南祁东县'),{...base,district:'祁东县'})
 assert.deepEqual(parse('浙江省义乌市稠城街道'),{province:'浙江省',city:'金华市',district:'义乌市',address:'稠城街道'})
 assert.equal(parse('江苏省鼓楼区测试路'),null)
 assert.equal(parse('无效内容'),null)
+
+const {customerAddressToSave, customerOrderAddress} = require('../src/modules/quote/customerOrderAddress.ts')
+for (const text of ['湖南省 衡阳市 祁东县 测试路5号', '北京市 朝阳区 示例街1号']) {
+  const location = customerOrderAddress(text)
+  assert.equal(customerAddressToSave({...location, receiver_name:'测试', receiver_phone:'13800000000'}),text)
+  assert.deepEqual(customerOrderAddress(customerAddressToSave(location)),location)
+  assert.equal(customerAddressToSave({...location, district:''}),'')
+  assert.equal(customerAddressToSave({...location, address:'***'}),'')
+}
+const shortRegion = {province:'湖南',city:'衡阳',district:'祁东',address:'测试路1号'}
+assert.deepEqual(customerOrderAddress(customerAddressToSave(shortRegion)),shortRegion)

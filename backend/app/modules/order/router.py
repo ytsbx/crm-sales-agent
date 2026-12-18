@@ -628,6 +628,10 @@ async def get_jst_order_detail(
             if payload.get("amount") is None:
                 payload = {**payload, "amount": money_text(totals[1])}
 
+    from .sku_margin import line_index, sku_margin
+    lines = {} if snapshot_restricted or payload.get("unsupported_currency") else {
+        batch.id: line_index(batch) for batch in batches
+    }
     items_map: dict[int, list[dict]] = {}
     if batches:
         item_rows = (await session.execute(
@@ -640,6 +644,7 @@ async def get_jst_order_detail(
                 "sku": item.sku_id, "name": item.name, "qty": qty_text(item.qty),
                 "sale_price": money_text(item.sale_price), "sale_amount": money_text(item.sale_amount),
                 "base_price": money_text(item.base_price),
+                "sku_margin": sku_margin(item, lines.get(item.shipment_id, {})),
             })
 
     shipments = []

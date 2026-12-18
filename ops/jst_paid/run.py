@@ -1,5 +1,6 @@
 """Export unpriced confirmed supply orders and import their paid amounts."""
 import argparse
+from contextlib import contextmanager
 import json
 import asyncio
 import os
@@ -160,12 +161,21 @@ class BatchScopeError(RuntimeError):
     pass
 
 
-def export_batch(batch):
+@contextmanager
+def cost_download(batch):
+    path = export_batch(batch, cost=True)
+    try:
+        yield path
+    finally:
+        path.unlink(missing_ok=True)
+
+
+def export_batch(batch, *, cost=False):
     # Capture the path only; website logs can include business data.
     result = subprocess.run(
         ["/usr/sbin/runuser", "-u", OWNER, "--", "env", "HOME=/var/lib/crm-jst-browser",
-         "/usr/bin/node", str(EXPORTER), *map(str, batch)],
-        text=True, capture_output=True, timeout=300,
+         "/usr/bin/node", str(EXPORTER), *(["--cost"] if cost else []), *map(str, batch)],
+        text=True, capture_output=True, timeout=210 if cost else 300,
     )
     if result.returncode:
         message = result.stderr
@@ -480,7 +490,7 @@ async def main():
                 await verify_adjusted_sales(SessionLocal, deadline=started + 42 * 60)
                 costs_ready = False
                 await refresh_costs(SessionLocal, lower, end, wait_capacity, queue=queue,
-                                    deadline=started + 40 * 60)
+                                    deadline=started + 40 * 60, export_reader=cost_download)
         if deferred:
             raise RuntimeError(f"有 {deferred} 笔网页范围未核实，未写入")
         if args.plan:

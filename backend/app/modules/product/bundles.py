@@ -52,7 +52,7 @@ async def _components_by_bundle(session, bundles: list[Sku]) -> dict[int, list[d
     ).order_by(SkuBundleComponent.id))).all()
     codes = {item.component_code for item in components}
     visible = select(Sku).join(Product, Product.id == Sku.product_id).where(
-        Sku.deleted_at.is_(None), Product.deleted_at.is_(None),
+        Sku.in_catalog(), Product.deleted_at.is_(None),
     )
     lookup = {}
     if codes:
@@ -64,7 +64,7 @@ async def _components_by_bundle(session, bundles: list[Sku]) -> dict[int, list[d
             Sku, Sku.id == SkuIdentitySource.sku_id).join(Product, Product.id == Sku.product_id).where(
             SkuIdentitySource.external_code.in_(codes), SkuIdentitySource.system_type == 'JST',
             SkuIdentitySource.shop_id == '*', SkuIdentitySource.match_status.in_(('matched', 'renamed')),
-            Sku.deleted_at.is_(None), Product.deleted_at.is_(None),
+            Sku.in_catalog(), Product.deleted_at.is_(None),
         ))).all()
         for code, sku in aliases:
             if code in lookup and lookup[code] is not None and lookup[code].id != sku.id:
@@ -96,9 +96,9 @@ async def bundle_auto_price_issue(session, sku: Sku) -> str | None:
 
 async def list_related_bundles(session, product_id: int, page: int, page_size: int, *,
                                bundle_id: int | None = None, can_read_cost: bool = False):
-    own_codes = select(Sku.sku_code).where(Sku.product_id == product_id, Sku.deleted_at.is_(None))
+    own_codes = select(Sku.sku_code).where(Sku.product_id == product_id, Sku.in_catalog())
     own_aliases = select(SkuIdentitySource.external_code).join(Sku, Sku.id == SkuIdentitySource.sku_id).where(
-        Sku.product_id == product_id, Sku.deleted_at.is_(None),
+        Sku.product_id == product_id, Sku.in_catalog(),
         SkuIdentitySource.system_type == 'JST', SkuIdentitySource.shop_id == '*',
         SkuIdentitySource.match_status.in_(('matched', 'renamed')),
     )
@@ -107,7 +107,7 @@ async def list_related_bundles(session, product_id: int, page: int, page_size: i
         SkuBundleComponent.component_code.in_(own_aliases),
     ))
     stmt = select(Sku).join(Product, Product.id == Sku.product_id).where(
-        Sku.jst_bundle_code.is_not(None), Sku.deleted_at.is_(None), Product.deleted_at.is_(None),
+        Sku.jst_bundle_code.is_not(None), Sku.in_catalog(), Product.deleted_at.is_(None),
         or_(Sku.product_id == product_id, Sku.id.in_(related)),
     ).order_by(Sku.id)
     if bundle_id is not None:
@@ -144,7 +144,7 @@ async def get_bundle(session, bundle_id: int):
     bundle = await session.scalar(select(Sku).join(Product, Product.id == Sku.product_id).where(
         Sku.id == bundle_id,
         Sku.jst_bundle_code.is_not(None),
-        Sku.deleted_at.is_(None),
+        Sku.in_catalog(),
         Product.deleted_at.is_(None),
     ))
     if bundle is None:
@@ -178,7 +178,7 @@ async def list_bundles(
     """
     stmt = select(Sku).join(Product, Product.id == Sku.product_id).where(
         Sku.jst_bundle_code.is_not(None),
-        Sku.deleted_at.is_(None),
+        Sku.in_catalog(),
         Product.deleted_at.is_(None),
     )
     if status:

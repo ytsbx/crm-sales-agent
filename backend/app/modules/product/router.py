@@ -85,7 +85,7 @@ async def _sku_counts(session: AsyncSession, product_ids: list[int]) -> dict[int
         return {}
     stmt = (
         select(Sku.product_id, func.count(Sku.id))
-        .where(Sku.product_id.in_(product_ids), Sku.deleted_at.is_(None))
+        .where(Sku.product_id.in_(product_ids), Sku.in_catalog())
         .group_by(Sku.product_id)
     )
     return {int(pid): int(count) for pid, count in (await session.execute(stmt)).all()}
@@ -365,7 +365,7 @@ async def list_product_skus(
     product = await svc.get_product_or_404(session, product_id)
     stmt = (
         select(Sku)
-        .where(Sku.product_id == product_id, Sku.deleted_at.is_(None))
+        .where(Sku.product_id == product_id, Sku.in_catalog())
         .order_by(Sku.id.asc())
     )
     rows = (await session.execute(stmt)).scalars().all()
@@ -514,7 +514,7 @@ async def list_skus(
     session: AsyncSession = Depends(get_db),
 ):
     stmt = select(Sku, Product.name).join(Product, Product.id == Sku.product_id).where(
-        Sku.deleted_at.is_(None)
+        Sku.in_catalog()
     )
     if keyword:
         term = keyword.strip()

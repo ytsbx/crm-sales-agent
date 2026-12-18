@@ -37,7 +37,7 @@ def read_costs(keys):
 
 
 async def missing_costs(factory, ids):
-    """Revalidate by outbound ID. A verified zero is complete, even from the web."""
+    """Revalidate by outbound ID before spending an API or browser request."""
     from sqlalchemy import select
     from app.modules.shipment.model import JstShipment as S
     from app.modules.shipment.outbound_cost import needs_cost, web_totals
@@ -106,7 +106,7 @@ async def schedule_costs(factory, lower, end, queue):
 
 
 async def refresh_costs(factory, lower, end, wait_capacity, *, reader=None, web=None,
-                        queue=None, deadline=None, api_only=False):
+                        queue=None, deadline=None, api_only=False, export_reader=None):
     from app.modules.shipment.service import _read_page_default
     from app.modules.shipment.outbound_cost import reconcile_costs, verified_web_costs
 
@@ -144,15 +144,38 @@ async def refresh_costs(factory, lower, end, wait_capacity, *, reader=None, web=
             wait_capacity(browser=True)
             if deadline is not None and time.monotonic() + 210 >= deadline:
                 break
-            data = await asyncio.to_thread(web or read_costs, sorted(expected))
-            costs = verified_web_costs(data, {k: v[2] for k, v in expected.items()})
-            verified = {k: (*expected[k], cost) for k, cost in costs.items()}
-            async with factory.begin() as session:
-                await reconcile_costs(session, rows, verified=verified)
-            if queue and verified:
-                watch(queue, watched(queue) | {proof[0] for proof in verified.values()})
-            web_checked = True
-            print(f"网页商品成本核验 {len(costs)} 笔", flush=True)
+            # Only a separately verified cost template may be used. Never switch
+            # the shared payments template or retry a failed browser login.
+            async def store_proofs(costs):
+                if not costs:
+                    return
+                proofs = {k: (*expected[k], cost) for k, cost in costs.items()}
+                async with factory.begin() as session:
+                    await reconcile_costs(session, rows, verified=proofs)
+                if queue:
+                    watch(queue, watched(queue) | {proof[0] for proof in proofs.values()})
+
+            costs = {}
+            if export_reader is not None:
+                from cost_export import eligible_cny_orders, export_totals
+                async with factory() as session:
+                    cny_orders = await eligible_cny_orders(session, expected)
+
+                def read_batch():
+                    with export_reader(sorted(expected)) as path:
+                        return export_totals(path, expected, rows, cny_orders=cny_orders)
+
+                costs = await asyncio.to_thread(read_batch)
+                await store_proofs(costs)
+                print(f"导出成本核验 {len(costs)} 笔", flush=True)
+            unresolved = {k: v[2] for k, v in expected.items() if k not in costs}
+            web_checked = not unresolved
+            if unresolved and (deadline is None or time.monotonic() + 210 < deadline):
+                data = await asyncio.to_thread(web or read_costs, sorted(unresolved))
+                costs = verified_web_costs(data, unresolved)
+                await store_proofs(costs)
+                web_checked = True
+                print(f"网页商品成本核验 {len(costs)} 笔", flush=True)
         remaining.difference_update(set(ids) - await missing_costs(factory, ids))
         if queue:
             queue.keep("cost", remaining)

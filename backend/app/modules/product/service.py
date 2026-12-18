@@ -67,7 +67,7 @@ async def product_display_details(session: AsyncSession, products: list[Product]
         return {}
     rows = (await session.execute(select(
         Sku.product_id, Sku.name, Sku.jst_bundle_code, Sku.source_image_url,
-    ).where(Sku.product_id.in_([p.id for p in products]), Sku.deleted_at.is_(None))
+    ).where(Sku.product_id.in_([p.id for p in products]), Sku.in_catalog())
       .order_by(Sku.product_id, Sku.id))).all()
     grouped = defaultdict(list)
     for row in rows:
@@ -171,19 +171,23 @@ def build_product_stmt(
     product_category: str | None = None,
     style_category: str | None = None,
 ) -> Select:
-    stmt = select(Product).where(Product.deleted_at.is_(None))
+    # Preserve locally created empty products and styles with any remaining variant.
+    missing = select(Sku.id).where(Sku.product_id == Product.id, Sku.deleted_at.is_(None),
+                                   Sku.status == "jst_missing").exists()
+    visible = select(Sku.id).where(Sku.product_id == Product.id, Sku.in_catalog()).exists()
+    stmt = select(Product).where(Product.deleted_at.is_(None), ~missing | visible)
     if exclude_bundles:
         # 只有套装 SKU 的“产品”是聚水潭套装的承载行，不是可单独维护的产品。
         # 产品中心把它从“产品”页签移走，改在“组合套装”页签按套装 SKU 展示；
         # 仍保留给其它调用方（默认不排除），避免影响历史接口口径。
         has_bundle = select(Sku.id).where(
             Sku.product_id == Product.id,
-            Sku.deleted_at.is_(None),
+            Sku.in_catalog(),
             Sku.jst_bundle_code.is_not(None),
         ).exists()
         has_normal = select(Sku.id).where(
             Sku.product_id == Product.id,
-            Sku.deleted_at.is_(None),
+            Sku.in_catalog(),
             Sku.jst_bundle_code.is_(None),
         ).exists()
         stmt = stmt.where(or_(~has_bundle, has_normal))
@@ -224,7 +228,7 @@ def build_product_stmt(
                 select(Sku.id)
                 .where(
                     Sku.product_id == Product.id,
-                    Sku.deleted_at.is_(None),
+                    Sku.in_catalog(),
                     *sku_conditions,
                 )
                 .exists()
@@ -262,7 +266,7 @@ def build_sku_overview_stmt(
     stmt = (
         select(Sku, Product)
         .join(Product, Product.id == Sku.product_id)
-        .where(Sku.deleted_at.is_(None), Product.deleted_at.is_(None))
+        .where(Sku.in_catalog(), Product.deleted_at.is_(None))
     )
     if keyword:
         # 2026-12-08 主人：显示层 80#→80号，搜索认「号」。按空格分段（保留跨字段
@@ -294,7 +298,7 @@ def build_sku_overview_stmt(
     if status in ("standby", "jst_disabled"):
         stmt = stmt.where(Sku.jst_enabled == (0 if status == "standby" else -1))
     elif status == "local_disabled":
-        stmt = stmt.where(Sku.status == "disabled", Sku.jst_enabled.is_(None))
+        stmt = stmt.where(Sku.status == "disabled", (Sku.jst_enabled.is_(None) | (Sku.jst_enabled == 1)))
     elif status and status != "all":
         stmt = stmt.where(Sku.status == status)
     if sku_type == "single":
@@ -463,6 +467,8 @@ def sku_blocked_reason(sku: Sku) -> str | None:
     """
     if sku.deleted_at is not None:
         return f"SKU {sku.sku_code} 已删除，不能用于新业务"
+    if sku.status == "jst_missing":
+        return f"聚水潭已查不到商品 {sku.sku_code}，请重新选择商品"
     if sku.jst_enabled not in (None, 1):
         return f"SKU {sku.sku_code} 在聚水潭已停用或备用，不能用于新业务（历史单据不受影响）"
     if (sku.status or "").strip().lower() not in SKU_AVAILABLE_STATUSES:

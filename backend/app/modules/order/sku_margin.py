@@ -1,0 +1,35 @@
+"""出库时的商品行毛利率，不分摊后续退款和整单费用。"""
+from decimal import ROUND_HALF_UP, Decimal
+
+from app.modules.shipment.outbound_cost import number, zero_cost_sale
+
+
+def line_index(batch):
+    raw = batch.raw or {}
+    if batch.status != "Confirmed" or str(raw.get("currency") or "").upper() not in ("", "CNY", "RMB"):
+        return {}
+    lines = {}
+    for line in raw.get("items") or []:
+        key = str(line.get("ioi_id") or "")
+        if key:
+            lines[key] = None if key in lines else line
+    return lines
+
+
+def sku_margin(item, lines):
+    line = lines.get(str(item.ioi_id))
+    if (not line or not item.sku_id or str(line.get("sku_id")) != item.sku_id
+            or not item.qty or number(line.get("qty")) != item.qty
+            or not item.sale_amount or number(line.get("sale_amount")) != item.sale_amount
+            or item.line_ok is False):
+        return None
+    cost = number(line.get("cost_price"))
+    if not cost:
+        return "成本待核实"
+    rate = (item.sale_amount - cost * item.qty) * 100 / item.sale_amount
+    return f"{rate.quantize(Decimal('0.1'), rounding=ROUND_HALF_UP)}%"
+
+
+def has_zero_cost_sale(batch):
+    """免费赠品不影响其他商品的毛利。"""
+    return any(map(zero_cost_sale, (batch.raw or {}).get("items") or []))

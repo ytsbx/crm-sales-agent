@@ -4,6 +4,8 @@ import destinations from '../../../../backend/app/modules/pricing/freight_destin
 // Only split explicit administrative names. Preserve the original text on ambiguity.
 export function customerOrderAddress(value?: string | null) {
   const address = value?.trim() ?? ''
+  const stored = address.match(/^(.+?) ／ (.+?) ／ (.+?) ／ (.+)$/u)
+  if (stored) return { province: stored[1], city: stored[2], district: stored[3], address: stored[4] }
   const fallback = { province: '', city: '', district: '', address }
   const region = address.match(/^(北京市|上海市|天津市|重庆市|内蒙古自治区|广西壮族自治区|西藏自治区|宁夏回族自治区|新疆维吾尔自治区|[\u4e00-\u9fff]{2,3}省)[\s,，/]*(.+)$/u)
   if (!region) return fallback
@@ -98,4 +100,15 @@ export function pastedOrderAddress(value: string) {
     ...(/^[\p{Script=Han}·]{2,12}$/u.test(name) ? { receiver_name: name } : {}),
     ...(mobile ? { receiver_phone: mobile[1] } : fragment ? { receiver_phone: '' } : {}),
   }
+}
+
+// 只保存地址，收货人和手机号仍由联系人档案维护。
+export function customerAddressToSave(input: ReturnType<typeof customerOrderAddress>) {
+  const parts = [input.province, input.city, input.district, input.address].map(v => v.trim())
+  if (parts.some(v => !v || /[*＊]/.test(v))) return ''
+  const full = parts.join(' ／ ')
+  if (parts[0] === parts[1] && /^(北京|天津|上海|重庆)市$/.test(parts[0])) parts.splice(1, 1)
+  const text = parts.join(' ')
+  const parsed = customerOrderAddress(text)
+  return [parsed.province, parsed.city, parsed.district, parsed.address].join(' ／ ') === full ? text : full
 }

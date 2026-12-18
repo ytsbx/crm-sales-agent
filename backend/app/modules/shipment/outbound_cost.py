@@ -10,7 +10,14 @@ def number(value):
     return n if n.is_finite() and 0 <= n < 10**14 else None
 
 
-def fill_missing(row, source):
+def zero_cost_sale(item):
+    amount = number(item.get("sale_amount"))
+    if amount is None:
+        amount = (number(item.get("sale_price")) or 0) * (number(item.get("qty")) or 0)
+    return amount > 0 and number(item.get("cost_price")) == 0
+
+
+def fill_missing(row, source, *, recheck_zero=False):
     if (not source or row.get("status") != "Confirmed" or source.get("status") != "Confirmed"
             or any(not row.get(k) or str(row[k]) != str(source.get(k)) for k in ("io_id", "o_id"))
             # 供销店铺编号可以是数字 0，双方仍须明确且一致
@@ -28,7 +35,9 @@ def fill_missing(row, source):
         prev = by_id.get(str(item.get("ioi_id")))
         if (prev and item.get("ioi_id") and item.get("sku_id") and prev.get("sku_id") == item["sku_id"]
                 and number(item.get("qty")) and number(prev.get("qty")) == number(item["qty"])
-                and item.get("cost_price") is None and number(prev.get("cost_price")) is not None):
+                and number(prev.get("cost_price")) is not None
+                and (item.get("cost_price") is None or
+                     (recheck_zero and zero_cost_sale(item) and number(prev["cost_price"]) > 0))):
             item = {**item, "cost_price": prev["cost_price"]}
         result.append(item)
     return {**row, "items": result}
@@ -115,7 +124,7 @@ async def single_batch_dues(session, keys):
 
 
 def needs_cost(row):
-    return bool(row.get("items")) and any(i.get("cost_price") is None for i in row["items"])
+    return bool(row.get("items")) and any(i.get("cost_price") is None or zero_cost_sale(i) for i in row["items"])
 
 
 async def web_totals(session, ships):
@@ -127,7 +136,9 @@ async def web_totals(session, ships):
         for ship in chunk:
             proof = ship.raw["_web_cost"]
             if dues.get(ship.o_id) == (ship.io_id, number(proof.get("due"))):
-                result[ship.id] = number(proof.get("cost"))
+                cost = number(proof.get("cost"))
+                if cost is not None and (cost > 0 or not any(map(zero_cost_sale, ship.raw["items"]))):
+                    result[ship.id] = cost
     return result
 
 
@@ -155,7 +166,7 @@ async def reconcile_costs(session, rows, *, verified=None):
                           for i in items)
         if signature(b.raw.get("items") or []) != signature(ref.get("items") or []):
             continue
-        raw = fill_missing(b.raw, ref)
+        raw = fill_missing(b.raw, ref, recheck_zero=True)
         if raw != b.raw:
             raw.pop("_web_cost", None)
             b.raw, b.raw_digest = raw, _digest(raw)
@@ -171,8 +182,11 @@ async def reconcile_costs(session, rows, *, verified=None):
             proof = verified.get(oid)
             if not proof or proof[:3] != (b.io_id, b.raw_digest, due):
                 continue
+            if number(proof[3]) is None or (not number(proof[3]) and any(map(zero_cost_sale, b.raw["items"]))):
+                continue
             raw = {**b.raw, "_web_cost": {"cost": str(proof[3]), "due": str(due)}}
             b.raw, b.raw_digest = raw, _digest(raw)
-        elif number((b.raw.get("_web_cost") or {}).get("due")) != due:
+        elif (number((b.raw.get("_web_cost") or {}).get("due")) != due
+              or not number((b.raw.get("_web_cost") or {}).get("cost"))):
             result[oid] = (b.io_id, b.raw_digest, due)
     return result

@@ -79,6 +79,17 @@ def read_style_names(client, style_ids):
     return {code: values['name'] for code, values in read_style_info(client, style_ids).items()}
 
 
+def checked_catalog(result, kind="sku"):
+    page = parse_page(result, 1)
+    body = result.get('data') if isinstance(result.get('data'), dict) else result
+    rows = page['records']
+    if (result.get('issuccess') is not True or result.get('code') != 0 or page['has_next']
+            or body.get('data_count') != len(rows) or body.get('page_count') != int(bool(rows))):
+        raise ValueError('Incomplete SKU lookup')
+    return [dict(sku_id=r['sku_id'], enabled=r['enabled'],
+                 autoid=r['sku_id'] if kind == 'bundle' else r['autoid']) for r in rows]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--bridge-root', required=True, type=Path)
@@ -86,9 +97,10 @@ def main():
     parser.add_argument('--end')
     parser.add_argument('--page', default=1, type=int)
     parser.add_argument('--style-ids')
+    parser.add_argument('--check-codes')
     parser.add_argument('--kind', choices=['sku','bundle'], default='sku')
     args = parser.parse_args()
-    if not args.style_ids and (not args.begin or not args.end):
+    if not args.style_ids and not args.check_codes and (not args.begin or not args.end):
         parser.error('begin and end are required for catalog pages')
     logging.disable(logging.CRITICAL)
     sys.path.insert(0, str(args.bridge_root.resolve()))
@@ -100,7 +112,19 @@ def main():
         from crm_jst_budget import guard
         client = guard(JSTClient(db=None))
         try:
-            if args.style_ids:
+            if args.check_codes:
+                codes = json.loads(args.check_codes)
+                if not isinstance(codes, list) or not 1 <= len(codes) <= 50 or any(
+                        not isinstance(c, str) or not c.strip() or ',' in c or len(c) > 64 for c in codes):
+                    raise ValueError('Invalid SKU codes')
+                if args.kind == 'bundle':
+                    client.METHOD_MAP = {**client.METHOD_MAP, '/open/combine/sku/query':'combine.sku.query'}
+                    result = client._signed_request('POST', '/open/combine/sku/query', {
+                        'page_index':1, 'page_size':50, 'sku_ids':','.join(codes)}, log_to_db=False)
+                else:
+                    result = client.query_sku(page_no=1, page_size=100, sku_ids=','.join(codes))
+                data = checked_catalog(result, args.kind)
+            elif args.style_ids:
                 ids = args.style_ids.split(',')
                 if not 1 <= len(ids) <= 20 or any(not code.strip() or len(code) > 64 for code in ids):
                     raise ValueError('Invalid style ids')
@@ -119,7 +143,7 @@ def main():
             else:
                 result = client.query_sku(page_no=args.page, page_size=100,
                                           modified_begin=args.begin, modified_end=args.end)
-            if not args.style_ids:
+            if not args.style_ids and not args.check_codes:
                 data = parse_page(result, args.page, kind=args.kind)
                 if args.kind == 'sku':
                     ids = [row['i_id'] for row in data['records'] if row.get('i_id')]

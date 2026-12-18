@@ -267,6 +267,11 @@ def start_scheduler() -> None:
     wecom = wecom_client.get_client()
     wecom_events_enabled = wecom.callback_ready() and wecom.external_ready()
     if settings.jst_product_sync_enabled:
+        from app.modules.product.jst_reconcile import reconcile_catalog
+        scheduler.add_job(reconcile_catalog, 'cron', hour=3, minute=35, id='jst_catalog_reconcile',
+                          name='聚水潭普通商品编码核对', max_instances=1, coalesce=True)
+        scheduler.add_job(reconcile_catalog, 'cron', hour=4, minute=5, id='jst_bundle_reconcile',
+                          kwargs={'kind': 'bundle'}, name='聚水潭组合商品编码核对', max_instances=1, coalesce=True)
         from app.modules.product.stocks import run_stock_sync
         scheduler.add_job(run_stock_sync, 'interval', minutes=settings.jst_product_sync_minutes,
                           id='jst_stock_sync', name='聚水潭分仓库存同步', max_instances=1,

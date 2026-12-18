@@ -6,6 +6,8 @@ from sqlalchemy import select
 
 from app.core.timebase import to_business
 from app.modules.analytics.customer_margin import shipment_costs
+from .sku_margin import has_zero_cost_sale
+from app.modules.shipment.outbound_cost import web_totals
 from app.modules.analytics.performance_snapshot import grouped_amounts
 from app.modules.shipment.model import JstDrpPartner, JstShipment
 from .jst_order_store import JstOrder, grouped_outbound, shipment_order_key
@@ -100,19 +102,37 @@ async def calculate_groups(session, selected, owners, cancelled, refresh_roots=N
         else:
             net, first, refunds = await grouped_amounts(session, batches.values())
         costs, fees, _ = await shipment_costs(session, ships)
+        unverified = set()
+        if 'missing_cost' in selected[part[0]]:
+            zero_sales = [s for s in ships if has_zero_cost_sale(s)]
+            if zero_sales:
+                verified = await web_totals(session, zero_sales)
+                unverified = {s.id for s in zero_sales if s.id not in verified}
         for root in part:
             rows = batches[root]
             if not rows:
                 continue
             group = selected[root]
+            if 'shops' in group:
+                for ship in rows:
+                    label = (ship.shop_name or '').strip()
+                    key = ship.shop_id or label
+                    if key and not group['shops'].get(key):
+                        group['shops'][key] = label
             if 'latest_order' in group and not group['orders']:
                 group.update(latest_order=str(root), shop=rows[0].shop_name,
-                             staff=rows[0].sales_staff_name)
+                             staff=rows[0].sales_staff_name, latest_buyer=rows[0].shop_buyer_id)
             amounts = [net.get(s.id, Decimal(0) if first.get(s.o_id, s.id) != s.id else None) for s in rows]
             sales = None if None in amounts else sum(amounts)
             goods = [costs.get(s.id) for s in rows]
             freight = [fees.get(s.id) for s in rows]
             product_gross = None if sales is None or None in goods else sales - sum(goods)
+            # Only the customer view flags positive sales with recorded zero cost.
+            # Do not turn a fully refunded order or a free gift into missing sales.
+            if ('missing_cost' in group and sales is not None and sales > 0
+                    and any(ship.id in unverified for ship in rows)):
+                group['zero_cost'] = True
+                product_gross = None
             gross = None if product_gross is None or None in freight else product_gross - sum(freight)
             group['orders'].append(dict(id=str(root), batches=len(rows),
                 date=to_business(rows[0].io_date).date().isoformat(),
@@ -138,6 +158,8 @@ def summarize(groups, page, size, summary_only, count):
         if summary_only:
             rows = item.pop('orders')
             if 'latest_order' in item:
+                shops = item['shops']
+                item['shops'] = [label or f'店铺 {key}' for key, label in shops.items()]
                 item['freight'] = total(rows, 'freight')
                 item['product_gross'] = total(rows, 'product_gross')
                 item.update(batch_count=sum(r['batches'] for r in rows),
@@ -209,7 +231,7 @@ async def customer_listing(session, listing, batches, view, key, owners, cancell
     for row in await session.execute(stmt):
         name = (row.customer_name or '客户名称待核实') if row.code.startswith('customer:') else (
             row.account or '买家账号待核实')
-        selected[row.record_id] = groups.setdefault(row.code, dict(code=row.code, name=name, orders=[], latest_order=None,
+        selected[row.record_id] = groups.setdefault(row.code, dict(code=row.code, name=name, orders=[], latest_order=None, shops={},
                                                                  missing_cost=0, missing_freight=0))
     await calculate_groups(session, selected, owners, cancelled)
     result = summarize(groups, 1, size, True, count)

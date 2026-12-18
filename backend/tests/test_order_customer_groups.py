@@ -19,6 +19,7 @@ async def test_customer_groups(board):
     for s in db.query(JstShipment):
         if s.o_id in (1,2):
             s.customer_id=11
+            s.shop_id=str(s.o_id)
             s.shop_name=f"门店{s.o_id}"
             s.sales_staff_name=f"业务员{s.o_id}"
     db.commit()
@@ -30,7 +31,9 @@ async def test_customer_groups(board):
     assert data["count"]==2 and data["total"]==1
     summary = data["items"][0]
     assert summary["batch_count"] == 2 and summary["refund_count"] == 0
+    assert summary["shops"] == ["门店2", "门店1"]
     assert summary["latest_order"] == "2"
+    assert summary["latest_buyer"] == "京喜"
     assert (summary["shop"], summary["staff"]) == ("门店2", "业务员2")
     assert data["items"][0]["name"]=="客户甲"
     assert (await read("customers","customer:11"))["total"]==2
@@ -87,6 +90,8 @@ async def test_customer_margin_separates_goods_and_freight(board, monkeypatch):
     assert (await overview(owners=[]))["net"] == "0"
     assert (await overview("buyer:other"))["items"] == []
     item = await summary()
+    assert len(item["shops"]) == 1
+    assert (await overview("buyer:same"))["items"][0]["shops"] == item["shops"]
     assert item["refund"] == "20" and item["product_gross"] == "60"
     assert item["gross"] is None and item["missing_freight"] == 1
     fees[1] = Decimal("7.50")
@@ -102,3 +107,45 @@ async def test_customer_margin_separates_goods_and_freight(board, monkeypatch):
     partial = await overview()
     assert partial["net"] == "80" and partial["net_missing"] == partial["product_gross_missing"] == 1
     assert item["net"] is item["product_gross"] is item["gross"] is None
+
+
+def test_sku_margin_by_outbound_line():
+    from decimal import Decimal
+    from types import SimpleNamespace
+    from app.modules.order.sku_margin import line_index, sku_margin
+
+    def margin(cost, currency="CNY", duplicate=False, amount="100"):
+        line = dict(ioi_id=12, sku_id="A", qty=2, sale_amount=amount, cost_price=cost)
+        batch = SimpleNamespace(status="Confirmed", raw=dict(currency=currency, items=[line] * (2 if duplicate else 1)))
+        item = SimpleNamespace(ioi_id=12, sku_id="A", qty=Decimal(2), sale_amount=Decimal(amount), line_ok=True)
+        return sku_margin(item, line_index(batch))
+
+    assert margin(30) == "40.0%"
+    assert margin(55) == "-10.0%"
+    assert margin(50) == "0.0%"
+    assert margin(0) == margin(None) == "成本待核实"
+    assert margin(20, duplicate=True) is None
+    assert margin(10, amount="0") is None
+    assert margin(20, currency="USD") is None
+
+
+@pytest.mark.anyio
+async def test_zero_outbound_cost_not_full_customer_profit(board, monkeypatch):
+    from decimal import Decimal
+    from app.modules.order import distribution
+    db, session = board
+    JstFreightBill.__table__.create(db.get_bind(), checkfirst=True)
+    await upsert_shipment(session, outbound(1, 0), now=NOW)
+    db.commit()
+
+    async def amounts(session, batches):
+        return {s.id: Decimal("100") for batch in batches for s in batch}, {}, {}
+
+    monkeypatch.setattr(distribution, "grouped_amounts", amounts)
+    async def read(overview):
+        return await read_orders(session, None, None, 1, None, owner_ids=None, sort="newest",
+                                 shipped_only=True, group_view="all", summary_only=overview)
+    item, = (await read(False))["items"]
+    assert item["zero_cost"] and item["product_gross"] is None and item["net"] == "100"
+    summary = await read(True)
+    assert summary["product_gross_missing"] == 1 and summary["product_gross"] is None

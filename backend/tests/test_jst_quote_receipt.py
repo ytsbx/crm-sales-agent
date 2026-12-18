@@ -148,3 +148,21 @@ async def test_cancelled_order_can_resubmit_same_version(cancellable_order, monk
     assert [order["so_id"] for order in sent] == ["CRM-Q20-V20-R55"]
     assert await confirmed_order_ids(session, {20: 20}) == {20: "56"}
     assert (await jst.receipt_for_order(session, user, 55))["cancelled"]
+
+@pytest.mark.anyio
+async def test_cancelled_order_history_by_version(local):
+    from app.modules.quote.jst_order_submit import RESERVED, CANCELLED
+    db, session, _ = local
+    JstOrder.__table__.create(db.get_bind(), checkfirst=True)
+    for version, oid in [(20, "7194562"), (20, "7194992"), (19, "99")]:
+        for action in (RESERVED, VERIFIED, CANCELLED, CANCELLED):
+            db.add(AuditLog(business_type="quote", business_id=20, action=action, after_data={
+                "order_id": oid if action != RESERVED else None, "version_id": version, "so_id": "ref-" + oid}))
+    db.commit()
+    user = make_user(1, permissions=("quote:view", "order:view"), data_scope="all")
+    data = (await get_version(20, user, session))["data"]
+    rows = data["cancelled_jst_orders"]
+    assert [r["order_id"] for r in rows] == ["7194992", "7194562"]
+    assert all(r["submitted_at"] and r["cancelled_at"] for r in rows)
+    assert data["cancelled_jst_order_id"] == "7194992"
+    assert data["submitted_jst_order_id"] is None

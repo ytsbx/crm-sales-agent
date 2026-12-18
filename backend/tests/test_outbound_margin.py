@@ -180,10 +180,10 @@ async def test_cost_job_api_first_and_recheck_batch(board, monkeypatch):
                     page=1, has_next=False)
     def web(keys):
         calls.append(keys)
-        return [['1', '95(100-0-5)']]
+        return [['1', '95(100-0-5)'], ['2', '63(100-32-5)']]
     for _ in range(2):
         await refresh_costs(factory, DAY8.date(), NOW.date(), lambda **kw: None, reader=reader, web=web)
-    assert calls == [[1]]
+    assert calls == [[1, 2]]
     ship = db.query(JstShipment).filter_by(io_id=1).one()
     assert await web_totals(session, [ship]) == {ship.id: Decimal('0')}
     await upsert_shipment(session, dict(outbound(4, None), o_id=1), now=NOW)
@@ -194,7 +194,7 @@ async def test_cost_job_api_first_and_recheck_batch(board, monkeypatch):
         return dict(records=[], page=1, has_next=True)
     with pytest.raises(ValueError, match='范围不完整'):
         await refresh_costs(factory, DAY8.date(), NOW.date(), lambda **kw: None, reader=partial, web=web)
-    assert calls == [[1]]
+    assert calls == [[1, 2]]
 
 
 @pytest.mark.anyio
@@ -317,6 +317,15 @@ async def test_distribution_tab(board):
         return await read_orders(session, DAY8.date(), DAY8.date(), 1, term, owner_ids=None, sort='newest', shipped_only=True, **kw)
     dist = await read(distribution=True)
     assert dist['count'] == 4 and dist['total'] == 2
+    summary = await read(distribution=True, summary_only=True, page_size=1)
+    assert summary['count'] == 4 and summary['total'] == 2
+    assert 'orders' not in summary['items'][0]
+    for row in dist['items']:
+        for i, order in enumerate(row['orders'], 1):
+            detail = await read_orders(session, None, None, i, None, owner_ids=None, sort='newest',
+                shipped_only=True, distribution=True, detail_code=row['code'] or '', page_size=1)
+            assert detail == dict(items=[order], total=len(row['orders']))
+    assert (await read('CYJ2', distribution=True, detail_code=''))['total'] == 0
     assert {str(r['order_id']) for r in (await read(business_only=True))['items']} == {'3'}
     group = (await read('CYJ2', distribution=True))['items'][0]
     assert {r['id']:r['batches'] for r in group['orders']} == {'1':2,'2':1,'4':1}
@@ -363,3 +372,95 @@ async def test_monthly_supply_with_and_without_order_snapshot(board):
     dist = await read(distribution=True)
     assert dist['count'] == 8
     assert {int(o['id']) for g in dist['items'] for o in g['orders']} == set(range(1, 9))
+
+
+def test_zero_sale_cost_recheck_is_scoped():
+    from app.modules.shipment.outbound_cost import fill_missing, needs_cost
+    zero, latest = outbound(1, 0), outbound(1, 32.1)
+    assert needs_cost(zero)
+    assert fill_missing(zero, latest, recheck_zero=True)["items"][0]["cost_price"] == 32.1
+    assert fill_missing(latest, zero, recheck_zero=True) == latest
+    assert fill_missing(zero, outbound(2, 44), recheck_zero=True) == zero
+    zero["items"][0]["sale_amount"] = 0
+    assert not needs_cost(zero)
+    assert fill_missing(zero, latest, recheck_zero=True) == zero
+
+
+@pytest.mark.anyio
+async def test_order_cost_template_then_page_only_for_missing(board, monkeypatch, tmp_path):
+    from contextlib import asynccontextmanager, contextmanager
+    from pathlib import Path
+    from openpyxl import Workbook
+    from app.modules.shipment.model import JstShipment
+    from app.modules.shipment.outbound_cost import web_totals
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / 'ops/jst_paid'))
+    from check_cost import refresh_costs
+    from cost_export import FIELDS, export_totals, eligible_cny_orders
+    from app.modules.order.jst_order_store import JstOrder
+    db, session = board
+    source = [outbound(i, 0) for i in [1, 2, 3]]
+    for row in source:
+        await upsert_shipment(session, row, now=NOW)
+    db.commit()
+
+    @asynccontextmanager
+    async def factory():
+        yield session
+        db.commit()
+    factory.begin = factory
+    calls = []
+
+    async def api(params):
+        calls.append(params["io_ids"])
+        return dict(page=1, has_next=False, records=[outbound(i, 30 if i==3 else 0) for i in params["io_ids"]])
+
+    path = tmp_path / "orders.xlsx"
+    first = source[0]
+    line = first["items"][0]
+    entry = [1, first["shop_id"], 100, "CNY", line["sku_id"], line["qty"], line["sale_amount"], 32.1]
+
+    def save(*rows):
+        book = Workbook()
+        book.active.append(FIELDS)
+        for values in rows:
+            book.active.append(values)
+        book.save(path)
+        book.close()
+
+    expected = {1: (1, "digest", Decimal(100))}
+    save([*entry[:3], None, *entry[4:]])
+    assert not export_totals(path, expected, [{**first, "currency": ""}])
+    assert export_totals(path, expected, [{**first, "currency": "CNY"}])[1] == Decimal("32.1") * Decimal(str(line["qty"]))
+    with pytest.raises(ValueError):
+        export_totals(path, expected, [{**first, "currency": "USD"}])
+    order = JstOrder(order_id=1, ordered_at=NOW, synced_at=NOW, payload=dict(amount=99, unsupported_currency=False))
+    db.add(order)
+    db.commit()
+    assert not await eligible_cny_orders(session, expected)
+    order.payload = dict(amount=100, unsupported_currency=False)
+    db.commit()
+    assert await eligible_cny_orders(session, expected) == {1}
+    save(entry, entry)
+    assert not export_totals(path, expected, source)
+    save([*entry[:2], 99, *entry[3:]])
+    assert not export_totals(path, expected, source)
+    save([*entry[:3], "USD", *entry[4:]])
+    with pytest.raises(ValueError):
+        export_totals(path, expected, source)
+
+    @contextmanager
+    def export(ids):
+        calls.append(ids)
+        save([*entry[:3], None, *entry[4:]])
+        yield path
+
+    def page(ids):
+        calls.append(ids)
+        return [["2", "55(100-40-5)"]]
+
+    for _ in range(2):
+        await refresh_costs(factory, DAY8.date(), NOW.date(), lambda **kw: None,
+                            reader=api, export_reader=export, web=page)
+    assert calls == [[1, 2, 3], [1, 2], [2]]
+    ship = db.query(JstShipment).filter_by(io_id=1).one()
+    assert (await web_totals(session, [ship]))[ship.id] == Decimal("32.1") * Decimal(str(line["qty"]))

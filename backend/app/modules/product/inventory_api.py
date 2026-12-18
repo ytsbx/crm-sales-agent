@@ -14,7 +14,7 @@ router=APIRouter(tags=['Product'])
 async def inventory(keyword:str|None=None,stock_state:str|None=Query(None,pattern='^(positive|zero|missing)$'),
                     page:int=Query(1,ge=1),page_size:int=Query(10,ge=1,le=100),
                     _:CurrentUser=Depends(require_permission('product:view')),s:AsyncSession=Depends(get_db)):
-    stmt=select(Sku).join(Product,Product.id==Sku.product_id).where(Sku.deleted_at.is_(None),Product.deleted_at.is_(None))
+    stmt=select(Sku).join(Product,Product.id==Sku.product_id).where(Sku.in_catalog(),Product.deleted_at.is_(None))
     if keyword:
         like='%'+keyword.strip()+'%';stmt=stmt.where(or_(Sku.sku_code.ilike(like),Sku.name.ilike(like),Product.name.ilike(like)))
     stock=select(SkuWarehouseStock.id).where(SkuWarehouseStock.sku_id==Sku.id,SkuWarehouseStock.warehouse_code.in_(WAREHOUSES))

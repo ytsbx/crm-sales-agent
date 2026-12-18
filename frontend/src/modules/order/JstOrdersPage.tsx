@@ -26,8 +26,8 @@ import { formatMoney, toTwoDecimals } from '../../shared/components/money'
 
 type CustomerGroup = {
   code: string; name: string; latest: string; count: number
-  freight?: string | null; product_gross?: string | null; missing_cost?: number; missing_freight?: number
-  latest_order?: string; shop?: string; staff?: string
+  zero_cost?: boolean; freight?: string | null; product_gross?: string | null; missing_cost?: number; missing_freight?: number
+  latest_buyer?: string | null; latest_order?: string; shop?: string; shops?: string[]; staff?: string
   batch_count?: number; refund_count?: number
   net: string | null; refund: string; gross: string | null
 }
@@ -37,17 +37,12 @@ type Overview = {
   net_missing: number; refund_missing: number; product_gross_missing: number
 }
 
-function marginRate(row: CustomerGroup) {
-  if (row.product_gross == null || Number(row.net) <= 0) return '—'
-  return (100 * Number(row.product_gross) / Number(row.net)).toFixed(1) + '%'
-}
-
 function groupMargin(row: CustomerGroup, actual: boolean) {
   const amount = actual ? row.gross : row.product_gross
   if (amount != null) return orderMoney(amount)
   const reasons = [
     row.net == null && '缺销售净额',
-    row.missing_cost && '缺成本',
+    (row.zero_cost || row.missing_cost) && '成本待核实',
     actual && row.missing_freight && '待运费结算',
   ].filter(Boolean)
   return <span className="drp-muted">{reasons.map(reason =>
@@ -439,6 +434,8 @@ export default function JstOrdersPage() {
                 {title:pending ? '买家账号' : '客户名称 / 买家账号',render:(_,row) =>
                   <button type="button" className="drp-name" onClick={()=>showGroup(row)}>
                     <strong>{row.name}</strong>
+                    {row.latest_buyer && row.latest_buyer !== row.name && <small>买家 {row.latest_buyer}</small>}
+                    {!!row.shops?.length && <small className="customer-shop-names">{row.shops.join('、')}</small>}
                     {row.code.startsWith('order:') && <small>单独核对 · 订单 {row.code.slice(6)}</small>}
                   </button>},
                 {title:'业务员',width:142,render:(_,row)=>row.staff || <span className="drp-muted">待确认</span>},
@@ -446,12 +443,10 @@ export default function JstOrdersPage() {
                 {title:'销售净额',width:155,render:(_,row)=>
                   <>{row.net == null ? <span className="drp-muted">待核实</span> : <strong>{orderMoney(row.net)}</strong>}
                     {Number(row.refund) > 0 && <small>已退 {orderMoney(row.refund)}</small>}</>},
+                {title:<Tooltip content="销售净额 ÷ 订单数"><span>单均销售额</span></Tooltip>,width:130,
+                  render:(_,row)=>row.net == null || !row.count ? '—' : orderMoney(String(Number(row.net) / row.count))},
                 {title:<Tooltip content="销售净额减去商品成本，尚未扣除运费"><span>商品毛利</span></Tooltip>,
-                  width:145,render:(_,row)=><>{groupMargin(row,false)}
-                    {Number(row.net)>0 && row.product_gross != null && Number(row.net)===Number(row.product_gross) &&
-                      <small>成本为 0</small>}</>},
-                {title:'商品毛利率',width:112,render:(_,row)=>marginRate(row)},
-                {title:'最近首批出库',width:130,render:(_,row)=>row.latest},
+                  width:145,render:(_,row)=>groupMargin(row,false)},
                 {title:'操作',width:146,render:(_,row)=>
                   <div className="jst-group-actions">
                     {canClaim && row.code.startsWith('buyer:') && <Button theme="borderless" size="small"
@@ -475,7 +470,7 @@ export default function JstOrdersPage() {
         </div>
         {customerSummary.isError && <Banner type="warning" description="客户金额汇总加载失败，请重新查询" />}
         {current && <div className="customer-overview">
-          <div>最近店铺<strong>{current.shop || '待确认'}</strong></div>
+          <div>下单店铺<strong className="customer-shop-names">{current.shops?.join('、') || '待确认'}</strong></div>
           <div>销售净额<strong>{orderMoney(current.net)}</strong></div>
           <div>商品毛利<strong>{groupMargin(current,false)}</strong></div>
           <div>实际运费<strong>{current.freight == null ? '待运费结算' : orderMoney(current.freight)}</strong></div>

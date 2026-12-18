@@ -1,7 +1,7 @@
 import './quote-order.css'
 import { IconArrowRight } from '@douyinfe/semi-icons'
-import { customerOrderAddress, pastedOrderAddress } from './customerOrderAddress'
-import { getCustomer, listContacts } from '../../shared/api/customer'
+import { customerAddressToSave, customerOrderAddress, pastedOrderAddress } from './customerOrderAddress'
+import { getCustomer, listContacts, updateCustomer } from '../../shared/api/customer'
 import { usePermissions } from '../../shared/hooks/permissions'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -106,6 +106,25 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
   const address = profile.data ? profile.data.customer.address : id === customerId ? customerAddress : ''
   const receiver: Receiver = { ...blankReceiver, ...customerOrderAddress(/[*＊]/.test(address ?? '') ? '' : address),
     ...contactFields(person), ...edits }
+  const draftAddress = customerAddressToSave(receiver)
+  const addressChanged = draftAddress !== customerAddressToSave(customerOrderAddress(address))
+  const saveAddress = useMutation({
+    mutationFn: async ({ customer, next }: { customer: number; next: string }) => {
+      if (!next || next.length > 255 || customer !== id || customer !== customerId ||
+          customer !== profile.data?.customer.id || !can('customer:update')) {
+        throw new Error('请核对客户和完整收货地址')
+      }
+      return updateCustomer(customer, { address: next })
+    },
+    retry: false,
+    onSuccess: (_, { customer, next }) => {
+      queryClient.setQueryData<typeof profile.data>(['order-prefill', customer, path], old =>
+        old && { ...old, customer: { ...old.customer, address: next } })
+      for (const queryKey of [['customer', customer], ['customers'], ['quotes'], ['order-prefill', customer]]) {
+        void queryClient.invalidateQueries({ queryKey })
+      }
+    },
+  })
   const mapped = data?.shops.filter(s => data.linked_shop_ids?.includes(s.id)) ?? []
   const shop = selectedShop || (mapped.length === 1 ? mapped[0].id : data?.shops.length === 1 ? data.shops[0].id : '')
   const account = data?.buyer_account ?? ''
@@ -124,7 +143,7 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
     : quick && !data?.quick_enabled ? '请改选其他付款方式'
     : manual && !manualReady ? '请补全并核对付款明细'
     : !confirmed ? '请勾选下方的付款确认' : ''
-  const submitHint = profile.isFetching || preview.isFetching ? '正在核对订单信息，请稍候'
+  const submitHint = saveAddress.isPending ? '正在保存客户地址' : profile.isFetching || preview.isFetching ? '正在核对订单信息，请稍候'
     : [
         !shop && '请选择店铺',
         !account.trim() && '缺少买家账号，请核对客户档案',
@@ -159,7 +178,8 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
   })
   const receipt = mutation.data || data?.record
   function close() {
-    if (mutation.isPending) return
+    if (mutation.isPending || saveAddress.isPending) return
+    saveAddress.reset()
     setOpen(false)
     setNote('')
     setPayment('')
@@ -290,7 +310,7 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
               {extraInput('receiver_zip', '邮编', 6)}
               <span aria-hidden />
               {receiverFields.slice(2).map(([key, label]) => <label key={key} className={key === 'address' ? 'qo-address' : undefined}><span>{label}{requiredMark}
-                {key === 'address' && address?.trim() && edits.address === undefined &&
+                {key === 'address' && address?.trim() && !addressChanged && draftAddress &&
                   <small style={{ marginLeft: 8, color: 'var(--semi-color-text-2)' }}>客户档案</small>}
                 </span>
                 <Input aria-label={label} value={receiver[key]} onChange={value => {
@@ -299,6 +319,23 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
                   }}
                   disabled={mutation.isPending} />
               </label>)}
+              {id && id === customerId && profile.data?.customer.id === id && can('customer:update') && (
+                <div className="qo-save-address">
+                  <small role="status">
+                    {saveAddress.isError ? saveAddress.error.message
+                      : draftAddress.length > 255 ? '客户档案地址最多 255 个字符'
+                      : !draftAddress ? '填完整省市区和详细地址后可保存'
+                      : !addressChanged ? '已使用客户档案地址'
+                      : '仅本单使用，保存后下次自动填入'}
+                  </small>
+                  <Button size="small" theme="outline" loading={saveAddress.isPending}
+                    disabled={mutation.isPending || profile.isFetching || saveAddress.isPending || !addressChanged ||
+                      !draftAddress || draftAddress.length > 255}
+                    onClick={() => saveAddress.mutate({ customer: id, next: draftAddress })}>
+                    保存到客户档案
+                  </Button>
+                </div>
+              )}
               <div className="qo-messages">
               {extraInput('buyer_message', '买家留言', 150)}
               {extraInput('seller_note', '卖家备注', 150)}

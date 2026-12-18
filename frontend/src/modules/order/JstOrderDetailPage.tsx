@@ -1,7 +1,7 @@
 import { usePermissions } from '../../shared/hooks/permissions'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Banner, Button, Table } from '@douyinfe/semi-ui'
+import { Banner, Button, Table, Tooltip } from '@douyinfe/semi-ui'
 
 import './jst-orders.css'
 import { useJstReceivables } from './JstReceivables'
@@ -32,6 +32,7 @@ interface BatchItem {
   qty: string | null
   sale_price: string | null
   sale_amount: string | null
+  sku_margin?: string | null
   base_price: string | null
 }
 
@@ -310,6 +311,9 @@ export default function JstOrderDetailPage() {
                       render: (v: string | null) => money(v) },
                     { title: '金额', dataIndex: 'sale_amount', width: 120, align: 'right' as const,
                       render: (v: string | null) => money(v) },
+                    { title: <Tooltip content="按该行出库金额减去商品成本后除以出库金额，未扣运费、整单优惠及后续退款">
+                        <span>出库毛利率</span></Tooltip>, dataIndex: 'sku_margin', width: 125, align: 'right' as const,
+                      render: (v: string | null) => v ?? FIELD_EMPTY },
                   ]}
                 />
               ) : <p className="jst-orders-muted">这批出库单没有商品明细</p>}

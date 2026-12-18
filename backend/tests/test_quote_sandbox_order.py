@@ -573,3 +573,16 @@ def test_staff_label_avoids_duplicate_salesperson():
     for name in ("张晟源（阿福）", "张晟源 (阿福)", "张晟源"):
         assert _staff_label(name, "张晟源") == name
     assert _staff_label("账号A", "张晟源") == "张晟源"
+
+
+@pytest.mark.anyio
+async def test_disabled_sku_blocks_new_jst_order_but_keeps_quote(local):
+    from app.modules.product.model import Sku
+    from app.modules.quote import jst_order_submit as formal
+    db, session, _ = local
+    line = db.get(QuoteItem, 20)
+    db.get(Sku, line.sku_id).status = 'disabled'
+    db.commit()
+    with pytest.raises(AppError, match='停用'):
+        await formal.preview(session, ACTOR, 20, 20)
+    assert db.get(QuoteItem, 20).sku_code_snapshot == SKU

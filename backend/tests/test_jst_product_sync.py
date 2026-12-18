@@ -432,3 +432,107 @@ async def test_auto_override_groups_notification_by_product(catalog, monkeypatch
     assert '手工修改' not in call['content']
     # 2026-12-12 口径对齐：cost_price 的显示名从「出厂价」更正为「成本价」。
     assert '成本价' in call['content']
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize('case', ['missing','inactive','changed','failure','empty','dry'])
+async def test_catalog_reconciliation(catalog, case):
+    from app.modules.product.jst_reconcile import reconcile_catalog
+    from app.modules.product.service import require_available_sku
+    from app.core.errors import AppError
+    db, session = catalog
+    await sync.apply_records(session, [record(1), record(2)])
+    await session.commit()
+    sku = db.scalar(select(Sku).where(Sku.sku_code == 'SKU-2'))
+
+    @asynccontextmanager
+    async def sessions():
+        yield session
+
+    async def reader(codes):
+        if case == 'empty':
+            return []
+        if case == 'failure' and len(codes) == 1:
+            raise ValueError('timeout')
+        rows = [record(1)] if 'SKU-1' in codes else []
+        if case == 'inactive':
+            rows.append(record(2, enabled=-1))
+        if case == 'changed' and len(codes) == 1:
+            rows.append(record(2))
+        return rows
+
+    if case in ('failure','empty'):
+        with pytest.raises(ValueError):
+            await reconcile_catalog(sessions=sessions, reader=reader)
+    else:
+        await reconcile_catalog(sessions=sessions, reader=reader, dry_run=case == 'dry')
+    if case in ('missing','inactive'):
+        from app.modules.product.service import build_product_stmt, build_sku_overview_stmt
+        assert sku.status == ('jst_missing' if case == 'missing' else 'disabled')
+        assert sku.deleted_at is None
+        shown = list(db.scalars(build_sku_overview_stmt(status='all')))
+        assert (sku in shown) == (case == 'inactive')
+        assert db.scalar(build_product_stmt()) is not None  # one other visible variant
+        assert sku.jst_enabled == (-1 if case == 'inactive' else 1)
+        with pytest.raises(AppError):
+            await require_available_sku(session, sku.id)
+        await sync.apply_records(session, [record(2)])
+    assert sku.status == 'active'
+
+
+def test_catalog_lookup_rejects_partial():
+    from app.modules.product.jst_catalog_read import checked_catalog
+    data = dict(page_index=1, page_count=0, data_count=0, datas=[], has_next=False, issuccess=True, code=0)
+    assert checked_catalog(data) == []
+    for change in [dict(has_next=True), dict(data_count=2), dict(issuccess=False), dict(code=1)]:
+        with pytest.raises(ValueError):
+            checked_catalog({**data, **change})
+
+
+@pytest.mark.anyio
+async def test_reconcile_bundles_separately(catalog):
+    from app.modules.product.jst_reconcile import reconcile_catalog
+    db, session = catalog
+    await sync.apply_records(session, [record(1), record(2), record(3)])
+    for sku in db.scalars(select(Sku).where(Sku.sku_code != 'SKU-3')):
+        sku.jst_id, sku.jst_bundle_code = None, sku.sku_code
+    await session.commit()
+
+    @asynccontextmanager
+    async def sessions():
+        yield session
+
+    async def reader(codes):
+        assert 'SKU-3' not in codes
+        return [record(1, autoid='SKU-1')] if 'SKU-1' in codes else []
+
+    result = await reconcile_catalog(sessions=sessions, reader=reader, kind='bundle')
+    assert result['disabled'] == ['SKU-2']
+    assert (await reconcile_catalog(sessions=sessions, reader=reader, kind='bundle'))['disabled'] == []
+
+
+@pytest.mark.anyio
+async def test_removed_last_variant_reappears_on_sync(catalog):
+    from app.modules.product.service import build_product_stmt, build_sku_overview_stmt
+    from app.modules.product.jst_reconcile import reconcile_catalog
+    db, session = catalog
+    await sync.apply_records(session, [record(1), record(2, i_id='OTHER', enabled=-1)])
+    await session.commit()
+    original = db.scalar(select(Sku).where(Sku.sku_code == 'SKU-2'))
+    original_id = original.id
+
+    @asynccontextmanager
+    async def sessions():
+        yield session
+
+    async def reader(codes):
+        return [record(1)] if 'SKU-1' in codes else []
+
+    await reconcile_catalog(sessions=sessions, reader=reader)
+    assert db.scalar(build_product_stmt().where(Product.id == original.product_id)) is None
+    assert db.scalar(build_sku_overview_stmt(keyword='SKU-2', status='all')) is None
+    assert db.get(Sku, original_id).status == 'jst_missing'
+    await sync.apply_records(session, [record(2, i_id='OTHER')])
+    await session.commit()
+    assert db.scalar(build_product_stmt().where(Product.id == original.product_id))
+    assert db.scalar(build_sku_overview_stmt(keyword='SKU-2')).id == original_id

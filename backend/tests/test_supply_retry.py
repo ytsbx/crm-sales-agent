@@ -116,7 +116,7 @@ async def test_daily_carries_order_ids_across_cutoff_and_discards_completed(dail
 
 
 @pytest.mark.anyio
-async def test_cost_checkpoint_restarts_after_timeout_and_skips_verified_zero(daily, board):
+async def test_cost_checkpoint_restarts_after_timeout_and_rechecks_sale_zero(daily, board):
     from check_cost import refresh_costs, schedule_costs
     from test_outbound_margin import outbound
     from app.modules.shipment.service import upsert_shipment
@@ -136,12 +136,12 @@ async def test_cost_checkpoint_restarts_after_timeout_and_skips_verified_zero(da
     days = date(2026, 12, 8), date(2026, 12, 9)
     later = date(2026, 12, 16), date(2026, 12, 17)
     async def reader(params):
-        return dict(records=[outbound(i, 0 if i == 3 else None) for i in params['io_ids']],
+        return dict(records=[outbound(i, 30 if i in (3, 4) else None) for i in params['io_ids']],
                     page=1, has_next=False)
     api = AsyncMock(side_effect=reader)
     web = Mock(side_effect=subprocess.TimeoutExpired('web', 210))
     q = daily.RetryQueue(daily.RETRY_DIR)
-    assert await schedule_costs(factory, *days, q) == [3, 2, 1]
+    assert await schedule_costs(factory, *days, q) == [4, 3, 2, 1]
     args = dict(reader=api, web=web, wait_capacity=Mock())
     with pytest.raises(subprocess.TimeoutExpired):
         await refresh_costs(factory, *days, queue=q, **args)
@@ -155,7 +155,7 @@ async def test_cost_checkpoint_restarts_after_timeout_and_skips_verified_zero(da
     assert await refresh_costs(factory, *later, queue=q, api_only=True, **args) == {1}
     assert web.call_count == 1
     web.side_effect = None
-    web.return_value = [['1', '95(100-0-5)']]
+    web.return_value = [['1', '65(100-30-5)']]
     assert await refresh_costs(factory, *later, queue=q, **args) == set()
     assert q.data['cost'] == []
     assert await schedule_costs(factory, *days, q) == []
@@ -230,6 +230,10 @@ async def test_daily_amount_failure_keeps_cost_then_resumes_after_cutoff(daily, 
     web = Mock(return_value=[['70', '60(100-35-5)']])
     monkeypatch.setattr(service, '_read_page_default', api)
     monkeypatch.setattr(check_cost, 'read_costs', web)
+    from contextlib import nullcontext
+    import cost_export
+    monkeypatch.setattr(daily, 'cost_download', lambda ids: nullcontext(None))
+    monkeypatch.setattr(cost_export, 'export_totals', lambda *a, **kw: {})
     paid = AsyncMock(side_effect=TimeoutError())
     monkeypatch.setattr(guard, 'browser_candidates', paid)
     with pytest.raises(TimeoutError):
@@ -306,7 +310,7 @@ async def test_weekly_cost_skip_and_new_cost_is_independent(daily, board):
     async def api(params):
         calls.append(params['io_ids'])
         return dict(page=1, has_next=False, records=[
-            outbound(i, None if i == 1 else 0) for i in params['io_ids']])
+            outbound(i, None if i == 1 else 32) for i in params['io_ids']])
     for day in [9, 10, 11, 12, 13, 17, 18]:
         if day == 12:
             await upsert_shipment(session, outbound(2, None), now=NOW)

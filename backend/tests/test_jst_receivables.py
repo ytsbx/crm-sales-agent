@@ -573,6 +573,12 @@ async def test_review_pages_skip_verified_balances(ledger):
     async def review(offset, number=None):
         return await list_order_receivables(session, user, order_no=number, page=1,
                                             page_size=1, review_offset=offset)
+    for size, offsets in [(1, [0, 3]), (2, [0]), (20, [0])]:
+        index = await list_order_receivables(session, user, order_no=None, page=1,
+                                            page_size=size, review_index=True)
+        assert index['total'] == 2 and index['offsets'] == offsets
+        assert index['items'] == []
+        assert (await review(index['offsets'][-1]))['items'][0]['jst_order_id'] == ('1' if size == 1 else '4')
     first = await review(0)
     assert first['items'][0]['jst_order_id'] == '4'
     second = await review(first['next_offset'])
