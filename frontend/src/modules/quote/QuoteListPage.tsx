@@ -224,6 +224,7 @@ export default function QuoteListPage() {
   const columns = [
     {
       title: '报价单号', dataIndex: 'quote_no', width: 166,
+      onCell: () => ({ className: 'quote-list-link-cell' }),
       render: (text: string, record: Quote) => (
         <div className="quote-list-reference">
           <Link to={`/quotes/${record.id}`}>{text}</Link>
@@ -235,6 +236,7 @@ export default function QuoteListPage() {
     },
     {
       title: '客户名称', dataIndex: 'customer_name', width: 204,
+      onCell: () => ({ className: 'quote-list-link-cell' }),
       render: (name: string | null, row: Quote) => {
         if (!name) return <span className="quote-list-muted">—</span>
         return canViewCustomers && row.customer_id

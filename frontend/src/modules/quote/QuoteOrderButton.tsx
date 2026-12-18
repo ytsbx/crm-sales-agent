@@ -1,5 +1,5 @@
 import './quote-order.css'
-import { customerOrderAddress } from './customerOrderAddress'
+import { customerOrderAddress, pastedOrderAddress } from './customerOrderAddress'
 import { getCustomer, listContacts } from '../../shared/api/customer'
 import { usePermissions } from '../../shared/hooks/permissions'
 import { useState } from 'react'
@@ -51,6 +51,8 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
   </label>
   const [carrier, setCarrier] = useState('')
   const [selectedShop, setShop] = useState('')
+  const [pastedAddress, setPastedAddress] = useState('')
+  const [addressHint, setAddressHint] = useState('')
   const [edits, setReceiver] = useState<Partial<Receiver>>({})
   const { can } = usePermissions()
   const [confirmed, setConfirmed] = useState(false)
@@ -59,6 +61,18 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
     queryKey: ['quote-order-submission', path], queryFn: () => api.get<Preview>(path),
     enabled: open, retry: false, staleTime: 0, gcTime: 0,
   })
+  function applyPastedAddress(text: string) {
+    setPastedAddress(text)
+    const parsed = pastedOrderAddress(text)
+    if (!parsed) {
+      setAddressHint('未识别出完整的省市区和详细地址，请核对格式或手动填写')
+      return
+    }
+    setReceiver(previous => ({ ...previous, ...parsed }))
+    setConfirmed(false)
+    setAddressHint('地址已填入，请核对收货人、手机和地址')
+  }
+
   const data = preview.data
   const id = data?.customer_id
   const profile = useQuery({
@@ -132,13 +146,15 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
     setExtra({ landline: '', receiver_zip: '', seller_note: '', buyer_message: '' })
     setShop('')
     setReceiver({})
+    setPastedAddress('')
+    setAddressHint('')
     setConfirmed(false)
     mutation.reset()
   }
 
   return <>
     <Button className={prominent ? 'quote-place-order' : undefined}
-      size={prominent ? 'default' : 'small'} theme={prominent ? 'solid' : 'outline'}
+      size={prominent ? 'default' : 'small'} theme="outline"
       onClick={() => setOpen(true)}>下单</Button>
     {open && <Modal visible title="聚水潭下单" onCancel={close} footer={null} width="min(1180px, 96vw)"
       maskClosable={!mutation.isPending}>
@@ -189,6 +205,23 @@ export default function QuoteOrderButton({ quoteId, versionId, customerAddress, 
                 optionList={people.map((p, i) => ({ value: String(i), label: [p.name, p.mobile].filter(Boolean).join(' · ') }))}
                 onChange={v => { setReceiver(x => ({ ...x, ...contactFields(people[Number(v)]) })); setConfirmed(false) }} />
                 : <small>{profile.isFetching ? '正在读取客户档案' : person || address ? '请核对档案信息' : '请填写收货信息'}</small>}
+            </div>
+            <div className="qo-address-paste">
+              <label htmlFor="quote-order-address-paste">粘贴收货信息</label>
+              <textarea id="quote-order-address-paste" rows={2} maxLength={400} value={pastedAddress}
+                disabled={mutation.isPending} placeholder="收货人、手机、省市区和详细地址"
+                onChange={event => { setPastedAddress(event.target.value); setAddressHint('') }}
+                onPaste={event => {
+                  const text = event.clipboardData.getData('text/plain')
+                  if (!text.trim()) return
+                  event.preventDefault()
+                  applyPastedAddress(text.slice(0, 400))
+                }} />
+              <div>
+                <Button size="small" theme="outline" disabled={mutation.isPending || !pastedAddress.trim()}
+                  onClick={() => applyPastedAddress(pastedAddress)}>识别并填入</Button>
+                {addressHint && <small role="status">{addressHint}</small>}
+              </div>
             </div>
             <div className="qo-delivery">
               {receiverFields.slice(0, 2).map(([key, label]) => <label key={key}>

@@ -1,3 +1,7 @@
+.quotes-table td.quote-list-link-cell {
+  vertical-align: top;
+}
+
 .quotes-table .quote-list-reference,
 .quotes-table .quote-list-products {
   display: grid;
@@ -12,7 +16,7 @@
 
 .quotes-table .quote-list-reference a {
   font-weight: 600;
-  line-height: 1.35;
+  line-height: 1.45;
 }
 
 .quotes-table .quote-list-version {

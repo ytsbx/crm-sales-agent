@@ -112,16 +112,15 @@
   font: inherit;
 }
 
-.quote-actions .semi-button-solid.quote-place-order {
+.quote-actions .quote-place-order {
   min-width: 84px;
   margin-inline-end: 12px;
-  background: #2863e5 !important;
-  border-color: transparent !important;
-  color: #fff !important;
-  box-shadow: 0 2px 5px rgb(40 99 229 / 18%);
+  background: var(--semi-color-bg-0);
+  color: var(--semi-color-primary);
+  border: 1px solid var(--semi-color-primary);
 }
-.quote-actions .semi-button-solid.quote-place-order:hover {
-  background: #1d50bf !important;
+.quote-actions .quote-place-order:hover {
+  background: var(--semi-color-primary-light-default);
 }
 
 .qo-manual-pay {
@@ -145,3 +144,27 @@
   color: inherit; background: var(--semi-color-bg-0); border: 1px solid var(--semi-color-border); border-radius: 6px;
 }
 .qo-manual-pay [role=alert] { color: var(--semi-color-danger); }
+
+.qo-address-paste {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+  font-size: 13px;
+}
+.qo-address-paste textarea {
+  box-sizing: border-box;
+  width: 100%;
+  resize: vertical;
+  padding: 8px 10px;
+  color: var(--semi-color-text-0);
+  background: var(--semi-color-bg-0);
+  border: 1px solid var(--semi-color-border);
+  border-radius: 6px;
+  font: inherit;
+}
+.qo-address-paste > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}

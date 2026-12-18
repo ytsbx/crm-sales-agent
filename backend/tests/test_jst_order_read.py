@@ -167,7 +167,7 @@ async def test_order_center_filters_by_confirmed_owner_and_totals_only_confirmed
         await import_orders(db, [_business_order(i) for i in (123, 125, 126)] + [supply],
                             captured_at=datetime.now(UTC), offline_shop_ids={"7"})
         self_user = SimpleNamespace(id=2, data_scope="self")
-        company_user = SimpleNamespace(id=2, data_scope="all")
+        company_user = SimpleNamespace(id=2, data_scope="all", has=lambda _: False)
         response = await list_jst_orders(DAY, DAY, page=1, page_size=20, online_no=None, user=self_user, session=db)
         row, = response["data"]["items"]
         assert row["order_id"] == "123"
@@ -463,7 +463,7 @@ async def test_shipped_only_order_without_snapshot_lists_once_and_opens_detail()
         ])
         raw.commit()
         owner = SimpleNamespace(id=2, data_scope="self")
-        stranger = SimpleNamespace(id=3, data_scope="self")
+        stranger = SimpleNamespace(id=3, data_scope="self", has=lambda _: False)
 
         async def listed(user, day=DAY, keyword=None):
             return (await list_jst_orders(day, day, page=1, page_size=1, online_no=keyword,

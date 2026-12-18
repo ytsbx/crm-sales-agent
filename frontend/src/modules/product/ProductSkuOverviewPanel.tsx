@@ -163,27 +163,36 @@ export default function ProductSkuOverviewPanel() {
 
   const columns = [
     {
-      title: '产品信息',
-      dataIndex: 'product_display_name',
+      title: 'SKU 名称',
+      dataIndex: 'name',
       width: 260,
       render: (_: unknown, row: SkuOverview) => (
         <div className="product-cell">
           <ProductThumb src={row.source_image_url || row.product_image_url} />
-          <span className="product-cell-copy">
-            <span className="product-cell-name" title={displayName(row.product_display_name || row.product_name || '')}>
-              {displayName(row.product_display_name || row.product_name) || '未命名产品'}
-            </span>
-            <span className="sku-product-sub">
-              <span title={displayName(row.name)}>{displayName(row.name) || `产品 ${row.product_id}`}</span>
-              {row.sku_type === 'bundle' && <span className="sku-kind-tag">组合装</span>}
-            </span>
+          <span className="product-cell-name" title={displayName(row.name).trim() || row.sku_code}>
+            {displayName(row.name).trim() || row.sku_code}
           </span>
+          {row.sku_type === 'bundle' && <span className="sku-kind-tag">组合装</span>}
         </div>
       ),
     },
     {
-      title: '成本价',
-      dataIndex: 'factory_cost',
+      title: '商品编码',
+      dataIndex: 'sku_code',
+      width: 135,
+      render: (value: string) => <span className="sku-code">{value}</span>,
+    },
+    {
+      title: '颜色及规格',
+      dataIndex: 'specification',
+      width: 150,
+      render: (value: string | null) => (
+        <span className="sku-spec" title={value || ''}>{value || '—'}</span>
+      ),
+    },
+    {
+      title: '基本售价',
+      dataIndex: 'sale_price',
       width: 90,
       className: 'sku-money-cell',
       render: (value: number | null) => value === null || value === undefined
@@ -191,8 +200,8 @@ export default function ProductSkuOverviewPanel() {
         : formatUnitPrice(value, 'CNY'),
     },
     {
-      title: '基本售价',
-      dataIndex: 'sale_price',
+      title: '成本价',
+      dataIndex: 'factory_cost',
       width: 90,
       className: 'sku-money-cell',
       render: (value: number | null) => value === null || value === undefined
@@ -220,42 +229,6 @@ export default function ProductSkuOverviewPanel() {
           </span>
         )
       },
-    },
-    {
-      title: '分类',
-      dataIndex: 'product_category_code',
-      width: 130,
-      render: (_: unknown, row: SkuOverview) => {
-        const main = categoryLabel(productCategoryQuery.data, row.product_category_code)
-        const sub = categoryLabel(styleCategoryQuery.data, row.style_category_code)
-        return (
-          <span className="product-category-cell">
-            {main ? <span className="product-category-main">{main}</span>
-              : <span className="product-category-main is-empty">未分类</span>}
-            {sub && <span className="product-category-sub">{sub}</span>}
-          </span>
-        )
-      },
-    },
-    {
-      title: '款号',
-      dataIndex: 'jst_style_code',
-      width: 90,
-      render: (value: string | null) => value || '—',
-    },
-    {
-      title: '商品编码',
-      dataIndex: 'sku_code',
-      width: 135,
-      render: (value: string) => <span className="sku-code">{value}</span>,
-    },
-    {
-      title: '颜色及规格',
-      dataIndex: 'specification',
-      width: 150,
-      render: (value: string | null) => (
-        <span className="sku-spec" title={value || ''}>{value || '—'}</span>
-      ),
     },
     {
       title: '单位',
@@ -290,6 +263,28 @@ export default function ProductSkuOverviewPanel() {
       dataIndex: 'carton_length',
       width: 130,
       render: (_: unknown, row: SkuOverview) => boxText(row.carton_length, row.carton_width, row.carton_height),
+    },
+    {
+      title: '款号',
+      dataIndex: 'jst_style_code',
+      width: 90,
+      render: (value: string | null) => value || '—',
+    },
+    {
+      title: '分类',
+      dataIndex: 'product_category_code',
+      width: 130,
+      render: (_: unknown, row: SkuOverview) => {
+        const main = categoryLabel(productCategoryQuery.data, row.product_category_code)
+        const sub = categoryLabel(styleCategoryQuery.data, row.style_category_code)
+        return (
+          <span className="product-category-cell">
+            {main ? <span className="product-category-main">{main}</span>
+              : <span className="product-category-main is-empty">未分类</span>}
+            {sub && <span className="product-category-sub">{sub}</span>}
+          </span>
+        )
+      },
     },
     {
       title: '状态',
