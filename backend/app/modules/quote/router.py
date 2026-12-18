@@ -1316,11 +1316,10 @@ async def get_version(
         select(SalesOrder.id).where(SalesOrder.quote_version_id == version_id, SalesOrder.status == "cancelled")
     )).scalar_one_or_none()
     jst_orders = await jst_order_submit.confirmed_order_ids(session, {version.quote_id: version_id})
-    cancellation = await jst_order_submit.history(session, version.quote_id, jst_order_submit.CANCELLED)
-    previous_order = (str(cancellation["order_id"])
-                      if cancellation and cancellation.get("version_id") == version_id else None)
+    cancellations = await jst_order_submit.cancelled_orders(session, version.quote_id, version_id)
     body = {
-        "cancelled_jst_order_id": previous_order,
+        "cancelled_jst_orders": cancellations,
+        "cancelled_jst_order_id": cancellations[0]["order_id"] if cancellations else None,
         "submitted_jst_order_id": jst_orders.get(version.quote_id),
         "has_active_order": order is not None,
         "has_order_history": (

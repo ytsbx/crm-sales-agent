@@ -293,6 +293,7 @@ async def read_orders(
     session, start: date | None, end: date | None, page: int, order_no: str | None,
     *, owner_ids: list[int] | None, sort: Literal["newest", "oldest"], include_cancelled: bool = True,
     page_size: int = 20, shipped_only: bool = False, business_only: bool = False, distribution: bool = False,
+    summary_only: bool = False, detail_code: str | None = None, refresh_roots: list[int] | None = None,
 ) -> dict:
     if start is None or end is None:
         if not shipped_only or start is not None or end is not None:
@@ -302,6 +303,13 @@ async def read_orders(
         start_at = business_day_start(start.year, start.month, start.day)
         day_after = end + timedelta(days=1)
         end_at = business_day_start(day_after.year, day_after.month, day_after.day)
+    if (shipped_only and distribution and (summary_only or detail_code is not None)
+            and owner_ids is None and not include_cancelled and not (order_no or '').strip()
+            and refresh_roots is None):
+        from .distribution_rollup import cached_page
+        cached = await cached_page(session, start, end, page, page_size, detail_code)
+        if cached is not None:
+            return cached
     assigned_ids = assigned_orders_stmt(owner_ids) if owner_ids is not None else None
     external_scope = []
     if not include_cancelled:
@@ -349,6 +357,8 @@ async def read_orders(
         batches = (select(key.label("order_key"), JstShipment.o_id, JstShipment.io_date)
                    .outerjoin(JstOrder, JstOrder.order_id == JstShipment.o_id)
                    .where(*confirmed_outbound_filters(), JstShipment.o_id.is_not(None), *external_scope))
+        if refresh_roots is not None:
+            batches = batches.where(key.in_(refresh_roots))
         if assigned_ids is not None:
             batches = batches.where(JstShipment.o_id.in_(assigned_ids))
         if business_only or distribution:
@@ -377,7 +387,9 @@ async def read_orders(
             if distribution:
                 from .distribution import distributor_summary
                 return await distributor_summary(session, listing.having(~business), owner_ids,
-                                                 include_cancelled, order_no, page, page_size)
+                                                 include_cancelled, order_no, page, page_size,
+                                                 summary_only=summary_only, detail_code=detail_code,
+                                                 refresh_roots=refresh_roots)
             listing = listing.having(business)
         if kw:
             metadata_match = select(JstOrder.order_id).where(jst_metadata_match)

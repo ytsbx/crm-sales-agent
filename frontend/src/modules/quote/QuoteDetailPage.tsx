@@ -1405,16 +1405,6 @@ export default function QuoteDetailPage() {
           return (
             <div className="quote-actions" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               {rendered}
-              {detailView === 'quote' && detail.cancelled_jst_order_id && (
-                <span className="quote-order-state quote-order-state--cancelled">
-                  <span>已取消</span>
-                  {can('order:view')
-                    ? <Link to={`/orders/jst/${detail.cancelled_jst_order_id}`} aria-label={`查看已取消订单 ${detail.cancelled_jst_order_id}`}>
-                      {detail.cancelled_jst_order_id}
-                    </Link>
-                    : <span>{detail.cancelled_jst_order_id}</span>}
-                </span>
-              )}
               {detailView === 'quote' && detail.submitted_jst_order_id && (
                 <>
                   <span className="quote-order-state quote-order-state--submitted">
@@ -1508,6 +1498,14 @@ export default function QuoteDetailPage() {
                 <span>{version.delivery_terms}</span>
               </span>}
             </div>
+            {detailView === 'quote' && !!detail.cancelled_jst_orders?.length && (
+              <div className="quote-meta-row quote-cancel-history">
+                <span className="quote-meta-label">已取消订单</span>
+                {detail.cancelled_jst_orders.map(({ order_id }) => can('order:view')
+                  ? <Link key={order_id} to={`/orders/jst/${order_id}`} aria-label={`查看已取消订单 ${order_id}`}>{order_id}</Link>
+                  : <span key={order_id}>{order_id}</span>)}
+              </div>
+            )}
           </div>
         }
       >

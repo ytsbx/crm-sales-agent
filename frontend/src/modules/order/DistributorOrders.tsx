@@ -9,7 +9,7 @@ import { AppPagination } from '../../shared/components/AppPagination'
 
 type Totals = { net: string | null; refund: string; gross: string | null }
 type Order = Totals & { id: string; date: string; batches: number }
-type Distributor = Totals & { code: string | null; name: string; orders: Order[] }
+type Distributor = Totals & { code: string | null; name: string; count: number; latest: string }
 type Params = { date_from?: string; date_to?: string; keyword?: string; page: number; page_size: number; mine: boolean; include_cancelled: boolean }
 function money(value: string | null) {
   return value == null
@@ -23,12 +23,19 @@ export default function DistributorOrders({params, change, resize}: {
   const [selected, setSelected] = useState<string | null | undefined>()
   const [detailPage, setDetailPage] = useState(1)
   const {data, isLoading, error} = useQuery({
-    queryKey: ['jst-distributors', params],
-    queryFn: () => api.get<{items: Distributor[]; total: number; count: number}>('/orders/distributors', params),
+    queryKey: ['jst-distributors', 'summary', params],
+    queryFn: ({signal}) => api.get<{items: Distributor[]; total: number; count: number}>('/orders/distributors', {...params, summary_only:true}, {signal, timeout: 60000}),
     retry: false, refetchOnWindowFocus:false,
   })
-  if (error) return <Banner type="warning" description={error.message} />
   const active = data?.items.find(row => row.code === selected)
+  const details = useQuery({
+    queryKey: ['jst-distributors', 'orders', params, selected, detailPage],
+    enabled: Boolean(active),
+    queryFn: ({signal}) => api.get<{items: Order[]; total: number}>('/orders/distributors',
+      {...params, detail_code: selected ?? '', page: detailPage, page_size: 10}, {signal}),
+    retry: false, refetchOnWindowFocus: false,
+  })
+  if (error) return <Banner type="warning" description={error.message} />
   function open(row: Distributor) {
     setDetailPage(1)
     setSelected(row.code)
@@ -44,11 +51,11 @@ export default function DistributorOrders({params, change, resize}: {
               <strong>{row.name}</strong>
               {row.code && <small>编号 {row.code}</small>}
             </button>},
-          {title:'订单数', width:88, render:(_,row) => row.orders.length},
+          {title:'订单数', width:88, render:(_,row) => row.count},
           {title:'销售净额', render:(_,row) => <strong>{money(row.net)}</strong>},
           {title:'退款', render:(_,row) => money(row.refund)},
           {title:'毛利', render:(_,row) => money(row.gross)},
-          {title:'最近首批出库', width:136, render:(_,row) => row.orders[0]?.date},
+          {title:'最近首批出库', width:136, render:(_,row) => row.latest},
           {title:'操作',width:104,render:(_,row) =>
             <button type="button" className="crm-text-action" onClick={() => open(row)}>查看订单 →</button>},
         ]} />
@@ -66,16 +73,18 @@ export default function DistributorOrders({params, change, resize}: {
           <div>退款<strong>{money(active.refund)}</strong></div>
           <div>毛利<strong>{money(active.gross)}</strong></div>
         </div>
-        <strong>订单明细（{active.orders.length}）</strong>
-        {active.orders.slice((detailPage-1)*10, detailPage*10).map(order =>
+        <strong>订单明细（{(details.data?.total ?? active.count)}）</strong>
+        {details.isLoading && <p role="status">正在加载订单…</p>}
+        {details.error && <Banner type="warning" description={details.error.message} />}
+        {details.data?.items.map(order =>
           <div className="drp-order" key={order.id}>
             <Link to={`/orders/jst/${order.id}`} onClick={() => setSelected(undefined)}>订单 {order.id} →</Link>
             <strong>净额 {money(order.net)}</strong>
             <span>首批出库 {order.date} · {order.batches} 批</span>
             <span>退款 {money(order.refund)}　毛利 {money(order.gross)}</span>
           </div>)}
-        {active.orders.length > 10 && <AppPagination page={detailPage} pageSize={10}
-          total={active.orders.length} onPageChange={setDetailPage} />}
+        {(details.data?.total ?? active.count) > 10 && <AppPagination page={detailPage} pageSize={10}
+          total={(details.data?.total ?? active.count)} onPageChange={setDetailPage} />}
       </div>}
     </SideSheet>
   </>

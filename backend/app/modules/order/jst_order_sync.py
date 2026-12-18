@@ -4,14 +4,14 @@
 取消、付款变化），CRM 一直挂着旧状态。这里按「修改时间」窗口把最近改过的单
 拉回来 upsert：
 
-- 定时任务每 N 分钟跑一次（jst_order_sync_minutes）；
-- 打开订单中心列表时顺手触发一次（maybe_refresh_in_background），不阻塞响应。
+定时任务每 N 分钟跑一次（jst_order_sync_minutes），页面读取不触发同步。
 
 窗口默认回看 60 分钟，避免进程重启造成的空档；聚水潭单次时间窗上限 7 天。
 """
 import asyncio
 from datetime import UTC, datetime, timedelta
 import logging
+import time
 
 from sqlalchemy import exists, func, or_, select
 from sqlalchemy.orm import aliased
@@ -34,18 +34,23 @@ _last_after_sale_success_at: datetime | None = None
 _quote_cursor = 0
 _missing_order_cursor = 0
 _sync_lock = asyncio.Lock()
+# Only supplementary ID searches use this cooldown. Modified orders bypass it.
+_recent_misses: dict[int, float] = {}
 
-#: 打开页面触发的后台刷新任务（同一时刻只允许一个）
-_background_task: asyncio.Task | None = None
-_background_started_at: datetime | None = None
 
+def _cooling_ids():
+    now = time.monotonic()
+    for oid in list(_recent_misses):
+        if _recent_misses[oid] <= now:
+            del _recent_misses[oid]
+    return tuple(_recent_misses)
 
 def _sync_window(now: datetime) -> tuple[datetime, datetime]:
     """本次同步的时间窗（北京时间，聚水潭接口只认本地时间字符串）。"""
     begin = now - timedelta(minutes=settings.jst_order_sync_lookback_minutes)
     if _last_success_at is not None:
         # 多留 2 分钟重叠，防止两次窗口边界上的单被漏掉
-        begin = min(begin, _last_success_at - timedelta(minutes=2))
+        begin = min(now, _last_success_at) - timedelta(minutes=2)
     earliest = now - timedelta(days=7)  # 聚水潭接口单次时间窗上限
     return max(begin, earliest), now
 
@@ -95,7 +100,7 @@ async def _fetch_missing_orders(shops: set[str]) -> int:
         missing = (
             select(JstShipment.o_id, func.min(JstShipment.so_id).label("online_no"))
             .where(*confirmed_outbound_filters(), JstShipment.o_id > _missing_order_cursor,
-                   ~complete)
+                   ~complete, JstShipment.o_id.not_in(_cooling_ids()))
             .group_by(JstShipment.o_id).order_by(JstShipment.o_id).limit(20)
         )
         batches = (await session.execute(missing)).all()
@@ -126,12 +131,15 @@ async def _fetch_missing_orders(shops: set[str]) -> int:
         records = {int(row["order_id"]): row for row in group}
 
     # A split order may not be in the first response for a shared online number.
+    empty = set()
     for order_id in sorted(order_ids - records.keys()):
         try:
             response = await read_page({"o_id": order_id, "page_index": 1, "page_size": 20})
         except (ValueError, TimeoutError):
             logger.warning("聚水潭单号补查暂未成功，稍后重试：%s", order_id)
             continue
+        if not response["items"] and not response["has_next"]:
+            empty.add(order_id)
         records.update((order_id, row) for row in response["items"] if int(row["order_id"]) == order_id)
 
     changed = 0
@@ -140,6 +148,11 @@ async def _fetch_missing_orders(shops: set[str]) -> int:
             changed = (await import_shipped_orders(
                 session, list(records.values()), captured_at=captured, offline_shop_ids=shops,
             ))["changed"]
+    # Bound the SQL exclusion list even if the scheduler is invoked manually.
+    for oid in sorted(empty.intersection(row.o_id for row in batches)):
+        if len(_recent_misses) >= 300:
+            del _recent_misses[next(iter(_recent_misses))]
+        _recent_misses[oid] = time.monotonic() + 3600
     _missing_order_cursor = batches[-1].o_id if len(batches) == 20 else 0
     return changed
 
@@ -237,27 +250,3 @@ async def _sync_orders(*, max_pages: int | None) -> dict:
         "fetched": fetched, "changed": changed, "after_sale_changed": after_sale_changed,
         "begin": begin.strftime("%Y-%m-%d %H:%M:%S"), "end": end.strftime("%Y-%m-%d %H:%M:%S"),
     }
-
-
-def maybe_refresh_in_background(min_interval_seconds: int = 60) -> None:
-    """打开订单中心时顺手补一次状态。异步执行，不拖慢列表响应。"""
-    global _background_task, _background_started_at
-    if not settings.jst_order_sync_enabled:
-        return
-    now = datetime.now(UTC)
-    if _background_task is not None and not _background_task.done():
-        return
-    if (_background_started_at is not None
-            and (now - _background_started_at).total_seconds() < min_interval_seconds):
-        return
-    _background_started_at = now
-    _background_task = asyncio.create_task(_run_background())
-
-
-async def _run_background() -> None:
-    try:
-        result = await sync_recent_orders()
-        if result["fetched"]:
-            logger.info("订单中心打开刷新：拉取 %s 单，更新 %s 单", result["fetched"], result["changed"])
-    except Exception:
-        logger.exception("订单中心打开刷新失败")

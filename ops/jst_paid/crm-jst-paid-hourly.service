@@ -1,0 +1,21 @@
+[Unit]
+Description=CRM JST hourly confirmed supply gaps
+After=network-online.target crm-sales.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/crm-sales-agent/app/backend
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/crm-sales-agent/app/backend/.venv/bin/python /opt/crm-jst-browser-login/run.py --hourly
+TimeoutStartSec=18min
+MemoryAccounting=yes
+MemoryHigh=2G
+MemoryMax=3G
+MemorySwapMax=0
+CPUQuota=100%
+Nice=10
+TasksMax=256
+KillMode=control-group
+TimeoutStopSec=15s
+OOMPolicy=kill
+Restart=no

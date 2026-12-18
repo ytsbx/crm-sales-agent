@@ -153,8 +153,9 @@ def main():
     os.chdir(ROOT)
     with contextlib.redirect_stdout(io.StringIO()):
         from app.clients.jst_client import JSTClient
+        from crm_jst_budget import guard
 
-        client = JSTClient(db=None)
+        client = guard(JSTClient(db=None), write=True)
         response = client._client.post(
             client.OPEN_GATEWAY, params=client._build_common_params(method),
             content=payload, headers={"Content-Type": "application/json"}, timeout=16,

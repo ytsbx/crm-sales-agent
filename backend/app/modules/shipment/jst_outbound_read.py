@@ -60,7 +60,8 @@ def main():
     os.chdir(args.bridge_root)
     with contextlib.redirect_stdout(io.StringIO()):
         from app.clients.jst_client import JSTClient
-        client = JSTClient(db=None)
+        from crm_jst_budget import guard
+        client = guard(JSTClient(db=None))
         request = {
             'page_index': page,
             'page_size': 50,

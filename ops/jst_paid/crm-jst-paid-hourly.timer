@@ -1,0 +1,10 @@
+[Unit]
+Description=CRM JST hourly supply gaps outside daily reconciliation
+
+[Timer]
+OnCalendar=*-*-* 00..06:30:00 Asia/Shanghai
+OnCalendar=*-*-* 08..23:30:00 Asia/Shanghai
+Persistent=false
+
+[Install]
+WantedBy=timers.target

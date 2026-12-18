@@ -19,7 +19,8 @@ def main():
     os.chdir(sys.argv[1]);sys.path.insert(0,os.getcwd())
     with contextlib.redirect_stdout(io.StringIO()):
         from app.clients.jst_client import JSTClient
-        c=JSTClient(db=None)
+        from crm_jst_budget import guard
+        c=guard(JSTClient(db=None))
         try:r=c.query_inventory(page_no=data['page'],page_size=100,wms_co_id=warehouse,sku_ids=','.join(codes))
         finally:c._client.close()
     print(json.dumps(parse_stock_page(r,data['page'])))

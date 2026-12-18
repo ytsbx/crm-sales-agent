@@ -1,7 +1,7 @@
 """出货台账同步与认领服务。
 
-节奏（主人拍板）：每天一次拉"昨天出库"（date_type=2 按 io_date 窗口），
-再回看最近 7 天的"修改时间"窗口（date_type=0，逐天切窗满足官方≤7天限制），
+白天按修改时间增量同步。每天一次拉"昨天出库"（date_type=2 按 io_date 窗口），
+再按配置回看最近几天的"修改时间"窗口（date_type=0，逐天切窗满足官方≤7天限制），
 把事后补录/作废/撤销改回原日。范围过滤：线下批发店 ∪ 供销Plus ∪ 月结标签。
 
 三道关：范围过滤 → 金额关（算不平=异常、缺金额=待核，都不进合计）→
@@ -499,6 +499,19 @@ async def _read_page_default(params: dict) -> dict:
     return json.loads(stdout)
 
 
+def incremental_windows(moment, watermark):
+    end = moment.astimezone(LOCAL).replace(microsecond=0)
+    start = (datetime.strptime(watermark, FORMAT).replace(tzinfo=LOCAL) - timedelta(minutes=2)
+             if watermark else end - timedelta(hours=1))
+    if start > end:
+        raise ValueError("出库同步时间异常，请核对系统时间")
+    while start < end:
+        stop = min(end, start + timedelta(days=1))
+        yield dict(label="increment", date_type=0, modified_begin=start.strftime(FORMAT),
+                   modified_end=stop.strftime(FORMAT))
+        start = stop
+
+
 async def run_sync(
     session: AsyncSession,
     *,
@@ -508,13 +521,14 @@ async def run_sync(
     max_pages: int | None = None,
     operator_id: int | None = None,
     io_dates: list[date] | None = None,
+    incremental: bool = False,
 ) -> dict:
     """跑一轮：租约防并发 → 逐窗逐页拉 → 三道关 → 落账 → 水位推进。
 
     `io_dates` 传了就只补这些出库日期（后台人工补拉），不跑默认窗口。
     """
     moment = now or _now()
-    retry_cost = reader is None
+    retry_cost = reader is None and not incremental
     attempted = set()
     reader = reader or _read_page_default
     lookback = lookback_days if lookback_days is not None else settings.jst_shipment_lookback_days
@@ -529,7 +543,9 @@ async def run_sync(
         "out_of_scope": 0, "operator_id": operator_id,
     }
     try:
-        for window in sync_windows(moment, lookback, io_dates):
+        windows = (incremental_windows(moment, cursor.watermark) if incremental
+                   else sync_windows(moment, lookback, io_dates))
+        for window in windows:
             summary["windows"] += 1
             page = 1
             while page <= page_cap:
@@ -558,12 +574,14 @@ async def run_sync(
         cursor.last_error = None
         cursor.last_finished_at = moment
         cursor.lease_expires_at = None
-        cursor.watermark = moment.astimezone(LOCAL).strftime(FORMAT)
+        # A manual historical backfill must not skip an incremental window.
+        if not io_dates and (incremental or not cursor.watermark):
+            cursor.watermark = moment.astimezone(LOCAL).strftime(FORMAT)
         cursor.records_collected = (cursor.records_collected or 0) + summary["inserted"] + summary["updated"]
         session.add(IntegrationLog(
             integration_type="jst_shipment", provider="jushuitan", direction="inbound",
             business_type="shipment_ledger_sync", status="success",
-            request_data={"lookback_days": lookback, "io_dates": [str(d) for d in io_dates] if io_dates else None},
+            request_data={"incremental": incremental, "lookback_days": lookback, "io_dates": [str(d) for d in io_dates] if io_dates else None},
             response_data=summary,
         ))
         await session.commit()
@@ -631,6 +649,17 @@ async def send_sync_failure_alert(error: BaseException, *, stage: str = "出货�
         return 0
 
 
+async def run_incremental_job() -> None:
+    from app.core.errors import AppError, ErrorCode
+    try:
+        async with SessionLocal() as session:
+            await run_sync(session, incremental=True)
+    except AppError as exc:
+        if exc.code != ErrorCode.DUPLICATE:
+            raise
+        logger.info("出库已有任务运行，下次从上次成功位置继续")
+
+
 async def run_sync_job() -> None:
     """调度器入口：自己开会话，失败记日志 + 发管理员告警，不炸调度器。"""
     try:
@@ -646,12 +675,29 @@ async def run_sync_job() -> None:
 
 
 async def _read_all_drp_partners() -> list[dict]:
-    """一次进程翻完聚水潭「我的分销商」档案（548 家 / 11 页）。"""
+    """限速后分批读取，避免一次连接超过转发服务的超时限制。"""
+    items = []
+    page = 1
+    while page <= 200:
+        result = await _read_drp_batch(page)
+        chunk = result.get("items")
+        if not isinstance(chunk, list) or "next_page" not in result:
+            raise ValueError("聚水潭分销商档案分页不完整")
+        items.extend(chunk)
+        if result["next_page"] is None:
+            return items
+        if result["next_page"] != page + 10 or not chunk:
+            raise ValueError("聚水潭分销商档案分页异常")
+        page += 10
+    raise ValueError("聚水潭分销商档案超出分页上限")
+
+
+async def _read_drp_batch(page: int) -> dict:
     helper = Path(__file__).resolve().parents[1] / "order" / "jst_drp_read.py"
     process = await asyncio.create_subprocess_exec(
         settings.jst_product_reader_python, str(helper),
         settings.jst_product_bridge_root,
-        json.dumps({"all_pages": True, "page_index": 1}, ensure_ascii=False),
+        json.dumps({"all_pages": True, "page_index": page, "batch_pages": 10}, ensure_ascii=False),
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
         env={k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "LC_ALL", "TZ")},
     )
@@ -664,7 +710,7 @@ async def _read_all_drp_partners() -> list[dict]:
         raise
     if process.returncode:
         raise ValueError("聚水潭分销商档案读取失败，请稍后重试")
-    return json.loads(stdout).get("items") or []
+    return json.loads(stdout)
 
 
 async def sync_drp_partners(session: AsyncSession, *, reader=None, include_history: bool = True) -> dict:

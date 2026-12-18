@@ -206,7 +206,7 @@ async def run_jst_product_sync_job() -> None:
 
 
 async def run_jst_shipment_sync_job() -> None:
-    """每天一次：出货台账拉昨天出库 + 回看 7 天修正（2026-12-09 主人口径）。
+    """每天一次：出货台账拉昨天出库 + 按配置回看修正（2026-12-09 主人口径）。
 
     两步各自兜底：台账同步失败由 run_sync_job 内部告警；供销已付同步失败
     在这里补发告警，避免"台账成功、金额没补上"时静默。
@@ -282,6 +282,14 @@ def start_scheduler() -> None:
                           name='聚水潭已采用运费账单', max_instances=1, coalesce=True,
                           misfire_grace_time=3600)
     if settings.jst_shipment_sync_enabled:
+        from app.modules.shipment.service import run_incremental_job
+        scheduler.add_job(run_incremental_job, 'cron', minute='2-59/5', second=0,
+                          id='jst_shipment_delta', name='聚水潭出库增量同步',
+                          max_instances=1, coalesce=True, misfire_grace_time=120)
+        from app.modules.order.distribution_rollup import refresh as refresh_distribution
+        scheduler.add_job(refresh_distribution, 'interval', minutes=5, id='jst_distribution_rollup',
+                          name='分销订单增量核算', max_instances=1, coalesce=True,
+                          next_run_time=datetime.now(UTC))
         scheduler.add_job(run_jst_shipment_sync_job, 'cron', hour=settings.jst_shipment_sync_hour,
                           minute=0, id='jst_shipment_sync', name='出货台账同步（每日）',
                           max_instances=1, coalesce=True, misfire_grace_time=3600)

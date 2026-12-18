@@ -23,11 +23,14 @@ if __name__ == "__main__":
     os.chdir(bridge_root)
     with contextlib.redirect_stdout(io.StringIO()):
         from app.clients.jst_client import JSTClient
-        client = JSTClient(db=None)
+        from crm_jst_budget import guard
+        client = guard(JSTClient(db=None))
         if params.get("all_pages"):
-            # 全量档案模式（2026-12-11）：一次进程翻完所有页，供分销商字典同步用
+            # 保留旧调用方式，分批调用时返回下一页。
             items, page = [], int(params.get("page_index", 1))
-            while page <= 200:
+            limit = 10 if params.get("batch_pages") == 10 else 200
+            next_page = None
+            for _ in range(limit):
                 result = client._signed_request(
                     "POST", "jushuitan.distributor.query",
                     {"page_index": page, "page_size": 50}, log_to_db=False,
@@ -37,7 +40,11 @@ if __name__ == "__main__":
                 if not chunk["has_next"]:
                     break
                 page += 1
-            payload = {"items": items}
+            else:
+                if limit == 200:
+                    raise ValueError("Incomplete distributor directory")
+                next_page = page
+            payload = {"items": items, "next_page": next_page}
         else:
             result = client._signed_request(
                 "POST", "jushuitan.distributor.query", params, log_to_db=False,

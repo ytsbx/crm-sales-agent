@@ -18,6 +18,7 @@ def manifests():
     helpers = {BACKEND / 'app/modules' / group / name: ROOT / 'backend/app/modules' / group / name
                for name, group in READERS.items()}
     reader = {**helpers, Path('/usr/local/bin/crm-jst-read'): ROOT / 'ops/jst_relay/reader.py'}
+    reader[Path('/opt/jst-erp-bridge/crm_jst_budget.py')] = ROOT / 'ops/jst_relay/crm_jst_budget.py'
     crm = {
         **helpers,
         Path('/usr/local/bin/crm-jst-client'): ROOT / 'ops/jst_relay/client.py',
@@ -31,6 +32,8 @@ def manifests():
         crm[FREIGHT / name] = ROOT / 'ops/jst_freight' / name
     for name in ('crm-jst-freight.service', 'crm-jst-freight.timer'):
         crm[Path('/etc/systemd/system') / name] = ROOT / 'ops/jst_freight' / name
+    for name in ('crm-jst-paid-hourly.service', 'crm-jst-paid-hourly.timer'):
+        crm[Path('/etc/systemd/system') / name] = ROOT / 'ops/jst_paid' / name
     return reader, crm
 
 

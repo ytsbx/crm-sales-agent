@@ -349,3 +349,10 @@
   font-weight: 600;
 }
 #quote-freight-row .quote-freight-note-inline { display: grid; gap: 4px; max-width: 410px; }
+
+.quote-meta-row.quote-cancel-history {
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-variant-numeric: tabular-nums;
+}
+.quote-cancel-history > * { white-space: nowrap; }

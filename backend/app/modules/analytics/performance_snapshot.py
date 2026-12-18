@@ -145,3 +145,22 @@ def project_amounts(data, rows):
     return ({r.id: data.net[r.id] for r in rows if r.id in data.net},
             {r.o_id: data.first[r.o_id] for r in rows if r.o_id in data.first},
             {r.id: data.refunds[r.id] for r in rows if r.id in data.refunds})
+
+
+async def grouped_amounts(session, groups):
+    """Keep all batches of a split order together when falling back to live pricing."""
+    from app.modules.shipment.service import _board_amounts
+
+    await wait_for_first_build()
+    data = _current
+    cached, live = [], []
+    for rows in groups:
+        hit = data is not None and all(data.identity.get(r.id) == identity(r) for r in rows)
+        (cached if hit else live).extend(rows)
+    if not cached:
+        return await _board_amounts(session, live)
+    result = project_amounts(data, cached)
+    if live:
+        for target, source in zip(result, await _board_amounts(session, live)):
+            target.update(source)
+    return result

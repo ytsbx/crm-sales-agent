@@ -337,6 +337,8 @@ def _validate_order_dates(start: date | None, end: date | None):
 
 @jst_router.get("/orders/distributors")
 async def distribution_orders(
+    summary_only: bool = False,
+    detail_code: str | None = Query(None, max_length=128),
     date_from: date | None = None, date_to: date | None = None, page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     keyword: str | None = Query(None, max_length=100),
@@ -351,7 +353,8 @@ async def distribution_orders(
         owners = [user.id] if owners is None or user.id in owners else []
     return ok(await read_orders(session, date_from, date_to, page, keyword, owner_ids=owners,
                                sort="newest", page_size=page_size, include_cancelled=include_cancelled,
-                               shipped_only=True, distribution=True))
+                               shipped_only=True, distribution=True,
+                               summary_only=summary_only, detail_code=detail_code))
 
 
 @jst_router.get("/orders/jst")
@@ -375,9 +378,6 @@ async def list_jst_orders(
     from app.modules.user.model import User
 
     _validate_order_dates(date_from, date_to)
-    # 打开订单中心时顺手补一次聚水潭最新状态；后台跑，不拖慢本次列表
-    from app.modules.order.jst_order_sync import maybe_refresh_in_background
-    maybe_refresh_in_background()
     owner_ids = await scoped_owner_ids(session, user)
     visible_ids = owner_ids
     if mine:

@@ -5,9 +5,10 @@ from decimal import Decimal
 from sqlalchemy import select
 
 from app.core.timebase import to_business
-from app.modules.analytics.customer_margin import shipment_costs, snapshot_amounts
-from app.modules.shipment.model import JstDrpPartner
-from .jst_order_store import JstOrder, grouped_outbound
+from app.modules.analytics.customer_margin import shipment_costs
+from app.modules.analytics.performance_snapshot import grouped_amounts
+from app.modules.shipment.model import JstDrpPartner, JstShipment
+from .jst_order_store import JstOrder, grouped_outbound, shipment_order_key
 
 
 def total(rows, field):
@@ -15,21 +16,33 @@ def total(rows, field):
     return None if None in values else str(sum(map(Decimal, values), Decimal(0)))
 
 
-async def distributor_summary(session, listing, owners, cancelled, keyword, page, size):
+async def distributor_summary(session, listing, owners, cancelled, keyword, page, size, *,
+                              summary_only=False, detail_code=None, refresh_roots=None):
     keys = (await session.execute(listing.order_by(listing.selected_columns.ordered_at.desc(),
                                                    listing.selected_columns.record_id.desc()))).all()
     groups = {}
     term = (keyword or '').strip().casefold()
-    for pos in range(0, len(keys), 500):
-        part = keys[pos:pos + 500]
+    count = 0
+    visible = set()
+    detail = detail_code is not None
+    # Keep whole original orders together and avoid repeated joins on small slices.
+    batch_size = 6000
+    selected = {}
+    for pos in range(0, len(keys), batch_size):
+        part = keys[pos:pos + batch_size]
         roots = [k.record_id for k in part]
         stmt = grouped_outbound(roots, owner_ids=owners, include_cancelled=cancelled)
         batches = defaultdict(list)
-        for root, batch in await session.execute(stmt):
-            batches[root].append(batch)
+        # Resolve partners without fetching the raw shipment payload for every page.
+        slim = stmt.with_only_columns(shipment_order_key(), JstShipment.o_id,
+                                      JstShipment.drp_co_id_from).order_by(None)
+        for row in await session.execute(slim):
+            batches[row[0]].append(row)
         ids = set(roots) | {b.o_id for rows in batches.values() for b in rows}
-        metadata = dict((await session.execute(select(JstOrder.order_id, JstOrder.payload)
-                                               .where(JstOrder.order_id.in_(ids)))).all())
+        fields = select(JstOrder.order_id, JstOrder.payload['distributor_id'].as_string(),
+                        JstOrder.payload['distributor_name'].as_string()).where(JstOrder.order_id.in_(ids))
+        metadata = {oid: dict(distributor_id=code, distributor_name=name)
+                    for oid, code, name in await session.execute(fields)}
         indexed = {}
         for root, rows in batches.items():
             sources = [metadata.get(i, {}) for i in {root, *(b.o_id for b in rows)}]
@@ -40,24 +53,51 @@ async def distributor_summary(session, listing, owners, cancelled, keyword, page
             indexed[root] = (code, next(iter(names)) if code and len(names) == 1 else None)
         partners = dict((await session.execute(select(JstDrpPartner.drp_co_id, JstDrpPartner.name)
                          .where(JstDrpPartner.drp_co_id.in_({c for c, _ in indexed.values() if c})))).all())
-        selected = {}
         for key in part:
             root = key.record_id
             if root not in indexed:
                 continue
             code, name = indexed[root]
-            label = partners.get(code) or name or ('名称待同步' if code else '分销商待核实')
+            label = (partners.get(code) if refresh_roots is None else None) or name or ('名称待同步' if code else '分销商待核实')
             if term and not any(term in str(x).casefold() for x in (code or '', label, root)):
                 continue
-            group = groups.setdefault(code, dict(code=code, name=label, orders=[]))
-            selected[root] = group
-        ships = [s for root in selected for s in batches[root]]
+            if detail:
+                if (code or '') != detail_code:
+                    continue
+                count += 1
+                if (page - 1) * size < count <= page * size:
+                    selected[root] = groups.setdefault(code, dict(orders=[]))
+                continue
+            count += 1
+            if code not in groups:
+                if (page - 1) * size <= len(groups) < page * size:
+                    visible.add(code)
+                groups[code] = dict(code=code, name=label, orders=[])
+            if code in visible:
+                selected[root] = groups[code]
+                if refresh_roots is not None:
+                    selected[root] = dict(code=code, name=label, orders=groups[code]['orders'])
+    roots = list(selected)
+    for pos in range(0, len(roots), 2000):
+        part = roots[pos:pos + 2000]
+        batches = defaultdict(list)
+        stmt = grouped_outbound(part, owner_ids=owners, include_cancelled=cancelled)
+        for root, batch in await session.execute(stmt):
+            batches[root].append(batch)
+        ships = [s for rows in batches.values() for s in rows]
         if not ships:
             continue
-        net, first, refunds = await snapshot_amounts(session, ships)
+        if refresh_roots is not None:
+            from app.modules.shipment.service import _board_amounts
+            net, first, refunds = await _board_amounts(session, ships)
+        else:
+            net, first, refunds = await grouped_amounts(session, batches.values())
         costs, fees, _ = await shipment_costs(session, ships)
-        for root, group in selected.items():
+        for root in part:
             rows = batches[root]
+            if not rows:
+                continue
+            group = selected[root]
             amounts = [net.get(s.id, Decimal(0) if first.get(s.o_id, s.id) != s.id else None) for s in rows]
             sales = None if None in amounts else sum(amounts)
             expenses = [v for s in rows for v in (costs.get(s.id), fees.get(s.id))]
@@ -66,8 +106,18 @@ async def distributor_summary(session, listing, owners, cancelled, keyword, page
                 date=to_business(rows[0].io_date).date().isoformat(),
                 net=None if sales is None else str(sales), gross=None if gross is None else str(gross),
                 refund=str(sum(refunds.get(s.id, Decimal(0)) for s in rows))))
+            if refresh_roots is not None:
+                group['orders'][-1].update(first_at=to_business(rows[0].io_date).isoformat(), source_name=group['name'])
+                for field, values in (('cost', costs), ('freight', fees)):
+                    parts = [values.get(s.id) for s in rows]
+                    group['orders'][-1][field] = None if None in parts else str(sum(parts))
+    if detail:
+        return dict(items=next(iter(groups.values()))['orders'] if groups else [], total=count)
     items = list(groups.values())[(page-1)*size:page*size]
     for item in items:
         for field in ('net', 'gross', 'refund'):
             item[field] = total(item['orders'], field)
-    return dict(items=items, total=len(groups), count=sum(len(g['orders']) for g in groups.values()))
+        if summary_only:
+            rows = item.pop('orders')
+            item.update(count=len(rows), latest=rows[0]['date'] if rows else None)
+    return dict(items=items, total=len(groups), count=count)

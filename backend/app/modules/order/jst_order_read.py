@@ -354,7 +354,8 @@ if __name__ == "__main__":
     parser = parse_after_sale_page if after_sale else parse_page
     with contextlib.redirect_stdout(io.StringIO()):
         from app.clients.jst_client import JSTClient
-        client = JSTClient(db=None)
+        from crm_jst_budget import guard
+        client = guard(JSTClient(db=None))
         if not after_sale and "verify_o_ids" in params:
             page = verify_single_orders(client, params["verify_o_ids"])
         else:

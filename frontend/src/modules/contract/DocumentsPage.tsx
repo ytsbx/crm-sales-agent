@@ -254,6 +254,13 @@ export default function DocumentsPage() {
     expiry_date: '',
     effective_date: '',
   })
+  // 远程搜索清空后，当前客户可能不在默认的前 50 条中。
+  const [selectedCustomer, setSelectedCustomer] = useState<{ value: number; label: string }>()
+  const customerOptions = optionsWithCodeOnDuplicate<{ id: number; name: string }>(
+    originRow ? [{ id: originRow.customer_id, name: originRow.customer_name ?? '' }] : customersQuery.data?.items ?? [],
+    c => c.name,
+    c => c.id,
+  )
   // 订单 / 报价 / 报价版本三级联动，全部跟着所选客户走——
   // 不这么做的话，跨客户把别家的单子挂上来，只能等提交时被后端拒掉。
   // 同一客户下单据可能超过一页：循环取全，不能只取前 50 条。
@@ -490,6 +497,8 @@ export default function DocumentsPage() {
     setSavedNewContract(null)
     pendingContractCreate.current = null
     setContractCreateUnconfirmed(false)
+    setSelectedCustomer(undefined)
+    setCustomerKeyword('')
     setUploadForm({ customer_id: undefined, quote_id: undefined,
       quote_version_id: undefined, expiry_date: '', effective_date: '' })
     setUploadRequestKey(newRequestKey())
@@ -1351,19 +1360,20 @@ export default function DocumentsPage() {
               onSearch={setCustomerKeyword}
               disabled={Boolean(savedNewContract || originRow)}
               value={uploadForm.customer_id}
-              onChange={(v) =>
+              renderSelectedItem={(option: { label?: React.ReactNode }) => selectedCustomer && selectedCustomer.value === uploadForm.customer_id
+                ? selectedCustomer.label : option.label}
+              onChange={v => {
+                const customer = customerOptions.find(option => option.value === v)
+                if (!customer) return
+                setSelectedCustomer(customer)
                 setUploadForm({
                   ...uploadForm,
-                  customer_id: v as number,
+                  customer_id: customer.value,
                   quote_id: undefined,
                   quote_version_id: undefined,
                 })
-              }
-              optionList={optionsWithCodeOnDuplicate<{ id: number; name: string }>(
-                originRow ? [{ id: originRow.customer_id, name: originRow.customer_name ?? '' }] : customersQuery.data?.items ?? [],
-                (c) => c.name,
-                (c) => c.id,
-              )}
+              }}
+              optionList={customerOptions}
             />
           </div>
           {originRow && <p className="workflow-guide">已关联 {originRow.doc_no}，旧版 Word 的数量可能缺少末尾的零。请核对明细和合计数量，上传确认后的最终原件</p>}

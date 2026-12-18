@@ -1,0 +1,125 @@
+"""Distribution aggregates for all-scope readers. Never persist a user's filtered view."""
+import json
+from sqlalchemy import text
+
+
+async def refresh_batch(session, limit=5000):
+    from .jst_order_store import read_orders
+    if not await session.scalar(text("SELECT pg_try_advisory_xact_lock(121218002)")):
+        return 0
+    events = (await session.execute(text(
+        "SELECT id,oid FROM drp_recalc ORDER BY id LIMIT :n"), {"n": limit})).all()
+    if not events:
+        return 0
+    roots = {e.oid for e in events}
+    # A freight bill may belong to a split or to a replacement shipment.
+    for _ in range(2):
+        extra = await session.execute(text("""
+            SELECT q_original_order_id, q_service_parent_id FROM jst_orders
+            WHERE order_id=ANY(CAST(:ids AS bigint[]))"""), {"ids": list(roots)})
+        related = {int(v) for row in extra for v in row if v and str(v).isascii()
+                   and str(v).isdigit() and int(v) < 2**63}
+        if related <= roots:
+            break
+        roots.update(related)
+    result = await read_orders(session, None, None, 1, None, owner_ids=None, sort="newest",
+                               include_cancelled=False, shipped_only=True, distribution=True,
+                               page_size=len(roots), refresh_roots=list(roots))
+    records = [dict(root=int(o["id"]), day=o["date"], code=g["code"] or "", label=o["source_name"], **o)
+               for g in result["items"] for o in g["orders"]]
+    params = {"roots": list(roots), "records": json.dumps(records)}
+    # The diff, history, affected days and queue acknowledgement commit together.
+    changed = (await session.execute(text("""
+        WITH replacement AS (
+            SELECT * FROM jsonb_populate_recordset(NULL::drp_fact, CAST(:records AS jsonb))
+        ), previous AS (
+            SELECT * FROM drp_fact WHERE root=ANY(CAST(:roots AS bigint[]))
+        )
+        SELECT coalesce(p.root,n.root),p.day,n.day
+        FROM previous p FULL JOIN replacement n USING(root)
+        WHERE to_jsonb(p) IS DISTINCT FROM to_jsonb(n)
+    """), params)).all()
+    if changed:
+        days = list({d for _, old, new in changed for d in (old, new) if d})
+        params["roots"] = [r[0] for r in changed]
+        # Serialize in PostgreSQL to keep decimal precision in correction history.
+        await session.execute(text("""
+            WITH replacement AS (
+                SELECT * FROM jsonb_populate_recordset(NULL::drp_fact, CAST(:records AS jsonb))
+            )
+            INSERT INTO drp_history(root,previous,replacement)
+            SELECT p.root,to_jsonb(p),to_jsonb(n) FROM drp_fact p LEFT JOIN replacement n USING(root)
+            WHERE p.root=ANY(CAST(:roots AS bigint[]))
+        """), params)
+        await session.execute(text("DELETE FROM drp_fact WHERE root=ANY(CAST(:roots AS bigint[]))"),
+                              {"roots": params["roots"]})
+        await session.execute(text("""
+            INSERT INTO drp_fact SELECT * FROM jsonb_populate_recordset(NULL::drp_fact, CAST(:records AS jsonb))
+            WHERE root=ANY(CAST(:roots AS bigint[]))
+        """), params)
+        await rebuild_days(session, days)
+    await session.execute(text("DELETE FROM drp_recalc WHERE id=ANY(CAST(:ids AS bigint[]))"),
+                          {"ids": [e.id for e in events]})
+    return len(events)
+
+
+async def rebuild_days(session, days):
+    await session.execute(text("DELETE FROM drp_daily WHERE day=ANY(CAST(:days AS date[]))"), {"days": days})
+    await session.execute(text("""
+        INSERT INTO drp_daily(day,code,label,last_root,latest_at,orders,net,refund,gross)
+        SELECT day,code,(array_agg(label ORDER BY first_at DESC,root DESC))[1],
+            (array_agg(root ORDER BY first_at DESC,root DESC))[1],max(first_at),count(*),
+            CASE WHEN count(net)=count(*) THEN sum(net) END,sum(refund),
+            CASE WHEN count(gross)=count(*) THEN sum(gross) END
+        FROM drp_fact WHERE day=ANY(CAST(:days AS date[])) GROUP BY day,code
+    """), {"days": days})
+
+
+async def refresh():
+    from app.core.database import SessionLocal
+    for _ in range(20):
+        async with SessionLocal() as session, session.begin():
+            await session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
+            if not await refresh_batch(session):
+                break
+
+
+async def cached_page(session, start, end, page, size, detail_code):
+    if session.get_bind().dialect.name != 'postgresql':
+        return None
+    if not await session.scalar(text("SELECT to_regclass('drp_recalc') IS NOT NULL")):
+        return None
+    if await session.scalar(text("SELECT EXISTS (SELECT 1 FROM drp_recalc)")):
+        return None
+    dates = "WHERE day BETWEEN :lo AND :hi" if start else ""
+    args = {"lo": start, "hi": end, "size": size, "offset": (page-1)*size}
+    if detail_code is not None:
+        args["code"] = detail_code
+        where = "WHERE code=:code" + (" AND day BETWEEN :lo AND :hi" if start else "")
+        result = await session.execute(text(f"""
+            SELECT root,day,batches,net,refund,gross FROM drp_fact {where}
+            ORDER BY first_at DESC,root DESC LIMIT :size OFFSET :offset
+        """), args)
+        items = [dict(id=str(r.root), date=r.day.isoformat(), batches=r.batches,
+                      **money(r)) for r in result]
+        count = await session.scalar(text(f"SELECT count(*) FROM drp_fact {where}"), args)
+        return dict(items=items, total=count)
+    result = await session.execute(text(f"""
+        SELECT code,coalesce(nullif(max(p.name),''),(array_agg(label ORDER BY day DESC))[1]) AS label,
+          max(day) AS latest,sum(orders) AS quantity,
+          CASE WHEN count(net)=count(*) THEN sum(net) END AS net,sum(refund) AS refund,
+          CASE WHEN count(gross)=count(*) THEN sum(gross) END AS gross
+        FROM drp_daily LEFT JOIN jst_drp_partners p ON p.drp_co_id=code {dates} GROUP BY code
+        ORDER BY max(latest_at) DESC,(array_agg(last_root ORDER BY day DESC))[1] DESC
+        LIMIT :size OFFSET :offset
+    """), args)
+    items = [dict(code=r.code or None, name=r.label, latest=r.latest.isoformat(),
+                  count=int(r.quantity), **money(r)) for r in result]
+    total, count = (await session.execute(text(
+        f"SELECT count(DISTINCT code),coalesce(sum(orders),0) FROM drp_daily {dates}"), args)).one()
+    return dict(items=items, total=total, count=int(count))
+
+
+def money(row):
+    return {key: str(value) if value is not None else None
+            for key, value in (("net", row.net), ("refund", row.refund), ("gross", row.gross))}

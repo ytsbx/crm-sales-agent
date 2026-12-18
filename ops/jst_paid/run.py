@@ -202,7 +202,21 @@ def check_probe_time(hour):
         raise RuntimeError("供销只读核验仅限凌晨 2 至 5 点")
 
 
+async def pause_for_login(folder, factory):
+    from app.modules.notification.service import notify_roles
+    marker = folder / "login-required"
+    if marker.exists():
+        return
+    async with factory.begin() as session:
+        await notify_roles(session, role_codes=["admin"], type_="system_alert",
+                           title="聚水潭网页补查已暂停",
+                           content="请管理员重新登录聚水潭并恢复补查。缺失金额会保留，接口同步仍会继续。")
+    marker.touch(mode=0o600)
+
+
 def wait_capacity(*, browser=False):
+    if browser and (RETRY_DIR / "login-required").exists():
+        raise RuntimeError("等待管理员恢复聚水潭网页登录")
     # Stay inside the service time limit. Never bypass resource or cgroup checks.
     for attempt in range(9):
         try:
@@ -262,13 +276,17 @@ async def missing_offline(factory, ids):
 
 async def main():
     cli = argparse.ArgumentParser()
+    cli.add_argument("--hourly", action="store_true")
     cli.add_argument("--plan", action="store_true")
     cli.add_argument("--verify", type=int)
     cli.add_argument("--defer-first", action="store_true")
     cli.add_argument("--through", type=date.fromisoformat, help="历史补查截止日（含），默认昨天，沿用日常回扫天数")
     cli.add_argument("--verify-window", action="store_true")
     args = cli.parse_args()
+    if args.hourly and (args.verify_window or args.through or args.plan or args.verify is not None or args.defer_first):
+        cli.error("小时任务不可与其他模式混用")
     started = time.monotonic()
+    budget = 8 * 60 if args.hourly else 30 * 60
     if args.verify_window and (args.through or args.verify is not None or args.plan):
         cli.error("只读核验只能使用日常窗口")
     readonly = args.verify_window or args.verify is not None
@@ -295,7 +313,9 @@ async def main():
     queue = None
     costs_ready = False
     try:
-        lower, end = supply_window(today_business(), settings.jst_shipment_lookback_days, args.through)
+        today = today_business()
+        lower, end = ((today, today + timedelta(days=1)) if args.hourly else
+                      supply_window(today, settings.jst_shipment_lookback_days, args.through))
         print(f"出库日期 {lower} 至 {end - timedelta(days=1)}")
         async with SessionLocal() as session:
             ids = set((await session.scalars(select(JstShipment.o_id).where(
@@ -307,50 +327,53 @@ async def main():
         if args.verify:
             ids &= {args.verify}
         if not (readonly or args.plan or args.through):
-            queue = RetryQueue(RETRY_DIR, today=end)
+            queue = RetryQueue(RETRY_DIR, today=today)
+            if args.hourly and (RETRY_DIR / "login-required").exists():
+                raise RuntimeError("等待管理员恢复聚水潭网页登录")
             # Revalidate prior IDs locally, including pending orders since confirmed.
             ids.update(queue.data["confirmed"])
             ids.update(queue.data["pending"])
             missing = await gaps(ids, unresolved)
             keys = queue.schedule("confirmed", missing)
-            from check_cost import schedule_costs, refresh_costs
-            await schedule_costs(SessionLocal, lower, end, queue)
-            costs_ready = True
-            from jst_paid_preflight import refresh_receivable_evidence, refresh_split_tracking
-            from app.modules.order.jst_order_read import service_order_filter
-            # Keep the evidence query inside the same window as the daily export.
-            async with SessionLocal() as session:
-                history = set((await session.scalars(select(JstShipment.o_id).where(
-                    JstShipment.io_date >= business_day_start(lower.year, lower.month, lower.day),
-                    JstShipment.io_date < business_day_start(end.year, end.month, end.day),
-                    JstShipment.status == "Confirmed", JstShipment.o_id.is_not(None),
-                    (~service_order_filter(JstShipment.order_type) | JstShipment.order_type.contains('补发订单')),
-                    (JstShipment.order_type.contains("供销") | JstShipment.shop_name.startswith("线下批发")),
-                ).distinct())).all())
-            offline = await missing_offline(SessionLocal, sorted(history | set(queue.data.get("offline", []))))
-            if offline or "offline" in queue.data:
-                ready = queue.schedule("offline", offline)
-                history = (history - offline) | set(ready)
-            history = sorted(history)
-            try:
-                stats = await pending_sales(SessionLocal, lower, end, deadline=started + 180,
-                                            queue=queue, confirmed=missing)
-                pending_failed = bool(stats["deferred"])
-                print("待出库业绩", stats, flush=True)
-            except (LoginRequired, subprocess.TimeoutExpired):
-                raise
-            except Exception as exc:
-                pending_failed = True
-                print("待出库业绩核对中止", type(exc).__name__, flush=True)
-            for offset in range(0, len(history), 1000):
-                changed = await refresh_receivable_evidence(history[offset:offset+1000], check=wait_capacity)
-                changed += await refresh_split_tracking(history[offset:offset+1000], check=wait_capacity)
-                queue.checked("offline", offline.intersection(history[offset:offset+1000]))
-                if changed:
-                    print(f"核实线下订单或拆单凭证 {changed} 笔", flush=True)
-            if queue.data.get("offline"):
-                queue.keep("offline", await missing_offline(SessionLocal, queue.data["offline"]))
-                print(f"线下原单待续查 {len(queue.data['offline'])} 笔", flush=True)
+            if not args.hourly:
+                from check_cost import schedule_costs, refresh_costs
+                await schedule_costs(SessionLocal, lower, end, queue)
+                costs_ready = True
+                from jst_paid_preflight import refresh_receivable_evidence, refresh_split_tracking
+                from app.modules.order.jst_order_read import service_order_filter
+                # Keep the evidence query inside the same window as the daily export.
+                async with SessionLocal() as session:
+                    history = set((await session.scalars(select(JstShipment.o_id).where(
+                        JstShipment.io_date >= business_day_start(lower.year, lower.month, lower.day),
+                        JstShipment.io_date < business_day_start(end.year, end.month, end.day),
+                        JstShipment.status == "Confirmed", JstShipment.o_id.is_not(None),
+                        (~service_order_filter(JstShipment.order_type) | JstShipment.order_type.contains('补发订单')),
+                        (JstShipment.order_type.contains("供销") | JstShipment.shop_name.startswith("线下批发")),
+                    ).distinct())).all())
+                offline = await missing_offline(SessionLocal, sorted(history | set(queue.data.get("offline", []))))
+                if offline or "offline" in queue.data:
+                    ready = queue.schedule("offline", offline)
+                    history = (history - offline) | set(ready)
+                history = sorted(history)
+                try:
+                    stats = await pending_sales(SessionLocal, lower, end, deadline=started + 180,
+                                                queue=queue, confirmed=missing)
+                    pending_failed = bool(stats["deferred"])
+                    print("待出库业绩", stats, flush=True)
+                except (LoginRequired, subprocess.TimeoutExpired, subprocess.CalledProcessError):
+                    raise
+                except Exception as exc:
+                    pending_failed = True
+                    print("待出库业绩核对中止", type(exc).__name__, flush=True)
+                for offset in range(0, len(history), 1000):
+                    changed = await refresh_receivable_evidence(history[offset:offset+1000], check=wait_capacity)
+                    changed += await refresh_split_tracking(history[offset:offset+1000], check=wait_capacity)
+                    queue.checked("offline", offline.intersection(history[offset:offset+1000]))
+                    if changed:
+                        print(f"核实线下订单或拆单凭证 {changed} 笔", flush=True)
+                if queue.data.get("offline"):
+                    queue.keep("offline", await missing_offline(SessionLocal, queue.data["offline"]))
+                    print(f"线下原单待续查 {len(queue.data['offline'])} 笔", flush=True)
         else:
             missing = await gaps(ids, unresolved)
             keys = sorted(missing, reverse=True)
@@ -363,7 +386,7 @@ async def main():
         deferred = 0
         while groups or batches:
             # Leave time for the final export and the sales/cost checks.
-            if not (readonly or args.plan) and time.monotonic() - started >= 30 * 60:
+            if not (readonly or args.plan) and time.monotonic() - started >= budget:
                 print("补查达到时间预算，已提交批次保留，剩余按缺额续查", flush=True)
                 break
             if not batches:
@@ -386,13 +409,15 @@ async def main():
             if args.verify_window:
                 check_probe_time(now_business().hour)
             wait_capacity(browser=True)
-            if queue and time.monotonic() - started >= 30 * 60:
+            if queue and time.monotonic() - started >= budget:
                 break
             print(f"开始网页核对 {len(batch)} 笔", flush=True)
             try:
                 raw = await asyncio.to_thread(export_batch, batch)
             except BatchScopeError:
                 if len(batch) <= FALLBACK_BATCH_SIZE:
+                    if queue:
+                        queue.checked("confirmed", batch)
                     deferred += len(batch)
                     print(f"网页返回范围不符，保留 {len(batch)} 笔待核", flush=True)
                     continue
@@ -450,11 +475,12 @@ async def main():
             remaining = await gaps(keys, unresolved)
             queue.keep("confirmed", (missing - set(keys)) | remaining)
             print(f"供销金额待续查 {len(queue.data['confirmed'])} 笔", flush=True)
-            # A 45-minute service budget includes login, resource waits and final cleanup.
-            await verify_adjusted_sales(SessionLocal, deadline=started + 42 * 60)
-            costs_ready = False
-            await refresh_costs(SessionLocal, lower, end, wait_capacity, queue=queue,
-                                deadline=started + 40 * 60)
+            if not args.hourly:
+                # A 45-minute service budget includes login, resource waits and final cleanup.
+                await verify_adjusted_sales(SessionLocal, deadline=started + 42 * 60)
+                costs_ready = False
+                await refresh_costs(SessionLocal, lower, end, wait_capacity, queue=queue,
+                                    deadline=started + 40 * 60)
         if deferred:
             raise RuntimeError(f"有 {deferred} 笔网页范围未核实，未写入")
         if args.plan:
@@ -470,7 +496,10 @@ async def main():
             raise RuntimeError("仍有待补金额，请查看任务日志")
         if pending_failed:
             raise RuntimeError("待出库业绩补查未完成，请查看任务日志")
-    except Exception:
+    except Exception as failure:
+        stderr = str(getattr(failure, "stderr", ""))
+        if queue and (isinstance(failure, LoginRequired) or "登录已失效" in stderr or "短信验证" in stderr):
+            await pause_for_login(RETRY_DIR, SessionLocal)
         # Never start another browser after a failed export. The outbound API is independent.
         if costs_ready and queue.data.get("cost"):
             try:

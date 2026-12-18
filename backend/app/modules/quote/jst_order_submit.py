@@ -121,6 +121,25 @@ async def history(session, quote_id, action):
     ).order_by(AuditLog.id.desc()).limit(1))
 
 
+async def cancelled_orders(session, quote_id, version_id):
+    rows = await session.execute(select(AuditLog.action, AuditLog.created_at, AuditLog.after_data).where(
+        AuditLog.business_type == "quote", AuditLog.business_id == quote_id,
+        AuditLog.action.in_((RESERVED, CANCELLED)),
+    ).order_by(AuditLog.id.desc()))
+    history = {}
+    submissions = {}
+    for action, timestamp, record in rows:
+        if not record or record.get("version_id") != version_id:
+            continue
+        ref = record.get("so_id")
+        if action == RESERVED and ref:
+            submissions.setdefault(ref, timestamp)
+        elif action == CANCELLED and record.get("order_id"):
+            history.setdefault(str(record["order_id"]), (ref, timestamp))
+    return [{"order_id": oid, "submitted_at": submissions.get(ref), "cancelled_at": timestamp}
+            for oid, (ref, timestamp) in history.items()]
+
+
 async def confirmed_order_ids(session, quote_versions):
     if not quote_versions:
         return {}
