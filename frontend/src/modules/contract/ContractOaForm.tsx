@@ -6,6 +6,12 @@ import type { ContractOaDefinition, ContractOaField } from '../../shared/api/con
 import { uploadFile } from '../../shared/api/file'
 import { optionMatcher } from '../../shared/components/optionMatch'
 
+import './contract-approval.css'
+
+export function RequiredMark() {
+  return <span className="contract-required" aria-label="必填" role="img">*</span>
+}
+
 function categoryTree(options: string[]) {
   const roots: { value: string; label: string; children?: { value: string; label: string }[] }[] = []
   for (const option of options) {
@@ -98,7 +104,7 @@ export function ContractOaFields({ data, docId, values, onChange, onUploadBusy, 
       const conditionLabel = condition && definitions.get(condition.field)?.label
       const partyName = partyNames?.[field.id]
       return <div key={field.id} style={wide ? { gridColumn: '1 / -1' } : undefined}>
-        <div style={{ fontWeight: 500, marginBottom: 7 }}>{field.label}{applies && field.required && <span style={{ color: 'var(--crm-error)' }}> *</span>}</div>
+        <div style={{ fontWeight: 500, marginBottom: 7 }}>{field.label}{applies && field.required && <RequiredMark />}</div>
         {!applies ? <div style={{ color: 'var(--crm-text-3)', fontSize: 12, lineHeight: 1.6 }}>
           {condition && conditionLabel ? `「${conditionLabel}」为${condition.values.map(option => `「${option}」`).join('或')}时适用` : '当前不适用'}
         </div>
@@ -119,7 +125,7 @@ export function ContractOaFields({ data, docId, values, onChange, onUploadBusy, 
               {field.columns!.filter(column => !contactsOnly || column.id === 'contact').map(column => {
                 const editable = field.editable_contact && (column.id === 'contact' || (column.id === 'name' && index > 0))
                 return <label key={column.id} style={{ display: 'grid', gap: 5 }}>
-                  {column.label}{column.required ? ' *' : ''}
+                  <span>{column.label}{column.required && <RequiredMark />}</span>
                   {primary && column.id === 'name' ? <Input value={primary.value}
                     disabled={primary.disabled} onChange={primary.onChange} />
                     : <Input readOnly={!editable} value={String(row[column.id] ?? '')}

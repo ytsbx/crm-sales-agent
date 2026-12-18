@@ -1,0 +1,27 @@
+.contract-required {
+  margin-inline-start: 4px;
+  color: var(--crm-error, #ba1a1a);
+  font-weight: 700;
+}
+
+.contract-submit-alert {
+  box-sizing: border-box;
+  flex: 0 0 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px 14px;
+  border: 1px solid #f3b5b5;
+  border-radius: 8px;
+  background: #fff2f1;
+  color: #a1121a;
+  text-align: left;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 21px;
+  max-height: 106px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.contract-submit-alert > .semi-icon { flex: none; margin-top: 1px; }

@@ -3,7 +3,7 @@ import { formatBeijingDate, formatBeijingTime } from '../../shared/beijing-time'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ApprovalHistory, ContractBasis } from './CustomerApproval'
-import ContractOaForm, { ContractOaFields, missingContractOaField } from './ContractOaForm'
+import ContractOaForm, { RequiredMark, ContractOaFields, missingContractOaField } from './ContractOaForm'
 import { approvalProgress, formatApprovalEventTime } from '../knowledge/approval-progress'
 import { ApiError } from '../../shared/api/client'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -20,7 +20,7 @@ import {
   Toast,
   TextArea,
 } from '@douyinfe/semi-ui'
-import { IconPlay, IconUpload, IconVideo } from '@douyinfe/semi-icons'
+import { IconAlertCircle, IconPlay, IconUpload, IconVideo } from '@douyinfe/semi-icons'
 import './contract-media.css'
 import { usePermissions } from '../../shared/hooks/permissions'
 import { useAuthStore } from '../../shared/store/auth'
@@ -335,7 +335,7 @@ export default function DocumentsPage() {
       if (!uploadForm.customer_id) throw new Error('请选择合同所属客户')
       if (!contractTitle.trim()) throw new Error('请填写合同名称')
       if (!ourCompany.trim()) throw new Error('请填写我方主体')
-      if (!counterparty.trim()) throw new Error('请填写对方主体')
+      if (!counterparty.trim()) throw new Error('请填写对方主体名称')
       let sourceId = originalFileId
       if (!originalFile) throw new Error('请上传合同 Word 或 PDF 原文件')
       if (!sourceId) {
@@ -1337,6 +1337,16 @@ export default function DocumentsPage() {
             }}
         maskClosable={false}
         footer={<div className="oa-form-actions">
+          {newContractError
+            ? <div role="alert" className="contract-submit-alert">
+                <IconAlertCircle aria-hidden="true" size="large" />
+                <span>{newContractError}</span>
+              </div>
+            : (newOaUploading || !newTemplate?.fields.length) && (
+              <span role="status" className="oa-form-hint" style={{ marginRight: 'auto' }}>
+                {newOaUploading ? '附件上传中，请稍后提交' : contractOaFieldsQuery.isFetching ? '正在读取审批模板' : '审批模板不可用，请检查 OA 配置'}
+              </span>
+            )}
           <Button className="oa-form-cancel" disabled={uploadMutation.isPending || newOaUploading || contractCreateUnconfirmed} onClick={() => setUploadVisible(false)}>取消</Button>
           {!savedNewContract && <Button theme="borderless" disabled={uploadMutation.isPending || newOaUploading} onClick={() => saveNewContract(false)}>保存草稿</Button>}
           <Button theme="solid" type="primary" className="oa-form-primary" loading={uploadMutation.isPending}
@@ -1350,7 +1360,7 @@ export default function DocumentsPage() {
               它是必填，原来压在一整屏 OA 字段后面的「CRM 合同关联」里，
               报错红字在顶、输入框在底，等于让人找不着。 */}
           <div style={{ marginBottom: 12 }}>
-            <div style={{ marginBottom: 4 }}>客户 <span style={{ color: 'var(--crm-danger, #d45)' }}>*</span></div>
+            <div style={{ marginBottom: 4 }}>客户<RequiredMark /></div>
             <Select
               style={{ width: '100%' }}
               placeholder="搜索客户名称"
@@ -1377,7 +1387,6 @@ export default function DocumentsPage() {
             />
           </div>
           {originRow && <p className="workflow-guide">已关联 {originRow.doc_no}，旧版 Word 的数量可能缺少末尾的零。请核对明细和合计数量，上传确认后的最终原件</p>}
-          {newContractError && <p role="alert" className="oa-form-error">{newContractError}</p>}
           {savedNewContract && <p role="status" className="workflow-guide">合同 {savedNewContract.doc_no} 已保存，可以核对审批字段后重试</p>}
           {nativeContract && newTemplate && <>
             <ContractOaFields
@@ -1423,22 +1432,22 @@ export default function DocumentsPage() {
           </div>
           {!nativeContract && <>
           <div>
-            <div style={{ marginBottom: 4 }}>合同名称<span style={{ color: '#f56c6c', marginLeft: 2 }}>*</span></div>
+            <div style={{ marginBottom: 4 }}>合同名称<RequiredMark /></div>
             <Input value={contractTitle} onChange={setContractTitle} placeholder="填写合同名称，需与天初 OA 一致" />
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: 12 }}>
             <div>
-              <div style={{ marginBottom: 4 }}>我方主体<span style={{ color: '#f56c6c', marginLeft: 2 }}>*</span></div>
+              <div style={{ marginBottom: 4 }}>我方主体<RequiredMark /></div>
               <Input value={ourCompany} onChange={setOurCompany} placeholder="请填写我方签约主体全称" />
             </div>
             <div>
-              <div style={{ marginBottom: 4 }}>对方主体<span style={{ color: '#f56c6c', marginLeft: 2 }}>*</span></div>
+              <div style={{ marginBottom: 4 }}>对方主体<RequiredMark /></div>
               <Input value={counterparty} onChange={setCounterparty} placeholder="请填写对方签约主体全称" />
             </div>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: 12 }}>
             <div>
-              <div style={{ marginBottom: 4 }}>合同编号生成方式<span style={{ color: '#f56c6c', marginLeft: 2 }}>*</span></div>
+              <div style={{ marginBottom: 4 }}>合同编号生成方式<RequiredMark /></div>
               <Select
                 value={numberRuleType}
                 onChange={(v) => setNumberRuleType(v as 'manual' | 'rule')}
@@ -1460,7 +1469,7 @@ export default function DocumentsPage() {
                 </div>
               ) : (
                 <div>
-                  <div style={{ marginBottom: 4 }}>合同编号规则<span style={{ color: '#f56c6c', marginLeft: 2 }}>*</span></div>
+                  <div style={{ marginBottom: 4 }}>合同编号规则<RequiredMark /></div>
                   <Input value="系统默认规则" readOnly placeholder="系统默认规则" />
                   <div style={{ fontSize: 12, color: '#8a94a6', marginTop: 4 }}>
                     系统将根据所选规则自动生成合同编号
