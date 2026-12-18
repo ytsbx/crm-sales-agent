@@ -493,6 +493,8 @@ async def test_monthly_finance_label_lifecycle_and_summary(ledger):
         data = await list_order_receivables(session, user, order_no=None, page=1, page_size=20,
                                             outstanding_only=True)
         assert data["total"] == pending
+        review = await list_order_receivables(session, user, order_no=None, page=1, page_size=20, review_offset=0)
+        assert len(review["items"]) == unknown
 
     for i, value in enumerate((100, 0, None)):
         item = await sync(i, monthly + ",未" + paid, value)
@@ -555,3 +557,25 @@ async def test_monthly_split_requires_parent_label_even_with_confirmed_partial(l
     parent.payload = dict(parent.payload, finance_settled=True)
     db.commit()
     await check("已结清", "0.00", 0)
+
+
+@pytest.mark.anyio
+async def test_review_pages_skip_verified_balances(ledger):
+    db, session = ledger
+    for model in (JstOrder, PaymentRecord, ReceivablePlan):
+        model.__table__.create(session.get_bind(), checkfirst=True)
+    for oid, paid in enumerate((None, '100', '0', None), 1):
+        db.add(JstOrder(order_id=oid, ordered_at=MOMENT, synced_at=MOMENT,
+                        payload={'amount': '100', 'paid_amount': paid}))
+        await upsert_shipment(session, row(oid, o_id=oid), now=MOMENT)
+    db.commit()
+    user = SimpleNamespace(id=99, data_scope='all')
+    async def review(offset, number=None):
+        return await list_order_receivables(session, user, order_no=number, page=1,
+                                            page_size=1, review_offset=offset)
+    first = await review(0)
+    assert first['items'][0]['jst_order_id'] == '4'
+    second = await review(first['next_offset'])
+    assert second['items'][0]['jst_order_id'] == '1'
+    assert second['next_offset'] is None
+    assert (await review(0, '2'))['items'] == []

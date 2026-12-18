@@ -454,3 +454,14 @@
   vertical-align: middle;
 }
 .jst-group-actions { display:flex; align-items:center; justify-content:flex-end; gap:6px; white-space:nowrap; }
+
+.customer-ledger { overflow-x:auto; font-variant-numeric:tabular-nums; }
+.customer-ledger .semi-table { min-width:1390px; }
+.customer-ledger :is(th,td):nth-child(-n+2) { text-align:left !important; }
+.customer-ledger :is(th,td):nth-child(n+3):nth-child(-n+7) { text-align:right !important; white-space:nowrap; }
+.customer-ledger :is(th,td):last-child { text-align:right !important; }
+.customer-ledger .semi-table-row-cell { padding-block:12px; line-height:21px; }
+.customer-ledger small { display:block; color:var(--crm-text-3); font-size:12px; line-height:18px; margin-top:3px; }
+.customer-ledger .drp-name, .customer-context { overflow-wrap:anywhere; white-space:normal; }
+.customer-ledger .drp-name strong { font-size:14px; }
+.customer-ledger .jst-pending-badge { font-size:12px; font-weight:400; white-space:nowrap; }

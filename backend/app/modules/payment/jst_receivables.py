@@ -197,13 +197,34 @@ async def _pending_candidates(session, ordered, groups, owner_ids, order_no):
             running.set_result(None)
 
 
-async def list_order_receivables(session, user, *, order_no: str | None, page: int, page_size: int, outstanding_only: bool = False) -> dict:
+async def list_order_receivables(session, user, *, order_no: str | None, page: int, page_size: int, outstanding_only: bool = False, review_offset: int | None = None) -> dict:
     owner_ids = await scoped_owner_ids(session, user)
     if order_no and (not order_no.isascii() or not order_no.isdecimal() or len(order_no) > 19 or int(order_no) >= 2**63):
         return {"items": [], "total": 0, "page": page, "page_size": page_size}
     batch_rows, groups = _visible_roots(owner_ids, order_no)
     ordered = select(groups.c.root).order_by(groups.c.last_shipment.desc(), groups.c.root.desc())
     start = (page - 1) * page_size
+    if review_offset is not None:
+        # Review uses a continuation offset into the scoped roots. Stop after
+        # finding one extra match rather than resolving the whole ledger.
+        candidates = (await session.scalars(ordered.offset(review_offset))).all()
+        ids = []
+        next_offset = None
+        for offset in range(0, len(candidates), 500):
+            chunk = candidates[offset:offset + 500]
+            matches = set(await _resolve_orders(session, batch_rows, chunk, owner_ids,
+                                                details=False, review_ids=True))
+            for index, root in enumerate(chunk):
+                if root not in matches:
+                    continue
+                if len(ids) == page_size:
+                    next_offset = review_offset + offset + index
+                    break
+                ids.append(root)
+            if next_offset is not None:
+                break
+        rows = await _resolve_orders(session, batch_rows, ids, owner_ids, details=True) if ids else []
+        return {"items": rows, "next_offset": next_offset, "page": page, "page_size": page_size}
     if outstanding_only:
         candidates = await _pending_candidates(session, ordered, groups, owner_ids, order_no)
         pending = []
@@ -222,7 +243,7 @@ async def list_order_receivables(session, user, *, order_no: str | None, page: i
     return {"items": rows, "total": total, "page": page, "page_size": page_size}
 
 
-async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details, pending_ids=False):
+async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details, pending_ids=False, review_ids=False):
     batch_map = defaultdict(list)
     customer_ids = set()
     unlinked_roots = set()
@@ -376,7 +397,10 @@ async def _resolve_orders(session, batch_rows, ids, owner_ids, *, details, pendi
                 # Partial monthly payments are not registered in JST.
                 settlement, balance = "未结清", None
         if not details:
-            if not pending_ids:
+            if review_ids:
+                if balance is None:
+                    rows.append(root)
+            elif not pending_ids:
                 rows.append(balance)
             elif balance is not None and balance > ZERO:
                 rows.append(root)

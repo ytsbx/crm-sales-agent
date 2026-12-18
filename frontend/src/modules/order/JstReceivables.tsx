@@ -1,11 +1,11 @@
 import { useState } from 'react'
-import { Button, Input, Modal, Table } from '@douyinfe/semi-ui'
+import { Button, Input, Modal, Table, Tabs } from '@douyinfe/semi-ui'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../../shared/api/client'
 import { emptyTextNode } from '../../shared/components/EmptyState'
 import { formatMoney } from '../../shared/components/money'
-import type { PageResult } from '../../shared/types'
+type ReceivablePage = { items: JstReceivable[]; total?: number; next_offset?: number | null }
 
 interface Batch {
   outbound_no: string
@@ -44,14 +44,14 @@ const RECEIVED_LABEL = {
 const receivedLabel = (row?: JstReceivable) =>
   row?.received_source ? RECEIVED_LABEL[row.received_source] : '已收'
 
-export function useJstReceivables(orderNo: string, page: number, enabled = true, outstandingOnly = false) {
+export function useJstReceivables(orderNo: string, page: number, enabled = true, outstandingOnly = false, reviewOffset?: number) {
   return useQuery({
     enabled: enabled,
-    staleTime: outstandingOnly ? 180_000 : 0,
-    queryKey: ['jst-receivables', orderNo, page, outstandingOnly],
-    queryFn: () => api.get<PageResult<JstReceivable>>('/receivables/jst', {
-      outstanding_only: outstandingOnly, order_no: orderNo || undefined, page, page_size: 20,
-    }),
+    staleTime: outstandingOnly || reviewOffset != null ? 180_000 : 0,
+    queryKey: ['jst-receivables', orderNo, page, outstandingOnly, reviewOffset],
+    queryFn: ({signal}) => api.get<ReceivablePage>('/receivables/jst', {
+      review_offset: reviewOffset, outstanding_only: outstandingOnly, order_no: orderNo || undefined, page, page_size: 20,
+    }, {signal}),
   })
 }
 
@@ -62,18 +62,34 @@ export default function JstReceivables({ canViewOrder }: { canViewOrder: boolean
   const [orderNo, setOrderNo] = useState(initial)
   const [page, setPage] = useState(1)
   const [selectedOrder, setSelectedOrder] = useState<string | null>(null)
-  const query = useJstReceivables(orderNo, page, true, !orderNo)
+  const [tab, setTab] = useState(initial ? 'all' : 'due')
+  const [offsets, setOffsets] = useState([0])
+  const review = tab === 'review'
+  const query = useJstReceivables(orderNo, page, true, tab === 'due', review ? offsets[page - 1] : undefined)
+  const next = query.data?.next_offset
+  const hint = review ? '月结未结清或付款信息不完整，暂不计入待收金额'
+    : tab === 'due' ? '只显示已核实、仍有欠款的订单' : '包含已付清的历史订单'
   const detail = query.data?.items.find((row) => row.jst_order_id === selectedOrder)
 
   function search() {
+    if (input.trim()) setTab('all')
+    setOffsets([0])
     setOrderNo(input.trim())
     setPage(1)
     if (input.trim() === orderNo && page === 1) void query.refetch({ cancelRefetch: false })
   }
 
   return <>
-    <div className="toolbar">
-      <Input aria-label="聚水潭订单号" placeholder="输入聚水潭原订单号" value={input} onChange={setInput}
+    <Tabs activeKey={tab} onChange={key => {
+      setTab(key); setPage(1); setOffsets([0]); setOrderNo(''); setInput(''); setSelectedOrder(null)
+    }}>
+      <Tabs.TabPane itemKey="due" tab="待收款" />
+      <Tabs.TabPane itemKey="review" tab="待核实" />
+      <Tabs.TabPane itemKey="all" tab="全部" />
+    </Tabs>
+    <div className="toolbar" style={{marginBlock:16, flexWrap:'wrap'}}>
+      <span style={{color:'var(--crm-text-3)', fontSize:13, marginRight:'auto'}}>{hint}</span>
+      <Input aria-label="聚水潭订单号" placeholder="按原订单号查全部记录" value={input} onChange={setInput}
         onEnterPress={search} maxLength={19} style={{ width: 220 }} />
       <Button onClick={search} loading={query.isFetching && input.trim() === orderNo}>查询</Button>
     </div>
@@ -81,8 +97,8 @@ export default function JstReceivables({ canViewOrder }: { canViewOrder: boolean
       rowKey="jst_order_id"
       dataSource={query.data?.items ?? []}
       loading={query.isLoading}
-      pagination={{ currentPage: page, pageSize: 20, total: query.data?.total ?? 0, onPageChange: setPage }}
-      empty={emptyTextNode(query, '没有符合条件的记录', orderNo ? '请核对原订单号' : '暂无已核实的待收款项')}
+      pagination={review ? false : { currentPage: page, pageSize: 20, total: query.data?.total ?? 0, onPageChange: setPage }}
+      empty={emptyTextNode(query, '没有符合条件的记录', orderNo ? '请核对原订单号' : review ? '暂无需要核实的订单' : tab === 'due' ? '暂无已核实的待收款项，可切换到「待核实」或「全部」查看其他订单' : '暂无订单')}
       columns={[
         { title: '聚水潭订单号', dataIndex: 'jst_order_id', render: (id: string) =>
           canViewOrder ? <Link to={`/orders/jst/${id}`}>{id}</Link> : id },
@@ -97,16 +113,24 @@ export default function JstReceivables({ canViewOrder }: { canViewOrder: boolean
         { title: '聚水潭已付', dataIndex: 'received_amount', align: 'right',
           render: (value: string | null, row?: JstReceivable) => row?.payment_status === '未结清' ? '—' : money(value) },
         { title: '待收金额', dataIndex: 'outstanding_amount', align: 'right',
-          render: (value: string | null, row?: JstReceivable) => row?.payment_status === '未结清' ? '—' : <strong style={{color: Number(value) > 0 ? 'var(--semi-color-warning)' : undefined}}>{money(value)}</strong> },
+          render: (value: string | null) => value == null ? '待核实' : <strong style={{color: Number(value) > 0 ? 'var(--semi-color-warning)' : undefined}}>{money(value)}</strong> },
         { title: '结算状态', dataIndex: 'payment_status', render: (status: string) =>
           status === '已结清' ? <span style={{ color: 'var(--semi-color-success)' }}>财务已结清</span>
-            : status || '—' },
+            : status === '未结清' ? '月结未结清' : status || '—' },
         { title: '数据状态', dataIndex: 'issues', render: (issues: string[], row?: JstReceivable) =>
           issues.length || row?.freight_note
             ? <Button size="small" theme="borderless" type="warning" onClick={() => row && setSelectedOrder(row.jst_order_id)}>查看说明</Button>
             : '—' },
       ]}
     />
+    {review && (page > 1 || next != null) && <div style={{display:'flex', alignItems:'center', justifyContent:'flex-end', gap:12, marginTop:16}}>
+      <Button disabled={page === 1 || query.isFetching} onClick={() => setPage(page - 1)}>上一页</Button>
+      <span>第 {page} 页</span>
+      <Button disabled={next == null || query.isFetching} onClick={() => {
+        if (next == null) return
+        setOffsets([...offsets.slice(0, page), next]); setPage(page + 1)
+      }}>下一页</Button>
+    </div>}
     {detail && <Modal title={`订单 ${detail.jst_order_id} · 整单应付`} visible footer={null}
       width={Math.min(780, window.innerWidth - 24)} onCancel={() => setSelectedOrder(null)}>
       <p className="workflow-guide">

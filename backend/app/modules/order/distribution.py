@@ -105,14 +105,23 @@ async def calculate_groups(session, selected, owners, cancelled, refresh_roots=N
             if not rows:
                 continue
             group = selected[root]
+            if 'latest_order' in group and not group['orders']:
+                group.update(latest_order=str(root), shop=rows[0].shop_name,
+                             staff=rows[0].sales_staff_name)
             amounts = [net.get(s.id, Decimal(0) if first.get(s.o_id, s.id) != s.id else None) for s in rows]
             sales = None if None in amounts else sum(amounts)
-            expenses = [v for s in rows for v in (costs.get(s.id), fees.get(s.id))]
-            gross = None if sales is None or None in expenses else sales - sum(expenses)
+            goods = [costs.get(s.id) for s in rows]
+            freight = [fees.get(s.id) for s in rows]
+            product_gross = None if sales is None or None in goods else sales - sum(goods)
+            gross = None if product_gross is None or None in freight else product_gross - sum(freight)
             group['orders'].append(dict(id=str(root), batches=len(rows),
                 date=to_business(rows[0].io_date).date().isoformat(),
                 net=None if sales is None else str(sales), gross=None if gross is None else str(gross),
                 refund=str(sum(refunds.get(s.id, Decimal(0)) for s in rows))))
+            if 'missing_cost' in group:
+                group['orders'][-1]['product_gross'] = None if product_gross is None else str(product_gross)
+                group['missing_cost'] += goods.count(None)
+                group['missing_freight'] += freight.count(None)
             if refresh_roots is not None:
                 group['orders'][-1].update(first_at=to_business(rows[0].io_date).isoformat(), source_name=group['name'])
                 for field, values in (('cost', costs), ('freight', fees)):
@@ -127,6 +136,10 @@ def summarize(groups, page, size, summary_only, count):
             item[field] = total(item['orders'], field)
         if summary_only:
             rows = item.pop('orders')
+            if 'latest_order' in item:
+                item['product_gross'] = total(rows, 'product_gross')
+                item.update(batch_count=sum(r['batches'] for r in rows),
+                            refund_count=sum(Decimal(r['refund']) != 0 for r in rows))
             item.update(count=len(rows), latest=rows[0]['date'] if rows else None)
     return dict(items=items, total=len(groups), count=count)
 
@@ -170,7 +183,8 @@ async def customer_listing(session, listing, batches, view, key, owners, cancell
     for row in await session.execute(stmt):
         name = (row.customer_name or '客户名称待核实') if row.code.startswith('customer:') else (
             row.account or '买家账号待核实')
-        selected[row.record_id] = groups.setdefault(row.code, dict(code=row.code, name=name, orders=[]))
+        selected[row.record_id] = groups.setdefault(row.code, dict(code=row.code, name=name, orders=[], latest_order=None,
+                                                                 missing_cost=0, missing_freight=0))
     await calculate_groups(session, selected, owners, cancelled)
     result = summarize(groups, 1, size, True, count)
     result['total'] = total

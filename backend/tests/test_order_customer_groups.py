@@ -19,6 +19,8 @@ async def test_customer_groups(board):
     for s in db.query(JstShipment):
         if s.o_id in (1,2):
             s.customer_id=11
+            s.shop_name=f"门店{s.o_id}"
+            s.sales_staff_name=f"业务员{s.o_id}"
     db.commit()
 
     async def read(view, key=None, term=None, owners=None):
@@ -26,6 +28,10 @@ async def test_customer_groups(board):
                                  shipped_only=True,group_view=view,group_key=key)
     data=await read("customers")
     assert data["count"]==2 and data["total"]==1
+    summary = data["items"][0]
+    assert summary["batch_count"] == 2 and summary["refund_count"] == 0
+    assert summary["latest_order"] == "2"
+    assert (summary["shop"], summary["staff"]) == ("门店2", "业务员2")
     assert data["items"][0]["name"]=="客户甲"
     assert (await read("customers","customer:11"))["total"]==2
     pending=await read("pending",term="京喜")
@@ -38,3 +44,49 @@ async def test_customer_groups(board):
     assert {item["name"] for item in mixed["items"]} == {"客户甲", "京喜"}
     assert (await read("all", "buyer:c"))["total"] == 2
     assert (await read("all", "customer:11"))["total"] == 2
+
+
+@pytest.mark.anyio
+async def test_customer_margin_separates_goods_and_freight(board, monkeypatch):
+    from decimal import Decimal
+    from app.modules.order import distribution
+
+    db, session = board
+    for i in (1, 2):
+        await upsert_shipment(session, dict(outbound(i, 40), buyer_id="same",
+                              shop_buyer_id="买家甲", order_type="普通订单"), now=NOW)
+    db.commit()
+    costs = {1: Decimal("40"), 2: Decimal("0")}
+    fees = {1: None, 2: Decimal("0")}
+    sales = {1: Decimal("80"), 2: Decimal("20")}
+
+    async def amounts(session, batches):
+        ships = [ship for batch in batches for ship in batch]
+        return ({s.id: sales[s.o_id] for s in ships}, {},
+                {s.id: Decimal("20") for s in ships if s.o_id == 1})
+
+    async def expenses(session, ships):
+        return ({s.id: costs[s.o_id] for s in ships}, {s.id: fees[s.o_id] for s in ships}, {})
+
+    monkeypatch.setattr(distribution, "grouped_amounts", amounts)
+    monkeypatch.setattr(distribution, "shipment_costs", expenses)
+
+    async def summary():
+        result = await read_orders(session, None, None, 1, None, owner_ids=None, sort="newest",
+                                   shipped_only=True, group_view="all")
+        item, = result["items"]
+        return item
+
+    item = await summary()
+    assert item["refund"] == "20" and item["product_gross"] == "60"
+    assert item["gross"] is None and item["missing_freight"] == 1
+    fees[1] = Decimal("7.50")
+    item = await summary()
+    assert item["gross"] == "52.50" and item["product_gross"] == "60"
+    costs[1] = None
+    item = await summary()
+    assert item["missing_cost"] == 1 and item["product_gross"] is item["gross"] is None
+    costs[1] = Decimal("40")
+    sales[2] = None
+    item = await summary()
+    assert item["net"] is item["product_gross"] is item["gross"] is None

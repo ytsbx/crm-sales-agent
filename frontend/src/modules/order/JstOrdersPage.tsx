@@ -1,7 +1,7 @@
 import DistributorOrders from './DistributorOrders'
 import { useEffect, useState } from 'react'
 import {
-  Tabs, Banner, Button, Checkbox, DatePicker, Input, Modal, Select, Table, Toast,
+  Tabs, Tooltip, Banner, Button, Checkbox, DatePicker, Input, Modal, Select, Table, Toast,
 } from '@douyinfe/semi-ui'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
@@ -26,7 +26,23 @@ import { formatMoney, toTwoDecimals } from '../../shared/components/money'
 
 type CustomerGroup = {
   code: string; name: string; latest: string; count: number
+  product_gross?: string | null; missing_cost?: number; missing_freight?: number
+  latest_order?: string; shop?: string; staff?: string
+  batch_count?: number; refund_count?: number
   net: string | null; refund: string; gross: string | null
+}
+
+function groupMargin(row: CustomerGroup, actual: boolean) {
+  const amount = actual ? row.gross : row.product_gross
+  if (amount != null) return orderMoney(amount)
+  const reasons = [
+    row.net == null && '缺销售净额',
+    row.missing_cost && '缺成本',
+    actual && row.missing_freight && '待运费结算',
+  ].filter(Boolean)
+  return <span className="drp-muted">{reasons.map(reason =>
+    <span style={{display:'block'}} key={String(reason)}>{reason}</span>
+  )}{!reasons.length && '待核实'}</span>
 }
 
 interface JstOrder {
@@ -378,7 +394,7 @@ export default function JstOrdersPage() {
             共 <strong>{groups.data.total}</strong> {pending ? '组待认领买家' : ownership === 'all' ? '组客户及买家' : '家客户'} · <strong>{groups.data.count}</strong> 单
             {pending && '　请核对买家账号后再认领，平台共用账号请先确认实际客户。'}
           </div>}
-          <div className="drp-list">
+          <div className="customer-ledger">
             <Table<CustomerGroup> rowKey="code" loading={groups.isFetching} pagination={false}
               dataSource={groups.data?.items ?? []} empty={pending ? '暂无待认领客户' : '暂无符合条件的业务订单'}
               columns={[
@@ -388,11 +404,19 @@ export default function JstOrdersPage() {
                       <span className="jst-pending-badge">待认领</span>}</span>
                     {row.code.startsWith('order:') && <small>单独核对 · 订单 {row.code.slice(6)}</small>}
                   </button>},
-                {title:'订单数',width:90,render:(_,row)=>row.count},
-                {title:'销售净额',render:(_,row)=>row.net == null ? '待核实' : orderMoney(row.net)},
-                {title:'退款',render:(_,row)=>orderMoney(row.refund)},
-                {title:'毛利',render:(_,row)=>row.gross == null ? '待核实' : orderMoney(row.gross)},
-                {title:'最近首批出库',width:145,render:(_,row)=>row.latest},
+                {title:'最近店铺 / 业务员',width:202,render:(_,row)=>
+                  <div className="customer-context">{row.shop || '店铺待确认'}<small>{row.staff || '业务员待确认'}</small></div>},
+                {title:'订单数',width:110,render:(_,row)=>
+                  <><strong>{row.count.toLocaleString('zh-CN')}</strong>{row.batch_count != null && <small>出库 {row.batch_count} 批</small>}</>},
+                {title:'销售净额',width:155,render:(_,row)=>row.net == null ? <span className="drp-muted">待核实</span> : <strong>{orderMoney(row.net)}</strong>},
+                {title:'退款',width:132,render:(_,row)=>row.refund_count === 0 ? <span className="drp-muted">无退款</span> :
+                  <>{orderMoney(row.refund)}{row.refund_count != null && <small>涉及 {row.refund_count} 单</small>}</>},
+                {title:<Tooltip content="销售净额减去商品成本，尚未扣除运费"><span>商品毛利</span></Tooltip>,
+                  width:135,render:(_,row)=>groupMargin(row,false)},
+                {title:<Tooltip content="商品毛利减去实际运费，运费账单齐全后显示"><span>实际毛利</span></Tooltip>,
+                  width:135,render:(_,row)=>groupMargin(row,true)},
+                {title:'最近首批出库',width:148,render:(_,row)=>
+                  <>{row.latest}{row.latest_order && <small>单号 {row.latest_order}</small>}</>},
                 {title:'操作',width:176,render:(_,row)=>
                   <div className="jst-group-actions">
                     {canClaim && row.code.startsWith('buyer:') && <Button theme="light" size="small"
